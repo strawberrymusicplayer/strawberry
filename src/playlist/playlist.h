@@ -86,6 +86,9 @@ using ColumnAlignmentMap = QMap<int, Qt::Alignment>;
 Q_DECLARE_METATYPE(Qt::Alignment)
 Q_DECLARE_METATYPE(ColumnAlignmentMap)
 
+// This default value keep the current behavior : the queued item is played at the end of the current track, even a grouped one
+static constexpr int GROUPED_BEFORE_QUEUE_DEFAULT = 1;
+
 class Playlist : public QAbstractListModel {
   Q_OBJECT
 
@@ -106,6 +109,7 @@ class Playlist : public QAbstractListModel {
                     const int id,
                     const QString &special_type = QString(),
                     const bool favorite = false,
+                    const int grouped_before_queue = GROUPED_BEFORE_QUEUE_DEFAULT,
                     QObject *parent = nullptr);
 
   ~Playlist() override;
@@ -211,9 +215,11 @@ class Playlist : public QAbstractListModel {
   int last_played_row() const;
   void reset_last_played();
   void reset_played_indexes() { played_indexes_.clear(); }
-  int next_row(const bool ignore_repeat_track = false);
+  int next_row(const bool ignore_repeat_track = false, const bool no_grouping_track_count = true);
   int previous_row(const bool ignore_repeat_track = false) const;
   int take_previous_row(const bool ignore_repeat_track = false);
+
+  void update_grouped_before_queue(const int grouped_before_queue) { init_grouped_song_before_queue_ = grouped_before_queue; }
 
   QModelIndex current_index() const;
 
@@ -331,6 +337,10 @@ class Playlist : public QAbstractListModel {
   void RateSongs(const QModelIndexList &index_list, const float rating);
 
   bool insert_uses_metadata() const;
+
+  // Clean the queued song
+  void CleanNextSongQueued() { next_song_after_queued_ = -1; }
+
   void set_auto_sort(const bool auto_sort) { auto_sort_ = auto_sort; }
 
   void ReloadItem(const QPersistentModelIndex &idx, PlaylistItemPtr item, const bool saved = false, const quint64 save_generation = -1, const Song &fallback_metadata = Song());
@@ -576,6 +586,12 @@ class Playlist : public QAbstractListModel {
   Column sort_column_;
   Qt::SortOrder sort_order_;
   bool sort_state_changed_;
+
+  // Variables to count the number of times the queue list had been ignored due to grouping values
+  int left_grouped_song_before_queue_;
+  int init_grouped_song_before_queue_;
+  int next_song_after_queued_;
+
   bool closed_;
   quint64 save_generation_;
 };
