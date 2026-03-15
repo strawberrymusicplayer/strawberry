@@ -3391,46 +3391,66 @@ void Playlist::ReloadItems(const QList<int> &rows) {
 
 }
 
-void Playlist::Shuffle() {
+void Playlist::Shuffle(const PlaylistSequence::ShuffleMode shuffle_mode) {
 
-  // There is nothing to undo, and an undo command would remove the commands which can be redone.
+  // There is nothing to shuffle...
   if (items_.isEmpty()) return;
 
-  PlaylistItemPtrList new_items(items_);
+  QList<int> index_items;
+  int begin = 0;
+  qsizetype end = items_.count();
+  int exclude_index = -1;
 
-  qsizetype begin = 0;
-  qsizetype end = new_items.count();
-  if (dynamic_playlist_) {
-    // Keep the history and the current track fixed, also when stopped; only shuffle the future region (mirrors sort()).
-    begin = dynamic_history_length();
-  }
-  else if (current_item_index_.isValid()) {
-    if (new_items[0] != new_items[current_item_index_.row()]) {
-      std::swap(new_items[0], new_items[current_item_index_.row()]);
+  if (current_item_index_.isValid()) {
+    if (dynamic_playlist_) {
+      // Keep the history and the current track fixed, also when stopped; only shuffle the future region (mirrors sort()).
+      begin = dynamic_history_length();
     }
-    begin = 1;
-  }
-  else if (is_stopped_at_last_played()) {
-    // Playback continues from the last played song when stopped, so it's first like the current song, otherwise the songs shuffled before it would not be played.
-    std::swap(new_items[0], new_items[last_played_item_index_.row()]);
-    begin = 1;
-  }
-  else if (!removed_current_item_uuid_.isNull() && ShuffleMode() == PlaylistSequence::ShuffleMode::Off && !new_items.isEmpty()) {
-    // The playing song was removed, the position is before the song which is played next, which is kept when the rows are reordered, so it's first.
-    // Without a next song, the position is after the last song, which is kept last, so there is still no next song.
-    const qsizetype next_row = current_virtual_index_ + 1;
-    if (next_row >= 0 && next_row < new_items.count()) {
-      std::swap(new_items[0], new_items[next_row]);
-      begin = 1;
+    else if (shuffle_mode == PlaylistSequence::ShuffleMode::All) {
+      // I keep the current track on the first place only when I shuffle all the tracks
+      exclude_index = current_item_index_.row();
     }
-    else {
-      end = new_items.count() - 1;
+    else if (is_stopped_at_last_played()) {
+      // Playback continues from the last played song when stopped, so it's first like the current song, otherwise the songs shuffled before it would not be played.
+      exclude_index = last_played_item_index_.row();
+    }
+    else if (!removed_current_item_uuid_.isNull() && ShuffleMode() == PlaylistSequence::ShuffleMode::Off && !items_.isEmpty()) {
+      // The playing song was removed, the position is before the song which is played next, which is kept when the rows are reordered, so it's first.
+      // Without a next song, the position is after the last song, which is kept last, so there is still no next song.
+      const qsizetype next_row = current_virtual_index_ + 1;
+      if (next_row >= 0 && next_row < items_.count()) {
+        exclude_index = next_row;
+      }
+      else {
+        end = items_.count() - 1;
+      }
+    }
+
+    for (int i = begin; i < end; ++i) {
+      if (exclude_index == i) {
+        continue;
+      }
+      index_items.push_back(i);
     }
   }
 
-  static std::mt19937 rng{std::random_device{}()};
-  if (begin < end) {
-    std::shuffle(new_items.begin() + begin, new_items.begin() + end, rng);
+  ReshuffleIndices(index_items, shuffle_mode, true);
+
+  PlaylistItemPtrList new_items;
+
+  if (exclude_index >= 0) {
+    // Here I want to keep the current track fixed
+    new_items.push_back(items_[exclude_index]);
+  }
+  else if (begin > 0) {
+    // Here I want to keep the history and the current track fixed
+    for (int i = 0; i < begin; ++i) {
+      new_items.push_back(items_[i]);
+    }
+  }
+  // Then, I shuffle the remaining «future» tracks to read
+  for (int idx_shuffle : std::as_const(index_items)) {
+    new_items.push_back(items_[idx_shuffle]);
   }
 
   undo_stack_->push(new PlaylistUndoCommandShuffleItems(this, new_items));
@@ -3444,7 +3464,29 @@ bool AlbumShuffleComparator(const QHash<QString, int> &album_key_positions, cons
   const int left_pos = album_key_positions[album_keys[left]];
   const int right_pos = album_key_positions[album_keys[right]];
 
+  // With this return, I keep the tracks in the order they have in the playlist
   if (left_pos == right_pos) return left < right;
+
+  // Sort the albums by their position in the playlist
+  return left_pos < right_pos;
+
+}
+
+// to the contrary of the function upper, I will keep the tracks in the order of their position in the album
+// not with the position they have in the playlist
+bool AlbumShuffleComparatorTrackOrder(const QHash<QString, int> &album_key_positions, const QHash<int, QString> &album_keys, const PlaylistItemPtrList &items, const int left, const int right) {
+
+  const int left_pos = album_key_positions[album_keys[left]];
+  const int right_pos = album_key_positions[album_keys[right]];
+
+  if (left_pos == right_pos) {
+    auto &&left_song = items[left]->EffectiveMetadata();
+    auto &&right_song = items[right]->EffectiveMetadata();
+
+    if (left_song.disc() == right_song.disc()) return left_song.track() < right_song.track();
+
+    return left_song.disc() < right_song.disc();
+  }
   return left_pos < right_pos;
 
 }
@@ -3453,8 +3495,20 @@ bool AlbumShuffleComparator(const QHash<QString, int> &album_key_positions, cons
 
 void Playlist::ReshuffleIndices() {
 
-  const PlaylistSequence::ShuffleMode shuffle_mode = ShuffleMode();
+  // First, cancel the replay position
+  // TODO : uncomment the code below when the branch «Grouped tracks are considered as single track» will be merged
+  // next_song_after_queued_ = -1;
+
+  current_virtual_index_ = ReshuffleIndices(virtual_items_, ShuffleMode(), false);
+
+}
+
+int Playlist::ReshuffleIndices(QList<int>& virtual_items, const PlaylistSequence::ShuffleMode shuffle_mode, const bool album_keep_track_order) {
+
+  static std::mt19937 rng{std::random_device{}()};
+
   bool keep_position = false;
+
   switch (shuffle_mode) {
     case PlaylistSequence::ShuffleMode::Off:{
       // No shuffling - sort the virtual item list normally.
@@ -3466,13 +3520,13 @@ void Playlist::ReshuffleIndices() {
 
     case PlaylistSequence::ShuffleMode::All:
     case PlaylistSequence::ShuffleMode::InsideAlbum:{
-      std::random_device rd;
-      std::shuffle(virtual_items_.begin(), virtual_items_.end(), std::mt19937(rd()));
+      std::shuffle(virtual_items.begin(), virtual_items.end(), rng);
+
       // Put the current track first, so the rest of the playlist follows it in the new order, instead of the tracks before its random position being skipped.
       if (current_item_index_.isValid()) {
-        const qsizetype current_index = virtual_items_.indexOf(current_item_index_.row());
+        const qsizetype current_index = virtual_items.indexOf(current_item_index_.row());
         if (current_index > 0) {
-          virtual_items_.move(current_index, 0);
+          virtual_items.move(current_index, 0);
         }
       }
       break;
@@ -3483,7 +3537,7 @@ void Playlist::ReshuffleIndices() {
       QSet<QString> album_key_set;     // unique keys
 
       // Find all the unique albums in the playlist
-      for (QList<int>::const_iterator it = virtual_items_.constBegin(); it != virtual_items_.constEnd(); ++it) {
+      for (QList<int>::const_iterator it = virtual_items.constBegin(); it != virtual_items.constEnd(); ++it) {
         const int index = *it;
         const QString key = items_[index]->EffectiveMetadata().AlbumKey();
         album_keys[index] = key;
@@ -3491,7 +3545,6 @@ void Playlist::ReshuffleIndices() {
       }
 
       // Shuffle them
-      static std::mt19937 rng{std::random_device{}()};
       QStringList shuffled_album_keys = album_key_set.values();
       std::shuffle(shuffled_album_keys.begin(), shuffled_album_keys.end(), rng);
 
@@ -3504,7 +3557,7 @@ void Playlist::ReshuffleIndices() {
       if (reference_row != -1) {
         const QString key = items_[reference_row]->EffectiveMetadata().AlbumKey();
         const qint64 pos = shuffled_album_keys.indexOf(key);
-        if (pos >= 1) {
+        if (pos > 0) {
           std::swap(shuffled_album_keys[0], shuffled_album_keys[pos]);
         }
       }
@@ -3515,8 +3568,18 @@ void Playlist::ReshuffleIndices() {
         album_key_positions[shuffled_album_keys[i]] = i;
       }
 
+      if (album_keep_track_order) {
+        // Sort the virtual items : use AlbumShuffleComparator with a cheap-to-copy lambda comparator
+        // force the track order to be the album one
+        std::stable_sort(virtual_items.begin(), virtual_items.end(), [&album_key_positions, &album_keys, this](const int lhs, const int rhs) {
+          return AlbumShuffleComparatorTrackOrder(album_key_positions, album_keys, items_, lhs, rhs);
+        });
+
+        break;
+      }
       // Sort the virtual items : use AlbumShuffleComparator with a cheap-to-copy lambda comparator
-      std::stable_sort(virtual_items_.begin(), virtual_items_.end(), [&album_key_positions, &album_keys](const int lhs, const int rhs) {
+      // keep the track order they have in the playlist
+      std::stable_sort(virtual_items.begin(), virtual_items.end(), [&album_key_positions, &album_keys](const int lhs, const int rhs) {
         return AlbumShuffleComparator(album_key_positions, album_keys, lhs, rhs);
       });
 
@@ -3527,7 +3590,7 @@ void Playlist::ReshuffleIndices() {
       QSet<QString> grouping_key_set;    // unique keys
 
       // Find all the unique grouping keys in the playlist
-      for (QList<int>::const_iterator it = virtual_items_.constBegin(); it != virtual_items_.constEnd(); ++it) {
+      for (QList<int>::const_iterator it = virtual_items.constBegin(); it != virtual_items.constEnd(); ++it) {
         const int index = *it;
         const QString key = items_[index]->EffectiveMetadata().GroupingKey();
         grouping_keys[index] = key;
@@ -3535,7 +3598,6 @@ void Playlist::ReshuffleIndices() {
       }
 
       // Shuffle them
-      static std::mt19937 rng{std::random_device{}()};
       QStringList shuffled_grouping_keys = grouping_key_set.values();
       std::shuffle(shuffled_grouping_keys.begin(), shuffled_grouping_keys.end(), rng);
 
@@ -3548,7 +3610,7 @@ void Playlist::ReshuffleIndices() {
       if (reference_row != -1) {
         const QString key = items_[reference_row]->EffectiveMetadata().GroupingKey();
         const qint64 pos = shuffled_grouping_keys.indexOf(key);
-        if (pos >= 1) {
+        if (pos > 0) {
           std::swap(shuffled_grouping_keys[0], shuffled_grouping_keys[pos]);
         }
       }
@@ -3559,21 +3621,25 @@ void Playlist::ReshuffleIndices() {
         grouping_key_positions[shuffled_grouping_keys[i]] = i;
       }
 
-      // Sort the virtual items: use AlbumShuffleComparator as a grouping-key comparator with a cheap-to-copy lambda
-      std::stable_sort(virtual_items_.begin(), virtual_items_.end(), [&grouping_key_positions, &grouping_keys](const int lhs, const int rhs) {
-        return AlbumShuffleComparator(grouping_key_positions, grouping_keys, lhs, rhs);
+      // Sort the virtual items: use AlbumShuffleComparatorTrackOrder as a grouping-key comparator with a cheap-to-copy lambda
+      // This sort method will keep the track number order so important in the grouped read
+      std::stable_sort(virtual_items.begin(), virtual_items.end(), [&grouping_key_positions, &grouping_keys, this](const int lhs, const int rhs) {
+        return AlbumShuffleComparatorTrackOrder(grouping_key_positions, grouping_keys, items_, lhs, rhs);
       });
       break;
     }
   }
 
-  // Update current virtual index
+  // I keep the computation of the virtual index because it is only return, if you want to ignore it, you can
+  // besides, it will be usefull in the cases I want to use the updated method
   if (current_item_index_.isValid()) {
-    current_virtual_index_ = static_cast<int>(virtual_items_.indexOf(current_item_index_.row()));
+    current_virtual_index_ = static_cast<int>(virtual_items.indexOf(current_item_index_.row()));
   }
   else if (!keep_position) {
     current_virtual_index_ = -1;
   }
+
+  return -1;
 
 }
 

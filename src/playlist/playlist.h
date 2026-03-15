@@ -337,6 +337,11 @@ class Playlist : public QAbstractListModel {
 
   bool SaveColumnValue(const QModelIndex &idx, const Column column, const QVariant &value);
 
+  void Shuffle(const PlaylistSequence::ShuffleMode shuffle_mode = PlaylistSequence::ShuffleMode::All);
+
+  // Saves the changes waiting for the save timer now, used when exiting, since the timer would fire after the playlist backend exited.
+  // Changes made while restoring are saved when the playlist is restored, wait for RestoreDone() when is_restoring() is true.
+  // This starts restoring the playlist again when it failed before, so is_restoring() can be true after this.
   void SavePending();
 
   void CancelFileTasks();
@@ -354,7 +359,6 @@ class Playlist : public QAbstractListModel {
   void Clear();
   void RemoveDuplicateSongs();
   void RemoveUnavailableSongs();
-  void Shuffle();
 
   void ShuffleModeChanged(const PlaylistSequence::ShuffleMode shuffle_mode);
 
@@ -446,6 +450,8 @@ class Playlist : public QAbstractListModel {
 
   QList<int> ItemRows(const PlaylistItem *item) const;
   void InvalidateItemRows();
+
+  int ReshuffleIndices(QList<int>& virtual_items, const PlaylistSequence::ShuffleMode shuffle_mode, const bool album_keep_track_order);
 
   void RemoveItemsNotInQueue();
 
