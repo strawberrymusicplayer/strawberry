@@ -140,6 +140,7 @@ Playlist::Playlist(const SharedPtr<TaskManager> task_manager,
                    const int id,
                    const QString &special_type,
                    const bool favorite,
+                   const bool remove_duplicates,
                    QObject *parent)
     : QAbstractListModel(parent),
       is_loading_(false),
@@ -182,6 +183,7 @@ Playlist::Playlist(const SharedPtr<TaskManager> task_manager,
       sort_column_(Column::Title),
       sort_order_(Qt::AscendingOrder),
       sort_state_changed_(false),
+      remove_duplicates_(remove_duplicates),
       closed_(false),
       save_generation_(0) {
 
@@ -1241,7 +1243,7 @@ bool Playlist::InsertMimeData(const QMimeData *data, const Qt::DropAction action
       // The rows are removed at once, and the removal can be undone regardless of the number of rows, so moved items can always be put back.
       if (action == Qt::MoveAction) {
         const int old_dynamic_future_length = source_playlist->dynamic_future_length();
-        source_playlist->undo_stack()->push(new PlaylistUndoCommandRemoveItems(source_playlist, source_rows));
+        source_playlist->undo_stack()->push(new PlaylistUndoCommandRemoveItems(source_playlist, items, source_rows));
         source_playlist->FillEmptyDynamicFuture(old_dynamic_future_length);
       }
     }
@@ -1501,6 +1503,10 @@ void Playlist::InsertItems(const PlaylistItemPtrList &itemsIn, const int pos, co
   }
 
   PlaylistItemPtrList items = itemsIn;
+
+  if (remove_duplicates_) {
+    RemoveDuplicateSongs(items);
+  }
 
   InsertItemsWithUndo(items, pos, enqueue, enqueue_next);
 
@@ -2747,7 +2753,7 @@ void Playlist::RemoveItemsWithoutUndo(const QList<int> &indicesIn) {
 
   const int old_dynamic_future_length = dynamic_future_length();
 
-  RemoveRowsWithoutUndo(rows);
+  RemoveRowsWithoutUndo(rows, items_);
 
   // The rows stored in the undo commands are no longer valid.
   undo_stack_->clear();
@@ -2776,34 +2782,7 @@ bool Playlist::removeRows(const int row, const int count, const QModelIndex &par
     ClearUndoStackAfterRemoval();
   }
   else {
-    undo_stack_->push(new PlaylistUndoCommandRemoveItems(this, row, count));
-  }
-
-  FillEmptyDynamicFuture(old_dynamic_future_length);
-
-  return true;
-
-}
-
-bool Playlist::removeRows(const QList<int> &rows) {
-
-  QList<int> sorted_rows = rows;
-  std::sort(sorted_rows.begin(), sorted_rows.end());
-  sorted_rows.erase(std::unique(sorted_rows.begin(), sorted_rows.end()), sorted_rows.end());
-
-  if (sorted_rows.isEmpty() || sorted_rows.first() < 0 || sorted_rows.last() >= items_.count()) {
-    return false;
-  }
-
-  const int old_dynamic_future_length = dynamic_future_length();
-
-  if (sorted_rows.count() > kUndoItemLimit) {
-    // Too big to keep in the undo stack. Also clear the stack because it might have been invalidated.
-    RemoveRowsWithoutUndo(sorted_rows);
-    ClearUndoStackAfterRemoval();
-  }
-  else {
-    undo_stack_->push(new PlaylistUndoCommandRemoveItems(this, sorted_rows));
+    undo_stack_->push(new PlaylistUndoCommandRemoveItems(this, items_, row, count));
   }
 
   FillEmptyDynamicFuture(old_dynamic_future_length);
@@ -2844,7 +2823,34 @@ void Playlist::EndRemoveItemsUndoStep() {
 
 }
 
-PlaylistItemPtrList Playlist::RemoveRowsWithoutUndo(const QList<int> &rows) {
+bool Playlist::removeRows(const QList<int> &rows, PlaylistItemPtrList &items) {
+
+  QList<int> sorted_rows = rows;
+  std::sort(sorted_rows.begin(), sorted_rows.end());
+  sorted_rows.erase(std::unique(sorted_rows.begin(), sorted_rows.end()), sorted_rows.end());
+
+  if (sorted_rows.isEmpty() || sorted_rows.first() < 0 || sorted_rows.last() >= items_.count()) {
+    return false;
+  }
+
+  const int old_dynamic_future_length = dynamic_future_length();
+
+  if (sorted_rows.count() > kUndoItemLimit) {
+    // Too big to keep in the undo stack. Also clear the stack because it might have been invalidated.
+    RemoveRowsWithoutUndo(sorted_rows, items);
+    ClearUndoStackAfterRemoval();
+  }
+  else {
+    undo_stack_->push(new PlaylistUndoCommandRemoveItems(this, items, sorted_rows));
+  }
+
+  FillEmptyDynamicFuture(old_dynamic_future_length);
+
+  return true;
+
+}
+
+PlaylistItemPtrList Playlist::RemoveRowsWithoutUndo(const QList<int> &rows, PlaylistItemPtrList &items) {
 
   if (rows.isEmpty() || rows.first() < 0 || rows.last() >= items_.count()) {
     return PlaylistItemPtrList();
@@ -2864,7 +2870,7 @@ PlaylistItemPtrList Playlist::RemoveRowsWithoutUndo(const QList<int> &rows) {
   }
 
   if (std::binary_search(rows.begin(), rows.end(), last_played_row())) {
-    removed_last_played_item_uuids_ << items_[last_played_row()]->uuid();
+    removed_last_played_item_uuids_ << items[last_played_row()]->uuid();
     // The history of a dynamic playlist ends at the last played item, so when it's removed, the history ends at the item before it which is not removed.
     if (dynamic_playlist_) {
       int new_last_played_row = last_played_row() - 1;
@@ -2877,27 +2883,27 @@ PlaylistItemPtrList Playlist::RemoveRowsWithoutUndo(const QList<int> &rows) {
   Q_EMIT layoutAboutToBeChanged();
 
   // The new row of each row, -1 for the removed rows.
-  QList<int> new_rows(items_.count(), -1);
-  PlaylistItemPtrList items;
-  items.reserve(rows.count());
+  QList<int> new_rows(items.count(), -1);
+  PlaylistItemPtrList new_items;
+  new_items.reserve(rows.count());
   PlaylistItemPtrList remaining_items;
-  remaining_items.reserve(items_.count() - rows.count());
+  remaining_items.reserve(items.count() - rows.count());
   qsizetype next_removed_row = 0;
-  for (int row = 0; row < items_.count(); ++row) {
+  for (int row = 0; row < items.count(); ++row) {
     if (next_removed_row < rows.count() && rows[next_removed_row] == row) {
-      items << items_[row];
+      new_items << items[row];
       ++next_removed_row;
     }
     else {
       new_rows[row] = static_cast<int>(remaining_items.count());
-      remaining_items << items_[row];
+      remaining_items << items[row];
     }
   }
-  items_ = remaining_items;
+  items = remaining_items;
   InvalidateItemRows();
 
   QList<QUuid> signal_track_ids;
-  for (const PlaylistItemPtr &item : std::as_const(items)) {
+  for (const PlaylistItemPtr &item : std::as_const(new_items)) {
     items_by_uuid_.remove(item->uuid());
     const int id = item->EffectiveMetadata().id();
     const int source_id = item->EffectiveMetadata().source_id();
@@ -2932,7 +2938,7 @@ PlaylistItemPtrList Playlist::RemoveRowsWithoutUndo(const QList<int> &rows) {
 
   Q_EMIT layoutChanged();
 
-  Q_ASSERT(items_.count() == virtual_items_.count());
+  Q_ASSERT(items.count() == virtual_items_.count());
 
   // Update current virtual index
   if (current_item_index_.isValid()) {
@@ -2951,13 +2957,13 @@ PlaylistItemPtrList Playlist::RemoveRowsWithoutUndo(const QList<int> &rows) {
 
   ScheduleSave();
 
-  return items;
+  return new_items;
 
 }
 
-void Playlist::InsertRowsWithoutUndo(const QList<int> &rows, const PlaylistItemPtrList &items) {
+void Playlist::InsertRowsWithoutUndo(const QList<int> &rows, PlaylistItemPtrList &items) {
 
-  if (rows.isEmpty() || rows.count() != items.count() || rows.first() < 0 || rows.last() >= items_.count() + rows.count()) {
+  if (rows.isEmpty() || rows.count() != items.count() || rows.first() < 0 || rows.last() >= items.count() + rows.count()) {
     return;
   }
 
@@ -2971,22 +2977,22 @@ void Playlist::InsertRowsWithoutUndo(const QList<int> &rows, const PlaylistItemP
 
   // The new row of each existing row.
   QList<int> new_rows;
-  new_rows.reserve(items_.count());
+  new_rows.reserve(items.count());
   PlaylistItemPtrList new_items;
-  new_items.reserve(items_.count() + items.count());
+  new_items.reserve(items.count() + items.count());
   qsizetype next_inserted_row = 0;
   qsizetype old_row = 0;
-  for (int row = 0; row < items_.count() + items.count(); ++row) {
+  for (int row = 0; row < items.count() + items.count(); ++row) {
     if (next_inserted_row < rows.count() && rows[next_inserted_row] == row) {
       new_items << items[next_inserted_row++];
     }
     else {
       new_rows << row;
-      new_items << items_[old_row++];
+      new_items << items[old_row++];
     }
   }
-  const int old_count = static_cast<int>(items_.count());
-  items_ = new_items;
+  const int old_count = static_cast<int>(items.count());
+  items = new_items;
   InvalidateItemRows();
 
   bool has_generated_uuids = false;
@@ -3013,7 +3019,7 @@ void Playlist::InsertRowsWithoutUndo(const QList<int> &rows, const PlaylistItemP
     }
     if (item->signal()) {
       if (signal_part_first_row != part_first_row) {
-        signal_track_ids << std::make_pair(part_first_row > 0 ? items_[part_first_row - 1]->uuid() : QUuid(), QList<QUuid>());
+        signal_track_ids << std::make_pair(part_first_row > 0 ? items[part_first_row - 1]->uuid() : QUuid(), QList<QUuid>());
         signal_part_first_row = part_first_row;
       }
       signal_track_ids.last().second << item->uuid();
@@ -3048,7 +3054,7 @@ void Playlist::InsertRowsWithoutUndo(const QList<int> &rows, const PlaylistItemP
 
   Q_EMIT layoutChanged();
 
-  Q_ASSERT(items_.count() == virtual_items_.count());
+  Q_ASSERT(items.count() == virtual_items_.count());
 
   // Update current virtual index
   if (current_item_index_.isValid()) {
@@ -3303,7 +3309,7 @@ void Playlist::Clear() {
     undo_stack_->clear();
   }
   else if (count > 0) {
-    undo_stack_->push(new PlaylistUndoCommandRemoveItems(this, 0, count));
+    undo_stack_->push(new PlaylistUndoCommandRemoveItems(this, items_, 0, count));
   }
 
   TurnOffDynamicPlaylist();
@@ -4070,14 +4076,21 @@ struct SongSimilarEqual {
 
 }  // namespace
 
-void Playlist::RemoveDuplicateSongs() {
+void Playlist::RemoveDuplicateSongs(PlaylistItemPtrList &items) {
 
   QList<int> rows_to_remove;
   std::unordered_map<Song, int, SongSimilarHash, SongSimilarEqual> unique_songs;
 
-  for (int row = 0; row < items_.count(); ++row) {
-    const PlaylistItemPtr item = items_.value(row);
+  for (int row = 0; row < items.count(); ++row) {
+    const PlaylistItemPtr item = items.value(row);
     const Song &song = item->EffectiveMetadata();
+
+    // Keep tracks with no identifying metadata. They cannot be matched reliably.
+    // Having just artist / album tags is not a sufficient criteria to decide if a song is a duplicate
+    // the title or the fingerprint or the accoutid_fingerprint are required at least
+    if (song.title().isEmpty() && song.fingerprint().isEmpty() && song.acoustid_fingerprint().isEmpty()) {
+      continue;
+    }
 
     bool found_duplicate = false;
 
@@ -4101,7 +4114,7 @@ void Playlist::RemoveDuplicateSongs() {
     }
   }
 
-  removeRows(rows_to_remove);
+  removeRows(rows_to_remove, items);
 
 }
 

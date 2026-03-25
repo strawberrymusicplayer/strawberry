@@ -86,6 +86,9 @@ using ColumnAlignmentMap = QMap<int, Qt::Alignment>;
 Q_DECLARE_METATYPE(Qt::Alignment)
 Q_DECLARE_METATYPE(ColumnAlignmentMap)
 
+// This default value keep the current behavior : the duplicates are ignored
+static constexpr bool REMOVE_DUPLICATES_DEFAULT = false;
+
 class Playlist : public QAbstractListModel {
   Q_OBJECT
 
@@ -106,6 +109,7 @@ class Playlist : public QAbstractListModel {
                     const int id,
                     const QString &special_type = QString(),
                     const bool favorite = false,
+                    const bool remove_duplicates = false,
                     QObject *parent = nullptr);
 
   ~Playlist() override;
@@ -215,6 +219,10 @@ class Playlist : public QAbstractListModel {
   int previous_row(const bool ignore_repeat_track = false) const;
   int take_previous_row(const bool ignore_repeat_track = false);
 
+  void update_setting(const bool remove_duplicates) {
+    remove_duplicates_ = remove_duplicates;
+  }
+
   QModelIndex current_index() const;
 
   bool stop_after_current() const;
@@ -291,6 +299,12 @@ class Playlist : public QAbstractListModel {
 
   bool ApplyValidityOnCurrentSong(const QUrl &url, bool valid);
 
+  // Get the real position for skipping the grouped tracks
+  int get_real_pos(int pos, const int origin);
+
+  // Update the list of the tracks moved
+  void update_list_to_move(QList<int> &list);
+
   void RemoveDeletedSongs();
 
   void StopAfter(const int row);
@@ -341,6 +355,8 @@ class Playlist : public QAbstractListModel {
 
   void CancelFileTasks();
 
+  void RemoveDuplicateSongs(PlaylistItemPtrList &items);
+
  public Q_SLOTS:
   void set_current_row(const int i, const Playlist::AutoScroll autoscroll = Playlist::AutoScroll::Maybe, const bool is_stopping = false, const bool force_inform = false);
   void Paused();
@@ -352,7 +368,13 @@ class Playlist : public QAbstractListModel {
   void UpdateItems(SongList songs, const QSet<QUuid> &uuids = QSet<QUuid>());
 
   void Clear();
-  void RemoveDuplicateSongs();
+  void RemoveDuplicateSongs() {
+    RemoveDuplicateSongs(items_);
+  }
+  bool removeRows(QList<int> &rows) {
+    return removeRows(rows, items_);
+  }
+
   void RemoveUnavailableSongs();
   void Shuffle();
 
@@ -424,8 +446,8 @@ class Playlist : public QAbstractListModel {
 
   void InsertItemsWithoutUndo(const PlaylistItemPtrList &items, const int pos, const bool enqueue = false, const bool enqueue_next = false);
   PlaylistItemPtrList RemoveItemsWithoutUndo(const int row, const int count);
-  PlaylistItemPtrList RemoveRowsWithoutUndo(const QList<int> &rows);
-  void InsertRowsWithoutUndo(const QList<int> &rows, const PlaylistItemPtrList &items);
+  PlaylistItemPtrList RemoveRowsWithoutUndo(const QList<int> &rows, PlaylistItemPtrList &items);
+  void InsertRowsWithoutUndo(const QList<int> &rows, PlaylistItemPtrList &items);
   void MergeShuffledVirtualItems(QList<int> new_rows);
   void ReshuffleIndicesAfterInsert();
   void RestorePositionOfRemovedCurrentItem(const QList<int> &inserted_rows);
@@ -449,6 +471,8 @@ class Playlist : public QAbstractListModel {
 
   void RemoveItemsNotInQueue();
 
+  // Removes rows with given indices from this playlist.
+  bool removeRows(const QList<int> &rows, PlaylistItemPtrList &items);
   void TurnOnDynamicPlaylist(PlaylistGeneratorPtr gen);
   void ResetDynamicItemsPending();
   PlaylistGeneratorInserter *NewDynamicInserter(const int count);
@@ -576,6 +600,10 @@ class Playlist : public QAbstractListModel {
   Column sort_column_;
   Qt::SortOrder sort_order_;
   bool sort_state_changed_;
+
+  // Variables to insert tracks
+  bool remove_duplicates_;
+
   bool closed_;
   quint64 save_generation_;
 };
