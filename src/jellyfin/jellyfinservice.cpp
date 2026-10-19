@@ -303,9 +303,10 @@ void JellyfinService::ReloadSettings() {
 
   // The password is stored in the credentials manager, only read it when Jellyfin is configured, since reading it can show a keyring password prompt.
   // Settings are reloaded for changes on every settings page, so only read it again when it could have changed.
+  // Another credentials backend can have another password, also when the settings page didn't save it.
   bool read_password = false;
   if (enabled && server_url_.isValid() && !username_.isEmpty()) {
-    read_password = password_.isEmpty() || password_saved_ || NormalizedServerUrl(server_url_) != NormalizedServerUrl(previous_server_url) || username_ != previous_username;
+    read_password = password_.isEmpty() || password_saved_ || password_backend_ != CredentialsManager::BackendSelection() || NormalizedServerUrl(server_url_) != NormalizedServerUrl(previous_server_url) || username_ != previous_username;
   }
   else {
     // Jellyfin was disabled or is not configured, a password read in progress must not start a login, the login waiting for it fails below.
@@ -342,6 +343,7 @@ void JellyfinService::ReloadSettings() {
       QObject::disconnect(&*read_password_reply_, nullptr, this, nullptr);
       read_password_reply_.reset();
     }
+    password_backend_ = CredentialsManager::BackendSelection();
     read_password_reply_ = credentials_manager_->ReadPasswordAsync(QLatin1String(JellyfinSettings::kCredentialsService));
     QObject::connect(&*read_password_reply_, &CredentialsReply::Finished, this, &JellyfinService::ReadPasswordFinished);
   }

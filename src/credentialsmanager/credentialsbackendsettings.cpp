@@ -17,9 +17,14 @@
  *
  */
 
+#include <filesystem>
+#include <system_error>
+
 #include <QByteArray>
 #include <QString>
 #include <QSettings>
+#include <QFile>
+#include <QFileInfo>
 
 #include "core/settings.h"
 #include "credentialsbackendsettings.h"
@@ -27,8 +32,28 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
+
 constexpr char kSettingsGroup[] = "Credentials";
+
+// Returns whether the user settings file can't be read, a missing file is not an error.
+bool SettingsFileUnreadable(const QSettings &s) {
+
+#ifdef Q_OS_WIN
+  // The native format is the registry, Qt doesn't report registry keys which can't be read, and the user's own registry keys are readable.
+  if (s.format() == QSettings::NativeFormat) return false;
+#endif
+
+  // QFileInfo::exists() also returns false when a directory in the path can't be searched, this only returns not_found when the file is missing, and follows symbolic links.
+  std::error_code error_code;
+  if (std::filesystem::status(QFileInfo(s.fileName()).filesystemFilePath(), error_code).type() == std::filesystem::file_type::not_found) return false;
+
+  // Opening the file also fails when it's a directory.
+  QFile file(s.fileName());
+  return !file.open(QIODevice::ReadOnly);
+
 }
+
+}  // namespace
 
 QString CredentialsBackendSettings::name() const {
   return u"Settings"_s;
@@ -36,10 +61,23 @@ QString CredentialsBackendSettings::name() const {
 
 CredentialsResult CredentialsBackendSettings::ReadPassword(const QString &service) {
 
+  // Passwords are only saved in the user settings, a password in the system or organization settings would still be read after it was deleted, and moved back to a secure backend.
   Settings s;
+  s.setFallbacksEnabled(false);
   s.beginGroup(kSettingsGroup);
   const QByteArray password = s.value(service).toByteArray();
   s.endGroup();
+
+  // A settings file which can't be parsed returns no password, which is not handled like a missing password.
+  if (s.status() == QSettings::FormatError) {
+    return CredentialsResult::Error(u"Failed to parse settings file."_s);
+  }
+
+  // The access error of the settings is not checked, since it's also set when a system settings file can't be read, so the user settings file is checked instead.
+  // Otherwise a password in it would look deleted, and be moved to a secure backend again when it can be read later.
+  if (SettingsFileUnreadable(s)) {
+    return CredentialsResult::Error(u"Failed to read settings file."_s);
+  }
 
   if (password.isEmpty()) return CredentialsResult::NotFound();
 

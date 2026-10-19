@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -57,6 +57,9 @@ class SettingsPage : public QWidget {
 
   // Return false to grey out the page's item in the list.
   virtual bool IsEnabled() const { return true; }
+
+  // Return true when the page needs to be saved for changes which are not made in its widgets, for example a setting on another page which it depends on, the pages are saved in order.
+  virtual bool IsChanged() const { return false; }
 
   virtual void Load() = 0;
 
