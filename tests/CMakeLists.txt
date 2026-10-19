@@ -207,6 +207,12 @@ if(HAVE_MPRIS2)
   add_test_file(src/mpris2_test.cpp false)
   target_link_libraries(mpris2_test PRIVATE Qt${QT_VERSION_MAJOR}::DBus)
 endif()
+
+add_test_file(src/credentialsmanager_test.cpp false)
+if(HAVE_SUBSONIC OR HAVE_JELLYFIN)
+  add_test_file(src/passwordsettingspage_test.cpp true)
+endif()
+
 if(HAVE_MOODBAR)
   add_test_file(src/moodbarbuilder_test.cpp false)
   add_test_file(src/moodbarloader_test.cpp false)

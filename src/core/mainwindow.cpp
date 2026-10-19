@@ -199,6 +199,7 @@
 #endif
 
 #include "streaming/streamingservices.h"
+#include "credentialsmanager/credentialsmanager.h"
 #include "streaming/streamingservice.h"
 #include "streaming/streaminglibraryview.h"
 #include "streaming/streamingfavoritesview.h"
@@ -1292,6 +1293,7 @@ void MainWindow::ReloadAllSettings() {
   playlist_list_->ReloadSettings();
   smartplaylists_view_->ReloadSettings();
   radio_view_->ReloadSettings();
+  app_->credentials_manager()->ReloadSettings();
   app_->streaming_services()->ReloadSettings();
   // The services which were enabled are added after the settings of the other services are reloaded, they load the settings when they're added.
   ReloadStreamingServices();

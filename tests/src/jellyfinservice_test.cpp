@@ -19,14 +19,18 @@
 
 #include "config.h"
 
+#include <functional>
 #include <memory>
 
 #include "gtest_include.h"
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QList>
 #include <QString>
 #include <QUrl>
 
+#include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
 #include "core/settings.h"
 #include "core/song.h"
@@ -37,6 +41,8 @@
 #include "collection/collectionbackend.h"
 #include "covermanager/albumcoverloader.h"
 #include "credentialsmanager/credentialsmanager.h"
+#include "credentialsmanager/credentialsbackendinterface.h"
+#include "credentialsmanager/credentialsresult.h"
 #include "constants/jellyfinsettings.h"
 #include "jellyfin/jellyfinservice.h"
 
@@ -44,6 +50,62 @@ using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
+
+using BackendType = CredentialsManager::BackendType;
+
+// Only KWallet has a password, the backends the password was read from are added to a list.
+class FakeCredentialsBackend : public CredentialsBackendInterface {
+ public:
+  FakeCredentialsBackend(const BackendType backend_type, QList<BackendType> *reads) : backend_type_(backend_type), reads_(reads) {}
+
+  QString name() const override { return CredentialsManager::BackendToString(backend_type_); }
+
+  void CheckAvailable(const AvailableCallback &available_callback) override { available_callback(true); }
+
+  void ReadPassword(const QString &service, const ResultCallback &callback) override {
+    Q_UNUSED(service)
+    reads_->append(backend_type_);
+    callback(backend_type_ == BackendType::KWallet ? CredentialsResult::Success(u"secret"_s) : CredentialsResult::NotFound());
+  }
+
+  void SavePassword(const QString &service, const QString &password, const ResultCallback &callback) override {
+    Q_UNUSED(service)
+    Q_UNUSED(password)
+    callback(CredentialsResult::Success());
+  }
+
+  void DeletePassword(const QString &service, const ResultCallback &callback) override {
+    Q_UNUSED(service)
+    callback(CredentialsResult::Success());
+  }
+
+ private:
+  const BackendType backend_type_;
+  QList<BackendType> *reads_;
+};
+
+class TestCredentialsManager : public CredentialsManager {
+ public:
+  explicit TestCredentialsManager(QList<BackendType> *reads) : reads_(reads) {}
+
+ protected:
+  ScopedPtr<CredentialsBackendInterface> CreateBackend(const BackendType backend_type) override {
+    return ScopedPtr<CredentialsBackendInterface>(new FakeCredentialsBackend(backend_type, reads_));
+  }
+
+ private:
+  QList<BackendType> *reads_;
+};
+
+void WaitFor(const std::function<bool()> &condition) {
+
+  QElapsedTimer timer;
+  timer.start();
+  while (!condition() && timer.elapsed() < 5000) {
+    QCoreApplication::processEvents();
+  }
+
+}
 
 class JellyfinServiceTest : public ::testing::Test {
  protected:
@@ -172,5 +234,39 @@ TEST_F(JellyfinServiceTest, FavoritesAreDeletedWhenUserChangedWhileServiceIsRunn
   service->ReloadSettings();
   QCoreApplication::processEvents();
   EXPECT_TRUE(service->songs_collection_backend()->GetAllSongs().isEmpty());
+
+}
+
+// Regression test: the password of the previous credentials backend was still used when another backend was selected, unless the settings page saved the password.
+TEST_F(JellyfinServiceTest, PasswordIsReadAgainWhenCredentialsBackendChanged) {
+
+  // Nothing listens on the port, so logging in fails.
+  SetAccount(u"https://127.0.0.1:1"_s, u"user"_s);
+  {
+    Settings s;
+    s.beginGroup(QLatin1String(JellyfinSettings::kSettingsGroup));
+    s.setValue(QLatin1String(JellyfinSettings::kEnabled), true);
+    s.endGroup();
+  }
+  CredentialsManager::SaveBackend(BackendType::KWallet);
+
+  QList<BackendType> reads;
+  credentials_manager_ = make_shared<TestCredentialsManager>(&reads);
+  const SharedPtr<JellyfinService> service = CreateService();
+  WaitFor([&reads]() { return reads.contains(BackendType::KWallet); });
+  for (int i = 0; i < 20; ++i) QCoreApplication::processEvents();
+  EXPECT_TRUE(reads.contains(BackendType::KWallet));
+
+  // The password is not read again when other settings are changed.
+  reads.clear();
+  service->ReloadSettings();
+  for (int i = 0; i < 20; ++i) QCoreApplication::processEvents();
+  EXPECT_TRUE(reads.isEmpty());
+
+  CredentialsManager::SaveBackend(BackendType::Settings);
+  credentials_manager_->ReloadSettings();
+  service->ReloadSettings();
+  WaitFor([&reads]() { return reads.contains(BackendType::Settings); });
+  EXPECT_TRUE(reads.contains(BackendType::Settings));
 
 }

@@ -290,6 +290,7 @@ class JellyfinService : public StreamingService {
   QUrl server_url_;
   QString username_;
   QString password_;
+  QString password_backend_;  // The credentials backend which was selected when the password was read.
   mutable QString device_id_;
   QString failed_password_;  // The password of the last failed login, setting it again doesn't allow automatic logins again.
   QString access_token_;

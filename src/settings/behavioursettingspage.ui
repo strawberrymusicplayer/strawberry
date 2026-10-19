@@ -382,6 +382,49 @@
     </widget>
    </item>
    <item>
+    <widget class="QGroupBox" name="groupbox_credentials">
+     <property name="title">
+      <string>Passwords</string>
+     </property>
+     <layout class="QVBoxLayout" name="layout_credentials">
+      <item>
+       <layout class="QHBoxLayout" name="layout_credentials_backend">
+        <item>
+         <widget class="QLabel" name="label_credentials_backend">
+          <property name="text">
+           <string>Store passwords in</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QComboBox" name="combobox_credentials_backend"/>
+        </item>
+        <item>
+         <spacer name="spacer_credentials_backend">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>40</width>
+            <height>20</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QLabel" name="label_credentials_backend_info">
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
     <spacer name="spacer_bottom">
      <property name="orientation">
       <enum>Qt::Vertical</enum>
@@ -417,6 +460,7 @@
   <tabstop>combobox_doubleclickplaylistaddmode</tabstop>
   <tabstop>spinbox_seekstepsec</tabstop>
   <tabstop>spinbox_volumeincrement</tabstop>
+  <tabstop>combobox_credentials_backend</tabstop>
  </tabstops>
  <resources/>
  <connections/>
