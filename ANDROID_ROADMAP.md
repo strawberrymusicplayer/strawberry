@@ -928,11 +928,15 @@ The user also requested removing these arrows from the navigation/menu bar when 
 - The diagnostic build is not a release fix: the local redirect and identity changes were removed from the tracked source after building, and the plugin's client-ID property remains only in the ignored generated build tree. No account data was copied from the FP5.
 - The original emulator rejected an in-place APK update for insufficient storage and afterwards no longer listed the Strawberry package; whether its app data remains could not be verified. The alternative OAuth test instead uses a newly created, separate emulator with more storage.
 
+**Desktop comparison (2026-11-28):**
+- A separate Linux diagnostic using librespot 0.8.0, the same example OAuth client and scopes, and the same test track received a fresh authorization from the user's account. Its connected session reported that its client ID matched the example identity. Playback succeeded: a measurement-only sink received non-silent decoded audio; no audio or tokens were saved. This confirms that this account and track worked in the tested desktop configuration, but does not by itself identify why Android's Login5 request failed.
+- A follow-up Android diagnostic is prepared to record only boolean comparisons of the actual Login5 and client-token request IDs, without recording the IDs or credentials. The emulator test remains pending.
+
 **Next steps:**
 - Set up a durable release source-delivery location and attach the generated source bundle, manifest and licence inventory to any APK distribution.
 - The project currently configures and packages arm64-v8a only; build and register additional ABI archives only if the Android distribution expands to ship them.
 - Keep Spotify disabled in normal Android builds. The default-off `ENABLE_ANDROID_SPOTIFY` option requires the plugin probe and enables a local test with a Spotify developer app's client ID, PKCE, and a direct loopback redirect. It does not depend on the Last.fm login work.
-- Investigate Login5's `BAD_REQUEST` and custom-app eligibility without logging credentials. The Keymaster OAuth emulator test also reached `BAD_REQUEST`; do not repeat it or the rejected custom-ID client-token request without new evidence. Verify any proposed playback fix with an FP5 test.
+- Complete the Android request-identity diagnostic and investigate Login5's `BAD_REQUEST` without logging credentials. The Keymaster OAuth emulator test also reached `BAD_REQUEST`; do not repeat it or the rejected custom-ID client-token request without new evidence. Verify any proposed playback fix with an FP5 test.
 - Do not repeat plugin-version-only tests: upgrading 0.14.4 to 0.15.4 did not change the failure. Playback, seeking, track transitions, background playback and further login-lifecycle verification remain untested or incomplete.
 
 ## 23. Investigate Discord Rich Presence support on Android
