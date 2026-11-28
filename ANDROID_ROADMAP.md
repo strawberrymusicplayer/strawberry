@@ -12,7 +12,7 @@ Each item is completed one point at a time: fix, test, and commit each point sep
 
 1. The remaining open items: 22, 24, 28, 29, 30, 31, 32, 33, 35, 36, and finally 9 (physical-device verification, which needs a device).
    Item 23 is investigated and blocked on licensing; items 16, 20, 21 and 26 are done.
-   Item 22 is under focused investigation; upstream evidence points to Spotify-side, account-specific audio-key restrictions, but the user's exact response has not been captured (see item 22).
+   Item 22 is under focused investigation; FP5 playback failed during Login5, before an audio-key request (see item 22).
 
 ## 18. Review the Android changes for coding best practices
 
@@ -833,7 +833,7 @@ The user also requested removing these arrows from the navigation/menu bar when 
 
 ## 22. Build and bundle a Spotify GStreamer plugin for Android
 
-**Status:** Investigating (upstream evidence points to Spotify-side, account-specific audio-key refusal; the exact response for the user's account was not captured)
+**Status:** Investigating (FP5 playback fails during Login5; the cause remains unconfirmed)
 
 **Problem:** Spotify playback requires a GStreamer plugin that is not included in the Android SDK, so Spotify is currently disabled on Android.
 
@@ -910,14 +910,19 @@ The user also requested removing these arrows from the navigation/menu bar when 
 - Librespot [issue 1649](https://github.com/librespot-org/librespot/issues/1649) reports `audio key error 0 1` on librespot 0.8.0. [Issue 1735](https://github.com/librespot-org/librespot/issues/1735) reproduced that error for one Premium account while another Premium account played the same tracks on the same machine and binary; it was closed as a duplicate of 1649.
 - The librespot maintainer describes 1649 in [discussion 1685](https://github.com/librespot-org/librespot/discussions/1685) as account-specific restrictions recently enforced by Spotify and says no client-side fix is known. [PR 1869](https://github.com/librespot-org/librespot/pull/1869) likewise identifies a Spotify access-point audio-key refusal and explicitly says its proposed change only fails faster and more clearly; it does not restore playback.
 - A [reported Spotify support response](https://community.volumio.com/t/2026-spotify-plugin/77605/30) says legacy eSDK v1 playback is being phased out and only accounts that used such a device within the previous year remain eligible. This is a third-party report of a support response, not a published Spotify technical specification.
-- **Assessment:** The reproduced failure is a Spotify Login5 credential rejection, not an audio-key refusal. A Strawberry/plugin client-ID mismatch is the leading explanation, but it still needs confirmation against the configured client ID and a playback retest with matching IDs. The upstream account-restriction evidence is background only unless a future test reaches the audio-key request.
+- **Assessment:** The reproduced failure is a Spotify Login5 rejection, not an audio-key refusal. A Strawberry/plugin client-ID mismatch was identified as a candidate cause; the subsequent client-ID test and its limitations are recorded below. The upstream account-restriction evidence is background only unless a future test reaches the audio-key request.
 - Normal APK packaging is currently blocked by the local Android SDK/build toolchain (missing API 37; the API 34 fallback hits a D8 failure in `ClockActivity$1`). The diagnostic APK was repacked from the prior APK and installed in-place on the FP5; its app data was preserved.
+
+**FP5 client-ID test (2026-11-28):**
+- A local test build adds an Android-only client-ID handoff and a temporary `client-id` property to the generated plugin source. The user confirmed the ID saved in Strawberry matches their Spotify Developer Dashboard, and reauthorized Spotify.
+- Playback still failed. The credential-safe log reported `FaultyRequest(BAD_REQUEST)` from Login5, followed by the generic "track is not available"; it did not report an audio-key refusal. A change in the Login5 error alone does not prove that the configured ID reached librespot or establish why the request was rejected.
+- The test build's plugin changes exist only in the ignored generated build tree, and the Strawberry changes are uncommitted. The FP5 settings screen also became unresponsive during testing; a force-stop and restart restored responsiveness, but its cause was not established.
 
 **Next steps:**
 - Set up a durable release source-delivery location and attach the generated source bundle, manifest and licence inventory to any APK distribution.
 - The project currently configures and packages arm64-v8a only; build and register additional ABI archives only if the Android distribution expands to ship them.
 - Keep Spotify disabled in normal Android builds. The default-off `ENABLE_ANDROID_SPOTIFY` option requires the plugin probe and enables a local test with a Spotify developer app's client ID, PKCE, and a direct loopback redirect. It does not depend on the Last.fm login work.
-- Compare the configured Spotify OAuth client ID with the `SessionConfig` client ID used by the pinned plugin; no ID or secret needs to be shared in logs. If they differ, pass the OAuth client ID through to librespot and retest. If they match but Login5 still returns `INVALID_CREDENTIALS`, investigate token/client eligibility with the same credential-safe logging.
+- Verify that the configured OAuth client ID reaches the test plugin and its `SessionConfig`, using only credential-free boolean diagnostics. If confirmed, investigate why Login5 rejects the resulting request; do not assume the changed error proves the hypothesis.
 - Do not repeat plugin-version-only tests: upgrading 0.14.4 to 0.15.4 did not change the failure. Playback, seeking, track transitions, background playback and further login-lifecycle verification remain untested or incomplete.
 
 ## 23. Investigate Discord Rich Presence support on Android
