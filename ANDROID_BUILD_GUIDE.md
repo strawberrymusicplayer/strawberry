@@ -459,8 +459,20 @@ See [Android storage access](ANDROID_STORAGE.md) for implementation details, per
 ```bash
 cd build
 
-# Build using all available CPU cores
-cmake --build . --target strawberry_make_apk --parallel $(nproc)
+# Example JDK 17 installation; use the path to your own JDK 17.
+export JAVA_HOME="$HOME/.jdks/jbr-17.0.14"
+export PATH="$JAVA_HOME/bin:$PATH"
+
+cmake --build . --target strawberry --parallel 2
+cmake -E make_directory android-build/libs/arm64-v8a
+cmake -E copy libstrawberry_arm64-v8a.so android-build/libs/arm64-v8a/libstrawberry_arm64-v8a.so
+GRADLE_OPTS="-Dorg.gradle.workers.max=2" \
+  "$HOME/Qt/6.7.3/gcc_64/bin/androiddeployqt" \
+  --input "$PWD/android-strawberry-deployment-settings.json" \
+  --output "$PWD/android-build" \
+  --apk "$PWD/android-build/strawberry.apk" \
+  --depfile "$PWD/android-build/strawberry.d" \
+  --builddir "$PWD" --android-platform android-34 --release
 ```
 
 **Build Output Locations:**
@@ -474,19 +486,18 @@ cmake --build . --target strawberry_make_apk --parallel $(nproc)
 **Android package sources:** `android/` is the Qt package source directory (`QT_ANDROID_PACKAGE_SOURCE_DIR`) and is copied into `build/android-build/`.
 Put the app's Java sources in `android/java/`, never in `android/src/`: when the package source directory has a `src/` directory, `androiddeployqt` replaces `build/android-build/src/`, which removes the GStreamer Java classes copied there and makes the app crash at startup ("Could not retrieve class org.freedesktop.gstreamer.GStreamer").
 
-**Android SDK platform:** `androiddeployqt` compiles against the highest platform installed in the SDK.
-Android Gradle plugin 7.4.1, which Qt 6.7 uses, cannot resolve a platform installed as `android-37.0` (Gradle reports that it cannot find `platforms;android-37`).
-Either remove that platform, or build the `strawberry` target and run the `androiddeployqt` command from `build/CMakeFiles/strawberry_make_apk.dir/build.make` yourself, adding `--android-platform android-34`.
-Run the `cmake -E copy` command just above it first, or copy `build/libstrawberry_arm64-v8a.so` to `build/android-build/libs/arm64-v8a/` yourself; otherwise the APK silently keeps the previous library.
-Gradle uses one worker per CPU core; set `GRADLE_OPTS="-Dorg.gradle.workers.max=2"` to limit it.
+**Android SDK platform:** Qt's generated `strawberry_make_apk` target lets `androiddeployqt` select the highest installed platform.
+On this machine, Android Gradle plugin 7.4.1 cannot resolve the `android-37.0` installation as `platforms;android-37`.
+The command above explicitly selects Android 34 and uses JDK 17; a full Java recompilation and APK build succeeded with this combination.
+An earlier Android 34 packaging attempt using the system Java 21 runtime failed during D8 dexing, but the cause of that failure was not established.
+The native library copy is required before manual `androiddeployqt` invocation; otherwise the APK can contain an older build.
+Gradle's worker limit is set through `GRADLE_OPTS` because `androiddeployqt` regenerates `gradle.properties`.
 
 ### 5. Expected Build Output
 
 The build produces an Android APK file ready for deployment:
 
 ```
-[100%] Built target strawberry_make_apk
-...
 Android package built successfully ...
   -- File: .../build/android-build/build/outputs/apk/release/android-build-release-unsigned.apk
 ```
