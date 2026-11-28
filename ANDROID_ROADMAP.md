@@ -10,9 +10,8 @@ Status values: Planned, In progress, Done.
 Work through these items in this order.
 Each item is completed one point at a time: fix, test, and commit each point separately.
 
-1. The remaining open items: 22, 24, 28, 29, 30, 31, 32, 33, 35, 36, and finally 9 (physical-device verification, which needs a device).
-   Item 23 is investigated and blocked on licensing; items 16, 20, 21 and 26 are done.
-   Item 22 is under focused investigation; FP5 playback failed during Login5, before an audio-key request (see item 22).
+1. The remaining open items: 24, 28, 29, 30, 31, 32, 33, 35, 36, and finally 9 (physical-device verification, which needs a device).
+   Item 23 is investigated and blocked on licensing; items 16, 20, 21, 22 and 26 are done.
 
 ## 18. Review the Android changes for coding best practices
 
@@ -833,11 +832,15 @@ The user also requested removing these arrows from the navigation/menu bar when 
 
 ## 22. Build and bundle a Spotify GStreamer plugin for Android
 
-**Status:** Investigating (FP5 playback fails during Login5; the cause remains unconfirmed)
+**Status:** Done (Android Spotify removed following investigation; desktop unchanged)
 
 **Problem:** Spotify playback requires a GStreamer plugin that is not included in the Android SDK, so Spotify is currently disabled on Android.
 
 **Goal:** Investigate building and bundling an Android-compatible Spotify GStreamer plugin to restore Spotify playback.
+
+**Decision (2026-11-29):** Remove Spotify from Android builds at the user's request. Playback with the user's developer app ID failed even with the desktop-shaped client-token payload. Spotify's [Developer Policy](https://developer.spotify.com/policy) limits an application to one client ID and restricts alarm functionality without written approval and integration with other services' streams or content. The user does not want the alternative that requires the Spotify app. These policy concerns and the unsuccessful playback tests led to removing the Android service and plugin build options; desktop Spotify support remains unchanged. The investigation below is historical.
+
+**Removal validation:** The Android native library built without Spotify service objects or plugin registration. Reconfiguration with the former Android Spotify options enabled still excluded Spotify and removed the obsolete cache entries and staged plugin licences. A repacked diagnostic APK launched on the emulator, and the desktop Spotify request tests passed. Standard APK packaging remains blocked by the missing Android 37 SDK on this machine.
 
 **Initial findings:**
 - The installed Android GStreamer 1.28.8 SDK contains no Spotify plugin files; CMake currently forces `HAVE_SPOTIFY` off on Android.
@@ -878,7 +881,7 @@ The user also requested removing these arrows from the navigation/menu bar when 
   The patch was removed afterwards and the build reconfigured with the probe off.
   This verifies TLS trust in the app process, not a valid login or playback.
 - [dist/scripts/build-android-gst-plugin-spotify.sh](dist/scripts/build-android-gst-plugin-spotify.sh) originally reproduced the 0.14.4 archive build with SHA-256-pinned source, Rust 1.85.0, cargo-c 0.10.13 and `--locked` crates, without debug information or local build paths.
-  It now pins 0.15.4+fixup and requires Rust 1.92.0; see [the build guide](ANDROID_BUILD_GUIDE.md) for the current instructions.
+  The historical script now pins 0.15.4+fixup and requires Rust 1.92.0; Android builds no longer accept its archive.
   It also outputs the plugin's MPL-2.0 licence, the linked crates with their declared licences (231 for arm64), and a build manifest with the archive checksum.
   A release arm64 archive from the script (28 MB, versus 204 MB with debug information) registered `spotifyaudiosrc` in the app on the emulator, which stayed running; the probe APK was about 39 MB.
   The build was then restored with the probe off.
@@ -938,13 +941,7 @@ The user also requested removing these arrows from the navigation/menu bar when 
 - Spotify's [Developer Policy](https://developer.spotify.com/policy) says an application may not use more than one client ID/security code, and also restricts applications integrated with other services' streams or content and alarm functionality. Whether and how those terms apply to this app and the diagnostic approach needs review; the successful experiment does not establish permission to ship it.
 - Spotify's [Android SDK](https://developer.spotify.com/documentation/android) offers a documented App Remote alternative that controls playback in the installed Spotify app rather than playing audio through Strawberry's GStreamer pipeline. It requires the Spotify app and user authorization; its suitability, integration effort, and policy compatibility have not been tested or established.
 
-**Next steps:**
-- Set up a durable release source-delivery location and attach the generated source bundle, manifest and licence inventory to any APK distribution.
-- The project currently configures and packages arm64-v8a only; build and register additional ABI archives only if the Android distribution expands to ship them.
-- Keep Spotify disabled in normal Android builds. The default-off `ENABLE_ANDROID_SPOTIFY` option requires the plugin probe and enables a local test with a Spotify developer app's client ID, PKCE, and a direct loopback redirect. It does not depend on the Last.fm login work.
-- Assess the policy implications and the documented Android App Remote alternative before proposing an implementation. The user-configured developer-app OAuth and the Keymaster OAuth are different identities, and Spotify's policy limits client IDs per application. The successful playback test does not establish that one token can serve both Web API browsing and playback. Resolve the reported Web API rate limit and verify any proposed solution with multiple tracks, login lifecycle, and FP5 playback.
-- Both the custom developer ID and the Keymaster ID were rejected when substituted into the Android-shaped client-token request; do not repeat those substitutions without new evidence.
-- Do not repeat plugin-version-only tests: upgrading 0.14.4 to 0.15.4 did not change the failure. Playback, seeking, track transitions, background playback and further login-lifecycle verification remain untested or incomplete.
+The experimental Android service and plugin probe are no longer available. The observations above are retained to avoid repeating the same investigation.
 
 ## 23. Investigate Discord Rich Presence support on Android
 
@@ -978,7 +975,7 @@ The user also requested removing these arrows from the navigation/menu bar when 
 
 The user reports that item 24 worked for the provider(s) available to test, but they do not have accounts for other streaming services to verify those flows. The remaining work is provider-specific validation, not a known failure of the tested login flow.
 
-Android Settings > Streaming shows a small playback-testing status beside each service: Spotify is "Tested but not working"; Subsonic, Tidal, Qobuz, Plex and Jellyfin are "Not tested".
+Android Settings > Streaming shows a small playback-testing status beside each available service: Subsonic, Tidal, Qobuz, Plex and Jellyfin are "Not tested". Spotify is no longer available on Android.
 Radios are tested and working, so their button has no status label.
 Successful sign-in alone does not establish working playback.
 
@@ -1567,7 +1564,7 @@ Selecting an individual song to play across these sources remains planned.
 - Check the current [F-Droid inclusion policy](https://f-droid.org/docs/Inclusion_Policy/), including the fork's identity, licenses, source availability, non-free dependencies and any applicable anti-features.
 - Create a command-line build suitable for F-Droid's build environment.
   Audit the current prebuilt Qt, GStreamer and OpenSSL dependencies and build them from source or establish an allowed alternative; do not assume those prebuilts are accepted.
-- Decide which optional integrations can be distributed, including the Spotify plugin's corresponding-source and license obligations in item 22.
+- Decide which optional integrations can be distributed. Spotify is no longer included in Android builds; its historical plugin licence investigation is in item 22.
   Do not publish private API credentials.
 - Prepare versioned releases and the required app and build metadata, and test the build and APK before submitting to the main repository.
   Evaluate reproducible builds and signing-key/update compatibility before publishing.

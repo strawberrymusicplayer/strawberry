@@ -71,7 +71,7 @@ cmake -S . -B build -DENABLE_ANDROID_QOBUZ_BROWSER_AUTH=ON
 
 Follow the normal APK packaging steps below, including `androiddeployqt`, so the new Java service and manifest are copied into the package.
 Running Gradle alone against an older package directory does not update those sources.
-This option does not enable Tidal, Last.fm, ListenBrainz, Genius or Spotify browser login.
+This option does not enable Tidal, Last.fm, ListenBrainz or Genius browser login.
 
 The test flow uses a separate Android `shortService`, not the playback service, to keep a stopped player's local callback server running.
 On Android, the Qobuz settings page saves changes automatically: choices are saved when changed, text fields when editing finishes, and fetched API credentials immediately.
@@ -114,75 +114,11 @@ cmake --build build/native --target lastfmscrobbler_test localredirectserver_tes
 QT_QPA_PLATFORM=offscreen ctest --test-dir build/native -R '^(lastfmscrobbler_test|localredirectserver_test)$' --output-on-failure
 ```
 
-## Experimental Spotify plugin registration
+## Spotify on Android
 
-The default-off registration probe accepts a separately cross-built `gst-plugin-spotify` static archive for the configured Android ABI:
-
-```bash
-cmake -S . -B build -DENABLE_ANDROID_SPOTIFY_PLUGIN_PROBE=ON \
-  -DANDROID_SPOTIFY_PLUGIN_ARCHIVE=/absolute/path/to/libgstspotify.a
-cmake --build build --target strawberry --parallel 2
-```
-
-The archive must target the same Android ABI and GStreamer SDK as the app.
-Build it with [dist/scripts/build-android-gst-plugin-spotify.sh](dist/scripts/build-android-gst-plugin-spotify.sh), which pins the gst-plugins-rs 0.15.4+fixup source archive by SHA-256, requires Rust 1.92.0 and cargo-c 0.10.13, and builds with Cargo's `--locked` lockfile:
-
-```bash
-rustup toolchain install 1.92.0
-rustup target add --toolchain 1.92.0 aarch64-linux-android
-cargo +1.92.0 install --locked cargo-c --version 0.10.13
-dist/scripts/build-android-gst-plugin-spotify.sh \
-  --ndk ~/Android/Sdk/ndk/27.2.12479018 \
-  --gstreamer /path/to/gstreamer-1.28.8/arm64 \
-  --output /path/to/spotify-arm64
-```
-
-The script uses two parallel jobs by default (`--jobs N`), and the first build downloads the crates and takes about ten minutes on two cores.
-Besides `libgstspotify.a`, the output directory contains `gst-plugin-spotify-build.txt`, recording the source, toolchain, ABI and archive checksum, and a `licenses/` directory.
-That directory lists the crates linked into the archive with their declared licences in `gst-plugin-spotify-dependencies.txt`, and holds the licence and notice files of the plugin and every linked crate, preserving nested paths for bundled third-party notices.
-Where a published crate omits its licence file (governor, librespot and Symphonia), the script downloads it from the upstream commit recorded in the crate, pinned by SHA-256; it fails if any linked crate is left without a licence text.
-It also creates `gst-plugin-spotify-source.tar.gz`, containing the checksum-pinned upstream source archive, the complete source directories for every crate in the target-specific linked dependency tree, and the generated licence inventory and texts.
-For a release, make this source bundle available to recipients alongside the APK or through a durable download URL, and retain the generated build manifest with it; the APK's licence texts alone are not a substitute.
-With the probe enabled, CMake requires that directory next to the archive and copies it into the APK under `assets/licenses/gst-plugin-spotify/`.
-The release build omits debug information and remaps local build paths.
-Bit-for-bit identical archives across machines have not been verified.
-A release arm64 archive built with this script registered `spotifyaudiosrc` in the app on the emulator; the probe APK was about 39 MB.
-After Android GStreamer initialization, the probe checks the `CA_CERTIFICATES` bundle for readable PEM certificates and sets `SSL_CERT_FILE` to that path before registering `spotifyaudiosrc`.
-If `SSL_CERT_FILE` or `SSL_CERT_DIR` is already set, the probe preserves the override rather than checking its contents; an empty override is reported as an error.
-Missing or unreadable bundled certificates and setup failures are logged under `StrawberrySpotifyProbe`, and prevent probe registration.
-The probe does not enable the Spotify service or login, and does not itself verify TLS or playback.
-An isolated Android test of the pinned Rust TLS dependencies found no default roots on the emulator, but loaded 141 roots from a copy of the packaged GStreamer CA bundle when supplied as `SSL_CERT_FILE`.
-The app's GLib `CA_CERTIFICATES` setting does not by itself configure Rust.
-In the app process on the emulator, this setup let the plugin complete Spotify's HTTPS access-point lookup; Spotify then rejected a deliberately invalid token.
-Without usable roots, librespot's HTTP client setup fails before connecting.
-The experimental service below authenticated on the FP5, but playback with plugin 0.15.4 still failed with "track is not available".
-Both plugin 0.14.4 and 0.15.4 use librespot 0.8.0, which already includes the extended-metadata endpoint change; upgrading the plugin alone did not resolve this failure.
-The generic error does not establish whether the cause is an account-specific audio-key restriction or another track-loading failure.
-Playback, seeking, track transitions, and background playback remain unverified; do not distribute probe builds as Spotify-enabled releases.
-To restore the ordinary Android build, configure with `-DENABLE_ANDROID_SPOTIFY_PLUGIN_PROBE=OFF` and rebuild.
-
-### Experimental Spotify login and playback on the FP5
-
-For a local test build, enable `-DENABLE_ANDROID_SPOTIFY=ON` in addition to the plugin probe and its archive. Both options are off by default. To turn the probe off again, also set `-DENABLE_ANDROID_SPOTIFY=OFF`.
-Register a Web API app in the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard), and add an accepted loopback Redirect URI, for example `http://127.0.0.1:8080/`.
-Strawberry binds an available loopback port and includes it in the authorization request; Spotify permits dynamic ports for loopback redirects.
-Use a Premium account authorized for the app in Development Mode. On the phone, enter the app's Client ID in Settings > Streaming > Spotify, then tap Login. Do not enter a client secret; Android uses PKCE.
-Complete authorization within two minutes, then switch back to Strawberry. This build is for verifying the callback and playback, not for public distribution.
-
-### Spotify plugin distribution licensing
-
-The pinned `gst-plugin-spotify` 0.15.4 manifest declares MPL-2.0. The linked Symphonia 0.5.5 crates also declare MPL-2.0, while librespot 0.8.0 declares MIT; do not treat librespot as MPL-covered.
-Under [MPL-2.0 sections 3.1–3.4](https://www.mozilla.org/en-US/MPL/2.0/), distributing the plugin in executable form requires making its corresponding source form available and telling recipients how to obtain it by reasonable means in a timely manner. Source-form distributions must be under MPL-2.0, and the covered software's license notices must not be removed or altered.
-Including licence texts in the APK does not, by itself, provide the corresponding source or explain how to obtain it. Before any Spotify-enabled release:
-
-- Publish or otherwise provide the generated source bundle corresponding to the shipped archive, including any modifications, under the applicable terms; identify that source and provide recipients a practical way to obtain it.
-- Preserve the applicable MPL notices and include the MIT notice for librespot. Keep the generated licence bundle with the release.
-- Review every entry in `gst-plugin-spotify-dependencies.txt` and its declared licence, as well as the actual files and notices shipped by the build. The generated inventory and licence texts are evidence for review, not an automated compatibility determination.
-- Record the source revision, archive and source-bundle checksums, licence inventory and source-delivery location for each released ABI.
-
-The pinned arm64 release build was technically reviewed: the inventory has 231 entries and 25 distinct declared expressions. It includes the plugin and eight Symphonia crates under MPL-2.0; `priority-queue` is offered under LGPL-3.0-or-later or MPL-2.0, so the MPL option is available. The ICU data crates use Unicode-3.0, `webpki-roots` uses CDLA-Permissive-2.0, and `webpki` has no Cargo license field but its source contains an ISC-style license plus nested Chromium and BetterTLS notices. Those notices are now included at their original relative paths. The remaining expressions are permissive MIT, Apache, BSD, ISC, BSL, Zlib, 0BSD or Unlicense terms and their combinations; the inventory has no GPL-only expression.
-
-The inventory review is a technical check, not legal advice or distribution approval. The source bundle can now be generated, but no release source-delivery location or distribution has been set up; Spotify-enabled distribution remains blocked until recipients can obtain the exact source and the release process preserves the required notices.
+Spotify is not included in Android builds. Its experimental service, plugin registration and build options were removed after playback investigation and review of Spotify's policy restrictions.
+Desktop Spotify support is unchanged. The investigation and decision are recorded in [roadmap item 22](ANDROID_ROADMAP.md#22-build-and-bundle-a-spotify-gstreamer-plugin-for-android).
+Existing Spotify settings are not deleted automatically, and removing the service does not revoke prior authorizations.
 
 ## NAS client dependency
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Cross-builds the gst-plugin-spotify static archive for Strawberry's experimental Android Spotify plugin probe.
+# Historical standalone cross-build of the gst-plugin-spotify static archive; Android builds no longer use it.
 # The source archive, Rust toolchain and cargo-c versions are pinned; Cargo.lock pins all crates (--locked).
 # Output: libgstspotify.a, a build manifest, licences, and a source bundle for the plugin and linked crates.
 
@@ -16,6 +16,8 @@ CARGO_C_VERSION=0.10.13
 usage() {
   cat <<EOF
 Usage: $0 --ndk DIR --gstreamer DIR --output DIR [options]
+
+Android builds no longer include Spotify; the archive is for historical investigation only.
 
 Required:
   --ndk DIR          Android NDK root (for example ~/Android/Sdk/ndk/27.2.12479018)
@@ -235,4 +237,4 @@ EOF
 
 echo "Built ${output}/libgstspotify.a (${archive_sha256})"
 echo "Built ${source_bundle_archive} (${source_bundle_sha256})"
-echo "Configure Strawberry with -DENABLE_ANDROID_SPOTIFY_PLUGIN_PROBE=ON -DANDROID_SPOTIFY_PLUGIN_ARCHIVE=${output}/libgstspotify.a"
+echo "Spotify integration has been removed from Android builds; this archive is for historical investigation only."
