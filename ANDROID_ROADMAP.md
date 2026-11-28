@@ -930,13 +930,13 @@ The user also requested removing these arrows from the navigation/menu bar when 
 
 **Desktop comparison (2026-11-28):**
 - A separate Linux diagnostic using librespot 0.8.0, the same example OAuth client and scopes, and the same test track received a fresh authorization from the user's account. Its connected session reported that its client ID matched the example identity. Playback succeeded: a measurement-only sink received non-silent decoded audio; no audio or tokens were saved. This confirms that this account and track worked in the tested desktop configuration, but does not by itself identify why Android's Login5 request failed.
-- A follow-up Android diagnostic is prepared to record only boolean comparisons of the actual Login5 and client-token request IDs, without recording the IDs or credentials. The emulator test remains pending.
+- A follow-up Android diagnostic logged only boolean comparisons of the request IDs before serialization, not the IDs or credentials. The direct-track attempt again returned Login5 `BAD_REQUEST`: the Login5 request used stored credentials and the Keymaster ID, while the client-token request used the Android-default ID and did not match the session ID. This confirms the mismatch in request construction, but does not prove that it caused the rejection.
 
 **Next steps:**
 - Set up a durable release source-delivery location and attach the generated source bundle, manifest and licence inventory to any APK distribution.
 - The project currently configures and packages arm64-v8a only; build and register additional ABI archives only if the Android distribution expands to ship them.
 - Keep Spotify disabled in normal Android builds. The default-off `ENABLE_ANDROID_SPOTIFY` option requires the plugin probe and enables a local test with a Spotify developer app's client ID, PKCE, and a direct loopback redirect. It does not depend on the Last.fm login work.
-- Complete the Android request-identity diagnostic and investigate Login5's `BAD_REQUEST` without logging credentials. The Keymaster OAuth emulator test also reached `BAD_REQUEST`; do not repeat it or the rejected custom-ID client-token request without new evidence. Verify any proposed playback fix with an FP5 test.
+- Investigate whether the confirmed request-ID mismatch causes Login5's `BAD_REQUEST`, without logging credentials. A Keymaster client-token test is distinct from the earlier rejected custom-developer-ID client-token request; do not repeat the latter without new evidence. Verify any proposed playback fix with an FP5 test.
 - Do not repeat plugin-version-only tests: upgrading 0.14.4 to 0.15.4 did not change the failure. Playback, seeking, track transitions, background playback and further login-lifecycle verification remain untested or incomplete.
 
 ## 23. Investigate Discord Rich Presence support on Android
