@@ -1223,14 +1223,15 @@ jobs:
 
       - name: SSH Setup
         if: steps.set-upload-path.outputs.upload_path != ''
-        uses: shimataro/ssh-key-action@v2
-        with:
-          known_hosts: ${{secrets.SSH_KNOWN_HOSTS}}
-          key: ${{ secrets.SSH_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          install -m 600 /dev/null ~/.ssh/id_rsa
+          printf '%s\n' "${{secrets.SSH_KEY}}" > ~/.ssh/id_rsa
+          printf '%s\n' "${{secrets.SSH_KNOWN_HOSTS}}" > ~/.ssh/known_hosts
 
       - name: Create server path
         if: steps.set-upload-path.outputs.upload_path != ''
-        run: ssh -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=no ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}} mkdir -p ${{steps.set-upload-path.outputs.upload_path}}
+        run: ssh -i $HOME/.ssh/id_rsa -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=yes ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}} mkdir -p ${{steps.set-upload-path.outputs.upload_path}}
 
       - name: Create checksum
         if: steps.set-upload-path.outputs.upload_path != ''
@@ -1238,7 +1239,7 @@ jobs:
 
       - name: rsync
         if: steps.set-upload-path.outputs.upload_path != ''
-        run: rsync -e "ssh -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=no" -var Strawberry-*.AppImage Strawberry-*.AppImage.sha256sum ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}}:${{steps.set-upload-path.outputs.upload_path}}/
+        run: rsync -e "ssh -i $HOME/.ssh/id_rsa -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=yes" -var Strawberry-*.AppImage Strawberry-*.AppImage.sha256sum ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}}:${{steps.set-upload-path.outputs.upload_path}}/
 
 
   build-freebsd:
@@ -1474,12 +1475,11 @@ jobs:
 
       - name: SSH Setup
         if: env.is_upload == 'true'
-        uses: shimataro/ssh-key-action@v2
-        with:
-          known_hosts: ${{secrets.SSH_KNOWN_HOSTS}}
-          key: ${{ secrets.SSH_KEY }}
-          name: strawberry_upload
-          if_key_exists: replace
+        run: |
+          install -d -m 700 ~/.ssh
+          install -m 600 /dev/null ~/.ssh/strawberry_upload
+          printf '%s\n' "${{secrets.SSH_KEY}}" > ~/.ssh/strawberry_upload
+          printf '%s\n' "${{secrets.SSH_KNOWN_HOSTS}}" > ~/.ssh/strawberry_upload_known_hosts
 
       - name: Set Upload path
         id: set-upload-path
@@ -1493,7 +1493,7 @@ jobs:
 
       - name: Create server path
         if: steps.set-upload-path.outputs.upload_path != ''
-        run: ssh -i ~/.ssh/strawberry_upload -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=no ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}} mkdir -p ${{steps.set-upload-path.outputs.upload_path}}
+        run: ssh -i ~/.ssh/strawberry_upload -o IdentitiesOnly=yes -o UserKnownHostsFile=~/.ssh/strawberry_upload_known_hosts -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=yes ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}} mkdir -p ${{steps.set-upload-path.outputs.upload_path}}
 
       - name: Create checksum
         if: steps.set-upload-path.outputs.upload_path != ''
@@ -1502,7 +1502,11 @@ jobs:
 
       - name: rsync
         if: steps.set-upload-path.outputs.upload_path != ''
-        run: rsync -e "ssh -i ~/.ssh/strawberry_upload -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=no" -var build/*.dmg build/*.dmg.sha256sum ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}}:${{steps.set-upload-path.outputs.upload_path}}/
+        run: rsync -e "ssh -i ~/.ssh/strawberry_upload -o IdentitiesOnly=yes -o UserKnownHostsFile=~/.ssh/strawberry_upload_known_hosts -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=yes" -var build/*.dmg build/*.dmg.sha256sum ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}}:${{steps.set-upload-path.outputs.upload_path}}/
+
+      - name: SSH Cleanup
+        if: always() && env.is_upload == 'true'
+        run: rm -f ~/.ssh/strawberry_upload ~/.ssh/strawberry_upload_known_hosts
 
 
   build-windows-mingw:
@@ -1729,14 +1733,15 @@ jobs:
 
       - name: SSH Setup
         if: steps.set-upload-path.outputs.upload_path != ''
-        uses: shimataro/ssh-key-action@v2
-        with:
-          known_hosts: ${{secrets.SSH_KNOWN_HOSTS}}
-          key: ${{ secrets.SSH_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          install -m 600 /dev/null ~/.ssh/id_rsa
+          printf '%s\n' "${{secrets.SSH_KEY}}" > ~/.ssh/id_rsa
+          printf '%s\n' "${{secrets.SSH_KNOWN_HOSTS}}" > ~/.ssh/known_hosts
 
       - name: Create server path
         if: steps.set-upload-path.outputs.upload_path != ''
-        run: ssh -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=no ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}} mkdir -p ${{steps.set-upload-path.outputs.upload_path}}
+        run: ssh -i $HOME/.ssh/id_rsa -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=yes ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}} mkdir -p ${{steps.set-upload-path.outputs.upload_path}}
 
       - name: Create checksum
         if: steps.set-upload-path.outputs.upload_path != ''
@@ -1746,7 +1751,7 @@ jobs:
 
       - name: rsync
         if: steps.set-upload-path.outputs.upload_path != ''
-        run: rsync -e "ssh -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=no" -var build/StrawberrySetup*.exe build/StrawberrySetup*.exe.sha256sum ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}}:${{steps.set-upload-path.outputs.upload_path}}/
+        run: rsync -e "ssh -i $HOME/.ssh/id_rsa -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=yes" -var build/StrawberrySetup*.exe build/StrawberrySetup*.exe.sha256sum ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}}:${{steps.set-upload-path.outputs.upload_path}}/
 
 
   build-windows-msvc:
@@ -2119,13 +2124,13 @@ jobs:
         shell: bash
         run: |
           mkdir -p ~/.ssh
-          echo "${{secrets.SSH_KNOWN_HOSTS}}" > ~/.ssh/known_hosts
-          echo "${{secrets.SSH_KEY}}" > ~/.ssh/id_rsa
+          printf '%s\n' "${{secrets.SSH_KEY}}" > ~/.ssh/id_rsa
+          printf '%s\n' "${{secrets.SSH_KNOWN_HOSTS}}" > ~/.ssh/known_hosts
 
       - name: Create server path
         if: steps.set-upload-path.outputs.upload_path != ''
         shell: bash
-        run: ssh -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=no ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}} mkdir -p ${{steps.set-upload-path.outputs.upload_path}}
+        run: ssh -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=yes ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}} mkdir -p ${{steps.set-upload-path.outputs.upload_path}}
 
       - name: Create checksum
         if: steps.set-upload-path.outputs.upload_path != ''
@@ -2136,7 +2141,9 @@ jobs:
       - name: rsync
         if: steps.set-upload-path.outputs.upload_path != ''
         shell: bash
-        run: rsync -e "/c/ProgramData/chocolatey/lib/rsync/tools/bin/ssh.exe -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=no" -var build/StrawberrySetup*.exe build/StrawberrySetup*.exe.sha256sum ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}}:${{steps.set-upload-path.outputs.upload_path}}/
+        env:
+          MSYS_NO_PATHCONV: 1
+        run: rsync -e "C:/ProgramData/chocolatey/lib/rsync/tools/bin/ssh.exe -i $(cygpath -m ~/.ssh/id_rsa) -o IdentitiesOnly=yes -o UserKnownHostsFile=$(cygpath -m ~/.ssh/known_hosts) -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=yes" -var build/StrawberrySetup*.exe build/StrawberrySetup*.exe.sha256sum ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}}:${{steps.set-upload-path.outputs.upload_path}}/
 
 
   upload:
@@ -2170,10 +2177,11 @@ jobs:
             (cd "$(dirname "${i}")" && sha256sum "$(basename "${i}")" > "$(basename "${i}").sha256sum")
           done
       - name: SSH Setup
-        uses: shimataro/ssh-key-action@v2
-        with:
-          known_hosts: ${{secrets.SSH_KNOWN_HOSTS}}
-          key: ${{secrets.SSH_KEY}}
+        run: |
+          install -d -m 700 ~/.ssh
+          install -m 600 /dev/null ~/.ssh/id_rsa
+          printf '%s\n' "${{secrets.SSH_KEY}}" > ~/.ssh/id_rsa
+          printf '%s\n' "${{secrets.SSH_KNOWN_HOSTS}}" > ~/.ssh/known_hosts
       - name: Upload
         run: |
           for i in $(find artifacts -type f); do
@@ -2189,8 +2197,8 @@ jobs:
                 upload_path="${{secrets.BUILDS_PATH}}/${distro_name}/${distro_version}/"
               fi
             fi
-            ssh -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=no ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}} mkdir -p ${upload_path}
-            rsync -e "ssh -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=no" -var $i ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}}:${upload_path}/
+            ssh -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=yes ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}} mkdir -p ${upload_path}
+            rsync -e "ssh -p ${{secrets.SSH_PORT}} -o StrictHostKeyChecking=yes" -var $i ${{secrets.SSH_USER}}@${{secrets.SSH_HOST}}:${upload_path}/
           done
 
 
