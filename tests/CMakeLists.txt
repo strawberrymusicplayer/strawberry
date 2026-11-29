@@ -94,7 +94,7 @@ macro(add_test_file test_source gui_required)
 
     add_test(NAME ${TEST_NAME} COMMAND ${CMAKE_CURRENT_BINARY_DIR}/${TEST_NAME}${CMAKE_EXECUTABLE_SUFFIX})
     set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 600)
-    add_custom_command(TARGET strawberry_tests POST_BUILD COMMAND ./${TEST_NAME}${CMAKE_EXECUTABLE_SUFFIX})
+    add_custom_command(TARGET strawberry_tests POST_BUILD COMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_CURRENT_BINARY_DIR} --tests-regex "^${TEST_NAME}$" --verbose --no-tests=error VERBATIM)
     add_dependencies(build_tests ${TEST_NAME})
 endmacro(add_test_file)
 
