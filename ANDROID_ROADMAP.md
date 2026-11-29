@@ -1445,7 +1445,7 @@ The scope was agreed in a design interview with the user before implementation.
 
 ## 29. Investigate network playback to Marantz amplifiers and casting devices
 
-**Status:** In progress (protocol research started; device capabilities and playback not yet verified)
+**Status:** In progress (NR1504 renderer services discovered; playback not yet verified)
 
 **Problem:** The app has no built-in network-output device picker or casting integration.
 The user can connect Spotify to their Marantz amplifier and wants a comparable way to select an amplifier from Strawberry.
@@ -1458,7 +1458,7 @@ Requested coverage is not a claim that every protocol can legally or technically
 **Initial target: Marantz NR1504**
 - The [official specification sheet](https://www.marantz.com/on/demandware.static/-/Library-Sites-marantz_europe_shared/default/dwc36a586d/archive-downloads/nr1504_en04.pdf) lists DLNA 1.5, Windows PlayTo and AirPlay.
 - Bluetooth requires the optional RX101 adapter; it is not built in.
-- Investigate DLNA/UPnP renderer control first for this model, with AirPlay as another candidate; actual Strawberry interoperability is not yet tested.
+- Investigate DLNA/UPnP renderer control first for this model, with AirPlay as another candidate; the receiver advertises UPnP renderer services, but actual Strawberry interoperability is not yet tested.
 - The specification's Spotify entry does not establish Spotify Connect support; the connection method observed by the user remains unverified.
 
 **Research (2026-11-29):**
@@ -1470,7 +1470,7 @@ Requested coverage is not a claim that every protocol can legally or technically
 - **AirPlay:** The NR1504 advertises AirPlay, but Apple's [app documentation](https://developer.apple.com/documentation/avfoundation/supporting-airplay-in-your-app) describes sending from Apple devices, not an Android sender SDK. Android sender implementations, protocol compatibility and licensing remain to be evaluated; do not promise support based on the receiver specification alone.
 - **Spotify Connect:** Spotify remains excluded from Android (item 22). Spotify's [Android SDK](https://developer.spotify.com/documentation/android) controls the Spotify app; it does not establish a way for Strawberry to send arbitrary local or NAS music to a Connect device. Do not reintroduce Spotify integration as an output solution.
 
-**Receiver discovery (2026-11-29):** With the user confirming the NR1504 was powered on and on the same network, the computer observed its AirTunes/AirPlay and web-service advertisements; its web root responded. A bounded SSDP MediaRenderer search, followed by multicast and direct searches for all services and MediaRenderer, received no response from the receiver. This does not prove that renderer support is absent: network filtering, receiver settings or another discovery issue could be involved. Firmware version, available UPnP services and playback remain unverified; no receiver settings were changed.
+**Receiver discovery (2026-11-29):** With the user confirming the NR1504 was powered on and on the same network, the computer observed its AirTunes/AirPlay and web-service advertisements; its web root responded. A bounded SSDP MediaRenderer search, followed by multicast and direct searches for all services and MediaRenderer, received no response from the receiver. However, the receiver's UPnP description at port 8080 identified it as a MediaRenderer and advertised AVTransport, RenderingControl and ConnectionManager. The service descriptions list play, pause, seek, next-track, mute and volume actions; read-only queries returned `STOPPED`, `OK` and supported MIME types including FLAC, MP3 and WAV. These advertisements do not prove playback, seeking or transitions work. SSDP discovery still needs investigation; the firmware version remains unverified. No receiver settings or playback were changed.
 
 **Media and lifecycle implications:** The existing Android player uses a local GStreamer audio sink, while NAS files are accessed through Strawberry's authenticated SMB file engine. A remote renderer cannot automatically read those private file handles or the phone's content URIs. A possible first implementation is a temporary, narrowly scoped phone-hosted HTTP endpoint that serves only explicitly selected tracks, with unguessable short-lived URLs, no NAS credentials in URLs or logs, and support for receiver requests and byte ranges; validate reachability, seeking, concurrent requests, access controls and cleanup on real devices before relying on it. Direct NAS DLNA URLs are an alternative only when the NAS exposes suitable resources; they are not implied by SMB access. Test receiver format support and explicitly report unsupported tracks; transcoding, service-specific stream rights and authenticated streaming sources need separate evaluation.
 
