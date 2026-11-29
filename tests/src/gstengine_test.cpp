@@ -27,6 +27,7 @@
 
 #include <QFile>
 #include <QCoreApplication>
+#include <QDebug>
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QEventLoop>
@@ -114,7 +115,11 @@ class GstEngineTest {
   static void QueueTakenSeek(GstEngine &engine, const TakenSeek &taken_seek) { engine.current_pipeline_->SeekAsync(taken_seek.nanosec, taken_seek.expected_track_changes, taken_seek.seek_generation); }
   static void SetPendingSeek(GstEngine &engine, const qint64 nanosec) { engine.current_pipeline_->SetPendingSeek(nanosec, -1); }
   static void QueueTakenSeekDelayed(GstEngine &engine, const TakenSeek &taken_seek) { engine.current_pipeline_->SeekDelayed(taken_seek.nanosec, taken_seek.expected_track_changes, taken_seek.seek_generation); }
-  static bool PipelineSeek(GstEngine &engine, const qint64 nanosec, const int expected_track_changes) { return engine.current_pipeline_->Seek(nanosec, expected_track_changes); }
+  // A seek while the next uri is set moves the pipeline to READY, so it waits for the preroll then.
+  static bool PipelineSeek(GstEngine &engine, const qint64 nanosec, const int expected_track_changes) {
+    if (engine.current_pipeline_->next_uri_set_.load() && !WaitForPreroll(engine)) return false;
+    return engine.current_pipeline_->Seek(nanosec, expected_track_changes);
+  }
   // Retries the pending seek like when the pipeline became active, the retry is queued.
   static void ProcessPendingSeek(GstEngine &engine) { engine.current_pipeline_->ProcessPendingSeek(GST_STATE_PAUSED); }
   // Like after the next URL was reverted for the seek, the retry is delayed.
@@ -125,7 +130,10 @@ class GstEngineTest {
   }
   // Sets the pipeline up like a seek did while the next URL was set for gapless playback, the seek is pending until the next URL is reverted when the pipeline is in READY.
   // The helpers which assert only return from the helper when an assertion fails, so the tests call them with ASSERT_NO_FATAL_FAILURE().
-  static void SeekWhileNextUrlIsSet(GstEngine &engine, const QUrl &url, const qint64 nanosec, const GstState previous_state) {
+  static void SeekWhileNextUrlIsSet(GstEngine &engine, const QUrl &url, const qint64 nanosec, const GstState previous_state, const bool wait_for_preroll = true) {
+    if (wait_for_preroll) {
+      ASSERT_TRUE(WaitForPreroll(engine));
+    }
     GstEnginePipelinePtr pipeline = engine.current_pipeline_;
     pipeline->PrepareNextUrl(url, url, url.toEncoded(), 0, 0);
     pipeline->next_uri_set_ = true;
@@ -377,8 +385,8 @@ class GstEngineTest {
   static void StartPlaybackAfterWarmup(GstEngine &engine) { engine.current_pipeline_->StartPlaybackAfterWarmup(); }
   // Queues a pause for buffering, like when buffering started while playing.
   static void BufferingPause(GstEngine &engine) { engine.current_pipeline_->SetStateAsync(GST_STATE_PAUSED, true); }
-  // Waits for the state changes which are applied, without handling the state messages, and returns the state of the pipeline element.
-  static GstState AppliedState(GstEngine &engine) {
+  // Waits for the state changes which are requested, without handling the state messages, returns false when they didn't finish.
+  static bool WaitForStateChanges(GstEngine &engine) {
     GstEnginePipelinePtr pipeline = engine.current_pipeline_;
     QList<QFuture<GstStateChangeReturn>> pending_state_changes;
     {
@@ -390,10 +398,23 @@ class GstEngineTest {
       QElapsedTimer timer;
       timer.start();
       while (!future.isFinished()) {
-        if (timer.elapsed() > 10000) return GST_STATE_VOID_PENDING;
+        if (timer.elapsed() > 10000) return false;
         QThread::msleep(1);
       }
     }
+    return true;
+  }
+  // Waits until the requested state changes are applied, and a preroll which is in progress finished, without handling the state messages or the queued calls.
+  // Playbin3 deadlocks when it goes to READY or NULL while its typefind sets up parsebin when prerolling, the state change holds the state lock of urisourcebin and waits for the streaming thread of the typefind, which waits for that state lock.
+  // So the tests don't move the pipeline to READY for the seek reset, or delete it, before the preroll finished.
+  static bool WaitForPreroll(GstEngine &engine) {
+    if (!WaitForStateChanges(engine)) return false;
+    return gst_element_get_state(engine.current_pipeline_->pipeline_, nullptr, nullptr, 10 * GST_SECOND) != GST_STATE_CHANGE_ASYNC;
+  }
+  // Waits for the state changes which are applied, without handling the state messages, and returns the state of the pipeline element.
+  static GstState AppliedState(GstEngine &engine) {
+    if (!WaitForStateChanges(engine)) return GST_STATE_VOID_PENDING;
+    GstEnginePipelinePtr pipeline = engine.current_pipeline_;
     GstState state = GST_STATE_VOID_PENDING;
     GstState pending_state = GST_STATE_VOID_PENDING;
     const GstStateChangeReturn state_change_return = gst_element_get_state(pipeline->pipeline_, &state, &pending_state, 2 * GST_SECOND);
@@ -402,6 +423,44 @@ class GstEngineTest {
       return GST_STATE_VOID_PENDING;
     }
     return state;
+  }
+  // Prints the state of the pipeline and of each element in it, like when a wait timed out, so a stalled preroll shows which element didn't reach the state.
+  // Pending bus messages show whether the state messages were posted, but not handled.
+  static void PrintPipelineState(const GstEngine &engine) {
+    GstElement *pipeline = engine.current_pipeline_->pipeline_;
+    GstBus *bus = gst_element_get_bus(pipeline);
+    const bool bus_messages_pending = bus && gst_bus_have_pending(bus);
+    if (bus) gst_object_unref(bus);
+    qWarning() << "Pipeline" << ElementStateText(pipeline) << "bus messages pending:" << bus_messages_pending;
+    GstIterator *iterator = gst_bin_iterate_recurse(GST_BIN(pipeline));
+    GValue value = G_VALUE_INIT;
+    bool done = false;
+    while (!done) {
+      switch (gst_iterator_next(iterator, &value)) {
+        case GST_ITERATOR_OK:
+          qWarning() << "  Element" << ElementStateText(GST_ELEMENT(g_value_get_object(&value)));
+          g_value_reset(&value);
+          break;
+        case GST_ITERATOR_RESYNC:
+          gst_iterator_resync(iterator);
+          break;
+        case GST_ITERATOR_ERROR:
+        case GST_ITERATOR_DONE:
+          done = true;
+          break;
+      }
+    }
+    g_value_unset(&value);
+    gst_iterator_free(iterator);
+  }
+  static QString ElementStateText(GstElement *element) {
+    GstState state = GST_STATE_VOID_PENDING;
+    GstState pending_state = GST_STATE_VOID_PENDING;
+    const GstStateChangeReturn state_change_return = gst_element_get_state(element, &state, &pending_state, 0);
+    gchar *name = gst_element_get_name(element);
+    const QString text = QStringLiteral("%1 (%2): %3, pending %4, %5").arg(QString::fromUtf8(name), QString::fromUtf8(G_OBJECT_TYPE_NAME(element)), QString::fromUtf8(gst_element_state_get_name(state)), QString::fromUtf8(gst_element_state_get_name(pending_state)), QString::fromUtf8(gst_element_state_change_return_get_name(state_change_return)));
+    g_free(name);
+    return text;
   }
   static void SetDeviceWarmupElapsedWhileBuffering(GstEngine &engine) { engine.current_pipeline_->device_warmup_elapsed_while_buffering_ = true; }
   static bool Buffering(const GstEngine &engine) { return engine.current_pipeline_->buffering_.load(); }
@@ -482,6 +541,10 @@ class GstEngineFadingTest : public ::testing::Test {
   // Stopping the discoverer while it's discovering can deadlock in GStreamer, so wait for it before the engine is deleted.
   void TearDown() override {
     WaitFor([this]() { return !discovering_; });
+    // The pipeline is set to NULL when it is deleted, which deadlocks in playbin3 while it prerolls.
+    if (engine_ && GstEngineTest::HasPipeline(*engine_)) {
+      GstEngineTest::WaitForPreroll(*engine_);
+    }
   }
 
   bool Load() {
@@ -516,7 +579,12 @@ class GstEngineFadingTest : public ::testing::Test {
   // Like WaitFor(), for a condition of the pipeline, which fails when the pipeline was removed, like after an error.
   template <typename Condition>
   bool WaitForPipeline(Condition condition) {
-    return WaitFor([this, &condition]() { return !GstEngineTest::HasPipeline(*engine_) || condition(); }) && GstEngineTest::HasPipeline(*engine_);
+    const bool success = WaitFor([this, &condition]() { return !GstEngineTest::HasPipeline(*engine_) || condition(); }) && GstEngineTest::HasPipeline(*engine_);
+    // A timeout shows where the pipeline is stuck, like when a preroll stalled.
+    if (!success && GstEngineTest::HasPipeline(*engine_)) {
+      GstEngineTest::PrintPipelineState(*engine_);
+    }
+    return success;
   }
 
   // Processes events for the time, like the time a resume can be delayed by.
@@ -741,9 +809,10 @@ TEST_F(GstEngineSeekTest, NextStreamStartedBeforeSeekResetResumesNextTrack) {
   next_resource_ = std::make_unique<TemporaryResource>(u":/audio/strawberry.wav"_s);
   const QUrl next_url = QUrl::fromLocalFile(next_resource_->fileName());
   ASSERT_NE(url_, next_url);
-  // Playbin has the next uri before the seek, like when it was set when the stream was about to finish.
-  GstEngineTest::SetPlaybinUri(*engine_, next_url);
   ASSERT_NO_FATAL_FAILURE(GstEngineTest::SeekWhileNextUrlIsSet(*engine_, next_url, kFirstSeekNanosec, GST_STATE_PAUSED));
+  // Playbin gets the next uri in READY, like it had it from when the stream was about to finish, playbin3 sets up a source for a uri set while paused, which deadlocks when the pipeline goes to READY at the same time.
+  ASSERT_EQ(GST_STATE_READY, GstEngineTest::AppliedState(*engine_));
+  GstEngineTest::SetPlaybinUri(*engine_, next_url);
   const int track_changes = GstEngineTest::TrackChanges(*engine_);
 
   GstEngineTest::StartNextStream(*engine_);
@@ -1604,15 +1673,14 @@ TEST_F(GstEngineSeekTest, RequestBeforeNextUriRevertIsAppliedAfterReady) {
   next_resource_ = std::make_unique<TemporaryResource>(u":/audio/strawberry.wav"_s);
   const QUrl next_url = QUrl::fromLocalFile(next_resource_->fileName());
   ASSERT_NE(url_, next_url);
-  // Playbin has the next uri before the seek, like when it was set when the stream was about to finish, setting it while the pipeline goes to READY sets up the source for it during the state change.
-  GstEngineTest::SetPlaybinUri(*engine_, next_url);
   ASSERT_NO_FATAL_FAILURE(GstEngineTest::SeekWhileNextUrlIsSet(*engine_, next_url, kFirstSeekNanosec, GST_STATE_PLAYING));
   GstEngineTest::ClearNextUrl(*engine_);
   GstEngineTest::RequestState(*engine_, GST_STATE_PAUSED);
   // A queued state request reaches the worker, the bus messages are not handled, so the READY handler is held back.
   QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
-  EXPECT_EQ(GST_STATE_READY, GstEngineTest::AppliedState(*engine_));
-  // The sources are observed from READY, playbin3 already set up a source for the next uri when it was set while paused.
+  ASSERT_EQ(GST_STATE_READY, GstEngineTest::AppliedState(*engine_));
+  // Playbin gets the next uri in READY, like it had it from when the stream was about to finish, playbin3 sets up a source for a uri set while paused, which deadlocks when the pipeline goes to READY at the same time.
+  GstEngineTest::SetPlaybinUri(*engine_, next_url);
   const SharedPtr<GstEngineTest::SourceObservation> sources = make_shared<GstEngineTest::SourceObservation>();
   GstEngineTest::ObserveSources(*engine_, sources);
 
@@ -1978,7 +2046,8 @@ TEST_F(GstEngineSeekTest, OlderPlayIsNotReportedAfterDeferredPlayPaused) {
     older_play_result = older_play_watcher->result();
     older_play_finished = true;
   });
-  ASSERT_NO_FATAL_FAILURE(GstEngineTest::SeekWhileNextUrlIsSet(*engine_, url_, kFirstSeekNanosec, GST_STATE_PLAYING));
+  // The state changes are blocked, so the seek doesn't wait for them, the pipeline prerolled, and the request to play doesn't set up a source.
+  ASSERT_NO_FATAL_FAILURE(GstEngineTest::SeekWhileNextUrlIsSet(*engine_, url_, kFirstSeekNanosec, GST_STATE_PLAYING, false));
   GstEngineTest::ClearNextUrl(*engine_);
 
   // The newer request is deferred until READY, and finishes first.
@@ -3286,7 +3355,8 @@ TEST_F(GstEngineSeekTest, ResumeAfterSeekResetWhileBufferingWaitsForDeviceWarmup
   ASSERT_TRUE(GstEngineTest::DeviceWarmupPending(*engine_));
 
   // The pipeline prerolls with a new source, which ends buffering, and the warm-up starts, playback is not requested before it.
-  ASSERT_TRUE(WaitForPipeline([this]() { return GstEngineTest::DeviceWarmupWaiting(*engine_) || GstEngineTest::TargetState(*engine_) == GST_STATE_PLAYING; }));
+  // The preroll can also post buffering messages, so it also waits for those to finish.
+  ASSERT_TRUE(WaitForPipeline([this]() { return (GstEngineTest::DeviceWarmupWaiting(*engine_) && !GstEngineTest::Buffering(*engine_)) || GstEngineTest::TargetState(*engine_) == GST_STATE_PLAYING; }));
   EXPECT_FALSE(GstEngineTest::Buffering(*engine_));
   EXPECT_TRUE(GstEngineTest::DeviceWarmupWaiting(*engine_));
   EXPECT_EQ(GST_STATE_PAUSED, GstEngineTest::TargetState(*engine_));
