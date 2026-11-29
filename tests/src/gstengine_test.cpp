@@ -542,8 +542,9 @@ class GstEngineFadingTest : public ::testing::Test {
   void TearDown() override {
     WaitFor([this]() { return !discovering_; });
     // The pipeline is set to NULL when it is deleted, which deadlocks in playbin3 while it prerolls.
-    if (engine_ && GstEngineTest::HasPipeline(*engine_)) {
-      GstEngineTest::WaitForPreroll(*engine_);
+    // A state change which doesn't finish shows where the pipeline is stuck, like when it didn't reach PLAYING.
+    if (engine_ && GstEngineTest::HasPipeline(*engine_) && !GstEngineTest::WaitForPreroll(*engine_)) {
+      GstEngineTest::PrintPipelineState(*engine_);
     }
   }
 
