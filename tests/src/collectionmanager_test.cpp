@@ -21,7 +21,9 @@
 
 #include <functional>
 
+#include <QCoreApplication>
 #include <QObject>
+#include <QEvent>
 #include <QThread>
 #include <QEventLoop>
 #include <QTimer>
@@ -79,6 +81,10 @@ class CollectionManagerTest : public ::testing::Test {
   void TearDown() override {
 
     delete collection_manager_;
+    // The collection model loads the songs in the global thread pool, the load keeps the backend and the database, and could otherwise still run after the QCoreApplication was destroyed when the process exits.
+    QThreadPool::globalInstance()->waitForDone();
+    // The collection watcher is deleted later, and keeps the backend and the database, so delete it before the database is closed.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     albumcover_loader_.reset();
     tagreader_client_thread_->exit();
     tagreader_client_thread_->wait(5000);
