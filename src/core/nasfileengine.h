@@ -28,6 +28,7 @@ struct Location {
 void Install();
 bool IsPath(const QString &path);
 quint64 FailureSerial();
+quint64 LocationsRevision();
 // Maps a libsmb2 connect error to a fixed user message that never contains the library text.
 QString ConnectionError(const QString &detail);
 QString Validate(const Location &location);
@@ -44,6 +45,7 @@ class ChangeWatcher {
   // Connects and opens the folder, returns false if it can't be opened or *cancel becomes true, checked every 100 ms; connection setup keeps the 8 s timeout.
   // Changes made before the folder was opened are not reported.
   bool Open(std::atomic_bool *cancel = nullptr);
+  bool AuthenticationFailed() const;
   bool IsOpen() const;
   // Blocks until the server reports a change, timeout_ms elapses or *cancel becomes true; cancellation is checked every 100 ms.
   // After Timeout and Cancelled the request stays pending, so the next call continues waiting for it.

@@ -80,6 +80,11 @@ void AsyncFinished(smb2_context*, int status, void *command_data, void *private_
   result->data = command_data;
 }
 
+bool IsAuthenticationError(const QString &detail) {
+  const QStringList errors{u"LOGON_FAILURE"_s, u"ACCESS_DENIED"_s, u"WRONG_PASSWORD"_s, u"PASSWORD_EXPIRED"_s, u"ACCOUNT_"_s, u"Authentication failed"_s};
+  return std::any_of(errors.cbegin(), errors.cend(), [&detail](const QString &error) { return detail.contains(error, Qt::CaseInsensitive); });
+}
+
 // Services the connection until the request finished, returns false if *cancel became true, checked every 100 ms, or the connection failed.
 // Like libsmb2's synchronous calls, connecting the socket has the timeout, the requests have their own.
 bool WaitForResult(smb2_context *context, const AsyncResult &result, std::atomic_bool *cancel) {
@@ -116,6 +121,7 @@ class Connection {
       }
       // libsmb2 connect errors hold NT status names, strerror text, the server and the share, never the password.
       const QString detail = QString::fromUtf8(smb2_get_error(context_.get()));
+      authentication_failure_ = IsAuthenticationError(detail);
       qLog(Error) << "libsmb2:" << detail;
 #ifdef Q_OS_ANDROID
       __android_log_write(ANDROID_LOG_ERROR, "StrawberryNas", detail.toUtf8().constData());
@@ -125,6 +131,7 @@ class Connection {
   }
   smb2_context *get() const { return error_.isEmpty() ? context_.get() : nullptr; }
   QString error() const { return error_; }
+  bool authentication_failure() const { return authentication_failure_; }
   void Fail(const QString &message) {
     error_ = message;
     ++failure_serial;
@@ -136,6 +143,7 @@ class Connection {
   AsyncResult connected_;
   std::unique_ptr<smb2_context, ContextDeleter> context_;
   QString error_;
+  bool authentication_failure_ = false;
 };
 
 std::optional<Nas::Location> Resolve(const QString &path, QString *remote, quint64 *revision = nullptr) {
@@ -427,11 +435,15 @@ QString DisplayName(const QString &path) {
 }
 bool IsPath(const QString &path) { return path.startsWith(prefix); }
 quint64 FailureSerial() { return failure_serial; }
+quint64 LocationsRevision() {
+  QReadLocker locker(&locations_lock);
+  return locations_revision;
+}
 QString ConnectionError(const QString &detail) {
   const auto has = [&detail](const QStringList &needles) {
     return std::any_of(needles.cbegin(), needles.cend(), [&detail](const QString &needle) { return detail.contains(needle, Qt::CaseInsensitive); });
   };
-  if (has({u"LOGON_FAILURE"_s, u"ACCESS_DENIED"_s, u"WRONG_PASSWORD"_s, u"PASSWORD_EXPIRED"_s, u"ACCOUNT_"_s, u"Authentication failed"_s})) {
+  if (IsAuthenticationError(detail)) {
     return QObject::tr("Could not connect to NAS: wrong user name or password, or no access to the share.");
   }
   if (has({u"BAD_NETWORK_NAME"_s})) {
@@ -500,11 +512,13 @@ struct ChangeWatcher::Private {
   // Declared before the connection: destroying the context reports still pending requests to the callbacks.
   WatchState state;
   std::unique_ptr<Connection> connection;
+  bool authentication_failed = false;
   bool notifying = false;
   QDeadlineTimer echo;
 };
 ChangeWatcher::ChangeWatcher(const Location &location) : d_(std::make_unique<Private>(location)) {}
 ChangeWatcher::~ChangeWatcher() = default;
+bool ChangeWatcher::AuthenticationFailed() const { return d_->authentication_failed; }
 bool ChangeWatcher::IsOpen() const { return d_->connection && d_->state.opened; }
 void ChangeWatcher::Close() {
   d_->connection.reset();
@@ -514,10 +528,16 @@ void ChangeWatcher::Close() {
 bool ChangeWatcher::Open(std::atomic_bool *cancel) {
   const auto cancelled = [cancel]() { return cancel && cancel->load(); };
   Close();
+  d_->authentication_failed = false;
   if (cancelled() || !Validate(d_->location).isEmpty()) return false;
   d_->connection = std::make_unique<Connection>(d_->location, cancel);
   smb2_context *context = d_->connection->get();
-  if (cancelled() || !context) {
+  if (cancelled()) {
+    Close();
+    return false;
+  }
+  if (!context) {
+    d_->authentication_failed = d_->connection->authentication_failure();
     Close();
     return false;
   }

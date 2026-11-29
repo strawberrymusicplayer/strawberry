@@ -59,7 +59,9 @@ with tempfile.TemporaryDirectory(prefix="strawberry-nas-test-") as temporary:
         def invoke(*args):
             commands_seen[command] = commands_seen.get(command, 0) + 1
             commands, packets, status = callback(*args)
-            if status != 0:
+            if status != 0 and not (
+                command == smb3structs.SMB2_SESSION_SETUP and status == 0xC0000016
+            ):
                 return [smb3structs.SMB2Error()], None, status
             return commands, packets, status
         return invoke
@@ -69,12 +71,13 @@ with tempfile.TemporaryDirectory(prefix="strawberry-nas-test-") as temporary:
                     smb3structs.SMB2_QUERY_DIRECTORY):
         original = server.getServer().hookSmb2Command(command, None)
         server.getServer().hookSmb2Command(command, error_response(command, original))
-    for command in (smb3structs.SMB2_NEGOTIATE, smb3structs.SMB2_SESSION_SETUP):
-        original = server.getServer().hookSmb2Command(command, None)
-        def count_connection(*args, command=command, callback=original):
-            commands_seen[command] = commands_seen.get(command, 0) + 1
-            return callback(*args)
-        server.getServer().hookSmb2Command(command, count_connection)
+    original = server.getServer().hookSmb2Command(smb3structs.SMB2_NEGOTIATE, None)
+    def count_negotiate(*args, callback=original):
+        commands_seen[smb3structs.SMB2_NEGOTIATE] = commands_seen.get(smb3structs.SMB2_NEGOTIATE, 0) + 1
+        return callback(*args)
+    server.getServer().hookSmb2Command(smb3structs.SMB2_NEGOTIATE, count_negotiate)
+    original = server.getServer().hookSmb2Command(smb3structs.SMB2_SESSION_SETUP, None)
+    server.getServer().hookSmb2Command(smb3structs.SMB2_SESSION_SETUP, error_response(smb3structs.SMB2_SESSION_SETUP, original))
     # CHANGE_NOTIFY is unsupported by impacket unless a test selects another reply.
     # "once" after a mode replies once with it, then holds the next requests.
     notify = {"mode": "unsupported", "once": False}
