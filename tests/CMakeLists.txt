@@ -118,6 +118,12 @@ if(NOT ANDROID)
     ${UPNP-DISCOVERY-TEST-MOC}
     ${CMAKE_SOURCE_DIR}/src/engine/upnpdiscovery_android.cpp
   )
+  add_test_file(src/upnpcontrol_test.cpp true)
+  qt_wrap_cpp(UPNP-CONTROL-TEST-MOC ${CMAKE_SOURCE_DIR}/src/engine/upnpcontrol_android.h)
+  target_sources(upnpcontrol_test PRIVATE
+    ${UPNP-CONTROL-TEST-MOC}
+    ${CMAKE_SOURCE_DIR}/src/engine/upnpcontrol_android.cpp
+  )
 endif()
 add_test_file(src/oauthenticator_test.cpp true)
 qt_wrap_cpp(OAUTHENTICATOR-TEST-MOC src/oauthenticator_test.h)

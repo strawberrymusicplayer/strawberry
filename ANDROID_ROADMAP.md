@@ -1482,7 +1482,7 @@ Remote playback bypasses the local GStreamer audio pipeline, so its equalizer, e
 
 **Implementation choices (2026-11-29):** Put output selection near the player controls and continue the current track at its position when changing outputs. When the source cannot seek, resume at the live point or restart the track with a notice. The requested scope includes local and NAS music, radio and streaming services; Spotify remains excluded from Android. The user agreed to test local/NAS playback on the FP5 as an incremental first build, with radio and streaming still required follow-up work. Neither the output selector nor the incremental build has been implemented yet.
 
-**Implementation progress:** A seekable-file HTTP relay and SSDP renderer discovery have been added as foundations, with native tests for relay requests, ranges, access restrictions, failures and track replacement, and for discovery descriptions and network requests. Neither is connected to the player or a renderer yet, and neither has been tested with the receiver or NAS files. Renderer control, output switching and FP5 testing remain to be implemented; building the Android library alone does not provide network playback.
+**Implementation progress:** A seekable-file HTTP relay, SSDP renderer discovery and asynchronous UPnP control commands have been added as foundations, with focused native tests. They are not connected to the player yet and have not been tested with the receiver or NAS files. Output switching and FP5 testing remain to be implemented; building the Android library alone does not provide network playback.
 
 **First steps:**
 - Verify the NR1504's available firmware, renderer capabilities and how Spotify currently connects to it.
