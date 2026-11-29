@@ -1266,13 +1266,15 @@ jobs:
       with:
         usesh: true
         mem: 8192
-        prepare: pkg install -y git cmake pkgconf openssl alsa-lib glib qt6-base qt6-tools sqlite gstreamer1 gstreamer1-plugins chromaprint libebur128 taglib libcdio libmtp gdk-pixbuf2 fftw3 icu uchardet kdsingleapplication googletest pulseaudio sparsehash libsecret plasma6-layer-shell-qt
+        prepare: pkg install -y git cmake pkgconf openssl alsa-lib glib qt6-base qt6-tools sqlite gstreamer1 gstreamer1-plugins gstreamer1-plugins-good chromaprint libebur128 taglib libcdio libmtp gdk-pixbuf2 fftw3 icu uchardet kdsingleapplication googletest pulseaudio sparsehash libsecret plasma6-layer-shell-qt
         run: |
           set -e
           git config --global --add safe.directory ${GITHUB_WORKSPACE}
           cmake -E make_directory build
           cmake -S . -B build -DCMAKE_BUILD_TYPE="Debug" -DENABLE_GPOD=OFF
           cmake --build build --config Debug --parallel 4
+          cmake --build build --config Debug --target build_tests --parallel 4
+          QT_QPA_PLATFORM=offscreen ctest --test-dir build --build-config Debug --output-on-failure
 
 
   build-openbsd:
@@ -1292,7 +1294,7 @@ jobs:
       with:
         usesh: true
         mem: 4096
-        prepare: pkg_add git cmake pkgconf glib2 qt6-qtbase qt6-qttools sqlite gstreamer1 gstreamer1-plugins-base chromaprint libebur128 taglib libcdio libmtp gdk-pixbuf libgpod fftw3 icu4c uchardet kdsingleapplication pulseaudio sparsehash libsecret layer-shell-qt
+        prepare: pkg_add git cmake glib2 qt6-qtbase qt6-qttools sqlite3 gstreamer1 gst-plugins-base gst-plugins-good chromaprint libebur128 taglib libcdio libmtp gdk-pixbuf libgpod fftw3 icu4c uchardet kdsingleapplication pulseaudio sparsehash libsecret layer-shell-qt gtest
         run: |
           set -e
           export LDFLAGS="-L/usr/local/lib"
@@ -1300,6 +1302,8 @@ jobs:
           cmake -E make_directory build
           cmake -S . -B build -DCMAKE_BUILD_TYPE="Debug" -DENABLE_ALSA=OFF -DENABLE_DISCORD_RPC=OFF
           cmake --build build --config Debug --parallel 4
+          cmake --build build --config Debug --target build_tests --parallel 4
+          QT_QPA_PLATFORM=offscreen ctest --test-dir build --build-config Debug --output-on-failure
 
 
   build-macos:
