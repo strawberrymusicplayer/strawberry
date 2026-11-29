@@ -528,7 +528,11 @@ class GstEngineFadingTest : public ::testing::Test {
     engine_ = std::make_unique<GstEngine>(make_shared<TaskManager>());
     GstEngineTest::SetOutput(*engine_, u"fakesink"_s);
     GstEngineTest::SetFadingEnabled(*engine_, false);
-    if (qEnvironmentVariableIsSet("TEST_PLAYBIN2")) GstEngineTest::SetPlaybin3Enabled(*engine_, false);
+    // The tests use playbin, playbin3 can't be tested reliably, it has races which can deadlock or stall the tests, also in GStreamer 1.28 and main.
+    // It deadlocks when it goes to READY or NULL while uridecodebin3 switches to the next uri, the streaming thread switching holds the lock of the play items and waits for the state lock of uridecodebin3, which the state change holds while it waits for the lock of the play items.
+    // The short track is read to the end right away, so the switch happens right after a next uri is set, also when the uri is reverted.
+    // The preroll can also stall, uridecodebin3 starts the source before decodebin3 goes to PAUSED, and the element decodebin3 adds for the stream is still in READY when it gets the first data, which is then dropped.
+    GstEngineTest::SetPlaybin3Enabled(*engine_, false);
     // A track ended when the pipeline was removed, not at a gapless transition to the next track, where the pipeline is kept.
     QObject::connect(&*engine_, &EngineBase::TrackEnded, &*engine_, [this]() {
       if (!GstEngineTest::HasPipeline(*engine_)) {
