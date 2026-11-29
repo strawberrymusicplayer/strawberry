@@ -2608,6 +2608,36 @@ class CollectionWatcherNasTest : public CollectionWatcherTest {
   std::unique_ptr<CollectionWatcher> watcher_;
 };
 
+TEST_F(CollectionWatcherNasTest, AuthenticationFailurePausesMonitorUntilLocationChanges) {
+  const ScopedCollectionSetting monitor_enabled(CollectionSettings::kMonitor, true);
+  Nas::Location invalid = location_;
+  invalid.password = u"incorrect-fixture"_s;
+  Nas::SetLocations({invalid});
+
+  watcher_ = std::make_unique<CollectionWatcher>(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  CollectionDirectory dir;
+  dir.id = 1;
+  dir.path = location_.path();
+  watcher_->AddDirectory(dir, {});
+
+  QThread::msleep(1000);
+  const int initial_sessions = FixtureSessions();
+  ASSERT_GT(initial_sessions, 0);
+  QThread::msleep(6000);
+  EXPECT_EQ(FixtureSessions(), initial_sessions);
+
+  Nas::SetLocations({location_});
+  QElapsedTimer timer;
+  timer.start();
+  int resumed_sessions = initial_sessions;
+  while (resumed_sessions <= initial_sessions && timer.elapsed() < 5000) {
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    QThread::msleep(50);
+    resumed_sessions = FixtureSessions();
+  }
+  EXPECT_GT(resumed_sessions, initial_sessions);
+}
+
 TEST_F(CollectionWatcherNasTest, NotifiedAdditionIsScanned) {
   FixtureCommand("notify hold");
   StartWatcher();

@@ -124,6 +124,7 @@ constexpr std::chrono::milliseconds kNasWatchTimeout = 5s;
 constexpr std::chrono::milliseconds kNasChangeDelay = 3s;
 constexpr std::chrono::milliseconds kNasMinRetryDelay = 5s;
 constexpr std::chrono::milliseconds kNasMaxRetryDelay = 5min;
+constexpr std::chrono::milliseconds kNasAuthFailureCheckDelay = 1s;
 
 // Returns the location of a NAS collection directory, with the folder of the directory, which can be below the folder of the location.
 std::optional<Nas::Location> NasLocationForPath(const QString &path) {
@@ -2233,7 +2234,9 @@ std::shared_ptr<CollectionWatcher::NasMonitor> CollectionWatcher::StartNasMonito
     bool connected_once = false;
     bool reconcile = false;
     bool polling = false;
+    bool authentication_failed = false;
     std::chrono::milliseconds retry_delay = kNasMinRetryDelay;
+    quint64 authentication_failure_revision = 0;
     std::optional<Nas::Location> last_location;
     // Kept open between waits, so the server queues the changes made while no request is pending.
     std::unique_ptr<Nas::ChangeWatcher> watcher;
@@ -2261,9 +2264,19 @@ std::shared_ptr<CollectionWatcher::NasMonitor> CollectionWatcher::StartNasMonito
       if (last_location && !SameNasLocation(*last_location, *location)) {
         qLog(Debug) << "NAS location for" << path << "changed";
         reconcile = true;
+        authentication_failed = false;
         watcher.reset();
       }
       last_location = location;
+      if (authentication_failed) {
+        if (Nas::LocationsRevision() == authentication_failure_revision) {
+          if (!NasMonitorSleep(m->cancel, kNasAuthFailureCheckDelay)) break;
+          continue;
+        }
+        authentication_failed = false;
+        retry_delay = kNasMinRetryDelay;
+        reconcile = true;
+      }
       // Without an open handle, the reconcile is done once a handle is opened again.
       if (reconcile && (polling || watcher)) {
         // Reconcile only once the folder can be listed again, a scan while the NAS can't be reached changes nothing anyway.
@@ -2283,8 +2296,15 @@ std::shared_ptr<CollectionWatcher::NasMonitor> CollectionWatcher::StartNasMonito
       }
       if (!watcher) {
         std::unique_ptr<Nas::ChangeWatcher> opened = std::make_unique<Nas::ChangeWatcher>(*location);
+        const quint64 location_revision = Nas::LocationsRevision();
         if (!opened->Open(&m->cancel)) {
           if (m->cancel) break;
+          if (opened->AuthenticationFailed()) {
+            authentication_failed = true;
+            authentication_failure_revision = location_revision;
+            qLog(Warning) << "NAS" << location->label() << "monitor paused after an authentication failure; checking the NAS location will retry it";
+            continue;
+          }
           qLog(Debug) << "NAS" << location->label() << "can't be watched, retrying in" << retry_delay.count() / 1000 << "seconds";
           if (!retry_later()) break;
           continue;

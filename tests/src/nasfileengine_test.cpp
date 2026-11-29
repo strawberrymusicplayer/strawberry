@@ -106,6 +106,7 @@ TEST(NasFileEngineTest, ChangeWaitStopsWhenCancelledOrUnreachable) {
   timer.restart();
   Nas::ChangeWatcher unreachable(offline);
   EXPECT_FALSE(unreachable.Open(&cancel));
+  EXPECT_FALSE(unreachable.AuthenticationFailed());
   EXPECT_EQ(unreachable.Wait(10000, &cancel), Nas::WatchResult::Disconnected);
   EXPECT_LT(timer.elapsed(), 9000);
   offline.folder = QStringLiteral("../escape");
@@ -371,6 +372,9 @@ TEST_F(NasProtocolTest, WrongPasswordAndOfflineServerFailExplicitly) {
   auto bad = location_;
   bad.password = QStringLiteral("incorrect-fixture");
   EXPECT_FALSE(Nas::Check(bad).isEmpty());
+  Nas::ChangeWatcher bad_credentials(bad);
+  EXPECT_FALSE(bad_credentials.Open());
+  EXPECT_TRUE(bad_credentials.AuthenticationFailed());
   QFile interrupted(location_.path() + QStringLiteral("/bytes.bin"));
   ASSERT_TRUE(interrupted.open(QIODevice::ReadOnly));
   EXPECT_EQ(interrupted.read(3), QByteArray::fromHex("000102"));
