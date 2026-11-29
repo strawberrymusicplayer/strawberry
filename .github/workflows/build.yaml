@@ -1977,6 +1977,24 @@ jobs:
           CL: "/MP"
         run: cmake --build build --config "${{env.cmake_buildtype}}" --parallel 4
 
+      - name: Build tests
+        shell: cmd
+        env:
+          CL: "/MP"
+        run: cmake --build build --config "${{env.cmake_buildtype}}" --target build_tests --parallel 4
+
+      - name: Run tests
+        shell: cmd
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_PLUGIN_PATH: ${{env.prefix_path_backslash}}\plugins
+          GST_PLUGIN_PATH: ${{env.prefix_path_backslash}}\lib\gstreamer-1.0
+        run: ctest --test-dir build --build-config "${{env.cmake_buildtype}}" --output-on-failure
+
+      - name: Delete test executables
+        shell: cmd
+        run: del /q build\tests\*.exe
+
       - name: Copy extra binaries
         shell: cmd
         working-directory: build
