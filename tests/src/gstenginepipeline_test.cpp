@@ -1132,7 +1132,7 @@ TEST(GstEnginePipelineTest, WarmupIsPendingWhileBuffering) {
 
   // Wait until the pipeline is prerolled, waiting for the warm-up, and no longer buffering.
   pipeline.Play(false, 0);
-  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PAUSED && pipeline.play_pending(); }));
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PAUSED && pipeline.play_pending() && !pipeline.is_buffering(); }));
 
   // Buffering while waiting for the warm-up, playback is still pending, the events are not processed in between, so no buffering message changes it.
   GstEnginePipelineTest::SetBuffering(pipeline, true);
@@ -1161,9 +1161,9 @@ TEST(GstEnginePipelineTest, WarmupAfterQuickUnpauseResumesPlayback) {
   QString error;
   ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
 
-  // Wait for the preroll, elapse the warm-up, which requests PLAYING, then apply the request without processing the bus messages, and let the pipeline reach PLAYING.
+  // Wait for the preroll and for buffering to finish, elapse the warm-up, which requests PLAYING, then apply the request without processing the bus messages, and let the pipeline reach PLAYING.
   pipeline.Play(false, 0);
-  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PAUSED && pipeline.play_pending(); }));
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PAUSED && pipeline.play_pending() && !pipeline.is_buffering(); }));
   GstEnginePipelineTest::DeviceWarmupElapsed(pipeline);
   ASSERT_EQ(GST_STATE_PLAYING, GstEnginePipelineTest::TargetState(pipeline));
   ASSERT_EQ(GST_STATE_PAUSED, pipeline.state());

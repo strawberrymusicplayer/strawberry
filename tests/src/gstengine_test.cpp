@@ -60,6 +60,12 @@ class GstEngineTest {
  public:
   static void SetOutput(GstEngine &engine, const QString &output) { engine.output_ = output; }
 
+  static void SetPlaybin3Enabled(GstEngine &engine, const bool enabled) { engine.playbin3_enabled_ = enabled; }
+  // Blocks about-to-finish, playbin, which is used before GStreamer 1.24.11, emits it again after each seek, since the short track is read to the end, and then the position is stored as the last known position and buffering near the end of the track is ignored.
+  static void BlockAboutToFinish(GstEngine &engine) {
+    GstEnginePipelinePtr pipeline = engine.current_pipeline_;
+    g_signal_handler_block(G_OBJECT(pipeline->pipeline_), pipeline->about_to_finish_cb_id_.value());
+  }
   static void SetFadingEnabled(GstEngine &engine, const bool enabled) {
     engine.fadeout_enabled_ = enabled;
     engine.crossfade_enabled_ = enabled;
@@ -256,6 +262,33 @@ class GstEngineTest {
     g_free(uri);
     return url;
   }
+  // The files of the sources which playbin sets up, in order.
+  // The location of the source is used, not the current uri of playbin, since playbin holds its lock while it sets up a source.
+  struct SourceObservation {
+    QMutex mutex;
+    QList<QUrl> urls;
+  };
+  static void ObserveSources(GstEngine &engine, const SharedPtr<SourceObservation> &sources) {
+    g_signal_connect_data(G_OBJECT(engine.current_pipeline_->pipeline_), "source-setup", G_CALLBACK(SourceSetupCallback), new SharedPtr<SourceObservation>(sources), SourceObservationDestroy, static_cast<GConnectFlags>(0));
+  }
+  static void SourceSetupCallback(GstElement *playbin, GstElement *source, gpointer data) {
+    Q_UNUSED(playbin)
+    gchar *location = nullptr;
+    g_object_get(G_OBJECT(source), "location", &location, nullptr);
+    const QUrl url = location ? QUrl::fromLocalFile(QString::fromUtf8(location)) : QUrl();
+    g_free(location);
+    const SharedPtr<SourceObservation> &sources = *static_cast<SharedPtr<SourceObservation>*>(data);
+    QMutexLocker locker(&sources->mutex);
+    sources->urls << url;
+  }
+  static void SourceObservationDestroy(gpointer data, GClosure *closure) {
+    Q_UNUSED(closure)
+    delete static_cast<SharedPtr<SourceObservation>*>(data);
+  }
+  static QList<QUrl> ObservedSources(const SharedPtr<SourceObservation> &sources) {
+    QMutexLocker locker(&sources->mutex);
+    return sources->urls;
+  }
   static QUrl PipelineStreamUrl(const GstEngine &engine) { return engine.current_pipeline_->stream_url(); }
   // Blocks the state changes of the pipeline until the semaphore is released, the state changes run one at a time, so the next state change waits for this.
   static void BlockStateChanges(GstEngine &engine, const SharedPtr<QSemaphore> &semaphore) {
@@ -436,6 +469,7 @@ class GstEngineFadingTest : public ::testing::Test {
     engine_ = std::make_unique<GstEngine>(make_shared<TaskManager>());
     GstEngineTest::SetOutput(*engine_, u"fakesink"_s);
     GstEngineTest::SetFadingEnabled(*engine_, false);
+    if (qEnvironmentVariableIsSet("TEST_PLAYBIN2")) GstEngineTest::SetPlaybin3Enabled(*engine_, false);
     // A track ended when the pipeline was removed, not at a gapless transition to the next track, where the pipeline is kept.
     QObject::connect(&*engine_, &EngineBase::TrackEnded, &*engine_, [this]() {
       if (!GstEngineTest::HasPipeline(*engine_)) {
@@ -595,6 +629,13 @@ class GstEngineSeekTest : public GstEngineFadingTest {
     }
   }
 
+  // The pipeline is not active before the bus messages are processed, so about-to-finish is blocked before it has any effect.
+  bool Load() {
+    if (!GstEngineFadingTest::Load()) return false;
+    GstEngineTest::BlockAboutToFinish(*engine_);
+    return true;
+  }
+
   static constexpr qint64 kFirstSeekNanosec = 1000 * kNsecPerMsec;
   static constexpr qint64 kSecondSeekNanosec = 2000 * kNsecPerMsec;
   static constexpr qint64 kThirdSeekNanosec = 1500 * kNsecPerMsec;
@@ -700,8 +741,9 @@ TEST_F(GstEngineSeekTest, NextStreamStartedBeforeSeekResetResumesNextTrack) {
   next_resource_ = std::make_unique<TemporaryResource>(u":/audio/strawberry.wav"_s);
   const QUrl next_url = QUrl::fromLocalFile(next_resource_->fileName());
   ASSERT_NE(url_, next_url);
-  ASSERT_NO_FATAL_FAILURE(GstEngineTest::SeekWhileNextUrlIsSet(*engine_, next_url, kFirstSeekNanosec, GST_STATE_PAUSED));
+  // Playbin has the next uri before the seek, like when it was set when the stream was about to finish.
   GstEngineTest::SetPlaybinUri(*engine_, next_url);
+  ASSERT_NO_FATAL_FAILURE(GstEngineTest::SeekWhileNextUrlIsSet(*engine_, next_url, kFirstSeekNanosec, GST_STATE_PAUSED));
   const int track_changes = GstEngineTest::TrackChanges(*engine_);
 
   GstEngineTest::StartNextStream(*engine_);
@@ -1562,13 +1604,17 @@ TEST_F(GstEngineSeekTest, RequestBeforeNextUriRevertIsAppliedAfterReady) {
   next_resource_ = std::make_unique<TemporaryResource>(u":/audio/strawberry.wav"_s);
   const QUrl next_url = QUrl::fromLocalFile(next_resource_->fileName());
   ASSERT_NE(url_, next_url);
-  ASSERT_NO_FATAL_FAILURE(GstEngineTest::SeekWhileNextUrlIsSet(*engine_, next_url, kFirstSeekNanosec, GST_STATE_PLAYING));
+  // Playbin has the next uri before the seek, like when it was set when the stream was about to finish, setting it while the pipeline goes to READY sets up the source for it during the state change.
   GstEngineTest::SetPlaybinUri(*engine_, next_url);
+  ASSERT_NO_FATAL_FAILURE(GstEngineTest::SeekWhileNextUrlIsSet(*engine_, next_url, kFirstSeekNanosec, GST_STATE_PLAYING));
   GstEngineTest::ClearNextUrl(*engine_);
   GstEngineTest::RequestState(*engine_, GST_STATE_PAUSED);
   // A queued state request reaches the worker, the bus messages are not handled, so the READY handler is held back.
   QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
   EXPECT_EQ(GST_STATE_READY, GstEngineTest::AppliedState(*engine_));
+  // The sources are observed from READY, playbin3 already set up a source for the next uri when it was set while paused.
+  const SharedPtr<GstEngineTest::SourceObservation> sources = make_shared<GstEngineTest::SourceObservation>();
+  GstEngineTest::ObserveSources(*engine_, sources);
 
   // The READY message reverts the uri, and the pipeline prerolls, applies the seek, and stays paused, the track is short, so the pipeline is removed if it plays.
   EXPECT_TRUE(WaitForPipeline([this]() { return GstEngineTest::PipelineState(*engine_) == GST_STATE_PAUSED && GstEngineTest::LastKnownPosition(*engine_) == kFirstSeekNanosec; }));
@@ -1576,7 +1622,12 @@ TEST_F(GstEngineSeekTest, RequestBeforeNextUriRevertIsAppliedAfterReady) {
   ASSERT_TRUE(GstEngineTest::HasPipeline(*engine_));
   EXPECT_EQ(GST_STATE_PAUSED, GstEngineTest::TargetState(*engine_));
   EXPECT_EQ(GST_STATE_PAUSED, GstEngineTest::PipelineState(*engine_));
-  EXPECT_EQ(url_, GstEngineTest::PlaybinCurrentUri(*engine_));
+  // The pipeline prerolled the reverted uri.
+  // The current uri of playbin is not checked, playbin, which is used before GStreamer 1.24.11, still has the next uri in its other source group, and switches to it when the short track is read to the end.
+  // Playbin also prerolls the source group from before the reset without the revert, so only playbin3 tells whether the uri is reverted.
+  const QList<QUrl> source_urls = GstEngineTest::ObservedSources(sources);
+  ASSERT_FALSE(source_urls.isEmpty());
+  EXPECT_EQ(url_, source_urls.first());
 
 }
 
