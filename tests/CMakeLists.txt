@@ -105,6 +105,14 @@ add_test_file(src/utilities_test.cpp false)
 add_test_file(src/smartplaylistsmodel_test.cpp true)
 add_test_file(src/networkproxyfactory_test.cpp false)
 add_test_file(src/localredirectserver_test.cpp true)
+if(NOT ANDROID)
+  add_test_file(src/upnpmediarelay_test.cpp true)
+  qt_wrap_cpp(UPNP-MEDIA-RELAY-TEST-MOC ${CMAKE_SOURCE_DIR}/src/engine/upnpmediarelay_android.h)
+  target_sources(upnpmediarelay_test PRIVATE
+    ${UPNP-MEDIA-RELAY-TEST-MOC}
+    ${CMAKE_SOURCE_DIR}/src/engine/upnpmediarelay_android.cpp
+  )
+endif()
 add_test_file(src/oauthenticator_test.cpp true)
 qt_wrap_cpp(OAUTHENTICATOR-TEST-MOC src/oauthenticator_test.h)
 target_sources(oauthenticator_test PRIVATE ${OAUTHENTICATOR-TEST-MOC})
