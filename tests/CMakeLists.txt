@@ -112,6 +112,12 @@ if(NOT ANDROID)
     ${UPNP-MEDIA-RELAY-TEST-MOC}
     ${CMAKE_SOURCE_DIR}/src/engine/upnpmediarelay_android.cpp
   )
+  add_test_file(src/upnpdiscovery_test.cpp true)
+  qt_wrap_cpp(UPNP-DISCOVERY-TEST-MOC ${CMAKE_SOURCE_DIR}/src/engine/upnpdiscovery_android.h)
+  target_sources(upnpdiscovery_test PRIVATE
+    ${UPNP-DISCOVERY-TEST-MOC}
+    ${CMAKE_SOURCE_DIR}/src/engine/upnpdiscovery_android.cpp
+  )
 endif()
 add_test_file(src/oauthenticator_test.cpp true)
 qt_wrap_cpp(OAUTHENTICATOR-TEST-MOC src/oauthenticator_test.h)
