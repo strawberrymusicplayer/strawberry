@@ -386,6 +386,7 @@ jobs:
           gstreamer1.0-plugins-base
           gstreamer1.0-plugins-good
           gstreamer1.0-soup
+          || true
       - name: Remove files
         run: rm -rf /usr/lib64/qt6/lib/cmake/Qt6Sql/{Qt6QMYSQL*,Qt6QODBCD*,Qt6QPSQL*,Qt6QIBase*}
       - name: Checkout
