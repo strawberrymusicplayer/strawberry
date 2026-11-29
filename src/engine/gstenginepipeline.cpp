@@ -2602,7 +2602,17 @@ QFuture<GstStateChangeReturn> GstEnginePipeline::SetState(const GstState state) 
 
 }
 
-QFuture<GstStateChangeReturn> GstEnginePipeline::ApplyState(const GstState state, const bool buffering_pause) {
+QFuture<GstStateChangeReturn> GstEnginePipeline::ApplyState(const GstState requested_state, const bool buffering_pause) {
+
+  // PLAYING is only applied after the pipeline prerolled, playback is then started like after the warm-up, which waits for buffering, and doesn't wait without the warm-up.
+  // GstBin loses the request to play when the pipeline is paused, like for buffering, right after it prerolled with PLAYING as target, the continue to PLAYING is aborted by the pause, and the next request to play only replaces the pending state, so the pipeline stays in PAUSED.
+  // Not while the next uri is reset, the READY handler applies the requested state then.
+  GstState state = requested_state;
+  if (state == GST_STATE_PLAYING && !pipeline_active_.load() && !next_uri_need_reset_.load()) {
+    qLog(Debug) << "Pipeline" << id() << "is not prerolled, playing after the preroll";
+    state = GST_STATE_PAUSED;
+    device_warmup_pending_ = true;
+  }
 
   qLog(Debug) << "Setting pipeline" << id() << "state to" << GstStateText(state);
 

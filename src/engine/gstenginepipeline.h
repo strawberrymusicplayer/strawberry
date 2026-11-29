@@ -195,7 +195,7 @@ class GstEnginePipeline : public QObject {
   // A pause for buffering doesn't replace the request to play after a seek, buffering can finish and leave the request to the seek before the pause is applied.
   void SetStateAsync(const GstState state, const bool buffering_pause = false);
   // Applies a state without counting as a newer request, so it does not invalidate async requests queued in the meantime (see SetState() and SetStateAsyncSlot()).
-  QFuture<GstStateChangeReturn> ApplyState(const GstState state, const bool buffering_pause = false);
+  QFuture<GstStateChangeReturn> ApplyState(const GstState requested_state, const bool buffering_pause = false);
   void StartPlaybackAfterWarmup();
   void DeviceWarmupElapsed(const quint64 device_warmup_generation);
   void EmitFinishedIfQuiescent();

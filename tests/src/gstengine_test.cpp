@@ -1485,7 +1485,7 @@ TEST_F(GstEngineSeekTest, BufferingBeforeQueuedPlayingAfterSeekResetDefersPlayba
   state_changes_blocked->release();
   EXPECT_EQ(GST_STATE_PAUSED, GstEngineTest::AppliedState(*engine_));
 
-  // Playback is applied when buffering finished.
+  // Playback is requested when buffering finished, and started when the pipeline prerolled.
   GstEngineTest::BlockStateChanges(*engine_, state_changes_blocked);
   const qsizetype state_changes_after_pause = GstEngineTest::StateChangesInProgress(*engine_);
   GstEngineTest::BufferingFinished(*engine_);
@@ -1493,7 +1493,7 @@ TEST_F(GstEngineSeekTest, BufferingBeforeQueuedPlayingAfterSeekResetDefersPlayba
   EXPECT_EQ(state_changes_after_pause + 1, GstEngineTest::StateChangesInProgress(*engine_));
   EXPECT_EQ(GST_STATE_PLAYING, GstEngineTest::TargetState(*engine_));
   state_changes_blocked->release();
-  EXPECT_EQ(GST_STATE_PLAYING, GstEngineTest::AppliedState(*engine_));
+  EXPECT_TRUE(WaitFor([this]() { return PlaybackStarted(); }));
 
 }
 
@@ -2237,6 +2237,8 @@ TEST_F(GstEngineSeekTest, SeekQueuedByPrerollSkippedAfterSectionChangeStartsPlay
   ASSERT_EQ(kFirstSeekNanosec, GstEngineTest::PendingSeek(*engine_));
 
   // The pipeline prerolled and queued the seek, then the section changed before it was applied.
+  // The state message is handled after the pipeline prerolled, otherwise the pipeline counts as prerolled before it is, and goes to PLAYING while it prerolls, which GstBin can lose when buffering pauses it.
+  ASSERT_TRUE(GstEngineTest::WaitForPreroll(*engine_));
   GstEngineTest::PipelinePaused(*engine_);
   ASSERT_EQ(-1, GstEngineTest::PendingSeek(*engine_));
   ASSERT_NE(kFirstSeekNanosec, GstEngineTest::LastKnownPosition(*engine_));

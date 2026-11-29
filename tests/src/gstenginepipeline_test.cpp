@@ -962,6 +962,9 @@ TEST(GstEnginePipelineTest, UnpauseBeforePauseIsAppliedResumesPlayback) {
   QString error;
   ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
 
+  // PLAYING is only applied after the pipeline prerolled, so it prerolls first, the state messages of going to PLAYING are not processed after that.
+  pipeline.Play(true, 0);
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PAUSED; }));
   // Let the pipeline reach PLAYING without processing the state messages, then pause while going to PLAYING is still in progress for the pipeline.
   pipeline.Play(false, 0);
   ASSERT_TRUE(GstEnginePipelineTest::WaitForPipelineState(pipeline, GST_STATE_PLAYING));
@@ -1046,6 +1049,9 @@ TEST(GstEnginePipelineTest, StaleStateMessagesKeepPlaybackPending) {
   QString error;
   ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
 
+  // PLAYING is only applied after the pipeline prerolled, so it prerolls first, the state messages of going to PLAYING are not processed after that.
+  pipeline.Play(true, 0);
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PAUSED; }));
   // Let the pipeline reach PLAYING, then PAUSED, without processing the state messages, and unpause before any of them are processed.
   pipeline.Play(false, 0);
   ASSERT_TRUE(GstEnginePipelineTest::WaitForPipelineState(pipeline, GST_STATE_PLAYING));
