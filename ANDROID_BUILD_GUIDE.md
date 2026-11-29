@@ -117,6 +117,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build/native -R '^(lastfmscrobbler_te
 ## Spotify on Android
 
 Spotify is not included in Android builds. Its experimental service, plugin registration and build options were removed after playback investigation and review of Spotify's policy restrictions.
+Installing the Spotify app separately does not restore the integration.
 Desktop Spotify support is unchanged. The investigation and decision are recorded in [roadmap item 22](ANDROID_ROADMAP.md#22-build-and-bundle-a-spotify-gstreamer-plugin-for-android).
 Existing Spotify settings are not deleted automatically, and removing the service does not revoke prior authorizations.
 
