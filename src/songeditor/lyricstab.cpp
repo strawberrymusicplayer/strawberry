@@ -27,7 +27,7 @@
 #include <QString>
 
 #include "core/song.h"
-#include "widgets/lineedit.h"
+#include "widgets/textedit.h"
 #include "lyricssearchtype.h"
 #include "lyricstab.h"
 #include "ui_lyricstab.h"

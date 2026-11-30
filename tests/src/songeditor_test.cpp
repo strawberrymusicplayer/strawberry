@@ -61,6 +61,7 @@
 #include "lyrics/lyricssearchrequest.h"
 #include "lyrics/lyricssearchresult.h"
 #include "widgets/lineedit.h"
+#include "widgets/textedit.h"
 #include "core/memorydatabase.h"
 #include "core/taskmanager.h"
 #include "collection/collectionbackend.h"

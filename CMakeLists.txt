@@ -838,7 +838,13 @@ set(SOURCES
   src/widgets/favoritewidget.cpp
   src/widgets/freespacebar.cpp
   src/widgets/groupediconview.cpp
+  src/widgets/lineeditinterface.cpp
+  src/widgets/extendededitor.cpp
   src/widgets/lineedit.cpp
+  src/widgets/textedit.cpp
+  src/widgets/spinbox.cpp
+  src/widgets/checkbox.cpp
+  src/widgets/ratingbox.cpp
   src/widgets/linetextedit.cpp
   src/widgets/multiloadingindicator.cpp
   src/widgets/playingwidget.cpp
@@ -1148,6 +1154,10 @@ set(HEADERS
   src/widgets/freespacebar.h
   src/widgets/groupediconview.h
   src/widgets/lineedit.h
+  src/widgets/textedit.h
+  src/widgets/spinbox.h
+  src/widgets/checkbox.h
+  src/widgets/ratingbox.h
   src/widgets/linetextedit.h
   src/widgets/multiloadingindicator.h
   src/widgets/playingwidget.h

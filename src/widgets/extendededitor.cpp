@@ -1,0 +1,175 @@
+/*
+ * Strawberry Music Player
+ * This file was part of Clementine.
+ * Copyright 2010, David Sansome <me@davidsansome.com>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ *
+ * Strawberry is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Strawberry is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Strawberry.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#include <cstring>
+
+#ifdef __GNUC__
+#  include <strings.h>
+#endif
+
+#include <QWidget>
+#include <QString>
+#include <QFont>
+#include <QFontMetrics>
+#include <QPainter>
+#include <QPalette>
+#include <QPaintDevice>
+#include <QRect>
+#include <QSize>
+#include <QStyle>
+#include <QStyleOption>
+#include <QToolButton>
+#include <QGuiApplication>
+
+#include "core/iconloader.h"
+#include "extendededitor.h"
+
+#ifdef _MSC_VER
+#  define strcasecmp _stricmp
+#endif
+
+using namespace Qt::Literals::StringLiterals;
+
+namespace {
+constexpr int kClearIconSize = 16;
+}  // namespace
+
+ExtendedEditor::ExtendedEditor(QWidget *widget, const int extra_right_padding, const bool draw_hint)
+    : LineEditInterface(widget),
+      has_clear_button_(true),
+      clear_button_(new QToolButton(widget)),
+      reset_button_(new QToolButton(widget)),
+      extra_right_padding_(extra_right_padding),
+      draw_hint_(draw_hint),
+      font_point_size_(widget->font().pointSizeF() - 1),
+      is_rtl_(false) {
+
+  clear_button_->setIcon(IconLoader::Load(u"edit-clear-locationbar-ltr"_s));
+  clear_button_->setIconSize(QSize(kClearIconSize, kClearIconSize));
+  clear_button_->setCursor(Qt::ArrowCursor);
+  clear_button_->setStyleSheet(u"QToolButton { border: none; padding: 0px; }"_s);
+  clear_button_->setToolTip(QWidget::tr("Clear"));
+  clear_button_->setFocusPolicy(Qt::NoFocus);
+
+  QStyleOption opt;
+  opt.initFrom(widget);
+
+  reset_button_->setIcon(widget->style()->standardIcon(QStyle::SP_DialogResetButton, &opt, widget));
+  reset_button_->setIconSize(QSize(kResetIconSize, kResetIconSize));
+  reset_button_->setCursor(Qt::ArrowCursor);
+  reset_button_->setStyleSheet(u"QToolButton { border: none; padding: 0px; }"_s);
+  reset_button_->setToolTip(QWidget::tr("Reset"));
+  reset_button_->setFocusPolicy(Qt::NoFocus);
+  reset_button_->hide();
+
+  QObject::connect(clear_button_, &QToolButton::clicked, widget, [this]() { set_focus(); });
+  QObject::connect(clear_button_, &QToolButton::clicked, widget, [this]() { clear(); });
+
+  UpdateButtonGeometry();
+
+}
+
+void ExtendedEditor::set_hint(const QString &hint) {
+  hint_ = hint;
+  widget_->update();
+}
+
+void ExtendedEditor::set_clear_button(const bool visible) {
+  has_clear_button_ = visible;
+  clear_button_->setVisible(visible);
+  UpdateButtonGeometry();
+}
+
+bool ExtendedEditor::has_reset_button() const {
+  return reset_button_->isVisible();
+}
+
+void ExtendedEditor::set_reset_button(const bool visible) {
+  reset_button_->setVisible(visible);
+  UpdateButtonGeometry();
+}
+
+void ExtendedEditor::UpdateButtonGeometry() {
+
+  const int frame_width = widget_->style()->pixelMetric(QStyle::PM_DefaultFrameWidth);
+  const int left = frame_width + 1 + (has_clear_button() ? clear_button_->sizeHint().width() : 0);
+  const int right = frame_width + 1 + (has_reset_button() ? reset_button_->sizeHint().width() : 0);
+  const char *const class_name = widget_->metaObject()->className();
+
+  if (strcasecmp(class_name, "QLineEdit") == 0 || strcasecmp(class_name, "LineEdit") == 0) {
+    // Seems Qt inverts left/right padding for QLineEdit if layout direction RTL
+    const bool rtl = QGuiApplication::isRightToLeft();
+    widget_->setStyleSheet(QStringLiteral("QLineEdit { padding-left: %1px; padding-right: %2px; }").arg(rtl ? right : left).arg(rtl ? left : right));
+  }
+  else if (strcasecmp(class_name, "QPlainTextEdit") == 0 || strcasecmp(class_name, "TextEdit") == 0) {
+    // But not for QPlainTextEdit
+    widget_->setStyleSheet(QStringLiteral("QPlainTextEdit { padding-left: %1px; padding-right: %2px; }").arg(left).arg(right));
+  }
+
+  QSize msz = widget_->minimumSizeHint();
+  widget_->setMinimumSize(msz.width() + (clear_button_->sizeHint().width() + frame_width + 1) * 2 + extra_right_padding_, qMax(msz.height(), clear_button_->sizeHint().height() + frame_width * 2 + 2));
+
+}
+
+void ExtendedEditor::Paint(QPaintDevice *device) {
+
+  if (!widget_->hasFocus() && is_empty() && !hint_.isEmpty()) {
+    clear_button_->hide();
+
+    if (draw_hint_) {
+      QPainter p(device);
+
+      QFont font;
+      font.setBold(false);
+      font.setPointSizeF(font_point_size_);
+
+      QFontMetrics m(font);
+      const int kBorder = (device->height() - m.height()) / 2;
+
+      p.setPen(widget_->palette().color(QPalette::Disabled, QPalette::Text));
+      p.setFont(font);
+
+      QRect r(5, kBorder, device->width() - 10, device->height() - kBorder * 2);
+      p.drawText(r, Qt::AlignLeft | Qt::AlignVCenter, m.elidedText(hint_, Qt::ElideRight, r.width()));
+    }
+  }
+  else {
+    clear_button_->setVisible(has_clear_button_);
+  }
+
+}
+
+void ExtendedEditor::Resize() {
+
+  const QSize sz = clear_button_->sizeHint();
+  const int frame_width = widget_->style()->pixelMetric(QStyle::PM_DefaultFrameWidth);
+  const int y = (widget_->rect().height() - sz.height()) / 2;
+
+  clear_button_->move(frame_width, y);
+
+  if (!is_rtl_) {
+    reset_button_->move(widget_->width() - frame_width - sz.width() - extra_right_padding_, y);
+  }
+  else {
+    reset_button_->move((has_clear_button() ? sz.width() + 4 : 0) + frame_width, y);
+  }
+
+}
