@@ -92,6 +92,7 @@
 !define CAPABILITIES_ICON "$INSTDIR\strawberry.ico"
 
 Unicode True
+ManifestDPIAware true
 
 !ifdef debug
 SetCompressor lzma
