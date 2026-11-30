@@ -543,6 +543,7 @@ set(SOURCES
   src/core/urlhandlers.cpp
   src/core/iconloader.cpp
   src/core/standarditemiconloader.cpp
+  src/core/scopedflag.cpp
   src/core/scopedtransaction.cpp
   src/core/translations.cpp
   src/core/localredirectserver.cpp
