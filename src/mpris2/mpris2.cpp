@@ -44,7 +44,7 @@
 
 #include "core/logging.h"
 
-#include "mpris_common.h"
+#include "mpris2_helpers.h"
 #include "mpris2.h"
 
 #include "constants/timeconstants.h"
@@ -549,7 +549,7 @@ void Mpris2::AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResult &re
   last_metadata_ = QVariantMap();
   song.ToXesam(&last_metadata_);
 
-  using MPRIS2Common::AddMetadata;
+  using MPRIS2_Helpers::AddMetadata;
   AddMetadata(u"mpris:trackid"_s, current_track_id(playlist_item_uuid), &last_metadata_);
 
   QUrl cover_url;

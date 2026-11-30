@@ -62,7 +62,7 @@
 #include "sqlquery.h"
 #include "sqlrow.h"
 #ifdef HAVE_MPRIS2
-#  include "mpris2/mpris_common.h"
+#  include "mpris2/mpris2_helpers.h"
 #endif
 
 using namespace Qt::Literals::StringLiterals;
@@ -2137,9 +2137,9 @@ void Song::BindToQuery(SqlQuery *query) const {
 #ifdef HAVE_MPRIS2
 void Song::ToXesam(QVariantMap *map) const {
 
-  using MPRIS2Common::AddMetadata;
-  using MPRIS2Common::AddMetadataAsList;
-  using MPRIS2Common::AsMPRISDateTimeType;
+  using MPRIS2_Helpers::AddMetadata;
+  using MPRIS2_Helpers::AddMetadataAsList;
+  using MPRIS2_Helpers::AsMPRISDateTimeType;
 
   AddMetadata(u"xesam:url"_s, display_url().toString(), map);
   AddMetadata(u"xesam:title"_s, PrettyTitle(), map);

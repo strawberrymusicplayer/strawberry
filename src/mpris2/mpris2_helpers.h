@@ -2,6 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -18,8 +19,8 @@
  *
  */
 
-#ifndef MPRIS_COMMON_H
-#define MPRIS_COMMON_H
+#ifndef MPRIS2_HELPERS_H
+#define MPRIS2_HELPERS_H
 
 #include "config.h"
 
@@ -30,7 +31,7 @@
 #include <QStringList>
 #include <QDBusObjectPath>
 
-namespace MPRIS2Common {
+namespace MPRIS2_Helpers {
 
 inline void AddMetadata(const QString &key, const QString &metadata, QVariantMap *map) {
   if (!metadata.isEmpty()) (*map)[key] = metadata;
@@ -64,6 +65,6 @@ inline QString AsMPRISDateTimeType(const qint64 time) {
   return time != -1 ? QDateTime::fromSecsSinceEpoch(time).toString(Qt::ISODate) : QLatin1String("");
 }
 
-}  // namespace MPRIS2Common
+}  // namespace MPRIS2_Helpers
 
-#endif  // MPRIS_COMMON_H
+#endif  // MPRIS2_HELPERS_H
