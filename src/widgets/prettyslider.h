@@ -6,7 +6,7 @@
    email                : markey@web.de
    copyright            : (C) 2005 by Gábor Lehel
    email                : illissius@gmail.com
-   copyright            : (C) 2018-2023 by Jonas Kvinge
+   copyright            : (C) 2018-2026 by Jonas Kvinge
    email                : jonas@jkvinge.net
 ***************************************************************************/
 
@@ -47,7 +47,7 @@ class PrettySlider : public SliderSlider {
   PrettySlider(const PrettySlider&);             // undefined
   PrettySlider &operator=(const PrettySlider&);  // undefined
 
-  SliderMode m_mode;
+  SliderMode mode_;
 };
 
 #endif  // PRETTYSLIDER_H

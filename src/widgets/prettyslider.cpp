@@ -6,7 +6,7 @@
    email                : markey@web.de
    copyright            : (C) 2005 by Gábor Lehel
    email                : illissius@gmail.com
-   copyright            : (C) 2018-2023 by Jonas Kvinge
+   copyright            : (C) 2018-2026 by Jonas Kvinge
    email                : jonas@jkvinge.net
 ***************************************************************************/
 
@@ -26,9 +26,9 @@
 #include "prettyslider.h"
 
 PrettySlider::PrettySlider(const Qt::Orientation orientation, const SliderMode mode, QWidget *parent, const uint max)
-    : SliderSlider(orientation, parent, static_cast<int>(max)), m_mode(mode) {
+    : SliderSlider(orientation, parent, static_cast<int>(max)), mode_(mode) {
 
-  if (m_mode == SliderMode::Pretty) {
+  if (mode_ == SliderMode::Pretty) {
     setFocusPolicy(Qt::NoFocus);
   }
 
@@ -44,7 +44,7 @@ void PrettySlider::mousePressEvent(QMouseEvent *e) {
 
 void PrettySlider::slideEvent(QMouseEvent *e) {
 
-  if (m_mode == SliderMode::Pretty) {
+  if (mode_ == SliderMode::Pretty) {
     QSlider::setValue(orientation() == Qt::Horizontal ? QStyle::sliderValueFromPosition(minimum(), maximum(), e->pos().x(), width() - 2) : QStyle::sliderValueFromPosition(minimum(), maximum(), e->pos().y(), height() - 2));  // clazy:exclude=skipped-base-method
   }
   else {
