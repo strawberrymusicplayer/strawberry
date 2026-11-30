@@ -53,6 +53,7 @@ class DeviceDatabaseBackend : public QObject {
 
     MusicStorage::TranscodeMode transcode_mode_;
     Song::FileType transcode_format_;
+    MusicStorage::AlbumCoverOptions albumcover_options_;
   };
   using DeviceList = QList<Device>;
 
@@ -66,7 +67,7 @@ class DeviceDatabaseBackend : public QObject {
   int AddDevice(const Device &device);
   void RemoveDevice(const int id);
 
-  void SetDeviceOptions(const int id, const QString &friendly_name, const QString &icon_name, const MusicStorage::TranscodeMode mode, const Song::FileType format);
+  void SetDeviceOptions(const int id, const QString &friendly_name, const QString &icon_name, const MusicStorage::TranscodeMode mode, const Song::FileType format, const MusicStorage::AlbumCoverOptions &albumcover_options);
 
  private Q_SLOTS:
   void Exit();

@@ -117,6 +117,7 @@ class DeviceInfo : public SimpleTreeItem<DeviceInfo> {
 
   MusicStorage::TranscodeMode transcode_mode_;
   Song::FileType transcode_format_;
+  MusicStorage::AlbumCoverOptions albumcover_options_;
 
   int task_percentage_;
 

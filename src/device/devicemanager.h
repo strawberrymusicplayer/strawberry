@@ -84,6 +84,9 @@ class DeviceManager : public SimpleTreeModel<DeviceInfo> {
     Role_MountPath,
     Role_TranscodeMode,
     Role_TranscodeFormat,
+    Role_AlbumCoverCopy,
+    Role_AlbumCoverType,
+    Role_AlbumCoverMaxSize,
     Role_SongCount,
     Role_CopyMusic,
     LastRole,
@@ -122,7 +125,7 @@ class DeviceManager : public SimpleTreeModel<DeviceInfo> {
   void Forget(const QModelIndex &idx);
   void UnmountAsync(const QModelIndex &idx);
 
-  void SetDeviceOptions(const QModelIndex &idx, const QString &friendly_name, const QString &icon_name, const MusicStorage::TranscodeMode mode, const Song::FileType format);
+  void SetDeviceOptions(const QModelIndex &idx, const QString &friendly_name, const QString &icon_name, const MusicStorage::TranscodeMode mode, const Song::FileType format, const MusicStorage::AlbumCoverOptions &albumcover_options);
 
   // QAbstractItemModel
   QVariant data(const QModelIndex &idx, int role = Qt::DisplayRole) const override;

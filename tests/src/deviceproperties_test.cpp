@@ -26,6 +26,7 @@
 #include <gst/gst.h>
 
 #include <QCoreApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -268,6 +269,39 @@ TEST_F(DevicePropertiesTest, OpeningDialogLoadsSavedChoices) {
   EXPECT_TRUE(RadioButton(u"transcode_all"_s)->isChecked());
   ASSERT_TRUE(WaitFor([this]() { return device_->format_requests.load() == 2 && FormatsLoaded(); }));
   EXPECT_EQ(saved_format, FormatComboBox()->currentText());
+
+}
+
+TEST_F(DevicePropertiesTest, AlbumCoverOptionsAreLoadedAndSaved) {
+
+  DeviceInfo *info = device_manager_->GetDevice(index_);
+  info->albumcover_options_.copy = true;
+  info->albumcover_options_.type = MusicStorage::AlbumCoverType::Embedded;
+  info->albumcover_options_.max_size = 500;
+
+  dialog_->ShowDevice(index_);
+
+  QCheckBox *copy = dialog_->findChild<QCheckBox*>(u"albumcover_copy"_s);
+  QComboBox *type = dialog_->findChild<QComboBox*>(u"albumcover_type"_s);
+  QComboBox *max_size = dialog_->findChild<QComboBox*>(u"albumcover_max_size"_s);
+  ASSERT_TRUE(copy && type && max_size);
+  EXPECT_TRUE(copy->isChecked());
+  EXPECT_EQ(static_cast<int>(MusicStorage::AlbumCoverType::Embedded), type->currentData().toInt());
+  EXPECT_EQ(500, max_size->currentData().toInt());
+  EXPECT_TRUE(type->isEnabled());
+
+  // The type and size don't apply when the album covers are not copied.
+  copy->setChecked(false);
+  EXPECT_FALSE(type->isEnabled());
+  EXPECT_FALSE(max_size->isEnabled());
+  type->setCurrentIndex(type->findData(static_cast<int>(MusicStorage::AlbumCoverType::AlbumDirectory)));
+  max_size->setCurrentIndex(max_size->findData(1000));
+
+  dialog_->accept();
+
+  EXPECT_FALSE(index_.data(DeviceManager::Role_AlbumCoverCopy).toBool());
+  EXPECT_EQ(static_cast<int>(MusicStorage::AlbumCoverType::AlbumDirectory), index_.data(DeviceManager::Role_AlbumCoverType).toInt());
+  EXPECT_EQ(1000, index_.data(DeviceManager::Role_AlbumCoverMaxSize).toInt());
 
 }
 

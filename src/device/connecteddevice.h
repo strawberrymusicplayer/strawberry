@@ -70,6 +70,7 @@ class ConnectedDevice : public QObject, public virtual MusicStorage, public enab
 
   TranscodeMode GetTranscodeMode() const override;
   Song::FileType GetTranscodeFormat() const override;
+  AlbumCoverOptions GetAlbumCoverOptions() const override;
 
   DeviceLister *lister() const { return lister_; }
   QString unique_id() const { return unique_id_; }
