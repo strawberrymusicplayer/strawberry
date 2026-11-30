@@ -4,7 +4,6 @@ ignore:
   - Changelog
   - COPYING
   - CMakeLists.txt
-  - cmake_uninstall.cmake.in
   - .clang-format
   - .gitignore
   - .github
