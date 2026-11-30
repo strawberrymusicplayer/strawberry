@@ -36,7 +36,7 @@ class FileViewTreeItem : public SimpleTreeItem<FileViewTreeItem> {
   };
 
   explicit FileViewTreeItem(SimpleTreeModel<FileViewTreeItem> *_model) : SimpleTreeItem<FileViewTreeItem>(_model), type(Type::Root), lazy_loaded(false) {}
-  explicit FileViewTreeItem(const Type _type, FileViewTreeItem *_parent = nullptr) : SimpleTreeItem<FileViewTreeItem>(_parent), type(_type), lazy_loaded(false) {}
+  explicit FileViewTreeItem(const Type _type, FileViewTreeItem *_parent = nullptr) : SimpleTreeItem<FileViewTreeItem>(this, _parent), type(_type), lazy_loaded(false) {}
 
   Type type;
   QString file_path;        // Absolute file system path
