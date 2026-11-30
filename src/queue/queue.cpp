@@ -142,8 +142,10 @@ void Queue::SourceLayoutChanged() {
 }
 
 QModelIndex Queue::index(int row, int column, const QModelIndex &parent) const {
-  Q_UNUSED(parent);
+
+  if (!hasIndex(row, column, parent)) return QModelIndex();
   return createIndex(row, column);
+
 }
 
 QModelIndex Queue::parent(const QModelIndex &child) const {
