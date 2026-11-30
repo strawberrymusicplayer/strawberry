@@ -133,10 +133,10 @@ void ConnectedDevice::BackendCloseFinished() {
 
 void ConnectedDevice::Eject() {
 
-  DeviceInfo *info = device_manager_->FindDeviceById(unique_id_);
-  if (!info) return;
+  DeviceInfo *device_info = device_manager_->FindDeviceById(unique_id_);
+  if (!device_info) return;
 
-  QModelIndex idx = device_manager_->ItemToIndex(info);
+  const QModelIndex idx = device_manager_->ItemToIndex(device_info);
   if (!idx.isValid()) return;
 
   device_manager_->UnmountAsync(idx);
@@ -161,10 +161,10 @@ bool ConnectedDevice::FinishDelete(bool success, QString &error_text) {
 
 MusicStorage::TranscodeMode ConnectedDevice::GetTranscodeMode() const {
 
-  DeviceInfo *info = device_manager_->FindDeviceById(unique_id_);
-  if (!info) return MusicStorage::TranscodeMode();
+  DeviceInfo *device_info = device_manager_->FindDeviceById(unique_id_);
+  if (!device_info) return MusicStorage::TranscodeMode();
 
-  QModelIndex idx = device_manager_->ItemToIndex(info);
+  const QModelIndex idx = device_manager_->ItemToIndex(device_info);
   if (!idx.isValid()) return MusicStorage::TranscodeMode();
 
   return static_cast<MusicStorage::TranscodeMode>(idx.data(DeviceManager::Role_TranscodeMode).toInt());
@@ -173,10 +173,10 @@ MusicStorage::TranscodeMode ConnectedDevice::GetTranscodeMode() const {
 
 Song::FileType ConnectedDevice::GetTranscodeFormat() const {
 
-  DeviceInfo *info = device_manager_->FindDeviceById(unique_id_);
-  if (!info) return Song::FileType::Unknown;
+  DeviceInfo *device_info = device_manager_->FindDeviceById(unique_id_);
+  if (!device_info) return Song::FileType::Unknown;
 
-  QModelIndex idx = device_manager_->ItemToIndex(info);
+  const QModelIndex idx = device_manager_->ItemToIndex(device_info);
   if (!idx.isValid()) return Song::FileType::Unknown;
 
   return static_cast<Song::FileType>(idx.data(DeviceManager::Role_TranscodeFormat).toInt());
