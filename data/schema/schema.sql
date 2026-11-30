@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS schema_version (
 
 DELETE FROM schema_version;
 
-INSERT INTO schema_version (version) VALUES (30);
+INSERT INTO schema_version (version) VALUES (31);
 
 CREATE TABLE IF NOT EXISTS directories (
   path TEXT NOT NULL,
@@ -1597,7 +1597,10 @@ CREATE TABLE IF NOT EXISTS devices (
   icon TEXT,
   schema_version INTEGER NOT NULL DEFAULT 0,
   transcode_mode NOT NULL DEFAULT 3,
-  transcode_format NOT NULL DEFAULT 5
+  transcode_format NOT NULL DEFAULT 5,
+  albumcover_copy INTEGER NOT NULL DEFAULT 1,
+  albumcover_type INTEGER NOT NULL DEFAULT 0,
+  albumcover_max_size INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS radio_channels (

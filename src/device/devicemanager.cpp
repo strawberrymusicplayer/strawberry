@@ -285,6 +285,7 @@ void DeviceManager::AddDevicesFromDB(const DeviceDatabaseBackend::DeviceList &de
       device_info->friendly_name_ = device.friendly_name_;
       device_info->transcode_mode_ = device.transcode_mode_;
       device_info->transcode_format_ = device.transcode_format_;
+      device_info->albumcover_options_ = device.albumcover_options_;
       device_info->icon_name_ = device.icon_name_;
       device_info->InitIcon();
       const QModelIndex idx = ItemToIndex(device_info);
@@ -416,6 +417,15 @@ QVariant DeviceManager::data(const QModelIndex &idx, int role) const {
 
     case Role_TranscodeFormat:
       return static_cast<int>(device_info->transcode_format_);
+
+    case Role_AlbumCoverCopy:
+      return device_info->albumcover_options_.copy;
+
+    case Role_AlbumCoverType:
+      return static_cast<int>(device_info->albumcover_options_.type);
+
+    case Role_AlbumCoverMaxSize:
+      return device_info->albumcover_options_.max_size;
 
     case Role_SongCount:
       if (!device_info->device_) return QVariant();
@@ -956,7 +966,7 @@ void DeviceManager::RemoveFromDB(DeviceInfo *device_info, const QModelIndex &idx
 
 }
 
-void DeviceManager::SetDeviceOptions(const QModelIndex &idx, const QString &friendly_name, const QString &icon_name, const MusicStorage::TranscodeMode mode, const Song::FileType format) {
+void DeviceManager::SetDeviceOptions(const QModelIndex &idx, const QString &friendly_name, const QString &icon_name, const MusicStorage::TranscodeMode mode, const Song::FileType format, const MusicStorage::AlbumCoverOptions &albumcover_options) {
 
   if (!idx.isValid()) return;
 
@@ -967,11 +977,12 @@ void DeviceManager::SetDeviceOptions(const QModelIndex &idx, const QString &frie
   device_info->LoadIcon(QVariantList() << icon_name, friendly_name);
   device_info->transcode_mode_ = mode;
   device_info->transcode_format_ = format;
+  device_info->albumcover_options_ = albumcover_options;
 
   Q_EMIT dataChanged(idx, idx);
 
   if (device_info->database_id_ != -1) {
-    backend_->SetDeviceOptions(device_info->database_id_, friendly_name, icon_name, mode, format);
+    backend_->SetDeviceOptions(device_info->database_id_, friendly_name, icon_name, mode, format, albumcover_options);
   }
 
 }

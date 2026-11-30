@@ -183,6 +183,23 @@ Song::FileType ConnectedDevice::GetTranscodeFormat() const {
 
 }
 
+MusicStorage::AlbumCoverOptions ConnectedDevice::GetAlbumCoverOptions() const {
+
+  DeviceInfo *device_info = device_manager_->FindDeviceById(unique_id_);
+  if (!device_info) return AlbumCoverOptions();
+
+  const QModelIndex idx = device_manager_->ItemToIndex(device_info);
+  if (!idx.isValid()) return AlbumCoverOptions();
+
+  AlbumCoverOptions albumcover_options;
+  albumcover_options.copy = idx.data(DeviceManager::Role_AlbumCoverCopy).toBool();
+  albumcover_options.type = static_cast<AlbumCoverType>(idx.data(DeviceManager::Role_AlbumCoverType).toInt());
+  albumcover_options.max_size = idx.data(DeviceManager::Role_AlbumCoverMaxSize).toInt();
+
+  return albumcover_options;
+
+}
+
 void ConnectedDevice::BackendTotalSongCountUpdated(int count) {
   song_count_ = count;
   Q_EMIT SongCountUpdated(count);

@@ -38,6 +38,12 @@
 #include <QHash>
 #include <QUrl>
 #include <QImage>
+#include <QImageReader>
+#include <QByteArray>
+#include <QCryptographicHash>
+#include <QMimeDatabase>
+#include <QIODevice>
+#include <QTemporaryDir>
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
@@ -45,18 +51,36 @@
 #include "core/musicstorage.h"
 #include "core/song.h"
 #include "utilities/strutils.h"
+#include "utilities/imageutils.h"
 #include "utilities/fileutils.h"
 #include "tagreader/tagreaderclient.h"
+#include "tagreader/savetagcoverdata.h"
 #include "organize.h"
 #include "transcoder/transcoder.h"
 
 using namespace std::chrono_literals;
+using namespace Qt::Literals::StringLiterals;
 
 class OrganizeFormat;
 
 namespace {
+
 constexpr int kBatchSize = 10;
 constexpr int kTranscodeProgressInterval = 500;
+// The space the album cover files in the temporary directory can use before the oldest are removed.
+constexpr qint64 kAlbumCoverTempMaxSize = 64LL * 1024LL * 1024LL;
+
+// Returns the cover destination with the extension of the cover file which is copied to it, a scaled cover is a JPEG file, so it gets the extension of one.
+QString AlbumCoverDestinationForFile(const QString &cover_dest, const QString &cover_filename) {
+
+  const QString suffix = QFileInfo(cover_filename).suffix();
+  const QFileInfo cover_dest_info(cover_dest);
+  if (suffix.isEmpty() || suffix == cover_dest_info.suffix()) return cover_dest;
+
+  return cover_dest_info.path() + u'/' + cover_dest_info.completeBaseName() + u'.' + suffix;
+
+}
+
 }  // namespace
 
 Organize::Organize(const SharedPtr<TaskManager> task_manager,
@@ -81,6 +105,7 @@ Organize::Organize(const SharedPtr<TaskManager> task_manager,
       destination_(destination),
       transcode_mode_(destination->GetTranscodeMode()),
       transcode_format_(destination->GetTranscodeFormat()),
+      albumcover_options_(destination->GetAlbumCoverOptions()),
       format_(format),
       copy_(copy),
       overwrite_(overwrite),
@@ -90,6 +115,8 @@ Organize::Organize(const SharedPtr<TaskManager> task_manager,
       task_count_(static_cast<quint64>(songs_info.count())),
       playlist_(playlist),
       tasks_complete_(0),
+      albumcover_temp_size_(0),
+      albumcover_temp_count_(0),
       started_(false),
       task_id_(0),
       current_copy_progress_(0),
@@ -332,10 +359,33 @@ void Organize::ProcessSomeFiles() {
       job.cover_dest_ = QFileInfo(job.destination_).path() + QLatin1Char('/') + QFileInfo(job.cover_source_).fileName();
     }
 
+    // The song is not copied when its album cover could not be changed, since it would be copied with the wrong cover, or without one.
+    QString albumcover_error_text;
+    if (!PrepareAlbumCover(task, song, job, albumcover_error_text)) {
+      files_with_errors_ << task.song_info_.song_.basefilename();
+      log_ << albumcover_error_text;
+      if (!task.transcoded_filename_.isEmpty()) {
+        QFile::remove(task.transcoded_filename_);
+      }
+      if (!task.albumcover_filename_.isEmpty()) {
+        Utilities::RemoveTemporaryFile(task.albumcover_filename_);
+      }
+      tasks_complete_++;
+      continue;
+    }
+    job.metadata_ = song;
+
     job.progress_ = std::bind(&Organize::SetSongProgress, this, std::placeholders::_1, !task.transcoded_filename_.isEmpty());
+
+    bool song_installed = false;
+    job.song_installed_ = [&song_installed]() { song_installed = true; };
 
     QString error_text;
     if (destination_->CopyToStorage(job, error_text)) {
+      // The song uses the album cover at the destination now, so it's not replaced by the cover of another album later in this run.
+      if (!job.cover_dest_.isEmpty() && !destination_->LocalPath().isEmpty()) {
+        ReserveAlbumCoverDestination(AlbumCoverDestination(job));
+      }
       // The original file was moved, so its filename can be used by other songs now.
       if (job.remove_original_) {
         unique_filenames_.Release(task.song_info_.song_.url().toLocalFile());
@@ -352,11 +402,20 @@ void Organize::ProcessSomeFiles() {
       if (!error_text.isEmpty()) {
         log_ << error_text;
       }
+      // The song can be at the destination when the storage reports an error, for example when the original could not be removed after it was moved, the storage reports that.
+      // Then it uses the album cover at the destination, so it's not replaced by the cover of another album later in this run either.
+      // When the song could not be copied, the storage removed the album cover copied for it, or restored the cover it replaced.
+      if (song_installed && !job.cover_dest_.isEmpty() && !destination_->LocalPath().isEmpty() && QFileInfo::exists(AlbumCoverDestination(job))) {
+        ReserveAlbumCoverDestination(AlbumCoverDestination(job));
+      }
     }
 
     // Clean up the temporary transcoded file
     if (!task.transcoded_filename_.isEmpty()) {
       QFile::remove(task.transcoded_filename_);
+    }
+    if (!task.albumcover_filename_.isEmpty()) {
+      Utilities::RemoveTemporaryFile(task.albumcover_filename_);
     }
 
     tasks_complete_++;
@@ -505,6 +564,620 @@ QString Organize::UniqueFilenames::Make(const QString &filename, const QString &
   used_.insert(unique_key);
 
   return unique_filename;
+
+}
+
+QString Organize::AlbumCoverTempDirectory() {
+
+  if (!albumcover_temp_dir_) {
+    albumcover_temp_dir_.reset(new QTemporaryDir());
+    // A directory which could not be created is not kept, so it's created again for the next song, for example when there is free space again.
+    if (!albumcover_temp_dir_->isValid()) {
+      albumcover_temp_dir_.reset();
+      return QString();
+    }
+  }
+
+  return albumcover_temp_dir_->path();
+
+}
+
+bool Organize::ScaleAlbumCover(QImage &image) const {
+
+  const int max_size = albumcover_options_.max_size;
+  if (max_size <= 0 || image.isNull() || (image.width() <= max_size && image.height() <= max_size)) {
+    return false;
+  }
+
+  image = image.scaled(max_size, max_size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+
+  return true;
+
+}
+
+// Sets scaled_data to the cover data scaled to the maximum size as JPEG data, or to the data as it is when it doesn't need to be scaled.
+// Returns false when the scaled cover could not be encoded, empty data would remove the embedded cover.
+// With a maximum size, it also returns false when the cover can't be loaded as an image, since it's not known whether it's larger than the maximum size, for example an image which is too large to load.
+bool Organize::ScaledAlbumCoverData(const QByteArray &data, QByteArray &scaled_data) const {
+
+  if (data.isEmpty() || albumcover_options_.max_size <= 0) {
+    scaled_data = data;
+    return true;
+  }
+
+  QImage image;
+  if (!image.loadFromData(data)) return false;
+
+  if (!ScaleAlbumCover(image)) {
+    scaled_data = data;
+    return true;
+  }
+
+  scaled_data = ImageUtils::SaveImageToJpegData(image);
+
+  return !scaled_data.isEmpty();
+
+}
+
+// Sets jpeg_data to the cover data as JPEG data scaled to the maximum size, JPEG data which doesn't need to be scaled is kept as it is.
+// jpeg_data is empty when the cover can't be loaded, returns false when the cover could not be encoded.
+bool Organize::AlbumCoverJpegData(const QByteArray &data, QByteArray &jpeg_data) const {
+
+  QImage image;
+  if (!image.loadFromData(data)) {
+    jpeg_data.clear();
+    return true;
+  }
+
+  if (!ScaleAlbumCover(image) && QMimeDatabase().mimeTypeForData(data).name() == "image/jpeg"_L1) {
+    jpeg_data = data;
+    return true;
+  }
+
+  jpeg_data = ImageUtils::SaveImageToJpegData(image);
+
+  return !jpeg_data.isEmpty();
+
+}
+
+// Sets filename to the album cover file to copy to the destination, the cover file itself without a maximum size, otherwise a copy in the temporary directory, which is scaled when the cover is larger than the maximum size.
+// A cover which doesn't need to be scaled is copied with the contents which were checked, in its own format, since the cover file can be replaced by a larger cover before it's copied to the destination.
+// With a maximum size, filename is empty when the cover file can't be loaded as an image.
+// Without a cover file, the embedded cover data is written as a JPEG file to the temporary directory, filename is empty when the embedded cover can't be loaded as an image.
+// Returns false when the scaled cover or the embedded cover could not be written, then the cover would be copied without the changes the destination wants.
+// cover_hash is set to the SHA-1 hash of the contents of the cover file which the copy is made from, so it can be found whether the cover file was replaced afterwards.
+// With snapshot, a copy is also made without a maximum size, for a cover which replaces the embedded cover of the song, so the cover which is copied is the one which was checked, the cover file can be replaced by another image before it's copied.
+bool Organize::AlbumCoverFile(const QString &cover_filename, const QByteArray &embedded_cover_data, QString &filename, QString &error_text, QByteArray *cover_hash, const bool snapshot) {
+
+  // Without a maximum size, the cover file is copied as it is.
+  if (!cover_filename.isEmpty() && albumcover_options_.max_size <= 0 && !snapshot) {
+    filename = cover_filename;
+    return true;
+  }
+
+  // The cover file is read once, and cached with the hash of the contents which were scaled, so a cover file which is replaced while organizing is scaled again, and the cached copy is never the copy of another cover.
+  // Otherwise moving the last song of the album would remove the new cover file, since the cached copy of the old cover is at the destination.
+  QByteArray cover_data;
+  if (!cover_filename.isEmpty()) {
+    QFile cover_file(cover_filename);
+    if (cover_file.open(QIODevice::ReadOnly)) {
+      cover_data = cover_file.readAll();
+      if (cover_file.error() != QFileDevice::NoError) cover_data.clear();
+    }
+  }
+  const QByteArray cover_data_hash = QCryptographicHash::hash(cover_filename.isEmpty() ? embedded_cover_data : cover_data, QCryptographicHash::Sha1);
+  if (cover_hash && !cover_filename.isEmpty() && !cover_data.isEmpty()) *cover_hash = cover_data_hash;
+  const QString key = cover_filename.isEmpty() ? QString::fromLatin1(cover_data_hash.toHex()) : cover_filename + u'|' + QString::fromLatin1(cover_data_hash.toHex());
+  if (albumcover_files_.contains(key)) {
+    filename = albumcover_files_.value(key);
+    return true;
+  }
+
+  QByteArray data = embedded_cover_data;
+  // The extension of the temporary file, a scaled cover and an embedded cover are written as JPEG files.
+  QString suffix = u"jpg"_s;
+  if (!cover_filename.isEmpty()) {
+    QImage image;
+    if (cover_data.isEmpty() || !image.loadFromData(cover_data)) {
+      // The cover can't be scaled when it can't be loaded, so it's not copied, it could be larger than the maximum size.
+      qLog(Error) << "Could not load album cover" << cover_filename << "for scaling it";
+      filename.clear();
+      return true;
+    }
+    if (ScaleAlbumCover(image)) {
+      data = ImageUtils::SaveImageToJpegData(image);
+      if (data.isEmpty()) {
+        error_text = tr("Could not scale the album cover %1").arg(QDir::toNativeSeparators(cover_filename));
+        return false;
+      }
+    }
+    else {
+      // The contents which were checked are copied, with the extension of the cover file, so the cover keeps its filename at the destination.
+      data = cover_data;
+      suffix = QFileInfo(cover_filename).suffix();
+    }
+  }
+  else {
+    // The file is copied as cover.jpg, so it must be a JPEG image, also when the embedded cover is another format.
+    if (!AlbumCoverJpegData(embedded_cover_data, data)) {
+      error_text = tr("Could not convert the embedded album cover to JPEG");
+      return false;
+    }
+    if (data.isEmpty()) {
+      qLog(Error) << "Could not load the embedded album cover as an image";
+      filename.clear();
+      return true;
+    }
+  }
+
+  const QString temp_directory = AlbumCoverTempDirectory();
+  if (temp_directory.isEmpty()) {
+    error_text = tr("Could not create a temporary directory for the album cover %1").arg(QDir::toNativeSeparators(cover_filename));
+    return false;
+  }
+
+  // The files are numbered by how many were written, not by how many there are, since the oldest are removed.
+  const QString temp_filename = temp_directory + u"/cover-"_s + QString::number(albumcover_temp_count_++) + (suffix.isEmpty() ? QString() : u'.' + suffix);
+  QFile file(temp_filename);
+  if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.flush()) {
+    error_text = tr("Could not write album cover %1: %2").arg(QDir::toNativeSeparators(temp_filename), file.errorString());
+    file.close();
+    QFile::remove(temp_filename);
+    return false;
+  }
+  file.close();
+
+  albumcover_files_.insert(key, temp_filename);
+  albumcover_temp_keys_ << key;
+  albumcover_temp_size_ += data.size();
+  filename = temp_filename;
+
+  // The oldest album cover files are removed when the files use too much space, they're written again when another song needs them, the songs of an album are usually organized together.
+  // The file written now is kept, it's the cover of the song which is organized.
+  // Storage which uses the cover files without a directory, like iPods, can use them until copying is finished, so they're all kept.
+  const bool storage_keeps_cover_files = destination_->UsesAlbumCoverFiles() && destination_->LocalPath().isEmpty();
+  // A file which can't be removed still uses the space, so it's kept in the list with its size, it can still be used for another song, and removing it is tried again when the next file is written.
+  // The files are gone through once, so a file which can't be removed isn't tried again and again.
+  for (qsizetype i = 0; !storage_keeps_cover_files && albumcover_temp_size_ > kAlbumCoverTempMaxSize && i < albumcover_temp_keys_.count() - 1;) {
+    const QString oldest_key = albumcover_temp_keys_.value(i);
+    const QString oldest_filename = albumcover_files_.value(oldest_key);
+    const qint64 oldest_size = QFileInfo(oldest_filename).size();
+    if (!QFile::remove(oldest_filename) && QFileInfo::exists(oldest_filename)) {
+      qLog(Warning) << "Could not remove temporary album cover" << oldest_filename;
+      ++i;
+      continue;
+    }
+    albumcover_files_.remove(oldest_key);
+    albumcover_temp_keys_.removeAt(i);
+    albumcover_temp_size_ -= oldest_size;
+  }
+
+  return true;
+
+}
+
+// Returns true when the destination of the job is the original song, also through another path, like a link to it, or a path which only differs in case on a case-insensitive filesystem.
+// When it can't be found whether it's the original, it's treated as the original, so the original is not replaced, the storage reports the error.
+bool Organize::DestinationIsOriginal(const MusicStorage::CopyJob &job) const {
+
+  const QString local_path = destination_->LocalPath();
+  if (local_path.isEmpty()) return false;
+
+  const QFileInfo original(job.original());
+  const QFileInfo destination(local_path + u'/' + job.destination_);
+
+  if (QDir::cleanPath(original.absoluteFilePath()) == QDir::cleanPath(destination.absoluteFilePath())) return true;
+  if (!original.exists() || !destination.exists()) return false;
+  if (original == destination) return true;
+
+  return Utilities::CompareFiles(original.absoluteFilePath(), destination.absoluteFilePath()) != Utilities::FileIdentity::Different;
+
+}
+
+// Returns true when the destination already has another album cover than the cover of the job, which is not replaced, so it would be used instead.
+// It can be the cover of another album in the same directory, or a cover larger than the maximum size, only a cover with the same contents is the cover of the job, like one copied with another song of the album.
+QString Organize::AlbumCoverDestination(const MusicStorage::CopyJob &job) const {
+
+  return QDir::cleanPath(destination_->LocalPath() + u'/' + job.cover_dest_);
+
+}
+
+// Adds the cover to the covers which songs organized in this run use.
+void Organize::ReserveAlbumCoverDestination(const QString &cover_filename) {
+
+  if (albumcover_destinations_.contains(cover_filename)) return;
+
+  albumcover_destinations_.insert(cover_filename);
+  albumcover_destinations_by_directory_.insert(Utilities::DirectoryKey(QFileInfo(cover_filename).absolutePath()), cover_filename);
+
+  // A cover which is a link is also used through the file it links to, which can be in another directory, so that file is not replaced with another cover either.
+  const QString canonical_filename = QFileInfo(cover_filename).canonicalFilePath();
+  if (!canonical_filename.isEmpty() && canonical_filename != cover_filename && !albumcover_destinations_.contains(canonical_filename)) {
+    albumcover_destinations_.insert(canonical_filename);
+    albumcover_destinations_by_directory_.insert(Utilities::DirectoryKey(QFileInfo(canonical_filename).absolutePath()), canonical_filename);
+  }
+
+}
+
+// Returns true when a song organized before in this run uses the cover, also when it was organized with another path to the same file, like through a link.
+bool Organize::AlbumCoverDestinationIsUsed(const QString &cover_filename) const {
+
+  if (albumcover_destinations_.contains(cover_filename)) return true;
+
+  // Another path to the same file is in the same directory, so the cover is only compared with the covers in its directory, not with all covers, which is slow when many albums are organized.
+  // The covers in directories without a key can be in the directory too, and without a key for the directory, the cover is compared with all covers.
+  const QByteArray directory_key = Utilities::DirectoryKey(QFileInfo(cover_filename).absolutePath());
+  const QStringList albumcover_destinations = directory_key.isEmpty() ? albumcover_destinations_.values() : albumcover_destinations_by_directory_.values(directory_key) + albumcover_destinations_by_directory_.values(QByteArray());
+  for (const QString &albumcover_destination : albumcover_destinations) {
+    if (Utilities::CompareFiles(albumcover_destination, cover_filename) != Utilities::FileIdentity::Different) return true;
+  }
+
+  return false;
+
+}
+
+bool Organize::ExistingAlbumCoverIsOther(const MusicStorage::CopyJob &job) const {
+
+  if (job.cover_source_.isEmpty() || job.cover_dest_.isEmpty()) return false;
+
+  const QString local_path = destination_->LocalPath();
+  if (local_path.isEmpty()) return false;
+
+  const QString existing_cover_filename = AlbumCoverDestination(job);
+  if (!QFileInfo::exists(existing_cover_filename)) return false;
+
+  // A cover with the same contents is the cover of the job, it's compared first, since finding whether the cover is used by a song organized before is slower.
+  if (Utilities::FilesHaveSameContents(job.cover_source_, existing_cover_filename)) return false;
+
+  // When overwriting, the existing cover is replaced, unless it's the original cover, which the storage doesn't replace with a scaled copy of it, or it's used by a song organized before in this run.
+  // The original cover is found like the storage finds it, which also takes a link to the existing cover as the same file.
+  const bool existing_cover_is_original = !job.cover_original().isEmpty() && (QFileInfo(existing_cover_filename) == QFileInfo(job.cover_original()) || Utilities::CompareFiles(existing_cover_filename, job.cover_original()) != Utilities::FileIdentity::Different);
+  if (job.overwrite_ && !existing_cover_is_original && !AlbumCoverDestinationIsUsed(existing_cover_filename)) return false;
+
+  return true;
+
+}
+
+// Changes the album cover of the job for the album cover options of the destination.
+// The embedded cover is changed in a temporary copy of the file, or in the transcoded file, the original file is not changed.
+// Returns false when the album cover could not be changed.
+bool Organize::PrepareAlbumCover(Task &task, Song &song, MusicStorage::CopyJob &job, QString &error_text) {
+
+  const bool copy_albumcover = albumcover_ && albumcover_options_.copy;
+  job.albumcover_ = copy_albumcover;
+
+  // The cover source can be replaced with a scaled copy, the original cover is removed when moving the last song of the album.
+  job.cover_original_ = job.cover_source_;
+
+  // When the song is copied to itself, the storage leaves it as it is, so the album cover isn't changed either.
+  // Otherwise the changed temporary copy would replace the song, and when moving, the song would be removed as the original.
+  // A transcoded song replaces the original, its album cover is changed in the transcoded file.
+  if (task.transcoded_filename_.isEmpty() && DestinationIsOriginal(job)) {
+    // The storage still copies the cover file when the destination is the song through another path, like a link, so another cover at the destination is not replaced, it can be the cover of a song organized before.
+    if (!job.cover_source_.isEmpty() && !job.cover_dest_.isEmpty() && ExistingAlbumCoverIsOther(job)) {
+      job.cover_dest_.clear();
+    }
+    return true;
+  }
+
+  const QString original_filename = task.song_info_.song_.url().toLocalFile();
+  const bool has_embedded_cover = task.song_info_.song_.art_embedded();
+  // Cover files can only be copied to storage with a directory, on other devices like MTP devices the cover is embedded instead, so songs with only a cover file have a cover.
+  // Devices which use the cover file without a directory, like iPods which save it in their artwork database, get the cover as it is, so the song doesn't need to be changed.
+  const bool cover_files_supported = !destination_->LocalPath().isEmpty();
+  const MusicStorage::AlbumCoverType type = albumcover_options_.type == MusicStorage::AlbumCoverType::AlbumDirectory && !cover_files_supported ? (destination_->UsesAlbumCoverFiles() ? MusicStorage::AlbumCoverType::PreserveAsIs : MusicStorage::AlbumCoverType::Embedded) : albumcover_options_.type;
+
+  if (!job.cover_image_.isNull()) {
+    if (copy_albumcover) {
+      ScaleAlbumCover(job.cover_image_);
+    }
+    else {
+      job.cover_image_ = QImage();
+    }
+  }
+
+  // The embedded cover is only loaded when it's needed.
+  QByteArray embedded_cover_data;
+  bool embedded_cover_loaded = false;
+  // The file could not be read, which is not the same as a file without an embedded cover, the song can have one although it was not loaded.
+  bool embedded_cover_read_failed = false;
+  const auto load_embedded_cover = [this, &embedded_cover_data, &embedded_cover_loaded, &embedded_cover_read_failed, has_embedded_cover, &original_filename]() {
+    if (!embedded_cover_loaded && has_embedded_cover && tagreader_client_) {
+      embedded_cover_loaded = true;
+      const TagReaderResult result = tagreader_client_->LoadCoverDataBlocking(original_filename, embedded_cover_data);
+      if (!result.success()) {
+        qLog(Error) << "Could not load the embedded album cover from" << original_filename << result.error_string();
+        embedded_cover_read_failed = result.error_code == TagReaderResult::ErrorCode::FileOpenError || result.error_code == TagReaderResult::ErrorCode::FileDoesNotExist;
+      }
+    }
+    return embedded_cover_data;
+  };
+
+  // The new embedded cover, empty to remove it, nothing to keep the embedded cover as it is.
+  std::optional<QByteArray> embedded_cover;
+  // The cover file is embedded, so it's not copied as a file.
+  bool cover_file_embedded = false;
+  // The cover file is embedded because the destination has another cover with its filename, which is not replaced, so it can't be copied as a file instead.
+  bool cover_dest_is_other_cover = false;
+
+  // The embedded cover which is kept is scaled to the maximum size.
+  // It's saved again in a transcoded file, since it isn't always kept when transcoding.
+  // It's left as it is when it could not be loaded, since empty data would remove it.
+  const auto keep_embedded_cover = [this, &task, &embedded_cover, &error_text, &load_embedded_cover, &embedded_cover_read_failed, has_embedded_cover, &original_filename]() {
+    if (!has_embedded_cover || (albumcover_options_.max_size <= 0 && task.transcoded_filename_.isEmpty())) return true;
+    const QByteArray data = load_embedded_cover();
+    // With a maximum size, a cover which could not be read from the file is not taken as a cover which is not larger, the song would be copied with the cover as it is.
+    if (embedded_cover_read_failed && albumcover_options_.max_size > 0) {
+      error_text = tr("Could not read the embedded album cover of %1").arg(QDir::toNativeSeparators(original_filename));
+      return false;
+    }
+    QByteArray scaled_data;
+    if (!ScaledAlbumCoverData(data, scaled_data)) {
+      error_text = tr("Could not scale the embedded album cover of %1").arg(QDir::toNativeSeparators(original_filename));
+      return false;
+    }
+    if (!data.isEmpty() && (scaled_data != data || !task.transcoded_filename_.isEmpty())) {
+      embedded_cover = scaled_data;
+    }
+    return true;
+  };
+
+  // A cover file which can't be loaded isn't copied with a maximum size, since it's not known whether it's larger than the maximum size, for example an image which is too large to load.
+  // When it's the only cover of the song, the song would be copied without a cover, so it's reported instead, like an embedded cover which can't be loaded.
+  const auto cover_file_loaded = [this, &error_text, has_embedded_cover](const QString &cover_source, const QString &cover_filename) {
+    if (!cover_filename.isEmpty() || has_embedded_cover || albumcover_options_.max_size <= 0) return true;
+    error_text = tr("Could not load the album cover %1 for scaling it").arg(QDir::toNativeSeparators(cover_source));
+    return false;
+  };
+
+  // Embeds the cover file instead of copying it, when the destination has another cover, so a song without an embedded cover keeps its own cover.
+  const auto embed_cover_file = [this, &job, &embedded_cover, &cover_file_embedded, &cover_dest_is_other_cover, &error_text]() {
+    QFile cover_file(job.cover_source_);
+    if (cover_file.open(QIODevice::ReadOnly)) {
+      const QByteArray data = cover_file.readAll();
+      if (!data.isEmpty() && !QImage::fromData(data).isNull()) {
+        embedded_cover = data;
+        cover_file_embedded = true;
+        cover_dest_is_other_cover = true;
+        return true;
+      }
+    }
+    error_text = tr("Album cover %1 exists, but it's another cover, and not allowed to overwrite.").arg(QDir::toNativeSeparators(AlbumCoverDestination(job)));
+    return false;
+  };
+
+  if (!copy_albumcover) {
+    // When the destination doesn't want album covers, the embedded covers are removed.
+    if (!albumcover_options_.copy && has_embedded_cover) {
+      embedded_cover = QByteArray();
+    }
+  }
+  else {
+    switch (type) {
+      case MusicStorage::AlbumCoverType::PreserveAsIs:{
+        if (!job.cover_source_.isEmpty() && !job.cover_dest_.isEmpty()) {
+          QString cover_filename;
+          if (!AlbumCoverFile(job.cover_source_, QByteArray(), cover_filename, error_text, &job.cover_original_hash_)) return false;
+          if (!cover_file_loaded(job.cover_source_, cover_filename)) return false;
+          if (cover_filename.isEmpty()) {
+            job.cover_dest_.clear();
+          }
+          else {
+            job.cover_dest_ = AlbumCoverDestinationForFile(job.cover_dest_, cover_filename);
+          }
+          job.cover_source_ = cover_filename;
+          if (!destination_->UsesAlbumCoverFiles() && !has_embedded_cover && !job.cover_source_.isEmpty()) {
+            // Storage which doesn't use cover files, like MTP devices, only gets the song file, so a cover file which is the only cover of the song is embedded, otherwise the song would have no cover.
+            // When it can't be read, or it's not an image, the song is copied as it is.
+            QFile cover_file(job.cover_source_);
+            const QByteArray data = cover_file.open(QIODevice::ReadOnly) ? cover_file.readAll() : QByteArray();
+            if (!data.isEmpty() && !QImage::fromData(data).isNull()) {
+              embedded_cover = data;
+              cover_file_embedded = true;
+            }
+            else {
+              qLog(Error) << "Could not load album cover" << job.cover_source_ << "for embedding it";
+            }
+          }
+          // Another cover at the destination, which is not replaced, would be used instead, also a cover with the filename of a scaled cover, which is a JPEG file.
+          // The song keeps its embedded cover, or the cover file is embedded when it has none.
+          // The cover file is only embedded for devices, songs organized in the collection are not changed, they are copied without the cover file, like when the cover exists.
+          else if (ExistingAlbumCoverIsOther(job)) {
+            if (has_embedded_cover || destination_->source() != Song::Source::Device) {
+              job.cover_dest_.clear();
+            }
+            else if (!embed_cover_file()) {
+              return false;
+            }
+          }
+          // A cover file changed for the maximum size, which is the only cover of the song, must be copied with the song on devices with a directory.
+          // Otherwise the song would be copied without a cover when the cover can't be copied, for example when a scaled cover, which is a JPEG file, has the filename of a directory at the destination.
+          // Without a maximum size, the cover file is not required, since it's not known whether it's an image.
+          if (albumcover_options_.max_size > 0 && !has_embedded_cover && !embedded_cover.has_value() && !job.cover_source_.isEmpty() && !job.cover_dest_.isEmpty() && destination_->source() == Song::Source::Device && cover_files_supported) {
+            job.cover_required_ = true;
+          }
+        }
+        if (!embedded_cover.has_value() && !keep_embedded_cover()) return false;
+        break;
+      }
+      case MusicStorage::AlbumCoverType::Embedded:{
+        // The album cover is embedded in the file instead of copied as a file, it's the cover file of the album when there is one.
+        if (!job.cover_source_.isEmpty()) {
+          QString cover_filename;
+          if (!AlbumCoverFile(job.cover_source_, QByteArray(), cover_filename, error_text, &job.cover_original_hash_)) return false;
+          if (!cover_file_loaded(job.cover_source_, cover_filename)) return false;
+          job.cover_source_ = cover_filename;
+          if (job.cover_source_.isEmpty()) {
+            job.cover_dest_.clear();
+          }
+          else if (!job.cover_dest_.isEmpty()) {
+            // The cover file is copied as a file when it can't be embedded, then a scaled cover, which is a JPEG file, has the extension of one.
+            job.cover_dest_ = AlbumCoverDestinationForFile(job.cover_dest_, cover_filename);
+          }
+          // When the cover file can't be read, or it's not an image, the embedded cover is kept, since the tag reader would not save it.
+          // It's not copied as a file either, it would replace the cover at the destination, which can be the cover of a song organized before.
+          QFile cover_file(job.cover_source_);
+          if (job.cover_source_.isEmpty()) {
+            // The cover file can't be loaded for scaling it, it's not copied.
+          }
+          else if (cover_file.open(QIODevice::ReadOnly)) {
+            const QByteArray data = cover_file.readAll();
+            if (data.isEmpty()) {
+              qLog(Error) << "Could not read album cover" << job.cover_source_ << cover_file.errorString();
+            }
+            else if (QImage::fromData(data).isNull()) {
+              qLog(Error) << "Album cover" << job.cover_source_ << "is not an image";
+            }
+            else {
+              embedded_cover = data;
+              cover_file_embedded = true;
+            }
+          }
+          else {
+            qLog(Error) << "Could not open album cover" << job.cover_source_ << cover_file.errorString();
+          }
+        }
+        // Without a cover file which could be read, the embedded cover is kept.
+        if (!cover_file_embedded) job.cover_dest_.clear();
+        if (!embedded_cover.has_value() && !keep_embedded_cover()) return false;
+        break;
+      }
+      case MusicStorage::AlbumCoverType::AlbumDirectory:{
+        // The album cover is copied as a file to the album directory, the embedded cover is removed.
+        if (job.cover_source_.isEmpty() && has_embedded_cover) {
+          const QByteArray data = load_embedded_cover();
+          if (!data.isEmpty()) {
+            if (!AlbumCoverFile(QString(), data, job.cover_source_, error_text)) return false;
+            if (!job.cover_source_.isEmpty()) {
+              job.cover_dest_ = QFileInfo(job.destination_).path() + u"/cover.jpg"_s;
+            }
+          }
+        }
+        else if (!job.cover_source_.isEmpty() && !job.cover_dest_.isEmpty()) {
+          QString cover_filename;
+          if (!AlbumCoverFile(job.cover_source_, QByteArray(), cover_filename, error_text, &job.cover_original_hash_, true)) return false;
+          if (!cover_file_loaded(job.cover_source_, cover_filename)) return false;
+          if (cover_filename.isEmpty()) {
+            job.cover_dest_.clear();
+          }
+          else {
+            job.cover_dest_ = AlbumCoverDestinationForFile(job.cover_dest_, cover_filename);
+          }
+          job.cover_source_ = cover_filename;
+        }
+        // The embedded cover is kept when it could not be written to a file, or when the cover file is not an image, so the song doesn't lose its cover.
+        // It's also kept when another cover exists at the destination, which is not overwritten, like the cover of another album in the same directory, or a cover larger than the maximum size, since that cover would be used instead.
+        // Otherwise the cover file must be copied with the song, or the song has no cover.
+        // The image is decoded, since a damaged image can have a valid header.
+        // A cover file which is the only cover of the song is also required, so the song isn't copied without a cover, when the cover can't be copied.
+        const bool cover_file_usable = !job.cover_source_.isEmpty() && !job.cover_dest_.isEmpty() && !QImageReader(job.cover_source_).read().isNull();
+        const bool existing_cover_is_other = cover_file_usable && ExistingAlbumCoverIsOther(job);
+        if (cover_file_usable && !existing_cover_is_other) {
+          if (has_embedded_cover) embedded_cover = QByteArray();
+          job.cover_required_ = true;
+        }
+        else if (existing_cover_is_other && !has_embedded_cover) {
+          // The song has no embedded cover to keep instead of the other cover, so the cover file is embedded, the song keeps its own cover.
+          if (!embed_cover_file()) return false;
+        }
+        else {
+          // The other cover is not replaced, also when overwriting, since it's the original cover, or the cover of a song organized before.
+          // A cover file which is not an image is not copied either, it would replace the cover at the destination, which can be the cover of a song organized before.
+          job.cover_dest_.clear();
+          if (!keep_embedded_cover()) return false;
+        }
+        break;
+      }
+    }
+  }
+
+  if (!embedded_cover.has_value()) return true;
+
+  if (!tagreader_client_) {
+    error_text = tr("Could not change the album cover of %1 without a tag reader.").arg(QDir::toNativeSeparators(original_filename));
+    return false;
+  }
+
+  // The transcoded file is a temporary file, it's changed itself, otherwise the file is copied to the temporary directory first.
+  QString filename = task.transcoded_filename_;
+  // The permissions of the original file, which the temporary copy gets back when its album cover is changed, since the storage copies the song with its permissions.
+  std::optional<QFileDevice::Permissions> original_permissions;
+  if (filename.isEmpty()) {
+    const QString temp_directory = AlbumCoverTempDirectory();
+    if (temp_directory.isEmpty()) {
+      error_text = tr("Could not create a temporary directory for changing the album cover of %1").arg(QDir::toNativeSeparators(original_filename));
+      return false;
+    }
+    // The file keeps its extension, the tag reader uses it to find the type of the file.
+    filename = temp_directory + u"/song-"_s + QString::number(tasks_complete_) + u'.' + QFileInfo(original_filename).suffix();
+    Utilities::RemoveTemporaryFile(filename);
+    if (!QFile::copy(job.source_, filename)) {
+      error_text = tr("Could not copy %1 for changing the album cover").arg(QDir::toNativeSeparators(original_filename));
+      return false;
+    }
+    // The copy has the permissions of the original, which can be read-only, so it's made writable for changing the album cover.
+    original_permissions = QFile::permissions(filename);
+    QFile::setPermissions(filename, original_permissions.value() | QFileDevice::WriteOwner);
+    task.albumcover_filename_ = filename;
+  }
+
+  const TagReaderResult result = tagreader_client_->SaveCoverBlocking(filename, SaveTagCoverData(embedded_cover.value()));
+  // When the format doesn't support saving album covers, the song is copied as it is, the album cover options don't prevent copying it.
+  if (result.error_code == TagReaderResult::ErrorCode::Unsupported) {
+    qLog(Warning) << "Could not change the album cover of" << original_filename << "since saving album covers is not supported for the format";
+    // The song keeps the embedded cover it has, which can't be scaled, so with a maximum size the song is only copied when that cover is not larger, otherwise the device would get a cover larger than the maximum size.
+    // The maximum size is not used when album covers are not copied, then the embedded cover could not be removed, and the song is copied with it.
+    if (copy_albumcover && has_embedded_cover && albumcover_options_.max_size > 0) {
+      const QByteArray data = load_embedded_cover();
+      QByteArray scaled_data;
+      if (!ScaledAlbumCoverData(data, scaled_data) || scaled_data != data) {
+        error_text = tr("Could not scale the embedded album cover of %1, saving album covers is not supported for the format.").arg(QDir::toNativeSeparators(original_filename));
+        return false;
+      }
+    }
+    // A cover file which could not be embedded, and is the only cover of the song, can't be copied as a file to storage which only gets the song file, like MTP devices, the song is copied without a cover.
+    if (cover_file_embedded && !has_embedded_cover && !destination_->UsesAlbumCoverFiles()) {
+      qLog(Warning) << "Song" << original_filename << "is copied without an album cover, the device can't use album cover files";
+    }
+    // The cover file which could not be embedded is copied as a file instead, unless the destination has another cover with its filename, which is not replaced.
+    // That can also be the cover of a song organized before in this run, which was copied as a file for the same reason.
+    if (cover_dest_is_other_cover || ExistingAlbumCoverIsOther(job)) {
+      qLog(Warning) << "Album cover" << job.cover_source_ << "is not copied, the destination has another album cover with its filename";
+      job.cover_dest_.clear();
+    }
+    // A song which still has its embedded cover can be copied without the cover file.
+    // A cover file which could not be embedded, and is the only cover of the song, must be copied with the song on devices with a directory, otherwise the song would be copied without a cover when the cover file can't be copied.
+    job.cover_required_ = cover_file_embedded && !has_embedded_cover && !job.cover_source_.isEmpty() && !job.cover_dest_.isEmpty() && destination_->source() == Song::Source::Device && cover_files_supported;
+    return true;
+  }
+  if (!result.success()) {
+    error_text = tr("Could not change the album cover of %1: %2").arg(QDir::toNativeSeparators(original_filename), result.error_string());
+    return false;
+  }
+
+  if (original_permissions.has_value() && QFile::permissions(filename) != original_permissions.value()) {
+    QFile::setPermissions(filename, original_permissions.value());
+  }
+
+  job.source_ = filename;
+  song.set_art_embedded(!embedded_cover->isEmpty());
+  song.set_filesize(QFileInfo(filename).size());
+
+  // The cover is embedded instead of copied as a file, the cover file is only dropped when it was embedded, otherwise it's copied as a file.
+  if (cover_file_embedded) {
+    // The hash of the original cover file, so it's only removed with the last song when it wasn't replaced since it was embedded.
+    // When a copy of the cover file was embedded, like a scaled copy, it's the hash of the contents the copy was made from, the cover file can already be replaced now.
+    if (job.cover_source_ == job.cover_original()) {
+      job.cover_embedded_hash_ = QCryptographicHash::hash(embedded_cover.value(), QCryptographicHash::Sha1);
+    }
+    else {
+      job.cover_embedded_hash_ = job.cover_original_hash_.isEmpty() ? Utilities::FileSha1(job.cover_original()) : job.cover_original_hash_;
+    }
+    job.cover_dest_.clear();
+    job.cover_embedded_ = true;
+  }
+
+  return true;
 
 }
 

@@ -195,6 +195,8 @@ void OrganizeDialog::SetDestinationModel(QAbstractItemModel *model, const bool d
   ui_->destination->setModel(model);
 
   ui_->eject_after->setVisible(devices);
+  // Devices have their own album cover options in the device properties.
+  ui_->albumcover->setVisible(!devices);
 
   devices_ = devices;
 
@@ -234,7 +236,7 @@ void OrganizeDialog::accept() {
 
   // It deletes itself when it's finished.
   const bool copy = ui_->aftercopying->currentIndex() == 0;
-  Organize *organize = new Organize(task_manager_, tagreader_client_, storage, format_, copy, ui_->overwrite->isChecked(), ui_->albumcover->isChecked(), new_songs_info_, original_roots, ui_->eject_after->isChecked(), playlist_);
+  Organize *organize = new Organize(task_manager_, tagreader_client_, storage, format_, copy, ui_->overwrite->isChecked(), devices_ || ui_->albumcover->isChecked(), new_songs_info_, original_roots, ui_->eject_after->isChecked(), playlist_);
   QObject::connect(organize, &Organize::Finished, this, &OrganizeDialog::OrganizeFinished);
   QObject::connect(organize, &Organize::FileCopied, this, &OrganizeDialog::FileCopied);
   if (collection_backend_) {

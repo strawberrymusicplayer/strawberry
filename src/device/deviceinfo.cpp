@@ -43,6 +43,7 @@ void DeviceInfo::InitFromDb(const DeviceDatabaseBackend::Device &device) {
   size_ = device.size_;
   transcode_mode_ = device.transcode_mode_;
   transcode_format_ = device.transcode_format_;
+  albumcover_options_ = device.albumcover_options_;
   icon_name_ = device.icon_name_;
 
   InitIcon();
@@ -63,6 +64,7 @@ DeviceDatabaseBackend::Device DeviceInfo::SaveToDb() const {
   device.icon_name_ = icon_name_;
   device.transcode_mode_ = transcode_mode_;
   device.transcode_format_ = transcode_format_;
+  device.albumcover_options_ = albumcover_options_;
 
   QStringList unique_ids;
   unique_ids.reserve(backends_.count());

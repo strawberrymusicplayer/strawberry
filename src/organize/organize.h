@@ -35,8 +35,11 @@
 #include <QMap>
 #include <QString>
 #include <QStringList>
+#include <QByteArray>
+#include <QTemporaryDir>
 
 #include "includes/shared_ptr.h"
+#include "includes/scoped_ptr.h"
 #include "core/song.h"
 #include "core/musicstorage.h"
 #include "organizeformat.h"
@@ -44,6 +47,7 @@
 class QThread;
 class QTimer;
 class QTimerEvent;
+class QImage;
 
 class TaskManager;
 class TagReaderClient;
@@ -127,6 +131,11 @@ class Organize : public QObject {
   void SetSongProgress(const float progress, const bool transcoded = false);
   void UpdateProgress();
   Song::FileType CheckTranscode(const Song::FileType original_type) const;
+  QString AlbumCoverTempDirectory();
+  bool ScaleAlbumCover(QImage &image) const;
+  bool ScaledAlbumCoverData(const QByteArray &data, QByteArray &scaled_data) const;
+  bool AlbumCoverJpegData(const QByteArray &data, QByteArray &jpeg_data) const;
+  bool AlbumCoverFile(const QString &cover_filename, const QByteArray &embedded_cover_data, QString &filename, QString &error_text, QByteArray *cover_hash = nullptr, const bool snapshot = false);
   bool ShouldSkipFile(const QString &filename) const;
 
  private:
@@ -139,9 +148,18 @@ class Organize : public QObject {
     NewSongInfo song_info_;
     float transcode_progress_;
     QString transcoded_filename_;
+    // A temporary copy of the file, which has the embedded album cover changed for the destination.
+    QString albumcover_filename_;
     QString new_extension_;
     Song::FileType new_filetype_;
   };
+
+  bool PrepareAlbumCover(Task &task, Song &song, MusicStorage::CopyJob &job, QString &error_text);
+  QString AlbumCoverDestination(const MusicStorage::CopyJob &job) const;
+  void ReserveAlbumCoverDestination(const QString &cover_filename);
+  bool AlbumCoverDestinationIsUsed(const QString &cover_filename) const;
+  bool ExistingAlbumCoverIsOther(const MusicStorage::CopyJob &job) const;
+  bool DestinationIsOriginal(const MusicStorage::CopyJob &job) const;
 
   QThread *thread_;
   QThread *original_thread_;
@@ -153,6 +171,7 @@ class Organize : public QObject {
   // Read when created, they come from the device model, which can't be used from the thread the songs are organized in.
   const MusicStorage::TranscodeMode transcode_mode_;
   const Song::FileType transcode_format_;
+  const MusicStorage::AlbumCoverOptions albumcover_options_;
   QList<Song::FileType> supported_filetypes_;
   // The destination filenames used so far, the extension of transcoded files is only known when they are copied.
   UniqueFilenames unique_filenames_;
@@ -171,6 +190,20 @@ class Organize : public QObject {
   QList<Task> tasks_pending_;
   QMap<QString, Task> tasks_transcoding_;
   int tasks_complete_;
+
+  // The album covers and files changed for the destination are written to this directory, it's removed with its files when organizing is done.
+  ScopedPtr<QTemporaryDir> albumcover_temp_dir_;
+  // The album cover files for the destination, by the cover file or the embedded cover data they are made from.
+  QHash<QString, QString> albumcover_files_;
+  // The album cover files written to the temporary directory, by their keys, oldest first, their total size, and how many were written.
+  // The oldest are removed when they use more space than allowed, so the temporary directory doesn't fill up when many albums are organized.
+  QStringList albumcover_temp_keys_;
+  qint64 albumcover_temp_size_;
+  int albumcover_temp_count_;
+  // The album cover files at the destination which songs organized in this run use, they're not replaced by the covers of other albums.
+  QSet<QString> albumcover_destinations_;
+  // The same album cover files by the key of their directory, since only covers in the same directory can be the same file through another path, the covers in directories without a key have an empty key.
+  QMultiHash<QByteArray, QString> albumcover_destinations_by_directory_;
 
   bool started_;
 

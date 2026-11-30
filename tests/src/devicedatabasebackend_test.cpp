@@ -105,4 +105,60 @@ TEST_F(DeviceDatabaseBackendTest, AddDeviceWithoutTransactionAddsNothing) {
 
 }
 
+TEST_F(DeviceDatabaseBackendTest, AlbumCoverOptionsAreSaved) {
+
+  device_.albumcover_options_.copy = false;
+  device_.albumcover_options_.type = MusicStorage::AlbumCoverType::AlbumDirectory;
+  device_.albumcover_options_.max_size = 500;
+  const int id = backend_->AddDevice(device_);
+  ASSERT_NE(-1, id);
+
+  DeviceDatabaseBackend::DeviceList devices = backend_->GetAllDevices();
+  ASSERT_EQ(1, devices.count());
+  EXPECT_FALSE(devices.first().albumcover_options_.copy);
+  EXPECT_EQ(MusicStorage::AlbumCoverType::AlbumDirectory, devices.first().albumcover_options_.type);
+  EXPECT_EQ(500, devices.first().albumcover_options_.max_size);
+
+  MusicStorage::AlbumCoverOptions albumcover_options;
+  albumcover_options.copy = true;
+  albumcover_options.type = MusicStorage::AlbumCoverType::Embedded;
+  albumcover_options.max_size = 1000;
+  backend_->SetDeviceOptions(id, device_.friendly_name_, device_.icon_name_, device_.transcode_mode_, device_.transcode_format_, albumcover_options);
+
+  devices = backend_->GetAllDevices();
+  ASSERT_EQ(1, devices.count());
+  EXPECT_TRUE(devices.first().albumcover_options_.copy);
+  EXPECT_EQ(MusicStorage::AlbumCoverType::Embedded, devices.first().albumcover_options_.type);
+  EXPECT_EQ(1000, devices.first().albumcover_options_.max_size);
+
+}
+
+// Devices saved before the album cover options were added copy the album covers as they are.
+TEST_F(DeviceDatabaseBackendTest, AlbumCoverOptionsDefaultToCopyingAsIs) {
+
+  const int id = backend_->AddDevice(device_);
+  ASSERT_NE(-1, id);
+
+  {
+    QSqlDatabase db = database_->Connect();
+    SqlQuery q(db);
+    q.prepare(u"INSERT INTO devices (unique_id, friendly_name, schema_version) VALUES ('old', 'Old device', (SELECT schema_version FROM devices WHERE ROWID=:id))"_s);
+    q.BindValue(u":id"_s, id);
+    ASSERT_TRUE(q.Exec());
+  }
+
+  const DeviceDatabaseBackend::DeviceList devices = backend_->GetAllDevices();
+  ASSERT_EQ(2, devices.count());
+  int old_devices = 0;
+  for (const DeviceDatabaseBackend::Device &device : devices) {
+    if (device.unique_id_ != "old"_L1) continue;
+    ++old_devices;
+    EXPECT_TRUE(device.albumcover_options_.copy);
+    EXPECT_EQ(MusicStorage::AlbumCoverType::PreserveAsIs, device.albumcover_options_.type);
+    EXPECT_EQ(0, device.albumcover_options_.max_size);
+  }
+  EXPECT_EQ(1, old_devices);
+
+}
+
 }  // namespace

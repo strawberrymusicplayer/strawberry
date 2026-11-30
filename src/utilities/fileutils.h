@@ -22,6 +22,7 @@
 #define FILEUTILS_H
 
 #include <QtGlobal>
+#include <QByteArray>
 #include <QString>
 
 class QIODevice;
@@ -33,6 +34,8 @@ QByteArray ReadDataFromFile(const QString &filename);
 bool Copy(QIODevice *source, QIODevice *destination);
 bool CopyRecursive(const QString &source, const QString &destination);
 bool RemoveRecursive(const QString &path);
+// Removes a temporary file, also when it's read-only, which can't be removed on Windows without making it writable, returns true when the file is gone.
+bool RemoveTemporaryFile(const QString &filename);
 bool FilenameOnGVFS(const QString &filename);
 bool CopyFileContents(const QString &source, const QString &destination);
 // Copies the contents of the open source file to the open destination file, and writes it to the storage, so write errors are reported, also the deferred ones.
@@ -41,9 +44,32 @@ bool CopyFileContents(QFile *source_file, QFile *destination_file);
 // Returns true when the existing directories are the same directory on the filesystem, also when their paths differ in case or links.
 bool IsSameDirectory(const QString &directory1, const QString &directory2);
 
+// Returns a key which is the same for all paths to the existing directory, also paths which differ in case or links, so directories can be looked up without comparing them all with IsSameDirectory().
+// The key is empty when the directory has no ID on the filesystem, or it can't be read.
+QByteArray DirectoryKey(const QString &directory);
+
 // Returns true when the existing file or directory is inside the existing directory, but not the directory itself.
 // The path is resolved first, then its parent directories are compared with the directory with IsSameDirectory().
 bool PathIsInsideDirectory(const QString &path, const QString &directory);
+
+// Returns true when both files exist and have the same contents.
+bool FilesHaveSameContents(const QString &filename1, const QString &filename2);
+
+// Returns the SHA-1 hash of the contents of the file, or an empty hash when the file can't be read.
+QByteArray FileSha1(const QString &filename);
+
+enum class FileIdentity {
+  Different,
+  Same,
+  Unknown,
+};
+
+// Returns whether the paths are the same directory entry, like paths which only differ in case on case-insensitive filesystems, like FAT, exFAT and CIFS.
+// QFileInfo treats paths as case-sensitive on Linux and BSD, also on case-insensitive filesystems, so it doesn't find that they're the same file.
+// The paths are not compared as strings, since the filesystem can fold the case differently than Qt, for example "ß" and "SS" are the same on Linux casefold filesystems.
+// On Windows, the files are compared by their file IDs, since QFileInfo treats a short 8.3 path and the long path of the same file as different files.
+// Unknown is returned when the directory can't be read, or it can't be found which entries the names are.
+FileIdentity CompareFiles(const QString &filename1, const QString &filename2);
 
 // Returns the modification time of the file in milliseconds, 0 if it does not exist.
 // Milliseconds rather than seconds, so changes within the same second can be detected on filesystems with a finer timestamp resolution.

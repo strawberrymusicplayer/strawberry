@@ -89,7 +89,7 @@ DeviceDatabaseBackend::DeviceList DeviceDatabaseBackend::GetAllDevices() {
     QMutexLocker l(db_->Mutex());
     QSqlDatabase db(db_->Connect());
     SqlQuery q(db);
-    q.prepare(u"SELECT ROWID, unique_id, friendly_name, size, icon, schema_version, transcode_mode, transcode_format FROM devices"_s);
+    q.prepare(u"SELECT ROWID, unique_id, friendly_name, size, icon, schema_version, transcode_mode, transcode_format, albumcover_copy, albumcover_type, albumcover_max_size FROM devices"_s);
     if (!q.Exec()) {
       db_->ReportErrors(q);
       return ret;
@@ -105,6 +105,9 @@ DeviceDatabaseBackend::DeviceList DeviceDatabaseBackend::GetAllDevices() {
       int schema_version = q.value(5).toInt();
       dev.transcode_mode_ = static_cast<MusicStorage::TranscodeMode>(q.value(6).toInt());
       dev.transcode_format_ = static_cast<Song::FileType>(q.value(7).toInt());
+      dev.albumcover_options_.copy = q.value(8).toBool();
+      dev.albumcover_options_.type = static_cast<MusicStorage::AlbumCoverType>(q.value(9).toInt());
+      dev.albumcover_options_.max_size = q.value(10).toInt();
       if (schema_version < kDeviceSchemaVersion) {  // Device is using old schema, drop it.
         old_devices << dev;
       }
@@ -138,13 +141,16 @@ int DeviceDatabaseBackend::AddDevice(const Device &device) {
 
   // Insert the device into the devices table
   SqlQuery q(db);
-  q.prepare(u"INSERT INTO devices (unique_id, friendly_name, size, icon, transcode_mode, transcode_format) VALUES (:unique_id, :friendly_name, :size, :icon, :transcode_mode, :transcode_format)"_s);
+  q.prepare(u"INSERT INTO devices (unique_id, friendly_name, size, icon, transcode_mode, transcode_format, albumcover_copy, albumcover_type, albumcover_max_size) VALUES (:unique_id, :friendly_name, :size, :icon, :transcode_mode, :transcode_format, :albumcover_copy, :albumcover_type, :albumcover_max_size)"_s);
   q.BindValue(u":unique_id"_s, device.unique_id_);
   q.BindValue(u":friendly_name"_s, device.friendly_name_);
   q.BindValue(u":size"_s, device.size_);
   q.BindValue(u":icon"_s, device.icon_name_);
   q.BindValue(u":transcode_mode"_s, static_cast<int>(device.transcode_mode_));
   q.BindValue(u":transcode_format"_s, static_cast<int>(device.transcode_format_));
+  q.BindValue(u":albumcover_copy"_s, device.albumcover_options_.copy);
+  q.BindValue(u":albumcover_type"_s, static_cast<int>(device.albumcover_options_.type));
+  q.BindValue(u":albumcover_max_size"_s, device.albumcover_options_.max_size);
   if (!q.Exec()) {
     db_->ReportErrors(q);
     return -1;
@@ -236,7 +242,7 @@ void DeviceDatabaseBackend::RemoveDevice(const int id) {
 
 }
 
-void DeviceDatabaseBackend::SetDeviceOptions(const int id, const QString &friendly_name, const QString &icon_name, const MusicStorage::TranscodeMode mode, const Song::FileType format) {
+void DeviceDatabaseBackend::SetDeviceOptions(const int id, const QString &friendly_name, const QString &icon_name, const MusicStorage::TranscodeMode mode, const Song::FileType format, const MusicStorage::AlbumCoverOptions &albumcover_options) {
 
   QMutexLocker l(db_->Mutex());
   QSqlDatabase db(db_->Connect());
@@ -246,12 +252,18 @@ void DeviceDatabaseBackend::SetDeviceOptions(const int id, const QString &friend
                            " SET friendly_name=:friendly_name,"
                            "     icon=:icon_name,"
                            "     transcode_mode=:transcode_mode,"
-                           "     transcode_format=:transcode_format"
+                           "     transcode_format=:transcode_format,"
+                           "     albumcover_copy=:albumcover_copy,"
+                           "     albumcover_type=:albumcover_type,"
+                           "     albumcover_max_size=:albumcover_max_size"
                            " WHERE ROWID=:id"));
   q.BindValue(u":friendly_name"_s, friendly_name);
   q.BindValue(u":icon_name"_s, icon_name);
   q.BindValue(u":transcode_mode"_s, static_cast<int>(mode));
   q.BindValue(u":transcode_format"_s, static_cast<int>(format));
+  q.BindValue(u":albumcover_copy"_s, albumcover_options.copy);
+  q.BindValue(u":albumcover_type"_s, static_cast<int>(albumcover_options.type));
+  q.BindValue(u":albumcover_max_size"_s, albumcover_options.max_size);
   q.BindValue(u":id"_s, id);
   if (!q.Exec()) {
     db_->ReportErrors(q);
