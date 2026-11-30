@@ -80,8 +80,8 @@ int GlobalShortcut::nativeKeycode(const Qt::Key qt_keycode) {
   if (!disp) return 0;
 
   quint32 keysym = 0;
-  if (KeyMapperX11::keymapper_x11_.contains(qt_keycode)) {
-    keysym = KeyMapperX11::keymapper_x11_.value(qt_keycode);
+  if (KeyMapperX11::KeyMap().contains(qt_keycode)) {
+    keysym = KeyMapperX11::KeyMap().value(qt_keycode);
   }
   else {
     keysym = XStringToKeysym(QKeySequence(qt_keycode).toString().toLatin1().data());

@@ -27,7 +27,11 @@
 #include <qt_windows.h>
 
 namespace KeyMapperWin {
-static const QMap<Qt::Key, quint32> keymapper_win_ = {
+
+// Returns the map of Qt keys to native key codes, it's created the first time it's used.
+inline const QMap<Qt::Key, quint32> &KeyMap() {
+
+  static const QMap<Qt::Key, quint32> keymap = {
 
     { Qt::Key_0,                  quint32(Qt::Key_0) },
     { Qt::Key_1,                  quint32(Qt::Key_1) },
@@ -135,7 +139,12 @@ static const QMap<Qt::Key, quint32> keymapper_win_ = {
 
     {Qt::Key(0),                  0}
 
-};
-}  // namespace
+  };
+
+  return keymap;
+
+}
+
+}  // namespace KeyMapperWin
 
 #endif  // KEYMAPPER_WIN_H

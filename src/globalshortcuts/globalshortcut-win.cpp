@@ -54,8 +54,8 @@ int GlobalShortcut::nativeModifiers(const Qt::KeyboardModifiers qt_mods) {
 int GlobalShortcut::nativeKeycode(const Qt::Key qt_keycode) {
 
   int key_code = 0;
-  if (KeyMapperWin::keymapper_win_.contains(qt_keycode)) {
-    key_code = static_cast<int>(KeyMapperWin::keymapper_win_.value(qt_keycode));
+  if (KeyMapperWin::KeyMap().contains(qt_keycode)) {
+    key_code = static_cast<int>(KeyMapperWin::KeyMap().value(qt_keycode));
   }
   return key_code;
 

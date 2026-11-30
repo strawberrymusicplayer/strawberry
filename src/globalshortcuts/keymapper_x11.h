@@ -33,7 +33,11 @@
 #include <X11/XF86keysym.h>
 
 namespace KeyMapperX11 {
-static const QMap<Qt::Key, quint32> keymapper_x11_ = {  // clazy:exclude=non-pod-global-static
+
+// Returns the map of Qt keys to native key codes, it's created the first time it's used.
+inline const QMap<Qt::Key, quint32> &KeyMap() {
+
+  static const QMap<Qt::Key, quint32> keymap = {
 
     { Qt::Key_0,                  XK_0 },
     { Qt::Key_1,                  XK_1 },
@@ -242,7 +246,12 @@ static const QMap<Qt::Key, quint32> keymapper_x11_ = {  // clazy:exclude=non-pod
 
     {Qt::Key(0),                  0}
 
-};
-}  // namespace
+  };
+
+  return keymap;
+
+}
+
+}  // namespace KeyMapperX11
 
 #endif  // KEYMAPPER_X11_H
