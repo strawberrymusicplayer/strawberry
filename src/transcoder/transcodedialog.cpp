@@ -57,6 +57,7 @@
 #include <QTimerEvent>
 #include <QShowEvent>
 #include <QCloseEvent>
+#include <QMessageBox>
 
 #include "core/iconloader.h"
 #include "core/settings.h"
@@ -246,23 +247,33 @@ void TranscodeDialog::Start() {
   // Add jobs to the transcoder
   // The output files are written later, so the output paths used by the other jobs are kept, otherwise files with the same name, like tracks from different albums, would overwrite each other.
   UsedFilePaths used_output_filepaths;
+  int jobs = 0;
+  files_without_output_filepath_.clear();
   for (int i = 0; i < file_model->rowCount(); ++i) {
     const QString input_filepath = file_model->index(i, 0).data(Qt::UserRole).toString();
     const QString input_import_dir = ui_->preserve_dir_structure->isChecked() ? file_model->index(i, 2).data(Qt::UserRole).toString() : QString();
     if (input_filepath.isEmpty()) continue;
     const QString output_filepath = GetOutputFileName(input_filepath, input_import_dir, preset, used_output_filepaths);
-    if (output_filepath.isEmpty()) continue;
+    // The file isn't transcoded when no unique output file path was found, otherwise it would overwrite another file.
+    if (output_filepath.isEmpty()) {
+      files_without_output_filepath_ << input_filepath;
+      LogLine(tr("Could not find a unique output file name for %1, the file was not transcoded").arg(QDir::toNativeSeparators(input_filepath)));
+      continue;
+    }
     transcoder_->AddJob(input_filepath, preset, output_filepath);
+    ++jobs;
   }
 
-  // Set up the progressbar
-  ui_->progress_bar->setValue(0);
-  ui_->progress_bar->setMaximum(file_model->rowCount() * 100);
+  // Set up the progressbar, the files which weren't transcoded are already finished.
+  const int files_without_output_filepath = static_cast<int>(files_without_output_filepath_.count());
+  ui_->progress_bar->setMaximum((jobs + files_without_output_filepath) * 100);
 
   // Reset the UI
-  queued_ = file_model->rowCount();
+  // Only the jobs are remaining, the files which weren't transcoded are failed, otherwise they would stay remaining, since they're never completed.
+  queued_ = jobs;
   finished_success_ = 0;
-  finished_failed_ = 0;
+  finished_failed_ = files_without_output_filepath;
+  UpdateProgress();
   UpdateStatusText();
 
   // Start transcoding
@@ -331,7 +342,24 @@ void TranscodeDialog::UpdateStatusText() {
 }
 
 void TranscodeDialog::AllJobsComplete() {
+
   SetWorking(false);
+
+  if (files_without_output_filepath_.isEmpty()) return;
+
+  QStringList files;
+  files.reserve(files_without_output_filepath_.count());
+  for (const QString &filepath : std::as_const(files_without_output_filepath_)) {
+    files << QDir::toNativeSeparators(filepath);
+  }
+  files_without_output_filepath_.clear();
+
+  // The message box is opened without its own event loop, since this is also called from Start() when none of the files are transcoded.
+  QMessageBox *messagebox = new QMessageBox(QMessageBox::Warning, tr("Transcoding"), tr("Could not find a unique output file name for %n file(s), these files were not transcoded.", "", static_cast<int>(files.count())), QMessageBox::Ok, this);
+  messagebox->setDetailedText(files.join(u'\n'));
+  messagebox->setAttribute(Qt::WA_DeleteOnClose);
+  messagebox->open();
+
 }
 
 void TranscodeDialog::Add() {
@@ -535,9 +563,19 @@ QString TranscodeDialog::UniqueFilePath(const QString &filepath, UsedFilePaths &
     // Start with the number after the last number used for this path, otherwise all the numbers would be tried again for each file with the same name.
     const QString original_key = key(filename);
     int i = used_filepaths.next_numbers.value(original_key, 1);
-    for (; i < 1000000; ++i) {
+    bool found = false;
+    for (; i < kMaxFilePathNumber; ++i) {
       filename = QStringLiteral("%1-%2.%3").arg(fileinfo.completeBaseName(), QString::number(i), fileinfo.suffix());
-      if (!is_used(filename)) break;
+      if (!is_used(filename)) {
+        found = true;
+        break;
+      }
+    }
+    // When all the numbers are used, the last file path which was tried is used too, so no file path is returned.
+    // The numbers aren't tried again for the next file with the same name.
+    if (!found) {
+      used_filepaths.next_numbers.insert(original_key, kMaxFilePathNumber);
+      return QString();
     }
     used_filepaths.next_numbers.insert(original_key, i + 1);
     unique_filepath = fileinfo.path() + QLatin1Char('/') + filename;

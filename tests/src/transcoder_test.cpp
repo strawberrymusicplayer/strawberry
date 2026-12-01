@@ -248,6 +248,49 @@ TEST(TranscoderTest, OutputFilePathNumbersContinue) {
 
 }
 
+// Regression test: when all the numbers were used, the last file path which was tried was returned, which was used by another file.
+TEST(TranscoderTest, NoOutputFilePathWhenAllNumbersAreUsed) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filepath = temp_dir.filePath(u"01.mp3"_s);
+
+  // The last numbers are used by existing files, the numbers before them by other jobs.
+  for (const int number : {TranscodeDialog::kMaxFilePathNumber - 2, TranscodeDialog::kMaxFilePathNumber - 1}) {
+    QFile file(temp_dir.filePath(u"01-%1.mp3"_s.arg(number)));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.close();
+  }
+  TranscodeDialog::UsedFilePaths used_filepaths;
+  EXPECT_EQ(filepath, TranscodeDialog::UniqueFilePath(filepath, used_filepaths));
+  used_filepaths.next_numbers.insert(TranscodeDialog::FilePathKey(filepath), TranscodeDialog::kMaxFilePathNumber - 2);
+
+  EXPECT_TRUE(TranscodeDialog::UniqueFilePath(filepath, used_filepaths).isEmpty());
+  // The used file paths are not changed, except that the numbers aren't tried again.
+  EXPECT_EQ(1, used_filepaths.keys.count());
+  EXPECT_EQ(TranscodeDialog::kMaxFilePathNumber, used_filepaths.next_numbers.value(TranscodeDialog::FilePathKey(filepath)));
+  EXPECT_TRUE(TranscodeDialog::UniqueFilePath(filepath, used_filepaths).isEmpty());
+
+  // Other file names are not affected.
+  EXPECT_EQ(temp_dir.filePath(u"02.mp3"_s), TranscodeDialog::UniqueFilePath(temp_dir.filePath(u"02.mp3"_s), used_filepaths));
+
+}
+
+// Regression test: when the next number was past the last number, no number was tried, and the file path without a number was returned, which was used by another file.
+TEST(TranscoderTest, NoOutputFilePathWhenNextNumberIsPastLastNumber) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filepath = temp_dir.filePath(u"01.mp3"_s);
+
+  TranscodeDialog::UsedFilePaths used_filepaths;
+  EXPECT_EQ(filepath, TranscodeDialog::UniqueFilePath(filepath, used_filepaths));
+  used_filepaths.next_numbers.insert(TranscodeDialog::FilePathKey(filepath), TranscodeDialog::kMaxFilePathNumber);
+
+  EXPECT_TRUE(TranscodeDialog::UniqueFilePath(filepath, used_filepaths).isEmpty());
+
+}
+
 // The same output file can be written differently, like when the input files are given with redundant "." components, or through a symbolic link.
 TEST(TranscoderTest, OutputFilePathNotUsedByAnotherJobWrittenDifferently) {
 
