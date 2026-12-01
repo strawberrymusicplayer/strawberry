@@ -256,7 +256,11 @@ class AlbumCoverStorage : public MusicStorage {
     // Like FilesystemMusicStorage, a song which is copied to itself is left as it is, also when the path only differs in case on a case-insensitive filesystem.
     const QString destination = root_ + u'/' + job.destination_;
     const bool destination_is_source = QFileInfo(job.source_) == QFileInfo(destination) || Utilities::CompareFiles(job.source_, destination) == Utilities::FileIdentity::Same;
-    if (!destination_is_source && !QFile::copy(job.source_, destination)) return false;
+    if (!destination_is_source) {
+      if (!QFile::copy(job.source_, destination)) return false;
+      // QFile::copy() sets the permissions for the current user as the permissions of the owner, which makes the copy of a read-only song writable as root, the copy gets the permissions like in FilesystemMusicStorage.
+      QFile::setPermissions(destination, Utilities::FilePermissions(job.source_));
+    }
     // Storage without a directory only gets the song file, like MTP devices, the cover file is not written.
     if (job.albumcover_ && !job.cover_source_.isEmpty() && !job.cover_dest_.isEmpty() && !without_directory_) {
       // An existing cover is kept, like in FilesystemMusicStorage when not overwriting.

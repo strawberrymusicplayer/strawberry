@@ -1115,8 +1115,9 @@ bool Organize::PrepareAlbumCover(Task &task, Song &song, MusicStorage::CopyJob &
       error_text = tr("Could not copy %1 for changing the album cover").arg(QDir::toNativeSeparators(original_filename));
       return false;
     }
-    // The copy has the permissions of the original, which can be read-only, so it's made writable for changing the album cover.
-    original_permissions = QFile::permissions(filename);
+    // The original can be read-only, so the copy is made writable for changing the album cover.
+    // The permissions are from the original, QFile::copy() sets the permissions for the current user as the permissions of the owner, so a copy made as root is writable.
+    original_permissions = Utilities::FilePermissions(job.source_);
     QFile::setPermissions(filename, original_permissions.value() | QFileDevice::WriteOwner);
     task.albumcover_filename_ = filename;
   }
@@ -1155,7 +1156,7 @@ bool Organize::PrepareAlbumCover(Task &task, Song &song, MusicStorage::CopyJob &
     return false;
   }
 
-  if (original_permissions.has_value() && QFile::permissions(filename) != original_permissions.value()) {
+  if (original_permissions.has_value() && Utilities::FilePermissions(filename) != original_permissions.value()) {
     QFile::setPermissions(filename, original_permissions.value());
   }
 

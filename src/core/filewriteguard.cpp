@@ -67,7 +67,7 @@ bool FileWriteGuard::Commit() {
   const QFileInfo fileinfo(filename_);
 
   // Capture the original file's permissions so they can be restored: QTemporaryFile creates the temporary file with restrictive (owner-only) permissions, and it would otherwise carry those over to the destination once renamed into place.
-  const QFile::Permissions permissions = QFile::permissions(filename_);
+  const QFile::Permissions permissions = Utilities::FilePermissions(filename_);
 
   QTemporaryFile temp_file(fileinfo.absolutePath() + "/.strawberry_tag_XXXXXX"_L1);
   if (!temp_file.open()) {

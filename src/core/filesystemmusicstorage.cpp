@@ -182,7 +182,7 @@ QString StageFileCopy(const QString &source, const QString &destination, const b
 
     // The permissions are set before the copy is renamed, so it doesn't have other permissions at the destination.
     // Some filesystems, like FAT, exFAT and CIFS, can't set them, then the copy has the permissions of the filesystem, like QFile::copy() does.
-    if (!destination_file.setPermissions(source_file.permissions())) {
+    if (!destination_file.setPermissions(Utilities::FilePermissions(source_file.fileName()))) {
       qLog(Warning) << "Could not set the permissions of" << destination << destination_file.errorString();
     }
   }

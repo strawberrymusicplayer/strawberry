@@ -365,6 +365,42 @@ TEST(UtilitiesTest, TemporaryFile) {
 
 }
 
+// Regression test: a copy of a read-only file was writable when it was copied as root, since the permissions for the current user were set as the permissions of the owner.
+TEST(UtilitiesTest, FilePermissionsLeavesOutPermissionsForCurrentUser) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  const QString filename = temp_dir.filePath(u"song.flac"_s);
+  QFile file(filename);
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  file.close();
+
+  ASSERT_TRUE(QFile::setPermissions(filename, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+  QFileDevice::Permissions permissions = Utilities::FilePermissions(filename);
+  EXPECT_TRUE(permissions.testFlag(QFileDevice::ReadOwner));
+  EXPECT_TRUE(permissions.testFlag(QFileDevice::WriteOwner));
+  EXPECT_FALSE(permissions.testAnyFlags(QFileDevice::ReadUser | QFileDevice::WriteUser | QFileDevice::ExeUser));
+
+  ASSERT_TRUE(QFile::setPermissions(filename, QFileDevice::ReadOwner));
+  permissions = Utilities::FilePermissions(filename);
+  EXPECT_TRUE(permissions.testFlag(QFileDevice::ReadOwner));
+  EXPECT_FALSE(permissions.testFlag(QFileDevice::WriteOwner));
+  EXPECT_FALSE(permissions.testAnyFlags(QFileDevice::ReadUser | QFileDevice::WriteUser | QFileDevice::ExeUser));
+
+  // A copy gets the permissions of the read-only file.
+  const QString copy_filename = temp_dir.filePath(u"copy.flac"_s);
+  QFile copy_file(copy_filename);
+  ASSERT_TRUE(copy_file.open(QIODevice::WriteOnly));
+  copy_file.close();
+  ASSERT_TRUE(QFile::setPermissions(copy_filename, permissions));
+  EXPECT_FALSE(Utilities::FilePermissions(copy_filename).testFlag(QFileDevice::WriteOwner));
+
+  QFile::setPermissions(filename, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+  QFile::setPermissions(copy_filename, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+
+}
+
 TEST(UtilitiesTest, UrlForLog) {
 
   EXPECT_EQ(Utilities::UrlForLog(QUrl(u"https://user:secret@example.com/Audio/1/stream?static=true&api_key=token"_s)), u"https://example.com/Audio/1/stream"_s);

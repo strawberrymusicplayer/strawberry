@@ -24,6 +24,7 @@
 #include <QtGlobal>
 #include <QByteArray>
 #include <QString>
+#include <QFileDevice>
 
 class QIODevice;
 class QFile;
@@ -36,6 +37,9 @@ bool CopyRecursive(const QString &source, const QString &destination);
 bool RemoveRecursive(const QString &path);
 // Removes a temporary file, also when it's read-only, which can't be removed on Windows without making it writable, returns true when the file is gone.
 bool RemoveTemporaryFile(const QString &filename);
+// Returns the permissions of the file, to give a copy of the file the same permissions.
+// The permissions for the current user are left out, they're from what the user can do with the file, like writing a read-only file as root, but setting them sets the permissions of the owner.
+QFileDevice::Permissions FilePermissions(const QString &filename);
 bool FilenameOnGVFS(const QString &filename);
 bool CopyFileContents(const QString &source, const QString &destination);
 // Copies the contents of the open source file to the open destination file, and writes it to the storage, so write errors are reported, also the deferred ones.
