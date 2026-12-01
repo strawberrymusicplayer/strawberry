@@ -26,21 +26,28 @@
 #include <QString>
 
 #include "core/logging.h"
+#include "core/urlhandlers.h"
+#include "core/urlhandler.h"
 #include "streamingservices.h"
 #include "streamingservice.h"
 
-StreamingServices::StreamingServices(QObject *parent) : QObject(parent) {}
+StreamingServices::StreamingServices(const SharedPtr<UrlHandlers> url_handlers, QObject *parent)
+    : QObject(parent),
+      url_handlers_(url_handlers),
+      exiting_(false) {}
 
 StreamingServices::~StreamingServices() {
 
-  while (!services_.isEmpty()) {
-    StreamingServicePtr service = services_.value(services_.firstKey());
-    RemoveService(service);
+  const QList<StreamingServicePtr> services = services_.values() + removed_services_.values();
+  for (const StreamingServicePtr &service : services) {
+    QObject::disconnect(&*service, nullptr, this, nullptr);
   }
 
 }
 
 void StreamingServices::AddService(StreamingServicePtr service) {
+
+  if (!service || services_.contains(service->source())) return;
 
   services_.insert(service->source(), service);
   if (service->has_initial_load_settings()) service->InitialLoadSettings();
@@ -48,15 +55,38 @@ void StreamingServices::AddService(StreamingServicePtr service) {
 
   qLog(Debug) << "Added streaming service" << service->name();
 
+  Q_EMIT ServiceAdded(service);
+
 }
 
-void StreamingServices::RemoveService(StreamingServicePtr service) {
+void StreamingServices::RemoveService(const Song::Source source) {
 
-  if (!services_.contains(service->source())) return;
-  services_.remove(service->source());
+  const StreamingServicePtr service = services_.take(source);
+  if (!service) return;
+
   QObject::disconnect(&*service, nullptr, this, nullptr);
 
+  // The URL handler is unregistered now, the service can be kept by its songs in the playlists, and the URL handler of the service which replaces it couldn't be registered.
+  if (url_handlers_) {
+    UrlHandler *url_handler = url_handlers_->GetUrlHandler(service->url_scheme());
+    if (url_handler && url_handler->parent() == &*service) {
+      url_handlers_->Unregister(url_handler);
+    }
+  }
+
   qLog(Debug) << "Removed streaming service" << service->name();
+
+  Q_EMIT ServiceRemoved(service);
+
+  // The service can be kept by its songs in the playlists, so the requests which update its collection are stopped, the service which replaces it uses the same tables.
+  service->ResetArtistsRequest();
+  service->ResetAlbumsRequest();
+  service->ResetSongsRequest();
+  service->CancelSearch();
+
+  removed_services_.insert(&*service, service);
+  QObject::connect(&*service, &StreamingService::ExitFinished, this, &StreamingServices::ExitReceived);
+  service->Exit();
 
 }
 
@@ -78,6 +108,12 @@ void StreamingServices::ReloadSettings() {
 
 void StreamingServices::Exit() {
 
+  exiting_ = true;
+
+  // The services which were removed are already exiting.
+  const QList<StreamingService*> removed_services = removed_services_.keys();
+  wait_for_exit_ << removed_services;
+
   const QList<StreamingServicePtr> services = services_.values();
   for (StreamingServicePtr service : services) {
     wait_for_exit_ << &*service;
@@ -91,6 +127,17 @@ void StreamingServices::Exit() {
 void StreamingServices::ExitReceived() {
 
   StreamingService *service = qobject_cast<StreamingService*>(sender());
+  QObject::disconnect(service, &StreamingService::ExitFinished, this, &StreamingServices::ExitReceived);
+
+  // A removed service is released when it has exited, not while it's emitting the signal.
+  if (removed_services_.contains(service)) {
+    const StreamingServicePtr removed_service = removed_services_.take(service);
+    QMetaObject::invokeMethod(this, [removed_service]() { Q_UNUSED(removed_service) }, Qt::QueuedConnection);
+  }
+
+  // A removed service which exited before the application exits doesn't finish it.
+  if (!exiting_) return;
+
   wait_for_exit_.removeAll(service);
   if (wait_for_exit_.isEmpty()) Q_EMIT ExitFinished();
 

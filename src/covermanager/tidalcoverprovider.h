@@ -31,6 +31,7 @@
 class QNetworkReply;
 class NetworkAccessManager;
 class TidalService;
+class StreamingServices;
 
 using TidalServicePtr = SharedPtr<TidalService>;
 
@@ -38,7 +39,7 @@ class TidalCoverProvider : public JsonCoverProvider {
   Q_OBJECT
 
  public:
-  explicit TidalCoverProvider(const TidalServicePtr service, const SharedPtr<NetworkAccessManager> network, QObject *parent = nullptr);
+  explicit TidalCoverProvider(const SharedPtr<StreamingServices> streaming_services, const SharedPtr<NetworkAccessManager> network, QObject *parent = nullptr);
 
   virtual bool authenticated() const override;
   virtual bool use_authorization_header() const override;
@@ -54,9 +55,11 @@ class TidalCoverProvider : public JsonCoverProvider {
  private:
   JsonObjectResult ParseJsonObject(QNetworkReply *reply);
   void Error(const QString &error, const QVariant &debug = QVariant()) override;
+  // The service is only created while it's enabled, so it's looked up each time it's used.
+  TidalServicePtr service() const;
 
  private:
-  const TidalServicePtr service_;
+  const SharedPtr<StreamingServices> streaming_services_;
 };
 
 #endif  // TIDALCOVERPROVIDER_H

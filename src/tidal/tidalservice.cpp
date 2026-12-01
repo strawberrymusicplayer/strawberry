@@ -252,6 +252,14 @@ CollectionFilter *TidalService::songs_collection_filter_model() {
 
 void TidalService::Exit() {
 
+  // The login and token requests would save the session to the settings, which a new service for the same settings uses.
+  oauth_->Stop();
+
+  // Changing the favorites can still finish, the collection backends are not used anymore.
+  QObject::disconnect(favorite_request_, nullptr, &*artists_collection_backend_, nullptr);
+  QObject::disconnect(favorite_request_, nullptr, &*albums_collection_backend_, nullptr);
+  QObject::disconnect(favorite_request_, nullptr, &*songs_collection_backend_, nullptr);
+
   wait_for_exit_ << &*artists_collection_backend_ << &*albums_collection_backend_ << &*songs_collection_backend_;
 
   QObject::connect(&*artists_collection_backend_, &CollectionBackend::ExitFinished, this, &TidalService::ExitReceived);
@@ -524,7 +532,17 @@ void TidalService::StartSearch() {
 
 }
 
-void TidalService::CancelSearch() {}
+void TidalService::CancelSearch() {
+
+  timer_search_delay_->stop();
+
+  if (search_request_) {
+    QObject::disconnect(&*search_request_, nullptr, this, nullptr);
+    QObject::disconnect(this, nullptr, &*search_request_, nullptr);
+    search_request_.reset();
+  }
+
+}
 
 void TidalService::SendSearch() {
 

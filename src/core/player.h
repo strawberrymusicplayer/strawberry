@@ -121,6 +121,7 @@ class Player : public PlayerInterface {
 
  private Q_SLOTS:
   void UrlHandlerRegistered(UrlHandler *url_handler) const;
+  void UrlHandlerUnregistered(UrlHandler *url_handler);
 
   void EngineStateChanged(const EngineBase::State);
   void EngineMetadataReceived(const EngineMetadata &engine_metadata);

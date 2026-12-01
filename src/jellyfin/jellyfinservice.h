@@ -120,6 +120,10 @@ class JellyfinService : public StreamingService {
   // The URL of a resource path on the server, the server URL can have a path.
   static QUrl ServerUrl(const QUrl &server_url, const QString &ressource_path);
 
+  // Saves the server and user of the stored favorites in the settings, when they're not saved yet.
+  // Called before the server and user are changed in the settings, since favorites from before they were saved would otherwise be kept when they're changed while Jellyfin is disabled.
+  static void SaveFavoritesAccount();
+
   // The server accepted the access token, it's checked again before playing when it was not used for a while.
   void TokenValidated();
   bool TokenNeedsValidation() const;

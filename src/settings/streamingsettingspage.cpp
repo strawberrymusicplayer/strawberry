@@ -1,0 +1,114 @@
+/*
+ * Strawberry Music Player
+ * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ *
+ * Strawberry is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Strawberry is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Strawberry.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#include "config.h"
+
+#include <QWidget>
+#include <QLabel>
+#include <QBoxLayout>
+
+#include "includes/shared_ptr.h"
+#include "core/song.h"
+#include "streaming/streamingservice.h"
+#include "streaming/streamingservices.h"
+#include "settingsdialog.h"
+#include "streamingsettingspage.h"
+
+StreamingSettingsPage::StreamingSettingsPage(SettingsDialog *dialog, const SharedPtr<StreamingServices> streaming_services, const Song::Source source, QWidget *parent)
+    : SettingsPage(dialog, parent),
+      streaming_services_(streaming_services),
+      source_(source),
+      service_note_(nullptr) {
+
+  if (streaming_services_) {
+    QObject::connect(&*streaming_services_, &StreamingServices::ServiceAdded, this, &StreamingSettingsPage::ServiceAdded);
+    QObject::connect(&*streaming_services_, &StreamingServices::ServiceRemoved, this, &StreamingSettingsPage::ServiceRemoved);
+  }
+
+}
+
+SharedPtr<StreamingService> StreamingSettingsPage::streaming_service() const {
+
+  return streaming_services_ ? streaming_services_->ServiceBySource(source_) : SharedPtr<StreamingService>();
+
+}
+
+bool StreamingSettingsPage::service_running() const {
+
+  return streaming_service() != nullptr;
+
+}
+
+bool StreamingSettingsPage::IsRunningService(const QObject *object) const {
+
+  const SharedPtr<StreamingService> service = streaming_service();
+  return object && service && object == &*service;
+
+}
+
+void StreamingSettingsPage::InitStreamingService(const QList<QWidget*> &service_widgets) {
+
+  for (QWidget *widget : service_widgets) {
+    service_widgets_ << widget;
+  }
+
+  // The note is shown above the settings of the page.
+  service_note_ = new QLabel(tr("%1 is only running while it's enabled. Enable it and apply the settings to log in or to test the connection.").arg(Song::TextForSource(source_)), this);
+  service_note_->setWordWrap(true);
+  if (QBoxLayout *box_layout = qobject_cast<QBoxLayout*>(layout())) {
+    box_layout->insertWidget(0, service_note_);
+  }
+
+  if (const SharedPtr<StreamingService> service = streaming_service()) {
+    ConnectService(&*service);
+  }
+
+  UpdateServiceWidgets();
+
+}
+
+void StreamingSettingsPage::UpdateServiceWidgets() {
+
+  const bool running = service_running();
+  for (const QPointer<QWidget> &widget : std::as_const(service_widgets_)) {
+    if (widget) widget->setEnabled(running);
+  }
+  if (service_note_) service_note_->setVisible(!running);
+
+}
+
+void StreamingSettingsPage::ServiceAdded(const SharedPtr<StreamingService> service) {
+
+  if (!service || service->source() != source_) return;
+
+  ConnectService(&*service);
+  UpdateServiceWidgets();
+  ServiceChanged();
+
+}
+
+void StreamingSettingsPage::ServiceRemoved(const SharedPtr<StreamingService> service) {
+
+  if (!service || service->source() != source_) return;
+
+  QObject::disconnect(&*service, nullptr, this, nullptr);
+  UpdateServiceWidgets();
+  ServiceChanged();
+
+}

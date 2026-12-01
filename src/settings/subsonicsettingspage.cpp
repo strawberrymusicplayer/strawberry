@@ -43,26 +43,41 @@
 
 using namespace SubsonicSettings;
 
-SubsonicSettingsPage::SubsonicSettingsPage(SettingsDialog *dialog, const SharedPtr<SubsonicService> service, QWidget *parent)
-    : SettingsPage(dialog, parent),
+SubsonicSettingsPage::SubsonicSettingsPage(SettingsDialog *dialog, const SharedPtr<StreamingServices> streaming_services, const SharedPtr<CredentialsManager> credentials_manager, QWidget *parent)
+    : StreamingSettingsPage(dialog, streaming_services, Song::Source::Subsonic, parent),
       ui_(new Ui::SubsonicSettingsPage),
-      service_(service) {
+      credentials_manager_(credentials_manager) {
 
   ui_->setupUi(this);
   setWindowIcon(IconLoader::Load(QStringLiteral("subsonic"), true, 0, 32));
 
   QObject::connect(ui_->button_test, &QPushButton::clicked, this, &SubsonicSettingsPage::TestClicked);
-  QObject::connect(ui_->button_deletesongs, &QPushButton::clicked, &*service_, &SubsonicService::DeleteSongs);
+  QObject::connect(ui_->button_deletesongs, &QPushButton::clicked, this, &SubsonicSettingsPage::DeleteSongsClicked);
   QObject::connect(ui_->checkbox_download_album_covers, &QCheckBox::toggled, this, &SubsonicSettingsPage::CheckboxDownloadAlbumCoversToggled);
-
-  QObject::connect(this, &SubsonicSettingsPage::Test, &*service_, &SubsonicService::SendPingWithCredentials);
-
-  QObject::connect(&*service_, &SubsonicService::TestFailure, this, &SubsonicSettingsPage::TestFailure);
-  QObject::connect(&*service_, &SubsonicService::TestSuccess, this, &SubsonicSettingsPage::TestSuccess);
 
   dialog->installEventFilter(this);
 
   ui_->checkbox_http2->show();
+
+  InitStreamingService(QList<QWidget*>() << ui_->button_test << ui_->button_deletesongs);
+
+}
+
+void SubsonicSettingsPage::ConnectService(StreamingService *service) {
+
+  SubsonicService *subsonic_service = qobject_cast<SubsonicService*>(service);
+  if (!subsonic_service) return;
+
+  QObject::connect(subsonic_service, &SubsonicService::TestFailure, this, &SubsonicSettingsPage::TestFailure);
+  QObject::connect(subsonic_service, &SubsonicService::TestSuccess, this, &SubsonicSettingsPage::TestSuccess);
+
+}
+
+void SubsonicSettingsPage::DeleteSongsClicked() {
+
+  if (const SharedPtr<SubsonicService> subsonic_service = service<SubsonicService>()) {
+    subsonic_service->DeleteSongs();
+  }
 
 }
 
@@ -88,7 +103,7 @@ void SubsonicSettingsPage::Load() {
   }
   else if (!ui_->username->text().isEmpty()) {
     // Only read the password when Subsonic is configured, since reading it can show a keyring password prompt.
-    read_password_reply_ = service_->credentials_manager()->ReadPasswordAsync(QLatin1String(kCredentialsService));
+    read_password_reply_ = credentials_manager_->ReadPasswordAsync(QLatin1String(kCredentialsService));
     QObject::connect(&*read_password_reply_, &CredentialsReply::Finished, this, &SubsonicSettingsPage::ReadPasswordFinished);
   }
   ui_->password->setText(loaded_password_);
@@ -143,7 +158,7 @@ void SubsonicSettingsPage::Save() {
     if (s.contains(kPassword)) {
       s.setValue(kPassword, password.toUtf8().toBase64());
     }
-    save_password_reply_ = service_->credentials_manager()->SavePasswordAsync(QLatin1String(kCredentialsService), password);
+    save_password_reply_ = credentials_manager_->SavePasswordAsync(QLatin1String(kCredentialsService), password);
     QObject::connect(&*save_password_reply_, &CredentialsReply::Finished, this, &SubsonicSettingsPage::SavePasswordFinished);
     loaded_password_ = password;
   }
@@ -219,7 +234,10 @@ void SubsonicSettingsPage::TestClicked() {
     return;
   }
 
-  Q_EMIT Test(server_url, ui_->username->text(), ui_->password->text(), ui_->auth_method_hex->isChecked() ? AuthMethod::Hex : AuthMethod::MD5);
+  const SharedPtr<SubsonicService> subsonic_service = service<SubsonicService>();
+  if (!subsonic_service) return;
+
+  subsonic_service->SendPingWithCredentials(server_url, ui_->username->text(), ui_->password->text(), ui_->auth_method_hex->isChecked() ? AuthMethod::Hex : AuthMethod::MD5);
   ui_->button_test->setEnabled(false);
 
 }
@@ -227,7 +245,7 @@ void SubsonicSettingsPage::TestClicked() {
 bool SubsonicSettingsPage::eventFilter(QObject *object, QEvent *event) {
 
   if (object == dialog() && event->type() == QEvent::Enter) {
-    ui_->button_test->setEnabled(true);
+    ui_->button_test->setEnabled(service_running());
   }
 
   return SettingsPage::eventFilter(object, event);
@@ -237,7 +255,7 @@ bool SubsonicSettingsPage::eventFilter(QObject *object, QEvent *event) {
 void SubsonicSettingsPage::TestSuccess() {
 
   if (!isVisible()) return;
-  ui_->button_test->setEnabled(true);
+  ui_->button_test->setEnabled(service_running());
 
   QMessageBox::information(this, tr("Test successful!"), tr("Test successful!"));
 
@@ -246,7 +264,7 @@ void SubsonicSettingsPage::TestSuccess() {
 void SubsonicSettingsPage::TestFailure(const QString &failure_reason) {
 
   if (!isVisible()) return;
-  ui_->button_test->setEnabled(true);
+  ui_->button_test->setEnabled(service_running());
 
   QMessageBox::warning(this, tr("Test failed!"), failure_reason);
 

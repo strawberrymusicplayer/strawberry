@@ -26,18 +26,20 @@
 #include <QString>
 
 #include "includes/shared_ptr.h"
-#include "settings/settingspage.h"
+#include "settings/streamingsettingspage.h"
 #include "credentialsmanager/credentialsreply.h"
 
 class QEvent;
-class JellyfinService;
+class StreamingService;
+class StreamingServices;
+class CredentialsManager;
 class Ui_JellyfinSettingsPage;
 
-class JellyfinSettingsPage : public SettingsPage {
+class JellyfinSettingsPage : public StreamingSettingsPage {
   Q_OBJECT
 
  public:
-  explicit JellyfinSettingsPage(SettingsDialog *dialog, const SharedPtr<JellyfinService> service, QWidget *parent = nullptr);
+  explicit JellyfinSettingsPage(SettingsDialog *dialog, const SharedPtr<StreamingServices> streaming_services, const SharedPtr<CredentialsManager> credentials_manager, QWidget *parent = nullptr);
   ~JellyfinSettingsPage() override;
 
   void Load() override;
@@ -53,16 +55,15 @@ class JellyfinSettingsPage : public SettingsPage {
 
  protected:
   bool eventFilter(QObject *object, QEvent *event) override;
-
- Q_SIGNALS:
-  void Test(const QUrl &url, const QString &username, const QString &password, const bool http2, const bool verify_certificate);
+  void ConnectService(StreamingService *service) override;
+  void ServiceChanged() override;
 
  private:
   static bool IsValidServerUrl(const QUrl &server_url);
   void ReadPassword();
   bool ConfirmServerUrl(const QUrl &server_url);
   Ui_JellyfinSettingsPage *ui_;
-  const SharedPtr<JellyfinService> service_;
+  const SharedPtr<CredentialsManager> credentials_manager_;
   bool test_pending_;
   CredentialsReplyPtr read_password_reply_;
   CredentialsReplyPtr save_password_reply_;

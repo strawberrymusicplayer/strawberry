@@ -123,6 +123,8 @@ SettingsDialog::SettingsDialog(const SharedPtr<Player> player,
                                const SharedPtr<LyricsProviders> lyrics_providers,
                                const SharedPtr<AudioScrobbler> scrobbler,
                                const SharedPtr<StreamingServices> streaming_services,
+                               const SharedPtr<NetworkAccessManager> network,
+                               const SharedPtr<CredentialsManager> credentials_manager,
                                const SharedPtr<Appearance> appearance,
 #ifdef HAVE_GLOBALSHORTCUTS
                                GlobalShortcutsManager *global_shortcuts_manager,
@@ -170,24 +172,26 @@ SettingsDialog::SettingsDialog(const SharedPtr<Player> player,
 
   QTreeWidgetItem *streaming = AddCategory(tr("Streaming"));
 
-  (void)streaming_services;
+  Q_UNUSED(streaming_services)
+  Q_UNUSED(network)
+  Q_UNUSED(credentials_manager)
 #ifdef HAVE_SUBSONIC
-  AddPage(Page::Subsonic, new SubsonicSettingsPage(this, streaming_services->Service<SubsonicService>(), this), streaming);
+  AddPage(Page::Subsonic, new SubsonicSettingsPage(this, streaming_services, credentials_manager, this), streaming);
 #endif
 #ifdef HAVE_TIDAL
-  AddPage(Page::Tidal, new TidalSettingsPage(this, streaming_services->Service<TidalService>(), this), streaming);
+  AddPage(Page::Tidal, new TidalSettingsPage(this, streaming_services, this), streaming);
 #endif
 #ifdef HAVE_SPOTIFY
-  AddPage(Page::Spotify, new SpotifySettingsPage(this, streaming_services->Service<SpotifyService>(), this), streaming);
+  AddPage(Page::Spotify, new SpotifySettingsPage(this, streaming_services, this), streaming);
 #endif
 #ifdef HAVE_QOBUZ
-  AddPage(Page::Qobuz, new QobuzSettingsPage(this, streaming_services->Service<QobuzService>(), this), streaming);
+  AddPage(Page::Qobuz, new QobuzSettingsPage(this, streaming_services, network, this), streaming);
 #endif
 #ifdef HAVE_PLEX
-  AddPage(Page::Plex, new PlexSettingsPage(this, streaming_services->Service<PlexService>(), this), streaming);
+  AddPage(Page::Plex, new PlexSettingsPage(this, streaming_services, this), streaming);
 #endif
 #ifdef HAVE_JELLYFIN
-  AddPage(Page::Jellyfin, new JellyfinSettingsPage(this, streaming_services->Service<JellyfinService>(), this), streaming);
+  AddPage(Page::Jellyfin, new JellyfinSettingsPage(this, streaming_services, credentials_manager, this), streaming);
 #endif
 
   AddPage(Page::Radio, new RadioSettingsPage(this, this), streaming);

@@ -127,6 +127,12 @@ PlexService::PlexService(const SharedPtr<TaskManager> task_manager,
 
 PlexService::~PlexService() {
 
+  AbortReplies();
+
+}
+
+void PlexService::AbortReplies() {
+
   while (!replies_.isEmpty()) {
     QNetworkReply *reply = replies_.takeFirst();
     QObject::disconnect(reply, nullptr, this, nullptr);
@@ -157,6 +163,11 @@ CollectionFilter *PlexService::songs_collection_filter_model() {
 }
 
 void PlexService::Exit() {
+
+  // The service can be kept by its songs in the playlists, the login and the server selection would save the token and server to the settings, which the service which replaces it uses.
+  timer_pin_poll_.stop();
+  CancelConnectionSelection();
+  AbortReplies();
 
   QObject::connect(&*collection_backend_, &CollectionBackend::ExitFinished, this, &PlexService::ExitFinished);
   collection_backend_->ExitAsync();

@@ -35,12 +35,13 @@
 #include "core/song.h"
 
 class StreamingService;
+class UrlHandlers;
 
 class StreamingServices : public QObject {
   Q_OBJECT
 
  public:
-  explicit StreamingServices(QObject *parent = nullptr);
+  explicit StreamingServices(const SharedPtr<UrlHandlers> url_handlers = SharedPtr<UrlHandlers>(), QObject *parent = nullptr);
   ~StreamingServices() override;
 
   SharedPtr<StreamingService> ServiceBySource(const Song::Source source) const;
@@ -50,20 +51,30 @@ class StreamingServices : public QObject {
     return std::static_pointer_cast<T>(ServiceBySource(T::kSource));
   }
 
+  QList<SharedPtr<StreamingService>> services() const { return services_.values(); }
+
   void AddService(SharedPtr<StreamingService> service);
-  void RemoveService(SharedPtr<StreamingService> service);
+  // Removes the service, it's released when it has exited, since its collection backends are in the database thread.
+  void RemoveService(const Song::Source source);
   void ReloadSettings();
   void Exit();
 
  Q_SIGNALS:
+  void ServiceAdded(SharedPtr<StreamingService> service);
+  // Emitted before the service exits, the service should not be used after this.
+  void ServiceRemoved(SharedPtr<StreamingService> service);
   void ExitFinished();
 
  private Q_SLOTS:
   void ExitReceived();
 
  private:
+  const SharedPtr<UrlHandlers> url_handlers_;
   QMap<Song::Source, SharedPtr<StreamingService>> services_;
+  // The services which were removed, they're kept until they have exited.
+  QMap<StreamingService*, SharedPtr<StreamingService>> removed_services_;
   QList<StreamingService*> wait_for_exit_;
+  bool exiting_;
 };
 
 #endif  // STREAMINGSERVICES_H

@@ -54,10 +54,9 @@ namespace {
 constexpr char kGstPluginWikiUrl[] = "https://wiki.strawberrymusicplayer.org/wiki/Installing_GStreamer_Spotify_plugin";
 }  // namespace
 
-SpotifySettingsPage::SpotifySettingsPage(SettingsDialog *dialog, const SharedPtr<SpotifyService> service, QWidget *parent)
-    : SettingsPage(dialog, parent),
-      ui_(new Ui::SpotifySettingsPage),
-      service_(service) {
+SpotifySettingsPage::SpotifySettingsPage(SettingsDialog *dialog, const SharedPtr<StreamingServices> streaming_services, QWidget *parent)
+    : StreamingSettingsPage(dialog, streaming_services, Song::Source::Spotify, parent),
+      ui_(new Ui::SpotifySettingsPage) {
 
   ui_->setupUi(this);
   setWindowIcon(IconLoader::Load(u"spotify"_s));
@@ -69,11 +68,6 @@ SpotifySettingsPage::SpotifySettingsPage(SettingsDialog *dialog, const SharedPtr
 
   QObject::connect(ui_->button_login, &QPushButton::clicked, this, &SpotifySettingsPage::LoginClicked);
   QObject::connect(ui_->login_state, &LoginStateWidget::LogoutClicked, this, &SpotifySettingsPage::LogoutClicked);
-
-  QObject::connect(this, &SpotifySettingsPage::Authorize, &*service_, &SpotifyService::Authenticate);
-
-  QObject::connect(&*service_, &StreamingService::LoginFailure, this, &SpotifySettingsPage::LoginFailure);
-  QObject::connect(&*service_, &StreamingService::LoginSuccess, this, &SpotifySettingsPage::LoginSuccess);
 
   dialog->installEventFilter(this);
 
@@ -110,13 +104,35 @@ SpotifySettingsPage::SpotifySettingsPage(SettingsDialog *dialog, const SharedPtr
     }
   }
 
+  InitStreamingService(QList<QWidget*>() << ui_->button_login << ui_->login_state);
+
 }
 
 SpotifySettingsPage::~SpotifySettingsPage() { delete ui_; }
 
+void SpotifySettingsPage::ConnectService(StreamingService *service) {
+
+  QObject::connect(service, &StreamingService::LoginFailure, this, &SpotifySettingsPage::LoginFailure);
+  QObject::connect(service, &StreamingService::LoginSuccess, this, &SpotifySettingsPage::LoginSuccess);
+
+}
+
+void SpotifySettingsPage::ServiceChanged() {
+
+  UpdateLoginState();
+
+}
+
+void SpotifySettingsPage::UpdateLoginState() {
+
+  const SharedPtr<SpotifyService> spotify_service = service<SpotifyService>();
+  ui_->login_state->SetLoggedIn(spotify_service && spotify_service->authenticated() ? LoginStateWidget::State::LoggedIn : LoginStateWidget::State::LoggedOut);
+
+}
+
 void SpotifySettingsPage::showEvent(QShowEvent *e) {
 
-  ui_->login_state->SetLoggedIn(service_->authenticated() ? LoginStateWidget::State::LoggedIn : LoginStateWidget::State::LoggedOut);
+  UpdateLoginState();
   SettingsPage::showEvent(e);
 
 }
@@ -127,7 +143,7 @@ void SpotifySettingsPage::Load() {
   s.beginGroup(kSettingsGroup);
   ui_->enable->setChecked(s.value(kEnabled, kDefaultEnabled).toBool());
 
-  if (service_->HasCompiledCredentials()) {
+  if (SpotifyService::HasCompiledCredentials()) {
     ui_->checkbox_use_custom_api_credentials->setVisible(true);
     const bool use_custom_api_credentials = s.value(kUseCustomApiCredentials, false).toBool();
     ui_->checkbox_use_custom_api_credentials->setChecked(use_custom_api_credentials);
@@ -157,7 +173,8 @@ void SpotifySettingsPage::Load() {
 
   s.endGroup();
 
-  if (service_->authenticated()) ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedIn);
+  const SharedPtr<SpotifyService> spotify_service = service<SpotifyService>();
+  if (spotify_service && spotify_service->authenticated()) ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedIn);
 
   Init(ui_->layout_spotifysettingspage->parentWidget());
 
@@ -170,6 +187,7 @@ void SpotifySettingsPage::Save() {
   Settings s;
   s.beginGroup(kSettingsGroup);
   s.setValue(kEnabled, ui_->enable->isChecked());
+  SpotifyService::SaveSessionApiCredentialsHash();
   s.setValue(kUseCustomApiCredentials, ui_->checkbox_use_custom_api_credentials->isChecked());
   s.setValue(kClientId, ui_->client_id->text());
   s.setValue(kClientSecret, ui_->client_secret->text());
@@ -187,7 +205,10 @@ void SpotifySettingsPage::Save() {
 
 void SpotifySettingsPage::LoginClicked() {
 
-  Q_EMIT Authorize();
+  const SharedPtr<SpotifyService> spotify_service = service<SpotifyService>();
+  if (!spotify_service) return;
+
+  spotify_service->Authenticate();
 
   ui_->button_login->setEnabled(false);
 
@@ -196,7 +217,7 @@ void SpotifySettingsPage::LoginClicked() {
 bool SpotifySettingsPage::eventFilter(QObject *object, QEvent *event) {
 
   if (object == dialog() && event->type() == QEvent::Enter) {
-    ui_->button_login->setEnabled(true);
+    ui_->button_login->setEnabled(service_running());
   }
 
   return SettingsPage::eventFilter(object, event);
@@ -205,8 +226,10 @@ bool SpotifySettingsPage::eventFilter(QObject *object, QEvent *event) {
 
 void SpotifySettingsPage::LogoutClicked() {
 
-  service_->ClearSession();
-  ui_->button_login->setEnabled(true);
+  if (const SharedPtr<SpotifyService> spotify_service = service<SpotifyService>()) {
+    spotify_service->ClearSession();
+  }
+  ui_->button_login->setEnabled(service_running());
   ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedOut);
 
 }
@@ -215,7 +238,7 @@ void SpotifySettingsPage::LoginSuccess() {
 
   if (!isVisible()) return;
   ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedIn);
-  ui_->button_login->setEnabled(true);
+  ui_->button_login->setEnabled(service_running());
 
 }
 
@@ -223,6 +246,6 @@ void SpotifySettingsPage::LoginFailure(const QString &failure_reason) {
 
   if (!isVisible()) return;
   QMessageBox::warning(this, tr("Authentication failed"), failure_reason);
-  ui_->button_login->setEnabled(true);
+  ui_->button_login->setEnabled(service_running());
 
 }

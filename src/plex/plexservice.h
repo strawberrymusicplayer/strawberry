@@ -137,6 +137,7 @@ class PlexService : public StreamingService {
   static bool HostLikelyReachableOnLan(const QString &host);
   void BeginConnectionSelection(const Server &server);
   void CancelConnectionSelection();
+  void AbortReplies();
   void TryNextConnectionCandidate();
   void HandleConnectionTestReply(QNetworkReply *reply, const QUrl &candidate_uri);
 

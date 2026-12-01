@@ -49,6 +49,8 @@ constexpr char kLoginTime[] = "login_time";
 constexpr char kUseCustomApiCredentials[] = "use_custom_api_credentials";
 constexpr char kClientId[] = "client_id";
 constexpr char kClientSecret[] = "client_secret";
+// A hash of the client ID and secret the session belongs to.
+constexpr char kSessionApiCredentialsHash[] = "session_api_credentials_hash";
 
 constexpr bool kDefaultEnabled = false;
 constexpr int kDefaultSearchDelay = 1500;

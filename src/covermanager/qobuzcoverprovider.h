@@ -31,12 +31,13 @@
 class QNetworkReply;
 class NetworkAccessManager;
 class QobuzService;
+class StreamingServices;
 
 class QobuzCoverProvider : public JsonCoverProvider {
   Q_OBJECT
 
  public:
-  explicit QobuzCoverProvider(const SharedPtr<QobuzService> service, SharedPtr<NetworkAccessManager> network, QObject *parent = nullptr);
+  explicit QobuzCoverProvider(const SharedPtr<StreamingServices> streaming_services, SharedPtr<NetworkAccessManager> network, QObject *parent = nullptr);
 
   virtual bool authenticated() const override;
 
@@ -50,9 +51,11 @@ class QobuzCoverProvider : public JsonCoverProvider {
  private:
   JsonObjectResult ParseJsonObject(QNetworkReply *reply);
   void Error(const QString &error, const QVariant &debug = QVariant()) override;
+  // The service is only created while it's enabled, so it's looked up each time it's used.
+  SharedPtr<QobuzService> service() const;
 
  private:
-  SharedPtr<QobuzService> service_;
+  const SharedPtr<StreamingServices> streaming_services_;
 };
 
 #endif  // QOBUZCOVERPROVIDER_H

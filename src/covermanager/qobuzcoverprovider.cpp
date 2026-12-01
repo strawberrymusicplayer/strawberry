@@ -39,6 +39,7 @@
 #include "core/networkaccessmanager.h"
 #include "core/logging.h"
 #include "core/song.h"
+#include "streaming/streamingservices.h"
 #include "qobuz/qobuzservice.h"
 #include "albumcoverfetcher.h"
 #include "jsoncoverprovider.h"
@@ -50,25 +51,35 @@ namespace {
 constexpr int kLimit = 10;
 }  // namespace
 
-QobuzCoverProvider::QobuzCoverProvider(const QobuzServicePtr service, SharedPtr<NetworkAccessManager> network, QObject *parent)
+QobuzCoverProvider::QobuzCoverProvider(const SharedPtr<StreamingServices> streaming_services, SharedPtr<NetworkAccessManager> network, QObject *parent)
     : JsonCoverProvider(u"Qobuz"_s, true, true, 2.0, true, true, network, parent),
-      service_(service) {}
+      streaming_services_(streaming_services) {}
+
+QobuzServicePtr QobuzCoverProvider::service() const {
+
+  return streaming_services_ ? streaming_services_->Service<QobuzService>() : QobuzServicePtr();
+
+}
 
 bool QobuzCoverProvider::authenticated() const {
 
-  return service_->authenticated();
+  const QobuzServicePtr qobuz_service = service();
+  return qobuz_service && qobuz_service->authenticated();
 
 }
 
 void QobuzCoverProvider::ClearSession() {
 
-  service_->ClearSession();
+  if (const QobuzServicePtr qobuz_service = service()) {
+    qobuz_service->ClearSession();
+  }
 
 }
 
 bool QobuzCoverProvider::StartSearch(const QString &artist, const QString &album, const QString &title, const int id) {
 
-  if (!service_->authenticated() || (artist.isEmpty() && album.isEmpty() && title.isEmpty())) return false;
+  const QobuzServicePtr qobuz_service = service();
+  if (!qobuz_service || !qobuz_service->authenticated() || (artist.isEmpty() && album.isEmpty() && title.isEmpty())) return false;
 
   QString resource;
   QString query = artist;
@@ -87,7 +98,7 @@ bool QobuzCoverProvider::StartSearch(const QString &artist, const QString &album
 
   ParamList params = ParamList() << Param(u"query"_s, query)
                                  << Param(u"limit"_s, QString::number(kLimit))
-                                 << Param(u"app_id"_s, service_->app_id());
+                                 << Param(u"app_id"_s, qobuz_service->app_id());
 
   std::sort(params.begin(), params.end());
 
@@ -102,8 +113,8 @@ bool QobuzCoverProvider::StartSearch(const QString &artist, const QString &album
   QNetworkRequest network_request(url);
   network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
   network_request.setHeader(QNetworkRequest::ContentTypeHeader, u"application/x-www-form-urlencoded"_s);
-  network_request.setRawHeader("X-App-Id", service_->app_id().toUtf8());
-  network_request.setRawHeader("X-User-Auth-Token", service_->user_auth_token().toUtf8());
+  network_request.setRawHeader("X-App-Id", qobuz_service->app_id().toUtf8());
+  network_request.setRawHeader("X-User-Auth-Token", qobuz_service->user_auth_token().toUtf8());
   QNetworkReply *reply = network_->get(network_request);
   replies_ << reply;
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, id]() { HandleSearchReply(reply, id); });
@@ -159,8 +170,12 @@ JsonBaseRequest::JsonObjectResult QobuzCoverProvider::ParseJsonObject(QNetworkRe
     }
   }
 
+  // Only clear the session the token was rejected for, the user can have logged in again since the request was sent, also with a service which was created again when Qobuz was enabled again.
   if (reply->error() == QNetworkReply::AuthenticationRequiredError) {
-    service_->ClearSession();
+    const QobuzServicePtr qobuz_service = service();
+    if (qobuz_service && reply->request().rawHeader("X-User-Auth-Token") == qobuz_service->user_auth_token().toUtf8()) {
+      qobuz_service->ClearSession();
+    }
   }
 
   return result;
