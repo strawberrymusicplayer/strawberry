@@ -61,7 +61,11 @@ class TranscodeDialog : public QDialog {
     QHash<QString, int> next_numbers;
   };
 
+  // The numbers added to a file path to make it unique are below this.
+  static constexpr int kMaxFilePathNumber = 1000000;
+
   // Returns the file path, or the file path with a number added when the file exists or the path is used by another output file, and adds the returned path to the used paths.
+  // Returns an empty string when all the numbers are used, then the file can't be transcoded without overwriting another file.
   static QString UniqueFilePath(const QString &filepath, UsedFilePaths &used_filepaths);
   // Returns a key which is the same for paths to the same file, also when they are written differently.
   static QString FilePathKey(const QString &filepath);
@@ -115,6 +119,8 @@ class TranscodeDialog : public QDialog {
   int queued_;
   int finished_success_;
   int finished_failed_;
+  // The files which weren't transcoded since no unique output file path was found, they are shown when all the jobs are complete.
+  QStringList files_without_output_filepath_;
 };
 
 #endif  // TRANSCODEDIALOG_H
