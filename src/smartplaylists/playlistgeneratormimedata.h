@@ -32,6 +32,9 @@ class PlaylistGeneratorMimeData : public MimeData {
  public:
   explicit PlaylistGeneratorMimeData(PlaylistGeneratorPtr generator, QObject *parent = nullptr);
 
+  // The format of smart playlists dragged from the smart playlists, the playlist accepts it to insert the smart playlist.
+  static constexpr char kMimeType[] = "application/x-strawberry-smart-playlist-generator";
+
   PlaylistGeneratorPtr generator_;
 };
 

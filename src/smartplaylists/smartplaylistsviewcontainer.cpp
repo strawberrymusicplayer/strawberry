@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2019, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -32,12 +32,18 @@
 
 #include "smartplaylistsviewcontainer.h"
 #include "smartplaylistsmodel.h"
+#include "smartplaylistssortfiltermodel.h"
 #include "smartplaylistsview.h"
 #include "smartplaylistwizard.h"
 
 #include "ui_smartplaylistsviewcontainer.h"
 
 using namespace Qt::Literals::StringLiterals;
+
+namespace {
+constexpr char kSettingsGroup[] = "SmartPlaylists";
+constexpr char kSortAlphabetically[] = "sort_alphabetically";
+}  // namespace
 
 SmartPlaylistsViewContainer::SmartPlaylistsViewContainer(const SharedPtr<Player> player,
                                                          const SharedPtr<PlaylistManager> playlist_manager,
@@ -62,6 +68,7 @@ SmartPlaylistsViewContainer::SmartPlaylistsViewContainer(const SharedPtr<Player>
       action_edit_smart_playlist_(nullptr),
       action_delete_smart_playlist_(nullptr),
       action_restore_defaults_(nullptr),
+      action_sort_alphabetically_(nullptr),
       action_append_to_playlist_(nullptr),
       action_replace_current_playlist_(nullptr),
       action_open_in_new_playlist_(nullptr),
@@ -71,12 +78,22 @@ SmartPlaylistsViewContainer::SmartPlaylistsViewContainer(const SharedPtr<Player>
   ui_->setupUi(this);
 
   model_ = new SmartPlaylistsModel(collection_backend, this);
-  ui_->view->setModel(model_);
-
+  // The smart playlists are added without notifying, so the model is initialized before the proxy uses it.
   model_->Init();
+
+  // The order of the smart playlists in the model is the order they are saved in, which is changed by dragging them, the proxy sorts them alphabetically instead when that's enabled.
+  proxy_ = new SmartPlaylistsSortFilterModel(this);
+  proxy_->setSourceModel(model_);
+  ui_->view->setModel(proxy_);
 
   action_new_smart_playlist_ = context_menu_->addAction(IconLoader::Load(u"document-new"_s), tr("New smart playlist..."), this, &SmartPlaylistsViewContainer::NewSmartPlaylist);
   action_restore_defaults_ = context_menu_->addAction(IconLoader::Load(u"view-refresh"_s), tr("Restore defaults"), this, &SmartPlaylistsViewContainer::RestoreDefaultsFromContext);
+
+  action_sort_alphabetically_ = new QAction(tr("Sort alphabetically"), this);
+  action_sort_alphabetically_->setCheckable(true);
+  QObject::connect(action_sort_alphabetically_, &QAction::toggled, this, &SmartPlaylistsViewContainer::SortAlphabeticallyToggled);
+  context_menu_->addSeparator();
+  context_menu_->addAction(action_sort_alphabetically_);
 
   action_append_to_playlist_ = context_menu_selected_->addAction(IconLoader::Load(u"media-playback-start"_s), tr("Append to current playlist"), this, &SmartPlaylistsViewContainer::AppendToPlaylist);
   action_replace_current_playlist_ = context_menu_selected_->addAction(IconLoader::Load(u"media-playback-start"_s), tr("Replace current playlist"), this, &SmartPlaylistsViewContainer::ReplaceCurrentPlaylist);
@@ -94,6 +111,8 @@ SmartPlaylistsViewContainer::SmartPlaylistsViewContainer(const SharedPtr<Player>
 
   context_menu_selected_->addSeparator();
   context_menu_selected_->addAction(action_restore_defaults_);
+  context_menu_selected_->addSeparator();
+  context_menu_selected_->addAction(action_sort_alphabetically_);
 
   ui_->new_->setDefaultAction(action_new_smart_playlist_);
   ui_->edit_->setIcon(IconLoader::Load(u"edit-rename"_s));
@@ -109,6 +128,13 @@ SmartPlaylistsViewContainer::SmartPlaylistsViewContainer(const SharedPtr<Player>
   QObject::connect(ui_->view, &SmartPlaylistsView::ShowSmartPlaylistContextMenu, this, &SmartPlaylistsViewContainer::ShowSmartPlaylistContextMenu);
 
   ReloadSettings();
+
+  Settings s;
+  s.beginGroup(kSettingsGroup);
+  const bool sort_alphabetically = s.value(kSortAlphabetically, false).toBool();
+  s.endGroup();
+  action_sort_alphabetically_->setChecked(sort_alphabetically);
+  SetSortAlphabetically(sort_alphabetically);
 
   ItemsSelectedChanged();
 
@@ -137,6 +163,27 @@ void SmartPlaylistsViewContainer::ReloadSettings() {
   ui_->delete_->setIconSize(QSize(iconsize, iconsize));
   ui_->edit_->setIconSize(QSize(iconsize, iconsize));
   ui_->restore_->setIconSize(QSize(iconsize, iconsize));
+
+}
+
+void SmartPlaylistsViewContainer::SetSortAlphabetically(const bool sort_alphabetically) {
+
+  // Sorting by column -1 shows the smart playlists in the order of the model again.
+  proxy_->sort(sort_alphabetically ? 0 : -1, Qt::AscendingOrder);
+
+  // The smart playlists can only be dragged to change the order when they're shown in that order.
+  ui_->view->setDragDropMode(sort_alphabetically ? QAbstractItemView::DragOnly : QAbstractItemView::DragDrop);
+
+}
+
+void SmartPlaylistsViewContainer::SortAlphabeticallyToggled(const bool sort_alphabetically) {
+
+  Settings s;
+  s.beginGroup(kSettingsGroup);
+  s.setValue(kSortAlphabetically, sort_alphabetically);
+  s.endGroup();
+
+  SetSortAlphabetically(sort_alphabetically);
 
 }
 
@@ -236,7 +283,9 @@ void SmartPlaylistsViewContainer::EditSmartPlaylist(const QModelIndex &idx) {
                                                         this);
   wizard->setAttribute(Qt::WA_DeleteOnClose);
 
-  const QPersistentModelIndex edit_index(idx);
+  // The model is changed with its own indexes, the index from the view is an index of the proxy.
+  const QModelIndex source_index = proxy_->mapToSource(idx);
+  const QPersistentModelIndex edit_index(source_index);
   QObject::connect(wizard, &SmartPlaylistWizard::accepted, this, [this, wizard, edit_index]() {
     if (!edit_index.isValid()) return;
     PlaylistGeneratorPtr generator = wizard->CreateGenerator();
@@ -245,7 +294,7 @@ void SmartPlaylistsViewContainer::EditSmartPlaylist(const QModelIndex &idx) {
   });
 
   wizard->show();
-  wizard->SetGenerator(model_->CreateGenerator(idx));
+  wizard->SetGenerator(model_->CreateGenerator(source_index));
 
 }
 
@@ -268,7 +317,7 @@ void SmartPlaylistsViewContainer::EditSmartPlaylistFromButton() {
 void SmartPlaylistsViewContainer::DeleteSmartPlaylist(const QModelIndex &idx) {
 
   if (!idx.isValid()) return;
-  model_->DeleteGenerator(idx);
+  model_->DeleteGenerator(proxy_->mapToSource(idx));
 
 }
 

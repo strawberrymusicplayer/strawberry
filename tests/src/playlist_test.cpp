@@ -37,6 +37,7 @@
 #include "playlist/songplaylistitem.h"
 #include "queue/queue.h"
 #include "smartplaylists/playlistgenerator.h"
+#include "smartplaylists/playlistgeneratormimedata.h"
 #include "tagreader/tagreaderclient.h"
 #include "tagreader/tagreaderreply.h"
 #include "tagreader/tagreaderresult.h"
@@ -2643,6 +2644,18 @@ TEST_F(PlaylistTest, CopyRowsFromAnotherPlaylistAfterReadingSource) {
   ASSERT_EQ(2, playlist_.rowCount(QModelIndex()));
   EXPECT_EQ(u"Two"_s, playlist_.data(playlist_.index(1, static_cast<int>(Playlist::Column::Title))));
   EXPECT_EQ(2, other_playlist.rowCount(QModelIndex()));
+
+}
+
+// Regression test: smart playlists have no URLs, so the view rejected them before the playlist got the drop, since the playlist didn't accept their format.
+TEST_F(PlaylistTest, SmartPlaylistDropIsAccepted) {
+
+  // The smart playlists model only sets the smart playlist format.
+  PlaylistGeneratorMimeData mimedata{PlaylistGeneratorPtr()};
+  mimedata.setData(QLatin1String(PlaylistGeneratorMimeData::kMimeType), QByteArray("0"));
+  ASSERT_FALSE(mimedata.hasUrls());
+
+  EXPECT_TRUE(playlist_.canDropMimeData(&mimedata, Qt::CopyAction, -1, 0, QModelIndex()));
 
 }
 
