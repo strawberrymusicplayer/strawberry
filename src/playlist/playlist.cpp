@@ -1063,7 +1063,8 @@ Qt::ItemFlags Playlist::flags(const QModelIndex &idx) const {
 
 QStringList Playlist::mimeTypes() const {
 
-  return QStringList() << u"text/uri-list"_s << QLatin1String(kRowsMimetype);
+  // Smart playlists have no URLs, they are only accepted by their own format.
+  return QStringList() << u"text/uri-list"_s << QLatin1String(kRowsMimetype) << QLatin1String(PlaylistGeneratorMimeData::kMimeType);
 
 }
 

@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This code was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -66,21 +66,28 @@ class SmartPlaylistsModel : public SimpleTreeModel<SmartPlaylistsItem> {
   void AddGenerator(PlaylistGeneratorPtr gen);
   void UpdateGenerator(const QModelIndex &idx, PlaylistGeneratorPtr gen);
   void DeleteGenerator(const QModelIndex &idx);
+  // Moves the smart playlist in source_row before the smart playlist in destination_row, or to the end when destination_row is the number of smart playlists.
+  bool MoveGenerator(const int source_row, const int destination_row);
   void RestoreDefaults();
+
+  Qt::ItemFlags flags(const QModelIndex &idx) const override;
+  QStringList mimeTypes() const override;
+  QMimeData *mimeData(const QModelIndexList &indexes) const override;
+  bool canDropMimeData(const QMimeData *data, const Qt::DropAction action, const int row, const int column, const QModelIndex &parent) const override;
+  bool dropMimeData(const QMimeData *data, const Qt::DropAction action, const int row, const int column, const QModelIndex &parent) override;
 
  private:
   QVariant data(const QModelIndex &idx, int role = Qt::DisplayRole) const override;
-  QStringList mimeTypes() const override;
-  QMimeData *mimeData(const QModelIndexList &indexes) const override;
 
  private:
   static const char *kSettingsGroup;
-  static const char *kSmartPlaylistsMimeType;
   static const int kSmartPlaylistsVersion;
 
   static void SaveGenerator(Settings *s, const int i, PlaylistGeneratorPtr generator);
   void ItemFromSmartPlaylist(const Settings &s, const bool notify);
   void WriteDefaultsToSettings(Settings *s, const int start_version, const int start_index);
+  // Writes all the smart playlists to the settings in the order of the model.
+  void SaveGenerators();
 
  private:
   SharedPtr<CollectionBackend> collection_backend_;

@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2019, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -37,6 +37,7 @@ class PlaylistManager;
 class CollectionBackend;
 class CurrentAlbumCoverLoader;
 class SmartPlaylistsModel;
+class SmartPlaylistsSortFilterModel;
 class SmartPlaylistsView;
 class Ui_SmartPlaylistsViewContainer;
 
@@ -93,6 +94,8 @@ class SmartPlaylistsViewContainer : public QWidget {
 
   void NewSmartPlaylistFinished();
 
+  void SortAlphabeticallyToggled(const bool sort_alphabetically);
+
  Q_SIGNALS:
   void AddToPlaylist(QMimeData *data);
 
@@ -107,7 +110,10 @@ class SmartPlaylistsViewContainer : public QWidget {
 #endif
   const SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader_;
 
+  void SetSortAlphabetically(const bool sort_alphabetically);
+
   SmartPlaylistsModel *model_;
+  SmartPlaylistsSortFilterModel *proxy_;
 
   QMenu *context_menu_;
   QMenu *context_menu_selected_;
@@ -115,6 +121,7 @@ class SmartPlaylistsViewContainer : public QWidget {
   QAction *action_edit_smart_playlist_;
   QAction *action_delete_smart_playlist_;
   QAction *action_restore_defaults_;
+  QAction *action_sort_alphabetically_;
   QAction *action_append_to_playlist_;
   QAction *action_replace_current_playlist_;
   QAction *action_open_in_new_playlist_;

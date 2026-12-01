@@ -755,6 +755,7 @@ set(SOURCES
   src/smartplaylists/smartplaylistsearchtermwidget.cpp
   src/smartplaylists/smartplaylistsearchtermwidgetoverlay.cpp
   src/smartplaylists/smartplaylistsmodel.cpp
+  src/smartplaylists/smartplaylistssortfiltermodel.cpp
   src/smartplaylists/smartplaylistsviewcontainer.cpp
   src/smartplaylists/smartplaylistsview.cpp
   src/smartplaylists/smartplaylistwizard.cpp
@@ -1075,6 +1076,7 @@ set(HEADERS
   src/smartplaylists/smartplaylistsearchtermwidget.h
   src/smartplaylists/smartplaylistsearchtermwidgetoverlay.h
   src/smartplaylists/smartplaylistsmodel.h
+  src/smartplaylists/smartplaylistssortfiltermodel.h
   src/smartplaylists/smartplaylistsviewcontainer.h
   src/smartplaylists/smartplaylistsview.h
   src/smartplaylists/smartplaylistwizard.h
