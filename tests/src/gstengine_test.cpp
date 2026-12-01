@@ -76,6 +76,10 @@ class GstEngineTest {
 
   static qsizetype FadingOutPipelines(const GstEngine &engine) { return engine.fadeout_pipelines_.count(); }
   static bool FadingOutToPause(const GstEngine &engine) { return engine.fadeout_pause_pipeline_ != nullptr; }
+  // Whether the pipeline is faded in when it's unpaused.
+  static bool HasFadedOutToPause(const GstEngine &engine) { return engine.has_faded_out_to_pause_; }
+  // Finishes the fade out to pause like when the fader finished.
+  static void FinishFadeoutPause(GstEngine &engine) { engine.FadeoutPauseFinished(); }
   static GstDiscoverer *Discoverer(const GstEngine &engine) { return engine.discoverer_; }
   // Sets the state like a state changed message does, the test file would finish playing before it could be paused.
   static void SetPipelinePlaying(GstEngine &engine) { engine.current_pipeline_->current_state_ = GST_STATE_PLAYING; }
@@ -688,6 +692,75 @@ TEST_F(GstEngineFadingTest, PauseDoesNotFadeOutPipelineWithoutFadingElement) {
   engine_->Pause();
 
   EXPECT_FALSE(GstEngineTest::FadingOutToPause(*engine_));
+
+}
+
+// Regression test: the pipeline of the next track was faded in from silence when it was unpaused after a pause without fading, since the previous track was faded out to pause.
+TEST_F(GstEngineFadingTest, LoadAfterFadeOutToPauseDoesNotFadeInNextTrack) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  ASSERT_TRUE(Load());
+  GstEngineTest::SetPipelinePlaying(*engine_);
+  engine_->Pause();
+  ASSERT_TRUE(GstEngineTest::FadingOutToPause(*engine_));
+  GstEngineTest::FinishFadeoutPause(*engine_);
+  ASSERT_TRUE(GstEngineTest::HasFadedOutToPause(*engine_));
+
+  ASSERT_TRUE(Load());
+
+  EXPECT_FALSE(GstEngineTest::HasFadedOutToPause(*engine_));
+
+}
+
+// Regression test: loading the next track while the previous one faded out to pause, starting playback stopped the fade out, which marked the next track as faded out.
+TEST_F(GstEngineFadingTest, LoadDuringFadeOutToPauseDoesNotFadeInNextTrack) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  ASSERT_TRUE(Load());
+  GstEngineTest::SetPipelinePlaying(*engine_);
+  engine_->Pause();
+  ASSERT_TRUE(GstEngineTest::FadingOutToPause(*engine_));
+
+  ASSERT_TRUE(Load());
+  EXPECT_FALSE(GstEngineTest::FadingOutToPause(*engine_));
+
+  ASSERT_TRUE(engine_->Play(false, 0));
+
+  EXPECT_FALSE(GstEngineTest::HasFadedOutToPause(*engine_));
+
+}
+
+// Regression test: after stopping a track while it faded out to pause, the next track was faded in from silence when it was unpaused.
+TEST_F(GstEngineFadingTest, StopAfterFadeOutToPauseDoesNotFadeInNextTrack) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  ASSERT_TRUE(Load());
+  GstEngineTest::SetPipelinePlaying(*engine_);
+  engine_->Pause();
+  ASSERT_TRUE(GstEngineTest::FadingOutToPause(*engine_));
+
+  // Stopping during the fade out to pause stops it.
+  engine_->Stop();
+
+  EXPECT_FALSE(GstEngineTest::FadingOutToPause(*engine_));
+  EXPECT_FALSE(GstEngineTest::HasFadedOutToPause(*engine_));
+
+}
+
+// The pipeline which was faded out to pause is faded in again when it's unpaused.
+TEST_F(GstEngineFadingTest, UnpauseAfterFadeOutToPauseFadesIn) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  ASSERT_TRUE(Load());
+  GstEngineTest::SetPipelinePlaying(*engine_);
+  engine_->Pause();
+  GstEngineTest::FinishFadeoutPause(*engine_);
+  ASSERT_TRUE(GstEngineTest::HasFadedOutToPause(*engine_));
+
+  GstEngineTest::SetPipelineState(*engine_, GST_STATE_PAUSED);
+  engine_->Unpause();
+
+  EXPECT_FALSE(GstEngineTest::HasFadedOutToPause(*engine_));
 
 }
 

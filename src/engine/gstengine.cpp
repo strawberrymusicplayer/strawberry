@@ -267,6 +267,13 @@ bool GstEngine::Load(const QUrl &media_url, const QUrl &stream_url, const Engine
   GstEnginePipelinePtr old_pipeline = current_pipeline_;
   current_pipeline_ = pipeline;
 
+  // A fade out to pause was for the previous pipeline, the new pipeline isn't faded out, so it's not faded in when it's unpaused.
+  // The fade out to pause is stopped here, otherwise starting playback stops it later, and that marks the new pipeline as faded out.
+  if (fadeout_pause_pipeline_) {
+    StopFadeoutPause();
+  }
+  has_faded_out_to_pause_ = false;
+
   if (old_pipeline) {
     if (crossfade && old_pipeline->fading_enabled() && !old_pipeline->exclusive_mode() && !AnyExclusivePipelineActive() && !fadeout_pipelines_.contains(old_pipeline->id())) {
       StartFadeout(old_pipeline);
@@ -388,6 +395,8 @@ void GstEngine::Stop(const bool stop_after) {
   if (fadeout_pause_pipeline_) {
     StopFadeoutPause();
   }
+  // The pipeline is removed, so the next pipeline isn't faded in when it's unpaused.
+  has_faded_out_to_pause_ = false;
 
   if (current_pipeline_) {
     if (fadeout_enabled_ && !stop_after && current_pipeline_->fading_enabled() && !AnyExclusivePipelineActive()) {
