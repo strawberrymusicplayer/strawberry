@@ -439,7 +439,7 @@ QString OSDBase::ReplaceMessage(const MessageType type, const QString &message, 
       switch (type) {
         case MessageType::Summary:{
           html_escaped = false;
-          newline = ""_L1;
+          newline = " "_L1;
           break;
         }
         case MessageType::Message:{
@@ -459,7 +459,7 @@ QString OSDBase::ReplaceMessage(const MessageType type, const QString &message, 
     case OSDSettings::Type::TrayPopup:
       qLog(Debug) << "New line not supported by this notification type.";
       html_escaped = false;
-      newline = ""_L1;
+      newline = " "_L1;
       break;
     case OSDSettings::Type::Disabled:  // When notifications are disabled, we force the PrettyOSD
     case OSDSettings::Type::Pretty:

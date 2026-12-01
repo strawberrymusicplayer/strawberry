@@ -17,6 +17,8 @@
  *
  */
 
+#include "config.h"
+
 #include <memory>
 
 #include "gtest_include.h"
@@ -236,5 +238,40 @@ TEST(OSDBaseTest, SummaryAndMessageEscapedWhenDisabled) {
   s.endGroup();
 
 }
+
+#if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
+
+// Records the native notification instead of showing it.
+class NativeOSD : public OSDBase {
+ public:
+  NativeOSD() : OSDBase(SharedPtr<SystemTrayIcon>()) {}
+
+  QString summary_;
+  QString message_;
+
+ private:
+  void ShowMessageNative(const QString &summary, const QString &message, const QString &icon, const QImage &image) override {
+    Q_UNUSED(icon)
+    Q_UNUSED(image)
+    summary_ = summary;
+    message_ = message;
+  }
+
+};
+
+// Regression test: the new line in the summary of the native notification was replaced with nothing, so the artist and title were shown as one word.
+TEST(OSDBaseTest, NewLineInNativeSummaryKeepsWordsApart) {
+
+  NativeOSD osd;
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  osd.ShowPreview(OSDSettings::Type::Native, u"%artist%%newline%%title%"_s, u"%album%%newline%%title%"_s, song);
+
+  EXPECT_EQ(u"Artist Title"_s, osd.summary_);
+  EXPECT_EQ(u"Album<br />Title"_s, osd.message_);
+
+}
+
+#endif
 
 }  // namespace
