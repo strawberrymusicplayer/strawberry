@@ -525,8 +525,10 @@ TEST_F(OrganizeAlbumCoverTest, SongCopiedToItselfIsNotChanged) {
 // The tests of case-insensitive filesystems run in a case-insensitive directory given by this environment variable.
 // OrganizeAlbumCoverTest.CaseInsensitiveFilesystem runs them on a case-insensitive tmpfs, mounted in a user and mount namespace, so it doesn't need root.
 constexpr char kCaseInsensitiveDirEnv[] = "STRAWBERRY_TEST_CASE_INSENSITIVE_DIR";
+#ifdef Q_OS_LINUX
 // Printed by the script which sets up the case-insensitive filesystem, before it runs the tests.
 constexpr char kCaseInsensitiveSetupMarker[] = "STRAWBERRY_TEST_CASE_INSENSITIVE_SETUP_COMPLETE";
+#endif
 
 class OrganizeAlbumCoverCaseInsensitiveTest : public OrganizeAlbumCoverTest {
  protected:
