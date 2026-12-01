@@ -27,19 +27,21 @@
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
-#include "settings/settingspage.h"
+#include "settings/streamingsettingspage.h"
 #include "plex/plexservice.h"
 
 class QEvent;
 class QShowEvent;
 class SettingsDialog;
+class StreamingService;
+class StreamingServices;
 class Ui_PlexSettingsPage;
 
-class PlexSettingsPage : public SettingsPage {
+class PlexSettingsPage : public StreamingSettingsPage {
   Q_OBJECT
 
  public:
-  explicit PlexSettingsPage(SettingsDialog *dialog, const SharedPtr<PlexService> service, QWidget *parent = nullptr);
+  explicit PlexSettingsPage(SettingsDialog *dialog, const SharedPtr<StreamingServices> streaming_services, QWidget *parent = nullptr);
   ~PlexSettingsPage() override;
 
   void Load() override;
@@ -49,8 +51,11 @@ class PlexSettingsPage : public SettingsPage {
 
  protected:
   void showEvent(QShowEvent *e) override;
+  void ConnectService(StreamingService *service) override;
+  void ServiceChanged() override;
 
  private Q_SLOTS:
+  void DeleteSongsClicked();
   void LoginClicked();
   void LogoutClicked();
   void LoginSuccess();
@@ -62,13 +67,14 @@ class PlexSettingsPage : public SettingsPage {
   void TestFailure(const QString &failure_reason);
 
  private:
+  void UpdateLoginState();
+  void UpdateButtons();
   QString MachineIdentifierFromUi() const;
   QUrl ServerUrlFromUi() const;
   QString ServerTokenForMachineIdentifier(const QString &machine_identifier) const;
   QString ServerTokenForUrl(const QUrl &url) const;
 
   Ui_PlexSettingsPage *ui_;
-  const SharedPtr<PlexService> service_;
   PlexService::ServerList servers_;
   bool login_pending_;
   bool test_pending_;

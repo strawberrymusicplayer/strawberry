@@ -35,6 +35,7 @@
 #include "core/networkaccessmanager.h"
 #include "core/logging.h"
 #include "core/song.h"
+#include "streaming/streamingservices.h"
 #include "tidal/tidalservice.h"
 #include "albumcoverfetcher.h"
 #include "jsoncoverprovider.h"
@@ -46,13 +47,20 @@ namespace {
 constexpr int kLimit = 10;
 }  // namespace
 
-TidalCoverProvider::TidalCoverProvider(const TidalServicePtr service, const SharedPtr<NetworkAccessManager> network, QObject *parent)
+TidalCoverProvider::TidalCoverProvider(const SharedPtr<StreamingServices> streaming_services, const SharedPtr<NetworkAccessManager> network, QObject *parent)
     : JsonCoverProvider(u"Tidal"_s, true, true, 2.5, true, true, network, parent),
-      service_(service) {}
+      streaming_services_(streaming_services) {}
+
+TidalServicePtr TidalCoverProvider::service() const {
+
+  return streaming_services_ ? streaming_services_->Service<TidalService>() : TidalServicePtr();
+
+}
 
 bool TidalCoverProvider::authenticated() const {
 
-  return service_->authenticated();
+  const TidalServicePtr tidal_service = service();
+  return tidal_service && tidal_service->authenticated();
 
 }
 
@@ -64,19 +72,23 @@ bool TidalCoverProvider::use_authorization_header() const {
 
 QByteArray TidalCoverProvider::authorization_header() const {
 
-  return service_->authorization_header();
+  const TidalServicePtr tidal_service = service();
+  return tidal_service ? tidal_service->authorization_header() : QByteArray();
 
 }
 
 void TidalCoverProvider::ClearSession() {
 
-  service_->ClearSession();
+  if (const TidalServicePtr tidal_service = service()) {
+    tidal_service->ClearSession();
+  }
 
 }
 
 bool TidalCoverProvider::StartSearch(const QString &artist, const QString &album, const QString &title, const int id) {
 
-  if (!service_ || !service_->authenticated()) return false;
+  const TidalServicePtr tidal_service = service();
+  if (!tidal_service || !tidal_service->authenticated()) return false;
 
   if (artist.isEmpty() && album.isEmpty() && title.isEmpty()) return false;
 
@@ -97,7 +109,7 @@ bool TidalCoverProvider::StartSearch(const QString &artist, const QString &album
 
   const ParamList params = ParamList() << Param(u"query"_s, query)
                                        << Param(u"limit"_s, QString::number(kLimit))
-                                       << Param(u"countryCode"_s, service_->country_code());
+                                       << Param(u"countryCode"_s, tidal_service->country_code());
 
   QNetworkReply *reply = CreateGetRequest(QUrl(QLatin1String(TidalService::kApiUrl) + QLatin1Char('/') + resource), params);
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, id]() { HandleSearchReply(reply, id); });
@@ -158,7 +170,9 @@ JsonBaseRequest::JsonObjectResult TidalCoverProvider::ParseJsonObject(QNetworkRe
   // Refresh the access token instead of clearing the session, which would lose the refresh token too.
   // This includes the 401 with sub status 6001, the session is cleared if the refresh token is no longer valid either.
   if (reply->error() == QNetworkReply::AuthenticationRequiredError) {
-    service_->AccessTokenRejected(reply->request().rawHeader("Authorization"));
+    if (const TidalServicePtr tidal_service = service()) {
+      tidal_service->AccessTokenRejected(reply->request().rawHeader("Authorization"));
+    }
   }
 
   return result;

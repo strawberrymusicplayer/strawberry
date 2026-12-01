@@ -35,6 +35,7 @@
 #include "constants/timeconstants.h"
 #include "constants/subsonicsettings.h"
 #include "subsonic/subsonicservice.h"
+#include "streaming/streamingservices.h"
 
 #include "scrobblersettingsservice.h"
 #include "scrobblerservice.h"
@@ -44,9 +45,9 @@ namespace {
 constexpr char kName[] = "Subsonic";
 }
 
-SubsonicScrobbler::SubsonicScrobbler(const SharedPtr<ScrobblerSettingsService> settings, const SharedPtr<NetworkAccessManager> network, const SharedPtr<SubsonicService> service, QObject *parent)
+SubsonicScrobbler::SubsonicScrobbler(const SharedPtr<ScrobblerSettingsService> settings, const SharedPtr<NetworkAccessManager> network, const SharedPtr<StreamingServices> streaming_services, QObject *parent)
     : ScrobblerService(QLatin1String(kName), network, settings, parent),
-      service_(service),
+      streaming_services_(streaming_services),
       enabled_(false),
       submitted_(false),
       scrobbled_(false) {
@@ -69,7 +70,8 @@ void SubsonicScrobbler::ReloadSettings() {
 
 SubsonicServicePtr SubsonicScrobbler::service() const {
 
-  return service_;
+  // The service is only created while it's enabled, so it's looked up each time it's used.
+  return streaming_services_ ? streaming_services_->Service<SubsonicService>() : SubsonicServicePtr();
 
 }
 
@@ -161,10 +163,11 @@ void SubsonicScrobbler::SendScrobbles() {
 
 void SubsonicScrobbler::SendScrobble(const QString &song_id, const QDateTime &time) {
 
-  // The service is set when the scrobbler is created, the scrobbles can't be sent later without it either.
-  if (!service()) return;
+  // The scrobbles can't be sent while Subsonic is disabled.
+  const SubsonicServicePtr subsonic_service = service();
+  if (!subsonic_service) return;
 
-  service()->Scrobble(song_id, true, time);
+  subsonic_service->Scrobble(song_id, true, time);
 
 }
 

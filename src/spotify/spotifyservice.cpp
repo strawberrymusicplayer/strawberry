@@ -26,6 +26,7 @@
 #include <QString>
 #include <QUrl>
 #include <QTimer>
+#include <QCryptographicHash>
 
 #include "includes/shared_ptr.h"
 #include "constants/spotifysettings.h"
@@ -76,6 +77,39 @@ QString CompiledClientSecret() {
 }
 
 }  // namespace
+
+namespace {
+
+// The API credentials in the settings, or the compiled credentials, the settings must be in the Spotify group.
+void ApiCredentialsFromSettings(const Settings &s, QString &client_id, QString &client_secret) {
+
+  const bool use_custom_api_credentials = !SpotifyService::HasCompiledCredentials() || s.value(SpotifySettings::kUseCustomApiCredentials, false).toBool();
+  client_id = use_custom_api_credentials ? s.value(SpotifySettings::kClientId).toString() : CompiledClientId();
+  client_secret = use_custom_api_credentials ? s.value(SpotifySettings::kClientSecret).toString() : CompiledClientSecret();
+
+}
+
+QString ApiCredentialsHash(const QString &client_id, const QString &client_secret) {
+
+  return QString::fromLatin1(QCryptographicHash::hash(QByteArray(client_id.toUtf8() + '\n' + client_secret.toUtf8()), QCryptographicHash::Sha256).toHex());
+
+}
+
+}  // namespace
+
+void SpotifyService::SaveSessionApiCredentialsHash() {
+
+  Settings s;
+  s.beginGroup(SpotifySettings::kSettingsGroup);
+  if (!s.contains(SpotifySettings::kSessionApiCredentialsHash)) {
+    QString client_id;
+    QString client_secret;
+    ApiCredentialsFromSettings(s, client_id, client_secret);
+    s.setValue(SpotifySettings::kSessionApiCredentialsHash, ApiCredentialsHash(client_id, client_secret));
+  }
+  s.endGroup();
+
+}
 
 bool SpotifyService::HasCompiledCredentials() {
 #if defined(SPOTIFY_CLIENT_ID) && defined(SPOTIFY_CLIENT_SECRET)
@@ -219,6 +253,14 @@ CollectionFilter *SpotifyService::songs_collection_filter_model() {
 
 void SpotifyService::Exit() {
 
+  // The login and token requests would save the session to the settings, which a new service for the same settings uses.
+  oauth_->Stop();
+
+  // Changing the favorites can still finish, the collection backends are not used anymore.
+  QObject::disconnect(favorite_request_, nullptr, &*artists_collection_backend_, nullptr);
+  QObject::disconnect(favorite_request_, nullptr, &*albums_collection_backend_, nullptr);
+  QObject::disconnect(favorite_request_, nullptr, &*songs_collection_backend_, nullptr);
+
   wait_for_exit_ << &*artists_collection_backend_ << &*albums_collection_backend_ << &*songs_collection_backend_;
 
   QObject::connect(&*artists_collection_backend_, &CollectionBackend::ExitFinished, this, &SpotifyService::ExitReceived);
@@ -260,10 +302,14 @@ void SpotifyService::ReloadSettings() {
 
   enabled_ = s.value(SpotifySettings::kEnabled, SpotifySettings::kDefaultEnabled).toBool();
 
-  const bool use_custom_api_credentials = !HasCompiledCredentials() || s.value(SpotifySettings::kUseCustomApiCredentials, false).toBool();
-  const QString client_id = use_custom_api_credentials ? s.value(SpotifySettings::kClientId).toString() : CompiledClientId();
-  const QString client_secret = use_custom_api_credentials ? s.value(SpotifySettings::kClientSecret).toString() : CompiledClientSecret();
-  const bool api_credentials_changed = api_credentials_initialized_ && (client_id != client_id_ || client_secret != client_secret_);
+  QString client_id;
+  QString client_secret;
+  ApiCredentialsFromSettings(s, client_id, client_secret);
+  // The API credentials the session belongs to are also kept in the settings as a hash, since they can be changed while Spotify is disabled, and the service is created again when it's enabled.
+  const QString api_credentials_hash = ApiCredentialsHash(client_id, client_secret);
+  const QString session_api_credentials_hash = s.value(SpotifySettings::kSessionApiCredentialsHash).toString();
+  const bool api_credentials_changed = (api_credentials_initialized_ && (client_id != client_id_ || client_secret != client_secret_)) || (!session_api_credentials_hash.isEmpty() && session_api_credentials_hash != api_credentials_hash);
+  s.setValue(SpotifySettings::kSessionApiCredentialsHash, api_credentials_hash);
   client_id_ = client_id;
   client_secret_ = client_secret;
   oauth_->set_client_id(client_id_);
@@ -285,6 +331,9 @@ void SpotifyService::ReloadSettings() {
   s.endGroup();
 
   timer_search_delay_->setInterval(static_cast<int>(search_delay));
+
+  // The engine reads the access token from the settings before the service is created or reloads the settings, and the session can be cleared above.
+  Q_EMIT UpdateSpotifyAccessToken(oauth_->access_token());
 
 }
 
@@ -529,7 +578,17 @@ void SpotifyService::StartSearch() {
 
 }
 
-void SpotifyService::CancelSearch() {}
+void SpotifyService::CancelSearch() {
+
+  timer_search_delay_->stop();
+
+  if (search_request_) {
+    QObject::disconnect(&*search_request_, nullptr, this, nullptr);
+    QObject::disconnect(this, nullptr, &*search_request_, nullptr);
+    search_request_.reset();
+  }
+
+}
 
 void SpotifyService::SendSearch() {
 

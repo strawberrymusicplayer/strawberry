@@ -81,6 +81,7 @@
 #  include "scrobbler/jellyfinscrobbler.h"
 #endif
 
+#include "streaming/streamingservice.h"
 #include "streaming/streamingservices.h"
 
 #ifdef HAVE_SUBSONIC
@@ -166,13 +167,13 @@ class ApplicationImpl {
           cover_providers->AddProvider(new DeezerCoverProvider(app->network()));
           cover_providers->AddProvider(new OpenTidalCoverProvider(app->network()));
 #ifdef HAVE_TIDAL
-          cover_providers->AddProvider(new TidalCoverProvider(app->streaming_services()->Service<TidalService>(), app->network()));
+          cover_providers->AddProvider(new TidalCoverProvider(app->streaming_services(), app->network()));
 #endif
 #ifdef HAVE_SPOTIFY
-          cover_providers->AddProvider(new SpotifyCoverProvider(app->streaming_services()->Service<SpotifyService>(), app->network()));
+          cover_providers->AddProvider(new SpotifyCoverProvider(app->streaming_services(), app->network()));
 #endif
 #ifdef HAVE_QOBUZ
-          cover_providers->AddProvider(new QobuzCoverProvider(app->streaming_services()->Service<QobuzService>(), app->network()));
+          cover_providers->AddProvider(new QobuzCoverProvider(app->streaming_services(), app->network()));
 #endif
           cover_providers->ReloadSettings();
           return cover_providers;
@@ -196,28 +197,7 @@ class ApplicationImpl {
           lyrics_providers->ReloadSettings();
           return lyrics_providers;
         }),
-        streaming_services_([app]() {
-          StreamingServices *streaming_services = new StreamingServices();
-#ifdef HAVE_SUBSONIC
-          streaming_services->AddService(make_shared<SubsonicService>(app->task_manager(), app->database(), app->network(), app->credentials_manager(), app->url_handlers(), app->albumcover_loader()));
-#endif
-#ifdef HAVE_TIDAL
-          streaming_services->AddService(make_shared<TidalService>(app->task_manager(), app->database(), app->network(), app->url_handlers(), app->albumcover_loader()));
-#endif
-#ifdef HAVE_SPOTIFY
-          streaming_services->AddService(make_shared<SpotifyService>(app->task_manager(), app->database(), app->network(), app->albumcover_loader()));
-#endif
-#ifdef HAVE_QOBUZ
-          streaming_services->AddService(make_shared<QobuzService>(app->task_manager(), app->database(), app->network(), app->url_handlers(), app->albumcover_loader()));
-#endif
-#ifdef HAVE_PLEX
-          streaming_services->AddService(make_shared<PlexService>(app->task_manager(), app->database(), app->network(), app->url_handlers(), app->albumcover_loader()));
-#endif
-#ifdef HAVE_JELLYFIN
-          streaming_services->AddService(make_shared<JellyfinService>(app->task_manager(), app->database(), app->network(), app->credentials_manager(), app->url_handlers(), app->albumcover_loader()));
-#endif
-          return streaming_services;
-        }),
+        streaming_services_([app]() { return new StreamingServices(app->url_handlers()); }),
         radio_services_([app]() { return new RadioServices(app->task_manager(), app->network(), app->database(), app->albumcover_loader()); }),
 #ifdef HAVE_MOODBAR
         moodbar_loader_([app]() { return new MoodbarLoader(app); }),
@@ -232,10 +212,10 @@ class ApplicationImpl {
           scrobbler->AddService(make_shared<LastFMScrobbler>(scrobbler->settings(), app->network()));
           scrobbler->AddService(make_shared<ListenBrainzScrobbler>(scrobbler->settings(), app->network()));
 #ifdef HAVE_SUBSONIC
-          scrobbler->AddService(make_shared<SubsonicScrobbler>(scrobbler->settings(), app->network(), app->streaming_services()->Service<SubsonicService>(), app));
+          scrobbler->AddService(make_shared<SubsonicScrobbler>(scrobbler->settings(), app->network(), app->streaming_services(), app));
 #endif
 #ifdef HAVE_JELLYFIN
-          scrobbler->AddService(make_shared<JellyfinScrobbler>(scrobbler->settings(), app->network(), app->streaming_services()->Service<JellyfinService>(), app->player(), app->playlist_manager(), app));
+          scrobbler->AddService(make_shared<JellyfinScrobbler>(scrobbler->settings(), app->network(), app->streaming_services(), app->player(), app->playlist_manager(), app));
 #endif
           return scrobbler;
         })
@@ -437,3 +417,38 @@ SharedPtr<WaveformController> Application::waveform_controller() const { return 
 SharedPtr<WaveformLoader> Application::waveform_loader() const { return p_->waveform_loader_.ptr(); }
 #endif
 SharedPtr<AudioScrobbler> Application::scrobbler() const { return p_->scrobbler_.ptr(); }
+
+StreamingServicePtr Application::CreateStreamingService(const Song::Source source) const {
+
+  switch (source) {
+#ifdef HAVE_SUBSONIC
+    case Song::Source::Subsonic:
+      return make_shared<SubsonicService>(task_manager(), database(), network(), credentials_manager(), url_handlers(), albumcover_loader());
+#endif
+#ifdef HAVE_TIDAL
+    case Song::Source::Tidal:
+      return make_shared<TidalService>(task_manager(), database(), network(), url_handlers(), albumcover_loader());
+#endif
+#ifdef HAVE_SPOTIFY
+    case Song::Source::Spotify:
+      return make_shared<SpotifyService>(task_manager(), database(), network(), albumcover_loader());
+#endif
+#ifdef HAVE_QOBUZ
+    case Song::Source::Qobuz:
+      return make_shared<QobuzService>(task_manager(), database(), network(), url_handlers(), albumcover_loader());
+#endif
+#ifdef HAVE_PLEX
+    case Song::Source::Plex:
+      return make_shared<PlexService>(task_manager(), database(), network(), url_handlers(), albumcover_loader());
+#endif
+#ifdef HAVE_JELLYFIN
+    case Song::Source::Jellyfin:
+      return make_shared<JellyfinService>(task_manager(), database(), network(), credentials_manager(), url_handlers(), albumcover_loader());
+#endif
+    default:
+      break;
+  }
+
+  return StreamingServicePtr();
+
+}

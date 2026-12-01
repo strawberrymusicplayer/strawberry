@@ -44,10 +44,10 @@
 using namespace Qt::Literals::StringLiterals;
 using namespace QobuzSettings;
 
-QobuzSettingsPage::QobuzSettingsPage(SettingsDialog *dialog, const SharedPtr<QobuzService> service, QWidget *parent)
-    : SettingsPage(dialog, parent),
+QobuzSettingsPage::QobuzSettingsPage(SettingsDialog *dialog, const SharedPtr<StreamingServices> streaming_services, const SharedPtr<NetworkAccessManager> network, QWidget *parent)
+    : StreamingSettingsPage(dialog, streaming_services, Song::Source::Qobuz, parent),
       ui_(new Ui::QobuzSettingsPage),
-      service_(service),
+      network_(network),
       api_credential_fetcher_(nullptr) {
 
   ui_->setupUi(this);
@@ -57,9 +57,6 @@ QobuzSettingsPage::QobuzSettingsPage(SettingsDialog *dialog, const SharedPtr<Qob
   QObject::connect(ui_->login_state, &LoginStateWidget::LogoutClicked, this, &QobuzSettingsPage::LogoutClicked);
   QObject::connect(ui_->button_fetch_api_credentials, &QPushButton::clicked, this, &QobuzSettingsPage::FetchApiCredentialsClicked);
 
-  QObject::connect(&*service_, &StreamingService::LoginFailure, this, &QobuzSettingsPage::LoginFailure);
-  QObject::connect(&*service_, &StreamingService::LoginSuccess, this, &QobuzSettingsPage::LoginSuccess);
-
   dialog->installEventFilter(this);
 
   ui_->format->addItem(u"MP3 320"_s, 5);
@@ -67,13 +64,35 @@ QobuzSettingsPage::QobuzSettingsPage(SettingsDialog *dialog, const SharedPtr<Qob
   ui_->format->addItem(u"FLAC Hi-Res <= 96kHz"_s, 7);
   ui_->format->addItem(u"FLAC Hi-Res > 96kHz"_s, 27);
 
+  InitStreamingService(QList<QWidget*>() << ui_->button_login << ui_->login_state);
+
 }
 
 QobuzSettingsPage::~QobuzSettingsPage() { delete ui_; }
 
+void QobuzSettingsPage::ConnectService(StreamingService *service) {
+
+  QObject::connect(service, &StreamingService::LoginFailure, this, &QobuzSettingsPage::LoginFailure);
+  QObject::connect(service, &StreamingService::LoginSuccess, this, &QobuzSettingsPage::LoginSuccess);
+
+}
+
+void QobuzSettingsPage::ServiceChanged() {
+
+  UpdateLoginState();
+
+}
+
+void QobuzSettingsPage::UpdateLoginState() {
+
+  const SharedPtr<QobuzService> qobuz_service = service<QobuzService>();
+  ui_->login_state->SetLoggedIn(qobuz_service && qobuz_service->authenticated() ? LoginStateWidget::State::LoggedIn : LoginStateWidget::State::LoggedOut);
+
+}
+
 void QobuzSettingsPage::showEvent(QShowEvent *e) {
 
-  ui_->login_state->SetLoggedIn(service_->authenticated() ? LoginStateWidget::State::LoggedIn : LoginStateWidget::State::LoggedOut);
+  UpdateLoginState();
   SettingsPage::showEvent(e);
 
 }
@@ -101,7 +120,8 @@ void QobuzSettingsPage::Load() {
 
   s.endGroup();
 
-  if (service_->authenticated()) ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedIn);
+  const SharedPtr<QobuzService> qobuz_service = service<QobuzService>();
+  if (qobuz_service && qobuz_service->authenticated()) ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedIn);
 
   Init(ui_->layout_qobuzsettingspage->parentWidget());
 
@@ -146,7 +166,10 @@ void QobuzSettingsPage::LoginClicked() {
     return;
   }
 
-  service_->Authenticate(ui_->app_id->text(), ui_->app_secret->text(), ui_->private_key->text());
+  const SharedPtr<QobuzService> qobuz_service = service<QobuzService>();
+  if (!qobuz_service) return;
+
+  qobuz_service->Authenticate(ui_->app_id->text(), ui_->app_secret->text(), ui_->private_key->text());
   ui_->button_login->setEnabled(false);
 
 }
@@ -154,7 +177,7 @@ void QobuzSettingsPage::LoginClicked() {
 bool QobuzSettingsPage::eventFilter(QObject *object, QEvent *event) {
 
   if (object == dialog() && event->type() == QEvent::Enter) {
-    ui_->button_login->setEnabled(true);
+    ui_->button_login->setEnabled(service_running());
   }
 
   return SettingsPage::eventFilter(object, event);
@@ -163,9 +186,11 @@ bool QobuzSettingsPage::eventFilter(QObject *object, QEvent *event) {
 
 void QobuzSettingsPage::LogoutClicked() {
 
-  service_->ClearSession();
+  if (const SharedPtr<QobuzService> qobuz_service = service<QobuzService>()) {
+    qobuz_service->ClearSession();
+  }
   ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedOut);
-  ui_->button_login->setEnabled(true);
+  ui_->button_login->setEnabled(service_running());
 
 }
 
@@ -173,7 +198,7 @@ void QobuzSettingsPage::LoginSuccess() {
 
   if (!isVisible()) return;
   ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedIn);
-  ui_->button_login->setEnabled(true);
+  ui_->button_login->setEnabled(service_running());
 
 }
 
@@ -181,7 +206,7 @@ void QobuzSettingsPage::LoginFailure(const QString &failure_reason) {
 
   if (!isVisible()) return;
   QMessageBox::warning(this, tr("Authentication failed"), failure_reason);
-  ui_->button_login->setEnabled(true);
+  ui_->button_login->setEnabled(service_running());
 
 }
 
@@ -191,7 +216,7 @@ void QobuzSettingsPage::FetchApiCredentialsClicked() {
   ui_->button_fetch_api_credentials->setText(tr("Fetching..."));
 
   if (!api_credential_fetcher_) {
-    api_credential_fetcher_ = new QobuzApiCredentialFetcher(service_->network(), this);
+    api_credential_fetcher_ = new QobuzApiCredentialFetcher(network_, this);
     QObject::connect(api_credential_fetcher_, &QobuzApiCredentialFetcher::ApiCredentialsFetched, this, &QobuzSettingsPage::ApiCredentialsFetched);
     QObject::connect(api_credential_fetcher_, &QobuzApiCredentialFetcher::ApiCredentialsFetchError, this, &QobuzSettingsPage::ApiCredentialsFetchError);
   }

@@ -255,6 +255,23 @@ bool FancyTabWidget::DisableTab(QWidget *widget_view) {
 
 }
 
+bool FancyTabWidget::RemoveTab(QWidget *widget_view) {
+
+  if (!tabs_.contains(widget_view)) return false;
+  FancyTabData *tab = tabs_.take(widget_view);
+
+  const int idx = QTabWidget::indexOf(tab->page());
+  if (idx >= 0) removeTab(idx);
+
+  // The page owns the widget, so it's taken out of it before the page is deleted.
+  widget_view->setParent(nullptr);
+  delete tab->page();
+  delete tab;
+
+  return true;
+
+}
+
 void FancyTabWidget::AddSpacer() {
 
   QWidget *spacer = new QWidget(this);

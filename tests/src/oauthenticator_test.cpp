@@ -1,0 +1,228 @@
+/*
+ * Strawberry Music Player
+ * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ *
+ * Strawberry is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Strawberry is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Strawberry.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#include "config.h"
+
+#include "gtest_include.h"
+
+#include <memory>
+
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QByteArray>
+#include <QString>
+#include <QUrl>
+#include <QHostAddress>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QSignalSpy>
+#include <QUrlQuery>
+#include <QDesktopServices>
+
+#include "includes/shared_ptr.h"
+#include "core/settings.h"
+#include "core/networkaccessmanager.h"
+#include "core/oauthenticator.h"
+#include "test_utils.h"
+
+using std::make_shared;
+using namespace Qt::Literals::StringLiterals;
+
+namespace {
+
+constexpr char kSettingsGroup[] = "OAuthenticatorTest";
+
+// A token server which answers the token request when the test tells it to.
+class TokenServer {
+ public:
+  TokenServer() : socket_(nullptr) {}
+
+  bool Listen() { return server_.listen(QHostAddress::LocalHost); }
+  QUrl url() const { return QUrl(u"http://127.0.0.1:%1/token"_s.arg(server_.serverPort())); }
+
+  bool WaitForRequest(const qint64 timeout = 5000) {
+
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < timeout) {
+      // A new request can be sent on a new connection, the connection is a child of the server.
+      if (server_.hasPendingConnections()) {
+        socket_ = server_.nextPendingConnection();
+      }
+      // The request is read, so it's not seen again by the next call.
+      if (socket_ && socket_->bytesAvailable() > 0) {
+        socket_->readAll();
+        return true;
+      }
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    }
+    return false;
+
+  }
+
+  void Reply() {
+
+    if (!socket_ || socket_->state() != QAbstractSocket::ConnectedState) return;
+    const QByteArray body = R"({"token_type":"Bearer","access_token":"access_token","refresh_token":"refresh_token","expires_in":3600})";
+    socket_->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+    socket_->flush();
+
+  }
+
+ private:
+  QTcpServer server_;
+  QTcpSocket *socket_;
+};
+
+class OAuthenticatorTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+
+    Settings s;
+    s.remove(QLatin1String(kSettingsGroup));
+
+    ASSERT_TRUE(token_server_.Listen());
+
+    oauth_ = std::make_unique<OAuthenticator>(make_shared<NetworkAccessManager>());
+    oauth_->set_settings_group(QLatin1String(kSettingsGroup));
+    oauth_->set_type(OAuthenticator::Type::Client_Credentials);
+    oauth_->set_access_token_url(token_server_.url());
+    oauth_->set_client_id(u"client_id"_s);
+    oauth_->set_client_secret(u"client_secret"_s);
+
+  }
+
+  void TearDown() override {
+
+    oauth_.reset();
+    Settings s;
+    s.remove(QLatin1String(kSettingsGroup));
+
+  }
+
+  static QString SavedAccessToken() {
+
+    Settings s;
+    s.beginGroup(QLatin1String(kSettingsGroup));
+    return s.value(u"access_token"_s).toString();
+
+  }
+
+  TokenServer token_server_;
+  std::unique_ptr<OAuthenticator> oauth_;
+};
+
+}  // namespace
+
+TEST_F(OAuthenticatorTest, TokenIsSaved) {
+
+  QSignalSpy spy_finished(&*oauth_, &OAuthenticator::AuthenticationFinished);
+  oauth_->Authenticate();
+  ASSERT_TRUE(token_server_.WaitForRequest());
+
+  token_server_.Reply();
+  ASSERT_TRUE(spy_finished.wait(5000));
+
+  EXPECT_TRUE(spy_finished.first().value(0).toBool());
+  EXPECT_TRUE(oauth_->authenticated());
+  EXPECT_EQ(SavedAccessToken(), u"access_token"_s);
+
+}
+
+// Regression test: the service of a removed streaming service could save its token to the settings, which the new service for the same settings uses.
+TEST_F(OAuthenticatorTest, TokenIsNotSavedAfterStop) {
+
+  QSignalSpy spy_finished(&*oauth_, &OAuthenticator::AuthenticationFinished);
+  oauth_->Authenticate();
+  ASSERT_TRUE(token_server_.WaitForRequest());
+
+  oauth_->Stop();
+  token_server_.Reply();
+  EXPECT_FALSE(spy_finished.wait(500));
+
+  EXPECT_FALSE(oauth_->authenticated());
+  EXPECT_TRUE(SavedAccessToken().isEmpty());
+
+}
+
+// Regression test: a request of a removed streaming service which is rejected later refreshed the access token and saved it to the settings, or cleared the session in the settings, which the new service for the same settings uses.
+TEST_F(OAuthenticatorTest, SessionIsNotRefreshedOrClearedAfterStop) {
+
+  QSignalSpy spy_finished(&*oauth_, &OAuthenticator::AuthenticationFinished);
+  oauth_->Authenticate();
+  ASSERT_TRUE(token_server_.WaitForRequest());
+  token_server_.Reply();
+  ASSERT_TRUE(spy_finished.wait(5000));
+  ASSERT_EQ(SavedAccessToken(), u"access_token"_s);
+
+  oauth_->Stop();
+
+  // The services clear the session when it can't be refreshed.
+  EXPECT_FALSE(oauth_->RefreshAccessToken());
+  oauth_->ClearSession();
+
+  EXPECT_FALSE(token_server_.WaitForRequest(200));
+  EXPECT_EQ(SavedAccessToken(), u"access_token"_s);
+
+}
+
+// Regression test: the browser login of a removed streaming service could be finished after the service exited.
+TEST_F(OAuthenticatorTest, AuthorizationUrlOfStartedLoginIsRejectedAfterStop) {
+
+  TestUrlHandler url_handler;
+  QDesktopServices::setUrlHandler(u"strawberrytest"_s, &url_handler, "OpenUrl");
+
+  oauth_->set_type(OAuthenticator::Type::Authorization_Code);
+  oauth_->set_authorize_url(QUrl(u"strawberrytest://authorize"_s));
+  oauth_->set_redirect_url(QUrl(u"strawberrytest://callback"_s));
+  oauth_->set_use_local_redirect_server(false);
+  oauth_->Authenticate();
+
+  QDesktopServices::unsetUrlHandler(u"strawberrytest"_s);
+  ASSERT_EQ(url_handler.urls().count(), 1);
+  const QString state = QUrlQuery(url_handler.urls().first()).queryItemValue(u"state"_s);
+  ASSERT_FALSE(state.isEmpty());
+
+  oauth_->Stop();
+
+  QSignalSpy spy_finished(&*oauth_, &OAuthenticator::AuthenticationFinished);
+  QUrl callback_url(u"strawberrytest://callback"_s);
+  callback_url.setQuery(QUrlQuery({{u"code"_s, u"code"_s}, {u"state"_s, state}}));
+  oauth_->ExternalAuthorizationUrlReceived(callback_url);
+
+  ASSERT_EQ(spy_finished.count(), 1);
+  EXPECT_FALSE(spy_finished.first().value(0).toBool());
+  EXPECT_FALSE(token_server_.WaitForRequest(200));
+
+}
+
+// A login can't be finished when none was started.
+TEST_F(OAuthenticatorTest, AuthorizationUrlIsRejectedWithoutStartedLogin) {
+
+  oauth_->set_type(OAuthenticator::Type::Authorization_Code);
+
+  QSignalSpy spy_finished(&*oauth_, &OAuthenticator::AuthenticationFinished);
+  oauth_->ExternalAuthorizationUrlReceived(QUrl(u"strawberrytest://callback?code=code&state="_s));
+
+  ASSERT_EQ(spy_finished.count(), 1);
+  EXPECT_FALSE(spy_finished.first().value(0).toBool());
+  EXPECT_FALSE(token_server_.WaitForRequest(200));
+
+}

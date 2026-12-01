@@ -117,6 +117,7 @@ Player::Player(const SharedPtr<TaskManager> task_manager, const SharedPtr<UrlHan
   QObject::connect(timer_save_volume_, &QTimer::timeout, this, &Player::SaveVolume);
 
   QObject::connect(&*url_handlers, &UrlHandlers::Registered, this, &Player::UrlHandlerRegistered);
+  QObject::connect(&*url_handlers, &UrlHandlers::UnRegistered, this, &Player::UrlHandlerUnregistered);
 
 }
 
@@ -181,6 +182,17 @@ void Player::ReloadSettings() {
 void Player::UrlHandlerRegistered(UrlHandler *url_handler) const {
 
   QObject::connect(url_handler, &UrlHandler::AsyncLoadComplete, this, &Player::HandleLoadResult);
+
+}
+
+void Player::UrlHandlerUnregistered(UrlHandler *url_handler) {
+
+  // The URLs which are loading are not completed by the URL handler anymore, like when the streaming service was disabled, so they can be loaded again when a URL handler for them is registered again.
+  const QString scheme = url_handler->scheme();
+  loading_async_.removeIf([&scheme](const QUrl &url) { return url.scheme() == scheme; });
+  if (current_track_loading_url_.scheme() == scheme) {
+    current_track_loading_url_.clear();
+  }
 
 }
 

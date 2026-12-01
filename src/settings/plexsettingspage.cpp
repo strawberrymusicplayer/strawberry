@@ -48,10 +48,9 @@ constexpr int kMachineIdentifierRole = Qt::UserRole;
 constexpr int kServerUrlRole = Qt::UserRole + 1;
 }  // namespace
 
-PlexSettingsPage::PlexSettingsPage(SettingsDialog *dialog, const SharedPtr<PlexService> service, QWidget *parent)
-    : SettingsPage(dialog, parent),
+PlexSettingsPage::PlexSettingsPage(SettingsDialog *dialog, const SharedPtr<StreamingServices> streaming_services, QWidget *parent)
+    : StreamingSettingsPage(dialog, streaming_services, Song::Source::Plex, parent),
       ui_(new Ui::PlexSettingsPage),
-      service_(service),
       login_pending_(false),
       test_pending_(false) {
 
@@ -62,24 +61,67 @@ PlexSettingsPage::PlexSettingsPage(SettingsDialog *dialog, const SharedPtr<PlexS
   QObject::connect(ui_->login_state, &LoginStateWidget::LogoutClicked, this, &PlexSettingsPage::LogoutClicked);
   QObject::connect(ui_->button_refresh_servers, &QPushButton::clicked, this, &PlexSettingsPage::RefreshServersClicked);
   QObject::connect(ui_->button_test, &QPushButton::clicked, this, &PlexSettingsPage::TestClicked);
-  QObject::connect(ui_->button_deletesongs, &QPushButton::clicked, &*service_, &PlexService::DeleteSongs);
-
-  QObject::connect(&*service_, &StreamingService::LoginSuccess, this, &PlexSettingsPage::LoginSuccess);
-  QObject::connect(&*service_, &StreamingService::LoginFailure, this, &PlexSettingsPage::LoginFailure);
-  QObject::connect(&*service_, &PlexService::ServersFound, this, &PlexSettingsPage::ServersFound);
-  QObject::connect(&*service_, &StreamingService::TestSuccess, this, &PlexSettingsPage::TestSuccess);
-  QObject::connect(&*service_, &StreamingService::TestFailure, this, &PlexSettingsPage::TestFailure);
+  QObject::connect(ui_->button_deletesongs, &QPushButton::clicked, this, &PlexSettingsPage::DeleteSongsClicked);
 
   dialog->installEventFilter(this);
+
+  InitStreamingService(QList<QWidget*>() << ui_->button_login << ui_->login_state << ui_->button_refresh_servers << ui_->button_test << ui_->button_deletesongs);
 
 }
 
 PlexSettingsPage::~PlexSettingsPage() { delete ui_; }
 
+void PlexSettingsPage::ConnectService(StreamingService *service) {
+
+  PlexService *plex_service = qobject_cast<PlexService*>(service);
+  if (!plex_service) return;
+
+  QObject::connect(plex_service, &StreamingService::LoginSuccess, this, &PlexSettingsPage::LoginSuccess);
+  QObject::connect(plex_service, &StreamingService::LoginFailure, this, &PlexSettingsPage::LoginFailure);
+  QObject::connect(plex_service, &PlexService::ServersFound, this, &PlexSettingsPage::ServersFound);
+  QObject::connect(plex_service, &StreamingService::TestSuccess, this, &PlexSettingsPage::TestSuccess);
+  QObject::connect(plex_service, &StreamingService::TestFailure, this, &PlexSettingsPage::TestFailure);
+
+}
+
+void PlexSettingsPage::ServiceChanged() {
+
+  // The requests of a removed service are not finished.
+  login_pending_ = false;
+  test_pending_ = false;
+  UpdateButtons();
+  UpdateLoginState();
+
+}
+
+void PlexSettingsPage::UpdateButtons() {
+
+  // Keep the buttons disabled while their request is pending.
+  const bool running = service_running();
+  ui_->button_login->setEnabled(running && !login_pending_);
+  ui_->button_test->setEnabled(running && !test_pending_);
+
+}
+
+void PlexSettingsPage::UpdateLoginState() {
+
+  const SharedPtr<PlexService> plex_service = service<PlexService>();
+  ui_->login_state->SetLoggedIn(plex_service && plex_service->authenticated() ? LoginStateWidget::State::LoggedIn : LoginStateWidget::State::LoggedOut);
+
+}
+
 void PlexSettingsPage::showEvent(QShowEvent *e) {
 
-  ui_->login_state->SetLoggedIn(service_->authenticated() ? LoginStateWidget::State::LoggedIn : LoginStateWidget::State::LoggedOut);
+  UpdateLoginState();
   SettingsPage::showEvent(e);
+
+}
+
+void PlexSettingsPage::DeleteSongsClicked() {
+
+  if (const SharedPtr<PlexService> plex_service = service<PlexService>()) {
+    plex_service->DeleteSongs();
+  }
 
 }
 
@@ -109,7 +151,8 @@ void PlexSettingsPage::Load() {
   ui_->checkbox_download_album_covers->setChecked(s.value(kDownloadAlbumCovers, kDefaultDownloadAlbumCovers).toBool());
   s.endGroup();
 
-  if (service_->authenticated()) ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedIn);
+  const SharedPtr<PlexService> plex_service = service<PlexService>();
+  if (plex_service && plex_service->authenticated()) ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedIn);
 
   Init(ui_->layout_plexsettingspage->parentWidget());
 
@@ -133,8 +176,9 @@ QUrl PlexSettingsPage::ServerUrlFromUi() const {
   if (idx != -1 && ui_->server_url->itemText(idx) == ui_->server_url->currentText()) {
     // Prefer the connection the service tested for the configured server, the URL from the server list is only a guess.
     const QString machine_identifier = ui_->server_url->itemData(idx, kMachineIdentifierRole).toString();
-    if (!machine_identifier.isEmpty() && machine_identifier == service_->server_machine_identifier() && service_->server_url().isValid()) {
-      return service_->server_url();
+    const SharedPtr<PlexService> plex_service = service<PlexService>();
+    if (plex_service && !machine_identifier.isEmpty() && machine_identifier == plex_service->server_machine_identifier() && plex_service->server_url().isValid()) {
+      return plex_service->server_url();
     }
     const QUrl server_url = ui_->server_url->itemData(idx, kServerUrlRole).toUrl();
     if (!server_url.isEmpty()) return server_url;
@@ -152,7 +196,8 @@ QString PlexSettingsPage::ServerTokenForMachineIdentifier(const QString &machine
     }
   }
 
-  return service_->authenticated() && machine_identifier == service_->server_machine_identifier() ? service_->server_token() : QString();
+  const SharedPtr<PlexService> plex_service = service<PlexService>();
+  return plex_service && plex_service->authenticated() && machine_identifier == plex_service->server_machine_identifier() ? plex_service->server_token() : QString();
 
 }
 
@@ -164,7 +209,8 @@ QString PlexSettingsPage::ServerTokenForUrl(const QUrl &url) const {
     }
   }
 
-  return service_->authenticated() && url == service_->server_url() ? service_->server_token() : QString();
+  const SharedPtr<PlexService> plex_service = service<PlexService>();
+  return plex_service && plex_service->authenticated() && url == plex_service->server_url() ? plex_service->server_token() : QString();
 
 }
 
@@ -203,8 +249,11 @@ void PlexSettingsPage::Save() {
 
 void PlexSettingsPage::LoginClicked() {
 
+  const SharedPtr<PlexService> plex_service = service<PlexService>();
+  if (!plex_service) return;
+
   login_pending_ = true;
-  service_->Authenticate();
+  plex_service->Authenticate();
   ui_->button_login->setEnabled(false);
 
 }
@@ -212,8 +261,10 @@ void PlexSettingsPage::LoginClicked() {
 void PlexSettingsPage::LogoutClicked() {
 
   login_pending_ = false;
-  service_->Deauthenticate();
-  ui_->button_login->setEnabled(true);
+  if (const SharedPtr<PlexService> plex_service = service<PlexService>()) {
+    plex_service->Deauthenticate();
+  }
+  ui_->button_login->setEnabled(service_running());
   ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedOut);
 
 }
@@ -221,7 +272,7 @@ void PlexSettingsPage::LogoutClicked() {
 void PlexSettingsPage::LoginSuccess() {
 
   login_pending_ = false;
-  ui_->button_login->setEnabled(true);
+  ui_->button_login->setEnabled(service_running());
   if (!isVisible()) return;
   ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedIn);
 
@@ -230,7 +281,7 @@ void PlexSettingsPage::LoginSuccess() {
 void PlexSettingsPage::LoginFailure(const QString &failure_reason) {
 
   login_pending_ = false;
-  ui_->button_login->setEnabled(true);
+  ui_->button_login->setEnabled(service_running());
   if (!isVisible()) return;
   QMessageBox::warning(this, tr("Authentication failed"), failure_reason);
 
@@ -275,18 +326,24 @@ void PlexSettingsPage::ServersFound(const PlexService::ServerList &servers) {
 
 void PlexSettingsPage::RefreshServersClicked() {
 
-  if (!service_->authenticated()) {
+  const SharedPtr<PlexService> plex_service = service<PlexService>();
+  if (!plex_service) return;
+
+  if (!plex_service->authenticated()) {
     QMessageBox::critical(this, tr("Not authenticated"), tr("Log in with Plex first."));
     return;
   }
 
-  service_->GetServers();
+  plex_service->GetServers();
 
 }
 
 void PlexSettingsPage::TestClicked() {
 
-  if (!service_->authenticated()) {
+  const SharedPtr<PlexService> plex_service = service<PlexService>();
+  if (!plex_service) return;
+
+  if (!plex_service->authenticated()) {
     QMessageBox::critical(this, tr("Not authenticated"), tr("Log in with Plex first."));
     return;
   }
@@ -301,7 +358,7 @@ void PlexSettingsPage::TestClicked() {
   const QString machine_identifier = MachineIdentifierFromUi();
   const QString server_token = machine_identifier.isEmpty() ? ServerTokenForUrl(server_url) : ServerTokenForMachineIdentifier(machine_identifier);
   test_pending_ = true;
-  service_->SendPingWithSettings(server_url, server_token.isEmpty() ? service_->token() : server_token);
+  plex_service->SendPingWithSettings(server_url, server_token.isEmpty() ? plex_service->token() : server_token);
   ui_->button_test->setEnabled(false);
 
 }
@@ -309,9 +366,7 @@ void PlexSettingsPage::TestClicked() {
 bool PlexSettingsPage::eventFilter(QObject *object, QEvent *event) {
 
   if (object == dialog() && event->type() == QEvent::Enter) {
-    // Keep the buttons disabled while their request is pending.
-    ui_->button_login->setEnabled(!login_pending_);
-    ui_->button_test->setEnabled(!test_pending_);
+    UpdateButtons();
   }
 
   return SettingsPage::eventFilter(object, event);
@@ -321,7 +376,7 @@ bool PlexSettingsPage::eventFilter(QObject *object, QEvent *event) {
 void PlexSettingsPage::TestSuccess() {
 
   test_pending_ = false;
-  ui_->button_test->setEnabled(true);
+  ui_->button_test->setEnabled(service_running());
   if (!isVisible()) return;
 
   QMessageBox::information(this, tr("Test successful!"), tr("Test successful!"));
@@ -331,7 +386,7 @@ void PlexSettingsPage::TestSuccess() {
 void PlexSettingsPage::TestFailure(const QString &failure_reason) {
 
   test_pending_ = false;
-  ui_->button_test->setEnabled(true);
+  ui_->button_test->setEnabled(service_running());
   if (!isVisible()) return;
 
   QMessageBox::warning(this, tr("Test failed!"), failure_reason);

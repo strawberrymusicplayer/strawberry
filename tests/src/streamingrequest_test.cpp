@@ -46,6 +46,7 @@
 #include "core/memorydatabase.h"
 #include "core/networkaccessmanager.h"
 #include "core/urlhandlers.h"
+#include "streaming/streamingservice.h"
 
 #ifdef HAVE_TIDAL
 #  include "constants/tidalsettings.h"
@@ -59,6 +60,8 @@
 #  include "qobuz/qobuzservice.h"
 #  include "qobuz/qobuzurlhandler.h"
 #  include "qobuz/qobuzrequest.h"
+#  include "covermanager/qobuzcoverprovider.h"
+#  include "streaming/streamingservices.h"
 #endif
 
 #ifdef HAVE_SPOTIFY
@@ -235,6 +238,17 @@ QStringList RefreshAgain(T *service, const FakeRefreshNetworkAccessManager *netw
 
 }
 
+// Searches with a service which is not logged in, the search fails when the search delay timer started it, returns whether it finished.
+// The removed service can be kept by its songs in the playlists, so the search is canceled when it's removed.
+bool SearchFinished(StreamingService *service, const bool cancel) {
+
+  QSignalSpy spy(service, &StreamingService::SearchResults);
+  service->Search(u"text"_s, StreamingService::SearchType::Songs);
+  if (cancel) service->CancelSearch();
+  return spy.wait(1000);
+
+}
+
 #ifdef HAVE_TIDAL
 
 void SetFakeTidalSession() {
@@ -300,6 +314,60 @@ TEST(StreamingRequestTest, TidalAbortedRefreshIsNotReported) {
   const QStringList errors = RefreshAgain(&service, &*network, true);
   ASSERT_EQ(1, errors.count()) << errors.join(u", "_s).toStdString();
   EXPECT_FALSE(errors.first().contains(u"missing"_s)) << errors.first().toStdString();
+
+}
+
+// Regression test: canceling a search did nothing, so the search was started by the search delay timer, also after the service was removed.
+TEST(StreamingRequestTest, TidalSearchIsCanceled) {
+
+  Settings s;
+  s.remove(QLatin1String(TidalSettings::kSettingsGroup));
+  s.beginGroup(QLatin1String(TidalSettings::kSettingsGroup));
+  s.setValue(QLatin1String(TidalSettings::kSearchDelay), 10);
+  s.endGroup();
+
+  TidalService service(make_shared<TaskManager>(), make_shared<MemoryDatabase>(nullptr), make_shared<NetworkAccessManager>(), make_shared<UrlHandlers>(), nullptr);
+  EXPECT_TRUE(SearchFinished(&service, false));
+  EXPECT_FALSE(SearchFinished(&service, true));
+
+}
+
+// Searches with Tidal and receives the reply of the search request after it was sent, the search is canceled before the reply is received if cancel is set, returns whether the search finished.
+bool TidalSearchRequestFinished(const bool cancel) {
+
+  SetFakeTidalSession();
+  Settings s;
+  s.beginGroup(QLatin1String(TidalSettings::kSettingsGroup));
+  s.setValue(QLatin1String(TidalSettings::kSearchDelay), 10);
+  // Only the songs are searched, without their albums.
+  s.setValue(QLatin1String(TidalSettings::kFetchAlbums), false);
+  s.endGroup();
+
+  SharedPtr<FakeRefreshNetworkAccessManager> network = make_shared<FakeRefreshNetworkAccessManager>();
+  network->songs_path = u"/search/tracks"_s;
+  network->empty_page = R"({"limit": 100, "offset": 0, "totalNumberOfItems": 0, "items": []})";
+  TidalService service(make_shared<TaskManager>(), make_shared<MemoryDatabase>(nullptr), network, make_shared<UrlHandlers>(), nullptr);
+  EXPECT_TRUE(service.authenticated());
+
+  QSignalSpy spy(&service, &StreamingService::SearchResults);
+  service.Search(u"text"_s, StreamingService::SearchType::Songs);
+  EXPECT_TRUE(QTest::qWaitFor([&network]() { return network->songs_replies.count() == 1; }, 5000));
+  if (network->songs_replies.count() != 1) return false;
+
+  if (cancel) service.CancelSearch();
+  // The reply is received before the event loop deletes the canceled request.
+  if (network->songs_replies.first()) network->songs_replies.first()->Finish(network->empty_page);
+
+  // The results can be reported while the reply is finished.
+  return !spy.isEmpty() || spy.wait(1000);
+
+}
+
+// Regression test: a search request which was sent was not stopped when the search was canceled, so its results were reported after the service was removed.
+TEST(StreamingRequestTest, TidalSentSearchRequestIsCanceled) {
+
+  EXPECT_TRUE(TidalSearchRequestFinished(false));
+  EXPECT_FALSE(TidalSearchRequestFinished(true));
 
 }
 
@@ -374,6 +442,97 @@ TEST(StreamingRequestTest, QobuzAbortedRefreshIsNotReported) {
 
 }
 
+// Answers every request with HTTP 401, like when the token was rejected.
+class FakeUnauthorizedNetworkAccessManager : public NetworkAccessManager {
+ protected:
+  QNetworkReply *createRequest(const Operation op, const QNetworkRequest &network_request, QIODevice *outgoing_data) override {
+    Q_UNUSED(op)
+    Q_UNUSED(outgoing_data)
+    return new FakeUnauthorizedNetworkReply(network_request, this);
+  }
+
+ private:
+  class FakeUnauthorizedNetworkReply : public FakeNetworkReply {
+   public:
+    explicit FakeUnauthorizedNetworkReply(const QNetworkRequest &network_request, QObject *parent = nullptr) : FakeNetworkReply(network_request, QByteArray(), parent) {
+      setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 401);
+      setError(QNetworkReply::AuthenticationRequiredError, u"Unauthorized"_s);
+    }
+  };
+};
+
+// Searches for a cover with Qobuz, which rejects the token, the function is called before the reply is received.
+bool QobuzCoverSearchRejected(const std::function<void(QobuzService *service)> &before_reply) {
+
+  SharedPtr<TaskManager> task_manager = make_shared<TaskManager>();
+  SharedPtr<MemoryDatabase> database = make_shared<MemoryDatabase>(task_manager);
+  SharedPtr<FakeUnauthorizedNetworkAccessManager> network = make_shared<FakeUnauthorizedNetworkAccessManager>();
+  SharedPtr<StreamingServices> streaming_services = make_shared<StreamingServices>();
+  SharedPtr<QobuzService> service = make_shared<QobuzService>(task_manager, database, network, make_shared<UrlHandlers>(), nullptr);
+  streaming_services->AddService(service);
+  EXPECT_TRUE(service->authenticated());
+
+  QobuzCoverProvider provider(streaming_services, network);
+  QSignalSpy spy(&provider, &CoverProvider::SearchFinished);
+  EXPECT_TRUE(provider.StartSearch(u"Artist"_s, u"Album"_s, QString(), 1));
+  before_reply(&*service);
+  EXPECT_TRUE(spy.wait(5000));
+
+  return service->authenticated();
+
+}
+
+TEST(StreamingRequestTest, QobuzCoverProviderClearsRejectedSession) {
+
+  SetFakeQobuzSession();
+
+  EXPECT_FALSE(QobuzCoverSearchRejected([](QobuzService *service) { Q_UNUSED(service) }));
+
+}
+
+// Regression test: a rejected token cleared the session, also when the user logged in again with another token while the request was running.
+TEST(StreamingRequestTest, QobuzCoverProviderKeepsSessionOfNewToken) {
+
+  SetFakeQobuzSession();
+
+  EXPECT_TRUE(QobuzCoverSearchRejected([](QobuzService *service) {
+    Settings s;
+    s.beginGroup(QLatin1String(QobuzSettings::kSettingsGroup));
+    s.setValue(QLatin1String(QobuzSettings::kUserAuthToken), u"new_token"_s);
+    s.endGroup();
+    service->ReloadSettings();
+  }));
+
+}
+
+// Regression test: a request of a removed service which was rejected after the service exited cleared the session in the settings, which the service which replaces it uses.
+TEST(StreamingRequestTest, QobuzExitedServiceKeepsSessionInSettings) {
+
+  SetFakeQobuzSession();
+
+  EXPECT_FALSE(QobuzCoverSearchRejected([](QobuzService *service) { service->Exit(); }));
+
+  Settings s;
+  s.beginGroup(QLatin1String(QobuzSettings::kSettingsGroup));
+  EXPECT_EQ(u"token"_s, s.value(QLatin1String(QobuzSettings::kUserAuthToken)).toString());
+  s.endGroup();
+
+}
+
+TEST(StreamingRequestTest, QobuzSearchIsCanceled) {
+
+  Settings s;
+  s.remove(QLatin1String(QobuzSettings::kSettingsGroup));
+  s.beginGroup(QLatin1String(QobuzSettings::kSettingsGroup));
+  s.setValue(QLatin1String(QobuzSettings::kSearchDelay), 10);
+  s.endGroup();
+
+  QobuzService service(make_shared<TaskManager>(), make_shared<MemoryDatabase>(nullptr), make_shared<NetworkAccessManager>(), make_shared<UrlHandlers>(), nullptr);
+  EXPECT_TRUE(SearchFinished(&service, false));
+  EXPECT_FALSE(SearchFinished(&service, true));
+
+}
+
 #endif  // HAVE_QOBUZ
 
 #ifdef HAVE_SPOTIFY
@@ -410,6 +569,92 @@ TEST(StreamingRequestTest, SpotifyAbortedRefreshIsNotReported) {
   const QStringList errors = RefreshAgain(&service, &*network, true);
   ASSERT_EQ(1, errors.count()) << errors.join(u", "_s).toStdString();
   EXPECT_FALSE(errors.first().contains(u"missing"_s)) << errors.first().toStdString();
+
+}
+
+// Regression test: the service is created again when Spotify is enabled again, and the session of the previous client credentials was kept when the credentials were changed while it was disabled.
+TEST(StreamingRequestTest, SpotifySessionIsClearedWhenCredentialsChangedWhileServiceWasNotRunning) {
+
+  SetFakeSpotifySession();
+
+  SharedPtr<TaskManager> task_manager = make_shared<TaskManager>();
+  SharedPtr<MemoryDatabase> database = make_shared<MemoryDatabase>(task_manager);
+  SharedPtr<NetworkAccessManager> network = make_shared<NetworkAccessManager>();
+
+  {
+    SpotifyService service(task_manager, database, network, nullptr);
+    ASSERT_TRUE(service.authenticated());
+  }
+
+  // The session is kept by a new service with the same credentials.
+  {
+    SpotifyService service(task_manager, database, network, nullptr);
+    EXPECT_TRUE(service.authenticated());
+  }
+
+  Settings s;
+  s.beginGroup(QLatin1String(SpotifySettings::kSettingsGroup));
+  s.setValue(QLatin1String(SpotifySettings::kClientId), u"other_client_id"_s);
+  s.endGroup();
+
+  {
+    SpotifyService service(task_manager, database, network, nullptr);
+    EXPECT_FALSE(service.authenticated());
+  }
+
+}
+
+// Regression test: a session from before the hash of the API credentials was saved was kept when the credentials were changed while Spotify was disabled.
+TEST(StreamingRequestTest, SpotifySessionWithoutCredentialsHashIsClearedWhenCredentialsChanged) {
+
+  // The session has no hash of the API credentials, like after upgrading.
+  SetFakeSpotifySession();
+
+  // The settings page saves the hash before it saves the new credentials.
+  SpotifyService::SaveSessionApiCredentialsHash();
+  Settings s;
+  s.beginGroup(QLatin1String(SpotifySettings::kSettingsGroup));
+  s.setValue(QLatin1String(SpotifySettings::kClientId), u"other_client_id"_s);
+  s.endGroup();
+
+  SpotifyService service(make_shared<TaskManager>(), make_shared<MemoryDatabase>(nullptr), make_shared<NetworkAccessManager>(), nullptr);
+  EXPECT_FALSE(service.authenticated());
+
+}
+
+// Regression test: the engine kept the access token of a session which was cleared when the API credentials were changed, since it reads the access token from the settings before the service reloads them.
+TEST(StreamingRequestTest, SpotifyAccessTokenIsUpdatedWhenSessionIsCleared) {
+
+  SetFakeSpotifySession();
+
+  SpotifyService service(make_shared<TaskManager>(), make_shared<MemoryDatabase>(nullptr), make_shared<NetworkAccessManager>(), nullptr);
+  ASSERT_TRUE(service.authenticated());
+
+  Settings s;
+  s.beginGroup(QLatin1String(SpotifySettings::kSettingsGroup));
+  s.setValue(QLatin1String(SpotifySettings::kClientId), u"other_client_id"_s);
+  s.endGroup();
+
+  QSignalSpy spy(&service, &SpotifyService::UpdateSpotifyAccessToken);
+  service.ReloadSettings();
+
+  ASSERT_EQ(1, spy.count());
+  EXPECT_TRUE(spy.first().value(0).toString().isEmpty());
+
+}
+
+TEST(StreamingRequestTest, SpotifySearchIsCanceled) {
+
+  Settings s;
+  s.remove(QLatin1String(SpotifySettings::kSettingsGroup));
+  s.beginGroup(QLatin1String(SpotifySettings::kSettingsGroup));
+  // The shortest search delay of Spotify.
+  s.setValue(QLatin1String(SpotifySettings::kSearchDelay), 500);
+  s.endGroup();
+
+  SpotifyService service(make_shared<TaskManager>(), make_shared<MemoryDatabase>(nullptr), make_shared<NetworkAccessManager>(), nullptr);
+  EXPECT_TRUE(SearchFinished(&service, false));
+  EXPECT_FALSE(SearchFinished(&service, true));
 
 }
 

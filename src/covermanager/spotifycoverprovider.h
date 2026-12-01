@@ -31,6 +31,7 @@
 class QNetworkReply;
 class NetworkAccessManager;
 class SpotifyService;
+class StreamingServices;
 
 using SpotifyServicePtr = SharedPtr<SpotifyService>;
 
@@ -38,7 +39,7 @@ class SpotifyCoverProvider : public JsonCoverProvider {
   Q_OBJECT
 
  public:
-  explicit SpotifyCoverProvider(const SpotifyServicePtr service, const SharedPtr<NetworkAccessManager> network, QObject *parent = nullptr);
+  explicit SpotifyCoverProvider(const SharedPtr<StreamingServices> streaming_services, const SharedPtr<NetworkAccessManager> network, QObject *parent = nullptr);
 
   virtual bool authenticated() const override;
   virtual bool use_authorization_header() const override;
@@ -54,9 +55,11 @@ class SpotifyCoverProvider : public JsonCoverProvider {
  private:
   JsonObjectResult ParseJsonObject(QNetworkReply *reply);
   void Error(const QString &error, const QVariant &debug = QVariant()) override;
+  // The service is only created while it's enabled, so it's looked up each time it's used.
+  SpotifyServicePtr service() const;
 
  private:
-  const SpotifyServicePtr service_;
+  const SharedPtr<StreamingServices> streaming_services_;
 };
 
 #endif  // SPOTIFYCOVERPROVIDER_H

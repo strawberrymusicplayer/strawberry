@@ -96,6 +96,21 @@ TEST(SongLoaderTest, ParserErrorsFromConcurrentThread) {
 
 }
 
+// Regression test: a song of a streaming service which was not enabled was loaded as a remote playlist, since the URL handler is only registered while the service is enabled.
+TEST(SongLoaderTest, StreamingServiceUrlWithoutUrlHandlerIsAddedAsStream) {
+
+  const QList<QUrl> urls = QList<QUrl>() << QUrl(u"subsonic://123"_s) << QUrl(u"plex:/library/metadata/1"_s) << QUrl(u"tidal:123"_s) << QUrl(u"spotify:track:123"_s) << QUrl(u"qobuz:123"_s) << QUrl(u"jellyfin:123"_s);
+  for (const QUrl &url : urls) {
+    SongLoader loader(make_shared<UrlHandlers>(), nullptr, nullptr);
+    ASSERT_EQ(SongLoader::Result::Success, loader.Load(url)) << url.toString().toStdString();
+    const SongList songs = loader.songs();
+    ASSERT_EQ(1, songs.count());
+    EXPECT_EQ(url, songs.first().url());
+    EXPECT_EQ(Song::SourceFromURL(url), songs.first().source());
+  }
+
+}
+
 // Regression test: a plain M3U playlist without a header was taken as a CUE sheet when an entry started with one of the CUE words, so it was loaded without songs.
 TEST(SongLoaderTest, PlainM3UWithCueWordsIsLoaded) {
 

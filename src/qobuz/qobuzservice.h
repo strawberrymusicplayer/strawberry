@@ -174,6 +174,8 @@ class QobuzService : public StreamingService {
   QobuzFavoriteRequest *favorite_request_;
 
   LocalRedirectServer *local_redirect_server_;
+  // The service exited, it doesn't change the settings anymore, since a new service can use them.
+  bool exited_;
 
   QString app_id_;
   QString app_secret_;

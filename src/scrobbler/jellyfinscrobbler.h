@@ -32,6 +32,8 @@
 
 class ScrobblerSettingsService;
 class JellyfinService;
+class StreamingService;
+class StreamingServices;
 class Player;
 class PlaylistManager;
 
@@ -39,7 +41,7 @@ class JellyfinScrobbler : public ScrobblerService {
   Q_OBJECT
 
  public:
-  explicit JellyfinScrobbler(const SharedPtr<ScrobblerSettingsService> settings, const SharedPtr<NetworkAccessManager> network, const SharedPtr<JellyfinService> service, const SharedPtr<Player> player, const SharedPtr<PlaylistManager> playlist_manager, QObject *parent = nullptr);
+  explicit JellyfinScrobbler(const SharedPtr<ScrobblerSettingsService> settings, const SharedPtr<NetworkAccessManager> network, const SharedPtr<StreamingServices> streaming_services, const SharedPtr<Player> player, const SharedPtr<PlaylistManager> playlist_manager, QObject *parent = nullptr);
 
   void ReloadSettings() override;
 
@@ -72,8 +74,11 @@ class JellyfinScrobbler : public ScrobblerService {
   void CurrentSongChanged(const Song &song);
   void PlayerStopped();
   void PlaybackReportsCleared();
+  void ServiceAdded(const SharedPtr<StreamingService> service);
+  void ServiceRemoved(const SharedPtr<StreamingService> service);
 
  private:
+  void ConnectService(JellyfinService *jellyfin_service);
   bool IsPlayingSong() const;
   bool EngineHasSong() const;
   bool CheckPlaying();
@@ -87,7 +92,7 @@ class JellyfinScrobbler : public ScrobblerService {
   void SendPlaybackProgress();
   void ReportStopped();
 
-  const SharedPtr<JellyfinService> service_;
+  const SharedPtr<StreamingServices> streaming_services_;
   const SharedPtr<Player> player_;
   bool enabled_;
   Song song_playing_;

@@ -125,3 +125,66 @@ TEST(FancyTabWidgetTest, BackgroundDrawnAgainWhenBaseColorChanges) {
   EXPECT_EQ(StyleHelper::borderColor().rgb(), border_color().rgb());
 
 }
+
+TEST(FancyTabWidgetTest, RemoveTabRemovesShownTab) {
+
+  FancyTabWidget tabs;
+  QWidget *view1 = new QWidget;
+  QWidget *view2 = new QWidget;
+  tabs.AddTab(view1, u"view1"_s, QIcon(), u"View 1"_s);
+  tabs.AddTab(view2, u"view2"_s, QIcon(), u"View 2"_s);
+  ASSERT_TRUE(tabs.EnableTab(view1));
+  ASSERT_TRUE(tabs.EnableTab(view2));
+  ASSERT_EQ(tabs.count(), 2);
+
+  EXPECT_TRUE(tabs.RemoveTab(view1));
+  EXPECT_EQ(tabs.count(), 1);
+  EXPECT_EQ(tabs.IndexOfTab(view1), -1);
+  EXPECT_EQ(tabs.IndexOfTab(view2), 0);
+
+  // The widget is not deleted, it's taken out of the tab widget.
+  EXPECT_EQ(view1->parent(), nullptr);
+  delete view1;
+
+  // The tab is removed, so it can't be enabled or removed again.
+  QWidget *view3 = new QWidget;
+  EXPECT_FALSE(tabs.EnableTab(view3));
+  EXPECT_FALSE(tabs.RemoveTab(view3));
+  delete view3;
+
+}
+
+TEST(FancyTabWidgetTest, RemoveTabRemovesHiddenTab) {
+
+  FancyTabWidget tabs;
+  QWidget *view = new QWidget;
+  tabs.AddTab(view, u"view"_s, QIcon(), u"View"_s);
+  ASSERT_TRUE(tabs.EnableTab(view));
+  ASSERT_TRUE(tabs.DisableTab(view));
+  ASSERT_EQ(tabs.count(), 0);
+
+  EXPECT_TRUE(tabs.RemoveTab(view));
+  EXPECT_EQ(view->parent(), nullptr);
+  EXPECT_FALSE(tabs.EnableTab(view));
+  EXPECT_EQ(tabs.count(), 0);
+  delete view;
+
+}
+
+TEST(FancyTabWidgetTest, AddTabAfterRemoveTabAddsTabAgain) {
+
+  FancyTabWidget tabs;
+  QWidget *view = new QWidget;
+  tabs.AddTab(view, u"view"_s, QIcon(), u"View"_s);
+  ASSERT_TRUE(tabs.EnableTab(view));
+  ASSERT_TRUE(tabs.RemoveTab(view));
+  delete view;
+
+  // A new view for the same tab, like when a streaming service is enabled again.
+  QWidget *new_view = new QWidget;
+  tabs.AddTab(new_view, u"view"_s, QIcon(), u"View"_s);
+  EXPECT_TRUE(tabs.EnableTab(new_view));
+  EXPECT_EQ(tabs.count(), 1);
+  EXPECT_EQ(tabs.IndexOfTab(new_view), 0);
+
+}

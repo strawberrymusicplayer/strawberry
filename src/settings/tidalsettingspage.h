@@ -26,19 +26,20 @@
 #include <QString>
 
 #include "includes/shared_ptr.h"
-#include "settings/settingspage.h"
+#include "settings/streamingsettingspage.h"
 
 class QShowEvent;
 class QEvent;
-class TidalService;
+class StreamingService;
+class StreamingServices;
 class SettingsDialog;
 class Ui_TidalSettingsPage;
 
-class TidalSettingsPage : public SettingsPage {
+class TidalSettingsPage : public StreamingSettingsPage {
   Q_OBJECT
 
  public:
-  explicit TidalSettingsPage(SettingsDialog *dialog, SharedPtr<TidalService> service, QWidget *parent = nullptr);
+  explicit TidalSettingsPage(SettingsDialog *dialog, const SharedPtr<StreamingServices> streaming_services, QWidget *parent = nullptr);
   ~TidalSettingsPage() override;
 
   void Load() override;
@@ -48,9 +49,8 @@ class TidalSettingsPage : public SettingsPage {
 
  protected:
   void showEvent(QShowEvent *e) override;
-
- Q_SIGNALS:
-  void Authorize(const QString &client_id);
+  void ConnectService(StreamingService *service) override;
+  void ServiceChanged() override;
 
  private Q_SLOTS:
   void LoginClicked();
@@ -59,8 +59,10 @@ class TidalSettingsPage : public SettingsPage {
   void LoginFailure(const QString &failure_reason);
 
  private:
+  void UpdateLoginState();
+
+ private:
   Ui_TidalSettingsPage *ui_;
-  SharedPtr<TidalService> service_;
 };
 
 #endif  // TIDALSETTINGSPAGE_H

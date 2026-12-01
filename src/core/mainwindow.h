@@ -39,6 +39,7 @@
 #include <QPoint>
 #include <QMimeData>
 #include <QList>
+#include <QMap>
 #include <QByteArray>
 #include <QString>
 #include <QStringList>
@@ -303,7 +304,31 @@ class MainWindow : public QMainWindow, public PlatformInterface {
 #endif
 
  private:
+  enum class StreamingViewType {
+    Library,
+    Favorites,
+  };
+
+  class StreamingServiceTab {
+   public:
+    Song::Source source;
+    QString settings_group;
+    bool enabled;
+    QString name;
+    QString icon;
+    QString label;
+    StreamingViewType view_type;
+  };
+
   void SaveSettings();
+
+  // Returns the streaming services which are supported, with their tab and whether they're enabled.
+  QList<StreamingServiceTab> StreamingServiceTabs() const;
+  // Adds the streaming services and their tabs which are enabled, and removes the ones which are disabled.
+  // At startup the tabs are added before the order of the tabs is loaded, later they're added at the end.
+  void ReloadStreamingServices(const bool startup = false);
+  void AddStreamingService(const StreamingServiceTab &tab, const bool startup);
+  void RemoveStreamingService(const Song::Source source);
 
   static void ApplyAddBehaviour(const BehaviourSettings::AddBehaviour b, MimeData *mimedata);
   void ApplyPlayBehaviour(const BehaviourSettings::PlayBehaviour b, MimeData *mimedata) const;
@@ -374,24 +399,8 @@ class MainWindow : public QMainWindow, public PlatformInterface {
 
   SmartPlaylistsViewContainer *smartplaylists_view_;
 
-#ifdef HAVE_SUBSONIC
-  StreamingLibraryView *subsonic_view_;
-#endif
-#ifdef HAVE_TIDAL
-  StreamingFavoritesView *tidal_view_;
-#endif
-#ifdef HAVE_SPOTIFY
-  StreamingFavoritesView *spotify_view_;
-#endif
-#ifdef HAVE_QOBUZ
-  StreamingFavoritesView *qobuz_view_;
-#endif
-#ifdef HAVE_PLEX
-  StreamingLibraryView *plex_view_;
-#endif
-#ifdef HAVE_JELLYFIN
-  StreamingFavoritesView *jellyfin_view_;
-#endif
+  // The views of the streaming services which are enabled, a StreamingLibraryView or a StreamingFavoritesView.
+  QMap<Song::Source, QWidget*> streaming_views_;
 
   RadioViewContainer *radio_view_;
 

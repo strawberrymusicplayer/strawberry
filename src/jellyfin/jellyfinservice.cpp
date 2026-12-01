@@ -244,6 +244,18 @@ void JellyfinService::ExitReceived() {
 
 }
 
+void JellyfinService::SaveFavoritesAccount() {
+
+  Settings s;
+  s.beginGroup(JellyfinSettings::kSettingsGroup);
+  if (!s.contains(JellyfinSettings::kFavoritesUrl) && !s.contains(JellyfinSettings::kFavoritesUsername)) {
+    s.setValue(JellyfinSettings::kFavoritesUrl, s.value(JellyfinSettings::kUrl).toUrl());
+    s.setValue(JellyfinSettings::kFavoritesUsername, s.value(JellyfinSettings::kUsername).toString());
+  }
+  s.endGroup();
+
+}
+
 void JellyfinService::ReloadSettings() {
 
   Settings s;
@@ -260,19 +272,34 @@ void JellyfinService::ReloadSettings() {
   username_ = s.value(JellyfinSettings::kUsername).toString();
 
   // Allow automatic logins again when the server or username changed, a changed password is handled by SetPassword().
-  if (NormalizedServerUrl(server_url_) != NormalizedServerUrl(previous_server_url) || username_ != previous_username) {
+  const bool account_changed = NormalizedServerUrl(server_url_) != NormalizedServerUrl(previous_server_url) || username_ != previous_username;
+  if (account_changed) {
     login_rejected_ = false;
     login_failed_timer_.invalidate();
     failed_password_.clear();
     catalog_401_logins_ = 0;
-    // Requests in progress and the stored favorites belong to the previous server or user.
+    // Requests in progress belong to the previous server or user.
     if (!previous_server_url.isEmpty() || !previous_username.isEmpty()) {
       AbortRequests(tr("The Jellyfin server or username changed."));
-      artists_collection_backend_->DeleteAllAsync();
-      albums_collection_backend_->DeleteAllAsync();
-      songs_collection_backend_->DeleteAllAsync();
     }
   }
+
+  // The stored favorites belong to the server and user they were received for, which are kept in the settings, since the server or user can be changed while Jellyfin is disabled, and the service is created again when it's enabled.
+  // Without them in the settings, the favorites are from before they were kept, and only the previous server and user of this service are known.
+  bool favorites_account_changed = false;
+  if (s.contains(JellyfinSettings::kFavoritesUrl) || s.contains(JellyfinSettings::kFavoritesUsername)) {
+    favorites_account_changed = NormalizedServerUrl(server_url_) != NormalizedServerUrl(s.value(JellyfinSettings::kFavoritesUrl).toUrl()) || username_ != s.value(JellyfinSettings::kFavoritesUsername).toString();
+  }
+  else {
+    favorites_account_changed = account_changed && (!previous_server_url.isEmpty() || !previous_username.isEmpty());
+  }
+  if (favorites_account_changed) {
+    artists_collection_backend_->DeleteAllAsync();
+    albums_collection_backend_->DeleteAllAsync();
+    songs_collection_backend_->DeleteAllAsync();
+  }
+  s.setValue(JellyfinSettings::kFavoritesUrl, server_url_);
+  s.setValue(JellyfinSettings::kFavoritesUsername, username_);
 
   // The password is stored in the credentials manager, only read it when Jellyfin is configured, since reading it can show a keyring password prompt.
   // Settings are reloaded for changes on every settings page, so only read it again when it could have changed.

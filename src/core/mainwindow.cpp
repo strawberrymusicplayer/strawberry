@@ -399,24 +399,6 @@ MainWindow::MainWindow(Application *app,
 #endif
                                                            app->current_albumcover_loader(),
                                                            this)),
-#ifdef HAVE_SUBSONIC
-      subsonic_view_(new StreamingLibraryView(app->streaming_services()->ServiceBySource(Song::Source::Subsonic), QLatin1String(SubsonicSettings::kSettingsGroup), this)),
-#endif
-#ifdef HAVE_TIDAL
-      tidal_view_(new StreamingFavoritesView(app->streaming_services()->ServiceBySource(Song::Source::Tidal), app->albumcover_loader(), QLatin1String(TidalSettings::kSettingsGroup), this)),
-#endif
-#ifdef HAVE_SPOTIFY
-      spotify_view_(new StreamingFavoritesView(app->streaming_services()->ServiceBySource(Song::Source::Spotify), app->albumcover_loader(), QLatin1String(SpotifySettings::kSettingsGroup), this)),
-#endif
-#ifdef HAVE_QOBUZ
-      qobuz_view_(new StreamingFavoritesView(app->streaming_services()->ServiceBySource(Song::Source::Qobuz), app->albumcover_loader(), QLatin1String(QobuzSettings::kSettingsGroup), this)),
-#endif
-#ifdef HAVE_PLEX
-      plex_view_(new StreamingLibraryView(app->streaming_services()->ServiceBySource(Song::Source::Plex), QLatin1String(PlexSettings::kSettingsGroup), this)),
-#endif
-#ifdef HAVE_JELLYFIN
-      jellyfin_view_(new StreamingFavoritesView(app->streaming_services()->ServiceBySource(Song::Source::Jellyfin), app->albumcover_loader(), QLatin1String(JellyfinSettings::kSettingsGroup), this)),
-#endif
       radio_view_(new RadioViewContainer(this)),
       collection_show_all_(nullptr),
       collection_show_duplicates_(nullptr),
@@ -501,24 +483,8 @@ MainWindow::MainWindow(Application *app,
   ui_->tabs->AddTab(file_view_, u"files"_s, IconLoader::Load(u"document-open"_s, true, 0, 32), tr("Files"));
   ui_->tabs->AddTab(radio_view_, u"radios"_s, IconLoader::Load(u"radio"_s, true, 0, 32), tr("Radios"));
   ui_->tabs->AddTab(device_view_, u"devices"_s, IconLoader::Load(u"device"_s, true, 0, 32), tr("Devices"));
-#ifdef HAVE_SUBSONIC
-  ui_->tabs->AddTab(subsonic_view_, u"subsonic"_s, IconLoader::Load(u"subsonic"_s, true, 0, 32), tr("Subsonic"));
-#endif
-#ifdef HAVE_TIDAL
-  ui_->tabs->AddTab(tidal_view_, u"tidal"_s, IconLoader::Load(u"tidal"_s, true, 0, 32), tr("Tidal"));
-#endif
-#ifdef HAVE_SPOTIFY
-  ui_->tabs->AddTab(spotify_view_, u"spotify"_s, IconLoader::Load(u"spotify"_s, true, 0, 32), tr("Spotify"));
-#endif
-#ifdef HAVE_QOBUZ
-  ui_->tabs->AddTab(qobuz_view_, u"qobuz"_s, IconLoader::Load(u"qobuz"_s, true, 0, 32), tr("Qobuz"));
-#endif
-#ifdef HAVE_PLEX
-  ui_->tabs->AddTab(plex_view_, u"plex"_s, IconLoader::Load(u"plex"_s, true, 0, 32), tr("Plex"));
-#endif
-#ifdef HAVE_JELLYFIN
-  ui_->tabs->AddTab(jellyfin_view_, u"jellyfin"_s, IconLoader::Load(u"jellyfin"_s, true, 0, 32), tr("Jellyfin"));
-#endif
+  // Add the streaming services which are enabled, before the order of the tabs is loaded.
+  ReloadStreamingServices(true);
 
   // Add the playing widget to the fancy tab widget
   ui_->tabs->AddBottomWidget(ui_->widget_playing);
@@ -853,59 +819,6 @@ MainWindow::MainWindow(Application *app,
   collection_view_->filter_widget()->AddMenuAction(collection_show_untagged_);
   collection_view_->filter_widget()->AddMenuAction(separator);
   collection_view_->filter_widget()->AddMenuAction(collection_config_action);
-
-#ifdef HAVE_SUBSONIC
-  QObject::connect(subsonic_view_, &StreamingLibraryView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(subsonic_view_->view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-#endif
-
-#ifdef HAVE_TIDAL
-  QObject::connect(tidal_view_, &StreamingFavoritesView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(tidal_view_->artists_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(tidal_view_->albums_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(tidal_view_->songs_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(tidal_view_->search_view(), &StreamingSearchView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(tidal_view_->search_view(), &StreamingSearchView::AddToPlaylist, this, &MainWindow::AddToPlaylist);
-  if (TidalServicePtr tidalservice = app_->streaming_services()->Service<TidalService>()) {
-    QObject::connect(this, &MainWindow::AuthorizationUrlReceived, &*tidalservice, &TidalService::AuthorizationUrlReceived);
-  }
-#endif
-
-#ifdef HAVE_QOBUZ
-  QObject::connect(qobuz_view_, &StreamingFavoritesView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(qobuz_view_->artists_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(qobuz_view_->albums_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(qobuz_view_->songs_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(qobuz_view_->search_view(), &StreamingSearchView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(qobuz_view_->search_view(), &StreamingSearchView::AddToPlaylist, this, &MainWindow::AddToPlaylist);
-#endif
-
-#ifdef HAVE_SPOTIFY
-  QObject::connect(spotify_view_, &StreamingFavoritesView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(spotify_view_->artists_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(spotify_view_->albums_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(spotify_view_->songs_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(spotify_view_->search_view(), &StreamingSearchView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(spotify_view_->search_view(), &StreamingSearchView::AddToPlaylist, this, &MainWindow::AddToPlaylist);
-  if (SpotifyServicePtr spotifyservice = app_->streaming_services()->Service<SpotifyService>()) {
-    QObject::connect(&*spotifyservice, &SpotifyService::UpdateSpotifyAccessToken, &*app_->player()->engine(), &EngineBase::UpdateSpotifyAccessToken);
-  }
-#endif
-
-#ifdef HAVE_PLEX
-  QObject::connect(plex_view_, &StreamingLibraryView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(plex_view_->view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-#endif
-
-#ifdef HAVE_JELLYFIN
-  QObject::connect(jellyfin_view_, &StreamingFavoritesView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(&*app_->streaming_services()->ServiceBySource(Song::Source::Jellyfin), &StreamingService::ShowErrorDialog, this, &MainWindow::ShowErrorDialog);
-  QObject::connect(jellyfin_view_->artists_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(jellyfin_view_->albums_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(jellyfin_view_->songs_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(jellyfin_view_->search_view(), &StreamingSearchView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(jellyfin_view_->search_view(), &StreamingSearchView::AddToPlaylist, this, &MainWindow::AddToPlaylist);
-#endif
 
   QObject::connect(radio_view_, &RadioViewContainer::Refresh, &*app_->radio_services(), &RadioServices::RefreshChannels);
   QObject::connect(radio_view_->view(), &RadioView::GetChannels, &*app_->radio_services(), &RadioServices::GetChannels);
@@ -1356,78 +1269,6 @@ void MainWindow::ReloadSettings() {
   album_cover_choice_controller_->search_cover_auto_action()->setChecked(s.value(MainWindowSettings::kSearchForCoverAuto, MainWindowSettings::kDefaultSearchForCoverAuto).toBool());
   s.endGroup();
 
-#ifdef HAVE_SUBSONIC
-  s.beginGroup(SubsonicSettings::kSettingsGroup);
-  bool enable_subsonic = s.value(SubsonicSettings::kEnabled, SubsonicSettings::kDefaultEnabled).toBool();
-  s.endGroup();
-  if (enable_subsonic) {
-    ui_->tabs->EnableTab(subsonic_view_);
-  }
-  else {
-    ui_->tabs->DisableTab(subsonic_view_);
-  }
-#endif
-
-#ifdef HAVE_TIDAL
-  s.beginGroup(TidalSettings::kSettingsGroup);
-  bool enable_tidal = s.value(TidalSettings::kEnabled, TidalSettings::kDefaultEnabled).toBool();
-  s.endGroup();
-  if (enable_tidal) {
-    ui_->tabs->EnableTab(tidal_view_);
-  }
-  else {
-    ui_->tabs->DisableTab(tidal_view_);
-  }
-#endif
-
-#ifdef HAVE_SPOTIFY
-  s.beginGroup(SpotifySettings::kSettingsGroup);
-  bool enable_spotify = s.value(SpotifySettings::kEnabled, SpotifySettings::kDefaultEnabled).toBool();
-  s.endGroup();
-  if (enable_spotify) {
-    ui_->tabs->EnableTab(spotify_view_);
-  }
-  else {
-    ui_->tabs->DisableTab(spotify_view_);
-  }
-#endif
-
-#ifdef HAVE_QOBUZ
-  s.beginGroup(QobuzSettings::kSettingsGroup);
-  bool enable_qobuz = s.value(QobuzSettings::kEnabled, QobuzSettings::kDefaultEnabled).toBool();
-  s.endGroup();
-  if (enable_qobuz) {
-    ui_->tabs->EnableTab(qobuz_view_);
-  }
-  else {
-    ui_->tabs->DisableTab(qobuz_view_);
-  }
-#endif
-
-#ifdef HAVE_PLEX
-  s.beginGroup(PlexSettings::kSettingsGroup);
-  bool enable_plex = s.value(PlexSettings::kEnabled, PlexSettings::kDefaultEnabled).toBool();
-  s.endGroup();
-  if (enable_plex) {
-    ui_->tabs->EnableTab(plex_view_);
-  }
-  else {
-    ui_->tabs->DisableTab(plex_view_);
-  }
-#endif
-
-#ifdef HAVE_JELLYFIN
-  s.beginGroup(JellyfinSettings::kSettingsGroup);
-  bool enable_jellyfin = s.value(JellyfinSettings::kEnabled, JellyfinSettings::kDefaultEnabled).toBool();
-  s.endGroup();
-  if (enable_jellyfin) {
-    ui_->tabs->EnableTab(jellyfin_view_);
-  }
-  else {
-    ui_->tabs->DisableTab(jellyfin_view_);
-  }
-#endif
-
   ui_->tabs->ReloadSettings();
 
 }
@@ -1452,6 +1293,8 @@ void MainWindow::ReloadAllSettings() {
   smartplaylists_view_->ReloadSettings();
   radio_view_->ReloadSettings();
   app_->streaming_services()->ReloadSettings();
+  // The services which were enabled are added after the settings of the other services are reloaded, they load the settings when they're added.
+  ReloadStreamingServices();
   app_->scrobbler()->ReloadSettings();
   app_->radio_services()->ReloadSettings();
   app_->cover_providers()->ReloadSettings();
@@ -1470,31 +1313,147 @@ void MainWindow::ReloadAllSettings() {
   // Reconcile the seekbar mode after both proxy styles have reloaded, so a moodbar/waveform change made from either Preferences page keeps the two mutually exclusive and the active style consistent.
   ui_->track_slider->ReloadSettings();
 #endif
-#ifdef HAVE_SUBSONIC
-  subsonic_view_->ReloadSettings();
-#endif
-#ifdef HAVE_TIDAL
-  tidal_view_->ReloadSettings();
-  tidal_view_->search_view()->ReloadSettings();
-#endif
-#ifdef HAVE_SPOTIFY
-  spotify_view_->ReloadSettings();
-  spotify_view_->search_view()->ReloadSettings();
-#endif
-#ifdef HAVE_QOBUZ
-  qobuz_view_->ReloadSettings();
-  qobuz_view_->search_view()->ReloadSettings();
-#endif
-#ifdef HAVE_PLEX
-  plex_view_->ReloadSettings();
-#endif
-#ifdef HAVE_JELLYFIN
-  jellyfin_view_->ReloadSettings();
-  jellyfin_view_->search_view()->ReloadSettings();
-#endif
+  for (QWidget *streaming_view : std::as_const(streaming_views_)) {
+    if (StreamingLibraryView *library_view = qobject_cast<StreamingLibraryView*>(streaming_view)) {
+      library_view->ReloadSettings();
+    }
+    else if (StreamingFavoritesView *favorites_view = qobject_cast<StreamingFavoritesView*>(streaming_view)) {
+      favorites_view->ReloadSettings();
+      favorites_view->search_view()->ReloadSettings();
+    }
+  }
 #ifdef HAVE_DISCORD_RPC
   discord_rich_presence_->ReloadSettings();
 #endif
+
+}
+
+QList<MainWindow::StreamingServiceTab> MainWindow::StreamingServiceTabs() const {
+
+  Settings s;
+  QList<StreamingServiceTab> tabs;
+
+#ifdef HAVE_SUBSONIC
+  s.beginGroup(SubsonicSettings::kSettingsGroup);
+  tabs << StreamingServiceTab{Song::Source::Subsonic, QLatin1String(SubsonicSettings::kSettingsGroup), s.value(SubsonicSettings::kEnabled, SubsonicSettings::kDefaultEnabled).toBool(), u"subsonic"_s, u"subsonic"_s, tr("Subsonic"), StreamingViewType::Library};
+  s.endGroup();
+#endif
+
+#ifdef HAVE_TIDAL
+  s.beginGroup(TidalSettings::kSettingsGroup);
+  tabs << StreamingServiceTab{Song::Source::Tidal, QLatin1String(TidalSettings::kSettingsGroup), s.value(TidalSettings::kEnabled, TidalSettings::kDefaultEnabled).toBool(), u"tidal"_s, u"tidal"_s, tr("Tidal"), StreamingViewType::Favorites};
+  s.endGroup();
+#endif
+
+#ifdef HAVE_SPOTIFY
+  s.beginGroup(SpotifySettings::kSettingsGroup);
+  tabs << StreamingServiceTab{Song::Source::Spotify, QLatin1String(SpotifySettings::kSettingsGroup), s.value(SpotifySettings::kEnabled, SpotifySettings::kDefaultEnabled).toBool(), u"spotify"_s, u"spotify"_s, tr("Spotify"), StreamingViewType::Favorites};
+  s.endGroup();
+#endif
+
+#ifdef HAVE_QOBUZ
+  s.beginGroup(QobuzSettings::kSettingsGroup);
+  tabs << StreamingServiceTab{Song::Source::Qobuz, QLatin1String(QobuzSettings::kSettingsGroup), s.value(QobuzSettings::kEnabled, QobuzSettings::kDefaultEnabled).toBool(), u"qobuz"_s, u"qobuz"_s, tr("Qobuz"), StreamingViewType::Favorites};
+  s.endGroup();
+#endif
+
+#ifdef HAVE_PLEX
+  s.beginGroup(PlexSettings::kSettingsGroup);
+  tabs << StreamingServiceTab{Song::Source::Plex, QLatin1String(PlexSettings::kSettingsGroup), s.value(PlexSettings::kEnabled, PlexSettings::kDefaultEnabled).toBool(), u"plex"_s, u"plex"_s, tr("Plex"), StreamingViewType::Library};
+  s.endGroup();
+#endif
+
+#ifdef HAVE_JELLYFIN
+  s.beginGroup(JellyfinSettings::kSettingsGroup);
+  tabs << StreamingServiceTab{Song::Source::Jellyfin, QLatin1String(JellyfinSettings::kSettingsGroup), s.value(JellyfinSettings::kEnabled, JellyfinSettings::kDefaultEnabled).toBool(), u"jellyfin"_s, u"jellyfin"_s, tr("Jellyfin"), StreamingViewType::Favorites};
+  s.endGroup();
+#endif
+
+  return tabs;
+
+}
+
+void MainWindow::ReloadStreamingServices(const bool startup) {
+
+  const QList<StreamingServiceTab> tabs = StreamingServiceTabs();
+  for (const StreamingServiceTab &tab : tabs) {
+    const bool running = app_->streaming_services()->ServiceBySource(tab.source) != nullptr;
+    if (tab.enabled && !running) {
+      AddStreamingService(tab, startup);
+    }
+    else if (!tab.enabled && running) {
+      RemoveStreamingService(tab.source);
+    }
+  }
+
+}
+
+void MainWindow::AddStreamingService(const StreamingServiceTab &tab, const bool startup) {
+
+  const StreamingServicePtr service = app_->CreateStreamingService(tab.source);
+  if (!service) return;
+
+  // The service can emit these signals when it loads the settings, so they're connected before it's added.
+#ifdef HAVE_TIDAL
+  if (TidalService *tidal_service = qobject_cast<TidalService*>(&*service)) {
+    QObject::connect(this, &MainWindow::AuthorizationUrlReceived, tidal_service, &TidalService::AuthorizationUrlReceived);
+  }
+#endif
+#ifdef HAVE_SPOTIFY
+  if (SpotifyService *spotify_service = qobject_cast<SpotifyService*>(&*service)) {
+    QObject::connect(spotify_service, &SpotifyService::UpdateSpotifyAccessToken, &*app_->player()->engine(), &EngineBase::UpdateSpotifyAccessToken);
+  }
+#endif
+  if (tab.source == Song::Source::Jellyfin) {
+    QObject::connect(&*service, &StreamingService::ShowErrorDialog, this, &MainWindow::ShowErrorDialog);
+  }
+
+  app_->streaming_services()->AddService(service);
+
+  QWidget *view = nullptr;
+  switch (tab.view_type) {
+    case StreamingViewType::Library:{
+      StreamingLibraryView *library_view = new StreamingLibraryView(service, tab.settings_group, this);
+      QObject::connect(library_view, &StreamingLibraryView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
+      QObject::connect(library_view->view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
+      view = library_view;
+      break;
+    }
+    case StreamingViewType::Favorites:{
+      StreamingFavoritesView *favorites_view = new StreamingFavoritesView(service, app_->albumcover_loader(), tab.settings_group, this);
+      QObject::connect(favorites_view, &StreamingFavoritesView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
+      QObject::connect(favorites_view->artists_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
+      QObject::connect(favorites_view->albums_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
+      QObject::connect(favorites_view->songs_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
+      QObject::connect(favorites_view->search_view(), &StreamingSearchView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
+      QObject::connect(favorites_view->search_view(), &StreamingSearchView::AddToPlaylist, this, &MainWindow::AddToPlaylist);
+      view = favorites_view;
+      break;
+    }
+  }
+
+  streaming_views_.insert(tab.source, view);
+  ui_->tabs->AddTab(view, tab.name, IconLoader::Load(tab.icon, true, 0, 32), tab.label);
+  // At startup the tabs are shown when the order of the tabs is loaded.
+  if (!startup) ui_->tabs->EnableTab(view);
+
+}
+
+void MainWindow::RemoveStreamingService(const Song::Source source) {
+
+  // The view uses the models of the service, so it's deleted before the service.
+  if (QWidget *view = streaming_views_.take(source)) {
+    ui_->tabs->RemoveTab(view);
+    delete view;
+  }
+
+  if (const StreamingServicePtr service = app_->streaming_services()->ServiceBySource(source)) {
+    QObject::disconnect(this, nullptr, &*service, nullptr);
+    QObject::disconnect(&*service, nullptr, this, nullptr);
+    QObject::disconnect(&*service, nullptr, &*app_->player()->engine(), nullptr);
+  }
+
+  app_->streaming_services()->RemoveService(source);
 
 }
 
@@ -3362,6 +3321,8 @@ SettingsDialog *MainWindow::CreateSettingsDialog() {
                                                        app_->lyrics_providers(),
                                                        app_->scrobbler(),
                                                        app_->streaming_services(),
+                                                       app_->network(),
+                                                       app_->credentials_manager(),
                                                        appearance_,
 #ifdef HAVE_GLOBALSHORTCUTS
                                                        globalshortcuts_manager_,
@@ -3876,38 +3837,26 @@ void MainWindow::FocusSearchField() {
 
   if (ui_->tabs->currentIndex() == ui_->tabs->IndexOfTab(collection_view_) && !collection_view_->filter_widget()->SearchFieldHasFocus()) {
     collection_view_->filter_widget()->FocusSearchField();
+    return;
   }
-#ifdef HAVE_SUBSONIC
-  else if (ui_->tabs->currentIndex() == ui_->tabs->IndexOfTab(subsonic_view_) && !subsonic_view_->SearchFieldHasFocus()) {
-    subsonic_view_->FocusSearchField();
+
+  for (QWidget *streaming_view : std::as_const(streaming_views_)) {
+    if (ui_->tabs->currentIndex() != ui_->tabs->IndexOfTab(streaming_view)) continue;
+    if (StreamingLibraryView *library_view = qobject_cast<StreamingLibraryView*>(streaming_view)) {
+      if (!library_view->SearchFieldHasFocus()) {
+        library_view->FocusSearchField();
+        return;
+      }
+    }
+    else if (StreamingFavoritesView *favorites_view = qobject_cast<StreamingFavoritesView*>(streaming_view)) {
+      if (!favorites_view->SearchFieldHasFocus()) {
+        favorites_view->FocusSearchField();
+        return;
+      }
+    }
   }
-#endif
-#ifdef HAVE_TIDAL
-  else if (ui_->tabs->currentIndex() == ui_->tabs->IndexOfTab(tidal_view_) && !tidal_view_->SearchFieldHasFocus()) {
-    tidal_view_->FocusSearchField();
-  }
-#endif
-#ifdef HAVE_SPOTIFY
-  else if (ui_->tabs->currentIndex() == ui_->tabs->IndexOfTab(spotify_view_) && !spotify_view_->SearchFieldHasFocus()) {
-    spotify_view_->FocusSearchField();
-  }
-#endif
-#ifdef HAVE_QOBUZ
-  else if (ui_->tabs->currentIndex() == ui_->tabs->IndexOfTab(qobuz_view_) && !qobuz_view_->SearchFieldHasFocus()) {
-    qobuz_view_->FocusSearchField();
-  }
-#endif
-#ifdef HAVE_PLEX
-  else if (ui_->tabs->currentIndex() == ui_->tabs->IndexOfTab(plex_view_) && !plex_view_->SearchFieldHasFocus()) {
-    plex_view_->FocusSearchField();
-  }
-#endif
-#ifdef HAVE_JELLYFIN
-  else if (ui_->tabs->currentIndex() == ui_->tabs->IndexOfTab(jellyfin_view_) && !jellyfin_view_->SearchFieldHasFocus()) {
-    jellyfin_view_->FocusSearchField();
-  }
-#endif
-  else if (!ui_->playlist->SearchFieldHasFocus()) {
+
+  if (!ui_->playlist->SearchFieldHasFocus()) {
     ui_->playlist->FocusSearchField();
   }
 
@@ -3978,8 +3927,9 @@ void MainWindow::ProcessMetadataQueue() {
 #ifdef HAVE_QOBUZ
   if (metadata_queue_entry.source == Song::Source::Qobuz) {
     if (QobuzServicePtr qobuz_service = app_->streaming_services()->Service<QobuzService>()) {
+      // The request uses the service, so the slots keep the service until the request finished, also when the service is removed because it was disabled.
       QobuzMetadataRequest *request = new QobuzMetadataRequest(&*qobuz_service, qobuz_service->network(), this);
-      QObject::connect(request, &QobuzMetadataRequest::MetadataReceived, this, [this, metadata_queue_entry, request](const QString &received_track_id, const Song &fetched_song) {
+      QObject::connect(request, &QobuzMetadataRequest::MetadataReceived, this, [this, metadata_queue_entry, request, qobuz_service](const QString &received_track_id, const Song &fetched_song) {
         Q_UNUSED(received_track_id);
         Playlist *playlist = PlaylistOfIndex(metadata_queue_entry.persistent_index);
         if (playlist && fetched_song.is_valid()) {
@@ -4010,7 +3960,7 @@ void MainWindow::ProcessMetadataQueue() {
           metadata_queue_timer_->start();
         }
       });
-      QObject::connect(request, &QobuzMetadataRequest::MetadataFailure, this, [this, request](const QString &failed_track_id, const QString &error) {
+      QObject::connect(request, &QobuzMetadataRequest::MetadataFailure, this, [this, request, qobuz_service](const QString &failed_track_id, const QString &error) {
         Q_UNUSED(failed_track_id);
         qLog(Error) << "Failed to fetch Qobuz metadata:" << error;
         request->deleteLater();
@@ -4028,8 +3978,9 @@ void MainWindow::ProcessMetadataQueue() {
 #ifdef HAVE_SPOTIFY
   if (metadata_queue_entry.source == Song::Source::Spotify) {
     if (SpotifyServicePtr spotify_service = app_->streaming_services()->Service<SpotifyService>()) {
+      // The request uses the service, so the slots keep the service until the request finished, also when the service is removed because it was disabled.
       SpotifyMetadataRequest *request = new SpotifyMetadataRequest(&*spotify_service, app_->network(), this);
-      QObject::connect(request, &SpotifyMetadataRequest::MetadataReceived, this, [this, metadata_queue_entry, request](const QString &received_track_id, const Song &fetched_song) {
+      QObject::connect(request, &SpotifyMetadataRequest::MetadataReceived, this, [this, metadata_queue_entry, request, spotify_service](const QString &received_track_id, const Song &fetched_song) {
         Q_UNUSED(received_track_id);
         Playlist *playlist = PlaylistOfIndex(metadata_queue_entry.persistent_index);
         if (playlist && fetched_song.is_valid()) {
@@ -4060,7 +4011,7 @@ void MainWindow::ProcessMetadataQueue() {
           metadata_queue_timer_->start();
         }
       });
-      QObject::connect(request, &SpotifyMetadataRequest::MetadataFailure, this, [this, request](const QString &failed_track_id, const QString &error) {
+      QObject::connect(request, &SpotifyMetadataRequest::MetadataFailure, this, [this, request, spotify_service](const QString &failed_track_id, const QString &error) {
         Q_UNUSED(failed_track_id);
         qLog(Error) << "Failed to fetch Spotify metadata:" << error;
         request->deleteLater();

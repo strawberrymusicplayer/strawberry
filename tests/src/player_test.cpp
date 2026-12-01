@@ -212,6 +212,9 @@ class PlayerTest : public ::testing::Test {
 
   bool PlaysPaused() const { return player_->pause_; }
 
+  bool IsLoading(const QUrl &url) const { return player_->loading_async_.contains(url); }
+  QUrl CurrentTrackLoadingUrl() const { return player_->current_track_loading_url_; }
+
   // Previous restarts the current track when the last press is older than two seconds.
   void UseRestartBehaviourWithLastPressed(const QDateTime &last_pressed) {
     player_->engine_ = make_shared<TestEngine>();
@@ -291,6 +294,25 @@ TEST_F(PlayerTest, EndOfPreviousTrackDoesNotSkipLoadingTrack) {
   EXPECT_EQ(1, playlist_manager_->active()->current_row());
   EXPECT_TRUE(player_->GetCurrentItem());
   EXPECT_TRUE(url_handler_.started_urls.isEmpty());
+
+}
+
+// Regression test: a URL which was loading when its URL handler was unregistered, like when the streaming service was disabled, was never loaded again, since the URL handler didn't complete the load anymore.
+TEST_F(PlayerTest, UnregisteredUrlHandlerDoesNotKeepUrlLoading) {
+
+  PlayTrackLoadingAsynchronously(1);
+  const QUrl url(u"test:second"_s);
+  ASSERT_TRUE(IsLoading(url));
+
+  url_handlers_->Unregister(&url_handler_);
+  EXPECT_FALSE(IsLoading(url));
+  EXPECT_TRUE(CurrentTrackLoadingUrl().isEmpty());
+
+  // The URL is loaded again when the URL handler is registered again.
+  url_handlers_->Register(&url_handler_);
+  url_handler_.started_urls.clear();
+  PlayTrackLoadingAsynchronously(1);
+  EXPECT_EQ(QList<QUrl>() << url, url_handler_.started_urls);
 
 }
 

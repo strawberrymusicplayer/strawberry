@@ -42,10 +42,10 @@
 using namespace Qt::Literals::StringLiterals;
 using namespace JellyfinSettings;
 
-JellyfinSettingsPage::JellyfinSettingsPage(SettingsDialog *dialog, const SharedPtr<JellyfinService> service, QWidget *parent)
-    : SettingsPage(dialog, parent),
+JellyfinSettingsPage::JellyfinSettingsPage(SettingsDialog *dialog, const SharedPtr<StreamingServices> streaming_services, const SharedPtr<CredentialsManager> credentials_manager, QWidget *parent)
+    : StreamingSettingsPage(dialog, streaming_services, Song::Source::Jellyfin, parent),
       ui_(new Ui::JellyfinSettingsPage),
-      service_(service),
+      credentials_manager_(credentials_manager),
       test_pending_(false),
       password_save_failed_(false),
       password_requested_(false) {
@@ -55,13 +55,28 @@ JellyfinSettingsPage::JellyfinSettingsPage(SettingsDialog *dialog, const SharedP
 
   QObject::connect(ui_->button_test, &QPushButton::clicked, this, &JellyfinSettingsPage::TestClicked);
   QObject::connect(ui_->enable, &QCheckBox::toggled, this, &JellyfinSettingsPage::EnableToggled);
-  QObject::connect(this, &JellyfinSettingsPage::Test, &*service_, &JellyfinService::SendPingWithCredentials);
-
-  // The results show a dialog, don't show it while the service is updating its login state.
-  QObject::connect(&*service_, &JellyfinService::TestFailure, this, &JellyfinSettingsPage::TestFailure, Qt::QueuedConnection);
-  QObject::connect(&*service_, &JellyfinService::TestSuccess, this, &JellyfinSettingsPage::TestSuccess, Qt::QueuedConnection);
 
   dialog->installEventFilter(this);
+
+  InitStreamingService(QList<QWidget*>() << ui_->button_test);
+
+}
+
+void JellyfinSettingsPage::ConnectService(StreamingService *service) {
+
+  JellyfinService *jellyfin_service = qobject_cast<JellyfinService*>(service);
+  if (!jellyfin_service) return;
+
+  // The results show a dialog, don't show it while the service is updating its login state.
+  QObject::connect(jellyfin_service, &JellyfinService::TestFailure, this, &JellyfinSettingsPage::TestFailure, Qt::QueuedConnection);
+  QObject::connect(jellyfin_service, &JellyfinService::TestSuccess, this, &JellyfinSettingsPage::TestSuccess, Qt::QueuedConnection);
+
+}
+
+void JellyfinSettingsPage::ServiceChanged() {
+
+  // The test of a removed service is not finished.
+  test_pending_ = false;
 
 }
 
@@ -110,7 +125,7 @@ void JellyfinSettingsPage::ReadPassword() {
   if (password_requested_ || ui_->username->text().isEmpty()) return;
   password_requested_ = true;
 
-  read_password_reply_ = service_->credentials_manager()->ReadPasswordAsync(QLatin1String(kCredentialsService));
+  read_password_reply_ = credentials_manager_->ReadPasswordAsync(QLatin1String(kCredentialsService));
   QObject::connect(&*read_password_reply_, &CredentialsReply::Finished, this, &JellyfinSettingsPage::ReadPasswordFinished);
 
 }
@@ -194,6 +209,7 @@ void JellyfinSettingsPage::Save() {
   }
 
   s.setValue(kEnabled, enabled);
+  JellyfinService::SaveFavoritesAccount();
   s.setValue(kUrl, server_url);
   // Only remember an HTTP server URL the user accepted, a declined or unconfirmed URL is confirmed when Jellyfin is enabled.
   if (server_url.scheme() == "http"_L1 && server_url == confirmed_server_url_) {
@@ -219,10 +235,13 @@ void JellyfinSettingsPage::Save() {
       QObject::disconnect(&*save_password_reply_, nullptr, this, nullptr);
     }
     saving_password_ = password;
-    save_password_reply_ = service_->credentials_manager()->SavePasswordAsync(QLatin1String(kCredentialsService), password);
+    save_password_reply_ = credentials_manager_->SavePasswordAsync(QLatin1String(kCredentialsService), password);
     QObject::connect(&*save_password_reply_, &CredentialsReply::Finished, this, &JellyfinSettingsPage::SavePasswordFinished);
     loaded_password_ = password;
-    service_->PasswordSaved();
+    // A service which is created later reads the password when it loads the settings.
+    if (const SharedPtr<JellyfinService> jellyfin_service = service<JellyfinService>()) {
+      jellyfin_service->PasswordSaved();
+    }
   }
 
   s.setValue(kHTTP2, ui_->checkbox_http2->isChecked());
@@ -249,8 +268,11 @@ void JellyfinSettingsPage::TestClicked() {
 
   if (!ConfirmServerUrl(server_url)) return;
 
+  const SharedPtr<JellyfinService> jellyfin_service = service<JellyfinService>();
+  if (!jellyfin_service) return;
+
   test_pending_ = true;
-  Q_EMIT Test(server_url, ui_->username->text(), ui_->password->text(), ui_->checkbox_http2->isChecked(), ui_->checkbox_verify_certificate->isChecked());
+  jellyfin_service->SendPingWithCredentials(server_url, ui_->username->text(), ui_->password->text(), ui_->checkbox_http2->isChecked(), ui_->checkbox_verify_certificate->isChecked());
   ui_->button_test->setEnabled(false);
 
 }
@@ -258,7 +280,7 @@ void JellyfinSettingsPage::TestClicked() {
 bool JellyfinSettingsPage::eventFilter(QObject *object, QEvent *event) {
 
   if (object == dialog() && event->type() == QEvent::Enter && !test_pending_) {
-    ui_->button_test->setEnabled(true);
+    ui_->button_test->setEnabled(service_running());
   }
 
   return SettingsPage::eventFilter(object, event);
@@ -267,8 +289,11 @@ bool JellyfinSettingsPage::eventFilter(QObject *object, QEvent *event) {
 
 void JellyfinSettingsPage::TestSuccess() {
 
+  // The result is received queued, the service can have been removed since, then it's not the result of the test which is pending.
+  if (!IsRunningService(sender())) return;
+
   test_pending_ = false;
-  ui_->button_test->setEnabled(true);
+  ui_->button_test->setEnabled(service_running());
 
   if (!isVisible()) return;
   QMessageBox::information(this, tr("Test successful!"), tr("Test successful!"));
@@ -277,8 +302,11 @@ void JellyfinSettingsPage::TestSuccess() {
 
 void JellyfinSettingsPage::TestFailure(const QString &failure_reason) {
 
+  // The result is received queued, the service can have been removed since, then it's not the result of the test which is pending.
+  if (!IsRunningService(sender())) return;
+
   test_pending_ = false;
-  ui_->button_test->setEnabled(true);
+  ui_->button_test->setEnabled(service_running());
 
   if (!isVisible()) return;
   QMessageBox::warning(this, tr("Test failed!"), failure_reason);

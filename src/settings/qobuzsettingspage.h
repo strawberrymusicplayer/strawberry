@@ -24,20 +24,22 @@
 #include <QString>
 
 #include "includes/shared_ptr.h"
-#include "settings/settingspage.h"
+#include "settings/streamingsettingspage.h"
 
 class QShowEvent;
 class QEvent;
 class SettingsDialog;
-class QobuzService;
+class StreamingService;
+class StreamingServices;
+class NetworkAccessManager;
 class QobuzApiCredentialFetcher;
 class Ui_QobuzSettingsPage;
 
-class QobuzSettingsPage : public SettingsPage {
+class QobuzSettingsPage : public StreamingSettingsPage {
   Q_OBJECT
 
  public:
-  explicit QobuzSettingsPage(SettingsDialog *dialog, const SharedPtr<QobuzService> service, QWidget *parent = nullptr);
+  explicit QobuzSettingsPage(SettingsDialog *dialog, const SharedPtr<StreamingServices> streaming_services, const SharedPtr<NetworkAccessManager> network, QWidget *parent = nullptr);
   ~QobuzSettingsPage() override;
 
   void Load() override;
@@ -47,6 +49,8 @@ class QobuzSettingsPage : public SettingsPage {
 
  protected:
   void showEvent(QShowEvent *e) override;
+  void ConnectService(StreamingService *service) override;
+  void ServiceChanged() override;
 
  private Q_SLOTS:
   void LoginClicked();
@@ -58,8 +62,11 @@ class QobuzSettingsPage : public SettingsPage {
   void ApiCredentialsFetchError(const QString &error);
 
  private:
+  void UpdateLoginState();
+
+ private:
   Ui_QobuzSettingsPage *ui_;
-  const SharedPtr<QobuzService> service_;
+  const SharedPtr<NetworkAccessManager> network_;
   QobuzApiCredentialFetcher *api_credential_fetcher_;
 };
 

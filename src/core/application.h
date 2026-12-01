@@ -33,6 +33,7 @@
 
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
+#include "core/song.h"
 
 class QThread;
 
@@ -56,6 +57,7 @@ class AlbumCoverLoader;
 class CurrentAlbumCoverLoader;
 class CoverProviders;
 class LyricsProviders;
+class StreamingService;
 class StreamingServices;
 class RadioServices;
 #ifdef HAVE_MOODBAR
@@ -112,6 +114,8 @@ class Application : public QObject {
 #endif
 
   SharedPtr<AudioScrobbler> scrobbler() const;
+
+  SharedPtr<StreamingService> CreateStreamingService(const Song::Source source) const;
 
   void Exit();
 

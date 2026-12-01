@@ -92,7 +92,14 @@ SongLoader::SongLoader(const SharedPtr<UrlHandlers> url_handlers,
                    << u"rtsp"_s
                    << u"rtspu"_s
                    << u"rtspt"_s
-                   << u"rtsph"_s;
+                   << u"rtsph"_s
+                   // The URL schemes of the streaming services, the URL handler is only registered while the service is enabled, so the songs can be added when it's not.
+                   << u"subsonic"_s
+                   << u"plex"_s
+                   << u"tidal"_s
+                   << u"spotify"_s
+                   << u"qobuz"_s
+                   << u"jellyfin"_s;
   }
 
   timeout_timer_->setSingleShot(true);
