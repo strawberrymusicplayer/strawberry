@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -17,9 +17,6 @@
  *
  */
 
-#ifndef KEYMAPPER_X11_H
-#define KEYMAPPER_X11_H
-
 #include "config.h"
 
 #include <QtGlobal>
@@ -32,10 +29,11 @@
 #include <X11/keysymdef.h>
 #include <X11/XF86keysym.h>
 
-namespace KeyMapperX11 {
+#include "x11keymapper.h"
 
-// Returns the map of Qt keys to native key codes, it's created the first time it's used.
-inline const QMap<Qt::Key, quint32> &KeyMap() {
+namespace X11KeyMapper {
+
+const QMap<Qt::Key, quint32> &KeyMap() {
 
   static const QMap<Qt::Key, quint32> keymap = {
 
@@ -252,6 +250,4 @@ inline const QMap<Qt::Key, quint32> &KeyMap() {
 
 }
 
-}  // namespace KeyMapperX11
-
-#endif  // KEYMAPPER_X11_H
+}  // namespace X11KeyMapper

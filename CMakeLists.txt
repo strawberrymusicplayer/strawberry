@@ -1433,7 +1433,7 @@ if(HAVE_GLOBALSHORTCUTS)
   endif()
 
   if(HAVE_X11_GLOBALSHORTCUTS)
-    list(APPEND SOURCES src/globalshortcuts/globalshortcutsbackend-x11.cpp src/globalshortcuts/globalshortcut.cpp src/globalshortcuts/globalshortcut-x11.cpp)
+    list(APPEND SOURCES src/globalshortcuts/globalshortcutsbackend-x11.cpp src/globalshortcuts/globalshortcut.cpp src/globalshortcuts/globalshortcut-x11.cpp src/globalshortcuts/x11keymapper.cpp)
     list(APPEND HEADERS src/globalshortcuts/globalshortcutsbackend-x11.h src/globalshortcuts/globalshortcut.h)
   endif()
 
@@ -1443,7 +1443,7 @@ if(HAVE_GLOBALSHORTCUTS)
   endif()
 
   if(WIN32)
-    list(APPEND SOURCES src/globalshortcuts/globalshortcutsbackend-win.cpp src/globalshortcuts/globalshortcut.cpp src/globalshortcuts/globalshortcut-win.cpp)
+    list(APPEND SOURCES src/globalshortcuts/globalshortcutsbackend-win.cpp src/globalshortcuts/globalshortcut.cpp src/globalshortcuts/globalshortcut-win.cpp src/globalshortcuts/windowskeymapper.cpp)
     list(APPEND HEADERS src/globalshortcuts/globalshortcutsbackend-win.h src/globalshortcuts/globalshortcut.h)
   endif()
 

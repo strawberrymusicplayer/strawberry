@@ -23,7 +23,7 @@
 #include <qt_windows.h>
 
 #include "globalshortcut.h"
-#include "keymapper_win.h"
+#include "windowskeymapper.h"
 
 #include "core/logging.h"
 
@@ -54,8 +54,8 @@ int GlobalShortcut::nativeModifiers(const Qt::KeyboardModifiers qt_mods) {
 int GlobalShortcut::nativeKeycode(const Qt::Key qt_keycode) {
 
   int key_code = 0;
-  if (KeyMapperWin::KeyMap().contains(qt_keycode)) {
-    key_code = static_cast<int>(KeyMapperWin::KeyMap().value(qt_keycode));
+  if (WindowsKeyMapper::KeyMap().contains(qt_keycode)) {
+    key_code = static_cast<int>(WindowsKeyMapper::KeyMap().value(qt_keycode));
   }
   return key_code;
 

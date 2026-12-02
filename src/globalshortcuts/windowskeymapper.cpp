@@ -17,19 +17,17 @@
  *
  */
 
-#ifndef KEYMAPPER_WIN_H
-#define KEYMAPPER_WIN_H
-
 #include "config.h"
 
 #include <QtGlobal>
 #include <QMap>
 #include <qt_windows.h>
 
-namespace KeyMapperWin {
+#include "windowskeymapper.h"
 
-// Returns the map of Qt keys to native key codes, it's created the first time it's used.
-inline const QMap<Qt::Key, quint32> &KeyMap() {
+namespace WindowsKeyMapper {
+
+const QMap<Qt::Key, quint32> &KeyMap() {
 
   static const QMap<Qt::Key, quint32> keymap = {
 
@@ -145,6 +143,4 @@ inline const QMap<Qt::Key, quint32> &KeyMap() {
 
 }
 
-}  // namespace KeyMapperWin
-
-#endif  // KEYMAPPER_WIN_H
+}  // namespace WindowsKeyMapper

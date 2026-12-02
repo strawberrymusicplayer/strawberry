@@ -28,7 +28,7 @@
 #include <QScreen>
 
 #include "globalshortcut.h"
-#include "keymapper_x11.h"
+#include "x11keymapper.h"
 
 #include <X11/X.h>
 #include <X11/Xlib.h>
@@ -80,8 +80,8 @@ int GlobalShortcut::nativeKeycode(const Qt::Key qt_keycode) {
   if (!disp) return 0;
 
   quint32 keysym = 0;
-  if (KeyMapperX11::KeyMap().contains(qt_keycode)) {
-    keysym = KeyMapperX11::KeyMap().value(qt_keycode);
+  if (X11KeyMapper::KeyMap().contains(qt_keycode)) {
+    keysym = X11KeyMapper::KeyMap().value(qt_keycode);
   }
   else {
     keysym = XStringToKeysym(QKeySequence(qt_keycode).toString().toLatin1().data());

@@ -83,8 +83,10 @@ Files: src/core/main.h
        src/globalshortcuts/globalshortcut.h
        src/globalshortcuts/globalshortcut-x11.cpp
        src/globalshortcuts/globalshortcut-win.cpp
-       src/globalshortcuts/keymapper_x11.h
-       src/globalshortcuts/keymapper_win.h
+       src/globalshortcuts/x11keymapper.cpp
+       src/globalshortcuts/x11keymapper.h
+       src/globalshortcuts/windowskeymapper.cpp
+       src/globalshortcuts/windowskeymapper.h
        src/lyrics/*
        src/scrobbler/*
        src/subsonic/*
