@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2020-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,18 +21,21 @@
 
 #include "config.h"
 
+#include <utility>
+
 #include <QObject>
 #include <QWidget>
 #include <QList>
+#include <QSize>
+#include <QIcon>
 #include <QPixmap>
+#include <QImage>
 #include <QAction>
 #include <QTimer>
 
 #include <windows.h>
 #include <commctrl.h>
 #include <shobjidl.h>
-
-extern HICON qt_pixmapToWinHICON(const QPixmap &p);
 
 #include "core/logging.h"
 #include "windows7thumbbar.h"
@@ -55,18 +58,29 @@ Windows7ThumbBar::Windows7ThumbBar(QWidget *widget)
 
 }
 
+Windows7ThumbBar::~Windows7ThumbBar() {
+
+  if (taskbar_list_) {
+    taskbar_list_->Release();
+    taskbar_list_ = nullptr;
+  }
+
+}
+
 void Windows7ThumbBar::SetActions(const QList<QAction*> &actions) {
 
-  qLog(Debug) << "Setting actions";
-  Q_ASSERT(actions.count() <= kMaxButtonCount);
-
+  // The taskbar supports a limited number of buttons, and the buttons are set up in arrays of that size.
   actions_ = actions;
-  for (QAction *action : actions) {
+  if (actions_.count() > kMaxButtonCount) {
+    qLog(Warning) << "Only" << kMaxButtonCount << "thumbbar buttons are supported, ignoring" << actions_.count() - kMaxButtonCount << "actions";
+    actions_ = actions_.mid(0, kMaxButtonCount);
+  }
+
+  for (QAction *action : std::as_const(actions_)) {
     if (action) {
       QObject::connect(action, &QAction::changed, this, &Windows7ThumbBar::ActionChangedTriggered);
     }
   }
-  qLog(Debug) << "Done";
 
 }
 
@@ -74,11 +88,7 @@ ITaskbarList3 *Windows7ThumbBar::CreateTaskbarList() {
 
   ITaskbarList3 *taskbar_list = nullptr;
 
-  // Copied from win7 SDK shobjidl.h
-  static const GUID CLSID_ITaskbarList = { 0x56FDF344, 0xFD6D, 0x11d0, { 0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90 } };
-
-  // Create the taskbar list
-  HRESULT hr = CoCreateInstance(CLSID_ITaskbarList, nullptr, CLSCTX_ALL, IID_ITaskbarList3, reinterpret_cast<void**>(&taskbar_list));
+  HRESULT hr = CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_ITaskbarList3, reinterpret_cast<void**>(&taskbar_list));
   if (hr != S_OK) {
     qLog(Warning) << "Error creating the ITaskbarList3 interface" << Qt::hex << DWORD(hr);
     return nullptr;
@@ -98,7 +108,9 @@ ITaskbarList3 *Windows7ThumbBar::CreateTaskbarList() {
 void Windows7ThumbBar::SetupButton(const QAction *action, THUMBBUTTON *button) {
 
   if (action) {
-    button->hIcon = qt_pixmapToWinHICON(action->icon().pixmap(kIconSize));
+    // The icon is created in the size for the scale factor of the window, otherwise it's scaled up by the taskbar on displays with a scale factor.
+    const QPixmap pixmap = action->icon().pixmap(QSize(kIconSize, kIconSize), widget_->devicePixelRatioF());
+    button->hIcon = pixmap.isNull() ? nullptr : pixmap.toImage().toHICON();
     button->dwFlags = action->isEnabled() ? THBF_ENABLED : THBF_DISABLED;
     // szTip holds 260 wchar_t - clamp so a long action text can't overflow the fixed buffer.
     const int n = qMin(action->text().length(), 259);
@@ -158,7 +170,8 @@ void Windows7ThumbBar::HandleWinEvent(MSG *msg) {
     }
 
   }
-  else if (msg->message == WM_COMMAND) {
+  // A thumbbar button sends a WM_COMMAND message with THBN_CLICKED, other WM_COMMAND messages don't activate a button.
+  else if (msg->message == WM_COMMAND && HIWORD(msg->wParam) == THBN_CLICKED) {
     const int button_id = LOWORD(msg->wParam);
 
     if (button_id >= 0 && button_id < actions_.count()) {
