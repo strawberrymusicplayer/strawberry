@@ -1912,18 +1912,18 @@ void Song::InitFromItdb(Itdb_Track *track, const QString &prefix) {
 
 void Song::ToItdb(Itdb_Track *track) const {
 
-  track->title = strdup(d->title_.toUtf8().constData());
-  track->album = strdup(d->album_.toUtf8().constData());
-  track->artist = strdup(d->artist_.toUtf8().constData());
-  track->albumartist = strdup(d->albumartist_.toUtf8().constData());
+  track->title = g_strdup(d->title_.toUtf8().constData());
+  track->album = g_strdup(d->album_.toUtf8().constData());
+  track->artist = g_strdup(d->artist_.toUtf8().constData());
+  track->albumartist = g_strdup(d->albumartist_.toUtf8().constData());
   track->track_nr = d->track_;
   track->cd_nr = d->disc_;
   track->year = d->year_;
-  track->genre = strdup(d->genre_.toUtf8().constData());
+  track->genre = g_strdup(d->genre_.toUtf8().constData());
   track->compilation = d->compilation_;
-  track->composer = strdup(d->composer_.toUtf8().constData());
-  track->grouping = strdup(d->grouping_.toUtf8().constData());
-  track->comment = strdup(d->comment_.toUtf8().constData());
+  track->composer = g_strdup(d->composer_.toUtf8().constData());
+  track->grouping = g_strdup(d->grouping_.toUtf8().constData());
+  track->comment = g_strdup(d->comment_.toUtf8().constData());
 
   track->tracklen = static_cast<int>(length_nanosec() / kNsecPerMsec);
 
