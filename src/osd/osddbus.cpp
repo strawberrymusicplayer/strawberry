@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,12 +25,13 @@
 
 #include <QtGlobal>
 #include <QObject>
+#include <QCoreApplication>
+#include <QGuiApplication>
 #include <QByteArray>
 #include <QDateTime>
 #include <QVariant>
 #include <QString>
 #include <QStringList>
-#include <QRegularExpression>
 #include <QImage>
 #include <QVersionNumber>
 #include <QDBusArgument>
@@ -49,6 +50,10 @@
 using std::make_unique;
 using namespace Qt::Literals::StringLiterals;
 
+namespace {
+constexpr int kMaxImageHeight = 100;
+}  // namespace
+
 QDBusArgument &operator<<(QDBusArgument &arg, const QImage &image) {
 
   if (image.isNull()) {
@@ -58,37 +63,21 @@ QDBusArgument &operator<<(QDBusArgument &arg, const QImage &image) {
     arg.endStructure();
     return arg;
   }
-  QImage scaled = image.scaledToHeight(100, Qt::SmoothTransformation);
 
-  scaled = scaled.convertToFormat(QImage::Format_ARGB32);
-#if Q_BYTE_ORDER == Q_LITTLE_ENDIAN
-  // ABGR -> ARGB
-  QImage i = scaled.rgbSwapped();
-#else
-  // ABGR -> GBAR
-  QImage i(scaled.size(), scaled.format());
-  for (int y = 0; y < i.height(); ++y) {
-    QRgb *p = reinterpret_cast<QRgb*>(scaled.scanLine(y));
-    QRgb *q = reinterpret_cast<QRgb*>(i.scanLine(y));
-    QRgb *end = p + scaled.width();
-    while (p < end) {
-      *q = qRgba(qGreen(*p), qBlue(*p), qAlpha(*p), qRed(*p));
-      p++;
-      q++;
-    }
-  }
-#endif
+  // Only larger images are scaled down, a smaller image is scaled by the notification server.
+  QImage i = image.height() > kMaxImageHeight ? image.scaledToHeight(kMaxImageHeight, Qt::SmoothTransformation) : image;
+
+  // The notification specification uses non-premultiplied RGBA bytes with 8 bits per sample, which is Format_RGBA8888 on all byte orders.
+  i.convertTo(QImage::Format_RGBA8888);
 
   arg.beginStructure();
   arg << static_cast<qint32>(i.width());
   arg << static_cast<qint32>(i.height());
   arg << static_cast<qint32>(i.bytesPerLine());
-  arg << i.hasAlphaChannel();
-  qint32 channels = i.hasAlphaChannel() ? 4 : 3;
-  qint32 bitspersample = i.depth() / channels;
-  arg << bitspersample;
-  arg << channels;
-  arg << QByteArray(reinterpret_cast<const char*>(i.constBits()), static_cast<int>(i.sizeInBytes()));
+  arg << true;
+  arg << static_cast<qint32>(8);
+  arg << static_cast<qint32>(4);
+  arg << QByteArray(reinterpret_cast<const char*>(i.constBits()), i.sizeInBytes());
   arg.endStructure();
 
   return arg;
@@ -123,16 +112,30 @@ void OSDDBus::Init() {
     qLog(Warning) << "Error connecting to notifications service.";
   }
 
-  interface_->setTimeout(1000);
+  // The server information is requested asynchronously, since this is created at startup, version 1.1 of the specification is used until it's received.
+  // The default timeout is used, the notification server can be started by D-Bus activation first.
+  QDBusPendingCallWatcher *watcher = new QDBusPendingCallWatcher(interface_->GetServerInformation(), this);
+  QObject::connect(watcher, &QDBusPendingCallWatcher::finished, this, &OSDDBus::GetServerInformationFinished);
 
-  QString vendor, version, spec_version;
-  QDBusReply<QString> reply = interface_->GetServerInformation(vendor, version, spec_version);
-  if (reply.isValid()) {
-    version_ = QVersionNumber::fromString(spec_version);
-  }
-  else {
+}
+
+void OSDDBus::GetServerInformationFinished(QDBusPendingCallWatcher *watcher) {
+
+  watcher->deleteLater();
+
+  const QDBusPendingReply<QString, QString, QString, QString> reply = *watcher;
+  if (reply.isError()) {
     qLog(Error) << "Could not retrieve notification server information." << reply.error();
+    return;
   }
+
+  const QVersionNumber spec_version = QVersionNumber::fromString(reply.argumentAt<3>());
+  if (spec_version.isNull()) {
+    qLog(Error) << "Invalid notification specification version" << reply.argumentAt<3>();
+    return;
+  }
+
+  version_ = spec_version;
 
 }
 
@@ -145,9 +148,6 @@ void OSDDBus::ShowMessageNative(const QString &summary, const QString &message, 
   if (!interface_) return;
 
   QVariantMap hints;
-  QString summary_stripped = summary;
-  static const QRegularExpression regex_illegal_characters(u"[&\"<>]"_s);
-  summary_stripped = summary_stripped.remove(regex_illegal_characters).simplified();
 
   if (!image.isNull()) {
     if (version_ >= QVersionNumber(1, 2)) {
@@ -162,6 +162,8 @@ void OSDDBus::ShowMessageNative(const QString &summary, const QString &message, 
   }
 
   hints[u"transient"_s] = QVariant(true);
+  // Lets the notification server show the name and icon of the application, and use the notification settings for it.
+  hints[u"desktop-entry"_s] = QVariant(QGuiApplication::desktopFileName());
 
   quint64 id = 0;
   if (last_notification_time_.secsTo(QDateTime::currentDateTime()) * 1000 < timeout_msec()) {
@@ -170,7 +172,7 @@ void OSDDBus::ShowMessageNative(const QString &summary, const QString &message, 
     id = notification_id_;
   }
 
-  QDBusPendingReply<uint> reply = interface_->Notify(QCoreApplication::applicationName(), id, icon, summary_stripped, message, QStringList(), hints, timeout_msec());
+  QDBusPendingReply<uint> reply = interface_->Notify(QCoreApplication::applicationName(), id, icon, summary, message, QStringList(), hints, timeout_msec());
   QDBusPendingCallWatcher *watcher = new QDBusPendingCallWatcher(reply, this);
   QObject::connect(watcher, &QDBusPendingCallWatcher::finished, this, &OSDDBus::CallFinished);
 
@@ -178,9 +180,9 @@ void OSDDBus::ShowMessageNative(const QString &summary, const QString &message, 
 
 void OSDDBus::CallFinished(QDBusPendingCallWatcher *watcher) {
 
-  ScopedPtr<QDBusPendingCallWatcher> w(watcher);
+  watcher->deleteLater();
 
-  QDBusPendingReply<uint> reply = *w;
+  const QDBusPendingReply<uint> reply = *watcher;
   if (reply.isError()) {
     qLog(Warning) << "Error sending notification" << reply.error().name();
     return;

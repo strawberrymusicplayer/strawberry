@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -48,8 +48,6 @@ class OSDDBus : public OSDBase {
   explicit OSDDBus(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent = nullptr);
   ~OSDDBus() override;
 
-  static const char *kSettingsGroup;
-
   bool SupportsNativeNotifications() const override;
   bool SupportsTrayPopups() const override;
 
@@ -58,6 +56,7 @@ class OSDDBus : public OSDBase {
   void ShowMessageNative(const QString &summary, const QString &message, const QString &icon = QString(), const QImage &image = QImage()) override;
 
  private Q_SLOTS:
+  void GetServerInformationFinished(QDBusPendingCallWatcher *watcher);
   void CallFinished(QDBusPendingCallWatcher *watcher);
 
  private:
