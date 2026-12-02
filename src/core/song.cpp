@@ -22,6 +22,7 @@
 #include "config.h"
 
 #include <algorithm>
+#include <limits>
 
 #ifdef HAVE_GPOD
 #  include <gdk-pixbuf/gdk-pixbuf.h>
@@ -1858,9 +1859,10 @@ void Song::InitFromItdb(Itdb_Track *track, const QString &prefix) {
   set_album(QString::fromUtf8(track->album));
   set_artist(QString::fromUtf8(track->artist));
   set_albumartist(QString::fromUtf8(track->albumartist));
-  d->track_ = track->track_nr;
-  d->disc_ = track->cd_nr;
-  d->year_ = track->year;
+  // The iTunesDB uses 0 for unknown values, -1 is used for them here.
+  d->track_ = track->track_nr > 0 ? track->track_nr : -1;
+  d->disc_ = track->cd_nr > 0 ? track->cd_nr : -1;
+  d->year_ = track->year > 0 ? track->year : -1;
   d->genre_ = QString::fromUtf8(track->genre);
   d->compilation_ = track->compilation == 1;
   d->composer_ = QString::fromUtf8(track->composer);
@@ -1869,8 +1871,8 @@ void Song::InitFromItdb(Itdb_Track *track, const QString &prefix) {
 
   set_length_nanosec(track->tracklen * kNsecPerMsec);
 
-  d->bitrate_ = track->bitrate;
-  d->samplerate_ = track->samplerate;
+  d->bitrate_ = track->bitrate > 0 ? track->bitrate : -1;
+  d->samplerate_ = track->samplerate > 0 ? track->samplerate : -1;
   d->bitdepth_ = -1; // track->bitdepth;
 
   d->source_ = Source::Device;
@@ -1885,13 +1887,13 @@ void Song::InitFromItdb(Itdb_Track *track, const QString &prefix) {
   d->basefilename_ = QFileInfo(filename).fileName();
 
   d->filetype_ = track->type2 ? FileType::MPEG : FileType::MP4;
-  d->filesize_ = track->size;
-  d->mtime_ = track->time_modified;
-  d->ctime_ = track->time_added;
+  d->filesize_ = track->size > 0 ? track->size : -1;
+  d->mtime_ = track->time_modified > 0 ? track->time_modified : -1;
+  d->ctime_ = track->time_added > 0 ? track->time_added : -1;
 
   d->playcount_ = static_cast<int>(track->playcount);
   d->skipcount_ = static_cast<int>(track->skipcount);
-  d->lastplayed_ = track->time_played;
+  d->lastplayed_ = track->time_played > 0 ? track->time_played : -1;
 
   if (itdb_track_has_thumbnails(track) && !d->artist_.isEmpty() && !d->title_.isEmpty()) {
     GdkPixbuf *pixbuf = static_cast<GdkPixbuf*>(itdb_track_get_thumbnail(track, -1, -1));
@@ -1916,9 +1918,10 @@ void Song::ToItdb(Itdb_Track *track) const {
   track->album = g_strdup(d->album_.toUtf8().constData());
   track->artist = g_strdup(d->artist_.toUtf8().constData());
   track->albumartist = g_strdup(d->albumartist_.toUtf8().constData());
-  track->track_nr = d->track_;
-  track->cd_nr = d->disc_;
-  track->year = d->year_;
+  // The iTunesDB uses 0 for unknown values, -1 is used for them here.
+  track->track_nr = std::max(d->track_, 0);
+  track->cd_nr = std::max(d->disc_, 0);
+  track->year = std::max(d->year_, 0);
   track->genre = g_strdup(d->genre_.toUtf8().constData());
   track->compilation = d->compilation_;
   track->composer = g_strdup(d->composer_.toUtf8().constData());
@@ -1927,19 +1930,20 @@ void Song::ToItdb(Itdb_Track *track) const {
 
   track->tracklen = static_cast<int>(length_nanosec() / kNsecPerMsec);
 
-  track->bitrate = d->bitrate_;
-  track->samplerate = d->samplerate_;
+  track->bitrate = std::max(d->bitrate_, 0);
+  // The sample rate is 16 bit, a higher sample rate is stored as unknown, since it would wrap around.
+  track->samplerate = d->samplerate_ > 0 && d->samplerate_ <= std::numeric_limits<guint16>::max() ? static_cast<guint16>(d->samplerate_) : 0;
 
   track->type1 = (d->filetype_ == FileType::MPEG ? 1 : 0);
   track->type2 = (d->filetype_ == FileType::MPEG ? 1 : 0);
   track->mediatype = 1;  // Audio
-  track->size = static_cast<uint>(d->filesize_);
-  track->time_modified = d->mtime_;
-  track->time_added = d->ctime_;
+  track->size = static_cast<guint32>(std::max<qint64>(d->filesize_, 0));
+  track->time_modified = static_cast<time_t>(std::max<qint64>(d->mtime_, 0));
+  track->time_added = static_cast<time_t>(std::max<qint64>(d->ctime_, 0));
 
   track->playcount = d->playcount_;
   track->skipcount = d->skipcount_;
-  track->time_played = d->lastplayed_;
+  track->time_played = static_cast<time_t>(std::max<qint64>(d->lastplayed_, 0));
 
 }
 #endif
