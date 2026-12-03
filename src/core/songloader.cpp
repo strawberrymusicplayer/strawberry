@@ -34,7 +34,10 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QList>
 #include <QSet>
+#include <QHash>
+#include <QMultiHash>
 #include <QTimer>
 #include <QString>
 #include <QUrl>
@@ -63,8 +66,40 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
+
 constexpr int kDefaultTimeout = 5000;
+
+// Returns the songs in the collection of the file, by the beginning of the loaded track of the file they are loaded in the place of.
+// A song is loaded in the place of the loaded track with the same beginning, so the tracks keep the order of the CUE sheet, also when it has tracks of the file after the tracks of another file.
+// The other songs are loaded in their order by beginning, before the track with the next beginning, or after the track with the last beginning, so they're kept in order when the CUE sheet has fewer tracks than the collection.
+// Without a track with the beginning of a song, like when the file is loaded as one track because the CUE sheet can't be read, all the songs are loaded in the place of the first track.
+QHash<qint64, SongList> CollectionSongsByTrack(const SongList &song_group, const Song &first_song, SongList collection_songs) {
+
+  std::stable_sort(collection_songs.begin(), collection_songs.end(), [](const Song &left, const Song &right) { return left.beginning_nanosec() < right.beginning_nanosec(); });
+
+  QList<qint64> track_beginnings;
+  for (const Song &collection_song : std::as_const(collection_songs)) {
+    if (std::any_of(song_group.constBegin(), song_group.constEnd(), [&first_song, &collection_song](const Song &song) { return song.url() == first_song.url() && song.beginning_nanosec() == collection_song.beginning_nanosec(); })) {
+      track_beginnings << collection_song.beginning_nanosec();
+    }
+  }
+
+  QHash<qint64, SongList> collection_songs_by_track;
+  if (track_beginnings.isEmpty()) {
+    collection_songs_by_track.insert(first_song.beginning_nanosec(), collection_songs);
+    return collection_songs_by_track;
+  }
+
+  for (const Song &collection_song : std::as_const(collection_songs)) {
+    const QList<qint64>::const_iterator it_track_beginning = std::lower_bound(track_beginnings.constBegin(), track_beginnings.constEnd(), collection_song.beginning_nanosec());
+    collection_songs_by_track[it_track_beginning == track_beginnings.constEnd() ? track_beginnings.last() : *it_track_beginning] << collection_song;
+  }
+
+  return collection_songs_by_track;
+
 }
+
+}  // namespace
 
 QSet<QString> SongLoader::sRawUriSchemes;
 
@@ -167,36 +202,31 @@ SongLoader::Result SongLoader::LoadFilenamesBlocking() {
 
 }
 
-SongLoader::Result SongLoader::LoadLocalPartial(const QString &filename) {
+bool SongLoader::IsMediaFile(const QString &filename) const {
 
-  qLog(Debug) << "Fast Loading local file" << filename;
+  // Other files with the name of a CUE sheet, like the CUE sheet itself or lyrics, are not media files.
+  const QString suffix = QFileInfo(filename).suffix();
+  // The accepted extensions are checked first, so the tagger is only asked for the other files.
+  return !Song::kRejectedExtensions.contains(suffix, Qt::CaseInsensitive) && (Song::kAcceptedExtensions.contains(suffix, Qt::CaseInsensitive) || tagger_client_->IsMediaFileBlocking(filename));
 
-  QFileInfo fileinfo(filename);
+}
 
-  if (!fileinfo.exists()) {
-    AddError(tr("File %1 does not exist.").arg(filename));
+SongLoader::Result SongLoader::LoadCueSheet(const QString &media_filename, const QString &cue_filename, SongList *songs, const bool collection_lookup) {
+
+  // It's a CUE - create virtual tracks
+  QFile cue(cue_filename);
+  if (!cue.open(QIODevice::ReadOnly)) {
+    AddError(tr("Could not open CUE file %1 for reading: %2").arg(cue_filename, cue.errorString()));
     return Result::Error;
   }
 
-  // First check to see if it's a directory - if so we can load all the songs inside right away.
-  if (fileinfo.isDir()) {
-    LoadLocalDirectory(filename);
-    return Result::Success;
+  const SongList cue_songs = cue_parser_->Load(&cue, cue_filename, QFileInfo(media_filename).dir(), collection_lookup).songs;
+  cue.close();
+  for (const Song &song : cue_songs) {
+    if (song.is_valid()) *songs << song;
   }
 
-  // Assume it's just a normal file
-  if (!Song::kRejectedExtensions.contains(fileinfo.suffix(), Qt::CaseInsensitive) &&
-      (tagger_client_->IsMediaFileBlocking(filename) ||
-       Song::kAcceptedExtensions.contains(fileinfo.suffix(), Qt::CaseInsensitive))) {
-    Song song(Song::Source::LocalFile);
-    song.InitFromFilePartial(filename, fileinfo);
-    if (song.is_valid()) {
-      songs_ << song;
-      return Result::Success;
-    }
-  }
-
-  return Result::Error;
+  return Result::Success;
 
 }
 
@@ -323,22 +353,9 @@ SongLoader::Result SongLoader::LoadLocalAsync(const QString &filename) {
   }
 
   // Check if it's a CUE file
-  QString matching_cue = CueParser::FindCueFilename(filename);
+  const QString matching_cue = CueParser::FindCueFilename(filename);
   if (QFile::exists(matching_cue)) {
-    // It's a CUE - create virtual tracks
-    QFile cue(matching_cue);
-    if (cue.open(QIODevice::ReadOnly)) {
-      const SongList songs = cue_parser_->Load(&cue, matching_cue, QDir(filename.section(u'/', 0, -2))).songs;
-      cue.close();
-      for (const Song &song : songs) {
-        if (song.is_valid()) songs_ << song;
-      }
-      return Result::Success;
-    }
-    else {
-      AddError(tr("Could not open CUE file %1 for reading: %2").arg(matching_cue, cue.errorString()));
-      return Result::Error;
-    }
+    return LoadCueSheet(filename, matching_cue, &songs_, true);
   }
 
   // Assume it's just a normal file
@@ -405,41 +422,109 @@ void SongLoader::LoadPlaylist(ParserBase *parser, const QString &filename) {
 
 }
 
-static bool CompareSongs(const Song &left, const Song &right) {
-
-  // Order by artist, album, disc, track
-  if (left.artist() < right.artist()) return true;
-  if (left.artist() > right.artist()) return false;
-  if (left.album() < right.album()) return true;
-  if (left.album() > right.album()) return false;
-  if (left.disc() < right.disc()) return true;
-  if (left.disc() > right.disc()) return false;
-  if (left.track() < right.track()) return true;
-  if (left.track() > right.track()) return false;
-  return left.url() < right.url();
-
-}
-
 void SongLoader::LoadLocalDirectory(const QString &filename) {
 
+  // The media files are found first, so a CUE sheet is loaded for all the files it has tracks of, also files with other names, which can be found before the file with the name of the CUE sheet.
+  QStringList media_filenames;
+  QSet<QString> media_filename_set;
   QDirIterator it(filename, QDir::Files | QDir::NoDotAndDotDot | QDir::Readable, QDirIterator::Subdirectories);
-
   while (it.hasNext()) {
-    LoadLocalPartial(it.next());
+    const QString media_filename = QDir::cleanPath(it.next());
+    if (!IsMediaFile(media_filename)) continue;
+    media_filenames << media_filename;
+    media_filename_set.insert(media_filename);
   }
 
-  std::stable_sort(songs_.begin(), songs_.end(), CompareSongs);
+  // The files are sorted, so the CUE sheet a file with tracks in more than one CUE sheet is loaded with doesn't depend on the order of the files in the directory.
+  media_filenames.sort();
 
-  // The files in the collection are loaded as their songs in the collection, in the place of the file, like single files, so a file with a CUE sheet is loaded as all the tracks of the CUE sheet, not as the first track only.
-  SongList songs;
-  songs.reserve(songs_.size());
-  for (const Song &song : std::as_const(songs_)) {
-    const SongList collection_songs = CollectionSongs(song.url().toLocalFile());
-    if (collection_songs.isEmpty()) {
-      songs << song;
+  // The CUE sheet has the filenames as they are written in it, which can be in another case on a case-insensitive filesystem, so the files are matched with the files of the directory, QFileInfo compares them case-insensitively on those filesystems.
+  // The files of the directory are found by their case folded canonical path, which is the same for the paths QFileInfo compares as equal, so each file is only compared with the files with that path, and the canonical paths are only made once, when a filename is not found.
+  // A file which doesn't exist is not a file of the directory, so it's not compared.
+  QHash<QString, QString> directory_filenames;
+  QMultiHash<QString, QString> canonical_media_filenames;
+  const auto directory_filename = [&media_filenames, &media_filename_set, &directory_filenames, &canonical_media_filenames](const QString &song_filename) {
+    if (media_filename_set.contains(song_filename)) return song_filename;
+    QHash<QString, QString>::const_iterator it_filename = directory_filenames.constFind(song_filename);
+    if (it_filename == directory_filenames.constEnd()) {
+      QString media_filename;
+      const QFileInfo song_fileinfo(song_filename);
+      if (song_fileinfo.exists()) {
+        if (canonical_media_filenames.isEmpty()) {
+          for (const QString &directory_media_filename : media_filenames) {
+            canonical_media_filenames.insert(QFileInfo(directory_media_filename).canonicalFilePath().toCaseFolded(), directory_media_filename);
+          }
+        }
+        const QStringList candidate_filenames = canonical_media_filenames.values(song_fileinfo.canonicalFilePath().toCaseFolded());
+        const QStringList::const_iterator it_media_filename = std::find_if(candidate_filenames.constBegin(), candidate_filenames.constEnd(), [&song_fileinfo](const QString &candidate_filename) { return QFileInfo(candidate_filename) == song_fileinfo; });
+        if (it_media_filename != candidate_filenames.constEnd()) media_filename = *it_media_filename;
+      }
+      it_filename = directory_filenames.insert(song_filename, media_filename);
     }
-    else {
-      songs << collection_songs;
+    return it_filename.value();
+  };
+
+  // A file with a CUE sheet is loaded as the tracks of the CUE sheet, like a single file, otherwise the whole file is one track.
+  // The tracks of a CUE sheet are kept together in the order of the CUE sheet, which can have tracks with different artists.
+  // Only the tracks of files in the directory are loaded, and a file with tracks in more than one CUE sheet is loaded with the first one.
+  // The whole file is loaded when the CUE sheet can't be read or has no tracks of the file.
+  // The CUE sheet is also loaded for a file in the collection, since it can have tracks of other files, which are not in the collection, the files in the collection are replaced by their tracks in the collection below.
+  QList<SongList> song_groups;
+  QSet<QString> cue_filenames;
+  QSet<QString> cue_media_filenames;
+  // The CUE sheet of a file is also loaded when the file has tracks in another CUE sheet, since it can have tracks of other files, which have no CUE sheet with their name.
+  for (const QString &media_filename : std::as_const(media_filenames)) {
+    const QString cue_filename = CueParser::FindCueFilename(media_filename);
+    if (cue_filename.isEmpty() || cue_filenames.contains(cue_filename)) continue;
+    cue_filenames.insert(cue_filename);
+    SongList cue_songs;
+    // The tracks are loaded without the collection lookup, which reads the metadata of each file once, not for each track.
+    if (LoadCueSheet(media_filename, cue_filename, &cue_songs, false) != Result::Success) continue;
+    SongList song_group;
+    QSet<QString> song_group_filenames;
+    for (Song song : std::as_const(cue_songs)) {
+      const QString song_filename = directory_filename(QDir::cleanPath(song.url().toLocalFile()));
+      if (song_filename.isEmpty() || cue_media_filenames.contains(song_filename)) continue;
+      song.set_url(QUrl::fromLocalFile(song_filename));
+      song_group << song;
+      song_group_filenames.insert(song_filename);
+    }
+    cue_media_filenames.unite(song_group_filenames);
+    if (!song_group.isEmpty()) song_groups << song_group;
+  }
+
+  for (const QString &media_filename : std::as_const(media_filenames)) {
+    if (cue_media_filenames.contains(media_filename)) continue;
+    Song song(Song::Source::LocalFile);
+    song.InitFromFilePartial(media_filename, QFileInfo(media_filename));
+    if (song.is_valid()) song_groups << (SongList() << song);
+  }
+
+  // The groups are sorted by the filename of their first song, the files without a CUE sheet only have the filename, so the tags of the tracks of a CUE sheet are not used.
+  std::stable_sort(song_groups.begin(), song_groups.end(), [](const SongList &left, const SongList &right) { return left.first().url() < right.first().url(); });
+
+  // The files in the collection are loaded as their songs in the collection, so a file with a CUE sheet is loaded as all the tracks of the CUE sheet in the collection, not as the first track only.
+  // The collection is looked up once for each file, at its first track, so the file is loaded either as its songs in the collection or as the loaded tracks, also when the file is added to the collection while the directory is loaded.
+  // A file only has tracks in one group, the songs of the file in the collection are loaded in the place of its tracks in the group.
+  SongList songs;
+  QSet<QUrl> collection_urls_looked_up;
+  QHash<QUrl, QHash<qint64, SongList>> collection_songs_by_url;
+  for (const SongList &song_group : std::as_const(song_groups)) {
+    for (const Song &song : song_group) {
+      if (!collection_urls_looked_up.contains(song.url())) {
+        collection_urls_looked_up.insert(song.url());
+        const SongList collection_songs = CollectionSongs(song.url().toLocalFile());
+        if (!collection_songs.isEmpty()) {
+          collection_songs_by_url.insert(song.url(), CollectionSongsByTrack(song_group, song, collection_songs));
+        }
+      }
+      QHash<QUrl, QHash<qint64, SongList>>::iterator it_url = collection_songs_by_url.find(song.url());
+      if (it_url == collection_songs_by_url.end()) {
+        songs << song;
+      }
+      else {
+        songs << it_url.value().take(song.beginning_nanosec());
+      }
     }
   }
   songs_ = songs;
