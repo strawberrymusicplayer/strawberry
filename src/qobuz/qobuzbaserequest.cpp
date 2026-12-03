@@ -156,9 +156,12 @@ JsonBaseRequest::JsonObjectResult QobuzBaseRequest::ParseJsonObject(QNetworkRepl
     }
   }
 
+  // Only the session the request was sent with is cleared, a request sent before logging in again can be rejected after the new login.
   if (reply->error() == QNetworkReply::AuthenticationRequiredError) {
-    service_->ClearSession();
-
+    const QByteArray request_user_auth_token = reply->request().rawHeader("X-User-Auth-Token");
+    if (!request_user_auth_token.isEmpty() && request_user_auth_token == service_->user_auth_token().toUtf8()) {
+      service_->ClearSession();
+    }
   }
 
   return result;
