@@ -24,6 +24,9 @@
 #include "gtest_include.h"
 
 #include <QObject>
+#include <QPointer>
+#include <QEvent>
+#include <QCoreApplication>
 #include <QByteArray>
 #include <QString>
 #include <QStringList>
@@ -46,6 +49,7 @@
 #include "core/taskmanager.h"
 #include "core/memorydatabase.h"
 #include "core/networkaccessmanager.h"
+#include "collection/collectionbackend.h"
 #include "constants/spotifysettings.h"
 #include "spotify/spotifyservice.h"
 #include "spotify/spotifyrequest.h"
@@ -275,6 +279,26 @@ TEST(SpotifyRequestTest, ArtistAlbumsByOtherArtistsAreSkipped) {
 
   // The songs are requested for the albums of the artist, also the one listing the artist after another artist, and not for the album by the other artist.
   EXPECT_EQ(QStringList() << u"featured"_s << u"own"_s, network->AlbumSongsRequested());
+
+}
+
+// Regression test: the service deleted its collection backends with deleteLater(), which are owned by shared pointers, so a backend still used elsewhere, like by a running favorites load, was deleted when the service was removed, and deleted again when it was released.
+TEST(SpotifyRequestTest, CollectionBackendIsKeptWhileUsedAfterServiceIsDeleted) {
+
+  SharedPtr<TaskManager> task_manager = make_shared<TaskManager>();
+  SharedPtr<MemoryDatabase> database = make_shared<MemoryDatabase>(task_manager);
+  SharedPtr<FakeSpotifyNetworkAccessManager> network = make_shared<FakeSpotifyNetworkAccessManager>();
+  SharedPtr<SpotifyService> service = make_shared<SpotifyService>(task_manager, database, network, nullptr);
+
+  SharedPtr<CollectionBackend> songs_collection_backend = service->songs_collection_backend();
+  const QPointer<CollectionBackend> songs_collection_backend_pointer(&*songs_collection_backend);
+  service.reset();
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+  EXPECT_FALSE(songs_collection_backend_pointer.isNull());
+
+  songs_collection_backend.reset();
+  EXPECT_TRUE(songs_collection_backend_pointer.isNull());
 
 }
 

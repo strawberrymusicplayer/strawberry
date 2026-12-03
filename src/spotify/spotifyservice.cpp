@@ -207,13 +207,7 @@ SpotifyService::SpotifyService(const SharedPtr<TaskManager> task_manager,
 
 }
 
-SpotifyService::~SpotifyService() {
-
-  artists_collection_backend_->deleteLater();
-  albums_collection_backend_->deleteLater();
-  songs_collection_backend_->deleteLater();
-
-}
+SpotifyService::~SpotifyService() = default;
 
 SharedPtr<CollectionBackend> SpotifyService::artists_collection_backend() {
   return artists_collection_backend_;
