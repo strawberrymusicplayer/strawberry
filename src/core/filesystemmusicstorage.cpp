@@ -70,18 +70,6 @@ std::filesystem::path FilesystemPath(const QString &filename) {
 #endif
 }
 
-// Renames the file to another name of the same directory entry, which changes the case of the name, when the filesystem keeps the case of the new name.
-// QFile::rename() fails for names which Qt doesn't find to only differ in case, and RenameFile() fails since the destination exists.
-bool RenameToSameEntry(const QString &source, const QString &destination) {
-
-#ifdef Q_OS_UNIX
-  return ::rename(QFile::encodeName(source).constData(), QFile::encodeName(destination).constData()) == 0;
-#else
-  return QFile::rename(source, destination);
-#endif
-
-}
-
 // Renames the file, without copying it when it can't be renamed, like QFile::rename() does, which writes to the destination directly.
 bool RenameFile(const QString &source, const QString &destination) {
 
@@ -135,6 +123,32 @@ QString UnusedTemporaryFilename(const QString &destination) {
   QTemporaryFile temporary_file(QFileInfo(destination).absolutePath() + u"/.strawberry-XXXXXX"_s);
 
   return temporary_file.open() ? temporary_file.fileName() : QString();
+
+}
+
+// Renames the file to another name of the same directory entry, which changes the case of the name, when the filesystem keeps the case of the new name.
+// QFile::rename() fails for names which Qt doesn't find to only differ in case, and RenameFile() fails since the destination exists.
+// When the file can't be renamed to the destination, or back to the source, the temporary name it has is set in left_filename, otherwise it's empty.
+bool RenameToSameEntry(const QString &source, const QString &destination, QString &left_filename) {
+
+  left_filename.clear();
+
+#ifdef Q_OS_UNIX
+  // rename() does nothing when both names are the same file, like on case-insensitive filesystems on Linux and BSD, so the name would keep its case.
+  // The file is renamed to a temporary name first, then to the destination, like QFile::rename() does on Linux, the destination name is not used after the first rename.
+  const QString temporary_filename = UnusedTemporaryFilename(destination);
+  if (temporary_filename.isEmpty() || !RenameFile(source, temporary_filename)) return false;
+  if (RenameFile(temporary_filename, destination)) return true;
+  if (!RenameFile(temporary_filename, source)) {
+    // errno is read first, since logging can change it.
+    const int error = errno;
+    qLog(Error) << "Could not rename" << temporary_filename << "back to" << source << qt_error_string(error);
+    left_filename = temporary_filename;
+  }
+  return false;
+#else
+  return QFile::rename(source, destination);
+#endif
 
 }
 
@@ -553,8 +567,10 @@ bool FilesystemMusicStorage::CopyToStorage(const CopyJob &job, QString &error_te
       qLog(Error) << error_text;
     }
     else {
+      // The song can be left with a temporary name when renaming it to change the case fails, the error has the name, so the song can be found.
+      QString left_filename;
       if (dest_is_src) {
-        result = RenameToSameEntry(src.absoluteFilePath(), dest.absoluteFilePath());
+        result = RenameToSameEntry(src.absoluteFilePath(), dest.absoluteFilePath(), left_filename);
         song_installed = result;
       }
       else {
@@ -562,7 +578,12 @@ bool FilesystemMusicStorage::CopyToStorage(const CopyJob &job, QString &error_te
         result = MoveSongFile(src.absoluteFilePath(), dest.absoluteFilePath(), replace_dest, song_installed);
       }
       if (!result) {
-        error_text = QObject::tr("Could not move file %1 to %2.").arg(src.absoluteFilePath(), dest.absoluteFilePath());
+        if (left_filename.isEmpty()) {
+          error_text = QObject::tr("Could not move file %1 to %2.").arg(src.absoluteFilePath(), dest.absoluteFilePath());
+        }
+        else {
+          error_text = QObject::tr("Could not move file %1 to %2, the file is left as %3.").arg(src.absoluteFilePath(), dest.absoluteFilePath(), left_filename);
+        }
         qLog(Error) << error_text;
       }
     }

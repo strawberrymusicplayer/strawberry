@@ -1298,8 +1298,10 @@ TEST_F(FilesystemMusicStorageCaseInsensitiveTest, MoveChangingOnlyCaseKeepsSong)
 
   EXPECT_EQ(QByteArray("song data"), ReadFile(root_path_ + u"/The Artist/The Album/01 Song.flac"_s));
   EXPECT_EQ(QByteArray("cover data"), ReadFile(root_path_ + u"/The Artist/The Album/cover.jpg"_s));
-  // Whether the case of the filename changes depends on the filesystem, a case-insensitive tmpfs can keep the old name, so the names are compared in lowercase.
   QStringList entries = AlbumEntries();
+  // The song has the new name.
+  // Regression test: rename() does nothing on a case-insensitive filesystem on Linux, since both names are the same file, so the song kept the old name.
+  EXPECT_TRUE(entries.contains(u"01 Song.flac"_s)) << entries.join(u", "_s).toStdString();
   for (QString &entry : entries) entry = entry.toLower();
   EXPECT_EQ(QStringList() << u"01 song.flac"_s << u"cover.jpg"_s, entries);
 
@@ -1410,7 +1412,9 @@ TEST_F(FilesystemMusicStorageCaseInsensitiveTest, MoveToNameWithOtherCaseFolding
   EXPECT_TRUE(storage.CopyToStorage(job, error_text)) << error_text.toStdString();
 
   EXPECT_EQ(QByteArray("other song data"), ReadFile(root_path_ + u"/the artist/the album/STRASSE.flac"_s));
-  EXPECT_EQ(3, AlbumEntries().count());
+  const QStringList entries = AlbumEntries();
+  EXPECT_EQ(3, entries.count());
+  EXPECT_TRUE(entries.contains(u"STRASSE.flac"_s)) << entries.join(u", "_s).toStdString();
 
 }
 
