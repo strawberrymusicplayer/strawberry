@@ -264,6 +264,406 @@ TEST(SongLoaderTest, FileWithCueSheetInCollectionLoadsAllTracks) {
 
 }
 
+// Regression test: a file with a CUE sheet in a directory which is not in the collection was loaded as one track, instead of the tracks of the CUE sheet.
+TEST(SongLoaderTest, DirectoryWithCueSheetNotInCollectionLoadsAllTracks) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"album.flac"_s);
+  const QString cue_filename = temp_dir.filePath(u"album.cue"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, filename));
+  {
+    QFile file(cue_filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("PERFORMER \"Artist\"\nTITLE \"Album\"\nFILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"Title 1\"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    TITLE \"Title 2\"\n    INDEX 01 00:01:00\n  TRACK 03 AUDIO\n    TITLE \"Title 3\"\n    INDEX 01 00:02:00\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+  // Other files with the name of the CUE sheet are not loaded as its tracks.
+  {
+    QFile file(temp_dir.filePath(u"album.lrc"_s));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("[00:00.00]Lyrics\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+
+  SharedPtr<Database> database = make_shared<MemoryDatabase>(nullptr);
+  SharedPtr<CollectionBackend> collection_backend = make_shared<CollectionBackend>();
+  collection_backend->Init(database, nullptr, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+
+  const SongList songs = LoadWithTagger(collection_backend, QUrl::fromLocalFile(temp_dir.path()));
+
+  ASSERT_EQ(3, songs.count());
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_EQ(QUrl::fromLocalFile(filename), songs.at(i).url());
+    EXPECT_TRUE(songs.at(i).has_cue());
+    EXPECT_EQ(u"Title %1"_s.arg(i + 1), songs.at(i).title());
+    EXPECT_EQ(i * 1'000'000'000LL, songs.at(i).beginning_nanosec());
+  }
+
+}
+
+SharedPtr<CollectionBackend> EmptyCollectionBackend() {
+
+  SharedPtr<Database> database = make_shared<MemoryDatabase>(nullptr);
+  SharedPtr<CollectionBackend> collection_backend = make_shared<CollectionBackend>();
+  collection_backend->Init(database, nullptr, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+  return collection_backend;
+
+}
+
+// A file with an empty CUE sheet in a directory is loaded as one track.
+TEST(SongLoaderTest, DirectoryWithEmptyCueSheetLoadsFile) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"album.flac"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, filename));
+  {
+    QFile file(temp_dir.filePath(u"album.cue"_s));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.close();
+  }
+
+  const SongList songs = LoadWithTagger(EmptyCollectionBackend(), QUrl::fromLocalFile(temp_dir.path()));
+
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(QUrl::fromLocalFile(filename), songs.at(0).url());
+  EXPECT_FALSE(songs.at(0).has_cue());
+
+}
+
+// The tracks of a CUE sheet in a directory keep their order, also when the tracks have different performers, which are sorted before the track numbers.
+TEST(SongLoaderTest, DirectoryWithCueSheetKeepsTrackOrder) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, temp_dir.filePath(u"album.flac"_s)));
+  {
+    QFile file(temp_dir.filePath(u"album.cue"_s));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("PERFORMER \"Various Artists\"\nTITLE \"Album\"\nFILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"Title 1\"\n    PERFORMER \"Zulu\"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    TITLE \"Title 2\"\n    PERFORMER \"Alpha\"\n    INDEX 01 00:01:00\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+
+  const SongList songs = LoadWithTagger(EmptyCollectionBackend(), QUrl::fromLocalFile(temp_dir.path()));
+
+  ASSERT_EQ(2, songs.count());
+  EXPECT_EQ(u"Title 1"_s, songs.at(0).title());
+  EXPECT_EQ(u"Zulu"_s, songs.at(0).artist());
+  EXPECT_EQ(u"Title 2"_s, songs.at(1).title());
+  EXPECT_EQ(u"Alpha"_s, songs.at(1).artist());
+
+}
+
+// A CUE sheet with tracks of a file with another name is loaded for that file too, the tracks are kept in the order of the CUE sheet, also with different performers.
+TEST(SongLoaderTest, DirectoryWithCueSheetOfFilesWithOtherNamesKeepsTrackOrder) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString flac_filename = temp_dir.filePath(u"album.flac"_s);
+  const QString mp3_filename = temp_dir.filePath(u"bonus.mp3"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, flac_filename));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, mp3_filename));
+  {
+    QFile file(temp_dir.filePath(u"album.cue"_s));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("PERFORMER \"Various Artists\"\nTITLE \"Album\"\nFILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"Title 1\"\n    PERFORMER \"Zulu\"\n    INDEX 01 00:00:00\nFILE \"bonus.mp3\" MP3\n  TRACK 02 AUDIO\n    TITLE \"Title 2\"\n    PERFORMER \"Alpha\"\n    INDEX 01 00:00:00\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+
+  const SongList songs = LoadWithTagger(EmptyCollectionBackend(), QUrl::fromLocalFile(temp_dir.path()));
+
+  ASSERT_EQ(2, songs.count());
+  EXPECT_EQ(u"Title 1"_s, songs.at(0).title());
+  EXPECT_EQ(u"Zulu"_s, songs.at(0).artist());
+  EXPECT_EQ(QUrl::fromLocalFile(flac_filename), songs.at(0).url());
+  EXPECT_EQ(u"Title 2"_s, songs.at(1).title());
+  EXPECT_EQ(u"Alpha"_s, songs.at(1).artist());
+  EXPECT_EQ(QUrl::fromLocalFile(mp3_filename), songs.at(1).url());
+
+}
+
+// Regression test: the CUE sheet of a file in the collection was not loaded, so the tracks of another file of the CUE sheet, which is not in the collection, were not loaded.
+TEST(SongLoaderTest, DirectoryWithCueSheetOfFileInCollectionLoadsTracksOfOtherFile) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString flac_filename = temp_dir.filePath(u"album.flac"_s);
+  const QString mp3_filename = temp_dir.filePath(u"bonus.mp3"_s);
+  const QString cue_filename = temp_dir.filePath(u"album.cue"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, flac_filename));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, mp3_filename));
+  {
+    QFile file(cue_filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("PERFORMER \"Artist\"\nTITLE \"Album\"\nFILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"Title 1\"\n    INDEX 01 00:00:00\nFILE \"bonus.mp3\" MP3\n  TRACK 02 AUDIO\n    TITLE \"Title 2\"\n    INDEX 01 00:00:00\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+
+  SharedPtr<CollectionBackend> collection_backend = EmptyCollectionBackend();
+  collection_backend->AddDirectory(temp_dir.path());
+  collection_backend->AddOrUpdateSongs(SongList() << MakeCueSong(flac_filename, cue_filename, 1));
+
+  const SongList songs = LoadWithTagger(collection_backend, QUrl::fromLocalFile(temp_dir.path()));
+
+  ASSERT_EQ(2, songs.count());
+  EXPECT_EQ(Song::Source::Collection, songs.at(0).source());
+  EXPECT_EQ(QUrl::fromLocalFile(flac_filename), songs.at(0).url());
+  EXPECT_EQ(u"Title 2"_s, songs.at(1).title());
+  EXPECT_EQ(QUrl::fromLocalFile(mp3_filename), songs.at(1).url());
+  EXPECT_TRUE(songs.at(1).has_cue());
+
+}
+
+// Regression test: the tracks of a CUE sheet with tracks of a file after the tracks of another file were grouped by file.
+TEST(SongLoaderTest, DirectoryWithCueSheetReturningToFileKeepsTrackOrder) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, temp_dir.filePath(u"album.flac"_s)));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, temp_dir.filePath(u"bonus.mp3"_s)));
+  {
+    QFile file(temp_dir.filePath(u"album.cue"_s));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("PERFORMER \"Artist\"\nTITLE \"Album\"\nFILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"Title 1\"\n    INDEX 01 00:00:00\nFILE \"bonus.mp3\" MP3\n  TRACK 02 AUDIO\n    TITLE \"Title 2\"\n    INDEX 01 00:00:00\nFILE \"album.flac\" WAVE\n  TRACK 03 AUDIO\n    TITLE \"Title 3\"\n    INDEX 01 00:01:00\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+
+  const SongList songs = LoadWithTagger(EmptyCollectionBackend(), QUrl::fromLocalFile(temp_dir.path()));
+
+  ASSERT_EQ(3, songs.count());
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_EQ(u"Title %1"_s.arg(i + 1), songs.at(i).title());
+  }
+
+}
+
+// Regression test: the songs in the collection of a file were loaded in the place of its first track, so a CUE sheet with tracks of a file in the collection after the tracks of another file lost its track order.
+TEST(SongLoaderTest, DirectoryWithCueSheetReturningToFileInCollectionKeepsTrackOrder) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString flac_filename = temp_dir.filePath(u"album.flac"_s);
+  const QString mp3_filename = temp_dir.filePath(u"bonus.mp3"_s);
+  const QString cue_filename = temp_dir.filePath(u"album.cue"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, flac_filename));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, mp3_filename));
+  {
+    QFile file(cue_filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("PERFORMER \"Artist\"\nTITLE \"Album\"\nFILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"Title 1\"\n    INDEX 01 00:00:00\nFILE \"bonus.mp3\" MP3\n  TRACK 02 AUDIO\n    TITLE \"Title 2\"\n    INDEX 01 00:00:00\nFILE \"album.flac\" WAVE\n  TRACK 03 AUDIO\n    TITLE \"Title 3\"\n    INDEX 01 00:01:00\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+
+  // Only the FLAC file is in the collection, its third track begins after one second, like the second track of MakeCueSong().
+  Song third_collection_song = MakeCueSong(flac_filename, cue_filename, 2);
+  third_collection_song.set_track(3);
+  third_collection_song.set_title(u"Title 3"_s);
+  SharedPtr<CollectionBackend> collection_backend = EmptyCollectionBackend();
+  collection_backend->AddDirectory(temp_dir.path());
+  collection_backend->AddOrUpdateSongs(SongList() << MakeCueSong(flac_filename, cue_filename, 1) << third_collection_song);
+
+  const SongList songs = LoadWithTagger(collection_backend, QUrl::fromLocalFile(temp_dir.path()));
+
+  ASSERT_EQ(3, songs.count());
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_EQ(u"Title %1"_s.arg(i + 1), songs.at(i).title());
+  }
+  EXPECT_EQ(Song::Source::Collection, songs.at(0).source());
+  EXPECT_EQ(QUrl::fromLocalFile(mp3_filename), songs.at(1).url());
+  EXPECT_EQ(Song::Source::Collection, songs.at(2).source());
+
+}
+
+// Regression test: the songs in the collection of a file without a loaded track with the same beginning were loaded before the first track, so a file loaded as one track, because its CUE sheet has no tracks, was loaded as the second and third track before the first.
+TEST(SongLoaderTest, DirectoryWithEmptyCueSheetOfFileInCollectionKeepsTrackOrder) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString flac_filename = temp_dir.filePath(u"album.flac"_s);
+  const QString cue_filename = temp_dir.filePath(u"album.cue"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, flac_filename));
+  {
+    QFile file(cue_filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.close();
+  }
+
+  SharedPtr<CollectionBackend> collection_backend = EmptyCollectionBackend();
+  collection_backend->AddDirectory(temp_dir.path());
+  collection_backend->AddOrUpdateSongs(SongList() << MakeCueSong(flac_filename, cue_filename, 1) << MakeCueSong(flac_filename, cue_filename, 2) << MakeCueSong(flac_filename, cue_filename, 3));
+
+  const SongList songs = LoadWithTagger(collection_backend, QUrl::fromLocalFile(temp_dir.path()));
+
+  ASSERT_EQ(3, songs.count());
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_EQ(u"Title %1"_s.arg(i + 1), songs.at(i).title());
+    EXPECT_EQ(Song::Source::Collection, songs.at(i).source());
+  }
+
+}
+
+// Regression test: the songs in the collection of a file without a loaded track with the same beginning were loaded before the first track, so a CUE sheet without the second track in the collection loaded it before the first.
+TEST(SongLoaderTest, DirectoryWithCueSheetWithFewerTracksThanCollectionKeepsTrackOrder) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString flac_filename = temp_dir.filePath(u"album.flac"_s);
+  const QString cue_filename = temp_dir.filePath(u"album.cue"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, flac_filename));
+  {
+    QFile file(cue_filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("PERFORMER \"Artist\"\nTITLE \"Album\"\nFILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"Title 1\"\n    INDEX 01 00:00:00\n  TRACK 03 AUDIO\n    TITLE \"Title 3\"\n    INDEX 01 00:02:00\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+
+  SharedPtr<CollectionBackend> collection_backend = EmptyCollectionBackend();
+  collection_backend->AddDirectory(temp_dir.path());
+  collection_backend->AddOrUpdateSongs(SongList() << MakeCueSong(flac_filename, cue_filename, 1) << MakeCueSong(flac_filename, cue_filename, 2) << MakeCueSong(flac_filename, cue_filename, 3));
+
+  const SongList songs = LoadWithTagger(collection_backend, QUrl::fromLocalFile(temp_dir.path()));
+
+  ASSERT_EQ(3, songs.count());
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_EQ(u"Title %1"_s.arg(i + 1), songs.at(i).title());
+    EXPECT_EQ(Song::Source::Collection, songs.at(i).source());
+  }
+
+}
+
+// Regression test: the tracks of a CUE sheet were sorted by their tags, and the files without a CUE sheet only have the filename, so they were sorted before the tracks, also in a directory after the directory of the tracks.
+TEST(SongLoaderTest, DirectoryWithCueSheetAndOtherFilesSortsByFilename) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  ASSERT_TRUE(QDir().mkpath(temp_dir.filePath(u"CD1"_s)));
+  ASSERT_TRUE(QDir().mkpath(temp_dir.filePath(u"CD2"_s)));
+  const QString cue_media_filename = temp_dir.filePath(u"CD1/album.flac"_s);
+  const QString other_filename = temp_dir.filePath(u"CD2/01.flac"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, cue_media_filename));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, other_filename));
+  {
+    QFile file(temp_dir.filePath(u"CD1/album.cue"_s));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("PERFORMER \"Zulu\"\nTITLE \"Album\"\nFILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"Title 1\"\n    INDEX 01 00:00:00\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+
+  const SongList songs = LoadWithTagger(EmptyCollectionBackend(), QUrl::fromLocalFile(temp_dir.path()));
+
+  ASSERT_EQ(2, songs.count());
+  EXPECT_EQ(QUrl::fromLocalFile(cue_media_filename), songs.at(0).url());
+  EXPECT_EQ(QUrl::fromLocalFile(other_filename), songs.at(1).url());
+
+}
+
+// A CUE sheet with tracks of two files in a directory, each file is loaded as its own tracks, so the tracks are loaded once.
+TEST(SongLoaderTest, DirectoryWithCueSheetOfTwoFilesLoadsEachTrackOnce) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString flac_filename = temp_dir.filePath(u"album.flac"_s);
+  const QString mp3_filename = temp_dir.filePath(u"album.mp3"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, flac_filename));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, mp3_filename));
+  {
+    QFile file(temp_dir.filePath(u"album.cue"_s));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("PERFORMER \"Artist\"\nTITLE \"Album\"\nFILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"Title 1\"\n    INDEX 01 00:00:00\nFILE \"album.mp3\" MP3\n  TRACK 02 AUDIO\n    TITLE \"Title 2\"\n    INDEX 01 00:00:00\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+
+  const SongList songs = LoadWithTagger(EmptyCollectionBackend(), QUrl::fromLocalFile(temp_dir.path()));
+
+  ASSERT_EQ(2, songs.count());
+  EXPECT_EQ(u"Title 1"_s, songs.at(0).title());
+  EXPECT_EQ(QUrl::fromLocalFile(flac_filename), songs.at(0).url());
+  EXPECT_EQ(u"Title 2"_s, songs.at(1).title());
+  EXPECT_EQ(QUrl::fromLocalFile(mp3_filename), songs.at(1).url());
+
+}
+
+// Regression test: the CUE sheet of a file with tracks in another CUE sheet was not loaded, so the tracks of a third file of that CUE sheet, which has no CUE sheet with its name, were not loaded.
+TEST(SongLoaderTest, DirectoryWithCueSheetsSharingFileLoadsTracksOfOtherFile) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString a_filename = temp_dir.filePath(u"a.flac"_s);
+  const QString b_filename = temp_dir.filePath(u"b.flac"_s);
+  const QString c_filename = temp_dir.filePath(u"c.flac"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, a_filename));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, b_filename));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, c_filename));
+  {
+    QFile file(temp_dir.filePath(u"a.cue"_s));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("PERFORMER \"Artist\"\nTITLE \"Album A\"\nFILE \"a.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"A 1\"\n    INDEX 01 00:00:00\nFILE \"b.flac\" WAVE\n  TRACK 02 AUDIO\n    TITLE \"A 2\"\n    INDEX 01 00:00:00\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+  {
+    QFile file(temp_dir.filePath(u"b.cue"_s));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("PERFORMER \"Artist\"\nTITLE \"Album B\"\nFILE \"b.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"B 1\"\n    INDEX 01 00:00:00\nFILE \"c.flac\" WAVE\n  TRACK 02 AUDIO\n    TITLE \"B 2\"\n    INDEX 01 00:00:00\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+
+  const SongList songs = LoadWithTagger(EmptyCollectionBackend(), QUrl::fromLocalFile(temp_dir.path()));
+
+  // The tracks of b.flac are loaded from the first CUE sheet only.
+  ASSERT_EQ(3, songs.count());
+  EXPECT_EQ(u"A 1"_s, songs.at(0).title());
+  EXPECT_EQ(QUrl::fromLocalFile(a_filename), songs.at(0).url());
+  EXPECT_EQ(u"A 2"_s, songs.at(1).title());
+  EXPECT_EQ(QUrl::fromLocalFile(b_filename), songs.at(1).url());
+  EXPECT_EQ(u"B 2"_s, songs.at(2).title());
+  EXPECT_EQ(QUrl::fromLocalFile(c_filename), songs.at(2).url());
+  EXPECT_TRUE(songs.at(2).has_cue());
+
+}
+
+// A CUE sheet with the path of a file through a link to the directory is loaded for the file in the directory, the files are compared by their canonical path.
+TEST(SongLoaderTest, DirectoryWithCueSheetOfFileThroughLinkLoadsTracks) {
+
+#ifdef Q_OS_WIN
+  GTEST_SKIP() << "Links to directories need extra permissions on Windows.";
+#else
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  ASSERT_TRUE(QDir().mkpath(temp_dir.filePath(u"album"_s)));
+  ASSERT_TRUE(QFile::link(temp_dir.filePath(u"album"_s), temp_dir.filePath(u"link"_s)));
+  const QString flac_filename = temp_dir.filePath(u"album/album.flac"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, flac_filename));
+  {
+    QFile file(temp_dir.filePath(u"album/album.cue"_s));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("PERFORMER \"Artist\"\nTITLE \"Album\"\nFILE \"../link/album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"Title 1\"\n    INDEX 01 00:00:00\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+
+  const SongList songs = LoadWithTagger(EmptyCollectionBackend(), QUrl::fromLocalFile(temp_dir.filePath(u"album"_s)));
+
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(u"Title 1"_s, songs.at(0).title());
+  EXPECT_EQ(QUrl::fromLocalFile(flac_filename), songs.at(0).url());
+  EXPECT_TRUE(songs.at(0).has_cue());
+#endif
+
+}
+
 constexpr int kLargePlaylistEntries = 1500;
 
 // Replies to the requests by the path: not found, text which isn't a playlist, an empty reply, playlists, audio, or no reply.

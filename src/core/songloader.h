@@ -123,7 +123,10 @@ class SongLoader : public QObject {
   SongList CollectionSongs(const QString &filename) const;
   SongLoader::Result LoadLocalAsync(const QString &filename);
   void EffectiveSongLoad(Song *song);
-  Result LoadLocalPartial(const QString &filename);
+  bool IsMediaFile(const QString &filename) const;
+  // Loads the tracks of the CUE sheet of the media file to songs, the relative filenames in the CUE sheet are in the directory of the media file.
+  // Without the collection lookup, the tracks are not replaced by the tracks in the collection, and the metadata of each media file is only read once.
+  Result LoadCueSheet(const QString &media_filename, const QString &cue_filename, SongList *songs, const bool collection_lookup);
   void LoadLocalDirectory(const QString &filename);
   void LoadPlaylist(ParserBase *parser, const QString &filename);
 
