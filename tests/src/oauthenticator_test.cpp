@@ -226,3 +226,38 @@ TEST_F(OAuthenticatorTest, AuthorizationUrlIsRejectedWithoutStartedLogin) {
   EXPECT_FALSE(token_server_.WaitForRequest(200));
 
 }
+
+// Regression test: the state of a login was kept after its authorization code was used, so opening the same login link again, like after reloading the page in the browser, requested a token with the used code, which the server rejected with invalid_grant, and that cleared the session.
+TEST_F(OAuthenticatorTest, AuthorizationUrlIsOnlyUsedOnce) {
+
+  TestUrlHandler url_handler;
+  QDesktopServices::setUrlHandler(u"strawberrytest"_s, &url_handler, "OpenUrl");
+
+  oauth_->set_type(OAuthenticator::Type::Authorization_Code);
+  oauth_->set_authorize_url(QUrl(u"strawberrytest://authorize"_s));
+  oauth_->set_redirect_url(QUrl(u"strawberrytest://callback"_s));
+  oauth_->set_use_local_redirect_server(false);
+  oauth_->Authenticate();
+
+  QDesktopServices::unsetUrlHandler(u"strawberrytest"_s);
+  ASSERT_EQ(url_handler.urls().count(), 1);
+  const QString state = QUrlQuery(url_handler.urls().first()).queryItemValue(u"state"_s);
+  ASSERT_FALSE(state.isEmpty());
+
+  QSignalSpy spy_finished(&*oauth_, &OAuthenticator::AuthenticationFinished);
+  QUrl callback_url(u"strawberrytest://callback"_s);
+  callback_url.setQuery(QUrlQuery({{u"code"_s, u"code"_s}, {u"state"_s, state}}));
+  oauth_->ExternalAuthorizationUrlReceived(callback_url);
+  ASSERT_TRUE(token_server_.WaitForRequest());
+  token_server_.Reply();
+  ASSERT_TRUE(spy_finished.wait(5000));
+  ASSERT_TRUE(spy_finished.first().value(0).toBool());
+
+  // The same link is opened again, it's ignored, and the login is kept.
+  oauth_->ExternalAuthorizationUrlReceived(callback_url);
+  EXPECT_FALSE(token_server_.WaitForRequest(500));
+  EXPECT_EQ(1, spy_finished.count());
+  EXPECT_TRUE(oauth_->authenticated());
+  EXPECT_EQ(SavedAccessToken(), u"access_token"_s);
+
+}

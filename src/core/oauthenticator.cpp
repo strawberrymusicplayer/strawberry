@@ -503,10 +503,19 @@ void OAuthenticator::AuthorizationUrlReceived(const QUrl &request_url, const QUr
     return;
   }
 
+  if (!used_state_.isEmpty() && url_query.queryItemValue(u"state"_s) == used_state_) {
+    qLog(Debug) << settings_group_ << "Ignoring authorization URL of a login which was already used.";
+    return;
+  }
+
   if (state_.isEmpty() || url_query.queryItemValue(u"state"_s) != state_) {
     Q_EMIT AuthenticationFinished(false, tr("Request URL has wrong state %1 != %2").arg(url_query.queryItemValue(u"state"_s), state_));
     return;
   }
+
+  // The authorization code can only be used once, requesting a token with it again is rejected with invalid_grant, which clears the session.
+  used_state_ = state_;
+  state_.clear();
 
   RequestAccessToken(url_query.queryItemValue(u"code"_s), redirect_url);
 

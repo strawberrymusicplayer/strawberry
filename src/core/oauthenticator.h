@@ -132,6 +132,7 @@ class OAuthenticator : public QObject {
   bool use_pkce_;
 
   QString state_;
+  QString used_state_;
 
   QString code_verifier_;
   QString code_challenge_;
