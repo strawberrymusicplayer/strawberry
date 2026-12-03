@@ -645,9 +645,19 @@ void AlbumCoverChoiceController::ShowCover(const Song &song, const QPixmap &pixm
 
 quint64 AlbumCoverChoiceController::SearchCoverAutomatically(const Song &song) {
 
-  quint64 id = cover_fetcher_->FetchAlbumCover(song.effective_albumartist(), song.album(), song.title(), true);
+  // Two searches for the same album would both save the cover, the second one with another filename, since the cover is not overwritten.
+  // Songs without an album are searched for by the title, so only songs with the same title share the search.
+  for (QMap<quint64, SongList>::iterator it = cover_fetching_tasks_.begin(); it != cover_fetching_tasks_.end(); ++it) {
+    const Song &searched_song = it.value().first();
+    if (searched_song.source() == song.source() && searched_song.effective_albumartist() == song.effective_albumartist() && searched_song.album() == song.album() && (!song.album().isEmpty() || searched_song.title() == song.title())) {
+      it.value() << song;
+      return it.key();
+    }
+  }
 
-  cover_fetching_tasks_.insert(id, song);
+  const quint64 id = cover_fetcher_->FetchAlbumCover(song.effective_albumartist(), song.album(), song.title(), true);
+
+  cover_fetching_tasks_.insert(id, SongList() << song);
 
   return id;
 
@@ -657,13 +667,33 @@ void AlbumCoverChoiceController::AlbumCoverFetched(const quint64 id, const Album
 
   Q_UNUSED(statistics);
 
-  Song song;
-  if (cover_fetching_tasks_.contains(id)) {
-    song = cover_fetching_tasks_.take(id);
-  }
+  SongList songs = cover_fetching_tasks_.take(id);
 
   if (result.is_valid()) {
-    SaveCoverAutomatic(&song, result);
+    // The cover is saved once for each destination, and set for the other songs with the same destination, songs of the album in another directory get their own cover file when the cover is saved in the album directory.
+    // The cover of collection songs is embedded in all files of the album at once, the cover of other songs is embedded in each file.
+    QMap<QString, QUrl> cover_urls;
+    QSet<QUrl> embedded_urls;
+    bool collection_embedded = false;
+    for (Song &song : songs) {
+      if (get_save_album_cover_type() == CoverOptions::CoverType::Embedded && song.save_embedded_cover_supported()) {
+        if (song.source() == Song::Source::Collection ? collection_embedded : embedded_urls.contains(song.url())) continue;
+        if (song.source() == Song::Source::Collection) {
+          collection_embedded = true;
+        }
+        else {
+          embedded_urls.insert(song.url());
+        }
+        SaveCoverEmbeddedToCollectionSongs(song, result);
+        continue;
+      }
+      const QString cover_filepath = CoverUtils::CoverFilePath(cover_options_, song.source(), song.effective_albumartist(), song.effective_album(), song.album_id(), QFileInfo(song.url().toLocalFile()).path(), result.cover_url, u"jpg"_s);
+      if (!cover_urls.contains(cover_filepath)) {
+        cover_urls.insert(cover_filepath, SaveCoverToFileAutomatic(&song, result));
+      }
+      const QUrl cover_url = cover_urls.value(cover_filepath);
+      if (!cover_url.isEmpty()) SaveArtManualToSong(&song, cover_url);
+    }
   }
 
   Q_EMIT AutomaticCoverSearchDone();

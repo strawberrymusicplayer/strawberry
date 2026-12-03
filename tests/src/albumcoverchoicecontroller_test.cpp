@@ -69,6 +69,11 @@
 #include "covermanager/currentalbumcoverloader.h"
 #include "covermanager/coverproviders.h"
 #include "covermanager/albumcoverchoicecontroller.h"
+#include "covermanager/albumcoverfetcher.h"
+#include "covermanager/coversearchstatistics.h"
+#include "core/settings.h"
+#include "constants/coverssettings.h"
+#include "utilities/coveroptions.h"
 #include "covermanager/albumcoverimageresult.h"
 #include "covermanager/albumcoverimageresult.h"
 #include "covermanager/confirmedcoverfiles.h"
@@ -154,6 +159,166 @@ class AlbumCoverChoiceControllerTest : public ::testing::Test {
   SharedPtr<CollectionBackend> collection_backend_;
   SharedPtr<AlbumCoverLoader> albumcover_loader_;
 };
+
+// Regression test: two automatic cover searches for songs of the same album both saved the cover, the second one with a "0" prefix, since the cover was not overwritten.
+TEST_F(AlbumCoverChoiceControllerTest, AutomaticSearchesForSameAlbumSaveOneCover) {
+
+  {
+    Settings s;
+    s.beginGroup(CoversSettings::kSettingsGroup);
+    s.setValue(CoversSettings::kSaveType, static_cast<int>(CoverOptions::CoverType::Album));
+    s.setValue(CoversSettings::kSaveFilename, static_cast<int>(CoverOptions::CoverFilename::Pattern));
+    s.setValue(CoversSettings::kSaveOverwrite, false);
+    s.endGroup();
+  }
+  const auto restore_settings = qScopeGuard([]() { Settings().remove(QLatin1String(CoversSettings::kSettingsGroup)); });
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  SongList songs;
+  for (int track = 1; track <= 2; ++track) {
+    Song song(Song::Source::Collection);
+    song.Init(u"Title %1"_s.arg(track), u"Artist"_s, u"Album"_s, 1'000'000'000LL);
+    song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"%1.flac"_s.arg(track))));
+    song.set_track(track);
+    song.set_valid(true);
+    songs << song;
+  }
+
+  AlbumCoverChoiceController controller;
+  controller.Init(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader_, make_shared<CurrentAlbumCoverLoader>(albumcover_loader_), make_shared<CoverProviders>(), make_shared<StreamingServices>());
+  AlbumCoverFetcher *cover_fetcher = controller.findChild<AlbumCoverFetcher*>();
+  ASSERT_NE(nullptr, cover_fetcher);
+
+  // The second song is played while the search for the first song is still running.
+  const quint64 first_id = controller.SearchCoverAutomatically(songs.at(0));
+  const quint64 second_id = controller.SearchCoverAutomatically(songs.at(1));
+  EXPECT_EQ(first_id, second_id);
+
+  // The searches find the cover, before the searches without providers are finished.
+  for (const quint64 id : {first_id, second_id}) {
+    Q_EMIT cover_fetcher->AlbumCoverFetched(id, AlbumCoverImageResult(CreateImage(Qt::red)), CoverSearchStatistics());
+  }
+
+  const QStringList cover_files = QDir(temp_dir.path()).entryList(QStringList() << u"*.jpg"_s, QDir::Files);
+  EXPECT_EQ(1, cover_files.count()) << cover_files.join(u", "_s).toStdString();
+
+}
+
+// Songs without an album are searched for by the title, so the searches are not shared, otherwise the second song would get the cover of the first song.
+TEST_F(AlbumCoverChoiceControllerTest, AutomaticSearchesForSongsWithoutAlbumAreSeparate) {
+
+  AlbumCoverChoiceController controller;
+  controller.Init(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader_, make_shared<CurrentAlbumCoverLoader>(albumcover_loader_), make_shared<CoverProviders>(), make_shared<StreamingServices>());
+
+  SongList songs;
+  for (int track = 1; track <= 2; ++track) {
+    Song song(Song::Source::Collection);
+    song.Init(u"Title %1"_s.arg(track), u"Artist"_s, QString(), 1'000'000'000LL);
+    song.set_url(QUrl::fromLocalFile(u"/music/%1.flac"_s.arg(track)));
+    song.set_valid(true);
+    songs << song;
+  }
+
+  EXPECT_NE(controller.SearchCoverAutomatically(songs.at(0)), controller.SearchCoverAutomatically(songs.at(1)));
+
+}
+
+// The cover is embedded in each file of a shared search for songs which are not in the collection.
+TEST_F(AlbumCoverChoiceControllerTest, AutomaticSearchForSameAlbumEmbedsCoverInEachFile) {
+
+  {
+    Settings s;
+    s.beginGroup(CoversSettings::kSettingsGroup);
+    s.setValue(CoversSettings::kSaveType, static_cast<int>(CoverOptions::CoverType::Embedded));
+    s.endGroup();
+  }
+  const auto restore_settings = qScopeGuard([]() { Settings().remove(QLatin1String(CoversSettings::kSettingsGroup)); });
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  SongList songs;
+  for (int track = 1; track <= 2; ++track) {
+    const QString filename = temp_dir.filePath(u"%1.mp3"_s.arg(track));
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
+    ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+    Song song(Song::Source::LocalFile);
+    ASSERT_TRUE(tagreader_client_->ReadFileBlocking(filename, &song).success());
+    ASSERT_TRUE(song.save_embedded_cover_supported());
+    song.set_artist(u"Artist"_s);
+    song.set_album(u"Album"_s);
+    songs << song;
+  }
+
+  AlbumCoverChoiceController controller;
+  controller.Init(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader_, make_shared<CurrentAlbumCoverLoader>(albumcover_loader_), make_shared<CoverProviders>(), make_shared<StreamingServices>());
+  AlbumCoverFetcher *cover_fetcher = controller.findChild<AlbumCoverFetcher*>();
+  ASSERT_NE(nullptr, cover_fetcher);
+
+  const quint64 id = controller.SearchCoverAutomatically(songs.at(0));
+  ASSERT_EQ(id, controller.SearchCoverAutomatically(songs.at(1)));
+
+  const QByteArray image_data = ImageUtils::SaveImageToJpegData(CreateImage(Qt::red));
+  ASSERT_FALSE(image_data.isEmpty());
+  Q_EMIT cover_fetcher->AlbumCoverFetched(id, AlbumCoverImageResult(QUrl(), u"image/jpeg"_s, image_data), CoverSearchStatistics());
+
+  for (const Song &song : std::as_const(songs)) {
+    const QString filename = song.url().toLocalFile();
+    EXPECT_TRUE(WaitFor([this, &filename]() { return HasEmbeddedCoverColor(filename, Qt::red); })) << filename.toStdString();
+  }
+
+}
+
+// Songs of the album in another directory get their own cover file, also when the cover can't be saved in the directory of the first song.
+TEST_F(AlbumCoverChoiceControllerTest, AutomaticSearchForSameAlbumSavesCoverInEachDirectory) {
+
+  {
+    Settings s;
+    s.beginGroup(CoversSettings::kSettingsGroup);
+    s.setValue(CoversSettings::kSaveType, static_cast<int>(CoverOptions::CoverType::Album));
+    s.setValue(CoversSettings::kSaveFilename, static_cast<int>(CoverOptions::CoverFilename::Pattern));
+    s.setValue(CoversSettings::kSaveOverwrite, false);
+    s.endGroup();
+  }
+  const auto restore_settings = qScopeGuard([]() { Settings().remove(QLatin1String(CoversSettings::kSettingsGroup)); });
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString readonly_dir = temp_dir.filePath(u"CD1"_s);
+  const QString writable_dir = temp_dir.filePath(u"CD2"_s);
+  ASSERT_TRUE(QDir().mkpath(readonly_dir));
+  ASSERT_TRUE(QDir().mkpath(writable_dir));
+  ASSERT_TRUE(QFile::setPermissions(readonly_dir, QFile::ReadOwner | QFile::ExeOwner));
+  const auto restore_permissions = qScopeGuard([&readonly_dir]() { QFile::setPermissions(readonly_dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner); });
+  if (QFileInfo(readonly_dir).isWritable()) {
+    GTEST_SKIP() << "The directory is still writable, like when running as root.";
+  }
+
+  SongList songs;
+  int track = 0;
+  for (const QString &dir : {readonly_dir, writable_dir}) {
+    ++track;
+    Song song(Song::Source::Collection);
+    song.Init(u"Title %1"_s.arg(track), u"Artist"_s, u"Album"_s, 1'000'000'000LL);
+    song.set_url(QUrl::fromLocalFile(dir + u"/%1.flac"_s.arg(track)));
+    song.set_track(track);
+    song.set_valid(true);
+    songs << song;
+  }
+
+  AlbumCoverChoiceController controller;
+  controller.Init(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader_, make_shared<CurrentAlbumCoverLoader>(albumcover_loader_), make_shared<CoverProviders>(), make_shared<StreamingServices>());
+  AlbumCoverFetcher *cover_fetcher = controller.findChild<AlbumCoverFetcher*>();
+  ASSERT_NE(nullptr, cover_fetcher);
+
+  const quint64 id = controller.SearchCoverAutomatically(songs.at(0));
+  ASSERT_EQ(id, controller.SearchCoverAutomatically(songs.at(1)));
+  Q_EMIT cover_fetcher->AlbumCoverFetched(id, AlbumCoverImageResult(CreateImage(Qt::red)), CoverSearchStatistics());
+
+  const QStringList cover_files = QDir(writable_dir).entryList(QStringList() << u"*.jpg"_s, QDir::Files);
+  EXPECT_EQ(1, cover_files.count()) << cover_files.join(u", "_s).toStdString();
+
+}
 
 // Regression test: a cover result with only an image, like an image dropped on the cover, was saved as empty cover data, which removed the embedded cover instead of replacing it.
 TEST_F(AlbumCoverChoiceControllerTest, EmbeddingImageOnlyResultReplacesCover) {
