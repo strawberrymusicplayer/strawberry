@@ -47,6 +47,7 @@
 #include <taglib/apetag.h>
 #include <taglib/apeitem.h>
 #include <taglib/apeproperties.h>
+#include <taglib/id3v1tag.h>
 #include <taglib/id3v2tag.h>
 #include <taglib/id3v2frame.h>
 #include <taglib/id3v2header.h>
@@ -64,6 +65,7 @@
 #include <taglib/vorbisfile.h>
 #include <taglib/speexfile.h>
 #include <taglib/wavfile.h>
+#include <taglib/infotag.h>
 #include <taglib/wavpackfile.h>
 #include <taglib/wavpackproperties.h>
 #include <taglib/aifffile.h>
@@ -297,6 +299,101 @@ QString NumberWithTotal(const int number, const QString &previous_value) {
 
 }
 
+// Returns whether the comments frame has data of iTunes, like the gapless and normalization info, which is not a comment.
+bool IsITunesCommentsFrame(const TagLib::ID3v2::Frame *frame) {
+
+  const TagLib::ID3v2::CommentsFrame *comments_frame = dynamic_cast<const TagLib::ID3v2::CommentsFrame*>(frame);
+  return comments_frame && comments_frame->description().startsWith("iTun");
+
+}
+
+// Returns the comment of the ID3v2 tag, like ID3v2::Tag::comment(), without the comments frames of iTunes, which TagLib returns when no comments frame is without a description.
+TagLib::String ID3v2CommentWithoutITunesFrames(const TagLib::ID3v2::Tag *tag) {
+
+  const TagLib::ID3v2::FrameList comments_frames = tag->frameList("COMM");
+  for (const TagLib::ID3v2::Frame *frame : comments_frames) {
+    const TagLib::ID3v2::CommentsFrame *comments_frame = dynamic_cast<const TagLib::ID3v2::CommentsFrame*>(frame);
+    if (comments_frame && comments_frame->description().isEmpty()) return frame->toString();
+  }
+  for (const TagLib::ID3v2::Frame *frame : comments_frames) {
+    if (!IsITunesCommentsFrame(frame)) return frame->toString();
+  }
+
+  return TagLib::String();
+
+}
+
+// Takes the comments frames of iTunes out of the ID3v2 tag, without deleting them, so they are not removed or changed when the comment is set, TagLib removes all comments frames for an empty comment, and sets the text of the first one when there is no comment.
+TagLib::ID3v2::FrameList TakeITunesCommentsFrames(TagLib::ID3v2::Tag *tag) {
+
+  TagLib::ID3v2::FrameList itunes_comments_frames;
+  const TagLib::ID3v2::FrameList comments_frames = tag->frameList("COMM");
+  for (TagLib::ID3v2::Frame *frame : comments_frames) {
+    if (!IsITunesCommentsFrame(frame)) continue;
+    tag->removeFrame(frame, false);
+    itunes_comments_frames.append(frame);
+  }
+
+  return itunes_comments_frames;
+
+}
+
+// Takes all the comments frames out of the ID3v2 tag, without deleting them, so they are not removed or changed when the tags are copied, TagLib removes all comments frames for an empty comment.
+TagLib::ID3v2::FrameList TakeCommentsFrames(TagLib::ID3v2::Tag *tag) {
+
+  const TagLib::ID3v2::FrameList comments_frames = tag->frameList("COMM");
+  for (TagLib::ID3v2::Frame *frame : comments_frames) {
+    tag->removeFrame(frame, false);
+  }
+
+  return comments_frames;
+
+}
+
+// Adds the comments frames taken out with TakeITunesCommentsFrames() or TakeCommentsFrames() back to the ID3v2 tag.
+void RestoreCommentsFrames(TagLib::ID3v2::Tag *tag, const TagLib::ID3v2::FrameList &comments_frames) {
+
+  for (TagLib::ID3v2::Frame *frame : comments_frames) {
+    tag->addFrame(frame);
+  }
+
+}
+
+// Returns whether the ID3v1 comment is the data of a comments frame of iTunes, TagLib copies the text of the first comments frame to an empty ID3v1 comment when saving.
+// TagLib writes the first 28 characters of the text, other taggers can write 30, and the ID3v1 comment is read without the spaces around it, and can have null characters after it, so it's compared with the first 28 and 30 characters without the spaces, not with any start of the text, which would also match a short comment.
+bool IsITunesCommentsData(const TagLib::ID3v2::FrameList &comments_frames, const TagLib::String &comment) {
+
+  QString id3v1_comment = TaggerTagLib::TagLibStringToQString(comment);
+  const qsizetype null_index = id3v1_comment.indexOf(QChar(u'\0'));
+  if (null_index != -1) id3v1_comment.truncate(null_index);
+  id3v1_comment = id3v1_comment.trimmed();
+  if (id3v1_comment.isEmpty()) return false;
+
+  return std::any_of(comments_frames.begin(), comments_frames.end(), [&id3v1_comment](const TagLib::ID3v2::Frame *frame) {
+    if (!IsITunesCommentsFrame(frame)) return false;
+    const QString text = TaggerTagLib::TagLibStringToQString(frame->toString());
+    return text.left(28).trimmed() == id3v1_comment || text.left(30).trimmed() == id3v1_comment;
+  });
+
+}
+
+// Returns the ID3v2 tag of the file, when it has one.
+TagLib::ID3v2::Tag *ExistingID3v2Tag(TagLib::File *file) {
+
+  if (TagLib::MPEG::File *file_mpeg = dynamic_cast<TagLib::MPEG::File*>(file)) {
+    return file_mpeg->hasID3v2Tag() ? file_mpeg->ID3v2Tag() : nullptr;
+  }
+  if (TagLib::RIFF::WAV::File *file_wav = dynamic_cast<TagLib::RIFF::WAV::File*>(file)) {
+    return file_wav->hasID3v2Tag() ? file_wav->ID3v2Tag() : nullptr;
+  }
+  if (TagLib::RIFF::AIFF::File *file_aiff = dynamic_cast<TagLib::RIFF::AIFF::File*>(file)) {
+    return file_aiff->hasID3v2Tag() ? file_aiff->tag() : nullptr;
+  }
+
+  return nullptr;
+
+}
+
 // The pictures which are used as the cover, the other pictures, like the back cover, are kept when the cover is changed or removed.
 bool IsCoverPicture(const TagLib::FLAC::Picture::Type type) {
   return type == TagLib::FLAC::Picture::FrontCover || type == TagLib::FLAC::Picture::Other;
@@ -438,7 +535,32 @@ TagLib::ID3v2::Version TaggerTagLib::ID3v2VersionToSave(const TagLib::ID3v2::Tag
 bool TaggerTagLib::SaveFile(TagLib::FileRef *fileref, const TagID3v2Version tag_id3v2_version) {
 
   if (TagLib::MPEG::File *file_mpeg = dynamic_cast<TagLib::MPEG::File*>(fileref->file())) {
-    return file_mpeg->save(TagLib::MPEG::File::AllTags, TagLib::File::StripOthers, ID3v2VersionToSave(file_mpeg->hasID3v2Tag() ? file_mpeg->ID3v2Tag() : nullptr, tag_id3v2_version));
+    // The tags are duplicated here like TagLib does when saving, except for the comment, which TagLib reads from the comments frames of iTunes when the ID3v2 tag has no comment.
+    // The comments frames are taken out while the ID3v1 tag is copied, TagLib would remove all of them for an empty comment, and the comment it copies is not kept.
+    if (TagLib::ID3v1::Tag *id3v1_tag = file_mpeg->ID3v1Tag()) {
+      TagLib::ID3v2::Tag *id3v2_tag = file_mpeg->ID3v2Tag(true);
+      const TagLib::ID3v2::FrameList comments_frames = TakeCommentsFrames(id3v2_tag);
+      TagLib::Tag::duplicate(id3v1_tag, id3v2_tag, false);
+      id3v2_tag->removeFrames("COMM");
+      RestoreCommentsFrames(id3v2_tag, comments_frames);
+      // The ID3v1 comment is copied when the ID3v2 tag has no comment other than the frames of iTunes, and the APE tag has no comment, which is read before the ID3v1 comment.
+      // The ID3v1 comment is not copied when it's the data of a frame of iTunes, which TagLib copied to it when saving.
+      const bool ape_comment = file_mpeg->hasAPETag() && !file_mpeg->APETag()->comment().isEmpty();
+      if (ID3v2CommentWithoutITunesFrames(id3v2_tag).isEmpty() && !ape_comment && !id3v1_tag->comment().isEmpty() && !IsITunesCommentsData(comments_frames, id3v1_tag->comment())) {
+        const TagLib::ID3v2::FrameList itunes_comments_frames = TakeITunesCommentsFrames(id3v2_tag);
+        id3v2_tag->setComment(id3v1_tag->comment());
+        RestoreCommentsFrames(id3v2_tag, itunes_comments_frames);
+      }
+    }
+    if (TagLib::ID3v2::Tag *id3v2_tag = file_mpeg->ID3v2Tag()) {
+      TagLib::ID3v1::Tag *id3v1_tag = file_mpeg->ID3v1Tag(true);
+      const bool id3v1_comment_empty = id3v1_tag->comment().isEmpty();
+      TagLib::Tag::duplicate(id3v2_tag, id3v1_tag, false);
+      if (id3v1_comment_empty) {
+        id3v1_tag->setComment(ID3v2CommentWithoutITunesFrames(id3v2_tag));
+      }
+    }
+    return file_mpeg->save(TagLib::MPEG::File::AllTags, TagLib::File::StripOthers, ID3v2VersionToSave(file_mpeg->hasID3v2Tag() ? file_mpeg->ID3v2Tag() : nullptr, tag_id3v2_version), TagLib::File::DoNotDuplicate);
   }
 
   if (TagLib::RIFF::WAV::File *file_wav = dynamic_cast<TagLib::RIFF::WAV::File*>(fileref->file())) {
@@ -554,6 +676,22 @@ TaggerResult TaggerTagLib::Read(SharedPtr<TagLib::FileRef> fileref, Song *song) 
     if (file_mpeg->hasID3v2Tag()) {
       ParseID3v2Tags(file_mpeg->ID3v2Tag(), &disc, &compilation, song);
     }
+    // The comment is read from the APE tag and then the ID3v1 tag when the ID3v2 tag only has the comments frames of iTunes, like TagLib does when the ID3v2 tag has no comment.
+    if (song->comment().isEmpty() && file_mpeg->hasAPETag()) {
+      song->set_comment(file_mpeg->APETag()->comment());
+    }
+    // An ID3v1 comment which is the data of a frame of iTunes, copied by TagLib when saving, is not used, TagLib already read it as the comment when the first frame of iTunes is empty.
+    if (TagLib::ID3v1::Tag *id3v1_tag = file_mpeg->ID3v1Tag()) {
+      const QString id3v1_comment = TagLibStringToQString(id3v1_tag->comment());
+      if (file_mpeg->hasID3v2Tag() && IsITunesCommentsData(file_mpeg->ID3v2Tag()->frameList("COMM"), id3v1_tag->comment())) {
+        if (song->comment() == id3v1_comment && ID3v2CommentWithoutITunesFrames(file_mpeg->ID3v2Tag()).isEmpty()) {
+          song->set_comment(QString());
+        }
+      }
+      else if (song->comment().isEmpty()) {
+        song->set_comment(id3v1_comment);
+      }
+    }
   }
 
   else if (TagLib::MP4::File *file_mp4 = dynamic_cast<TagLib::MP4::File*>(fileref->file())) {
@@ -583,6 +721,10 @@ TaggerResult TaggerTagLib::Read(SharedPtr<TagLib::FileRef> fileref, Song *song) 
   else if (TagLib::RIFF::WAV::File *file_wav = dynamic_cast<TagLib::RIFF::WAV::File*>(fileref->file())) {
     if (file_wav->hasID3v2Tag()) {
       ParseID3v2Tags(file_wav->ID3v2Tag(), &disc, &compilation, song);
+    }
+    // The comment is read from the INFO tag when the ID3v2 tag only has the comments frames of iTunes, like TagLib does when the ID3v2 tag has no comment.
+    if (song->comment().isEmpty() && file_wav->hasInfoTag()) {
+      song->set_comment(file_wav->InfoTag()->comment());
     }
   }
 
@@ -739,6 +881,24 @@ void TaggerTagLib::ParseID3v2Tags(TagLib::ID3v2::Tag *tag, QString *disc, QStrin
 
   if (tag->header()) {
     song->set_id3v2_version(static_cast<int>(tag->header()->majorVersion()));
+  }
+
+  // TagLib reads the comment from the first comments frame when none is without a description, which can be the gapless or normalization info of iTunes.
+  // The map can have an empty list for a frame ID when the frames were removed.
+  if (map.contains("COMM") && !map["COMM"].isEmpty()) {
+    const TagLib::ID3v2::FrameList &comments_frames = map["COMM"];
+    const bool has_comment_without_description = std::any_of(comments_frames.begin(), comments_frames.end(), [](const TagLib::ID3v2::Frame *frame) {
+      const TagLib::ID3v2::CommentsFrame *comments_frame = dynamic_cast<const TagLib::ID3v2::CommentsFrame*>(frame);
+      return comments_frame && comments_frame->description().isEmpty();
+    });
+    // A comment of the ID3v2 tag in another frame is used before a comment of another tag, like ID3v1, which TagLib reads when the frame of iTunes is empty.
+    // Without a comment in another frame, the comment is only cleared when it was read from the frame of iTunes, not when it was read from another tag.
+    if (!has_comment_without_description && IsITunesCommentsFrame(comments_frames.front())) {
+      const TagLib::String comment = ID3v2CommentWithoutITunesFrames(tag);
+      if (!comment.isEmpty() || song->comment() == TagLibStringToQString(tag->comment())) {
+        song->set_comment(comment);
+      }
+    }
   }
 
   if (map.contains(kID3v2_Disc)) *disc = TagLibStringToQString(map[kID3v2_Disc].front()->toString()).trimmed();
@@ -1314,7 +1474,13 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       tag->setArtist(song.artist().isEmpty() ? TagLib::String() : QStringToTagLibString(song.artist()));
       tag->setAlbum(song.album().isEmpty() ? TagLib::String() : QStringToTagLibString(song.album()));
       tag->setGenre(song.genre().isEmpty() ? TagLib::String() : QStringToTagLibString(song.genre()));
+      // The comments frames of iTunes, like the gapless and normalization info, are taken out while the comment is set.
+      TagLib::ID3v2::Tag *id3v2_tag = ExistingID3v2Tag(fileref->file());
+      const TagLib::ID3v2::FrameList itunes_comments_frames = id3v2_tag ? TakeITunesCommentsFrames(id3v2_tag) : TagLib::ID3v2::FrameList();
       tag->setComment(song.comment().isEmpty() ? TagLib::String() : QStringToTagLibString(song.comment()));
+      if (id3v2_tag) {
+        RestoreCommentsFrames(id3v2_tag, itunes_comments_frames);
+      }
       tag->setYear(song.year() <= 0 ? 0 : static_cast<uint>(song.year()));
       tag->setTrack(song.track() <= 0 ? 0 : static_cast<uint>(song.track()));
     }
