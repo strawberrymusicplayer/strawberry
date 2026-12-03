@@ -278,7 +278,7 @@ FileView::UndoCommand::UndoCommand(FileView *view, const QString &new_path) : vi
 
   old_state_.path = view->model_->rootPath();
   old_state_.scroll_pos = view_->ui_->list->verticalScrollBar()->value();
-  old_state_.index = view_->ui_->list->currentIndex();
+  SaveSelection(&old_state_);
 
   new_state_.path = new_path;
 
@@ -288,7 +288,7 @@ void FileView::UndoCommand::redo() {
 
   view_->ChangeFilePathWithoutUndo(new_state_.path);
   if (new_state_.scroll_pos != -1) {
-    view_->ui_->list->setCurrentIndex(new_state_.index);
+    RestoreSelection(new_state_);
     view_->ui_->list->verticalScrollBar()->setValue(new_state_.scroll_pos);
   }
 
@@ -297,11 +297,26 @@ void FileView::UndoCommand::redo() {
 void FileView::UndoCommand::undo() {
 
   new_state_.scroll_pos = view_->ui_->list->verticalScrollBar()->value();
-  new_state_.index = view_->ui_->list->currentIndex();
+  SaveSelection(&new_state_);
 
   view_->ChangeFilePathWithoutUndo(old_state_.path);
-  view_->ui_->list->setCurrentIndex(old_state_.index);
+  RestoreSelection(old_state_);
   view_->ui_->list->verticalScrollBar()->setValue(old_state_.scroll_pos);
+
+}
+
+void FileView::UndoCommand::SaveSelection(State *state) const {
+
+  const QModelIndex idx = view_->ui_->list->currentIndex();
+  state->selected_path = idx.isValid() ? view_->model_->filePath(idx) : QString();
+
+}
+
+void FileView::UndoCommand::RestoreSelection(const State &state) const {
+
+  // The item can have been removed or renamed since, the model returns an invalid index for a path which doesn't exist, then nothing is selected.
+  const QModelIndex idx = state.selected_path.isEmpty() ? QModelIndex() : view_->model_->index(state.selected_path);
+  view_->ui_->list->setCurrentIndex(idx);
 
 }
 
