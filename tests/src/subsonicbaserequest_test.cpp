@@ -40,19 +40,20 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace {
 
-// A finished reply with the given HTTP status and data.
+// A finished reply with the given HTTP status and data, the error string has the URL decoded like Qt writes it.
 class FinishedNetworkReply : public QNetworkReply {
  public:
-  explicit FinishedNetworkReply(const QByteArray &data, const int http_status_code = 200, QObject *parent = nullptr) : QNetworkReply(parent), data_(data), pos_(0) {
-    const QNetworkRequest network_request(QUrl(u"https://subsonic.example.org/rest/getAlbumList2.view"_s));
+  explicit FinishedNetworkReply(const QByteArray &data, const int http_status_code = 200, const QUrl &url = QUrl(u"https://subsonic.example.org/rest/getAlbumList2.view"_s), QObject *parent = nullptr) : QNetworkReply(parent), data_(data), pos_(0) {
+    const QNetworkRequest network_request(url);
     setRequest(network_request);
     setUrl(network_request.url());
     setOperation(QNetworkAccessManager::GetOperation);
     setAttribute(QNetworkRequest::HttpStatusCodeAttribute, http_status_code);
-    if (http_status_code >= 400) {
-      setError(QNetworkReply::ContentNotFoundError, u"Not found"_s);
-    }
+    // Opening the reply clears the error string, so the error is set after.
     open(QIODevice::ReadOnly | QIODevice::Unbuffered);
+    if (http_status_code >= 400) {
+      setError(QNetworkReply::ContentNotFoundError, u"Error transferring %1 - server replied: Not Found"_s.arg(url.toDisplayString()));
+    }
     setFinished(true);
   }
 
@@ -78,8 +79,8 @@ class TestSubsonicRequest : public SubsonicBaseRequest {
  public:
   TestSubsonicRequest() : SubsonicBaseRequest(nullptr, SharedPtr<NetworkAccessManager>()) {}
 
-  JsonObjectResult Parse(const QByteArray &data, const int http_status_code = 200) {
-    FinishedNetworkReply reply(data, http_status_code);
+  JsonObjectResult Parse(const QByteArray &data, const int http_status_code = 200, const QUrl &url = QUrl(u"https://subsonic.example.org/rest/getAlbumList2.view"_s)) {
+    FinishedNetworkReply reply(data, http_status_code, url);
     return ParseJsonObject(&reply);
   }
 
@@ -156,6 +157,20 @@ TEST(SubsonicBaseRequestTest, FailedResponseWithHttpErrorShowsServerMessage) {
 
   EXPECT_EQ(SubsonicBaseRequest::ErrorCode::APIError, result.error_code);
   EXPECT_EQ(u"Album not found (70)"_s, result.error_message);
+
+}
+
+// Regression test: the URL in the error string is decoded, so a username with a space ended the URL, and the password after it was kept in the error message.
+TEST(SubsonicBaseRequestTest, HttpErrorDoesNotShowCredentials) {
+
+  TestSubsonicRequest request;
+  const QUrl url(u"https://subsonic.example.org/rest/getAlbumList2.view?c=Strawberry&v=1.11.0&f=json&u=John%20Doe&p=enc:736563726574"_s);
+  const SubsonicBaseRequest::JsonObjectResult result = request.Parse("Not Found", 404, url);
+
+  EXPECT_EQ(SubsonicBaseRequest::ErrorCode::NetworkError, result.error_code);
+  EXPECT_FALSE(result.error_message.contains(u"736563726574"_s)) << result.error_message.toStdString();
+  EXPECT_FALSE(result.error_message.contains(u"Doe"_s)) << result.error_message.toStdString();
+  EXPECT_TRUE(result.error_message.contains(u"https://subsonic.example.org/rest/getAlbumList2.view"_s)) << result.error_message.toStdString();
 
 }
 

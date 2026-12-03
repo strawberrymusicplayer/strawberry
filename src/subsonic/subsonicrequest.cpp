@@ -754,7 +754,7 @@ void SubsonicRequest::AlbumCoverReceived(QNetworkReply *reply, const AlbumCoverR
   }
 
   if (reply->error() != QNetworkReply::NoError) {
-    Warn(QStringLiteral("%1 (%2) for %3").arg(Utilities::RedactUrls(reply->errorString()), QString::number(reply->error()), Utilities::UrlForLog(request.url)));
+    Warn(QStringLiteral("%1 (%2) for %3").arg(Utilities::RedactUrls(reply->errorString(), reply->url()), QString::number(reply->error()), Utilities::UrlForLog(request.url)));
     if (album_covers_requests_sent_.contains(request.cover_id)) album_covers_requests_sent_.remove(request.cover_id);
     AlbumCoverFinishCheck();
     return;
