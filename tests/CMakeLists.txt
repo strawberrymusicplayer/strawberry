@@ -201,6 +201,7 @@ if(LINUX)
 endif()
 if(HAVE_ALSA)
   add_test_file(src/alsaaudiodevicelister_test.cpp false)
+  add_test_file(src/alsapcmaudiodevicelister_test.cpp false)
 endif()
 
 if(HAVE_MPRIS2)

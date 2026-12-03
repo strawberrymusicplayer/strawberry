@@ -32,6 +32,9 @@ class AlsaPCMAudioDeviceLister : public AudioDeviceLister {
   bool Initialize() override { return true; }
   EngineDeviceList ListDevices() override;
 
+  // Returns whether a PCM with the IOID hint can be used for playback, PCMs without the hint can be used for both playback and capture.
+  static bool IsOutput(const char *hint_io);
+
  private:
   Q_DISABLE_COPY(AlsaPCMAudioDeviceLister)
 };
