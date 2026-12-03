@@ -396,6 +396,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
 #endif
   ScopedPtr<TrackSelectionDialog> track_selection_dialog_;
   PlaylistItemPtrList autocomplete_tag_items_;
+  QPointer<Playlist> autocomplete_tag_playlist_;
 
   SmartPlaylistsViewContainer *smartplaylists_view_;
 

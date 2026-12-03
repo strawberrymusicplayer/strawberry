@@ -3486,6 +3486,7 @@ void MainWindow::AutoCompleteTags() {
   }
 
   autocomplete_tag_items_.clear();
+  autocomplete_tag_playlist_ = app_->playlist_manager()->current();
 
   // Create the tag fetching stuff if it hasn't been already
   if (!tag_fetcher_) {
@@ -3528,7 +3529,7 @@ void MainWindow::AutoCompleteTags() {
 
 void MainWindow::AutoCompleteTagsAccepted() {
 
-  Playlist *playlist = app_->playlist_manager()->current();
+  Playlist *playlist = autocomplete_tag_playlist_;
   if (playlist) {
     QList<int> rows_to_reload;
     for (int i = 0; i < autocomplete_tag_items_.count(); i++) {
@@ -3544,6 +3545,7 @@ void MainWindow::AutoCompleteTagsAccepted() {
   }
 
   autocomplete_tag_items_.clear();
+  autocomplete_tag_playlist_.clear();
 
 }
 
