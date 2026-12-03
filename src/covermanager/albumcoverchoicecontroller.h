@@ -239,7 +239,8 @@ class AlbumCoverChoiceController : public QWidget {
   QAction *show_cover_;
   QAction *search_cover_auto_;
 
-  QMap<quint64, Song> cover_fetching_tasks_;
+  // The songs of each automatic cover search, a search for an album which is already searched for is not started again, the song is added to that search.
+  QMap<quint64, SongList> cover_fetching_tasks_;
   QList<Song> cover_save_tasks_;
   QHash<Song, bool> cover_save_results_;
   QMutex mutex_cover_save_tasks_;
