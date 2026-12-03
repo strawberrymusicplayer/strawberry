@@ -542,6 +542,7 @@ set(SOURCES
   src/core/urlhandler.cpp
   src/core/urlhandlers.cpp
   src/core/iconloader.cpp
+  src/core/iconmapper.cpp
   src/core/standarditemiconloader.cpp
   src/core/scopedflag.cpp
   src/core/scopedtransaction.cpp
