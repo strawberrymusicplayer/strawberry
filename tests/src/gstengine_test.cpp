@@ -74,7 +74,16 @@ class GstEngineTest {
     engine.fadeout_pause_enabled_ = enabled;
   }
 
+  static void SetFadeoutDuration(GstEngine &engine, const qint64 nanosec) { engine.fadeout_duration_nanosec_ = nanosec; }
   static qsizetype FadingOutPipelines(const GstEngine &engine) { return engine.fadeout_pipelines_.count(); }
+  static qsizetype OldPipelines(const GstEngine &engine) { return engine.old_pipelines_.count(); }
+  // Finishes the fade outs like when the faders finished.
+  static void FinishFadeouts(GstEngine &engine) {
+    const QList<int> pipeline_ids = engine.fadeout_pipelines_.keys();
+    for (const int pipeline_id : pipeline_ids) {
+      engine.FadeoutFinished(pipeline_id);
+    }
+  }
   static bool FadingOutToPause(const GstEngine &engine) { return engine.fadeout_pause_pipeline_ != nullptr; }
   // Whether the pipeline is faded in when it's unpaused.
   static bool HasFadedOutToPause(const GstEngine &engine) { return engine.has_faded_out_to_pause_; }
@@ -655,6 +664,32 @@ TEST_F(GstEngineFadingTest, CrossfadeFadesOutPipelineWithFadingElement) {
   ASSERT_TRUE(Load());
 
   EXPECT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
+
+}
+
+// Regression test: when Strawberry was quit during a crossfade, it exited while the previous track was still fading out, since the engine reported that all pipelines were finished when the current pipeline was finished.
+TEST_F(GstEngineFadingTest, FinishedIsEmittedAfterCrossfadeFadeOut) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  // The fade out is finished by the test.
+  GstEngineTest::SetFadeoutDuration(*engine_, 60 * kNsecPerSec);
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(Load());
+  ASSERT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
+
+  int finished = 0;
+  QObject::connect(&*engine_, &EngineBase::Finished, &*engine_, [&finished]() { ++finished; });
+
+  // Stopped without fading out the current pipeline.
+  engine_->Stop(true);
+  ASSERT_TRUE(WaitFor([this]() { return GstEngineTest::OldPipelines(*engine_) == 0; }));
+  ProcessEventsFor(100);
+  EXPECT_EQ(0, finished);
+
+  GstEngineTest::FinishFadeouts(*engine_);
+  ASSERT_TRUE(WaitFor([this]() { return GstEngineTest::OldPipelines(*engine_) == 0; }));
+  ProcessEventsFor(100);
+  EXPECT_EQ(1, finished);
 
 }
 

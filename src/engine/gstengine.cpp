@@ -1129,7 +1129,8 @@ void GstEngine::PipelineFinished(const int pipeline_id) {
 
   qLog(Debug) << (current_pipeline_ ? 1 : 0) + old_pipelines_.count() << "pipelines are active";
 
-  if (!current_pipeline_ && old_pipelines_.isEmpty()) {
+  // A pipeline which is still fading out, like the previous track of a crossfade, is still playing, the application waits for this when it exits.
+  if (!current_pipeline_ && old_pipelines_.isEmpty() && fadeout_pipelines_.isEmpty()) {
     Q_EMIT Finished();
   }
 
