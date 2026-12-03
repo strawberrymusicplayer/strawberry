@@ -47,6 +47,11 @@ class ContextSettingsPage : public SettingsPage {
   void Load() override;
   void Save() override;
 
+ public Q_SLOTS:
+  // The settings which can be changed outside the settings dialog while it's open.
+  void SetSearchCoverAuto(const bool search_cover_auto);
+  void SetEnabled(const QString &setting, const bool enabled);
+
  private Q_SLOTS:
   void InsertVariableFirstLine(QAction *action);
   void InsertVariableSecondLine(QAction *action);

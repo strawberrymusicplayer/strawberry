@@ -215,6 +215,23 @@ void ContextSettingsPage::Save() {
 
 }
 
+void ContextSettingsPage::SetSearchCoverAuto(const bool search_cover_auto) {
+
+  ui_->checkbox_search_cover->setChecked(search_cover_auto);
+  SetUnchanged(ui_->checkbox_search_cover);
+
+}
+
+void ContextSettingsPage::SetEnabled(const QString &setting, const bool enabled) {
+
+  QCheckBox *checkbox = checkboxes_.value(setting);
+  if (!checkbox) return;
+
+  checkbox->setChecked(enabled);
+  SetUnchanged(checkbox);
+
+}
+
 void ContextSettingsPage::InsertVariableFirstLine(QAction *action) {
   // We use action name, therefore those shouldn't be translatable
   ui_->context_custom_text1->insert(action->text());

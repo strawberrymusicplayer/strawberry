@@ -96,6 +96,13 @@ void MoodbarSettingsPage::Save() {
 
 void MoodbarSettingsPage::Cancel() {}
 
+void MoodbarSettingsPage::SetStyle(const MoodbarSettings::Style style) {
+
+  ui_->moodbar_style->setCurrentIndex(static_cast<int>(style));
+  SetUnchanged(ui_->moodbar_style);
+
+}
+
 void MoodbarSettingsPage::InitMoodbarPreviews() {
 
   if (initialized_) return;

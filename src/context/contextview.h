@@ -118,6 +118,8 @@ class ContextView : public QWidget {
 
  Q_SIGNALS:
   void AlbumEnabledChanged();
+  // A setting for showing or searching was changed in the menu.
+  void EnabledChanged(const QString &setting, const bool enabled);
   void SaveLyrics(const Song &song, const QString &lyrics, const QString &synced_lyrics);
   // Opens the lyrics editor for the song.
   void EditLyrics(const Song &song);

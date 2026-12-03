@@ -280,6 +280,7 @@ void PlaylistTabBar::CloseSlot() {
     // If user changed the pref, save the new one
     if (dont_prompt_again.isChecked() != ask_for_delete) {
       s.setValue(PlaylistSettings::kWarnClosePlaylist, dont_prompt_again.isChecked());
+      Q_EMIT WarnClosePlaylistChanged(dont_prompt_again.isChecked());
     }
   }
 

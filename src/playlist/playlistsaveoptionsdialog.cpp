@@ -53,6 +53,7 @@ void PlaylistSaveOptionsDialog::accept() {
     s.beginGroup(PlaylistSettings::kSettingsGroup);
     s.setValue(PlaylistSettings::kPathType, ui->filePaths->itemData(ui->filePaths->currentIndex()).toInt());
     s.endGroup();
+    Q_EMIT PathTypeSaved(path_type());
   }
 
   QDialog::accept();

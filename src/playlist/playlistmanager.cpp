@@ -372,6 +372,7 @@ void PlaylistManager::SaveWithUI(const int id, const QString &playlist_name) {
   if (path_type == PlaylistSettings::PathType::Ask_User) {
     PlaylistSaveOptionsDialog optionsdialog;
     optionsdialog.setModal(true);
+    QObject::connect(&optionsdialog, &PlaylistSaveOptionsDialog::PathTypeSaved, this, &PlaylistManager::PathTypeChanged);
     if (optionsdialog.exec() != QDialog::Accepted) return;
     path_type = optionsdialog.path_type();
   }
@@ -864,6 +865,7 @@ void PlaylistManager::SaveAllPlaylists() {
   if (path_type == PlaylistSettings::PathType::Ask_User) {
     PlaylistSaveOptionsDialog optionsdialog;
     optionsdialog.setModal(true);
+    QObject::connect(&optionsdialog, &PlaylistSaveOptionsDialog::PathTypeSaved, this, &PlaylistManager::PathTypeChanged);
     if (optionsdialog.exec() != QDialog::Accepted) return;
     path_type = optionsdialog.path_type();
   }

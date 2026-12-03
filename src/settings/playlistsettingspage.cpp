@@ -72,20 +72,7 @@ void PlaylistSettingsPage::Load() {
   ui_->checkbox_playlist_clear->setChecked(s.value(kPlaylistClear, kDefaultPlaylistClear).toBool());
   ui_->checkbox_auto_sort->setChecked(s.value(kAutoSort, kDefaultAutoSort).toBool());
 
-  const PathType path_type = static_cast<PathType>(s.value(kPathType, static_cast<int>(kDefaultPathType)).toInt());
-  switch (path_type) {
-    case PathType::Automatic:
-      ui_->radiobutton_automaticpath->setChecked(true);
-      break;
-    case PathType::Absolute:
-      ui_->radiobutton_absolutepath->setChecked(true);
-      break;
-    case PathType::Relative:
-      ui_->radiobutton_relativepath->setChecked(true);
-      break;
-    case PathType::Ask_User:
-      ui_->radiobutton_askpath->setChecked(true);
-  }
+  LoadPathType(static_cast<PathType>(s.value(kPathType, static_cast<int>(kDefaultPathType)).toInt()));
 
   ui_->checkbox_editmetadatainline->setChecked(s.value(kEditMetadataInline, kDefaultEditMetadataInline).toBool());
   ui_->checkbox_writemetadata->setChecked(s.value(kWriteMetadata, kDefaultWriteMetadata).toBool());
@@ -139,5 +126,40 @@ void PlaylistSettingsPage::Save() {
   s.setValue(kScanHalfPlayingTimeS, ui_->spinbox_scan_half_playing_time_s->value());
   s.setValue(kScanPercentInterestSong, ui_->spinbox_scan_percent_interest_song->value());
   s.endGroup();
+
+}
+
+void PlaylistSettingsPage::LoadPathType(const PathType path_type) {
+
+  switch (path_type) {
+    case PathType::Automatic:
+      ui_->radiobutton_automaticpath->setChecked(true);
+      break;
+    case PathType::Absolute:
+      ui_->radiobutton_absolutepath->setChecked(true);
+      break;
+    case PathType::Relative:
+      ui_->radiobutton_relativepath->setChecked(true);
+      break;
+    case PathType::Ask_User:
+      ui_->radiobutton_askpath->setChecked(true);
+  }
+
+}
+
+void PlaylistSettingsPage::SetWarnClosePlaylist(const bool warn_close_playlist) {
+
+  ui_->checkbox_warncloseplaylist->setChecked(warn_close_playlist);
+  SetUnchanged(ui_->checkbox_warncloseplaylist);
+
+}
+
+void PlaylistSettingsPage::SetPathType(const PathType path_type) {
+
+  LoadPathType(path_type);
+  SetUnchanged(ui_->radiobutton_automaticpath);
+  SetUnchanged(ui_->radiobutton_absolutepath);
+  SetUnchanged(ui_->radiobutton_relativepath);
+  SetUnchanged(ui_->radiobutton_askpath);
 
 }

@@ -1114,6 +1114,7 @@ void ContextView::ActionShowAlbum() {
   s.beginGroup(ContextSettings::kSettingsGroup);
   s.setValue(ContextSettings::kAlbum, action_show_album_->isChecked());
   s.endGroup();
+  Q_EMIT EnabledChanged(QLatin1String(ContextSettings::kAlbum), action_show_album_->isChecked());
 
   if (song_playing_.is_valid()) SetSong();
 
@@ -1125,6 +1126,7 @@ void ContextView::ActionShowData() {
   s.beginGroup(ContextSettings::kSettingsGroup);
   s.setValue(ContextSettings::kTechnicalData, action_show_data_->isChecked());
   s.endGroup();
+  Q_EMIT EnabledChanged(QLatin1String(ContextSettings::kTechnicalData), action_show_data_->isChecked());
 
   if (song_playing_.is_valid()) SetSong();
 
@@ -1136,6 +1138,7 @@ void ContextView::ActionShowLyrics() {
   s.beginGroup(ContextSettings::kSettingsGroup);
   s.setValue(ContextSettings::kSongLyrics, action_show_lyrics_->isChecked());
   s.endGroup();
+  Q_EMIT EnabledChanged(QLatin1String(ContextSettings::kSongLyrics), action_show_lyrics_->isChecked());
 
   if (song_playing_.is_valid()) SetSong();
 
@@ -1149,6 +1152,7 @@ void ContextView::ActionSearchLyrics() {
   s.beginGroup(ContextSettings::kSettingsGroup);
   s.setValue(ContextSettings::kSearchLyrics, action_search_lyrics_->isChecked());
   s.endGroup();
+  Q_EMIT EnabledChanged(QLatin1String(ContextSettings::kSearchLyrics), action_search_lyrics_->isChecked());
 
   if (song_playing_.is_valid()) SetSong();
 

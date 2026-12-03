@@ -23,6 +23,7 @@
 
 #include <QString>
 #include <QCheckBox>
+#include <QRadioButton>
 
 #include "core/settings.h"
 #include "constants/playlistsettings.h"
@@ -104,6 +105,46 @@ TEST_F(PlaylistSettingsPageTest, SavingWithBarsOnSavesGlow) {
   page.Save();
 
   EXPECT_FALSE(SavedGlow());
+
+}
+
+// Regression test: the page saved all its settings with the values it loaded when another setting on it was changed, so the settings changed when closing a playlist and saving a playlist while the dialog was open were changed back.
+TEST_F(PlaylistSettingsPageTest, SettingsChangedOutsideDialogAreNotSavedWithLoadedValue) {
+
+  SetBarsAndGlow(true, true);
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kWarnClosePlaylist, true);
+    s.setValue(PlaylistSettings::kPathType, static_cast<int>(PlaylistSettings::PathType::Ask_User));
+    s.endGroup();
+  }
+
+  PlaylistSettingsPage page(nullptr);
+  page.Load();
+
+  // Changed when closing a playlist and saving a playlist while the dialog is open.
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kWarnClosePlaylist, false);
+    s.setValue(PlaylistSettings::kPathType, static_cast<int>(PlaylistSettings::PathType::Relative));
+    s.endGroup();
+  }
+  page.SetWarnClosePlaylist(false);
+  page.SetPathType(PlaylistSettings::PathType::Relative);
+  EXPECT_TRUE(page.findChild<QRadioButton*>(u"radiobutton_relativepath"_s)->isChecked());
+
+  // Another setting is changed in the dialog.
+  page.findChild<QCheckBox*>(u"checkbox_glowcurrenttrack"_s)->setChecked(false);
+  page.Apply();
+
+  Settings s;
+  s.beginGroup(PlaylistSettings::kSettingsGroup);
+  EXPECT_FALSE(s.value(PlaylistSettings::kGlowEffect).toBool());
+  EXPECT_FALSE(s.value(PlaylistSettings::kWarnClosePlaylist).toBool());
+  EXPECT_EQ(static_cast<int>(PlaylistSettings::PathType::Relative), s.value(PlaylistSettings::kPathType).toInt());
+  s.endGroup();
 
 }
 

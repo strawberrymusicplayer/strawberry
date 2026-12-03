@@ -81,6 +81,7 @@ class PlaylistTabBar : public QTabBar {
   void PlaylistOrderChanged(const QList<int> &ids);
   void PlaylistFavorited(const int id, const bool favorite);
   void LastTabCloseRequested();
+  void WarnClosePlaylistChanged(const bool warn_close_playlist);
 
  protected:
   void contextMenuEvent(QContextMenuEvent *e) override;

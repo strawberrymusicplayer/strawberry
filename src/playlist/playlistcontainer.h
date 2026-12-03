@@ -80,6 +80,7 @@ class PlaylistContainer : public QWidget {
   void UndoRedoActionsChanged(QAction *undo, QAction *redo);
   void ViewSelectionModelChanged();
   void LastTabCloseRequested();
+  void WarnClosePlaylistChanged(const bool warn_close_playlist);
 
  protected:
   // QWidget

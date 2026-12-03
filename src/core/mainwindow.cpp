@@ -169,6 +169,11 @@
 #include "device/deviceviewcontainer.h"
 #include "transcoder/transcodedialog.h"
 #include "settings/settingsdialog.h"
+#include "settings/contextsettingspage.h"
+#include "settings/playlistsettingspage.h"
+#ifdef HAVE_MOODBAR
+#  include "settings/moodbarsettingspage.h"
+#endif
 #include "constants/behavioursettings.h"
 #include "constants/appearancesettings.h"
 #include "constants/backendsettings.h"
@@ -3342,6 +3347,21 @@ SettingsDialog *MainWindow::CreateSettingsDialog() {
 
   // Allows custom notification preview
   QObject::connect(settings_dialog, &SettingsDialog::NotificationPreview, this, &MainWindow::HandleNotificationPreview);
+
+  // Settings changed outside the dialog are updated in the pages, so saving a page doesn't save the value it loaded.
+  ContextSettingsPage *context_settings_page = settings_dialog->page<ContextSettingsPage>(SettingsDialog::Page::Context);
+  QObject::connect(album_cover_choice_controller_->search_cover_auto_action(), &QAction::toggled, context_settings_page, &ContextSettingsPage::SetSearchCoverAuto);
+  QObject::connect(context_view_, &ContextView::EnabledChanged, context_settings_page, &ContextSettingsPage::SetEnabled);
+  PlaylistSettingsPage *playlist_settings_page = settings_dialog->page<PlaylistSettingsPage>(SettingsDialog::Page::Playlist);
+  QObject::connect(ui_->playlist, &PlaylistContainer::WarnClosePlaylistChanged, playlist_settings_page, &PlaylistSettingsPage::SetWarnClosePlaylist);
+  QObject::connect(&*app_->playlist_manager(), &PlaylistManager::PathTypeChanged, playlist_settings_page, &PlaylistSettingsPage::SetPathType);
+#ifdef HAVE_MOODBAR
+  MoodbarProxyStyle *moodbar_proxy_style = ui_->track_slider->moodbar_proxy_style();
+  MoodbarSettingsPage *moodbar_settings_page = settings_dialog->page<MoodbarSettingsPage>(SettingsDialog::Page::Moodbar);
+  if (moodbar_proxy_style) {
+    QObject::connect(moodbar_proxy_style, &MoodbarProxyStyle::StyleChanged, moodbar_settings_page, [moodbar_proxy_style, moodbar_settings_page]() { moodbar_settings_page->SetStyle(moodbar_proxy_style->moodbar_style()); });
+  }
+#endif
 
   return settings_dialog;
 

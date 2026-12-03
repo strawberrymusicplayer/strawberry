@@ -37,6 +37,7 @@
 #include "widgets/loginstatewidget.h"
 
 #include "scrobbler/audioscrobbler.h"
+#include "scrobbler/scrobblersettingsservice.h"
 #include "scrobbler/lastfmscrobbler.h"
 #include "scrobbler/listenbrainzscrobbler.h"
 #include "constants/scrobblersettings.h"
@@ -57,6 +58,9 @@ ScrobblerSettingsPage::ScrobblerSettingsPage(SettingsDialog *dialog, const Share
 
   ui_->setupUi(this);
   setWindowIcon(IconLoader::Load(u"scrobble"_s, true, 0, 32));
+
+  QObject::connect(&*scrobbler_->settings(), &ScrobblerSettingsService::ScrobblingEnabledChanged, this, &ScrobblerSettingsPage::ScrobblingEnabledChanged);
+  QObject::connect(&*scrobbler_->settings(), &ScrobblerSettingsService::ScrobblingOfflineChanged, this, &ScrobblerSettingsPage::ScrobblingOfflineChanged);
 
   // Last.fm
   QObject::connect(&*lastfmscrobbler_, &LastFMScrobbler::AuthenticationComplete, this, &ScrobblerSettingsPage::LastFM_AuthenticationComplete);
@@ -311,4 +315,18 @@ void ScrobblerSettingsPage::ListenBrainz_AuthenticationComplete(const bool succe
 
 void ScrobblerSettingsPage::ListenBrainz_RefreshControls(const bool authenticated) {
   ui_->widget_listenbrainz_login_state->SetLoggedIn(authenticated ? LoginStateWidget::State::LoggedIn : LoginStateWidget::State::LoggedOut);
+}
+
+void ScrobblerSettingsPage::ScrobblingEnabledChanged(const bool enabled) {
+
+  ui_->checkbox_enable->setChecked(enabled);
+  SetUnchanged(ui_->checkbox_enable);
+
+}
+
+void ScrobblerSettingsPage::ScrobblingOfflineChanged(const bool offline) {
+
+  ui_->checkbox_offline->setChecked(offline);
+  SetUnchanged(ui_->checkbox_offline);
+
 }

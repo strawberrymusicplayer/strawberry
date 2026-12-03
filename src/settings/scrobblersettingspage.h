@@ -52,6 +52,9 @@ class ScrobblerSettingsPage : public SettingsPage {
   void ListenBrainz_Login();
   void ListenBrainz_Logout();
   void ListenBrainz_AuthenticationComplete(const bool success, const QString &error = QString());
+  // Scrobbling can be enabled and set offline in the main window while the settings dialog is open.
+  void ScrobblingEnabledChanged(const bool enabled);
+  void ScrobblingOfflineChanged(const bool offline);
 
  private:
   Ui_ScrobblerSettingsPage *ui_;

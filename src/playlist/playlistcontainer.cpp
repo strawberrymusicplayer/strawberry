@@ -159,6 +159,7 @@ void PlaylistContainer::SetActions(const Actions &actions) {
   QObject::connect(actions.active_playlist, &QAction::triggered, this, &PlaylistContainer::GoToActivePlaylistTab);
   QObject::connect(actions.close_playlist, &QAction::triggered, &*ui_->tab_bar, &PlaylistTabBar::CloseCurrentTab);
   QObject::connect(&*ui_->tab_bar, &PlaylistTabBar::LastTabCloseRequested, this, &PlaylistContainer::LastTabCloseRequested);
+  QObject::connect(&*ui_->tab_bar, &PlaylistTabBar::WarnClosePlaylistChanged, this, &PlaylistContainer::WarnClosePlaylistChanged);
   QObject::connect(actions.save_all_playlists, &QAction::triggered, &*manager_, &PlaylistManager::SaveAllPlaylists);
 
 }

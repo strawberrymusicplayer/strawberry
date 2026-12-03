@@ -27,6 +27,7 @@
 
 #include "core/settings.h"
 #include "constants/contextsettings.h"
+#include "constants/mainwindowsettings.h"
 #include "settings/contextsettingspage.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -38,11 +39,26 @@ class ContextSettingsPageTest : public ::testing::Test {
   void SetUp() override {
     Settings s;
     s.remove(QLatin1String(ContextSettings::kSettingsGroup));
+    s.remove(QLatin1String(MainWindowSettings::kSettingsGroup));
   }
 
   void TearDown() override {
     Settings s;
     s.remove(QLatin1String(ContextSettings::kSettingsGroup));
+    s.remove(QLatin1String(MainWindowSettings::kSettingsGroup));
+  }
+
+  static void SetValue(const char *group, const char *key, const bool value) {
+    Settings s;
+    s.beginGroup(group);
+    s.setValue(QLatin1String(key), value);
+    s.endGroup();
+  }
+
+  static QVariant SavedValue(const char *group, const char *key) {
+    Settings s;
+    s.beginGroup(group);
+    return s.value(QLatin1String(key));
   }
 
   static QVariant SavedClickToSeek() {
@@ -94,6 +110,47 @@ TEST_F(ContextSettingsPageTest, ClickToSeekIsDisabledWithoutSyncedLyrics) {
   checkbox_synced_lyrics->setChecked(true);
   checkbox_song_lyrics->setChecked(false);
   EXPECT_FALSE(checkbox_click_to_seek->isEnabled());
+
+}
+
+// Regression test: the page saved all its settings with the values it loaded when another setting on it was changed, so the settings changed in the main window and the context menu while the dialog was open were changed back.
+TEST_F(ContextSettingsPageTest, SettingsChangedOutsideDialogAreNotSavedWithLoadedValue) {
+
+  SetValue(MainWindowSettings::kSettingsGroup, MainWindowSettings::kSearchForCoverAuto, true);
+  SetValue(ContextSettings::kSettingsGroup, ContextSettings::kAlbum, true);
+
+  ContextSettingsPage page(nullptr);
+  page.Load();
+
+  // Changed in the main window and the context menu while the dialog is open.
+  SetValue(MainWindowSettings::kSettingsGroup, MainWindowSettings::kSearchForCoverAuto, false);
+  page.SetSearchCoverAuto(false);
+  SetValue(ContextSettings::kSettingsGroup, ContextSettings::kAlbum, false);
+  page.SetEnabled(QLatin1String(ContextSettings::kAlbum), false);
+
+  // Another setting is changed in the dialog.
+  CheckBox(&page, u"checkbox_synced_lyrics_click_to_seek"_s)->setChecked(true);
+  page.Apply();
+
+  EXPECT_TRUE(SavedClickToSeek().toBool());
+  EXPECT_FALSE(SavedValue(MainWindowSettings::kSettingsGroup, MainWindowSettings::kSearchForCoverAuto).toBool());
+  EXPECT_FALSE(SavedValue(ContextSettings::kSettingsGroup, ContextSettings::kAlbum).toBool());
+
+}
+
+// A setting changed outside the dialog is not a change of the page, so the page isn't saved for it.
+TEST_F(ContextSettingsPageTest, SettingChangedOutsideDialogDoesNotChangePage) {
+
+  ContextSettingsPage page(nullptr);
+  page.Load();
+  page.Apply();
+  ASSERT_FALSE(SavedClickToSeek().toBool());
+
+  page.SetEnabled(QLatin1String(ContextSettings::kAlbum), false);
+  SetValue(ContextSettings::kSettingsGroup, ContextSettings::kSyncedLyricsClickToSeek, true);
+  page.Apply();
+
+  EXPECT_TRUE(SavedClickToSeek().toBool());
 
 }
 

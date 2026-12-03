@@ -76,6 +76,11 @@ class SettingsPage : public QWidget {
   static void ComboBoxLoadFromSettings(const Settings &s, QComboBox *combobox, const QString &setting, const int default_value);
   static void ComboBoxLoadFromSettingsByIndex(const Settings &s, QComboBox *combobox, const QString &setting, const int default_value);
 
+ protected:
+  // Takes the current value of the widget as the saved value, for a setting which was changed outside the settings dialog and updated in the widget.
+  // Otherwise saving the page for another change would save the value the page loaded.
+  void SetUnchanged(QWidget *widget);
+
  private:
   virtual void Save() = 0;
   virtual void Cancel() {}

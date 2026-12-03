@@ -151,6 +151,8 @@ class PlaylistManager : public PlaylistManagerInterface {
 
  Q_SIGNALS:
   void PendingPlaylistsSaved();
+  // The path type was saved as the default when saving a playlist.
+  void PathTypeChanged(const PlaylistSettings::PathType path_type);
 
  private Q_SLOTS:
   void OneOfPlaylistsChanged();

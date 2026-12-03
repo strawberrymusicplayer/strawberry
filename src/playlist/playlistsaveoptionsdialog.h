@@ -45,6 +45,9 @@ class PlaylistSaveOptionsDialog : public QDialog {
   void accept() override;
   PlaylistSettings::PathType path_type() const;
 
+ Q_SIGNALS:
+  void PathTypeSaved(const PlaylistSettings::PathType path_type);
+
  private:
   static const char *kSettingsGroup;
 

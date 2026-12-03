@@ -113,6 +113,10 @@ class SettingsDialog : public QDialog {
 
   void OpenAtPage(const Page page);
 
+  // Returns the page, for updating it when its settings are changed outside the dialog.
+  template<typename T>
+  T *page(const Page id) const { return qobject_cast<T*>(pages_.value(id).page_); }
+
  protected:
   void showEvent(QShowEvent *e) override;
 

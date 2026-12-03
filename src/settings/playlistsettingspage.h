@@ -28,6 +28,7 @@
 #include <QString>
 
 #include "settingspage.h"
+#include "constants/playlistsettings.h"
 
 class SettingsDialog;
 class Ui_PlaylistSettingsPage;
@@ -42,7 +43,14 @@ class PlaylistSettingsPage : public SettingsPage {
   void Load() override;
   void Save() override;
 
+ public Q_SLOTS:
+  // The settings which can be changed outside the settings dialog while it's open.
+  void SetWarnClosePlaylist(const bool warn_close_playlist);
+  void SetPathType(const PlaylistSettings::PathType path_type);
+
  private:
+  void LoadPathType(const PlaylistSettings::PathType path_type);
+
   Ui_PlaylistSettingsPage *ui_;
 };
 

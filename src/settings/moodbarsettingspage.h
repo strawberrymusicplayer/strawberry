@@ -27,6 +27,8 @@
 #include <QObject>
 #include <QString>
 
+#include "constants/moodbarsettings.h"
+
 class SettingsDialog;
 class Ui_MoodbarSettingsPage;
 
@@ -40,6 +42,10 @@ class MoodbarSettingsPage : public SettingsPage {
   void Load() override;
   void Save() override;
   void Cancel() override;
+
+ public Q_SLOTS:
+  // The style can be changed in the moodbar menu while the settings dialog is open.
+  void SetStyle(const MoodbarSettings::Style style);
 
  private:
   void InitMoodbarPreviews();

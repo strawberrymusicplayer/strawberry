@@ -185,6 +185,32 @@ void SettingsPage::ComboBoxLoadFromSettingsByIndex(const Settings &s, QComboBox 
 
 }
 
+void SettingsPage::SetUnchanged(QWidget *widget) {
+
+  for (QPair<QCheckBox*, Qt::CheckState> &checkbox : checkboxes_) {
+    if (checkbox.first == widget) checkbox.second = checkbox.first->checkState();
+  }
+  for (QPair<QRadioButton*, bool> &radiobutton : radiobuttons_) {
+    if (radiobutton.first == widget) radiobutton.second = radiobutton.first->isChecked();
+  }
+  for (QPair<QComboBox*, QString> &combobox : comboboxes_) {
+    if (combobox.first == widget) combobox.second = combobox.first->currentText();
+  }
+  for (QPair<QSpinBox*, int> &spinbox : spinboxes_) {
+    if (spinbox.first == widget) spinbox.second = spinbox.first->value();
+  }
+  for (QPair<QDoubleSpinBox*, double> &double_spinbox : double_spinboxes_) {
+    if (double_spinbox.first == widget) double_spinbox.second = double_spinbox.first->value();
+  }
+  for (QPair<QSlider*, int> &slider : sliders_) {
+    if (slider.first == widget) slider.second = slider.first->value();
+  }
+  for (QPair<QLineEdit*, QString> &lineedit : lineedits_) {
+    if (lineedit.first == widget) lineedit.second = lineedit.first->text();
+  }
+
+}
+
 bool SettingsPage::eventFilter(QObject *obj, QEvent *e) {
 
   if (e->type() == QEvent::Wheel) {
