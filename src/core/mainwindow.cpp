@@ -3597,16 +3597,27 @@ void MainWindow::keyPressEvent(QKeyEvent *e) {
 
 }
 
+// The cover is chosen in a dialog, the current song can change while it's open, so a copy is passed, and the cover is saved to the album of the song it was chosen for.
+// The current cover is reloaded by the controller when the song is still the current song.
 void MainWindow::LoadCoverFromFile() {
-  album_cover_choice_controller_->LoadCoverFromFile(&song_);
+
+  Song song = song_;
+  album_cover_choice_controller_->LoadCoverFromFile(&song);
+
 }
 
 void MainWindow::LoadCoverFromURL() {
-  album_cover_choice_controller_->LoadCoverFromURL(&song_);
+
+  Song song = song_;
+  album_cover_choice_controller_->LoadCoverFromURL(&song);
+
 }
 
 void MainWindow::SearchForCover() {
-  album_cover_choice_controller_->SearchForCover(&song_);
+
+  Song song = song_;
+  album_cover_choice_controller_->SearchForCover(&song);
+
 }
 
 void MainWindow::SaveCoverToFile() {
