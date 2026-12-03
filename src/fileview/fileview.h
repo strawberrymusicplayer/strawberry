@@ -114,9 +114,13 @@ class FileView : public QWidget {
       State() : scroll_pos(-1) {}
 
       QString path;
-      QModelIndex index;
+      // The path of the selected item, a model index of the file system model points to an item which is freed when the file or directory is removed.
+      QString selected_path;
       int scroll_pos;
     };
+
+    void SaveSelection(State *state) const;
+    void RestoreSelection(const State &state) const;
 
     FileView *view_;
     State old_state_;
