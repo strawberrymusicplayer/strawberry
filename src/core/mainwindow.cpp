@@ -2792,8 +2792,12 @@ void MainWindow::PlaylistRemoveCurrent() {
 
 void MainWindow::PlaylistClearCurrent() {
 
-  if (app_->playlist_manager()->current()->rowCount() > Playlist::kUndoItemLimit) {
-    QMessageBox messagebox(QMessageBox::Warning, tr("Clear playlist"), tr("Playlist has %1 songs, too large to undo, are you sure you want to clear the playlist?").arg(app_->playlist_manager()->current()->rowCount()), QMessageBox::Ok | QMessageBox::Cancel);
+  // The playlist is kept, since the current playlist can be changed or closed while the confirmation is open.
+  const QPointer<Playlist> playlist = app_->playlist_manager()->current();
+  if (!playlist) return;
+
+  if (playlist->rowCount() > Playlist::kUndoItemLimit) {
+    QMessageBox messagebox(QMessageBox::Warning, tr("Clear playlist"), tr("Playlist has %1 songs, too large to undo, are you sure you want to clear the playlist?").arg(playlist->rowCount()), QMessageBox::Ok | QMessageBox::Cancel);
     messagebox.setTextFormat(Qt::RichText);
     int result = messagebox.exec();
     switch (result) {
@@ -2803,9 +2807,10 @@ void MainWindow::PlaylistClearCurrent() {
       default:
         return;
     }
+    if (!playlist) return;
   }
 
-  app_->playlist_manager()->ClearCurrent();
+  playlist->Clear();
 
 }
 
