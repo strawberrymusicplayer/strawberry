@@ -40,7 +40,7 @@ class QThread;
 class Thread;
 class Database;
 class TaskManager;
-class TagReaderClient;
+class TaggerClient;
 class CollectionBackend;
 class CollectionModel;
 class CollectionWatcher;
@@ -52,7 +52,7 @@ class CollectionManager : public QObject {
  public:
   explicit CollectionManager(const SharedPtr<Database> database,
                              const SharedPtr<TaskManager> task_manager,
-                             const SharedPtr<TagReaderClient> tagreader_client,
+                             const SharedPtr<TaggerClient> tagger_client,
                              const SharedPtr<AlbumCoverLoader> albumcover_loader,
                              QObject *parent = nullptr);
 
@@ -123,7 +123,7 @@ class CollectionManager : public QObject {
   };
 
   const SharedPtr<TaskManager> task_manager_;
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
 
   SharedPtr<CollectionBackend> backend_;
   CollectionModel *model_;

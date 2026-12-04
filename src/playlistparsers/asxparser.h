@@ -37,14 +37,14 @@
 class QIODevice;
 class QXmlStreamReader;
 
-class TagReaderClient;
+class TaggerClient;
 class CollectionBackendInterface;
 
 class ASXParser : public XMLParser {
   Q_OBJECT
 
  public:
-  explicit ASXParser(const SharedPtr<TagReaderClient> tagreader_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent = nullptr);
+  explicit ASXParser(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent = nullptr);
 
   QString name() const override { return QStringLiteral("ASX"); }
   QStringList file_extensions() const override { return QStringList() << QStringLiteral("asx"); }

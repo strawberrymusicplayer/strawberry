@@ -40,14 +40,14 @@
 
 class QThread;
 class Database;
-class TagReaderClient;
+class TaggerClient;
 
 class PlaylistBackend : public QObject {
   Q_OBJECT
 
  public:
   Q_INVOKABLE explicit PlaylistBackend(const SharedPtr<Database> database,
-                                       const SharedPtr<TagReaderClient> tagreader_client,
+                                       const SharedPtr<TaggerClient> tagger_client,
                                        const SharedPtr<CollectionBackend> collection_backend,
                                        QObject *parent = nullptr);
 
@@ -122,7 +122,7 @@ class PlaylistBackend : public QObject {
   PlaylistList GetPlaylists(const GetPlaylistsFlags flags);
 
   const SharedPtr<Database> database_;
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
   const SharedPtr<CollectionBackend> collection_backend_;
   QThread *original_thread_;
 };

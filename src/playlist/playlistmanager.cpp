@@ -65,7 +65,7 @@ using namespace Qt::Literals::StringLiterals;
 class ParserBase;
 
 PlaylistManager::PlaylistManager(const SharedPtr<TaskManager> task_manager,
-                                 const SharedPtr<TagReaderClient> tagreader_client,
+                                 const SharedPtr<TaggerClient> tagger_client,
                                  const SharedPtr<UrlHandlers> url_handlers,
                                  const SharedPtr<PlaylistBackend> playlist_backend,
                                  const SharedPtr<CollectionBackend> collection_backend,
@@ -73,7 +73,7 @@ PlaylistManager::PlaylistManager(const SharedPtr<TaskManager> task_manager,
                                  QObject *parent)
     : PlaylistManagerInterface(parent),
       task_manager_(task_manager),
-      tagreader_client_(tagreader_client),
+      tagger_client_(tagger_client),
       url_handlers_(url_handlers),
       playlist_backend_(playlist_backend),
       collection_backend_(collection_backend),
@@ -103,7 +103,7 @@ void PlaylistManager::Init(PlaylistSequence *sequence, PlaylistContainer *playli
   sequence_ = sequence;
   playlist_container_ = playlist_container;
 
-  parser_ = new PlaylistParser(tagreader_client_, collection_backend_, this);
+  parser_ = new PlaylistParser(tagger_client_, collection_backend_, this);
 
   QObject::connect(&*collection_backend_, &CollectionBackend::SongsChanged, this, &PlaylistManager::UpdateCollectionSongs);
   QObject::connect(&*collection_backend_, &CollectionBackend::SongsStatisticsChanged, this, &PlaylistManager::UpdateCollectionSongs);
@@ -219,7 +219,7 @@ QItemSelection PlaylistManager::selection(const int id) const {
 
 Playlist *PlaylistManager::AddPlaylist(const int id, const QString &name, const QString &special_type, const QString &ui_path, const bool favorite) {
 
-  Playlist *ret = new Playlist(task_manager_, url_handlers_, playlist_backend_, collection_backend_, tagreader_client_, id, special_type, favorite);
+  Playlist *ret = new Playlist(task_manager_, url_handlers_, playlist_backend_, collection_backend_, tagger_client_, id, special_type, favorite);
   ret->set_sequence(sequence_);
   ret->set_ui_path(ui_path);
 

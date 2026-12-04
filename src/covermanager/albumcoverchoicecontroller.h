@@ -43,7 +43,7 @@
 #include <QMutex>
 
 #include "core/song.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "utilities/coveroptions.h"
 #include "albumcoverloaderoptions.h"
 #include "albumcoverimageresult.h"
@@ -76,7 +76,7 @@ class AlbumCoverChoiceController : public QWidget {
   ~AlbumCoverChoiceController() override;
 
   void Init(const SharedPtr<NetworkAccessManager> network,
-            const SharedPtr<TagReaderClient> tagreader_client,
+            const SharedPtr<TaggerClient> tagger_client,
             const SharedPtr<CollectionBackend> collection_backend,
             const SharedPtr<AlbumCoverLoader> albumcover_loader,
             const SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader,
@@ -200,7 +200,7 @@ class AlbumCoverChoiceController : public QWidget {
 
  private Q_SLOTS:
   void AlbumCoverFetched(const quint64 id, const AlbumCoverImageResult &result, const CoverSearchStatistics &statistics);
-  void SaveEmbeddedCoverFinished(TagReaderReplyPtr reply, Song song, const bool art_embedded);
+  void SaveEmbeddedCoverFinished(TaggerReplyPtr reply, Song song, const bool art_embedded);
 
  Q_SIGNALS:
   void Error(const QString &error);
@@ -217,7 +217,7 @@ class AlbumCoverChoiceController : public QWidget {
 
   SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader_;
   SharedPtr<NetworkAccessManager> network_;
-  SharedPtr<TagReaderClient> tagreader_client_;
+  SharedPtr<TaggerClient> tagger_client_;
   SharedPtr<CollectionBackend> collection_backend_;
   SharedPtr<StreamingServices> streaming_services_;
 

@@ -48,7 +48,7 @@
 #include "core/taskmanager.h"
 #include "core/musicstorage.h"
 #include "core/filesystemmusicstorage.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "organize/organizedialog.h"
 
 #ifdef Q_OS_UNIX
@@ -78,17 +78,17 @@ TEST(OrganizeDialogTest, DeletingWhileLoadingStopsLoading) {
   }
 
   // Reading all the songs takes as long as loading them.
-  SharedPtr<TagReaderClient> tagreader_client = make_shared<TagReaderClient>();
+  SharedPtr<TaggerClient> tagger_client = make_shared<TaggerClient>();
   QElapsedTimer timer_read;
   timer_read.start();
   for (const QString &filename : std::as_const(filenames)) {
     Song song;
-    ASSERT_TRUE(tagreader_client->ReadFileBlocking(filename, &song).success());
+    ASSERT_TRUE(tagger_client->ReadFileBlocking(filename, &song).success());
   }
   const qint64 read_msec = timer_read.elapsed();
 
   ASSERT_TRUE(QThreadPool::globalInstance()->waitForDone(10000));
-  OrganizeDialog *dialog = new OrganizeDialog(make_shared<TaskManager>(), tagreader_client);
+  OrganizeDialog *dialog = new OrganizeDialog(make_shared<TaskManager>(), tagger_client);
   ASSERT_TRUE(dialog->SetFilenames(filenames));
   QElapsedTimer timer_delete;
   timer_delete.start();
@@ -140,9 +140,9 @@ TEST(OrganizeDialogTest, DeletingWhileReadingWaitsForRead) {
     remaining_fifo_thread.join();
   });
 
-  SharedPtr<TagReaderClient> tagreader_client = make_shared<TagReaderClient>();
+  SharedPtr<TaggerClient> tagger_client = make_shared<TaggerClient>();
   ASSERT_TRUE(QThreadPool::globalInstance()->waitForDone(10000));
-  OrganizeDialog *dialog = new OrganizeDialog(make_shared<TaskManager>(), tagreader_client);
+  OrganizeDialog *dialog = new OrganizeDialog(make_shared<TaskManager>(), tagger_client);
   ASSERT_TRUE(dialog->SetFilenames(filenames));
 
   // Wait until the FIFO is being read.
@@ -196,8 +196,8 @@ class OrganizeDialogLoadTest : public ::testing::Test {
   void SetUp() override {
     ASSERT_TRUE(temp_dir_.isValid());
     ASSERT_TRUE(QDir().mkpath(temp_dir_.filePath(u"collection"_s)));
-    tagreader_client_ = make_shared<TagReaderClient>();
-    dialog_ = new OrganizeDialog(make_shared<TaskManager>(), tagreader_client_);
+    tagger_client_ = make_shared<TaggerClient>();
+    dialog_ = new OrganizeDialog(make_shared<TaskManager>(), tagger_client_);
     QStandardItem *item = new QStandardItem(u"Collection"_s);
     item->setData(QVariant::fromValue(SharedPtr<MusicStorage>(make_shared<FilesystemMusicStorage>(Song::Source::Collection, temp_dir_.filePath(u"collection"_s)))), MusicStorage::Role_Storage);
     destination_model_.appendRow(item);
@@ -222,9 +222,9 @@ class OrganizeDialogLoadTest : public ::testing::Test {
       const QString filename = temp_dir_.filePath(QStringLiteral("%1-%2.mp3").arg(name).arg(i));
       if (!QFile::copy(u":/audio/strawberry.mp3"_s, filename) || !QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner)) return QStringList();
       Song song(Song::Source::LocalFile);
-      if (!tagreader_client_->ReadFileBlocking(filename, &song).success()) return QStringList();
+      if (!tagger_client_->ReadFileBlocking(filename, &song).success()) return QStringList();
       song.set_title(QStringLiteral("%1 %2").arg(name).arg(i));
-      if (!tagreader_client_->WriteFileBlocking(filename, song, TagReaderClient::SaveOption::Tags, SaveTagCoverData()).success()) return QStringList();
+      if (!tagger_client_->WriteFileBlocking(filename, song, TaggerClient::SaveOption::Tags, SaveTagCoverData()).success()) return QStringList();
       filenames << filename;
     }
     return filenames;
@@ -245,7 +245,7 @@ class OrganizeDialogLoadTest : public ::testing::Test {
   }
 
   QTemporaryDir temp_dir_;
-  SharedPtr<TagReaderClient> tagreader_client_;
+  SharedPtr<TaggerClient> tagger_client_;
   QStandardItemModel destination_model_;
   OrganizeDialog *dialog_ = nullptr;
   QListWidget *preview_ = nullptr;
@@ -276,7 +276,7 @@ TEST_F(OrganizeDialogLoadTest, SongsSetWhileLoadingReplaceLoadingFiles) {
   const QStringList files_b = CreateFiles(u"B"_s, 1);
   ASSERT_EQ(1, files_b.count());
   Song song_b(Song::Source::LocalFile);
-  ASSERT_TRUE(tagreader_client_->ReadFileBlocking(files_b.first(), &song_b).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(files_b.first(), &song_b).success());
 
   ASSERT_TRUE(QThreadPool::globalInstance()->waitForDone(10000));
   dialog_->SetFilenames(files_a);

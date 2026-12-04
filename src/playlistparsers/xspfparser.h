@@ -37,14 +37,14 @@
 
 class QIODevice;
 class QXmlStreamReader;
-class TagReaderClient;
+class TaggerClient;
 class CollectionBackendInterface;
 
 class XSPFParser : public XMLParser {
   Q_OBJECT
 
  public:
-  explicit XSPFParser(const SharedPtr<TagReaderClient> tagreader_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent = nullptr);
+  explicit XSPFParser(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent = nullptr);
 
   QString name() const override { return QStringLiteral("XSPF"); }
   QStringList file_extensions() const override { return QStringList() << QStringLiteral("xspf"); }

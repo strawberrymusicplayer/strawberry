@@ -66,7 +66,7 @@
 #include "core/songmimedata.h"
 #include "constants/timeconstants.h"
 #include "constants/playlistsettings.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "collection/collectionmanager.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionplaylistitem.h"
@@ -172,7 +172,7 @@ Playlist::Playlist(const SharedPtr<TaskManager> task_manager,
                    const SharedPtr<UrlHandlers> url_handlers,
                    const SharedPtr<PlaylistBackend> playlist_backend,
                    const SharedPtr<CollectionBackend> collection_backend,
-                   const SharedPtr<TagReaderClient> tagreader_client,
+                   const SharedPtr<TaggerClient> tagger_client,
                    const int id,
                    const QString &special_type,
                    const bool favorite,
@@ -186,7 +186,7 @@ Playlist::Playlist(const SharedPtr<TaskManager> task_manager,
       url_handlers_(url_handlers),
       playlist_backend_(playlist_backend),
       collection_backend_(collection_backend),
-      tagreader_client_(tagreader_client),
+      tagger_client_(tagger_client),
       id_(id),
       favorite_(favorite),
       item_rows_valid_(false),
@@ -566,17 +566,17 @@ void Playlist::SaveItem(const QModelIndex &idx, PlaylistItemPtr item, const Colu
 
   // The song of the playlist can be older than the file, like when the tags were changed in the tag editor or another program, so only the edited value is written, the other tags are read from the file when writing.
   // The edits are written in order, each edit reads the file after the edits before it were written.
-  TagReaderReplyPtr reply = tagreader_client_->UpdateFileAsync(song.url().toLocalFile(), [column, value](Song *file_song) { return set_column_value(*file_song, column, value); });
+  TaggerReplyPtr reply = tagger_client_->UpdateFileAsync(song.url().toLocalFile(), [column, value](Song *file_song) { return set_column_value(*file_song, column, value); });
   QPersistentModelIndex persistent_index = QPersistentModelIndex(idx);
   SharedPtr<QMetaObject::Connection> connection = make_shared<QMetaObject::Connection>();
-  *connection = QObject::connect(&*reply, &TagReaderReply::Finished, this, [this, reply, persistent_index, item, save_generation, pre_edit_metadata, editing_finished, connection]() {
+  *connection = QObject::connect(&*reply, &TaggerReply::Finished, this, [this, reply, persistent_index, item, save_generation, pre_edit_metadata, editing_finished, connection]() {
     SaveItemComplete(reply, persistent_index, item, save_generation, pre_edit_metadata, editing_finished);
     QObject::disconnect(*connection);
   }, Qt::QueuedConnection);
 
 }
 
-void Playlist::SaveItemComplete(TagReaderReplyPtr reply, const QPersistentModelIndex &idx, PlaylistItemPtr item, const quint64 save_generation, const Song &pre_edit_metadata, const bool editing_finished) {
+void Playlist::SaveItemComplete(TaggerReplyPtr reply, const QPersistentModelIndex &idx, PlaylistItemPtr item, const quint64 save_generation, const Song &pre_edit_metadata, const bool editing_finished) {
 
   // Each write only has the value of its own edit, so a failed write is reported also when the row was removed, or a newer edit superseded it.
   if (!reply->success()) {
@@ -616,9 +616,9 @@ void Playlist::ReloadItem(const QPersistentModelIndex &idx, PlaylistItemPtr item
     return;
   }
 
-  TagReaderReadFileReplyPtr reply = tagreader_client_->ReadFileAsync(original_song.url().toLocalFile(), original_song);
+  TaggerReadFileReplyPtr reply = tagger_client_->ReadFileAsync(original_song.url().toLocalFile(), original_song);
   SharedPtr<QMetaObject::Connection> connection = make_shared<QMetaObject::Connection>();
-  *connection = QObject::connect(&*reply, &TagReaderReadFileReply::Finished, this, [this, reply, idx, item, saved, current_save_generation, fallback_metadata, editing_finished, connection](const QString &filename, const Song &song, const TagReaderResult &result) {
+  *connection = QObject::connect(&*reply, &TaggerReadFileReply::Finished, this, [this, reply, idx, item, saved, current_save_generation, fallback_metadata, editing_finished, connection](const QString &filename, const Song &song, const TaggerResult &result) {
     Song new_metadata;
     if (result.success()) {
       new_metadata = song;
@@ -1161,7 +1161,7 @@ bool Playlist::dropMimeData(const QMimeData *data, Qt::DropAction action, const 
     }
   }
   else if (data->hasFormat(QLatin1String(kCddaMimeType))) {
-    SongLoaderInserter *inserter = new SongLoaderInserter(task_manager_, tagreader_client_, url_handlers_, collection_backend_);
+    SongLoaderInserter *inserter = new SongLoaderInserter(task_manager_, tagger_client_, url_handlers_, collection_backend_);
     QObject::connect(inserter, &SongLoaderInserter::Error, this, &Playlist::Error);
     inserter->LoadAudioCD(this, row, play_now, enqueue_now, enqueue_next_now);
   }
@@ -1189,7 +1189,7 @@ bool Playlist::IsDraggedFromThisPlaylist(const QMimeData *data) const {
 
 void Playlist::InsertUrls(const QList<QUrl> &urls, const int pos, const bool play_now, const bool enqueue, const bool enqueue_next, const bool signal) {
 
-  SongLoaderInserter *inserter = new SongLoaderInserter(task_manager_, tagreader_client_, url_handlers_, collection_backend_);
+  SongLoaderInserter *inserter = new SongLoaderInserter(task_manager_, tagger_client_, url_handlers_, collection_backend_);
   QObject::connect(inserter, &SongLoaderInserter::Error, this, &Playlist::Error);
 
   inserter->Load(this, pos, play_now, enqueue, enqueue_next, urls, signal);

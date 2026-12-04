@@ -33,7 +33,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "covermanager/albumcoverloaderoptions.h"
 #include "covermanager/albumcoverloaderresult.h"
 #include "covermanager/albumcoverimageresult.h"
@@ -65,7 +65,7 @@ class TagEditor : public SongEditor {
 
  public:
   explicit TagEditor(const SharedPtr<NetworkAccessManager> network,
-                     const SharedPtr<TagReaderClient> tagreader_client,
+                     const SharedPtr<TaggerClient> tagger_client,
                      const SharedPtr<CollectionBackend> collection_backend,
                      const SharedPtr<AlbumCoverLoader> albumcover_loader,
                      const SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader,
@@ -104,7 +104,7 @@ class TagEditor : public SongEditor {
   void DeleteCover();
   void ShowCover();
 
-  void SongSaveTagsComplete(TagReaderReplyPtr reply, const QString &filename, Song song, const SongEditor::UpdateCoverAction cover_action, const Song &song_lyrics_not_in_tags);
+  void SongSaveTagsComplete(TaggerReplyPtr reply, const QString &filename, Song song, const SongEditor::UpdateCoverAction cover_action, const Song &song_lyrics_not_in_tags);
 
  private:
   Song *GetFirstSelected();

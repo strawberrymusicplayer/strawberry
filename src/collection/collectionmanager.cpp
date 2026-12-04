@@ -38,7 +38,7 @@
 #include "core/song.h"
 #include "core/logging.h"
 #include "core/settings.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "utilities/threadutils.h"
 #include "collectionmanager.h"
 #include "collectionwatcher.h"
@@ -54,12 +54,12 @@ const char *CollectionManager::kSubdirsTable = "subdirectories";
 
 CollectionManager::CollectionManager(const SharedPtr<Database> database,
                                      const SharedPtr<TaskManager> task_manager,
-                                     const SharedPtr<TagReaderClient> tagreader_client,
+                                     const SharedPtr<TaggerClient> tagger_client,
                                      const SharedPtr<AlbumCoverLoader> albumcover_loader,
                                      QObject *parent)
     : QObject(parent),
       task_manager_(task_manager),
-      tagreader_client_(tagreader_client),
+      tagger_client_(tagger_client),
       backend_(nullptr),
       model_(nullptr),
       watcher_(nullptr),
@@ -112,7 +112,7 @@ CollectionManager::~CollectionManager() {
 
 void CollectionManager::Init() {
 
-  watcher_ = new CollectionWatcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  watcher_ = new CollectionWatcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   watcher_thread_ = new Thread(this);
   watcher_thread_->setObjectName(watcher_->objectName());
 
@@ -177,7 +177,7 @@ void CollectionManager::SavePendingSongSavesAndExit() {
   pending_song_saves_saved_ = true;
 
   // Save the playcounts, ratings and lyrics deferred for the playing song, playback is not stopped when exiting without fadeout.
-  // The tagreader exits after the collection, so these are saved.
+  // The tagger exits after the collection, so these are saved.
   current_song_url_ = QUrl();
   if (!pending_song_saves_.isEmpty()) {
     SavePendingSongSaves();
@@ -344,9 +344,9 @@ void CollectionManager::SyncPlaycountAndRatingToFiles() {
       task_manager_->SetTaskProgress(task_id, ++i, nb_songs);
       continue;
     }
-    (void)tagreader_client_->SaveSongPlaycountBlocking(song.url().toLocalFile(), song.playcount());
+    (void)tagger_client_->SaveSongPlaycountBlocking(song.url().toLocalFile(), song.playcount());
     if (abort_sync_playcount_and_rating_) break;
-    (void)tagreader_client_->SaveSongRatingBlocking(song.url().toLocalFile(), song.rating());
+    (void)tagger_client_->SaveSongRatingBlocking(song.url().toLocalFile(), song.rating());
     task_manager_->SetTaskProgress(task_id, ++i, nb_songs);
   }
   task_manager_->SetTaskFinished(task_id);
@@ -378,7 +378,7 @@ void CollectionManager::SongsPlaycountChanged(const SongList &songs, const bool 
       }
     }
     if (!songs_to_save_now.isEmpty()) {
-      tagreader_client_->SaveSongsPlaycountAsync(songs_to_save_now);
+      tagger_client_->SaveSongsPlaycountAsync(songs_to_save_now);
     }
   }
 
@@ -409,7 +409,7 @@ void CollectionManager::SongsRatingChanged(const SongList &songs, const bool sav
       }
     }
     if (!songs_to_save_now.isEmpty()) {
-      tagreader_client_->SaveSongsRatingAsync(songs_to_save_now);
+      tagger_client_->SaveSongsRatingAsync(songs_to_save_now);
     }
   }
 
@@ -516,9 +516,9 @@ void CollectionManager::SaveLyricsToFile(const Song &song) {
   if (song.lyrics_storage_type() == Song::StorageType::Tag) {
     const QString lyrics = song.lyrics();
     ++lyrics_saves_running_;
-    TagReaderReplyPtr reply = tagreader_client_->SaveSongLyricsAsync(filename, lyrics);
+    TaggerReplyPtr reply = tagger_client_->SaveSongLyricsAsync(filename, lyrics);
     SharedPtr<QMetaObject::Connection> connection = make_shared<QMetaObject::Connection>();
-    *connection = QObject::connect(&*reply, &TagReaderReply::Finished, this, [this, reply, filename, song_id, lyrics, connection]() {
+    *connection = QObject::connect(&*reply, &TaggerReply::Finished, this, [this, reply, filename, song_id, lyrics, connection]() {
       QObject::disconnect(*connection);
       if (reply->success()) {
         // The lyrics are in the tags now, update where they are stored, unless they were changed in the meantime.
@@ -534,9 +534,9 @@ void CollectionManager::SaveLyricsToFile(const Song &song) {
   if (song.synced_lyrics_storage_type() == Song::StorageType::Tag) {
     const QString synced_lyrics = song.synced_lyrics();
     ++lyrics_saves_running_;
-    TagReaderReplyPtr reply = tagreader_client_->SaveSongSyncedLyricsAsync(filename, synced_lyrics);
+    TaggerReplyPtr reply = tagger_client_->SaveSongSyncedLyricsAsync(filename, synced_lyrics);
     SharedPtr<QMetaObject::Connection> connection = make_shared<QMetaObject::Connection>();
-    *connection = QObject::connect(&*reply, &TagReaderReply::Finished, this, [this, reply, filename, song_id, synced_lyrics, connection]() {
+    *connection = QObject::connect(&*reply, &TaggerReply::Finished, this, [this, reply, filename, song_id, synced_lyrics, connection]() {
       QObject::disconnect(*connection);
       if (reply->success()) {
         // The synchronized lyrics are in the tags now, update where they are stored, unless they were changed in the meantime.
@@ -576,10 +576,10 @@ void CollectionManager::SavePendingSongSaves() {
     }
     qLog(Debug) << "Saving deferred playcount, rating or lyrics for" << url.toLocalFile();
     if (pending_song_save->save_playcount) {
-      tagreader_client_->SaveSongsPlaycountAsync(SongList() << pending_song_save->song);
+      tagger_client_->SaveSongsPlaycountAsync(SongList() << pending_song_save->song);
     }
     if (pending_song_save->save_rating) {
-      tagreader_client_->SaveSongsRatingAsync(SongList() << pending_song_save->song);
+      tagger_client_->SaveSongsRatingAsync(SongList() << pending_song_save->song);
     }
     if (pending_song_save->save_lyrics) {
       // Check the lyrics against the collection outside the GUI thread, and save them when that is done.

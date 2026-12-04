@@ -44,7 +44,7 @@
 #include "device/devicedatabasebackend.h"
 #include "device/devicelister.h"
 #include "device/gpoddevice.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -98,7 +98,7 @@ class GPodDeviceTest : public ::testing::Test {
     database_id_ = device_backend_->AddDevice(device);
     ASSERT_NE(-1, database_id_);
 
-    albumcover_loader_ = make_shared<AlbumCoverLoader>(SharedPtr<TagReaderClient>());
+    albumcover_loader_ = make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>());
 
   }
 
@@ -109,7 +109,7 @@ class GPodDeviceTest : public ::testing::Test {
   }
 
   void CreateDevice() {
-    device_ = std::make_unique<TestGPodDevice>(QUrl::fromLocalFile(mount_dir_.path()), &lister_, u"test"_s, nullptr, task_manager_, database_, SharedPtr<TagReaderClient>(), albumcover_loader_, database_id_, true);
+    device_ = std::make_unique<TestGPodDevice>(QUrl::fromLocalFile(mount_dir_.path()), &lister_, u"test"_s, nullptr, task_manager_, database_, SharedPtr<TaggerClient>(), albumcover_loader_, database_id_, true);
     ASSERT_TRUE(device_->Init());
   }
 

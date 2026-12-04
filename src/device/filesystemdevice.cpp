@@ -49,14 +49,14 @@ FilesystemDevice::FilesystemDevice(const QUrl &url,
                                    DeviceManager *device_manager,
                                    const SharedPtr<TaskManager> task_manager,
                                    const SharedPtr<Database> database,
-                                   const SharedPtr<TagReaderClient> tagreader_client,
+                                   const SharedPtr<TaggerClient> tagger_client,
                                    const SharedPtr<AlbumCoverLoader> albumcover_loader,
                                    const int database_id,
                                    const bool first_time,
                                    QObject *parent)
     : FilesystemMusicStorage(Song::Source::Device, url.toLocalFile()),
-      ConnectedDevice(url, lister, unique_id, device_manager, task_manager, database, tagreader_client, albumcover_loader, database_id, first_time, parent),
-      collection_watcher_(new CollectionWatcher(Song::Source::Device, task_manager, tagreader_client, collection_backend_)),
+      ConnectedDevice(url, lister, unique_id, device_manager, task_manager, database, tagger_client, albumcover_loader, database_id, first_time, parent),
+      collection_watcher_(new CollectionWatcher(Song::Source::Device, task_manager, tagger_client, collection_backend_)),
       watcher_thread_(new QThread(this)) {
 
   // Set the device name before moving the watcher to its own thread, so this write to device_name_ happens while the watcher still has affinity here and cannot race a scan on the watcher thread.

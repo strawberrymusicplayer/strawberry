@@ -40,7 +40,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "albumcoverloaderoptions.h"
 #include "albumcoverloaderresult.h"
 #include "albumcoverchoicecontroller.h"
@@ -86,7 +86,7 @@ class AlbumCoverManager : public QMainWindow {
  public:
   explicit AlbumCoverManager(const SharedPtr<NetworkAccessManager> network,
                              const SharedPtr<CollectionBackend> collection_backend,
-                             const SharedPtr<TagReaderClient> tagreader_client,
+                             const SharedPtr<TaggerClient> tagger_client,
                              const SharedPtr<AlbumCoverLoader> albumcover_loader,
                              const SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader,
                              const SharedPtr<CoverProviders> cover_providers,
@@ -210,7 +210,7 @@ class AlbumCoverManager : public QMainWindow {
   // Saves the cover in the files of the album, the collection is updated when the cover is saved, also when the album is no longer listed.
   void SaveEmbeddedCoverToFiles(AlbumItem *album_item, const SaveTagCoverData &save_tag_cover_data, const bool art_embedded);
   quint64 AddCoverSave(AlbumItem *album_item, const bool art_embedded);
-  void SaveEmbeddedCoverFinished(TagReaderReplyPtr reply, const quint64 id, const QUrl &url);
+  void SaveEmbeddedCoverFinished(TaggerReplyPtr reply, const quint64 id, const QUrl &url);
 
  private:
   Ui_CoverManager *ui_;
@@ -218,7 +218,7 @@ class AlbumCoverManager : public QMainWindow {
 
   const SharedPtr<NetworkAccessManager> network_;
   const SharedPtr<CollectionBackend> collection_backend_;
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
   const SharedPtr<AlbumCoverLoader> albumcover_loader_;
   const SharedPtr<CoverProviders> cover_providers_;
 

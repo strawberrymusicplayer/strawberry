@@ -37,13 +37,13 @@ class QWidget;
 class QTreeWidget;
 class QPushButton;
 class Ui_TrackSelectionDialog;
-class TagReaderClient;
+class TaggerClient;
 
 class TrackSelectionDialog : public QDialog {
   Q_OBJECT
 
  public:
-  explicit TrackSelectionDialog(const SharedPtr<TagReaderClient> tagreader_client, QWidget *parent = nullptr);
+  explicit TrackSelectionDialog(const SharedPtr<TaggerClient> tagger_client, QWidget *parent = nullptr);
   ~TrackSelectionDialog() override;
 
   void set_save_on_close(bool save_on_close) { save_on_close_ = save_on_close; }
@@ -96,7 +96,7 @@ class TrackSelectionDialog : public QDialog {
   void SaveData(const QList<Data> &data) const;
 
  private:
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
 
   QList<Data> data_;
 

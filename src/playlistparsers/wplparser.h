@@ -38,14 +38,14 @@ class QIODevice;
 class QXmlStreamReader;
 class QXmlStreamWriter;
 
-class TagReaderClient;
+class TaggerClient;
 class CollectionBackendInterface;
 
 class WplParser : public XMLParser {
   Q_OBJECT
 
  public:
-  explicit WplParser(const SharedPtr<TagReaderClient> tagreader_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent = nullptr);
+  explicit WplParser(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent = nullptr);
 
   QString name() const override { return QStringLiteral("WPL"); }
   QStringList file_extensions() const override { return QStringList() << QStringLiteral("wpl"); }

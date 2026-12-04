@@ -70,8 +70,8 @@ bool IsDataFile(const QString &file_type) {
 
 }  // namespace
 
-CueParser::CueParser(const SharedPtr<TagReaderClient> tagreader_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
-    : ParserBase(tagreader_client, collection_backend, parent) {}
+CueParser::CueParser(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
+    : ParserBase(tagger_client, collection_backend, parent) {}
 
 QList<CueParser::CueEntry> CueParser::ParseEntries(QIODevice *device, const QDir &dir) {
 

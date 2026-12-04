@@ -589,28 +589,28 @@ set(SOURCES
   src/credentialsmanager/credentialsblockingbackend.cpp
   src/credentialsmanager/credentialsbackendsettings.cpp
 
-  src/tagreader/tagreaderclient.cpp
-  src/tagreader/tagreaderfilelocks.cpp
-  src/tagreader/tagreaderresult.cpp
-  src/tagreader/tagreaderbase.cpp
-  src/tagreader/tagreadertaglib.cpp
-  src/tagreader/tagreadergme.cpp
-  src/tagreader/tagreaderrequest.cpp
-  src/tagreader/tagreaderismediafilerequest.cpp
-  src/tagreader/tagreaderreadfilerequest.cpp
-  src/tagreader/tagreaderwritefilerequest.cpp
-  src/tagreader/tagreaderloadcoverdatarequest.cpp
-  src/tagreader/tagreaderloadcoverimagerequest.cpp
-  src/tagreader/tagreadersavecoverrequest.cpp
-  src/tagreader/tagreadersaveplaycountrequest.cpp
-  src/tagreader/tagreadersaveratingrequest.cpp
-  src/tagreader/tagreadersavelyricsrequest.cpp
-  src/tagreader/albumcovertagdata.cpp
-  src/tagreader/savetagcoverdata.cpp
-  src/tagreader/tagreaderreply.cpp
-  src/tagreader/tagreaderreadfilereply.cpp
-  src/tagreader/tagreaderloadcoverdatareply.cpp
-  src/tagreader/tagreaderloadcoverimagereply.cpp
+  src/tagger/taggerclient.cpp
+  src/tagger/taggerfilelocks.cpp
+  src/tagger/taggerresult.cpp
+  src/tagger/taggerbase.cpp
+  src/tagger/taggertaglib.cpp
+  src/tagger/taggergme.cpp
+  src/tagger/taggerrequest.cpp
+  src/tagger/taggerismediafilerequest.cpp
+  src/tagger/taggerreadfilerequest.cpp
+  src/tagger/taggerwritefilerequest.cpp
+  src/tagger/taggerloadcoverdatarequest.cpp
+  src/tagger/taggerloadcoverimagerequest.cpp
+  src/tagger/taggersavecoverrequest.cpp
+  src/tagger/taggersaveplaycountrequest.cpp
+  src/tagger/taggersaveratingrequest.cpp
+  src/tagger/taggersavelyricsrequest.cpp
+  src/tagger/albumcovertagdata.cpp
+  src/tagger/savetagcoverdata.cpp
+  src/tagger/taggerreply.cpp
+  src/tagger/taggerreadfilereply.cpp
+  src/tagger/taggerloadcoverdatareply.cpp
+  src/tagger/taggerloadcoverimagereply.cpp
 
   src/filterparser/filterparser.cpp
   src/filterparser/filtertree.cpp
@@ -990,11 +990,11 @@ set(HEADERS
   src/credentialsmanager/credentialsbackendinterface.h
   src/credentialsmanager/credentialsblockingbackend.h
 
-  src/tagreader/tagreaderclient.h
-  src/tagreader/tagreaderreply.h
-  src/tagreader/tagreaderreadfilereply.h
-  src/tagreader/tagreaderloadcoverdatareply.h
-  src/tagreader/tagreaderloadcoverimagereply.h
+  src/tagger/taggerclient.h
+  src/tagger/taggerreply.h
+  src/tagger/taggerreadfilereply.h
+  src/tagger/taggerloadcoverdatareply.h
+  src/tagger/taggerloadcoverimagereply.h
 
   src/engine/enginebase.h
   src/engine/audiodevicelisters.h
@@ -1411,8 +1411,8 @@ if(WIN32)
 endif()
 
 if(HAVE_STREAMTAGREADER)
-  list(APPEND SOURCES src/tagreader/streamtagreader.cpp src/tagreader/tagreaderreadstreamrequest.cpp src/tagreader/tagreaderreadstreamreply.cpp)
-  list(APPEND HEADERS src/tagreader/tagreaderreadstreamreply.h)
+  list(APPEND SOURCES src/tagger/streamtagreader.cpp src/tagger/taggerreadstreamrequest.cpp src/tagger/taggerreadstreamreply.cpp)
+  list(APPEND HEADERS src/tagger/taggerreadstreamreply.h)
 endif()
 
 if(HAVE_DISCORD_RPC)

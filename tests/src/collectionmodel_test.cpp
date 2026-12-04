@@ -66,7 +66,7 @@
 #include "core/settings.h"
 #include "constants/collectionsettings.h"
 #include "covermanager/albumcoverloader.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "collection/collectiontreeview.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -1380,7 +1380,7 @@ TEST_F(CollectionModelTest, AlbumThumbnailKeepsAspectRatioAndUsesDevicePixelRati
   Settings().setValue(disk_cache_enable_key, true);
   QPixmapCache::clear();
 
-  model_ = make_unique<CollectionModel>(backend_, make_shared<AlbumCoverLoader>(SharedPtr<TagReaderClient>()));
+  model_ = make_unique<CollectionModel>(backend_, make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>()));
   collection_filter_ = model_->filter();
   // The disk cache is in the temporary directory, the cache location is shared by the test processes on Windows and macOS.
   const QString disk_cache_directory = temp_dir_.filePath(u"pixmapcache"_s);

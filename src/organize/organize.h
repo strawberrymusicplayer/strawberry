@@ -50,7 +50,7 @@ class QTimerEvent;
 class QImage;
 
 class TaskManager;
-class TagReaderClient;
+class TaggerClient;
 class MusicStorage;
 class Transcoder;
 
@@ -68,7 +68,7 @@ class Organize : public QObject {
   using NewSongInfoList = QList<NewSongInfo>;
 
   explicit Organize(const SharedPtr<TaskManager> task_manager,
-                    const SharedPtr<TagReaderClient> tagreader_client,
+                    const SharedPtr<TaggerClient> tagger_client,
                     const SharedPtr<MusicStorage> destination,
                     const OrganizeFormat &format,
                     const bool copy,
@@ -164,7 +164,7 @@ class Organize : public QObject {
   QThread *thread_;
   QThread *original_thread_;
   const SharedPtr<TaskManager> task_manager_;
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
   Transcoder *transcoder_;
   QTimer *process_files_timer_;
   const SharedPtr<MusicStorage> destination_;

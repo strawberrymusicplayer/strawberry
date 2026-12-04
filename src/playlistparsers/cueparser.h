@@ -38,7 +38,7 @@
 #include "parserbase.h"
 
 class QIODevice;
-class TagReaderClient;
+class TaggerClient;
 class CollectionBackendInterface;
 
 // This parser will try to detect the real encoding of a .cue file
@@ -47,7 +47,7 @@ class CueParser : public ParserBase {
   Q_OBJECT
 
  public:
-  explicit CueParser(const SharedPtr<TagReaderClient> tagreader_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent = nullptr);
+  explicit CueParser(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent = nullptr);
 
   QString name() const override { return QStringLiteral("CUE"); }
   QStringList file_extensions() const override { return QStringList() << QStringLiteral("cue"); }

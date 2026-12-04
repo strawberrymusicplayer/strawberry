@@ -38,9 +38,9 @@
 #include "queue/queue.h"
 #include "smartplaylists/playlistgenerator.h"
 #include "smartplaylists/playlistgeneratormimedata.h"
-#include "tagreader/tagreaderclient.h"
-#include "tagreader/tagreaderreply.h"
-#include "tagreader/tagreaderresult.h"
+#include "tagger/taggerclient.h"
+#include "tagger/taggerreply.h"
+#include "tagger/taggerresult.h"
 #include "mock_settingsprovider.h"
 #include "mock_playlistitem.h"
 
@@ -160,21 +160,21 @@ class GeneratorReleaser {
 // C++ friendship isn't inherited, so tests that need access to Playlist's private members go through the CallXxx() helpers below rather than calling them directly from a TEST_F body.
 class PlaylistTest : public ::testing::Test {
  protected:
-  // tagreader_client_/tagreader_client_thread_ are declared (and so, per C++ member initialization order, constructed) before playlist_ below: Playlist::tagreader_client_ is a const member set once at construction time, from the SharedPtr this fixture passes in here - so the real TagReaderClient must already exist by then.
-  // ReloadItem()'s background task takes that same SharedPtr through Playlist rather than reaching for a process-wide singleton, so constructing and tearing this down per test (like tagreader_test.cpp does) is safe - there is no shared global state left for one test's teardown to leave dangling for another.
+  // tagger_client_/tagger_client_thread_ are declared (and so, per C++ member initialization order, constructed) before playlist_ below: Playlist::tagger_client_ is a const member set once at construction time, from the SharedPtr this fixture passes in here - so the real TaggerClient must already exist by then.
+  // ReloadItem()'s background task takes that same SharedPtr through Playlist rather than reaching for a process-wide singleton, so constructing and tearing this down per test (like tagger_test.cpp does) is safe - there is no shared global state left for one test's teardown to leave dangling for another.
   PlaylistTest()
-      : tagreader_client_(new TagReaderClient()),
-        tagreader_client_thread_(new QThread()),
-        playlist_(nullptr, nullptr, nullptr, nullptr, tagreader_client_, 1),
+      : tagger_client_(new TaggerClient()),
+        tagger_client_thread_(new QThread()),
+        playlist_(nullptr, nullptr, nullptr, nullptr, tagger_client_, 1),
         sequence_(nullptr, new DummySettingsProvider) {
-    tagreader_client_->moveToThread(tagreader_client_thread_);
-    tagreader_client_thread_->start();
+    tagger_client_->moveToThread(tagger_client_thread_);
+    tagger_client_thread_->start();
   }
 
   ~PlaylistTest() override {
-    tagreader_client_thread_->exit();
-    tagreader_client_thread_->wait(5000);
-    delete tagreader_client_thread_;
+    tagger_client_thread_->exit();
+    tagger_client_thread_->wait(5000);
+    delete tagger_client_thread_;
   }
 
   void SetUp() override {
@@ -212,7 +212,7 @@ class PlaylistTest : public ::testing::Test {
   }
 
   // Forwards to the private Playlist::SaveItemComplete(), to let tests exercise the write-failure path directly instead of via a real asynchronous tag write. On failure this now triggers a real (asynchronous) ReloadItem(), so callers must pump the event loop (see WaitForEditingFinished()) for the result to apply.
-  void CallSaveItemComplete(TagReaderReplyPtr reply, const QPersistentModelIndex &idx, const PlaylistItemPtr &item, const quint64 save_generation, const Song &pre_edit_metadata) {
+  void CallSaveItemComplete(TaggerReplyPtr reply, const QPersistentModelIndex &idx, const PlaylistItemPtr &item, const quint64 save_generation, const Song &pre_edit_metadata) {
     playlist_.SaveItemComplete(reply, idx, item, save_generation, pre_edit_metadata);
   }
 
@@ -326,8 +326,8 @@ class PlaylistTest : public ::testing::Test {
   }
 
   // Declaration order matters here: these must precede playlist_ so they are constructed first - see the comment above the constructor.
-  SharedPtr<TagReaderClient> tagreader_client_;
-  QThread *tagreader_client_thread_;
+  SharedPtr<TaggerClient> tagger_client_;
+  QThread *tagger_client_thread_;
 
   Playlist playlist_;
   PlaylistSequence sequence_;
@@ -590,7 +590,7 @@ TEST_F(PlaylistTest, InsertAtRowPastEnd) {
 TEST_F(PlaylistTest, DynamicPlaylistAdvancingWhileGeneratingDoesNotGenerateTooMany) {
 
   SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
-  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagreader_client_, 2);
+  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
   playlist.set_sequence(&sequence_);
 
   constexpr int kFuture = 3;
@@ -634,7 +634,7 @@ TEST_F(PlaylistTest, DynamicPlaylistAdvancingWhileGeneratingDoesNotGenerateTooMa
 TEST_F(PlaylistTest, DynamicPlaylistAdvancingWhileInitialGenerationDoesNotGenerateMore) {
 
   SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
-  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagreader_client_, 2);
+  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
   playlist.set_sequence(&sequence_);
 
   // A playlist which is already playing.
@@ -664,7 +664,7 @@ TEST_F(PlaylistTest, DynamicPlaylistAdvancingWhileInitialGenerationDoesNotGenera
 TEST_F(PlaylistTest, DynamicPlaylistReplacedWhileGeneratingDoesNotCountOldItems) {
 
   SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
-  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagreader_client_, 2);
+  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
   playlist.set_sequence(&sequence_);
 
   constexpr int kFuture = 3;
@@ -704,7 +704,7 @@ TEST_F(PlaylistTest, DynamicPlaylistReplacedWhileGeneratingDoesNotCountOldItems)
 TEST_F(PlaylistTest, DynamicPlaylistReplacedWhileGeneratingIsNotTurnedOffByOldEmptyResult) {
 
   SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
-  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagreader_client_, 2);
+  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
   playlist.set_sequence(&sequence_);
 
   // The old dynamic playlist has no more items.
@@ -736,7 +736,7 @@ TEST_F(PlaylistTest, DynamicPlaylistReplacedWhileGeneratingIsNotTurnedOffByOldEm
 TEST_F(PlaylistTest, DynamicPlaylistClearedWhileGeneratingDoesNotInsertOldItems) {
 
   SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
-  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagreader_client_, 2);
+  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
   playlist.set_sequence(&sequence_);
 
   constexpr int kFuture = 3;
@@ -759,7 +759,7 @@ TEST_F(PlaylistTest, DynamicPlaylistClearedWhileGeneratingDoesNotInsertOldItems)
 TEST_F(PlaylistTest, DynamicPlaylistTurnedOffWhileGeneratingDoesNotInsertOldItems) {
 
   SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
-  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagreader_client_, 2);
+  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
   playlist.set_sequence(&sequence_);
 
   constexpr int kFuture = 3;
@@ -780,7 +780,7 @@ TEST_F(PlaylistTest, DynamicPlaylistTurnedOffWhileGeneratingDoesNotInsertOldItem
 TEST_F(PlaylistTest, DynamicPlaylistRepopulatedWhileGeneratingDoesNotInsertOldItems) {
 
   SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
-  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagreader_client_, 2);
+  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
   playlist.set_sequence(&sequence_);
 
   constexpr int kFuture = 3;
@@ -805,7 +805,7 @@ TEST_F(PlaylistTest, DynamicPlaylistRepopulatedWhileGeneratingDoesNotInsertOldIt
 TEST_F(PlaylistTest, DeletingPlaylistWhileGeneratingFinishesTask) {
 
   SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
-  std::unique_ptr<Playlist> playlist = std::make_unique<Playlist>(task_manager, nullptr, nullptr, nullptr, tagreader_client_, 2);
+  std::unique_ptr<Playlist> playlist = std::make_unique<Playlist>(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
   playlist->set_sequence(&sequence_);
 
   constexpr int kFuture = 3;
@@ -1226,8 +1226,8 @@ TEST_F(PlaylistTest, FailedSaveAndFailedReloadFallsBackToPreEditMetadata) {
   ASSERT_EQ(u"EditedArtist"_s, item->OriginalMetadata().artist());
 
   // The write fails, and since the file doesn't exist, the reload SaveItemComplete() triggers to resync with disk will fail too.
-  TagReaderReplyPtr reply(new TagReaderReply(song.url().toLocalFile()));
-  reply->set_result(TagReaderResult(TagReaderResult::ErrorCode::FileSaveError));
+  TaggerReplyPtr reply(new TaggerReply(song.url().toLocalFile()));
+  reply->set_result(TaggerResult(TaggerResult::ErrorCode::FileSaveError));
 
   CallSaveItemComplete(reply, idx, item, save_generation, pre_edit_metadata);
   WaitForEditingFinished();
@@ -1247,9 +1247,9 @@ TEST_F(PlaylistTest, FailedSaveReloadsActualDiskStateRatherThanStalePreEditChain
   baseline.Init(u"Title"_s, u"RealDiskArtist"_s, u"Album"_s, 123);
   baseline.set_url(QUrl::fromLocalFile(resource.fileName()));
   {
-    TagReaderReplyPtr write_reply = tagreader_client_->WriteFileAsync(resource.fileName(), baseline);
+    TaggerReplyPtr write_reply = tagger_client_->WriteFileAsync(resource.fileName(), baseline);
     QEventLoop loop;
-    QObject::connect(&*write_reply, &TagReaderReply::Finished, &loop, &QEventLoop::quit);
+    QObject::connect(&*write_reply, &TaggerReply::Finished, &loop, &QEventLoop::quit);
     loop.exec();
     ASSERT_TRUE(write_reply->success());
   }
@@ -1273,8 +1273,8 @@ TEST_F(PlaylistTest, FailedSaveReloadsActualDiskStateRatherThanStalePreEditChain
   playlist_.UpdateItemMetadata(0, item, metadata_edit_two, false);
 
   // Edit 2's write fails.
-  TagReaderReplyPtr reply(new TagReaderReply(resource.fileName()));
-  reply->set_result(TagReaderResult(TagReaderResult::ErrorCode::FileSaveError));
+  TaggerReplyPtr reply(new TaggerReply(resource.fileName()));
+  reply->set_result(TaggerResult(TaggerResult::ErrorCode::FileSaveError));
 
   CallSaveItemComplete(reply, idx, item, generation_edit_two, pre_edit_metadata_two);
   WaitForEditingFinished();
@@ -1551,7 +1551,7 @@ TEST_F(PlaylistTest, UndoingASortAlsoRevertsSortState) {
 // The rows used to be removed in ascending order, so every removal shifted the rows after it and the wrong items were removed.
 TEST_F(PlaylistTest, MoveNonContiguousRowsToAnotherPlaylist) {
 
-  Playlist source_playlist(nullptr, nullptr, nullptr, nullptr, tagreader_client_, 2);
+  Playlist source_playlist(nullptr, nullptr, nullptr, nullptr, tagger_client_, 2);
   source_playlist.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"One"_s) << MakeMockItemP(u"Two"_s) << MakeMockItemP(u"Three"_s) << MakeMockItemP(u"Four"_s) << MakeMockItemP(u"Five"_s));
   ASSERT_EQ(5, source_playlist.rowCount(QModelIndex()));
 
@@ -1659,7 +1659,7 @@ TEST_F(PlaylistTest, UndoMoveKeepsPersistentIndexesOnSameItems) {
 // Regression test: copying rows to another playlist must insert new items with new UUIDs, not share the source playlist's items, even when the same rows are copied twice.
 TEST_F(PlaylistTest, CopyRowsToAnotherPlaylistInsertsNewItems) {
 
-  Playlist source_playlist(nullptr, nullptr, nullptr, nullptr, tagreader_client_, 2);
+  Playlist source_playlist(nullptr, nullptr, nullptr, nullptr, tagger_client_, 2);
   source_playlist.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"One"_s) << MakeMockItemP(u"Two"_s) << MakeMockItemP(u"Three"_s));
   ASSERT_EQ(3, source_playlist.rowCount(QModelIndex()));
 
@@ -2170,7 +2170,7 @@ TEST_F(PlaylistTest, RestoreClearsUndoStack) {
 
   // A file database rather than a MemoryDatabase, since the playlist is restored from another thread, and each thread gets its own connection.
   SharedPtr<Database> database = std::make_shared<Database>(nullptr, nullptr, temp_dir.filePath(u"strawberry.db"_s));
-  SharedPtr<PlaylistBackend> playlist_backend = std::make_shared<PlaylistBackend>(database, tagreader_client_, nullptr);
+  SharedPtr<PlaylistBackend> playlist_backend = std::make_shared<PlaylistBackend>(database, tagger_client_, nullptr);
 
   const int playlist_id = playlist_backend->CreatePlaylist(u"Restored"_s, QString());
   ASSERT_NE(-1, playlist_id);
@@ -2180,7 +2180,7 @@ TEST_F(PlaylistTest, RestoreClearsUndoStack) {
 
   {
     // The restore starts in the constructor, but the restored items are only inserted from the event loop.
-    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagreader_client_, playlist_id);
+    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, playlist_id);
     ASSERT_EQ(0, playlist.rowCount(QModelIndex()));
 
     playlist.InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added1"_s));
@@ -2212,13 +2212,13 @@ TEST_F(PlaylistTest, SavePendingSavesScheduledChanges) {
   ASSERT_TRUE(temp_dir.isValid());
 
   SharedPtr<Database> database = std::make_shared<Database>(nullptr, nullptr, temp_dir.filePath(u"strawberry.db"_s));
-  SharedPtr<PlaylistBackend> playlist_backend = std::make_shared<PlaylistBackend>(database, tagreader_client_, nullptr);
+  SharedPtr<PlaylistBackend> playlist_backend = std::make_shared<PlaylistBackend>(database, tagger_client_, nullptr);
 
   const int playlist_id = playlist_backend->CreatePlaylist(u"Pending"_s, QString());
   ASSERT_NE(-1, playlist_id);
 
   {
-    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagreader_client_, playlist_id);
+    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, playlist_id);
     WaitForRestoreFinished(&playlist);
 
     // Adding the item only starts the save timer.
@@ -2245,7 +2245,7 @@ TEST_F(PlaylistTest, SavePendingWhileRestoringKeepsRestoredItems) {
   ASSERT_TRUE(temp_dir.isValid());
 
   SharedPtr<Database> database = std::make_shared<Database>(nullptr, nullptr, temp_dir.filePath(u"strawberry.db"_s));
-  SharedPtr<PlaylistBackend> playlist_backend = std::make_shared<PlaylistBackend>(database, tagreader_client_, nullptr);
+  SharedPtr<PlaylistBackend> playlist_backend = std::make_shared<PlaylistBackend>(database, tagger_client_, nullptr);
 
   const int playlist_id = playlist_backend->CreatePlaylist(u"Restored"_s, QString());
   ASSERT_NE(-1, playlist_id);
@@ -2255,7 +2255,7 @@ TEST_F(PlaylistTest, SavePendingWhileRestoringKeepsRestoredItems) {
 
   {
     // The restore starts in the constructor, but the restored items are only inserted from the event loop.
-    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagreader_client_, playlist_id);
+    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, playlist_id);
     ASSERT_TRUE(playlist.is_restoring());
 
     playlist.InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added"_s));
@@ -2305,7 +2305,7 @@ TEST_F(PlaylistTest, QueueDropOnlyAcceptsExistingRowsOfOwnPlaylist) {
   playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"One"_s) << MakeMockItemP(u"Two"_s) << MakeMockItemP(u"Three"_s));
 
   // Rows dragged from another playlist are other songs, so they are not queued.
-  Playlist other_playlist(nullptr, nullptr, nullptr, nullptr, tagreader_client_, 2);
+  Playlist other_playlist(nullptr, nullptr, nullptr, nullptr, tagger_client_, 2);
   other_playlist.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"A"_s) << MakeMockItemP(u"B"_s) << MakeMockItemP(u"C"_s) << MakeMockItemP(u"D"_s) << MakeMockItemP(u"E"_s));
   {
     ScopedPtr<QMimeData> mimedata(other_playlist.mimeData(QModelIndexList() << other_playlist.index(4, 0)));
@@ -2609,7 +2609,7 @@ TEST_F(PlaylistTest, UpdateItemMetadataAfterRowsChanged) {
 // The Playlists panel uses this to not drop rows on the playlist they were dragged from, it compared with the playing playlist before, so nothing could be dropped on it.
 TEST_F(PlaylistTest, IsDraggedFromThisPlaylist) {
 
-  Playlist other_playlist(nullptr, nullptr, nullptr, nullptr, tagreader_client_, 2);
+  Playlist other_playlist(nullptr, nullptr, nullptr, nullptr, tagger_client_, 2);
   other_playlist.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"Other"_s));
   playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"One"_s));
 
@@ -2632,7 +2632,7 @@ TEST_F(PlaylistTest, IsDraggedFromThisPlaylist) {
 // Reading the dragged rows is shared with checking the source playlist, rows dragged from another playlist are still copied.
 TEST_F(PlaylistTest, CopyRowsFromAnotherPlaylistAfterReadingSource) {
 
-  Playlist other_playlist(nullptr, nullptr, nullptr, nullptr, tagreader_client_, 2);
+  Playlist other_playlist(nullptr, nullptr, nullptr, nullptr, tagger_client_, 2);
   other_playlist.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"One"_s) << MakeMockItemP(u"Two"_s));
   playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"Destination"_s));
 
@@ -2662,7 +2662,7 @@ TEST_F(PlaylistTest, SmartPlaylistDropIsAccepted) {
 // Regression test: playlist rows without the process ID were taken as dragged in this process, the pointer to the source playlist could be from another instance, and was used.
 TEST_F(PlaylistTest, DropOfRowsWithoutProcessIdIsRejected) {
 
-  Playlist other_playlist(nullptr, nullptr, nullptr, nullptr, tagreader_client_, 2);
+  Playlist other_playlist(nullptr, nullptr, nullptr, nullptr, tagger_client_, 2);
   other_playlist.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"A"_s));
   playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"One"_s));
 
@@ -2704,7 +2704,7 @@ QStringList PlaylistTitles(const Playlist &playlist) {
 // Regression test: the dragged rows were the rows from when the drag started, a dynamic playlist removes the oldest history row when the track changes, so the song after the dragged song was copied.
 TEST_F(PlaylistTest, DropAfterRowsChangedCopiesDraggedSong) {
 
-  Playlist other_playlist(nullptr, nullptr, nullptr, nullptr, tagreader_client_, 2);
+  Playlist other_playlist(nullptr, nullptr, nullptr, nullptr, tagger_client_, 2);
   other_playlist.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"A"_s) << MakeMockItemP(u"B"_s) << MakeMockItemP(u"C"_s));
 
   ScopedPtr<QMimeData> mimedata(other_playlist.mimeData(QModelIndexList() << other_playlist.index(1, 0)));
@@ -2719,7 +2719,7 @@ TEST_F(PlaylistTest, DropAfterRowsChangedCopiesDraggedSong) {
 // Moving to another playlist after the rows changed moves the dragged song, and removes it from the source playlist, not the song after it.
 TEST_F(PlaylistTest, MoveToAnotherPlaylistAfterRowsChanged) {
 
-  Playlist other_playlist(nullptr, nullptr, nullptr, nullptr, tagreader_client_, 2);
+  Playlist other_playlist(nullptr, nullptr, nullptr, nullptr, tagger_client_, 2);
   other_playlist.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"A"_s) << MakeMockItemP(u"B"_s) << MakeMockItemP(u"C"_s) << MakeMockItemP(u"D"_s));
 
   ScopedPtr<QMimeData> mimedata(other_playlist.mimeData(QModelIndexList() << other_playlist.index(1, 0)));
@@ -2749,7 +2749,7 @@ TEST_F(PlaylistTest, MoveWithinPlaylistAfterRowsChanged) {
 // Regression test: a dragged row which was removed during the drag was still used, which accessed a row past the end of the playlist.
 TEST_F(PlaylistTest, DropOfRowRemovedDuringDragIsSkipped) {
 
-  Playlist other_playlist(nullptr, nullptr, nullptr, nullptr, tagreader_client_, 2);
+  Playlist other_playlist(nullptr, nullptr, nullptr, nullptr, tagger_client_, 2);
   other_playlist.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"A"_s) << MakeMockItemP(u"B"_s) << MakeMockItemP(u"C"_s));
 
   ScopedPtr<QMimeData> mimedata(other_playlist.mimeData(QModelIndexList() << other_playlist.index(0, 0) << other_playlist.index(2, 0)));
@@ -2769,7 +2769,7 @@ TEST_F(PlaylistTest, DropOfRowRemovedDuringDragIsSkipped) {
 // Rows dragged from a playlist which was closed during the drag are not dropped.
 TEST_F(PlaylistTest, DropAfterSourcePlaylistClosed) {
 
-  ScopedPtr<Playlist> other_playlist(new Playlist(nullptr, nullptr, nullptr, nullptr, tagreader_client_, 2));
+  ScopedPtr<Playlist> other_playlist(new Playlist(nullptr, nullptr, nullptr, nullptr, tagger_client_, 2));
   other_playlist->InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"A"_s));
 
   ScopedPtr<QMimeData> mimedata(other_playlist->mimeData(QModelIndexList() << other_playlist->index(0, 0)));
@@ -2961,10 +2961,10 @@ TEST_F(PlaylistTest, QueueRemove) {
 }
 
 // Writes the tags to the file, and returns the song read from the file.
-Song WriteAndReadFile(const SharedPtr<TagReaderClient> &tagreader_client, const QString &filename, const Song &song) {
-  if (!tagreader_client->WriteFileBlocking(filename, song).success()) return Song();
+Song WriteAndReadFile(const SharedPtr<TaggerClient> &tagger_client, const QString &filename, const Song &song) {
+  if (!tagger_client->WriteFileBlocking(filename, song).success()) return Song();
   Song file_song;
-  if (!tagreader_client->ReadFileBlocking(filename, &file_song).success()) return Song();
+  if (!tagger_client->ReadFileBlocking(filename, &file_song).success()) return Song();
   return file_song;
 }
 
@@ -2976,7 +2976,7 @@ TEST_F(PlaylistTest, EditWritesOnlyEditedValue) {
   Song song;
   song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
   song.set_url(QUrl::fromLocalFile(resource.fileName()));
-  const Song playlist_song = WriteAndReadFile(tagreader_client_, resource.fileName(), song);
+  const Song playlist_song = WriteAndReadFile(tagger_client_, resource.fileName(), song);
   ASSERT_EQ(u"Album"_s, playlist_song.album());
 
   PlaylistItemPtr item = std::make_shared<SongPlaylistItem>(playlist_song, false);
@@ -2985,14 +2985,14 @@ TEST_F(PlaylistTest, EditWritesOnlyEditedValue) {
   // The album is changed in the file after the song was added to the playlist.
   Song changed_song = playlist_song;
   changed_song.set_album(u"Changed album"_s);
-  ASSERT_EQ(u"Changed album"_s, WriteAndReadFile(tagreader_client_, resource.fileName(), changed_song).album());
+  ASSERT_EQ(u"Changed album"_s, WriteAndReadFile(tagger_client_, resource.fileName(), changed_song).album());
 
   ASSERT_TRUE(playlist_.setData(playlist_.index(0, static_cast<int>(Playlist::Column::Artist)), u"Edited artist"_s, Qt::EditRole));
   // The song is read from the file when the edit was written.
   ASSERT_TRUE(WaitFor([&item]() { return item->OriginalMetadata().album() == u"Changed album"_s; }));
 
   Song file_song;
-  ASSERT_TRUE(tagreader_client_->ReadFileBlocking(resource.fileName(), &file_song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(resource.fileName(), &file_song).success());
   EXPECT_EQ(u"Edited artist"_s, file_song.artist());
   EXPECT_EQ(u"Changed album"_s, file_song.album());
   EXPECT_EQ(u"Edited artist"_s, item->OriginalMetadata().artist());
@@ -3000,10 +3000,10 @@ TEST_F(PlaylistTest, EditWritesOnlyEditedValue) {
   // The artist is changed in the file again, a later edit doesn't write the written edit again.
   Song changed_again_song = file_song;
   changed_again_song.set_artist(u"Changed artist"_s);
-  ASSERT_EQ(u"Changed artist"_s, WriteAndReadFile(tagreader_client_, resource.fileName(), changed_again_song).artist());
+  ASSERT_EQ(u"Changed artist"_s, WriteAndReadFile(tagger_client_, resource.fileName(), changed_again_song).artist());
   ASSERT_TRUE(playlist_.setData(playlist_.index(0, static_cast<int>(Playlist::Column::Title)), u"Edited title"_s, Qt::EditRole));
   ASSERT_TRUE(WaitFor([&item]() { return item->OriginalMetadata().artist() == u"Changed artist"_s; }));
-  ASSERT_TRUE(tagreader_client_->ReadFileBlocking(resource.fileName(), &file_song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(resource.fileName(), &file_song).success());
   EXPECT_EQ(u"Changed artist"_s, file_song.artist());
   EXPECT_EQ(u"Edited title"_s, file_song.title());
 
@@ -3017,7 +3017,7 @@ TEST_F(PlaylistTest, SaveColumnValueWritesOnlyValue) {
   song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
   song.set_url(QUrl::fromLocalFile(resource.fileName()));
   song.set_track(1);
-  const Song playlist_song = WriteAndReadFile(tagreader_client_, resource.fileName(), song);
+  const Song playlist_song = WriteAndReadFile(tagger_client_, resource.fileName(), song);
   ASSERT_EQ(1, playlist_song.track());
 
   PlaylistItemPtr item = std::make_shared<SongPlaylistItem>(playlist_song, false);
@@ -3025,7 +3025,7 @@ TEST_F(PlaylistTest, SaveColumnValueWritesOnlyValue) {
 
   Song changed_song = playlist_song;
   changed_song.set_title(u"Changed title"_s);
-  ASSERT_EQ(u"Changed title"_s, WriteAndReadFile(tagreader_client_, resource.fileName(), changed_song).title());
+  ASSERT_EQ(u"Changed title"_s, WriteAndReadFile(tagger_client_, resource.fileName(), changed_song).title());
 
   QSignalSpy spy_editing_finished(&playlist_, &Playlist::EditingFinished);
   ASSERT_TRUE(playlist_.SaveColumnValue(playlist_.index(0, 0), Playlist::Column::Track, 7));
@@ -3033,7 +3033,7 @@ TEST_F(PlaylistTest, SaveColumnValueWritesOnlyValue) {
   ASSERT_TRUE(WaitFor([&item]() { return item->OriginalMetadata().title() == u"Changed title"_s; }));
 
   Song file_song;
-  ASSERT_TRUE(tagreader_client_->ReadFileBlocking(resource.fileName(), &file_song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(resource.fileName(), &file_song).success());
   EXPECT_EQ(7, file_song.track());
   EXPECT_EQ(u"Changed title"_s, file_song.title());
   // Setting all selected songs to the edited value is done when an edit is finished, so it's not finished for these.
@@ -3048,7 +3048,7 @@ TEST_F(PlaylistTest, EditsRightAfterEachOtherAreBothWritten) {
   Song song;
   song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
   song.set_url(QUrl::fromLocalFile(resource.fileName()));
-  const Song playlist_song = WriteAndReadFile(tagreader_client_, resource.fileName(), song);
+  const Song playlist_song = WriteAndReadFile(tagger_client_, resource.fileName(), song);
   ASSERT_TRUE(playlist_song.is_valid());
 
   PlaylistItemPtr item = std::make_shared<SongPlaylistItem>(playlist_song, false);
@@ -3060,12 +3060,12 @@ TEST_F(PlaylistTest, EditsRightAfterEachOtherAreBothWritten) {
   // The edits are written, and the song is read from the file again.
   ASSERT_TRUE(WaitFor([this, &resource]() {
     Song file_song;
-    return tagreader_client_->ReadFileBlocking(resource.fileName(), &file_song).success() && file_song.title() == u"Edited title"_s;
+    return tagger_client_->ReadFileBlocking(resource.fileName(), &file_song).success() && file_song.title() == u"Edited title"_s;
   }));
   QTest::qWait(200);
 
   Song file_song;
-  ASSERT_TRUE(tagreader_client_->ReadFileBlocking(resource.fileName(), &file_song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(resource.fileName(), &file_song).success());
   EXPECT_EQ(u"Edited artist"_s, file_song.artist());
   EXPECT_EQ(u"Edited title"_s, file_song.title());
   EXPECT_EQ(u"Edited artist"_s, item->OriginalMetadata().artist());
@@ -3081,7 +3081,7 @@ TEST_F(PlaylistTest, EditKeepsTagRemovedFromFile) {
   song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
   song.set_url(QUrl::fromLocalFile(resource.fileName()));
   song.set_composer(u"Composer"_s);
-  const Song playlist_song = WriteAndReadFile(tagreader_client_, resource.fileName(), song);
+  const Song playlist_song = WriteAndReadFile(tagger_client_, resource.fileName(), song);
   ASSERT_EQ(u"Composer"_s, playlist_song.composer());
 
   PlaylistItemPtr item = std::make_shared<SongPlaylistItem>(playlist_song, false);
@@ -3090,16 +3090,16 @@ TEST_F(PlaylistTest, EditKeepsTagRemovedFromFile) {
   // The composer is removed from the file after the song was added to the playlist.
   Song changed_song = playlist_song;
   changed_song.set_composer(QString());
-  ASSERT_TRUE(WriteAndReadFile(tagreader_client_, resource.fileName(), changed_song).composer().isEmpty());
+  ASSERT_TRUE(WriteAndReadFile(tagger_client_, resource.fileName(), changed_song).composer().isEmpty());
 
   ASSERT_TRUE(playlist_.setData(playlist_.index(0, static_cast<int>(Playlist::Column::Artist)), u"Edited artist"_s, Qt::EditRole));
   ASSERT_TRUE(WaitFor([this, &resource]() {
     Song file_song;
-    return tagreader_client_->ReadFileBlocking(resource.fileName(), &file_song).success() && file_song.artist() == u"Edited artist"_s;
+    return tagger_client_->ReadFileBlocking(resource.fileName(), &file_song).success() && file_song.artist() == u"Edited artist"_s;
   }));
 
   Song file_song;
-  ASSERT_TRUE(tagreader_client_->ReadFileBlocking(resource.fileName(), &file_song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(resource.fileName(), &file_song).success());
   EXPECT_EQ(u"Edited artist"_s, file_song.artist());
   EXPECT_TRUE(file_song.composer().isEmpty());
 
@@ -3112,18 +3112,18 @@ TEST_F(PlaylistTest, EditWrittenWhenExiting) {
   Song song;
   song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
   song.set_url(QUrl::fromLocalFile(resource.fileName()));
-  const Song playlist_song = WriteAndReadFile(tagreader_client_, resource.fileName(), song);
+  const Song playlist_song = WriteAndReadFile(tagger_client_, resource.fileName(), song);
   ASSERT_TRUE(playlist_song.is_valid());
 
   PlaylistItemPtr item = std::make_shared<SongPlaylistItem>(playlist_song, false);
   playlist_.InsertItems(PlaylistItemPtrList() << item, -1);
 
-  tagreader_client_->AbortReads();
+  tagger_client_->AbortReads();
   ASSERT_TRUE(playlist_.setData(playlist_.index(0, static_cast<int>(Playlist::Column::Artist)), u"Edited artist"_s, Qt::EditRole));
 
   EXPECT_TRUE(WaitFor([this, &resource]() {
     Song file_song;
-    return tagreader_client_->ReadFileBlocking(resource.fileName(), &file_song).success() && file_song.artist() == u"Edited artist"_s;
+    return tagger_client_->ReadFileBlocking(resource.fileName(), &file_song).success() && file_song.artist() == u"Edited artist"_s;
   }));
 
 }
@@ -3145,8 +3145,8 @@ TEST_F(PlaylistTest, FailedSaveReportedWhenNewerEditWasMade) {
   playlist_.UpdateItemMetadata(0, item, metadata_edit_two, false);
 
   QSignalSpy spy_error(&playlist_, &Playlist::Error);
-  TagReaderReplyPtr reply(new TagReaderReply(song.url().toLocalFile()));
-  reply->set_result(TagReaderResult(TagReaderResult::ErrorCode::FileSaveError));
+  TaggerReplyPtr reply(new TaggerReply(song.url().toLocalFile()));
+  reply->set_result(TaggerResult(TaggerResult::ErrorCode::FileSaveError));
   CallSaveItemComplete(reply, idx, item, generation_edit_one, song);
 
   EXPECT_EQ(1, spy_error.count());

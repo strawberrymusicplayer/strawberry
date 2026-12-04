@@ -33,16 +33,16 @@
 
 #include "core/logging.h"
 #include "core/song.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "albumcoverloaderoptions.h"
 #include "albumcoverexport.h"
 #include "coverexportrunnable.h"
 
 using namespace Qt::Literals::StringLiterals;
 
-CoverExportRunnable::CoverExportRunnable(const SharedPtr<TagReaderClient> tagreader_client, const AlbumCoverExport::DialogResult &dialog_result, const AlbumCoverLoaderOptions::Types &cover_types, const Song &song, QObject *parent)
+CoverExportRunnable::CoverExportRunnable(const SharedPtr<TaggerClient> tagger_client, const AlbumCoverExport::DialogResult &dialog_result, const AlbumCoverLoaderOptions::Types &cover_types, const Song &song, QObject *parent)
     : QObject(parent),
-      tagreader_client_(tagreader_client),
+      tagger_client_(tagger_client),
       dialog_result_(dialog_result),
       cover_types_(cover_types),
       song_(song) {}
@@ -83,7 +83,7 @@ void CoverExportRunnable::ProcessAndExportCover() {
         break;
       case AlbumCoverLoaderOptions::Type::Embedded:
         if (song_.art_embedded() && dialog_result_.export_embedded_) {
-          const TagReaderResult result = tagreader_client_->LoadCoverImageBlocking(song_.url().toLocalFile(), image);
+          const TaggerResult result = tagger_client_->LoadCoverImageBlocking(song_.url().toLocalFile(), image);
           if (result.success() && !image.isNull()) {
             extension = "jpg"_L1;
           }
@@ -167,7 +167,7 @@ void CoverExportRunnable::ExportCover() {
         break;
       case AlbumCoverLoaderOptions::Type::Embedded:
         if (song_.art_embedded() && dialog_result_.export_embedded_) {
-          const TagReaderResult result = tagreader_client_->LoadCoverImageBlocking(song_.url().toLocalFile(), image);
+          const TaggerResult result = tagger_client_->LoadCoverImageBlocking(song_.url().toLocalFile(), image);
           if (result.success() && !image.isNull()) {
             embedded_cover = true;
             extension = "jpg"_L1;

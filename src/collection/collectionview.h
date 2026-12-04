@@ -38,7 +38,7 @@ class QMenu;
 class QAction;
 
 class TaskManager;
-class TagReaderClient;
+class TaggerClient;
 class NetworkAccessManager;
 class CollectionManager;
 class CollectionBackend;
@@ -60,7 +60,7 @@ class CollectionView : public CollectionTreeView {
   ~CollectionView() override;
 
   void Init(const SharedPtr<TaskManager> task_manager,
-            const SharedPtr<TagReaderClient> tagreader_client,
+            const SharedPtr<TaggerClient> tagger_client,
             const SharedPtr<NetworkAccessManager> network,
             const SharedPtr<AlbumCoverLoader> albumcover_loader,
             const SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader,
@@ -111,7 +111,7 @@ class CollectionView : public CollectionTreeView {
 
  private:
   SharedPtr<TaskManager> task_manager_;
-  SharedPtr<TagReaderClient> tagreader_client_;
+  SharedPtr<TaggerClient> tagger_client_;
   SharedPtr<NetworkAccessManager> network_;
   SharedPtr<DeviceManager> device_manager_;
   SharedPtr<AlbumCoverLoader> albumcover_loader_;

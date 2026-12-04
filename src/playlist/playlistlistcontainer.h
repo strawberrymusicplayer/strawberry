@@ -41,7 +41,7 @@ class QContextMenuEvent;
 class QShowEvent;
 
 class TaskManager;
-class TagReaderClient;
+class TaggerClient;
 class DeviceManager;
 class CollectionDirectoryModel;
 class PlaylistManager;
@@ -59,7 +59,7 @@ class PlaylistListContainer : public QWidget {
   ~PlaylistListContainer() override;
 
   void Init(const SharedPtr<TaskManager> task_manager,
-            const SharedPtr<TagReaderClient> tagreader_client,
+            const SharedPtr<TaggerClient> tagger_client,
             const SharedPtr<PlaylistManager> playlist_manager,
             const SharedPtr<PlaylistBackend> playlist_backend,
             const SharedPtr<DeviceManager> device_manager,
@@ -111,7 +111,7 @@ class PlaylistListContainer : public QWidget {
   void UpdateActiveIcon(int id, const QIcon &icon);
 
   SharedPtr<TaskManager> task_manager_;
-  SharedPtr<TagReaderClient> tagreader_client_;
+  SharedPtr<TaggerClient> tagger_client_;
   SharedPtr<PlaylistManager> playlist_manager_;
   SharedPtr<PlaylistBackend> playlist_backend_;
   SharedPtr<DeviceManager> device_manager_;

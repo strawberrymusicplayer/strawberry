@@ -36,7 +36,7 @@
 #include "core/song.h"
 #include "playlistparsers/xspfparser.h"
 #include "playlistparsers/parserbase.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -255,25 +255,25 @@ TEST(XSPFParserTest, ImageFileUrlIsKeptEncoded) {
 class XSPFParserFileTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    tagreader_client_ = new TagReaderClient();
-    tagreader_client_thread_ = new QThread();
-    tagreader_client_->moveToThread(tagreader_client_thread_);
+    tagger_client_ = new TaggerClient();
+    tagger_client_thread_ = new QThread();
+    tagger_client_->moveToThread(tagger_client_thread_);
     // The client has to be deleted by its own thread, which only happens as the thread finishes.
-    QObject::connect(tagreader_client_thread_, &QThread::finished, tagreader_client_, &QObject::deleteLater);
-    tagreader_client_thread_->start();
+    QObject::connect(tagger_client_thread_, &QThread::finished, tagger_client_, &QObject::deleteLater);
+    tagger_client_thread_->start();
   }
 
   void TearDown() override {
-    const QPointer<TagReaderClient> tagreader_client(tagreader_client_);
-    tagreader_client_thread_->exit();
-    EXPECT_TRUE(tagreader_client_thread_->wait(5000));
-    EXPECT_TRUE(tagreader_client.isNull());
-    delete tagreader_client_thread_;
+    const QPointer<TaggerClient> tagger_client(tagger_client_);
+    tagger_client_thread_->exit();
+    EXPECT_TRUE(tagger_client_thread_->wait(5000));
+    EXPECT_TRUE(tagger_client.isNull());
+    delete tagger_client_thread_;
   }
 
   // Saves a playlist with the file, and returns the file the playlist loads back.
   QString RoundTrip(const QDir &dir, const QString &song_path, const PlaylistSettings::PathType path_type) const {
-    XSPFParser parser(SharedPtr<TagReaderClient>(tagreader_client_, [](TagReaderClient *client) { Q_UNUSED(client) }), nullptr);
+    XSPFParser parser(SharedPtr<TaggerClient>(tagger_client_, [](TaggerClient *client) { Q_UNUSED(client) }), nullptr);
     QByteArray data;
     {
       QBuffer buffer(&data);
@@ -286,8 +286,8 @@ class XSPFParserFileTest : public ::testing::Test {
     return result.songs.size() == 1 ? QFileInfo(result.songs[0].url().toLocalFile()).canonicalFilePath() : QString();
   }
 
-  QThread *tagreader_client_thread_ = nullptr;
-  TagReaderClient *tagreader_client_ = nullptr;
+  QThread *tagger_client_thread_ = nullptr;
+  TaggerClient *tagger_client_ = nullptr;
 };
 
 TEST_F(XSPFParserFileTest, FileNamesAreLoadedBack) {

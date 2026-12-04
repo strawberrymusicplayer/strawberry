@@ -29,15 +29,15 @@
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "collection/collectionbackend.h"
 #include "constants/playlistsettings.h"
 #include "parserbase.h"
 
 using namespace Qt::Literals::StringLiterals;
 
-ParserBase::ParserBase(const SharedPtr<TagReaderClient> tagreader_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
-    : QObject(parent), tagreader_client_(tagreader_client), collection_backend_(collection_backend) {}
+ParserBase::ParserBase(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
+    : QObject(parent), tagger_client_(tagger_client), collection_backend_(collection_backend) {}
 
 void ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning, const int track, const QDir &dir, Song *song, const bool collection_lookup) const {
 
@@ -119,8 +119,8 @@ void ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning
     return;
   }
 
-  if (tagreader_client_) {
-    const TagReaderResult result = tagreader_client_->ReadFileBlocking(filename, song);
+  if (tagger_client_) {
+    const TaggerResult result = tagger_client_->ReadFileBlocking(filename, song);
     if (!result.success()) {
       qLog(Error) << "Could not read file" << filename << result.error_string();
       Q_EMIT Error(tr("Could not read file %1: %2").arg(filename, result.error_string()));

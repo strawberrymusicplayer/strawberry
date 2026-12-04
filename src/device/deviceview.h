@@ -48,7 +48,7 @@ class QMouseEvent;
 class QContextMenuEvent;
 
 class TaskManager;
-class TagReaderClient;
+class TaggerClient;
 class DeviceManager;
 class DeviceProperties;
 class CollectionDirectoryModel;
@@ -84,7 +84,7 @@ class DeviceView : public AutoExpandingTreeView {
   static void AddStorageSongs(StorageSongsList *storage_songs_list, const SharedPtr<MusicStorage> &storage, const SongList &songs);
 
   void Init(const SharedPtr<TaskManager> task_manager,
-            const SharedPtr<TagReaderClient> tagreader_client,
+            const SharedPtr<TaggerClient> tagger_client,
             const SharedPtr<DeviceManager> device_manager,
             CollectionDirectoryModel *collection_directory_model);
 
@@ -123,7 +123,7 @@ class DeviceView : public AutoExpandingTreeView {
 
  private:
   SharedPtr<TaskManager> task_manager_;
-  SharedPtr<TagReaderClient> tagreader_client_;
+  SharedPtr<TaggerClient> tagger_client_;
   SharedPtr<DeviceManager> device_manager_;
   MergedProxyModel *merged_model_;
   QSortFilterProxyModel *sort_model_;

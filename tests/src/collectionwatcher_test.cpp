@@ -57,7 +57,7 @@
 #include "core/song.h"
 #include "core/memorydatabase.h"
 #include "core/taskmanager.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
 #include "collection/collectiondirectory.h"
@@ -99,10 +99,10 @@ class CollectionWatcherTest : public ::testing::Test {
   void SetUp() override {
     // For the fingerprints with Chromaprint.
     gst_init(nullptr, nullptr);
-    tagreader_client_thread_ = new QThread();
-    tagreader_client_ = SharedPtr<TagReaderClient>(new TagReaderClient(), [](TagReaderClient *tagreader_client) { tagreader_client->deleteLater(); });
-    tagreader_client_->moveToThread(tagreader_client_thread_);
-    tagreader_client_thread_->start();
+    tagger_client_thread_ = new QThread();
+    tagger_client_ = SharedPtr<TaggerClient>(new TaggerClient(), [](TaggerClient *tagger_client) { tagger_client->deleteLater(); });
+    tagger_client_->moveToThread(tagger_client_thread_);
+    tagger_client_thread_->start();
 
     task_manager_ = make_shared<TaskManager>();
     database_ = make_shared<MemoryDatabase>(nullptr);
@@ -113,15 +113,15 @@ class CollectionWatcherTest : public ::testing::Test {
   void TearDown() override {
     backend_.reset();
     database_.reset();
-    tagreader_client_.reset();
-    tagreader_client_thread_->exit();
-    tagreader_client_thread_->wait(5000);
-    delete tagreader_client_thread_;
+    tagger_client_.reset();
+    tagger_client_thread_->exit();
+    tagger_client_thread_->wait(5000);
+    delete tagger_client_thread_;
   }
 
   // Scans the directory like a newly added collection directory, and returns the songs found.
   SongList ScanDirectory(const QString &path) {
-    CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+    CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
     QSignalSpy spy(&watcher, &CollectionWatcher::NewOrUpdatedSongs);
     CollectionDirectory dir;
     dir.id = 1;
@@ -145,7 +145,7 @@ class CollectionWatcherTest : public ::testing::Test {
   };
   // With subdirectories, only those are scanned, in that order, in one transaction, like the incremental scan on startup, their mtime is not set, so they are always scanned.
   ScanResult ScanDirectoryToCollection(const QString &path, const bool song_tracking = false, const QStringList &subdirectories = QStringList()) {
-    CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+    CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
     if (song_tracking) {
       // The settings are in a temporary directory for the tests, the setting is removed again after the scan.
       Settings s;
@@ -302,8 +302,8 @@ class CollectionWatcherTest : public ::testing::Test {
     QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser);
   }
 
-  QThread *tagreader_client_thread_ = nullptr;
-  SharedPtr<TagReaderClient> tagreader_client_;
+  QThread *tagger_client_thread_ = nullptr;
+  SharedPtr<TaggerClient> tagger_client_;
   SharedPtr<TaskManager> task_manager_;
   SharedPtr<Database> database_;
   SharedPtr<CollectionBackend> backend_;
@@ -1471,7 +1471,7 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowFindsNewDirectory) {
   const ScopedCollectionSetting monitor_disabled(CollectionSettings::kMonitor, false);
 
   backend_->AddDirectory(temp_dir.path());
-  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   watcher.ReloadSettingsAsync();
   QCoreApplication::processEvents();
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
@@ -1642,7 +1642,7 @@ TEST_F(CollectionWatcherTest, LinkReplacedByLinkToParentDirectoryRemovesSavedSub
 
   // Only the changed directory is scanned, not the saved subdirectories.
   const ScopedCollectionSetting startup_scan_disabled(CollectionSettings::kStartupScan, false);
-  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   watcher.ReloadSettingsAsync();
   QCoreApplication::processEvents();
   QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
@@ -1696,7 +1696,7 @@ TEST_F(CollectionWatcherTest, RemovedSubdirectoryInLinkToParentDirectoryKeepsWat
   }
   backend_->AddOrUpdateSubdirs(subdirs);
 
-  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDeleted, &*backend_, &CollectionBackend::DeleteSubdirs);
@@ -1750,7 +1750,7 @@ TEST_F(CollectionWatcherTest, OverflowWithSubdirectoryInLinkToParentDirectoryKee
 
   // Without the scan at startup, the subdirectory in the link is still there when the watches are added again after the overflow, and it's removed by the scan for the overflow.
   const ScopedCollectionSetting startup_scan_disabled(CollectionSettings::kStartupScan, false);
-  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   watcher.ReloadSettingsAsync();
   QCoreApplication::processEvents();
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
@@ -1835,7 +1835,7 @@ TEST_F(CollectionWatcherTest, ChangedLinkToParentDirectoryRemovesSavedSubdirecto
 
   // Only the changed directory is scanned, not the saved subdirectories.
   const ScopedCollectionSetting startup_scan_disabled(CollectionSettings::kStartupScan, false);
-  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   watcher.ReloadSettingsAsync();
   QCoreApplication::processEvents();
   QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
@@ -1874,7 +1874,7 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowFindsChangedFile) {
   const ScopedCollectionSetting monitor_disabled(CollectionSettings::kMonitor, false);
 
   backend_->AddDirectory(temp_dir.path());
-  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   watcher.ReloadSettingsAsync();
   QCoreApplication::processEvents();
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
@@ -1925,7 +1925,7 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowScanStoppedIsDoneAgain) {
   const ScopedCollectionSetting monitor_disabled(CollectionSettings::kMonitor, false);
 
   backend_->AddDirectory(temp_dir.path());
-  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   watcher.ReloadSettingsAsync();
   QCoreApplication::processEvents();
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
@@ -1978,7 +1978,7 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowWatchesRecreatedDirectory
   ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, temp_dir.filePath(u"Album/01.mp3"_s)));
 
   backend_->AddDirectory(temp_dir.path());
-  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
   QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
@@ -2040,7 +2040,7 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowWithManyDirectoriesDoesNo
   }
 
   backend_->AddDirectory(temp_dir.path());
-  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
   CollectionDirectory dir;
   dir.id = 1;
@@ -2076,7 +2076,7 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowScanWaitsForPausedRescan)
   const ScopedCollectionSetting monitor_disabled(CollectionSettings::kMonitor, false);
 
   backend_->AddDirectory(temp_dir.path());
-  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   watcher.ReloadSettingsAsync();
   QCoreApplication::processEvents();
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
@@ -2122,7 +2122,7 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowScanUpdatesLastSeen) {
   const ScopedCollectionSetting monitor_disabled(CollectionSettings::kMonitor, false);
 
   backend_->AddDirectory(temp_dir.path());
-  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   watcher.ReloadSettingsAsync();
   QCoreApplication::processEvents();
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
@@ -2175,7 +2175,7 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowUpdatesLastSeenBeforeResc
   }
 
   backend_->AddDirectory(temp_dir.path());
-  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
   QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
@@ -2240,7 +2240,7 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowWatchesDirectoryCreatedAg
   }
 
   backend_->AddDirectory(temp_dir.path());
-  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
   QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
@@ -2315,7 +2315,7 @@ TEST_F(CollectionWatcherTest, StartupScanDoesNotExpireSongsLastSeenLongAgo) {
 
   // The incremental scan on startup, with the default expiry of unavailable songs.
   const qint64 scan_time = QDateTime::currentSecsSinceEpoch();
-  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
   QObject::connect(&watcher, &CollectionWatcher::SongsMTimeUpdated, &*backend_, &CollectionBackend::UpdateMTimesOnly);
   QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
@@ -2365,7 +2365,7 @@ TEST_F(CollectionWatcherTest, ScanKeepsPlayCountChangedDuringScan) {
   const CollectionSubdirectoryList subdirs = backend_->SubdirsInDirectory(1);
   ASSERT_FALSE(subdirs.isEmpty());
 
-  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   // The song is played after the scan read it, before the scan updates it.
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, [this, song_id]() { backend_->IncrementPlayCount(song_id); });
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
@@ -2402,7 +2402,7 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowScanUpdatesLastSeenAndExp
   const ScopedCollectionSetting expire_unavailable_songs(CollectionSettings::kExpireUnavailableSongs, 1);
 
   backend_->AddDirectory(temp_dir.path());
-  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagreader_client_, backend_);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   watcher.ReloadSettingsAsync();
   QCoreApplication::processEvents();
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);

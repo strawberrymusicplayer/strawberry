@@ -55,7 +55,7 @@
 #include "playlist/playlistitem.h"
 #include "playlist/playlistmanager.h"
 #include "playlist/playlistsequence.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "mock_settingsprovider.h"
 
 using std::make_shared;
@@ -124,17 +124,17 @@ class TestEngine : public EngineBase {
 class PlayerTest : public ::testing::Test {
  protected:
   PlayerTest()
-      : tagreader_client_(new TagReaderClient()),
-        tagreader_client_thread_(new QThread()),
+      : tagger_client_(new TaggerClient()),
+        tagger_client_thread_(new QThread()),
         sequence_(nullptr, new DummySettingsProvider) {
-    tagreader_client_->moveToThread(tagreader_client_thread_);
-    tagreader_client_thread_->start();
+    tagger_client_->moveToThread(tagger_client_thread_);
+    tagger_client_thread_->start();
   }
 
   ~PlayerTest() override {
-    tagreader_client_thread_->exit();
-    tagreader_client_thread_->wait(5000);
-    delete tagreader_client_thread_;
+    tagger_client_thread_->exit();
+    tagger_client_thread_->wait(5000);
+    delete tagger_client_thread_;
   }
 
   void SetUp() override {
@@ -148,10 +148,10 @@ class PlayerTest : public ::testing::Test {
     database_ = make_shared<Database>(nullptr, nullptr, temp_dir_.filePath(u"strawberry.db"_s));
     collection_backend_ = make_shared<CollectionBackend>();
     collection_backend_->Init(database_, task_manager_, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
-    playlist_backend_ = make_shared<PlaylistBackend>(database_, tagreader_client_, collection_backend_);
-    current_albumcover_loader_ = make_shared<CurrentAlbumCoverLoader>(make_shared<AlbumCoverLoader>(tagreader_client_));
+    playlist_backend_ = make_shared<PlaylistBackend>(database_, tagger_client_, collection_backend_);
+    current_albumcover_loader_ = make_shared<CurrentAlbumCoverLoader>(make_shared<AlbumCoverLoader>(tagger_client_));
 
-    playlist_manager_ = make_shared<PlaylistManager>(task_manager_, tagreader_client_, url_handlers_, playlist_backend_, collection_backend_, current_albumcover_loader_);
+    playlist_manager_ = make_shared<PlaylistManager>(task_manager_, tagger_client_, url_handlers_, playlist_backend_, collection_backend_, current_albumcover_loader_);
     playlist_manager_->Init(&sequence_, &playlist_container_);
     player_ = make_shared<Player>(task_manager_, url_handlers_, playlist_manager_);
 
@@ -258,8 +258,8 @@ class PlayerTest : public ::testing::Test {
 
   QTemporaryDir temp_dir_;
   TestUrlHandler url_handler_;
-  SharedPtr<TagReaderClient> tagreader_client_;
-  QThread *tagreader_client_thread_;
+  SharedPtr<TaggerClient> tagger_client_;
+  QThread *tagger_client_thread_;
   PlaylistSequence sequence_;
   PlaylistContainer playlist_container_;
   SharedPtr<TaskManager> task_manager_;

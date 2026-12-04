@@ -202,12 +202,12 @@ DeviceView::DeviceView(QWidget *parent)
 DeviceView::~DeviceView() = default;
 
 void DeviceView::Init(const SharedPtr<TaskManager> task_manager,
-                      const SharedPtr<TagReaderClient> tagreader_client,
+                      const SharedPtr<TaggerClient> tagger_client,
                       const SharedPtr<DeviceManager> device_manager,
                       CollectionDirectoryModel *collection_directory_model) {
 
   task_manager_ = task_manager;
-  tagreader_client_ = tagreader_client;
+  tagger_client_ = tagger_client;
   device_manager_ = device_manager;
 
   QObject::connect(&*device_manager_, &DeviceManager::DeviceConnected, this, &DeviceView::DeviceConnected);
@@ -227,7 +227,7 @@ void DeviceView::Init(const SharedPtr<TaskManager> task_manager,
 
   properties_dialog_->Init(device_manager_);
 
-  organize_dialog_ = make_unique<OrganizeDialog>(task_manager, tagreader_client, nullptr, this);
+  organize_dialog_ = make_unique<OrganizeDialog>(task_manager, tagger_client, nullptr, this);
   organize_dialog_->SetCollectionDirectoryModel(collection_directory_model);
   organize_dialog_->SetDestinationModel(collection_directory_model);
 

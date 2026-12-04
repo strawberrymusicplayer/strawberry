@@ -122,14 +122,14 @@ PlaylistListContainer::PlaylistListContainer(QWidget *parent)
 PlaylistListContainer::~PlaylistListContainer() { delete ui_; }
 
 void PlaylistListContainer::Init(const SharedPtr<TaskManager> task_manager,
-                                 const SharedPtr<TagReaderClient> tagreader_client,
+                                 const SharedPtr<TaggerClient> tagger_client,
                                  const SharedPtr<PlaylistManager> playlist_manager,
                                  const SharedPtr<PlaylistBackend> playlist_backend,
                                  const SharedPtr<DeviceManager> device_manager,
                                  CollectionDirectoryModel *collection_directory_model) {
 
   task_manager_ = task_manager;
-  tagreader_client_ = tagreader_client;
+  tagger_client_ = tagger_client;
   playlist_manager_ = playlist_manager;
   playlist_backend_ = playlist_backend;
   device_manager_ = device_manager;
@@ -414,7 +414,7 @@ void PlaylistListContainer::CopyToDevice() {
 
     // Reuse the organize dialog, but set the detail about the playlist name
     if (!organize_dialog_) {
-      organize_dialog_ = make_unique<OrganizeDialog>(task_manager_, tagreader_client_, nullptr, this);
+      organize_dialog_ = make_unique<OrganizeDialog>(task_manager_, tagger_client_, nullptr, this);
       organize_dialog_->SetCollectionDirectoryModel(collection_directory_model_);
     }
     organize_dialog_->SetDestinationModel(device_manager_->connected_devices_model(), true);

@@ -49,7 +49,7 @@
 #include "core/song.h"
 #include "core/songloader.h"
 #include "core/urlhandlers.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
 
@@ -132,17 +132,17 @@ TEST(SongLoaderTest, PlainM3UWithCueWordsIsLoaded) {
   collection_backend->Init(database, nullptr, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
 
   // The songs get their URL when the files are read.
-  SharedPtr<TagReaderClient> tagreader_client = make_shared<TagReaderClient>();
-  QThread tagreader_client_thread;
-  tagreader_client->moveToThread(&tagreader_client_thread);
-  tagreader_client_thread.start();
+  SharedPtr<TaggerClient> tagger_client = make_shared<TaggerClient>();
+  QThread tagger_client_thread;
+  tagger_client->moveToThread(&tagger_client_thread);
+  tagger_client_thread.start();
 
-  SongLoader loader(make_shared<UrlHandlers>(), collection_backend, tagreader_client);
+  SongLoader loader(make_shared<UrlHandlers>(), collection_backend, tagger_client);
   const SongLoader::Result result = loader.Load(QUrl::fromLocalFile(filename));
   const SongLoader::Result blocking_result = result == SongLoader::Result::BlockingLoadRequired ? loader.LoadFilenamesBlocking() : result;
   // Stop the thread before the assertions, which return from the test when they fail.
-  tagreader_client_thread.quit();
-  tagreader_client_thread.wait();
+  tagger_client_thread.quit();
+  tagger_client_thread.wait();
   ASSERT_EQ(SongLoader::Result::BlockingLoadRequired, result);
   EXPECT_EQ(SongLoader::Result::Success, blocking_result);
   EXPECT_TRUE(loader.errors().isEmpty()) << loader.errors().join(u'\n').toStdString();
@@ -154,15 +154,15 @@ TEST(SongLoaderTest, PlainM3UWithCueWordsIsLoaded) {
 
 }
 
-// Loads the URL with a tagreader client, like SongLoaderInserter does, and returns the songs.
-SongList LoadWithTagReader(const SharedPtr<CollectionBackend> &collection_backend, const QUrl &url) {
+// Loads the URL with a tagger client, like SongLoaderInserter does, and returns the songs.
+SongList LoadWithTagger(const SharedPtr<CollectionBackend> &collection_backend, const QUrl &url) {
 
-  SharedPtr<TagReaderClient> tagreader_client = make_shared<TagReaderClient>();
-  QThread tagreader_client_thread;
-  tagreader_client->moveToThread(&tagreader_client_thread);
-  tagreader_client_thread.start();
+  SharedPtr<TaggerClient> tagger_client = make_shared<TaggerClient>();
+  QThread tagger_client_thread;
+  tagger_client->moveToThread(&tagger_client_thread);
+  tagger_client_thread.start();
 
-  SongLoader loader(make_shared<UrlHandlers>(), collection_backend, tagreader_client);
+  SongLoader loader(make_shared<UrlHandlers>(), collection_backend, tagger_client);
   SongLoader::Result result = loader.Load(url);
   if (result == SongLoader::Result::BlockingLoadRequired) {
     result = loader.LoadFilenamesBlocking();
@@ -170,8 +170,8 @@ SongList LoadWithTagReader(const SharedPtr<CollectionBackend> &collection_backen
   if (result == SongLoader::Result::Success) {
     loader.LoadMetadataBlocking();
   }
-  tagreader_client_thread.quit();
-  tagreader_client_thread.wait();
+  tagger_client_thread.quit();
+  tagger_client_thread.wait();
 
   EXPECT_EQ(SongLoader::Result::Success, result);
   EXPECT_TRUE(loader.errors().isEmpty()) << loader.errors().join(u'\n').toStdString();
@@ -220,7 +220,7 @@ TEST(SongLoaderTest, DirectoryWithCueSheetInCollectionLoadsAllTracks) {
   // In the reverse order, the tracks are loaded in the order of the CUE sheet.
   collection_backend->AddOrUpdateSongs(SongList() << MakeCueSong(filename, cue_filename, 3) << MakeCueSong(filename, cue_filename, 2) << MakeCueSong(filename, cue_filename, 1));
 
-  const SongList songs = LoadWithTagReader(collection_backend, QUrl::fromLocalFile(temp_dir.path()));
+  const SongList songs = LoadWithTagger(collection_backend, QUrl::fromLocalFile(temp_dir.path()));
 
   // The tracks are in the place of the file, before the other file.
   ASSERT_EQ(4, songs.count());
@@ -255,7 +255,7 @@ TEST(SongLoaderTest, FileWithCueSheetInCollectionLoadsAllTracks) {
   collection_backend->AddDirectory(temp_dir.path());
   collection_backend->AddOrUpdateSongs(SongList() << MakeCueSong(filename, cue_filename, 2) << MakeCueSong(filename, cue_filename, 1));
 
-  const SongList songs = LoadWithTagReader(collection_backend, QUrl::fromLocalFile(filename));
+  const SongList songs = LoadWithTagger(collection_backend, QUrl::fromLocalFile(filename));
 
   ASSERT_EQ(2, songs.count());
   EXPECT_EQ(u"Title 1"_s, songs.at(0).title());

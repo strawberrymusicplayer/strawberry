@@ -38,13 +38,13 @@
 
 class QIODevice;
 class CollectionBackendInterface;
-class TagReaderClient;
+class TaggerClient;
 
 class ParserBase : public QObject {
   Q_OBJECT
 
  public:
-  explicit ParserBase(const SharedPtr<TagReaderClient> tagreader_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent = nullptr);
+  explicit ParserBase(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent = nullptr);
 
   class LoadResult {
    public:
@@ -87,7 +87,7 @@ class ParserBase : public QObject {
   static QString URLOrFilename(const QUrl &url, const QDir &dir, const PlaylistSettings::PathType path_type);
 
  private:
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
   const SharedPtr<CollectionBackendInterface> collection_backend_;
 };
 

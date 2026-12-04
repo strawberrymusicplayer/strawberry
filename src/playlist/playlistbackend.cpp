@@ -47,7 +47,7 @@
 #include "core/sqlquery.h"
 #include "core/sqlrow.h"
 #include "collection/collectionbackend.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "playlistitem.h"
 #include "playlistitemsavedata.h"
 #include "playlistbackend.h"
@@ -62,12 +62,12 @@ constexpr int kSongTableJoins = 2;
 }
 
 PlaylistBackend::PlaylistBackend(const SharedPtr<Database> database,
-                                 const SharedPtr<TagReaderClient> tagreader_client,
+                                 const SharedPtr<TaggerClient> tagger_client,
                                  const SharedPtr<CollectionBackend> collection_backend,
                                  QObject *parent)
     : QObject(parent),
       database_(database),
-      tagreader_client_(tagreader_client),
+      tagger_client_(tagger_client),
       collection_backend_(collection_backend),
       original_thread_(nullptr) {
 
@@ -301,7 +301,7 @@ Song PlaylistBackend::ReloadPlaylistItem(PlaylistItemPtr item) const {
   if (!original_song.url().isLocalFile()) return Song();
 
   Song result = original_song;
-  const TagReaderResult tag_result = tagreader_client_->ReadFileBlocking(result.url().toLocalFile(), &result);
+  const TaggerResult tag_result = tagger_client_->ReadFileBlocking(result.url().toLocalFile(), &result);
   if (!tag_result.success()) {
     qLog(Error) << "Could not reload file" << result.url() << tag_result.error_string();
     return Song();
@@ -318,7 +318,7 @@ PlaylistItemPtr PlaylistBackend::RestoreCueData(PlaylistItemPtr item, SharedPtr<
   // We need collection to run a CueParser; also, this method applies only to file-type PlaylistItems
   if (item->source() != Song::Source::LocalFile) return item;
 
-  CueParser cue_parser(tagreader_client_, collection_backend_);
+  CueParser cue_parser(tagger_client_, collection_backend_);
 
   const Song song = item->EffectiveMetadata();
   // We're only interested in .cue songs here

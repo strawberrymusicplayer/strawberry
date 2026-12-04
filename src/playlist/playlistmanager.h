@@ -41,7 +41,7 @@
 #include "smartplaylists/playlistgenerator.h"
 
 class TaskManager;
-class TagReaderClient;
+class TaggerClient;
 class UrlHandlers;
 class CollectionBackend;
 class CurrentAlbumCoverLoader;
@@ -55,7 +55,7 @@ class PlaylistManager : public PlaylistManagerInterface {
 
  public:
   explicit PlaylistManager(const SharedPtr<TaskManager> task_manager,
-                           const SharedPtr<TagReaderClient> tagreader_client,
+                           const SharedPtr<TaggerClient> tagger_client,
                            const SharedPtr<UrlHandlers> url_handlers,
                            const SharedPtr<PlaylistBackend> playlist_backend,
                            const SharedPtr<CollectionBackend> collection_backend,
@@ -188,7 +188,7 @@ class PlaylistManager : public PlaylistManagerInterface {
   };
 
   const SharedPtr<TaskManager> task_manager_;
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
   const SharedPtr<UrlHandlers> url_handlers_;
   const SharedPtr<PlaylistBackend> playlist_backend_;
   const SharedPtr<CollectionBackend> collection_backend_;

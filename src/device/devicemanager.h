@@ -53,7 +53,7 @@ class QPersistentModelIndex;
 
 class TaskManager;
 class Database;
-class TagReaderClient;
+class TaggerClient;
 class AlbumCoverLoader;
 class ConnectedDevice;
 class DeviceLister;
@@ -67,7 +67,7 @@ class DeviceManager : public SimpleTreeModel<DeviceInfo> {
  public:
   explicit DeviceManager(const SharedPtr<TaskManager> task_manager,
                          const SharedPtr<Database> database,
-                         const SharedPtr<TagReaderClient> tagreader_client,
+                         const SharedPtr<TaggerClient> tagger_client,
                          const SharedPtr<AlbumCoverLoader> albumcover_loader,
                          QObject *parent = nullptr);
 
@@ -174,7 +174,7 @@ class DeviceManager : public SimpleTreeModel<DeviceInfo> {
  private:
   const SharedPtr<TaskManager> task_manager_;
   const SharedPtr<Database> database_;
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
   const SharedPtr<AlbumCoverLoader> albumcover_loader_;
 
   ScopedPtr<DeviceDatabaseBackend> backend_;

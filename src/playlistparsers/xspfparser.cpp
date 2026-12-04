@@ -56,8 +56,8 @@ bool HasUrlScheme(const QString &location) {
 
 }  // namespace
 
-XSPFParser::XSPFParser(const SharedPtr<TagReaderClient> tagreader_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
-    : XMLParser(tagreader_client, collection_backend, parent) {}
+XSPFParser::XSPFParser(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
+    : XMLParser(tagger_client, collection_backend, parent) {}
 
 ParserBase::LoadResult XSPFParser::Load(QIODevice *device, const QString &playlist_path, const QDir &dir, const bool collection_lookup) const {
 

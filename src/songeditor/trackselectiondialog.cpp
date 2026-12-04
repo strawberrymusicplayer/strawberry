@@ -51,15 +51,15 @@
 
 #include "core/iconloader.h"
 #include "core/logging.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "widgets/busyindicator.h"
 #include "trackselectiondialog.h"
 #include "ui_trackselectiondialog.h"
 
-TrackSelectionDialog::TrackSelectionDialog(const SharedPtr<TagReaderClient> tagreader_client, QWidget *parent)
+TrackSelectionDialog::TrackSelectionDialog(const SharedPtr<TaggerClient> tagger_client, QWidget *parent)
     : QDialog(parent),
       ui_(new Ui_TrackSelectionDialog),
-      tagreader_client_(tagreader_client),
+      tagger_client_(tagger_client),
       save_on_close_(false),
       saving_(false) {
 
@@ -311,7 +311,7 @@ void TrackSelectionDialog::SaveData(const QList<Data> &_data) const {
     copy.set_year(new_metadata.year());
     copy.set_musicbrainz_recording_id(new_metadata.musicbrainz_recording_id());
 
-    const TagReaderResult result = tagreader_client_->WriteFileBlocking(copy.url().toLocalFile(), copy, TagReaderClient::SaveOption::Tags, SaveTagCoverData());
+    const TaggerResult result = tagger_client_->WriteFileBlocking(copy.url().toLocalFile(), copy, TaggerClient::SaveOption::Tags, SaveTagCoverData());
     if (!result.success()) {
       qLog(Error) << "Failed to write new auto-tags to" << copy.url().toLocalFile() << result.error_string();
     }

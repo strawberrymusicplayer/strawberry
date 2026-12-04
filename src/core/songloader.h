@@ -45,7 +45,7 @@
 
 class QTimer;
 class UrlHandlers;
-class TagReaderClient;
+class TaggerClient;
 class CollectionBackendInterface;
 class PlaylistParser;
 class ParserBase;
@@ -61,7 +61,7 @@ class SongLoader : public QObject {
  public:
   explicit SongLoader(const SharedPtr<UrlHandlers> url_handlers,
                       const SharedPtr<CollectionBackendInterface> collection_backend,
-                      const SharedPtr<TagReaderClient> tagreader_client,
+                      const SharedPtr<TaggerClient> tagger_client,
                       QObject *parent = nullptr);
 
   ~SongLoader() override;
@@ -156,7 +156,7 @@ class SongLoader : public QObject {
 
   const SharedPtr<UrlHandlers> url_handlers_;
   const SharedPtr<CollectionBackendInterface> collection_backend_;
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
   QTimer *timeout_timer_;
   PlaylistParser *playlist_parser_;
   CueParser *cue_parser_;

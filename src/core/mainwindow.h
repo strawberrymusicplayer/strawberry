@@ -54,7 +54,7 @@
 #include "core/platforminterface.h"
 #include "core/song.h"
 #include "core/commandlineoptions.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "osd/osdbase.h"
 #include "playlist/playlist.h"
 #include "playlist/playlistitem.h"

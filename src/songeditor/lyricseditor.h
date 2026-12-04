@@ -30,7 +30,7 @@
 
 class QWidget;
 
-class TagReaderClient;
+class TaggerClient;
 class CollectionBackend;
 class LyricsProviders;
 class Ui_LyricsEditor;
@@ -40,7 +40,7 @@ class LyricsEditor : public SongEditor {
   Q_OBJECT
 
  public:
-  explicit LyricsEditor(const SharedPtr<TagReaderClient> tagreader_client,
+  explicit LyricsEditor(const SharedPtr<TaggerClient> tagger_client,
                         const SharedPtr<CollectionBackend> collection_backend,
                         const SharedPtr<LyricsProviders> lyrics_providers,
                         QWidget *parent = nullptr);

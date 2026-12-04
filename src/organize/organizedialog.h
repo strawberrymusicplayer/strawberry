@@ -61,7 +61,7 @@ class OrganizeDialog : public QDialog {
 
  public:
   explicit OrganizeDialog(const SharedPtr<TaskManager> task_manager,
-                          const SharedPtr<TagReaderClient> tagreader_client,
+                          const SharedPtr<TaggerClient> tagger_client,
                           const SharedPtr<CollectionBackend> collection_backend = nullptr,
                           QWidget *parentwindow = nullptr,
                           QWidget *parent = nullptr);
@@ -125,7 +125,7 @@ class OrganizeDialog : public QDialog {
   Ui_OrganizeDialog *ui_;
 
   const SharedPtr<TaskManager> task_manager_;
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
   const SharedPtr<CollectionBackend> collection_backend_;
 
   OrganizeFormat format_;

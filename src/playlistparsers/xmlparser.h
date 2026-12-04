@@ -31,14 +31,14 @@
 #include "includes/shared_ptr.h"
 #include "parserbase.h"
 
-class TagReaderClient;
+class TaggerClient;
 class CollectionBackendInterface;
 
 class XMLParser : public ParserBase {
   Q_OBJECT
 
  protected:
-  explicit XMLParser(const SharedPtr<TagReaderClient> tagreader_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent);
+  explicit XMLParser(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent);
 
   class StreamElement {
    public:

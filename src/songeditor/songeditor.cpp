@@ -65,7 +65,7 @@
 #include "core/settings.h"
 #include "utilities/fileutils.h"
 #include "utilities/lrcutils.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "widgets/busyindicator.h"
 #include "widgets/extendededitor.h"
 #include "widgets/lineedit.h"
@@ -91,12 +91,12 @@ constexpr char kLyricsSearchType[] = "lyrics_search_type";
 
 const char SongEditor::kTagsDifferentHintText[] = QT_TR_NOOP("(different across multiple songs)");
 
-SongEditor::SongEditor(const SharedPtr<TagReaderClient> tagreader_client,
+SongEditor::SongEditor(const SharedPtr<TaggerClient> tagger_client,
                        const SharedPtr<CollectionBackend> collection_backend,
                        const SharedPtr<LyricsProviders> lyrics_providers,
                        QWidget *parent)
     : QDialog(parent),
-      tagreader_client_(tagreader_client),
+      tagger_client_(tagger_client),
       collection_backend_(collection_backend),
       ignore_edits_(false),
       save_tag_pending_(0),
@@ -572,7 +572,7 @@ QList<SongEditor::Data> SongEditor::LoadData(const SongList &songs) const {
     }
     // Try reloading the tags from file
     Song copy(song);
-    const TagReaderResult result = tagreader_client_->ReadFileBlocking(copy.url().toLocalFile(), &copy);
+    const TaggerResult result = tagger_client_->ReadFileBlocking(copy.url().toLocalFile(), &copy);
     if (result.success() && copy.is_valid()) {
       copy.MergeUserSetData(song, false, false);
       // The tags were read again above, lyrics which are not stored in the tags are only in the song from the collection.
@@ -1310,9 +1310,9 @@ void SongEditor::SaveLyricsData(const int row, const bool lyrics_changed, const 
 void SongEditor::SaveLyricsTags(const int row, const QString &filename, const Song &song, const bool lyrics_changed, const bool synced_lyrics_changed, const bool write_lyrics_tag, const bool write_synced_lyrics_tag, const bool lyrics_tag_written) {
 
   // Only the lyrics tags are written, first the lyrics, then the synchronized lyrics, the song is finished when both are written or one of them failed.
-  TagReaderReplyPtr reply = write_lyrics_tag ? tagreader_client_->SaveSongLyricsAsync(filename, song.lyrics()) : tagreader_client_->SaveSongSyncedLyricsAsync(filename, song.synced_lyrics());
+  TaggerReplyPtr reply = write_lyrics_tag ? tagger_client_->SaveSongLyricsAsync(filename, song.lyrics()) : tagger_client_->SaveSongSyncedLyricsAsync(filename, song.synced_lyrics());
   SharedPtr<QMetaObject::Connection> connection = make_shared<QMetaObject::Connection>();
-  *connection = QObject::connect(&*reply, &TagReaderReply::Finished, this, [this, reply, row, filename, song, lyrics_changed, synced_lyrics_changed, write_lyrics_tag, write_synced_lyrics_tag, lyrics_tag_written, connection]() {
+  *connection = QObject::connect(&*reply, &TaggerReply::Finished, this, [this, reply, row, filename, song, lyrics_changed, synced_lyrics_changed, write_lyrics_tag, write_synced_lyrics_tag, lyrics_tag_written, connection]() {
     QObject::disconnect(*connection);
     if (reply->success() && write_lyrics_tag && write_synced_lyrics_tag) {
       SaveLyricsTags(row, filename, song, lyrics_changed, synced_lyrics_changed, false, true, true);

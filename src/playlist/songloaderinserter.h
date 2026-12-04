@@ -35,7 +35,7 @@
 class TaskManager;
 class UrlHandlers;
 class Player;
-class TagReaderClient;
+class TaggerClient;
 class SongLoader;
 class CollectionBackendInterface;
 class Playlist;
@@ -45,7 +45,7 @@ class SongLoaderInserter : public QObject {
 
  public:
   explicit SongLoaderInserter(const SharedPtr<TaskManager> task_manager,
-                              const SharedPtr<TagReaderClient> tagreader_client,
+                              const SharedPtr<TaggerClient> tagger_client,
                               const SharedPtr<UrlHandlers> url_handlers,
                               const SharedPtr<CollectionBackendInterface> collection_backend,
                               QObject *parent = nullptr);
@@ -73,7 +73,7 @@ class SongLoaderInserter : public QObject {
 
  private:
   const SharedPtr<TaskManager> task_manager_;
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
   const SharedPtr<UrlHandlers> url_handlers_;
   const SharedPtr<CollectionBackendInterface> collection_backend_;
 

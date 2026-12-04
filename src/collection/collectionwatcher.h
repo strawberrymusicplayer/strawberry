@@ -43,7 +43,7 @@ class QThread;
 class QTimer;
 
 class TaskManager;
-class TagReaderClient;
+class TaggerClient;
 class CollectionBackend;
 class FileSystemWatcherInterface;
 class CueParser;
@@ -54,7 +54,7 @@ class CollectionWatcher : public QObject {
  public:
   explicit CollectionWatcher(const Song::Source source,
                              const SharedPtr<TaskManager> task_manager,
-                             const SharedPtr<TagReaderClient> tagreader_client,
+                             const SharedPtr<TaggerClient> tagger_client,
                              const SharedPtr<CollectionBackend> backend,
                              QObject *parent = nullptr);
 
@@ -279,7 +279,7 @@ class CollectionWatcher : public QObject {
   const Song::Source source_;
 
   const SharedPtr<TaskManager> task_manager_;
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
   const SharedPtr<CollectionBackend> backend_;
 
   QString device_name_;

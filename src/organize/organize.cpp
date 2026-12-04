@@ -53,8 +53,8 @@
 #include "utilities/strutils.h"
 #include "utilities/imageutils.h"
 #include "utilities/fileutils.h"
-#include "tagreader/tagreaderclient.h"
-#include "tagreader/savetagcoverdata.h"
+#include "tagger/taggerclient.h"
+#include "tagger/savetagcoverdata.h"
 #include "organize.h"
 #include "transcoder/transcoder.h"
 
@@ -84,7 +84,7 @@ QString AlbumCoverDestinationForFile(const QString &cover_dest, const QString &c
 }  // namespace
 
 Organize::Organize(const SharedPtr<TaskManager> task_manager,
-                   const SharedPtr<TagReaderClient> tagreader_client,
+                   const SharedPtr<TaggerClient> tagger_client,
                    const SharedPtr<MusicStorage> destination,
                    const OrganizeFormat &format,
                    const bool copy,
@@ -99,7 +99,7 @@ Organize::Organize(const SharedPtr<TaskManager> task_manager,
     : QObject(parent),
       thread_(nullptr),
       task_manager_(task_manager),
-      tagreader_client_(tagreader_client),
+      tagger_client_(tagger_client),
       transcoder_(new Transcoder(this)),
       process_files_timer_(new QTimer(this)),
       destination_(destination),
@@ -349,7 +349,7 @@ void Organize::ProcessSomeFiles() {
       }
     }
     else if (destination_->source() == Song::Source::Device) {
-      const TagReaderResult result = tagreader_client_->LoadCoverImageBlocking(task.song_info_.song_.url().toLocalFile(), job.cover_image_);
+      const TaggerResult result = tagger_client_->LoadCoverImageBlocking(task.song_info_.song_.url().toLocalFile(), job.cover_image_);
       if (!result.success()) {
         qLog(Error) << "Could not load embedded art from" << task.song_info_.song_.url() << result.error_string();
       }
@@ -882,12 +882,12 @@ bool Organize::PrepareAlbumCover(Task &task, Song &song, MusicStorage::CopyJob &
   // The file could not be read, which is not the same as a file without an embedded cover, the song can have one although it was not loaded.
   bool embedded_cover_read_failed = false;
   const auto load_embedded_cover = [this, &embedded_cover_data, &embedded_cover_loaded, &embedded_cover_read_failed, has_embedded_cover, &original_filename]() {
-    if (!embedded_cover_loaded && has_embedded_cover && tagreader_client_) {
+    if (!embedded_cover_loaded && has_embedded_cover && tagger_client_) {
       embedded_cover_loaded = true;
-      const TagReaderResult result = tagreader_client_->LoadCoverDataBlocking(original_filename, embedded_cover_data);
+      const TaggerResult result = tagger_client_->LoadCoverDataBlocking(original_filename, embedded_cover_data);
       if (!result.success()) {
         qLog(Error) << "Could not load the embedded album cover from" << original_filename << result.error_string();
-        embedded_cover_read_failed = result.error_code == TagReaderResult::ErrorCode::FileOpenError || result.error_code == TagReaderResult::ErrorCode::FileDoesNotExist;
+        embedded_cover_read_failed = result.error_code == TaggerResult::ErrorCode::FileOpenError || result.error_code == TaggerResult::ErrorCode::FileDoesNotExist;
       }
     }
     return embedded_cover_data;
@@ -1093,7 +1093,7 @@ bool Organize::PrepareAlbumCover(Task &task, Song &song, MusicStorage::CopyJob &
 
   if (!embedded_cover.has_value()) return true;
 
-  if (!tagreader_client_) {
+  if (!tagger_client_) {
     error_text = tr("Could not change the album cover of %1 without a tag reader.").arg(QDir::toNativeSeparators(original_filename));
     return false;
   }
@@ -1122,9 +1122,9 @@ bool Organize::PrepareAlbumCover(Task &task, Song &song, MusicStorage::CopyJob &
     task.albumcover_filename_ = filename;
   }
 
-  const TagReaderResult result = tagreader_client_->SaveCoverBlocking(filename, SaveTagCoverData(embedded_cover.value()));
+  const TaggerResult result = tagger_client_->SaveCoverBlocking(filename, SaveTagCoverData(embedded_cover.value()));
   // When the format doesn't support saving album covers, the song is copied as it is, the album cover options don't prevent copying it.
-  if (result.error_code == TagReaderResult::ErrorCode::Unsupported) {
+  if (result.error_code == TaggerResult::ErrorCode::Unsupported) {
     qLog(Warning) << "Could not change the album cover of" << original_filename << "since saving album covers is not supported for the format";
     // The song keeps the embedded cover it has, which can't be scaled, so with a maximum size the song is only copied when that cover is not larger, otherwise the device would get a cover larger than the maximum size.
     // The maximum size is not used when album covers are not copied, then the embedded cover could not be removed, and the song is copied with it.

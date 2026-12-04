@@ -79,7 +79,7 @@
 #include "utilities/mimeutils.h"
 #include "utilities/screenutils.h"
 #include "widgets/searchfield.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionquery.h"
 #include "albumcovermanager.h"
@@ -111,7 +111,7 @@ constexpr int kThumbnailSize = 120;
 
 AlbumCoverManager::AlbumCoverManager(const SharedPtr<NetworkAccessManager> network,
                                      const SharedPtr<CollectionBackend> collection_backend,
-                                     const SharedPtr<TagReaderClient> tagreader_client,
+                                     const SharedPtr<TaggerClient> tagger_client,
                                      const SharedPtr<AlbumCoverLoader> albumcover_loader,
                                      const SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader,
                                      const SharedPtr<CoverProviders> cover_providers,
@@ -122,7 +122,7 @@ AlbumCoverManager::AlbumCoverManager(const SharedPtr<NetworkAccessManager> netwo
       mainwindow_(mainwindow),
       network_(network),
       collection_backend_(collection_backend),
-      tagreader_client_(tagreader_client),
+      tagger_client_(tagger_client),
       albumcover_loader_(albumcover_loader),
       cover_providers_(cover_providers),
       album_cover_choice_controller_(new AlbumCoverChoiceController(this)),
@@ -133,7 +133,7 @@ AlbumCoverManager::AlbumCoverManager(const SharedPtr<NetworkAccessManager> netwo
       cover_fetcher_(new AlbumCoverFetcher(cover_providers, network, this)),
       cover_searcher_(nullptr),
       cover_export_(nullptr),
-      cover_exporter_(new AlbumCoverExporter(tagreader_client_, this)),
+      cover_exporter_(new AlbumCoverExporter(tagger_client_, this)),
       artist_icon_(IconLoader::Load(u"folder-sound"_s)),
       all_artists_icon_(IconLoader::Load(u"library-music"_s)),
       image_nocover_thumbnail_(ImageUtils::GenerateNoCoverImage(QSize(120, 120), devicePixelRatio())),
@@ -160,7 +160,7 @@ AlbumCoverManager::AlbumCoverManager(const SharedPtr<NetworkAccessManager> netwo
   ui_->action_add_to_playlist->setIcon(IconLoader::Load(u"media-playback-start"_s));
   ui_->action_load->setIcon(IconLoader::Load(u"media-playback-start"_s));
 
-  album_cover_choice_controller_->Init(network, tagreader_client, collection_backend, albumcover_loader, current_albumcover_loader, cover_providers, streaming_services);
+  album_cover_choice_controller_->Init(network, tagger_client, collection_backend, albumcover_loader, current_albumcover_loader, cover_providers, streaming_services);
 
   cover_searcher_ = new AlbumCoverSearcher(icon_nocover_item_, albumcover_loader_, this);
   cover_export_ = new AlbumCoverExport(this);
@@ -822,9 +822,9 @@ void AlbumCoverManager::SaveCoverToFile() {
         break;
       case AlbumCoverLoaderOptions::Type::Embedded:
         if (song.art_embedded()) {
-          const TagReaderResult tagreaderclient_result = tagreader_client_->LoadCoverDataBlocking(song.url().toLocalFile(), result.image_data);
-          if (!tagreaderclient_result.success()) {
-            qLog(Error) << "Could not load embedded art from" << song.url() << tagreaderclient_result.error_string();
+          const TaggerResult taggerclient_result = tagger_client_->LoadCoverDataBlocking(song.url().toLocalFile(), result.image_data);
+          if (!taggerclient_result.success()) {
+            qLog(Error) << "Could not load embedded art from" << song.url() << taggerclient_result.error_string();
           }
         }
         break;
@@ -1236,9 +1236,9 @@ void AlbumCoverManager::SaveEmbeddedCoverToFiles(AlbumItem *album_item, const Sa
   const quint64 id = AddCoverSave(album_item, art_embedded);
   const QList<QUrl> urls = album_item->urls;
   for (const QUrl &url : urls) {
-    TagReaderReplyPtr reply = tagreader_client_->SaveCoverAsync(url.toLocalFile(), save_tag_cover_data);
+    TaggerReplyPtr reply = tagger_client_->SaveCoverAsync(url.toLocalFile(), save_tag_cover_data);
     SharedPtr<QMetaObject::Connection> connection = make_shared<QMetaObject::Connection>();
-    *connection = QObject::connect(&*reply, &TagReaderReply::Finished, this, [this, reply, id, url, connection]() {
+    *connection = QObject::connect(&*reply, &TaggerReply::Finished, this, [this, reply, id, url, connection]() {
       SaveEmbeddedCoverFinished(reply, id, url);
       QObject::disconnect(*connection);
     });
@@ -1246,7 +1246,7 @@ void AlbumCoverManager::SaveEmbeddedCoverToFiles(AlbumItem *album_item, const Sa
 
 }
 
-void AlbumCoverManager::SaveEmbeddedCoverFinished(TagReaderReplyPtr reply, const quint64 id, const QUrl &url) {
+void AlbumCoverManager::SaveEmbeddedCoverFinished(TaggerReplyPtr reply, const quint64 id, const QUrl &url) {
 
   const QHash<quint64, CoverSave>::iterator it = cover_saves_.find(id);
   if (it == cover_saves_.end()) return;

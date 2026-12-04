@@ -41,7 +41,7 @@
 #include "includes/shared_ptr.h"
 #include "playlistparsers/m3uparser.h"
 #include "playlistparsers/parserbase.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -61,23 +61,23 @@ bool WriteFile(const QString &path, const QString &content) {
 class M3UParserTest : public ::testing::Test {
  protected:
   ~M3UParserTest() override {
-    tagreader_client_thread_->exit();
-    tagreader_client_thread_->wait(5000);
-    tagreader_client_->deleteLater();
-    tagreader_client_thread_->deleteLater();
+    tagger_client_thread_->exit();
+    tagger_client_thread_->wait(5000);
+    tagger_client_->deleteLater();
+    tagger_client_thread_->deleteLater();
   }
 
   void SetUp() override {
-    tagreader_client_ = new TagReaderClient();
-    tagreader_client_thread_ = new QThread();
-    tagreader_client_->moveToThread(tagreader_client_thread_);
-    tagreader_client_thread_->start();
+    tagger_client_ = new TaggerClient();
+    tagger_client_thread_ = new QThread();
+    tagger_client_->moveToThread(tagger_client_thread_);
+    tagger_client_thread_->start();
   }
 
-  // Constructs a parser with the test TagReaderClient and no collection backend.
-  // The shared_ptr uses a no-op deleter because tagreader_client_ lifetime is managed by the fixture (deleteLater in the destructor).
+  // Constructs a parser with the test TaggerClient and no collection backend.
+  // The shared_ptr uses a no-op deleter because tagger_client_ lifetime is managed by the fixture (deleteLater in the destructor).
   M3UParser MakeParser() const {
-    return M3UParser(SharedPtr<TagReaderClient>(tagreader_client_, [](TagReaderClient *) {}), nullptr);
+    return M3UParser(SharedPtr<TaggerClient>(tagger_client_, [](TaggerClient *) {}), nullptr);
   }
 
   // Loads a parent playlist file via M3UParser::Load, mirroring the real SongLoader call site.
@@ -87,8 +87,8 @@ class M3UParserTest : public ::testing::Test {
     return parser.Load(&file, playlist_path, QFileInfo(playlist_path).dir(), /*collection_lookup=*/false);
   }
 
-  QThread *tagreader_client_thread_ = nullptr;
-  TagReaderClient *tagreader_client_ = nullptr;
+  QThread *tagger_client_thread_ = nullptr;
+  TaggerClient *tagger_client_ = nullptr;
 };
 
 // M3UParser returns all resolved audio tracks from every referenced child playlist.

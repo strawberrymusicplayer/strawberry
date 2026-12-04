@@ -36,7 +36,7 @@
 #include "includes/shared_ptr.h"
 #include "playlistparsers/plsparser.h"
 #include "playlistparsers/parserbase.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -54,23 +54,23 @@ bool WriteFile(const QString &path, const QByteArray &data) {
 class PLSParserTest : public ::testing::Test {
  protected:
   ~PLSParserTest() override {
-    tagreader_client_thread_->exit();
-    tagreader_client_thread_->wait(5000);
-    tagreader_client_->deleteLater();
-    tagreader_client_thread_->deleteLater();
+    tagger_client_thread_->exit();
+    tagger_client_thread_->wait(5000);
+    tagger_client_->deleteLater();
+    tagger_client_thread_->deleteLater();
   }
 
   void SetUp() override {
-    tagreader_client_ = new TagReaderClient();
-    tagreader_client_thread_ = new QThread();
-    tagreader_client_->moveToThread(tagreader_client_thread_);
-    tagreader_client_thread_->start();
+    tagger_client_ = new TaggerClient();
+    tagger_client_thread_ = new QThread();
+    tagger_client_->moveToThread(tagger_client_thread_);
+    tagger_client_thread_->start();
   }
 
-  // Constructs a parser with the test TagReaderClient and no collection backend.
-  // The shared_ptr uses a no-op deleter because tagreader_client_ lifetime is managed by the fixture (deleteLater in the destructor).
+  // Constructs a parser with the test TaggerClient and no collection backend.
+  // The shared_ptr uses a no-op deleter because tagger_client_ lifetime is managed by the fixture (deleteLater in the destructor).
   PLSParser MakeParser() const {
-    return PLSParser(SharedPtr<TagReaderClient>(tagreader_client_, [](TagReaderClient *tagreader_client) { Q_UNUSED(tagreader_client) }), nullptr);
+    return PLSParser(SharedPtr<TaggerClient>(tagger_client_, [](TaggerClient *tagger_client) { Q_UNUSED(tagger_client) }), nullptr);
   }
 
   // Loads a playlist file via PLSParser::Load, mirroring the real SongLoader call site.
@@ -80,8 +80,8 @@ class PLSParserTest : public ::testing::Test {
     return parser.Load(&file, playlist_path, QFileInfo(playlist_path).dir(), /*collection_lookup=*/false);
   }
 
-  QThread *tagreader_client_thread_ = nullptr;
-  TagReaderClient *tagreader_client_ = nullptr;
+  QThread *tagger_client_thread_ = nullptr;
+  TaggerClient *tagger_client_ = nullptr;
 };
 
 // PLSParser loads the entries in order with their titles and lengths.

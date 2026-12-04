@@ -368,7 +368,7 @@ MainWindow::MainWindow(Application *app,
       queue_view_(new QueueView(this)),
       settings_dialog_(std::bind(&MainWindow::CreateSettingsDialog, this)),
       cover_manager_([this, app]() {
-        AlbumCoverManager *cover_manager = new AlbumCoverManager(app->network(), app->collection_backend(), app->tagreader_client(), app->albumcover_loader(), app->current_albumcover_loader(), app->cover_providers(), app->streaming_services(), this);
+        AlbumCoverManager *cover_manager = new AlbumCoverManager(app->network(), app->collection_backend(), app->tagger_client(), app->albumcover_loader(), app->current_albumcover_loader(), app->cover_providers(), app->streaming_services(), this);
         cover_manager->Init();
 
         // Cover manager connections
@@ -378,7 +378,7 @@ MainWindow::MainWindow(Application *app,
       }),
       equalizer_(new Equalizer),
       organize_dialog_([this, app]() {
-        OrganizeDialog *dialog = new OrganizeDialog(app->task_manager(), app->tagreader_client(), app->collection_backend(), this);
+        OrganizeDialog *dialog = new OrganizeDialog(app->task_manager(), app->tagger_client(), app->collection_backend(), this);
         dialog->SetCollectionDirectoryModel(app->collection()->model()->directory_model());
         dialog->SetDestinationModel(app->collection()->model()->directory_model());
         return dialog;
@@ -466,7 +466,7 @@ MainWindow::MainWindow(Application *app,
 
   QObject::connect(&*app->database(), &Database::Error, this, &MainWindow::ShowErrorDialog);
 
-  album_cover_choice_controller_->Init(app->network(), app->tagreader_client(), app->collection()->backend(), app->albumcover_loader(), app->current_albumcover_loader(), app->cover_providers(), app->streaming_services());
+  album_cover_choice_controller_->Init(app->network(), app->tagger_client(), app->collection()->backend(), app->albumcover_loader(), app->current_albumcover_loader(), app->cover_providers(), app->streaming_services());
 
   ui_->multi_loading_indicator->SetTaskManager(app_->task_manager());
   context_view_->Init(collection_view_->view(), album_cover_choice_controller_, app_->player(), app_->lyrics_providers());
@@ -524,9 +524,9 @@ MainWindow::MainWindow(Application *app,
                               app_->current_albumcover_loader());
 
   collection_view_->view()->setModel(app_->collection()->model()->filter());
-  collection_view_->view()->Init(app->task_manager(), app->tagreader_client(), app->network(), app->albumcover_loader(), app->current_albumcover_loader(), app->cover_providers(), app->lyrics_providers(), app->collection(), app->device_manager(), app->streaming_services());
-  device_view_->view()->Init(app->task_manager(), app->tagreader_client(), app->device_manager(), app->collection_model()->directory_model());
-  playlist_list_->Init(app_->task_manager(), app->tagreader_client(), app_->playlist_manager(), app_->playlist_backend(), app_->device_manager(), app->collection_model()->directory_model());
+  collection_view_->view()->Init(app->task_manager(), app->tagger_client(), app->network(), app->albumcover_loader(), app->current_albumcover_loader(), app->cover_providers(), app->lyrics_providers(), app->collection(), app->device_manager(), app->streaming_services());
+  device_view_->view()->Init(app->task_manager(), app->tagger_client(), app->device_manager(), app->collection_model()->directory_model());
+  playlist_list_->Init(app_->task_manager(), app->tagger_client(), app_->playlist_manager(), app_->playlist_backend(), app_->device_manager(), app->collection_model()->directory_model());
 
   organize_dialog_->SetDestinationModel(app_->collection()->model()->directory_model());
 
@@ -2696,7 +2696,7 @@ void MainWindow::AddFile() {
   s.beginGroup(MainWindowSettings::kSettingsGroup);
   QString directory = s.value(MainWindowSettings::kAddMediaPath, QDir::currentPath()).toString();
 
-  PlaylistParser parser(app_->tagreader_client(), app_->collection_backend());
+  PlaylistParser parser(app_->tagger_client(), app_->collection_backend());
 
   // Show dialog
   const QStringList filenames = QFileDialog::getOpenFileNames(this, tr("Add file"), directory, QStringLiteral("%1 (%2);;%3;;%4").arg(tr("Music"), QLatin1String(kFileFilter), parser.filters(PlaylistParser::Type::Load), tr(kAllFilesFilterSpec)));
@@ -3360,7 +3360,7 @@ void MainWindow::OpenSettingsDialogAtPage(const SettingsDialog::Page page) {
 
 TagEditor *MainWindow::CreateTagEditor() {
 
-  TagEditor *tag_editor = new TagEditor(app_->network(), app_->tagreader_client(), app_->collection_backend(), app_->albumcover_loader(), app_->current_albumcover_loader(), app_->cover_providers(), app_->lyrics_providers(), app_->streaming_services());
+  TagEditor *tag_editor = new TagEditor(app_->network(), app_->tagger_client(), app_->collection_backend(), app_->albumcover_loader(), app_->current_albumcover_loader(), app_->cover_providers(), app_->lyrics_providers(), app_->streaming_services());
   QObject::connect(tag_editor, &TagEditor::accepted, this, &MainWindow::TagEditorAccepted);
   QObject::connect(tag_editor, &TagEditor::Error, this, &MainWindow::ShowErrorDialog);
   // The songs set while the dialog was loading or saving were set now, they are from the playlist they were set from.
@@ -3374,7 +3374,7 @@ TagEditor *MainWindow::CreateTagEditor() {
 
 LyricsEditor *MainWindow::CreateLyricsEditor() {
 
-  LyricsEditor *lyrics_editor = new LyricsEditor(app_->tagreader_client(), app_->collection_backend(), app_->lyrics_providers());
+  LyricsEditor *lyrics_editor = new LyricsEditor(app_->tagger_client(), app_->collection_backend(), app_->lyrics_providers());
   QObject::connect(lyrics_editor, &LyricsEditor::accepted, this, &MainWindow::LyricsEditorAccepted);
   QObject::connect(lyrics_editor, &LyricsEditor::Error, this, &MainWindow::ShowErrorDialog);
   // The songs set while the lyrics editor was loading or saving were set now, they are from the playlist they were set from.
@@ -3496,7 +3496,7 @@ void MainWindow::AutoCompleteTags() {
   // Create the tag fetching stuff if it hasn't been already
   if (!tag_fetcher_) {
     tag_fetcher_ = make_unique<TagFetcher>(app_->network());
-    track_selection_dialog_ = make_unique<TrackSelectionDialog>(app_->tagreader_client());
+    track_selection_dialog_ = make_unique<TrackSelectionDialog>(app_->tagger_client());
     track_selection_dialog_->set_save_on_close(true);
 
     QObject::connect(&*tag_fetcher_, &TagFetcher::ResultAvailable, &*track_selection_dialog_, &TrackSelectionDialog::FetchTagFinished, Qt::QueuedConnection);

@@ -54,8 +54,8 @@
 #include "includes/shared_ptr.h"
 #include "core/song.h"
 #include "utilities/imageutils.h"
-#include "tagreader/tagreaderclient.h"
-#include "tagreader/savetagcoverdata.h"
+#include "tagger/taggerclient.h"
+#include "tagger/savetagcoverdata.h"
 #include "lyrics/lyricsprovider.h"
 #include "lyrics/lyricsproviders.h"
 #include "lyrics/lyricssearchrequest.h"
@@ -106,10 +106,10 @@ class FakeLyricsProvider : public LyricsProvider {
 class SongEditorTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    tagreader_client_ = SharedPtr<TagReaderClient>(new TagReaderClient(), [](TagReaderClient *tagreader_client) { tagreader_client->deleteLater(); });
-    tagreader_client_thread_ = new QThread();
-    tagreader_client_->moveToThread(tagreader_client_thread_);
-    tagreader_client_thread_->start();
+    tagger_client_ = SharedPtr<TaggerClient>(new TaggerClient(), [](TaggerClient *tagger_client) { tagger_client->deleteLater(); });
+    tagger_client_thread_ = new QThread();
+    tagger_client_->moveToThread(tagger_client_thread_);
+    tagger_client_thread_->start();
     lyrics_providers_ = make_shared<LyricsProviders>();
     task_manager_ = make_shared<TaskManager>();
     database_ = make_shared<MemoryDatabase>(nullptr);
@@ -118,9 +118,9 @@ class SongEditorTest : public ::testing::Test {
   }
 
   void TearDown() override {
-    tagreader_client_thread_->exit();
-    tagreader_client_thread_->wait(5000);
-    delete tagreader_client_thread_;
+    tagger_client_thread_->exit();
+    tagger_client_thread_->wait(5000);
+    delete tagger_client_thread_;
   }
 
   // Copies the test MP3 file to the directory, and reads it.
@@ -129,7 +129,7 @@ class SongEditorTest : public ::testing::Test {
     if (!QFile::copy(u":/audio/strawberry.mp3"_s, filename)) return Song();
     QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser);
     Song song(Song::Source::LocalFile);
-    if (!tagreader_client_->ReadFileBlocking(filename, &song).success()) return Song();
+    if (!tagger_client_->ReadFileBlocking(filename, &song).success()) return Song();
     return song;
   }
 
@@ -163,8 +163,8 @@ class SongEditorTest : public ::testing::Test {
     return true;
   }
 
-  QThread *tagreader_client_thread_ = nullptr;
-  SharedPtr<TagReaderClient> tagreader_client_;
+  QThread *tagger_client_thread_ = nullptr;
+  SharedPtr<TaggerClient> tagger_client_;
   SharedPtr<LyricsProviders> lyrics_providers_;
   SharedPtr<TaskManager> task_manager_;
   SharedPtr<Database> database_;
@@ -181,12 +181,12 @@ TEST_F(SongEditorTest, SavesOnlyLyricsToTags) {
   ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
 
   Song song(Song::Source::LocalFile);
-  ASSERT_TRUE(tagreader_client_->ReadFileBlocking(filename, &song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, &song).success());
   ASSERT_TRUE(song.IsEditable());
   const QString title = song.title();
   const QString artist = song.artist();
 
-  LyricsEditor editor(tagreader_client_, collection_backend_, lyrics_providers_);
+  LyricsEditor editor(tagger_client_, collection_backend_, lyrics_providers_);
 
   // The lyrics and synchronized lyrics tabs.
   QTabWidget *tab_widget = editor.findChild<QTabWidget*>(u"tab_widget"_s);
@@ -209,7 +209,7 @@ TEST_F(SongEditorTest, SavesOnlyLyricsToTags) {
   EXPECT_EQ(0, spy_error.count());
 
   Song saved_song(Song::Source::LocalFile);
-  ASSERT_TRUE(tagreader_client_->ReadFileBlocking(filename, &saved_song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, &saved_song).success());
   EXPECT_EQ(u"New lyrics"_s, saved_song.lyrics());
   EXPECT_EQ(title, saved_song.title());
   EXPECT_EQ(artist, saved_song.artist());
@@ -224,8 +224,8 @@ TEST_F(SongEditorTest, TagEditorSavesTagsAndLyrics) {
   const Song song = CreateSong(temp_dir);
   ASSERT_TRUE(song.IsEditable());
 
-  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagreader_client_);
-  TagEditor editor(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
 
   // The summary, tags, lyrics and synchronized lyrics tabs.
   QTabWidget *tab_widget = editor.findChild<QTabWidget*>(u"tab_widget"_s);
@@ -251,7 +251,7 @@ TEST_F(SongEditorTest, TagEditorSavesTagsAndLyrics) {
   EXPECT_EQ(0, spy_error.count());
 
   Song saved_song(Song::Source::LocalFile);
-  ASSERT_TRUE(tagreader_client_->ReadFileBlocking(song.url().toLocalFile(), &saved_song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(song.url().toLocalFile(), &saved_song).success());
   EXPECT_EQ(u"New title"_s, saved_song.title());
   EXPECT_EQ(u"New lyrics"_s, saved_song.lyrics());
 
@@ -269,8 +269,8 @@ TEST_F(SongEditorTest, TagEditorAppliesFetchedTagsToAllRowsWithSong) {
   const Song song = CreateSong(temp_dir);
   ASSERT_TRUE(song.IsEditable());
 
-  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagreader_client_);
-  TagEditor editor(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
 
   // The same song is in two rows, like a song which is twice in a playlist.
   ASSERT_TRUE(editor.SetSongs(SongList() << song << song));
@@ -319,7 +319,7 @@ TEST_F(SongEditorTest, TagEditorAppliesFetchedTagsToAllRowsWithSong) {
   EXPECT_EQ(0, spy_error.count());
 
   Song saved_song(Song::Source::LocalFile);
-  ASSERT_TRUE(tagreader_client_->ReadFileBlocking(song.url().toLocalFile(), &saved_song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(song.url().toLocalFile(), &saved_song).success());
   EXPECT_EQ(u"Fetched title"_s, saved_song.title());
   EXPECT_EQ(u"Fetched artist"_s, saved_song.artist());
   EXPECT_EQ(u"Fetched album"_s, saved_song.album());
@@ -342,12 +342,12 @@ TEST_F(SongEditorTest, TagEditorEmbedsDroppedCover) {
   // The song has an embedded cover, which is replaced by the dropped image.
   QImage original_cover(11, 13, QImage::Format_RGB32);
   original_cover.fill(Qt::blue);
-  ASSERT_TRUE(tagreader_client_->SaveCoverBlocking(song.url().toLocalFile(), SaveTagCoverData(QString(), ImageUtils::SaveImageToJpegData(original_cover), u"image/jpeg"_s)).success());
-  ASSERT_TRUE(tagreader_client_->ReadFileBlocking(song.url().toLocalFile(), &song).success());
+  ASSERT_TRUE(tagger_client_->SaveCoverBlocking(song.url().toLocalFile(), SaveTagCoverData(QString(), ImageUtils::SaveImageToJpegData(original_cover), u"image/jpeg"_s)).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(song.url().toLocalFile(), &song).success());
   ASSERT_TRUE(song.art_embedded());
 
-  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagreader_client_);
-  TagEditor editor(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
   ASSERT_TRUE(editor.SetSongs(SongList() << song));
   ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 1; }));
 
@@ -368,7 +368,7 @@ TEST_F(SongEditorTest, TagEditorEmbedsDroppedCover) {
   EXPECT_EQ(0, spy_error.count());
 
   QImage saved_cover;
-  ASSERT_TRUE(tagreader_client_->LoadCoverImageBlocking(song.url().toLocalFile(), saved_cover).success());
+  ASSERT_TRUE(tagger_client_->LoadCoverImageBlocking(song.url().toLocalFile(), saved_cover).success());
   ASSERT_FALSE(saved_cover.isNull());
   EXPECT_EQ(dropped_cover.size(), saved_cover.size());
 
@@ -394,8 +394,8 @@ TEST_F(SongEditorTest, TagEditorKeepsCoverWhenDroppedCoverCantBeSaved) {
 
   QImage original_cover(11, 13, QImage::Format_RGB32);
   original_cover.fill(Qt::blue);
-  ASSERT_TRUE(tagreader_client_->SaveCoverBlocking(song.url().toLocalFile(), SaveTagCoverData(QString(), ImageUtils::SaveImageToJpegData(original_cover), u"image/jpeg"_s)).success());
-  ASSERT_TRUE(tagreader_client_->ReadFileBlocking(song.url().toLocalFile(), &song).success());
+  ASSERT_TRUE(tagger_client_->SaveCoverBlocking(song.url().toLocalFile(), SaveTagCoverData(QString(), ImageUtils::SaveImageToJpegData(original_cover), u"image/jpeg"_s)).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(song.url().toLocalFile(), &song).success());
   ASSERT_TRUE(song.art_embedded());
   const QUrl art_automatic = QUrl::fromLocalFile(temp_dir.filePath(u"automatic.jpg"_s));
   const QUrl art_manual = QUrl::fromLocalFile(temp_dir.filePath(u"manual.jpg"_s));
@@ -424,12 +424,12 @@ TEST_F(SongEditorTest, TagEditorKeepsCoverWhenDroppedCoverCantBeSaved) {
   dropped_cover.fill(Qt::red);
   ASSERT_TRUE(ImageUtils::SaveImageToJpegData(dropped_cover).isEmpty());
 
-  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagreader_client_);
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
 
   for (const bool embedded : {true, false}) {
     SCOPED_TRACE(embedded ? "Embedded cover" : "Cover file");
 
-    TagEditor editor(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+    TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
     ASSERT_TRUE(editor.SetSongs(SongList() << song));
     ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 1; }));
 
@@ -467,7 +467,7 @@ TEST_F(SongEditorTest, TagEditorKeepsCoverWhenDroppedCoverCantBeSaved) {
     EXPECT_TRUE(collection_song.art_unset());
 
     QImage saved_cover;
-    ASSERT_TRUE(tagreader_client_->LoadCoverImageBlocking(song.url().toLocalFile(), saved_cover).success());
+    ASSERT_TRUE(tagger_client_->LoadCoverImageBlocking(song.url().toLocalFile(), saved_cover).success());
     EXPECT_EQ(original_cover.size(), saved_cover.size());
 
     QThreadPool::globalInstance()->waitForDone();
@@ -492,7 +492,7 @@ TEST_F(SongEditorTest, CompleteLyricsOnlyForMissingLyrics) {
   ASSERT_TRUE(song_a.IsEditable());
   ASSERT_TRUE(song_b.IsEditable());
 
-  LyricsEditor editor(tagreader_client_, collection_backend_, lyrics_providers_);
+  LyricsEditor editor(tagger_client_, collection_backend_, lyrics_providers_);
   ASSERT_TRUE(editor.SetSongs(SongList() << song_a << song_b));
   ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 2; }));
 
@@ -543,8 +543,8 @@ TEST_F(SongEditorTest, CompleteLyricsOnlyForMissingLyrics) {
 // Regression test: making the tag editor wider made the change art button wider and moved the summary to the right of the cover.
 TEST_F(SongEditorTest, TagEditorCoverAreaKeepsSizeWhenWider) {
 
-  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagreader_client_);
-  TagEditor editor(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
   editor.show();
 
   QTabWidget *tab_widget = editor.findChild<QTabWidget*>(u"tab_widget"_s);
@@ -593,7 +593,7 @@ TEST_F(SongEditorTest, LyricsEditorKeepsCollectionChangesWhenSavingLyrics) {
   ASSERT_TRUE(collection_song.is_local_collection_song());
   ASSERT_EQ(0, collection_song.playcount());
 
-  LyricsEditor editor(tagreader_client_, collection_backend_, lyrics_providers_);
+  LyricsEditor editor(tagger_client_, collection_backend_, lyrics_providers_);
   ASSERT_TRUE(editor.SetSongs(SongList() << collection_song));
   ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 1; }));
 
@@ -636,11 +636,11 @@ TEST_F(SongEditorTest, LyricsEditorRevertsLyricsNotWrittenToTags) {
   ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
 
   Song song(Song::Source::LocalFile);
-  ASSERT_TRUE(tagreader_client_->ReadFileBlocking(filename, &song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, &song).success());
   ASSERT_EQ(Song::StorageType::Tag, song.lyrics_storage_type());
   const QString lyrics = song.lyrics();
 
-  LyricsEditor editor(tagreader_client_, collection_backend_, lyrics_providers_);
+  LyricsEditor editor(tagger_client_, collection_backend_, lyrics_providers_);
   ASSERT_TRUE(editor.SetSongs(SongList() << song));
   ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 1; }));
 
@@ -683,14 +683,14 @@ TEST_F(SongEditorTest, DeletingWhileLoadingStopsLoading) {
   timer_read.start();
   for (int i = 0; i < 2000; ++i) {
     Song song(Song::Source::LocalFile);
-    ASSERT_TRUE(tagreader_client_->ReadFileBlocking(temp_dir.filePath(QStringLiteral("%1.mp3").arg(i)), &song).success());
+    ASSERT_TRUE(tagger_client_->ReadFileBlocking(temp_dir.filePath(QStringLiteral("%1.mp3").arg(i)), &song).success());
     ASSERT_TRUE(song.IsEditable());
     songs << song;
   }
   const qint64 read_msec = timer_read.elapsed();
 
   ASSERT_TRUE(QThreadPool::globalInstance()->waitForDone(10000));
-  LyricsEditor *editor = new LyricsEditor(tagreader_client_, collection_backend_, lyrics_providers_);
+  LyricsEditor *editor = new LyricsEditor(tagger_client_, collection_backend_, lyrics_providers_);
   ASSERT_TRUE(editor->SetSongs(songs));
   QElapsedTimer timer_delete;
   timer_delete.start();
@@ -726,11 +726,11 @@ TEST_F(SongEditorTest, TagEditorAsksBeforeDeletingCoverOutsideCache) {
     cover_filenames << cover_filename;
   }
 
-  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagreader_client_);
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
 
   // The cover files are kept when canceling, and deleted when saving after confirming.
   for (const QDialogButtonBox::StandardButton button : {QDialogButtonBox::Cancel, QDialogButtonBox::Yes}) {
-    TagEditor editor(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+    TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
     ASSERT_TRUE(editor.SetSongs(songs));
     ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 2; }));
 
@@ -786,8 +786,8 @@ TEST_F(SongEditorTest, TagEditorKeepsCoverFileCreatedOrChangedAfterAsking) {
   ASSERT_TRUE(song.save_embedded_cover_supported());
   QImage embedded_cover(11, 13, QImage::Format_RGB32);
   embedded_cover.fill(Qt::green);
-  ASSERT_TRUE(tagreader_client_->SaveCoverBlocking(song.url().toLocalFile(), SaveTagCoverData(QString(), ImageUtils::SaveImageToJpegData(embedded_cover), u"image/jpeg"_s)).success());
-  ASSERT_TRUE(tagreader_client_->ReadFileBlocking(song.url().toLocalFile(), &song).success());
+  ASSERT_TRUE(tagger_client_->SaveCoverBlocking(song.url().toLocalFile(), SaveTagCoverData(QString(), ImageUtils::SaveImageToJpegData(embedded_cover), u"image/jpeg"_s)).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(song.url().toLocalFile(), &song).success());
   ASSERT_TRUE(song.art_embedded());
   song.set_source(Song::Source::Collection);
   // The automatic cover exists when the user is asked, and changes after, the manual cover is created after.
@@ -799,8 +799,8 @@ TEST_F(SongEditorTest, TagEditorKeepsCoverFileCreatedOrChangedAfterAsking) {
   song.set_art_automatic(QUrl::fromLocalFile(changed_cover_filename));
   song.set_art_manual(QUrl::fromLocalFile(created_cover_filename));
 
-  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagreader_client_);
-  TagEditor editor(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
   ASSERT_TRUE(editor.SetSongs(SongList() << song));
   ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 1; }));
 
@@ -828,7 +828,7 @@ TEST_F(SongEditorTest, TagEditorKeepsCoverFileCreatedOrChangedAfterAsking) {
   // The song keeps the cover.
   EXPECT_TRUE(editor.songs().first().art_embedded());
   QImage saved_embedded_cover;
-  ASSERT_TRUE(tagreader_client_->LoadCoverImageBlocking(song.url().toLocalFile(), saved_embedded_cover).success());
+  ASSERT_TRUE(tagger_client_->LoadCoverImageBlocking(song.url().toLocalFile(), saved_embedded_cover).success());
   EXPECT_EQ(embedded_cover.size(), saved_embedded_cover.size());
   EXPECT_EQ(QUrl::fromLocalFile(changed_cover_filename), editor.songs().first().art_automatic());
   EXPECT_EQ(QUrl::fromLocalFile(created_cover_filename), editor.songs().first().art_manual());
@@ -857,8 +857,8 @@ TEST_F(SongEditorTest, TagEditorDoesNotDeleteCoverWhenSongsReplacedWhileAsking) 
     cover_filenames << cover_filename;
   }
 
-  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagreader_client_);
-  TagEditor editor(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
   ASSERT_TRUE(editor.SetSongs(SongList() << songs.value(0)));
   ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 1; }));
 
@@ -906,8 +906,8 @@ TEST_F(SongEditorTest, TagEditorDeletesCoverOfAskedSongs) {
     cover_filenames << cover_filename;
   }
 
-  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagreader_client_);
-  TagEditor editor(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
   ASSERT_TRUE(editor.SetSongs(songs));
   ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 2; }));
 
@@ -976,8 +976,8 @@ TEST_F(SongEditorTest, TagEditorKeepsSharedCoverFileWhenCoverFileChangedAfterAsk
   changed_song.set_art_manual(QUrl::fromLocalFile(shared_cover_filename));
   unchanged_song.set_art_manual(QUrl::fromLocalFile(shared_cover_filename));
 
-  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagreader_client_);
-  TagEditor editor(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
   ASSERT_TRUE(editor.SetSongs(SongList() << changed_song << unchanged_song));
   ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 2; }));
 
@@ -1013,7 +1013,7 @@ TEST_F(SongEditorTest, TagEditorKeepsSharedCoverFileWhenCoverFileChangedAfterAsk
   for (const Song &editor_song : editor.songs()) {
     EXPECT_FALSE(editor_song.art_embedded());
     Song saved_song;
-    ASSERT_TRUE(tagreader_client_->ReadFileBlocking(editor_song.url().toLocalFile(), &saved_song).success());
+    ASSERT_TRUE(tagger_client_->ReadFileBlocking(editor_song.url().toLocalFile(), &saved_song).success());
     EXPECT_FALSE(saved_song.art_embedded());
   }
 
@@ -1033,8 +1033,8 @@ TEST_F(SongEditorTest, TagEditorDeletesEmbeddedCoverOfOtherSongsOfAlbum) {
   ASSERT_EQ(selected_song.album(), embedded_song.album());
   QImage embedded_cover(11, 13, QImage::Format_RGB32);
   embedded_cover.fill(Qt::green);
-  ASSERT_TRUE(tagreader_client_->SaveCoverBlocking(embedded_song.url().toLocalFile(), SaveTagCoverData(QString(), ImageUtils::SaveImageToJpegData(embedded_cover), u"image/jpeg"_s)).success());
-  ASSERT_TRUE(tagreader_client_->ReadFileBlocking(embedded_song.url().toLocalFile(), &embedded_song).success());
+  ASSERT_TRUE(tagger_client_->SaveCoverBlocking(embedded_song.url().toLocalFile(), SaveTagCoverData(QString(), ImageUtils::SaveImageToJpegData(embedded_cover), u"image/jpeg"_s)).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(embedded_song.url().toLocalFile(), &embedded_song).success());
   ASSERT_TRUE(embedded_song.art_embedded());
   selected_song.set_source(Song::Source::Collection);
   embedded_song.set_source(Song::Source::Collection);
@@ -1044,8 +1044,8 @@ TEST_F(SongEditorTest, TagEditorDeletesEmbeddedCoverOfOtherSongsOfAlbum) {
   ASSERT_TRUE(image.save(cover_filename, "JPG"));
   selected_song.set_art_manual(QUrl::fromLocalFile(cover_filename));
 
-  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagreader_client_);
-  TagEditor editor(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
   ASSERT_TRUE(editor.SetSongs(SongList() << selected_song << embedded_song));
   ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 2; }));
 
@@ -1078,7 +1078,7 @@ TEST_F(SongEditorTest, TagEditorDeletesEmbeddedCoverOfOtherSongsOfAlbum) {
   EXPECT_FALSE(QFile::exists(cover_filename));
   EXPECT_FALSE(editor.songs().value(1).art_embedded());
   Song saved_song;
-  ASSERT_TRUE(tagreader_client_->ReadFileBlocking(embedded_song.url().toLocalFile(), &saved_song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(embedded_song.url().toLocalFile(), &saved_song).success());
   EXPECT_FALSE(saved_song.art_embedded());
 
   QThreadPool::globalInstance()->waitForDone();
@@ -1111,8 +1111,8 @@ TEST_F(SongEditorTest, TagEditorKeepsNewCoverSavedToDeletedCoverFile) {
   ASSERT_TRUE(image.save(cover_filename, "JPG"));
   deleted_cover_song.set_art_manual(QUrl::fromLocalFile(cover_filename));
 
-  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagreader_client_);
-  TagEditor editor(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
   ASSERT_TRUE(editor.SetSongs(SongList() << new_cover_song << deleted_cover_song));
   ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 2; }));
 
@@ -1198,8 +1198,8 @@ TEST_F(SongEditorTest, TagEditorKeepsCoverFileWhichCantBeDeleted) {
     }
   }
 
-  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagreader_client_);
-  TagEditor editor(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
   ASSERT_TRUE(editor.SetSongs(SongList() << song));
   ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 1; }));
 
@@ -1264,8 +1264,8 @@ TEST_F(SongEditorTest, TagEditorEmbedsCoverFileDeletedForAnotherAlbum) {
     deleted_cover_song.set_source(Song::Source::Collection);
     deleted_cover_song.set_art_manual(QUrl::fromLocalFile(shared_cover_filename));
 
-    SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagreader_client_);
-    TagEditor editor(make_shared<NetworkAccessManager>(), tagreader_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+    SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+    TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
     ASSERT_TRUE(editor.SetSongs(SongList() << embedded_cover_song << deleted_cover_song));
     ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 2; }));
 
@@ -1308,7 +1308,7 @@ TEST_F(SongEditorTest, TagEditorEmbedsCoverFileDeletedForAnotherAlbum) {
     EXPECT_FALSE(QFile::exists(shared_cover_filename));
     EXPECT_TRUE(editor.songs().value(1).art_manual().isEmpty());
     QImage embedded_cover;
-    ASSERT_TRUE(tagreader_client_->LoadCoverImageBlocking(embedded_cover_song.url().toLocalFile(), embedded_cover).success());
+    ASSERT_TRUE(tagger_client_->LoadCoverImageBlocking(embedded_cover_song.url().toLocalFile(), embedded_cover).success());
     EXPECT_EQ(image.size(), embedded_cover.size());
 
     QThreadPool::globalInstance()->waitForDone();

@@ -42,7 +42,7 @@
 #include "includes/shared_ptr.h"
 #include "core/song.h"
 #include "covermanager/confirmedcoverfiles.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "playlist/playlistitem.h"
 #include "covermanager/albumcoverimageresult.h"
 #include "lyrics/lyricssearchresult.h"
@@ -73,7 +73,7 @@ class SongEditor : public QDialog {
   Q_OBJECT
 
  public:
-  explicit SongEditor(const SharedPtr<TagReaderClient> tagreader_client,
+  explicit SongEditor(const SharedPtr<TaggerClient> tagger_client,
                       const SharedPtr<CollectionBackend> collection_backend,
                       const SharedPtr<LyricsProviders> lyrics_providers,
                       QWidget *parent = nullptr);
@@ -166,7 +166,7 @@ class SongEditor : public QDialog {
 
   static const char kTagsDifferentHintText[];
 
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
   const SharedPtr<CollectionBackend> collection_backend_;
 
   QList<Data> data_;

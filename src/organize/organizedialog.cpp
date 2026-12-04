@@ -63,7 +63,7 @@
 #include "utilities/screenutils.h"
 #include "widgets/freespacebar.h"
 #include "widgets/linetextedit.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectiondirectorymodel.h"
 #include "organize.h"
@@ -94,7 +94,7 @@ constexpr char kDestination[] = "destination";
 }  // namespace
 
 OrganizeDialog::OrganizeDialog(const SharedPtr<TaskManager> task_manager,
-                               const SharedPtr<TagReaderClient> tagreader_client,
+                               const SharedPtr<TaggerClient> tagger_client,
                                const SharedPtr<CollectionBackend> collection_backend,
                                QWidget *parentwindow,
                                QWidget *parent)
@@ -102,7 +102,7 @@ OrganizeDialog::OrganizeDialog(const SharedPtr<TaskManager> task_manager,
       parentwindow_(parentwindow),
       ui_(new Ui_OrganizeDialog),
       task_manager_(task_manager),
-      tagreader_client_(tagreader_client),
+      tagger_client_(tagger_client),
       collection_backend_(collection_backend),
       stop_loading_songs_(false),
       songs_generation_(0),
@@ -236,7 +236,7 @@ void OrganizeDialog::accept() {
 
   // It deletes itself when it's finished.
   const bool copy = ui_->aftercopying->currentIndex() == 0;
-  Organize *organize = new Organize(task_manager_, tagreader_client_, storage, format_, copy, ui_->overwrite->isChecked(), devices_ || ui_->albumcover->isChecked(), new_songs_info_, original_roots, ui_->eject_after->isChecked(), playlist_);
+  Organize *organize = new Organize(task_manager_, tagger_client_, storage, format_, copy, ui_->overwrite->isChecked(), devices_ || ui_->albumcover->isChecked(), new_songs_info_, original_roots, ui_->eject_after->isChecked(), playlist_);
   QObject::connect(organize, &Organize::Finished, this, &OrganizeDialog::OrganizeFinished);
   QObject::connect(organize, &Organize::FileCopied, this, &OrganizeDialog::FileCopied);
   if (collection_backend_) {
@@ -468,7 +468,7 @@ SongList OrganizeDialog::LoadSongsBlocking(const QStringList &filenames) const {
     }
 
     Song song;
-    const TagReaderResult result = tagreader_client_->ReadFileBlocking(filename, &song);
+    const TaggerResult result = tagger_client_->ReadFileBlocking(filename, &song);
     if (result.success() && song.is_valid()) {
       songs << song;
     }

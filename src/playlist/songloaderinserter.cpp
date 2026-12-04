@@ -38,13 +38,13 @@
 #include "songloaderinserter.h"
 
 SongLoaderInserter::SongLoaderInserter(const SharedPtr<TaskManager> task_manager,
-                                       const SharedPtr<TagReaderClient> tagreader_client,
+                                       const SharedPtr<TaggerClient> tagger_client,
                                        const SharedPtr<UrlHandlers> url_handlers,
                                        const SharedPtr<CollectionBackendInterface> collection_backend,
                                        QObject *parent)
     : QObject(parent),
       task_manager_(task_manager),
-      tagreader_client_(tagreader_client),
+      tagger_client_(tagger_client),
       url_handlers_(url_handlers),
       collection_backend_(collection_backend),
       destination_(nullptr),
@@ -71,7 +71,7 @@ void SongLoaderInserter::Load(Playlist *destination, const int row, const bool p
   QObject::connect(this, &SongLoaderInserter::EffectiveLoadFinished, this, &SongLoaderInserter::UpdateItems);
 
   for (const QUrl &url : urls) {
-    SongLoader *loader = new SongLoader(url_handlers_, collection_backend_, tagreader_client_, this);
+    SongLoader *loader = new SongLoader(url_handlers_, collection_backend_, tagger_client_, this);
 
     const SongLoader::Result result = loader->Load(url);
 
@@ -120,7 +120,7 @@ void SongLoaderInserter::LoadAudioCD(Playlist *destination, const int row, const
   QObject::connect(destination, &Playlist::destroyed, this, &SongLoaderInserter::ReleaseDestination);
   QObject::connect(destination, &Playlist::PendingInsertsCancelled, this, &SongLoaderInserter::ReleaseDestination);
 
-  SongLoader *loader = new SongLoader(url_handlers_, collection_backend_, tagreader_client_, this);
+  SongLoader *loader = new SongLoader(url_handlers_, collection_backend_, tagger_client_, this);
   QObject::connect(loader, &SongLoader::AudioCDTracksLoaded, this, &SongLoaderInserter::AudioCDTracksLoadedSlot);
   QObject::connect(loader, &SongLoader::AudioCDTracksUpdated, this, &SongLoaderInserter::AudioCDTracksUpdatedSlot);
   QObject::connect(loader, &SongLoader::AudioCDLoadingFinished, this, &SongLoaderInserter::AudioCDLoadingFinishedSlot);

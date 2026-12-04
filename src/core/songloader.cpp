@@ -50,7 +50,7 @@
 #include "core/database.h"
 #include "core/urlhandlers.h"
 #include "songloader.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "collection/collectionbackend.h"
 #include "playlistparsers/cueparser.h"
 #include "playlistparsers/parserbase.h"
@@ -70,15 +70,15 @@ QSet<QString> SongLoader::sRawUriSchemes;
 
 SongLoader::SongLoader(const SharedPtr<UrlHandlers> url_handlers,
                        const SharedPtr<CollectionBackendInterface> collection_backend,
-                       const SharedPtr<TagReaderClient> tagreader_client,
+                       const SharedPtr<TaggerClient> tagger_client,
                        QObject *parent)
     : QObject(parent),
       url_handlers_(url_handlers),
       collection_backend_(collection_backend),
-      tagreader_client_(tagreader_client),
+      tagger_client_(tagger_client),
       timeout_timer_(new QTimer(this)),
-      playlist_parser_(new PlaylistParser(tagreader_client, collection_backend, this)),
-      cue_parser_(new CueParser(tagreader_client, collection_backend, this)),
+      playlist_parser_(new PlaylistParser(tagger_client, collection_backend, this)),
+      cue_parser_(new CueParser(tagger_client, collection_backend, this)),
       parser_(nullptr),
       state_(State::WaitingForType),
       timeout_(kDefaultTimeout),
@@ -186,7 +186,7 @@ SongLoader::Result SongLoader::LoadLocalPartial(const QString &filename) {
 
   // Assume it's just a normal file
   if (!Song::kRejectedExtensions.contains(fileinfo.suffix(), Qt::CaseInsensitive) &&
-      (tagreader_client_->IsMediaFileBlocking(filename) ||
+      (tagger_client_->IsMediaFileBlocking(filename) ||
        Song::kAcceptedExtensions.contains(fileinfo.suffix(), Qt::CaseInsensitive))) {
     Song song(Song::Source::LocalFile);
     song.InitFromFilePartial(filename, fileinfo);
@@ -343,7 +343,7 @@ SongLoader::Result SongLoader::LoadLocalAsync(const QString &filename) {
 
   // Assume it's just a normal file
   if (!Song::kRejectedExtensions.contains(fileinfo.suffix(), Qt::CaseInsensitive) &&
-      (tagreader_client_->IsMediaFileBlocking(filename) ||
+      (tagger_client_->IsMediaFileBlocking(filename) ||
        Song::kAcceptedExtensions.contains(fileinfo.suffix(), Qt::CaseInsensitive))) {
     Song song(Song::Source::LocalFile);
     song.InitFromFilePartial(filename, fileinfo);
@@ -382,7 +382,7 @@ void SongLoader::EffectiveSongLoad(Song *song) {
   else {
     // It's a normal media file
     const QString filename = song->url().toLocalFile();
-    const TagReaderResult result = tagreader_client_->ReadFileBlocking(filename, song);
+    const TaggerResult result = tagger_client_->ReadFileBlocking(filename, song);
     if (!result.success()) {
       qLog(Error) << "Could not read file" << song->url() << result.error_string();
     }

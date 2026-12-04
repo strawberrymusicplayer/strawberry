@@ -56,7 +56,7 @@
 #include "device/deviceinfo.h"
 #include "device/devicelister.h"
 #include "device/devicemanager.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -170,8 +170,8 @@ class DeviceManagerTest : public ::testing::Test {
 
     task_manager_ = make_shared<TaskManager>();
     database_ = make_shared<Database>(nullptr, nullptr, temp_dir_.filePath(u"strawberry.db"_s));
-    tagreader_client_ = make_shared<TagReaderClient>();
-    albumcover_loader_ = make_shared<AlbumCoverLoader>(tagreader_client_);
+    tagger_client_ = make_shared<TaggerClient>();
+    albumcover_loader_ = make_shared<AlbumCoverLoader>(tagger_client_);
 
     // The device is loaded from the database to have it in the model, then it is made a device which was never connected.
     DeviceDatabaseBackend backend;
@@ -181,7 +181,7 @@ class DeviceManagerTest : public ::testing::Test {
     device.friendly_name_ = u"Test"_s;
     ASSERT_NE(-1, backend.AddDevice(device));
 
-    device_manager_ = make_shared<DeviceManager>(task_manager_, database_, tagreader_client_, albumcover_loader_);
+    device_manager_ = make_shared<DeviceManager>(task_manager_, database_, tagger_client_, albumcover_loader_);
     // The listers of this computer can add its devices before the device is loaded from the database, so the device is found by its unique ID, not by its row.
     ASSERT_TRUE(WaitFor([this]() { return TestDeviceIndex().isValid(); }));
     index_ = TestDeviceIndex();
@@ -245,7 +245,7 @@ class DeviceManagerTest : public ::testing::Test {
     DeviceInfo *device_info = device_manager_->GetDevice(index_);
     if (!device_info) return SharedPtr<TestDevice>();
     device_info->database_id_ = 1;
-    SharedPtr<TestDevice> device = make_shared<TestDevice>(QUrl(u"test:device"_s), &lister_, u"test"_s, &*device_manager_, task_manager_, database_, tagreader_client_, albumcover_loader_, 1, false);
+    SharedPtr<TestDevice> device = make_shared<TestDevice>(QUrl(u"test:device"_s), &lister_, u"test"_s, &*device_manager_, task_manager_, database_, tagger_client_, albumcover_loader_, 1, false);
     device_info->device_ = device;
     device_info->unmount_ = true;
     return device;
@@ -258,7 +258,7 @@ class DeviceManagerTest : public ::testing::Test {
   QTemporaryDir temp_dir_;
   SharedPtr<TaskManager> task_manager_;
   SharedPtr<Database> database_;
-  SharedPtr<TagReaderClient> tagreader_client_;
+  SharedPtr<TaggerClient> tagger_client_;
   SharedPtr<AlbumCoverLoader> albumcover_loader_;
   SharedPtr<DeviceManager> device_manager_;
   QPersistentModelIndex index_;

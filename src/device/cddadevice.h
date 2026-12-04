@@ -46,7 +46,7 @@ class DeviceLister;
 class DeviceManager;
 class TaskManager;
 class Database;
-class TagReaderClient;
+class TaggerClient;
 class AlbumCoverLoader;
 
 class CDDADevice : public ConnectedDevice {
@@ -59,7 +59,7 @@ class CDDADevice : public ConnectedDevice {
                                   DeviceManager *device_manager,
                                   const SharedPtr<TaskManager> task_manager,
                                   const SharedPtr<Database> database,
-                                  const SharedPtr<TagReaderClient> tagreader_client,
+                                  const SharedPtr<TaggerClient> tagger_client,
                                   const SharedPtr<AlbumCoverLoader> albumcover_loader,
                                   const int database_id,
                                   const bool first_time,

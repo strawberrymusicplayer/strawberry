@@ -84,7 +84,7 @@ CollectionView::CollectionView(QWidget *parent)
 CollectionView::~CollectionView() = default;
 
 void CollectionView::Init(const SharedPtr<TaskManager> task_manager,
-                          const SharedPtr<TagReaderClient> tagreader_client,
+                          const SharedPtr<TaggerClient> tagger_client,
                           const SharedPtr<NetworkAccessManager> network,
                           const SharedPtr<AlbumCoverLoader> albumcover_loader,
                           const SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader,
@@ -95,7 +95,7 @@ void CollectionView::Init(const SharedPtr<TaskManager> task_manager,
                           const SharedPtr<StreamingServices> streaming_services) {
 
   task_manager_ = task_manager;
-  tagreader_client_ = tagreader_client;
+  tagger_client_ = tagger_client;
   network_ = network;
   albumcover_loader_ = albumcover_loader;
   current_albumcover_loader_ = current_albumcover_loader;
@@ -263,7 +263,7 @@ void CollectionView::SetShowInVarious(const bool on) {
 void CollectionView::Organize() {
 
   if (!organize_dialog_) {
-    organize_dialog_ = make_unique<OrganizeDialog>(task_manager_, tagreader_client_, backend_, this);
+    organize_dialog_ = make_unique<OrganizeDialog>(task_manager_, tagger_client_, backend_, this);
     organize_dialog_->SetCollectionDirectoryModel(collection_model()->directory_model());
   }
 
@@ -282,7 +282,7 @@ void CollectionView::Organize() {
 void CollectionView::EditTracks() {
 
   if (!tag_editor_) {
-    tag_editor_ = make_unique<TagEditor>(network_, tagreader_client_, backend_, albumcover_loader_, current_albumcover_loader_, cover_providers_, lyrics_providers_, streaming_services_, this);
+    tag_editor_ = make_unique<TagEditor>(network_, tagger_client_, backend_, albumcover_loader_, current_albumcover_loader_, cover_providers_, lyrics_providers_, streaming_services_, this);
     QObject::connect(&*tag_editor_, &TagEditor::Error, this, &CollectionView::EditTagError);
   }
   const SongList songs = GetSelectedSongs();
@@ -294,7 +294,7 @@ void CollectionView::EditTracks() {
 void CollectionView::EditLyrics() {
 
   if (!lyrics_editor_) {
-    lyrics_editor_ = make_unique<LyricsEditor>(tagreader_client_, backend_, lyrics_providers_, this);
+    lyrics_editor_ = make_unique<LyricsEditor>(tagger_client_, backend_, lyrics_providers_, this);
     QObject::connect(&*lyrics_editor_, &LyricsEditor::Error, this, &CollectionView::EditTagError);
   }
   const SongList songs = GetSelectedSongs();
@@ -317,7 +317,7 @@ void CollectionView::RescanSongs() {
 void CollectionView::CopyToDevice() {
 
   if (!copy_to_device_dialog_) {
-    copy_to_device_dialog_ = make_unique<OrganizeDialog>(task_manager_, tagreader_client_, nullptr, this);
+    copy_to_device_dialog_ = make_unique<OrganizeDialog>(task_manager_, tagger_client_, nullptr, this);
     copy_to_device_dialog_->SetCollectionDirectoryModel(collection_model()->directory_model());
   }
 

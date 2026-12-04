@@ -47,7 +47,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "covermanager/albumcoverloaderresult.h"
 #include "playlistitem.h"
 #include "playlistsequence.h"
@@ -95,7 +95,7 @@ class Playlist : public QAbstractListModel {
                     const SharedPtr<UrlHandlers> url_handlers,
                     const SharedPtr<PlaylistBackend> playlist_backend,
                     const SharedPtr<CollectionBackend> collection_backend,
-                    const SharedPtr<TagReaderClient> tagreader_client,
+                    const SharedPtr<TaggerClient> tagger_client,
                     const int id,
                     const QString &special_type = QString(),
                     const bool favorite = false,
@@ -435,7 +435,7 @@ class Playlist : public QAbstractListModel {
   void TracksDequeued();
   void TracksEnqueued(const QModelIndex &parent_idx, const int begin, const int end);
   void QueueLayoutChanged();
-  void SaveItemComplete(TagReaderReplyPtr reply, const QPersistentModelIndex &idx, PlaylistItemPtr item, const quint64 save_generation, const Song &pre_edit_metadata, const bool editing_finished = true);
+  void SaveItemComplete(TaggerReplyPtr reply, const QPersistentModelIndex &idx, PlaylistItemPtr item, const quint64 save_generation, const Song &pre_edit_metadata, const bool editing_finished = true);
   void ReloadItemComplete(const QPersistentModelIndex &idx, PlaylistItemPtr item, const Song &new_metadata, const bool saved, const quint64 save_generation, const Song &fallback_metadata, const bool editing_finished = true);
   void ItemsLoaded();
   void ForceScheduleSave();
@@ -455,7 +455,7 @@ class Playlist : public QAbstractListModel {
   const SharedPtr<UrlHandlers> url_handlers_;
   const SharedPtr<PlaylistBackend> playlist_backend_;
   const SharedPtr<CollectionBackend> collection_backend_;
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
 
   int id_;
   QString ui_path_;

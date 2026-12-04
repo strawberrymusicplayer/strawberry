@@ -48,7 +48,7 @@
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistitem.h"
 #include "playlist/songplaylistitem.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -58,16 +58,16 @@ namespace {
 class PlaylistBackendTest : public ::testing::Test {
  protected:
   PlaylistBackendTest()
-      : tagreader_client_(new TagReaderClient()),
-        tagreader_client_thread_(new QThread()) {
-    tagreader_client_->moveToThread(tagreader_client_thread_);
-    tagreader_client_thread_->start();
+      : tagger_client_(new TaggerClient()),
+        tagger_client_thread_(new QThread()) {
+    tagger_client_->moveToThread(tagger_client_thread_);
+    tagger_client_thread_->start();
   }
 
   ~PlaylistBackendTest() override {
-    tagreader_client_thread_->exit();
-    tagreader_client_thread_->wait(5000);
-    delete tagreader_client_thread_;
+    tagger_client_thread_->exit();
+    tagger_client_thread_->wait(5000);
+    delete tagger_client_thread_;
   }
 
   void SetUp() override {
@@ -78,7 +78,7 @@ class PlaylistBackendTest : public ::testing::Test {
     database_ = make_shared<Database>(make_shared<TaskManager>(), nullptr, temp_dir_.filePath(u"strawberry.db"_s));
     collection_backend_ = make_shared<CollectionBackend>();
     collection_backend_->Init(database_, make_shared<TaskManager>(), Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
-    playlist_backend_ = make_shared<PlaylistBackend>(database_, tagreader_client_, collection_backend_);
+    playlist_backend_ = make_shared<PlaylistBackend>(database_, tagger_client_, collection_backend_);
 
   }
 
@@ -113,8 +113,8 @@ class PlaylistBackendTest : public ::testing::Test {
   }
 
   QTemporaryDir temp_dir_;
-  SharedPtr<TagReaderClient> tagreader_client_;
-  QThread *tagreader_client_thread_;
+  SharedPtr<TaggerClient> tagger_client_;
+  QThread *tagger_client_thread_;
   SharedPtr<Database> database_;
   SharedPtr<CollectionBackend> collection_backend_;
   SharedPtr<PlaylistBackend> playlist_backend_;
@@ -192,10 +192,10 @@ TEST_F(PlaylistBackendTest, RestoredCueItemKeepsZeroPlaycountAndRating) {
   }
   // The copy of the resource file is read-only.
   ASSERT_TRUE(QFile::setPermissions(audio_path, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
-  ASSERT_TRUE(tagreader_client_->SaveSongPlaycountBlocking(audio_path, 7).success());
-  ASSERT_TRUE(tagreader_client_->SaveSongRatingBlocking(audio_path, 0.6F).success());
+  ASSERT_TRUE(tagger_client_->SaveSongPlaycountBlocking(audio_path, 7).success());
+  ASSERT_TRUE(tagger_client_->SaveSongRatingBlocking(audio_path, 0.6F).success());
   Song file_song;
-  ASSERT_TRUE(tagreader_client_->ReadFileBlocking(audio_path, &file_song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(audio_path, &file_song).success());
   ASSERT_EQ(7, file_song.playcount());
   ASSERT_FLOAT_EQ(0.6F, file_song.rating());
 

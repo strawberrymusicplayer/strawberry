@@ -52,7 +52,7 @@
 #include "device/devicelister.h"
 #include "device/devicemanager.h"
 #include "device/deviceproperties.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -143,8 +143,8 @@ class DevicePropertiesTest : public ::testing::Test {
 
     task_manager_ = make_shared<TaskManager>();
     database_ = make_shared<Database>(nullptr, nullptr, temp_dir_.filePath(u"strawberry.db"_s));
-    tagreader_client_ = make_shared<TagReaderClient>();
-    albumcover_loader_ = make_shared<AlbumCoverLoader>(tagreader_client_);
+    tagger_client_ = make_shared<TaggerClient>();
+    albumcover_loader_ = make_shared<AlbumCoverLoader>(tagger_client_);
 
     DeviceDatabaseBackend backend;
     backend.Init(database_);
@@ -154,7 +154,7 @@ class DevicePropertiesTest : public ::testing::Test {
     const int database_id = backend.AddDevice(device);
     ASSERT_NE(-1, database_id);
 
-    device_manager_ = make_shared<DeviceManager>(task_manager_, database_, tagreader_client_, albumcover_loader_);
+    device_manager_ = make_shared<DeviceManager>(task_manager_, database_, tagger_client_, albumcover_loader_);
     ASSERT_TRUE(WaitFor([this]() { return device_manager_->rowCount(QModelIndex()) > 0; }));
     index_ = device_manager_->index(0, 0, QModelIndex());
 
@@ -163,7 +163,7 @@ class DevicePropertiesTest : public ::testing::Test {
     info->transcode_mode_ = MusicStorage::TranscodeMode::Transcode_Always;
     info->transcode_format_ = Song::FileType::FLAC;
     info->backends_ << DeviceInfo::Backend(&lister_, u"test"_s);
-    device_ = make_shared<TestDevice>(QUrl(u"test:device"_s), &lister_, u"test"_s, &*device_manager_, task_manager_, database_, tagreader_client_, albumcover_loader_, database_id, false);
+    device_ = make_shared<TestDevice>(QUrl(u"test:device"_s), &lister_, u"test"_s, &*device_manager_, task_manager_, database_, tagger_client_, albumcover_loader_, database_id, false);
     device_->block_formats = &block_formats_;
     device_->deleted_in_thread = &device_deleted_in_thread_;
     info->device_ = device_;
@@ -215,7 +215,7 @@ class DevicePropertiesTest : public ::testing::Test {
   QTemporaryDir temp_dir_;
   SharedPtr<TaskManager> task_manager_;
   SharedPtr<Database> database_;
-  SharedPtr<TagReaderClient> tagreader_client_;
+  SharedPtr<TaggerClient> tagger_client_;
   SharedPtr<AlbumCoverLoader> albumcover_loader_;
   SharedPtr<DeviceManager> device_manager_;
   QPersistentModelIndex index_;

@@ -28,7 +28,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "covermanager/albumcoverexporter.h"
 
 namespace {
@@ -55,7 +55,7 @@ QString Updates(const QSignalSpy &spy) {
 // Regression test: the covers being exported when aborting were still counted when they finished, for the next export, then it was reported as finished too early, and again for each cover after that.
 TEST(AlbumCoverExporterTest, AbortedCoversAreNotCounted) {
 
-  AlbumCoverExporter exporter{SharedPtr<TagReaderClient>()};
+  AlbumCoverExporter exporter{SharedPtr<TaggerClient>()};
   QSignalSpy spy(&exporter, &AlbumCoverExporter::AlbumCoversExportUpdate);
 
   // The covers are received in the event loop, so the covers being exported when aborting are received after the next export starts.
@@ -77,7 +77,7 @@ TEST(AlbumCoverExporterTest, AbortedCoversAreNotCounted) {
 // An export without aborting reports each cover.
 TEST(AlbumCoverExporterTest, ExportReportsEachCover) {
 
-  AlbumCoverExporter exporter{SharedPtr<TagReaderClient>()};
+  AlbumCoverExporter exporter{SharedPtr<TaggerClient>()};
   QSignalSpy spy(&exporter, &AlbumCoverExporter::AlbumCoversExportUpdate);
 
   AddExportRequests(&exporter, 7);
