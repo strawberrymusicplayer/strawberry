@@ -31,6 +31,7 @@
 #include <QTemporaryDir>
 #include <QSettings>
 #include <QDebug>
+#include <QThreadPool>
 
 #include "logging_env.h"
 #include "metatypes_env.h"
@@ -79,6 +80,11 @@ int main(int argc, char **argv) {
   testing::AddGlobalTestEnvironment(new ResourcesEnvironment);
   testing::AddGlobalTestEnvironment(new LoggingEnvironment);
 
-  return RUN_ALL_TESTS();
+  const int result = RUN_ALL_TESTS();
+
+  // Tasks which are still running in the global thread pool, like loading the songs of a collection model deleted by a test, are not waited for when the application is deleted, and they crash when they use the database after that, so they are finished first.
+  QThreadPool::globalInstance()->waitForDone();
+
+  return result;
 
 }
