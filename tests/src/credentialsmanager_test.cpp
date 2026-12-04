@@ -1305,6 +1305,9 @@ TEST_F(CredentialsManagerTest, PasswordSavedToBackendSelectedWhileBackendIsDetec
 // A system settings file which can't be read doesn't make reading a password from the user settings fail.
 TEST_F(CredentialsManagerTest, SettingsBackendReadsPasswordWhenSystemSettingsCannotBeRead) {
 
+#ifdef Q_OS_WIN
+  GTEST_SKIP() << "Files can't be made unreadable with the permissions on Windows.";
+#else
   CredentialsBackendSettings backend;
   ASSERT_TRUE(backend.SavePassword(u"subsonic"_s, u"secret"_s).success());
 
@@ -1330,12 +1333,16 @@ TEST_F(CredentialsManagerTest, SettingsBackendReadsPasswordWhenSystemSettingsCan
 
   EXPECT_EQ(CredentialsResult::Status::Success, result.status);
   EXPECT_EQ(u"secret"_s, result.password);
+#endif
 
 }
 
 // A user settings file which can't be read returns an error, otherwise the password in it would look deleted, and be moved to a secure backend again when it can be read later.
 TEST_F(CredentialsManagerTest, SettingsBackendReturnsErrorWhenUserSettingsCannotBeRead) {
 
+#ifdef Q_OS_WIN
+  GTEST_SKIP() << "Files can't be made unreadable with the permissions on Windows.";
+#else
   CredentialsBackendSettings backend;
   ASSERT_TRUE(backend.SavePassword(u"subsonic"_s, u"secret"_s).success());
 
@@ -1354,6 +1361,7 @@ TEST_F(CredentialsManagerTest, SettingsBackendReturnsErrorWhenUserSettingsCannot
   backend.DeletePassword(u"subsonic"_s);
 
   EXPECT_EQ(CredentialsResult::Status::Error, result.status);
+#endif
 
 }
 
