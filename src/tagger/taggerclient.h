@@ -88,8 +88,9 @@ class TaggerClient : public QObject {
   [[nodiscard]] TaggerLoadCoverDataReplyPtr LoadCoverDataAsync(const QString &filename);
   [[nodiscard]] TaggerLoadCoverImageReplyPtr LoadCoverImageAsync(const QString &filename);
 
-  TaggerResult SaveCoverBlocking(const QString &filename, const SaveTagCoverData &save_tag_cover_data);
-  [[nodiscard]] TaggerReplyPtr SaveCoverAsync(const QString &filename, const SaveTagCoverData &save_tag_cover_data);
+  // The cover is not saved when cancelled is set to true before it's saved, the result is then cancelled.
+  TaggerResult SaveCoverBlocking(const QString &filename, const SaveTagCoverData &save_tag_cover_data, const SharedPtr<std::atomic<bool>> &cancelled = SharedPtr<std::atomic<bool>>());
+  [[nodiscard]] TaggerReplyPtr SaveCoverAsync(const QString &filename, const SaveTagCoverData &save_tag_cover_data, const SharedPtr<std::atomic<bool>> &cancelled = SharedPtr<std::atomic<bool>>());
 
   [[nodiscard]] TaggerReplyPtr SaveSongPlaycountAsync(const QString &filename, const uint playcount);
   TaggerResult SaveSongPlaycountBlocking(const QString &filename, const uint playcount);

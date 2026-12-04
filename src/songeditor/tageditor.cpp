@@ -1112,6 +1112,14 @@ void TagEditor::Save() {
           break;
         }
       }
+      // The cover is changed here without the controller, so the automatic cover searches of the player which would replace it are stopped here, for the album before and after editing the tags.
+      // The cover is not changed when saving the new cover failed, then the searches still save their result.
+      // The new cover file can be the cover file of another album, which the searches of that album would overwrite.
+      if (ref.cover_action_ != UpdateCoverAction::None) {
+        const QUrl cover_url = ref.cover_action_ == UpdateCoverAction::New ? ref.current_.art_manual() : QUrl();
+        AlbumCoverChoiceController::CancelAutomaticCoverSearch(ref.original_, cover_url);
+        AlbumCoverChoiceController::CancelAutomaticCoverSearch(ref.current_, cover_url);
+      }
     }
 
     if (save_tags || save_playcount || save_rating || save_embedded_cover) {
