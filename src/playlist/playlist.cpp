@@ -197,6 +197,8 @@ Playlist::Playlist(const SharedPtr<TaskManager> task_manager,
       playlist_sequence_(nullptr),
       ignore_sorting_(false),
       undo_stack_(new QUndoStack(this)),
+      remove_items_undo_step_depth_(0),
+      clear_undo_stack_(false),
       special_type_(special_type),
       restoring_(false),
       cancel_restore_(false),
@@ -1152,11 +1154,13 @@ bool Playlist::dropMimeData(const QMimeData *data, Qt::DropAction action, const 
       InsertItemsWithUndo(items, row);
 
       // Remove the items from the source playlist if it was a move event.
-      // Remove from the end, so the rows that are not removed yet don't move.
-      if (action == Qt::MoveAction) {
+      // Remove from the end, so the rows that are not removed yet don't move, they're undone as one step.
+      if (action == Qt::MoveAction && !source_rows.isEmpty()) {
+        source_playlist->BeginRemoveItemsUndoStep(static_cast<int>(source_rows.count()));
         for (auto it = source_rows.crbegin(); it != source_rows.crend(); ++it) {
           source_playlist->undo_stack()->push(new PlaylistUndoCommandRemoveItems(source_playlist, *it, 1));
         }
+        source_playlist->EndRemoveItemsUndoStep();
       }
     }
   }
@@ -2267,13 +2271,38 @@ bool Playlist::removeRows(const int row, const int count, const QModelIndex &par
   if (count > kUndoItemLimit) {
     // Too big to keep in the undo stack. Also clear the stack because it might have been invalidated.
     RemoveItemsWithoutUndo(row, count);
-    undo_stack_->clear();
+    // The undo step for rows removed in several parts is still open, so the stack is cleared when it ends.
+    if (remove_items_undo_step_depth_ > 0) {
+      clear_undo_stack_ = true;
+    }
+    else {
+      undo_stack_->clear();
+    }
   }
   else {
     undo_stack_->push(new PlaylistUndoCommandRemoveItems(this, row, count));
   }
 
   return true;
+
+}
+
+void Playlist::BeginRemoveItemsUndoStep(const int count) {
+
+  undo_stack_->beginMacro(QObject::tr("remove %n songs", "", count));
+  ++remove_items_undo_step_depth_;
+
+}
+
+void Playlist::EndRemoveItemsUndoStep() {
+
+  --remove_items_undo_step_depth_;
+  undo_stack_->endMacro();
+
+  if (remove_items_undo_step_depth_ == 0 && clear_undo_stack_) {
+    clear_undo_stack_ = false;
+    undo_stack_->clear();
+  }
 
 }
 
@@ -2286,6 +2315,10 @@ bool Playlist::removeRows(QList<int> &rows) {
   // Start from the end to be sure that indices won't 'move' during the removal process
   std::sort(rows.begin(), rows.end(), std::greater<int>());
 
+  // The sequences are removed separately, but undone as one step.
+  BeginRemoveItemsUndoStep(static_cast<int>(rows.count()));
+
+  bool success = true;
   QList<int> part;
   while (!rows.isEmpty()) {
     // We're splitting the input list into sequences of consecutive numbers
@@ -2296,13 +2329,16 @@ bool Playlist::removeRows(QList<int> &rows) {
 
     // And now we're removing the current sequence
     if (!removeRows(part.last(), static_cast<int>(part.size()))) {
-      return false;
+      success = false;
+      break;
     }
 
     part.clear();
   }
 
-  return true;
+  EndRemoveItemsUndoStep();
+
+  return success;
 
 }
 

@@ -3814,6 +3814,9 @@ void MainWindow::PlaylistDelete() {
       app_->player()->Stop();
     }
 
+    // The shown and the hidden rows are undone as one step.
+    if (removed_count > 0) playlist->BeginRemoveItemsUndoStep(removed_count);
+
     if (!removed_selection.isEmpty()) {
       ui_->playlist->view()->selectionModel()->select(removed_selection, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
       ui_->playlist->view()->RemoveSelected();
@@ -3828,6 +3831,8 @@ void MainWindow::PlaylistDelete() {
     for (const int source_row : std::as_const(hidden_source_rows)) {
       playlist->removeRows(source_row, 1, QModelIndex());
     }
+
+    if (removed_count > 0) playlist->EndRemoveItemsUndoStep();
 
     if (app_->player()->GetState() == EngineBase::State::Playing && is_current_item) {
       app_->player()->Next();

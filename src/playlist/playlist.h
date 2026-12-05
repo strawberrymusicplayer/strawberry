@@ -250,6 +250,10 @@ class Playlist : public QAbstractListModel {
 
   QUndoStack *undo_stack() const { return undo_stack_; }
 
+  // Rows removed in several parts, like the ranges of a selection, are undone as one step, the parts are removed between these calls.
+  void BeginRemoveItemsUndoStep(const int count);
+  void EndRemoveItemsUndoStep();
+
   bool scrobbled() const { return scrobbled_; }
   void set_scrobbled(const bool state) { scrobbled_ = state; }
   qint64 scrobble_point_nanosec() const { return scrobble_point_; }
@@ -499,6 +503,8 @@ class Playlist : public QAbstractListModel {
   bool ignore_sorting_;
 
   QUndoStack *undo_stack_;
+  int remove_items_undo_step_depth_;
+  bool clear_undo_stack_;
 
   ColumnAlignmentMap column_alignments_;
 
