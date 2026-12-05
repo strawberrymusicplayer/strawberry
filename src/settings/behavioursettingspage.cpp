@@ -31,7 +31,6 @@
 #include <QDir>
 #include <QLocale>
 #include <QSettings>
-#include <QSystemTrayIcon>
 #include <QCheckBox>
 #include <QRadioButton>
 #include <QSpinBox>
@@ -161,14 +160,12 @@ void BehaviourSettingsPage::Load() {
   ui_->checkbox_keeprunning->setEnabled(true);
   ui_->checkbox_keeprunning->setChecked(s.value(kKeepRunning, kDefaultKeepRunning).toBool());
 #else
-  const bool systemtray_available = QSystemTrayIcon::isSystemTrayAvailable();
-  ui_->checkbox_showtrayicon->setEnabled(systemtray_available);
-  ui_->checkbox_showtrayicon->setChecked(systemtray_available && s.value(kShowTrayIcon, kDefaultShowTrayIcon).toBool());
-  ui_->checkbox_keeprunning->setEnabled(systemtray_available && ui_->checkbox_showtrayicon->isChecked());
+  ui_->checkbox_showtrayicon->setChecked(s.value(kShowTrayIcon, kDefaultShowTrayIcon).toBool());
+  ui_->checkbox_keeprunning->setEnabled(ui_->checkbox_showtrayicon->isChecked());
   ui_->checkbox_keeprunning->setChecked(s.value(kKeepRunning, kDefaultKeepRunning).toBool());
-  ui_->checkbox_trayicon_progress->setEnabled(systemtray_available && ui_->checkbox_showtrayicon->isChecked());
-  ui_->checkbox_trayicon_progress->setChecked(systemtray_available && ui_->checkbox_showtrayicon->isChecked() && s.value(kTrayIconProgress, kDefaultTrayIconProgress).toBool());
-  ui_->radiobutton_hide->setEnabled(systemtray_available && ui_->checkbox_showtrayicon->isChecked());
+  ui_->checkbox_trayicon_progress->setEnabled(ui_->checkbox_showtrayicon->isChecked());
+  ui_->checkbox_trayicon_progress->setChecked(s.value(kTrayIconProgress, kDefaultTrayIconProgress).toBool());
+  ui_->radiobutton_hide->setEnabled(ui_->checkbox_showtrayicon->isChecked());
 #endif
 
 #if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
@@ -192,7 +189,7 @@ void BehaviourSettingsPage::Load() {
       ui_->radiobutton_show_minimized->setChecked(true);
       break;
     case StartupBehaviour::Hide:
-      if (systemtray_available && ui_->checkbox_showtrayicon->isChecked()) {
+      if (ui_->checkbox_showtrayicon->isChecked()) {
         ui_->radiobutton_hide->setChecked(true);
         break;
       }
