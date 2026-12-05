@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2020-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,6 +25,7 @@
 #include <QStringList>
 #include <QAction>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusReply>
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
@@ -52,7 +53,8 @@ GlobalShortcutsBackendKGlobalAccel::GlobalShortcutsBackendKGlobalAccel(GlobalSho
 
 bool GlobalShortcutsBackendKGlobalAccel::IsKGlobalAccelAvailable() {
 
-  return QDBusConnection::sessionBus().interface()->isServiceRegistered(QLatin1String(kKGlobalAccelService));
+  QDBusConnectionInterface *session_bus_interface = QDBusConnection::sessionBus().interface();
+  return session_bus_interface && session_bus_interface->isServiceRegistered(QLatin1String(kKGlobalAccelService));
 
 }
 
@@ -76,7 +78,7 @@ bool GlobalShortcutsBackendKGlobalAccel::DoRegister() {
 
   qLog(Debug) << "Registering";
 
-  if (!QDBusConnection::sessionBus().interface()->isServiceRegistered(QLatin1String(kKGlobalAccelService))) {
+  if (!IsKGlobalAccelAvailable()) {
     qLog(Warning) << "KGlobalAccel is not registered";
     return false;
   }
