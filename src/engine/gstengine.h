@@ -115,6 +115,7 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
 
  private Q_SLOTS:
   void EndOfStreamReached(const int pipeline_id, const bool has_next_track);
+  void PipelineAboutToFinish(const int pipeline_id);
   void HandlePipelineError(const int pipeline_id, const int domain, const int error_code, const QString &message, const QString &debugstr);
   void NewMetaData(const int pipeline_id, const EngineMetadata &engine_metadata);
   void AddBufferToScope(GstBuffer *buf, const int pipeline_id, const QString &format);

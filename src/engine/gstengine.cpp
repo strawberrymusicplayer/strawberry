@@ -753,6 +753,16 @@ void GstEngine::timerEvent(QTimerEvent *e) {
 
 }
 
+void GstEngine::PipelineAboutToFinish(const int pipeline_id) {
+
+  if (!current_pipeline_ || current_pipeline_->id() != pipeline_id) {
+    return;
+  }
+
+  EmitAboutToFinish();
+
+}
+
 void GstEngine::EndOfStreamReached(const int pipeline_id, const bool has_next_track) {
 
   if (!current_pipeline_ || current_pipeline_->id() != pipeline_id) {
@@ -986,7 +996,7 @@ void GstEngine::StartFadeout(GstEnginePipelinePtr pipeline) {
   QObject::disconnect(&*pipeline, &GstEnginePipeline::BufferingFinished, this, &GstEngine::BufferingFinished);
   QObject::disconnect(&*pipeline, &GstEnginePipeline::VolumeChanged, this, &EngineBase::UpdateVolume);
   QObject::disconnect(&*pipeline, &GstEnginePipeline::MuteChanged, this, &EngineBase::UpdateMute);
-  QObject::disconnect(&*pipeline, &GstEnginePipeline::AboutToFinish, this, &EngineBase::EmitAboutToFinish);
+  QObject::disconnect(&*pipeline, &GstEnginePipeline::AboutToFinish, this, &GstEngine::PipelineAboutToFinish);
 
   fadeout_pipelines_.insert(pipeline->id(), pipeline);
   pipeline->RemoveAllBufferConsumers();
@@ -1076,7 +1086,7 @@ GstEnginePipelinePtr GstEngine::CreatePipeline() {
   QObject::connect(&*pipeline, &GstEnginePipeline::BufferingFinished, this, &GstEngine::BufferingFinished);
   QObject::connect(&*pipeline, &GstEnginePipeline::VolumeChanged, this, &EngineBase::UpdateVolume);
   QObject::connect(&*pipeline, &GstEnginePipeline::MuteChanged, this, &EngineBase::UpdateMute);
-  QObject::connect(&*pipeline, &GstEnginePipeline::AboutToFinish, this, &EngineBase::EmitAboutToFinish);
+  QObject::connect(&*pipeline, &GstEnginePipeline::AboutToFinish, this, &GstEngine::PipelineAboutToFinish);
 
   return pipeline;
 

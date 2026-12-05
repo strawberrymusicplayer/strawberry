@@ -19,6 +19,7 @@
 
 #include <atomic>
 #include <memory>
+#include <thread>
 
 #include "gtest_include.h"
 
@@ -490,6 +491,13 @@ class GstEngineTest {
   static int QueuedSeeks(const GstEngine &engine) { return engine.current_pipeline_->queued_seeks_.load(); }
   static bool PendingStateFromBuffering(const GstEngine &engine) { return engine.current_pipeline_->pending_state_from_buffering_.load(); }
   static bool HasPipeline(const GstEngine &engine) { return engine.current_pipeline_ != nullptr; }
+  static GstEnginePipelinePtr CurrentPipeline(const GstEngine &engine) { return engine.current_pipeline_; }
+
+  // Emits about-to-finish of the pipeline from another thread, like the streaming thread does, so it's queued to the engine.
+  static void EmitAboutToFinishFromStreamingThread(const GstEnginePipelinePtr &pipeline) {
+    std::thread thread([&pipeline]() { Q_EMIT pipeline->AboutToFinish(pipeline->id()); });
+    thread.join();
+  }
   static bool DeviceWarmupAfterSeek(const GstEngine &engine) { return engine.current_pipeline_->device_warmup_after_seek_.load(); }
   static bool PlayPending(const GstEngine &engine) { return engine.current_pipeline_->play_pending(); }
   static void Play(GstEngine &engine) { engine.current_pipeline_->Play(false, 0); }
@@ -631,6 +639,32 @@ class GstEngineFadingTest : public ::testing::Test {
   bool discovery_connected_ = false;
   std::unique_ptr<GstEngine> engine_;
 };
+
+// Regression test: about-to-finish is queued from the streaming thread, one of a pipeline which was replaced since was handled as about-to-finish of the track loaded after it, which started the next track right away when crossfading automatically.
+TEST_F(GstEngineFadingTest, AboutToFinishOfReplacedPipelineIsIgnored) {
+
+  ASSERT_TRUE(Load());
+  const GstEnginePipelinePtr previous_pipeline = GstEngineTest::CurrentPipeline(*engine_);
+  ASSERT_NE(nullptr, previous_pipeline);
+
+  int track_about_to_end = 0;
+  QObject::connect(&*engine_, &EngineBase::TrackAboutToEnd, &*engine_, [&track_about_to_end]() { ++track_about_to_end; });
+
+  // The previous track is about to finish, and another track is loaded before the queued signal is handled.
+  GstEngineTest::EmitAboutToFinishFromStreamingThread(previous_pipeline);
+  ASSERT_TRUE(Load());
+  const GstEnginePipelinePtr pipeline = GstEngineTest::CurrentPipeline(*engine_);
+  ASSERT_NE(nullptr, pipeline);
+  ASSERT_NE(previous_pipeline, pipeline);
+  ProcessEventsFor(200);
+  EXPECT_EQ(0, track_about_to_end);
+
+  // About-to-finish of the current pipeline is still handled.
+  GstEngineTest::EmitAboutToFinishFromStreamingThread(pipeline);
+  EXPECT_TRUE(WaitFor([&track_about_to_end]() { return track_about_to_end > 0; }));
+  EXPECT_EQ(1, track_about_to_end);
+
+}
 
 // Fading out needs the pipeline to be built while fading was enabled.
 TEST_F(GstEngineFadingTest, StopFadesOutPipelineWithFadingElement) {

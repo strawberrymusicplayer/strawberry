@@ -172,7 +172,7 @@ class GstEnginePipeline : public QObject {
   void Error(const int pipeline_id, const int domain, const int error_code, const QString &message, const QString &debug);
   void EndOfStreamReached(const int pipeline_id, const bool has_next_track);
   void MetadataFound(const int pipeline_id, const EngineMetadata &bundle);
-  void AboutToFinish();
+  void AboutToFinish(const int pipeline_id);
   void Finished();
   void VolumeChanged(const uint volume);
   void MuteChanged(const bool mute);

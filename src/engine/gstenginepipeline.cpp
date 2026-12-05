@@ -1746,7 +1746,7 @@ void GstEnginePipeline::AboutToFinishCallback(GstPlayBin *playbin, gpointer self
   // SetNextUrl is self-guarding: it CASes next_uri_set_ false→true so only one of any concurrent about-to-finish / PrepareNextUrl callers wins.
   instance->SetNextUrl();
 
-  Q_EMIT instance->AboutToFinish();
+  Q_EMIT instance->AboutToFinish(instance->id());
 
 }
 
