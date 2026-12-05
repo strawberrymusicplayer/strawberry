@@ -159,6 +159,32 @@ TEST(FilterParserTest, UnknownYear) {
   EXPECT_FALSE(Accepts(u"originalyear:<=0"_s, SongWithYears(-1, 1971)));
 }
 
+Song SongWithRating(const float rating) {
+  Song song;
+  song.set_rating(rating);
+  return song;
+}
+
+TEST(FilterParserTest, Rating) {
+  EXPECT_TRUE(Accepts(u"rating:4"_s, SongWithRating(0.8F)));
+  EXPECT_FALSE(Accepts(u"rating:4"_s, SongWithRating(0.9F)));
+  EXPECT_TRUE(Accepts(u"rating:>=4"_s, SongWithRating(0.9F)));
+  EXPECT_FALSE(Accepts(u"rating:>=4"_s, SongWithRating(0.6F)));
+}
+
+TEST(FilterParserTest, HalfStarRating) {
+  EXPECT_TRUE(Accepts(u"rating:4.5"_s, SongWithRating(0.9F)));
+  EXPECT_FALSE(Accepts(u"rating:4.5"_s, SongWithRating(0.8F)));
+  // A half star rating isn't the rating of songs which aren't rated.
+  EXPECT_FALSE(Accepts(u"rating:4.5"_s, SongWithRating(-1.0F)));
+  EXPECT_TRUE(Accepts(u"rating:>=4.5"_s, SongWithRating(0.9F)));
+  EXPECT_TRUE(Accepts(u"rating:>=4.5"_s, SongWithRating(1.0F)));
+  EXPECT_FALSE(Accepts(u"rating:>=4.5"_s, SongWithRating(0.8F)));
+  EXPECT_FALSE(Accepts(u"rating:>=4.5"_s, SongWithRating(-1.0F)));
+  EXPECT_TRUE(Accepts(u"rating:<0.5"_s, SongWithRating(-1.0F)));
+  EXPECT_FALSE(Accepts(u"rating:<0.5"_s, SongWithRating(0.2F)));
+}
+
 Song SongWithLength(const qint64 length_nanosec) {
   Song song;
   song.set_length_nanosec(length_nanosec);
