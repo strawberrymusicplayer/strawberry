@@ -345,9 +345,22 @@ void QobuzRequest::ArtistsSearch() {
 
 }
 
+int QobuzRequest::SearchRequestLimit(const int search_limit, const int offset) {
+
+  if (search_limit <= 0) return 0;
+  if (offset >= search_limit) return -1;
+
+  return search_limit - offset;
+
+}
+
 void QobuzRequest::AddArtistsSearchRequest(const int offset) {
 
-  AddArtistsRequest(offset, service_->artistssearchlimit());
+  // The next pages are only requested for the rest of the search limit, the service can return less than requested in a page.
+  const int limit = SearchRequestLimit(service_->artistssearchlimit(), offset);
+  if (limit < 0) return;
+
+  AddArtistsRequest(offset, limit);
 
 }
 
@@ -361,7 +374,10 @@ void QobuzRequest::AlbumsSearch() {
 
 void QobuzRequest::AddAlbumsSearchRequest(const int offset) {
 
-  AddAlbumsRequest(offset, service_->albumssearchlimit());
+  const int limit = SearchRequestLimit(service_->albumssearchlimit(), offset);
+  if (limit < 0) return;
+
+  AddAlbumsRequest(offset, limit);
 
 }
 
@@ -375,7 +391,10 @@ void QobuzRequest::SongsSearch() {
 
 void QobuzRequest::AddSongsSearchRequest(const int offset) {
 
-  AddSongsRequest(offset, service_->songssearchlimit());
+  const int limit = SearchRequestLimit(service_->songssearchlimit(), offset);
+  if (limit < 0) return;
+
+  AddSongsRequest(offset, limit);
 
 }
 
