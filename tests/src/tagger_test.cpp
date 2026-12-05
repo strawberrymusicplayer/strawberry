@@ -2353,6 +2353,38 @@ TEST_F(TaggerTest, TestMP4AudioFileCompilation) {
 
 }
 
+// A song without a compilation tag with the album artist or the artist Various Artists, in any case, is a compilation.
+TEST_F(TaggerTest, TestFLACAudioFileVariousArtistsIsCompilation) {
+
+  TemporaryResource r(u":/audio/strawberry.flac"_s);
+
+  {
+    Song song;
+    song.set_artist(u"strawberry artist"_s);
+    song.set_albumartist(u"Various Artists"_s);
+    WriteSongToFile(song, r.fileName());
+  }
+
+  {
+    const Song song = ReadSongFromFile(r.fileName());
+    ASSERT_EQ(u"Various Artists"_s, song.albumartist());
+    EXPECT_TRUE(song.compilation());
+  }
+
+  {
+    Song song;
+    song.set_artist(u"VARIOUS ARTISTS"_s);
+    WriteSongToFile(song, r.fileName());
+  }
+
+  {
+    const Song song = ReadSongFromFile(r.fileName());
+    ASSERT_EQ(u"VARIOUS ARTISTS"_s, song.artist());
+    EXPECT_TRUE(song.compilation());
+  }
+
+}
+
 TEST_F(TaggerTest, TestFLACAudioFilePlaycount) {
 
   TemporaryResource r(u":/audio/strawberry.flac"_s);

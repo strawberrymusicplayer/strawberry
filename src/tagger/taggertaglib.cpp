@@ -805,7 +805,7 @@ TaggerResult TaggerTagLib::Read(SharedPtr<TagLib::FileRef> fileref, Song *song) 
     // Compilation wasn't set, but if the artist is VA assume it's a compilation
     const QString &albumartist = song->albumartist();
     const QString &artist = song->artist();
-    if (artist.compare("various artists"_L1) == 0 || albumartist.compare("various artists"_L1) == 0) {
+    if (artist.compare("various artists"_L1, Qt::CaseInsensitive) == 0 || albumartist.compare("various artists"_L1, Qt::CaseInsensitive) == 0) {
       song->set_compilation(true);
     }
   }
