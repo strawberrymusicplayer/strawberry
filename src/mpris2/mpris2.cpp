@@ -212,7 +212,7 @@ void Mpris2::EngineStateChanged(EngineBase::State newState) {
   EmitNotification(u"CanPlay"_s);
   EmitNotification(u"CanPause"_s);
   EmitNotification(u"PlaybackStatus"_s, PlaybackStatus(newState));
-  if (newState == EngineBase::State::Playing) EmitNotification(u"CanSeek"_s, CanSeek(newState));
+  EmitNotification(u"CanSeek"_s, CanSeek(newState));
 
 }
 
@@ -635,7 +635,16 @@ bool Mpris2::CanSeek() const {
 }
 
 bool Mpris2::CanSeek(EngineBase::State state) const {
-  return player_->GetCurrentItem() && state != EngineBase::State::Empty && !player_->GetCurrentItem()->EffectiveMetadata().is_stream();
+
+  const PlaylistItemPtr current_item = player_->GetCurrentItem();
+  if (!current_item) return false;
+
+  return CanSeek(state, !(current_item->options() & PlaylistItem::Option::SeekDisabled), current_item->EffectiveMetadata().length_nanosec());
+
+}
+
+bool Mpris2::CanSeek(const EngineBase::State state, const bool seek_enabled, const qint64 length_nanosec) {
+  return seek_enabled && (state == EngineBase::State::Playing || state == EngineBase::State::Paused) && length_nanosec > 0;
 }
 
 bool Mpris2::CanControl() const { return true; }

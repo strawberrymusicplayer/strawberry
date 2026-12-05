@@ -94,6 +94,7 @@ class Mpris2 : public QObject {
 
   // Returns the position in nanoseconds to seek to for a seek by the offset in microseconds from a D-Bus client, limited to the start and the end of the song.
   static quint64 SeekPositionNanosec(const qint64 position_nanosec, const qint64 length_nanosec, const qint64 offset_usec);
+  static bool CanSeek(const EngineBase::State state, const bool seek_enabled, const qint64 length_nanosec);
 
   // These properties are exposed over D-Bus, where change notification is done through the org.freedesktop.DBus.Properties.PropertiesChanged signal emitted by EmitNotification, so the dynamic properties have no Qt NOTIFY signal.
 
