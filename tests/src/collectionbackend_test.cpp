@@ -327,6 +327,61 @@ TEST_F(CollectionBackendTest, UpdateSongsBySongIDKeepsMissingSongs) {
 
 }
 
+// Removing one song of a streaming service album or artist from the favorites removes the whole album or artist from the favorites, so all its songs are deleted.
+TEST_F(CollectionBackendTest, DeleteSongsOfAlbumsDeletesAllSongsOfTheAlbums) {
+
+  SongMap songs;
+  for (const QString &title : QStringList{u"First"_s, u"Second"_s, u"Third"_s}) {
+    Song song(Song::Source::Tidal);
+    song.set_song_id(title);
+    song.set_title(title);
+    song.set_url(QUrl(u"tidal:"_s + title));
+    song.set_directory_id(0);
+    song.set_artist_id(u"artist"_s);
+    song.set_album_id(title == u"Third"_s ? u"other album"_s : u"album"_s);
+    songs.insert(song.song_id(), song);
+  }
+  backend_->UpdateSongsBySongID(songs);
+  ASSERT_EQ(3, backend_->GetAllSongs().count());
+
+  QSignalSpy deleted_spy(&*backend_, &CollectionBackend::SongsDeleted);
+  backend_->DeleteSongsOfAlbums(backend_->GetSongsBySongId(QStringList() << u"First"_s));
+
+  ASSERT_EQ(1, deleted_spy.count());
+  EXPECT_EQ(2, deleted_spy[0][0].value<SongList>().count());
+  const SongList all_songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, all_songs.count());
+  EXPECT_EQ(u"Third"_s, all_songs.first().song_id());
+
+}
+
+TEST_F(CollectionBackendTest, DeleteSongsOfArtistsDeletesAllSongsOfTheArtists) {
+
+  SongMap songs;
+  for (const QString &title : QStringList{u"First"_s, u"Second"_s, u"Third"_s}) {
+    Song song(Song::Source::Tidal);
+    song.set_song_id(title);
+    song.set_title(title);
+    song.set_url(QUrl(u"tidal:"_s + title));
+    song.set_directory_id(0);
+    song.set_artist_id(title == u"Third"_s ? u"other artist"_s : u"artist"_s);
+    song.set_album_id(title);
+    songs.insert(song.song_id(), song);
+  }
+  backend_->UpdateSongsBySongID(songs);
+  ASSERT_EQ(3, backend_->GetAllSongs().count());
+
+  QSignalSpy deleted_spy(&*backend_, &CollectionBackend::SongsDeleted);
+  backend_->DeleteSongsOfArtists(backend_->GetSongsBySongId(QStringList() << u"Second"_s));
+
+  ASSERT_EQ(1, deleted_spy.count());
+  EXPECT_EQ(2, deleted_spy[0][0].value<SongList>().count());
+  const SongList all_songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, all_songs.count());
+  EXPECT_EQ(u"Third"_s, all_songs.first().song_id());
+
+}
+
 class SingleSong : public CollectionBackendTest {
  protected:
   void SetUp() override {

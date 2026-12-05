@@ -268,6 +268,8 @@ class CollectionBackend : public CollectionBackendInterface {
   void UpdateMTimesOnly(const SongList &songs);
   void DeleteSongs(const SongList &songs);
   void DeleteSongsByUrls(const QList<QUrl> &url);
+  void DeleteSongsOfAlbums(const SongList &songs);
+  void DeleteSongsOfArtists(const SongList &songs);
   void MarkSongsUnavailable(const SongList &songs, const bool unavailable = true);
   void AddOrUpdateSubdirs(const CollectionSubdirectoryList &subdirs);
   void DeleteSubdirs(const CollectionSubdirectoryList &subdirs);
@@ -344,6 +346,7 @@ class CollectionBackend : public CollectionBackendInterface {
 
   Song GetSongBySongId(const QString &song_id, QSqlDatabase &db);
   SongList GetSongsBySongId(const QStringList &song_ids, QSqlDatabase &db);
+  SongList GetSongsByColumnValues(const QString &column, const QStringList &values);
 
  private:
   SharedPtr<Database> db_;
