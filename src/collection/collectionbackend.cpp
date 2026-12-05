@@ -2006,15 +2006,13 @@ void CollectionBackend::ForceCompilation(const QString &album, const QStringList
   for (const QString &artist : artists) {
 
     // Update the songs
-    QString sql(QStringLiteral("UPDATE %1 SET compilation_on = :compilation_on, compilation_off = :compilation_off, compilation_effective = ((compilation OR compilation_detected OR :compilation_on) AND NOT :compilation_off) + 0 WHERE album = :album AND unavailable = 0").arg(songs_table_));
-    if (!artist.isEmpty()) sql += " AND artist = :artist"_L1;
-
+    // The songs without an artist are only the songs of the album without an artist, not the songs of all artists, an empty artist is stored as an empty string.
     SqlQuery q(db);
-    q.prepare(sql);
+    q.prepare(QStringLiteral("UPDATE %1 SET compilation_on = :compilation_on, compilation_off = :compilation_off, compilation_effective = ((compilation OR compilation_detected OR :compilation_on) AND NOT :compilation_off) + 0 WHERE album = :album AND artist = :artist AND unavailable = 0").arg(songs_table_));
     q.BindValue(u":compilation_on"_s, on ? 1 : 0);
     q.BindValue(u":compilation_off"_s, on ? 0 : 1);
     q.BindValue(u":album"_s, album);
-    if (!artist.isEmpty()) q.BindValue(u":artist"_s, artist);
+    q.BindStringValue(u":artist"_s, artist);
 
     if (!q.Exec()) {
       db_->ReportErrors(q);
@@ -2026,7 +2024,7 @@ void CollectionBackend::ForceCompilation(const QString &album, const QStringList
     CollectionQuery query(db, songs_table_);
     query.SetColumnSpec(Song::kRowIdColumnSpec);
     query.AddWhere(u"album"_s, album);
-    if (!artist.isEmpty()) query.AddWhere(u"artist"_s, artist);
+    query.AddWhere(u"artist"_s, artist);
 
     if (!query.Exec()) {
       ReportErrors(query);
