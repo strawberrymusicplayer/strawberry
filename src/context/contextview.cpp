@@ -563,6 +563,9 @@ void ContextView::SearchLyrics() {
 
 void ContextView::FadeStopFinished() {
 
+  // A song can start while fading to the stopped cover, before its own cover is loaded, the song is still shown then.
+  if (song_playing_.is_valid()) return;
+
   widget_stacked_->setCurrentWidget(widget_stop_);
   NoSong();
   ResetSong();
