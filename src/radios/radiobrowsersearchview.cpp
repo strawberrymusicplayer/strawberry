@@ -53,6 +53,7 @@ RadioBrowserSearchView::RadioBrowserSearchView(QWidget *parent)
       context_menu_(nullptr),
       action_add_to_playlist_(nullptr),
       current_offset_(0),
+      requested_offset_(0),
       search_limit_(100),
       hide_broken_(true),
       has_more_(false),
@@ -163,6 +164,7 @@ void RadioBrowserSearchView::SearchTriggered() {
   search_timer_->stop();
 
   current_offset_ = 0;
+  requested_offset_ = 0;
   model_->Clear();
   DoSearch();
 
@@ -179,12 +181,13 @@ void RadioBrowserSearchView::DoSearch() {
   ui_->label_status->setText(tr("Searching..."));
   ui_->stacked->setCurrentWidget(ui_->page_results);
 
-  service_->Search(query, country, QString(), QString(), order, search_limit_, current_offset_, hide_broken_);
+  service_->Search(query, country, QString(), QString(), order, search_limit_, requested_offset_, hide_broken_);
 
 }
 
 void RadioBrowserSearchView::SearchFinished(const RadioChannelList &channels, const bool has_more) {
 
+  current_offset_ = requested_offset_;
   has_more_ = has_more;
   ui_->button_loadmore->setVisible(has_more);
 
@@ -237,7 +240,7 @@ void RadioBrowserSearchView::CountriesLoaded(const QList<QPair<QString, QString>
 
 void RadioBrowserSearchView::LoadMore() {
 
-  current_offset_ += search_limit_;
+  requested_offset_ = current_offset_ + search_limit_;
   DoSearch();
 
 }
