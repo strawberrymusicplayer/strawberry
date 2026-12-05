@@ -63,6 +63,7 @@ class OrganizeFormat {
  private:
   QString ParseBlock(QString block, const Song &song, bool *have_tagdata = nullptr, bool *any_empty = nullptr) const;
   QString TagValue(const QString &tag, const Song &song) const;
+  QString ReplaceNonAsciiCharacters(QString text) const;
 
   QString format_;
   bool remove_problematic_;
