@@ -2506,6 +2506,40 @@ TEST_F(TaggerTest, TestMP4AudioFilePlaycount) {
 
 }
 
+TEST_F(TaggerTest, TestWAVAudioFilePlaycount) {
+
+  TemporaryResource r(u":/audio/strawberry.wav"_s);
+
+  {
+    Song song;
+    song.set_playcount(4);
+    WriteSongPlaycountToFile(song, r.fileName());
+  }
+
+  {
+    Song song = ReadSongFromFile(r.fileName());
+    EXPECT_EQ(4, song.playcount());
+  }
+
+}
+
+TEST_F(TaggerTest, TestAIFFAudioFilePlaycount) {
+
+  TemporaryResource r(u":/audio/strawberry.aif"_s);
+
+  {
+    Song song;
+    song.set_playcount(4);
+    WriteSongPlaycountToFile(song, r.fileName());
+  }
+
+  {
+    Song song = ReadSongFromFile(r.fileName());
+    EXPECT_EQ(4, song.playcount());
+  }
+
+}
+
 TEST_F(TaggerTest, TestMP3AudioFileSyncedLyrics) {
 
   TemporaryResource r(u":/audio/strawberry.mp3"_s);
@@ -3310,6 +3344,40 @@ TEST_F(TaggerTest, TestMP3AudioFilePOPMRatingRounding) {
 TEST_F(TaggerTest, TestMP4AudioFileRating) {
 
   TemporaryResource r(u":/audio/strawberry.m4a"_s);
+
+  {
+    Song song;
+    song.set_rating(0.4F);
+    WriteSongRatingToFile(song, r.fileName());
+  }
+
+  {
+    Song song = ReadSongFromFile(r.fileName());
+    EXPECT_EQ(0.4F, song.rating());
+  }
+
+}
+
+TEST_F(TaggerTest, TestWAVAudioFileRating) {
+
+  TemporaryResource r(u":/audio/strawberry.wav"_s);
+
+  {
+    Song song;
+    song.set_rating(0.4F);
+    WriteSongRatingToFile(song, r.fileName());
+  }
+
+  {
+    Song song = ReadSongFromFile(r.fileName());
+    EXPECT_EQ(0.4F, song.rating());
+  }
+
+}
+
+TEST_F(TaggerTest, TestAIFFAudioFileRating) {
+
+  TemporaryResource r(u":/audio/strawberry.aif"_s);
 
   {
     Song song;

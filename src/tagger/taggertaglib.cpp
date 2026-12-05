@@ -2601,6 +2601,18 @@ TaggerResult TaggerTagLib::SaveSongPlaycount(const QString &filename, const uint
       SetPlaycount(tag, playcount);
     }
   }
+  else if (TagLib::RIFF::WAV::File *wav_file = dynamic_cast<TagLib::RIFF::WAV::File*>(fileref->file())) {
+    TagLib::ID3v2::Tag *tag = wav_file->ID3v2Tag();
+    if (tag) {
+      SetPlaycount(tag, playcount);
+    }
+  }
+  else if (TagLib::RIFF::AIFF::File *aiff_file = dynamic_cast<TagLib::RIFF::AIFF::File*>(fileref->file())) {
+    TagLib::ID3v2::Tag *tag = aiff_file->tag();
+    if (tag) {
+      SetPlaycount(tag, playcount);
+    }
+  }
   else if (TagLib::MP4::File *mp4_file = dynamic_cast<TagLib::MP4::File*>(fileref->file())) {
     TagLib::MP4::Tag *tag = mp4_file->tag();
     if (tag) {
@@ -2738,6 +2750,18 @@ TaggerResult TaggerTagLib::SaveSongRating(const QString &filename, const float r
   }
   else if (TagLib::MPEG::File *mpeg_file = dynamic_cast<TagLib::MPEG::File*>(fileref->file())) {
     TagLib::ID3v2::Tag *tag = mpeg_file->ID3v2Tag(true);
+    if (tag) {
+      SetRating(tag, rating);
+    }
+  }
+  else if (TagLib::RIFF::WAV::File *wav_file = dynamic_cast<TagLib::RIFF::WAV::File*>(fileref->file())) {
+    TagLib::ID3v2::Tag *tag = wav_file->ID3v2Tag();
+    if (tag) {
+      SetRating(tag, rating);
+    }
+  }
+  else if (TagLib::RIFF::AIFF::File *aiff_file = dynamic_cast<TagLib::RIFF::AIFF::File*>(fileref->file())) {
+    TagLib::ID3v2::Tag *tag = aiff_file->tag();
     if (tag) {
       SetRating(tag, rating);
     }
