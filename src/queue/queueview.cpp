@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -33,6 +33,7 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QToolButton>
+#include <QShortcut>
 
 #include "includes/shared_ptr.h"
 #include "core/iconloader.h"
@@ -62,8 +63,10 @@ QueueView::QueueView(QWidget *parent)
   ui_->remove->setIcon(IconLoader::Load(u"edit-delete"_s));
   ui_->clear->setIcon(IconLoader::Load(u"edit-clear-list"_s));
 
-  // Set a standard shortcut
-  ui_->remove->setShortcut(QKeySequence::Delete);
+  // The delete key only removes the songs from the queue when the queue has the focus, the shortcut of the button would be for the whole window, so it would also remove the songs selected in the queue instead of the songs in the playlist.
+  QShortcut *remove_shortcut = new QShortcut(QKeySequence(QKeySequence::Delete), ui_->list);
+  remove_shortcut->setContext(Qt::WidgetShortcut);
+  QObject::connect(remove_shortcut, &QShortcut::activated, ui_->remove, &QToolButton::click);
 
   // Button connections
   QObject::connect(ui_->move_down, &QToolButton::clicked, this, &QueueView::MoveDown);
