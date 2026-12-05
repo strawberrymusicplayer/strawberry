@@ -852,7 +852,8 @@ QList<QUrl> MacOsDeviceLister::MakeDeviceUrls(const QString &serial) {
 #ifdef HAVE_MTP
   if (IsMTPSerial(serial)) {
     const MTPDevice mtp_device = MTPDeviceForSerial(serial);
-    const QString str = QString::asprintf("gphoto2://usb-%d-%d/", mtp_device.bus, mtp_device.address);
+    // The URL scheme is the one MtpDevice handles, with the gphoto2 scheme DeviceManager didn't find a device class for it, and took it as built without libmtp.
+    const QString str = QString::asprintf("mtp://usb-%d-%d/", mtp_device.bus, mtp_device.address);
     QUrlQuery url_query;
     url_query.addQueryItem(u"vendor"_s, mtp_device.vendor);
     url_query.addQueryItem(u"vendor_id"_s, QString::number(mtp_device.vendor_id));
