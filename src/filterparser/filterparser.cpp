@@ -571,10 +571,10 @@ qint64 FilterParser::ParseTime(const QString &time_str) {
 }
 
 // Parses a rating search term to float.
-//  If the rating is a number from 0-5, map it to 0-1
+//  If the rating is a number of stars from 0-5, which can be half stars like 4.5, map it to 0-1
 //  To use float values directly, the search term can be prefixed with "f" (rating:>f0.2)
 //  If search string is 0, or by default, uses -1
-// @param rating_str: Rating search 0-5, or "f0.2"
+// @param rating_str: Rating search 0-5, like "4" or "4.5", or "f0.2"
 // @return float: rating from 0-1 or -1 if not rated.
 
 float FilterParser::ParseRating(const QString &rating_str) {
@@ -605,10 +605,10 @@ float FilterParser::ParseRating(const QString &rating_str) {
   }
   else {
     bool ok = false;
-    const int rating_input = rating_str.toInt(&ok);
-    // Is valid int from 0-5: convert to float
+    const float rating_input = rating_str.toFloat(&ok);
+    // Is a valid number of stars from 0-5, which can be half stars like 4.5: convert to 0-1
     if (ok && rating_input >= 0 && rating_input <= 5) {
-      rating = static_cast<float>(rating_input) / 5.0F;
+      rating = rating_input / 5.0F;
     }
   }
 
