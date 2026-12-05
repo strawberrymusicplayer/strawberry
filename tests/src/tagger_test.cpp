@@ -197,8 +197,7 @@ class TaggerTest : public ::testing::Test {
     EXPECT_TRUE(song_reread.composersort().isEmpty());
     EXPECT_TRUE(song_reread.performer().isEmpty());
     EXPECT_TRUE(song_reread.performersort().isEmpty());
-    // The test files can have a grouping in another field than the one written, so it's compared with the grouping read into a new song.
-    EXPECT_EQ(ReadSongFromFile(r.fileName()).grouping(), song_reread.grouping());
+    EXPECT_TRUE(song_reread.grouping().isEmpty());
     EXPECT_TRUE(song_reread.genre().isEmpty());
     EXPECT_TRUE(song_reread.comment().isEmpty());
     EXPECT_TRUE(song_reread.lyrics().isEmpty());
@@ -2840,6 +2839,31 @@ TEST_F(TaggerTest, TestFLACAudioFileRereadingClearsRemovedTags) {
 TEST_F(TaggerTest, TestMP3AudioFileRereadingClearsRemovedTags) {
 
   TestRereadingRemovedTags(u":/audio/strawberry.mp3"_s);
+
+}
+
+// Regression test: the CONTENT GROUP field was kept when the grouping was written to the GROUPING field, and it's read when there's no GROUPING field, so a removed grouping was read again.
+TEST_F(TaggerTest, TestFLACAudioFileContentGroupIsRemoved) {
+
+  TemporaryResource r(u":/audio/strawberry.flac"_s);
+  SetFLACVorbisCommentField(r.fileName(), "CONTENT GROUP", "old grouping");
+  Song song = ReadSongFromFile(r.fileName());
+  ASSERT_EQ(u"old grouping"_s, song.grouping());
+
+  song.set_grouping(QString());
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_TRUE(ReadSongFromFile(r.fileName()).grouping().isEmpty());
+  EXPECT_FALSE(FLACVorbisCommentFields(r.fileName()).contains("CONTENT GROUP"));
+
+  // A changed grouping is written to the GROUPING field only.
+  SetFLACVorbisCommentField(r.fileName(), "CONTENT GROUP", "old grouping");
+  song.set_grouping(u"new grouping"_s);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_EQ(u"new grouping"_s, ReadSongFromFile(r.fileName()).grouping());
+  const TagLib::Ogg::FieldListMap fields = FLACVorbisCommentFields(r.fileName());
+  EXPECT_FALSE(fields.contains("CONTENT GROUP"));
+  ASSERT_TRUE(fields.contains("GROUPING"));
+  EXPECT_EQ(TagLib::String("new grouping"), fields["GROUPING"].front());
 
 }
 

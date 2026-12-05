@@ -1994,6 +1994,7 @@ bool TaggerTagLib::SetVorbisComments(TagLib::Ogg::XiphComment *vorbis_comment, c
   vorbis_comment->addField(kVorbisComment_Performer, QStringToTagLibString(song.performer()), true);
   vorbis_comment->addField(kVorbisComment_PerformerSort, QStringToTagLibString(song.performersort()), true);
   vorbis_comment->addField(kVorbisComment_Grouping1, QStringToTagLibString(song.grouping()), true);
+  vorbis_comment->removeFields(kVorbisComment_Grouping2);
   vorbis_comment->addField(kVorbisComment_Track, QStringToTagLibString(NumberWithTotal(song.track(), previous_track)), true);
   vorbis_comment->addField(kVorbisComment_Disc, QStringToTagLibString(NumberWithTotal(song.disc(), previous_disc)), true);
   vorbis_comment->addField(kVorbisComment_Compilation, QStringToTagLibString(song.compilation() ? u"1"_s : QString()), true);
