@@ -353,7 +353,12 @@ void PlayingWidget::SetHeight(int height) {
   update();
 
   if (height >= total_height_ - 5) visible_ = true;
-  if (height <= 5) visible_ = false;
+  if (height <= 5) {
+    visible_ = false;
+    // The fade to the current track is not continued while hidden, so the previous track is removed, otherwise it would be shown faded over the current track when shown again.
+    timeline_fade_->stop();
+    pixmap_previous_track_ = QPixmap();
+  }
 
   if (timeline_show_hide_->state() == QTimeLine::Running) {
     if (timeline_show_hide_->direction() == QTimeLine::Backward && enabled_ && active_) {
