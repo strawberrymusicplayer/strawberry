@@ -3579,14 +3579,17 @@ void GstEnginePipeline::SetNextUrl() {
 
   // Set the next uri. When the current song ends it will be played automatically and a STREAM_START message is send to the bus.
   // When the next uri is not playable an error message is send when the pipeline goes to PLAY (or PAUSE) state or immediately if it is currently in PLAY state.
+  // The uri is set without holding the lock for it, playbin3 sets up the source of the next uri right away when the current stream is about to finish, and the source setup takes the lock for the current URL, which is taken before the lock for the next URL elsewhere.
+  QByteArray next_gst_url;
   {
     QMutexLocker l(&mutex_next_url_);
-    // The transition happens when the current stream ends, so keep ignoring volume and mute changes until the next stream started.
-    // This is set before the next URL, since the stream start or an error for it can clear it as soon as it is set, which setting this after would undo.
-    gapless_transition_ = true;
-    qLog(Debug) << "Setting next URL to" << Utilities::UrlForLog(next_gst_url_);
-    g_object_set(G_OBJECT(pipeline_), "uri", next_gst_url_.constData(), nullptr);
+    next_gst_url = next_gst_url_;
   }
+  // The transition happens when the current stream ends, so keep ignoring volume and mute changes until the next stream started.
+  // This is set before the next URL, since the stream start or an error for it can clear it as soon as it is set, which setting this after would undo.
+  gapless_transition_ = true;
+  qLog(Debug) << "Setting next URL to" << Utilities::UrlForLog(next_gst_url);
+  g_object_set(G_OBJECT(pipeline_), "uri", next_gst_url.constData(), nullptr);
   about_to_finish_ = false;
 
 }
