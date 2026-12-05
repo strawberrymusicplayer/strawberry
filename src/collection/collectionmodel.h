@@ -147,6 +147,8 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
 
   void Init();
   void Reset();
+  // Waits until the songs which are loaded are loaded, like before the tables are removed.
+  void WaitForLoadingSongs();
 
   void ReloadSettings();
 

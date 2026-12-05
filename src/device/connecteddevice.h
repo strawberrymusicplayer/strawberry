@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -60,6 +60,7 @@ class ConnectedDevice : public QObject, public virtual MusicStorage, public enab
                            const int database_id,
                            const bool first_time,
                            QObject *parent = nullptr);
+  ~ConnectedDevice() override;
 
   Song::Source source() const override { return Song::Source::Device; }
 
@@ -77,6 +78,11 @@ class ConnectedDevice : public QObject, public virtual MusicStorage, public enab
   CollectionModel *collection_model() const { return collection_model_; }
   QUrl url() const { return url_; }
   qint64 song_count() const { return song_count_; }
+  // The device is connected the first time, it was added to the database for this connection.
+  bool first_time() const { return first_time_; }
+  // The device finished connecting, like loading the songs of MTP devices and iPods.
+  bool connected() const { return connected_; }
+  void set_connected() { connected_ = true; }
 
   bool FinishCopy(bool success, QString &error_text) override;
   bool FinishDelete(bool success, QString &error_text) override;
@@ -100,6 +106,7 @@ class ConnectedDevice : public QObject, public virtual MusicStorage, public enab
  protected:
   QUrl url_;
   bool first_time_;
+  bool connected_;
   DeviceLister *lister_;
   QString unique_id_;
   int database_id_;

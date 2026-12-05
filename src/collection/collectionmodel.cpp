@@ -159,6 +159,16 @@ void CollectionModel::Reset() {
   ScheduleReset();
 }
 
+void CollectionModel::WaitForLoadingSongs() {
+
+  // The songs are loaded in the thread pool, the task has the backend, so it also loads the songs after the model was deleted.
+  const QList<QFutureWatcherBase*> watchers = findChildren<QFutureWatcherBase*>(Qt::FindDirectChildrenOnly);
+  for (QFutureWatcherBase *watcher : watchers) {
+    watcher->waitForFinished();
+  }
+
+}
+
 void CollectionModel::Clear() {
 
   if (root_) {

@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -55,6 +55,7 @@ ConnectedDevice::ConnectedDevice(const QUrl &url,
     : QObject(parent),
       url_(url),
       first_time_(first_time),
+      connected_(false),
       lister_(lister),
       unique_id_(unique_id),
       database_id_(database_id),
@@ -85,6 +86,15 @@ ConnectedDevice::ConnectedDevice(const QUrl &url,
 
   // Create the model
   collection_model_ = new CollectionModel(collection_backend_, albumcover_loader, this);
+
+}
+
+ConnectedDevice::~ConnectedDevice() {
+
+  // The device's tables can be removed from the database when the device was deleted, like when it was forgotten, so the songs which are loaded are loaded first, otherwise they would be loaded from the tables which were removed.
+  if (collection_model_) {
+    collection_model_->WaitForLoadingSongs();
+  }
 
 }
 
