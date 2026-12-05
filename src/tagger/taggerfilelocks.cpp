@@ -19,6 +19,8 @@
 
 #include <QtGlobal>
 
+#include <algorithm>
+
 #ifdef Q_OS_UNIX
 #  include <sys/stat.h>
 #endif
@@ -107,6 +109,14 @@ qsizetype TaggerFileLocks::count() const {
 
   QMutexLocker l(&mutex_);
   return locks_.count();
+
+}
+
+bool TaggerFileLocks::IsSameFile(const QString &filename1, const QString &filename2) {
+
+  const QStringList keys1 = Keys(filename1);
+  const QStringList keys2 = Keys(filename2);
+  return std::any_of(keys1.constBegin(), keys1.constEnd(), [&keys2](const QString &key) { return keys2.contains(key); });
 
 }
 

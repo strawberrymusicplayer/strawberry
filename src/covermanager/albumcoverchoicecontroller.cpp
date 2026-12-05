@@ -23,6 +23,7 @@
 
 #include <utility>
 #include <memory>
+#include <atomic>
 #include <optional>
 
 #include <QtGlobal>
@@ -40,6 +41,7 @@
 #include <QMimeData>
 #include <QSet>
 #include <QHash>
+#include <QMap>
 #include <QList>
 #include <QVariant>
 #include <QString>
@@ -58,6 +60,7 @@
 #include <QActionGroup>
 #include <QMenu>
 #include <QSettings>
+#include <QScopedValueRollback>
 #include <QtEvents>
 
 #include "constants/filenameconstants.h"
@@ -75,6 +78,7 @@
 #include "core/iconloader.h"
 #include "core/settings.h"
 #include "tagger/taggerclient.h"
+#include "tagger/taggerfilelocks.h"
 #include "collection/collectionbackend.h"
 #include "streaming/streamingservices.h"
 #include "streaming/streamingservice.h"
@@ -107,6 +111,7 @@ AlbumCoverChoiceController::AlbumCoverChoiceController(QWidget *parent)
       separator2_(nullptr),
       show_cover_(nullptr),
       search_cover_auto_(nullptr),
+      saving_automatic_cover_(false),
       save_embedded_cover_override_(false) {
 
   cover_from_file_ = new QAction(IconLoader::Load(u"document-open"_s), tr("Load cover from disk..."), this);
@@ -129,9 +134,22 @@ AlbumCoverChoiceController::AlbumCoverChoiceController(QWidget *parent)
 
   ReloadSettings();
 
+  Controllers() << this;
+
 }
 
-AlbumCoverChoiceController::~AlbumCoverChoiceController() = default;
+AlbumCoverChoiceController::~AlbumCoverChoiceController() {
+
+  Controllers().removeAll(this);
+
+}
+
+QList<AlbumCoverChoiceController*> &AlbumCoverChoiceController::Controllers() {
+
+  static QList<AlbumCoverChoiceController*> controllers;
+  return controllers;
+
+}
 
 void AlbumCoverChoiceController::Init(const SharedPtr<NetworkAccessManager> network,
                                       const SharedPtr<TaggerClient> tagger_client,
@@ -648,8 +666,7 @@ quint64 AlbumCoverChoiceController::SearchCoverAutomatically(const Song &song) {
   // Two searches for the same album would both save the cover, the second one with another filename, since the cover is not overwritten.
   // Songs without an album are searched for by the title, so only songs with the same title share the search.
   for (QMap<quint64, SongList>::iterator it = cover_fetching_tasks_.begin(); it != cover_fetching_tasks_.end(); ++it) {
-    const Song &searched_song = it.value().first();
-    if (searched_song.source() == song.source() && searched_song.effective_albumartist() == song.effective_albumartist() && searched_song.album() == song.album() && (!song.album().isEmpty() || searched_song.title() == song.title())) {
+    if (IsSameAutomaticCoverSearch(it.value().first(), song)) {
       it.value() << song;
       return it.key();
     }
@@ -658,8 +675,157 @@ quint64 AlbumCoverChoiceController::SearchCoverAutomatically(const Song &song) {
   const quint64 id = cover_fetcher_->FetchAlbumCover(song.effective_albumartist(), song.album(), song.title(), true);
 
   cover_fetching_tasks_.insert(id, SongList() << song);
+  // The result is saved like the cover was saved when the search started, also when the settings change while searching, the searches were stopped by the cover changes for that.
+  cover_fetching_save_types_.insert(id, get_save_album_cover_type());
 
   return id;
+
+}
+
+bool AlbumCoverChoiceController::IsSameAutomaticCoverSearch(const Song &searched_song, const Song &song) {
+
+  return searched_song.source() == song.source() && searched_song.effective_albumartist() == song.effective_albumartist() && searched_song.album() == song.album() && (!song.album().isEmpty() || searched_song.title() == song.title());
+
+}
+
+bool AlbumCoverChoiceController::CoverIsSavedForAlbum(const Song::Source source) {
+
+  switch (source) {
+    case Song::Source::Collection:
+    case Song::Source::Subsonic:
+    case Song::Source::Plex:
+    case Song::Source::Tidal:
+    case Song::Source::Spotify:
+    case Song::Source::Qobuz:
+    case Song::Source::Jellyfin:
+      return true;
+    case Song::Source::LocalFile:
+    case Song::Source::CDDA:
+    case Song::Source::Device:
+    case Song::Source::Stream:
+    case Song::Source::RadioParadise:
+    case Song::Source::SomaFM:
+    case Song::Source::RadioBrowser:
+    case Song::Source::Unknown:
+      break;
+  }
+
+  return false;
+
+}
+
+bool AlbumCoverChoiceController::IsSameCoverAlbum(const Song &searched_song, const Song &song) {
+
+  if (searched_song.album() != song.album()) return false;
+
+  // The cover saved for an album without an album artist is saved for the songs of the compilations of the album, and the cover saved for an album artist is saved for the songs of the compilations with that album artist, so the albums can share songs when one of them has no album artist.
+  if (searched_song.effective_albumartist().isEmpty() || song.effective_albumartist().isEmpty()) return true;
+
+  return searched_song.effective_albumartist() == song.effective_albumartist();
+
+}
+
+bool AlbumCoverChoiceController::IsSameFile(const QUrl &url1, const QUrl &url2) {
+
+  if (url1.isEmpty() || url2.isEmpty()) return false;
+  if (url1 == url2) return true;
+
+  // The files are compared by their identity, like the tagger locks them, so also hard links are the same file.
+  return url1.isLocalFile() && url2.isLocalFile() && TaggerFileLocks::IsSameFile(url1.toLocalFile(), url2.toLocalFile());
+
+}
+
+QString AlbumCoverChoiceController::CanonicalFilePath(const QString &filename) {
+
+  const QString canonical_filepath = QFileInfo(filename).canonicalFilePath();
+  return canonical_filepath.isEmpty() ? filename : canonical_filepath;
+
+}
+
+AlbumCoverChoiceController::CoverOverlap AlbumCoverChoiceController::AutomaticCoverOverlap(const Song &searched_song, const Song &song, const bool embedded) {
+
+  // The same file, also when it's opened from another source, like a file of the collection opened from the files view, or through a symbolic link.
+  const bool same_file = IsSameFile(searched_song.url(), song.url());
+
+  if (CoverIsSavedForAlbum(searched_song.source())) {
+    // The result is saved for all the songs of the album, so the search is stopped.
+    if (same_file) return CoverOverlap::Search;
+    if (IsSameCoverAlbum(searched_song, song)) {
+      if (searched_song.source() == song.source()) return CoverOverlap::Search;
+      // The result for the collection is embedded in all the files of the album, also the file of the song opened from the files view.
+      if (searched_song.source() == Song::Source::Collection && song.source() == Song::Source::LocalFile && embedded) return CoverOverlap::Search;
+    }
+  }
+  else {
+    if (same_file) return CoverOverlap::SearchedSong;
+    // The cover set for the album in the collection can be embedded in all the files of the album, also the file of the searched song opened from the files view.
+    if (song.source() == Song::Source::Collection && searched_song.source() == Song::Source::LocalFile && embedded && IsSameCoverAlbum(searched_song, song)) return CoverOverlap::SearchedSong;
+  }
+
+  return CoverOverlap::None;
+
+}
+
+void AlbumCoverChoiceController::CancelAutomaticCoverSearch(const Song &song, const QUrl &cover_url) {
+
+  // The search itself is not stopped, its result is not saved, and AutomaticCoverSearchDone is still emitted when it's finished.
+  // The cover saved for the album, in the collection or the streaming service, is saved for all the songs of the album, so the search is stopped when the result would replace the cover set for the song for one of the songs of the search, a search can have songs of a compilation and other songs of the album, so all the songs are checked.
+  // The cover of other songs, like files which are not in the collection, is only saved for the song, so only those songs are removed from the searches, the other songs of the search still get the result.
+  // The results which are embedded in the collection songs of the album while the songs are looked up are not saved either.
+  // Other albums can have the cover file set for the song, the cache file is the same for artists and albums which only differ in case, the cover file in the album directory can be the same for the albums in the directory, and the cover set for the song can be the cover file of another album, so the results of the other searches are not saved to that file.
+  const QString cover_filepath = cover_url.isLocalFile() ? CanonicalFilePath(cover_url.toLocalFile()) : QString();
+  for (AlbumCoverChoiceController *controller : std::as_const(Controllers())) {
+    // The results being embedded are embedded also when the cover settings were changed since.
+    for (const std::pair<Song, SharedPtr<std::atomic<bool>>> &automatic_embedded_cover : std::as_const(controller->automatic_embedded_covers_)) {
+      if (AutomaticCoverOverlap(automatic_embedded_cover.first, song, true) != CoverOverlap::None) {
+        automatic_embedded_cover.second->store(true);
+      }
+    }
+    for (QMap<quint64, SongList>::iterator it = controller->cover_fetching_tasks_.begin(); it != controller->cover_fetching_tasks_.end();) {
+      SongList &songs = it.value();
+      const CoverOptions::CoverType save_type = controller->AutomaticCoverSaveType(it.key());
+      if (std::any_of(songs.constBegin(), songs.constEnd(), [&song, save_type](const Song &searched_song) { return AutomaticCoverOverlap(searched_song, song, SavesAutomaticCoverEmbedded(searched_song, save_type)) == CoverOverlap::Search; })) {
+        songs.clear();
+      }
+      else {
+        songs.removeIf([&song, save_type](const Song &searched_song) { return AutomaticCoverOverlap(searched_song, song, SavesAutomaticCoverEmbedded(searched_song, save_type)) != CoverOverlap::None; });
+      }
+      if (songs.isEmpty()) {
+        controller->cover_fetching_set_cover_files_.remove(it.key());
+        controller->cover_fetching_save_types_.remove(it.key());
+        it = controller->cover_fetching_tasks_.erase(it);
+      }
+      else {
+        if (!cover_filepath.isEmpty()) controller->cover_fetching_set_cover_files_[it.key()] << cover_filepath;
+        ++it;
+      }
+    }
+  }
+
+}
+
+bool AlbumCoverChoiceController::SavesAutomaticCoverEmbedded(const Song &song) const {
+
+  return SavesAutomaticCoverEmbedded(song, get_save_album_cover_type());
+
+}
+
+bool AlbumCoverChoiceController::SavesAutomaticCoverEmbedded(const Song &song, const CoverOptions::CoverType save_type) {
+
+  return save_type == CoverOptions::CoverType::Embedded && song.save_embedded_cover_supported();
+
+}
+
+CoverOptions::CoverType AlbumCoverChoiceController::AutomaticCoverSaveType(const quint64 id) const {
+
+  return cover_fetching_save_types_.value(id, get_save_album_cover_type());
+
+}
+
+bool AlbumCoverChoiceController::AutomaticCoverOverwritesFile(const Song &song) const {
+
+  // The same as SaveCoverToFileAutomatic() without force_overwrite, the cover file in the album directory is not overwritten with a filename pattern unless overwriting is enabled.
+  return !(song.source() == Song::Source::Collection && !cover_options_.cover_overwrite && get_save_album_cover_type() == CoverOptions::CoverType::Album && cover_options_.cover_filename == CoverOptions::CoverFilename::Pattern);
 
 }
 
@@ -667,16 +833,21 @@ void AlbumCoverChoiceController::AlbumCoverFetched(const quint64 id, const Album
 
   Q_UNUSED(statistics);
 
+  // The search is not in the tasks anymore when the cover was set or unset while searching.
   SongList songs = cover_fetching_tasks_.take(id);
+  const QStringList set_cover_files = cover_fetching_set_cover_files_.take(id);
+  const CoverOptions::CoverType save_type = AutomaticCoverSaveType(id);
+  cover_fetching_save_types_.remove(id);
 
   if (result.is_valid()) {
+    const QScopedValueRollback<bool> saving_automatic_cover(saving_automatic_cover_, true);
     // The cover is saved once for each destination, and set for the other songs with the same destination, songs of the album in another directory get their own cover file when the cover is saved in the album directory.
     // The cover of collection songs is embedded in all files of the album at once, the cover of other songs is embedded in each file.
     QMap<QString, QUrl> cover_urls;
     QSet<QUrl> embedded_urls;
     bool collection_embedded = false;
     for (Song &song : songs) {
-      if (get_save_album_cover_type() == CoverOptions::CoverType::Embedded && song.save_embedded_cover_supported()) {
+      if (SavesAutomaticCoverEmbedded(song, save_type)) {
         if (song.source() == Song::Source::Collection ? collection_embedded : embedded_urls.contains(song.url())) continue;
         if (song.source() == Song::Source::Collection) {
           collection_embedded = true;
@@ -688,6 +859,8 @@ void AlbumCoverChoiceController::AlbumCoverFetched(const quint64 id, const Album
         continue;
       }
       const QString cover_filepath = CoverUtils::CoverFilePath(cover_options_, song.source(), song.effective_albumartist(), song.effective_album(), song.album_id(), QFileInfo(song.url().toLocalFile()).path(), result.cover_url, u"jpg"_s);
+      // The cover file set by the user while searching is not overwritten, the file is only known here, with the URL of the result.
+      if (AutomaticCoverOverwritesFile(song) && set_cover_files.contains(CanonicalFilePath(cover_filepath))) continue;
       if (!cover_urls.contains(cover_filepath)) {
         cover_urls.insert(cover_filepath, SaveCoverToFileAutomatic(&song, result));
       }
@@ -731,6 +904,8 @@ void AlbumCoverChoiceController::SaveArtEmbeddedToSong(Song *song, const bool ar
 void AlbumCoverChoiceController::SaveArtManualToSong(Song *song, const QUrl &art_manual) {
 
   if (!song->is_valid()) return;
+
+  if (!saving_automatic_cover_) CancelAutomaticCoverSearch(*song, art_manual);
 
   song->set_art_manual(art_manual);
   song->set_art_unset(false);
@@ -795,6 +970,8 @@ void AlbumCoverChoiceController::ClearAlbumCoverForSong(Song *song) {
 void AlbumCoverChoiceController::UnsetAlbumCoverForSong(Song *song) {
 
   if (!song->is_valid()) return;
+
+  if (!saving_automatic_cover_) CancelAutomaticCoverSearch(*song);
 
   song->set_art_unset(true);
   song->set_art_embedded(false);
@@ -907,16 +1084,39 @@ void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const Song &
 
 void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const Song &song, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type) {
 
+  if (!saving_automatic_cover_) CancelAutomaticCoverSearch(song);
+
   if (song.source() == Song::Source::Collection) {
-    SaveCoverEmbeddedToCollectionSongs(song.effective_albumartist(), song.effective_album(), cover_filename, image_data, mime_type);
+    // The songs of the album are looked up in another thread, the result of the automatic cover search is not saved when the cover is changed meanwhile.
+    // The songs of the album are looked up by the effective album, which is the title for songs without an album, so that's the album of the songs the cover is embedded in.
+    SharedPtr<std::atomic<bool>> cancelled;
+    if (saving_automatic_cover_) {
+      cancelled = make_shared<std::atomic<bool>>(false);
+      Song album_song = song;
+      album_song.set_album(song.effective_album());
+      automatic_embedded_covers_.append(std::make_pair(album_song, cancelled));
+    }
+    SaveCoverEmbeddedToCollectionSongs(song.effective_albumartist(), song.effective_album(), cover_filename, image_data, mime_type, cancelled);
   }
   else {
-    SaveCoverEmbeddedToSong(song, cover_filename, image_data, mime_type);
+    // The cover is saved in the file in the tagger thread, the result of the automatic cover search doesn't change the cover of the song when the cover is changed meanwhile.
+    SharedPtr<std::atomic<bool>> cancelled;
+    if (saving_automatic_cover_) {
+      cancelled = make_shared<std::atomic<bool>>(false);
+      automatic_embedded_covers_.append(std::make_pair(song, cancelled));
+    }
+    SaveCoverEmbeddedToSong(song, cover_filename, image_data, mime_type, cancelled);
   }
 
 }
 
 void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const QString &effective_albumartist, const QString &effective_album, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type) {
+
+  SaveCoverEmbeddedToCollectionSongs(effective_albumartist, effective_album, cover_filename, image_data, mime_type, SharedPtr<std::atomic<bool>>());
+
+}
+
+void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const QString &effective_albumartist, const QString &effective_album, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type, const SharedPtr<std::atomic<bool>> &cancelled) {
 
   QFuture<SongList> future = QtConcurrent::run([collection_backend = collection_backend_, effective_albumartist, effective_album]() {
     const SongList songs = collection_backend->GetAlbumSongs(effective_albumartist, effective_album);
@@ -925,11 +1125,24 @@ void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const QStrin
     return songs;
   });
   QFutureWatcher<SongList> *watcher = new QFutureWatcher<SongList>(this);
-  QObject::connect(watcher, &QFutureWatcher<SongList>::finished, this, [this, watcher, cover_filename, image_data, mime_type]() {
+  QObject::connect(watcher, &QFutureWatcher<SongList>::finished, this, [this, watcher, cover_filename, image_data, mime_type, cancelled]() {
     const SongList collection_songs = watcher->result();
     watcher->deleteLater();
+    if (cancelled) {
+      automatic_embedded_covers_.removeIf([&cancelled](const std::pair<Song, SharedPtr<std::atomic<bool>>> &automatic_embedded_cover) { return automatic_embedded_cover.second == cancelled; });
+      if (cancelled->load()) return;
+    }
     for (const Song &collection_song : collection_songs) {
-      SaveCoverEmbeddedToSong(collection_song, cover_filename, image_data, mime_type);
+      // The result can still be stopped for each file until it's saved in the file, the result is now only saved to the file, so it's stopped like the result for a file which is not in the collection.
+      // A cover change for another file of the album doesn't stop saving the result to this file then.
+      SharedPtr<std::atomic<bool>> file_cancelled;
+      if (cancelled) {
+        file_cancelled = make_shared<std::atomic<bool>>(false);
+        Song file_song = collection_song;
+        file_song.set_source(Song::Source::LocalFile);
+        automatic_embedded_covers_.append(std::make_pair(file_song, file_cancelled));
+      }
+      SaveCoverEmbeddedToSong(collection_song, cover_filename, image_data, mime_type, file_cancelled);
     }
   });
   watcher->setFuture(future);
@@ -938,13 +1151,25 @@ void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const QStrin
 
 void AlbumCoverChoiceController::SaveCoverEmbeddedToSong(const Song &song, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type) {
 
+  SaveCoverEmbeddedToSong(song, cover_filename, image_data, mime_type, SharedPtr<std::atomic<bool>>());
+
+}
+
+void AlbumCoverChoiceController::SaveCoverEmbeddedToSong(const Song &song, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type, const SharedPtr<std::atomic<bool>> &cancelled) {
+
   QMutexLocker l(&mutex_cover_save_tasks_);
   cover_save_tasks_.append(song);
   const bool art_embedded = !cover_filename.isEmpty() || !image_data.isEmpty();
-  TaggerReplyPtr reply = tagger_client_->SaveCoverAsync(song.url().toLocalFile(), SaveTagCoverData(cover_filename, image_data, mime_type));
+  // The cover is not saved in the file when the result of the automatic cover search is stopped before it's saved, the file keeps the cover the user set.
+  TaggerReplyPtr reply = tagger_client_->SaveCoverAsync(song.url().toLocalFile(), SaveTagCoverData(cover_filename, image_data, mime_type), cancelled);
   SharedPtr<QMetaObject::Connection> connection = make_shared<QMetaObject::Connection>();
-  *connection = QObject::connect(&*reply, &TaggerReply::Finished, this, [this, reply, song, art_embedded, connection]() {
-    SaveEmbeddedCoverFinished(reply, song, art_embedded);
+  *connection = QObject::connect(&*reply, &TaggerReply::Finished, this, [this, reply, song, art_embedded, connection, cancelled]() {
+    // Each save of a result has its own flag.
+    if (cancelled) {
+      automatic_embedded_covers_.removeIf([&cancelled](const std::pair<Song, SharedPtr<std::atomic<bool>>> &automatic_embedded_cover) { return automatic_embedded_cover.second == cancelled; });
+    }
+    // The result of an automatic cover search which was stopped while saving it doesn't change whether the song has an embedded cover, like after the user unset the cover.
+    SaveEmbeddedCoverFinished(reply, song, art_embedded, cancelled && cancelled->load());
     QObject::disconnect(*connection);
   });
 
@@ -1020,7 +1245,7 @@ QUrl AlbumCoverChoiceController::SaveCoverAutomatic(Song *song, const AlbumCover
 
 }
 
-void AlbumCoverChoiceController::SaveEmbeddedCoverFinished(TaggerReplyPtr reply, Song song, const bool art_embedded) {
+void AlbumCoverChoiceController::SaveEmbeddedCoverFinished(TaggerReplyPtr reply, Song song, const bool art_embedded, const bool cancelled) {
 
   std::optional<bool> last_art_embedded;
   {
@@ -1028,7 +1253,11 @@ void AlbumCoverChoiceController::SaveEmbeddedCoverFinished(TaggerReplyPtr reply,
     // Only remove this save, saves to the same song can overlap, like when removing a cover right after setting it.
     if (!cover_save_tasks_.removeOne(song)) return;
     // The covers are saved in order, so the last successful save decides whether the song has an embedded cover, it is applied when the last pending save to the song finished, also when that save failed.
-    if (reply->success()) {
+    // The result of an earlier save which is not applied yet is not applied after the cover was changed either, like an earlier automatic cover after the cover was unset.
+    if (cancelled) {
+      cover_save_results_.remove(song);
+    }
+    else if (reply->success()) {
       cover_save_results_.insert(song, art_embedded);
     }
     if (!cover_save_tasks_.contains(song) && cover_save_results_.contains(song)) {
@@ -1036,7 +1265,7 @@ void AlbumCoverChoiceController::SaveEmbeddedCoverFinished(TaggerReplyPtr reply,
     }
   }
 
-  if (!reply->success()) {
+  if (!reply->success() && !cancelled) {
     Q_EMIT Error(tr("Could not save cover to file %1.").arg(song.url().toLocalFile()));
   }
 

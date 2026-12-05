@@ -24,6 +24,7 @@
 
 #include "config.h"
 
+#include <atomic>
 #include <optional>
 #include <utility>
 
@@ -172,6 +173,11 @@ class AlbumCoverChoiceController : public QWidget {
   // Search for covers automatically
   quint64 SearchCoverAutomatically(const Song &song);
 
+  // Stops using the result of the automatic cover searches of all controllers which would change the cover of the song, when the user changes the cover, so a late result doesn't replace it.
+  // The main window, the album cover manager and the tag editor each have their own controller, the cover changes which don't go through the controller, like in the tag editor, call this directly.
+  // The cover URL is the cover file set for the song, which can be a cover file of another album the result of a search would overwrite.
+  static void CancelAutomaticCoverSearch(const Song &song, const QUrl &cover_url = QUrl());
+
   // Saves the chosen cover as manual cover path of this song in collection.
   void SaveArtEmbeddedToSong(Song *song, const bool art_embedded, const QList<QUrl> &urls = QList<QUrl>());
   void SaveArtAutomaticToSong(Song *song, const QUrl &art_automatic);
@@ -200,7 +206,7 @@ class AlbumCoverChoiceController : public QWidget {
 
  private Q_SLOTS:
   void AlbumCoverFetched(const quint64 id, const AlbumCoverImageResult &result, const CoverSearchStatistics &statistics);
-  void SaveEmbeddedCoverFinished(TaggerReplyPtr reply, Song song, const bool art_embedded);
+  void SaveEmbeddedCoverFinished(TaggerReplyPtr reply, Song song, const bool art_embedded, const bool cancelled = false);
 
  Q_SIGNALS:
   void Error(const QString &error);
@@ -212,6 +218,47 @@ class AlbumCoverChoiceController : public QWidget {
   void LoadCurrentAlbumCover(const Song &song);
 
   static bool IsKnownImageExtension(const QString &suffix);
+
+  // Returns true when the song shares the automatic cover search of the searched song, which is a search for the same album.
+  static bool IsSameAutomaticCoverSearch(const Song &searched_song, const Song &song);
+
+  // Returns true when the cover of songs of the source is saved for the album, in the collection or the streaming service, not only for the song.
+  static bool CoverIsSavedForAlbum(const Song::Source source);
+
+  // Returns true when the result of the automatic cover search is embedded in the file of the song, not saved to a cover file.
+  bool SavesAutomaticCoverEmbedded(const Song &song) const;
+  static bool SavesAutomaticCoverEmbedded(const Song &song, const CoverOptions::CoverType save_type);
+
+  // Returns how the result of the automatic cover search is saved, like when the search started.
+  CoverOptions::CoverType AutomaticCoverSaveType(const quint64 id) const;
+
+  // Returns true when the cover file the result of the automatic cover search is saved to for the song is overwritten when it exists.
+  bool AutomaticCoverOverwritesFile(const Song &song) const;
+
+  // Returns true when the cover saved for the album of the song can also be saved for the searched song, the collection selects the songs of the album by the album artist, and the songs of the compilations of the album, which can have any album artist, for an album without an album artist.
+  static bool IsSameCoverAlbum(const Song &searched_song, const Song &song);
+
+  // How the result of the automatic cover search for the searched song would replace the cover set for the song, not at all, for the searched song, or for all the songs of the search.
+  enum class CoverOverlap {
+    None,
+    SearchedSong,
+    Search,
+  };
+  // Embedded is whether the result for the searched song is embedded in the file.
+  static CoverOverlap AutomaticCoverOverlap(const Song &searched_song, const Song &song, const bool embedded);
+
+  // Returns true when the URLs are the same file, also through symbolic links.
+  static bool IsSameFile(const QUrl &url1, const QUrl &url2);
+
+  // Returns the path of the file without symbolic links, or the path when the file doesn't exist.
+  static QString CanonicalFilePath(const QString &filename);
+
+  void SaveCoverEmbeddedToCollectionSongs(const QString &effective_albumartist, const QString &effective_album, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type, const SharedPtr<std::atomic<bool>> &cancelled);
+  void SaveCoverEmbeddedToSong(const Song &song, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type, const SharedPtr<std::atomic<bool>> &cancelled);
+
+  // The controllers which exist, for stopping the automatic cover searches of all of them.
+  static QList<AlbumCoverChoiceController*> &Controllers();
+
   static bool IsInCoverCache(const Song::Source source, const QString &filename);
   bool DeleteCoverFile(const Song::Source source, const QUrl &url, const ConfirmedCoverFiles &confirmed_files);
 
@@ -241,6 +288,15 @@ class AlbumCoverChoiceController : public QWidget {
 
   // The songs of each automatic cover search, a search for an album which is already searched for is not started again, the song is added to that search.
   QMap<quint64, SongList> cover_fetching_tasks_;
+  // The cover files set by the user while the automatic cover searches were searching, without symbolic links, the results are not saved to these files.
+  // The file the result is saved to is only known with the result, it can depend on the URL of the result, so the files are checked when the result is saved.
+  QMap<quint64, QStringList> cover_fetching_set_cover_files_;
+  // How the result of each automatic cover search is saved, like when the search started, the cover changes while searching stopped the searches for that.
+  QMap<quint64, CoverOptions::CoverType> cover_fetching_save_types_;
+  // The results of the automatic cover searches being embedded, while the collection songs of the album are looked up and until the cover is saved in the file, with whether the result is not used anymore since the cover was changed.
+  QList<std::pair<Song, SharedPtr<std::atomic<bool>>>> automatic_embedded_covers_;
+  // True while the result of an automatic cover search is saved, saving it doesn't stop the other searches, only changes by the user do.
+  bool saving_automatic_cover_;
   QList<Song> cover_save_tasks_;
   QHash<Song, bool> cover_save_results_;
   QMutex mutex_cover_save_tasks_;
