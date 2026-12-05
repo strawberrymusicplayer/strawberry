@@ -925,12 +925,26 @@ TEST_F(PlaylistTest, UndoMultiRemove) {
 
   ASSERT_EQ(0, playlist_.rowCount(QModelIndex()));
 
-  // Undo removing all 3 items
+  // Separate removals are undone separately, first removing the 2 items.
   ASSERT_TRUE(playlist_.undo_stack()->canUndo());
-  EXPECT_EQ(u"remove 3 songs"_s, playlist_.undo_stack()->undoText());
+  EXPECT_EQ(u"remove 2 songs"_s, playlist_.undo_stack()->undoText());
+  playlist_.undo_stack()->undo();
+  ASSERT_EQ(2, playlist_.rowCount(QModelIndex()));
+  EXPECT_EQ(u"One"_s, TitleAt(playlist_, 0));
+  EXPECT_EQ(u"Three"_s, TitleAt(playlist_, 1));
 
+  // Then removing the 1 item.
+  ASSERT_TRUE(playlist_.undo_stack()->canUndo());
+  EXPECT_EQ(u"remove 1 songs"_s, playlist_.undo_stack()->undoText());
   playlist_.undo_stack()->undo();
   ASSERT_EQ(3, playlist_.rowCount(QModelIndex()));
+  EXPECT_EQ(u"One"_s, TitleAt(playlist_, 0));
+  EXPECT_EQ(u"Two"_s, TitleAt(playlist_, 1));
+  EXPECT_EQ(u"Three"_s, TitleAt(playlist_, 2));
+
+  // Undoing again would undo adding the items.
+  ASSERT_TRUE(playlist_.undo_stack()->canUndo());
+  EXPECT_EQ(u"add 3 songs"_s, playlist_.undo_stack()->undoText());
 
 }
 
@@ -2475,7 +2489,7 @@ TEST_F(PlaylistTest, RemoveItemsNotInQueueKeepsUndoStackWhenNothingRemoved) {
 
 }
 
-// Removing scattered rows is one undo step, the removals of the consecutive rows are merged into one undo command.
+// Removing scattered rows is one undo step, the consecutive rows are removed separately, but in one undo step.
 TEST_F(PlaylistTest, ScatteredRemovalIsOneUndoStep) {
 
   playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"One"_s) << MakeMockItemP(u"Two"_s) << MakeMockItemP(u"Three"_s) << MakeMockItemP(u"Four"_s) << MakeMockItemP(u"Five"_s));
@@ -2486,6 +2500,7 @@ TEST_F(PlaylistTest, ScatteredRemovalIsOneUndoStep) {
   ASSERT_TRUE(CallRemoveRows(rows));
   ASSERT_EQ(2, playlist_.rowCount(QModelIndex()));
   EXPECT_EQ(undo_count + 1, playlist_.undo_stack()->count());
+  EXPECT_EQ(u"remove 3 songs"_s, playlist_.undo_stack()->undoText());
   EXPECT_EQ(0, two_p.row());
 
   playlist_.undo_stack()->undo();
@@ -2496,6 +2511,29 @@ TEST_F(PlaylistTest, ScatteredRemovalIsOneUndoStep) {
   EXPECT_EQ(u"Four"_s, TitleAt(playlist_, 3));
   EXPECT_EQ(u"Five"_s, TitleAt(playlist_, 4));
   EXPECT_EQ(1, two_p.row());
+
+}
+
+// When one of the parts of a scattered removal is too big to undo, the whole removal can't be undone, also not the parts removed after it.
+TEST_F(PlaylistTest, ScatteredRemovalTooBigToUndoClearsUndoStack) {
+
+  PlaylistItemPtrList items;
+  const int count = Playlist::kUndoItemLimit + 10;
+  for (int i = 0; i < count; ++i) {
+    items << MakeMockItemP(QString::number(i));
+  }
+  playlist_.InsertItems(items);
+
+  // The rows at the end are removed first, then the first row.
+  QList<int> rows = QList<int>() << 0;
+  for (int row = 2; row < Playlist::kUndoItemLimit + 3; ++row) rows << row;
+  ASSERT_TRUE(CallRemoveRows(rows));
+  ASSERT_EQ(count - Playlist::kUndoItemLimit - 2, playlist_.rowCount(QModelIndex()));
+  EXPECT_EQ(u"1"_s, TitleAt(playlist_, 0));
+
+  EXPECT_FALSE(playlist_.undo_stack()->canUndo());
+  EXPECT_FALSE(playlist_.undo_stack()->canRedo());
+  EXPECT_EQ(0, playlist_.undo_stack()->count());
 
 }
 

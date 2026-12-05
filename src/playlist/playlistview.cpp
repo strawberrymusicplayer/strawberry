@@ -795,10 +795,17 @@ void PlaylistView::RemoveSelected() {
   // Sort the selection, so we remove the items at the *bottom* first, ensuring we don't have to mess around with changing row numbers
   std::sort(selection.begin(), selection.end(), [](const QItemSelectionRange &a, const QItemSelectionRange &b) { return b.bottom() < a.bottom(); });
 
+  // The ranges are removed separately, but undone as one step.
+  int count = 0;
+  for (const QItemSelectionRange &range : std::as_const(selection)) count += range.height();
+  if (playlist_) playlist_->BeginRemoveItemsUndoStep(count);
+
   for (const QItemSelectionRange &range : selection) {
     if (range.top() < last_row) rows_removed += range.height();
     model()->removeRows(range.top(), range.height(), range.parent());
   }
+
+  if (playlist_) playlist_->EndRemoveItemsUndoStep();
 
   int new_row = last_row - rows_removed;
   // Index of the first column for the row to select
@@ -1673,8 +1680,8 @@ void PlaylistView::RatingHoverIn(const QModelIndex &idx, const QPoint pos) {
 
 void PlaylistView::RatingHoverOut() {
 
-  // This is also called when rows change, so only when hovering the rating.
-  if (editTriggers() & QAbstractItemView::NoEditTriggers || !rating_delegate_->is_mouse_over()) {
+  // This is also called when rows change, so only when hovering the rating, the rating delegate is created by Init().
+  if (!rating_delegate_ || editTriggers() & QAbstractItemView::NoEditTriggers || !rating_delegate_->is_mouse_over()) {
     return;
   }
 

@@ -34,6 +34,9 @@
 #include <QTimeLine>
 #include <QUrl>
 #include <QItemSelectionModel>
+#include <QItemSelection>
+#include <QStringList>
+#include <QUndoStack>
 
 #include "core/settings.h"
 #include "core/song.h"
@@ -342,5 +345,44 @@ TEST_F(PlaylistViewTest, TabEndsEditingBeforeRowWhichCantBeEdited) {
   ASSERT_NE(editor, nullptr);
   QTest::keyClick(editor, Qt::Key_Backtab, Qt::ShiftModifier);
   EXPECT_FALSE(IsEditing(&view));
+
+}
+
+// The ranges of a selection are removed separately, they're undone as one step, but not together with an earlier removal.
+TEST_F(PlaylistViewTest, RemoveSelectedIsOneUndoStep) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (const QString &album : {u"One"_s, u"Two"_s, u"Three"_s, u"Four"_s, u"Five"_s, u"Six"_s}) songs << MakeSong(album);
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  const auto albums = [&playlist]() {
+    QStringList ret;
+    for (int row = 0; row < playlist.rowCount(); ++row) ret << playlist.item_at(row)->EffectiveMetadata().album();
+    return ret;
+  };
+
+  // An earlier removal.
+  ASSERT_TRUE(playlist.removeRows(5, 1));
+
+  QItemSelection selection;
+  selection.select(playlist.filter()->index(0, 0), playlist.filter()->index(0, 0));
+  selection.select(playlist.filter()->index(2, 0), playlist.filter()->index(3, 0));
+  view.selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+  view.RemoveSelected();
+  ASSERT_EQ(QStringList() << u"Two"_s << u"Five"_s, albums());
+
+  ASSERT_TRUE(playlist.undo_stack()->canUndo());
+  EXPECT_EQ(u"remove 3 songs"_s, playlist.undo_stack()->undoText());
+  playlist.undo_stack()->undo();
+  EXPECT_EQ(QStringList() << u"One"_s << u"Two"_s << u"Three"_s << u"Four"_s << u"Five"_s, albums());
+
+  ASSERT_TRUE(playlist.undo_stack()->canUndo());
+  EXPECT_EQ(u"remove 1 songs"_s, playlist.undo_stack()->undoText());
+  playlist.undo_stack()->undo();
+  EXPECT_EQ(QStringList() << u"One"_s << u"Two"_s << u"Three"_s << u"Four"_s << u"Five"_s << u"Six"_s, albums());
 
 }

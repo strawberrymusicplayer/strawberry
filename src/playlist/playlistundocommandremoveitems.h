@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2020-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,8 +20,6 @@
 #ifndef PLAYLISTUNDOCOMMANDREMOVEITEMS_H
 #define PLAYLISTUNDOCOMMANDREMOVEITEMS_H
 
-#include <QList>
-
 #include "playlistundocommandbase.h"
 #include "playlistitem.h"
 
@@ -33,17 +31,11 @@ class PlaylistUndoCommandRemoveItems : public PlaylistUndoCommandBase {
 
   void undo() override;
   void redo() override;
-  bool mergeWith(const QUndoCommand *other) override;
 
  private:
-  struct Range {
-    Range(const int pos, const int count) : pos_(pos), count_(count) {}
-    int pos_;
-    int count_;
-    PlaylistItemPtrList items_;
-  };
-
-  QList<Range> ranges_;
+  const int pos_;
+  const int count_;
+  PlaylistItemPtrList items_;
 };
 
 #endif  // PLAYLISTUNDOCOMMANDREMOVEITEMS_H
