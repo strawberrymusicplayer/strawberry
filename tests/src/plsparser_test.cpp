@@ -32,6 +32,9 @@
 #include <QUrl>
 
 #include "core/song.h"
+#include "core/memorydatabase.h"
+#include "collection/collectionbackend.h"
+#include "collection/collectionmanager.h"
 #include "constants/timeconstants.h"
 #include "includes/shared_ptr.h"
 #include "playlistparsers/plsparser.h"
@@ -39,6 +42,7 @@
 #include "tagger/taggerclient.h"
 
 using namespace Qt::Literals::StringLiterals;
+using std::make_shared;
 
 // clazy:excludeall=non-pod-global-static
 
@@ -106,6 +110,52 @@ TEST_F(PLSParserTest, LoadsEntriesWithTitleAndLength) {
   EXPECT_EQ(result.songs[1].url(), QUrl::fromLocalFile(leaf2.fileName()));
   EXPECT_EQ(result.songs[1].title(), u"Second"_s);
   EXPECT_EQ(result.songs[1].length_nanosec(), 240 * kNsecPerSec);
+}
+
+// Regression test: the title and the length in whole seconds were also set on songs found in the collection, which moved the end of a CUE track, so the end of the track was not played, and the next track was not played gapless.
+TEST_F(PLSParserTest, CollectionSongKeepsItsMetadata) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+  const QString filename = tmp.filePath(u"album.flac"_s);
+  const QString cue_filename = tmp.filePath(u"album.cue"_s);
+
+  SharedPtr<Database> database = make_shared<MemoryDatabase>(nullptr);
+  SharedPtr<CollectionBackend> collection_backend = make_shared<CollectionBackend>();
+  collection_backend->Init(database, nullptr, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+  collection_backend->AddDirectory(tmp.path());
+
+  // The second track of a CUE sheet, the CUE sheet has the boundaries in frames of 1/75 seconds.
+  constexpr qint64 beginning_nanosec = 60 * kNsecPerSec + 500 * kNsecPerMsec;
+  constexpr qint64 end_nanosec = 125 * kNsecPerSec + 250 * kNsecPerMsec;
+  Song collection_song(Song::Source::Collection);
+  collection_song.Init(u"Title 2"_s, u"Artist"_s, u"Album"_s, beginning_nanosec, end_nanosec);
+  collection_song.set_directory_id(1);
+  collection_song.set_url(QUrl::fromLocalFile(filename));
+  collection_song.set_cue_path(cue_filename);
+  collection_song.set_track(2);
+  collection_song.set_filetype(Song::FileType::FLAC);
+  collection_song.set_mtime(1);
+  collection_song.set_ctime(1);
+  collection_backend->AddOrUpdateSongs(SongList() << collection_song);
+
+  // The playlist saved by PLSParser::Save(), with the length in whole seconds.
+  const QString playlist = tmp.filePath(u"playlist.pls"_s);
+  ASSERT_TRUE(WriteFile(playlist, u"[playlist]\nVersion=2\nNumberOfEntries=1\nTrack1=2\nFile1=%1\nTitle1=Other title\nLength1=64\n"_s.arg(filename).toUtf8()));
+
+  PLSParser parser(SharedPtr<TaggerClient>(tagger_client_, [](TaggerClient *tagger_client) { Q_UNUSED(tagger_client) }), collection_backend);
+  QFile file(playlist);
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  const ParserBase::LoadResult result = parser.Load(&file, playlist, QFileInfo(playlist).dir(), true);
+
+  ASSERT_EQ(1, result.songs.size());
+  const Song &song = result.songs.first();
+  EXPECT_EQ(Song::Source::Collection, song.source());
+  EXPECT_TRUE(song.has_cue());
+  EXPECT_EQ(u"Title 2"_s, song.title());
+  EXPECT_EQ(beginning_nanosec, song.beginning_nanosec());
+  EXPECT_EQ(end_nanosec, song.end_nanosec());
+
 }
 
 // Title and length lines without a file line are not songs, they used to be returned as songs without a URL.

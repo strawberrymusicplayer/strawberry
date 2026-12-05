@@ -92,8 +92,12 @@ ParserBase::LoadResult PLSParser::Load(QIODevice *device, const QString &playlis
     // Title and length lines also add an entry, only the entries with a file are songs.
     if (entry.file.isEmpty()) continue;
     Song song = LoadSong(entry.file, 0, entry.track, dir, collection_lookup);
-    if (!entry.title.isEmpty()) song.set_title(entry.title);
-    if (entry.length_nanosec != -1) song.set_length_nanosec(entry.length_nanosec);
+    // The collection has the metadata of the song, like with the other playlist formats.
+    // The length is saved in whole seconds, which would also move the end of a CUE track, so its audio would be cut and the next track not played gapless.
+    if (song.source() != Song::Source::Collection) {
+      if (!entry.title.isEmpty()) song.set_title(entry.title);
+      if (entry.length_nanosec != -1) song.set_length_nanosec(entry.length_nanosec);
+    }
     ret << song;
   }
 
