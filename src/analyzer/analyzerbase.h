@@ -86,6 +86,7 @@ class AnalyzerBase : public QWidget {
   FHT *fht_;
   SharedPtr<EngineBase> engine_;
   Scope lastscope_;
+  Scope paused_scope_;
 
   bool new_frame_;
   bool is_playing_;

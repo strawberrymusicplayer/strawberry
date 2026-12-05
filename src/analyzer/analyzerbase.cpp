@@ -56,6 +56,7 @@ AnalyzerBase::AnalyzerBase(QWidget *parent, const uint scope_size)
       fht_(new FHT(scope_size)),
       engine_(nullptr),
       lastscope_(512),
+      paused_scope_(lastscope_),
       new_frame_(false),
       is_playing_(false),
       timeout_(40) {
@@ -129,13 +130,16 @@ void AnalyzerBase::paintEvent(QPaintEvent *e) {
       transform(lastscope_);
       analyze(p, lastscope_, new_frame_);
 
+      // The scope can be resized by transform(), like to the bands shown by the analyzer, so it's kept as it was analyzed, before it's resized back for the next samples.
+      // Otherwise the analyzer would be given the samples together with the bands while paused, and show the bands squeezed together.
+      paused_scope_ = lastscope_;
       lastscope_.resize(static_cast<size_t>(fht_->size()));
 
       break;
     }
     case EngineBase::State::Paused:
       is_playing_ = false;
-      analyze(p, lastscope_, new_frame_);
+      analyze(p, paused_scope_, new_frame_);
       break;
 
     default:
