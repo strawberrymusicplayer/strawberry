@@ -153,6 +153,11 @@ class GstEnginePipelineTest {
     g_signal_connect(G_OBJECT(pipeline.pipeline_), signal_name, callback, data);
   }
 
+  // The fakesink output doesn't sync to the clock by default, so the stream is played right away instead of in real time.
+  static void SyncAudioSink(GstEnginePipeline &pipeline) {
+    g_object_set(G_OBJECT(pipeline.audiosink_), "sync", TRUE, nullptr);
+  }
+
   static QMutex *MutexNextUrl(GstEnginePipeline &pipeline) {
     return &pipeline.mutex_next_url_;
   }
@@ -1391,9 +1396,18 @@ TEST(GstEnginePipelineTest, NextUrlIsSetWithoutHoldingNextUrlLock) {
     GTEST_SKIP() << "playbin3 is not supported by this GStreamer version.";
   }
 
+  // The stream is played in real time, so it doesn't finish right away, and playbin3 has time to set up the next stream before the pipeline is deleted.
+  GstEnginePipelineTest::SyncAudioSink(pipeline);
+
   next_url_source_setup.mutex_next_url = GstEnginePipelineTest::MutexNextUrl(pipeline);
   GstEnginePipelineTest::ConnectPlaybinSignal(pipeline, "about-to-finish", G_CALLBACK(NextUrlAboutToFinishCallback), &next_url_source_setup);
   GstEnginePipelineTest::ConnectPlaybinSignal(pipeline, "source-setup", G_CALLBACK(NextUrlSourceSetupCallback), &next_url_source_setup);
+
+  bool end_of_stream = false;
+  QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&end_of_stream](const int pipeline_id, const bool has_next_track) {
+    Q_UNUSED(pipeline_id)
+    if (!has_next_track) end_of_stream = true;
+  });
 
   // The test file is so short that playbin3 emits about-to-finish while prerolling, the pipeline ignores it at the start of the stream.
   pipeline.Play(false, 0);
@@ -1411,6 +1425,9 @@ TEST(GstEnginePipelineTest, NextUrlIsSetWithoutHoldingNextUrlLock) {
   // playbin3 set up the source of the next URI while it was set, in the same thread, so the source setup ran while the next URL was set.
   ASSERT_GT(source_setups_while_setting_next_url, 0);
   EXPECT_EQ(next_url_source_setup.source_setups.load(), next_url_source_setup.locked_source_setups.load());
+
+  // playbin3 is still setting up the next stream, setting the pipeline to NULL while it's set up can deadlock in GStreamer, so the pipeline is only deleted after the stream finished.
+  EXPECT_TRUE(WaitFor([&end_of_stream]() { return end_of_stream; }));
 
 }
 
