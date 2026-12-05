@@ -212,6 +212,7 @@ if(HAVE_MPRIS2)
 endif()
 
 add_test_file(src/credentialsmanager_test.cpp false)
+add_test_file(src/credentialsblockingbackend_test.cpp false)
 if(HAVE_SUBSONIC OR HAVE_JELLYFIN)
   add_test_file(src/passwordsettingspage_test.cpp true)
 endif()
