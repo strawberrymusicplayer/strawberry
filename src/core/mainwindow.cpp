@@ -1201,12 +1201,10 @@ void MainWindow::ReloadSettings() {
 #else
   const bool systemtray_available = systemtrayicon_->IsSystemTrayAvailable();
   s.beginGroup(BehaviourSettings::kSettingsGroup);
-  const bool showtrayicon = s.value(BehaviourSettings::kShowTrayIcon, systemtray_available).toBool();
+  const bool showtrayicon = s.value(BehaviourSettings::kShowTrayIcon, BehaviourSettings::kDefaultShowTrayIcon).toBool();
   s.endGroup();
-  const bool keeprunning_available = systemtray_available && showtrayicon;
-  if (systemtray_available) {
-    systemtrayicon_->setVisible(showtrayicon);
-  }
+  const bool keeprunning_available = showtrayicon;
+  systemtrayicon_->setVisible(showtrayicon);
   if ((!showtrayicon || !systemtray_available) && !isVisible()) {
     show();
   }

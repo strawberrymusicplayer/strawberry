@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2025, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -52,16 +52,12 @@ SystemTrayIcon::SystemTrayIcon(QObject *parent)
       action_stop_after_this_track_(nullptr),
       action_mute_(nullptr),
       action_love_(nullptr),
-      available_(false),
       device_pixel_ratio_(1.0),
       trayicon_progress_(false),
       song_progress_(0) {
 
-  if (isSystemTrayAvailable()) {
-    available_ = true;
-    setIcon(icon_normal_);
-    setToolTip(QCoreApplication::applicationName());
-  }
+  setIcon(icon_normal_);
+  setToolTip(QCoreApplication::applicationName());
 
   QObject::connect(this, &QSystemTrayIcon::activated, this, &SystemTrayIcon::Clicked);
 
@@ -137,7 +133,7 @@ void SystemTrayIcon::SetupMenu(QAction *previous, QAction *play, QAction *stop, 
   menu_->addSeparator();
   menu_->addAction(quit->icon(), quit->text(), quit, &QAction::trigger);
 
-  if (available_) setContextMenu(menu_);
+  setContextMenu(menu_);
 
 }
 
@@ -160,15 +156,13 @@ void SystemTrayIcon::Clicked(const QSystemTrayIcon::ActivationReason activation_
 }
 
 void SystemTrayIcon::ShowPopup(const QString &summary, const QString &message, const int timeout) {
-  if (available_) showMessage(summary, message, QSystemTrayIcon::NoIcon, timeout);
+  if (IsSystemTrayAvailable()) showMessage(summary, message, QSystemTrayIcon::NoIcon, timeout);
 }
 
 void SystemTrayIcon::UpdateIcon() {
 
-  if (available_) {
-    InitPixmaps();
-    setIcon(CreateIcon(pixmap_normal_, pixmap_grey_));
-  }
+  InitPixmaps();
+  setIcon(CreateIcon(pixmap_normal_, pixmap_grey_));
 
 }
 
@@ -229,11 +223,11 @@ void SystemTrayIcon::MuteButtonStateChanged(const bool value) {
 
 void SystemTrayIcon::SetNowPlaying(const Song &song, const QUrl &url) {
   Q_UNUSED(url)
-  if (available_) setToolTip(song.PrettyTitleWithArtist());
+  setToolTip(song.PrettyTitleWithArtist());
 }
 
 void SystemTrayIcon::ClearNowPlaying() {
-  if (available_) setToolTip(QCoreApplication::applicationName());
+  setToolTip(QCoreApplication::applicationName());
 }
 
 void SystemTrayIcon::LoveVisibilityChanged(const bool value) {
