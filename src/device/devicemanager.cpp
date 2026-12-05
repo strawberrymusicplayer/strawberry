@@ -168,6 +168,9 @@ DeviceManager::~DeviceManager() {
   }
   listers_.clear();
 
+  // A device which failed to connect, and was not deleted yet, is removed from the database when it's deleted, that's done now, while the members used for it still exist.
+  failed_devices_.clear();
+
   delete root_;
   root_ = nullptr;
 
@@ -198,6 +201,12 @@ void DeviceManager::CloseDevices() {
     if (!pending_unmount.connected_device || wait_for_exit_.contains(pending_unmount.connected_device.data())) continue;
     wait_for_exit_ << pending_unmount.connected_device.data();
     QObject::connect(pending_unmount.connected_device.data(), &ConnectedDevice::destroyed, this, &DeviceManager::DeviceDestroyed);
+  }
+  // Devices which were forgotten while they were still used are removed from the database when they are deleted, wait until then, otherwise they would be remembered after a restart.
+  for (ConnectedDevice *forgotten_device : std::as_const(forgotten_devices_in_use_)) {
+    if (wait_for_exit_.contains(forgotten_device)) continue;
+    wait_for_exit_ << forgotten_device;
+    QObject::connect(forgotten_device, &ConnectedDevice::destroyed, this, &DeviceManager::DeviceDestroyed);
   }
   if (wait_for_exit_.isEmpty()) CloseListers();
 
@@ -663,16 +672,6 @@ SharedPtr<ConnectedDevice> DeviceManager::Connect(DeviceInfo *device_info) {
     return SharedPtr<ConnectedDevice>();
   }
 
-  const bool first_time = device_info->database_id_ == -1;
-  if (first_time) {
-    // We haven't stored this device in the database before
-    device_info->database_id_ = backend_->AddDevice(device_info->SaveToDb());
-    // Without the database row and the device's tables, the device's songs can't be stored, the error is reported by the database.
-    if (device_info->database_id_ == -1) {
-      return SharedPtr<ConnectedDevice>();
-    }
-  }
-
   // Get the device URLs
   const QList<QUrl> urls = device_info->BestBackend()->lister_->MakeDeviceUrls(device_info->BestBackend()->unique_id_);
   if (urls.isEmpty()) return SharedPtr<ConnectedDevice>();
@@ -734,6 +733,16 @@ SharedPtr<ConnectedDevice> DeviceManager::Connect(DeviceInfo *device_info) {
     if (UnmountPending(device_info)) return SharedPtr<ConnectedDevice>();
   }
 
+  // The device is stored in the database when it's connected the first time, only after it's known that it can be connected, otherwise a device which was not connected would be remembered.
+  const bool first_time = device_info->database_id_ == -1;
+  if (first_time) {
+    device_info->database_id_ = backend_->AddDevice(device_info->SaveToDb());
+    // Without the database row and the device's tables, the device's songs can't be stored, the error is reported by the database.
+    if (device_info->database_id_ == -1) {
+      return SharedPtr<ConnectedDevice>();
+    }
+  }
+
   QMetaObject meta_object = device_classes_.value(device_url.scheme());
   QObject *instance = meta_object.newInstance(
       Q_ARG(QUrl, device_url),
@@ -751,13 +760,21 @@ SharedPtr<ConnectedDevice> DeviceManager::Connect(DeviceInfo *device_info) {
   if (!connected_device) {
     qLog(Warning) << "Could not create device for" << device_url.toString();
     delete instance;
+    if (first_time) {
+      backend_->RemoveDevice(device_info->database_id_);
+      device_info->database_id_ = -1;
+    }
     return nullptr;
   }
 
   bool result = connected_device->Init();
   if (!result) {
     qLog(Warning) << "Could not connect to device" << device_url.toString();
-    CloseFailedDevice(connected_device);
+    // A device connected the first time is removed from the database again, after the device was closed, since its collection backend can still use the device's tables until then.
+    CloseFailedDevice(connected_device, first_time ? device_info->database_id_ : -1);
+    if (first_time) {
+      device_info->database_id_ = -1;
+    }
     return SharedPtr<ConnectedDevice>();
   }
   device_info->device_ = connected_device;
@@ -779,16 +796,24 @@ SharedPtr<ConnectedDevice> DeviceManager::Connect(DeviceInfo *device_info) {
 
 }
 
-void DeviceManager::CloseFailedDevice(SharedPtr<ConnectedDevice> connected_device) {
+void DeviceManager::CloseFailedDevice(SharedPtr<ConnectedDevice> connected_device, const int remove_database_id) {
 
   // The collection backend of the device lives in the database thread, and can have queued queries, like counting the songs.
   // Close the device, which moves the backend back to this thread after the queued queries, and keep the device until then, instead of deleting it while a query can still use the backend.
   failed_devices_ << connected_device;
   ConnectedDevice *failed_device = &*connected_device;
+  // The device's tables are removed when the device was deleted, after its songs which are still loaded in the thread pool were loaded, like it's done for a forgotten device.
+  if (remove_database_id != -1) {
+    forgotten_devices_in_use_.insert(failed_device);
+    QObject::connect(failed_device, &QObject::destroyed, this, [this, failed_device, remove_database_id]() {
+      forgotten_devices_in_use_.remove(failed_device);
+      backend_->RemoveDevice(remove_database_id);
+    });
+  }
   QObject::connect(failed_device, &ConnectedDevice::DeviceCloseFinished, this, [this, failed_device]() {
     // Delete the device after it finished emitting the signal.
     QMetaObject::invokeMethod(this, [this, failed_device]() {
-      failed_devices_.removeIf([failed_device](const SharedPtr<ConnectedDevice> &device) { return &*device == failed_device; });
+      failed_devices_.removeIf([failed_device](const SharedPtr<ConnectedDevice> device) { return &*device == failed_device; });
     }, Qt::QueuedConnection);
   });
   connected_device->Close();
@@ -804,9 +829,11 @@ void DeviceManager::DeviceConnectFinished(const QString &id, const bool success)
   if (!idx.isValid()) return;
 
   if (success) {
+    if (device_info->device_) device_info->device_->set_connected();
     Q_EMIT DeviceConnected(idx);
   }
   else {
+    // A device connected the first time, which can also fail after it was created, like MTP devices and iPods, is removed from the database again when it was closed, see DeviceCloseFinished().
     device_info->device_->Close();
   }
 
@@ -822,11 +849,12 @@ void DeviceManager::DeviceCloseFinished(const QString &id) {
 
   // Unmounting and forgetting only apply to this close, the device info is kept while the device is still attached or remembered, so a later close must not unmount or forget the device again.
   const bool unmount = device_info->unmount_;
-  const bool forget = device_info->forget_;
+  // A device connected the first time which didn't finish connecting, because connecting failed, or it was closed while connecting, like when it was unplugged while the songs of an MTP device or iPod were loaded, is not remembered.
+  const bool forget = device_info->forget_ || (connected_device && connected_device->first_time() && !connected_device->connected());
   device_info->unmount_ = false;
   device_info->forget_ = false;
 
-  QModelIndex idx = ItemToIndex(device_info);
+  const QModelIndex idx = ItemToIndex(device_info);
   if (!idx.isValid()) return;
 
   // The unmount is pending before the device is reported as disconnected, otherwise it can be connected again while it is reported, and that is unmounted when the old device is no longer used.
@@ -845,11 +873,26 @@ void DeviceManager::DeviceCloseFinished(const QString &id) {
     }
   }
 
-  Q_EMIT DeviceDisconnected(idx);
-  Q_EMIT dataChanged(idx, idx);
-
+  // The device is removed from the database before it's reported as disconnected, otherwise it can be connected again while it's reported, and the new device would use the database entry which is removed.
   if (forget) {
-    RemoveFromDB(device_info, idx);
+    RemoveFromDB(device_info, connected_device);
+  }
+
+  // The device can be connected again while it's reported, and removed while a warning is shown for it then, the device info is deleted when it's not remembered, so it's found again with the index.
+  const QPersistentModelIndex persistent_idx(idx);
+
+  Q_EMIT DeviceDisconnected(idx);
+  if (!persistent_idx.isValid()) return;
+
+  Q_EMIT dataChanged(persistent_idx, persistent_idx);
+  if (!persistent_idx.isValid()) return;
+
+  device_info = IndexToItem(persistent_idx);
+  if (!device_info) return;
+
+  // When the device was connected again while it was reported, it was added to the database again, and it's kept.
+  if (forget && device_info->database_id_ == -1 && !device_info->device_) {
+    RemoveForgottenDevice(device_info, persistent_idx);
   }
 
 }
@@ -941,15 +984,35 @@ void DeviceManager::Forget(const QModelIndex &idx) {
     Disconnect(device_info, idx);
   }
   else {
-    RemoveFromDB(device_info, idx);
+    RemoveFromDB(device_info);
+    RemoveForgottenDevice(device_info, idx);
   }
 
 }
 
-void DeviceManager::RemoveFromDB(DeviceInfo *device_info, const QModelIndex &idx) {
+void DeviceManager::RemoveFromDB(DeviceInfo *device_info, const SharedPtr<ConnectedDevice> connected_device) {
 
-  backend_->RemoveDevice(device_info->database_id_);
+  const int database_id = device_info->database_id_;
   device_info->database_id_ = -1;
+  if (database_id == -1) return;
+
+  // The device can still be used, like for copying files to it, then its songs are still written to its tables, so they're removed when the device was deleted, which is right away when it's not used any more.
+  // The device info doesn't have the database entry any more, so a device connected again gets a new one.
+  if (connected_device) {
+    ConnectedDevice *forgotten_device = &*connected_device;
+    forgotten_devices_in_use_.insert(forgotten_device);
+    QObject::connect(forgotten_device, &QObject::destroyed, this, [this, forgotten_device, database_id]() {
+      forgotten_devices_in_use_.remove(forgotten_device);
+      backend_->RemoveDevice(database_id);
+    });
+  }
+  else {
+    backend_->RemoveDevice(database_id);
+  }
+
+}
+
+void DeviceManager::RemoveForgottenDevice(DeviceInfo *device_info, const QModelIndex &idx) {
 
   if (!device_info->BestBackend() || !device_info->BestBackend()->lister_) {  // It's not attached any more so remove it from the list
     beginRemoveRows(ItemToIndex(root_), idx.row(), idx.row());
