@@ -154,12 +154,13 @@ const QMap<FilterColumn, ColumnType> &GetColumnTypesMap() {
 
 }  // namespace
 
-FilterParser::FilterParser(const QString &filter_string) : filter_string_(filter_string), iter_{}, end_{} {}
+FilterParser::FilterParser(const QString &filter_string) : filter_string_(filter_string), iter_{}, end_{}, parenthesis_depth_(0) {}
 
 FilterTree *FilterParser::parse() {
 
   // Reset all parse state so the parser produces the same result if parse() is called more than once on the same instance.
   buf_.clear();
+  parenthesis_depth_ = 0;
   iter_ = filter_string_.constBegin();
   end_ = filter_string_.constEnd();
 
@@ -180,12 +181,29 @@ FilterTree *FilterParser::parseOrGroup() {
   advance();
   if (iter_ == end_) return new FilterTreeNop;
 
+  // An empty search term, like after an OR while typing, would match all songs, so it's left out, unless all the search terms are empty.
   FilterTreeOr *group = new FilterTreeOr;
-  group->add(parseAndGroup());
-  advance();
-  while (checkOr()) {
-    group->add(parseAndGroup());
+  bool group_empty = true;
+  bool more_terms = true;
+  while (more_terms) {
+    FilterTree *child = parseAndGroup();
+    if (child->type() == FilterTree::FilterType::Nop) {
+      delete child;
+    }
+    else {
+      group->add(child);
+      group_empty = false;
+    }
     advance();
+    more_terms = checkOr();
+    // Consecutive ORs have empty search terms between them, which are left out too, like in "foo OR OR bar" while typing.
+    while (more_terms && checkOr()) {
+    }
+  }
+
+  if (group_empty) {
+    delete group;
+    return new FilterTreeNop;
   }
 
   return group;
@@ -198,15 +216,33 @@ FilterTree *FilterParser::parseAndGroup() {
   if (iter_ == end_) return new FilterTreeNop;
 
   FilterTreeAnd *group = new FilterTreeAnd();
+  bool group_empty = true;
   do {
-    group->add(parseSearchExpression());
+    FilterTree *child = parseSearchExpression();
+    if (child->type() == FilterTree::FilterType::Nop) {
+      delete child;
+    }
+    else {
+      group->add(child);
+      group_empty = false;
+    }
     advance();
-    if (iter_ != end_ && *iter_ == u')') break;
+    if (iter_ != end_ && *iter_ == u')') {
+      // A closing parenthesis ends the group in parentheses, without an opening parenthesis it's ignored, like if it wasn't there.
+      if (parenthesis_depth_ > 0) break;
+      ++iter_;
+      advance();
+    }
     if (checkOr(false)) {
       break;
     }
     checkAnd();  // If there's no 'AND', we'll add the term anyway...
   } while (iter_ != end_);
+
+  if (group_empty) {
+    delete group;
+    return new FilterTreeNop;
+  }
 
   return group;
 
@@ -238,6 +274,16 @@ bool FilterParser::checkAnd() {
 
 }
 
+bool FilterParser::isOrOperator(const QString::const_iterator iter) const {
+
+  if (iter == end_ || *iter != u'O' || iter + 1 == end_ || *(iter + 1) != u'R') return false;
+
+  // An OR at the end of the filter or of a group in parentheses is also the operator, like while typing "foo OR bar".
+  const QString::const_iterator after = iter + 2;
+  return after == end_ || after->isSpace() || *after == u'-' || *after == u'(' || *after == u')';
+
+}
+
 bool FilterParser::checkOr(const bool step_over) {
 
   if (!buf_.isEmpty()) {
@@ -249,28 +295,17 @@ bool FilterParser::checkOr(const bool step_over) {
       return true;
     }
   }
-  else {
-    QString::const_iterator or_iter = iter_;
-    if (or_iter != end_) {
-      if (*or_iter == u'O') {
-        ++or_iter;
-        if (or_iter != end_ && *or_iter == u'R') {
-          ++or_iter;
-          if (or_iter != end_ && (or_iter->isSpace() || *or_iter == u'-' || *or_iter == u'(')) {
-            iter_ = or_iter;
-            if (step_over) {
-              buf_.clear();
-              advance();
-            }
-            else {
-              buf_ += u'O';
-              buf_ += u'R';
-            }
-            return true;
-          }
-        }
-      }
+  else if (isOrOperator(iter_)) {
+    iter_ += 2;
+    if (step_over) {
+      buf_.clear();
+      advance();
     }
+    else {
+      buf_ += u'O';
+      buf_ += u'R';
+    }
+    return true;
   }
 
   return false;
@@ -284,7 +319,9 @@ FilterTree *FilterParser::parseSearchExpression() {
   if (*iter_ == u'(') {
     ++iter_;
     advance();
+    ++parenthesis_depth_;
     FilterTree *tree = parseOrGroup();
+    --parenthesis_depth_;
     advance();
     if (iter_ != end_) {
       if (*iter_ == u')') {
@@ -295,6 +332,14 @@ FilterTree *FilterParser::parseSearchExpression() {
   }
   else if (*iter_ == u'-') {
     ++iter_;
+    advance();
+    // A closing parenthesis without an opening parenthesis is ignored, like if it wasn't there, so the '-' still leaves out the search term after it.
+    while (parenthesis_depth_ == 0 && iter_ != end_ && *iter_ == u')') {
+      ++iter_;
+      advance();
+    }
+    // An OR after a '-' is the operator, not the search term to leave out, so the '-' is an empty search term, like while typing "-live OR foo".
+    if (checkOr(false)) return new FilterTreeNop;
     FilterTree *tree = parseSearchExpression();
     if (tree->type() != FilterTree::FilterType::Nop) return new FilterTreeNot(tree);
     return tree;
@@ -313,15 +358,23 @@ FilterTree *FilterParser::parseSearchTerm() {
 
   bool in_quotes = false;
   bool previous_char_operator = false;
+  bool space_after_operator = false;
 
   buf_.reserve(32);
 
   for (; iter_ != end_; ++iter_) {
     if (previous_char_operator) {
       if (iter_->isSpace()) {
+        space_after_operator = true;
         continue;
       }
+      // A closing parenthesis without an opening parenthesis is ignored, like if it wasn't there, so the value after it is still compared, like in "year:=)2011".
+      if (*iter_ == u')' && parenthesis_depth_ == 0) continue;
       previous_char_operator = false;
+      // An OR after the operator and a space is the operator, the comparison has no value, like in "year:== OR foo".
+      if (space_after_operator && isOrOperator(iter_)) break;
+      // The space was after this operator, not after the next one, like in "title: =OR".
+      space_after_operator = false;
     }
     if (in_quotes) {
       if (*iter_ == u'\\' && iter_ + 1 != end_ && (*(iter_ + 1) == u'"' || *(iter_ + 1) == u'\\')) {
@@ -357,7 +410,7 @@ FilterTree *FilterParser::parseSearchTerm() {
           prefix += *iter_;
           previous_char_operator = true;
         }
-        else if (prefix.size() == 1 && prefix[0] != u'=' && *iter_ == u'=') {
+        else if (prefix.size() == 1 && GetFilterOperatorsMap().contains(prefix + *iter_)) {
           prefix += *iter_;
           previous_char_operator = true;
         }
@@ -380,15 +433,17 @@ FilterTree *FilterParser::parseSearchTerm() {
 
 FilterTree *FilterParser::createSearchTermTreeNode(const QString &column, const QString &prefix, const QString &value) const {
 
-  if (value.isEmpty() && prefix != u'=') {
+  const FilterColumn filter_column = column.isEmpty() ? FilterColumn::Unknown : GetFilterColumnsMap().value(column, FilterColumn::Unknown);
+
+  // An empty value is only searched for with the equal operator in a text column, like "title:=" for songs without a title.
+  // A number column has no empty value, so the comparison is ignored, like "year:=", "length:=" and "rating:=", otherwise they would match songs with a length of 0 or without a rating.
+  if (value.isEmpty() && (GetFilterOperatorsMap().value(prefix, FilterOperator::None) != FilterOperator::Eq || GetColumnTypesMap().value(filter_column, ColumnType::Unknown) != ColumnType::Text)) {
     return new FilterTreeNop;
   }
 
-  FilterColumn filter_column = FilterColumn::Unknown;
   FilterParserSearchTermComparator *cmp = nullptr;
 
   if (!column.isEmpty()) {
-    filter_column = GetFilterColumnsMap().value(column, FilterColumn::Unknown);
     const ColumnType column_type = GetColumnTypesMap().value(filter_column, ColumnType::Unknown);
     const FilterOperator filter_operator = GetFilterOperatorsMap().value(prefix, FilterOperator::None);
     switch (column_type) {
@@ -524,6 +579,11 @@ FilterTree *FilterParser::createSearchTermTreeNode(const QString &column, const 
 
   if (filter_column != FilterColumn::Unknown && cmp != nullptr) {
     return new FilterTreeColumnTerm(filter_column, cmp);
+  }
+
+  // An empty value which is not compared with a column, like "year:==", would match all songs.
+  if (value.isEmpty()) {
+    return new FilterTreeNop;
   }
 
   return new FilterTreeTerm(new FilterParserTextContainsComparator(value));

@@ -38,7 +38,7 @@ class FilterTree;
 //     sterm     ::= col ':' sstring | sstring
 //     sstring   ::= prefix? string
 //     string    ::= [^:-()" ]+ | '"' [^"]+ '"'
-//     prefix    ::= '=' | '<' | '>' | '<=' | '>='
+//     prefix    ::= '=' | '==' | '!=' | '<>' | '<' | '>' | '<=' | '>='
 //     col       ::= "title" | "artist" | ...
 class FilterParser {
  public:
@@ -57,6 +57,8 @@ class FilterParser {
   bool checkAnd();
   // Check if iter is at the start of 'OR'
   bool checkOr(const bool step_over = true);
+  // Returns true if the iterator is at an 'OR' operator, which is followed by a space, '-', a parenthesis or the end of the filter.
+  bool isOrOperator(const QString::const_iterator iter) const;
 
   FilterTree *parseOrGroup();
   FilterTree *parseAndGroup();
@@ -72,6 +74,8 @@ class FilterParser {
   QString::const_iterator iter_;
   QString::const_iterator end_;
   QString buf_;
+  // The number of parentheses the parser is in, a closing parenthesis without an opening parenthesis is ignored.
+  int parenthesis_depth_;
 };
 
 #endif  // FILTERPARSER_H
