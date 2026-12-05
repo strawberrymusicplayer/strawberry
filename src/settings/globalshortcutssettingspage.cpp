@@ -199,6 +199,12 @@ void GlobalShortcutsSettingsPage::Save() {
 
   global_shortcuts_manager_->ReloadSettings();
 
+  // Registering the shortcuts can change them, like to the shortcuts changed in the KDE settings, so the shortcuts are shown as they are now, otherwise saving again would set the shortcuts shown before.
+  for (const Shortcut &shortcut : shortcuts) {
+    SetShortcut(shortcut.s.id, shortcut.s.action->shortcut());
+  }
+  UpdateShortcutOptions();
+
 }
 
 void GlobalShortcutsSettingsPage::ShortcutOptionsChanged() {
