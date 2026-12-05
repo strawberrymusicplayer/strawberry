@@ -30,7 +30,9 @@
 #include <QWidget>
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QKeySequence>
 
 #include "globalshortcutsbackend.h"
@@ -61,6 +63,17 @@ class GlobalShortcutsManager : public QWidget {
   // Returns the key sequences for the application wide shortcut of a normalized key sequence, with Key_MediaPlay it's also Key_MediaTogglePlayPause, so the play/pause key is caught in Strawberry windows on Windows.
   static QList<QKeySequence> ApplicationKeySequences(const QKeySequence &key_sequence);
 
+  // Returns whether KGlobalAccel takes the key sequences as the same shortcut, like the KDE settings, which don't set a key sequence which another action has, or which is a part of a key sequence of another action, or the other way around, like Ctrl+K and Ctrl+K, Ctrl+C.
+  // KGlobalAccel also takes Backtab as Shift+Tab, Qt triggers both when Shift+Tab is pressed.
+  static bool KeySequencesConflict(const QKeySequence &key_sequence1, const QKeySequence &key_sequence2);
+
+  // Returns whether KGlobalAccel takes the key sequences as the same, it takes Backtab as Shift+Tab, like KeySequencesConflict().
+  static bool KeySequencesEqual(const QKeySequence &key_sequence1, const QKeySequence &key_sequence2);
+
+  // Returns whether the key sequences start with the same key, the other backends only use the first key of a key sequence.
+  // Shift+Backtab is taken as Shift+Tab, Qt triggers a shortcut with Shift+Tab for it.
+  static bool FirstKeysConflict(const QKeySequence &key_sequence1, const QKeySequence &key_sequence2);
+
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS) && defined(HAVE_DBUS)
   static bool IsKGlobalAccelAvailable();
 #endif
@@ -75,6 +88,9 @@ class GlobalShortcutsManager : public QWidget {
 
   bool Register();
   void Unregister();
+
+  // The shortcuts were changed in the settings, also when the key is the same as before, so they're set, instead of loaded from the system.
+  void MarkShortcutsChanged(const QStringList &ids);
 
  public Q_SLOTS:
   void ReloadSettings();
@@ -106,11 +122,15 @@ class GlobalShortcutsManager : public QWidget {
  private:
   void AddShortcut(Settings &s, const QString &id, const QString &name, std::function<void()> signal, const QKeySequence &default_key = QKeySequence(0));
   Shortcut AddShortcut(Settings &s, const QString &id, const QString &name, const QKeySequence &default_key);
+  QSet<QString> KGlobalAccelChangedShortcutIds() const;
+  void RemoveKeysOfChangedShortcuts();
 
  private:
   QList<GlobalShortcutsBackend*> backends_;
   QList<GlobalShortcutsBackend::Type> backends_enabled_;
   QMap<QString, Shortcut> shortcuts_;
+  // The IDs of the shortcuts changed in the settings since the shortcuts were registered, and the shortcuts changed in the settings which KGlobalAccel didn't set yet.
+  QSet<QString> changed_shortcut_ids_;
 };
 
 #endif  // GLOBALSHORTCUTSMANAGER_H
