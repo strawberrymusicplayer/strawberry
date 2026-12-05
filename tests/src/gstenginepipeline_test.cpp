@@ -21,6 +21,8 @@
 
 #include <gst/gst.h>
 
+#include <atomic>
+#include <thread>
 #include <initializer_list>
 #include <utility>
 
@@ -42,6 +44,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QList>
+#include <QMutex>
 #include <QMutexLocker>
 #include <QTimeLine>
 #include <QEasingCurve>
@@ -138,6 +141,25 @@ class GstEnginePipelineTest {
     QMutexLocker lock(&pipeline.mutex_url_);
     pipeline.media_url_ = media_url;
     pipeline.stream_url_ = stream_url;
+  }
+
+  static bool UsesPlaybin3(const GstEnginePipeline &pipeline) {
+    return pipeline.playbin3_support_ && pipeline.playbin3_enabled_;
+  }
+
+  // Connects a handler to a signal of the playbin, the handler runs after the handler of the pipeline, which was connected first.
+  // The pipeline doesn't disconnect it, so the data must be kept until the pipeline is deleted.
+  static void ConnectPlaybinSignal(GstEnginePipeline &pipeline, const char *signal_name, GCallback callback, gpointer data) {
+    g_signal_connect(G_OBJECT(pipeline.pipeline_), signal_name, callback, data);
+  }
+
+  static QMutex *MutexNextUrl(GstEnginePipeline &pipeline) {
+    return &pipeline.mutex_next_url_;
+  }
+
+  // Marks the current stream as about to finish, like the about-to-finish callback does, which ignores it at the start of the stream, where playbin3 can emit it for short files.
+  static void SetAboutToFinish(GstEnginePipeline &pipeline) {
+    pipeline.about_to_finish_ = true;
   }
 
   // Prepares next-track URLs and the GStreamer URI under the next-URL mutex, then marks the URI pending for stream-start promotion.
@@ -1303,6 +1325,92 @@ TEST(GstEnginePipelineTest, FaderContinuesFromFaderNotRunningYet) {
   EXPECT_DOUBLE_EQ(1.0, GstEnginePipelineTest::FaderVolume(pipeline_fadeout));
   GstEnginePipelineTest::StartFader(pipeline_fadeout, 2000, QTimeLine::Direction::Forward);
   EXPECT_DOUBLE_EQ(1.0, GstEnginePipelineTest::FaderVolume(pipeline_fadeout));
+
+}
+
+// The source-setup handler of the test, it tries to lock the next URL lock while the source of the next URI is set up.
+struct NextUrlSourceSetup {
+  QMutex *mutex_next_url = nullptr;
+  // Set when playbin3 emitted about-to-finish, playbin3 only sets up the source of the next URI right away after it.
+  std::atomic<bool> about_to_finish {false};
+  // Set from the main thread while the next URL is set, the source of the current URI is set up before.
+  std::atomic<bool> setting_next_url {false};
+  std::thread::id setting_next_url_thread_id;
+  std::atomic<int> source_setups {0};
+  // The source setups in the thread setting the next URL, while it's set.
+  std::atomic<int> source_setups_while_setting_next_url {0};
+  std::atomic<int> locked_source_setups {0};
+};
+
+void NextUrlAboutToFinishCallback(GstElement *playbin, gpointer data) {
+
+  Q_UNUSED(playbin)
+
+  reinterpret_cast<NextUrlSourceSetup*>(data)->about_to_finish = true;
+
+}
+
+void NextUrlSourceSetupCallback(GstElement *playbin, GstElement *source, gpointer data) {
+
+  Q_UNUSED(playbin)
+  Q_UNUSED(source)
+
+  NextUrlSourceSetup *next_url_source_setup = reinterpret_cast<NextUrlSourceSetup*>(data);
+  if (!next_url_source_setup->setting_next_url.load()) return;
+
+  if (std::this_thread::get_id() == next_url_source_setup->setting_next_url_thread_id) {
+    ++next_url_source_setup->source_setups_while_setting_next_url;
+  }
+
+  // Another thread only holds the lock briefly, the thread setting the next URI held it until the source was set up, which never happens while waiting in the same thread.
+  if (next_url_source_setup->mutex_next_url->tryLock(2000)) {
+    next_url_source_setup->mutex_next_url->unlock();
+    ++next_url_source_setup->locked_source_setups;
+  }
+  ++next_url_source_setup->source_setups;
+
+}
+
+// Regression test: the next URI was set while holding the next URL lock, playbin3 sets up the source of the next URI right away when the current stream is about to finish, and the source setup takes the URL lock, which is taken before the next URL lock elsewhere, so the locks were taken in the opposite order, which could deadlock.
+TEST(GstEnginePipelineTest, NextUrlIsSetWithoutHoldingNextUrlLock) {
+
+  GstStartup::Initialize();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  ASSERT_TRUE(QFile::exists(res.fileName()));
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  // The handlers aren't disconnected by the pipeline, so this is declared before it, and is deleted after it.
+  NextUrlSourceSetup next_url_source_setup;
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  if (!GstEnginePipelineTest::UsesPlaybin3(pipeline)) {
+    GTEST_SKIP() << "playbin3 is not supported by this GStreamer version.";
+  }
+
+  next_url_source_setup.mutex_next_url = GstEnginePipelineTest::MutexNextUrl(pipeline);
+  GstEnginePipelineTest::ConnectPlaybinSignal(pipeline, "about-to-finish", G_CALLBACK(NextUrlAboutToFinishCallback), &next_url_source_setup);
+  GstEnginePipelineTest::ConnectPlaybinSignal(pipeline, "source-setup", G_CALLBACK(NextUrlSourceSetupCallback), &next_url_source_setup);
+
+  // The test file is so short that playbin3 emits about-to-finish while prerolling, the pipeline ignores it at the start of the stream.
+  pipeline.Play(false, 0);
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PLAYING; }));
+  ASSERT_TRUE(WaitFor([&next_url_source_setup]() { return next_url_source_setup.about_to_finish.load(); }));
+
+  // The next URL is set when the current stream is about to finish, like the player does.
+  next_url_source_setup.setting_next_url_thread_id = std::this_thread::get_id();
+  next_url_source_setup.setting_next_url = true;
+  GstEnginePipelineTest::SetAboutToFinish(pipeline);
+  pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0);
+  const int source_setups_while_setting_next_url = next_url_source_setup.source_setups_while_setting_next_url.load();
+  next_url_source_setup.setting_next_url = false;
+
+  // playbin3 set up the source of the next URI while it was set, in the same thread, so the source setup ran while the next URL was set.
+  ASSERT_GT(source_setups_while_setting_next_url, 0);
+  EXPECT_EQ(next_url_source_setup.source_setups.load(), next_url_source_setup.locked_source_setups.load());
 
 }
 
