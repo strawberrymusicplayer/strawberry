@@ -239,6 +239,52 @@ TEST(OSDBaseTest, SummaryAndMessageEscapedWhenDisabled) {
 
 }
 
+// Regression test: the song shown again with the pretty OSD in toggle mode, or with another type of notification, left the pretty OSD to be shown for the next message, so it was shown for the next song after notifications were disabled.
+TEST(OSDBaseTest, ShownAgainDoesntShowNextMessageWhenDisabled) {
+
+  Settings s;
+  s.beginGroup(OSDSettings::kSettingsGroup);
+  s.setValue(OSDSettings::kType, static_cast<int>(OSDSettings::Type::Pretty));
+  s.setValue(OSDSettings::kCustomTextEnabled, false);
+  s.endGroup();
+
+  OSDBase osd{SharedPtr<SystemTrayIcon>()};
+  osd.ReloadSettings();
+
+  Song first_song;
+  first_song.Init(u"First"_s, u"Artist"_s, u"Album"_s, 123);
+  osd.SongChanged(first_song);
+  osd.AlbumCoverLoaded(first_song, QUrl(), QImage());
+
+  osd.SetPrettyOSDToggleMode(true);
+  osd.ReshowCurrentSong();
+  ASSERT_EQ(u"Artist - First"_s, PrettyOSDText(u"summary"_s));
+  osd.SetPrettyOSDToggleMode(false);
+
+  // Notifications are disabled, and the next song starts.
+  s.beginGroup(OSDSettings::kSettingsGroup);
+  s.setValue(OSDSettings::kType, static_cast<int>(OSDSettings::Type::Disabled));
+  s.endGroup();
+  osd.ReloadSettings();
+
+  Song second_song;
+  second_song.Init(u"Second"_s, u"Artist"_s, u"Album"_s, 123);
+  osd.SongChanged(second_song);
+  osd.AlbumCoverLoaded(second_song, QUrl(), QImage());
+
+  EXPECT_EQ(u"Artist - First"_s, PrettyOSDText(u"summary"_s));
+
+  // Showing the song again still shows it when notifications are disabled.
+  osd.ReshowCurrentSong();
+  EXPECT_EQ(u"Artist - Second"_s, PrettyOSDText(u"summary"_s));
+
+  s.beginGroup(OSDSettings::kSettingsGroup);
+  s.remove(OSDSettings::kType);
+  s.remove(OSDSettings::kCustomTextEnabled);
+  s.endGroup();
+
+}
+
 #if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
 
 // Records the native notification instead of showing it.

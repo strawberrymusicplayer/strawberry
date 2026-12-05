@@ -135,8 +135,11 @@ void OSDBase::ReloadPrettyOSDSettings() {
 
 void OSDBase::ReshowCurrentSong() {
 
+  // The pretty OSD is shown for this message also when notifications are disabled.
+  // The flag is only used for this message, it's not used by the other types of notifications, so it would otherwise still be set for a later message.
   force_show_next_ = true;
   ShowPlaying(last_song_, last_image_uri_, last_image_);
+  force_show_next_ = false;
 
 }
 
@@ -373,7 +376,6 @@ void OSDBase::ShowMessage(const QString &summary, const QString &message, const 
 #endif
       case OSDSettings::Type::Disabled:
         if (!force_show_next_) break;
-        force_show_next_ = false;
         [[fallthrough]];
       case OSDSettings::Type::Pretty:
         pretty_popup_->ShowMessage(summary, message, image);
