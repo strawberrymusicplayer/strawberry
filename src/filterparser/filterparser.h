@@ -38,7 +38,7 @@ class FilterTree;
 //     sterm     ::= col ':' sstring | sstring
 //     sstring   ::= prefix? string
 //     string    ::= [^:-()" ]+ | '"' [^"]+ '"'
-//     prefix    ::= '=' | '<' | '>' | '<=' | '>='
+//     prefix    ::= '=' | '==' | '!=' | '<>' | '<' | '>' | '<=' | '>='
 //     col       ::= "title" | "artist" | ...
 class FilterParser {
  public:
@@ -72,6 +72,8 @@ class FilterParser {
   QString::const_iterator iter_;
   QString::const_iterator end_;
   QString buf_;
+  // The number of parentheses the parser is in, a closing parenthesis without an opening parenthesis is ignored.
+  int parenthesis_depth_;
 };
 
 #endif  // FILTERPARSER_H
