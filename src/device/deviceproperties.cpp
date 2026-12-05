@@ -338,7 +338,11 @@ void DeviceProperties::accept() {
     mode = MusicStorage::TranscodeMode::Transcode_Unsupported;
 
   // Transcode format
-  Song::FileType format = static_cast<Song::FileType>(ui_->transcode_format->itemData(ui_->transcode_format->currentIndex()).toInt());
+  // The format can only be chosen when the formats of the device are loaded, otherwise the format is not set for this device, so the saved format is kept.
+  Song::FileType format = static_cast<Song::FileType>(index_.data(DeviceManager::Role_TranscodeFormat).toInt());
+  if (ui_->formats_stack->currentWidget() == ui_->formats_page) {
+    format = static_cast<Song::FileType>(ui_->transcode_format->itemData(ui_->transcode_format->currentIndex()).toInt());
+  }
 
   // By default no icon is selected and thus no current item is selected
   QString icon_name;

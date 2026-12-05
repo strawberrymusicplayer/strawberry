@@ -53,6 +53,7 @@
 #include "device/devicemanager.h"
 #include "device/deviceproperties.h"
 #include "tagger/taggerclient.h"
+#include "transcoder/transcoder.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -322,6 +323,30 @@ TEST_F(DevicePropertiesTest, DeviceClosedWhileLoadingFormatsIsDeletedInItsThread
 
   ASSERT_TRUE(WaitFor([this]() { return device_deleted_in_thread_.load() != nullptr; }));
   EXPECT_EQ(QThread::currentThread(), device_deleted_in_thread_.load());
+
+}
+
+// Regression test: the format was saved from the format list also when the formats of the device were not loaded, like when the device is not connected, so the saved format was replaced with the first format in the list or the format of the device shown before.
+TEST_F(DevicePropertiesTest, FormatIsKeptWhenFormatsAreNotLoaded) {
+
+  // The formats are being loaded.
+  TestDevice *device = &*device_;
+  block_formats_ = true;
+  dialog_->ShowDevice(index_);
+  ASSERT_TRUE(WaitFor([device]() { return device->format_requests.load() == 1; }));
+  ASSERT_FALSE(FormatsLoaded());
+  // The format list isn't set for the device yet, it has the first format.
+  ASSERT_NE(Transcoder::PresetForFileType(Song::FileType::FLAC).name_, FormatComboBox()->currentText());
+  dialog_->accept();
+  EXPECT_EQ(static_cast<int>(Song::FileType::FLAC), index_.data(DeviceManager::Role_TranscodeFormat).toInt());
+
+  // The device is not connected.
+  block_formats_ = false;
+  device_manager_->GetDevice(index_)->device_.reset();
+  dialog_->ShowDevice(index_);
+  ASSERT_EQ(u"formats_page_not_connected"_s, FormatsStack()->currentWidget()->objectName());
+  dialog_->accept();
+  EXPECT_EQ(static_cast<int>(Song::FileType::FLAC), index_.data(DeviceManager::Role_TranscodeFormat).toInt());
 
 }
 
