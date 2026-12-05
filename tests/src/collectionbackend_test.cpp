@@ -1570,6 +1570,71 @@ TEST_F(ChangeDirPath, RewritesSubdirectoryPaths) {
 
 }
 
+// Regression test: when a device was mounted at another path, the CUE sheet path and the cover URLs of the songs still had the old path, so the CUE songs were loaded again from the CUE sheet, and the covers were missing.
+TEST_F(ChangeDirPath, RewritesCueSheetAndCoverPaths) {
+
+  Song song = MakeDummySong(1);
+  song.set_url(QUrl::fromLocalFile(u"/mnt/music/album/album.flac"_s));
+  song.set_cue_path(u"/mnt/music/album/album.cue"_s);
+  song.set_art_manual(QUrl::fromLocalFile(u"/mnt/music/album/manual.jpg"_s));
+  song.set_art_automatic(QUrl::fromLocalFile(u"/mnt/music/album/cover.jpg"_s));
+  backend_->AddOrUpdateSongs(SongList() << song);
+
+  backend_->ChangeDirPath(1, u"/mnt/music"_s, u"/mnt/newmusic"_s);
+
+  const SongList songs = backend_->FindSongsInDirectory(1);
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(QUrl::fromLocalFile(u"/mnt/newmusic/album/album.flac"_s), songs[0].url());
+  EXPECT_EQ(u"/mnt/newmusic/album/album.cue"_s, songs[0].cue_path());
+  EXPECT_EQ(QUrl::fromLocalFile(u"/mnt/newmusic/album/manual.jpg"_s), songs[0].art_manual());
+  EXPECT_EQ(QUrl::fromLocalFile(u"/mnt/newmusic/album/cover.jpg"_s), songs[0].art_automatic());
+
+}
+
+// The root of a drive on Windows already ends with a separator, like E:/, the paths in it were not changed when the drive letter changed.
+TEST_F(CollectionBackendTest, ChangeDirPathOfDriveRootRewritesCueSheetAndCoverPaths) {
+
+  backend_->AddDirectory(u"/E:/"_s);  // Gets directory ID 1.
+
+  Song song = MakeDummySong(1);
+  song.set_url(QUrl::fromLocalFile(u"/E:/album/album.flac"_s));
+  song.set_cue_path(u"/E:/album/album.cue"_s);
+  song.set_art_manual(QUrl::fromLocalFile(u"/E:/album/manual.jpg"_s));
+  song.set_art_automatic(QUrl::fromLocalFile(u"/E:/album/cover.jpg"_s));
+  backend_->AddOrUpdateSongs(SongList() << song);
+
+  backend_->ChangeDirPath(1, u"/E:/"_s, u"/F:/"_s);
+
+  const SongList songs = backend_->FindSongsInDirectory(1);
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(QUrl::fromLocalFile(u"/F:/album/album.flac"_s), songs[0].url());
+  EXPECT_EQ(u"/F:/album/album.cue"_s, songs[0].cue_path());
+  EXPECT_EQ(QUrl::fromLocalFile(u"/F:/album/manual.jpg"_s), songs[0].art_manual());
+  EXPECT_EQ(QUrl::fromLocalFile(u"/F:/album/cover.jpg"_s), songs[0].art_automatic());
+
+}
+
+// Paths outside the directory, like a cover in the image cache, or in a directory which only starts with the same name, are kept.
+TEST_F(ChangeDirPath, KeepsPathsOutsideDirectory) {
+
+  Song song = MakeDummySong(1);
+  song.set_url(QUrl::fromLocalFile(u"/mnt/music/album/album.flac"_s));
+  song.set_cue_path(u"/mnt/music2/album/album.cue"_s);
+  song.set_art_manual(QUrl::fromLocalFile(u"/home/user/.cache/strawberry/albumcovers/cover.jpg"_s));
+  song.set_art_automatic(QUrl::fromLocalFile(u"/mnt/music2/album/cover.jpg"_s));
+  backend_->AddOrUpdateSongs(SongList() << song);
+
+  backend_->ChangeDirPath(1, u"/mnt/music"_s, u"/mnt/newmusic"_s);
+
+  const SongList songs = backend_->FindSongsInDirectory(1);
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(QUrl::fromLocalFile(u"/mnt/newmusic/album/album.flac"_s), songs[0].url());
+  EXPECT_EQ(u"/mnt/music2/album/album.cue"_s, songs[0].cue_path());
+  EXPECT_EQ(QUrl::fromLocalFile(u"/home/user/.cache/strawberry/albumcovers/cover.jpg"_s), songs[0].art_manual());
+  EXPECT_EQ(QUrl::fromLocalFile(u"/mnt/music2/album/cover.jpg"_s), songs[0].art_automatic());
+
+}
+
 // Regression test: renaming a directory whose path has characters outside the Basic Multilingual Plane must not cut characters off the subdirectory paths.
 // SQLite counts these as one character, while QString counts two UTF-16 code units.
 TEST_F(CollectionBackendTest, ChangeDirPathWithNonBmpCharacters) {
