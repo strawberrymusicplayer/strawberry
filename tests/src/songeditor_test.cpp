@@ -43,6 +43,7 @@
 #include <QElapsedTimer>
 #include <QAction>
 #include <QImage>
+#include <QColor>
 #include <QMimeData>
 #include <QDropEvent>
 #include <QCheckBox>
@@ -371,6 +372,84 @@ TEST_F(SongEditorTest, TagEditorEmbedsDroppedCover) {
   ASSERT_TRUE(tagger_client_->LoadCoverImageBlocking(song.url().toLocalFile(), saved_cover).success());
   ASSERT_FALSE(saved_cover.isNull());
   EXPECT_EQ(dropped_cover.size(), saved_cover.size());
+
+  QThreadPool::globalInstance()->waitForDone();
+
+}
+
+// Regression test: images dropped on the covers of different albums have no image data, so the covers were taken as the same when the songs of both albums were selected, and the image of the first album was set for the other album too.
+TEST_F(SongEditorTest, TagEditorKeepsDroppedCoversOfDifferentAlbums) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  Song song1 = CreateSong(temp_dir, u"song1.mp3"_s);
+  Song song2 = CreateSong(temp_dir, u"song2.mp3"_s);
+  ASSERT_TRUE(song1.IsEditable());
+  ASSERT_TRUE(song2.IsEditable());
+  ASSERT_TRUE(song1.save_embedded_cover_supported());
+  // A cover is for the album, so it's changed for all songs of the album.
+  song1.set_album(u"Album 1"_s);
+  song2.set_album(u"Album 2"_s);
+  ASSERT_TRUE(tagger_client_->WriteFileBlocking(song1.url().toLocalFile(), song1).success());
+  ASSERT_TRUE(tagger_client_->WriteFileBlocking(song2.url().toLocalFile(), song2).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(song1.url().toLocalFile(), &song1).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(song2.url().toLocalFile(), &song2).success());
+  ASSERT_EQ(u"Album 1"_s, song1.album());
+  ASSERT_EQ(u"Album 2"_s, song2.album());
+
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  ASSERT_TRUE(editor.SetSongs(SongList() << song1 << song2));
+  ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 2; }));
+
+  // The track selection dialog of the tag fetcher has a song list with the same name.
+  QListWidget *song_list = nullptr;
+  const QList<QListWidget*> song_lists = editor.findChildren<QListWidget*>(u"song_list"_s);
+  for (QListWidget *list : song_lists) {
+    if (list->window() == &editor) song_list = list;
+  }
+  ASSERT_NE(nullptr, song_list);
+  ASSERT_EQ(2, song_list->count());
+
+  QImage red_cover(17, 19, QImage::Format_RGB32);
+  red_cover.fill(Qt::red);
+  QImage green_cover(17, 19, QImage::Format_RGB32);
+  green_cover.fill(Qt::green);
+
+  song_list->setCurrentRow(1);
+  ASSERT_NO_FATAL_FAILURE(DropImageOnCover(&editor, green_cover));
+  song_list->setCurrentRow(0);
+  ASSERT_NO_FATAL_FAILURE(DropImageOnCover(&editor, red_cover));
+
+  // The cover of the first selected song was loaded and set for all selected songs.
+  // The covers are loaded in the background, the covers loaded for the drops are loaded before, so the events are processed until all of them are loaded.
+  song_list->selectAll();
+  QElapsedTimer timer;
+  timer.start();
+  WaitFor([&timer]() { return timer.elapsed() > 1000; });
+
+  // Changing the cover sets the checkbox from the song, so it's set after dropping the images.
+  QCheckBox *checkbox_embedded_cover = editor.findChild<QCheckBox*>(u"checkbox_embedded_cover"_s);
+  ASSERT_NE(nullptr, checkbox_embedded_cover);
+  checkbox_embedded_cover->setChecked(true);
+
+  QSignalSpy spy_accepted(&editor, &QDialog::accepted);
+  QSignalSpy spy_error(&editor, &SongEditor::Error);
+  editor.accept();
+  ASSERT_TRUE(WaitFor([&spy_accepted]() { return spy_accepted.count() > 0; }));
+  EXPECT_EQ(0, spy_error.count());
+
+  QImage saved_cover1;
+  ASSERT_TRUE(tagger_client_->LoadCoverImageBlocking(song1.url().toLocalFile(), saved_cover1).success());
+  ASSERT_FALSE(saved_cover1.isNull());
+  const QColor color1 = saved_cover1.pixelColor(saved_cover1.width() / 2, saved_cover1.height() / 2);
+  EXPECT_GT(color1.red(), color1.green() + 100) << color1.name().toStdString();
+
+  QImage saved_cover2;
+  ASSERT_TRUE(tagger_client_->LoadCoverImageBlocking(song2.url().toLocalFile(), saved_cover2).success());
+  ASSERT_FALSE(saved_cover2.isNull());
+  const QColor color2 = saved_cover2.pixelColor(saved_cover2.width() / 2, saved_cover2.height() / 2);
+  EXPECT_GT(color2.green(), color2.red() + 100) << color2.name().toStdString();
 
   QThreadPool::globalInstance()->waitForDone();
 

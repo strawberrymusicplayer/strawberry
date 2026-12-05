@@ -357,6 +357,14 @@ bool TagEditor::eventFilter(QObject *o, QEvent *e) {
 
 }
 
+bool TagEditor::IsSameCoverResult(const AlbumCoverImageResult &cover_result1, const AlbumCoverImageResult &cover_result2) {
+
+  if (cover_result1.image_data != cover_result2.image_data) return false;
+  if (!cover_result1.image_data.isEmpty()) return true;
+  return cover_result1.image == cover_result2.image;
+
+}
+
 void TagEditor::UpdateSelection(const QModelIndexList &indexes) {
 
   // If we're editing multiple songs then we have to disable certain tabs
@@ -398,7 +406,8 @@ void TagEditor::UpdateSelection(const QModelIndexList &indexes) {
       data_[idx.row()].cover_result_ = AlbumCoverImageResult();
     }
     const Song song = data_.value(idx.row()).original_;
-    if (data_.value(idx.row()).cover_action_ != first_cover_action || (first_cover_action != UpdateCoverAction::None && data_[idx.row()].cover_result_.image_data != data_[indexes.first().row()].cover_result_.image_data)) {
+    // The cover of the first song is loaded and set for all songs when they have the same cover, so the new covers of different albums are compared, otherwise the cover of one album would be set for the other albums.
+    if (data_.value(idx.row()).cover_action_ != first_cover_action || (first_cover_action != UpdateCoverAction::None && !IsSameCoverResult(data_[idx.row()].cover_result_, data_[indexes.first().row()].cover_result_))) {
       action_different = true;
     }
     if (data_.value(idx.row()).cover_action_ != first_cover_action ||
