@@ -110,6 +110,7 @@ JellyfinService::JellyfinService(const SharedPtr<TaskManager> task_manager,
       verify_certificate_(true),
       download_album_covers_(true),
       enabled_(false),
+      exited_(false),
       login_in_flight_(false),
       login_test_pending_(false),
       login_queued_(false),
@@ -221,6 +222,36 @@ CollectionFilter *JellyfinService::songs_collection_filter_model() {
 }
 
 void JellyfinService::Exit() {
+
+  // The service can be kept by its songs in the playlists, the service which replaces it uses the same collection tables and device, and logging in with the same device revokes the access token of the other login.
+  exited_ = true;
+
+  // The replies are not handled anymore, a finished login would send the requests waiting for it, which would update the collection.
+  while (!replies_.isEmpty()) {
+    QNetworkReply *reply = replies_.takeFirst();
+    QObject::disconnect(reply, nullptr, this, nullptr);
+    if (reply->isRunning()) reply->abort();
+    reply->deleteLater();
+  }
+  login_in_flight_ = false;
+  login_test_pending_ = false;
+  login_queued_ = false;
+  login_queued_test_ = false;
+  test_login_reply_ = nullptr;
+  token_validation_reply_ = nullptr;
+
+  timer_search_delay_->stop();
+  ResetRequest(artists_request_);
+  ResetRequest(albums_request_);
+  ResetRequest(songs_request_);
+  ResetRequest(search_request_);
+  search_after_login_ = false;
+  pending_catalogs_ = 0;
+
+  favorite_request_->Clear();
+  pending_favorite_changes_.clear();
+  pending_scrobble_requests_.clear();
+  if (scrobble_request_) scrobble_request_->Clear();
 
   wait_for_exit_ << &*artists_collection_backend_ << &*albums_collection_backend_ << &*songs_collection_backend_;
 
@@ -765,7 +796,7 @@ void JellyfinService::Reauthenticate(const QString &rejected_access_token) {
 
 bool JellyfinService::AutomaticLoginAllowed() const {
 
-  if (login_rejected_) return false;
+  if (exited_ || login_rejected_) return false;
 
   return !login_failed_timer_.isValid() || login_failed_timer_.elapsed() >= kLoginRetryDelaySecs * kMsecPerSec;
 

@@ -303,6 +303,7 @@ class JellyfinService : public StreamingService {
   bool enabled_;
 
   QList<QObject*> wait_for_exit_;
+  bool exited_;
 
   QList<QNetworkReply*> replies_;
 

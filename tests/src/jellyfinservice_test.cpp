@@ -29,6 +29,9 @@
 #include <QList>
 #include <QString>
 #include <QUrl>
+#include <QPointer>
+#include <QNetworkRequest>
+#include <QNetworkReply>
 
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
@@ -97,6 +100,47 @@ class TestCredentialsManager : public CredentialsManager {
   QList<BackendType> *reads_;
 };
 
+// A reply which is only finished when it's aborted.
+class ControlledNetworkReply : public QNetworkReply {
+ public:
+  explicit ControlledNetworkReply(const QNetworkRequest &network_request, QObject *parent = nullptr) : QNetworkReply(parent) {
+    setRequest(network_request);
+    setUrl(network_request.url());
+    open(QIODevice::ReadOnly | QIODevice::Unbuffered);
+  }
+
+  void abort() override {
+    if (isFinished()) return;
+    setError(QNetworkReply::OperationCanceledError, u"Operation canceled"_s);
+    setFinished(true);
+    Q_EMIT finished();
+  }
+
+ protected:
+  qint64 readData(char *data, const qint64 maxlen) override {
+    Q_UNUSED(data)
+    Q_UNUSED(maxlen)
+    return -1;
+  }
+};
+
+// Keeps the replies open, the requests are added to a list.
+class ControlledNetworkAccessManager : public NetworkAccessManager {
+ public:
+  QList<QPointer<ControlledNetworkReply>> replies;
+  QList<QUrl> urls;
+
+ protected:
+  QNetworkReply *createRequest(const Operation op, const QNetworkRequest &network_request, QIODevice *outgoing_data) override {
+    Q_UNUSED(op)
+    Q_UNUSED(outgoing_data)
+    ControlledNetworkReply *reply = new ControlledNetworkReply(network_request, this);
+    replies << reply;
+    urls << network_request.url();
+    return reply;
+  }
+};
+
 void WaitFor(const std::function<bool()> &condition) {
 
   QElapsedTimer timer;
@@ -143,9 +187,9 @@ class JellyfinServiceTest : public ::testing::Test {
   }
 
   // Creates the service like when Jellyfin is enabled, it loads the settings.
-  SharedPtr<JellyfinService> CreateService() {
+  SharedPtr<JellyfinService> CreateService(const SharedPtr<NetworkAccessManager> &network = make_shared<NetworkAccessManager>()) {
 
-    SharedPtr<JellyfinService> service = make_shared<JellyfinService>(make_shared<TaskManager>(), database_, make_shared<NetworkAccessManager>(), credentials_manager_, make_shared<UrlHandlers>(), make_shared<AlbumCoverLoader>(nullptr));
+    SharedPtr<JellyfinService> service = make_shared<JellyfinService>(make_shared<TaskManager>(), database_, network, credentials_manager_, make_shared<UrlHandlers>(), make_shared<AlbumCoverLoader>(nullptr));
     service->ReloadSettings();
     // Deleting the stored favorites is queued.
     QCoreApplication::processEvents();
@@ -268,5 +312,43 @@ TEST_F(JellyfinServiceTest, PasswordIsReadAgainWhenCredentialsBackendChanged) {
   service->ReloadSettings();
   WaitFor([&reads]() { return reads.contains(BackendType::Settings); });
   EXPECT_TRUE(reads.contains(BackendType::Settings));
+
+}
+
+// Regression test: exiting didn't abort the requests, the service can be kept by its songs in the playlists, so a login which finished afterwards sent the requests waiting for it, and logging in with the same device revokes the access token of the service which replaces it.
+TEST_F(JellyfinServiceTest, ExitAbortsRequests) {
+
+  {
+    Settings s;
+    s.beginGroup(QLatin1String(JellyfinSettings::kSettingsGroup));
+    s.setValue(QLatin1String(JellyfinSettings::kEnabled), true);
+    s.endGroup();
+  }
+  CredentialsManager::SaveBackend(BackendType::KWallet);
+
+  QList<BackendType> reads;
+  credentials_manager_ = make_shared<TestCredentialsManager>(&reads);
+  SharedPtr<ControlledNetworkAccessManager> network = make_shared<ControlledNetworkAccessManager>();
+  const SharedPtr<JellyfinService> service = CreateService(network);
+
+  // The service logs in with the stored password.
+  WaitFor([&network]() { return !network->replies.isEmpty(); });
+  ASSERT_EQ(1, network->replies.count());
+  EXPECT_TRUE(network->urls.value(0).path().endsWith(u"/Users/AuthenticateByName"_s)) << network->urls.value(0).toString().toStdString();
+  QPointer<ControlledNetworkReply> login_reply = network->replies.value(0);
+  ASSERT_FALSE(login_reply.isNull());
+  ASSERT_FALSE(login_reply->isFinished());
+
+  service->Exit();
+  ASSERT_FALSE(login_reply.isNull());
+  EXPECT_TRUE(login_reply->isFinished());
+  EXPECT_EQ(QNetworkReply::OperationCanceledError, login_reply->error());
+
+  // The service doesn't log in again.
+  service->GetSongs();
+  for (int i = 0; i < 20; ++i) QCoreApplication::processEvents();
+  EXPECT_EQ(1, network->replies.count());
+
+  CredentialsManager::SaveBackend(BackendType::Settings);
 
 }
