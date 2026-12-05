@@ -23,6 +23,7 @@
 #include "config.h"
 
 #include <QList>
+#include <QMap>
 #include <QMultiHash>
 #include <QString>
 #include <QStringList>
@@ -52,6 +53,8 @@ class GlobalShortcutsBackendKGlobalAccel : public GlobalShortcutsBackend {
 
  private:
   bool IsMediaShortcut(const GlobalShortcutsManager::Shortcut &shortcut) const;
+  bool ShortcutChanged(const GlobalShortcutsManager::Shortcut &shortcut) const;
+  void ReleaseShortcut(const GlobalShortcutsManager::Shortcut &shortcut);
   bool RegisterShortcut(const GlobalShortcutsManager::Shortcut &shortcut);
   static QStringList GetActionId(const QString &id, const QAction *action);
   static QList<int> ToIntList(const QList<QKeySequence> &sequence_list);
@@ -65,6 +68,7 @@ class GlobalShortcutsBackendKGlobalAccel : public GlobalShortcutsBackend {
   OrgKdeKGlobalAccelInterface *interface_;
   OrgKdeKglobalaccelComponentInterface *component_;
   QMultiHash<QString, QAction*> actions_;
+  QMap<QString, QKeySequence> registered_shortcuts_;
 };
 
 #endif  // GLOBALSHORTCUTSBACKEND_KDE_H
