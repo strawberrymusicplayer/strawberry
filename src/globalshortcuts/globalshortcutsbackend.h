@@ -24,6 +24,7 @@
 #include "config.h"
 
 #include <QObject>
+#include <QStringList>
 #include <QString>
 
 class GlobalShortcutsManager;
@@ -51,6 +52,9 @@ class GlobalShortcutsBackend : public QObject {
   void Unregister();
 
   bool is_active() const { return active_; }
+
+  // The shortcuts were changed in the settings, also when the key is the same as before, so the backends set them, instead of loading the shortcuts the system has.
+  virtual void MarkShortcutsChanged(const QStringList &ids);
 
  Q_SIGNALS:
   void RegisterFinished(const bool success);
