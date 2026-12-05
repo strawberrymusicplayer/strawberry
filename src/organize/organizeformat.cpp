@@ -24,6 +24,7 @@
 #include <QString>
 #include <QChar>
 #include <QStringList>
+#include <QHash>
 #include <QRegularExpression>
 #include <QFileInfo>
 #include <QValidator>
@@ -37,6 +38,11 @@
 #include "organizeformatvalidator.h"
 
 using namespace Qt::Literals::StringLiterals;
+
+namespace {
+// Replaces the slashes from replacing non ASCII characters in tag values, it's a non ASCII character without a replacement, so it's removed with the other non ASCII characters in the whole path.
+constexpr QChar kRemovedCharacter(0xE000);
+}  // namespace
 
 const char OrganizeFormat::kBlockPattern[] = "\\{([^{}]+)\\}";
 const char OrganizeFormat::kTagPattern[] = "\\%([a-zA-Z]*)";
@@ -124,29 +130,10 @@ OrganizeFormat::GetFilenameForSongResult OrganizeFormat::GetFilenameForSong(cons
       static const QRegularExpression regex_problematic_characters(QLatin1String(kProblematicCharactersRegex), QRegularExpression::PatternOption::CaseInsensitiveOption);
       path = path.remove(regex_problematic_characters);
     }
-    if (remove_non_fat_ || (remove_non_ascii_ && !allow_ascii_ext_)) path = Utilities::Transliterate(path);
+    path = ReplaceNonAsciiCharacters(path);
     if (remove_non_fat_) {
       static const QRegularExpression regex_invalid_fat_characters(QLatin1String(kInvalidFatCharactersRegex), QRegularExpression::PatternOption::CaseInsensitiveOption);
       path = path.remove(regex_invalid_fat_characters);
-    }
-
-    if (remove_non_ascii_) {
-      int ascii = 128;
-      if (allow_ascii_ext_) ascii = 255;
-      QString stripped;
-      for (int i = 0; i < path.length(); ++i) {
-        const QChar c = path[i];
-        if (c.unicode() < ascii) {
-          stripped.append(c);
-        }
-        else {
-          const QString decomposition = c.decomposition();
-          if (!decomposition.isEmpty() && decomposition[0].unicode() < ascii) {
-            stripped.append(decomposition[0]);
-          }
-        }
-      }
-      path = stripped;
     }
 
     // Remove repeated whitespaces.
@@ -331,6 +318,40 @@ QString OrganizeFormat::TagValue(const QString &tag, const Song &song) const {
   // Prepend a 0 to single-digit track numbers
   if (tag == "track"_L1 && value.length() == 1) value.prepend(u'0');
 
+  // Characters which are replaced with a slash, like ½ and ／, are replaced before the slashes are removed, otherwise they would add a directory.
+  // The slashes they are replaced with are replaced with a private use character, which is removed with the other non ASCII characters in the whole path, so a value with only these characters is not taken as an empty tag.
+  // The other non ASCII characters are replaced in the whole path, so a value which is empty after replacing them is not taken as an empty tag either.
+  if (remove_non_fat_ || remove_non_ascii_) {
+    // The replacement of each character is kept for the options, since replacing the characters one by one is slow, and the filenames of all songs are made when the organize dialog is updated.
+    // The organize dialog and organizing the files use different threads.
+    static thread_local QHash<QString, QString> replaced_characters;
+    const QChar options(static_cast<char16_t>((remove_non_fat_ ? 1 : 0) | (remove_non_ascii_ ? 2 : 0) | (allow_ascii_ext_ ? 4 : 0)));
+    QString replaced_value;
+    for (qsizetype i = 0; i < value.length(); ++i) {
+      const qsizetype length = value[i].isHighSurrogate() && i + 1 < value.length() ? 2 : 1;
+      const QString character = value.mid(i, length);
+      i += length - 1;
+      if (character[0].unicode() < 128) {
+        replaced_value.append(character);
+        continue;
+      }
+      const QString key = options + character;
+      QHash<QString, QString>::const_iterator it = replaced_characters.constFind(key);
+      if (it == replaced_characters.constEnd()) {
+        QString replaced_character = ReplaceNonAsciiCharacters(character);
+        if (replaced_character.contains(u'/') || replaced_character.contains(u'\\')) {
+          replaced_character = replaced_character.replace(u'/', kRemovedCharacter).replace(u'\\', kRemovedCharacter);
+        }
+        else {
+          replaced_character = character;
+        }
+        it = replaced_characters.insert(key, replaced_character);
+      }
+      replaced_value.append(it.value());
+    }
+    value = replaced_value;
+  }
+
   // Replace characters that really shouldn't be in paths
   static const QRegularExpression regex_invalid_dir_characters(QString::fromLatin1(kInvalidDirCharactersRegex), QRegularExpression::PatternOption::CaseInsensitiveOption);
   value = value.remove(regex_invalid_dir_characters);
@@ -338,5 +359,32 @@ QString OrganizeFormat::TagValue(const QString &tag, const Song &song) const {
   value = value.trimmed();
 
   return value;
+
+}
+
+QString OrganizeFormat::ReplaceNonAsciiCharacters(QString text) const {
+
+  if (remove_non_fat_ || (remove_non_ascii_ && !allow_ascii_ext_)) text = Utilities::Transliterate(text);
+
+  if (remove_non_ascii_) {
+    int ascii = 128;
+    if (allow_ascii_ext_) ascii = 255;
+    QString stripped;
+    for (int i = 0; i < text.length(); ++i) {
+      const QChar c = text[i];
+      if (c.unicode() < ascii) {
+        stripped.append(c);
+      }
+      else {
+        const QString decomposition = c.decomposition();
+        if (!decomposition.isEmpty() && decomposition[0].unicode() < ascii) {
+          stripped.append(decomposition[0]);
+        }
+      }
+    }
+    text = stripped;
+  }
+
+  return text;
 
 }
