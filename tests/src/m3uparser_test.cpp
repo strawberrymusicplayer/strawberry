@@ -744,4 +744,67 @@ TEST_F(M3UParserTest, FileNameWithHashInsideIsNotChanged) {
 
 }
 
+// Regression test: a line break in the artist or the title ended the #EXTINF line, so the rest was read as the location of a song, and the song was saved with a wrong title.
+TEST_F(M3UParserTest, LineBreakInMetadataIsSavedOnOneLine) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+  M3UParser parser = MakeParser();
+
+  const QString playlist_path = tmp.filePath(u"playlist.m3u8"_s);
+  SaveStreamSong(parser, playlist_path, u"First\nArtist"_s, u"First\r\nSecond\rThird"_s);
+  const ParserBase::LoadResult result = Load(parser, playlist_path);
+  ASSERT_EQ(result.songs.size(), 1);
+  EXPECT_EQ(result.songs[0].url(), QUrl(u"https://example.com/stream/1"_s));
+  EXPECT_EQ(result.songs[0].artist(), u"First Artist"_s);
+  EXPECT_EQ(result.songs[0].title(), u"First Second Third"_s);
+
+}
+
+#ifndef Q_OS_WIN32
+// Regression test: a file name with a line break was saved on two lines, so the song couldn't be found, the URL is percent encoded instead.
+TEST_F(M3UParserTest, FileNameWithLineBreakIsSavedOnOneLine) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+  const QString song_path = tmp.filePath(u"First\nSecond.mp3"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, song_path));
+  ASSERT_TRUE(QFile::setPermissions(song_path, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+  M3UParser parser = MakeParser();
+
+  for (const PlaylistSettings::PathType path_type : {PlaylistSettings::PathType::Absolute, PlaylistSettings::PathType::Relative}) {
+    const QString playlist_path = tmp.filePath(u"playlist.m3u8"_s);
+    SaveSingleFile(parser, playlist_path, song_path, path_type);
+    const ParserBase::LoadResult result = Load(parser, playlist_path);
+    ASSERT_EQ(result.songs.size(), 1);
+    EXPECT_EQ(result.songs[0].url(), QUrl::fromLocalFile(song_path));
+  }
+
+}
+
+// A relative file name with a line break is kept relative, so the playlist still works when the directory is moved.
+TEST_F(M3UParserTest, RelativeFileNameWithLineBreakIsKeptRelative) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+  ASSERT_TRUE(QDir(tmp.path()).mkdir(u"before"_s));
+  const QString song_path = tmp.filePath(u"before/First\nSecond.mp3"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, song_path));
+  ASSERT_TRUE(QFile::setPermissions(song_path, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+  M3UParser parser = MakeParser();
+
+  for (const QString &playlist_name : {u"playlist.m3u"_s, u"playlist.m3u8"_s}) {
+    SaveSingleFile(parser, tmp.filePath(u"before/"_s + playlist_name), song_path, PlaylistSettings::PathType::Relative);
+  }
+  ASSERT_TRUE(QDir(tmp.path()).rename(u"before"_s, u"after"_s));
+
+  for (const QString &playlist_name : {u"playlist.m3u"_s, u"playlist.m3u8"_s}) {
+    const ParserBase::LoadResult result = Load(parser, tmp.filePath(u"after/"_s + playlist_name));
+    ASSERT_EQ(result.songs.size(), 1);
+    EXPECT_EQ(result.songs[0].url(), QUrl::fromLocalFile(tmp.filePath(u"after/First\nSecond.mp3"_s)));
+  }
+
+}
+#endif
+
 }  // namespace

@@ -22,6 +22,7 @@
 #include "gtest_include.h"
 #include "test_utils.h"
 
+#include <QtGlobal>
 #include <QByteArray>
 #include <QDir>
 #include <QFile>
@@ -35,6 +36,7 @@
 #include "core/memorydatabase.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
+#include "constants/playlistsettings.h"
 #include "constants/timeconstants.h"
 #include "includes/shared_ptr.h"
 #include "playlistparsers/plsparser.h"
@@ -193,5 +195,88 @@ TEST_F(PLSParserTest, Windows1251TitleIsDecoded) {
   ASSERT_EQ(result.songs.size(), 1);
   EXPECT_EQ(result.songs[0].title(), u"Гражданская Оборона - Мы идём"_s);
 }
+
+// Saves the songs to a PLS playlist.
+bool Save(const PLSParser &parser, const QString &playlist_path, const SongList &songs, const PlaylistSettings::PathType path_type = PlaylistSettings::PathType::Absolute) {
+
+  QFile file(playlist_path);
+  if (!file.open(QIODevice::WriteOnly)) return false;
+  parser.Save(u"Test"_s, songs, &file, QFileInfo(playlist_path).dir(), path_type);
+  file.close();
+  return true;
+
+}
+
+// Regression test: a line break in the title ended the line, so only the first line of the title was loaded.
+TEST_F(PLSParserTest, LineBreakInTitleIsSavedOnOneLine) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+  TemporaryResource leaf(u":/audio/strawberry.mp3"_s);
+  ASSERT_TRUE(QFile::exists(leaf.fileName()));
+
+  Song song(Song::Source::LocalFile);
+  song.set_url(QUrl::fromLocalFile(leaf.fileName()));
+  song.set_title(u"First\r\nSecond\rThird\nFourth"_s);
+
+  PLSParser parser = MakeParser();
+  const QString playlist_path = tmp.filePath(u"playlist.pls"_s);
+  ASSERT_TRUE(Save(parser, playlist_path, SongList() << song));
+  const ParserBase::LoadResult result = Load(parser, playlist_path);
+  ASSERT_EQ(result.songs.size(), 1);
+  EXPECT_EQ(result.songs[0].url(), QUrl::fromLocalFile(leaf.fileName()));
+  EXPECT_EQ(result.songs[0].title(), u"First Second Third Fourth"_s);
+
+}
+
+#ifndef Q_OS_WIN32
+// Regression test: a file name with a line break was saved on two lines, so the song couldn't be found, the URL is percent encoded instead.
+TEST_F(PLSParserTest, FileNameWithLineBreakIsSavedOnOneLine) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+  const QString song_path = tmp.filePath(u"First\nSecond.mp3"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, song_path));
+  ASSERT_TRUE(QFile::setPermissions(song_path, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+
+  Song song(Song::Source::LocalFile);
+  song.set_url(QUrl::fromLocalFile(song_path));
+  song.set_title(u"Title"_s);
+
+  PLSParser parser = MakeParser();
+  for (const PlaylistSettings::PathType path_type : {PlaylistSettings::PathType::Absolute, PlaylistSettings::PathType::Relative}) {
+    const QString playlist_path = tmp.filePath(u"playlist.pls"_s);
+    ASSERT_TRUE(Save(parser, playlist_path, SongList() << song, path_type));
+    const ParserBase::LoadResult result = Load(parser, playlist_path);
+    ASSERT_EQ(result.songs.size(), 1);
+    EXPECT_EQ(result.songs[0].url(), QUrl::fromLocalFile(song_path));
+  }
+
+}
+
+// A relative file name with a line break is kept relative, so the playlist still works when the directory is moved.
+TEST_F(PLSParserTest, RelativeFileNameWithLineBreakIsKeptRelative) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+  ASSERT_TRUE(QDir(tmp.path()).mkdir(u"before"_s));
+  const QString song_path = tmp.filePath(u"before/First\nSecond.mp3"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, song_path));
+  ASSERT_TRUE(QFile::setPermissions(song_path, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+
+  Song song(Song::Source::LocalFile);
+  song.set_url(QUrl::fromLocalFile(song_path));
+  song.set_title(u"Title"_s);
+
+  PLSParser parser = MakeParser();
+  ASSERT_TRUE(Save(parser, tmp.filePath(u"before/playlist.pls"_s), SongList() << song, PlaylistSettings::PathType::Relative));
+  ASSERT_TRUE(QDir(tmp.path()).rename(u"before"_s, u"after"_s));
+
+  const ParserBase::LoadResult result = Load(parser, tmp.filePath(u"after/playlist.pls"_s));
+  ASSERT_EQ(result.songs.size(), 1);
+  EXPECT_EQ(result.songs[0].url(), QUrl::fromLocalFile(tmp.filePath(u"after/First\nSecond.mp3"_s)));
+
+}
+#endif
 
 }  // namespace

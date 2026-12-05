@@ -117,8 +117,14 @@ void PLSParser::Save(const QString &playlist_name, const SongList &songs, QIODev
   int n = 1;
   for (const Song &song : songs) {
     if (CueTrack(song) > 0) s << "Track" << n << "=" << CueTrack(song) << Qt::endl;
-    s << "File" << n << "=" << URLOrFilename(song.url(), dir, path_type) << Qt::endl;
-    s << "Title" << n << "=" << song.title() << Qt::endl;
+    QString location = URLOrFilename(song.url(), dir, path_type);
+    // A line break would end the line, the rest of the value would be ignored, so a file name with a line break is saved as a percent encoded URL, so it's on one line.
+    // A relative path is kept relative, as a relative file URL, it's resolved against the playlist directory when loading.
+    if (HasLineBreak(location)) {
+      location = QString::fromLatin1((song.url().isLocalFile() ? QUrl::fromLocalFile(location) : song.url()).toEncoded());
+    }
+    s << "File" << n << "=" << location << Qt::endl;
+    s << "Title" << n << "=" << WithoutLineBreaks(song.title()) << Qt::endl;
     s << "Length" << n << "=" << song.length_nanosec() / kNsecPerSec << Qt::endl;
     ++n;
   }

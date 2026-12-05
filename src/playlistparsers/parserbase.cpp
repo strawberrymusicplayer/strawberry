@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -135,6 +135,25 @@ Song ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning
   LoadSong(filename_or_url, beginning, track, dir, &song, collection_lookup);
 
   return song;
+
+}
+
+bool ParserBase::HasLineBreak(const QString &text) {
+
+  return text.contains(u'\n') || text.contains(u'\r');
+
+}
+
+QString ParserBase::WithoutLineBreaks(const QString &text) {
+
+  if (!HasLineBreak(text)) return text;
+
+  QString single_line = text;
+  single_line.replace("\r\n"_L1, " "_L1);
+  single_line.replace(u'\r', u' ');
+  single_line.replace(u'\n', u' ');
+
+  return single_line;
 
 }
 
