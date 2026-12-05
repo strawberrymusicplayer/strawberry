@@ -519,4 +519,39 @@ TEST_F(CueParserTest, TrackWithoutFileIsSkipped) {
 
 }
 
+// Regression test: a FILE line without tracks after the last track, followed by another line, like an empty line or a comment, used to drop all the tracks.
+TEST_F(CueParserTest, TrailingFileWithoutTracksKeepsTracks) {
+
+  TemporaryResource audio(u":/audio/strawberry.flac"_s);
+  const QFileInfo audio_info(audio.fileName());
+  ASSERT_TRUE(audio_info.exists());
+  CueParser parser = MakeParser();
+
+  const QList<QByteArray> trailing_lines_list = QList<QByteArray>() << "FILE \"other.flac\" WAVE\n\n" << "FILE \"other.flac\" WAVE\nREM COMMENT \"No tracks\"\n" << "FILE \"other.flac\" WAVE\nFILE \"another.flac\" WAVE\n";
+  for (const QByteArray &trailing_lines : trailing_lines_list) {
+    QByteArray cue;
+    cue += "TITLE \"Album\"\n";
+    cue += "FILE \"" + audio_info.fileName().toUtf8() + "\" WAVE\n";
+    cue += "  TRACK 01 AUDIO\n";
+    cue += "    TITLE \"First\"\n";
+    cue += "    INDEX 01 00:00:00\n";
+    cue += "  TRACK 02 AUDIO\n";
+    cue += "    TITLE \"Second\"\n";
+    cue += "    INDEX 01 00:01:00\n";
+    cue += trailing_lines;
+
+    QBuffer buffer(&cue);
+    ASSERT_TRUE(buffer.open(QIODevice::ReadOnly));
+    const ParserBase::LoadResult result = parser.Load(&buffer, audio_info.dir().filePath(u"album.cue"_s), audio_info.dir(), false);
+    ASSERT_EQ(2, result.songs.size()) << trailing_lines.toStdString();
+    EXPECT_EQ(u"First"_s, result.songs.at(0).title());
+    EXPECT_EQ(u"Second"_s, result.songs.at(1).title());
+    EXPECT_EQ(QUrl::fromLocalFile(audio_info.absoluteFilePath()), result.songs.at(1).url());
+
+    buffer.seek(0);
+    EXPECT_EQ(QStringList() << QDir::cleanPath(audio_info.absoluteFilePath()), parser.MediaFiles(&buffer, audio_info.dir())) << trailing_lines.toStdString();
+  }
+
+}
+
 }  // namespace

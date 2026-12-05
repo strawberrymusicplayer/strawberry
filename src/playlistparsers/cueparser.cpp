@@ -149,9 +149,12 @@ QList<CueParser::CueEntry> CueParser::ParseEntries(QIODevice *device, const QDir
       // Ignore the rest of possible field types for now...
     } while (!(line = text_stream.readLine()).isNull());
 
+    // A FILE section without tracks at the end, like a FILE line followed by an empty line or a comment, has no tracks, but the tracks of the files before it are kept.
     if (line.isNull()) {
-      qLog(Warning) << "The .cue file from" << dir_path << "defines no tracks!";
-      return QList<CueEntry>();
+      if (entries.isEmpty()) {
+        qLog(Warning) << "The .cue file from" << dir_path << "defines no tracks!";
+      }
+      return entries;
     }
 
     // If this is a data file, all of its tracks will be ignored
