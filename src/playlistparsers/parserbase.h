@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -85,6 +85,10 @@ class ParserBase : public QObject {
   static int CueTrack(const Song &song) { return song.has_cue() && song.track() > 0 ? song.track() : 0; }
 
   static QString URLOrFilename(const QUrl &url, const QDir &dir, const PlaylistSettings::PathType path_type);
+
+  // Playlists with an entry per line can't have line breaks in a value, they're read as the end of the line.
+  static bool HasLineBreak(const QString &text);
+  static QString WithoutLineBreaks(const QString &text);
 
  private:
   const SharedPtr<TaggerClient> tagger_client_;
