@@ -142,6 +142,74 @@ class TaggerTest : public ::testing::Test {
 
   }
 
+  // Writes all the tags, reads them, then writes only a title and reads the file again into the song read before, like when a playlist item or the song editor reloads a file.
+  void TestRereadingRemovedTags(const QString &resource) const {
+
+    TemporaryResource r(resource);
+
+    {
+      Song song;
+      song.set_title(u"strawberry title"_s);
+      song.set_titlesort(u"strawberry title sort"_s);
+      song.set_artist(u"strawberry artist"_s);
+      song.set_artistsort(u"strawberry artist sort"_s);
+      song.set_album(u"strawberry album"_s);
+      song.set_albumsort(u"strawberry album sort"_s);
+      song.set_albumartist(u"strawberry album artist"_s);
+      song.set_albumartistsort(u"strawberry album artist sort"_s);
+      song.set_composer(u"strawberry composer"_s);
+      song.set_composersort(u"strawberry composer sort"_s);
+      song.set_performer(u"strawberry performer"_s);
+      song.set_performersort(u"strawberry performer sort"_s);
+      song.set_grouping(u"strawberry grouping"_s);
+      song.set_genre(u"strawberry genre"_s);
+      song.set_comment(u"strawberry comment"_s);
+      song.set_lyrics(u"strawberry lyrics"_s);
+      song.set_lyrics_storage_type(Song::StorageType::Tag);
+      song.set_track(12);
+      song.set_disc(3);
+      song.set_year(2019);
+      song.set_compilation(true);
+      ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+    }
+
+    const Song song = ReadSongFromFile(r.fileName());
+    ASSERT_EQ(u"strawberry album artist"_s, song.albumartist());
+    ASSERT_EQ(u"strawberry lyrics"_s, song.lyrics());
+    ASSERT_TRUE(song.compilation());
+
+    {
+      Song song_title_only;
+      song_title_only.set_title(u"new title"_s);
+      ASSERT_TRUE(WriteSongToFile(song_title_only, r.fileName()).success());
+    }
+
+    const Song song_reread = ReadSongFromFile(r.fileName(), song);
+    EXPECT_EQ(u"new title"_s, song_reread.title());
+    EXPECT_TRUE(song_reread.titlesort().isEmpty());
+    EXPECT_TRUE(song_reread.artist().isEmpty());
+    EXPECT_TRUE(song_reread.artistsort().isEmpty());
+    EXPECT_TRUE(song_reread.album().isEmpty());
+    EXPECT_TRUE(song_reread.albumsort().isEmpty());
+    EXPECT_TRUE(song_reread.albumartist().isEmpty());
+    EXPECT_TRUE(song_reread.albumartistsort().isEmpty());
+    EXPECT_TRUE(song_reread.composer().isEmpty());
+    EXPECT_TRUE(song_reread.composersort().isEmpty());
+    EXPECT_TRUE(song_reread.performer().isEmpty());
+    EXPECT_TRUE(song_reread.performersort().isEmpty());
+    // The test files can have a grouping in another field than the one written, so it's compared with the grouping read into a new song.
+    EXPECT_EQ(ReadSongFromFile(r.fileName()).grouping(), song_reread.grouping());
+    EXPECT_TRUE(song_reread.genre().isEmpty());
+    EXPECT_TRUE(song_reread.comment().isEmpty());
+    EXPECT_TRUE(song_reread.lyrics().isEmpty());
+    EXPECT_EQ(Song::StorageType::None, song_reread.lyrics_storage_type());
+    EXPECT_EQ(-1, song_reread.track());
+    EXPECT_EQ(-1, song_reread.disc());
+    EXPECT_EQ(-1, song_reread.year());
+    EXPECT_FALSE(song_reread.compilation());
+
+  }
+
   TaggerResult WriteSyncedLyricsToFile(const QString &synced_lyrics, const QString &filename) const {
 
     Song song;
@@ -2694,6 +2762,18 @@ TEST_F(TaggerTest, TestFLACAudioFileRereadingKeepsLyricsStoredInDatabase) {
   EXPECT_EQ(Song::StorageType::Database, song_reread.lyrics_storage_type());
   EXPECT_EQ(u"[00:02.00]Database line"_s, song_reread.synced_lyrics());
   EXPECT_EQ(Song::StorageType::Database, song_reread.synced_lyrics_storage_type());
+
+}
+
+TEST_F(TaggerTest, TestFLACAudioFileRereadingClearsRemovedTags) {
+
+  TestRereadingRemovedTags(u":/audio/strawberry.flac"_s);
+
+}
+
+TEST_F(TaggerTest, TestMP3AudioFileRereadingClearsRemovedTags) {
+
+  TestRereadingRemovedTags(u":/audio/strawberry.mp3"_s);
 
 }
 

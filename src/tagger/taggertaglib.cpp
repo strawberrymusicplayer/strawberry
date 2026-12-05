@@ -418,6 +418,58 @@ bool IsCoverPicture(const TagLib::ID3v2::AttachedPictureFrame::Type type) {
   return type == TagLib::ID3v2::AttachedPictureFrame::FrontCover || type == TagLib::ID3v2::AttachedPictureFrame::Other;
 }
 
+void ClearTags(Song *song) {
+
+  song->set_title(QString());
+  song->set_titlesort(QString());
+  song->set_artist(QString());
+  song->set_artistsort(QString());
+  song->set_album(QString());
+  song->set_albumsort(QString());
+  song->set_albumartist(QString());
+  song->set_albumartistsort(QString());
+  song->set_composer(QString());
+  song->set_composersort(QString());
+  song->set_performer(QString());
+  song->set_performersort(QString());
+  song->set_grouping(QString());
+  song->set_genre(QString());
+  song->set_comment(QString());
+  song->set_track(-1);
+  song->set_disc(-1);
+  song->set_year(-1);
+  song->set_originalyear(-1);
+  song->set_compilation(false);
+  song->set_bpm(-1);
+  song->set_mood(QString());
+  song->set_initial_key(QString());
+  song->set_art_embedded(false);
+  song->set_id3v2_version(0);
+
+  song->set_acoustid_id(QString());
+  song->set_acoustid_fingerprint(QString());
+  song->set_musicbrainz_album_artist_id(QString());
+  song->set_musicbrainz_artist_id(QString());
+  song->set_musicbrainz_original_artist_id(QString());
+  song->set_musicbrainz_album_id(QString());
+  song->set_musicbrainz_original_album_id(QString());
+  song->set_musicbrainz_recording_id(QString());
+  song->set_musicbrainz_track_id(QString());
+  song->set_musicbrainz_disc_id(QString());
+  song->set_musicbrainz_release_group_id(QString());
+  song->set_musicbrainz_work_id(QString());
+
+  if (song->lyrics_storage_type() == Song::StorageType::Tag) {
+    song->set_lyrics(QString());
+    song->set_lyrics_storage_type(Song::StorageType::None);
+  }
+  if (song->synced_lyrics_storage_type() == Song::StorageType::Tag) {
+    song->set_synced_lyrics(QString());
+    song->set_synced_lyrics_storage_type(Song::StorageType::None);
+  }
+
+}
+
 }  // namespace
 
 class FileRefFactory {
@@ -797,6 +849,8 @@ TaggerResult TaggerTagLib::ReadFile(const QString &filename, Song *song) const {
 
   if (song->source() == Song::Source::Unknown) song->set_source(Song::Source::LocalFile);
 
+  ClearTags(song);
+
   const QUrl url = QUrl::fromLocalFile(filename);
   song->set_basefilename(fileinfo.fileName());
   song->set_url(url);
@@ -1077,16 +1131,6 @@ void TaggerTagLib::ParseVorbisComments(const TagLib::Ogg::FieldListMap &map, QSt
     song->set_playcount(static_cast<uint>(playcount));
   }
   if (map.contains(kVorbisComment_FMPS_Rating) && song->rating() <= 0) song->set_rating(TagLibStringToQString(map[kVorbisComment_FMPS_Rating].front()).trimmed().toFloat());
-
-  // When reading into an existing song, lyrics read from the tags before are cleared, since LYRICS can have changed between plain and synchronized lyrics, or the fields can have been removed.
-  if (song->lyrics_storage_type() == Song::StorageType::Tag) {
-    song->set_lyrics(QString());
-    song->set_lyrics_storage_type(Song::StorageType::None);
-  }
-  if (song->synced_lyrics_storage_type() == Song::StorageType::Tag) {
-    song->set_synced_lyrics(QString());
-    song->set_synced_lyrics_storage_type(Song::StorageType::None);
-  }
 
   // LYRICS can contain either synchronized or plain lyrics, synchronized lyrics in it take precedence over SYNCEDLYRICS and UNSYNCEDLYRICS takes precedence over plain lyrics in it.
   // SYNCEDLYRICS which is not valid LRC is read as plain lyrics, with the lowest precedence, since it can't be saved back as synchronized lyrics.
