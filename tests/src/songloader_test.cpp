@@ -334,6 +334,63 @@ TEST(SongLoaderTest, DirectoryWithEmptyCueSheetLoadsFile) {
 
 }
 
+// Regression test: a file with a CUE sheet of a file which doesn't exist, like the CUE sheet of a ripped WAV file next to the file converted to FLAC, is loaded as one track, which showed an error that the file in the CUE sheet doesn't exist.
+TEST(SongLoaderTest, DirectoryWithCueSheetOfMissingFileLoadsFileWithoutError) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"album.flac"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, filename));
+  {
+    QFile file(temp_dir.filePath(u"album.cue"_s));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("PERFORMER \"Artist\"\nTITLE \"Album\"\nFILE \"album.wav\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"Title 1\"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    TITLE \"Title 2\"\n    INDEX 01 00:01:00\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+
+  // The errors are checked by LoadWithTagger().
+  const SongList songs = LoadWithTagger(EmptyCollectionBackend(), QUrl::fromLocalFile(temp_dir.path()));
+
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(QUrl::fromLocalFile(filename), songs.at(0).url());
+  EXPECT_FALSE(songs.at(0).has_cue());
+
+}
+
+// A file with a CUE sheet which can't be read in a directory is loaded as one track, without an error.
+TEST(SongLoaderTest, DirectoryWithUnreadableCueSheetLoadsFileWithoutError) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"album.flac"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, filename));
+  const QString cue_filename = temp_dir.filePath(u"album.cue"_s);
+  {
+    QFile file(cue_filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"Title 1\"\n    INDEX 01 00:00:00\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+  ASSERT_TRUE(QFile::setPermissions(cue_filename, QFileDevice::WriteOwner));
+  {
+    // The file can still be read as root, and permissions don't stop reading on Windows.
+    QFile file(cue_filename);
+    if (file.open(QIODevice::ReadOnly)) {
+      GTEST_SKIP() << "The CUE sheet can be read without read permission.";
+    }
+  }
+
+  // The errors are checked by LoadWithTagger().
+  const SongList songs = LoadWithTagger(EmptyCollectionBackend(), QUrl::fromLocalFile(temp_dir.path()));
+
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(QUrl::fromLocalFile(filename), songs.at(0).url());
+  EXPECT_FALSE(songs.at(0).has_cue());
+
+}
+
 // The tracks of a CUE sheet in a directory keep their order, also when the tracks have different performers, which are sorted before the track numbers.
 TEST(SongLoaderTest, DirectoryWithCueSheetKeepsTrackOrder) {
 
