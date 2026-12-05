@@ -821,13 +821,15 @@ void PlaylistView::RemoveSelected() {
 
 }
 
-QList<int> PlaylistView::GetEditableColumns() {
+QList<int> PlaylistView::GetEditableColumns(const int row) {
 
+  // The columns which can be edited depend on the song of the row, songs like CUE tracks can't be edited at all.
   QList<int> columns;
+  if (row < 0 || row >= model()->rowCount()) return columns;
   QHeaderView *h = header();
   for (int col = 0; col < h->count(); col++) {
     if (h->isSectionHidden(col)) continue;
-    QModelIndex idx = model()->index(0, col);
+    const QModelIndex idx = model()->index(row, col);
     if (idx.flags() & Qt::ItemIsEditable) columns << h->visualIndex(col);
   }
   std::sort(columns.begin(), columns.end());
@@ -837,29 +839,39 @@ QList<int> PlaylistView::GetEditableColumns() {
 
 QModelIndex PlaylistView::NextEditableIndex(const QModelIndex &current) {
 
-  QList<int> columns = GetEditableColumns();
   QHeaderView *h = header();
-  int idx = static_cast<int>(columns.indexOf(h->visualIndex(current.column())));
-
-  if (idx + 1 >= columns.size()) {
-    return model()->index(current.row() + 1, h->logicalIndex(columns.first()));
+  const int current_visual_index = h->visualIndex(current.column());
+  const QList<int> columns = GetEditableColumns(current.row());
+  for (const int visual_index : columns) {
+    if (visual_index > current_visual_index) {
+      return model()->index(current.row(), h->logicalIndex(visual_index));
+    }
   }
 
-  return model()->index(current.row(), h->logicalIndex(columns[idx + 1]));
+  // After the last editable column, editing continues in the first editable column of the next row, when the next row can't be edited, editing ends.
+  const QList<int> next_row_columns = GetEditableColumns(current.row() + 1);
+  if (next_row_columns.isEmpty()) return QModelIndex();
+
+  return model()->index(current.row() + 1, h->logicalIndex(next_row_columns.first()));
 
 }
 
 QModelIndex PlaylistView::PrevEditableIndex(const QModelIndex &current) {
 
-  QList<int> columns = GetEditableColumns();
   QHeaderView *h = header();
-  int idx = static_cast<int>(columns.indexOf(h->visualIndex(current.column())));
-
-  if (idx - 1 < 0) {
-    return model()->index(current.row() - 1, h->logicalIndex(columns.last()));
+  const int current_visual_index = h->visualIndex(current.column());
+  const QList<int> columns = GetEditableColumns(current.row());
+  for (qsizetype i = columns.count() - 1; i >= 0; --i) {
+    if (columns[i] < current_visual_index) {
+      return model()->index(current.row(), h->logicalIndex(columns[i]));
+    }
   }
 
-  return model()->index(current.row(), h->logicalIndex(columns[idx - 1]));
+  // Before the first editable column, editing continues in the last editable column of the previous row, when the previous row can't be edited, editing ends.
+  const QList<int> previous_row_columns = GetEditableColumns(current.row() - 1);
+  if (previous_row_columns.isEmpty()) return QModelIndex();
+
+  return model()->index(current.row() - 1, h->logicalIndex(previous_row_columns.last()));
 
 }
 
