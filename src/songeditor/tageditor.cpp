@@ -1193,12 +1193,12 @@ void TagEditor::Save() {
 
       TaggerReplyPtr reply = tagger_client_->WriteFileAsync(ref.current_.url().toLocalFile(), ref.current_, save_tags_options, save_tag_cover_data, tag_id3v2_version);
       SharedPtr<QMetaObject::Connection> connection = make_shared<QMetaObject::Connection>();
-      *connection = QObject::connect(&*reply, &TaggerReply::Finished, this, [this, reply, i, ref, save_lyrics_tags, save_synced_lyrics_tags, song_lyrics_not_in_tags, connection]() {
+      *connection = QObject::connect(&*reply, &TaggerReply::Finished, this, [this, reply, i, ref, write_embedded_cover, save_lyrics_tags, save_synced_lyrics_tags, song_lyrics_not_in_tags, connection]() {
         // The lyrics stored in the tags were not saved when writing the tags failed.
         if (!reply->success()) {
           RevertLyrics(i, save_lyrics_tags, save_synced_lyrics_tags);
         }
-        SongSaveTagsComplete(reply, ref.current_.url().toLocalFile(), ref.current_, ref.cover_action_, song_lyrics_not_in_tags);
+        SongSaveTagsComplete(reply, ref.current_.url().toLocalFile(), ref.current_, ref.cover_action_, write_embedded_cover, song_lyrics_not_in_tags);
         QObject::disconnect(*connection);
       }, Qt::QueuedConnection);
     }
@@ -1328,13 +1328,13 @@ void TagEditor::FetchTagSongChosen(const Song &original_song, const Song &new_me
 
 }
 
-void TagEditor::SongSaveTagsComplete(TaggerReplyPtr reply, const QString &filename, Song song, const UpdateCoverAction cover_action, const Song &song_lyrics_not_in_tags) {
+void TagEditor::SongSaveTagsComplete(TaggerReplyPtr reply, const QString &filename, Song song, const UpdateCoverAction cover_action, const bool cover_saved_to_tags, const Song &song_lyrics_not_in_tags) {
 
-  SongSaveTagsFinished(reply->success(), reply->error(), filename, song, cover_action, song_lyrics_not_in_tags);
+  SongSaveTagsFinished(reply->success(), reply->error(), filename, song, cover_action, cover_saved_to_tags, song_lyrics_not_in_tags);
 
 }
 
-void TagEditor::SongSaveTagsFinished(const bool success, const QString &error, const QString &filename, Song song, const UpdateCoverAction cover_action, const Song &song_lyrics_not_in_tags) {
+void TagEditor::SongSaveTagsFinished(const bool success, const QString &error, const QString &filename, Song song, const UpdateCoverAction cover_action, const bool cover_saved_to_tags, const Song &song_lyrics_not_in_tags) {
 
   if (success) {
     if (song.is_local_collection_song()) {
@@ -1343,7 +1343,9 @@ void TagEditor::SongSaveTagsFinished(const bool success, const QString &error, c
         song.set_art_automatic(old_song.art_automatic());
         song.set_art_manual(old_song.art_manual());
       }
-      switch (cover_action) {
+      // A cover which wasn't written to the tags, like a new cover saved to a file, was already set on the song when saving.
+      const UpdateCoverAction tags_cover_action = cover_saved_to_tags ? cover_action : UpdateCoverAction::None;
+      switch (tags_cover_action) {
         case UpdateCoverAction::None:
           break;
         case UpdateCoverAction::New:

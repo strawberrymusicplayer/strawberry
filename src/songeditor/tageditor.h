@@ -104,7 +104,7 @@ class TagEditor : public SongEditor {
   void DeleteCover();
   void ShowCover();
 
-  void SongSaveTagsComplete(TaggerReplyPtr reply, const QString &filename, Song song, const SongEditor::UpdateCoverAction cover_action, const Song &song_lyrics_not_in_tags);
+  void SongSaveTagsComplete(TaggerReplyPtr reply, const QString &filename, Song song, const SongEditor::UpdateCoverAction cover_action, const bool cover_saved_to_tags, const Song &song_lyrics_not_in_tags);
 
  private:
   Song *GetFirstSelected();
@@ -122,7 +122,8 @@ class TagEditor : public SongEditor {
   QString GetArtSummary(const UpdateCoverAction cover_action);
 
   // Updates the cover of the saved song, then the collection is updated when all songs are saved.
-  void SongSaveTagsFinished(const bool success, const QString &error, const QString &filename, Song song, const UpdateCoverAction cover_action, const Song &song_lyrics_not_in_tags);
+  // The cover action only changes the cover of the song when the cover was saved to the tags, otherwise the cover was already set on the song when saving.
+  void SongSaveTagsFinished(const bool success, const QString &error, const QString &filename, Song song, const UpdateCoverAction cover_action, const bool cover_saved_to_tags, const Song &song_lyrics_not_in_tags);
 
   static void SetText(QLabel *label, const int value, const QString &suffix, const QString &def = QString());
   static void SetDate(QLabel *label, const qint64 time);

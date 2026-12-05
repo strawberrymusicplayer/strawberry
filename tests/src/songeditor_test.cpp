@@ -477,6 +477,88 @@ TEST_F(SongEditorTest, TagEditorKeepsCoverWhenDroppedCoverCantBeSaved) {
 
 }
 
+// Regression test: a new cover which wasn't embedded, since embedding was off, was handled as embedded when other tags were saved too, so the collection lost the saved cover file and had an embedded cover the file didn't have.
+TEST_F(SongEditorTest, TagEditorKeepsNewCoverFileWhenSavingTags) {
+
+  // The cover file is saved in the image cache, which is only redirected for the tests on Linux and BSD, keep it out of the users own cache on Windows and macOS.
+  QStandardPaths::setTestModeEnabled(true);
+  const auto test_mode_guard = qScopeGuard([]() { QStandardPaths::setTestModeEnabled(false); });
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  Song song = CreateSong(temp_dir);
+  ASSERT_TRUE(song.IsEditable());
+  ASSERT_TRUE(song.save_embedded_cover_supported());
+  ASSERT_FALSE(song.effective_albumartist().isEmpty());
+  ASSERT_FALSE(song.album().isEmpty());
+  ASSERT_FALSE(song.art_embedded());
+
+  // A collection song, the collection is updated with the cover when saving.
+  collection_backend_->AddDirectory(temp_dir.path());
+  song.set_source(Song::Source::Collection);
+  song.set_directory_id(1);
+  collection_backend_->AddOrUpdateSongs(SongList() << song);
+  SongList collection_songs = collection_backend_->GetAllSongs();
+  ASSERT_EQ(1, collection_songs.count());
+  // Another test can leave a cover file of the album in the album cover cache of the test mode, which the collection song gets when it's read.
+  if (collection_songs.first().art_manual().isLocalFile()) {
+    ASSERT_TRUE(QFile::remove(collection_songs.first().art_manual().toLocalFile()));
+    collection_songs = collection_backend_->GetAllSongs();
+    ASSERT_EQ(1, collection_songs.count());
+  }
+  song = collection_songs.first();
+  ASSERT_TRUE(song.art_manual().isEmpty());
+
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  ASSERT_TRUE(editor.SetSongs(SongList() << song));
+  ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 1; }));
+
+  QImage dropped_cover(17, 19, QImage::Format_RGB32);
+  dropped_cover.fill(Qt::red);
+  ASSERT_NO_FATAL_FAILURE(DropImageOnCover(&editor, dropped_cover));
+
+  // Changing the cover sets the checkbox from the song, so it's set after dropping the image.
+  QCheckBox *checkbox_embedded_cover = editor.findChild<QCheckBox*>(u"checkbox_embedded_cover"_s);
+  ASSERT_NE(nullptr, checkbox_embedded_cover);
+  checkbox_embedded_cover->setChecked(false);
+
+  // Another tag is changed too, so the tags are written.
+  LineEdit *title = editor.findChild<LineEdit*>(u"title"_s);
+  ASSERT_NE(nullptr, title);
+  title->setText(u"New title"_s);
+
+  QSignalSpy spy_accepted(&editor, &QDialog::accepted);
+  QSignalSpy spy_error(&editor, &SongEditor::Error);
+  editor.accept();
+  ASSERT_TRUE(WaitFor([&spy_accepted]() { return spy_accepted.count() > 0; }));
+  EXPECT_EQ(0, spy_error.count());
+
+  // The songs of the editor update the playlist.
+  const Song editor_song = editor.songs().first();
+  EXPECT_FALSE(editor_song.art_embedded());
+  ASSERT_TRUE(editor_song.art_manual().isLocalFile());
+  const QString cover_filename = editor_song.art_manual().toLocalFile();
+  const auto cover_file_guard = qScopeGuard([cover_filename]() { QFile::remove(cover_filename); });
+  EXPECT_TRUE(QFile::exists(cover_filename));
+  EXPECT_EQ(dropped_cover.size(), QImage(cover_filename).size());
+
+  const Song collection_song = collection_backend_->GetSongById(song.id());
+  EXPECT_EQ(u"New title"_s, collection_song.title());
+  EXPECT_FALSE(collection_song.art_embedded());
+  EXPECT_EQ(editor_song.art_manual(), collection_song.art_manual());
+
+  // The cover was not embedded, only the title was written.
+  Song saved_song(Song::Source::LocalFile);
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(song.url().toLocalFile(), &saved_song).success());
+  EXPECT_EQ(u"New title"_s, saved_song.title());
+  EXPECT_FALSE(saved_song.art_embedded());
+
+  // The tag completers load their models from the collection backend in the background, wait for them before the backend is deleted.
+  QThreadPool::globalInstance()->waitForDone();
+
+}
+
 // Completing the lyrics automatically only searches for the lyrics the songs are missing, and doesn't replace the lyrics they have.
 TEST_F(SongEditorTest, CompleteLyricsOnlyForMissingLyrics) {
 
