@@ -25,6 +25,8 @@
 #include <QKeySequence>
 #include <QString>
 #include <QTimer>
+#include <QDialogButtonBox>
+#include <QPushButton>
 
 #include "globalshortcuts/globalshortcutgrabber.h"
 
@@ -57,6 +59,32 @@ TEST(GlobalShortcutGrabberTest, OtherKeysAreRecorded) {
 
   EXPECT_EQ(QKeySequence(Qt::Key_MediaNext), RecordKey(Qt::Key_MediaNext));
   EXPECT_EQ(QKeySequence(Qt::Key_MediaPlay), RecordKey(Qt::Key_MediaPlay));
+
+}
+
+// Regression test: after a modifier key was pressed, the Cancel button didn't close the dialog.
+TEST(GlobalShortcutGrabberTest, CancelAfterModifierClosesDialog) {
+
+  GlobalShortcutGrabber grabber;
+  QDialogButtonBox *button_box = grabber.findChild<QDialogButtonBox*>();
+  ASSERT_NE(nullptr, button_box);
+  QPushButton *cancel_button = button_box->button(QDialogButtonBox::Cancel);
+  ASSERT_NE(nullptr, cancel_button);
+
+  QTimer::singleShot(0, &grabber, [&grabber, cancel_button]() {
+    QKeyEvent event(QEvent::ShortcutOverride, Qt::Key_Control, Qt::ControlModifier);
+    QCoreApplication::sendEvent(&grabber, &event);
+    cancel_button->click();
+  });
+  // The dialog is closed when Cancel doesn't close it, so the test doesn't hang.
+  bool timed_out = false;
+  QTimer::singleShot(5000, &grabber, [&grabber, &timed_out]() {
+    timed_out = true;
+    grabber.reject();
+  });
+
+  EXPECT_TRUE(grabber.GetKey(u"Play/Pause"_s).isEmpty());
+  EXPECT_FALSE(timed_out);
 
 }
 

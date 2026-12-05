@@ -122,5 +122,6 @@ void GlobalShortcutGrabber::Accepted() {
 }
 
 void GlobalShortcutGrabber::Rejected() {
-  if (ui_->label_key->text().isEmpty()) reject();
+  // The dialog is also cancelled when only modifiers were pressed, a key combination is accepted as soon as it's pressed, so there is no key combination to keep here.
+  reject();
 }
