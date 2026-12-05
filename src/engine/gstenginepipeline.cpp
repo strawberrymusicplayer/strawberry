@@ -3276,8 +3276,12 @@ void GstEnginePipeline::UpdateEqualizer() {
   }
 
   // Update preamp
-  float preamp = 1.0F;
-  if (eq_enabled_) preamp = static_cast<float>(eq_preamp_ + 100) * 0.01F;  // To scale from 0.0 to 2.0
+  // The preamp is in dB like the bands, from -24 dB to +12 dB, like the equalizer shows it, and converted to the volume.
+  double preamp = 1.0;
+  if (eq_enabled_) {
+    const double preamp_db = eq_preamp_ < 0 ? static_cast<double>(eq_preamp_) * 0.24 : static_cast<double>(eq_preamp_) * 0.12;
+    preamp = std::pow(10.0, preamp_db / 20.0);
+  }
 
   g_object_set(G_OBJECT(equalizer_preamp_), "volume", preamp, nullptr);
 

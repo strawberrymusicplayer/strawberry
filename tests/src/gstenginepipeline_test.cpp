@@ -22,6 +22,7 @@
 #include <gst/gst.h>
 
 #include <atomic>
+#include <cmath>
 #include <thread>
 #include <initializer_list>
 #include <utility>
@@ -84,6 +85,12 @@ class GstEnginePipelineTest {
   static double FaderVolume(const GstEnginePipeline &pipeline) {
     gdouble volume = -1.0;
     g_object_get(G_OBJECT(pipeline.volume_fading_), "volume", &volume, nullptr);
+    return volume;
+  }
+
+  static double EqualizerPreampVolume(const GstEnginePipeline &pipeline) {
+    gdouble volume = -1.0;
+    g_object_get(G_OBJECT(pipeline.equalizer_preamp_), "volume", &volume, nullptr);
     return volume;
   }
 
@@ -1428,6 +1435,44 @@ TEST(GstEnginePipelineTest, NextUrlIsSetWithoutHoldingNextUrlLock) {
 
   // playbin3 is still setting up the next stream, setting the pipeline to NULL while it's set up can deadlock in GStreamer, so the pipeline is only deleted after the stream finished.
   EXPECT_TRUE(WaitFor([&end_of_stream]() { return end_of_stream; }));
+
+}
+
+// Regression test: the equalizer shows the preamp in dB like the bands, from -24 dB to +12 dB, but it was applied as a volume from 0.0 to 2.0, so -100 was silence, and +100 was +6 dB.
+TEST(GstEnginePipelineTest, EqualizerPreampIsAppliedInDecibels) {
+
+  GstStartup::Initialize();
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  pipeline.set_equalizer_enabled(true);
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  ASSERT_TRUE(QFile::exists(res.fileName()));
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+
+  const QList<int> band_gains = QList<int>(10, 0);
+
+  pipeline.SetEqualizerParams(0, band_gains);
+  EXPECT_DOUBLE_EQ(1.0, GstEnginePipelineTest::EqualizerPreampVolume(pipeline));
+
+  // -100 is -24 dB.
+  pipeline.SetEqualizerParams(-100, band_gains);
+  EXPECT_NEAR(std::pow(10.0, -24.0 / 20.0), GstEnginePipelineTest::EqualizerPreampVolume(pipeline), 1e-6);
+
+  // -50 is -12 dB.
+  pipeline.SetEqualizerParams(-50, band_gains);
+  EXPECT_NEAR(std::pow(10.0, -12.0 / 20.0), GstEnginePipelineTest::EqualizerPreampVolume(pipeline), 1e-6);
+
+  // 100 is +12 dB.
+  pipeline.SetEqualizerParams(100, band_gains);
+  EXPECT_NEAR(std::pow(10.0, 12.0 / 20.0), GstEnginePipelineTest::EqualizerPreampVolume(pipeline), 1e-6);
+
+  // The preamp is not applied when the equalizer is disabled.
+  pipeline.set_equalizer_enabled(false);
+  EXPECT_DOUBLE_EQ(1.0, GstEnginePipelineTest::EqualizerPreampVolume(pipeline));
 
 }
 
