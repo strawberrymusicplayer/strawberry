@@ -44,6 +44,7 @@
 #include <QEventLoop>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QSignalBlocker>
 
 #include "includes/shared_ptr.h"
 #include "utilities/strutils.h"
@@ -211,16 +212,23 @@ bool SongLoader::IsMediaFile(const QString &filename) const {
 
 }
 
-SongLoader::Result SongLoader::LoadCueSheet(const QString &media_filename, const QString &cue_filename, SongList *songs, const bool collection_lookup) {
+SongLoader::Result SongLoader::LoadCueSheet(const QString &media_filename, const QString &cue_filename, SongList *songs, const bool collection_lookup, const bool report_errors) {
 
   // It's a CUE - create virtual tracks
   QFile cue(cue_filename);
   if (!cue.open(QIODevice::ReadOnly)) {
-    AddError(tr("Could not open CUE file %1 for reading: %2").arg(cue_filename, cue.errorString()));
+    if (report_errors) {
+      AddError(tr("Could not open CUE file %1 for reading: %2").arg(cue_filename, cue.errorString()));
+    }
     return Result::Error;
   }
 
-  const SongList cue_songs = cue_parser_->Load(&cue, cue_filename, QFileInfo(media_filename).dir(), collection_lookup).songs;
+  SongList cue_songs;
+  {
+    // The parser reports the errors of the CUE sheet, like a media file in it which doesn't exist.
+    const QSignalBlocker blocker(report_errors ? nullptr : cue_parser_);
+    cue_songs = cue_parser_->Load(&cue, cue_filename, QFileInfo(media_filename).dir(), collection_lookup).songs;
+  }
   cue.close();
   for (const Song &song : cue_songs) {
     if (song.is_valid()) *songs << song;
@@ -355,7 +363,7 @@ SongLoader::Result SongLoader::LoadLocalAsync(const QString &filename) {
   // Check if it's a CUE file
   const QString matching_cue = CueParser::FindCueFilename(filename);
   if (QFile::exists(matching_cue)) {
-    return LoadCueSheet(filename, matching_cue, &songs_, true);
+    return LoadCueSheet(filename, matching_cue, &songs_, true, true);
   }
 
   // Assume it's just a normal file
@@ -479,7 +487,8 @@ void SongLoader::LoadLocalDirectory(const QString &filename) {
     cue_filenames.insert(cue_filename);
     SongList cue_songs;
     // The tracks are loaded without the collection lookup, which reads the metadata of each file once, not for each track.
-    if (LoadCueSheet(media_filename, cue_filename, &cue_songs, false) != Result::Success) continue;
+    // The errors of the CUE sheet are not reported, since the whole file is loaded when the CUE sheet can't be read or has no tracks of the file, like a CUE sheet of a ripped WAV file next to the file converted to FLAC.
+    if (LoadCueSheet(media_filename, cue_filename, &cue_songs, false, false) != Result::Success) continue;
     SongList song_group;
     QSet<QString> song_group_filenames;
     for (Song song : std::as_const(cue_songs)) {
