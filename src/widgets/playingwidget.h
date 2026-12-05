@@ -52,6 +52,8 @@ class AlbumCoverChoiceController;
 class PlayingWidget : public QWidget {
   Q_OBJECT
 
+  friend class PlayingWidgetTest;
+
  public:
   explicit PlayingWidget(QWidget *parent = nullptr);
 
