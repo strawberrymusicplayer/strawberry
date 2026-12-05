@@ -135,6 +135,8 @@ class SpotifyRequest : public SpotifyBaseRequest {
   void SongsSearch();
 
   void AddArtistsRequest(const int offset = 0, const int limit = 0, const QString &after = QString());
+  // Returns the limit for the page of the search at the offset, 0 for no limit, or -1 when the search limit is reached.
+  static int SearchRequestLimit(const int search_limit, const int offset);
   void AddArtistsSearchRequest(const int offset = 0);
   void FlushArtistsRequests();
   void AddAlbumsRequest(const int offset = 0, const int limit = 0);
