@@ -32,6 +32,9 @@
 #include <QRgb>
 #include <QColor>
 #include <QScopeGuard>
+#include <QMenu>
+#include <QContextMenuEvent>
+#include <QTest>
 
 #include "core/stylehelper.h"
 #include "widgets/fancytabwidget.h"
@@ -53,7 +56,47 @@ qsizetype ColorsInColumn(const QImage &image, const int x, const int top, const 
 
 }
 
+// Returns true when the menu of the tab widget is shown after the context menu event at the position, and closes the menu.
+bool ContextMenuShown(FancyTabWidget *tabs, const QPoint &pos) {
+
+  QContextMenuEvent e(QContextMenuEvent::Mouse, pos, tabs->mapToGlobal(pos));
+  QCoreApplication::sendEvent(tabs, &e);
+
+  QMenu *menu = tabs->findChild<QMenu*>();
+  const bool shown = menu && menu->isVisible();
+  if (menu) menu->hide();
+
+  return shown;
+
+}
+
 }  // namespace
+
+// Regression test: the area of the tab bar for the context menu was moved by the position of the tab widget in its parent, so the menu was not shown for the tab bar, and shown next to it.
+TEST(FancyTabWidgetTest, ContextMenuShownForTabBar) {
+
+  QWidget window;
+  window.resize(700, 600);
+  FancyTabWidget *tabs = new FancyTabWidget(&window);
+  QWidget *view = new QWidget;
+  tabs->AddTab(view, u"collection"_s, QIcon(), u"Collection"_s);
+  ASSERT_TRUE(tabs->EnableTab(view));
+  tabs->SetMode(FancyTabWidget::Mode::LargeSidebar);
+  tabs->setGeometry(10, 10, 600, 500);
+  window.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+
+  const QRect tab_bar_geometry = tabs->tabBar()->geometry();
+  ASSERT_GT(tab_bar_geometry.width(), 10);
+  ASSERT_GT(tab_bar_geometry.height(), 10);
+
+  // On the tab bar.
+  EXPECT_TRUE(ContextMenuShown(tabs, tab_bar_geometry.topLeft() + QPoint(5, 5)));
+  EXPECT_TRUE(ContextMenuShown(tabs, tab_bar_geometry.bottomRight() - QPoint(5, 5)));
+  // Next to the tab bar, on the view.
+  EXPECT_FALSE(ContextMenuShown(tabs, QPoint(tab_bar_geometry.right() + 10, tab_bar_geometry.top() + 10)));
+
+}
 
 // Regression test: the background graphics of the sidebar was only drawn in its own width, so the sidebar with labels, which is wider, had no background graphics on the right side.
 TEST(FancyTabWidgetTest, BackgroundPixmapFillsWideSidebar) {

@@ -418,7 +418,8 @@ void FancyTabWidget::addMenuItem(QActionGroup *group, const QString &text, Mode 
 
 void FancyTabWidget::contextMenuEvent(QContextMenuEvent *e) {
 
-  if (!QRect(mapToGlobal(pos()), tabBar()->size()).contains(e->globalPos())) {
+  // The menu is only shown for the tab bar, the position of the tab bar is in the coordinates of this widget, like the position of the event.
+  if (!tabBar()->geometry().contains(e->pos())) {
     QTabWidget::contextMenuEvent(e);
     return;
   }
