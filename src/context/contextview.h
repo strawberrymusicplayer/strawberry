@@ -139,7 +139,6 @@ class ContextView : public QWidget {
   void Playing();
   void Paused();
   void Stopped();
-  void Error();
   void Seeked(const qint64 microseconds);
   void SongChanged(const Song &song);
   void AlbumCoverLoaded(const Song &song, const QImage &image);

@@ -506,13 +506,6 @@ void ContextView::Stopped() {
 
 }
 
-void ContextView::Error() {
-
-  // Playback stopped because of an error, Playing() reschedules if playback starts again.
-  timer_synced_lyrics_->stop();
-
-}
-
 void ContextView::Seeked(const qint64 microseconds) {
 
   // Update the active line right away from the seek position, seeking is asynchronous, so the engine can still report the position before seeking.

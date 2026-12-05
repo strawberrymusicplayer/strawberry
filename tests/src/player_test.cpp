@@ -69,11 +69,13 @@ class TestUrlHandler : public UrlHandler {
   QString scheme() const override { return u"test"_s; }
   LoadResult StartLoading(const QUrl &url) override {
     started_urls << url;
+    if (load_error) return LoadResult(url, LoadResult::Type::Error, u"Load error"_s);
     return LoadResult(url, load_asynchronously ? LoadResult::Type::WillLoadAsynchronously : LoadResult::Type::NoMoreTracks);
   }
 
   QList<QUrl> started_urls;
   bool load_asynchronously = false;
+  bool load_error = false;
 };
 
 // Is in the middle of a track, an engine which doesn't play anything has the position at the end of the track.
@@ -183,6 +185,11 @@ class PlayerTest : public ::testing::Test {
     ASSERT_TRUE(QMetaObject::invokeMethod(&*player_, "TrackEnded", Qt::DirectConnection));
   }
 
+  // The player isn't initialized, so it's not connected to the engine.
+  void EngineStateChanged(const EngineBase::State state) {
+    player_->EngineStateChanged(state);
+  }
+
   // Enables auto crossfade, also between tracks of the same album, and starts playing the first track, which is treated as loaded without starting it in the engine.
   void PlayFirstTrackWithAutoCrossfade() {
     Settings s;
@@ -273,6 +280,34 @@ class PlayerTest : public ::testing::Test {
 };
 
 namespace {
+
+// The views only stop showing the song when the player is stopped, so playback stopped by an error has to be followed by Stopped().
+TEST_F(PlayerTest, PlaybackErrorIsFollowedByStopped) {
+
+  QSignalSpy error_spy(&*player_, &Player::Error);
+  QSignalSpy stopped_spy(&*player_, &Player::Stopped);
+
+  EngineStateChanged(EngineBase::State::Error);
+
+  EXPECT_EQ(1, error_spy.count());
+  EXPECT_EQ(1, stopped_spy.count());
+
+}
+
+// Errors loading the next track are shown, but the current track keeps playing, so the views keep showing it.
+TEST_F(PlayerTest, NextTrackLoadErrorIsNotFollowedByStopped) {
+
+  QSignalSpy error_spy(&*player_, &Player::Error);
+  QSignalSpy stopped_spy(&*player_, &Player::Stopped);
+  url_handler_.load_error = true;
+
+  TrackAboutToEnd();
+
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"test:second"_s), url_handler_.started_urls);
+  EXPECT_EQ(1, error_spy.count());
+  EXPECT_EQ(0, stopped_spy.count());
+
+}
 
 // The next track is preloaded when the current track is about to end.
 TEST_F(PlayerTest, PreloadsNextTrack) {
