@@ -2062,7 +2062,10 @@ void CollectionBackend::IncrementPlayCount(const int id) {
     return;
   }
 
-  Song new_song = GetSongById(id, db);
+  // The song was deleted from the collection, for example while it was playing.
+  const Song new_song = GetSongById(id, db);
+  if (!new_song.is_valid()) return;
+
   Q_EMIT SongsStatisticsChanged(SongList() << new_song);
 
 }
@@ -2084,7 +2087,10 @@ void CollectionBackend::IncrementSkipCount(const int id, const float progress) {
     return;
   }
 
-  Song new_song = GetSongById(id, db);
+  // The song was deleted from the collection, for example while it was playing.
+  const Song new_song = GetSongById(id, db);
+  if (!new_song.is_valid()) return;
+
   Q_EMIT SongsStatisticsChanged(SongList() << new_song);
 
 }

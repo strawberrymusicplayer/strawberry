@@ -1199,6 +1199,80 @@ TEST_F(CollectionModelTest, DuplicatesFilterIgnoresUnavailableSongs) {
 
 }
 
+// Regression test: the rating and statistics of an unavailable song can still change, for example when it's rated in a playlist, which added it to the collection again.
+TEST_F(CollectionModelTest, UnavailableSongIsNotAddedWhenItChanges) {
+
+  Song song = AddSong(u"Title"_s, u"Artist"_s, u"Album"_s, 1);
+  ASSERT_EQ(1, VisibleSongs().count());
+  song = VisibleSongs().first();
+
+  backend_->MarkSongsUnavailable(SongList() << song);
+  Drain();
+  ASSERT_EQ(0, VisibleSongs().count());
+  ASSERT_EQ(0, model_->rowCount(QModelIndex()));
+
+  backend_->UpdateSongRating(song.id(), 0.8F);
+  Drain();
+  EXPECT_EQ(0, VisibleSongs().count());
+  EXPECT_EQ(0, model_->rowCount(QModelIndex()));
+
+  backend_->IncrementPlayCount(song.id());
+  backend_->IncrementSkipCount(song.id(), 0.5F);
+  backend_->ResetPlayStatistics(song.id());
+  Drain();
+  EXPECT_EQ(0, VisibleSongs().count());
+  EXPECT_EQ(0, model_->rowCount(QModelIndex()));
+
+  // The song is shown again when it's available again.
+  backend_->MarkSongsUnavailable(SongList() << song, false);
+  Drain();
+  ASSERT_EQ(1, VisibleSongs().count());
+  EXPECT_EQ(song.id(), VisibleSongs().first().id());
+
+}
+
+// A song which becomes unavailable through a change is removed, like when it's deleted.
+TEST_F(CollectionModelTest, SongChangedToUnavailableIsRemoved) {
+
+  Song song = MakeSongWithId(1, u"Artist"_s, u"Album"_s);
+  model_->AddReAddOrUpdate(SongList() << song);
+  Drain();
+  ASSERT_EQ(1, VisibleSongs().count());
+
+  song.set_unavailable(true);
+  model_->AddReAddOrUpdate(SongList() << song);
+  Drain();
+  EXPECT_EQ(0, VisibleSongs().count());
+  EXPECT_EQ(0, model_->rowCount(QModelIndex()));
+
+}
+
+// Regression test: when a song was deleted from the collection while it was playing, the play count was still updated when it ended, which added an empty song to the collection.
+TEST_F(CollectionModelTest, DeletedSongIsNotAddedWhenItsPlayCountChanges) {
+
+  Song song = AddSong(u"Title"_s, u"Artist"_s, u"Album"_s, 1);
+  ASSERT_EQ(1, VisibleSongs().count());
+  song = VisibleSongs().first();
+
+  backend_->DeleteSongs(SongList() << song);
+  Drain();
+  ASSERT_EQ(0, VisibleSongs().count());
+
+  QSignalSpy spy_statistics_changed(&*backend_, &CollectionBackend::SongsStatisticsChanged);
+  backend_->IncrementPlayCount(song.id());
+  backend_->IncrementSkipCount(song.id(), 0.5F);
+  Drain();
+  EXPECT_EQ(0, spy_statistics_changed.count());
+  EXPECT_EQ(0, VisibleSongs().count());
+  EXPECT_EQ(0, model_->rowCount(QModelIndex()));
+
+  // An empty song, like the deleted song read from the collection, is not added either.
+  model_->AddReAddOrUpdate(SongList() << Song());
+  Drain();
+  EXPECT_EQ(0, model_->rowCount(QModelIndex()));
+
+}
+
 // Regression test: the songs restored by the watcher still had the unavailable flag, so they were not counted as duplicates.
 TEST_F(CollectionModelTest, DuplicatesFilterIncludesRestoredSongs) {
 
