@@ -1880,4 +1880,51 @@ TEST_F(CollectionBackendTest, CompilationsNeedUpdatingSharedUrl) {
 
 }
 
+// Regression test: forcing the songs without an artist to be shown in various artists changed the songs of all artists with the album name, also of other albums with the same name.
+TEST_F(CollectionBackendTest, ForceCompilationWithoutArtistOnlyChangesSongsWithoutArtist) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+
+  SongList songs;
+  const QStringList artists = QStringList() << QString() << u"Artist 1"_s << u"Artist 2"_s;
+  for (int i = 0; i < artists.count(); ++i) {
+    Song song = MakeDummySong(1);
+    song.set_url(QUrl::fromLocalFile(u"/tmp/album%1/song.flac"_s.arg(i)));
+    song.set_title(u"Title %1"_s.arg(i));
+    song.set_artist(artists.at(i));
+    song.set_album(u"Greatest Hits"_s);
+    songs << song;
+  }
+  backend_->AddOrUpdateSongs(songs);
+  ASSERT_EQ(3, backend_->GetAllSongs().count());
+
+  for (const bool on : {true, false}) {
+    SCOPED_TRACE(on ? "Show in various artists" : "Don't show in various artists");
+
+    QSignalSpy changed_spy(&*backend_, &CollectionBackend::SongsChanged);
+    backend_->ForceCompilation(u"Greatest Hits"_s, QStringList() << QString(), on);
+
+    ASSERT_EQ(1, changed_spy.size());
+    const SongList changed_songs = *(reinterpret_cast<SongList*>(changed_spy[0][0].data()));
+    ASSERT_EQ(1, changed_songs.size());
+    EXPECT_TRUE(changed_songs.first().artist().isEmpty());
+
+    const SongList collection_songs = backend_->GetAllSongs();
+    ASSERT_EQ(3, collection_songs.count());
+    for (const Song &song : collection_songs) {
+      if (song.artist().isEmpty()) {
+        EXPECT_EQ(on, song.compilation_on());
+        EXPECT_EQ(!on, song.compilation_off());
+        EXPECT_EQ(on, song.is_compilation());
+      }
+      else {
+        EXPECT_FALSE(song.compilation_on()) << song.artist().toStdString();
+        EXPECT_FALSE(song.compilation_off()) << song.artist().toStdString();
+        EXPECT_FALSE(song.is_compilation()) << song.artist().toStdString();
+      }
+    }
+  }
+
+}
+
 } // namespace
