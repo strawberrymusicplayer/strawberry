@@ -62,6 +62,7 @@ DiscordRPC::DiscordRPC(const QString &application_id, QObject *parent)
       nonce_(1),
       reconnect_delay_(kReconnectMinDelayMs),
       current_connection_index_(0),
+      connection_attempt_(0),
       shutting_down_(false) {
 
   QObject::connect(socket_, &QLocalSocket::connected, this, &DiscordRPC::OnConnected);
@@ -181,6 +182,7 @@ void DiscordRPC::TryNextConnection() {
   // Try connecting to the next path
   const QString &path = connection_paths_.at(current_connection_index_);
   ++current_connection_index_;
+  ++connection_attempt_;
   socket_->connectToServer(path);
 
 }
@@ -216,11 +218,14 @@ void DiscordRPC::OnError(QLocalSocket::LocalSocketError error) {
 
   // During connection phase, try the next path on error
   if (state_ == State::Connecting) {
-    // Abort any previous connection attempt to ensure clean socket state
-    if (socket_->state() != QLocalSocket::UnconnectedState) {
-      socket_->abort();
-    }
-    TryNextConnection();
+    // The next path is tried after the error was handled by QLocalSocket, it closes the socket after emitting the error, which would close the connection to the next path, when it's connected right away.
+    // This also doesn't recurse through all paths, when connecting fails right away for each.
+    const quint64 connection_attempt = connection_attempt_;
+    QMetaObject::invokeMethod(this, [this, connection_attempt]() {
+      if (state_ == State::Connecting && connection_attempt == connection_attempt_) {
+        TryNextConnection();
+      }
+    }, Qt::QueuedConnection);
   }
   // For other states, error handling is done in OnDisconnected
 

@@ -95,6 +95,7 @@ class DiscordRPC : public QObject {
   QByteArray read_buffer_;
   QStringList connection_paths_;
   int current_connection_index_;
+  quint64 connection_attempt_;
   bool shutting_down_;
 };
 
