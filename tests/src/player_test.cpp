@@ -403,6 +403,23 @@ TEST_F(PlayerTest, PreviousRestartingTrackDoesNotCountSkip) {
 
 }
 
+// Regression test: playing an index which is not in the playlist, like the next track in the queue when double clicking the only track in the queue removed it, took the current track as skipped, and cleared the current track while the engine still had it.
+TEST_F(PlayerTest, PlayingIndexNotInPlaylistKeepsCurrentTrack) {
+
+  PlayTrackLoadingAsynchronously(1);
+  if (HasFatalFailure()) return;
+  PlaylistItemPtr current_item = player_->GetCurrentItem();
+  QSignalSpy spy_skipped(&*player_, &Player::TrackSkipped);
+
+  player_->PlayAt(-1, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, true);
+  player_->PlayAt(playlist_manager_->active()->rowCount(), false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, true);
+
+  EXPECT_EQ(0, spy_skipped.count());
+  EXPECT_EQ(1, playlist_manager_->active()->current_row());
+  EXPECT_EQ(current_item, player_->GetCurrentItem());
+
+}
+
 // Going to another track with Previous is still a skip.
 TEST_F(PlayerTest, PreviousChangingTrackCountsSkip) {
 

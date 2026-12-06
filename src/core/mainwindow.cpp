@@ -1819,7 +1819,8 @@ void MainWindow::PlaylistDoubleClick(const QModelIndex &idx) {
 
     case BehaviourSettings::PlaylistAddBehaviour::Enqueue:
       app_->playlist_manager()->current()->queue()->ToggleTracks(QModelIndexList() << source_idx);
-      if (app_->player()->GetState() != EngineBase::State::Playing) {
+      // When the track was removed from the queue, and the queue is empty now, nothing is played.
+      if (app_->player()->GetState() != EngineBase::State::Playing && !app_->playlist_manager()->current()->queue()->is_empty()) {
         app_->playlist_manager()->SetActiveToCurrent();
         app_->player()->PlayAt(app_->playlist_manager()->current()->queue()->TakeNext(), false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, true);
       }

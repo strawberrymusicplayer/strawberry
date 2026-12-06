@@ -845,6 +845,12 @@ void Player::VolumeDown() {
 
 void Player::PlayAt(const int index, const bool pause, const quint64 offset_nanosec, EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll, const bool reshuffle, const bool force_inform) {
 
+  // An index which is not in the playlist, like the next track in the queue when the queue is empty, doesn't change the track, otherwise the track would be taken as skipped, and the current track would be cleared while the engine still has it.
+  if (!playlist_manager_->active()->has_item_at(index)) {
+    qLog(Debug) << "Not playing index" << index << "which is not in the playlist";
+    return;
+  }
+
   pause_time_ = pause ? QDateTime::currentDateTime() : QDateTime();
   play_offset_nanosec_ = offset_nanosec;
   playing_start_position_ = -1;
