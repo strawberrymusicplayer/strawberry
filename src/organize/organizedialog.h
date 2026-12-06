@@ -77,7 +77,7 @@ class OrganizeDialog : public QDialog {
   void SetSourceRoots(const QStringList &source_roots);
 
   // These functions return true if any songs were actually added to the dialog.
-  // SetSongs returns immediately, SetUrls and SetFilenames load the songs in the background.
+  // SetSongs returns immediately, SetUrls and SetFilenames load the songs in the background, they return false when there are no files, otherwise true, and when none of the files could be loaded, the dialog is closed when it's shown, and a warning is shown.
   bool SetSongs(const SongList &songs);
   bool SetUrls(const QList<QUrl> &urls);
   bool SetFilenames(const QStringList &filenames);

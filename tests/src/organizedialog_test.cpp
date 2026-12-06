@@ -43,6 +43,8 @@
 #include <QStandardItemModel>
 #include <QStandardItem>
 #include <QWidget>
+#include <QApplication>
+#include <QMessageBox>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -288,6 +290,33 @@ TEST_F(OrganizeDialogLoadTest, SongsSetWhileLoadingReplaceLoadingFiles) {
 
   EXPECT_EQ(QStringList() << u"B 0.mp3"_s, PreviewFilenames());
   EXPECT_EQ(u"preview_page"_s, preview_stack_->currentWidget()->objectName());
+
+}
+
+// Regression test: the songs of the files are loaded after the dialog was shown, and SetFilenames() always returned true, so when none of the files could be loaded, an empty dialog was shown instead of a warning.
+TEST_F(OrganizeDialogLoadTest, DialogIsClosedWhenNoSongsAreLoaded) {
+
+  // A file which doesn't exist any more can't be read.
+  const QString filename = temp_dir_.filePath(u"missing.mp3"_s);
+
+  ASSERT_TRUE(dialog_->SetFilenames(QStringList() << filename));
+  dialog_->show();
+  WaitForLoading();
+
+  EXPECT_FALSE(dialog_->isVisible());
+  QMessageBox *messagebox = dialog_->findChild<QMessageBox*>();
+  ASSERT_TRUE(messagebox);
+  EXPECT_TRUE(messagebox->isVisible());
+  EXPECT_EQ(QMessageBox::Warning, messagebox->icon());
+  messagebox->close();
+
+}
+
+// Without files, SetUrls() and SetFilenames() return false right away, so the dialog is not shown.
+TEST_F(OrganizeDialogLoadTest, NoFilesReturnsFalse) {
+
+  EXPECT_FALSE(dialog_->SetUrls(QList<QUrl>() << QUrl(u"https://example.com/song.mp3"_s)));
+  EXPECT_FALSE(dialog_->SetFilenames(QStringList()));
 
 }
 

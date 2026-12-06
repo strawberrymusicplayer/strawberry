@@ -52,6 +52,7 @@
 #include <QToolButton>
 #include <QShowEvent>
 #include <QCloseEvent>
+#include <QMessageBox>
 #include <QSettings>
 
 #include "includes/shared_ptr.h"
@@ -417,6 +418,9 @@ bool OrganizeDialog::SetUrls(const QList<QUrl> &urls) {
 
 bool OrganizeDialog::SetFilenames(const QStringList &filenames) {
 
+  // Without files, it's known now that there are no songs, so the dialog is not shown.
+  if (filenames.isEmpty()) return SetSongs(SongList());
+
   const QFuture<SongList> future = QtConcurrent::run(&OrganizeDialog::LoadSongsBlocking, this, filenames);
   songs_futures_ << future;
   const quint64 songs_generation = ++songs_generation_;
@@ -426,7 +430,13 @@ bool OrganizeDialog::SetFilenames(const QStringList &filenames) {
     songs_futures_.removeIf([](const QFuture<SongList> &songs_future) { return songs_future.isFinished(); });
     // Other songs were set while loading these.
     if (songs_generation != songs_generation_) return;
-    SetSongs(watcher->result());
+    // The dialog is shown while the songs are loaded, so when none of the files could be loaded, it's closed, otherwise an empty dialog would be shown.
+    if (!SetSongs(watcher->result()) && isVisible()) {
+      reject();
+      QMessageBox *messagebox = new QMessageBox(QMessageBox::Warning, tr("Error"), devices_ ? tr("None of the selected songs were suitable for copying to a device") : tr("None of the selected songs were suitable for organizing"), QMessageBox::Ok, parentwindow_ ? parentwindow_ : this);
+      messagebox->setAttribute(Qt::WA_DeleteOnClose);
+      messagebox->open();
+    }
   });
   watcher->setFuture(future);
 
