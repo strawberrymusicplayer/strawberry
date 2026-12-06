@@ -59,6 +59,35 @@ TEST(TranscodeDialogTest, FileAddedOnce) {
 
 }
 
+// Regression test: importing a directory added the files which were already listed again, like when the directory was imported again, so they were transcoded again, to another output file.
+TEST(TranscodeDialogTest, ImportedFileAddedOnce) {
+
+  TranscodeDialog dialog(nullptr);
+  dialog.SetFilenames(QStringList() << u"/music/album/song.flac"_s);
+  dialog.SetImportFilenames(QStringList() << u"/music/album/song.flac"_s << u"/music/album/other.flac"_s, u"/music"_s);
+  EXPECT_EQ(QStringList() << u"/music/album/song.flac"_s << u"/music/album/other.flac"_s, ListedFilenames(dialog));
+
+  dialog.SetImportFilenames(QStringList() << u"/music/album/song.flac"_s << u"/music/album/other.flac"_s, u"/music"_s);
+  EXPECT_EQ(QStringList() << u"/music/album/song.flac"_s << u"/music/album/other.flac"_s, ListedFilenames(dialog));
+
+}
+
+// A file which is listed without an output directory gets the output directory when a directory with it is imported, so the directory structure is kept, a file which was imported keeps its output directory.
+TEST(TranscodeDialogTest, ImportedFileAlreadyListedGetsOutputDirectory) {
+
+  TranscodeDialog dialog(nullptr);
+  dialog.SetFilenames(QStringList() << u"/music/album/song.flac"_s);
+  dialog.SetImportFilenames(QStringList() << u"/music/album/song.flac"_s, u"/music"_s);
+  dialog.SetImportFilenames(QStringList() << u"/music/album/song.flac"_s, u"/music/album"_s);
+
+  const QTreeWidget *files = dialog.findChild<QTreeWidget*>();
+  ASSERT_TRUE(files);
+  ASSERT_EQ(1, files->topLevelItemCount());
+  EXPECT_EQ(u"music/album"_s, files->topLevelItem(0)->data(2, Qt::UserRole).toString());
+  EXPECT_EQ(u"music/album"_s, files->topLevelItem(0)->text(2));
+
+}
+
 TEST(TranscodeDialogTest, ReplaceExtension) {
 
   EXPECT_EQ(u"/music/song.mp3"_s, TranscodeDialog::ReplaceExtension(u"/music/song.flac"_s, u"mp3"_s));
