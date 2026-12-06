@@ -44,7 +44,7 @@ class DiscordRPC : public QObject {
 
   void Initialize();
   void Shutdown();
-  void UpdatePresence(const DiscordPresence &presence);
+  virtual void UpdatePresence(const DiscordPresence &presence);
   void ClearPresence();
 
   bool IsConnected() const { return state_ == State::Connected; }

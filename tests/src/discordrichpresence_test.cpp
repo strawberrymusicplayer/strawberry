@@ -32,6 +32,7 @@
 #include <QThread>
 #include <QTimer>
 #include <QUrl>
+#include <QScopeGuard>
 
 #include "includes/shared_ptr.h"
 #include "core/database.h"
@@ -53,6 +54,9 @@
 #include "tagger/taggerclient.h"
 #include "discord/discordrichpresence.h"
 #include "discord/discordrpc.h"
+#include "discord/discordpresence.h"
+#include "core/settings.h"
+#include "constants/notificationssettings.h"
 #include "mock_settingsprovider.h"
 
 using std::make_shared;
@@ -106,6 +110,14 @@ class TestEngine : public EngineBase {
   qint64 position_nanosec_ = 0;
 };
 
+// Not connected to Discord, the presences which are sent are kept.
+class TestDiscordRPC : public DiscordRPC {
+ public:
+  using DiscordRPC::DiscordRPC;
+  void UpdatePresence(const DiscordPresence &presence) override { presences << presence; }
+  QList<DiscordPresence> presences;
+};
+
 Song MakeSong(const QString &title, const QString &url) {
 
   Song song(Song::Source::LocalFile);
@@ -155,7 +167,8 @@ class DiscordRichPresenceTest : public ::testing::Test {
 
     // Discord is disabled in the settings, so it's not connected to Discord, the presence is not sent without a connection.
     rich_presence_ = std::make_unique<DiscordRichPresence>(player_, playlist_manager_);
-    rich_presence_->discord_rpc_ = new DiscordRPC(u"1"_s, &*rich_presence_);
+    discord_rpc_ = new TestDiscordRPC(u"1"_s, &*rich_presence_);
+    rich_presence_->discord_rpc_ = discord_rpc_;
 
   }
 
@@ -209,6 +222,7 @@ class DiscordRichPresenceTest : public ::testing::Test {
   SharedPtr<Player> player_;
   SharedPtr<TestEngine> engine_;
   std::unique_ptr<DiscordRichPresence> rich_presence_;
+  TestDiscordRPC *discord_rpc_ = nullptr;
 };
 
 // Regression test: when the metadata of the playing song changed, like when its tags were edited, the time elapsed was shown as 0:00 again.
@@ -361,5 +375,31 @@ TEST_F(DiscordRichPresenceTest, SongRepeatedAfterSeekingToBeginningTakesPosition
   CurrentSongChanged(MakeSong(u"Title"_s, u"file:///music/song.flac"_s));
 
   EXPECT_TRUE(ResyncPosition());
+
+}
+
+// Regression test: changing the status display type in the settings didn't change the presence shown until the next song, pause or seek.
+TEST_F(DiscordRichPresenceTest, StatusDisplayTypeChangedSendsPresence) {
+
+  CurrentSongChanged(MakeSong(u"Title"_s, u"file:///music/song.flac"_s));
+  Play(60);
+
+  // Discord is enabled, so the connection is kept, it's disabled again for the other tests, which would connect to Discord otherwise.
+  const auto disable_discord = qScopeGuard([]() { Settings().remove(QLatin1String(DiscordRPCSettings::kSettingsGroup)); });
+  Settings s;
+  s.beginGroup(DiscordRPCSettings::kSettingsGroup);
+  s.setValue(DiscordRPCSettings::kEnabled, true);
+  s.setValue(DiscordRPCSettings::kStatusDisplayType, static_cast<int>(DiscordRPCSettings::StatusDisplayType::Song));
+  s.endGroup();
+  discord_rpc_->presences.clear();
+  rich_presence_->ReloadSettings();
+
+  ASSERT_EQ(1, discord_rpc_->presences.count());
+  EXPECT_EQ(static_cast<int>(DiscordRPCSettings::StatusDisplayType::Song), discord_rpc_->presences.first().status_display_type);
+  EXPECT_NEAR(60, QDateTime::currentSecsSinceEpoch() - discord_rpc_->presences.first().start_timestamp, 1);
+
+  // Reloading the settings without changes doesn't send it again.
+  rich_presence_->ReloadSettings();
+  EXPECT_EQ(1, discord_rpc_->presences.count());
 
 }

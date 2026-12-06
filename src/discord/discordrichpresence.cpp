@@ -78,8 +78,11 @@ void DiscordRichPresence::ReloadSettings() {
   Settings s;
   s.beginGroup(DiscordRPCSettings::kSettingsGroup);
   const bool enabled = s.value(DiscordRPCSettings::kEnabled, DiscordRPCSettings::kDefaultEnabled).toBool();
-  status_display_type_ = s.value(DiscordRPCSettings::kStatusDisplayType, static_cast<int>(DiscordRPCSettings::kDefaultStatusDisplayType)).toInt();
+  const int status_display_type = s.value(DiscordRPCSettings::kStatusDisplayType, static_cast<int>(DiscordRPCSettings::kDefaultStatusDisplayType)).toInt();
   s.endGroup();
+
+  const bool status_display_type_changed = status_display_type != status_display_type_;
+  status_display_type_ = status_display_type;
 
   if (enabled && !discord_rpc_) {
     discord_rpc_ = new DiscordRPC(QString::fromLatin1(kDiscordApplicationId), this);
@@ -91,6 +94,11 @@ void DiscordRichPresence::ReloadSettings() {
     discord_rpc_->Shutdown();
     delete discord_rpc_;
     discord_rpc_ = nullptr;
+  }
+  else if (discord_rpc_ && status_display_type_changed && player_->engine()->state() == EngineBase::State::Playing) {
+    // The presence is sent again with the status display type, otherwise it's shown until the next song, pause or seek, the time elapsed is kept.
+    // When it's not playing, there is no presence, and a new connection sends the presence when it's ready.
+    SendPresenceUpdate();
   }
 
 }
