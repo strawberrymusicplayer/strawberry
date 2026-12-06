@@ -20,6 +20,7 @@
 #include <QByteArray>
 #include <QString>
 #include <QDateTime>
+#include <QTimer>
 
 #include "constants/timeconstants.h"
 #include "constants/notificationssettings.h"
@@ -38,18 +39,25 @@ namespace {
 constexpr char kDiscordApplicationId[] = "1352351827206733974";
 constexpr char kStrawberryIconResourceName[] = "embedded_cover";
 constexpr char kStrawberryIconDescription[] = "Strawberry Music Player";
+constexpr int kResyncPositionDelayMs = 1000;
 }  // namespace
 
 DiscordRichPresence::DiscordRichPresence(const SharedPtr<Player> player, const SharedPtr<PlaylistManager> playlist_manager, QObject *parent)
     : QObject(parent),
       player_(player),
       playlist_manager_(playlist_manager),
+      timer_resync_position_(new QTimer(this)),
+      seeked_to_beginning_(false),
       discord_rpc_(nullptr),
       status_display_type_(0) {
 
   QObject::connect(&*player_->engine(), &EngineBase::StateChanged, this, &DiscordRichPresence::EngineStateChanged);
   QObject::connect(&*playlist_manager_, &PlaylistManager::CurrentSongChanged, this, &DiscordRichPresence::CurrentSongChanged);
   QObject::connect(&*player_, &Player::Seeked, this, &DiscordRichPresence::Seeked);
+
+  timer_resync_position_->setSingleShot(true);
+  timer_resync_position_->setInterval(kResyncPositionDelayMs);
+  QObject::connect(timer_resync_position_, &QTimer::timeout, this, &DiscordRichPresence::ResyncPosition);
 
   ReloadSettings();
 
@@ -111,7 +119,21 @@ void DiscordRichPresence::EngineStateChanged(const EngineBase::State state) {
 void DiscordRichPresence::CurrentSongChanged(const Song &song) {
 
   // The song is also kept while disabled or not connected, so the presence can be sent when connected.
-  SetTimestamp(0LL);
+  // The same song is also changed when its metadata changed, like when its tags were edited, then the time elapsed is kept.
+  // A radio stream is a new song when its title changed, the engine's position is the position in the whole stream, not in the song.
+  const bool same_song = song.url() == activity_.url && song.beginning_nanosec() == activity_.beginning_nanosec && (!song.is_radio() || song.PrettyTitle() == activity_.title);
+  if (!same_song) {
+    timer_resync_position_->stop();
+    SetTimestamp(0LL);
+  }
+  else if (!song.is_radio() && !seeked_to_beginning_) {
+    // It's also the same song when it was restarted or repeated, the engine doesn't play it from the beginning yet, so the position is taken from the engine when it does.
+    // Not when it was seeked to the beginning, the position is the position seeked to, the engine can seek a while later.
+    timer_resync_position_->start();
+  }
+  seeked_to_beginning_ = false;
+  activity_.url = song.url();
+  activity_.beginning_nanosec = song.beginning_nanosec();
   activity_.length_secs = song.length_nanosec() / kNsecPerSec;
   activity_.title = song.PrettyTitle();
   activity_.artist = song.artist();
@@ -169,6 +191,15 @@ void DiscordRichPresence::SetTimestamp(const qint64 seconds) {
 
 void DiscordRichPresence::Seeked(const qint64 seek_microseconds) {
 
+  // The engine can seek a while later, so the position is not taken from the engine, it can still have the position before seeking.
+  timer_resync_position_->stop();
+
+  // The song is changed right after seeking to the beginning, when the song is not changed, like when it's not in the playlist any more, a song changed later is not taken as changed by seeking.
+  seeked_to_beginning_ = seek_microseconds == 0;
+  if (seeked_to_beginning_) {
+    QMetaObject::invokeMethod(this, [this]() { seeked_to_beginning_ = false; }, Qt::QueuedConnection);
+  }
+
   if (!discord_rpc_) return;
 
   SetTimestamp(seek_microseconds / 1000000LL);
@@ -176,6 +207,16 @@ void DiscordRichPresence::Seeked(const qint64 seek_microseconds) {
   // When seeking while paused, the presence is sent with the position when playback is resumed, sending it now would show the song as playing.
   if (player_->engine()->state() != EngineBase::State::Playing) return;
 
+  SendPresenceUpdate();
+
+}
+
+void DiscordRichPresence::ResyncPosition() {
+
+  // The position is also taken from the engine when playback continues, see EngineStateChanged().
+  if (!discord_rpc_ || player_->engine()->state() != EngineBase::State::Playing) return;
+
+  SetTimestamp(player_->engine()->position_nanosec() / kNsecPerSec);
   SendPresenceUpdate();
 
 }
