@@ -28,7 +28,15 @@
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QComboBox>
+#include <QPushButton>
+#include <QDialogButtonBox>
+#include <QScopeGuard>
 
+#include "core/song.h"
+#include "core/settings.h"
+#include "constants/transcodersettings.h"
+#include "transcoder/transcoder.h"
 #include "transcoder/transcodedialog.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -44,6 +52,14 @@ QStringList ListedFilenames(const TranscodeDialog &dialog) {
     filenames << files->topLevelItem(i)->data(0, Qt::UserRole).toString();
   }
   return filenames;
+
+}
+
+Song::FileType CurrentFiletype(const TranscodeDialog &dialog) {
+
+  const QComboBox *format = dialog.findChild<QComboBox*>(u"format"_s);
+  if (!format) return Song::FileType::Unknown;
+  return format->currentData().value<TranscoderPreset>().filetype_;
 
 }
 
@@ -133,5 +149,61 @@ TEST(TranscodeDialogTest, ReplaceExtensionKeepsHiddenFileName) {
   EXPECT_EQ(u"/music/.song.mp3"_s, TranscodeDialog::ReplaceExtension(u"/music/.song"_s, u"mp3"_s));
   EXPECT_EQ(u".song.mp3"_s, TranscodeDialog::ReplaceExtension(u".song"_s, u"mp3"_s));
   EXPECT_EQ(u"/music/.song.mp3"_s, TranscodeDialog::ReplaceExtension(u"/music/.song.flac"_s, u"mp3"_s));
+
+}
+
+// Regression test: the codec of the last output format was saved, and FLAC has the same codec as Ogg FLAC, so FLAC was selected the next time when Ogg FLAC was used.
+TEST(TranscodeDialogTest, LastOutputFormatIsRestored) {
+
+  const auto remove_settings = qScopeGuard([]() {
+    Settings s;
+    s.remove(QLatin1String(TranscoderSettings::kSettingsGroup));
+  });
+
+  for (const Song::FileType filetype : {Song::FileType::OggFlac, Song::FileType::FLAC}) {
+    {
+      TranscodeDialog dialog(nullptr);
+      QComboBox *format = dialog.findChild<QComboBox*>(u"format"_s);
+      ASSERT_TRUE(format);
+      int filetype_index = -1;
+      for (int i = 0; i < format->count(); ++i) {
+        if (format->itemData(i).value<TranscoderPreset>().filetype_ == filetype) filetype_index = i;
+      }
+      ASSERT_NE(-1, filetype_index);
+      format->setCurrentIndex(filetype_index);
+      // No files are listed, so nothing is transcoded.
+      QDialogButtonBox *button_box = dialog.findChild<QDialogButtonBox*>();
+      ASSERT_TRUE(button_box);
+      QPushButton *start_button = nullptr;
+      const QList<QAbstractButton*> buttons = button_box->buttons();
+      for (QAbstractButton *button : buttons) {
+        if (button_box->buttonRole(button) == QDialogButtonBox::ActionRole) start_button = qobject_cast<QPushButton*>(button);
+      }
+      ASSERT_TRUE(start_button);
+      start_button->click();
+    }
+    TranscodeDialog dialog(nullptr);
+    EXPECT_EQ(filetype, CurrentFiletype(dialog));
+  }
+
+}
+
+// The codec saved by older versions is still used.
+TEST(TranscodeDialogTest, LastOutputFormatFromCodecIsRestored) {
+
+  const auto remove_settings = qScopeGuard([]() {
+    Settings s;
+    s.remove(QLatin1String(TranscoderSettings::kSettingsGroup));
+  });
+
+  {
+    Settings s;
+    s.beginGroup(TranscoderSettings::kSettingsGroup);
+    s.setValue(u"last_output_format"_s, u"audio/x-opus"_s);
+    s.endGroup();
+  }
+
+  TranscodeDialog dialog(nullptr);
+  EXPECT_EQ(Song::FileType::OggOpus, CurrentFiletype(dialog));
 
 }

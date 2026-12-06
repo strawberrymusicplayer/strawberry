@@ -60,6 +60,7 @@
 #include <QMessageBox>
 
 #include "core/iconloader.h"
+#include "core/song.h"
 #include "core/settings.h"
 #include "constants/filefilterconstants.h"
 #include "constants/transcodersettings.h"
@@ -78,6 +79,7 @@ constexpr int kMaxDestinationItems = 10;
 constexpr char kLastAddDir[] = "last_add_dir";
 constexpr char kLastImportDir[] = "last_import_dir";
 constexpr char kLastOutputFormat[] = "last_output_format";
+constexpr char kLastOutputFiletype[] = "last_output_filetype";
 constexpr char kGeometry[] = "geometry";
 }  // namespace
 
@@ -123,14 +125,21 @@ TranscodeDialog::TranscodeDialog(QMainWindow *mainwindow, QWidget *parent)
   s.beginGroup(TranscoderSettings::kSettingsGroup);
   last_add_dir_ = s.value(kLastAddDir, QDir::homePath()).toString();
   last_import_dir_ = s.value(kLastImportDir, QDir::homePath()).toString();
-  QString last_output_format = s.value(kLastOutputFormat, QLatin1String(TranscoderSettings::kDefaultLastOutputFormat)).toString();
+  // The file type of the last output format is used, since formats like FLAC and Ogg FLAC have the same codec, the codec was saved before.
+  const Song::FileType last_output_filetype = static_cast<Song::FileType>(s.value(kLastOutputFiletype, static_cast<int>(Song::FileType::Unknown)).toInt());
+  const QString last_output_format = s.value(kLastOutputFormat, QLatin1String(TranscoderSettings::kDefaultLastOutputFormat)).toString();
   s.endGroup();
 
+  int last_output_format_index = -1;
   for (int i = 0; i < ui_->format->count(); ++i) {
-    if (last_output_format == ui_->format->itemData(i).value<TranscoderPreset>().codec_mimetype_) {
-      ui_->format->setCurrentIndex(i);
+    const TranscoderPreset preset = ui_->format->itemData(i).value<TranscoderPreset>();
+    if (last_output_filetype != Song::FileType::Unknown ? preset.filetype_ == last_output_filetype : preset.codec_mimetype_ == last_output_format) {
+      last_output_format_index = i;
       break;
     }
+  }
+  if (last_output_format_index != -1) {
+    ui_->format->setCurrentIndex(last_output_format_index);
   }
 
   // Add a start button
@@ -282,7 +291,8 @@ void TranscodeDialog::Start() {
   // Save the last output format
   Settings s;
   s.beginGroup(TranscoderSettings::kSettingsGroup);
-  s.setValue(kLastOutputFormat, preset.codec_mimetype_);
+  s.setValue(kLastOutputFiletype, static_cast<int>(preset.filetype_));
+  s.remove(kLastOutputFormat);
   s.endGroup();
 
 }
