@@ -66,3 +66,9 @@ void GlobalShortcutsBackend::Unregister() {
   active_ = false;
 
 }
+
+void GlobalShortcutsBackend::MarkShortcutsChanged(const QStringList &ids) {
+
+  Q_UNUSED(ids)
+
+}

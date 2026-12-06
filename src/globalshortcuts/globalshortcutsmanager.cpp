@@ -27,6 +27,7 @@
 #include <QApplication>
 #include <QWidget>
 #include <QString>
+#include <QStringList>
 #include <QAction>
 #include <QShortcut>
 #include <QKeySequence>
@@ -86,6 +87,9 @@ GlobalShortcutsManager::GlobalShortcutsManager(QWidget *parent) : QWidget(parent
   AddShortcut(s, u"love"_s, tr("Love"), std::bind(&GlobalShortcutsManager::Love, this));
 
   s.endGroup();
+
+  // The shortcuts changed in the settings which KGlobalAccel didn't set before the restart are also taken as changed.
+  changed_shortcut_ids_ = KGlobalAccelChangedShortcutIds();
 
   // Create backends - these do the actual shortcut registration
 
@@ -170,6 +174,70 @@ GlobalShortcutsManager::Shortcut GlobalShortcutsManager::AddShortcut(Settings &s
 
 }
 
+namespace {
+
+// KGlobalAccel takes Backtab as Shift+Tab.
+QKeyCombination KGlobalAccelKey(const QKeyCombination key_combination) {
+
+  if (key_combination.key() == Qt::Key_Backtab) {
+    return QKeyCombination(key_combination.keyboardModifiers() | Qt::ShiftModifier, Qt::Key_Tab);
+  }
+
+  return key_combination;
+
+}
+
+}  // namespace
+
+bool GlobalShortcutsManager::KeySequencesEqual(const QKeySequence &key_sequence1, const QKeySequence &key_sequence2) {
+
+  if (key_sequence1.count() != key_sequence2.count()) return false;
+
+  for (int i = 0; i < key_sequence1.count(); ++i) {
+    if (KGlobalAccelKey(key_sequence1[static_cast<uint>(i)]) != KGlobalAccelKey(key_sequence2[static_cast<uint>(i)])) return false;
+  }
+
+  return true;
+
+}
+
+bool GlobalShortcutsManager::KeySequencesConflict(const QKeySequence &key_sequence1, const QKeySequence &key_sequence2) {
+
+  const QKeySequence &shorter = key_sequence1.count() <= key_sequence2.count() ? key_sequence1 : key_sequence2;
+  const QKeySequence &longer = key_sequence1.count() <= key_sequence2.count() ? key_sequence2 : key_sequence1;
+  if (shorter.isEmpty()) return false;
+
+  for (int start = 0; start + shorter.count() <= longer.count(); ++start) {
+    bool match = true;
+    for (int i = 0; i < shorter.count(); ++i) {
+      if (KGlobalAccelKey(shorter[static_cast<uint>(i)]) != KGlobalAccelKey(longer[static_cast<uint>(start + i)])) {
+        match = false;
+        break;
+      }
+    }
+    if (match) return true;
+  }
+
+  return false;
+
+}
+
+bool GlobalShortcutsManager::FirstKeysConflict(const QKeySequence &key_sequence1, const QKeySequence &key_sequence2) {
+
+  if (key_sequence1.isEmpty() || key_sequence2.isEmpty()) return false;
+
+  // Qt also tries Shift+Tab for Shift+Backtab when no shortcut has it, so a shortcut with Shift+Backtab takes the key from a shortcut with Shift+Tab, Backtab without Shift is not tried as Shift+Tab.
+  const auto qt_key = [](const QKeyCombination key_combination) {
+    if (key_combination.key() == Qt::Key_Backtab && key_combination.keyboardModifiers().testFlag(Qt::ShiftModifier)) {
+      return QKeyCombination(key_combination.keyboardModifiers(), Qt::Key_Tab);
+    }
+    return key_combination;
+  };
+
+  return qt_key(key_sequence1[0]) == qt_key(key_sequence2[0]);
+
+}
+
 QKeySequence GlobalShortcutsManager::NormalizeKeySequence(const QKeySequence &key_sequence) {
 
   QList<QKeyCombination> key_combinations;
@@ -233,16 +301,78 @@ bool GlobalShortcutsManager::IsX11Available() {
 
 bool GlobalShortcutsManager::Register() {
 
+  bool registered = false;
+  bool kglobalaccel_registered = false;
   for (GlobalShortcutsBackend *backend : std::as_const(backends_)) {
     if (backend->IsAvailable() && backends_enabled_.contains(backend->type())) {
+      // The other backends don't release a key from another shortcut, see RemoveKeysOfChangedShortcuts().
+      if (backend->type() != GlobalShortcutsBackend::Type::KGlobalAccel) {
+        RemoveKeysOfChangedShortcuts();
+      }
       // Use the first backend that registers successfully; fall back to the next one if it fails.
-      if (backend->Register()) return true;
+      if (backend->Register()) {
+        registered = true;
+        kglobalaccel_registered = backend->type() == GlobalShortcutsBackend::Type::KGlobalAccel;
+        break;
+      }
     }
   }
 
-  qLog(Warning) << "No global shortcuts enabled.";
+  // Without KGlobalAccel, also when no backend registered the shortcuts, the application shortcuts don't have the same key either.
+  if (!kglobalaccel_registered) {
+    RemoveKeysOfChangedShortcuts();
+    changed_shortcut_ids_.clear();
+  }
+  else {
+    // The shortcuts changed in the settings which KGlobalAccel didn't set yet, like when another shortcut still has the key, are still taken as changed, otherwise both shortcuts would have the key when KGlobalAccel is not used the next time.
+    changed_shortcut_ids_ = KGlobalAccelChangedShortcutIds();
+  }
 
-  return false;
+  if (!registered) {
+    qLog(Warning) << "No global shortcuts enabled.";
+  }
+
+  return registered;
+
+}
+
+QSet<QString> GlobalShortcutsManager::KGlobalAccelChangedShortcutIds() const {
+
+  // The KGlobalAccel backend saves the IDs of the shortcuts changed in the settings until they're set in KGlobalAccel.
+  Settings s;
+  s.beginGroup(GlobalShortcutsSettings::kSettingsGroup);
+  const QStringList ids = s.value(GlobalShortcutsSettings::kKGlobalAccelChanged).toStringList();
+  s.endGroup();
+
+  QSet<QString> changed_shortcut_ids;
+  for (const QString &id : ids) {
+    if (shortcuts_.contains(id)) changed_shortcut_ids.insert(id);
+  }
+
+  return changed_shortcut_ids;
+
+}
+
+void GlobalShortcutsManager::RemoveKeysOfChangedShortcuts() {
+
+  // With KGlobalAccel, a shortcut not changed in the settings keeps its key when a shortcut changed there gets it, KGlobalAccel releases only that key from it, so its other keys in the KDE settings are kept.
+  // When KGlobalAccel is not used after all, like when it stopped while the settings were saved, the key is removed from the shortcut not changed, like the settings do without KGlobalAccel, otherwise both shortcuts would have it.
+  if (changed_shortcut_ids_.isEmpty()) return;
+
+  Settings s;
+  s.beginGroup(GlobalShortcutsSettings::kSettingsGroup);
+  for (const QString &changed_id : std::as_const(changed_shortcut_ids_)) {
+    const QKeySequence key_sequence = shortcuts_.value(changed_id).action ? shortcuts_.value(changed_id).action->shortcut() : QKeySequence();
+    if (key_sequence.isEmpty()) continue;
+    for (const Shortcut &shortcut : std::as_const(shortcuts_)) {
+      if (changed_shortcut_ids_.contains(shortcut.id) || !shortcut.action || !FirstKeysConflict(shortcut.action->shortcut(), key_sequence)) continue;
+      qLog(Info) << "Removing key" << shortcut.action->shortcut() << "from shortcut" << shortcut.id << ", it was set for shortcut" << changed_id;
+      shortcut.action->setShortcut(QKeySequence());
+      shortcut.shortcut->setKeys(QList<QKeySequence>());
+      s.setValue(shortcut.id, QString());
+    }
+  }
+  s.endGroup();
 
 }
 
@@ -252,6 +382,18 @@ void GlobalShortcutsManager::Unregister() {
     if (backend->is_active()) {
       backend->Unregister();
     }
+  }
+
+}
+
+void GlobalShortcutsManager::MarkShortcutsChanged(const QStringList &ids) {
+
+  for (const QString &id : ids) {
+    changed_shortcut_ids_.insert(id);
+  }
+
+  for (GlobalShortcutsBackend *backend : std::as_const(backends_)) {
+    backend->MarkShortcutsChanged(ids);
   }
 
 }
