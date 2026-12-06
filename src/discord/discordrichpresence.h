@@ -24,6 +24,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QUrl>
 
 #include "includes/shared_ptr.h"
 #include "core/player.h"
@@ -33,10 +34,14 @@ class Song;
 class Player;
 class PlaylistManager;
 
+class QTimer;
+
 class DiscordRPC;
 
 class DiscordRichPresence : public QObject {
   Q_OBJECT
+
+  friend class DiscordRichPresenceTest;
 
  public:
   explicit DiscordRichPresence(const SharedPtr<Player> player,
@@ -52,6 +57,7 @@ class DiscordRichPresence : public QObject {
   void EngineStateChanged(const EngineBase::State state);
   void CurrentSongChanged(const Song &song);
   void Seeked(const qint64 seek_microseconds);
+  void ResyncPosition();
 
  private:
   void SendPresenceUpdate();
@@ -62,7 +68,9 @@ class DiscordRichPresence : public QObject {
 
   class Activity {
    public:
-    explicit Activity() : start_timestamp(0), length_secs(0), seek_secs(0) {}
+    explicit Activity() : beginning_nanosec(0), start_timestamp(0), length_secs(0), seek_secs(0) {}
+    QUrl url;
+    qint64 beginning_nanosec;
     QString title;
     QString artist;
     QString album;
@@ -71,6 +79,9 @@ class DiscordRichPresence : public QObject {
     qint64 seek_secs;
   };
   Activity activity_;
+  QTimer *timer_resync_position_;
+  // Seeking to the beginning also changes the song right after it was seeked, that change is not taken as the song restarted.
+  bool seeked_to_beginning_;
   DiscordRPC *discord_rpc_;
   int status_display_type_;
 };
