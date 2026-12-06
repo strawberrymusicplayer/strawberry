@@ -215,7 +215,7 @@ void OrganizeDialog::closeEvent(QCloseEvent *e) {
 
   Q_UNUSED(e)
 
-  if (!devices_) SaveGeometry();
+  SaveGeometry();
 
 }
 
@@ -278,6 +278,8 @@ void OrganizeDialog::LoadGeometry() {
 }
 
 void OrganizeDialog::SaveGeometry() {
+
+  if (devices_) return;
 
   if (parentwindow_) {
     Settings s;

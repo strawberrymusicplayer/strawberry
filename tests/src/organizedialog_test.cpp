@@ -42,10 +42,12 @@
 #include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QStandardItem>
+#include <QWidget>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
 #include "core/taskmanager.h"
+#include "core/settings.h"
 #include "core/musicstorage.h"
 #include "core/filesystemmusicstorage.h"
 #include "tagger/taggerclient.h"
@@ -286,6 +288,31 @@ TEST_F(OrganizeDialogLoadTest, SongsSetWhileLoadingReplaceLoadingFiles) {
 
   EXPECT_EQ(QStringList() << u"B 0.mp3"_s, PreviewFilenames());
   EXPECT_EQ(u"preview_page"_s, preview_stack_->currentWidget()->objectName());
+
+}
+
+// Regression test: the copy to device dialog saved its size when OK or Cancel was clicked, only closing it didn't, so the dialog for organizing the collection got the size of the dialog for devices.
+TEST(OrganizeDialogTest, DeviceDialogDoesNotSaveGeometry) {
+
+  Settings().remove(u"OrganizeDialog/geometry"_s);
+
+  QWidget parentwindow;
+  QStandardItemModel destination_model;
+  SharedPtr<TaggerClient> tagger_client = make_shared<TaggerClient>();
+  OrganizeDialog dialog(make_shared<TaskManager>(), tagger_client, nullptr, &parentwindow);
+  dialog.SetDestinationModel(&destination_model, true);
+
+  dialog.reject();
+  EXPECT_FALSE(Settings().contains(u"OrganizeDialog/geometry"_s));
+
+  dialog.close();
+  EXPECT_FALSE(Settings().contains(u"OrganizeDialog/geometry"_s));
+
+  // The dialog for organizing the collection still saves it.
+  OrganizeDialog collection_dialog(make_shared<TaskManager>(), tagger_client, nullptr, &parentwindow);
+  collection_dialog.SetDestinationModel(&destination_model, false);
+  collection_dialog.reject();
+  EXPECT_TRUE(Settings().contains(u"OrganizeDialog/geometry"_s));
 
 }
 
