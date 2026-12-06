@@ -36,6 +36,8 @@ constexpr char kDownloadAlbumCovers[] = "download_albumcovers";
 constexpr char kLastUpdate[] = "last_update";
 constexpr char kLastFullSync[] = "last_full_sync";
 constexpr char kRejectedSongIds[] = "rejected_song_ids";
+// The server the songs were received from, the machine identifier, or the URL of a server added manually.
+constexpr char kSongsServer[] = "songs_server";
 
 constexpr bool kDefaultEnabled = false;
 constexpr bool kDefaultVerifyCertificate = true;
