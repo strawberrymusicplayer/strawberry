@@ -179,6 +179,7 @@ void PlexService::ReloadSettings() {
   Settings s;
   s.beginGroup(PlexSettings::kSettingsGroup);
 
+  const QUrl previous_server_url = server_url_;
   server_url_ = s.value(PlexSettings::kServerUrl).toUrl();
   const QString server_machine_identifier = s.value(PlexSettings::kServerMachineIdentifier).toString();
   const QByteArray token = s.value(PlexSettings::kToken).toByteArray();
@@ -200,6 +201,14 @@ void PlexService::ReloadSettings() {
   }
 
   s.endGroup();
+
+  // The URL of the connection to the server was entered manually, which removes the machine identifier, then it's the same server, so the songs are now taken as the songs of the server added manually.
+  const QString server_id = ServerId(server_machine_identifier, server_url_);
+  if (server_machine_identifier.isEmpty() && !server_machine_identifier_.isEmpty() && !server_id.isEmpty() && ServerId(QString(), previous_server_url) == server_id) {
+    MoveSongsToServer(server_machine_identifier_, server_id);
+  }
+
+  CheckServerOfSongs(server_id);
 
   // A different server was selected in the settings page, which only saves the server and leaves the URL empty, so select a reachable connection for it.
   const bool server_changed = server_machine_identifier != server_machine_identifier_;
@@ -619,6 +628,17 @@ void PlexService::BeginConnectionSelection(const Server &server) {
   connection_test_candidates_ = server.connections;
   connection_test_index_ = -1;
 
+  // The URL of a server added manually is tried first, so it's known whether it's the same server, see HandleConnectionTestReply().
+  const QString manual_server_id = server_machine_identifier_.isEmpty() ? ServerId(QString(), server_url_) : QString();
+  if (!manual_server_id.isEmpty()) {
+    for (qsizetype i = 0; i < connection_test_candidates_.count(); ++i) {
+      if (ServerId(QString(), connection_test_candidates_.at(i).uri) == manual_server_id) {
+        connection_test_candidates_.move(i, 0);
+        break;
+      }
+    }
+  }
+
   qLog(Debug) << "Plex: Selecting a reachable connection for server" << server.name << "from" << connection_test_candidates_.count() << "candidate(s):";
   for (const Connection &connection : std::as_const(connection_test_candidates_)) {
     qLog(Debug) << "Plex:  -" << connection.uri.toString()
@@ -687,12 +707,13 @@ void PlexService::HandleConnectionTestReply(QNetworkReply *reply, const QUrl &ca
   reply->deleteLater();
 
   bool reachable = false;
+  QString returned_machine_identifier;
 
   if (reply->error() == QNetworkReply::NoError && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200) {
     const QJsonDocument json_doc = QJsonDocument::fromJson(reply->readAll());
     const QJsonObject json_object = json_doc.object();
     const QJsonObject media_container = json_object["MediaContainer"_L1].toObject();
-    const QString returned_machine_identifier = media_container["machineIdentifier"_L1].toString();
+    returned_machine_identifier = media_container["machineIdentifier"_L1].toString();
     if (!connection_test_server_.machine_identifier.isEmpty() && !returned_machine_identifier.isEmpty() && returned_machine_identifier != connection_test_server_.machine_identifier) {
       qLog(Warning) << "Plex: Connection" << candidate_uri.toString() << "responded, but machineIdentifier" << returned_machine_identifier << "does not match expected" << connection_test_server_.machine_identifier << "- skipping.";
     }
@@ -712,6 +733,15 @@ void PlexService::HandleConnectionTestReply(QNetworkReply *reply, const QUrl &ca
 
   qLog(Debug) << "Plex: Selected reachable connection" << candidate_uri.toString() << "for server" << connection_test_server_.name;
 
+  // A server added manually can be found with its URL, then it's the same server, which now has a machine identifier.
+  // It's only the same server when its URL returned the machine identifier, another server can have the same URL, like a private address in another network, the URL is tried first, see BeginConnectionSelection().
+  const QString previous_server_id = ServerId(server_machine_identifier_, server_url_);
+  const bool same_server_as_manual_url = server_machine_identifier_.isEmpty() &&
+                                         !previous_server_id.isEmpty() &&
+                                         ServerId(QString(), candidate_uri) == previous_server_id &&
+                                         !connection_test_server_.machine_identifier.isEmpty() &&
+                                         returned_machine_identifier == connection_test_server_.machine_identifier;
+
   server_url_ = candidate_uri;
   server_token_ = connection_test_server_.owned ? QString() : connection_test_server_.access_token;
 
@@ -728,6 +758,14 @@ void PlexService::HandleConnectionTestReply(QNetworkReply *reply, const QUrl &ca
 
   connection_test_candidates_.clear();
   connection_test_index_ = -1;
+
+  // The songs of the server added manually are kept, they're from the same server, so they're now taken as the songs of the server with the machine identifier.
+  const QString server_id = ServerId(server_machine_identifier_, server_url_);
+  if (same_server_as_manual_url && server_id != previous_server_id) {
+    MoveSongsToServer(previous_server_id, server_id);
+  }
+
+  CheckServerOfSongs(server_id);
 
 }
 
@@ -842,6 +880,9 @@ void PlexService::GetSongs() {
 
   ResetSongsRequest();
 
+  // The songs of another server are deleted first, the sync state is also only valid for that server.
+  CheckServerOfSongs(ServerId(server_machine_identifier_, server_url_));
+
   const bool full_sync = last_update_ <= 0 || QDateTime::currentSecsSinceEpoch() - last_full_sync_ >= kFullSyncIntervalSecs;
 
   SongMap existing_songs;
@@ -852,6 +893,7 @@ void PlexService::GetSongs() {
     }
   }
 
+  songs_request_server_ = ServerId(server_machine_identifier_, server_url_);
   songs_request_.reset(new PlexRequest(this, network_, url_handler_, existing_songs, rejected_song_ids_, full_sync ? 0 : last_update_), [](PlexRequest *request) { request->deleteLater(); });
   QObject::connect(&*songs_request_, &PlexRequest::Results, this, &PlexService::SongsResultsReceived);
   QObject::connect(&*songs_request_, &PlexRequest::UpdateStatus, this, &PlexService::SongsUpdateStatus);
@@ -874,7 +916,73 @@ void PlexService::DeleteSongs() {
   s.remove(PlexSettings::kLastUpdate);
   s.remove(PlexSettings::kLastFullSync);
   s.remove(PlexSettings::kRejectedSongIds);
+  s.remove(PlexSettings::kSongsServer);
   s.endGroup();
+
+}
+
+void PlexService::CheckServerOfSongs(const QString &server_id) {
+
+  // The songs belong to the server they were received from, the paths of the songs and the sync state are only valid for that server, so they're deleted when another server is used.
+  // This is checked when the server is changed in the settings, when a server is selected automatically, like when the server was cleared in the settings, and before the songs are requested.
+
+  // A request in progress for another server is stopped, also when the server of the songs is not known, otherwise its results would be saved for this server.
+  if (songs_request_ && songs_request_server_ != server_id) {
+    qLog(Info) << "Plex: The server changed, stopping the songs request for the previous server.";
+    ResetSongsRequest();
+    Q_EMIT SongsResults(SongMap(), tr("The Plex server changed."));
+  }
+
+  // Without a server, the songs are kept, the same server can be selected again.
+  if (server_id.isEmpty()) return;
+
+  Settings s;
+  s.beginGroup(PlexSettings::kSettingsGroup);
+  const QString songs_server_id = s.value(PlexSettings::kSongsServer).toString();
+  s.endGroup();
+  if (songs_server_id.isEmpty()) {
+    // Older versions didn't save the server of the songs, they are replaced by a full sync, since the server can have been changed.
+    if (last_full_sync_ > 0) {
+      last_full_sync_ = 0;
+      s.beginGroup(PlexSettings::kSettingsGroup);
+      s.remove(PlexSettings::kLastFullSync);
+      s.endGroup();
+    }
+  }
+  else if (songs_server_id != server_id) {
+    qLog(Info) << "Plex: The server changed, deleting the songs of the previous server.";
+    DeleteSongs();
+  }
+
+}
+
+void PlexService::MoveSongsToServer(const QString &previous_server_id, const QString &server_id) {
+
+  Settings s;
+  s.beginGroup(PlexSettings::kSettingsGroup);
+  if (s.value(PlexSettings::kSongsServer).toString() == previous_server_id) {
+    qLog(Info) << "Plex: Server" << previous_server_id << "is now" << server_id << ", keeping the songs.";
+    s.setValue(PlexSettings::kSongsServer, server_id);
+  }
+  s.endGroup();
+
+  if (songs_request_ && songs_request_server_ == previous_server_id) {
+    songs_request_server_ = server_id;
+  }
+
+}
+
+QString PlexService::ServerId(const QString &server_machine_identifier, const QUrl &server_url) {
+
+  if (!server_machine_identifier.isEmpty()) return server_machine_identifier;
+  if (server_url.isEmpty()) return QString();
+
+  // The query is replaced in the requests, so it's not part of the server, and like the user info, it can have credentials, like the access token, which are not saved with the server.
+  // StripTrailingSlash keeps the path when it's only a slash.
+  QUrl url = server_url.adjusted(QUrl::RemoveQuery | QUrl::RemoveFragment | QUrl::RemoveUserInfo | QUrl::StripTrailingSlash | QUrl::NormalizePathSegments);
+  if (url.path() == u'/') url.setPath(QString());
+
+  return url.toString();
 
 }
 
@@ -894,6 +1002,14 @@ void PlexService::SongsResultsReceived(const SongMap &songs, const QString &erro
     }
     rejected_song_ids_ = songs_request_->rejected_song_ids();
     s.setValue(PlexSettings::kRejectedSongIds, rejected_song_ids_);
+    s.endGroup();
+  }
+
+  // The songs saved are from this server, results with an error are also saved.
+  if (songs_request_ && (error.isEmpty() || !songs.isEmpty()) && !songs_request_server_.isEmpty()) {
+    Settings s;
+    s.beginGroup(PlexSettings::kSettingsGroup);
+    s.setValue(PlexSettings::kSongsServer, songs_request_server_);
     s.endGroup();
   }
 

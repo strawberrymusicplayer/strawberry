@@ -114,6 +114,15 @@ class PlexService : public StreamingService {
   void DeleteSongs();
   void ResetSongsRequest() override;
 
+ private:
+  void CheckServerOfSongs(const QString &server_id);
+  // Takes the songs of the server, and a songs request for it, as the songs of the same server with another server ID.
+  void MoveSongsToServer(const QString &previous_server_id, const QString &server_id);
+
+ public:
+  // Returns the machine identifier of the server, or the URL of a server added manually, which doesn't have one.
+  static QString ServerId(const QString &server_machine_identifier, const QUrl &server_url);
+
  Q_SIGNALS:
   void ServersFound(const PlexService::ServerList &servers);
 
@@ -159,6 +168,8 @@ class PlexService : public StreamingService {
   qint64 last_update_;
   qint64 last_full_sync_;
   QStringList rejected_song_ids_;
+  // The server of the songs request, see ServerId().
+  QString songs_request_server_;
 
   QTimer timer_pin_poll_;
   qint64 pin_id_;
