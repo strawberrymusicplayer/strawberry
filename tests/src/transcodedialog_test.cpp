@@ -25,6 +25,9 @@
 #include <QStringList>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
 
 #include "transcoder/transcodedialog.h"
 
@@ -85,6 +88,24 @@ TEST(TranscodeDialogTest, ImportedFileAlreadyListedGetsOutputDirectory) {
   ASSERT_EQ(1, files->topLevelItemCount());
   EXPECT_EQ(u"music/album"_s, files->topLevelItem(0)->data(2, Qt::UserRole).toString());
   EXPECT_EQ(u"music/album"_s, files->topLevelItem(0)->text(2));
+
+}
+
+// Regression test: importing a directory also added the playlists, like CUE sheets, which can't be transcoded, so each of them was reported as failed.
+TEST(TranscodeDialogTest, ImportAddsOnlyAudioFiles) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  ASSERT_TRUE(QDir(temp_dir.path()).mkdir(u"album"_s));
+  const QStringList filenames = QStringList() << u"song.flac"_s << u"album/song.mp3"_s << u"album/album.cue"_s << u"list.m3u"_s << u"list.pls"_s << u"list.xspf"_s << u"list.asx"_s;
+  for (const QString &filename : filenames) {
+    QFile file(temp_dir.filePath(filename));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+
+  QStringList imported_filenames = TranscodeDialog::AudioFilesInDirectory(temp_dir.path());
+  imported_filenames.sort();
+  EXPECT_EQ(QStringList() << temp_dir.filePath(u"album/song.mp3"_s) << temp_dir.filePath(u"song.flac"_s), imported_filenames);
 
 }
 

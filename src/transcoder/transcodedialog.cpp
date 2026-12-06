@@ -366,7 +366,7 @@ void TranscodeDialog::Add() {
 
   QStringList filenames = QFileDialog::getOpenFileNames(
       this, tr("Add files to transcode"), last_add_dir_,
-      QStringLiteral("%1 (%2);;%3").arg(tr("Music"), QLatin1String(kFileFilter), tr(kAllFilesFilterSpec)));
+      QStringLiteral("%1 (%2);;%3").arg(tr("Music"), QLatin1String(kAudioFileFilter), tr(kAllFilesFilterSpec)));
 
   if (filenames.isEmpty()) return;
 
@@ -386,22 +386,28 @@ void TranscodeDialog::Import() {
 
   if (path.isEmpty()) return;
 
-  QStringList filenames;
-
-  const QStringList audio_types = QString::fromLatin1(kFileFilter).split(u' ', Qt::SkipEmptyParts);
-  QDirIterator files(path, audio_types, QDir::Files | QDir::Readable, QDirIterator::Subdirectories);
-
-  while (files.hasNext()) {
-    filenames << files.next();
-  }
-
-  SetImportFilenames(filenames, path);
+  SetImportFilenames(AudioFilesInDirectory(path), path);
 
   last_import_dir_ = path;
   Settings s;
   s.beginGroup(TranscoderSettings::kSettingsGroup);
   s.setValue(kLastImportDir, last_import_dir_);
   s.endGroup();
+
+}
+
+QStringList TranscodeDialog::AudioFilesInDirectory(const QString &path) {
+
+  // Only the audio files are imported, a playlist like a CUE sheet can't be transcoded.
+  const QStringList audio_types = QString::fromLatin1(kAudioFileFilter).split(u' ', Qt::SkipEmptyParts);
+  QDirIterator files(path, audio_types, QDir::Files | QDir::Readable, QDirIterator::Subdirectories);
+
+  QStringList filenames;
+  while (files.hasNext()) {
+    filenames << files.next();
+  }
+
+  return filenames;
 
 }
 

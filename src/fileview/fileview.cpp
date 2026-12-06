@@ -118,8 +118,7 @@ FileView::FileView(QWidget *parent)
   QObject::connect(ui_->add_tree_root, &QToolButton::clicked, this, &FileView::AddRootButtonClicked);
   QObject::connect(ui_->remove_tree_root, &QToolButton::clicked, this, &FileView::RemoveRootButtonClicked);
 
-  QString filter = QLatin1String(kFileFilter);
-  filter_list_ << filter.split(u' ');
+  filter_list_ << QString::fromLatin1(kAudioFileFilter).split(u' ', Qt::SkipEmptyParts) << QString::fromLatin1(kPlaylistFileFilter).split(u' ', Qt::SkipEmptyParts);
 
   ReloadSettings();
 

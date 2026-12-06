@@ -54,6 +54,8 @@ class TranscodeDialog : public QDialog {
   void SetFilenames(const QStringList &filenames);
   void SetImportFilenames(const QStringList &filenames, const QString &import_dir);
 
+  static QStringList AudioFilesInDirectory(const QString &path);
+
   // The output paths used by the files which are transcoded.
   struct UsedFilePaths {
     // The keys from FilePathKey().
