@@ -405,37 +405,61 @@ void TranscodeDialog::Import() {
 
 }
 
+QHash<QString, QTreeWidgetItem*> TranscodeDialog::ListedFiles() const {
+
+  QHash<QString, QTreeWidgetItem*> items;
+  for (int i = 0; i < ui_->files->topLevelItemCount(); ++i) {
+    QTreeWidgetItem *item = ui_->files->topLevelItem(i);
+    items.insert(item->data(0, Qt::UserRole).toString(), item);
+  }
+
+  return items;
+
+}
+
 void TranscodeDialog::SetFilenames(const QStringList &filenames) {
 
   // The transcoder transcodes whole files, so a file is only added once, like the audio file of the tracks of a CUE sheet.
-  QSet<QString> added_filenames;
-  for (int i = 0; i < ui_->files->topLevelItemCount(); ++i) {
-    added_filenames << ui_->files->topLevelItem(i)->data(0, Qt::UserRole).toString();
-  }
+  QHash<QString, QTreeWidgetItem*> listed_files = ListedFiles();
 
   for (const QString &filename : filenames) {
-    if (added_filenames.contains(filename)) continue;
-    added_filenames << filename;
+    if (listed_files.contains(filename)) continue;
 
     QString name = filename.section(u'/', -1, -1);
     QString path = filename.section(u'/', 0, -2);
 
     QTreeWidgetItem *item = new QTreeWidgetItem(ui_->files, QStringList() << name << path);
     item->setData(0, Qt::UserRole, filename);
+    listed_files.insert(filename, item);
   }
 
 }
 
 void TranscodeDialog::SetImportFilenames(const QStringList &filenames, const QString &import_dir) {
 
+  // A file which is already listed, like when the directory is imported again, is not added again, otherwise it would be transcoded again, to another output file.
+  QHash<QString, QTreeWidgetItem*> listed_files = ListedFiles();
+
   for (const QString &filename : filenames) {
+    QString output_dir = filename.section(u'/', import_dir.count(u'/'), -2);
+
+    if (QTreeWidgetItem *listed_item = listed_files.value(filename)) {
+      // A file which was added without importing a directory gets the output directory of the import, so the directory structure is also kept for it.
+      // A file which was imported before keeps the output directory of that import.
+      if (!listed_item->data(2, Qt::UserRole).isValid()) {
+        listed_item->setText(2, output_dir);
+        listed_item->setData(2, Qt::UserRole, output_dir);
+      }
+      continue;
+    }
+
     QString name = filename.section(u'/', -1, -1);
     QString path = filename.section(u'/', 0, -2);
-    QString output_dir = filename.section(u'/', import_dir.count(u'/'), -2);
 
     QTreeWidgetItem *item = new QTreeWidgetItem(ui_->files, QStringList() << name << path << output_dir);
     item->setData(0, Qt::UserRole, filename);
     item->setData(2, Qt::UserRole, output_dir);
+    listed_files.insert(filename, item);
   }
 
 }
