@@ -62,6 +62,14 @@ class GstEngineTest {
  public:
   static void SetOutput(GstEngine &engine, const QString &output) { engine.output_ = output; }
 
+  // Sets the buffer the scope is taken from, like when a buffer was received from the pipeline, the engine takes the reference.
+  static void SetScopeBuffer(GstEngine &engine, GstBuffer *buffer, const QString &format) {
+    if (engine.latest_buffer_) gst_buffer_unref(engine.latest_buffer_);
+    engine.latest_buffer_ = buffer;
+    engine.buffer_format_ = format;
+    engine.have_new_buffer_ = true;
+  }
+
   static void SetPlaybin3Enabled(GstEngine &engine, const bool enabled) { engine.playbin3_enabled_ = enabled; }
   // Blocks about-to-finish, playbin, which is used before GStreamer 1.24.11, emits it again after each seek, since the short track is read to the end, and then the position is stored as the last known position and buffering near the end of the track is ignored.
   static void BlockAboutToFinish(GstEngine &engine) {
@@ -3574,6 +3582,47 @@ TEST_F(GstEngineSeekTest, WaitingSeekIsNotAppliedAfterGaplessTrackChange) {
   ProcessEventsForSeekDelay();
 
   EXPECT_EQ(kFirstSeekNanosec, GstEngineTest::PendingSeek(*engine_));
+
+}
+
+// Regression test: the last chunk of a buffer can be shorter than the scope, then only its samples were copied, and the rest of the scope kept the samples of the previous chunk, which the analyzer showed together with the new samples.
+TEST(GstEngineScopeTest, ShortChunkClearsTheRestOfTheScope) {
+
+  GstStartup::Initialize();
+
+  GstEngine engine(make_shared<TaskManager>());
+
+  // 2500 samples in 50 ms is 100 bytes per ms, so a chunk of 40 ms is 4000 bytes, the first chunk fills the scope and the second chunk is the last 1000 bytes.
+  constexpr gsize kSampleCount = 2500;
+  constexpr int kChunkLengthMsec = 40;
+  constexpr int kScopeSize = EngineBase::kScopeSize;
+  GstBuffer *buffer = gst_buffer_new_allocate(nullptr, kSampleCount * sizeof(int16_t), nullptr);
+  ASSERT_TRUE(buffer);
+  GstMapInfo map_info;
+  ASSERT_TRUE(gst_buffer_map(buffer, &map_info, GST_MAP_WRITE));
+  int16_t *samples = reinterpret_cast<int16_t*>(map_info.data);
+  for (gsize i = 0; i < kSampleCount; ++i) {
+    samples[i] = static_cast<int16_t>(i + 1);
+  }
+  gst_buffer_unmap(buffer, &map_info);
+  GST_BUFFER_DURATION(buffer) = 50 * GST_MSECOND;
+
+  GstEngineTest::SetScopeBuffer(engine, buffer, u"S16LE"_s);
+
+  const EngineBase::Scope first_chunk = engine.scope(kChunkLengthMsec);
+  ASSERT_EQ(static_cast<size_t>(kScopeSize), first_chunk.size());
+  EXPECT_EQ(1, first_chunk.front());
+  EXPECT_EQ(kScopeSize, first_chunk.back());
+
+  // The second chunk starts at sample 2000, and has 500 samples.
+  const EngineBase::Scope &second_chunk = engine.scope(kChunkLengthMsec);
+  ASSERT_EQ(static_cast<size_t>(kScopeSize), second_chunk.size());
+  EXPECT_EQ(2001, second_chunk.at(0));
+  EXPECT_EQ(2500, second_chunk.at(499));
+  for (size_t i = 500; i < second_chunk.size(); ++i) {
+    EXPECT_EQ(0, second_chunk.at(i)) << "Sample " << i << " was kept from the previous chunk.";
+    if (second_chunk.at(i) != 0) break;
+  }
 
 }
 

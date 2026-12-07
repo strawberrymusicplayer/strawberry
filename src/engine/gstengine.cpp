@@ -1216,6 +1216,12 @@ void GstEngine::UpdateScope(const int chunk_length) {
     memset(dest, 0, bytes);
   }
 
+  // A short chunk, like the last chunk of a buffer, doesn't fill the scope, so the rest is cleared, otherwise it would keep the samples of the previous chunk.
+  const size_t scope_bytes = scope_.size() * sizeof(sample_type);
+  if (bytes < scope_bytes) {
+    memset(reinterpret_cast<unsigned char*>(dest) + bytes, 0, scope_bytes - bytes);
+  }
+
   gst_buffer_unmap(latest_buffer_, &map);
 
   if (scope_chunk_ == scope_chunks_) {
