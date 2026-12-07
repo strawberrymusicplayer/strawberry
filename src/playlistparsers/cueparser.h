@@ -87,11 +87,14 @@ class CueParser : public ParserBase {
     QString date;
     QString disc;
 
+    // The number of the TRACK line, or -1 when it's not a valid number.
+    int track;
+
     QString PrettyArtist() const { return artist.isEmpty() ? album_artist : artist; }
     QString PrettyComposer() const { return composer.isEmpty() ? album_composer : composer; }
 
-    CueEntry(const QString &_file, const QString &_index, const QString &_title, const QString &_artist, const QString &_album_artist, const QString &_album, const QString &_composer, const QString &_album_composer, const QString &_genre, const QString &_date, const QString &_disc) :
-    file(_file), index(_index), title(_title), artist(_artist), album_artist(_album_artist), album(_album), composer(_composer), album_composer(_album_composer), genre(_genre), date(_date), disc(_disc) {}
+    CueEntry(const QString &_file, const QString &_index, const QString &_title, const QString &_artist, const QString &_album_artist, const QString &_album, const QString &_composer, const QString &_album_composer, const QString &_genre, const QString &_date, const QString &_disc, const int _track) :
+    file(_file), index(_index), title(_title), artist(_artist), album_artist(_album_artist), album(_album), composer(_composer), album_composer(_album_composer), genre(_genre), date(_date), disc(_disc), track(_track) {}
   };
 
   // Parses the tracks of the CUE sheet, without reading the media files.

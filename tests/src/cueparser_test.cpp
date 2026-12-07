@@ -554,4 +554,63 @@ TEST_F(CueParserTest, TrailingFileWithoutTracksKeepsTracks) {
 
 }
 
+// Regression test: the track number was the position of the track in the songs, the tracks of a data file are not added, so the tracks of a mixed mode CD, which starts with a data track, were numbered one too low.
+TEST_F(CueParserTest, TrackNumberIsNumberOfTrackLine) {
+
+  TemporaryResource audio(u":/audio/strawberry.flac"_s);
+  const QFileInfo audio_info(audio.fileName());
+  ASSERT_TRUE(audio_info.exists());
+
+  QByteArray cue;
+  cue += "FILE \"data.bin\" BINARY\n";
+  cue += "  TRACK 01 MODE1/2352\n";
+  cue += "    INDEX 01 00:00:00\n";
+  cue += "FILE \"" + audio_info.fileName().toUtf8() + "\" WAVE\n";
+  cue += "  TRACK 02 AUDIO\n";
+  cue += "    TITLE \"First\"\n";
+  cue += "    INDEX 01 00:00:00\n";
+  cue += "  TRACK 03 AUDIO\n";
+  cue += "    TITLE \"Second\"\n";
+  cue += "    INDEX 01 00:00:30\n";
+
+  QBuffer buffer(&cue);
+  ASSERT_TRUE(buffer.open(QIODevice::ReadOnly));
+
+  CueParser parser = MakeParser();
+  const ParserBase::LoadResult result = parser.Load(&buffer, audio_info.dir().filePath(u"album.cue"_s), audio_info.dir(), false);
+
+  ASSERT_EQ(2, result.songs.size());
+  EXPECT_EQ(u"First"_s, result.songs[0].title());
+  EXPECT_EQ(2, result.songs[0].track());
+  EXPECT_EQ(u"Second"_s, result.songs[1].title());
+  EXPECT_EQ(3, result.songs[1].track());
+
+}
+
+// A TRACK line without a valid number gets the position of the track.
+TEST_F(CueParserTest, TrackWithoutValidNumberGetsPosition) {
+
+  TemporaryResource audio(u":/audio/strawberry.flac"_s);
+  const QFileInfo audio_info(audio.fileName());
+  ASSERT_TRUE(audio_info.exists());
+
+  QByteArray cue;
+  cue += "FILE \"" + audio_info.fileName().toUtf8() + "\" WAVE\n";
+  cue += "  TRACK 01 AUDIO\n";
+  cue += "    INDEX 01 00:00:00\n";
+  cue += "  TRACK XX AUDIO\n";
+  cue += "    INDEX 01 00:00:30\n";
+
+  QBuffer buffer(&cue);
+  ASSERT_TRUE(buffer.open(QIODevice::ReadOnly));
+
+  CueParser parser = MakeParser();
+  const ParserBase::LoadResult result = parser.Load(&buffer, audio_info.dir().filePath(u"album.cue"_s), audio_info.dir(), false);
+
+  ASSERT_EQ(2, result.songs.size());
+  EXPECT_EQ(1, result.songs[0].track());
+  EXPECT_EQ(2, result.songs[1].track());
+
+}
+
 }  // namespace
