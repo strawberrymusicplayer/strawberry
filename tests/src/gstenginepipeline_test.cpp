@@ -23,6 +23,8 @@
 
 #include <atomic>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <thread>
 #include <initializer_list>
 #include <utility>
@@ -53,6 +55,7 @@
 #include "constants/timeconstants.h"
 #include "engine/gststartup.h"
 #include "engine/gstenginepipeline.h"
+#include "engine/gstbufferconsumer.h"
 
 #include "test_utils.h"
 
@@ -150,6 +153,31 @@ class GstEnginePipelineTest {
     pipeline.stream_url_ = stream_url;
   }
 
+  // Passes an S16LE buffer with the interleaved samples to the buffer probe, the pad has the number of channels in its caps.
+  static void ProbeInt16Buffer(GstEnginePipeline &pipeline, const int channels, const QList<int16_t> &samples) {
+    GstPad *pad = gst_pad_new("src", GST_PAD_SRC);
+    gst_pad_set_active(pad, TRUE);
+    GstEvent *stream_start_event = gst_event_new_stream_start("test");
+    gst_pad_store_sticky_event(pad, stream_start_event);
+    gst_event_unref(stream_start_event);
+    GstCaps *caps = gst_caps_new_simple("audio/x-raw", "format", G_TYPE_STRING, "S16LE", "layout", G_TYPE_STRING, "interleaved", "channels", G_TYPE_INT, channels, "rate", G_TYPE_INT, 44100, nullptr);
+    GstEvent *caps_event = gst_event_new_caps(caps);
+    gst_caps_unref(caps);
+    gst_pad_store_sticky_event(pad, caps_event);
+    gst_event_unref(caps_event);
+
+    const gsize size = static_cast<gsize>(samples.size()) * sizeof(int16_t);
+    GstBuffer *buffer = gst_buffer_new_allocate(nullptr, size, nullptr);
+    gst_buffer_fill(buffer, 0, samples.constData(), size);
+    GstPadProbeInfo info {};
+    info.type = GST_PAD_PROBE_TYPE_BUFFER;
+    info.data = buffer;
+    GstEnginePipeline::BufferProbeCallback(pad, &info, &pipeline);
+    gst_buffer_unref(buffer);
+    gst_pad_set_active(pad, FALSE);
+    gst_object_unref(pad);
+  }
+
   static bool UsesPlaybin3(const GstEnginePipeline &pipeline) {
     return pipeline.playbin3_support_ && pipeline.playbin3_enabled_;
   }
@@ -215,6 +243,29 @@ void ProcessEventsFor(const int duration_msec) {
     ProcessEvents();
   }
 }
+
+// Keeps the samples and the format of the last buffer, which the analyzer would get.
+class TestBufferConsumer : public GstBufferConsumer {
+ public:
+  void ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format) override {
+
+    Q_UNUSED(pipeline_id)
+
+    format_ = format;
+    samples_.clear();
+    GstMapInfo map_info;
+    if (gst_buffer_map(buffer, &map_info, GST_MAP_READ)) {
+      samples_.resize(static_cast<qsizetype>(map_info.size / sizeof(int16_t)));
+      memcpy(samples_.data(), map_info.data, static_cast<size_t>(samples_.size()) * sizeof(int16_t));
+      gst_buffer_unmap(buffer, &map_info);
+    }
+    gst_buffer_unref(buffer);
+
+  }
+
+  QString format_;
+  QList<int16_t> samples_;
+};
 
 TEST(GstEnginePipelineTest, PartialTagUpdatesPreserveMetadataAndExplicitTagsWin) {
 
@@ -1477,3 +1528,50 @@ TEST(GstEnginePipelineTest, EqualizerPreampIsAppliedInDecibels) {
 }
 
 }  // namespace
+
+// Regression test: the analyzer reads interleaved stereo, but the buffers were passed on with the channels of the stream, so the samples of the other channels were read as later samples, and mono and surround sound showed a wrong spectrum.
+TEST(GstEnginePipelineTest, MonoAnalyzerBufferIsMixedToStereo) {
+
+  GstStartup::Initialize();
+
+  TestBufferConsumer consumer;
+  GstEnginePipeline pipeline;
+  pipeline.AddBufferConsumer(&consumer);
+
+  GstEnginePipelineTest::ProbeInt16Buffer(pipeline, 1, { 100, -200, 300 });
+
+  EXPECT_EQ(u"S16LE"_s, consumer.format_);
+  EXPECT_EQ(QList<int16_t>({ 100, 100, -200, -200, 300, 300 }), consumer.samples_);
+
+}
+
+TEST(GstEnginePipelineTest, SurroundAnalyzerBufferIsMixedToStereo) {
+
+  GstStartup::Initialize();
+
+  TestBufferConsumer consumer;
+  GstEnginePipeline pipeline;
+  pipeline.AddBufferConsumer(&consumer);
+
+  // Two frames with 6 channels, like 5.1 surround sound.
+  GstEnginePipelineTest::ProbeInt16Buffer(pipeline, 6, { 600, 0, 0, 0, 0, 0, 60, 60, 60, 60, -60, -60 });
+
+  EXPECT_EQ(u"S16LE"_s, consumer.format_);
+  EXPECT_EQ(QList<int16_t>({ 100, 100, 20, 20 }), consumer.samples_);
+
+}
+
+TEST(GstEnginePipelineTest, StereoAnalyzerBufferIsUnchanged) {
+
+  GstStartup::Initialize();
+
+  TestBufferConsumer consumer;
+  GstEnginePipeline pipeline;
+  pipeline.AddBufferConsumer(&consumer);
+
+  GstEnginePipelineTest::ProbeInt16Buffer(pipeline, 2, { 1, 2, 3, 4 });
+
+  EXPECT_EQ(u"S16LE"_s, consumer.format_);
+  EXPECT_EQ(QList<int16_t>({ 1, 2, 3, 4 }), consumer.samples_);
+
+}
