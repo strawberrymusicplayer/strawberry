@@ -22,8 +22,10 @@
 #include "gtest_include.h"
 
 #include <QColor>
+#include <QCoreApplication>
 #include <QImage>
 #include <QPalette>
+#include <QSize>
 #include <QTest>
 
 #include "analyzer/boomanalyzer.h"
@@ -82,6 +84,25 @@ void CheckBarsKeptWhenPaletteChanges() {
 
 }
 
+// Regression test: when the analyzer was resized, the new canvas was only filled with the background color, so while paused, the analyzer showed no bars until playback continued.
+template <typename Analyzer>
+void CheckBarsKeptWhenResized() {
+
+  TestAnalyzer<Analyzer> analyzer;
+  analyzer.resize(200, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  analyzer.SetFirstBar(20, 30);
+  analyzer.resize(300, 100);
+  QCoreApplication::sendPostedEvents();
+
+  const QImage canvas = analyzer.Canvas();
+  ASSERT_EQ(QSize(300, 100), canvas.size());
+  EXPECT_TRUE(HasOtherColor(canvas, analyzer.palette().color(QPalette::Window)));
+
+}
+
 }  // namespace
 
 TEST(BoomAnalyzerTest, BarsKeptWhenPaletteChanges) {
@@ -90,4 +111,12 @@ TEST(BoomAnalyzerTest, BarsKeptWhenPaletteChanges) {
 
 TEST(TurbineAnalyzerTest, BarsKeptWhenPaletteChanges) {
   CheckBarsKeptWhenPaletteChanges<TurbineAnalyzer>();
+}
+
+TEST(BoomAnalyzerTest, BarsKeptWhenResized) {
+  CheckBarsKeptWhenResized<BoomAnalyzer>();
+}
+
+TEST(TurbineAnalyzerTest, BarsKeptWhenResized) {
+  CheckBarsKeptWhenResized<TurbineAnalyzer>();
 }

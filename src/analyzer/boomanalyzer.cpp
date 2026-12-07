@@ -92,6 +92,10 @@ void BoomAnalyzer::resizeEvent(QResizeEvent *e) {
                     qMax(0, 255 - static_cast<int>(191.0 * F))));
     p.drawLine(0, y, kColumnWidth - 2, y);
   }
+  p.end();
+
+  // The bars are drawn on the new canvas, so the analyzer keeps showing them while paused.
+  DrawCanvas();
 
 }
 
