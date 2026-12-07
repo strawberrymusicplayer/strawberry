@@ -182,6 +182,7 @@ ContextView::ContextView(QWidget *parent)
   // Stopped
 
   label_stop_summary_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+  label_stop_summary_->setTextFormat(Qt::RichText);
 
   layout_stop_->setContentsMargins(0, 0, 0, 0);
   layout_stop_->addWidget(label_stop_summary_);

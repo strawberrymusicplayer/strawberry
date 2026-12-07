@@ -3443,7 +3443,9 @@ void MainWindow::CheckFullRescanRevisions() {
       message += "<li>"_L1 + reason + "</li>"_L1;
     }
     message += "</ul>"_L1 + tr("Would you like to run a full rescan right now?");
-    if (QMessageBox::question(this, tr("Collection rescan notice"), message, QMessageBox::Yes, QMessageBox::No) == QMessageBox::Yes) {
+    QMessageBox messagebox(QMessageBox::Question, tr("Collection rescan notice"), message, QMessageBox::Yes | QMessageBox::No, this);
+    messagebox.setTextFormat(Qt::RichText);
+    if (messagebox.exec() == QMessageBox::Yes) {
       app_->collection()->FullScan();
     }
   }

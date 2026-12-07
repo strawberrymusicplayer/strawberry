@@ -148,6 +148,9 @@
       </item>
       <item>
        <widget class="QLabel" name="expires_label">
+        <property name="textFormat">
+         <enum>Qt::RichText</enum>
+        </property>
         <property name="sizePolicy">
          <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
           <horstretch>0</horstretch>
