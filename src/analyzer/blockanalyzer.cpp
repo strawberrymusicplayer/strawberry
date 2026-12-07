@@ -200,7 +200,8 @@ void BlockAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame) {
     canvas_painter.drawPixmap(static_cast<int>(x) * (kWidth + 1), static_cast<int>(y) * (kHeight + 1) + y_, *bar(), 0, static_cast<int>(y) * (kHeight + 1), bar()->width(), bar()->height());
   }
 
-  for (int x = 0; x < store_.size(); ++x) {
+  // Only the columns which fit in the widget are drawn, store_ has room for the maximum number of columns.
+  for (int x = 0; x < columns_; ++x) {
     canvas_painter.drawPixmap(x * (kWidth + 1), static_cast<int>(store_[x]) * (kHeight + 1) + y_, topbarpixmap_);
   }
 
