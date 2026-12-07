@@ -246,8 +246,7 @@ static inline void adjustToLimits(const int b, int &f, int &amount) {
  * It won't modify the hue of fg unless absolutely necessary
  * @return the adjusted form of fg
  */
-QColor ensureContrast(const QColor &bg, const QColor &fg, int amount = 150);
-QColor ensureContrast(const QColor &bg, const QColor &fg, int amount) {
+QColor BlockAnalyzer::EnsureContrast(const QColor &bg, const QColor &fg, int amount) {
 
   class OutputOnExit {
    public:
@@ -319,8 +318,10 @@ QColor ensureContrast(const QColor &bg, const QColor &fg, int amount) {
     if (amount > 0) adjustToLimits(bs, fs, amount);
 
     // see if we need to adjust the hue
-    if (amount > 0)
-      fh += amount;  // cycles around;
+    // QColor::fromHsv() returns an invalid color, which is black, for a hue of 360 or more, so the hue is wrapped around.
+    if (amount > 0) {
+      fh = (fh + amount) % 360;
+    }
 
     return QColor::fromHsv(fh, fs, fv);
   }
@@ -360,7 +361,7 @@ void BlockAnalyzer::paletteChange() {
 
   // The pixmaps are kept when the window is activated or deactivated, so the colors of the active window are used.
   const QColor bg = palette().color(QPalette::Active, QPalette::Window);
-  const QColor fg = ensureContrast(bg, palette().color(QPalette::Active, QPalette::Highlight));
+  const QColor fg = EnsureContrast(bg, palette().color(QPalette::Active, QPalette::Highlight));
 
   topbarpixmap_.fill(fg);
 

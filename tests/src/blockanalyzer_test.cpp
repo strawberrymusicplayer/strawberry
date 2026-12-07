@@ -54,3 +54,23 @@ TEST(BlockAnalyzerTest, FadeBarColorOfGrayIsGray) {
   EXPECT_EQ(QColor(80, 80, 80), fade_bar_color.toRgb());
 
 }
+
+// Regression test: the hue of the foreground color was increased without wrapping it around, so with a highlight color with a hue near the end of the color wheel, like pink, on a dark window, QColor::fromHsv() returned an invalid color, and the top bars were black.
+TEST(BlockAnalyzerTest, EnsureContrastWrapsHueAround) {
+
+  const QColor color = BlockAnalyzer::EnsureContrast(QColor::fromHsv(300, 50, 30), QColor::fromHsv(330, 150, 150));
+
+  EXPECT_TRUE(color.isValid());
+  EXPECT_EQ(15, color.hsvHue());
+  EXPECT_EQ(255, color.hsvSaturation());
+  EXPECT_EQ(150, color.value());
+
+}
+
+TEST(BlockAnalyzerTest, EnsureContrastKeepsColorWithEnoughContrast) {
+
+  const QColor fg = QColor::fromHsv(200, 150, 250);
+
+  EXPECT_EQ(fg, BlockAnalyzer::EnsureContrast(QColor::fromHsv(200, 150, 30), fg));
+
+}
