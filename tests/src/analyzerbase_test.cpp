@@ -217,6 +217,39 @@ TEST(AnalyzerBaseTest, WaveRubberAnalyzerResizedWhilePausedHasWindowColor) {
 
 }
 
+// Regression test: the new canvas wasn't initialized when the analyzer was resized, and it was drawn when the analyzer was painted before the next frame, so it flashed black, and kept showing it while paused until the next frame.
+TEST(AnalyzerBaseTest, BlockAnalyzerResizedShowsBackground) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  engine->SetState(EngineBase::State::Paused);
+
+  BlockAnalyzer analyzer(nullptr);
+  QPalette palette = analyzer.palette();
+  palette.setColor(QPalette::Window, QColor(0x80, 0xa0, 0xc0));
+  analyzer.setPalette(palette);
+  analyzer.set_engine(engine);
+  analyzer.resize(200, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  // The analyzer is painted right after the resize, before the next frame.
+  analyzer.resize(300, 100);
+  const QImage image = analyzer.grab().toImage();
+
+  ASSERT_EQ(300, static_cast<int>(image.width() / image.devicePixelRatio()));
+  const QRgb window_color = palette.color(QPalette::Window).rgb();
+  const QRgb block_color = palette.color(QPalette::Window).darker(112).rgb();
+  int background_pixels = 0;
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); ++x) {
+      const QRgb pixel = image.pixel(x, y);
+      if (pixel == window_color || pixel == block_color) ++background_pixels;
+    }
+  }
+  EXPECT_EQ(image.width() * image.height(), background_pixels);
+
+}
+
 // The tests below are also run with QT_SCALE_FACTOR=2, to test drawing on high DPI screens, where the pixmaps of the analyzers have device pixels.
 namespace {
 

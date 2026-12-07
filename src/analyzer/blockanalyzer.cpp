@@ -111,6 +111,12 @@ void BlockAnalyzer::resizeEvent(QResizeEvent *e) {
 
   drawBackground();
 
+  // The new canvas isn't initialized, and it's drawn when the analyzer is painted before the next frame, like right after the resize, so it shows the background until then.
+  if (!canvas_.isNull()) {
+    QPainter canvas_painter(&canvas_);
+    canvas_painter.drawPixmap(0, 0, background_);
+  }
+
 }
 
 void BlockAnalyzer::determineStep() {
