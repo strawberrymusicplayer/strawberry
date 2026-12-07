@@ -30,6 +30,7 @@
 #include <QWidget>
 #include <QPixmap>
 #include <QPainter>
+#include <QPointF>
 #include <QPalette>
 #include <QColor>
 
@@ -73,8 +74,8 @@ void BlockAnalyzer::resizeEvent(QResizeEvent *e) {
 
   QWidget::resizeEvent(e);
 
-  background_ = QPixmap(size());
-  canvas_ = QPixmap(size());
+  background_ = CreatePixmap(size());
+  canvas_ = CreatePixmap(size());
 
   const int oldRows = rows_;
 
@@ -88,10 +89,11 @@ void BlockAnalyzer::resizeEvent(QResizeEvent *e) {
 
   scope_.resize(static_cast<size_t>(columns_));
 
-  if (rows_ != oldRows) {
-    barpixmap_ = QPixmap(kWidth, rows_ * (kHeight + 1));
+  if (rows_ != oldRows || barpixmap_.devicePixelRatio() != canvas_.devicePixelRatio()) {
+    barpixmap_ = CreatePixmap(kWidth, rows_ * (kHeight + 1));
+    topbarpixmap_ = CreatePixmap(kWidth, kHeight);
 
-    std::fill(fade_bars_.begin(), fade_bars_.end(), QPixmap(kWidth, rows_ * (kHeight + 1)));
+    std::fill(fade_bars_.begin(), fade_bars_.end(), CreatePixmap(kWidth, rows_ * (kHeight + 1)));
 
     yscale_.resize(rows_ + 1);
 
@@ -191,13 +193,13 @@ void BlockAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame) {
       --fade_intensity_[x];
       const int offset = fade_intensity_.value(x);
       const int y2 = y_ + (fade_pos_.value(x) * (kHeight + 1));
-      canvas_painter.drawPixmap(static_cast<int>(x) * (kWidth + 1), y2, fade_bars_[offset], 0, 0, kWidth, height() - y2);
+      canvas_painter.drawPixmap(QPointF(static_cast<qreal>(x) * (kWidth + 1), y2), fade_bars_[offset], PixmapRect(fade_bars_[offset], 0, 0, kWidth, height() - y2));
     }
 
     if (fade_intensity_.at(x) == 0) fade_pos_[x] = rows_;
 
     // REMEMBER: y is a number from 0 to rows_, 0 means all blocks are glowing, rows_ means none are
-    canvas_painter.drawPixmap(static_cast<int>(x) * (kWidth + 1), static_cast<int>(y) * (kHeight + 1) + y_, *bar(), 0, static_cast<int>(y) * (kHeight + 1), bar()->width(), bar()->height());
+    canvas_painter.drawPixmap(QPointF(static_cast<qreal>(x) * (kWidth + 1), static_cast<qreal>(y) * (kHeight + 1) + y_), *bar(), PixmapRect(*bar(), 0, static_cast<qreal>(y) * (kHeight + 1), -1, -1));
   }
 
   // Only the columns which fit in the widget are drawn, store_ has room for the maximum number of columns.

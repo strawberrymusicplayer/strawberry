@@ -28,6 +28,8 @@
 #include <algorithm>
 
 #include <QPainter>
+#include <QColor>
+#include <QPointF>
 
 #include "turbineanalyzer.h"
 #include "engine/enginebase.h"
@@ -92,20 +94,19 @@ void TurbineAnalyzer::DrawCanvas() {
 
   for (uint i = 0, x = 0, y = 0; i < static_cast<uint>(bands_); ++i, x += kColumnWidth + 1) {
     y = hd2 - static_cast<uint>(bar_height_[i]);
-    canvas_painter.drawPixmap(static_cast<int>(x + 1), static_cast<int>(y), barPixmap_, 0, static_cast<int>(y), -1, -1);
-    canvas_painter.drawPixmap(static_cast<int>(x + 1), static_cast<int>(hd2), barPixmap_, 0, static_cast<int>(bar_height_[i]), -1, -1);
+    canvas_painter.drawPixmap(QPointF(x + 1, y), barPixmap_, PixmapRect(barPixmap_, 0, y, -1, -1));
+    canvas_painter.drawPixmap(QPointF(x + 1, hd2), barPixmap_, PixmapRect(barPixmap_, 0, static_cast<int>(bar_height_[i]), -1, -1));
 
-    canvas_painter.setPen(palette().color(QPalette::Active, QPalette::Highlight));
     if (bar_height_[i] > 0) {
-      canvas_painter.drawRect(static_cast<int>(x), static_cast<int>(y), kColumnWidth - 1, static_cast<int>(bar_height_[i]) * 2 - 1);
+      DrawPixelOutline(canvas_painter, static_cast<int>(x), static_cast<int>(y), kColumnWidth - 1, static_cast<int>(bar_height_[i]) * 2 - 1, palette().color(QPalette::Active, QPalette::Highlight));
     }
 
     const uint x2 = x + kColumnWidth - 1;
-    canvas_painter.setPen(palette().color(QPalette::Midlight));
+    const QColor peak_color = palette().color(QPalette::Midlight);
     y = hd2 - static_cast<uint>(peak_height_[i]);
-    canvas_painter.drawLine(static_cast<int>(x), static_cast<int>(y), static_cast<int>(x2), static_cast<int>(y));
+    DrawPixelLine(canvas_painter, static_cast<int>(x), static_cast<int>(x2), static_cast<int>(y), peak_color);
     y = hd2 + static_cast<uint>(peak_height_[i]);
-    canvas_painter.drawLine(static_cast<int>(x), static_cast<int>(y), static_cast<int>(x2), static_cast<int>(y));
+    DrawPixelLine(canvas_painter, static_cast<int>(x), static_cast<int>(x2), static_cast<int>(y), peak_color);
   }
 
 }

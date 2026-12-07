@@ -22,6 +22,7 @@
  */
 
 #include <QPainter>
+#include <QPointF>
 #include <QResizeEvent>
 
 #include "engine/enginebase.h"
@@ -37,7 +38,7 @@ void SonogramAnalyzer::resizeEvent(QResizeEvent *e) {
 
   Q_UNUSED(e)
 
-  canvas_ = QPixmap(size());
+  canvas_ = CreatePixmap(size());
   canvas_.fill(palette().color(QPalette::Window));
 
 }
@@ -54,7 +55,7 @@ void SonogramAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame
   }
 
   QPainter canvas_painter(&canvas_);
-  canvas_painter.drawPixmap(0, 0, canvas_, 1, 0, width() - 1, -1);
+  canvas_painter.drawPixmap(QPointF(0, 0), canvas_, PixmapRect(canvas_, 1, 0, width() - 1, -1));
 
   Scope::const_iterator it = s.begin(), end = s.end();
 
@@ -73,8 +74,8 @@ void SonogramAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame
       c = Qt::red;
     }
 
-    canvas_painter.setPen(c);
-    canvas_painter.drawPoint(width() - 1, y--);
+    // A rectangle covers the pixel exactly, a point with a pen is centered on the corner of the pixel on high DPI screens, so it covers parts of four pixels.
+    canvas_painter.fillRect(width() - 1, y--, 1, 1, c);
 
     if (it < end) ++it;
   }

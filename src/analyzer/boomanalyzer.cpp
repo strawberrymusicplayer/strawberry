@@ -29,6 +29,7 @@
 #include <QWidget>
 #include <QPixmap>
 #include <QPainter>
+#include <QPointF>
 #include <QPalette>
 #include <QColor>
 
@@ -79,18 +80,16 @@ void BoomAnalyzer::resizeEvent(QResizeEvent *e) {
 
   F_ = static_cast<double>(HEIGHT) / (log10(256) * 1.1 /*<- max. amplitude*/);
 
-  barPixmap_ = QPixmap(kColumnWidth - 2, HEIGHT);
-  canvas_ = QPixmap(size());
+  barPixmap_ = CreatePixmap(kColumnWidth - 2, HEIGHT);
+  canvas_ = CreatePixmap(size());
   canvas_.fill(palette().color(QPalette::Window));
 
   QPainter p(&barPixmap_);
   for (int y = 0; y < HEIGHT; ++y) {
     const double F = static_cast<double>(y) * h;
 
-    p.setPen(QColor(qMax(0, 255 - static_cast<int>(229.0 * F)),
-                    qMax(0, 255 - static_cast<int>(229.0 * F)),
-                    qMax(0, 255 - static_cast<int>(191.0 * F))));
-    p.drawLine(0, y, kColumnWidth - 2, y);
+    // A rectangle covers the row exactly, a line with a pen is centered on the edge of the row on high DPI screens, so it covers half of two rows.
+    p.fillRect(0, y, kColumnWidth - 2, 1, QColor(qMax(0, 255 - static_cast<int>(229.0 * F)), qMax(0, 255 - static_cast<int>(229.0 * F)), qMax(0, 255 - static_cast<int>(191.0 * F))));
   }
   p.end();
 
@@ -175,15 +174,13 @@ void BoomAnalyzer::DrawCanvas() {
   int x = 0;
   for (size_t i = 0; i < static_cast<size_t>(bands_); ++i, x += kColumnWidth + 1) {
     int y = height() - static_cast<int>(bar_height_[i]);
-    canvas_painter.drawPixmap(x + 1, y, barPixmap_, 0, y, -1, -1);
-    canvas_painter.setPen(palette().color(QPalette::Active, QPalette::Highlight));
+    canvas_painter.drawPixmap(QPointF(x + 1, y), barPixmap_, PixmapRect(barPixmap_, 0, y, -1, -1));
     if (bar_height_[i] > 0) {
-      canvas_painter.drawRect(x, y, kColumnWidth - 1, height() - y - 1);
+      DrawPixelOutline(canvas_painter, x, y, kColumnWidth - 1, height() - y - 1, palette().color(QPalette::Active, QPalette::Highlight));
     }
 
     y = height() - static_cast<int>(peak_height_[i]);
-    canvas_painter.setPen(palette().color(QPalette::Midlight));
-    canvas_painter.drawLine(x, y, x + kColumnWidth - 1, y);
+    DrawPixelLine(canvas_painter, x, x + kColumnWidth - 1, y, palette().color(QPalette::Midlight));
   }
 
 }

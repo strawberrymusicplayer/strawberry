@@ -31,6 +31,7 @@
 #include <QWidget>
 #include <QPixmap>
 #include <QPainter>
+#include <QPointF>
 #include <QColor>
 #include <QBrush>
 #include <QPen>
@@ -176,7 +177,7 @@ void RainbowAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame)
     // Do we have to draw the whole rainbow into the buffer?
     if (buffer_[0].isNull()) {
       for (int i = 0; i < 2; ++i) {
-        buffer_[i] = QPixmap(QSize(width() + x_offset_, height()));
+        buffer_[i] = CreatePixmap(width() + x_offset_, height());
         buffer_[i].fill(background_brush_.color());
       }
       current_buffer_ = 0;
@@ -196,7 +197,7 @@ void RainbowAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame)
       QPainter buffer_painter(&buffer_[current_buffer_]);
       buffer_painter.setRenderHint(QPainter::Antialiasing);
 
-      buffer_painter.drawPixmap(0, 0, buffer_[last_buffer], px_per_frame_, 0, x_offset_ + available_rainbow_width_ - px_per_frame_, 0);
+      buffer_painter.drawPixmap(QPointF(0, 0), buffer_[last_buffer], PixmapRect(buffer_[last_buffer], px_per_frame_, 0, x_offset_ + available_rainbow_width_ - px_per_frame_, 0));
       buffer_painter.fillRect(x_offset_ + available_rainbow_width_ - px_per_frame_, 0, kWidth[Index(rainbowtype_)] - kRainbowOverlap[Index(rainbowtype_)] + px_per_frame_, height(), background_brush_);
 
       for (int band = kRainbowBands - 1; band >= 0; --band) {
@@ -207,7 +208,7 @@ void RainbowAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame)
   }
 
   // Draw the buffer on to the widget
-  p.drawPixmap(0, 0, buffer_[current_buffer_], x_offset_, 0, 0, 0);
+  p.drawPixmap(QPointF(0, 0), buffer_[current_buffer_], PixmapRect(buffer_[current_buffer_], x_offset_, 0, 0, 0));
 
   // Draw rainbow analyzer (nyan cat or rainbowdash)
   // Nyan nyan nyan nyan dash dash dash dash.

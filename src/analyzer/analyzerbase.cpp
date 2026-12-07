@@ -31,12 +31,17 @@
 #include <QWidget>
 #include <QList>
 #include <QPainter>
+#include <QColor>
 #include <QPalette>
 #include <QBasicTimer>
 #include <QShowEvent>
 #include <QHideEvent>
 #include <QTimerEvent>
 #include <QEvent>
+#include <QResizeEvent>
+#include <QPixmap>
+#include <QRectF>
+#include <QSize>
 
 #include "engine/enginebase.h"
 
@@ -59,7 +64,8 @@ AnalyzerBase::AnalyzerBase(QWidget *parent, const uint scope_size)
       paused_scope_(lastscope_),
       new_frame_(false),
       is_playing_(false),
-      timeout_(40) {
+      timeout_(40),
+      pixmap_device_pixel_ratio_(0.0) {
 
   setAttribute(Qt::WA_OpaquePaintEvent, true);
 
@@ -107,6 +113,12 @@ void AnalyzerBase::transform(Scope &scope) {
 }
 
 void AnalyzerBase::paintEvent(QPaintEvent *e) {
+
+  if (devicePixelRatioF() != pixmap_device_pixel_ratio_) {
+    pixmap_device_pixel_ratio_ = devicePixelRatioF();
+    QResizeEvent resize_event(size(), size());
+    resizeEvent(&resize_event);
+  }
 
   QPainter p(this);
   p.fillRect(e->rect(), palette().color(QPalette::Window));
@@ -256,6 +268,41 @@ void AnalyzerBase::initSin(Scope &v, const uint size) {
     v.push_back(static_cast<float>(sin(radian)));
     radian += step;
   }
+
+}
+
+QPixmap AnalyzerBase::CreatePixmap(const QSize &size) {
+
+  const qreal device_pixel_ratio = devicePixelRatioF();
+  pixmap_device_pixel_ratio_ = device_pixel_ratio;
+
+  QPixmap pixmap(size * device_pixel_ratio);
+  pixmap.setDevicePixelRatio(device_pixel_ratio);
+
+  return pixmap;
+
+}
+
+QRectF AnalyzerBase::PixmapRect(const QPixmap &pixmap, const qreal source_x, const qreal source_y, const qreal source_width, const qreal source_height) {
+
+  const qreal device_pixel_ratio = pixmap.devicePixelRatio();
+
+  return QRectF(source_x * device_pixel_ratio, source_y * device_pixel_ratio, source_width > 0 ? source_width * device_pixel_ratio : source_width, source_height > 0 ? source_height * device_pixel_ratio : source_height);
+
+}
+
+void AnalyzerBase::DrawPixelOutline(QPainter &p, const int x, const int y, const int outline_width, const int outline_height, const QColor &color) {
+
+  p.fillRect(x, y, outline_width + 1, 1, color);
+  p.fillRect(x, y + outline_height, outline_width + 1, 1, color);
+  p.fillRect(x, y, 1, outline_height + 1, color);
+  p.fillRect(x + outline_width, y, 1, outline_height + 1, color);
+
+}
+
+void AnalyzerBase::DrawPixelLine(QPainter &p, const int x1, const int x2, const int y, const QColor &color) {
+
+  p.fillRect(qMin(x1, x2), y, qAbs(x2 - x1) + 1, 1, color);
 
 }
 

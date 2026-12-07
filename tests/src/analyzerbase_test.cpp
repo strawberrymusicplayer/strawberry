@@ -22,10 +22,12 @@
 #include "gtest_include.h"
 
 #include <cmath>
+#include <utility>
 #include <vector>
 
 #include <QColor>
 #include <QImage>
+#include <QList>
 #include <QPainter>
 #include <QPalette>
 #include <QString>
@@ -36,6 +38,9 @@
 #include "analyzer/blockanalyzer.h"
 #include "analyzer/boomanalyzer.h"
 #include "analyzer/waverubberanalyzer.h"
+#include "analyzer/turbineanalyzer.h"
+#include "analyzer/sonogramanalyzer.h"
+#include "analyzer/rainbowanalyzer.h"
 
 using std::make_shared;
 
@@ -209,5 +214,239 @@ TEST(AnalyzerBaseTest, WaveRubberAnalyzerResizedWhilePausedHasWindowColor) {
 
   ASSERT_EQ(300, image.width());
   EXPECT_EQ(palette.color(QPalette::Window).rgb(), image.pixelColor(image.width() - 1, image.height() - 1).rgb());
+
+}
+
+// The tests below are also run with QT_SCALE_FACTOR=2, to test drawing on high DPI screens, where the pixmaps of the analyzers have device pixels.
+namespace {
+
+// Returns the device pixel ratio when it's a whole number above 1, otherwise 0.
+int WholeDevicePixelRatio(const QWidget &widget) {
+
+  const qreal device_pixel_ratio = widget.devicePixelRatioF();
+  const int whole_device_pixel_ratio = static_cast<int>(device_pixel_ratio);
+  return whole_device_pixel_ratio > 1 && device_pixel_ratio == whole_device_pixel_ratio ? whole_device_pixel_ratio : 0;
+
+}
+
+// Returns true when a square of device pixels for one device independent pixel has pixels with different colors, which isn't the case when a pixmap without device pixels is scaled up.
+bool HasDetailWithinPixels(const QImage &image, const int device_pixel_ratio) {
+
+  for (int y = 0; y + device_pixel_ratio <= image.height(); y += device_pixel_ratio) {
+    for (int x = 0; x + device_pixel_ratio <= image.width(); x += device_pixel_ratio) {
+      const QRgb first_pixel = image.pixel(x, y);
+      for (int pixel_y = y; pixel_y < y + device_pixel_ratio; ++pixel_y) {
+        for (int pixel_x = x; pixel_x < x + device_pixel_ratio; ++pixel_x) {
+          if (image.pixel(pixel_x, pixel_y) != first_pixel) return true;
+        }
+      }
+    }
+  }
+
+  return false;
+
+}
+
+// Returns the color of all device pixels of the device independent pixel, or an invalid color when they don't have the same color.
+QColor PixelColor(const QImage &image, const qreal device_pixel_ratio, const int x, const int y) {
+
+  const int device_x = static_cast<int>(x * device_pixel_ratio);
+  const int device_y = static_cast<int>(y * device_pixel_ratio);
+  const int size = qMax(1, static_cast<int>(device_pixel_ratio));
+  const QColor color = image.pixelColor(device_x, device_y);
+  for (int pixel_y = device_y; pixel_y < device_y + size; ++pixel_y) {
+    for (int pixel_x = device_x; pixel_x < device_x + size; ++pixel_x) {
+      if (image.pixelColor(pixel_x, pixel_y) != color) return QColor();
+    }
+  }
+
+  return color;
+
+}
+
+// Shows the analyzer, and draws a frame with the samples of the engine.
+template <typename Analyzer>
+void ShowAndDrawFrame(ScopeRecordingAnalyzer<Analyzer> &analyzer, SharedPtr<TestEngine> engine) {
+
+  engine->SetSamples();
+  engine->SetState(EngineBase::State::Playing);
+  analyzer.set_engine(engine);
+  analyzer.resize(200, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+  analyzer.PaintFrame();
+
+}
+
+// Draws the bars with the heights.
+template <typename Analyzer>
+class BarsAnalyzer : public Analyzer {
+ public:
+  BarsAnalyzer() : Analyzer(nullptr) {}
+
+  static int ColumnWidth() { return Analyzer::kColumnWidth; }
+  static void DrawPixelOutline(QPainter &p, const int x, const int y, const int outline_width, const int outline_height, const QColor &color) { Analyzer::DrawPixelOutline(p, x, y, outline_width, outline_height, color); }
+  static void DrawPixelLine(QPainter &p, const int x1, const int x2, const int y, const QColor &color) { Analyzer::DrawPixelLine(p, x1, x2, y, color); }
+
+  void DrawBars(const QList<double> &bar_heights) {
+
+    for (qsizetype i = 0; i < bar_heights.size(); ++i) {
+      Analyzer::bar_height_[static_cast<size_t>(i)] = bar_heights[i];
+      Analyzer::peak_height_[static_cast<size_t>(i)] = 0;
+    }
+    Analyzer::DrawCanvas();
+
+  }
+};
+
+// Returns the colors of the column from the first to the last row.
+template <typename Analyzer>
+QList<QColor> ColumnColors(const QImage &image, const qreal device_pixel_ratio, const int column, const int first_row, const int last_row) {
+
+  QList<QColor> colors;
+  const int x = column * (BarsAnalyzer<Analyzer>::ColumnWidth() + 1) + 2;
+  for (int y = first_row; y <= last_row; ++y) {
+    colors << PixelColor(image, device_pixel_ratio, x, y);
+  }
+
+  return colors;
+
+}
+
+// Draws two bars with different heights, the part of the bar pixmap is taken from the same rows, so the rows where both have a bar have the same colors.
+template <typename Analyzer>
+void CheckBarsHaveSameColorsInRows(const QList<double> &bar_heights, const int first_row, const int last_row) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  engine->SetState(EngineBase::State::Paused);
+
+  BarsAnalyzer<Analyzer> analyzer;
+  analyzer.set_engine(engine);
+  analyzer.resize(200, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  analyzer.DrawBars(bar_heights);
+  const QImage image = analyzer.grab().toImage();
+  const qreal device_pixel_ratio = analyzer.devicePixelRatioF();
+
+  const QList<QColor> first_column_colors = ColumnColors<Analyzer>(image, device_pixel_ratio, 0, first_row, last_row);
+  const QList<QColor> second_column_colors = ColumnColors<Analyzer>(image, device_pixel_ratio, 1, first_row, last_row);
+  for (const QColor &color : first_column_colors) {
+    EXPECT_TRUE(color.isValid());
+    EXPECT_NE(analyzer.palette().color(QPalette::Window), color);
+  }
+  EXPECT_EQ(first_column_colors, second_column_colors);
+
+}
+
+}  // namespace
+
+// Regression test: the pixmaps had device independent pixels, so the analyzers were scaled up and blurry on high DPI screens.
+TEST(AnalyzerBaseTest, WaveRubberAnalyzerIsDrawnWithDevicePixels) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  ScopeRecordingAnalyzer<WaveRubberAnalyzer> analyzer;
+  ShowAndDrawFrame(analyzer, engine);
+  const int device_pixel_ratio = WholeDevicePixelRatio(analyzer);
+  if (device_pixel_ratio == 0) GTEST_SKIP() << "Needs a whole device pixel ratio above 1, like with QT_SCALE_FACTOR=2.";
+
+  EXPECT_TRUE(HasDetailWithinPixels(analyzer.grab().toImage(), device_pixel_ratio));
+
+}
+
+TEST(AnalyzerBaseTest, RainbowAnalyzerIsDrawnWithDevicePixels) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  ScopeRecordingAnalyzer<NyanCatAnalyzer> analyzer;
+  ShowAndDrawFrame(analyzer, engine);
+  const int device_pixel_ratio = WholeDevicePixelRatio(analyzer);
+  if (device_pixel_ratio == 0) GTEST_SKIP() << "Needs a whole device pixel ratio above 1, like with QT_SCALE_FACTOR=2.";
+
+  EXPECT_TRUE(HasDetailWithinPixels(analyzer.grab().toImage(), device_pixel_ratio));
+
+}
+
+// The parts of the pixmaps are taken with the source rectangle in device pixels.
+TEST(AnalyzerBaseTest, BoomAnalyzerBarsAreDrawnWithDevicePixels) {
+  // The height is 80, so the bars end at row 78, the first bar starts at row 60, the second at row 20.
+  CheckBarsHaveSameColorsInRows<BoomAnalyzer>({ 20, 60 }, 62, 76);
+}
+
+TEST(AnalyzerBaseTest, TurbineAnalyzerBarsAreDrawnWithDevicePixels) {
+  // The upper half of the bars ends at row 40, the first bar starts at row 30, the second at row 10.
+  CheckBarsHaveSameColorsInRows<TurbineAnalyzer>({ 10, 30 }, 32, 38);
+}
+
+TEST(AnalyzerBaseTest, BlockAnalyzerBarsAreDrawnWithDevicePixels) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  ScopeRecordingAnalyzer<BlockAnalyzer> analyzer;
+  ShowAndDrawFrame(analyzer, engine);
+  const QImage image = analyzer.grab().toImage();
+  const qreal device_pixel_ratio = analyzer.devicePixelRatioF();
+
+  // With the height 80, there are 27 rows of blocks which are 2 pixels high with 1 pixel between them, the last row starts at pixel 78.
+  // Each bar is taken from the rows of the bar pixmap where it's drawn, so the last row of blocks has the same color for all bars, also when they have different heights.
+  const QColor background_block_color = analyzer.palette().color(QPalette::Window).darker(112);
+  QList<QColor> bar_colors;
+  for (int column = 0; column < 40; ++column) {
+    const QColor color = PixelColor(image, device_pixel_ratio, (column * 5) + 1, 78);
+    EXPECT_TRUE(color.isValid());
+    if (color != background_block_color && color != analyzer.palette().color(QPalette::Window)) {
+      bar_colors << color;
+    }
+  }
+  ASSERT_GE(bar_colors.size(), 2);
+  for (const QColor &color : std::as_const(bar_colors)) {
+    EXPECT_EQ(bar_colors.first(), color);
+  }
+
+}
+
+TEST(AnalyzerBaseTest, SonogramAnalyzerScrollsWithDevicePixels) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  ScopeRecordingAnalyzer<SonogramAnalyzer> analyzer;
+  ShowAndDrawFrame(analyzer, engine);
+  const qreal device_pixel_ratio = analyzer.devicePixelRatioF();
+  const QImage first_image = analyzer.grab().toImage();
+
+  // The next frame moves the last column one pixel to the left.
+  analyzer.PaintFrame();
+  const QImage second_image = analyzer.grab().toImage();
+
+  int colored_rows = 0;
+  for (int y = 1; y < analyzer.height(); ++y) {
+    const QColor last_column_color = PixelColor(first_image, device_pixel_ratio, analyzer.width() - 1, y);
+    EXPECT_TRUE(last_column_color.isValid());
+    EXPECT_EQ(last_column_color, PixelColor(second_image, device_pixel_ratio, analyzer.width() - 2, y));
+    if (last_column_color != analyzer.palette().color(QPalette::Window)) ++colored_rows;
+  }
+  EXPECT_GT(colored_rows, 0);
+
+}
+
+// The outline and line are drawn with rectangles, which cover the same pixels as a pen of width 1 without scaling.
+TEST(AnalyzerBaseTest, PixelOutlineAndLineCoverSamePixelsAsPen) {
+
+  QImage pen_image(20, 20, QImage::Format_RGB32);
+  pen_image.fill(Qt::black);
+  {
+    QPainter p(&pen_image);
+    p.setPen(Qt::white);
+    p.drawRect(2, 3, 5, 9);
+    p.drawLine(1, 15, 12, 15);
+  }
+
+  QImage pixel_image(20, 20, QImage::Format_RGB32);
+  pixel_image.fill(Qt::black);
+  {
+    QPainter p(&pixel_image);
+    BarsAnalyzer<BoomAnalyzer>::DrawPixelOutline(p, 2, 3, 5, 9, Qt::white);
+    BarsAnalyzer<BoomAnalyzer>::DrawPixelLine(p, 1, 12, 15, Qt::white);
+  }
+
+  EXPECT_EQ(pen_image, pixel_image);
 
 }

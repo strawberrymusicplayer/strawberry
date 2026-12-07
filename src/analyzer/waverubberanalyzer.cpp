@@ -32,7 +32,7 @@ void WaveRubberAnalyzer::resizeEvent(QResizeEvent *e) {
   Q_UNUSED(e)
 
   // The same background color as for the frames, the analyzer shows the canvas while paused.
-  canvas_ = QPixmap(size());
+  canvas_ = CreatePixmap(size());
   canvas_.fill(palette().color(QPalette::Window));
 
 }
@@ -45,8 +45,8 @@ void WaveRubberAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_fra
   }
 
   // Clear the canvas, it's only allocated again when the size changed, not for every frame.
-  if (canvas_.size() != size()) {
-    canvas_ = QPixmap(size());
+  if (canvas_.deviceIndependentSize().toSize() != size()) {
+    canvas_ = CreatePixmap(size());
   }
   canvas_.fill(palette().color(QPalette::Window));
 
