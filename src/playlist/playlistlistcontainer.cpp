@@ -420,8 +420,12 @@ void PlaylistListContainer::CopyToDevice() {
     organize_dialog_->SetDestinationModel(device_manager_->connected_devices_model(), true);
     organize_dialog_->SetCopy(true);
     organize_dialog_->SetPlaylist(playlist_name);
-    organize_dialog_->SetSongs(playlist->GetAllSongs());
-    organize_dialog_->show();
+    if (organize_dialog_->SetSongs(playlist->GetAllSongs())) {
+      organize_dialog_->show();
+    }
+    else {
+      organize_dialog_->ShowNoSongsWarning();
+    }
   }
 #endif
 

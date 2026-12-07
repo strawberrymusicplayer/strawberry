@@ -345,4 +345,34 @@ TEST(OrganizeDialogTest, DeviceDialogDoesNotSaveGeometry) {
 
 }
 
+// Regression test: Copy to collection, Move to collection and organizing from a device showed an empty dialog when none of the songs could be organized, and organizing the collection showed the warning for copying to a device.
+TEST(OrganizeDialogTest, NoSongsWarningIsForDestination) {
+
+  QWidget parentwindow;
+  QStandardItemModel destination_model;
+  SharedPtr<TaggerClient> tagger_client = make_shared<TaggerClient>();
+  OrganizeDialog dialog(make_shared<TaskManager>(), tagger_client, nullptr, &parentwindow);
+
+  // Like Copy to collection with only streams, there are no files.
+  dialog.SetDestinationModel(&destination_model, false);
+  ASSERT_FALSE(dialog.SetUrls(QList<QUrl>() << QUrl(u"https://example.com/song.mp3"_s)));
+  dialog.ShowNoSongsWarning();
+  QMessageBox *messagebox = parentwindow.findChild<QMessageBox*>();
+  ASSERT_TRUE(messagebox);
+  EXPECT_FALSE(dialog.isVisible());
+  EXPECT_TRUE(messagebox->isVisible());
+  EXPECT_EQ(QMessageBox::Warning, messagebox->icon());
+  EXPECT_EQ(u"None of the selected songs were suitable for organizing"_s, messagebox->text());
+  delete messagebox;
+
+  dialog.SetDestinationModel(&destination_model, true);
+  ASSERT_FALSE(dialog.SetSongs(SongList()));
+  dialog.ShowNoSongsWarning();
+  messagebox = parentwindow.findChild<QMessageBox*>();
+  ASSERT_TRUE(messagebox);
+  EXPECT_EQ(u"None of the selected songs were suitable for copying to a device"_s, messagebox->text());
+  delete messagebox;
+
+}
+
 }  // namespace

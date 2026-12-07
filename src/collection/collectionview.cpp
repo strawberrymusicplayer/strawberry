@@ -274,7 +274,7 @@ void CollectionView::Organize() {
     organize_dialog_->show();
   }
   else {
-    QMessageBox::warning(this, tr("Error"), tr("None of the selected songs were suitable for copying to a device"));
+    organize_dialog_->ShowNoSongsWarning();
   }
 
 }

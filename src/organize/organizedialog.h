@@ -82,6 +82,8 @@ class OrganizeDialog : public QDialog {
   bool SetUrls(const QList<QUrl> &urls);
   bool SetFilenames(const QStringList &filenames);
 
+  void ShowNoSongsWarning();
+
   void SetCopy(const bool copy);
 
   // root is the destination directory, to keep the current files of the songs in it from being overwritten by other songs.

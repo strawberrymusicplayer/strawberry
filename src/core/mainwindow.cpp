@@ -3102,20 +3102,28 @@ void MainWindow::PlayingWidgetPositionChanged(const bool above_status_bar) {
 void MainWindow::CopyFilesToCollection(const QList<QUrl> &urls) {
 
   organize_dialog_->SetDestinationModel(app_->collection_model()->directory_model());
-  organize_dialog_->SetUrls(urls);
   organize_dialog_->SetCopy(true);
-  organize_dialog_->show();
-  organize_dialog_->raise();
+  if (organize_dialog_->SetUrls(urls)) {
+    organize_dialog_->show();
+    organize_dialog_->raise();
+  }
+  else {
+    organize_dialog_->ShowNoSongsWarning();
+  }
 
 }
 
 void MainWindow::MoveFilesToCollection(const QList<QUrl> &urls) {
 
   organize_dialog_->SetDestinationModel(app_->collection_model()->directory_model());
-  organize_dialog_->SetUrls(urls);
   organize_dialog_->SetCopy(false);
-  organize_dialog_->show();
-  organize_dialog_->raise();
+  if (organize_dialog_->SetUrls(urls)) {
+    organize_dialog_->show();
+    organize_dialog_->raise();
+  }
+  else {
+    organize_dialog_->ShowNoSongsWarning();
+  }
 
 }
 
@@ -3128,7 +3136,7 @@ void MainWindow::CopyFilesToDevice(const QList<QUrl> &urls) {
     organize_dialog_->raise();
   }
   else {
-    QMessageBox::warning(this, tr("Error"), tr("None of the selected songs were suitable for copying to a device"));
+    organize_dialog_->ShowNoSongsWarning();
   }
 
 }
@@ -3283,7 +3291,7 @@ void MainWindow::PlaylistCopyToDevice() {
     organize_dialog_->raise();
   }
   else {
-    QMessageBox::warning(this, tr("Error"), tr("None of the selected songs were suitable for copying to a device"));
+    organize_dialog_->ShowNoSongsWarning();
   }
 
 }

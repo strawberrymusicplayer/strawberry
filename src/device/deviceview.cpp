@@ -502,8 +502,12 @@ void DeviceView::Organize() {
   organize_dialog_->SetSourceRoots(source_roots);
 
   organize_dialog_->SetCopy(true);
-  organize_dialog_->SetFilenames(filenames);
-  organize_dialog_->show();
+  if (organize_dialog_->SetFilenames(filenames)) {
+    organize_dialog_->show();
+  }
+  else {
+    organize_dialog_->ShowNoSongsWarning();
+  }
 
 }
 
