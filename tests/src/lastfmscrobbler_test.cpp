@@ -115,8 +115,8 @@ class ControlledNetworkAccessManager : public NetworkAccessManager {
   QList<QPointer<ControlledNetworkReply>> replies;
   QList<QByteArray> request_bodies;
 
-  // The titles of the tracks in the request, empty when it is not a request to scrobble.
-  QStringList ScrobbledTitles(const qsizetype i) const {
+  // The parameters of the request.
+  QMap<QString, QString> RequestParams(const qsizetype i) const {
     // The names of the parameters are percent encoded too.
     QMap<QString, QString> params;
     const QList<QByteArray> encoded_params = request_bodies.value(i).split('&');
@@ -125,6 +125,12 @@ class ControlledNetworkAccessManager : public NetworkAccessManager {
       if (separator == -1) continue;
       params.insert(QUrl::fromPercentEncoding(encoded_param.left(separator)), QUrl::fromPercentEncoding(encoded_param.mid(separator + 1)));
     }
+    return params;
+  }
+
+  // The titles of the tracks in the request, empty when it is not a request to scrobble.
+  QStringList ScrobbledTitles(const qsizetype i) const {
+    const QMap<QString, QString> params = RequestParams(i);
     if (params.value(u"method"_s) != "track.scrobble"_L1) return QStringList();
     QStringList titles;
     for (int track = 0; params.contains(u"track[%1]"_s.arg(track)); ++track) {
@@ -422,6 +428,31 @@ TEST_F(LastFMScrobblerTest, ErrorForAllScrobblesKeepsThem) {
   titles = SendNextScrobbles();
   if (HasFatalFailure()) return;
   EXPECT_EQ(QStringList() << u"A"_s << u"B"_s, titles);
+
+}
+
+// Regression test: the title and the album of a love were not stripped like when updating now playing and scrobbling, so with "Strip remastered", which is on by default, another track than the one scrobbled was loved.
+TEST_F(LastFMScrobblerTest, LoveSendsSameTrackAsNowPlaying) {
+
+  Song song(Song::Source::LocalFile);
+  song.Init(u"Title (2009 Remastered)"_s, u"Artist"_s, u"Album (Disc 1)"_s, 180'000'000'000LL);
+  song.set_url(QUrl(u"file:///music/title.mp3"_s));
+  scrobbler_->UpdateNowPlaying(song);
+  ASSERT_TRUE(network_->WaitForRequests(1));
+  network_->FinishReply(0, 200, QByteArray(kNowPlayingReply));
+
+  scrobbler_->Love();
+  ASSERT_TRUE(network_->WaitForRequests(2));
+
+  const QMap<QString, QString> now_playing_params = network_->RequestParams(0);
+  const QMap<QString, QString> love_params = network_->RequestParams(1);
+  ASSERT_EQ(u"track.updateNowPlaying"_s, now_playing_params.value(u"method"_s));
+  ASSERT_EQ(u"track.love"_s, love_params.value(u"method"_s));
+  EXPECT_EQ(u"Title"_s, now_playing_params.value(u"track"_s));
+  EXPECT_EQ(u"Album"_s, now_playing_params.value(u"album"_s));
+  EXPECT_EQ(now_playing_params.value(u"artist"_s), love_params.value(u"artist"_s));
+  EXPECT_EQ(now_playing_params.value(u"track"_s), love_params.value(u"track"_s));
+  EXPECT_EQ(now_playing_params.value(u"album"_s), love_params.value(u"album"_s));
 
 }
 

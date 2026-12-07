@@ -922,10 +922,10 @@ void LastFMScrobbler::Love() {
   ParamList params = ParamList()
     << Param(u"method"_s, u"track.love"_s)
     << Param(u"artist"_s, prefer_albumartist_ ? song_playing_.effective_albumartist() : song_playing_.artist())
-    << Param(u"track"_s, song_playing_.title());
+    << Param(u"track"_s, StripTitle(song_playing_.title()));
 
   if (!song_playing_.album().isEmpty()) {
-    params << Param(u"album"_s, song_playing_.album());
+    params << Param(u"album"_s, StripAlbum(song_playing_.album()));
   }
 
   if (!prefer_albumartist_ && !song_playing_.albumartist().isEmpty()) {
