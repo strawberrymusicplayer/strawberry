@@ -24,7 +24,10 @@
 #include <cmath>
 #include <vector>
 
+#include <QColor>
+#include <QImage>
 #include <QPainter>
+#include <QPalette>
 #include <QString>
 #include <QTest>
 
@@ -32,6 +35,7 @@
 #include "engine/enginebase.h"
 #include "analyzer/blockanalyzer.h"
 #include "analyzer/boomanalyzer.h"
+#include "analyzer/waverubberanalyzer.h"
 
 using std::make_shared;
 
@@ -182,4 +186,28 @@ TEST(AnalyzerBaseTest, BoomAnalyzerPausedShowsLastSpectrum) {
 
 TEST(AnalyzerBaseTest, BlockAnalyzerPausedBeforePlayingShowsNothing) {
   CheckPausedBeforePlayingShowsNothing<BlockAnalyzer>();
+}
+
+// Regression test: the canvas was filled with another color when the analyzer was resized than for the frames, so while paused, the analyzer showed the wrong background color.
+TEST(AnalyzerBaseTest, WaveRubberAnalyzerResizedWhilePausedHasWindowColor) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  engine->SetState(EngineBase::State::Paused);
+
+  WaveRubberAnalyzer analyzer(nullptr);
+  QPalette palette = analyzer.palette();
+  palette.setColor(QPalette::Window, QColor(0x20, 0x20, 0x40));
+  palette.setColor(QPalette::AlternateBase, QColor(0xe0, 0xe0, 0xe0));
+  analyzer.setPalette(palette);
+  analyzer.set_engine(engine);
+  analyzer.resize(200, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  analyzer.resize(300, 100);
+  const QImage image = analyzer.grab().toImage();
+
+  ASSERT_EQ(300, image.width());
+  EXPECT_EQ(palette.color(QPalette::Window).rgb(), image.pixelColor(image.width() - 1, image.height() - 1).rgb());
+
 }
