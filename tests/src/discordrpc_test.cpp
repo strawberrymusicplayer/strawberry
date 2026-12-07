@@ -163,6 +163,11 @@ TEST_F(DiscordRPCTest, ShortTextsArePadded) {
 // Regression test: when connecting to a path failed, the next path was connected from the error signal, so when it was connected right away, QLocalSocket closed it after the error signal, and it was not connected again until Strawberry was restarted.
 TEST_F(DiscordRPCTest, PathConnectedAfterFailedPathStaysConnected) {
 
+#ifdef Q_OS_WIN32
+  // On Windows, Discord uses named pipes, which don't depend on the environment variables, so the test can't point the paths at its own directories, and it would connect to Discord if it's running.
+  GTEST_SKIP() << "Discord uses fixed named pipes on Windows.";
+#endif
+
   // The paths in the first directory don't exist, Discord listens in the second directory.
   QTemporaryDir no_discord_dir;
   QTemporaryDir discord_dir;
