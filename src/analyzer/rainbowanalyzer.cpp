@@ -37,6 +37,8 @@
 #include <QPoint>
 #include <QSize>
 #include <QTimerEvent>
+#include <QShowEvent>
+#include <QHideEvent>
 
 #include "fht.h"
 #include "analyzerbase.h"
@@ -60,7 +62,6 @@ constexpr float kPixelScale = 0.02F;
 
 RainbowAnalyzer::RainbowAnalyzer(const RainbowType rbtype, QWidget *parent)
     : AnalyzerBase(parent, 9),
-      timer_id_(startTimer(kFrameIntervalMs)),
       frame_(0),
       current_buffer_(0),
       available_rainbow_width_(0),
@@ -87,9 +88,23 @@ RainbowAnalyzer::RainbowAnalyzer(const RainbowType rbtype, QWidget *parent)
 
 void RainbowAnalyzer::transform(Scope &s) { fht_->spectrum(s.data()); }
 
+void RainbowAnalyzer::showEvent(QShowEvent *e) {
+
+  AnalyzerBase::showEvent(e);
+  frame_timer_.start(kFrameIntervalMs, this);
+
+}
+
+void RainbowAnalyzer::hideEvent(QHideEvent *e) {
+
+  AnalyzerBase::hideEvent(e);
+  frame_timer_.stop();
+
+}
+
 void RainbowAnalyzer::timerEvent(QTimerEvent *e) {
 
-  if (e->timerId() == timer_id_) {
+  if (e->timerId() == frame_timer_.timerId()) {
     frame_ = (frame_ + 1) % kFrameCount[rainbowtype_];
   }
   else {

@@ -35,10 +35,13 @@
 #include <QPen>
 #include <QBrush>
 #include <QRect>
+#include <QBasicTimer>
 
 class QWidget;
 class QTimerEvent;
 class QResizeEvent;
+class QShowEvent;
+class QHideEvent;
 
 class RainbowAnalyzer : public AnalyzerBase {
   Q_OBJECT
@@ -55,6 +58,8 @@ class RainbowAnalyzer : public AnalyzerBase {
   void transform(Scope &s) override;
   void analyze(QPainter &p, const Scope &s, const bool new_frame) override;
 
+  void showEvent(QShowEvent *e) override;
+  void hideEvent(QHideEvent *e) override;
   void timerEvent(QTimerEvent *e) override;
   void resizeEvent(QResizeEvent *e) override;
 
@@ -91,8 +96,8 @@ class RainbowAnalyzer : public AnalyzerBase {
   // Rainbow Nyancat & Dash
   QPixmap cat_dash_[2];
 
-  // For the cat or dash animation
-  int timer_id_;
+  // For the cat or dash animation, only running while the analyzer is shown.
+  QBasicTimer frame_timer_;
   int frame_;
 
   // The y positions of each point on the rainbow.
