@@ -75,7 +75,7 @@ RainbowAnalyzer::RainbowAnalyzer(const RainbowType rbtype, QWidget *parent)
   memset(history_, 0, sizeof(history_));
 
   // The pen width is rounded down to whole pixels.
-  const int pen_width = kRainbowHeight[rainbowtype_] / kRainbowBands;
+  const int pen_width = kRainbowHeight[Index(rainbowtype_)] / kRainbowBands;
   for (int i = 0; i < kRainbowBands; ++i) {
     colors_[i] = QPen(QColor::fromHsv(i * 255 / kRainbowBands, 255, 255), pen_width, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin);
 
@@ -105,7 +105,7 @@ void RainbowAnalyzer::hideEvent(QHideEvent *e) {
 void RainbowAnalyzer::timerEvent(QTimerEvent *e) {
 
   if (e->timerId() == frame_timer_.timerId()) {
-    frame_ = (frame_ + 1) % kFrameCount[rainbowtype_];
+    frame_ = (frame_ + 1) % kFrameCount[Index(rainbowtype_)];
   }
   else {
     AnalyzerBase::timerEvent(e);
@@ -121,7 +121,7 @@ void RainbowAnalyzer::resizeEvent(QResizeEvent *e) {
   buffer_[0] = QPixmap();
   buffer_[1] = QPixmap();
 
-  available_rainbow_width_ = width() - kWidth[rainbowtype_] + kRainbowOverlap[rainbowtype_];
+  available_rainbow_width_ = width() - kWidth[Index(rainbowtype_)] + kRainbowOverlap[Index(rainbowtype_)];
   px_per_frame_ = available_rainbow_width_ / (kHistorySize - 1) + 1;
   x_offset_ = px_per_frame_ * (kHistorySize - 1) - available_rainbow_width_;
 
@@ -160,10 +160,10 @@ void RainbowAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame)
     QPointF *dest = polyline;
     float *source = history_;
 
-    const float top_of = static_cast<float>(height()) / 2 - static_cast<float>(kRainbowHeight[rainbowtype_]) / 2;
+    const float top_of = static_cast<float>(height()) / 2 - static_cast<float>(kRainbowHeight[Index(rainbowtype_)]) / 2;
     for (int band = 0; band < kRainbowBands; ++band) {
       // Calculate the Y position of this band.
-      const float y = static_cast<float>(kRainbowHeight[rainbowtype_]) / static_cast<float>(kRainbowBands + 1) * (static_cast<float>(band) + 0.5F) + top_of;
+      const float y = static_cast<float>(kRainbowHeight[Index(rainbowtype_)]) / static_cast<float>(kRainbowBands + 1) * (static_cast<float>(band) + 0.5F) + top_of;
 
       // Add each point in the line.
       for (int x = 0; x < kHistorySize; ++x) {
@@ -197,7 +197,7 @@ void RainbowAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame)
       buffer_painter.setRenderHint(QPainter::Antialiasing);
 
       buffer_painter.drawPixmap(0, 0, buffer_[last_buffer], px_per_frame_, 0, x_offset_ + available_rainbow_width_ - px_per_frame_, 0);
-      buffer_painter.fillRect(x_offset_ + available_rainbow_width_ - px_per_frame_, 0, kWidth[rainbowtype_] - kRainbowOverlap[rainbowtype_] + px_per_frame_, height(), background_brush_);
+      buffer_painter.fillRect(x_offset_ + available_rainbow_width_ - px_per_frame_, 0, kWidth[Index(rainbowtype_)] - kRainbowOverlap[Index(rainbowtype_)] + px_per_frame_, height(), background_brush_);
 
       for (int band = kRainbowBands - 1; band >= 0; --band) {
         buffer_painter.setPen(colors_[band]);
@@ -213,16 +213,16 @@ void RainbowAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame)
   // Nyan nyan nyan nyan dash dash dash dash.
   if (!is_playing_) {
     // Ssshhh!
-    p.drawPixmap(SleepingDestRect(rainbowtype_), cat_dash_[rainbowtype_], SleepingSourceRect(rainbowtype_));
+    p.drawPixmap(SleepingDestRect(rainbowtype_), cat_dash_[Index(rainbowtype_)], SleepingSourceRect(rainbowtype_));
   }
   else {
-    p.drawPixmap(DestRect(rainbowtype_), cat_dash_[rainbowtype_], SourceRect(rainbowtype_));
+    p.drawPixmap(DestRect(rainbowtype_), cat_dash_[Index(rainbowtype_)], SourceRect(rainbowtype_));
   }
 
 }
 
 NyanCatAnalyzer::NyanCatAnalyzer(QWidget *parent)
-    : RainbowAnalyzer(RainbowAnalyzer::Nyancat, parent) {}
+    : RainbowAnalyzer(RainbowType::Nyancat, parent) {}
 
 RainbowDashAnalyzer::RainbowDashAnalyzer(QWidget *parent)
-    : RainbowAnalyzer(RainbowAnalyzer::Dash, parent) {}
+    : RainbowAnalyzer(RainbowType::Dash, parent) {}

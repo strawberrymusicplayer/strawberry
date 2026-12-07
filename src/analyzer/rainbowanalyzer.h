@@ -47,9 +47,9 @@ class RainbowAnalyzer : public AnalyzerBase {
   Q_OBJECT
 
  public:
-  enum RainbowType {
+  enum class RainbowType : int {
     Nyancat = 0,
-    Dash = 1
+    Dash = 1,
   };
 
   explicit RainbowAnalyzer(const RainbowType rbtype, QWidget *parent);
@@ -72,20 +72,23 @@ class RainbowAnalyzer : public AnalyzerBase {
   static const int kFrameCount[];
   static const int kSleepingHeight[];
 
+  // The index into the arrays with the sizes and pictures for the type.
+  static int Index(const RainbowType _rainbowtype) { return static_cast<int>(_rainbowtype); }
+
   inline QRect SourceRect(const RainbowType _rainbowtype) const {
-    return QRect(0, kHeight[_rainbowtype] * frame_, kWidth[_rainbowtype], kHeight[_rainbowtype]);
+    return QRect(0, kHeight[Index(_rainbowtype)] * frame_, kWidth[Index(_rainbowtype)], kHeight[Index(_rainbowtype)]);
   }
 
   inline QRect SleepingSourceRect(const RainbowType _rainbowtype) const {
-    return QRect(0, kHeight[_rainbowtype] * kFrameCount[_rainbowtype], kWidth[_rainbowtype], kSleepingHeight[_rainbowtype]);
+    return QRect(0, kHeight[Index(_rainbowtype)] * kFrameCount[Index(_rainbowtype)], kWidth[Index(_rainbowtype)], kSleepingHeight[Index(_rainbowtype)]);
   }
 
   inline QRect DestRect(const RainbowType _rainbowtype) const {
-    return QRect(width() - kWidth[_rainbowtype], (height() - kHeight[_rainbowtype]) / 2, kWidth[_rainbowtype], kHeight[_rainbowtype]);
+    return QRect(width() - kWidth[Index(_rainbowtype)], (height() - kHeight[Index(_rainbowtype)]) / 2, kWidth[Index(_rainbowtype)], kHeight[Index(_rainbowtype)]);
   }
 
   inline QRect SleepingDestRect(const RainbowType _rainbowtype) const {
-    return QRect(width() - kWidth[_rainbowtype], (height() - kSleepingHeight[_rainbowtype]) / 2, kWidth[_rainbowtype], kSleepingHeight[_rainbowtype]);
+    return QRect(width() - kWidth[Index(_rainbowtype)], (height() - kSleepingHeight[Index(_rainbowtype)]) / 2, kWidth[Index(_rainbowtype)], kSleepingHeight[Index(_rainbowtype)]);
   }
 
  private:
