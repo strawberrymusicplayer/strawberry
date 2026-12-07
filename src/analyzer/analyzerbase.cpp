@@ -26,10 +26,8 @@
 
 #include <cstdint>
 #include <cmath>
-#include <algorithm>
 
 #include <QWidget>
-#include <QList>
 #include <QPainter>
 #include <QColor>
 #include <QPalette>
@@ -44,17 +42,6 @@
 #include <QSize>
 
 #include "engine/enginebase.h"
-
-// INSTRUCTIONS Base2D
-// 1. do anything that depends on height() in init(), Base2D will call it before you are shown
-// 2. otherwise you can use the constructor to initialize things
-// 3. reimplement analyze(), and paint to canvas(), Base2D will update the widget when you return control to it
-// 4. if you want to manipulate the scope, reimplement transform()
-// 5. for convenience <vector> <qpixmap.h> <qwdiget.h> are pre-included
-//
-// TODO:
-// Make an INSTRUCTIONS file
-// can't mod scope in analyze you have to use transform for 2D use setErasePixmap Qt function insetead of m_background
 
 AnalyzerBase::AnalyzerBase(QWidget *parent, const uint scope_size)
     : QWidget(parent),
@@ -92,23 +79,6 @@ void AnalyzerBase::ChangeTimeout(const int timeout) {
     timer_.stop();
     timer_.start(timeout_, this);
   }
-
-}
-
-void AnalyzerBase::transform(Scope &scope) {
-
-  QList<float> aux(fht_->size());
-  if (static_cast<quint64>(aux.size()) >= scope.size()) {
-    std::copy(scope.begin(), scope.end(), aux.begin());
-  }
-  else {
-    std::copy(scope.begin(), scope.begin() + aux.size(), aux.begin());
-  }
-
-  fht_->logSpectrum(scope.data(), aux.data());
-  fht_->scale(scope.data(), 1.0F / 20);
-
-  scope.resize(static_cast<size_t>(fht_->size() / 2));  // second half of values are rubbish
 
 }
 
@@ -163,51 +133,6 @@ void AnalyzerBase::paintEvent(QPaintEvent *e) {
 
 }
 
-int AnalyzerBase::resizeExponent(int exp) {
-
-  if (exp < 3) {
-    exp = 3;
-  }
-  else if (exp > 9) {
-    exp = 9;
-  }
-
-  if (exp != fht_->sizeExp()) {
-    delete fht_;
-    fht_ = nullptr;
-    fht_ = new FHT(static_cast<uint>(exp));
-  }
-  return exp;
-
-}
-
-int AnalyzerBase::resizeForBands(const int bands) {
-
-  int exp = 0;
-  if (bands <= 8) {
-    exp = 4;
-  }
-  else if (bands <= 16) {
-    exp = 5;
-  }
-  else if (bands <= 32) {
-    exp = 6;
-  }
-  else if (bands <= 64) {
-    exp = 7;
-  }
-  else if (bands <= 128) {
-    exp = 8;
-  }
-  else {
-    exp = 9;
-  }
-
-  resizeExponent(exp);
-  return fht_->size() / 2;
-
-}
-
 void AnalyzerBase::demo(QPainter &p) {
 
   static int t = 201;  // FIXME make static to namespace perhaps
@@ -255,18 +180,6 @@ void AnalyzerBase::interpolate(const Scope &in_scope, Scope &out_scope) {
     }
 
     out_scope[i] = in_scope[indexLeft] * (1.0F - static_cast<float>(error)) + in_scope[indexRight] * static_cast<float>(error);
-  }
-
-}
-
-void AnalyzerBase::initSin(Scope &v, const uint size) {
-
-  double step = (M_PI * 2) / size;
-  double radian = 0;
-
-  for (uint i = 0; i < size; i++) {
-    v.push_back(static_cast<float>(sin(radian)));
-    radian += step;
   }
 
 }

@@ -75,10 +75,7 @@ class AnalyzerBase : public QWidget {
   void timerEvent(QTimerEvent *e) override;
   void changeEvent(QEvent *e) override;
 
-  int resizeExponent(int exp);
-  int resizeForBands(const int bands);
-  virtual void init() {}
-  virtual void transform(Scope &scope);
+  virtual void transform(Scope &scope) = 0;
   virtual void analyze(QPainter &p, const Scope &s, const bool new_frame) = 0;
   virtual void demo(QPainter &p);
 
@@ -96,7 +93,6 @@ class AnalyzerBase : public QWidget {
   static void DrawPixelLine(QPainter &p, const int x1, const int x2, const int y, const QColor &color);
 
   void interpolate(const Scope &in_scope, Scope &out_scope);
-  void initSin(Scope &v, const uint size = 6000);
 
  protected:
   QBasicTimer timer_;
