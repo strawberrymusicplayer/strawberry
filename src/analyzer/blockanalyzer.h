@@ -28,6 +28,7 @@
 #include <QObject>
 #include <QList>
 #include <QString>
+#include <QColor>
 #include <QPixmap>
 #include <QPainter>
 #include <QPalette>
@@ -44,6 +45,9 @@ class BlockAnalyzer : public AnalyzerBase {
   Q_INVOKABLE explicit BlockAnalyzer(QWidget *parent);
 
   static const char *kName;
+
+  // The color the fade bars fade to, a darker color with the hue opposite of the window color.
+  static QColor FadeBarColor(const QColor &window_color);
 
  protected:
   void transform(Scope &s) override;

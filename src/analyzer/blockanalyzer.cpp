@@ -342,6 +342,17 @@ QColor ensureContrast(const QColor &bg, const QColor &fg, int amount) {
 
 }
 
+QColor BlockAnalyzer::FadeBarColor(const QColor &window_color) {
+
+  int h = 0, s = 0, v = 0;
+  window_color.darker(150).getHsv(&h, &s, &v);
+
+  // QColor::fromHsv() returns an invalid color, which is black, for a hue of 360 or more, so the hue is wrapped around.
+  // A color without a hue, like gray, has the hue -1 and no saturation, so it stays gray.
+  return QColor::fromHsv((h + 120) % 360, s, v);
+
+}
+
 void BlockAnalyzer::paletteChange() {
 
   // The pixmaps are kept when the window is activated or deactivated, so the colors of the active window are used.
@@ -366,11 +377,7 @@ void BlockAnalyzer::paletteChange() {
   {
     const QColor bg2 = palette().color(QPalette::Active, QPalette::Window).darker(112);
 
-    // make a complimentary fadebar colour
-    // TODO dark is not always correct, dumbo!
-    int h = 0, s = 0, v = 0;
-    palette().color(QPalette::Active, QPalette::Window).darker(150).getHsv(&h, &s, &v);
-    const QColor fg2(QColor::fromHsv(h + 120, s, v));
+    const QColor fg2 = FadeBarColor(palette().color(QPalette::Active, QPalette::Window));
 
     const double dr2 = fg2.red() - bg2.red();
     const double dg2 = fg2.green() - bg2.green();
