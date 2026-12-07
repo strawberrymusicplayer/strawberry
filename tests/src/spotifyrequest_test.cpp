@@ -95,7 +95,7 @@ class FakeSpotifyNetworkAccessManager : public NetworkAccessManager {
  public:
   static constexpr int kArtistsPageSize = 5;
   // The search returns at most this many items in a page, also when more are requested, like the Spotify API.
-  static constexpr int kSearchPageSize = 4;
+  int search_page_size = 4;
 
   int artists_total = 12;
   int search_total = 100;
@@ -148,7 +148,7 @@ class FakeSpotifyNetworkAccessManager : public NetworkAccessManager {
  private:
   QByteArray SearchTracksPage(const int offset, const int limit) const {
 
-    const int count = qMax(0, qMin(qMin(kSearchPageSize, limit > 0 ? limit : kSearchPageSize), search_total - offset));
+    const int count = qMax(0, qMin(qMin(search_page_size, limit > 0 ? limit : search_page_size), search_total - offset));
 
     QJsonArray items;
     for (int i = offset; i < offset + count; ++i) {
@@ -346,6 +346,54 @@ TEST(SpotifyRequestTest, SearchPagingStopsAtSearchLimit) {
   // The pages are only requested for the rest of the search limit.
   EXPECT_EQ(QStringList() << u"0+10"_s << u"4+6"_s << u"8+2"_s, search_pages);
   EXPECT_EQ(10, spy.first().value(1).value<SongMap>().count());
+
+}
+
+// Regression test: the whole search limit was requested in the first page, the Spotify API returns an error for a limit higher than 50, so a search with a higher search limit failed.
+TEST(SpotifyRequestTest, SearchLimitAbovePageSizeIsRequestedInPages) {
+
+  SetFakeSpotifySession();
+  {
+    Settings s;
+    s.beginGroup(QLatin1String(SpotifySettings::kSettingsGroup));
+    s.setValue(QLatin1String(SpotifySettings::kSongsSearchLimit), 120);
+    s.setValue(QLatin1String(SpotifySettings::kFetchAlbums), false);
+    s.endGroup();
+  }
+  const QScopeGuard remove_settings = qScopeGuard([]() {
+    Settings s;
+    s.beginGroup(QLatin1String(SpotifySettings::kSettingsGroup));
+    s.remove(QLatin1String(SpotifySettings::kSongsSearchLimit));
+    s.remove(QLatin1String(SpotifySettings::kFetchAlbums));
+    s.endGroup();
+  });
+
+  SharedPtr<TaskManager> task_manager = make_shared<TaskManager>();
+  SharedPtr<MemoryDatabase> database = make_shared<MemoryDatabase>(task_manager);
+  SharedPtr<FakeSpotifyNetworkAccessManager> network = make_shared<FakeSpotifyNetworkAccessManager>();
+  network->search_page_size = 50;
+  network->search_total = 200;
+  SpotifyService service(task_manager, database, network, nullptr);
+  ASSERT_TRUE(service.authenticated());
+  ASSERT_EQ(120, service.songssearchlimit());
+
+  SpotifyRequest request(&service, network, SpotifyRequest::Type::SearchSongs, nullptr);
+  QSignalSpy spy(&request, &SpotifyRequest::Results);
+  request.Search(1, u"strawberry"_s);
+  request.Process();
+  ASSERT_TRUE(spy.wait(30000));
+
+  QStringList search_pages;
+  for (const QUrl &url : std::as_const(network->requested_urls)) {
+    if (url.path().endsWith("/search"_L1)) {
+      const QUrlQuery url_query(url);
+      search_pages << QStringLiteral("%1+%2").arg(url_query.queryItemValue(u"offset"_s).toInt()).arg(url_query.queryItemValue(u"limit"_s));
+    }
+  }
+
+  // The pages have at most 50 items, the next page is also requested after a full page, until the search limit is reached.
+  EXPECT_EQ(QStringList() << u"0+50"_s << u"50+50"_s << u"100+20"_s, search_pages);
+  EXPECT_EQ(120, spy.first().value(1).value<SongMap>().count());
 
 }
 
