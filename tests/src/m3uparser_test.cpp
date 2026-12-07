@@ -807,4 +807,55 @@ TEST_F(M3UParserTest, RelativeFileNameWithLineBreakIsKeptRelative) {
 }
 #endif
 
+// Regression test: the length of #EXTINF was read as a whole number, so a length with decimals, like in HLS playlists, lost the artist, the title and the length.
+TEST_F(M3UParserTest, ExtInfWithDecimalLengthIsLoaded) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+  M3UParser parser = MakeParser();
+
+  const QString playlist_path = tmp.filePath(u"playlist.m3u8"_s);
+  ASSERT_TRUE(WriteFile(playlist_path, u"#EXTM3U\n#EXTINF:215.5,Artist - Title\nhttps://example.com/stream/1\n"_s));
+  const ParserBase::LoadResult result = Load(parser, playlist_path);
+  ASSERT_EQ(result.songs.size(), 1);
+  EXPECT_EQ(result.songs[0].artist(), u"Artist"_s);
+  EXPECT_EQ(result.songs[0].title(), u"Title"_s);
+  EXPECT_EQ(result.songs[0].length_nanosec(), 215500000000LL);
+
+}
+
+// Regression test: attributes after the length of #EXTINF, like in IPTV playlists, made the length invalid, so the station lost its name, and a comma in the value of an attribute would have split the line there.
+TEST_F(M3UParserTest, ExtInfWithAttributesIsLoaded) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+  M3UParser parser = MakeParser();
+
+  const QString playlist_path = tmp.filePath(u"playlist.m3u8"_s);
+  ASSERT_TRUE(WriteFile(playlist_path, u"#EXTM3U\n#EXTINF:-1 tvg-logo=\"https://example.com/logo.png\" group-title=\"Pop, Rock\",Station Name\nhttps://example.com/stream/1\n"_s));
+  const ParserBase::LoadResult result = Load(parser, playlist_path);
+  ASSERT_EQ(result.songs.size(), 1);
+  EXPECT_EQ(result.songs[0].artist(), QString());
+  EXPECT_EQ(result.songs[0].title(), u"Station Name"_s);
+  EXPECT_LE(result.songs[0].length_nanosec(), 0);
+
+}
+
+// Regression test: the other #EXT tags were read like #EXTINF, so the size of the file in #EXTBYT replaced the length of the song.
+TEST_F(M3UParserTest, OtherExtTagIsNotLength) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+  M3UParser parser = MakeParser();
+
+  const QString playlist_path = tmp.filePath(u"playlist.m3u8"_s);
+  ASSERT_TRUE(WriteFile(playlist_path, u"#EXTM3U\n#EXTINF:200,Artist - Title\n#EXTBYT:12345\nhttps://example.com/stream/1\n"_s));
+  const ParserBase::LoadResult result = Load(parser, playlist_path);
+  ASSERT_EQ(result.songs.size(), 1);
+  EXPECT_EQ(result.songs[0].artist(), u"Artist"_s);
+  EXPECT_EQ(result.songs[0].title(), u"Title"_s);
+  EXPECT_EQ(result.songs[0].length_nanosec(), 200000000000LL);
+
+}
+
 }  // namespace

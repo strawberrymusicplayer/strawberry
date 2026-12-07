@@ -20,7 +20,9 @@
  */
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <limits>
 
 #include <QObject>
 #include <QIODevice>
@@ -135,7 +137,8 @@ void M3UParser::ParsePlaylistData(QIODevice *device, const QDir &dir, QSet<QStri
       if (type == M3UType::EXTENDED && line.startsWith(QLatin1String(kCueTrackTag))) {
         current_metadata.track = line.mid(static_cast<qsizetype>(strlen(kCueTrackTag))).toInt();
       }
-      else if (type == M3UType::EXTENDED && line.startsWith("#EXT"_L1)) {
+      // Only #EXTINF has the length, artist and title, the other tags, like #EXTBYT with the size of the file, are not the length.
+      else if (type == M3UType::EXTENDED && line.startsWith("#EXTINF:"_L1)) {
         if (!ParseMetadata(line, &current_metadata)) {
           qLog(Warning) << "Failed to parse metadata: " << line;
         }
@@ -253,17 +256,34 @@ bool M3UParser::ParseMetadata(const QString &line, M3UParser::Metadata *metadata
 
   // Extended info, eg.
   // #EXTINF:123,Sample Artist - Sample title
-  QString info = line.section(u':', 1);
-  QString l = info.section(u',', 0, 0);
+  // The length can have decimals, like in HLS playlists, and can be followed by attributes, like in IPTV playlists, e.g. #EXTINF:-1 tvg-logo="logo.png" group-title="Pop, Rock",Station
+  // The track info is after the first comma which is not in the quoted value of an attribute.
+  const QString info = line.section(u':', 1);
+  qsizetype comma = -1;
+  bool quoted = false;
+  for (qsizetype i = 0; i < info.size(); ++i) {
+    if (info[i] == u'"') {
+      quoted = !quoted;
+    }
+    else if (info[i] == u',' && !quoted) {
+      comma = i;
+      break;
+    }
+  }
+  const QString duration_and_attributes = comma >= 0 ? info.left(comma) : info;
+
   bool ok = false;
-  int length = l.toInt(&ok);
+  const double length = duration_and_attributes.section(u' ', 0, 0, QString::SectionSkipEmpty).toDouble(&ok);
   if (!ok) {
     return false;
   }
-  metadata->length = length * kNsecPerSec;
+  // A stream has the length -1, a length which doesn't fit in nanoseconds is not used either.
+  if (std::isfinite(length) && length > 0 && length < static_cast<double>(std::numeric_limits<qint64>::max() / kNsecPerSec)) {
+    metadata->length = static_cast<qint64>(std::llround(length * static_cast<double>(kNsecPerSec)));
+  }
 
   // Split at the first " - " only, the title can contain " - " too, e.g. "Artist - Title - Remastered".
-  const QString track_info = info.section(u',', 1);
+  const QString track_info = comma >= 0 ? info.mid(comma + 1) : QString();
   const qsizetype separator = track_info.indexOf(u" - "_s);
   if (separator >= 0) {
     metadata->artist = track_info.left(separator).trimmed();
