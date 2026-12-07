@@ -460,6 +460,43 @@ TEST(AnalyzerBaseTest, SonogramAnalyzerScrollsWithDevicePixels) {
 
 }
 
+// The new column has a row for each value of the spectrum, from the bottom, the top row has the window color.
+TEST(AnalyzerBaseTest, SonogramAnalyzerColumnShowsSpectrumWithDevicePixels) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  ScopeRecordingAnalyzer<SonogramAnalyzer> analyzer;
+  ShowAndDrawFrame(analyzer, engine);
+  const qreal device_pixel_ratio = analyzer.devicePixelRatioF();
+  const QImage image = analyzer.grab().toImage();
+  const std::vector<float> &spectrum = analyzer.analyzed_scope;
+  const QColor window_color = analyzer.palette().color(QPalette::Window);
+  ASSERT_FALSE(spectrum.empty());
+
+  EXPECT_EQ(window_color, PixelColor(image, device_pixel_ratio, analyzer.width() - 1, 0));
+
+  int colored_rows = 0;
+  for (int y = analyzer.height() - 1; y > 0; --y) {
+    const size_t i = static_cast<size_t>(analyzer.height() - 1 - y);
+    QColor expected_color = window_color;
+    if (i < spectrum.size()) {
+      const float value = spectrum[i];
+      if (value >= 1.0F) {
+        expected_color = Qt::red;
+      }
+      else if (value >= 0.05F) {
+        expected_color = QColor::fromHsv(95 - static_cast<int>(value * 90.0), 255, 255);
+      }
+      else if (value >= 0.005F) {
+        expected_color = QColor::fromHsv(95, 255, 255 - static_cast<int>(value * 4000.0));
+      }
+    }
+    if (expected_color != window_color) ++colored_rows;
+    EXPECT_EQ(expected_color.rgb(), PixelColor(image, device_pixel_ratio, analyzer.width() - 1, y).rgb()) << "Row " << y;
+  }
+  EXPECT_GT(colored_rows, 0);
+
+}
+
 // The outline and line are drawn with rectangles, which cover the same pixels as a pen of width 1 without scaling.
 TEST(AnalyzerBaseTest, PixelOutlineAndLineCoverSamePixelsAsPen) {
 
