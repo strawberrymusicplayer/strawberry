@@ -625,4 +625,33 @@ TEST_F(PlayerTest, DoesNotResumePlaybackOnClosedPlaylist) {
 
 }
 
+// Regression test: restarting the current track didn't emit Seeked, the MPRIS track ID is the same, so the MPRIS clients kept counting from the previous position.
+TEST_F(PlayerTest, RestartingTrackEmitsSeeked) {
+
+  UseRestartBehaviourWithLastPressed(QDateTime::currentDateTime().addSecs(-10));
+  player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, true);
+  QSignalSpy spy_seeked(&*player_, &Player::Seeked);
+
+  player_->Previous();
+
+  ASSERT_EQ(1, spy_seeked.count());
+  EXPECT_EQ(0, spy_seeked.first().first().toLongLong());
+  EXPECT_EQ(0, playlist_manager_->active()->current_row());
+
+}
+
+// Playing another track changes the MPRIS track ID, so it's not seeked.
+TEST_F(PlayerTest, ChangingTrackDoesNotEmitSeeked) {
+
+  PlayTrackLoadingAsynchronously(0);
+  if (HasFatalFailure()) return;
+  QSignalSpy spy_seeked(&*player_, &Player::Seeked);
+
+  PlayTrackLoadingAsynchronously(1);
+  if (HasFatalFailure()) return;
+
+  EXPECT_EQ(0, spy_seeked.count());
+
+}
+
 }  // namespace

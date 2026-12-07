@@ -869,6 +869,9 @@ void Player::PlayAt(const int index, const bool pause, const quint64 offset_nano
     change |= EngineBase::TrackChangeType::SameAlbum;
   }
 
+  // The current track can be played again, like when it's restarted with Previous or repeated.
+  const bool same_item = current_item_ && playlist_manager_->active()->item_at(index) == current_item_;
+
   if (reshuffle) playlist_manager_->active()->ReshuffleIndices();
 
   playlist_manager_->active()->set_current_row(index, autoscroll, false, force_inform);
@@ -894,6 +897,11 @@ void Player::PlayAt(const int index, const bool pause, const quint64 offset_nano
     if (end_time_s < (current_song.length_nanosec() / 1'000'000'000L)) {
       play_end_sec_ = end_time_s;
     }
+  }
+
+  // The track ID for MPRIS is the same when the current track is played again, so the position is only taken as changed when it's seeked, otherwise the clients keep counting from the previous position.
+  if (same_item) {
+    Q_EMIT Seeked(static_cast<qint64>(play_offset_nanosec_ / 1000));
   }
 
   // A stream URL from an earlier playback of the item can have expired, or contain credentials that are not valid anymore, load it with the URL handler again.
