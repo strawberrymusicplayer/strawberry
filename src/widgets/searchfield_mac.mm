@@ -212,7 +212,12 @@ SearchField::SearchField(QWidget *parent) : QWidget(parent) {
 
   new QVBoxLayout(this);
   layout()->setContentsMargins(0, 0, 0, 0);
-  layout()->addWidget(QWidget::createWindowContainer(QWindow::fromWinId(WId(pimpl->nsSearchField)), this));
+  QWidget *container = QWidget::createWindowContainer(QWindow::fromWinId(WId(pimpl->nsSearchField)), this);
+  layout()->addWidget(container);
+
+  // The focus is given to the container, which activates the window of the native search field, so it gets the focus.
+  container->setFocusPolicy(Qt::StrongFocus);
+  setFocusProxy(container);
 
   [pool drain];
 
@@ -299,12 +304,6 @@ QString SearchField::placeholderText() const {
 
   return toQString([[pimpl->nsSearchField cell] placeholderString]);
 
-}
-
-void SearchField::setFocus(Qt::FocusReason) {}
-
-void SearchField::setFocus() {
-  setFocus(Qt::OtherFocusReason);
 }
 
 void SearchField::resizeEvent(QResizeEvent *resizeEvent) {

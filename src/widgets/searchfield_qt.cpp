@@ -64,6 +64,9 @@ SearchField::SearchField(QWidget *parent) : QWidget(parent) {
 
   pimpl = new SearchFieldPrivate(this, lineEdit, clearbutton);
 
+  // The focus is given to the line edit, also when it's given to the search field by Qt.
+  setFocusProxy(lineEdit);
+
   setIconSize(kDefaultIconSize);
 
   QVBoxLayout *layout = new QVBoxLayout(this);
@@ -107,20 +110,6 @@ void SearchField::setPlaceholderText(const QString &text) {
 
 QString SearchField::placeholderText() const {
   return pimpl->lineedit_->placeholderText();
-}
-
-bool SearchField::hasFocus() const {
-  Q_ASSERT(pimpl && pimpl->lineedit_);
-  return pimpl && pimpl->lineedit_ && pimpl->lineedit_->hasFocus();
-}
-
-void SearchField::setFocus(Qt::FocusReason reason) {
-  Q_ASSERT(pimpl && pimpl->lineedit_);
-  if (pimpl && pimpl->lineedit_) pimpl->lineedit_->setFocus(reason);
-}
-
-void SearchField::setFocus() {
-  setFocus(Qt::OtherFocusReason);
 }
 
 void SearchField::clear() {
