@@ -41,6 +41,7 @@ class SavePlaylistsDialog : public QDialog {
 
  private Q_SLOTS:
   void SelectPath();
+  void PathChanged(const QString &text);
 
  private:
   Ui_SavePlaylistsDialog *ui_;

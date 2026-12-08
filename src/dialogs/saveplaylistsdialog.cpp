@@ -54,6 +54,8 @@ SavePlaylistsDialog::SavePlaylistsDialog(const QStringList &types, const QString
   }
 
   QObject::connect(ui_->button_path, &QPushButton::clicked, this, &SavePlaylistsDialog::SelectPath);
+  QObject::connect(ui_->lineedit_path, &QLineEdit::textChanged, this, &SavePlaylistsDialog::PathChanged);
+  PathChanged(ui_->lineedit_path->text());
 
 }
 
@@ -71,11 +73,17 @@ QString SavePlaylistsDialog::extension() const {
 
 void SavePlaylistsDialog::SelectPath() {
 
-  const QString path = QFileDialog::getExistingDirectory(nullptr, tr("Select directory for the playlists"), ui_->lineedit_path->text(), QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
+  const QString path = QFileDialog::getExistingDirectory(this, tr("Select directory for the playlists"), ui_->lineedit_path->text(), QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
 
   if (path.isEmpty()) return;
 
   ui_->lineedit_path->setText(path);
+
+}
+
+void SavePlaylistsDialog::PathChanged(const QString &text) {
+
+  ui_->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(!text.isEmpty());
 
 }
 
@@ -87,7 +95,7 @@ void SavePlaylistsDialog::accept() {
   }
 
   if (!QFileInfo(path).isDir()) {
-    QMessageBox(QMessageBox::Warning, tr("Directory does not exist."), tr("Directory does not exist."), QMessageBox::Ok).exec();
+    QMessageBox::warning(this, windowTitle(), tr("Directory does not exist."));
     return;
   }
 

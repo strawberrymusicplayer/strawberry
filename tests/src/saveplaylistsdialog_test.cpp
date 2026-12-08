@@ -29,6 +29,7 @@
 #include <QPushButton>
 #include <QDialogButtonBox>
 #include <QMessageBox>
+#include <QWidget>
 
 #include "core/settings.h"
 #include "constants/playlistsettings.h"
@@ -66,6 +67,8 @@ class SavePlaylistsDialogTest : public ::testing::Test {
       if (!messagebox) return;
       timer->stop();
       warned_ = true;
+      warning_parent_ = messagebox->parentWidget();
+      warning_title_ = messagebox->windowTitle();
       messagebox->button(QMessageBox::Ok)->click();
     });
     timer->start(10);
@@ -88,6 +91,8 @@ class SavePlaylistsDialogTest : public ::testing::Test {
 
   QTemporaryDir temp_dir_;
   bool warned_ = false;
+  QWidget *warning_parent_ = nullptr;
+  QString warning_title_;
 };
 
 TEST_F(SavePlaylistsDialogTest, DirectoryIsAccepted) {
@@ -116,6 +121,32 @@ TEST_F(SavePlaylistsDialogTest, FileIsNotAccepted) {
   EXPECT_TRUE(warned_);
   EXPECT_NE(QDialog::Accepted, dialog.result());
   EXPECT_TRUE(SavedPath().isEmpty());
+
+  // The warning is shown over the dialog, with the title of the dialog.
+  EXPECT_EQ(&dialog, warning_parent_);
+  EXPECT_EQ(dialog.windowTitle(), warning_title_);
+
+}
+
+// Regression test: OK could be clicked without a directory, which did nothing.
+TEST_F(SavePlaylistsDialogTest, OkIsDisabledWithoutDirectory) {
+
+  SavePlaylistsDialog dialog(QStringList() << u"m3u"_s, u"m3u"_s);
+  QLineEdit *lineedit_path = dialog.findChild<QLineEdit*>(u"lineedit_path"_s);
+  ASSERT_TRUE(lineedit_path);
+  QDialogButtonBox *buttonbox = dialog.findChild<QDialogButtonBox*>(u"buttonBox"_s);
+  ASSERT_TRUE(buttonbox);
+  QPushButton *ok = buttonbox->button(QDialogButtonBox::Ok);
+  ASSERT_TRUE(ok);
+
+  // The home directory is shown when no directory was saved.
+  EXPECT_TRUE(ok->isEnabled());
+
+  lineedit_path->clear();
+  EXPECT_FALSE(ok->isEnabled());
+
+  lineedit_path->setText(temp_dir_.path());
+  EXPECT_TRUE(ok->isEnabled());
 
 }
 
