@@ -37,7 +37,6 @@ class FancyTabBar : public QTabBar {
 
   QString TabText(const int index) const;
   QSize sizeHint() const override;
-  int width() const;
 
  protected:
   QSize tabSizeHint(const int index) const override;

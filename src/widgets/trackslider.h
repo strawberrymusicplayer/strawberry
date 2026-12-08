@@ -75,7 +75,6 @@ class TrackSlider : public QWidget {
 #endif
 
   void SetSeekbarMode(const SeekbarMode seekbar_mode);
-  SeekbarMode seekbar_mode() const { return seekbar_mode_; }
 
   // Re-resolves the active seekbar mode from the proxy styles' (already refreshed) show state.
   // Call after the moodbar/waveform proxy styles reload their settings so a change made from either Preferences page — not just the context menu — keeps the two visualizations mutually exclusive and the active QStyle / seekbar_mode_ consistent.
@@ -88,7 +87,6 @@ class TrackSlider : public QWidget {
   void Seek(const int gap);
 
  Q_SIGNALS:
-  void ValueChanged(const int value);
   void ValueChangedSeconds(const quint64 value);
 
   void SeekForward();

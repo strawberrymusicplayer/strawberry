@@ -70,7 +70,6 @@ class PlayingWidget : public QWidget {
   void ShowAboveStatusBarChanged(const bool above);
 
  public Q_SLOTS:
-  void Playing();
   void Stopped();
   void SongChanged(const Song &song);
   void SearchCoverInProgress();
@@ -139,7 +138,6 @@ class PlayingWidget : public QWidget {
   void SetImage(const QImage &image);
   void DrawContents(QPainter *p);
   void ScaleCover();
-  void GetCoverAutomatically();
 };
 
 #endif  // PLAYINGWIDGET_H

@@ -30,7 +30,6 @@
 #include <QFontMetrics>
 #include <QPoint>
 
-class QMouseEvent;
 class QPaintEvent;
 class QEvent;
 
@@ -54,7 +53,6 @@ class TrackSliderPopup : public QWidget {
  private:
   void UpdatePixmap();
   void UpdatePosition();
-  void SendMouseEventToParent(QMouseEvent *e);
 
  private:
   QString text_;

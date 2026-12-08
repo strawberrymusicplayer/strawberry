@@ -52,7 +52,6 @@ SearchField::SearchField(QWidget *parent) : QWidget(parent) {
   QObject::connect(lineEdit, &QLineEdit::textChanged, this, &SearchField::textChanged);
   QObject::connect(lineEdit, &QLineEdit::editingFinished, this, &SearchField::editingFinished);
   QObject::connect(lineEdit, &QLineEdit::returnPressed, this, &SearchField::returnPressed);
-  QObject::connect(lineEdit, &QLineEdit::textChanged, this, &SearchField::setText);
 
   QPushButton *clearbutton = new QPushButton(this);
   QIcon clearIcon(IconLoader::Load(u"edit-clear-locationbar-ltr"_s));

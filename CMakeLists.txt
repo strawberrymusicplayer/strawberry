@@ -854,7 +854,6 @@ set(SOURCES
   src/widgets/playingwidget.cpp
   src/widgets/renametablineedit.cpp
   src/widgets/sliderslider.cpp
-  src/widgets/prettyslider.cpp
   src/widgets/volumeslider.cpp
   src/widgets/stickyslider.cpp
   src/widgets/stretchheaderview.cpp
@@ -1169,7 +1168,6 @@ set(HEADERS
   src/widgets/playingwidget.h
   src/widgets/renametablineedit.h
   src/widgets/sliderslider.h
-  src/widgets/prettyslider.h
   src/widgets/volumeslider.h
   src/widgets/stickyslider.h
   src/widgets/stretchheaderview.h

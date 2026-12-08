@@ -74,22 +74,6 @@ QSize FancyTabBar::sizeHint() const {
 
 }
 
-int FancyTabBar::width() const {
-
-  FancyTabWidget *tabWidget = qobject_cast<FancyTabWidget*>(parentWidget());
-  if (tabWidget && (tabWidget->mode() == FancyTabWidget::Mode::LargeSidebar || tabWidget->mode() == FancyTabWidget::Mode::SmallSidebar)) {
-    int w = 0;
-    for (int i = 0; i < count(); ++i) {
-      if (tabSizeHint(i).width() > w) w = tabSizeHint(i).width();
-    }
-    return w;
-  }
-  else {
-    return QTabBar::width();
-  }
-
-}
-
 QSize FancyTabBar::tabSizeHint(const int index) const {
 
   FancyTabWidget *tabWidget = qobject_cast<FancyTabWidget*>(parentWidget());

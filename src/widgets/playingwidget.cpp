@@ -266,8 +266,6 @@ void PlayingWidget::ShowAboveStatusBar(const bool above) {
 
 }
 
-void PlayingWidget::Playing() {}
-
 void PlayingWidget::Stopped() {
 
   playing_ = false;
