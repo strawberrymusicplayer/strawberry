@@ -28,6 +28,7 @@
 #include <QWidget>
 #include <QDialog>
 #include <QString>
+#include <QStringList>
 
 #include "includes/shared_ptr.h"
 
@@ -41,6 +42,8 @@ class Console : public QDialog {
   explicit Console(const SharedPtr<Database> database, QWidget *parent = nullptr);
   ~Console() override;
 
+  static constexpr int kMaxRows = 1000;
+
  private Q_SLOTS:
   void RunQuery();
 
@@ -48,6 +51,19 @@ class Console : public QDialog {
   void Error(const QString &error);
 
  private:
+  struct QueryResult {
+    QueryResult() : truncated(false), is_select(false), rows_affected(0) {}
+    QString error;
+    QString executed_query;
+    QStringList rows;
+    bool truncated;
+    bool is_select;
+    int rows_affected;
+  };
+
+  static QueryResult ExecQuery(Database *database, const QString &query_text);
+  void ShowResult(const QueryResult &result);
+
   Ui_Console *ui_;
   const SharedPtr<Database> database_;
 };

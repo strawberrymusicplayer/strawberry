@@ -20,6 +20,7 @@
 #include "gtest_include.h"
 
 #include <memory>
+#include <functional>
 
 #include <QString>
 #include <QStringList>
@@ -32,6 +33,13 @@
 #include <QFont>
 #include <QTemporaryDir>
 #include <QSignalSpy>
+#include <QThread>
+#include <QSemaphore>
+#include <QScopeGuard>
+#include <QMetaObject>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QCoreApplication>
 
 #include "includes/shared_ptr.h"
 #include "core/database.h"
@@ -48,6 +56,9 @@ class ConsoleTest : public ::testing::Test {
 
     ASSERT_TRUE(temp_dir_.isValid());
     database_ = make_shared<Database>(nullptr, nullptr, temp_dir_.filePath(u"strawberry.db"_s));
+    // The database has its own thread, like in the application.
+    database_->moveToThread(&database_thread_);
+    database_thread_.start();
     console_ = std::make_unique<Console>(database_);
 
     query_ = console_->findChild<QLineEdit*>(u"query"_s);
@@ -60,11 +71,41 @@ class ConsoleTest : public ::testing::Test {
   }
 
   void TearDown() override {
+
     console_.reset();
+
+    // The connection of the database thread is closed there, then the database is moved back to be deleted here.
+    QThread *main_thread = QThread::currentThread();
+    Database *database = &*database_;
+    QMetaObject::invokeMethod(database, [database, main_thread]() {
+      database->Close();
+      database->moveToThread(main_thread);
+    }, Qt::BlockingQueuedConnection);
+    database_thread_.quit();
+    database_thread_.wait();
     database_->Close();
+
+  }
+
+  static bool WaitFor(const std::function<bool()> &condition) {
+    QElapsedTimer timer;
+    timer.start();
+    while (!condition()) {
+      if (timer.elapsed() > 10000) return false;
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    }
+    return true;
+  }
+
+  // Runs the query, and waits for the result to be shown.
+  bool RunQuery(const QString &query) {
+    query_->setText(query);
+    run_->click();
+    return WaitFor([this]() { return run_->isEnabled(); });
   }
 
   QTemporaryDir temp_dir_;
+  QThread database_thread_;
   SharedPtr<Database> database_;
   std::unique_ptr<Console> console_;
   QLineEdit *query_ = nullptr;
@@ -78,8 +119,7 @@ TEST_F(ConsoleTest, QueryIsShownAsWritten) {
   const QString query = u"SELECT 1 WHERE '<i>' <> '&amp;'"_s;
   QSignalSpy error_spy(&*console_, &Console::Error);
 
-  query_->setText(query);
-  run_->click();
+  ASSERT_TRUE(RunQuery(query));
 
   EXPECT_TRUE(error_spy.isEmpty());
   const QStringList lines = output_->toPlainText().split(u'\n');
@@ -94,8 +134,7 @@ TEST_F(ConsoleTest, ValuesAreShownAsTheyAre) {
 
   QSignalSpy error_spy(&*console_, &Console::Error);
 
-  query_->setText(u"SELECT '<b>bold</b>', '&amp;', '<a href=\"https://example.com\">link</a>'"_s);
-  run_->click();
+  ASSERT_TRUE(RunQuery(u"SELECT '<b>bold</b>', '&amp;', '<a href=\"https://example.com\">link</a>'"_s));
 
   EXPECT_TRUE(error_spy.isEmpty());
   const QStringList lines = output_->toPlainText().split(u'\n');
@@ -109,6 +148,62 @@ TEST_F(ConsoleTest, ValuesAreShownAsTheyAre) {
     EXPECT_NE(QFont::Bold, char_format.fontWeight());
     EXPECT_FALSE(char_format.isAnchor());
   }
+
+}
+
+// Regression test: the query was run in the thread of the window, so the window was blocked while the query waited for the database.
+TEST_F(ConsoleTest, QueryDoesNotBlockWindow) {
+
+  // The database thread is kept busy, the query has to wait for it.
+  QSemaphore database_busy;
+  QSemaphore database_released;
+  QMetaObject::invokeMethod(&*database_, [&database_busy, &database_released]() {
+    database_busy.release();
+    database_released.acquire();
+  }, Qt::QueuedConnection);
+  const auto release_database = qScopeGuard([&database_released]() { database_released.release(); });
+  ASSERT_TRUE(database_busy.tryAcquire(1, 10000));
+
+  query_->setText(u"SELECT 1"_s);
+  run_->click();
+
+  // The window keeps handling events while the query waits for the database.
+  QElapsedTimer timer;
+  timer.start();
+  while (timer.elapsed() < 200) {
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+  }
+
+  // There is no result yet, and the query can't be run again until there is.
+  EXPECT_FALSE(run_->isEnabled());
+  EXPECT_TRUE(output_->toPlainText().isEmpty());
+
+  database_released.release();
+  EXPECT_TRUE(WaitFor([this]() { return run_->isEnabled(); }));
+  EXPECT_EQ(u"> SELECT 1\n1"_s, output_->toPlainText());
+
+}
+
+TEST_F(ConsoleTest, RowsAreLimited) {
+
+  ASSERT_TRUE(RunQuery(QStringLiteral("WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < %1) SELECT n FROM numbers").arg(Console::kMaxRows + 5)));
+
+  const QStringList lines = output_->toPlainText().split(u'\n');
+  ASSERT_EQ(Console::kMaxRows + 2, lines.count());
+  EXPECT_EQ(u"1"_s, lines[1]);
+  EXPECT_EQ(QString::number(Console::kMaxRows), lines[Console::kMaxRows]);
+  EXPECT_EQ(Console::tr("Only the first %n rows are shown.", nullptr, Console::kMaxRows), lines.last());
+
+}
+
+TEST_F(ConsoleTest, RowsAffectedAreShown) {
+
+  ASSERT_TRUE(RunQuery(u"CREATE TABLE test (value INTEGER)"_s));
+  ASSERT_TRUE(RunQuery(u"INSERT INTO test (value) VALUES (1), (2)"_s));
+
+  const QStringList lines = output_->toPlainText().split(u'\n');
+  ASSERT_FALSE(lines.isEmpty());
+  EXPECT_EQ(Console::tr("%n rows affected.", nullptr, 2), lines.last());
 
 }
 
