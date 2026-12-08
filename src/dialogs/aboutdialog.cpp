@@ -155,6 +155,8 @@ AboutDialog::AboutDialog(QWidget *parent) : QDialog(parent), ui_{} {
 
 QString AboutDialog::MainHtml() const {
 
+  const QString link_color = palette().text().color().name();
+
   QString ret;
 
   ret += "<p>"_L1;
@@ -168,18 +170,18 @@ QString AboutDialog::MainHtml() const {
   ret += "</p>"_L1;
 
   ret += "<p>"_L1;
-  ret += tr("Strawberry is free software released under GPL. The source code is available on %1.").arg(QStringLiteral("<a style=\"color:%1;\" href=\"https://github.com/strawberrymusicplayer/strawberry\">GitHub</a>").arg(palette().text().color().name()));
+  ret += tr("Strawberry is free software released under GPL. The source code is available on %1.").arg(QStringLiteral("<a style=\"color:%1;\" href=\"https://github.com/strawberrymusicplayer/strawberry\">GitHub</a>").arg(link_color));
   ret += "<br />"_L1;
-  ret += tr("You should have received a copy of the GNU General Public License along with this program.  If not, see %1").arg(QStringLiteral("<a style=\"color:%1;\" href=\"https://www.gnu.org/licenses/\">https://www.gnu.org/licenses/</a>").arg(palette().text().color().name()));
+  ret += tr("You should have received a copy of the GNU General Public License along with this program.  If not, see %1").arg(QStringLiteral("<a style=\"color:%1;\" href=\"https://www.gnu.org/licenses/\">https://www.gnu.org/licenses/</a>").arg(link_color));
   ret += "</p>"_L1;
 
   ret += "<p>"_L1;
   ret += tr("If you like Strawberry and can make use of it, consider sponsoring or donating.");
   ret += "<br />"_L1;
   ret += tr("You can sponsor the author on %1 or %2. You can also make a one-time payment through %3.").arg(
-    QStringLiteral("<a style=\"color:%1;\" href=\"https://www.patreon.com/jonaskvinge\">Patreon</a>").arg(palette().text().color().name()),
-    QStringLiteral("<a style=\"color:%1;\" href=\"https://github.com/sponsors/jonaski\">GitHub</a>").arg(palette().text().color().name()),
-    QStringLiteral("<a style=\"color:%1;\" href=\"https://paypal.me/jonaskvinge\">paypal.me/jonaskvinge</a>").arg(palette().text().color().name())
+    QStringLiteral("<a style=\"color:%1;\" href=\"https://www.patreon.com/jonaskvinge\">Patreon</a>").arg(link_color),
+    QStringLiteral("<a style=\"color:%1;\" href=\"https://github.com/sponsors/jonaski\">GitHub</a>").arg(link_color),
+    QStringLiteral("<a style=\"color:%1;\" href=\"https://paypal.me/jonaskvinge\">paypal.me/jonaskvinge</a>").arg(link_color)
   );
 
   ret += "</p>"_L1;
@@ -192,54 +194,32 @@ QString AboutDialog::ContributorsHtml() const {
 
   QString ret;
 
-  ret += "<p>"_L1;
-  ret += "<b>"_L1;
-  ret += tr("Author and maintainer");
-  ret += "</b>"_L1;
-  for (const Person &person : strawberry_authors_) {
-    ret += "<br />"_L1 + PersonToHtml(person);
-  }
-  ret += "</p>"_L1;
-
-  ret += "<p>"_L1;
-  ret += "<b>"_L1;
-  ret += tr("Contributors");
-  ret += "</b>"_L1;
-  for (const Person &person : strawberry_contributors_) {
-    ret += "<br />"_L1 + PersonToHtml(person);
-  }
-  ret += "</p>"_L1;
-
-  ret += "<p>"_L1;
-  ret += "<b>"_L1;
-  ret += tr("Clementine authors");
-  ret += "</b>"_L1;
-  for (const Person &person : clementine_authors_) {
-    ret += "<br />"_L1 + PersonToHtml(person);
-  }
-  ret += "</p>"_L1;
-
-  ret += "<p>"_L1;
-  ret += "<b>"_L1;
-  ret += tr("Clementine contributors");
-  ret += "</b>"_L1;
-  for (const Person &person : clementine_contributors_) {
-    ret += "<br />"_L1 + PersonToHtml(person);
-  }
-  ret += "</p>"_L1;
-
-  ret += "<p>"_L1;
-  ret += "<b>"_L1;
-  ret += tr("Thanks to");
-  ret += "</b>"_L1;
-  for (const Person &person : strawberry_thanks_) {
-    ret += "<br />"_L1 + PersonToHtml(person);
-  }
-  ret += "</p>"_L1;
+  ret += SectionHtml(tr("Author and maintainer"), strawberry_authors_);
+  ret += SectionHtml(tr("Contributors"), strawberry_contributors_);
+  ret += SectionHtml(tr("Clementine authors"), clementine_authors_);
+  ret += SectionHtml(tr("Clementine contributors"), clementine_contributors_);
+  ret += SectionHtml(tr("Thanks to"), strawberry_thanks_);
 
   ret += "<p>"_L1;
   ret += tr("Thanks to all the other Amarok and Clementine contributors.");
   ret += "</p>"_L1;
+  return ret;
+
+}
+
+QString AboutDialog::SectionHtml(const QString &title, const QList<Person> &persons) {
+
+  QString ret;
+
+  ret += "<p>"_L1;
+  ret += "<b>"_L1;
+  ret += title;
+  ret += "</b>"_L1;
+  for (const Person &person : persons) {
+    ret += "<br />"_L1 + PersonToHtml(person);
+  }
+  ret += "</p>"_L1;
+
   return ret;
 
 }
