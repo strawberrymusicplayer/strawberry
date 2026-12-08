@@ -21,12 +21,16 @@
 
 #include "gtest_include.h"
 
+#include <algorithm>
+#include <initializer_list>
+
 #include <QColor>
 #include <QCoreApplication>
 #include <QImage>
 #include <QPalette>
 #include <QSize>
 #include <QTest>
+#include <QWidget>
 
 #include "analyzer/boomanalyzer.h"
 #include "analyzer/turbineanalyzer.h"
@@ -45,6 +49,19 @@ class TestAnalyzer : public Analyzer {
   }
 
   QImage Canvas() const { return Analyzer::canvas_.toImage(); }
+
+  // Updates the heights for a spectrum with the value in all bands.
+  void UpdateHeights(const float value) {
+
+    std::fill(Analyzer::scope_.begin(), Analyzer::scope_.end(), value);
+    Analyzer::UpdateHeights();
+
+  }
+
+  double BarHeight(const float value) const { return Analyzer::BarHeight(value); }
+  double FirstBarHeight() const { return Analyzer::bar_height_[0]; }
+  double FirstPeakHeight() const { return Analyzer::peak_height_[0]; }
+  double BarFallSpeed() const { return Analyzer::K_barHeight_; }
 };
 
 // Returns true when the image has a pixel which isn't the color.
@@ -103,7 +120,94 @@ void CheckBarsKeptWhenResized() {
 
 }
 
+// The bar and the peak go up to the height of the spectrum, then the bar falls at the same speed, and the peak falls faster and faster, but not below the bar.
+template <typename Analyzer>
+void CheckBarsRiseAndFall() {
+
+  TestAnalyzer<Analyzer> analyzer;
+  analyzer.resize(200, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  const double height = analyzer.BarHeight(1.0F);
+  ASSERT_GT(height, 10.0);
+  analyzer.UpdateHeights(1.0F);
+  EXPECT_DOUBLE_EQ(height, analyzer.FirstBarHeight());
+  EXPECT_DOUBLE_EQ(height, analyzer.FirstPeakHeight());
+
+  double previous_peak_fall = 0.0;
+  for (int frame = 1; frame <= 5; ++frame) {
+    const double previous_peak_height = analyzer.FirstPeakHeight();
+    analyzer.UpdateHeights(0.0F);
+    EXPECT_DOUBLE_EQ(height - (frame * analyzer.BarFallSpeed()), analyzer.FirstBarHeight());
+    const double peak_fall = previous_peak_height - analyzer.FirstPeakHeight();
+    EXPECT_GT(peak_fall, previous_peak_fall);
+    EXPECT_GE(analyzer.FirstPeakHeight(), analyzer.FirstBarHeight());
+    previous_peak_fall = peak_fall;
+  }
+
+  // A bar which rises, but stays below the peak, doesn't stop the peak from falling, but the peak doesn't fall below the bar.
+  // The value is found for a bar which is a bit lower than the peak, less than it falls in a frame.
+  const double peak_height = analyzer.FirstPeakHeight();
+  float low_value = 0.0F;
+  float high_value = 1.0F;
+  for (int i = 0; i < 100; ++i) {
+    const float value = (low_value + high_value) / 2.0F;
+    if (analyzer.BarHeight(value) < peak_height - 0.005) {
+      low_value = value;
+    }
+    else {
+      high_value = value;
+    }
+  }
+  const double rising_bar_height = analyzer.BarHeight(low_value);
+  ASSERT_GT(rising_bar_height, analyzer.FirstBarHeight());
+  ASSERT_GT(rising_bar_height, peak_height - 0.01);
+  ASSERT_LT(rising_bar_height, peak_height);
+  analyzer.UpdateHeights(low_value);
+  EXPECT_DOUBLE_EQ(rising_bar_height, analyzer.FirstBarHeight());
+  EXPECT_DOUBLE_EQ(rising_bar_height, analyzer.FirstPeakHeight());
+
+  // A higher value moves the bar and the peak up again.
+  analyzer.UpdateHeights(1.0F);
+  EXPECT_DOUBLE_EQ(height, analyzer.FirstBarHeight());
+  EXPECT_DOUBLE_EQ(height, analyzer.FirstPeakHeight());
+
+  // The bar falls to the bottom, and the peak doesn't fall below it.
+  for (int frame = 0; frame < 200; ++frame) {
+    analyzer.UpdateHeights(0.0F);
+  }
+  EXPECT_EQ(0.0, analyzer.FirstBarHeight());
+  EXPECT_EQ(0.0, analyzer.FirstPeakHeight());
+
+}
+
 }  // namespace
+
+TEST(BoomAnalyzerTest, BarsRiseAndFall) {
+  CheckBarsRiseAndFall<BoomAnalyzer>();
+}
+
+TEST(TurbineAnalyzerTest, BarsRiseAndFall) {
+  CheckBarsRiseAndFall<TurbineAnalyzer>();
+}
+
+// The bars of the turbine analyzer go up and down from the middle, so they have half the height of the boom analyzer, up to half the height of the analyzer.
+TEST(TurbineAnalyzerTest, BarsHaveHalfTheHeight) {
+
+  TestAnalyzer<BoomAnalyzer> boom_analyzer;
+  TestAnalyzer<TurbineAnalyzer> turbine_analyzer;
+  for (QWidget *analyzer : std::initializer_list<QWidget*>{&boom_analyzer, &turbine_analyzer}) {
+    analyzer->resize(200, 80);
+    analyzer->show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(analyzer));
+  }
+
+  EXPECT_NEAR(boom_analyzer.BarHeight(0.5F) / 2.0, turbine_analyzer.BarHeight(0.5F), 0.0001);
+  EXPECT_EQ(79.0, boom_analyzer.BarHeight(100.0F));
+  EXPECT_EQ(39.0, turbine_analyzer.BarHeight(100.0F));
+
+}
 
 TEST(BoomAnalyzerTest, BarsKeptWhenPaletteChanges) {
   CheckBarsKeptWhenPaletteChanges<BoomAnalyzer>();

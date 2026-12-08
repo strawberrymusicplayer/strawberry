@@ -25,6 +25,7 @@
 #include "boomanalyzer.h"
 
 #include <cmath>
+#include <algorithm>
 
 #include <QWidget>
 #include <QPixmap>
@@ -121,46 +122,46 @@ void BoomAnalyzer::analyze(QPainter &p, const Scope &scope, const bool new_frame
     return;
   }
 
-  const uint MAX_HEIGHT = static_cast<uint>(height() - 1);
-
   interpolate(scope, scope_);
-
-  for (size_t i = 0; i < static_cast<size_t>(bands_); ++i) {
-    double h = log10(scope_[i] * 256.0) * F_;
-
-    h = std::min(h, static_cast<double>(MAX_HEIGHT));
-
-    if (h > bar_height_[i]) {
-      bar_height_[i] = h;
-
-      if (h > peak_height_[i]) {
-        peak_height_[i] = h;
-        peak_speed_[i] = 0.01;
-      }
-      else {
-        goto peak_handling;
-      }
-    }
-    else {
-      if (bar_height_[i] > 0.0) {
-        bar_height_[i] -= K_barHeight_;  // 1.4
-        bar_height_[i] = std::max(0.0, bar_height_[i]);
-      }
-
-      peak_handling:
-
-      if (peak_height_[i] > 0.0) {
-        peak_height_[i] -= peak_speed_[i];
-        peak_speed_[i] *= F_peakSpeed_;  // 1.12
-
-        peak_height_[i] = std::max(bar_height_[i], peak_height_[i]);
-        peak_height_[i] = std::max(0.0, peak_height_[i]);
-      }
-    }
-  }
+  UpdateHeights();
 
   DrawCanvas();
   p.drawPixmap(0, 0, canvas_);
+
+}
+
+double BoomAnalyzer::BarHeight(const float value) const {
+
+  const uint max_height = static_cast<uint>(height() - 1);
+  return std::min(log10(value * 256.0) * F_, static_cast<double>(max_height));
+
+}
+
+void BoomAnalyzer::UpdateHeights() {
+
+  for (size_t i = 0; i < static_cast<size_t>(bands_); ++i) {
+    const double h = BarHeight(scope_[i]);
+
+    if (h > bar_height_[i]) {
+      bar_height_[i] = h;
+      // A new peak is kept at the top of the bar, and starts to fall slowly with the next frame.
+      if (h > peak_height_[i]) {
+        peak_height_[i] = h;
+        peak_speed_[i] = 0.01;
+        continue;
+      }
+    }
+    else if (bar_height_[i] > 0.0) {
+      bar_height_[i] = std::max(0.0, bar_height_[i] - K_barHeight_);
+    }
+
+    // The peak falls faster and faster, but not below the bar.
+    if (peak_height_[i] > 0.0) {
+      peak_height_[i] -= peak_speed_[i];
+      peak_speed_[i] *= F_peakSpeed_;
+      peak_height_[i] = std::max(0.0, std::max(bar_height_[i], peak_height_[i]));
+    }
+  }
 
 }
 

@@ -33,11 +33,10 @@ class TurbineAnalyzer : public BoomAnalyzer {
  public:
   Q_INVOKABLE explicit TurbineAnalyzer(QWidget *parent);
 
-  void analyze(QPainter &p, const Scope &scope, const bool new_frame) override;
-
   static const char *kName;
 
  protected:
+  double BarHeight(const float value) const override;
   void DrawCanvas() override;
 };
 

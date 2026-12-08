@@ -32,54 +32,16 @@
 #include <QPointF>
 
 #include "turbineanalyzer.h"
-#include "engine/enginebase.h"
 
 const char *TurbineAnalyzer::kName = QT_TRANSLATE_NOOP("AnalyzerContainer", "Turbine");
 
 TurbineAnalyzer::TurbineAnalyzer(QWidget *parent) : BoomAnalyzer(parent) {}
 
-void TurbineAnalyzer::analyze(QPainter &p, const Scope &scope, const bool new_frame) {
+double TurbineAnalyzer::BarHeight(const float value) const {
 
-  if (!new_frame || engine_->state() == EngineBase::State::Paused) {
-    p.drawPixmap(0, 0, canvas_);
-    return;
-  }
-
-  const uint hd2 = static_cast<uint>(height() / 2);
-  const uint kMaxHeight = hd2 - 1;
-
-  AnalyzerBase::interpolate(scope, scope_);
-
-  for (uint i = 0; i < static_cast<uint>(bands_); ++i) {
-    float h = static_cast<float>(std::min(log10(scope_[i] * 256.0) * F_ * 0.5, kMaxHeight * 1.0));
-
-    if (h > bar_height_[i]) {
-      bar_height_[i] = h;
-      if (h > peak_height_[i]) {
-        peak_height_[i] = h;
-        peak_speed_[i] = 0.01;
-      }
-      else {
-        goto peak_handling;
-      }
-    }
-    else {
-      if (bar_height_[i] > 0.0) {
-        bar_height_[i] -= K_barHeight_;  // 1.4
-        bar_height_[i] = std::max(0.0, bar_height_[i]);
-      }
-
-      peak_handling:
-      if (peak_height_[i] > 0.0) {
-        peak_height_[i] -= peak_speed_[i];
-        peak_speed_[i] *= F_peakSpeed_;  // 1.12
-        peak_height_[i] = std::max(0.0, std::max(bar_height_[i], peak_height_[i]));
-      }
-    }
-  }
-
-  DrawCanvas();
-  p.drawPixmap(0, 0, canvas_);
+  // The bars go up and down from the middle, so they have half the height.
+  const uint max_height = static_cast<uint>(height() / 2) - 1;
+  return static_cast<float>(std::min(log10(value * 256.0) * F_ * 0.5, max_height * 1.0));
 
 }
 
