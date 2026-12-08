@@ -30,6 +30,8 @@
 #include "widgets/tracksliderslider.h"
 #include "widgets/tracksliderpopup.h"
 
+#include "devicepixels.h"
+
 using namespace Qt::Literals::StringLiterals;
 
 // At file scope, since it's a friend of TrackSliderPopup.
@@ -102,5 +104,23 @@ TEST_F(TrackSliderPopupTest, PopupNotDrawnAgainWithinSameSecond) {
   const qint64 pixmap_key_move = PixmapKey(popup);
   MoveMouse(&slider, pos, false);
   EXPECT_EQ(pixmap_key_move, PixmapKey(popup));
+
+}
+
+// Regression test: the popup was drawn on a pixmap without device pixels, so it was scaled up and blurry on high DPI screens.
+TEST_F(TrackSliderPopupTest, PopupIsDrawnWithDevicePixels) {
+
+  QWidget window;
+  window.resize(400, 300);
+  TrackSliderPopup *popup = new TrackSliderPopup(&window);
+  window.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+  const int device_pixel_ratio = WholeDevicePixelRatio(*popup);
+  if (device_pixel_ratio == 0) GTEST_SKIP() << "Needs a whole device pixel ratio above 1, like with QT_SCALE_FACTOR=2.";
+
+  popup->SetTexts(u"1:00"_s, u"+0:10"_s);
+  popup->show();
+
+  EXPECT_TRUE(HasDetailWithinPixels(popup->grab().toImage(), device_pixel_ratio));
 
 }

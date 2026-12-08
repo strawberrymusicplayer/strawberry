@@ -35,6 +35,7 @@
 #include <QPoint>
 #include <QPolygon>
 #include <QRect>
+#include <QSize>
 #include <QMenu>
 #include <QStyle>
 #include <QStyleOption>
@@ -80,8 +81,8 @@ VolumeSlider::VolumeSlider(QWidget *parent, const uint max)
   drawVolumeSliderHandle();
   generateGradient(kArtworkWidth);
 
-  setMinimumWidth(pixmap_inset_.width());
-  setMinimumHeight(pixmap_inset_.height());
+  setMinimumWidth(kArtworkWidth);
+  setMinimumHeight(kArtworkHeight);
 
   QObject::connect(timer_anim_, &QTimer::timeout, this, &VolumeSlider::slotAnimTimer);
 
@@ -126,8 +127,11 @@ void VolumeSlider::paintEvent(QPaintEvent *e) {
   // The gradient and inset pixmaps are generated at the widget width, so the fill and the handle reach the end of the track at 100% volume with any widget width.
   // The artwork has a fixed native size of 112x36.
 
+  // The pixmaps have device pixels, so they are drawn again when the device pixel ratio changed, like when the window was moved to another screen.
+  const qreal device_pixel_ratio = devicePixelRatioF();
+
   // If theme changed since last paintEvent, redraw the volume pixmap with new theme colors
-  if (pixmap_inset_.width() != width() || previous_theme_text_color_ != palette().color(QPalette::WindowText)) {
+  if (qRound(pixmap_inset_.deviceIndependentSize().width()) != width() || !qFuzzyCompare(pixmap_inset_.devicePixelRatio(), device_pixel_ratio) || previous_theme_text_color_ != palette().color(QPalette::WindowText)) {
     pixmap_inset_ = drawVolumePixmap(width());
     previous_theme_text_color_ = palette().color(QPalette::WindowText);
   }
@@ -138,7 +142,7 @@ void VolumeSlider::paintEvent(QPaintEvent *e) {
     drawVolumeSliderHandle();
     previous_theme_highlight_color_ = palette().color(QPalette::Highlight);
   }
-  else if (pixmap_gradient_.width() != width()) {
+  else if (qRound(pixmap_gradient_.deviceIndependentSize().width()) != width() || !qFuzzyCompare(pixmap_gradient_.devicePixelRatio(), device_pixel_ratio)) {
     generateGradient(width());
   }
 
@@ -146,7 +150,8 @@ void VolumeSlider::paintEvent(QPaintEvent *e) {
   const int track_left = trackLeft();
   const int offset = track_left + static_cast<int>(static_cast<double>((trackRight() - track_left) * value()) / std::max(1, maximum()));
 
-  p.drawPixmap(0, 0, pixmap_gradient_, 0, 0, offset, 0);
+  // The width of the part of the gradient is in device pixels of the pixmap.
+  p.drawPixmap(0, 0, pixmap_gradient_, 0, 0, qRound(offset * pixmap_gradient_.devicePixelRatio()), 0);
   p.drawPixmap(0, 0, pixmap_inset_);
   // The handle is kept inside the widget, since it's wider than the space before and after the track, so it would be clipped at 0% and 100%.
   const int handle_width = handle_pixmaps_.value(0).width();
@@ -179,8 +184,10 @@ int VolumeSlider::trackRight() const {
 
 void VolumeSlider::generateGradient(const int pixmap_width) {
 
-  // Scale the fixed-size mask to the widget width, so the gradient fill covers the whole slider.
-  const QImage scaled_mask = pixmap_width > 0 && pixmap_width != gradient_mask_.width() ? gradient_mask_.scaled(pixmap_width, gradient_mask_.height(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation) : gradient_mask_;
+  // Scale the fixed-size mask to the widget width in device pixels, so the gradient fill covers the whole slider, and is sharp on high DPI screens.
+  const qreal device_pixel_ratio = devicePixelRatioF();
+  const QSize device_size(qRound((pixmap_width > 0 ? pixmap_width : gradient_mask_.width()) * device_pixel_ratio), qRound(gradient_mask_.height() * device_pixel_ratio));
+  const QImage scaled_mask = device_size != gradient_mask_.size() ? gradient_mask_.scaled(device_size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation) : gradient_mask_;
 
   QImage gradient_image(scaled_mask.size(), QImage::Format_ARGB32_Premultiplied);
   QPainter p(&gradient_image);
@@ -194,6 +201,8 @@ void VolumeSlider::generateGradient(const int pixmap_width) {
   p.drawImage(0, 0, scaled_mask);
   p.end();
 
+  // The image is drawn in device pixels, so the device pixel ratio is only set when it's done.
+  gradient_image.setDevicePixelRatio(device_pixel_ratio);
   pixmap_gradient_ = QPixmap::fromImage(gradient_image);
 
 }
@@ -226,7 +235,10 @@ void VolumeSlider::changeEvent(QEvent *e) {
 QPixmap VolumeSlider::drawVolumePixmap(const int pixmap_width) const {
 
   const int width_scaled = pixmap_width > 0 ? pixmap_width : kArtworkWidth;
-  QPixmap pixmap(width_scaled, kArtworkHeight);
+  // The pixmap has device pixels, so the lines are sharp on high DPI screens.
+  const qreal device_pixel_ratio = devicePixelRatioF();
+  QPixmap pixmap(qRound(width_scaled * device_pixel_ratio), qRound(kArtworkHeight * device_pixel_ratio));
+  pixmap.setDevicePixelRatio(device_pixel_ratio);
   pixmap.fill(Qt::transparent);
   QPainter painter(&pixmap);
   QPen pen(palette().color(QPalette::WindowText), 0.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);

@@ -26,6 +26,7 @@
 #include <QImage>
 #include <QFontMetrics>
 #include <QSize>
+#include <QSizeF>
 #include <QColor>
 #include <QPainter>
 #include <QPalette>
@@ -64,7 +65,7 @@ TrackSliderPopup::TrackSliderPopup(QWidget *parent)
 
 void TrackSliderPopup::SetTexts(const QString &text, const QString &small_text) {
 
-  if (text == text_ && small_text == small_text_) return;
+  if (text == text_ && small_text == small_text_ && !pixmap_.isNull() && qFuzzyCompare(pixmap_.devicePixelRatio(), devicePixelRatioF())) return;
 
   text_ = text;
   small_text_ = small_text;
@@ -109,7 +110,11 @@ void TrackSliderPopup::UpdatePixmap() {
   const QRect total_rect(0, 0, text_rect1.right() + static_cast<int>(kBlurRadius) + kTextMargin, static_cast<int>(kBlurRadius) + bubble_bottom + kPointLength);
   const QRect bubble_rect(static_cast<int>(kBlurRadius), static_cast<int>(kBlurRadius), total_rect.width() - static_cast<int>(kBlurRadius) * 2, bubble_bottom - static_cast<int>(kBlurRadius));
 
-  if (background_cache_.size() != total_rect.size()) {
+  // The pixmaps have device pixels, so the popup is sharp on high DPI screens.
+  const qreal device_pixel_ratio = devicePixelRatioF();
+  const QSize device_size = (QSizeF(total_rect.size()) * device_pixel_ratio).toSize();
+
+  if (background_cache_.size() != device_size || !qFuzzyCompare(background_cache_.devicePixelRatio(), device_pixel_ratio)) {
     const QColor highlight(palette().color(QPalette::Active, QPalette::Highlight));
     const QColor bg_color_1(highlight.lighter(110));
     const QColor bg_color_2(highlight.darker(120));
@@ -124,13 +129,15 @@ void TrackSliderPopup::UpdatePixmap() {
                  << QPoint(pointy[1].x(), pointy[1].y() - 1)
                  << QPoint(pointy[2].x() - 1, pointy[2].y() - 1);
 
-    background_cache_ = QPixmap(total_rect.size());
+    background_cache_ = QPixmap(device_size);
+    background_cache_.setDevicePixelRatio(device_pixel_ratio);
     background_cache_.fill(Qt::transparent);
     QPainter p(&background_cache_);
     p.setRenderHint(QPainter::Antialiasing);
 
     // Draw the shadow to a different image
-    QImage blur_source(total_rect.size(), QImage::Format_ARGB32);
+    QImage blur_source(device_size, QImage::Format_ARGB32);
+    blur_source.setDevicePixelRatio(device_pixel_ratio);
     blur_source.fill(Qt::transparent);
 
     QPainter blur_painter(&blur_source);
@@ -148,7 +155,8 @@ void TrackSliderPopup::UpdatePixmap() {
     blur_painter.end();
 
     p.save();
-    qt_blurImage(&p, blur_source, kBlurRadius, true, false);
+    // The radius is in pixels of the image.
+    qt_blurImage(&p, blur_source, kBlurRadius * device_pixel_ratio, true, false);
     p.restore();
 
     // Outer bubble
@@ -167,7 +175,8 @@ void TrackSliderPopup::UpdatePixmap() {
     p.drawPolygon(inner_pointy);
   }
 
-  pixmap_ = QPixmap(total_rect.size());
+  pixmap_ = QPixmap(device_size);
+  pixmap_.setDevicePixelRatio(device_pixel_ratio);
   pixmap_.fill(Qt::transparent);
   QPainter p(&pixmap_);
   p.setRenderHint(QPainter::Antialiasing);
@@ -186,11 +195,12 @@ void TrackSliderPopup::UpdatePixmap() {
 
   p.end();
 
-  resize(pixmap_.size());
+  resize(total_rect.size());
   UpdatePosition();
   update();
 }
 
 void TrackSliderPopup::UpdatePosition() {
-  move(pos_.x() - pixmap_.width() / 2, pos_.y() - pixmap_.height() + static_cast<int>(kBlurRadius));
+  const QSize popup_size = pixmap_.deviceIndependentSize().toSize();
+  move(pos_.x() - popup_size.width() / 2, pos_.y() - popup_size.height() + static_cast<int>(kBlurRadius));
 }

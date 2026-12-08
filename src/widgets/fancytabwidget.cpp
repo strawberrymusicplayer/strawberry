@@ -36,6 +36,7 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QPixmap>
+#include <QSizeF>
 #include <QPixmapCache>
 #include <QLayout>
 #include <QContextMenuEvent>
@@ -334,12 +335,15 @@ void FancyTabWidget::paintEvent(QPaintEvent *pe) {
   backgroundRect.setWidth(tabBar()->width());
 
   // The shadow and the border are derived from the base color of StyleHelper, which changes with the palette, also with a custom background color.
-  QString key = QString::asprintf("mh_vertical %d %d %d %d %d %d", backgroundRect.width(), backgroundRect.height(), bg_color_.rgb(), StyleHelper::baseColor().rgb(), (bg_gradient_ ? 1 : 0), (background_pixmap_.isNull() ? 0 : 1));
+  // The pixmap has device pixels, so it's drawn again for another device pixel ratio, like when the window was moved to another screen.
+  const qreal device_pixel_ratio = devicePixelRatioF();
+  QString key = QString::asprintf("mh_vertical %d %d %d %d %d %d %f", backgroundRect.width(), backgroundRect.height(), bg_color_.rgb(), StyleHelper::baseColor().rgb(), (bg_gradient_ ? 1 : 0), (background_pixmap_.isNull() ? 0 : 1), device_pixel_ratio);
 
   QPixmap pixmap;
   if (!QPixmapCache::find(key, &pixmap)) {
 
-    pixmap = QPixmap(backgroundRect.size());
+    pixmap = QPixmap((QSizeF(backgroundRect.size()) * device_pixel_ratio).toSize());
+    pixmap.setDevicePixelRatio(device_pixel_ratio);
     QPainter p(&pixmap);
     p.fillRect(backgroundRect, bg_color_);
 

@@ -26,6 +26,7 @@
 #include <QList>
 #include <QString>
 #include <QImage>
+#include <QSizeF>
 #include <QFont>
 #include <QFontMetrics>
 #include <QPainter>
@@ -98,27 +99,31 @@ void FreeSpaceBar::paintEvent(QPaintEvent *e) {
   labels_rect.setTop(labels_rect.top() + kBarHeight + kLabelBoxPadding);
 
   // Draw the reflection
-  // Create the reflected pixmap
-  QImage reflection(reflection_rect.size(), QImage::Format_ARGB32_Premultiplied);
+  // Create the reflected image, with device pixels, so it's sharp on high DPI screens.
+  // The painter uses device independent pixels, like the widget.
+  const qreal device_pixel_ratio = devicePixelRatioF();
+  const QRect reflection_image_rect(QPoint(0, 0), reflection_rect.size());
+  QImage reflection((QSizeF(reflection_rect.size()) * device_pixel_ratio).toSize(), QImage::Format_ARGB32_Premultiplied);
+  reflection.setDevicePixelRatio(device_pixel_ratio);
   reflection.fill(palette().color(QPalette::Window).rgba());
   QPainter p(&reflection);
 
   // Set up the transformation
   QTransform transform;
   transform.scale(1.0, -1.0);
-  transform.translate(0.0, -reflection.height());
+  transform.translate(0.0, -reflection_image_rect.height());
   p.setTransform(transform);
 
   // Draw the bar
-  DrawBar(&p, QRect(QPoint(0, 0), reflection.size()));
+  DrawBar(&p, reflection_image_rect);
 
   // Make it fade out towards the bottom
-  QLinearGradient fade_gradient(reflection.rect().topLeft(), reflection.rect().bottomLeft());
+  QLinearGradient fade_gradient(reflection_image_rect.topLeft(), reflection_image_rect.bottomLeft());
   fade_gradient.setColorAt(0.0, QColor(0, 0, 0, 0));
   fade_gradient.setColorAt(1.0, QColor(0, 0, 0, 128));
 
   p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-  p.fillRect(reflection.rect(), fade_gradient);
+  p.fillRect(reflection_image_rect, fade_gradient);
 
   p.end();
 

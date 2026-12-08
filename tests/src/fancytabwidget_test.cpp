@@ -40,6 +40,8 @@
 #include "widgets/fancytabwidget.h"
 #include "widgets/fancytabbar.h"
 
+#include "devicepixels.h"
+
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
@@ -59,7 +61,12 @@ qsizetype ColorsInColumn(const QImage &image, const int x, const int top, const 
 // Returns true when the menu of the tab widget is shown after the context menu event at the position, and closes the menu.
 bool ContextMenuShown(FancyTabWidget *tabs, const QPoint &pos) {
 
+  // The constructor with the reason is deprecated since Qt 6.13, where the constructor without it was added.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
+  QContextMenuEvent e(pos, tabs->mapToGlobal(pos));
+#else
   QContextMenuEvent e(QContextMenuEvent::Mouse, pos, tabs->mapToGlobal(pos));
+#endif
   QCoreApplication::sendEvent(tabs, &e);
 
   QMenu *menu = tabs->findChild<QMenu*>();
@@ -229,5 +236,32 @@ TEST(FancyTabWidgetTest, AddTabAfterRemoveTabAddsTabAgain) {
   EXPECT_TRUE(tabs.EnableTab(new_view));
   EXPECT_EQ(tabs.count(), 1);
   EXPECT_EQ(tabs.IndexOfTab(new_view), 0);
+
+}
+
+// Regression test: the background of the sidebar was drawn on a pixmap without device pixels, so it was scaled up on high DPI screens.
+TEST(FancyTabWidgetTest, BackgroundIsDrawnWithDevicePixels) {
+
+  QPixmapCache::clear();
+
+  FancyTabWidget tabs;
+  // The color and the gradient of the background are loaded from the settings.
+  tabs.ReloadSettings();
+  QWidget *view = new QWidget;
+  tabs.AddTab(view, u"collection"_s, QIcon(), u"Collection"_s);
+  ASSERT_TRUE(tabs.EnableTab(view));
+  tabs.SetMode(FancyTabWidget::Mode::LargeSidebar);
+  tabs.resize(600, 600);
+  tabs.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&tabs));
+  const int device_pixel_ratio = WholeDevicePixelRatio(tabs);
+  if (device_pixel_ratio == 0) GTEST_SKIP() << "Needs a whole device pixel ratio above 1, like with QT_SCALE_FACTOR=2.";
+
+  // Below the tab, only the background of the sidebar is drawn, except for the frame at the right side.
+  const QImage image = tabs.grab().toImage();
+  const int background_width = (tabs.tabBar()->width() - 4) * device_pixel_ratio;
+  const QImage background = image.copy(0, image.height() / 2, background_width, image.height() / 2);
+
+  EXPECT_TRUE(HasDetailWithinPixels(background, device_pixel_ratio));
 
 }

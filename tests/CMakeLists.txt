@@ -171,6 +171,9 @@ add_test_file(src/lyricssearchdialog_test.cpp true)
 add_test_file(src/songeditor_test.cpp true)
 add_test_file(src/resizabletextedit_test.cpp true)
 add_test_file(src/fancytabwidget_test.cpp true)
+# The background of the sidebar is drawn on a pixmap with device pixels, so it's also tested with a scaled display.
+add_test(NAME fancytabwidget_test_scale_factor_2 COMMAND ${CMAKE_CURRENT_BINARY_DIR}/fancytabwidget_test${CMAKE_EXECUTABLE_SUFFIX} --gtest_filter=*DevicePixels*)
+set_tests_properties(fancytabwidget_test_scale_factor_2 PROPERTIES ENVIRONMENT QT_SCALE_FACTOR=2)
 add_test_file(src/streamingservices_test.cpp false)
 add_test_file(src/analyzerbase_test.cpp true)
 # The analyzers draw on pixmaps with device pixels, so they are also tested with a scaled display.
@@ -215,6 +218,17 @@ add_test_file(src/deleteconfirmationdialog_test.cpp true)
 add_test_file(src/autoexpandingtreeview_test.cpp true)
 add_test_file(src/extendededitor_test.cpp true)
 add_test_file(src/tracksliderpopup_test.cpp true)
+# The popup is drawn on a pixmap with device pixels, so it's also tested with a scaled display.
+add_test(NAME tracksliderpopup_test_scale_factor_2 COMMAND ${CMAKE_CURRENT_BINARY_DIR}/tracksliderpopup_test${CMAKE_EXECUTABLE_SUFFIX} --gtest_filter=*DevicePixels*)
+set_tests_properties(tracksliderpopup_test_scale_factor_2 PROPERTIES ENVIRONMENT QT_SCALE_FACTOR=2)
+add_test_file(src/freespacebar_test.cpp true)
+# The reflection is drawn on an image with device pixels, so it's also tested with a scaled display.
+add_test(NAME freespacebar_test_scale_factor_2 COMMAND ${CMAKE_CURRENT_BINARY_DIR}/freespacebar_test${CMAKE_EXECUTABLE_SUFFIX} --gtest_filter=*DevicePixels*)
+set_tests_properties(freespacebar_test_scale_factor_2 PROPERTIES ENVIRONMENT QT_SCALE_FACTOR=2)
+add_test_file(src/volumeslider_test.cpp true)
+# The track is drawn on pixmaps with device pixels, so it's also tested with a scaled display.
+add_test(NAME volumeslider_test_scale_factor_2 COMMAND ${CMAKE_CURRENT_BINARY_DIR}/volumeslider_test${CMAKE_EXECUTABLE_SUFFIX} --gtest_filter=*DevicePixels*)
+set_tests_properties(volumeslider_test_scale_factor_2 PROPERTIES ENVIRONMENT QT_SCALE_FACTOR=2)
 add_test_file(src/osdpretty_test.cpp true)
 if(LINUX)
   add_test_file(src/filesystemwatcherinotify_test.cpp false)
