@@ -358,13 +358,6 @@ void FancyTabWidget::paintEvent(QPaintEvent *pe) {
       grad.setColorAt(1, shadow.darker(109));
       p.fillRect(rect, grad);
 
-      QColor light(255, 255, 255, 80);
-      p.setPen(light);
-      p.drawLine(rect.topRight() - QPoint(1, 0), rect.bottomRight() - QPoint(1, 0));
-      QColor dark(0, 0, 0, 90);
-      p.setPen(dark);
-      p.drawLine(rect.topLeft(), rect.bottomLeft());
-
     }
 
     // Draw the translucent png graphics over the gradient fill

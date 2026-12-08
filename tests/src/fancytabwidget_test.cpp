@@ -265,3 +265,36 @@ TEST(FancyTabWidgetTest, BackgroundIsDrawnWithDevicePixels) {
   EXPECT_TRUE(HasDetailWithinPixels(background, device_pixel_ratio));
 
 }
+
+// Regression test: with the gradient, the light and the dark lines at the sides of the sidebar were drawn twice, so they were stronger than without the gradient.
+TEST(FancyTabWidgetTest, SideLinesOfGradientDrawnOnce) {
+
+  QPixmapCache::clear();
+  // The gradient is derived from the base color, which is restored also when the test returns early.
+  const QScopeGuard restore_base_color([requested_base_color = StyleHelper::requestedBaseColor()]() { StyleHelper::setBaseColor(requested_base_color); });
+  StyleHelper::setBaseColor(QColor(StyleHelper::DEFAULT_BASE_COLOR));
+
+  FancyTabWidget tabs;
+  // The gradient is used by default.
+  tabs.ReloadSettings();
+  QWidget *view = new QWidget;
+  tabs.AddTab(view, u"collection"_s, QIcon(), u"Collection"_s);
+  ASSERT_TRUE(tabs.EnableTab(view));
+  tabs.SetMode(FancyTabWidget::Mode::LargeSidebar);
+  tabs.resize(600, 600);
+  tabs.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&tabs));
+
+  // At the left side, the gradient has the darkened shadow color, with the dark line drawn once over it.
+  const QColor gradient_color = StyleHelper::shadowColor(false).darker(109);
+  constexpr int kDarkLineAlpha = 90;
+  const auto darkened = [](const int channel) { return channel * (255 - kDarkLineAlpha) / 255; };
+
+  // Below the tab, only the background is drawn.
+  const QImage image = tabs.grab().toImage();
+  const QColor color = image.pixelColor(0, image.height() - 2);
+  EXPECT_NEAR(darkened(gradient_color.red()), color.red(), 4);
+  EXPECT_NEAR(darkened(gradient_color.green()), color.green(), 4);
+  EXPECT_NEAR(darkened(gradient_color.blue()), color.blue(), 4);
+
+}
