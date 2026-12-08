@@ -108,7 +108,7 @@ PlayingWidget::PlayingWidget(QWidget *parent)
 
   fit_cover_width_action_ = menu_->addAction(tr("Fit cover to width"));
   fit_cover_width_action_->setCheckable(true);
-  fit_cover_width_action_->setEnabled(true);
+  fit_cover_width_action_->setEnabled(mode_ != Mode::SmallSongDetails);
   QObject::connect(fit_cover_width_action_, &QAction::toggled, this, &PlayingWidget::FitCoverWidth);
   fit_cover_width_action_->setChecked(fit_width_);
   menu_->addSeparator();

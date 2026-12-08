@@ -26,6 +26,7 @@
 #include <QImage>
 #include <QColor>
 #include <QTimeLine>
+#include <QAction>
 #include <QTest>
 
 #include "core/song.h"
@@ -49,6 +50,10 @@ class PlayingWidgetTest : public ::testing::Test {
   bool Hidden() const { return !playing_widget_.visible_ && playing_widget_.timeline_show_hide_->state() != QTimeLine::Running; }
   bool Fading() const { return playing_widget_.timeline_fade_->state() == QTimeLine::Running; }
   bool HasPreviousTrack() const { return !playing_widget_.pixmap_previous_track_.isNull(); }
+
+  static void SetSmallMode(PlayingWidget *playing_widget) { playing_widget->SetMode(PlayingWidget::Mode::SmallSongDetails); }
+  static void SetLargeMode(PlayingWidget *playing_widget) { playing_widget->SetMode(PlayingWidget::Mode::LargeSongDetails); }
+  static bool FitCoverWidthEnabled(const PlayingWidget &playing_widget) { return playing_widget.fit_cover_width_action_->isEnabled(); }
 
   AlbumCoverChoiceController album_cover_choice_controller_;
   PlayingWidget playing_widget_;
@@ -117,5 +122,27 @@ TEST_F(PlayingWidgetTest, FadeRemovesPreviousTrack) {
   ASSERT_TRUE(HasPreviousTrack());
 
   EXPECT_TRUE(QTest::qWaitFor([this]() { return !Fading() && !HasPreviousTrack(); }, 5000));
+
+}
+
+// Regression test: "Fit cover to width" was enabled when the widget was created in small mode, where it has no effect.
+TEST_F(PlayingWidgetTest, FitCoverWidthDisabledInSmallModeAtStart) {
+
+  SetSmallMode(&playing_widget_);
+  EXPECT_FALSE(FitCoverWidthEnabled(playing_widget_));
+
+  // The mode is loaded from the settings when the widget is created, like when Strawberry is started again.
+  {
+    PlayingWidget playing_widget;
+    EXPECT_FALSE(FitCoverWidthEnabled(playing_widget));
+  }
+
+  SetLargeMode(&playing_widget_);
+  EXPECT_TRUE(FitCoverWidthEnabled(playing_widget_));
+
+  {
+    PlayingWidget playing_widget;
+    EXPECT_TRUE(FitCoverWidthEnabled(playing_widget));
+  }
 
 }
