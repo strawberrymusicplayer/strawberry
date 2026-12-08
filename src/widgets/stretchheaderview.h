@@ -90,6 +90,8 @@ class StretchHeaderView : public QHeaderView {
   void SectionResized(const int logical, const int old_size, const int new_size);
 
  private:
+  friend class StretchHeaderViewTest;
+
   bool stretch_enabled_;
   QList<ColumnWidthType> column_widths_;
 

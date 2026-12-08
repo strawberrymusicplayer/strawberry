@@ -24,6 +24,7 @@
 #include <QIODevice>
 #include <QList>
 #include <QStandardItemModel>
+#include <QtMath>
 
 #include "widgets/stretchheaderview.h"
 
@@ -32,6 +33,9 @@ namespace {
 constexpr int kMagicNumber = 0x502C9510;
 constexpr int kColumns = 3;
 
+}  // namespace
+
+// At file scope, since it's a friend of StretchHeaderView.
 class StretchHeaderViewTest : public ::testing::Test {
  protected:
   StretchHeaderViewTest() : model_(1, kColumns), header_(Qt::Horizontal) {
@@ -47,9 +51,31 @@ class StretchHeaderViewTest : public ::testing::Test {
 
   }
 
+  bool ColumnWidthsFinite() const {
+
+    for (const StretchHeaderView::ColumnWidthType column_width : header_.column_widths_) {
+      if (!qIsFinite(column_width)) return false;
+    }
+    return true;
+
+  }
+
   QStandardItemModel model_;
   StretchHeaderView header_;
 };
+
+namespace {
+
+// Regression test: the proportional widths were the section sizes divided by the width of the header, which is 0 when the playlist is collapsed, so they were not finite.
+TEST_F(StretchHeaderViewTest, StretchEnabledWithoutWidth) {
+
+  // Like when the playlist is collapsed.
+  header_.resize(0, 20);
+  ASSERT_EQ(0, header_.width());
+  header_.SetStretchEnabled(true);
+  EXPECT_TRUE(ColumnWidthsFinite());
+
+}
 
 // Regression test: the state was restored also when it was cut off, so the columns which couldn't be read were hidden.
 TEST_F(StretchHeaderViewTest, TruncatedStateIsNotRestored) {

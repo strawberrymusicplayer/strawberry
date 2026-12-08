@@ -206,9 +206,11 @@ void StretchHeaderView::SetStretchEnabled(const bool enabled) {
 
   if (enabled) {
     // Initialize the list of widths from the current state of the widget
+    // The widths are normalised below, so when the header has no width, like when the playlist is collapsed, the section sizes are used as they are.
+    const ColumnWidthType header_width = std::max(1, width());
     column_widths_.resize(count());
     for (int i = 0; i < count(); ++i) {
-      column_widths_[i] = static_cast<ColumnWidthType>(sectionSize(i)) / width();
+      column_widths_[i] = static_cast<ColumnWidthType>(sectionSize(i)) / header_width;
     }
 
     // Stretch the columns to fill the widget
@@ -253,7 +255,7 @@ void StretchHeaderView::NormaliseWidths(const QList<int> &sections) {
     }
   }
 
-  if (total_sum != 0.0 && !qFuzzyCompare(total_sum, 1.0)) {
+  if (total_sum != 0.0 && selected_sum != 0.0 && !qFuzzyCompare(total_sum, 1.0)) {
     const ColumnWidthType mult = (selected_sum + (1.0 - total_sum)) / selected_sum;
     for (int i = 0; i < column_widths_.count(); ++i) {
       if (sections.isEmpty() || sections.contains(i)) {
@@ -360,7 +362,7 @@ void StretchHeaderView::SectionResized(const int logical_index, const int old_si
   }
 
   bool resized = false;
-  if (new_size >= minimumSectionSize()) {
+  if (new_size >= minimumSectionSize() && width() > 0) {
     // Find the visible section to the right of the section that's being resized
     const int visual_index = visualIndex(logical_index);
     int right_section_logical_index = -1;
