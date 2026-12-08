@@ -136,14 +136,13 @@ void TrackSliderSlider::mouseMoveEvent(QMouseEvent *e) {
 
   mouse_hover_seconds_ = QStyle::sliderValueFromPosition(minimum() / static_cast<int>(kMsecPerSec), maximum() / static_cast<int>(kMsecPerSec), e->pos().x() - slider_length / 2 - slider_min + 1, slider_max - slider_min);
 
-  popup_->SetText(Utilities::PrettyTime(mouse_hover_seconds_));
+  popup_->SetTexts(Utilities::PrettyTime(mouse_hover_seconds_), DeltaTimeText());
 
   // The popup is otherwise only shown when the mouse enters, it's hidden while there's no length, and the song can change from a stream while hovering.
   if (!popup_->isVisible() && isEnabled() && rect().contains(e->position().toPoint())) {
     popup_->show();
   }
 
-  UpdateDeltaTime();
   popup_->SetPopupPosition(mapTo(window(), QPoint(e->pos().x(), rect().center().y())));
 
 }
@@ -210,11 +209,17 @@ void TrackSliderSlider::keyPressEvent(QKeyEvent *event) {
 
 }
 
+QString TrackSliderSlider::DeltaTimeText() const {
+
+  const int delta_seconds = mouse_hover_seconds_ - (value() / static_cast<int>(kMsecPerSec));
+  return Utilities::PrettyTimeDelta(delta_seconds);
+
+}
+
 void TrackSliderSlider::UpdateDeltaTime() {
 
   if (popup_->isVisible()) {
-    int delta_seconds = mouse_hover_seconds_ - (value() / static_cast<int>(kMsecPerSec));
-    popup_->SetSmallText(Utilities::PrettyTimeDelta(delta_seconds));
+    popup_->SetSmallText(DeltaTimeText());
   }
 
 }

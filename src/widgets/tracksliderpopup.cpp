@@ -62,14 +62,18 @@ TrackSliderPopup::TrackSliderPopup(QWidget *parent)
 
 }
 
-void TrackSliderPopup::SetText(const QString &text) {
+void TrackSliderPopup::SetTexts(const QString &text, const QString &small_text) {
+
+  if (text == text_ && small_text == small_text_) return;
+
   text_ = text;
+  small_text_ = small_text;
   UpdatePixmap();
+
 }
 
-void TrackSliderPopup::SetSmallText(const QString &text) {
-  small_text_ = text;
-  UpdatePixmap();
+void TrackSliderPopup::SetSmallText(const QString &small_text) {
+  SetTexts(text_, small_text);
 }
 
 void TrackSliderPopup::SetPopupPosition(const QPoint pos) {
