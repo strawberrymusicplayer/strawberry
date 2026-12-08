@@ -120,6 +120,9 @@ class PlayingWidget : public QWidget {
   QTextDocument *details_;
   qreal pixmap_previous_track_opacity_;
   bool downloading_covers_;
+  qint64 cover_scaled_image_key_;
+  int cover_scaled_size_;
+  qreal cover_scaled_device_pixel_ratio_;
 
   Song song_;
   Song song_playing_;

@@ -86,7 +86,10 @@ PlayingWidget::PlayingWidget(QWidget *parent)
       timeline_fade_(new QTimeLine(1000, this)),
       details_(new QTextDocument(this)),
       pixmap_previous_track_opacity_(0.0),
-      downloading_covers_(false) {
+      downloading_covers_(false),
+      cover_scaled_image_key_(0),
+      cover_scaled_size_(-1),
+      cover_scaled_device_pixel_ratio_(0.0) {
 
   SetHeight(0);
 
@@ -341,7 +344,15 @@ void PlayingWidget::SetImage(const QImage &image) {
 
 void PlayingWidget::ScaleCover() {
 
-  QImage image = ImageUtils::ScaleImage(image_original_, QSize(desired_height_, desired_height_), devicePixelRatioF(), true);
+  const qreal device_pixel_ratio = devicePixelRatioF();
+  if (image_original_.cacheKey() == cover_scaled_image_key_ && desired_height_ == cover_scaled_size_ && qFuzzyCompare(device_pixel_ratio, cover_scaled_device_pixel_ratio_)) {
+    return;
+  }
+  cover_scaled_image_key_ = image_original_.cacheKey();
+  cover_scaled_size_ = desired_height_;
+  cover_scaled_device_pixel_ratio_ = device_pixel_ratio;
+
+  QImage image = ImageUtils::ScaleImage(image_original_, QSize(desired_height_, desired_height_), device_pixel_ratio, true);
   if (image.isNull()) pixmap_cover_ = QPixmap();
   else pixmap_cover_ = QPixmap::fromImage(image);
   update();

@@ -55,6 +55,13 @@ class PlayingWidgetTest : public ::testing::Test {
   static void SetLargeMode(PlayingWidget *playing_widget) { playing_widget->SetMode(PlayingWidget::Mode::LargeSongDetails); }
   static bool FitCoverWidthEnabled(const PlayingWidget &playing_widget) { return playing_widget.fit_cover_width_action_->isEnabled(); }
 
+  // A new pixmap is created each time the cover is scaled.
+  qint64 CoverKey() const { return playing_widget_.pixmap_cover_.cacheKey(); }
+  int CoverWidth() const { return playing_widget_.pixmap_cover_.width(); }
+  int DesiredHeight() const { return playing_widget_.desired_height_; }
+  void UpdateHeight() { playing_widget_.UpdateHeight(); }
+  void UpdateDetailsText() { playing_widget_.UpdateDetailsText(); }
+
   AlbumCoverChoiceController album_cover_choice_controller_;
   PlayingWidget playing_widget_;
 };
@@ -144,5 +151,59 @@ TEST_F(PlayingWidgetTest, FitCoverWidthDisabledInSmallModeAtStart) {
     PlayingWidget playing_widget;
     EXPECT_TRUE(FitCoverWidthEnabled(playing_widget));
   }
+
+}
+
+// Regression test: the cover was scaled again each time the height or the text was updated, also when the size was the same, so it was scaled twice on each resize and for each new cover.
+TEST_F(PlayingWidgetTest, CoverNotScaledAgainForSameSize) {
+
+  SetLargeMode(&playing_widget_);
+  playing_widget_.resize(200, 300);
+  const Song song = SongWithUrl(u"file:///song.flac"_s);
+  playing_widget_.SongChanged(song);
+  playing_widget_.AlbumCoverLoaded(song, Cover(Qt::red));
+  const qint64 cover_key = CoverKey();
+  ASSERT_NE(0, cover_key);
+
+  UpdateHeight();
+  UpdateDetailsText();
+  EXPECT_EQ(cover_key, CoverKey());
+
+}
+
+// The cover is still scaled when the size changes.
+TEST_F(PlayingWidgetTest, CoverScaledForNewSize) {
+
+  SetLargeMode(&playing_widget_);
+  playing_widget_.resize(200, 300);
+  const Song song = SongWithUrl(u"file:///song.flac"_s);
+  playing_widget_.SongChanged(song);
+  playing_widget_.AlbumCoverLoaded(song, Cover(Qt::red));
+  const qint64 cover_key = CoverKey();
+  ASSERT_NE(0, cover_key);
+
+  playing_widget_.resize(150, 300);
+  UpdateHeight();
+  EXPECT_NE(cover_key, CoverKey());
+  EXPECT_EQ(150, DesiredHeight());
+  EXPECT_EQ(static_cast<int>(150 * playing_widget_.devicePixelRatioF()), CoverWidth());
+
+}
+
+// The cover is scaled when a new cover is loaded with the same size.
+TEST_F(PlayingWidgetTest, NewCoverScaled) {
+
+  SetLargeMode(&playing_widget_);
+  playing_widget_.resize(200, 300);
+  const Song first_song = SongWithUrl(u"file:///first.flac"_s);
+  playing_widget_.SongChanged(first_song);
+  playing_widget_.AlbumCoverLoaded(first_song, Cover(Qt::red));
+  const qint64 cover_key = CoverKey();
+  ASSERT_NE(0, cover_key);
+
+  const Song second_song = SongWithUrl(u"file:///second.flac"_s);
+  playing_widget_.SongChanged(second_song);
+  playing_widget_.AlbumCoverLoaded(second_song, Cover(Qt::blue));
+  EXPECT_NE(cover_key, CoverKey());
 
 }
