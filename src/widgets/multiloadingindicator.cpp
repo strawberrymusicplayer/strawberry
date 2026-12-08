@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2025, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -90,10 +90,10 @@ void MultiLoadingIndicator::UpdateText() {
     strings << task_text;
   }
 
-  text_ = strings.join(", "_L1);
-  if (!text_.isEmpty()) {
-    text_[0] = text_[0].toUpper();
-    text_ += "..."_L1;
+  QString text = strings.join(", "_L1);
+  if (!text.isEmpty()) {
+    text[0] = text[0].toUpper();
+    text += "..."_L1;
   }
 
   if (task_count_ != tasks.count()) {
@@ -101,6 +101,9 @@ void MultiLoadingIndicator::UpdateText() {
     Q_EMIT TaskCountChange(static_cast<int>(tasks.count()));
   }
 
+  if (text == text_) return;
+
+  text_ = text;
   update();
   updateGeometry();
 
