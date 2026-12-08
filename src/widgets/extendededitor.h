@@ -47,7 +47,7 @@ class ExtendedEditor : public LineEditInterface {
   bool has_clear_button() const { return has_clear_button_; }
   void set_clear_button(const bool visible);
 
-  bool has_reset_button() const;
+  bool has_reset_button() const { return has_reset_button_; }
   void set_reset_button(const bool visible);
 
   qreal font_point_size() const { return font_point_size_; }
@@ -66,6 +66,7 @@ class ExtendedEditor : public LineEditInterface {
   QString hint_;
 
   bool has_clear_button_;
+  bool has_reset_button_;
   QToolButton *clear_button_;
   QToolButton *reset_button_;
 

@@ -56,6 +56,7 @@ constexpr int kClearIconSize = 16;
 ExtendedEditor::ExtendedEditor(QWidget *widget, const int extra_right_padding, const bool draw_hint)
     : LineEditInterface(widget),
       has_clear_button_(true),
+      has_reset_button_(false),
       clear_button_(new QToolButton(widget)),
       reset_button_(new QToolButton(widget)),
       extra_right_padding_(extra_right_padding),
@@ -99,11 +100,8 @@ void ExtendedEditor::set_clear_button(const bool visible) {
   UpdateButtonGeometry();
 }
 
-bool ExtendedEditor::has_reset_button() const {
-  return reset_button_->isVisible();
-}
-
 void ExtendedEditor::set_reset_button(const bool visible) {
+  has_reset_button_ = visible;
   reset_button_->setVisible(visible);
   UpdateButtonGeometry();
 }
