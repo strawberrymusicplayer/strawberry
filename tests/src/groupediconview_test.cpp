@@ -84,6 +84,36 @@ TEST(GroupedIconViewTest, LayoutUpdatedWhenRowsRemoved) {
 
 }
 
+// Regression test: the positions were only updated by the delayed layout of the list view after rows were removed, so until then the items were drawn and found at the positions of the rows before them.
+TEST(GroupedIconViewTest, LayoutUpdatedRightAfterRowsRemoved) {
+
+  QStandardItemModel model;
+  AddItems(&model, {{u"Removed"_s, u"A"_s}, {u"Kept A"_s, u"A"_s}, {u"Kept B"_s, u"B"_s}});
+  GroupedIconView view;
+  view.resize(400, 400);
+  view.setModel(&model);
+  view.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&view));
+
+  // The positions are checked before returning to the event loop.
+  model.removeRow(0);
+
+  QStandardItemModel expected_model;
+  AddItems(&expected_model, {{u"Kept A"_s, u"A"_s}, {u"Kept B"_s, u"B"_s}});
+  GroupedIconView expected_view;
+  expected_view.resize(400, 400);
+  expected_view.setModel(&expected_model);
+
+  ASSERT_EQ(2, view.model()->rowCount());
+  const QAbstractItemView *base_view = &view;
+  const QAbstractItemView *expected_base_view = &expected_view;
+  for (int row = 0; row < 2; ++row) {
+    SCOPED_TRACE(row);
+    EXPECT_EQ(expected_base_view->visualRect(expected_view.model()->index(row, 0)), base_view->visualRect(view.model()->index(row, 0)));
+  }
+
+}
+
 // Counts the headers which are drawn, the height of each header is used once when it's drawn.
 class HeaderCountingView : public GroupedIconView {
  public:

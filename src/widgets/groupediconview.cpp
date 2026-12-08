@@ -131,6 +131,11 @@ void GroupedIconView::setModel(QAbstractItemModel *model) {
   proxy_model_->sort(0);
 
   QListView::setModel(proxy_model_);
+
+  // The positions are updated right after rows are removed, not only by the delayed layout of the list view, so the items are not drawn or found at the positions of the rows before them until then.
+  // It's connected after the list view connected to the model, so the list view already removed the rows.
+  QObject::connect(proxy_model_, &MultiSortFilterProxy::rowsRemoved, this, &GroupedIconView::LayoutItems, Qt::UniqueConnection);
+
   LayoutItems();
 
 }
