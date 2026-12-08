@@ -1,0 +1,138 @@
+/*
+ * Strawberry Music Player
+ * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ *
+ * Strawberry is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Strawberry is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Strawberry.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#include "gtest_include.h"
+
+#include <QObject>
+#include <QString>
+#include <QMimeData>
+#include <QModelIndex>
+#include <QModelIndexList>
+#include <QStandardItem>
+#include <QStandardItemModel>
+#include <QItemSelectionModel>
+#include <QTest>
+
+#include "core/mimedata.h"
+#include "widgets/autoexpandingtreeview.h"
+
+using namespace Qt::Literals::StringLiterals;
+
+namespace {
+
+// Mime data which counts how many objects are alive, so a test can see if one is not deleted.
+class TrackedMimeData : public MimeData {
+ public:
+  TrackedMimeData() { ++alive_; }
+  ~TrackedMimeData() override { --alive_; }
+  static int alive_;
+};
+
+int TrackedMimeData::alive_ = 0;
+
+class TrackedMimeDataModel : public QStandardItemModel {
+ public:
+  QMimeData *mimeData(const QModelIndexList &indexes) const override {
+    Q_UNUSED(indexes)
+    return new TrackedMimeData;
+  }
+};
+
+class AutoExpandingTreeViewTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+
+    TrackedMimeData::alive_ = 0;
+    model_.appendRow(new QStandardItem(u"Playlist"_s));
+    view_.setModel(&model_);
+    view_.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&view_));
+    index_ = model_.index(0, 0);
+    view_.selectionModel()->select(index_, QItemSelectionModel::ClearAndSelect);
+
+  }
+
+  void MiddleClick() {
+    QTest::mouseClick(view_.viewport(), Qt::MiddleButton, Qt::NoModifier, view_.visualRect(index_).center());
+  }
+
+  TrackedMimeDataModel model_;
+  AutoExpandingTreeView view_;
+  QModelIndex index_;
+};
+
+// Regression test: the mime data was leaked when nothing was connected to AddToPlaylistSignal, like in the playlists tab.
+TEST_F(AutoExpandingTreeViewTest, DoubleClickWithoutReceiverDoesNotLeak) {
+
+  Q_EMIT view_.doubleClicked(index_);
+
+  EXPECT_EQ(0, TrackedMimeData::alive_);
+
+}
+
+// Regression test: the mime data was leaked when nothing was connected to AddToPlaylistSignal, like in the playlists tab.
+TEST_F(AutoExpandingTreeViewTest, MiddleClickWithoutReceiverDoesNotLeak) {
+
+  MiddleClick();
+
+  EXPECT_EQ(0, TrackedMimeData::alive_);
+
+}
+
+TEST_F(AutoExpandingTreeViewTest, DoubleClickAddsToPlaylist) {
+
+  int received = 0;
+  bool from_doubleclick = false;
+  QObject::connect(&view_, &AutoExpandingTreeView::AddToPlaylistSignal, &view_, [&received, &from_doubleclick](QMimeData *q_mimedata) {
+    ++received;
+    if (MimeData *mimedata = qobject_cast<MimeData*>(q_mimedata)) {
+      from_doubleclick = mimedata->from_doubleclick_;
+    }
+    delete q_mimedata;
+  });
+
+  Q_EMIT view_.doubleClicked(index_);
+
+  EXPECT_EQ(1, received);
+  EXPECT_TRUE(from_doubleclick);
+  EXPECT_EQ(0, TrackedMimeData::alive_);
+
+}
+
+TEST_F(AutoExpandingTreeViewTest, MiddleClickEnqueues) {
+
+  int received = 0;
+  bool enqueue_now = false;
+  QObject::connect(&view_, &AutoExpandingTreeView::AddToPlaylistSignal, &view_, [&received, &enqueue_now](QMimeData *q_mimedata) {
+    ++received;
+    if (MimeData *mimedata = qobject_cast<MimeData*>(q_mimedata)) {
+      enqueue_now = mimedata->enqueue_now_;
+    }
+    delete q_mimedata;
+  });
+
+  MiddleClick();
+
+  EXPECT_EQ(1, received);
+  EXPECT_TRUE(enqueue_now);
+  EXPECT_EQ(0, TrackedMimeData::alive_);
+
+}
+
+}  // namespace

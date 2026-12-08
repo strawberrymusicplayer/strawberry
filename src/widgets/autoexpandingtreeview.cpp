@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2025, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,6 +21,7 @@
 
 #include <QWidget>
 #include <QMimeData>
+#include <QMetaMethod>
 #include <QTreeView>
 #include <QAbstractItemModel>
 #include <QAbstractItemView>
@@ -111,7 +112,7 @@ void AutoExpandingTreeView::ItemDoubleClicked(const QModelIndex &idx) {
 
   ignore_next_click_ = true;
 
-  if (add_on_double_click_) {
+  if (add_on_double_click_ && IsAddToPlaylistConnected()) {
     QMimeData *q_mimedata = model()->mimeData(QModelIndexList() << idx);
     if (MimeData *mimedata = qobject_cast<MimeData*>(q_mimedata)) {
       mimedata->from_doubleclick_ = true;
@@ -130,7 +131,7 @@ void AutoExpandingTreeView::mousePressEvent(QMouseEvent *event) {
   QTreeView::mousePressEvent(event);
 
   // enqueue to playlist with middleClick
-  if (event->button() == Qt::MiddleButton) {
+  if (event->button() == Qt::MiddleButton && IsAddToPlaylistConnected()) {
     QMimeData *q_mimedata = model()->mimeData(selectedIndexes());
     if (MimeData *mimedata = qobject_cast<MimeData*>(q_mimedata)) {
       mimedata->enqueue_now_ = true;
@@ -138,6 +139,10 @@ void AutoExpandingTreeView::mousePressEvent(QMouseEvent *event) {
     Q_EMIT AddToPlaylistSignal(q_mimedata);
   }
 
+}
+
+bool AutoExpandingTreeView::IsAddToPlaylistConnected() const {
+  return isSignalConnected(QMetaMethod::fromSignal(&AutoExpandingTreeView::AddToPlaylistSignal));
 }
 
 void AutoExpandingTreeView::mouseDoubleClickEvent(QMouseEvent *event) {
