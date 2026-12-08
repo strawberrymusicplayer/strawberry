@@ -34,6 +34,10 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QTextBrowser>
+#include <QTextDocument>
+#include <QTextCursor>
+#include <QTextBlockFormat>
+#include <QTextCharFormat>
 
 #include "console.h"
 #include "ui_console.h"
@@ -82,6 +86,9 @@ void Console::RunQuery() {
   // The query is shown in bold, so it is escaped to show it as it was written.
   ui_->output->append(u"<b>&gt; "_s + query.executedQuery().toHtmlEscaped() + u"</b>"_s);
 
+  QTextCursor cursor(ui_->output->document());
+  cursor.movePosition(QTextCursor::End);
+
   while (query.next() && query.isValid()) {
     QSqlRecord record = query.record();
     QStringList values;  // clazy:exclude=container-inside-loop
@@ -90,7 +97,8 @@ void Console::RunQuery() {
       values.append(record.value(i).toString());
     }
 
-    ui_->output->append(values.join(u'|'));
+    cursor.insertBlock(QTextBlockFormat(), QTextCharFormat());
+    cursor.insertText(values.join(u'|'));
 
   }
 

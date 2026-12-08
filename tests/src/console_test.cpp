@@ -26,6 +26,10 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTextBrowser>
+#include <QTextDocument>
+#include <QTextBlock>
+#include <QTextCharFormat>
+#include <QFont>
 #include <QTemporaryDir>
 #include <QSignalSpy>
 
@@ -82,6 +86,29 @@ TEST_F(ConsoleTest, QueryIsShownAsWritten) {
   ASSERT_EQ(2, lines.count());
   EXPECT_EQ(u"> "_s + query, lines[0]);
   EXPECT_EQ(u"1"_s, lines[1]);
+
+}
+
+// Regression test: the values were shown as HTML, so a value with a tag was shown formatted or as a link instead of as it is in the database.
+TEST_F(ConsoleTest, ValuesAreShownAsTheyAre) {
+
+  QSignalSpy error_spy(&*console_, &Console::Error);
+
+  query_->setText(u"SELECT '<b>bold</b>', '&amp;', '<a href=\"https://example.com\">link</a>'"_s);
+  run_->click();
+
+  EXPECT_TRUE(error_spy.isEmpty());
+  const QStringList lines = output_->toPlainText().split(u'\n');
+  ASSERT_EQ(2, lines.count());
+  EXPECT_EQ(u"<b>bold</b>|&amp;|<a href=\"https://example.com\">link</a>"_s, lines[1]);
+
+  // The values are not shown in bold like the query, and are not a link.
+  const QTextBlock block = output_->document()->lastBlock();
+  for (QTextBlock::iterator it = block.begin(); !it.atEnd(); ++it) {
+    const QTextCharFormat char_format = it.fragment().charFormat();
+    EXPECT_NE(QFont::Bold, char_format.fontWeight());
+    EXPECT_FALSE(char_format.isAnchor());
+  }
 
 }
 
