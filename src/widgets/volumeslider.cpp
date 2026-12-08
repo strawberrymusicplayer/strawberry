@@ -28,7 +28,6 @@
 #include <QPixmap>
 #include <QPalette>
 #include <QPainter>
-#include <QPainterPath>
 #include <QFont>
 #include <QBrush>
 #include <QPen>
@@ -42,7 +41,6 @@
 #include <QTimer>
 #include <QAction>
 #include <QLinearGradient>
-#include <QStyleOptionViewItem>
 #include <QEnterEvent>
 #include <QPaintEvent>
 #include <QContextMenuEvent>
@@ -74,9 +72,11 @@ VolumeSlider::VolumeSlider(QWidget *parent, const uint max)
 
   setFocusPolicy(Qt::NoFocus);
 
-  // Store theme colors to check theme change at paintEvent
+  // Store theme colors to check which pixmaps are drawn again when the palette changes.
   previous_theme_text_color_ = palette().color(QPalette::WindowText);
   previous_theme_highlight_color_ = palette().color(QPalette::Highlight);
+
+  UpdateVolumeFont();
 
   drawVolumeSliderHandle();
   generateGradient(kArtworkWidth);
@@ -130,19 +130,11 @@ void VolumeSlider::paintEvent(QPaintEvent *e) {
   // The pixmaps have device pixels, so they are drawn again when the device pixel ratio changed, like when the window was moved to another screen.
   const qreal device_pixel_ratio = devicePixelRatioF();
 
-  // If theme changed since last paintEvent, redraw the volume pixmap with new theme colors
-  if (qRound(pixmap_inset_.deviceIndependentSize().width()) != width() || !qFuzzyCompare(pixmap_inset_.devicePixelRatio(), device_pixel_ratio) || previous_theme_text_color_ != palette().color(QPalette::WindowText)) {
+  // The pixmaps are drawn again with new theme colors in changeEvent(), here only for a new width or device pixel ratio.
+  if (qRound(pixmap_inset_.deviceIndependentSize().width()) != width() || !qFuzzyCompare(pixmap_inset_.devicePixelRatio(), device_pixel_ratio)) {
     pixmap_inset_ = drawVolumePixmap(width());
-    previous_theme_text_color_ = palette().color(QPalette::WindowText);
   }
-
-  // The handle doesn't depend on the widget width, so it's only redrawn when the highlight color changed.
-  if (previous_theme_highlight_color_ != palette().color(QPalette::Highlight)) {
-    generateGradient(width());
-    drawVolumeSliderHandle();
-    previous_theme_highlight_color_ = palette().color(QPalette::Highlight);
-  }
-  else if (qRound(pixmap_gradient_.deviceIndependentSize().width()) != width() || !qFuzzyCompare(pixmap_gradient_.devicePixelRatio(), device_pixel_ratio)) {
+  if (qRound(pixmap_gradient_.deviceIndependentSize().width()) != width() || !qFuzzyCompare(pixmap_gradient_.devicePixelRatio(), device_pixel_ratio)) {
     generateGradient(width());
   }
 
@@ -158,11 +150,8 @@ void VolumeSlider::paintEvent(QPaintEvent *e) {
   p.drawPixmap(std::clamp(offset - handle_width / 2, 0, std::max(0, width() - handle_width)), 0, handle_pixmaps_[anim_count_]);
 
   // Draw percentage number, or "Muted" in its place when muted
-  QStyleOptionViewItem opt;
-  p.setPen(opt.palette.color(QPalette::Normal, QPalette::Text));
-  QFont vol_font(opt.font);
-  vol_font.setPixelSize(9);
-  p.setFont(vol_font);
+  p.setPen(palette().color(QPalette::Normal, QPalette::Text));
+  p.setFont(volume_font_);
 
   const QString text = muted_ ? tr("Muted") : QString::number(value()) + QLatin1Char('%');
   const QRect rect(0, 0, 34, 15);
@@ -224,11 +213,39 @@ void VolumeSlider::slotAnimTimer() {
 
 void VolumeSlider::changeEvent(QEvent *e) {
 
-  if (e->type() == QEvent::PaletteChange) {
-    generateGradient(width());
+  switch (e->type()) {
+    case QEvent::PaletteChange:{
+      // The gradient goes from the window color to the highlight color.
+      generateGradient(width());
+      // The handle doesn't depend on the widget width, so it's only drawn again when the highlight color changed.
+      if (previous_theme_highlight_color_ != palette().color(QPalette::Highlight)) {
+        previous_theme_highlight_color_ = palette().color(QPalette::Highlight);
+        drawVolumeSliderHandle();
+      }
+      if (previous_theme_text_color_ != palette().color(QPalette::WindowText)) {
+        previous_theme_text_color_ = palette().color(QPalette::WindowText);
+        pixmap_inset_ = drawVolumePixmap(width());
+      }
+      update();
+      break;
+    }
+    case QEvent::FontChange:
+      UpdateVolumeFont();
+      update();
+      break;
+    default:
+      break;
   }
 
   SliderSlider::changeEvent(e);
+
+}
+
+void VolumeSlider::UpdateVolumeFont() {
+
+  // The volume is drawn with a small font, which fits in the space above the track.
+  volume_font_ = font();
+  volume_font_.setPixelSize(9);
 
 }
 
@@ -254,8 +271,6 @@ QPixmap VolumeSlider::drawVolumePixmap(const int pixmap_width) const {
   // Draw volume control pixmap
   QPolygon poly;
   poly << QPoint(scale_x(kArtworkTrackLeft), 21) << QPoint(scale_x(kArtworkTrackRight), 21) << QPoint(scale_x(kArtworkTrackRight), 7) << QPoint(scale_x(kArtworkTrackLeft), 16) << QPoint(scale_x(kArtworkTrackLeft), 21);
-  QPainterPath path;
-  path.addPolygon(poly);
   painter.drawPolygon(poly);
   painter.drawLine(scale_x(kArtworkTrackLeft), 29, scale_x(kArtworkTrackRight), 29);
 
