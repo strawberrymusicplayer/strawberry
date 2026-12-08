@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2020-2023, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -41,9 +41,8 @@ class MessageDialog : public QDialog {
  private Q_SLOTS:
   void DoNotShowMessageAgain();
 
- protected:
+ private:
   Ui_MessageDialog *ui_;
-  QWidget *parent_;
   QString settings_group_;
   QString do_not_show_message_again_;
 };

@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2020-2023, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -35,7 +35,7 @@
 #include "messagedialog.h"
 #include "ui_messagedialog.h"
 
-MessageDialog::MessageDialog(QWidget *parent) : QDialog(parent), ui_(new Ui_MessageDialog), parent_(parent) {
+MessageDialog::MessageDialog(QWidget *parent) : QDialog(parent), ui_(new Ui_MessageDialog) {
 
   ui_->setupUi(this);
 
@@ -63,8 +63,8 @@ void MessageDialog::ShowMessage(const QString &title, const QString &message, co
   adjustSize();
   setMinimumWidth(520);
 
-  if (parent_) {
-    Utilities::CenterWidgetOnScreen(Utilities::GetScreen(parent_), this);
+  if (parentWidget()) {
+    Utilities::CenterWidgetOnScreen(Utilities::GetScreen(parentWidget()), this);
   }
 
   show();
