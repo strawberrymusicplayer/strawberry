@@ -200,8 +200,14 @@ void FreeSpaceBar::DrawBar(QPainter *p, const QRect r) {
 
 void FreeSpaceBar::DrawText(QPainter *p, const QRect r) {
 
+  // The small font is one point smaller, or one pixel smaller for a font sized in pixels, which has no point size.
   QFont small_font(font());
-  small_font.setPointSize(small_font.pointSize() - 1);
+  if (small_font.pointSizeF() > 1.0) {
+    small_font.setPointSizeF(small_font.pointSizeF() - 1.0);
+  }
+  else if (small_font.pixelSize() > 1) {
+    small_font.setPixelSize(small_font.pixelSize() - 1);
+  }
   small_font.setBold(true);
   QFontMetrics small_metrics(small_font);
   p->setFont(small_font);

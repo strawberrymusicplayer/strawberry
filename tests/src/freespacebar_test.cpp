@@ -19,8 +19,13 @@
 
 #include "gtest_include.h"
 
+#include <QtGlobal>
+#include <QString>
+#include <QStringList>
+#include <QFont>
 #include <QImage>
 #include <QTest>
+#include <QScopeGuard>
 
 #include "widgets/freespacebar.h"
 
@@ -49,6 +54,42 @@ TEST(FreeSpaceBarTest, ReflectionIsDrawnWithDevicePixels) {
   const QImage reflection = image.copy(0, (kBarHeight + 1) * device_pixel_ratio, image.width(), (kLabelBoxPadding - 1) * device_pixel_ratio);
 
   EXPECT_TRUE(HasDetailWithinPixels(reflection, device_pixel_ratio));
+
+}
+
+QStringList *g_warnings = nullptr;
+
+void WarningHandler(const QtMsgType type, const QMessageLogContext &context, const QString &message) {
+
+  Q_UNUSED(context)
+
+  if (g_warnings && type == QtWarningMsg) g_warnings->append(message);
+
+}
+
+// Regression test: the small font was one point smaller than the font of the widget, but a font sized in pixels has no point size, so the point size was set to -2, which Qt warned about each time the bar was drawn.
+TEST(FreeSpaceBarTest, SmallFontWithPixelSize) {
+
+  FreeSpaceBar bar;
+  QFont font = bar.font();
+  font.setPixelSize(14);
+  bar.setFont(font);
+  bar.set_total_bytes(1000);
+  bar.set_free_bytes(400);
+  bar.resize(300, bar.sizeHint().height());
+
+  QStringList warnings;
+  g_warnings = &warnings;
+  const QtMessageHandler previous_handler = qInstallMessageHandler(WarningHandler);
+  const QScopeGuard restore_handler([previous_handler]() {
+    qInstallMessageHandler(previous_handler);
+    g_warnings = nullptr;
+  });
+
+  const QImage image = bar.grab().toImage();
+  ASSERT_FALSE(image.isNull());
+
+  EXPECT_TRUE(warnings.isEmpty()) << warnings.join(u'\n').toStdString();
 
 }
 
