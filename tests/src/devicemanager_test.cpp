@@ -445,8 +445,10 @@ TEST_F(DeviceManagerTest, DeviceInUseIsNotConnectedAgainBeforeUnmounting) {
   // It can be connected again when it was unmounted.
   copy_destination.reset();
   EXPECT_TRUE(WaitFor([this]() { return !lister_.unmounted_ids.isEmpty(); }));
+  // The URLs are also requested when the real listers add devices of this computer while waiting, so only the requests after this are counted.
+  const int connect_requests_unmounted = lister_.connect_requests;
   device_manager_->Connect(index_);
-  EXPECT_EQ(connect_requests + 1, lister_.connect_requests);
+  EXPECT_EQ(connect_requests_unmounted + 1, lister_.connect_requests);
 
 }
 
