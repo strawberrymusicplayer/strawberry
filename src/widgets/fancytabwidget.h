@@ -94,6 +94,7 @@ class FancyTabWidget : public QTabWidget {
 
  private:
   void addMenuItem(QActionGroup *group, const QString &text, Mode mode);
+  void UpdateIconSize();
 
  Q_SIGNALS:
   void ModeChanged(const FancyTabWidget::Mode mode);

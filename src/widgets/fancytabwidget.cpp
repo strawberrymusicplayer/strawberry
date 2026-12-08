@@ -148,17 +148,23 @@ void FancyTabWidget::ReloadSettings() {
   iconsize_largesidebar_ = s.value(AppearanceSettings::kIconSizeTabbarLargeMode, IconSize_LargeSidebar).toInt();
   s.endGroup();
 
+  UpdateIconSize();
+
+  update();
+  TabBarUpdateGeometry();
+
+}
+
+void FancyTabWidget::UpdateIconSize() {
+
 #ifndef Q_OS_MACOS
-  if (mode() == Mode::LargeSidebar) {
+  if (mode_ == Mode::LargeSidebar || mode_ == Mode::IconsSidebar) {
     setIconSize(QSize(iconsize_largesidebar_, iconsize_largesidebar_));
   }
   else {
     setIconSize(QSize(iconsize_smallsidebar_, iconsize_smallsidebar_));
   }
 #endif
-
-  update();
-  TabBarUpdateGeometry();
 
 }
 
@@ -175,14 +181,7 @@ void FancyTabWidget::SetMode(const Mode mode) {
     setTabPosition(QTabWidget::West);
   }
 
-#ifndef Q_OS_MACOS
-  if (mode_ == Mode::LargeSidebar || mode_ == Mode::IconsSidebar) {
-    setIconSize(QSize(iconsize_largesidebar_, iconsize_largesidebar_));
-  }
-  else {
-    setIconSize(QSize(iconsize_smallsidebar_, iconsize_smallsidebar_));
-  }
-#endif
+  UpdateIconSize();
 
   if ((previous_mode == Mode::IconOnlyTabs || previous_mode == Mode::IconsSidebar) && (mode != Mode::IconOnlyTabs && mode != Mode::IconsSidebar)) {
     for (int i = 0; i < count(); ++i) {

@@ -361,3 +361,21 @@ TEST(FancyTabWidgetTest, TabBarPaintedWhenHoveredTabChanges) {
   EXPECT_EQ(0, PaintsAfterMouseMove(tab_bar, &paint_counter, tab_bar->tabRect(1).center() + QPoint(1, 1)));
 
 }
+
+// Regression test: the icon sizes were loaded again with the small icon size for the sidebar with only icons, which uses the large icon size, like when the settings were saved.
+TEST(FancyTabWidgetTest, IconsSidebarKeepsLargeIconSizeWhenSettingsReloaded) {
+
+#ifdef Q_OS_MACOS
+  GTEST_SKIP() << "The icon size is not set on macOS.";
+#endif
+
+  FancyTabWidget tabs;
+  tabs.ReloadSettings();
+  ASSERT_NE(tabs.iconsize_largesidebar(), tabs.iconsize_smallsidebar());
+  tabs.SetMode(FancyTabWidget::Mode::IconsSidebar);
+  EXPECT_EQ(QSize(tabs.iconsize_largesidebar(), tabs.iconsize_largesidebar()), tabs.iconSize());
+
+  tabs.ReloadSettings();
+  EXPECT_EQ(QSize(tabs.iconsize_largesidebar(), tabs.iconsize_largesidebar()), tabs.iconSize());
+
+}
