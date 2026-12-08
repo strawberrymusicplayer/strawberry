@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -118,9 +118,11 @@ bool StretchHeaderView::RestoreState(const QByteArray &state) {
   if (state.isEmpty()) return false;
 
   int magic_number = 0;
+  bool stretch_enabled = false;
   QList<int> visual_indices;
   QList<int> column_pixel_widths;
   QList<int> columns_visible;
+  QList<ColumnWidthType> column_widths;
   int sort_indicator_order = Qt::AscendingOrder;
   int sort_indicator_section = 0;
 
@@ -133,13 +135,20 @@ bool StretchHeaderView::RestoreState(const QByteArray &state) {
     return false;
   }
 
-  s >> stretch_enabled_;
+  s >> stretch_enabled;
   s >> visual_indices;
   s >> column_pixel_widths;
   s >> columns_visible;
-  s >> column_widths_;
+  s >> column_widths;
   s >> sort_indicator_order;
   s >> sort_indicator_section;
+
+  if (s.status() != QDataStream::Ok || columns_visible.isEmpty()) {
+    return false;
+  }
+
+  stretch_enabled_ = stretch_enabled;
+  column_widths_ = column_widths;
 
   for (int i = 0; i < count(); ++i) {
     if (i < visual_indices.count()) {
