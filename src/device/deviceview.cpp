@@ -190,7 +190,6 @@ DeviceView::DeviceView(QWidget *parent)
       delete_action_(nullptr) {
 
   setItemDelegate(new DeviceItemDelegate(this));
-  SetExpandOnReset(false);
   setAttribute(Qt::WA_MacShowFocusRect, false);
   setHeaderHidden(true);
   setAllColumnsShowFocus(true);
@@ -222,8 +221,6 @@ void DeviceView::Init(const SharedPtr<TaskManager> task_manager,
   merged_model_ = new MergedProxyModel(this);
   merged_model_->setSourceModel(sort_model_);
   setModel(merged_model_);
-
-  QObject::connect(merged_model_, &MergedProxyModel::SubModelReset, this, &AutoExpandingTreeView::RecursivelyExpandSlot);
 
   properties_dialog_->Init(device_manager_);
 
@@ -524,9 +521,4 @@ void DeviceView::DeleteFinished(const SongList &songs_with_errors, const QString
   dialog->setAttribute(Qt::WA_DeleteOnClose);
   dialog->Show(OrganizeErrorDialog::OperationType::Delete, songs_with_errors, log);
 
-}
-
-bool DeviceView::CanRecursivelyExpand(const QModelIndex &idx) const {
-  // Never expand devices
-  return idx.parent().isValid();
 }

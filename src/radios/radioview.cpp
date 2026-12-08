@@ -50,7 +50,6 @@ RadioView::RadioView(QWidget *parent)
       initialized_(false) {
 
   setItemDelegate(new CollectionItemDelegate(this));
-  SetExpandOnReset(false);
   setAttribute(Qt::WA_MacShowFocusRect, false);
   setSelectionMode(QAbstractItemView::ExtendedSelection);
 

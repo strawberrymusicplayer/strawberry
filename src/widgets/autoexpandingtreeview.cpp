@@ -30,14 +30,9 @@
 #include "autoexpandingtreeview.h"
 #include "core/mimedata.h"
 
-namespace {
-constexpr int kRowsToShow = 50;
-}
-
 AutoExpandingTreeView::AutoExpandingTreeView(QWidget *parent)
     : QTreeView(parent),
       auto_open_(false),
-      expand_on_reset_(false),
       add_on_double_click_(true),
       ignore_next_click_(false) {
 
@@ -47,48 +42,6 @@ AutoExpandingTreeView::AutoExpandingTreeView(QWidget *parent)
   QObject::connect(this, &AutoExpandingTreeView::expanded, this, &AutoExpandingTreeView::ItemExpanded);
   QObject::connect(this, &AutoExpandingTreeView::clicked, this, &AutoExpandingTreeView::ItemClicked);
   QObject::connect(this, &AutoExpandingTreeView::doubleClicked, this, &AutoExpandingTreeView::ItemDoubleClicked);
-
-}
-
-void AutoExpandingTreeView::reset() {
-  QTreeView::reset();
-
-  // Expand nodes in the tree until we have about 50 rows visible in the view
-  if (auto_open_ && expand_on_reset_) {
-    RecursivelyExpandSlot(rootIndex());
-  }
-}
-
-void AutoExpandingTreeView::RecursivelyExpandSlot(const QModelIndex &idx) {
-  int rows = model()->rowCount(idx);
-  RecursivelyExpand(idx, &rows);
-}
-
-bool AutoExpandingTreeView::RecursivelyExpand(const QModelIndex &idx, int *count) {
-
-  if (!CanRecursivelyExpand(idx)) {
-    return true;
-  }
-
-  if (model()->canFetchMore(idx)) {
-    model()->fetchMore(idx);
-  }
-
-  int children = model()->rowCount(idx);
-  if (*count + children > kRowsToShow) {
-    return false;
-  }
-
-  expand(idx);
-  *count += children;
-
-  for (int i = 0; i < children; ++i) {
-    if (!RecursivelyExpand(model()->index(i, 0, idx), count)) {
-      return false;
-    }
-  }
-
-  return true;
 
 }
 

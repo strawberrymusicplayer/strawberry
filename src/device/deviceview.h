@@ -88,9 +88,6 @@ class DeviceView : public AutoExpandingTreeView {
             const SharedPtr<DeviceManager> device_manager,
             CollectionDirectoryModel *collection_directory_model);
 
-  // AutoExpandingTreeView
-  bool CanRecursivelyExpand(const QModelIndex &idx) const override;
-
  protected:
   void contextMenuEvent(QContextMenuEvent *e) override;
   void mouseDoubleClickEvent(QMouseEvent *e) override;
