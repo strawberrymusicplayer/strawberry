@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2020-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,6 +22,7 @@
 #include <QGuiApplication>
 #include <QWindow>
 #include <QScreen>
+#include <QString>
 #include <QStringList>
 #include <QStyle>
 #include <QFont>
@@ -38,6 +39,21 @@
 
 #include "deleteconfirmationdialog.h"
 
+namespace {
+
+// The text is larger than the text of the list.
+constexpr int kTextPointSizeIncrease = 4;
+
+// The space around the list for the icon, the text and the buttons.
+constexpr int kListExtraWidth = 100;
+constexpr int kListExtraHeight = 160;
+
+// The dialog is at most half as wide and two thirds as high as the screen.
+constexpr double kScreenWidthDivisor = 2.0;
+constexpr double kScreenHeightDivisor = 1.5;
+
+}  // namespace
+
 DeleteConfirmationDialog::DeleteConfirmationDialog(const QStringList &files, QWidget *parent)
     : QDialog(parent, Qt::Dialog | Qt::WindowTitleHint | Qt::CustomizeWindowHint | Qt::WindowCloseButtonHint),
       button_box_(new QDialogButtonBox(this)) {
@@ -46,31 +62,31 @@ DeleteConfirmationDialog::DeleteConfirmationDialog(const QStringList &files, QWi
   setWindowTitle(tr("Delete files"));
   setWindowIcon(style()->standardIcon(QStyle::SP_MessageBoxWarning, nullptr, this));
 
+  const int icon_size = style()->pixelMetric(QStyle::PM_MessageBoxIconSize, nullptr, this);
   QLabel *label_icon = new QLabel(this);
-  label_icon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxWarning, nullptr, this).pixmap(style()->pixelMetric(QStyle::PM_MessageBoxIconSize, nullptr, this), style()->pixelMetric(QStyle::PM_MessageBoxIconSize, nullptr, this)));
+  label_icon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxWarning, nullptr, this).pixmap(icon_size, icon_size));
   label_icon->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
-  QLabel *label_text_top = new QLabel(this);
-  QFont label_text_top_font = label_text_top->font();
-  label_text_top_font.setBold(true);
-  label_text_top_font.setPointSize(label_text_top_font.pointSize() + 4);
-  label_text_top->setTextInteractionFlags(Qt::TextInteractionFlags(style()->styleHint(QStyle::SH_MessageBox_TextInteractionFlags, nullptr, this)));
-  label_text_top->setContentsMargins(0, 0, 0, 0);
-  label_text_top->setFont(label_text_top_font);
-  label_text_top->setText(tr("The following files will be deleted from disk:"));
+  const Qt::TextInteractionFlags text_interaction_flags(style()->styleHint(QStyle::SH_MessageBox_TextInteractionFlags, nullptr, this));
+  auto create_text_label = [this, text_interaction_flags](const QString &text) {
+    QLabel *label = new QLabel(this);
+    QFont label_font = label->font();
+    label_font.setBold(true);
+    label_font.setPointSize(label_font.pointSize() + kTextPointSizeIncrease);
+    label->setTextInteractionFlags(text_interaction_flags);
+    label->setContentsMargins(0, 0, 0, 0);
+    label->setFont(label_font);
+    label->setText(text);
+    return label;
+  };
+
+  QLabel *label_text_top = create_text_label(tr("The following files will be deleted from disk:"));
 
   QListWidget *list = new QListWidget(this);
   list->setSelectionMode(QAbstractItemView::NoSelection);
   list->addItems(files);
 
-  QLabel *label_text_bottom = new QLabel(this);
-  QFont label_text_bottom_font = label_text_bottom->font();
-  label_text_bottom_font.setBold(true);
-  label_text_bottom_font.setPointSize(label_text_bottom_font.pointSize() + 4);
-  label_text_bottom->setTextInteractionFlags(Qt::TextInteractionFlags(style()->styleHint(QStyle::SH_MessageBox_TextInteractionFlags, nullptr, this)));
-  label_text_bottom->setContentsMargins(0, 0, 0, 0);
-  label_text_bottom->setFont(label_text_bottom_font);
-  label_text_bottom->setText(tr("Are you sure you want to continue?"));
+  QLabel *label_text_bottom = create_text_label(tr("Are you sure you want to continue?"));
 
   button_box_->setStandardButtons(QDialogButtonBox::Yes|QDialogButtonBox::Cancel);
   QObject::connect(button_box_, &QDialogButtonBox::clicked, this, &DeleteConfirmationDialog::ButtonClicked);
@@ -90,11 +106,11 @@ DeleteConfirmationDialog::DeleteConfirmationDialog(const QStringList &files, QWi
   int max_height = 0;
   QScreen *screen = Utilities::GetScreen(this);
   if (screen) {
-    max_width = static_cast<int>(screen->geometry().size().width() * 0.5);
-    max_height = static_cast<int>(static_cast<float>(screen->geometry().size().height()) / static_cast<float>(1.5));
+    max_width = static_cast<int>(static_cast<double>(screen->geometry().width()) / kScreenWidthDivisor);
+    max_height = static_cast<int>(static_cast<double>(screen->geometry().height()) / kScreenHeightDivisor);
   }
-  int min_width = std::min(list->sizeHintForColumn(0) + 100, max_width);
-  int min_height = std::min((list->sizeHintForRow(0) * list->count()) + 160, max_height);
+  const int min_width = std::min(list->sizeHintForColumn(0) + kListExtraWidth, max_width);
+  const int min_height = std::min((list->sizeHintForRow(0) * list->count()) + kListExtraHeight, max_height);
   setMinimumSize(min_width, min_height);
   adjustSize();
   setMinimumSize(0, 0);
