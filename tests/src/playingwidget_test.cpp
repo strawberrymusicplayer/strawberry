@@ -28,8 +28,10 @@
 #include <QTimeLine>
 #include <QAction>
 #include <QTest>
+#include <QScopeGuard>
 
 #include "core/song.h"
+#include "core/settings.h"
 #include "covermanager/albumcoverchoicecontroller.h"
 #include "widgets/playingwidget.h"
 
@@ -54,6 +56,7 @@ class PlayingWidgetTest : public ::testing::Test {
   static void SetSmallMode(PlayingWidget *playing_widget) { playing_widget->SetMode(PlayingWidget::Mode::SmallSongDetails); }
   static void SetLargeMode(PlayingWidget *playing_widget) { playing_widget->SetMode(PlayingWidget::Mode::LargeSongDetails); }
   static bool FitCoverWidthEnabled(const PlayingWidget &playing_widget) { return playing_widget.fit_cover_width_action_->isEnabled(); }
+  static bool LargeMode(const PlayingWidget &playing_widget) { return playing_widget.mode_ == PlayingWidget::Mode::LargeSongDetails; }
 
   // A new pixmap is created each time the cover is scaled.
   qint64 CoverKey() const { return playing_widget_.pixmap_cover_.cacheKey(); }
@@ -151,6 +154,28 @@ TEST_F(PlayingWidgetTest, FitCoverWidthDisabledInSmallModeAtStart) {
     PlayingWidget playing_widget;
     EXPECT_TRUE(FitCoverWidthEnabled(playing_widget));
   }
+
+}
+
+// Regression test: a mode in the settings which isn't one of the modes was used, so the widget had no height, and its context menu to change the mode couldn't be reached.
+TEST_F(PlayingWidgetTest, UnknownModeInSettingsUsesLargeMode) {
+
+  const QScopeGuard remove_mode([]() {
+    Settings s;
+    s.beginGroup(u"PlayingWidget"_s);
+    s.remove(u"mode"_s);
+    s.endGroup();
+  });
+
+  {
+    Settings s;
+    s.beginGroup(u"PlayingWidget"_s);
+    s.setValue(u"mode"_s, 2);
+    s.endGroup();
+  }
+
+  PlayingWidget playing_widget;
+  EXPECT_TRUE(LargeMode(playing_widget));
 
 }
 

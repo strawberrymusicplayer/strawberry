@@ -379,3 +379,12 @@ TEST(FancyTabWidgetTest, IconsSidebarKeepsLargeIconSizeWhenSettingsReloaded) {
   EXPECT_EQ(QSize(tabs.iconsize_largesidebar(), tabs.iconsize_largesidebar()), tabs.iconSize());
 
 }
+
+// Regression test: a mode which isn't one of the modes, like from the settings, was used, so the tab widget had no layout for it.
+TEST(FancyTabWidgetTest, UnknownModeUsesLargeSidebar) {
+
+  FancyTabWidget tabs;
+  tabs.SetMode(static_cast<FancyTabWidget::Mode>(99));
+  EXPECT_EQ(FancyTabWidget::Mode::LargeSidebar, tabs.mode());
+
+}

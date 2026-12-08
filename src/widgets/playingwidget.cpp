@@ -96,7 +96,8 @@ PlayingWidget::PlayingWidget(QWidget *parent)
   // Load settings
   Settings s;
   s.beginGroup(kSettingsGroup);
-  mode_ = static_cast<Mode>(s.value(kMode, static_cast<int>(Mode::LargeSongDetails)).toInt());
+  const int mode = s.value(kMode, static_cast<int>(Mode::LargeSongDetails)).toInt();
+  mode_ = mode == static_cast<int>(Mode::SmallSongDetails) ? Mode::SmallSongDetails : Mode::LargeSongDetails;
   fit_width_ = s.value(kFitCoverWidth, false).toBool();
   s.endGroup();
 

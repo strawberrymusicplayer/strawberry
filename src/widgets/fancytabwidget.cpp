@@ -168,7 +168,21 @@ void FancyTabWidget::UpdateIconSize() {
 
 }
 
-void FancyTabWidget::SetMode(const Mode mode) {
+void FancyTabWidget::SetMode(Mode mode) {
+
+  switch (mode) {
+    case Mode::LargeSidebar:
+    case Mode::SmallSidebar:
+    case Mode::Tabs:
+    case Mode::IconOnlyTabs:
+    case Mode::PlainSidebar:
+    case Mode::IconsSidebar:
+      break;
+    case Mode::None:
+    default:
+      mode = Mode::LargeSidebar;
+      break;
+  }
 
   const Mode previous_mode = mode_;
 

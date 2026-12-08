@@ -1039,10 +1039,7 @@ MainWindow::MainWindow(Application *app,
   }
 
   ui_->tabs->setCurrentIndex(settings.value(FancyTabWidget::kCurrentTab, 1).toInt());
-  FancyTabWidget::Mode default_mode = FancyTabWidget::Mode::LargeSidebar;
-  FancyTabWidget::Mode tab_mode = static_cast<FancyTabWidget::Mode>(settings.value(FancyTabWidget::kTabMode, static_cast<int>(default_mode)).toInt());
-  if (tab_mode == FancyTabWidget::Mode::None) tab_mode = default_mode;
-  ui_->tabs->SetMode(tab_mode);
+  ui_->tabs->SetMode(static_cast<FancyTabWidget::Mode>(settings.value(FancyTabWidget::kTabMode, static_cast<int>(FancyTabWidget::Mode::LargeSidebar)).toInt()));
 
   TabSwitched();
 
