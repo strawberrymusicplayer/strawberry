@@ -1520,7 +1520,7 @@ void Playlist::InsertItemsWithoutUndo(const PlaylistItemPtrList &items, const in
     // The new items are shuffled and merged with the following virtual items in one pass, each position takes a new item with the probability of the new items left, which gives the same result as inserting each new item at a random position, without moving the following virtual items for each new item.
     std::mt19937 rng{std::random_device{}()};
     std::shuffle(new_rows.begin(), new_rows.end(), rng);
-    const qsizetype first_position = qBound(0, current_virtual_index_ + 1, static_cast<int>(virtual_items_.count()));
+    const qsizetype first_position = std::clamp(current_virtual_index_ + 1, 0, static_cast<int>(virtual_items_.count()));
     QList<int> merged_rows;
     merged_rows.reserve(virtual_items_.count() - first_position + count);
     qsizetype virtual_index = first_position;
@@ -3271,7 +3271,7 @@ void Playlist::UpdateScrobblePoint(const qint64 seek_point_nanosec) {
       scrobble_point_ = kMaxScrobblePointNsecs;
     }
     else {
-      scrobble_point_ = qBound(kMinScrobblePointNsecs, length / 2, kMaxScrobblePointNsecs);
+      scrobble_point_ = std::clamp(length / 2, kMinScrobblePointNsecs, kMaxScrobblePointNsecs);
     }
   }
   else {
@@ -3279,7 +3279,7 @@ void Playlist::UpdateScrobblePoint(const qint64 seek_point_nanosec) {
       scrobble_point_ = seek_point_nanosec + kMaxScrobblePointNsecs;
     }
     else {
-      scrobble_point_ = qBound(seek_point_nanosec + kMinScrobblePointNsecs, seek_point_nanosec + (length / 2), seek_point_nanosec + kMaxScrobblePointNsecs);
+      scrobble_point_ = std::clamp(seek_point_nanosec + (length / 2), seek_point_nanosec + kMinScrobblePointNsecs, seek_point_nanosec + kMaxScrobblePointNsecs);
     }
   }
 

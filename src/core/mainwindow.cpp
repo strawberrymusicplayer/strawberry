@@ -2957,10 +2957,10 @@ void MainWindow::CommandlineOptionsReceived(const CommandlineOptions &options) {
     AddToPlaylist(mimedata);
   }
 
-  if (options.set_volume() != -1) app_->player()->SetVolume(static_cast<uint>(qBound(0, options.set_volume(), 100)));
+  if (options.set_volume() != -1) app_->player()->SetVolume(static_cast<uint>(std::clamp(options.set_volume(), 0, 100)));
 
   if (options.volume_modifier() != 0) {
-    app_->player()->SetVolume(static_cast<uint>(qBound(0, static_cast<int>(app_->player()->GetVolume()) + options.volume_modifier(), 100)));
+    app_->player()->SetVolume(static_cast<uint>(std::clamp(static_cast<int>(app_->player()->GetVolume()) + options.volume_modifier(), 0, 100)));
   }
 
   // Seek to the start instead of wrapping around when the position is negative.

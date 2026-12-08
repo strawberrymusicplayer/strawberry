@@ -19,6 +19,8 @@
  *
  */
 
+#include <algorithm>
+
 #include <QtGlobal>
 
 #include <functional>
@@ -1209,7 +1211,7 @@ Song::FileType Organize::CheckTranscode(const Song::FileType original_type) cons
 void Organize::SetSongProgress(const float progress, const bool transcoded) {
 
   const int max = transcoded ? 50 : 100;
-  current_copy_progress_ = (transcoded ? 50 : 0) + qBound(0, static_cast<int>(progress * static_cast<float>(max)), max - 1);
+  current_copy_progress_ = (transcoded ? 50 : 0) + std::clamp(static_cast<int>(progress * static_cast<float>(max)), 0, max - 1);
   UpdateProgress();
 
 }
@@ -1231,12 +1233,12 @@ void Organize::UpdateProgress() {
   int progress = tasks_complete_ * 100;
 
   for (const Task &task : std::as_const(tasks_pending_)) {
-    progress += qBound(0, static_cast<int>(task.transcode_progress_ * 50), 50);
+    progress += std::clamp(static_cast<int>(task.transcode_progress_ * 50), 0, 50);
   }
 
   const QList<Task> tasks_transcoding = tasks_transcoding_.values();
   for (const Task &task : tasks_transcoding) {
-    progress += qBound(0, static_cast<int>(task.transcode_progress_ * 50), 50);
+    progress += std::clamp(static_cast<int>(task.transcode_progress_ * 50), 0, 50);
   }
 
   // Add the progress of the track that's currently copying

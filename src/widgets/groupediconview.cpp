@@ -453,7 +453,7 @@ QModelIndex GroupedIconView::moveCursor(CursorAction action, const Qt::KeyboardM
     case MoveEnd:   ret = model()->rowCount() - 1; break;
   }
 
-  return model()->index(qBound(0, ret, model()->rowCount() - 1), 0);
+  return model()->index(std::clamp(ret, 0, model()->rowCount() - 1), 0);
 
 }
 

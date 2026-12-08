@@ -324,7 +324,7 @@ void TranscodeDialog::UpdateProgress() {
   QMap<QString, float> current_jobs = transcoder_->GetProgress();
   const QList<float> values = current_jobs.values();
   for (const float value : values) {
-    progress += qBound(0, static_cast<int>(value * 100), 99);
+    progress += std::clamp(static_cast<int>(value * 100), 0, 99);
   }
 
   ui_->progress_bar->setValue(progress);

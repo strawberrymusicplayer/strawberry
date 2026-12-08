@@ -582,7 +582,7 @@ double Mpris2::Volume() const {
 }
 
 void Mpris2::SetVolume(const double volume) {
-  player_->SetVolume(static_cast<uint>(qBound(0L, lround(volume * 100.0), 100L)));
+  player_->SetVolume(static_cast<uint>(std::clamp(lround(volume * 100.0), 0L, 100L)));
 }
 
 qint64 Mpris2::Position() const {

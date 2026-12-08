@@ -103,7 +103,7 @@ ColorVector MoodbarRenderer::Colors(const QByteArray &data, const MoodbarSetting
   for (ColorVector::iterator it = colors.begin(); it != colors.end(); ++it) {
     const int hue = std::max(0, it->hue());
 
-    *it = QColor::fromHsv(qBound(0, hue_distribution[hue], 359), qBound(0, it->saturation() * properties.sat_ / 100, 255), qBound(0, it->value() * properties.val_ / 100, 255));
+    *it = QColor::fromHsv(std::clamp(hue_distribution[hue], 0, 359), std::clamp(it->saturation() * properties.sat_ / 100, 0, 255), std::clamp(it->value() * properties.val_ / 100, 0, 255));
   }
 
   return colors;
@@ -151,7 +151,7 @@ void MoodbarRenderer::Render(const ColorVector &colors, QPainter *p, const QRect
       coeff = 1.0F - (1.0F - coeff) / 2.0F;
       coeff2 = 1.F - (1.F - coeff2) / 2.0F;
 
-      p->setPen(QColor::fromHsv(h, qBound(0, static_cast<int>(static_cast<float>(s) * coeff), 255), qBound(0, static_cast<int>(255.F - (255.F - static_cast<float>(v)) * coeff2), 255)));
+      p->setPen(QColor::fromHsv(h, std::clamp(static_cast<int>(static_cast<float>(s) * coeff), 0, 255), std::clamp(static_cast<int>(255.F - (255.F - static_cast<float>(v)) * coeff2), 0, 255)));
 
       p->drawPoint(rect.left() + x, rect.top() + y);
       p->drawPoint(rect.left() + x, rect.top() + rect.height() - 1 - y);

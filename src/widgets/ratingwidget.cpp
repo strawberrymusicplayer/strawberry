@@ -19,6 +19,7 @@
  *
  */
 
+#include <algorithm>
 #include <cmath>
 
 #include <QStyleOptionFrame>
@@ -112,13 +113,13 @@ void RatingWidget::keyPressEvent(QKeyEvent *e) {
   float rating = -1.0F;
 
   if (e->key() >= Qt::Key_0 && e->key() <= Qt::Key_9) {
-    rating = qBound(0.0F, static_cast<float>(e->key() - Qt::Key_0) / RatingPainter::kStarCount, 1.0F);
+    rating = std::clamp(static_cast<float>(e->key() - Qt::Key_0) / RatingPainter::kStarCount, 0.0F, 1.0F);
   }
   else if (e->key() == Qt::Key_Left) {
-    rating = qBound(0.0F, rating_ - arrow_incr, 1.0F);
+    rating = std::clamp(rating_ - arrow_incr, 0.0F, 1.0F);
   }
   else if (e->key() == Qt::Key_Right) {
-    rating = qBound(0.0F, rating_ + arrow_incr, 1.0F);
+    rating = std::clamp(rating_ + arrow_incr, 0.0F, 1.0F);
   }
 
   if (rating != -1.0F) {

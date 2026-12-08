@@ -1679,7 +1679,7 @@ GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProb
   else if (format.startsWith("F32LE"_L1)) {
     if (GstBuffer *converted_buffer = ConvertSamplesToInt16<float>(buf, channels, rate, [](const float sample) {
       // Clamp before casting - samples can exceed [-1.0, 1.0) (ReplayGain/intersample peaks, and this probe is pre-volume/pre-EQ), which would otherwise wrap on the int16 cast.
-      return static_cast<int16_t>(qBound(-32768.0F, sample * 32768.0F, 32767.0F));
+      return static_cast<int16_t>(std::clamp(sample * 32768.0F, -32768.0F, 32767.0F));
     })) {
       buf16 = converted_buffer;
       buf = buf16;
@@ -1690,7 +1690,7 @@ GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProb
   else if (format.startsWith("F64LE"_L1)) {
     if (GstBuffer *converted_buffer = ConvertSamplesToInt16<double>(buf, channels, rate, [](const double sample) {
       // Clamp before casting - samples can exceed [-1.0, 1.0) (ReplayGain/intersample peaks, and this probe is pre-volume/pre-EQ), which would otherwise wrap on the int16 cast.
-      return static_cast<int16_t>(qBound(-32768.0, sample * 32768.0, 32767.0));
+      return static_cast<int16_t>(std::clamp(sample * 32768.0, -32768.0, 32767.0));
     })) {
       buf16 = converted_buffer;
       buf = buf16;
@@ -3184,12 +3184,12 @@ double GstEnginePipeline::PercentToInternalVolume(const uint volume_percent) con
 uint GstEnginePipeline::InternalVolumeToPercent(const double volume_internal) const {
 
   if (!volume_exponential_) {
-    return static_cast<uint>(qBound(0L, lround(volume_internal / 0.01), 100L));
+    return static_cast<uint>(std::clamp(lround(volume_internal / 0.01), 0L, 100L));
   }
 
   // Inverse of PercentToInternalVolume: dB = 20*log10(gain), percent = 100 + dB/0.5.
   if (volume_internal <= 0.0) return 0;
-  return static_cast<uint>(qBound(0L, lround(100.0 + 40.0 * std::log10(volume_internal)), 100L));
+  return static_cast<uint>(std::clamp(lround(100.0 + 40.0 * std::log10(volume_internal)), 0L, 100L));
 
 }
 

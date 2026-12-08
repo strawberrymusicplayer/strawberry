@@ -782,7 +782,7 @@ uint Player::GetVolume() const {
 
 void Player::SetVolumeFromSlider(const int value) {
 
-  const uint volume = static_cast<uint>(qBound(0, value, 100));
+  const uint volume = static_cast<uint>(std::clamp(value, 0, 100));
   if (volume != volume_) {
     volume_ = volume;
     engine_->SetVolume(volume);
@@ -797,7 +797,7 @@ void Player::SetVolumeFromSlider(const int value) {
 
 void Player::SetVolumeFromEngine(const uint volume) {
 
-  const uint new_volume = qBound(0U, volume, 100U);
+  const uint new_volume = std::clamp(volume, 0U, 100U);
   if (new_volume != volume_) {
     volume_ = new_volume;
     Q_EMIT VolumeChanged(new_volume);
@@ -812,7 +812,7 @@ void Player::SetMuteFromEngine(const bool mute) {
 
 void Player::SetVolume(const uint volume) {
 
-  const uint new_volume = qBound(0U, volume, 100U);
+  const uint new_volume = std::clamp(volume, 0U, 100U);
   if (new_volume != volume_) {
     volume_ = new_volume;
     engine_->SetVolume(new_volume);

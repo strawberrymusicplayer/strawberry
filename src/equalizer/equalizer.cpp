@@ -320,7 +320,7 @@ Equalizer::Params Equalizer::current_params() const {
 }
 
 float Equalizer::stereo_balance() const {
-  return qBound(-1.0F, static_cast<float>(ui_->stereo_balance_slider->value()) / 100.0F, 1.0F);
+  return std::clamp(static_cast<float>(ui_->stereo_balance_slider->value()) / 100.0F, -1.0F, 1.0F);
 }
 
 void Equalizer::StereoBalancerEnabledChangedSlot(const bool enabled) {

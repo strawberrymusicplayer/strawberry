@@ -157,7 +157,7 @@ void MoodbarBuilder::Normalize(QList<Rgb> *vals, double Rgb::*member) {
 
   for (auto it = vals->begin(); it != vals->end(); ++it) {
     double *value = &((*it).*member);
-    *value = std::isfinite(*value) ? qBound(0.0, (*value - mini) / delta, 1.0) : 0;
+    *value = std::isfinite(*value) ? std::clamp((*value - mini) / delta, 0.0, 1.0) : 0;
   }
 
 }
