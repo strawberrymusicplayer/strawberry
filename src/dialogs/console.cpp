@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -36,6 +36,7 @@
 #include <QTextBrowser>
 
 #include "console.h"
+#include "ui_console.h"
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
@@ -43,27 +44,31 @@
 
 using namespace Qt::Literals::StringLiterals;
 
-Console::Console(const SharedPtr<Database> database, QWidget *parent) : QDialog(parent), ui_{}, database_(database) {
+Console::Console(const SharedPtr<Database> database, QWidget *parent) : QDialog(parent), ui_(new Ui_Console), database_(database) {
 
-  ui_.setupUi(this);
+  ui_->setupUi(this);
 
   setWindowFlags(windowFlags() | Qt::WindowMaximizeButtonHint);
 
-  QObject::connect(ui_.run, &QPushButton::clicked, this, &Console::RunQuery);
+  QObject::connect(ui_->run, &QPushButton::clicked, this, &Console::RunQuery);
 
   QFont font(u"Monospace"_s);
   font.setStyleHint(QFont::TypeWriter);
 
-  ui_.output->setFont(font);
-  ui_.query->setFont(font);
+  ui_->output->setFont(font);
+  ui_->query->setFont(font);
 
+}
+
+Console::~Console() {
+  delete ui_;
 }
 
 void Console::RunQuery() {
 
   QSqlDatabase db = database_->Connect();
   QSqlQuery query(db);
-  if (!query.prepare(ui_.query->text())) {
+  if (!query.prepare(ui_->query->text())) {
     qLog(Error) << query.lastError();
     Q_EMIT Error(query.lastError().text());
     return;
@@ -74,7 +79,8 @@ void Console::RunQuery() {
     return;
   }
 
-  ui_.output->append(u"<b>&gt; "_s + query.executedQuery() + u"</b>"_s);
+  // The query is shown in bold, so it is escaped to show it as it was written.
+  ui_->output->append(u"<b>&gt; "_s + query.executedQuery().toHtmlEscaped() + u"</b>"_s);
 
   while (query.next() && query.isValid()) {
     QSqlRecord record = query.record();
@@ -84,10 +90,10 @@ void Console::RunQuery() {
       values.append(record.value(i).toString());
     }
 
-    ui_.output->append(values.join(u'|'));
+    ui_->output->append(values.join(u'|'));
 
   }
 
-  ui_.output->verticalScrollBar()->setValue(ui_.output->verticalScrollBar()->maximum());
+  ui_->output->verticalScrollBar()->setValue(ui_->output->verticalScrollBar()->maximum());
 
 }

@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -29,17 +29,17 @@
 #include <QDialog>
 #include <QString>
 
-#include "ui_console.h"
-
 #include "includes/shared_ptr.h"
 
 class Database;
+class Ui_Console;
 
 class Console : public QDialog {
   Q_OBJECT
 
  public:
   explicit Console(const SharedPtr<Database> database, QWidget *parent = nullptr);
+  ~Console() override;
 
  private Q_SLOTS:
   void RunQuery();
@@ -48,7 +48,7 @@ class Console : public QDialog {
   void Error(const QString &error);
 
  private:
-  Ui::Console ui_;
+  Ui_Console *ui_;
   const SharedPtr<Database> database_;
 };
 
