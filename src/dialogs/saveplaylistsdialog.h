@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2022, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2022-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,10 +22,9 @@
 
 #include <QDialog>
 #include <QString>
-#include <QLineEdit>
-#include <QComboBox>
+#include <QStringList>
 
-#include "ui_saveplaylistsdialog.h"
+class Ui_SavePlaylistsDialog;
 
 class SavePlaylistsDialog : public QDialog {
   Q_OBJECT
@@ -34,8 +33,8 @@ class SavePlaylistsDialog : public QDialog {
   explicit SavePlaylistsDialog(const QStringList &types, const QString &default_extension, QWidget *parent = nullptr);
   ~SavePlaylistsDialog() override;
 
-  QString path() const { return ui_->lineedit_path->text(); }
-  QString extension() const { return ui_->combobox_type->currentText(); };
+  QString path() const;
+  QString extension() const;
 
  protected:
   void accept() override;

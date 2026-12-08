@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2022, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2022-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,6 +20,9 @@
 #include <QDialog>
 #include <QString>
 #include <QDir>
+#include <QFileInfo>
+#include <QLineEdit>
+#include <QComboBox>
 #include <QSettings>
 #include <QFileDialog>
 #include <QDialogButtonBox>
@@ -58,6 +61,14 @@ SavePlaylistsDialog::~SavePlaylistsDialog() {
   delete ui_;
 }
 
+QString SavePlaylistsDialog::path() const {
+  return ui_->lineedit_path->text();
+}
+
+QString SavePlaylistsDialog::extension() const {
+  return ui_->combobox_type->currentText();
+}
+
 void SavePlaylistsDialog::SelectPath() {
 
   const QString path = QFileDialog::getExistingDirectory(nullptr, tr("Select directory for the playlists"), ui_->lineedit_path->text(), QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
@@ -75,7 +86,7 @@ void SavePlaylistsDialog::accept() {
     return;
   }
 
-  if (!QDir().exists(path)) {
+  if (!QFileInfo(path).isDir()) {
     QMessageBox(QMessageBox::Warning, tr("Directory does not exist."), tr("Directory does not exist."), QMessageBox::Ok).exec();
     return;
   }

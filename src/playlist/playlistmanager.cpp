@@ -852,7 +852,7 @@ void PlaylistManager::SaveAllPlaylists() {
   }
 
   const QString path = dialog.path();
-  if (path.isEmpty() || !QDir().exists(path)) return;
+  if (path.isEmpty() || !QFileInfo(path).isDir()) return;
 
   QString extension = dialog.extension();
   if (extension.isEmpty()) extension = parser()->default_extension();
