@@ -286,14 +286,6 @@ bool FancyTabWidget::RemoveTab(QWidget *widget_view) {
 
 }
 
-void FancyTabWidget::AddSpacer() {
-
-  QWidget *spacer = new QWidget(this);
-  const int idx = insertTab(count(), spacer, QIcon(), QString());
-  setTabEnabled(idx, false);
-
-}
-
 void FancyTabWidget::AddBottomWidget(QWidget *widget_view) {
   bottom_widget_ = widget_view;
 }
