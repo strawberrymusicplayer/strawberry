@@ -109,7 +109,6 @@ class GroupedIconView : public QListView {
  private:
   struct Header {
     int y = 0;
-    int first_row = 0;
     QString text;
   };
 

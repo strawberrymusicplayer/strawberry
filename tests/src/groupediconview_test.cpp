@@ -123,4 +123,33 @@ TEST(GroupedIconViewTest, HeadersDrawnOnceWhenRowsInserted) {
 
 }
 
+// Returns an image of a shown view with one item in the group, and the header text.
+QImage ViewImage(const QString &group, const QString &header_text) {
+
+  QStandardItemModel model;
+  AddItems(&model, {{u"Cover"_s, group}});
+  GroupedIconView view;
+  view.set_header_text(header_text);
+  view.resize(400, 400);
+  view.setModel(&model);
+  view.show();
+  if (!QTest::qWaitForWindowExposed(&view)) return QImage();
+  return view.grab().toImage();
+
+}
+
+// Regression test: the header text was not used, so the headers showed only the group, like "Discogs" instead of "Covers from Discogs" in the album cover searcher.
+TEST(GroupedIconViewTest, HeaderTextIsUsed) {
+
+  const QImage image = ViewImage(u"Discogs"_s, u"Covers from %1"_s);
+  ASSERT_FALSE(image.isNull());
+
+  // The header shows the same as a group with the whole text.
+  EXPECT_EQ(ViewImage(u"Covers from Discogs"_s, u"%1"_s), image);
+
+  // The header text can be seen in the image.
+  EXPECT_NE(ViewImage(u"Discogs"_s, u"%1"_s), image);
+
+}
+
 }  // namespace

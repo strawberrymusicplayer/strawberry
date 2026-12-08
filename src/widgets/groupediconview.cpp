@@ -119,6 +119,8 @@ void GroupedIconView::set_header_text(const QString &value) {
 
   header_text_ = value;
 
+  viewport()->update();
+
   Q_EMIT HeaderTextChanged(header_text_);
 
 }
@@ -228,7 +230,6 @@ void GroupedIconView::LayoutItems() {
       // Add the group header.
       Header header;
       header.y = next_position.y() + max_row_height + header_indent_;
-      header.first_row = i;
       header.text = group;
 
       if (!last_group.isNull()) {
@@ -378,7 +379,7 @@ void GroupedIconView::paintEvent(QPaintEvent *e) {
                header_rect.translated(-horizontalOffset(), -verticalOffset()),
                font(),
                palette(),
-               model()->index(header.first_row, 0).data(Role_Group).toString());
+               header_text_.arg(header.text));
   }
 
 }
