@@ -50,6 +50,7 @@ StretchHeaderView::StretchHeaderView(const Qt::Orientation orientation, QWidget 
   setTextElideMode(Qt::ElideRight);
 
   QObject::connect(this, &StretchHeaderView::sectionResized, this, &StretchHeaderView::SectionResized);
+  QObject::connect(this, &StretchHeaderView::sectionCountChanged, this, &StretchHeaderView::SectionCountChanged);
 
 }
 
@@ -224,6 +225,8 @@ void StretchHeaderView::SetStretchEnabled(const bool enabled) {
 
 void StretchHeaderView::SetColumnWidth(const int logical_index, const ColumnWidthType width) {
 
+  if (logical_index < 0 || logical_index >= column_widths_.count()) return;
+
   column_widths_[logical_index] = width;
 
   if (!stretch_enabled_) return;
@@ -284,6 +287,8 @@ void StretchHeaderView::ResizeSections(const QList<int> &sections) {
 
 void StretchHeaderView::ShowSection(const int logical_index) {
 
+  if (logical_index < 0 || logical_index >= count()) return;
+
   showSection(logical_index);
 
   if (stretch_enabled_) {
@@ -312,6 +317,8 @@ void StretchHeaderView::ShowSection(const int logical_index) {
 }
 
 void StretchHeaderView::HideSection(const int logical_index) {
+
+  if (logical_index < 0 || logical_index >= count()) return;
 
   // Would this hide the last section?
   bool all_hidden = true;
@@ -342,6 +349,20 @@ void StretchHeaderView::SetSectionHidden(const int logical_index, const bool hid
   }
   else {
     ShowSection(logical_index);
+  }
+
+}
+
+void StretchHeaderView::SectionCountChanged(const int old_count, const int new_count) {
+
+  Q_UNUSED(old_count)
+
+  // There is a proportional width for each section, new sections get no width until stretch is enabled again or the section is shown.
+  column_widths_.resize(new_count);
+
+  if (stretch_enabled_) {
+    NormaliseWidths();
+    ResizeSections();
   }
 
 }

@@ -88,6 +88,7 @@ class StretchHeaderView : public QHeaderView {
 
  private Q_SLOTS:
   void SectionResized(const int logical, const int old_size, const int new_size);
+  void SectionCountChanged(const int old_count, const int new_count);
 
  private:
   friend class StretchHeaderViewTest;

@@ -60,6 +60,8 @@ class StretchHeaderViewTest : public ::testing::Test {
 
   }
 
+  qsizetype ColumnWidthsCount() const { return header_.column_widths_.count(); }
+
   QStandardItemModel model_;
   StretchHeaderView header_;
 };
@@ -73,6 +75,39 @@ TEST_F(StretchHeaderViewTest, StretchEnabledWithoutWidth) {
   header_.resize(0, 20);
   ASSERT_EQ(0, header_.width());
   header_.SetStretchEnabled(true);
+  EXPECT_TRUE(ColumnWidthsFinite());
+
+}
+
+// Regression test: the list of proportional widths was not changed when columns were added to or removed from the model, so it was used with sections which it didn't have.
+TEST_F(StretchHeaderViewTest, ColumnWidthsFollowSectionCount) {
+
+  header_.resize(300, 20);
+  header_.SetStretchEnabled(true);
+  ASSERT_EQ(kColumns, ColumnWidthsCount());
+
+  model_.insertColumn(kColumns);
+  ASSERT_EQ(kColumns + 1, header_.count());
+  EXPECT_EQ(kColumns + 1, ColumnWidthsCount());
+  EXPECT_TRUE(ColumnWidthsFinite());
+
+  model_.removeColumns(0, 2);
+  ASSERT_EQ(kColumns - 1, header_.count());
+  EXPECT_EQ(kColumns - 1, ColumnWidthsCount());
+  EXPECT_TRUE(ColumnWidthsFinite());
+
+}
+
+// Regression test: a section which the header doesn't have was used as an index in the list of proportional widths.
+TEST_F(StretchHeaderViewTest, UnknownSectionIsIgnored) {
+
+  header_.resize(300, 20);
+  header_.SetStretchEnabled(true);
+
+  header_.SetColumnWidth(kColumns, 0.5);
+  header_.HideSection(kColumns);
+  header_.ShowSection(kColumns);
+  EXPECT_EQ(kColumns, ColumnWidthsCount());
   EXPECT_TRUE(ColumnWidthsFinite());
 
 }
