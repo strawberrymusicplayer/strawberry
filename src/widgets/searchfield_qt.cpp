@@ -24,6 +24,8 @@ THE SOFTWARE.
 #include "searchfield.h"
 #include "searchfield_qt_private.h"
 
+#include <algorithm>
+
 #include <QWidget>
 #include <QApplication>
 #include <QString>
@@ -63,8 +65,8 @@ SearchField::SearchField(QWidget *parent) : QWidget(parent) {
   const int frame_width = lineEdit->style()->pixelMetric(QStyle::PM_DefaultFrameWidth);
 
   lineEdit->setStyleSheet(QStringLiteral("QLineEdit { padding-left: %1px; } ").arg(clearbutton->width()));
-  const int width = frame_width + qMax(lineEdit->minimumSizeHint().width(), pimpl->clearButtonPaddedWidth());
-  const int height = frame_width + qMax(lineEdit->minimumSizeHint().height(), pimpl->clearButtonPaddedHeight());
+  const int width = frame_width + std::max(lineEdit->minimumSizeHint().width(), pimpl->clearButtonPaddedWidth());
+  const int height = frame_width + std::max(lineEdit->minimumSizeHint().height(), pimpl->clearButtonPaddedHeight());
   lineEdit->setMinimumSize(width, height);
 
   QVBoxLayout *layout = new QVBoxLayout(this);
@@ -82,8 +84,8 @@ void SearchField::setIconSize(const int iconsize) {
 
   pimpl->lineedit_->setStyleSheet(QStringLiteral("QLineEdit { padding-left: %1px; } ").arg(pimpl->clearbutton_->width()));
   const int frame_width = pimpl->lineedit_->style()->pixelMetric(QStyle::PM_DefaultFrameWidth);
-  const int width = frame_width + qMax(pimpl->lineedit_->minimumSizeHint().width(), pimpl->clearButtonPaddedWidth());
-  const int height = frame_width + qMax(pimpl->lineedit_->minimumSizeHint().height(), pimpl->clearButtonPaddedHeight());
+  const int width = frame_width + std::max(pimpl->lineedit_->minimumSizeHint().width(), pimpl->clearButtonPaddedWidth());
+  const int height = frame_width + std::max(pimpl->lineedit_->minimumSizeHint().height(), pimpl->clearButtonPaddedHeight());
   pimpl->lineedit_->setMinimumSize(width, height);
 
 }

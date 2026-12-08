@@ -19,6 +19,7 @@
  *
  */
 
+#include <algorithm>
 #include <cstring>
 
 #ifdef __GNUC__
@@ -125,7 +126,7 @@ void ExtendedEditor::UpdateButtonGeometry() {
   }
 
   QSize msz = widget_->minimumSizeHint();
-  widget_->setMinimumSize(msz.width() + (clear_button_->sizeHint().width() + frame_width + 1) * 2 + extra_right_padding_, qMax(msz.height(), clear_button_->sizeHint().height() + frame_width * 2 + 2));
+  widget_->setMinimumSize(msz.width() + (clear_button_->sizeHint().width() + frame_width + 1) * 2 + extra_right_padding_, std::max(msz.height(), clear_button_->sizeHint().height() + frame_width * 2 + 2));
 
 }
 

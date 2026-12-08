@@ -21,6 +21,8 @@
 
 #include "gtest_include.h"
 
+#include <algorithm>
+
 #include <QCoreApplication>
 #include <QList>
 #include <QString>
@@ -88,7 +90,7 @@ class FakeNetworkReply : public QNetworkReply {
 
  protected:
   qint64 readData(char *data, const qint64 maxlen) override {
-    const qint64 size = qMin(maxlen, static_cast<qint64>(data_.size()));
+    const qint64 size = std::min(maxlen, static_cast<qint64>(data_.size()));
     memcpy(data, data_.constData(), static_cast<size_t>(size));
     data_.remove(0, static_cast<int>(size));
     return size;

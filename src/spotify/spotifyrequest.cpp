@@ -19,6 +19,7 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <utility>
 
 #include <QByteArray>
@@ -375,7 +376,7 @@ int SpotifyRequest::SearchRequestLimit(const int search_limit, const int offset)
   if (offset >= search_limit) return -1;
 
   // A higher search limit is requested in more pages.
-  return qMin(search_limit - offset, kMaxSearchPageSize);
+  return std::min(search_limit - offset, kMaxSearchPageSize);
 
 }
 

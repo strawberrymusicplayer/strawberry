@@ -933,10 +933,10 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
       const QString lrc_file = new_cue_mtime == 0 ? lrc_files.value(NoExtensionPart(file)) : QString();
       const qint64 lrc_mtime = Utilities::FileMtimeMsec(lrc_file);
 
-      // Watch out for CUE songs which have their mtime equal to qMax(media_file_mtime, cue_sheet_mtime)
+      // Watch out for CUE songs which have their mtime equal to std::max(media_file_mtime, cue_sheet_mtime)
       // The LRC file's mtime is stored separately, so an added, changed or deleted LRC file is detected regardless of how its mtime compares to the media file's.
       const bool changed_lrc = matching_song.lrc_mtime() != lrc_mtime;
-      bool changed = (matching_song.mtime() != qMax(fileinfo.lastModified().toSecsSinceEpoch(), matching_song_cue_mtime)) || cue_deleted || cue_added || cue_changed || cue_readable_again || cue_songs_unavailable || changed_lrc;
+      bool changed = (matching_song.mtime() != std::max(fileinfo.lastModified().toSecsSinceEpoch(), matching_song_cue_mtime)) || cue_deleted || cue_added || cue_changed || cue_readable_again || cue_songs_unavailable || changed_lrc;
 
       // Also want to look to see whether the album art has changed, the cover file's mtime is stored separately like for LRC files, so a cover file replaced with the same name is detected too.
       const QUrl art_automatic = ArtForSong(file, album_art);
@@ -1414,7 +1414,7 @@ void CollectionWatcher::UpdateCueSongs(const QString &fingerprint, const SongLis
     else {
       const QString other_cue_key = PathKey(song.cue_path());
       unavailable_other_cue_songs[other_cue_key] << song;
-      unavailable_other_cue_lastseen[other_cue_key] = qMax(unavailable_other_cue_lastseen.value(other_cue_key, -1), song.lastseen());
+      unavailable_other_cue_lastseen[other_cue_key] = std::max(unavailable_other_cue_lastseen.value(other_cue_key, -1), song.lastseen());
     }
   }
 

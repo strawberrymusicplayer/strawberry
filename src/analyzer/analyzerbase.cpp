@@ -24,6 +24,7 @@
 
 #include "analyzerbase.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cmath>
 
@@ -215,7 +216,7 @@ void AnalyzerBase::DrawPixelOutline(QPainter &p, const int x, const int y, const
 
 void AnalyzerBase::DrawPixelLine(QPainter &p, const int x1, const int x2, const int y, const QColor &color) {
 
-  p.fillRect(qMin(x1, x2), y, qAbs(x2 - x1) + 1, 1, color);
+  p.fillRect(std::min(x1, x2), y, qAbs(x2 - x1) + 1, 1, color);
 
 }
 

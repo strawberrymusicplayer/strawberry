@@ -18,6 +18,7 @@
  *
  */
 
+#include <algorithm>
 #include <utility>
 
 #include <QtGlobal>
@@ -162,7 +163,7 @@ void FreeSpaceBar::DrawBar(QPainter *p, const QRect r) {
   if (additional_ > 0) {
     QRect additional_rect(bar_rect);
     additional_rect.setLeft(bar_rect.right());
-    additional_rect.setWidth(static_cast<int>(static_cast<float>(r.width()) * (static_cast<float>(qMin(free_, additional_)) / static_cast<float>(total_)) + 1.0F));
+    additional_rect.setWidth(static_cast<int>(static_cast<float>(r.width()) * (static_cast<float>(std::min(free_, additional_)) / static_cast<float>(total_)) + 1.0F));
 
     QLinearGradient additional_gradient(additional_rect.topLeft(), additional_rect.bottomLeft());
     additional_gradient.setColorAt(0, kColorAdd1);

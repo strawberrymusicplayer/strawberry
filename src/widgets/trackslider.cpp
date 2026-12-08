@@ -21,6 +21,8 @@
 
 #include "config.h"
 
+#include <algorithm>
+
 #include <QtGlobal>
 #include <QWidget>
 #include <QVariant>
@@ -355,7 +357,7 @@ QSize TrackSlider::sizeHint() const {
   width += ui_->elapsed->sizeHint().width();
   width += ui_->remaining->sizeHint().width();
 
-  int height = qMax(ui_->slider->sizeHint().height(), ui_->elapsed->sizeHint().height());
+  int height = std::max(ui_->slider->sizeHint().height(), ui_->elapsed->sizeHint().height());
 
   return QSize(width, height);
 

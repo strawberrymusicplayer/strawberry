@@ -25,6 +25,8 @@
 
 #include "stylehelper.h"
 
+#include <algorithm>
+
 #include <QPixmapCache>
 #include <QPainter>
 #include <QApplication>
@@ -292,7 +294,7 @@ void StyleHelper::drawArrow(QStyle::PrimitiveElement element, QPainter *painter,
   const qreal devicePixelRatio = painter->device()->devicePixelRatio();
   const bool enabled = option->state & QStyle::State_Enabled;
   QRect r = option->rect;
-  int size = qMin(r.height(), r.width());
+  int size = std::min(r.height(), r.width());
   QPixmap pixmap;
   QString pixmapName = QString::asprintf("StyleHelper::drawArrow-%d-%d-%d-%f", element, size, (enabled ? 1 : 0), devicePixelRatio);
   if (!QPixmapCache::find(pixmapName, &pixmap)) {

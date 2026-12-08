@@ -144,13 +144,13 @@ void VolumeSlider::paintEvent(QPaintEvent *e) {
 
   // The fill and the handle both end at the same position in the track.
   const int track_left = trackLeft();
-  const int offset = track_left + static_cast<int>(static_cast<double>((trackRight() - track_left) * value()) / qMax(1, maximum()));
+  const int offset = track_left + static_cast<int>(static_cast<double>((trackRight() - track_left) * value()) / std::max(1, maximum()));
 
   p.drawPixmap(0, 0, pixmap_gradient_, 0, 0, offset, 0);
   p.drawPixmap(0, 0, pixmap_inset_);
   // The handle is kept inside the widget, since it's wider than the space before and after the track, so it would be clipped at 0% and 100%.
   const int handle_width = handle_pixmaps_.value(0).width();
-  p.drawPixmap(std::clamp(offset - handle_width / 2, 0, qMax(0, width() - handle_width)), 0, handle_pixmaps_[anim_count_]);
+  p.drawPixmap(std::clamp(offset - handle_width / 2, 0, std::max(0, width() - handle_width)), 0, handle_pixmaps_[anim_count_]);
 
   // Draw percentage number, or "Muted" in its place when muted
   QStyleOptionViewItem opt;

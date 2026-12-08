@@ -18,6 +18,8 @@
  *
  */
 
+#include <algorithm>
+
 #include <QtGlobal>
 #include <QWidget>
 #include <QString>
@@ -95,7 +97,7 @@ void TrackSliderPopup::changeEvent(QEvent *e) {
 
 void TrackSliderPopup::UpdatePixmap() {
 
-  const int text_width = qMax(font_metrics_.horizontalAdvance(text_), small_font_metrics_.horizontalAdvance(small_text_));
+  const int text_width = std::max(font_metrics_.horizontalAdvance(text_), small_font_metrics_.horizontalAdvance(small_text_));
   const QRect text_rect1(static_cast<int>(kBlurRadius) + kTextMargin, static_cast<int>(kBlurRadius) + kTextMargin, text_width + 2, font_metrics_.height());
   const QRect text_rect2(static_cast<int>(kBlurRadius) + kTextMargin, text_rect1.bottom(), text_width, small_font_metrics_.height());
 

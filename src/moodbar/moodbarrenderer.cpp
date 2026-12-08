@@ -18,6 +18,8 @@
  *
  */
 
+#include <algorithm>
+
 #include <QtGlobal>
 #include <QObject>
 #include <QArrayData>
@@ -83,13 +85,13 @@ ColorVector MoodbarRenderer::Colors(const QByteArray &data, const MoodbarSetting
 
     colors << color;
 
-    const int hue = qMax(0, color.hue());
+    const int hue = std::max(0, color.hue());
     if (hue_distribution[hue]++ == properties.threshold_) {
       total++;
     }
   }
 
-  total = qMax(total, 1);
+  total = std::max(total, 1);
 
   // Remap the hue values to be between rangeStart and rangeStart + rangeDelta.
   // Every time we see an input hue above the threshold, increment the output hue by (1/total) * rangeDelta.
@@ -99,7 +101,7 @@ ColorVector MoodbarRenderer::Colors(const QByteArray &data, const MoodbarSetting
 
   // Now huedist is a hue mapper: huedist[h] is the new hue value for a bar with hue h
   for (ColorVector::iterator it = colors.begin(); it != colors.end(); ++it) {
-    const int hue = qMax(0, it->hue());
+    const int hue = std::max(0, it->hue());
 
     *it = QColor::fromHsv(qBound(0, hue_distribution[hue], 359), qBound(0, it->saturation() * properties.sat_ / 100, 255), qBound(0, it->value() * properties.val_ / 100, 255));
   }
@@ -123,7 +125,7 @@ void MoodbarRenderer::Render(const ColorVector &colors, QPainter *p, const QRect
     int start = static_cast<int>(x * colors.size() / rect.width());
     int end = static_cast<int>((x + 1) * colors.size() / rect.width());
 
-    if (start == end) end = qMin(start + 1, static_cast<int>(colors.size() - 1));
+    if (start == end) end = std::min(start + 1, static_cast<int>(colors.size() - 1));
 
     for (int j = start; j < end; j++) {
       r += colors[j].red();
@@ -131,7 +133,7 @@ void MoodbarRenderer::Render(const ColorVector &colors, QPainter *p, const QRect
       b += colors[j].blue();
     }
 
-    const int n = qMax(1, end - start);
+    const int n = std::max(1, end - start);
     screen_colors.append(QColor(r / n, g / n, b / n));
   }
 

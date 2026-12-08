@@ -20,6 +20,7 @@
 
 #include "waveformloader.h"
 
+#include <algorithm>
 #include <memory>
 
 #include <QtGlobal>
@@ -63,7 +64,7 @@ WaveformLoader::WaveformLoader(QObject *parent)
     : QObject(parent),
       cache_(new QNetworkDiskCache(this)),
       thread_(new QThread(this)),
-      kMaxActiveRequests(qMax(1, QThread::idealThreadCount() / 2)),
+      kMaxActiveRequests(std::max(1, QThread::idealThreadCount() / 2)),
       save_(false) {
 
   setObjectName(QLatin1String(QObject::metaObject()->className()));

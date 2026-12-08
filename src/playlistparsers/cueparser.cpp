@@ -19,6 +19,8 @@
  *
  */
 
+#include <algorithm>
+
 #include <QtGlobal>
 #include <QObject>
 #include <QIODevice>
@@ -332,9 +334,9 @@ ParserBase::LoadResult CueParser::Load(QIODevice *device, const QString &playlis
       continue;
     }
 
-    // Cue song has mtime equal to qMax(media_file_mtime, cue_sheet_mtime)
+    // Cue song has mtime equal to std::max(media_file_mtime, cue_sheet_mtime)
     if (cue_mtime.isValid()) {
-      song.set_mtime(qMax(cue_mtime.toSecsSinceEpoch(), song.mtime()));
+      song.set_mtime(std::max(cue_mtime.toSecsSinceEpoch(), song.mtime()));
     }
     song.set_cue_path(playlist_path);
 

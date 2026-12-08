@@ -21,6 +21,7 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <utility>
 
 #include <QObject>
@@ -113,7 +114,7 @@ void Windows7ThumbBar::SetupButton(const QAction *action, THUMBBUTTON *button) {
     button->hIcon = pixmap.isNull() ? nullptr : pixmap.toImage().toHICON();
     button->dwFlags = action->isEnabled() ? THBF_ENABLED : THBF_DISABLED;
     // szTip holds 260 wchar_t - clamp so a long action text can't overflow the fixed buffer.
-    const int n = qMin(action->text().length(), 259);
+    const int n = std::min<qsizetype>(action->text().length(), 259);
     action->text().left(n).toWCharArray(button->szTip);
     button->szTip[n] = L'\0';
 

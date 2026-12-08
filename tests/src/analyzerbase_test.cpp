@@ -21,6 +21,7 @@
 
 #include "gtest_include.h"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 #include <vector>
@@ -285,7 +286,7 @@ QColor PixelColor(const QImage &image, const qreal device_pixel_ratio, const int
 
   const int device_x = static_cast<int>(x * device_pixel_ratio);
   const int device_y = static_cast<int>(y * device_pixel_ratio);
-  const int size = qMax(1, static_cast<int>(device_pixel_ratio));
+  const int size = std::max(1, static_cast<int>(device_pixel_ratio));
   const QColor color = image.pixelColor(device_x, device_y);
   for (int pixel_y = device_y; pixel_y < device_y + size; ++pixel_y) {
     for (int pixel_x = device_x; pixel_x < device_x + size; ++pixel_x) {

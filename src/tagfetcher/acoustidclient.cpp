@@ -122,7 +122,7 @@ bool AcoustidClient::Start(const int id, const QString &fingerprint, const int d
   using Param = QPair<QString, QString>;
   using ParamList = QList<Param>;
 
-  const qint64 duration_secs = qMax(1LL, duration_msec / kMsecPerSec);
+  const qint64 duration_secs = std::max(1LL, duration_msec / kMsecPerSec);
 
   const ParamList params = ParamList() << Param(u"format"_s, u"json"_s)
                                        << Param(u"client"_s, api_key)

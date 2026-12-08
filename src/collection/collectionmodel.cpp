@@ -1409,14 +1409,14 @@ QString CollectionModel::SortTextForSong(const Song &song) {
 QString CollectionModel::SortTextForYear(const int year) {
 
   const QString str = QString::number(std::max(year, 0));
-  return QStringLiteral("0").repeated(qMax(0, 4 - str.length())) + str;
+  return QStringLiteral("0").repeated(std::max<qsizetype>(0, 4 - str.length())) + str;
 
 }
 
 QString CollectionModel::SortTextForBitrate(const int bitrate) {
 
   const QString str = QString::number(bitrate);
-  return QStringLiteral("0").repeated(qMax(0, 3 - str.length())) + str;
+  return QStringLiteral("0").repeated(std::max<qsizetype>(0, 3 - str.length())) + str;
 
 }
 

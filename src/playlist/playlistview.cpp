@@ -1106,8 +1106,8 @@ void PlaylistView::paintEvent(QPaintEvent *event) {
             }
           }
           else {
-            int resize_width = qMin(qMin(background_image_.size().width(), pb_width), background_image_maxsize_);
-            int resize_height = qMin(qMin(background_image_.size().height(), pb_height), background_image_maxsize_);
+            int resize_width = std::min(std::min(background_image_.size().width(), pb_width), background_image_maxsize_);
+            int resize_height = std::min(std::min(background_image_.size().height(), pb_height), background_image_maxsize_);
             cached_scaled_background_image_ = QPixmap::fromImage(background_image_.scaled(resize_width, resize_height, Qt::KeepAspectRatio, Qt::SmoothTransformation));
           }
         }

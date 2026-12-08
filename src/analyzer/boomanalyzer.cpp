@@ -76,7 +76,7 @@ void BoomAnalyzer::resizeEvent(QResizeEvent *e) {
   const int HEIGHT = height() - 2;
   const double h = 1.2 / HEIGHT;
 
-  bands_ = qMin(static_cast<int>(static_cast<double>(width() + 1) / (kColumnWidth + 1)) + 1, kMaxBandCount);
+  bands_ = std::min(static_cast<int>(static_cast<double>(width() + 1) / (kColumnWidth + 1)) + 1, kMaxBandCount);
   scope_.resize(static_cast<size_t>(bands_));
 
   F_ = static_cast<double>(HEIGHT) / (log10(256) * 1.1 /*<- max. amplitude*/);
@@ -90,7 +90,7 @@ void BoomAnalyzer::resizeEvent(QResizeEvent *e) {
     const double F = static_cast<double>(y) * h;
 
     // A rectangle covers the row exactly, a line with a pen is centered on the edge of the row on high DPI screens, so it covers half of two rows.
-    p.fillRect(0, y, kColumnWidth - 2, 1, QColor(qMax(0, 255 - static_cast<int>(229.0 * F)), qMax(0, 255 - static_cast<int>(229.0 * F)), qMax(0, 255 - static_cast<int>(191.0 * F))));
+    p.fillRect(0, y, kColumnWidth - 2, 1, QColor(std::max(0, 255 - static_cast<int>(229.0 * F)), std::max(0, 255 - static_cast<int>(229.0 * F)), std::max(0, 255 - static_cast<int>(191.0 * F))));
   }
   p.end();
 

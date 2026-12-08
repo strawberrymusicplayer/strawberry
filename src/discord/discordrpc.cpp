@@ -17,6 +17,8 @@
  *
  */
 
+#include <algorithm>
+
 #include <QtGlobal>
 
 #ifdef Q_OS_WIN32
@@ -240,7 +242,7 @@ void DiscordRPC::OnReconnectTimer() {
 void DiscordRPC::ScheduleReconnect() {
 
   reconnect_timer_->start(reconnect_delay_);
-  reconnect_delay_ = qMin(reconnect_delay_ * 2, kReconnectMaxDelayMs);
+  reconnect_delay_ = std::min(reconnect_delay_ * 2, kReconnectMaxDelayMs);
 
 }
 

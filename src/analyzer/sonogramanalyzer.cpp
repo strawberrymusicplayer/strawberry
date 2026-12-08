@@ -21,6 +21,8 @@
    along with Strawberry.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
+
 #include <QtGlobal>
 #include <QPainter>
 #include <QColor>
@@ -59,7 +61,7 @@ void SonogramAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame
 
   // The canvas is moved one pixel to the left, the pixmap has device pixels, so one pixel is the device pixel ratio.
   const qreal device_pixel_ratio = canvas_.devicePixelRatio();
-  const int column_device_width = qMax(1, qRound(device_pixel_ratio));
+  const int column_device_width = std::max(1, qRound(device_pixel_ratio));
   canvas_.scroll(-column_device_width, 0, canvas_.rect());
 
   // The new column is drawn in an image with a pixel for each row, which is scaled to the device pixels when it's drawn on the canvas.

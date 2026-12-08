@@ -18,6 +18,8 @@
  *
  */
 
+#include <algorithm>
+
 #include <QtGlobal>
 
 #include <memory>
@@ -583,7 +585,7 @@ bool FilesHaveSameContents(const QString &filename1, const QString &filename2) {
   constexpr qint64 kChunkSize = 64 * 1024;
   qint64 remaining = size;
   while (remaining > 0) {
-    const qint64 chunk_size = qMin(kChunkSize, remaining);
+    const qint64 chunk_size = std::min(kChunkSize, remaining);
     const QByteArray data1 = file1.read(chunk_size);
     const QByteArray data2 = file2.read(chunk_size);
     if (data1.size() != chunk_size || data2.size() != chunk_size || data1 != data2) return false;

@@ -22,6 +22,7 @@
 #include "gtest_include.h"
 #include "gmock_include.h"
 
+#include <algorithm>
 #include <string>
 #include <functional>
 
@@ -224,7 +225,7 @@ class TaggerTest : public ::testing::Test {
       QByteArray buffer;
       QCryptographicHash hash(QCryptographicHash::Sha256);
       while (file.bytesAvailable() > 0) {
-        qint64 bytes_read = qMin(file.bytesAvailable(), 8192LL);
+        qint64 bytes_read = std::min(file.bytesAvailable(), 8192LL);
         buffer = file.read(bytes_read);
         if (buffer.isEmpty()) break;
         hash.addData(buffer);

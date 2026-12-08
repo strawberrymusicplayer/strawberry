@@ -18,6 +18,8 @@
  *
  */
 
+#include <algorithm>
+
 #include <QString>
 #include <QImage>
 #include <QPixmap>
@@ -103,7 +105,7 @@ void SmartPlaylistSearchTermWidgetOverlay::paintEvent(QPaintEvent *e) {
 
   // Geometry
 
-  const QSize contents_size(kIconSize + kSpacing + fontMetrics().horizontalAdvance(text_), qMax(kIconSize, fontMetrics().height()));
+  const QSize contents_size(kIconSize + kSpacing + fontMetrics().horizontalAdvance(text_), std::max(kIconSize, fontMetrics().height()));
 
   const QRect contents(QPoint((width() - contents_size.width()) / 2, (height() - contents_size.height()) / 2), contents_size);
   const QRect icon(contents.topLeft(), QSize(kIconSize, kIconSize));

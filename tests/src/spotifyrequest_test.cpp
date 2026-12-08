@@ -19,6 +19,7 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <memory>
 
 #include "gtest_include.h"
@@ -78,7 +79,7 @@ class FakeNetworkReply : public QNetworkReply {
 
  protected:
   qint64 readData(char *data, const qint64 maxlen) override {
-    const qint64 len = qMin(maxlen, data_.size() - pos_);
+    const qint64 len = std::min(maxlen, data_.size() - pos_);
     if (len <= 0) return -1;
     memcpy(data, data_.constData() + pos_, static_cast<size_t>(len));
     pos_ += len;
@@ -148,7 +149,7 @@ class FakeSpotifyNetworkAccessManager : public NetworkAccessManager {
  private:
   QByteArray SearchTracksPage(const int offset, const int limit) const {
 
-    const int count = qMax(0, qMin(qMin(search_page_size, limit > 0 ? limit : search_page_size), search_total - offset));
+    const int count = std::max(0, std::min(std::min(search_page_size, limit > 0 ? limit : search_page_size), search_total - offset));
 
     QJsonArray items;
     for (int i = offset; i < offset + count; ++i) {
@@ -190,7 +191,7 @@ class FakeSpotifyNetworkAccessManager : public NetworkAccessManager {
   QByteArray FollowingPage(const QString &after) const {
 
     const int first = after.isEmpty() ? 0 : after.mid(6).toInt() + 1;
-    const int last = qMin(first + kArtistsPageSize, artists_total) - 1;
+    const int last = std::min(first + kArtistsPageSize, artists_total) - 1;
 
     QJsonArray items;
     for (int i = first; i <= last; ++i) {

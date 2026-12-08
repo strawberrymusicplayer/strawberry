@@ -21,6 +21,7 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include <QtGlobal>
@@ -98,7 +99,7 @@ void QueuedItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &op
     bool ok = false;
     const int queue_pos = idx.data(Playlist::Role_QueuePosition).toInt(&ok);
     if (ok && queue_pos != -1) {
-      float opacity = static_cast<float>(kQueueOpacitySteps - qMin(kQueueOpacitySteps, queue_pos));
+      float opacity = static_cast<float>(kQueueOpacitySteps - std::min(kQueueOpacitySteps, queue_pos));
       opacity /= kQueueOpacitySteps;
       opacity *= 1.0F - kQueueOpacityLowerBound;
       opacity += kQueueOpacityLowerBound;

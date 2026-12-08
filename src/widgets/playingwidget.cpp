@@ -19,6 +19,7 @@
  *
  */
 
+#include <algorithm>
 #include <memory>
 
 #include <QtGlobal>
@@ -380,7 +381,7 @@ void PlayingWidget::UpdateHeight() {
       break;
     case Mode::LargeSongDetails:
       if (fit_width_) desired_height_ = width();
-      else desired_height_ = qMin(kMaxCoverSize, width());
+      else desired_height_ = std::min(kMaxCoverSize, width());
       total_height_ = kTopBorder + desired_height_ + kBottomOffset + static_cast<int>(details_->size().height());
       break;
   }
@@ -465,7 +466,7 @@ void PlayingWidget::DrawContents(QPainter *p) {
     case Mode::LargeSongDetails:
       // Work out how high the text is going to be
       const int text_height = static_cast<int>(details_->size().height());
-      const int cover_size = fit_width_ ? width() : qMin(kMaxCoverSize, width());
+      const int cover_size = fit_width_ ? width() : std::min(kMaxCoverSize, width());
       const int x_offset = (width() - desired_height_) / 2;
 
       // Draw the cover

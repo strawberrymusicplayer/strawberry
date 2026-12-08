@@ -21,6 +21,7 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <chrono>
 
 #include <QApplication>
@@ -754,9 +755,9 @@ void OSDPretty::Reposition() {
 
     // Keep it on the screen, screens left of or above the primary screen have negative coordinates.
     // QRect::right() and bottom() are the last pixel inside the screen, so add 1 for the OSD to reach the edge.
-    // qMax() keeps the range valid if the OSD is still larger than the screen.
-    x = qBound(geometry.left(), x, qMax(geometry.left(), geometry.right() + 1 - width()));
-    y = qBound(geometry.top(), y, qMax(geometry.top(), geometry.bottom() + 1 - height()));
+    // std::max() keeps the range valid if the OSD is still larger than the screen.
+    x = qBound(geometry.left(), x, std::max(geometry.left(), geometry.right() + 1 - width()));
+    y = qBound(geometry.top(), y, std::max(geometry.top(), geometry.bottom() + 1 - height()));
 #ifdef HAVE_LAYERSHELLQT
     if (layer_shell_window_) {
       SetLayerShellPosition(popup_screen_, QPoint(x - geometry.left(), y - geometry.top()), popup_pos_.x() < 0, popup_pos_.y() < 0);
@@ -866,8 +867,8 @@ void OSDPretty::mouseMoveEvent(QMouseEvent *e) {
 
     const QRect geometry = PopupGeometry(new_screen);
     QPoint new_pos = global_pos - drag_start_pos_ - geometry.topLeft();
-    new_pos.setX(qBound(0, new_pos.x(), qMax(0, geometry.width() - width())));
-    new_pos.setY(qBound(0, new_pos.y(), qMax(0, geometry.height() - height())));
+    new_pos.setX(qBound(0, new_pos.x(), std::max(0, geometry.width() - width())));
+    new_pos.setY(qBound(0, new_pos.y(), std::max(0, geometry.height() - height())));
 
     // Snap to center
     const int snap_x = geometry.width() / 2 - width() / 2;
@@ -910,9 +911,9 @@ void OSDPretty::mouseMoveEvent(QMouseEvent *e) {
 
     QRect geometry = screen->availableGeometry();
 
-    // qMax() keeps the range valid if the OSD is still larger than the screen.
-    new_pos.setX(qBound(geometry.left(), new_pos.x(), qMax(geometry.left(), geometry.right() + 1 - width())));
-    new_pos.setY(qBound(geometry.top(), new_pos.y(), qMax(geometry.top(), geometry.bottom() + 1 - height())));
+    // std::max() keeps the range valid if the OSD is still larger than the screen.
+    new_pos.setX(qBound(geometry.left(), new_pos.x(), std::max(geometry.left(), geometry.right() + 1 - width())));
+    new_pos.setY(qBound(geometry.top(), new_pos.y(), std::max(geometry.top(), geometry.bottom() + 1 - height())));
 
     // Snap to center
     int snap_x = geometry.center().x() - width() / 2;

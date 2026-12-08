@@ -18,6 +18,7 @@
  *
  */
 
+#include <algorithm>
 #include <utility>
 
 #include <QWidget>
@@ -269,7 +270,7 @@ void GroupedIconView::LayoutItems() {
 
     // Update next index
     next_position.setX(this_position.x() + size.width());
-    max_row_height = qMax(max_row_height, size.height());
+    max_row_height = std::max(max_row_height, size.height());
   }
 
   verticalScrollBar()->setRange(0, next_position.y() + max_row_height - viewport()->height());
@@ -336,10 +337,10 @@ void GroupedIconView::paintEvent(QPaintEvent *e) {
     option.rect = visualRect(*it);
 
     if (flow() == TopToBottom) {
-      option.rect.setWidth(qMin(maxSize, option.rect.width()));
+      option.rect.setWidth(std::min(maxSize, option.rect.width()));
     }
     else {
-      option.rect.setHeight(qMin(maxSize, option.rect.height()));
+      option.rect.setHeight(std::min(maxSize, option.rect.height()));
     }
 
     option.state = opt_state;

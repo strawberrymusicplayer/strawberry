@@ -20,6 +20,8 @@
 
 #include "taggergme.h"
 
+#include <algorithm>
+
 #include <taglib/apefile.h>
 
 #include <QByteArray>
@@ -252,7 +254,7 @@ TaggerResult GME::VGM::Read(const QFileInfo &fileinfo, Song *song) {
   quint32 gd3_length = GME::UnpackBytes32(gd3_length_bytes.constData(), static_cast<size_t>(gd3_length_bytes.size()));
 
   // Cap to the bytes actually remaining in the file so a crafted length can't trigger a huge allocation.
-  QByteArray gd3Data = file.read(qMin(static_cast<qint64>(gd3_length), file.size() - file.pos()));
+  QByteArray gd3Data = file.read(std::min(static_cast<qint64>(gd3_length), file.size() - file.pos()));
   QTextStream fileTagStream(gd3Data, QIODevice::ReadOnly);
   // Stored as 16 bit UTF string, two bytes per letter.
   fileTagStream.setEncoding(QStringConverter::Utf16);

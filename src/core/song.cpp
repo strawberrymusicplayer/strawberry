@@ -628,7 +628,7 @@ void Song::set_artist_id(const QString &v) { d->artist_id_ = v; }
 void Song::set_album_id(const QString &v) { d->album_id_ = v; }
 void Song::set_song_id(const QString &v) { d->song_id_ = v; }
 
-void Song::set_beginning_nanosec(const qint64 v) { d->beginning_ = qMax(0LL, v); }
+void Song::set_beginning_nanosec(const qint64 v) { d->beginning_ = std::max(0LL, v); }
 void Song::set_end_nanosec(const qint64 v) { d->end_ = v; }
 void Song::set_length_nanosec(const qint64 v) { d->end_ = v < 0 ? -1 : d->beginning_ + v; }
 
