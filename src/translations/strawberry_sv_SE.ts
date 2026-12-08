@@ -35,8 +35,8 @@
       <translation>Det är en förgrening av Clementine från 2018, inriktad på musiksamlare och audiofiler.</translation>
     </message>
     <message>
-      <source>Strawberry is free software released under GPL. The source code is available on %1</source>
-      <translation>Strawberry är fri programvara som ges ut under GPL. Källkoden finns på %1</translation>
+      <source>Strawberry is free software released under GPL. The source code is available on %1.</source>
+      <translation>Strawberry är fri programvara som ges ut under GPL. Källkoden finns på %1.</translation>
     </message>
     <message>
       <source>You should have received a copy of the GNU General Public License along with this program.  If not, see %1</source>

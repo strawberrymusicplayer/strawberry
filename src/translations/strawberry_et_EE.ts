@@ -35,8 +35,8 @@
       <translation>See on 2018. aastal välja antud Clementine'i haru, mis on mõeldud muusikakollektsionääridele ja audiofiilidele.</translation>
     </message>
     <message>
-      <source>Strawberry is free software released under GPL. The source code is available on %1</source>
-      <translation>Strawberry on avatud lähtekoodiga tasuta tarkvara, mis on avaldatud GPL-i alusel. Lähtekood on saadaval siin: %1</translation>
+      <source>Strawberry is free software released under GPL. The source code is available on %1.</source>
+      <translation>Strawberry on avatud lähtekoodiga tasuta tarkvara, mis on avaldatud GPL-i alusel. Lähtekood on saadaval siin: %1.</translation>
     </message>
     <message>
       <source>You should have received a copy of the GNU General Public License along with this program.  If not, see %1</source>

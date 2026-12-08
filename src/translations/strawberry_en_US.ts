@@ -35,7 +35,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Strawberry is free software released under GPL. The source code is available on %1</source>
+        <source>Strawberry is free software released under GPL. The source code is available on %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
