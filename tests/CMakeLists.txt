@@ -217,6 +217,7 @@ add_test_file(src/addstreamdialog_test.cpp true)
 add_test_file(src/deleteconfirmationdialog_test.cpp true)
 add_test_file(src/autoexpandingtreeview_test.cpp true)
 add_test_file(src/extendededitor_test.cpp true)
+add_test_file(src/loginstatewidget_test.cpp true)
 # The macOS search field is native, so the test is only for the Qt implementation.
 if(NOT APPLE)
   add_test_file(src/searchfield_test.cpp true)
