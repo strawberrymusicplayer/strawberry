@@ -1,6 +1,6 @@
 /*
 Copyright (C) 2011 by Mike McQuaid
-Copyright (C) 2018-2024 by Jonas Kvinge <jonas@jkvinge.net>
+Copyright (C) 2018-2026 by Jonas Kvinge <jonas@jkvinge.net>
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -42,6 +42,10 @@ THE SOFTWARE.
 
 using namespace Qt::Literals::StringLiterals;
 
+namespace {
+constexpr int kDefaultIconSize = 20;
+}
+
 SearchField::SearchField(QWidget *parent) : QWidget(parent) {
 
   QLineEdit *lineEdit = new QLineEdit(this);
@@ -54,20 +58,13 @@ SearchField::SearchField(QWidget *parent) : QWidget(parent) {
   QIcon clearIcon(IconLoader::Load(u"edit-clear-locationbar-ltr"_s));
 
   clearbutton->setIcon(clearIcon);
-  clearbutton->setIconSize(QSize(20, 20));
   clearbutton->setStyleSheet(u"border: none; padding: 2px;"_s);
-  clearbutton->resize(clearbutton->sizeHint());
 
   QObject::connect(clearbutton, &QPushButton::clicked, this, &SearchField::clear);
 
   pimpl = new SearchFieldPrivate(this, lineEdit, clearbutton);
 
-  const int frame_width = lineEdit->style()->pixelMetric(QStyle::PM_DefaultFrameWidth);
-
-  lineEdit->setStyleSheet(QStringLiteral("QLineEdit { padding-left: %1px; } ").arg(clearbutton->width()));
-  const int width = frame_width + std::max(lineEdit->minimumSizeHint().width(), pimpl->clearButtonPaddedWidth());
-  const int height = frame_width + std::max(lineEdit->minimumSizeHint().height(), pimpl->clearButtonPaddedHeight());
-  lineEdit->setMinimumSize(width, height);
+  setIconSize(kDefaultIconSize);
 
   QVBoxLayout *layout = new QVBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);

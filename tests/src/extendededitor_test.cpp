@@ -24,6 +24,9 @@
 #include <QTest>
 
 #include "widgets/lineedit.h"
+#include "widgets/checkbox.h"
+
+using namespace Qt::Literals::StringLiterals;
 
 namespace {
 
@@ -51,6 +54,25 @@ TEST(ExtendedEditorTest, ResetButtonOfHiddenEditor) {
   hidden_editor->set_reset_button(false);
   EXPECT_FALSE(hidden_editor->has_reset_button());
   EXPECT_EQ(style_sheet_without_reset_button, hidden_editor->styleSheet());
+
+}
+
+// Regression test: the check box was empty when the label was empty, like the compilation check box of the tag editor, so the hint was drawn over it also after a value was chosen.
+TEST(ExtendedEditorTest, CheckBoxEmptyOnlyWhenPartiallyChecked) {
+
+  CheckBox checkbox;
+  ASSERT_TRUE(checkbox.text().isEmpty());
+
+  // The values of the songs are different.
+  checkbox.set_hint(u"(different across multiple songs)"_s);
+  checkbox.set_partially();
+  EXPECT_TRUE(checkbox.is_empty());
+
+  checkbox.setCheckState(Qt::Checked);
+  EXPECT_FALSE(checkbox.is_empty());
+
+  checkbox.setCheckState(Qt::Unchecked);
+  EXPECT_FALSE(checkbox.is_empty());
 
 }
 

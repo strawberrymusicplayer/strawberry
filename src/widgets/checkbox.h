@@ -46,7 +46,7 @@ class CheckBox : public QCheckBox, public ExtendedEditor {
   void set_enabled(bool enabled) override { QCheckBox::setEnabled(enabled); }
   void set_font(const QFont &font) override { QCheckBox::setFont(font); }
 
-  bool is_empty() const override { return text().isEmpty() || text() == QStringLiteral("0"); }
+  bool is_empty() const override { return QCheckBox::checkState() == Qt::PartiallyChecked; }
   QVariant value() const override { return QCheckBox::isChecked(); }
   void set_value(const QVariant &value) override { QCheckBox::setCheckState(value.toBool() ? Qt::Checked : Qt::Unchecked); }
   void set_partially() override { QCheckBox::setCheckState(Qt::PartiallyChecked); }
