@@ -84,7 +84,7 @@ void LoginStateWidget::SetLoggedIn(const State state, const QString &account_nam
   ui_->busy->setVisible(state == State::LoginInProgress);
 
   if (account_name.isEmpty()) ui_->signed_in_label->setText(u"<b>"_s + tr("You are signed in.") + u"</b>"_s);
-  else ui_->signed_in_label->setText(tr("You are signed in as %1.").arg(u"<b>"_s + account_name + u"</b>"_s));
+  else ui_->signed_in_label->setText(tr("You are signed in as %1.").arg(u"<b>"_s + account_name.toHtmlEscaped() + u"</b>"_s));
 
   for (QWidget *widget : std::as_const(credential_groups_)) {
     widget->setVisible(state != State::LoggedIn);

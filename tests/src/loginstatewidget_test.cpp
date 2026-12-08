@@ -22,6 +22,7 @@
 #include <QCoreApplication>
 #include <QWidget>
 #include <QLineEdit>
+#include <QLabel>
 
 #include "widgets/loginstatewidget.h"
 
@@ -44,6 +45,18 @@ TEST(LoginStateWidgetTest, CredentialFieldFocusedAfterReturningToEventLoop) {
 
   QCoreApplication::processEvents();
   EXPECT_TRUE(password->hasSelectedText());
+
+}
+
+// Regression test: the account name was put in the rich text label without escaping it, so characters like < changed the label.
+TEST(LoginStateWidgetTest, AccountNameIsEscaped) {
+
+  LoginStateWidget login_state;
+  login_state.SetLoggedIn(LoginStateWidget::State::LoggedIn, u"<i>x"_s);
+
+  QLabel *signed_in_label = login_state.findChild<QLabel*>(u"signed_in_label"_s);
+  ASSERT_NE(nullptr, signed_in_label);
+  EXPECT_TRUE(signed_in_label->text().contains(u"<b>&lt;i&gt;x</b>"_s)) << signed_in_label->text().toStdString();
 
 }
 
