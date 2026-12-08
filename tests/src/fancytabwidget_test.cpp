@@ -34,6 +34,9 @@
 #include <QScopeGuard>
 #include <QMenu>
 #include <QContextMenuEvent>
+#include <QMouseEvent>
+#include <QObject>
+#include <QEvent>
 #include <QTest>
 
 #include "core/stylehelper.h"
@@ -74,6 +77,33 @@ bool ContextMenuShown(FancyTabWidget *tabs, const QPoint &pos) {
   if (menu) menu->hide();
 
   return shown;
+
+}
+
+// Counts the paint events of a widget.
+class PaintCounter : public QObject {
+ public:
+  explicit PaintCounter(QWidget *widget) : QObject(widget), count_(0) { widget->installEventFilter(this); }
+  int count() const { return count_; }
+  bool eventFilter(QObject *object, QEvent *event) override {
+    if (event->type() == QEvent::Paint) ++count_;
+    return QObject::eventFilter(object, event);
+  }
+
+ private:
+  int count_;
+};
+
+// Moves the mouse to the position in the widget, and returns the number of times the widget was painted after it.
+int PaintsAfterMouseMove(QWidget *widget, PaintCounter *paint_counter, const QPoint pos) {
+
+  // Paint what's pending first.
+  QTest::qWait(20);
+  const int count = paint_counter->count();
+  QMouseEvent move_event(QEvent::MouseMove, pos, widget->mapToGlobal(pos), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(widget, &move_event);
+  QTest::qWait(20);
+  return paint_counter->count() - count;
 
 }
 
@@ -296,5 +326,38 @@ TEST(FancyTabWidgetTest, SideLinesOfGradientDrawnOnce) {
   EXPECT_NEAR(darkened(gradient_color.red()), color.red(), 4);
   EXPECT_NEAR(darkened(gradient_color.green()), color.green(), 4);
   EXPECT_NEAR(darkened(gradient_color.blue()), color.blue(), 4);
+
+}
+
+// Regression test: the tab bar was painted again each time the mouse moved over a tab, also when it was the same tab.
+TEST(FancyTabWidgetTest, TabBarPaintedWhenHoveredTabChanges) {
+
+  FancyTabWidget tabs;
+  QWidget *collection_view = new QWidget;
+  tabs.AddTab(collection_view, u"collection"_s, QIcon(), u"Collection"_s);
+  ASSERT_TRUE(tabs.EnableTab(collection_view));
+  QWidget *files_view = new QWidget;
+  tabs.AddTab(files_view, u"files"_s, QIcon(), u"Files"_s);
+  ASSERT_TRUE(tabs.EnableTab(files_view));
+  tabs.SetMode(FancyTabWidget::Mode::LargeSidebar);
+  tabs.resize(600, 600);
+  tabs.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&tabs));
+
+  QTabBar *tab_bar = tabs.tabBar();
+  ASSERT_EQ(2, tab_bar->count());
+  PaintCounter paint_counter(tab_bar);
+
+  // The mouse moves onto the first tab.
+  EXPECT_GT(PaintsAfterMouseMove(tab_bar, &paint_counter, tab_bar->tabRect(0).center()), 0);
+
+  // The mouse moves within the same tab.
+  EXPECT_EQ(0, PaintsAfterMouseMove(tab_bar, &paint_counter, tab_bar->tabRect(0).center() + QPoint(1, 1)));
+
+  // The mouse moves onto the second tab.
+  EXPECT_GT(PaintsAfterMouseMove(tab_bar, &paint_counter, tab_bar->tabRect(1).center()), 0);
+
+  // The mouse moves within the second tab.
+  EXPECT_EQ(0, PaintsAfterMouseMove(tab_bar, &paint_counter, tab_bar->tabRect(1).center() + QPoint(1, 1)));
 
 }
