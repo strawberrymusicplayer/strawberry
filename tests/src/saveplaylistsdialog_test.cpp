@@ -123,8 +123,11 @@ TEST_F(SavePlaylistsDialogTest, FileIsNotAccepted) {
   EXPECT_TRUE(SavedPath().isEmpty());
 
   // The warning is shown over the dialog, with the title of the dialog.
+  // On macOS, QMessageBox ignores the title.
   EXPECT_EQ(&dialog, warning_parent_);
+#ifndef Q_OS_MACOS
   EXPECT_EQ(dialog.windowTitle(), warning_title_);
+#endif
 
 }
 
