@@ -114,6 +114,7 @@ class EqualizerTest : public ::testing::Test {
 
   // Saves the current preset, the dialogs are handled by the test.
   static void SavePreset(Equalizer *equalizer) { equalizer->SavePreset(); }
+  static void DeletePreset(Equalizer *equalizer) { equalizer->DelPreset(); }
 
   static void AddPresetAndSave(Equalizer *equalizer, const QString &name) {
     equalizer->AddPreset(name, Equalizer::Params());
@@ -315,6 +316,65 @@ TEST_F(EqualizerTest, SavingOverAnotherPresetAsksFirst) {
   EXPECT_EQ(QStringList() << u"name: Rock"_s << u"replace"_s, dialogs);
   EXPECT_EQ(77, PresetParams(&equalizer, u"Pop"_s).gain[0]);
   EXPECT_EQ(u"Pop"_s, PresetComboBox(&equalizer)->currentText());
+
+}
+
+// Regression test: the names of the presets added by the user were translated, and a preset added by the user was not shown when it had the name a built-in preset is shown with in the translation.
+TEST_F(EqualizerTest, UserPresetWithTranslatedBuiltInNameIsShown) {
+
+  {
+    Equalizer equalizer;
+    AddPresetAndSave(&equalizer, u"Klassik"_s);
+  }
+
+  Equalizer equalizer;
+  QComboBox *combobox = PresetComboBox(&equalizer);
+  const int built_in_index = combobox->findData(u"Classical"_s);
+  const int user_index = combobox->findData(u"Klassik"_s);
+  ASSERT_NE(-1, built_in_index);
+  ASSERT_NE(-1, user_index);
+  EXPECT_EQ(u"Klassik"_s, combobox->itemText(built_in_index));
+  EXPECT_EQ(u"Klassik (user preset)"_s, combobox->itemText(user_index));
+
+  // Saving the preset added by the user with the suggested name saves that preset, and doesn't ask to replace the built-in preset.
+  const Equalizer::Params built_in_params = PresetParams(&equalizer, u"Classical"_s);
+  combobox->setCurrentIndex(user_index);
+  SetFirstGain(&equalizer, 77);
+  int question_count = 0;
+  QTimer timer;
+  QObject::connect(&timer, &QTimer::timeout, &timer, [&question_count]() {
+    QWidget *widget = QApplication::activeModalWidget();
+    if (QInputDialog *input_dialog = qobject_cast<QInputDialog*>(widget)) {
+      if (input_dialog->textValue() == u"Klassik"_s) input_dialog->accept();
+      else input_dialog->reject();
+    }
+    else if (QMessageBox *message_box = qobject_cast<QMessageBox*>(widget)) {
+      ++question_count;
+      message_box->button(QMessageBox::No)->click();
+    }
+  });
+  timer.start(10);
+  SavePreset(&equalizer);
+  timer.stop();
+
+  EXPECT_EQ(0, question_count);
+  EXPECT_EQ(77, PresetParams(&equalizer, u"Klassik"_s).gain[0]);
+  EXPECT_EQ(built_in_params, PresetParams(&equalizer, u"Classical"_s));
+  EXPECT_EQ(u"Klassik (user preset)"_s, combobox->currentText());
+
+  // When the built-in preset is deleted, the preset added by the user is shown with its name.
+  QObject::disconnect(&timer, nullptr, nullptr, nullptr);
+  QObject::connect(&timer, &QTimer::timeout, &timer, []() {
+    if (QMessageBox *message_box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+      message_box->button(QMessageBox::Yes)->click();
+    }
+  });
+  combobox->setCurrentIndex(combobox->findData(u"Classical"_s));
+  timer.start(10);
+  DeletePreset(&equalizer);
+  timer.stop();
+  EXPECT_EQ(-1, combobox->findData(u"Classical"_s));
+  EXPECT_EQ(u"Klassik"_s, combobox->itemText(combobox->findData(u"Klassik"_s)));
 
 }
 
