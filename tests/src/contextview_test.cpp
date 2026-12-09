@@ -17,6 +17,8 @@
  *
  */
 
+#include "config.h"
+
 #include "gtest_include.h"
 
 #include <QString>
@@ -24,7 +26,17 @@
 #include <QImage>
 #include <QColor>
 #include <QStackedWidget>
+#include <QPixmap>
+#include <QScreen>
+#include <QGuiApplication>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QScopeGuard>
 #include <QTest>
+
+#ifdef HAVE_QPA_QPLATFORMNATIVEINTERFACE
+#  include <qpa/qplatformnativeinterface.h>
+#endif
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -32,6 +44,7 @@
 #include "covermanager/albumcoverchoicecontroller.h"
 #include "lyrics/lyricsproviders.h"
 #include "context/contextview.h"
+#include "context/contextalbum.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -108,3 +121,98 @@ TEST_F(ContextViewTest, StoppedIsShownWhenFadeFinishes) {
 }
 
 }  // namespace
+
+#ifdef HAVE_QPA_QPLATFORMNATIVEINTERFACE
+
+class ContextAlbumTest : public ::testing::Test {
+ protected:
+  static QPixmap CurrentPixmap(const ContextAlbum &album) { return album.pixmap_current_; }
+  static QList<QPixmap> PreviousPixmaps(const ContextAlbum &album) {
+    QList<QPixmap> pixmaps;
+    for (const SharedPtr<ContextAlbum::PreviousCover> &previous_cover : album.previous_covers_) pixmaps << previous_cover->pixmap;
+    return pixmaps;
+  }
+};
+
+namespace {
+
+// Returns the screen configuration of the offscreen platform.
+QJsonObject OffscreenConfiguration() {
+
+  QPlatformNativeInterface *native_interface = QGuiApplication::platformNativeInterface();
+  using GetConfiguration = QJsonObject (*)(QPlatformNativeInterface*);
+  GetConfiguration get_configuration = reinterpret_cast<GetConfiguration>(native_interface->nativeResourceForIntegration("configuration"));
+  return get_configuration(native_interface);
+
+}
+
+// Sets the screen configuration of the offscreen platform, screens are added and removed by their name.
+void SetOffscreenConfiguration(const QJsonObject &configuration) {
+
+  QPlatformNativeInterface *native_interface = QGuiApplication::platformNativeInterface();
+  using SetConfiguration = void (*)(const QJsonObject&, QPlatformNativeInterface*);
+  SetConfiguration set_configuration = reinterpret_cast<SetConfiguration>(native_interface->nativeResourceForIntegration("setConfiguration"));
+  set_configuration(configuration, native_interface);
+  // The screens are added and removed with window system events.
+  QCoreApplication::processEvents();
+
+}
+
+// The offscreen windows don't use the device pixel ratio of the screen, the scale factor is applied by Qt from the logical DPI of the screen instead.
+QJsonObject OffscreenScreen(const QString &name, const int x, const int scale_factor = 1) {
+
+  return QJsonObject { { u"name"_s, name }, { u"x"_s, x }, { u"y"_s, 0 }, { u"width"_s, 800 }, { u"height"_s, 800 }, { u"logicalDpi"_s, 96 * scale_factor }, { u"logicalBaseDpi"_s, 96 }, { u"dpr"_s, 1.0 } };
+
+}
+
+}  // namespace
+
+// Regression test: the covers were scaled for the device pixel ratio of the screen, and were not scaled again when the window was moved to a screen with another device pixel ratio, so they were blurry.
+TEST_F(ContextAlbumTest, CoversScaledAgainOnScreenWithOtherDevicePixelRatio) {
+
+  if (QGuiApplication::platformName() != "offscreen"_L1) GTEST_SKIP() << "Needs the offscreen platform to add screens.";
+
+  const QJsonObject original_configuration = OffscreenConfiguration();
+  const QScopeGuard restore_configuration([original_configuration]() { SetOffscreenConfiguration(original_configuration); });
+
+  QJsonObject two_screens = original_configuration;
+  two_screens[u"screens"_s] = QJsonArray { OffscreenScreen(u"First"_s, 0), OffscreenScreen(u"Second"_s, 800, 2) };
+  SetOffscreenConfiguration(two_screens);
+  ASSERT_EQ(2, QGuiApplication::screens().count());
+
+  ContextAlbum album;
+  album.setGeometry(100, 100, 200, 200);
+  album.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&album));
+  ASSERT_EQ(u"First"_s, album.screen()->name());
+  const qreal first_device_pixel_ratio = album.devicePixelRatioF();
+
+  QImage red(400, 400, QImage::Format_RGB32);
+  red.fill(Qt::red);
+  QImage blue(400, 400, QImage::Format_RGB32);
+  blue.fill(Qt::blue);
+  album.SetImage(red);
+  // The red cover fades out while the blue cover fades in, the fade takes a second.
+  album.SetImage(blue);
+  ASSERT_DOUBLE_EQ(first_device_pixel_ratio, CurrentPixmap(album).devicePixelRatio());
+  ASSERT_FALSE(PreviousPixmaps(album).isEmpty());
+
+  // The platform moves the window to the screen with a window system event.
+  album.move(900, 100);
+  ASSERT_TRUE(QTest::qWaitFor([&album]() { return album.screen()->name() == "Second"_L1; }));
+  const qreal device_pixel_ratio = album.devicePixelRatioF();
+  ASSERT_DOUBLE_EQ(first_device_pixel_ratio * 2, device_pixel_ratio);
+
+  const int pixmap_size = qRound(200 * device_pixel_ratio);
+  const QPixmap pixmap = CurrentPixmap(album);
+  EXPECT_DOUBLE_EQ(device_pixel_ratio, pixmap.devicePixelRatio());
+  EXPECT_EQ(QSize(pixmap_size, pixmap_size), pixmap.size());
+  const QList<QPixmap> previous_pixmaps = PreviousPixmaps(album);
+  for (const QPixmap &previous_pixmap : previous_pixmaps) {
+    EXPECT_DOUBLE_EQ(device_pixel_ratio, previous_pixmap.devicePixelRatio());
+    EXPECT_EQ(QSize(pixmap_size, pixmap_size), previous_pixmap.size());
+  }
+
+}
+
+#endif  // HAVE_QPA_QPLATFORMNATIVEINTERFACE

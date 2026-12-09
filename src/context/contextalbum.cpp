@@ -25,6 +25,7 @@
 #include <QtGlobal>
 #include <QObject>
 #include <QWidget>
+#include <QEvent>
 #include <QByteArray>
 #include <QImage>
 #include <QPixmap>
@@ -100,6 +101,26 @@ void ContextAlbum::Init(AlbumCoverChoiceController *album_cover_choice_controlle
   menu_->addSeparator();
   menu_->addAction(album_cover_choice_controller_->search_cover_auto_action());
   menu_->addSeparator();
+
+}
+
+bool ContextAlbum::event(QEvent *e) {
+
+  // The covers are scaled for the device pixel ratio of the screen, so they are scaled again when the window is moved to a screen with another device pixel ratio, or the scale of the screen changes.
+  switch (e->type()) {
+    case QEvent::ScreenChangeInternal:
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    case QEvent::DevicePixelRatioChange:
+#endif
+      if (!qFuzzyCompare(pixmap_current_.devicePixelRatio(), devicePixelRatioF())) {
+        ScaleCovers();
+      }
+      break;
+    default:
+      break;
+  }
+
+  return QWidget::event(e);
 
 }
 
