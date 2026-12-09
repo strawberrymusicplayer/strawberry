@@ -1049,9 +1049,6 @@ MainWindow::MainWindow(Application *app,
 
   ReloadSettings();
 
-  // Reload pretty OSD to avoid issues with fonts
-  osd_->ReloadPrettyOSDSettings();
-
   // Reload playlist settings, for BG and glowing
   ui_->playlist->view()->ReloadSettings();
 

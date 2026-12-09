@@ -47,7 +47,6 @@ class OSDBase : public QObject {
   ~OSDBase() override;
 
   int timeout_msec() const { return timeout_msec_; }
-  void ReloadPrettyOSDSettings();
   void SetPrettyOSDToggleMode(bool toggle);
 
   OSDSettings::Type GetSupportedType() const;
@@ -81,6 +80,7 @@ class OSDBase : public QObject {
     Summary,
     Message
   };
+  void ReloadPrettyOSDSettings();
   void ShowPlaying(const Song &song, const QUrl &cover_url, const QImage &image, const bool preview = false);
   void ShowMessage(const QString &summary, const QString &message = QString(), const QString &icon = QStringLiteral("strawberry"), const QImage &image = QImage());
   QString ReplaceMessage(const MessageType type, const QString &message, const Song &song);
