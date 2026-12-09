@@ -81,6 +81,7 @@
 #  include <taglib/dsdifffile.h>
 #endif
 
+#include "constants/timeconstants.h"
 #include "core/logging.h"
 #include "core/song.h"
 #include "tagger/taggerclient.h"
@@ -4510,6 +4511,85 @@ TEST(TaggerGMETest, SPCAPETagKeepsHeaderValues) {
   EXPECT_EQ(u"Chiptune"_s, song.genre());
   EXPECT_EQ(1995, song.year());
   EXPECT_EQ(-1, song.track());
+
+}
+
+namespace {
+
+// An SPC file with the ID666 status byte, and the title, game and artist in the header.
+QByteArray SPCData(const char id666_status) {
+
+  QByteArray data(0x10200, '\0');
+  data.replace(0, 33, "SNES-SPC700 Sound File Data v0.30");
+  data[GME::SPC::HAS_ID666_OFFSET] = id666_status;
+  const auto set_field = [&data](const int offset, const QByteArray &value) { data.replace(offset, static_cast<int>(value.size()), value); };
+  set_field(GME::SPC::SONG_TITLE_OFFSET, "Header Title");
+  set_field(GME::SPC::GAME_TITLE_OFFSET, "Header Game");
+  set_field(GME::SPC::ARTIST_OFFSET, "Header Artist");
+  set_field(GME::SPC::INTRO_LENGTH_OFFSET, "120");
+  return data;
+
+}
+
+Song ReadSPC(const QByteArray &data) {
+
+  QTemporaryDir temp_dir;
+  if (!temp_dir.isValid()) return Song();
+  const QString filename = temp_dir.filePath(u"test.spc"_s);
+  QFile file(filename);
+  if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size()) return Song();
+  file.close();
+
+  Song song;
+  if (!GME::ReadFile(QFileInfo(filename), &song).success()) return Song();
+  return song;
+
+}
+
+}  // namespace
+
+// Regression test: the title, game, artist and length were read from the header of SPC files, also when the header said it had no ID666 data.
+TEST(TaggerGMETest, SPCHeaderWithoutID666) {
+
+  const Song song = ReadSPC(SPCData(static_cast<char>(GME::SPC::ID666_STATUS::NoID666)));
+  ASSERT_TRUE(song.is_valid());
+  EXPECT_TRUE(song.title().isEmpty());
+  EXPECT_TRUE(song.album().isEmpty());
+  EXPECT_TRUE(song.artist().isEmpty());
+  EXPECT_EQ(-1, song.length_nanosec());
+
+}
+
+TEST(TaggerGMETest, SPCHeaderWithID666) {
+
+  for (const char id666_status : { static_cast<char>(GME::SPC::ID666_STATUS::HasID666), '\0' }) {
+    SCOPED_TRACE(static_cast<int>(id666_status));
+    const Song song = ReadSPC(SPCData(id666_status));
+    ASSERT_TRUE(song.is_valid());
+    EXPECT_EQ(u"Header Title"_s, song.title());
+    EXPECT_EQ(u"Header Game"_s, song.album());
+    EXPECT_EQ(u"Header Artist"_s, song.artist());
+    EXPECT_EQ(120LL * kNsecPerSec, song.length_nanosec());
+  }
+
+}
+
+// The extended ID666 data is skipped, also items of type 0, which have their data in the length field, and items longer than 32767 bytes.
+TEST(TaggerGMETest, SPCWithXID6Data) {
+
+  QByteArray data = SPCData(static_cast<char>(GME::SPC::ID666_STATUS::HasID666));
+  QByteArray items;
+  items.append("\x14\x00\x02\x00", 4);  // Type 0, the data is in the length field.
+  items.append("\x01\x01\x05\x00" "Title\0\0\0", 12);  // A string of 5 bytes, padded to 8 bytes.
+  items.append("\x07\x01\x00\x90", 4);  // A length of 36864 bytes, past the end of the file.
+  const quint32 size = static_cast<quint32>(items.size());
+  data.append("xid6");
+  for (int i = 0; i < 4; ++i) data.append(static_cast<char>((size >> (8 * i)) & 0xFF));
+  data.append(items);
+
+  const Song song = ReadSPC(data);
+  ASSERT_TRUE(song.is_valid());
+  EXPECT_EQ(u"Header Title"_s, song.title());
 
 }
 

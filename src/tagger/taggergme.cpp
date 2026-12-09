@@ -93,50 +93,52 @@ TaggerResult GME::SPC::Read(const QFileInfo &fileinfo, Song *song) {
   //
   //  Make sure to check id6 documentation before changing the read values!
 
-  file.seek(HAS_ID6_OFFSET);
-  const QByteArray id6_status = file.read(1);
-  const bool has_id6 = id6_status.length() >= 1 && id6_status[0] == static_cast<char>(xID6_STATUS::ON);
+  // The ID666 data in the header, the title, game, artist and lengths, is only read when the header has it.
+  // Files which don't set the status byte to either value are read as having it, since older dumpers didn't always set it.
+  file.seek(HAS_ID666_OFFSET);
+  const QByteArray id666_status = file.read(1);
+  const bool has_id666 = id666_status.isEmpty() || id666_status[0] != static_cast<char>(ID666_STATUS::NoID666);
+  if (has_id666) {
+    // The strings are decoded to QString and set as QString, a std::string would be decoded as Latin-1 again by the TagLib::String setters, which garbles non-ASCII characters.
+    file.seek(SONG_TITLE_OFFSET);
+    song->set_title(ReadFixedString(file.read(32)));
 
-  // The strings are decoded to QString and set as QString, a std::string would be decoded as Latin-1 again by the TagLib::String setters, which garbles non-ASCII characters.
-  file.seek(SONG_TITLE_OFFSET);
-  song->set_title(ReadFixedString(file.read(32)));
+    file.seek(GAME_TITLE_OFFSET);
+    song->set_album(ReadFixedString(file.read(32)));
 
-  file.seek(GAME_TITLE_OFFSET);
-  song->set_album(ReadFixedString(file.read(32)));
+    file.seek(ARTIST_OFFSET);
+    song->set_artist(ReadFixedString(file.read(32)));
 
-  file.seek(ARTIST_OFFSET);
-  song->set_artist(ReadFixedString(file.read(32)));
-
-  file.seek(INTRO_LENGTH_OFFSET);
-  QByteArray length_bytes = file.read(INTRO_LENGTH_SIZE);
-  if (length_bytes.size() >= INTRO_LENGTH_SIZE) {
-    quint64 length_in_sec = ConvertSPCStringToNum(length_bytes);
-
-    if (length_in_sec == 0 || length_in_sec >= 0x1FFF) {
-      // This means that parsing the length as a string failed, so get value LE.
-      length_in_sec = static_cast<quint64>(static_cast<quint8>(length_bytes[0])) | (static_cast<quint64>(static_cast<quint8>(length_bytes[1])) << 8) | (static_cast<quint64>(static_cast<quint8>(length_bytes[2])) << 16);
+    file.seek(INTRO_LENGTH_OFFSET);
+    QByteArray length_bytes = file.read(INTRO_LENGTH_SIZE);
+    if (length_bytes.size() >= INTRO_LENGTH_SIZE) {
+      quint64 length_in_sec = ConvertSPCStringToNum(length_bytes);
+      if (length_in_sec == 0 || length_in_sec >= 0x1FFF) {
+        // This means that parsing the length as a string failed, so get value LE.
+        length_in_sec = static_cast<quint64>(static_cast<quint8>(length_bytes[0])) | (static_cast<quint64>(static_cast<quint8>(length_bytes[1])) << 8) | (static_cast<quint64>(static_cast<quint8>(length_bytes[2])) << 16);
+      }
+      if (length_in_sec < 0x1FFF) {
+        song->set_length_nanosec(static_cast<qint64>(length_in_sec * kNsecPerSec));
+      }
     }
 
-    if (length_in_sec < 0x1FFF) {
-      song->set_length_nanosec(static_cast<qint64>(length_in_sec * kNsecPerSec));
-    }
-  }
+    file.seek(FADE_LENGTH_OFFSET);
+    QByteArray fade_bytes = file.read(FADE_LENGTH_SIZE);
+    if (fade_bytes.size() >= FADE_LENGTH_SIZE) {
+      quint64 fade_length_in_ms = ConvertSPCStringToNum(fade_bytes);
 
-  file.seek(FADE_LENGTH_OFFSET);
-  QByteArray fade_bytes = file.read(FADE_LENGTH_SIZE);
-  if (fade_bytes.size() >= FADE_LENGTH_SIZE) {
-    quint64 fade_length_in_ms = ConvertSPCStringToNum(fade_bytes);
-
-    if (fade_length_in_ms > 0x7FFF) {
-      fade_length_in_ms = static_cast<quint64>(fade_bytes[0] | (fade_bytes[1] << 8) | (fade_bytes[2] << 16) | (fade_bytes[3] << 24));
+      if (fade_length_in_ms > 0x7FFF) {
+        fade_length_in_ms = static_cast<quint64>(fade_bytes[0] | (fade_bytes[1] << 8) | (fade_bytes[2] << 16) | (fade_bytes[3] << 24));
+      }
+      Q_UNUSED(fade_length_in_ms)
     }
-    Q_UNUSED(fade_length_in_ms)
   }
 
   // Check for XID6 data -- this is infrequently used, but being able to fill in data from this is ideal before trying to rely on APETAG values.
   // XID6 format follows EA's binary file format standard named "IFF"
+  // The extended data is found by its chunk ID after the SPC data, it does not depend on the ID666 status byte of the header.
   file.seek(XID6_OFFSET);
-  if (has_id6 && file.read(4) == "xid6") {
+  if (file.read(4) == "xid6") {
     QByteArray xid6_head_data = file.read(4);
     if (xid6_head_data.size() >= 4) {
       // Little-endian 32-bit size. Cast each byte through quint8 to avoid signed-char sign-extension, and shift byte 3 by 24.
@@ -152,13 +154,13 @@ TaggerResult GME::SPC::Read(const QFileInfo &fileinfo, Song *song) {
         QByteArray arr = file.read(4);
         if (arr.size() < 4) break;
 
-        qint8 id = arr[0];
-        qint8 type = arr[1];
+        const quint8 id = static_cast<quint8>(arr[0]);
+        const quint8 type = static_cast<quint8>(arr[1]);
         Q_UNUSED(id);
-        Q_UNUSED(type);
-        qint16 length = static_cast<qint16>(static_cast<quint8>(arr[2]) | (static_cast<quint8>(arr[3]) << 8));
+        const int length = static_cast<quint8>(arr[2]) | (static_cast<quint8>(arr[3]) << 8);
 
-        file.read(GetNextMemAddressAlign32bit(length));
+        // An item of type 0 has its data in the length field, the other items are followed by their data, padded to 32 bits.
+        if (type != 0 && file.skip(GetNextMemAddressAlign32bit(length)) < GetNextMemAddressAlign32bit(length)) break;
       }
     }
   }
@@ -206,8 +208,8 @@ QString GME::SPC::ReadFixedString(const QByteArray &data) {
 
 }
 
-qint16 GME::SPC::GetNextMemAddressAlign32bit(qint16 input) {
-  return static_cast<qint16>((input + 0x3) & ~0x3);
+int GME::SPC::GetNextMemAddressAlign32bit(const int input) {
+  return (input + 0x3) & ~0x3;
   // Plus 0x3 for rounding up (not down), AND NOT to flatten out on a 32 bit level.
 }
 

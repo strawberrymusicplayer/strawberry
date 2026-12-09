@@ -37,7 +37,7 @@ uint32_t UnpackBytes32(const char *const bytes, size_t length);
 namespace SPC {
 // SPC SPEC: http://vspcplay.raphnet.net/spc_file_format.txt
 
-constexpr int HAS_ID6_OFFSET = 0x23;
+constexpr int HAS_ID666_OFFSET = 0x23;
 constexpr int SONG_TITLE_OFFSET = 0x2E;
 constexpr int GAME_TITLE_OFFSET = 0x4E;
 constexpr int DUMPER_OFFSET = 0x6E;
@@ -53,9 +53,10 @@ constexpr int XID6_OFFSET = (0x101C0 + 64);
 
 constexpr int NANO_PER_MS = 1000000;
 
-enum class xID6_STATUS {
-  ON = 0x26,
-  OFF = 0x27
+// Whether the header has ID666 data, the values are decimal.
+enum class ID666_STATUS {
+  HasID666 = 26,
+  NoID666 = 27,
 };
 
 enum class xID6_ID {
@@ -72,7 +73,7 @@ enum class xID6_TYPE {
 
 TaggerResult Read(const QFileInfo &fileinfo, Song *song);
 QString ReadFixedString(const QByteArray &data);
-qint16 GetNextMemAddressAlign32bit(qint16 input);
+int GetNextMemAddressAlign32bit(const int input);
 quint64 ConvertSPCStringToNum(const QByteArray &arr);
 }  // namespace SPC
 
