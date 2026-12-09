@@ -145,6 +145,7 @@ constexpr char kID3v2_CoverArt[] = "APIC";
 constexpr char kID3v2_FMPS_Playcount[] = "FMPS_Playcount";
 constexpr char kID3v2_FMPS_Rating[] = "FMPS_Rating";
 constexpr char kID3v2_Unique_File_Identifier[] = "UFID";
+constexpr char kID3v2_MusicBrainz_UFID_Owner[] = "http://musicbrainz.org";
 constexpr char kID3v2_UserDefinedTextInformationFrame[] = "TXXX";
 constexpr char kID3v2_Popularimeter[] = "POPM";
 constexpr char kID3v2_BPM[] = "TBPM";
@@ -284,6 +285,21 @@ QString NumberTotal(const QString &value) {
   if (separator == -1) return QString();
 
   return value.mid(separator + 1).trimmed();
+
+}
+
+// Sets the MusicBrainz recording ID in the UFID frame, where MusicBrainz Picard and TagLib store it, and where other tools read it.
+void SetMusicBrainzRecordingIdUFIDFrame(const QString &recording_id, TagLib::ID3v2::Tag *tag) {
+
+  const TagLib::String owner(kID3v2_MusicBrainz_UFID_Owner);
+  const QByteArray identifier = recording_id.toUtf8();
+  const TagLib::ByteVector t_identifier(identifier.constData(), static_cast<uint>(identifier.size()));
+  if (TagLib::ID3v2::UniqueFileIdentifierFrame *frame = TagLib::ID3v2::UniqueFileIdentifierFrame::findByOwner(tag, owner)) {
+    frame->setIdentifier(t_identifier);
+  }
+  else {
+    tag->addFrame(new TagLib::ID3v2::UniqueFileIdentifierFrame(owner, t_identifier));
+  }
 
 }
 
@@ -1803,6 +1819,7 @@ bool TaggerTagLib::SetID3v2Tag(TagLib::ID3v2::Tag *tag, const Song &song, const 
   }
   if (!song.musicbrainz_recording_id().isEmpty()) {
     SetUserTextFrame(QLatin1String(kID3v2_MusicBrainz_RecordingId), song.musicbrainz_recording_id(), tag);
+    SetMusicBrainzRecordingIdUFIDFrame(song.musicbrainz_recording_id(), tag);
   }
 
   return true;

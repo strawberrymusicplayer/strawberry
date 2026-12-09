@@ -62,6 +62,7 @@
 #include <taglib/textidentificationframe.h>
 #include <taglib/commentsframe.h>
 #include <taglib/unsynchronizedlyricsframe.h>
+#include <taglib/uniquefileidentifierframe.h>
 #include <taglib/flacfile.h>
 #include <taglib/xiphcomment.h>
 #include <taglib/wavpackfile.h>
@@ -2354,6 +2355,57 @@ TEST_F(TaggerTest, TestMP4AudioFileCompilation) {
     Song song = ReadSongFromFile(r.fileName());
     EXPECT_EQ(false, song.compilation());
   }
+
+}
+
+// Regression test: the MusicBrainz recording ID was only written to the TXXX frame, so other tools kept reading the old ID from the UFID frame.
+TEST_F(TaggerTest, TestMP3AudioFileWritesMusicBrainzRecordingIdToUFIDFrame) {
+
+  TemporaryResource r(u":/audio/strawberry.mp3"_s);
+
+  const auto ufid_recording_ids = [&r]() {
+    QStringList recording_ids;
+    TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
+    if (!file.isValid() || !file.hasID3v2Tag()) return recording_ids;
+    const TagLib::ID3v2::FrameList frames = file.ID3v2Tag()->frameList("UFID");
+    for (TagLib::ID3v2::Frame *frame : frames) {
+      const TagLib::ID3v2::UniqueFileIdentifierFrame *ufid_frame = dynamic_cast<const TagLib::ID3v2::UniqueFileIdentifierFrame*>(frame);
+      if (ufid_frame && ufid_frame->owner() == "http://musicbrainz.org") {
+        recording_ids << QString::fromUtf8(ufid_frame->identifier().data(), static_cast<qsizetype>(ufid_frame->identifier().size()));
+      }
+    }
+    return recording_ids;
+  };
+
+  const QString old_recording_id = u"11111111-1111-1111-1111-111111111111"_s;
+  const QString new_recording_id = u"22222222-2222-2222-2222-222222222222"_s;
+
+  // A file without a UFID frame gets one.
+  Song song;
+  song.set_title(u"Title"_s);
+  song.set_musicbrainz_recording_id(old_recording_id);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_EQ(QStringList() << old_recording_id, ufid_recording_ids());
+
+  // The UFID frame is updated, not duplicated.
+  song.set_musicbrainz_recording_id(new_recording_id);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_EQ(QStringList() << new_recording_id, ufid_recording_ids());
+  EXPECT_EQ(new_recording_id, ReadSongFromFile(r.fileName()).musicbrainz_recording_id());
+
+  // The UFID frames of other owners are kept.
+  {
+    TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    file.ID3v2Tag(true)->addFrame(new TagLib::ID3v2::UniqueFileIdentifierFrame("http://example.com", "other"));
+    ASSERT_TRUE(file.save());
+  }
+  song.set_musicbrainz_recording_id(old_recording_id);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_EQ(QStringList() << old_recording_id, ufid_recording_ids());
+  TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
+  ASSERT_TRUE(file.isValid());
+  EXPECT_NE(nullptr, TagLib::ID3v2::UniqueFileIdentifierFrame::findByOwner(file.ID3v2Tag(), "http://example.com"));
 
 }
 
