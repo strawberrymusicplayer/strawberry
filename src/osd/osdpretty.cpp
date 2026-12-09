@@ -537,7 +537,7 @@ void OSDPretty::Load() {
     popup_pos_.setY(0);
   }
 
-  // The screen can have changed while the OSD is shown, update the size limits before set_font() repositions it.
+  // The screen can have changed while the OSD is shown, update the size limits before set_font() repositions a shown OSD.
   UpdateMaximumSize();
 
   set_font(font_);
@@ -1035,10 +1035,8 @@ void OSDPretty::set_font(const QFont &font) {
   // Update the UI
   ui_->summary->setFont(font);
   ui_->message->setFont(font);
-  // Now adjust OSD size so everything fits
-  ui_->verticalLayout->activate();
-  resize(sizeHint());
-  // Update the position after font change
-  Reposition();
+
+  // Resize and reposition the OSD for the font if it's shown, a hidden OSD is resized and repositioned when it's shown.
+  if (isVisible()) Reposition();
 
 }

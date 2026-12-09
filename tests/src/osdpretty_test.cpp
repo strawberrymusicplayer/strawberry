@@ -34,6 +34,9 @@
 #include <QApplication>
 #include <QWidget>
 #include <QLabel>
+#include <QFont>
+#include <QSize>
+#include <QPoint>
 #include <QTest>
 #include <QUrl>
 
@@ -198,6 +201,33 @@ TEST_F(OSDPrettyTest, ClickStopsTimeout) {
   ASSERT_TRUE(WaitFor([this]() { return Opacity() >= 1.0; }));
   EXPECT_TRUE(WaitFor([popup_timer]() { return popup_timer->isActive(); }));
   EXPECT_TRUE(osd_->isVisible());
+
+}
+
+// Regression test: changing the font resized and repositioned the OSD also when it was hidden, which is done anyway when it's shown.
+TEST_F(OSDPrettyTest, FontChangeOnlyResizesShownOSD) {
+
+  osd_->SetMessage(u"Summary"_s, u"Message"_s, QImage());
+  const QSize hidden_size = osd_->size();
+  const QPoint hidden_pos = osd_->pos();
+
+  QFont large_font = osd_->osd_font();
+  large_font.setPointSize(40);
+  osd_->set_font(large_font);
+  EXPECT_EQ(hidden_size, osd_->size());
+  EXPECT_EQ(hidden_pos, osd_->pos());
+
+  // It's resized for the font when it's shown.
+  osd_->show();
+  const QSize large_size = osd_->size();
+  EXPECT_EQ(osd_->sizeHint(), large_size);
+
+  // A shown OSD is resized right away.
+  QFont small_font = large_font;
+  small_font.setPointSize(10);
+  osd_->set_font(small_font);
+  EXPECT_EQ(osd_->sizeHint(), osd_->size());
+  EXPECT_LT(osd_->size().height(), large_size.height());
 
 }
 
