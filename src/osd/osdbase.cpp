@@ -50,6 +50,7 @@ OSDBase::OSDBase(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent)
       tray_icon_(tray_icon),
       pretty_popup_(new OSDPretty(OSDPretty::Mode::Popup)),
       timeout_msec_(OSDSettings::kDefaultTimeout),
+      configured_type_(OSDSettings::kDefaultType),
       type_(OSDSettings::kDefaultType),
       show_on_volume_change_(OSDSettings::kDefaultShowOnVolumeChange),
       show_art_(OSDSettings::kDefaultShowArt),
@@ -70,7 +71,7 @@ void OSDBase::ReloadSettings() {
 
   Settings s;
   s.beginGroup(OSDSettings::kSettingsGroup);
-  type_ = static_cast<OSDSettings::Type>(s.value(OSDSettings::kType, static_cast<int>(OSDSettings::kDefaultType)).toInt());
+  configured_type_ = static_cast<OSDSettings::Type>(s.value(OSDSettings::kType, static_cast<int>(OSDSettings::kDefaultType)).toInt());
   timeout_msec_ = s.value(OSDSettings::kTimeout, OSDSettings::kDefaultTimeout).toInt();
   show_on_volume_change_ = s.value(OSDSettings::kShowOnVolumeChange, OSDSettings::kDefaultShowOnVolumeChange).toBool();
   show_art_ = s.value(OSDSettings::kShowArt, OSDSettings::kDefaultShowArt).toBool();
@@ -83,12 +84,14 @@ void OSDBase::ReloadSettings() {
   custom_text2_ = s.value(OSDSettings::kCustomText2).toString();
   s.endGroup();
 
-  if (!IsTypeSupported(type_)) {
-    type_ = GetSupportedType();
-  }
+  UpdateType();
 
   ReloadPrettyOSDSettings();
 
+}
+
+void OSDBase::UpdateType() {
+  type_ = IsTypeSupported(configured_type_) ? configured_type_ : GetSupportedType();
 }
 
 OSDSettings::Type OSDBase::GetSupportedType() const {

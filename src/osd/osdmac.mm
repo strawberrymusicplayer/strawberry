@@ -25,6 +25,10 @@
 
 #include <QByteArray>
 #include <QString>
+#include <QPointer>
+#include <QMetaObject>
+#include <QCoreApplication>
+#include <QGuiApplication>
 
 #include "includes/scoped_nsobject.h"
 
@@ -38,30 +42,54 @@ bool NotificationCenterSupported() {
   return [UNUserNotificationCenter currentNotificationCenter] != nil;
 }
 
-void SendNotificationCenterMessage(NSString *title, NSString *subtitle) {
+}  // namespace
 
-  scoped_nsobject<UNMutableNotificationContent> content([[UNMutableNotificationContent alloc] init]);
-  [content setTitle:title];
-  [content setSubtitle:subtitle];
+OSDMac::OSDMac(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent) : OSDBase(tray_icon, parent), authorized_(true) {
 
-  UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:[[NSUUID UUID] UUIDString] content:content.get() trigger:nil];
+  // Notifications are allowed until the authorization is known, the user is asked to allow them at startup.
+  CheckAuthorization();
 
-  [[UNUserNotificationCenter currentNotificationCenter] addNotificationRequest:request withCompletionHandler:^(NSError *error) {
-    if (error) {
-      qLog(Warning) << "Failed to deliver notification:" << QString::fromNSString(error.localizedDescription);
-    }
+  // Check again when Strawberry is activated, notifications can be allowed or denied in the system settings meanwhile.
+  QObject::connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](const Qt::ApplicationState state) {
+    if (state == Qt::ApplicationActive) CheckAuthorization();
+  });
+
+}
+
+OSDMac::~OSDMac() = default;
+
+void OSDMac::CheckAuthorization() {
+
+  if (!NotificationCenterSupported()) return;
+
+  // The completion handler is called on another thread, the result is handled on the main thread, when this still exists.
+  const QPointer<OSDMac> osd(this);
+  [[UNUserNotificationCenter currentNotificationCenter] getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+    const bool denied = settings.authorizationStatus == UNAuthorizationStatusDenied;
+    QMetaObject::invokeMethod(qApp, [osd, denied]() {
+      if (osd) osd->SetAuthorized(!denied);
+    }, Qt::QueuedConnection);
   }];
 
 }
 
-}  // namespace
+void OSDMac::SetAuthorized(const bool authorized) {
 
-OSDMac::OSDMac(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent) : OSDBase(tray_icon, parent) {}
+  if (authorized == authorized_) return;
 
-OSDMac::~OSDMac() = default;
+  authorized_ = authorized;
+  if (authorized) {
+    qLog(Info) << "Notifications are allowed, native notifications are supported again.";
+  }
+  else {
+    qLog(Error) << "Notifications are not allowed in the system settings, native notifications are not supported.";
+  }
+  UpdateType();
+
+}
 
 bool OSDMac::SupportsNativeNotifications() const {
-  return NotificationCenterSupported();
+  return NotificationCenterSupported() && authorized_;
 }
 
 bool OSDMac::SupportsTrayPopups() const { return false; }
@@ -74,7 +102,25 @@ void OSDMac::ShowMessageNative(const QString &summary, const QString &message, c
   if (NotificationCenterSupported()) {
     scoped_nsobject<NSString> mac_message([[NSString alloc] initWithUTF8String:message.toUtf8().constData()]);
     scoped_nsobject<NSString> mac_summary([[NSString alloc] initWithUTF8String:summary.toUtf8().constData()]);
-    SendNotificationCenterMessage(mac_summary.get(), mac_message.get());
+
+    scoped_nsobject<UNMutableNotificationContent> content([[UNMutableNotificationContent alloc] init]);
+    [content setTitle:mac_summary.get()];
+    [content setSubtitle:mac_message.get()];
+
+    UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:[[NSUUID UUID] UUIDString] content:content.get() trigger:nil];
+
+    // The completion handler is called on another thread, a notification which is not allowed is handled on the main thread, when this still exists.
+    const QPointer<OSDMac> osd(this);
+    [[UNUserNotificationCenter currentNotificationCenter] addNotificationRequest:request withCompletionHandler:^(NSError *error) {
+      if (error) {
+        qLog(Warning) << "Failed to deliver notification:" << QString::fromNSString(error.localizedDescription);
+        if ([error.domain isEqualToString:UNErrorDomain] && error.code == UNErrorCodeNotificationsNotAllowed) {
+          QMetaObject::invokeMethod(qApp, [osd]() {
+            if (osd) osd->SetAuthorized(false);
+          }, Qt::QueuedConnection);
+        }
+      }
+    }];
   }
 
 }

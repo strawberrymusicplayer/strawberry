@@ -40,6 +40,7 @@
 #include <QDBusPendingCall>
 #include <QDBusPendingReply>
 #include <QDBusPendingCallWatcher>
+#include <QDBusServiceWatcher>
 
 #include "includes/scoped_ptr.h"
 #include "core/logging.h"
@@ -96,6 +97,8 @@ const QDBusArgument &operator>>(const QDBusArgument &arg, QImage &image) {
 
 OSDDBus::OSDDBus(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent)
     : OSDBase(tray_icon, parent),
+      service_watcher_(nullptr),
+      server_available_(true),
       version_(1, 1),
       notification_id_(0) {
 
@@ -111,10 +114,48 @@ void OSDDBus::Init() {
   // A notification server which can't be reached is reported when the server information is received.
   interface_ = make_unique<OrgFreedesktopNotificationsInterface>(QString::fromUtf8(OrgFreedesktopNotificationsInterface::staticInterfaceName()), u"/org/freedesktop/Notifications"_s, QDBusConnection::sessionBus());
 
+  // Native notifications are supported again when a notification server is started after it was not available.
+  service_watcher_ = new QDBusServiceWatcher(QString::fromUtf8(OrgFreedesktopNotificationsInterface::staticInterfaceName()), QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForRegistration, this);
+  QObject::connect(service_watcher_, &QDBusServiceWatcher::serviceRegistered, this, &OSDDBus::ServiceRegistered);
+
+  RequestServerInformation();
+
+}
+
+void OSDDBus::RequestServerInformation() {
+
   // The server information is requested asynchronously, since this is created at startup, version 1.1 of the specification is used until it's received.
   // The default timeout is used, the notification server can be started by D-Bus activation first.
   QDBusPendingCallWatcher *watcher = new QDBusPendingCallWatcher(interface_->GetServerInformation(), this);
   QObject::connect(watcher, &QDBusPendingCallWatcher::finished, this, &OSDDBus::GetServerInformationFinished);
+
+}
+
+bool OSDDBus::IsServerUnavailableError(const QDBusError &error) {
+
+  return error.type() == QDBusError::ServiceUnknown || error.name() == "org.freedesktop.DBus.Error.NameHasNoOwner"_L1;
+
+}
+
+void OSDDBus::SetServerAvailable(const bool available) {
+
+  if (available == server_available_) return;
+
+  server_available_ = available;
+  if (available) {
+    qLog(Info) << "A notification server is available, native notifications are supported again.";
+  }
+  else {
+    qLog(Error) << "No notification server is available, native notifications are not supported.";
+  }
+  UpdateType();
+
+}
+
+void OSDDBus::ServiceRegistered() {
+
+  SetServerAvailable(true);
+  RequestServerInformation();
 
 }
 
@@ -125,6 +166,7 @@ void OSDDBus::GetServerInformationFinished(QDBusPendingCallWatcher *watcher) {
   const QDBusPendingReply<QString, QString, QString, QString> reply = *watcher;
   if (reply.isError()) {
     qLog(Error) << "Could not retrieve notification server information." << reply.error();
+    if (IsServerUnavailableError(reply.error())) SetServerAvailable(false);
     return;
   }
 
@@ -138,7 +180,7 @@ void OSDDBus::GetServerInformationFinished(QDBusPendingCallWatcher *watcher) {
 
 }
 
-bool OSDDBus::SupportsNativeNotifications() const { return true; }
+bool OSDDBus::SupportsNativeNotifications() const { return server_available_; }
 
 bool OSDDBus::SupportsTrayPopups() const { return true; }
 
@@ -184,6 +226,7 @@ void OSDDBus::CallFinished(QDBusPendingCallWatcher *watcher) {
   const QDBusPendingReply<uint> reply = *watcher;
   if (reply.isError()) {
     qLog(Warning) << "Error sending notification" << reply.error().name();
+    if (IsServerUnavailableError(reply.error())) SetServerAvailable(false);
     return;
   }
 

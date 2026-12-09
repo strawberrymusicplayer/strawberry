@@ -38,6 +38,8 @@
 
 class OrgFreedesktopNotificationsInterface;
 class QDBusPendingCallWatcher;
+class QDBusServiceWatcher;
+class QDBusError;
 
 class SystemTrayIcon;
 
@@ -53,14 +55,20 @@ class OSDDBus : public OSDBase {
 
  private:
   void Init();
+  void RequestServerInformation();
   void ShowMessageNative(const QString &summary, const QString &message, const QString &icon = QString(), const QImage &image = QImage()) override;
+  void SetServerAvailable(const bool available);
+  static bool IsServerUnavailableError(const QDBusError &error);
 
  private Q_SLOTS:
   void GetServerInformationFinished(QDBusPendingCallWatcher *watcher);
   void CallFinished(QDBusPendingCallWatcher *watcher);
+  void ServiceRegistered();
 
  private:
   ScopedPtr<OrgFreedesktopNotificationsInterface> interface_;
+  QDBusServiceWatcher *service_watcher_;
+  bool server_available_;
   QVersionNumber version_;
   uint notification_id_;
   QDateTime last_notification_time_;
