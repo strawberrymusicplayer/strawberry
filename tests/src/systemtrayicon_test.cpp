@@ -88,4 +88,27 @@ TEST(SystemTrayIconTest, DoubleClickShowsOrHidesOnce) {
 
 }
 
+// Regression test: the icon was made and set again for each progress update, every 10 seconds while playing, also when the progress was not shown in the icon, or had not changed.
+TEST(SystemTrayIconTest, IconIsOnlySetWhenShownProgressChanges) {
+
+  SystemTrayIcon systemtrayicon;
+  systemtrayicon.SetTrayiconProgress(false);
+
+  qint64 icon_key = systemtrayicon.icon().cacheKey();
+  systemtrayicon.SetProgress(50);
+  EXPECT_EQ(icon_key, systemtrayicon.icon().cacheKey());
+
+  // The progress is shown when it's enabled.
+  systemtrayicon.SetTrayiconProgress(true);
+  EXPECT_NE(icon_key, systemtrayicon.icon().cacheKey());
+
+  icon_key = systemtrayicon.icon().cacheKey();
+  systemtrayicon.SetProgress(50);
+  EXPECT_EQ(icon_key, systemtrayicon.icon().cacheKey());
+
+  systemtrayicon.SetProgress(60);
+  EXPECT_NE(icon_key, systemtrayicon.icon().cacheKey());
+
+}
+
 }  // namespace

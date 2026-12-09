@@ -242,8 +242,11 @@ void SystemTrayIcon::SetStopped() {
 
 void SystemTrayIcon::SetProgress(const int percentage) {
 
+  if (percentage == song_progress_) return;
+
   song_progress_ = percentage;
-  UpdateIcon();
+
+  if (trayicon_progress_) UpdateIcon();
 
 }
 
