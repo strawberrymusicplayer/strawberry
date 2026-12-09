@@ -4574,6 +4574,36 @@ TEST_F(TaggerTest, TestSPCAudioFileReadAsync) {
 
 }
 
+// Regression test: the error text was only used for a custom error, so the cause of the other errors, like why a file could not be opened, was lost.
+TEST(TaggerResultTest, ErrorStringIncludesErrorText) {
+
+  EXPECT_EQ(u"File could not be opened"_s, TaggerResult(TaggerResult::ErrorCode::FileOpenError).error_string());
+  EXPECT_EQ(u"File could not be opened: Permission denied"_s, TaggerResult(TaggerResult::ErrorCode::FileOpenError, u"Permission denied"_s).error_string());
+  EXPECT_EQ(u"Custom error"_s, TaggerResult(TaggerResult::ErrorCode::CustomError, u"Custom error"_s).error_string());
+  EXPECT_EQ(u"Success"_s, TaggerResult(TaggerResult::ErrorCode::Success).error_string());
+
+}
+
+// The reason why a GME file could not be opened is in the error string.
+TEST(TaggerGMETest, OpenErrorHasReason) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"test.spc"_s);
+  QFile file(filename);
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  file.close();
+  ASSERT_TRUE(file.setPermissions(QFileDevice::Permissions()));
+  if (file.open(QIODevice::ReadOnly)) GTEST_SKIP() << "The file can be read without permissions, like when running as root.";
+  const QString open_error = file.errorString();
+
+  Song song;
+  const TaggerResult result = GME::ReadFile(QFileInfo(filename), &song);
+  EXPECT_EQ(TaggerResult::ErrorCode::FileOpenError, result.error_code);
+  EXPECT_TRUE(result.error_string().contains(open_error)) << result.error_string().toStdString();
+
+}
+
 TEST_F(TaggerTest, TestExitWritesQueuedRequests) {
 
   TemporaryResource r(u":/audio/strawberry.flac"_s);

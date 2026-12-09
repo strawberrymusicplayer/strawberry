@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2024-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,25 +23,40 @@
 
 QString TaggerResult::error_string() const {
 
+  QString error_string;
   switch (error_code) {
     case ErrorCode::Success:
       return QObject::tr("Success");
     case ErrorCode::Unsupported:
-      return QObject::tr("File is unsupported");
+      error_string = QObject::tr("File is unsupported");
+      break;
     case ErrorCode::FilenameMissing:
-      return QObject::tr("Filename is missing");
+      error_string = QObject::tr("Filename is missing");
+      break;
     case ErrorCode::FileDoesNotExist:
-      return QObject::tr("File does not exist");
+      error_string = QObject::tr("File does not exist");
+      break;
     case ErrorCode::FileOpenError:
-      return QObject::tr("File could not be opened");
+      error_string = QObject::tr("File could not be opened");
+      break;
     case ErrorCode::FileParseError:
-      return QObject::tr("Could not parse file");
+      error_string = QObject::tr("Could not parse file");
+      break;
     case ErrorCode::FileSaveError:
-      return QObject::tr("Could not save file");
+      error_string = QObject::tr("Could not save file");
+      break;
     case ErrorCode::CustomError:
       return error_text;
   }
 
-  return QObject::tr("Unknown error");
+  if (error_string.isEmpty()) {
+    error_string = QObject::tr("Unknown error");
+  }
+
+  if (!error_text.isEmpty()) {
+    error_string = QObject::tr("%1: %2").arg(error_string, error_text);
+  }
+
+  return error_string;
 
 }
