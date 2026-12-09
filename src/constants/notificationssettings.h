@@ -20,6 +20,7 @@
 #ifndef NOTIFICATIONSSETTINGS_H
 #define NOTIFICATIONSSETTINGS_H
 
+#include <QtGlobal>
 #include <QRgb>
 
 namespace OSDSettings {
@@ -75,9 +76,15 @@ constexpr QRgb kPresetBlue = qRgb(102, 150, 227);
 constexpr QRgb kPresetRed = qRgb(202, 22, 16);
 
 constexpr QRgb kDefaultForegroundColor = 0;
+constexpr QRgb kDefaultBackgroundColor = kPresetBlue;
 constexpr double kDefaultBackgroundOpacity = 0.85;
 constexpr char kDefaultFont[] = "Verdana,9,-1,5,50,0,0,0,0,0";
 constexpr bool kDefaultDisableDuration = false;
+#ifdef Q_OS_WIN32
+constexpr bool kDefaultFading = true;
+#else
+constexpr bool kDefaultFading = false;
+#endif
 
 }  // namespace OSDPrettySettings
 

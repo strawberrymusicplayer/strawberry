@@ -81,7 +81,6 @@
 #  include "utilities/winutils.h"
 #endif
 
-using namespace std::chrono_literals;
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
@@ -90,6 +89,16 @@ constexpr int kDropShadowSize = 13;
 constexpr int kBorderRadius = 10;
 constexpr int kMaxIconSize = 100;
 constexpr int kSnapProximity = 20;
+constexpr int kFadeDuration = 300;
+constexpr qreal kHoverOpacity = 0.25;
+
+// The alpha of the white gradient over the background, from the top to the bottom of the box.
+constexpr int kGradientTopAlpha = 130;
+constexpr int kGradientBottomAlpha = 50;
+
+// The space left for the icon next to the text, and the margin around the OSD, when limiting its size to the screen.
+constexpr int kIconSpace = 200;
+constexpr int kScreenMargin = 100;
 
 // The alpha of the black drop shadow for each pixel from the edge of the box outwards, the shadow is drawn with gradients, so it has device pixels on high DPI screens.
 constexpr int kDropShadowAlpha[kDropShadowSize] = { 117, 96, 77, 59, 44, 32, 22, 15, 9, 6, 3, 2, 1 };
@@ -169,10 +178,10 @@ OSDPretty::OSDPretty(const Mode mode, QWidget *parent)
     : QWidget(parent),
       ui_(new Ui_OSDPretty),
       mode_(mode),
-      background_color_(OSDPrettySettings::kPresetBlue),
-      background_opacity_(0.85),
+      background_color_(OSDPrettySettings::kDefaultBackgroundColor),
+      background_opacity_(OSDPrettySettings::kDefaultBackgroundOpacity),
       popup_screen_(nullptr),
-      disable_duration_(false),
+      disable_duration_(OSDPrettySettings::kDefaultDisableDuration),
 #ifdef HAVE_LAYERSHELLQT
       layer_shell_window_(nullptr),
       opacity_effect_(nullptr),
@@ -180,9 +189,9 @@ OSDPretty::OSDPretty(const Mode mode, QWidget *parent)
       recreate_platform_window_queued_(false),
 #endif
       timeout_(new QTimer(this)),
-      popup_duration_(5s),
-      fading_enabled_(false),
-      fader_(new QTimeLine(300, this)),
+      popup_duration_(OSDSettings::kDefaultTimeout),
+      fading_enabled_(OSDPrettySettings::kDefaultFading),
+      fader_(new QTimeLine(kFadeDuration, this)),
       toggle_mode_(false) {
 
   setWindowTitle(u"OSDPretty"_s);
@@ -530,15 +539,11 @@ void OSDPretty::Load() {
   Settings s;
   s.beginGroup(OSDPrettySettings::kSettingsGroup);
   foreground_color_ = QColor(static_cast<QRgb>(s.value(OSDPrettySettings::kForegroundColor, OSDPrettySettings::kDefaultForegroundColor).toInt()));
-  background_color_ = QColor(static_cast<QRgb>(s.value(OSDPrettySettings::kBackgroundColor, OSDPrettySettings::kPresetBlue).toInt()));
+  background_color_ = QColor(static_cast<QRgb>(s.value(OSDPrettySettings::kBackgroundColor, OSDPrettySettings::kDefaultBackgroundColor).toInt()));
   background_opacity_ = s.value(OSDPrettySettings::kBackgroundOpacity, OSDPrettySettings::kDefaultBackgroundOpacity).toDouble();
   font_.fromString(s.value(OSDPrettySettings::kFont, QLatin1String(OSDPrettySettings::kDefaultFont)).toString());
   disable_duration_ = s.value(OSDPrettySettings::kDisableDuration, OSDPrettySettings::kDefaultDisableDuration).toBool();
-#ifdef Q_OS_WIN32
-  fading_enabled_ = s.value(OSDPrettySettings::kFading, true).toBool();
-#else
-  fading_enabled_ = s.value(OSDPrettySettings::kFading, false).toBool();
-#endif
+  fading_enabled_ = s.value(OSDPrettySettings::kFading, OSDPrettySettings::kDefaultFading).toBool();
 
   if (s.contains(OSDPrettySettings::kPopupScreen)) {
     popup_screen_name_ = s.value(OSDPrettySettings::kPopupScreen).toString();
@@ -646,8 +651,8 @@ void OSDPretty::paintEvent(QPaintEvent *e) {
 
   // Gradient overlay
   QLinearGradient gradient(0, 0, 0, height());
-  gradient.setColorAt(0, QColor(255, 255, 255, 130));
-  gradient.setColorAt(1, QColor(255, 255, 255, 50));
+  gradient.setColorAt(0, QColor(255, 255, 255, kGradientTopAlpha));
+  gradient.setColorAt(1, QColor(255, 255, 255, kGradientBottomAlpha));
   p.setBrush(gradient);
   p.drawRoundedRect(box, kBorderRadius, kBorderRadius);
 
@@ -788,11 +793,11 @@ void OSDPretty::UpdateMaximumSize() {
   if (!screen) return;
 
   const QRect resolution = screen->availableGeometry();
-  // Leave 200 px for icon
-  ui_->summary->setMaximumWidth(resolution.width() - 200);
-  ui_->message->setMaximumWidth(resolution.width() - 200);
+  // Leave space for the icon
+  ui_->summary->setMaximumWidth(resolution.width() - kIconSpace);
+  ui_->message->setMaximumWidth(resolution.width() - kIconSpace);
   // Set maximum size for the OSD, a little margin here too
-  setMaximumSize(resolution.width() - 100, resolution.height() - 100);
+  setMaximumSize(resolution.width() - kScreenMargin, resolution.height() - kScreenMargin);
 
 }
 
@@ -863,7 +868,7 @@ void OSDPretty::enterEvent(QEnterEvent *e) {
   Q_UNUSED(e)
 
   if (mode_ == Mode::Popup) {
-    SetOpacity(0.25);
+    SetOpacity(kHoverOpacity);
   }
 
 }
