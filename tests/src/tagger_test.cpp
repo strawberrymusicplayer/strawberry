@@ -3304,6 +3304,61 @@ TEST_F(TaggerTest, TestASFAudioFileReadDiscWithNumberOfDiscs) {
 
 }
 
+// Regression test: the disc was written as a number, so the number of discs was removed on every save.
+TEST_F(TaggerTest, TestASFAudioFileWriteDiscKeepsNumberOfDiscs) {
+
+  TemporaryResource r(u":/audio/strawberry.asf"_s);
+
+  const auto disc_attributes = [&r]() {
+    TagLib::ASF::File file(TagLibFileName(r.fileName()).data());
+    QStringList values;
+    if (!file.isValid()) return values;
+    const TagLib::ASF::AttributeListMap attributes_map = file.tag()->attributeListMap();
+    if (!attributes_map.contains("WM/PartOfSet")) return values;
+    for (const TagLib::ASF::Attribute &attribute : attributes_map["WM/PartOfSet"]) {
+      values << TaggerTagLib::TagLibStringToQString(attribute.toString());
+    }
+    return values;
+  };
+
+  {
+    TagLib::ASF::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    file.tag()->setAttribute("WM/PartOfSet", TagLib::ASF::Attribute(TagLib::String("2/3")));
+    ASSERT_TRUE(file.save());
+  }
+
+  // Saving the tags keeps the number of discs.
+  Song song = ReadSongFromFile(r.fileName());
+  ASSERT_EQ(2, song.disc());
+  song.set_title(u"New Title"_s);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_EQ(QStringList() << u"2/3"_s, disc_attributes());
+
+  // Changing the disc keeps the number of discs.
+  song.set_disc(3);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_EQ(QStringList() << u"3/3"_s, disc_attributes());
+  EXPECT_EQ(3, ReadSongFromFile(r.fileName()).disc());
+
+  // A disc written as a number by another tagger is written as text.
+  {
+    TagLib::ASF::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    file.tag()->setAttribute("WM/PartOfSet", TagLib::ASF::Attribute(static_cast<unsigned int>(4)));
+    ASSERT_TRUE(file.save());
+  }
+  song.set_disc(4);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_EQ(QStringList() << u"4"_s, disc_attributes());
+
+  // No disc removes it, like for the other tag types.
+  song.set_disc(0);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_TRUE(disc_attributes().isEmpty());
+
+}
+
 TEST_F(TaggerTest, TestASFAudioFileReadLegacyPlaycountAndRating) {
 
   TemporaryResource r(u":/audio/strawberry.asf"_s);

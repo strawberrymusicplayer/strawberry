@@ -299,6 +299,27 @@ QString NumberWithTotal(const int number, const QString &previous_value) {
 
 }
 
+// Returns the text of the ASF disc, which can include the number of discs, like "1/2".
+// It's normally text, but some taggers write it as a number.
+QString ASFDiscText(const TagLib::ASF::AttributeListMap &attributes_map) {
+
+  if (!attributes_map.contains(kASF_Disc)) return QString();
+
+  const TagLib::ASF::AttributeList &attributes = attributes_map[kASF_Disc];
+  if (attributes.isEmpty()) return QString();
+
+  const TagLib::ASF::Attribute &attribute = attributes.front();
+  if (attribute.type() == TagLib::ASF::Attribute::UnicodeType) {
+    return TaggerTagLib::TagLibStringToQString(attribute.toString()).trimmed();
+  }
+  if (attribute.type() == TagLib::ASF::Attribute::DWordType) {
+    return QString::number(attribute.toUInt());
+  }
+
+  return QString();
+
+}
+
 // Returns whether the comments frame has data of iTunes, like the gapless and normalization info, which is not a comment.
 bool IsITunesCommentsFrame(const TagLib::ID3v2::Frame *frame) {
 
@@ -1386,18 +1407,8 @@ void TaggerTagLib::ParseASFTags(TagLib::ASF::Tag *tag, QString *disc, QString *c
   ParseASFAttribute(attributes_map, kASF_MusicBrainz_WorkId, song->mutable_musicbrainz_work_id());
 
   // The disc can include the number of discs, like "1/2", which is handled with the disc of the other tag types, so only set the text here.
-  // It's normally text, but some taggers write it as a number.
   if (attributes_map.contains(kASF_Disc)) {
-    const TagLib::ASF::AttributeList &attributes = attributes_map[kASF_Disc];
-    if (!attributes.isEmpty()) {
-      const TagLib::ASF::Attribute &attribute = attributes.front();
-      if (attribute.type() == TagLib::ASF::Attribute::UnicodeType) {
-        *disc = TagLibStringToQString(attribute.toString()).trimmed();
-      }
-      else if (attribute.type() == TagLib::ASF::Attribute::DWordType) {
-        *disc = QString::number(attribute.toUInt());
-      }
-    }
+    *disc = ASFDiscText(attributes_map);
   }
 
   if (attributes_map.contains(kASF_OriginalDate)) {
@@ -2049,7 +2060,8 @@ void TaggerTagLib::SetASFTag(TagLib::ASF::Tag *tag, const Song &song) const {
   if (WriteLyricsToTags(song.lyrics_storage_type())) {
     SetLyrics(tag, song.lyrics());
   }
-  SetAsfAttribute(tag, kASF_Disc, song.disc());
+  // The number of discs is not stored in the song, so it's kept from the previous disc, like for the other tag types, and the disc is removed when it's not set.
+  SetAsfAttribute(tag, kASF_Disc, NumberWithTotal(song.disc(), ASFDiscText(tag->attributeListMap())));
   SetAsfAttribute(tag, kASF_OriginalDate, song.originalyear());
   SetAsfAttribute(tag, kASF_OriginalYear, song.originalyear());
   SetAsfAttribute(tag, kASF_MusicBrainz_RecordingId, song.musicbrainz_recording_id());
