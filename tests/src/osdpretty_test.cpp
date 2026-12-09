@@ -681,6 +681,56 @@ TEST(OSDBaseTest, PausedAndStoppedWithoutCoverHaveIcon) {
 
 }
 
+// Regression test: when the playlist finished after playback had already stopped, like after an error, the stopped notification was hidden the next time playback was stopped.
+TEST(OSDBaseTest, StoppedShownAfterPlaylistFinishedWhileStopped) {
+
+  NativeOSD osd;
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  osd.SongChanged(song);
+  osd.AlbumCoverLoaded(song, QUrl(), QImage());
+
+  // The track can't be played, the player stops, and then finishes the playlist.
+  osd.Stopped();
+  EXPECT_EQ(u"Stopped"_s, osd.message_);
+  osd.PlaylistFinished();
+  EXPECT_EQ(u"Playlist finished"_s, osd.message_);
+  osd.Stopped();
+  EXPECT_EQ(u"Playlist finished"_s, osd.message_);
+
+  Song next_song;
+  next_song.Init(u"Next title"_s, u"Artist"_s, u"Album"_s, 123);
+  osd.SongChanged(next_song);
+  osd.AlbumCoverLoaded(next_song, QUrl(), QImage());
+  EXPECT_NE(u"Stopped"_s, osd.message_);
+
+  osd.Stopped();
+  EXPECT_EQ(u"Stopped"_s, osd.message_);
+
+}
+
+// The stopped notification which follows the playlist finished notification is not shown.
+TEST(OSDBaseTest, StoppedAfterPlaylistFinishedIsNotShown) {
+
+  NativeOSD osd;
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  osd.SongChanged(song);
+  osd.AlbumCoverLoaded(song, QUrl(), QImage());
+
+  osd.PlaylistFinished();
+  EXPECT_EQ(u"Playlist finished"_s, osd.message_);
+  osd.Stopped();
+  EXPECT_EQ(u"Playlist finished"_s, osd.message_);
+
+  // The next stop is shown again.
+  osd.SongChanged(song);
+  osd.AlbumCoverLoaded(song, QUrl(), QImage());
+  osd.Stopped();
+  EXPECT_EQ(u"Stopped"_s, osd.message_);
+
+}
+
 // With a cover, the paused and stopped notifications have the cover.
 TEST(OSDBaseTest, PausedAndStoppedWithCoverHaveCover) {
 

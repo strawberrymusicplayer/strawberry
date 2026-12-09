@@ -231,16 +231,17 @@ void OSDBase::Resumed() {
 
 void OSDBase::Stopped() {
 
+  // The flag is also cleared when playback was already stopped, like after an error, otherwise it would hide the notification when playback is stopped the next time.
+  const bool ignore_stopped = ignore_next_stopped_;
+  ignore_next_stopped_ = false;
+
   if (!playing_) return;
 
   playing_ = false;
   song_playing_ = Song();
 
   if (tray_icon_) tray_icon_->ClearNowPlaying();
-  if (ignore_next_stopped_) {
-    ignore_next_stopped_ = false;
-    return;
-  }
+  if (ignore_stopped) return;
 
   const QString summary = SongSummary(last_song_);
   const QString message = EscapeMessage(tr("Stopped"));
