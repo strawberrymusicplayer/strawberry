@@ -26,6 +26,9 @@
 #include <QImage>
 #include <QColor>
 #include <QStackedWidget>
+#include <QLabel>
+#include <QTranslator>
+#include <QCoreApplication>
 #include <QPixmap>
 #include <QScreen>
 #include <QGuiApplication>
@@ -78,6 +81,60 @@ QImage Cover() {
   QImage image(100, 100, QImage::Format_RGB32);
   image.fill(QColor(Qt::red));
   return image;
+
+}
+
+// Translates the counts in the collection with plural forms like the Polish translation, which has one form for 1, one for 2 to 4, and one for 5 and more.
+class PluralTranslator : public QTranslator {
+ public:
+  QString translate(const char *context, const char *source_text, const char *disambiguation, const int n) const override {
+
+    Q_UNUSED(disambiguation)
+
+    if (qstrcmp(context, "ContextView") != 0 || qstrcmp(source_text, "%n song(s)") != 0) return QString();
+    if (n == 1) return u"%n utwór"_s;
+    if (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) return u"%n utwory"_s;
+    return u"%n utworów"_s;
+
+  }
+
+  bool isEmpty() const override { return false; }
+};
+
+// Returns the summary of the collection shown when no song is playing.
+QString StoppedSummary(const ContextView &context_view) {
+
+  const QList<QLabel*> labels = context_view.findChildren<QLabel*>();
+  for (QLabel *label : labels) {
+    if (label->text().contains("<br />"_L1)) return label->text();
+  }
+  return QString();
+
+}
+
+// Regression test: the counts in the collection were translated with one text for 1 and one for other counts, so they could not be translated for languages with more plural forms.
+TEST_F(ContextViewTest, CollectionCountsUsePluralForms) {
+
+  collectionview_.TotalSongCountUpdated(1);
+  collectionview_.TotalArtistCountUpdated(1);
+  collectionview_.TotalAlbumCountUpdated(1);
+  EXPECT_EQ(u"1 song<br />1 artist<br />1 album<br />"_s, StoppedSummary(context_view_));
+
+  collectionview_.TotalSongCountUpdated(5);
+  collectionview_.TotalArtistCountUpdated(0);
+  collectionview_.TotalAlbumCountUpdated(2);
+  EXPECT_EQ(u"5 songs<br />0 artists<br />2 albums<br />"_s, StoppedSummary(context_view_));
+
+  PluralTranslator translator;
+  QCoreApplication::installTranslator(&translator);
+  const QScopeGuard remove_translator([&translator]() { QCoreApplication::removeTranslator(&translator); });
+
+  collectionview_.TotalSongCountUpdated(1);
+  EXPECT_TRUE(StoppedSummary(context_view_).startsWith(u"1 utwór<br />"_s));
+  collectionview_.TotalSongCountUpdated(2);
+  EXPECT_TRUE(StoppedSummary(context_view_).startsWith(u"2 utwory<br />"_s));
+  collectionview_.TotalSongCountUpdated(5);
+  EXPECT_TRUE(StoppedSummary(context_view_).startsWith(u"5 utworów<br />"_s));
 
 }
 

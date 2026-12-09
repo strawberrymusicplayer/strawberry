@@ -39,6 +39,7 @@
 #include <QAction>
 #include <QAbstractTextDocumentLayout>
 #include <QApplication>
+#include <QCoreApplication>
 #include <QMouseEvent>
 #include <QCursor>
 #include <QScrollBar>
@@ -85,7 +86,22 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
+
 constexpr qint64 kSyncedLyricsMaxUpdateTimeMs = 250;
+
+constexpr char kSongCount[] = QT_TRANSLATE_N_NOOP("ContextView", "%n song(s)");
+constexpr char kArtistCount[] = QT_TRANSLATE_N_NOOP("ContextView", "%n artist(s)");
+constexpr char kAlbumCount[] = QT_TRANSLATE_N_NOOP("ContextView", "%n album(s)");
+
+QString CountText(const char *source_text, const int count, const QString &english_singular, const QString &english_plural) {
+
+  const QString text = QCoreApplication::translate("ContextView", source_text, nullptr, count);
+  if (text != QString::fromLatin1(source_text).replace("%n"_L1, QString::number(count))) return text;
+
+  return (count == 1 ? english_singular : english_plural).arg(count);
+
+}
+
 }  // namespace
 
 ContextView::ContextView(QWidget *parent)
@@ -601,16 +617,11 @@ void ContextView::NoSong() {
   textedit_top_->SetText(tr("No song playing"));
 
   QString html;
-  if (collectionview_->TotalSongs() == 1) html += tr("%1 song").arg(collectionview_->TotalSongs());
-  else html += tr("%1 songs").arg(collectionview_->TotalSongs());
+  html += CountText(kSongCount, collectionview_->TotalSongs(), u"%1 song"_s, u"%1 songs"_s);
   html += "<br />"_L1;
-
-  if (collectionview_->TotalArtists() == 1) html += tr("%1 artist").arg(collectionview_->TotalArtists());
-  else html += tr("%1 artists").arg(collectionview_->TotalArtists());
+  html += CountText(kArtistCount, collectionview_->TotalArtists(), u"%1 artist"_s, u"%1 artists"_s);
   html += "<br />"_L1;
-
-  if (collectionview_->TotalAlbums() == 1) html += tr("%1 album").arg(collectionview_->TotalAlbums());
-  else html += tr("%1 albums").arg(collectionview_->TotalAlbums());
+  html += CountText(kAlbumCount, collectionview_->TotalAlbums(), u"%1 album"_s, u"%1 albums"_s);
   html += "<br />"_L1;
 
   label_stop_summary_->setFont(font_normal_);
