@@ -28,6 +28,13 @@
 #include <QImage>
 #include <QPixmap>
 #include <QPixmapCache>
+#include <QPaintDevice>
+#include <QPaintEngine>
+#include <QList>
+#include <QSize>
+#include <QRectF>
+#include <QPointF>
+#include <QPainterPath>
 #include <QSet>
 #include <QRgb>
 #include <QColor>
@@ -48,6 +55,91 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
+
+// A paint engine which keeps the pixmaps drawn with it, and draws nothing else.
+class PixmapRecordingPaintEngine : public QPaintEngine {
+ public:
+  PixmapRecordingPaintEngine() : QPaintEngine(QPaintEngine::AllFeatures) {}
+
+  bool begin(QPaintDevice *paint_device) override {
+
+    Q_UNUSED(paint_device)
+    return true;
+
+  }
+
+  bool end() override { return true; }
+
+  void updateState(const QPaintEngineState &engine_state) override { Q_UNUSED(engine_state) }
+
+  void drawPixmap(const QRectF &rect, const QPixmap &pixmap, const QRectF &source_rect) override {
+
+    Q_UNUSED(rect)
+    Q_UNUSED(source_rect)
+    pixmaps_ << pixmap;
+
+  }
+
+  void drawPath(const QPainterPath &path) override { Q_UNUSED(path) }
+
+  void drawPolygon(const QPointF *points, const int point_count, const PolygonDrawMode mode) override {
+
+    Q_UNUSED(points)
+    Q_UNUSED(point_count)
+    Q_UNUSED(mode)
+
+  }
+
+  Type type() const override { return QPaintEngine::User; }
+
+  QList<QPixmap> pixmaps() const { return pixmaps_; }
+
+ private:
+  QList<QPixmap> pixmaps_;
+};
+
+// A paint device for rendering a widget, to see which pixmaps the widget draws.
+class PixmapRecordingPaintDevice : public QPaintDevice {
+ public:
+  explicit PixmapRecordingPaintDevice(const QSize size) : size_(size) {}
+
+  QPaintEngine *paintEngine() const override { return &paint_engine_; }
+
+  QList<QPixmap> pixmaps() const { return paint_engine_.pixmaps(); }
+
+ protected:
+  int metric(const PaintDeviceMetric paint_device_metric) const override {
+
+    switch (paint_device_metric) {
+      case PdmWidth:
+        return size_.width();
+      case PdmHeight:
+        return size_.height();
+      case PdmWidthMM:
+        return size_.width() * 254 / 960;
+      case PdmHeightMM:
+        return size_.height() * 254 / 960;
+      case PdmDepth:
+        return 32;
+      case PdmDpiX:
+      case PdmDpiY:
+      case PdmPhysicalDpiX:
+      case PdmPhysicalDpiY:
+        return 96;
+      case PdmDevicePixelRatio:
+      case PdmDevicePixelRatioScaled:
+      case PdmNumColors:
+        return QPaintDevice::metric(paint_device_metric);
+      default:
+        return 0;
+    }
+
+  }
+
+ private:
+  QSize size_;
+  mutable PixmapRecordingPaintEngine paint_engine_;
+};
 
 // Returns the number of different colors in a column of the image, between the rows.
 qsizetype ColorsInColumn(const QImage &image, const int x, const int top, const int bottom) {
@@ -287,12 +379,20 @@ TEST(FancyTabWidgetTest, BackgroundIsDrawnWithDevicePixels) {
   const int device_pixel_ratio = WholeDevicePixelRatio(tabs);
   if (device_pixel_ratio == 0) GTEST_SKIP() << "Needs a whole device pixel ratio above 1, like with QT_SCALE_FACTOR=2.";
 
-  // Below the tab, only the background of the sidebar is drawn, except for the frame at the right side.
-  const QImage image = tabs.grab().toImage();
-  const int background_width = (tabs.tabBar()->width() - 4) * device_pixel_ratio;
-  const QImage background = image.copy(0, image.height() / 2, background_width, image.height() / 2);
-
-  EXPECT_TRUE(HasDetailWithinPixels(background, device_pixel_ratio));
+  // The background is drawn as one pixmap as large as the sidebar.
+  // Check the pixmap itself, since a pixmap without device pixels can be scaled up smoothly, so a gradient on it looks almost the same as one drawn with device pixels.
+  PixmapRecordingPaintDevice paint_device(tabs.size());
+  tabs.render(&paint_device);
+  const QSize background_size(tabs.tabBar()->width(), tabs.height());
+  qsizetype backgrounds = 0;
+  const QList<QPixmap> pixmaps = paint_device.pixmaps();
+  for (const QPixmap &pixmap : pixmaps) {
+    if (pixmap.deviceIndependentSize().toSize() != background_size) continue;
+    ++backgrounds;
+    EXPECT_EQ(device_pixel_ratio, pixmap.devicePixelRatio());
+    EXPECT_EQ(background_size * device_pixel_ratio, pixmap.size());
+  }
+  EXPECT_EQ(1, backgrounds);
 
 }
 
