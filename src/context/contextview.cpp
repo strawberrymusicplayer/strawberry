@@ -583,6 +583,10 @@ void ContextView::FadeStopFinished() {
 
 }
 
+QString ContextView::LyricsProviderText(const QString &provider) {
+  return tr("(Lyrics from %1)").arg(provider);
+}
+
 QString ContextView::DataLabelText(const int value, const QString &suffix) {
   return value <= 0 ? QString() : (QString::number(value) + QLatin1Char(' ') + suffix);
 }
@@ -662,8 +666,8 @@ void ContextView::SetSong() {
     widget_play_data_->show();
     SetDataLabel(label_filetype_title_, label_filetype_, song_playing_.TextForFiletype());
     SetDataLabel(label_length_title_, label_length_, song_playing_.length_nanosec() <= 0 ? QString() : Utilities::PrettyTimeNanosec(song_playing_.length_nanosec()));
-    SetDataLabel(label_samplerate_title_, label_samplerate_, DataLabelText(song_playing_.samplerate(), u"Hz"_s));
-    SetDataLabel(label_bitdepth_title_, label_bitdepth_, DataLabelText(song_playing_.bitdepth(), u"Bit"_s));
+    SetDataLabel(label_samplerate_title_, label_samplerate_, DataLabelText(song_playing_.samplerate(), tr("Hz")));
+    SetDataLabel(label_bitdepth_title_, label_bitdepth_, DataLabelText(song_playing_.bitdepth(), tr("Bit")));
     SetDataLabel(label_bitrate_title_, label_bitrate_, DataLabelText(song_playing_.bitrate(), tr("kbps")));
     spacer_play_data_->changeSize(20, 20, QSizePolicy::Fixed);
   }
@@ -699,10 +703,10 @@ void ContextView::UpdateSong(const Song &song) {
       SetDataLabel(label_length_title_, label_length_, song.length_nanosec() <= 0 ? QString() : Utilities::PrettyTimeNanosec(song.length_nanosec()));
     }
     if (song.samplerate() != song_playing_.samplerate()) {
-      SetDataLabel(label_samplerate_title_, label_samplerate_, DataLabelText(song.samplerate(), u"Hz"_s));
+      SetDataLabel(label_samplerate_title_, label_samplerate_, DataLabelText(song.samplerate(), tr("Hz")));
     }
     if (song.bitdepth() != song_playing_.bitdepth()) {
-      SetDataLabel(label_bitdepth_title_, label_bitdepth_, DataLabelText(song.bitdepth(), u"Bit"_s));
+      SetDataLabel(label_bitdepth_title_, label_bitdepth_, DataLabelText(song.bitdepth(), tr("Bit")));
     }
     if (song.bitrate() != song_playing_.bitrate()) {
       SetDataLabel(label_bitrate_title_, label_bitrate_, DataLabelText(song.bitrate(), tr("kbps")));
@@ -738,7 +742,7 @@ void ContextView::UpdateLyrics(const quint64 id, const LyricsSearchResult &resul
 
   // Fetched lyrics are kept apart from the lyrics from the tags, so the tags are still used if the settings change.
   if (result.lyrics.isEmpty() && result.synced_lyrics.isEmpty()) {
-    fetched_lyrics_ = "No lyrics found.\n"_L1;
+    fetched_lyrics_ = tr("No lyrics found.") + u'\n';
     fetched_synced_lyrics_.clear();
     fetched_lyrics_provider_.clear();
   }
@@ -821,7 +825,7 @@ void ContextView::SetLyricsText() {
   else if (!fetched_lyrics_.isEmpty()) {
     text = fetched_lyrics_;
     if (!fetched_lyrics_provider_.isEmpty()) {
-      text += "\n\n(Lyrics from "_L1 + fetched_lyrics_provider_ + ")\n"_L1;
+      text += "\n\n"_L1 + LyricsProviderText(fetched_lyrics_provider_) + u'\n';
     }
   }
 
@@ -870,7 +874,7 @@ void ContextView::SetSyncedLyricsText(const QString &provider) {
   if (!provider.isEmpty()) {
     cursor.insertBlock();
     cursor.insertBlock();
-    cursor.insertText("(Lyrics from "_L1 + provider + u')', char_format);
+    cursor.insertText(LyricsProviderText(provider), char_format);
   }
 
   textedit_play_lyrics_->updateGeometry();

@@ -21,12 +21,15 @@
 
 #include "gtest_include.h"
 
+#include <algorithm>
+
 #include <QString>
 #include <QUrl>
 #include <QImage>
 #include <QColor>
 #include <QStackedWidget>
 #include <QLabel>
+#include <QTextEdit>
 #include <QTranslator>
 #include <QCoreApplication>
 #include <QPixmap>
@@ -46,6 +49,10 @@
 #include "collection/collectionview.h"
 #include "covermanager/albumcoverchoicecontroller.h"
 #include "lyrics/lyricsproviders.h"
+#include "core/settings.h"
+#include "lyrics/lyricsfetcher.h"
+#include "lyrics/lyricssearchresult.h"
+#include "constants/contextsettings.h"
 #include "context/contextview.h"
 #include "context/contextalbum.h"
 
@@ -135,6 +142,100 @@ TEST_F(ContextViewTest, CollectionCountsUsePluralForms) {
   EXPECT_TRUE(StoppedSummary(context_view_).startsWith(u"2 utwory<br />"_s));
   collectionview_.TotalSongCountUpdated(5);
   EXPECT_TRUE(StoppedSummary(context_view_).startsWith(u"5 utworów<br />"_s));
+
+}
+
+// Translates the texts shown with the lyrics and the technical data.
+class LyricsTranslator : public QTranslator {
+ public:
+  QString translate(const char *context, const char *source_text, const char *disambiguation, const int n) const override {
+
+    Q_UNUSED(disambiguation)
+    Q_UNUSED(n)
+
+    if (qstrcmp(context, "ContextView") != 0) return QString();
+    if (qstrcmp(source_text, "No lyrics found.") == 0) return u"Keine Liedtexte gefunden."_s;
+    if (qstrcmp(source_text, "(Lyrics from %1)") == 0) return u"(Liedtext von %1)"_s;
+    if (qstrcmp(source_text, "Hz") == 0) return u"Гц"_s;
+    if (qstrcmp(source_text, "Bit") == 0) return u"бит"_s;
+    return QString();
+
+  }
+
+  bool isEmpty() const override { return false; }
+};
+
+Song SongWithLyricsSearch(const QString &url) {
+
+  Song song = SongWithUrl(url);
+  song.set_artist(u"Artist"_s);
+  song.set_title(u"Title"_s);
+  song.set_samplerate(44100);
+  song.set_bitdepth(16);
+  return song;
+
+}
+
+bool HasLabelWithText(const ContextView &context_view, const QString &text) {
+
+  const QList<QLabel*> labels = context_view.findChildren<QLabel*>();
+  return std::any_of(labels.cbegin(), labels.cend(), [&text](QLabel *label) { return label->text() == text; });
+
+}
+
+QString LyricsText(const ContextView &context_view) {
+
+  const QList<QTextEdit*> textedits = context_view.findChildren<QTextEdit*>();
+  for (QTextEdit *textedit : textedits) {
+    if (textedit->toPlainText().contains("La la"_L1) || textedit->toPlainText().contains("Keine"_L1) || textedit->toPlainText().contains("No lyrics"_L1)) return textedit->toPlainText();
+  }
+  return QString();
+
+}
+
+// Regression test: the texts shown with the lyrics, and the units of the sample rate and bit depth, were not translated.
+TEST_F(ContextViewTest, LyricsAndTechnicalDataTextsAreTranslated) {
+
+  LyricsTranslator translator;
+  QCoreApplication::installTranslator(&translator);
+  const QScopeGuard cleanup([&translator]() {
+    QCoreApplication::removeTranslator(&translator);
+    Settings s;
+    s.beginGroup(ContextSettings::kSettingsGroup);
+    s.remove(ContextSettings::kTechnicalData);
+    s.endGroup();
+  });
+  {
+    Settings s;
+    s.beginGroup(ContextSettings::kSettingsGroup);
+    s.setValue(ContextSettings::kTechnicalData, true);
+    s.endGroup();
+  }
+  context_view_.ReloadSettings();
+
+  LyricsFetcher *lyrics_fetcher = context_view_.findChild<LyricsFetcher*>();
+  ASSERT_NE(nullptr, lyrics_fetcher);
+
+  // Each song starts a lyrics search, the searches are numbered from 1.
+  context_view_.SongChanged(SongWithLyricsSearch(u"file:///first.flac"_s));
+  EXPECT_TRUE(HasLabelWithText(context_view_, u"44100 Гц"_s));
+  EXPECT_TRUE(HasLabelWithText(context_view_, u"16 бит"_s));
+  Q_EMIT lyrics_fetcher->LyricsFetched(1, LyricsSearchResult());
+  EXPECT_EQ(u"Keine Liedtexte gefunden.\n"_s, LyricsText(context_view_));
+
+  context_view_.SongChanged(SongWithLyricsSearch(u"file:///second.flac"_s));
+  LyricsSearchResult plain_result;
+  plain_result.provider = u"Provider"_s;
+  plain_result.lyrics = u"La la"_s;
+  Q_EMIT lyrics_fetcher->LyricsFetched(2, plain_result);
+  EXPECT_EQ(u"La la\n\n(Liedtext von Provider)\n"_s, LyricsText(context_view_));
+
+  context_view_.SongChanged(SongWithLyricsSearch(u"file:///third.flac"_s));
+  LyricsSearchResult synced_result;
+  synced_result.provider = u"Provider"_s;
+  synced_result.synced_lyrics = u"[00:01.00]La la"_s;
+  Q_EMIT lyrics_fetcher->LyricsFetched(3, synced_result);
+  EXPECT_EQ(u"La la\n\n(Liedtext von Provider)"_s, LyricsText(context_view_));
 
 }
 

@@ -84,6 +84,7 @@ class ContextView : public QWidget {
 
  private:
   void AddActions();
+  static QString LyricsProviderText(const QString &provider);
   static QString DataLabelText(const int value, const QString &suffix);
   static void SetDataLabel(QLabel *title_label, QLabel *label, const QString &text);
   void NoSong();
