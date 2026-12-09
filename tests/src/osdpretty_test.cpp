@@ -36,6 +36,7 @@
 #include <QLabel>
 #include <QFont>
 #include <QSize>
+#include <QPixmap>
 #include <QPoint>
 #include <QTest>
 #include <QUrl>
@@ -365,9 +366,10 @@ void SetOffscreenConfiguration(const QJsonObject &configuration) {
 
 }
 
-QJsonObject OffscreenScreen(const QString &name, const int x) {
+// The offscreen windows don't use the device pixel ratio of the screen, the scale factor is applied by Qt from the logical DPI of the screen instead.
+QJsonObject OffscreenScreen(const QString &name, const int x, const int scale_factor = 1) {
 
-  return QJsonObject { { u"name"_s, name }, { u"x"_s, x }, { u"y"_s, 0 }, { u"width"_s, 800 }, { u"height"_s, 800 }, { u"logicalDpi"_s, 96 }, { u"logicalBaseDpi"_s, 96 }, { u"dpr"_s, 1.0 } };
+  return QJsonObject { { u"name"_s, name }, { u"x"_s, x }, { u"y"_s, 0 }, { u"width"_s, 800 }, { u"height"_s, 800 }, { u"logicalDpi"_s, 96 * scale_factor }, { u"logicalBaseDpi"_s, 96 }, { u"dpr"_s, 1.0 } };
 
 }
 
@@ -418,6 +420,57 @@ TEST(OSDPrettyScreenTest, ShownOnConfiguredScreenWhenAddedBack) {
   SetOffscreenConfiguration(two_screens);
   ASSERT_EQ(2, QGuiApplication::screens().count());
   EXPECT_GE(osd.geometry().left(), 800);
+
+}
+
+// Regression test: the image was scaled for the device pixel ratio of the screen the hidden OSD was on before it was moved to the screen it is shown on, and it was not scaled again.
+TEST(OSDPrettyScreenTest, ImageScaledForScreenOfOSD) {
+
+  if (QGuiApplication::platformName() != "offscreen"_L1) GTEST_SKIP() << "Needs the offscreen platform to add screens.";
+
+  const QJsonObject original_configuration = OffscreenConfiguration();
+  const QScopeGuard restore_configuration([original_configuration]() {
+    SetOffscreenConfiguration(original_configuration);
+    Settings s;
+    s.beginGroup(OSDPrettySettings::kSettingsGroup);
+    s.remove(OSDPrettySettings::kPopupScreen);
+    s.remove(OSDPrettySettings::kPopupPos);
+    s.remove(OSDPrettySettings::kFading);
+    s.endGroup();
+  });
+
+  QJsonObject two_screens = original_configuration;
+  two_screens[u"screens"_s] = QJsonArray { OffscreenScreen(u"First"_s, 0), OffscreenScreen(u"Second"_s, 800, 2) };
+  SetOffscreenConfiguration(two_screens);
+  ASSERT_EQ(2, QGuiApplication::screens().count());
+
+  {
+    Settings s;
+    s.beginGroup(OSDPrettySettings::kSettingsGroup);
+    s.setValue(OSDPrettySettings::kPopupScreen, u"Second"_s);
+    s.setValue(OSDPrettySettings::kPopupPos, QPoint(0, 0));
+    s.setValue(OSDPrettySettings::kFading, false);
+    s.endGroup();
+  }
+
+  QImage image(400, 400, QImage::Format_RGB32);
+  image.fill(Qt::red);
+
+  OSDPretty osd(OSDPretty::Mode::Popup);
+  osd.set_popup_duration(60000);
+  osd.ShowMessage(u"Summary"_s, u"Message"_s, image);
+  ASSERT_TRUE(osd.isVisible());
+  // The platform moves the window to the screen with a window system event, after it was shown.
+  ASSERT_TRUE(QTest::qWaitFor([&osd]() { return osd.screen()->name() == "Second"_L1; }));
+  const qreal device_pixel_ratio = osd.devicePixelRatioF();
+  ASSERT_DOUBLE_EQ(QGuiApplication::screens().constFirst()->devicePixelRatio() * 2, device_pixel_ratio);
+
+  QLabel *icon = osd.findChild<QLabel*>(u"icon"_s);
+  ASSERT_NE(nullptr, icon);
+  const QPixmap pixmap = icon->pixmap();
+  EXPECT_DOUBLE_EQ(device_pixel_ratio, pixmap.devicePixelRatio());
+  const int pixmap_size = qRound(100 * device_pixel_ratio);
+  EXPECT_EQ(QSize(pixmap_size, pixmap_size), pixmap.size());
 
 }
 

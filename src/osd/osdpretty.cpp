@@ -665,20 +665,49 @@ void OSDPretty::paintEvent(QPaintEvent *e) {
 
 void OSDPretty::SetMessage(const QString &summary, const QString &message, const QImage &image) {
 
-  if (!image.isNull()) {
-    QImage scaled_image = image.scaled(static_cast<int>(kMaxIconSize * devicePixelRatioF()), static_cast<int>(kMaxIconSize * devicePixelRatioF()), Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    scaled_image.setDevicePixelRatio(devicePixelRatioF());
-    ui_->icon->setPixmap(QPixmap::fromImage(scaled_image));
-    ui_->icon->show();
-  }
-  else {
-    ui_->icon->hide();
-  }
+  image_ = image;
+  UpdateIcon();
 
   ui_->summary->setText(summary);
   ui_->message->setText(message);
 
   if (isVisible()) Reposition();
+
+}
+
+void OSDPretty::UpdateIcon() {
+
+  if (image_.isNull()) {
+    ui_->icon->clear();
+    ui_->icon->hide();
+    return;
+  }
+
+  const qreal device_pixel_ratio = devicePixelRatioF();
+  QImage scaled_image = image_.scaled(static_cast<int>(kMaxIconSize * device_pixel_ratio), static_cast<int>(kMaxIconSize * device_pixel_ratio), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+  scaled_image.setDevicePixelRatio(device_pixel_ratio);
+  ui_->icon->setPixmap(QPixmap::fromImage(scaled_image));
+  ui_->icon->show();
+
+}
+
+bool OSDPretty::event(QEvent *e) {
+
+  // The image is scaled again when the OSD is moved to a screen with another device pixel ratio, the hidden OSD is only moved to the screen it is shown on after the message was set.
+  switch (e->type()) {
+    case QEvent::ScreenChangeInternal:
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    case QEvent::DevicePixelRatioChange:
+#endif
+      if (!image_.isNull() && !qFuzzyCompare(ui_->icon->pixmap().devicePixelRatio(), devicePixelRatioF())) {
+        UpdateIcon();
+      }
+      break;
+    default:
+      break;
+  }
+
+  return QWidget::event(e);
 
 }
 

@@ -112,6 +112,7 @@ class OSDPretty : public QWidget {
   void ReloadSettings();
 
  protected:
+  bool event(QEvent *e) override;
   void paintEvent(QPaintEvent *e) override;
   void enterEvent(QEnterEvent *e) override;
   void leaveEvent(QEvent *e) override;
@@ -124,6 +125,7 @@ class OSDPretty : public QWidget {
   bool IsTransparencyAvailable() const;
   void Reposition();
   void UpdateMaximumSize();
+  void UpdateIcon();
   void SetOpacity(const qreal opacity);
 #ifdef HAVE_LAYERSHELLQT
   void InitLayerShell();
@@ -171,6 +173,9 @@ class OSDPretty : public QWidget {
 
   // The background pattern
   QPixmap background_;
+
+  // The image of the message, which is scaled for the device pixel ratio of the screen the OSD is shown on.
+  QImage image_;
 
   // For dragging the OSD
   QPoint original_window_pos_;
