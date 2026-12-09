@@ -23,6 +23,8 @@
 #include <QApplication>
 #include <QTranslator>
 #include <QInputDialog>
+#include <QMessageBox>
+#include <QAbstractButton>
 #include <QComboBox>
 #include <QCheckBox>
 #include <QLabel>
@@ -109,6 +111,9 @@ class EqualizerTest : public ::testing::Test {
   }
 
   static QStringList PresetNames(Equalizer *equalizer) { return equalizer->presets_.keys(); }
+
+  // Saves the current preset, the dialogs are handled by the test.
+  static void SavePreset(Equalizer *equalizer) { equalizer->SavePreset(); }
 
   static void AddPresetAndSave(Equalizer *equalizer, const QString &name) {
     equalizer->AddPreset(name, Equalizer::Params());
@@ -248,6 +253,68 @@ TEST_F(EqualizerTest, BandsAreShownWithFrequencyAndDecibels) {
   EXPECT_EQ(u"-12 dB"_s, gain->text());
   slider->set_value(3);
   EXPECT_EQ(u"0.36 dB"_s, gain->text());
+
+}
+
+// Regression test: saving a changed preset under the name of another preset replaced the other preset without asking.
+TEST_F(EqualizerTest, SavingOverAnotherPresetAsksFirst) {
+
+  Equalizer equalizer;
+  SelectPreset(&equalizer, u"Rock"_s);
+  SetFirstGain(&equalizer, 77);
+  const Equalizer::Params pop_params = PresetParams(&equalizer, u"Pop"_s);
+  ASSERT_NE(77, pop_params.gain[0]);
+
+  // The name of another preset is entered, not replacing it asks for the name again, which is then cancelled.
+  QStringList dialogs;
+  QTimer timer;
+  QObject::connect(&timer, &QTimer::timeout, &timer, [&dialogs]() {
+    QWidget *widget = QApplication::activeModalWidget();
+    if (QInputDialog *input_dialog = qobject_cast<QInputDialog*>(widget)) {
+      dialogs << u"name: "_s + input_dialog->textValue();
+      if (dialogs.count() == 1) {
+        input_dialog->setTextValue(u"Pop"_s);
+        input_dialog->accept();
+      }
+      else {
+        input_dialog->reject();
+      }
+    }
+    else if (QMessageBox *message_box = qobject_cast<QMessageBox*>(widget)) {
+      dialogs << u"replace"_s;
+      message_box->button(QMessageBox::No)->click();
+    }
+  });
+  timer.start(10);
+  SavePreset(&equalizer);
+  timer.stop();
+
+  EXPECT_EQ(QStringList() << u"name: Rock"_s << u"replace"_s << u"name: Pop"_s, dialogs);
+  EXPECT_EQ(pop_params, PresetParams(&equalizer, u"Pop"_s));
+  EXPECT_EQ(u"Rock"_s, PresetComboBox(&equalizer)->currentText());
+
+  // Replacing it saves the preset.
+  dialogs.clear();
+  QObject::disconnect(&timer, nullptr, nullptr, nullptr);
+  QObject::connect(&timer, &QTimer::timeout, &timer, [&dialogs]() {
+    QWidget *widget = QApplication::activeModalWidget();
+    if (QInputDialog *input_dialog = qobject_cast<QInputDialog*>(widget)) {
+      dialogs << u"name: "_s + input_dialog->textValue();
+      input_dialog->setTextValue(u"Pop"_s);
+      input_dialog->accept();
+    }
+    else if (QMessageBox *message_box = qobject_cast<QMessageBox*>(widget)) {
+      dialogs << u"replace"_s;
+      message_box->button(QMessageBox::Yes)->click();
+    }
+  });
+  timer.start(10);
+  SavePreset(&equalizer);
+  timer.stop();
+
+  EXPECT_EQ(QStringList() << u"name: Rock"_s << u"replace"_s, dialogs);
+  EXPECT_EQ(77, PresetParams(&equalizer, u"Pop"_s).gain[0]);
+  EXPECT_EQ(u"Pop"_s, PresetComboBox(&equalizer)->currentText());
 
 }
 

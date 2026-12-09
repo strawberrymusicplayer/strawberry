@@ -247,15 +247,23 @@ void Equalizer::SavePreset() {
 
 QString Equalizer::SaveCurrentPreset() {
 
-  QString name = QInputDialog::getText(this, tr("Save preset"), tr("Name"), QLineEdit::Normal, tr(qUtf8Printable(last_preset_)));
-  if (name.isEmpty()) {
-    return QString();
-  }
+  QString name_suggested = tr(qUtf8Printable(last_preset_));
+  QString name;
+  while (true) {
+    const QString name_entered = QInputDialog::getText(this, tr("Save preset"), tr("Name"), QLineEdit::Normal, name_suggested);
+    if (name_entered.isEmpty()) {
+      return QString();
+    }
 
-  // The built-in presets are stored under their untranslated name and shown with the translated name, so a name which is shown for a preset saves that preset.
-  const int index = ui_->preset->findText(name);
-  if (index != -1) {
-    name = ui_->preset->itemData(index).toString();
+    // The built-in presets are stored under their untranslated name and shown with the translated name, so a name which is shown for a preset saves that preset.
+    const int index = ui_->preset->findText(name_entered);
+    name = index == -1 ? name_entered : ui_->preset->itemData(index).toString();
+
+    // Saving over another preset than the one which was changed asks first, if not, the name is asked for again.
+    if (name == last_preset_ || !presets_.contains(name)) break;
+    const QMessageBox::StandardButton button = QMessageBox::question(this, tr("Save preset"), tr("A preset named \"%1\" already exists. Do you want to replace it?").arg(name_entered), QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (button == QMessageBox::Yes) break;
+    name_suggested = name_entered;
   }
 
   AddPreset(name, current_params());
