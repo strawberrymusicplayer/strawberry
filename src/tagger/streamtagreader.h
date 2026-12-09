@@ -27,6 +27,7 @@
 #include <QByteArray>
 #include <QString>
 #include <QUrl>
+#include <QThread>
 
 #include "includes/scoped_ptr.h"
 #include "core/networkaccessmanager.h"
@@ -49,6 +50,7 @@ class StreamTagReader : public TagLib::IOStream {
                            const quint64 length,
                            const QString &token_type,
                            const QString &access_token);
+  ~StreamTagReader() override;
 
   virtual TagLib::FileName name() const override;
   virtual TagLib::ByteVector readBlock(const TagLibLengthType length) override;
@@ -84,7 +86,9 @@ class StreamTagReader : public TagLib::IOStream {
   const QString token_type_;
   const QString access_token_;
 
-  ScopedPtr<NetworkAccessManager> network_;
+  // The requests are made in their own thread, so the events of the tagger thread are not processed while waiting for a reply, which would make the tagger client re-entrant.
+  ScopedPtr<QThread> network_thread_;
+  NetworkAccessManager *network_;
 
   TagLibLengthType cursor_;
   google::sparsetable<char> cache_;

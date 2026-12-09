@@ -31,6 +31,9 @@
 #include <QTcpSocket>
 #include <QRegularExpression>
 #include <QRegularExpressionMatch>
+#include <QThread>
+#include <QMetaObject>
+#include <QCoreApplication>
 
 #include <taglib/tbytevector.h>
 #include <taglib/tiostream.h>
@@ -104,10 +107,43 @@ QByteArray ToQByteArray(const TagLib::ByteVector &bytes) {
   return QByteArray(bytes.data(), static_cast<qsizetype>(bytes.size()));
 }
 
+// Runs the server in its own thread, since the thread reading the stream is blocked while waiting for a reply.
+class FakeRangeHttpServerThread {
+ public:
+  explicit FakeRangeHttpServerThread(const QByteArray &file_data, const bool supports_ranges) : server_(new FakeRangeHttpServer(file_data, supports_ranges)) {
+
+    server_->moveToThread(&thread_);
+    thread_.start();
+
+  }
+
+  ~FakeRangeHttpServerThread() {
+
+    QMetaObject::invokeMethod(server_, [this]() { delete server_; }, Qt::BlockingQueuedConnection);
+    thread_.quit();
+    thread_.wait();
+
+  }
+
+  bool Listen() {
+
+    bool success = false;
+    QMetaObject::invokeMethod(server_, [this, &success]() { success = server_->Listen(); }, Qt::BlockingQueuedConnection);
+    return success;
+
+  }
+
+  QUrl Url() const { return server_->Url(); }
+
+ private:
+  QThread thread_;
+  FakeRangeHttpServer *server_;
+};
+
 void TestReadBlocks(const bool supports_ranges) {
 
   const QByteArray file_data = TestFileData();
-  FakeRangeHttpServer server(file_data, supports_ranges);
+  FakeRangeHttpServerThread server(file_data, supports_ranges);
   ASSERT_TRUE(server.Listen());
 
   StreamTagReader reader(server.Url(), u"file.mp3"_s, static_cast<quint64>(file_data.size()), QString(), QString());
@@ -142,5 +178,26 @@ TEST(StreamTagReaderTest, ReadsRequestedRanges) {
 TEST(StreamTagReaderTest, ReadsRequestedRangesFromWholeFile) {
 
   TestReadBlocks(false);
+
+}
+
+// Regression test: the events of the reading thread were processed while waiting for a reply, so the tagger client could exit in the middle of reading a stream.
+TEST(StreamTagReaderTest, EventsOfReadingThreadAreNotProcessedWhileReading) {
+
+  const QByteArray file_data = TestFileData();
+  FakeRangeHttpServerThread server(file_data, true);
+  ASSERT_TRUE(server.Listen());
+
+  StreamTagReader reader(server.Url(), u"file.mp3"_s, static_cast<quint64>(file_data.size()), QString(), QString());
+
+  QObject context;
+  bool event_processed = false;
+  QMetaObject::invokeMethod(&context, [&event_processed]() { event_processed = true; }, Qt::QueuedConnection);
+
+  EXPECT_EQ(file_data.left(1024), ToQByteArray(reader.readBlock(1024)));
+  EXPECT_FALSE(event_processed);
+
+  QCoreApplication::processEvents();
+  EXPECT_TRUE(event_processed);
 
 }

@@ -23,7 +23,10 @@
 #include <QByteArray>
 #include <QString>
 #include <QUrl>
+#include <QVariant>
 #include <QEventLoop>
+#include <QThread>
+#include <QMetaObject>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QSslError>
@@ -32,6 +35,8 @@
 #include "core/networkaccessmanager.h"
 
 #include "streamtagreader.h"
+
+using namespace Qt::Literals::StringLiterals;
 
 namespace {
 constexpr TagLibLengthType kTagLibPrefixCacheBytes = 64UL * 1024UL;
@@ -49,12 +54,24 @@ StreamTagReader::StreamTagReader(const QUrl &url,
       length_(static_cast<TagLibLengthType>(length)),
       token_type_(token_type),
       access_token_(access_token),
+      network_thread_(new QThread),
       network_(new NetworkAccessManager),
       cursor_(0),
       cache_(length),
       num_requests_(0) {
 
-  network_->setAutoDeleteReplies(true);
+  network_thread_->setObjectName(u"StreamTagReader"_s);
+  network_->moveToThread(&*network_thread_);
+  network_thread_->start();
+
+}
+
+StreamTagReader::~StreamTagReader() {
+
+  // The network access manager is deleted in its own thread, the thread then exits.
+  QObject::connect(network_, &QObject::destroyed, &*network_thread_, &QThread::quit, Qt::DirectConnection);
+  network_->deleteLater();
+  network_thread_->wait();
 
 }
 
@@ -87,19 +104,31 @@ TagLib::ByteVector StreamTagReader::readBlock(const TagLibLengthType length) {
   network_request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
   network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 
-  QNetworkReply *reply = network_->get(network_request);
   ++num_requests_;
 
-  QEventLoop event_loop;
-  QObject::connect(reply, &QNetworkReply::finished, &event_loop, &QEventLoop::quit);
-  event_loop.exec();
+  // The request is made in the network thread, which is blocked on here, the event loop only processes the events of the network thread.
+  QNetworkReply::NetworkError error = QNetworkReply::NoError;
+  QString error_string;
+  int http_status_code = 0;
+  QByteArray data;
+  QMetaObject::invokeMethod(network_, [this, &network_request, &error, &error_string, &http_status_code, &data]() {
+    QNetworkReply *reply = network_->get(network_request);
+    QEventLoop event_loop;
+    QObject::connect(reply, &QNetworkReply::finished, &event_loop, &QEventLoop::quit);
+    event_loop.exec();
+    error = reply->error();
+    error_string = reply->errorString();
+    const QVariant http_status_code_attribute = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
+    http_status_code = http_status_code_attribute.isValid() ? http_status_code_attribute.toInt() : 0;
+    data = reply->readAll();
+    delete reply;
+  }, Qt::BlockingQueuedConnection);
 
-  if (reply->error() != QNetworkReply::NoError) {
-    qLog(Error) << "Unable to get tags from stream for" << url_ << "got error:" << reply->errorString();
+  if (error != QNetworkReply::NoError) {
+    qLog(Error) << "Unable to get tags from stream for" << url_ << "got error:" << error_string;
     return TagLib::ByteVector();
   }
 
-  const int http_status_code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).isValid() ? reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() : 0;
   if (http_status_code >= 400) {
     qLog(Error) << "Unable to get tags from stream for" << url_ << "received HTTP code" << http_status_code;
     return TagLib::ByteVector();
@@ -108,7 +137,6 @@ TagLib::ByteVector StreamTagReader::readBlock(const TagLibLengthType length) {
   // Only the requested range is used, the data is cached by its position, which can't be past the length.
   // A server which doesn't support ranges replies with the whole file, then the requested range is taken from it, otherwise more data than requested is ignored.
   const qsizetype requested_size = static_cast<qsizetype>(end - start + 1);
-  QByteArray data = reply->readAll();
   if (http_status_code == 200) {
     data = data.mid(static_cast<qsizetype>(start), requested_size);
   }
