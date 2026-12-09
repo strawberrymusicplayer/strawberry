@@ -28,7 +28,6 @@
 #include <QObject>
 #include <QString>
 #include <QUrl>
-#include <QDateTime>
 #include <QImage>
 
 #include "includes/shared_ptr.h"

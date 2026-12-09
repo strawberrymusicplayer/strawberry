@@ -829,13 +829,13 @@ void OSDPretty::Reposition() {
   }
 
   const bool transparency_available = IsTransparencyAvailable();
+  if (transparency_available) {
+    clearMask();
+  }
 
 #ifndef Q_OS_WIN32
   // The mask is only needed without a compositing window manager, then it is set as XShape mask.
-  if (transparency_available) {
-    clearMask();
-    return;
-  }
+  if (transparency_available) return;
 #endif
 
   // Create a mask for the actual area of the OSD
@@ -847,10 +847,7 @@ void OSDPretty::Reposition() {
   p.drawRoundedRect(BoxBorder().adjusted(-1, -1, 0, 0), kBorderRadius, kBorderRadius);
   p.end();
 
-  if (transparency_available) {
-    clearMask();
-  }
-  else {
+  if (!transparency_available) {
     setMask(mask);
   }
 

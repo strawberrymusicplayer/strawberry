@@ -23,11 +23,7 @@
 
 #include "config.h"
 
-#include <memory>
-
-#include <QBuffer>
 #include <QByteArray>
-#include <QFile>
 #include <QString>
 
 #include "includes/scoped_nsobject.h"

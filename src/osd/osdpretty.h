@@ -69,8 +69,6 @@ class OSDPretty : public QWidget {
   explicit OSDPretty(const Mode mode, QWidget *parent = nullptr);
   ~OSDPretty() override;
 
-  bool IsTransparencyAvailable() const;
-
   // Wayland compositors don't let windows position themselves, so on Wayland the OSD is shown as a layer shell surface, which not all compositors support.
   static bool IsLayerShellAvailable();
 
@@ -123,6 +121,7 @@ class OSDPretty : public QWidget {
   void mouseReleaseEvent(QMouseEvent *e) override;
 
  private:
+  bool IsTransparencyAvailable() const;
   void Reposition();
   void UpdateMaximumSize();
   void SetOpacity(const qreal opacity);

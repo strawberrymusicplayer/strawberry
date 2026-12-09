@@ -116,7 +116,6 @@ bool OSDBase::IsTypeSupported(const OSDSettings::Type type) const {
       return SupportsTrayPopups();
     case OSDSettings::Type::Pretty:
       return SupportsOSDPretty();
-      break;
     case OSDSettings::Type::Disabled:
       return true;
   }
@@ -319,9 +318,6 @@ void OSDBase::ShowMessage(const QString &summary, const QString &message, const 
         [[fallthrough]];
       case OSDSettings::Type::Pretty:
         pretty_popup_->ShowMessage(summary, message, image);
-        break;
-
-      default:
         break;
     }
   }
