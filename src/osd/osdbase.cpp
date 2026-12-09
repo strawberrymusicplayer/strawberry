@@ -385,8 +385,9 @@ QString OSDBase::ReplaceMessage(const MessageType type, const QString &message, 
           break;
         }
         case MessageType::Message:{
-          html_escaped = true;
-          newline = "<br />"_L1;
+          // The message is plain text when the notification server doesn't support markup.
+          html_escaped = NativeNotificationsSupportMarkup();
+          newline = html_escaped ? "<br />"_L1 : "\n"_L1;
           break;
         }
       }
@@ -461,11 +462,7 @@ QString OSDBase::SongSummary(const Song &song) {
 QString OSDBase::EscapeMessage(const QString &message) const {
 
   const OSDSettings::Type shown_type = ShownType();
-#if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
-  const bool html = shown_type == OSDSettings::Type::Pretty || shown_type == OSDSettings::Type::Native;
-#else
-  const bool html = shown_type == OSDSettings::Type::Pretty;
-#endif
+  const bool html = shown_type == OSDSettings::Type::Pretty || (shown_type == OSDSettings::Type::Native && NativeNotificationsSupportMarkup());
 
   return html ? message.toHtmlEscaped() : message;
 
@@ -474,6 +471,8 @@ QString OSDBase::EscapeMessage(const QString &message) const {
 void OSDBase::SetPrettyOSDToggleMode(const bool toggle) {
   pretty_popup_->set_toggle_mode(toggle);
 }
+
+bool OSDBase::NativeNotificationsSupportMarkup() const { return false; }
 
 bool OSDBase::SupportsNativeNotifications() const {
 

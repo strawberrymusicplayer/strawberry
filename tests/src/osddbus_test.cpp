@@ -41,6 +41,7 @@
 #include <QTest>
 
 #include "includes/shared_ptr.h"
+#include "core/song.h"
 #include "core/settings.h"
 #include "constants/notificationssettings.h"
 #include "osd/osddbus.h"
@@ -64,6 +65,8 @@ class FakeNotifications : public QDBusVirtualObject {
   QStringList bodies;
   QList<uint> replaces_ids;
   uint last_id = 0;
+  QStringList capabilities = QStringList() << u"body"_s << u"body-markup"_s;
+  int capabilities_requests = 0;
 
   QString introspect(const QString &path) const override {
 
@@ -76,6 +79,10 @@ class FakeNotifications : public QDBusVirtualObject {
 
     if (message.member() == "GetServerInformation"_L1) {
       connection.send(message.createReply(QVariantList() << u"Fake"_s << u"Strawberry"_s << u"1.0"_s << u"1.2"_s));
+    }
+    else if (message.member() == "GetCapabilities"_L1) {
+      ++capabilities_requests;
+      connection.send(message.createReply(QVariant(capabilities)));
     }
     else if (message.member() == "Notify"_L1) {
       const uint replaces_id = message.arguments().value(1).toUInt();
@@ -286,6 +293,78 @@ TEST_F(OSDDBusTest, NotificationsWhileSendingReplaceNotification) {
   // The first notification is sent, and the last one replaces it when its ID is received.
   EXPECT_EQ(QStringList() << u"Volume 1%"_s << u"Volume 10%"_s, fake_notifications.bodies);
   EXPECT_EQ(QList<uint>() << 0 << 1, fake_notifications.replaces_ids);
+
+  session_bus.unregisterService(QLatin1String(kNotificationsService));
+  session_bus.unregisterObject(QLatin1String(kNotificationsPath));
+
+}
+
+Song MarkupSong() {
+
+  Song song;
+  song.Init(u"<i>Title</i>"_s, u"Artist"_s, u"Album & Co"_s, 123);
+  return song;
+
+}
+
+// Regression test: the message was always escaped as markup, so a notification server without markup showed the escaped text and the line breaks as tags.
+TEST_F(OSDDBusTest, MessageIsPlainTextWithoutBodyMarkup) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  QDBusConnection session_bus = QDBusConnection::sessionBus();
+  ASSERT_TRUE(session_bus.isConnected());
+
+  FakeNotifications fake_notifications;
+  fake_notifications.capabilities = QStringList() << u"body"_s;
+  ASSERT_TRUE(session_bus.registerVirtualObject(QLatin1String(kNotificationsPath), &fake_notifications));
+  ASSERT_TRUE(session_bus.registerService(QLatin1String(kNotificationsService)));
+
+  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  osd.ReloadSettings();
+  ASSERT_TRUE(QTest::qWaitFor([&osd]() { return !osd.NativeNotificationsSupportMarkup(); }));
+
+  osd.ShowPreview(OSDSettings::Type::Native, u"%artist%"_s, u"%album%%newline%%title%"_s, MarkupSong());
+  ASSERT_TRUE(QTest::qWaitFor([&fake_notifications]() { return !fake_notifications.bodies.isEmpty(); }));
+  EXPECT_EQ(u"Album & Co\n<i>Title</i>"_s, fake_notifications.bodies.constLast());
+
+  osd.VolumeChanged(50);
+  ASSERT_TRUE(QTest::qWaitFor([&fake_notifications]() { return fake_notifications.bodies.count() == 2; }));
+  EXPECT_EQ(u"Volume 50%"_s, fake_notifications.bodies.constLast());
+
+  session_bus.unregisterService(QLatin1String(kNotificationsService));
+  session_bus.unregisterObject(QLatin1String(kNotificationsPath));
+
+}
+
+// A notification server with markup gets the escaped message.
+TEST_F(OSDDBusTest, MessageIsEscapedWithBodyMarkup) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  QDBusConnection session_bus = QDBusConnection::sessionBus();
+  ASSERT_TRUE(session_bus.isConnected());
+
+  FakeNotifications fake_notifications;
+  ASSERT_TRUE(session_bus.registerVirtualObject(QLatin1String(kNotificationsPath), &fake_notifications));
+  ASSERT_TRUE(session_bus.registerService(QLatin1String(kNotificationsService)));
+
+  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  osd.ReloadSettings();
+  ASSERT_TRUE(QTest::qWaitFor([&fake_notifications]() { return fake_notifications.capabilities_requests > 0; }));
+  // The reply is received by the OSD after the fake notification server sent it.
+  QTest::qWait(100);
+  EXPECT_TRUE(osd.NativeNotificationsSupportMarkup());
+
+  osd.ShowPreview(OSDSettings::Type::Native, u"%artist%"_s, u"%album%%newline%%title%"_s, MarkupSong());
+  ASSERT_TRUE(QTest::qWaitFor([&fake_notifications]() { return !fake_notifications.bodies.isEmpty(); }));
+  EXPECT_EQ(u"Album &amp; Co<br />&lt;i&gt;Title&lt;/i&gt;"_s, fake_notifications.bodies.constLast());
 
   session_bus.unregisterService(QLatin1String(kNotificationsService));
   session_bus.unregisterObject(QLatin1String(kNotificationsPath));

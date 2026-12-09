@@ -53,6 +53,7 @@ class OSDBase : public QObject {
   virtual bool SupportsNativeNotifications() const;
   virtual bool SupportsTrayPopups() const;
   static bool SupportsOSDPretty();
+  virtual bool NativeNotificationsSupportMarkup() const;
 
  public Q_SLOTS:
   void ReloadSettings();

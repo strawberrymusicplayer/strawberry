@@ -54,6 +54,7 @@ class OSDDBus : public OSDBase {
 
   bool SupportsNativeNotifications() const override;
   bool SupportsTrayPopups() const override;
+  bool NativeNotificationsSupportMarkup() const override;
 
  private:
   void Init();
@@ -71,6 +72,7 @@ class OSDDBus : public OSDBase {
 
  private Q_SLOTS:
   void GetServerInformationFinished(QDBusPendingCallWatcher *watcher);
+  void GetCapabilitiesFinished(QDBusPendingCallWatcher *watcher);
   void CallFinished(QDBusPendingCallWatcher *watcher);
   void ServiceRegistered();
 
@@ -78,6 +80,7 @@ class OSDDBus : public OSDBase {
   ScopedPtr<OrgFreedesktopNotificationsInterface> interface_;
   QDBusServiceWatcher *service_watcher_;
   bool server_available_;
+  bool body_markup_;
   QVersionNumber version_;
   uint notification_id_;
   QDateTime last_notification_time_;

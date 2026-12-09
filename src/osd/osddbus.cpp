@@ -99,6 +99,7 @@ OSDDBus::OSDDBus(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent)
     : OSDBase(tray_icon, parent),
       service_watcher_(nullptr),
       server_available_(true),
+      body_markup_(true),
       version_(1, 1),
       notification_id_(0),
       notification_pending_(false) {
@@ -130,7 +131,29 @@ void OSDDBus::RequestServerInformation() {
   QDBusPendingCallWatcher *watcher = new QDBusPendingCallWatcher(interface_->GetServerInformation(), this);
   QObject::connect(watcher, &QDBusPendingCallWatcher::finished, this, &OSDDBus::GetServerInformationFinished);
 
+  QDBusPendingCallWatcher *capabilities_watcher = new QDBusPendingCallWatcher(interface_->GetCapabilities(), this);
+  QObject::connect(capabilities_watcher, &QDBusPendingCallWatcher::finished, this, &OSDDBus::GetCapabilitiesFinished);
+
 }
+
+void OSDDBus::GetCapabilitiesFinished(QDBusPendingCallWatcher *watcher) {
+
+  watcher->deleteLater();
+
+  const QDBusPendingReply<QStringList> reply = *watcher;
+  if (reply.isError()) {
+    qLog(Error) << "Could not retrieve notification server capabilities." << reply.error();
+    return;
+  }
+
+  body_markup_ = reply.value().contains(u"body-markup"_s);
+  if (!body_markup_) {
+    qLog(Debug) << "The notification server doesn't support markup, the message is sent as plain text.";
+  }
+
+}
+
+bool OSDDBus::NativeNotificationsSupportMarkup() const { return body_markup_; }
 
 bool OSDDBus::IsServerUnavailableError(const QDBusError &error) {
 

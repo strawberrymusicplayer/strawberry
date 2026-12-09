@@ -627,10 +627,12 @@ TEST(OSDBaseTest, PausedStoppedAndVolumeEscapedForPrettyOSD) {
 
 #if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
 
-// Records the native notification instead of showing it.
+// Records the native notification instead of showing it, like a D-Bus notification server which supports markup.
 class NativeOSD : public OSDBase {
  public:
   NativeOSD() : OSDBase(SharedPtr<SystemTrayIcon>()) {}
+
+  bool NativeNotificationsSupportMarkup() const override { return true; }
 
   QString summary_;
   QString message_;
