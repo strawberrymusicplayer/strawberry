@@ -66,8 +66,12 @@ constexpr char kEnableStereoBalancer[] = "enable_stereo_balancer";
 constexpr char kStereoBalance[] = "stereo_balance";
 constexpr char kCustom[] = "custom";
 constexpr char kCurrentParams[] = "current_params";
-const char *kGainText[] = { "60", "170", "310", "600", "1k", "3k", "6k", "12k", "14k", "16k" };
 constexpr int kSaveDelayMs = 500;
+
+QString BandLabel(const int frequency) {
+  return frequency < 1000 ? QString::number(frequency) : u"%1k"_s.arg(frequency / 1000);
+}
+
 }  // namespace
 
 Equalizer::Equalizer(QWidget *parent)
@@ -97,7 +101,7 @@ Equalizer::Equalizer(QWidget *parent)
   line->setFrameShadow(QFrame::Sunken);
   ui_->slider_container->layout()->addWidget(line);
 
-  for (int i = 0; i < kBands; ++i) gain_[i] = AddSlider(QString::fromLatin1(kGainText[i]));
+  for (int i = 0; i < kBands; ++i) gain_[i] = AddSlider(BandLabel(EqualizerConstants::kBandFrequencies[i]));
 
   // Must be done before the signals are connected
   ReloadSettings();

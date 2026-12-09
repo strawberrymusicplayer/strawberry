@@ -32,6 +32,8 @@
 #include <QDataStream>
 #include <QString>
 
+#include "constants/equalizerconstants.h"
+
 class QWidget;
 class QTimer;
 
@@ -45,7 +47,7 @@ class Equalizer : public QDialog {
   explicit Equalizer(QWidget *parent = nullptr);
   ~Equalizer() override;
 
-  static constexpr int kBands = 10;
+  static constexpr int kBands = EqualizerConstants::kBandCount;
 
   struct Params {
     Params();

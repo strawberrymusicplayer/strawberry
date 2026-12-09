@@ -26,6 +26,7 @@
 #include <QLabel>
 #include <QFontMetrics>
 
+#include "constants/equalizerconstants.h"
 #include "widgets/stickyslider.h"
 #include "equalizerslider.h"
 #include "ui_equalizerslider.h"
@@ -53,10 +54,7 @@ EqualizerSlider::~EqualizerSlider() {
 
 void EqualizerSlider::OnValueChanged(const int value) {
 
-  // Converting % to dB as per GstEnginePipeline::UpdateEqualizer():
-  float gain = (static_cast<int>(value) < 0) ? static_cast<float>(value) * static_cast<float>(0.24) : static_cast<float>(value) * static_cast<float>(0.12);
-
-  ui_->gain->setText(tr("%1 dB").arg(gain));  // Gain [dB]
+  ui_->gain->setText(tr("%1 dB").arg(EqualizerConstants::GainToDecibels(value)));  // Gain [dB]
   Q_EMIT ValueChanged(value);
 
 }

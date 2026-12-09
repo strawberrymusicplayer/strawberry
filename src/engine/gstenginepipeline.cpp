@@ -68,6 +68,7 @@
 #include <QVersionNumber>
 
 #include "constants/timeconstants.h"
+#include "constants/equalizerconstants.h"
 #include "constants/backendsettings.h"
 #include "utilities/useragent.h"
 #include "core/logging.h"
@@ -105,8 +106,7 @@ constexpr int kGstStateTimeoutNanosecs = 10000000;
 constexpr std::chrono::milliseconds kFaderFudgeMsec = 2000ms;
 constexpr std::chrono::milliseconds kFaderTimeoutMsec = 3000ms;
 
-constexpr int kEqBandCount = 10;
-constexpr int kEqBandFrequencies[] = { 60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000 };
+constexpr int kEqBandCount = EqualizerConstants::kBandCount;
 
 // When within this many seconds of track end during gapless playback, ignore buffering messages
 constexpr int kIgnoreBufferingNearEndSeconds = 5;
@@ -866,7 +866,7 @@ bool GstEnginePipeline::InitAudioBin(QString &error) {
     for (int i = 0; i < kEqBandCount; ++i) {
       GstObject *band = GST_OBJECT(gst_child_proxy_get_child_by_index(GST_CHILD_PROXY(equalizer_), static_cast<guint>(i)));
       if (band) {
-        const float frequency = static_cast<float>(kEqBandFrequencies[i]);
+        const float frequency = static_cast<float>(EqualizerConstants::kBandFrequencies[i]);
         const float bandwidth = frequency - static_cast<float>(last_band_frequency);
         last_band_frequency = static_cast<int>(frequency);
         gst_util_set_object_arg(G_OBJECT(band), "type", "peak");
@@ -3315,17 +3315,11 @@ void GstEnginePipeline::UpdateEqualizer() {
 
   // Update band gains
   for (int i = 0; i < kEqBandCount; ++i) {
-    float gain = eq_enabled_ ? static_cast<float>(eq_band_gains_.value(i)) : static_cast<float>(0.0);
-    if (gain < 0) {
-      gain *= 0.24F;
-    }
-    else {
-      gain *= 0.12F;
-    }
+    const double gain = eq_enabled_ ? EqualizerConstants::GainToDecibels(eq_band_gains_.value(i)) : 0.0;
 
     GstObject *band = GST_OBJECT(gst_child_proxy_get_child_by_index(GST_CHILD_PROXY(equalizer_), static_cast<guint>(i)));
     if (!band) continue;
-    g_object_set(G_OBJECT(band), "gain", static_cast<double>(gain), nullptr);
+    g_object_set(G_OBJECT(band), "gain", gain, nullptr);
     g_object_unref(G_OBJECT(band));
   }
 
@@ -3333,7 +3327,7 @@ void GstEnginePipeline::UpdateEqualizer() {
   // The preamp is in dB like the bands, from -24 dB to +12 dB, like the equalizer shows it, and converted to the volume.
   double preamp = 1.0;
   if (eq_enabled_) {
-    const double preamp_db = eq_preamp_ < 0 ? static_cast<double>(eq_preamp_) * 0.24 : static_cast<double>(eq_preamp_) * 0.12;
+    const double preamp_db = EqualizerConstants::GainToDecibels(eq_preamp_);
     preamp = std::pow(10.0, preamp_db / 20.0);
   }
 

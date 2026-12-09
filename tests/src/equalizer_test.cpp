@@ -226,6 +226,31 @@ TEST_F(EqualizerTest, PresetOrderIsKeptAfterSaving) {
 
 }
 
+// The bands are shown with the frequencies the engine uses, and the gain is shown in dB like the engine applies it.
+TEST_F(EqualizerTest, BandsAreShownWithFrequencyAndDecibels) {
+
+  Equalizer equalizer;
+  const QList<EqualizerSlider*> sliders = equalizer.findChildren<EqualizerSlider*>();
+  QStringList bands;
+  for (EqualizerSlider *slider : sliders) {
+    bands << slider->findChild<QLabel*>(u"band"_s)->text();
+  }
+  EXPECT_EQ(QStringList() << u"Pre-amp"_s << u"60"_s << u"170"_s << u"310"_s << u"600"_s << u"1k"_s << u"3k"_s << u"6k"_s << u"12k"_s << u"14k"_s << u"16k"_s, bands);
+
+  EqualizerSlider *slider = sliders.value(1);
+  ASSERT_NE(nullptr, slider);
+  QLabel *gain = slider->findChild<QLabel*>(u"gain"_s);
+  slider->set_value(-100);
+  EXPECT_EQ(u"-24 dB"_s, gain->text());
+  slider->set_value(100);
+  EXPECT_EQ(u"12 dB"_s, gain->text());
+  slider->set_value(-50);
+  EXPECT_EQ(u"-12 dB"_s, gain->text());
+  slider->set_value(3);
+  EXPECT_EQ(u"0.36 dB"_s, gain->text());
+
+}
+
 // Regression test: the preset was saved under the translated name, which is not shown since it has the same text as the built-in preset, so the built-in preset kept the old values.
 TEST_F(EqualizerTest, SavingTranslatedPresetSavesBuiltInPreset) {
 
