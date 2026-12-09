@@ -135,6 +135,12 @@ class OSDPretty : public QWidget {
   QPoint LayerShellPopupPos(const QRect geometry, const QPoint pos) const;
 #endif
   QRect PopupGeometry(QScreen *screen) const;
+  // Keeps the position within the geometry of the screen, the position is relative to the geometry.
+  QPoint KeepOnScreen(const QRect geometry, const QPoint pos) const;
+  // Snaps the position to the horizontal center of the screen when it's near it, the position is relative to the geometry.
+  QPoint SnapToCenter(const QRect geometry, const QPoint pos) const;
+  // Shows the OSD on the screen it's dragged to, and updates the size limits for it, so it fits on it before it's kept within its bounds.
+  void SetDragScreen(QScreen *screen);
   void Load();
 
   QRect BoxBorder() const;

@@ -44,6 +44,8 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QScopeGuard>
+#include <QMouseEvent>
+#include <QRect>
 
 #ifdef HAVE_QPA_QPLATFORMNATIVEINTERFACE
 #  include <qpa/qplatformnativeinterface.h>
@@ -237,6 +239,77 @@ TEST_F(OSDPrettyTest, FontChangeOnlyResizesShownOSD) {
   osd_->set_font(small_font);
   EXPECT_EQ(osd_->sizeHint(), osd_->size());
   EXPECT_LT(osd_->size().height(), large_size.height());
+
+}
+
+// A draggable OSD, like the preview in the settings, which is shown at the top left corner of the screen.
+class OSDPrettyDragTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+
+    Settings s;
+    s.beginGroup(OSDPrettySettings::kSettingsGroup);
+    s.remove(OSDPrettySettings::kPopupScreen);
+    s.setValue(OSDPrettySettings::kPopupPos, QPoint(0, 0));
+    s.setValue(OSDPrettySettings::kFading, false);
+    s.endGroup();
+
+    osd_ = std::make_unique<OSDPretty>(OSDPretty::Mode::Draggable);
+    osd_->SetMessage(u"Summary"_s, u"Message"_s, QImage());
+    osd_->show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(osd_.get()));
+    screen_geometry_ = osd_->screen()->availableGeometry();
+    ASSERT_EQ(screen_geometry_.topLeft(), osd_->pos());
+
+  }
+
+  void TearDown() override {
+
+    osd_.reset();
+    Settings s;
+    s.beginGroup(OSDPrettySettings::kSettingsGroup);
+    s.remove(OSDPrettySettings::kPopupPos);
+    s.remove(OSDPrettySettings::kFading);
+    s.endGroup();
+
+  }
+
+  // Drags the OSD by the mouse from its top left corner, by the distance.
+  void Drag(const QPoint distance) {
+
+    const QPoint start = osd_->pos() + QPoint(1, 1);
+    QMouseEvent press_event(QEvent::MouseButtonPress, QPointF(1, 1), QPointF(start), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(osd_.get(), &press_event);
+    QMouseEvent move_event(QEvent::MouseMove, QPointF(QPoint(1, 1) + distance), QPointF(start + distance), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(osd_.get(), &move_event);
+
+  }
+
+  std::unique_ptr<OSDPretty> osd_;
+  QRect screen_geometry_;
+};
+
+// The OSD can't be dragged off the screen, it stops at the edges.
+TEST_F(OSDPrettyDragTest, KeptOnScreen) {
+
+  Drag(QPoint(10000, 10000));
+  EXPECT_EQ(screen_geometry_.topLeft() + QPoint(screen_geometry_.width() - osd_->width(), screen_geometry_.height() - osd_->height()), osd_->pos());
+
+  Drag(QPoint(-10000, -10000));
+  EXPECT_EQ(screen_geometry_.topLeft(), osd_->pos());
+
+}
+
+// The OSD snaps to the horizontal center of the screen when it's dragged near it.
+TEST_F(OSDPrettyDragTest, SnapsToCenter) {
+
+  const int center_x = (screen_geometry_.width() - osd_->width()) / 2;
+  Drag(QPoint(center_x + 10, 50));
+  EXPECT_EQ(screen_geometry_.topLeft() + QPoint(center_x, 50), osd_->pos());
+
+  // Further from the center, it's not snapped.
+  Drag(QPoint(100, 0));
+  EXPECT_EQ(screen_geometry_.left() + center_x + 100, osd_->pos().x());
 
 }
 

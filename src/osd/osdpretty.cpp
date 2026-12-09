@@ -388,6 +388,34 @@ QRect OSDPretty::PopupGeometry(QScreen *screen) const {
 
 }
 
+QPoint OSDPretty::KeepOnScreen(const QRect geometry, const QPoint pos) const {
+
+  // std::max() keeps the range valid if the OSD is still larger than the screen.
+  return QPoint(std::clamp(pos.x(), 0, std::max(0, geometry.width() - width())), std::clamp(pos.y(), 0, std::max(0, geometry.height() - height())));
+
+}
+
+QPoint OSDPretty::SnapToCenter(const QRect geometry, const QPoint pos) const {
+
+  const int center_x = (geometry.width() - width()) / 2;
+  if (pos.x() > center_x - kSnapProximity && pos.x() < center_x + kSnapProximity) {
+    return QPoint(center_x, pos.y());
+  }
+
+  return pos;
+
+}
+
+void OSDPretty::SetDragScreen(QScreen *screen) {
+
+  popup_screen_ = screen;
+  popup_screen_name_ = screen->name();
+  UpdateMaximumSize();
+  layout()->activate();
+  resize(sizeHint());
+
+}
+
 void OSDPretty::showEvent(QShowEvent *e) {
 
   // The settings are not loaded here, they are loaded with ReloadSettings(), otherwise unsaved changes to the preview in the settings dialog would be lost.
@@ -751,24 +779,19 @@ void OSDPretty::Reposition() {
   // Work out where to place the OSD.  -1 for x or y means "on the right or bottom edge".
   if (popup_screen_) {
 
-    QRect geometry = PopupGeometry(popup_screen_);
+    const QRect geometry = PopupGeometry(popup_screen_);
 
-    int x = popup_pos_.x() < 0 ? geometry.right() + 1 - width() : geometry.left() + popup_pos_.x();
-    int y = popup_pos_.y() < 0 ? geometry.bottom() + 1 - height() : geometry.top() + popup_pos_.y();
-
-    // Keep it on the screen, screens left of or above the primary screen have negative coordinates.
-    // QRect::right() and bottom() are the last pixel inside the screen, so add 1 for the OSD to reach the edge.
-    // std::max() keeps the range valid if the OSD is still larger than the screen.
-    x = std::clamp(x, geometry.left(), std::max(geometry.left(), geometry.right() + 1 - width()));
-    y = std::clamp(y, geometry.top(), std::max(geometry.top(), geometry.bottom() + 1 - height()));
+    // The position is relative to the screen, screens left of or above the primary screen have negative coordinates.
+    const QPoint pos(popup_pos_.x() < 0 ? geometry.width() - width() : popup_pos_.x(), popup_pos_.y() < 0 ? geometry.height() - height() : popup_pos_.y());
+    const QPoint screen_pos = KeepOnScreen(geometry, pos);
 #ifdef HAVE_LAYERSHELLQT
     if (layer_shell_window_) {
-      SetLayerShellPosition(popup_screen_, QPoint(x - geometry.left(), y - geometry.top()), popup_pos_.x() < 0, popup_pos_.y() < 0);
+      SetLayerShellPosition(popup_screen_, screen_pos, popup_pos_.x() < 0, popup_pos_.y() < 0);
     }
     else
 #endif
     {
-      move(x, y);
+      move(geometry.topLeft() + screen_pos);
     }
   }
 
@@ -855,29 +878,16 @@ void OSDPretty::mouseMoveEvent(QMouseEvent *e) {
     QScreen *committed_screen = layer_shell_committed_screen_ ? layer_shell_committed_screen_.data() : screen;
     const QPoint global_pos = PopupGeometry(committed_screen).topLeft() + layer_shell_committed_pos_ + e->position().toPoint();
 
-    // When dragged to another screen, update the size limits for it first, so the OSD fits on it before it is kept within its bounds.
     QScreen *new_screen = QGuiApplication::screenAt(global_pos);
     if (new_screen && new_screen != screen) {
-      popup_screen_ = new_screen;
-      popup_screen_name_ = new_screen->name();
-      UpdateMaximumSize();
-      layout()->activate();
-      resize(sizeHint());
+      SetDragScreen(new_screen);
     }
     else {
       new_screen = screen;
     }
 
     const QRect geometry = PopupGeometry(new_screen);
-    QPoint new_pos = global_pos - drag_start_pos_ - geometry.topLeft();
-    new_pos.setX(std::clamp(new_pos.x(), 0, std::max(0, geometry.width() - width())));
-    new_pos.setY(std::clamp(new_pos.y(), 0, std::max(0, geometry.height() - height())));
-
-    // Snap to center
-    const int snap_x = geometry.width() / 2 - width() / 2;
-    if (new_pos.x() > snap_x - kSnapProximity && new_pos.x() < snap_x + kSnapProximity) {
-      new_pos.setX(snap_x);
-    }
+    const QPoint new_pos = SnapToCenter(geometry, KeepOnScreen(geometry, global_pos - drag_start_pos_ - geometry.topLeft()));
 
     if (new_screen == screen) {
       SetLayerShellPosition(screen, new_pos, false, false);
@@ -901,35 +911,18 @@ void OSDPretty::mouseMoveEvent(QMouseEvent *e) {
 #endif
 
   if (mode_ == Mode::Draggable) {
-    QPoint delta = e->globalPosition().toPoint() - drag_start_pos_;
-    QPoint new_pos = original_window_pos_ + delta;
+    const QPoint delta = e->globalPosition().toPoint() - drag_start_pos_;
 
-    // Keep it to the bounds of the desktop
     QScreen *screen = current_screen(e->globalPosition().toPoint());
     if (!screen) return;
 
-    // When dragged to another screen, update the size limits for it first, so the OSD fits on it before it is kept within its bounds.
     if (screen != popup_screen_) {
-      popup_screen_ = screen;
-      popup_screen_name_ = screen->name();
-      UpdateMaximumSize();
-      layout()->activate();
-      resize(sizeHint());
+      SetDragScreen(screen);
     }
 
-    QRect geometry = screen->availableGeometry();
-
-    // std::max() keeps the range valid if the OSD is still larger than the screen.
-    new_pos.setX(std::clamp(new_pos.x(), geometry.left(), std::max(geometry.left(), geometry.right() + 1 - width())));
-    new_pos.setY(std::clamp(new_pos.y(), geometry.top(), std::max(geometry.top(), geometry.bottom() + 1 - height())));
-
-    // Snap to center
-    int snap_x = geometry.center().x() - width() / 2;
-    if (new_pos.x() > snap_x - kSnapProximity && new_pos.x() < snap_x + kSnapProximity) {
-      new_pos.setX(snap_x);
-    }
-
-    move(new_pos);
+    const QRect geometry = PopupGeometry(screen);
+    const QPoint new_pos = SnapToCenter(geometry, KeepOnScreen(geometry, original_window_pos_ + delta - geometry.topLeft()));
+    move(geometry.topLeft() + new_pos);
   }
 
 }
