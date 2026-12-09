@@ -20,6 +20,10 @@
  *
  */
 
+#include <optional>
+
+#include <QtGlobal>
+#include <QtNumeric>
 #include <QString>
 #include <QMap>
 
@@ -516,14 +520,19 @@ FilterTree *FilterParser::createSearchTermTreeNode(const QString &column, const 
         break;
       }
       case ColumnType::Int64:{
-        qint64 number = 0;
+        // The length is compared in whole seconds.
+        // A value which is not a number or a time is not compared, like for the other number columns, so it's searched for as text.
+        std::optional<qint64> parsed_number;
         if (filter_column == FilterColumn::Length) {
-          // The length is compared in whole seconds.
-          number = ParseTime(value);
+          parsed_number = ParseTime(value);
         }
         else {
-          number = value.toLongLong();
+          bool ok = false;
+          const qint64 number = value.toLongLong(&ok);
+          if (ok) parsed_number = number;
         }
+        if (!parsed_number) break;
+        const qint64 number = *parsed_number;
         switch (filter_operator) {
           case FilterOperator::None:
           case FilterOperator::Eq:
@@ -590,41 +599,45 @@ FilterTree *FilterParser::createSearchTermTreeNode(const QString &column, const 
 
 }
 
-// Try and parse the string as '[[h:]m:]s' (ignoring all spaces),
-// and return the number of seconds if it parses correctly.
-// If not, the original string is returned.
-// The 'h', 'm' and 's' components can have any length (including 0).
+// Parses the string as '[[h:]m:]s', ignoring all spaces, and returns the number of seconds, or nothing if it's not a time or the number of seconds is too large.
+// The 'h', 'm' and 's' components can have any length, including 0.
 // A few examples:
-//  "::"       is parsed to "0"
-//  "1::"      is parsed to "3600"
-//  "3:45"     is parsed to "225"
-//  "1:165"    is parsed to "225"
-//  "225"      is parsed to "225" (srsly! ^.^)
-//  "2:3:4:5"  is parsed to "2:3:4:5"
-//  "25m"      is parsed to "25m"
+//  "::"       is parsed to 0
+//  "1::"      is parsed to 3600
+//  "3:45"     is parsed to 225
+//  "1:165"    is parsed to 225
+//  "225"      is parsed to 225
+//  "2:3:4:5"  is not a time
+//  "25m"      is not a time
 
-qint64 FilterParser::ParseTime(const QString &time_str) {
+std::optional<qint64> FilterParser::ParseTime(const QString &time_str) {
 
   qint64 seconds = 0;
   qint64 accum = 0;
-  qint64 colon_count = 0;
+  int colon_count = 0;
   for (const QChar &c : time_str) {
     if (c.isDigit()) {
-      accum = accum * 10LL + static_cast<qint64>(c.digitValue());
-    }
-    else if (c == u':') {
-      seconds = seconds * 60LL + accum;
-      accum = 0LL;
-      ++colon_count;
-      if (colon_count > 2) {
-        return 0LL;
+      if (qMulOverflow(accum, 10LL, &accum) || qAddOverflow(accum, static_cast<qint64>(c.digitValue()), &accum)) {
+        return std::nullopt;
       }
     }
+    else if (c == u':') {
+      ++colon_count;
+      if (colon_count > 2) {
+        return std::nullopt;
+      }
+      if (qMulOverflow(seconds, 60LL, &seconds) || qAddOverflow(seconds, accum, &seconds)) {
+        return std::nullopt;
+      }
+      accum = 0LL;
+    }
     else if (!c.isSpace()) {
-      return 0LL;
+      return std::nullopt;
     }
   }
-  seconds = seconds * 60LL + accum;
+  if (qMulOverflow(seconds, 60LL, &seconds) || qAddOverflow(seconds, accum, &seconds)) {
+    return std::nullopt;
+  }
 
   return seconds;
 

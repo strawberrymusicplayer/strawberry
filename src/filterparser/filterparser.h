@@ -23,6 +23,9 @@
 #ifndef FILTERPARSER_H
 #define FILTERPARSER_H
 
+#include <optional>
+
+#include <QtGlobal>
 #include <QString>
 
 class FilterTree;
@@ -67,7 +70,7 @@ class FilterParser {
 
   FilterTree *createSearchTermTreeNode(const QString &column, const QString &prefix, const QString &value) const;
 
-  static qint64 ParseTime(const QString &time_str);
+  static std::optional<qint64> ParseTime(const QString &time_str);
   static float ParseRating(const QString &rating_str);
 
   const QString filter_string_;

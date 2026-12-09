@@ -226,6 +226,33 @@ TEST(FilterParserTest, UnknownLength) {
 
 }
 
+// Regression test: a length which is not a time was compared as 0 seconds, so "length:>3m" matched all songs, and "length:<abc" matched the songs with an unknown length.
+TEST(FilterParserTest, InvalidLengthIsNotCompared) {
+
+  const Song song = SongWithLength(225 * kNsecPerSec);
+  EXPECT_FALSE(Accepts(u"length:>3m"_s, song));
+  EXPECT_FALSE(Accepts(u"length:!=abc"_s, song));
+  EXPECT_FALSE(Accepts(u"length:<abc"_s, SongWithLength(-1)));
+  EXPECT_FALSE(Accepts(u"length:1:2:3:4"_s, SongWithLength(0)));
+
+  // It's searched for as text instead, like a value which is not a number for the other number columns.
+  Song song_with_title = SongWithTitle(u"3m Remix"_s);
+  song_with_title.set_length_nanosec(225 * kNsecPerSec);
+  EXPECT_TRUE(Accepts(u"length:3m"_s, song_with_title));
+
+}
+
+// Regression test: a length with too many digits overflowed when it was parsed.
+TEST(FilterParserTest, TooLargeLengthIsNotCompared) {
+
+  const Song song = SongWithLength(225 * kNsecPerSec);
+  EXPECT_FALSE(Accepts(u"length:<99999999999999999999"_s, song));
+  EXPECT_FALSE(Accepts(u"length:<999999999999999999:00"_s, song));
+  EXPECT_TRUE(Accepts(u"length:<9999999999"_s, song));
+  EXPECT_TRUE(Accepts(u"length:<99999999:00:00"_s, song));
+
+}
+
 // Regression test: an OR without a search term after it, like while typing "foo OR -live", matched all songs.
 TEST(FilterParserTest, OrWithoutSearchTermIsIgnored) {
 
