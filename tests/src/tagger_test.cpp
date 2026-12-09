@@ -4430,6 +4430,91 @@ TEST(TaggerGMETest, VGMNonASCIIStrings) {
 
 }
 
+namespace {
+
+QByteArray PackVGM32(const quint32 value) {
+
+  QByteArray bytes(4, '\0');
+  for (int i = 0; i < 4; ++i) bytes[i] = static_cast<char>((value >> (8 * i)) & 0xFF);
+  return bytes;
+
+}
+
+// Writes a VGM file with the GD3 offset and the data after the header, and reads it.
+TaggerResult ReadVGM(const quint32 gd3_offset, const QByteArray &data_after_header, Song *song) {
+
+  QTemporaryDir temp_dir;
+  if (!temp_dir.isValid()) return TaggerResult(TaggerResult::ErrorCode::FileOpenError);
+
+  QByteArray data(0x40, '\0');
+  data.replace(0, 4, "Vgm ");
+  data.replace(GME::VGM::SAMPLE_COUNT, 4, PackVGM32(441000));
+  data.replace(GME::VGM::GD3_TAG_PTR, 4, PackVGM32(gd3_offset));
+  data.append(data_after_header);
+
+  const QString filename = temp_dir.filePath(u"test.vgm"_s);
+  QFile file(filename);
+  if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size()) return TaggerResult(TaggerResult::ErrorCode::FileOpenError);
+  file.close();
+
+  return GME::ReadFile(QFileInfo(filename), song);
+
+}
+
+// Returns a GD3 tag, or other data with the identifier, with the title "Junk" and the other 10 strings empty, right after the header.
+QByteArray VGMGD3Data(const QByteArray &identifier) {
+
+  QByteArray strings;
+  for (const char c : QByteArray("Junk")) {
+    strings.append(c);
+    strings.append('\0');
+  }
+  strings.append(QByteArray(11 * 2, '\0'));
+
+  return identifier + PackVGM32(0x100) + PackVGM32(static_cast<quint32>(strings.size())) + strings;
+
+}
+
+constexpr quint32 kVGMGD3OffsetAfterHeader = 0x40 - GME::VGM::GD3_TAG_PTR;
+
+}  // namespace
+
+// Regression test: a GD3 offset of 0, which means that there is no GD3 tag, was read as a GD3 tag at the offset field, so the file failed to be read.
+TEST(TaggerGMETest, VGMWithoutGD3Tag) {
+
+  Song song;
+  ASSERT_TRUE(ReadVGM(0, QByteArray(), &song).success());
+  EXPECT_TRUE(song.is_valid());
+  EXPECT_GT(song.length_nanosec(), 0);
+  EXPECT_TRUE(song.title().isEmpty());
+
+}
+
+// Regression test: a GD3 offset past the end of the file failed an assert.
+TEST(TaggerGMETest, VGMGD3OffsetPastEndOfFile) {
+
+  Song song;
+  ASSERT_TRUE(ReadVGM(0x1000, QByteArray(), &song).success());
+  EXPECT_TRUE(song.is_valid());
+  EXPECT_TRUE(song.title().isEmpty());
+
+}
+
+// Regression test: the GD3 identifier was not checked, so other data was read as tags.
+TEST(TaggerGMETest, VGMGD3OffsetToOtherData) {
+
+  Song song;
+  ASSERT_TRUE(ReadVGM(kVGMGD3OffsetAfterHeader, VGMGD3Data("Bad "), &song).success());
+  EXPECT_TRUE(song.is_valid());
+  EXPECT_TRUE(song.title().isEmpty());
+
+  // A valid GD3 tag is still read.
+  Song song_with_tag;
+  ASSERT_TRUE(ReadVGM(kVGMGD3OffsetAfterHeader, VGMGD3Data("Gd3 "), &song_with_tag).success());
+  EXPECT_EQ(u"Junk"_s, song_with_tag.title());
+
+}
+
 TEST_F(TaggerTest, TestExitWritesQueuedRequests) {
 
   TemporaryResource r(u":/audio/strawberry.flac"_s);

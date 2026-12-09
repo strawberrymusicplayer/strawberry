@@ -245,22 +245,34 @@ TaggerResult GME::VGM::Read(const QFileInfo &fileinfo, Song *song) {
     return TaggerResult::ErrorCode::FileParseError;
   }
 
-  file.seek(static_cast<qint64>(GD3_TAG_PTR + pt));
-  QByteArray gd3_version = file.read(4);
-  Q_UNUSED(gd3_version)
+  song->set_length_nanosec(static_cast<qint64>(length * kNsecPerMsec));
+  song->set_valid(true);
+  song->set_filetype(Song::FileType::VGM);
 
-  file.seek(file.pos() + 4);
-  QByteArray gd3_length_bytes = file.read(4);
-  quint32 gd3_length = GME::UnpackBytes32(gd3_length_bytes.constData(), static_cast<size_t>(gd3_length_bytes.size()));
+  // The GD3 tag is optional, the offset is relative to the offset field, and 0 means that there is no GD3 tag.
+  if (pt == 0) {
+    return TaggerResult::ErrorCode::Success;
+  }
+
+  // The GD3 tag starts with the "Gd3 " identifier, the version and the length of the data.
+  // A file with an invalid GD3 tag can still be played, so it's read without tags.
+  file.seek(static_cast<qint64>(GD3_TAG_PTR + pt));
+  const QByteArray gd3_header = file.read(12);
+  if (gd3_header.size() != 12 || !gd3_header.startsWith("Gd3 ")) {
+    qLog(Warning) << "VGM file" << fileinfo.filePath() << "has an invalid GD3 tag";
+    return TaggerResult::ErrorCode::Success;
+  }
+  const quint32 gd3_length = GME::UnpackBytes32(gd3_header.constData() + 8, 4);
 
   // Cap to the bytes actually remaining in the file so a crafted length can't trigger a huge allocation.
   QByteArray gd3Data = file.read(std::min(static_cast<qint64>(gd3_length), file.size() - file.pos()));
   QTextStream fileTagStream(gd3Data, QIODevice::ReadOnly);
-  // Stored as 16 bit UTF string, two bytes per letter.
-  fileTagStream.setEncoding(QStringConverter::Utf16);
+  // Stored as little endian UTF-16, without a byte order mark.
+  fileTagStream.setEncoding(QStringConverter::Utf16LE);
   QStringList strings = fileTagStream.readLine(0).split(u'\0');
   if (strings.count() < 10) {
-    return TaggerResult::ErrorCode::FileParseError;
+    qLog(Warning) << "VGM file" << fileinfo.filePath() << "has an invalid GD3 tag";
+    return TaggerResult::ErrorCode::Success;
   }
 
   // VGM standard dictates string tag data exist in specific order.
@@ -270,9 +282,6 @@ TaggerResult GME::VGM::Read(const QFileInfo &fileinfo, Song *song) {
   song->set_album(strings[2]);
   song->set_artist(strings[6]);
   song->set_year(strings[8].left(4).toInt());
-  song->set_length_nanosec(static_cast<qint64>(length * kNsecPerMsec));
-  song->set_valid(true);
-  song->set_filetype(Song::FileType::VGM);
 
   return TaggerResult::ErrorCode::Success;
 
