@@ -4443,7 +4443,8 @@ TEST(TaggerGMETest, SPCAPETagKeepsHeaderValues) {
 
   QTemporaryDir temp_dir;
   ASSERT_TRUE(temp_dir.isValid());
-  const QString filename = temp_dir.filePath(u"test.spc"_s);
+  // A filename with non-ASCII characters, the APE tag is read with the filename encoded for the platform.
+  const QString filename = temp_dir.filePath(u"tëst.spc"_s);
   QFile file(filename);
   ASSERT_TRUE(file.open(QIODevice::WriteOnly));
   ASSERT_EQ(data.size(), file.write(data));

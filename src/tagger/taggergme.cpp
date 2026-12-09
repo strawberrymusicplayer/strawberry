@@ -21,6 +21,7 @@
 #include "taggergme.h"
 
 #include <algorithm>
+#include <string>
 
 #include <taglib/apefile.h>
 
@@ -166,7 +167,15 @@ TaggerResult GME::SPC::Read(const QFileInfo &fileinfo, Song *song) {
   // an APETAG entry at the bottom of the file instead of writing into the xid6 tagging space.
   // This is where a lot of the extra data for a file is stored, such as genre or replaygain data.
   // This data is currently supported by TagLib, so we will simply use that for the remaining values.
-  TagLib::APE::File ape(fileinfo.filePath().toStdString().data());
+  // The filename is encoded like for the other files read with TagLib, a UTF-8 filename can't be opened on Windows, where it's read as Latin-1.
+  // Only the APE tag is used, so the audio properties are not read.
+#ifdef Q_OS_WIN32
+  const std::wstring ape_filename = fileinfo.filePath().toStdWString();
+  TagLib::APE::File ape(ape_filename.c_str(), false);
+#else
+  const QByteArray ape_filename = QFile::encodeName(fileinfo.filePath());
+  TagLib::APE::File ape(ape_filename.constData(), false);
+#endif
   if (ape.hasAPETag()) {
     TagLib::Tag *tag = ape.tag();
     if (!tag) {
