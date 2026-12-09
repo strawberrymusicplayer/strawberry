@@ -107,10 +107,9 @@ OSDDBus::~OSDDBus() = default;
 
 void OSDDBus::Init() {
 
+  // The interface is not checked with isValid(), which is false until the notification server owns the service, also when it's started by D-Bus activation with the first call.
+  // A notification server which can't be reached is reported when the server information is received.
   interface_ = make_unique<OrgFreedesktopNotificationsInterface>(QString::fromUtf8(OrgFreedesktopNotificationsInterface::staticInterfaceName()), u"/org/freedesktop/Notifications"_s, QDBusConnection::sessionBus());
-  if (!interface_->isValid()) {
-    qLog(Warning) << "Error connecting to notifications service.";
-  }
 
   // The server information is requested asynchronously, since this is created at startup, version 1.1 of the specification is used until it's received.
   // The default timeout is used, the notification server can be started by D-Bus activation first.
