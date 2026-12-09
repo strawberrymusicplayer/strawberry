@@ -40,6 +40,31 @@
 
 using namespace Qt::Literals::StringLiterals;
 
+namespace {
+
+// Returns the text of the action for the dock menu, which has no mnemonics, so the '&' marking the mnemonic is removed, and "&&" is a literal '&'.
+QString MenuItemText(const QAction *action) {
+
+  const QString text = action->text();
+  QString menu_item_text;
+  menu_item_text.reserve(text.size());
+  for (qsizetype i = 0; i < text.size(); ++i) {
+    if (text.at(i) == u'&') {
+      if (i + 1 < text.size() && text.at(i + 1) == u'&') {
+        menu_item_text += u'&';
+        ++i;
+      }
+      continue;
+    }
+    menu_item_text += text.at(i);
+  }
+
+  return menu_item_text;
+
+}
+
+}  // namespace
+
 @interface Target :NSObject {
   QAction *action_;
 }
@@ -91,9 +116,7 @@ class MacSystemTrayIconPrivate {
   }
 
   void AddMenuItem(QAction *action) {
-    // Strip accelarators from name.
-    QString text = action->text().remove(u'&');
-    NSString *title = [[NSString alloc] initWithUTF8String: text.toUtf8().constData()];
+    NSString *title = [[NSString alloc] initWithUTF8String: MenuItemText(action).toUtf8().constData()];
     // Create an object that can receive user clicks and pass them on to the QAction.
     Target *target = [[Target alloc] initWithQAction:action];
     NSMenuItem *item = [[[NSMenuItem alloc] initWithTitle:title action:@selector(clicked) keyEquivalent:@""] autorelease];
@@ -105,7 +128,8 @@ class MacSystemTrayIconPrivate {
 
   void ActionChanged(QAction *action) {
     NSMenuItem *item = actions_[action];
-    NSString *title = [[NSString alloc] initWithUTF8String: action->text().toUtf8().constData()];
+    // The text is changed like when the item was added, the action is also changed when it's enabled, disabled or checked.
+    NSString *title = [[NSString alloc] initWithUTF8String: MenuItemText(action).toUtf8().constData()];
     [item setTitle:title];
   }
 
