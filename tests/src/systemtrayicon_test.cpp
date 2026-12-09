@@ -22,6 +22,7 @@
 #include "gtest_include.h"
 
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QString>
 #include <QUrl>
 #include <QSystemTrayIcon>
@@ -54,6 +55,20 @@ TEST(SystemTrayIconTest, IconIsSetWhenSystemTrayIsNotAvailable) {
   // Qt adds a visible icon to the system tray when it becomes available.
   systemtrayicon.setVisible(true);
   EXPECT_TRUE(systemtrayicon.isVisible());
+
+}
+
+// Regression test: the tray popup was sent unescaped, so with the StatusNotifierItem system tray, which Qt uses on other platforms than X11, the notification server read the song text as markup.
+TEST(SystemTrayIconTest, PopupMessageIsEscapedForStatusNotifierItemSystemTray) {
+
+#if !defined(Q_OS_UNIX) || defined(Q_OS_MACOS)
+  GTEST_SKIP() << "The system tray shows the messages as plain text.";
+#endif
+  if (QGuiApplication::platformName() == "xcb"_L1) {
+    GTEST_SKIP() << "On X11 the system tray depends on the desktop.";
+  }
+
+  EXPECT_EQ(u"Foo &lt;Bar&gt; &amp; Baz"_s, SystemTrayIcon::PopupMessage(u"Foo <Bar> & Baz"_s));
 
 }
 

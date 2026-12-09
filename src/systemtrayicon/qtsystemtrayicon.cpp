@@ -23,12 +23,18 @@
 
 #include <QObject>
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QSystemTrayIcon>
 #include <QAction>
 #include <QMenu>
 #include <QIcon>
 #include <QString>
 #include <QUrl>
+
+#ifdef HAVE_DBUS
+#  include <QDBusConnection>
+#  include <QDBusConnectionInterface>
+#endif
 
 #include "core/song.h"
 #include "core/iconloader.h"
@@ -155,8 +161,33 @@ void SystemTrayIcon::Clicked(const QSystemTrayIcon::ActivationReason activation_
 
 }
 
+bool SystemTrayIcon::MessagesAreMarkup() {
+
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+  // Qt uses the StatusNotifierItem system tray on other platforms than X11, and on X11 when the StatusNotifierWatcher is registered.
+  // It sends the messages as D-Bus notifications, and notification servers read the body of the notification as markup.
+  if (QGuiApplication::platformName() != "xcb"_L1) return true;
+#  ifdef HAVE_DBUS
+  const QDBusConnectionInterface *dbus_interface = QDBusConnection::sessionBus().interface();
+  return dbus_interface && dbus_interface->isServiceRegistered(u"org.kde.StatusNotifierWatcher"_s);
+#  else
+  return false;
+#  endif
+#else
+  // The messages are shown as plain text.
+  return false;
+#endif
+
+}
+
+QString SystemTrayIcon::PopupMessage(const QString &message) {
+
+  return MessagesAreMarkup() ? message.toHtmlEscaped() : message;
+
+}
+
 void SystemTrayIcon::ShowPopup(const QString &summary, const QString &message, const int timeout) {
-  if (IsSystemTrayAvailable()) showMessage(summary, message, QSystemTrayIcon::NoIcon, timeout);
+  if (IsSystemTrayAvailable()) showMessage(summary, PopupMessage(message), QSystemTrayIcon::NoIcon, timeout);
 }
 
 void SystemTrayIcon::UpdateIcon() {

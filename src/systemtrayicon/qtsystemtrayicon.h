@@ -53,6 +53,7 @@ class SystemTrayIcon : public QSystemTrayIcon {
 
   void SetupMenu(QAction *previous, QAction *play, QAction *stop, QAction *stop_after, QAction *next, QAction *mute, QAction *love, QAction *quit);
   void ShowPopup(const QString &summary, const QString &message, const int timeout);
+  static QString PopupMessage(const QString &message);
 
   void SetPlaying(const bool enable_play_pause = false);
   void SetPaused();
@@ -68,6 +69,7 @@ class SystemTrayIcon : public QSystemTrayIcon {
   void SetMuteEnabled(const bool enabled) { action_mute_->setVisible(enabled); }
 
  private:
+  static bool MessagesAreMarkup();
   QPixmap CreateIcon(const QPixmap &pixmap_icon_normal, const QPixmap &pixmap_icon_grey);
   void UpdateIcon();
 
