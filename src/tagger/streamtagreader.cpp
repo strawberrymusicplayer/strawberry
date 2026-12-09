@@ -1,7 +1,7 @@
 /*
  * Strawberry Music Player
  * Copyright 2012, David Sansome <me@davidsansome.com>
- * Copyright 2025, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2025-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -99,15 +99,22 @@ TagLib::ByteVector StreamTagReader::readBlock(const TagLibLengthType length) {
     return TagLib::ByteVector();
   }
 
-  if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).isValid()) {
-    const int http_status_code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (http_status_code >= 400) {
-      qLog(Error) << "Unable to get tags from stream for" << url_ << "received HTTP code" << http_status_code;
-      return TagLib::ByteVector();
-    }
+  const int http_status_code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).isValid() ? reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() : 0;
+  if (http_status_code >= 400) {
+    qLog(Error) << "Unable to get tags from stream for" << url_ << "received HTTP code" << http_status_code;
+    return TagLib::ByteVector();
   }
 
-  const QByteArray data = reply->readAll();
+  // Only the requested range is used, the data is cached by its position, which can't be past the length.
+  // A server which doesn't support ranges replies with the whole file, then the requested range is taken from it, otherwise more data than requested is ignored.
+  const qsizetype requested_size = static_cast<qsizetype>(end - start + 1);
+  QByteArray data = reply->readAll();
+  if (http_status_code == 200) {
+    data = data.mid(static_cast<qsizetype>(start), requested_size);
+  }
+  else if (data.size() > requested_size) {
+    data.truncate(requested_size);
+  }
   const TagLib::ByteVector bytes(data.data(), static_cast<uint>(data.size()));
   cursor_ += static_cast<TagLibLengthType>(data.size());
 

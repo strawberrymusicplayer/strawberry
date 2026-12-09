@@ -1,0 +1,146 @@
+/*
+ * Strawberry Music Player
+ * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ *
+ * Strawberry is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Strawberry is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Strawberry.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#include "config.h"
+
+#include "gtest_include.h"
+
+#include <QObject>
+#include <QByteArray>
+#include <QString>
+#include <QUrl>
+#include <QHash>
+#include <QHostAddress>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QRegularExpression>
+#include <QRegularExpressionMatch>
+
+#include <taglib/tbytevector.h>
+#include <taglib/tiostream.h>
+
+#include "tagger/streamtagreader.h"
+
+using namespace Qt::Literals::StringLiterals;
+
+namespace {
+
+// Serves a file, either with the requested range, or with the whole file, like a server which doesn't support ranges.
+class FakeRangeHttpServer : public QObject {
+ public:
+  explicit FakeRangeHttpServer(const QByteArray &file_data, const bool supports_ranges, QObject *parent = nullptr) : QObject(parent), server_(new QTcpServer(this)), file_data_(file_data), supports_ranges_(supports_ranges) {
+    QObject::connect(server_, &QTcpServer::newConnection, this, [this]() { NewConnection(); });
+  }
+
+  bool Listen() { return server_->listen(QHostAddress::LocalHost); }
+  QUrl Url() const { return QUrl(u"http://127.0.0.1:%1/file.mp3"_s.arg(server_->serverPort())); }
+
+ private:
+  void NewConnection() {
+    while (QTcpSocket *socket = server_->nextPendingConnection()) {
+      QObject::connect(socket, &QTcpSocket::readyRead, this, [this, socket]() { ReadyRead(socket); });
+      QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+    }
+  }
+
+  void ReadyRead(QTcpSocket *socket) {
+
+    QByteArray &request = buffers_[socket];
+    request.append(socket->readAll());
+    if (!request.contains("\r\n\r\n")) return;
+
+    static const QRegularExpression range_regex(u"Range: bytes=(\\d+)-(\\d+)"_s, QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch match = range_regex.match(QString::fromLatin1(request));
+    buffers_.remove(socket);
+
+    QByteArray response;
+    if (supports_ranges_ && match.hasMatch()) {
+      const qsizetype start = match.captured(1).toLongLong();
+      const qsizetype end = match.captured(2).toLongLong();
+      const QByteArray body = file_data_.mid(start, end - start + 1);
+      response = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + QByteArray::number(start) + '-' + QByteArray::number(end) + '/' + QByteArray::number(file_data_.size()) + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+    }
+    else {
+      response = "HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(file_data_.size()) + "\r\nConnection: close\r\n\r\n" + file_data_;
+    }
+    socket->write(response);
+    socket->disconnectFromHost();
+
+  }
+
+  QTcpServer *server_;
+  const QByteArray file_data_;
+  const bool supports_ranges_;
+  QHash<QTcpSocket*, QByteArray> buffers_;
+};
+
+QByteArray TestFileData() {
+
+  QByteArray data(100000, '\0');
+  for (qsizetype i = 0; i < data.size(); ++i) {
+    data[i] = static_cast<char>(i % 251);
+  }
+  return data;
+
+}
+
+QByteArray ToQByteArray(const TagLib::ByteVector &bytes) {
+  return QByteArray(bytes.data(), static_cast<qsizetype>(bytes.size()));
+}
+
+void TestReadBlocks(const bool supports_ranges) {
+
+  const QByteArray file_data = TestFileData();
+  FakeRangeHttpServer server(file_data, supports_ranges);
+  ASSERT_TRUE(server.Listen());
+
+  StreamTagReader reader(server.Url(), u"file.mp3"_s, static_cast<quint64>(file_data.size()), QString(), QString());
+
+  // The end of the file is read first, so the cache only has the requested range.
+  reader.seek(-8192, TagLib::IOStream::End);
+  EXPECT_EQ(file_data.right(8192), ToQByteArray(reader.readBlock(8192)));
+  EXPECT_EQ(static_cast<TagLibOffsetType>(file_data.size()), reader.tell());
+  EXPECT_EQ(8192U, reader.cached_bytes());
+
+  reader.seek(1000, TagLib::IOStream::Beginning);
+  EXPECT_EQ(file_data.mid(1000, 1024), ToQByteArray(reader.readBlock(1024)));
+  EXPECT_EQ(2024, reader.tell());
+
+  // Reading again is from the cache.
+  const int num_requests = reader.num_requests();
+  reader.seek(-4096, TagLib::IOStream::End);
+  EXPECT_EQ(file_data.right(4096), ToQByteArray(reader.readBlock(4096)));
+  EXPECT_EQ(num_requests, reader.num_requests());
+
+}
+
+}  // namespace
+
+TEST(StreamTagReaderTest, ReadsRequestedRanges) {
+
+  TestReadBlocks(true);
+
+}
+
+// Regression test: a server which doesn't support ranges replies with the whole file, which was cached at the requested position, past the end of the cache.
+TEST(StreamTagReaderTest, ReadsRequestedRangesFromWholeFile) {
+
+  TestReadBlocks(false);
+
+}
