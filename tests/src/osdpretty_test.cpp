@@ -39,6 +39,15 @@
 #include <QPoint>
 #include <QTest>
 #include <QUrl>
+#include <QScreen>
+#include <QGuiApplication>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QScopeGuard>
+
+#ifdef HAVE_QPA_QPLATFORMNATIVEINTERFACE
+#  include <qpa/qplatformnativeinterface.h>
+#endif
 
 #include "includes/shared_ptr.h"
 #include "core/settings.h"
@@ -230,6 +239,88 @@ TEST_F(OSDPrettyTest, FontChangeOnlyResizesShownOSD) {
   EXPECT_LT(osd_->size().height(), large_size.height());
 
 }
+
+#ifdef HAVE_QPA_QPLATFORMNATIVEINTERFACE
+
+// Returns the screen configuration of the offscreen platform.
+QJsonObject OffscreenConfiguration() {
+
+  QPlatformNativeInterface *native_interface = QGuiApplication::platformNativeInterface();
+  using GetConfiguration = QJsonObject (*)(QPlatformNativeInterface*);
+  GetConfiguration get_configuration = reinterpret_cast<GetConfiguration>(native_interface->nativeResourceForIntegration("configuration"));
+  return get_configuration(native_interface);
+
+}
+
+// Sets the screen configuration of the offscreen platform, screens are added and removed by their name.
+void SetOffscreenConfiguration(const QJsonObject &configuration) {
+
+  QPlatformNativeInterface *native_interface = QGuiApplication::platformNativeInterface();
+  using SetConfiguration = void (*)(const QJsonObject&, QPlatformNativeInterface*);
+  SetConfiguration set_configuration = reinterpret_cast<SetConfiguration>(native_interface->nativeResourceForIntegration("setConfiguration"));
+  set_configuration(configuration, native_interface);
+  // The screens are added and removed with window system events.
+  QCoreApplication::processEvents();
+
+}
+
+QJsonObject OffscreenScreen(const QString &name, const int x) {
+
+  return QJsonObject { { u"name"_s, name }, { u"x"_s, x }, { u"y"_s, 0 }, { u"width"_s, 800 }, { u"height"_s, 800 }, { u"logicalDpi"_s, 96 }, { u"logicalBaseDpi"_s, 96 }, { u"dpr"_s, 1.0 } };
+
+}
+
+// The OSD is shown on the configured screen, on another screen while the configured screen is removed, and on the configured screen again when it is added back.
+TEST(OSDPrettyScreenTest, ShownOnConfiguredScreenWhenAddedBack) {
+
+  if (QGuiApplication::platformName() != "offscreen"_L1) GTEST_SKIP() << "Needs the offscreen platform to add and remove screens.";
+
+  const QJsonObject original_configuration = OffscreenConfiguration();
+  const QScopeGuard restore_configuration([original_configuration]() {
+    SetOffscreenConfiguration(original_configuration);
+    Settings s;
+    s.beginGroup(OSDPrettySettings::kSettingsGroup);
+    s.remove(OSDPrettySettings::kPopupScreen);
+    s.remove(OSDPrettySettings::kPopupPos);
+    s.remove(OSDPrettySettings::kFading);
+    s.endGroup();
+  });
+
+  QJsonObject two_screens = original_configuration;
+  two_screens[u"screens"_s] = QJsonArray { OffscreenScreen(u"First"_s, 0), OffscreenScreen(u"Second"_s, 800) };
+  QJsonObject first_screen = original_configuration;
+  first_screen[u"screens"_s] = QJsonArray { OffscreenScreen(u"First"_s, 0) };
+  SetOffscreenConfiguration(two_screens);
+  ASSERT_EQ(2, QGuiApplication::screens().count());
+
+  {
+    Settings s;
+    s.beginGroup(OSDPrettySettings::kSettingsGroup);
+    s.setValue(OSDPrettySettings::kPopupScreen, u"Second"_s);
+    s.setValue(OSDPrettySettings::kPopupPos, QPoint(0, 0));
+    s.setValue(OSDPrettySettings::kFading, false);
+    s.endGroup();
+  }
+
+  OSDPretty osd(OSDPretty::Mode::Popup);
+  osd.set_popup_duration(60000);
+  osd.ShowMessage(u"Summary"_s, u"Message"_s, QImage());
+  ASSERT_TRUE(osd.isVisible());
+  EXPECT_EQ(u"Second"_s, osd.popup_screen());
+  EXPECT_GE(osd.geometry().left(), 800);
+
+  SetOffscreenConfiguration(first_screen);
+  ASSERT_EQ(1, QGuiApplication::screens().count());
+  EXPECT_LT(osd.geometry().left(), 800);
+  EXPECT_EQ(u"Second"_s, osd.popup_screen());
+
+  SetOffscreenConfiguration(two_screens);
+  ASSERT_EQ(2, QGuiApplication::screens().count());
+  EXPECT_GE(osd.geometry().left(), 800);
+
+}
+
+#endif  // HAVE_QPA_QPLATFORMNATIVEINTERFACE
 
 // Returns the text of the label of the pretty OSD.
 QString PrettyOSDText(const QString &label_name) {

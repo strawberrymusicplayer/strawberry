@@ -29,6 +29,7 @@
 #include <QWindow>
 #include <QMetaObject>
 #include <QScreen>
+#include <QList>
 #include <QWidget>
 #include <QString>
 #include <QImage>
@@ -229,7 +230,6 @@ OSDPretty::OSDPretty(const Mode mode, QWidget *parent)
 
   const QList<QScreen*> screens = QGuiApplication::screens();
   for (QScreen *screen : screens) {
-    screens_.insert(screen->name(), screen);
     QObject::connect(screen, &QScreen::geometryChanged, this, [this, screen]() { ScreenGeometryChanged(screen); });
     QObject::connect(screen, &QScreen::availableGeometryChanged, this, [this, screen]() { ScreenGeometryChanged(screen); });
   }
@@ -416,7 +416,6 @@ void OSDPretty::showEvent(QShowEvent *e) {
 
 void OSDPretty::ScreenAdded(QScreen *screen) {
 
-  screens_.insert(screen->name(), screen);
   QObject::connect(screen, &QScreen::geometryChanged, this, [this, screen]() { ScreenGeometryChanged(screen); });
   QObject::connect(screen, &QScreen::availableGeometryChanged, this, [this, screen]() { ScreenGeometryChanged(screen); });
 
@@ -433,15 +432,6 @@ void OSDPretty::ScreenAdded(QScreen *screen) {
 
 void OSDPretty::ScreenRemoved(QScreen *screen) {
 
-  // Remove the screen by the pointer and not by the name, since the name of a screen can change after it was added, and the screen would be kept, also remove screens which were already deleted.
-  for (QMap<QString, QPointer<QScreen>>::iterator it = screens_.begin(); it != screens_.end();) {
-    if (it.value().isNull() || it.value() == screen) {
-      it = screens_.erase(it);
-    }
-    else {
-      ++it;
-    }
-  }
   // Fall back to another screen, but keep the configured screen name, so the OSD is shown on it again when it is added back.
   if (screen == popup_screen_) {
     popup_screen_ = current_screen();
@@ -514,14 +504,9 @@ void OSDPretty::Load() {
 
   if (s.contains(OSDPrettySettings::kPopupScreen)) {
     popup_screen_name_ = s.value(OSDPrettySettings::kPopupScreen).toString();
-    // The screen can have been deleted without being removed, then it's nullptr.
-    if (screens_.contains(popup_screen_name_) && !screens_.value(popup_screen_name_).isNull()) {
-      popup_screen_ = screens_.value(popup_screen_name_);
-    }
-    else {
-      // Fall back to another screen, but keep the configured screen name, so ScreenAdded() shows the OSD on it again when it is added back.
-      popup_screen_ = current_screen();
-    }
+    // Fall back to another screen if the configured screen is not available, but keep the configured screen name, so ScreenAdded() shows the OSD on it again when it is added back.
+    QScreen *configured_screen = ScreenByName(popup_screen_name_);
+    popup_screen_ = configured_screen ? configured_screen : current_screen();
   }
   else {
     popup_screen_ = current_screen();
@@ -754,8 +739,8 @@ void OSDPretty::Reposition() {
 
   // The screen was deleted without being removed, use the configured screen if it's available, otherwise another screen.
   if (!popup_screen_) {
-    const QPointer<QScreen> configured_screen = screens_.value(popup_screen_name_);
-    popup_screen_ = configured_screen ? configured_screen.data() : current_screen();
+    QScreen *configured_screen = ScreenByName(popup_screen_name_);
+    popup_screen_ = configured_screen ? configured_screen : current_screen();
     UpdateMaximumSize();
   }
 
@@ -973,6 +958,17 @@ void OSDPretty::mouseReleaseEvent(QMouseEvent *e) {
     popup_pos_ = current_pos();
     Q_EMIT PositionChanged();
   }
+
+}
+
+QScreen *OSDPretty::ScreenByName(const QString &name) {
+
+  const QList<QScreen*> screens = QGuiApplication::screens();
+  for (QScreen *screen : screens) {
+    if (screen->name() == name) return screen;
+  }
+
+  return nullptr;
 
 }
 

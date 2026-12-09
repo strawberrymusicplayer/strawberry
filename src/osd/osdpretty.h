@@ -29,7 +29,6 @@
 #include <QtGlobal>
 #include <QObject>
 #include <QWidget>
-#include <QMap>
 #include <QPointer>
 #include <QString>
 #include <QImage>
@@ -140,6 +139,8 @@ class OSDPretty : public QWidget {
 
   QRect BoxBorder() const;
 
+  static QScreen *ScreenByName(const QString &name);
+
  private Q_SLOTS:
   void FaderValueChanged(const qreal value);
   void FaderFinished();
@@ -194,8 +195,6 @@ class OSDPretty : public QWidget {
 
   // Toggling requested, we have to show or hide the OSD
   bool toggle_mode_;
-
-  QMap<QString, QPointer<QScreen>> screens_;
 };
 
 #endif  // OSDPRETTY_H
