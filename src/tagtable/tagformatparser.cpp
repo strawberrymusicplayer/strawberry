@@ -75,7 +75,10 @@ std::optional<QMap<QString, QString>> ParseFilename(const QString &pattern, cons
   }
   const qsizetype levels = normalized_pattern.count(u'/');
   if (levels > 0) {
-    QStringList dirs = fileinfo.path().split(u'/', Qt::SkipEmptyParts);
+    // QFileInfo::path() returns "." for a file name without directory, it's not a directory of the file, so the directories are taken from the path itself.
+    const qsizetype last_slash = path.lastIndexOf(u'/');
+    QStringList dirs = last_slash > 0 ? path.left(last_slash).split(u'/', Qt::SkipEmptyParts) : QStringList();
+    dirs.removeAll(u"."_s);
     if (dirs.count() < levels) return std::nullopt;
     dirs = dirs.mid(dirs.count() - levels);
     subject = dirs.join(u'/') + u'/' + subject;
@@ -150,9 +153,15 @@ QString Format(const QString &format, const std::function<std::optional<QString>
     }
     const QString field = format.mid(i + 1, end - i - 1);
     static const QRegularExpression field_regex(u"^[A-Za-z0-9_]+$"_s);
-    const std::optional<QString> field_value = field_regex.match(field).hasMatch() ? value(field.toLower()) : std::nullopt;
+    const bool is_placeholder = field_regex.match(field).hasMatch();
+    const std::optional<QString> field_value = is_placeholder ? value(field.toLower()) : std::nullopt;
     if (field_value.has_value()) {
       result += field_value.value();
+      i = end + 1;
+    }
+    else if (is_placeholder) {
+      // An unknown placeholder is kept as it is, its closing percent sign is not the start of the next placeholder.
+      result += format.mid(i, end - i + 1);
       i = end + 1;
     }
     else {

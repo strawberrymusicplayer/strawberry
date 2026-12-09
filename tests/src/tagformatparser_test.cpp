@@ -82,6 +82,16 @@ TEST(TagFormatParserTest, ParseFilenameDummy) {
 TEST(TagFormatParserTest, ParseFilenameNoMatch) {
   EXPECT_FALSE(TagFormatParser::ParseFilename(u"%track% - %title%"_s, u"/x/NoSeparator.mp3"_s).has_value());
   EXPECT_FALSE(TagFormatParser::ParseFilename(u"%a%/%b%/%c%"_s, u"file.mp3"_s).has_value());
+  EXPECT_FALSE(TagFormatParser::ParseFilename(u"%artist%/%title%"_s, u"Song.mp3"_s).has_value());
+  EXPECT_FALSE(TagFormatParser::ParseFilename(u"%artist%/%title%"_s, u"./Song.mp3"_s).has_value());
+  EXPECT_FALSE(TagFormatParser::ParseFilename(u"%artist%/%title%"_s, u"/Song.mp3"_s).has_value());
+}
+
+TEST(TagFormatParserTest, ParseFilenameRelativePath) {
+  const auto values = TagFormatParser::ParseFilename(u"%artist%/%title%"_s, u"Air/Song.mp3"_s);
+  ASSERT_TRUE(values.has_value());
+  EXPECT_EQ(values->value(u"artist"_s), u"Air"_s);
+  EXPECT_EQ(values->value(u"title"_s), u"Song"_s);
 }
 
 TEST(TagFormatParserTest, ParseFilenameRegexCharsAreLiteral) {
@@ -101,6 +111,8 @@ TEST(TagFormatParserTest, Format) {
   EXPECT_EQ(TagFormatParser::Format(u"100%% %artist%"_s, value), u"100% Air"_s);
   EXPECT_EQ(TagFormatParser::Format(u"%unknown% %artist%"_s, value), u"%unknown% Air"_s);
   EXPECT_EQ(TagFormatParser::Format(u"50% off"_s, value), u"50% off"_s);
+  EXPECT_EQ(TagFormatParser::Format(u"%unknown%%artist%"_s, value), u"%unknown%Air"_s);
+  EXPECT_EQ(TagFormatParser::Format(u"50% off %artist%"_s, value), u"50% off Air"_s);
 }
 
 TEST(TagFormatParserTest, SanitizeFilename) {
