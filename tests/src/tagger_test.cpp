@@ -2666,6 +2666,48 @@ TEST_F(TaggerTest, TestFLACAudioFileNegativePlaycountIsIgnored) {
 
 }
 
+// Regression test: the FMPS rating was only checked to be between 0 and 1 for ID3v2, so a rating out of range, like 5 from another scale, or not a number, was used for the other tag types.
+TEST_F(TaggerTest, TestFMPSRatingOutOfRangeIsIgnored) {
+
+  // Writes the FMPS rating for each tag type directly, then reads the song.
+  const QList<QPair<QString, std::function<void(const QString&, const TagLib::String&)>>> files = {
+    { u":/audio/strawberry.flac"_s, [](const QString &filename, const TagLib::String &value) {
+      SetFLACVorbisCommentField(filename, "FMPS_RATING", value);
+    } },
+    { u":/audio/strawberry.wv"_s, [](const QString &filename, const TagLib::String &value) {
+      TagLib::WavPack::File file(TagLibFileName(filename).data());
+      ASSERT_TRUE(file.isValid());
+      file.APETag(true)->addValue("FMPS_RATING", value, true);
+      ASSERT_TRUE(file.save());
+    } },
+    { u":/audio/strawberry.m4a"_s, [](const QString &filename, const TagLib::String &value) {
+      TagLib::MP4::File file(TagLibFileName(filename).data());
+      ASSERT_TRUE(file.isValid());
+      file.tag()->setItem("----:com.apple.iTunes:FMPS_Rating", TagLib::StringList(value));
+      ASSERT_TRUE(file.save());
+    } },
+    { u":/audio/strawberry.asf"_s, [](const QString &filename, const TagLib::String &value) {
+      TagLib::ASF::File file(TagLibFileName(filename).data());
+      ASSERT_TRUE(file.isValid());
+      file.tag()->setAttribute("FMPS/Rating", TagLib::ASF::Attribute(value));
+      ASSERT_TRUE(file.save());
+    } },
+  };
+
+  for (const QPair<QString, std::function<void(const QString&, const TagLib::String&)>> &file : files) {
+    SCOPED_TRACE(file.first.toStdString());
+    TemporaryResource r(file.first);
+    for (const char *value : { "5", "-0.5", "nan", "inf" }) {
+      SCOPED_TRACE(value);
+      file.second(r.fileName(), value);
+      EXPECT_FLOAT_EQ(-1.0F, ReadSongFromFile(r.fileName()).rating());
+    }
+    file.second(r.fileName(), "0.6");
+    EXPECT_FLOAT_EQ(0.6F, ReadSongFromFile(r.fileName()).rating());
+  }
+
+}
+
 TEST_F(TaggerTest, TestFLACAudioFileLyricsFieldWithSyncedLyrics) {
 
   TemporaryResource r(u":/audio/strawberry.flac"_s);

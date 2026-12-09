@@ -287,6 +287,14 @@ QString NumberTotal(const QString &value) {
 
 }
 
+// Returns whether the FMPS rating read from a file is used, FMPS ratings are between 0 and 1, where 0 is not rated.
+// Ratings out of range, like from another scale, or not a number, are ignored.
+bool IsValidFMPSRating(const float rating) {
+
+  return rating > 0.0F && rating <= 1.0F;
+
+}
+
 // Returns the track or disc number with the total of the previous value, since the total is not stored in the song, so saving the tags doesn't remove it.
 QString NumberWithTotal(const int number, const QString &previous_value) {
 
@@ -1060,7 +1068,7 @@ void TaggerTagLib::ParseID3v2Tags(TagLib::ID3v2::Tag *tag, QString *disc, QStrin
     TagLib::StringList frame_field_list = frame_fmps_rating->fieldList();
     if (frame_field_list.size() > 1) {
       const float rating = TagLibStringToQString(frame_field_list[1]).toFloat();
-      if (song->rating() <= 0 && rating > 0 && rating <= 1.0) {
+      if (song->rating() <= 0 && IsValidFMPSRating(rating)) {
         song->set_rating(rating);
       }
     }
@@ -1166,7 +1174,12 @@ void TaggerTagLib::ParseVorbisComments(const TagLib::Ogg::FieldListMap &map, QSt
       song->set_playcount(static_cast<uint>(playcount));
     }
   }
-  if (map.contains(kVorbisComment_FMPS_Rating) && song->rating() <= 0) song->set_rating(TagLibStringToQString(map[kVorbisComment_FMPS_Rating].front()).trimmed().toFloat());
+  if (map.contains(kVorbisComment_FMPS_Rating) && song->rating() <= 0) {
+    const float rating = TagLibStringToQString(map[kVorbisComment_FMPS_Rating].front()).trimmed().toFloat();
+    if (IsValidFMPSRating(rating)) {
+      song->set_rating(rating);
+    }
+  }
 
   // LYRICS can contain either synchronized or plain lyrics, synchronized lyrics in it take precedence over SYNCEDLYRICS and UNSYNCEDLYRICS takes precedence over plain lyrics in it.
   // SYNCEDLYRICS which is not valid LRC is read as plain lyrics, with the lowest precedence, since it can't be saved back as synchronized lyrics.
@@ -1260,7 +1273,7 @@ void TaggerTagLib::ParseAPETags(const TagLib::APE::ItemListMap &map, QString *di
 
   if (map.contains(kAPE_FMPS_Rating)) {
     const float rating = TagLibStringToQString(map[kAPE_FMPS_Rating].toString()).toFloat();
-    if (song->rating() <= 0 && rating > 0) {
+    if (song->rating() <= 0 && IsValidFMPSRating(rating)) {
       song->set_rating(rating);
     }
   }
@@ -1338,7 +1351,7 @@ void TaggerTagLib::ParseMP4Tags(TagLib::MP4::Tag *tag, QString *disc, QString *c
     const TagLib::MP4::Item item = tag->item(kMP4_FMPS_Rating);
     if (item.isValid()) {
       const float rating = TagLibStringToQString(item.toStringList().toString('\n')).toFloat();
-      if (song->rating() <= 0 && rating > 0) {
+      if (song->rating() <= 0 && IsValidFMPSRating(rating)) {
         song->set_rating(rating);
       }
     }
@@ -1450,7 +1463,7 @@ void TaggerTagLib::ParseASFTags(TagLib::ASF::Tag *tag, QString *disc, QString *c
       // Older versions added a new value on every save instead of replacing it, and TagLib does not keep the order of the values, so which one is the most recent is not known.
       // Saving the rating again replaces all of them.
       float rating = TagLibStringToQString(attributes.front().toString()).toFloat();
-      if (song->rating() <= 0 && rating > 0) {
+      if (song->rating() <= 0 && IsValidFMPSRating(rating)) {
         song->set_rating(rating);
       }
     }
