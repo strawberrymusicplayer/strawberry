@@ -557,7 +557,10 @@ FilterTree *FilterParser::createSearchTermTreeNode(const QString &column, const 
         break;
       }
       case ColumnType::Float:{
-        const float rating = ParseRating(value);
+        // A rating which is not a number of stars or a float is not compared, like for the other number columns, so it's searched for as text.
+        const std::optional<float> parsed_rating = ParseRating(value);
+        if (!parsed_rating) break;
+        const float rating = *parsed_rating;
         switch (filter_operator) {
           case FilterOperator::None:
           case FilterOperator::Eq:
@@ -646,14 +649,14 @@ std::optional<qint64> FilterParser::ParseTime(const QString &time_str) {
 // Parses a rating search term to float.
 //  If the rating is a number of stars from 0-5, which can be half stars like 4.5, map it to 0-1
 //  To use float values directly, the search term can be prefixed with "f" (rating:>f0.2)
-//  If search string is 0, or by default, uses -1
+//  A rating of 0 is -1, which is the rating of songs which are not rated.
 // @param rating_str: Rating search 0-5, like "4" or "4.5", or "f0.2"
-// @return float: rating from 0-1 or -1 if not rated.
+// @return float: rating from 0-1 or -1 if not rated, or nothing if it's not a rating.
 
-float FilterParser::ParseRating(const QString &rating_str) {
+std::optional<float> FilterParser::ParseRating(const QString &rating_str) {
 
   if (rating_str.isEmpty()) {
-    return -1;
+    return std::nullopt;
   }
 
   float rating = -1.0F;
@@ -661,7 +664,7 @@ float FilterParser::ParseRating(const QString &rating_str) {
   // Check if the search is a float
   if (rating_str.contains(u'f', Qt::CaseInsensitive)) {
     if (rating_str.count(u'f', Qt::CaseInsensitive) > 1) {
-      return rating;
+      return std::nullopt;
     }
     QString rating_float_str = rating_str;
     if (rating_str.at(0) == u'f' || rating_str.at(0) == u'F') {
@@ -672,17 +675,19 @@ float FilterParser::ParseRating(const QString &rating_str) {
     }
     bool ok = false;
     const float rating_input = rating_float_str.toFloat(&ok);
-    if (ok) {
-      rating = rating_input;
+    if (!ok) {
+      return std::nullopt;
     }
+    rating = rating_input;
   }
   else {
     bool ok = false;
     const float rating_input = rating_str.toFloat(&ok);
-    // Is a valid number of stars from 0-5, which can be half stars like 4.5: convert to 0-1
-    if (ok && rating_input >= 0 && rating_input <= 5) {
-      rating = rating_input / 5.0F;
+    // Only a number of stars from 0-5, which can be half stars like 4.5, is a rating: convert to 0-1
+    if (!ok || rating_input < 0 || rating_input > 5) {
+      return std::nullopt;
     }
+    rating = rating_input / 5.0F;
   }
 
   // Songs with zero rating have -1 in the DB

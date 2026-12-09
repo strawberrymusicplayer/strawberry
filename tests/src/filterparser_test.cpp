@@ -226,6 +226,28 @@ TEST(FilterParserTest, UnknownLength) {
 
 }
 
+// Regression test: a rating which is not a rating was compared as not rated, so "rating:6" and "rating:abc" matched the songs which are not rated, and "rating:>7" matched all rated songs.
+TEST(FilterParserTest, InvalidRatingIsNotCompared) {
+
+  EXPECT_FALSE(Accepts(u"rating:6"_s, SongWithRating(-1.0F)));
+  EXPECT_FALSE(Accepts(u"rating:abc"_s, SongWithRating(-1.0F)));
+  EXPECT_FALSE(Accepts(u"rating:-1"_s, SongWithRating(-1.0F)));
+  EXPECT_FALSE(Accepts(u"rating:fabc"_s, SongWithRating(-1.0F)));
+  EXPECT_FALSE(Accepts(u"rating:>7"_s, SongWithRating(0.8F)));
+  EXPECT_FALSE(Accepts(u"rating:>abc"_s, SongWithRating(0.8F)));
+
+  // A rating of 0 is still the songs which are not rated, and a float is still compared as it is.
+  EXPECT_TRUE(Accepts(u"rating:0"_s, SongWithRating(-1.0F)));
+  EXPECT_TRUE(Accepts(u"rating:>f0.5"_s, SongWithRating(0.8F)));
+  EXPECT_FALSE(Accepts(u"rating:>f0.9"_s, SongWithRating(0.8F)));
+
+  // It's searched for as text instead, like a value which is not a number for the other number columns.
+  Song song_with_title = SongWithTitle(u"Top 10"_s);
+  song_with_title.set_rating(-1.0F);
+  EXPECT_TRUE(Accepts(u"rating:10"_s, song_with_title));
+
+}
+
 // Regression test: a length which is not a time was compared as 0 seconds, so "length:>3m" matched all songs, and "length:<abc" matched the songs with an unknown length.
 TEST(FilterParserTest, InvalidLengthIsNotCompared) {
 
