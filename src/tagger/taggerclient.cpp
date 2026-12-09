@@ -449,6 +449,10 @@ TaggerResult TaggerClient::LoadCoverImageBlocking(const QString &filename, QImag
 
   QByteArray data;
   TaggerResult result = LoadCoverDataBlocking(filename, data);
+  if (result.error_code == TaggerResult::ErrorCode::Success && data.isEmpty()) {
+    image = QImage();
+    return result;
+  }
   if (result.error_code == TaggerResult::ErrorCode::Success && !image.loadFromData(data)) {
     result.error_code = TaggerResult::ErrorCode::CustomError;
     result.error_text = QObject::tr("Failed to load image from data for %1").arg(filename);

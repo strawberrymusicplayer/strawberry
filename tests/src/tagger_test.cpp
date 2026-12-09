@@ -4606,6 +4606,26 @@ TEST(TaggerGMETest, OpenErrorHasReason) {
 
 }
 
+// Regression test: loading the embedded cover of a file without one was reported as an error, since the empty data could not be loaded as an image.
+TEST_F(TaggerTest, TestLoadCoverImageWithoutCoverIsNotAnError) {
+
+  TemporaryResource r(u":/audio/strawberry.flac"_s);
+  ASSERT_TRUE(WriteCoverToFile(r.fileName(), SaveTagCoverData()).success());
+
+  QImage image(1, 1, QImage::Format_RGB32);
+  const TaggerResult result = tagger_client_->LoadCoverImageBlocking(r.fileName(), image);
+  EXPECT_TRUE(result.success()) << result.error_string().toStdString();
+  EXPECT_TRUE(image.isNull());
+
+  TaggerLoadCoverImageReplyPtr reply = tagger_client_->LoadCoverImageAsync(r.fileName());
+  QEventLoop loop;
+  QObject::connect(&*reply, &TaggerLoadCoverImageReply::Finished, &loop, &QEventLoop::quit);
+  loop.exec();
+  EXPECT_TRUE(reply->success()) << reply->error().toStdString();
+  EXPECT_TRUE(reply->image().isNull());
+
+}
+
 // Regression test: when the last reference to a reply was released in the tagger thread, the reply was deleted in the tagger thread, while it belongs to the thread which created it, which could be processing an event for it.
 TEST_F(TaggerTest, TestReplyIsDeletedInItsOwnThread) {
 
