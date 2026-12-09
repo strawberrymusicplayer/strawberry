@@ -320,6 +320,19 @@ QString ASFDiscText(const TagLib::ASF::AttributeListMap &attributes_map) {
 
 }
 
+// Returns the ASF original year, from the original release time, which can be a date, or the original release year, or no value when neither is set.
+std::optional<int> ASFOriginalYear(const TagLib::ASF::AttributeListMap &attributes_map) {
+
+  const char *attribute_name = attributes_map.contains(kASF_OriginalDate) ? kASF_OriginalDate : kASF_OriginalYear;
+  if (!attributes_map.contains(attribute_name)) return std::nullopt;
+
+  const TagLib::ASF::AttributeList &attributes = attributes_map[attribute_name];
+  if (attributes.isEmpty()) return std::nullopt;
+
+  return TaggerTagLib::TagLibStringToQString(attributes.front().toString()).left(4).toInt();
+
+}
+
 // Returns whether the comments frame has data of iTunes, like the gapless and normalization info, which is not a comment.
 bool IsITunesCommentsFrame(const TagLib::ID3v2::Frame *frame) {
 
@@ -1411,17 +1424,8 @@ void TaggerTagLib::ParseASFTags(TagLib::ASF::Tag *tag, QString *disc, QString *c
     *disc = ASFDiscText(attributes_map);
   }
 
-  if (attributes_map.contains(kASF_OriginalDate)) {
-    const TagLib::ASF::AttributeList &attributes = attributes_map[kASF_OriginalDate];
-    if (!attributes.isEmpty()) {
-      song->set_originalyear(TagLibStringToQString(attributes.front().toString()).left(4).toInt());
-    }
-  }
-  else if (attributes_map.contains(kASF_OriginalYear)) {
-    const TagLib::ASF::AttributeList &attributes = attributes_map[kASF_OriginalYear];
-    if (!attributes.isEmpty()) {
-      song->set_originalyear(TagLibStringToQString(attributes.front().toString()).left(4).toInt());
-    }
+  if (const std::optional<int> originalyear = ASFOriginalYear(attributes_map)) {
+    song->set_originalyear(*originalyear);
   }
 
   if (attributes_map.contains(kASF_FMPS_Playcount)) {
@@ -2062,8 +2066,12 @@ void TaggerTagLib::SetASFTag(TagLib::ASF::Tag *tag, const Song &song) const {
   }
   // The number of discs is not stored in the song, so it's kept from the previous disc, like for the other tag types, and the disc is removed when it's not set.
   SetAsfAttribute(tag, kASF_Disc, NumberWithTotal(song.disc(), ASFDiscText(tag->attributeListMap())));
-  SetAsfAttribute(tag, kASF_OriginalDate, song.originalyear());
-  SetAsfAttribute(tag, kASF_OriginalYear, song.originalyear());
+  // Only the year of the original release time is read, which can be a date, so it's only written when the year changed, otherwise the date would be replaced by the year.
+  const std::optional<int> previous_originalyear = ASFOriginalYear(tag->attributeListMap());
+  if (song.originalyear() != previous_originalyear.value_or(-1)) {
+    SetAsfAttribute(tag, kASF_OriginalDate, song.originalyear());
+    SetAsfAttribute(tag, kASF_OriginalYear, song.originalyear());
+  }
   SetAsfAttribute(tag, kASF_MusicBrainz_RecordingId, song.musicbrainz_recording_id());
 
 }

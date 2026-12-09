@@ -3304,6 +3304,54 @@ TEST_F(TaggerTest, TestASFAudioFileReadDiscWithNumberOfDiscs) {
 
 }
 
+// Regression test: the original year was written on every save, so an original release time with a date was replaced by the year, and the original release year was added.
+TEST_F(TaggerTest, TestASFAudioFileWriteKeepsOriginalReleaseDate) {
+
+  TemporaryResource r(u":/audio/strawberry.asf"_s);
+
+  const auto attribute_values = [&r](const char *attribute_name) {
+    TagLib::ASF::File file(TagLibFileName(r.fileName()).data());
+    QStringList values;
+    if (!file.isValid()) return values;
+    const TagLib::ASF::AttributeListMap attributes_map = file.tag()->attributeListMap();
+    if (!attributes_map.contains(attribute_name)) return values;
+    for (const TagLib::ASF::Attribute &attribute : attributes_map[attribute_name]) {
+      values << TaggerTagLib::TagLibStringToQString(attribute.toString());
+    }
+    return values;
+  };
+
+  {
+    TagLib::ASF::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    file.tag()->removeItem("WM/OriginalReleaseYear");
+    file.tag()->setAttribute("WM/OriginalReleaseTime", TagLib::ASF::Attribute(TagLib::String("1999-05-12")));
+    ASSERT_TRUE(file.save());
+  }
+
+  // Saving the tags keeps the date.
+  Song song = ReadSongFromFile(r.fileName());
+  ASSERT_EQ(1999, song.originalyear());
+  song.set_title(u"New Title"_s);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_EQ(QStringList() << u"1999-05-12"_s, attribute_values("WM/OriginalReleaseTime"));
+  EXPECT_TRUE(attribute_values("WM/OriginalReleaseYear").isEmpty());
+
+  // A changed original year is written.
+  song.set_originalyear(2001);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_EQ(QStringList() << u"2001"_s, attribute_values("WM/OriginalReleaseTime"));
+  EXPECT_EQ(QStringList() << u"2001"_s, attribute_values("WM/OriginalReleaseYear"));
+  EXPECT_EQ(2001, ReadSongFromFile(r.fileName()).originalyear());
+
+  // No original year removes it.
+  song.set_originalyear(-1);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_TRUE(attribute_values("WM/OriginalReleaseTime").isEmpty());
+  EXPECT_TRUE(attribute_values("WM/OriginalReleaseYear").isEmpty());
+
+}
+
 // Regression test: the disc was written as a number, so the number of discs was removed on every save.
 TEST_F(TaggerTest, TestASFAudioFileWriteDiscKeepsNumberOfDiscs) {
 
