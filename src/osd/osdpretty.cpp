@@ -47,9 +47,11 @@
 #include <QFont>
 #include <QTimer>
 #include <QTimeLine>
-#include <QTransform>
 #include <QBoxLayout>
 #include <QLinearGradient>
+#include <QRadialGradient>
+#include <QGradient>
+#include <QPointF>
 #include <QSettings>
 #include <QFlags>
 #include <QGraphicsOpacityEffect>
@@ -88,6 +90,22 @@ constexpr int kDropShadowSize = 13;
 constexpr int kBorderRadius = 10;
 constexpr int kMaxIconSize = 100;
 constexpr int kSnapProximity = 20;
+
+// The alpha of the black drop shadow for each pixel from the edge of the box outwards, the shadow is drawn with gradients, so it has device pixels on high DPI screens.
+constexpr int kDropShadowAlpha[kDropShadowSize] = { 117, 96, 77, 59, 44, 32, 22, 15, 9, 6, 3, 2, 1 };
+
+// Returns the gradient stops of the drop shadow, which starts at the position start of the gradient, and where each pixel outwards is pixel_length of the gradient.
+QGradientStops DropShadowStops(const qreal start, const qreal pixel_length) {
+
+  QGradientStops stops;
+  stops << QGradientStop(start, QColor(0, 0, 0, kDropShadowAlpha[0]));
+  for (int i = 0; i < kDropShadowSize; ++i) {
+    stops << QGradientStop(start + (i + 0.5) * pixel_length, QColor(0, 0, 0, kDropShadowAlpha[i]));
+  }
+  stops << QGradientStop(std::min(1.0, start + kDropShadowSize * pixel_length), QColor(0, 0, 0, 0));
+  return stops;
+
+}
 
 #ifdef HAVE_LAYERSHELLQT
 void LayerShellRegistryGlobal(void *data, wl_registry *registry, const uint32_t name, const char *interface, const uint32_t version) {
@@ -209,14 +227,6 @@ OSDPretty::OSDPretty(const Mode mode, QWidget *parent)
   QObject::connect(fader_, &QTimeLine::valueChanged, this, &OSDPretty::FaderValueChanged);
   QObject::connect(fader_, &QTimeLine::finished, this, &OSDPretty::FaderFinished);
 
-  // Load the show edges and corners
-  QImage shadow_edge(u":/pictures/osd_shadow_edge.png"_s);
-  QImage shadow_corner(u":/pictures/osd_shadow_corner.png"_s);
-  for (int i = 0; i < 4; ++i) {
-    QTransform rotation = QTransform().rotate(90 * i);
-    shadow_edge_[i] = QPixmap::fromImage(shadow_edge.transformed(rotation));
-    shadow_corner_[i] = QPixmap::fromImage(shadow_corner.transformed(rotation));
-  }
   background_ = QPixmap(u":/pictures/osd_background.png"_s);
 
   // Set the margins to allow for the drop shadow
@@ -584,18 +594,38 @@ void OSDPretty::paintEvent(QPaintEvent *e) {
 
   QRect box(BoxBorder());
 
-  // Shadow corners
-  const int kShadowCornerSize = kDropShadowSize + kBorderRadius;
-  p.drawPixmap(0, 0, shadow_corner_[0]);
-  p.drawPixmap(width() - kShadowCornerSize, 0, shadow_corner_[1]);
-  p.drawPixmap(width() - kShadowCornerSize, height() - kShadowCornerSize, shadow_corner_[2]);
-  p.drawPixmap(0, height() - kShadowCornerSize, shadow_corner_[3]);
+  // Shadow edges, the gradients go from the edge of the box outwards.
+  const QGradientStops edge_stops = DropShadowStops(0.0, 1.0 / kDropShadowSize);
+  const int shadow_corner_size = kDropShadowSize + kBorderRadius;
+  const auto fill_shadow_edge = [&p, &edge_stops](const QRect &rect, const QPointF &box_edge, const QPointF &outer_edge) {
+    QLinearGradient edge_gradient(box_edge, outer_edge);
+    edge_gradient.setStops(edge_stops);
+    p.fillRect(rect, edge_gradient);
+  };
+  fill_shadow_edge(QRect(shadow_corner_size, 0, width() - shadow_corner_size * 2, kDropShadowSize), QPointF(0, kDropShadowSize), QPointF(0, 0));
+  fill_shadow_edge(QRect(width() - kDropShadowSize, shadow_corner_size, kDropShadowSize, height() - shadow_corner_size * 2), QPointF(width() - kDropShadowSize, 0), QPointF(width(), 0));
+  fill_shadow_edge(QRect(shadow_corner_size, height() - kDropShadowSize, width() - shadow_corner_size * 2, kDropShadowSize), QPointF(0, height() - kDropShadowSize), QPointF(0, height()));
+  fill_shadow_edge(QRect(0, shadow_corner_size, kDropShadowSize, height() - shadow_corner_size * 2), QPointF(kDropShadowSize, 0), QPointF(0, 0));
 
-  // Shadow edges
-  p.drawTiledPixmap(kShadowCornerSize, 0, width() - kShadowCornerSize * 2, kDropShadowSize, shadow_edge_[0]);
-  p.drawTiledPixmap(width() - kDropShadowSize, kShadowCornerSize, kDropShadowSize, height() - kShadowCornerSize * 2, shadow_edge_[1]);
-  p.drawTiledPixmap(kShadowCornerSize, height() - kDropShadowSize, width() - kShadowCornerSize * 2, kDropShadowSize, shadow_edge_[2]);
-  p.drawTiledPixmap(0, kShadowCornerSize, kDropShadowSize, height() - kShadowCornerSize * 2, shadow_edge_[3]);
+  // Shadow corners, the gradients go around the rounded corners of the box, from the edge of the box outwards.
+  // The gradient starts at the center of the rounded corner, and the shadow starts at the radius of the corner, a focal radius would be emulated with an image on paint engines other than the raster engine.
+  // The shadow starts half a pixel inside the radius, like in the images of the corners it was drawn with before.
+  const QGradientStops corner_stops = DropShadowStops((kBorderRadius - 0.5) / shadow_corner_size, 1.0 / shadow_corner_size);
+  const QList<QPoint> corner_centers = QList<QPoint>()
+    << QPoint(shadow_corner_size, shadow_corner_size)
+    << QPoint(width() - shadow_corner_size, shadow_corner_size)
+    << QPoint(width() - shadow_corner_size, height() - shadow_corner_size)
+    << QPoint(shadow_corner_size, height() - shadow_corner_size);
+  for (const QPoint &corner_center : corner_centers) {
+    const QRect corner_rect(corner_center.x() < width() / 2 ? 0 : corner_center.x(), corner_center.y() < height() / 2 ? 0 : corner_center.y(), shadow_corner_size, shadow_corner_size);
+    QPainterPath corner_path;
+    corner_path.addRect(corner_rect);
+    QPainterPath box_corner_path;
+    box_corner_path.addEllipse(QPointF(corner_center), kBorderRadius, kBorderRadius);
+    QRadialGradient corner_gradient(QPointF(corner_center), shadow_corner_size);
+    corner_gradient.setStops(corner_stops);
+    p.fillPath(corner_path.subtracted(box_corner_path), corner_gradient);
+  }
 
   // Box background
   p.setBrush(background_color_);
@@ -608,7 +638,10 @@ void OSDPretty::paintEvent(QPaintEvent *e) {
   background_path.addRoundedRect(box, kBorderRadius, kBorderRadius);
   p.setClipPath(background_path);
   p.setOpacity(1.0);
+  // The pattern has no device pixels, scale it smoothly on high DPI screens.
+  p.setRenderHint(QPainter::SmoothPixmapTransform);
   p.drawPixmap(box.right() - background_.width(), box.bottom() - background_.height(), background_);
+  p.setRenderHint(QPainter::SmoothPixmapTransform, false);
   p.setClipping(false);
 
   // Gradient overlay

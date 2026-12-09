@@ -28,13 +28,8 @@
 #include <QImage>
 #include <QPixmap>
 #include <QPixmapCache>
-#include <QPaintDevice>
-#include <QPaintEngine>
 #include <QList>
 #include <QSize>
-#include <QRectF>
-#include <QPointF>
-#include <QPainterPath>
 #include <QSet>
 #include <QRgb>
 #include <QColor>
@@ -51,95 +46,11 @@
 #include "widgets/fancytabbar.h"
 
 #include "devicepixels.h"
+#include "pixmaprecordingpaintdevice.h"
 
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
-
-// A paint engine which keeps the pixmaps drawn with it, and draws nothing else.
-class PixmapRecordingPaintEngine : public QPaintEngine {
- public:
-  PixmapRecordingPaintEngine() : QPaintEngine(QPaintEngine::AllFeatures) {}
-
-  bool begin(QPaintDevice *paint_device) override {
-
-    Q_UNUSED(paint_device)
-    return true;
-
-  }
-
-  bool end() override { return true; }
-
-  void updateState(const QPaintEngineState &engine_state) override { Q_UNUSED(engine_state) }
-
-  void drawPixmap(const QRectF &rect, const QPixmap &pixmap, const QRectF &source_rect) override {
-
-    Q_UNUSED(rect)
-    Q_UNUSED(source_rect)
-    pixmaps_ << pixmap;
-
-  }
-
-  void drawPath(const QPainterPath &path) override { Q_UNUSED(path) }
-
-  void drawPolygon(const QPointF *points, const int point_count, const PolygonDrawMode mode) override {
-
-    Q_UNUSED(points)
-    Q_UNUSED(point_count)
-    Q_UNUSED(mode)
-
-  }
-
-  Type type() const override { return QPaintEngine::User; }
-
-  QList<QPixmap> pixmaps() const { return pixmaps_; }
-
- private:
-  QList<QPixmap> pixmaps_;
-};
-
-// A paint device for rendering a widget, to see which pixmaps the widget draws.
-class PixmapRecordingPaintDevice : public QPaintDevice {
- public:
-  explicit PixmapRecordingPaintDevice(const QSize size) : size_(size) {}
-
-  QPaintEngine *paintEngine() const override { return &paint_engine_; }
-
-  QList<QPixmap> pixmaps() const { return paint_engine_.pixmaps(); }
-
- protected:
-  int metric(const PaintDeviceMetric paint_device_metric) const override {
-
-    switch (paint_device_metric) {
-      case PdmWidth:
-        return size_.width();
-      case PdmHeight:
-        return size_.height();
-      case PdmWidthMM:
-        return size_.width() * 254 / 960;
-      case PdmHeightMM:
-        return size_.height() * 254 / 960;
-      case PdmDepth:
-        return 32;
-      case PdmDpiX:
-      case PdmDpiY:
-      case PdmPhysicalDpiX:
-      case PdmPhysicalDpiY:
-        return 96;
-      case PdmDevicePixelRatio:
-      case PdmDevicePixelRatioScaled:
-      case PdmNumColors:
-        return QPaintDevice::metric(paint_device_metric);
-      default:
-        return 0;
-    }
-
-  }
-
- private:
-  QSize size_;
-  mutable PixmapRecordingPaintEngine paint_engine_;
-};
 
 // Returns the number of different colors in a column of the image, between the rows.
 qsizetype ColorsInColumn(const QImage &image, const int x, const int top, const int bottom) {

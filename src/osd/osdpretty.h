@@ -170,9 +170,7 @@ class OSDPretty : public QWidget {
   // The OSD is kept always on top until you click (no timer)
   bool disable_duration_;
 
-  // Cached pixmaps
-  QPixmap shadow_edge_[4];
-  QPixmap shadow_corner_[4];
+  // The background pattern
   QPixmap background_;
 
   // For dragging the OSD

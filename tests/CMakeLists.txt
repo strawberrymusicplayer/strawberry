@@ -237,6 +237,8 @@ add_test_file(src/volumeslider_test.cpp true)
 add_test(NAME volumeslider_test_scale_factor_2 COMMAND ${CMAKE_CURRENT_BINARY_DIR}/volumeslider_test${CMAKE_EXECUTABLE_SUFFIX} --gtest_filter=*DevicePixels*)
 set_tests_properties(volumeslider_test_scale_factor_2 PROPERTIES ENVIRONMENT QT_SCALE_FACTOR=2)
 add_test_file(src/osdpretty_test.cpp true)
+add_test(NAME osdpretty_test_scale_factor_2 COMMAND ${CMAKE_CURRENT_BINARY_DIR}/osdpretty_test${CMAKE_EXECUTABLE_SUFFIX} --gtest_filter=*DevicePixels*)
+set_tests_properties(osdpretty_test_scale_factor_2 PROPERTIES ENVIRONMENT QT_SCALE_FACTOR=2)
 if(HAVE_QPA_QPLATFORMNATIVEINTERFACE)
   # The screens of the offscreen platform are changed with the platform native interface.
   target_link_libraries(osdpretty_test PRIVATE Qt${QT_VERSION_MAJOR}::GuiPrivate)

@@ -58,6 +58,9 @@
 #include "osd/osdpretty.h"
 #include "osd/osdbase.h"
 
+#include "devicepixels.h"
+#include "pixmaprecordingpaintdevice.h"
+
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
@@ -239,6 +242,31 @@ TEST_F(OSDPrettyTest, FontChangeOnlyResizesShownOSD) {
   osd_->set_font(small_font);
   EXPECT_EQ(osd_->sizeHint(), osd_->size());
   EXPECT_LT(osd_->size().height(), large_size.height());
+
+}
+
+// Regression test: the drop shadow was drawn with pixmaps without device pixels, so it was scaled up on high DPI screens.
+TEST(OSDPrettyPaintTest, ShadowIsDrawnWithDevicePixels) {
+
+  OSDPretty osd(OSDPretty::Mode::Popup);
+  osd.SetMessage(u"Summary"_s, u"Message"_s, QImage());
+  osd.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&osd));
+  const int device_pixel_ratio = WholeDevicePixelRatio(osd);
+  if (device_pixel_ratio == 0) GTEST_SKIP() << "Needs a whole device pixel ratio above 1, like with QT_SCALE_FACTOR=2.";
+
+  // Only the background pattern is drawn from a pixmap without device pixels, since there is no larger version of it.
+  const QSize background_pattern_size = QPixmap(u":/pictures/osd_background.png"_s).size();
+  ASSERT_FALSE(background_pattern_size.isEmpty());
+
+  PixmapRecordingPaintDevice paint_device(osd.size());
+  osd.render(&paint_device);
+  const QList<QPixmap> pixmaps = paint_device.pixmaps();
+  for (const QPixmap &pixmap : pixmaps) {
+    if (pixmap.devicePixelRatio() < device_pixel_ratio) {
+      EXPECT_EQ(background_pattern_size, pixmap.size());
+    }
+  }
 
 }
 
