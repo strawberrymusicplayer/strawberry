@@ -205,12 +205,11 @@ TEST_F(OSDDBusTest, FallsBackWithoutNotificationServer) {
     return;
   }
 
-  if (!OSDBase::SupportsOSDPretty()) GTEST_SKIP() << "Needs the pretty OSD to fall back to.";
-
   QDBusConnection session_bus = QDBusConnection::sessionBus();
   ASSERT_TRUE(session_bus.isConnected());
 
   OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  if (!osd.SupportsOSDPretty()) GTEST_SKIP() << "Needs the pretty OSD to fall back to.";
   osd.ReloadSettings();
 
   ASSERT_TRUE(QTest::qWaitFor([&osd]() { return !osd.SupportsNativeNotifications(); }));

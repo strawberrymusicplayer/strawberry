@@ -649,6 +649,74 @@ class NativeOSD : public OSDBase {
 
 };
 
+// Records the native notification, where the pretty OSD is not supported, like on Wayland without layer shell.
+class NativeOSDWithoutPrettyOSD : public NativeOSD {
+ public:
+  bool SupportsNativeNotifications() const override { return true; }
+  bool SupportsOSDPretty() const override { return false; }
+};
+
+// Returns true when a pretty OSD is shown.
+bool PrettyOSDShown() {
+
+  const QList<QWidget*> widgets = QApplication::topLevelWidgets();
+  for (QWidget *widget : widgets) {
+    if (qobject_cast<OSDPretty*>(widget) && widget->isVisible()) return true;
+  }
+
+  return false;
+
+}
+
+// Regression test: the pretty OSD was toggled with the global shortcut also where it's not supported, the song is shown with the configured type of notification instead.
+TEST(OSDBaseTest, ToggledPrettyOSDNotShownWhereNotSupported) {
+
+  NativeOSDWithoutPrettyOSD osd;
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  osd.SongChanged(song);
+  osd.AlbumCoverLoaded(song, QUrl(), QImage());
+  osd.summary_.clear();
+
+  osd.SetPrettyOSDToggleMode(true);
+  osd.ReshowCurrentSong();
+
+  EXPECT_FALSE(PrettyOSDShown());
+  EXPECT_EQ(u"Artist - Title"_s, osd.summary_);
+
+}
+
+// Regression test: with notifications disabled, the global shortcut showed the pretty OSD also where it's not supported, the song is shown with another type of notification instead.
+TEST(OSDBaseTest, ForcedOSDNotShownAsPrettyOSDWhereNotSupported) {
+
+  {
+    Settings s;
+    s.beginGroup(OSDSettings::kSettingsGroup);
+    s.setValue(OSDSettings::kType, static_cast<int>(OSDSettings::Type::Disabled));
+    s.setValue(OSDSettings::kCustomTextEnabled, false);
+    s.endGroup();
+  }
+  const QScopeGuard remove_settings([]() {
+    Settings s;
+    s.remove(QLatin1String(OSDSettings::kSettingsGroup));
+  });
+
+  NativeOSDWithoutPrettyOSD osd;
+  osd.ReloadSettings();
+  Song song;
+  song.Init(u"Title"_s, u"Artist & Co"_s, u"Album"_s, 123);
+  osd.SongChanged(song);
+  osd.AlbumCoverLoaded(song, QUrl(), QImage());
+  EXPECT_TRUE(osd.summary_.isEmpty());
+
+  osd.ReshowCurrentSong();
+
+  EXPECT_FALSE(PrettyOSDShown());
+  // The summary of native notifications is plain text.
+  EXPECT_EQ(u"Artist & Co - Title"_s, osd.summary_);
+
+}
+
 // Regression test: the new line in the summary of the native notification was replaced with nothing, so the artist and title were shown as one word.
 TEST(OSDBaseTest, NewLineInNativeSummaryKeepsWordsApart) {
 

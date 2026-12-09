@@ -292,38 +292,35 @@ void OSDBase::MuteChanged(const bool mute) {
 
 void OSDBase::ShowMessage(const QString &summary, const QString &message, const QString &icon, const QImage &image) {
 
-  if (pretty_popup_->toggle_mode()) {
-    pretty_popup_->ShowMessage(summary, message, image);
-  }
-  else {
-    switch (type_) {
-      case OSDSettings::Type::Native:
+  // When notifications are disabled, only the notification forced with ReshowCurrentSong() is shown.
+  if (type_ == OSDSettings::Type::Disabled && !pretty_popup_->toggle_mode() && !force_show_next_) return;
+
+  switch (ShownType()) {
+    case OSDSettings::Type::Native:
 #ifdef Q_OS_WIN32
-        Q_UNUSED(icon)
-        [[fallthrough]];
+      Q_UNUSED(icon)
+      [[fallthrough]];
 #else
-        if (image.isNull()) {
-          ShowMessageNative(summary, message, icon, QImage());
-        }
-        else {
-          ShowMessageNative(summary, message, QString(), image);
-        }
-        break;
+      if (image.isNull()) {
+        ShowMessageNative(summary, message, icon, QImage());
+      }
+      else {
+        ShowMessageNative(summary, message, QString(), image);
+      }
+      break;
 #endif
-      case OSDSettings::Type::TrayPopup:
+    case OSDSettings::Type::TrayPopup:
 #ifdef Q_OS_MACOS
-        [[fallthrough]];
+      break;
 #else
-        if (tray_icon_) tray_icon_->ShowPopup(summary, message, timeout_msec_);
-        break;
+      if (tray_icon_) tray_icon_->ShowPopup(summary, message, timeout_msec_);
+      break;
 #endif
-      case OSDSettings::Type::Disabled:
-        if (!force_show_next_) break;
-        [[fallthrough]];
-      case OSDSettings::Type::Pretty:
-        pretty_popup_->ShowMessage(summary, message, image);
-        break;
-    }
+    case OSDSettings::Type::Disabled:
+      break;
+    case OSDSettings::Type::Pretty:
+      pretty_popup_->ShowMessage(summary, message, image);
+      break;
   }
 
 }
@@ -429,9 +426,14 @@ void OSDBase::ShowPreview(const OSDSettings::Type type, const QString &line1, co
 
 OSDSettings::Type OSDBase::ShownType() const {
 
-  // The pretty OSD is shown in toggle mode, and when notifications are disabled and the notification is forced, see ShowMessage().
-  if (pretty_popup_->toggle_mode() || type_ == OSDSettings::Type::Disabled) {
+  // The pretty OSD is shown in toggle mode, which is only set when it's supported.
+  if (pretty_popup_->toggle_mode()) {
     return OSDSettings::Type::Pretty;
+  }
+
+  // When notifications are disabled and the notification is forced, it's shown with the pretty OSD, or with another type of notification where the pretty OSD is not supported, see ShowMessage().
+  if (type_ == OSDSettings::Type::Disabled) {
+    return SupportsOSDPretty() ? OSDSettings::Type::Pretty : GetSupportedType();
   }
 
   return type_;
@@ -469,7 +471,16 @@ QString OSDBase::EscapeMessage(const QString &message) const {
 }
 
 void OSDBase::SetPrettyOSDToggleMode(const bool toggle) {
+
+  // The pretty OSD can't be shown where it's not supported, then the song is shown with the configured type of notification instead.
+  if (toggle && !SupportsOSDPretty()) {
+    qLog(Debug) << "The pretty OSD is not supported, it can't be toggled.";
+    pretty_popup_->set_toggle_mode(false);
+    return;
+  }
+
   pretty_popup_->set_toggle_mode(toggle);
+
 }
 
 bool OSDBase::NativeNotificationsSupportMarkup() const { return false; }
@@ -488,7 +499,7 @@ bool OSDBase::SupportsTrayPopups() const {
   return tray_icon_->IsSystemTrayAvailable();
 }
 
-bool OSDBase::SupportsOSDPretty() {
+bool OSDBase::SupportsOSDPretty() const {
 
   // Wayland compositors don't let windows position themselves, there the OSD is shown as a layer shell surface, which not all compositors support.
   if (QGuiApplication::platformName().startsWith("wayland"_L1)) {

@@ -52,7 +52,7 @@ class OSDBase : public QObject {
   bool IsTypeSupported(const OSDSettings::Type type) const;
   virtual bool SupportsNativeNotifications() const;
   virtual bool SupportsTrayPopups() const;
-  static bool SupportsOSDPretty();
+  virtual bool SupportsOSDPretty() const;
   virtual bool NativeNotificationsSupportMarkup() const;
 
  public Q_SLOTS:
