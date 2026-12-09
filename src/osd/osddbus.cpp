@@ -100,7 +100,8 @@ OSDDBus::OSDDBus(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent)
       service_watcher_(nullptr),
       server_available_(true),
       version_(1, 1),
-      notification_id_(0) {
+      notification_id_(0),
+      notification_pending_(false) {
 
   Init();
 
@@ -188,6 +189,21 @@ void OSDDBus::ShowMessageNative(const QString &summary, const QString &message, 
 
   if (!interface_) return;
 
+  // While a notification is sent, its ID is not known yet, so another notification would not replace it, but open another one, like for each step when dragging the volume slider.
+  // Only the last notification is sent when the ID is received.
+  if (notification_pending_) {
+    queued_notification_ = Notification { summary, message, icon, image };
+    return;
+  }
+
+  SendNotification(Notification { summary, message, icon, image });
+
+}
+
+void OSDDBus::SendNotification(const Notification &notification) {
+
+  const QImage &image = notification.image;
+
   QVariantMap hints;
 
   if (!image.isNull()) {
@@ -213,7 +229,8 @@ void OSDDBus::ShowMessageNative(const QString &summary, const QString &message, 
     id = notification_id_;
   }
 
-  QDBusPendingReply<uint> reply = interface_->Notify(QCoreApplication::applicationName(), id, icon, summary, message, QStringList(), hints, timeout_msec());
+  notification_pending_ = true;
+  QDBusPendingReply<uint> reply = interface_->Notify(QCoreApplication::applicationName(), id, notification.icon, notification.summary, notification.message, QStringList(), hints, timeout_msec());
   QDBusPendingCallWatcher *watcher = new QDBusPendingCallWatcher(reply, this);
   QObject::connect(watcher, &QDBusPendingCallWatcher::finished, this, &OSDDBus::CallFinished);
 
@@ -223,17 +240,30 @@ void OSDDBus::CallFinished(QDBusPendingCallWatcher *watcher) {
 
   watcher->deleteLater();
 
+  notification_pending_ = false;
+
   const QDBusPendingReply<uint> reply = *watcher;
   if (reply.isError()) {
     qLog(Warning) << "Error sending notification" << reply.error().name();
-    if (IsServerUnavailableError(reply.error())) SetServerAvailable(false);
-    return;
+    if (IsServerUnavailableError(reply.error())) {
+      // The notification can't be sent either.
+      queued_notification_.reset();
+      SetServerAvailable(false);
+      return;
+    }
+  }
+  else {
+    const uint id = reply.value();
+    if (id != 0) {
+      notification_id_ = id;
+      last_notification_time_ = QDateTime::currentDateTime();
+    }
   }
 
-  uint id = reply.value();
-  if (id != 0) {
-    notification_id_ = id;
-    last_notification_time_ = QDateTime::currentDateTime();
+  if (queued_notification_) {
+    const Notification notification = *queued_notification_;
+    queued_notification_.reset();
+    SendNotification(notification);
   }
 
 }

@@ -24,6 +24,8 @@
 
 #include "config.h"
 
+#include <optional>
+
 #include <QtGlobal>
 #include <QObject>
 #include <QString>
@@ -57,6 +59,13 @@ class OSDDBus : public OSDBase {
   void Init();
   void RequestServerInformation();
   void ShowMessageNative(const QString &summary, const QString &message, const QString &icon = QString(), const QImage &image = QImage()) override;
+  struct Notification {
+    QString summary;
+    QString message;
+    QString icon;
+    QImage image;
+  };
+  void SendNotification(const Notification &notification);
   void SetServerAvailable(const bool available);
   static bool IsServerUnavailableError(const QDBusError &error);
 
@@ -72,6 +81,8 @@ class OSDDBus : public OSDBase {
   QVersionNumber version_;
   uint notification_id_;
   QDateTime last_notification_time_;
+  bool notification_pending_;
+  std::optional<Notification> queued_notification_;
 };
 
 QDBusArgument &operator<<(QDBusArgument &arg, const QImage &image);

@@ -58,10 +58,12 @@ constexpr char kParentSessionBusAddressVariable[] = "STRAWBERRY_TEST_PARENT_SESS
 constexpr char kNotificationsService[] = "org.freedesktop.Notifications";
 constexpr char kNotificationsPath[] = "/org/freedesktop/Notifications";
 
-// A notification server which records the notifications.
+// A notification server which records the notifications, and the ID of the notification each one replaces.
 class FakeNotifications : public QDBusVirtualObject {
  public:
   QStringList bodies;
+  QList<uint> replaces_ids;
+  uint last_id = 0;
 
   QString introspect(const QString &path) const override {
 
@@ -76,8 +78,11 @@ class FakeNotifications : public QDBusVirtualObject {
       connection.send(message.createReply(QVariantList() << u"Fake"_s << u"Strawberry"_s << u"1.0"_s << u"1.2"_s));
     }
     else if (message.member() == "Notify"_L1) {
+      const uint replaces_id = message.arguments().value(1).toUInt();
       bodies << message.arguments().value(4).toString();
-      connection.send(message.createReply(QVariant(static_cast<uint>(bodies.count()))));
+      replaces_ids << replaces_id;
+      const uint id = replaces_id != 0 ? replaces_id : ++last_id;
+      connection.send(message.createReply(QVariant(id)));
     }
     else {
       connection.send(message.createErrorReply(u"org.freedesktop.DBus.Error.UnknownMethod"_s, u"No such method"_s));
@@ -246,6 +251,41 @@ TEST_F(OSDDBusTest, NativeWithNotificationServer) {
   ASSERT_TRUE(QTest::qWaitFor([&fake_notifications]() { return !fake_notifications.bodies.isEmpty(); }));
   EXPECT_EQ(QStringList() << u"Volume 50%"_s, fake_notifications.bodies);
   EXPECT_TRUE(osd.SupportsNativeNotifications());
+
+  session_bus.unregisterService(QLatin1String(kNotificationsService));
+  session_bus.unregisterObject(QLatin1String(kNotificationsPath));
+
+}
+
+// Regression test: notifications shown before the ID of the first notification was received didn't replace it, so dragging the volume slider opened a notification for each step.
+TEST_F(OSDDBusTest, NotificationsWhileSendingReplaceNotification) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  QDBusConnection session_bus = QDBusConnection::sessionBus();
+  ASSERT_TRUE(session_bus.isConnected());
+
+  FakeNotifications fake_notifications;
+  ASSERT_TRUE(session_bus.registerVirtualObject(QLatin1String(kNotificationsPath), &fake_notifications));
+  ASSERT_TRUE(session_bus.registerService(QLatin1String(kNotificationsService)));
+
+  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  osd.ReloadSettings();
+
+  // The volume changes faster than the notification server replies, like when dragging the volume slider.
+  for (uint volume = 1; volume <= 10; ++volume) {
+    osd.VolumeChanged(volume);
+  }
+
+  ASSERT_TRUE(QTest::qWaitFor([&fake_notifications]() { return fake_notifications.bodies.count() >= 2; }));
+  QTest::qWait(200);
+
+  // The first notification is sent, and the last one replaces it when its ID is received.
+  EXPECT_EQ(QStringList() << u"Volume 1%"_s << u"Volume 10%"_s, fake_notifications.bodies);
+  EXPECT_EQ(QList<uint>() << 0 << 1, fake_notifications.replaces_ids);
 
   session_bus.unregisterService(QLatin1String(kNotificationsService));
   session_bus.unregisterObject(QLatin1String(kNotificationsPath));
