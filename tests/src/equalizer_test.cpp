@@ -110,6 +110,11 @@ class EqualizerTest : public ::testing::Test {
 
   static QStringList PresetNames(Equalizer *equalizer) { return equalizer->presets_.keys(); }
 
+  static void AddPresetAndSave(Equalizer *equalizer, const QString &name) {
+    equalizer->AddPreset(name, Equalizer::Params());
+    equalizer->Save();
+  }
+
   // A precise timer, the remaining time of a coarse timer with a long interval is not exact.
   static void SetSaveDelay(Equalizer *equalizer, const int msec) {
     equalizer->save_timer_->setTimerType(Qt::PreciseTimer);
@@ -195,6 +200,29 @@ TEST_F(EqualizerTest, StereoBalancerLabelsAreDisabledWithSlider) {
   // The stereo balancer is enabled when the settings are loaded.
   Equalizer equalizer;
   EXPECT_TRUE(StereoBalancerControlsEnabled(&equalizer));
+
+}
+
+// Regression test: the presets were saved sorted by their untranslated name, so the order of the built-in presets changed after the settings were saved.
+TEST_F(EqualizerTest, PresetOrderIsKeptAfterSaving) {
+
+  QStringList presets_shown;
+  {
+    Equalizer equalizer;
+    QComboBox *combobox = PresetComboBox(&equalizer);
+    for (int i = 0; i < combobox->count(); ++i) presets_shown << combobox->itemText(i);
+    ASSERT_EQ(u"Custom"_s, presets_shown.value(0));
+
+    // A new preset is shown after the built-in presets.
+    AddPresetAndSave(&equalizer, u"A new preset"_s);
+    presets_shown << u"A new preset"_s;
+  }
+
+  Equalizer equalizer;
+  QComboBox *combobox = PresetComboBox(&equalizer);
+  QStringList presets_loaded;
+  for (int i = 0; i < combobox->count(); ++i) presets_loaded << combobox->itemText(i);
+  EXPECT_EQ(presets_shown, presets_loaded);
 
 }
 

@@ -30,6 +30,7 @@
 #include <QList>
 #include <QVariant>
 #include <QString>
+#include <QStringList>
 #include <QFrame>
 #include <QKeySequence>
 #include <QLayout>
@@ -418,12 +419,22 @@ void Equalizer::Save() {
   Settings s;
   s.beginGroup(kSettingsGroup);
 
-  s.beginWriteArray(kPresets, static_cast<int>(presets_.count()));
-  int i = 0;
-  for (auto it = presets_.cbegin(); it != presets_.cend(); ++it) {
-    s.setArrayIndex(i++);
-    s.setValue(kName, it.key());
-    s.setValue(kParams, QVariant::fromValue(it.value()));
+  QStringList names;
+  names.reserve(presets_.size());
+  for (int i = 0; i < ui_->preset->count(); ++i) {
+    const QString name = ui_->preset->itemData(i).toString();
+    if (presets_.contains(name) && !names.contains(name)) names << name;
+  }
+  const QStringList preset_names = presets_.keys();
+  for (const QString &name : preset_names) {
+    if (!names.contains(name)) names << name;
+  }
+
+  s.beginWriteArray(kPresets, static_cast<int>(names.size()));
+  for (int i = 0; i < names.size(); ++i) {
+    s.setArrayIndex(i);
+    s.setValue(kName, names.at(i));
+    s.setValue(kParams, QVariant::fromValue(presets_.value(names.at(i))));
   }
   s.endArray();
 
