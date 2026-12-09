@@ -430,6 +430,47 @@ TEST(OSDBaseTest, ShownAgainDoesntShowNextMessageWhenDisabled) {
 
 }
 
+// The paused, stopped and volume messages are escaped for the pretty OSD like the song.
+TEST(OSDBaseTest, PausedStoppedAndVolumeEscapedForPrettyOSD) {
+
+  Settings s;
+  s.beginGroup(OSDSettings::kSettingsGroup);
+  s.setValue(OSDSettings::kType, static_cast<int>(OSDSettings::Type::Pretty));
+  s.setValue(OSDSettings::kCustomTextEnabled, false);
+  s.setValue(OSDSettings::kShowOnPausePlayback, true);
+  s.setValue(OSDSettings::kShowOnVolumeChange, true);
+  s.endGroup();
+  const QScopeGuard remove_settings([]() {
+    Settings settings;
+    settings.beginGroup(OSDSettings::kSettingsGroup);
+    settings.remove(OSDSettings::kType);
+    settings.remove(OSDSettings::kCustomTextEnabled);
+    settings.remove(OSDSettings::kShowOnPausePlayback);
+    settings.remove(OSDSettings::kShowOnVolumeChange);
+    settings.endGroup();
+  });
+
+  OSDBase osd{SharedPtr<SystemTrayIcon>()};
+  osd.ReloadSettings();
+  const Song song = HtmlSong();
+  osd.SongChanged(song);
+  osd.AlbumCoverLoaded(song, QUrl(), QImage());
+  EXPECT_EQ(u"Artist &amp; Co - &lt;i&gt;Title&lt;/i&gt;"_s, PrettyOSDText(u"summary"_s));
+  EXPECT_EQ(u"&lt;b&gt;Album&lt;/b&gt;"_s, PrettyOSDText(u"message"_s));
+
+  osd.Paused();
+  EXPECT_EQ(u"Artist &amp; Co - &lt;i&gt;Title&lt;/i&gt;"_s, PrettyOSDText(u"summary"_s));
+  EXPECT_EQ(u"Paused"_s, PrettyOSDText(u"message"_s));
+
+  osd.VolumeChanged(50);
+  EXPECT_EQ(u"Volume 50%"_s, PrettyOSDText(u"message"_s));
+
+  osd.Stopped();
+  EXPECT_EQ(u"Artist &amp; Co - &lt;i&gt;Title&lt;/i&gt;"_s, PrettyOSDText(u"summary"_s));
+  EXPECT_EQ(u"Stopped"_s, PrettyOSDText(u"message"_s));
+
+}
+
 #if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
 
 // Records the native notification instead of showing it.

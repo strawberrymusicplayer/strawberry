@@ -168,18 +168,14 @@ void OSDBase::ShowPlaying(const Song &song, const QUrl &cover_url, const QImage 
   // Don't change tray icon details if it's a preview
   if (!preview && tray_icon_) tray_icon_->SetNowPlaying(song, cover_url);
 
-  QStringList message_parts;
-  QString summary;
-  bool html_escaped = false;
+  const QString summary = SongSummary(song);
+  QString message;
   if (use_custom_text_) {
-    summary = ReplaceMessage(MessageType::Summary, custom_text1_, song);
-    message_parts << ReplaceMessage(MessageType::Message, custom_text2_, song);
+    // The custom text is escaped when the variables are replaced.
+    message = ReplaceMessage(MessageType::Message, custom_text2_, song);
   }
   else {
-    summary = song.PrettyTitle();
-    if (!song.artist().isEmpty()) {
-      summary = QStringLiteral("%1 - %2").arg(song.artist(), summary);
-    }
+    QStringList message_parts;
     if (!song.album().isEmpty()) {
       message_parts << song.album();
     }
@@ -189,19 +185,8 @@ void OSDBase::ShowPlaying(const Song &song, const QUrl &cover_url, const QImage 
     if (song.track() > 0) {
       message_parts << tr("track %1").arg(song.track());
     }
-    if (ShownType() == OSDSettings::Type::Pretty) {
-      summary = summary.toHtmlEscaped();
-      html_escaped = true;
-    }
-#if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
-    else if (ShownType() == OSDSettings::Type::Native) {
-      html_escaped = true;
-    }
-#endif
+    message = EscapeMessage(message_parts.join(", "_L1));
   }
-
-  QString message = message_parts.join(", "_L1);
-  if (html_escaped) message = message.toHtmlEscaped();
 
   if (show_art_) {
     ShowMessage(summary, message, u"notification-audio-play"_s, image);
@@ -225,25 +210,13 @@ void OSDBase::SongChanged(const Song &song) {
 void OSDBase::Paused() {
 
   if (show_on_pause_) {
-    QString summary;
-    if (use_custom_text_) {
-      summary = ReplaceMessage(MessageType::Summary, custom_text1_, last_song_);
-    }
-    else {
-      summary = last_song_.PrettyTitle();
-      if (!last_song_.artist().isEmpty()) {
-        summary.prepend(" - "_L1);
-        summary.prepend(last_song_.artist());
-      }
-      if (ShownType() == OSDSettings::Type::Pretty) {
-        summary = summary.toHtmlEscaped();
-      }
-    }
+    const QString summary = SongSummary(last_song_);
+    const QString message = EscapeMessage(tr("Paused"));
     if (show_art_) {
-      ShowMessage(summary, tr("Paused"), QString(), last_image_);
+      ShowMessage(summary, message, QString(), last_image_);
     }
     else {
-      ShowMessage(summary, tr("Paused"));
+      ShowMessage(summary, message);
     }
   }
 
@@ -270,26 +243,13 @@ void OSDBase::Stopped() {
     return;
   }
 
-  QString summary;
-  if (use_custom_text_) {
-    summary = ReplaceMessage(MessageType::Summary, custom_text1_, last_song_);
-  }
-  else {
-    summary = last_song_.PrettyTitle();
-    if (!last_song_.artist().isEmpty()) {
-      summary.prepend(" - "_L1);
-      summary.prepend(last_song_.artist());
-    }
-    if (ShownType() == OSDSettings::Type::Pretty) {
-      summary = summary.toHtmlEscaped();
-    }
-  }
-
+  const QString summary = SongSummary(last_song_);
+  const QString message = EscapeMessage(tr("Stopped"));
   if (show_art_) {
-    ShowMessage(summary, tr("Stopped"), QString(), last_image_);
+    ShowMessage(summary, message, QString(), last_image_);
   }
   else {
-    ShowMessage(summary, tr("Stopped"));
+    ShowMessage(summary, message);
   }
 
   last_song_ = Song();
@@ -315,17 +275,7 @@ void OSDBase::VolumeChanged(const uint value) {
 
   if (!show_on_volume_change_) return;
 
-  QString message = tr("Volume %1%").arg(value);
-  if (ShownType() == OSDSettings::Type::Pretty) {
-    message = message.toHtmlEscaped();
-  }
-#if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
-  else if (ShownType() == OSDSettings::Type::Native) {
-    message = message.toHtmlEscaped();
-  }
-#endif
-
-  ShowMessage(QCoreApplication::applicationName(), message);
+  ShowMessage(QCoreApplication::applicationName(), EscapeMessage(tr("Volume %1%").arg(value)));
 
 }
 
@@ -333,17 +283,7 @@ void OSDBase::MuteChanged(const bool mute) {
 
   if (!show_on_volume_change_) return;
 
-  QString message = mute ? tr("Muted") : tr("Unmuted");
-  if (ShownType() == OSDSettings::Type::Pretty) {
-    message = message.toHtmlEscaped();
-  }
-#if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
-  else if (ShownType() == OSDSettings::Type::Native) {
-    message = message.toHtmlEscaped();
-  }
-#endif
-
-  ShowMessage(QCoreApplication::applicationName(), message);
+  ShowMessage(QCoreApplication::applicationName(), EscapeMessage(mute ? tr("Muted") : tr("Unmuted")));
 
 }
 
@@ -494,6 +434,40 @@ OSDSettings::Type OSDBase::ShownType() const {
   }
 
   return type_;
+
+}
+
+QString OSDBase::SongSummary(const Song &song) {
+
+  // The custom text is escaped when the variables are replaced.
+  if (use_custom_text_) {
+    return ReplaceMessage(MessageType::Summary, custom_text1_, song);
+  }
+
+  QString summary = song.PrettyTitle();
+  if (!song.artist().isEmpty()) {
+    summary = QStringLiteral("%1 - %2").arg(song.artist(), summary);
+  }
+
+  // The summary of D-Bus notifications is plain text, only the message can have markup.
+  if (ShownType() == OSDSettings::Type::Pretty) {
+    summary = summary.toHtmlEscaped();
+  }
+
+  return summary;
+
+}
+
+QString OSDBase::EscapeMessage(const QString &message) const {
+
+  const OSDSettings::Type shown_type = ShownType();
+#if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
+  const bool html = shown_type == OSDSettings::Type::Pretty || shown_type == OSDSettings::Type::Native;
+#else
+  const bool html = shown_type == OSDSettings::Type::Pretty;
+#endif
+
+  return html ? message.toHtmlEscaped() : message;
 
 }
 
