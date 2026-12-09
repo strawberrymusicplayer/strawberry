@@ -97,6 +97,7 @@ class Equalizer : public QDialog {
   void SaveCurrentParams();
   void SaveLater();
   QString SaveCurrentPreset();
+  void SetStereoBalancerControlsEnabled(const bool enabled);
 
  private:
   Ui_Equalizer *ui_;

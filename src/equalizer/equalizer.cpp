@@ -153,8 +153,7 @@ void Equalizer::ReloadSettings() {
   ui_->slider_container->setEnabled(ui_->enable_equalizer->isChecked());
 
   ui_->enable_stereo_balancer->setChecked(s.value(kEnableStereoBalancer, false).toBool());
-  ui_->slider_label_layout->setEnabled(ui_->enable_stereo_balancer->isChecked());
-  ui_->stereo_balance_slider->setEnabled(ui_->enable_stereo_balancer->isChecked());
+  SetStereoBalancerControlsEnabled(ui_->enable_stereo_balancer->isChecked());
 
   ui_->stereo_balance_slider->setValue(s.value(kStereoBalance, 0).toInt());
 
@@ -329,9 +328,18 @@ void Equalizer::StereoBalancerEnabledChangedSlot(const bool enabled) {
     ui_->stereo_balance_slider->setValue(0);
     Q_EMIT StereoBalanceChanged(stereo_balance());
   }
-  ui_->stereo_balance_slider->setEnabled(enabled);
+  SetStereoBalancerControlsEnabled(enabled);
   Q_EMIT StereoBalancerEnabledChanged(enabled);
   Save();
+
+}
+
+void Equalizer::SetStereoBalancerControlsEnabled(const bool enabled) {
+
+  ui_->label_left->setEnabled(enabled);
+  ui_->label_balance->setEnabled(enabled);
+  ui_->label_right->setEnabled(enabled);
+  ui_->stereo_balance_slider->setEnabled(enabled);
 
 }
 

@@ -24,6 +24,9 @@
 #include <QTranslator>
 #include <QInputDialog>
 #include <QComboBox>
+#include <QCheckBox>
+#include <QLabel>
+#include <QList>
 #include <QSlider>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -115,6 +118,18 @@ class EqualizerTest : public ::testing::Test {
   static bool SaveTimerActive(Equalizer *equalizer) { return equalizer->save_timer_->isActive(); }
   static int SaveTimerRemainingTime(Equalizer *equalizer) { return equalizer->save_timer_->remainingTime(); }
 
+  // Returns true when the stereo balance slider and its labels are enabled, or false when they are all disabled, and fails when some are enabled and others are not.
+  static bool StereoBalancerControlsEnabled(Equalizer *equalizer) {
+
+    const QList<QWidget*> controls = QList<QWidget*>() << equalizer->findChild<QLabel*>(u"label_left"_s) << equalizer->findChild<QLabel*>(u"label_balance"_s) << equalizer->findChild<QLabel*>(u"label_right"_s) << equalizer->findChild<QSlider*>(u"stereo_balance_slider"_s);
+    const bool enabled = controls.constFirst()->isEnabled();
+    for (QWidget *control : controls) {
+      EXPECT_EQ(enabled, control->isEnabled()) << control->objectName().toStdString();
+    }
+    return enabled;
+
+  }
+
   static void SetStereoBalance(Equalizer *equalizer, const int value) { equalizer->findChild<QSlider*>(u"stereo_balance_slider"_s)->setValue(value); }
 
   static QVariant SavedValue(const QString &key) {
@@ -159,6 +174,29 @@ class EqualizerTest : public ::testing::Test {
 };
 
 namespace {
+
+// Regression test: the labels of the stereo balance slider were not disabled with the slider when the stereo balancer is disabled.
+TEST_F(EqualizerTest, StereoBalancerLabelsAreDisabledWithSlider) {
+
+  {
+    Equalizer equalizer;
+    EXPECT_FALSE(StereoBalancerControlsEnabled(&equalizer));
+
+    QCheckBox *enable_stereo_balancer = equalizer.findChild<QCheckBox*>(u"enable_stereo_balancer"_s);
+    enable_stereo_balancer->setChecked(true);
+    EXPECT_TRUE(StereoBalancerControlsEnabled(&equalizer));
+
+    enable_stereo_balancer->setChecked(false);
+    EXPECT_FALSE(StereoBalancerControlsEnabled(&equalizer));
+
+    enable_stereo_balancer->setChecked(true);
+  }
+
+  // The stereo balancer is enabled when the settings are loaded.
+  Equalizer equalizer;
+  EXPECT_TRUE(StereoBalancerControlsEnabled(&equalizer));
+
+}
 
 // Regression test: the preset was saved under the translated name, which is not shown since it has the same text as the built-in preset, so the built-in preset kept the old values.
 TEST_F(EqualizerTest, SavingTranslatedPresetSavesBuiltInPreset) {
