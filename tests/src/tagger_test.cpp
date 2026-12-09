@@ -67,6 +67,7 @@
 #include <taglib/infotag.h>
 #include <taglib/apetag.h>
 #include <taglib/apeitem.h>
+#include <taglib/apefooter.h>
 #include <taglib/attachedpictureframe.h>
 #include <taglib/flacpicture.h>
 #include <taglib/vorbisfile.h>
@@ -3063,6 +3064,44 @@ TEST_F(TaggerTest, TestFLACAudioFileSavingSyncedLyricsKeepsPlainLyricsFromLyrics
   const Song song = ReadSongFromFile(r.fileName());
   EXPECT_EQ(u"[00:01.00]Line one"_s, song.synced_lyrics());
   EXPECT_EQ(u"new lyrics"_s, song.lyrics());
+
+}
+
+// Regression test: empty values were set as empty APE items, which are not written, but are counted in the number of items of the tag, so the number of items in the footer was wrong.
+TEST_F(TaggerTest, TestWavPackAudioFileEmptyValuesAreNotCountedAsItems) {
+
+  TemporaryResource r(u":/audio/strawberry.wv"_s);
+
+  const auto check_items = [&r](const bool expect_values) {
+    TagLib::WavPack::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    ASSERT_TRUE(file.hasAPETag());
+    const TagLib::APE::Tag *tag = file.APETag();
+    EXPECT_EQ(static_cast<unsigned int>(tag->itemListMap().size()), tag->footer()->itemCount());
+    for (const char *key : { "ALBUM ARTIST", "COMPOSER", "GROUPING", "PERFORMER", "LYRICS" }) {
+      SCOPED_TRACE(key);
+      EXPECT_EQ(expect_values, tag->itemListMap().contains(key));
+    }
+  };
+
+  Song song;
+  song.set_title(u"Title"_s);
+  song.set_albumartist(u"Album Artist"_s);
+  song.set_composer(u"Composer"_s);
+  song.set_grouping(u"Grouping"_s);
+  song.set_performer(u"Performer"_s);
+  song.set_lyrics(u"Lyrics"_s);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  check_items(true);
+
+  // Clearing the values removes the items.
+  song.set_albumartist(QString());
+  song.set_composer(QString());
+  song.set_grouping(QString());
+  song.set_performer(QString());
+  song.set_lyrics(QString());
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  check_items(false);
 
 }
 

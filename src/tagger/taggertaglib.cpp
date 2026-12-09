@@ -2051,12 +2051,12 @@ void TaggerTagLib::SetAPETag(TagLib::APE::Tag *tag, const Song &song, const QStr
   const TagLib::APE::ItemListMap items = tag->itemListMap();
   const QString previous_disc = items.contains(kAPE_Disc) ? TagLibStringToQString(items[kAPE_Disc].toString()) : QString();
 
-  tag->setItem(kAPE_AlbumArtist, TagLib::APE::Item(kAPE_AlbumArtist, TagLib::StringList(QStringToTagLibString(song.albumartist()))));
+  tag->addValue(kAPE_AlbumArtist, QStringToTagLibString(song.albumartist()), true);
   tag->addValue(kAPE_Track, QStringToTagLibString(NumberWithTotal(song.track(), previous_track)), true);
   tag->addValue(kAPE_Disc, QStringToTagLibString(NumberWithTotal(song.disc(), previous_disc)), true);
-  tag->setItem(kAPE_Composer, TagLib::APE::Item(kAPE_Composer, TagLib::StringList(QStringToTagLibString(song.composer()))));
-  tag->setItem(kAPE_Grouping, TagLib::APE::Item(kAPE_Grouping, TagLib::StringList(QStringToTagLibString(song.grouping()))));
-  tag->setItem(kAPE_Performer, TagLib::APE::Item(kAPE_Performer, TagLib::StringList(QStringToTagLibString(song.performer()))));
+  tag->addValue(kAPE_Composer, QStringToTagLibString(song.composer()), true);
+  tag->addValue(kAPE_Grouping, QStringToTagLibString(song.grouping()), true);
+  tag->addValue(kAPE_Performer, QStringToTagLibString(song.performer()), true);
   // Lyrics stored elsewhere, in the database only or in an LRC file next to the media file, are not written to the tags.
   if (WriteLyricsToTags(song.lyrics_storage_type())) {
     SetLyrics(tag, song.lyrics());
@@ -2850,7 +2850,7 @@ void TaggerTagLib::SetLyrics(TagLib::Ogg::XiphComment *vorbis_comment, const QSt
 
 void TaggerTagLib::SetLyrics(TagLib::APE::Tag *tag, const QString &lyrics) const {
 
-  tag->setItem(kAPE_Lyrics, TagLib::APE::Item(kAPE_Lyrics, QStringToTagLibString(lyrics)));
+  tag->addValue(kAPE_Lyrics, QStringToTagLibString(lyrics), true);
 
 }
 
