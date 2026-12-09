@@ -26,6 +26,7 @@
 #include <QString>
 #include <QUrl>
 #include <QSystemTrayIcon>
+#include <QSignalSpy>
 
 #include "core/song.h"
 #include "systemtrayicon/qtsystemtrayicon.h"
@@ -69,6 +70,21 @@ TEST(SystemTrayIconTest, PopupMessageIsEscapedForStatusNotifierItemSystemTray) {
   }
 
   EXPECT_EQ(u"Foo &lt;Bar&gt; &amp; Baz"_s, SystemTrayIcon::PopupMessage(u"Foo <Bar> & Baz"_s));
+
+}
+
+// Regression test: a double-click, which the system tray sends as a trigger for the click followed by a double-click, showed the window and hid it again.
+TEST(SystemTrayIconTest, DoubleClickShowsOrHidesOnce) {
+
+  SystemTrayIcon systemtrayicon;
+  QSignalSpy show_hide_spy(&systemtrayicon, &SystemTrayIcon::ShowHide);
+
+  Q_EMIT systemtrayicon.activated(QSystemTrayIcon::Trigger);
+  EXPECT_EQ(1, show_hide_spy.count());
+
+  Q_EMIT systemtrayicon.activated(QSystemTrayIcon::Trigger);
+  Q_EMIT systemtrayicon.activated(QSystemTrayIcon::DoubleClick);
+  EXPECT_EQ(2, show_hide_spy.count());
 
 }
 
