@@ -132,6 +132,7 @@ class OSDPretty : public QWidget {
   void SetLayerShellPosition(QScreen *screen, const QPoint pos, const bool right_edge, const bool bottom_edge);
   void RecreateLayerShellSurface();
   void RecreatePlatformWindow();
+  void RecreateHiddenPlatformWindow();
   QPoint LayerShellPopupPos(const QRect geometry, const QPoint pos) const;
 #endif
   QRect PopupGeometry(QScreen *screen) const;
@@ -179,6 +180,7 @@ class OSDPretty : public QWidget {
   QPoint layer_shell_committed_pos_;
   QGraphicsOpacityEffect *opacity_effect_;
   bool layer_shell_dragging_;
+  bool recreate_platform_window_queued_;
 #endif
 
   // For timeout of notification

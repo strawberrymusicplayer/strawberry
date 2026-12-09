@@ -27,6 +27,7 @@
 #include <QApplication>
 #include <QGuiApplication>
 #include <QWindow>
+#include <QMetaObject>
 #include <QScreen>
 #include <QWidget>
 #include <QString>
@@ -157,6 +158,7 @@ OSDPretty::OSDPretty(const Mode mode, QWidget *parent)
       layer_shell_window_(nullptr),
       opacity_effect_(nullptr),
       layer_shell_dragging_(false),
+      recreate_platform_window_queued_(false),
 #endif
       timeout_(new QTimer(this)),
       popup_duration_(5s),
@@ -353,6 +355,17 @@ void OSDPretty::RecreatePlatformWindow() {
   layer_shell_window_ = nullptr;
   destroy();
   InitLayerShell();
+
+}
+
+void OSDPretty::RecreateHiddenPlatformWindow() {
+
+  recreate_platform_window_queued_ = false;
+
+  // The OSD can be shown again before this, then the platform window is created again the next time it is hidden.
+  if (!isVisible() && layer_shell_window_) {
+    RecreatePlatformWindow();
+  }
 
 }
 
@@ -679,8 +692,10 @@ void OSDPretty::setVisible(bool visible) {
     // KWin keeps the buffers of a hidden layer shell surface until it renders again, which it doesn't while the screen is off.
     // Qt's Wayland backing store waits without a timeout when all its buffers are in use by the compositor, so showing and fading the OSD several times while the screen is off blocks the main thread until the screen is turned on.
     // Create the platform window and its backing store again when the OSD is hidden, so it gets new buffers the next time it is shown.
-    if (was_visible && !visible && layer_shell_window_) {
-      RecreatePlatformWindow();
+    // It's done after returning to the event loop, since the OSD can be hidden in one of its own mouse events, and Qt still uses the window after the event.
+    if (was_visible && !visible && layer_shell_window_ && !recreate_platform_window_queued_) {
+      recreate_platform_window_queued_ = true;
+      QMetaObject::invokeMethod(this, &OSDPretty::RecreateHiddenPlatformWindow, Qt::QueuedConnection);
     }
 #endif
   }
@@ -883,9 +898,14 @@ void OSDPretty::mouseMoveEvent(QMouseEvent *e) {
       // The surface is created again on the other screen, and the mouse positions the compositor sends for it after this depend on the compositor, so end the drag here.
       // The OSD is shown under the mouse on the other screen, where it can be dragged further.
       // Save the position like when the drag ends, at the edges as -1, so it doesn't depend on the size of the preview.
+      // The surface is created again after returning to the event loop, since Qt still uses the window after this mouse event.
       layer_shell_dragging_ = false;
       popup_pos_ = LayerShellPopupPos(geometry, new_pos);
-      RecreateLayerShellSurface();
+      QMetaObject::invokeMethod(this, [this]() {
+        if (isVisible() && layer_shell_window_) {
+          RecreateLayerShellSurface();
+        }
+      }, Qt::QueuedConnection);
       Q_EMIT PositionChanged();
     }
     return;
