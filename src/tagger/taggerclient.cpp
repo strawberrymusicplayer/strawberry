@@ -543,11 +543,7 @@ void TaggerClient::SaveSongsPlaycountAsync(const SongList &songs) {
   Q_ASSERT(exited_ || QThread::currentThread() != thread());
 
   for (const Song &song : songs) {
-    SharedPtr<QMetaObject::Connection> connection = make_shared<QMetaObject::Connection>();
-    TaggerReplyPtr reply = SaveSongPlaycountAsync(song.url().toLocalFile(), song.playcount());
-    *connection = QObject::connect(&*reply, &TaggerReply::Finished, this, [reply, connection]() {
-      QObject::disconnect(*connection);
-    }, Qt::QueuedConnection);
+    (void)SaveSongPlaycountAsync(song.url().toLocalFile(), song.playcount());
   }
 
 }
@@ -581,11 +577,7 @@ void TaggerClient::SaveSongsRatingAsync(const SongList &songs) {
   Q_ASSERT(exited_ || QThread::currentThread() != thread());
 
   for (const Song &song : songs) {
-    SharedPtr<QMetaObject::Connection> connection = make_shared<QMetaObject::Connection>();
-    TaggerReplyPtr reply = SaveSongRatingAsync(song.url().toLocalFile(), song.rating());
-    *connection = QObject::connect(&*reply, &TaggerReply::Finished, this, [reply, connection]() {
-      QObject::disconnect(*connection);
-    }, Qt::QueuedConnection);
+    (void)SaveSongRatingAsync(song.url().toLocalFile(), song.rating());
   }
 
 }

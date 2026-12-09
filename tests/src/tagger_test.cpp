@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <string>
 #include <functional>
+#include <atomic>
 
 #include <QFile>
 #include <QImage>
@@ -44,6 +45,7 @@
 #include <QThread>
 #include <QEventLoop>
 #include <QSemaphore>
+#include <QTest>
 
 #include <taglib/tstring.h>
 #include <taglib/asffile.h>
@@ -4601,6 +4603,32 @@ TEST(TaggerGMETest, OpenErrorHasReason) {
   const TaggerResult result = GME::ReadFile(QFileInfo(filename), &song);
   EXPECT_EQ(TaggerResult::ErrorCode::FileOpenError, result.error_code);
   EXPECT_TRUE(result.error_string().contains(open_error)) << result.error_string().toStdString();
+
+}
+
+// Regression test: when the last reference to a reply was released in the tagger thread, the reply was deleted in the tagger thread, while it belongs to the thread which created it, which could be processing an event for it.
+TEST_F(TaggerTest, TestReplyIsDeletedInItsOwnThread) {
+
+  TemporaryResource r(u":/audio/strawberry.flac"_s);
+
+  // Block the tagger thread, so the reference to the reply is released here before the request is processed, and the tagger thread releases the last reference.
+  QSemaphore blocker;
+  QMetaObject::invokeMethod(tagger_client_, [&blocker]() { blocker.acquire(); }, Qt::QueuedConnection);
+
+  std::atomic<bool> deleted = false;
+  std::atomic<QThread*> deleted_in_thread = nullptr;
+  {
+    TaggerReplyPtr reply = tagger_client_->SaveSongPlaycountAsync(r.fileName(), 5);
+    // Without a context object, the functor is called directly, in the thread which deletes the reply.
+    QObject::connect(&*reply, &QObject::destroyed, [&deleted, &deleted_in_thread]() {
+      deleted_in_thread = QThread::currentThread();
+      deleted = true;
+    });
+  }
+
+  blocker.release();
+  ASSERT_TRUE(QTest::qWaitFor([&deleted]() { return deleted.load(); }, 10000));
+  EXPECT_EQ(QThread::currentThread(), deleted_in_thread.load());
 
 }
 
