@@ -34,6 +34,7 @@
 #include <QApplication>
 #include <QWidget>
 #include <QLabel>
+#include <QTest>
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
@@ -158,7 +159,7 @@ TEST_F(OSDPrettyTest, MessageAfterSecondHideDuringFadeOutIsShown) {
 
 }
 
-// Clicking the OSD fades it out while the timeout of the message is still running, it must not fade out the next message while it fades in.
+// Clicking the OSD fades it out before the timeout of the message, the timeout must not fade out the next message while it fades in.
 TEST_F(OSDPrettyTest, MessageAfterClickDuringFadeOutStopsPreviousTimeout) {
 
   QTimer *popup_timer = PopupTimer();
@@ -166,7 +167,7 @@ TEST_F(OSDPrettyTest, MessageAfterClickDuringFadeOutStopsPreviousTimeout) {
 
   osd_->set_popup_duration(5000);
   ShowAndStartFadeOut();
-  ASSERT_TRUE(popup_timer->isActive());
+  EXPECT_FALSE(popup_timer->isActive());
 
   osd_->ShowMessage(u"Summary 2"_s, u"Message 2"_s, QImage());
   EXPECT_FALSE(popup_timer->isActive());
@@ -174,6 +175,29 @@ TEST_F(OSDPrettyTest, MessageAfterClickDuringFadeOutStopsPreviousTimeout) {
   // The timeout is started again when the OSD has faded back in.
   ASSERT_TRUE(WaitFor([this]() { return Opacity() >= 1.0; }));
   EXPECT_TRUE(WaitFor([popup_timer]() { return popup_timer->isActive(); }));
+
+}
+
+// Regression test: clicking the OSD hid it without stopping the timeout of the message, so the timeout could fade out the next message while it faded in.
+TEST_F(OSDPrettyTest, ClickStopsTimeout) {
+
+  QTimer *popup_timer = PopupTimer();
+  ASSERT_TRUE(popup_timer);
+
+  osd_->set_popup_duration(5000);
+  osd_->ShowMessage(u"Summary 1"_s, u"Message 1"_s, QImage());
+  ASSERT_TRUE(WaitFor([this]() { return Opacity() >= 1.0; }));
+  ASSERT_TRUE(popup_timer->isActive());
+
+  QTest::mouseClick(osd_.get(), Qt::LeftButton);
+  ASSERT_TRUE(WaitFor([this]() { return !osd_->isVisible(); }));
+  EXPECT_FALSE(popup_timer->isActive());
+
+  // The next message starts the timeout again when it has faded in.
+  osd_->ShowMessage(u"Summary 2"_s, u"Message 2"_s, QImage());
+  ASSERT_TRUE(WaitFor([this]() { return Opacity() >= 1.0; }));
+  EXPECT_TRUE(WaitFor([popup_timer]() { return popup_timer->isActive(); }));
+  EXPECT_TRUE(osd_->isVisible());
 
 }
 

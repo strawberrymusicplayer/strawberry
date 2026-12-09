@@ -661,8 +661,6 @@ void OSDPretty::ShowMessage(const QString &summary, const QString &message, cons
     }
     if (fading_out) {
       // Fade in again from the current opacity, the timeout is started in FaderFinished.
-      // The timeout of the previous message is still running when the OSD was clicked, it would fade the OSD out again.
-      timeout_->stop();
       fader_->setDirection(QTimeLine::Forward);
     }
     else {
@@ -674,6 +672,11 @@ void OSDPretty::ShowMessage(const QString &summary, const QString &message, cons
 }
 
 void OSDPretty::setVisible(bool visible) {
+
+  // Stop the timeout when the OSD is hidden, also when it's clicked before the timeout, otherwise the timeout can fade out the next message while it fades in.
+  if (!visible) {
+    timeout_->stop();
+  }
 
   if (!visible && fading_enabled_ && fader_->direction() == QTimeLine::Forward) {
     fader_->setDirection(QTimeLine::Backward);
