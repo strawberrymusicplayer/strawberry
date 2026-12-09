@@ -2653,6 +2653,19 @@ TagLib::Ogg::FieldListMap FLACVorbisCommentFields(const QString &filename) {
 
 }  // namespace
 
+// Regression test: a negative play count in the Vorbis comment was converted to an unsigned play count of about 4 billion.
+TEST_F(TaggerTest, TestFLACAudioFileNegativePlaycountIsIgnored) {
+
+  TemporaryResource r(u":/audio/strawberry.flac"_s);
+
+  SetFLACVorbisCommentField(r.fileName(), "FMPS_PLAYCOUNT", "-1");
+  EXPECT_EQ(0U, ReadSongFromFile(r.fileName()).playcount());
+
+  SetFLACVorbisCommentField(r.fileName(), "FMPS_PLAYCOUNT", "7");
+  EXPECT_EQ(7U, ReadSongFromFile(r.fileName()).playcount());
+
+}
+
 TEST_F(TaggerTest, TestFLACAudioFileLyricsFieldWithSyncedLyrics) {
 
   TemporaryResource r(u":/audio/strawberry.flac"_s);

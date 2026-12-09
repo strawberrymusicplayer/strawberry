@@ -1162,7 +1162,9 @@ void TaggerTagLib::ParseVorbisComments(const TagLib::Ogg::FieldListMap &map, QSt
 
   if (map.contains(kVorbisComment_FMPS_Playcount) && song->playcount() <= 0) {
     const int playcount = TagLibStringToQString(map[kVorbisComment_FMPS_Playcount].front()).trimmed().toInt();
-    song->set_playcount(static_cast<uint>(playcount));
+    if (playcount > 0) {
+      song->set_playcount(static_cast<uint>(playcount));
+    }
   }
   if (map.contains(kVorbisComment_FMPS_Rating) && song->rating() <= 0) song->set_rating(TagLibStringToQString(map[kVorbisComment_FMPS_Rating].front()).trimmed().toFloat());
 
