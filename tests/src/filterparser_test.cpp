@@ -226,6 +226,22 @@ TEST(FilterParserTest, UnknownLength) {
 
 }
 
+// Regression test: a '!' without '=' had no operator, so "year:!2000" matched the songs from 2000 instead of leaving them out.
+TEST(FilterParserTest, ExclamationMarkIsNotEqual) {
+
+  EXPECT_FALSE(Accepts(u"year:!2000"_s, SongWithYears(2000, -1)));
+  EXPECT_TRUE(Accepts(u"year:!2000"_s, SongWithYears(2011, -1)));
+  EXPECT_FALSE(Accepts(u"length:!3:45"_s, SongWithLength(225 * kNsecPerSec)));
+  EXPECT_FALSE(Accepts(u"rating:!4"_s, SongWithRating(0.8F)));
+  EXPECT_FALSE(Accepts(u"title:!live"_s, SongWithTitle(u"Live"_s)));
+  EXPECT_TRUE(Accepts(u"title:!live"_s, SongWithTitle(u"Studio"_s)));
+
+  // The other operators starting with '!' and '=' are unchanged.
+  EXPECT_FALSE(Accepts(u"year:!=2000"_s, SongWithYears(2000, -1)));
+  EXPECT_TRUE(Accepts(u"year:=2000"_s, SongWithYears(2000, -1)));
+
+}
+
 // Regression test: a rating which is not a rating was compared as not rated, so "rating:6" and "rating:abc" matched the songs which are not rated, and "rating:>7" matched all rated songs.
 TEST(FilterParserTest, InvalidRatingIsNotCompared) {
 

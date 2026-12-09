@@ -59,6 +59,8 @@ const QMap<QString, FilterOperator> &GetFilterOperatorsMap() {
     filter_operators_map.insert(u"="_s, FilterOperator::Eq);
     filter_operators_map.insert(u"=="_s, FilterOperator::Eq);
     filter_operators_map.insert(u"!="_s, FilterOperator::Ne);
+    // A '!' by itself is not equal too, like it's typed to leave out a value, otherwise it would have no operator, which is equal for the number columns.
+    filter_operators_map.insert(u"!"_s, FilterOperator::Ne);
     filter_operators_map.insert(u"<>"_s, FilterOperator::Ne);
     filter_operators_map.insert(u">"_s, FilterOperator::Gt);
     filter_operators_map.insert(u">="_s, FilterOperator::Ge);
