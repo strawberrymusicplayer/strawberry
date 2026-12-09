@@ -4384,6 +4384,43 @@ TEST(TaggerGMETest, SPCNonASCIIStrings) {
 
 }
 
+// Regression test: the values of an APE tag in an SPC file replaced the values from the header even when the APE tag did not have them, so an APE tag with only some of the values cleared the title, album and artist.
+TEST(TaggerGMETest, SPCAPETagKeepsHeaderValues) {
+
+  QByteArray data(0x10200, '\0');
+  data.replace(0, 33, "SNES-SPC700 Sound File Data v0.30");
+  const auto set_field = [&data](const int offset, const QByteArray &value) { data.replace(offset, static_cast<int>(value.size()), value); };
+  set_field(GME::SPC::SONG_TITLE_OFFSET, "Header Title");
+  set_field(GME::SPC::GAME_TITLE_OFFSET, "Header Game");
+  set_field(GME::SPC::ARTIST_OFFSET, "Header Artist");
+
+  // An APE tag with only the genre and the year, and a value which isn't read.
+  TagLib::APE::Tag ape_tag;
+  ape_tag.setGenre("Chiptune");
+  ape_tag.setYear(1995);
+  ape_tag.addValue("REPLAYGAIN_TRACK_GAIN", "-3.00 dB");
+  const TagLib::ByteVector ape_data = ape_tag.render();
+  data.append(ape_data.data(), static_cast<qsizetype>(ape_data.size()));
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"test.spc"_s);
+  QFile file(filename);
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  ASSERT_EQ(data.size(), file.write(data));
+  file.close();
+
+  Song song;
+  ASSERT_TRUE(GME::ReadFile(QFileInfo(filename), &song).success());
+  EXPECT_EQ(u"Header Title"_s, song.title());
+  EXPECT_EQ(u"Header Game"_s, song.album());
+  EXPECT_EQ(u"Header Artist"_s, song.artist());
+  EXPECT_EQ(u"Chiptune"_s, song.genre());
+  EXPECT_EQ(1995, song.year());
+  EXPECT_EQ(-1, song.track());
+
+}
+
 // Regression test: non-ASCII titles in VGM files were garbled, since they were decoded as UTF-16, then encoded as UTF-8 and decoded as Latin-1.
 TEST(TaggerGMETest, VGMNonASCIIStrings) {
 

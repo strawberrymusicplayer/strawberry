@@ -173,12 +173,13 @@ TaggerResult GME::SPC::Read(const QFileInfo &fileinfo, Song *song) {
       return TaggerResult::ErrorCode::FileParseError;
     }
 
-    song->set_artist(tag->artist());
-    song->set_album(tag->album());
-    song->set_title(tag->title());
-    song->set_genre(tag->genre());
-    song->set_track(static_cast<std::int32_t>(tag->track()));
-    song->set_year(static_cast<std::int32_t>(tag->year()));
+    // The APE tag can have only some of the values, like only ReplayGain, so only the values which are set replace the values from the header.
+    if (!tag->artist().isEmpty()) song->set_artist(tag->artist());
+    if (!tag->album().isEmpty()) song->set_album(tag->album());
+    if (!tag->title().isEmpty()) song->set_title(tag->title());
+    if (!tag->genre().isEmpty()) song->set_genre(tag->genre());
+    if (tag->track() > 0) song->set_track(static_cast<std::int32_t>(tag->track()));
+    if (tag->year() > 0) song->set_year(static_cast<std::int32_t>(tag->year()));
   }
 
   song->set_valid(true);
