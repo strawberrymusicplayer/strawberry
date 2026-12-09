@@ -296,12 +296,16 @@ void ContextAlbum::FadePreviousCover(SharedPtr<PreviousCover> previous_cover) {
 
   previous_cover->opacity = previous_cover->timeline->currentValue();
 
+  update();
+
 }
 
 void ContextAlbum::FadePreviousCoverFinished(SharedPtr<PreviousCover> previous_cover) {
 
   previous_cover->timeline.reset();
   previous_covers_.removeAll(previous_cover);
+
+  update();
 
 }
 

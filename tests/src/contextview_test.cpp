@@ -22,6 +22,8 @@
 #include "gtest_include.h"
 
 #include <algorithm>
+#include <functional>
+#include <utility>
 
 #include <QString>
 #include <QUrl>
@@ -38,6 +40,8 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QScopeGuard>
+#include <QEvent>
+#include <QTimeLine>
 #include <QTest>
 
 #ifdef HAVE_QPA_QPLATFORMNATIVEINTERFACE
@@ -280,8 +284,6 @@ TEST_F(ContextViewTest, StoppedIsShownWhenFadeFinishes) {
 
 }  // namespace
 
-#ifdef HAVE_QPA_QPLATFORMNATIVEINTERFACE
-
 class ContextAlbumTest : public ::testing::Test {
  protected:
   static QPixmap CurrentPixmap(const ContextAlbum &album) { return album.pixmap_current_; }
@@ -290,7 +292,62 @@ class ContextAlbumTest : public ::testing::Test {
     for (const SharedPtr<ContextAlbum::PreviousCover> &previous_cover : album.previous_covers_) pixmaps << previous_cover->pixmap;
     return pixmaps;
   }
+  static qsizetype PreviousCoverCount(const ContextAlbum &album) { return album.previous_covers_.size(); }
+  // Stops fading in the current cover, so it doesn't repaint the album.
+  static void StopFadingCurrentCover(ContextAlbum *album) { album->timeline_fade_->stop(); }
 };
+
+namespace {
+
+// Records the number of previous covers drawn with each paint of the album.
+class PaintRecorder : public QObject {
+ public:
+  explicit PaintRecorder(std::function<qsizetype()> previous_cover_count) : previous_cover_count_(std::move(previous_cover_count)) {}
+
+  bool eventFilter(QObject *watched, QEvent *event) override {
+
+    if (event->type() == QEvent::Paint) previous_cover_counts_ << previous_cover_count_();
+    return QObject::eventFilter(watched, event);
+
+  }
+
+  QList<qsizetype> previous_cover_counts_;
+
+ private:
+  std::function<qsizetype()> previous_cover_count_;
+};
+
+}  // namespace
+
+// Regression test: the previous cover was only repainted while fading out by the fade of the current cover, so when that fade was not running, the previous cover was still shown after it was faded out.
+TEST_F(ContextAlbumTest, PreviousCoverIsRepaintedWhileFadingOut) {
+
+  ContextAlbum album;
+  album.setGeometry(100, 100, 200, 200);
+  album.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&album));
+
+  QImage red(400, 200, QImage::Format_RGB32);
+  red.fill(Qt::red);
+  // The strawberry fades out while the red cover fades in, the fades take a second.
+  album.SetImage(red);
+  ASSERT_EQ(1, PreviousCoverCount(album));
+  StopFadingCurrentCover(&album);
+
+  PaintRecorder paint_recorder([&album]() { return PreviousCoverCount(album); });
+  album.installEventFilter(&paint_recorder);
+
+  ASSERT_TRUE(QTest::qWaitFor([&album]() { return PreviousCoverCount(album) == 0; }, 5000));
+  QTest::qWait(100);
+
+  // The album was repainted while the previous cover faded out, and after it was removed.
+  EXPECT_GT(paint_recorder.previous_cover_counts_.count(1), 1);
+  ASSERT_FALSE(paint_recorder.previous_cover_counts_.isEmpty());
+  EXPECT_EQ(0, paint_recorder.previous_cover_counts_.constLast());
+
+}
+
+#ifdef HAVE_QPA_QPLATFORMNATIVEINTERFACE
 
 namespace {
 
