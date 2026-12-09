@@ -1300,8 +1300,6 @@ void TaggerTagLib::ParseAPETags(const TagLib::APE::ItemListMap &map, QString *di
 
 void TaggerTagLib::ParseMP4Tags(TagLib::MP4::Tag *tag, QString *disc, QString *compilation, Song *song) const {
 
-  Q_UNUSED(compilation);
-
   // Find album artists
   if (tag->item(kMP4_AlbumArtist).isValid()) {
     const TagLib::StringList album_artists = tag->item(kMP4_AlbumArtist).toStringList();
@@ -1333,8 +1331,9 @@ void TaggerTagLib::ParseMP4Tags(TagLib::MP4::Tag *tag, QString *disc, QString *c
     song->set_originalyear(TagLibStringToQString(tag->item(kMP4_OriginalYear).toStringList().toString('\n')).left(4).toInt());
   }
 
+  // The compilation is handled with the compilation of the other tag types, so a song which is explicitly not a compilation is not made a compilation because of the artist.
   if (tag->item(kMP4_Compilation).isValid()) {
-    song->set_compilation(tag->item(kMP4_Compilation).toBool());
+    *compilation = tag->item(kMP4_Compilation).toBool() ? u"1"_s : u"0"_s;
   }
 
   {

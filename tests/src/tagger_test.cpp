@@ -2355,6 +2355,44 @@ TEST_F(TaggerTest, TestMP4AudioFileCompilation) {
 
 }
 
+// Regression test: the MP4 compilation was set directly on the song, so a song which was explicitly not a compilation was made a compilation because of the artist, and the compilation was written on the next save.
+TEST_F(TaggerTest, TestMP4AudioFileNotCompilationWithVariousArtists) {
+
+  TemporaryResource r(u":/audio/strawberry.m4a"_s);
+
+  const auto compilation_item = [&r]() {
+    TagLib::MP4::File file(TagLibFileName(r.fileName()).data());
+    if (!file.isValid() || !file.tag()->contains("cpil")) return -1;
+    return file.tag()->item("cpil").toBool() ? 1 : 0;
+  };
+
+  {
+    TagLib::MP4::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    file.tag()->setItem("aART", TagLib::StringList("Various Artists"));
+    file.tag()->setItem("cpil", TagLib::MP4::Item(false));
+    ASSERT_TRUE(file.save());
+  }
+
+  Song song = ReadSongFromFile(r.fileName());
+  ASSERT_EQ(u"Various Artists"_s, song.albumartist());
+  EXPECT_FALSE(song.compilation());
+
+  song.set_title(u"New Title"_s);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_EQ(0, compilation_item());
+
+  // Without the compilation item, the artist still makes it a compilation.
+  {
+    TagLib::MP4::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    file.tag()->removeItem("cpil");
+    ASSERT_TRUE(file.save());
+  }
+  EXPECT_TRUE(ReadSongFromFile(r.fileName()).compilation());
+
+}
+
 // A song without a compilation tag with the album artist or the artist Various Artists, in any case, is a compilation.
 TEST_F(TaggerTest, TestFLACAudioFileVariousArtistsIsCompilation) {
 
