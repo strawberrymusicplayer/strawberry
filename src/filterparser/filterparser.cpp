@@ -25,9 +25,10 @@
 #include <QtGlobal>
 #include <QtNumeric>
 #include <QString>
+#include <QStringList>
 #include <QMap>
+#include <QObject>
 
-#include "core/song.h"
 #include "filterparser.h"
 #include "filtertreenop.h"
 #include "filtertreeand.h"
@@ -731,7 +732,7 @@ QString FilterParser::ToolTip() {
          QObject::tr("rating") +
          "</span>"_L1 +
          ":>="_L1 +
-         "<span style=\"font-weight:italic;\">4</span>"_L1 +
+         "<span style=\"font-style:italic;\">4</span>"_L1 +
          "</p><p>"_L1 +
 
          QObject::tr("Multiple search terms can also be combined with \"%1\" (default) and \"%2\", as well as grouped with parentheses.")
@@ -740,7 +741,7 @@ QString FilterParser::ToolTip() {
          "</p><p><span style=\"font-weight:600;\">"_L1 +
          QObject::tr("Available fields") +
          ": "_L1 + "</span><span style=\"font-style:italic;\">"_L1 +
-         Song::kSearchColumns.join(", "_L1) +
+         GetFilterColumnsMap().keys().join(", "_L1) +
          "</span>."_L1 +
          "</p></body></html>"_L1;
 

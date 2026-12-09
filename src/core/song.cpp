@@ -169,40 +169,6 @@ const QString Song::kRowIdColumnSpec = kRowIdColumns.join(", "_L1);
 const QString Song::kBindSpec = Utilities::Prepend(u":"_s, kColumns).join(", "_L1);
 const QString Song::kUpdateSpec = Utilities::Updateify(kColumns).join(", "_L1);
 
-const QStringList Song::kTextSearchColumns = QStringList()      << u"title"_s
-                                                                << u"album"_s
-                                                                << u"artist"_s
-                                                                << u"albumartist"_s
-                                                                << u"composer"_s
-                                                                << u"performer"_s
-                                                                << u"grouping"_s
-                                                                << u"genre"_s
-                                                                << u"comment"_s
-                                                                << u"filename"_s
-                                                                << u"url"_s;
-
-const QStringList Song::kIntSearchColumns = QStringList()       << u"track"_s
-                                                                << u"year"_s
-                                                                << u"originalyear"_s
-                                                                << u"samplerate"_s
-                                                                << u"bitdepth"_s
-                                                                << u"bitrate"_s;
-
-const QStringList Song::kUIntSearchColumns = QStringList()      << u"playcount"_s
-                                                                << u"skipcount"_s;
-
-const QStringList Song::kInt64SearchColumns = QStringList()     << u"length"_s;
-
-const QStringList Song::kFloatSearchColumns = QStringList()     << u"rating"_s;
-
-const QStringList Song::kNumericalSearchColumns = QStringList() << kIntSearchColumns
-                                                                << kUIntSearchColumns
-                                                                << kInt64SearchColumns
-                                                                << kFloatSearchColumns;
-
-const QStringList Song::kSearchColumns = QStringList() << kTextSearchColumns
-                                                       << kNumericalSearchColumns;
-
 const Song::RegularExpressionList Song::kAlbumDisc = Song::RegularExpressionList()
     << QRegularExpression(u"\\s+-*\\s*(Disc|CD)\\s*([0-9]{1,2})$"_s, QRegularExpression::CaseInsensitiveOption)
     << QRegularExpression(u"\\s+-*\\s*\\(\\s*(Disc|CD)\\s*([0-9]{1,2})\\)$"_s, QRegularExpression::CaseInsensitiveOption)

@@ -129,14 +129,6 @@ class Song {
   static const QString kBindSpec;
   static const QString kUpdateSpec;
 
-  static const QStringList kTextSearchColumns;
-  static const QStringList kIntSearchColumns;
-  static const QStringList kUIntSearchColumns;
-  static const QStringList kInt64SearchColumns;
-  static const QStringList kFloatSearchColumns;
-  static const QStringList kNumericalSearchColumns;
-  static const QStringList kSearchColumns;
-
   using RegularExpressionList = QList<QRegularExpression>;
   static const RegularExpressionList kAlbumDisc;
   static const RegularExpressionList kRemastered;

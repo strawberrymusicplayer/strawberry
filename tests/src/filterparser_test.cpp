@@ -22,6 +22,9 @@
 #include "gtest_include.h"
 
 #include <QString>
+#include <QStringList>
+#include <QRegularExpression>
+#include <QRegularExpressionMatch>
 
 #include "includes/scoped_ptr.h"
 #include "core/song.h"
@@ -47,6 +50,23 @@ bool Accepts(const QString &filter, const Song &song) {
 
   const ScopedPtr<FilterTree> tree(FilterParser(filter).parse());
   return tree->accept(song);
+
+}
+
+// Regression test: the fields in the tooltip were a separate list, which did not have the sort fields, and the example value was not italic.
+TEST(FilterParserTest, ToolTipListsAllFields) {
+
+  const QString tooltip = FilterParser::ToolTip();
+
+  static const QRegularExpression fields_regex(u"Available fields: </span><span style=\"font-style:italic;\">([^<]*)</span>"_s);
+  const QRegularExpressionMatch fields_match = fields_regex.match(tooltip);
+  ASSERT_TRUE(fields_match.hasMatch());
+  const QStringList fields = fields_match.captured(1).split(u", "_s);
+  const QStringList expected_fields = QStringList() << u"album"_s << u"albumartist"_s << u"albumartistsort"_s << u"albumsort"_s << u"artist"_s << u"artistsort"_s << u"bitdepth"_s << u"bitrate"_s << u"comment"_s << u"composer"_s << u"composersort"_s << u"filename"_s << u"genre"_s << u"grouping"_s << u"length"_s << u"originalyear"_s << u"performer"_s << u"performersort"_s << u"playcount"_s << u"rating"_s << u"samplerate"_s << u"skipcount"_s << u"title"_s << u"titlesort"_s << u"track"_s << u"url"_s << u"year"_s;
+  EXPECT_EQ(expected_fields, fields);
+
+  EXPECT_FALSE(tooltip.contains("font-weight:italic"_L1));
+  EXPECT_TRUE(tooltip.contains("<span style=\"font-style:italic;\">4</span>"_L1));
 
 }
 
