@@ -211,7 +211,7 @@ void OSDBase::Paused() {
   if (show_on_pause_) {
     const QString summary = SongSummary(last_song_);
     const QString message = EscapeMessage(tr("Paused"));
-    if (show_art_) {
+    if (show_art_ && !last_image_.isNull()) {
       ShowMessage(summary, message, QString(), last_image_);
     }
     else {
@@ -244,7 +244,7 @@ void OSDBase::Stopped() {
 
   const QString summary = SongSummary(last_song_);
   const QString message = EscapeMessage(tr("Stopped"));
-  if (show_art_) {
+  if (show_art_ && !last_image_.isNull()) {
     ShowMessage(summary, message, QString(), last_image_);
   }
   else {

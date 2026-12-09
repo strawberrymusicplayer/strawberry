@@ -634,13 +634,15 @@ class NativeOSD : public OSDBase {
 
   QString summary_;
   QString message_;
+  QString icon_;
+  QImage image_;
 
  private:
   void ShowMessageNative(const QString &summary, const QString &message, const QString &icon, const QImage &image) override {
-    Q_UNUSED(icon)
-    Q_UNUSED(image)
     summary_ = summary;
     message_ = message;
+    icon_ = icon;
+    image_ = image;
   }
 
 };
@@ -655,6 +657,48 @@ TEST(OSDBaseTest, NewLineInNativeSummaryKeepsWordsApart) {
 
   EXPECT_EQ(u"Artist Title"_s, osd.summary_);
   EXPECT_EQ(u"Album<br />Title"_s, osd.message_);
+
+}
+
+// Regression test: with the art shown, the paused and stopped notifications of a song without a cover had no icon, instead of the icon of Strawberry.
+TEST(OSDBaseTest, PausedAndStoppedWithoutCoverHaveIcon) {
+
+  NativeOSD osd;
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  osd.SongChanged(song);
+  osd.AlbumCoverLoaded(song, QUrl(), QImage());
+
+  osd.Paused();
+  EXPECT_EQ(u"Paused"_s, osd.message_);
+  EXPECT_EQ(u"strawberry"_s, osd.icon_);
+  EXPECT_TRUE(osd.image_.isNull());
+
+  osd.Stopped();
+  EXPECT_EQ(u"Stopped"_s, osd.message_);
+  EXPECT_EQ(u"strawberry"_s, osd.icon_);
+  EXPECT_TRUE(osd.image_.isNull());
+
+}
+
+// With a cover, the paused and stopped notifications have the cover.
+TEST(OSDBaseTest, PausedAndStoppedWithCoverHaveCover) {
+
+  NativeOSD osd;
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  QImage image(10, 10, QImage::Format_RGB32);
+  image.fill(Qt::red);
+  osd.SongChanged(song);
+  osd.AlbumCoverLoaded(song, QUrl(), image);
+
+  osd.Paused();
+  EXPECT_EQ(u"Paused"_s, osd.message_);
+  EXPECT_EQ(image, osd.image_);
+
+  osd.Stopped();
+  EXPECT_EQ(u"Stopped"_s, osd.message_);
+  EXPECT_EQ(image, osd.image_);
 
 }
 
