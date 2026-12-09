@@ -229,9 +229,6 @@ void TaggerClient::ProcessRequest(TaggerRequestPtr request) {
   else if (TaggerReadFileRequestPtr read_file_request = dynamic_pointer_cast<TaggerReadFileRequest>(request)) {
     Song song = read_file_request->song;
     result = ReadFileBlocking(read_file_request->filename, &song);
-    if (result.error_code == TaggerResult::ErrorCode::FileOpenError || result.error_code == TaggerResult::ErrorCode::Unsupported) {
-      result = gmereader_.ReadFile(read_file_request->filename, &song);
-    }
     if (result.success()) {
       if (TaggerReadFileReplyPtr read_file_reply = qSharedPointerDynamicCast<TaggerReadFileReply>(reply)) {
         read_file_reply->set_song(song);

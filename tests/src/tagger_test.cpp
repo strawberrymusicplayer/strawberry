@@ -4552,6 +4552,28 @@ TEST(TaggerGMETest, VGMGD3OffsetToOtherData) {
 
 }
 
+// Files which TagLib can't read are read with GME when they are read asynchronously, by ReadFileBlocking().
+TEST_F(TaggerTest, TestSPCAudioFileReadAsync) {
+
+  QByteArray data(0x10200, '\0');
+  data.replace(0, 33, "SNES-SPC700 Sound File Data v0.30");
+  data.replace(GME::SPC::SONG_TITLE_OFFSET, 10, "Song Title");
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"test.spc"_s);
+  QFile file(filename);
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  ASSERT_EQ(data.size(), file.write(data));
+  file.close();
+
+  const Song song = ReadSongFromFile(filename);
+  EXPECT_TRUE(song.is_valid());
+  EXPECT_EQ(Song::FileType::SPC, song.filetype());
+  EXPECT_EQ(u"Song Title"_s, song.title());
+
+}
+
 TEST_F(TaggerTest, TestExitWritesQueuedRequests) {
 
   TemporaryResource r(u":/audio/strawberry.flac"_s);
