@@ -291,6 +291,7 @@ void SystemTrayIcon::ClearNowPlaying() {
   p_->ClearNowPlaying();
 }
 
-void SystemTrayIcon::SetNowPlaying(const Song &song, const QUrl&) {
+void SystemTrayIcon::SetNowPlaying(const Song &song, const QUrl &url) {
+  Q_UNUSED(url)
   p_->ShowNowPlaying(song.artist(), song.PrettyTitle());
 }

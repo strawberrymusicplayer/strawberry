@@ -61,7 +61,7 @@ class SystemTrayIcon : public QObject {
   void SetPaused();
   void SetStopped();
 
-  void SetNowPlaying(const Song &song, const QUrl&);
+  void SetNowPlaying(const Song &song, const QUrl &url);
   void ClearNowPlaying();
 
   void SetProgress(const int percentage);
@@ -78,11 +78,6 @@ class SystemTrayIcon : public QObject {
   void ActionChanged();
 
  Q_SIGNALS:
-  void ChangeVolume(const int delta);
-  void SeekForward();
-  void SeekBackward();
-  void NextTrack();
-  void PreviousTrack();
   void ShowHide();
   void PlayPause();
 

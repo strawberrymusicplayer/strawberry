@@ -74,11 +74,6 @@ class SystemTrayIcon : public QSystemTrayIcon {
   void UpdateIcon();
 
  Q_SIGNALS:
-  void ChangeVolume(const int delta);
-  void SeekForward();
-  void SeekBackward();
-  void NextTrack();
-  void PreviousTrack();
   void ShowHide();
   void PlayPause();
 
