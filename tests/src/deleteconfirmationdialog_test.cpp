@@ -115,10 +115,12 @@ TEST(DeleteConfirmationDialogTest, IconHasMessageBoxSize) {
   }
   ASSERT_TRUE(label_icon);
 
+  // With older Qt versions, QIcon does not scale a smaller pixmap up, so expect the size the icon has for the message box size, like in QMessageBox.
   const int icon_size = dialog.style()->pixelMetric(QStyle::PM_MessageBoxIconSize, nullptr, &dialog);
+  const QSize expected_size = dialog.style()->standardIcon(QStyle::SP_MessageBoxWarning, nullptr, &dialog).actualSize(QSize(icon_size, icon_size));
   const QPixmap pixmap = label_icon->pixmap();
   ASSERT_FALSE(pixmap.isNull());
-  EXPECT_EQ(QSize(icon_size, icon_size), pixmap.deviceIndependentSize().toSize());
+  EXPECT_EQ(expected_size, pixmap.deviceIndependentSize().toSize());
 
 }
 
