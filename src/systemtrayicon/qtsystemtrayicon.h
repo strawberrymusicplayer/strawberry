@@ -36,6 +36,7 @@
 #include "core/song.h"
 
 class QMenu;
+class QScreen;
 
 class SystemTrayIcon : public QSystemTrayIcon {
   Q_OBJECT
@@ -48,7 +49,6 @@ class SystemTrayIcon : public QSystemTrayIcon {
 
   void InitPixmaps();
 
-  void SetDevicePixelRatioF(const qreal device_pixel_ratio);
   void SetTrayiconProgress(const bool enabled);
 
   void SetupMenu(QAction *previous, QAction *play, QAction *stop, QAction *stop_after, QAction *next, QAction *mute, QAction *love, QAction *quit);
@@ -70,6 +70,9 @@ class SystemTrayIcon : public QSystemTrayIcon {
 
  private:
   static bool MessagesAreMarkup();
+  static qreal MaxDevicePixelRatio();
+  void WatchScreen(QScreen *screen);
+  void UpdateDevicePixelRatioLater();
   QPixmap CreateIcon(const QPixmap &pixmap_icon_normal, const QPixmap &pixmap_icon_grey);
   void UpdateIcon();
 
@@ -79,6 +82,7 @@ class SystemTrayIcon : public QSystemTrayIcon {
 
  private Q_SLOTS:
   void Clicked(const QSystemTrayIcon::ActivationReason activation_reason);
+  void UpdateDevicePixelRatio();
 
  private:
   QMenu *menu_;

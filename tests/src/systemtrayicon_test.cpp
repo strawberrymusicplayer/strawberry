@@ -27,9 +27,18 @@
 #include <QUrl>
 #include <QSystemTrayIcon>
 #include <QSignalSpy>
+#include <QScreen>
+#include <QSize>
+#include <QList>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QScopeGuard>
+#include <QTest>
 
 #include "core/song.h"
 #include "systemtrayicon/qtsystemtrayicon.h"
+
+#include "offscreenscreens.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -110,5 +119,58 @@ TEST(SystemTrayIconTest, IconIsOnlySetWhenShownProgressChanges) {
   EXPECT_NE(icon_key, systemtrayicon.icon().cacheKey());
 
 }
+
+#ifdef HAVE_QPA_QPLATFORMNATIVEINTERFACE
+
+// Returns the highest device pixel ratio of the screens.
+qreal MaxDevicePixelRatio() {
+
+  qreal device_pixel_ratio = 1.0;
+  const QList<QScreen*> screens = QGuiApplication::screens();
+  for (const QScreen *screen : screens) {
+    device_pixel_ratio = qMax(device_pixel_ratio, screen->devicePixelRatio());
+  }
+
+  return device_pixel_ratio;
+
+}
+
+// Returns the size in device pixels of the icon.
+QSize IconSize(const SystemTrayIcon &systemtrayicon) {
+
+  return systemtrayicon.icon().availableSizes().value(0);
+
+}
+
+// Regression test: the icon was drawn for the device pixel ratio of the main window when it was created, and was not drawn again when a screen with a higher device pixel ratio was added, or the scale of a screen changed.
+TEST(SystemTrayIconTest, IconIsDrawnForDevicePixelRatioOfScreens) {
+
+  if (QGuiApplication::platformName() != "offscreen"_L1) GTEST_SKIP() << "Needs the offscreen platform to add screens.";
+
+  const QJsonObject original_configuration = OffscreenConfiguration();
+  const QScopeGuard restore_configuration([original_configuration]() { SetOffscreenConfiguration(original_configuration); });
+
+  SystemTrayIcon systemtrayicon;
+  // Shows the progress, so the icon is drawn.
+  systemtrayicon.SetTrayiconProgress(true);
+  const qreal first_device_pixel_ratio = MaxDevicePixelRatio();
+  const QSize first_icon_size = IconSize(systemtrayicon);
+  ASSERT_FALSE(first_icon_size.isEmpty());
+
+  QJsonObject two_screens = original_configuration;
+  two_screens[u"screens"_s] = QJsonArray { OffscreenScreen(u"First"_s, 0), OffscreenScreen(u"Second"_s, 800, 2) };
+  SetOffscreenConfiguration(two_screens);
+  ASSERT_EQ(2, QGuiApplication::screens().count());
+  ASSERT_EQ(first_device_pixel_ratio * 2, MaxDevicePixelRatio());
+  // The icon has more device pixels, it's not scaled up beyond the largest size of the icon, so it's not necessarily twice the size.
+  EXPECT_TRUE(QTest::qWaitFor([&systemtrayicon, first_icon_size]() { return IconSize(systemtrayicon).width() > first_icon_size.width(); }));
+
+  // It's drawn for the lower device pixel ratio again when the screen is removed.
+  SetOffscreenConfiguration(original_configuration);
+  EXPECT_TRUE(QTest::qWaitFor([&systemtrayicon, first_icon_size]() { return IconSize(systemtrayicon) == first_icon_size; }));
+
+}
+
+#endif  // HAVE_QPA_QPLATFORMNATIVEINTERFACE
 
 }  // namespace

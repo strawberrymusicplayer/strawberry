@@ -44,9 +44,6 @@
 #include <QTimeLine>
 #include <QTest>
 
-#ifdef HAVE_QPA_QPLATFORMNATIVEINTERFACE
-#  include <qpa/qplatformnativeinterface.h>
-#endif
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -59,6 +56,8 @@
 #include "constants/contextsettings.h"
 #include "context/contextview.h"
 #include "context/contextalbum.h"
+
+#include "offscreenscreens.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -348,39 +347,6 @@ TEST_F(ContextAlbumTest, PreviousCoverIsRepaintedWhileFadingOut) {
 }
 
 #ifdef HAVE_QPA_QPLATFORMNATIVEINTERFACE
-
-namespace {
-
-// Returns the screen configuration of the offscreen platform.
-QJsonObject OffscreenConfiguration() {
-
-  QPlatformNativeInterface *native_interface = QGuiApplication::platformNativeInterface();
-  using GetConfiguration = QJsonObject (*)(QPlatformNativeInterface*);
-  GetConfiguration get_configuration = reinterpret_cast<GetConfiguration>(native_interface->nativeResourceForIntegration("configuration"));
-  return get_configuration(native_interface);
-
-}
-
-// Sets the screen configuration of the offscreen platform, screens are added and removed by their name.
-void SetOffscreenConfiguration(const QJsonObject &configuration) {
-
-  QPlatformNativeInterface *native_interface = QGuiApplication::platformNativeInterface();
-  using SetConfiguration = void (*)(const QJsonObject&, QPlatformNativeInterface*);
-  SetConfiguration set_configuration = reinterpret_cast<SetConfiguration>(native_interface->nativeResourceForIntegration("setConfiguration"));
-  set_configuration(configuration, native_interface);
-  // The screens are added and removed with window system events.
-  QCoreApplication::processEvents();
-
-}
-
-// The offscreen windows don't use the device pixel ratio of the screen, the scale factor is applied by Qt from the logical DPI of the screen instead.
-QJsonObject OffscreenScreen(const QString &name, const int x, const int scale_factor = 1) {
-
-  return QJsonObject { { u"name"_s, name }, { u"x"_s, x }, { u"y"_s, 0 }, { u"width"_s, 800 }, { u"height"_s, 800 }, { u"logicalDpi"_s, 96 * scale_factor }, { u"logicalBaseDpi"_s, 96 }, { u"dpr"_s, 1.0 } };
-
-}
-
-}  // namespace
 
 // Regression test: the covers were scaled for the device pixel ratio of the screen, and were not scaled again when the window was moved to a screen with another device pixel ratio, so they were blurry.
 TEST_F(ContextAlbumTest, CoversScaledAgainOnScreenWithOtherDevicePixelRatio) {

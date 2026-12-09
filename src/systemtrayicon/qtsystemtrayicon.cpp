@@ -24,6 +24,9 @@
 #include <QObject>
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QScreen>
+#include <QList>
+#include <QMetaObject>
 #include <QSystemTrayIcon>
 #include <QAction>
 #include <QMenu>
@@ -58,7 +61,7 @@ SystemTrayIcon::SystemTrayIcon(QObject *parent)
       action_stop_after_this_track_(nullptr),
       action_mute_(nullptr),
       action_love_(nullptr),
-      device_pixel_ratio_(1.0),
+      device_pixel_ratio_(MaxDevicePixelRatio()),
       trayicon_progress_(false),
       song_progress_(0) {
 
@@ -66,6 +69,17 @@ SystemTrayIcon::SystemTrayIcon(QObject *parent)
   setToolTip(QCoreApplication::applicationName());
 
   QObject::connect(this, &QSystemTrayIcon::activated, this, &SystemTrayIcon::Clicked);
+
+  // The icon is drawn for the highest device pixel ratio of the screens, since the screen of the system tray is not known, so it's drawn again when the screens change.
+  const QList<QScreen*> screens = QGuiApplication::screens();
+  for (QScreen *screen : screens) {
+    WatchScreen(screen);
+  }
+  QObject::connect(qGuiApp, &QGuiApplication::screenAdded, this, [this](QScreen *screen) {
+    WatchScreen(screen);
+    UpdateDevicePixelRatioLater();
+  });
+  QObject::connect(qGuiApp, &QGuiApplication::screenRemoved, this, &SystemTrayIcon::UpdateDevicePixelRatioLater);
 
 }
 
@@ -102,11 +116,40 @@ void SystemTrayIcon::InitPixmaps() {
 
 }
 
-void SystemTrayIcon::SetDevicePixelRatioF(const qreal device_pixel_ratio) {
+qreal SystemTrayIcon::MaxDevicePixelRatio() {
+
+  qreal device_pixel_ratio = 1.0;
+  const QList<QScreen*> screens = QGuiApplication::screens();
+  for (const QScreen *screen : screens) {
+    device_pixel_ratio = qMax(device_pixel_ratio, screen->devicePixelRatio());
+  }
+
+  return device_pixel_ratio;
+
+}
+
+void SystemTrayIcon::WatchScreen(QScreen *screen) {
+
+  // There is no signal for the device pixel ratio, it changes with the logical DPI, or on Wayland with the geometry, which is in device independent pixels.
+  QObject::connect(screen, &QScreen::logicalDotsPerInchChanged, this, &SystemTrayIcon::UpdateDevicePixelRatioLater);
+  QObject::connect(screen, &QScreen::geometryChanged, this, &SystemTrayIcon::UpdateDevicePixelRatioLater);
+
+}
+
+void SystemTrayIcon::UpdateDevicePixelRatioLater() {
+
+  // Queued, so a removed screen is no longer in the screens, and the screens are updated.
+  QMetaObject::invokeMethod(this, &SystemTrayIcon::UpdateDevicePixelRatio, Qt::QueuedConnection);
+
+}
+
+void SystemTrayIcon::UpdateDevicePixelRatio() {
+
+  const qreal device_pixel_ratio = MaxDevicePixelRatio();
+  if (qFuzzyCompare(device_pixel_ratio, device_pixel_ratio_)) return;
 
   device_pixel_ratio_ = device_pixel_ratio;
-
-  InitPixmaps();
+  UpdateIcon();
 
 }
 

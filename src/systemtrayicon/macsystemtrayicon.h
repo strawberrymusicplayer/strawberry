@@ -47,7 +47,6 @@ class SystemTrayIcon : public QObject {
   bool isVisible() const { return true; }
   void setVisible(const bool) {}
 
-  void SetDevicePixelRatioF(const qreal device_pixel_ratio);
   void SetTrayiconProgress(const bool enabled);
 
   void SetupMenu(QAction *previous, QAction *play, QAction *stop, QAction *stop_after, QAction *next, QAction *mute, QAction *love, QAction *quit);
@@ -89,7 +88,6 @@ class SystemTrayIcon : public QObject {
   QPixmap playing_icon_;
   QPixmap paused_icon_;
   QPixmap current_state_icon_;
-  qreal device_pixel_ratio_;
   bool trayicon_progress_;
   int song_progress_;
   Q_DISABLE_COPY(SystemTrayIcon);
