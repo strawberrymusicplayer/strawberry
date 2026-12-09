@@ -2357,6 +2357,43 @@ TEST_F(TaggerTest, TestMP4AudioFileCompilation) {
 
 }
 
+// Regression test: cleared MP4 values were written as empty items, which other players read as an empty value, and a disc of 0.
+TEST_F(TaggerTest, TestMP4AudioFileClearedValuesAreRemoved) {
+
+  TemporaryResource r(u":/audio/strawberry.m4a"_s);
+
+  const auto contains_items = [&r](const bool expect_items) {
+    TagLib::MP4::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    for (const char *key : { "\251wrt", "\251grp", "aART", "\251lyr", "disk" }) {
+      SCOPED_TRACE(key);
+      EXPECT_EQ(expect_items, file.tag()->contains(key));
+    }
+  };
+
+  Song song;
+  song.set_title(u"Title"_s);
+  song.set_composer(u"Composer"_s);
+  song.set_grouping(u"Grouping"_s);
+  song.set_albumartist(u"Album Artist"_s);
+  song.set_lyrics(u"Lyrics"_s);
+  song.set_disc(2);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  contains_items(true);
+  const Song song_read = ReadSongFromFile(r.fileName());
+  EXPECT_EQ(u"Composer"_s, song_read.composer());
+  EXPECT_EQ(2, song_read.disc());
+
+  song.set_composer(QString());
+  song.set_grouping(QString());
+  song.set_albumartist(QString());
+  song.set_lyrics(QString());
+  song.set_disc(-1);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  contains_items(false);
+
+}
+
 // Regression test: the MP4 compilation was set directly on the song, so a song which was explicitly not a compilation was made a compilation because of the artist, and the compilation was written on the next save.
 TEST_F(TaggerTest, TestMP4AudioFileNotCompilationWithVariousArtists) {
 

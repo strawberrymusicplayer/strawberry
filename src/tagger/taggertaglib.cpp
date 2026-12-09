@@ -287,6 +287,18 @@ QString NumberTotal(const QString &value) {
 
 }
 
+// Sets the text of an MP4 item, or removes the item when the text is empty, since an empty item is written as an empty atom.
+void SetMP4TextItem(TagLib::MP4::Tag *tag, const char *key, const QString &text) {
+
+  if (text.isEmpty()) {
+    tag->removeItem(key);
+  }
+  else {
+    tag->setItem(key, TagLib::StringList(TaggerTagLib::QStringToTagLibString(text)));
+  }
+
+}
+
 // Returns whether the FMPS rating read from a file is used, FMPS ratings are between 0 and 1, where 0 is not rated.
 // Ratings out of range, like from another scale, or not a number, are ignored.
 bool IsValidFMPSRating(const float rating) {
@@ -1649,14 +1661,20 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
         if (song.track() > 0) {
           tag->setItem(kMP4_Track, TagLib::MP4::Item(song.track(), NumberTotal(previous_track).toInt()));
         }
-        tag->setItem(kMP4_Disc, TagLib::MP4::Item(song.disc() <= 0 ? 0 : song.disc(), song.disc() <= 0 || !tag->item(kMP4_Disc).isValid() ? 0 : tag->item(kMP4_Disc).toIntPair().second));
-        tag->setItem(kMP4_Composer, TagLib::StringList(QStringToTagLibString(song.composer())));
-        tag->setItem(kMP4_Grouping, TagLib::StringList(QStringToTagLibString(song.grouping())));
+        // Items without a value are removed, an empty item is written as an empty atom, which other players read as an empty value, and a disc of 0.
+        if (song.disc() > 0) {
+          tag->setItem(kMP4_Disc, TagLib::MP4::Item(song.disc(), tag->item(kMP4_Disc).isValid() ? tag->item(kMP4_Disc).toIntPair().second : 0));
+        }
+        else {
+          tag->removeItem(kMP4_Disc);
+        }
+        SetMP4TextItem(tag, kMP4_Composer, song.composer());
+        SetMP4TextItem(tag, kMP4_Grouping, song.grouping());
         // Lyrics stored elsewhere are not written to the tags.
         if (WriteLyricsToTags(song.lyrics_storage_type())) {
           SetLyrics(tag, song.lyrics());
         }
-        tag->setItem(kMP4_AlbumArtist, TagLib::StringList(QStringToTagLibString(song.albumartist())));
+        SetMP4TextItem(tag, kMP4_AlbumArtist, song.albumartist());
         tag->setItem(kMP4_Compilation, TagLib::MP4::Item(song.compilation()));
         if (!song.musicbrainz_recording_id().isEmpty()) {
           tag->setItem(kMP4_MusicBrainz_RecordingId, TagLib::StringList(QStringToTagLibString(song.musicbrainz_recording_id())));
@@ -2855,7 +2873,7 @@ void TaggerTagLib::SetLyrics(TagLib::APE::Tag *tag, const QString &lyrics) const
 
 void TaggerTagLib::SetLyrics(TagLib::MP4::Tag *tag, const QString &lyrics) const {
 
-  tag->setItem(kMP4_Lyrics, TagLib::StringList(QStringToTagLibString(lyrics)));
+  SetMP4TextItem(tag, kMP4_Lyrics, lyrics);
 
 }
 
