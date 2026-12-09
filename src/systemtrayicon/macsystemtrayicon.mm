@@ -21,8 +21,11 @@
 
 #include "config.h"
 
+#include <utility>
+
 #include <QApplication>
 #include <QHash>
+#include <QList>
 #include <QString>
 #include <QUrl>
 #include <QIcon>
@@ -98,9 +101,9 @@ class MacSystemTrayIconPrivate {
   MacSystemTrayIconPrivate() {
     dock_menu_ = [[NSMenu alloc] initWithTitle:@"DockMenu"];
 
+    // This file is not built with automatic reference counting, so the objects which are allocated are released in the destructor, and the strings from toNSString() are autoreleased.
     QString title = QT_TR_NOOP(u"Now Playing"_s);
-    NSString *t = [[NSString alloc] initWithUTF8String:title.toUtf8().constData()];
-    now_playing_ = [[NSMenuItem alloc] initWithTitle:t action:nullptr keyEquivalent:@""];
+    now_playing_ = [[NSMenuItem alloc] initWithTitle:title.toNSString() action:nullptr keyEquivalent:@""];
     now_playing_artist_ = [[NSMenuItem alloc] initWithTitle:@"Nothing to see here" action:nullptr keyEquivalent:@""];
     now_playing_title_ = [[NSMenuItem alloc] initWithTitle:@"Nothing to see here" action:nullptr keyEquivalent:@""];
 
@@ -115,11 +118,24 @@ class MacSystemTrayIconPrivate {
     ClearNowPlaying();
   }
 
+  ~MacSystemTrayIconPrivate() {
+    // The application delegate does not retain the dock menu, so it's removed from it before it's released.
+    [reinterpret_cast<AppDelegate*>([NSApp delegate]) setDockMenu:nil];
+    [now_playing_ release];
+    [now_playing_artist_ release];
+    [now_playing_title_ release];
+    [dock_menu_ release];
+    // The menu items do not retain their targets, so they are released after the menu.
+    for (Target *target : std::as_const(targets_)) {
+      [target release];
+    }
+  }
+
   void AddMenuItem(QAction *action) {
-    NSString *title = [[NSString alloc] initWithUTF8String: MenuItemText(action).toUtf8().constData()];
     // Create an object that can receive user clicks and pass them on to the QAction.
     Target *target = [[Target alloc] initWithQAction:action];
-    NSMenuItem *item = [[[NSMenuItem alloc] initWithTitle:title action:@selector(clicked) keyEquivalent:@""] autorelease];
+    targets_ << target;
+    NSMenuItem *item = [[[NSMenuItem alloc] initWithTitle:MenuItemText(action).toNSString() action:@selector(clicked) keyEquivalent:@""] autorelease];
     [item setEnabled:action->isEnabled()];
     [item setTarget:target];
     [dock_menu_ addItem:item];
@@ -129,8 +145,7 @@ class MacSystemTrayIconPrivate {
   void ActionChanged(QAction *action) {
     NSMenuItem *item = actions_[action];
     // The text is changed like when the item was added, the action is also changed when it's enabled, disabled or checked.
-    NSString *title = [[NSString alloc] initWithUTF8String: MenuItemText(action).toUtf8().constData()];
-    [item setTitle:title];
+    [item setTitle:MenuItemText(action).toNSString()];
   }
 
   void AddSeparator() {
@@ -140,8 +155,8 @@ class MacSystemTrayIconPrivate {
 
   void ShowNowPlaying(const QString &artist, const QString &title) {
     ClearNowPlaying();  // Makes sure the order is consistent.
-    [now_playing_artist_ setTitle: [[NSString alloc] initWithUTF8String: artist.toUtf8().constData()]];
-    [now_playing_title_ setTitle: [[NSString alloc] initWithUTF8String: title.toUtf8().constData()]];
+    [now_playing_artist_ setTitle:artist.toNSString()];
+    [now_playing_title_ setTitle:title.toNSString()];
     title.isEmpty() ? HideItem(now_playing_title_) : ShowItem(now_playing_title_);
     artist.isEmpty() ? HideItem(now_playing_artist_) : ShowItem(now_playing_artist_);
     artist.isEmpty() && title.isEmpty() ? HideItem(now_playing_) : ShowItem(now_playing_);
@@ -168,6 +183,7 @@ class MacSystemTrayIconPrivate {
   }
 
   QHash<QAction*, NSMenuItem*> actions_;
+  QList<Target*> targets_;
 
   NSMenu *dock_menu_;
   NSMenuItem *now_playing_;
