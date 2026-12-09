@@ -59,6 +59,7 @@
 #include <taglib/popularimeterframe.h>
 #include <taglib/textidentificationframe.h>
 #include <taglib/commentsframe.h>
+#include <taglib/unsynchronizedlyricsframe.h>
 #include <taglib/flacfile.h>
 #include <taglib/xiphcomment.h>
 #include <taglib/wavpackfile.h>
@@ -4013,6 +4014,68 @@ TEST_F(TaggerTest, TestMP3KeepsID3v2VersionWhenSaving) {
     EXPECT_TRUE(reply->result().success());
   }
   EXPECT_EQ(4, id3v2_version());
+
+}
+
+// Regression test: the frames were rendered and parsed again when saving, the frames of an ID3v2.3 tag are rendered with the ID3v2.3 frame size, which was parsed as an ID3v2.4 frame size, so the text of the other frames with the same ID was truncated.
+TEST_F(TaggerTest, TestMP3ID3v23KeepsTextOfOtherFramesWhenSaving) {
+
+  TemporaryResource r(u":/audio/strawberry.mp3"_s);
+
+  // A frame size of 300 has no bytes with the high bit set, so it's parsed as 172 as an ID3v2.4 frame size.
+  const TagLib::String second_composer(std::string(299, 'c'));
+  const TagLib::String second_lyrics(std::string(295, 'l'));
+  {
+    TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    TagLib::ID3v2::Tag *tag = file.ID3v2Tag(true);
+    tag->removeFrames("TCOM");
+    tag->removeFrames("USLT");
+    for (const TagLib::String &composer : { TagLib::String("First Composer"), second_composer }) {
+      TagLib::ID3v2::TextIdentificationFrame *frame = new TagLib::ID3v2::TextIdentificationFrame("TCOM", TagLib::String::Latin1);
+      frame->setText(composer);
+      tag->addFrame(frame);
+    }
+    for (const TagLib::String &lyrics : { TagLib::String("First lyrics"), second_lyrics }) {
+      TagLib::ID3v2::UnsynchronizedLyricsFrame *frame = new TagLib::ID3v2::UnsynchronizedLyricsFrame(TagLib::String::Latin1);
+      frame->setText(lyrics);
+      tag->addFrame(frame);
+    }
+    ASSERT_TRUE(file.save(TagLib::MPEG::File::ID3v2, TagLib::File::StripOthers, TagLib::ID3v2::v3));
+  }
+
+  Song song = ReadSongFromFile(r.fileName());
+  ASSERT_TRUE(song.is_valid());
+  song.set_composer(u"New Composer"_s);
+  song.set_lyrics(u"New lyrics"_s);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+
+  TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
+  ASSERT_TRUE(file.isValid() && file.hasID3v2Tag());
+  EXPECT_EQ(3U, file.ID3v2Tag()->header()->majorVersion());
+
+  const TagLib::ID3v2::FrameList composer_frames = file.ID3v2Tag()->frameList("TCOM");
+  ASSERT_EQ(2U, composer_frames.size());
+  EXPECT_EQ(TagLib::String("New Composer"), composer_frames.front()->toString());
+  EXPECT_EQ(second_composer, composer_frames.back()->toString());
+
+  const TagLib::ID3v2::FrameList lyrics_frames = file.ID3v2Tag()->frameList("USLT");
+  ASSERT_EQ(2U, lyrics_frames.size());
+  const TagLib::ID3v2::UnsynchronizedLyricsFrame *first_lyrics_frame = dynamic_cast<const TagLib::ID3v2::UnsynchronizedLyricsFrame*>(lyrics_frames.front());
+  const TagLib::ID3v2::UnsynchronizedLyricsFrame *second_lyrics_frame = dynamic_cast<const TagLib::ID3v2::UnsynchronizedLyricsFrame*>(lyrics_frames.back());
+  ASSERT_NE(nullptr, first_lyrics_frame);
+  ASSERT_NE(nullptr, second_lyrics_frame);
+  EXPECT_EQ(TagLib::String("New lyrics"), first_lyrics_frame->text());
+  EXPECT_EQ(second_lyrics, second_lyrics_frame->text());
+
+  // Clearing the value removes all the frames.
+  song.set_composer(QString());
+  song.set_lyrics(QString());
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  TagLib::MPEG::File cleared_file(TagLibFileName(r.fileName()).data());
+  ASSERT_TRUE(cleared_file.isValid() && cleared_file.hasID3v2Tag());
+  EXPECT_TRUE(cleared_file.ID3v2Tag()->frameList("TCOM").isEmpty());
+  EXPECT_TRUE(cleared_file.ID3v2Tag()->frameList("USLT").isEmpty());
 
 }
 

@@ -1765,31 +1765,28 @@ bool TaggerTagLib::SetID3v2Tag(TagLib::ID3v2::Tag *tag, const Song &song, const 
 void TaggerTagLib::SetTextFrame(const char *id, const QString &value, TagLib::ID3v2::Tag *tag) const {
 
   const TagLib::ByteVector id_vector(id);
-  QList<TagLib::ByteVector> frames_buffer;
 
-  // Store and clear existing frames
-  while (tag->frameListMap().contains(id_vector) && tag->frameListMap()[id_vector].size() != 0) {
-    frames_buffer.push_back(tag->frameListMap()[id_vector].front()->render());
-    tag->removeFrame(tag->frameListMap()[id_vector].front());
+  if (value.isEmpty()) {
+    tag->removeFrames(id_vector);
+    return;
   }
 
-  if (value.isEmpty()) return;
-
-  // If no frames stored create empty frame
-  if (frames_buffer.isEmpty()) {
-    TagLib::ID3v2::TextIdentificationFrame frame(id_vector, TagLib::String::UTF8);
-    frames_buffer.push_back(frame.render());
-  }
-
-  // Update and add the frames
-  for (int i = 0; i < frames_buffer.size(); ++i) {
-    TagLib::ID3v2::TextIdentificationFrame *frame = new TagLib::ID3v2::TextIdentificationFrame(frames_buffer.at(i));
-    if (i == 0) {
+  // The text of the first frame is replaced, and the other frames are kept as they are.
+  // The frames are not rendered and parsed again, since the frames of an ID3v2.3 tag are rendered with the ID3v2.3 frame size, which is parsed as an ID3v2.4 frame size, so the text of longer frames was truncated.
+  const TagLib::ID3v2::FrameList frames = tag->frameList(id_vector);
+  if (!frames.isEmpty()) {
+    if (TagLib::ID3v2::TextIdentificationFrame *frame = dynamic_cast<TagLib::ID3v2::TextIdentificationFrame*>(frames.front())) {
       frame->setText(QStringToTagLibString(value));
+      return;
     }
-    // Add frame takes ownership and clears the memory
-    tag->addFrame(frame);
+    // A frame which could not be parsed as a text frame is replaced.
+    tag->removeFrame(frames.front());
   }
+
+  TagLib::ID3v2::TextIdentificationFrame *frame = new TagLib::ID3v2::TextIdentificationFrame(id_vector, TagLib::String::UTF8);
+  frame->setText(QStringToTagLibString(value));
+  // The tag takes ownership of the frame.
+  tag->addFrame(frame);
 
 }
 
@@ -1811,33 +1808,29 @@ void TaggerTagLib::SetUserTextFrame(const QString &description, const QString &v
 
 void TaggerTagLib::SetUnsyncLyricsFrame(const QString &value, TagLib::ID3v2::Tag *tag) const {
 
-  TagLib::ByteVector id_vector(kID3v2_UnsychronizedLyrics);
-  QList<TagLib::ByteVector> frames_buffer;
+  const TagLib::ByteVector id_vector(kID3v2_UnsychronizedLyrics);
 
-  // Store and clear existing frames
-  while (tag->frameListMap().contains(id_vector) && tag->frameListMap()[id_vector].size() != 0) {
-    frames_buffer.push_back(tag->frameListMap()[id_vector].front()->render());
-    tag->removeFrame(tag->frameListMap()[id_vector].front());
+  if (value.isEmpty()) {
+    tag->removeFrames(id_vector);
+    return;
   }
 
-  if (value.isEmpty()) return;
-
-  // If no frames stored create empty frame
-  if (frames_buffer.isEmpty()) {
-    TagLib::ID3v2::UnsynchronizedLyricsFrame frame(TagLib::String::UTF8);
-    frame.setDescription("Strawberry editor");
-    frames_buffer.push_back(frame.render());
-  }
-
-  // Update and add the frames
-  for (int i = 0; i < frames_buffer.size(); ++i) {
-    TagLib::ID3v2::UnsynchronizedLyricsFrame *frame = new TagLib::ID3v2::UnsynchronizedLyricsFrame(frames_buffer.at(i));
-    if (i == 0) {
+  // The lyrics of the first frame are replaced, and the other frames are kept as they are, see SetTextFrame().
+  const TagLib::ID3v2::FrameList frames = tag->frameList(id_vector);
+  if (!frames.isEmpty()) {
+    if (TagLib::ID3v2::UnsynchronizedLyricsFrame *frame = dynamic_cast<TagLib::ID3v2::UnsynchronizedLyricsFrame*>(frames.front())) {
       frame->setText(QStringToTagLibString(value));
+      return;
     }
-    // add frame takes ownership and clears the memory
-    tag->addFrame(frame);
+    // A frame which could not be parsed as a lyrics frame is replaced.
+    tag->removeFrame(frames.front());
   }
+
+  TagLib::ID3v2::UnsynchronizedLyricsFrame *frame = new TagLib::ID3v2::UnsynchronizedLyricsFrame(TagLib::String::UTF8);
+  frame->setDescription("Strawberry editor");
+  frame->setText(QStringToTagLibString(value));
+  // The tag takes ownership of the frame.
+  tag->addFrame(frame);
 
 }
 
