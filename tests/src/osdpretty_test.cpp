@@ -396,6 +396,7 @@ TEST(OSDPrettyScreenTest, ShownOnConfiguredScreenWhenAddedBack) {
 TEST(OSDPrettyScreenTest, ImageScaledForScreenOfOSD) {
 
   if (QGuiApplication::platformName() != "offscreen"_L1) GTEST_SKIP() << "Needs the offscreen platform to add screens.";
+  if (!OffscreenMovesWindowsBetweenScreens()) GTEST_SKIP() << "Needs Qt 6.11.2 or later to move the OSD to another screen of the offscreen platform.";
 
   const QJsonObject original_configuration = OffscreenConfiguration();
   const QScopeGuard restore_configuration([original_configuration]() {

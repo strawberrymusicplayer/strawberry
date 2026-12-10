@@ -28,6 +28,8 @@
 #  include <QGuiApplication>
 #  include <QString>
 #  include <QJsonObject>
+#  include <QLibraryInfo>
+#  include <QVersionNumber>
 
 #  include <qpa/qplatformnativeinterface.h>
 
@@ -52,6 +54,14 @@ inline void SetOffscreenConfiguration(const QJsonObject &configuration) {
   set_configuration(configuration, native_interface);
   // The screens are added and removed with window system events.
   QCoreApplication::processEvents();
+
+}
+
+// Returns whether a window moved to another screen of the offscreen platform is moved to that screen with the geometry of that screen.
+// Before Qt 6.11.2 and Qt 6.12.0, the offscreen platform did not send a screen change when a window was moved to another screen, see QTBUG-145444.
+inline bool OffscreenMovesWindowsBetweenScreens() {
+
+  return QLibraryInfo::version() >= QVersionNumber(6, 11, 2);
 
 }
 

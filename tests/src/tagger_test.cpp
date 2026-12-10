@@ -4377,23 +4377,26 @@ TEST_F(TaggerTest, TestMP3ID3v23KeepsTextOfOtherFramesWhenSaving) {
   song.set_lyrics(u"New lyrics"_s);
   ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
 
-  TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
-  ASSERT_TRUE(file.isValid() && file.hasID3v2Tag());
-  EXPECT_EQ(3U, file.ID3v2Tag()->header()->majorVersion());
+  {
+    // The file is closed before it is saved again, an open file can't be replaced on Windows.
+    TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid() && file.hasID3v2Tag());
+    EXPECT_EQ(3U, file.ID3v2Tag()->header()->majorVersion());
 
-  const TagLib::ID3v2::FrameList composer_frames = file.ID3v2Tag()->frameList("TCOM");
-  ASSERT_EQ(2U, composer_frames.size());
-  EXPECT_EQ(TagLib::String("New Composer"), composer_frames.front()->toString());
-  EXPECT_EQ(second_composer, composer_frames.back()->toString());
+    const TagLib::ID3v2::FrameList composer_frames = file.ID3v2Tag()->frameList("TCOM");
+    ASSERT_EQ(2U, composer_frames.size());
+    EXPECT_EQ(TagLib::String("New Composer"), composer_frames.front()->toString());
+    EXPECT_EQ(second_composer, composer_frames.back()->toString());
 
-  const TagLib::ID3v2::FrameList lyrics_frames = file.ID3v2Tag()->frameList("USLT");
-  ASSERT_EQ(2U, lyrics_frames.size());
-  const TagLib::ID3v2::UnsynchronizedLyricsFrame *first_lyrics_frame = dynamic_cast<const TagLib::ID3v2::UnsynchronizedLyricsFrame*>(lyrics_frames.front());
-  const TagLib::ID3v2::UnsynchronizedLyricsFrame *second_lyrics_frame = dynamic_cast<const TagLib::ID3v2::UnsynchronizedLyricsFrame*>(lyrics_frames.back());
-  ASSERT_NE(nullptr, first_lyrics_frame);
-  ASSERT_NE(nullptr, second_lyrics_frame);
-  EXPECT_EQ(TagLib::String("New lyrics"), first_lyrics_frame->text());
-  EXPECT_EQ(second_lyrics, second_lyrics_frame->text());
+    const TagLib::ID3v2::FrameList lyrics_frames = file.ID3v2Tag()->frameList("USLT");
+    ASSERT_EQ(2U, lyrics_frames.size());
+    const TagLib::ID3v2::UnsynchronizedLyricsFrame *first_lyrics_frame = dynamic_cast<const TagLib::ID3v2::UnsynchronizedLyricsFrame*>(lyrics_frames.front());
+    const TagLib::ID3v2::UnsynchronizedLyricsFrame *second_lyrics_frame = dynamic_cast<const TagLib::ID3v2::UnsynchronizedLyricsFrame*>(lyrics_frames.back());
+    ASSERT_NE(nullptr, first_lyrics_frame);
+    ASSERT_NE(nullptr, second_lyrics_frame);
+    EXPECT_EQ(TagLib::String("New lyrics"), first_lyrics_frame->text());
+    EXPECT_EQ(second_lyrics, second_lyrics_frame->text());
+  }
 
   // Clearing the value removes all the frames.
   song.set_composer(QString());
@@ -4765,7 +4768,8 @@ TEST(TaggerGMETest, OpenErrorHasReason) {
   QFile file(filename);
   ASSERT_TRUE(file.open(QIODevice::WriteOnly));
   file.close();
-  ASSERT_TRUE(file.setPermissions(QFileDevice::Permissions()));
+  // On Windows the permissions can't be removed, only the file can be made read-only.
+  if (!file.setPermissions(QFileDevice::Permissions())) GTEST_SKIP() << "The permissions of the file can't be removed.";
   if (file.open(QIODevice::ReadOnly)) GTEST_SKIP() << "The file can be read without permissions, like when running as root.";
   const QString open_error = file.errorString();
 
