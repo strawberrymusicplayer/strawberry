@@ -822,9 +822,10 @@ void OSDPretty::UpdateMaximumSize() {
   if (!screen) return;
 
   const QRect resolution = screen->availableGeometry();
-  // Leave space for the icon
-  ui_->summary->setMaximumWidth(resolution.width() - kIconSpace);
-  ui_->message->setMaximumWidth(resolution.width() - kIconSpace);
+  // Leave space for the icon, the maximum width can't be less than the minimum width of the summary, on a narrow screen, like with a large scale factor.
+  const int label_maximum_width = std::max(ui_->summary->minimumWidth(), resolution.width() - kIconSpace);
+  ui_->summary->setMaximumWidth(label_maximum_width);
+  ui_->message->setMaximumWidth(label_maximum_width);
   // Set maximum size for the OSD, a little margin here too
   setMaximumSize(resolution.width() - kScreenMargin, resolution.height() - kScreenMargin);
 

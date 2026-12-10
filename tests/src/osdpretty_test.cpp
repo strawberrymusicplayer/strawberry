@@ -342,6 +342,50 @@ TEST_F(OSDPrettyDragTest, SnapsToCenter) {
 
 #ifdef HAVE_QPA_QPLATFORMNATIVEINTERFACE
 
+// Regression test: on a narrow screen, like with a large scale factor, the maximum width of the labels was less than the minimum width of the summary, which asserts in the layout.
+TEST(OSDPrettyScreenTest, LabelsFitOnNarrowScreen) {
+
+  if (QGuiApplication::platformName() != "offscreen"_L1) GTEST_SKIP() << "Needs the offscreen platform to configure the screens.";
+
+  const QJsonObject original_configuration = OffscreenConfiguration();
+  const QScopeGuard restore_configuration([original_configuration]() {
+    SetOffscreenConfiguration(original_configuration);
+    Settings s;
+    s.beginGroup(OSDPrettySettings::kSettingsGroup);
+    s.remove(OSDPrettySettings::kPopupScreen);
+    s.remove(OSDPrettySettings::kPopupPos);
+    s.endGroup();
+  });
+
+  QJsonObject narrow_screen = OffscreenScreen(u"Narrow"_s, 0);
+  narrow_screen[u"width"_s] = 400;
+  QJsonObject narrow_configuration = original_configuration;
+  narrow_configuration[u"screens"_s] = QJsonArray { narrow_screen };
+  SetOffscreenConfiguration(narrow_configuration);
+  ASSERT_EQ(1, QGuiApplication::screens().count());
+
+  {
+    Settings s;
+    s.beginGroup(OSDPrettySettings::kSettingsGroup);
+    s.remove(OSDPrettySettings::kPopupScreen);
+    s.setValue(OSDPrettySettings::kPopupPos, QPoint(0, 0));
+    s.endGroup();
+  }
+
+  OSDPretty osd(OSDPretty::Mode::Popup);
+  osd.SetMessage(u"Summary"_s, u"Message"_s, QImage());
+  osd.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&osd));
+
+  const QList<QLabel*> labels = { osd.findChild<QLabel*>(u"summary"_s), osd.findChild<QLabel*>(u"message"_s) };
+  for (const QLabel *label : labels) {
+    ASSERT_NE(nullptr, label);
+    SCOPED_TRACE(label->objectName().toStdString());
+    EXPECT_LE(label->minimumWidth(), label->maximumWidth());
+  }
+
+}
+
 // The OSD is shown on the configured screen, on another screen while the configured screen is removed, and on the configured screen again when it is added back.
 TEST(OSDPrettyScreenTest, ShownOnConfiguredScreenWhenAddedBack) {
 
