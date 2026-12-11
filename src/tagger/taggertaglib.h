@@ -90,6 +90,8 @@ class TaggerTagLib : public TaggerBase {
 
  private:
   static void ClearTags(Song &song);
+  static bool IsVariousArtists(const Song &song);
+  static QString CompilationValue(const Song &song, const bool has_compilation);
   static QString NumberTotal(const QString &value);
   static QString NumberWithTotal(const int number, const QString &previous_value);
   static bool IsValidFMPSRating(const float rating);

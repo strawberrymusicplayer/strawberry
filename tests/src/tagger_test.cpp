@@ -149,6 +149,46 @@ class TaggerTest : public ::testing::Test {
 
   }
 
+  // Checks that a song which is not a compilation keeps the compilation value "0" when it's needed, so it's not read as a compilation because of the artist, and that other files don't get the value.
+  void CheckNotCompilationIsKept(const QString &filename, const std::function<QStringList()> &compilation_values, const std::function<void()> &remove_compilation) const {
+
+    // A song which is not a compilation and not by various artists doesn't get a compilation value.
+    remove_compilation();
+    Song song;
+    song.set_title(u"Title"_s);
+    ASSERT_TRUE(WriteSongToFile(song, filename).success());
+    EXPECT_TRUE(compilation_values().isEmpty());
+
+    song.set_compilation(true);
+    ASSERT_TRUE(WriteSongToFile(song, filename).success());
+    EXPECT_EQ(QStringList() << u"1"_s, compilation_values());
+
+    // A compilation value the file already has is set to "0" instead of being removed.
+    song.set_compilation(false);
+    ASSERT_TRUE(WriteSongToFile(song, filename).success());
+    EXPECT_EQ(QStringList() << u"0"_s, compilation_values());
+
+    // A song by various artists which is not a compilation gets "0", also when the file doesn't have a compilation value.
+    remove_compilation();
+    song.set_albumartist(u"Various Artists"_s);
+    ASSERT_TRUE(WriteSongToFile(song, filename).success());
+    EXPECT_EQ(QStringList() << u"0"_s, compilation_values());
+    song = ReadSongFromFile(filename);
+    ASSERT_EQ(u"Various Artists"_s, song.albumartist());
+    EXPECT_FALSE(song.compilation());
+
+    // Saving the tags again keeps it.
+    song.set_title(u"New Title"_s);
+    ASSERT_TRUE(WriteSongToFile(song, filename).success());
+    EXPECT_EQ(QStringList() << u"0"_s, compilation_values());
+    EXPECT_FALSE(ReadSongFromFile(filename).compilation());
+
+    // Without the compilation value, the artist still makes it a compilation.
+    remove_compilation();
+    EXPECT_TRUE(ReadSongFromFile(filename).compilation());
+
+  }
+
   // Writes all the tags, reads them, then writes only a title and reads the file again into the song read before, like when a playlist item or the song editor reloads a file.
   void TestRereadingRemovedTags(const QString &resource) const {
 
@@ -2595,16 +2635,107 @@ TEST_F(TaggerTest, TestMP4AudioFileNotCompilationWithVariousArtists) {
 
 }
 
+// Regression test: the compilation value was removed when the song was not a compilation, so a song which was explicitly not a compilation was made a compilation because of the artist on the next read.
+TEST_F(TaggerTest, TestMP3AudioFileNotCompilationWithVariousArtists) {
+
+  TemporaryResource r(u":/audio/strawberry.mp3"_s);
+
+  const auto compilation_values = [&r]() {
+    QStringList values;
+    TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
+    if (!file.isValid() || !file.hasID3v2Tag()) return values;
+    for (const TagLib::ID3v2::Frame *frame : file.ID3v2Tag()->frameList("TCMP")) {
+      values << TaggerTagLib::TagLibStringToQString(frame->toString());
+    }
+    return values;
+  };
+
+  const auto remove_compilation = [&r]() {
+    TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    file.ID3v2Tag(true)->removeFrames("TCMP");
+    ASSERT_TRUE(file.save(TagLib::MPEG::File::ID3v2));
+  };
+
+  CheckNotCompilationIsKept(r.fileName(), compilation_values, remove_compilation);
+
+}
+
+// Regression test: the compilation value was removed when the song was not a compilation, so a song which was explicitly not a compilation was made a compilation because of the artist on the next read.
+TEST_F(TaggerTest, TestFLACAudioFileNotCompilationWithVariousArtists) {
+
+  TemporaryResource r(u":/audio/strawberry.flac"_s);
+
+  const auto compilation_values = [&r]() {
+    QStringList values;
+    TagLib::FLAC::File file(TagLibFileName(r.fileName()).data());
+    if (!file.isValid() || !file.hasXiphComment()) return values;
+    const TagLib::Ogg::FieldListMap map = file.xiphComment()->fieldListMap();
+    if (!map.contains("COMPILATION")) return values;
+    for (const TagLib::String &value : map["COMPILATION"]) {
+      values << TaggerTagLib::TagLibStringToQString(value);
+    }
+    return values;
+  };
+
+  const auto remove_compilation = [&r]() {
+    TagLib::FLAC::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    file.xiphComment(true)->removeFields("COMPILATION");
+    ASSERT_TRUE(file.save());
+  };
+
+  CheckNotCompilationIsKept(r.fileName(), compilation_values, remove_compilation);
+
+}
+
+// Regression test: the compilation value was removed when the song was not a compilation, so a song which was explicitly not a compilation was made a compilation because of the artist on the next read.
+TEST_F(TaggerTest, TestWavPackAudioFileNotCompilationWithVariousArtists) {
+
+  TemporaryResource r(u":/audio/strawberry.wv"_s);
+
+  const auto compilation_values = [&r]() {
+    QStringList values;
+    TagLib::WavPack::File file(TagLibFileName(r.fileName()).data());
+    if (!file.isValid() || !file.hasAPETag()) return values;
+    const TagLib::APE::ItemListMap items = file.APETag()->itemListMap();
+    if (!items.contains("COMPILATION")) return values;
+    for (const TagLib::String &value : items["COMPILATION"].values()) {
+      values << TaggerTagLib::TagLibStringToQString(value);
+    }
+    return values;
+  };
+
+  const auto remove_compilation = [&r]() {
+    TagLib::WavPack::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    file.APETag(true)->removeItem("COMPILATION");
+    ASSERT_TRUE(file.save());
+  };
+
+  CheckNotCompilationIsKept(r.fileName(), compilation_values, remove_compilation);
+
+}
+
 // A song without a compilation tag with the album artist or the artist Various Artists, in any case, is a compilation.
 TEST_F(TaggerTest, TestFLACAudioFileVariousArtistsIsCompilation) {
 
   TemporaryResource r(u":/audio/strawberry.flac"_s);
+
+  // A song by various artists which is not a compilation is written with the compilation "0", so the compilation is removed after writing the song.
+  const auto remove_compilation = [&r]() {
+    TagLib::FLAC::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    file.xiphComment(true)->removeFields("COMPILATION");
+    ASSERT_TRUE(file.save());
+  };
 
   {
     Song song;
     song.set_artist(u"strawberry artist"_s);
     song.set_albumartist(u"Various Artists"_s);
     WriteSongToFile(song, r.fileName());
+    remove_compilation();
   }
 
   {
@@ -2617,6 +2748,7 @@ TEST_F(TaggerTest, TestFLACAudioFileVariousArtistsIsCompilation) {
     Song song;
     song.set_artist(u"VARIOUS ARTISTS"_s);
     WriteSongToFile(song, r.fileName());
+    remove_compilation();
   }
 
   {

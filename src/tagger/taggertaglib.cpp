@@ -332,6 +332,23 @@ void TaggerTagLib::ClearTags(Song &song) {
 
 }
 
+// A song without a compilation tag is a compilation when the artist or album artist is various artists.
+bool TaggerTagLib::IsVariousArtists(const Song &song) {
+
+  return song.artist().compare("various artists"_L1, Qt::CaseInsensitive) == 0 || song.albumartist().compare("various artists"_L1, Qt::CaseInsensitive) == 0;
+
+}
+
+// Returns the compilation value to write, or an empty string to remove it.
+// A song which is not a compilation gets "0" when the file already has a compilation value, or when the song would be read as a compilation without it because of the artist.
+QString TaggerTagLib::CompilationValue(const Song &song, const bool has_compilation) {
+
+  if (song.compilation()) return u"1"_s;
+  if (has_compilation || IsVariousArtists(song)) return u"0"_s;
+  return QString();
+
+}
+
 // Returns the total of a track or disc number with a total, like "12" for "3/12", or an empty string when there's no total.
 QString TaggerTagLib::NumberTotal(const QString &value) {
 
@@ -843,9 +860,7 @@ TaggerResult TaggerTagLib::Read(const SharedPtr<TagLib::FileRef> &fileref, Song 
 
   if (compilation.isEmpty()) {
     // Compilation wasn't set, but if the artist is VA assume it's a compilation
-    const QString &albumartist = song.albumartist();
-    const QString &artist = song.artist();
-    if (artist.compare("various artists"_L1, Qt::CaseInsensitive) == 0 || albumartist.compare("various artists"_L1, Qt::CaseInsensitive) == 0) {
+    if (IsVariousArtists(song)) {
       song.set_compilation(true);
     }
   }
@@ -1770,7 +1785,7 @@ bool TaggerTagLib::SetID3v2Tag(TagLib::ID3v2::Tag *tag, const Song &song, const 
   SetTextFrame(kID3v2_AlbumSort, song.albumsort().isEmpty() ? QString() : song.albumsort(), tag);
   SetTextFrame(kID3v2_ArtistSort, song.artistsort().isEmpty() ? QString() : song.artistsort(), tag);
   SetTextFrame(kID3v2_TitleSort, song.titlesort().isEmpty() ? QString() : song.titlesort(), tag);
-  SetTextFrame(kID3v2_Compilation, song.compilation() ? QString::number(1) : QString(), tag);
+  SetTextFrame(kID3v2_Compilation, CompilationValue(song, !tag->frameList(kID3v2_Compilation).isEmpty()), tag);
   // Lyrics stored elsewhere, in the database only or in an LRC file next to the media file, are not written to the tags.
   if (WriteLyricsToTags(song.lyrics_storage_type())) {
     SetUnsyncLyricsFrame(song.lyrics().isEmpty() ? QString() : song.lyrics(), tag);
@@ -2015,7 +2030,7 @@ bool TaggerTagLib::SetVorbisComments(TagLib::Ogg::XiphComment *vorbis_comment, c
   vorbis_comment->removeFields(kVorbisComment_Grouping2);
   vorbis_comment->addField(kVorbisComment_Track, QStringToTagLibString(NumberWithTotal(song.track(), previous_track)), true);
   vorbis_comment->addField(kVorbisComment_Disc, QStringToTagLibString(NumberWithTotal(song.disc(), previous_disc)), true);
-  vorbis_comment->addField(kVorbisComment_Compilation, QStringToTagLibString(song.compilation() ? u"1"_s : QString()), true);
+  vorbis_comment->addField(kVorbisComment_Compilation, QStringToTagLibString(CompilationValue(song, fields.contains(kVorbisComment_Compilation))), true);
 
   // Try to be coherent, the two forms are used but the first one is preferred
 
@@ -2059,7 +2074,7 @@ void TaggerTagLib::SetAPETag(TagLib::APE::Tag *tag, const Song &song, const QStr
   if (WriteLyricsToTags(song.synced_lyrics_storage_type())) {
     SetSyncedLyrics(tag, song.synced_lyrics());
   }
-  tag->addValue(kAPE_Compilation, QStringToTagLibString(song.compilation() ? QString::number(1) : QString()), true);
+  tag->addValue(kAPE_Compilation, QStringToTagLibString(CompilationValue(song, items.contains(kAPE_Compilation))), true);
   if (!song.musicbrainz_recording_id().isEmpty()) {
     tag->setItem(kAPE_MusicBrainz_TackId, TagLib::APE::Item(kAPE_MusicBrainz_TackId, TagLib::StringList(QStringToTagLibString(song.musicbrainz_recording_id()))));
   }
