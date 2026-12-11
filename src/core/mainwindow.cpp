@@ -254,6 +254,7 @@
 
 #ifdef HAVE_QTSPARKLE
 #  include <qtsparkle-qt6/Updater>
+#  include "constants/qtsparkleconstants.h"
 #endif  // HAVE_QTSPARKLE
 
 #ifdef HAVE_DISCORD_RPC
@@ -288,43 +289,6 @@ Playlist *PlaylistOfIndex(const QPersistentModelIndex &idx) {
 }
 
 }  // namespace
-
-#ifdef HAVE_QTSPARKLE
-namespace {
-
-#  if defined(__APPLE__)
-#    if defined(__x86_64__)
-constexpr char QTSPARKLE_URL[] = "https://www.strawberrymusicplayer.org/sparkle-macos-x86_64";
-#    elif defined(__aarch64__)
-constexpr char QTSPARKLE_URL[] = "https://www.strawberrymusicplayer.org/sparkle-macos-arm64";
-#    else
-#      error "Unsupported macOS arch for QtSparkle"
-#    endif
-
-#  elif defined(__MINGW32__)
-#    if defined(__x86_64__)
-constexpr char QTSPARKLE_URL[] = "https://www.strawberrymusicplayer.org/sparkle-windows-mingw-x64";
-#    elif defined(__i686__)
-constexpr char QTSPARKLE_URL[] = "https://www.strawberrymusicplayer.org/sparkle-windows-mingw-x86";
-#    else
-#      error "Unsupported MinGW arch for QtSparkle"
-#    endif
-
-#  elif defined(_MSC_VER)
-#    if defined(_WIN64)
-constexpr char QTSPARKLE_URL[] = "https://www.strawberrymusicplayer.org/sparkle-windows-msvc-x64";
-#    elif defined(_WIN32)
-constexpr char QTSPARKLE_URL[] = "https://www.strawberrymusicplayer.org/sparkle-windows-msvc-x86";
-#    else
-#      error "Unsupported MSVC arch for QtSparkle"
-#    endif
-
-#  else
-#    error "Unsupported OS for QtSparkle"
-#  endif  // OS
-
-}  // namespace
-#endif  // HAVE_QTSPARKLE
 
 MainWindow::MainWindow(Application *app,
                        SharedPtr<SystemTrayIcon> systemtrayicon, OSDBase *osd,
