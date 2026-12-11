@@ -6353,6 +6353,46 @@ TEST_F(TaggerTest, TestDSDIFFKeepsID3v2VersionWhenSaving) {
 
 #endif
 
+// Regression test: when the play counts and ratings were saved to the files, the songs were read before the files were locked, so a rating saved to the file at the same time was overwritten by the rating read before.
+// The song is got while the file is locked, so a rating saved while the song is got is written after it.
+TEST_F(TaggerTest, TestTaggerClientWriteFileGetsSongWhileFileIsLocked) {
+
+  TemporaryResource r(u":/audio/strawberry.mp3"_s);
+  SaveTagsOptions save_tags_options;
+  save_tags_options.setFlag(SaveTagsOption::Rating);
+
+  TaggerReplyPtr newer_reply;
+  const TaggerResult result = tagger_client_->WriteFileBlocking(r.fileName(), [this, &r, &newer_reply](Song &song) {
+    newer_reply = tagger_client_->SaveSongRatingAsync(r.fileName(), 0.8F);
+    // The newer rating is saved in the tagger thread, which waits for the file, so it's not saved before the song is written.
+    QThread::msleep(200);
+    song.set_rating(0.4F);
+    return true;
+  }, save_tags_options);
+  ASSERT_TRUE(result.success());
+  ASSERT_TRUE(newer_reply);
+  {
+    QEventLoop loop;
+    QObject::connect(&*newer_reply, &TaggerReply::Finished, &loop, &QEventLoop::quit);
+    loop.exec();
+  }
+  EXPECT_TRUE(newer_reply->result().success());
+  EXPECT_EQ(0.8F, ReadSongFromFile(r.fileName()).rating());
+
+  // The file is not written when no song is got.
+  QFile file(r.fileName());
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  const QByteArray data = file.readAll();
+  file.close();
+  EXPECT_TRUE(tagger_client_->WriteFileBlocking(r.fileName(), [](Song &song) {
+    song.set_rating(0.2F);
+    return false;
+  }, save_tags_options).success());
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  EXPECT_EQ(data, file.readAll());
+
+}
+
 // A write queued just before exiting is written before the tagger exits, the reply is finished.
 TEST_F(TaggerTest, TestTaggerClientWriteQueuedBeforeExitIsWritten) {
 

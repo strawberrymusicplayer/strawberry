@@ -405,6 +405,18 @@ TaggerResult TaggerClient::WriteFileBlocking(const QString &filename, const Song
 
 }
 
+TaggerResult TaggerClient::WriteFileBlocking(const QString &filename, const std::function<bool(Song &song)> &get_song, const SaveTagsOptions save_tags_options) {
+
+  const TaggerFileLocks::Locker l(&file_locks_, filename, TaggerFileLocks::Mode::Write);
+  Song song;
+  if (!get_song(song)) {
+    return TaggerResult::ErrorCode::Success;
+  }
+
+  return tagger_.WriteFile(filename, song, save_tags_options, SaveTagCoverData(), TagID3v2Version::Default);
+
+}
+
 TaggerReplyPtr TaggerClient::WriteFileAsync(const QString &filename, const Song &song, const SaveTagsOptions save_tags_options, const SaveTagCoverData &save_tag_cover_data, const TagID3v2Version tag_id3v2_version) {
 
   Q_ASSERT(exited_ || QThread::currentThread() != thread());

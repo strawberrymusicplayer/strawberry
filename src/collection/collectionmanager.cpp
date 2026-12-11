@@ -27,6 +27,7 @@
 #include <QObject>
 #include <QThread>
 #include <QList>
+#include <QUrl>
 #include <QSettings>
 #include <QtConcurrentRun>
 #include <QFuture>
@@ -334,8 +335,6 @@ void CollectionManager::SyncPlaycountAndRatingToFiles() {
   task_manager_->SetTaskBlocksCollectionScans(task_id);
 
   const SongList songs = backend_->GetAllSongs();
-  // This is done in a concurrent thread so close the unique DB connection.
-  backend_->Close();
   const quint64 nb_songs = static_cast<quint64>(songs.size());
   SaveTagsOptions save_tags_options;
   save_tags_options.setFlag(SaveTagsOption::Playcount);
@@ -347,9 +346,19 @@ void CollectionManager::SyncPlaycountAndRatingToFiles() {
       task_manager_->SetTaskProgress(task_id, ++i, nb_songs);
       continue;
     }
-    (void)tagger_client_->WriteFileBlocking(song.url().toLocalFile(), song, save_tags_options);
+    // The song is read from the database again while the file is locked, the songs were read before, so a play count or rating changed since then, which is saved to the file at the same time, is not overwritten with the one read before.
+    const int song_id = song.id();
+    const QUrl url = song.url();
+    (void)tagger_client_->WriteFileBlocking(url.toLocalFile(), [this, song_id, &url](Song &current_song) {
+      current_song = backend_->GetSongById(song_id);
+      return current_song.is_valid() && current_song.url() == url && CanSaveToFile(current_song);
+    }, save_tags_options);
     task_manager_->SetTaskProgress(task_id, ++i, nb_songs);
   }
+
+  // This is done in a concurrent thread so close the unique DB connection.
+  backend_->Close();
+
   task_manager_->SetTaskFinished(task_id);
 
 }
