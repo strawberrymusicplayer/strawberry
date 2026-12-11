@@ -17,8 +17,8 @@
  *
  */
 
-#ifndef CRYPTUTILS_H
-#define CRYPTUTILS_H
+#ifndef CREDENTIALSUTILS_H
+#define CREDENTIALSUTILS_H
 
 #include <QString>
 
@@ -28,4 +28,4 @@ QString MaybeDecryptApiCredential(const QString &value);
 
 }  // namespace Utilities
 
-#endif  // CRYPTUTILS_H
+#endif  // CREDENTIALSUTILS_H

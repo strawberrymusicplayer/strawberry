@@ -28,7 +28,7 @@
 #include <QTimer>
 
 #include "includes/shared_ptr.h"
-#include "utilities/cryptutils.h"
+#include "utilities/credentialsutils.h"
 #include "core/logging.h"
 #include "core/settings.h"
 #include "core/database.h"

@@ -48,7 +48,7 @@
 #include "core/networkaccessmanager.h"
 #include "core/settings.h"
 #include "constants/discogssettings.h"
-#include "utilities/cryptutils.h"
+#include "utilities/credentialsutils.h"
 #include "albumcoverfetcher.h"
 #include "jsoncoverprovider.h"
 #include "discogscoverprovider.h"

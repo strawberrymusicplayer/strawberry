@@ -562,7 +562,7 @@ set(SOURCES
   src/utilities/strutils.cpp
   src/utilities/envutils.cpp
   src/utilities/colorutils.cpp
-  src/utilities/cryptutils.cpp
+  src/utilities/credentialsutils.cpp
   src/utilities/fileutils.cpp
   src/utilities/diskutils.cpp
   src/utilities/imageutils.cpp

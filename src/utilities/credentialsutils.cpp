@@ -28,7 +28,7 @@
 #include <QCryptographicHash>
 
 #include "core/logging.h"
-#include "cryptutils.h"
+#include "credentialsutils.h"
 
 #ifndef API_CREDENTIALS_ENCRYPTION_KEY
 #  define API_CREDENTIALS_ENCRYPTION_KEY ""

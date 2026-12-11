@@ -41,7 +41,7 @@
 #include <QMessageBox>
 
 #include "includes/shared_ptr.h"
-#include "utilities/cryptutils.h"
+#include "utilities/credentialsutils.h"
 #include "core/logging.h"
 #include "core/networkaccessmanager.h"
 #include "core/oauthenticator.h"

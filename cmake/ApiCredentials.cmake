@@ -47,7 +47,7 @@ if(API_CREDENTIALS_ENCRYPTION_KEY)
     message(FATAL_ERROR "API_CREDENTIALS_ENCRYPTION_KEY is set, but the openssl command-line tool was not found - it is required at configure time to encrypt the credentials. Install it, or unset API_CREDENTIALS_ENCRYPTION_KEY to store credentials in plaintext instead.")
   endif()
 
-  # SHA-256 of the passphrase is used directly as the raw 256-bit AES key - matches what Utilities::MaybeDecryptApiCredential() (src/utilities/cryptutils.cpp) derives from the same passphrase at runtime.
+  # SHA-256 of the passphrase is used directly as the raw 256-bit AES key - matches what Utilities::MaybeDecryptApiCredential() (src/utilities/credentialsutils.cpp) derives from the same passphrase at runtime.
   string(SHA256 api_credentials_encryption_key_hex "${API_CREDENTIALS_ENCRYPTION_KEY}")
 endif()
 
