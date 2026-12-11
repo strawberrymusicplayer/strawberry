@@ -36,6 +36,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QDir>
+#include <QSqlRecord>
+#include <QSqlField>
 #include <QtDebug>
 
 #include "test_utils.h"
@@ -51,6 +53,7 @@
 #include "utilities/coverutils.h"
 #include "utilities/fileutils.h"
 #include "utilities/cddautils.h"
+#include "includes/sqlhelper.h"
 #include "core/logging.h"
 #include "core/temporaryfile.h"
 
@@ -152,6 +155,53 @@ TEST(UtilitiesTest, GetEnvKeepsDecomposedCharacters) {
   const QString value = u"/Users/Rene\u0301/gstreamer"_s;
   Utilities::SetEnv(kTestEnvironmentVariable, value);
   EXPECT_EQ(Utilities::GetEnv(QLatin1String(kTestEnvironmentVariable)), value);
+
+}
+
+TEST(UtilitiesTest, SqlHelperValues) {
+
+  // The values are converted like SQLite returns them, null values are returned as the values for no value.
+  QSqlRecord record;
+  const auto append = [&record](const QString &name, const QVariant &value) {
+    QSqlField field(name, value.metaType());
+    field.setValue(value);
+    record.append(field);
+  };
+  append(u"string"_s, u"text"_s);
+  append(u"null_string"_s, QVariant(QMetaType::fromType<QString>()));
+  append(u"url"_s, u"file:///music/song.mp3"_s);
+  append(u"int"_s, 42);
+  append(u"negative_int"_s, -5);
+  append(u"null_int"_s, QVariant(QMetaType::fromType<int>()));
+  append(u"longlong"_s, Q_INT64_C(5000000000));
+  append(u"float"_s, 0.5);
+  append(u"bool"_s, 1);
+  append(u"false_bool"_s, 2);
+
+  EXPECT_EQ(u"text"_s, SqlHelper::ValueToString(record, 0));
+  EXPECT_TRUE(SqlHelper::ValueToString(record, 1).isNull());
+  EXPECT_EQ(QUrl(u"file:///music/song.mp3"_s), SqlHelper::ValueToUrl(record, 2));
+  EXPECT_EQ(QUrl(), SqlHelper::ValueToUrl(record, 1));
+
+  EXPECT_EQ(42, SqlHelper::ValueToInt(record, 3));
+  EXPECT_EQ(-5, SqlHelper::ValueToInt(record, 4));
+  EXPECT_EQ(-1, SqlHelper::ValueToInt(record, 5));
+
+  // Negative and null values are 0 as unsigned values.
+  EXPECT_EQ(42U, SqlHelper::ValueToUInt(record, 3));
+  EXPECT_EQ(0U, SqlHelper::ValueToUInt(record, 4));
+  EXPECT_EQ(0U, SqlHelper::ValueToUInt(record, 5));
+
+  EXPECT_EQ(Q_INT64_C(5000000000), SqlHelper::ValueToLongLong(record, 6));
+  EXPECT_EQ(-1, SqlHelper::ValueToLongLong(record, 5));
+
+  EXPECT_EQ(0.5F, SqlHelper::ValueToFloat(record, 7));
+  EXPECT_EQ(-1.0F, SqlHelper::ValueToFloat(record, 5));
+
+  // Only 1 is true.
+  EXPECT_TRUE(SqlHelper::ValueToBool(record, 8));
+  EXPECT_FALSE(SqlHelper::ValueToBool(record, 9));
+  EXPECT_FALSE(SqlHelper::ValueToBool(record, 5));
 
 }
 

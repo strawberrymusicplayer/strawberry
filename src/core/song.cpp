@@ -50,6 +50,7 @@
 
 #include <taglib/tstring.h>
 
+#include "includes/sqlhelper.h"
 #include "core/standardpaths.h"
 #include "core/iconloader.h"
 #include "core/enginemetadata.h"
@@ -57,7 +58,6 @@
 #include "utilities/timeutils.h"
 #include "utilities/coverutils.h"
 #include "constants/timeconstants.h"
-#include "utilities/sqlhelper.h"
 
 #include "song.h"
 #include "sqlquery.h"

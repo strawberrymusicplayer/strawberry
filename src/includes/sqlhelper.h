@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2024-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -53,7 +53,8 @@ QString SqlHelper::ValueToString(const T &q, const int n) {
 
   Q_ASSERT(n < q.count());
 
-  return q.value(n).isNull() ? QString() : q.value(n).toString();
+  const QVariant value = q.value(n);
+  return value.isNull() ? QString() : value.toString();
 
 }
 
@@ -62,7 +63,8 @@ QUrl SqlHelper::ValueToUrl(const T &q, const int n) {
 
   Q_ASSERT(n < q.count());
 
-  return q.value(n).isNull() ? QUrl() : QUrl(q.value(n).toString());
+  const QVariant value = q.value(n);
+  return value.isNull() ? QUrl() : QUrl(value.toString());
 
 }
 
@@ -71,7 +73,8 @@ int SqlHelper::ValueToInt(const T &q, const int n) {
 
   Q_ASSERT(n < q.count());
 
-  return q.value(n).isNull() ? -1 : q.value(n).toInt();
+  const QVariant value = q.value(n);
+  return value.isNull() ? -1 : value.toInt();
 
 }
 
@@ -80,7 +83,8 @@ uint SqlHelper::ValueToUInt(const T &q, const int n) {
 
   Q_ASSERT(n < q.count());
 
-  return q.value(n).isNull() || q.value(n).toInt() < 0 ? 0 : q.value(n).toUInt();
+  const QVariant value = q.value(n);
+  return value.isNull() || value.toInt() < 0 ? 0 : value.toUInt();
 
 }
 
@@ -89,7 +93,8 @@ qint64 SqlHelper::ValueToLongLong(const T &q, const int n) {
 
   Q_ASSERT(n < q.count());
 
-  return q.value(n).isNull() ? -1 : q.value(n).toLongLong();
+  const QVariant value = q.value(n);
+  return value.isNull() ? -1 : value.toLongLong();
 
 }
 
@@ -98,7 +103,8 @@ float SqlHelper::ValueToFloat(const T &q, const int n) {
 
   Q_ASSERT(n < q.count());
 
-  return q.value(n).isNull() ? -1.0F : q.value(n).toFloat();
+  const QVariant value = q.value(n);
+  return value.isNull() ? -1.0F : value.toFloat();
 
 }
 
@@ -107,7 +113,8 @@ bool SqlHelper::ValueToBool(const T &q, const int n) {
 
   Q_ASSERT(n < q.count());
 
-  return !q.value(n).isNull() && q.value(n).toInt() == 1;
+  const QVariant value = q.value(n);
+  return !value.isNull() && value.toInt() == 1;
 
 }
 
