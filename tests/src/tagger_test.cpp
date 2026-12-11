@@ -47,6 +47,8 @@
 #include <QEventLoop>
 #include <QSemaphore>
 #include <QTest>
+#include <QSignalSpy>
+#include <QCoreApplication>
 
 #include <taglib/tstring.h>
 #include <taglib/asffile.h>
@@ -109,11 +111,17 @@ QByteArray TagLibFileName(const QString &filename) { return QFile::encodeName(fi
 class TaggerTest : public ::testing::Test {
  protected:
 
-  ~TaggerTest() {
+  void TearDown() override {
+    // The tagger is deleted directly, deleteLater() would post the deletion to the stopped thread, and it would never be deleted.
+    // The thread is stopped first, so the tagger is not processing requests when it's deleted, it's back in this thread if it exited.
     tagger_client_thread_->exit();
-    tagger_client_thread_->wait(5000);
-    tagger_client_->deleteLater();
-    tagger_client_thread_->deleteLater();
+    const bool thread_finished = tagger_client_thread_->wait(5000);
+    EXPECT_TRUE(thread_finished);
+    if (!thread_finished) return;
+    delete tagger_client_;
+    tagger_client_ = nullptr;
+    delete tagger_client_thread_;
+    tagger_client_thread_ = nullptr;
   }
 
   void SetUp() override {
@@ -137,6 +145,15 @@ class TaggerTest : public ::testing::Test {
     loop.exec();
 
     return reply->song();
+
+  }
+
+  // Exits the tagger, like when Strawberry exits, the tagger is then in this thread.
+  bool ExitTaggerClient() const {
+
+    QSignalSpy spy_exit_finished(tagger_client_, &TaggerClient::ExitFinished);
+    tagger_client_->ExitAsync();
+    return spy_exit_finished.wait(5000) && tagger_client_->thread() == QThread::currentThread();
 
   }
 
@@ -6068,5 +6085,80 @@ TEST_F(TaggerTest, TestDSDIFFKeepsID3v2VersionWhenSaving) {
 }
 
 #endif
+
+// A write queued just before exiting is written before the tagger exits, the reply is finished.
+TEST_F(TaggerTest, TestTaggerClientWriteQueuedBeforeExitIsWritten) {
+
+  TemporaryResource r(u":/audio/strawberry.mp3"_s);
+
+  Song song;
+  song.set_title(u"Written before exit"_s);
+  const TaggerReplyPtr reply = tagger_client_->WriteFileAsync(r.fileName(), song);
+  ASSERT_TRUE(ExitTaggerClient());
+
+  EXPECT_TRUE(reply->finished());
+  EXPECT_TRUE(reply->success());
+  Song song_read;
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(r.fileName(), song_read).success());
+  EXPECT_EQ(u"Written before exit"_s, song_read.title());
+
+}
+
+// After exiting, a write is processed directly, since the tagger thread no longer processes the requests.
+TEST_F(TaggerTest, TestTaggerClientWriteAfterExitIsProcessedDirectly) {
+
+  TemporaryResource r(u":/audio/strawberry.mp3"_s);
+
+  ASSERT_TRUE(ExitTaggerClient());
+
+  Song song;
+  song.set_title(u"Written after exit"_s);
+  const TaggerReplyPtr reply = tagger_client_->WriteFileAsync(r.fileName(), song);
+  EXPECT_TRUE(reply->finished());
+  EXPECT_TRUE(reply->success());
+  Song song_read;
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(r.fileName(), song_read).success());
+  EXPECT_EQ(u"Written after exit"_s, song_read.title());
+
+}
+
+// After exiting, a read is not processed, and the reply is not finished.
+TEST_F(TaggerTest, TestTaggerClientReadAfterExitIsDropped) {
+
+  TemporaryResource r(u":/audio/strawberry.mp3"_s);
+
+  ASSERT_TRUE(ExitTaggerClient());
+
+  const TaggerReadFileReplyPtr reply = tagger_client_->ReadFileAsync(r.fileName());
+  QSignalSpy spy_finished(&*reply, &TaggerReply::Finished);
+  EXPECT_FALSE(spy_finished.wait(200));
+  EXPECT_FALSE(reply->finished());
+
+}
+
+// After aborting the reads, reads are dropped, but writes are still processed, in order.
+TEST_F(TaggerTest, TestTaggerClientAbortReadsKeepsWrites) {
+
+  TemporaryResource r(u":/audio/strawberry.mp3"_s);
+
+  tagger_client_->AbortReads();
+
+  const TaggerReadFileReplyPtr read_reply = tagger_client_->ReadFileAsync(r.fileName());
+  Song song;
+  song.set_title(u"Written after abort"_s);
+  const TaggerReplyPtr write_reply = tagger_client_->WriteFileAsync(r.fileName(), song);
+
+  // The requests are processed in order, so when the write is finished, the read was dropped.
+  QSignalSpy spy_write_finished(&*write_reply, &TaggerReply::Finished);
+  ASSERT_TRUE(write_reply->finished() || spy_write_finished.wait(5000));
+  EXPECT_TRUE(write_reply->success());
+  QCoreApplication::processEvents();
+  EXPECT_FALSE(read_reply->finished());
+
+  Song song_read;
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(r.fileName(), song_read).success());
+  EXPECT_EQ(u"Written after abort"_s, song_read.title());
+
+}
 
 }  // namespace
