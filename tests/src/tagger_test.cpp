@@ -71,6 +71,7 @@
 #include <taglib/xiphcomment.h>
 #include <taglib/wavpackfile.h>
 #include <taglib/wavfile.h>
+#include <taglib/trueaudiofile.h>
 #include <taglib/infotag.h>
 #include <taglib/apetag.h>
 #include <taglib/apeitem.h>
@@ -4217,6 +4218,73 @@ TEST_F(TaggerTest, TestMP3AudioFileClearedRatingKeepsPOPMPlaycount) {
   const Song song_read = ReadSongFromFile(r.fileName());
   EXPECT_LE(song_read.rating(), 0.0F);
   EXPECT_EQ(3U, song_read.playcount());
+
+}
+
+// Regression test: saving a play count of 0 added a FMPS_Playcount frame and a POPM frame to ID3v2 tags, while the other formats remove the play count.
+TEST_F(TaggerTest, TestID3v2FilesZeroPlaycountIsRemoved) {
+
+  for (const QString &resource : QStringList({ u":/audio/strawberry.mp3"_s, u":/audio/strawberry.wav"_s, u":/audio/strawberry.tta"_s })) {
+    SCOPED_TRACE(resource.toStdString());
+    TemporaryResource r(resource);
+
+    const auto frame_counts = [&r]() {
+      TagLib::FileRef fileref(TagLibFileName(r.fileName()).data());
+      TagLib::ID3v2::Tag *tag = nullptr;
+      if (TagLib::MPEG::File *file_mpeg = dynamic_cast<TagLib::MPEG::File*>(fileref.file())) tag = file_mpeg->ID3v2Tag();
+      else if (TagLib::RIFF::WAV::File *file_wav = dynamic_cast<TagLib::RIFF::WAV::File*>(fileref.file())) tag = file_wav->ID3v2Tag();
+      else if (TagLib::TrueAudio::File *file_tta = dynamic_cast<TagLib::TrueAudio::File*>(fileref.file())) tag = file_tta->ID3v2Tag();
+      if (!tag) return qMakePair(0, 0);
+      int txxx = 0;
+      for (TagLib::ID3v2::Frame *frame : tag->frameList("TXXX")) {
+        const TagLib::ID3v2::UserTextIdentificationFrame *frame_txxx = dynamic_cast<TagLib::ID3v2::UserTextIdentificationFrame*>(frame);
+        if (frame_txxx && frame_txxx->description() == "FMPS_Playcount") ++txxx;
+      }
+      return qMakePair(txxx, static_cast<int>(tag->frameList("POPM").size()));
+    };
+
+    // A play count of 0 doesn't add frames.
+    {
+      Song song;
+      song.set_playcount(0);
+      WriteSongPlaycountToFile(song, r.fileName());
+      EXPECT_EQ(qMakePair(0, 0), frame_counts());
+      EXPECT_EQ(0U, ReadSongFromFile(r.fileName()).playcount());
+    }
+
+    // A play count of 0 with a rating, saved together, only adds the rating.
+    {
+      Song song;
+      song.set_playcount(0);
+      song.set_rating(0.6F);
+      SaveTagsOptions save_tags_options;
+      save_tags_options.setFlag(SaveTagsOption::Playcount);
+      save_tags_options.setFlag(SaveTagsOption::Rating);
+      TaggerReplyPtr reply = tagger_client_->WriteFileAsync(r.fileName(), song, save_tags_options, SaveTagCoverData());
+      QEventLoop loop;
+      QObject::connect(&*reply, &TaggerReply::Finished, &loop, &QEventLoop::quit);
+      loop.exec();
+      EXPECT_TRUE(reply->result().success());
+      EXPECT_EQ(qMakePair(0, 1), frame_counts());
+      const Song song_read = ReadSongFromFile(r.fileName());
+      EXPECT_EQ(0U, song_read.playcount());
+      EXPECT_EQ(0.6F, song_read.rating());
+    }
+
+    // Saving a play count of 0 removes the play count, and keeps the rating.
+    {
+      Song song;
+      song.set_playcount(7);
+      WriteSongPlaycountToFile(song, r.fileName());
+      EXPECT_EQ(qMakePair(1, 1), frame_counts());
+      song.set_playcount(0);
+      WriteSongPlaycountToFile(song, r.fileName());
+      EXPECT_EQ(qMakePair(0, 1), frame_counts());
+      const Song song_read = ReadSongFromFile(r.fileName());
+      EXPECT_EQ(0U, song_read.playcount());
+      EXPECT_EQ(0.6F, song_read.rating());
+    }
+  }
 
 }
 

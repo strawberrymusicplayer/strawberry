@@ -2586,9 +2586,10 @@ TagLib::ID3v2::PopularimeterFrame *TaggerTagLib::GetPOPMFrameFromTag(TagLib::ID3
 
   TagLib::ID3v2::PopularimeterFrame *frame = nullptr;
 
-  const TagLib::ID3v2::FrameListMap &map = tag->frameListMap();
-  if (map.contains(kID3v2_Popularimeter)) {
-    frame = dynamic_cast<TagLib::ID3v2::PopularimeterFrame*>(map[kID3v2_Popularimeter].front());
+  // The list is checked for frames, since getting the frames of an ID, like when clearing the play count or the rating, adds an empty list for the ID to the map.
+  const TagLib::ID3v2::FrameList &popm_frames = tag->frameList(kID3v2_Popularimeter);
+  if (!popm_frames.isEmpty()) {
+    frame = dynamic_cast<TagLib::ID3v2::PopularimeterFrame*>(popm_frames.front());
   }
 
   if (!frame) {
@@ -2602,10 +2603,22 @@ TagLib::ID3v2::PopularimeterFrame *TaggerTagLib::GetPOPMFrameFromTag(TagLib::ID3
 
 void TaggerTagLib::SetPlaycount(TagLib::ID3v2::Tag *tag, const uint playcount) const {
 
-  SetUserTextFrame(QLatin1String(kID3v2_FMPS_Playcount), QString::number(playcount), tag);
-  TagLib::ID3v2::PopularimeterFrame *frame = GetPOPMFrameFromTag(tag);
-  if (frame) {
-    frame->setCounter(playcount);
+  if (playcount > 0) {
+    SetUserTextFrame(QLatin1String(kID3v2_FMPS_Playcount), QString::number(playcount), tag);
+    TagLib::ID3v2::PopularimeterFrame *frame = GetPOPMFrameFromTag(tag);
+    if (frame) {
+      frame->setCounter(playcount);
+    }
+  }
+  else {
+    RemoveUserTextFrames(tag, kID3v2_FMPS_Playcount);
+    // The POPM frame also has the rating, so only the play count is cleared, and a frame is not added.
+    const TagLib::ID3v2::FrameList popm_frames = tag->frameList(kID3v2_Popularimeter);
+    if (!popm_frames.isEmpty()) {
+      if (TagLib::ID3v2::PopularimeterFrame *frame = dynamic_cast<TagLib::ID3v2::PopularimeterFrame*>(popm_frames.front())) {
+        frame->setCounter(0);
+      }
+    }
   }
 
 }
