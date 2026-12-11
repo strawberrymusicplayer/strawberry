@@ -872,6 +872,8 @@ set(SOURCES
   src/songeditor/lyricssearchdialog.cpp
   src/songeditor/lyricseditor.cpp
 
+  src/tagtable/tagformatparser.cpp
+
   src/osd/osdbase.cpp
   src/osd/osdpretty.cpp
 
