@@ -4637,6 +4637,87 @@ QByteArray ColorPNGData(const QColor &color) {
 
 }
 
+// Regression test: the cover of FLAC files was only read from the pictures of the FLAC file, not from the pictures in the Vorbis comment, which TagLib reads from METADATA_BLOCK_PICTURE and COVERART fields.
+TEST_F(TaggerTest, TestFLACAudioFileCoverInVorbisCommentIsRead) {
+
+  const QByteArray red_data = ColorPNGData(Qt::red);
+  const QByteArray blue_data = ColorPNGData(Qt::blue);
+  const QImage red_image = QImage::fromData(red_data);
+  const QImage blue_image = QImage::fromData(blue_data);
+  ASSERT_FALSE(red_image.isNull());
+  ASSERT_FALSE(blue_image.isNull());
+
+  const auto new_picture = [](const QByteArray &data) {
+    TagLib::FLAC::Picture *picture = new TagLib::FLAC::Picture();
+    picture->setType(TagLib::FLAC::Picture::FrontCover);
+    picture->setMimeType("image/png");
+    picture->setData(TagLib::ByteVector(data.constData(), static_cast<uint>(data.size())));
+    return picture;
+  };
+
+  // A METADATA_BLOCK_PICTURE field in the Vorbis comment.
+  {
+    TemporaryResource r(u":/audio/strawberry.flac"_s);
+    {
+      TagLib::FLAC::File file(TagLibFileName(r.fileName()).data());
+      ASSERT_TRUE(file.isValid());
+      file.removePictures();
+      file.xiphComment(true)->removeAllPictures();
+      file.xiphComment()->addPicture(new_picture(red_data));
+      ASSERT_TRUE(file.save());
+    }
+    EXPECT_TRUE(ReadSongFromFile(r.fileName()).art_embedded());
+    EXPECT_EQ(red_image, ReadCoverFromFile(r.fileName()));
+
+    // The picture of the FLAC file is used before the picture in the Vorbis comment.
+    {
+      TagLib::FLAC::File file(TagLibFileName(r.fileName()).data());
+      ASSERT_TRUE(file.isValid());
+      file.addPicture(new_picture(blue_data));
+      ASSERT_TRUE(file.save());
+    }
+    EXPECT_TRUE(ReadSongFromFile(r.fileName()).art_embedded());
+    EXPECT_EQ(blue_image, ReadCoverFromFile(r.fileName()));
+  }
+
+  // The old COVERART field in the Vorbis comment.
+  {
+    TemporaryResource r(u":/audio/strawberry.flac"_s);
+    {
+      TagLib::FLAC::File file(TagLibFileName(r.fileName()).data());
+      ASSERT_TRUE(file.isValid());
+      file.removePictures();
+      file.xiphComment(true)->removeAllPictures();
+      file.xiphComment()->addField("COVERART", TagLib::String(TagLib::ByteVector(red_data.constData(), static_cast<uint>(red_data.size())).toBase64()));
+      ASSERT_TRUE(file.save());
+    }
+    EXPECT_TRUE(ReadSongFromFile(r.fileName()).art_embedded());
+    EXPECT_EQ(red_image, ReadCoverFromFile(r.fileName()));
+  }
+
+}
+
+// The old COVERART field is read as a picture by TagLib, so it's read without reading the field.
+TEST_F(TaggerTest, TestOggVorbisAudioFileCoverInCoverArtFieldIsRead) {
+
+  TemporaryResource r(u":/audio/strawberry.ogg"_s);
+  const QByteArray red_data = ColorPNGData(Qt::red);
+  const QImage red_image = QImage::fromData(red_data);
+  ASSERT_FALSE(red_image.isNull());
+
+  {
+    TagLib::Ogg::Vorbis::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    file.tag()->removeAllPictures();
+    file.tag()->addField("COVERART", TagLib::String(TagLib::ByteVector(red_data.constData(), static_cast<uint>(red_data.size())).toBase64()));
+    ASSERT_TRUE(file.save());
+  }
+
+  EXPECT_TRUE(ReadSongFromFile(r.fileName()).art_embedded());
+  EXPECT_EQ(red_image, ReadCoverFromFile(r.fileName()));
+
+}
+
 void AddID3v2Picture(TagLib::ID3v2::Tag *tag, const TagLib::ID3v2::AttachedPictureFrame::Type type, const QByteArray &data) {
 
   TagLib::ID3v2::AttachedPictureFrame *frame = new TagLib::ID3v2::AttachedPictureFrame();

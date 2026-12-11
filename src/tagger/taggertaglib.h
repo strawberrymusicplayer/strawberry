@@ -108,6 +108,7 @@ class TaggerTagLib : public TaggerBase {
   static bool IsCoverPicture(const TagLib::ID3v2::AttachedPictureFrame::Type type);
   static bool IsCoverPicture(const TagLib::FLAC::Picture::Type type);
   static TagLib::List<TagLib::FLAC::Picture*> CopyOtherPictures(const TagLib::List<TagLib::FLAC::Picture*> &pictures);
+  static const TagLib::FLAC::Picture *CoverPicture(const TagLib::List<TagLib::FLAC::Picture*> &pictures);
   static void SetMP4TextItem(TagLib::MP4::Tag *tag, const char *key, const QString &text);
   static std::optional<TagLib::String> ASFAttribute(const TagLib::ASF::AttributeListMap &attributes_map, const char *attribute);
   static QString ASFDiscText(const TagLib::ASF::AttributeListMap &attributes_map);
