@@ -4052,7 +4052,9 @@ TEST_F(TaggerTest, TestClearedRatingIsRemoved) {
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
   };
 
-  for (const QString &resource : QStringList() << u":/audio/strawberry.mp3"_s << u":/audio/strawberry.flac"_s << u":/audio/strawberry.m4a"_s << u":/audio/strawberry.wv"_s << u":/audio/strawberry.ogg"_s << u":/audio/strawberry.oga"_s << u":/audio/strawberry.opus"_s << u":/audio/strawberry.spx"_s << u":/audio/strawberry.asf"_s << u":/audio/strawberry.wav"_s << u":/audio/strawberry.aif"_s) {
+  // The list is a variable, the range of a range-based for loop over a temporary list with operator<<() is the reference returned by operator<<(), and the temporary list is destroyed before the loop.
+  const QStringList resources = QStringList() << u":/audio/strawberry.mp3"_s << u":/audio/strawberry.flac"_s << u":/audio/strawberry.m4a"_s << u":/audio/strawberry.wv"_s << u":/audio/strawberry.ogg"_s << u":/audio/strawberry.oga"_s << u":/audio/strawberry.opus"_s << u":/audio/strawberry.spx"_s << u":/audio/strawberry.asf"_s << u":/audio/strawberry.wav"_s << u":/audio/strawberry.aif"_s;
+  for (const QString &resource : resources) {
 
     SCOPED_TRACE(resource.toStdString());
     TemporaryResource r(resource);
