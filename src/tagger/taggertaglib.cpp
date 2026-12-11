@@ -468,6 +468,30 @@ TagLib::ID3v2::Tag *TaggerTagLib::ExistingID3v2Tag(TagLib::File *file) {
     return file_aiff->hasID3v2Tag() ? file_aiff->tag() : nullptr;
   }
 
+  return ID3v2FileTag(file, false);
+
+}
+
+// Returns the ID3v2 tag of DSF, DSDIFF and TrueAudio files, which store the tags in an ID3v2 tag, or nullptr for other files.
+// When create is false, nullptr is also returned when the file doesn't have an ID3v2 tag, the tag of a DSF file always exists.
+TagLib::ID3v2::Tag *TaggerTagLib::ID3v2FileTag(TagLib::File *file, const bool create) {
+
+#ifdef HAVE_TAGLIB_DSFFILE
+  if (TagLib::DSF::File *file_dsf = dynamic_cast<TagLib::DSF::File*>(file)) {
+    return file_dsf->tag();
+  }
+#endif
+
+#ifdef HAVE_TAGLIB_DSDIFFFILE
+  if (TagLib::DSDIFF::File *file_dsdiff = dynamic_cast<TagLib::DSDIFF::File*>(file)) {
+    return create || file_dsdiff->hasID3v2Tag() ? file_dsdiff->ID3v2Tag(true) : nullptr;
+  }
+#endif
+
+  if (TagLib::TrueAudio::File *file_trueaudio = dynamic_cast<TagLib::TrueAudio::File*>(file)) {
+    return create || file_trueaudio->hasID3v2Tag() ? file_trueaudio->ID3v2Tag(true) : nullptr;
+  }
+
   return nullptr;
 
 }
@@ -841,6 +865,10 @@ TaggerResult TaggerTagLib::Read(const SharedPtr<TagLib::FileRef> &fileref, Song 
     if (file_aiff->hasID3v2Tag()) {
       ParseID3v2Tags(file_aiff->tag(), disc, compilation, song);
     }
+  }
+
+  else if (TagLib::ID3v2::Tag *file_id3v2_tag = ID3v2FileTag(fileref->file(), false)) {
+    ParseID3v2Tags(file_id3v2_tag, disc, compilation, song);
   }
 
   else if (tag) {
@@ -1720,6 +1748,21 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
     }
   }
 
+  else if (TagLib::ID3v2::Tag *file_id3v2_tag = ID3v2FileTag(fileref->file(), true)) {
+    if (save_tags && !SetID3v2Tag(file_id3v2_tag, song, previous_track)) {
+      return TaggerResult(TaggerResult::ErrorCode::CustomError, QObject::tr("Synchronized lyrics are not valid LRC"));
+    }
+    if (save_playcount) {
+      SetPlaycount(file_id3v2_tag, song.playcount());
+    }
+    if (save_rating) {
+      SetRating(file_id3v2_tag, song.rating());
+    }
+    if (save_cover) {
+      SetEmbeddedCover(file_id3v2_tag, cover.data, cover.mimetype);
+    }
+  }
+
   else if (TagLib::ASF::File *file_asf = dynamic_cast<TagLib::ASF::File*>(fileref->file())) {
     TagLib::ASF::Tag *tag = file_asf->tag();
     if (tag) {
@@ -2281,6 +2324,14 @@ TaggerResult TaggerTagLib::LoadEmbeddedCover(const QString &filename, QByteArray
     }
   }
 
+  // DSF, DSDIFF and TrueAudio
+  if (TagLib::ID3v2::Tag *file_id3v2_tag = ID3v2FileTag(fileref->file(), false)) {
+    data = LoadEmbeddedCover(file_id3v2_tag);
+    if (!data.isEmpty()) {
+      return TaggerResult::ErrorCode::Success;
+    }
+  }
+
   return TaggerResult::ErrorCode::Success;
 
 }
@@ -2495,6 +2546,11 @@ TaggerResult TaggerTagLib::SaveEmbeddedCover(const QString &filename, const Save
     }
   }
 
+  // DSF, DSDIFF and TrueAudio
+  else if (TagLib::ID3v2::Tag *file_id3v2_tag = ID3v2FileTag(fileref->file(), true)) {
+    SetEmbeddedCover(file_id3v2_tag, cover.data, cover.mimetype);
+  }
+
   // Not supported.
   else {
     qLog(Error) << "Saving embedded art is not supported for %1" << filename;
@@ -2651,6 +2707,9 @@ TaggerResult TaggerTagLib::SaveSongPlaycount(const QString &filename, const uint
     if (tag) {
       SetPlaycount(tag, playcount);
     }
+  }
+  else if (TagLib::ID3v2::Tag *file_id3v2_tag = ID3v2FileTag(fileref->file(), true)) {
+    SetPlaycount(file_id3v2_tag, playcount);
   }
   else if (TagLib::MP4::File *mp4_file = dynamic_cast<TagLib::MP4::File*>(fileref->file())) {
     TagLib::MP4::Tag *tag = mp4_file->tag();
@@ -2831,6 +2890,9 @@ TaggerResult TaggerTagLib::SaveSongRating(const QString &filename, const float r
     if (tag) {
       SetRating(tag, rating);
     }
+  }
+  else if (TagLib::ID3v2::Tag *file_id3v2_tag = ID3v2FileTag(fileref->file(), true)) {
+    SetRating(file_id3v2_tag, rating);
   }
   else if (TagLib::MP4::File *mp4_file = dynamic_cast<TagLib::MP4::File*>(fileref->file())) {
     TagLib::MP4::Tag *tag = mp4_file->tag();
@@ -3029,6 +3091,10 @@ TaggerResult TaggerTagLib::SaveLyricsToFile(const QString &filename, const QStri
   else if (TagLib::RIFF::AIFF::File *aiff_file = dynamic_cast<TagLib::RIFF::AIFF::File*>(fileref->file())) {
     id3v2 = true;
     id3v2_tag = aiff_file->tag();
+  }
+  else if (TagLib::ID3v2::Tag *file_id3v2_tag = ID3v2FileTag(fileref->file(), true)) {
+    id3v2 = true;
+    id3v2_tag = file_id3v2_tag;
   }
   else if (TagLib::MP4::File *mp4_file = dynamic_cast<TagLib::MP4::File*>(fileref->file())) {
     if (synced) {

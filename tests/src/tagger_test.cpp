@@ -26,6 +26,7 @@
 #include <string>
 #include <functional>
 #include <atomic>
+#include <utility>
 
 #include <QFile>
 #include <QImage>
@@ -74,6 +75,8 @@
 #include <taglib/attachedpictureframe.h>
 #include <taglib/flacpicture.h>
 #include <taglib/vorbisfile.h>
+#include <taglib/fileref.h>
+#include <taglib/tpropertymap.h>
 #ifdef HAVE_TAGLIB_DSFFILE
 #  include <taglib/dsffile.h>
 #endif
@@ -4023,6 +4026,90 @@ TEST_F(TaggerTest, TestWAVAudioFileRating) {
   {
     Song song = ReadSongFromFile(r.fileName());
     EXPECT_EQ(0.4F, song.rating());
+  }
+
+}
+
+// Regression test: DSF, DSDIFF and TrueAudio files store the tags in an ID3v2 tag, but only the tags which TagLib has for all files were read and written, and the play count and rating could not be saved.
+TEST_F(TaggerTest, TestID3v2FilesReadAndWriteTags) {
+
+  QStringList resources;
+#ifdef HAVE_TAGLIB_DSFFILE
+  resources << u":/audio/strawberry.dsf"_s;
+#endif
+#ifdef HAVE_TAGLIB_DSDIFFFILE
+  resources << u":/audio/strawberry.dff"_s;
+#endif
+  resources << u":/audio/strawberry.tta"_s;
+
+  for (const QString &resource : std::as_const(resources)) {
+
+    SCOPED_TRACE(resource.toStdString());
+    TemporaryResource r(resource);
+
+    {
+      Song song;
+      song.set_title(u"Title"_s);
+      song.set_artist(u"Artist"_s);
+      song.set_album(u"Album"_s);
+      song.set_albumartist(u"Album Artist"_s);
+      song.set_composer(u"Composer"_s);
+      song.set_grouping(u"Grouping"_s);
+      song.set_track(3);
+      song.set_disc(2);
+      song.set_year(2001);
+      song.set_compilation(true);
+      song.set_lyrics(u"Lyrics"_s);
+      ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+    }
+
+    {
+      const Song song = ReadSongFromFile(r.fileName());
+      EXPECT_EQ(u"Title"_s, song.title());
+      EXPECT_EQ(u"Artist"_s, song.artist());
+      EXPECT_EQ(u"Album"_s, song.album());
+      EXPECT_EQ(u"Album Artist"_s, song.albumartist());
+      EXPECT_EQ(u"Composer"_s, song.composer());
+      EXPECT_EQ(u"Grouping"_s, song.grouping());
+      EXPECT_EQ(3, song.track());
+      EXPECT_EQ(2, song.disc());
+      EXPECT_EQ(2001, song.year());
+      EXPECT_TRUE(song.compilation());
+      EXPECT_EQ(u"Lyrics"_s, song.lyrics());
+    }
+
+    // The total of the track number is kept.
+    {
+      TagLib::FileRef fileref(TagLibFileName(r.fileName()).data());
+      ASSERT_FALSE(fileref.isNull());
+      TagLib::PropertyMap properties = fileref.properties();
+      properties.replace("TRACKNUMBER", TagLib::StringList("3/12"));
+      fileref.setProperties(properties);
+      ASSERT_TRUE(fileref.save());
+    }
+    {
+      Song song = ReadSongFromFile(r.fileName());
+      ASSERT_EQ(3, song.track());
+      song.set_title(u"New Title"_s);
+      ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+      TagLib::FileRef fileref(TagLibFileName(r.fileName()).data());
+      ASSERT_FALSE(fileref.isNull());
+      EXPECT_EQ(TagLib::StringList("3/12"), fileref.properties()["TRACKNUMBER"]);
+    }
+
+    // The play count and rating are saved.
+    {
+      Song song;
+      song.set_playcount(4);
+      song.set_rating(0.6F);
+      WriteSongPlaycountToFile(song, r.fileName());
+      WriteSongRatingToFile(song, r.fileName());
+      const Song song_read = ReadSongFromFile(r.fileName());
+      EXPECT_EQ(4U, song_read.playcount());
+      EXPECT_EQ(0.6F, song_read.rating());
+      EXPECT_EQ(u"New Title"_s, song_read.title());
+    }
+
   }
 
 }

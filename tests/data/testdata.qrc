@@ -12,5 +12,8 @@
       <file>audio/strawberry.mp3</file>
       <file>audio/strawberry.m4a</file>
       <file>audio/strawberry.mp4</file>
+      <file>audio/strawberry.dsf</file>
+      <file>audio/strawberry.dff</file>
+      <file>audio/strawberry.tta</file>
     </qresource>
 </RCC>

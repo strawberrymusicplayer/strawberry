@@ -102,6 +102,7 @@ class TaggerTagLib : public TaggerBase {
   static void RestoreCommentsFrames(TagLib::ID3v2::Tag *tag, const TagLib::ID3v2::FrameList &comments_frames);
   static bool IsITunesCommentsData(const TagLib::ID3v2::FrameList &comments_frames, const TagLib::String &comment);
   static TagLib::ID3v2::Tag *ExistingID3v2Tag(TagLib::File *file);
+  static TagLib::ID3v2::Tag *ID3v2FileTag(TagLib::File *file, const bool create);
   static void SetMusicBrainzRecordingIdUFIDFrame(const QString &recording_id, TagLib::ID3v2::Tag *tag);
   static bool IsCoverPicture(const TagLib::ID3v2::AttachedPictureFrame::Type type);
   static bool IsCoverPicture(const TagLib::FLAC::Picture::Type type);
