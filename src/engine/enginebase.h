@@ -257,7 +257,6 @@ class EngineBase : public QObject {
 
   // Options
   bool bs2b_enabled_;
-  bool http2_enabled_;
   bool strict_ssl_enabled_;
 
   // Spotify

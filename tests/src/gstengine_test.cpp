@@ -46,13 +46,16 @@
 
 #include "includes/shared_ptr.h"
 #include "constants/timeconstants.h"
+#include "constants/backendsettings.h"
 #include "core/taskmanager.h"
+#include "core/settings.h"
 #include "engine/enginebase.h"
 #include "engine/gstengine.h"
 #include "engine/gstenginepipeline.h"
 #include "engine/gststartup.h"
 
 #include "test_utils.h"
+#include "environmentvariablerestorer.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -3623,6 +3626,55 @@ TEST(GstEngineScopeTest, ShortChunkClearsTheRestOfTheScope) {
     EXPECT_EQ(0, second_chunk.at(i)) << "Sample " << i << " was kept from the previous chunk.";
     if (second_chunk.at(i) != 0) break;
   }
+
+}
+
+// Regression test: SOUP_FORCE_HTTP1 was set when the engine settings were loaded, after other threads were started, and enabling HTTP/2 set it to an empty value, which libsoup reads as set, so HTTP/1 was still forced.
+TEST(GstStartupTest, HTTPEnvironmentIsOnlySetAtStartup) {
+
+  GstStartup::Initialize();
+
+  const EnvironmentVariableRestorer restorer("SOUP_FORCE_HTTP1");
+  const auto set_http2_enabled = [](const bool http2_enabled) {
+    Settings s;
+    s.beginGroup(BackendSettings::kSettingsGroup);
+    s.setValue(BackendSettings::kHTTP2, http2_enabled);
+    s.endGroup();
+  };
+  const auto cleanup = qScopeGuard([]() {
+    Settings s;
+    s.beginGroup(BackendSettings::kSettingsGroup);
+    s.remove(BackendSettings::kHTTP2);
+    s.endGroup();
+  });
+
+  // HTTP/1 is forced when HTTP/2 is disabled.
+  qunsetenv("SOUP_FORCE_HTTP1");
+  set_http2_enabled(false);
+  GstStartup::SetHTTPEnvironment();
+  EXPECT_EQ("1", qgetenv("SOUP_FORCE_HTTP1"));
+
+  // When HTTP/2 is enabled, the variable is not set.
+  qunsetenv("SOUP_FORCE_HTTP1");
+  set_http2_enabled(true);
+  GstStartup::SetHTTPEnvironment();
+  EXPECT_FALSE(qEnvironmentVariableIsSet("SOUP_FORCE_HTTP1"));
+
+  // The variable from the environment Strawberry is started with is kept.
+  qputenv("SOUP_FORCE_HTTP1", "1");
+  GstStartup::SetHTTPEnvironment();
+  EXPECT_EQ("1", qgetenv("SOUP_FORCE_HTTP1"));
+
+  // Loading the engine settings doesn't change the environment, the other threads are running then.
+  GstEngine engine(make_shared<TaskManager>());
+  qunsetenv("SOUP_FORCE_HTTP1");
+  set_http2_enabled(false);
+  engine.ReloadSettings();
+  EXPECT_FALSE(qEnvironmentVariableIsSet("SOUP_FORCE_HTTP1"));
+  qputenv("SOUP_FORCE_HTTP1", "1");
+  set_http2_enabled(true);
+  engine.ReloadSettings();
+  EXPECT_EQ("1", qgetenv("SOUP_FORCE_HTTP1"));
 
 }
 

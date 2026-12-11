@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,13 +25,16 @@
 #include <gst/gst.h>
 #include <gst/pbutils/pbutils.h>
 
+#include <QtGlobal>
 #include <QCoreApplication>
 #include <QString>
 #include <QDir>
 #include <QFile>
 
 #include "core/logging.h"
+#include "core/settings.h"
 #include "core/standardpaths.h"
+#include "constants/backendsettings.h"
 #include "utilities/envutils.h"
 
 #ifdef HAVE_GSTFASTSPECTRUM
@@ -152,6 +155,25 @@ void SetEnvironment() {
   qLog(Debug) << "Setting GStreamer registry file to" << gst_registry_filename;
   Utilities::SetEnv("GST_REGISTRY", gst_registry_filename);
 #endif
+
+  SetHTTPEnvironment();
+
+}
+
+void SetHTTPEnvironment() {
+
+  // libsoup, which GStreamer uses for HTTP streams, only checks whether SOUP_FORCE_HTTP1 is set, and only the first time it connects, so it's set once here, before GStreamer is initialized and other threads are started, which could read the environment while it's changed.
+  // Changing the setting needs a restart, when HTTP/2 is enabled the variable is not removed, so it can still be set in the environment Strawberry is started with.
+  Settings s;
+  s.beginGroup(BackendSettings::kSettingsGroup);
+  const bool http2_enabled = s.value(BackendSettings::kHTTP2, BackendSettings::kDefaultHTTP2).toBool();
+  s.endGroup();
+
+  if (!http2_enabled) {
+    Utilities::SetEnv("SOUP_FORCE_HTTP1", u"1"_s);
+  }
+
+  qLog(Debug) << "SOUP_FORCE_HTTP1:" << (qEnvironmentVariableIsSet("SOUP_FORCE_HTTP1") ? "ON" : "OFF");
 
 }
 
