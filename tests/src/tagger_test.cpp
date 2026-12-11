@@ -51,6 +51,11 @@
 #include <QScopeGuard>
 #include <QCoreApplication>
 
+#ifdef Q_OS_UNIX
+#  include <csignal>
+#  include <sys/resource.h>
+#endif
+
 #include <taglib/tstring.h>
 #include <taglib/asffile.h>
 #include <taglib/asftag.h>
@@ -6439,6 +6444,76 @@ TEST_F(TaggerTest, TestTaggerClientKeepsTagLibErrorForOtherFiles) {
   EXPECT_EQ(TaggerResult::ErrorCode::FileOpenError, result.error_code);
 
 }
+
+#ifdef Q_OS_UNIX
+// Regression test: TagLib doesn't check the writes, so saving returned success when writing the file failed, like when the disk is full, and on GVFS mounts, the damaged temporary copy then replaced the original.
+// The file size limit of the process makes writes which grow the file fail, like a full disk.
+TEST_F(TaggerTest, TestFailedWriteIsReported) {
+
+  // A large cover which doesn't fit in the padding of the tag, so the file grows.
+  // The pixels are noise, which can't be compressed.
+  QImage image(256, 256, QImage::Format_RGB32);
+  quint32 noise = 1;
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); ++x) {
+      noise = noise * 1664525U + 1013904223U;
+      image.setPixel(x, y, noise >> 8);
+    }
+  }
+  QByteArray cover_data;
+  {
+    QBuffer buffer(&cover_data);
+    ASSERT_TRUE(buffer.open(QIODevice::WriteOnly));
+    ASSERT_TRUE(image.save(&buffer, "PNG"));
+  }
+  ASSERT_GT(cover_data.size(), 100000);
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  // A path with a gvfs directory is handled as a file on a GVFS mount, which is edited as a temporary copy.
+  ASSERT_TRUE(QDir(temp_dir.path()).mkdir(u"gvfs"_s));
+
+  for (const QString &filename : QStringList({ temp_dir.filePath(u"strawberry.mp3"_s), temp_dir.filePath(u"gvfs/strawberry.mp3"_s) })) {
+    SCOPED_TRACE(filename.toStdString());
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
+    ASSERT_TRUE(QFile::setPermissions(filename, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+
+    const auto file_data = [&filename]() {
+      QFile file(filename);
+      return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    const QByteArray original_data = file_data();
+    ASSERT_FALSE(original_data.isEmpty());
+
+    TaggerResult result;
+    {
+      struct rlimit original_limit {};
+      ASSERT_EQ(0, getrlimit(RLIMIT_FSIZE, &original_limit));
+      const auto original_handler = std::signal(SIGXFSZ, SIG_IGN);
+      const auto restore = qScopeGuard([&original_limit, original_handler]() {
+        setrlimit(RLIMIT_FSIZE, &original_limit);
+        std::signal(SIGXFSZ, original_handler);
+      });
+      struct rlimit limit = original_limit;
+      limit.rlim_cur = static_cast<rlim_t>(original_data.size());
+      ASSERT_EQ(0, setrlimit(RLIMIT_FSIZE, &limit));
+      result = WriteCoverToFile(filename, SaveTagCoverData(cover_data, u"image/png"_s));
+    }
+
+    EXPECT_FALSE(result.success());
+    EXPECT_EQ(TaggerResult::ErrorCode::FileSaveError, result.error_code);
+    // On GVFS mounts the temporary copy is not copied back, so the original is not changed.
+    if (filename.contains(u"/gvfs/"_s)) {
+      EXPECT_EQ(original_data, file_data());
+    }
+
+    // Without the limit the cover is saved.
+    ASSERT_TRUE(WriteCoverToFile(filename, SaveTagCoverData(cover_data, u"image/png"_s)).success());
+    EXPECT_FALSE(ReadCoverFromFile(filename).isNull());
+  }
+
+}
+#endif
 
 #ifdef Q_OS_UNIX
 // Regression test: files on GVFS mounts are edited as a temporary copy which is renamed over the original, which only needs write permission on the directory, so a read-only file was changed, while writing it directly fails.

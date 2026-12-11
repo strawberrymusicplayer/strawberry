@@ -25,6 +25,7 @@
 #include <QString>
 #include <QFile>
 
+#include "taggerfilestream.h"
 #include "taglibfilereffactory.h"
 
 TagLib::IOStream *TagLibFileRefFactory::GetReadOnlyStream(const QString &filename) {
@@ -37,13 +38,10 @@ TagLib::IOStream *TagLibFileRefFactory::GetReadOnlyStream(const QString &filenam
 
 }
 
+// The stream for saving records when writing the file failed, which TagLib doesn't report.
 TagLib::IOStream *TagLibFileRefFactory::GetReadWriteStream(const QString &filename) {
 
-#ifdef Q_OS_WIN32
-  return new TagLib::FileStream(filename.toStdWString().c_str(), false);
-#else
-  return new TagLib::FileStream(QFile::encodeName(filename).constData(), false);
-#endif
+  return new TaggerFileStream(filename, false);
 
 }
 

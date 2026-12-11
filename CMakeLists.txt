@@ -596,6 +596,7 @@ set(SOURCES
   src/tagger/taggertaglib.cpp
   src/tagger/filereffactory.cpp
   src/tagger/taglibfilereffactory.cpp
+  src/tagger/taggerfilestream.cpp
   src/tagger/taggergme.cpp
   src/tagger/taggerrequest.cpp
   src/tagger/taggerismediafilerequest.cpp

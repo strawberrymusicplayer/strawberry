@@ -22,6 +22,7 @@
 
 #include "taggertaglib.h"
 #include "taglibfilereffactory.h"
+#include "taggerfilestream.h"
 
 #ifdef HAVE_STREAMTAGREADER
 #  include "streamtagreader.h"
@@ -751,6 +752,17 @@ bool TaggerTagLib::SaveFile(TagLib::FileRef *fileref, const TagID3v2Version tag_
 
   // TagLib can't save TrueAudio files with ID3v2.3 tags, they are saved with ID3v2.4.
   return fileref->save();
+
+}
+
+// Closes the stream after the file is saved, returns false when writing the file failed, TagLib returns success when saving even when the writes failed.
+bool TaggerTagLib::CloseWriteStream(TagLib::IOStream *stream) {
+
+  if (TaggerFileStream *file_stream = dynamic_cast<TaggerFileStream*>(stream)) {
+    return file_stream->Close();
+  }
+
+  return true;
 
 }
 
@@ -1811,10 +1823,11 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
     }
   }
 
-  const bool success = SaveFile(&*fileref, tag_id3v2_version);
+  const bool saved = SaveFile(&*fileref, tag_id3v2_version);
 
   // Tear down the TagLib stream first so all writes are flushed and the temporary file is closed before it is copied back.
   fileref.reset();
+  const bool success = CloseWriteStream(&*stream) && saved;
   stream.reset();
   if (success && !write_guard.Commit()) {
     qLog(Error) << "Failed to write edited file back to" << filename;
@@ -2532,9 +2545,10 @@ TaggerResult TaggerTagLib::SaveEmbeddedCover(const QString &filename, const Save
     return TaggerResult::ErrorCode::Unsupported;
   }
 
-  const bool success = SaveFile(&*fileref);
+  const bool saved = SaveFile(&*fileref);
 
   fileref.reset();
+  const bool success = CloseWriteStream(&*stream) && saved;
   stream.reset();
   if (success && !write_guard.Commit()) {
     qLog(Error) << "Failed to write edited file back to" << filename;
@@ -2721,9 +2735,10 @@ TaggerResult TaggerTagLib::SaveSongPlaycount(const QString &filename, const uint
     return TaggerResult::ErrorCode::Unsupported;
   }
 
-  const bool success = SaveFile(&*fileref);
+  const bool saved = SaveFile(&*fileref);
 
   fileref.reset();
+  const bool success = CloseWriteStream(&*stream) && saved;
   stream.reset();
   if (success && !write_guard.Commit()) {
     qLog(Error) << "Failed to write edited file back to" << filename;
@@ -2903,12 +2918,13 @@ TaggerResult TaggerTagLib::SaveSongRating(const QString &filename, const float r
     return TaggerResult::ErrorCode::Unsupported;
   }
 
-  const bool success = SaveFile(&*fileref);
-  if (!success) {
+  const bool saved = SaveFile(&*fileref);
+  if (!saved) {
     qLog(Error) << "TagLib hasn't been able to save file" << write_guard.working_filename();
   }
 
   fileref.reset();
+  const bool success = CloseWriteStream(&*stream) && saved;
   stream.reset();
   if (success && !write_guard.Commit()) {
     qLog(Error) << "Failed to write edited file back to" << filename;
@@ -3122,12 +3138,13 @@ TaggerResult TaggerTagLib::SaveLyricsToFile(const QString &filename, const QStri
     }
   }
 
-  const bool success = SaveFile(&*fileref);
-  if (!success) {
+  const bool saved = SaveFile(&*fileref);
+  if (!saved) {
     qLog(Error) << "TagLib hasn't been able to save file" << write_guard.working_filename();
   }
 
   fileref.reset();
+  const bool success = CloseWriteStream(&*stream) && saved;
   stream.reset();
   if (success && !write_guard.Commit()) {
     qLog(Error) << "Failed to write edited file back to" << filename;

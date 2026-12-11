@@ -31,16 +31,7 @@
 
 #include "includes/scoped_ptr.h"
 #include "core/networkaccessmanager.h"
-
-#if TAGLIB_MAJOR_VERSION >= 2
-using TagLibLengthType = size_t;
-using TagLibUOffsetType = TagLib::offset_t;
-using TagLibOffsetType = TagLib::offset_t;
-#else
-using TagLibLengthType = ulong;
-using TagLibUOffsetType = ulong;
-using TagLibOffsetType = long;
-#endif
+#include "taglibstreamtypes.h"
 
 class StreamTagReader : public TagLib::IOStream {
 
