@@ -160,7 +160,8 @@ class TaggerTest : public ::testing::Test {
 
     QSignalSpy spy_exit_finished(tagger_client_, &TaggerClient::ExitFinished);
     tagger_client_->ExitAsync();
-    return spy_exit_finished.wait(5000) && tagger_client_->thread() == QThread::currentThread();
+    // The signal is emitted from the tagger thread, so it can be emitted before QSignalSpy::wait() starts, which then doesn't see it.
+    return QTest::qWaitFor([&spy_exit_finished]() { return !spy_exit_finished.isEmpty(); }, 5000) && tagger_client_->thread() == QThread::currentThread();
 
   }
 
@@ -4209,16 +4210,19 @@ TEST_F(TaggerTest, TestMP3AudioFileClearedRatingKeepsPOPMPlaycount) {
   song.set_rating(-1.0F);
   WriteSongRatingToFile(song, r.fileName());
 
-  TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
-  ASSERT_TRUE(file.isValid());
-  ASSERT_TRUE(file.hasID3v2Tag());
-  EXPECT_EQ(nullptr, TagLib::ID3v2::UserTextIdentificationFrame::find(file.ID3v2Tag(), "FMPS_Rating"));
-  const TagLib::ID3v2::FrameList frames = file.ID3v2Tag()->frameList("POPM");
-  ASSERT_FALSE(frames.isEmpty());
-  const TagLib::ID3v2::PopularimeterFrame *frame = dynamic_cast<TagLib::ID3v2::PopularimeterFrame*>(frames.front());
-  ASSERT_NE(nullptr, frame);
-  EXPECT_EQ(0, frame->rating());
-  EXPECT_EQ(3U, frame->counter());
+  {
+    // The file is closed before reading it again, since TagLib doesn't allow other handles to the file on Windows while it's open for writing.
+    TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    ASSERT_TRUE(file.hasID3v2Tag());
+    EXPECT_EQ(nullptr, TagLib::ID3v2::UserTextIdentificationFrame::find(file.ID3v2Tag(), "FMPS_Rating"));
+    const TagLib::ID3v2::FrameList frames = file.ID3v2Tag()->frameList("POPM");
+    ASSERT_FALSE(frames.isEmpty());
+    const TagLib::ID3v2::PopularimeterFrame *frame = dynamic_cast<TagLib::ID3v2::PopularimeterFrame*>(frames.front());
+    ASSERT_NE(nullptr, frame);
+    EXPECT_EQ(0, frame->rating());
+    EXPECT_EQ(3U, frame->counter());
+  }
 
   const Song song_read = ReadSongFromFile(r.fileName());
   EXPECT_LE(song_read.rating(), 0.0F);
