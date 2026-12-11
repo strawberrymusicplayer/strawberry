@@ -4044,6 +4044,74 @@ TEST_F(TaggerTest, TestAIFFAudioFileRating) {
 
 }
 
+// Regression test: a rating below 0, which is sent when the rating is cleared, was not saved, so the rating in the file was read again on the next scan.
+TEST_F(TaggerTest, TestClearedRatingIsRemoved) {
+
+  const auto file_data = [](const QString &filename) {
+    QFile file(filename);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+  };
+
+  for (const QString &resource : QStringList() << u":/audio/strawberry.mp3"_s << u":/audio/strawberry.flac"_s << u":/audio/strawberry.m4a"_s << u":/audio/strawberry.wv"_s << u":/audio/strawberry.ogg"_s << u":/audio/strawberry.oga"_s << u":/audio/strawberry.opus"_s << u":/audio/strawberry.spx"_s << u":/audio/strawberry.asf"_s << u":/audio/strawberry.wav"_s << u":/audio/strawberry.aif"_s) {
+
+    SCOPED_TRACE(resource.toStdString());
+    TemporaryResource r(resource);
+
+    // Both -1 and 0 clear the rating.
+    for (const float cleared_rating : { -1.0F, 0.0F }) {
+      SCOPED_TRACE(cleared_rating);
+      Song song;
+      song.set_rating(0.4F);
+      WriteSongRatingToFile(song, r.fileName());
+      ASSERT_EQ(0.4F, ReadSongFromFile(r.fileName()).rating());
+      song.set_rating(cleared_rating);
+      WriteSongRatingToFile(song, r.fileName());
+      EXPECT_LE(ReadSongFromFile(r.fileName()).rating(), 0.0F);
+    }
+
+    // Clearing the rating of a file without a rating doesn't write the file.
+    const QByteArray data = file_data(r.fileName());
+    ASSERT_FALSE(data.isEmpty());
+    Song song;
+    song.set_rating(-1.0F);
+    WriteSongRatingToFile(song, r.fileName());
+    EXPECT_EQ(data, file_data(r.fileName()));
+
+  }
+
+}
+
+// Clearing the rating keeps the play count of the POPM frame, and only clears the rating of it.
+TEST_F(TaggerTest, TestMP3AudioFileClearedRatingKeepsPOPMPlaycount) {
+
+  TemporaryResource r(u":/audio/strawberry.mp3"_s);
+
+  Song song;
+  song.set_playcount(3);
+  song.set_rating(0.8F);
+  WriteSongPlaycountToFile(song, r.fileName());
+  WriteSongRatingToFile(song, r.fileName());
+
+  song.set_rating(-1.0F);
+  WriteSongRatingToFile(song, r.fileName());
+
+  TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
+  ASSERT_TRUE(file.isValid());
+  ASSERT_TRUE(file.hasID3v2Tag());
+  EXPECT_EQ(nullptr, TagLib::ID3v2::UserTextIdentificationFrame::find(file.ID3v2Tag(), "FMPS_Rating"));
+  const TagLib::ID3v2::FrameList frames = file.ID3v2Tag()->frameList("POPM");
+  ASSERT_FALSE(frames.isEmpty());
+  const TagLib::ID3v2::PopularimeterFrame *frame = dynamic_cast<TagLib::ID3v2::PopularimeterFrame*>(frames.front());
+  ASSERT_NE(nullptr, frame);
+  EXPECT_EQ(0, frame->rating());
+  EXPECT_EQ(3U, frame->counter());
+
+  const Song song_read = ReadSongFromFile(r.fileName());
+  EXPECT_LE(song_read.rating(), 0.0F);
+  EXPECT_EQ(3U, song_read.playcount());
+
+}
+
 TEST_F(TaggerTest, TestFLACAudioFileSaveLyrics) {
 
   TemporaryResource r(u":/audio/strawberry.flac"_s);

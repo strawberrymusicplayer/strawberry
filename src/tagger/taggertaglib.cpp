@@ -2689,10 +2689,24 @@ TaggerResult TaggerTagLib::SaveSongPlaycount(const QString &filename, const uint
 
 void TaggerTagLib::SetRating(TagLib::ID3v2::Tag *tag, const float rating) const {
 
-  SetUserTextFrame(QLatin1String(kID3v2_FMPS_Rating), QString::number(rating), tag);
-  TagLib::ID3v2::PopularimeterFrame *frame = GetPOPMFrameFromTag(tag);
-  if (frame) {
-    frame->setRating(ConvertToPOPMRating(rating));
+  if (rating > 0.0F) {
+    SetUserTextFrame(QLatin1String(kID3v2_FMPS_Rating), QString::number(rating), tag);
+    TagLib::ID3v2::PopularimeterFrame *frame = GetPOPMFrameFromTag(tag);
+    if (frame) {
+      frame->setRating(ConvertToPOPMRating(rating));
+    }
+  }
+  else {
+    if (TagLib::ID3v2::UserTextIdentificationFrame *frame_fmps_rating = TagLib::ID3v2::UserTextIdentificationFrame::find(tag, kID3v2_FMPS_Rating)) {
+      tag->removeFrame(frame_fmps_rating);
+    }
+    // The POPM frame also has the play count, so only the rating is cleared, and a frame is not added.
+    const TagLib::ID3v2::FrameList popm_frames = tag->frameList(kID3v2_Popularimeter);
+    if (!popm_frames.isEmpty()) {
+      if (TagLib::ID3v2::PopularimeterFrame *frame = dynamic_cast<TagLib::ID3v2::PopularimeterFrame*>(popm_frames.front())) {
+        frame->setRating(0);
+      }
+    }
   }
 
 }
@@ -2721,7 +2735,12 @@ void TaggerTagLib::SetRating(TagLib::APE::Tag *tag, const float rating) const {
 
 void TaggerTagLib::SetRating(TagLib::MP4::Tag *tag, const float rating) const {
 
-  tag->setItem(kMP4_FMPS_Rating, TagLib::StringList(QStringToTagLibString(QString::number(rating))));
+  if (rating > 0.0F) {
+    tag->setItem(kMP4_FMPS_Rating, TagLib::StringList(QStringToTagLibString(QString::number(rating))));
+  }
+  else {
+    tag->removeItem(kMP4_FMPS_Rating);
+  }
 
 }
 
@@ -2750,8 +2769,16 @@ TaggerResult TaggerTagLib::SaveSongRating(const QString &filename, const float r
     return TaggerResult::ErrorCode::FileDoesNotExist;
   }
 
-  if (rating < 0) {
-    return TaggerResult::ErrorCode::Success;
+  // A rating of 0 or less clears the rating, the file is only written when it has a rating, so clearing the rating of songs without a rating, like when the ratings of all songs are saved to the files, doesn't write the files.
+  if (rating <= 0.0F) {
+    Song song;
+    const TaggerResult result = ReadFile(filename, song);
+    if (!result.success()) {
+      return result;
+    }
+    if (song.rating() <= 0.0F) {
+      return TaggerResult::ErrorCode::Success;
+    }
   }
 
   FileWriteGuard write_guard(filename);
