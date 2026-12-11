@@ -49,11 +49,12 @@ QString CoverUtils::AlbumCoverFilename(QString artist, QString album, const QStr
   artist.remove(u'/').remove(u'\\');
   album.remove(u'/').remove(u'\\');
 
+  static const QRegularExpression regex_invalid_fat_characters(QLatin1String(kInvalidFatCharactersRegex), QRegularExpression::CaseInsensitiveOption);
   QString filename = artist + QLatin1Char('-') + album;
   filename = Utilities::Transliterate(filename.toLower());
   filename = filename.replace(u' ', u'-')
                .replace("--"_L1, "-"_L1)
-               .remove(QRegularExpression(QLatin1String(kInvalidFatCharactersRegex), QRegularExpression::CaseInsensitiveOption))
+               .remove(regex_invalid_fat_characters)
                .simplified();
 
   if (!extension.isEmpty()) {
@@ -96,7 +97,8 @@ QString CoverUtils::CoverFilePath(const CoverOptions &options, const Song::Sourc
       !options.cover_pattern.isEmpty()) {
     filename = CoverFilenameFromVariable(options, artist, album);
     filename = Utilities::Transliterate(filename);
-    filename.remove(QRegularExpression(QLatin1String(kInvalidFatCharactersRegex), QRegularExpression::CaseInsensitiveOption)).remove(u'/').remove(u'\\');
+    static const QRegularExpression regex_invalid_fat_characters(QLatin1String(kInvalidFatCharactersRegex), QRegularExpression::CaseInsensitiveOption);
+    filename.remove(regex_invalid_fat_characters).remove(u'/').remove(u'\\');
     if (options.cover_lowercase) filename = filename.toLower();
     if (options.cover_replace_spaces) {
       static const QRegularExpression regex_whitespaces(u"\\s"_s);
