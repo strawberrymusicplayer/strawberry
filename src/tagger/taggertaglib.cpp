@@ -278,229 +278,9 @@ constexpr char kASF_MusicBrainz_DiscId[] = "MusicBrainz/Disc Id";
 constexpr char kASF_MusicBrainz_ReleaseGroupId[] = "MusicBrainz/Release Group Id";
 constexpr char kASF_MusicBrainz_WorkId[] = "MusicBrainz/Work Id";
 
-// Returns the total of a track or disc number with a total, like "12" for "3/12", or an empty string when there's no total.
-QString NumberTotal(const QString &value) {
+}  // namespace
 
-  const qsizetype separator = value.indexOf(u'/');
-  if (separator == -1) return QString();
-
-  return value.mid(separator + 1).trimmed();
-
-}
-
-// Sets the MusicBrainz recording ID in the UFID frame, where MusicBrainz Picard and TagLib store it, and where other tools read it.
-void SetMusicBrainzRecordingIdUFIDFrame(const QString &recording_id, TagLib::ID3v2::Tag *tag) {
-
-  const TagLib::String owner(kID3v2_MusicBrainz_UFID_Owner);
-  const QByteArray identifier = recording_id.toUtf8();
-  const TagLib::ByteVector t_identifier(identifier.constData(), static_cast<uint>(identifier.size()));
-  if (TagLib::ID3v2::UniqueFileIdentifierFrame *frame = TagLib::ID3v2::UniqueFileIdentifierFrame::findByOwner(tag, owner)) {
-    frame->setIdentifier(t_identifier);
-  }
-  else {
-    tag->addFrame(new TagLib::ID3v2::UniqueFileIdentifierFrame(owner, t_identifier));
-  }
-
-}
-
-// Sets the text of an MP4 item, or removes the item when the text is empty, since an empty item is written as an empty atom.
-void SetMP4TextItem(TagLib::MP4::Tag *tag, const char *key, const QString &text) {
-
-  if (text.isEmpty()) {
-    tag->removeItem(key);
-  }
-  else {
-    tag->setItem(key, TagLib::StringList(TaggerTagLib::QStringToTagLibString(text)));
-  }
-
-}
-
-// Returns whether the FMPS rating read from a file is used, FMPS ratings are between 0 and 1, where 0 is not rated.
-// Ratings out of range, like from another scale, or not a number, are ignored.
-bool IsValidFMPSRating(const float rating) {
-
-  return rating > 0.0F && rating <= 1.0F;
-
-}
-
-// Returns the track or disc number with the total of the previous value, since the total is not stored in the song, so saving the tags doesn't remove it.
-QString NumberWithTotal(const int number, const QString &previous_value) {
-
-  if (number <= 0) return QString();
-
-  const QString total = NumberTotal(previous_value);
-  if (total.isEmpty()) return QString::number(number);
-
-  return QString::number(number) + u'/' + total;
-
-}
-
-// Returns the text of the ASF disc, which can include the number of discs, like "1/2".
-// It's normally text, but some taggers write it as a number.
-// Returns the first value of the attribute as a string, or nothing when the file doesn't have the attribute.
-std::optional<TagLib::String> ASFAttribute(const TagLib::ASF::AttributeListMap &attributes_map, const char *attribute) {
-
-  if (!attributes_map.contains(attribute)) return std::nullopt;
-
-  const TagLib::ASF::AttributeList &attributes = attributes_map[attribute];
-  if (attributes.isEmpty()) return std::nullopt;
-
-  return attributes.front().toString();
-
-}
-
-QString ASFDiscText(const TagLib::ASF::AttributeListMap &attributes_map) {
-
-  if (!attributes_map.contains(kASF_Disc)) return QString();
-
-  const TagLib::ASF::AttributeList &attributes = attributes_map[kASF_Disc];
-  if (attributes.isEmpty()) return QString();
-
-  const TagLib::ASF::Attribute &attribute = attributes.front();
-  if (attribute.type() == TagLib::ASF::Attribute::UnicodeType) {
-    return TaggerTagLib::TagLibStringToQString(attribute.toString()).trimmed();
-  }
-  if (attribute.type() == TagLib::ASF::Attribute::DWordType) {
-    return QString::number(attribute.toUInt());
-  }
-
-  return QString();
-
-}
-
-// Returns the ASF original year, from the original release time, which can be a date, or the original release year, or no value when neither is set.
-std::optional<int> ASFOriginalYear(const TagLib::ASF::AttributeListMap &attributes_map) {
-
-  const char *attribute_name = attributes_map.contains(kASF_OriginalDate) ? kASF_OriginalDate : kASF_OriginalYear;
-  if (!attributes_map.contains(attribute_name)) return std::nullopt;
-
-  const TagLib::ASF::AttributeList &attributes = attributes_map[attribute_name];
-  if (attributes.isEmpty()) return std::nullopt;
-
-  return TaggerTagLib::TagLibStringToQString(attributes.front().toString()).left(4).toInt();
-
-}
-
-// Returns whether the comments frame has data of iTunes, like the gapless and normalization info, which is not a comment.
-bool IsITunesCommentsFrame(const TagLib::ID3v2::Frame *frame) {
-
-  const TagLib::ID3v2::CommentsFrame *comments_frame = dynamic_cast<const TagLib::ID3v2::CommentsFrame*>(frame);
-  return comments_frame && comments_frame->description().startsWith("iTun");
-
-}
-
-// Returns the comment of the ID3v2 tag, like ID3v2::Tag::comment(), without the comments frames of iTunes, which TagLib returns when no comments frame is without a description.
-TagLib::String ID3v2CommentWithoutITunesFrames(const TagLib::ID3v2::Tag *tag) {
-
-  const TagLib::ID3v2::FrameList comments_frames = tag->frameList("COMM");
-  for (const TagLib::ID3v2::Frame *frame : comments_frames) {
-    const TagLib::ID3v2::CommentsFrame *comments_frame = dynamic_cast<const TagLib::ID3v2::CommentsFrame*>(frame);
-    if (comments_frame && comments_frame->description().isEmpty()) return frame->toString();
-  }
-  for (const TagLib::ID3v2::Frame *frame : comments_frames) {
-    if (!IsITunesCommentsFrame(frame)) return frame->toString();
-  }
-
-  return TagLib::String();
-
-}
-
-// Takes the comments frames of iTunes out of the ID3v2 tag, without deleting them, so they are not removed or changed when the comment is set, TagLib removes all comments frames for an empty comment, and sets the text of the first one when there is no comment.
-TagLib::ID3v2::FrameList TakeITunesCommentsFrames(TagLib::ID3v2::Tag *tag) {
-
-  TagLib::ID3v2::FrameList itunes_comments_frames;
-  const TagLib::ID3v2::FrameList comments_frames = tag->frameList("COMM");
-  for (TagLib::ID3v2::Frame *frame : comments_frames) {
-    if (!IsITunesCommentsFrame(frame)) continue;
-    tag->removeFrame(frame, false);
-    itunes_comments_frames.append(frame);
-  }
-
-  return itunes_comments_frames;
-
-}
-
-// Takes all the comments frames out of the ID3v2 tag, without deleting them, so they are not removed or changed when the tags are copied, TagLib removes all comments frames for an empty comment.
-TagLib::ID3v2::FrameList TakeCommentsFrames(TagLib::ID3v2::Tag *tag) {
-
-  const TagLib::ID3v2::FrameList comments_frames = tag->frameList("COMM");
-  for (TagLib::ID3v2::Frame *frame : comments_frames) {
-    tag->removeFrame(frame, false);
-  }
-
-  return comments_frames;
-
-}
-
-// Adds the comments frames taken out with TakeITunesCommentsFrames() or TakeCommentsFrames() back to the ID3v2 tag.
-void RestoreCommentsFrames(TagLib::ID3v2::Tag *tag, const TagLib::ID3v2::FrameList &comments_frames) {
-
-  for (TagLib::ID3v2::Frame *frame : comments_frames) {
-    tag->addFrame(frame);
-  }
-
-}
-
-// Returns whether the ID3v1 comment is the data of a comments frame of iTunes, TagLib copies the text of the first comments frame to an empty ID3v1 comment when saving.
-// TagLib writes the first 28 characters of the text, other taggers can write 30, and the ID3v1 comment is read without the spaces around it, and can have null characters after it, so it's compared with the first 28 and 30 characters without the spaces, not with any start of the text, which would also match a short comment.
-bool IsITunesCommentsData(const TagLib::ID3v2::FrameList &comments_frames, const TagLib::String &comment) {
-
-  QString id3v1_comment = TaggerTagLib::TagLibStringToQString(comment);
-  const qsizetype null_index = id3v1_comment.indexOf(QChar(u'\0'));
-  if (null_index != -1) id3v1_comment.truncate(null_index);
-  id3v1_comment = id3v1_comment.trimmed();
-  if (id3v1_comment.isEmpty()) return false;
-
-  return std::any_of(comments_frames.begin(), comments_frames.end(), [&id3v1_comment](const TagLib::ID3v2::Frame *frame) {
-    if (!IsITunesCommentsFrame(frame)) return false;
-    const QString text = TaggerTagLib::TagLibStringToQString(frame->toString());
-    return text.left(28).trimmed() == id3v1_comment || text.left(30).trimmed() == id3v1_comment;
-  });
-
-}
-
-// Returns the ID3v2 tag of the file, when it has one.
-TagLib::ID3v2::Tag *ExistingID3v2Tag(TagLib::File *file) {
-
-  if (TagLib::MPEG::File *file_mpeg = dynamic_cast<TagLib::MPEG::File*>(file)) {
-    return file_mpeg->hasID3v2Tag() ? file_mpeg->ID3v2Tag() : nullptr;
-  }
-  if (TagLib::RIFF::WAV::File *file_wav = dynamic_cast<TagLib::RIFF::WAV::File*>(file)) {
-    return file_wav->hasID3v2Tag() ? file_wav->ID3v2Tag() : nullptr;
-  }
-  if (TagLib::RIFF::AIFF::File *file_aiff = dynamic_cast<TagLib::RIFF::AIFF::File*>(file)) {
-    return file_aiff->hasID3v2Tag() ? file_aiff->tag() : nullptr;
-  }
-
-  return nullptr;
-
-}
-
-// The pictures which are used as the cover, the other pictures, like the back cover, are kept when the cover is changed or removed.
-bool IsCoverPicture(const TagLib::FLAC::Picture::Type type) {
-  return type == TagLib::FLAC::Picture::FrontCover || type == TagLib::FLAC::Picture::Other;
-}
-
-// Returns copies of the pictures which are not the cover, to add them again after all pictures are removed.
-// Single pictures are not removed with XiphComment::removePicture(), its picture list already deletes the picture, so it's deleted twice.
-TagLib::List<TagLib::FLAC::Picture*> CopyOtherPictures(const TagLib::List<TagLib::FLAC::Picture*> &pictures) {
-
-  TagLib::List<TagLib::FLAC::Picture*> other_pictures;
-  for (const TagLib::FLAC::Picture *picture : pictures) {
-    if (!IsCoverPicture(picture->type())) {
-      other_pictures.append(new TagLib::FLAC::Picture(picture->render()));
-    }
-  }
-
-  return other_pictures;
-
-}
-
-bool IsCoverPicture(const TagLib::ID3v2::AttachedPictureFrame::Type type) {
-  return type == TagLib::ID3v2::AttachedPictureFrame::FrontCover || type == TagLib::ID3v2::AttachedPictureFrame::Other;
-}
-
-void ClearTags(Song &song) {
+void TaggerTagLib::ClearTags(Song &song) {
 
   song.set_title(QString());
   song.set_titlesort(QString());
@@ -552,7 +332,225 @@ void ClearTags(Song &song) {
 
 }
 
-}  // namespace
+// Returns the total of a track or disc number with a total, like "12" for "3/12", or an empty string when there's no total.
+QString TaggerTagLib::NumberTotal(const QString &value) {
+
+  const qsizetype separator = value.indexOf(u'/');
+  if (separator == -1) return QString();
+
+  return value.mid(separator + 1).trimmed();
+
+}
+
+// Returns the track or disc number with the total of the previous value, since the total is not stored in the song, so saving the tags doesn't remove it.
+QString TaggerTagLib::NumberWithTotal(const int number, const QString &previous_value) {
+
+  if (number <= 0) return QString();
+
+  const QString total = NumberTotal(previous_value);
+  if (total.isEmpty()) return QString::number(number);
+
+  return QString::number(number) + u'/' + total;
+
+}
+
+// Returns whether the FMPS rating read from a file is used, FMPS ratings are between 0 and 1, where 0 is not rated.
+// Ratings out of range, like from another scale, or not a number, are ignored.
+bool TaggerTagLib::IsValidFMPSRating(const float rating) {
+  return rating > 0.0F && rating <= 1.0F;
+}
+
+// Returns whether the comments frame has data of iTunes, like the gapless and normalization info, which is not a comment.
+bool TaggerTagLib::IsITunesCommentsFrame(const TagLib::ID3v2::Frame *frame) {
+
+  const TagLib::ID3v2::CommentsFrame *comments_frame = dynamic_cast<const TagLib::ID3v2::CommentsFrame*>(frame);
+  return comments_frame && comments_frame->description().startsWith("iTun");
+
+}
+
+// Returns the comment of the ID3v2 tag, like ID3v2::Tag::comment(), without the comments frames of iTunes, which TagLib returns when no comments frame is without a description.
+TagLib::String TaggerTagLib::ID3v2CommentWithoutITunesFrames(const TagLib::ID3v2::Tag *tag) {
+
+  const TagLib::ID3v2::FrameList comments_frames = tag->frameList("COMM");
+  for (const TagLib::ID3v2::Frame *frame : comments_frames) {
+    const TagLib::ID3v2::CommentsFrame *comments_frame = dynamic_cast<const TagLib::ID3v2::CommentsFrame*>(frame);
+    if (comments_frame && comments_frame->description().isEmpty()) return frame->toString();
+  }
+  for (const TagLib::ID3v2::Frame *frame : comments_frames) {
+    if (!IsITunesCommentsFrame(frame)) return frame->toString();
+  }
+
+  return TagLib::String();
+
+}
+
+// Takes the comments frames of iTunes out of the ID3v2 tag, without deleting them, so they are not removed or changed when the comment is set, TagLib removes all comments frames for an empty comment, and sets the text of the first one when there is no comment.
+TagLib::ID3v2::FrameList TaggerTagLib::TakeITunesCommentsFrames(TagLib::ID3v2::Tag *tag) {
+
+  TagLib::ID3v2::FrameList itunes_comments_frames;
+  const TagLib::ID3v2::FrameList comments_frames = tag->frameList("COMM");
+  for (TagLib::ID3v2::Frame *frame : comments_frames) {
+    if (!IsITunesCommentsFrame(frame)) continue;
+    tag->removeFrame(frame, false);
+    itunes_comments_frames.append(frame);
+  }
+
+  return itunes_comments_frames;
+
+}
+
+// Takes all the comments frames out of the ID3v2 tag, without deleting them, so they are not removed or changed when the tags are copied, TagLib removes all comments frames for an empty comment.
+TagLib::ID3v2::FrameList TaggerTagLib::TakeCommentsFrames(TagLib::ID3v2::Tag *tag) {
+
+  const TagLib::ID3v2::FrameList comments_frames = tag->frameList("COMM");
+  for (TagLib::ID3v2::Frame *frame : comments_frames) {
+    tag->removeFrame(frame, false);
+  }
+
+  return comments_frames;
+
+}
+
+// Adds the comments frames taken out with TakeITunesCommentsFrames() or TakeCommentsFrames() back to the ID3v2 tag.
+void TaggerTagLib::RestoreCommentsFrames(TagLib::ID3v2::Tag *tag, const TagLib::ID3v2::FrameList &comments_frames) {
+
+  for (TagLib::ID3v2::Frame *frame : comments_frames) {
+    tag->addFrame(frame);
+  }
+
+}
+
+// Returns whether the ID3v1 comment is the data of a comments frame of iTunes, TagLib copies the text of the first comments frame to an empty ID3v1 comment when saving.
+// TagLib writes the first 28 characters of the text, other taggers can write 30, and the ID3v1 comment is read without the spaces around it, and can have null characters after it, so it's compared with the first 28 and 30 characters without the spaces, not with any start of the text, which would also match a short comment.
+bool TaggerTagLib::IsITunesCommentsData(const TagLib::ID3v2::FrameList &comments_frames, const TagLib::String &comment) {
+
+  QString id3v1_comment = TaggerTagLib::TagLibStringToQString(comment);
+  const qsizetype null_index = id3v1_comment.indexOf(QChar(u'\0'));
+  if (null_index != -1) id3v1_comment.truncate(null_index);
+  id3v1_comment = id3v1_comment.trimmed();
+  if (id3v1_comment.isEmpty()) return false;
+
+  return std::any_of(comments_frames.begin(), comments_frames.end(), [&id3v1_comment](const TagLib::ID3v2::Frame *frame) {
+    if (!IsITunesCommentsFrame(frame)) return false;
+    const QString text = TaggerTagLib::TagLibStringToQString(frame->toString());
+    return text.left(28).trimmed() == id3v1_comment || text.left(30).trimmed() == id3v1_comment;
+  });
+
+}
+
+// Returns the ID3v2 tag of the file, when it has one.
+TagLib::ID3v2::Tag *TaggerTagLib::ExistingID3v2Tag(TagLib::File *file) {
+
+  if (TagLib::MPEG::File *file_mpeg = dynamic_cast<TagLib::MPEG::File*>(file)) {
+    return file_mpeg->hasID3v2Tag() ? file_mpeg->ID3v2Tag() : nullptr;
+  }
+  if (TagLib::RIFF::WAV::File *file_wav = dynamic_cast<TagLib::RIFF::WAV::File*>(file)) {
+    return file_wav->hasID3v2Tag() ? file_wav->ID3v2Tag() : nullptr;
+  }
+  if (TagLib::RIFF::AIFF::File *file_aiff = dynamic_cast<TagLib::RIFF::AIFF::File*>(file)) {
+    return file_aiff->hasID3v2Tag() ? file_aiff->tag() : nullptr;
+  }
+
+  return nullptr;
+
+}
+
+// Sets the MusicBrainz recording ID in the UFID frame, where MusicBrainz Picard and TagLib store it, and where other tools read it.
+void TaggerTagLib::SetMusicBrainzRecordingIdUFIDFrame(const QString &recording_id, TagLib::ID3v2::Tag *tag) {
+
+  const TagLib::String owner(kID3v2_MusicBrainz_UFID_Owner);
+  const QByteArray identifier = recording_id.toUtf8();
+  const TagLib::ByteVector t_identifier(identifier.constData(), static_cast<uint>(identifier.size()));
+  if (TagLib::ID3v2::UniqueFileIdentifierFrame *frame = TagLib::ID3v2::UniqueFileIdentifierFrame::findByOwner(tag, owner)) {
+    frame->setIdentifier(t_identifier);
+  }
+  else {
+    tag->addFrame(new TagLib::ID3v2::UniqueFileIdentifierFrame(owner, t_identifier));
+  }
+
+}
+
+bool TaggerTagLib::IsCoverPicture(const TagLib::ID3v2::AttachedPictureFrame::Type type) {
+  return type == TagLib::ID3v2::AttachedPictureFrame::FrontCover || type == TagLib::ID3v2::AttachedPictureFrame::Other;
+}
+
+// The pictures which are used as the cover, the other pictures, like the back cover, are kept when the cover is changed or removed.
+bool TaggerTagLib::IsCoverPicture(const TagLib::FLAC::Picture::Type type) {
+  return type == TagLib::FLAC::Picture::FrontCover || type == TagLib::FLAC::Picture::Other;
+}
+
+// Returns copies of the pictures which are not the cover, to add them again after all pictures are removed.
+// Single pictures are not removed with XiphComment::removePicture(), its picture list already deletes the picture, so it's deleted twice.
+TagLib::List<TagLib::FLAC::Picture*> TaggerTagLib::CopyOtherPictures(const TagLib::List<TagLib::FLAC::Picture*> &pictures) {
+
+  TagLib::List<TagLib::FLAC::Picture*> other_pictures;
+  for (const TagLib::FLAC::Picture *picture : pictures) {
+    if (!IsCoverPicture(picture->type())) {
+      other_pictures.append(new TagLib::FLAC::Picture(picture->render()));
+    }
+  }
+
+  return other_pictures;
+
+}
+
+// Sets the text of an MP4 item, or removes the item when the text is empty, since an empty item is written as an empty atom.
+void TaggerTagLib::SetMP4TextItem(TagLib::MP4::Tag *tag, const char *key, const QString &text) {
+
+  if (text.isEmpty()) {
+    tag->removeItem(key);
+  }
+  else {
+    tag->setItem(key, TagLib::StringList(TaggerTagLib::QStringToTagLibString(text)));
+  }
+
+}
+
+// Returns the text of the ASF disc, which can include the number of discs, like "1/2".
+// It's normally text, but some taggers write it as a number.
+// Returns the first value of the attribute as a string, or nothing when the file doesn't have the attribute.
+std::optional<TagLib::String> TaggerTagLib::ASFAttribute(const TagLib::ASF::AttributeListMap &attributes_map, const char *attribute) {
+
+  if (!attributes_map.contains(attribute)) return std::nullopt;
+
+  const TagLib::ASF::AttributeList &attributes = attributes_map[attribute];
+  if (attributes.isEmpty()) return std::nullopt;
+
+  return attributes.front().toString();
+
+}
+
+QString TaggerTagLib::ASFDiscText(const TagLib::ASF::AttributeListMap &attributes_map) {
+
+  if (!attributes_map.contains(kASF_Disc)) return QString();
+
+  const TagLib::ASF::AttributeList &attributes = attributes_map[kASF_Disc];
+  if (attributes.isEmpty()) return QString();
+
+  const TagLib::ASF::Attribute &attribute = attributes.front();
+  if (attribute.type() == TagLib::ASF::Attribute::UnicodeType) {
+    return TaggerTagLib::TagLibStringToQString(attribute.toString()).trimmed();
+  }
+  if (attribute.type() == TagLib::ASF::Attribute::DWordType) {
+    return QString::number(attribute.toUInt());
+  }
+
+  return QString();
+
+}
+
+// Returns the ASF original year, from the original release time, which can be a date, or the original release year, or no value when neither is set.
+std::optional<int> TaggerTagLib::ASFOriginalYear(const TagLib::ASF::AttributeListMap &attributes_map) {
+
+  const char *attribute_name = attributes_map.contains(kASF_OriginalDate) ? kASF_OriginalDate : kASF_OriginalYear;
+  if (!attributes_map.contains(attribute_name)) return std::nullopt;
+
+  const TagLib::ASF::AttributeList &attributes = attributes_map[attribute_name];
+  if (attributes.isEmpty()) return std::nullopt;
+
+  return TaggerTagLib::TagLibStringToQString(attributes.front().toString()).left(4).toInt();
+
+}
 
 TaggerTagLib::TaggerTagLib() : factory_(new TagLibFileRefFactory) {}
 

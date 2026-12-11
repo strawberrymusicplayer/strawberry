@@ -38,12 +38,14 @@
 #include <taglib/apefile.h>
 #include <taglib/asffile.h>
 #include <taglib/id3v2tag.h>
+#include <taglib/id3v2frame.h>
+#include <taglib/attachedpictureframe.h>
+#include <taglib/flacpicture.h>
 #include <taglib/popularimeterframe.h>
 #include <taglib/synchronizedlyricsframe.h>
 #include <taglib/mp4tag.h>
 #include <taglib/asftag.h>
 
-#include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
 #include "core/song.h"
 
@@ -87,6 +89,26 @@ class TaggerTagLib : public TaggerBase {
   TaggerResult SaveSongSyncedLyrics(const QString &filename, const QString &synced_lyrics) const override;
 
  private:
+  static void ClearTags(Song &song);
+  static QString NumberTotal(const QString &value);
+  static QString NumberWithTotal(const int number, const QString &previous_value);
+  static bool IsValidFMPSRating(const float rating);
+  static bool IsITunesCommentsFrame(const TagLib::ID3v2::Frame *frame);
+  static TagLib::String ID3v2CommentWithoutITunesFrames(const TagLib::ID3v2::Tag *tag);
+  static TagLib::ID3v2::FrameList TakeITunesCommentsFrames(TagLib::ID3v2::Tag *tag);
+  static TagLib::ID3v2::FrameList TakeCommentsFrames(TagLib::ID3v2::Tag *tag);
+  static void RestoreCommentsFrames(TagLib::ID3v2::Tag *tag, const TagLib::ID3v2::FrameList &comments_frames);
+  static bool IsITunesCommentsData(const TagLib::ID3v2::FrameList &comments_frames, const TagLib::String &comment);
+  static TagLib::ID3v2::Tag *ExistingID3v2Tag(TagLib::File *file);
+  static void SetMusicBrainzRecordingIdUFIDFrame(const QString &recording_id, TagLib::ID3v2::Tag *tag);
+  static bool IsCoverPicture(const TagLib::ID3v2::AttachedPictureFrame::Type type);
+  static bool IsCoverPicture(const TagLib::FLAC::Picture::Type type);
+  static TagLib::List<TagLib::FLAC::Picture*> CopyOtherPictures(const TagLib::List<TagLib::FLAC::Picture*> &pictures);
+  static void SetMP4TextItem(TagLib::MP4::Tag *tag, const char *key, const QString &text);
+  static std::optional<TagLib::String> ASFAttribute(const TagLib::ASF::AttributeListMap &attributes_map, const char *attribute);
+  static QString ASFDiscText(const TagLib::ASF::AttributeListMap &attributes_map);
+  static std::optional<int> ASFOriginalYear(const TagLib::ASF::AttributeListMap &attributes_map);
+
   static Song::FileType GuessFileType(TagLib::FileRef *fileref);
   static TagLib::ID3v2::Version ID3v2VersionToSave(const TagLib::ID3v2::Tag *tag, const TagID3v2Version tag_id3v2_version);
   static bool SaveFile(TagLib::FileRef *fileref, const TagID3v2Version tag_id3v2_version = TagID3v2Version::Default);
@@ -98,7 +120,6 @@ class TaggerTagLib : public TaggerBase {
   void ParseMP4Tags(TagLib::MP4::Tag *tag, QString &disc, QString &compilation, Song &song) const;
   void ParseASFTags(TagLib::ASF::Tag *tag, QString &disc, QString &compilation, Song &song) const;
 
-  // The previous track number is the track number before Tag::setTrack(), to keep the total.
   bool SetID3v2Tag(TagLib::ID3v2::Tag *tag, const Song &song, const QString &previous_track) const;
   void SetTextFrame(const char *id, const QString &value, TagLib::ID3v2::Tag *tag) const;
   void SetUserTextFrame(const QString &description, const QString &value, TagLib::ID3v2::Tag *tag) const;
@@ -147,7 +168,6 @@ class TaggerTagLib : public TaggerBase {
 
   void SetEmbeddedCover(TagLib::FLAC::File *flac_file, TagLib::Ogg::XiphComment *vorbis_comment, const QByteArray &data, const QString &mimetype) const;
   void SetEmbeddedCover(TagLib::Ogg::XiphComment *vorbis_comment, const QByteArray &data, const QString &mimetype) const;
-  // Removes the old base64 encoded COVERART field and its COVERARTMIME field.
   static void RemoveLegacyCoverArt(TagLib::Ogg::XiphComment *vorbis_comment);
   void SetEmbeddedCover(TagLib::ID3v2::Tag *tag, const QByteArray &data, const QString &mimetype) const;
   void SetEmbeddedCover(TagLib::MP4::File *aac_file, TagLib::MP4::Tag *tag, const QByteArray &data, const QString &mimetype) const;
