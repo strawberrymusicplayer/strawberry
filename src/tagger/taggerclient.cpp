@@ -26,6 +26,7 @@
 #include <QByteArray>
 #include <QString>
 #include <QUrl>
+#include <QFileInfo>
 #include <QImage>
 #include <QScopeGuard>
 
@@ -222,7 +223,7 @@ void TaggerClient::ProcessRequest(TaggerRequestPtr request) {
   if (TaggerIsMediaFileRequestPtr is_media_file_request = dynamic_pointer_cast<TaggerIsMediaFileRequest>(request)) {
     const TaggerFileLocks::Locker l(&file_locks_, is_media_file_request->filename, TaggerFileLocks::Mode::Read);
     result = tagger_.IsMediaFile(is_media_file_request->filename);
-    if (result.error_code == TaggerResult::ErrorCode::FileOpenError || result.error_code == TaggerResult::ErrorCode::Unsupported) {
+    if (UseGMEReader(is_media_file_request->filename, result)) {
       result = gmereader_.IsMediaFile(is_media_file_request->filename);
     }
   }
@@ -312,6 +313,10 @@ void TaggerClient::ProcessRequest(TaggerRequestPtr request) {
 
 }
 
+bool TaggerClient::UseGMEReader(const QString &filename, const TaggerResult &taglib_result) {
+  return (taglib_result.error_code == TaggerResult::ErrorCode::FileOpenError || taglib_result.error_code == TaggerResult::ErrorCode::Unsupported) && GME::IsSupportedFormat(QFileInfo(filename));
+}
+
 bool TaggerClient::IsMediaFileBlocking(const QString &filename) const {
 
   Q_ASSERT(QThread::currentThread() != thread());
@@ -341,7 +346,7 @@ TaggerResult TaggerClient::ReadFileBlocking(const QString &filename, Song &song)
 
   const TaggerFileLocks::Locker l(&file_locks_, filename, TaggerFileLocks::Mode::Read);
   const TaggerResult result = tagger_.ReadFile(filename, song);
-  if (result.error_code == TaggerResult::ErrorCode::FileOpenError || result.error_code == TaggerResult::ErrorCode::Unsupported) {
+  if (UseGMEReader(filename, result)) {
     return gmereader_.ReadFile(filename, song);
   }
 

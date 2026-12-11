@@ -48,6 +48,7 @@
 #include <QSemaphore>
 #include <QTest>
 #include <QSignalSpy>
+#include <QScopeGuard>
 #include <QCoreApplication>
 
 #include <taglib/tstring.h>
@@ -6222,6 +6223,23 @@ TEST_F(TaggerTest, TestTaggerClientAbortReadsKeepsWrites) {
   Song song_read;
   ASSERT_TRUE(tagger_client_->ReadFileBlocking(r.fileName(), song_read).success());
   EXPECT_EQ(u"Written after abort"_s, song_read.title());
+
+}
+
+// Regression test: when TagLib could not read a file, the GME reader was used for every file, which only reads SPC and VGM files, so the error from TagLib, like that the file could not be opened, was replaced by unsupported.
+TEST_F(TaggerTest, TestTaggerClientKeepsTagLibErrorForOtherFiles) {
+
+  TemporaryResource r(u":/audio/strawberry.flac"_s);
+
+  ASSERT_TRUE(QFile::setPermissions(r.fileName(), QFileDevice::WriteOwner));
+  const auto restore_permissions = qScopeGuard([&r]() { QFile::setPermissions(r.fileName(), QFileDevice::ReadOwner | QFileDevice::WriteOwner); });
+  if (QFileInfo(r.fileName()).isReadable()) {
+    GTEST_SKIP() << "The file is still readable, like when running as root.";
+  }
+
+  Song song;
+  const TaggerResult result = tagger_client_->ReadFileBlocking(r.fileName(), song);
+  EXPECT_EQ(TaggerResult::ErrorCode::FileOpenError, result.error_code);
 
 }
 

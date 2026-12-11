@@ -110,6 +110,7 @@ class TaggerClient : public QObject {
   void ProcessRequestsAsync();
   void ProcessRequest(TaggerRequestPtr request);
   static bool IsWriteRequest(TaggerRequestPtr request);
+  static bool UseGMEReader(const QString &filename, const TaggerResult &taglib_result);
 
  Q_SIGNALS:
   void ExitFinished();
