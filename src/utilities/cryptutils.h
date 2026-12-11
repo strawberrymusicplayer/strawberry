@@ -20,16 +20,10 @@
 #ifndef CRYPTUTILS_H
 #define CRYPTUTILS_H
 
-#include <QByteArray>
 #include <QString>
-#include <QCryptographicHash>
 
 namespace Utilities {
 
-QByteArray Hmac(const QByteArray &key, const QByteArray &data, const QCryptographicHash::Algorithm method);
-QByteArray HmacMd5(const QByteArray &key, const QByteArray &data);
-QByteArray HmacSha256(const QByteArray &key, const QByteArray &data);
-QByteArray HmacSha1(const QByteArray &key, const QByteArray &data);
 QString MaybeDecryptApiCredential(const QString &value);
 
 }  // namespace Utilities

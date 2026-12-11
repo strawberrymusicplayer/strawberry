@@ -36,48 +36,6 @@
 
 namespace Utilities {
 
-QByteArray Hmac(const QByteArray &key, const QByteArray &data, const QCryptographicHash::Algorithm method) {
-
-  constexpr int block_size = 64;
-  QByteArray k = key;
-  if (k.length() > block_size) {
-    k = QCryptographicHash::hash(k, method);
-  }
-
-  Q_ASSERT(k.length() <= block_size);
-
-  QByteArray inner_padding(block_size, static_cast<char>(0x36));
-  QByteArray outer_padding(block_size, static_cast<char>(0x5c));
-
-  for (int i = 0; i < k.length(); ++i) {
-    inner_padding[i] = static_cast<char>(inner_padding[i] ^ k[i]);
-    outer_padding[i] = static_cast<char>(outer_padding[i] ^ k[i]);
-  }
-
-  QByteArray part;
-  part.append(inner_padding);
-  part.append(data);
-
-  QByteArray total;
-  total.append(outer_padding);
-  total.append(QCryptographicHash::hash(part, method));
-
-  return QCryptographicHash::hash(total, method);
-
-}
-
-QByteArray HmacSha256(const QByteArray &key, const QByteArray &data) {
-  return Hmac(key, data, QCryptographicHash::Sha256);
-}
-
-QByteArray HmacMd5(const QByteArray &key, const QByteArray &data) {
-  return Hmac(key, data, QCryptographicHash::Md5);
-}
-
-QByteArray HmacSha1(const QByteArray &key, const QByteArray &data) {
-  return Hmac(key, data, QCryptographicHash::Sha1);
-}
-
 namespace {
 
 constexpr char kEncryptedApiCredentialPrefix[] = "ENC:";
