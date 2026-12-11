@@ -619,8 +619,7 @@ void Playlist::ReloadItem(const QPersistentModelIndex &idx, PlaylistItemPtr item
   }
 
   TaggerReadFileReplyPtr reply = tagger_client_->ReadFileAsync(original_song.url().toLocalFile(), original_song);
-  SharedPtr<QMetaObject::Connection> connection = make_shared<QMetaObject::Connection>();
-  *connection = QObject::connect(&*reply, &TaggerReadFileReply::Finished, this, [this, reply, idx, item, saved, current_save_generation, fallback_metadata, editing_finished, connection](const QString &filename, const Song &song, const TaggerResult &result) {
+  QObject::connect(&*reply, &TaggerReadFileReply::Finished, this, [this, idx, item, saved, current_save_generation, fallback_metadata, editing_finished](const QString &filename, const Song &song, const TaggerResult &result) {
     Song new_metadata;
     if (result.success()) {
       new_metadata = song;
@@ -629,7 +628,6 @@ void Playlist::ReloadItem(const QPersistentModelIndex &idx, PlaylistItemPtr item
       qLog(Error) << "Could not reload file" << filename << result.error_string();
     }
     ReloadItemComplete(idx, item, new_metadata, saved, current_save_generation, fallback_metadata, editing_finished);
-    QObject::disconnect(*connection);
   }, Qt::QueuedConnection);
 
 }

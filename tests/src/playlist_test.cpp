@@ -1298,6 +1298,28 @@ TEST_F(PlaylistTest, FailedSaveReloadsActualDiskStateRatherThanStalePreEditChain
 
 }
 
+// Regression test: the reply was captured by the lambda connected to its finished signal, and the reply owns the connection, so when the read was dropped because the reads were aborted when exiting, the reply, the item and the song were never deleted.
+TEST_F(PlaylistTest, ReloadItemWithAbortedReadDoesNotKeepItem) {
+
+  TemporaryResource resource(u":/audio/strawberry.mp3"_s);
+
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl::fromLocalFile(resource.fileName()));
+  PlaylistItemPtr item = std::make_shared<SongPlaylistItem>(song, false);
+  playlist_.InsertItems(PlaylistItemPtrList() << item, -1);
+  const long use_count = item.use_count();
+
+  tagger_client_->AbortReads();
+  playlist_.ReloadItems(QList<int>() << 0);
+
+  // The dropped read's reply is deleted with deleteLater().
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(use_count, item.use_count());
+
+}
+
 // Regression test: clearing the sort indicator (column -1, e.g. from resetting columns to their defaults) stops the playlist from tracking itself as sorted, but must not reorder it - there's no "restore the pre-sort order" behavior.
 TEST_F(PlaylistTest, ClearingSortIndicatorStopsTrackingAsSortedWithoutReordering) {
 
