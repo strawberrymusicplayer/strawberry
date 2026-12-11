@@ -28,6 +28,7 @@
 #  include "streamtagreader.h"
 #endif
 
+#include <cmath>
 #include <memory>
 #include <optional>
 #include <algorithm>
@@ -369,6 +370,11 @@ QString TaggerTagLib::NumberWithTotal(const int number, const QString &previous_
 
   return QString::number(number) + u'/' + total;
 
+}
+
+// Returns whether the ratings are the same, a rating of 0 or less is no rating.
+bool TaggerTagLib::IsSameRating(const float rating1, const float rating2) {
+  return (rating1 <= 0.0F && rating2 <= 0.0F) || std::abs(rating1 - rating2) < 0.001F;
 }
 
 // Returns whether the FMPS rating read from a file is used, FMPS ratings are between 0 and 1, where 0 is not rated.
@@ -1564,6 +1570,16 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
   }
 
   qLog(Debug) << "Saving" << save_tags_options_list.join(", "_L1) << "to" << filename;
+
+  // When only the play count and the rating are saved, like when they are saved to all the files in the collection, the file is only written when they are different, so the files are not changed when they already have them.
+  // The file is read, not opened for writing, so files on GVFS mounts are not copied.
+  if ((save_playcount || save_rating) && !save_tags && !save_cover) {
+    Song file_song;
+    if (ReadFile(filename, file_song).success() && (!save_playcount || file_song.playcount() == song.playcount()) && (!save_rating || IsSameRating(file_song.rating(), song.rating()))) {
+      qLog(Debug) << "The file" << filename << "already has the play count and rating";
+      return TaggerResult::ErrorCode::Success;
+    }
+  }
 
   AlbumCoverTagData cover;
   if (save_cover) {

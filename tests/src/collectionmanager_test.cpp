@@ -33,6 +33,7 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <QFileInfo>
+#include <QDateTime>
 #include <QThreadPool>
 
 #include "includes/shared_ptr.h"
@@ -299,6 +300,73 @@ TEST_F(CollectionManagerTest, SyncDoesNotSaveCueTracksToFile) {
   ASSERT_TRUE(TaggerTagLib().ReadFile(filename, saved_song).success());
   EXPECT_EQ(5U, saved_song.playcount());
   EXPECT_FLOAT_EQ(0.6F, saved_song.rating());
+
+}
+
+// Regression test: the play count and the rating were saved to every file separately, so every file was written twice each time, also when the file already had them, and a play count of 0 added frames to files which were never played.
+TEST_F(CollectionManagerTest, SyncOnlyWritesFilesWithChangedPlaycountAndRating) {
+
+  SharedPtr<CollectionBackend> backend = collection_manager_->backend();
+  ASSERT_TRUE(QDir().mkpath(temp_dir_.filePath(u"collection"_s)));
+  backend->AddDirectory(temp_dir_.filePath(u"collection"_s));
+  const QString unplayed_filename = temp_dir_.filePath(u"unplayed.mp3"_s);
+  const QString played_filename = temp_dir_.filePath(u"played.mp3"_s);
+  for (const QString &file : {unplayed_filename, played_filename}) {
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, file));
+    ASSERT_TRUE(QFile::setPermissions(file, QFile::ReadOwner | QFile::WriteOwner));
+  }
+
+  SongList songs;
+  Song unplayed_song(Song::Source::Collection);
+  unplayed_song.set_url(QUrl::fromLocalFile(unplayed_filename));
+  unplayed_song.set_title(u"Unplayed"_s);
+  songs << unplayed_song;
+  Song played_song(Song::Source::Collection);
+  played_song.set_url(QUrl::fromLocalFile(played_filename));
+  played_song.set_title(u"Played"_s);
+  played_song.set_playcount(5);
+  played_song.set_rating(0.6F);
+  songs << played_song;
+  for (Song &collection_song : songs) {
+    collection_song.set_filetype(Song::FileType::MPEG);
+    collection_song.set_directory_id(1);
+    collection_song.set_mtime(1);
+    collection_song.set_ctime(1);
+    collection_song.set_filesize(1);
+  }
+  backend->AddOrUpdateSongs(songs);
+  ASSERT_EQ(2, backend->GetAllSongs().count());
+
+  // The modification time is set back, so a write is seen even within the same second.
+  const QDateTime old_time = QDateTime::currentDateTime().addDays(-1);
+  const auto set_old_time = [&old_time](const QString &filename) {
+    QFile file(filename);
+    return file.open(QIODevice::ReadWrite) && file.setFileTime(old_time, QFileDevice::FileModificationTime);
+  };
+  const auto modified = [&old_time](const QString &filename) {
+    return QFileInfo(filename).lastModified() != old_time;
+  };
+  ASSERT_TRUE(set_old_time(unplayed_filename));
+  ASSERT_TRUE(set_old_time(played_filename));
+  ASSERT_FALSE(modified(unplayed_filename));
+
+  collection_manager_->SyncPlaycountAndRatingToFilesAsync();
+  QThreadPool::globalInstance()->waitForDone();
+
+  // The file without a play count and rating is not written, the other file is.
+  EXPECT_FALSE(modified(unplayed_filename));
+  EXPECT_TRUE(modified(played_filename));
+  Song saved_song;
+  ASSERT_TRUE(TaggerTagLib().ReadFile(played_filename, saved_song).success());
+  EXPECT_EQ(5U, saved_song.playcount());
+  EXPECT_FLOAT_EQ(0.6F, saved_song.rating());
+
+  // Saving them again doesn't write the files, they already have them.
+  ASSERT_TRUE(set_old_time(played_filename));
+  collection_manager_->SyncPlaycountAndRatingToFilesAsync();
+  QThreadPool::globalInstance()->waitForDone();
+  EXPECT_FALSE(modified(unplayed_filename));
+  EXPECT_FALSE(modified(played_filename));
 
 }
 

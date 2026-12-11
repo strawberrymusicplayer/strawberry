@@ -94,6 +94,7 @@ class TaggerTagLib : public TaggerBase {
   static QString CompilationValue(const Song &song, const bool has_compilation);
   static QString NumberTotal(const QString &value);
   static QString NumberWithTotal(const int number, const QString &previous_value);
+  static bool IsSameRating(const float rating1, const float rating2);
   static bool IsValidFMPSRating(const float rating);
   static bool IsOtherCommentsFrame(const TagLib::ID3v2::Frame *frame);
   static TagLib::String ID3v2Comment(const TagLib::ID3v2::Tag *tag);

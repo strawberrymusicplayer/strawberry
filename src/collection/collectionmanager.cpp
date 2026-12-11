@@ -337,6 +337,9 @@ void CollectionManager::SyncPlaycountAndRatingToFiles() {
   // This is done in a concurrent thread so close the unique DB connection.
   backend_->Close();
   const quint64 nb_songs = static_cast<quint64>(songs.size());
+  SaveTagsOptions save_tags_options;
+  save_tags_options.setFlag(SaveTagsOption::Playcount);
+  save_tags_options.setFlag(SaveTagsOption::Rating);
   quint64 i = 0;
   for (const Song &song : songs) {
     if (abort_sync_playcount_and_rating_) break;
@@ -344,9 +347,7 @@ void CollectionManager::SyncPlaycountAndRatingToFiles() {
       task_manager_->SetTaskProgress(task_id, ++i, nb_songs);
       continue;
     }
-    (void)tagger_client_->SaveSongPlaycountBlocking(song.url().toLocalFile(), song.playcount());
-    if (abort_sync_playcount_and_rating_) break;
-    (void)tagger_client_->SaveSongRatingBlocking(song.url().toLocalFile(), song.rating());
+    (void)tagger_client_->WriteFileBlocking(song.url().toLocalFile(), song, save_tags_options);
     task_manager_->SetTaskProgress(task_id, ++i, nb_songs);
   }
   task_manager_->SetTaskFinished(task_id);
