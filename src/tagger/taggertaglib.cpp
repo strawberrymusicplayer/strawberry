@@ -21,6 +21,7 @@
 #include "config.h"
 
 #include "taggertaglib.h"
+#include "taglibfilereffactory.h"
 
 #ifdef HAVE_STREAMTAGREADER
 #  include "streamtagreader.h"
@@ -36,7 +37,6 @@
 #include <taglib/fileref.h>
 #include <taglib/tbytevector.h>
 #include <taglib/tfile.h>
-#include <taglib/tfilestream.h>
 #include <taglib/tlist.h>
 #include <taglib/tstring.h>
 #include <taglib/tstringlist.h>
@@ -553,46 +553,6 @@ void ClearTags(Song &song) {
 }
 
 }  // namespace
-
-class FileRefFactory {
- public:
-  FileRefFactory() = default;
-  virtual ~FileRefFactory() = default;
-  virtual TagLib::IOStream *GetReadOnlyStream(const QString &filename) = 0;
-  virtual TagLib::IOStream *GetReadWriteStream(const QString &filename) = 0;
-  virtual TagLib::FileRef *GetFileRef(TagLib::IOStream *iostream) = 0;
-
- private:
-  Q_DISABLE_COPY(FileRefFactory)
-};
-
-class TagLibFileRefFactory : public FileRefFactory {
- public:
-  TagLibFileRefFactory() = default;
-
-  TagLib::IOStream *GetReadOnlyStream(const QString &filename) override {
-#ifdef Q_OS_WIN32
-    return new TagLib::FileStream(filename.toStdWString().c_str(), true);
-#else
-    return new TagLib::FileStream(QFile::encodeName(filename).constData(), true);
-#endif
-  }
-
-  TagLib::IOStream *GetReadWriteStream(const QString &filename) override {
-#ifdef Q_OS_WIN32
-    return new TagLib::FileStream(filename.toStdWString().c_str(), false);
-#else
-    return new TagLib::FileStream(QFile::encodeName(filename).constData(), false);
-#endif
-  }
-
-  TagLib::FileRef *GetFileRef(TagLib::IOStream *iostream) override {
-    return new TagLib::FileRef(iostream);
-  }
-
- private:
-  Q_DISABLE_COPY(TagLibFileRefFactory)
-};
 
 TaggerTagLib::TaggerTagLib() : factory_(new TagLibFileRefFactory) {}
 
