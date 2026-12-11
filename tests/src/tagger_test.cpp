@@ -2410,6 +2410,116 @@ TEST_F(TaggerTest, TestMP3AudioFileWritesMusicBrainzRecordingIdToUFIDFrame) {
 
 }
 
+// Regression test: the year was written on every save, so a recording time with a date was replaced by the year.
+TEST_F(TaggerTest, TestMP3AudioFileWriteKeepsDate) {
+
+  TemporaryResource r(u":/audio/strawberry.mp3"_s);
+
+  const auto recording_time = [&r]() {
+    TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
+    if (!file.isValid() || !file.hasID3v2Tag()) return QString();
+    const TagLib::ID3v2::FrameList frames = file.ID3v2Tag()->frameList("TDRC");
+    return frames.isEmpty() ? QString() : TaggerTagLib::TagLibStringToQString(frames.front()->toString());
+  };
+
+  {
+    TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    TagLib::ID3v2::Tag *tag = file.ID3v2Tag(true);
+    tag->removeFrames("TDRC");
+    TagLib::ID3v2::TextIdentificationFrame *frame = new TagLib::ID3v2::TextIdentificationFrame("TDRC", TagLib::String::UTF8);
+    frame->setText("2001-05-03");
+    tag->addFrame(frame);
+    ASSERT_TRUE(file.save(TagLib::MPEG::File::ID3v2));
+  }
+
+  // Saving the tags keeps the date.
+  Song song = ReadSongFromFile(r.fileName());
+  ASSERT_EQ(2001, song.year());
+  song.set_title(u"New Title"_s);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_EQ(u"2001-05-03"_s, recording_time());
+
+  // A changed year is written.
+  song.set_year(2002);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_EQ(u"2002"_s, recording_time());
+  EXPECT_EQ(2002, ReadSongFromFile(r.fileName()).year());
+
+}
+
+// Regression test: the year was written on every save, so a date was replaced by the year.
+TEST_F(TaggerTest, TestFLACAudioFileWriteKeepsDate) {
+
+  TemporaryResource r(u":/audio/strawberry.flac"_s);
+
+  const auto date = [&r]() {
+    TagLib::FLAC::File file(TagLibFileName(r.fileName()).data());
+    if (!file.isValid() || !file.hasXiphComment()) return QStringList();
+    const TagLib::Ogg::FieldListMap map = file.xiphComment()->fieldListMap();
+    QStringList values;
+    if (!map.contains("DATE")) return values;
+    for (const TagLib::String &value : map["DATE"]) {
+      values << TaggerTagLib::TagLibStringToQString(value);
+    }
+    return values;
+  };
+
+  {
+    TagLib::FLAC::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    file.xiphComment(true)->addField("DATE", "2001-05-03", true);
+    ASSERT_TRUE(file.save());
+  }
+
+  // Saving the tags keeps the date.
+  Song song = ReadSongFromFile(r.fileName());
+  ASSERT_EQ(2001, song.year());
+  song.set_title(u"New Title"_s);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_EQ(QStringList() << u"2001-05-03"_s, date());
+
+  // A changed year is written.
+  song.set_year(2002);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_EQ(QStringList() << u"2002"_s, date());
+  EXPECT_EQ(2002, ReadSongFromFile(r.fileName()).year());
+
+}
+
+// Regression test: the year was written on every save, so a date was replaced by the year.
+TEST_F(TaggerTest, TestMP4AudioFileWriteKeepsDate) {
+
+  TemporaryResource r(u":/audio/strawberry.m4a"_s);
+
+  const auto date = [&r]() {
+    TagLib::MP4::File file(TagLibFileName(r.fileName()).data());
+    if (!file.isValid() || !file.tag()->contains("\251day")) return QString();
+    return TaggerTagLib::TagLibStringToQString(file.tag()->item("\251day").toStringList().toString());
+  };
+
+  {
+    TagLib::MP4::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    file.tag()->setItem("\251day", TagLib::StringList("2001-05-03"));
+    ASSERT_TRUE(file.save());
+  }
+
+  // Saving the tags keeps the date.
+  Song song = ReadSongFromFile(r.fileName());
+  ASSERT_EQ(2001, song.year());
+  song.set_title(u"New Title"_s);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_EQ(u"2001-05-03"_s, date());
+
+  // A changed year is written.
+  song.set_year(2002);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  EXPECT_EQ(u"2002"_s, date());
+  EXPECT_EQ(2002, ReadSongFromFile(r.fileName()).year());
+
+}
+
 // Regression test: cleared MP4 values were written as empty items, which other players read as an empty value, and a disc of 0.
 TEST_F(TaggerTest, TestMP4AudioFileClearedValuesAreRemoved) {
 

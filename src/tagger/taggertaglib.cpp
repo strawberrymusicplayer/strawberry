@@ -1539,7 +1539,11 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       if (id3v2_tag) {
         RestoreCommentsFrames(id3v2_tag, itunes_comments_frames);
       }
-      tag->setYear(song.year() <= 0 ? 0 : static_cast<uint>(song.year()));
+      // Only the year of the date is read, so it's only written when the year changed, otherwise the date would be replaced by the year.
+      const uint year = song.year() <= 0 ? 0 : static_cast<uint>(song.year());
+      if (year != tag->year()) {
+        tag->setYear(year);
+      }
       tag->setTrack(song.track() <= 0 ? 0 : static_cast<uint>(song.track()));
     }
   }
