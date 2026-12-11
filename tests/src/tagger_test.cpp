@@ -6243,4 +6243,43 @@ TEST_F(TaggerTest, TestTaggerClientKeepsTagLibErrorForOtherFiles) {
 
 }
 
+#ifdef Q_OS_UNIX
+// Regression test: files on GVFS mounts are edited as a temporary copy which is renamed over the original, which only needs write permission on the directory, so a read-only file was changed, while writing it directly fails.
+TEST_F(TaggerTest, TestGVFSReadOnlyFileIsNotWritten) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  // A path with a gvfs directory is handled as a file on a GVFS mount.
+  ASSERT_TRUE(QDir(temp_dir.path()).mkdir(u"gvfs"_s));
+  const QString filename = temp_dir.filePath(u"gvfs/strawberry.mp3"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
+  ASSERT_TRUE(QFile::setPermissions(filename, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+
+  const auto file_data = [&filename]() {
+    QFile file(filename);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+  };
+
+  // A writable file is written.
+  Song song;
+  song.set_title(u"Written on GVFS"_s);
+  ASSERT_TRUE(WriteSongToFile(song, filename).success());
+  EXPECT_EQ(u"Written on GVFS"_s, ReadSongFromFile(filename).title());
+
+  // A read-only file is not written.
+  ASSERT_TRUE(QFile::setPermissions(filename, QFileDevice::ReadOwner));
+  const auto restore_permissions = qScopeGuard([&filename]() { QFile::setPermissions(filename, QFileDevice::ReadOwner | QFileDevice::WriteOwner); });
+  if (QFileInfo(filename).isWritable()) {
+    GTEST_SKIP() << "The file is still writable, like when running as root.";
+  }
+  const QByteArray data = file_data();
+  ASSERT_FALSE(data.isEmpty());
+  song.set_title(u"Not written"_s);
+  EXPECT_FALSE(WriteSongToFile(song, filename).success());
+  EXPECT_EQ(data, file_data());
+  EXPECT_EQ(QFileDevice::ReadOwner, QFile::permissions(filename) & (QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+
+}
+#endif
+
 }  // namespace

@@ -43,6 +43,12 @@ bool FileWriteGuard::Init() {
 
   if (!active_) return true;
 
+  // The edited file replaces the original by renaming, which only needs write permission on the directory, so a read-only file would be changed, while writing it directly fails.
+  if (!QFileInfo(filename_).isWritable()) {
+    qLog(Error) << "File" << filename_ << "is not writable";
+    return false;
+  }
+
   temp_file_.setFileTemplate(QDir::tempPath() + "/strawberry_tag_XXXXXX."_L1 + QFileInfo(filename_).suffix());
   if (!temp_file_.open()) {
     qLog(Error) << "Failed to create temporary file for" << filename_ << ":" << temp_file_.errorString();
