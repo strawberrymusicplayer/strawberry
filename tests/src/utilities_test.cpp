@@ -627,6 +627,41 @@ TEST(UtilitiesTest, CoverFilenameFromId) {
 
 }
 
+// Regression test: the cover filename from the pattern removed all characters that are not ASCII, so Japanese or Cyrillic names left only "-.jpg", which was the same file for other albums.
+TEST(UtilitiesTest, CoverFilePathFromPatternTransliteratesNames) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  CoverOptions options;
+  options.cover_type = CoverOptions::CoverType::Album;
+  options.cover_filename = CoverOptions::CoverFilename::Pattern;
+  options.cover_pattern = u"%albumartist-%album"_s;
+  options.cover_lowercase = true;
+  options.cover_replace_spaces = true;
+
+  const auto cover_filename = [&options, &temp_dir](const QString &artist, const QString &album) {
+    return QFileInfo(CoverUtils::CoverFilePath(options, Song::Source::Collection, artist, album, QString(), temp_dir.path(), QUrl(), u"jpg"_s)).fileName();
+  };
+
+  // ASCII names are kept as they are.
+  EXPECT_EQ(u"artist-album.jpg"_s, cover_filename(u"Artist"_s, u"Album"_s));
+
+  // Accented, Cyrillic and Japanese names are transliterated, and not removed.
+  EXPECT_EQ(u"bjork-homogenic.jpg"_s, cover_filename(u"Björk"_s, u"Homogénic"_s));
+  EXPECT_EQ(u"kino-gruppa-krovi.jpg"_s, cover_filename(u"Кино"_s, u"Группа крови"_s));
+  const QString japanese_filename = cover_filename(u"スピッツ"_s, u"ハチミツ"_s);
+  EXPECT_NE(u"-.jpg"_s, japanese_filename);
+  EXPECT_NE(cover_filename(u"スピッツ"_s, u"インディゴ地平線"_s), japanese_filename);
+
+  // When nothing but the separator is left, the filename from the source is used, so it's not the same for other albums, and it's not a hidden file.
+  const QString hash_filename = QString::fromLatin1(CoverUtils::Sha1CoverHash(u"🎵"_s, u"🎶"_s).toHex()) + u".jpg"_s;
+  EXPECT_EQ(hash_filename, cover_filename(u"🎵"_s, u"🎶"_s));
+  options.cover_pattern = u"%album"_s;
+  EXPECT_EQ(QString::fromLatin1(CoverUtils::Sha1CoverHash(u"Artist"_s, u"🎶"_s).toHex()) + u".jpg"_s, cover_filename(u"Artist"_s, u"🎶"_s));
+
+}
+
 #ifndef Q_OS_WIN32
 // Regression test: removing a directory followed the links to directories in it, so the files in the directories they link to were removed too.
 TEST(UtilitiesTest, RemoveRecursiveDoesNotFollowLinks) {

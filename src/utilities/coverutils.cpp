@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2019-2023, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -95,13 +95,19 @@ QString CoverUtils::CoverFilePath(const CoverOptions &options, const Song::Sourc
       options.cover_filename == CoverOptions::CoverFilename::Pattern &&
       !options.cover_pattern.isEmpty()) {
     filename = CoverFilenameFromVariable(options, artist, album);
+    filename = Utilities::Transliterate(filename);
     filename.remove(QRegularExpression(QLatin1String(kInvalidFatCharactersRegex), QRegularExpression::CaseInsensitiveOption)).remove(u'/').remove(u'\\');
     if (options.cover_lowercase) filename = filename.toLower();
     if (options.cover_replace_spaces) {
       static const QRegularExpression regex_whitespaces(u"\\s"_s);
       filename.replace(regex_whitespaces, u"-"_s);
     }
-    if (!extension.isEmpty()) {
+    // When nothing but separators is left, like "-" for "%albumartist-%album", the filename would be the same for other albums, or a hidden file, so the filename from the source is used instead.
+    static const QRegularExpression regex_separators_only(u"^[\\s\\-_.]*\\z"_s);
+    if (regex_separators_only.match(filename).hasMatch()) {
+      filename.clear();
+    }
+    else if (!extension.isEmpty()) {
       filename.append(u'.');
       filename.append(extension);
     }
