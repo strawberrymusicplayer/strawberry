@@ -69,38 +69,81 @@ using namespace Qt::Literals::StringLiterals;
 namespace {
 
 // Deleting the dialog while the songs are loaded in the background, for example when quitting, stops loading them, and waits for it to stop.
+// The second and third files are locked by the tagger, so reading them waits for the locks.
+// The second file is unlocked shortly after the dialog is deleted, the third file is only unlocked after a long time, so reading the remaining files after the dialog is deleted makes deleting it take much longer, without depending on how fast the files are read.
 TEST(OrganizeDialogTest, DeletingWhileLoadingStopsLoading) {
 
   QTemporaryDir temp_dir;
   ASSERT_TRUE(temp_dir.isValid());
 
   QStringList filenames;
-  for (int i = 0; i < 2000; ++i) {
+  for (int i = 0; i < 3; ++i) {
     const QString filename = temp_dir.filePath(QStringLiteral("%1.mp3").arg(i));
     ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
     filenames << filename;
   }
 
-  // Reading all the songs takes as long as loading them.
   SharedPtr<TaggerClient> tagger_client = make_shared<TaggerClient>();
-  QElapsedTimer timer_read;
-  timer_read.start();
-  for (const QString &filename : std::as_const(filenames)) {
-    Song song;
-    ASSERT_TRUE(tagger_client->ReadFileBlocking(filename, song).success());
+
+  // The files are locked by writing them, the song is not written, since it's not got.
+  static constexpr qint64 kRemainingLockMsec = 5000;
+  std::atomic<bool> second_locked = false;
+  std::atomic<bool> remaining_locked = false;
+  std::atomic<bool> unlock_second = false;
+  std::atomic<bool> done = false;
+  std::thread second_lock_thread([&tagger_client, &filenames, &second_locked, &unlock_second, &done]() {
+    tagger_client->WriteFileBlocking(filenames.at(1), [&second_locked, &unlock_second, &done](Song &song) {
+      Q_UNUSED(song)
+      second_locked = true;
+      while (!unlock_second && !done) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      return false;
+    }, SaveTagsOption::Tags);
+  });
+  std::thread remaining_lock_thread([&tagger_client, &filenames, &remaining_locked, &done]() {
+    tagger_client->WriteFileBlocking(filenames.at(2), [&remaining_locked, &done](Song &song) {
+      Q_UNUSED(song)
+      remaining_locked = true;
+      QElapsedTimer timer;
+      timer.start();
+      while (!done && timer.elapsed() < kRemainingLockMsec) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      return false;
+    }, SaveTagsOption::Tags);
+  });
+  const auto finish_lock_threads = qScopeGuard([&second_lock_thread, &remaining_lock_thread, &done]() {
+    done = true;
+    second_lock_thread.join();
+    remaining_lock_thread.join();
+  });
+
+  QElapsedTimer timer_locked;
+  timer_locked.start();
+  while ((!second_locked || !remaining_locked) && timer_locked.elapsed() < 10000) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
-  const qint64 read_msec = timer_read.elapsed();
+  ASSERT_TRUE(second_locked);
+  ASSERT_TRUE(remaining_locked);
 
   ASSERT_TRUE(QThreadPool::globalInstance()->waitForDone(10000));
   OrganizeDialog *dialog = new OrganizeDialog(make_shared<TaskManager>(), tagger_client);
   ASSERT_TRUE(dialog->SetFilenames(filenames));
+
+  // The second file is unlocked while the dialog is deleted, so the file which is read when it's deleted can be read.
+  std::thread unlock_thread([&unlock_second]() {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    unlock_second = true;
+  });
   QElapsedTimer timer_delete;
   timer_delete.start();
   delete dialog;
   const qint64 delete_msec = timer_delete.elapsed();
+  unlock_thread.join();
 
-  // Only the file being read when it was deleted is read.
-  EXPECT_LT(delete_msec, read_msec / 4) << "Reading the songs took " << read_msec << " ms.";
+  // Only the file being read when it was deleted is read, not the third file, which is still locked.
+  EXPECT_LT(delete_msec, kRemainingLockMsec / 2);
   // The pool thread can still finish its own bookkeeping after the loading finished.
   EXPECT_TRUE(QThreadPool::globalInstance()->waitForDone(10000));
 
