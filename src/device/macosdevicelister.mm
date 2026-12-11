@@ -43,6 +43,7 @@
 #include <QScopeGuard>
 
 #include "macosdevicelister.h"
+#include "scopedioobject.h"
 #include "includes/scoped_cftyperef.h"
 #include "includes/scoped_nsobject.h"
 #include "core/logging.h"
@@ -72,24 +73,6 @@ using namespace Qt::Literals::StringLiterals;
 #ifndef kUSBProductString
 #define kUSBProductString "USB Product Name"
 #endif
-
-// io_object_t, io_service_t, io_iterator_t etc. are all typedef'd to unsigned int,
-// hence the lack of templating here.
-class ScopedIOObject {
- public:
-  explicit ScopedIOObject(io_object_t object = 0) : object_(object) {}
-
-  ~ScopedIOObject() {
-    if (object_) IOObjectRelease(object_);
-  }
-
-  io_object_t get() const { return object_; }
-
- private:
-  io_object_t object_;
-
-  Q_DISABLE_COPY(ScopedIOObject);
-};
 
 // Helpful MTP & USB links:
 // Apple USB device interface guide:

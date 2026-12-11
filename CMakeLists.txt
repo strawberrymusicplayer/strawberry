@@ -1376,11 +1376,13 @@ if(APPLE)
     src/osd/osdmac.mm
     src/widgets/searchfield_mac.mm
     src/engine/macosaudiodevicelister.cpp
+    src/device/scopedioobject.cpp
     src/device/macosdevicelister.mm
   )
   list(APPEND HEADERS
     src/systemtrayicon/macsystemtrayicon.h
     src/osd/osdmac.h
+    src/device/scopedioobject.h
     src/device/macosdevicelister.h
   )
   if(HAVE_SPARKLE)
