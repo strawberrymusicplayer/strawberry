@@ -4097,12 +4097,13 @@ TEST_F(TaggerTest, TestID3v2FilesReadAndWriteTags) {
     }
 
     // The total of the track number is kept.
+    // The properties are of the file, FileRef only has properties() and setProperties() since TagLib 2.
     {
       TagLib::FileRef fileref(TagLibFileName(r.fileName()).data());
       ASSERT_FALSE(fileref.isNull());
-      TagLib::PropertyMap properties = fileref.properties();
+      TagLib::PropertyMap properties = fileref.file()->properties();
       properties.replace("TRACKNUMBER", TagLib::StringList("3/12"));
-      fileref.setProperties(properties);
+      fileref.file()->setProperties(properties);
       ASSERT_TRUE(fileref.save());
     }
     {
@@ -4112,7 +4113,7 @@ TEST_F(TaggerTest, TestID3v2FilesReadAndWriteTags) {
       ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
       TagLib::FileRef fileref(TagLibFileName(r.fileName()).data());
       ASSERT_FALSE(fileref.isNull());
-      EXPECT_EQ(TagLib::StringList("3/12"), fileref.properties()["TRACKNUMBER"]);
+      EXPECT_EQ(TagLib::StringList("3/12"), fileref.file()->properties()["TRACKNUMBER"]);
     }
 
     // The play count and rating are saved.
