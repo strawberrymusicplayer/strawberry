@@ -2422,7 +2422,7 @@ void MainWindow::RescanSongs() {
 
 }
 
-bool MainWindow::GetSelectedPlaylistSongs(SongList *songs, PlaylistItemPtrList *items) const {
+bool MainWindow::GetSelectedPlaylistSongs(SongList &songs, PlaylistItemPtrList &items) const {
 
   const QModelIndexList proxy_indexes = ui_->playlist->view()->selectionModel()->selectedRows();
   for (const QModelIndex &proxy_index : proxy_indexes) {
@@ -2432,12 +2432,12 @@ bool MainWindow::GetSelectedPlaylistSongs(SongList *songs, PlaylistItemPtrList *
     if (!item) continue;
     Song song = item->OriginalMetadata();
     if (song.IsEditable()) {
-      *songs << song;
-      *items << item;
+      songs << song;
+      items << item;
     }
   }
 
-  return !items->isEmpty();
+  return !items.isEmpty();
 
 }
 
@@ -2445,7 +2445,7 @@ void MainWindow::EditTracks() {
 
   SongList songs;
   PlaylistItemPtrList items;
-  if (!GetSelectedPlaylistSongs(&songs, &items)) return;
+  if (!GetSelectedPlaylistSongs(songs, items)) return;
 
   // The dialog is not modal, so the current playlist can change before it is accepted.
   // It keeps the previous songs while it is loading or saving them, then they are still from the previous playlist, and these are set when it's finished.
@@ -2470,7 +2470,7 @@ void MainWindow::EditLyrics() {
 
   SongList songs;
   PlaylistItemPtrList items;
-  if (!GetSelectedPlaylistSongs(&songs, &items)) return;
+  if (!GetSelectedPlaylistSongs(songs, items)) return;
 
   // Like the tag editor, the songs set while it's loading or saving are set when it's finished, then they are still from the previous playlist.
   if (lyrics_editor_->SetSongs(songs, items)) {
@@ -3602,21 +3602,21 @@ void MainWindow::keyPressEvent(QKeyEvent *e) {
 void MainWindow::LoadCoverFromFile() {
 
   Song song = song_;
-  album_cover_choice_controller_->LoadCoverFromFile(&song);
+  album_cover_choice_controller_->LoadCoverFromFile(song);
 
 }
 
 void MainWindow::LoadCoverFromURL() {
 
   Song song = song_;
-  album_cover_choice_controller_->LoadCoverFromURL(&song);
+  album_cover_choice_controller_->LoadCoverFromURL(song);
 
 }
 
 void MainWindow::SearchForCover() {
 
   Song song = song_;
-  album_cover_choice_controller_->SearchForCover(&song);
+  album_cover_choice_controller_->SearchForCover(song);
 
 }
 
@@ -3625,11 +3625,11 @@ void MainWindow::SaveCoverToFile() {
 }
 
 void MainWindow::UnsetCover() {
-  album_cover_choice_controller_->UnsetCover(&song_);
+  album_cover_choice_controller_->UnsetCover(song_);
 }
 
 void MainWindow::ClearCover() {
-  album_cover_choice_controller_->ClearCover(&song_);
+  album_cover_choice_controller_->ClearCover(song_);
 }
 
 void MainWindow::DeleteCover() {
@@ -3644,7 +3644,7 @@ void MainWindow::DeleteCover() {
     if (!song_.IsOnSameAlbum(song) || song_.IsArtEqual(song)) break;
     song = song_;
   }
-  album_cover_choice_controller_->DeleteCover(&song, true, *confirmed_files);
+  album_cover_choice_controller_->DeleteCover(song, true, *confirmed_files);
 
 }
 

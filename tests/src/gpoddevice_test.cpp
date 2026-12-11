@@ -153,7 +153,8 @@ TEST_F(GPodDeviceTest, CopyFailsAfterFailedLoad) {
   CreateDevice();
   Connect(false);
 
-  EXPECT_FALSE(device_->StartCopy(nullptr));
+  QList<Song::FileType> supported_filetypes;
+  EXPECT_FALSE(device_->StartCopy(supported_filetypes));
   QString error_text;
   EXPECT_FALSE(device_->FinishCopy(false, error_text));
 
@@ -164,7 +165,10 @@ TEST_F(GPodDeviceTest, CopyWaitingForLoadFailsWhenLoadFails) {
 
   CreateDevice();
   GPodDevice *device = &*device_;
-  QFuture<bool> future = QtConcurrent::run([device]() { return device->StartCopy(nullptr); });
+  QFuture<bool> future = QtConcurrent::run([device]() {
+    QList<Song::FileType> supported_filetypes;
+    return device->StartCopy(supported_filetypes);
+  });
   // Not fatal, finishing the load and waiting for the copy below keeps the copy from using the device after it's deleted.
   EXPECT_TRUE(device_->waiting_for_database.tryAcquire(1, 5000));
   Connect(false);
@@ -199,7 +203,8 @@ TEST_F(GPodDeviceTest, CopyStartsAfterSuccessfulLoad) {
   Connect(true);
 
   for (int i = 0; i < 2; ++i) {
-    ASSERT_TRUE(device_->StartCopy(nullptr));
+    QList<Song::FileType> supported_filetypes;
+    ASSERT_TRUE(device_->StartCopy(supported_filetypes));
     QString error_text;
     EXPECT_TRUE(device_->FinishCopy(true, error_text));
   }

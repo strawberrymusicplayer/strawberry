@@ -337,7 +337,7 @@ void ContextView::dragEnterEvent(QDragEnterEvent *e) {
 void ContextView::dropEvent(QDropEvent *e) {
 
   if (song_playing_.is_valid()) {
-    album_cover_choice_controller_->SaveCover(&song_playing_, e);
+    album_cover_choice_controller_->SaveCover(song_playing_, e);
   }
 
   QWidget::dropEvent(e);
@@ -779,7 +779,7 @@ void ContextView::SetLyricsText() {
   QString synced_lyrics;
   QString synced_lyrics_provider;
   if (synced_lyrics_enabled_) {
-    const std::optional<Utilities::LRCLines> &tag_lrc_lines = ParseSyncedLyrics(&parsed_tag_synced_lyrics_, synced_lyrics_);
+    const std::optional<Utilities::LRCLines> &tag_lrc_lines = ParseSyncedLyrics(parsed_tag_synced_lyrics_, synced_lyrics_);
     if (tag_lrc_lines.has_value() && !tag_lrc_lines->isEmpty()) {
       lrc_lines = &*tag_lrc_lines;
       synced_lyrics = synced_lyrics_;
@@ -787,7 +787,7 @@ void ContextView::SetLyricsText() {
       synced_lyrics_offset_msec_ = song_playing_.beginning_nanosec() / kNsecPerMsec;
     }
     else {
-      const std::optional<Utilities::LRCLines> &fetched_lrc_lines = ParseSyncedLyrics(&parsed_fetched_synced_lyrics_, fetched_synced_lyrics_);
+      const std::optional<Utilities::LRCLines> &fetched_lrc_lines = ParseSyncedLyrics(parsed_fetched_synced_lyrics_, fetched_synced_lyrics_);
       if (fetched_lrc_lines.has_value() && !fetched_lrc_lines->isEmpty()) {
         lrc_lines = &*fetched_lrc_lines;
         synced_lyrics = fetched_synced_lyrics_;
@@ -841,14 +841,14 @@ void ContextView::SetLyricsText() {
 
 }
 
-const std::optional<Utilities::LRCLines> &ContextView::ParseSyncedLyrics(ParsedSyncedLyrics *parsed_synced_lyrics, const QString &synced_lyrics) {
+const std::optional<Utilities::LRCLines> &ContextView::ParseSyncedLyrics(ParsedSyncedLyrics &parsed_synced_lyrics, const QString &synced_lyrics) {
 
-  if (synced_lyrics != parsed_synced_lyrics->synced_lyrics) {
-    parsed_synced_lyrics->synced_lyrics = synced_lyrics;
-    parsed_synced_lyrics->lrc_lines = Utilities::ParseLRC(synced_lyrics);
+  if (synced_lyrics != parsed_synced_lyrics.synced_lyrics) {
+    parsed_synced_lyrics.synced_lyrics = synced_lyrics;
+    parsed_synced_lyrics.lrc_lines = Utilities::ParseLRC(synced_lyrics);
   }
 
-  return parsed_synced_lyrics->lrc_lines;
+  return parsed_synced_lyrics.lrc_lines;
 
 }
 

@@ -228,7 +228,7 @@ void TaggerClient::ProcessRequest(TaggerRequestPtr request) {
   }
   else if (TaggerReadFileRequestPtr read_file_request = dynamic_pointer_cast<TaggerReadFileRequest>(request)) {
     Song song = read_file_request->song;
-    result = ReadFileBlocking(read_file_request->filename, &song);
+    result = ReadFileBlocking(read_file_request->filename, song);
     if (result.success()) {
       if (TaggerReadFileReplyPtr read_file_reply = qSharedPointerDynamicCast<TaggerReadFileReply>(reply)) {
         read_file_reply->set_song(song);
@@ -238,7 +238,7 @@ void TaggerClient::ProcessRequest(TaggerRequestPtr request) {
 #ifdef HAVE_STREAMTAGREADER
   else if (TaggerReadStreamRequestPtr read_stream_request = dynamic_pointer_cast<TaggerReadStreamRequest>(request)) {
     Song song;
-    result = ReadStreamBlocking(read_stream_request->url, read_stream_request->filename, read_stream_request->size, read_stream_request->mtime, read_stream_request->token_type, read_stream_request->access_token, &song);
+    result = ReadStreamBlocking(read_stream_request->url, read_stream_request->filename, read_stream_request->size, read_stream_request->mtime, read_stream_request->token_type, read_stream_request->access_token, song);
     if (result.success()) {
       if (TaggerReadStreamReplyPtr read_stream_reply = qSharedPointerDynamicCast<TaggerReadStreamReply>(reply)) {
         read_stream_reply->set_song(song);
@@ -252,9 +252,9 @@ void TaggerClient::ProcessRequest(TaggerRequestPtr request) {
       const TaggerFileLocks::Locker l(&file_locks_, write_file_request->filename, TaggerFileLocks::Mode::Write);
       // Read without the values of a song, so the tags which are not in the file are not written.
       Song song;
-      result = tagger_.ReadFile(write_file_request->filename, &song);
+      result = tagger_.ReadFile(write_file_request->filename, song);
       if (result.success()) {
-        if (write_file_request->update_song(&song)) {
+        if (write_file_request->update_song(song)) {
           result = tagger_.WriteFile(write_file_request->filename, song, write_file_request->save_tags_options, write_file_request->save_tag_cover_data, write_file_request->tag_id3v2_version);
         }
         else {
@@ -337,7 +337,7 @@ TaggerReplyPtr TaggerClient::IsMediaFileAsync(const QString &filename) {
 
 }
 
-TaggerResult TaggerClient::ReadFileBlocking(const QString &filename, Song *song) {
+TaggerResult TaggerClient::ReadFileBlocking(const QString &filename, Song &song) {
 
   const TaggerFileLocks::Locker l(&file_locks_, filename, TaggerFileLocks::Mode::Read);
   const TaggerResult result = tagger_.ReadFile(filename, song);
@@ -367,7 +367,7 @@ TaggerReadFileReplyPtr TaggerClient::ReadFileAsync(const QString &filename, cons
 }
 
 #ifdef HAVE_STREAMTAGREADER
-TaggerResult TaggerClient::ReadStreamBlocking(const QUrl &url, const QString &filename, const quint64 size, const quint64 mtime, const QString &token_type, const QString &access_token, Song *song) {
+TaggerResult TaggerClient::ReadStreamBlocking(const QUrl &url, const QString &filename, const quint64 size, const quint64 mtime, const QString &token_type, const QString &access_token, Song &song) {
 
   return tagger_.ReadStream(url, filename, size, mtime, token_type, access_token, song);
 
@@ -420,7 +420,7 @@ TaggerReplyPtr TaggerClient::WriteFileAsync(const QString &filename, const Song 
 
 }
 
-TaggerReplyPtr TaggerClient::UpdateFileAsync(const QString &filename, const std::function<bool(Song *song)> &update_song) {
+TaggerReplyPtr TaggerClient::UpdateFileAsync(const QString &filename, const std::function<bool(Song &song)> &update_song) {
 
   Q_ASSERT(exited_ || QThread::currentThread() != thread());
 

@@ -151,7 +151,7 @@ class SongEditor : public QDialog {
   void UpdateUI(const QModelIndexList &indexes);
 
   // Updates the lyrics storage and writes the LRC file for saving the song, returns whether the lyrics and synchronized lyrics were changed.
-  void PrepareLyricsForSave(Data *tag_data, bool *lyrics_changed, bool *synced_lyrics_changed);
+  void PrepareLyricsForSave(Data &tag_data, bool &lyrics_changed, bool &synced_lyrics_changed);
   // Saves only the lyrics of the song, the other fields are saved as they were loaded.
   void SaveLyricsData(const int row, const bool lyrics_changed, const bool synced_lyrics_changed);
   // Reverts the lyrics of the song which could not be saved, so the songs only have the lyrics which were saved when the editor is accepted.
@@ -231,10 +231,10 @@ class SongEditor : public QDialog {
   // Removes the requests for completing the lyrics automatically for the song, so they don't replace the chosen lyrics.
   void CancelFetchLyricsForSong(const int row, const bool synced);
 
-  static void SetAvailableStorageTypes(Song *song, const bool save_lyrics_to_tags);
+  static void SetAvailableStorageTypes(Song &song, const bool save_lyrics_to_tags);
   void UpdateStorageComboBox(QComboBox *combobox, const Data &tag_data, const bool synced);
   void StorageComboBoxChanged(QComboBox *combobox, const int index, const bool synced);
-  static bool SaveSyncedLyricsToLrcFile(Song *song);
+  static bool SaveSyncedLyricsToLrcFile(Song &song);
   // Writes only the lyrics and synchronized lyrics tags, first the lyrics, then the synchronized lyrics.
   // With lyrics_tag_written, the lyrics tag was already written before the synchronized lyrics tag.
   void SaveLyricsTags(const int row, const QString &filename, const Song &song, const bool lyrics_changed, const bool synced_lyrics_changed, const bool write_lyrics_tag, const bool write_synced_lyrics_tag, const bool lyrics_tag_written = false);

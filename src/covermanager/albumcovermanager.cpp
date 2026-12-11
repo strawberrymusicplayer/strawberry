@@ -799,9 +799,9 @@ void AlbumCoverManager::LoadCoverFromFile() {
   Song song = GetSingleSelectionAsSong();
   if (!song.is_valid()) return;
 
-  const AlbumCoverImageResult result = album_cover_choice_controller_->LoadImageFromFile(&song);
+  const AlbumCoverImageResult result = album_cover_choice_controller_->LoadImageFromFile(song);
   if (!result.image.isNull()) {
-    SaveImageToAlbums(&song, result);
+    SaveImageToAlbums(song, result);
   }
 
 }
@@ -861,7 +861,7 @@ void AlbumCoverManager::LoadCoverFromURL() {
 
   const AlbumCoverImageResult result = album_cover_choice_controller_->LoadImageFromURL();
   if (result.is_valid()) {
-    SaveImageToAlbums(&song, result);
+    SaveImageToAlbums(song, result);
   }
 
 }
@@ -871,9 +871,9 @@ void AlbumCoverManager::SearchForCover() {
   Song song = GetFirstSelectedAsSong();
   if (!song.is_valid()) return;
 
-  const AlbumCoverImageResult result = album_cover_choice_controller_->SearchForImage(&song);
+  const AlbumCoverImageResult result = album_cover_choice_controller_->SearchForImage(song);
   if (result.is_valid()) {
-    SaveImageToAlbums(&song, result);
+    SaveImageToAlbums(song, result);
   }
 
 }
@@ -887,7 +887,7 @@ bool AlbumCoverManager::SaveEmbeddedCover(const AlbumItem *album_item) const {
 
 }
 
-void AlbumCoverManager::SaveImageToAlbums(Song *song, const AlbumCoverImageResult &result) {
+void AlbumCoverManager::SaveImageToAlbums(Song &song, const AlbumCoverImageResult &result) {
 
   const bool save_embedded = album_cover_choice_controller_->get_save_album_cover_type() == CoverOptions::CoverType::Embedded;
 
@@ -912,14 +912,14 @@ void AlbumCoverManager::SaveImageToAlbums(Song *song, const AlbumCoverImageResul
     QUrl album_cover_url = cover_url;
     // The cover can't be embedded for this album, it's saved to a file for the album instead, like when saving a cover for a song from the player.
     if (save_embedded) {
-      album_cover_url = result.cover_url.isValid() && result.cover_url.isLocalFile() ? result.cover_url : album_cover_choice_controller_->SaveCoverToFileAutomatic(&current_song, result);
+      album_cover_url = result.cover_url.isValid() && result.cover_url.isLocalFile() ? result.cover_url : album_cover_choice_controller_->SaveCoverToFileAutomatic(current_song, result);
       if (album_cover_url.isEmpty()) continue;
       // An embedded cover already in the files is shown before the cover file, and it can't be replaced, so it's no longer used, like when clearing the cover, without changing the files.
       // The album item only has the embedded cover state of its first file, so this is done for all the files, and only for the files of this album, a copy of the album in another file type is listed as another album, and its embedded cover is still used.
       album_item->setData(Role_ArtEmbedded, false);
-      album_cover_choice_controller_->SaveArtEmbeddedToSong(&current_song, false, album_item->urls);
+      album_cover_choice_controller_->SaveArtEmbeddedToSong(current_song, false, album_item->urls);
     }
-    album_cover_choice_controller_->SaveArtManualToSong(&current_song, album_cover_url);
+    album_cover_choice_controller_->SaveArtManualToSong(current_song, album_cover_url);
     UpdateCoverInList(album_item, album_cover_url);
   }
 
@@ -942,7 +942,7 @@ void AlbumCoverManager::UnsetCover() {
     album_item->setData(Role_ArtUnset, true);
 
     Song current_song = AlbumItemAsSong(album_item);
-    album_cover_choice_controller_->UnsetAlbumCoverForSong(&current_song);
+    album_cover_choice_controller_->UnsetAlbumCoverForSong(current_song);
   }
 
   UpdateFilter();
@@ -966,7 +966,7 @@ void AlbumCoverManager::ClearCover() {
     album_item->setData(Role_ArtUnset, false);
 
     Song current_song = AlbumItemAsSong(album_item);
-    album_cover_choice_controller_->ClearAlbumCoverForSong(&current_song);
+    album_cover_choice_controller_->ClearAlbumCoverForSong(current_song);
   }
 
   UpdateFilter();
@@ -1007,7 +1007,7 @@ void AlbumCoverManager::DeleteCover() {
     AlbumItem *album_item = static_cast<AlbumItem*>(list_widget_items.value(i));
     Song song = songs.at(i);
     // The album keeps the cover when a cover file changed since the user was asked, or deleting it failed.
-    if (!album_cover_choice_controller_->DeleteCover(&song, false, *confirmed_files)) continue;
+    if (!album_cover_choice_controller_->DeleteCover(song, false, *confirmed_files)) continue;
     // The thumbnail of the removed cover could still be loading.
     CancelAlbumCoverLoading(album_item);
     album_item->setData(Role_CoverLoaded, true);
@@ -1270,7 +1270,7 @@ void AlbumCoverManager::SaveEmbeddedCoverFinished(TaggerReplyPtr reply, const qu
   if (finished_cover_save.saved_urls.isEmpty()) return;
 
   Song song = finished_cover_save.song;
-  album_cover_choice_controller_->SaveArtEmbeddedToSong(&song, finished_cover_save.art_embedded, finished_cover_save.saved_urls);
+  album_cover_choice_controller_->SaveArtEmbeddedToSong(song, finished_cover_save.art_embedded, finished_cover_save.saved_urls);
 
   AlbumItem *album_item = finished_cover_save.album_item;
   if (!album_item) return;

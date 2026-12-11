@@ -212,7 +212,7 @@ bool SongLoader::IsMediaFile(const QString &filename) const {
 
 }
 
-SongLoader::Result SongLoader::LoadCueSheet(const QString &media_filename, const QString &cue_filename, SongList *songs, const bool collection_lookup, const bool report_errors) {
+SongLoader::Result SongLoader::LoadCueSheet(const QString &media_filename, const QString &cue_filename, SongList &songs, const bool collection_lookup, const bool report_errors) {
 
   // It's a CUE - create virtual tracks
   QFile cue(cue_filename);
@@ -231,7 +231,7 @@ SongLoader::Result SongLoader::LoadCueSheet(const QString &media_filename, const
   }
   cue.close();
   for (const Song &song : cue_songs) {
-    if (song.is_valid()) *songs << song;
+    if (song.is_valid()) songs << song;
   }
 
   return Result::Success;
@@ -363,7 +363,7 @@ SongLoader::Result SongLoader::LoadLocalAsync(const QString &filename) {
   // Check if it's a CUE file
   const QString matching_cue = CueParser::FindCueFilename(filename);
   if (QFile::exists(matching_cue)) {
-    return LoadCueSheet(filename, matching_cue, &songs_, true, true);
+    return LoadCueSheet(filename, matching_cue, songs_, true, true);
   }
 
   // Assume it's just a normal file
@@ -383,31 +383,31 @@ SongLoader::Result SongLoader::LoadLocalAsync(const QString &filename) {
 void SongLoader::LoadMetadataBlocking() {
 
   for (int i = 0; i < songs_.size(); i++) {
-    EffectiveSongLoad(&songs_[i]);
+    EffectiveSongLoad(songs_[i]);
   }
 
 }
 
-void SongLoader::EffectiveSongLoad(Song *song) {
+void SongLoader::EffectiveSongLoad(Song &song) {
 
-  if (!song || !song->url().isLocalFile()) return;
+  if (!song.url().isLocalFile()) return;
 
-  if (song->init_from_file() && song->filetype() != Song::FileType::Unknown) {
+  if (song.init_from_file() && song.filetype() != Song::FileType::Unknown) {
     // Maybe we loaded the metadata already, for example from a cuesheet.
     return;
   }
 
   // First, try to get the song from the collection
-  Song collection_song = collection_backend_->GetSongByUrl(song->url());
+  Song collection_song = collection_backend_->GetSongByUrl(song.url());
   if (collection_song.is_valid()) {
-    *song = collection_song;
+    song = collection_song;
   }
   else {
     // It's a normal media file
-    const QString filename = song->url().toLocalFile();
+    const QString filename = song.url().toLocalFile();
     const TaggerResult result = tagger_client_->ReadFileBlocking(filename, song);
     if (!result.success()) {
-      qLog(Error) << "Could not read file" << song->url() << result.error_string();
+      qLog(Error) << "Could not read file" << song.url() << result.error_string();
     }
   }
 
@@ -486,7 +486,7 @@ void SongLoader::LoadLocalDirectory(const QString &filename) {
     SongList cue_songs;
     // The tracks are loaded without the collection lookup, which reads the metadata of each file once, not for each track.
     // The errors of the CUE sheet are not reported, since the whole file is loaded when the CUE sheet can't be read or has no tracks of the file, like a CUE sheet of a ripped WAV file next to the file converted to FLAC.
-    if (LoadCueSheet(media_filename, cue_filename, &cue_songs, false, false) != Result::Success) continue;
+    if (LoadCueSheet(media_filename, cue_filename, cue_songs, false, false) != Result::Success) continue;
     SongList song_group;
     QSet<QString> song_group_filenames;
     for (Song song : std::as_const(cue_songs)) {
@@ -540,7 +540,7 @@ void SongLoader::LoadLocalDirectory(const QString &filename) {
   // all songs will be loaded async, but we want the first one in our list to be fully loaded,
   // so if the user has the "Start playing when adding to playlist" preference behaviour set,
   // it can enjoy the first song being played (seek it, have moodbar, etc.)
-  if (!songs_.isEmpty()) EffectiveSongLoad(&(*songs_.begin()));
+  if (!songs_.isEmpty()) EffectiveSongLoad(songs_.first());
 }
 
 void SongLoader::AddAsRawStream() {

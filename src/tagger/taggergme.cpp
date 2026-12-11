@@ -47,7 +47,7 @@ bool GME::IsSupportedFormat(const QFileInfo &fileinfo) {
   return fileinfo.exists() && (fileinfo.completeSuffix().endsWith("spc"_L1, Qt::CaseInsensitive) || fileinfo.completeSuffix().endsWith("vgm"_L1, Qt::CaseInsensitive));
 }
 
-TaggerResult GME::ReadFile(const QFileInfo &fileinfo, Song *song) {
+TaggerResult GME::ReadFile(const QFileInfo &fileinfo, Song &song) {
 
   if (fileinfo.completeSuffix().endsWith("spc"_L1, Qt::CaseInsensitive)) {
     return SPC::Read(fileinfo, song);
@@ -73,7 +73,7 @@ quint32 GME::UnpackBytes32(const char *const bytes, size_t length) {
 
 }
 
-TaggerResult GME::SPC::Read(const QFileInfo &fileinfo, Song *song) {
+TaggerResult GME::SPC::Read(const QFileInfo &fileinfo, Song &song) {
 
   QFile file(fileinfo.filePath());
   if (!file.open(QIODevice::ReadOnly)) {
@@ -101,13 +101,13 @@ TaggerResult GME::SPC::Read(const QFileInfo &fileinfo, Song *song) {
   if (has_id666) {
     // The strings are decoded to QString and set as QString, a std::string would be decoded as Latin-1 again by the TagLib::String setters, which garbles non-ASCII characters.
     file.seek(SONG_TITLE_OFFSET);
-    song->set_title(ReadFixedString(file.read(32)));
+    song.set_title(ReadFixedString(file.read(32)));
 
     file.seek(GAME_TITLE_OFFSET);
-    song->set_album(ReadFixedString(file.read(32)));
+    song.set_album(ReadFixedString(file.read(32)));
 
     file.seek(ARTIST_OFFSET);
-    song->set_artist(ReadFixedString(file.read(32)));
+    song.set_artist(ReadFixedString(file.read(32)));
 
     file.seek(INTRO_LENGTH_OFFSET);
     QByteArray length_bytes = file.read(INTRO_LENGTH_SIZE);
@@ -118,7 +118,7 @@ TaggerResult GME::SPC::Read(const QFileInfo &fileinfo, Song *song) {
         length_in_sec = static_cast<quint64>(static_cast<quint8>(length_bytes[0])) | (static_cast<quint64>(static_cast<quint8>(length_bytes[1])) << 8) | (static_cast<quint64>(static_cast<quint8>(length_bytes[2])) << 16);
       }
       if (length_in_sec < 0x1FFF) {
-        song->set_length_nanosec(static_cast<qint64>(length_in_sec * kNsecPerSec));
+        song.set_length_nanosec(static_cast<qint64>(length_in_sec * kNsecPerSec));
       }
     }
 
@@ -185,16 +185,16 @@ TaggerResult GME::SPC::Read(const QFileInfo &fileinfo, Song *song) {
     }
 
     // The APE tag can have only some of the values, like only ReplayGain, so only the values which are set replace the values from the header.
-    if (!tag->artist().isEmpty()) song->set_artist(tag->artist());
-    if (!tag->album().isEmpty()) song->set_album(tag->album());
-    if (!tag->title().isEmpty()) song->set_title(tag->title());
-    if (!tag->genre().isEmpty()) song->set_genre(tag->genre());
-    if (tag->track() > 0) song->set_track(static_cast<std::int32_t>(tag->track()));
-    if (tag->year() > 0) song->set_year(static_cast<std::int32_t>(tag->year()));
+    if (!tag->artist().isEmpty()) song.set_artist(tag->artist());
+    if (!tag->album().isEmpty()) song.set_album(tag->album());
+    if (!tag->title().isEmpty()) song.set_title(tag->title());
+    if (!tag->genre().isEmpty()) song.set_genre(tag->genre());
+    if (tag->track() > 0) song.set_track(static_cast<std::int32_t>(tag->track()));
+    if (tag->year() > 0) song.set_year(static_cast<std::int32_t>(tag->year()));
   }
 
-  song->set_valid(true);
-  song->set_filetype(Song::FileType::SPC);
+  song.set_valid(true);
+  song.set_filetype(Song::FileType::SPC);
 
   return TaggerResult::ErrorCode::Success;
 
@@ -226,7 +226,7 @@ quint64 GME::SPC::ConvertSPCStringToNum(const QByteArray &arr) {
 
 }
 
-TaggerResult GME::VGM::Read(const QFileInfo &fileinfo, Song *song) {
+TaggerResult GME::VGM::Read(const QFileInfo &fileinfo, Song &song) {
 
   QFile file(fileinfo.filePath());
   if (!file.open(QIODevice::ReadOnly)) {
@@ -257,9 +257,9 @@ TaggerResult GME::VGM::Read(const QFileInfo &fileinfo, Song *song) {
     return TaggerResult::ErrorCode::FileParseError;
   }
 
-  song->set_length_nanosec(static_cast<qint64>(length * kNsecPerMsec));
-  song->set_valid(true);
-  song->set_filetype(Song::FileType::VGM);
+  song.set_length_nanosec(static_cast<qint64>(length * kNsecPerMsec));
+  song.set_valid(true);
+  song.set_filetype(Song::FileType::VGM);
 
   // The GD3 tag is optional, the offset is relative to the offset field, and 0 means that there is no GD3 tag.
   if (pt == 0) {
@@ -290,10 +290,10 @@ TaggerResult GME::VGM::Read(const QFileInfo &fileinfo, Song *song) {
   // VGM standard dictates string tag data exist in specific order.
   // Order alternates between English and Japanese version of data.
   // Read GD3 tag standard for more details.
-  song->set_title(strings[0]);
-  song->set_album(strings[2]);
-  song->set_artist(strings[6]);
-  song->set_year(strings[8].left(4).toInt());
+  song.set_title(strings[0]);
+  song.set_album(strings[2]);
+  song.set_artist(strings[6]);
+  song.set_year(strings[8].left(4).toInt());
 
   return TaggerResult::ErrorCode::Success;
 
@@ -334,7 +334,7 @@ TaggerResult TaggerGME::IsMediaFile(const QString &filename) const {
 
 }
 
-TaggerResult TaggerGME::ReadFile(const QString &filename, Song *song) const {
+TaggerResult TaggerGME::ReadFile(const QString &filename, Song &song) const {
 
   QFileInfo fileinfo(filename);
   return GME::ReadFile(fileinfo, song);
@@ -342,7 +342,7 @@ TaggerResult TaggerGME::ReadFile(const QString &filename, Song *song) const {
 }
 
 #ifdef HAVE_STREAMTAGREADER
-TaggerResult TaggerGME::ReadStream(const QUrl &url, const QString &filename, const quint64 size, const quint64 mtime, const QString &token_type, const QString &access_token, Song *song) const {
+TaggerResult TaggerGME::ReadStream(const QUrl &url, const QString &filename, const quint64 size, const quint64 mtime, const QString &token_type, const QString &access_token, Song &song) const {
 
   Q_UNUSED(url);
   Q_UNUSED(filename);

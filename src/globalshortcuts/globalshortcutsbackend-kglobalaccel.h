@@ -64,7 +64,7 @@ class GlobalShortcutsBackendKGlobalAccel : public GlobalShortcutsBackend {
   void ReleasedKeyFromOtherShortcut(const GlobalShortcutsManager::Shortcut &other_shortcut, const QKeySequence &key_sequence, const QList<QKeySequence> &keys_kept);
   void ReleasedKeyFromOtherShortcutLocally(const QString &id, const GlobalShortcutsManager::Shortcut &other_shortcut, const QKeySequence &key_sequence, const QList<QKeySequence> &keys_kept, const bool defer);
   void RetryPendingReleases(const QMap<QString, GlobalShortcutsManager::Shortcut> &shortcuts);
-  bool ReadKeys(const GlobalShortcutsManager::Shortcut &shortcut, QList<QKeySequence> *key_sequences);
+  bool ReadKeys(const GlobalShortcutsManager::Shortcut &shortcut, QList<QKeySequence> &key_sequences);
   static bool KeySequenceListsEqual(const QList<QKeySequence> &key_sequences1, const QList<QKeySequence> &key_sequences2);
   void SavePendingReleases() const;
   void SetRegisteredShortcut(const QString &id, const QKeySequence &key_sequence);

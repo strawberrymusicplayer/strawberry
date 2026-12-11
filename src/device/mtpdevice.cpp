@@ -160,22 +160,21 @@ void MtpDevice::LoaderError(const QString &message) {
   Q_EMIT Error(message);
 }
 
-bool MtpDevice::StartCopy(QList<Song::FileType> *supported_types) {
+bool MtpDevice::Start() {
 
   // Ensure only one "organize files" can be active at any one time
   db_busy_.lock();
 
-  // The caller always calls FinishCopy(), also when this fails, which unlocks db_busy_, so don't call it here.
-  if (!connection_ || !connection_->is_valid()) return false;
+  // The caller always calls FinishCopy() or FinishDelete(), also when this fails, which unlocks db_busy_, so don't call it here.
+  return connection_ && connection_->is_valid();
 
-  // Did the caller want a list of supported types?
-  if (supported_types) {
-    if (!GetSupportedFiletypes(supported_types, connection_->device())) {
-      return false;
-    }
-  }
+}
 
-  return true;
+bool MtpDevice::StartCopy(QList<Song::FileType> &supported_filetypes) {
+
+  if (!Start()) return false;
+
+  return GetSupportedFiletypes(supported_filetypes, connection_->device());
 
 }
 
@@ -252,7 +251,7 @@ bool MtpDevice::FinishCopy(const bool success, QString &error_text) {
 
 }
 
-void MtpDevice::StartDelete() { StartCopy(nullptr); }
+void MtpDevice::StartDelete() { Start(); }
 
 bool MtpDevice::DeleteFromStorage(const DeleteJob &job) {
 
@@ -279,13 +278,13 @@ bool MtpDevice::DeleteFromStorage(const DeleteJob &job) {
 
 bool MtpDevice::FinishDelete(const bool success, QString &error_text) { return FinishCopy(success, error_text); }
 
-bool MtpDevice::GetSupportedFiletypes(QList<Song::FileType> *ret) {
+bool MtpDevice::GetSupportedFiletypes(QList<Song::FileType> &filetypes) {
 
   QMutexLocker l(&db_busy_);
 
   // Use the connection the device already holds, many MTP devices only allow one connection at a time.
   if (connection_ && connection_->is_valid()) {
-    return GetSupportedFiletypes(ret, connection_->device());
+    return GetSupportedFiletypes(filetypes, connection_->device());
   }
 
   // There's no connection, for example when loading the device failed, so open one only for this.
@@ -296,11 +295,11 @@ bool MtpDevice::GetSupportedFiletypes(QList<Song::FileType> *ret) {
     return false;
   }
 
-  return GetSupportedFiletypes(ret, connection.device());
+  return GetSupportedFiletypes(filetypes, connection.device());
 
 }
 
-bool MtpDevice::GetSupportedFiletypes(QList<Song::FileType> *ret, LIBMTP_mtpdevice_t *device) {
+bool MtpDevice::GetSupportedFiletypes(QList<Song::FileType> &filetypes, LIBMTP_mtpdevice_t *device) {
 
   uint16_t *list = nullptr;
   uint16_t length = 0;
@@ -311,21 +310,21 @@ bool MtpDevice::GetSupportedFiletypes(QList<Song::FileType> *ret, LIBMTP_mtpdevi
 
   for (int i = 0; i < length; ++i) {
     switch (static_cast<LIBMTP_filetype_t>(list[i])) {
-      case LIBMTP_FILETYPE_WAV: *ret << Song::FileType::WAV; break;
+      case LIBMTP_FILETYPE_WAV: filetypes << Song::FileType::WAV; break;
       case LIBMTP_FILETYPE_MP2:
-      case LIBMTP_FILETYPE_MP3: *ret << Song::FileType::MPEG; break;
-      case LIBMTP_FILETYPE_WMA: *ret << Song::FileType::ASF; break;
+      case LIBMTP_FILETYPE_MP3: filetypes << Song::FileType::MPEG; break;
+      case LIBMTP_FILETYPE_WMA: filetypes << Song::FileType::ASF; break;
       case LIBMTP_FILETYPE_MP4:
       case LIBMTP_FILETYPE_M4A:
-      case LIBMTP_FILETYPE_AAC: *ret << Song::FileType::MP4; break;
+      case LIBMTP_FILETYPE_AAC: filetypes << Song::FileType::MP4; break;
       case LIBMTP_FILETYPE_FLAC:
-        *ret << Song::FileType::FLAC;
-        *ret << Song::FileType::OggFlac;
+        filetypes << Song::FileType::FLAC;
+        filetypes << Song::FileType::OggFlac;
         break;
       case LIBMTP_FILETYPE_OGG:
-        *ret << Song::FileType::OggVorbis;
-        *ret << Song::FileType::OggSpeex;
-        *ret << Song::FileType::OggFlac;
+        filetypes << Song::FileType::OggVorbis;
+        filetypes << Song::FileType::OggSpeex;
+        filetypes << Song::FileType::OggFlac;
         break;
       default:
         qLog(Error) << "Unknown MTP file format" << LIBMTP_Get_Filetype_Description(static_cast<LIBMTP_filetype_t>(list[i]));

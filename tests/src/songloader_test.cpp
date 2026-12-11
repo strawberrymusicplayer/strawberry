@@ -812,16 +812,16 @@ class SongLoaderRemoteTest : public ::testing::Test {
     ASSERT_TRUE(server_.listen(QHostAddress::LocalHost));
   }
 
-  SongLoader::Result Load(const QUrl &url, QStringList *errors, SongList *songs = nullptr, const int timeout = 2000) {
+  SongLoader::Result Load(const QUrl &url, QStringList &errors, SongList *songs = nullptr, const int timeout = 2000) {
     SongLoader loader(make_shared<UrlHandlers>(), nullptr, nullptr);
     loader.set_timeout(timeout);
     const SongLoader::Result result = loader.Load(url);
     if (result != SongLoader::Result::BlockingLoadRequired) {
-      *errors = loader.errors();
+      errors = loader.errors();
       return result;
     }
     const SongLoader::Result blocking_result = loader.LoadFilenamesBlocking();
-    *errors = loader.errors();
+    errors = loader.errors();
     if (songs) *songs = loader.songs();
     return blocking_result;
   }
@@ -833,7 +833,7 @@ class SongLoaderRemoteTest : public ::testing::Test {
 TEST_F(SongLoaderRemoteTest, NotFoundIsError) {
 
   QStringList errors;
-  EXPECT_EQ(SongLoader::Result::Error, Load(server_.Url(u"/notfound/playlist.m3u?token=secret_token"_s), &errors));
+  EXPECT_EQ(SongLoader::Result::Error, Load(server_.Url(u"/notfound/playlist.m3u?token=secret_token"_s), errors));
   ASSERT_EQ(1, errors.count()) << errors.join(u'\n').toStdString();
   EXPECT_TRUE(errors.first().contains(server_.Url(u"/notfound/playlist.m3u"_s).toString())) << errors.first().toStdString();
   // The query can have credentials.
@@ -844,7 +844,7 @@ TEST_F(SongLoaderRemoteTest, NotFoundIsError) {
 TEST_F(SongLoaderRemoteTest, TextWhichIsNotPlaylistIsError) {
 
   QStringList errors;
-  EXPECT_EQ(SongLoader::Result::Error, Load(server_.Url(u"/text"_s), &errors));
+  EXPECT_EQ(SongLoader::Result::Error, Load(server_.Url(u"/text"_s), errors));
   ASSERT_EQ(1, errors.count()) << errors.join(u'\n').toStdString();
   EXPECT_TRUE(errors.first().contains(u"not a recognised playlist"_s)) << errors.first().toStdString();
 
@@ -853,7 +853,7 @@ TEST_F(SongLoaderRemoteTest, TextWhichIsNotPlaylistIsError) {
 TEST_F(SongLoaderRemoteTest, EmptyIsError) {
 
   QStringList errors;
-  EXPECT_EQ(SongLoader::Result::Error, Load(server_.Url(u"/empty"_s), &errors));
+  EXPECT_EQ(SongLoader::Result::Error, Load(server_.Url(u"/empty"_s), errors));
   EXPECT_EQ(1, errors.count()) << errors.join(u'\n').toStdString();
 
 }
@@ -861,7 +861,7 @@ TEST_F(SongLoaderRemoteTest, EmptyIsError) {
 TEST_F(SongLoaderRemoteTest, TimeoutIsError) {
 
   QStringList errors;
-  EXPECT_EQ(SongLoader::Result::Error, Load(server_.Url(u"/noreply"_s), &errors, nullptr, 300));
+  EXPECT_EQ(SongLoader::Result::Error, Load(server_.Url(u"/noreply"_s), errors, nullptr, 300));
   ASSERT_EQ(1, errors.count()) << errors.join(u'\n').toStdString();
   EXPECT_TRUE(errors.first().contains(u"Timed out"_s)) << errors.first().toStdString();
 
@@ -871,7 +871,7 @@ TEST_F(SongLoaderRemoteTest, PlaylistIsLoaded) {
 
   QStringList errors;
   SongList songs;
-  EXPECT_EQ(SongLoader::Result::Success, Load(server_.Url(u"/playlist.m3u"_s), &errors, &songs));
+  EXPECT_EQ(SongLoader::Result::Success, Load(server_.Url(u"/playlist.m3u"_s), errors, &songs));
   EXPECT_TRUE(errors.isEmpty()) << errors.join(u'\n').toStdString();
   ASSERT_EQ(1, songs.count());
   EXPECT_EQ(QUrl(u"http://example.com/stream.mp3"_s), songs.first().url());
@@ -883,7 +883,7 @@ TEST_F(SongLoaderRemoteTest, PlaylistWithUnknownTypeIsLoaded) {
 
   QStringList errors;
   SongList songs;
-  EXPECT_EQ(SongLoader::Result::Success, Load(server_.Url(u"/pls"_s), &errors, &songs));
+  EXPECT_EQ(SongLoader::Result::Success, Load(server_.Url(u"/pls"_s), errors, &songs));
   EXPECT_TRUE(errors.isEmpty()) << errors.join(u'\n').toStdString();
   ASSERT_EQ(1, songs.count());
   EXPECT_EQ(QUrl(u"http://example.com/stream.mp3"_s), songs.first().url());
@@ -895,7 +895,7 @@ TEST_F(SongLoaderRemoteTest, LargePlaylistWithUnknownTypeIsError) {
 
   QStringList errors;
   SongList songs;
-  EXPECT_EQ(SongLoader::Result::Error, Load(server_.Url(u"/largepls"_s), &errors, &songs));
+  EXPECT_EQ(SongLoader::Result::Error, Load(server_.Url(u"/largepls"_s), errors, &songs));
   EXPECT_TRUE(songs.isEmpty()) << songs.count();
   ASSERT_EQ(1, errors.count()) << errors.join(u'\n').toStdString();
   EXPECT_TRUE(errors.first().contains(u"type is unknown"_s)) << errors.first().toStdString();
@@ -908,7 +908,7 @@ TEST_F(SongLoaderRemoteTest, AudioIsLoadedAsStream) {
   QStringList errors;
   SongList songs;
   const QUrl url = server_.Url(u"/audio.flac"_s);
-  EXPECT_EQ(SongLoader::Result::Success, Load(url, &errors, &songs));
+  EXPECT_EQ(SongLoader::Result::Success, Load(url, errors, &songs));
   EXPECT_TRUE(errors.isEmpty()) << errors.join(u'\n').toStdString();
   ASSERT_EQ(1, songs.count());
   EXPECT_EQ(url, songs.first().url());

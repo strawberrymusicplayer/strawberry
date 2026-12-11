@@ -118,26 +118,26 @@ void StyleSheetLoader::UpdateStyleSheet(QWidget *widget, SharedPtr<StyleSheetDat
   const int altbase_alpha_percent = static_cast<int>(std::lround(altbase_alpha * 100.0F));
   stylesheet.replace("%palette-alternate-base"_L1, QStringLiteral("rgba(%1,%2,%3,%4%)").arg(color_altbase.red()).arg(color_altbase.green()).arg(color_altbase.blue()).arg(altbase_alpha_percent));
 
-  ReplaceColor(&stylesheet, u"Window"_s, palette, QPalette::Window);
-  ReplaceColor(&stylesheet, u"Background"_s, palette, QPalette::Window);
-  ReplaceColor(&stylesheet, u"WindowText"_s, palette, QPalette::WindowText);
-  ReplaceColor(&stylesheet, u"Base"_s, palette, QPalette::Base);
-  ReplaceColor(&stylesheet, u"AlternateBase"_s, palette, QPalette::AlternateBase);
-  ReplaceColor(&stylesheet, u"ToolTipBase"_s, palette, QPalette::ToolTipBase);
-  ReplaceColor(&stylesheet, u"ToolTipText"_s, palette, QPalette::ToolTipText);
-  ReplaceColor(&stylesheet, u"Text"_s, palette, QPalette::Text);
-  ReplaceColor(&stylesheet, u"Button"_s, palette, QPalette::Button);
-  ReplaceColor(&stylesheet, u"ButtonText"_s, palette, QPalette::ButtonText);
-  ReplaceColor(&stylesheet, u"BrightText"_s, palette, QPalette::BrightText);
-  ReplaceColor(&stylesheet, u"Light"_s, palette, QPalette::Light);
-  ReplaceColor(&stylesheet, u"Midlight"_s, palette, QPalette::Midlight);
-  ReplaceColor(&stylesheet, u"Dark"_s, palette, QPalette::Dark);
-  ReplaceColor(&stylesheet, u"Mid"_s, palette, QPalette::Mid);
-  ReplaceColor(&stylesheet, u"Shadow"_s, palette, QPalette::Shadow);
-  ReplaceColor(&stylesheet, u"Highlight"_s, palette, QPalette::Highlight);
-  ReplaceColor(&stylesheet, u"HighlightedText"_s, palette, QPalette::HighlightedText);
-  ReplaceColor(&stylesheet, u"Link"_s, palette, QPalette::Link);
-  ReplaceColor(&stylesheet, u"LinkVisited"_s, palette, QPalette::LinkVisited);
+  ReplaceColor(stylesheet, u"Window"_s, palette, QPalette::Window);
+  ReplaceColor(stylesheet, u"Background"_s, palette, QPalette::Window);
+  ReplaceColor(stylesheet, u"WindowText"_s, palette, QPalette::WindowText);
+  ReplaceColor(stylesheet, u"Base"_s, palette, QPalette::Base);
+  ReplaceColor(stylesheet, u"AlternateBase"_s, palette, QPalette::AlternateBase);
+  ReplaceColor(stylesheet, u"ToolTipBase"_s, palette, QPalette::ToolTipBase);
+  ReplaceColor(stylesheet, u"ToolTipText"_s, palette, QPalette::ToolTipText);
+  ReplaceColor(stylesheet, u"Text"_s, palette, QPalette::Text);
+  ReplaceColor(stylesheet, u"Button"_s, palette, QPalette::Button);
+  ReplaceColor(stylesheet, u"ButtonText"_s, palette, QPalette::ButtonText);
+  ReplaceColor(stylesheet, u"BrightText"_s, palette, QPalette::BrightText);
+  ReplaceColor(stylesheet, u"Light"_s, palette, QPalette::Light);
+  ReplaceColor(stylesheet, u"Midlight"_s, palette, QPalette::Midlight);
+  ReplaceColor(stylesheet, u"Dark"_s, palette, QPalette::Dark);
+  ReplaceColor(stylesheet, u"Mid"_s, palette, QPalette::Mid);
+  ReplaceColor(stylesheet, u"Shadow"_s, palette, QPalette::Shadow);
+  ReplaceColor(stylesheet, u"Highlight"_s, palette, QPalette::Highlight);
+  ReplaceColor(stylesheet, u"HighlightedText"_s, palette, QPalette::HighlightedText);
+  ReplaceColor(stylesheet, u"Link"_s, palette, QPalette::Link);
+  ReplaceColor(stylesheet, u"LinkVisited"_s, palette, QPalette::LinkVisited);
 
 #ifdef Q_OS_MACOS
   stylesheet.replace(QLatin1String("macos"), QLatin1String("*"));
@@ -147,11 +147,11 @@ void StyleSheetLoader::UpdateStyleSheet(QWidget *widget, SharedPtr<StyleSheetDat
 
 }
 
-void StyleSheetLoader::ReplaceColor(QString *css, const QString &name, const QPalette &palette, const QPalette::ColorRole role) {
+void StyleSheetLoader::ReplaceColor(QString &css, const QString &name, const QPalette &palette, const QPalette::ColorRole role) {
 
-  css->replace(u"%palette-"_s + name + u"-lighter"_s, palette.color(role).lighter().name(), Qt::CaseInsensitive);
-  css->replace(u"%palette-"_s + name + u"-darker"_s, palette.color(role).darker().name(), Qt::CaseInsensitive);
-  css->replace(u"%palette-"_s + name, palette.color(role).name(), Qt::CaseInsensitive);
+  css.replace(u"%palette-"_s + name + u"-lighter"_s, palette.color(role).lighter().name(), Qt::CaseInsensitive);
+  css.replace(u"%palette-"_s + name + u"-darker"_s, palette.color(role).darker().name(), Qt::CaseInsensitive);
+  css.replace(u"%palette-"_s + name, palette.color(role).name(), Qt::CaseInsensitive);
 
 }
 

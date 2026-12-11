@@ -250,7 +250,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   TagEditor *CreateTagEditor();
   LyricsEditor *CreateLyricsEditor();
   // Gets the selected songs in the current playlist which can be edited, returns false when there are none.
-  bool GetSelectedPlaylistSongs(SongList *songs, PlaylistItemPtrList *items) const;
+  bool GetSelectedPlaylistSongs(SongList &songs, PlaylistItemPtrList &items) const;
   // Updates the playlist items of the songs saved by the tag editor or the lyrics editor.
   void UpdateEditedPlaylistItems(SongEditor *song_editor, Playlist *playlist);
   void OpenSettingsDialog();

@@ -341,7 +341,7 @@ void PlaylistManager::SaveWithUI(const int id, const QString &playlist_name) {
 
   QFileInfo fileinfo;
   Q_FOREVER {
-    filename = GetSaveFileName(filename, filters, &last_save_filter);
+    filename = GetSaveFileName(filename, filters, last_save_filter);
     if (filename.isEmpty()) return;
     fileinfo.setFile(filename);
 
@@ -386,7 +386,7 @@ void PlaylistManager::SaveWithUI(const int id, const QString &playlist_name) {
 
 }
 
-QString PlaylistManager::GetSaveFileName(const QString &filename, const QString &filters, QString *selected_filter) const {
+QString PlaylistManager::GetSaveFileName(const QString &filename, const QString &filters, QString &selected_filter) const {
 
   QFileDialog dialog(nullptr, tr("Save playlist", "Title of the playlist save dialog."));
 #ifdef Q_OS_MACOS
@@ -397,7 +397,7 @@ QString PlaylistManager::GetSaveFileName(const QString &filename, const QString 
   dialog.setAcceptMode(QFileDialog::AcceptSave);
   dialog.setFileMode(QFileDialog::AnyFile);
   dialog.setNameFilters(filters.split(u";;"_s));
-  dialog.selectNameFilter(*selected_filter);
+  dialog.selectNameFilter(selected_filter);
   const QFileInfo fileinfo(filename);
   dialog.setDirectory(fileinfo.path());
   dialog.selectFile(fileinfo.fileName());
@@ -416,7 +416,7 @@ QString PlaylistManager::GetSaveFileName(const QString &filename, const QString 
 
   if (dialog.exec() != QDialog::Accepted) return QString();
 
-  *selected_filter = dialog.selectedNameFilter();
+  selected_filter = dialog.selectedNameFilter();
 
   return dialog.selectedFiles().value(0);
 

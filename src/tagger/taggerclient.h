@@ -68,11 +68,11 @@ class TaggerClient : public QObject {
   bool IsMediaFileBlocking(const QString &filename) const;
   [[nodiscard]] TaggerReplyPtr IsMediaFileAsync(const QString &filename);
 
-  TaggerResult ReadFileBlocking(const QString &filename, Song *song);
+  TaggerResult ReadFileBlocking(const QString &filename, Song &song);
   [[nodiscard]] TaggerReadFileReplyPtr ReadFileAsync(const QString &filename, const Song &song = Song());
 
 #ifdef HAVE_STREAMTAGREADER
-  TaggerResult ReadStreamBlocking(const QUrl &url, const QString &filename, const quint64 size, const quint64 mtime, const QString &token_type, const QString &access_token, Song *song);
+  TaggerResult ReadStreamBlocking(const QUrl &url, const QString &filename, const quint64 size, const quint64 mtime, const QString &token_type, const QString &access_token, Song &song);
   [[nodiscard]] TaggerReadStreamReplyPtr ReadStreamAsync(const QUrl &url, const QString &filename, const quint64 size, const quint64 mtime, const QString &token_type, const QString &access_token);
 #endif
 
@@ -81,7 +81,7 @@ class TaggerClient : public QObject {
   // Reads the tags from the file, changes them with update_song, and writes them, so only the changed tags are written, the other tags are kept as they are in the file.
   // update_song is called in the tagger thread, it returns false when the tags can't be changed, then the file is not written.
   // The file is read when the request is processed, after the requests enqueued before, and the request is processed when exiting like the other writes.
-  [[nodiscard]] TaggerReplyPtr UpdateFileAsync(const QString &filename, const std::function<bool(Song *song)> &update_song);
+  [[nodiscard]] TaggerReplyPtr UpdateFileAsync(const QString &filename, const std::function<bool(Song &song)> &update_song);
 
   TaggerResult LoadCoverDataBlocking(const QString &filename, QByteArray &data);
   TaggerResult LoadCoverImageBlocking(const QString &filename, QImage &image);

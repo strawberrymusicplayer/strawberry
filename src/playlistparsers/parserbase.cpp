@@ -39,7 +39,7 @@ using namespace Qt::Literals::StringLiterals;
 ParserBase::ParserBase(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
     : QObject(parent), tagger_client_(tagger_client), collection_backend_(collection_backend) {}
 
-void ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning, const int track, const QDir &dir, Song *song, const bool collection_lookup) const {
+void ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning, const int track, const QDir &dir, Song &song, const bool collection_lookup) const {
 
   if (filename_or_url.isEmpty()) {
     return;
@@ -50,21 +50,21 @@ void ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning
   static const QRegularExpression regex_url_schema(QStringLiteral("^[a-z]{2,}:"), QRegularExpression::CaseInsensitiveOption);
   if (filename_or_url.contains(regex_url_schema)) {
     QUrl url(filename_or_url);
-    song->set_source(Song::SourceFromURL(url));
-    if (song->source() == Song::Source::LocalFile) {
+    song.set_source(Song::SourceFromURL(url));
+    if (song.source() == Song::Source::LocalFile) {
       filename = url.toLocalFile();
     }
-    else if (song->is_stream()) {
+    else if (song.is_stream()) {
       url = QUrl::fromUserInput(filename_or_url);
       if (url.host() == "open.spotify.com"_L1 && url.path().startsWith("/track/"_L1)) {
-        song->set_source(Song::Source::Spotify);
+        song.set_source(Song::Source::Spotify);
         url.setScheme("spotify"_L1);
         url.setHost(QString());
         url.setPath(url.path().remove(0, 1).replace(u'/', u':'));
       }
-      song->set_url(url);
-      song->set_filetype(Song::FileType::Stream);
-      song->set_valid(true);
+      song.set_url(url);
+      song.set_filetype(Song::FileType::Stream);
+      song.set_valid(true);
       return;
     }
     else {
@@ -107,7 +107,7 @@ void ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning
     }
     // If it was found in the collection then use it, otherwise load metadata from disk.
     if (collection_song.is_valid()) {
-      *song = collection_song;
+      song = collection_song;
       return;
     }
   }
@@ -132,7 +132,7 @@ void ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning
 Song ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning, const int track, const QDir &dir, const bool collection_lookup) const {
 
   Song song(Song::Source::LocalFile);
-  LoadSong(filename_or_url, beginning, track, dir, &song, collection_lookup);
+  LoadSong(filename_or_url, beginning, track, dir, song, collection_lookup);
 
   return song;
 

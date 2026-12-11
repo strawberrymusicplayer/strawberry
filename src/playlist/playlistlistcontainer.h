@@ -106,7 +106,7 @@ class PlaylistListContainer : public QWidget {
   QStandardItem *ItemForFolder(const QString &name) const;
   void RecursivelySetIcons(QStandardItem *parent) const;
 
-  void RecursivelyFindPlaylists(const QModelIndex &parent, QSet<int> *ids) const;
+  void RecursivelyFindPlaylists(const QModelIndex &parent, QSet<int> &ids) const;
 
   void UpdateActiveIcon(int id, const QIcon &icon);
 

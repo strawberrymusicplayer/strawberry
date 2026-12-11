@@ -195,7 +195,7 @@ TEST_F(PlaylistBackendTest, RestoredCueItemKeepsZeroPlaycountAndRating) {
   ASSERT_TRUE(tagger_client_->SaveSongPlaycountBlocking(audio_path, 7).success());
   ASSERT_TRUE(tagger_client_->SaveSongRatingBlocking(audio_path, 0.6F).success());
   Song file_song;
-  ASSERT_TRUE(tagger_client_->ReadFileBlocking(audio_path, &file_song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(audio_path, file_song).success());
   ASSERT_EQ(7, file_song.playcount());
   ASSERT_FLOAT_EQ(0.6F, file_song.rating());
 

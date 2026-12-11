@@ -301,7 +301,7 @@ Song PlaylistBackend::ReloadPlaylistItem(PlaylistItemPtr item) const {
   if (!original_song.url().isLocalFile()) return Song();
 
   Song result = original_song;
-  const TaggerResult tag_result = tagger_client_->ReadFileBlocking(result.url().toLocalFile(), &result);
+  const TaggerResult tag_result = tagger_client_->ReadFileBlocking(result.url().toLocalFile(), result);
   if (!tag_result.success()) {
     qLog(Error) << "Could not reload file" << result.url() << tag_result.error_string();
     return Song();

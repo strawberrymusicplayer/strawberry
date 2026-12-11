@@ -113,7 +113,7 @@ class TagEditor : public SongEditor {
   void UpdateCover(const UpdateCoverAction cover_action, const AlbumCoverImageResult &cover_result = AlbumCoverImageResult());
   void UpdateCover(const QList<int> &rows, const UpdateCoverAction cover_action, const AlbumCoverImageResult &cover_result = AlbumCoverImageResult());
   // Restores the cover of the song when saving the new cover failed, or a cover file to delete changed, the cover is not changed.
-  static void RestoreOriginalCover(Data *tag_data);
+  static void RestoreOriginalCover(Data &tag_data);
   static bool IsSameCoverResult(const AlbumCoverImageResult &cover_result1, const AlbumCoverImageResult &cover_result2);
 
   void UpdateSummaryTab(const Song &song);

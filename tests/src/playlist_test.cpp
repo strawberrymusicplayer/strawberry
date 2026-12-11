@@ -3002,7 +3002,7 @@ TEST_F(PlaylistTest, QueueRemove) {
 Song WriteAndReadFile(const SharedPtr<TaggerClient> &tagger_client, const QString &filename, const Song &song) {
   if (!tagger_client->WriteFileBlocking(filename, song).success()) return Song();
   Song file_song;
-  if (!tagger_client->ReadFileBlocking(filename, &file_song).success()) return Song();
+  if (!tagger_client->ReadFileBlocking(filename, file_song).success()) return Song();
   return file_song;
 }
 
@@ -3030,7 +3030,7 @@ TEST_F(PlaylistTest, EditWritesOnlyEditedValue) {
   ASSERT_TRUE(WaitFor([&item]() { return item->OriginalMetadata().album() == u"Changed album"_s; }));
 
   Song file_song;
-  ASSERT_TRUE(tagger_client_->ReadFileBlocking(resource.fileName(), &file_song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(resource.fileName(), file_song).success());
   EXPECT_EQ(u"Edited artist"_s, file_song.artist());
   EXPECT_EQ(u"Changed album"_s, file_song.album());
   EXPECT_EQ(u"Edited artist"_s, item->OriginalMetadata().artist());
@@ -3041,7 +3041,7 @@ TEST_F(PlaylistTest, EditWritesOnlyEditedValue) {
   ASSERT_EQ(u"Changed artist"_s, WriteAndReadFile(tagger_client_, resource.fileName(), changed_again_song).artist());
   ASSERT_TRUE(playlist_.setData(playlist_.index(0, static_cast<int>(Playlist::Column::Title)), u"Edited title"_s, Qt::EditRole));
   ASSERT_TRUE(WaitFor([&item]() { return item->OriginalMetadata().artist() == u"Changed artist"_s; }));
-  ASSERT_TRUE(tagger_client_->ReadFileBlocking(resource.fileName(), &file_song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(resource.fileName(), file_song).success());
   EXPECT_EQ(u"Changed artist"_s, file_song.artist());
   EXPECT_EQ(u"Edited title"_s, file_song.title());
 
@@ -3071,7 +3071,7 @@ TEST_F(PlaylistTest, SaveColumnValueWritesOnlyValue) {
   ASSERT_TRUE(WaitFor([&item]() { return item->OriginalMetadata().title() == u"Changed title"_s; }));
 
   Song file_song;
-  ASSERT_TRUE(tagger_client_->ReadFileBlocking(resource.fileName(), &file_song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(resource.fileName(), file_song).success());
   EXPECT_EQ(7, file_song.track());
   EXPECT_EQ(u"Changed title"_s, file_song.title());
   // Setting all selected songs to the edited value is done when an edit is finished, so it's not finished for these.
@@ -3098,12 +3098,12 @@ TEST_F(PlaylistTest, EditsRightAfterEachOtherAreBothWritten) {
   // The edits are written, and the song is read from the file again.
   ASSERT_TRUE(WaitFor([this, &resource]() {
     Song file_song;
-    return tagger_client_->ReadFileBlocking(resource.fileName(), &file_song).success() && file_song.title() == u"Edited title"_s;
+    return tagger_client_->ReadFileBlocking(resource.fileName(), file_song).success() && file_song.title() == u"Edited title"_s;
   }));
   QTest::qWait(200);
 
   Song file_song;
-  ASSERT_TRUE(tagger_client_->ReadFileBlocking(resource.fileName(), &file_song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(resource.fileName(), file_song).success());
   EXPECT_EQ(u"Edited artist"_s, file_song.artist());
   EXPECT_EQ(u"Edited title"_s, file_song.title());
   EXPECT_EQ(u"Edited artist"_s, item->OriginalMetadata().artist());
@@ -3133,11 +3133,11 @@ TEST_F(PlaylistTest, EditKeepsTagRemovedFromFile) {
   ASSERT_TRUE(playlist_.setData(playlist_.index(0, static_cast<int>(Playlist::Column::Artist)), u"Edited artist"_s, Qt::EditRole));
   ASSERT_TRUE(WaitFor([this, &resource]() {
     Song file_song;
-    return tagger_client_->ReadFileBlocking(resource.fileName(), &file_song).success() && file_song.artist() == u"Edited artist"_s;
+    return tagger_client_->ReadFileBlocking(resource.fileName(), file_song).success() && file_song.artist() == u"Edited artist"_s;
   }));
 
   Song file_song;
-  ASSERT_TRUE(tagger_client_->ReadFileBlocking(resource.fileName(), &file_song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(resource.fileName(), file_song).success());
   EXPECT_EQ(u"Edited artist"_s, file_song.artist());
   EXPECT_TRUE(file_song.composer().isEmpty());
 
@@ -3161,7 +3161,7 @@ TEST_F(PlaylistTest, EditWrittenWhenExiting) {
 
   EXPECT_TRUE(WaitFor([this, &resource]() {
     Song file_song;
-    return tagger_client_->ReadFileBlocking(resource.fileName(), &file_song).success() && file_song.artist() == u"Edited artist"_s;
+    return tagger_client_->ReadFileBlocking(resource.fileName(), file_song).success() && file_song.artist() == u"Edited artist"_s;
   }));
 
 }

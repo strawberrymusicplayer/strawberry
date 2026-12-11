@@ -41,9 +41,9 @@ class TaggerBase {
 
   virtual TaggerResult IsMediaFile(const QString &filename) const = 0;
 
-  virtual TaggerResult ReadFile(const QString &filename, Song *song) const = 0;
+  virtual TaggerResult ReadFile(const QString &filename, Song &song) const = 0;
 #ifdef HAVE_STREAMTAGREADER
-  virtual TaggerResult ReadStream(const QUrl &url, const QString &filename, const quint64 size, const quint64 mtime, const QString &token_type, const QString &access_token, Song *song) const = 0;
+  virtual TaggerResult ReadStream(const QUrl &url, const QString &filename, const quint64 size, const quint64 mtime, const QString &token_type, const QString &access_token, Song &song) const = 0;
 #endif
 
   virtual TaggerResult WriteFile(const QString &filename, const Song &song, const SaveTagsOptions save_tags_options, const SaveTagCoverData &save_tag_cover_data, const TagID3v2Version id3v2_version) const = 0;

@@ -128,9 +128,9 @@ class MusicStorage {
   virtual TranscodeMode GetTranscodeMode() const { return TranscodeMode::Transcode_Never; }
   virtual Song::FileType GetTranscodeFormat() const { return Song::FileType::Unknown; }
   virtual AlbumCoverOptions GetAlbumCoverOptions() const { return AlbumCoverOptions(); }
-  virtual bool GetSupportedFiletypes(QList<Song::FileType> *ret) { Q_UNUSED(ret); return true; }
+  virtual bool GetSupportedFiletypes(QList<Song::FileType> &filetypes) { Q_UNUSED(filetypes); return true; }
 
-  virtual bool StartCopy(QList<Song::FileType> *supported_types) { Q_UNUSED(supported_types); return true; }
+  virtual bool StartCopy(QList<Song::FileType> &supported_filetypes) { Q_UNUSED(supported_filetypes); return true; }
   virtual bool CopyToStorage(const CopyJob &job, QString &error_text) = 0;
   virtual bool FinishCopy(bool success, QString &error_text) { Q_UNUSED(error_text); return success; }
 

@@ -181,7 +181,7 @@ void Organize::ProcessSomeFiles() {
   if (finished_) return;
 
   if (!started_) {
-    if (!destination_->StartCopy(&supported_filetypes_)) {
+    if (!destination_->StartCopy(supported_filetypes_)) {
       // Failed to start - mark everything as failed :(
       for (const Task &task : std::as_const(tasks_pending_)) {
         files_with_errors_ << task.song_info_.song_.url().toLocalFile();

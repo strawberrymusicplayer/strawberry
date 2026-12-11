@@ -137,7 +137,7 @@ QMimeData *RadioModel::mimeData(const QModelIndexList &indexes) const {
   RadioMimeData *data = new RadioMimeData;
   QList<QUrl> urls;
   for (const QModelIndex &idx : indexes) {
-    GetChildSongs(IndexToItem(idx), &urls, &data->songs);
+    GetChildSongs(IndexToItem(idx), urls, data->songs);
   }
 
   data->setUrls(urls);
@@ -250,7 +250,7 @@ bool RadioModel::CompareItems(const RadioItem *a, const RadioItem *b) const {
 
 }
 
-void RadioModel::GetChildSongs(RadioItem *item, QList<QUrl> *urls, SongList *songs) const {
+void RadioModel::GetChildSongs(RadioItem *item, QList<QUrl> &urls, SongList &songs) const {
 
   switch (item->type) {
     case RadioItem::Type::Service:{
@@ -262,9 +262,9 @@ void RadioModel::GetChildSongs(RadioItem *item, QList<QUrl> *urls, SongList *son
       break;
     }
     case RadioItem::Type::Channel:
-      if (!urls->contains(item->channel.url)) {
-        urls->append(item->channel.url);
-        songs->append(item->channel.ToSong());
+      if (!urls.contains(item->channel.url)) {
+        urls.append(item->channel.url);
+        songs.append(item->channel.ToSong());
       }
       break;
     default:
@@ -278,7 +278,7 @@ SongList RadioModel::GetChildSongs(const QModelIndexList &indexes) const {
   QList<QUrl> urls;
   SongList songs;
   for (const QModelIndex &idx : indexes) {
-    GetChildSongs(IndexToItem(idx), &urls, &songs);
+    GetChildSongs(IndexToItem(idx), urls, songs);
   }
   return songs;
 

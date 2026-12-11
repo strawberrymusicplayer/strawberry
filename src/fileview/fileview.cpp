@@ -277,7 +277,7 @@ FileView::UndoCommand::UndoCommand(FileView *view, const QString &new_path) : vi
 
   old_state_.path = view->model_->rootPath();
   old_state_.scroll_pos = view_->ui_->list->verticalScrollBar()->value();
-  SaveSelection(&old_state_);
+  SaveSelection(old_state_);
 
   new_state_.path = new_path;
 
@@ -296,7 +296,7 @@ void FileView::UndoCommand::redo() {
 void FileView::UndoCommand::undo() {
 
   new_state_.scroll_pos = view_->ui_->list->verticalScrollBar()->value();
-  SaveSelection(&new_state_);
+  SaveSelection(new_state_);
 
   view_->ChangeFilePathWithoutUndo(old_state_.path);
   RestoreSelection(old_state_);
@@ -304,10 +304,10 @@ void FileView::UndoCommand::undo() {
 
 }
 
-void FileView::UndoCommand::SaveSelection(State *state) const {
+void FileView::UndoCommand::SaveSelection(State &state) const {
 
   const QModelIndex idx = view_->ui_->list->currentIndex();
-  state->selected_path = idx.isValid() ? view_->model_->filePath(idx) : QString();
+  state.selected_path = idx.isValid() ? view_->model_->filePath(idx) : QString();
 
 }
 

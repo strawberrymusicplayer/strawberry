@@ -81,7 +81,7 @@ class DeviceView : public AutoExpandingTreeView {
   using StorageSongsList = QList<StorageSongs>;
 
   // Adds the songs to the songs of the storage in the list, there's one entry for each storage.
-  static void AddStorageSongs(StorageSongsList *storage_songs_list, const SharedPtr<MusicStorage> &storage, const SongList &songs);
+  static void AddStorageSongs(StorageSongsList &storage_songs_list, const SharedPtr<MusicStorage> &storage, const SongList &songs);
 
   void Init(const SharedPtr<TaskManager> task_manager,
             const SharedPtr<TaggerClient> tagger_client,

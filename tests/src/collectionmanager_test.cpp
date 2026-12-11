@@ -158,7 +158,7 @@ TEST_F(CollectionManagerTest, ExitSavesDeferredPlaycountAndRating) {
   ASSERT_TRUE(Exit());
 
   Song saved_song;
-  ASSERT_TRUE(TaggerTagLib().ReadFile(r.fileName(), &saved_song).success());
+  ASSERT_TRUE(TaggerTagLib().ReadFile(r.fileName(), saved_song).success());
   EXPECT_EQ(7U, saved_song.playcount());
   EXPECT_FLOAT_EQ(0.8F, saved_song.rating());
 
@@ -194,7 +194,7 @@ TEST_F(CollectionManagerTest, ExitSavesDeferredLyrics) {
   ASSERT_TRUE(Exit());
 
   Song saved_song;
-  ASSERT_TRUE(TaggerTagLib().ReadFile(filename, &saved_song).success());
+  ASSERT_TRUE(TaggerTagLib().ReadFile(filename, saved_song).success());
   EXPECT_EQ(u"Deferred lyrics"_s, saved_song.lyrics());
 
 }
@@ -226,7 +226,7 @@ TEST_F(CollectionManagerTest, PlaycountAndRatingOfCueTrackAreNotSavedToFile) {
   ASSERT_TRUE(Exit());
 
   Song saved_song;
-  ASSERT_TRUE(TaggerTagLib().ReadFile(r.fileName(), &saved_song).success());
+  ASSERT_TRUE(TaggerTagLib().ReadFile(r.fileName(), saved_song).success());
   EXPECT_EQ(0U, saved_song.playcount());
   EXPECT_FLOAT_EQ(-1.0F, saved_song.rating());
 
@@ -245,7 +245,7 @@ TEST_F(CollectionManagerTest, DeferredPlaycountAndRatingOfCueTrackAreNotSavedToF
   ASSERT_TRUE(Exit());
 
   Song saved_song;
-  ASSERT_TRUE(TaggerTagLib().ReadFile(r.fileName(), &saved_song).success());
+  ASSERT_TRUE(TaggerTagLib().ReadFile(r.fileName(), saved_song).success());
   EXPECT_EQ(0U, saved_song.playcount());
   EXPECT_FLOAT_EQ(-1.0F, saved_song.rating());
 
@@ -290,13 +290,13 @@ TEST_F(CollectionManagerTest, SyncDoesNotSaveCueTracksToFile) {
   QThreadPool::globalInstance()->waitForDone();
 
   Song saved_cue_song;
-  ASSERT_TRUE(TaggerTagLib().ReadFile(cue_filename, &saved_cue_song).success());
+  ASSERT_TRUE(TaggerTagLib().ReadFile(cue_filename, saved_cue_song).success());
   EXPECT_EQ(0U, saved_cue_song.playcount());
   EXPECT_FLOAT_EQ(-1.0F, saved_cue_song.rating());
 
   // The other songs are still saved.
   Song saved_song;
-  ASSERT_TRUE(TaggerTagLib().ReadFile(filename, &saved_song).success());
+  ASSERT_TRUE(TaggerTagLib().ReadFile(filename, saved_song).success());
   EXPECT_EQ(5U, saved_song.playcount());
   EXPECT_FLOAT_EQ(0.6F, saved_song.rating());
 
@@ -312,7 +312,7 @@ TEST_F(CollectionManagerTest, LyricsOfCueTrackAreNotSavedToFile) {
   ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
   ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner));
   Song original_song;
-  ASSERT_TRUE(TaggerTagLib().ReadFile(filename, &original_song).success());
+  ASSERT_TRUE(TaggerTagLib().ReadFile(filename, original_song).success());
 
   Song song = CueTrack(filename, 2);
   song.set_directory_id(1);
@@ -331,7 +331,7 @@ TEST_F(CollectionManagerTest, LyricsOfCueTrackAreNotSavedToFile) {
   ASSERT_TRUE(Exit());
 
   Song saved_song;
-  ASSERT_TRUE(TaggerTagLib().ReadFile(filename, &saved_song).success());
+  ASSERT_TRUE(TaggerTagLib().ReadFile(filename, saved_song).success());
   EXPECT_EQ(original_song.lyrics(), saved_song.lyrics());
   // The lyrics are still saved to the database.
   EXPECT_EQ(u"Lyrics"_s, backend->GetSongById(song.id()).lyrics());

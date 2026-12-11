@@ -42,7 +42,7 @@ class TaggerWriteFileRequest : public TaggerRequest {
   SaveTagsOptions save_tags_options;
   Song song;
   // When set, the song is read from the file and updated with this instead of writing the song above, see TaggerClient::UpdateFileAsync().
-  std::function<bool(Song *song)> update_song;
+  std::function<bool(Song &song)> update_song;
   SaveTagCoverData save_tag_cover_data;
   TagID3v2Version tag_id3v2_version;
 };

@@ -47,7 +47,7 @@ class MtpConnection : public QObject, public enable_shared_from_this<MtpConnecti
   bool is_valid() const { return device_; }
   QString error_text() const { return error_text_; }
   LIBMTP_mtpdevice_t *device() const { return device_; }
-  bool GetSupportedFiletypes(QList<Song::FileType> *ret);
+  bool GetSupportedFiletypes(QList<Song::FileType> &filetypes);
 
   static QString ErrorString(const LIBMTP_error_number_t error_number);
 

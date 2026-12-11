@@ -175,7 +175,7 @@ class PlaylistManager : public PlaylistManagerInterface {
   // Deletes the kept closed playlist without saving it, when it's removed.
   void DeleteClosedPlaylist(const int id);
   // Shows the file dialog for saving a playlist, and returns the file name, or an empty string if it was cancelled.
-  QString GetSaveFileName(const QString &filename, const QString &filters, QString *selected_filter) const;
+  QString GetSaveFileName(const QString &filename, const QString &filters, QString &selected_filter) const;
   void PendingPlaylistSaved(Playlist *playlist);
 
  private:

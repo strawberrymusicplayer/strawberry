@@ -83,14 +83,14 @@ void MoodbarBuilder::AddFrame(const double *magnitudes, const int size) {
 
 }
 
-void MoodbarBuilder::Normalize(QList<Rgb> *vals, double Rgb::*member) {
+void MoodbarBuilder::Normalize(QList<Rgb> &vals, double Rgb::*member) {
 
-  const QList<Rgb> rgb_vals = *vals;
+  const QList<Rgb> rgb_vals = vals;
 
-  double mini = vals->at(0).*member;
-  double maxi = vals->at(0).*member;
-  for (int i = 1; i < vals->count(); i++) {
-    const double value = vals->at(i).*member;
+  double mini = vals.at(0).*member;
+  double maxi = vals.at(0).*member;
+  for (int i = 1; i < vals.count(); i++) {
+    const double value = vals.at(i).*member;
     if (value > maxi) {
       maxi = value;
     }
@@ -103,7 +103,7 @@ void MoodbarBuilder::Normalize(QList<Rgb> *vals, double Rgb::*member) {
   for (const Rgb &rgb : rgb_vals) {
     const double value = rgb.*member;
     if (value != mini && value != maxi) {
-      avg += value / static_cast<double>(vals->count());
+      avg += value / static_cast<double>(vals.count());
     }
   }
 
@@ -155,7 +155,7 @@ void MoodbarBuilder::Normalize(QList<Rgb> *vals, double Rgb::*member) {
     delta = 1;
   }
 
-  for (auto it = vals->begin(); it != vals->end(); ++it) {
+  for (auto it = vals.begin(); it != vals.end(); ++it) {
     double *value = &((*it).*member);
     *value = std::isfinite(*value) ? std::clamp((*value - mini) / delta, 0.0, 1.0) : 0;
   }
@@ -171,9 +171,9 @@ QByteArray MoodbarBuilder::Finish(const int width) {
   ret.resize(width * 3);
   char *data = ret.data();
 
-  Normalize(&frames_, &Rgb::r);
-  Normalize(&frames_, &Rgb::g);
-  Normalize(&frames_, &Rgb::b);
+  Normalize(frames_, &Rgb::r);
+  Normalize(frames_, &Rgb::g);
+  Normalize(frames_, &Rgb::b);
 
   for (int i = 0; i < width; ++i) {
     Rgb rgb;

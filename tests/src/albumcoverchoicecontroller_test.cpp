@@ -243,7 +243,7 @@ TEST_F(AlbumCoverChoiceControllerTest, AutomaticSearchForSameAlbumEmbedsCoverInE
     ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
     ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
     Song song(Song::Source::LocalFile);
-    ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, &song).success());
+    ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
     ASSERT_TRUE(song.save_embedded_cover_supported());
     song.set_artist(u"Artist"_s);
     song.set_album(u"Album"_s);
@@ -330,7 +330,7 @@ TEST_F(AlbumCoverChoiceControllerTest, EmbeddingImageOnlyResultReplacesCover) {
   ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
 
   Song song(Song::Source::LocalFile);
-  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, &song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
   ASSERT_TRUE(song.save_embedded_cover_supported());
 
   AlbumCoverChoiceController controller;
@@ -371,7 +371,7 @@ TEST_F(AlbumCoverChoiceControllerTest, EmbeddingCoverSavesToCompilationSongs) {
     ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
     ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
     Song song(Song::Source::LocalFile);
-    ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, &song).success());
+    ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
     ASSERT_TRUE(song.save_embedded_cover_supported());
     song.set_source(Song::Source::Collection);
     song.set_directory_id(1);
@@ -407,7 +407,7 @@ TEST_F(AlbumCoverChoiceControllerTest, EmbeddingCoverSavesToCompilationSongs) {
   // The files are read to check that they have no embedded cover, a failed read or a different cover doesn't pass.
   for (const Song &song : std::as_const(songs)) {
     Song read_song(Song::Source::LocalFile);
-    ASSERT_TRUE(tagger_client_->ReadFileBlocking(song.url().toLocalFile(), &read_song).success()) << song.url().toLocalFile().toStdString();
+    ASSERT_TRUE(tagger_client_->ReadFileBlocking(song.url().toLocalFile(), read_song).success()) << song.url().toLocalFile().toStdString();
     EXPECT_FALSE(read_song.art_embedded()) << song.url().toLocalFile().toStdString();
   }
 
@@ -425,7 +425,7 @@ TEST_F(AlbumCoverChoiceControllerTest, EmbeddingCoverFromFileSetsArtEmbedded) {
   ASSERT_TRUE(CreateImage(Qt::green).save(cover_filename, "JPG"));
 
   Song song(Song::Source::LocalFile);
-  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, &song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
   ASSERT_TRUE(song.save_embedded_cover_supported());
   collection_backend_->AddDirectory(temp_dir.path());
   song.set_source(Song::Source::Collection);
@@ -456,7 +456,7 @@ TEST_F(AlbumCoverChoiceControllerTest, EmbeddingCoverOnlyUpdatesSongsInTheFile) 
   ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
 
   Song song(Song::Source::LocalFile);
-  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, &song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
   ASSERT_TRUE(song.save_embedded_cover_supported());
   collection_backend_->AddDirectory(temp_dir.path());
   song.set_source(Song::Source::Collection);
@@ -512,7 +512,7 @@ TEST_F(AlbumCoverChoiceControllerTest, OverlappingSavesKeepResultOfLastSave) {
   ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
 
   Song song(Song::Source::LocalFile);
-  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, &song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
   ASSERT_TRUE(song.save_embedded_cover_supported());
   collection_backend_->AddDirectory(temp_dir.path());
   song.set_source(Song::Source::Collection);
@@ -558,7 +558,7 @@ TEST_F(AlbumCoverChoiceControllerTest, OverlappingSavesKeepLastSuccessfulResult)
   ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
 
   Song song(Song::Source::LocalFile);
-  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, &song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
   ASSERT_TRUE(song.save_embedded_cover_supported());
   collection_backend_->AddDirectory(temp_dir.path());
   song.set_source(Song::Source::Collection);
@@ -597,7 +597,7 @@ TEST_F(AlbumCoverChoiceControllerTest, DeletingEmbeddedCoverKeepsCurrentCoverUns
   ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
 
   Song song(Song::Source::LocalFile);
-  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, &song).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
   ASSERT_TRUE(song.save_embedded_cover_supported());
   song.set_artist(u"Artist"_s);
   song.set_album(u"Album"_s);
@@ -617,7 +617,7 @@ TEST_F(AlbumCoverChoiceControllerTest, DeletingEmbeddedCoverKeepsCurrentCoverUns
 
   // Delete and unset the cover, the embedded cover is removed after the cover is unset.
   QSignalSpy spy_embedded_cover_saved(&controller, &AlbumCoverChoiceController::EmbeddedCoverSaved);
-  ASSERT_TRUE(controller.DeleteCover(&song, true));
+  ASSERT_TRUE(controller.DeleteCover(song, true));
   EXPECT_TRUE(song.art_unset());
   EXPECT_TRUE(current_albumcover_loader->last_song().art_unset());
   ASSERT_TRUE(WaitFor([&spy_embedded_cover_saved]() { return spy_embedded_cover_saved.count() == 1; }));
@@ -657,7 +657,7 @@ TEST_F(AlbumCoverChoiceControllerTest, DeletingAlbumCoverUnsetsCurrentAlbumSong)
     ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
     ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
     Song song(Song::Source::LocalFile);
-    ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, &song).success());
+    ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
     ASSERT_TRUE(song.save_embedded_cover_supported());
     controller.SaveCoverEmbeddedToSong(song, QString(), blue_image_data, u"image/jpeg"_s);
     song.set_source(Song::Source::Collection);
@@ -678,7 +678,7 @@ TEST_F(AlbumCoverChoiceControllerTest, DeletingAlbumCoverUnsetsCurrentAlbumSong)
   ASSERT_TRUE(current_song.art_embedded());
   current_albumcover_loader->LoadAlbumCover(current_song);
   Song album_song = collection_songs.value(0);
-  ASSERT_TRUE(controller.DeleteCover(&album_song, true));
+  ASSERT_TRUE(controller.DeleteCover(album_song, true));
 
   EXPECT_TRUE(current_albumcover_loader->last_song() == current_song);
   EXPECT_TRUE(current_albumcover_loader->last_song().art_unset());
@@ -863,7 +863,7 @@ TEST_F(AlbumCoverChoiceControllerTest, DeleteCoverOnlyDeletesConfirmedFilesOutsi
     song.set_art_automatic(QUrl::fromLocalFile(album_cover));
     song.set_art_manual(QUrl::fromLocalFile(cache_cover));
     // Without confirming, nothing of the cover is deleted, also not the cover file in the cache.
-    EXPECT_EQ(confirmed, controller.DeleteCover(&song, false, confirmed ? ConfirmedCoverFiles(QStringList() << album_cover) : ConfirmedCoverFiles()));
+    EXPECT_EQ(confirmed, controller.DeleteCover(song, false, confirmed ? ConfirmedCoverFiles(QStringList() << album_cover) : ConfirmedCoverFiles()));
     EXPECT_EQ(!confirmed, QFile::exists(album_cover));
     EXPECT_EQ(!confirmed, QFile::exists(cache_cover));
     EXPECT_EQ(!confirmed, song.art_automatic().isValid());
@@ -931,7 +931,7 @@ TEST_F(AlbumCoverChoiceControllerTest, DeleteCoverKeepsFileChangedWhileAsking) {
     }
     ASSERT_TRUE(confirmed_files.has_value());
     // The cover is kept when the file changed.
-    EXPECT_EQ(!change.cover_changed, controller.DeleteCover(&song, false, *confirmed_files));
+    EXPECT_EQ(!change.cover_changed, controller.DeleteCover(song, false, *confirmed_files));
     EXPECT_EQ(change.cover_changed, QFile::exists(album_cover));
     EXPECT_EQ(change.cover_changed, song.art_automatic().isValid());
   }
@@ -969,7 +969,7 @@ TEST_F(AlbumCoverChoiceControllerTest, DeleteCoverKeepsFileWhichCantBeRead) {
     ASSERT_EQ(1, answer.shown());
   }
   ASSERT_TRUE(confirmed_files.has_value());
-  EXPECT_FALSE(controller.DeleteCover(&song, false, *confirmed_files));
+  EXPECT_FALSE(controller.DeleteCover(song, false, *confirmed_files));
   EXPECT_TRUE(QFile::exists(album_cover));
 
   database_->Close();

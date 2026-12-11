@@ -348,13 +348,13 @@ ParserBase::LoadResult CueParser::Load(QIODevice *device, const QString &playlis
     // The last TRACK for every FILE gets it's 'end' marker from the media file's length
     if (i + 1 < entries.size() && entries.at(i).file == entries.at(i + 1).file) {
       // Incorrect indices?
-      if (!UpdateSong(entry, entries.at(i + 1).index, &song)) {
+      if (!UpdateSong(entry, entries.at(i + 1).index, song)) {
         continue;
       }
     }
     else {
       // Incorrect index?
-      if (!UpdateLastSong(entry, &song)) {
+      if (!UpdateLastSong(entry, song)) {
         continue;
       }
     }
@@ -415,7 +415,7 @@ QStringList CueParser::SplitCueLine(const QString &line) {
 }
 
 // Updates the song with data from the .cue entry. This one mustn't be used for the last song in the .cue file.
-bool CueParser::UpdateSong(const CueEntry &entry, const QString &next_index, Song *song) {
+bool CueParser::UpdateSong(const CueEntry &entry, const QString &next_index, Song &song) {
 
   qint64 beginning = IndexToMarker(entry.index);
   qint64 end = IndexToMarker(next_index);
@@ -426,22 +426,22 @@ bool CueParser::UpdateSong(const CueEntry &entry, const QString &next_index, Son
   }
 
   // Believe the CUE: Init() forces validity
-  song->Init(entry.title, entry.PrettyArtist(), entry.album, beginning, end);
-  song->set_albumartist(entry.album_artist);
-  song->set_composer(entry.PrettyComposer());
-  song->set_genre(entry.genre);
+  song.Init(entry.title, entry.PrettyArtist(), entry.album, beginning, end);
+  song.set_albumartist(entry.album_artist);
+  song.set_composer(entry.PrettyComposer());
+  song.set_genre(entry.genre);
 
   int year = entry.date.toInt();
-  if (year > 0) song->set_year(year);
+  if (year > 0) song.set_year(year);
   int disc = entry.disc.toInt();
-  if (disc > 0) song->set_disc(disc);
+  if (disc > 0) song.set_disc(disc);
 
   return true;
 
 }
 
 // Updates the song with data from the .cue entry. This one must be used only for the last song in the .cue file.
-bool CueParser::UpdateLastSong(const CueEntry &entry, Song *song) {
+bool CueParser::UpdateLastSong(const CueEntry &entry, Song &song) {
 
   qint64 beginning = IndexToMarker(entry.index);
 
@@ -451,22 +451,22 @@ bool CueParser::UpdateLastSong(const CueEntry &entry, Song *song) {
   }
 
   // Believe the CUE and force validity (like UpdateSong() does)
-  song->set_valid(true);
+  song.set_valid(true);
 
-  song->set_title(entry.title);
-  song->set_artist(entry.PrettyArtist());
-  song->set_album(entry.album);
-  song->set_albumartist(entry.album_artist);
-  song->set_genre(entry.genre);
-  song->set_composer(entry.PrettyComposer());
+  song.set_title(entry.title);
+  song.set_artist(entry.PrettyArtist());
+  song.set_album(entry.album);
+  song.set_albumartist(entry.album_artist);
+  song.set_genre(entry.genre);
+  song.set_composer(entry.PrettyComposer());
 
   int year = entry.date.toInt();
-  if (year > 0) song->set_year(year);
+  if (year > 0) song.set_year(year);
   int disc = entry.disc.toInt();
-  if (disc > 0) song->set_disc(disc);
+  if (disc > 0) song.set_disc(disc);
 
   // We don't do anything with the end here because it's already set to the end of the media file (if it exists)
-  song->set_beginning_nanosec(beginning);
+  song.set_beginning_nanosec(beginning);
 
   return true;
 

@@ -186,13 +186,13 @@ QList<QAction*> AlbumCoverChoiceController::GetAllActions() {
 
 }
 
-AlbumCoverImageResult AlbumCoverChoiceController::LoadImageFromFile(Song *song) {
+AlbumCoverImageResult AlbumCoverChoiceController::LoadImageFromFile(Song &song) {
 
-  if (!song->url().isValid() || !song->url().isLocalFile()) {
+  if (!song.url().isValid() || !song.url().isLocalFile()) {
     return AlbumCoverImageResult();
   }
 
-  QString cover_file = QFileDialog::getOpenFileName(this, tr("Load cover from disk"), GetInitialPathForFileDialog(*song, QString()), tr(kLoadImageFileFilter) + u";;"_s + tr(kAllFilesFilterSpec));
+  QString cover_file = QFileDialog::getOpenFileName(this, tr("Load cover from disk"), GetInitialPathForFileDialog(song, QString()), tr(kLoadImageFileFilter) + u";;"_s + tr(kAllFilesFilterSpec));
   if (cover_file.isEmpty()) return AlbumCoverImageResult();
 
   QFile file(cover_file);
@@ -219,17 +219,17 @@ AlbumCoverImageResult AlbumCoverChoiceController::LoadImageFromFile(Song *song) 
 
 }
 
-QUrl AlbumCoverChoiceController::LoadCoverFromFile(Song *song) {
+QUrl AlbumCoverChoiceController::LoadCoverFromFile(Song &song) {
 
-  if (!song->url().isValid() || !song->url().isLocalFile() || song->effective_albumartist().isEmpty() || song->album().isEmpty()) return QUrl();
+  if (!song.url().isValid() || !song.url().isLocalFile() || song.effective_albumartist().isEmpty() || song.album().isEmpty()) return QUrl();
 
-  QString cover_file = QFileDialog::getOpenFileName(this, tr("Load cover from disk"), GetInitialPathForFileDialog(*song, QString()), tr(kLoadImageFileFilter) + u";;"_s + tr(kAllFilesFilterSpec));
+  QString cover_file = QFileDialog::getOpenFileName(this, tr("Load cover from disk"), GetInitialPathForFileDialog(song, QString()), tr(kLoadImageFileFilter) + u";;"_s + tr(kAllFilesFilterSpec));
   if (cover_file.isEmpty() || QImage(cover_file).isNull()) return QUrl();
 
   switch (get_save_album_cover_type()) {
     case CoverOptions::CoverType::Embedded:
-      if (song->save_embedded_cover_supported()) {
-        SaveCoverEmbeddedToCollectionSongs(*song, cover_file);
+      if (song.save_embedded_cover_supported()) {
+        SaveCoverEmbeddedToCollectionSongs(song, cover_file);
         return QUrl();
       }
       [[fallthrough]];
@@ -332,9 +332,9 @@ QString AlbumCoverChoiceController::GetInitialPathForFileDialog(const Song &song
 
 }
 
-void AlbumCoverChoiceController::LoadCoverFromURL(Song *song) {
+void AlbumCoverChoiceController::LoadCoverFromURL(Song &song) {
 
-  if (!song->url().isValid() || !song->url().isLocalFile() || song->effective_albumartist().isEmpty() || song->album().isEmpty()) return;
+  if (!song.url().isValid() || !song.url().isLocalFile() || song.effective_albumartist().isEmpty() || song.album().isEmpty()) return;
 
   const AlbumCoverImageResult result = LoadImageFromURL();
   if (!result.image.isNull()) {
@@ -351,9 +351,9 @@ AlbumCoverImageResult AlbumCoverChoiceController::LoadImageFromURL() {
 
 }
 
-void AlbumCoverChoiceController::SearchForCover(Song *song) {
+void AlbumCoverChoiceController::SearchForCover(Song &song) {
 
-  if (!song->url().isValid() || !song->url().isLocalFile() || song->effective_albumartist().isEmpty() || song->album().isEmpty()) return;
+  if (!song.url().isValid() || !song.url().isLocalFile() || song.effective_albumartist().isEmpty() || song.album().isEmpty()) return;
 
   // Get something sensible to stick in the search box
   AlbumCoverImageResult result = SearchForImage(song);
@@ -363,55 +363,55 @@ void AlbumCoverChoiceController::SearchForCover(Song *song) {
 
 }
 
-AlbumCoverImageResult AlbumCoverChoiceController::SearchForImage(Song *song) {
+AlbumCoverImageResult AlbumCoverChoiceController::SearchForImage(Song &song) {
 
-  if (!song->url().isValid() || !song->url().isLocalFile() || song->effective_albumartist().isEmpty() || song->album().isEmpty()) return AlbumCoverImageResult();
+  if (!song.url().isValid() || !song.url().isLocalFile() || song.effective_albumartist().isEmpty() || song.album().isEmpty()) return AlbumCoverImageResult();
 
-  QString album = song->effective_album();
+  QString album = song.effective_album();
   album = Song::AlbumRemoveDiscMisc(album);
 
   // Get something sensible to stick in the search box
-  return cover_searcher_->Exec(song->effective_albumartist(), album);
+  return cover_searcher_->Exec(song.effective_albumartist(), album);
 
 }
 
-void AlbumCoverChoiceController::UnsetCover(Song *song) {
+void AlbumCoverChoiceController::UnsetCover(Song &song) {
 
-  if (!song->url().isValid() || !song->url().isLocalFile() || song->effective_albumartist().isEmpty() || song->album().isEmpty()) return;
+  if (!song.url().isValid() || !song.url().isLocalFile() || song.effective_albumartist().isEmpty() || song.album().isEmpty()) return;
 
   UnsetAlbumCoverForSong(song);
 
 }
 
-void AlbumCoverChoiceController::ClearCover(Song *song) {
+void AlbumCoverChoiceController::ClearCover(Song &song) {
 
-  if (!song->url().isValid() || !song->url().isLocalFile() || song->effective_albumartist().isEmpty() || song->album().isEmpty()) return;
+  if (!song.url().isValid() || !song.url().isLocalFile() || song.effective_albumartist().isEmpty() || song.album().isEmpty()) return;
 
   ClearAlbumCoverForSong(song);
 
 }
 
-bool AlbumCoverChoiceController::DeleteCover(Song *song, const bool unset, const ConfirmedCoverFiles &confirmed_files) {
+bool AlbumCoverChoiceController::DeleteCover(Song &song, const bool unset, const ConfirmedCoverFiles &confirmed_files) {
 
-  if (!song->url().isValid() || !song->url().isLocalFile() || song->effective_albumartist().isEmpty() || song->album().isEmpty()) return false;
+  if (!song.url().isValid() || !song.url().isLocalFile() || song.effective_albumartist().isEmpty() || song.album().isEmpty()) return false;
 
-  if (!CanDeleteCovers(SongList() << *song, confirmed_files)) return false;
+  if (!CanDeleteCovers(SongList() << song, confirmed_files)) return false;
 
-  if (song->art_embedded() && song->save_embedded_cover_supported()) {
-    SaveCoverEmbeddedToCollectionSongs(*song, AlbumCoverImageResult());
+  if (song.art_embedded() && song.save_embedded_cover_supported()) {
+    SaveCoverEmbeddedToCollectionSongs(song, AlbumCoverImageResult());
   }
 
   bool success = true;
 
-  if (DeleteCoverFile(song->source(), song->art_automatic(), confirmed_files)) {
-    song->clear_art_automatic();
+  if (DeleteCoverFile(song.source(), song.art_automatic(), confirmed_files)) {
+    song.clear_art_automatic();
   }
   else {
     success = false;
   }
 
-  if (DeleteCoverFile(song->source(), song->art_manual(), confirmed_files)) {
-    song->clear_art_manual();
+  if (DeleteCoverFile(song.source(), song.art_manual(), confirmed_files)) {
+    song.clear_art_manual();
   }
   else {
     success = false;
@@ -689,10 +689,10 @@ void AlbumCoverChoiceController::AlbumCoverFetched(const quint64 id, const Album
       }
       const QString cover_filepath = CoverUtils::CoverFilePath(cover_options_, song.source(), song.effective_albumartist(), song.effective_album(), song.album_id(), QFileInfo(song.url().toLocalFile()).path(), result.cover_url, u"jpg"_s);
       if (!cover_urls.contains(cover_filepath)) {
-        cover_urls.insert(cover_filepath, SaveCoverToFileAutomatic(&song, result));
+        cover_urls.insert(cover_filepath, SaveCoverToFileAutomatic(song, result));
       }
       const QUrl cover_url = cover_urls.value(cover_filepath);
-      if (!cover_url.isEmpty()) SaveArtManualToSong(&song, cover_url);
+      if (!cover_url.isEmpty()) SaveArtManualToSong(song, cover_url);
     }
   }
 
@@ -700,20 +700,20 @@ void AlbumCoverChoiceController::AlbumCoverFetched(const quint64 id, const Album
 
 }
 
-void AlbumCoverChoiceController::SaveArtEmbeddedToSong(Song *song, const bool art_embedded, const QList<QUrl> &urls) {
+void AlbumCoverChoiceController::SaveArtEmbeddedToSong(Song &song, const bool art_embedded, const QList<QUrl> &urls) {
 
-  if (!song->is_valid()) return;
+  if (!song.is_valid()) return;
 
-  song->set_art_embedded(art_embedded);
+  song.set_art_embedded(art_embedded);
   // Removing the embedded cover when the cover is unset should not reset art_unset.
   if (art_embedded) {
-    song->set_art_unset(false);
+    song.set_art_unset(false);
   }
 
-  if (song->source() == Song::Source::Collection) {
+  if (song.source() == Song::Source::Collection) {
     // With the URLs of the files the cover was saved to, only the songs in those files are updated, instead of all the songs of the album.
     if (urls.isEmpty()) {
-      collection_backend_->UpdateEmbeddedAlbumArtAsync(song->effective_albumartist(), song->album(), art_embedded);
+      collection_backend_->UpdateEmbeddedAlbumArtAsync(song.effective_albumartist(), song.album(), art_embedded);
     }
     else {
       collection_backend_->UpdateEmbeddedAlbumArtByUrlsAsync(urls, art_embedded);
@@ -722,23 +722,23 @@ void AlbumCoverChoiceController::SaveArtEmbeddedToSong(Song *song, const bool ar
 
   // The embedded cover is only removed when deleting the cover, which already reloads the current cover with the cover cleared or unset.
   // The song here was copied before that, so reloading it would restore the deleted cover state.
-  if (art_embedded && *song == current_albumcover_loader_->last_song()) {
-    current_albumcover_loader_->LoadAlbumCover(*song);
+  if (art_embedded && song == current_albumcover_loader_->last_song()) {
+    current_albumcover_loader_->LoadAlbumCover(song);
   }
 
 }
 
-void AlbumCoverChoiceController::SaveArtManualToSong(Song *song, const QUrl &art_manual) {
+void AlbumCoverChoiceController::SaveArtManualToSong(Song &song, const QUrl &art_manual) {
 
-  if (!song->is_valid()) return;
+  if (!song.is_valid()) return;
 
-  song->set_art_manual(art_manual);
-  song->set_art_unset(false);
+  song.set_art_manual(art_manual);
+  song.set_art_unset(false);
 
   // Update the backends.
-  switch (song->source()) {
+  switch (song.source()) {
     case Song::Source::Collection:
-      collection_backend_->UpdateManualAlbumArtAsync(song->effective_albumartist(), song->album(), art_manual);
+      collection_backend_->UpdateManualAlbumArtAsync(song.effective_albumartist(), song.album(), art_manual);
       break;
     case Song::Source::LocalFile:
     case Song::Source::CDDA:
@@ -755,57 +755,57 @@ void AlbumCoverChoiceController::SaveArtManualToSong(Song *song, const QUrl &art
     case Song::Source::Spotify:
     case Song::Source::Qobuz:
     case Song::Source::Jellyfin:
-      StreamingServicePtr service = streaming_services_->ServiceBySource(song->source());
+      StreamingServicePtr service = streaming_services_->ServiceBySource(song.source());
       if (!service) break;
       if (service->artists_collection_backend()) {
-        service->artists_collection_backend()->UpdateManualAlbumArtAsync(song->effective_albumartist(), song->album(), art_manual);
+        service->artists_collection_backend()->UpdateManualAlbumArtAsync(song.effective_albumartist(), song.album(), art_manual);
       }
       if (service->albums_collection_backend()) {
-        service->albums_collection_backend()->UpdateManualAlbumArtAsync(song->effective_albumartist(), song->album(), art_manual);
+        service->albums_collection_backend()->UpdateManualAlbumArtAsync(song.effective_albumartist(), song.album(), art_manual);
       }
       if (service->songs_collection_backend()) {
-        service->songs_collection_backend()->UpdateManualAlbumArtAsync(song->effective_albumartist(), song->album(), art_manual);
+        service->songs_collection_backend()->UpdateManualAlbumArtAsync(song.effective_albumartist(), song.album(), art_manual);
       }
       break;
   }
 
-  if (*song == current_albumcover_loader_->last_song()) {
-    current_albumcover_loader_->LoadAlbumCover(*song);
+  if (song == current_albumcover_loader_->last_song()) {
+    current_albumcover_loader_->LoadAlbumCover(song);
   }
 
 }
 
-void AlbumCoverChoiceController::ClearAlbumCoverForSong(Song *song) {
+void AlbumCoverChoiceController::ClearAlbumCoverForSong(Song &song) {
 
-  if (!song->is_valid()) return;
+  if (!song.is_valid()) return;
 
-  song->set_art_unset(false);
-  song->set_art_embedded(false);
-  song->clear_art_automatic();
-  song->clear_art_manual();
+  song.set_art_unset(false);
+  song.set_art_embedded(false);
+  song.clear_art_automatic();
+  song.clear_art_manual();
 
-  if (song->source() == Song::Source::Collection) {
-    collection_backend_->ClearAlbumArtAsync(song->effective_albumartist(), song->album(), false);
+  if (song.source() == Song::Source::Collection) {
+    collection_backend_->ClearAlbumArtAsync(song.effective_albumartist(), song.album(), false);
   }
 
-  LoadCurrentAlbumCover(*song);
+  LoadCurrentAlbumCover(song);
 
 }
 
-void AlbumCoverChoiceController::UnsetAlbumCoverForSong(Song *song) {
+void AlbumCoverChoiceController::UnsetAlbumCoverForSong(Song &song) {
 
-  if (!song->is_valid()) return;
+  if (!song.is_valid()) return;
 
-  song->set_art_unset(true);
-  song->set_art_embedded(false);
-  song->clear_art_manual();
-  song->clear_art_automatic();
+  song.set_art_unset(true);
+  song.set_art_embedded(false);
+  song.clear_art_manual();
+  song.clear_art_automatic();
 
-  if (song->source() == Song::Source::Collection) {
-    collection_backend_->UnsetAlbumArtAsync(song->effective_albumartist(), song->album());
+  if (song.source() == Song::Source::Collection) {
+    collection_backend_->UnsetAlbumArtAsync(song.effective_albumartist(), song.album());
   }
 
-  LoadCurrentAlbumCover(*song);
+  LoadCurrentAlbumCover(song);
 
 }
 
@@ -830,13 +830,13 @@ void AlbumCoverChoiceController::LoadCurrentAlbumCover(const Song &song) {
 
 }
 
-QUrl AlbumCoverChoiceController::SaveCoverToFileAutomatic(const Song *song, const AlbumCoverImageResult &result, const bool force_overwrite) {
+QUrl AlbumCoverChoiceController::SaveCoverToFileAutomatic(const Song &song, const AlbumCoverImageResult &result, const bool force_overwrite) {
 
-  return SaveCoverToFileAutomatic(song->source(),
-                                  song->effective_albumartist(),
-                                  song->effective_album(),
-                                  song->album_id(),
-                                  QFileInfo(song->url().toLocalFile()).path(),
+  return SaveCoverToFileAutomatic(song.source(),
+                                  song.effective_albumartist(),
+                                  song.effective_album(),
+                                  song.album_id(),
+                                  QFileInfo(song.url().toLocalFile()).path(),
                                   result,
                                   force_overwrite);
 
@@ -969,7 +969,7 @@ bool AlbumCoverChoiceController::CanAcceptDrag(const QDragEnterEvent *e) {
 
 }
 
-void AlbumCoverChoiceController::SaveCover(Song *song, const QDropEvent *e) {
+void AlbumCoverChoiceController::SaveCover(Song &song, const QDropEvent *e) {
 
   const QList<QUrl> urls = e->mimeData()->urls();
   for (const QUrl &url : urls) {
@@ -978,8 +978,8 @@ void AlbumCoverChoiceController::SaveCover(Song *song, const QDropEvent *e) {
     const QString suffix = QFileInfo(filename).suffix().toLower();
 
     if (IsKnownImageExtension(suffix)) {
-      if (get_save_album_cover_type() == CoverOptions::CoverType::Embedded && song->save_embedded_cover_supported()) {
-        SaveCoverEmbeddedToCollectionSongs(*song, filename);
+      if (get_save_album_cover_type() == CoverOptions::CoverType::Embedded && song.save_embedded_cover_supported()) {
+        SaveCoverEmbeddedToCollectionSongs(song, filename);
       }
       else {
         SaveArtManualToSong(song, url);
@@ -997,13 +997,13 @@ void AlbumCoverChoiceController::SaveCover(Song *song, const QDropEvent *e) {
 
 }
 
-QUrl AlbumCoverChoiceController::SaveCoverAutomatic(Song *song, const AlbumCoverImageResult &result) {
+QUrl AlbumCoverChoiceController::SaveCoverAutomatic(Song &song, const AlbumCoverImageResult &result) {
 
   QUrl cover_url;
   switch (get_save_album_cover_type()) {
     case CoverOptions::CoverType::Embedded:{
-      if (song->save_embedded_cover_supported()) {
-        SaveCoverEmbeddedToCollectionSongs(*song, result);
+      if (song.save_embedded_cover_supported()) {
+        SaveCoverEmbeddedToCollectionSongs(song, result);
         break;
       }
       [[fallthrough]];
@@ -1042,7 +1042,7 @@ void AlbumCoverChoiceController::SaveEmbeddedCoverFinished(TaggerReplyPtr reply,
 
   // Only the songs in the file of this song are updated, the cover is saved to each file of the album separately, and an album without an album artist also matches the compilations with the same album name.
   if (last_art_embedded.has_value()) {
-    SaveArtEmbeddedToSong(&song, last_art_embedded.value(), QList<QUrl>() << song.url());
+    SaveArtEmbeddedToSong(song, last_art_embedded.value(), QList<QUrl>() << song.url());
   }
 
   Q_EMIT EmbeddedCoverSaved(song, reply->success());

@@ -64,7 +64,7 @@ void LyricsEditor::Save() {
   for (int i = 0; i < data_.count(); ++i) {
     bool lyrics_changed = false;
     bool synced_lyrics_changed = false;
-    PrepareLyricsForSave(&data_[i], &lyrics_changed, &synced_lyrics_changed);
+    PrepareLyricsForSave(data_[i], lyrics_changed, synced_lyrics_changed);
     SaveLyricsData(i, lyrics_changed, synced_lyrics_changed);
   }
 

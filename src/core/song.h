@@ -246,31 +246,6 @@ class Song {
 
   int id3v2_version() const;
 
-  QString *mutable_title();
-  QString *mutable_album();
-  QString *mutable_artist();
-  QString *mutable_albumartist();
-  QString *mutable_genre();
-  QString *mutable_composer();
-  QString *mutable_performer();
-  QString *mutable_grouping();
-  QString *mutable_comment();
-  QString *mutable_lyrics();
-  QString *mutable_synced_lyrics();
-  QString *mutable_acoustid_id();
-  QString *mutable_acoustid_fingerprint();
-  QString *mutable_musicbrainz_album_artist_id();
-  QString *mutable_musicbrainz_artist_id();
-  QString *mutable_musicbrainz_original_artist_id();
-  QString *mutable_musicbrainz_album_id();
-  QString *mutable_musicbrainz_original_album_id();
-  QString *mutable_musicbrainz_recording_id();
-  QString *mutable_musicbrainz_track_id();
-  QString *mutable_musicbrainz_disc_id();
-  QString *mutable_musicbrainz_release_group_id();
-  QString *mutable_musicbrainz_work_id();
-  QString *mutable_edition();
-
   bool init_from_file() const;
 
   const QUrl &stream_url() const;
@@ -545,7 +520,7 @@ class Song {
 
   // Sort songs alphabetically using their pretty title
   static bool CompareSongsName(const Song &song1, const Song &song2);
-  static void SortSongsListAlphabetically(QList<Song> *songs);
+  static void SortSongsListAlphabetically(QList<Song> &songs);
 
   // Constructors
   void Init(const QString &title, const QString &artist, const QString &album, const qint64 length_nanosec);
@@ -570,7 +545,7 @@ class Song {
   // Save
   void BindToQuery(SqlQuery *query) const;
 #ifdef HAVE_MPRIS2
-  void ToXesam(QVariantMap *map) const;
+  void ToXesam(QVariantMap &map) const;
 #endif
 
   // Returns true if only minor fields changed, and false if a major field (title, artist or album) was updated from the engine metadata.

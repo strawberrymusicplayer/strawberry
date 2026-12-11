@@ -148,7 +148,7 @@ QString MtpConnection::ErrorString(const LIBMTP_error_number_t error_number) {
 
 }
 
-bool MtpConnection::GetSupportedFiletypes(QList<Song::FileType> *ret) {
+bool MtpConnection::GetSupportedFiletypes(QList<Song::FileType> &filetypes) {
 
   if (!device_) return false;
 
@@ -161,21 +161,21 @@ bool MtpConnection::GetSupportedFiletypes(QList<Song::FileType> *ret) {
 
   for (int i = 0; i < length; ++i) {
     switch (static_cast<LIBMTP_filetype_t>(list[i])) {
-      case LIBMTP_FILETYPE_WAV: *ret << Song::FileType::WAV; break;
+      case LIBMTP_FILETYPE_WAV: filetypes << Song::FileType::WAV; break;
       case LIBMTP_FILETYPE_MP2:
-      case LIBMTP_FILETYPE_MP3: *ret << Song::FileType::MPEG; break;
-      case LIBMTP_FILETYPE_WMA: *ret << Song::FileType::ASF; break;
+      case LIBMTP_FILETYPE_MP3: filetypes << Song::FileType::MPEG; break;
+      case LIBMTP_FILETYPE_WMA: filetypes << Song::FileType::ASF; break;
       case LIBMTP_FILETYPE_MP4:
       case LIBMTP_FILETYPE_M4A:
-      case LIBMTP_FILETYPE_AAC: *ret << Song::FileType::MP4; break;
+      case LIBMTP_FILETYPE_AAC: filetypes << Song::FileType::MP4; break;
       case LIBMTP_FILETYPE_FLAC:
-        *ret << Song::FileType::FLAC;
-        *ret << Song::FileType::OggFlac;
+        filetypes << Song::FileType::FLAC;
+        filetypes << Song::FileType::OggFlac;
         break;
       case LIBMTP_FILETYPE_OGG:
-        *ret << Song::FileType::OggVorbis;
-        *ret << Song::FileType::OggSpeex;
-        *ret << Song::FileType::OggFlac;
+        filetypes << Song::FileType::OggVorbis;
+        filetypes << Song::FileType::OggSpeex;
+        filetypes << Song::FileType::OggFlac;
         break;
       default:
         qLog(Error) << "Unknown MTP file format" << LIBMTP_Get_Filetype_Description(static_cast<LIBMTP_filetype_t>(list[i]));

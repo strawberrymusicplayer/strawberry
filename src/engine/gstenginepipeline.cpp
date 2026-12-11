@@ -3093,12 +3093,12 @@ bool GstEnginePipeline::SetPendingSeekForNextUriReset(const qint64 nanosec, cons
 
 }
 
-qint64 GstEnginePipeline::TakePendingSeek(int *expected_track_changes, int *seek_generation, const bool keep_for_next_uri_reset) {
+qint64 GstEnginePipeline::TakePendingSeek(int &expected_track_changes, int &seek_generation, const bool keep_for_next_uri_reset) {
 
   // The generation is taken with the seek, so a newer request to seek, which can be made on another thread right after this, replaces this seek.
   QMutexLocker l(&mutex_pending_seek_);
-  *seek_generation = seek_generation_.load();
-  *expected_track_changes = pending_seek_track_changes_;
+  seek_generation = seek_generation_.load();
+  expected_track_changes = pending_seek_track_changes_;
   if (pending_seek_nanosec_.load() == -1) return -1;
   // The reset is checked with the seek, it is requested with the seek, and one of the flags is set until the seek is taken after the reset.
   if (keep_for_next_uri_reset && (next_uri_need_reset_.load() || next_uri_reset_.load())) return -1;
@@ -3143,7 +3143,7 @@ void GstEnginePipeline::ProcessPendingSeek(const GstState state) {
     pending_seek_ready_previous_state_ = GST_STATE_NULL;
     int expected_track_changes = -1;
     int seek_generation = 0;
-    const qint64 pending_seek = TakePendingSeek(&expected_track_changes, &seek_generation);
+    const qint64 pending_seek = TakePendingSeek(expected_track_changes, seek_generation);
     // The flag is cleared after the seek is taken, so the pad callback doesn't take it in between.
     next_uri_reset_ = false;
     if (pending_seek != -1) {
@@ -3161,7 +3161,7 @@ void GstEnginePipeline::QueuePendingSeek() {
   // The seek which waits for the next uri to be reset is applied after the reset, like when a pad is added before READY was handled, otherwise the reset finds no seek, and the pipeline stays in READY.
   int expected_track_changes = -1;
   int seek_generation = 0;
-  const qint64 pending_seek = TakePendingSeek(&expected_track_changes, &seek_generation, true);
+  const qint64 pending_seek = TakePendingSeek(expected_track_changes, seek_generation, true);
   if (pending_seek != -1) {
     SeekAsync(pending_seek, expected_track_changes, seek_generation);
   }

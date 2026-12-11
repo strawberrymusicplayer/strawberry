@@ -139,26 +139,26 @@ QHash<const PlaylistItem*, int> FirstRowsOfItems(const PlaylistItemPtrList &item
 
 // Reads the playlist rows dragged from a playlist, the source playlist is only valid when the process ID is the ID of this process.
 // Returns false if the data is incomplete, Playlist::mimeData() always writes the process ID, so data without it could be from another instance, and the source playlist is not valid.
-bool ReadRowsMimeData(const QMimeData *data, Playlist **source_playlist, QList<int> *source_rows, qint64 *pid) {
+bool ReadRowsMimeData(const QMimeData *data, Playlist *&source_playlist, QList<int> &source_rows, qint64 &pid) {
 
   QDataStream stream(data->data(QLatin1String(Playlist::kRowsMimetype)));
-  if (stream.readRawData(reinterpret_cast<char*>(source_playlist), sizeof(*source_playlist)) != static_cast<int>(sizeof(*source_playlist))) {
+  if (stream.readRawData(reinterpret_cast<char*>(&source_playlist), sizeof(source_playlist)) != static_cast<int>(sizeof(source_playlist))) {
     return false;
   }
-  stream >> *source_rows;
+  stream >> source_rows;
   if (stream.status() != QDataStream::Ok) {
     return false;
   }
 
-  if (stream.readRawData(reinterpret_cast<char*>(pid), sizeof(*pid)) != static_cast<int>(sizeof(*pid))) {
+  if (stream.readRawData(reinterpret_cast<char*>(&pid), sizeof(pid)) != static_cast<int>(sizeof(pid))) {
     return false;
   }
 
   // The rows can have changed during the drag, use the rows of the dragged items now, and the source playlist only if it's still open.
-  if (*pid == QCoreApplication::applicationPid()) {
+  if (pid == QCoreApplication::applicationPid()) {
     if (const PlaylistRowsMimeData *rows_mimedata = qobject_cast<const PlaylistRowsMimeData*>(data)) {
-      *source_playlist = rows_mimedata->playlist();
-      *source_rows = rows_mimedata->rows();
+      source_playlist = rows_mimedata->playlist();
+      source_rows = rows_mimedata->rows();
     }
   }
 
@@ -568,7 +568,7 @@ void Playlist::SaveItem(const QModelIndex &idx, PlaylistItemPtr item, const Colu
 
   // The song of the playlist can be older than the file, like when the tags were changed in the tag editor or another program, so only the edited value is written, the other tags are read from the file when writing.
   // The edits are written in order, each edit reads the file after the edits before it were written.
-  TaggerReplyPtr reply = tagger_client_->UpdateFileAsync(song.url().toLocalFile(), [column, value](Song *file_song) { return set_column_value(*file_song, column, value); });
+  TaggerReplyPtr reply = tagger_client_->UpdateFileAsync(song.url().toLocalFile(), [column, value](Song &file_song) { return set_column_value(file_song, column, value); });
   QPersistentModelIndex persistent_index = QPersistentModelIndex(idx);
   SharedPtr<QMetaObject::Connection> connection = make_shared<QMetaObject::Connection>();
   *connection = QObject::connect(&*reply, &TaggerReply::Finished, this, [this, reply, persistent_index, item, save_generation, pre_edit_metadata, editing_finished, connection]() {
@@ -1129,7 +1129,7 @@ bool Playlist::dropMimeData(const QMimeData *data, Qt::DropAction action, const 
     Playlist *source_playlist = nullptr;
     qint64 pid = 0;
     const qint64 own_pid = QCoreApplication::applicationPid();
-    if (!ReadRowsMimeData(data, &source_playlist, &source_rows, &pid)) return false;
+    if (!ReadRowsMimeData(data, source_playlist, source_rows, pid)) return false;
 
     std::stable_sort(source_rows.begin(), source_rows.end());  // Make sure we take them in order
 
@@ -1185,7 +1185,7 @@ bool Playlist::IsDraggedFromThisPlaylist(const QMimeData *data) const {
   Playlist *source_playlist = nullptr;
   QList<int> source_rows;
   qint64 pid = 0;
-  if (!ReadRowsMimeData(data, &source_playlist, &source_rows, &pid)) return false;
+  if (!ReadRowsMimeData(data, source_playlist, source_rows, pid)) return false;
 
   return source_playlist == this && pid == QCoreApplication::applicationPid();
 

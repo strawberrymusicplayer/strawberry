@@ -533,31 +533,6 @@ std::optional<double> Song::ebur128_loudness_range_lu() const { return d->ebur12
 
 int Song::id3v2_version() const { return d->id3v2_version_; }
 
-QString *Song::mutable_title() { return &d->title_; }
-QString *Song::mutable_album() { return &d->album_; }
-QString *Song::mutable_artist() { return &d->artist_; }
-QString *Song::mutable_albumartist() { return &d->albumartist_; }
-QString *Song::mutable_genre() { return &d->genre_; }
-QString *Song::mutable_composer() { return &d->composer_; }
-QString *Song::mutable_performer() { return &d->performer_; }
-QString *Song::mutable_grouping() { return &d->grouping_; }
-QString *Song::mutable_comment() { return &d->comment_; }
-QString *Song::mutable_lyrics() { return &d->lyrics_; }
-QString *Song::mutable_synced_lyrics() { return &d->synced_lyrics_; }
-QString *Song::mutable_acoustid_id() { return &d->acoustid_id_; }
-QString *Song::mutable_acoustid_fingerprint() { return &d->acoustid_fingerprint_; }
-QString *Song::mutable_musicbrainz_album_artist_id() { return &d->musicbrainz_album_artist_id_; }
-QString *Song::mutable_musicbrainz_artist_id() { return &d->musicbrainz_artist_id_; }
-QString *Song::mutable_musicbrainz_original_artist_id() { return &d->musicbrainz_original_artist_id_; }
-QString *Song::mutable_musicbrainz_album_id() { return &d->musicbrainz_album_id_; }
-QString *Song::mutable_musicbrainz_original_album_id() { return &d->musicbrainz_original_album_id_; }
-QString *Song::mutable_musicbrainz_recording_id() { return &d->musicbrainz_recording_id_; }
-QString *Song::mutable_musicbrainz_track_id() { return &d->musicbrainz_track_id_; }
-QString *Song::mutable_musicbrainz_disc_id() { return &d->musicbrainz_disc_id_; }
-QString *Song::mutable_musicbrainz_release_group_id() { return &d->musicbrainz_release_group_id_; }
-QString *Song::mutable_musicbrainz_work_id() { return &d->musicbrainz_work_id_; }
-QString *Song::mutable_edition() { return &d->edition_; }
-
 bool Song::init_from_file() const { return d->init_from_file_; }
 
 const QUrl &Song::stream_url() const { return d->stream_url_; }
@@ -1625,9 +1600,8 @@ bool Song::CompareSongsName(const Song &song1, const Song &song2) {
   return song1.PrettyTitleWithArtist().localeAwareCompare(song2.PrettyTitleWithArtist()) < 0;
 }
 
-void Song::SortSongsListAlphabetically(SongList *songs) {
-  Q_ASSERT(songs);
-  std::sort(songs->begin(), songs->end(), CompareSongsName);
+void Song::SortSongsListAlphabetically(SongList &songs) {
+  std::sort(songs.begin(), songs.end(), CompareSongsName);
 }
 
 void Song::Init(const QString &title, const QString &artist, const QString &album, const qint64 length_nanosec) {
@@ -2105,7 +2079,7 @@ void Song::BindToQuery(SqlQuery *query) const {
 }
 
 #ifdef HAVE_MPRIS2
-void Song::ToXesam(QVariantMap *map) const {
+void Song::ToXesam(QVariantMap &map) const {
 
   using MPRIS2_Helpers::AddMetadata;
   using MPRIS2_Helpers::AddMetadataAsList;

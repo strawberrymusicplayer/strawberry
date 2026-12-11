@@ -337,6 +337,18 @@ QString NumberWithTotal(const int number, const QString &previous_value) {
 
 // Returns the text of the ASF disc, which can include the number of discs, like "1/2".
 // It's normally text, but some taggers write it as a number.
+// Returns the first value of the attribute as a string, or nothing when the file doesn't have the attribute.
+std::optional<TagLib::String> ASFAttribute(const TagLib::ASF::AttributeListMap &attributes_map, const char *attribute) {
+
+  if (!attributes_map.contains(attribute)) return std::nullopt;
+
+  const TagLib::ASF::AttributeList &attributes = attributes_map[attribute];
+  if (attributes.isEmpty()) return std::nullopt;
+
+  return attributes.front().toString();
+
+}
+
 QString ASFDiscText(const TagLib::ASF::AttributeListMap &attributes_map) {
 
   if (!attributes_map.contains(kASF_Disc)) return QString();
@@ -488,54 +500,54 @@ bool IsCoverPicture(const TagLib::ID3v2::AttachedPictureFrame::Type type) {
   return type == TagLib::ID3v2::AttachedPictureFrame::FrontCover || type == TagLib::ID3v2::AttachedPictureFrame::Other;
 }
 
-void ClearTags(Song *song) {
+void ClearTags(Song &song) {
 
-  song->set_title(QString());
-  song->set_titlesort(QString());
-  song->set_artist(QString());
-  song->set_artistsort(QString());
-  song->set_album(QString());
-  song->set_albumsort(QString());
-  song->set_albumartist(QString());
-  song->set_albumartistsort(QString());
-  song->set_composer(QString());
-  song->set_composersort(QString());
-  song->set_performer(QString());
-  song->set_performersort(QString());
-  song->set_grouping(QString());
-  song->set_genre(QString());
-  song->set_comment(QString());
-  song->set_track(-1);
-  song->set_disc(-1);
-  song->set_year(-1);
-  song->set_originalyear(-1);
-  song->set_compilation(false);
-  song->set_bpm(-1);
-  song->set_mood(QString());
-  song->set_initial_key(QString());
-  song->set_art_embedded(false);
-  song->set_id3v2_version(0);
+  song.set_title(QString());
+  song.set_titlesort(QString());
+  song.set_artist(QString());
+  song.set_artistsort(QString());
+  song.set_album(QString());
+  song.set_albumsort(QString());
+  song.set_albumartist(QString());
+  song.set_albumartistsort(QString());
+  song.set_composer(QString());
+  song.set_composersort(QString());
+  song.set_performer(QString());
+  song.set_performersort(QString());
+  song.set_grouping(QString());
+  song.set_genre(QString());
+  song.set_comment(QString());
+  song.set_track(-1);
+  song.set_disc(-1);
+  song.set_year(-1);
+  song.set_originalyear(-1);
+  song.set_compilation(false);
+  song.set_bpm(-1);
+  song.set_mood(QString());
+  song.set_initial_key(QString());
+  song.set_art_embedded(false);
+  song.set_id3v2_version(0);
 
-  song->set_acoustid_id(QString());
-  song->set_acoustid_fingerprint(QString());
-  song->set_musicbrainz_album_artist_id(QString());
-  song->set_musicbrainz_artist_id(QString());
-  song->set_musicbrainz_original_artist_id(QString());
-  song->set_musicbrainz_album_id(QString());
-  song->set_musicbrainz_original_album_id(QString());
-  song->set_musicbrainz_recording_id(QString());
-  song->set_musicbrainz_track_id(QString());
-  song->set_musicbrainz_disc_id(QString());
-  song->set_musicbrainz_release_group_id(QString());
-  song->set_musicbrainz_work_id(QString());
+  song.set_acoustid_id(QString());
+  song.set_acoustid_fingerprint(QString());
+  song.set_musicbrainz_album_artist_id(QString());
+  song.set_musicbrainz_artist_id(QString());
+  song.set_musicbrainz_original_artist_id(QString());
+  song.set_musicbrainz_album_id(QString());
+  song.set_musicbrainz_original_album_id(QString());
+  song.set_musicbrainz_recording_id(QString());
+  song.set_musicbrainz_track_id(QString());
+  song.set_musicbrainz_disc_id(QString());
+  song.set_musicbrainz_release_group_id(QString());
+  song.set_musicbrainz_work_id(QString());
 
-  if (song->lyrics_storage_type() == Song::StorageType::Tag) {
-    song->set_lyrics(QString());
-    song->set_lyrics_storage_type(Song::StorageType::None);
+  if (song.lyrics_storage_type() == Song::StorageType::Tag) {
+    song.set_lyrics(QString());
+    song.set_lyrics_storage_type(Song::StorageType::None);
   }
-  if (song->synced_lyrics_storage_type() == Song::StorageType::Tag) {
-    song->set_synced_lyrics(QString());
-    song->set_synced_lyrics_storage_type(Song::StorageType::None);
+  if (song.synced_lyrics_storage_type() == Song::StorageType::Tag) {
+    song.set_synced_lyrics(QString());
+    song.set_synced_lyrics_storage_type(Song::StorageType::None);
   }
 
 }
@@ -711,26 +723,26 @@ bool TaggerTagLib::SaveFile(TagLib::FileRef *fileref, const TagID3v2Version tag_
 
 }
 
-TaggerResult TaggerTagLib::Read(SharedPtr<TagLib::FileRef> fileref, Song *song) const {
+TaggerResult TaggerTagLib::Read(const SharedPtr<TagLib::FileRef> &fileref, Song &song) const {
 
-  song->set_filetype(GuessFileType(&*fileref));
+  song.set_filetype(GuessFileType(&*fileref));
 
   if (fileref->audioProperties()) {
-    song->set_bitrate(fileref->audioProperties()->bitrate());
-    song->set_samplerate(fileref->audioProperties()->sampleRate());
-    song->set_length_nanosec(fileref->audioProperties()->lengthInMilliseconds() * kNsecPerMsec);
+    song.set_bitrate(fileref->audioProperties()->bitrate());
+    song.set_samplerate(fileref->audioProperties()->sampleRate());
+    song.set_length_nanosec(fileref->audioProperties()->lengthInMilliseconds() * kNsecPerMsec);
   }
 
   TagLib::Tag *tag = fileref->tag();
   if (tag) {
-    song->set_title(tag->title());
-    song->set_artist(tag->artist());  // TPE1
-    song->set_album(tag->album());
-    song->set_genre(tag->genre());
-    song->set_year(static_cast<int>(tag->year()));
-    song->set_track(static_cast<int>(tag->track()));
-    song->set_comment(tag->comment());
-    song->set_valid(true);
+    song.set_title(tag->title());
+    song.set_artist(tag->artist());  // TPE1
+    song.set_album(tag->album());
+    song.set_genre(tag->genre());
+    song.set_year(static_cast<int>(tag->year()));
+    song.set_track(static_cast<int>(tag->track()));
+    song.set_comment(tag->comment());
+    song.set_valid(true);
   }
 
   QString disc;
@@ -739,13 +751,13 @@ TaggerResult TaggerTagLib::Read(SharedPtr<TagLib::FileRef> fileref, Song *song) 
   // Handle all the files which have VorbisComments (Ogg, OPUS, ...) in the same way;
   // apart, so we keep specific behavior for some formats by adding another "else if" block below.
   if (TagLib::Ogg::XiphComment *vorbis_comment = dynamic_cast<TagLib::Ogg::XiphComment*>(fileref->file()->tag())) {
-    ParseVorbisComments(vorbis_comment->fieldListMap(), &disc, &compilation, song);
-    if (song->url().isLocalFile()) {
+    ParseVorbisComments(vorbis_comment->fieldListMap(), disc, compilation, song);
+    if (song.url().isLocalFile()) {
       TagLib::List<TagLib::FLAC::Picture*> pictures = vorbis_comment->pictureList();
       if (!pictures.isEmpty()) {
         for (TagLib::FLAC::Picture *picture : pictures) {
           if ((picture->type() == TagLib::FLAC::Picture::FrontCover || picture->type() == TagLib::FLAC::Picture::Other) && picture->data().size() > 0) {
-            song->set_art_embedded(true);
+            song.set_art_embedded(true);
             break;
           }
         }
@@ -754,15 +766,15 @@ TaggerResult TaggerTagLib::Read(SharedPtr<TagLib::FileRef> fileref, Song *song) 
   }
 
   if (TagLib::FLAC::File *file_flac = dynamic_cast<TagLib::FLAC::File*>(fileref->file())) {
-    song->set_bitdepth(file_flac->audioProperties()->bitsPerSample());
+    song.set_bitdepth(file_flac->audioProperties()->bitsPerSample());
     if (file_flac->xiphComment()) {
-      ParseVorbisComments(file_flac->xiphComment()->fieldListMap(), &disc, &compilation, song);
-      if (song->url().isLocalFile()) {
+      ParseVorbisComments(file_flac->xiphComment()->fieldListMap(), disc, compilation, song);
+      if (song.url().isLocalFile()) {
         TagLib::List<TagLib::FLAC::Picture*> pictures = file_flac->pictureList();
         if (!pictures.isEmpty()) {
           for (TagLib::FLAC::Picture *picture : pictures) {
             if ((picture->type() == TagLib::FLAC::Picture::FrontCover || picture->type() == TagLib::FLAC::Picture::Other) && picture->data().size() > 0) {
-              song->set_art_embedded(true);
+              song.set_art_embedded(true);
               break;
             }
           }
@@ -770,132 +782,132 @@ TaggerResult TaggerTagLib::Read(SharedPtr<TagLib::FileRef> fileref, Song *song) 
       }
     }
     if (tag) {
-      song->set_comment(tag->comment());
+      song.set_comment(tag->comment());
     }
   }
 
   else if (TagLib::WavPack::File *file_wavpack = dynamic_cast<TagLib::WavPack::File*>(fileref->file())) {
-    song->set_bitdepth(file_wavpack->audioProperties()->bitsPerSample());
+    song.set_bitdepth(file_wavpack->audioProperties()->bitsPerSample());
     if (file_wavpack->APETag()) {
-      ParseAPETags(file_wavpack->APETag()->itemListMap(), &disc, &compilation, song);
+      ParseAPETags(file_wavpack->APETag()->itemListMap(), disc, compilation, song);
     }
     if (tag) {
-      song->set_comment(tag->comment());
+      song.set_comment(tag->comment());
     }
   }
 
   else if (TagLib::APE::File *file_ape = dynamic_cast<TagLib::APE::File*>(fileref->file())) {
-    song->set_bitdepth(file_ape->audioProperties()->bitsPerSample());
+    song.set_bitdepth(file_ape->audioProperties()->bitsPerSample());
     if (file_ape->APETag()) {
-      ParseAPETags(file_ape->APETag()->itemListMap(), &disc, &compilation, song);
+      ParseAPETags(file_ape->APETag()->itemListMap(), disc, compilation, song);
     }
     if (tag) {
-      song->set_comment(tag->comment());
+      song.set_comment(tag->comment());
     }
   }
 
   else if (TagLib::MPEG::File *file_mpeg = dynamic_cast<TagLib::MPEG::File*>(fileref->file())) {
     if (file_mpeg->hasID3v2Tag()) {
-      ParseID3v2Tags(file_mpeg->ID3v2Tag(), &disc, &compilation, song);
+      ParseID3v2Tags(file_mpeg->ID3v2Tag(), disc, compilation, song);
     }
     // The comment is read from the APE tag and then the ID3v1 tag when the ID3v2 tag only has the comments frames of iTunes, like TagLib does when the ID3v2 tag has no comment.
-    if (song->comment().isEmpty() && file_mpeg->hasAPETag()) {
-      song->set_comment(file_mpeg->APETag()->comment());
+    if (song.comment().isEmpty() && file_mpeg->hasAPETag()) {
+      song.set_comment(file_mpeg->APETag()->comment());
     }
     // An ID3v1 comment which is the data of a frame of iTunes, copied by TagLib when saving, is not used, TagLib already read it as the comment when the first frame of iTunes is empty.
     if (TagLib::ID3v1::Tag *id3v1_tag = file_mpeg->ID3v1Tag()) {
       const QString id3v1_comment = TagLibStringToQString(id3v1_tag->comment());
       if (file_mpeg->hasID3v2Tag() && IsITunesCommentsData(file_mpeg->ID3v2Tag()->frameList("COMM"), id3v1_tag->comment())) {
-        if (song->comment() == id3v1_comment && ID3v2CommentWithoutITunesFrames(file_mpeg->ID3v2Tag()).isEmpty()) {
-          song->set_comment(QString());
+        if (song.comment() == id3v1_comment && ID3v2CommentWithoutITunesFrames(file_mpeg->ID3v2Tag()).isEmpty()) {
+          song.set_comment(QString());
         }
       }
-      else if (song->comment().isEmpty()) {
-        song->set_comment(id3v1_comment);
+      else if (song.comment().isEmpty()) {
+        song.set_comment(id3v1_comment);
       }
     }
   }
 
   else if (TagLib::MP4::File *file_mp4 = dynamic_cast<TagLib::MP4::File*>(fileref->file())) {
-    song->set_bitdepth(file_mp4->audioProperties()->bitsPerSample());
+    song.set_bitdepth(file_mp4->audioProperties()->bitsPerSample());
     if (file_mp4->tag()) {
-      ParseMP4Tags(file_mp4->tag(), &disc, &compilation, song);
+      ParseMP4Tags(file_mp4->tag(), disc, compilation, song);
     }
   }
 
   else if (TagLib::ASF::File *file_asf = dynamic_cast<TagLib::ASF::File*>(fileref->file())) {
-    song->set_bitdepth(file_asf->audioProperties()->bitsPerSample());
+    song.set_bitdepth(file_asf->audioProperties()->bitsPerSample());
     if (file_asf->tag()) {
-      song->set_comment(file_asf->tag()->comment());
-      ParseASFTags(file_asf->tag(), &disc, &compilation, song);
+      song.set_comment(file_asf->tag()->comment());
+      ParseASFTags(file_asf->tag(), disc, compilation, song);
     }
   }
 
   else if (TagLib::MPC::File *file_mpc = dynamic_cast<TagLib::MPC::File*>(fileref->file())) {
     if (file_mpc->APETag()) {
-      ParseAPETags(file_mpc->APETag()->itemListMap(), &disc, &compilation, song);
+      ParseAPETags(file_mpc->APETag()->itemListMap(), disc, compilation, song);
     }
     if (tag) {
-      song->set_comment(tag->comment());
+      song.set_comment(tag->comment());
     }
   }
 
   else if (TagLib::RIFF::WAV::File *file_wav = dynamic_cast<TagLib::RIFF::WAV::File*>(fileref->file())) {
     if (file_wav->hasID3v2Tag()) {
-      ParseID3v2Tags(file_wav->ID3v2Tag(), &disc, &compilation, song);
+      ParseID3v2Tags(file_wav->ID3v2Tag(), disc, compilation, song);
     }
     // The comment is read from the INFO tag when the ID3v2 tag only has the comments frames of iTunes, like TagLib does when the ID3v2 tag has no comment.
-    if (song->comment().isEmpty() && file_wav->hasInfoTag()) {
-      song->set_comment(file_wav->InfoTag()->comment());
+    if (song.comment().isEmpty() && file_wav->hasInfoTag()) {
+      song.set_comment(file_wav->InfoTag()->comment());
     }
   }
 
   else if (TagLib::RIFF::AIFF::File *file_aiff = dynamic_cast<TagLib::RIFF::AIFF::File*>(fileref->file())) {
     if (file_aiff->hasID3v2Tag()) {
-      ParseID3v2Tags(file_aiff->tag(), &disc, &compilation, song);
+      ParseID3v2Tags(file_aiff->tag(), disc, compilation, song);
     }
   }
 
   else if (tag) {
-    song->set_comment(tag->comment());
+    song.set_comment(tag->comment());
   }
 
   if (!disc.isEmpty()) {
     const qint64 i = disc.indexOf(u'/');
     if (i != -1) {
       // disc.right( i ).toInt() is total number of discs, we don't use this at the moment
-      song->set_disc(disc.left(i).toInt());
+      song.set_disc(disc.left(i).toInt());
     }
     else {
-      song->set_disc(disc.toInt());
+      song.set_disc(disc.toInt());
     }
   }
 
   if (compilation.isEmpty()) {
     // Compilation wasn't set, but if the artist is VA assume it's a compilation
-    const QString &albumartist = song->albumartist();
-    const QString &artist = song->artist();
+    const QString &albumartist = song.albumartist();
+    const QString &artist = song.artist();
     if (artist.compare("various artists"_L1, Qt::CaseInsensitive) == 0 || albumartist.compare("various artists"_L1, Qt::CaseInsensitive) == 0) {
-      song->set_compilation(true);
+      song.set_compilation(true);
     }
   }
   else {
-    song->set_compilation(compilation.toInt() == 1);
+    song.set_compilation(compilation.toInt() == 1);
   }
 
 
   // Set integer fields to -1 if they're not valid
 
-  if (song->track() <= 0) { song->set_track(-1); }
-  if (song->disc() <= 0) { song->set_disc(-1); }
-  if (song->year() <= 0) { song->set_year(-1); }
-  if (song->originalyear() <= 0) { song->set_originalyear(-1); }
-  if (song->samplerate() <= 0) { song->set_samplerate(-1); }
-  if (song->bitdepth() <= 0) { song->set_bitdepth(-1); }
-  if (song->bitrate() <= 0) { song->set_bitrate(-1); }
-  if (song->lastplayed() <= 0) { song->set_lastplayed(-1); }
+  if (song.track() <= 0) { song.set_track(-1); }
+  if (song.disc() <= 0) { song.set_disc(-1); }
+  if (song.year() <= 0) { song.set_year(-1); }
+  if (song.originalyear() <= 0) { song.set_originalyear(-1); }
+  if (song.samplerate() <= 0) { song.set_samplerate(-1); }
+  if (song.bitdepth() <= 0) { song.set_bitdepth(-1); }
+  if (song.bitrate() <= 0) { song.set_bitrate(-1); }
+  if (song.lastplayed() <= 0) { song.set_lastplayed(-1); }
 
-  if (song->filetype() == Song::FileType::Unknown) {
+  if (song.filetype() == Song::FileType::Unknown) {
     return TaggerResult::ErrorCode::Unsupported;
   }
 
@@ -903,7 +915,7 @@ TaggerResult TaggerTagLib::Read(SharedPtr<TagLib::FileRef> fileref, Song *song) 
 
 }
 
-TaggerResult TaggerTagLib::ReadFile(const QString &filename, Song *song) const {
+TaggerResult TaggerTagLib::ReadFile(const QString &filename, Song &song) const {
 
   if (filename.isEmpty()) {
     return TaggerResult::ErrorCode::FilenameMissing;
@@ -917,21 +929,21 @@ TaggerResult TaggerTagLib::ReadFile(const QString &filename, Song *song) const {
     return TaggerResult::ErrorCode::FileDoesNotExist;
   }
 
-  if (song->source() == Song::Source::Unknown) song->set_source(Song::Source::LocalFile);
+  if (song.source() == Song::Source::Unknown) song.set_source(Song::Source::LocalFile);
 
   ClearTags(song);
 
   const QUrl url = QUrl::fromLocalFile(filename);
-  song->set_basefilename(fileinfo.fileName());
-  song->set_url(url);
-  song->set_filesize(fileinfo.size());
-  song->set_mtime(fileinfo.lastModified().isValid() ? std::max(fileinfo.lastModified().toSecsSinceEpoch(), 0LL) : 0LL);
-  song->set_ctime(fileinfo.birthTime().isValid() ? std::max(fileinfo.birthTime().toSecsSinceEpoch(), 0LL) : fileinfo.lastModified().isValid() ? std::max(fileinfo.lastModified().toSecsSinceEpoch(), 0LL) : 0LL);
-  if (song->ctime() <= 0) {
-    song->set_ctime(song->mtime());
+  song.set_basefilename(fileinfo.fileName());
+  song.set_url(url);
+  song.set_filesize(fileinfo.size());
+  song.set_mtime(fileinfo.lastModified().isValid() ? std::max(fileinfo.lastModified().toSecsSinceEpoch(), 0LL) : 0LL);
+  song.set_ctime(fileinfo.birthTime().isValid() ? std::max(fileinfo.birthTime().toSecsSinceEpoch(), 0LL) : fileinfo.lastModified().isValid() ? std::max(fileinfo.lastModified().toSecsSinceEpoch(), 0LL) : 0LL);
+  if (song.ctime() <= 0) {
+    song.set_ctime(song.mtime());
   }
-  song->set_lastseen(QDateTime::currentSecsSinceEpoch());
-  song->set_init_from_file(true);
+  song.set_lastseen(QDateTime::currentSecsSinceEpoch());
+  song.set_init_from_file(true);
 
   ScopedPtr<TagLib::IOStream> stream(factory_->GetReadOnlyStream(filename));
   SharedPtr<TagLib::FileRef> fileref(factory_->GetFileRef(&*stream));
@@ -960,15 +972,15 @@ TaggerResult TaggerTagLib::ReadStream(const QUrl &url,
                                             const quint64 mtime,
                                             const QString &token_type,
                                             const QString &access_token,
-                                            Song *song) const {
+                                            Song &song) const {
 
   qLog(Debug) << "Loading tags from stream" << url << filename;
 
-  song->set_url(url);
-  song->set_basefilename(QFileInfo(filename).baseName());
-  song->set_filesize(static_cast<qint64>(size));
-  song->set_ctime(static_cast<qint64>(mtime));
-  song->set_mtime(static_cast<qint64>(mtime));
+  song.set_url(url);
+  song.set_basefilename(QFileInfo(filename).baseName());
+  song.set_filesize(static_cast<qint64>(size));
+  song.set_ctime(static_cast<qint64>(mtime));
+  song.set_mtime(static_cast<qint64>(mtime));
 
   ScopedPtr<StreamTagReader> stream = make_unique<StreamTagReader>(url, filename, size, token_type, access_token);
   stream->PreCache();
@@ -997,14 +1009,14 @@ TaggerResult TaggerTagLib::ReadStream(const QUrl &url,
 
 #endif  // HAVE_STREAMTAGREADER
 
-void TaggerTagLib::ParseID3v2Tags(TagLib::ID3v2::Tag *tag, QString *disc, QString *compilation, Song *song) const {
+void TaggerTagLib::ParseID3v2Tags(TagLib::ID3v2::Tag *tag, QString &disc, QString &compilation, Song &song) const {
 
   if (!tag) return;
 
   TagLib::ID3v2::FrameListMap map = tag->frameListMap();
 
   if (tag->header()) {
-    song->set_id3v2_version(static_cast<int>(tag->header()->majorVersion()));
+    song.set_id3v2_version(static_cast<int>(tag->header()->majorVersion()));
   }
 
   // TagLib reads the comment from the first comments frame when none is without a description, which can be the gapless or normalization info of iTunes.
@@ -1019,39 +1031,39 @@ void TaggerTagLib::ParseID3v2Tags(TagLib::ID3v2::Tag *tag, QString *disc, QStrin
     // Without a comment in another frame, the comment is only cleared when it was read from the frame of iTunes, not when it was read from another tag.
     if (!has_comment_without_description && IsITunesCommentsFrame(comments_frames.front())) {
       const TagLib::String comment = ID3v2CommentWithoutITunesFrames(tag);
-      if (!comment.isEmpty() || song->comment() == TagLibStringToQString(tag->comment())) {
-        song->set_comment(comment);
+      if (!comment.isEmpty() || song.comment() == TagLibStringToQString(tag->comment())) {
+        song.set_comment(comment);
       }
     }
   }
 
-  if (map.contains(kID3v2_Disc)) *disc = TagLibStringToQString(map[kID3v2_Disc].front()->toString()).trimmed();
-  if (map.contains(kID3v2_Composer)) song->set_composer(map[kID3v2_Composer].front()->toString());
-  if (map.contains(kID3v2_ComposerSort)) song->set_composersort(map[kID3v2_ComposerSort].front()->toString());
+  if (map.contains(kID3v2_Disc)) disc = TagLibStringToQString(map[kID3v2_Disc].front()->toString()).trimmed();
+  if (map.contains(kID3v2_Composer)) song.set_composer(map[kID3v2_Composer].front()->toString());
+  if (map.contains(kID3v2_ComposerSort)) song.set_composersort(map[kID3v2_ComposerSort].front()->toString());
 
   // content group
-  if (map.contains(kID3v2_Grouping)) song->set_grouping(map[kID3v2_Grouping].front()->toString());
+  if (map.contains(kID3v2_Grouping)) song.set_grouping(map[kID3v2_Grouping].front()->toString());
 
   // original artist/performer
-  if (map.contains(kID3v2_Performer)) song->set_performer(map[kID3v2_Performer].front()->toString());
+  if (map.contains(kID3v2_Performer)) song.set_performer(map[kID3v2_Performer].front()->toString());
 
   // Skip TPE1 (which is the artist) here because we already fetched it
 
   // non-standard: Apple, Microsoft
-  if (map.contains(kID3v2_AlbumArtist)) song->set_albumartist(map[kID3v2_AlbumArtist].front()->toString());
+  if (map.contains(kID3v2_AlbumArtist)) song.set_albumartist(map[kID3v2_AlbumArtist].front()->toString());
 
-  if (map.contains(kID3v2_AlbumArtistSort)) song->set_albumartistsort(map[kID3v2_AlbumArtistSort].front()->toString());
-  if (map.contains(kID3v2_AlbumSort)) song->set_albumsort(map[kID3v2_AlbumSort].front()->toString());
-  if (map.contains(kID3v2_ArtistSort)) song->set_artistsort(map[kID3v2_ArtistSort].front()->toString());
-  if (map.contains(kID3v2_TitleSort)) song->set_titlesort(map[kID3v2_TitleSort].front()->toString());
+  if (map.contains(kID3v2_AlbumArtistSort)) song.set_albumartistsort(map[kID3v2_AlbumArtistSort].front()->toString());
+  if (map.contains(kID3v2_AlbumSort)) song.set_albumsort(map[kID3v2_AlbumSort].front()->toString());
+  if (map.contains(kID3v2_ArtistSort)) song.set_artistsort(map[kID3v2_ArtistSort].front()->toString());
+  if (map.contains(kID3v2_TitleSort)) song.set_titlesort(map[kID3v2_TitleSort].front()->toString());
 
-  if (map.contains(kID3v2_Compilation)) *compilation = TagLibStringToQString(map[kID3v2_Compilation].front()->toString()).trimmed();
+  if (map.contains(kID3v2_Compilation)) compilation = TagLibStringToQString(map[kID3v2_Compilation].front()->toString()).trimmed();
 
   if (map.contains(kID3v2_OriginalReleaseTime)) {
-    song->set_originalyear(map[kID3v2_OriginalReleaseTime].front()->toString().substr(0, 4).toInt());
+    song.set_originalyear(map[kID3v2_OriginalReleaseTime].front()->toString().substr(0, 4).toInt());
   }
   else if (map.contains(kID3v2_OriginalReleaseYear)) {
-    song->set_originalyear(map[kID3v2_OriginalReleaseYear].front()->toString().substr(0, 4).toInt());
+    song.set_originalyear(map[kID3v2_OriginalReleaseYear].front()->toString().substr(0, 4).toInt());
   }
 
   if (map.contains(kID3v2_UnsychronizedLyrics)) {
@@ -1068,26 +1080,26 @@ void TaggerTagLib::ParseID3v2Tags(TagLib::ID3v2::Tag *tag, QString *disc, QStrin
     }
   }
 
-  if (map.contains(kID3v2_CoverArt) && song->url().isLocalFile()) {
+  if (map.contains(kID3v2_CoverArt) && song.url().isLocalFile()) {
     for (TagLib::ID3v2::Frame *frame : std::as_const(map[kID3v2_CoverArt])) {
       const TagLib::ID3v2::AttachedPictureFrame *picture = dynamic_cast<const TagLib::ID3v2::AttachedPictureFrame*>(frame);
       if (picture && IsCoverPicture(picture->type()) && !picture->picture().isEmpty()) {
-        song->set_art_embedded(true);
+        song.set_art_embedded(true);
         break;
       }
     }
   }
 
-  if (map.contains(kID3v2_BPM)) song->set_bpm(TagLibStringToQString(map[kID3v2_BPM].front()->toString()).trimmed().toFloat());
-  if (map.contains(kID3v2_Mood)) song->set_mood(map[kID3v2_Mood].front()->toString());
-  if (map.contains(kID3v2_Initial_Key)) song->set_initial_key(map[kID3v2_Initial_Key].front()->toString());
+  if (map.contains(kID3v2_BPM)) song.set_bpm(TagLibStringToQString(map[kID3v2_BPM].front()->toString()).trimmed().toFloat());
+  if (map.contains(kID3v2_Mood)) song.set_mood(map[kID3v2_Mood].front()->toString());
+  if (map.contains(kID3v2_Initial_Key)) song.set_initial_key(map[kID3v2_Initial_Key].front()->toString());
 
   if (TagLib::ID3v2::UserTextIdentificationFrame *frame_fmps_playcount = TagLib::ID3v2::UserTextIdentificationFrame::find(tag, kID3v2_FMPS_Playcount)) {
     TagLib::StringList frame_field_list = frame_fmps_playcount->fieldList();
     if (frame_field_list.size() > 1) {
       const int playcount = TagLibStringToQString(frame_field_list[1]).toInt();
-      if (song->playcount() <= 0 && playcount > 0) {
-        song->set_playcount(static_cast<uint>(playcount));
+      if (song.playcount() <= 0 && playcount > 0) {
+        song.set_playcount(static_cast<uint>(playcount));
       }
     }
   }
@@ -1096,8 +1108,8 @@ void TaggerTagLib::ParseID3v2Tags(TagLib::ID3v2::Tag *tag, QString *disc, QStrin
     TagLib::StringList frame_field_list = frame_fmps_rating->fieldList();
     if (frame_field_list.size() > 1) {
       const float rating = TagLibStringToQString(frame_field_list[1]).toFloat();
-      if (song->rating() <= 0 && IsValidFMPSRating(rating)) {
-        song->set_rating(rating);
+      if (song.rating() <= 0 && IsValidFMPSRating(rating)) {
+        song.set_rating(rating);
       }
     }
   }
@@ -1105,11 +1117,11 @@ void TaggerTagLib::ParseID3v2Tags(TagLib::ID3v2::Tag *tag, QString *disc, QStrin
   if (map.contains(kID3v2_Popularimeter)) {
     const TagLib::ID3v2::PopularimeterFrame *frame = dynamic_cast<const TagLib::ID3v2::PopularimeterFrame*>(map[kID3v2_Popularimeter].front());
     if (frame) {
-      if (song->playcount() <= 0 && frame->counter() > 0) {
-        song->set_playcount(frame->counter());
+      if (song.playcount() <= 0 && frame->counter() > 0) {
+        song.set_playcount(frame->counter());
       }
-      if (song->rating() <= 0 && frame->rating() > 0) {
-        song->set_rating(ConvertPOPMRating(frame->rating()));
+      if (song.rating() <= 0 && frame->rating() > 0) {
+        song.set_rating(ConvertPOPMRating(frame->rating()));
       }
     }
   }
@@ -1119,7 +1131,7 @@ void TaggerTagLib::ParseID3v2Tags(TagLib::ID3v2::Tag *tag, QString *disc, QStrin
       if (TagLib::ID3v2::UniqueFileIdentifierFrame *frame = dynamic_cast<TagLib::ID3v2::UniqueFileIdentifierFrame*>(map[kID3v2_Unique_File_Identifier][i])) {
         const TagLib::PropertyMap property_map = frame->asProperties();
         if (property_map.contains(kID3v2_MusicBrainz_RecordingId)) {
-          song->set_musicbrainz_recording_id(TagLibStringToQString(property_map[kID3v2_MusicBrainz_RecordingId].toString()));
+          song.set_musicbrainz_recording_id(TagLibStringToQString(property_map[kID3v2_MusicBrainz_RecordingId].toString()));
         }
       }
     }
@@ -1131,40 +1143,40 @@ void TaggerTagLib::ParseID3v2Tags(TagLib::ID3v2::Tag *tag, QString *disc, QStrin
         const TagLib::StringList frame_field_list = frame->fieldList();
         if (frame_field_list.size() < 2) continue;
         if (frame->description() == kID3v2_AcoustId) {
-          song->set_acoustid_id(frame_field_list.back());
+          song.set_acoustid_id(frame_field_list.back());
         }
         if (frame->description() == kID3v2_AcoustId_Fingerprint) {
-          song->set_acoustid_fingerprint(frame_field_list.back());
+          song.set_acoustid_fingerprint(frame_field_list.back());
         }
         if (frame->description() == kID3v2_MusicBrainz_RecordingId) {
-          song->set_musicbrainz_recording_id(frame_field_list.back());
+          song.set_musicbrainz_recording_id(frame_field_list.back());
         }
         if (frame->description() == kID3v2_MusicBrainz_AlbumArtistId) {
-          song->set_musicbrainz_album_artist_id(TagLibStringListToSlashSeparatedString(frame_field_list, 1));
+          song.set_musicbrainz_album_artist_id(TagLibStringListToSlashSeparatedString(frame_field_list, 1));
         }
         if (frame->description() == kID3v2_MusicBrainz_ArtistId) {
-          song->set_musicbrainz_artist_id(TagLibStringListToSlashSeparatedString(frame_field_list, 1));
+          song.set_musicbrainz_artist_id(TagLibStringListToSlashSeparatedString(frame_field_list, 1));
         }
         if (frame->description() == kID3v2_MusicBrainz_OriginalArtistId) {
-          song->set_musicbrainz_original_artist_id(TagLibStringListToSlashSeparatedString(frame_field_list, 1));
+          song.set_musicbrainz_original_artist_id(TagLibStringListToSlashSeparatedString(frame_field_list, 1));
         }
         if (frame->description() == kID3v2_MusicBrainz_AlbumId) {
-          song->set_musicbrainz_album_id(frame_field_list.back());
+          song.set_musicbrainz_album_id(frame_field_list.back());
         }
         if (frame->description() == kID3v2_MusicBrainz_OriginalAlbumId) {
-          song->set_musicbrainz_original_album_id(frame_field_list.back());
+          song.set_musicbrainz_original_album_id(frame_field_list.back());
         }
         if (frame->description() == kID3v2_MusicBrainz_TrackId) {
-          song->set_musicbrainz_track_id(frame_field_list.back());
+          song.set_musicbrainz_track_id(frame_field_list.back());
         }
         if (frame->description() == kID3v2_MusicBrainz_DiscId) {
-          song->set_musicbrainz_disc_id(frame_field_list.back());
+          song.set_musicbrainz_disc_id(frame_field_list.back());
         }
         if (frame->description() == kID3v2_MusicBrainz_ReleaseGroupId) {
-          song->set_musicbrainz_release_group_id(frame_field_list.back());
+          song.set_musicbrainz_release_group_id(frame_field_list.back());
         }
         if (frame->description() == kID3v2_MusicBrainz_WorkId) {
-          song->set_musicbrainz_work_id(TagLibStringListToSlashSeparatedString(frame_field_list, 1));
+          song.set_musicbrainz_work_id(TagLibStringListToSlashSeparatedString(frame_field_list, 1));
         }
       }
     }
@@ -1172,40 +1184,40 @@ void TaggerTagLib::ParseID3v2Tags(TagLib::ID3v2::Tag *tag, QString *disc, QStrin
 
 }
 
-void TaggerTagLib::ParseVorbisComments(const TagLib::Ogg::FieldListMap &map, QString *disc, QString *compilation, Song *song) const {
+void TaggerTagLib::ParseVorbisComments(const TagLib::Ogg::FieldListMap &map, QString &disc, QString &compilation, Song &song) const {
 
-  if (map.contains(kVorbisComment_Composer)) song->set_composer(map[kVorbisComment_Composer].front());
-  if (map.contains(kVorbisComment_ComposerSort)) song->set_composersort(map[kVorbisComment_ComposerSort].front());
-  if (map.contains(kVorbisComment_Performer)) song->set_performer(map[kVorbisComment_Performer].front());
-  if (map.contains(kVorbisComment_PerformerSort)) song->set_performersort(map[kVorbisComment_PerformerSort].front());
-  if (map.contains(kVorbisComment_Grouping2)) song->set_grouping(map[kVorbisComment_Grouping2].front());
-  if (map.contains(kVorbisComment_Grouping1)) song->set_grouping(map[kVorbisComment_Grouping1].front());
+  if (map.contains(kVorbisComment_Composer)) song.set_composer(map[kVorbisComment_Composer].front());
+  if (map.contains(kVorbisComment_ComposerSort)) song.set_composersort(map[kVorbisComment_ComposerSort].front());
+  if (map.contains(kVorbisComment_Performer)) song.set_performer(map[kVorbisComment_Performer].front());
+  if (map.contains(kVorbisComment_PerformerSort)) song.set_performersort(map[kVorbisComment_PerformerSort].front());
+  if (map.contains(kVorbisComment_Grouping2)) song.set_grouping(map[kVorbisComment_Grouping2].front());
+  if (map.contains(kVorbisComment_Grouping1)) song.set_grouping(map[kVorbisComment_Grouping1].front());
 
-  if (map.contains(kVorbisComment_AlbumArtist1)) song->set_albumartist(map[kVorbisComment_AlbumArtist1].front());
-  else if (map.contains(kVorbisComment_AlbumArtist2)) song->set_albumartist(map[kVorbisComment_AlbumArtist2].front());
+  if (map.contains(kVorbisComment_AlbumArtist1)) song.set_albumartist(map[kVorbisComment_AlbumArtist1].front());
+  else if (map.contains(kVorbisComment_AlbumArtist2)) song.set_albumartist(map[kVorbisComment_AlbumArtist2].front());
 
-  if (map.contains(kVorbisComment_AlbumArtistSort)) song->set_albumartistsort(map[kVorbisComment_AlbumArtistSort].front());
-  if (map.contains(kVorbisComment_AlbumSort)) song->set_albumsort(map[kVorbisComment_AlbumSort].front());
-  if (map.contains(kVorbisComment_ArtistSort)) song->set_artistsort(map[kVorbisComment_ArtistSort].front());
-  if (map.contains(kVorbisComment_TitleSort)) song->set_titlesort(map[kVorbisComment_TitleSort].front());
+  if (map.contains(kVorbisComment_AlbumArtistSort)) song.set_albumartistsort(map[kVorbisComment_AlbumArtistSort].front());
+  if (map.contains(kVorbisComment_AlbumSort)) song.set_albumsort(map[kVorbisComment_AlbumSort].front());
+  if (map.contains(kVorbisComment_ArtistSort)) song.set_artistsort(map[kVorbisComment_ArtistSort].front());
+  if (map.contains(kVorbisComment_TitleSort)) song.set_titlesort(map[kVorbisComment_TitleSort].front());
 
-  if (map.contains(kVorbisComment_OriginalYear1)) song->set_originalyear(TagLibStringToQString(map[kVorbisComment_OriginalYear1].front()).left(4).toInt());
-  else if (map.contains(kVorbisComment_OriginalYear2)) song->set_originalyear(TagLibStringToQString(map[kVorbisComment_OriginalYear2].front()).toInt());
+  if (map.contains(kVorbisComment_OriginalYear1)) song.set_originalyear(TagLibStringToQString(map[kVorbisComment_OriginalYear1].front()).left(4).toInt());
+  else if (map.contains(kVorbisComment_OriginalYear2)) song.set_originalyear(TagLibStringToQString(map[kVorbisComment_OriginalYear2].front()).toInt());
 
-  if (map.contains(kVorbisComment_Disc)) *disc = TagLibStringToQString(map[kVorbisComment_Disc].front()).trimmed();
-  if (map.contains(kVorbisComment_Compilation)) *compilation = TagLibStringToQString(map[kVorbisComment_Compilation].front()).trimmed();
-  if ((map.contains(kVorbisComment_CoverArt) || map.contains(kVorbisComment_MetadataBlockPicture)) && song->url().isLocalFile()) song->set_art_embedded(true);
+  if (map.contains(kVorbisComment_Disc)) disc = TagLibStringToQString(map[kVorbisComment_Disc].front()).trimmed();
+  if (map.contains(kVorbisComment_Compilation)) compilation = TagLibStringToQString(map[kVorbisComment_Compilation].front()).trimmed();
+  if ((map.contains(kVorbisComment_CoverArt) || map.contains(kVorbisComment_MetadataBlockPicture)) && song.url().isLocalFile()) song.set_art_embedded(true);
 
-  if (map.contains(kVorbisComment_FMPS_Playcount) && song->playcount() <= 0) {
+  if (map.contains(kVorbisComment_FMPS_Playcount) && song.playcount() <= 0) {
     const int playcount = TagLibStringToQString(map[kVorbisComment_FMPS_Playcount].front()).trimmed().toInt();
     if (playcount > 0) {
-      song->set_playcount(static_cast<uint>(playcount));
+      song.set_playcount(static_cast<uint>(playcount));
     }
   }
-  if (map.contains(kVorbisComment_FMPS_Rating) && song->rating() <= 0) {
+  if (map.contains(kVorbisComment_FMPS_Rating) && song.rating() <= 0) {
     const float rating = TagLibStringToQString(map[kVorbisComment_FMPS_Rating].front()).trimmed().toFloat();
     if (IsValidFMPSRating(rating)) {
-      song->set_rating(rating);
+      song.set_rating(rating);
     }
   }
 
@@ -1231,57 +1243,57 @@ void TaggerTagLib::ParseVorbisComments(const TagLib::Ogg::FieldListMap &map, QSt
   }
   if (map.contains(kVorbisComment_UnsyncedLyrics)) SetLyricsFromTag(song, TagLibStringToQString(map[kVorbisComment_UnsyncedLyrics].front()));
 
-  if (map.contains(kVorbisComment_BPM)) song->set_bpm(TagLibStringToQString(map[kVorbisComment_BPM].front()).toFloat());
-  if (map.contains(kVorbisComment_Mood)) song->set_mood(map[kVorbisComment_Mood].front());
-  if (map.contains(kVorbisComment_Initial_Key)) song->set_initial_key(map[kVorbisComment_Initial_Key].front());
+  if (map.contains(kVorbisComment_BPM)) song.set_bpm(TagLibStringToQString(map[kVorbisComment_BPM].front()).toFloat());
+  if (map.contains(kVorbisComment_Mood)) song.set_mood(map[kVorbisComment_Mood].front());
+  if (map.contains(kVorbisComment_Initial_Key)) song.set_initial_key(map[kVorbisComment_Initial_Key].front());
 
-  if (map.contains(kVorbisComment_AcoustId)) song->set_acoustid_id(map[kVorbisComment_AcoustId].front());
-  if (map.contains(kVorbisComment_AcoustId_Fingerprint)) song->set_acoustid_fingerprint(map[kVorbisComment_AcoustId_Fingerprint].front());
+  if (map.contains(kVorbisComment_AcoustId)) song.set_acoustid_id(map[kVorbisComment_AcoustId].front());
+  if (map.contains(kVorbisComment_AcoustId_Fingerprint)) song.set_acoustid_fingerprint(map[kVorbisComment_AcoustId_Fingerprint].front());
 
-  if (map.contains(kVorbisComment_MusicBrainz_AlbumArtistId)) song->set_musicbrainz_album_artist_id(map[kVorbisComment_MusicBrainz_AlbumArtistId].front());
-  if (map.contains(kVorbisComment_MusicBrainz_ArtistId)) song->set_musicbrainz_artist_id(map[kVorbisComment_MusicBrainz_ArtistId].front());
-  if (map.contains(kVorbisComment_MusicBrainz_OriginalArtistId)) song->set_musicbrainz_original_artist_id(map[kVorbisComment_MusicBrainz_OriginalArtistId].front());
-  if (map.contains(kVorbisComment_MusicBrainz_AlbumId)) song->set_musicbrainz_album_id(map[kVorbisComment_MusicBrainz_AlbumId].front());
-  if (map.contains(kVorbisComment_MusicBrainz_OriginalAlbumId)) song->set_musicbrainz_original_album_id(map[kVorbisComment_MusicBrainz_OriginalAlbumId].front());
-  if (map.contains(kVorbisComment_MusicBrainz_TackId)) song->set_musicbrainz_recording_id(map[kVorbisComment_MusicBrainz_TackId].front());
-  if (map.contains(kVorbisComment_MusicBrainz_ReleaseTrackId)) song->set_musicbrainz_track_id(map[kVorbisComment_MusicBrainz_ReleaseTrackId].front());
-  if (map.contains(kVorbisComment_MusicBrainz_DiscId)) song->set_musicbrainz_disc_id(map[kVorbisComment_MusicBrainz_DiscId].front());
-  if (map.contains(kVorbisComment_MusicBrainz_ReleaseGroupId)) song->set_musicbrainz_release_group_id(map[kVorbisComment_MusicBrainz_ReleaseGroupId].front());
-  if (map.contains(kVorbisComment_MusicBrainz_WorkId)) song->set_musicbrainz_work_id(map[kVorbisComment_MusicBrainz_WorkId].front());
+  if (map.contains(kVorbisComment_MusicBrainz_AlbumArtistId)) song.set_musicbrainz_album_artist_id(map[kVorbisComment_MusicBrainz_AlbumArtistId].front());
+  if (map.contains(kVorbisComment_MusicBrainz_ArtistId)) song.set_musicbrainz_artist_id(map[kVorbisComment_MusicBrainz_ArtistId].front());
+  if (map.contains(kVorbisComment_MusicBrainz_OriginalArtistId)) song.set_musicbrainz_original_artist_id(map[kVorbisComment_MusicBrainz_OriginalArtistId].front());
+  if (map.contains(kVorbisComment_MusicBrainz_AlbumId)) song.set_musicbrainz_album_id(map[kVorbisComment_MusicBrainz_AlbumId].front());
+  if (map.contains(kVorbisComment_MusicBrainz_OriginalAlbumId)) song.set_musicbrainz_original_album_id(map[kVorbisComment_MusicBrainz_OriginalAlbumId].front());
+  if (map.contains(kVorbisComment_MusicBrainz_TackId)) song.set_musicbrainz_recording_id(map[kVorbisComment_MusicBrainz_TackId].front());
+  if (map.contains(kVorbisComment_MusicBrainz_ReleaseTrackId)) song.set_musicbrainz_track_id(map[kVorbisComment_MusicBrainz_ReleaseTrackId].front());
+  if (map.contains(kVorbisComment_MusicBrainz_DiscId)) song.set_musicbrainz_disc_id(map[kVorbisComment_MusicBrainz_DiscId].front());
+  if (map.contains(kVorbisComment_MusicBrainz_ReleaseGroupId)) song.set_musicbrainz_release_group_id(map[kVorbisComment_MusicBrainz_ReleaseGroupId].front());
+  if (map.contains(kVorbisComment_MusicBrainz_WorkId)) song.set_musicbrainz_work_id(map[kVorbisComment_MusicBrainz_WorkId].front());
 
-  if (map.contains(kVorbisComment_R128_Track_Gain)) song ->set_ebur128_integrated_loudness_lufs(-23.0 - (TagLibStringToQString(map[kVorbisComment_R128_Track_Gain].front()).toDouble() / 256.0));
+  if (map.contains(kVorbisComment_R128_Track_Gain)) song.set_ebur128_integrated_loudness_lufs(-23.0 - (TagLibStringToQString(map[kVorbisComment_R128_Track_Gain].front()).toDouble() / 256.0));
 
 }
 
-void TaggerTagLib::ParseAPETags(const TagLib::APE::ItemListMap &map, QString *disc, QString *compilation, Song *song) const {
+void TaggerTagLib::ParseAPETags(const TagLib::APE::ItemListMap &map, QString &disc, QString &compilation, Song &song) const {
 
   TagLib::APE::ItemListMap::ConstIterator it = map.find(kAPE_AlbumArtist);
   if (it != map.end()) {
     TagLib::StringList album_artists = it->second.values();
     if (!album_artists.isEmpty()) {
-      song->set_albumartist(album_artists.front());
+      song.set_albumartist(album_artists.front());
     }
   }
 
-  if (map.find(kAPE_CoverArt) != map.end() && song->url().isLocalFile()) song->set_art_embedded(true);
+  if (map.find(kAPE_CoverArt) != map.end() && song.url().isLocalFile()) song.set_art_embedded(true);
   if (map.contains(kAPE_Compilation)) {
-    *compilation = TagLibStringToQString(TagLib::String::number(map[kAPE_Compilation].toString().toInt()));
+    compilation = TagLibStringToQString(TagLib::String::number(map[kAPE_Compilation].toString().toInt()));
   }
 
   if (map.contains(kAPE_Disc)) {
-    *disc = TagLibStringToQString(TagLib::String::number(map[kAPE_Disc].toString().toInt()));
+    disc = TagLibStringToQString(TagLib::String::number(map[kAPE_Disc].toString().toInt()));
   }
 
   if (map.contains(kAPE_Performer)) {
-    song->set_performer(map[kAPE_Performer].values().toString(", "));
+    song.set_performer(map[kAPE_Performer].values().toString(", "));
   }
 
   if (map.contains(kAPE_Composer)) {
-    song->set_composer(map[kAPE_Composer].values().toString(", "));
+    song.set_composer(map[kAPE_Composer].values().toString(", "));
   }
 
   if (map.contains(kAPE_Grouping)) {
-    song->set_grouping(map[kAPE_Grouping].values().toString(" "));
+    song.set_grouping(map[kAPE_Grouping].values().toString(" "));
   }
 
   if (map.contains(kAPE_Lyrics)) {
@@ -1294,82 +1306,82 @@ void TaggerTagLib::ParseAPETags(const TagLib::APE::ItemListMap &map, QString *di
 
   if (map.contains(kAPE_FMPS_Playcount)) {
     const int playcount = TagLibStringToQString(map[kAPE_FMPS_Playcount].toString()).toInt();
-    if (song->playcount() <= 0 && playcount > 0) {
-      song->set_playcount(static_cast<uint>(playcount));
+    if (song.playcount() <= 0 && playcount > 0) {
+      song.set_playcount(static_cast<uint>(playcount));
     }
   }
 
   if (map.contains(kAPE_FMPS_Rating)) {
     const float rating = TagLibStringToQString(map[kAPE_FMPS_Rating].toString()).toFloat();
-    if (song->rating() <= 0 && IsValidFMPSRating(rating)) {
-      song->set_rating(rating);
+    if (song.rating() <= 0 && IsValidFMPSRating(rating)) {
+      song.set_rating(rating);
     }
   }
 
   if (map.contains(kAPE_BPM)) {
-    song->set_bpm(TagLibStringToQString(map[kAPE_BPM].toString()).toFloat());
+    song.set_bpm(TagLibStringToQString(map[kAPE_BPM].toString()).toFloat());
   }
 
-  if (map.contains(kAPE_AcoustId)) song->set_acoustid_id(map[kAPE_AcoustId].toString());
-  if (map.contains(kAPE_AcoustId_Fingerprint)) song->set_acoustid_fingerprint(map[kAPE_AcoustId_Fingerprint].toString());
+  if (map.contains(kAPE_AcoustId)) song.set_acoustid_id(map[kAPE_AcoustId].toString());
+  if (map.contains(kAPE_AcoustId_Fingerprint)) song.set_acoustid_fingerprint(map[kAPE_AcoustId_Fingerprint].toString());
 
-  if (map.contains(kAPE_MusicBrainz_AlbumArtistId)) song->set_musicbrainz_album_artist_id(map[kAPE_MusicBrainz_AlbumArtistId].toString());
-  if (map.contains(kAPE_MusicBrainz_ArtistId)) song->set_musicbrainz_artist_id(map[kAPE_MusicBrainz_ArtistId].toString());
-  if (map.contains(kAPE_MusicBrainz_OriginalArtistId)) song->set_musicbrainz_original_artist_id(map[kAPE_MusicBrainz_OriginalArtistId].toString());
-  if (map.contains(kAPE_MusicBrainz_AlbumId)) song->set_musicbrainz_album_id(map[kAPE_MusicBrainz_AlbumId].toString());
-  if (map.contains(kAPE_MusicBrainz_OriginalAlbumId)) song->set_musicbrainz_original_album_id(map[kAPE_MusicBrainz_OriginalAlbumId].toString());
-  if (map.contains(kAPE_MusicBrainz_TackId)) song->set_musicbrainz_recording_id(map[kAPE_MusicBrainz_TackId].toString());
-  if (map.contains(kAPE_MusicBrainz_ReleaseTrackId)) song->set_musicbrainz_track_id(map[kAPE_MusicBrainz_ReleaseTrackId].toString());
-  if (map.contains(kAPE_MusicBrainz_DiscId)) song->set_musicbrainz_disc_id(map[kAPE_MusicBrainz_DiscId].toString());
-  if (map.contains(kAPE_MusicBrainz_ReleaseGroupId)) song->set_musicbrainz_release_group_id(map[kAPE_MusicBrainz_ReleaseGroupId].toString());
-  if (map.contains(kAPE_MusicBrainz_WorkId)) song->set_musicbrainz_work_id(map[kAPE_MusicBrainz_WorkId].toString());
+  if (map.contains(kAPE_MusicBrainz_AlbumArtistId)) song.set_musicbrainz_album_artist_id(map[kAPE_MusicBrainz_AlbumArtistId].toString());
+  if (map.contains(kAPE_MusicBrainz_ArtistId)) song.set_musicbrainz_artist_id(map[kAPE_MusicBrainz_ArtistId].toString());
+  if (map.contains(kAPE_MusicBrainz_OriginalArtistId)) song.set_musicbrainz_original_artist_id(map[kAPE_MusicBrainz_OriginalArtistId].toString());
+  if (map.contains(kAPE_MusicBrainz_AlbumId)) song.set_musicbrainz_album_id(map[kAPE_MusicBrainz_AlbumId].toString());
+  if (map.contains(kAPE_MusicBrainz_OriginalAlbumId)) song.set_musicbrainz_original_album_id(map[kAPE_MusicBrainz_OriginalAlbumId].toString());
+  if (map.contains(kAPE_MusicBrainz_TackId)) song.set_musicbrainz_recording_id(map[kAPE_MusicBrainz_TackId].toString());
+  if (map.contains(kAPE_MusicBrainz_ReleaseTrackId)) song.set_musicbrainz_track_id(map[kAPE_MusicBrainz_ReleaseTrackId].toString());
+  if (map.contains(kAPE_MusicBrainz_DiscId)) song.set_musicbrainz_disc_id(map[kAPE_MusicBrainz_DiscId].toString());
+  if (map.contains(kAPE_MusicBrainz_ReleaseGroupId)) song.set_musicbrainz_release_group_id(map[kAPE_MusicBrainz_ReleaseGroupId].toString());
+  if (map.contains(kAPE_MusicBrainz_WorkId)) song.set_musicbrainz_work_id(map[kAPE_MusicBrainz_WorkId].toString());
 
 }
 
-void TaggerTagLib::ParseMP4Tags(TagLib::MP4::Tag *tag, QString *disc, QString *compilation, Song *song) const {
+void TaggerTagLib::ParseMP4Tags(TagLib::MP4::Tag *tag, QString &disc, QString &compilation, Song &song) const {
 
   // Find album artists
   if (tag->item(kMP4_AlbumArtist).isValid()) {
     const TagLib::StringList album_artists = tag->item(kMP4_AlbumArtist).toStringList();
     if (!album_artists.isEmpty()) {
-      song->set_albumartist(album_artists.front());
+      song.set_albumartist(album_artists.front());
     }
   }
 
   // Find album cover art
-  if (tag->item(kMP4_CoverArt).isValid() && song->url().isLocalFile()) {
-    song->set_art_embedded(true);
+  if (tag->item(kMP4_CoverArt).isValid() && song.url().isLocalFile()) {
+    song.set_art_embedded(true);
   }
 
   if (tag->item(kMP4_Disc).isValid()) {
-    *disc = TagLibStringToQString(TagLib::String::number(tag->item(kMP4_Disc).toIntPair().first));
+    disc = TagLibStringToQString(TagLib::String::number(tag->item(kMP4_Disc).toIntPair().first));
   }
 
   if (tag->item(kMP4_Composer).isValid()) {
-    song->set_composer(tag->item(kMP4_Composer).toStringList().toString(", "));
+    song.set_composer(tag->item(kMP4_Composer).toStringList().toString(", "));
   }
   if (tag->item(kMP4_Grouping).isValid()) {
-    song->set_grouping(tag->item(kMP4_Grouping).toStringList().toString(" "));
+    song.set_grouping(tag->item(kMP4_Grouping).toStringList().toString(" "));
   }
   if (tag->item(kMP4_Lyrics).isValid()) {
     SetLyricsFromTag(song, TagLibStringToQString(tag->item(kMP4_Lyrics).toStringList().toString(" ")));
   }
 
   if (tag->item(kMP4_OriginalYear).isValid()) {
-    song->set_originalyear(TagLibStringToQString(tag->item(kMP4_OriginalYear).toStringList().toString('\n')).left(4).toInt());
+    song.set_originalyear(TagLibStringToQString(tag->item(kMP4_OriginalYear).toStringList().toString('\n')).left(4).toInt());
   }
 
   // The compilation is handled with the compilation of the other tag types, so a song which is explicitly not a compilation is not made a compilation because of the artist.
   if (tag->item(kMP4_Compilation).isValid()) {
-    *compilation = tag->item(kMP4_Compilation).toBool() ? u"1"_s : u"0"_s;
+    compilation = tag->item(kMP4_Compilation).toBool() ? u"1"_s : u"0"_s;
   }
 
   {
     const TagLib::MP4::Item item = tag->item(kMP4_FMPS_Playcount);
     if (item.isValid()) {
       const int playcount = TagLibStringToQString(item.toStringList().toString('\n')).toInt();
-      if (song->playcount() <= 0 && playcount > 0) {
-        song->set_playcount(static_cast<uint>(playcount));
+      if (song.playcount() <= 0 && playcount > 0) {
+        song.set_playcount(static_cast<uint>(playcount));
       }
     }
   }
@@ -1378,96 +1390,94 @@ void TaggerTagLib::ParseMP4Tags(TagLib::MP4::Tag *tag, QString *disc, QString *c
     const TagLib::MP4::Item item = tag->item(kMP4_FMPS_Rating);
     if (item.isValid()) {
       const float rating = TagLibStringToQString(item.toStringList().toString('\n')).toFloat();
-      if (song->rating() <= 0 && IsValidFMPSRating(rating)) {
-        song->set_rating(rating);
+      if (song.rating() <= 0 && IsValidFMPSRating(rating)) {
+        song.set_rating(rating);
       }
     }
   }
 
-  song->set_comment(tag->comment());
+  song.set_comment(tag->comment());
 
   // The BPM is an integer item, TagLib always reads it as an integer, so the string list is empty.
   if (tag->item(kMP4_BPM).isValid()) {
     const int bpm = tag->item(kMP4_BPM).toInt();
     if (bpm > 0) {
-      song->set_bpm(static_cast<float>(bpm));
+      song.set_bpm(static_cast<float>(bpm));
     }
   }
 
   if (tag->contains(kMP4_AcoustId)) {
-    song->set_acoustid_id(tag->item(kMP4_AcoustId).toStringList().toString());
+    song.set_acoustid_id(tag->item(kMP4_AcoustId).toStringList().toString());
   }
   if (tag->contains(kMP4_AcoustId_Fingerprint)) {
-    song->set_acoustid_fingerprint(tag->item(kMP4_AcoustId_Fingerprint).toStringList().toString());
+    song.set_acoustid_fingerprint(tag->item(kMP4_AcoustId_Fingerprint).toStringList().toString());
   }
 
   if (tag->contains(kMP4_MusicBrainz_AlbumArtistId)) {
-    song->set_musicbrainz_album_artist_id(TagLibStringListToSlashSeparatedString(tag->item(kMP4_MusicBrainz_AlbumArtistId).toStringList()));
+    song.set_musicbrainz_album_artist_id(TagLibStringListToSlashSeparatedString(tag->item(kMP4_MusicBrainz_AlbumArtistId).toStringList()));
   }
   if (tag->contains(kMP4_MusicBrainz_ArtistId)) {
-    song->set_musicbrainz_artist_id(TagLibStringListToSlashSeparatedString(tag->item(kMP4_MusicBrainz_ArtistId).toStringList()));
+    song.set_musicbrainz_artist_id(TagLibStringListToSlashSeparatedString(tag->item(kMP4_MusicBrainz_ArtistId).toStringList()));
   }
   if (tag->contains(kMP4_MusicBrainz_OriginalArtistId)) {
-    song->set_musicbrainz_original_artist_id(TagLibStringListToSlashSeparatedString(tag->item(kMP4_MusicBrainz_OriginalArtistId).toStringList()));
+    song.set_musicbrainz_original_artist_id(TagLibStringListToSlashSeparatedString(tag->item(kMP4_MusicBrainz_OriginalArtistId).toStringList()));
   }
   if (tag->contains(kMP4_MusicBrainz_AlbumId)) {
-    song->set_musicbrainz_album_id(tag->item(kMP4_MusicBrainz_AlbumId).toStringList().toString());
+    song.set_musicbrainz_album_id(tag->item(kMP4_MusicBrainz_AlbumId).toStringList().toString());
   }
   if (tag->contains(kMP4_MusicBrainz_OriginalAlbumId)) {
-    song->set_musicbrainz_original_album_id(tag->item(kMP4_MusicBrainz_OriginalAlbumId).toStringList().toString());
+    song.set_musicbrainz_original_album_id(tag->item(kMP4_MusicBrainz_OriginalAlbumId).toStringList().toString());
   }
   if (tag->contains(kMP4_MusicBrainz_RecordingId)) {
-    song->set_musicbrainz_recording_id(tag->item(kMP4_MusicBrainz_RecordingId).toStringList().toString());
+    song.set_musicbrainz_recording_id(tag->item(kMP4_MusicBrainz_RecordingId).toStringList().toString());
   }
   if (tag->contains(kMP4_MusicBrainz_TrackId)) {
-    song->set_musicbrainz_track_id(tag->item(kMP4_MusicBrainz_TrackId).toStringList().toString());
+    song.set_musicbrainz_track_id(tag->item(kMP4_MusicBrainz_TrackId).toStringList().toString());
   }
   if (tag->contains(kMP4_MusicBrainz_DiscId)) {
-    song->set_musicbrainz_disc_id(tag->item(kMP4_MusicBrainz_DiscId).toStringList().toString());
+    song.set_musicbrainz_disc_id(tag->item(kMP4_MusicBrainz_DiscId).toStringList().toString());
   }
   if (tag->contains(kMP4_MusicBrainz_ReleaseGroupId)) {
-    song->set_musicbrainz_release_group_id(tag->item(kMP4_MusicBrainz_ReleaseGroupId).toStringList().toString());
+    song.set_musicbrainz_release_group_id(tag->item(kMP4_MusicBrainz_ReleaseGroupId).toStringList().toString());
   }
   if (tag->contains(kMP4_MusicBrainz_WorkId)) {
-    song->set_musicbrainz_work_id(TagLibStringListToSlashSeparatedString(tag->item(kMP4_MusicBrainz_WorkId).toStringList()));
+    song.set_musicbrainz_work_id(TagLibStringListToSlashSeparatedString(tag->item(kMP4_MusicBrainz_WorkId).toStringList()));
   }
 
 }
 
-void TaggerTagLib::ParseASFTags(TagLib::ASF::Tag *tag, QString *disc, QString *compilation, Song *song) const {
+void TaggerTagLib::ParseASFTags(TagLib::ASF::Tag *tag, QString &disc, QString &compilation, Song &song) const {
 
   Q_UNUSED(compilation);
 
   const TagLib::ASF::AttributeListMap &attributes_map = tag->attributeListMap();
   if (attributes_map.isEmpty()) return;
 
-  ParseASFAttribute(attributes_map, kASF_AlbumArtist, song->mutable_albumartist());
-  ParseASFAttribute(attributes_map, kASF_Composer, song->mutable_composer());
-  QString asf_lyrics;
-  ParseASFAttribute(attributes_map, kASF_Lyrics, &asf_lyrics);
-  if (!asf_lyrics.isEmpty()) {
-    SetLyricsFromTag(song, asf_lyrics);
+  if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_AlbumArtist)) song.set_albumartist(*value);
+  if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_Composer)) song.set_composer(*value);
+  if (const std::optional<TagLib::String> lyrics = ASFAttribute(attributes_map, kASF_Lyrics); lyrics && !lyrics->isEmpty()) {
+    SetLyricsFromTag(song, TagLibStringToQString(*lyrics));
   }
-  ParseASFAttribute(attributes_map, kASF_AcoustId, song->mutable_acoustid_id());
-  ParseASFAttribute(attributes_map, kASF_AcoustId_Fingerprint, song->mutable_acoustid_fingerprint());
-  ParseASFAttribute(attributes_map, kASF_MusicBrainz_AlbumArtistId, song->mutable_musicbrainz_album_artist_id());
-  ParseASFAttribute(attributes_map, kASF_MusicBrainz_ArtistId, song->mutable_musicbrainz_artist_id());
-  ParseASFAttribute(attributes_map, kASF_MusicBrainz_OriginalArtistId, song->mutable_musicbrainz_original_artist_id());
-  ParseASFAttribute(attributes_map, kASF_MusicBrainz_AlbumId, song->mutable_musicbrainz_album_id());
-  ParseASFAttribute(attributes_map, kASF_MusicBrainz_OriginalAlbumId, song->mutable_musicbrainz_original_album_id());
-  ParseASFAttribute(attributes_map, kASF_MusicBrainz_RecordingId, song->mutable_musicbrainz_recording_id());
-  ParseASFAttribute(attributes_map, kASF_MusicBrainz_TrackId, song->mutable_musicbrainz_track_id());
-  ParseASFAttribute(attributes_map, kASF_MusicBrainz_DiscId, song->mutable_musicbrainz_disc_id());
-  ParseASFAttribute(attributes_map, kASF_MusicBrainz_ReleaseGroupId, song->mutable_musicbrainz_release_group_id());
-  ParseASFAttribute(attributes_map, kASF_MusicBrainz_WorkId, song->mutable_musicbrainz_work_id());
+  if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_AcoustId)) song.set_acoustid_id(*value);
+  if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_AcoustId_Fingerprint)) song.set_acoustid_fingerprint(*value);
+  if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_MusicBrainz_AlbumArtistId)) song.set_musicbrainz_album_artist_id(*value);
+  if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_MusicBrainz_ArtistId)) song.set_musicbrainz_artist_id(*value);
+  if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_MusicBrainz_OriginalArtistId)) song.set_musicbrainz_original_artist_id(*value);
+  if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_MusicBrainz_AlbumId)) song.set_musicbrainz_album_id(*value);
+  if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_MusicBrainz_OriginalAlbumId)) song.set_musicbrainz_original_album_id(*value);
+  if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_MusicBrainz_RecordingId)) song.set_musicbrainz_recording_id(*value);
+  if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_MusicBrainz_TrackId)) song.set_musicbrainz_track_id(*value);
+  if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_MusicBrainz_DiscId)) song.set_musicbrainz_disc_id(*value);
+  if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_MusicBrainz_ReleaseGroupId)) song.set_musicbrainz_release_group_id(*value);
+  if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_MusicBrainz_WorkId)) song.set_musicbrainz_work_id(*value);
 
   // The disc can include the number of discs, like "1/2", which is handled with the disc of the other tag types, so only set the text here.
   if (attributes_map.contains(kASF_Disc)) {
-    *disc = ASFDiscText(attributes_map);
+    disc = ASFDiscText(attributes_map);
   }
 
   if (const std::optional<int> originalyear = ASFOriginalYear(attributes_map)) {
-    song->set_originalyear(*originalyear);
+    song.set_originalyear(*originalyear);
   }
 
   if (attributes_map.contains(kASF_FMPS_Playcount)) {
@@ -1478,8 +1488,8 @@ void TaggerTagLib::ParseASFTags(TagLib::ASF::Tag *tag, QString *disc, QString *c
       for (const TagLib::ASF::Attribute &attribute : attributes) {
         playcount = std::max(playcount, TagLibStringToQString(attribute.toString()).toInt());
       }
-      if (song->playcount() <= 0 && playcount > 0) {
-        song->set_playcount(static_cast<uint>(playcount));
+      if (song.playcount() <= 0 && playcount > 0) {
+        song.set_playcount(static_cast<uint>(playcount));
       }
     }
   }
@@ -1490,20 +1500,9 @@ void TaggerTagLib::ParseASFTags(TagLib::ASF::Tag *tag, QString *disc, QString *c
       // Older versions added a new value on every save instead of replacing it, and TagLib does not keep the order of the values, so which one is the most recent is not known.
       // Saving the rating again replaces all of them.
       float rating = TagLibStringToQString(attributes.front().toString()).toFloat();
-      if (song->rating() <= 0 && IsValidFMPSRating(rating)) {
-        song->set_rating(rating);
+      if (song.rating() <= 0 && IsValidFMPSRating(rating)) {
+        song.set_rating(rating);
       }
-    }
-  }
-
-}
-
-void TaggerTagLib::ParseASFAttribute(const TagLib::ASF::AttributeListMap &attributes_map, const char *attribute, QString *str) const {
-
-  if (attributes_map.contains(attribute)) {
-    const TagLib::ASF::AttributeList &attributes = attributes_map[attribute];
-    if (!attributes.isEmpty()) {
-      *str = TagLibStringToQString(attributes.front().toString());
     }
   }
 
@@ -1952,26 +1951,26 @@ bool TaggerTagLib::WriteLyricsToTags(const Song::StorageType storage_type) {
 
 }
 
-void TaggerTagLib::SetLyricsFromTag(Song *song, const QString &lyrics) {
+void TaggerTagLib::SetLyricsFromTag(Song &song, const QString &lyrics) {
 
   // When reading into an existing song, for example when reloading a playlist item, lyrics stored in the database take precedence over lyrics left in the tags.
-  if (song->lyrics_storage_type() == Song::StorageType::Database) return;
+  if (song.lyrics_storage_type() == Song::StorageType::Database) return;
 
-  song->set_lyrics(lyrics);
+  song.set_lyrics(lyrics);
   if (!lyrics.isEmpty()) {
-    song->set_lyrics_storage_type(Song::StorageType::Tag);
+    song.set_lyrics_storage_type(Song::StorageType::Tag);
   }
 
 }
 
-void TaggerTagLib::SetSyncedLyricsFromTag(Song *song, const QString &synced_lyrics) {
+void TaggerTagLib::SetSyncedLyricsFromTag(Song &song, const QString &synced_lyrics) {
 
   // When reading into an existing song, synchronized lyrics stored in the database or an LRC file take precedence over synchronized lyrics left in the tags.
-  if (song->synced_lyrics_storage_type() == Song::StorageType::Database || song->synced_lyrics_storage_type() == Song::StorageType::File) return;
+  if (song.synced_lyrics_storage_type() == Song::StorageType::Database || song.synced_lyrics_storage_type() == Song::StorageType::File) return;
 
-  song->set_synced_lyrics(synced_lyrics);
+  song.set_synced_lyrics(synced_lyrics);
   if (!synced_lyrics.isEmpty()) {
-    song->set_synced_lyrics_storage_type(Song::StorageType::Tag);
+    song.set_synced_lyrics_storage_type(Song::StorageType::Tag);
   }
 
 }

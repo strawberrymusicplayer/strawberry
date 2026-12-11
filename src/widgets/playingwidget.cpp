@@ -549,7 +549,7 @@ void PlayingWidget::dragEnterEvent(QDragEnterEvent *e) {
 
 void PlayingWidget::dropEvent(QDropEvent *e) {
 
-  album_cover_choice_controller_->SaveCover(&song_, e);
+  album_cover_choice_controller_->SaveCover(song_, e);
 
   QWidget::dropEvent(e);
 

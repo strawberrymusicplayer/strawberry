@@ -47,7 +47,7 @@ class StreamingSearchSortModel : public QSortFilterProxyModel {
   bool lessThan(const QModelIndex &left, const QModelIndex &right) const override;
 
  private:
-  void GetChildResults(const QModelIndex &proxy_index, StreamingSearchModel::ResultList *results, QSet<QModelIndex> *visited) const;
+  void GetChildResults(const QModelIndex &proxy_index, StreamingSearchModel::ResultList &results, QSet<QModelIndex> &visited) const;
 };
 
 #endif  // STREAMINGSEARCHSORTMODEL_H

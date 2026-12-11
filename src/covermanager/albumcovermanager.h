@@ -162,7 +162,7 @@ class AlbumCoverManager : public QMainWindow {
   bool ShouldHide(const AlbumItem &album_item, const QString &filter, const HideCovers hide_covers) const;
   void SaveAndSetCover(AlbumItem *album_item, const AlbumCoverImageResult &result);
 
-  void SaveImageToAlbums(Song *song, const AlbumCoverImageResult &result);
+  void SaveImageToAlbums(Song &song, const AlbumCoverImageResult &result);
 
   SongList GetSongsInAlbums(const QModelIndexList &indexes) const;
   SongMimeData *GetMimeDataForAlbums(const QModelIndexList &indexes) const;

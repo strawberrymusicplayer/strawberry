@@ -450,7 +450,7 @@ void PlaylistListContainer::Delete() {
 
       case PlaylistListModel::Type_Folder:
         // Find all the playlists inside.
-        RecursivelyFindPlaylists(idx, &ids);
+        RecursivelyFindPlaylists(idx, ids);
         folders_to_delete << idx;
         break;
 
@@ -482,11 +482,11 @@ void PlaylistListContainer::Delete() {
 
 }
 
-void PlaylistListContainer::RecursivelyFindPlaylists(const QModelIndex &parent, QSet<int> *ids) const {
+void PlaylistListContainer::RecursivelyFindPlaylists(const QModelIndex &parent, QSet<int> &ids) const {
 
   switch (parent.data(PlaylistListModel::Role_Type).toInt()) {
     case PlaylistListModel::Type_Playlist:
-      ids->insert(parent.data(PlaylistListModel::Role_PlaylistId).toInt());
+      ids.insert(parent.data(PlaylistListModel::Role_PlaylistId).toInt());
       break;
 
     case PlaylistListModel::Type_Folder:

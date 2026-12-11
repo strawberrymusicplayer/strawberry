@@ -76,10 +76,10 @@ class GPodDevice : public ConnectedDevice, public virtual MusicStorage {
 
   static QStringList url_schemes() { return QStringList() << QStringLiteral("ipod"); }
 
-  bool GetSupportedFiletypes(QList<Song::FileType> *ret) override;
+  bool GetSupportedFiletypes(QList<Song::FileType> &filetypes) override;
   bool UsesAlbumCoverFiles() const override { return true; }
 
-  bool StartCopy(QList<Song::FileType> *supported_filetypes) override;
+  bool StartCopy(QList<Song::FileType> &supported_filetypes) override;
   bool CopyToStorage(const CopyJob &job, QString &error_text) override;
   bool FinishCopy(bool success, QString &error_text) override;
 

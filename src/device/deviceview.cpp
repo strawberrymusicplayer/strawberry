@@ -413,24 +413,24 @@ DeviceView::StorageSongsList DeviceView::GetSelectedSongsByStorage() const {
     const QModelIndex device_index = FindParentDevice(merged_index);
     if (!device_index.isValid()) continue;
 
-    AddStorageSongs(&storage_songs_list, device_index.data(MusicStorage::Role_Storage).value<SharedPtr<MusicStorage>>(), collection->GetChildSongs(collection_index));
+    AddStorageSongs(storage_songs_list, device_index.data(MusicStorage::Role_Storage).value<SharedPtr<MusicStorage>>(), collection->GetChildSongs(collection_index));
   }
   return storage_songs_list;
 
 }
 
-void DeviceView::AddStorageSongs(StorageSongsList *storage_songs_list, const SharedPtr<MusicStorage> &storage, const SongList &songs) {
+void DeviceView::AddStorageSongs(StorageSongsList &storage_songs_list, const SharedPtr<MusicStorage> &storage, const SongList &songs) {
 
   if (!storage || songs.isEmpty()) return;
 
-  for (StorageSongs &storage_songs : *storage_songs_list) {
+  for (StorageSongs &storage_songs : storage_songs_list) {
     if (storage_songs.storage == storage) {
       storage_songs.songs << songs;
       return;
     }
   }
 
-  storage_songs_list->append(StorageSongs{storage, songs});
+  storage_songs_list.append(StorageSongs{storage, songs});
 
 }
 

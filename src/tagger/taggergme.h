@@ -30,7 +30,7 @@
 
 namespace GME {
 bool IsSupportedFormat(const QFileInfo &fileinfo);
-TaggerResult ReadFile(const QFileInfo &fileinfo, Song *song);
+TaggerResult ReadFile(const QFileInfo &fileinfo, Song &song);
 
 uint32_t UnpackBytes32(const char *const bytes, size_t length);
 
@@ -71,7 +71,7 @@ enum class xID6_TYPE {
   Integer = 0x4
 };
 
-TaggerResult Read(const QFileInfo &fileinfo, Song *song);
+TaggerResult Read(const QFileInfo &fileinfo, Song &song);
 QString ReadFixedString(const QByteArray &data);
 int GetNextMemAddressAlign32bit(const int input);
 quint64 ConvertSPCStringToNum(const QByteArray &arr);
@@ -88,7 +88,7 @@ constexpr int LOOP_SAMPLE_COUNT = 0x20;
 constexpr int SAMPLE_TIMEBASE = 44100;
 constexpr int GST_GME_LOOP_TIME_MS = 8000;
 
-TaggerResult Read(const QFileInfo &fileinfo, Song *song);
+TaggerResult Read(const QFileInfo &fileinfo, Song &song);
 // Takes in two QByteArrays, expected to be 4 bytes long. Desired length is returned via output parameter out_length. Returns false on error.
 bool GetPlaybackLength(const QByteArray &sample_count_bytes, const QByteArray &loop_count_bytes, quint64 &out_length);
 
@@ -105,10 +105,10 @@ class TaggerGME : public TaggerBase {
 
   TaggerResult IsMediaFile(const QString &filename) const override;
 
-  TaggerResult ReadFile(const QString &filename, Song *song) const override;
+  TaggerResult ReadFile(const QString &filename, Song &song) const override;
 
 #ifdef HAVE_STREAMTAGREADER
-  TaggerResult ReadStream(const QUrl &url, const QString &filename, const quint64 size, const quint64 mtime, const QString &token_type, const QString &access_token, Song *song) const override;
+  TaggerResult ReadStream(const QUrl &url, const QString &filename, const quint64 size, const quint64 mtime, const QString &token_type, const QString &access_token, Song &song) const override;
 #endif
 
   TaggerResult WriteFile(const QString &filename, const Song &song, const SaveTagsOptions save_tags_options, const SaveTagCoverData &save_tag_cover_data, const TagID3v2Version id3v2_version) const override;

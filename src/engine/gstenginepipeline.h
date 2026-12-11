@@ -250,7 +250,7 @@ class GstEnginePipeline : public QObject {
   // Sets the pending seek, and requests the next uri to be reset when that is not requested yet, returns true when it is requested now.
   bool SetPendingSeekForNextUriReset(const qint64 nanosec, const int expected_track_changes);
   // The seek is not taken while it waits for the next uri to be reset when keep_for_next_uri_reset is set.
-  qint64 TakePendingSeek(int *expected_track_changes, int *seek_generation, const bool keep_for_next_uri_reset = false);
+  qint64 TakePendingSeek(int &expected_track_changes, int &seek_generation, const bool keep_for_next_uri_reset = false);
   void SeekAsync(const qint64 nanosec, const int expected_track_changes, const int seek_generation);
   void SeekDelayed(const qint64 nanosec, const int expected_track_changes, const int seek_generation);
   void QueuePendingSeek();

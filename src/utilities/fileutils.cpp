@@ -160,7 +160,7 @@ enum class DirectoryIdResult {
 
 // Gets the volume serial number and the 128-bit file ID of the existing directory, the links in the path are followed.
 // The 64-bit file index is not used, it's not unique on ReFS.
-DirectoryIdResult GetDirectoryId(const QString &directory, FILE_ID_INFO *file_id_info) {
+DirectoryIdResult GetDirectoryId(const QString &directory, FILE_ID_INFO &file_id_info) {
 
   // A shortcut is resolved like Qt does for the file information, CreateFileW() would open the shortcut file itself.
   // The target of a broken shortcut is empty, it can't be opened.
@@ -182,7 +182,7 @@ DirectoryIdResult GetDirectoryId(const QString &directory, FILE_ID_INFO *file_id
     return DirectoryIdResult::NotDirectory;
   }
 
-  const bool success = ::GetFileInformationByHandleEx(handle, FileIdInfo, file_id_info, sizeof(FILE_ID_INFO)) != 0;
+  const bool success = ::GetFileInformationByHandleEx(handle, FileIdInfo, &file_id_info, sizeof(FILE_ID_INFO)) != 0;
   ::CloseHandle(handle);
   if (!success) return DirectoryIdResult::Unavailable;
 
@@ -190,7 +190,7 @@ DirectoryIdResult GetDirectoryId(const QString &directory, FILE_ID_INFO *file_id
   FILE_ID_128 zero_file_id {};
   FILE_ID_128 invalid_file_id {};
   std::memset(invalid_file_id.Identifier, 0xFF, sizeof(invalid_file_id.Identifier));
-  if (std::memcmp(&file_id_info->FileId, &zero_file_id, sizeof(FILE_ID_128)) == 0 || std::memcmp(&file_id_info->FileId, &invalid_file_id, sizeof(FILE_ID_128)) == 0) {
+  if (std::memcmp(&file_id_info.FileId, &zero_file_id, sizeof(FILE_ID_128)) == 0 || std::memcmp(&file_id_info.FileId, &invalid_file_id, sizeof(FILE_ID_128)) == 0) {
     return DirectoryIdResult::Unavailable;
   }
 
@@ -213,7 +213,7 @@ struct FileEntryId {
 
 // Gets the identity of the directory entry itself, a link is not followed, like lstat() on Unix.
 // The normalized path has the long names and the case of the entries on the filesystem, also when the path has short 8.3 names.
-FileEntryIdResult GetFileEntryId(const QString &filename, FileEntryId *file_entry_id) {
+FileEntryIdResult GetFileEntryId(const QString &filename, FileEntryId &file_entry_id) {
 
   // Opened without access, so it doesn't conflict with other handles, the backup semantics flag is needed to open a directory.
   const HANDLE handle = ::CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(filename).utf16()), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
@@ -223,15 +223,15 @@ FileEntryIdResult GetFileEntryId(const QString &filename, FileEntryId *file_entr
   }
 
   BY_HANDLE_FILE_INFORMATION file_information {};
-  bool success = ::GetFileInformationByHandle(handle, &file_information) != 0 && ::GetFileInformationByHandleEx(handle, FileIdInfo, &file_entry_id->file_id_info, sizeof(FILE_ID_INFO)) != 0;
+  bool success = ::GetFileInformationByHandle(handle, &file_information) != 0 && ::GetFileInformationByHandleEx(handle, FileIdInfo, &file_entry_id.file_id_info, sizeof(FILE_ID_INFO)) != 0;
   if (success) {
-    file_entry_id->links = file_information.nNumberOfLinks;
+    file_entry_id.links = file_information.nNumberOfLinks;
     const DWORD length = ::GetFinalPathNameByHandleW(handle, nullptr, 0, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
     if (length > 0) {
       std::vector<wchar_t> buffer(length);
       const DWORD final_length = ::GetFinalPathNameByHandleW(handle, buffer.data(), length, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
       if (final_length > 0 && final_length < length) {
-        file_entry_id->final_path = QString::fromWCharArray(buffer.data(), static_cast<qsizetype>(final_length));
+        file_entry_id.final_path = QString::fromWCharArray(buffer.data(), static_cast<qsizetype>(final_length));
       }
     }
   }
@@ -242,7 +242,7 @@ FileEntryIdResult GetFileEntryId(const QString &filename, FileEntryId *file_entr
   FILE_ID_128 zero_file_id {};
   FILE_ID_128 invalid_file_id {};
   std::memset(invalid_file_id.Identifier, 0xFF, sizeof(invalid_file_id.Identifier));
-  if (std::memcmp(&file_entry_id->file_id_info.FileId, &zero_file_id, sizeof(FILE_ID_128)) == 0 || std::memcmp(&file_entry_id->file_id_info.FileId, &invalid_file_id, sizeof(FILE_ID_128)) == 0) {
+  if (std::memcmp(&file_entry_id.file_id_info.FileId, &zero_file_id, sizeof(FILE_ID_128)) == 0 || std::memcmp(&file_entry_id.file_id_info.FileId, &invalid_file_id, sizeof(FILE_ID_128)) == 0) {
     return FileEntryIdResult::Unavailable;
   }
 
@@ -282,8 +282,8 @@ bool IsSameDirectory(const QString &directory1, const QString &directory2) {
   // Compare the directories by their volume serial number and file ID, the canonical paths keep the case of the paths and link targets, not the case of the directories on the filesystem.
   FILE_ID_INFO file_id_info1 {};
   FILE_ID_INFO file_id_info2 {};
-  const DirectoryIdResult result1 = GetDirectoryId(directory1, &file_id_info1);
-  const DirectoryIdResult result2 = GetDirectoryId(directory2, &file_id_info2);
+  const DirectoryIdResult result1 = GetDirectoryId(directory1, file_id_info1);
+  const DirectoryIdResult result2 = GetDirectoryId(directory2, file_id_info2);
   if (result1 == DirectoryIdResult::NotDirectory || result2 == DirectoryIdResult::NotDirectory) return false;
   if (result1 == DirectoryIdResult::Available && result2 == DirectoryIdResult::Available) {
     return file_id_info1.VolumeSerialNumber == file_id_info2.VolumeSerialNumber && std::memcmp(&file_id_info1.FileId, &file_id_info2.FileId, sizeof(FILE_ID_128)) == 0;
@@ -306,7 +306,7 @@ QByteArray DirectoryKey(const QString &directory) {
 #else
 #  ifdef Q_OS_WIN32
   FILE_ID_INFO file_id_info {};
-  if (GetDirectoryId(directory, &file_id_info) == DirectoryIdResult::Available) {
+  if (GetDirectoryId(directory, file_id_info) == DirectoryIdResult::Available) {
     return QByteArray::number(static_cast<qulonglong>(file_id_info.VolumeSerialNumber)) + ':' + QByteArray(reinterpret_cast<const char*>(file_id_info.FileId.Identifier), static_cast<qsizetype>(sizeof(file_id_info.FileId.Identifier))).toHex();
   }
 #  else
@@ -548,8 +548,8 @@ FileIdentity CompareFiles(const QString &filename1, const QString &filename2) {
   // QFileInfo treats a short 8.3 path and the long path of the same file as different files, so the files are compared by their volume serial number and file ID.
   FileEntryId file_entry_id1;
   FileEntryId file_entry_id2;
-  const FileEntryIdResult result1 = GetFileEntryId(filename1, &file_entry_id1);
-  const FileEntryIdResult result2 = GetFileEntryId(filename2, &file_entry_id2);
+  const FileEntryIdResult result1 = GetFileEntryId(filename1, file_entry_id1);
+  const FileEntryIdResult result2 = GetFileEntryId(filename2, file_entry_id2);
   if (result1 == FileEntryIdResult::Missing || result2 == FileEntryIdResult::Missing) return FileIdentity::Different;
   if (result1 == FileEntryIdResult::Available && result2 == FileEntryIdResult::Available) {
     if (file_entry_id1.file_id_info.VolumeSerialNumber != file_entry_id2.file_id_info.VolumeSerialNumber || std::memcmp(&file_entry_id1.file_id_info.FileId, &file_entry_id2.file_id_info.FileId, sizeof(FILE_ID_128)) != 0) {

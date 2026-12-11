@@ -114,8 +114,8 @@ class AlbumCoverChoiceController : public QWidget {
 
   // Lets the user choose a cover from disk. If no cover will be chosen or the chosen cover will not be a proper image, this returns an empty string.
   // Otherwise, the path to the chosen cover will be returned.
-  AlbumCoverImageResult LoadImageFromFile(Song *song);
-  QUrl LoadCoverFromFile(Song *song);
+  AlbumCoverImageResult LoadImageFromFile(Song &song);
+  QUrl LoadCoverFromFile(Song &song);
 
   // Shows a dialog that allows user to save the given image on disk.
   // The image is supposed to be the cover of the given song's album.
@@ -129,23 +129,23 @@ class AlbumCoverChoiceController : public QWidget {
 
   // Downloads the cover from an URL given by user.
   // This returns the downloaded image or null image if something went wrong for example when user cancelled the dialog.
-  void LoadCoverFromURL(Song *song);
+  void LoadCoverFromURL(Song &song);
   AlbumCoverImageResult LoadImageFromURL();
 
   // Lets the user choose a cover among all that have been found on last.fm.
   // Returns the chosen cover or null cover if user didn't choose anything.
-  void SearchForCover(Song *song);
-  AlbumCoverImageResult SearchForImage(Song *song);
+  void SearchForCover(Song &song);
+  AlbumCoverImageResult SearchForImage(Song &song);
 
-  void UnsetCover(Song *song);
+  void UnsetCover(Song &song);
 
   // Clears any album cover art associated with the song.
-  void ClearCover(Song *song);
+  void ClearCover(Song &song);
 
   // Physically deletes associated album covers from disk.
   // The cover files outside the album cover cache directory are only deleted when they are in the confirmed files from ConfirmDeleteCover(), and unchanged since.
   // When a cover file changed, nothing of the cover is deleted, and false is returned.
-  bool DeleteCover(Song *song, const bool unset = false, const ConfirmedCoverFiles &confirmed_files = ConfirmedCoverFiles());
+  bool DeleteCover(Song &song, const bool unset = false, const ConfirmedCoverFiles &confirmed_files = ConfirmedCoverFiles());
 
   // Returns the cover files which DeleteCover() deletes for the songs outside the album cover cache directory, like the album directory, since these can be the user's own images.
   static QStringList CoverFilesOutsideCache(const SongList &songs);
@@ -173,19 +173,19 @@ class AlbumCoverChoiceController : public QWidget {
   quint64 SearchCoverAutomatically(const Song &song);
 
   // Saves the chosen cover as manual cover path of this song in collection.
-  void SaveArtEmbeddedToSong(Song *song, const bool art_embedded, const QList<QUrl> &urls = QList<QUrl>());
-  void SaveArtAutomaticToSong(Song *song, const QUrl &art_automatic);
-  void SaveArtManualToSong(Song *song, const QUrl &art_manual);
-  void ClearAlbumCoverForSong(Song *song);
-  void UnsetAlbumCoverForSong(Song *song);
+  void SaveArtEmbeddedToSong(Song &song, const bool art_embedded, const QList<QUrl> &urls = QList<QUrl>());
+  void SaveArtAutomaticToSong(Song &song, const QUrl &art_automatic);
+  void SaveArtManualToSong(Song &song, const QUrl &art_manual);
+  void ClearAlbumCoverForSong(Song &song);
+  void UnsetAlbumCoverForSong(Song &song);
 
   // Saves the cover that the user picked through a drag and drop operation.
-  void SaveCover(Song *song, const QDropEvent *e);
+  void SaveCover(Song &song, const QDropEvent *e);
 
   // Saves the given image in album directory or cache as a cover for 'album artist' - 'album'. The method returns path of the image.
-  QUrl SaveCoverAutomatic(Song *song, const AlbumCoverImageResult &result);
+  QUrl SaveCoverAutomatic(Song &song, const AlbumCoverImageResult &result);
 
-  QUrl SaveCoverToFileAutomatic(const Song *song, const AlbumCoverImageResult &result, const bool force_overwrite = false);
+  QUrl SaveCoverToFileAutomatic(const Song &song, const AlbumCoverImageResult &result, const bool force_overwrite = false);
   QUrl SaveCoverToFileAutomatic(const Song::Source source, const QString &artist, const QString &album, const QString &album_id, const QString &album_dir, const AlbumCoverImageResult &result, const bool force_overwrite = false);
 
   void SaveCoverEmbeddedToCollectionSongs(const Song &song, const AlbumCoverImageResult &result);

@@ -486,7 +486,7 @@ SongList OrganizeDialog::LoadSongsBlocking(const QStringList &filenames) const {
     }
 
     Song song;
-    const TaggerResult result = tagger_client_->ReadFileBlocking(filename, &song);
+    const TaggerResult result = tagger_client_->ReadFileBlocking(filename, song);
     if (result.success() && song.is_valid()) {
       songs << song;
     }

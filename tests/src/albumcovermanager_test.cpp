@@ -169,7 +169,7 @@ class AlbumCoverManagerTest : public ::testing::Test {
   void SetSaveEmbeddedCover() { cover_manager_->album_cover_choice_controller_->set_save_embedded_cover_override(true); }
   void SaveImageToAlbums(const AlbumCoverImageResult &result) {
     Song song = cover_manager_->GetFirstSelectedAsSong();
-    cover_manager_->SaveImageToAlbums(&song, result);
+    cover_manager_->SaveImageToAlbums(song, result);
   }
   bool CoverIsBeingEmbedded(AlbumItem *album_item) const {
     for (const AlbumCoverManager::CoverSave &cover_save : std::as_const(cover_manager_->cover_saves_)) {

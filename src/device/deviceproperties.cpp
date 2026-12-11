@@ -307,7 +307,7 @@ void DeviceProperties::UpdateFormats() {
     // The formats are returned instead of written to this dialog, which can be deleted before the formats are loaded.
     QFuture<SupportedFormatsResult> future = QtConcurrent::run([device]() mutable {
       QList<Song::FileType> supported_formats;
-      const bool success = device->GetSupportedFiletypes(&supported_formats);
+      const bool success = device->GetSupportedFiletypes(supported_formats);
       // The reference to the device is released in the thread of the device, it's the last one when the device was closed while the formats were loaded, and the device must not be deleted in this thread-pool thread.
       // It's released when the call runs, not when the call is deleted, before Qt 6.6 this thread can delete the call after it ran.
       ConnectedDevice *device_context = &*device;

@@ -74,7 +74,7 @@ class StreamingSearchModel : public QStandardItemModel {
   void AddResults(const StreamingSearchModel::ResultList &results);
 
  private:
-  QStandardItem *BuildContainers(const Song &song, QStandardItem *parent, QStringList *key, const int level = 0);
+  QStandardItem *BuildContainers(const Song &song, QStandardItem *parent, QStringList &key, const int level = 0);
   QString AlbumQualifierSuffix(const Song &song) const;
   ResultList AllResults() const;
 

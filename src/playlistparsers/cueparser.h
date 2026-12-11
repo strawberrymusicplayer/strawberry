@@ -101,8 +101,8 @@ class CueParser : public ParserBase {
   static QList<CueEntry> ParseEntries(QIODevice *device, const QDir &dir);
   // Returns true when the indices of the track are valid, so Load() can return a song for it.
   static bool EntryHasValidIndices(const QList<CueEntry> &entries, const qsizetype i);
-  static bool UpdateSong(const CueEntry &entry, const QString &next_index, Song *song);
-  static bool UpdateLastSong(const CueEntry &entry, Song *song);
+  static bool UpdateSong(const CueEntry &entry, const QString &next_index, Song &song);
+  static bool UpdateLastSong(const CueEntry &entry, Song &song);
 
   static QStringList SplitCueLine(const QString &line);
   static qint64 IndexToMarker(const QString &index);

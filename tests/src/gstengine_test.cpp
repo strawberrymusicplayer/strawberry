@@ -131,7 +131,7 @@ class GstEngineTest {
   // Takes the pending seek which was already requested, like by Play() from an offset.
   static TakenSeek TakeRequestedPendingSeek(GstEngine &engine) {
     TakenSeek taken_seek{};
-    taken_seek.nanosec = engine.current_pipeline_->TakePendingSeek(&taken_seek.expected_track_changes, &taken_seek.seek_generation);
+    taken_seek.nanosec = engine.current_pipeline_->TakePendingSeek(taken_seek.expected_track_changes, taken_seek.seek_generation);
     return taken_seek;
   }
   static void QueueTakenSeek(GstEngine &engine, const TakenSeek &taken_seek) { engine.current_pipeline_->SeekAsync(taken_seek.nanosec, taken_seek.expected_track_changes, taken_seek.seek_generation); }

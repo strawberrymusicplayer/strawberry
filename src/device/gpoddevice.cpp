@@ -193,13 +193,11 @@ bool GPodDevice::Start() {
 
 }
 
-bool GPodDevice::StartCopy(QList<Song::FileType> *supported_filetypes) {
+bool GPodDevice::StartCopy(QList<Song::FileType> &supported_filetypes) {
 
   if (!Start()) return false;
 
-  if (supported_filetypes) GetSupportedFiletypes(supported_filetypes);
-
-  return true;
+  return GetSupportedFiletypes(supported_filetypes);
 
 }
 
@@ -464,9 +462,9 @@ bool GPodDevice::FinishDelete(bool success, QString &error_text) {
 
 }
 
-bool GPodDevice::GetSupportedFiletypes(QList<Song::FileType> *ret) {
-  *ret << Song::FileType::MP4;
-  *ret << Song::FileType::MPEG;
-  *ret << Song::FileType::ALAC;
+bool GPodDevice::GetSupportedFiletypes(QList<Song::FileType> &filetypes) {
+  filetypes << Song::FileType::MP4;
+  filetypes << Song::FileType::MPEG;
+  filetypes << Song::FileType::ALAC;
   return true;
 }

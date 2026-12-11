@@ -87,7 +87,7 @@ TEST(OrganizeDialogTest, DeletingWhileLoadingStopsLoading) {
   timer_read.start();
   for (const QString &filename : std::as_const(filenames)) {
     Song song;
-    ASSERT_TRUE(tagger_client->ReadFileBlocking(filename, &song).success());
+    ASSERT_TRUE(tagger_client->ReadFileBlocking(filename, song).success());
   }
   const qint64 read_msec = timer_read.elapsed();
 
@@ -226,7 +226,7 @@ class OrganizeDialogLoadTest : public ::testing::Test {
       const QString filename = temp_dir_.filePath(QStringLiteral("%1-%2.mp3").arg(name).arg(i));
       if (!QFile::copy(u":/audio/strawberry.mp3"_s, filename) || !QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner)) return QStringList();
       Song song(Song::Source::LocalFile);
-      if (!tagger_client_->ReadFileBlocking(filename, &song).success()) return QStringList();
+      if (!tagger_client_->ReadFileBlocking(filename, song).success()) return QStringList();
       song.set_title(QStringLiteral("%1 %2").arg(name).arg(i));
       if (!tagger_client_->WriteFileBlocking(filename, song, TaggerClient::SaveOption::Tags, SaveTagCoverData()).success()) return QStringList();
       filenames << filename;
@@ -280,7 +280,7 @@ TEST_F(OrganizeDialogLoadTest, SongsSetWhileLoadingReplaceLoadingFiles) {
   const QStringList files_b = CreateFiles(u"B"_s, 1);
   ASSERT_EQ(1, files_b.count());
   Song song_b(Song::Source::LocalFile);
-  ASSERT_TRUE(tagger_client_->ReadFileBlocking(files_b.first(), &song_b).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(files_b.first(), song_b).success());
 
   ASSERT_TRUE(QThreadPool::globalInstance()->waitForDone(10000));
   dialog_->SetFilenames(files_a);

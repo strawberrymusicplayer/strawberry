@@ -76,7 +76,7 @@ class M3UParser : public ParserBase {
     int track;
   };
 
-  static bool ParseMetadata(const QString &line, Metadata *metadata);
+  static bool ParseMetadata(const QString &line, Metadata &metadata);
   // The track info of #EXTINF, which ParseMetadata() reads back as the same artist and title.
   static QString ExtInfTrackInfo(const QString &artist, const QString &title);
 

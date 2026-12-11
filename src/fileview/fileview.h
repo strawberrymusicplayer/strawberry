@@ -119,7 +119,7 @@ class FileView : public QWidget {
       int scroll_pos;
     };
 
-    void SaveSelection(State *state) const;
+    void SaveSelection(State &state) const;
     void RestoreSelection(const State &state) const;
 
     FileView *view_;

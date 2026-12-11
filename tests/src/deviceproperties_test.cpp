@@ -119,12 +119,12 @@ class TestDevice : public ConnectedDevice {
     Q_UNUSED(job)
     return true;
   }
-  bool GetSupportedFiletypes(QList<Song::FileType> *ret) override {
+  bool GetSupportedFiletypes(QList<Song::FileType> &filetypes) override {
     ++format_requests;
     while (block_formats && block_formats->load()) {
       QThread::msleep(10);
     }
-    *ret << Song::FileType::FLAC << Song::FileType::MPEG;
+    filetypes << Song::FileType::FLAC << Song::FileType::MPEG;
     return true;
   }
 

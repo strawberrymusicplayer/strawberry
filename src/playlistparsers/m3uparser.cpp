@@ -139,7 +139,7 @@ void M3UParser::ParsePlaylistData(QIODevice *device, const QDir &dir, QSet<QStri
       }
       // Only #EXTINF has the length, artist and title, the other tags, like #EXTBYT with the size of the file, are not the length.
       else if (type == M3UType::EXTENDED && line.startsWith("#EXTINF:"_L1)) {
-        if (!ParseMetadata(line, &current_metadata)) {
+        if (!ParseMetadata(line, current_metadata)) {
           qLog(Warning) << "Failed to parse metadata: " << line;
         }
       }
@@ -252,7 +252,7 @@ QString M3UParser::ExtInfTrackInfo(const QString &artist, const QString &title) 
 
 }
 
-bool M3UParser::ParseMetadata(const QString &line, M3UParser::Metadata *metadata) {
+bool M3UParser::ParseMetadata(const QString &line, M3UParser::Metadata &metadata) {
 
   // Extended info, eg.
   // #EXTINF:123,Sample Artist - Sample title
@@ -279,25 +279,25 @@ bool M3UParser::ParseMetadata(const QString &line, M3UParser::Metadata *metadata
   }
   // A stream has the length -1, a length which doesn't fit in nanoseconds is not used either.
   if (std::isfinite(length) && length > 0 && length < static_cast<double>(std::numeric_limits<qint64>::max() / kNsecPerSec)) {
-    metadata->length = static_cast<qint64>(std::llround(length * static_cast<double>(kNsecPerSec)));
+    metadata.length = static_cast<qint64>(std::llround(length * static_cast<double>(kNsecPerSec)));
   }
 
   // Split at the first " - " only, the title can contain " - " too, e.g. "Artist - Title - Remastered".
   const QString track_info = comma >= 0 ? info.mid(comma + 1) : QString();
   const qsizetype separator = track_info.indexOf(u" - "_s);
   if (separator >= 0) {
-    metadata->artist = track_info.left(separator).trimmed();
-    metadata->title = track_info.mid(separator + 3).trimmed();
+    metadata.artist = track_info.left(separator).trimmed();
+    metadata.title = track_info.mid(separator + 3).trimmed();
     return true;
   }
 
   // The line is trimmed, so "Artist - " without a title is "Artist -", and " - " without an artist and a title is " -".
   if (track_info.endsWith(" -"_L1)) {
-    metadata->artist = track_info.chopped(2).trimmed();
+    metadata.artist = track_info.chopped(2).trimmed();
     return true;
   }
 
-  metadata->title = track_info;
+  metadata.title = track_info;
   return true;
 
 }

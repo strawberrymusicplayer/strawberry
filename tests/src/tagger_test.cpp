@@ -3528,6 +3528,31 @@ TEST_F(TaggerTest, TestASFAudioFileReadDiscWithNumberOfDiscs) {
 
 }
 
+// Regression test: the AcoustID and MusicBrainz IDs of ASF files were read without the spaces removed and the separators replaced, like they are for the other tag types.
+TEST_F(TaggerTest, TestASFAudioFileReadIdsLikeOtherTags) {
+
+  TemporaryResource r(u":/audio/strawberry.asf"_s);
+
+  {
+    TagLib::ASF::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    file.tag()->setAttribute("WM/AlbumArtist", TagLib::ASF::Attribute(TagLib::String("Album artist")));
+    file.tag()->setAttribute("Acoustid/Id", TagLib::ASF::Attribute(TagLib::String("acoustid1; acoustid2")));
+    file.tag()->setAttribute("MusicBrainz/Artist Id", TagLib::ASF::Attribute(TagLib::String("artistid1; artistid2")));
+    file.tag()->setAttribute("MusicBrainz/Album Id", TagLib::ASF::Attribute(TagLib::String("albumid")));
+    ASSERT_TRUE(file.save());
+  }
+
+  const Song song = ReadSongFromFile(r.fileName());
+  EXPECT_EQ(u"Album artist"_s, song.albumartist());
+  EXPECT_EQ(u"acoustid1/acoustid2"_s, song.acoustid_id());
+  EXPECT_EQ(u"artistid1/artistid2"_s, song.musicbrainz_artist_id());
+  EXPECT_EQ(u"albumid"_s, song.musicbrainz_album_id());
+  // Attributes the file doesn't have are not set.
+  EXPECT_TRUE(song.musicbrainz_work_id().isEmpty());
+
+}
+
 // Regression test: the original year was written on every save, so an original release time with a date was replaced by the year, and the original release year was added.
 TEST_F(TaggerTest, TestASFAudioFileWriteKeepsOriginalReleaseDate) {
 
@@ -4472,7 +4497,7 @@ TEST(TaggerGMETest, SPCNonASCIIStrings) {
   file.close();
 
   Song song;
-  ASSERT_TRUE(GME::ReadFile(QFileInfo(filename), &song).success());
+  ASSERT_TRUE(GME::ReadFile(QFileInfo(filename), song).success());
   EXPECT_EQ(u"Café"_s, song.title());
   EXPECT_EQ(u"Grüße"_s, song.album());
   EXPECT_EQ(u"Björk"_s, song.artist());
@@ -4507,7 +4532,7 @@ TEST(TaggerGMETest, SPCAPETagKeepsHeaderValues) {
   file.close();
 
   Song song;
-  ASSERT_TRUE(GME::ReadFile(QFileInfo(filename), &song).success());
+  ASSERT_TRUE(GME::ReadFile(QFileInfo(filename), song).success());
   EXPECT_EQ(u"Header Title"_s, song.title());
   EXPECT_EQ(u"Header Game"_s, song.album());
   EXPECT_EQ(u"Header Artist"_s, song.artist());
@@ -4544,7 +4569,7 @@ Song ReadSPC(const QByteArray &data) {
   file.close();
 
   Song song;
-  if (!GME::ReadFile(QFileInfo(filename), &song).success()) return Song();
+  if (!GME::ReadFile(QFileInfo(filename), song).success()) return Song();
   return song;
 
 }
@@ -4634,7 +4659,7 @@ TEST(TaggerGMETest, VGMNonASCIIStrings) {
   file.close();
 
   Song song;
-  ASSERT_TRUE(GME::ReadFile(QFileInfo(filename), &song).success());
+  ASSERT_TRUE(GME::ReadFile(QFileInfo(filename), song).success());
   EXPECT_EQ(u"Café"_s, song.title());
   EXPECT_EQ(u"Grüße"_s, song.album());
   EXPECT_EQ(u"Björk"_s, song.artist());
@@ -4653,7 +4678,7 @@ QByteArray PackVGM32(const quint32 value) {
 }
 
 // Writes a VGM file with the GD3 offset and the data after the header, and reads it.
-TaggerResult ReadVGM(const quint32 gd3_offset, const QByteArray &data_after_header, Song *song) {
+TaggerResult ReadVGM(const quint32 gd3_offset, const QByteArray &data_after_header, Song &song) {
 
   QTemporaryDir temp_dir;
   if (!temp_dir.isValid()) return TaggerResult(TaggerResult::ErrorCode::FileOpenError);
@@ -4695,7 +4720,7 @@ constexpr quint32 kVGMGD3OffsetAfterHeader = 0x40 - GME::VGM::GD3_TAG_PTR;
 TEST(TaggerGMETest, VGMWithoutGD3Tag) {
 
   Song song;
-  ASSERT_TRUE(ReadVGM(0, QByteArray(), &song).success());
+  ASSERT_TRUE(ReadVGM(0, QByteArray(), song).success());
   EXPECT_TRUE(song.is_valid());
   EXPECT_GT(song.length_nanosec(), 0);
   EXPECT_TRUE(song.title().isEmpty());
@@ -4706,7 +4731,7 @@ TEST(TaggerGMETest, VGMWithoutGD3Tag) {
 TEST(TaggerGMETest, VGMGD3OffsetPastEndOfFile) {
 
   Song song;
-  ASSERT_TRUE(ReadVGM(0x1000, QByteArray(), &song).success());
+  ASSERT_TRUE(ReadVGM(0x1000, QByteArray(), song).success());
   EXPECT_TRUE(song.is_valid());
   EXPECT_TRUE(song.title().isEmpty());
 
@@ -4716,13 +4741,13 @@ TEST(TaggerGMETest, VGMGD3OffsetPastEndOfFile) {
 TEST(TaggerGMETest, VGMGD3OffsetToOtherData) {
 
   Song song;
-  ASSERT_TRUE(ReadVGM(kVGMGD3OffsetAfterHeader, VGMGD3Data("Bad "), &song).success());
+  ASSERT_TRUE(ReadVGM(kVGMGD3OffsetAfterHeader, VGMGD3Data("Bad "), song).success());
   EXPECT_TRUE(song.is_valid());
   EXPECT_TRUE(song.title().isEmpty());
 
   // A valid GD3 tag is still read.
   Song song_with_tag;
-  ASSERT_TRUE(ReadVGM(kVGMGD3OffsetAfterHeader, VGMGD3Data("Gd3 "), &song_with_tag).success());
+  ASSERT_TRUE(ReadVGM(kVGMGD3OffsetAfterHeader, VGMGD3Data("Gd3 "), song_with_tag).success());
   EXPECT_EQ(u"Junk"_s, song_with_tag.title());
 
 }
@@ -4774,7 +4799,7 @@ TEST(TaggerGMETest, OpenErrorHasReason) {
   const QString open_error = file.errorString();
 
   Song song;
-  const TaggerResult result = GME::ReadFile(QFileInfo(filename), &song);
+  const TaggerResult result = GME::ReadFile(QFileInfo(filename), song);
   EXPECT_EQ(TaggerResult::ErrorCode::FileOpenError, result.error_code);
   EXPECT_TRUE(result.error_string().contains(open_error)) << result.error_string().toStdString();
 
@@ -4854,7 +4879,7 @@ TEST_F(TaggerTest, TestExitWritesQueuedRequests) {
   EXPECT_TRUE(lyrics_reply->success());
 
   Song song;
-  ASSERT_TRUE(TaggerTagLib().ReadFile(r.fileName(), &song).success());
+  ASSERT_TRUE(TaggerTagLib().ReadFile(r.fileName(), song).success());
   EXPECT_EQ(42U, song.playcount());
   EXPECT_EQ(u"Lyrics saved when exiting"_s, song.lyrics());
 
@@ -5380,7 +5405,7 @@ TEST_F(TaggerTest, TestRequestsAfterExit) {
   EXPECT_TRUE(playcount_reply->success());
 
   Song song;
-  ASSERT_TRUE(TaggerTagLib().ReadFile(r.fileName(), &song).success());
+  ASSERT_TRUE(TaggerTagLib().ReadFile(r.fileName(), song).success());
   EXPECT_EQ(9U, song.playcount());
 
 }
@@ -5395,7 +5420,7 @@ TEST_F(TaggerTest, TestUpdateFile) {
   song.set_composer(u"Composer"_s);
   ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
 
-  const auto update_file = [this, &r](const std::function<bool(Song *song)> &update_song) {
+  const auto update_file = [this, &r](const std::function<bool(Song &song)> &update_song) {
     TaggerReplyPtr reply = tagger_client_->UpdateFileAsync(r.fileName(), update_song);
     QEventLoop loop;
     QObject::connect(&*reply, &TaggerReply::Finished, &loop, &QEventLoop::quit);
@@ -5405,9 +5430,9 @@ TEST_F(TaggerTest, TestUpdateFile) {
 
   // The update gets the tags of the file.
   QString composer;
-  EXPECT_TRUE(update_file([&composer](Song *file_song) {
-    composer = file_song->composer();
-    file_song->set_artist(u"Updated artist"_s);
+  EXPECT_TRUE(update_file([&composer](Song &file_song) {
+    composer = file_song.composer();
+    file_song.set_artist(u"Updated artist"_s);
     return true;
   }).success());
   EXPECT_EQ(u"Composer"_s, composer);
@@ -5417,8 +5442,8 @@ TEST_F(TaggerTest, TestUpdateFile) {
   EXPECT_EQ(u"Composer"_s, song.composer());
 
   // The file isn't written when the update can't change the tags.
-  EXPECT_FALSE(update_file([](Song *file_song) {
-    file_song->set_title(u"Not written"_s);
+  EXPECT_FALSE(update_file([](Song &file_song) {
+    file_song.set_title(u"Not written"_s);
     return false;
   }).success());
   EXPECT_EQ(u"Title"_s, ReadSongFromFile(r.fileName()).title());

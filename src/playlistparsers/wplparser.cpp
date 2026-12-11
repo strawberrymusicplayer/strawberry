@@ -57,14 +57,14 @@ ParserBase::LoadResult WplParser::Load(QIODevice *device, const QString &playlis
 
   SongList songs;
   while (!reader.atEnd() && Utilities::ParseUntilElement(&reader, u"seq"_s)) {
-    ParseSeq(dir, &reader, &songs, collection_lookup);
+    ParseSeq(dir, &reader, songs, collection_lookup);
   }
 
   return songs;
 
 }
 
-void WplParser::ParseSeq(const QDir &dir, QXmlStreamReader *reader, SongList *songs, const bool collection_lookup) const {
+void WplParser::ParseSeq(const QDir &dir, QXmlStreamReader *reader, SongList &songs, const bool collection_lookup) const {
 
   while (!reader->atEnd()) {
     QXmlStreamReader::TokenType type = reader->readNext();
@@ -76,7 +76,7 @@ void WplParser::ParseSeq(const QDir &dir, QXmlStreamReader *reader, SongList *so
           if (!src.isEmpty()) {
             Song song = LoadSong(src, 0, reader->attributes().value("trackNum"_L1).toInt(), dir, collection_lookup);
             if (song.is_valid()) {
-              songs->append(song);
+              songs.append(song);
             }
           }
         }

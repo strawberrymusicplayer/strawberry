@@ -204,7 +204,7 @@ TEST(TrackSelectionDialogTest, DeletingWhileSavingWritesAllTags) {
     ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
     ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner));
     Song song(Song::Source::LocalFile);
-    ASSERT_TRUE(tagger_client->ReadFileBlocking(filename, &song).success());
+    ASSERT_TRUE(tagger_client->ReadFileBlocking(filename, song).success());
     songs << song;
   }
 
@@ -238,7 +238,7 @@ TEST(TrackSelectionDialogTest, DeletingWhileSavingWritesAllTags) {
   EXPECT_TRUE(QThreadPool::globalInstance()->waitForDone(10000));
   for (const Song &song : std::as_const(songs)) {
     Song saved_song(Song::Source::LocalFile);
-    ASSERT_TRUE(tagger_client->ReadFileBlocking(song.url().toLocalFile(), &saved_song).success());
+    ASSERT_TRUE(tagger_client->ReadFileBlocking(song.url().toLocalFile(), saved_song).success());
     EXPECT_EQ(u"Guessed title"_s, saved_song.title());
   }
 

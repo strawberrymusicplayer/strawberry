@@ -445,7 +445,7 @@ void GlobalShortcutsBackendKGlobalAccel::RetryPendingReleases(const QMap<QString
     if (reading_keys_failed_ || not_replying_) break;
     // KGlobalAccel is asked whether the shortcut still has the key, Strawberry only has the first key of the shortcut, and the key of a media shortcut is not changed from the KDE settings, when the keys can't be read, the key is released the next time.
     QList<QKeySequence> key_sequences;
-    if (!ReadKeys(shortcut, &key_sequences)) break;
+    if (!ReadKeys(shortcut, key_sequences)) break;
     bool has_key = false;
     for (const QKeySequence &shortcut_key_sequence : std::as_const(key_sequences)) {
       if (GlobalShortcutsManager::KeySequencesEqual(shortcut_key_sequence, key_sequence)) has_key = true;
@@ -463,7 +463,7 @@ void GlobalShortcutsBackendKGlobalAccel::RetryPendingReleases(const QMap<QString
 
 }
 
-bool GlobalShortcutsBackendKGlobalAccel::ReadKeys(const GlobalShortcutsManager::Shortcut &shortcut, QList<QKeySequence> *key_sequences) {
+bool GlobalShortcutsBackendKGlobalAccel::ReadKeys(const GlobalShortcutsManager::Shortcut &shortcut, QList<QKeySequence> &key_sequences) {
 
   const QStringList action_id = GetActionId(shortcut.id, shortcut.action);
   QDBusError error;
@@ -479,7 +479,7 @@ bool GlobalShortcutsBackendKGlobalAccel::ReadKeys(const GlobalShortcutsManager::
     else {
       const QList<KGlobalAccelKeySequence> keys = reply.value();
       for (const KGlobalAccelKeySequence &key : keys) {
-        *key_sequences << GlobalShortcutsManager::NormalizeKeySequence(ToKeySequence(key));
+        key_sequences << GlobalShortcutsManager::NormalizeKeySequence(ToKeySequence(key));
       }
       return true;
     }
@@ -493,7 +493,7 @@ bool GlobalShortcutsBackendKGlobalAccel::ReadKeys(const GlobalShortcutsManager::
     else {
       const QList<QKeySequence> keys = ToKeySequenceList(reply.value());
       for (const QKeySequence &key : keys) {
-        *key_sequences << GlobalShortcutsManager::NormalizeKeySequence(key);
+        key_sequences << GlobalShortcutsManager::NormalizeKeySequence(key);
       }
       return true;
     }

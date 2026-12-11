@@ -98,7 +98,7 @@ class ContextView : public QWidget {
     QString synced_lyrics;
     std::optional<Utilities::LRCLines> lrc_lines = Utilities::LRCLines();
   };
-  static const std::optional<Utilities::LRCLines> &ParseSyncedLyrics(ParsedSyncedLyrics *parsed_synced_lyrics, const QString &synced_lyrics);
+  static const std::optional<Utilities::LRCLines> &ParseSyncedLyrics(ParsedSyncedLyrics &parsed_synced_lyrics, const QString &synced_lyrics);
   void SetSyncedLyricsText(const QString &provider);
   void SetSyncedLyricsLineFormat(const qsizetype line, const bool active);
   qint64 SyncedLyricsPositionMsec() const;

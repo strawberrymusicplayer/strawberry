@@ -71,9 +71,9 @@ class TaggerTagLib : public TaggerBase {
 
   TaggerResult IsMediaFile(const QString &filename) const override;
 
-  TaggerResult ReadFile(const QString &filename, Song *song) const override;
+  TaggerResult ReadFile(const QString &filename, Song &song) const override;
 #ifdef HAVE_STREAMTAGREADER
-  TaggerResult ReadStream(const QUrl &url, const QString &filename, const quint64 size, const quint64 mtime, const QString &token_type, const QString &access_token, Song *song) const override;
+  TaggerResult ReadStream(const QUrl &url, const QString &filename, const quint64 size, const quint64 mtime, const QString &token_type, const QString &access_token, Song &song) const override;
 #endif
 
   TaggerResult WriteFile(const QString &filename, const Song &song, const SaveTagsOptions save_tags_options, const SaveTagCoverData &save_tag_cover_data, const TagID3v2Version tag_id3v2_version) const override;
@@ -90,14 +90,13 @@ class TaggerTagLib : public TaggerBase {
   static Song::FileType GuessFileType(TagLib::FileRef *fileref);
   static TagLib::ID3v2::Version ID3v2VersionToSave(const TagLib::ID3v2::Tag *tag, const TagID3v2Version tag_id3v2_version);
   static bool SaveFile(TagLib::FileRef *fileref, const TagID3v2Version tag_id3v2_version = TagID3v2Version::Default);
-  TaggerResult Read(SharedPtr<TagLib::FileRef> fileref, Song *song) const;
+  TaggerResult Read(const SharedPtr<TagLib::FileRef> &fileref, Song &song) const;
 
-  void ParseID3v2Tags(TagLib::ID3v2::Tag *tag, QString *disc, QString *compilation, Song *song) const;
-  void ParseVorbisComments(const TagLib::Ogg::FieldListMap &map, QString *disc, QString *compilation, Song *song) const;
-  void ParseAPETags(const TagLib::APE::ItemListMap &map, QString *disc, QString *compilation, Song *song) const;
-  void ParseMP4Tags(TagLib::MP4::Tag *tag, QString *disc, QString *compilation, Song *song) const;
-  void ParseASFTags(TagLib::ASF::Tag *tag, QString *disc, QString *compilation, Song *song) const;
-  void ParseASFAttribute(const TagLib::ASF::AttributeListMap &attributes_map, const char *attribute, QString *str) const;
+  void ParseID3v2Tags(TagLib::ID3v2::Tag *tag, QString &disc, QString &compilation, Song &song) const;
+  void ParseVorbisComments(const TagLib::Ogg::FieldListMap &map, QString &disc, QString &compilation, Song &song) const;
+  void ParseAPETags(const TagLib::APE::ItemListMap &map, QString &disc, QString &compilation, Song &song) const;
+  void ParseMP4Tags(TagLib::MP4::Tag *tag, QString &disc, QString &compilation, Song &song) const;
+  void ParseASFTags(TagLib::ASF::Tag *tag, QString &disc, QString &compilation, Song &song) const;
 
   // The previous track number is the track number before Tag::setTrack(), to keep the total.
   bool SetID3v2Tag(TagLib::ID3v2::Tag *tag, const Song &song, const QString &previous_track) const;
@@ -107,8 +106,8 @@ class TaggerTagLib : public TaggerBase {
   bool SetSyncLyricsFrame(const QString &value, TagLib::ID3v2::Tag *tag) const;
 
   static bool WriteLyricsToTags(const Song::StorageType storage_type);
-  static void SetLyricsFromTag(Song *song, const QString &lyrics);
-  static void SetSyncedLyricsFromTag(Song *song, const QString &synced_lyrics);
+  static void SetLyricsFromTag(Song &song, const QString &lyrics);
+  static void SetSyncedLyricsFromTag(Song &song, const QString &synced_lyrics);
   static bool IsSyncedLyrics(const QString &lyrics);
   static bool HasPlainLyrics(const TagLib::Ogg::XiphComment *vorbis_comment, const char *field);
   static bool IsSupportedSyncLyricsFrame(const TagLib::ID3v2::SynchronizedLyricsFrame *frame);

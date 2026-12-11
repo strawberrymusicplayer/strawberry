@@ -766,7 +766,7 @@ void TagEditor::LoadCoverFromFile() {
   Song *song = GetFirstSelected();
   if (!song) return;
 
-  const AlbumCoverImageResult result = album_cover_choice_controller_->LoadImageFromFile(song);
+  const AlbumCoverImageResult result = album_cover_choice_controller_->LoadImageFromFile(*song);
   if (result.is_valid()) UpdateCover(UpdateCoverAction::New, result);
 
 }
@@ -794,7 +794,7 @@ void TagEditor::SearchForCover() {
   Song *song = GetFirstSelected();
   if (!song) return;
 
-  const AlbumCoverImageResult result = album_cover_choice_controller_->SearchForImage(song);
+  const AlbumCoverImageResult result = album_cover_choice_controller_->SearchForImage(*song);
   if (result.is_valid()) UpdateCover(UpdateCoverAction::New, result);
 
 }
@@ -925,17 +925,17 @@ void TagEditor::UpdateCover(const QList<int> &rows, const UpdateCoverAction cove
 
 }
 
-void TagEditor::RestoreOriginalCover(Data *tag_data) {
+void TagEditor::RestoreOriginalCover(Data &tag_data) {
 
   // UpdateCover() changed the cover when it was chosen, also a cover cleared or unset before choosing the new cover, so all of the cover is restored.
-  tag_data->current_.set_art_embedded(tag_data->original_.art_embedded());
-  tag_data->current_.set_art_automatic(tag_data->original_.art_automatic());
+  tag_data.current_.set_art_embedded(tag_data.original_.art_embedded());
+  tag_data.current_.set_art_automatic(tag_data.original_.art_automatic());
   // Setting another automatic cover clears its modification time, and the collection watcher handles a changed modification time as a changed cover.
-  tag_data->current_.set_art_automatic_mtime(tag_data->original_.art_automatic_mtime());
-  tag_data->current_.set_art_manual(tag_data->original_.art_manual());
-  tag_data->current_.set_art_unset(tag_data->original_.art_unset());
+  tag_data.current_.set_art_automatic_mtime(tag_data.original_.art_automatic_mtime());
+  tag_data.current_.set_art_manual(tag_data.original_.art_manual());
+  tag_data.current_.set_art_unset(tag_data.original_.art_unset());
   // The cover is not changed, so writing the other tags must not handle it as a new cover either.
-  tag_data->cover_action_ = UpdateCoverAction::None;
+  tag_data.cover_action_ = UpdateCoverAction::None;
 
 }
 
@@ -956,7 +956,7 @@ void TagEditor::Save() {
     Data &tag_data = data_[i];
     if (tag_data.cover_action_ != UpdateCoverAction::Delete) continue;
     if (!delete_covers) {
-      RestoreOriginalCover(&tag_data);
+      RestoreOriginalCover(tag_data);
       cover_delete_restored[i] = true;
       continue;
     }
@@ -1040,7 +1040,7 @@ void TagEditor::Save() {
     // Updates the lyrics storage and writes the LRC file.
     bool lyrics_changed = false;
     bool synced_lyrics_changed = false;
-    PrepareLyricsForSave(&ref, &lyrics_changed, &synced_lyrics_changed);
+    PrepareLyricsForSave(ref, lyrics_changed, synced_lyrics_changed);
 
     // Lyrics are only written to the tags when they are stored there, otherwise changing them alone does not require writing the tags.
     Song song_without_lyrics(ref.current_);
@@ -1072,7 +1072,7 @@ void TagEditor::Save() {
                 cover_url = cover_urls[cover_hash];
               }
               else {
-                cover_url = album_cover_choice_controller_->SaveCoverToFileAutomatic(&ref.current_, ref.cover_result_);
+                cover_url = album_cover_choice_controller_->SaveCoverToFileAutomatic(ref.current_, ref.cover_result_);
                 if (cover_url.isValid()) {
                   cover_urls.insert(cover_hash, cover_url);
                 }
@@ -1084,7 +1084,7 @@ void TagEditor::Save() {
             }
             else {
               // Saving the cover failed, so restore the existing cover instead of clearing it.
-              RestoreOriginalCover(&ref);
+              RestoreOriginalCover(ref);
             }
           }
           break;
@@ -1153,7 +1153,7 @@ void TagEditor::Save() {
             qLog(Error) << "Could not encode the cover image for" << ref.current_.url();
             // The existing embedded cover is kept, the cover is not changed.
             write_embedded_cover = false;
-            RestoreOriginalCover(&ref);
+            RestoreOriginalCover(ref);
           }
         }
         else if (!embedded_cover_data.value(i).isEmpty()) {
