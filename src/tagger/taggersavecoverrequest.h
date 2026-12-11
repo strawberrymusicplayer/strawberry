@@ -20,6 +20,8 @@
 #ifndef TAGGERSAVECOVERREQUEST_H
 #define TAGGERSAVECOVERREQUEST_H
 
+#include <atomic>
+
 #include <QString>
 
 #include "includes/shared_ptr.h"
@@ -35,6 +37,8 @@ class TaggerSaveCoverRequest : public TaggerRequest {
   static SharedPtr<TaggerSaveCoverRequest> Create(const QString &filename) { return make_shared<TaggerSaveCoverRequest>(filename); }
 
   SaveTagCoverData save_tag_cover_data;
+  // When set to true before the cover is saved, the cover is not saved, and the result is cancelled.
+  SharedPtr<std::atomic<bool>> cancelled;
 };
 
 using TaggerSaveCoverRequestPtr = SharedPtr<TaggerSaveCoverRequest>;

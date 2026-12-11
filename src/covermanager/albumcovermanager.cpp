@@ -1117,6 +1117,9 @@ void AlbumCoverManager::SaveAndSetCover(AlbumItem *album_item, const AlbumCoverI
 
     if (cover_url.isEmpty()) return;
 
+    // The cover is saved in the collection directly, so the automatic cover search for the album of the player is stopped here, otherwise its late result replaces the cover.
+    AlbumCoverChoiceController::CancelAutomaticCoverSearch(AlbumItemAsSong(album_item), cover_url);
+
     // Save the image in the database
     collection_backend_->UpdateManualAlbumArtAsync(albumartist, album, cover_url);
 
@@ -1232,6 +1235,14 @@ quint64 AlbumCoverManager::AddCoverSave(AlbumItem *album_item, const bool art_em
 }
 
 void AlbumCoverManager::SaveEmbeddedCoverToFiles(AlbumItem *album_item, const SaveTagCoverData &save_tag_cover_data, const bool art_embedded) {
+
+  // The cover is embedded in the files directly, so the automatic cover search for the album of the player is stopped here, otherwise its late result replaces the cover.
+  // The searches are stopped for each file of the album, the files can also be searched for as files which are not in the collection, which save the result to a cover file and set it as the cover of the file.
+  Song song = AlbumItemAsSong(album_item);
+  for (const QUrl &url : std::as_const(album_item->urls)) {
+    song.set_url(url);
+    AlbumCoverChoiceController::CancelAutomaticCoverSearch(song);
+  }
 
   const quint64 id = AddCoverSave(album_item, art_embedded);
   const QList<QUrl> urls = album_item->urls;

@@ -285,7 +285,7 @@ void TaggerClient::ProcessRequest(TaggerRequestPtr request) {
     }
   }
   else if (TaggerSaveCoverRequestPtr save_cover_request = dynamic_pointer_cast<TaggerSaveCoverRequest>(request)) {
-    result = SaveCoverBlocking(save_cover_request->filename, save_cover_request->save_tag_cover_data);
+    result = SaveCoverBlocking(save_cover_request->filename, save_cover_request->save_tag_cover_data, save_cover_request->cancelled);
   }
   else if (TaggerSavePlaycountRequestPtr save_playcount_request = dynamic_pointer_cast<TaggerSavePlaycountRequest>(request)) {
     result = SaveSongPlaycountBlocking(save_playcount_request->filename, save_playcount_request->playcount);
@@ -494,14 +494,16 @@ TaggerLoadCoverImageReplyPtr TaggerClient::LoadCoverImageAsync(const QString &fi
 
 }
 
-TaggerResult TaggerClient::SaveCoverBlocking(const QString &filename, const SaveTagCoverData &save_tag_cover_data) {
+TaggerResult TaggerClient::SaveCoverBlocking(const QString &filename, const SaveTagCoverData &save_tag_cover_data, const SharedPtr<std::atomic<bool>> &cancelled) {
 
   const TaggerFileLocks::Locker l(&file_locks_, filename, TaggerFileLocks::Mode::Write);
+  // Checked after waiting for the other saves to the file.
+  if (cancelled && cancelled->load()) return TaggerResult::ErrorCode::Cancelled;
   return tagger_.SaveEmbeddedCover(filename, save_tag_cover_data);
 
 }
 
-TaggerReplyPtr TaggerClient::SaveCoverAsync(const QString &filename, const SaveTagCoverData &save_tag_cover_data) {
+TaggerReplyPtr TaggerClient::SaveCoverAsync(const QString &filename, const SaveTagCoverData &save_tag_cover_data, const SharedPtr<std::atomic<bool>> &cancelled) {
 
   Q_ASSERT(exited_ || QThread::currentThread() != thread());
 
@@ -511,6 +513,7 @@ TaggerReplyPtr TaggerClient::SaveCoverAsync(const QString &filename, const SaveT
   request->reply = reply;
   request->filename = filename;
   request->save_tag_cover_data = save_tag_cover_data;
+  request->cancelled = cancelled;
 
   EnqueueRequest(request);
 

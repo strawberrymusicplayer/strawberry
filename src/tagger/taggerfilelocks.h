@@ -63,6 +63,9 @@ class TaggerFileLocks {
   // Returns the number of locks, of the paths and identities of the files.
   qsizetype count() const;
 
+  // Returns true when the files are the same file, also through other paths, symbolic links or hard links, like the files use the same lock.
+  static bool IsSameFile(const QString &filename1, const QString &filename2);
+
  private:
   Q_DISABLE_COPY_MOVE(TaggerFileLocks)
 

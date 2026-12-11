@@ -47,6 +47,8 @@ QString TaggerResult::error_string() const {
       break;
     case ErrorCode::CustomError:
       return error_text;
+    case ErrorCode::Cancelled:
+      return QObject::tr("Cancelled");
   }
 
   if (error_string.isEmpty()) {

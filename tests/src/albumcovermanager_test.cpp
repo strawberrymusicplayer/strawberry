@@ -48,6 +48,7 @@
 #include <QThread>
 #include <QTest>
 #include <QTemporaryDir>
+#include <QScopeGuard>
 #include <QDialogButtonBox>
 
 #include "test_utils.h"
@@ -70,6 +71,10 @@
 #include "covermanager/currentalbumcoverloader.h"
 #include "covermanager/coverproviders.h"
 #include "covermanager/albumcovermanager.h"
+#include "covermanager/albumcoverchoicecontroller.h"
+#include "covermanager/albumcoverfetcher.h"
+#include "utilities/coveroptions.h"
+#include "utilities/coverutils.h"
 #include "streaming/streamingservices.h"
 
 #include "deleteconfirmationanswer.h"
@@ -183,6 +188,7 @@ class AlbumCoverManagerTest : public ::testing::Test {
     album_item->setData(AlbumCoverManager::Role_Filetype, QVariant::fromValue(filetype));
     album_item->urls = QList<QUrl>() << url;
   }
+  void SaveEmbeddedCoverToFiles(AlbumItem *album_item, const AlbumCoverImageResult &result) { cover_manager_->SaveEmbeddedCoverToFiles(album_item, SaveTagCoverData(QString(), result.image_data, result.mime_type), true); }
   void UnsetCover() { cover_manager_->UnsetCover(); }
   void ClearCover() { cover_manager_->ClearCover(); }
   void DeleteCover() { cover_manager_->DeleteCover(); }
@@ -479,6 +485,42 @@ TEST_F(AlbumCoverManagerTest, EmbeddedCoverOnlyUpdatesSongsOfTheAlbumFiles) {
   EXPECT_FALSE(collection_backend_->GetSongById(3).art_embedded());
   EXPECT_FALSE(collection_backend_->GetSongById(4).art_embedded());
   EXPECT_FALSE(collection_backend_->GetSongById(5).art_embedded());
+
+}
+
+// Regression test: embedding the cover in the files of an album only stopped the automatic cover searches for the first file, the late result for another file of the album opened from the files view was saved to a cover file and shown instead of the embedded cover.
+TEST_F(AlbumCoverManagerTest, EmbeddedCoverStopsAutomaticSearchForOtherFileOfAlbum) {
+
+  // The cover file is saved in the image cache, which is only redirected for the tests on Linux and BSD.
+  QStandardPaths::setTestModeEnabled(true);
+  const auto restore_test_mode = qScopeGuard([]() { QStandardPaths::setTestModeEnabled(false); });
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  AlbumItem *album_item = AddAlbum();
+  SetAlbum(album_item, u"Embedded Cover Album"_s, Song::FileType::FLAC, QUrl::fromLocalFile(temp_dir.filePath(u"1.flac"_s)));
+  album_item->urls << QUrl::fromLocalFile(temp_dir.filePath(u"2.flac"_s));
+
+  // The automatic cover search of the player, in another controller, for the second file of the album, which saves the result to a cover file.
+  AlbumCoverChoiceController controller;
+  controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader_, make_shared<CurrentAlbumCoverLoader>(albumcover_loader_), make_shared<CoverProviders>(), make_shared<StreamingServices>());
+  ASSERT_EQ(CoverOptions::CoverType::Cache, controller.get_save_album_cover_type());
+  AlbumCoverFetcher *cover_fetcher = controller.findChild<AlbumCoverFetcher*>();
+  ASSERT_NE(nullptr, cover_fetcher);
+  Song song(Song::Source::LocalFile);
+  song.Init(u"Title"_s, u"Artist"_s, u"Embedded Cover Album"_s, 1'000'000'000LL);
+  song.set_url(album_item->urls.at(1));
+  song.set_valid(true);
+  const quint64 id = controller.SearchCoverAutomatically(song);
+
+  const QString cache_filename = CoverUtils::CoverFilePath(CoverOptions(), Song::Source::LocalFile, song.effective_albumartist(), song.effective_album(), QString(), QString(), QUrl(), u"jpg"_s);
+  const auto remove_cover = qScopeGuard([&cache_filename]() { QFile::remove(cache_filename); });
+  ASSERT_FALSE(QFile::exists(cache_filename));
+
+  SaveEmbeddedCoverToFiles(album_item, JpegCover());
+  Q_EMIT cover_fetcher->AlbumCoverFetched(id, JpegCover(), CoverSearchStatistics());
+
+  EXPECT_FALSE(QFile::exists(cache_filename));
 
 }
 
