@@ -19,6 +19,8 @@
  *
  */
 
+#include <limits>
+
 #include "gtest_include.h"
 
 #include <glib.h>
@@ -102,6 +104,24 @@ TEST(UtilitiesTest, PrettyFutureDate) {}
 TEST(UtilitiesTest, PrettySize) {
 
   ASSERT_EQ(Utilities::PrettySize(787200), u"787.2 KB"_s);
+
+}
+
+// Regression test: the sizes at the unit boundaries were shown with the smaller unit, like "1000 bytes" and "1000.0 KB", and sizes above 1000 GB were shown in GB.
+TEST(UtilitiesTest, PrettySizeUnitBoundaries) {
+
+  EXPECT_EQ(QString(), Utilities::PrettySize(0));
+  EXPECT_EQ(u"1 bytes"_s, Utilities::PrettySize(1));
+  EXPECT_EQ(u"999 bytes"_s, Utilities::PrettySize(999));
+  EXPECT_EQ(u"1.0 KB"_s, Utilities::PrettySize(1000));
+  EXPECT_EQ(u"999.9 KB"_s, Utilities::PrettySize(999949));
+  // Sizes which round up to 1000 of a unit are shown with the next unit.
+  EXPECT_EQ(u"1.0 MB"_s, Utilities::PrettySize(999999));
+  EXPECT_EQ(u"1.0 MB"_s, Utilities::PrettySize(1000000));
+  EXPECT_EQ(u"1.5 GB"_s, Utilities::PrettySize(1500000000ULL));
+  EXPECT_EQ(u"1.0 TB"_s, Utilities::PrettySize(1000000000000ULL));
+  EXPECT_EQ(u"5.0 TB"_s, Utilities::PrettySize(5000000000000ULL));
+  EXPECT_EQ(u"18.4 EB"_s, Utilities::PrettySize(std::numeric_limits<quint64>::max()));
 
 }
 

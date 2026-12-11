@@ -18,6 +18,9 @@
  *
  */
 
+#include <array>
+#include <cmath>
+
 #include <QByteArray>
 #include <QString>
 #include <QUrl>
@@ -37,23 +40,23 @@ namespace Utilities {
 
 QString PrettySize(const quint64 bytes) {
 
-  QString ret;
+  if (bytes == 0) return QString();
 
-  if (bytes > 0LL) {
-    if (bytes <= 1000LL) {
-      ret = QString::number(bytes) + " bytes"_L1;
-    }
-    else if (bytes <= 1000LL * 1000LL) {
-      ret = QString::asprintf("%.1f KB", static_cast<float>(bytes) / 1000.0F);
-    }
-    else if (bytes <= 1000LL * 1000LL * 1000LL) {
-      ret = QString::asprintf("%.1f MB", static_cast<float>(bytes) / (1000.0F * 1000.0F));
-    }
-    else {
-      ret = QString::asprintf("%.1f GB", static_cast<float>(bytes) / (1000.0F * 1000.0F * 1000.0F));
-    }
+  if (bytes < 1000) {
+    return QString::number(bytes) + " bytes"_L1;
   }
-  return ret;
+
+  // The unit is chosen after rounding to one decimal, so 999999 bytes is "1.0 MB", not "1000.0 KB".
+  // The units go up to EB, which is above the largest size, so the size is never more than 1000 of a unit.
+  static constexpr std::array<const char*, 6> kUnits = { "KB", "MB", "GB", "TB", "PB", "EB" };
+  double size = static_cast<double>(bytes) / 1000.0;
+  size_t unit = 0;
+  while (unit + 1 < kUnits.size() && std::round(size * 10.0) / 10.0 >= 1000.0) {
+    size /= 1000.0;
+    ++unit;
+  }
+
+  return QString::asprintf("%.1f %s", size, kUnits[unit]);
 
 }
 
