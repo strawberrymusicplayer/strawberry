@@ -1145,9 +1145,33 @@ bool CollectionWatcher::IsLinkToParentDirectory(const QFileInfo &fileinfo) {
 
   // The target is compared with each directory in the path of the link, and the directories above them, so links between directories, which link to each other through the path, are also found.
   // They are compared as directories on the filesystem, not by their paths, on case-insensitive filesystems the path of the target can have another case than the directories, and the canonical path keeps the case of the target.
+  // Without a key for the target, like on Windows when the filesystem has no file IDs, the directories are compared with IsSameDirectory(), which compares their canonical paths then.
+  const QByteArray target_key = Utilities::DirectoryKey(target_path);
+  if (target_key.isEmpty()) {
+    QString path = QDir::cleanPath(fileinfo.absolutePath());
+    while (true) {
+      if (Utilities::IsSameDirectory(path, target_path) || Utilities::PathIsInsideDirectory(path, target_path)) return true;
+      const QString parent_path = QFileInfo(path).path();
+      if (parent_path == path) break;
+      path = parent_path;
+    }
+    return false;
+  }
+
+  // The resolved path of each directory in the path, and the directories above it, are compared with the target by their keys.
+  // The directories above the resolved paths are mostly the same for the directories in the path, so the resolved paths compared already are not compared again, and the directories above them neither, otherwise each directory in the path would compare all the directories above it again.
+  QSet<QString> compared_paths;
   QString path = QDir::cleanPath(fileinfo.absolutePath());
   while (true) {
-    if (Utilities::IsSameDirectory(path, target_path) || Utilities::PathIsInsideDirectory(path, target_path)) return true;
+    QString canonical_path = QFileInfo(path).canonicalFilePath();
+    while (!canonical_path.isEmpty() && !compared_paths.contains(canonical_path)) {
+      compared_paths.insert(canonical_path);
+      const QByteArray key = Utilities::DirectoryKey(canonical_path);
+      if (key.isEmpty() ? Utilities::IsSameDirectory(canonical_path, target_path) : key == target_key) return true;
+      const QString canonical_parent_path = QFileInfo(canonical_path).path();
+      if (canonical_parent_path == canonical_path) break;
+      canonical_path = canonical_parent_path;
+    }
     const QString parent_path = QFileInfo(path).path();
     if (parent_path == path) break;
     path = parent_path;

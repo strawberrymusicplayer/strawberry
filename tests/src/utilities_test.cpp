@@ -643,6 +643,51 @@ TEST(UtilitiesTest, CoverFilePathFromPatternTransliteratesNames) {
 
 }
 
+TEST(UtilitiesTest, PathIsInsideDirectory) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QDir root(temp_dir.path());
+  ASSERT_TRUE(root.mkpath(u"music/artist/album"_s));
+  ASSERT_TRUE(root.mkpath(u"other"_s));
+  const QString music = root.filePath(u"music"_s);
+  const QString album = root.filePath(u"music/artist/album"_s);
+  const QString song = root.filePath(u"music/artist/album/song.mp3"_s);
+  {
+    QFile file(song);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+
+  // Files and directories at any depth below the directory are inside it, the directory itself is not.
+  EXPECT_TRUE(Utilities::PathIsInsideDirectory(song, music));
+  EXPECT_TRUE(Utilities::PathIsInsideDirectory(album, music));
+  EXPECT_TRUE(Utilities::PathIsInsideDirectory(song, album));
+  EXPECT_TRUE(Utilities::PathIsInsideDirectory(song, temp_dir.path()));
+  EXPECT_FALSE(Utilities::PathIsInsideDirectory(music, music));
+  EXPECT_FALSE(Utilities::PathIsInsideDirectory(music, album));
+  EXPECT_FALSE(Utilities::PathIsInsideDirectory(song, root.filePath(u"other"_s)));
+  // The directory is compared as a directory, not by its path.
+  EXPECT_TRUE(Utilities::PathIsInsideDirectory(song, root.filePath(u"other/../music/"_s)));
+
+  // Paths or directories which don't exist, and files as the directory, are not inside.
+  EXPECT_FALSE(Utilities::PathIsInsideDirectory(root.filePath(u"music/missing.mp3"_s), music));
+  EXPECT_FALSE(Utilities::PathIsInsideDirectory(song, root.filePath(u"missing"_s)));
+  EXPECT_FALSE(Utilities::PathIsInsideDirectory(song, song));
+
+#ifndef Q_OS_WIN32
+  // A link inside the directory to a directory outside it is not inside it, a link outside the directory to a directory inside it is.
+  ASSERT_TRUE(QFile::link(root.filePath(u"other"_s), root.filePath(u"music/link_to_other"_s)));
+  ASSERT_TRUE(QFile::link(album, root.filePath(u"other/link_to_album"_s)));
+  EXPECT_FALSE(Utilities::PathIsInsideDirectory(root.filePath(u"music/link_to_other"_s), music));
+  EXPECT_TRUE(Utilities::PathIsInsideDirectory(root.filePath(u"other/link_to_album/song.mp3"_s), music));
+  EXPECT_FALSE(Utilities::PathIsInsideDirectory(root.filePath(u"other/link_to_album/song.mp3"_s), root.filePath(u"other"_s)));
+  // A link to the directory is the directory.
+  ASSERT_TRUE(QFile::link(music, root.filePath(u"link_to_music"_s)));
+  EXPECT_TRUE(Utilities::PathIsInsideDirectory(song, root.filePath(u"link_to_music"_s)));
+#endif
+
+}
+
 #ifndef Q_OS_WIN32
 // Regression test: removing a directory followed the links to directories in it, so the files in the directories they link to were removed too.
 TEST(UtilitiesTest, RemoveRecursiveDoesNotFollowLinks) {

@@ -53,7 +53,7 @@ bool IsSameDirectory(const QString &directory1, const QString &directory2);
 QByteArray DirectoryKey(const QString &directory);
 
 // Returns true when the existing file or directory is inside the existing directory, but not the directory itself.
-// The path is resolved first, then its parent directories are compared with the directory with IsSameDirectory().
+// The path is resolved first, then its parent directories are compared with the directory by their keys from DirectoryKey(), or with IsSameDirectory() when they have no key.
 bool PathIsInsideDirectory(const QString &path, const QString &directory);
 
 // Returns true when both files exist and have the same contents.

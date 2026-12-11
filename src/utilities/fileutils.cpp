@@ -322,11 +322,18 @@ bool PathIsInsideDirectory(const QString &path, const QString &directory) {
   // The path is resolved, so a link inside the directory to a directory outside it is not inside it, and a link outside the directory to a directory inside it is.
   // Then its parent directories are compared with the directory.
   const QString canonical_path = QFileInfo(path).canonicalFilePath();
-  if (canonical_path.isEmpty() || !QFileInfo(directory).isDir()) return false;
+  if (canonical_path.isEmpty()) return false;
+
+  // The key of the directory is only got once, comparing each parent directory with IsSameDirectory() got the identity of the directory again for each of them.
+  const QByteArray directory_key = DirectoryKey(directory);
+  if (directory_key.isEmpty() && !QFileInfo(directory).isDir()) return false;
 
   QDir parent_dir(canonical_path);
   while (parent_dir.cdUp()) {
-    if (IsSameDirectory(parent_dir.absolutePath(), directory)) return true;
+    const QString parent_path = parent_dir.absolutePath();
+    // Without a key, like on Windows when the filesystem has no file IDs, the directories are compared with IsSameDirectory(), which compares their canonical paths then.
+    const QByteArray parent_key = directory_key.isEmpty() ? QByteArray() : DirectoryKey(parent_path);
+    if (parent_key.isEmpty() ? IsSameDirectory(parent_path, directory) : parent_key == directory_key) return true;
   }
 
   return false;
