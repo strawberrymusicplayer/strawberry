@@ -95,12 +95,12 @@ class TaggerTagLib : public TaggerBase {
   static QString NumberTotal(const QString &value);
   static QString NumberWithTotal(const int number, const QString &previous_value);
   static bool IsValidFMPSRating(const float rating);
-  static bool IsITunesCommentsFrame(const TagLib::ID3v2::Frame *frame);
-  static TagLib::String ID3v2CommentWithoutITunesFrames(const TagLib::ID3v2::Tag *tag);
-  static TagLib::ID3v2::FrameList TakeITunesCommentsFrames(TagLib::ID3v2::Tag *tag);
+  static bool IsOtherCommentsFrame(const TagLib::ID3v2::Frame *frame);
+  static TagLib::String ID3v2Comment(const TagLib::ID3v2::Tag *tag);
+  static TagLib::ID3v2::FrameList TakeOtherCommentsFrames(TagLib::ID3v2::Tag *tag);
   static TagLib::ID3v2::FrameList TakeCommentsFrames(TagLib::ID3v2::Tag *tag);
   static void RestoreCommentsFrames(TagLib::ID3v2::Tag *tag, const TagLib::ID3v2::FrameList &comments_frames);
-  static bool IsITunesCommentsData(const TagLib::ID3v2::FrameList &comments_frames, const TagLib::String &comment);
+  static bool IsOtherCommentsData(const TagLib::ID3v2::FrameList &comments_frames, const TagLib::String &comment);
   static TagLib::ID3v2::Tag *ExistingID3v2Tag(TagLib::File *file);
   static TagLib::ID3v2::Tag *ID3v2FileTag(TagLib::File *file, const bool create);
   static void RemoveUserTextFrames(TagLib::ID3v2::Tag *tag, const TagLib::String &description);

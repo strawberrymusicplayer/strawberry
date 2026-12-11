@@ -5623,6 +5623,51 @@ TEST_F(TaggerTest, TestMP3AudioFileSaveEmptyCommentKeepsITunesFrames) {
 
 }
 
+// Regression test: clearing the comment removed all the comments frames, also the frames with a description of other taggers, and without a comment, the comment was read from such a frame, and saved to it.
+TEST_F(TaggerTest, TestMP3AudioFileCommentKeepsCommentsFramesWithDescription) {
+
+  TemporaryResource r(u":/audio/strawberry.mp3"_s);
+
+  {
+    TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    TagLib::ID3v2::Tag *tag = file.ID3v2Tag(true);
+    tag->removeFrames("COMM");
+    AddID3v2CommentsFrame(tag, "Songs-DB_Custom1", "Custom 1");
+    AddID3v2CommentsFrame(tag, "", "A comment");
+    AddID3v2CommentsFrame(tag, "Songs-DB_Custom2", "Custom 2");
+    ASSERT_TRUE(file.save());
+  }
+
+  // Clearing the comment only removes the comment.
+  Song song = ReadSongFromFile(r.fileName());
+  ASSERT_EQ(u"A comment"_s, song.comment());
+  song.set_comment(QString());
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  {
+    const QMap<QString, QString> frames = ID3v2CommentsFrames(r.fileName());
+    EXPECT_FALSE(frames.contains(QString()));
+    EXPECT_EQ(u"Custom 1"_s, frames.value(u"Songs-DB_Custom1"_s));
+    EXPECT_EQ(u"Custom 2"_s, frames.value(u"Songs-DB_Custom2"_s));
+  }
+
+  // The frames with a description are not the comment.
+  song = ReadSongFromFile(r.fileName());
+  EXPECT_TRUE(song.comment().isEmpty()) << song.comment().toStdString();
+
+  // Setting the comment adds a frame without a description, and doesn't change the other frames.
+  song.set_comment(u"New comment"_s);
+  ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
+  {
+    const QMap<QString, QString> frames = ID3v2CommentsFrames(r.fileName());
+    EXPECT_EQ(u"New comment"_s, frames.value(QString()));
+    EXPECT_EQ(u"Custom 1"_s, frames.value(u"Songs-DB_Custom1"_s));
+    EXPECT_EQ(u"Custom 2"_s, frames.value(u"Songs-DB_Custom2"_s));
+  }
+  EXPECT_EQ(u"New comment"_s, ReadSongFromFile(r.fileName()).comment());
+
+}
+
 // Regression test: without a comment, the comment was read from the first comments frame, and saved to it, which was the normalization info of iTunes.
 TEST_F(TaggerTest, TestMP3AudioFileITunesFramesAreNotComment) {
 
@@ -5848,8 +5893,9 @@ TEST_F(TaggerTest, TestWAVAudioFileITunesFramesUseInfoComment) {
 
 }
 
-// Regression test: when the first frame of iTunes was empty, TagLib read the comment from the ID3v1 tag, which was used instead of the comment in another comments frame of the ID3v2 tag, and saved to that frame.
-TEST_F(TaggerTest, TestMP3AudioFileITunesFramesUseID3v2CommentAfterEmptyFrame) {
+// Regression test: when the first frame of iTunes was empty, TagLib read the comment from the ID3v1 tag, and the comment was saved to that frame.
+// A comments frame with a description is not the comment, so the ID3v1 comment is used, and the frame is kept.
+TEST_F(TaggerTest, TestMP3AudioFileITunesFramesUseID3v1CommentAfterEmptyFrame) {
 
   TemporaryResource r(u":/audio/strawberry.mp3"_s);
 
@@ -5867,13 +5913,14 @@ TEST_F(TaggerTest, TestMP3AudioFileITunesFramesUseID3v2CommentAfterEmptyFrame) {
   ASSERT_EQ(QString(), ID3v2CommentsFrames(r.fileName()).value(u"iTunNORM"_s, u"missing"_s));
 
   Song song = ReadSongFromFile(r.fileName());
-  EXPECT_EQ(u"A comment"_s, song.comment());
+  EXPECT_EQ(u"ID3v1 note"_s, song.comment());
 
-  // Saving other tags keeps the comment.
+  // Saving other tags keeps the comment, and the frame with a description.
+  // The empty frame is written by TagLib without the terminator, so only the other frame is checked.
   song.set_title(u"Another title"_s);
   ASSERT_TRUE(WriteSongToFile(song, r.fileName()).success());
   EXPECT_EQ(u"A comment"_s, ID3v2CommentsFrames(r.fileName()).value(u"Note"_s));
-  EXPECT_EQ(u"A comment"_s, ReadSongFromFile(r.fileName()).comment());
+  EXPECT_EQ(u"ID3v1 note"_s, ReadSongFromFile(r.fileName()).comment());
 
 }
 
