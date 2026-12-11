@@ -44,10 +44,24 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace {
 
-// Serves a file, either with the requested range, or with the whole file, like a server which doesn't support ranges.
+// How the server replies.
+enum class ServerMode {
+  // With the requested range.
+  Ranges,
+  // With the whole file, like a server which doesn't support ranges.
+  WholeFile,
+  // With the requested range for the first request, and an error for the other requests.
+  ErrorAfterFirstRequest,
+  // With a range which starts after the requested range.
+  WrongRange,
+  // With the requested range, but with less data.
+  ShortRange,
+};
+
+// Serves a file, as set by the server mode.
 class FakeRangeHttpServer : public QObject {
  public:
-  explicit FakeRangeHttpServer(const QByteArray &file_data, const bool supports_ranges, QObject *parent = nullptr) : QObject(parent), server_(new QTcpServer(this)), file_data_(file_data), supports_ranges_(supports_ranges) {
+  explicit FakeRangeHttpServer(const QByteArray &file_data, const ServerMode mode, QObject *parent = nullptr) : QObject(parent), server_(new QTcpServer(this)), file_data_(file_data), mode_(mode), num_requests_(0) {
     QObject::connect(server_, &QTcpServer::newConnection, this, [this]() { NewConnection(); });
   }
 
@@ -72,11 +86,15 @@ class FakeRangeHttpServer : public QObject {
     const QRegularExpressionMatch match = range_regex.match(QString::fromLatin1(request));
     buffers_.remove(socket);
 
+    ++num_requests_;
     QByteArray response;
-    if (supports_ranges_ && match.hasMatch()) {
-      const qsizetype start = match.captured(1).toLongLong();
+    if (mode_ == ServerMode::ErrorAfterFirstRequest && num_requests_ > 1) {
+      response = "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    }
+    else if (mode_ != ServerMode::WholeFile && match.hasMatch()) {
+      const qsizetype start = match.captured(1).toLongLong() + (mode_ == ServerMode::WrongRange ? 1 : 0);
       const qsizetype end = match.captured(2).toLongLong();
-      const QByteArray body = file_data_.mid(start, end - start + 1);
+      const QByteArray body = file_data_.mid(start, end - start + 1 - (mode_ == ServerMode::ShortRange ? 10 : 0));
       response = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + QByteArray::number(start) + '-' + QByteArray::number(end) + '/' + QByteArray::number(file_data_.size()) + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
     }
     else {
@@ -89,7 +107,8 @@ class FakeRangeHttpServer : public QObject {
 
   QTcpServer *server_;
   const QByteArray file_data_;
-  const bool supports_ranges_;
+  const ServerMode mode_;
+  int num_requests_;
   QHash<QTcpSocket*, QByteArray> buffers_;
 };
 
@@ -110,7 +129,7 @@ QByteArray ToQByteArray(const TagLib::ByteVector &bytes) {
 // Runs the server in its own thread, since the thread reading the stream is blocked while waiting for a reply.
 class FakeRangeHttpServerThread {
  public:
-  explicit FakeRangeHttpServerThread(const QByteArray &file_data, const bool supports_ranges) : server_(new FakeRangeHttpServer(file_data, supports_ranges)) {
+  explicit FakeRangeHttpServerThread(const QByteArray &file_data, const ServerMode mode) : server_(new FakeRangeHttpServer(file_data, mode)) {
 
     server_->moveToThread(&thread_);
     thread_.start();
@@ -140,10 +159,10 @@ class FakeRangeHttpServerThread {
   FakeRangeHttpServer *server_;
 };
 
-void TestReadBlocks(const bool supports_ranges) {
+void TestReadBlocks(const ServerMode mode) {
 
   const QByteArray file_data = TestFileData();
-  FakeRangeHttpServerThread server(file_data, supports_ranges);
+  FakeRangeHttpServerThread server(file_data, mode);
   ASSERT_TRUE(server.Listen());
 
   StreamTagReader reader(server.Url(), u"file.mp3"_s, static_cast<quint64>(file_data.size()), QString(), QString());
@@ -163,6 +182,7 @@ void TestReadBlocks(const bool supports_ranges) {
   reader.seek(-4096, TagLib::IOStream::End);
   EXPECT_EQ(file_data.right(4096), ToQByteArray(reader.readBlock(4096)));
   EXPECT_EQ(num_requests, reader.num_requests());
+  EXPECT_FALSE(reader.has_error());
 
 }
 
@@ -170,14 +190,14 @@ void TestReadBlocks(const bool supports_ranges) {
 
 TEST(StreamTagReaderTest, ReadsRequestedRanges) {
 
-  TestReadBlocks(true);
+  TestReadBlocks(ServerMode::Ranges);
 
 }
 
 // Regression test: a server which doesn't support ranges replies with the whole file, which was cached at the requested position, past the end of the cache.
 TEST(StreamTagReaderTest, ReadsRequestedRangesFromWholeFile) {
 
-  TestReadBlocks(false);
+  TestReadBlocks(ServerMode::WholeFile);
 
 }
 
@@ -185,7 +205,7 @@ TEST(StreamTagReaderTest, ReadsRequestedRangesFromWholeFile) {
 TEST(StreamTagReaderTest, EventsOfReadingThreadAreNotProcessedWhileReading) {
 
   const QByteArray file_data = TestFileData();
-  FakeRangeHttpServerThread server(file_data, true);
+  FakeRangeHttpServerThread server(file_data, ServerMode::Ranges);
   ASSERT_TRUE(server.Listen());
 
   StreamTagReader reader(server.Url(), u"file.mp3"_s, static_cast<quint64>(file_data.size()), QString(), QString());
@@ -199,5 +219,58 @@ TEST(StreamTagReaderTest, EventsOfReadingThreadAreNotProcessedWhileReading) {
 
   QCoreApplication::processEvents();
   EXPECT_TRUE(event_processed);
+
+}
+
+// Regression test: a request which failed after the first request was read as the end of the stream without an error, so the tags were read as incomplete without an error.
+TEST(StreamTagReaderTest, FailedRequestIsError) {
+
+  const QByteArray file_data = TestFileData();
+  FakeRangeHttpServerThread server(file_data, ServerMode::ErrorAfterFirstRequest);
+  ASSERT_TRUE(server.Listen());
+
+  StreamTagReader reader(server.Url(), u"file.mp3"_s, static_cast<quint64>(file_data.size()), QString(), QString());
+
+  EXPECT_EQ(file_data.left(1024), ToQByteArray(reader.readBlock(1024)));
+  EXPECT_FALSE(reader.has_error());
+
+  EXPECT_TRUE(reader.readBlock(1024).isEmpty());
+  EXPECT_TRUE(reader.has_error());
+  EXPECT_FALSE(reader.error_string().isEmpty());
+
+  // No more requests are made after the error.
+  const int num_requests = reader.num_requests();
+  reader.seek(50000, TagLib::IOStream::Beginning);
+  EXPECT_TRUE(reader.readBlock(1024).isEmpty());
+  EXPECT_EQ(num_requests, reader.num_requests());
+
+}
+
+// Regression test: the data of a reply with another range than the requested range was cached at the requested position.
+TEST(StreamTagReaderTest, WrongRangeIsError) {
+
+  const QByteArray file_data = TestFileData();
+  FakeRangeHttpServerThread server(file_data, ServerMode::WrongRange);
+  ASSERT_TRUE(server.Listen());
+
+  StreamTagReader reader(server.Url(), u"file.mp3"_s, static_cast<quint64>(file_data.size()), QString(), QString());
+
+  EXPECT_TRUE(reader.readBlock(1024).isEmpty());
+  EXPECT_TRUE(reader.has_error());
+  EXPECT_EQ(0U, reader.cached_bytes());
+
+}
+
+// Regression test: a reply with less data than requested was read as the end of the stream without an error.
+TEST(StreamTagReaderTest, ShortRangeIsError) {
+
+  const QByteArray file_data = TestFileData();
+  FakeRangeHttpServerThread server(file_data, ServerMode::ShortRange);
+  ASSERT_TRUE(server.Listen());
+
+  StreamTagReader reader(server.Url(), u"file.mp3"_s, static_cast<quint64>(file_data.size()), QString(), QString());
+
+  EXPECT_EQ(file_data.left(1014), ToQByteArray(reader.readBlock(1024)));
+  EXPECT_TRUE(reader.has_error());
 
 }

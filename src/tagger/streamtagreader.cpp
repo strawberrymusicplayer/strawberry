@@ -20,6 +20,7 @@
 
 #include <algorithm>
 
+#include <QObject>
 #include <QByteArray>
 #include <QString>
 #include <QUrl>
@@ -30,6 +31,8 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QSslError>
+#include <QRegularExpression>
+#include <QRegularExpressionMatch>
 
 #include "core/logging.h"
 #include "core/networkaccessmanager.h"
@@ -58,7 +61,8 @@ StreamTagReader::StreamTagReader(const QUrl &url,
       network_(new NetworkAccessManager),
       cursor_(0),
       cache_(length),
-      num_requests_(0) {
+      num_requests_(0),
+      has_error_(false) {
 
   network_thread_->setObjectName(u"StreamTagReader"_s);
   network_->moveToThread(&*network_thread_);
@@ -79,7 +83,7 @@ TagLib::FileName StreamTagReader::name() const { return encoded_filename_.data()
 
 TagLib::ByteVector StreamTagReader::readBlock(const TagLibLengthType length) {
 
-  if (length == 0 || cursor_ >= length_) {
+  if (length == 0 || cursor_ >= length_ || has_error_) {
     return TagLib::ByteVector();
   }
 
@@ -110,8 +114,9 @@ TagLib::ByteVector StreamTagReader::readBlock(const TagLibLengthType length) {
   QNetworkReply::NetworkError error = QNetworkReply::NoError;
   QString error_string;
   int http_status_code = 0;
+  QByteArray content_range;
   QByteArray data;
-  QMetaObject::invokeMethod(network_, [this, &network_request, &error, &error_string, &http_status_code, &data]() {
+  QMetaObject::invokeMethod(network_, [this, &network_request, &error, &error_string, &http_status_code, &content_range, &data]() {
     QNetworkReply *reply = network_->get(network_request);
     QEventLoop event_loop;
     QObject::connect(reply, &QNetworkReply::finished, &event_loop, &QEventLoop::quit);
@@ -120,18 +125,30 @@ TagLib::ByteVector StreamTagReader::readBlock(const TagLibLengthType length) {
     error_string = reply->errorString();
     const QVariant http_status_code_attribute = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
     http_status_code = http_status_code_attribute.isValid() ? http_status_code_attribute.toInt() : 0;
+    content_range = reply->rawHeader("Content-Range");
     data = reply->readAll();
     delete reply;
   }, Qt::BlockingQueuedConnection);
 
   if (error != QNetworkReply::NoError) {
-    qLog(Error) << "Unable to get tags from stream for" << url_ << "got error:" << error_string;
+    SetError(error_string);
     return TagLib::ByteVector();
   }
 
-  if (http_status_code >= 400) {
-    qLog(Error) << "Unable to get tags from stream for" << url_ << "received HTTP code" << http_status_code;
+  // The reply is the requested range, or the whole file from a server which doesn't support ranges.
+  if (http_status_code != 200 && http_status_code != 206) {
+    SetError(QObject::tr("Received HTTP code %1").arg(http_status_code));
     return TagLib::ByteVector();
+  }
+
+  // The data is cached by its position, so the range in the reply has to start at the requested position.
+  if (http_status_code == 206) {
+    static const QRegularExpression content_range_regex(u"^bytes (\\d+)-"_s);
+    const QRegularExpressionMatch match = content_range_regex.match(QString::fromLatin1(content_range));
+    if (!match.hasMatch() || match.captured(1).toULongLong() != static_cast<qulonglong>(start)) {
+      SetError(QObject::tr("Received range %1, requested range %2-%3").arg(QString::fromLatin1(content_range)).arg(start).arg(end));
+      return TagLib::ByteVector();
+    }
   }
 
   // Only the requested range is used, the data is cached by its position, which can't be past the length.
@@ -142,6 +159,10 @@ TagLib::ByteVector StreamTagReader::readBlock(const TagLibLengthType length) {
   }
   else if (data.size() > requested_size) {
     data.truncate(requested_size);
+  }
+
+  if (data.size() < requested_size) {
+    SetError(QObject::tr("Received %1 bytes, requested %2 bytes").arg(data.size()).arg(requested_size));
   }
   const TagLib::ByteVector bytes(data.data(), static_cast<uint>(data.size()));
   cursor_ += static_cast<TagLibLengthType>(data.size());
@@ -202,6 +223,17 @@ TagLibOffsetType StreamTagReader::length() { return static_cast<TagLibOffsetType
 
 void StreamTagReader::truncate(const TagLibOffsetType length) {
   Q_UNUSED(length)
+}
+
+void StreamTagReader::SetError(const QString &error_string) {
+
+  qLog(Error) << "Unable to get tags from stream for" << url_ << error_string;
+
+  if (has_error_) return;
+
+  has_error_ = true;
+  error_string_ = error_string;
+
 }
 
 bool StreamTagReader::CheckCache(const TagLibLengthType start, const TagLibLengthType end) {

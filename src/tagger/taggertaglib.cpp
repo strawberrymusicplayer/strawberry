@@ -1028,13 +1028,17 @@ TaggerResult TaggerTagLib::ReadStream(const QUrl &url,
   SharedPtr<TagLib::FileRef> fileref(factory_->GetFileRef(&*stream));
   if (!fileref || fileref->isNull()) {
     qLog(Error) << "TagLib could not open stream" << filename << url;
-    return TaggerResult::ErrorCode::FileOpenError;
+    return TaggerResult(TaggerResult::ErrorCode::FileOpenError, stream->error_string());
   }
 
   const TaggerResult result = Read(fileref, song);
   if (result.error_code == TaggerResult::ErrorCode::Unsupported) {
     qLog(Error) << "Unknown audio filetype reading stream" << filename << url;
     return result;
+  }
+
+  if (stream->has_error()) {
+    return TaggerResult(TaggerResult::ErrorCode::FileOpenError, stream->error_string());
   }
 
   qLog(Debug) << "Got tags for stream" << filename << url;

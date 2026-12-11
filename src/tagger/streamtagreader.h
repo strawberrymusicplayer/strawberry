@@ -62,9 +62,13 @@ class StreamTagReader : public TagLib::IOStream {
 
   int num_requests() const { return num_requests_; }
 
+  bool has_error() const { return has_error_; }
+  const QString &error_string() const { return error_string_; }
+
   void PreCache();
 
  private:
+  void SetError(const QString &error_string);
   bool CheckCache(const TagLibLengthType start, const TagLibLengthType end);
   void FillCache(const TagLibLengthType start, const TagLib::ByteVector &data);
   TagLib::ByteVector GetCache(const TagLibLengthType start, const TagLibLengthType end);
@@ -84,6 +88,8 @@ class StreamTagReader : public TagLib::IOStream {
   TagLibLengthType cursor_;
   google::sparsetable<char> cache_;
   int num_requests_;
+  bool has_error_;
+  QString error_string_;
 };
 
 #endif  // STREAMTAGREADER_H
