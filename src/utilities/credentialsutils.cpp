@@ -20,6 +20,8 @@
 #include "config.h"
 #include "apicredentials.h"
 
+#include <mutex>
+
 #include <openssl/evp.h>
 
 #include <QByteArray>
@@ -79,6 +81,9 @@ QString MaybeDecryptApiCredential(const QString &value) {
 
   static const QByteArray ApiCredentialsEncryptionKey = QByteArrayLiteral(API_CREDENTIALS_ENCRYPTION_KEY);
   if (ApiCredentialsEncryptionKey.isEmpty()) {
+    // Without the key, all encrypted API credentials fail, and they can be read for every request, so this is only logged once.
+    static std::once_flag missing_key_logged;
+    std::call_once(missing_key_logged, []() { qLog(Error) << "Cannot decrypt API credential: Strawberry was built with encrypted API credentials, but without API_CREDENTIALS_ENCRYPTION_KEY."; });
     return QString();
   }
 
