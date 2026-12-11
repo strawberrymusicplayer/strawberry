@@ -4218,6 +4218,70 @@ TEST_F(TaggerTest, TestMP3AudioFileClearedRatingKeepsPOPMPlaycount) {
 
 }
 
+// Regression test: only the first TXXX frame with the description was removed when saving, so with a duplicate frame from another tagger, the duplicate was then the first frame and was read instead of the saved value.
+TEST_F(TaggerTest, TestMP3AudioFileDuplicateUserTextFramesAreReplaced) {
+
+  TemporaryResource r(u":/audio/strawberry.mp3"_s);
+
+  const auto user_text_values = [&r](const char *description) {
+    QStringList values;
+    TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
+    if (!file.isValid() || !file.hasID3v2Tag()) return values;
+    for (TagLib::ID3v2::Frame *frame : file.ID3v2Tag()->frameList("TXXX")) {
+      const TagLib::ID3v2::UserTextIdentificationFrame *user_text_frame = dynamic_cast<const TagLib::ID3v2::UserTextIdentificationFrame*>(frame);
+      if (user_text_frame && user_text_frame->description() == description && user_text_frame->fieldList().size() > 1) {
+        values << TaggerTagLib::TagLibStringToQString(user_text_frame->fieldList()[1]);
+      }
+    }
+    return values;
+  };
+
+  const auto add_user_text_frame = [](TagLib::ID3v2::Tag *tag, const char *description, const char *value) {
+    TagLib::ID3v2::UserTextIdentificationFrame *frame = new TagLib::ID3v2::UserTextIdentificationFrame(TagLib::String::UTF8);
+    frame->setDescription(description);
+    frame->setText(value);
+    tag->addFrame(frame);
+  };
+
+  // Duplicate frames, like from another tagger.
+  {
+    TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    TagLib::ID3v2::Tag *tag = file.ID3v2Tag(true);
+    add_user_text_frame(tag, "FMPS_Rating", "0.2");
+    add_user_text_frame(tag, "FMPS_Rating", "0.4");
+    add_user_text_frame(tag, "FMPS_Playcount", "2");
+    add_user_text_frame(tag, "FMPS_Playcount", "4");
+    ASSERT_TRUE(file.save(TagLib::MPEG::File::ID3v2));
+  }
+  ASSERT_EQ(2, user_text_values("FMPS_Rating").size());
+  ASSERT_EQ(2, user_text_values("FMPS_Playcount").size());
+
+  Song song;
+  song.set_rating(0.8F);
+  song.set_playcount(7);
+  WriteSongRatingToFile(song, r.fileName());
+  WriteSongPlaycountToFile(song, r.fileName());
+  EXPECT_EQ(QStringList() << u"0.8"_s, user_text_values("FMPS_Rating"));
+  EXPECT_EQ(QStringList() << u"7"_s, user_text_values("FMPS_Playcount"));
+  const Song song_read = ReadSongFromFile(r.fileName());
+  EXPECT_EQ(0.8F, song_read.rating());
+  EXPECT_EQ(7U, song_read.playcount());
+
+  // Clearing the rating removes all the rating frames.
+  {
+    TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
+    ASSERT_TRUE(file.isValid());
+    add_user_text_frame(file.ID3v2Tag(true), "FMPS_Rating", "0.2");
+    ASSERT_TRUE(file.save(TagLib::MPEG::File::ID3v2));
+  }
+  ASSERT_EQ(2, user_text_values("FMPS_Rating").size());
+  song.set_rating(-1.0F);
+  WriteSongRatingToFile(song, r.fileName());
+  EXPECT_TRUE(user_text_values("FMPS_Rating").isEmpty());
+
+}
+
 TEST_F(TaggerTest, TestFLACAudioFileSaveLyrics) {
 
   TemporaryResource r(u":/audio/strawberry.flac"_s);

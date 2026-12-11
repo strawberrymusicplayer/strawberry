@@ -496,6 +496,21 @@ TagLib::ID3v2::Tag *TaggerTagLib::ID3v2FileTag(TagLib::File *file, const bool cr
 
 }
 
+// Removes all the TXXX frames with the description, like UserTextIdentificationFrame::find() the description is compared case sensitive.
+// Only removing the first frame would leave a duplicate frame from another tagger, which is then the first frame and is read instead of the new frame.
+void TaggerTagLib::RemoveUserTextFrames(TagLib::ID3v2::Tag *tag, const TagLib::String &description) {
+
+  // The frame list is copied, removeFrame() removes the frame from the list of the tag and deletes it.
+  const TagLib::ID3v2::FrameList frames = tag->frameList(kID3v2_UserDefinedTextInformationFrame);
+  for (TagLib::ID3v2::Frame *frame : frames) {
+    const TagLib::ID3v2::UserTextIdentificationFrame *user_text_frame = dynamic_cast<const TagLib::ID3v2::UserTextIdentificationFrame*>(frame);
+    if (user_text_frame && user_text_frame->description() == description) {
+      tag->removeFrame(frame);
+    }
+  }
+
+}
+
 // Sets the MusicBrainz recording ID in the UFID frame, where MusicBrainz Picard and TagLib store it, and where other tools read it.
 void TaggerTagLib::SetMusicBrainzRecordingIdUFIDFrame(const QString &recording_id, TagLib::ID3v2::Tag *tag) {
 
@@ -1876,13 +1891,10 @@ void TaggerTagLib::SetTextFrame(const char *id, const QString &value, TagLib::ID
 void TaggerTagLib::SetUserTextFrame(const QString &description, const QString &value, TagLib::ID3v2::Tag *tag) const {
 
   const TagLib::String t_description = QStringToTagLibString(description);
-  TagLib::ID3v2::UserTextIdentificationFrame *frame = TagLib::ID3v2::UserTextIdentificationFrame::find(tag, t_description);
-  if (frame) {
-    tag->removeFrame(frame);
-  }
+  RemoveUserTextFrames(tag, t_description);
 
   // Create and add a new frame
-  frame = new TagLib::ID3v2::UserTextIdentificationFrame(TagLib::String::UTF8);
+  TagLib::ID3v2::UserTextIdentificationFrame *frame = new TagLib::ID3v2::UserTextIdentificationFrame(TagLib::String::UTF8);
   frame->setDescription(t_description);
   frame->setText(QStringToTagLibString(value));
   tag->addFrame(frame);
@@ -2756,9 +2768,7 @@ void TaggerTagLib::SetRating(TagLib::ID3v2::Tag *tag, const float rating) const 
     }
   }
   else {
-    if (TagLib::ID3v2::UserTextIdentificationFrame *frame_fmps_rating = TagLib::ID3v2::UserTextIdentificationFrame::find(tag, kID3v2_FMPS_Rating)) {
-      tag->removeFrame(frame_fmps_rating);
-    }
+    RemoveUserTextFrames(tag, kID3v2_FMPS_Rating);
     // The POPM frame also has the play count, so only the rating is cleared, and a frame is not added.
     const TagLib::ID3v2::FrameList popm_frames = tag->frameList(kID3v2_Popularimeter);
     if (!popm_frames.isEmpty()) {
