@@ -103,6 +103,7 @@ size_t qHash(const MacOsDeviceLister::MTPDevice &mtp_device) {
 MacOsDeviceLister::MacOsDeviceLister(QObject *parent) : DeviceLister(parent) {}
 
 MacOsDeviceLister::~MacOsDeviceLister() {
+
   if (loop_session_) {
     CFRelease(loop_session_);
   }
@@ -110,6 +111,7 @@ MacOsDeviceLister::~MacOsDeviceLister() {
   if (run_loop) {
     CFRelease(run_loop);
   }
+
 }
 
 bool MacOsDeviceLister::Init() {
@@ -244,6 +246,7 @@ namespace {
 
 // Caller is responsible for calling CFRelease().
 CFTypeRef GetUSBRegistryEntry(io_object_t device, CFStringRef key) {
+
   io_iterator_t it;
   if (IORegistryEntryGetParentIterator(device, kIOServicePlane, &it) == KERN_SUCCESS) {
     io_object_t next;
@@ -267,7 +270,9 @@ CFTypeRef GetUSBRegistryEntry(io_object_t device, CFStringRef key) {
   }
 
   IOObjectRelease(it);
+
   return nullptr;
+
 }
 
 QString GetUSBRegistryEntryString(io_object_t device, CFStringRef key) {

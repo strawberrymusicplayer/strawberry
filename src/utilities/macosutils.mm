@@ -39,7 +39,7 @@ namespace Utilities {
 
 qint32 GetMacOsVersion() {
 
-  NSOperatingSystemVersion version = [ [NSProcessInfo processInfo] operatingSystemVersion];
+  NSOperatingSystemVersion version = [[NSProcessInfo processInfo] operatingSystemVersion];
   return version.minorVersion;
 
 }

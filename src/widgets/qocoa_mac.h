@@ -31,7 +31,7 @@ static inline NSString *fromQString(const QString &string) {
 
   const QByteArray utf8 = string.toUtf8();
   const char *cString = utf8.constData();
-  return [ [NSString alloc] initWithUTF8String:cString];
+  return [[NSString alloc] initWithUTF8String:cString];
 
 }
 
@@ -46,6 +46,6 @@ static inline NSImage *fromQPixmap(const QPixmap &pixmap) {
 
   QImage image = pixmap.toImage();
   CGImageRef cgImage = image.toCGImage();
-  return [ [NSImage alloc] initWithCGImage:cgImage size:NSZeroSize];
+  return [[NSImage alloc] initWithCGImage:cgImage size:NSZeroSize];
 
 }
