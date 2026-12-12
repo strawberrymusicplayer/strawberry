@@ -39,12 +39,14 @@
 #include <QSaveFile>
 #include <QSqlRecord>
 #include <QSqlField>
+#include <QXmlStreamReader>
 #include <QtDebug>
 
 #include "test_utils.h"
 #include "environmentvariablerestorer.h"
 #include "constants/timeconstants.h"
 #include "utilities/envutils.h"
+#include "utilities/xmlutils.h"
 #include "utilities/strutils.h"
 #include "utilities/timeutils.h"
 #include "utilities/lrcutils.h"
@@ -509,6 +511,27 @@ TEST(UtilitiesTest, StringListToHTML) {
 
   EXPECT_EQ(Utilities::StringListToHTML(QStringList() << u"Not found (404)"_s << u"<a href=\"https://example.com\">Log in</a> & retry"_s), u"Not found (404)<br />&lt;a href=&quot;https://example.com&quot;&gt;Log in&lt;/a&gt; &amp; retry<br />"_s);
   EXPECT_TRUE(Utilities::StringListToHTML(QStringList()).isEmpty());
+
+}
+
+// Regression test: only the names in the document were lowercased, so a name not given in lowercase was never found.
+TEST(UtilitiesTest, ParseUntilElementCI) {
+
+  const QString xml = u"<ASX version=\"3.0\"><Title>Radio</Title><Entry><Ref href=\"http://example.com/1\"/></Entry><ENTRY/></ASX>"_s;
+
+  QXmlStreamReader reader(xml);
+  ASSERT_TRUE(Utilities::ParseUntilElementCI(&reader, u"asx"_s));
+  ASSERT_TRUE(Utilities::ParseUntilElementCI(&reader, u"Entry"_s));
+  EXPECT_EQ(u"Entry"_s, reader.name().toString());
+  ASSERT_TRUE(Utilities::ParseUntilElementCI(&reader, u"REF"_s));
+  EXPECT_EQ(u"http://example.com/1"_s, reader.attributes().value(u"href"_s).toString());
+  ASSERT_TRUE(Utilities::ParseUntilElementCI(&reader, u"entry"_s));
+  EXPECT_EQ(u"ENTRY"_s, reader.name().toString());
+  EXPECT_FALSE(Utilities::ParseUntilElementCI(&reader, u"entry"_s));
+
+  // ParseUntilElement() is not case-insensitive.
+  QXmlStreamReader reader_case_sensitive(xml);
+  EXPECT_FALSE(Utilities::ParseUntilElement(&reader_case_sensitive, u"entry"_s));
 
 }
 
