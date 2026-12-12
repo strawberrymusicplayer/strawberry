@@ -163,10 +163,9 @@ int main(int argc, char *argv[]) {
   CommandlineOptions options(argc, argv);
   QByteArrayList messages_before_main_window;
   {
-    // Only start a core application now, so we can check if there's another instance without requiring an X server.
-    // This MUST be done before parsing the commandline options so QTextCodec gets the right system locale for filenames.
+    // Only a core application is created before checking for another instance, KDSingleApplication needs it for its local socket, and the QApplication would need a display server and start threads before the environment is set.
     QCoreApplication core_app(argc, argv);
-    // Parse commandline options - need to do this before starting the full QApplication, so it works without an X server
+    // The commandline options are parsed before the QApplication is created, so options like --help, --version and --create-fingerprint work without a display server.
     const CommandlineOptions::ParseResult parse_result = options.Parse();
     if (parse_result == CommandlineOptions::ParseResult::Exit) return 0;
     if (parse_result == CommandlineOptions::ParseResult::Error) return 1;
