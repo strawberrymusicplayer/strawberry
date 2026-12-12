@@ -371,8 +371,6 @@ bool RemoveRecursive(const QString &path) {
 
 }
 
-// Whether the path is on a GVFS FUSE mount (GNOME's virtual filesystem, e.g. /run/user/<uid>/gvfs/... or the older ~/.gvfs/...).
-// Those mounts expose backends such as sftp, smb and mtp that do not support random, in-place writes; the whole file has to be rewritten instead.  Ordinary FUSE filesystems like sshfs do support in-place writes.
 QFileDevice::Permissions FilePermissions(const QString &filename) {
 
   return QFile::permissions(filename) & ~QFileDevice::Permissions(QFileDevice::ReadUser | QFileDevice::WriteUser | QFileDevice::ExeUser);

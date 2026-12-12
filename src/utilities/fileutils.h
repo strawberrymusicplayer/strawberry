@@ -40,6 +40,9 @@ bool RemoveTemporaryFile(const QString &filename);
 // Returns the permissions of the file, to give a copy of the file the same permissions.
 // The permissions for the current user are left out, they're from what the user can do with the file, like writing a read-only file as root, but setting them sets the permissions of the owner.
 QFileDevice::Permissions FilePermissions(const QString &filename);
+// Returns true when the path is on a GVFS FUSE mount (GNOME's virtual filesystem, e.g. /run/user/<uid>/gvfs/... or the older ~/.gvfs/...).
+// Those mounts expose backends such as sftp, smb and mtp that do not support random, in-place writes; the whole file has to be rewritten instead.
+// Ordinary FUSE filesystems like sshfs do support in-place writes.
 bool FilenameOnGVFS(const QString &filename);
 bool CopyFileContents(const QString &source, const QString &destination);
 // Copies the contents of the open source file to the open destination file, and writes it to the storage, so write errors are reported, also the deferred ones.
