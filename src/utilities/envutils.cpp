@@ -54,7 +54,8 @@ void SetEnv(const char *key, const QString &value) {
   const QString env = QStringLiteral("%1=%2").arg(QLatin1String(key), value);
   _wputenv(reinterpret_cast<const wchar_t*>(env.utf16()));
 #else
-  setenv(key, value.toLocal8Bit().constData(), 1);
+  // qputenv() locks the mutex Qt uses for reading the environment.
+  qputenv(key, value.toLocal8Bit());
 #endif
 
 }

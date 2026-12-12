@@ -49,8 +49,6 @@ namespace GstStartup {
 
 void Initialize() {
 
-  SetEnvironment();
-
   gst_init(nullptr, nullptr);
   gst_pb_utils_init();
 
@@ -162,7 +160,7 @@ void SetEnvironment() {
 
 void SetHTTPEnvironment() {
 
-  // libsoup, which GStreamer uses for HTTP streams, only checks whether SOUP_FORCE_HTTP1 is set, and only the first time it connects, so it's set once here, before GStreamer is initialized and other threads are started, which could read the environment while it's changed.
+  // libsoup, which GStreamer uses for HTTP streams, only checks whether SOUP_FORCE_HTTP1 is set, and only the first time it connects, so it's set once at startup, from SetEnvironment().
   // Changing the setting needs a restart, when HTTP/2 is enabled the variable is not removed, so it can still be set in the environment Strawberry is started with.
   Settings s;
   s.beginGroup(BackendSettings::kSettingsGroup);

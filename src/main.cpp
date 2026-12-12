@@ -182,12 +182,14 @@ int main(int argc, char *argv[]) {
       }
       return 0;
     }
-  }
 
+    // The environment is set while only the main thread runs, QApplication starts threads (for example the xcb event reader and D-Bus), which can read the environment while it's changed.
 #ifdef Q_OS_MACOS
-  // Must happen after QCoreApplication::setOrganizationName().
-  Utilities::SetEnv("XDG_CONFIG_HOME", StandardPaths::WritableLocation(StandardPaths::StandardLocation::AppConfigLocation));
+    // Must happen after QCoreApplication::setOrganizationName(), and before the settings are read for the GStreamer environment.
+    Utilities::SetEnv("XDG_CONFIG_HOME", StandardPaths::WritableLocation(StandardPaths::StandardLocation::AppConfigLocation));
 #endif
+    GstStartup::SetEnvironment();
+  }
 
   // Output the version, so when people attach log output to bug reports they don't have to tell us which version they're using.
   qLog(Info) << "Strawberry" << STRAWBERRY_VERSION_DISPLAY << "Qt" << QLibraryInfo::version().toString();

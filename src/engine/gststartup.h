@@ -21,9 +21,14 @@
 #define GSTSTARTUP_H
 
 namespace GstStartup {
-void Initialize();
+
+// Sets the environment for GStreamer, GIO and libsoup, call it before QApplication is constructed, while no other threads are running, since they can read the environment while it's changed.
 void SetEnvironment();
 void SetHTTPEnvironment();
+
+// Initializes GStreamer, call SetEnvironment() first.
+void Initialize();
+
 }  // namespace GstStartup
 
 #endif  // GSTSTARTUP_H
