@@ -46,6 +46,11 @@
 #include <QXmlStreamReader>
 #include <QtDebug>
 
+#ifdef Q_OS_LINUX
+#  include <unistd.h>
+#  include <sys/syscall.h>
+#endif
+
 #include "test_utils.h"
 #include "environmentvariablerestorer.h"
 #include "constants/timeconstants.h"
@@ -61,6 +66,7 @@
 #include "utilities/coverutils.h"
 #include "utilities/fileutils.h"
 #include "utilities/credentialsutils.h"
+#include "utilities/threadutils.h"
 #include "utilities/cddautils.h"
 #include "includes/sqlhelper.h"
 #include "core/logging.h"
@@ -380,6 +386,32 @@ TEST(UtilitiesTest, TransliterateKeepsAscii) {
 }
 
 // Regression test: with another key, the padding of the decrypted text is right about 1 time in 256, then random bytes were returned as the API credential.
+#ifdef Q_OS_LINUX
+// Regression test: kernels before 5.15 return the class none with level 4 for the main thread when it never had its I/O priority set, which ioprio_set() rejects, so the streaming threads kept the idle I/O priority.
+TEST(UtilitiesTest, ThreadIOPriorityToReset) {
+
+  constexpr long kClassShift = 13;
+  const long none_with_level = (static_cast<long>(Utilities::IoPriority::IOPRIO_CLASS_NONE) << kClassShift) | 4;
+  const long best_effort_7 = (static_cast<long>(Utilities::IoPriority::IOPRIO_CLASS_BE) << kClassShift) | 7;
+  const long best_effort_4 = (static_cast<long>(Utilities::IoPriority::IOPRIO_CLASS_BE) << kClassShift) | 4;
+  const long idle = static_cast<long>(Utilities::IoPriority::IOPRIO_CLASS_IDLE) << kClassShift;
+
+  // The class none is reset without a level, like kernels from 6.1 return it.
+  EXPECT_EQ(0, Utilities::ThreadIOPriorityToReset(none_with_level));
+  EXPECT_EQ(0, Utilities::ThreadIOPriorityToReset(0));
+
+  // Other priorities are kept, like the default of kernels 5.15 to 6.0, or a priority set with ionice.
+  EXPECT_EQ(best_effort_4, Utilities::ThreadIOPriorityToReset(best_effort_4));
+  EXPECT_EQ(best_effort_7, Utilities::ThreadIOPriorityToReset(best_effort_7));
+  EXPECT_EQ(idle, Utilities::ThreadIOPriorityToReset(idle));
+
+  // The class none with level 4 is rejected by the kernel, the value which is returned for it is accepted.
+  EXPECT_NE(0, syscall(SYS_ioprio_set, 1, 0, none_with_level));
+  EXPECT_EQ(0, syscall(SYS_ioprio_set, 1, 0, Utilities::ThreadIOPriorityToReset(none_with_level)));
+
+}
+#endif
+
 TEST(UtilitiesTest, DecryptApiCredentialWithOtherKeyFails) {
 
   // A sample value encrypted with "openssl enc -aes-256-cbc", like cmake/ApiCredentials.cmake does, with the SHA-256 of "strawberry-test-passphrase" as the key.

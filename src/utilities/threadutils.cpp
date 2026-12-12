@@ -51,6 +51,13 @@ long GetThreadId() {
   return syscall(SYS_gettid);
 }
 
+void LogIOPriorityReadFailure(const int error) {
+
+  static std::once_flag io_priority_read_failure_logged;
+  std::call_once(io_priority_read_failure_logged, [error]() { qLog(Warning) << "Failed to read the I/O priority of the main thread:" << qt_error_string(error); });
+
+}
+
 }  // namespace
 #endif  // Q_OS_LINUX
 
@@ -93,10 +100,10 @@ long ResetThreadIOPriority() {
   // It's read each time, so a priority set with ionice for the running process is used too.
   const long main_thread_io_priority = syscall(SYS_ioprio_get, kIoPrioWhoProcess, getpid());
   if (main_thread_io_priority < 0) {
-    LogIOPriorityFailure(errno);
+    LogIOPriorityReadFailure(errno);
     return SetThreadIOPriority(IoPriority::IOPRIO_CLASS_NONE);
   }
-  const long result = syscall(SYS_ioprio_set, kIoPrioWhoProcess, GetThreadId(), main_thread_io_priority);
+  const long result = syscall(SYS_ioprio_set, kIoPrioWhoProcess, GetThreadId(), ThreadIOPriorityToReset(main_thread_io_priority));
   if (result != 0) LogIOPriorityFailure(errno);
   return result;
 #elif defined(Q_OS_MACOS)
@@ -107,5 +114,15 @@ long ResetThreadIOPriority() {
 #endif
 
 }
+
+#ifdef Q_OS_LINUX
+long ThreadIOPriorityToReset(const long main_thread_io_priority) {
+
+  if (main_thread_io_priority >> kIoPrioClassShift == static_cast<long>(IoPriority::IOPRIO_CLASS_NONE)) return 0;
+
+  return main_thread_io_priority;
+
+}
+#endif
 
 }  // namespace Utilities

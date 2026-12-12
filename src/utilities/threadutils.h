@@ -21,6 +21,8 @@
 #ifndef THREADUTILS_H
 #define THREADUTILS_H
 
+#include <QtGlobal>
+
 namespace Utilities {
 
 // Borrowed from schedutils
@@ -35,6 +37,12 @@ long SetThreadIOPriority(const IoPriority priority);
 
 // Resets the I/O priority of the calling thread to the priority of the main thread, which keeps the priority the process was started with, like with ionice.
 long ResetThreadIOPriority();
+
+#ifdef Q_OS_LINUX
+// Returns the I/O priority for ResetThreadIOPriority() to set, from the I/O priority of the main thread as ioprio_get() returns it.
+// Kernels before 5.15 return the class none with level 4 for a thread which never had its priority set, which ioprio_set() rejects, so the class none is returned without a level.
+long ThreadIOPriorityToReset(const long main_thread_io_priority);
+#endif
 
 }  // namespace Utilities
 
