@@ -52,6 +52,11 @@ void Initialize() {
   gst_init(nullptr, nullptr);
   gst_pb_utils_init();
 
+  // GLib thread pools take the scheduling settings of the thread which creates the first of them, and GStreamer creates its thread pool for the streaming threads with the first task.
+  // A task is created here on the main thread, otherwise the pool could be created on the moodbar or waveform thread, which run with the idle priority, and the streaming threads for playback would get it too.
+  GstTask *task = gst_task_new([](gpointer user_data) { Q_UNUSED(user_data) }, nullptr, nullptr);
+  gst_object_unref(task);
+
 #ifdef HAVE_GSTFASTSPECTRUM
   gst_strawberry_fastspectrum_register_static();
 #endif
