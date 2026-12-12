@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2024-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -59,10 +59,6 @@ std::optional<QStringConverter::Encoding> Utf16EncodingFromNullBytes(const QByte
 
 }
 
-}  // namespace
-
-namespace Utilities {
-
 QByteArray TextEncodingFromData(const QByteArray &data) {
 
   uchardet_t ucd = uchardet_new();
@@ -78,6 +74,10 @@ QByteArray TextEncodingFromData(const QByteArray &data) {
   return QByteArray(uchardet_get_charset(ucd));
 
 }
+
+}  // namespace
+
+namespace Utilities {
 
 QString TextFromData(const QByteArray &data) {
 

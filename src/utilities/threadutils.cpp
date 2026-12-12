@@ -42,6 +42,10 @@ constexpr int kIoPrioClassShift = 13;
 // The level within the class, from 0 (highest) to 7 (lowest), 4 is the default, and the idle class has no levels.
 constexpr int kIoPrioLevel = 4;
 
+long GetThreadId() {
+  return syscall(SYS_gettid);
+}
+
 }  // namespace
 #endif  // Q_OS_LINUX
 
@@ -53,16 +57,6 @@ long SetThreadIOPriority(const IoPriority priority) {
   return setpriority(PRIO_DARWIN_THREAD, 0, priority == IoPriority::IOPRIO_CLASS_IDLE ? PRIO_DARWIN_BG : 0);
 #else
   Q_UNUSED(priority);
-  return 0;
-#endif
-
-}
-
-long GetThreadId() {
-
-#ifdef Q_OS_LINUX
-  return syscall(SYS_gettid);
-#else
   return 0;
 #endif
 

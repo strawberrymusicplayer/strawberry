@@ -35,7 +35,6 @@
 #include <QListWidget>
 #include <QLabel>
 
-#include "utilities/screenutils.h"
 
 #include "deleteconfirmationdialog.h"
 
@@ -104,7 +103,7 @@ DeleteConfirmationDialog::DeleteConfirmationDialog(const QStringList &files, QWi
   // Set size of dialog
   int max_width = 0;
   int max_height = 0;
-  QScreen *screen = Utilities::GetScreen(this);
+  QScreen *screen = this->screen();
   if (screen) {
     max_width = static_cast<int>(static_cast<double>(screen->geometry().width()) / kScreenWidthDivisor);
     max_height = static_cast<int>(static_cast<double>(screen->geometry().height()) / kScreenHeightDivisor);

@@ -273,7 +273,7 @@ void OrganizeDialog::LoadGeometry() {
 
   if (parentwindow_) {
     // Center the window on the same screen as the parentwindow.
-    Utilities::CenterWidgetOnScreen(Utilities::GetScreen(parentwindow_), this);
+    Utilities::CenterWidgetOnScreen(parentwindow_->screen(), this);
   }
 
 }
@@ -293,7 +293,7 @@ void OrganizeDialog::SaveGeometry() {
 
 void OrganizeDialog::AdjustSize() {
 
-  QScreen *screen = Utilities::GetScreen(this);
+  QScreen *screen = this->screen();
   int max_width = 0;
   int max_height = 0;
   if (screen) {

@@ -32,7 +32,6 @@ enum class IoPriority {
 };
 
 long SetThreadIOPriority(const IoPriority priority);
-long GetThreadId();
 
 }  // namespace Utilities
 

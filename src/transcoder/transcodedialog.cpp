@@ -215,7 +215,7 @@ void TranscodeDialog::LoadGeometry() {
   s.endGroup();
 
   // Center the window on the same screen as the mainwindow.
-  Utilities::CenterWidgetOnScreen(Utilities::GetScreen(mainwindow_), this);
+  Utilities::CenterWidgetOnScreen(mainwindow_->screen(), this);
 
 }
 

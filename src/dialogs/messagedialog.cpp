@@ -64,7 +64,7 @@ void MessageDialog::ShowMessage(const QString &title, const QString &message, co
   setMinimumWidth(520);
 
   if (parentWidget()) {
-    Utilities::CenterWidgetOnScreen(Utilities::GetScreen(parentWidget()), this);
+    Utilities::CenterWidgetOnScreen(parentWidget()->screen(), this);
   }
 
   show();

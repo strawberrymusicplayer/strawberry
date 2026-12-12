@@ -267,7 +267,7 @@ void SettingsDialog::LoadGeometry() {
   s.endGroup();
 
   // Center the dialog on the same screen as mainwindow.
-  Utilities::CenterWidgetOnScreen(Utilities::GetScreen(mainwindow_), this);
+  Utilities::CenterWidgetOnScreen(mainwindow_->screen(), this);
 
 }
 

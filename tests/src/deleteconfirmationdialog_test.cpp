@@ -33,7 +33,6 @@
 #include <QDialogButtonBox>
 #include <QPushButton>
 
-#include "utilities/screenutils.h"
 #include "dialogs/deleteconfirmationdialog.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -130,7 +129,7 @@ void ExpectMinimumSize(const QStringList &files) {
   DeleteConfirmationDialog dialog(files);
   QListWidget *list = dialog.findChild<QListWidget*>();
   ASSERT_TRUE(list);
-  QScreen *screen = Utilities::GetScreen(&dialog);
+  QScreen *screen = dialog.screen();
   ASSERT_TRUE(screen);
 
   const int expected_width = std::min(list->sizeHintForColumn(0) + 100, static_cast<int>(screen->geometry().width() / 2.0));

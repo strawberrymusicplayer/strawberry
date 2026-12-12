@@ -68,7 +68,6 @@
 #include "utilities/coveroptions.h"
 #include "utilities/coverutils.h"
 #include "utilities/imageutils.h"
-#include "utilities/screenutils.h"
 #include "dialogs/deleteconfirmationdialog.h"
 #include "core/logging.h"
 #include "core/song.h"
@@ -618,7 +617,7 @@ void AlbumCoverChoiceController::ShowCover(const Song &song, const QPixmap &pixm
   title_text += QLatin1String(" (") + QString::number(pixmap.width()) + QLatin1Char('x') + QString::number(pixmap.height()) + "px)"_L1;
 
   // If the cover is larger than the screen, resize the window 85% seems to be enough to account for title bar and taskbar etc.
-  QScreen *screen = Utilities::GetScreen(this);
+  QScreen *screen = this->screen();
   QRect screenGeometry = screen->availableGeometry();
   int desktop_height = screenGeometry.height();
   int desktop_width = screenGeometry.width();
