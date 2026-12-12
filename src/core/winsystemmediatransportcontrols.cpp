@@ -87,7 +87,7 @@ WinSystemMediaTransportControls::WinSystemMediaTransportControls(SharedPtr<Playe
       current_duration_nanosec_(0),
       timeline_timer_(new QTimer(this)),
       thumbnail_id_(0),
-      thumbnail_gate_(make_shared<ThumbnailGate>()),
+      handler_gate_(make_shared<HandlerGate>()),
       thumbnail_store_operation_(nullptr) {
 
   timeline_timer_->setInterval(1000);
@@ -97,10 +97,10 @@ WinSystemMediaTransportControls::WinSystemMediaTransportControls(SharedPtr<Playe
 
 WinSystemMediaTransportControls::~WinSystemMediaTransportControls() {
 
-  // Thumbnail store completion handlers which run after this must not queue calls to this object.
+  // Button and thumbnail store completion handlers which run after this must not queue calls to this object.
   {
-    QMutexLocker locker(&thumbnail_gate_->mutex);
-    thumbnail_gate_->open = false;
+    QMutexLocker locker(&handler_gate_->mutex);
+    handler_gate_->open = false;
   }
 
   // Queued thumbnail calls hold a reference to the stream, they are removed here so the stream is released before RoUninitialize().
@@ -187,9 +187,12 @@ bool WinSystemMediaTransportControls::Initialize(const HWND hwnd) {
   smtc->put_IsPreviousEnabled(true);
 
   // Register button-pressed handler using WRL Callback
-  Microsoft::WRL::ComPtr<SmtcBtnHandlerType> handler = Microsoft::WRL::Callback<SmtcBtnHandlerType>([this](ISystemMediaTransportControls*, ISystemMediaTransportControlsButtonPressedEventArgs *args) -> HRESULT {
+  Microsoft::WRL::ComPtr<SmtcBtnHandlerType> handler = Microsoft::WRL::Callback<SmtcBtnHandlerType>([this, gate = handler_gate_](ISystemMediaTransportControls*, ISystemMediaTransportControlsButtonPressedEventArgs *args) -> HRESULT {
     SystemMediaTransportControlsButton btn;
     if (SUCCEEDED(args->get_Button(&btn))) {
+      // The handler runs on another thread, also while this object is destroyed, since unregistering it doesn't wait for a handler which is already running.
+      QMutexLocker locker(&gate->mutex);
+      if (!gate->open) return S_OK;
       QMetaObject::invokeMethod(this, "HandleButtonPressed", Qt::QueuedConnection, Q_ARG(const int, static_cast<const int>(btn)));
     }
     return S_OK;
@@ -490,16 +493,15 @@ void WinSystemMediaTransportControls::SetThumbnail(const QImage &image) {
     data_writer.Attach(dw);
     Microsoft::WRL::ComPtr<IRandomAccessStream> stream;
     stream.Attach(ra_stream);
-    SharedPtr<ThumbnailGate> thumbnail_gate = thumbnail_gate_;
-    auto handler = Microsoft::WRL::Callback<StoreHandler>([this, thumbnail_gate, data_writer, stream, thumbnail_id](StoreOp *operation, const AsyncStatus status) -> HRESULT {
+    auto handler = Microsoft::WRL::Callback<StoreHandler>([this, gate = handler_gate_, data_writer, stream, thumbnail_id](StoreOp *operation, const AsyncStatus status) -> HRESULT {
       Q_UNUSED(operation);
       IOutputStream *detached = nullptr;
       data_writer->DetachStream(&detached);
       if (detached) detached->Release();
       const bool success = status == AsyncStatus::Completed;
       // This object exists while the gate is open, the queued call is discarded if it's destroyed before the call is run.
-      QMutexLocker locker(&thumbnail_gate->mutex);
-      if (!thumbnail_gate->open) return S_OK;
+      QMutexLocker locker(&gate->mutex);
+      if (!gate->open) return S_OK;
       QMetaObject::invokeMethod(this, [this, stream, thumbnail_id, success]() {
         if (success) {
           SetThumbnailFromStream(thumbnail_id, stream.Get());

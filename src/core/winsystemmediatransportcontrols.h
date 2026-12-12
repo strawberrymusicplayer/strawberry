@@ -82,13 +82,13 @@ class WinSystemMediaTransportControls : public QObject {
   // Increased for each new thumbnail, so a thumbnail which finishes storing after a newer one was set or cleared is ignored.
   quint64 thumbnail_id_;
 
-  // Shared with the thumbnail store completion handlers, which run on another thread.
+  // Shared with the button handler and the thumbnail store completion handlers, which run on other threads.
   // The destructor closes it, a handler only queues a call to this object while it holds the mutex and it's open, so this object isn't destroyed while it's queued.
-  struct ThumbnailGate {
+  struct HandlerGate {
     QMutex mutex;
     bool open = true;
   };
-  SharedPtr<ThumbnailGate> thumbnail_gate_;
+  SharedPtr<HandlerGate> handler_gate_;
   void *thumbnail_store_operation_;  // __FIAsyncOperation_1_UINT32_t*, kept until the next thumbnail
 };
 
