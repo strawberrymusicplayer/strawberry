@@ -121,7 +121,25 @@ TEST(UtilitiesTest, Ago) {
 TEST(UtilitiesTest, AgoInTheFutureGivesTheDate) {
 
   const QDateTime then = QDateTime::currentDateTime().addDays(3);
-  ASSERT_EQ(Utilities::Ago(then.toSecsSinceEpoch(), QLocale()), then.date().toString(QLocale().dateFormat(QLocale::ShortFormat)));
+  ASSERT_EQ(Utilities::Ago(then.toSecsSinceEpoch(), QLocale()), QLocale().toString(then.date(), QLocale::ShortFormat));
+
+}
+
+// Regression test: the time and date were formatted with the C locale, only the format was from the given locale, so the AM/PM text, month names and digits were in English.
+TEST(UtilitiesTest, AgoFormatsWithTheLocale) {
+
+  const QDateTime now = QDateTime::currentDateTime();
+
+  const QLocale korean(QLocale::Korean, QLocale::SouthKorea);
+  const QString korean_time = korean.toString(now.time(), QLocale::ShortFormat);
+  ASSERT_NE(now.time().toString(korean.timeFormat(QLocale::ShortFormat)), korean_time);
+  EXPECT_EQ(u"Today "_s + korean_time, Utilities::Ago(now.toSecsSinceEpoch(), korean));
+
+  const QLocale arabic(QLocale::Arabic, QLocale::Egypt);
+  const QDateTime then = now.addDays(-30);
+  const QString arabic_date = arabic.toString(then.date(), QLocale::ShortFormat);
+  ASSERT_NE(then.date().toString(arabic.dateFormat(QLocale::ShortFormat)), arabic_date);
+  EXPECT_EQ(arabic_date, Utilities::Ago(then.toSecsSinceEpoch(), arabic));
 
 }
 

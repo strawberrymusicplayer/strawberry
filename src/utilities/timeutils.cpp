@@ -84,14 +84,14 @@ QString Ago(const qint64 seconds_since_epoch, const QLocale &locale) {
   const QDateTime now = QDateTime::currentDateTime();
   const QDateTime then = QDateTime::fromSecsSinceEpoch(seconds_since_epoch);
   const qint64 days_ago = then.date().daysTo(now.date());
-  const QString time = then.time().toString(locale.timeFormat(QLocale::ShortFormat));
 
-  if (days_ago == 0) return QObject::tr("Today") + u' ' + time;
-  if (days_ago == 1) return QObject::tr("Yesterday") + u' ' + time;
+  // The time and date are formatted with the locale, QTime::toString() and QDate::toString() only take the format from it, and always use the C locale, so the AM/PM text, month names and digits were in English.
+  if (days_ago == 0) return QObject::tr("Today") + u' ' + locale.toString(then.time(), QLocale::ShortFormat);
+  if (days_ago == 1) return QObject::tr("Yesterday") + u' ' + locale.toString(then.time(), QLocale::ShortFormat);
   if (days_ago > 1 && days_ago <= 7) return QObject::tr("%1 days ago").arg(days_ago);
 
   // A time on a later day, for example from a clock which was wrong, has the date like the times more than a week ago.
-  return then.date().toString(locale.dateFormat(QLocale::ShortFormat));
+  return locale.toString(then.date(), QLocale::ShortFormat);
 
 }
 
