@@ -48,6 +48,7 @@
 #include <QFileInfoList>
 #include <QStringList>
 #include <QDateTime>
+#include <QTimeZone>
 
 #include "core/logging.h"
 #include "includes/scoped_ptr.h"
@@ -503,10 +504,21 @@ qint64 FileMtimeMsec(const QString &filename) {
 
   if (filename.isEmpty()) return 0;
 
-  const QFileInfo fileinfo(filename);
-  if (!fileinfo.exists() || !fileinfo.lastModified().isValid()) return 0;
+  return FileMtimeMsec(QFileInfo(filename));
 
-  return fileinfo.lastModified().toMSecsSinceEpoch();
+}
+
+qint64 FileMtimeMsec(const QFileInfo &fileinfo) {
+
+  // The time is only got once, and in UTC when possible, since the milliseconds since the epoch don't depend on the time zone, and converting to local time is slower.
+  // A file which doesn't exist has no valid time.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+  const QDateTime mtime = fileinfo.lastModified(QTimeZone::UTC);
+#else
+  const QDateTime mtime = fileinfo.lastModified();
+#endif
+
+  return mtime.isValid() ? mtime.toMSecsSinceEpoch() : 0;
 
 }
 

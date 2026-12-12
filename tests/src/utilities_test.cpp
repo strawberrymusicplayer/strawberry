@@ -31,6 +31,7 @@
 #include <QStringConverter>
 #include <QUrl>
 #include <QDateTime>
+#include <QTimeZone>
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QFile>
@@ -837,6 +838,29 @@ TEST(UtilitiesTest, CoverFilePathFromPatternTransliteratesNames) {
   EXPECT_EQ(hash_filename, cover_filename(u"🎵"_s, u"🎶"_s));
   options.cover_pattern = u"%album"_s;
   EXPECT_EQ(QString::fromLatin1(CoverUtils::Sha1CoverHash(u"Artist"_s, u"🎶"_s).toHex()) + u".jpg"_s, cover_filename(u"Artist"_s, u"🎶"_s));
+
+}
+
+TEST(UtilitiesTest, FileMtimeMsec) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  const QString filename = temp_dir.filePath(u"song.lrc"_s);
+  // A time with milliseconds, in another time zone than UTC and the local time zone, the milliseconds since the epoch are the same.
+  const QDateTime mtime = QDateTime(QDate(2024, 2, 29), QTime(13, 14, 15, 678), QTimeZone(3600 * 5));
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    ASSERT_TRUE(file.setFileTime(mtime, QFileDevice::FileModificationTime));
+  }
+
+  EXPECT_EQ(mtime.toMSecsSinceEpoch(), Utilities::FileMtimeMsec(filename));
+  EXPECT_EQ(mtime.toMSecsSinceEpoch(), Utilities::FileMtimeMsec(QFileInfo(filename)));
+
+  EXPECT_EQ(0, Utilities::FileMtimeMsec(temp_dir.filePath(u"missing.lrc"_s)));
+  EXPECT_EQ(0, Utilities::FileMtimeMsec(QFileInfo(temp_dir.filePath(u"missing.lrc"_s))));
+  EXPECT_EQ(0, Utilities::FileMtimeMsec(QString()));
 
 }
 

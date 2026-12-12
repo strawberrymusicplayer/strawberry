@@ -1777,7 +1777,7 @@ void CollectionWatcher::SetLyricsFromStorage(Song &song, const Song &matching_so
   // Store the LRC file's mtime even if it is not used or not valid, so the song is only rescanned again when the LRC file changes.
   const QFileInfo lrc_fileinfo(lrc_file);
   const bool lrc_file_exists = !lrc_file.isEmpty() && lrc_fileinfo.exists();
-  song.set_lrc_mtime(lrc_file_exists ? Utilities::FileMtimeMsec(lrc_file) : 0);
+  song.set_lrc_mtime(lrc_file_exists ? Utilities::FileMtimeMsec(lrc_fileinfo) : 0);
 
   if (matching_song.is_valid() && matching_song.synced_lyrics_storage_type() == Song::StorageType::Database) {
     song.set_synced_lyrics(matching_song.synced_lyrics());

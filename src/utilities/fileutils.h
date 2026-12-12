@@ -28,6 +28,7 @@
 
 class QIODevice;
 class QFile;
+class QFileInfo;
 
 namespace Utilities {
 
@@ -84,6 +85,8 @@ FileIdentity CompareFiles(const QString &filename1, const QString &filename2);
 // Returns the modification time of the file in milliseconds, 0 if it does not exist.
 // Milliseconds rather than seconds, so changes within the same second can be detected on filesystems with a finer timestamp resolution.
 qint64 FileMtimeMsec(const QString &filename);
+// Like above, for a QFileInfo the caller already has, so the file is not stat'ed again.
+qint64 FileMtimeMsec(const QFileInfo &fileinfo);
 
 }  // namespace Utilities
 
