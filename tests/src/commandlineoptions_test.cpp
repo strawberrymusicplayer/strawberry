@@ -32,8 +32,11 @@
 
 #include <QByteArray>
 #include <QByteArrayList>
+#include <QUrl>
 
 #include "core/commandlineoptions.h"
+
+using namespace Qt::Literals::StringLiterals;
 
 // On Windows, the options are read from the command line of the process, not from argv.
 #ifndef Q_OS_WIN32
@@ -92,6 +95,42 @@ TEST(CommandlineOptionsTest, PlayerOptionsRun) {
   EXPECT_EQ(CommandlineOptions::ParseResult::Run, Parse(QByteArrayList() << QByteArrayLiteral("--play"), &player_action));
   EXPECT_EQ(CommandlineOptions::PlayerAction::Play, player_action);
   EXPECT_EQ(CommandlineOptions::ParseResult::Run, Parse(QByteArrayList()));
+
+}
+
+// Regression test: the arguments from main() were changed while parsing, so QApplication, which is given them later, didn't get the -session option.
+TEST(CommandlineOptionsTest, ArgumentsFromMainAreNotChanged) {
+
+  QByteArrayList arguments = QByteArrayList() << QByteArrayLiteral("strawberry") << QByteArrayLiteral("/music/song.flac") << QByteArrayLiteral("-session") << QByteArrayLiteral("1234") << QByteArrayLiteral("--play");
+  std::vector<char*> argv;
+  for (QByteArray &argument : arguments) {
+    argv.push_back(argument.data());
+  }
+  argv.push_back(nullptr);
+  const std::vector<char*> argv_before = argv;
+
+#ifdef __GLIBC__
+  optind = 0;
+#else
+  optreset = 1;
+  optind = 1;
+#endif
+
+  CommandlineOptions options(static_cast<int>(arguments.count()), argv.data());
+  EXPECT_EQ(CommandlineOptions::ParseResult::Run, options.Parse());
+  EXPECT_EQ(argv_before, argv);
+  EXPECT_EQ(CommandlineOptions::PlayerAction::Play, options.player_action());
+  ASSERT_EQ(1, options.urls().count());
+  EXPECT_EQ(u"/music/song.flac"_s, options.urls().first().toLocalFile());
+
+}
+
+// Regression test: the -session option without its value as the last argument also removed the argument before it.
+TEST(CommandlineOptionsTest, SessionOptionWithoutValue) {
+
+  CommandlineOptions::PlayerAction player_action = CommandlineOptions::PlayerAction::None;
+  EXPECT_EQ(CommandlineOptions::ParseResult::Run, Parse(QByteArrayList() << QByteArrayLiteral("--play") << QByteArrayLiteral("-session"), &player_action));
+  EXPECT_EQ(CommandlineOptions::PlayerAction::Play, player_action);
 
 }
 

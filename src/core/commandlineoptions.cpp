@@ -23,6 +23,8 @@
 #include "version.h"
 
 #include <iostream>
+#include <algorithm>
+#include <vector>
 
 #include <QtGlobal>
 
@@ -74,7 +76,7 @@ const wchar_t *GetOptArgument() { return optarg_w; }
 int GetOptIndex() { return optind; }
 #else
 using GetOptOption = ::option;
-int GetOptLong(const int argc, char **argv, const char *optstring, const GetOptOption *long_options) { return getopt_long(argc, argv, optstring, long_options, nullptr); }
+int GetOptLong(const int argc, std::vector<char*> &argv, const char *optstring, const GetOptOption *long_options) { return getopt_long(argc, argv.data(), optstring, long_options, nullptr); }
 const char *GetOptArgument() { return optarg; }
 int GetOptIndex() { return optind; }
 #endif
@@ -125,8 +127,6 @@ CommandlineOptions::CommandlineOptions(int argc, char **argv)
     : argc_(argc),
 #ifdef Q_OS_WIN32
       argv_(nullptr),
-#else
-      argv_(argv),
 #endif
       url_list_action_(UrlListAction::None),
       player_action_(PlayerAction::None),
@@ -154,6 +154,14 @@ CommandlineOptions::CommandlineOptions(int argc, char **argv)
       qLog(Error) << "Failed to read the command line arguments";
     }
   }
+#else
+  if (argv) {
+    argv_.assign(argv, argv + argc);
+  }
+  else {
+    argc_ = 0;
+  }
+  argv_.push_back(nullptr);
 #endif
 
 #ifdef Q_OS_MACOS
@@ -171,10 +179,13 @@ void CommandlineOptions::RemoveArg(const QString &starts_with, int count) {
   for (int i = 0; i < argc_; ++i) {
     const QString opt = OptArgToString(argv_[i]);
     if (opt.startsWith(starts_with)) {
-      for (int j = i; j < argc_ - count + 1; ++j) {
-        argv_[j] = argv_[j + count];
+      // The option can be the last argument without its value.
+      const int removed_count = std::min(count, argc_ - i);
+      for (int j = i; j + removed_count < argc_; ++j) {
+        argv_[j] = argv_[j + removed_count];
       }
-      argc_ -= count;
+      argc_ -= removed_count;
+      argv_[argc_] = nullptr;
       break;
     }
   }

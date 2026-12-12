@@ -24,6 +24,8 @@
 
 #include "config.h"
 
+#include <vector>
+
 #include <QtGlobal>
 #include <QDataStream>
 #include <QByteArray>
@@ -125,7 +127,7 @@ class CommandlineOptions {
 #ifdef Q_OS_WIN32
   LPWSTR *argv_;
 #else
-  char **argv_;
+  std::vector<char*> argv_;
 #endif
 
   UrlListAction url_list_action_;
