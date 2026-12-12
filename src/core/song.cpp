@@ -2304,7 +2304,8 @@ size_t qHash(const Song &song) {
 
 size_t HashSimilar(const Song &song) {
   // Should compare the same fields as function IsSimilar
-  return qHash(song.title().toLower()) ^ qHash(song.artist().toLower()) ^ qHash(song.album().toLower()) ^ qHash(song.fingerprint()) ^ qHash(song.acoustid_fingerprint());
+  // The case insensitive compare in IsSimilar is the same as comparing the case folded strings, the lowercase strings can be different, like for the Greek final sigma.
+  return qHash(song.title().toCaseFolded()) ^ qHash(song.artist().toCaseFolded()) ^ qHash(song.album().toCaseFolded()) ^ qHash(song.fingerprint()) ^ qHash(song.acoustid_fingerprint());
 }
 
 bool Song::ContainsRegexList(const QString &str, const RegularExpressionList &regex_list) {

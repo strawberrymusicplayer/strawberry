@@ -216,4 +216,22 @@ TEST(SongTest, InitArtManualFindsCoverWithHashWithoutSeparator) {
 
 }
 
+// Regression test: the hash used the lowercase strings, which can be different for strings which are equal in the case insensitive compare of IsSimilar, so removing the duplicates of a playlist didn't remove them.
+TEST(SongTest, HashSimilarIsEqualForSimilarSongs) {
+
+  Song song1;
+  song1.set_title(u"ΟΔΥΣΣΕΥΣ"_s);
+  song1.set_artist(u"\u00B5-Ziq"_s);
+  song1.set_album(u"Lo\u017Ft"_s);
+
+  Song song2;
+  song2.set_title(u"Οδυσσευς"_s);
+  song2.set_artist(u"\u03BC-ziq"_s);
+  song2.set_album(u"lost"_s);
+
+  ASSERT_TRUE(song1.IsSimilar(song2));
+  EXPECT_EQ(HashSimilar(song1), HashSimilar(song2));
+
+}
+
 }  // namespace
