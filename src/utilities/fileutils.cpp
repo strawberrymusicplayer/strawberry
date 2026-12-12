@@ -433,7 +433,7 @@ bool RemoveRecursive(const QString &path, QString &error) {
     }
   }
 
-  if (!dir.rmdir(path)) {
+  if (!QDir().rmdir(path)) {
     // The reason is read right after removing the directory failed, before anything else can change it.
     set_error(path, qt_error_string(-1));
     return false;

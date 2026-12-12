@@ -1019,6 +1019,27 @@ TEST(UtilitiesTest, RemoveRecursiveDoesNotFollowLinks) {
 
 }
 
+// Regression test: the directory was removed with a path relative to itself, so with a relative path, everything in it was removed, but not the directory.
+TEST(UtilitiesTest, RemoveRecursiveWithRelativePath) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  ASSERT_TRUE(QDir().mkpath(temp_dir.filePath(u"album/cd1"_s)));
+  {
+    QFile file(temp_dir.filePath(u"album/cd1/1.flac"_s));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+
+  const QString current_path = QDir::currentPath();
+  ASSERT_TRUE(QDir::setCurrent(temp_dir.path()));
+  const auto restore_current_path = qScopeGuard([&current_path]() { QDir::setCurrent(current_path); });
+
+  QString error;
+  EXPECT_TRUE(Utilities::RemoveRecursive(u"album"_s, error)) << error.toStdString();
+  EXPECT_FALSE(QFileInfo::exists(temp_dir.filePath(u"album"_s)));
+
+}
+
 // Regression test: when a file in the directory couldn't be removed, only the directory was reported, without the file and the reason.
 TEST(UtilitiesTest, RemoveRecursiveReportsTheEntryWhichCouldNotBeRemoved) {
 
