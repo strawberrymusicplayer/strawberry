@@ -175,11 +175,12 @@ int main(int argc, char *argv[]) {
       if (options.is_empty()) {
         qLog(Info) << "Strawberry is already running - activating existing window (1)";
       }
-      if (!single_app.sendMessage(options.Serialize())) {
-        qLog(Error) << "Could not send message to primary instance.";
-        return 1;
+      if (single_app.sendMessage(options.Serialize())) {
+        return 0;
       }
-      return 0;
+      // KDSingleApplication also reports that this is not the primary instance when it can't listen, then there's no primary instance to send to.
+      // The instance is checked again after the QApplication is created, so the error can be shown.
+      qLog(Warning) << "Could not send message to primary instance (1).";
     }
 
     QObject::connect(&single_app, &KDSingleApplication::messageReceived, &core_app, [&messages_before_main_window](const QByteArray &message) { messages_before_main_window << message; });
@@ -226,7 +227,9 @@ int main(int argc, char *argv[]) {
       qLog(Info) << "Strawberry is already running - activating existing window (2)";
     }
     if (!single_app.sendMessage(options.Serialize())) {
-      qLog(Error) << "Could not send message to primary instance.";
+      const QString message = u"Strawberry seems to be running already, but it could not be reached. If it's not running, the single instance socket could not be created."_s;
+      qLog(Error) << message;
+      QMessageBox::critical(nullptr, u"Could not start Strawberry"_s, message);
       return 1;
     }
     return 0;
