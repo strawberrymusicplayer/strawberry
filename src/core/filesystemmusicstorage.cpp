@@ -604,22 +604,27 @@ bool FilesystemMusicStorage::CopyToStorage(const CopyJob &job, QString &error_te
     // Remove the cover when it was next to the song and the song was the last file in that directory, so the directory can be removed.
     // Only when the cover is in the destination, either copied now, or by a previous song of the album, but not when the destination has another cover with the same filename.
     // The cover which is removed is the original cover, also when a scaled copy of it was copied, or when it was embedded in the song instead.
-    // An embedded cover file is only removed when it still has the contents which were embedded.
-    const bool cover_embedded = job.cover_embedded_ && !job.cover_embedded_hash_.isEmpty() && Utilities::FileSha1(job.cover_original()) == job.cover_embedded_hash_;
-    const bool cover_transferred = cover_embedded || (!job.cover_embedded_ && !cover_src.filePath().isEmpty() && (cover_copied || Utilities::FilesHaveSameContents(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath())));
-    if (result && cover_transferred && !job.cover_original().isEmpty()) {
+    // The covers are only read when the cover would be removed otherwise, the other songs of an album are not the last file in the directory.
+    if (result && !job.cover_original().isEmpty()) {
       const QFileInfo cover_original(job.cover_original());
       if (cover_original.absolutePath() == original.absolutePath()) {
         const QStringList remaining_entries = QDir(original.absolutePath()).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
         if (remaining_entries == QStringList() << cover_original.fileName()) {
-          // The original of a cover which was copied from a copy of it, like a scaled copy, is only removed when it still has the contents the copy was made from.
-          bool cover_original_unchanged = job.cover_original_hash_.isEmpty() || Utilities::FileSha1(cover_original.absoluteFilePath()) == job.cover_original_hash_;
-          // A cover which was copied as a file is only removed when the destination still has the cover which was copied, the scaled copy, or the cover itself when it was copied as it is.
-          // Either can be replaced by another cover after the cover was copied, a required cover is copied before the song is moved.
-          if (cover_original_unchanged && !job.cover_embedded_) {
-            cover_original_unchanged = Utilities::FilesHaveSameContents(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath());
+          bool remove_cover = false;
+          if (job.cover_embedded_) {
+            // An embedded cover file is only removed when it still has the contents which were embedded.
+            remove_cover = !job.cover_embedded_hash_.isEmpty() && Utilities::FileSha1(cover_original.absoluteFilePath()) == job.cover_embedded_hash_;
           }
-          if (cover_original_unchanged) {
+          else if (!cover_src.filePath().isEmpty()) {
+            // A cover which was copied as a file is only removed when the destination still has the cover which was copied, the scaled copy, or the cover itself when it was copied as it is.
+            // Either can be replaced by another cover after the cover was copied, a required cover is copied before the song is moved.
+            remove_cover = Utilities::FilesHaveSameContents(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath());
+          }
+          // The original of a cover which was copied from a copy of it, like a scaled copy, is only removed when it still has the contents the copy was made from.
+          if (remove_cover && !job.cover_original_hash_.isEmpty()) {
+            remove_cover = Utilities::FileSha1(cover_original.absoluteFilePath()) == job.cover_original_hash_;
+          }
+          if (remove_cover) {
             QFile::remove(cover_original.absoluteFilePath());
           }
         }
