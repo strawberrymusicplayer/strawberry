@@ -215,7 +215,6 @@ class CollectionWatcher : public QObject {
   static bool FindSongsByPath(const QHash<QString, SongList> &songs_by_path, const QString &path, const QSet<QString> &files_on_disk, SongList &songs_out);
   bool FindSongsByFingerprint(const QString &file, const QString &fingerprint, SongList &songs_out);
   static bool FindSongsByFingerprint(const QString &file, const SongList &songs, const QString &fingerprint, SongList &songs_out);
-  inline static QString NoExtensionPart(const QString &fileName);
   inline static QString ExtensionPart(const QString &fileName);
   inline static QString DirectoryPart(const QString &fileName);
   QString PickBestArt(const QStringList &art_automatic_list);
@@ -325,12 +324,10 @@ class CollectionWatcher : public QObject {
   qint64 last_scan_time_;
 };
 
-inline QString CollectionWatcher::NoExtensionPart(const QString &fileName) {
-  return fileName.contains(u'.') ? fileName.section(u'.', 0, -2) : QLatin1String("");
-}
-// Thanks Amarok
+// Only the filename is used, a dot in a directory name is not an extension.
 inline QString CollectionWatcher::ExtensionPart(const QString &fileName) {
-  return fileName.contains(u'.') ? fileName.mid(fileName.lastIndexOf(u'.') + 1).toLower() : QLatin1String("");
+  const QString name = fileName.section(u'/', -1, -1);
+  return name.contains(u'.') ? name.mid(name.lastIndexOf(u'.') + 1).toLower() : QLatin1String("");
 }
 inline QString CollectionWatcher::DirectoryPart(const QString &fileName) {
   return fileName.section(u'/', 0, -2);

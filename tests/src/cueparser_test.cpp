@@ -31,6 +31,7 @@
 #include <QMap>
 #include <QString>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QThread>
 #include <QUrl>
 
@@ -610,6 +611,23 @@ TEST_F(CueParserTest, TrackWithoutValidNumberGetsPosition) {
   ASSERT_EQ(2, result.songs.size());
   EXPECT_EQ(1, result.songs[0].track());
   EXPECT_EQ(2, result.songs[1].track());
+
+}
+
+// Regression test: the extension was removed from the whole path, so for a file without an extension in a directory with a dot in its name, a CUE sheet named after the directory was found.
+TEST_F(CueParserTest, FindCueFilenameOnlyRemovesTheExtensionOfTheFilename) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QDir root(temp_dir.path());
+  ASSERT_TRUE(root.mkpath(u"music.d"_s));
+  for (const QString &filename : {u"music.cue"_s, u"music.d/track"_s, u"music.d/album.flac"_s, u"music.d/album.cue"_s}) {
+    QFile file(root.filePath(filename));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+
+  EXPECT_EQ(QString(), CueParser::FindCueFilename(root.filePath(u"music.d/track"_s)));
+  EXPECT_EQ(root.filePath(u"music.d/album.cue"_s), CueParser::FindCueFilename(root.filePath(u"music.d/album.flac"_s)));
 
 }
 

@@ -337,6 +337,10 @@ TEST(UtilitiesTest, DecodeHtmlEntities) {
 TEST(UtilitiesTest, PathWithoutFilenameExtension) {
 
   ASSERT_EQ(Utilities::PathWithoutFilenameExtension(u"/home/jonas/test/filename.txt"_s), u"/home/jonas/test/filename"_s);
+  // A dot in a directory name is not an extension.
+  EXPECT_EQ(u"/music.d/filename"_s, Utilities::PathWithoutFilenameExtension(u"/music.d/filename"_s));
+  EXPECT_EQ(u"/music.d/filename"_s, Utilities::PathWithoutFilenameExtension(u"/music.d/filename.flac"_s));
+  EXPECT_EQ(u"/music/file.name"_s, Utilities::PathWithoutFilenameExtension(u"/music/file.name.flac"_s));
 
 }
 

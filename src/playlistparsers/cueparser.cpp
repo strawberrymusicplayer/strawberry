@@ -39,6 +39,7 @@
 #include "constants/timeconstants.h"
 #include "core/logging.h"
 #include "utilities/textencodingutils.h"
+#include "utilities/strutils.h"
 #include "constants/playlistsettings.h"
 #include "parserbase.h"
 #include "cueparser.h"
@@ -532,7 +533,7 @@ bool CueParser::TryMagic(const QByteArray &data) const {
 QString CueParser::FindCueFilename(const QString &filename) {
 
   const QStringList cue_files = QStringList() << filename + u".cue"_s
-                                              << filename.section(u'.', 0, -2) + u".cue"_s;
+                                              << Utilities::PathWithoutFilenameExtension(filename) + u".cue"_s;
 
   for (const QString &cuefile : cue_files) {
     if (QFileInfo::exists(cuefile)) return cuefile;
