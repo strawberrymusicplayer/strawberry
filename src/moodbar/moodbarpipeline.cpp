@@ -41,6 +41,7 @@
 #include "core/signalchecker.h"
 #include "engine/gstpadutils.h"
 #include "engine/gstiopriority.h"
+#include "engine/gstthreadtaskpool.h"
 #include "utilities/threadutils.h"
 #include "moodbar/moodbarbuilder.h"
 #ifdef HAVE_GSTFASTSPECTRUM
@@ -263,6 +264,9 @@ void MoodbarPipeline::NewPadCallback(GstElement *element, GstPad *pad, gpointer 
 GstBusSyncReply MoodbarPipeline::BusCallbackSync(GstBus *bus, GstMessage *message, gpointer self) {
 
   Q_UNUSED(bus)
+
+  // The pipeline is started from a thread with the idle priority, so with older GLib its streaming threads need their own threads.
+  GstSetBackgroundTaskPool(message);
 
   // The streaming threads read the file, so they get the idle I/O priority like the thread of the pipeline, also when the pipeline is not running anymore, so it's reset when they leave.
   GstSetStreamingThreadIOPriority(message, Utilities::IoPriority::IOPRIO_CLASS_IDLE);

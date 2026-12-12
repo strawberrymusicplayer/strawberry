@@ -41,6 +41,7 @@
 #include "chromaprinter.h"
 #include "core/logging.h"
 #include "core/signalchecker.h"
+#include "engine/gstthreadtaskpool.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -225,6 +226,8 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
   g_object_set(G_OBJECT(queue), "max-size-bytes", 8 * 1024 * 1024, nullptr);
 
   GstBus *bus = gst_pipeline_get_bus(GST_PIPELINE(pipeline));
+  // The fingerprints are made in the collection watcher thread, which has the idle priority, so with older GLib the streaming threads need their own threads.
+  gst_bus_set_sync_handler(bus, GstBackgroundTaskPoolBusSyncHandler, nullptr, nullptr);
 
   auto teardown_pipeline = [&]() {
     gst_object_unref(bus);

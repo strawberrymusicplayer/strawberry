@@ -657,6 +657,7 @@ set(SOURCES
   src/engine/audiodevicelisters.cpp
   src/engine/audiodevicelister.cpp
   src/engine/gststartup.cpp
+  src/engine/gstthreadtaskpool.cpp
   src/engine/gstengine.cpp
   src/engine/streammetadataparser.cpp
   src/engine/gstenginepipeline.cpp
