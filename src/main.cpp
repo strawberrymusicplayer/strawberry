@@ -43,6 +43,11 @@
 #include <QSysInfo>
 #include <QLibraryInfo>
 #include <QByteArray>
+#include <QByteArrayList>
+#include <QAbstractEventDispatcher>
+#include <QEventLoop>
+#include <QDeadlineTimer>
+#include <QMetaObject>
 #include <QNetworkProxy>
 #include <QDir>
 #include <QString>
@@ -129,6 +134,11 @@ using std::as_const;
 using std::make_unique;
 using std::make_shared;
 
+namespace {
+// The longest time the start is held up reading messages from other instances, in milliseconds.
+constexpr int kReadMessagesTimeout = 1000;
+}  // namespace
+
 int main(int argc, char *argv[]) {
 
 #ifdef Q_OS_MACOS
@@ -154,6 +164,7 @@ int main(int argc, char *argv[]) {
   logging::InstallGLibLogHandler();
 
   CommandlineOptions options(argc, argv);
+  QByteArrayList messages_before_main_window;
   {
     // Only start a core application now, so we can check if there's another instance without requiring an X server.
     // This MUST be done before parsing the commandline options so QTextCodec gets the right system locale for filenames.
@@ -174,12 +185,19 @@ int main(int argc, char *argv[]) {
       return 0;
     }
 
+    QObject::connect(&single_app, &KDSingleApplication::messageReceived, &core_app, [&messages_before_main_window](const QByteArray &message) { messages_before_main_window << message; });
+
     // The environment is set while only the main thread runs, QApplication starts threads (for example the xcb event reader and D-Bus), which can read the environment while it's changed.
 #ifdef Q_OS_MACOS
     // Must happen after QCoreApplication::setOrganizationName(), and before the settings are read for the GStreamer environment.
     Utilities::SetEnv("XDG_CONFIG_HOME", StandardPaths::WritableLocation(StandardPaths::StandardLocation::AppConfigLocation));
 #endif
     GstStartup::SetEnvironment();
+
+    // KDSingleApplication doesn't wait for the messages to be read, so another instance started now has already exited after sending its message.
+    // The messages are read before this instance stops listening, and passed on to the main window when it's created.
+    const QDeadlineTimer deadline(kReadMessagesTimeout);
+    while (QCoreApplication::eventDispatcher()->processEvents(QEventLoop::AllEvents) && !deadline.hasExpired()) {}
   }
 
   // Output the version, so when people attach log output to bug reports they don't have to tell us which version they're using.
@@ -418,6 +436,9 @@ int main(int argc, char *argv[]) {
   QObject::connect(&mpris2, &Mpris2::ExitApplication, &w, &MainWindow::Exit);
 #endif
   QObject::connect(&single_app, &KDSingleApplication::messageReceived, &w, QOverload<const QByteArray&>::of(&MainWindow::CommandlineOptionsReceived));
+  for (const QByteArray &message : as_const(messages_before_main_window)) {
+    QMetaObject::invokeMethod(&w, [&w, message]() { w.CommandlineOptionsReceived(message); }, Qt::QueuedConnection);
+  }
 
   int ret = QCoreApplication::exec();
 
