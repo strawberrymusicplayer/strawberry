@@ -147,6 +147,9 @@ bool CopyRecursive(const QString &source, const QString &destination) {
 
 namespace {
 
+// Files are copied and compared in chunks, so large files are not held in memory.
+constexpr qint64 kFileChunkSize = 64 * 1024;
+
 bool IsLink(const QFileInfo &fileinfo) {
   return fileinfo.isSymLink() || fileinfo.isJunction();
 }
@@ -179,6 +182,17 @@ bool RemoveFileAlsoReadOnly(const QString &filename) {
 }
 
 #ifdef Q_OS_WIN32
+// A file ID of all zeros or all ones is not a valid file ID, so it doesn't identify the file.
+bool IsValidFileId(const FILE_ID_128 &file_id) {
+
+  FILE_ID_128 zero_file_id {};
+  FILE_ID_128 invalid_file_id {};
+  std::memset(invalid_file_id.Identifier, 0xFF, sizeof(invalid_file_id.Identifier));
+
+  return std::memcmp(&file_id, &zero_file_id, sizeof(FILE_ID_128)) != 0 && std::memcmp(&file_id, &invalid_file_id, sizeof(FILE_ID_128)) != 0;
+
+}
+
 enum class DirectoryIdResult {
   NotDirectory,
   Unavailable,
@@ -213,13 +227,7 @@ DirectoryIdResult GetDirectoryId(const QString &directory, FILE_ID_INFO &file_id
   ::CloseHandle(handle);
   if (!success) return DirectoryIdResult::Unavailable;
 
-  // A file ID of all zeros or all ones is not a valid file ID, so it doesn't identify the directory.
-  FILE_ID_128 zero_file_id {};
-  FILE_ID_128 invalid_file_id {};
-  std::memset(invalid_file_id.Identifier, 0xFF, sizeof(invalid_file_id.Identifier));
-  if (std::memcmp(&file_id_info.FileId, &zero_file_id, sizeof(FILE_ID_128)) == 0 || std::memcmp(&file_id_info.FileId, &invalid_file_id, sizeof(FILE_ID_128)) == 0) {
-    return DirectoryIdResult::Unavailable;
-  }
+  if (!IsValidFileId(file_id_info.FileId)) return DirectoryIdResult::Unavailable;
 
   return DirectoryIdResult::Available;
 
@@ -265,13 +273,7 @@ FileEntryIdResult GetFileEntryId(const QString &filename, FileEntryId &file_entr
   ::CloseHandle(handle);
   if (!success) return FileEntryIdResult::Unavailable;
 
-  // A file ID of all zeros or all ones is not a valid file ID, so it doesn't identify the file.
-  FILE_ID_128 zero_file_id {};
-  FILE_ID_128 invalid_file_id {};
-  std::memset(invalid_file_id.Identifier, 0xFF, sizeof(invalid_file_id.Identifier));
-  if (std::memcmp(&file_entry_id.file_id_info.FileId, &zero_file_id, sizeof(FILE_ID_128)) == 0 || std::memcmp(&file_entry_id.file_id_info.FileId, &invalid_file_id, sizeof(FILE_ID_128)) == 0) {
-    return FileEntryIdResult::Unavailable;
-  }
+  if (!IsValidFileId(file_entry_id.file_id_info.FileId)) return FileEntryIdResult::Unavailable;
 
   return FileEntryIdResult::Available;
 
@@ -300,10 +302,8 @@ bool IsSameDirectory(const QString &directory1, const QString &directory2) {
 
 #ifdef Q_OS_UNIX
   // Compare the directories by their device and inode, the case of their paths can differ on case-insensitive filesystems, and only differing case can be different directories on case-sensitive filesystems.
-  struct stat stat1 {};
-  struct stat stat2 {};
-  if (::stat(QFile::encodeName(directory1).constData(), &stat1) != 0 || ::stat(QFile::encodeName(directory2).constData(), &stat2) != 0) return false;
-  return S_ISDIR(stat1.st_mode) && stat1.st_dev == stat2.st_dev && stat1.st_ino == stat2.st_ino;
+  const QByteArray directory_key1 = DirectoryKey(directory1);
+  return !directory_key1.isEmpty() && directory_key1 == DirectoryKey(directory2);
 #else
 #  ifdef Q_OS_WIN32
   // Compare the directories by their volume serial number and file ID, the canonical paths keep the case of the paths and link targets, not the case of the directories on the filesystem.
@@ -480,9 +480,8 @@ bool CopyFileContents(QFile *source_file, QFile *destination_file) {
 
 bool CopyFileData(QFile *source_file, QFileDevice *destination_file) {
 
-  constexpr qint64 kChunkSize = 64 * 1024;
   for (;;) {
-    const QByteArray chunk = source_file->read(kChunkSize);
+    const QByteArray chunk = source_file->read(kFileChunkSize);
     if (chunk.isEmpty()) break;
     if (destination_file->write(chunk) != chunk.size()) {
       qLog(Error) << "Failed to write to" << destination_file->fileName() << ":" << destination_file->errorString();
@@ -619,10 +618,9 @@ bool FilesHaveSameContents(const QString &filename1, const QString &filename2) {
   if (!file1.open(QIODevice::ReadOnly) || !file2.open(QIODevice::ReadOnly)) return false;
 
   // The files are compared in chunks, and a read which fails or is incomplete is a difference, two failed reads would otherwise be the same empty data.
-  constexpr qint64 kChunkSize = 64 * 1024;
   qint64 remaining = size;
   while (remaining > 0) {
-    const qint64 chunk_size = std::min(kChunkSize, remaining);
+    const qint64 chunk_size = std::min(kFileChunkSize, remaining);
     const QByteArray data1 = file1.read(chunk_size);
     const QByteArray data2 = file2.read(chunk_size);
     if (data1.size() != chunk_size || data2.size() != chunk_size || data1 != data2) return false;
