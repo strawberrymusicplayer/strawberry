@@ -46,6 +46,7 @@
 #include "core/networktimeouts.h"
 #include "utilities/coverutils.h"
 #include "utilities/imageutils.h"
+#include "utilities/mimeutils.h"
 #include "utilities/strutils.h"
 #include "jellyfinservice.h"
 #include "jellyfinbaserequest.h"
@@ -778,10 +779,7 @@ void JellyfinRequest::AlbumCoverReceived(QNetworkReply *reply, const AlbumCoverR
     return;
   }
 
-  QString mimetype = reply->header(QNetworkRequest::ContentTypeHeader).toString();
-  if (mimetype.contains(u';')) {
-    mimetype = mimetype.left(mimetype.indexOf(u';'));
-  }
+  const QString mimetype = Utilities::MimeTypeFromContentType(reply->header(QNetworkRequest::ContentTypeHeader).toString());
   if (!ImageUtils::IsSupportedImageType(mimetype)) {
     Warn(QStringLiteral("Unsupported mimetype for image reader %1 for %2").arg(mimetype, Utilities::UrlForLog(request.url)));
     album_covers_requests_sent_.remove(request.image_id);

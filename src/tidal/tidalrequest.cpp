@@ -44,6 +44,7 @@
 #include "core/song.h"
 #include "constants/timeconstants.h"
 #include "utilities/imageutils.h"
+#include "utilities/mimeutils.h"
 #include "utilities/coverutils.h"
 #include "tidalservice.h"
 #include "tidalurlhandler.h"
@@ -1297,10 +1298,7 @@ void TidalRequest::AlbumCoverReceived(QNetworkReply *reply, const QString &album
     return;
   }
 
-  QString mimetype = reply->header(QNetworkRequest::ContentTypeHeader).toString();
-  if (mimetype.contains(u';')) {
-    mimetype = mimetype.left(mimetype.indexOf(u';'));
-  }
+  const QString mimetype = Utilities::MimeTypeFromContentType(reply->header(QNetworkRequest::ContentTypeHeader).toString());
   if (!ImageUtils::IsSupportedImageType(mimetype)) {
     Warn(QStringLiteral("Unsupported mimetype for image reader %1 for %2").arg(mimetype, url.toString()));
     if (album_covers_requests_sent_.contains(album_id)) album_covers_requests_sent_.remove(album_id);

@@ -48,6 +48,7 @@
 #include "utilities/strutils.h"
 #include "utilities/coverutils.h"
 #include "utilities/imageutils.h"
+#include "utilities/mimeutils.h"
 #include "constants/timeconstants.h"
 #include "plexservice.h"
 #include "plexurlhandler.h"
@@ -578,10 +579,7 @@ void PlexRequest::AlbumCoverReceived(QNetworkReply *reply, const AlbumCoverReque
     return;
   }
 
-  QString mimetype = reply->header(QNetworkRequest::ContentTypeHeader).toString();
-  if (mimetype.contains(u';')) {
-    mimetype = mimetype.left(mimetype.indexOf(u';'));
-  }
+  const QString mimetype = Utilities::MimeTypeFromContentType(reply->header(QNetworkRequest::ContentTypeHeader).toString());
   if (!ImageUtils::IsSupportedImageType(mimetype)) {
     qLog(Warning) << "Plex: Unsupported mimetype for image reader" << mimetype << "for" << Utilities::UrlForLog(request.url);
     album_covers_requests_sent_.remove(request.image_id);

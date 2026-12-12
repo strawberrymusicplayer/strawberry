@@ -26,6 +26,7 @@
 #include <QString>
 
 #include "utilities/imageutils.h"
+#include "utilities/mimeutils.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -105,6 +106,24 @@ TEST(ImageUtilsTest, IsSupportedImageType) {
 
   EXPECT_FALSE(ImageUtils::IsSupportedImageType(u"text/html"_s));
   EXPECT_FALSE(ImageUtils::IsSupportedImageType(QString()));
+
+}
+
+// Regression test: the Content-Type of a cover was only cut at the ";", so spaces before it and aliases like "image/jpg" made a supported image unsupported.
+TEST(ImageUtilsTest, MimeTypeFromContentTypeIsSupportedImageType) {
+
+  EXPECT_EQ(u"image/jpeg"_s, Utilities::MimeTypeFromContentType(u"image/jpeg"_s));
+  EXPECT_EQ(u"image/jpeg"_s, Utilities::MimeTypeFromContentType(u"image/jpeg ; charset=binary"_s));
+  EXPECT_EQ(u"image/png"_s, Utilities::MimeTypeFromContentType(u" Image/PNG "_s));
+  EXPECT_EQ(u"image/jpeg"_s, Utilities::MimeTypeFromContentType(u"image/jpg"_s));
+  // An unknown MIME type is kept, so it can be logged.
+  EXPECT_EQ(u"application/x-strawberry-unknown"_s, Utilities::MimeTypeFromContentType(u"application/x-strawberry-unknown; a=b"_s));
+  EXPECT_EQ(QString(), Utilities::MimeTypeFromContentType(QString()));
+
+  for (const QString &content_type : {u"image/jpeg ; charset=binary"_s, u" Image/PNG "_s, u"image/jpg"_s}) {
+    EXPECT_TRUE(ImageUtils::IsSupportedImageType(Utilities::MimeTypeFromContentType(content_type))) << content_type.toStdString();
+  }
+  EXPECT_FALSE(ImageUtils::IsSupportedImageType(Utilities::MimeTypeFromContentType(u"text/html; charset=utf-8"_s)));
 
 }
 

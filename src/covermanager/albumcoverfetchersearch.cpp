@@ -373,10 +373,7 @@ void AlbumCoverFetcherSearch::ProviderCoverFetchFinished(QNetworkReply *reply) {
     qLog(Error) << "Error requesting" << reply->url() << "received HTTP code" << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
   }
   else {
-    QString mimetype = reply->header(QNetworkRequest::ContentTypeHeader).toString();
-    if (mimetype.contains(u';')) {
-      mimetype = mimetype.left(mimetype.indexOf(u';'));
-    }
+    const QString mimetype = Utilities::MimeTypeFromContentType(reply->header(QNetworkRequest::ContentTypeHeader).toString());
     if (ImageUtils::IsSupportedImageType(mimetype)) {
       QByteArray image_data = reply->readAll();
       QString mime_type = Utilities::MimeTypeFromData(image_data);
