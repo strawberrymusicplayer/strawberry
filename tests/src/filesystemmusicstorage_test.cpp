@@ -34,6 +34,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QIODevice>
+#include <QUrl>
 #include <QTemporaryDir>
 #include <QStorageInfo>
 #include <QScopeGuard>
@@ -111,6 +112,24 @@ class FilesystemMusicStorageTest : public ::testing::Test {
   QString source_path_;
   QString root_path_;
 };
+
+// Regression test: on Windows, a read-only file was only deleted when it was in a directory which was deleted, not when the file itself was deleted.
+TEST_F(FilesystemMusicStorageTest, DeleteRemovesReadOnlyFile) {
+
+  const QString filename = source_path_ + u"/Album/01.flac"_s;
+  ASSERT_TRUE(CreateFile(filename));
+  ASSERT_TRUE(QFile::setPermissions(filename, QFileDevice::ReadOwner | QFileDevice::ReadUser));
+
+  Song song;
+  song.set_url(QUrl::fromLocalFile(filename));
+  MusicStorage::DeleteJob job;
+  job.metadata_ = song;
+  job.use_trash_ = false;
+  FilesystemMusicStorage storage(Song::Source::Collection, root_path_);
+  EXPECT_TRUE(storage.DeleteFromStorage(job));
+  EXPECT_FALSE(QFileInfo::exists(filename));
+
+}
 
 TEST_F(FilesystemMusicStorageTest, MoveKeepsCoverSharedWithOtherSongs) {
 

@@ -39,6 +39,7 @@
 #include <QFileInfo>
 #include <QDir>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QSqlRecord>
 #include <QSqlField>
 #include <QXmlStreamReader>
@@ -971,7 +972,8 @@ TEST(UtilitiesTest, RemoveRecursiveRemovesReadOnlyFiles) {
   }
   ASSERT_TRUE(QFile::setPermissions(directory + u"/cd1/2.flac"_s, QFileDevice::ReadOwner | QFileDevice::ReadUser));
 
-  EXPECT_TRUE(Utilities::RemoveRecursive(directory));
+  QString error;
+  EXPECT_TRUE(Utilities::RemoveRecursive(directory, error)) << error.toStdString();
   EXPECT_FALSE(QFileInfo::exists(directory));
 
 }
@@ -1002,17 +1004,53 @@ TEST(UtilitiesTest, RemoveRecursiveDoesNotFollowLinks) {
   ASSERT_TRUE(QFile::link(root.filePath(u"outside"_s), root.filePath(u"remove/link"_s)));
   ASSERT_TRUE(QFile::link(root.filePath(u"missing"_s), root.filePath(u"remove/broken_link"_s)));
 
-  EXPECT_TRUE(Utilities::RemoveRecursive(root.filePath(u"remove"_s)));
+  QString error;
+  EXPECT_TRUE(Utilities::RemoveRecursive(root.filePath(u"remove"_s), error)) << error.toStdString();
   EXPECT_FALSE(QFileInfo::exists(root.filePath(u"remove"_s)));
   EXPECT_TRUE(QFile::exists(outside_file));
   EXPECT_TRUE(QFile::exists(outside_subdir_file));
 
   // Removing a link to a directory only removes the link.
   ASSERT_TRUE(QFile::link(root.filePath(u"outside"_s), root.filePath(u"link"_s)));
-  EXPECT_TRUE(Utilities::RemoveRecursive(root.filePath(u"link"_s)));
+  EXPECT_TRUE(Utilities::RemoveRecursive(root.filePath(u"link"_s), error)) << error.toStdString();
   EXPECT_FALSE(QFileInfo(root.filePath(u"link"_s)).isSymLink());
   EXPECT_TRUE(QFile::exists(outside_file));
   EXPECT_TRUE(QFile::exists(outside_subdir_file));
+
+}
+
+// Regression test: when a file in the directory couldn't be removed, only the directory was reported, without the file and the reason.
+TEST(UtilitiesTest, RemoveRecursiveReportsTheEntryWhichCouldNotBeRemoved) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  const QString directory = temp_dir.filePath(u"album"_s);
+  const QString locked_directory = directory + u"/cd1"_s;
+  ASSERT_TRUE(QDir().mkpath(locked_directory));
+  const QString filename = locked_directory + u"/1.flac"_s;
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+
+  // A file can't be removed from a directory which isn't writable.
+  const QFileDevice::Permissions permissions = QFile::permissions(locked_directory);
+  ASSERT_TRUE(QFile::setPermissions(locked_directory, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+  const auto restore_permissions = qScopeGuard([&locked_directory, permissions]() { QFile::setPermissions(locked_directory, permissions); });
+  if (QFileInfo(locked_directory).isWritable()) {
+    GTEST_SKIP() << "The directory is still writable, for example when running as root.";
+  }
+
+  QString reason;
+  EXPECT_FALSE(Utilities::RemoveFileAlsoReadOnly(filename, reason));
+  EXPECT_FALSE(reason.isEmpty());
+
+  QString error;
+  EXPECT_FALSE(Utilities::RemoveRecursive(directory, error));
+  EXPECT_TRUE(error.startsWith(QDir::toNativeSeparators(filename) + u": "_s)) << error.toStdString();
+  EXPECT_GT(error.size(), filename.size() + 2) << error.toStdString();
+  EXPECT_TRUE(QFile::exists(filename));
 
 }
 #endif

@@ -721,16 +721,18 @@ bool FilesystemMusicStorage::DeleteFromStorage(const DeleteJob &job) {
     qLog(Warning) << "Moving file to trash failed for" << path << ", falling back to direct deletion";
   }
 
+  // Read-only files are deleted too, like the files in a directory, otherwise on Windows they couldn't be deleted.
+  QString error;
   bool success = false;
   if (fileInfo.isDir()) {
-    success = Utilities::RemoveRecursive(path);
+    success = Utilities::RemoveRecursive(path, error);
   }
   else {
-    success = QFile::remove(path);
+    success = Utilities::RemoveFileAlsoReadOnly(path, error);
   }
 
   if (!success) {
-    qLog(Error) << "Failed to delete file" << path;
+    qLog(Error) << "Failed to delete file" << path << error;
   }
 
   return success;

@@ -162,9 +162,24 @@ bool IsLink(const QFileInfo &fileinfo) {
   return fileinfo.isSymLink() || fileinfo.isJunction();
 }
 
-bool RemoveLink(const QString &path) {
+bool RemoveLink(const QString &path, QString &error) {
+
+  QFile link(path);
+  if (link.remove()) return true;
+
+#ifdef Q_OS_WIN
   // A link to a directory is a directory on Windows, so it is removed as a directory there.
-  return QFile::remove(path) || QDir().rmdir(path);
+  if (QDir().rmdir(path)) return true;
+  // The reason for removing it as a directory is read right after it failed, it's the reason for a link to a directory, otherwise the reason for removing it as a file.
+  const QString rmdir_error = qt_error_string(-1);
+  error = QFileInfo(path).isDir() ? rmdir_error : link.errorString();
+#else
+  // On Unix a link is always removed as a file, also a link to a directory.
+  error = link.errorString();
+#endif
+
+  return false;
+
 }
 
 #ifdef Q_OS_WIN32
@@ -284,7 +299,7 @@ QString LongPathName(const QString &filename) {
 
 }  // namespace
 
-bool RemoveFileAlsoReadOnly(const QString &filename) {
+bool RemoveFileAlsoReadOnly(const QString &filename, QString &error) {
 
   // A link to a file which doesn't exist is still there, although it doesn't exist as a file.
   const auto entry_exists = [&filename]() {
@@ -292,16 +307,26 @@ bool RemoveFileAlsoReadOnly(const QString &filename) {
     return fileinfo.exists() || fileinfo.isSymLink();
   };
 
-  if (QFile::remove(filename) || !entry_exists()) return true;
+  // The file is removed with a QFile, so the reason it couldn't be removed is kept, checking whether it exists after that can change errno.
+  QFile file(filename);
+  if (file.remove() || !entry_exists()) return true;
 
 #ifdef Q_OS_WIN
   // Only on Windows a read-only file can't be removed, on Unix removing a file doesn't depend on its permissions, and setting them would change the file a link links to.
-  QFile::setPermissions(filename, QFile::permissions(filename) | QFileDevice::WriteOwner);
-
-  return QFile::remove(filename) || !entry_exists();
-#else
-  return false;
+  file.setPermissions(file.permissions() | QFileDevice::WriteOwner);
+  if (file.remove() || !entry_exists()) return true;
 #endif
+
+  error = file.errorString();
+
+  return false;
+
+}
+
+bool RemoveFileAlsoReadOnly(const QString &filename) {
+
+  QString error;
+  return RemoveFileAlsoReadOnly(filename, error);
 
 }
 
@@ -374,11 +399,19 @@ bool PathIsInsideDirectory(const QString &path, const QString &directory) {
 
 }
 
-bool RemoveRecursive(const QString &path) {
+bool RemoveRecursive(const QString &path, QString &error) {
+
+  // The error is for the entry which couldn't be removed, which can be a file or directory in the directory.
+  const auto set_error = [&error](const QString &entry, const QString &reason) {
+    error = QDir::toNativeSeparators(entry) + QLatin1String(": ") + reason;
+  };
 
   // Links are removed, not followed, otherwise the files in the directory they link to, which is outside this directory, would be removed too.
   if (IsLink(QFileInfo(path))) {
-    return RemoveLink(path);
+    QString reason;
+    if (RemoveLink(path, reason)) return true;
+    set_error(path, reason);
+    return false;
   }
 
   QDir dir(path);
@@ -386,23 +419,27 @@ bool RemoveRecursive(const QString &path) {
   const QFileInfoList children = dir.entryInfoList(QDir::NoDotAndDotDot | QDir::AllEntries | QDir::Hidden | QDir::System);
   for (const QFileInfo &child : children) {
     const QString child_path = child.absoluteFilePath();
-    bool success = false;
-    if (IsLink(child)) {
-      success = RemoveLink(child_path);
+    if (child.isDir() && !IsLink(child)) {
+      // The error is already set for the entry in the subdirectory which couldn't be removed.
+      if (!RemoveRecursive(child_path, error)) return false;
+      continue;
     }
-    else if (child.isDir()) {
-      success = RemoveRecursive(child_path);
-    }
-    else {
-      // Read-only files are removed too, otherwise on Windows the directory would be left with only some of its files removed.
-      success = RemoveFileAlsoReadOnly(child_path);
-    }
+    QString reason;
+    // Read-only files are removed too, otherwise on Windows the directory would be left with only some of its files removed.
+    const bool success = IsLink(child) ? RemoveLink(child_path, reason) : RemoveFileAlsoReadOnly(child_path, reason);
     if (!success) {
+      set_error(child_path, reason);
       return false;
     }
   }
 
-  return dir.rmdir(path);
+  if (!dir.rmdir(path)) {
+    // The reason is read right after removing the directory failed, before anything else can change it.
+    set_error(path, qt_error_string(-1));
+    return false;
+  }
+
+  return true;
 
 }
 

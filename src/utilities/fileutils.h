@@ -37,9 +37,10 @@ namespace Utilities {
 QByteArray ReadDataFromFile(const QString &filename);
 bool Copy(QIODevice *source, QIODevice *destination);
 bool CopyRecursive(const QString &source, const QString &destination);
-bool RemoveRecursive(const QString &path);
+bool RemoveRecursive(const QString &path, QString &error);
 // Removes the file, also when it's read-only, which can't be removed on Windows without making it writable, returns true when the file is gone.
 // A link is removed, not the file it links to.
+bool RemoveFileAlsoReadOnly(const QString &filename, QString &error);
 bool RemoveFileAlsoReadOnly(const QString &filename);
 // Returns the permissions of the file, to give a copy of the file the same permissions, or nothing when the file can't be read, for example when it was removed.
 // The permissions for the current user are left out, they're from what the user can do with the file, like writing a read-only file as root, but setting them sets the permissions of the owner.
