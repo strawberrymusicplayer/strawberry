@@ -333,6 +333,12 @@ TEST(UtilitiesTest, Transliterate) {
 
   ASSERT_EQ(Utilities::Transliterate(u"ÆØÅ"_s), u"AEOA"_s);
 
+  // Other scripts are converted to Latin, characters outside the Basic Multilingual Plane are kept, and so is an empty string.
+  EXPECT_EQ(Utilities::Transliterate(u"Привет"_s), u"Privet"_s);
+  EXPECT_EQ(Utilities::Transliterate(u"Ελληνικά"_s), u"Ellenika"_s);
+  EXPECT_EQ(Utilities::Transliterate(u"Café \U0001F3B5 Naïve"_s), u"Cafe \U0001F3B5 Naive"_s);
+  EXPECT_TRUE(Utilities::Transliterate(QString()).isEmpty());
+
 }
 
 TEST(UtilitiesTest, TemporaryFile) {

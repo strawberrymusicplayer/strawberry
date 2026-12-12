@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -17,14 +17,12 @@
  *
  */
 
-#include "config.h"
-
-#include <cstdio>
-#include <string>
+#include <limits>
 
 #include <unicode/translit.h>
+#include <unicode/unistr.h>
 
-#include <QByteArray>
+#include <QChar>
 #include <QString>
 
 #include "includes/scoped_ptr.h"
@@ -34,23 +32,25 @@ namespace Utilities {
 
 QString Transliterate(const QString &accented_str) {
 
+  // The transliterator is not thread-safe, so each thread has its own, and when it can't be created, it's not tried again for every string.
   static thread_local ScopedPtr<icu::Transliterator> transliterator;
-  if (!transliterator) {
+  static thread_local bool transliterator_failed = false;
+  if (!transliterator && !transliterator_failed) {
     UErrorCode errorcode = U_ZERO_ERROR;
     transliterator.reset(icu::Transliterator::createInstance("Any-Latin; Latin-ASCII;", UTRANS_FORWARD, errorcode));
+    if (U_FAILURE(errorcode)) transliterator.reset();
+    transliterator_failed = !transliterator;
   }
 
-  if (!transliterator) return accented_str;
+  if (!transliterator || accented_str.size() > std::numeric_limits<int32_t>::max()) return accented_str;
 
-  QByteArray accented_data = accented_str.toUtf8();
-  icu::UnicodeString ustring = icu::UnicodeString::fromUTF8(icu::StringPiece(accented_data.constData(), static_cast<int>(accented_data.size())));
+  // QString and icu::UnicodeString are both UTF-16, so the text is copied without converting it.
+  icu::UnicodeString ustring(reinterpret_cast<const UChar*>(accented_str.constData()), static_cast<int32_t>(accented_str.size()));
   transliterator->transliterate(ustring);
+  if (ustring.isBogus()) return accented_str;
 
-  std::string unaccented_str;
-  ustring.toUTF8String(unaccented_str);
+  return QString(reinterpret_cast<const QChar*>(ustring.getBuffer()), ustring.length());
 
-  return QString::fromStdString(unaccented_str);
-
-}  // Transliterate
+}
 
 }  // namespace Utilities
