@@ -252,6 +252,18 @@ TEST(SmartPlaylistSearchTermTest, FiletypeStartsWithAndEndsWithMatchTheNameOrExt
 
 }
 
+// Regression test: ogg and tta were not recognised, so songs with an unknown file type were matched instead.
+TEST(SmartPlaylistSearchTermTest, FiletypeEqualsOggMatchesVorbis) {
+
+  const QList<QPair<QString, Song::FileType>> songs = QList<QPair<QString, Song::FileType>>() << qMakePair(u"/music/a.ogg"_s, Song::FileType::OggVorbis)
+                                                                                              << qMakePair(u"/music/b.tta"_s, Song::FileType::TrueAudio)
+                                                                                              << qMakePair(u"/music/c.dat"_s, Song::FileType::Unknown);
+
+  EXPECT_EQ(QStringList() << u"/music/a.ogg"_s, MatchingSongs(SmartPlaylistSearchTerm(SmartPlaylistSearchTerm::Field::Filetype, SmartPlaylistSearchTerm::Operator::Equals, u"ogg"_s), songs));
+  EXPECT_EQ(QStringList() << u"/music/b.tta"_s, MatchingSongs(SmartPlaylistSearchTerm(SmartPlaylistSearchTerm::Field::Filetype, SmartPlaylistSearchTerm::Operator::Equals, u"tta"_s), songs));
+
+}
+
 // The other file extensions recognised as the file type are also matched, not only the extension used when writing the file type.
 TEST(SmartPlaylistSearchTermTest, FiletypeContainsMatchesOtherExtensions) {
 

@@ -1487,6 +1487,8 @@ QStringList Song::ExtensionsForFiletype(const FileType filetype) {
     case FileType::WAV:         return QStringList() << u"wav"_s << u"wave"_s;
     case FileType::FLAC:        return QStringList() << u"flac"_s;
     case FileType::WavPack:     return QStringList() << u"wavpack"_s << u"wv"_s;
+    // Other Ogg files can have these extensions too, but Vorbis is the most common.
+    case FileType::OggVorbis:   return QStringList() << u"ogg"_s << u"oga"_s;
     case FileType::OggOpus:     return QStringList() << u"opus"_s;
     case FileType::OggSpeex:    return QStringList() << u"speex"_s << u"spx"_s;
     case FileType::MPEG:        return QStringList() << u"mp2"_s << u"mp3"_s;
@@ -1494,6 +1496,7 @@ QStringList Song::ExtensionsForFiletype(const FileType filetype) {
     case FileType::ASF:         return QStringList() << u"asf"_s << u"wma"_s;
     case FileType::AIFF:        return QStringList() << u"aiff"_s << u"aif"_s << u"aifc"_s;
     case FileType::MPC:         return QStringList() << u"mpc"_s << u"mp+"_s << u"mpp"_s;
+    case FileType::TrueAudio:   return QStringList() << u"tta"_s;
     case FileType::DSF:         return QStringList() << u"dsf"_s;
     case FileType::DSDIFF:      return QStringList() << u"dsd"_s << u"dff"_s;
     case FileType::APE:         return QStringList() << u"ape"_s;
@@ -1513,6 +1516,7 @@ Song::FileType Song::FiletypeByExtension(const QString &ext) {
   static const QList<FileType> kFiletypesWithExtensions = QList<FileType>() << FileType::WAV
                                                                             << FileType::FLAC
                                                                             << FileType::WavPack
+                                                                            << FileType::OggVorbis
                                                                             << FileType::OggOpus
                                                                             << FileType::OggSpeex
                                                                             << FileType::MPEG
@@ -1520,6 +1524,7 @@ Song::FileType Song::FiletypeByExtension(const QString &ext) {
                                                                             << FileType::ASF
                                                                             << FileType::AIFF
                                                                             << FileType::MPC
+                                                                            << FileType::TrueAudio
                                                                             << FileType::DSF
                                                                             << FileType::DSDIFF
                                                                             << FileType::APE

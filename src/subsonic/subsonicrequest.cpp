@@ -527,6 +527,11 @@ QString SubsonicRequest::ParseSong(Song &song, const QJsonObject &json_object, c
     }
   }
 
+  QString file_suffix;
+  if (json_object.contains("suffix"_L1)) {
+    file_suffix = json_object["suffix"_L1].toString();
+  }
+
   QString mimetype;
   if (json_object.contains("contentType"_L1)) {
     mimetype = json_object["contentType"_L1].toString();
@@ -605,8 +610,12 @@ QString SubsonicRequest::ParseSong(Song &song, const QJsonObject &json_object, c
     }
   }
 
-  Song::FileType filetype(Song::FileType::Stream);
-  if (!mimetype.isEmpty()) {
+  // The suffix of the file is used first, since the MIME type can be the same for different file types, like audio/ogg for both Vorbis and Opus.
+  Song::FileType filetype = Song::FiletypeByExtension(file_suffix);
+  if (filetype == Song::FileType::Unknown) {
+    filetype = Song::FileType::Stream;
+  }
+  if (filetype == Song::FileType::Stream && !mimetype.isEmpty()) {
     QMimeDatabase mimedb;
     const QStringList suffixes = mimedb.mimeTypeForName(mimetype).suffixes();
     for (const QString &suffix : suffixes) {

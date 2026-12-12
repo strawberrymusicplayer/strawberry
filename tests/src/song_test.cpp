@@ -75,8 +75,9 @@ TEST(SongTest, FiletypeByExtension) {
                                                                                                    << qMakePair(u"vgm"_s, Song::FileType::VGM)
                                                                                                    << qMakePair(u"FLAC"_s, Song::FileType::FLAC)
                                                                                                    << qMakePair(u"Mp3"_s, Song::FileType::MPEG)
-                                                                                                   << qMakePair(u"ogg"_s, Song::FileType::Unknown)
-                                                                                                   << qMakePair(u"tta"_s, Song::FileType::Unknown)
+                                                                                                   << qMakePair(u"ogg"_s, Song::FileType::OggVorbis)
+                                                                                                   << qMakePair(u"oga"_s, Song::FileType::OggVorbis)
+                                                                                                   << qMakePair(u"tta"_s, Song::FileType::TrueAudio)
                                                                                                    << qMakePair(u"dat"_s, Song::FileType::Unknown)
                                                                                                    << qMakePair(QString(), Song::FileType::Unknown);
 
