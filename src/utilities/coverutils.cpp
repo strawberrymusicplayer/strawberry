@@ -29,7 +29,6 @@
 
 #include "constants/filenameconstants.h"
 #include "core/logging.h"
-#include "core/standardpaths.h"
 #include "transliterate.h"
 #include "coverutils.h"
 
@@ -101,7 +100,7 @@ QString CoverUtils::CoverFilePath(const CoverOptions &options, const Song::Sourc
   QDir dir;
   if (!QFileInfo::exists(path) && !dir.mkpath(path)) {
     qLog(Error) << "Unable to create directory" << path;
-    path = StandardPaths::WritableLocation(StandardPaths::StandardLocation::TempLocation);
+    return QString();
   }
 
   QString filename;

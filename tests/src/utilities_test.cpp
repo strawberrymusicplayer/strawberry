@@ -686,6 +686,30 @@ TEST(UtilitiesTest, Sha1CoverHashSeparatesArtistAndAlbum) {
 }
 
 // Regression test: the cover filename from the pattern removed all characters that are not ASCII, so Japanese or Cyrillic names left only "-.jpg", which was the same file for other albums.
+// Regression test: the cover was saved in the temporary directory when the directory couldn't be created, and the cover of the song was later removed with it.
+TEST(UtilitiesTest, CoverFilePathIsEmptyWhenDirectoryCantBeCreated) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  // A directory can't be created below a file.
+  const QString filename = temp_dir.filePath(u"file"_s);
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+
+  CoverOptions options;
+  options.cover_type = CoverOptions::CoverType::Album;
+  options.cover_filename = CoverOptions::CoverFilename::Pattern;
+  options.cover_pattern = u"%albumartist-%album"_s;
+  options.cover_lowercase = true;
+
+  EXPECT_TRUE(CoverUtils::CoverFilePath(options, Song::Source::Collection, u"Artist"_s, u"Album"_s, QString(), filename + u"/album"_s, QUrl(), u"jpg"_s).isEmpty());
+  EXPECT_EQ(temp_dir.filePath(u"album/artist-album.jpg"_s), CoverUtils::CoverFilePath(options, Song::Source::Collection, u"Artist"_s, u"Album"_s, QString(), temp_dir.filePath(u"album"_s), QUrl(), u"jpg"_s));
+
+}
+
 TEST(UtilitiesTest, CoverFilePathFromPatternTransliteratesNames) {
 
   QTemporaryDir temp_dir;
