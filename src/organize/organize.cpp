@@ -370,7 +370,7 @@ void Organize::ProcessSomeFiles() {
         QFile::remove(task.transcoded_filename_);
       }
       if (!task.albumcover_filename_.isEmpty()) {
-        Utilities::RemoveTemporaryFile(task.albumcover_filename_);
+        Utilities::RemoveFileAlsoReadOnly(task.albumcover_filename_);
       }
       tasks_complete_++;
       continue;
@@ -417,7 +417,7 @@ void Organize::ProcessSomeFiles() {
       QFile::remove(task.transcoded_filename_);
     }
     if (!task.albumcover_filename_.isEmpty()) {
-      Utilities::RemoveTemporaryFile(task.albumcover_filename_);
+      Utilities::RemoveFileAlsoReadOnly(task.albumcover_filename_);
     }
 
     tasks_complete_++;
@@ -1112,7 +1112,7 @@ bool Organize::PrepareAlbumCover(Task &task, Song &song, MusicStorage::CopyJob &
     }
     // The file keeps its extension, the tag reader uses it to find the type of the file.
     filename = temp_directory + u"/song-"_s + QString::number(tasks_complete_) + u'.' + QFileInfo(original_filename).suffix();
-    Utilities::RemoveTemporaryFile(filename);
+    Utilities::RemoveFileAlsoReadOnly(filename);
     if (!QFile::copy(job.source_, filename)) {
       error_text = tr("Could not copy %1 for changing the album cover").arg(QDir::toNativeSeparators(original_filename));
       return false;

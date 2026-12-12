@@ -207,7 +207,7 @@ QString StageFileCopy(const QString &source, const QString &destination, const b
 
   if (require_image && QImageReader(temporary_filename).read().isNull()) {
     qLog(Error) << source << "is not an image";
-    Utilities::RemoveTemporaryFile(temporary_filename);
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
     return QString();
   }
 
@@ -224,7 +224,7 @@ bool CopyFileStaged(const QString &source, const QString &destination, const boo
   if (temporary_filename.isEmpty()) return false;
 
   if (!RenameFile(temporary_filename, destination)) {
-    Utilities::RemoveTemporaryFile(temporary_filename);
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
     return false;
   }
 
@@ -248,13 +248,13 @@ bool ReplaceFileStaged(const QString &source, const QString &destination, const 
 
   // Otherwise the destination is renamed to a backup first, which is only done for a file, the destination can have been replaced by a directory in the meantime.
   if (!QFileInfo(destination).isFile()) {
-    Utilities::RemoveTemporaryFile(temporary_filename);
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
     return false;
   }
 
   const QString backup_filename = UnusedTemporaryFilename(destination);
   if (backup_filename.isEmpty() || !RenameFile(destination, backup_filename)) {
-    Utilities::RemoveTemporaryFile(temporary_filename);
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
     return false;
   }
 
@@ -263,7 +263,7 @@ bool ReplaceFileStaged(const QString &source, const QString &destination, const 
     if (!RenameFile(backup_filename, destination)) {
       qLog(Error) << "Could not restore" << destination << "from" << backup_filename;
     }
-    Utilities::RemoveTemporaryFile(temporary_filename);
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
     return false;
   }
 
@@ -271,11 +271,11 @@ bool ReplaceFileStaged(const QString &source, const QString &destination, const 
     if (!RenameFile(backup_filename, destination)) {
       qLog(Error) << "Could not restore" << destination << "from" << backup_filename;
     }
-    Utilities::RemoveTemporaryFile(temporary_filename);
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
     return false;
   }
 
-  if (!Utilities::RemoveTemporaryFile(backup_filename)) {
+  if (!Utilities::RemoveFileAlsoReadOnly(backup_filename)) {
     qLog(Warning) << "Could not remove" << backup_filename;
   }
 
@@ -317,7 +317,7 @@ bool MoveSongFileReplacingStaged(const QString &source, const QString &destinati
 
   const QString backup_filename = UnusedTemporaryFilename(destination);
   if (backup_filename.isEmpty() || !RenameFile(destination, backup_filename)) {
-    Utilities::RemoveTemporaryFile(temporary_filename);
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
     return false;
   }
 
@@ -326,7 +326,7 @@ bool MoveSongFileReplacingStaged(const QString &source, const QString &destinati
     if (!RenameFile(backup_filename, destination)) {
       qLog(Error) << "Could not restore" << destination << "from" << backup_filename;
     }
-    Utilities::RemoveTemporaryFile(temporary_filename);
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
     return false;
   }
 
@@ -334,13 +334,13 @@ bool MoveSongFileReplacingStaged(const QString &source, const QString &destinati
     if (!RenameFile(backup_filename, destination)) {
       qLog(Error) << "Could not restore" << destination << "from" << backup_filename;
     }
-    Utilities::RemoveTemporaryFile(temporary_filename);
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
     return false;
   }
 
   if (!QFile::remove(source)) {
     // The backup is kept when it can't be renamed back, so the destination which was replaced is not lost.
-    if (!Utilities::RemoveTemporaryFile(destination)) {
+    if (!Utilities::RemoveFileAlsoReadOnly(destination)) {
       song_installed = true;
       qLog(Error) << "Could not remove" << destination << "to restore it from" << backup_filename;
     }
@@ -350,7 +350,7 @@ bool MoveSongFileReplacingStaged(const QString &source, const QString &destinati
     return false;
   }
 
-  if (!Utilities::RemoveTemporaryFile(backup_filename)) {
+  if (!Utilities::RemoveFileAlsoReadOnly(backup_filename)) {
     qLog(Warning) << "Could not remove" << backup_filename;
   }
 
@@ -395,7 +395,7 @@ bool MoveSongFile(const QString &source, const QString &destination, const bool 
 
   if (!QFile::remove(source)) {
     // The copy has the permissions of the source, which can be read-only, then it can't be removed on Windows without making it writable.
-    if (!Utilities::RemoveTemporaryFile(destination)) {
+    if (!Utilities::RemoveFileAlsoReadOnly(destination)) {
       song_installed = true;
       qLog(Error) << "Could not remove" << destination << "after" << source << "could not be removed";
     }
@@ -539,7 +539,7 @@ bool FilesystemMusicStorage::CopyToStorage(const CopyJob &job, QString &error_te
       }
       const bool cover_copy_success = cover_dest_exists ? ReplaceFileStaged(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath(), true) : CopyFileStaged(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath(), true);
       if (!cover_copy_success) {
-        if (!cover_backup_filename.isEmpty()) Utilities::RemoveTemporaryFile(cover_backup_filename);
+        if (!cover_backup_filename.isEmpty()) Utilities::RemoveFileAlsoReadOnly(cover_backup_filename);
         error_text = QObject::tr("Could not copy album cover %1 to %2.").arg(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath());
         qLog(Error) << error_text;
         return false;
@@ -695,11 +695,11 @@ bool FilesystemMusicStorage::CopyToStorage(const CopyJob &job, QString &error_te
       }
     }
     // The cover has the permissions of the cover it's a copy of, which can be read-only.
-    if (cover_created && !Utilities::RemoveTemporaryFile(cover_dest.absoluteFilePath())) {
+    if (cover_created && !Utilities::RemoveFileAlsoReadOnly(cover_dest.absoluteFilePath())) {
       qLog(Error) << "Could not remove album cover" << cover_dest.absoluteFilePath();
     }
   }
-  if (!cover_backup_filename.isEmpty()) Utilities::RemoveTemporaryFile(cover_backup_filename);
+  if (!cover_backup_filename.isEmpty()) Utilities::RemoveFileAlsoReadOnly(cover_backup_filename);
 
   return result;
 
