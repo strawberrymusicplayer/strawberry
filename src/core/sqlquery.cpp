@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2021-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2021-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,7 +22,11 @@
 #include <QMap>
 #include <QVariant>
 #include <QString>
+#include <QStringView>
 #include <QUrl>
+#include <QRegularExpression>
+#include <QRegularExpressionMatch>
+#include <QRegularExpressionMatchIterator>
 
 #include "sqlquery.h"
 
@@ -92,12 +96,23 @@ void SqlQuery::BindNotNullIntValue(const QString &placeholder, const int value) 
 
 bool SqlQuery::Exec() {
 
-  bool success = exec();
-  last_query_ = executedQuery();
+  const bool success = exec();
 
-  for (QMap<QString, QVariant>::const_iterator it = bound_values_.constBegin(); it != bound_values_.constEnd(); ++it) {
-    last_query_.replace(it.key(), it.value().toString());
+  // The placeholders are replaced by their whole name in one pass, since a placeholder can be the start of another, like :title and :titlesort, and a value can contain the name of a placeholder.
+  static const QRegularExpression regex_placeholder(u":\\w+"_s);
+  const QString executed_query = executedQuery();
+  last_query_.clear();
+  qsizetype position = 0;
+  QRegularExpressionMatchIterator match_iterator = regex_placeholder.globalMatch(executed_query);
+  while (match_iterator.hasNext()) {
+    const QRegularExpressionMatch match = match_iterator.next();
+    const QMap<QString, QVariant>::const_iterator bound_value = bound_values_.constFind(match.captured());
+    if (bound_value == bound_values_.constEnd()) continue;
+    last_query_ += QStringView(executed_query).mid(position, match.capturedStart() - position);
+    last_query_ += bound_value.value().toString();
+    position = match.capturedEnd();
   }
+  last_query_ += QStringView(executed_query).mid(position);
   bound_values_.clear();
 
   return success;
