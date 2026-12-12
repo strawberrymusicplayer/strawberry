@@ -249,10 +249,9 @@ void Player::PlaylistsLoaded() {
   const EngineBase::State playback_state = static_cast<EngineBase::State>(s.value(kPlaybackState, static_cast<int>(EngineBase::State::Empty)).toInt());
   s.endGroup();
 
-  if (resume_playback && (playback_state == EngineBase::State::Playing || playback_state == EngineBase::State::Paused)) {
-    ResumePlayback();
-  }
-  else if (play_requested_) {
+  // A play request plays the current playlist when the saved playback can't be resumed because its playlist was closed.
+  const bool resumed = resume_playback && (playback_state == EngineBase::State::Playing || playback_state == EngineBase::State::Paused) && ResumePlayback();
+  if (!resumed && play_requested_) {
     Play();
   }
 
@@ -260,7 +259,7 @@ void Player::PlaylistsLoaded() {
 
 }
 
-void Player::ResumePlayback() {
+bool Player::ResumePlayback() {
 
   qLog(Debug) << "Resuming playback";
 
@@ -273,7 +272,8 @@ void Player::ResumePlayback() {
 
   // A track or files requested at startup, like with --play-playlist, are handled before this and take priority over the saved playback.
   // The playlist may have been closed since, or not be the one that was shown when exiting.
-  if (!current_item_ && !skip_resume_playback_ && playlist_manager_->IsPlaylistOpen(playback_playlist)) {
+  const bool playlist_open = playlist_manager_->IsPlaylistOpen(playback_playlist);
+  if (!current_item_ && !skip_resume_playback_ && playlist_open) {
     // Playing uses the current playlist, so make it current and active to resume playback on the correct playlist.
     playlist_manager_->SetCurrentPlaylist(playback_playlist);
     playlist_manager_->SetActiveToCurrent();
@@ -292,6 +292,8 @@ void Player::ResumePlayback() {
   s.setValue(kPlaybackPlaylist, -1);
   s.setValue(kPlaybackPosition, 0);
   s.endGroup();
+
+  return playlist_open;
 
 }
 

@@ -140,7 +140,8 @@ class Player : public PlayerInterface {
   void HandleLoadResult(const UrlHandler::LoadResult &result);
 
  private:
-  void ResumePlayback();
+  // Returns false when the playlist of the saved playback isn't open anymore.
+  bool ResumePlayback();
 
   // Returns true if we were supposed to stop after this track.
   bool HandleStopAfter(const Playlist::AutoScroll autoscroll);

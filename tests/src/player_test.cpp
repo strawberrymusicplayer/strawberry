@@ -625,6 +625,22 @@ TEST_F(PlayerTest, DoesNotResumePlaybackOnClosedPlaylist) {
 
 }
 
+// Regression test: a play request at startup was dropped when the playlist of the saved playback was closed.
+TEST_F(PlayerTest, PlayRequestPlaysCurrentPlaylistWhenResumedPlaylistIsClosed) {
+
+  const auto cleanup = qScopeGuard([]() { RemoveResumeSettings(); });
+  const int current_id = playlist_manager_->current_id();
+  url_handler_.load_asynchronously = true;
+  SavePlaybackStatus(current_id + 1000);
+
+  player_->Play();
+  player_->PlaylistsLoaded();
+
+  EXPECT_EQ(current_id, playlist_manager_->current_id());
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"test:first"_s), url_handler_.started_urls);
+
+}
+
 // Regression test: restarting the current track didn't emit Seeked, the MPRIS track ID is the same, so the MPRIS clients kept counting from the previous position.
 TEST_F(PlayerTest, RestartingTrackEmitsSeeked) {
 
