@@ -24,8 +24,13 @@
 #include <QList>
 #include <QPair>
 #include <QString>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QUrl>
 
 #include "core/song.h"
+#include "utilities/coverutils.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -77,6 +82,42 @@ TEST(SongTest, FiletypeByExtension) {
   for (const QPair<QString, Song::FileType> &extension : extensions) {
     EXPECT_EQ(extension.second, Song::FiletypeByExtension(extension.first)) << extension.first.toStdString();
   }
+
+}
+
+// The covers in the cache saved before with the hash without a separator between the artist and album are still found, the covers saved with the hash with the separator are used first.
+TEST(SongTest, InitArtManualFindsCoverWithHashWithoutSeparator) {
+
+  const QString image_cache_dir = Song::ImageCacheDir(Song::Source::LocalFile);
+  ASSERT_TRUE(QDir().mkpath(image_cache_dir));
+  const QString cover_path = image_cache_dir + u"/"_s + QString::fromLatin1(CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s).toHex()) + u".jpg"_s;
+  const QString cover_path_without_separator = image_cache_dir + u"/"_s + QString::fromLatin1(CoverUtils::Sha1CoverHashWithoutSeparator(u"Artist"_s, u"Album"_s).toHex()) + u".jpg"_s;
+  ASSERT_NE(cover_path, cover_path_without_separator);
+
+  const auto art_manual = []() {
+    Song song;
+    song.set_albumartist(u"Artist"_s);
+    song.set_album(u"Album"_s);
+    song.InitFromFilePartial(u"/music/song.mp3"_s, QFileInfo(u"/music/song.mp3"_s));
+    return song.art_manual();
+  };
+
+  EXPECT_TRUE(art_manual().isEmpty());
+
+  {
+    QFile file(cover_path_without_separator);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+  EXPECT_EQ(QUrl::fromLocalFile(cover_path_without_separator), art_manual());
+
+  {
+    QFile file(cover_path);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+  EXPECT_EQ(QUrl::fromLocalFile(cover_path), art_manual());
+
+  QFile::remove(cover_path);
+  QFile::remove(cover_path_without_separator);
 
 }
 

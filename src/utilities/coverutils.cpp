@@ -18,6 +18,7 @@
  */
 
 #include <QByteArray>
+#include <QByteArrayView>
 #include <QString>
 #include <QRegularExpression>
 #include <QUrl>
@@ -35,6 +36,19 @@
 using namespace Qt::Literals::StringLiterals;
 
 QByteArray CoverUtils::Sha1CoverHash(const QString &artist, const QString &album) {
+
+  // The artist and album are separated, otherwise artist "AB" with album "C" had the same hash as artist "A" with album "BC".
+  // The separator is a null character, which can't be in the tags.
+  QCryptographicHash hash(QCryptographicHash::Sha1);
+  hash.addData(artist.toLower().toUtf8());
+  hash.addData(QByteArrayView("\0", 1));
+  hash.addData(album.toLower().toUtf8());
+
+  return hash.result();
+
+}
+
+QByteArray CoverUtils::Sha1CoverHashWithoutSeparator(const QString &artist, const QString &album) {
 
   QCryptographicHash hash(QCryptographicHash::Sha1);
   hash.addData(artist.toLower().toUtf8());

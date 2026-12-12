@@ -658,6 +658,18 @@ TEST(UtilitiesTest, CoverFilenameFromId) {
 
 }
 
+// Regression test: the artist and album were hashed without a separator, so artist "AB" with album "C" had the same cover file as artist "A" with album "BC".
+TEST(UtilitiesTest, Sha1CoverHashSeparatesArtistAndAlbum) {
+
+  EXPECT_NE(CoverUtils::Sha1CoverHash(u"AB"_s, u"C"_s), CoverUtils::Sha1CoverHash(u"A"_s, u"BC"_s));
+  // The case doesn't matter.
+  EXPECT_EQ(CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s), CoverUtils::Sha1CoverHash(u"ARTIST"_s, u"album"_s));
+  EXPECT_EQ(QByteArray::fromHex("f1a9e0e9b1deb673780ac739d7bdef81a28c6f12"), CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s));
+  // The hash used before is kept for finding the covers saved before.
+  EXPECT_EQ(QByteArray::fromHex("6f1c1ff8a7b2ed18beb1fd613f43576c95cfea6c"), CoverUtils::Sha1CoverHashWithoutSeparator(u"Artist"_s, u"Album"_s));
+
+}
+
 // Regression test: the cover filename from the pattern removed all characters that are not ASCII, so Japanese or Cyrillic names left only "-.jpg", which was the same file for other albums.
 TEST(UtilitiesTest, CoverFilePathFromPatternTransliteratesNames) {
 

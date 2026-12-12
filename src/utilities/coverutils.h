@@ -31,6 +31,7 @@ class CoverUtils {
 
  public:
   static QByteArray Sha1CoverHash(const QString &artist, const QString &album);
+  static QByteArray Sha1CoverHashWithoutSeparator(const QString &artist, const QString &album);
   static QString AlbumCoverFilename(QString artist, QString album, const QString &extension);
   // Returns the ID unchanged if it is safe to use in a filename, otherwise a hash of it, for IDs from streaming servers.
   static QString FilenameFromId(const QString &id);

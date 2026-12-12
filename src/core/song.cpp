@@ -1755,10 +1755,17 @@ void Song::InitArtManual() {
 
   // If we don't have cover art, check if we have one in the cache
   if (d->art_manual_.isEmpty() && !effective_albumartist().isEmpty() && !effective_album().isEmpty()) {
-    QString filename = QString::fromLatin1(CoverUtils::Sha1CoverHash(effective_albumartist(), effective_album()).toHex()) + u".jpg"_s;
-    QString path(ImageCacheDir(d->source_) + QLatin1Char('/') + filename);
+    const QString image_cache_dir = ImageCacheDir(d->source_);
+    const QString path = image_cache_dir + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHash(effective_albumartist(), effective_album()).toHex()) + u".jpg"_s;
     if (QFile::exists(path)) {
       d->art_manual_ = QUrl::fromLocalFile(path);
+    }
+    else {
+      // The covers saved before have the hash without a separator between the artist and album as filename.
+      const QString path_without_separator = image_cache_dir + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHashWithoutSeparator(effective_albumartist(), effective_album()).toHex()) + u".jpg"_s;
+      if (QFile::exists(path_without_separator)) {
+        d->art_manual_ = QUrl::fromLocalFile(path_without_separator);
+      }
     }
   }
 
