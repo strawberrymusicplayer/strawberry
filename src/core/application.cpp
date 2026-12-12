@@ -185,7 +185,7 @@ class ApplicationImpl {
         }),
         current_albumcover_loader_([app]() { return new CurrentAlbumCoverLoader(app->albumcover_loader()); }),
         lyrics_providers_([app]() {
-          LyricsProviders *lyrics_providers = new LyricsProviders(app);
+          LyricsProviders *lyrics_providers = new LyricsProviders();
           // Initialize the repository of lyrics providers.
           lyrics_providers->AddProvider(new GeniusLyricsProvider(app->network()));
           lyrics_providers->AddProvider(new OVHLyricsProvider(app->network()));
@@ -200,22 +200,22 @@ class ApplicationImpl {
         streaming_services_([app]() { return new StreamingServices(app->url_handlers()); }),
         radio_services_([app]() { return new RadioServices(app->task_manager(), app->network(), app->database(), app->albumcover_loader()); }),
 #ifdef HAVE_MOODBAR
-        moodbar_loader_([app]() { return new MoodbarLoader(app); }),
+        moodbar_loader_([]() { return new MoodbarLoader(); }),
         moodbar_controller_([app]() { return new MoodbarController(app->player(), app->moodbar_loader()); }),
 #endif
 #ifdef HAVE_WAVEFORM
-        waveform_loader_([app]() { return new WaveformLoader(app); }),
+        waveform_loader_([]() { return new WaveformLoader(); }),
         waveform_controller_([app]() { return new WaveformController(app->player(), app->waveform_loader()); }),
 #endif
         scrobbler_([app]() {
-          AudioScrobbler *scrobbler = new AudioScrobbler(app);
+          AudioScrobbler *scrobbler = new AudioScrobbler();
           scrobbler->AddService(make_shared<LastFMScrobbler>(scrobbler->settings(), app->network()));
           scrobbler->AddService(make_shared<ListenBrainzScrobbler>(scrobbler->settings(), app->network()));
 #ifdef HAVE_SUBSONIC
-          scrobbler->AddService(make_shared<SubsonicScrobbler>(scrobbler->settings(), app->network(), app->streaming_services(), app));
+          scrobbler->AddService(make_shared<SubsonicScrobbler>(scrobbler->settings(), app->network(), app->streaming_services()));
 #endif
 #ifdef HAVE_JELLYFIN
-          scrobbler->AddService(make_shared<JellyfinScrobbler>(scrobbler->settings(), app->network(), app->streaming_services(), app->player(), app->playlist_manager(), app));
+          scrobbler->AddService(make_shared<JellyfinScrobbler>(scrobbler->settings(), app->network(), app->streaming_services(), app->player(), app->playlist_manager()));
 #endif
           return scrobbler;
         })
