@@ -159,6 +159,8 @@ class Organize : public QObject {
   void ReserveAlbumCoverDestination(const QString &cover_filename);
   bool AlbumCoverDestinationIsUsed(const QString &cover_filename) const;
   bool ExistingAlbumCoverIsOther(const MusicStorage::CopyJob &job) const;
+  // Returns OriginalRoot() of the file, which is only found once for the songs in the same directory.
+  QString OriginalRootOfMovedSong(const QString &filename);
   bool DestinationIsOriginal(const MusicStorage::CopyJob &job) const;
 
   QThread *thread_;
@@ -183,6 +185,8 @@ class Organize : public QObject {
   const bool eject_after_;
   // The collection and device directories of the songs and the root of the destination, empty directories left by moving songs are only removed inside these.
   QStringList original_roots_;
+  // The original root of each directory of the moved songs, the songs of an album are usually in the same directory.
+  QHash<QString, QString> original_root_by_directory_;
   quint64 task_count_;
   const QString playlist_;
 

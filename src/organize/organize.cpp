@@ -326,7 +326,8 @@ void Organize::ProcessSomeFiles() {
     job.source_ = task.transcoded_filename_.isEmpty() ? task.song_info_.song_.url().toLocalFile() : task.transcoded_filename_;
     // The source of a transcoded file is a temporary file, which is removed below, so the original is removed instead.
     job.original_source_ = task.song_info_.song_.url().toLocalFile();
-    job.original_root_ = OriginalRoot(original_roots_, job.original_source_);
+    // The original root is only used for removing the directories left by moving the song.
+    if (!copy_) job.original_root_ = OriginalRootOfMovedSong(job.original_source_);
     job.destination_ = task.song_info_.new_filename_;
     job.metadata_ = song;
     job.overwrite_ = overwrite_;
@@ -457,6 +458,19 @@ QString Organize::OriginalRoot(const QStringList &roots, const QString &filename
   }
 
   return original_root;
+
+}
+
+QString Organize::OriginalRootOfMovedSong(const QString &filename) {
+
+  // OriginalRoot() uses the directory of the file, so the root is the same for all the files in the directory.
+  const QString directory = QFileInfo(filename).absolutePath();
+  QHash<QString, QString>::const_iterator it = original_root_by_directory_.constFind(directory);
+  if (it == original_root_by_directory_.cend()) {
+    it = original_root_by_directory_.insert(directory, OriginalRoot(original_roots_, filename));
+  }
+
+  return it.value();
 
 }
 
