@@ -41,9 +41,7 @@
 #include <QLibraryInfo>
 #include <QByteArray>
 #include <QByteArrayList>
-#include <QAbstractEventDispatcher>
 #include <QEventLoop>
-#include <QDeadlineTimer>
 #include <QMetaObject>
 #include <QNetworkProxy>
 #include <QDir>
@@ -201,8 +199,7 @@ int main(int argc, char *argv[]) {
 
     // KDSingleApplication doesn't wait for the messages to be read, so another instance started now has already exited after sending its message.
     // The messages are read before this instance stops listening, and passed on to the main window when it's created.
-    const QDeadlineTimer deadline(kReadMessagesTimeout);
-    while (QCoreApplication::eventDispatcher()->processEvents(QEventLoop::AllEvents) && !deadline.hasExpired()) {}
+    QCoreApplication::processEvents(QEventLoop::AllEvents, kReadMessagesTimeout);
   }
 
   // Output the version, so when people attach log output to bug reports they don't have to tell us which version they're using.
