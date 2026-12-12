@@ -44,7 +44,7 @@ using namespace Qt::Literals::StringLiterals;
 namespace {
 
 // Parses the arguments like main() does, with the program name as the first argument.
-CommandlineOptions::ParseResult Parse(const QByteArrayList &arguments, CommandlineOptions::PlayerAction *player_action = nullptr) {
+CommandlineOptions::ParseResult Parse(const QByteArrayList &arguments, CommandlineOptions::PlayerAction *player_action = nullptr, int *volume_modifier = nullptr) {
 
   QByteArrayList all_arguments = QByteArrayList() << QByteArrayLiteral("strawberry") << arguments;
   std::vector<char*> argv;
@@ -65,6 +65,7 @@ CommandlineOptions::ParseResult Parse(const QByteArrayList &arguments, Commandli
   CommandlineOptions options(static_cast<int>(all_arguments.count()), argv.data());
   const CommandlineOptions::ParseResult result = options.Parse();
   if (player_action) *player_action = options.player_action();
+  if (volume_modifier) *volume_modifier = options.volume_modifier();
 
   return result;
 
@@ -95,6 +96,21 @@ TEST(CommandlineOptionsTest, PlayerOptionsRun) {
   EXPECT_EQ(CommandlineOptions::ParseResult::Run, Parse(QByteArrayList() << QByteArrayLiteral("--play"), &player_action));
   EXPECT_EQ(CommandlineOptions::PlayerAction::Play, player_action);
   EXPECT_EQ(CommandlineOptions::ParseResult::Run, Parse(QByteArrayList()));
+
+}
+
+// Regression test: the volume change wasn't limited, so the largest and smallest numbers overflowed when negated or added to the volume.
+TEST(CommandlineOptionsTest, VolumeChangeIsLimited) {
+
+  int volume_modifier = 0;
+  EXPECT_EQ(CommandlineOptions::ParseResult::Run, Parse(QByteArrayList() << QByteArrayLiteral("--volume-increase-by") << QByteArrayLiteral("10"), nullptr, &volume_modifier));
+  EXPECT_EQ(10, volume_modifier);
+  EXPECT_EQ(CommandlineOptions::ParseResult::Run, Parse(QByteArrayList() << QByteArrayLiteral("--volume-decrease-by") << QByteArrayLiteral("10"), nullptr, &volume_modifier));
+  EXPECT_EQ(-10, volume_modifier);
+  EXPECT_EQ(CommandlineOptions::ParseResult::Run, Parse(QByteArrayList() << QByteArrayLiteral("--volume-increase-by") << QByteArrayLiteral("2147483647"), nullptr, &volume_modifier));
+  EXPECT_EQ(100, volume_modifier);
+  EXPECT_EQ(CommandlineOptions::ParseResult::Run, Parse(QByteArrayList() << QByteArrayLiteral("--volume-decrease-by") << QByteArrayLiteral("-2147483648"), nullptr, &volume_modifier));
+  EXPECT_EQ(100, volume_modifier);
 
 }
 

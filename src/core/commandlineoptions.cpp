@@ -115,6 +115,9 @@ constexpr char kHelpText[] =
 
 constexpr char kVersionText[] = "Strawberry %1";
 
+// The volume is a percentage, so a larger change isn't useful, and limiting it prevents an integer overflow when it's negated or added to the volume.
+constexpr int kMaxVolumeModifier = 100;
+
 }  // namespace
 
 CommandlineOptions::CommandlineOptions(int argc, char **argv)
@@ -314,12 +317,12 @@ CommandlineOptions::ParseResult CommandlineOptions::Parse() {
         break;
 
       case LongOptions::VolumeIncreaseBy:
-        volume_modifier_ = OptArgToString(option_argument).toInt(&ok);
+        volume_modifier_ = std::clamp(OptArgToString(option_argument).toInt(&ok), -kMaxVolumeModifier, kMaxVolumeModifier);
         if (!ok) volume_modifier_ = 0;
         break;
 
       case LongOptions::VolumeDecreaseBy:
-        volume_modifier_ = -OptArgToString(option_argument).toInt(&ok);
+        volume_modifier_ = -std::clamp(OptArgToString(option_argument).toInt(&ok), -kMaxVolumeModifier, kMaxVolumeModifier);
         if (!ok) volume_modifier_ = 0;
         break;
 
