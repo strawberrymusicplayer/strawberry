@@ -245,7 +245,8 @@ int main(int argc, char *argv[]) {
 
   SettingsMigration::Migrate();
 
-  const QString default_style = QApplication::style() ? QApplication::style()->objectName() : QString();
+  // QApplication always has a style, it creates the default style when it's first used.
+  const QString default_style = QApplication::style()->objectName();
   {
     Settings s;
     s.beginGroup(AppearanceSettings::kSettingsGroup);
@@ -253,25 +254,18 @@ int main(int argc, char *argv[]) {
     const bool dark_mode = s.value(AppearanceSettings::kDarkMode, false).toBool();
     s.endGroup();
     if (!style_name.isEmpty() && style_name.compare("default"_L1, Qt::CaseInsensitive) != 0) {
+      // When the style can't be created, the style is not changed, so the default style is kept.
       if (!QApplication::setStyle(style_name)) {
-        qLog(Error) << "Could not set style" << style_name << "- falling back to default style" << default_style;
-        if (!QApplication::setStyle(default_style)) {
-          qLog(Error) << "Could not set default style" << default_style;
-        }
+        qLog(Error) << "Could not set style" << style_name << "- using the default style" << default_style;
       }
     }
-    if (dark_mode && QApplication::style()) {
-      const QString current_style = QApplication::style() ? QApplication::style()->objectName() : QString();
-      const bool dark_mode_supported = Utilities::StyleHasDarkModeSupport(current_style);
-      if (dark_mode_supported) {
+    const QString current_style = QApplication::style()->objectName();
+    if (dark_mode && Utilities::StyleHasDarkModeSupport(current_style)) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-        QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
+      QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
 #endif
-      }
     }
-    if (QApplication::style()) {
-      qLog(Debug) << "Style:" << QApplication::style()->objectName();
-    }
+    qLog(Debug) << "Style:" << current_style;
   }
 
   // Resources
