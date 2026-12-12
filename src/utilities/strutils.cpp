@@ -249,7 +249,7 @@ QString StringListToHTML(const QStringList &string_list) {
 
 QString UrlForLog(const QUrl &url) {
 
-  return url.adjusted(QUrl::RemoveUserInfo | QUrl::RemoveQuery).toString();
+  return url.adjusted(QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment).toString();
 
 }
 
@@ -291,9 +291,10 @@ QString RedactUrls(const QString &text) {
       redacted_url = UrlForLog(url);
     }
     else {
-      // Remove the query and user info from the text when it can't be parsed as a URL.
+      // Remove the query, fragment and user info from the text when it can't be parsed as a URL.
       redacted_url = url_text;
-      const qsizetype query_start = redacted_url.indexOf(u'?');
+      static const QRegularExpression regex_query_or_fragment(u"[?#]"_s);
+      const qsizetype query_start = redacted_url.indexOf(regex_query_or_fragment);
       if (query_start >= 0) redacted_url.truncate(query_start);
       const qsizetype authority_start = redacted_url.indexOf("://"_L1) + 3;
       const qsizetype path_start = redacted_url.indexOf(u'/', authority_start);

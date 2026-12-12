@@ -452,6 +452,9 @@ TEST(UtilitiesTest, UrlForLog) {
   EXPECT_EQ(Utilities::UrlForLog(QUrl(u"https://user:secret@example.com/Audio/1/stream?static=true&api_key=token"_s)), u"https://example.com/Audio/1/stream"_s);
   EXPECT_EQ(Utilities::UrlForLog(QByteArray("http://example.com/rest/stream.view?u=user&p=secret")), u"http://example.com/rest/stream.view"_s);
   EXPECT_EQ(Utilities::UrlForLog(QByteArray("file:///music/a%b#1.flac")), u"file:///music/a%b#1.flac"_s);
+  // Regression test: the fragment was kept, which can have an access token from an OAuth redirect.
+  EXPECT_EQ(Utilities::UrlForLog(QUrl(u"http://localhost:63111/callback#access_token=secret&token_type=Bearer"_s)), u"http://localhost:63111/callback"_s);
+  EXPECT_EQ(Utilities::UrlForLog(QByteArray("https://example.com/auth?code=secret#access_token=secret")), u"https://example.com/auth"_s);
 
 }
 
@@ -479,6 +482,9 @@ TEST(UtilitiesTest, RedactUrls) {
   EXPECT_EQ(Utilities::RedactUrls(u"Could not open file:///music/100%.flac for reading."_s), u"Could not open file:///music/100%.flac for reading."_s);
   EXPECT_EQ(Utilities::RedactUrls(u"First http://a.example.com/x?t=1 and second https://user:pw@b.example.com/y"_s), u"First http://a.example.com/x and second https://b.example.com/y"_s);
   EXPECT_EQ(Utilities::RedactUrls(u"No URL here."_s), u"No URL here."_s);
+  EXPECT_EQ(Utilities::RedactUrls(u"Redirect to http://localhost:63111/callback#access_token=secret failed"_s), u"Redirect to http://localhost:63111/callback failed"_s);
+  // A URL which can't be parsed has its fragment removed too.
+  EXPECT_EQ(Utilities::RedactUrls(u"http://host:abc/p#access_token=secret"_s), u"http://host:abc/p"_s);
   // Subsonic and Qobuz send the credentials in the query, and QNetworkReply::errorString() includes the URL for HTTP errors.
   EXPECT_EQ(Utilities::RedactUrls(u"Error transferring https://example.com/rest/getCoverArt?u=user&p=enc:736563726574&v=1.13.0&c=Strawberry&f=json&id=al-1 - server replied: Not Found"_s), u"Error transferring https://example.com/rest/getCoverArt - server replied: Not Found"_s);
   EXPECT_EQ(Utilities::RedactUrls(u"Error transferring https://example.com/rest/ping?u=user&t=26719a1196d2a940705a59634eb18eab&s=c19b2d - server replied: Unauthorized"_s), u"Error transferring https://example.com/rest/ping - server replied: Unauthorized"_s);

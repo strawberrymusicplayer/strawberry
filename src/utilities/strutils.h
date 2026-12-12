@@ -59,14 +59,14 @@ QString ReplaceVariable(const QString &variable, const Song &song, const QString
 
 QString StringListToHTML(const QStringList &string_list);
 
-// A URL without its user info and query, which can contain credentials, for example an access token in a stream URL.
+// A URL without its user info, query and fragment, which can contain credentials, for example an access token in a stream URL, or in the fragment of an OAuth redirect.
 QString UrlForLog(const QUrl &url);
 QString UrlForLog(const QByteArray &url);
 
-// Text with the URLs in it without their user info and query, for example an error message from GStreamer.
+// Text with the URLs in it without their user info, query and fragment, for example an error message from GStreamer.
 QString RedactUrls(const QString &text);
 
-// Text with the given URL in it without its user info and query, also when the query has spaces, for example the error string of a network reply, then also with other URLs redacted.
+// Text with the given URL in it without its user info, query and fragment, also when the query has spaces, for example the error string of a network reply, then also with other URLs redacted.
 QString RedactUrls(const QString &text, const QUrl &url);
 
 }  // namespace Utilities
