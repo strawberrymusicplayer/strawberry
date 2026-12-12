@@ -888,6 +888,23 @@ TEST(UtilitiesTest, CoverFilePathIsEmptyWhenDirectoryCantBeCreated) {
 
 }
 
+// Regression test: the variables were replaced one after the other, so an artist named "%album" got the album in the cover filename.
+TEST(UtilitiesTest, CoverFilePathDoesNotReplaceVariablesInTags) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  CoverOptions options;
+  options.cover_type = CoverOptions::CoverType::Album;
+  options.cover_filename = CoverOptions::CoverFilename::Pattern;
+  options.cover_pattern = u"%albumartist_%album_%artist"_s;
+  options.cover_lowercase = false;
+
+  EXPECT_EQ(temp_dir.filePath(u"%album_Title_%album.jpg"_s), CoverUtils::CoverFilePath(options, Song::Source::Collection, u"%album"_s, u"Title"_s, QString(), temp_dir.path(), QUrl(), u"jpg"_s));
+  EXPECT_EQ(temp_dir.filePath(u"Artist_%artist_Artist.jpg"_s), CoverUtils::CoverFilePath(options, Song::Source::Collection, u"Artist"_s, u"%artist"_s, QString(), temp_dir.path(), QUrl(), u"jpg"_s));
+
+}
+
 // Regression test: a name starting with a dot gave a hidden cover file, which the collection scan doesn't find, and names reserved on Windows were used.
 TEST(UtilitiesTest, CoverFilePathFromPatternIsNotHiddenOrReserved) {
 

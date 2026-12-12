@@ -219,10 +219,19 @@ QString CoverUtils::CoverFilenameFromVariable(const CoverOptions &options, const
 
   album = Song::AlbumRemoveDisc(album);
 
-  QString filename(options.cover_pattern);
-  filename.replace("%albumartist"_L1, artist);
-  filename.replace("%artist"_L1, artist);
-  filename.replace("%album"_L1, album);
+  // The variables are replaced in one pass, so variable names in the tags, like an artist named "%album", are not replaced too.
+  // "%albumartist" is matched before "%album", since it starts with it.
+  static const QRegularExpression regex_variables(u"%(albumartist|artist|album)"_s);
+  QString filename;
+  qsizetype position = 0;
+  QRegularExpressionMatchIterator it = regex_variables.globalMatch(options.cover_pattern);
+  while (it.hasNext()) {
+    const QRegularExpressionMatch match = it.next();
+    filename.append(QStringView(options.cover_pattern).mid(position, match.capturedStart() - position));
+    filename.append(match.capturedView(1) == "album"_L1 ? album : artist);
+    position = match.capturedEnd();
+  }
+  filename.append(QStringView(options.cover_pattern).mid(position));
 
   return filename;
 
