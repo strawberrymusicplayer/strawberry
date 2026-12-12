@@ -39,6 +39,7 @@ class TaskManager : public QObject {
 
   struct Task {
     Task() : id(0), progress(0), progress_max(0), blocks_collection_scans(false) {}
+    int percentage() const { return progress_max > 0 ? static_cast<int>(static_cast<float>(progress) / static_cast<float>(progress_max) * 100.0F) : -1; }
     int id;
     QString name;
     quint64 progress;

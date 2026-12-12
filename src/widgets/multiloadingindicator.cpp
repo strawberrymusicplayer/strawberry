@@ -82,8 +82,8 @@ void MultiLoadingIndicator::UpdateText() {
     QString task_text = task.name;
     if (!task_text.isEmpty()) task_text[0] = task_text[0].toLower();
 
-    if (task.progress_max > 0) {
-      int percentage = static_cast<int>(static_cast<float>(task.progress) / static_cast<float>(task.progress_max) * 100.0F);
+    const int percentage = task.percentage();
+    if (percentage >= 0) {
       task_text += QStringLiteral(" %1%").arg(percentage);
     }
 

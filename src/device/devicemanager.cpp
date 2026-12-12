@@ -1081,12 +1081,7 @@ void DeviceManager::TasksChanged() {
 
     DeviceInfo *device_info = IndexToItem(idx);
     if (!device_info) continue;
-    if (task.progress_max) {
-      device_info->task_percentage_ = static_cast<int>(static_cast<float>(task.progress) / static_cast<float>(task.progress_max) * 100);
-    }
-    else {
-      device_info->task_percentage_ = 0;
-    }
+    device_info->task_percentage_ = std::max(task.percentage(), 0);
 
     Q_EMIT dataChanged(idx, idx);
     finished_tasks.removeAll(idx);
