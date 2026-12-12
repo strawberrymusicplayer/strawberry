@@ -60,6 +60,7 @@
 #include "utilities/textencodingutils.h"
 #include "utilities/coverutils.h"
 #include "utilities/fileutils.h"
+#include "utilities/credentialsutils.h"
 #include "utilities/cddautils.h"
 #include "includes/sqlhelper.h"
 #include "core/logging.h"
@@ -375,6 +376,22 @@ TEST(UtilitiesTest, TransliterateKeepsAscii) {
   EXPECT_EQ(ascii, Utilities::Transliterate(ascii));
   // Also when the ASCII is in text which is transliterated.
   EXPECT_EQ(ascii + u"AEOA"_s, Utilities::Transliterate(ascii + u"ÆØÅ"_s));
+
+}
+
+// Regression test: with another key, the padding of the decrypted text is right about 1 time in 256, then random bytes were returned as the API credential.
+TEST(UtilitiesTest, DecryptApiCredentialWithOtherKeyFails) {
+
+  // A sample value encrypted with "openssl enc -aes-256-cbc", like cmake/ApiCredentials.cmake does, with the SHA-256 of "strawberry-test-passphrase" as the key.
+  const QString value = u"ENC:00112233445566778899aabbccddeeff:pB7bMqk6tpsmPTsWGnUaFAiMcOSj1DN5/Kl0KSww4Akzbfx8Mmd4ou0bLroWoEbP"_s;
+  EXPECT_EQ(u"0123456789abcdef0123456789abcdef"_s, Utilities::DecryptApiCredential(value, QByteArrayLiteral("strawberry-test-passphrase")));
+
+  // The padding is right with the key from this passphrase, the decrypted text is 47 random bytes.
+  EXPECT_TRUE(Utilities::DecryptApiCredential(value, QByteArrayLiteral("wrong-passphrase-101")).isEmpty());
+  // The padding is wrong with most other keys.
+  EXPECT_TRUE(Utilities::DecryptApiCredential(value, QByteArrayLiteral("wrong-passphrase-0")).isEmpty());
+
+  EXPECT_TRUE(Utilities::DecryptApiCredential(u"ENC:0011:abc"_s, QByteArrayLiteral("strawberry-test-passphrase")).isEmpty());
 
 }
 

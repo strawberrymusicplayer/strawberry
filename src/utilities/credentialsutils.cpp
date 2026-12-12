@@ -20,6 +20,7 @@
 #include "config.h"
 #include "apicredentials.h"
 
+#include <algorithm>
 #include <mutex>
 
 #include <openssl/evp.h>
@@ -87,6 +88,17 @@ QString MaybeDecryptApiCredential(const QString &value) {
     return QString();
   }
 
+  return DecryptApiCredential(value, ApiCredentialsEncryptionKey);
+
+}
+
+QString DecryptApiCredential(const QString &value, const QByteArray &passphrase) {
+
+  if (!value.startsWith(QLatin1String(kEncryptedApiCredentialPrefix))) {
+    qLog(Error) << "Cannot decrypt API credential: malformed encrypted value.";
+    return QString();
+  }
+
   const QStringList parts = value.mid(static_cast<int>(qstrlen(kEncryptedApiCredentialPrefix))).split(u':');
   if (parts.size() != 2) {
     qLog(Error) << "Cannot decrypt API credential: malformed encrypted value.";
@@ -100,9 +112,11 @@ QString MaybeDecryptApiCredential(const QString &value) {
     return QString();
   }
 
-  const QByteArray key = QCryptographicHash::hash(ApiCredentialsEncryptionKey, QCryptographicHash::Sha256);
+  const QByteArray key = QCryptographicHash::hash(passphrase, QCryptographicHash::Sha256);
   const QByteArray plaintext = DecryptAes256Cbc(key, iv, ciphertext);
-  if (plaintext.isEmpty()) {
+  // With another key, the padding is wrong about 255 times in 256, the other times the text is random bytes, and the API credentials are printable ASCII, so text which isn't is from another key.
+  const bool printable_ascii = std::all_of(plaintext.cbegin(), plaintext.cend(), [](const char c) { return c >= 0x20 && c <= 0x7E; });
+  if (plaintext.isEmpty() || !printable_ascii) {
     qLog(Error) << "Failed to decrypt API credential - check that API_CREDENTIALS_ENCRYPTION_KEY matches the key it was encrypted with.";
     return QString();
   }

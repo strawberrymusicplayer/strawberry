@@ -20,11 +20,14 @@
 #ifndef CREDENTIALSUTILS_H
 #define CREDENTIALSUTILS_H
 
+#include <QByteArray>
 #include <QString>
 
 namespace Utilities {
 
 QString MaybeDecryptApiCredential(const QString &value);
+// Returns the API credential decrypted with the key from the passphrase, or an empty string when it can't be decrypted, like with another key than the one it was encrypted with.
+QString DecryptApiCredential(const QString &value, const QByteArray &passphrase);
 
 }  // namespace Utilities
 
