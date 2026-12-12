@@ -34,18 +34,19 @@ namespace Utilities {
 
 using namespace Qt::Literals::StringLiterals;
 
-QString PrettyTime(int seconds) {
+QString PrettyTime(const qint64 seconds) {
 
   // last.fm sometimes gets the track length wrong, so you end up with negative times.
-  seconds = qAbs(seconds);
+  // The absolute value is computed unsigned, since qAbs() of the lowest value overflows.
+  const quint64 absolute_seconds = seconds < 0 ? 0 - static_cast<quint64>(seconds) : static_cast<quint64>(seconds);
 
-  int hours = seconds / (60 * 60);
-  int minutes = (seconds / 60) % 60;
-  seconds %= 60;
+  const quint64 hours = absolute_seconds / (60 * 60);
+  const quint64 minutes = (absolute_seconds / 60) % 60;
+  const quint64 remaining_seconds = absolute_seconds % 60;
 
   QString ret;
-  if (hours > 0) ret = QString::asprintf("%d:%02d:%02d", hours, minutes, seconds);
-  else ret = QString::asprintf("%d:%02d", minutes, seconds);
+  if (hours > 0) ret = QString::asprintf("%llu:%02llu:%02llu", hours, minutes, remaining_seconds);
+  else ret = QString::asprintf("%llu:%02llu", minutes, remaining_seconds);
 
   return ret;
 
@@ -56,7 +57,7 @@ QString PrettyTimeDelta(const int seconds) {
 }
 
 QString PrettyTimeNanosec(const qint64 nanoseconds) {
-  return PrettyTime(static_cast<int>(nanoseconds / kNsecPerSec));
+  return PrettyTime(nanoseconds / kNsecPerSec);
 }
 
 QString WordyTime(const quint64 seconds) {
@@ -68,7 +69,7 @@ QString WordyTime(const quint64 seconds) {
   QStringList parts;
 
   if (days > 0) parts << (days == 1 ? QObject::tr("1 day") : QObject::tr("%1 days").arg(days));
-  parts << PrettyTime(static_cast<int>(seconds - days * secs_per_day));
+  parts << PrettyTime(static_cast<qint64>(seconds - days * secs_per_day));
 
   return parts.join(u' ');
 

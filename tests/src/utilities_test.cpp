@@ -43,6 +43,7 @@
 
 #include "test_utils.h"
 #include "environmentvariablerestorer.h"
+#include "constants/timeconstants.h"
 #include "utilities/envutils.h"
 #include "utilities/strutils.h"
 #include "utilities/timeutils.h"
@@ -84,9 +85,21 @@ TEST(UtilitiesTest, PrettyTime) {
 
   ASSERT_EQ(Utilities::PrettyTime(9600), u"2:40:00"_s);
 
+  ASSERT_EQ(Utilities::PrettyTime(std::numeric_limits<qint64>::min()), u"2562047788015215:30:08"_s);
+
 }
 
-TEST(UtilitiesTest, PrettyTimeNanosec) {}
+TEST(UtilitiesTest, PrettyTimeNanosec) {
+
+  ASSERT_EQ(Utilities::PrettyTimeNanosec(9600 * kNsecPerSec + 500000000), u"2:40:00"_s);
+  ASSERT_EQ(Utilities::PrettyTimeNanosec(-90 * kNsecPerSec), u"1:30"_s);
+
+  // Regression test: the seconds were cast to int, so lengths of more than 68 years were truncated, and could give the lowest int, for which qAbs() overflows.
+  ASSERT_EQ(Utilities::PrettyTimeNanosec(std::numeric_limits<qint64>::max()), u"2562047:47:16"_s);
+  ASSERT_EQ(Utilities::PrettyTimeNanosec(std::numeric_limits<qint64>::min()), u"2562047:47:16"_s);
+  ASSERT_EQ(Utilities::PrettyTimeNanosec(-2147483648LL * kNsecPerSec), u"596523:14:08"_s);
+
+}
 
 TEST(UtilitiesTest, WordyTime) {
 

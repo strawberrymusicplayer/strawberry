@@ -28,7 +28,7 @@
 
 namespace Utilities {
 
-QString PrettyTime(int seconds);
+QString PrettyTime(const qint64 seconds);
 QString PrettyTimeDelta(const int seconds);
 QString PrettyTimeNanosec(const qint64 nanoseconds);
 QString WordyTime(const quint64 seconds);
