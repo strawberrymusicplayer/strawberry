@@ -387,7 +387,7 @@ bool PathIsInsideDirectory(const QString &path, const QString &directory) {
   const QString canonical_path = QFileInfo(path).canonicalFilePath();
   if (canonical_path.isEmpty()) return false;
 
-  // The key of the directory is only got once, comparing each parent directory with IsSameDirectory() got the identity of the directory again for each of them.
+  // The key of the directory is only got once, and each parent directory is compared with it, IsSameDirectory() would get the identity of the directory again for each parent directory.
   const QByteArray directory_key = DirectoryKey(directory);
   if (directory_key.isEmpty() && !QFileInfo(directory).isDir()) return false;
 
