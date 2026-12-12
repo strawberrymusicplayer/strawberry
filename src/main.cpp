@@ -238,7 +238,13 @@ int main(int argc, char *argv[]) {
   qLog(Debug) << "Looking for resources in" << QCoreApplication::libraryPaths();
 #endif
 
-  GstStartup::Initialize();
+  QString gstreamer_error;
+  if (!GstStartup::Initialize(gstreamer_error)) {
+    const QString message = u"Could not initialize GStreamer: %1"_s.arg(gstreamer_error);
+    qLog(Error) << message;
+    QMessageBox::critical(nullptr, u"GStreamer error"_s, message);
+    return 1;
+  }
 
   // Gnome on Ubuntu has menu icons disabled by default.  I think that's a bad idea, and makes some menus in Strawberry look confusing.
   QCoreApplication::setAttribute(Qt::AA_DontShowIconsInMenus, false);

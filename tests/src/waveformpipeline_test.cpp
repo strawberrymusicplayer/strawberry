@@ -35,7 +35,7 @@
 #  include <sys/syscall.h>
 #endif
 
-#include "engine/gststartup.h"
+#include "gststartup_test_utils.h"
 #include "engine/gstiopriority.h"
 #include "waveform/waveformpipeline.h"
 
@@ -54,7 +54,7 @@ struct IOPriorities {
 // Runs a pipeline with the bus handler which sets the idle I/O priority, and returns the I/O priority of the streaming thread when it entered and left the task.
 IOPriorities StreamingThreadIOPriorities() {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   IOPriorities io_priorities;
 
@@ -128,7 +128,7 @@ TEST(WaveformPipelineTest, StreamingThreadsGetTheStartupIOPriorityWhenLeaving) {
 // Decodes the bundled WAV through the real GStreamer pipeline on a dedicated worker thread (the pipeline asserts it does not run on the qApp thread) and confirms a versioned magic blob is produced on EOS.
 TEST(WaveformPipelineTest, DecodesWavToMagicBlob) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -161,7 +161,7 @@ TEST(WaveformPipelineTest, DecodesWavToMagicBlob) {
 // Regression test: a request for a pipeline which finished before the request connected to Finished never got the result.
 TEST(WaveformPipelineTest, NotifyFinishedCallsBackOnce) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));

@@ -47,9 +47,15 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace GstStartup {
 
-void Initialize() {
+bool Initialize(QString &error) {
 
-  gst_init(nullptr, nullptr);
+  // gst_init() exits the application when GStreamer can't be initialized, without a message the user can see.
+  GError *gerror = nullptr;
+  if (!gst_init_check(nullptr, nullptr, &gerror)) {
+    error = gerror ? QString::fromUtf8(gerror->message) : u"Unknown error"_s;
+    if (gerror) g_error_free(gerror);
+    return false;
+  }
   gst_pb_utils_init();
 
   // GLib thread pools take the scheduling settings of the thread which creates the first of them, and GStreamer creates its thread pool for the streaming threads with the first task.
@@ -81,6 +87,8 @@ void Initialize() {
     }
   }
 #endif
+
+  return true;
 
 }
 

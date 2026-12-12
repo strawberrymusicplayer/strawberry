@@ -33,7 +33,7 @@
 #include <glib.h>
 #include <gst/gst.h>
 
-#include "engine/gststartup.h"
+#include "gststartup_test_utils.h"
 
 namespace {
 
@@ -89,7 +89,7 @@ TEST(GstStartupTest, StreamingThreadsDontGetTheIdlePriorityOfTheFirstPipeline) {
     GTEST_SKIP() << "GLib before 2.75.3 creates the threads of a thread pool in the thread which starts the task.";
   }
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   // Like the moodbar and waveform loaders, the first pipeline is started from a thread with the idle priority, which also sets the idle I/O priority.
   StreamingThreadPriority idle_thread_priority;

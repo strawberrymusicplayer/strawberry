@@ -53,7 +53,7 @@
 #include <QEasingCurve>
 
 #include "constants/timeconstants.h"
-#include "engine/gststartup.h"
+#include "gststartup_test_utils.h"
 #include "engine/gstenginepipeline.h"
 #include "engine/gstbufferconsumer.h"
 
@@ -269,7 +269,7 @@ class TestBufferConsumer : public GstBufferConsumer {
 
 TEST(GstEnginePipelineTest, PartialTagUpdatesPreserveMetadataAndExplicitTagsWin) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   const QUrl media_url(u"https://example.test/media"_s);
   const QUrl stream_url(u"https://example.test/stream"_s);
@@ -338,7 +338,7 @@ TEST(GstEnginePipelineTest, PartialTagUpdatesPreserveMetadataAndExplicitTagsWin)
 
 TEST(GstEnginePipelineTest, ReplacedTitlesReparseJsonAndLegacyMetadata) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -367,7 +367,7 @@ TEST(GstEnginePipelineTest, ReplacedTitlesReparseJsonAndLegacyMetadata) {
 
 TEST(GstEnginePipelineTest, NewTitleDoesNotKeepPreviousArtistAndAlbum) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -398,7 +398,7 @@ TEST(GstEnginePipelineTest, NewTitleDoesNotKeepPreviousArtistAndAlbum) {
 // Regression test: when the artist and album of the next song came before its title, in a separate message, the title cleared them.
 TEST(GstEnginePipelineTest, NewTitleKeepsArtistAndAlbumJustReceived) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -418,7 +418,7 @@ TEST(GstEnginePipelineTest, NewTitleKeepsArtistAndAlbumJustReceived) {
 // A received artist and album only belong to the next title.
 TEST(GstEnginePipelineTest, ReceivedArtistAndAlbumAreOnlyKeptForOneTitle) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -439,7 +439,7 @@ TEST(GstEnginePipelineTest, ReceivedArtistAndAlbumAreOnlyKeptForOneTitle) {
 // An artist and album sent again for the current song are not those of the next song.
 TEST(GstEnginePipelineTest, RepeatedArtistAndAlbumAreNotKeptForNewTitle) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -458,7 +458,7 @@ TEST(GstEnginePipelineTest, RepeatedArtistAndAlbumAreNotKeptForNewTitle) {
 // An artist or album received after the title of a song belongs to that song.
 TEST(GstEnginePipelineTest, ArtistAndAlbumAfterTitleAreNotKeptForNewTitle) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -478,7 +478,7 @@ TEST(GstEnginePipelineTest, ArtistAndAlbumAfterTitleAreNotKeptForNewTitle) {
 // The artist and album of the next title are parsed from it when the artist and album received belong to the previous title.
 TEST(GstEnginePipelineTest, ArtistAndAlbumAfterJsonTitleDoNotReplaceNextJsonTitle) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -498,7 +498,7 @@ TEST(GstEnginePipelineTest, ArtistAndAlbumAfterJsonTitleDoNotReplaceNextJsonTitl
 // An artist and album replacing those parsed from the current title belong to the next title.
 TEST(GstEnginePipelineTest, ArtistAndAlbumReplacingJsonTitleValuesAreKeptForNewTitle) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -518,7 +518,7 @@ TEST(GstEnginePipelineTest, ArtistAndAlbumReplacingJsonTitleValuesAreKeptForNewT
 // A title with an artist and album in it is still split when the artist and album of the song came before it.
 TEST(GstEnginePipelineTest, NewTitleIsSplitWhenArtistAndAlbumAreKept) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -546,7 +546,7 @@ TEST(GstEnginePipelineTest, NewTitleIsSplitWhenArtistAndAlbumAreKept) {
 // The kept value wins over the one in the title, a value which wasn't kept comes from the title.
 TEST(GstEnginePipelineTest, SplitTitleOnlyFillsInMissingValues) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -575,7 +575,7 @@ TEST(GstEnginePipelineTest, SplitTitleOnlyFillsInMissingValues) {
 // A title sent together with an artist or album is the real title, so it's not split, as always.
 TEST(GstEnginePipelineTest, TitleWithExplicitArtistOrAlbumIsNotSplit) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -600,7 +600,7 @@ TEST(GstEnginePipelineTest, TitleWithExplicitArtistOrAlbumIsNotSplit) {
 // An artist and album in separate messages are both kept, in either order, also when the first one stops the current title from being split.
 TEST(GstEnginePipelineTest, ArtistAndAlbumInSeparateMessagesAreBothKept) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -635,7 +635,7 @@ TEST(GstEnginePipelineTest, ArtistAndAlbumInSeparateMessagesAreBothKept) {
 // The same title again doesn't lose what the current song's artist and album are, while the title can't be split.
 TEST(GstEnginePipelineTest, RepeatedTitleKeepsCurrentSongComparison) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -656,7 +656,7 @@ TEST(GstEnginePipelineTest, RepeatedTitleKeepsCurrentSongComparison) {
 // The same title again, like with a bitrate update, doesn't use up the artist and album received for the next title.
 TEST(GstEnginePipelineTest, RepeatedTitleKeepsReceivedArtistAndAlbum) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -677,7 +677,7 @@ TEST(GstEnginePipelineTest, RepeatedTitleKeepsReceivedArtistAndAlbum) {
 // The same title again with an artist or album says that value belongs to the current title.
 TEST(GstEnginePipelineTest, RepeatedTitleWithArtistOrAlbumUsesUpOnlyThatValue) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -706,7 +706,7 @@ TEST(GstEnginePipelineTest, RepeatedTitleWithArtistOrAlbumUsesUpOnlyThatValue) {
 // Only the value which was received is kept for the new title.
 TEST(GstEnginePipelineTest, ReceivedArtistAndAlbumAreKeptIndependently) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -733,7 +733,7 @@ TEST(GstEnginePipelineTest, ReceivedArtistAndAlbumAreKeptIndependently) {
 // The same title again with an explicit artist or album is not split, like a new title with an explicit artist or album.
 TEST(GstEnginePipelineTest, RepeatedTitleWithExplicitArtistOrAlbumIsNotSplit) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -768,7 +768,7 @@ TEST(GstEnginePipelineTest, RepeatedTitleWithExplicitArtistOrAlbumIsNotSplit) {
 // An artist or album changed back to the value of the current song is not kept for the next song.
 TEST(GstEnginePipelineTest, ArtistAndAlbumChangedBackAreNotKeptForNewTitle) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -791,7 +791,7 @@ TEST(GstEnginePipelineTest, ArtistAndAlbumChangedBackAreNotKeptForNewTitle) {
 // The last different value received is the one kept for the next song.
 TEST(GstEnginePipelineTest, LastReceivedArtistAndAlbumAreKeptForNewTitle) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -813,7 +813,7 @@ TEST(GstEnginePipelineTest, LastReceivedArtistAndAlbumAreKeptForNewTitle) {
 // A title from JSON is only parsed once, so a separator in it is not split as an artist and title.
 TEST(GstEnginePipelineTest, SplitJsonTitleIsNotSplitAgain) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -831,7 +831,7 @@ TEST(GstEnginePipelineTest, SplitJsonTitleIsNotSplitAgain) {
 
 TEST(GstEnginePipelineTest, StreamStartResetsMetadataOnOrdinaryAndGaplessPaths) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   const QUrl current_media_url(u"https://example.test/current-media"_s);
   const QUrl current_stream_url(u"https://example.test/current-stream"_s);
@@ -883,7 +883,7 @@ TEST(GstEnginePipelineTest, StreamStartResetsMetadataOnOrdinaryAndGaplessPaths) 
 
 TEST(GstEnginePipelineTest, InitFromUrlResetsRetainedMetadata) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -914,7 +914,7 @@ TEST(GstEnginePipelineTest, InitFromUrlResetsRetainedMetadata) {
 
 TEST(GstEnginePipelineTest, WhitespaceTagsClearValuesButAbsentTagsRetainThem) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -941,7 +941,7 @@ TEST(GstEnginePipelineTest, WhitespaceTagsClearValuesButAbsentTagsRetainThem) {
 // Regression test: pausing while playback was waiting for the audio device warm-up was ignored, and the warm-up timer then started playback anyway.
 TEST(GstEnginePipelineTest, PauseDuringDeviceWarmupHoldsPlayback) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -976,7 +976,7 @@ TEST(GstEnginePipelineTest, PauseDuringDeviceWarmupHoldsPlayback) {
 // Regression test: without a warm-up, playback goes straight to PLAYING, and pausing before the pipeline was PLAYING was ignored.
 TEST(GstEnginePipelineTest, PauseDuringDirectStartHoldsPlayback) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -1006,7 +1006,7 @@ TEST(GstEnginePipelineTest, PauseDuringDirectStartHoldsPlayback) {
 // Regression test: playback was not pending anymore after the warm-up delay elapsed, before the pipeline was PLAYING, so pausing then was ignored.
 TEST(GstEnginePipelineTest, PlayPendingUntilPlaying) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -1035,7 +1035,7 @@ TEST(GstEnginePipelineTest, PlayPendingUntilPlaying) {
 // Regression test: when the pipeline was PLAYING before the pause requested in PauseBeforePlaying() was applied, unpausing before the pause was applied did nothing, since the state was still PLAYING, so playback stayed paused.
 TEST(GstEnginePipelineTest, UnpauseBeforePauseIsAppliedResumesPlayback) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -1098,7 +1098,7 @@ TEST(GstEnginePipelineTest, UnpauseBeforePauseIsAppliedResumesPlayback) {
 // Regression test: a request to go to PLAYING which was superseded by a request to go to PAUSED, like a pause while going back to PLAYING after buffering, stayed pending, so the paused pipeline was reported as playing.
 TEST(GstEnginePipelineTest, SupersededPlayingRequestIsNotPending) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -1123,7 +1123,7 @@ TEST(GstEnginePipelineTest, SupersededPlayingRequestIsNotPending) {
 // Regression test: the PLAYING state message from before pausing cleared the request to go to PLAYING when unpausing, so playback was not pending after the PAUSED state message from the pause, and pausing was missed.
 TEST(GstEnginePipelineTest, StaleStateMessagesKeepPlaybackPending) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -1174,7 +1174,7 @@ TEST(GstEnginePipelineTest, StaleStateMessagesKeepPlaybackPending) {
 // Regression test: a state change cancelled the warm-up timer, but playback stayed pending until the timer elapsed, so the paused pipeline was reported as playing.
 TEST(GstEnginePipelineTest, CancelledWarmupIsNotPending) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -1211,7 +1211,7 @@ TEST(GstEnginePipelineTest, CancelledWarmupIsNotPending) {
 // Regression test: a buffering message from the queue while waiting for the warm-up made playback not pending, although the warm-up still starts playback, so pausing then was ignored, this made CancelledWarmupIsNotPending fail when the buffering finished after the preroll.
 TEST(GstEnginePipelineTest, WarmupIsPendingWhileBuffering) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -1241,7 +1241,7 @@ TEST(GstEnginePipelineTest, WarmupIsPendingWhileBuffering) {
 // Regression test: when unpausing quickly with a warm-up, before the pause was applied, the warm-up timer did not start playback when the PLAYING state message from before the pause was processed but not the PAUSED state message, so playback stayed paused.
 TEST(GstEnginePipelineTest, WarmupAfterQuickUnpauseResumesPlayback) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -1302,7 +1302,7 @@ TEST(GstEnginePipelineTest, WarmupAfterQuickUnpauseResumesPlayback) {
 // Regression test: when the seek to the offset failed when starting playback, like for a stream which is not seekable, playback never started, and pausing and unpausing did not start it either.
 TEST(GstEnginePipelineTest, FailedStartupSeekStartsPlayback) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QFile wav_file(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(wav_file.open(QIODevice::ReadOnly));
@@ -1357,7 +1357,7 @@ TEST(GstEnginePipelineTest, FailedStartupSeekStartsPlayback) {
 // Regression test: pressing Next again before the next track was playing started fading out that track from full volume, since its fade-in was not running yet, so the skipped track was audible.
 TEST(GstEnginePipelineTest, FaderContinuesFromFaderNotRunningYet) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -1437,7 +1437,7 @@ void NextUrlSourceSetupCallback(GstElement *playbin, GstElement *source, gpointe
 // Regression test: the next URI was set while holding the next URL lock, playbin3 sets up the source of the next URI right away when the current stream is about to finish, and the source setup takes the URL lock, which is taken before the next URL lock elsewhere, so the locks were taken in the opposite order, which could deadlock.
 TEST(GstEnginePipelineTest, NextUrlIsSetWithoutHoldingNextUrlLock) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -1492,7 +1492,7 @@ TEST(GstEnginePipelineTest, NextUrlIsSetWithoutHoldingNextUrlLock) {
 // Regression test: the equalizer shows the preamp in dB like the bands, from -24 dB to +12 dB, but it was applied as a volume from 0.0 to 2.0, so -100 was silence, and +100 was +6 dB.
 TEST(GstEnginePipelineTest, EqualizerPreampIsAppliedInDecibels) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   GstEnginePipeline pipeline;
   pipeline.set_output_device(u"fakesink"_s, QVariant());
@@ -1532,7 +1532,7 @@ TEST(GstEnginePipelineTest, EqualizerPreampIsAppliedInDecibels) {
 // Regression test: the analyzer reads interleaved stereo, but the buffers were passed on with the channels of the stream, so the samples of the other channels were read as later samples, and mono and surround sound showed a wrong spectrum.
 TEST(GstEnginePipelineTest, MonoAnalyzerBufferIsMixedToStereo) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TestBufferConsumer consumer;
   GstEnginePipeline pipeline;
@@ -1547,7 +1547,7 @@ TEST(GstEnginePipelineTest, MonoAnalyzerBufferIsMixedToStereo) {
 
 TEST(GstEnginePipelineTest, SurroundAnalyzerBufferIsMixedToStereo) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TestBufferConsumer consumer;
   GstEnginePipeline pipeline;
@@ -1563,7 +1563,7 @@ TEST(GstEnginePipelineTest, SurroundAnalyzerBufferIsMixedToStereo) {
 
 TEST(GstEnginePipelineTest, StereoAnalyzerBufferIsUnchanged) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TestBufferConsumer consumer;
   GstEnginePipeline pipeline;

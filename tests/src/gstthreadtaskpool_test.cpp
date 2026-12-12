@@ -36,7 +36,7 @@
 #include <glib.h>
 #include <gst/gst.h>
 
-#include "engine/gststartup.h"
+#include "gststartup_test_utils.h"
 #include "engine/gstthreadtaskpool.h"
 
 namespace {
@@ -127,7 +127,7 @@ bool ThreadEnded(const long thread_id) {
 // This test must be the only one in its binary, since the GLib thread pool is created once in each process.
 TEST(GstThreadTaskPoolTest, BackgroundPipelineThreadsAreNotReusedForPlayback) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   EXPECT_EQ(glib_check_version(2, 75, 3) != nullptr, GstBackgroundPipelinesNeedOwnThreads());
 

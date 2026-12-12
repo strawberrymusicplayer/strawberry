@@ -53,6 +53,7 @@
 #include "engine/gstengine.h"
 #include "engine/gstenginepipeline.h"
 #include "engine/gststartup.h"
+#include "gststartup_test_utils.h"
 
 #include "test_utils.h"
 #include "environmentvariablerestorer.h"
@@ -552,7 +553,7 @@ class GstEngineFadingTest : public ::testing::Test {
  protected:
   void SetUp() override {
 
-    GstStartup::Initialize();
+    InitializeGStreamer();
 
     ASSERT_TRUE(QFile::exists(resource_.fileName()));
     url_ = QUrl::fromLocalFile(resource_.fileName());
@@ -3591,7 +3592,7 @@ TEST_F(GstEngineSeekTest, WaitingSeekIsNotAppliedAfterGaplessTrackChange) {
 // Regression test: the last chunk of a buffer can be shorter than the scope, then only its samples were copied, and the rest of the scope kept the samples of the previous chunk, which the analyzer showed together with the new samples.
 TEST(GstEngineScopeTest, ShortChunkClearsTheRestOfTheScope) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   GstEngine engine(make_shared<TaskManager>());
 
@@ -3632,7 +3633,7 @@ TEST(GstEngineScopeTest, ShortChunkClearsTheRestOfTheScope) {
 // Regression test: SOUP_FORCE_HTTP1 was set when the engine settings were loaded, after other threads were started, and enabling HTTP/2 set it to an empty value, which libsoup reads as set, so HTTP/1 was still forced.
 TEST(GstStartupTest, HTTPEnvironmentIsOnlySetAtStartup) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   const EnvironmentVariableRestorer restorer("SOUP_FORCE_HTTP1");
   const auto set_http2_enabled = [](const bool http2_enabled) {
