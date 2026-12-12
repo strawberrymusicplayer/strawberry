@@ -365,6 +365,19 @@ TEST(UtilitiesTest, Transliterate) {
 
 }
 
+// ASCII text is returned without transliterating it, which is only correct when transliterating doesn't change any ASCII character.
+TEST(UtilitiesTest, TransliterateKeepsAscii) {
+
+  QString ascii;
+  for (char16_t c = 0; c < 0x80; ++c) {
+    ascii.append(QChar(c));
+  }
+  EXPECT_EQ(ascii, Utilities::Transliterate(ascii));
+  // Also when the ASCII is in text which is transliterated.
+  EXPECT_EQ(ascii + u"AEOA"_s, Utilities::Transliterate(ascii + u"ÆØÅ"_s));
+
+}
+
 TEST(UtilitiesTest, TemporaryFile) {
 
   QString filename_pattern = u"/tmp/test-XXXX.jpg"_s;

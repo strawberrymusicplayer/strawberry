@@ -17,6 +17,7 @@
  *
  */
 
+#include <algorithm>
 #include <limits>
 
 #include <unicode/translit.h>
@@ -31,6 +32,9 @@
 namespace Utilities {
 
 QString Transliterate(const QString &accented_str) {
+
+  // Transliterating doesn't change ASCII, and most text is ASCII, like most tags, so it's returned without going through ICU, which is slow.
+  if (std::all_of(accented_str.cbegin(), accented_str.cend(), [](const QChar c) { return c.unicode() < 0x80; })) return accented_str;
 
   // The transliterator is not thread-safe, so each thread has its own, and when it can't be created, it's not tried again for every string.
   static thread_local ScopedPtr<icu::Transliterator> transliterator;
