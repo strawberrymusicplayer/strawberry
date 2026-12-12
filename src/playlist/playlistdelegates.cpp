@@ -325,12 +325,10 @@ QString LengthItemDelegate::displayText(const QVariant &value, const QLocale &lo
 
 QString SizeItemDelegate::displayText(const QVariant &value, const QLocale &locale) const {
 
-  Q_UNUSED(locale)
-
   bool ok = false;
   qint64 bytes = value.toLongLong(&ok);
 
-  if (ok && bytes > 0) return Utilities::PrettySize(static_cast<quint64>(bytes));
+  if (ok && bytes > 0) return Utilities::PrettySize(static_cast<quint64>(bytes), locale);
   return QString();
 
 }

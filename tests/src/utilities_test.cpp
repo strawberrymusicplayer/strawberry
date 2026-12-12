@@ -33,6 +33,7 @@
 #include <QUrl>
 #include <QDateTime>
 #include <QTimeZone>
+#include <QLocale>
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QFile>
@@ -150,25 +151,27 @@ TEST(UtilitiesTest, PrettyFutureDate) {}
 
 TEST(UtilitiesTest, PrettySize) {
 
-  ASSERT_EQ(Utilities::PrettySize(787200), u"787.2 KB"_s);
+  ASSERT_EQ(Utilities::PrettySize(787200, QLocale::c()), u"787.2 KB"_s);
 
 }
 
 // Regression test: the sizes at the unit boundaries were shown with the smaller unit, like "1000 bytes" and "1000.0 KB", and sizes above 1000 GB were shown in GB.
 TEST(UtilitiesTest, PrettySizeUnitBoundaries) {
 
-  EXPECT_EQ(QString(), Utilities::PrettySize(0));
-  EXPECT_EQ(u"1 bytes"_s, Utilities::PrettySize(1));
-  EXPECT_EQ(u"999 bytes"_s, Utilities::PrettySize(999));
-  EXPECT_EQ(u"1.0 KB"_s, Utilities::PrettySize(1000));
-  EXPECT_EQ(u"999.9 KB"_s, Utilities::PrettySize(999949));
+  const QLocale locale = QLocale::c();
+  EXPECT_EQ(QString(), Utilities::PrettySize(0, locale));
+  // Without a translation, the plural form is the source text.
+  EXPECT_EQ(u"1 byte(s)"_s, Utilities::PrettySize(1, locale));
+  EXPECT_EQ(u"999 byte(s)"_s, Utilities::PrettySize(999, locale));
+  EXPECT_EQ(u"1.0 KB"_s, Utilities::PrettySize(1000, locale));
+  EXPECT_EQ(u"999.9 KB"_s, Utilities::PrettySize(999949, locale));
   // Sizes which round up to 1000 of a unit are shown with the next unit.
-  EXPECT_EQ(u"1.0 MB"_s, Utilities::PrettySize(999999));
-  EXPECT_EQ(u"1.0 MB"_s, Utilities::PrettySize(1000000));
-  EXPECT_EQ(u"1.5 GB"_s, Utilities::PrettySize(1500000000ULL));
-  EXPECT_EQ(u"1.0 TB"_s, Utilities::PrettySize(1000000000000ULL));
-  EXPECT_EQ(u"5.0 TB"_s, Utilities::PrettySize(5000000000000ULL));
-  EXPECT_EQ(u"18.4 EB"_s, Utilities::PrettySize(std::numeric_limits<quint64>::max()));
+  EXPECT_EQ(u"1.0 MB"_s, Utilities::PrettySize(999999, locale));
+  EXPECT_EQ(u"1.0 MB"_s, Utilities::PrettySize(1000000, locale));
+  EXPECT_EQ(u"1.5 GB"_s, Utilities::PrettySize(1500000000ULL, locale));
+  EXPECT_EQ(u"1.0 TB"_s, Utilities::PrettySize(1000000000000ULL, locale));
+  EXPECT_EQ(u"5.0 TB"_s, Utilities::PrettySize(5000000000000ULL, locale));
+  EXPECT_EQ(u"18.4 EB"_s, Utilities::PrettySize(std::numeric_limits<quint64>::max(), locale));
 
 }
 
@@ -247,6 +250,14 @@ TEST(UtilitiesTest, SqlHelperValues) {
   EXPECT_TRUE(SqlHelper::ValueToBool(record, 8));
   EXPECT_FALSE(SqlHelper::ValueToBool(record, 9));
   EXPECT_FALSE(SqlHelper::ValueToBool(record, 5));
+
+}
+
+// Regression test: the size was always formatted with the C locale, so it had a decimal point also in languages which use a decimal comma.
+TEST(UtilitiesTest, PrettySizeUsesLocale) {
+
+  EXPECT_EQ(u"4,7 MB"_s, Utilities::PrettySize(4700000, QLocale(QLocale::German, QLocale::Germany)));
+  EXPECT_EQ(u"4.7 MB"_s, Utilities::PrettySize(4700000, QLocale(QLocale::English, QLocale::UnitedStates)));
 
 }
 

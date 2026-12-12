@@ -21,8 +21,12 @@
 #include <array>
 #include <cmath>
 
+#include <QtGlobal>
+#include <QObject>
+#include <QCoreApplication>
 #include <QByteArray>
 #include <QString>
+#include <QLocale>
 #include <QUrl>
 #include <QStringList>
 #include <QRegularExpression>
@@ -37,17 +41,18 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace Utilities {
 
-QString PrettySize(const quint64 bytes) {
+QString PrettySize(const quint64 bytes, const QLocale &locale) {
 
   if (bytes == 0) return QString();
 
   if (bytes < 1000) {
-    return QString::number(bytes) + " bytes"_L1;
+    return QObject::tr("%n byte(s)", nullptr, static_cast<int>(bytes));
   }
 
   // The unit is chosen after rounding to one decimal, so 999999 bytes is "1.0 MB", not "1000.0 KB".
   // The units go up to EB, which is above the largest size, so the size is never more than 1000 of a unit.
-  static constexpr std::array<const char*, 6> kUnits = { "KB", "MB", "GB", "TB", "PB", "EB" };
+  // The units are translated with the number, since some languages use other units, like "Ko" in French, and other spacing.
+  static constexpr std::array<const char*, 6> kUnits = { QT_TRANSLATE_NOOP("QObject", "%1 KB"), QT_TRANSLATE_NOOP("QObject", "%1 MB"), QT_TRANSLATE_NOOP("QObject", "%1 GB"), QT_TRANSLATE_NOOP("QObject", "%1 TB"), QT_TRANSLATE_NOOP("QObject", "%1 PB"), QT_TRANSLATE_NOOP("QObject", "%1 EB") };
   double size = static_cast<double>(bytes) / 1000.0;
   size_t unit = 0;
   while (unit + 1 < kUnits.size() && std::round(size * 10.0) / 10.0 >= 1000.0) {
@@ -55,7 +60,7 @@ QString PrettySize(const quint64 bytes) {
     ++unit;
   }
 
-  return QString::asprintf("%.1f %s", size, kUnits[unit]);
+  return QCoreApplication::translate("QObject", kUnits[unit]).arg(locale.toString(size, 'f', 1));
 
 }
 

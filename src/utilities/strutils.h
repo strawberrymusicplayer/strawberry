@@ -27,10 +27,12 @@
 #include <QUrl>
 #include <QMetaObject>
 #include <QSize>
+#include <QLocale>
 
 namespace Utilities {
 
-QString PrettySize(const quint64 bytes);
+// Returns the size with the unit, the number is formatted with the locale.
+QString PrettySize(const quint64 bytes, const QLocale &locale = QLocale());
 QString PrettySize(const QSize size);
 
 // Get the path without the filename extension
