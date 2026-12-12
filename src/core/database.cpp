@@ -132,19 +132,11 @@ QSqlDatabase Database::Connect() {
 
   QMutexLocker l(&connect_mutex_);
 
-  // Create the directory if it doesn't exist
-  if (!QFile::exists(directory_)) {
-    QDir dir;
-    if (!dir.mkpath(directory_)) {
-      qLog(Error) << "Failed to create database directory" << directory_;
-    }
-  }
-
   const QString connection_id = QStringLiteral("%1_thread_%2").arg(connection_id_).arg(reinterpret_cast<quint64>(QThread::currentThread()));
 
   // Try to find an existing connection for this thread
   QSqlDatabase db;
-  if (QSqlDatabase::connectionNames().contains(connection_id)) {
+  if (QSqlDatabase::contains(connection_id)) {
     db = QSqlDatabase::database(connection_id);
   }
   else {
@@ -152,6 +144,14 @@ QSqlDatabase Database::Connect() {
   }
   if (db.isOpen()) {
     return db;
+  }
+
+  // Create the directory if it doesn't exist, this is only done when the database is opened, since this is called for almost every database operation.
+  if (!QFile::exists(directory_)) {
+    QDir dir;
+    if (!dir.mkpath(directory_)) {
+      qLog(Error) << "Failed to create database directory" << directory_;
+    }
   }
   db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=%1").arg(kBusyTimeoutMsec));
   // qLog(Debug) << "Opened database with connection id" << connection_id;
