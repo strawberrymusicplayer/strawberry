@@ -32,7 +32,8 @@ class CoverUtils {
  public:
   static QByteArray Sha1CoverHash(const QString &artist, const QString &album);
   static QByteArray Sha1CoverHashWithoutSeparator(const QString &artist, const QString &album);
-  static QString AlbumCoverFilename(QString artist, QString album, const QString &extension);
+  // Returns a filename of the artist and album, without path separators, and with only characters which are valid on FAT file systems.
+  static QString AlbumCoverFilename(const QString &artist, const QString &album, const QString &extension);
   // Returns the ID unchanged if it is safe to use in a filename, otherwise a hash of it, for IDs from streaming servers.
   static QString FilenameFromId(const QString &id);
   static QString CoverFilenameFromSource(const Song::Source source, const QUrl &cover_url, const QString &artist, const QString &album, const QString &album_id, const QString &extension);

@@ -44,7 +44,6 @@
 #include <QVariant>
 #include <QString>
 #include <QStringList>
-#include <QRegularExpression>
 #include <QUrl>
 #include <QImage>
 #include <QImageWriter>
@@ -60,7 +59,6 @@
 #include <QSettings>
 #include <QtEvents>
 
-#include "constants/filenameconstants.h"
 #include "constants/filefilterconstants.h"
 #include "constants/coverssettings.h"
 #include "utilities/strutils.h"
@@ -246,17 +244,7 @@ QUrl AlbumCoverChoiceController::LoadCoverFromFile(Song &song) {
 
 void AlbumCoverChoiceController::SaveCoverToFileManual(const Song &song, const AlbumCoverImageResult &result) {
 
-  QString initial_file_name = "/"_L1;
-
-  if (!song.effective_albumartist().isEmpty()) {
-    initial_file_name = initial_file_name + song.effective_albumartist();
-  }
-  initial_file_name = initial_file_name + QLatin1Char('-') + (song.effective_album().isEmpty() ? tr("unknown") : song.effective_album()) + ".jpg"_L1;
-  initial_file_name = initial_file_name.toLower();
-  static const QRegularExpression regex_whitespaces(u"\\s"_s);
-  initial_file_name.replace(regex_whitespaces, u"-"_s);
-  static const QRegularExpression regex_invalid_fat_characters(QLatin1String(kInvalidFatCharactersRegex), QRegularExpression::CaseInsensitiveOption);
-  initial_file_name.remove(regex_invalid_fat_characters);
+  const QString initial_file_name = QLatin1Char('/') + CoverUtils::AlbumCoverFilename(song.effective_albumartist(), song.effective_album().isEmpty() ? tr("unknown") : song.effective_album(), u"jpg"_s);
 
   QString save_filename = QFileDialog::getSaveFileName(this, tr("Save album cover"), GetInitialPathForFileDialog(song, initial_file_name), tr(kSaveImageFileFilter) + u";;"_s + tr(kAllFilesFilterSpec));
 

@@ -58,15 +58,14 @@ QByteArray CoverUtils::Sha1CoverHashWithoutSeparator(const QString &artist, cons
 
 }
 
-QString CoverUtils::AlbumCoverFilename(QString artist, QString album, const QString &extension) {
-
-  artist.remove(u'/').remove(u'\\');
-  album.remove(u'/').remove(u'\\');
+QString CoverUtils::AlbumCoverFilename(const QString &artist, const QString &album, const QString &extension) {
 
   static const QRegularExpression regex_invalid_fat_characters(QLatin1String(kInvalidFatCharactersRegex), QRegularExpression::CaseInsensitiveOption);
-  QString filename = artist + QLatin1Char('-') + album;
-  filename = Utilities::Transliterate(filename.toLower());
-  filename = filename.replace(u' ', u'-')
+  QString filename = Utilities::Transliterate(artist.toLower() + QLatin1Char('-') + album.toLower());
+  // The path separators are removed after transliterating, which can add them, like "1/2" for "½", so the filename is never in a subdirectory.
+  filename = filename.remove(u'/')
+               .remove(u'\\')
+               .replace(u' ', u'-')
                .replace("--"_L1, "-"_L1)
                .remove(regex_invalid_fat_characters)
                .simplified();

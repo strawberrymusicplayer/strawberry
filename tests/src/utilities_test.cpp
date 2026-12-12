@@ -759,6 +759,20 @@ TEST(UtilitiesTest, LRCFilename) {
 
 }
 
+// Regression test: the filename for saving a cover kept the "/" of artists like "AC/DC", so the file was in a subdirectory, and the letters which are not ASCII were removed instead of transliterated.
+TEST(UtilitiesTest, AlbumCoverFilename) {
+
+  EXPECT_EQ(u"acdc-back-in-black.jpg"_s, CoverUtils::AlbumCoverFilename(u"AC/DC"_s, u"Back in Black"_s, u"jpg"_s));
+  EXPECT_EQ(u"ab-cd.jpg"_s, CoverUtils::AlbumCoverFilename(u"A\\B"_s, u"C/D"_s, u"jpg"_s));
+  EXPECT_EQ(u"bjork-homogenic.jpg"_s, CoverUtils::AlbumCoverFilename(u"Bj\u00F6rk"_s, u"Homogenic"_s, u"jpg"_s));
+  EXPECT_EQ(u"artist-album"_s, CoverUtils::AlbumCoverFilename(u"Artist"_s, u"Album"_s, QString()));
+  // Transliterating can make path separators, which are removed too.
+  const QString filename = CoverUtils::AlbumCoverFilename(u"Artist"_s, u"Album \u00BD"_s, u"jpg"_s);
+  EXPECT_FALSE(filename.contains(u'/')) << filename.toStdString();
+  EXPECT_FALSE(filename.contains(u'\\')) << filename.toStdString();
+
+}
+
 // Regression test: IDs from streaming servers must not be able to make the cover cache filename write outside the cache directory.
 TEST(UtilitiesTest, CoverFilenameFromId) {
 
