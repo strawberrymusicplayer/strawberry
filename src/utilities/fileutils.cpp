@@ -51,7 +51,10 @@
 #include <QStringList>
 #include <QDateTime>
 #include <QTimeZone>
+#include <QLatin1String>
+#include <QRegularExpression>
 
+#include "constants/filenameconstants.h"
 #include "core/logging.h"
 #include "includes/scoped_ptr.h"
 
@@ -481,6 +484,23 @@ std::optional<QFileDevice::Permissions> FilePermissions(const QFileDevice &file)
   if (!file.isOpen()) return std::nullopt;
   return FilePermissions(file.fileName());
 #endif
+
+}
+
+bool IsWindowsReservedFilename(const QString &filename) {
+
+  static const QRegularExpression regex_reserved(QStringLiteral("^(CON|PRN|AUX|NUL|COM[0-9\\x{00B9}\\x{00B2}\\x{00B3}]|LPT[0-9\\x{00B9}\\x{00B2}\\x{00B3}])(\\..*)?\\z"), QRegularExpression::CaseInsensitiveOption);
+  return regex_reserved.match(filename).hasMatch();
+
+}
+
+QString RemoveInvalidFilenamePrefix(QString filename) {
+
+  while (!filename.isEmpty() && (filename.front().isSpace() || QLatin1String(kInvalidPrefixCharacters).contains(filename.front()))) {
+    filename.remove(0, 1);
+  }
+
+  return filename;
 
 }
 

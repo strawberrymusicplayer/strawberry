@@ -47,6 +47,7 @@
 #include "core/settings.h"
 #include "constants/filenameconstants.h"
 #include "utilities/timeutils.h"
+#include "utilities/fileutils.h"
 #include "collection/collectionbackend.h"
 #include "covermanager/currentalbumcoverloader.h"
 #include "constants/playlistsettings.h"
@@ -871,9 +872,6 @@ void PlaylistManager::SaveAllPlaylists() {
   static const QRegularExpression regex_invalid_dir_characters(QString::fromLatin1(kInvalidDirCharactersRegex));
   static const QRegularExpression regex_problematic_characters(QLatin1String(kProblematicCharactersRegex), QRegularExpression::CaseInsensitiveOption);
   static const QRegularExpression regex_control_characters(u"[\\x00-\\x1F]"_s);
-  // Windows doesn't allow these device names as filenames, also not with an extension, so "CON.m3u" can't be created.
-  // This includes the superscript digits ¹, ² and ³ (U+00B9, U+00B2, U+00B3) after COM and LPT.
-  static const QRegularExpression regex_windows_reserved_names(u"^(CON|PRN|AUX|NUL|COM[0-9\\x{00B9}\\x{00B2}\\x{00B3}]|LPT[0-9\\x{00B9}\\x{00B2}\\x{00B3}])(\\.|$)"_s, QRegularExpression::CaseInsensitiveOption);
 
   // Playlists can have the same name, use a unique filename for each, so they don't overwrite each other.
   // Compared case and normalization insensitive, since the filesystem might be, for example "é" can be one or two characters.
@@ -903,15 +901,16 @@ void PlaylistManager::SaveAllPlaylists() {
     // The playlist name can contain characters that are not valid in a filename, a "/" would point to a directory that doesn't exist.
     QString filename = data.name;
     filename.remove(regex_invalid_dir_characters).remove(regex_problematic_characters).remove(regex_control_characters);
-    filename = filename.trimmed();
-    while (filename.startsWith(QLatin1String(kInvalidPrefixCharacters))) {
-      filename = filename.mid(1).trimmed();
-    }
+    filename = Utilities::RemoveInvalidFilenamePrefix(filename).trimmed();
     if (filename.isEmpty()) {
       filename = tr("Playlist");
     }
+    // Windows doesn't allow device names as filenames, also not with an extension, so "CON.m3u" can't be created, an underscore is added after the device name, like "CON_".
     // Done on all platforms, since the playlists can be copied to Windows.
-    filename.replace(regex_windows_reserved_names, u"\\1_\\2"_s);
+    if (Utilities::IsWindowsReservedFilename(filename)) {
+      const qsizetype dot = filename.indexOf(u'.');
+      filename.insert(dot == -1 ? filename.size() : dot, u'_');
+    }
 
     QString unique_filename = shorten_filename(filename, kMaxFilenameBytes - extension_bytes);
     for (int i = 2; filename_keys.contains(filename_key(unique_filename)); ++i) {

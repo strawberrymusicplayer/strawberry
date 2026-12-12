@@ -32,6 +32,7 @@
 #include "constants/filenameconstants.h"
 #include "constants/timeconstants.h"
 #include "utilities/transliterate.h"
+#include "utilities/fileutils.h"
 #include "core/song.h"
 
 #include "organizeformat.h"
@@ -160,11 +161,8 @@ OrganizeFormat::GetFilenameForSongResult OrganizeFormat::GetFilenameForSong(cons
 
   // Fix any parts of the path that start with dots.
   // All of them are removed, together with whitespace, so a tag value like "..." or ". .." can't become "..", which would point outside the destination directory.
-  const auto remove_invalid_prefix = [](QString part) {
-    while (!part.isEmpty() && (part.front().isSpace() || QLatin1String(kInvalidPrefixCharacters).contains(part.front()))) {
-      part.remove(0, 1);
-    }
-    return part.trimmed();
+  const auto remove_invalid_prefix = [](const QString &part) {
+    return Utilities::RemoveInvalidFilenamePrefix(part).trimmed();
   };
   const QStringList parts_old = filepath.split(u'/');
   QStringList parts_new;

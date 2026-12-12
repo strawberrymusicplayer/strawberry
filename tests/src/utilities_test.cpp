@@ -932,6 +932,26 @@ TEST(UtilitiesTest, CopyFileData) {
 
 }
 
+TEST(UtilitiesTest, IsWindowsReservedFilename) {
+
+  for (const QString &filename : {u"CON"_s, u"prn"_s, u"Aux.txt"_s, u"NUL.tar.gz"_s, u"COM1"_s, u"com9.flac"_s, u"LPT1"_s, u"COM\u00B9"_s, u"lpt\u00B3.m3u"_s}) {
+    EXPECT_TRUE(Utilities::IsWindowsReservedFilename(filename)) << filename.toStdString();
+  }
+  for (const QString &filename : {QString(), u"CONSOLE"_s, u"CON_"_s, u"COM10"_s, u"LPT"_s, u"xCON"_s, u"Nul Live"_s}) {
+    EXPECT_FALSE(Utilities::IsWindowsReservedFilename(filename)) << filename.toStdString();
+  }
+
+}
+
+TEST(UtilitiesTest, RemoveInvalidFilenamePrefix) {
+
+  EXPECT_EQ(u"hidden"_s, Utilities::RemoveInvalidFilenamePrefix(u".hidden"_s));
+  EXPECT_EQ(u"name . "_s, Utilities::RemoveInvalidFilenamePrefix(u" . .. name . "_s));
+  EXPECT_EQ(QString(), Utilities::RemoveInvalidFilenamePrefix(u".."_s));
+  EXPECT_EQ(u"a.b"_s, Utilities::RemoveInvalidFilenamePrefix(u"a.b"_s));
+
+}
+
 TEST(UtilitiesTest, PathIsInsideDirectory) {
 
   QTemporaryDir temp_dir;

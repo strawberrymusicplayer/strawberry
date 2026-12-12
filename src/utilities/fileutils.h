@@ -52,6 +52,10 @@ std::optional<QFileDevice::Permissions> FilePermissions(const QFileDevice &file)
 // Those mounts expose backends such as sftp, smb and mtp that do not support random, in-place writes; the whole file has to be rewritten instead.
 // Ordinary FUSE filesystems like sshfs do support in-place writes.
 bool FilenameOnGVFS(const QString &filename);
+// Returns true when the filename is a device name Windows reserves, also with an extension, like "CON" or "com1.txt", including the superscript digits ¹, ² and ³ after COM and LPT.
+bool IsWindowsReservedFilename(const QString &filename);
+// Removes the leading whitespace and dots, a filename starting with a dot is a hidden file, and a name of only dots like ".." points to another directory.
+QString RemoveInvalidFilenamePrefix(QString filename);
 bool CopyFileContents(const QString &source, const QString &destination);
 // Copies the contents of the open source file to the open destination file, and writes it to the storage, so write errors are reported, also the deferred ones.
 bool CopyFileContents(QFile *source_file, QFile *destination_file);
