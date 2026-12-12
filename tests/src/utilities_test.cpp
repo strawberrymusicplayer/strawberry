@@ -1408,6 +1408,36 @@ TEST(UtilitiesTest, RemoveFileAlsoReadOnlyKeepsReadOnlyFileWhichCouldNotBeRemove
 
 }
 
+// Regression test: only files were made writable, so a read-only directory, which Explorer makes of a directory with a custom icon, was left after the files in it were removed.
+TEST(UtilitiesTest, RemoveRecursiveRemovesReadOnlyDirectories) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QDir root(temp_dir.path());
+  ASSERT_TRUE(root.mkpath(u"album/artwork"_s));
+  const QString desktop_ini = root.filePath(u"album/artwork/desktop.ini"_s);
+  {
+    QFile file(desktop_ini);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write("[.ShellClassInfo]\r\n");
+  }
+
+  // Like Explorer does for a custom icon, the directory is read-only, and desktop.ini is hidden and a system file.
+  const std::wstring native_desktop_ini = QDir::toNativeSeparators(desktop_ini).toStdWString();
+  ASSERT_TRUE(::SetFileAttributesW(native_desktop_ini.c_str(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM));
+  for (const QString &directory : {root.filePath(u"album/artwork"_s), root.filePath(u"album"_s)}) {
+    const std::wstring native_directory = QDir::toNativeSeparators(directory).toStdWString();
+    const DWORD attributes = ::GetFileAttributesW(native_directory.c_str());
+    ASSERT_NE(INVALID_FILE_ATTRIBUTES, attributes);
+    ASSERT_TRUE(::SetFileAttributesW(native_directory.c_str(), attributes | FILE_ATTRIBUTE_READONLY));
+  }
+
+  QString error;
+  EXPECT_TRUE(Utilities::RemoveRecursive(root.filePath(u"album"_s), error)) << error.toStdString();
+  EXPECT_FALSE(QFileInfo::exists(root.filePath(u"album"_s)));
+
+}
+
 // Regression test: shortcuts were removed as links, which doesn't make them writable, so a read-only shortcut stopped removing the directory.
 TEST(UtilitiesTest, RemoveRecursiveRemovesReadOnlyShortcuts) {
 

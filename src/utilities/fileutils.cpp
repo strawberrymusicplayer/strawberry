@@ -358,6 +358,30 @@ bool EntryIsMissing(const QString &filename) {
 
 }
 
+#ifdef Q_OS_WIN32
+// Read-only files and directories can't be removed on Windows, Explorer makes directories with a custom icon read-only.
+// Clears the read-only attribute of the entry itself and removes it again, QFile has the permissions of the target of a shortcut.
+// When it still can't be removed, like when another program has it open, it's made read-only again, so it's not changed, the remove function keeps the reason first.
+// Returns false without removing it again when it's not read-only, or when it can't be made writable.
+template<typename RemoveFunction>
+bool RemoveWithoutReadOnlyAttribute(const QString &path, RemoveFunction remove_function) {
+
+  const QString long_native_path = LongNativePath(path);
+  const wchar_t *native_path = reinterpret_cast<const wchar_t*>(long_native_path.utf16());
+  const DWORD attributes = ::GetFileAttributesW(native_path);
+  if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_READONLY) == 0) return false;
+
+  const DWORD writable_attributes = attributes & ~static_cast<DWORD>(FILE_ATTRIBUTE_READONLY);
+  if (!::SetFileAttributesW(native_path, writable_attributes == 0 ? FILE_ATTRIBUTE_NORMAL : writable_attributes)) return false;
+  if (remove_function()) return true;
+
+  ::SetFileAttributesW(native_path, attributes);
+
+  return false;
+
+}
+#endif
+
 // Returns true when the entry is locked, like in Finder on macOS, or with chattr on Linux, then it can't be removed, whatever its permissions, also not by its owner.
 // Entries in a locked directory can't be removed either, and entries which can only be appended to can't be removed too.
 // Locked entries are not unlocked, since they were locked to protect them from being removed, Finder asks before it removes them.
@@ -401,20 +425,8 @@ bool RemoveFileAlsoReadOnly(const QString &filename, QString &error) {
 
 #ifdef Q_OS_WIN32
   // Only on Windows a read-only file can't be removed, on Unix removing a file doesn't depend on its permissions, only on whether it's locked, and setting them would change the file a link links to.
-  // The read-only attribute of the entry itself is used, QFile has the permissions of the target of a shortcut.
-  const QString long_native_filename = LongNativePath(filename);
-  const wchar_t *native_filename = reinterpret_cast<const wchar_t*>(long_native_filename.utf16());
-  const DWORD attributes = ::GetFileAttributesW(native_filename);
-  if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY) != 0) {
-    const DWORD writable_attributes = attributes & ~static_cast<DWORD>(FILE_ATTRIBUTE_READONLY);
-    if (::SetFileAttributesW(native_filename, writable_attributes == 0 ? FILE_ATTRIBUTE_NORMAL : writable_attributes)) {
-      if (file.remove() || EntryIsMissing(filename)) return true;
-      // When it still can't be removed, like when another program has it open, it's made read-only again, so it's not changed.
-      error = file.errorString();
-      ::SetFileAttributesW(native_filename, attributes);
-      return false;
-    }
-  }
+  // The file keeps the reason it couldn't be removed again, setting the attributes doesn't change it.
+  if (RemoveWithoutReadOnlyAttribute(filename, [&file, &filename]() { return file.remove() || EntryIsMissing(filename); })) return true;
 #endif
 
   error = file.errorString();
@@ -562,7 +574,18 @@ bool RemoveRecursive(const QString &path, QString &error) {
 
   if (!QDir().rmdir(path)) {
     // The reason is read right after removing the directory failed, before anything else can change it.
-    set_error(path, qt_error_string(-1));
+    QString reason = qt_error_string(-1);
+#ifdef Q_OS_WIN32
+    // A read-only directory can't be removed on Windows either, like a directory with a custom icon.
+    if (RemoveWithoutReadOnlyAttribute(path, [&path, &reason]() {
+          if (QDir().rmdir(path)) return true;
+          reason = qt_error_string(-1);
+          return false;
+        })) {
+      return true;
+    }
+#endif
+    set_error(path, reason);
     return false;
   }
 

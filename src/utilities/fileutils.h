@@ -37,6 +37,7 @@ namespace Utilities {
 QByteArray ReadDataFromFile(const QString &filename);
 bool Copy(QIODevice *source, QIODevice *destination);
 bool CopyRecursive(const QString &source, const QString &destination);
+// Removes the directory with everything in it, also read-only files and directories, links are removed, not followed.
 bool RemoveRecursive(const QString &path, QString &error);
 // Removes the file, also when it's read-only, which can't be removed on Windows without making it writable, returns true when the file is gone.
 // A link or shortcut is removed, not the file it links to.
