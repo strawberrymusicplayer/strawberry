@@ -1247,6 +1247,41 @@ TEST(UtilitiesTest, RemoveRecursiveReportsTheEntryWhichCouldNotBeRemoved) {
   EXPECT_TRUE(QFile::exists(filename));
 
 }
+
+// Regression test: when the file couldn't be removed and it couldn't be checked whether it still exists, like when its directory can't be searched, it was reported as removed.
+TEST(UtilitiesTest, RemoveFileAlsoReadOnlyFailsWhenTheFileCantBeChecked) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString locked_directory = temp_dir.filePath(u"locked"_s);
+  ASSERT_TRUE(QDir().mkpath(locked_directory));
+  const QString filename = locked_directory + u"/1.flac"_s;
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+
+  {
+    // Without search permission, the file can't be removed, and lstat() fails with another error than that it doesn't exist.
+    const QFileDevice::Permissions permissions = QFile::permissions(locked_directory);
+    ASSERT_TRUE(QFile::setPermissions(locked_directory, QFileDevice::ReadOwner));
+    const auto restore_permissions = qScopeGuard([&locked_directory, permissions]() { QFile::setPermissions(locked_directory, permissions); });
+    if (QFileInfo(locked_directory).isWritable()) {
+      GTEST_SKIP() << "The directory is still writable, for example when running as root.";
+    }
+
+    QString error;
+    EXPECT_FALSE(Utilities::RemoveFileAlsoReadOnly(filename, error));
+    EXPECT_FALSE(error.isEmpty());
+  }
+  EXPECT_TRUE(QFile::exists(filename));
+
+  // Files which don't exist, also in a directory which doesn't exist, or below a file, are gone.
+  EXPECT_TRUE(Utilities::RemoveFileAlsoReadOnly(temp_dir.filePath(u"missing.flac"_s)));
+  EXPECT_TRUE(Utilities::RemoveFileAlsoReadOnly(temp_dir.filePath(u"missing/1.flac"_s)));
+  EXPECT_TRUE(Utilities::RemoveFileAlsoReadOnly(filename + u"/1.flac"_s));
+
+}
 #endif
 
 #ifdef Q_OS_WIN32

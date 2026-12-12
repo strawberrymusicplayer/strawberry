@@ -329,25 +329,39 @@ QString LongPathName(const QString &filename) {
 }
 #endif
 
+// Returns true only when the entry doesn't exist, not when it can't be checked, like when the directory can't be searched, or on an I/O error.
+// The entry itself is checked, a link to a file which doesn't exist is still there.
+bool EntryIsMissing(const QString &filename) {
+
+#ifdef Q_OS_UNIX
+  struct stat entry_stat {};
+  if (::lstat(QFile::encodeName(filename).constData(), &entry_stat) == 0) return false;
+  return errno == ENOENT || errno == ENOTDIR;
+#elif defined(Q_OS_WIN32)
+  const QString long_native_filename = LongNativePath(filename);
+  if (::GetFileAttributesW(reinterpret_cast<const wchar_t*>(long_native_filename.utf16())) != INVALID_FILE_ATTRIBUTES) return false;
+  const DWORD error = ::GetLastError();
+  return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+#else
+  const QFileInfo fileinfo(filename);
+  return !fileinfo.exists() && !fileinfo.isSymLink();
+#endif
+
+}
+
 }  // namespace
 
 bool RemoveFileAlsoReadOnly(const QString &filename, QString &error) {
 
-  // A link to a file which doesn't exist is still there, although it doesn't exist as a file.
-  const auto entry_exists = [&filename]() {
-    const QFileInfo fileinfo(filename);
-    return fileinfo.exists() || fileinfo.isSymLink();
-  };
-
   // The file is removed with a QFile, so the reason it couldn't be removed is kept, checking whether it exists after that can change errno.
   QFile file(filename);
-  if (file.remove() || !entry_exists()) return true;
+  if (file.remove() || EntryIsMissing(filename)) return true;
 
 #ifdef Q_OS_WIN
   // Only on Windows a read-only file can't be removed, on Unix removing a file doesn't depend on its permissions, and setting them would change the file a link links to.
   const QFileDevice::Permissions permissions = file.permissions();
   if (!permissions.testFlag(QFileDevice::WriteOwner) && file.setPermissions(permissions | QFileDevice::WriteOwner)) {
-    if (file.remove() || !entry_exists()) return true;
+    if (file.remove() || EntryIsMissing(filename)) return true;
     // When it still can't be removed, like when another program has it open, it's made read-only again, so it's not changed.
     // Setting the permissions clears the error of the file, so the error is kept first.
     error = file.errorString();
