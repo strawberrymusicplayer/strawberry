@@ -40,8 +40,15 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace Utilities {
 
-#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
 namespace {
+
+void OpenDirectoryWithDesktopServices(const QString &path) {
+
+  QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+
+}
+
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
 
 constexpr int kXdgMimeTimeoutMs = 5000;
 
@@ -84,12 +91,6 @@ FileManagerCommand DefaultFileManagerCommand() {
 
 }
 
-void OpenDirectoryWithDesktopServices(const QString &path) {
-
-  QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-
-}
-
 void OpenInFileManager(const FileManagerCommand &file_manager, const QString &path, const QUrl &url) {
 
   if (!url.isLocalFile()) return;
@@ -123,22 +124,35 @@ void OpenInFileManager(const FileManagerCommand &file_manager, const QString &pa
 
 }
 
-}  // namespace
-#endif
+#endif  // defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
 
 #ifdef Q_OS_MACOS
-// Better than openUrl(dirname(path)) - also highlights file at path
-void RevealFileInFinder(const QString &path) {
-  QProcess::execute(u"/usr/bin/open"_s, QStringList() << u"-R"_s << path);
+// Better than opening the directory, also selects the file.
+// The program is started detached, so the GUI is not blocked while it runs, and the directory is opened instead if it can't be started.
+void RevealFileInFinder(const QString &path, const QString &filename) {
+
+  if (!QProcess::startDetached(u"/usr/bin/open"_s, QStringList() << u"-R"_s << filename)) {
+    qLog(Error) << "Could not reveal" << filename << "in Finder";
+    OpenDirectoryWithDesktopServices(path);
+  }
+
 }
 #endif  // Q_OS_MACOS
 
 #ifdef Q_OS_WIN32
-void ShowFileInExplorer(const QString &path);
-void ShowFileInExplorer(const QString &path) {
-  QProcess::execute(u"explorer.exe"_s, QStringList() << u"/select,"_s << QDir::toNativeSeparators(path));
+// The program is started detached, so the GUI is not blocked while it runs, and the directory is opened instead if it can't be started.
+// Only whether it can be started is checked, explorer.exe exits with 1 also when the file is shown.
+void ShowFileInExplorer(const QString &path, const QString &filename) {
+
+  if (!QProcess::startDetached(u"explorer.exe"_s, QStringList() << u"/select,"_s << QDir::toNativeSeparators(filename))) {
+    qLog(Error) << "Could not show" << filename << "in Explorer";
+    OpenDirectoryWithDesktopServices(path);
+  }
+
 }
-#endif
+#endif  // Q_OS_WIN32
+
+}  // namespace
 
 void OpenInFileBrowser(const QList<QUrl> &urls) {
 
@@ -188,9 +202,9 @@ void OpenInFileBrowser(const QList<QUrl> &urls) {
     OpenInFileManager(file_manager, i.key(), i.value());
 #elif defined(Q_OS_MACOS)
     // Revealing multiple files in the finder only opens one window, so it also makes sense to reveal at most one per directory
-    RevealFileInFinder(i.value().toLocalFile());
+    RevealFileInFinder(i.key(), i.value().toLocalFile());
 #elif defined(Q_OS_WIN32)
-    ShowFileInExplorer(i.value().toLocalFile());
+    ShowFileInExplorer(i.key(), i.value().toLocalFile());
 #endif
   }
 
