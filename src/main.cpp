@@ -41,7 +41,10 @@
 #include <QLibraryInfo>
 #include <QByteArray>
 #include <QByteArrayList>
+#include <QEvent>
 #include <QEventLoop>
+#include <QTimer>
+#include <QDeadlineTimer>
 #include <QMetaObject>
 #include <QNetworkProxy>
 #include <QDir>
@@ -132,6 +135,59 @@ using std::make_shared;
 namespace {
 // The longest time the start is held up reading messages from other instances, in milliseconds.
 constexpr int kReadMessagesTimeout = 1000;
+// How long the messages are waited for after the last socket activity, in milliseconds.
+constexpr int kReadMessagesQuietTime = 100;
+
+// Restarts the timer on socket activity, which is another instance connecting or sending its message.
+class SocketActivityFilter : public QObject {
+ public:
+  explicit SocketActivityFilter(QTimer *timer) : timer_(timer) {}
+
+  bool eventFilter(QObject *object, QEvent *event) override {
+
+    Q_UNUSED(object)
+
+    if (event->type() == QEvent::SockAct) {
+      timer_->start();
+    }
+
+    return false;
+
+  }
+
+ private:
+  QTimer *timer_;
+};
+
+void ReadMessagesFromOtherInstances() {
+
+  const QDeadlineTimer deadline(kReadMessagesTimeout);
+
+  QEventLoop loop;
+  QTimer quiet_timer;
+  quiet_timer.setSingleShot(true);
+  quiet_timer.setInterval(kReadMessagesQuietTime);
+  QObject::connect(&quiet_timer, &QTimer::timeout, &loop, &QEventLoop::quit);
+
+  SocketActivityFilter socket_activity_filter(&quiet_timer);
+  QCoreApplication::instance()->installEventFilter(&socket_activity_filter);
+
+  QCoreApplication::processEvents(QEventLoop::AllEvents, kReadMessagesTimeout);
+
+  // Another instance can have connected without its message having arrived yet, so after socket activity, the events are processed until there's no socket activity for a while.
+  // Without socket activity, no other instance is sending a message, and the start isn't held up.
+  if (quiet_timer.isActive() && !deadline.hasExpired()) {
+    QTimer deadline_timer;
+    deadline_timer.setSingleShot(true);
+    QObject::connect(&deadline_timer, &QTimer::timeout, &loop, &QEventLoop::quit);
+    deadline_timer.start(static_cast<int>(deadline.remainingTime()));
+    loop.exec();
+  }
+
+  QCoreApplication::instance()->removeEventFilter(&socket_activity_filter);
+
+}
+
 }  // namespace
 
 int main(int argc, char *argv[]) {
@@ -199,7 +255,7 @@ int main(int argc, char *argv[]) {
 
     // KDSingleApplication doesn't wait for the messages to be read, so another instance started now has already exited after sending its message.
     // The messages are read before this instance stops listening, and passed on to the main window when it's created.
-    QCoreApplication::processEvents(QEventLoop::AllEvents, kReadMessagesTimeout);
+    ReadMessagesFromOtherInstances();
   }
 
   // Output the version, so when people attach log output to bug reports they don't have to tell us which version they're using.
