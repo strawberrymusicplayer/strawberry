@@ -290,6 +290,8 @@ int main(int argc, char *argv[]) {
     }
   }
 
+  const bool language_requested = !languages.isEmpty();
+
   // Use system UI languages
   if (languages.isEmpty()) {
 #  if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
@@ -310,31 +312,23 @@ int main(int argc, char *argv[]) {
 
   ScopedPtr<Translations> translations = make_unique<Translations>();
 
-#  if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-  QStringList qt_translation_paths = QLibraryInfo::paths(QLibraryInfo::TranslationsPath);
-#  else
-  QStringList qt_translation_paths = QStringList() << QLibraryInfo::path(QLibraryInfo::TranslationsPath);
-#  endif
-  qt_translation_paths.removeDuplicates();
-  for (const QString &language : as_const(languages)) {
-    bool translation_loaded = false;
-    for (const QString &translation_path : as_const(qt_translation_paths)) {
-      if (translations->LoadTranslation(u"qt"_s, translation_path, language)) {
-        translation_loaded = true;
-        break;
-      }
-    }
-    if (translation_loaded) {
-      break;
-    }
-  }
-
   QStringList translation_paths = QStringList() << u":/i18n"_s
                                                 << QStringLiteral(TRANSLATIONS_DIR)
                                                 << QCoreApplication::applicationDirPath()
                                                 << QDir::currentPath();
   translation_paths.removeDuplicates();
-  for (const QString &language : as_const(languages)) {
+
+  // One language is used for both Strawberry and Qt, so Qt is only translated when Strawberry is, and the whole application is in the same language.
+  const QString language = Translations::FindLanguage(languages, Translations::AvailableLanguages(translation_paths));
+  if (language.isEmpty()) {
+    if (language_requested) {
+      qLog(Warning) << "No translation for language" << languages.first();
+    }
+    else {
+      qLog(Debug) << "No translation for the system languages" << languages;
+    }
+  }
+  else {
     bool language_loaded = false;
     for (const QString &translation_path : as_const(translation_paths)) {
       if (translations->LoadTranslation(u"strawberry"_s, translation_path, language)) {
@@ -343,17 +337,25 @@ int main(int argc, char *argv[]) {
       }
     }
     if (language_loaded) {
-      break;
-    }
-  }
-
+#  if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+      QStringList qt_translation_paths = QLibraryInfo::paths(QLibraryInfo::TranslationsPath);
+#  else
+      QStringList qt_translation_paths = QStringList() << QLibraryInfo::path(QLibraryInfo::TranslationsPath);
+#  endif
+      qt_translation_paths.removeDuplicates();
+      for (const QString &translation_path : as_const(qt_translation_paths)) {
+        if (translations->LoadTranslation(u"qt"_s, translation_path, language)) {
+          break;
+        }
+      }
 #  ifdef HAVE_QTSPARKLE
-  for (const QString &language : as_const(languages)) {
-    if (qtsparkle::LoadTranslations(language)) {
-      break;
+      qtsparkle::LoadTranslations(language);
+#  endif
+    }
+    else {
+      qLog(Error) << "Could not load the translation for language" << language;
     }
   }
-#  endif  // HAVE_QTSPARKLE
 
 #endif  // HAVE_TRANSLATIONS
 
