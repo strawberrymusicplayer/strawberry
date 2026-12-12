@@ -46,6 +46,7 @@ using namespace Qt::Literals::StringLiterals;
 namespace {
 
 // Replies to /fast at once, and to /slow when Release() is called, keeping the connections alive.
+// The replies to /cacheable can be saved in the cache, and have the number of the request.
 class FakeHttpServer : public QObject {
  public:
   explicit FakeHttpServer(QObject *parent = nullptr) : QObject(parent), server_(new QTcpServer(this)) {
@@ -63,6 +64,8 @@ class FakeHttpServer : public QObject {
     }
     return sockets;
   }
+
+  int cacheable_requests() const { return cacheable_requests_; }
 
   bool slow_request_received() const { return slow_socket_ != nullptr; }
 
@@ -89,6 +92,10 @@ class FakeHttpServer : public QObject {
     if (request_line.contains(" /slow ")) {
       slow_socket_ = socket;
     }
+    else if (request_line.contains(" /cacheable ")) {
+      const QByteArray body = QByteArray::number(++cacheable_requests_);
+      socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: max-age=3600\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: keep-alive\r\n\r\n" + body);
+    }
     else {
       Reply(socket);
     }
@@ -102,6 +109,7 @@ class FakeHttpServer : public QObject {
   QList<QPointer<QTcpSocket>> connections_;
   QHash<QTcpSocket*, QByteArray> buffers_;
   QPointer<QTcpSocket> slow_socket_;
+  int cacheable_requests_ = 0;
 };
 
 class NetworkAccessManagerTest : public ::testing::Test {
@@ -119,6 +127,17 @@ class NetworkAccessManagerTest : public ::testing::Test {
 
   void Online() {
     ASSERT_TRUE(QMetaObject::invokeMethod(&network_, "ReachabilityChanged", Qt::DirectConnection, Q_ARG(QNetworkInformation::Reachability, QNetworkInformation::Reachability::Online)));
+  }
+
+  // Gets /cacheable with the default cache settings, and returns the data.
+  QByteArray GetCacheable(const QByteArray &header = QByteArray(), const QByteArray &value = QByteArray()) {
+    QNetworkRequest network_request(server_.Url(u"/cacheable"_s));
+    if (!header.isEmpty()) network_request.setRawHeader(header, value);
+    QNetworkReply *reply = network_.get(network_request);
+    if (!WaitForFinished(reply)) return QByteArray();
+    const QByteArray data = reply->readAll();
+    delete reply;
+    return data;
   }
 
   static bool WaitForFinished(QNetworkReply *reply) {
@@ -296,6 +315,32 @@ TEST(NetworkAccessManagerDeleteTest, DeleteWithFinishedReply) {
   QSignalSpy spy(reply, &QNetworkReply::finished);
   ASSERT_TRUE(spy.wait(5000));
   EXPECT_EQ(QNetworkReply::NoError, reply->error());
+
+}
+
+TEST_F(NetworkAccessManagerTest, ReplyWithoutCredentialsIsCached) {
+
+  EXPECT_EQ("1", GetCacheable());
+  EXPECT_EQ("1", GetCacheable());
+  EXPECT_EQ(1, server_.cacheable_requests());
+
+}
+
+// Regression test: the cache only uses the URL, so a reply could be loaded from the cache for another account, or after logging out.
+TEST_F(NetworkAccessManagerTest, ReplyWithCredentialsIsNotCached) {
+
+  const QList<QByteArray> headers = QList<QByteArray>() << "Authorization" << "X-Emby-Authorization" << "X-Emby-Token" << "X-Plex-Token" << "X-User-Auth-Token";
+  int requests = 0;
+  for (const QByteArray &header : headers) {
+    EXPECT_EQ(QByteArray::number(++requests), GetCacheable(header, "first account")) << header.toStdString();
+    EXPECT_EQ(QByteArray::number(++requests), GetCacheable(header, "second account")) << header.toStdString();
+  }
+
+  // The replies were not saved either, so they are not used without the credentials.
+  EXPECT_EQ(QByteArray::number(++requests), GetCacheable());
+  // A cached reply from a request without credentials is not used for one with credentials.
+  EXPECT_EQ(QByteArray::number(++requests), GetCacheable("Authorization", "first account"));
+  EXPECT_EQ(requests, server_.cacheable_requests());
 
 }
 
