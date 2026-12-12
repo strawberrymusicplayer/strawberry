@@ -323,18 +323,9 @@ int main(int argc, char *argv[]) {
 
   const bool language_requested = !languages.isEmpty();
 
-  // Use system UI languages
+  // Use system UI languages, Translations::FindLanguage() accepts both - and _ as the separator.
   if (languages.isEmpty()) {
-#  if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
-    languages = QLocale::system().uiLanguages(QLocale::TagSeparator::Underscore);
-#  else
-    const QStringList system_languages = QLocale::system().uiLanguages();
-    for (const QString &language : system_languages) {
-      QString language_underscore = language;
-      language_underscore = language_underscore.replace(u'-', u'_');
-      languages << language_underscore;
-    }
-#  endif
+    languages = QLocale::system().uiLanguages();
   }
 
   if (languages.isEmpty()) {
