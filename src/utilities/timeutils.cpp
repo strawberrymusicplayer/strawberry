@@ -87,8 +87,9 @@ QString Ago(const qint64 seconds_since_epoch, const QLocale &locale) {
 
   if (days_ago == 0) return QObject::tr("Today") + u' ' + time;
   if (days_ago == 1) return QObject::tr("Yesterday") + u' ' + time;
-  if (days_ago <= 7) return QObject::tr("%1 days ago").arg(days_ago);
+  if (days_ago > 1 && days_ago <= 7) return QObject::tr("%1 days ago").arg(days_ago);
 
+  // A time on a later day, for example from a clock which was wrong, has the date like the times more than a week ago.
   return then.date().toString(locale.dateFormat(QLocale::ShortFormat));
 
 }

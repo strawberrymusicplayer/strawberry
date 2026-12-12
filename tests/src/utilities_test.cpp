@@ -102,6 +102,14 @@ TEST(UtilitiesTest, Ago) {
 
 }
 
+// Regression test: a time on a later day gave negative days, like "-3 days ago".
+TEST(UtilitiesTest, AgoInTheFutureGivesTheDate) {
+
+  const QDateTime then = QDateTime::currentDateTime().addDays(3);
+  ASSERT_EQ(Utilities::Ago(then.toSecsSinceEpoch(), QLocale()), then.date().toString(QLocale().dateFormat(QLocale::ShortFormat)));
+
+}
+
 TEST(UtilitiesTest, PrettyFutureDate) {}
 
 TEST(UtilitiesTest, PrettySize) {
