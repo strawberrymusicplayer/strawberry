@@ -93,7 +93,7 @@ class MergedProxyModel : public QAbstractProxyModel {
   void RowsInserted(const QModelIndex &source_parent, const int start, const int end);
   void RowsAboutToBeRemoved(const QModelIndex &source_parent, const int start, const int end);
   void RowsRemoved(const QModelIndex &source_parent, const int start, const int end);
-  void DataChanged(const QModelIndex &top_left, const QModelIndex &bottom_right);
+  void DataChanged(const QModelIndex &top_left, const QModelIndex &bottom_right, const QList<int> &roles);
 
   void LayoutAboutToBeChanged();
   void LayoutChanged();

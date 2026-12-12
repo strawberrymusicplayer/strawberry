@@ -24,6 +24,7 @@
 #include "test_utils.h"
 #include "core/mergedproxymodel.h"
 
+#include <QList>
 #include <QStandardItemModel>
 #include <QSignalSpy>
 #include <QStringListModel>
@@ -138,6 +139,33 @@ TEST_F(MergedProxyModelTest, SourceRemove) {
   EXPECT_FALSE(after_spy[0][0].toModelIndex().isValid());
   EXPECT_EQ(0, after_spy[0][1].toInt());
   EXPECT_EQ(0, after_spy[0][2].toInt());
+
+}
+
+// Regression test: the changed roles were left out, so the views updated everything for the item.
+TEST_F(MergedProxyModelTest, DataChangedKeepsRoles) {
+
+  source_.appendRow(new QStandardItem(u"one"_s));
+  QStandardItemModel submodel;
+  submodel.appendRow(new QStandardItem(u"two"_s));
+  merged_.AddSubModel(source_.index(0, 0, QModelIndex()), &submodel);
+  const QModelIndex one_i = merged_.index(0, 0, QModelIndex());
+  const QModelIndex two_i = merged_.index(0, 0, one_i);
+
+  QSignalSpy spy(&merged_, &MergedProxyModel::dataChanged);
+  const QList<int> roles = QList<int>() << Qt::ToolTipRole;
+
+  Q_EMIT source_.dataChanged(source_.index(0, 0), source_.index(0, 0), roles);
+  ASSERT_EQ(1, spy.count());
+  EXPECT_EQ(one_i, spy[0][0].toModelIndex());
+  EXPECT_EQ(one_i, spy[0][1].toModelIndex());
+  EXPECT_EQ(roles, spy[0][2].value<QList<int>>());
+
+  Q_EMIT submodel.dataChanged(submodel.index(0, 0), submodel.index(0, 0), roles);
+  ASSERT_EQ(2, spy.count());
+  EXPECT_EQ(two_i, spy[1][0].toModelIndex());
+  EXPECT_EQ(two_i, spy[1][1].toModelIndex());
+  EXPECT_EQ(roles, spy[1][2].value<QList<int>>());
 
 }
 

@@ -595,8 +595,8 @@ QAbstractItemModel *MergedProxyModel::GetModel(const QModelIndex &source_index) 
 
 }
 
-void MergedProxyModel::DataChanged(const QModelIndex &top_left, const QModelIndex &bottom_right) {
-  Q_EMIT dataChanged(mapFromSource(top_left), mapFromSource(bottom_right));
+void MergedProxyModel::DataChanged(const QModelIndex &top_left, const QModelIndex &bottom_right, const QList<int> &roles) {
+  Q_EMIT dataChanged(mapFromSource(top_left), mapFromSource(bottom_right), roles);
 }
 
 void MergedProxyModel::LayoutAboutToBeChanged() {
