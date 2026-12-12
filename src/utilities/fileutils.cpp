@@ -431,23 +431,9 @@ bool CopyFileContents(const QString &source, const QString &destination) {
 
 bool CopyFileContents(QFile *source_file, QFile *destination_file) {
 
-  const QString source = source_file->fileName();
+  if (!CopyFileData(source_file, destination_file)) return false;
+
   const QString destination = destination_file->fileName();
-
-  constexpr qint64 kChunkSize = 64 * 1024;
-  for (;;) {
-    const QByteArray chunk = source_file->read(kChunkSize);
-    if (chunk.isEmpty()) break;
-    if (destination_file->write(chunk) != chunk.size()) {
-      qLog(Error) << "Failed to write to" << destination << ":" << destination_file->errorString();
-      return false;
-    }
-  }
-
-  if (source_file->error() != QFileDevice::NoError) {
-    qLog(Error) << "Failed to read from" << source << ":" << source_file->errorString();
-    return false;
-  }
 
   // Flush and surface any error from closing (e.g. the remote write failing on commit).
   if (!destination_file->flush()) {
@@ -474,6 +460,28 @@ bool CopyFileContents(QFile *source_file, QFile *destination_file) {
     return false;
   }
 #endif
+
+  return true;
+
+}
+
+bool CopyFileData(QFile *source_file, QFileDevice *destination_file) {
+
+  constexpr qint64 kChunkSize = 64 * 1024;
+  for (;;) {
+    const QByteArray chunk = source_file->read(kChunkSize);
+    if (chunk.isEmpty()) break;
+    if (destination_file->write(chunk) != chunk.size()) {
+      qLog(Error) << "Failed to write to" << destination_file->fileName() << ":" << destination_file->errorString();
+      return false;
+    }
+  }
+
+  // read() returns an empty chunk on errors too, so the source is checked, otherwise a partial copy would be taken as the whole file.
+  if (source_file->error() != QFileDevice::NoError) {
+    qLog(Error) << "Failed to read from" << source_file->fileName() << ":" << source_file->errorString();
+    return false;
+  }
 
   return true;
 

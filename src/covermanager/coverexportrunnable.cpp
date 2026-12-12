@@ -33,6 +33,7 @@
 
 #include "core/logging.h"
 #include "core/song.h"
+#include "utilities/fileutils.h"
 #include "tagger/taggerclient.h"
 #include "albumcoverloaderoptions.h"
 #include "albumcoverexport.h"
@@ -269,20 +270,7 @@ bool CoverExportRunnable::CopyCoverFile(const QString &source_filename, const QS
 
   // Copy in chunks, so the whole cover is not kept in memory while the decoded image is too.
   // Returning before commit() discards the new file, so the existing file is only replaced when the whole cover is copied.
-  constexpr qint64 kChunkSize = 64 * 1024;
-  while (true) {
-    const QByteArray chunk = source_file.read(kChunkSize);
-    if (chunk.isEmpty()) break;
-    // A short write is a failure too.
-    if (destination_file.write(chunk) != chunk.size()) {
-      qLog(Error) << "Failed to write to" << destination_filename << ":" << destination_file.errorString();
-      return false;
-    }
-  }
-
-  // read() returns an empty chunk on errors too, so check the source, since replacing the existing file with a partial cover would lose it.
-  if (source_file.error() != QFileDevice::NoError) {
-    qLog(Error) << "Failed to read from" << source_filename << ":" << source_file.errorString();
+  if (!Utilities::CopyFileData(&source_file, &destination_file)) {
     return false;
   }
 

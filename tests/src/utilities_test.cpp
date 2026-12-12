@@ -36,6 +36,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QDir>
+#include <QSaveFile>
 #include <QSqlRecord>
 #include <QSqlField>
 #include <QtDebug>
@@ -708,6 +709,48 @@ TEST(UtilitiesTest, CoverFilePathFromPatternTransliteratesNames) {
   EXPECT_EQ(hash_filename, cover_filename(u"🎵"_s, u"🎶"_s));
   options.cover_pattern = u"%album"_s;
   EXPECT_EQ(QString::fromLatin1(CoverUtils::Sha1CoverHash(u"Artist"_s, u"🎶"_s).toHex()) + u".jpg"_s, cover_filename(u"Artist"_s, u"🎶"_s));
+
+}
+
+TEST(UtilitiesTest, CopyFileData) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  // More than one chunk, and not a whole number of chunks.
+  QByteArray data;
+  for (int i = 0; i < 200 * 1024; ++i) data.append(static_cast<char>(i % 251));
+  const QString source_filename = temp_dir.filePath(u"source"_s);
+  {
+    QFile source_file(source_filename);
+    ASSERT_TRUE(source_file.open(QIODevice::WriteOnly));
+    ASSERT_EQ(data.size(), source_file.write(data));
+  }
+
+  // The rest of the source is copied, from where it is read, to any file device.
+  {
+    QFile source_file(source_filename);
+    ASSERT_TRUE(source_file.open(QIODevice::ReadOnly));
+    ASSERT_TRUE(source_file.seek(10));
+    QSaveFile destination_file(temp_dir.filePath(u"destination"_s));
+    ASSERT_TRUE(destination_file.open(QIODevice::WriteOnly));
+    EXPECT_TRUE(Utilities::CopyFileData(&source_file, &destination_file));
+    ASSERT_TRUE(destination_file.commit());
+  }
+  {
+    QFile destination_file(temp_dir.filePath(u"destination"_s));
+    ASSERT_TRUE(destination_file.open(QIODevice::ReadOnly));
+    EXPECT_EQ(data.mid(10), destination_file.readAll());
+  }
+
+  // Writing to a file which is not open for writing fails.
+  {
+    QFile source_file(source_filename);
+    ASSERT_TRUE(source_file.open(QIODevice::ReadOnly));
+    QFile destination_file(temp_dir.filePath(u"destination"_s));
+    ASSERT_TRUE(destination_file.open(QIODevice::ReadOnly));
+    EXPECT_FALSE(Utilities::CopyFileData(&source_file, &destination_file));
+  }
 
 }
 
