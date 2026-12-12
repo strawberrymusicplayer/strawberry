@@ -999,6 +999,39 @@ TEST_F(PlaylistTest, UndoRemoveOldCurrent) {
 
 }
 
+TEST_F(PlaylistTest, ShuffleKeepsAllItemsWithTheCurrentItemFirst) {
+
+  PlaylistItemPtrList items;
+  QStringList titles;
+  for (int i = 0; i < 20; ++i) {
+    titles << u"Item "_s + QString::number(i);
+    items << MakeMockItemP(titles.last());
+  }
+  playlist_.InsertItems(items);
+  playlist_.set_current_row(5);
+
+  // The chance of 19 items keeping their order 5 times is 1 in (19!)^5.
+  bool order_changed = false;
+  for (int shuffle = 0; shuffle < 5; ++shuffle) {
+    playlist_.Shuffle();
+    ASSERT_EQ(0, playlist_.current_row());
+    EXPECT_EQ(u"Item 5"_s, playlist_.current_item()->EffectiveMetadata().title());
+    QStringList shuffled_titles;
+    for (int row = 0; row < playlist_.rowCount(); ++row) {
+      shuffled_titles << playlist_.item_at(row)->EffectiveMetadata().title();
+    }
+    QStringList unshuffled_order = titles;
+    unshuffled_order.swapItemsAt(0, 5);
+    if (shuffled_titles != unshuffled_order) order_changed = true;
+    shuffled_titles.sort();
+    QStringList sorted_titles = titles;
+    sorted_titles.sort();
+    EXPECT_EQ(sorted_titles, shuffled_titles);
+  }
+  EXPECT_TRUE(order_changed);
+
+}
+
 TEST_F(PlaylistTest, ShuffleThenNext) {
 
   // Add 100 items

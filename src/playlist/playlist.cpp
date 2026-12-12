@@ -2615,12 +2615,8 @@ void Playlist::Shuffle() {
     }
   }
 
-  const int count = static_cast<int>(items_.count());
-  for (int i = begin; i < count; ++i) {
-    const int new_pos = i + (rand() % (count - i));
-
-    std::swap(new_items[i], new_items[new_pos]);
-  }
+  static std::mt19937 rng{std::random_device{}()};
+  std::shuffle(new_items.begin() + begin, new_items.end(), rng);
 
   undo_stack_->push(new PlaylistUndoCommandShuffleItems(this, new_items));
 

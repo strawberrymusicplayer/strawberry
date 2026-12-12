@@ -24,9 +24,6 @@
 
 #include <QtGlobal>
 
-#include <cstdlib>
-#include <ctime>
-
 #ifdef Q_OS_WIN32
 #  include <windows.h>
 #endif  // Q_OS_WIN32
@@ -203,10 +200,6 @@ int main(int argc, char *argv[]) {
   // Output the version, so when people attach log output to bug reports they don't have to tell us which version they're using.
   qLog(Info) << "Strawberry" << STRAWBERRY_VERSION_DISPLAY << "Qt" << QLibraryInfo::version().toString();
   qLog(Info) << QStringLiteral("%1 %2 - (%3 %4) [%5]").arg(QSysInfo::prettyProductName(), QSysInfo::productVersion(), QSysInfo::kernelType(), QSysInfo::kernelVersion(), QSysInfo::currentCpuArchitecture());
-
-  // Seed the random number generators.
-  time_t t = time(nullptr);
-  srand(static_cast<uint>(t));
 
 #ifdef Q_OS_MACOS
   Utilities::IncreaseFDLimit();
