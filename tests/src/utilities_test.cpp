@@ -51,6 +51,11 @@
 #  include <sys/syscall.h>
 #endif
 
+#ifdef Q_OS_WIN32
+#  include <string>
+#  include <windows.h>
+#endif
+
 #include "test_utils.h"
 #include "environmentvariablerestorer.h"
 #include "constants/timeconstants.h"
@@ -1314,6 +1319,43 @@ TEST(UtilitiesTest, RemoveFileAlsoReadOnlyKeepsReadOnlyFileWhichCouldNotBeRemove
   // When it's closed, the read-only file is removed.
   EXPECT_TRUE(Utilities::RemoveFileAlsoReadOnly(filename));
   EXPECT_FALSE(QFile::exists(filename));
+
+}
+
+// Regression test: shortcuts were removed as links, which doesn't make them writable, so a read-only shortcut stopped removing the directory.
+TEST(UtilitiesTest, RemoveRecursiveRemovesReadOnlyShortcuts) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QDir root(temp_dir.path());
+  ASSERT_TRUE(root.mkpath(u"album"_s));
+  ASSERT_TRUE(root.mkpath(u"other"_s));
+  const QString other_filename = root.filePath(u"other/1.flac"_s);
+  {
+    QFile file(other_filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+
+  // On Windows, QFile::link() creates shortcuts, QFileInfo has the type of their targets, so the shortcut to the directory is a directory.
+  const QString directory_shortcut = root.filePath(u"album/other.lnk"_s);
+  const QString file_shortcut = root.filePath(u"album/1.flac.lnk"_s);
+  ASSERT_TRUE(QFile::link(root.filePath(u"other"_s), directory_shortcut));
+  ASSERT_TRUE(QFile::link(other_filename, file_shortcut));
+  ASSERT_TRUE(QFileInfo(directory_shortcut).isShortcut());
+  ASSERT_TRUE(QFileInfo(directory_shortcut).isDir());
+  for (const QString &shortcut : {directory_shortcut, file_shortcut}) {
+    const std::wstring native_shortcut = QDir::toNativeSeparators(shortcut).toStdWString();
+    const DWORD attributes = ::GetFileAttributesW(native_shortcut.c_str());
+    ASSERT_NE(INVALID_FILE_ATTRIBUTES, attributes);
+    ASSERT_TRUE(::SetFileAttributesW(native_shortcut.c_str(), attributes | FILE_ATTRIBUTE_READONLY));
+  }
+
+  QString error;
+  EXPECT_TRUE(Utilities::RemoveRecursive(root.filePath(u"album"_s), error)) << error.toStdString();
+  EXPECT_FALSE(QFileInfo::exists(root.filePath(u"album"_s)));
+
+  // The shortcuts are not followed, the directory and the file they link to are kept.
+  EXPECT_TRUE(QFile::exists(other_filename));
 
 }
 #endif

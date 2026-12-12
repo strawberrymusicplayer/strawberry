@@ -162,8 +162,15 @@ QFileDevice::Permissions WithoutUserPermissions(const QFileDevice::Permissions p
 
 }
 
+// Symbolic links, and junctions on Windows, are removed as links.
 bool IsLink(const QFileInfo &fileinfo) {
-  return fileinfo.isSymLink() || fileinfo.isJunction();
+  return fileinfo.isSymbolicLink() || fileinfo.isJunction();
+}
+
+// Shortcuts on Windows and aliases on macOS are files, which are removed as files.
+// QFileInfo has the type, size and permissions of the target of a shortcut, so a shortcut to a directory is a directory, but it's not followed.
+bool IsShortcut(const QFileInfo &fileinfo) {
+  return fileinfo.isShortcut() || fileinfo.isAlias();
 }
 
 bool RemoveLink(const QString &path, QString &error) {
@@ -357,16 +364,21 @@ bool RemoveFileAlsoReadOnly(const QString &filename, QString &error) {
   QFile file(filename);
   if (file.remove() || EntryIsMissing(filename)) return true;
 
-#ifdef Q_OS_WIN
+#ifdef Q_OS_WIN32
   // Only on Windows a read-only file can't be removed, on Unix removing a file doesn't depend on its permissions, and setting them would change the file a link links to.
-  const QFileDevice::Permissions permissions = file.permissions();
-  if (!permissions.testFlag(QFileDevice::WriteOwner) && file.setPermissions(permissions | QFileDevice::WriteOwner)) {
-    if (file.remove() || EntryIsMissing(filename)) return true;
-    // When it still can't be removed, like when another program has it open, it's made read-only again, so it's not changed.
-    // Setting the permissions clears the error of the file, so the error is kept first.
-    error = file.errorString();
-    file.setPermissions(permissions);
-    return false;
+  // The read-only attribute of the entry itself is used, QFile has the permissions of the target of a shortcut.
+  const QString long_native_filename = LongNativePath(filename);
+  const wchar_t *native_filename = reinterpret_cast<const wchar_t*>(long_native_filename.utf16());
+  const DWORD attributes = ::GetFileAttributesW(native_filename);
+  if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY) != 0) {
+    const DWORD writable_attributes = attributes & ~static_cast<DWORD>(FILE_ATTRIBUTE_READONLY);
+    if (::SetFileAttributesW(native_filename, writable_attributes == 0 ? FILE_ATTRIBUTE_NORMAL : writable_attributes)) {
+      if (file.remove() || EntryIsMissing(filename)) return true;
+      // When it still can't be removed, like when another program has it open, it's made read-only again, so it's not changed.
+      error = file.errorString();
+      ::SetFileAttributesW(native_filename, attributes);
+      return false;
+    }
   }
 #endif
 
@@ -481,10 +493,11 @@ bool RemoveRecursive(const QString &path, QString &error) {
     error = QDir::toNativeSeparators(entry) + QLatin1String(": ") + reason;
   };
 
-  // Links are removed, not followed, otherwise the files in the directory they link to, which is outside this directory, would be removed too.
-  if (IsLink(QFileInfo(path))) {
+  // Links and shortcuts are removed, not followed, otherwise the files in the directory they link to, which is outside this directory, would be removed too.
+  const QFileInfo fileinfo(path);
+  if (IsLink(fileinfo) || IsShortcut(fileinfo)) {
     QString reason;
-    if (RemoveLink(path, reason)) return true;
+    if (IsLink(fileinfo) ? RemoveLink(path, reason) : RemoveFileAlsoReadOnly(path, reason)) return true;
     set_error(path, reason);
     return false;
   }
@@ -494,13 +507,13 @@ bool RemoveRecursive(const QString &path, QString &error) {
   const QFileInfoList children = dir.entryInfoList(QDir::NoDotAndDotDot | QDir::AllEntries | QDir::Hidden | QDir::System);
   for (const QFileInfo &child : children) {
     const QString child_path = child.absoluteFilePath();
-    if (child.isDir() && !IsLink(child)) {
+    if (child.isDir() && !IsLink(child) && !IsShortcut(child)) {
       // The error is already set for the entry in the subdirectory which couldn't be removed.
       if (!RemoveRecursive(child_path, error)) return false;
       continue;
     }
     QString reason;
-    // Read-only files are removed too, otherwise on Windows the directory would be left with only some of its files removed.
+    // Read-only files and shortcuts are removed too, otherwise on Windows the directory would be left with only some of its files removed.
     const bool success = IsLink(child) ? RemoveLink(child_path, reason) : RemoveFileAlsoReadOnly(child_path, reason);
     if (!success) {
       set_error(child_path, reason);
