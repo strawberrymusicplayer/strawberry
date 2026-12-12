@@ -27,18 +27,8 @@
 #include <cstdlib>
 #include <ctime>
 
-#ifdef Q_OS_UNIX
-#  include <unistd.h>
-#endif
-
-#ifdef Q_OS_MACOS
-#  include <sys/resource.h>
-#  include <sys/sysctl.h>
-#endif
-
 #ifdef Q_OS_WIN32
 #  include <windows.h>
-#  include <iostream>
 #endif  // Q_OS_WIN32
 
 #include <glib.h>
@@ -49,17 +39,16 @@
 #include <QObject>
 #include <QApplication>
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QSysInfo>
 #include <QLibraryInfo>
-#include <QFileDevice>
-#include <QIODevice>
 #include <QByteArray>
 #include <QNetworkProxy>
-#include <QFile>
 #include <QDir>
 #include <QString>
-#include <QSettings>
-#include <QLoggingCategory>
+#include <QStringList>
+#include <QLocale>
+#include <QThread>
 #include <QStyle>
 #include <QStyleHints>
 #include <QMessageBox>
