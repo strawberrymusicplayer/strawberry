@@ -234,7 +234,11 @@ void RevealFileInFinder(const QString &path, const QString &filename) {
 // Only whether it can be started is checked, explorer.exe exits with 1 also when the file is shown.
 void ShowFileInExplorer(const QString &path, const QString &filename) {
 
-  if (!QProcess::startDetached(u"explorer.exe"_s, QStringList() << u"/select,"_s << QDir::toNativeSeparators(filename))) {
+  // Explorer splits its arguments at commas, and QProcess only quotes arguments with spaces, so the path is always quoted, a path on Windows can't contain quotes.
+  QProcess process;
+  process.setProgram(u"explorer.exe"_s);
+  process.setNativeArguments(u"/select,\""_s + QDir::toNativeSeparators(filename) + u'"');
+  if (!process.startDetached()) {
     qLog(Error) << "Could not show" << filename << "in Explorer";
     OpenDirectoryWithDesktopServices(path);
   }
