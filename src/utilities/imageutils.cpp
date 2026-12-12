@@ -74,9 +74,9 @@ const QStringList &ImageUtils::SupportedImageFormats() {
 
 }
 
-bool ImageUtils::IsSupportedImageType(const QString &mimetype) {
+bool ImageUtils::IsSupportedImageType(const QString &type) {
 
-  return SupportedImageMimeTypes().contains(mimetype, Qt::CaseInsensitive) || SupportedImageFormats().contains(mimetype, Qt::CaseInsensitive);
+  return SupportedImageMimeTypes().contains(type, Qt::CaseInsensitive) || SupportedImageFormats().contains(type, Qt::CaseInsensitive);
 
 }
 
