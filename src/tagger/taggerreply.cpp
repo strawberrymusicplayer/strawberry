@@ -44,7 +44,9 @@ void TaggerReply::Finish() {
 
   finished_ = true;
 
-  QMetaObject::invokeMethod(this, &TaggerReply::EmitFinished, Qt::QueuedConnection);
+  // The queued call keeps the reply until it has emitted Finished, otherwise the reply can be deleted before that, when the tagger releases the last reference when it's done with the request, and the deferred delete is sent before the queued call, like when the deferred deletes are sent separately.
+  // EmitFinished() is virtual, so the replies with other results emit their own Finished signals too.
+  QMetaObject::invokeMethod(this, [reply = sharedFromThis()]() { reply->EmitFinished(); }, Qt::QueuedConnection);
 
 }
 

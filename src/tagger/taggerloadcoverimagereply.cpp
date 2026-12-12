@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2024-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,21 +19,10 @@
 
 #include <QString>
 
-#include "core/logging.h"
 #include "taggerloadcoverimagereply.h"
 
 TaggerLoadCoverImageReply::TaggerLoadCoverImageReply(const QString &_filename, QObject *parent)
     : TaggerReply(_filename, parent) {}
-
-void TaggerLoadCoverImageReply::Finish() {
-
-  qLog(Debug) << "Finishing tagger reply for" << filename_;
-
-  finished_ = true;
-
-  QMetaObject::invokeMethod(this, &TaggerLoadCoverImageReply::EmitFinished, Qt::QueuedConnection);
-
-}
 
 void TaggerLoadCoverImageReply::EmitFinished() {
 

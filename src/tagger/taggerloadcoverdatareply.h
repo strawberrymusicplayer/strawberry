@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2024-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -32,8 +32,6 @@ class TaggerLoadCoverDataReply : public TaggerReply {
 
  public:
   explicit TaggerLoadCoverDataReply(const QString &_filename, QObject *parent = nullptr);
-
-  void Finish() override;
 
   QByteArray data() const { return data_; }
   void set_data(const QByteArray &data) { data_ = data; }

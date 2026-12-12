@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2025, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2025-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,21 +20,10 @@
 #include <QString>
 #include <QUrl>
 
-#include "core/logging.h"
 #include "taggerreadstreamreply.h"
 
 TaggerReadStreamReply::TaggerReadStreamReply(const QUrl &_url, const QString &_filename, QObject *parent)
     : TaggerReply(_filename, parent), url_(_url) {}
-
-void TaggerReadStreamReply::Finish() {
-
-  qLog(Debug) << "Finishing tagger reply for" << url_;
-
-  finished_ = true;
-
-  QMetaObject::invokeMethod(this, &TaggerReadStreamReply::EmitFinished, Qt::QueuedConnection);
-
-}
 
 void TaggerReadStreamReply::EmitFinished() {
 

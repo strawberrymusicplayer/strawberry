@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2025, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2025-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -33,8 +33,6 @@ class TaggerReadStreamReply : public TaggerReply {
 
  public:
   explicit TaggerReadStreamReply(const QUrl &url, const QString &_filename, QObject *parent = nullptr);
-
-  void Finish() override;
 
   Song song() const { return song_; }
   void set_song(const Song &song) { song_ = song; }
