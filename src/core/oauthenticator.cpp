@@ -400,6 +400,9 @@ void OAuthenticator::Authenticate() {
   if (port_type_ == PortType::PassInState && !local_redirect_server_.isNull()) {
     state_ += u'-' + QString::number(local_redirect_server_->port());
   }
+  if (!local_redirect_server_.isNull()) {
+    local_redirect_server_->set_state(state_);
+  }
 
   if (use_pkce_) {
     code_verifier_ = Utilities::CryptographicRandomString(44);

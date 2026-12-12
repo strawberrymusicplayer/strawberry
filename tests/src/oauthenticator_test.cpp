@@ -91,6 +91,23 @@ class TokenServer {
   QTcpSocket *socket_;
 };
 
+// Opens the path on the local redirect server like the web browser does, and returns the reply.
+QByteArray SendRedirect(const quint16 port, const QByteArray &path) {
+
+  QTcpSocket socket;
+  socket.connectToHost(QHostAddress(QHostAddress::LocalHost), port);
+  if (!socket.waitForConnected(5000)) return QByteArray();
+  socket.write("GET " + path + " HTTP/1.1\r\nHost: localhost\r\n\r\n");
+
+  QElapsedTimer timer;
+  timer.start();
+  while (socket.state() != QAbstractSocket::UnconnectedState && timer.elapsed() < 5000) {
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+  }
+  return socket.readAll();
+
+}
+
 class OAuthenticatorTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -259,5 +276,55 @@ TEST_F(OAuthenticatorTest, AuthorizationUrlIsOnlyUsedOnce) {
   EXPECT_EQ(1, spy_finished.count());
   EXPECT_TRUE(oauth_->authenticated());
   EXPECT_EQ(SavedAccessToken(), u"access_token"_s);
+
+}
+
+// Regression test: any request with a code or an error ended the login before the state was checked, so another web page or local program could end it.
+TEST_F(OAuthenticatorTest, RedirectWithoutTheStateDoesNotEndTheLogin) {
+
+  TestUrlHandler url_handler;
+  QDesktopServices::setUrlHandler(u"strawberrytest"_s, &url_handler, "OpenUrl");
+
+  oauth_->set_type(OAuthenticator::Type::Authorization_Code);
+  oauth_->set_authorize_url(QUrl(u"strawberrytest://authorize"_s));
+  oauth_->set_redirect_url(QUrl(u"http://localhost"_s));
+  oauth_->set_use_local_redirect_server(true);
+  oauth_->set_port_type(OAuthenticator::PortType::SetToRedirectURL);
+
+  QSignalSpy spy_finished(&*oauth_, &OAuthenticator::AuthenticationFinished);
+
+  const auto authenticate = [this, &url_handler](QString &state, quint16 &port) {
+    oauth_->Authenticate();
+    ASSERT_FALSE(url_handler.urls().isEmpty());
+    const QUrlQuery url_query(url_handler.urls().last());
+    state = url_query.queryItemValue(u"state"_s);
+    port = static_cast<quint16>(QUrl(url_query.queryItemValue(u"redirect_uri"_s, QUrl::FullyDecoded)).port(0));
+    ASSERT_FALSE(state.isEmpty());
+    ASSERT_NE(0, port);
+  };
+
+  QString state;
+  quint16 port = 0;
+  ASSERT_NO_FATAL_FAILURE(authenticate(state, port));
+
+  EXPECT_TRUE(SendRedirect(port, "/?error=access_denied").startsWith("HTTP/1.0 404"));
+  EXPECT_TRUE(SendRedirect(port, "/?error=access_denied&state=wrong").startsWith("HTTP/1.0 404"));
+  EXPECT_TRUE(SendRedirect(port, "/?code=code&state=wrong").startsWith("HTTP/1.0 404"));
+  EXPECT_EQ(0, spy_finished.count());
+
+  // The login can still be finished.
+  EXPECT_TRUE(SendRedirect(port, "/?code=code&state=" + state.toLatin1()).startsWith("HTTP/1.0 200"));
+  ASSERT_TRUE(token_server_.WaitForRequest());
+  token_server_.Reply();
+  ASSERT_TRUE(spy_finished.count() == 1 || spy_finished.wait(5000));
+  EXPECT_TRUE(spy_finished.first().value(0).toBool());
+
+  // An error with the state ends the login.
+  spy_finished.clear();
+  ASSERT_NO_FATAL_FAILURE(authenticate(state, port));
+  QDesktopServices::unsetUrlHandler(u"strawberrytest"_s);
+  EXPECT_TRUE(SendRedirect(port, "/?error=access_denied&state=" + state.toLatin1()).startsWith("HTTP/1.0 200"));
+  ASSERT_EQ(1, spy_finished.count());
+  EXPECT_FALSE(spy_finished.first().value(0).toBool());
 
 }
