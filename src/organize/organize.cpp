@@ -449,7 +449,7 @@ QString Organize::OriginalRoot(const QStringList &roots, const QString &filename
   const QString directory = QFileInfo(filename).absolutePath();
   QString original_root;
   for (const QString &root : roots) {
-    if (!Utilities::IsSameDirectory(directory, root) && !Utilities::PathIsInsideDirectory(directory, root)) continue;
+    if (!Utilities::PathIsSameOrInsideDirectory(directory, root)) continue;
     const QString canonical_root = QFileInfo(root).canonicalFilePath();
     if (canonical_root.length() > original_root.length()) {
       original_root = canonical_root;

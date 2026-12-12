@@ -982,6 +982,48 @@ TEST(UtilitiesTest, RemoveInvalidFilenamePrefix) {
 
 }
 
+TEST(UtilitiesTest, PathIsSameOrInsideDirectory) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QDir root(temp_dir.path());
+  ASSERT_TRUE(root.mkpath(u"music/artist/album"_s));
+  ASSERT_TRUE(root.mkpath(u"other"_s));
+  const QString music = root.filePath(u"music"_s);
+  const QString album = root.filePath(u"music/artist/album"_s);
+  const QString song = root.filePath(u"music/artist/album/song.mp3"_s);
+  {
+    QFile file(song);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+
+  // Like IsSameDirectory() or PathIsInsideDirectory().
+  EXPECT_TRUE(Utilities::PathIsSameOrInsideDirectory(music, music));
+  EXPECT_TRUE(Utilities::PathIsSameOrInsideDirectory(root.filePath(u"other/../music/"_s), music));
+  EXPECT_TRUE(Utilities::PathIsSameOrInsideDirectory(album, music));
+  EXPECT_TRUE(Utilities::PathIsSameOrInsideDirectory(song, music));
+  EXPECT_FALSE(Utilities::PathIsSameOrInsideDirectory(music, album));
+  EXPECT_FALSE(Utilities::PathIsSameOrInsideDirectory(music, root.filePath(u"other"_s)));
+  EXPECT_FALSE(Utilities::PathIsSameOrInsideDirectory(root.filePath(u"music/missing"_s), music));
+  EXPECT_FALSE(Utilities::PathIsSameOrInsideDirectory(music, root.filePath(u"missing"_s)));
+  // A file is not the same directory as itself.
+  EXPECT_FALSE(Utilities::PathIsSameOrInsideDirectory(song, song));
+
+#ifndef Q_OS_WIN32
+  // A link to the directory is the directory, a link inside the directory to a directory outside it is not inside it.
+  ASSERT_TRUE(QFile::link(music, root.filePath(u"link_to_music"_s)));
+  ASSERT_TRUE(QFile::link(root.filePath(u"other"_s), root.filePath(u"music/link_to_other"_s)));
+  EXPECT_TRUE(Utilities::PathIsSameOrInsideDirectory(root.filePath(u"link_to_music"_s), music));
+  EXPECT_FALSE(Utilities::PathIsSameOrInsideDirectory(root.filePath(u"music/link_to_other"_s), music));
+#endif
+
+  // The same as the two functions together.
+  for (const QString &path : {music, album, song, root.filePath(u"other"_s), temp_dir.path()}) {
+    EXPECT_EQ(Utilities::IsSameDirectory(path, music) || Utilities::PathIsInsideDirectory(path, music), Utilities::PathIsSameOrInsideDirectory(path, music)) << path.toStdString();
+  }
+
+}
+
 TEST(UtilitiesTest, PathIsInsideDirectory) {
 
   QTemporaryDir temp_dir;

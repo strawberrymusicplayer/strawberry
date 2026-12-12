@@ -380,26 +380,48 @@ QByteArray DirectoryKey(const QString &directory) {
 
 }
 
-bool PathIsInsideDirectory(const QString &path, const QString &directory) {
+namespace {
+
+enum class ComparePath {
+  Parents,
+  PathAndParents,
+};
+
+bool PathOrParentIsDirectory(const QString &path, const QString &directory, const ComparePath compare_path) {
 
   // The path is resolved, so a link inside the directory to a directory outside it is not inside it, and a link outside the directory to a directory inside it is.
-  // Then its parent directories are compared with the directory.
+  // Then the path, or only its parent directories, are compared with the directory.
   const QString canonical_path = QFileInfo(path).canonicalFilePath();
   if (canonical_path.isEmpty()) return false;
 
-  // The key of the directory is only got once, and each parent directory is compared with it, IsSameDirectory() would get the identity of the directory again for each parent directory.
+  // The key of the directory is only got once, and each directory is compared with it, IsSameDirectory() would get the identity of the directory again for each of them.
   const QByteArray directory_key = DirectoryKey(directory);
   if (directory_key.isEmpty() && !QFileInfo(directory).isDir()) return false;
 
-  QDir parent_dir(canonical_path);
-  while (parent_dir.cdUp()) {
-    const QString parent_path = parent_dir.absolutePath();
-    // Without a key, like on Windows when the filesystem has no file IDs, the directories are compared with IsSameDirectory(), which compares their canonical paths then.
-    const QByteArray parent_key = directory_key.isEmpty() ? QByteArray() : DirectoryKey(parent_path);
-    if (parent_key.isEmpty() ? IsSameDirectory(parent_path, directory) : parent_key == directory_key) return true;
-  }
+  QDir compare_dir(canonical_path);
+  if (compare_path == ComparePath::Parents && !compare_dir.cdUp()) return false;
+  do {
+    const QString compare_dir_path = compare_dir.absolutePath();
+    // Without a key, like on Windows when the filesystem has no file IDs, or for the path when it's a file, the directories are compared with IsSameDirectory(), which compares their canonical paths then.
+    const QByteArray compare_dir_key = directory_key.isEmpty() ? QByteArray() : DirectoryKey(compare_dir_path);
+    if (compare_dir_key.isEmpty() ? IsSameDirectory(compare_dir_path, directory) : compare_dir_key == directory_key) return true;
+  } while (compare_dir.cdUp());
 
   return false;
+
+}
+
+}  // namespace
+
+bool PathIsInsideDirectory(const QString &path, const QString &directory) {
+
+  return PathOrParentIsDirectory(path, directory, ComparePath::Parents);
+
+}
+
+bool PathIsSameOrInsideDirectory(const QString &path, const QString &directory) {
+
+  return PathOrParentIsDirectory(path, directory, ComparePath::PathAndParents);
 
 }
 

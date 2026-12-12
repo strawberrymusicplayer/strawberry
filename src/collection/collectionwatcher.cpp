@@ -1150,7 +1150,7 @@ bool CollectionWatcher::IsLinkToParentDirectory(const QFileInfo &fileinfo) {
   if (target_key.isEmpty()) {
     QString path = QDir::cleanPath(fileinfo.absolutePath());
     while (true) {
-      if (Utilities::IsSameDirectory(path, target_path) || Utilities::PathIsInsideDirectory(path, target_path)) return true;
+      if (Utilities::PathIsSameOrInsideDirectory(path, target_path)) return true;
       const QString parent_path = QFileInfo(path).path();
       if (parent_path == path) break;
       path = parent_path;
