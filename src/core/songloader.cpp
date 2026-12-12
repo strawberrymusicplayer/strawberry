@@ -49,6 +49,7 @@
 #include "includes/shared_ptr.h"
 #include "utilities/strutils.h"
 #include "core/logging.h"
+#include "core/settings.h"
 #include "core/signalchecker.h"
 #include "core/song.h"
 #include "core/database.h"
@@ -59,6 +60,7 @@
 #include "playlistparsers/cueparser.h"
 #include "playlistparsers/parserbase.h"
 #include "playlistparsers/playlistparser.h"
+#include "constants/backendsettings.h"
 
 #ifdef HAVE_AUDIOCD
 #  include "device/cddasongloader.h"
@@ -622,7 +624,14 @@ SongLoader::Result SongLoader::LoadRemote() {
   }
   gst_bin_add(GST_BIN(&*pipeline), source);
 
-  g_object_set(source, "ssl-strict", FALSE, nullptr);
+  // The certificate is checked like for playback, when strict SSL is enabled in the backend settings.
+  if (g_object_class_find_property(G_OBJECT_GET_CLASS(source), "ssl-strict")) {
+    Settings s;
+    s.beginGroup(BackendSettings::kSettingsGroup);
+    const bool strict_ssl = s.value(BackendSettings::kStrictSSL, BackendSettings::kDefaultStrictSSL).toBool();
+    s.endGroup();
+    g_object_set(source, "ssl-strict", strict_ssl ? TRUE : FALSE, nullptr);
+  }
 
   // Create the other elements and link them up
   GstElement *typefind = gst_element_factory_make("typefind", nullptr);
