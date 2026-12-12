@@ -44,9 +44,15 @@ void TaggerReply::Finish() {
 
   finished_ = true;
 
-  // The queued call keeps the reply until it has emitted Finished, otherwise the reply can be deleted before that, when the tagger releases the last reference when it's done with the request, and the deferred delete is sent before the queued call, like when the deferred deletes are sent separately.
+  // The reply is kept until it has emitted Finished, otherwise the reply can be deleted before that, when the tagger releases the last reference when it's done with the request, and the deferred delete is sent before the queued call, like when the deferred deletes are sent separately.
+  // The reference is kept in the reply, not in the queued call, when the call is still queued at exit, Qt before 6.12 deletes it while holding the lock of the event queue, and releasing the reply there would post its deferred delete, which waits for that lock forever.
   // EmitFinished() is virtual, so the replies with other results emit their own Finished signals too.
-  QMetaObject::invokeMethod(this, [reply = sharedFromThis()]() { reply->EmitFinished(); }, Qt::QueuedConnection);
+  self_ = sharedFromThis();
+  QMetaObject::invokeMethod(this, [this]() {
+    QSharedPointer<TaggerReply> reply;
+    reply.swap(self_);
+    EmitFinished();
+  }, Qt::QueuedConnection);
 
 }
 

@@ -66,6 +66,10 @@ class TaggerReply : public QObject, public QEnableSharedFromThis<TaggerReply> {
   const QString filename_;
   bool finished_;
   TaggerResult result_;
+
+ private:
+  // Keeps the reply until it has emitted Finished.
+  QSharedPointer<TaggerReply> self_;
 };
 
 using TaggerReplyPtr = QSharedPointer<TaggerReply>;
