@@ -226,11 +226,15 @@ int main(int argc, char *argv[]) {
     if (options.is_empty()) {
       qLog(Info) << "Strawberry is already running - activating existing window (2)";
     }
-    if (!single_app.sendMessage(options.Serialize())) {
-      const QString message = u"Strawberry seems to be running already, but it could not be reached. If it's not running, the single instance socket could not be created."_s;
-      qLog(Error) << message;
-      QMessageBox::critical(nullptr, u"Could not start Strawberry"_s, message);
-      return 1;
+    // The messages from other instances read before another instance became the primary instance are passed on to it, in the order they were received, since the instances that sent them have already exited.
+    messages_before_main_window << options.Serialize();
+    for (const QByteArray &message : as_const(messages_before_main_window)) {
+      if (!single_app.sendMessage(message)) {
+        const QString error = u"Strawberry seems to be running already, but it could not be reached. If it's not running, the single instance socket could not be created."_s;
+        qLog(Error) << error;
+        QMessageBox::critical(nullptr, u"Could not start Strawberry"_s, error);
+        return 1;
+      }
     }
     return 0;
   }
