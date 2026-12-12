@@ -35,6 +35,13 @@
 
 using namespace Qt::Literals::StringLiterals;
 
+namespace {
+
+// The no cover image is drawn partly transparent.
+constexpr qreal kNoCoverOpacity = 0.4;
+
+}  // namespace
+
 const QStringList &ImageUtils::SupportedImageMimeTypes() {
 
   static const QStringList supported_image_mimetypes = []() {
@@ -151,7 +158,7 @@ QImage ImageUtils::GenerateNoCoverImage(const QSize size, const qreal device_pix
   QImage image_square(scale_size, QImage::Format_ARGB32);
   image_square.fill(0);
   QPainter p(&image_square);
-  p.setOpacity(0.4);
+  p.setOpacity(kNoCoverOpacity);
   p.drawImage((image_square.width() - image_scaled.width()) / 2, (image_square.height() - image_scaled.height()) / 2, image_scaled);
   p.end();
 

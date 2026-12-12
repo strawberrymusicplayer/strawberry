@@ -40,6 +40,10 @@ namespace Utilities {
 
 namespace {
 
+// More directories than this are not opened, and more than the confirmation limit are only opened when the user confirms.
+constexpr qsizetype kMaxDirectories = 50;
+constexpr qsizetype kConfirmDirectories = 5;
+
 void OpenDirectoryWithDesktopServices(const QString &path) {
 
   QDesktopServices::openUrl(QUrl::fromLocalFile(path));
@@ -256,13 +260,13 @@ void OpenInFileBrowser(const QList<QUrl> &urls) {
     dirs.insert(directory, url);
   }
 
-  if (dirs.count() > 50) {
+  if (dirs.count() > kMaxDirectories) {
     QMessageBox messagebox(QMessageBox::Critical, QObject::tr("Show in file browser"), QObject::tr("Too many songs selected."));
     messagebox.exec();
     return;
   }
 
-  if (dirs.count() > 5) {
+  if (dirs.count() > kConfirmDirectories) {
     QMessageBox messagebox(QMessageBox::Information, QObject::tr("Show in file browser"), QObject::tr("%1 songs in %2 different directories selected, are you sure you want to open them all?").arg(urls.count()).arg(dirs.count()), QMessageBox::Open|QMessageBox::Cancel);
     messagebox.setTextFormat(Qt::RichText);
     int result = messagebox.exec();

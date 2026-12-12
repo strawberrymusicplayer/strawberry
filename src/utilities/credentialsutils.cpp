@@ -95,7 +95,7 @@ QString MaybeDecryptApiCredential(const QString &value) {
 
   const QByteArray iv = QByteArray::fromHex(parts.at(0).toLatin1());
   const QByteArray ciphertext = QByteArray::fromBase64(parts.at(1).toLatin1());
-  if (iv.size() != 16 || ciphertext.isEmpty()) {
+  if (iv.size() != EVP_CIPHER_iv_length(EVP_aes_256_cbc()) || ciphertext.isEmpty()) {
     qLog(Error) << "Cannot decrypt API credential: malformed encrypted value.";
     return QString();
   }
