@@ -36,7 +36,6 @@ class CoverUtils {
   // Returns the ID unchanged if it is safe to use in a filename, otherwise a hash of it, for IDs from streaming servers.
   static QString FilenameFromId(const QString &id);
   static QString CoverFilenameFromSource(const Song::Source source, const QUrl &cover_url, const QString &artist, const QString &album, const QString &album_id, const QString &extension);
-  static QString CoverFilePath(const CoverOptions &options, const Song &song, const QString &album_dir, const QUrl &cover_url, const QString &extension = QString());
   static QString CoverFilePath(const CoverOptions &options, const Song::Source source, const QString &artist, const QString &album, const QString &album_id, const QString &album_dir, const QUrl &cover_url, const QString &extension = QString());
 
  private:
