@@ -18,6 +18,9 @@
  *
  */
 
+#include <algorithm>
+#include <limits>
+
 #include <QtGlobal>
 #include <QObject>
 #include <QString>
@@ -65,10 +68,10 @@ QString WordyTime(const quint64 seconds) {
   constexpr quint64 secs_per_day = static_cast<quint64>(kSecsPerDay);
   const quint64 days = seconds / secs_per_day;
 
-  // TODO: Make the plural rules translatable
   QStringList parts;
 
-  if (days > 0) parts << (days == 1 ? QObject::tr("1 day") : QObject::tr("%1 days").arg(days));
+  // The plural form is chosen by the translation, since languages have other plural rules, like Russian with one form for 2 to 4 and another for 5 and more.
+  if (days > 0) parts << QObject::tr("%n day(s)", nullptr, static_cast<int>(std::min(days, static_cast<quint64>(std::numeric_limits<int>::max()))));
   parts << PrettyTime(static_cast<qint64>(seconds - days * secs_per_day));
 
   return parts.join(u' ');
@@ -88,7 +91,7 @@ QString Ago(const qint64 seconds_since_epoch, const QLocale &locale) {
   // The time and date are formatted with the locale, QTime::toString() and QDate::toString() only take the format from it, and always use the C locale, so the AM/PM text, month names and digits were in English.
   if (days_ago == 0) return QObject::tr("Today") + u' ' + locale.toString(then.time(), QLocale::ShortFormat);
   if (days_ago == 1) return QObject::tr("Yesterday") + u' ' + locale.toString(then.time(), QLocale::ShortFormat);
-  if (days_ago > 1 && days_ago <= 7) return QObject::tr("%1 days ago").arg(days_ago);
+  if (days_ago > 1 && days_ago <= 7) return QObject::tr("%n day(s) ago", nullptr, static_cast<int>(days_ago));
 
   // A time on a later day, for example from a clock which was wrong, has the date like the times more than a week ago.
   return locale.toString(then.date(), QLocale::ShortFormat);
@@ -103,10 +106,10 @@ QString PrettyFutureDate(const QDate date) {
   if (delta_days < 0) return QString();
   if (delta_days == 0) return QObject::tr("Today");
   if (delta_days == 1) return QObject::tr("Tomorrow");
-  if (delta_days <= 7) return QObject::tr("In %1 days").arg(delta_days);
+  if (delta_days <= 7) return QObject::tr("In %n day(s)", nullptr, static_cast<int>(delta_days));
   if (delta_days <= 14) return QObject::tr("Next week");
 
-  return QObject::tr("In %1 weeks").arg(delta_days / 7);
+  return QObject::tr("In %n week(s)", nullptr, static_cast<int>(std::min(delta_days / 7, static_cast<qint64>(std::numeric_limits<int>::max()))));
 
 }
 

@@ -109,7 +109,8 @@ TEST(UtilitiesTest, PrettyTimeNanosec) {
 
 TEST(UtilitiesTest, WordyTime) {
 
-  ASSERT_EQ(Utilities::WordyTime(787200), u"9 days 2:40:00"_s);
+  // Without a translation, the plural form is the source text.
+  ASSERT_EQ(Utilities::WordyTime(787200), u"9 day(s) 2:40:00"_s);
 
 }
 
@@ -117,7 +118,7 @@ TEST(UtilitiesTest, WordyTimeNanosec) {}
 
 TEST(UtilitiesTest, Ago) {
 
-  ASSERT_EQ(Utilities::Ago(QDateTime::currentSecsSinceEpoch() - 604800, QLocale()), u"7 days ago"_s);
+  ASSERT_EQ(Utilities::Ago(QDateTime::currentSecsSinceEpoch() - 604800, QLocale()), u"7 day(s) ago"_s);
 
 }
 
@@ -147,7 +148,17 @@ TEST(UtilitiesTest, AgoFormatsWithTheLocale) {
 
 }
 
-TEST(UtilitiesTest, PrettyFutureDate) {}
+TEST(UtilitiesTest, PrettyFutureDate) {
+
+  const QDate today = QDate::currentDate();
+  EXPECT_EQ(QString(), Utilities::PrettyFutureDate(today.addDays(-1)));
+  EXPECT_EQ(u"Today"_s, Utilities::PrettyFutureDate(today));
+  EXPECT_EQ(u"Tomorrow"_s, Utilities::PrettyFutureDate(today.addDays(1)));
+  EXPECT_EQ(u"In 3 day(s)"_s, Utilities::PrettyFutureDate(today.addDays(3)));
+  EXPECT_EQ(u"Next week"_s, Utilities::PrettyFutureDate(today.addDays(10)));
+  EXPECT_EQ(u"In 3 week(s)"_s, Utilities::PrettyFutureDate(today.addDays(21)));
+
+}
 
 TEST(UtilitiesTest, PrettySize) {
 
