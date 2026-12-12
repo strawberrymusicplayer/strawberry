@@ -1,7 +1,7 @@
 /*
  * Strawberry Music Player
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -61,13 +61,14 @@ QString PrettyTimeNanosec(const qint64 nanoseconds) {
 
 QString WordyTime(const quint64 seconds) {
 
-  quint64 days = seconds / (60LL * 60LL * 24LL);
+  constexpr quint64 secs_per_day = static_cast<quint64>(kSecsPerDay);
+  const quint64 days = seconds / secs_per_day;
 
   // TODO: Make the plural rules translatable
   QStringList parts;
 
   if (days > 0) parts << (days == 1 ? QObject::tr("1 day") : QObject::tr("%1 days").arg(days));
-  parts << PrettyTime(static_cast<int>(seconds - days * 60 * 60 * 24));
+  parts << PrettyTime(static_cast<int>(seconds - days * secs_per_day));
 
   return parts.join(u' ');
 
