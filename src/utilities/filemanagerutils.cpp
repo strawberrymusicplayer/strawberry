@@ -28,6 +28,8 @@
 #include <QDir>
 #include <QStandardPaths>
 #include <QProcess>
+#include <QTimer>
+#include <QCoreApplication>
 #include <QDesktopServices>
 #include <QMessageBox>
 #include <QWidget>
@@ -151,18 +153,9 @@ QStringList DesktopFileExecArguments(const QString &exec) {
 
 }
 
-// Returns the program and parameters of the default file manager from its desktop file, or an empty program if it is not found.
-FileManagerCommand DefaultFileManagerCommand() {
+// Returns the program and parameters of the file manager from its desktop file, or an empty program if it is not found.
+FileManagerCommand FileManagerCommandFromDesktopFile(const QString &desktop_file) {
 
-  QProcess proc;
-  proc.startCommand(u"xdg-mime query default inode/directory"_s);
-  if (!proc.waitForFinished(kXdgMimeTimeoutMs)) {
-    qLog(Error) << "Could not get the default file manager with xdg-mime" << proc.errorString();
-    proc.kill();
-    proc.waitForFinished();
-    return FileManagerCommand();
-  }
-  const QString desktop_file = QString::fromUtf8(proc.readLine()).simplified();
   if (desktop_file.isEmpty()) return FileManagerCommand();
 
   const QStringList data_dirs = QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
@@ -212,6 +205,45 @@ void OpenInFileManager(const FileManagerCommand &file_manager, const QString &pa
     qLog(Error) << "Could not start file manager" << file_manager.program;
     OpenDirectoryWithDesktopServices(path);
   }
+
+}
+
+// Opens the directories with the default file manager, which is queried with xdg-mime without waiting for it, since it's a shell script, which can take long, and this is called on the GUI thread.
+// Without the default file manager, like when xdg-mime fails or doesn't finish in time, the directories are opened with the default application for directories.
+void OpenInDefaultFileManager(const QMap<QString, QUrl> &dirs) {
+
+  // The process is a child of the application, so it's deleted when the application exits before it finishes.
+  QProcess *process = new QProcess(QCoreApplication::instance());
+  process->setObjectName(u"xdg-mime"_s);
+  QTimer *timer = new QTimer(process);
+  timer->setSingleShot(true);
+  QObject::connect(timer, &QTimer::timeout, process, [process]() {
+    qLog(Error) << "Could not get the default file manager with xdg-mime, it did not finish in time";
+    process->kill();
+  });
+
+  // Called once, either when the process finished, also when it was killed, or when it couldn't be started, then finished is not emitted.
+  const auto open_directories = [process, timer, dirs](const FileManagerCommand &file_manager) {
+    timer->stop();
+    for (QMap<QString, QUrl>::const_iterator it = dirs.cbegin(); it != dirs.cend(); ++it) {
+      OpenInFileManager(file_manager, it.key(), it.value());
+    }
+    process->deleteLater();
+  };
+  QObject::connect(process, &QProcess::finished, process, [process, open_directories](const int exit_code, const QProcess::ExitStatus exit_status) {
+    Q_UNUSED(exit_code)
+    const QString desktop_file = exit_status == QProcess::NormalExit ? QString::fromUtf8(process->readLine()).simplified() : QString();
+    open_directories(FileManagerCommandFromDesktopFile(desktop_file));
+  });
+  QObject::connect(process, &QProcess::errorOccurred, process, [process, open_directories](const QProcess::ProcessError error) {
+    if (error != QProcess::FailedToStart) return;
+    qLog(Error) << "Could not get the default file manager with xdg-mime" << process->errorString();
+    open_directories(FileManagerCommand());
+  });
+
+  process->startCommand(u"xdg-mime query default inode/directory"_s);
+  // When it couldn't be started, it's already handled, and the process is deleted later.
+  if (process->state() != QProcess::NotRunning) timer->start(kXdgMimeTimeoutMs);
 
 }
 
@@ -291,20 +323,18 @@ void OpenInFileBrowser(const QList<QUrl> &urls, QWidget *parent) {
 
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
   // The default file manager is the same for all directories, and getting it starts a process, so get it only once.
-  const FileManagerCommand file_manager = DefaultFileManagerCommand();
-#endif
-
+  OpenInDefaultFileManager(dirs);
+#else
   QMap<QString, QUrl>::iterator i;
   for (i = dirs.begin(); i != dirs.end(); ++i) {
-#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
-    OpenInFileManager(file_manager, i.key(), i.value());
-#elif defined(Q_OS_MACOS)
+#  if defined(Q_OS_MACOS)
     // Revealing multiple files in the finder only opens one window, so it also makes sense to reveal at most one per directory
     RevealFileInFinder(i.key(), i.value().toLocalFile());
-#elif defined(Q_OS_WIN32)
+#  elif defined(Q_OS_WIN32)
     ShowFileInExplorer(i.key(), i.value().toLocalFile());
-#endif
+#  endif
   }
+#endif
 
 }
 
