@@ -24,7 +24,12 @@
 #include "test_utils.h"
 #include "core/mergedproxymodel.h"
 
+#include <utility>
+
+#include <QHash>
 #include <QList>
+#include <QString>
+#include <QStringList>
 #include <QStandardItemModel>
 #include <QSignalSpy>
 #include <QStringListModel>
@@ -324,6 +329,57 @@ TEST_F(MergedProxyModelTest, SourceInsertBeforeMergePoint) {
   EXPECT_EQ(u"two"_s, two_p.data());
   EXPECT_EQ(one_p, two_p.parent());
   EXPECT_EQ(0, merged_.rowCount(merged_.index(0, 0, QModelIndex())));
+
+}
+
+// Only the mappings of the items that moved are updated, the proxy indexes must still follow all the items.
+TEST_F(MergedProxyModelTest, IndexesFollowItemsWhenSubModelRowsChange) {
+
+  source_.appendRow(new QStandardItem(u"device"_s));
+  QStandardItemModel submodel;
+  const QStringList names = QStringList() << u"a"_s << u"b"_s << u"c"_s << u"d"_s;
+  QList<QStandardItem*> items;
+  for (const QString &name : names) {
+    QStandardItem *item = new QStandardItem(name);
+    QStandardItem *child = new QStandardItem(name + u"-child"_s);
+    item->appendRow(child);
+    submodel.appendRow(item);
+    items << item << child;
+  }
+  merged_.AddSubModel(source_.index(0, 0, QModelIndex()), &submodel);
+
+  QHash<QStandardItem*, QPersistentModelIndex> proxy_indexes;
+  for (QStandardItem *item : std::as_const(items)) {
+    proxy_indexes.insert(item, merged_.mapFromSource(item->index()));
+  }
+
+  const auto check_indexes = [this, &proxy_indexes]() {
+    for (QHash<QStandardItem*, QPersistentModelIndex>::const_iterator it = proxy_indexes.constBegin(); it != proxy_indexes.constEnd(); ++it) {
+      EXPECT_EQ(it.value(), merged_.mapFromSource(it.key()->index())) << it.key()->text().toStdString();
+      EXPECT_EQ(it.key()->index(), merged_.mapToSource(it.value())) << it.key()->text().toStdString();
+      EXPECT_EQ(it.key()->text(), it.value().data().toString());
+    }
+  };
+
+  submodel.insertRow(0, new QStandardItem(u"first"_s));
+  check_indexes();
+  submodel.insertRow(3, new QStandardItem(u"middle"_s));
+  check_indexes();
+  submodel.appendRow(new QStandardItem(u"last"_s));
+  check_indexes();
+  items[0]->insertRow(0, new QStandardItem(u"first child"_s));
+  check_indexes();
+
+  // Remove b, with its child.
+  const QPersistentModelIndex b_p = proxy_indexes.take(items[2]);
+  const QPersistentModelIndex b_child_p = proxy_indexes.take(items[3]);
+  submodel.removeRow(items[2]->row());
+  EXPECT_FALSE(b_p.isValid());
+  EXPECT_FALSE(b_child_p.isValid());
+  check_indexes();
+
+  submodel.removeRow(0);
+  check_indexes();
 
 }
 

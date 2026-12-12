@@ -41,12 +41,14 @@
 namespace {
 
 struct Mapping {
-  explicit Mapping(const QModelIndex &_source_index) : model(_source_index.model()), source_index(_source_index) {}
+  explicit Mapping(const QModelIndex &_source_index) : model(_source_index.model()), source_index(_source_index), key(_source_index) {}
 
   // The model is kept separately, since the persistent index is invalidated when the model is deleted.
   const QAbstractItemModel *model;
   // Persistent, so the mapping follows the item when rows are inserted, removed or moved in the source model.
   QPersistentModelIndex source_index;
+  // The source index the mapping is stored under, which is the old one after the item moved, until the mappings are updated.
+  QModelIndex key;
 };
 
 }  // namespace
@@ -63,23 +65,33 @@ class MergedProxyModelPrivate {
   bool ContainsMapping(const Mapping *mapping) const { return mappings_.contains(const_cast<Mapping*>(mapping)); }
 
   void AddMapping(Mapping *mapping) {
-    mappings_by_source_index_.insert(mapping->source_index, mapping);
+    mappings_by_source_index_.insert(mapping->key, mapping);
     mappings_.insert(mapping);
   }
 
-  // Rekeys the mappings after their persistent source indexes moved, and deletes the mappings for removed items.
+  // Rekeys the mappings with persistent source indexes that moved, and deletes the mappings for removed items.
   void UpdateMappings() {
-    mappings_by_source_index_.clear();
+    QList<Mapping*> moved_mappings;
     for (QSet<Mapping*>::iterator it = mappings_.begin(); it != mappings_.end();) {
       Mapping *mapping = *it;
+      if (mapping->source_index == mapping->key) {
+        ++it;
+        continue;
+      }
+      RemoveKey(mapping);
       if (mapping->source_index.isValid()) {
-        mappings_by_source_index_.insert(mapping->source_index, mapping);
+        moved_mappings << mapping;
         ++it;
       }
       else {
         delete mapping;
         it = mappings_.erase(it);
       }
+    }
+    // Added after all the old keys are removed, since the new key of a mapping can be the old key of another mapping.
+    for (Mapping *mapping : std::as_const(moved_mappings)) {
+      mapping->key = mapping->source_index;
+      mappings_by_source_index_.insert(mapping->key, mapping);
     }
   }
 
@@ -87,6 +99,7 @@ class MergedProxyModelPrivate {
     for (QSet<Mapping*>::iterator it = mappings_.begin(); it != mappings_.end();) {
       Mapping *mapping = *it;
       if (mapping->model == model) {
+        RemoveKey(mapping);
         delete mapping;
         it = mappings_.erase(it);
       }
@@ -94,13 +107,21 @@ class MergedProxyModelPrivate {
         ++it;
       }
     }
-    UpdateMappings();
   }
 
   void DeleteAllMappings() {
     qDeleteAll(mappings_);
     mappings_by_source_index_.clear();
     mappings_.clear();
+  }
+
+ private:
+  void RemoveKey(const Mapping *mapping) {
+    // Another mapping can have been added with the same key after the item of this mapping moved.
+    const QHash<QModelIndex, Mapping*>::const_iterator it = mappings_by_source_index_.constFind(mapping->key);
+    if (it != mappings_by_source_index_.constEnd() && it.value() == mapping) {
+      mappings_by_source_index_.erase(it);
+    }
   }
 
  private:
@@ -314,7 +335,10 @@ void MergedProxyModel::RowsInserted(const QModelIndex &source_parent, const int 
   }
 
   // The rows after the inserted rows moved, so rekey the mappings before the views map indexes again.
-  p_->UpdateMappings();
+  // No rows moved if the rows were inserted at the end.
+  if (end + 1 < model->rowCount(source_parent)) {
+    p_->UpdateMappings();
+  }
 
   endInsertRows();
 
