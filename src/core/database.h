@@ -29,7 +29,6 @@
 #include <QtGlobal>
 #include <QObject>
 #include <QMutex>
-#include <QMap>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QString>
@@ -51,16 +50,6 @@ class Database : public QObject {
 
   static const int kSchemaVersion;
 
-  struct AttachedDatabase {
-    AttachedDatabase() : is_temporary_(false) {}
-    AttachedDatabase(const QString &filename, const QString &schema, bool is_temporary)
-        : filename_(filename), schema_(schema), is_temporary_(is_temporary) {}
-
-    QString filename_;
-    QString schema_;
-    bool is_temporary_;
-  };
-
   void ExitAsync();
   QSqlDatabase Connect();
   void Close();
@@ -69,7 +58,6 @@ class Database : public QObject {
 
   QRecursiveMutex *Mutex() { return &mutex_; }
 
-  void RecreateAttachedDb(const QString &database_name);
   bool ExecSchemaCommands(QSqlDatabase &db, const QString &schema, const int schema_version, QString &error, const bool in_transaction = false);
 
   int startup_schema_version() const { return startup_schema_version_; }
@@ -77,10 +65,6 @@ class Database : public QObject {
   // The error when the database could not be opened, created or updated when it was constructed, or an empty string.
   QString startup_error();
   int current_schema_version() const { return kSchemaVersion; }
-
-  void AttachDatabase(const QString &database_name, const AttachedDatabase &database);
-  void AttachDatabaseOnDbConnection(const QString &database_name, const AttachedDatabase &database, QSqlDatabase &db);
-  void DetachDatabase(const QString &database_name);
 
  Q_SIGNALS:
   void ExitFinished();
@@ -103,7 +87,6 @@ class Database : public QObject {
   bool ExecSongTablesCommands(QSqlDatabase &db, const QStringList &song_tables, const QStringList &commands, QString &error);
 
   bool UpdateDatabaseSchema(const int version, QSqlDatabase &db, QString &error);
-  void UrlEncodeFilenameColumn(const QString &table, QSqlDatabase &db);
   QStringList SongsTables(QSqlDatabase &db, const int schema_version);
   static int SchemaVersion(sqlite3 *connection);
   bool IntegrityCheck(sqlite3 *connection);
@@ -111,9 +94,6 @@ class Database : public QObject {
   static bool OpenDatabase(const QString &filename, sqlite3 **connection);
 
   SharedPtr<TaskManager> task_manager_;
-
-  // Alias -> filename
-  QMap<QString, AttachedDatabase> attached_databases_;
 
   QString directory_;
   QMutex connect_mutex_;

@@ -21,7 +21,6 @@
 
 #include "config.h"
 
-#include <utility>
 #include <filesystem>
 #include <system_error>
 
@@ -37,7 +36,6 @@
 #include <QString>
 #include <QStringList>
 #include <QRegularExpression>
-#include <QUrl>
 #include <QSqlDriver>
 #include <QSqlDatabase>
 #include <QSqlError>
@@ -196,48 +194,11 @@ QSqlDatabase Database::Connect() {
     return db;
   }
 
-  // Attach external databases
-  QStringList keys = attached_databases_.keys();
-  for (const QString &key : std::as_const(keys)) {
-    QString filename = attached_databases_.value(key).filename_;
-
-    if (!injected_database_name_.isNull()) filename = injected_database_name_;
-
-    // Attach the db
-    SqlQuery q(db);
-    q.prepare(u"ATTACH DATABASE :filename AS :alias"_s);
-    q.BindValue(u":filename"_s, filename);
-    q.BindValue(u":alias"_s, key);
-    if (!q.Exec()) {
-      SetStartupError(db, tr("Could not attach the database %1: %2").arg(key, q.lastError().text()));
-      return db;
-    }
-  }
-
   if (startup_schema_version_ == -1) {
     QString error;
     if (!UpdateMainSchema(&db, error)) {
       SetStartupError(db, error);
       return db;
-    }
-  }
-
-  // We might have to initialize the schema in some attached databases now, if they were deleted and don't match up with the main schema version.
-  keys = attached_databases_.keys();
-  for (const QString &key : std::as_const(keys)) {
-    if (attached_databases_.value(key).is_temporary_ && attached_databases_.value(key).schema_.isEmpty()) {
-      continue;
-    }
-    // Find out if there are any tables in this database
-    SqlQuery q(db);
-    q.prepare(QStringLiteral("SELECT ROWID FROM %1.sqlite_master WHERE type='table'").arg(key));
-    if (!q.Exec() || !q.next()) {
-      q.finish();
-      QString error;
-      if (!ExecSchemaCommandsFromFile(db, attached_databases_.value(key).schema_, 0, error)) {
-        SetStartupError(db, tr("Could not create the database %1: %2").arg(key, error));
-        return db;
-      }
     }
   }
 
@@ -338,79 +299,6 @@ void Database::SetStartupError(const QSqlDatabase &db, const QString &error) {
 
 }
 
-void Database::RecreateAttachedDb(const QString &database_name) {
-
-  if (!attached_databases_.contains(database_name)) {
-    qLog(Warning) << "Attached database does not exist:" << database_name;
-    return;
-  }
-
-  const QString filename = attached_databases_.value(database_name).filename_;
-
-  QMutexLocker l(&mutex_);
-  {
-    QSqlDatabase db(Connect());
-
-    SqlQuery q(db);
-    q.prepare(u"DETACH DATABASE :alias"_s);
-    q.BindValue(u":alias"_s, database_name);
-    if (!q.Exec()) {
-      qLog(Warning) << "Failed to detach database" << database_name;
-      return;
-    }
-
-    if (!QFile::remove(filename)) {
-      qLog(Warning) << "Failed to remove file" << filename;
-    }
-  }
-
-  // We can't just re-attach the database now because it needs to be done for each thread.
-  // Close all the database connections, so each thread will re-attach it when they next connect.
-  const QStringList connection_names = QSqlDatabase::connectionNames();
-  for (const QString &name : connection_names) {
-    QSqlDatabase::removeDatabase(name);
-  }
-
-}
-
-void Database::AttachDatabase(const QString &database_name, const AttachedDatabase &database) {
-  attached_databases_[database_name] = database;
-}
-
-void Database::AttachDatabaseOnDbConnection(const QString &database_name, const AttachedDatabase &database, QSqlDatabase &db) {
-
-  AttachDatabase(database_name, database);
-
-  // Attach the db
-  SqlQuery q(db);
-  q.prepare(u"ATTACH DATABASE :filename AS :alias"_s);
-  q.BindValue(u":filename"_s, database.filename_);
-  q.BindValue(u":alias"_s, database_name);
-  if (!q.Exec()) {
-    qFatal("Couldn't attach external database '%s'", database_name.toLatin1().constData());
-  }
-
-}
-
-void Database::DetachDatabase(const QString &database_name) {
-
-  QMutexLocker l(&mutex_);
-  {
-    QSqlDatabase db(Connect());
-
-    SqlQuery q(db);
-    q.prepare(u"DETACH DATABASE :alias"_s);
-    q.BindValue(u":alias"_s, database_name);
-    if (!q.Exec()) {
-      qLog(Warning) << "Failed to detach database" << database_name;
-      return;
-    }
-  }
-
-  attached_databases_.remove(database_name);
-
-}
-
 bool Database::UpdateDatabaseSchema(const int version, QSqlDatabase &db, QString &error) {
 
   QString filename;
@@ -423,35 +311,6 @@ bool Database::UpdateDatabaseSchema(const int version, QSqlDatabase &db, QString
   }
 
   return ExecSchemaCommandsFromFile(db, filename, version - 1, error);
-
-}
-
-void Database::UrlEncodeFilenameColumn(const QString &table, QSqlDatabase &db) {
-
-  SqlQuery select(db);
-  select.prepare(QStringLiteral("SELECT ROWID, filename FROM %1").arg(table));
-  SqlQuery update(db);
-  update.prepare(QStringLiteral("UPDATE %1 SET filename=:filename WHERE ROWID=:id").arg(table));
-  if (!select.Exec()) {
-    ReportErrors(select);
-  }
-
-  while (select.next()) {
-    const int rowid = select.value(0).toInt();
-    const QString filename = select.value(1).toString();
-
-    if (filename.isEmpty() || filename.contains("://"_L1)) {
-      continue;
-    }
-
-    const QUrl url = QUrl::fromLocalFile(filename);
-
-    update.BindValue(u":filename"_s, url.toEncoded());
-    update.BindValue(u":id"_s, rowid);
-    if (!update.Exec()) {
-      ReportErrors(update);
-    }
-  }
 
 }
 
@@ -553,22 +412,6 @@ QStringList Database::SongsTables(QSqlDatabase &db, const int schema_version) {
   const QStringList &tables = db.tables();
   for (const QString &table : tables) {
     if (table == "songs"_L1 || table.endsWith("_songs"_L1)) ret << table;
-  }
-
-  // look for the tables in attached dbs
-  const QStringList keys = attached_databases_.keys();
-  for (const QString &key : keys) {
-    SqlQuery q(db);
-    q.prepare(QStringLiteral("SELECT NAME FROM %1.sqlite_master WHERE type='table' AND (name='songs' OR name LIKE '%songs')").arg(key));
-    if (q.Exec()) {
-      while (q.next()) {
-        QString tab_name = key + QLatin1Char('.') + q.value(0).toString();
-        ret << tab_name;
-      }
-    }
-    else {
-      ReportErrors(q);
-    }
   }
 
   ret << u"playlist_items"_s;
