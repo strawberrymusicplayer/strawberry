@@ -82,9 +82,14 @@ static void GLog(const gchar *domain, GLogLevelFlags level, const gchar *message
 
   Q_UNUSED(user_data)
 
-  switch (level) {
-    case G_LOG_FLAG_RECURSION:
-    case G_LOG_FLAG_FATAL:
+  // The level is combined with flags, like G_LOG_FLAG_FATAL for errors, which are always fatal, so only the level is compared.
+  // Fatal messages are logged as errors, also warnings made fatal with G_DEBUG, since the application is aborted after them.
+  if ((level & G_LOG_FLAG_FATAL) != 0) {
+    qLogCat(Error, domain) << message;
+    return;
+  }
+
+  switch (level & G_LOG_LEVEL_MASK) {
     case G_LOG_LEVEL_ERROR:
     case G_LOG_LEVEL_CRITICAL:
       qLogCat(Error, domain) << message;

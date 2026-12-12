@@ -350,6 +350,49 @@ TEST(UtilitiesTest, FiddleFileExtension) {
 
 }
 
+namespace {
+
+QStringList *sCapturedMessages = nullptr;
+
+void CaptureMessage(const QtMsgType type, const QMessageLogContext &context, const QString &message) {
+
+  Q_UNUSED(type)
+  Q_UNUSED(context)
+
+  if (sCapturedMessages) sCapturedMessages->append(message);
+
+}
+
+}  // namespace
+
+// Regression test: the level of the GLib messages was compared with the flags, so fatal errors, which have G_LOG_FLAG_FATAL, were logged at debug level, and were hidden with the default levels before the application was aborted.
+TEST(UtilitiesTest, GLibLogHandlerUsesTheLevelWithoutTheFlags) {
+
+  // GLib aborts after a fatal message, so the handler is called directly, like GLib calls it, after getting it back from GLib.
+  logging::InstallGLibLogHandler();
+  const GLogFunc handler = g_log_set_default_handler(g_log_default_handler, nullptr);
+  ASSERT_NE(nullptr, handler);
+
+  QStringList messages;
+  sCapturedMessages = &messages;
+  const QtMessageHandler original_message_handler = qInstallMessageHandler(&CaptureMessage);
+  handler("Probe", static_cast<GLogLevelFlags>(G_LOG_LEVEL_ERROR | G_LOG_FLAG_FATAL), "fatal error", nullptr);
+  handler("Probe", static_cast<GLogLevelFlags>(G_LOG_LEVEL_WARNING | G_LOG_FLAG_FATAL), "fatal warning", nullptr);
+  handler("Probe", static_cast<GLogLevelFlags>(G_LOG_LEVEL_CRITICAL | G_LOG_FLAG_RECURSION), "recursive critical", nullptr);
+  handler("Probe", G_LOG_LEVEL_WARNING, "warning", nullptr);
+  handler("Probe", G_LOG_LEVEL_MESSAGE, "message", nullptr);
+  qInstallMessageHandler(original_message_handler);
+  sCapturedMessages = nullptr;
+
+  ASSERT_EQ(5, messages.count());
+  EXPECT_TRUE(messages.at(0).contains(" ERROR "_L1) && messages.at(0).contains("fatal error"_L1)) << messages.at(0).toStdString();
+  EXPECT_TRUE(messages.at(1).contains(" ERROR "_L1) && messages.at(1).contains("fatal warning"_L1)) << messages.at(1).toStdString();
+  EXPECT_TRUE(messages.at(2).contains(" ERROR "_L1) && messages.at(2).contains("recursive critical"_L1)) << messages.at(2).toStdString();
+  EXPECT_TRUE(messages.at(3).contains(" WARN "_L1) && messages.at(3).contains("warning"_L1)) << messages.at(3).toStdString();
+  EXPECT_TRUE(messages.at(4).contains(" INFO "_L1) && messages.at(4).contains("message"_L1)) << messages.at(4).toStdString();
+
+}
+
 TEST(UtilitiesTest, SetEnvGetEnv) {
 
   QString var = u"STRAWBERRY_UNIT_TEST_"_s + Utilities::GetRandomStringWithCharsAndNumbers(20);
