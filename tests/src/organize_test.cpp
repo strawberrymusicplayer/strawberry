@@ -259,7 +259,8 @@ class AlbumCoverStorage : public MusicStorage {
     if (!destination_is_source) {
       if (!QFile::copy(job.source_, destination)) return false;
       // QFile::copy() sets the permissions for the current user as the permissions of the owner, which makes the copy of a read-only song writable as root, the copy gets the permissions like in FilesystemMusicStorage.
-      QFile::setPermissions(destination, Utilities::FilePermissions(job.source_));
+      const std::optional<QFileDevice::Permissions> permissions = Utilities::FilePermissions(job.source_);
+      if (permissions.has_value()) QFile::setPermissions(destination, permissions.value());
     }
     // Storage without a directory only gets the song file, like MTP devices, the cover file is not written.
     if (job.albumcover_ && !job.cover_source_.isEmpty() && !job.cover_dest_.isEmpty() && !without_directory_) {

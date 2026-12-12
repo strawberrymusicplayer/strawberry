@@ -194,9 +194,9 @@ QString StageFileCopy(const QString &source, const QString &destination, const b
     // The temporary file is only kept when the copy is complete, it's removed by the destructor otherwise, also when remove() above fails because flushing the file failed again.
     destination_file.setAutoRemove(false);
 
-    // The permissions are set before the copy is renamed, so it doesn't have other permissions at the destination.
+    // The permissions are set before the copy is renamed, so it doesn't have other permissions at the destination, they're read from the open source file, so they're not lost when it's removed while copying.
     // Some filesystems, like FAT, exFAT and CIFS, can't set them, then the copy has the permissions of the filesystem, like QFile::copy() does.
-    if (!destination_file.setPermissions(Utilities::FilePermissions(source_file.fileName()))) {
+    if (!destination_file.setPermissions(Utilities::FilePermissions(source_file))) {
       qLog(Warning) << "Could not set the permissions of" << destination << destination_file.errorString();
     }
   }

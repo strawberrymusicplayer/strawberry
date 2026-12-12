@@ -369,13 +369,13 @@ TEST(UtilitiesTest, FilePermissionsLeavesOutPermissionsForCurrentUser) {
   file.close();
 
   ASSERT_TRUE(QFile::setPermissions(filename, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
-  QFileDevice::Permissions permissions = Utilities::FilePermissions(filename);
+  QFileDevice::Permissions permissions = Utilities::FilePermissions(filename).value_or(QFileDevice::Permissions());
   EXPECT_TRUE(permissions.testFlag(QFileDevice::ReadOwner));
   EXPECT_TRUE(permissions.testFlag(QFileDevice::WriteOwner));
   EXPECT_FALSE(permissions.testAnyFlags(QFileDevice::ReadUser | QFileDevice::WriteUser | QFileDevice::ExeUser));
 
   ASSERT_TRUE(QFile::setPermissions(filename, QFileDevice::ReadOwner));
-  permissions = Utilities::FilePermissions(filename);
+  permissions = Utilities::FilePermissions(filename).value_or(QFileDevice::Permissions());
   EXPECT_TRUE(permissions.testFlag(QFileDevice::ReadOwner));
   EXPECT_FALSE(permissions.testFlag(QFileDevice::WriteOwner));
   EXPECT_FALSE(permissions.testAnyFlags(QFileDevice::ReadUser | QFileDevice::WriteUser | QFileDevice::ExeUser));
@@ -386,10 +386,37 @@ TEST(UtilitiesTest, FilePermissionsLeavesOutPermissionsForCurrentUser) {
   ASSERT_TRUE(copy_file.open(QIODevice::WriteOnly));
   copy_file.close();
   ASSERT_TRUE(QFile::setPermissions(copy_filename, permissions));
-  EXPECT_FALSE(Utilities::FilePermissions(copy_filename).testFlag(QFileDevice::WriteOwner));
+  EXPECT_FALSE(Utilities::FilePermissions(copy_filename).value_or(QFileDevice::Permissions()).testFlag(QFileDevice::WriteOwner));
 
   QFile::setPermissions(filename, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
   QFile::setPermissions(copy_filename, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+
+}
+
+// Regression test: when the file couldn't be read, no permissions were returned, so a copy of a file which was removed while copying got no permissions.
+TEST(UtilitiesTest, FilePermissionsOfRemovedFile) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  const QString filename = temp_dir.filePath(u"song.flac"_s);
+  QFile file(filename);
+  ASSERT_TRUE(file.open(QIODevice::ReadWrite));
+  ASSERT_TRUE(file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup));
+
+  // A file which doesn't exist has no permissions to give a copy.
+  EXPECT_FALSE(Utilities::FilePermissions(temp_dir.filePath(u"missing.flac"_s)).has_value());
+
+#ifdef Q_OS_UNIX
+  // The permissions of the open file are read from the file itself, also after it's removed.
+  ASSERT_TRUE(QFile::remove(filename));
+  EXPECT_FALSE(Utilities::FilePermissions(filename).has_value());
+  const QFileDevice::Permissions permissions = Utilities::FilePermissions(file);
+  EXPECT_TRUE(permissions.testFlags(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup));
+  EXPECT_FALSE(permissions.testAnyFlags(QFileDevice::ReadUser | QFileDevice::WriteUser | QFileDevice::ExeUser));
+#else
+  EXPECT_TRUE(Utilities::FilePermissions(file).testFlag(QFileDevice::ReadOwner));
+#endif
 
 }
 

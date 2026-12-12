@@ -20,6 +20,7 @@
 #include "config.h"
 
 #include <cstdio>
+#include <optional>
 
 #include <QtGlobal>
 #include <QFileInfo>
@@ -73,7 +74,7 @@ bool FileWriteGuard::Commit() {
   const QFileInfo fileinfo(filename_);
 
   // Capture the original file's permissions so they can be restored: QTemporaryFile creates the temporary file with restrictive (owner-only) permissions, and it would otherwise carry those over to the destination once renamed into place.
-  const QFile::Permissions permissions = Utilities::FilePermissions(filename_);
+  const std::optional<QFile::Permissions> permissions = Utilities::FilePermissions(filename_);
 
   QTemporaryFile temp_file(fileinfo.absolutePath() + "/.strawberry_tag_XXXXXX"_L1);
   if (!temp_file.open()) {
@@ -88,7 +89,7 @@ bool FileWriteGuard::Commit() {
   }
 
   // Restore the destination's original permissions on the temporary file before it replaces the destination.
-  if (permissions != QFile::Permissions() && !QFile::setPermissions(temp_filename, permissions)) {
+  if (permissions.has_value() && !QFile::setPermissions(temp_filename, permissions.value())) {
     qLog(Warning) << "Failed to restore permissions on" << temp_filename;
   }
 

@@ -23,6 +23,7 @@
 #include <QtGlobal>
 
 #include <memory>
+#include <optional>
 #include <vector>
 #include <utility>
 #include <cerrno>
@@ -149,6 +150,13 @@ namespace {
 
 // Files are copied and compared in chunks, so large files are not held in memory.
 constexpr qint64 kFileChunkSize = 64 * 1024;
+
+// The permissions for the current user are from what the user can do with the file, not the permissions of the owner.
+QFileDevice::Permissions WithoutUserPermissions(const QFileDevice::Permissions permissions) {
+
+  return permissions & ~QFileDevice::Permissions(QFileDevice::ReadUser | QFileDevice::WriteUser | QFileDevice::ExeUser);
+
+}
 
 bool IsLink(const QFileInfo &fileinfo) {
   return fileinfo.isSymLink() || fileinfo.isJunction();
@@ -399,9 +407,20 @@ bool RemoveRecursive(const QString &path) {
 
 }
 
-QFileDevice::Permissions FilePermissions(const QString &filename) {
+std::optional<QFileDevice::Permissions> FilePermissions(const QString &filename) {
 
-  return QFile::permissions(filename) & ~QFileDevice::Permissions(QFileDevice::ReadUser | QFileDevice::WriteUser | QFileDevice::ExeUser);
+  // QFile::permissions() returns no permissions when the file can't be read, so whether it exists is checked after reading them, then a file which is removed in between is not given as having no permissions.
+  const QFileInfo fileinfo(filename);
+  const QFileDevice::Permissions permissions = fileinfo.permissions();
+  if (!fileinfo.exists()) return std::nullopt;
+
+  return WithoutUserPermissions(permissions);
+
+}
+
+QFileDevice::Permissions FilePermissions(const QFileDevice &file) {
+
+  return WithoutUserPermissions(file.permissions());
 
 }
 
