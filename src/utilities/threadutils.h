@@ -33,6 +33,9 @@ enum class IoPriority {
 
 long SetThreadIOPriority(const IoPriority priority);
 
+// Resets the I/O priority of the calling thread to the priority of the main thread, which keeps the priority the process was started with, like with ionice.
+long ResetThreadIOPriority();
+
 }  // namespace Utilities
 
 #endif  // THREADUTILS_H

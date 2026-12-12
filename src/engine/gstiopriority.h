@@ -28,7 +28,7 @@
 #include "utilities/threadutils.h"
 
 // Sets the I/O priority of the streaming threads of a pipeline, which read the files.
-// The streaming threads are from a thread pool which all pipelines share, so the priority is set when a thread enters a task of the pipeline, and reset when it leaves, otherwise a thread could keep the priority when it's reused for playback.
+// The streaming threads are from a thread pool which all pipelines share, so the priority is set when a thread enters a task of the pipeline, and reset to the priority Strawberry was started with when it leaves, otherwise a thread could keep the priority when it's reused for playback.
 // The stream status messages are posted from the streaming thread itself, so call it from the synchronous bus handler, also while the pipeline is stopped, so the priority is reset.
 inline void GstSetStreamingThreadIOPriority(GstMessage *message, const Utilities::IoPriority io_priority) {
 
@@ -42,7 +42,7 @@ inline void GstSetStreamingThreadIOPriority(GstMessage *message, const Utilities
       Utilities::SetThreadIOPriority(io_priority);
       break;
     case GST_STREAM_STATUS_TYPE_LEAVE:
-      Utilities::SetThreadIOPriority(Utilities::IoPriority::IOPRIO_CLASS_NONE);
+      Utilities::ResetThreadIOPriority();
       break;
     default:
       break;

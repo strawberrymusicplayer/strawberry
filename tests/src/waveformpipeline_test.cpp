@@ -46,15 +46,16 @@ using namespace Qt::Literals::StringLiterals;
 namespace {
 
 #ifdef Q_OS_LINUX
-// Regression test: the idle I/O priority was only set on the thread starting the pipeline, the files are read by the GStreamer streaming threads, which are from a thread pool shared with playback.
-TEST(WaveformPipelineTest, StreamingThreadsGetTheIOPriorityWhileStreaming) {
+struct IOPriorities {
+  long enter = -1;
+  long leave = -1;
+};
+
+// Runs a pipeline with the bus handler which sets the idle I/O priority, and returns the I/O priority of the streaming thread when it entered and left the task.
+IOPriorities StreamingThreadIOPriorities() {
 
   GstStartup::Initialize();
 
-  struct IOPriorities {
-    long enter = -1;
-    long leave = -1;
-  };
   IOPriorities io_priorities;
 
   // The I/O priority of the streaming thread is read in the thread itself, after the helper handled the message.
@@ -74,7 +75,8 @@ TEST(WaveformPipelineTest, StreamingThreadsGetTheIOPriorityWhileStreaming) {
   };
 
   GstElement *pipeline = gst_parse_launch("audiotestsrc num-buffers=10 ! fakesink", nullptr);
-  ASSERT_TRUE(pipeline);
+  EXPECT_TRUE(pipeline);
+  if (!pipeline) return io_priorities;
   GstBus *bus = gst_element_get_bus(pipeline);
   gst_bus_set_sync_handler(bus, sync_handler, &io_priorities, nullptr);
   gst_element_set_state(pipeline, GST_STATE_PLAYING);
@@ -85,9 +87,40 @@ TEST(WaveformPipelineTest, StreamingThreadsGetTheIOPriorityWhileStreaming) {
   gst_object_unref(bus);
   gst_object_unref(pipeline);
 
-  // The streaming thread has the idle class while streaming, and the priority is reset when it leaves.
+  return io_priorities;
+
+}
+
+// Regression test: the idle I/O priority was only set on the thread starting the pipeline, the files are read by the GStreamer streaming threads, which are from a thread pool shared with playback.
+TEST(WaveformPipelineTest, StreamingThreadsGetTheIOPriorityWhileStreaming) {
+
+  const long main_thread_io_priority = syscall(SYS_ioprio_get, 1, getpid());
+  ASSERT_GE(main_thread_io_priority, 0);
+
+  const IOPriorities io_priorities = StreamingThreadIOPriorities();
+
+  // The streaming thread has the idle class while streaming, and the priority of the main thread when it leaves.
   EXPECT_EQ(static_cast<long>(Utilities::IoPriority::IOPRIO_CLASS_IDLE), io_priorities.enter >> 13);
-  EXPECT_EQ(0, io_priorities.leave);
+  EXPECT_EQ(main_thread_io_priority, io_priorities.leave);
+
+}
+
+// Regression test: when it left, the streaming thread got no I/O priority, not the priority Strawberry was started with, like with "ionice -c2 -n7".
+TEST(WaveformPipelineTest, StreamingThreadsGetTheStartupIOPriorityWhenLeaving) {
+
+  // The test runs in the main thread, its I/O priority is set like ionice does for the process, the best effort class with level 7.
+  ASSERT_EQ(getpid(), syscall(SYS_gettid));
+  const long main_thread_io_priority = syscall(SYS_ioprio_get, 1, 0);
+  ASSERT_GE(main_thread_io_priority, 0);
+  const long startup_io_priority = (static_cast<long>(Utilities::IoPriority::IOPRIO_CLASS_BE) << 13) | 7;
+  ASSERT_EQ(0, syscall(SYS_ioprio_set, 1, 0, startup_io_priority));
+
+  const IOPriorities io_priorities = StreamingThreadIOPriorities();
+
+  ASSERT_EQ(0, syscall(SYS_ioprio_set, 1, 0, main_thread_io_priority));
+
+  EXPECT_EQ(static_cast<long>(Utilities::IoPriority::IOPRIO_CLASS_IDLE), io_priorities.enter >> 13);
+  EXPECT_EQ(startup_io_priority, io_priorities.leave);
 
 }
 #endif  // Q_OS_LINUX

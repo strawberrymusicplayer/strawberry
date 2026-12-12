@@ -18,7 +18,11 @@
  *
  */
 
+#include <cerrno>
+#include <mutex>
+
 #include <QtGlobal>
+#include <QString>
 
 #ifdef Q_OS_LINUX
 #  include <unistd.h>
@@ -29,6 +33,7 @@
 #  include <sys/resource.h>
 #endif
 
+#include "core/logging.h"
 #include "threadutils.h"
 
 namespace Utilities {
@@ -49,15 +54,55 @@ long GetThreadId() {
 }  // namespace
 #endif  // Q_OS_LINUX
 
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
+namespace {
+
+// The I/O priority is set each time a streaming thread enters or leaves a task, so when it can't be set, like in a sandbox which blocks it, it's only logged once.
+void LogIOPriorityFailure(const int error) {
+
+  static std::once_flag io_priority_failure_logged;
+  std::call_once(io_priority_failure_logged, [error]() { qLog(Warning) << "Failed to set the I/O priority of a thread:" << qt_error_string(error); });
+
+}
+
+}  // namespace
+#endif
+
 long SetThreadIOPriority(const IoPriority priority) {
 
 #ifdef Q_OS_LINUX
   const int level = priority == IoPriority::IOPRIO_CLASS_NONE ? 0 : kIoPrioLevel;
-  return syscall(SYS_ioprio_set, kIoPrioWhoProcess, GetThreadId(), level | static_cast<int>(priority) << kIoPrioClassShift);
+  const long result = syscall(SYS_ioprio_set, kIoPrioWhoProcess, GetThreadId(), level | static_cast<int>(priority) << kIoPrioClassShift);
+  if (result != 0) LogIOPriorityFailure(errno);
+  return result;
 #elif defined(Q_OS_MACOS)
-  return setpriority(PRIO_DARWIN_THREAD, 0, priority == IoPriority::IOPRIO_CLASS_IDLE ? PRIO_DARWIN_BG : 0);
+  const int result = setpriority(PRIO_DARWIN_THREAD, 0, priority == IoPriority::IOPRIO_CLASS_IDLE ? PRIO_DARWIN_BG : 0);
+  if (result != 0) LogIOPriorityFailure(errno);
+  return result;
 #else
   Q_UNUSED(priority);
+  return 0;
+#endif
+
+}
+
+long ResetThreadIOPriority() {
+
+#ifdef Q_OS_LINUX
+  // The thread ID of the main thread is the process ID, Strawberry doesn't set the priority of the main thread, so it has the priority the process was started with.
+  // It's read each time, so a priority set with ionice for the running process is used too.
+  const long main_thread_io_priority = syscall(SYS_ioprio_get, kIoPrioWhoProcess, getpid());
+  if (main_thread_io_priority < 0) {
+    LogIOPriorityFailure(errno);
+    return SetThreadIOPriority(IoPriority::IOPRIO_CLASS_NONE);
+  }
+  const long result = syscall(SYS_ioprio_set, kIoPrioWhoProcess, GetThreadId(), main_thread_io_priority);
+  if (result != 0) LogIOPriorityFailure(errno);
+  return result;
+#elif defined(Q_OS_MACOS)
+  // The background priority of the process is separate from the background priority of the thread, so resetting the thread keeps the priority of the process.
+  return SetThreadIOPriority(IoPriority::IOPRIO_CLASS_NONE);
+#else
   return 0;
 #endif
 
