@@ -231,10 +231,6 @@ int main(int argc, char *argv[]) {
 
   QThread::currentThread()->setObjectName(u"Main"_s);
 
-  if (QGuiApplication::platformName() != "wayland"_L1) {
-    QGuiApplication::setWindowIcon(IconLoader::Load(u"strawberry"_s));
-  }
-
 #if defined(USE_BUNDLE)
   qLog(Debug) << "Looking for resources in" << QCoreApplication::libraryPaths();
 #endif
@@ -283,6 +279,10 @@ int main(int argc, char *argv[]) {
 #endif
 
   IconLoader::Init();
+
+  if (QGuiApplication::platformName() != "wayland"_L1) {
+    QGuiApplication::setWindowIcon(IconLoader::Load(u"strawberry"_s));
+  }
 
 #ifdef HAVE_TRANSLATIONS
 
