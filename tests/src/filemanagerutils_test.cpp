@@ -329,6 +329,49 @@ TEST_F(FileManagerUtilsTest, NoDirectoriesDoesNotQueryDefaultFileManager) {
 
 }
 
+// The file in a directory which is opened is the first one which exists, a file which doesn't exist doesn't skip the directory.
+TEST_F(FileManagerUtilsTest, MissingFileDoesNotSkipItsDirectory) {
+
+  WriteDesktopFile(WriteFileManager(u"dolphin"_s) + u" --new-window %U"_s);
+
+  Utilities::OpenInFileBrowser(QList<QUrl>() << FileUrl(u"a/missing.flac"_s) << FileUrl(u"a/1.flac"_s));
+
+  const QList<QStringList> starts = WaitForFileManagerStarts(1);
+  ASSERT_EQ(1, starts.count());
+  EXPECT_EQ(QStringList() << u"--new-window"_s << u"--select"_s << FilePath(u"a/1.flac"_s), starts.first());
+
+}
+
+// With too many directories, nothing is opened, also now that the files after the limit are not checked.
+TEST_F(FileManagerUtilsTest, TooManyDirectoriesOpensNothing) {
+
+  WriteDesktopFile(WriteFileManager(u"nautilus"_s) + u" %U"_s);
+
+  QList<QUrl> urls;
+  for (int i = 0; i < 52; ++i) {
+    const QString file = u"many/%1/song.flac"_s.arg(i);
+    ASSERT_TRUE(QDir().mkpath(QFileInfo(FilePath(file)).path()));
+    QFile song_file(FilePath(file));
+    ASSERT_TRUE(song_file.open(QIODevice::WriteOnly));
+    urls << FileUrl(file);
+  }
+
+  QWidget parent;
+  QMessageBox::Icon dialog_icon = QMessageBox::NoIcon;
+  QTimer::singleShot(0, &parent, [&dialog_icon]() {
+    QMessageBox *messagebox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    if (!messagebox) return;
+    dialog_icon = messagebox->icon();
+    messagebox->reject();
+  });
+
+  Utilities::OpenInFileBrowser(urls, &parent);
+
+  EXPECT_EQ(QMessageBox::Critical, dialog_icon);
+  EXPECT_EQ(0, XdgMimeCalls());
+
+}
+
 // Regression test: the dialog asking about opening many directories had no parent, so it could open behind the main window instead of over it.
 TEST_F(FileManagerUtilsTest, ConfirmationDialogHasTheParent) {
 

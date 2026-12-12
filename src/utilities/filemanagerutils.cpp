@@ -257,12 +257,15 @@ void OpenInFileBrowser(const QList<QUrl> &urls, QWidget *parent) {
     if (!url.isLocalFile()) {
       continue;
     }
-    QString path = url.toLocalFile();
-    if (!QFile::exists(path)) continue;
-
+    const QString path = url.toLocalFile();
+    // The directory is checked first, so only the files are checked until one in each directory exists, checking a file can be slow, like on a network filesystem, and it's done on the GUI thread.
     const QString directory = QFileInfo(path).dir().path();
     if (dirs.contains(directory)) continue;
+    if (!QFile::exists(path)) continue;
+
     dirs.insert(directory, url);
+    // With too many directories, none of them are opened, so the rest of the files are not checked.
+    if (dirs.count() > kMaxDirectories) break;
   }
 
   if (dirs.count() > kMaxDirectories) {
