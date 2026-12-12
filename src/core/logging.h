@@ -59,7 +59,7 @@ class NullDevice : public QIODevice {
   qint64 writeData(const char *data, qint64 len) override { Q_UNUSED(data) return len; }
 };
 
-enum Level {
+enum Level : int {
   Level_Fatal = -1,
   Level_Error = 0,
   Level_Warning,

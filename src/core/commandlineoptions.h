@@ -99,7 +99,7 @@ class CommandlineOptions {
 
  private:
   // These are "invalid" characters to pass to getopt_long for options that shouldn't have a short (single character) option.
-  enum LongOptions {
+  enum LongOptions : int {
     VolumeUp = 256,
     VolumeDown,
     SeekTo,

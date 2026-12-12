@@ -44,7 +44,7 @@ class MusicStorage {
   explicit MusicStorage();
   virtual ~MusicStorage() = default;
 
-  enum Role {
+  enum Role : int {
     Role_Storage = Qt::UserRole + 100,
     Role_StorageForceConnect,
     Role_Capacity,
