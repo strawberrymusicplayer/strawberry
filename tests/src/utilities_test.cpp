@@ -953,6 +953,26 @@ TEST(UtilitiesTest, PathIsInsideDirectory) {
 
 #ifndef Q_OS_WIN32
 // Regression test: removing a directory followed the links to directories in it, so the files in the directories they link to were removed too.
+// Regression test: on Windows, a read-only file couldn't be removed, so the directory was left with only some of its files removed.
+TEST(UtilitiesTest, RemoveRecursiveRemovesReadOnlyFiles) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  const QString directory = temp_dir.filePath(u"album"_s);
+  ASSERT_TRUE(QDir().mkpath(directory + u"/cd1"_s));
+  for (const QString &filename : {u"/1.flac"_s, u"/cd1/2.flac"_s, u"/cd1/3.flac"_s}) {
+    QFile file(directory + filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.close();
+  }
+  ASSERT_TRUE(QFile::setPermissions(directory + u"/cd1/2.flac"_s, QFileDevice::ReadOwner | QFileDevice::ReadUser));
+
+  EXPECT_TRUE(Utilities::RemoveRecursive(directory));
+  EXPECT_FALSE(QFileInfo::exists(directory));
+
+}
+
 TEST(UtilitiesTest, RemoveRecursiveDoesNotFollowLinks) {
 
   QTemporaryDir temp_dir;

@@ -155,6 +155,28 @@ bool RemoveLink(const QString &path) {
   return QFile::remove(path) || QDir().rmdir(path);
 }
 
+// Removes the file, also when it's read-only, which can't be removed on Windows without making it writable, returns true when the file is gone.
+bool RemoveFileAlsoReadOnly(const QString &filename) {
+
+  // A link to a file which doesn't exist is still there, although it doesn't exist as a file.
+  const auto entry_exists = [&filename]() {
+    const QFileInfo fileinfo(filename);
+    return fileinfo.exists() || fileinfo.isSymLink();
+  };
+
+  if (QFile::remove(filename) || !entry_exists()) return true;
+
+#ifdef Q_OS_WIN
+  // Only on Windows a read-only file can't be removed, on Unix removing a file doesn't depend on its permissions, and setting them would change the file a link links to.
+  QFile::setPermissions(filename, QFile::permissions(filename) | QFileDevice::WriteOwner);
+
+  return QFile::remove(filename) || !entry_exists();
+#else
+  return false;
+#endif
+
+}
+
 #ifdef Q_OS_WIN32
 enum class DirectoryIdResult {
   NotDirectory,
@@ -364,7 +386,8 @@ bool RemoveRecursive(const QString &path) {
       success = RemoveRecursive(child_path);
     }
     else {
-      success = QFile::remove(child_path);
+      // Read-only files are removed too, otherwise on Windows the directory would be left with only some of its files removed.
+      success = RemoveFileAlsoReadOnly(child_path);
     }
     if (!success) {
       return false;
@@ -383,22 +406,7 @@ QFileDevice::Permissions FilePermissions(const QString &filename) {
 
 bool RemoveTemporaryFile(const QString &filename) {
 
-  // A link to a file which doesn't exist is still there, although it doesn't exist as a file.
-  const auto entry_exists = [&filename]() {
-    const QFileInfo fileinfo(filename);
-    return fileinfo.exists() || fileinfo.isSymLink();
-  };
-
-  if (QFile::remove(filename) || !entry_exists()) return true;
-
-#ifdef Q_OS_WIN
-  // Only on Windows a read-only file can't be removed, on Unix removing a file doesn't depend on its permissions, and setting them would change the file a link links to.
-  QFile::setPermissions(filename, QFile::permissions(filename) | QFileDevice::WriteOwner);
-
-  return QFile::remove(filename) || !entry_exists();
-#else
-  return false;
-#endif
+  return RemoveFileAlsoReadOnly(filename);
 
 }
 
