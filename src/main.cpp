@@ -497,13 +497,13 @@ int main(int argc, char *argv[]) {
     QMetaObject::invokeMethod(&w, [&w, message]() { w.CommandlineOptionsReceived(message); }, Qt::QueuedConnection);
   }
 
-  int ret = QCoreApplication::exec();
+  const int exit_code = QCoreApplication::exec();
 
 #if defined(__MINGW32__) && !defined(HAVE_WINPTHREADS)
   // Workaround crash on exit with the GCC win32 threading model (not needed with winpthreads).
-  TerminateProcess(GetCurrentProcess(), 0);
+  TerminateProcess(GetCurrentProcess(), static_cast<UINT>(exit_code));
 #endif
 
-  return ret;
+  return exit_code;
 
 }
