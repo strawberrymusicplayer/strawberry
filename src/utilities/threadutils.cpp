@@ -39,7 +39,7 @@ namespace {
 // From the ioprio_set system call, the priority is the class shifted by 13 bits, with the level within the class in the lower bits.
 constexpr int kIoPrioWhoProcess = 1;
 constexpr int kIoPrioClassShift = 13;
-// The level within the class, from 0 (highest) to 7 (lowest), 4 is the default, and the idle class has no levels.
+// The level within the class, from 0 (highest) to 7 (lowest), 4 is the default, the idle class has no levels, and the class none, which resets the priority, is rejected with a level.
 constexpr int kIoPrioLevel = 4;
 
 long GetThreadId() {
@@ -52,7 +52,8 @@ long GetThreadId() {
 long SetThreadIOPriority(const IoPriority priority) {
 
 #ifdef Q_OS_LINUX
-  return syscall(SYS_ioprio_set, kIoPrioWhoProcess, GetThreadId(), kIoPrioLevel | static_cast<int>(priority) << kIoPrioClassShift);
+  const int level = priority == IoPriority::IOPRIO_CLASS_NONE ? 0 : kIoPrioLevel;
+  return syscall(SYS_ioprio_set, kIoPrioWhoProcess, GetThreadId(), level | static_cast<int>(priority) << kIoPrioClassShift);
 #elif defined(Q_OS_MACOS)
   return setpriority(PRIO_DARWIN_THREAD, 0, priority == IoPriority::IOPRIO_CLASS_IDLE ? PRIO_DARWIN_BG : 0);
 #else

@@ -30,7 +30,13 @@
 #include <QCoreApplication>
 #include <QSignalSpy>
 
+#ifdef Q_OS_LINUX
+#  include <unistd.h>
+#  include <sys/syscall.h>
+#endif
+
 #include "engine/gststartup.h"
+#include "engine/gstiopriority.h"
 #include "waveform/waveformpipeline.h"
 
 #include "test_utils.h"
@@ -38,6 +44,53 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
+
+#ifdef Q_OS_LINUX
+// Regression test: the idle I/O priority was only set on the thread starting the pipeline, the files are read by the GStreamer streaming threads, which are from a thread pool shared with playback.
+TEST(WaveformPipelineTest, StreamingThreadsGetTheIOPriorityWhileStreaming) {
+
+  GstStartup::Initialize();
+
+  struct IOPriorities {
+    long enter = -1;
+    long leave = -1;
+  };
+  IOPriorities io_priorities;
+
+  // The I/O priority of the streaming thread is read in the thread itself, after the helper handled the message.
+  const GstBusSyncHandler sync_handler = [](GstBus *bus, GstMessage *message, gpointer data) {
+    GstStreamingThreadIOPriorityBusSyncHandler(bus, message, GINT_TO_POINTER(static_cast<int>(Utilities::IoPriority::IOPRIO_CLASS_IDLE)));
+    if (GST_MESSAGE_TYPE(message) == GST_MESSAGE_STREAM_STATUS) {
+      GstStreamStatusType type = GST_STREAM_STATUS_TYPE_CREATE;
+      GstElement *owner = nullptr;
+      gst_message_parse_stream_status(message, &type, &owner);
+      IOPriorities *priorities = static_cast<IOPriorities*>(data);
+      // ioprio_get() for the calling thread, the class is in the bits from 13.
+      const long io_priority = syscall(SYS_ioprio_get, 1, 0);
+      if (type == GST_STREAM_STATUS_TYPE_ENTER) priorities->enter = io_priority;
+      if (type == GST_STREAM_STATUS_TYPE_LEAVE) priorities->leave = io_priority;
+    }
+    return GST_BUS_PASS;
+  };
+
+  GstElement *pipeline = gst_parse_launch("audiotestsrc num-buffers=10 ! fakesink", nullptr);
+  ASSERT_TRUE(pipeline);
+  GstBus *bus = gst_element_get_bus(pipeline);
+  gst_bus_set_sync_handler(bus, sync_handler, &io_priorities, nullptr);
+  gst_element_set_state(pipeline, GST_STATE_PLAYING);
+  GstMessage *message = gst_bus_timed_pop_filtered(bus, 10 * GST_SECOND, static_cast<GstMessageType>(GST_MESSAGE_EOS | GST_MESSAGE_ERROR));
+  if (message) gst_message_unref(message);
+  gst_element_set_state(pipeline, GST_STATE_NULL);
+  gst_bus_set_sync_handler(bus, nullptr, nullptr, nullptr);
+  gst_object_unref(bus);
+  gst_object_unref(pipeline);
+
+  // The streaming thread has the idle class while streaming, and the priority is reset when it leaves.
+  EXPECT_EQ(static_cast<long>(Utilities::IoPriority::IOPRIO_CLASS_IDLE), io_priorities.enter >> 13);
+  EXPECT_EQ(0, io_priorities.leave);
+
+}
+#endif  // Q_OS_LINUX
 
 // Decodes the bundled WAV through the real GStreamer pipeline on a dedicated worker thread (the pipeline asserts it does not run on the qApp thread) and confirms a versioned magic blob is produced on EOS.
 TEST(WaveformPipelineTest, DecodesWavToMagicBlob) {

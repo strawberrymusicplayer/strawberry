@@ -39,6 +39,7 @@
 #include "core/logging.h"
 #include "core/signalchecker.h"
 #include "engine/gstpadutils.h"
+#include "engine/gstiopriority.h"
 #include "utilities/threadutils.h"
 #include "waveform/waveformbuilder.h"
 
@@ -263,6 +264,9 @@ GstBusSyncReply WaveformPipeline::BusCallbackSync(GstBus *bus, GstMessage *messa
 
   Q_UNUSED(bus)
 
+  // The streaming threads read the file, so they get the idle I/O priority like the thread of the pipeline, also when the pipeline is not running anymore, so it's reset when they leave.
+  GstSetStreamingThreadIOPriority(message, Utilities::IoPriority::IOPRIO_CLASS_IDLE);
+
   WaveformPipeline *instance = reinterpret_cast<WaveformPipeline*>(self);
 
   // Errors are remembered before checking if the pipeline is running, the end of the stream can stop the pipeline in another thread just before the error arrives.
@@ -341,7 +345,8 @@ void WaveformPipeline::Cleanup() {
   if (pipeline_) {
     GstBus *bus = gst_pipeline_get_bus(GST_PIPELINE(pipeline_));
     if (bus) {
-      gst_bus_set_sync_handler(bus, nullptr, nullptr, nullptr);
+      // The streaming threads leave when the pipeline is stopped below, so the handler for the I/O priority is kept, the threads go back to the thread pool, which playback also uses.
+      gst_bus_set_sync_handler(bus, GstStreamingThreadIOPriorityBusSyncHandler, GINT_TO_POINTER(static_cast<int>(Utilities::IoPriority::IOPRIO_CLASS_IDLE)), nullptr);
       gst_object_unref(bus);
     }
 
