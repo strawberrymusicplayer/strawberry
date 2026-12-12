@@ -482,7 +482,9 @@ bool CopyFileContents(QFile *source_file, QFile *destination_file) {
   }
 #ifdef Q_OS_UNIX
   if (fsync(handle) != 0) {
-    qLog(Error) << "Failed to fsync" << destination << "to storage:" << strerror(errno);
+    // errno is saved before logging, which can change it, and qt_error_string() is used, since strerror() isn't thread-safe on all systems, and files are copied on worker threads.
+    const int error = errno;
+    qLog(Error) << "Failed to fsync" << destination << "to storage:" << qt_error_string(error);
     return false;
   }
 #endif
