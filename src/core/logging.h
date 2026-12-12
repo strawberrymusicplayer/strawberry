@@ -48,11 +48,15 @@
 
 namespace logging {
 
+// Filtered messages are written to this from all threads at the same time.
 class NullDevice : public QIODevice {
   Q_OBJECT
 
  public:
   explicit NullDevice(QObject *parent = nullptr) : QIODevice(parent) {}
+
+  // QIODevice doesn't keep a position for sequential devices, so writing doesn't change the device.
+  bool isSequential() const override { return true; }
 
  protected:
   qint64 readData(char *data, qint64 len) override { Q_UNUSED(data) Q_UNUSED(len) return -1; }

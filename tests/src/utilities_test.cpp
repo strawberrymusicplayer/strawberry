@@ -433,6 +433,16 @@ TEST(UtilitiesTest, QtMessagesDoNotLeaveBuffersForTheEventLoop) {
 
 }
 
+// Regression test: each write changed the position of the device, which is shared by all threads for the filtered messages.
+TEST(UtilitiesTest, WritingToNullDeviceDoesNotChangeIt) {
+
+  logging::NullDevice device;
+  ASSERT_TRUE(device.open(QIODevice::ReadWrite));
+  EXPECT_EQ(4, device.write("test", 4));
+  EXPECT_EQ(0, device.pos());
+
+}
+
 TEST(UtilitiesTest, SetEnvGetEnv) {
 
   QString var = u"STRAWBERRY_UNIT_TEST_"_s + Utilities::GetRandomStringWithCharsAndNumbers(20);

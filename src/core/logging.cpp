@@ -206,6 +206,8 @@ void Init() {
   sClassLevels = new QMap<QString, Level>();
   sNullDevice = new NullDevice;
   sNullDevice->open(QIODevice::ReadWrite);
+  // The first write stores in the device that it's sequential, so it's done here, before other threads use the device.
+  sNullDevice->write("", 1);
 
   // Catch other messages from Qt
   if (!sOriginalMessageHandler) {
