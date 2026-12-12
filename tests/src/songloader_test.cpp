@@ -43,6 +43,7 @@
 #include <QList>
 #include <QHash>
 #include <QPointer>
+#include <QTest>
 
 #include "includes/shared_ptr.h"
 #include "core/memorydatabase.h"
@@ -912,6 +913,22 @@ TEST_F(SongLoaderRemoteTest, TimeoutIsError) {
   EXPECT_EQ(SongLoader::Result::Error, Load(server_.Url(u"/noreply"_s), errors, nullptr, 300));
   ASSERT_EQ(1, errors.count()) << errors.join(u'\n').toStdString();
   EXPECT_TRUE(errors.first().contains(u"Timed out"_s)) << errors.first().toStdString();
+
+}
+
+// Regression test: the timeout was started before the pipeline was created, so when that failed, a timeout error was added later too.
+TEST(SongLoaderTest, UrlWithoutGStreamerSourceDoesNotTimeOut) {
+
+  gst_init(nullptr, nullptr);
+
+  SongLoader loader(make_shared<UrlHandlers>(), nullptr, nullptr);
+  loader.set_timeout(50);
+  ASSERT_EQ(SongLoader::Result::BlockingLoadRequired, loader.Load(QUrl(u"strawberrytest://example.com/stream"_s)));
+  EXPECT_EQ(SongLoader::Result::Error, loader.LoadFilenamesBlocking());
+  EXPECT_EQ(1, loader.errors().count()) << loader.errors().join(u'\n').toStdString();
+
+  QTest::qWait(200);
+  EXPECT_EQ(1, loader.errors().count()) << loader.errors().join(u'\n').toStdString();
 
 }
 

@@ -615,8 +615,6 @@ SongLoader::Result SongLoader::LoadRemote() {
   // Otherwise wait to get 512 bytes of data and do magic on it - if the magic fails then we don't know what it is so return failure.
   // If the magic succeeds then we know for sure it's a playlist - so read the rest of the file, parse the playlist and return success.
 
-  ScheduleTimeoutAsync();
-
   // Create the pipeline - it gets unreffed if it goes out of scope
   SharedPtr<GstElement> pipeline(gst_pipeline_new(nullptr), std::bind(&gst_object_unref, std::placeholders::_1));
 
@@ -675,6 +673,9 @@ SongLoader::Result SongLoader::LoadRemote() {
 
   QEventLoop loop;
   QObject::connect(this, &SongLoader::LoadRemoteFinished, &loop, &QEventLoop::quit);
+
+  // The timeout is started when nothing can fail before waiting anymore, and before the pipeline is started, since the pipeline can finish right away, which stops the timeout.
+  ScheduleTimeoutAsync();
 
   pipeline_ = pipeline;
   gst_element_set_state(&*pipeline, GST_STATE_PLAYING);
