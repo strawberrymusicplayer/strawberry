@@ -45,6 +45,7 @@
 #include <QSqlField>
 #include <QXmlStreamReader>
 #include <QtDebug>
+#include <QLoggingCategory>
 
 #ifdef Q_OS_LINUX
 #  include <unistd.h>
@@ -373,6 +374,12 @@ TEST(UtilitiesTest, GLibLogHandlerUsesTheLevelWithoutTheFlags) {
   const GLogFunc handler = g_log_set_default_handler(g_log_default_handler, nullptr);
   ASSERT_NE(nullptr, handler);
 
+  // The messages are debug messages in the default category, which Qt drops before the message handler when debug messages are disabled by the logging rules of the system, like on Fedora.
+  QLoggingCategory *default_category = QLoggingCategory::defaultCategory();
+  ASSERT_NE(nullptr, default_category);
+  const bool debug_enabled = default_category->isDebugEnabled();
+  default_category->setEnabled(QtDebugMsg, true);
+
   QStringList messages;
   sCapturedMessages = &messages;
   const QtMessageHandler original_message_handler = qInstallMessageHandler(&CaptureMessage);
@@ -383,6 +390,7 @@ TEST(UtilitiesTest, GLibLogHandlerUsesTheLevelWithoutTheFlags) {
   handler("Probe", G_LOG_LEVEL_MESSAGE, "message", nullptr);
   qInstallMessageHandler(original_message_handler);
   sCapturedMessages = nullptr;
+  default_category->setEnabled(QtDebugMsg, debug_enabled);
 
   ASSERT_EQ(5, messages.count());
   EXPECT_TRUE(messages.at(0).contains(" ERROR "_L1) && messages.at(0).contains("fatal error"_L1)) << messages.at(0).toStdString();
