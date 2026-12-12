@@ -20,6 +20,7 @@
 #include "config.h"
 
 #include <cstring>
+#include <iostream>
 #include <glib.h>
 
 #include <gst/gst.h>
@@ -39,6 +40,10 @@
 
 #ifdef HAVE_GSTFASTSPECTRUM
 #  include "gstfastspectrumplugin.h"
+#endif
+
+#ifdef HAVE_CHROMAPRINT
+#  include "chromaprinter.h"
 #endif
 
 #include "gststartup.h"
@@ -186,6 +191,27 @@ void SetHTTPEnvironment() {
   }
 
   qLog(Debug) << "SOUP_FORCE_HTTP1:" << (qEnvironmentVariableIsSet("SOUP_FORCE_HTTP1") ? "ON" : "OFF");
+
+}
+
+bool CreateFingerprint(const QString &filename) {
+
+#ifdef HAVE_CHROMAPRINT
+  QString error;
+  if (!Initialize(error)) {
+    qLog(Error) << "Could not initialize GStreamer:" << error;
+    return false;
+  }
+  Chromaprinter chromaprinter(filename);
+  const QString fingerprint = chromaprinter.CreateFingerprint();
+  if (fingerprint.isEmpty()) return false;
+  std::cout << fingerprint.toLocal8Bit().constData() << std::endl;
+  return true;
+#else
+  Q_UNUSED(filename)
+  qLog(Error) << "Strawberry was built without Chromaprint, fingerprints can't be created.";
+  return false;
+#endif
 
 }
 

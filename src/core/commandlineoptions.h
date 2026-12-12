@@ -69,7 +69,8 @@ class CommandlineOptions {
   enum class ParseResult {
     Run,
     Exit,
-    Error
+    Error,
+    CreateFingerprint
   };
 
   ParseResult Parse();
@@ -91,6 +92,7 @@ class CommandlineOptions {
   QString log_levels() const { return log_levels_; }
   QString playlist_name() const { return playlist_name_; }
   QString window_size() const { return window_size_; }
+  QString fingerprint_filename() const { return fingerprint_filename_; }
 
   QByteArray Serialize() const;
   void Load(const QByteArray &serialized);
@@ -147,6 +149,8 @@ class CommandlineOptions {
   QString window_size_;
 
   QList<QUrl> urls_;
+
+  QString fingerprint_filename_;
 };
 
 QDataStream &operator<<(QDataStream &s, const CommandlineOptions &a);

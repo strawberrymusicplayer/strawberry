@@ -28,8 +28,6 @@
 
 #include <QtGlobal>
 
-#include <gst/gst.h>
-
 #ifdef Q_OS_WIN32
 #  include <windows.h>
 #endif
@@ -46,10 +44,6 @@
 
 #include "commandlineoptions.h"
 #include "core/logging.h"
-
-#ifdef HAVE_CHROMAPRINT
-#  include "engine/chromaprinter.h"
-#endif
 
 #ifdef HAVE_GETOPT_WIN
 #  define GETOPT_WIN_NO_COMPAT_MACROS
@@ -353,17 +347,9 @@ CommandlineOptions::ParseResult CommandlineOptions::Parse() {
         player_action_ = PlayerAction::ResizeWindow;
         break;
 
-      case LongOptions::CreateFingerPrint:{
-        QString fingerprint;
-#ifdef HAVE_CHROMAPRINT
-        gst_init(nullptr, nullptr);
-        Chromaprinter chromaprinter(OptArgToString(option_argument));
-        fingerprint = chromaprinter.CreateFingerprint();
-#endif
-        if (fingerprint.isEmpty()) return ParseResult::Error;
-        std::cout << fingerprint.toLocal8Bit().toStdString() << std::endl;
-        return ParseResult::Exit;
-      }
+      case LongOptions::CreateFingerPrint:
+        fingerprint_filename_ = OptArgToString(option_argument);
+        return ParseResult::CreateFingerprint;
 
       case '?':
       default:

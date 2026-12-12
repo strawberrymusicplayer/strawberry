@@ -31,6 +31,9 @@ void SetHTTPEnvironment();
 // Initializes GStreamer, call SetEnvironment() first.
 bool Initialize(QString &error);
 
+// Initializes GStreamer and writes the fingerprint of the file to the standard output, for the --create-fingerprint commandline option, call SetEnvironment() first.
+bool CreateFingerprint(const QString &filename);
+
 }  // namespace GstStartup
 
 #endif  // GSTSTARTUP_H

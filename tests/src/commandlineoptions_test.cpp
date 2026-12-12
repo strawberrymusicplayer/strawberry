@@ -134,4 +134,28 @@ TEST(CommandlineOptionsTest, SessionOptionWithoutValue) {
 
 }
 
+// Regression test: the fingerprint was created while parsing, before the environment for GStreamer was set, so the plugins bundled with Strawberry were not found.
+TEST(CommandlineOptionsTest, CreateFingerprintReturnsTheFilename) {
+
+  QByteArrayList arguments = QByteArrayList() << QByteArrayLiteral("strawberry") << QByteArrayLiteral("--create-fingerprint") << QByteArrayLiteral("/music/song.flac") << QByteArrayLiteral("--play");
+  std::vector<char*> argv;
+  for (QByteArray &argument : arguments) {
+    argv.push_back(argument.data());
+  }
+  argv.push_back(nullptr);
+
+#ifdef __GLIBC__
+  optind = 0;
+#else
+  optreset = 1;
+  optind = 1;
+#endif
+
+  CommandlineOptions options(static_cast<int>(arguments.count()), argv.data());
+  EXPECT_EQ(CommandlineOptions::ParseResult::CreateFingerprint, options.Parse());
+  EXPECT_EQ(u"/music/song.flac"_s, options.fingerprint_filename());
+  EXPECT_EQ(CommandlineOptions::PlayerAction::None, options.player_action());
+
+}
+
 #endif  // Q_OS_WIN32

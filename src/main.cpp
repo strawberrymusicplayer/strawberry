@@ -168,8 +168,22 @@ int main(int argc, char *argv[]) {
     QCoreApplication core_app(argc, argv);
     // Parse commandline options - need to do this before starting the full QApplication, so it works without an X server
     const CommandlineOptions::ParseResult parse_result = options.Parse();
-    if (parse_result != CommandlineOptions::ParseResult::Run) return parse_result == CommandlineOptions::ParseResult::Exit ? 0 : 1;
+    if (parse_result == CommandlineOptions::ParseResult::Exit) return 0;
+    if (parse_result == CommandlineOptions::ParseResult::Error) return 1;
     logging::SetLevels(options.log_levels());
+
+    // The environment is set while only the main thread runs, QApplication starts threads (for example the xcb event reader and D-Bus), which can read the environment while it's changed.
+    // It's also set before the fingerprint is created, so GStreamer finds the plugins bundled with Strawberry.
+#ifdef Q_OS_MACOS
+    // Must happen after QCoreApplication::setOrganizationName(), and before the settings are read for the GStreamer environment.
+    Utilities::SetEnv("XDG_CONFIG_HOME", StandardPaths::WritableLocation(StandardPaths::StandardLocation::AppConfigLocation));
+#endif
+    GstStartup::SetEnvironment();
+
+    if (parse_result == CommandlineOptions::ParseResult::CreateFingerprint) {
+      return GstStartup::CreateFingerprint(options.fingerprint_filename()) ? 0 : 1;
+    }
+
     // The instance is checked after the commandline options are parsed, since options like --help and --create-fingerprint exit without starting Strawberry, and must not become the primary instance while they run.
     KDSingleApplication single_app(QCoreApplication::applicationName().toLower(), KDSingleApplication::Option::IncludeUsernameInSocketName);
     if (!single_app.isPrimaryInstance()) {
@@ -185,13 +199,6 @@ int main(int argc, char *argv[]) {
     }
 
     QObject::connect(&single_app, &KDSingleApplication::messageReceived, &core_app, [&messages_before_main_window](const QByteArray &message) { messages_before_main_window << message; });
-
-    // The environment is set while only the main thread runs, QApplication starts threads (for example the xcb event reader and D-Bus), which can read the environment while it's changed.
-#ifdef Q_OS_MACOS
-    // Must happen after QCoreApplication::setOrganizationName(), and before the settings are read for the GStreamer environment.
-    Utilities::SetEnv("XDG_CONFIG_HOME", StandardPaths::WritableLocation(StandardPaths::StandardLocation::AppConfigLocation));
-#endif
-    GstStartup::SetEnvironment();
 
     // KDSingleApplication doesn't wait for the messages to be read, so another instance started now has already exited after sending its message.
     // The messages are read before this instance stops listening, and passed on to the main window when it's created.
