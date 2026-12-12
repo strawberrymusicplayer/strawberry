@@ -982,6 +982,33 @@ TEST(UtilitiesTest, RemoveInvalidFilenamePrefix) {
 
 }
 
+#ifdef Q_OS_WIN32
+// Regression test: paths longer than MAX_PATH were opened without the long path prefix, so an existing file was missing, and a directory had no key.
+TEST(UtilitiesTest, LongPathsOnWindows) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  QString directory = temp_dir.path();
+  while (directory.length() <= 300) {
+    directory += u'/' + QString(50, u'a');
+  }
+  ASSERT_TRUE(QDir().mkpath(directory));
+  const QString filename = directory + u"/song.flac"_s;
+  const QString other_filename = directory + u"/other.flac"_s;
+  for (const QString &path : {filename, other_filename}) {
+    QFile file(path);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+
+  EXPECT_EQ(Utilities::FileIdentity::Same, Utilities::CompareFiles(filename, filename));
+  EXPECT_EQ(Utilities::FileIdentity::Different, Utilities::CompareFiles(filename, other_filename));
+  EXPECT_FALSE(Utilities::DirectoryKey(directory).isEmpty());
+  EXPECT_TRUE(Utilities::IsSameDirectory(directory, directory + u"/."_s));
+  EXPECT_TRUE(Utilities::PathIsInsideDirectory(filename, temp_dir.path()));
+
+}
+#endif
+
 TEST(UtilitiesTest, PathIsSameOrInsideDirectory) {
 
   QTemporaryDir temp_dir;

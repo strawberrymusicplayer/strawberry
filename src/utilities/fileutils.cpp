@@ -198,6 +198,30 @@ bool IsValidFileId(const FILE_ID_128 &file_id) {
 
 }
 
+// Returns the absolute native path with the long path prefix, so a path longer than MAX_PATH can be opened, like Qt does when it opens files.
+// The prefix turns off the normalization of the path, so the path is made absolute and cleaned first.
+QString LongNativePath(const QString &path) {
+
+  const QString native_path = QDir::toNativeSeparators(path);
+  if (native_path.startsWith(QLatin1String("\\\\?\\")) || native_path.startsWith(QLatin1String("\\\\.\\"))) return native_path;
+
+  const QString absolute_path = QDir::toNativeSeparators(QDir::cleanPath(QFileInfo(path).absoluteFilePath()));
+  // A UNC path, like \\server\share, gets the prefix for UNC paths instead of its two backslashes.
+  if (absolute_path.startsWith(QLatin1String("\\\\"))) return QLatin1String("\\\\?\\UNC\\") + absolute_path.mid(2);
+
+  return QLatin1String("\\\\?\\") + absolute_path;
+
+}
+
+// Returns the path without the long path prefix, like the paths from GetLongPathNameW() for a path with the prefix.
+QString WithoutLongPathPrefix(const QString &native_path) {
+
+  if (native_path.startsWith(QLatin1String("\\\\?\\UNC\\"))) return QLatin1String("\\\\") + native_path.mid(8);
+  if (native_path.startsWith(QLatin1String("\\\\?\\"))) return native_path.mid(4);
+  return native_path;
+
+}
+
 enum class DirectoryIdResult {
   NotDirectory,
   Unavailable,
@@ -214,8 +238,9 @@ DirectoryIdResult GetDirectoryId(const QString &directory, FILE_ID_INFO &file_id
   const QString path = fileinfo.isShortcut() ? fileinfo.symLinkTarget() : directory;
 
   // Opened without access, so it doesn't conflict with other handles, the backup semantics flag is needed to open a directory.
-  // When it can't be opened, it's not known whether it's a directory, for example a path longer than MAX_PATH can't be opened without the long path prefix.
-  const HANDLE handle = ::CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(path).utf16()), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  // When it can't be opened, it's not known whether it's a directory.
+  const QString long_native_path = LongNativePath(path);
+  const HANDLE handle = ::CreateFileW(reinterpret_cast<const wchar_t*>(long_native_path.utf16()), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
   if (handle == INVALID_HANDLE_VALUE) return DirectoryIdResult::Unavailable;
 
   FILE_BASIC_INFO basic_info {};
@@ -256,7 +281,9 @@ struct FileEntryId {
 FileEntryIdResult GetFileEntryId(const QString &filename, FileEntryId &file_entry_id) {
 
   // Opened without access, so it doesn't conflict with other handles, the backup semantics flag is needed to open a directory.
-  const HANDLE handle = ::CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(filename).utf16()), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+  // With the long path prefix, otherwise a path longer than MAX_PATH would be a missing file.
+  const QString long_native_filename = LongNativePath(filename);
+  const HANDLE handle = ::CreateFileW(reinterpret_cast<const wchar_t*>(long_native_filename.utf16()), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
   if (handle == INVALID_HANDLE_VALUE) {
     const DWORD error = ::GetLastError();
     return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? FileEntryIdResult::Missing : FileEntryIdResult::Unavailable;
@@ -287,7 +314,8 @@ FileEntryIdResult GetFileEntryId(const QString &filename, FileEntryId &file_entr
 // Returns the path with the short 8.3 names replaced by the long names, or the path as it is when it can't be converted, for example when the file doesn't exist.
 QString LongPathName(const QString &filename) {
 
-  const QString native_filename = QDir::toNativeSeparators(QFileInfo(filename).absoluteFilePath());
+  // With the long path prefix, so a path longer than MAX_PATH is converted too, the prefix is removed from the converted path.
+  const QString native_filename = LongNativePath(filename);
   const wchar_t *path = reinterpret_cast<const wchar_t*>(native_filename.utf16());
   const DWORD length = ::GetLongPathNameW(path, nullptr, 0);
   if (length == 0) return filename;
@@ -296,7 +324,7 @@ QString LongPathName(const QString &filename) {
   const DWORD long_length = ::GetLongPathNameW(path, buffer.data(), length);
   if (long_length == 0 || long_length >= length) return filename;
 
-  return QDir::fromNativeSeparators(QString::fromWCharArray(buffer.data(), static_cast<qsizetype>(long_length)));
+  return QDir::fromNativeSeparators(WithoutLongPathPrefix(QString::fromWCharArray(buffer.data(), static_cast<qsizetype>(long_length))));
 
 }
 #endif
