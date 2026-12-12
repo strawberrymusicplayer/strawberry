@@ -48,7 +48,10 @@
 
 #ifdef Q_OS_LINUX
 #  include <unistd.h>
+#  include <fcntl.h>
+#  include <sys/ioctl.h>
 #  include <sys/syscall.h>
+#  include <linux/fs.h>
 #endif
 
 #ifdef Q_OS_WIN32
@@ -391,7 +394,6 @@ TEST(UtilitiesTest, TransliterateKeepsAscii) {
 
 }
 
-// Regression test: with another key, the padding of the decrypted text is right about 1 time in 256, then random bytes were returned as the API credential.
 #ifdef Q_OS_LINUX
 // Regression test: kernels before 5.15 return the class none with level 4 for the main thread when it never had its I/O priority set, which ioprio_set() rejects, so the streaming threads kept the idle I/O priority.
 TEST(UtilitiesTest, ThreadIOPriorityToReset) {
@@ -418,6 +420,7 @@ TEST(UtilitiesTest, ThreadIOPriorityToReset) {
 }
 #endif
 
+// Regression test: with another key, the padding of the decrypted text is right about 1 time in 256, then random bytes were returned as the API credential.
 TEST(UtilitiesTest, DecryptApiCredentialWithOtherKeyFails) {
 
   // A sample value encrypted with "openssl enc -aes-256-cbc", like cmake/ApiCredentials.cmake does, with the SHA-256 of "strawberry-test-passphrase" as the key.
@@ -1300,6 +1303,75 @@ TEST(UtilitiesTest, RemoveFileAlsoReadOnlyFailsWhenTheFileCantBeChecked) {
   EXPECT_TRUE(Utilities::RemoveFileAlsoReadOnly(temp_dir.filePath(u"missing.flac"_s)));
   EXPECT_TRUE(Utilities::RemoveFileAlsoReadOnly(temp_dir.filePath(u"missing/1.flac"_s)));
   EXPECT_TRUE(Utilities::RemoveFileAlsoReadOnly(filename + u"/1.flac"_s));
+
+}
+#endif
+
+#ifdef Q_OS_LINUX
+namespace {
+
+// Locks or unlocks the file or directory like "chattr +i", which needs the CAP_LINUX_IMMUTABLE capability, and a filesystem which supports it.
+bool SetImmutable(const QString &filename, const bool immutable) {
+
+  const int fd = ::open(QFile::encodeName(filename).constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  if (fd == -1) return false;
+  int flags = 0;
+  bool success = ::ioctl(fd, FS_IOC_GETFLAGS, &flags) == 0;
+  if (success) {
+    flags = immutable ? (flags | FS_IMMUTABLE_FL) : (flags & ~FS_IMMUTABLE_FL);
+    success = ::ioctl(fd, FS_IOC_SETFLAGS, &flags) == 0;
+  }
+  ::close(fd);
+  return success;
+
+}
+
+}  // namespace
+
+// Regression test: a locked file stopped removing the directory with only "Operation not permitted", which doesn't say why, since the permissions allow removing it.
+TEST(UtilitiesTest, RemoveRecursiveSaysWhenAFileIsLocked) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QDir root(temp_dir.path());
+  ASSERT_TRUE(root.mkpath(u"album/locked"_s));
+  const QString filename = root.filePath(u"album/1.flac"_s);
+  const QString locked_directory = root.filePath(u"album/locked"_s);
+  const QString file_in_locked_directory = root.filePath(u"album/locked/2.flac"_s);
+  for (const QString &file : {filename, file_in_locked_directory}) {
+    QFile f(file);
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+  }
+
+  if (!SetImmutable(filename, true)) {
+    GTEST_SKIP() << "Files can't be locked, it needs the CAP_LINUX_IMMUTABLE capability.";
+  }
+  const QScopeGuard unlock_file([&filename]() { SetImmutable(filename, false); });
+
+  // The locked file is not unlocked, it's kept, and the error says it's locked.
+  QString error;
+  EXPECT_FALSE(Utilities::RemoveFileAlsoReadOnly(filename, error));
+  EXPECT_TRUE(QFile::exists(filename));
+  EXPECT_EQ(u"It is locked."_s, error);
+
+  error.clear();
+  EXPECT_FALSE(Utilities::RemoveRecursive(root.filePath(u"album"_s), error));
+  EXPECT_TRUE(QFile::exists(filename));
+  EXPECT_EQ(QDir::toNativeSeparators(filename) + u": It is locked."_s, error);
+
+  // A file in a locked directory can't be removed either, the error says which directory is locked.
+  ASSERT_TRUE(SetImmutable(filename, false));
+  ASSERT_TRUE(SetImmutable(locked_directory, true));
+  const QScopeGuard unlock_directory([&locked_directory]() { SetImmutable(locked_directory, false); });
+  error.clear();
+  EXPECT_FALSE(Utilities::RemoveFileAlsoReadOnly(file_in_locked_directory, error));
+  EXPECT_TRUE(QFile::exists(file_in_locked_directory));
+  EXPECT_EQ(u"The directory %1 is locked."_s.arg(QDir::toNativeSeparators(locked_directory)), error);
+
+  // Without the locks, everything is removed.
+  ASSERT_TRUE(SetImmutable(locked_directory, false));
+  error.clear();
+  EXPECT_TRUE(Utilities::RemoveRecursive(root.filePath(u"album"_s), error)) << error.toStdString();
 
 }
 #endif

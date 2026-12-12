@@ -40,6 +40,7 @@ bool CopyRecursive(const QString &source, const QString &destination);
 bool RemoveRecursive(const QString &path, QString &error);
 // Removes the file, also when it's read-only, which can't be removed on Windows without making it writable, returns true when the file is gone.
 // A link or shortcut is removed, not the file it links to.
+// A locked file, or a file in a locked directory, is not unlocked, the error says it's locked.
 bool RemoveFileAlsoReadOnly(const QString &filename, QString &error);
 bool RemoveFileAlsoReadOnly(const QString &filename);
 // Returns the permissions of the file, to give a copy of the file the same permissions, or nothing when the file can't be read, for example when it was removed.

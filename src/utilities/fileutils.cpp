@@ -31,6 +31,7 @@
 
 #ifdef Q_OS_UNIX
 #  include <unistd.h>
+#  include <fcntl.h>
 #  include <sys/stat.h>
 #endif
 
@@ -53,6 +54,7 @@
 #include <QTimeZone>
 #include <QLatin1String>
 #include <QRegularExpression>
+#include <QObject>
 
 #include "constants/filenameconstants.h"
 #include "core/logging.h"
@@ -356,6 +358,39 @@ bool EntryIsMissing(const QString &filename) {
 
 }
 
+// Returns true when the entry is locked, like in Finder on macOS, or with chattr on Linux, then it can't be removed, whatever its permissions, also not by its owner.
+// Entries in a locked directory can't be removed either, and entries which can only be appended to can't be removed too.
+// Locked entries are not unlocked, since they were locked to protect them from being removed, Finder asks before it removes them.
+bool EntryIsLocked(const QString &filename) {
+
+  const QByteArray native_filename = QFile::encodeName(filename);
+#if defined(Q_OS_LINUX) && defined(STATX_ATTR_IMMUTABLE) && defined(STATX_ATTR_APPEND)
+  struct statx entry_statx {};
+  if (::statx(AT_FDCWD, native_filename.constData(), AT_SYMLINK_NOFOLLOW, 0, &entry_statx) != 0) return false;
+  return (entry_statx.stx_attributes & entry_statx.stx_attributes_mask & (STATX_ATTR_IMMUTABLE | STATX_ATTR_APPEND)) != 0;
+#elif defined(Q_OS_UNIX) && defined(UF_IMMUTABLE)
+  struct stat entry_stat {};
+  if (::lstat(native_filename.constData(), &entry_stat) != 0) return false;
+  return (entry_stat.st_flags & (UF_IMMUTABLE | SF_IMMUTABLE | UF_APPEND | SF_APPEND)) != 0;
+#else
+  Q_UNUSED(native_filename)
+  return false;
+#endif
+
+}
+
+// Returns the reason an entry which couldn't be removed can't be removed when it, or the directory it's in, is locked, otherwise an empty string.
+QString LockedReason(const QString &filename) {
+
+  if (EntryIsLocked(filename)) return QObject::tr("It is locked.");
+
+  const QString directory = QFileInfo(filename).absolutePath();
+  if (directory != filename && EntryIsLocked(directory)) return QObject::tr("The directory %1 is locked.").arg(QDir::toNativeSeparators(directory));
+
+  return QString();
+
+}
+
 }  // namespace
 
 bool RemoveFileAlsoReadOnly(const QString &filename, QString &error) {
@@ -365,7 +400,7 @@ bool RemoveFileAlsoReadOnly(const QString &filename, QString &error) {
   if (file.remove() || EntryIsMissing(filename)) return true;
 
 #ifdef Q_OS_WIN32
-  // Only on Windows a read-only file can't be removed, on Unix removing a file doesn't depend on its permissions, and setting them would change the file a link links to.
+  // Only on Windows a read-only file can't be removed, on Unix removing a file doesn't depend on its permissions, only on whether it's locked, and setting them would change the file a link links to.
   // The read-only attribute of the entry itself is used, QFile has the permissions of the target of a shortcut.
   const QString long_native_filename = LongNativePath(filename);
   const wchar_t *native_filename = reinterpret_cast<const wchar_t*>(long_native_filename.utf16());
@@ -383,6 +418,9 @@ bool RemoveFileAlsoReadOnly(const QString &filename, QString &error) {
 #endif
 
   error = file.errorString();
+  // The system error doesn't say why, like "Operation not permitted", also for the owner.
+  const QString locked_reason = LockedReason(filename);
+  if (!locked_reason.isEmpty()) error = locked_reason;
 
   return false;
 
@@ -490,7 +528,8 @@ bool RemoveRecursive(const QString &path, QString &error) {
 
   // The error is for the entry which couldn't be removed, which can be a file or directory in the directory.
   const auto set_error = [&error](const QString &entry, const QString &reason) {
-    error = QDir::toNativeSeparators(entry) + QLatin1String(": ") + reason;
+    const QString locked_reason = LockedReason(entry);
+    error = QDir::toNativeSeparators(entry) + QLatin1String(": ") + (locked_reason.isEmpty() ? reason : locked_reason);
   };
 
   // Links and shortcuts are removed, not followed, otherwise the files in the directory they link to, which is outside this directory, would be removed too.
