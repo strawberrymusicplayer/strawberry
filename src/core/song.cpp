@@ -53,6 +53,7 @@
 #include <taglib/tstring.h>
 
 #include "includes/sqlhelper.h"
+#include "core/logging.h"
 #include "core/standardpaths.h"
 #include "core/iconloader.h"
 #include "core/enginemetadata.h"
@@ -1854,6 +1855,10 @@ void Song::InitFromItdb(Itdb_Track *track, const QString &prefix) {
       GError *error = nullptr;
       if (dir.exists() && gdk_pixbuf_save(pixbuf, cover_file.toUtf8().constData(), "jpeg", &error, nullptr)) {
         d->art_manual_ = QUrl::fromLocalFile(cover_file);
+      }
+      else if (error) {
+        qLog(Error) << "Could not save thumbnail" << cover_file << error->message;
+        g_error_free(error);
       }
       g_object_unref(pixbuf);
     }
