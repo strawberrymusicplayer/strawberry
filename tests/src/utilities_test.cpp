@@ -21,6 +21,7 @@
 
 #include <limits>
 #include <cstdio>
+#include <string>
 
 #include "gtest_include.h"
 
@@ -46,6 +47,10 @@
 #include <QXmlStreamReader>
 #include <QtDebug>
 #include <QLoggingCategory>
+#include <QObject>
+#include <QCoreApplication>
+#include <QEvent>
+#include <QBuffer>
 
 #ifdef Q_OS_LINUX
 #  include <unistd.h>
@@ -56,7 +61,6 @@
 #endif
 
 #ifdef Q_OS_WIN32
-#  include <string>
 #  include <windows.h>
 #endif
 
@@ -364,6 +368,17 @@ void CaptureMessage(const QtMsgType type, const QMessageLogContext &context, con
 
 }
 
+// Counts the buffers which are deleted with deleteLater().
+class DeferredDeleteBufferCounter : public QObject {
+ public:
+  bool eventFilter(QObject *object, QEvent *event) override {
+    if (event->type() == QEvent::DeferredDelete && qobject_cast<QBuffer*>(object)) ++count;
+    return false;
+  }
+
+  int count = 0;
+};
+
 }  // namespace
 
 // Regression test: the level of the GLib messages was compared with the flags, so fatal errors, which have G_LOG_FLAG_FATAL, were logged at debug level, and were hidden with the default levels before the application was aborted.
@@ -398,6 +413,23 @@ TEST(UtilitiesTest, GLibLogHandlerUsesTheLevelWithoutTheFlags) {
   EXPECT_TRUE(messages.at(2).contains(" ERROR "_L1) && messages.at(2).contains("recursive critical"_L1)) << messages.at(2).toStdString();
   EXPECT_TRUE(messages.at(3).contains(" WARN "_L1) && messages.at(3).contains("warning"_L1)) << messages.at(3).toStdString();
   EXPECT_TRUE(messages.at(4).contains(" INFO "_L1) && messages.at(4).contains("message"_L1)) << messages.at(4).toStdString();
+
+}
+
+// Regression test: the buffer of each line of a Qt message was deleted with deleteLater(), so the buffers piled up in threads without an event loop, like the GStreamer threads.
+TEST(UtilitiesTest, QtMessagesDoNotLeaveBuffersForTheEventLoop) {
+
+  DeferredDeleteBufferCounter counter;
+  QCoreApplication::instance()->installEventFilter(&counter);
+
+  testing::internal::CaptureStdout();
+  qWarning("first line\nsecond line");
+  const std::string output = testing::internal::GetCapturedStdout();
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+  EXPECT_EQ(0, counter.count);
+  EXPECT_NE(std::string::npos, output.find("first line")) << output;
+  EXPECT_NE(std::string::npos, output.find("second line")) << output;
 
 }
 

@@ -123,26 +123,29 @@ class DebugBase : public QDebug {
   T &nospace() { return static_cast<T&>(QDebug::nospace()); }
 };
 
+// Holds the buffer for BufferedDebug.
+class BufferedDebugBuffer {
+ public:
+  std::shared_ptr<QBuffer> buf_;
+};
+
 // Debug message will be stored in a buffer.
-class BufferedDebug : public DebugBase<BufferedDebug> {
+// QDebug has a raw pointer to the buffer, so the buffer is in a base class before it, which is destroyed after QDebug.
+// The buffer must not be deleted with deleteLater(), since messages are also logged from threads without an event loop, like the GStreamer threads.
+class BufferedDebug : public BufferedDebugBuffer, public DebugBase<BufferedDebug> {
  public:
   BufferedDebug() = default;
-  explicit BufferedDebug(QtMsgType msg_type) : buf_(new QBuffer, later_deleter) {
+  explicit BufferedDebug(QtMsgType msg_type) {
 
     Q_UNUSED(msg_type)
 
+    buf_ = std::make_shared<QBuffer>();
     buf_->open(QIODevice::WriteOnly);
 
     // QDebug doesn't have a method to set a new io device, but swap() allows the devices to be swapped between two instances.
     QDebug other(buf_.get());
     swap(other);
   }
-
-  // Delete function for the buffer. Since a base class is holding a reference to the raw pointer,
-  // it shouldn't be deleted until after the deletion of this object is complete.
-  static void later_deleter(QBuffer *b) { b->deleteLater(); }
-
-  std::shared_ptr<QBuffer> buf_;
 };
 
 // Debug message will be logged immediately.
