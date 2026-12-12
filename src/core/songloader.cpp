@@ -363,9 +363,13 @@ SongLoader::Result SongLoader::LoadLocalAsync(const QString &filename) {
   }
 
   // Check if it's a CUE file
+  // The CUE sheet can be of another file, like the CUE sheet of a ripped WAV file next to the file converted to FLAC, then the file itself is loaded, without the errors of the CUE sheet.
   const QString matching_cue = CueParser::FindCueFilename(filename);
   if (QFile::exists(matching_cue)) {
-    return LoadCueSheet(filename, matching_cue, songs_, true, true);
+    SongList cue_songs;
+    if (LoadCueSheet(filename, matching_cue, cue_songs, false, false) == Result::Success && std::any_of(cue_songs.constBegin(), cue_songs.constEnd(), [&fileinfo](const Song &song) { return QFileInfo(song.url().toLocalFile()) == fileinfo; })) {
+      return LoadCueSheet(filename, matching_cue, songs_, true, true);
+    }
   }
 
   // Assume it's just a normal file

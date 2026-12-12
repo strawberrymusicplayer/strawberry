@@ -358,6 +358,54 @@ TEST(SongLoaderTest, DirectoryWithCueSheetOfMissingFileLoadsFileWithoutError) {
 
 }
 
+// A file with a CUE sheet which is not in the collection is loaded as the tracks of the CUE sheet.
+TEST(SongLoaderTest, FileWithCueSheetNotInCollectionLoadsAllTracks) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"album.flac"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, filename));
+  {
+    QFile file(temp_dir.filePath(u"album.cue"_s));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("PERFORMER \"Artist\"\nTITLE \"Album\"\nFILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"Title 1\"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    TITLE \"Title 2\"\n    INDEX 01 00:01:00\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+
+  const SongList songs = LoadWithTagger(EmptyCollectionBackend(), QUrl::fromLocalFile(filename));
+
+  ASSERT_EQ(2, songs.count());
+  EXPECT_EQ(u"Title 1"_s, songs.at(0).title());
+  EXPECT_EQ(u"Title 2"_s, songs.at(1).title());
+  EXPECT_TRUE(songs.at(0).has_cue());
+
+}
+
+// Regression test: a file with a CUE sheet of a file which doesn't exist, like the CUE sheet of a ripped WAV file next to the file converted to FLAC, added nothing, without an error.
+TEST(SongLoaderTest, FileWithCueSheetOfMissingFileLoadsFileWithoutError) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"album.flac"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, filename));
+  {
+    QFile file(temp_dir.filePath(u"album.cue"_s));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("PERFORMER \"Artist\"\nTITLE \"Album\"\nFILE \"album.wav\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"Title 1\"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    TITLE \"Title 2\"\n    INDEX 01 00:01:00\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+
+  // The errors are checked by LoadWithTagger().
+  const SongList songs = LoadWithTagger(EmptyCollectionBackend(), QUrl::fromLocalFile(filename));
+
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(QUrl::fromLocalFile(filename), songs.at(0).url());
+  EXPECT_FALSE(songs.at(0).has_cue());
+
+}
+
 // A file with a CUE sheet which can't be read in a directory is loaded as one track, without an error.
 TEST(SongLoaderTest, DirectoryWithUnreadableCueSheetLoadsFileWithoutError) {
 
