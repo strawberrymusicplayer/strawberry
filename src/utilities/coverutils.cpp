@@ -233,7 +233,7 @@ QString CoverUtils::CoverFilenameFromSource(const Song::Source source, const QUr
 
 }
 
-QString CoverUtils::CoverFilenameFromVariable(const CoverOptions &options, const QString &artist, QString album, const QString &extension) {
+QString CoverUtils::CoverFilenameFromVariable(const CoverOptions &options, const QString &artist, QString album) {
 
   album = Song::AlbumRemoveDisc(album);
 
@@ -241,10 +241,7 @@ QString CoverUtils::CoverFilenameFromVariable(const CoverOptions &options, const
   filename.replace("%albumartist"_L1, artist);
   filename.replace("%artist"_L1, artist);
   filename.replace("%album"_L1, album);
-  if (!extension.isEmpty()) {
-    filename.append(u'.');
-    filename.append(extension);
-  }
+
   return filename;
 
 }
