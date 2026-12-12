@@ -20,6 +20,7 @@
  */
 
 #include <limits>
+#include <cstdio>
 
 #include "gtest_include.h"
 
@@ -407,18 +408,44 @@ TEST(UtilitiesTest, FilePermissionsOfRemovedFile) {
   // A file which doesn't exist has no permissions to give a copy.
   EXPECT_FALSE(Utilities::FilePermissions(temp_dir.filePath(u"missing.flac"_s)).has_value());
 
+  // A file which isn't open has no permissions to give a copy either.
+  EXPECT_FALSE(Utilities::FilePermissions(QFile(filename)).has_value());
+
 #ifdef Q_OS_UNIX
   // The permissions of the open file are read from the file itself, also after it's removed.
   ASSERT_TRUE(QFile::remove(filename));
   EXPECT_FALSE(Utilities::FilePermissions(filename).has_value());
-  const QFileDevice::Permissions permissions = Utilities::FilePermissions(file);
-  EXPECT_TRUE(permissions.testFlags(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup));
-  EXPECT_FALSE(permissions.testAnyFlags(QFileDevice::ReadUser | QFileDevice::WriteUser | QFileDevice::ExeUser));
+  EXPECT_EQ(Utilities::FilePermissions(file), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup);
 #else
-  EXPECT_TRUE(Utilities::FilePermissions(file).testFlag(QFileDevice::ReadOwner));
+  EXPECT_TRUE(Utilities::FilePermissions(file).value_or(QFileDevice::Permissions()).testFlag(QFileDevice::ReadOwner));
 #endif
 
 }
+
+#ifdef Q_OS_UNIX
+// Regression test: the permissions of the open file were combined with those of the file at its path, so when it was replaced while copying, the copy got the permissions of both files.
+TEST(UtilitiesTest, FilePermissionsOfReplacedFile) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  const QString filename = temp_dir.filePath(u"song.flac"_s);
+  QFile file(filename);
+  ASSERT_TRUE(file.open(QIODevice::ReadWrite));
+  ASSERT_TRUE(file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup));
+
+  const QString replacement_filename = temp_dir.filePath(u"replacement.flac"_s);
+  QFile replacement_file(replacement_filename);
+  ASSERT_TRUE(replacement_file.open(QIODevice::WriteOnly));
+  replacement_file.close();
+  ASSERT_TRUE(replacement_file.setPermissions(QFileDevice::ReadOwner | QFileDevice::ExeOwner | QFileDevice::ReadOther | QFileDevice::ExeOther));
+  // QFile::rename() doesn't replace an existing file.
+  ASSERT_EQ(0, std::rename(QFile::encodeName(replacement_filename).constData(), QFile::encodeName(filename).constData()));
+
+  EXPECT_EQ(Utilities::FilePermissions(file), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup);
+
+}
+#endif
 
 TEST(UtilitiesTest, UrlForLog) {
 

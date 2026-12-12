@@ -409,7 +409,7 @@ bool RemoveRecursive(const QString &path) {
 
 std::optional<QFileDevice::Permissions> FilePermissions(const QString &filename) {
 
-  // QFile::permissions() returns no permissions when the file can't be read, so whether it exists is checked after reading them, then a file which is removed in between is not given as having no permissions.
+  // QFileInfo::permissions() returns no permissions when the file can't be read, so nothing is returned when it doesn't exist, instead of no permissions.
   const QFileInfo fileinfo(filename);
   const QFileDevice::Permissions permissions = fileinfo.permissions();
   if (!fileinfo.exists()) return std::nullopt;
@@ -418,9 +418,32 @@ std::optional<QFileDevice::Permissions> FilePermissions(const QString &filename)
 
 }
 
-QFileDevice::Permissions FilePermissions(const QFileDevice &file) {
+std::optional<QFileDevice::Permissions> FilePermissions(const QFileDevice &file) {
 
-  return WithoutUserPermissions(file.permissions());
+#ifdef Q_OS_UNIX
+  // QFileDevice::permissions() also reads the permissions of the path, and combines them with those of the open file, so a file which replaced it would add its permissions.
+  // They're read from the open file only instead, and the permissions for the current user are not set, like in the overload with the filename.
+  struct stat file_stat {};
+  if (file.handle() == -1 || ::fstat(file.handle(), &file_stat) != 0) return std::nullopt;
+
+  static constexpr std::pair<mode_t, QFileDevice::Permission> kModePermissions[] = {
+    { S_IRUSR, QFileDevice::ReadOwner }, { S_IWUSR, QFileDevice::WriteOwner }, { S_IXUSR, QFileDevice::ExeOwner },
+    { S_IRGRP, QFileDevice::ReadGroup }, { S_IWGRP, QFileDevice::WriteGroup }, { S_IXGRP, QFileDevice::ExeGroup },
+    { S_IROTH, QFileDevice::ReadOther }, { S_IWOTH, QFileDevice::WriteOther }, { S_IXOTH, QFileDevice::ExeOther },
+  };
+  QFileDevice::Permissions permissions;
+  for (const auto &[mode, permission] : kModePermissions) {
+    if ((file_stat.st_mode & mode) != 0) {
+      permissions |= permission;
+    }
+  }
+
+  return permissions;
+#else
+  // On Windows an open file can't be removed or replaced, so the permissions are read from its filename.
+  if (!file.isOpen()) return std::nullopt;
+  return FilePermissions(file.fileName());
+#endif
 
 }
 

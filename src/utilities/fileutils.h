@@ -43,8 +43,9 @@ bool RemoveTemporaryFile(const QString &filename);
 // Returns the permissions of the file, to give a copy of the file the same permissions, or nothing when the file can't be read, for example when it was removed.
 // The permissions for the current user are left out, they're from what the user can do with the file, like writing a read-only file as root, but setting them sets the permissions of the owner.
 std::optional<QFileDevice::Permissions> FilePermissions(const QString &filename);
-// Returns the permissions of the open file, on Unix they're read from the open file itself, so they're the permissions of the file that is read, also when it's removed or replaced.
-QFileDevice::Permissions FilePermissions(const QFileDevice &file);
+// Returns the permissions of the open file, like the overload with the filename, or nothing when they can't be read.
+// On Unix they're only read from the open file itself, so they're the permissions of the file that is read, also when it's removed or replaced by another file.
+std::optional<QFileDevice::Permissions> FilePermissions(const QFileDevice &file);
 // Returns true when the path is on a GVFS FUSE mount (GNOME's virtual filesystem, e.g. /run/user/<uid>/gvfs/... or the older ~/.gvfs/...).
 // Those mounts expose backends such as sftp, smb and mtp that do not support random, in-place writes; the whole file has to be rewritten instead.
 // Ordinary FUSE filesystems like sshfs do support in-place writes.
