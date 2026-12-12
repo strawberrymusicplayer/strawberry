@@ -23,11 +23,9 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
-#include <QRegularExpression>
 #include <QFile>
 #include <QFileInfo>
 #include <QDir>
-#include <QSettings>
 #include <QStandardPaths>
 #include <QProcess>
 #include <QDesktopServices>
@@ -57,6 +55,97 @@ struct FileManagerCommand {
   QStringList params;
 };
 
+// Returns the value of the Exec key in the Desktop Entry group of the desktop file, with the escape sequences of the value replaced, or a null string if it has none.
+// The desktop file is not read with QSettings, since the INI format makes a list of a value with a comma, and has other quoting and escaping.
+QString DesktopFileExec(const QString &filename) {
+
+  QFile file(filename);
+  if (!file.open(QIODevice::ReadOnly)) return QString();
+
+  bool desktop_entry_group = false;
+  const QStringList lines = QString::fromUtf8(file.readAll()).split(u'\n');
+  for (const QString &line : lines) {
+    const QString trimmed_line = line.trimmed();
+    if (trimmed_line.isEmpty() || trimmed_line.startsWith(u'#')) continue;
+    if (trimmed_line.startsWith(u'[')) {
+      desktop_entry_group = trimmed_line == "[Desktop Entry]"_L1;
+      continue;
+    }
+    if (!desktop_entry_group) continue;
+    const qsizetype equal_sign = trimmed_line.indexOf(u'=');
+    if (equal_sign < 0 || trimmed_line.left(equal_sign).trimmed() != "Exec"_L1) continue;
+    const QString value = trimmed_line.mid(equal_sign + 1).trimmed();
+    QString unescaped_value;
+    for (qsizetype i = 0; i < value.size(); ++i) {
+      if (value[i] != u'\\' || i + 1 == value.size()) {
+        unescaped_value += value[i];
+        continue;
+      }
+      const QChar escaped_char = value[++i];
+      if (escaped_char == u's') unescaped_value += u' ';
+      else if (escaped_char == u'n') unescaped_value += u'\n';
+      else if (escaped_char == u't') unescaped_value += u'\t';
+      else if (escaped_char == u'r') unescaped_value += u'\r';
+      else unescaped_value += escaped_char;
+    }
+    return unescaped_value;
+  }
+
+  return QString();
+
+}
+
+// Splits the Exec value into the program and its arguments, with the field codes such as %U removed.
+// Arguments with spaces are quoted, and in them a backslash escapes the next character.
+QStringList DesktopFileExecArguments(const QString &exec) {
+
+  QStringList arguments;
+  QString argument;
+  bool has_argument = false;
+  bool quoted = false;
+  for (qsizetype i = 0; i < exec.size(); ++i) {
+    const QChar c = exec[i];
+    if (quoted) {
+      if (c == u'"') {
+        quoted = false;
+      }
+      else if (c == u'\\' && i + 1 < exec.size()) {
+        argument += exec[++i];
+      }
+      else {
+        argument += c;
+      }
+    }
+    else if (c == u' ' || c == u'\t') {
+      if (has_argument) {
+        arguments << argument;
+        argument.clear();
+        has_argument = false;
+      }
+    }
+    else if (c == u'"') {
+      quoted = true;
+      has_argument = true;
+    }
+    else if (c == u'%') {
+      // The file or directory to show is added depending on the file manager, so the field codes are removed, and %% is a percent sign.
+      if (i + 1 < exec.size() && exec[i + 1] == u'%') {
+        argument += u'%';
+        has_argument = true;
+      }
+      ++i;
+    }
+    else {
+      argument += c;
+      has_argument = true;
+    }
+  }
+  if (has_argument) arguments << argument;
+
+  return arguments;
+
+}
+
 // Returns the program and parameters of the default file manager from its desktop file, or an empty program if it is not found.
 FileManagerCommand DefaultFileManagerCommand() {
 
@@ -75,12 +164,9 @@ FileManagerCommand DefaultFileManagerCommand() {
   for (const QString &data_dir : data_dirs) {
     const QString desktop_file_path = QStringLiteral("%1/applications/%2").arg(data_dir, desktop_file);
     if (!QFile::exists(desktop_file_path)) continue;
-    QSettings setting(desktop_file_path, QSettings::IniFormat);
-    setting.beginGroup(u"Desktop Entry"_s);
-    if (!setting.contains("Exec"_L1)) continue;
-    // Field codes such as %U are removed, the file or directory to show is added depending on the file manager.
-    static const QRegularExpression regex(u"[%][a-zA-Z]*( |$)"_s, QRegularExpression::CaseInsensitiveOption);
-    QStringList params = setting.value(u"Exec"_s).toString().remove(regex).split(u' ', Qt::SkipEmptyParts);
+    const QString exec = DesktopFileExec(desktop_file_path);
+    if (exec.isNull()) continue;
+    QStringList params = DesktopFileExecArguments(exec);
     // An Exec with only field codes or spaces has no program.
     if (params.isEmpty()) return FileManagerCommand();
     const QString program = params.takeFirst();

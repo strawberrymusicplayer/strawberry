@@ -104,8 +104,9 @@ class FileManagerUtilsTest : public ::testing::Test {
   }
 
   // A fake file manager in a directory other than /usr/bin, which writes its arguments, one per line, for each time it is started.
-  QString WriteFileManager(const QString &name) const {
-    const QString filename = root_ + u"/fm/"_s + name;
+  QString WriteFileManager(const QString &name, const QString &directory = u"fm"_s) const {
+    if (!QDir(root_).mkpath(directory)) return QString();
+    const QString filename = root_ + u'/' + directory + u'/' + name;
     WriteScript(filename, u"printf '%s\\n' \"$@\" --- >> '%1/fm-args'"_s.arg(root_));
     return filename;
   }
@@ -236,6 +237,64 @@ TEST_F(FileManagerUtilsTest, FileManagerWhichCannotBeStartedOpensDirectory) {
   Utilities::OpenInFileBrowser(QList<QUrl>() << FileUrl(u"a/1.flac"_s));
 
   EXPECT_EQ(QList<QUrl>() << DirectoryUrl(u"a/1.flac"_s), url_handler_.urls());
+
+}
+
+// Regression test: the desktop file was read as an INI file, so the quotes were removed from the program path, and it was split on the space in it.
+TEST_F(FileManagerUtilsTest, QuotedProgramPathWithSpaceSelectsFile) {
+
+  WriteDesktopFile(u'"' + WriteFileManager(u"dolphin"_s, u"file managers"_s) + u"\" --new-window %U"_s);
+
+  Utilities::OpenInFileBrowser(QList<QUrl>() << FileUrl(u"a/1.flac"_s));
+
+  const QList<QStringList> starts = WaitForFileManagerStarts(1);
+  ASSERT_EQ(1, starts.count());
+  EXPECT_EQ(QStringList() << u"--new-window"_s << u"--select"_s << FilePath(u"a/1.flac"_s), starts.first());
+  EXPECT_TRUE(url_handler_.urls().isEmpty());
+
+}
+
+// Regression test: the desktop file was read as an INI file, which made a list of an Exec with a comma, so there was no program.
+TEST_F(FileManagerUtilsTest, ExecWithCommaSelectsFile) {
+
+  WriteDesktopFile(WriteFileManager(u"dolphin"_s) + u" --geometry=800,600 %U"_s);
+
+  Utilities::OpenInFileBrowser(QList<QUrl>() << FileUrl(u"a/1.flac"_s));
+
+  const QList<QStringList> starts = WaitForFileManagerStarts(1);
+  ASSERT_EQ(1, starts.count());
+  EXPECT_EQ(QStringList() << u"--geometry=800,600"_s << u"--select"_s << FilePath(u"a/1.flac"_s), starts.first());
+  EXPECT_TRUE(url_handler_.urls().isEmpty());
+
+}
+
+// The escape sequences of the desktop file and of the quoted arguments are replaced, and %% is a percent sign.
+TEST_F(FileManagerUtilsTest, ExecArgumentsAreUnescaped) {
+
+  WriteDesktopFile(WriteFileManager(u"dolphin"_s) + u" \"--title=a \\\\\"b\\\\\" \\\\$c\" \"--name=d\\se\" 100%% %U"_s);
+
+  Utilities::OpenInFileBrowser(QList<QUrl>() << FileUrl(u"a/1.flac"_s));
+
+  const QList<QStringList> starts = WaitForFileManagerStarts(1);
+  ASSERT_EQ(1, starts.count());
+  EXPECT_EQ(QStringList() << u"--title=a \"b\" $c"_s << u"--name=d e"_s << u"100%"_s << u"--select"_s << FilePath(u"a/1.flac"_s), starts.first());
+
+}
+
+// Only the Exec key of the Desktop Entry group is used, not the localized keys or the Exec of an action.
+TEST_F(FileManagerUtilsTest, ExecOfDesktopEntryGroupIsUsed) {
+
+  const QString file_manager = WriteFileManager(u"dolphin"_s);
+  QFile file(root_ + u"/data/applications/test-fm.desktop"_s);
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  file.write(QString(u"# Comment\n[Desktop Entry]\nType=Application\nExec[de] = "_s + root_ + u"/missing/de %U\nExec = "_s + file_manager + u" --new-window %U\n\n[Desktop Action other]\nExec="_s + root_ + u"/missing/other %U\n"_s).toUtf8());
+  file.close();
+
+  Utilities::OpenInFileBrowser(QList<QUrl>() << FileUrl(u"a/1.flac"_s));
+
+  const QList<QStringList> starts = WaitForFileManagerStarts(1);
+  ASSERT_EQ(1, starts.count());
+  EXPECT_EQ(QStringList() << u"--new-window"_s << u"--select"_s << FilePath(u"a/1.flac"_s), starts.first());
 
 }
 
