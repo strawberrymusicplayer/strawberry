@@ -30,6 +30,7 @@
 #  include <sys/syscall.h>
 #endif
 
+#include <glib.h>
 #include <gst/gst.h>
 
 #include "engine/gststartup.h"
@@ -82,6 +83,11 @@ StreamingThreadPriority RunPipeline() {
 // Regression test: the GStreamer thread pool was created with the first task, when that was on the moodbar or waveform thread, which run with the idle priority, all streaming threads got the idle scheduling policy and I/O priority, also for playback.
 // This test must be the only one in its binary, since the thread pool is created once in each process.
 TEST(GstStartupTest, StreamingThreadsDontGetTheIdlePriorityOfTheFirstPipeline) {
+
+  // GLib before 2.75.3 creates the threads in the thread which starts the task, then they have its priority.
+  if (glib_check_version(2, 75, 3) != nullptr) {
+    GTEST_SKIP() << "GLib before 2.75.3 creates the threads of a thread pool in the thread which starts the task.";
+  }
 
   GstStartup::Initialize();
 

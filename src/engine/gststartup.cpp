@@ -54,6 +54,7 @@ void Initialize() {
 
   // GLib thread pools take the scheduling settings of the thread which creates the first of them, and GStreamer creates its thread pool for the streaming threads with the first task.
   // A task is created here on the main thread, otherwise the pool could be created on the moodbar or waveform thread, which run with the idle priority, and the streaming threads for playback would get it too.
+  // With GLib before 2.75.3, the threads are created by the thread which starts the task, and only the scheduling settings of the main thread are set on them, which an unprivileged thread with the idle priority can't do, so it doesn't help there.
   GstTask *task = gst_task_new([](gpointer user_data) { Q_UNUSED(user_data) }, nullptr, nullptr);
   gst_object_unref(task);
 
