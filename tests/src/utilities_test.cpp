@@ -760,6 +760,34 @@ TEST(UtilitiesTest, CoverFilePathIsEmptyWhenDirectoryCantBeCreated) {
 
 }
 
+// Regression test: a name starting with a dot gave a hidden cover file, which the collection scan doesn't find, and names reserved on Windows were used.
+TEST(UtilitiesTest, CoverFilePathFromPatternIsNotHiddenOrReserved) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  CoverOptions options;
+  options.cover_type = CoverOptions::CoverType::Album;
+  options.cover_filename = CoverOptions::CoverFilename::Pattern;
+  options.cover_lowercase = false;
+  options.cover_replace_spaces = false;
+
+  const auto cover_filename = [&options, &temp_dir](const QString &pattern, const QString &artist, const QString &album) {
+    options.cover_pattern = pattern;
+    return QFileInfo(CoverUtils::CoverFilePath(options, Song::Source::Collection, artist, album, QString(), temp_dir.path(), QUrl(), u"jpg"_s)).fileName();
+  };
+
+  EXPECT_EQ(u"And You Will Know Us by the Trail of Dead-Album.jpg"_s, cover_filename(u"%albumartist-%album"_s, u"...And You Will Know Us by the Trail of Dead"_s, u"Album"_s));
+  EXPECT_EQ(u"5 The Gray Chapter.jpg"_s, cover_filename(u"%album"_s, u"Slipknot"_s, u" .5: The Gray Chapter"_s));
+
+  // Names reserved on Windows, also in lowercase or with a dot, give the filename from the source instead.
+  for (const QString &album : {u"Con"_s, u"aux"_s, u"COM1"_s, u"Nul.Live"_s}) {
+    EXPECT_EQ(CoverUtils::CoverFilenameFromSource(Song::Source::Collection, QUrl(), u"Artist"_s, album, QString(), u"jpg"_s), cover_filename(u"%album"_s, u"Artist"_s, album)) << album.toStdString();
+  }
+  EXPECT_EQ(u"Console.jpg"_s, cover_filename(u"%album"_s, u"Artist"_s, u"Console"_s));
+
+}
+
 TEST(UtilitiesTest, CoverFilePathFromPatternTransliteratesNames) {
 
   QTemporaryDir temp_dir;
