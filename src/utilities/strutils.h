@@ -57,6 +57,7 @@ enum class HtmlEscape {
 QString ReplaceMessage(const QString &message, const Song &song, const QString &newline, const HtmlEscape html_escape = HtmlEscape::No);
 QString ReplaceVariable(const QString &variable, const Song &song, const QString &newline, const HtmlEscape html_escape = HtmlEscape::No);
 
+// Returns the plain text strings as HTML, escaped, with a line break after each.
 QString StringListToHTML(const QStringList &string_list);
 
 // A URL without its user info, query and fragment, which can contain credentials, for example an access token in a stream URL, or in the fragment of an OAuth redirect.

@@ -491,6 +491,14 @@ TEST(UtilitiesTest, RedactUrls) {
 
 }
 
+// Regression test: the strings were not escaped, so an error message from a server with markup or a link was shown as HTML.
+TEST(UtilitiesTest, StringListToHTML) {
+
+  EXPECT_EQ(Utilities::StringListToHTML(QStringList() << u"Not found (404)"_s << u"<a href=\"https://example.com\">Log in</a> & retry"_s), u"Not found (404)<br />&lt;a href=&quot;https://example.com&quot;&gt;Log in&lt;/a&gt; &amp; retry<br />"_s);
+  EXPECT_TRUE(Utilities::StringListToHTML(QStringList()).isEmpty());
+
+}
+
 TEST(UtilitiesTest, TextFromData) {
 
   // Cyrillic text in windows-1251.

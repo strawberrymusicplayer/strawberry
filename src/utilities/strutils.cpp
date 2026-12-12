@@ -240,7 +240,7 @@ QString StringListToHTML(const QStringList &string_list) {
 
   QString html;
   for (const QString &string : string_list) {
-    html += string + "<br />"_L1;
+    html += string.toHtmlEscaped() + "<br />"_L1;
   }
 
   return html;
