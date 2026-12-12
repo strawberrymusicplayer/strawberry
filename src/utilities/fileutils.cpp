@@ -345,8 +345,15 @@ bool RemoveFileAlsoReadOnly(const QString &filename, QString &error) {
 
 #ifdef Q_OS_WIN
   // Only on Windows a read-only file can't be removed, on Unix removing a file doesn't depend on its permissions, and setting them would change the file a link links to.
-  file.setPermissions(file.permissions() | QFileDevice::WriteOwner);
-  if (file.remove() || !entry_exists()) return true;
+  const QFileDevice::Permissions permissions = file.permissions();
+  if (!permissions.testFlag(QFileDevice::WriteOwner) && file.setPermissions(permissions | QFileDevice::WriteOwner)) {
+    if (file.remove() || !entry_exists()) return true;
+    // When it still can't be removed, like when another program has it open, it's made read-only again, so it's not changed.
+    // Setting the permissions clears the error of the file, so the error is kept first.
+    error = file.errorString();
+    file.setPermissions(permissions);
+    return false;
+  }
 #endif
 
   error = file.errorString();

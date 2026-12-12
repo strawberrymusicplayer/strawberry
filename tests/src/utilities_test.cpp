@@ -1217,6 +1217,39 @@ TEST(UtilitiesTest, RemoveRecursiveReportsTheEntryWhichCouldNotBeRemoved) {
 }
 #endif
 
+#ifdef Q_OS_WIN32
+// Regression test: a read-only file which couldn't be removed, like when another program has it open, was left writable.
+TEST(UtilitiesTest, RemoveFileAlsoReadOnlyKeepsReadOnlyFileWhichCouldNotBeRemoved) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.flac"_s);
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+  const QFileDevice::Permissions read_only_permissions = QFile::permissions(filename) & ~(QFileDevice::WriteOwner | QFileDevice::WriteUser | QFileDevice::WriteGroup | QFileDevice::WriteOther);
+  ASSERT_TRUE(QFile::setPermissions(filename, read_only_permissions));
+  ASSERT_FALSE(QFileInfo(filename).isWritable());
+
+  {
+    // Qt opens files without sharing the deletion, so the file can't be removed while it's open.
+    QFile open_file(filename);
+    ASSERT_TRUE(open_file.open(QIODevice::ReadOnly));
+    QString error;
+    EXPECT_FALSE(Utilities::RemoveFileAlsoReadOnly(filename, error));
+    EXPECT_FALSE(error.isEmpty());
+    EXPECT_TRUE(QFile::exists(filename));
+    EXPECT_FALSE(QFileInfo(filename).isWritable());
+  }
+
+  // When it's closed, the read-only file is removed.
+  EXPECT_TRUE(Utilities::RemoveFileAlsoReadOnly(filename));
+  EXPECT_FALSE(QFile::exists(filename));
+
+}
+#endif
+
 TEST(UtilitiesTest, CDDAUrlFromUnixDevice) {
 
   const QUrl url = Utilities::CDDAUrlFromDevice(u"/dev/sr0"_s);
