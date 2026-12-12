@@ -2385,10 +2385,10 @@ QString Song::ReplaceVariable(const QString &variable, const QString &newline, c
     value = albumartistsort();
   }
   else if (variable == "%track%"_L1) {
-    value.setNum(track());
+    value = track() > 0 ? QString::number(track()) : QString();
   }
   else if (variable == "%disc%"_L1) {
-    value.setNum(disc());
+    value = disc() > 0 ? QString::number(disc()) : QString();
   }
   else if (variable == "%year%"_L1) {
     value = PrettyYear();

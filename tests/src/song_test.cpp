@@ -140,6 +140,20 @@ TEST(SongTest, ReplaceVariable) {
 
 }
 
+// Regression test: a song without a track or disc number showed -1.
+TEST(SongTest, ReplaceVariableWithoutTrackAndDisc) {
+
+  Song song;
+  EXPECT_EQ(QString(), song.ReplaceVariable(u"%track%"_s, ""_L1));
+  EXPECT_EQ(QString(), song.ReplaceVariable(u"%disc%"_s, ""_L1));
+
+  song.set_track(0);
+  song.set_disc(0);
+  EXPECT_EQ(QString(), song.ReplaceVariable(u"%track%"_s, ""_L1));
+  EXPECT_EQ(QString(), song.ReplaceVariable(u"%disc%"_s, ""_L1));
+
+}
+
 TEST(SongTest, ReplaceMessage) {
 
   Song song;
