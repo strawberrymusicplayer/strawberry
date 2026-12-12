@@ -782,7 +782,7 @@ void JellyfinRequest::AlbumCoverReceived(QNetworkReply *reply, const AlbumCoverR
   if (mimetype.contains(u';')) {
     mimetype = mimetype.left(mimetype.indexOf(u';'));
   }
-  if (!ImageUtils::SupportedImageMimeTypes().contains(mimetype, Qt::CaseInsensitive) && !ImageUtils::SupportedImageFormats().contains(mimetype, Qt::CaseInsensitive)) {
+  if (!ImageUtils::IsSupportedImageType(mimetype)) {
     Warn(QStringLiteral("Unsupported mimetype for image reader %1 for %2").arg(mimetype, Utilities::UrlForLog(request.url)));
     album_covers_requests_sent_.remove(request.image_id);
     return;

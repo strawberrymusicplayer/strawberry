@@ -23,8 +23,11 @@
 #include <QColor>
 #include <QImage>
 #include <QSize>
+#include <QString>
 
 #include "utilities/imageutils.h"
+
+using namespace Qt::Literals::StringLiterals;
 
 namespace {
 
@@ -89,6 +92,19 @@ TEST(ImageUtilsTest, SaveImageToJpegDataGivesNoDataWhenSavingFails) {
 
   // JPEG images can't be wider than 65500 pixels.
   EXPECT_TRUE(ImageUtils::SaveImageToJpegData(MakeImage(70000, 1)).isEmpty());
+
+}
+
+TEST(ImageUtilsTest, IsSupportedImageType) {
+
+  // MIME types and format names, the case doesn't matter.
+  EXPECT_TRUE(ImageUtils::IsSupportedImageType(u"image/jpeg"_s));
+  EXPECT_TRUE(ImageUtils::IsSupportedImageType(u"IMAGE/PNG"_s));
+  EXPECT_TRUE(ImageUtils::IsSupportedImageType(u"jpeg"_s));
+  EXPECT_TRUE(ImageUtils::IsSupportedImageType(u"PNG"_s));
+
+  EXPECT_FALSE(ImageUtils::IsSupportedImageType(u"text/html"_s));
+  EXPECT_FALSE(ImageUtils::IsSupportedImageType(QString()));
 
 }
 

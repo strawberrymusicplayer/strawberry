@@ -582,7 +582,7 @@ void PlexRequest::AlbumCoverReceived(QNetworkReply *reply, const AlbumCoverReque
   if (mimetype.contains(u';')) {
     mimetype = mimetype.left(mimetype.indexOf(u';'));
   }
-  if (!ImageUtils::SupportedImageMimeTypes().contains(mimetype, Qt::CaseInsensitive) && !ImageUtils::SupportedImageFormats().contains(mimetype, Qt::CaseInsensitive)) {
+  if (!ImageUtils::IsSupportedImageType(mimetype)) {
     qLog(Warning) << "Plex: Unsupported mimetype for image reader" << mimetype << "for" << Utilities::UrlForLog(request.url);
     album_covers_requests_sent_.remove(request.image_id);
     return;

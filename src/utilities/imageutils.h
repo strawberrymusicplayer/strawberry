@@ -39,6 +39,8 @@ class ImageUtils {
 
   static const QStringList &SupportedImageMimeTypes();
   static const QStringList &SupportedImageFormats();
+  // Returns true when the image reader supports the MIME type, or the format name, like "jpeg", the case doesn't matter.
+  static bool IsSupportedImageType(const QString &mimetype);
   static QByteArray SaveImageToJpegData(const QImage &image);
   static QByteArray FileToJpegData(const QString &filename);
   static QImage ScaleImage(const QImage &image, const QSize desired_size, const qreal device_pixel_ratio, const Padding padding);

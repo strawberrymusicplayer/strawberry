@@ -67,6 +67,12 @@ const QStringList &ImageUtils::SupportedImageFormats() {
 
 }
 
+bool ImageUtils::IsSupportedImageType(const QString &mimetype) {
+
+  return SupportedImageMimeTypes().contains(mimetype, Qt::CaseInsensitive) || SupportedImageFormats().contains(mimetype, Qt::CaseInsensitive);
+
+}
+
 QByteArray ImageUtils::SaveImageToJpegData(const QImage &image) {
 
   if (image.isNull()) return QByteArray();

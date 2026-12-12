@@ -377,7 +377,7 @@ void AlbumCoverFetcherSearch::ProviderCoverFetchFinished(QNetworkReply *reply) {
     if (mimetype.contains(u';')) {
       mimetype = mimetype.left(mimetype.indexOf(u';'));
     }
-    if (ImageUtils::SupportedImageMimeTypes().contains(mimetype, Qt::CaseInsensitive) || ImageUtils::SupportedImageFormats().contains(mimetype, Qt::CaseInsensitive)) {
+    if (ImageUtils::IsSupportedImageType(mimetype)) {
       QByteArray image_data = reply->readAll();
       QString mime_type = Utilities::MimeTypeFromData(image_data);
       QImage image;
