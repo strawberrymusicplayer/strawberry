@@ -177,7 +177,8 @@ TEST(UtilitiesTest, PrettySize) {
 TEST(UtilitiesTest, PrettySizeUnitBoundaries) {
 
   const QLocale locale = QLocale::c();
-  EXPECT_EQ(QString(), Utilities::PrettySize(0, locale));
+  // Zero has the unit too, so the callers don't need their own text for it.
+  EXPECT_EQ(u"0 byte(s)"_s, Utilities::PrettySize(0, locale));
   // Without a translation, the plural form is the source text.
   EXPECT_EQ(u"1 byte(s)"_s, Utilities::PrettySize(1, locale));
   EXPECT_EQ(u"999 byte(s)"_s, Utilities::PrettySize(999, locale));

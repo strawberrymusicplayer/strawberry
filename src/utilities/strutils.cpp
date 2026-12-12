@@ -43,8 +43,6 @@ namespace Utilities {
 
 QString PrettySize(const quint64 bytes, const QLocale &locale) {
 
-  if (bytes == 0) return QString();
-
   if (bytes < 1000) {
     return QObject::tr("%n byte(s)", nullptr, static_cast<int>(bytes));
   }

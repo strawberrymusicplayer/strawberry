@@ -348,7 +348,7 @@ void CollectionSettingsPage::DiskCacheSizeUnitChanged(int index) {
 
 void CollectionSettingsPage::UpdateIconDiskCacheSize() {
 
-  ui_->disk_cache_in_use->setText(collection_model_->icon_disk_cache_size() == 0 ? u"empty"_s : Utilities::PrettySize(collection_model_->icon_disk_cache_size()));
+  ui_->disk_cache_in_use->setText(collection_model_->icon_disk_cache_size() == 0 ? tr("empty") : Utilities::PrettySize(collection_model_->icon_disk_cache_size()));
 
 }
 

@@ -78,7 +78,7 @@ void CoverSearchStatisticsDialog::Show(const CoverSearchStatistics &statistics) 
 
   AddLine(tr("Total network requests made"), QString::number(statistics.network_requests_made_));
   AddLine(tr("Average image size"), statistics.AverageDimensions());
-  AddLine(tr("Total bytes transferred"), statistics.bytes_transferred_ > 0 ? Utilities::PrettySize(statistics.bytes_transferred_) : u"0 bytes"_s);
+  AddLine(tr("Total bytes transferred"), Utilities::PrettySize(statistics.bytes_transferred_));
 
   details_layout_->addStretch();
 

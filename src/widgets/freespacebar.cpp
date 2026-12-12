@@ -44,8 +44,6 @@
 #include "utilities/strutils.h"
 #include "freespacebar.h"
 
-using namespace Qt::Literals::StringLiterals;
-
 class QPaintEvent;
 
 namespace {
@@ -254,13 +252,7 @@ void FreeSpaceBar::DrawText(QPainter *p, const QRect r) {
 
 QString FreeSpaceBar::TextForSize(const QString &prefix, const quint64 size) {
 
-  QString ret;
-  if (size > 0) {
-    ret = Utilities::PrettySize(size);
-  }
-  else {
-    ret = u"0 MB"_s;
-  }
+  QString ret = Utilities::PrettySize(size);
 
   if (!prefix.isEmpty()) ret.prepend(prefix + QLatin1Char(' '));
 
