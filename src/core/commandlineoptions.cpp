@@ -22,7 +22,6 @@
 #include "config.h"
 #include "version.h"
 
-#include <cstdlib>
 #include <iostream>
 
 #include <QtGlobal>
@@ -183,7 +182,7 @@ void CommandlineOptions::RemoveArg(const QString &starts_with, int count) {
 
 }
 
-bool CommandlineOptions::Parse() {
+CommandlineOptions::ParseResult CommandlineOptions::Parse() {
 
 #ifdef Q_OS_WIN32
 #  define OPTSTR(s) L##s
@@ -277,7 +276,7 @@ bool CommandlineOptions::Parse() {
                      );
 
         std::cout << translated_help_text.toLocal8Bit().constData();
-        return false;
+        return ParseResult::Exit;
       }
 
       case 'p':
@@ -342,7 +341,7 @@ bool CommandlineOptions::Parse() {
       case LongOptions::Version:{
         QString version_text = QString::fromUtf8(kVersionText).arg(QLatin1String(STRAWBERRY_VERSION_DISPLAY));
         std::cout << version_text.toLocal8Bit().constData() << std::endl;
-        std::exit(0);
+        return ParseResult::Exit;
       }
       case 'v':
         set_volume_ = OptArgToString(option_argument).toInt(&ok);
@@ -384,20 +383,20 @@ bool CommandlineOptions::Parse() {
         break;
 
       case LongOptions::CreateFingerPrint:{
+        QString fingerprint;
 #ifdef HAVE_CHROMAPRINT
         gst_init(nullptr, nullptr);
         Chromaprinter chromaprinter(OptArgToString(option_argument));
-        const QString fingerprint = chromaprinter.CreateFingerprint();
-        if (!fingerprint.isEmpty()) {
-          std::cout << fingerprint.toLocal8Bit().toStdString() << std::endl;
-        }
+        fingerprint = chromaprinter.CreateFingerprint();
 #endif
-        exit(0);
+        if (fingerprint.isEmpty()) return ParseResult::Error;
+        std::cout << fingerprint.toLocal8Bit().toStdString() << std::endl;
+        return ParseResult::Exit;
       }
 
       case '?':
       default:
-        return false;
+        return ParseResult::Error;
     }
   }
 
@@ -413,7 +412,7 @@ bool CommandlineOptions::Parse() {
     }
   }
 
-  return true;
+  return ParseResult::Run;
 
 }
 

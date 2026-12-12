@@ -171,7 +171,8 @@ int main(int argc, char *argv[]) {
     QCoreApplication core_app(argc, argv);
     KDSingleApplication single_app(QCoreApplication::applicationName().toLower(), KDSingleApplication::Option::IncludeUsernameInSocketName);
     // Parse commandline options - need to do this before starting the full QApplication, so it works without an X server
-    if (!options.Parse()) return 1;
+    const CommandlineOptions::ParseResult parse_result = options.Parse();
+    if (parse_result != CommandlineOptions::ParseResult::Run) return parse_result == CommandlineOptions::ParseResult::Exit ? 0 : 1;
     logging::SetLevels(options.log_levels());
     if (!single_app.isPrimaryInstance()) {
       if (options.is_empty()) {

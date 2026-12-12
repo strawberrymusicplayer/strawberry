@@ -64,7 +64,13 @@ class CommandlineOptions {
     ResizeWindow = 10
   };
 
-  bool Parse();
+  enum class ParseResult {
+    Run,
+    Exit,
+    Error
+  };
+
+  ParseResult Parse();
 
   bool is_empty() const;
   bool contains_play_options() const;
