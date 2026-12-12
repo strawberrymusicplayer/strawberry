@@ -32,7 +32,6 @@
 #  include <windows.h>
 #endif
 
-#include <QObject>
 #include <QIODevice>
 #include <QDataStream>
 #include <QBuffer>
@@ -81,42 +80,42 @@ int GetOptIndex() { return optind; }
 #endif
 
 constexpr char kHelpText[] =
-    "%1: strawberry [%2] [%3]\n"
+    "Usage: strawberry [options] [URL(s)]\n"
     "\n"
-    "%4:\n"
-    "  -p, --play                 %5\n"
-    "  -t, --play-pause           %6\n"
-    "  -u, --pause                %7\n"
-    "  -s, --stop                 %8\n"
-    "  -q, --stop-after-current   %9\n"
-    "  -r, --previous             %10\n"
-    "  -f, --next                 %11\n"
-    "  -v, --volume <value>       %12\n"
-    "  --volume-up                %13\n"
-    "  --volume-down              %14\n"
-    "  --volume-increase-by       %15\n"
-    "  --volume-decrease-by       %16\n"
-    "  --seek-to <seconds>        %17\n"
-    "  --seek-by <seconds>        %18\n"
-    "  --restart-or-previous      %19\n"
+    "Player options:\n"
+    "  -p, --play                 Start the playlist currently playing\n"
+    "  -t, --play-pause           Play if stopped, pause if playing\n"
+    "  -u, --pause                Pause playback\n"
+    "  -s, --stop                 Stop playback\n"
+    "  -q, --stop-after-current   Stop playback after current track\n"
+    "  -r, --previous             Skip backwards in playlist\n"
+    "  -f, --next                 Skip forwards in playlist\n"
+    "  -v, --volume <value>       Set the volume to <value> percent\n"
+    "  --volume-up                Increase the volume by 4 percent\n"
+    "  --volume-down              Decrease the volume by 4 percent\n"
+    "  --volume-increase-by       Increase the volume by <value> percent\n"
+    "  --volume-decrease-by       Decrease the volume by <value> percent\n"
+    "  --seek-to <seconds>        Seek the currently playing track to an absolute position\n"
+    "  --seek-by <seconds>        Seek the currently playing track by a relative amount\n"
+    "  --restart-or-previous      Restart the track, or play the previous track if within 8 seconds of start.\n"
     "\n"
-    "%20:\n"
-    "  -c, --create <name>        %21\n"
-    "  -a, --append               %22\n"
-    "  -l, --load                 %23\n"
-    "  -k, --play-track <n>       %24\n"
-    "  -i, --play-playlist <name> %25\n"
+    "Playlist options:\n"
+    "  -c, --create <name>        Create a new playlist with files\n"
+    "  -a, --append               Append files/URLs to the playlist\n"
+    "  -l, --load                 Loads files/URLs, replacing current playlist\n"
+    "  -k, --play-track <n>       Play the <n>th track in the playlist\n"
+    "  -i, --play-playlist <name> Play given playlist\n"
     "\n"
-    "%26:\n"
-    "  -o, --show-osd             %27\n"
-    "  -y, --toggle-pretty-osd    %28\n"
-    "  -g, --language <lang>      %29\n"
-    "  -w, --resize-window <WxH>  %30\n"
-    "      --quiet                %31\n"
-    "      --verbose              %32\n"
-    "      --log-levels <levels>  %33\n"
-    "      --version              %34\n"
-    "      --create-fingerprint <filename>  %35\n";
+    "Other options:\n"
+    "  -o, --show-osd             Display the on-screen-display\n"
+    "  -y, --toggle-pretty-osd    Toggle visibility for the pretty on-screen-display\n"
+    "  -g, --language <lang>      Change the language\n"
+    "  -w, --resize-window <WxH>  Resize the window\n"
+    "      --quiet                Equivalent to --log-levels *:1\n"
+    "      --verbose              Equivalent to --log-levels *:3\n"
+    "      --log-levels <levels>  Comma separated list of class:level, level is 0-3\n"
+    "      --version              Print out version information\n"
+    "      --create-fingerprint <filename>  Create fingerprint\n";
 
 constexpr char kVersionText[] = "Strawberry %1";
 
@@ -236,48 +235,9 @@ CommandlineOptions::ParseResult CommandlineOptions::Parse() {
     if (c == -1) break;
 
     switch (c) {
-      case 'h':{
-        QString translated_help_text = QString::fromUtf8(kHelpText)
-                .arg(QObject::tr("Usage"),
-                     QObject::tr("options"),
-                     QObject::tr("URL(s)"),
-                     QObject::tr("Player options"),
-                     QObject::tr("Start the playlist currently playing"),
-                     QObject::tr("Play if stopped, pause if playing"),
-                     QObject::tr("Pause playback"),
-                     QObject::tr("Stop playback"),
-                     QObject::tr("Stop playback after current track"),
-                     QObject::tr("Skip backwards in playlist"),
-                     QObject::tr("Skip forwards in playlist"),
-                     QObject::tr("Set the volume to <value> percent"),
-                     QObject::tr("Increase the volume by 4 percent"),
-                     QObject::tr("Decrease the volume by 4 percent"),
-                     QObject::tr("Increase the volume by <value> percent"),
-                     QObject::tr("Decrease the volume by <value> percent"),
-                     QObject::tr("Seek the currently playing track to an absolute position"),
-                     QObject::tr("Seek the currently playing track by a relative amount"),
-                     QObject::tr("Restart the track, or play the previous track if within 8 seconds of start."),
-                     QObject::tr("Playlist options"),
-                     QObject::tr("Create a new playlist with files"),
-                     QObject::tr("Append files/URLs to the playlist"),
-                     QObject::tr("Loads files/URLs, replacing current playlist"),
-                     QObject::tr("Play the <n>th track in the playlist"),
-                     QObject::tr("Play given playlist"),
-                     QObject::tr("Other options"),
-                     QObject::tr("Display the on-screen-display"),
-                     QObject::tr("Toggle visibility for the pretty on-screen-display"),
-                     QObject::tr("Change the language"),
-                     QObject::tr("Resize the window"),
-                     QObject::tr("Equivalent to --log-levels *:1"),
-                     QObject::tr("Equivalent to --log-levels *:3"),
-                     QObject::tr("Comma separated list of class:level, level is 0-3"),
-                     QObject::tr("Print out version information"),
-                     QObject::tr("Create fingerprint")
-                     );
-
-        std::cout << translated_help_text.toLocal8Bit().constData();
+      case 'h':
+        std::cout << kHelpText;
         return ParseResult::Exit;
-      }
 
       case 'p':
         player_action_ = PlayerAction::Play;
