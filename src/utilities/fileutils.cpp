@@ -36,6 +36,7 @@
 
 #ifdef Q_OS_WIN32
 #  include <io.h>
+#  include <stdlib.h>
 #  include <windows.h>
 #endif
 
@@ -543,7 +544,9 @@ bool CopyFileContents(QFile *source_file, QFile *destination_file) {
 #endif
 #ifdef Q_OS_WIN32
   if (_commit(handle) != 0) {
-    qLog(Error) << "Failed to commit" << destination << "to storage";
+    // _commit() sets errno to EBADF for every failure, the reason is the Windows error in _doserrno, which qt_error_string() takes on Windows, it's saved before logging, which can change it.
+    const unsigned long error = _doserrno;
+    qLog(Error) << "Failed to commit" << destination << "to storage:" << qt_error_string(static_cast<int>(error));
     return false;
   }
 #endif

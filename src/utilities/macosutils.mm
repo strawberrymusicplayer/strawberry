@@ -19,7 +19,6 @@
 
 #include <algorithm>
 #include <cerrno>
-#include <cstring>
 
 #include <QtGlobal>
 
@@ -49,7 +48,9 @@ void IncreaseFDLimit() {
   // Raise the soft limit for the number of file descriptors from the default of 256.
   struct rlimit limit {};
   if (getrlimit(RLIMIT_NOFILE, &limit) != 0) {
-    qLog(Error) << "Could not get the file descriptor limit:" << strerror(errno);
+    // errno is saved before logging, which can change it.
+    const int error = errno;
+    qLog(Error) << "Could not get the file descriptor limit:" << qt_error_string(error);
     return;
   }
 
@@ -72,7 +73,8 @@ void IncreaseFDLimit() {
 
   limit.rlim_cur = max_fd;
   if (setrlimit(RLIMIT_NOFILE, &limit) != 0) {
-    qLog(Error) << "Could not set the file descriptor limit to" << static_cast<quint64>(max_fd) << strerror(errno);
+    const int error = errno;
+    qLog(Error) << "Could not set the file descriptor limit to" << static_cast<quint64>(max_fd) << qt_error_string(error);
     return;
   }
 
