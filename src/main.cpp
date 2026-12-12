@@ -47,7 +47,6 @@
 #include <QDeadlineTimer>
 #include <QMetaObject>
 #include <QNetworkProxy>
-#include <QDir>
 #include <QString>
 #include <QStringList>
 #include <QLocale>
@@ -387,10 +386,10 @@ int main(int argc, char *argv[]) {
 
   ScopedPtr<Translations> translations = make_unique<Translations>();
 
+  // The current directory isn't searched, since all its files would be listed on every start, and translations in it would be used.
   QStringList translation_paths = QStringList() << u":/i18n"_s
                                                 << QStringLiteral(TRANSLATIONS_DIR)
-                                                << QCoreApplication::applicationDirPath()
-                                                << QDir::currentPath();
+                                                << QCoreApplication::applicationDirPath();
   translation_paths.removeDuplicates();
 
   // One language is used for both Strawberry and Qt, so Qt is only translated when Strawberry is, and the whole application is in the same language.
