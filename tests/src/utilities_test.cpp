@@ -357,6 +357,24 @@ TEST(UtilitiesTest, SetEnvGetEnv) {
 
 }
 
+// Regression test: an empty value removed the variable on Windows, but set it to an empty value on the other platforms.
+TEST(UtilitiesTest, SetEnvWithEmptyValueRemovesVariable) {
+
+  const EnvironmentVariableRestorer restorer(kTestEnvironmentVariable);
+  Utilities::SetEnv(kTestEnvironmentVariable, u"value"_s);
+  ASSERT_TRUE(qEnvironmentVariableIsSet(kTestEnvironmentVariable));
+
+  Utilities::SetEnv(kTestEnvironmentVariable, QString());
+  EXPECT_FALSE(qEnvironmentVariableIsSet(kTestEnvironmentVariable));
+  EXPECT_EQ(nullptr, g_getenv(kTestEnvironmentVariable));
+
+  Utilities::SetEnv(kTestEnvironmentVariable, u"value"_s);
+  Utilities::SetEnv(kTestEnvironmentVariable, ""_L1);
+  EXPECT_FALSE(qEnvironmentVariableIsSet(kTestEnvironmentVariable));
+  EXPECT_EQ(nullptr, g_getenv(kTestEnvironmentVariable));
+
+}
+
 TEST(UtilitiesTest, Random) {
 
   EXPECT_FALSE(Utilities::GetRandomStringWithChars(20) == Utilities::GetRandomStringWithChars(20));
