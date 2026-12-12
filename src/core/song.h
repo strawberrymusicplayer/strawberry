@@ -122,6 +122,11 @@ class Song {
     Stream = 91
   };
 
+  enum class HtmlEscape {
+    No,
+    Yes,
+  };
+
   static const QStringList kColumns;
   static const QStringList kRowIdColumns;
   static const QString kColumnSpec;
@@ -575,6 +580,10 @@ class Song {
   static QString AlbumRemoveMisc(const QString &album);
   static QString AlbumRemoveDiscMisc(const QString &album);
   static QString TitleRemoveMisc(const QString &title);
+
+  // Returns the message with the variables, like %title%, replaced with the values of the song, and %newline% with the newline.
+  QString ReplaceMessage(const QString &message, const QString &newline, const HtmlEscape html_escape = HtmlEscape::No) const;
+  QString ReplaceVariable(const QString &variable, const QString &newline, const HtmlEscape html_escape = HtmlEscape::No) const;
 
   static QString GetNameForNewPlaylist(const QList<Song> &songs);
 

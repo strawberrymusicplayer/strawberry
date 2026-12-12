@@ -26,8 +26,7 @@
 #include <QStringList>
 #include <QUrl>
 #include <QMetaObject>
-
-#include "core/song.h"
+#include <QSize>
 
 namespace Utilities {
 
@@ -47,15 +46,6 @@ const char *EnumToString(const QMetaObject &meta, const char *name, int value);
 
 QStringList Prepend(const QString &text, const QStringList &list);
 QStringList Updateify(const QStringList &list);
-
-// Whether the values of the variables are escaped for HTML.
-enum class HtmlEscape {
-  No,
-  Yes,
-};
-
-QString ReplaceMessage(const QString &message, const Song &song, const QString &newline, const HtmlEscape html_escape = HtmlEscape::No);
-QString ReplaceVariable(const QString &variable, const Song &song, const QString &newline, const HtmlEscape html_escape = HtmlEscape::No);
 
 // Returns the plain text strings as HTML, escaped, with a line break after each.
 QString StringListToHTML(const QStringList &string_list);

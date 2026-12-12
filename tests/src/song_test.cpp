@@ -31,6 +31,7 @@
 
 #include "core/song.h"
 #include "utilities/coverutils.h"
+#include "utilities/randutils.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -82,6 +83,100 @@ TEST(SongTest, FiletypeByExtension) {
   for (const QPair<QString, Song::FileType> &extension : extensions) {
     EXPECT_EQ(extension.second, Song::FiletypeByExtension(extension.first)) << extension.first.toStdString();
   }
+
+}
+
+TEST(SongTest, ReplaceVariable) {
+
+  Song song;
+  song.set_title(Utilities::GetRandomStringWithChars(8));
+  song.set_titlesort(Utilities::GetRandomStringWithChars(8));
+  song.set_album(Utilities::GetRandomStringWithChars(8));
+  song.set_albumsort(Utilities::GetRandomStringWithChars(8));
+  song.set_artist(Utilities::GetRandomStringWithChars(8));
+  song.set_artistsort(Utilities::GetRandomStringWithChars(8));
+  song.set_albumartist(Utilities::GetRandomStringWithChars(8));
+  song.set_albumartistsort(Utilities::GetRandomStringWithChars(8));
+  song.set_track(5);
+  song.set_disc(2);
+  song.set_year(1999);
+  song.set_originalyear(2000);
+  song.set_genre(Utilities::GetRandomStringWithChars(8));
+  song.set_composer(Utilities::GetRandomStringWithChars(8));
+  song.set_composersort(Utilities::GetRandomStringWithChars(8));
+  song.set_performer(Utilities::GetRandomStringWithChars(8));
+  song.set_performersort(Utilities::GetRandomStringWithChars(8));
+  song.set_grouping(Utilities::GetRandomStringWithChars(8));
+  song.set_length_nanosec(900000000000);
+  song.set_url(QUrl(u"file:///home/jonas/Music/test_song.flac"_s));
+  song.set_skipcount(20);
+  song.set_playcount(90);
+  song.set_rating(1.0);
+
+  ASSERT_EQ(song.ReplaceVariable(u"%title%"_s, ""_L1), song.title());
+  ASSERT_EQ(song.ReplaceVariable(u"%titlesort%"_s, ""_L1), song.titlesort());
+  ASSERT_EQ(song.ReplaceVariable(u"%album%"_s, ""_L1), song.album());
+  ASSERT_EQ(song.ReplaceVariable(u"%albumsort%"_s, ""_L1), song.albumsort());
+  ASSERT_EQ(song.ReplaceVariable(u"%artist%"_s, ""_L1), song.artist());
+  ASSERT_EQ(song.ReplaceVariable(u"%artistsort%"_s, ""_L1), song.artistsort());
+  ASSERT_EQ(song.ReplaceVariable(u"%albumartist%"_s, ""_L1), song.effective_albumartist());
+  ASSERT_EQ(song.ReplaceVariable(u"%albumartistsort%"_s, ""_L1), song.albumartistsort());
+  ASSERT_EQ(song.ReplaceVariable(u"%track%"_s, ""_L1), QString::number(song.track()));
+  ASSERT_EQ(song.ReplaceVariable(u"%disc%"_s, ""_L1), QString::number(song.disc()));
+  ASSERT_EQ(song.ReplaceVariable(u"%year%"_s, ""_L1), QString::number(song.year()));
+  ASSERT_EQ(song.ReplaceVariable(u"%originalyear%"_s, ""_L1), QString::number(song.originalyear()));
+  ASSERT_EQ(song.ReplaceVariable(u"%genre%"_s, ""_L1), song.genre());
+  ASSERT_EQ(song.ReplaceVariable(u"%composer%"_s, ""_L1), song.composer());
+  ASSERT_EQ(song.ReplaceVariable(u"%composersort%"_s, ""_L1), song.composersort());
+  ASSERT_EQ(song.ReplaceVariable(u"%performer%"_s, ""_L1), song.performer());
+  ASSERT_EQ(song.ReplaceVariable(u"%performersort%"_s, ""_L1), song.performersort());
+  ASSERT_EQ(song.ReplaceVariable(u"%grouping%"_s, ""_L1), song.grouping());
+  ASSERT_EQ(song.ReplaceVariable(u"%length%"_s, ""_L1), song.PrettyLength());
+  ASSERT_EQ(song.ReplaceVariable(u"%filename%"_s, ""_L1), song.basefilename());
+  ASSERT_EQ(song.ReplaceVariable(u"%url%"_s, ""_L1), song.url().toString());
+  ASSERT_EQ(song.ReplaceVariable(u"%playcount%"_s, ""_L1), QString::number(song.playcount()));
+  ASSERT_EQ(song.ReplaceVariable(u"%skipcount%"_s, ""_L1), QString::number(song.skipcount()));
+  ASSERT_EQ(song.ReplaceVariable(u"%rating%"_s, ""_L1), song.PrettyRating());
+
+}
+
+TEST(SongTest, ReplaceMessage) {
+
+  Song song;
+  song.set_title(Utilities::GetRandomStringWithChars(8));
+  song.set_album(Utilities::GetRandomStringWithChars(8));
+  song.set_artist(Utilities::GetRandomStringWithChars(8));
+  song.set_artistsort(Utilities::GetRandomStringWithChars(8));
+  song.set_albumartist(Utilities::GetRandomStringWithChars(8));
+  song.set_albumartistsort(Utilities::GetRandomStringWithChars(8));
+  song.set_track(5);
+  song.set_disc(2);
+  song.set_year(1999);
+  song.set_originalyear(2000);
+  song.set_genre(Utilities::GetRandomStringWithChars(8));
+  song.set_composer(Utilities::GetRandomStringWithChars(8));
+  song.set_performer(Utilities::GetRandomStringWithChars(8));
+  song.set_grouping(Utilities::GetRandomStringWithChars(8));
+  song.set_length_nanosec(900000000000);
+  song.set_url(QUrl(u"file:///home/jonas/Music/test_song.flac"_s));
+  song.set_skipcount(20);
+  song.set_playcount(90);
+  song.set_rating(1.0);
+
+  ASSERT_EQ(song.ReplaceMessage(u"%title% - %artist%"_s, ""_L1), song.title() + u" - "_s + song.artist());
+  ASSERT_EQ(song.ReplaceMessage(u"%artistsort% - %albumartistsort%"_s, ""_L1), song.artistsort() + u" - "_s + song.albumartistsort());
+
+  // Variables in the values themselves are not replaced.
+  Song song_with_variable;
+  song_with_variable.set_title(u"Title %album%"_s);
+  song_with_variable.set_album(u"Album"_s);
+  ASSERT_EQ(song_with_variable.ReplaceMessage(u"%title% / %album%"_s, ""_L1), u"Title %album% / Album"_s);
+
+  // The values are only escaped for HTML when asked, the message itself and the newline are not escaped.
+  Song song_with_html;
+  song_with_html.set_title(u"<Title> & More"_s);
+  ASSERT_EQ(song_with_html.ReplaceMessage(u"<b>%title%</b>%newline%"_s, u"<br />"_s, Song::HtmlEscape::No), u"<b><Title> & More</b><br />"_s);
+  ASSERT_EQ(song_with_html.ReplaceMessage(u"<b>%title%</b>%newline%"_s, u"<br />"_s, Song::HtmlEscape::Yes), u"<b>&lt;Title&gt; &amp; More</b><br />"_s);
 
 }
 

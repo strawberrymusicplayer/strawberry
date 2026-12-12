@@ -44,6 +44,8 @@
 #include <QString>
 #include <QStringList>
 #include <QRegularExpression>
+#include <QRegularExpressionMatch>
+#include <QRegularExpressionMatchIterator>
 #include <QUrl>
 #include <QIcon>
 #include <QSqlRecord>
@@ -2347,6 +2349,117 @@ QString Song::AlbumRemoveDiscMisc(const QString &album) {
 QString Song::TitleRemoveMisc(const QString &title) {
 
   return StripRegexList(title, kTitleMisc);
+
+}
+
+QString Song::ReplaceMessage(const QString &message, const QString &newline, const HtmlEscape html_escape) const {
+
+  static const QRegularExpression variable_replacer(u"[%][a-z]+[%]"_s);
+
+  // Build the result in one pass, so variables in the values themselves, for example a title containing "%album%", are not replaced.
+  QString copy;
+  qsizetype pos = 0;
+  QRegularExpressionMatchIterator match_iterator = variable_replacer.globalMatch(message);
+  while (match_iterator.hasNext()) {
+    const QRegularExpressionMatch match = match_iterator.next();
+    copy += message.mid(pos, match.capturedStart() - pos);
+    copy += ReplaceVariable(match.captured(0), newline, html_escape);
+    pos = match.capturedEnd();
+  }
+  copy += message.mid(pos);
+
+  static const QRegularExpression regexp(u" - (>|$)"_s);
+  qint64 index_of = copy.indexOf(regexp);
+  if (index_of >= 0) copy = copy.remove(index_of, 3);
+
+  return copy;
+
+}
+
+QString Song::ReplaceVariable(const QString &variable, const QString &newline, const HtmlEscape html_escape) const {
+
+  QString value = variable;
+
+  if (variable == "%title%"_L1) {
+    value = PrettyTitle();
+  }
+  else if (variable == "%titlesort%"_L1) {
+    value = titlesort();
+  }
+  else if (variable == "%album%"_L1) {
+    value = album();
+  }
+  else if (variable == "%albumsort%"_L1) {
+    value = albumsort();
+  }
+  else if (variable == "%artist%"_L1) {
+    value = artist();
+  }
+  else if (variable == "%artistsort%"_L1) {
+    value = artistsort();
+  }
+  else if (variable == "%albumartist%"_L1) {
+    value = effective_albumartist();
+  }
+  else if (variable == "%albumartistsort%"_L1) {
+    value = albumartistsort();
+  }
+  else if (variable == "%track%"_L1) {
+    value.setNum(track());
+  }
+  else if (variable == "%disc%"_L1) {
+    value.setNum(disc());
+  }
+  else if (variable == "%year%"_L1) {
+    value = PrettyYear();
+  }
+  else if (variable == "%originalyear%"_L1) {
+    value = PrettyOriginalYear();
+  }
+  else if (variable == "%genre%"_L1) {
+    value = genre();
+  }
+  else if (variable == "%composer%"_L1) {
+    value = composer();
+  }
+  else if (variable == "%composersort%"_L1) {
+    value = composersort();
+  }
+  else if (variable == "%performer%"_L1) {
+    value = performer();
+  }
+  else if (variable == "%performersort%"_L1) {
+    value = performersort();
+  }
+  else if (variable == "%grouping%"_L1) {
+    value = grouping();
+  }
+  else if (variable == "%length%"_L1) {
+    value = PrettyLength();
+  }
+  else if (variable == "%filename%"_L1) {
+    value = basefilename();
+  }
+  else if (variable == "%url%"_L1) {
+    value = url().toString();
+  }
+  else if (variable == "%playcount%"_L1) {
+    value.setNum(playcount());
+  }
+  else if (variable == "%skipcount%"_L1) {
+    value.setNum(skipcount());
+  }
+  else if (variable == "%rating%"_L1) {
+    value = PrettyRating();
+  }
+  else if (variable == "%newline%"_L1) {
+    return QString(newline);  // No HTML escaping, return immediately.
+  }
+
+  if (html_escape == HtmlEscape::Yes) {
+    value = value.toHtmlEscaped();
+  }
+  return value;
 
 }
 
