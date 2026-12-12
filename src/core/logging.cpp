@@ -24,6 +24,7 @@
 #include <cstring>
 
 #include <iostream>
+#include <iterator>
 #include <utility>
 #include <memory>
 #include <chrono>
@@ -372,7 +373,8 @@ void DumpStackTrace() {
 
 #ifdef HAVE_BACKTRACE
   void *callstack[128];
-  int callstack_size = backtrace(reinterpret_cast<void**>(&callstack), sizeof(callstack));
+  // The size is the number of entries, not the size in bytes.
+  int callstack_size = backtrace(reinterpret_cast<void**>(&callstack), static_cast<int>(std::size(callstack)));
   char **symbols = backtrace_symbols(reinterpret_cast<void**>(&callstack), callstack_size);
   // Start from 1 to skip ourself.
   for (int i = 1; i < callstack_size; ++i) {
