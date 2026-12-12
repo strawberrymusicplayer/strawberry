@@ -180,6 +180,7 @@ int main(int argc, char *argv[]) {
       }
       if (!single_app.sendMessage(options.Serialize())) {
         qLog(Error) << "Could not send message to primary instance.";
+        return 1;
       }
       return 0;
     }
@@ -226,6 +227,7 @@ int main(int argc, char *argv[]) {
     }
     if (!single_app.sendMessage(options.Serialize())) {
       qLog(Error) << "Could not send message to primary instance.";
+      return 1;
     }
     return 0;
   }
