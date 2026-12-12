@@ -539,6 +539,18 @@ TEST(UtilitiesTest, ParseLRC) {
     }
   }
 
+  { // Whitespace and a byte order mark before the timestamps or the metadata are skipped
+    const std::optional<Utilities::LRCLines> lrc_lines = Utilities::ParseLRC(u"\uFEFF[ar:strawberry artist]\n  [00:01.00]Indented\n\t[00:02.00]Tab\n\uFEFF[00:03.00]Byte order mark\n  [offset:+0]"_s);
+    ASSERT_TRUE(lrc_lines.has_value());
+    ASSERT_EQ(lrc_lines->count(), 3);
+    ASSERT_EQ(lrc_lines->at(0).time, 1000U);
+    ASSERT_EQ(lrc_lines->at(0).text, u"Indented"_s);
+    ASSERT_EQ(lrc_lines->at(1).time, 2000U);
+    ASSERT_EQ(lrc_lines->at(1).text, u"Tab"_s);
+    ASSERT_EQ(lrc_lines->at(2).time, 3000U);
+    ASSERT_EQ(lrc_lines->at(2).text, u"Byte order mark"_s);
+  }
+
   { // Lines ending with only CR (classic Mac OS)
     const std::optional<Utilities::LRCLines> lrc_lines = Utilities::ParseLRC(u"[00:01.00]Line one\r[00:02.00]Line two"_s);
     ASSERT_TRUE(lrc_lines.has_value());
@@ -557,6 +569,7 @@ TEST(UtilitiesTest, ParseLRC) {
 
   { // Invalid
     ASSERT_FALSE(Utilities::ParseLRC(u"[00:01.00]Line one\nLine without timestamp"_s).has_value());
+    ASSERT_FALSE(Utilities::ParseLRC(u"[00:01.00]Line one\n[Verse 1]"_s).has_value());
     ASSERT_FALSE(Utilities::ParseLRC(u"Just plain lyrics"_s).has_value());
     ASSERT_FALSE(Utilities::ParseLRC(u"[ar:strawberry artist]"_s).has_value());
     ASSERT_FALSE(Utilities::ParseLRC(u"[00:75.00]Invalid seconds"_s).has_value());

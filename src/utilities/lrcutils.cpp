@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <utility>
 
+#include <QChar>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -59,7 +60,12 @@ std::optional<LRCLines> ParseLRC(const QString &lrc) {
   static const QRegularExpression regex_line_break(u"\\r\\n|\\n|\\r"_s);
   const QStringList lines = lrc.split(regex_line_break);
   for (const QString &line : lines) {
-    QString text = line;
+    // Whitespace and a byte order mark before the timestamps are skipped, for example indented lines, or a byte order mark that was not removed when the file was decoded.
+    qsizetype text_start = 0;
+    while (text_start < line.size() && (line.at(text_start).isSpace() || line.at(text_start) == QChar(QChar::ByteOrderMark))) {
+      ++text_start;
+    }
+    QString text = line.mid(text_start);
     QList<qint64> times;
     QRegularExpressionMatch match = regex_timestamp.match(text);
     while (match.hasMatch()) {
