@@ -19,6 +19,7 @@
 
 #include "gtest_include.h"
 
+#include <QByteArray>
 #include <QColor>
 #include <QImage>
 #include <QSize>
@@ -69,6 +70,25 @@ TEST(ImageUtilsTest, ScaleImagePadsToKeepAspectRatio) {
   EXPECT_EQ(2.0, image.devicePixelRatio());
   EXPECT_EQ(0, image.pixelColor(32, 0).alpha());
   EXPECT_EQ(QColor(Qt::red), image.pixelColor(32, 32));
+
+}
+
+TEST(ImageUtilsTest, SaveImageToJpegDataSavesJpeg) {
+
+  const QByteArray image_data = ImageUtils::SaveImageToJpegData(MakeImage(64, 32));
+
+  ASSERT_TRUE(image_data.startsWith("\xFF\xD8"));
+  ASSERT_TRUE(image_data.endsWith("\xFF\xD9"));
+  const QImage image = QImage::fromData(image_data, "JPEG");
+  EXPECT_EQ(QSize(64, 32), image.size());
+
+}
+
+// An image which can't be saved as JPEG gives no data.
+TEST(ImageUtilsTest, SaveImageToJpegDataGivesNoDataWhenSavingFails) {
+
+  // JPEG images can't be wider than 65500 pixels.
+  EXPECT_TRUE(ImageUtils::SaveImageToJpegData(MakeImage(70000, 1)).isEmpty());
 
 }
 

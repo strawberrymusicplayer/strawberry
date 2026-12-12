@@ -31,6 +31,7 @@
 #include "imageutils.h"
 #include "fileutils.h"
 #include "mimeutils.h"
+#include "core/logging.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -72,9 +73,14 @@ QByteArray ImageUtils::SaveImageToJpegData(const QImage &image) {
 
   QByteArray image_data;
   QBuffer buffer(&image_data);
-  if (buffer.open(QIODevice::WriteOnly)) {
-    image.save(&buffer, "JPEG");
-    buffer.close();
+  if (!buffer.open(QIODevice::WriteOnly)) return QByteArray();
+
+  // The JPEG writer writes the data while encoding, so the start of the image can be written before it fails.
+  const bool success = image.save(&buffer, "JPEG");
+  buffer.close();
+  if (!success) {
+    qLog(Error) << "Could not save image as JPEG";
+    return QByteArray();
   }
 
   return image_data;
