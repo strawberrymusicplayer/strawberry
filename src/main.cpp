@@ -284,7 +284,7 @@ int main(int argc, char *argv[]) {
 
   IconLoader::Init();
 
-  if (QGuiApplication::platformName() != "wayland"_L1) {
+  if (!QGuiApplication::platformName().startsWith("wayland"_L1)) {
     QGuiApplication::setWindowIcon(IconLoader::Load(u"strawberry"_s));
   }
 

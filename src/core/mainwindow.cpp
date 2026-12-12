@@ -421,7 +421,7 @@ MainWindow::MainWindow(Application *app,
   }
 #endif
 
-  if (QGuiApplication::platformName() != "wayland"_L1) {
+  if (!QGuiApplication::platformName().startsWith("wayland"_L1)) {
     setWindowIcon(IconLoader::Load(u"strawberry"_s));
   }
 
