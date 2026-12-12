@@ -100,7 +100,7 @@ class CollectionView : public CollectionTreeView {
   void EditTracks();
   void EditLyrics();
   void RescanSongs();
-  void ShowInBrowser() const;
+  void ShowInBrowser();
   void ShowInVarious();
   void NoShowInVarious();
   void Delete();

@@ -224,5 +224,5 @@ void FileViewList::mousePressEvent(QMouseEvent *e) {
 }
 
 void FileViewList::ShowInBrowser() {
-  Utilities::OpenInFileBrowser(UrlListFromSelection());
+  Utilities::OpenInFileBrowser(UrlListFromSelection(), this);
 }

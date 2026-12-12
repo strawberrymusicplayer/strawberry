@@ -328,7 +328,7 @@ void CollectionView::CopyToDevice() {
 
 }
 
-void CollectionView::ShowInBrowser() const {
+void CollectionView::ShowInBrowser() {
 
   const SongList songs = GetSelectedSongs();
   QList<QUrl> urls;
@@ -337,7 +337,7 @@ void CollectionView::ShowInBrowser() const {
     urls << song.url();
   }
 
-  Utilities::OpenInFileBrowser(urls);
+  Utilities::OpenInFileBrowser(urls, this);
 
 }
 

@@ -3154,7 +3154,7 @@ void MainWindow::PlaylistOpenInBrowser() {
     urls << QUrl(source_index.sibling(source_index.row(), static_cast<int>(Playlist::Column::URL)).data().toString());
   }
 
-  Utilities::OpenInFileBrowser(urls);
+  Utilities::OpenInFileBrowser(urls, this);
 
 }
 

@@ -30,6 +30,7 @@
 #include <QProcess>
 #include <QDesktopServices>
 #include <QMessageBox>
+#include <QWidget>
 
 #include "filemanagerutils.h"
 #include "core/logging.h"
@@ -248,7 +249,7 @@ void ShowFileInExplorer(const QString &path, const QString &filename) {
 
 }  // namespace
 
-void OpenInFileBrowser(const QList<QUrl> &urls) {
+void OpenInFileBrowser(const QList<QUrl> &urls, QWidget *parent) {
 
   QMap<QString, QUrl> dirs;
 
@@ -265,13 +266,13 @@ void OpenInFileBrowser(const QList<QUrl> &urls) {
   }
 
   if (dirs.count() > kMaxDirectories) {
-    QMessageBox messagebox(QMessageBox::Critical, QObject::tr("Show in file browser"), QObject::tr("Too many songs selected."));
+    QMessageBox messagebox(QMessageBox::Critical, QObject::tr("Show in file browser"), QObject::tr("Too many songs selected."), QMessageBox::NoButton, parent);
     messagebox.exec();
     return;
   }
 
   if (dirs.count() > kConfirmDirectories) {
-    QMessageBox messagebox(QMessageBox::Information, QObject::tr("Show in file browser"), QObject::tr("%1 songs in %2 different directories selected, are you sure you want to open them all?").arg(urls.count()).arg(dirs.count()), QMessageBox::Open|QMessageBox::Cancel);
+    QMessageBox messagebox(QMessageBox::Information, QObject::tr("Show in file browser"), QObject::tr("%1 songs in %2 different directories selected, are you sure you want to open them all?").arg(urls.count()).arg(dirs.count()), QMessageBox::Open|QMessageBox::Cancel, parent);
     messagebox.setTextFormat(Qt::RichText);
     int result = messagebox.exec();
     switch (result) {

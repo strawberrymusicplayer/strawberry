@@ -33,6 +33,10 @@
 #include <QDesktopServices>
 #include <QElapsedTimer>
 #include <QThread>
+#include <QTimer>
+#include <QApplication>
+#include <QMessageBox>
+#include <QWidget>
 
 #include "utilities/filemanagerutils.h"
 #include "test_utils.h"
@@ -322,6 +326,40 @@ TEST_F(FileManagerUtilsTest, NoDirectoriesDoesNotQueryDefaultFileManager) {
 
   EXPECT_EQ(0, XdgMimeCalls());
   EXPECT_TRUE(url_handler_.urls().isEmpty());
+
+}
+
+// Regression test: the dialog asking about opening many directories had no parent, so it could open behind the main window instead of over it.
+TEST_F(FileManagerUtilsTest, ConfirmationDialogHasTheParent) {
+
+  WriteDesktopFile(WriteFileManager(u"nautilus"_s) + u" %U"_s);
+
+  QList<QUrl> urls;
+  for (int i = 0; i < 6; ++i) {
+    const QString file = u"many/%1/song.flac"_s.arg(i);
+    ASSERT_TRUE(QDir().mkpath(QFileInfo(FilePath(file)).path()));
+    QFile song_file(FilePath(file));
+    ASSERT_TRUE(song_file.open(QIODevice::WriteOnly));
+    urls << FileUrl(file);
+  }
+
+  QWidget parent;
+  QWidget *dialog_parent = nullptr;
+  bool dialog_shown = false;
+  // The dialog is cancelled when it's shown, then nothing is opened.
+  QTimer::singleShot(0, &parent, [&dialog_parent, &dialog_shown]() {
+    QMessageBox *messagebox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    if (!messagebox) return;
+    dialog_shown = true;
+    dialog_parent = messagebox->parentWidget();
+    messagebox->reject();
+  });
+
+  Utilities::OpenInFileBrowser(urls, &parent);
+
+  EXPECT_TRUE(dialog_shown);
+  EXPECT_EQ(&parent, dialog_parent);
+  EXPECT_EQ(0, XdgMimeCalls());
 
 }
 
