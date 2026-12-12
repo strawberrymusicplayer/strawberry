@@ -125,7 +125,7 @@ QString DecodeHtmlEntities(const QString &text) {
 
 }
 
-QString ReplaceMessage(const QString &message, const Song &song, const QString &newline, const bool html_escaped) {
+QString ReplaceMessage(const QString &message, const Song &song, const QString &newline, const HtmlEscape html_escape) {
 
   static const QRegularExpression variable_replacer(u"[%][a-z]+[%]"_s);
 
@@ -136,7 +136,7 @@ QString ReplaceMessage(const QString &message, const Song &song, const QString &
   while (match_iterator.hasNext()) {
     const QRegularExpressionMatch match = match_iterator.next();
     copy += message.mid(pos, match.capturedStart() - pos);
-    copy += ReplaceVariable(match.captured(0), song, newline, html_escaped);
+    copy += ReplaceVariable(match.captured(0), song, newline, html_escape);
     pos = match.capturedEnd();
   }
   copy += message.mid(pos);
@@ -149,7 +149,7 @@ QString ReplaceMessage(const QString &message, const Song &song, const QString &
 
 }
 
-QString ReplaceVariable(const QString &variable, const Song &song, const QString &newline, const bool html_escaped) {
+QString ReplaceVariable(const QString &variable, const Song &song, const QString &newline, const HtmlEscape html_escape) {
 
   QString value = variable;
 
@@ -229,7 +229,7 @@ QString ReplaceVariable(const QString &variable, const Song &song, const QString
     return QString(newline);  // No HTML escaping, return immediately.
   }
 
-  if (html_escaped) {
+  if (html_escape == HtmlEscape::Yes) {
     value = value.toHtmlEscaped();
   }
   return value;

@@ -647,7 +647,7 @@ void ContextView::UpdateFonts() {
 void ContextView::SetSong() {
 
   textedit_top_->setFont(font_headline_);
-  textedit_top_->SetText(QStringLiteral("<b>%1</b><br />%2").arg(Utilities::ReplaceMessage(title_fmt_, song_playing_, u"<br />"_s, true), Utilities::ReplaceMessage(summary_fmt_, song_playing_, u"<br />"_s, true)));
+  textedit_top_->SetText(QStringLiteral("<b>%1</b><br />%2").arg(Utilities::ReplaceMessage(title_fmt_, song_playing_, u"<br />"_s, Utilities::HtmlEscape::Yes), Utilities::ReplaceMessage(summary_fmt_, song_playing_, u"<br />"_s, Utilities::HtmlEscape::Yes)));
 
   label_stop_summary_->clear();
 
@@ -690,7 +690,7 @@ void ContextView::SetSong() {
 
 void ContextView::UpdateSong(const Song &song) {
 
-  const QString top_text = QStringLiteral("<b>%1</b><br />%2").arg(Utilities::ReplaceMessage(title_fmt_, song, u"<br />"_s, true), Utilities::ReplaceMessage(summary_fmt_, song, u"<br />"_s, true));
+  const QString top_text = QStringLiteral("<b>%1</b><br />%2").arg(Utilities::ReplaceMessage(title_fmt_, song, u"<br />"_s, Utilities::HtmlEscape::Yes), Utilities::ReplaceMessage(summary_fmt_, song, u"<br />"_s, Utilities::HtmlEscape::Yes));
   if (top_text != textedit_top_->Text()) {
     textedit_top_->SetText(top_text);
   }

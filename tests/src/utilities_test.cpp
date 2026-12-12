@@ -378,6 +378,12 @@ TEST(UtilitiesTest, ReplaceMessage) {
   song_with_variable.set_album(u"Album"_s);
   ASSERT_EQ(Utilities::ReplaceMessage(u"%title% / %album%"_s, song_with_variable, ""_L1), u"Title %album% / Album"_s);
 
+  // The values are only escaped for HTML when asked, the message itself and the newline are not escaped.
+  Song song_with_html;
+  song_with_html.set_title(u"<Title> & More"_s);
+  ASSERT_EQ(Utilities::ReplaceMessage(u"<b>%title%</b>%newline%"_s, song_with_html, u"<br />"_s, Utilities::HtmlEscape::No), u"<b><Title> & More</b><br />"_s);
+  ASSERT_EQ(Utilities::ReplaceMessage(u"<b>%title%</b>%newline%"_s, song_with_html, u"<br />"_s, Utilities::HtmlEscape::Yes), u"<b>&lt;Title&gt; &amp; More</b><br />"_s);
+
 }
 
 TEST(UtilitiesTest, TemporaryFile) {

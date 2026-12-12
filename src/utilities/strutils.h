@@ -48,8 +48,14 @@ const char *EnumToString(const QMetaObject &meta, const char *name, int value);
 QStringList Prepend(const QString &text, const QStringList &list);
 QStringList Updateify(const QStringList &list);
 
-QString ReplaceMessage(const QString &message, const Song &song, const QString &newline, const bool html_escaped = false);
-QString ReplaceVariable(const QString &variable, const Song &song, const QString &newline, const bool html_escaped = false);
+// Whether the values of the variables are escaped for HTML.
+enum class HtmlEscape {
+  No,
+  Yes,
+};
+
+QString ReplaceMessage(const QString &message, const Song &song, const QString &newline, const HtmlEscape html_escape = HtmlEscape::No);
+QString ReplaceVariable(const QString &variable, const Song &song, const QString &newline, const HtmlEscape html_escape = HtmlEscape::No);
 
 QString StringListToHTML(const QStringList &string_list);
 

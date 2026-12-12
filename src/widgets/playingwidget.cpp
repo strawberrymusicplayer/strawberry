@@ -351,7 +351,7 @@ void PlayingWidget::ScaleCover() {
   cover_scaled_size_ = desired_height_;
   cover_scaled_device_pixel_ratio_ = device_pixel_ratio;
 
-  QImage image = ImageUtils::ScaleImage(image_original_, QSize(desired_height_, desired_height_), device_pixel_ratio, true);
+  QImage image = ImageUtils::ScaleImage(image_original_, QSize(desired_height_, desired_height_), device_pixel_ratio, ImageUtils::Padding::Pad);
   if (image.isNull()) pixmap_cover_ = QPixmap();
   else pixmap_cover_ = QPixmap::fromImage(image);
   update();

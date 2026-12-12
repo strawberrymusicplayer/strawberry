@@ -281,7 +281,7 @@ void AlbumCoverLoader::FinishTask(TaskPtr task, const AlbumCoverLoaderResult::Ty
       task->album_cover.mime_type = Utilities::MimeTypeFromData(task->album_cover.image_data);
     }
     if (task->scaled_image()) {
-      image_scaled = ImageUtils::ScaleImage(task->album_cover.image, task->options.desired_scaled_size, task->options.device_pixel_ratio, task->pad_scaled_image());
+      image_scaled = ImageUtils::ScaleImage(task->album_cover.image, task->options.desired_scaled_size, task->options.device_pixel_ratio, task->pad_scaled_image() ? ImageUtils::Padding::Pad : ImageUtils::Padding::None);
     }
     if (!task->raw_image_data() && !task->album_cover.image_data.isNull()) {
       task->album_cover.image_data = QByteArray();

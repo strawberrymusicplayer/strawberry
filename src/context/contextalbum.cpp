@@ -76,7 +76,7 @@ ContextAlbum::ContextAlbum(QWidget *parent)
   size_policy.setHeightForWidth(true);
   setSizePolicy(size_policy);
 
-  QImage image = ImageUtils::ScaleImage(image_strawberry_, QSize(desired_height_, desired_height_), devicePixelRatioF(), true);
+  QImage image = ImageUtils::ScaleImage(image_strawberry_, QSize(desired_height_, desired_height_), devicePixelRatioF(), ImageUtils::Padding::Pad);
   if (!image.isNull()) {
     pixmap_current_ = QPixmap::fromImage(image);
   }
@@ -311,7 +311,7 @@ void ContextAlbum::FadePreviousCoverFinished(SharedPtr<PreviousCover> previous_c
 
 void ContextAlbum::ScaleCover() {
 
-  const QImage image = ImageUtils::ScaleImage(image_original_, QSize(desired_height_, desired_height_), devicePixelRatioF(), true);
+  const QImage image = ImageUtils::ScaleImage(image_original_, QSize(desired_height_, desired_height_), devicePixelRatioF(), ImageUtils::Padding::Pad);
   if (image.isNull()) {
     pixmap_current_ = QPixmap();
   }
@@ -324,7 +324,7 @@ void ContextAlbum::ScaleCover() {
 void ContextAlbum::ScalePreviousCovers() {
 
   for (const SharedPtr<PreviousCover> &previous_cover : std::as_const(previous_covers_)) {
-    const QImage image = ImageUtils::ScaleImage(previous_cover->image, QSize(desired_height_, desired_height_), devicePixelRatioF(), true);
+    const QImage image = ImageUtils::ScaleImage(previous_cover->image, QSize(desired_height_, desired_height_), devicePixelRatioF(), ImageUtils::Padding::Pad);
     if (image.isNull()) {
       previous_cover->pixmap = QPixmap();
     }

@@ -101,7 +101,7 @@ QByteArray ImageUtils::FileToJpegData(const QString &filename) {
 
 }
 
-QImage ImageUtils::ScaleImage(const QImage &image, const QSize desired_size, const qreal device_pixel_ratio, const bool pad) {
+QImage ImageUtils::ScaleImage(const QImage &image, const QSize desired_size, const qreal device_pixel_ratio, const Padding padding) {
 
   if (image.isNull()) return image;
 
@@ -111,7 +111,7 @@ QImage ImageUtils::ScaleImage(const QImage &image, const QSize desired_size, con
   QImage image_scaled = image.scaled(scale_size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 
   // Pad the image
-  if (pad && image_scaled.width() != image_scaled.height()) {
+  if (padding == Padding::Pad && image_scaled.width() != image_scaled.height()) {
     QImage image_padded(scale_size, QImage::Format_ARGB32);
     image_padded.fill(Qt::transparent);
 

@@ -408,7 +408,7 @@ QString OSDBase::ReplaceMessage(const MessageType type, const QString &message, 
       break;
   }
 
-  return Utilities::ReplaceMessage(message, song, newline, html_escaped);
+  return Utilities::ReplaceMessage(message, song, newline, html_escaped ? Utilities::HtmlEscape::Yes : Utilities::HtmlEscape::No);
 
 }
 

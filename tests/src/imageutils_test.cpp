@@ -36,7 +36,7 @@ QImage MakeImage(const int width, const int height) {
 // Regression test: an image with the size asked for was returned as it was, so the device pixel ratio was not applied.
 TEST(ImageUtilsTest, ScaleImageAppliesDevicePixelRatioToImageWithDesiredSize) {
 
-  const QImage image = ImageUtils::ScaleImage(MakeImage(32, 32), QSize(32, 32), 2.0, false);
+  const QImage image = ImageUtils::ScaleImage(MakeImage(32, 32), QSize(32, 32), 2.0, ImageUtils::Padding::None);
 
   EXPECT_EQ(QSize(64, 64), image.size());
   EXPECT_EQ(2.0, image.devicePixelRatio());
@@ -45,7 +45,7 @@ TEST(ImageUtilsTest, ScaleImageAppliesDevicePixelRatioToImageWithDesiredSize) {
 
 TEST(ImageUtilsTest, ScaleImageAppliesDevicePixelRatioToImageWithScaledSize) {
 
-  const QImage image = ImageUtils::ScaleImage(MakeImage(64, 64), QSize(32, 32), 2.0, false);
+  const QImage image = ImageUtils::ScaleImage(MakeImage(64, 64), QSize(32, 32), 2.0, ImageUtils::Padding::None);
 
   EXPECT_EQ(QSize(64, 64), image.size());
   EXPECT_EQ(2.0, image.devicePixelRatio());
@@ -54,7 +54,7 @@ TEST(ImageUtilsTest, ScaleImageAppliesDevicePixelRatioToImageWithScaledSize) {
 
 TEST(ImageUtilsTest, ScaleImageKeepsAspectRatio) {
 
-  const QImage image = ImageUtils::ScaleImage(MakeImage(300, 100), QSize(32, 32), 2.0, false);
+  const QImage image = ImageUtils::ScaleImage(MakeImage(300, 100), QSize(32, 32), 2.0, ImageUtils::Padding::None);
 
   EXPECT_EQ(QSize(64, 21), image.size());
   EXPECT_EQ(2.0, image.devicePixelRatio());
@@ -63,7 +63,7 @@ TEST(ImageUtilsTest, ScaleImageKeepsAspectRatio) {
 
 TEST(ImageUtilsTest, ScaleImagePadsToKeepAspectRatio) {
 
-  const QImage image = ImageUtils::ScaleImage(MakeImage(300, 100), QSize(32, 32), 2.0, true);
+  const QImage image = ImageUtils::ScaleImage(MakeImage(300, 100), QSize(32, 32), 2.0, ImageUtils::Padding::Pad);
 
   ASSERT_EQ(QSize(64, 64), image.size());
   EXPECT_EQ(2.0, image.devicePixelRatio());
