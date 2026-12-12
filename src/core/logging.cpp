@@ -1,6 +1,6 @@
 /* This file is part of Strawberry.
    Copyright 2011, David Sansome <me@davidsansome.com>
-   Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+   Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -78,7 +78,9 @@ static QtMessageHandler sOriginalMessageHandler = nullptr;
 template<class T>
 static T CreateLogger(Level level, const QString &class_name, int line, const char *category);
 
-void GLog(const char *domain, int level, const char *message, void* /*unused*/) {
+static void GLog(const gchar *domain, GLogLevelFlags level, const gchar *message, gpointer user_data) {
+
+  Q_UNUSED(user_data)
 
   switch (level) {
     case G_LOG_FLAG_RECURSION:
@@ -100,6 +102,10 @@ void GLog(const char *domain, int level, const char *message, void* /*unused*/) 
       break;
   }
 
+}
+
+void InstallGLibLogHandler() {
+  g_log_set_default_handler(&GLog, nullptr);
 }
 
 template<class T>

@@ -162,7 +162,7 @@ int main(int argc, char *argv[]) {
 
   // Initialize logging.  Log levels are set after the commandline options are parsed below.
   logging::Init();
-  g_log_set_default_handler(reinterpret_cast<GLogFunc>(&logging::GLog), nullptr);
+  logging::InstallGLibLogHandler();
 
   CommandlineOptions options(argc, argv);
   {
