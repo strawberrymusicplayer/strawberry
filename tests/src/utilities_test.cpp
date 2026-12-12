@@ -720,6 +720,30 @@ TEST(UtilitiesTest, CoverFilePathFromPatternTransliteratesNames) {
 
 }
 
+TEST(UtilitiesTest, ReadDataFromFile) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  QByteArray data;
+  for (int i = 0; i < 100 * 1024; ++i) data.append(static_cast<char>(i % 251));
+  const QString filename = temp_dir.filePath(u"file"_s);
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    ASSERT_EQ(data.size(), file.write(data));
+  }
+
+  EXPECT_EQ(data, Utilities::ReadDataFromFile(filename));
+  EXPECT_TRUE(Utilities::ReadDataFromFile(temp_dir.filePath(u"missing"_s)).isEmpty());
+
+#ifdef Q_OS_LINUX
+  // A file which can be opened, but not read.
+  EXPECT_TRUE(Utilities::ReadDataFromFile(u"/proc/self/mem"_s).isEmpty());
+#endif
+
+}
+
 TEST(UtilitiesTest, CopyFileData) {
 
   QTemporaryDir temp_dir;

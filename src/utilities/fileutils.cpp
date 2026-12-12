@@ -61,14 +61,18 @@ using std::unique_ptr;
 QByteArray ReadDataFromFile(const QString &filename) {
 
   QFile file(filename);
-  QByteArray data;
-  if (file.open(QIODevice::ReadOnly)) {
-    data = file.readAll();
-    file.close();
-  }
-  else {
+  if (!file.open(QIODevice::ReadOnly)) {
     qLog(Error) << "Failed to open file" << filename << "for reading:" << file.errorString();
+    return QByteArray();
   }
+
+  QByteArray data = file.readAll();
+  // When reading fails after some of the file is read, readAll() returns that part, and the error is only set when reading fails at the start, so it's also checked that the whole file is read.
+  if (file.error() != QFileDevice::NoError || !file.atEnd()) {
+    qLog(Error) << "Failed to read file" << filename << ":" << file.errorString();
+    return QByteArray();
+  }
+
   return data;
 
 }
