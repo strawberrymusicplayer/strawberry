@@ -464,8 +464,6 @@ class Song {
 
   QString TitleWithCompilationArtist() const;
 
-  QString SampleRateBitDepthToText() const;
-
   static QString Ebur128LoudnessLUFSToText(const std::optional<double> v);
   QString Ebur128LoudnessLUFSToText() const;
 
@@ -516,16 +514,11 @@ class Song {
 
   QString ShareURL() const;
 
-  bool IsFileLossless() const;
   static FileType FiletypeByMimetype(const QString &mimetype);
   static FileType FiletypeByDescription(const QString &text);
   static FileType FiletypeByExtension(const QString &ext);
   static bool IsLinkedCollectionSource(const Source source);
   static QString ImageCacheDir(const Source source);
-
-  // Sort songs alphabetically using their pretty title
-  static bool CompareSongsName(const Song &song1, const Song &song2);
-  static void SortSongsListAlphabetically(QList<Song> &songs);
 
   // Constructors
   void Init(const QString &title, const QString &artist, const QString &album, const qint64 length_nanosec);
@@ -577,7 +570,6 @@ class Song {
   static QString StripRegexList(QString str, const RegularExpressionList &regex_list);
   static bool AlbumContainsDisc(const QString &album);
   static QString AlbumRemoveDisc(const QString &album);
-  static QString AlbumRemoveMisc(const QString &album);
   static QString AlbumRemoveDiscMisc(const QString &album);
   static QString TitleRemoveMisc(const QString &title);
 

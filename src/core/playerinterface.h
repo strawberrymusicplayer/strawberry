@@ -99,7 +99,6 @@ class PlayerInterface : public QObject {
   void Stopped();
   void Error(const QString &message = QString());
   void PlaylistFinished();
-  void VolumeEnabled(const bool volume_enabled);
   void VolumeChanged(const uint volume);
   void MuteChanged(const bool mute);
   void TrackSkipped(PlaylistItemPtr old_track);
@@ -112,8 +111,6 @@ class PlayerInterface : public QObject {
 
   // The toggle parameter is true when user requests to toggle visibility for Pretty OSD
   void ForceShowOSD(const Song &song, const bool toggle);
-
-  void Authenticated();
 };
 
 #endif  // PLAYERINTERFACE_H

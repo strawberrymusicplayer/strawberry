@@ -254,7 +254,6 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   // Updates the playlist items of the songs saved by the tag editor or the lyrics editor.
   void UpdateEditedPlaylistItems(SongEditor *song_editor, Playlist *playlist);
   void OpenSettingsDialog();
-  void OpenSettingsDialogAtPage(const SettingsDialog::Page page);
 
   void TabSwitched();
   void ToggleSidebar(const bool checked);

@@ -118,8 +118,6 @@ class Player : public PlayerInterface {
   void ShowOSD() override;
   void TogglePrettyOSD();
 
-  void HandleAuthentication();
-
  private Q_SLOTS:
   void UrlHandlerRegistered(UrlHandler *url_handler) const;
   void UrlHandlerUnregistered(UrlHandler *url_handler);

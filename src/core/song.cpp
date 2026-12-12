@@ -960,15 +960,6 @@ QString Song::TitleWithCompilationArtist() const {
 
 }
 
-QString Song::SampleRateBitDepthToText() const {
-
-  if (d->samplerate_ == -1) return ""_L1;
-  if (d->bitdepth_ == -1) return QStringLiteral("%1 hz").arg(d->samplerate_);
-
-  return QStringLiteral("%1 hz / %2 bit").arg(d->samplerate_).arg(d->bitdepth_);
-
-}
-
 QString Song::Ebur128LoudnessLUFSToText(const std::optional<double> v) {
 
   if (!v) return QObject::tr("Unknown");
@@ -1434,28 +1425,6 @@ QString Song::ShareURL() const {
 
 }
 
-bool Song::IsFileLossless() const {
-
-  switch (filetype()) {
-    case FileType::WAV:
-    case FileType::FLAC:
-    case FileType::OggFlac:
-    case FileType::WavPack:
-    case FileType::AIFF:
-    case FileType::DSF:
-    case FileType::DSDIFF:
-    case FileType::APE:
-    case FileType::TrueAudio:
-    case FileType::PCM:
-    case FileType::CDDA:
-    case FileType::ALAC:
-      return true;
-    default:
-      return false;
-  }
-
-}
-
 Song::FileType Song::FiletypeByMimetype(const QString &mimetype) {
 
   if (mimetype.compare("audio/wav"_L1, Qt::CaseInsensitive) == 0 || mimetype.compare("audio/x-wav"_L1, Qt::CaseInsensitive) == 0) return FileType::WAV;
@@ -1608,14 +1577,6 @@ QString Song::ImageCacheDir(const Source source) {
 
   return QString();
 
-}
-
-bool Song::CompareSongsName(const Song &song1, const Song &song2) {
-  return song1.PrettyTitleWithArtist().localeAwareCompare(song2.PrettyTitleWithArtist()) < 0;
-}
-
-void Song::SortSongsListAlphabetically(SongList &songs) {
-  std::sort(songs.begin(), songs.end(), CompareSongsName);
 }
 
 void Song::Init(const QString &title, const QString &artist, const QString &album, const qint64 length_nanosec) {
@@ -2356,12 +2317,6 @@ bool Song::AlbumContainsDisc(const QString &album) {
 QString Song::AlbumRemoveDisc(const QString &album) {
 
   return StripRegexList(album, kAlbumDisc);
-
-}
-
-QString Song::AlbumRemoveMisc(const QString &album) {
-
-  return StripRegexList(album, kAlbumMisc);
 
 }
 

@@ -84,9 +84,6 @@ class MergedProxyModel : public QAbstractProxyModel {
   QModelIndexList mapFromSource(const QModelIndexList &source_indexes) const;
   QModelIndexList mapToSource(const QModelIndexList &proxy_indexes) const;
 
- Q_SIGNALS:
-  void SubModelReset(const QModelIndex root, QAbstractItemModel *model);
-
  private Q_SLOTS:
   void SourceModelReset();
   void SubModelAboutToBeReset();

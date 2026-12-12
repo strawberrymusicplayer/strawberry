@@ -291,8 +291,6 @@ void MergedProxyModel::SubModelResetSlot() {
     resetting_submodels_.remove(submodel);
   }
 
-  Q_EMIT SubModelReset(proxy_parent, submodel);
-
 }
 
 QModelIndex MergedProxyModel::GetActualSourceParent(const QModelIndex &source_parent, QAbstractItemModel *model) const {

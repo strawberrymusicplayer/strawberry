@@ -1197,6 +1197,3 @@ void Player::InvalidSongRequested(const QUrl &url) {
 
 }
 
-void Player::HandleAuthentication() {
-  Q_EMIT Authenticated();
-}

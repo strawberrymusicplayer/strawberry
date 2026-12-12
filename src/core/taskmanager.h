@@ -65,7 +65,6 @@ class TaskManager : public QObject {
   int StartTask(const QString &name);
   void SetTaskBlocksCollectionScans(const int id);
   void SetTaskProgress(const int id, const quint64 progress, const quint64 max = 0);
-  void IncreaseTaskProgress(const int id, const quint64 progress, const quint64 max = 0);
   void SetTaskFinished(const int id);
   quint64 GetTaskProgress(const int id);
   // Returns true while a task which blocks collection scans is running.

@@ -3308,10 +3308,6 @@ void MainWindow::OpenSettingsDialog() {
 
 }
 
-void MainWindow::OpenSettingsDialogAtPage(const SettingsDialog::Page page) {
-  settings_dialog_->OpenAtPage(page);
-}
-
 TagEditor *MainWindow::CreateTagEditor() {
 
   TagEditor *tag_editor = new TagEditor(app_->network(), app_->tagger_client(), app_->collection_backend(), app_->albumcover_loader(), app_->current_albumcover_loader(), app_->cover_providers(), app_->lyrics_providers(), app_->streaming_services());

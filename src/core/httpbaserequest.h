@@ -77,8 +77,6 @@ class HttpBaseRequest : public QObject {
     QByteArray data;
   };
 
-  static ReplyDataResult GetReplyData(QNetworkReply *reply);
-
  protected:
   virtual QString service_name() const = 0;
   virtual bool authentication_required() const = 0;
