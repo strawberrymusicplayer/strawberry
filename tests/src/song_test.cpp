@@ -216,6 +216,16 @@ TEST(SongTest, InitArtManualFindsCoverWithHashWithoutSeparator) {
 
 }
 
+TEST(SongTest, ColumnIndexIsTheIndexInTheColumnList) {
+
+  for (qsizetype i = 0; i < Song::kRowIdColumns.count(); ++i) {
+    EXPECT_EQ(i, Song::ColumnIndex(Song::kRowIdColumns.at(i))) << Song::kRowIdColumns.at(i).toStdString();
+  }
+  EXPECT_EQ(0, Song::ColumnIndex(u"ROWID"_s));
+  EXPECT_EQ(-1, Song::ColumnIndex(u"no_such_column"_s));
+
+}
+
 // Regression test: the hash used the lowercase strings, which can be different for strings which are equal in the case insensitive compare of IsSimilar, so removing the duplicates of a playlist didn't remove them.
 TEST(SongTest, HashSimilarIsEqualForSimilarSongs) {
 

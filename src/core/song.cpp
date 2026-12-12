@@ -22,6 +22,7 @@
 #include "config.h"
 
 #include <algorithm>
+#include <array>
 #include <limits>
 
 #ifdef HAVE_GPOD
@@ -43,6 +44,7 @@
 #include <QVariantMap>
 #include <QString>
 #include <QStringList>
+#include <QHash>
 #include <QRegularExpression>
 #include <QRegularExpressionMatch>
 #include <QRegularExpressionMatchIterator>
@@ -884,7 +886,16 @@ bool Song::id3v2_tags_supported() const {
 
 int Song::ColumnIndex(const QString &field) {
 
-  return static_cast<int>(kRowIdColumns.indexOf(field));
+  static const QHash<QString, int> column_indexes = []() {
+    QHash<QString, int> indexes;
+    indexes.reserve(kRowIdColumns.count());
+    for (qsizetype i = 0; i < kRowIdColumns.count(); ++i) {
+      indexes.insert(kRowIdColumns.at(i), static_cast<int>(i));
+    }
+    return indexes;
+  }();
+
+  return column_indexes.value(field, -1);
 
 }
 
@@ -1758,7 +1769,15 @@ void Song::InitArtManual() {
 
   // If we don't have cover art, check if we have one in the cache
   if (d->art_manual_.isEmpty() && !effective_albumartist().isEmpty() && !effective_album().isEmpty()) {
-    const QString image_cache_dir = ImageCacheDir(d->source_);
+    static const std::array<QString, kSourceCount> image_cache_dirs = []() {
+      std::array<QString, kSourceCount> dirs;
+      for (int i = 0; i < kSourceCount; ++i) {
+        dirs[static_cast<size_t>(i)] = ImageCacheDir(static_cast<Source>(i));
+      }
+      return dirs;
+    }();
+    const int source = static_cast<int>(d->source_);
+    const QString image_cache_dir = source >= 0 && source < kSourceCount ? image_cache_dirs[static_cast<size_t>(source)] : ImageCacheDir(d->source_);
     const QString path = image_cache_dir + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHash(effective_albumartist(), effective_album()).toHex()) + u".jpg"_s;
     if (QFile::exists(path)) {
       d->art_manual_ = QUrl::fromLocalFile(path);
