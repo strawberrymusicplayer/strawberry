@@ -661,11 +661,11 @@ void CollectionModel::AddReAddOrUpdateSongsInternal(const SongList &songs) {
   // Re-queuing appended them to the back of updates_, so when this ran inside a bulk transaction the surrounding layout-change transaction wrapped no tree mutation at all (an empty relayout) and the real work landed in a *second* transaction one tick later — wasting a relayout.
   // It also let those changes fall behind a queued Reset and be lost. Removing first keeps re-added songs (same id, new container) from being skipped.
   // The sort texts of the containers are updated after the songs are added again, a song with a changed container key is often added to the same container, it still has the sort text of the container.
-  QSet<CollectionItem*> sort_text_containers;
-  RemoveSongNodes(songs_removed, sort_text_containers);
+  QSet<CollectionItem*> containers_from_songs;
+  RemoveSongNodes(songs_removed, containers_from_songs);
   UpdateSongsInternal(songs_updated);
   AddSongsInternal(songs_added);
-  UpdateContainerSortTextsFromSongs(sort_text_containers);
+  UpdateContainerSortTextsFromSongs(containers_from_songs);
 
 }
 
@@ -765,6 +765,15 @@ void CollectionModel::UpdateSongsInternal(const SongList &songs) {
     const bool filter_string_result_changed = filter_->FilterStringAccepts(old_song) != filter_->FilterStringAccepts(new_song);
     SetSongItemData(item, new_song);
     UpdateContainerSortTexts(item, old_song, changed_containers, previous_divider_keys);
+    // The album thumbnail of a container is from another song when the album or disc of the song it's from changed.
+    const QString old_album_icon_cache_key = AlbumIconPixmapCacheKey(backend_->source(), old_song);
+    if (AlbumIconPixmapCacheKey(backend_->source(), new_song) != old_album_icon_cache_key) {
+      for (CollectionItem *container = item->parent; container != root_; container = container->parent) {
+        if (container->album_icon_cache_key == old_album_icon_cache_key) {
+          UpdateAlbumIconCacheKeyFromSongs(container, changed_containers);
+        }
+      }
+    }
     if (art_changed) {
       AddAlbumParents(item, album_parents);
       song_cache_keys << AlbumIconPixmapCacheKey(backend_->source(), old_song) << AlbumIconPixmapCacheKey(backend_->source(), new_song);
@@ -884,13 +893,13 @@ void CollectionModel::UpdateContainerSortTextFromSongs(CollectionItem *container
 
 void CollectionModel::RemoveSongsInternal(const SongList &songs) {
 
-  QSet<CollectionItem*> sort_text_containers;
-  RemoveSongNodes(songs, sort_text_containers);
-  UpdateContainerSortTextsFromSongs(sort_text_containers);
+  QSet<CollectionItem*> containers_from_songs;
+  RemoveSongNodes(songs, containers_from_songs);
+  UpdateContainerSortTextsFromSongs(containers_from_songs);
 
 }
 
-void CollectionModel::RemoveSongNodes(const SongList &songs, QSet<CollectionItem*> &sort_text_containers) {
+void CollectionModel::RemoveSongNodes(const SongList &songs, QSet<CollectionItem*> &containers_from_songs) {
 
   if (loading_) return;
 
@@ -906,12 +915,13 @@ void CollectionModel::RemoveSongNodes(const SongList &songs, QSet<CollectionItem
     CollectionItem *node = song_nodes_.take(song.id());
     nodes_by_parent[node->parent] << node;
     if (node->parent != root_) parents << node->parent;
-    // The sort text of a container is from the song it was created for, or the last song which changed it, when that song is removed it's from one of the other songs.
+    // The sort text and the album thumbnail of a container are from the song it was created for, or the last song which changed it, when that song is removed they're from one of the other songs.
+    const QString album_icon_cache_key = AlbumIconPixmapCacheKey(backend_->source(), node->metadata);
     for (CollectionItem *container = node->parent; container != root_; container = container->parent) {
       if (IsCompilationArtistNode(container)) continue;
       QString divider_key;
-      if (ContainerSortText(container, node->metadata, divider_key) == container->sort_text) {
-        sort_text_containers << container;
+      if (ContainerSortText(container, node->metadata, divider_key) == container->sort_text || (!container->album_icon_cache_key.isEmpty() && container->album_icon_cache_key == album_icon_cache_key)) {
+        containers_from_songs << container;
       }
     }
   }
@@ -934,7 +944,7 @@ void CollectionModel::RemoveSongNodes(const SongList &songs, QSet<CollectionItem
 
       // Consider its parent for the next round
       if (node->parent != root_) parents << node->parent;
-      sort_text_containers.remove(node);
+      containers_from_songs.remove(node);
 
       // Maybe consider its divider node.
       // Use the key captured at creation: a container's own metadata is never populated, so recomputing DividerKey here would be wrong for group-bys that derive the key from song fields (e.g. year/samplerate), leaving the divider orphaned.
@@ -970,6 +980,7 @@ void CollectionModel::UpdateContainerSortTextsFromSongs(const QSet<CollectionIte
   QSet<QString> previous_divider_keys;
   for (CollectionItem *container : containers) {
     UpdateContainerSortTextFromSongs(container, changed_containers, previous_divider_keys);
+    UpdateAlbumIconCacheKeyFromSongs(container, changed_containers);
   }
   // The containers are sorted again by the filter when it's informed of the change.
   if (!bulk_mode_) {
@@ -980,6 +991,35 @@ void CollectionModel::UpdateContainerSortTextsFromSongs(const QSet<CollectionIte
   }
 
   RemoveUnusedDividers(previous_divider_keys);
+
+}
+
+void CollectionModel::UpdateAlbumIconCacheKeyFromSongs(CollectionItem *container, QList<CollectionItem*> &changed_containers) {
+
+  if (container->album_icon_cache_key.isEmpty()) return;
+
+  // The container keeps its album thumbnail while one of its songs is still of that album and disc, otherwise it's from the first song, so another disc's cover is not cached for the album and disc of the container.
+  QString first_album_icon_cache_key;
+  QList<CollectionItem*> items = container->children;
+  while (!items.isEmpty()) {
+    const CollectionItem *item = items.takeFirst();
+    if (item->type != CollectionItem::Type::Song) {
+      items << item->children;
+      continue;
+    }
+    const QString album_icon_cache_key = AlbumIconPixmapCacheKey(backend_->source(), item->metadata);
+    if (album_icon_cache_key == container->album_icon_cache_key) return;
+    if (first_album_icon_cache_key.isEmpty()) {
+      first_album_icon_cache_key = album_icon_cache_key;
+    }
+  }
+
+  if (first_album_icon_cache_key.isEmpty()) return;
+
+  container->album_icon_cache_key = first_album_icon_cache_key;
+  if (!changed_containers.contains(container)) {
+    changed_containers << container;
+  }
 
 }
 
