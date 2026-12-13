@@ -1945,16 +1945,19 @@ void CollectionWatcher::RescanLinksToRemovedDirectory(const CollectionDirectory 
 
   // The directories in links to the removed directory are not known, also a directory in a link to a directory which contains the removed directory, which is not a link itself.
   // The directories of the removed directory were removed from the mapping already.
+  // Only the directories the scan finds are listed, without sorting, and only the directories which are not watched are resolved, the others are not in a link to a collection directory.
   bool queued = false;
   for (QHash<QString, CollectionDirectory>::const_iterator it = subdir_mapping_.constBegin(); it != subdir_mapping_.constEnd(); ++it) {
+    if (stop_or_abort_requested()) return;
     const QString &path = it.key();
     if (rescan_queue_.value(it.value().id).contains(path)) continue;
-    const QFileInfoList entries = QDir(path).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
-    for (const QFileInfo &entry : entries) {
-      if (subdir_mapping_.contains(entry.filePath())) continue;
-      const QString canonical_path = entry.canonicalFilePath();
+    QDirIterator dir_iterator(path, QDir::Dirs | QDir::NoDotAndDotDot);
+    while (dir_iterator.hasNext()) {
+      const QString entry_path = dir_iterator.next();
+      if (subdir_mapping_.contains(entry_path)) continue;
+      const QString canonical_path = dir_iterator.fileInfo().canonicalFilePath();
       if (canonical_path.isEmpty() || !is_in_removed_directory(canonical_path)) continue;
-      qLog(Debug) << "Rescanning" << path << "with" << entry.filePath() << "which links to the removed collection directory" << removed_dir.path;
+      qLog(Debug) << "Rescanning" << path << "with" << entry_path << "which links to the removed collection directory" << removed_dir.path;
       rescan_queue_[it.value().id] << path;
       queued = true;
       break;
