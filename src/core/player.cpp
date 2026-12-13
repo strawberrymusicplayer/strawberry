@@ -303,7 +303,9 @@ void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
     loading_async_.removeAll(result.media_url_);
   }
 
-  if (result.media_url_ == current_track_loading_url_) {
+  // The next track can have the same URL as the current track, so it's only for the current track when that is waiting for the URL.
+  const bool current_track_loading = result.media_url_ == current_track_loading_url_;
+  if (current_track_loading) {
     current_track_loading_url_.clear();
   }
 
@@ -326,7 +328,7 @@ void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
   bool is_current = false;
   bool is_next = false;
 
-  if (result.media_url_ == current_item->OriginalUrl()) {
+  if (current_track_loading && result.media_url_ == current_item->OriginalUrl()) {
     is_current = true;
   }
   else if (has_next_row && next_item->OriginalUrl() == result.media_url_) {
@@ -645,12 +647,15 @@ void Player::UnPause() {
       const qint64 time = QDateTime::currentSecsSinceEpoch() - pause_time_.toSecsSinceEpoch();
       if (time >= 30) {  // Stream URL might be expired.
         // It's already loading again, for example when resume was pressed twice.
-        if (loading_async_.contains(song.url())) return;
+        if (current_track_loading_url_ == song.url()) return;
         qLog(Debug) << "Re-requesting stream URL for" << song.url();
         play_offset_nanosec_ = static_cast<quint64>(engine_->position_nanosec());
         // The stream is loaded again to continue playing, not paused like the last PlayAt() might have been, and without crossfading into it.
         pause_ = false;
         stream_change_type_ = EngineBase::TrackChangeType::First;
+        current_track_loading_url_ = song.url();
+        // It's already loading for the next track, which has the same URL.
+        if (loading_async_.contains(song.url())) return;
         UrlHandler *url_handler = url_handlers_->GetUrlHandler(song.url());
         HandleLoadResult(url_handler->StartLoading(song.url()));
         return;
@@ -919,11 +924,10 @@ void Player::PlayAt(const int index, const bool pause, const quint64 offset_nano
     stream_change_type_ = change;
     autoscroll_ = autoscroll;
 
+    current_track_loading_url_ = url;
+
     // It's already loading.
-    if (loading_async_.contains(url)) {
-      current_track_loading_url_ = url;
-      return;
-    }
+    if (loading_async_.contains(url)) return;
 
     UrlHandler *url_handler = url_handlers_->GetUrlHandler(url);
     HandleLoadResult(url_handler->StartLoading(url));

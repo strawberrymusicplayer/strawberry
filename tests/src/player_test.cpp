@@ -17,6 +17,7 @@
  *
  */
 
+#include <optional>
 #include <memory>
 
 #include "gtest_include.h"
@@ -83,6 +84,17 @@ class TestEngine : public EngineBase {
  public:
   bool Init() override { return true; }
   State state() const override { return State::Playing; }
+  void StartPreloading(const QUrl &media_url, const QUrl &stream_url, const bool force_stop_at_end, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec) override {
+    Q_UNUSED(media_url)
+    Q_UNUSED(force_stop_at_end)
+    Q_UNUSED(beginning_offset_nanosec)
+    Q_UNUSED(end_offset_nanosec)
+    preloaded_urls << stream_url;
+  }
+  bool Load(const QUrl &media_url, const QUrl &stream_url, const TrackChangeFlags track_change_flags, const bool force_stop_at_end, const quint64 beginning_offset_nanosec, const qint64 end_offset_nanosec, const std::optional<double> ebur128_integrated_loudness_lufs) override {
+    played_urls << stream_url;
+    return EngineBase::Load(media_url, stream_url, track_change_flags, force_stop_at_end, beginning_offset_nanosec, end_offset_nanosec, ebur128_integrated_loudness_lufs);
+  }
   bool Play(const bool pause, const quint64 offset_nanosec) override {
     Q_UNUSED(pause)
     Q_UNUSED(offset_nanosec)
@@ -118,6 +130,9 @@ class TestEngine : public EngineBase {
     Q_UNUSED(output)
     return false;
   }
+
+  QList<QUrl> played_urls;
+  QList<QUrl> preloaded_urls;
 };
 
 }  // namespace
@@ -215,6 +230,35 @@ class PlayerTest : public ::testing::Test {
 
   void LoadFailed(const QUrl &url) {
     player_->HandleLoadResult(UrlHandler::LoadResult(url, UrlHandler::LoadResult::Type::Error));
+  }
+
+  void LoadSucceeded(const QUrl &url, const QUrl &stream_url) {
+    player_->HandleLoadResult(UrlHandler::LoadResult(url, UrlHandler::LoadResult::Type::TrackAvailable, stream_url));
+  }
+
+  // Replaces the playlist with a track which is in it twice after each other, and starts playing the first one.
+  SharedPtr<TestEngine> PlayTrackFollowedBySameTrack() {
+    const SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+    player_->engine_ = engine;
+    Playlist *playlist = playlist_manager_->active();
+    playlist->Clear();
+    PlaylistItemPtrList items;
+    for (int i = 0; i < 2; ++i) {
+      Song song(Song::Source::Tidal);
+      song.Init(u"same"_s, u"Artist"_s, u"Album"_s, 123);
+      song.set_url(QUrl(u"test:same"_s));
+      items << PlaylistItem::NewFromSong(song);
+    }
+    playlist->InsertItems(items);
+    PlayTrackLoadingAsynchronously(0);
+    LoadSucceeded(QUrl(u"test:same"_s), QUrl(u"https://example.com/1"_s));
+    return engine;
+  }
+
+  // Continues playing after it was paused for so long that the stream URL can be expired.
+  void UnPauseWithExpiredStreamUrl() {
+    player_->pause_time_ = QDateTime::currentDateTime().addSecs(-60);
+    player_->UnPause();
   }
 
   bool PlaysPaused() const { return player_->pause_; }
@@ -385,6 +429,72 @@ TEST_F(PlayerTest, TrackEndedChangesTrackAfterLoadFinished) {
   TrackEnded();
 
   EXPECT_EQ(1, playlist_manager_->active()->current_row());
+
+}
+
+// Regression test: when the next track was the same track, the URL loaded for preloading it was taken as the URL for the current track, so the current track was played again from the start each time it was about to end, and the next track was never played.
+TEST_F(PlayerTest, PreloadsNextTrackWithSameUrl) {
+
+  const SharedPtr<TestEngine> engine = PlayTrackFollowedBySameTrack();
+  if (HasFatalFailure()) return;
+  ASSERT_EQ(QList<QUrl>() << QUrl(u"https://example.com/1"_s), engine->played_urls);
+
+  TrackAboutToEnd();
+  LoadSucceeded(QUrl(u"test:same"_s), QUrl(u"https://example.com/2"_s));
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"https://example.com/1"_s), engine->played_urls);
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"https://example.com/2"_s), engine->preloaded_urls);
+  EXPECT_EQ(0, playlist_manager_->active()->current_row());
+
+  // The next track plays the preloaded URL.
+  TrackEnded();
+  EXPECT_EQ(1, playlist_manager_->active()->current_row());
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"https://example.com/1"_s) << QUrl(u"https://example.com/2"_s), engine->played_urls);
+
+}
+
+// The current track ended before the URL was loaded for the next track, so it's the URL for the current track now.
+TEST_F(PlayerTest, NextTrackWithSameUrlPlaysWhenLoadedAfterTrackEnded) {
+
+  const SharedPtr<TestEngine> engine = PlayTrackFollowedBySameTrack();
+  if (HasFatalFailure()) return;
+
+  TrackAboutToEnd();
+  TrackEnded();
+  ASSERT_EQ(1, playlist_manager_->active()->current_row());
+  LoadSucceeded(QUrl(u"test:same"_s), QUrl(u"https://example.com/2"_s));
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"https://example.com/1"_s) << QUrl(u"https://example.com/2"_s), engine->played_urls);
+  EXPECT_TRUE(engine->preloaded_urls.isEmpty());
+  EXPECT_EQ(1, playlist_manager_->active()->current_row());
+
+}
+
+// The current track is still playing when preloading the next track fails, so it's not skipped.
+TEST_F(PlayerTest, PreloadErrorOfSameUrlDoesNotSkipCurrentTrack) {
+
+  const SharedPtr<TestEngine> engine = PlayTrackFollowedBySameTrack();
+  if (HasFatalFailure()) return;
+
+  TrackAboutToEnd();
+  LoadFailed(QUrl(u"test:same"_s));
+  QCoreApplication::processEvents();
+  EXPECT_EQ(0, playlist_manager_->active()->current_row());
+  EXPECT_EQ(1, engine->played_urls.count());
+
+}
+
+// The URL is only loaded once when playing is continued while it's loading for the next track, but it's for the current track then.
+TEST_F(PlayerTest, UnPauseWhileNextTrackWithSameUrlIsLoading) {
+
+  const SharedPtr<TestEngine> engine = PlayTrackFollowedBySameTrack();
+  if (HasFatalFailure()) return;
+
+  TrackAboutToEnd();
+  url_handler_.started_urls.clear();
+  UnPauseWithExpiredStreamUrl();
+  EXPECT_TRUE(url_handler_.started_urls.isEmpty());
+  LoadSucceeded(QUrl(u"test:same"_s), QUrl(u"https://example.com/2"_s));
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"https://example.com/1"_s) << QUrl(u"https://example.com/2"_s), engine->played_urls);
+  EXPECT_EQ(0, playlist_manager_->active()->current_row());
 
 }
 
