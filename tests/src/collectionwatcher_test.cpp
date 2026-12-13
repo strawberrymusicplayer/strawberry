@@ -1698,6 +1698,56 @@ TEST_F(CollectionWatcherTest, CollectionDirectoriesAreReadOnceForDirectoriesInLi
 
 }
 
+// Regression test: the links of the collection directories were only resolved when a collection directory was added or removed, so a link to a collection directory which is a link to a directory which was mounted later was scanned, and its songs were in both collection directories.
+TEST_F(CollectionWatcherTest, LinkToCollectionDirectoryMountedLaterIsNotScanned) {
+
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString mount_path = temp_dir.filePath(u"NAS/Music"_s);
+  const QString collection_path = temp_dir.filePath(u"Music"_s);
+  const QString other_collection_path = temp_dir.filePath(u"Other"_s);
+  // The collection directory is a link to the directory which is not mounted yet.
+  ASSERT_TRUE(QFile::link(mount_path, collection_path));
+  ASSERT_TRUE(QDir().mkpath(other_collection_path));
+  ASSERT_TRUE(QDir().mkpath(temp_dir.filePath(u"Elsewhere"_s)));
+  // A link in the other collection directory, so the collection directories are resolved when it's scanned.
+  ASSERT_TRUE(QFile::link(temp_dir.filePath(u"Elsewhere"_s), other_collection_path + u"/Elsewhere"_s));
+  ASSERT_TRUE(QFile::link(mount_path + u"/Jazz"_s, other_collection_path + u"/Jazz"_s));
+
+  backend_->AddDirectory(collection_path);
+  backend_->AddDirectory(other_collection_path);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+  QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDeleted, &*backend_, &CollectionBackend::DeleteSubdirs);
+  CollectionDirectory dir;
+  dir.id = 1;
+  dir.path = collection_path;
+  watcher.AddDirectory(dir, CollectionSubdirectoryList());
+  CollectionDirectory other_dir;
+  other_dir.id = 2;
+  other_dir.path = other_collection_path;
+  watcher.AddDirectory(other_dir, CollectionSubdirectoryList());
+  ASSERT_TRUE(backend_->GetAllSongs().isEmpty());
+
+  // The directory is mounted.
+  ASSERT_TRUE(QDir().mkpath(mount_path + u"/Jazz"_s));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, mount_path + u"/Jazz/01.mp3"_s));
+  MakeReadable(mount_path + u"/Jazz/01.mp3"_s);
+
+  CollectionWatcherTestAccess::FullScan(watcher);
+
+  QStringList filenames;
+  const SongList songs = backend_->GetAllSongs();
+  for (const Song &song : songs) {
+    if (!song.unavailable()) filenames << song.url().toLocalFile();
+  }
+  EXPECT_EQ(QStringList() << collection_path + u"/Jazz/01.mp3"_s, filenames);
+
+}
+
 // Regression test: a link to a collection directory is not scanned, but when that collection directory was removed, the directory with the link was not scanned again until it changed, so the songs in the link were missing.
 TEST_F(CollectionWatcherTest, LinkToRemovedCollectionDirectoryIsScanned) {
 

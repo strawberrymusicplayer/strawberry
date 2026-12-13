@@ -2177,6 +2177,9 @@ void CollectionWatcher::RescanPathsNow() {
   // Stopping a scan only stops the scan which was running, otherwise all the changed paths queued after it are thrown away without being scanned.
   CancelStop();
 
+  // The links of the collection directories are resolved again for each scan, a collection directory can be a link to a directory which was not mounted, or which was changed.
+  collection_directory_paths_read_ = false;
+
   // The scan for the overflow doesn't update when the songs were last seen, the songs which are still available are seen now, otherwise a song marked unavailable by the scans could be expired right away, because it was last seen long ago.
   // This is done before the changed paths are rescanned, they can also mark songs unavailable.
   const bool overflow_scan = overflow_scan_pending_;
@@ -2371,6 +2374,7 @@ void CollectionWatcher::FullScanNow() { PerformScan(false, true); }
 void CollectionWatcher::PerformScan(const bool incremental, const bool ignore_mtimes) {
 
   CancelStop();
+  collection_directory_paths_read_ = false;
 
   for (const CollectionDirectory &dir : std::as_const(watched_dirs_)) {
 
@@ -2522,6 +2526,7 @@ void CollectionWatcher::RescanSongsAsync(const SongList &songs) {
 void CollectionWatcher::RescanSongs(const SongList &songs) {
 
   CancelStop();
+  collection_directory_paths_read_ = false;
 
   QStringList scanned_paths;
   for (const Song &song : songs) {
