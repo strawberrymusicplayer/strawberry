@@ -740,6 +740,8 @@ void CollectionModel::UpdateSongsInternal(const SongList &songs) {
   if (loading_) return;
 
   QList<CollectionItem*> album_parents;
+  QList<CollectionItem*> changed_containers;
+  QSet<QString> previous_divider_keys;
 
   for (const Song &new_song : songs) {
     if (!song_nodes_.contains(new_song.id())) {
@@ -757,6 +759,7 @@ void CollectionModel::UpdateSongsInternal(const SongList &songs) {
     // The filter string can search other fields, like the play count or the genre, then the filter decides again if the song is shown when it's informed of the change.
     const bool filter_string_result_changed = filter_->FilterStringAccepts(old_song) != filter_->FilterStringAccepts(new_song);
     SetSongItemData(item, new_song);
+    UpdateContainerSortTexts(item, changed_containers, previous_divider_keys);
     if (art_changed) {
       AddAlbumParents(item, album_parents);
     }
@@ -772,6 +775,51 @@ void CollectionModel::UpdateSongsInternal(const SongList &songs) {
   }
 
   ClearAlbumIcons(album_parents);
+
+  // The containers are sorted again by the filter when it's informed of the change.
+  if (!bulk_mode_) {
+    for (CollectionItem *container : std::as_const(changed_containers)) {
+      const QModelIndex idx = ItemToIndex(container);
+      if (idx.isValid()) Q_EMIT dataChanged(idx, idx);
+    }
+  }
+  RemoveUnusedDividers(previous_divider_keys);
+
+}
+
+void CollectionModel::UpdateContainerSortTexts(const CollectionItem *item, QList<CollectionItem*> &changed_containers, QSet<QString> &previous_divider_keys) {
+
+  // The sort text and the divider of a container are from its songs, they can change while its key stays the same, like when the sort tags are changed.
+  const Song &song = item->metadata;
+  for (CollectionItem *container = item->parent; container != root_; container = container->parent) {
+    if (IsCompilationArtistNode(container)) continue;
+    const GroupBy group_by = options_active_.group_by[container->container_level];
+    QString sort_text = SortText(group_by, song, options_active_.sort_skip_articles_for_artists, options_active_.sort_skip_articles_for_albums, options_active_.use_sort_tags);
+    QString divider_key;
+    if (options_active_.show_dividers && container->container_level == 0) {
+      divider_key = DividerKey(group_by, song, sort_text);
+    }
+    if (!divider_key.isEmpty()) {
+      sort_text.prepend(divider_key + QLatin1Char(' '));
+    }
+    if (sort_text == container->sort_text) continue;
+
+    if (divider_key != container->divider_key) {
+      if (!divider_key.isEmpty() && !divider_nodes_.contains(divider_key)) {
+        CreateDividerItem(divider_key, DividerDisplayText(group_by, divider_key), root_);
+      }
+      if (!container->divider_key.isEmpty()) {
+        previous_divider_keys << container->divider_key;
+      }
+      container->divider_key = divider_key;
+      // The filter decides again which dividers are shown.
+      filter_update_pending_ = true;
+    }
+    container->sort_text = sort_text;
+    if (!changed_containers.contains(container)) {
+      changed_containers << container;
+    }
+  }
 
 }
 
@@ -835,6 +883,12 @@ void CollectionModel::RemoveSongsInternal(const SongList &songs) {
       RemoveSiblingNodes(it.key(), it.value());
     }
   }
+
+  RemoveUnusedDividers(divider_keys);
+
+}
+
+void CollectionModel::RemoveUnusedDividers(const QSet<QString> &divider_keys) {
 
   // Delete empty dividers. Group contiguous rows so we still benefit when many dividers vanish at once (e.g. removing every "A"-prefix artist).
   QList<CollectionItem*> dead_dividers;

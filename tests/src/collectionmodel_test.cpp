@@ -385,6 +385,43 @@ TEST_F(CollectionModelTest, SamplerateAndBitrateHeadersAreSortedByNumber) {
 
 }
 
+// Regression test: the sort text and the divider of a container were only set when it was created, an artist kept its place when the sort tag of its songs was changed.
+TEST_F(CollectionModelTest, ContainerIsSortedAgainWhenSortTagChanges) {
+
+  for (const QString &album : QStringList() << u"Hot Rats"_s << u"Apostrophe"_s) {
+    Song song;
+    song.Init(u"Title"_s, u"Frank Zappa"_s, album, 123);
+    song.set_albumartist(u"Frank Zappa"_s);
+    AddSong(song);
+  }
+  Song song;
+  song.Init(u"Title"_s, u"Cream"_s, u"Disraeli Gears"_s, 123);
+  song.set_albumartist(u"Cream"_s);
+  AddSong(song);
+
+  const auto top_level_texts = [this]() {
+    QStringList texts;
+    for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+      texts << collection_filter_->index(row, 0, QModelIndex()).data().toString();
+    }
+    return texts;
+  };
+  ASSERT_EQ(QStringList() << u"C"_s << u"Cream"_s << u"F"_s << u"Frank Zappa"_s, top_level_texts());
+
+  // The songs are changed one by one, like when they're in different directories.
+  const QList<CollectionItem*> song_nodes = model_->song_nodes();
+  for (const CollectionItem *node : song_nodes) {
+    if (node->metadata.albumartist() != u"Frank Zappa"_s) continue;
+    Song changed_song = node->metadata;
+    changed_song.set_albumartistsort(u"Zappa, Frank"_s);
+    model_->AddReAddOrUpdate(SongList() << changed_song);
+    Drain();
+  }
+
+  EXPECT_EQ(QStringList() << u"C"_s << u"Cream"_s << u"Z"_s << u"Frank Zappa"_s, top_level_texts());
+
+}
+
 TEST_F(CollectionModelTest, MixedCaseHeaders) {
 
   AddSong(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
