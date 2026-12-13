@@ -1685,12 +1685,14 @@ TEST_F(CollectionWatcherTest, CollectionDirectoriesAreReadOnceForDirectoriesInLi
   EXPECT_EQ(12, backend->SubdirsInDirectory(dir.id).count());
   EXPECT_EQ(1, backend->get_all_directories_calls);
 
-  // They're read again when a collection directory is added.
+  // They're read again when a collection directory is added, once for all the directories in the link which are checked for links to the added directory, and once for the scan.
   backend->get_all_directories_calls = 0;
   CollectionDirectory other_dir;
   other_dir.id = 2;
   other_dir.path = other_collection_path;
   watcher.AddDirectory(other_dir, CollectionSubdirectoryList());
+  EXPECT_EQ(1, backend->get_all_directories_calls);
+  backend->get_all_directories_calls = 0;
   watcher.AddDirectory(dir, backend->SubdirsInDirectory(dir.id));
   EXPECT_EQ(1, backend->get_all_directories_calls);
 
@@ -1742,6 +1744,53 @@ TEST_F(CollectionWatcherTest, LinkToRemovedCollectionDirectoryIsScanned) {
     if (!song.unavailable()) filenames << song.url().toLocalFile();
   }
   EXPECT_EQ(QStringList() << link_path + u"/01.mp3"_s, filenames);
+
+}
+
+TEST_F(CollectionWatcherTest, LinkToAddedCollectionDirectoryIsRemoved) {
+
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString collection_path = temp_dir.filePath(u"Music"_s);
+  const QString other_collection_path = temp_dir.filePath(u"Other"_s);
+  const QString link_path = collection_path + u"/Linked"_s;
+  ASSERT_TRUE(QDir().mkpath(collection_path));
+  ASSERT_TRUE(QDir().mkpath(other_collection_path + u"/Album"_s));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, other_collection_path + u"/Album/01.mp3"_s));
+  MakeReadable(other_collection_path + u"/Album/01.mp3"_s);
+  ASSERT_TRUE(QFile::link(other_collection_path + u"/Album"_s, link_path));
+
+  backend_->AddDirectory(collection_path);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+  QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDeleted, &*backend_, &CollectionBackend::DeleteSubdirs);
+  CollectionDirectory dir;
+  dir.id = 1;
+  dir.path = collection_path;
+  watcher.AddDirectory(dir, CollectionSubdirectoryList());
+  const SongList songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, songs.count());
+  ASSERT_EQ(link_path + u"/01.mp3"_s, songs.constFirst().url().toLocalFile());
+
+  backend_->AddDirectory(other_collection_path);
+  CollectionDirectory other_dir;
+  other_dir.id = 2;
+  other_dir.path = other_collection_path;
+  watcher.AddDirectory(other_dir, CollectionSubdirectoryList());
+
+  // The rescan timer takes 2 seconds.
+  QSignalSpy spy_compilations(&watcher, &CollectionWatcher::CompilationsNeedUpdating);
+  ASSERT_TRUE(spy_compilations.wait(10000));
+
+  QStringList filenames;
+  const SongList new_songs = backend_->GetAllSongs();
+  for (const Song &song : new_songs) {
+    if (!song.unavailable()) filenames << song.url().toLocalFile();
+  }
+  EXPECT_EQ(QStringList() << other_collection_path + u"/Album/01.mp3"_s, filenames);
 
 }
 

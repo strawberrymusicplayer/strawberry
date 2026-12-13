@@ -246,6 +246,7 @@ class CollectionWatcher : public QObject {
   bool IsInsideLinkToCollectionDirectory(const QString &root_path, const QString &path) const;
   const QStringList &CollectionDirectoryPaths() const;
   void RescanLinksToRemovedDirectory(const CollectionDirectory &removed_dir);
+  void RescanLinksToAddedDirectory(const CollectionDirectory &added_dir);
   // Returns the key for the media files and CUE sheets in the maps, files which only differ in Unicode normalization form are different files.
   static QString PathKey(const QString &filename);
   // Returns the filename with the names of the file and its directories on disk, when it exists with another case or Unicode normalization form, otherwise the filename.

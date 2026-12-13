@@ -612,6 +612,7 @@ void CollectionWatcher::AddDirectory(const CollectionDirectory &dir, const Colle
     transaction.AddToProgressMax(files_count);
     ScanSubdirectory(dir, dir.path, CollectionSubdirectory(), files_count, transaction);
     last_scan_time_ = QDateTime::currentSecsSinceEpoch();
+    RescanLinksToAddedDirectory(dir);
   }
   else {
     if (monitor_) {
@@ -1971,6 +1972,38 @@ void CollectionWatcher::RescanLinksToRemovedDirectory(const CollectionDirectory 
       queued = true;
       break;
     }
+  }
+
+  if (queued && !rescan_paused_) rescan_timer_->start();
+
+}
+
+void CollectionWatcher::RescanLinksToAddedDirectory(const CollectionDirectory &added_dir) {
+
+  // The directories in links to the added directory in the other collection directories were scanned before it was added, their songs are in both collection directories now.
+  // They're scanned again, then they're handled like removed directories, like when they're scanned after the directory was added.
+  // Only the watched directories in a watched link are checked, a link to a collection directory is not followed by the scan.
+  QStringList link_paths;
+  for (QHash<QString, CollectionDirectory>::const_iterator it = subdir_mapping_.constBegin(); it != subdir_mapping_.constEnd(); ++it) {
+    if (stop_or_abort_requested()) return;
+    if (it.value().id == added_dir.id) continue;
+    const QFileInfo fileinfo(it.key());
+    if (fileinfo.isSymLink() || fileinfo.isJunction()) link_paths << it.key();
+  }
+  if (link_paths.isEmpty()) return;
+
+  bool queued = false;
+  for (QHash<QString, CollectionDirectory>::const_iterator it = subdir_mapping_.constBegin(); it != subdir_mapping_.constEnd(); ++it) {
+    if (stop_or_abort_requested()) return;
+    const QString &path = it.key();
+    if (it.value().id == added_dir.id || rescan_queue_.value(it.value().id).contains(path)) continue;
+    const bool in_link = std::any_of(link_paths.begin(), link_paths.end(), [&path](const QString &link_path) {
+      return path == link_path || path.startsWith(link_path + u'/');
+    });
+    if (!in_link || !IsInsideLinkToCollectionDirectory(it.value().path, path)) continue;
+    qLog(Debug) << "Rescanning" << path << "which is in a link to the added collection directory" << added_dir.path;
+    rescan_queue_[it.value().id] << path;
+    queued = true;
   }
 
   if (queued && !rescan_paused_) rescan_timer_->start();
