@@ -769,6 +769,7 @@ MainWindow::MainWindow(Application *app,
   collection_show_all_->setChecked(true);
 
   QObject::connect(collection_view_group, &QActionGroup::triggered, this, &MainWindow::ChangeCollectionFilterMode);
+  QObject::connect(collection_view_->filter_widget(), &CollectionFilterWidget::FilterModeChanged, this, &MainWindow::CollectionFilterModeChanged);
 
   QAction *collection_config_action = new QAction(IconLoader::Load(u"configure"_s), tr("Configure collection..."), this);
   QObject::connect(collection_config_action, &QAction::triggered, this, &MainWindow::OpenCollectionSettingsDialog);
@@ -3282,6 +3283,22 @@ void MainWindow::ChangeCollectionFilterMode(QAction *action) {
   }
   else {
     collection_view_->filter_widget()->SetFilterMode(CollectionFilterOptions::FilterMode::All);
+  }
+
+}
+
+void MainWindow::CollectionFilterModeChanged(const CollectionFilterOptions::FilterMode filter_mode) {
+
+  switch (filter_mode) {
+    case CollectionFilterOptions::FilterMode::All:
+      collection_show_all_->setChecked(true);
+      break;
+    case CollectionFilterOptions::FilterMode::Duplicates:
+      collection_show_duplicates_->setChecked(true);
+      break;
+    case CollectionFilterOptions::FilterMode::Untagged:
+      collection_show_untagged_->setChecked(true);
+      break;
   }
 
 }

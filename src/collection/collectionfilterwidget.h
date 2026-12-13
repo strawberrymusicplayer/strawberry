@@ -95,6 +95,7 @@ class CollectionFilterWidget : public QWidget {
   void FocusOnFilter(QKeyEvent *e);
 
  Q_SIGNALS:
+  void FilterModeChanged(const CollectionFilterOptions::FilterMode filter_mode);
   void UpPressed();
   void DownPressed();
   void ReturnPressed();

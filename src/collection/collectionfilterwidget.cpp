@@ -505,7 +505,15 @@ void CollectionFilterWidget::SetFilterMode(CollectionFilterOptions::FilterMode f
 }
 
 void CollectionFilterWidget::ShowInCollection(const QString &search) {
+
+  // The search field is disabled while only the duplicates or the untagged songs are shown, then the search would be applied to them, and it couldn't be changed or cleared, so all songs are shown again.
+  if (!ui_->search_field->isEnabled()) {
+    SetFilterMode(CollectionFilterOptions::FilterMode::All);
+    Q_EMIT FilterModeChanged(CollectionFilterOptions::FilterMode::All);
+  }
+
   ui_->search_field->setText(search);
+
 }
 
 void CollectionFilterWidget::SetAgeFilterEnabled(bool enabled) {

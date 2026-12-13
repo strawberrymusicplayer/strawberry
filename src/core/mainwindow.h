@@ -58,6 +58,7 @@
 #include "osd/osdbase.h"
 #include "playlist/playlist.h"
 #include "playlist/playlistitem.h"
+#include "collection/collectionfilteroptions.h"
 #include "settings/settingsdialog.h"
 #include "constants/behavioursettings.h"
 #include "covermanager/albumcoverloaderresult.h"
@@ -196,6 +197,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   void ShowInCollection();
 
   void ChangeCollectionFilterMode(QAction *action);
+  void CollectionFilterModeChanged(const CollectionFilterOptions::FilterMode filter_mode);
 
   void PlayIndex(const QModelIndex &idx, Playlist::AutoScroll autoscroll);
   void PlaylistDoubleClick(const QModelIndex &idx);
