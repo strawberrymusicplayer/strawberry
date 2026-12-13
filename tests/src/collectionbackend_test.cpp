@@ -27,6 +27,7 @@
 
 #include <QFileInfo>
 #include <QSet>
+#include <QPair>
 #include <QSignalSpy>
 #include <QUrl>
 #include <QStringList>
@@ -2351,7 +2352,7 @@ TEST_F(CollectionBackendTest, ForceCompilationWithoutArtistOnlyChangesSongsWitho
     SCOPED_TRACE(on ? "Show in various artists" : "Don't show in various artists");
 
     QSignalSpy changed_spy(&*backend_, &CollectionBackend::SongsChanged);
-    backend_->ForceCompilation(u"Greatest Hits"_s, QStringList() << QString(), on);
+    backend_->ForceCompilation(u"Greatest Hits"_s, QStringList() << QString(), QStringList() << u"/tmp/album0/"_s << u"/tmp/album1/"_s << u"/tmp/album2/"_s, on);
 
     ASSERT_EQ(1, changed_spy.size());
     const SongList changed_songs = *(reinterpret_cast<SongList*>(changed_spy[0][0].data()));
@@ -2370,6 +2371,57 @@ TEST_F(CollectionBackendTest, ForceCompilationWithoutArtistOnlyChangesSongsWitho
         EXPECT_FALSE(song.compilation_on()) << song.artist().toStdString();
         EXPECT_FALSE(song.compilation_off()) << song.artist().toStdString();
         EXPECT_FALSE(song.is_compilation()) << song.artist().toStdString();
+      }
+    }
+  }
+
+}
+
+// Regression test: the songs of the artists with the album name were changed in all directories, so showing an album in various artists also changed the albums of the artists with the same name in other directories.
+TEST_F(CollectionBackendTest, ForceCompilationOnlyChangesSongsInTheDirectories) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+
+  SongList songs;
+  const QList<QPair<QString, QString>> artists_and_filenames = QList<QPair<QString, QString>>()
+    << qMakePair(u"Queen"_s, u"/tmp/Greatest Hits/01.flac"_s)
+    << qMakePair(u"David Bowie"_s, u"/tmp/Greatest Hits/02.flac"_s)
+    << qMakePair(u"Queen"_s, u"/tmp/Queen/Greatest Hits/01.flac"_s)
+    << qMakePair(u"David Bowie"_s, u"/tmp/David Bowie/Greatest Hits/01.flac"_s);
+  for (const QPair<QString, QString> &artist_and_filename : artists_and_filenames) {
+    Song song = MakeDummySong(1);
+    song.set_url(QUrl::fromLocalFile(artist_and_filename.second));
+    song.set_title(artist_and_filename.second);
+    song.set_artist(artist_and_filename.first);
+    song.set_album(u"Greatest Hits"_s);
+    songs << song;
+  }
+  backend_->AddOrUpdateSongs(songs);
+  ASSERT_EQ(4, backend_->GetAllSongs().count());
+
+  for (const bool on : {true, false}) {
+    SCOPED_TRACE(on ? "Show in various artists" : "Don't show in various artists");
+
+    QSignalSpy changed_spy(&*backend_, &CollectionBackend::SongsChanged);
+    backend_->ForceCompilation(u"Greatest Hits"_s, QStringList() << u"Queen"_s << u"David Bowie"_s, QStringList() << u"/tmp/Greatest Hits/"_s, on);
+
+    ASSERT_EQ(1, changed_spy.size());
+    const SongList changed_songs = *(reinterpret_cast<SongList*>(changed_spy[0][0].data()));
+    EXPECT_EQ(2, changed_songs.size());
+
+    const SongList collection_songs = backend_->GetAllSongs();
+    ASSERT_EQ(4, collection_songs.count());
+    for (const Song &song : collection_songs) {
+      const std::string filename = song.url().toLocalFile().toStdString();
+      if (song.url().toLocalFile().startsWith(u"/tmp/Greatest Hits/"_s)) {
+        EXPECT_EQ(on, song.compilation_on()) << filename;
+        EXPECT_EQ(!on, song.compilation_off()) << filename;
+        EXPECT_EQ(on, song.is_compilation()) << filename;
+      }
+      else {
+        EXPECT_FALSE(song.compilation_on()) << filename;
+        EXPECT_FALSE(song.compilation_off()) << filename;
+        EXPECT_FALSE(song.is_compilation()) << filename;
       }
     }
   }

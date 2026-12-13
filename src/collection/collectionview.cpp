@@ -29,6 +29,7 @@
 #include <QSortFilterProxyModel>
 #include <QSet>
 #include <QList>
+#include <QMap>
 #include <QMultiMap>
 #include <QVariant>
 #include <QString>
@@ -234,10 +235,16 @@ void CollectionView::SetShowInVarious(const bool on) {
   // We put through "Various Artists" changes one album at a time,
   // to make sure the old album node gets removed (due to all children removed), before the new one gets added
   QMultiMap<QString, QString> albums;
+  // The directories of the selected songs of each album, only the songs in them are changed, the album name can be of other albums in other directories.
+  QMap<QString, QStringList> album_directories;
   const SongList songs = GetSelectedSongs();
   for (const Song &song : songs) {
     if (albums.find(song.album(), song.artist()) == albums.end())
       albums.insert(song.album(), song.artist());
+    const QString directory = song.url().toString(QUrl::PreferLocalFile | QUrl::RemoveFilename);
+    if (!album_directories[song.album()].contains(directory)) {
+      album_directories[song.album()] << directory;
+    }
   }
 
   // If we have only one album and we are putting it into Various Artists, check to see
@@ -257,7 +264,7 @@ void CollectionView::SetShowInVarious(const bool on) {
 
   const QSet<QString> albums_set = QSet<QString>(albums.keyBegin(), albums.keyEnd());
   for (const QString &album : albums_set) {
-    backend_->ForceCompilation(album, albums.values(album), on);
+    backend_->ForceCompilation(album, albums.values(album), album_directories.value(album), on);
   }
 
 }
