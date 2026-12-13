@@ -549,6 +549,10 @@ void CollectionTreeView::SearchForThis() {
     case CollectionItem::Type::Container:{
       CollectionItem *item = collection_model_->IndexToItem(idx);
       if (!item) return;
+      if (item->parent && item->parent->compilation_artist_node_ == item) {
+        search = u"compilation:1"_s;
+        break;
+      }
       const CollectionModel::GroupBy group_by = collection_model_->GetGroupBy()[item->container_level];
       while (!item->children.isEmpty()) {
         item = item->children.constFirst();

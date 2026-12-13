@@ -62,7 +62,7 @@ TEST(FilterParserTest, ToolTipListsAllFields) {
   const QRegularExpressionMatch fields_match = fields_regex.match(tooltip);
   ASSERT_TRUE(fields_match.hasMatch());
   const QStringList fields = fields_match.captured(1).split(u", "_s);
-  const QStringList expected_fields = QStringList() << u"album"_s << u"albumartist"_s << u"albumartistsort"_s << u"albumsort"_s << u"artist"_s << u"artistsort"_s << u"bitdepth"_s << u"bitrate"_s << u"comment"_s << u"composer"_s << u"composersort"_s << u"disc"_s << u"filename"_s << u"filetype"_s << u"genre"_s << u"grouping"_s << u"length"_s << u"originalyear"_s << u"performer"_s << u"performersort"_s << u"playcount"_s << u"rating"_s << u"samplerate"_s << u"skipcount"_s << u"title"_s << u"titlesort"_s << u"track"_s << u"url"_s << u"year"_s;
+  const QStringList expected_fields = QStringList() << u"album"_s << u"albumartist"_s << u"albumartistsort"_s << u"albumsort"_s << u"artist"_s << u"artistsort"_s << u"bitdepth"_s << u"bitrate"_s << u"comment"_s << u"compilation"_s << u"composer"_s << u"composersort"_s << u"disc"_s << u"filename"_s << u"filetype"_s << u"genre"_s << u"grouping"_s << u"length"_s << u"originalyear"_s << u"performer"_s << u"performersort"_s << u"playcount"_s << u"rating"_s << u"samplerate"_s << u"skipcount"_s << u"title"_s << u"titlesort"_s << u"track"_s << u"url"_s << u"year"_s;
   EXPECT_EQ(expected_fields, fields);
 
   EXPECT_FALSE(tooltip.contains("font-weight:italic"_L1));
@@ -446,6 +446,27 @@ TEST(FilterParserTest, DiscAndFileTypeFields) {
 
   // The file type isn't searched as free text.
   EXPECT_FALSE(Accepts(u"FLAC"_s, song));
+
+}
+
+// Regression test: "Search for this" on "Various artists" in the collection searched the album artist of one of its songs, there was no field for compilations.
+TEST(FilterParserTest, CompilationField) {
+
+  Song song;
+  song.set_albumartist(u"Some artist"_s);
+  EXPECT_FALSE(Accepts(u"compilation:1"_s, song));
+  EXPECT_TRUE(Accepts(u"compilation:0"_s, song));
+
+  song.set_compilation(true);
+  EXPECT_TRUE(Accepts(u"compilation:1"_s, song));
+  EXPECT_FALSE(Accepts(u"compilation:0"_s, song));
+
+  // Detected compilations are shown under "Various artists" too, unless the compilation is turned off.
+  song.set_compilation(false);
+  song.set_compilation_detected(true);
+  EXPECT_TRUE(Accepts(u"compilation:1"_s, song));
+  song.set_compilation_off(true);
+  EXPECT_FALSE(Accepts(u"compilation:1"_s, song));
 
 }
 

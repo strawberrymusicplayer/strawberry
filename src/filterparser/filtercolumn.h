@@ -44,6 +44,7 @@ enum class FilterColumn {
   Year,
   OriginalYear,
   FileType,
+  Compilation,
   Samplerate,
   Bitdepth,
   Bitrate,
