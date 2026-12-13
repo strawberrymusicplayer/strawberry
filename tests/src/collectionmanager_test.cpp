@@ -200,6 +200,45 @@ TEST_F(CollectionManagerTest, ExitSavesDeferredLyrics) {
 
 }
 
+// Regression test: lyrics changed in the backend just before exiting were saved after the backend exited, so their storage type was only updated after the collection finished exiting, when the database could be closed.
+TEST_F(CollectionManagerTest, LyricsSavedWhileExitingAreStoredInTags) {
+
+  SharedPtr<CollectionBackend> backend = collection_manager_->backend();
+  ASSERT_TRUE(QDir().mkpath(temp_dir_.filePath(u"collection"_s)));
+  backend->AddDirectory(temp_dir_.filePath(u"collection"_s));
+  const QString filename = temp_dir_.filePath(u"01.mp3"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
+  ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner));
+
+  Song song(Song::Source::Collection);
+  song.set_url(QUrl::fromLocalFile(filename));
+  song.set_filetype(Song::FileType::MPEG);
+  song.set_directory_id(1);
+  song.set_title(u"Title"_s);
+  song.set_mtime(1);
+  song.set_ctime(1);
+  song.set_filesize(1);
+  backend->AddOrUpdateSongs(SongList() << song);
+  const SongList songs = backend->GetSongsByUrl(song.url());
+  ASSERT_EQ(1, songs.count());
+  song = songs.first();
+
+  // The lyrics are changed in the backend's thread right before exiting, the collection waits for the backend's signal for them, and saves them before the backend exits.
+  ASSERT_TRUE(QMetaObject::invokeMethod(&*backend, "UpdateSongLyrics", Qt::QueuedConnection, Q_ARG(int, song.id()), Q_ARG(bool, false), Q_ARG(QString, u"Lyrics"_s), Q_ARG(int, static_cast<int>(Song::StorageType::Database)), Q_ARG(bool, false), Q_ARG(bool, true)));
+  ASSERT_TRUE(WaitForSignal([this]() { collection_manager_->Exit(); }, collection_manager_, &CollectionManager::ExitFinished));
+
+  // Checked before anything else runs, the database is closed when the collection finished exiting.
+  const Song saved_song = backend->GetSongById(song.id());
+  EXPECT_EQ(u"Lyrics"_s, saved_song.lyrics());
+  EXPECT_EQ(Song::StorageType::Tag, saved_song.lyrics_storage_type());
+
+  ASSERT_TRUE(WaitForSignal([this]() { tagger_client_->ExitAsync(); }, tagger_client_raw_, &TaggerClient::ExitFinished));
+  Song song_in_file;
+  ASSERT_TRUE(TaggerTagLib().ReadFile(filename, song_in_file).success());
+  EXPECT_EQ(u"Lyrics"_s, song_in_file.lyrics());
+
+}
+
 // Returns a CUE track of the file, CUE tracks share one media file.
 Song CueTrack(const QString &filename, const int track) {
 

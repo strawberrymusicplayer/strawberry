@@ -73,7 +73,7 @@ CollectionManager::CollectionManager(const SharedPtr<Database> database,
       sync_playcount_and_rating_pending_(false),
       lyrics_saves_running_(0),
       exiting_(false),
-      pending_song_saves_saved_(false),
+      exit_backend_after_lyrics_saves_(false),
       backend_exiting_(false) {
 
   setObjectName(QLatin1String(QObject::metaObject()->className()));
@@ -175,8 +175,6 @@ void CollectionManager::Exit() {
 
 void CollectionManager::SavePendingSongSavesAndExit() {
 
-  pending_song_saves_saved_ = true;
-
   // Save the playcounts, ratings and lyrics deferred for the playing song, playback is not stopped when exiting without fadeout.
   // The tagger exits after the collection, so these are saved.
   current_song_url_ = QUrl();
@@ -184,7 +182,15 @@ void CollectionManager::SavePendingSongSavesAndExit() {
     SavePendingSongSaves();
   }
 
+  // The lyrics changed in the backend just before exiting are saved too, the backend's signal for them is received before the reply of this call, which is queued after them.
+  QMetaObject::invokeMethod(&*backend_, [this]() { QMetaObject::invokeMethod(this, &CollectionManager::BackendChangesReceived, Qt::QueuedConnection); }, Qt::QueuedConnection);
+
+}
+
+void CollectionManager::BackendChangesReceived() {
+
   // The backend exits when the lyrics are saved, since their storage type is updated in the backend.
+  exit_backend_after_lyrics_saves_ = true;
   if (lyrics_saves_running_ == 0) {
     ExitBackendAndWatcher();
   }
@@ -220,8 +226,8 @@ void CollectionManager::ExitReceived() {
 
 void CollectionManager::CheckExitFinished() {
 
-  // Lyrics can still be saved after the backend started exiting, when they were changed in the backend just before.
-  if (backend_exiting_ && wait_for_exit_.isEmpty() && lyrics_saves_running_ == 0) {
+  // No lyrics are saved after the backend started exiting.
+  if (backend_exiting_ && wait_for_exit_.isEmpty()) {
     Q_EMIT ExitFinished();
   }
 
@@ -231,14 +237,9 @@ void CollectionManager::LyricsSaveFinished() {
 
   --lyrics_saves_running_;
 
-  // The backend exits when the deferred saves are started and the lyrics are saved.
-  if (pending_song_saves_saved_ && lyrics_saves_running_ == 0) {
-    if (backend_exiting_) {
-      CheckExitFinished();
-    }
-    else {
-      ExitBackendAndWatcher();
-    }
+  // The backend exits when the deferred saves are started, the changes of the backend before exiting are received, and the lyrics are saved.
+  if (exit_backend_after_lyrics_saves_ && lyrics_saves_running_ == 0) {
+    ExitBackendAndWatcher();
   }
 
 }
@@ -443,6 +444,12 @@ void CollectionManager::SaveLyrics(const Song &song, const QString &lyrics, cons
 void CollectionManager::SongsLyricsChanged(const SongList &songs, const bool save_lyrics_tags, const bool save_synced_lyrics_tags) {
 
   if (!save_lyrics_tags && !save_synced_lyrics_tags) return;
+
+  // Lyrics changed after the backend started exiting are kept in the database, the storage type can't be updated when they're saved to the tags.
+  if (backend_exiting_) {
+    qLog(Debug) << "Not saving lyrics to the tags while exiting, they're kept in the collection";
+    return;
+  }
 
   for (const Song &song : songs) {
 

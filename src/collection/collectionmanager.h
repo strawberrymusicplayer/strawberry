@@ -81,6 +81,7 @@ class CollectionManager : public QObject {
   void SaveLyricsToFile(const Song &song);
   void LyricsSaveFinished();
   void SavePendingSongSavesAndExit();
+  void BackendChangesReceived();
   void ExitBackendAndWatcher();
   void CheckExitFinished();
   static bool IsCurrentSongSaveDeferred(const Song &song, const QUrl &current_song_url);
@@ -154,7 +155,7 @@ class CollectionManager : public QObject {
   // Lyrics being saved to the files, the storage type is updated in the backend when they are saved, so the backend exits after them.
   int lyrics_saves_running_;
   bool exiting_;
-  bool pending_song_saves_saved_;
+  bool exit_backend_after_lyrics_saves_;
   bool backend_exiting_;
 };
 
