@@ -413,6 +413,17 @@ TEST(FilterParserTest, ClosingParenthesisWithoutOpeningParenthesisIsIgnored) {
 
 }
 
+// "Search for this" in the collection searches a container with the equal operator and a quoted value, which finds the songs without the tag for an unknown container, and not the songs which only contain the text.
+TEST(FilterParserTest, EqualOperatorWithQuotedValue) {
+
+  EXPECT_TRUE(Accepts(u"title:=\"\""_s, SongWithTitle(QString())));
+  EXPECT_FALSE(Accepts(u"title:=\"\""_s, SongWithTitle(u"Live"_s)));
+  EXPECT_TRUE(Accepts(u"title:=\"Live\""_s, SongWithTitle(u"live"_s)));
+  EXPECT_FALSE(Accepts(u"title:=\"Live\""_s, SongWithTitle(u"Alive"_s)));
+  EXPECT_TRUE(Accepts(u"title:=\"12\\\" Mix\""_s, SongWithTitle(u"12\" Mix"_s)));
+
+}
+
 // Regression test: the <> and == operators were taken for < and = followed by the value.
 TEST(FilterParserTest, TwoCharacterOperators) {
 
