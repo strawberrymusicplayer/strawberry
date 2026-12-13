@@ -1033,6 +1033,9 @@ MainWindow::MainWindow(Application *app,
       break;
     case BehaviourSettings::StartupBehaviour::Hide:
       if (systemtrayicon_->IsSystemTrayAvailable() && systemtrayicon_->isVisible()) {
+        // Used when the window is shown from the system tray, it's not shown minimized then.
+        was_maximized_ = settings.value(MainWindowSettings::kMaximized, MainWindowSettings::kDefaultMaximized).toBool();
+        if (was_maximized_) setWindowState(windowState() | Qt::WindowMaximized);
         break;
       }
       [[fallthrough]];
