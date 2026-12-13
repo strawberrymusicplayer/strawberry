@@ -1416,9 +1416,12 @@ void MainWindow::RefreshStyleSheet() {
 
 void MainWindow::SaveSettings() {
 
-  SaveGeometry();
+  // When exiting, playback is stopped and the window is hidden while fading out, so keep what was saved before that.
+  if (exit_count_ == 0) {
+    SaveGeometry();
+    app_->player()->SavePlaybackStatus();
+  }
   app_->player()->SaveVolume();
-  app_->player()->SavePlaybackStatus();
   ui_->tabs->SaveSettings(QLatin1String(MainWindowSettings::kSettingsGroup));
   ui_->playlist->view()->SaveSettings();
   app_->scrobbler()->WriteCache();
@@ -1434,9 +1437,9 @@ void MainWindow::SaveSettings() {
 
 void MainWindow::Exit() {
 
-  ++exit_count_;
-
   SaveSettings();
+
+  ++exit_count_;
 
   // Make sure Settings dialog is destroyed first.
   settings_dialog_.reset();
