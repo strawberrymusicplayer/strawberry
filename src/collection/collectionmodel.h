@@ -195,7 +195,7 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   static QString SortTextForNumber(const int number);
   static QString SortTextForSong(const Song &song);
   static QString SortTextForYear(const int year);
-  static QString SortTextForBitrate(const int bitrate);
+  static QString SortTextForAudioProperty(const int value);
   static QString SkipArticles(QString name);
   static bool IsSongTitleDataChanged(const Song &song1, const Song &song2);
   QString ContainerKey(const GroupBy group_by, const Song &song, bool &has_unique_album_identifier) const;

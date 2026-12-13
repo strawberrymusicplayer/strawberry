@@ -1386,11 +1386,11 @@ QString CollectionModel::SortText(const GroupBy group_by, const Song &song, cons
     case GroupBy::Format:
       return PrettyFormat(song);
     case GroupBy::Samplerate:
-      return SortTextForNumber(std::max(0, song.samplerate())) + QLatin1Char(' ');
+      return SortTextForAudioProperty(song.samplerate()) + QLatin1Char(' ');
     case GroupBy::Bitdepth:
-      return SortTextForNumber(std::max(0, song.bitdepth())) + QLatin1Char(' ');
+      return SortTextForAudioProperty(song.bitdepth()) + QLatin1Char(' ');
     case GroupBy::Bitrate:
-      return SortTextForNumber(std::max(0, song.bitrate())) + QLatin1Char(' ');
+      return SortTextForAudioProperty(song.bitrate()) + QLatin1Char(' ');
     case GroupBy::None:
     case GroupBy::GroupByCount:
       break;
@@ -1441,10 +1441,10 @@ QString CollectionModel::SortTextForYear(const int year) {
 
 }
 
-QString CollectionModel::SortTextForBitrate(const int bitrate) {
+QString CollectionModel::SortTextForAudioProperty(const int value) {
 
-  const QString str = QString::number(bitrate);
-  return QStringLiteral("0").repeated(std::max<qsizetype>(0, 3 - str.length())) + str;
+  // Sample rates have up to 7 digits and bitrates more than 3, the sort texts are compared as text, so they're padded to the 10 digits an int can have.
+  return QStringLiteral("%1").arg(std::max(0, value), 10, 10, QLatin1Char('0'));
 
 }
 
@@ -1615,11 +1615,11 @@ QString CollectionModel::DividerKey(const GroupBy group_by, const Song &song, co
     case GroupBy::OriginalYearAlbumDisc:
       return SortTextForNumber(std::max(0, song.effective_originalyear()));
     case GroupBy::Samplerate:
-      return SortTextForNumber(std::max(0, song.samplerate()));
+      return SortTextForAudioProperty(song.samplerate());
     case GroupBy::Bitdepth:
-      return SortTextForNumber(std::max(0, song.bitdepth()));
+      return SortTextForAudioProperty(song.bitdepth());
     case GroupBy::Bitrate:
-      return SortTextForBitrate(std::max(0, song.bitrate()));
+      return SortTextForAudioProperty(song.bitrate());
     case GroupBy::None:
     case GroupBy::GroupByCount:
       return QString();
@@ -1665,7 +1665,6 @@ QString CollectionModel::DividerDisplayText(const GroupBy group_by, const QStrin
     case GroupBy::Samplerate:
     case GroupBy::Bitdepth:
     case GroupBy::Bitrate:
-      // The keys of these don't have the same width.
       if (key.toInt() == 0) return tr("Unknown");
       return QString::number(key.toInt());  // To remove leading 0s
 

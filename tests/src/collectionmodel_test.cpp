@@ -353,6 +353,38 @@ TEST_F(CollectionModelTest, UnknownNumberHeaders) {
 
 }
 
+// Regression test: the sort texts of sample rates and bitrates were padded to fewer digits than they have, they're compared as text, so 192000 was sorted before 44100, and 1411 before 320.
+TEST_F(CollectionModelTest, SamplerateAndBitrateHeadersAreSortedByNumber) {
+
+  // The songs are loaded again in another thread when the grouping is changed.
+  UseDatabaseFile();
+
+  const QList<QPair<int, int>> samplerates_and_bitrates = QList<QPair<int, int>>() << qMakePair(192000, 1411) << qMakePair(8000, 320) << qMakePair(2822400, 5645) << qMakePair(44100, 96);
+  for (const QPair<int, int> &samplerate_and_bitrate : samplerates_and_bitrates) {
+    Song song;
+    song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+    song.set_samplerate(samplerate_and_bitrate.first);
+    song.set_bitrate(samplerate_and_bitrate.second);
+    AddSong(song);
+  }
+
+  // Each divider is followed by the item with the same number.
+  const auto top_level_texts = [this](const CollectionModel::GroupBy group_by) {
+    QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+    model_->SetGroupBy(CollectionModel::Grouping(group_by));
+    WaitForResets(&spy_reset, 1);
+    Drain();
+    QStringList texts;
+    for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+      texts << collection_filter_->index(row, 0, QModelIndex()).data().toString();
+    }
+    return texts;
+  };
+  EXPECT_EQ(QStringList() << u"8000"_s << u"8000"_s << u"44100"_s << u"44100"_s << u"192000"_s << u"192000"_s << u"2822400"_s << u"2822400"_s, top_level_texts(CollectionModel::GroupBy::Samplerate));
+  EXPECT_EQ(QStringList() << u"96"_s << u"96"_s << u"320"_s << u"320"_s << u"1411"_s << u"1411"_s << u"5645"_s << u"5645"_s, top_level_texts(CollectionModel::GroupBy::Bitrate));
+
+}
+
 TEST_F(CollectionModelTest, MixedCaseHeaders) {
 
   AddSong(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
