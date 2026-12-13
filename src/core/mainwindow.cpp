@@ -2793,9 +2793,7 @@ void MainWindow::CommandlineOptionsReceived(const QByteArray &string_options) {
   options.Load(string_options);
 
   if (options.is_empty()) {
-    raise();
-    show();
-    activateWindow();
+    Raise();
     return;
   }
 
@@ -3434,7 +3432,13 @@ void MainWindow::PlaylistCurrentChanged(const QModelIndex &proxy_current) {
 
 void MainWindow::Raise() {
 
+  // A minimized window is already visible, and activating it doesn't restore it on Windows.
+  if (isMinimized()) {
+    setWindowState(windowState() & ~Qt::WindowMinimized);
+  }
+
   show();
+  raise();
   activateWindow();
 
 }
