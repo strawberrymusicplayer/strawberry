@@ -239,6 +239,66 @@ TEST_F(CollectionManagerTest, LyricsSavedWhileExitingAreStoredInTags) {
 
 }
 
+// Regression test: playback continues when exiting without fadeout, lyrics of a song played while the collection was exiting were deferred, and saved after the backend exited when the song stopped, and the backend was told to exit again.
+TEST_F(CollectionManagerTest, LyricsOfSongPlayedWhileExitingAreNotSavedAfterExit) {
+
+  SharedPtr<CollectionBackend> backend = collection_manager_->backend();
+  ASSERT_TRUE(QDir().mkpath(temp_dir_.filePath(u"collection"_s)));
+  backend->AddDirectory(temp_dir_.filePath(u"collection"_s));
+  SongList songs;
+  for (const QString &name : {u"01.mp3"_s, u"02.mp3"_s}) {
+    const QString filename = temp_dir_.filePath(name);
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
+    ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner));
+    Song song(Song::Source::Collection);
+    song.set_url(QUrl::fromLocalFile(filename));
+    song.set_filetype(Song::FileType::MPEG);
+    song.set_directory_id(1);
+    song.set_title(name);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    backend->AddOrUpdateSongs(SongList() << song);
+    const SongList collection_songs = backend->GetSongsByUrl(song.url());
+    ASSERT_EQ(1, collection_songs.count());
+    songs << collection_songs.first();
+  }
+
+  int exit_finished_count = 0;
+  QObject::connect(collection_manager_, &CollectionManager::ExitFinished, collection_manager_, [&exit_finished_count]() { ++exit_finished_count; });
+
+  // The lyrics of the first song are being saved when the collection exits, the second song starts playing, and its lyrics are changed after the collection received the changes of the backend.
+  ASSERT_TRUE(QMetaObject::invokeMethod(&*backend, "UpdateSongLyrics", Qt::QueuedConnection, Q_ARG(int, songs[0].id()), Q_ARG(bool, false), Q_ARG(QString, u"Lyrics 1"_s), Q_ARG(int, static_cast<int>(Song::StorageType::Database)), Q_ARG(bool, false), Q_ARG(bool, true)));
+  ASSERT_TRUE(WaitForSignal([this, backend, &songs]() {
+    collection_manager_->Exit();
+    collection_manager_->CurrentSongChanged(songs[1]);
+    QMetaObject::invokeMethod(&*backend, "UpdateSongLyrics", Qt::QueuedConnection, Q_ARG(int, songs[1].id()), Q_ARG(bool, false), Q_ARG(QString, u"Lyrics 2"_s), Q_ARG(int, static_cast<int>(Song::StorageType::Database)), Q_ARG(bool, false), Q_ARG(bool, true));
+  }, collection_manager_, &CollectionManager::ExitFinished));
+  const Song song_at_exit = backend->GetSongById(songs[1].id());
+
+  // The song stops after the collection exited, the tagger exits after that, when the saves started by stopping are sent to it.
+  collection_manager_->Stopped();
+  QThreadPool::globalInstance()->waitForDone();
+  QCoreApplication::processEvents();
+  QCoreApplication::processEvents();
+  ASSERT_TRUE(WaitForSignal([this]() { tagger_client_->ExitAsync(); }, tagger_client_raw_, &TaggerClient::ExitFinished));
+  QCoreApplication::processEvents();
+
+  EXPECT_EQ(1, exit_finished_count);
+
+  // The lyrics are in the tags only if they were saved before the collection exited.
+  Song song_in_file;
+  ASSERT_TRUE(TaggerTagLib().ReadFile(songs[1].url().toLocalFile(), song_in_file).success());
+  EXPECT_EQ(u"Lyrics 2"_s, song_at_exit.lyrics());
+  if (song_at_exit.lyrics_storage_type() == Song::StorageType::Tag) {
+    EXPECT_EQ(u"Lyrics 2"_s, song_in_file.lyrics());
+  }
+  else {
+    EXPECT_TRUE(song_in_file.lyrics().isEmpty());
+  }
+
+}
+
 // Returns a CUE track of the file, CUE tracks share one media file.
 Song CueTrack(const QString &filename, const int track) {
 

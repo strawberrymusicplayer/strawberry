@@ -199,6 +199,8 @@ void CollectionManager::BackendChangesReceived() {
 
 void CollectionManager::ExitBackendAndWatcher() {
 
+  if (backend_exiting_) return;
+
   backend_exiting_ = true;
 
   wait_for_exit_ << &*backend_ << watcher_;
@@ -285,6 +287,8 @@ void CollectionManager::ReloadSettings() {
 
 void CollectionManager::CurrentSongChanged(const Song &song) {
 
+  if (exiting_) return;
+
   current_song_url_ = song.url();
 
   if (!pending_song_saves_.isEmpty()) {
@@ -294,6 +298,8 @@ void CollectionManager::CurrentSongChanged(const Song &song) {
 }
 
 void CollectionManager::Stopped() {
+
+  if (exiting_) return;
 
   current_song_url_ = QUrl();
 
