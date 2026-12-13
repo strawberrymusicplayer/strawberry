@@ -148,6 +148,30 @@ TEST_F(FilesystemMusicStorageTest, MoveKeepsCoverSharedWithOtherSongs) {
 
 }
 
+// Regression test: a song which doesn't exist was found to be the same file as the destination, which doesn't exist either, so it was reported as copied without doing anything, and the song in the collection was changed to the path of a file which never existed.
+TEST_F(FilesystemMusicStorageTest, MissingSongFails) {
+
+  for (const bool remove_original : {false, true}) {
+    SCOPED_TRACE(remove_original ? "Move" : "Copy");
+    bool song_installed = false;
+    MusicStorage::CopyJob job;
+    job.source_ = source_path_ + u"/Album/missing.flac"_s;
+    job.original_root_ = source_path_;
+    job.destination_ = u"Artist/Album/missing.flac"_s;
+    job.remove_original_ = remove_original;
+    job.song_installed_ = [&song_installed]() { song_installed = true; };
+    FilesystemMusicStorage storage(Song::Source::Collection, root_path_);
+    QString error_text;
+    EXPECT_FALSE(storage.CopyToStorage(job, error_text));
+    EXPECT_TRUE(error_text.contains(job.source_));
+    EXPECT_FALSE(song_installed);
+    // No directories are created for it, and the empty directory of the song is not removed.
+    EXPECT_FALSE(QFileInfo::exists(root_path_ + u"/Artist"_s));
+    EXPECT_TRUE(QFileInfo::exists(source_path_ + u"/Album"_s));
+  }
+
+}
+
 TEST_F(FilesystemMusicStorageTest, MoveLastSongRemovesCoverAndDirectory) {
 
   const QString cover_filename = source_path_ + u"/Album/cover.jpg"_s;

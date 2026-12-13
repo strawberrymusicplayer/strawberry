@@ -439,6 +439,13 @@ bool FilesystemMusicStorage::CopyToStorage(const CopyJob &job, QString &error_te
   }
   const bool dest_is_src = dest_identity == Utilities::FileIdentity::Same;
 
+  // This must be checked before comparing the files, since QFileInfo finds that two files are the same when neither of them exists, then the song would be reported as copied.
+  if (!src.exists()) {
+    error_text = QObject::tr("File %1 does not exist.").arg(src.absoluteFilePath());
+    qLog(Error) << error_text;
+    return false;
+  }
+
   // Don't do anything if the destination is the source through another path, like a link to it.
   // Since Qt 6.13, QFileInfo also finds that paths which only differ in case are the same file on case-insensitive filesystems, these are the same entry, which is handled below.
   if (src == dest && !dest_is_src) return true;
