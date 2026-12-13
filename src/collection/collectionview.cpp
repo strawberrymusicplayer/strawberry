@@ -41,6 +41,7 @@
 
 #include "core/iconloader.h"
 #include "core/musicstorage.h"
+#include "core/filesystemmusicstorage.h"
 #include "core/deletefiles.h"
 #include "core/settings.h"
 #include "utilities/filemanagerutils.h"
@@ -59,6 +60,7 @@
 #include "constants/collectionsettings.h"
 
 using std::make_unique;
+using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
 
 CollectionView::CollectionView(QWidget *parent)
@@ -360,8 +362,8 @@ void CollectionView::Delete() {
   }
   if (DeleteConfirmationDialog::warning(files) != QDialogButtonBox::Yes) return;
 
-  // We can cheat and always take the storage of the first directory, since they'll all be FilesystemMusicStorage in a collection and deleting doesn't check the actual directory.
-  SharedPtr<MusicStorage> storage = collection_model()->directory_model()->index(0, 0).data(MusicStorage::Role_Storage).value<SharedPtr<MusicStorage>>();
+  // Deleting only uses the paths of the files, not the collection directory, the storage of a collection directory can be gone when the dialog was answered, like when it was the only one and it was removed.
+  SharedPtr<MusicStorage> storage = make_shared<FilesystemMusicStorage>(backend_->source(), u"/"_s);
 
   DeleteFiles *delete_files = new DeleteFiles(task_manager_, storage, true);
   QObject::connect(delete_files, &DeleteFiles::Finished, this, &CollectionView::DeleteFilesFinished);
