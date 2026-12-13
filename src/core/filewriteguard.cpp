@@ -106,9 +106,13 @@ GFilePtr FollowPath(GFilePtr directory, const QByteArray &path, int &links) {
 
 }
 
-// GVFS mounts show a link as the file it points to, only GIO can tell that it's a link.
-// Returns an empty string if the link can't be resolved.
-QString ResolveLinkOnGVFS(const QString &filename) {
+#endif  // HAVE_GIO
+
+}  // namespace
+
+#ifdef HAVE_GIO
+
+QString FileWriteGuard::ResolveLinkWithGIO(const QString &filename) {
 
   const GFilePtr file(g_file_new_for_path(QFile::encodeName(filename).constData()));
   if (LinkTarget(&*file).isEmpty()) return filename;
@@ -129,8 +133,7 @@ QString ResolveLinkOnGVFS(const QString &filename) {
 
 #endif  // HAVE_GIO
 
-// Returns the file a link points to, or the filename if it's not a link.
-QString ResolveLink(const QString &filename) {
+QString FileWriteGuard::ResolveLink(const QString &filename) {
 
   // Empty when the file doesn't exist.
   const QString canonical_filename = QFileInfo(filename).canonicalFilePath();
@@ -138,15 +141,13 @@ QString ResolveLink(const QString &filename) {
 
 #ifdef HAVE_GIO
   if (Utilities::FilenameOnGVFS(resolved_filename)) {
-    return ResolveLinkOnGVFS(resolved_filename);
+    return ResolveLinkWithGIO(resolved_filename);
   }
 #endif
 
   return resolved_filename;
 
 }
-
-}  // namespace
 
 FileWriteGuard::FileWriteGuard(const QString &filename)
     : filename_(ResolveLink(filename)),

@@ -35,9 +35,8 @@ using namespace Qt::Literals::StringLiterals;
 
 // clazy:excludeall=non-pod-global-static
 
-namespace {
-
 // GVFS mounts are recognized by the path, so a directory named gvfs is used instead of a mount.
+// Declared at file scope so that the "friend class FileWriteGuardTest;" in FileWriteGuard resolves to this class.
 class FileWriteGuardTest : public ::testing::Test {
  protected:
   static void SetUpTestSuite() {
@@ -75,8 +74,17 @@ class FileWriteGuardTest : public ::testing::Test {
     ASSERT_TRUE(write_guard.Commit());
   }
 
+#ifdef HAVE_GIO
+  static QString ResolveLinkWithGIO(const QString &filename) { return FileWriteGuard::ResolveLinkWithGIO(filename); }
+
+  // The canonical path, since the temporary directory can be in a link, which GIO resolves too.
+  QString CanonicalFilePath(const QString &filename) const { return QFileInfo(temp_dir_.path()).canonicalFilePath() + u'/' + filename; }
+#endif
+
   QTemporaryDir temp_dir_;
 };
+
+namespace {
 
 TEST_F(FileWriteGuardTest, File) {
 
@@ -133,5 +141,64 @@ TEST_F(FileWriteGuardTest, MissingFileFails) {
   EXPECT_FALSE(write_guard.Init());
 
 }
+
+#ifdef HAVE_GIO
+
+// The links are resolved by GIO without Qt, which resolves the links when the file system shows them, which GVFS mounts don't.
+
+TEST_F(FileWriteGuardTest, GIOFileIsNotResolved) {
+
+  const QString filename = CanonicalFilePath(u"gvfs/share/song.flac"_s);
+  ASSERT_TRUE(WriteFile(filename, "old"));
+  EXPECT_EQ(filename, ResolveLinkWithGIO(filename));
+
+}
+
+TEST_F(FileWriteGuardTest, GIOLinks) {
+
+  QDir dir(QFileInfo(temp_dir_.path()).canonicalFilePath());
+  ASSERT_TRUE(dir.mkpath(u"real/sub"_s));
+  ASSERT_TRUE(WriteFile(dir.filePath(u"gvfs/share/files/1"_s), "old"));
+  ASSERT_TRUE(WriteFile(dir.filePath(u"real/target"_s), "old"));
+
+  ASSERT_TRUE(QFile::link(u"files/1"_s, dir.filePath(u"gvfs/share/relative.flac"_s)));
+  ASSERT_TRUE(QFile::link(dir.filePath(u"gvfs/share/files/1"_s), dir.filePath(u"gvfs/share/absolute.flac"_s)));
+  ASSERT_TRUE(QFile::link(u"chain2"_s, dir.filePath(u"gvfs/share/chain1.flac"_s)));
+  ASSERT_TRUE(QFile::link(u"relative.flac"_s, dir.filePath(u"gvfs/share/chain2"_s)));
+  // ".." in the target of a link is relative to the real directory, not the link to it.
+  ASSERT_TRUE(QFile::link(u"../../real/sub"_s, dir.filePath(u"gvfs/share/directory"_s)));
+  ASSERT_TRUE(QFile::link(u"../target"_s, dir.filePath(u"real/sub/up.flac"_s)));
+
+  const QString expected_filename = CanonicalFilePath(u"gvfs/share/files/1"_s);
+  EXPECT_EQ(expected_filename, ResolveLinkWithGIO(dir.filePath(u"gvfs/share/relative.flac"_s)));
+  EXPECT_EQ(expected_filename, ResolveLinkWithGIO(dir.filePath(u"gvfs/share/absolute.flac"_s)));
+  EXPECT_EQ(expected_filename, ResolveLinkWithGIO(dir.filePath(u"gvfs/share/chain1.flac"_s)));
+  EXPECT_EQ(CanonicalFilePath(u"real/target"_s), ResolveLinkWithGIO(dir.filePath(u"gvfs/share/directory/up.flac"_s)));
+
+}
+
+TEST_F(FileWriteGuardTest, GIOLinkLoopIsNotResolved) {
+
+  const QString link = CanonicalFilePath(u"gvfs/share/loop.flac"_s);
+  ASSERT_TRUE(QFile::link(u"loop.flac"_s, link));
+  EXPECT_EQ(QString(), ResolveLinkWithGIO(link));
+
+  // Saving fails, without replacing the link.
+  FileWriteGuard write_guard(link);
+  EXPECT_TRUE(write_guard.active());
+  EXPECT_FALSE(write_guard.Init());
+  EXPECT_TRUE(QFileInfo(link).isSymbolicLink());
+
+}
+
+TEST_F(FileWriteGuardTest, GIOBrokenLinkIsResolvedToMissingFile) {
+
+  const QString link = CanonicalFilePath(u"gvfs/share/broken.flac"_s);
+  ASSERT_TRUE(QFile::link(u"files/missing.flac"_s, link));
+  EXPECT_EQ(CanonicalFilePath(u"gvfs/share/files/missing.flac"_s), ResolveLinkWithGIO(link));
+
+}
+
+#endif  // HAVE_GIO
 
 }  // namespace
