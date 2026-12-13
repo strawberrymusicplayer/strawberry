@@ -272,7 +272,8 @@ class CollectionWatcher : public QObject {
 
   void PerformEBUR128Analysis(Song &song) const;
 
-  quint64 FilesCountForPath(ScanTransaction &t, const QString &path);
+  quint64 FilesCountForPath(ScanTransaction &t, const QString &path, const qint64 subdir_mtime = 0);
+  bool IsDirectoryUnchanged(ScanTransaction &t, const QString &path, const qint64 subdir_mtime, const qint64 path_mtime);
   quint64 FilesCountForSubdirs(ScanTransaction &t, const CollectionSubdirectoryList &subdirs, QMap<QString, quint64> &subdir_files_count);
 
   QString FindCueFilename(const QString &filename);

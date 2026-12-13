@@ -681,20 +681,7 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
     }
   }
 
-  bool songs_missing_fingerprint = false;
-  bool songs_missing_loudness_characteristics = false;
-#ifdef HAVE_SONGTRACKING
-  if (song_tracking_) {
-    songs_missing_fingerprint = t.HasSongsWithMissingFingerprint(path);
-  }
-#endif
-#ifdef HAVE_EBUR128
-  if (song_ebur128_loudness_analysis_) {
-    songs_missing_loudness_characteristics = t.HasSongsWithMissingLoudnessCharacteristics(path);
-  }
-#endif
-
-  if (!t.ignores_mtime() && !force_noincremental && t.is_incremental() && path_mtime != 0 && subdir.mtime == path_mtime && !songs_missing_fingerprint && !songs_missing_loudness_characteristics) {
+  if (!force_noincremental && IsDirectoryUnchanged(t, path, subdir.mtime, path_mtime)) {
     // The directory hasn't changed since last time
     t.AddToProgress(files_count);
     return;
@@ -2250,7 +2237,22 @@ void CollectionWatcher::PerformScan(const bool incremental, const bool ignore_mt
 
 }
 
-quint64 CollectionWatcher::FilesCountForPath(ScanTransaction &t, const QString &path) {
+bool CollectionWatcher::IsDirectoryUnchanged(ScanTransaction &t, const QString &path, const qint64 subdir_mtime, const qint64 path_mtime) {
+
+  if (t.ignores_mtime() || !t.is_incremental() || path_mtime == 0 || subdir_mtime != path_mtime) return false;
+
+#ifdef HAVE_SONGTRACKING
+  if (song_tracking_ && t.HasSongsWithMissingFingerprint(path)) return false;
+#endif
+#ifdef HAVE_EBUR128
+  if (song_ebur128_loudness_analysis_ && t.HasSongsWithMissingLoudnessCharacteristics(path)) return false;
+#endif
+
+  return true;
+
+}
+
+quint64 CollectionWatcher::FilesCountForPath(ScanTransaction &t, const QString &path, const qint64 subdir_mtime) {
 
   const QString root_path = watched_dirs_.value(t.dir_id()).path;
   if (path != root_path && IsInsideLinkToParentDirectory(root_path, path)) {
@@ -2277,14 +2279,20 @@ quint64 CollectionWatcher::FilesCountForPath(ScanTransaction &t, const QString &
     }
   }
 
+  // The incremental scan only adds this to the progress for an unchanged directory, listing it would take long for large collections, especially on network filesystems.
+  if (subdir_mtime != 0 && path_info.exists() && path_info.lastModified().isValid() && IsDirectoryUnchanged(t, path, subdir_mtime, path_info.lastModified().toSecsSinceEpoch())) {
+    return 1;
+  }
+
   quint64 i = 0;
   QDirIterator it(path, QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot);
   while (it.hasNext()) {
 
     if (stop_or_abort_requested()) break;
 
-    const QString child_filepath = it.next();
-    const QFileInfo child_fileinfo(child_filepath);
+    // The file info from the directory listing knows whether the entry is a directory, without reading the file information of each file again.
+    const QFileInfo child_fileinfo = it.nextFileInfo();
+    const QString child_filepath = child_fileinfo.filePath();
 
     if (child_fileinfo.isDir()) {
       if (child_fileinfo.isSymLink()) {
@@ -2327,7 +2335,7 @@ quint64 CollectionWatcher::FilesCountForSubdirs(ScanTransaction &t, const Collec
   quint64 i = 0;
   for (const CollectionSubdirectory &subdir : subdirs) {
     if (stop_or_abort_requested()) break;
-    const quint64 files_count = FilesCountForPath(t, subdir.path);
+    const quint64 files_count = FilesCountForPath(t, subdir.path, subdir.mtime);
     subdir_files_count[subdir.path] = files_count;
     i += files_count;
   }

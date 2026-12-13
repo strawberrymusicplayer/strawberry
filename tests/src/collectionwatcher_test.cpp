@@ -2065,6 +2065,58 @@ TEST_F(CollectionWatcherTest, DirectoryInReplacedDirectoryIsWatched) {
 
 }
 
+// Regression test: the incremental scan listed every file of the collection to count the files for the progress, also in the directories which it doesn't scan again since they're unchanged.
+TEST_F(CollectionWatcherTest, IncrementalScanCountsUnchangedDirectoriesAsOne) {
+
+  // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  QDir root(temp_dir.path());
+  const QStringList albums = QStringList() << u"Album 1"_s << u"Album 2"_s << u"Album 3"_s;
+  for (const QString &album : albums) {
+    ASSERT_TRUE(root.mkpath(u"Collection/"_s + album));
+    for (int i = 1; i <= 3; ++i) {
+      ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, temp_dir.filePath(u"Collection/%1/%2.mp3"_s.arg(album).arg(i))));
+    }
+  }
+  const QString collection_path = temp_dir.filePath(u"Collection"_s);
+  backend_->AddDirectory(collection_path);
+
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+  QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsMTimeUpdated, &*backend_, &CollectionBackend::UpdateMTimesOnly);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  CollectionDirectory dir;
+  dir.id = 1;
+  dir.path = collection_path;
+  watcher.AddDirectory(dir, CollectionSubdirectoryList());
+  ASSERT_EQ(9, backend_->GetAllSongs().count());
+
+  // A file is added to one album, its directory is changed since the last scan, the modification time is only known in seconds, so it's set to an earlier time.
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, temp_dir.filePath(u"Collection/Album 2/4.mp3"_s)));
+  CollectionSubdirectoryList subdirs = backend_->SubdirsInDirectory(dir.id);
+  ASSERT_EQ(4, subdirs.count());
+  for (CollectionSubdirectory &subdir : subdirs) {
+    if (subdir.path == temp_dir.filePath(u"Collection/Album 2"_s)) subdir.mtime -= 10;
+  }
+
+  quint64 progress_max = 0;
+  QObject::connect(&*task_manager_, &TaskManager::TasksChanged, &watcher, [this, &progress_max]() {
+    for (const TaskManager::Task &task : task_manager_->GetTasks()) {
+      progress_max = std::max(progress_max, task.progress_max);
+    }
+  });
+  CollectionWatcher incremental_watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+  QObject::connect(&incremental_watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+  QObject::connect(&incremental_watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  incremental_watcher.AddDirectory(dir, subdirs);
+
+  // The collection directory and the two unchanged albums are one each, the changed album has four files.
+  EXPECT_EQ(7, progress_max);
+  EXPECT_EQ(10, backend_->GetAllSongs().count());
+
+}
+
 // Regression test: all the watches in a changed directory were renewed, which removes and adds them again on Windows, also for the directories which were not replaced.
 TEST_F(CollectionWatcherTest, OnlyReplacedDirectoriesAreRenewed) {
 
