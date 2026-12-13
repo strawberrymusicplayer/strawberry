@@ -277,7 +277,26 @@ void WinSystemMediaTransportControls::AlbumCoverLoaded(const Song &song, const A
 
 }
 
+void WinSystemMediaTransportControls::Seeked(const qint64 microseconds) {
+
+  // The engine can still report the position before the seek, so the position of the seek is used, also by starting the timer again.
+  SetTimelinePosition(microseconds * 1000);
+
+  if (timeline_timer_->isActive()) {
+    timeline_timer_->start();
+  }
+
+}
+
 void WinSystemMediaTransportControls::UpdateTimeline() {
+
+  if (!smtc2_) return;
+
+  SetTimelinePosition(player_->engine()->position_nanosec());
+
+}
+
+void WinSystemMediaTransportControls::SetTimelinePosition(const qint64 position_nanosec) {
 
   if (!smtc2_) return;
 
@@ -299,11 +318,10 @@ void WinSystemMediaTransportControls::UpdateTimeline() {
   }
   insp->Release();
 
-  const qint64 pos_ns = player_->engine()->position_nanosec();
   const qint64 dur_ns = current_duration_nanosec_ > 0 ? current_duration_nanosec_ : player_->engine()->length_nanosec();
 
   ABI::Windows::Foundation::TimeSpan zero_ts = {};
-  ABI::Windows::Foundation::TimeSpan pos_ts = { pos_ns / 100 };
+  ABI::Windows::Foundation::TimeSpan pos_ts = { position_nanosec / 100 };
   ABI::Windows::Foundation::TimeSpan dur_ts = { dur_ns / 100 };
 
   props->put_StartTime(zero_ts);

@@ -737,6 +737,7 @@ MainWindow::MainWindow(Application *app,
     QObject::connect(&*app_->player()->engine(), &EngineBase::StateChanged, smtc_, &WinSystemMediaTransportControls::EngineStateChanged);
     QObject::connect(&*app_->playlist_manager(), &PlaylistManager::CurrentSongChanged, smtc_, &WinSystemMediaTransportControls::CurrentSongChanged);
     QObject::connect(&*app_->current_albumcover_loader(), &CurrentAlbumCoverLoader::AlbumCoverLoaded, smtc_, &WinSystemMediaTransportControls::AlbumCoverLoaded);
+    QObject::connect(&*app_->player(), &Player::Seeked, smtc_, &WinSystemMediaTransportControls::Seeked);
   }
 #endif
 

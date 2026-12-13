@@ -54,6 +54,7 @@ class WinSystemMediaTransportControls : public QObject {
   void EngineStateChanged(EngineBase::State state);
   void CurrentSongChanged(const Song &song);
   void AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResult &result);
+  void Seeked(const qint64 microseconds);
 
  private Q_SLOTS:
   void HandleButtonPressed(const int button);
@@ -62,6 +63,7 @@ class WinSystemMediaTransportControls : public QObject {
   void UpdatePlaybackStatus(EngineBase::State state);
   void UpdateMetadata(const Song &song);
   void UpdateTimeline();
+  void SetTimelinePosition(const qint64 position_nanosec);
   void SetThumbnail(const QImage &image);
   void SetThumbnailFromStream(const quint64 thumbnail_id, void *stream);
   void ClearThumbnail();
