@@ -324,6 +324,35 @@ TEST_F(CollectionModelTest, NumericHeaders) {
 
 }
 
+// Regression test: unknown years, sample rates, bit depths and bitrates are -1, their dividers showed "-001", "-1" or "0" instead of "Unknown".
+TEST_F(CollectionModelTest, UnknownNumberHeaders) {
+
+  // The songs are loaded again in another thread when the grouping is changed.
+  UseDatabaseFile();
+
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_year(-1);
+  song.set_originalyear(-1);
+  song.set_samplerate(-1);
+  song.set_bitdepth(-1);
+  song.set_bitrate(-1);
+  AddSong(song);
+
+  const QList<CollectionModel::GroupBy> group_bys = QList<CollectionModel::GroupBy>() << CollectionModel::GroupBy::YearAlbum << CollectionModel::GroupBy::OriginalYearAlbum << CollectionModel::GroupBy::Year << CollectionModel::GroupBy::Samplerate << CollectionModel::GroupBy::Bitdepth << CollectionModel::GroupBy::Bitrate;
+  for (const CollectionModel::GroupBy group_by : group_bys) {
+    QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+    model_->SetGroupBy(CollectionModel::Grouping(group_by));
+    ASSERT_TRUE(WaitForResets(&spy_reset, 1));
+    Drain();
+    ASSERT_EQ(2, collection_filter_->rowCount(QModelIndex())) << static_cast<int>(group_by);
+    const QModelIndex divider_index = collection_filter_->index(0, 0, QModelIndex());
+    ASSERT_TRUE(divider_index.data(CollectionModel::Role_IsDivider).toBool()) << static_cast<int>(group_by);
+    EXPECT_EQ(u"Unknown"_s, divider_index.data().toString()) << static_cast<int>(group_by) << ": " << divider_index.data().toString().toStdString();
+  }
+
+}
+
 TEST_F(CollectionModelTest, MixedCaseHeaders) {
 
   AddSong(u"Title"_s, u"Artist"_s, u"Album"_s, 123);

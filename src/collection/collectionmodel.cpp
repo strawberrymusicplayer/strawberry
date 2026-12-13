@@ -1607,18 +1607,19 @@ QString CollectionModel::DividerKey(const GroupBy group_by, const Song &song, co
     case GroupBy::Year:
     case GroupBy::OriginalYear:
       return SortTextForNumber(sort_text.toInt() / 10 * 10);
+    // Unknown values are -1, they're under the divider for unknown values, like in the container keys.
     case GroupBy::YearAlbum:
     case GroupBy::YearAlbumDisc:
-      return SortTextForNumber(song.year());
+      return SortTextForNumber(std::max(0, song.year()));
     case GroupBy::OriginalYearAlbum:
     case GroupBy::OriginalYearAlbumDisc:
-      return SortTextForNumber(song.effective_originalyear());
+      return SortTextForNumber(std::max(0, song.effective_originalyear()));
     case GroupBy::Samplerate:
-      return SortTextForNumber(song.samplerate());
+      return SortTextForNumber(std::max(0, song.samplerate()));
     case GroupBy::Bitdepth:
-      return SortTextForNumber(song.bitdepth());
+      return SortTextForNumber(std::max(0, song.bitdepth()));
     case GroupBy::Bitrate:
-      return SortTextForBitrate(song.bitrate());
+      return SortTextForBitrate(std::max(0, song.bitrate()));
     case GroupBy::None:
     case GroupBy::GroupByCount:
       return QString();
@@ -1664,7 +1665,8 @@ QString CollectionModel::DividerDisplayText(const GroupBy group_by, const QStrin
     case GroupBy::Samplerate:
     case GroupBy::Bitdepth:
     case GroupBy::Bitrate:
-      if (key == "000"_L1) return tr("Unknown");
+      // The keys of these don't have the same width.
+      if (key.toInt() == 0) return tr("Unknown");
       return QString::number(key.toInt());  // To remove leading 0s
 
     case GroupBy::None:
