@@ -148,6 +148,13 @@ class Player : public PlayerInterface {
 
   void UnPause();
 
+  // Returns the state of the current track, also while its URL is loading, when the engine still has the state of the previous track.
+  EngineBase::State PlaybackState() const;
+
+  // Pauses or continues while the URL of the current track is loading, so the track starts paused or playing when it's loaded.
+  void PauseLoadingTrack();
+  void UnPauseLoadingTrack();
+
   void SetMuted(const bool mute);
 
  private:
