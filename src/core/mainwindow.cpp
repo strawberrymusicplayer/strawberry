@@ -1480,6 +1480,11 @@ void MainWindow::DoExit() {
   if (exit_started_) return;
   exit_started_ = true;
 
+  // The cover manager asks before it's closed while fetching covers, it's too late to cancel when the windows are closed after the shutdown.
+  if (cover_manager_) {
+    cover_manager_->Exit();
+  }
+
   QObject::connect(app_, &Application::ExitFinished, this, &MainWindow::ExitFinished);
   app_->Exit();
 
@@ -1506,7 +1511,10 @@ void MainWindow::ExitFinished() {
   // Quit the event loop directly instead, like Qt's application delegate does when the termination is accepted, so the application exits through main().
   QCoreApplication::exit();
 #else
-  QCoreApplication::quit();
+  // QCoreApplication::quit() doesn't quit when a window refuses to close, like a message box without a cancel button, then the application would keep running without the database.
+  // The windows are closed first, since some save their settings when they are closed, then the event loop is always quit.
+  QApplication::closeAllWindows();
+  QCoreApplication::exit();
 #endif
 
 }

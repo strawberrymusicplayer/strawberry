@@ -49,6 +49,9 @@
 #include <QTest>
 #include <QTemporaryDir>
 #include <QDialogButtonBox>
+#include <QMessageBox>
+#include <QTimer>
+#include <QApplication>
 
 #include "test_utils.h"
 
@@ -129,6 +132,7 @@ class AlbumCoverManagerTest : public ::testing::Test {
 
   void ClickAbort() { cover_manager_->abort_progress_->click(); }
 
+  qsizetype FetchingCovers() const { return cover_manager_->cover_fetching_tasks_.count(); }
   void FetchAlbumCovers() { cover_manager_->FetchAlbumCovers(); }
   void FetchSingleCover() { cover_manager_->FetchSingleCover(); }
   // Finishes fetching one of the covers without finding a cover.
@@ -325,6 +329,45 @@ TEST_F(AlbumCoverManagerTest, FetchingAfterAbortCountsOnlyNewCovers) {
   FetchSingleCover();
   EXPECT_EQ(1, ProgressMaximum());
   EXPECT_TRUE(StatusText().contains(u"out of 1"_s)) << StatusText().toStdString();
+
+}
+
+// Regression test: closing the window while fetching covers asks first, also when the application was exiting, and the windows are closed when the shutdown has finished, so when it was canceled, the application kept running without the database.
+TEST_F(AlbumCoverManagerTest, ExitWhileFetchingClosesWithoutAsking) {
+
+  // Answers with "Don't stop!".
+  int asked = 0;
+  QTimer answer_timer;
+  QObject::connect(&answer_timer, &QTimer::timeout, &answer_timer, [&asked]() {
+    QMessageBox *message_box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    if (!message_box) return;
+    ++asked;
+    message_box->done(QMessageBox::AcceptRole);
+  });
+  answer_timer.start(10);
+
+  // The first artist is selected when the window gets the focus, which loads the albums again, so the albums are added after that.
+  cover_manager_->show();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&*cover_manager_));
+  QCoreApplication::processEvents();
+
+  SetAlbum(AddAlbum(), u"Album 1"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/music/album1/song.flac"_s));
+  SetAlbum(AddAlbum(), u"Album 2"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/music/album2/song.flac"_s));
+  FetchAlbumCovers();
+  ASSERT_EQ(2, FetchingCovers());
+
+  // The window is not closed when the user wants to continue fetching the covers.
+  EXPECT_FALSE(cover_manager_->close());
+  EXPECT_EQ(1, asked);
+  EXPECT_TRUE(cover_manager_->isVisible());
+
+  // There are no cover providers, so fetching the covers finished while the question was shown.
+  FetchAlbumCovers();
+  ASSERT_EQ(2, FetchingCovers());
+  cover_manager_->Exit();
+  EXPECT_EQ(1, asked);
+  EXPECT_FALSE(cover_manager_->isVisible());
+  EXPECT_EQ(0, FetchingCovers());
 
 }
 

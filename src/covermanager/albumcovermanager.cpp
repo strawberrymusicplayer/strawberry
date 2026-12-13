@@ -142,6 +142,7 @@ AlbumCoverManager::AlbumCoverManager(const SharedPtr<NetworkAccessManager> netwo
       progress_bar_(new QProgressBar(this)),
       abort_progress_(new QPushButton(this)),
       jobs_(0),
+      exiting_(false),
       next_cover_save_id_(0),
       all_artists_(nullptr) {
 
@@ -283,7 +284,7 @@ void AlbumCoverManager::showEvent(QShowEvent *e) {
 
 void AlbumCoverManager::closeEvent(QCloseEvent *e) {
 
-  if (!cover_fetching_tasks_.isEmpty()) {
+  if (!exiting_ && !cover_fetching_tasks_.isEmpty()) {
     ScopedPtr<QMessageBox> message_box(new QMessageBox(QMessageBox::Question, tr("Really cancel?"), tr("Closing this window will stop searching for album covers."), QMessageBox::Abort, this));
     message_box->addButton(tr("Don't stop!"), QMessageBox::AcceptRole);
 
@@ -302,6 +303,16 @@ void AlbumCoverManager::closeEvent(QCloseEvent *e) {
   ui_->albums->clear();
 
   QMainWindow::closeEvent(e);
+
+}
+
+void AlbumCoverManager::Exit() {
+
+  exiting_ = true;
+  AbortRequests();
+  if (isVisible()) {
+    close();
+  }
 
 }
 
