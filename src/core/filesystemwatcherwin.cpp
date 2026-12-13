@@ -35,6 +35,7 @@
 #include <QFileInfo>
 
 #include "includes/shared_ptr.h"
+#include "utilities/fileutils.h"
 #include "logging.h"
 #include "filesystemwatcherwin.h"
 #include "filesystemwatcherwinthread.h"
@@ -73,9 +74,15 @@ QString VolumeName(const QString &native_path) {
     return QString();
   }
 
+  // The mount point has the long path prefix of the path, which isn't needed for a drive letter or a directory on it.
+  QString mount_point_path = QString::fromWCharArray(mount_point.data());
+  if (mount_point_path.startsWith("\\\\?\\"_L1) && mount_point_path.size() > 5 && mount_point_path.at(5) == u':') {
+    mount_point_path.remove(0, 4);
+  }
+
   // The documented size of the longest volume name.
   wchar_t volume_name[50] {};
-  if (!GetVolumeNameForVolumeMountPointW(mount_point.data(), volume_name, static_cast<DWORD>(std::size(volume_name)))) {
+  if (!GetVolumeNameForVolumeMountPointW(reinterpret_cast<const wchar_t*>(mount_point_path.utf16()), volume_name, static_cast<DWORD>(std::size(volume_name)))) {
     return QString();
   }
 
@@ -287,7 +294,8 @@ void FileSystemWatcherWin::AddPaths(const QStringList &paths) {
       }
     }
 
-    QString native_path = QDir::toNativeSeparators(path);
+    // With the long path prefix, otherwise a directory with a path longer than MAX_PATH could not be watched.
+    QString native_path = Utilities::LongNativePath(path);
     if (!native_path.endsWith('\\'_L1)) {
       native_path.append('\\'_L1);
     }
