@@ -131,6 +131,38 @@ TEST_F(CollectionBackendTest, RemoveDirectory) {
 
 }
 
+// Regression test: a directory removed twice, like when the settings were saved again before it was known that it was removed, also removed the directory added since then, which got its ID.
+TEST_F(CollectionBackendTest, DirectoryRemovedTwiceDoesNotRemoveDirectoryWithItsID) {
+
+  backend_->AddDirectory(u"/music/removed"_s);
+  const CollectionDirectoryList removed_dirs = backend_->GetAllDirectories();
+  ASSERT_EQ(1, removed_dirs.count());
+  const CollectionDirectory removed_dir = removed_dirs.constFirst();
+  backend_->RemoveDirectory(removed_dir);
+
+  backend_->AddDirectory(u"/music/added"_s);
+  const CollectionDirectoryList added_dirs = backend_->GetAllDirectories();
+  ASSERT_EQ(1, added_dirs.count());
+  const CollectionDirectory added_dir = added_dirs.constFirst();
+  ASSERT_EQ(removed_dir.id, added_dir.id);
+  Song song = MakeDummySong(added_dir.id);
+  song.set_url(QUrl::fromLocalFile(u"/music/added/song.flac"_s));
+  backend_->AddOrUpdateSongs(SongList() << song);
+  backend_->AddOrUpdateSubdirs(CollectionSubdirectoryList() << Subdir(added_dir.id, u"/music/added/album"_s));
+  ASSERT_EQ(1, backend_->GetAllSongs().count());
+
+  QSignalSpy spy(&*backend_, &CollectionBackend::DirectoryDeleted);
+  backend_->RemoveDirectory(removed_dir);
+
+  EXPECT_EQ(0, spy.count());
+  const CollectionDirectoryList dirs = backend_->GetAllDirectories();
+  ASSERT_EQ(1, dirs.count());
+  EXPECT_EQ(u"/music/added"_s, dirs.constFirst().path);
+  EXPECT_EQ(1, backend_->GetAllSongs().count());
+  EXPECT_EQ(1, backend_->SubdirsInDirectory(added_dir.id).count());
+
+}
+
 // Regression test: a scan finishing after the directory was removed added its subdirectories again, for a directory which doesn't exist.
 TEST_F(CollectionBackendTest, SubdirsForRemovedDirectoryAreNotAdded) {
 

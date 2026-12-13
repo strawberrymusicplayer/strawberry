@@ -463,11 +463,27 @@ void CollectionBackend::RemoveDirectoryAsync(const CollectionDirectory &dir) {
 
 void CollectionBackend::RemoveDirectory(const CollectionDirectory &dir) {
 
-  // Remove songs first
-  DeleteSongs(FindSongsInDirectory(dir.id));
-
   QMutexLocker l(db_->Mutex());
   QSqlDatabase db(db_->Connect());
+
+  // The directory can be removed again before it's known that it was removed, like when the settings are saved twice, and another directory added since then can have its ID, so it's only removed when it still has the path.
+  {
+    SqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT ROWID FROM %1 WHERE ROWID = :id AND path = :path").arg(dirs_table_));
+    q.BindValue(u":id"_s, dir.id);
+    q.BindValue(u":path"_s, dir.path);
+    if (!q.Exec()) {
+      db_->ReportErrors(q);
+      return;
+    }
+    if (!q.next()) {
+      qLog(Debug) << "Collection directory" << dir.path << "with ID" << dir.id << "was already removed";
+      return;
+    }
+  }
+
+  // Remove songs first
+  DeleteSongs(FindSongsInDirectory(dir.id));
 
   ScopedTransaction transaction(&db);
 
