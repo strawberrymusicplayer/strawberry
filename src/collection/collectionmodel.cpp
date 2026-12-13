@@ -749,7 +749,7 @@ void CollectionModel::UpdateSongsInternal(const SongList &songs) {
       continue;
     }
     CollectionItem *item = song_nodes_.value(new_song.id());
-    const Song &old_song = item->metadata;
+    const Song old_song = item->metadata;
     const bool song_title_data_changed = IsSongTitleDataChanged(old_song, new_song);
     // A file with an embedded cover which was changed can have another embedded cover, like when it was replaced with a tag editor.
     const bool art_changed = !old_song.IsArtEqual(new_song) || (new_song.art_embedded() && old_song.mtime() != new_song.mtime());
@@ -759,7 +759,7 @@ void CollectionModel::UpdateSongsInternal(const SongList &songs) {
     // The filter string can search other fields, like the play count or the genre, then the filter decides again if the song is shown when it's informed of the change.
     const bool filter_string_result_changed = filter_->FilterStringAccepts(old_song) != filter_->FilterStringAccepts(new_song);
     SetSongItemData(item, new_song);
-    UpdateContainerSortTexts(item, changed_containers, previous_divider_keys);
+    UpdateContainerSortTexts(item, old_song, changed_containers, previous_divider_keys);
     if (art_changed) {
       AddAlbumParents(item, album_parents);
     }
@@ -787,14 +787,16 @@ void CollectionModel::UpdateSongsInternal(const SongList &songs) {
 
 }
 
-void CollectionModel::UpdateContainerSortTexts(const CollectionItem *item, QList<CollectionItem*> &changed_containers, QSet<QString> &previous_divider_keys) {
+void CollectionModel::UpdateContainerSortTexts(const CollectionItem *item, const Song &old_song, QList<CollectionItem*> &changed_containers, QSet<QString> &previous_divider_keys) {
 
   // The sort text and the divider of a container are from its songs, they can change while its key stays the same, like when the sort tags are changed.
+  // Only when the sort text of the song changed, the songs of a container can have different sort texts, like when only some songs have a sort tag, then the container would be moved each time one of them is changed, like when it's played.
   const Song &song = item->metadata;
   for (CollectionItem *container = item->parent; container != root_; container = container->parent) {
     if (IsCompilationArtistNode(container)) continue;
     const GroupBy group_by = options_active_.group_by[container->container_level];
     QString sort_text = SortText(group_by, song, options_active_.sort_skip_articles_for_artists, options_active_.sort_skip_articles_for_albums, options_active_.use_sort_tags);
+    if (sort_text == SortText(group_by, old_song, options_active_.sort_skip_articles_for_artists, options_active_.sort_skip_articles_for_albums, options_active_.use_sort_tags)) continue;
     QString divider_key;
     if (options_active_.show_dividers && container->container_level == 0) {
       divider_key = DividerKey(group_by, song, sort_text);

@@ -423,6 +423,43 @@ TEST_F(CollectionModelTest, ContainerIsSortedAgainWhenSortTagChanges) {
 
 }
 
+// Regression test: the sort text of a container was set from each changed song, so a container whose songs have different sort texts, like when only some have a sort tag, was moved each time one of them was played.
+TEST_F(CollectionModelTest, ContainerIsNotMovedWhenSongWithOtherSortTextIsPlayed) {
+
+  Song tagged_song;
+  tagged_song.Init(u"Title"_s, u"Frank Zappa"_s, u"Hot Rats"_s, 123);
+  tagged_song.set_albumartist(u"Frank Zappa"_s);
+  tagged_song.set_albumartistsort(u"Zappa, Frank"_s);
+  AddSong(tagged_song);
+  Song untagged_song;
+  untagged_song.Init(u"Title"_s, u"Frank Zappa"_s, u"Apostrophe"_s, 123);
+  untagged_song.set_albumartist(u"Frank Zappa"_s);
+  AddSong(untagged_song);
+
+  const auto top_level_texts = [this]() {
+    QStringList texts;
+    for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+      texts << collection_filter_->index(row, 0, QModelIndex()).data().toString();
+    }
+    return texts;
+  };
+  const QStringList texts = top_level_texts();
+  ASSERT_EQ(2, texts.count());
+
+  // Both songs are played, the statistics are changed one by one.
+  for (int i = 0; i < 2; ++i) {
+    const QList<CollectionItem*> song_nodes = model_->song_nodes();
+    for (const CollectionItem *node : song_nodes) {
+      Song played_song = node->metadata;
+      played_song.set_playcount(played_song.playcount() + 1);
+      model_->AddReAddOrUpdate(SongList() << played_song);
+      Drain();
+      EXPECT_EQ(texts, top_level_texts()) << played_song.album().toStdString();
+    }
+  }
+
+}
+
 // Regression test: the keys of the levels of a container were joined with a dash, so artist "A-B" with album "C" and artist "A" with album "B-C" were in the same album container, and so were the albums of an artist called "Various artists" and the compilations.
 TEST_F(CollectionModelTest, ContainersWithDashesInNamesAreSeparate) {
 
