@@ -1920,6 +1920,9 @@ bool CollectionWatcher::TakeWatchedPath(const CollectionDirectory &dir, const QS
 
 void CollectionWatcher::RemoveDirectory(const CollectionDirectory &dir) {
 
+  // Stopping a scan stops the scan which was running, it's still requested after the scan, so the links to the removed directory would not be found.
+  CancelStop();
+
   rescan_queue_.remove(dir.id);
   watched_dirs_.remove(dir.id);
   collection_directory_paths_read_ = false;
