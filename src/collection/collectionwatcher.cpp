@@ -445,10 +445,8 @@ void CollectionWatcher::ScanTransaction::CommitNewOrUpdatedSongs() {
     readded_songs.clear();
   }
 
-  for (const CollectionSubdirectory &subdir : std::as_const(deleted_subdirs)) {
-    if (watcher_->watched_dirs_.contains(dir_id_)) {
-      watcher_->RemoveWatch(watcher_->watched_dirs_[dir_id_], subdir);
-    }
+  if (!deleted_subdirs.isEmpty() && watcher_->watched_dirs_.contains(dir_id_)) {
+    watcher_->RemoveWatches(watcher_->watched_dirs_[dir_id_], deleted_subdirs);
   }
   deleted_subdirs.clear();
 
@@ -1813,27 +1811,32 @@ void CollectionWatcher::AddWatch(const CollectionDirectory &dir, const QString &
 
 }
 
-void CollectionWatcher::RemoveWatch(const CollectionDirectory &dir, const CollectionSubdirectory &subdir) {
+void CollectionWatcher::RemoveWatches(const CollectionDirectory &dir, const CollectionSubdirectoryList &subdirs) {
 
-  const QStringList subdir_paths = subdir_mapping_.keys(dir);
-  for (const QString &subdir_path : subdir_paths) {
-    if (subdir_path != subdir.path) continue;
-    RemoveWatchedPath(dir, subdir_path);
-    subdir_mapping_.remove(subdir_path);
-    break;
+  // The watches are removed together, removing them one by one restarts the event stream of the file system watcher of Qt on macOS for each of them.
+  QStringList paths;
+  for (const CollectionSubdirectory &subdir : subdirs) {
+    const QHash<QString, CollectionDirectory>::iterator it = subdir_mapping_.find(subdir.path);
+    if (it == subdir_mapping_.end() || !(it.value() == dir)) continue;
+    if (TakeWatchedPath(dir, subdir.path)) {
+      paths << subdir.path;
+    }
+    subdir_mapping_.erase(it);
+  }
+
+  if (!paths.isEmpty()) {
+    fs_watcher_->RemovePaths(paths);
   }
 
 }
 
-void CollectionWatcher::RemoveWatchedPath(const CollectionDirectory &dir, const QString &path) {
+bool CollectionWatcher::TakeWatchedPath(const CollectionDirectory &dir, const QString &path) {
 
   // Only the paths which were added are removed, the file system watcher of Qt on macOS resolves the links of a path when removing it, so removing a directory in a link to a directory above it, which was not added, removed the watch of the directory it is.
-  if (!watched_paths_.remove(path)) return;
+  if (!watched_paths_.remove(path)) return false;
 
   // A watched directory which was replaced by a link to a directory above it is not removed either, for the same reason, its watch was for the directory which doesn't exist anymore.
-  if (QFile::exists(path) && IsInsideLinkToParentDirectory(dir.path, path)) return;
-
-  fs_watcher_->RemovePath(path);
+  return !QFile::exists(path) || !IsInsideLinkToParentDirectory(dir.path, path);
 
 }
 
@@ -1844,9 +1847,15 @@ void CollectionWatcher::RemoveDirectory(const CollectionDirectory &dir) {
 
   // Stop watching the directory's subdirectories
   const QStringList subdir_paths = subdir_mapping_.keys(dir);
+  QStringList watched_paths;
   for (const QString &subdir_path : subdir_paths) {
-    RemoveWatchedPath(dir, subdir_path);
+    if (TakeWatchedPath(dir, subdir_path)) {
+      watched_paths << subdir_path;
+    }
     subdir_mapping_.remove(subdir_path);
+  }
+  if (!watched_paths.isEmpty()) {
+    fs_watcher_->RemovePaths(watched_paths);
   }
 
 }

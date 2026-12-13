@@ -81,6 +81,7 @@ class CollectionWatcherTestAccess {
     return previous_fs_watcher;
   }
   static void RestoreWatches(CollectionWatcher &watcher, const QStringList &changed_paths) { watcher.RestoreWatches(changed_paths); }
+  static void FullScan(CollectionWatcher &watcher) { watcher.FullScanNow(); }
 };
 
 namespace {
@@ -89,15 +90,22 @@ namespace {
 class RecordingFileSystemWatcher : public FileSystemWatcherInterface {
  public:
   void AddPaths(const QStringList &paths) override { added_paths << paths; }
-  void RemovePaths(const QStringList &paths) override { removed_paths << paths; }
+  void RemovePaths(const QStringList &paths) override {
+    removed_paths << paths;
+    ++remove_calls;
+  }
   void AddPath(const QString &path) override { added_paths << path; }
-  void RemovePath(const QString &path) override { removed_paths << path; }
+  void RemovePath(const QString &path) override {
+    removed_paths << path;
+    ++remove_calls;
+  }
   void Clear() override {}
   void RenewPaths(const QStringList &paths) override { renewed_paths << paths; }
 
   QStringList added_paths;
   QStringList removed_paths;
   QStringList renewed_paths;
+  int remove_calls = 0;
 };
 
 // Sets a collection setting, and removes it again when it goes out of scope, also when a test returns early because an assertion failed, the settings are shared by all the tests.
@@ -2062,6 +2070,54 @@ TEST_F(CollectionWatcherTest, DirectoryInReplacedDirectoryIsWatched) {
   const SongList songs = spy_new_or_updated.at(0).at(0).value<SongList>();
   ASSERT_EQ(1, songs.count());
   EXPECT_EQ(temp_dir.filePath(u"Collection/Album/CD1/02.mp3"_s), songs.at(0).url().toLocalFile());
+
+}
+
+// Regression test: the watches of the removed directories were removed one by one, which restarts the event stream of the file system watcher of Qt on macOS for each of them, and each removal went through all the watched directories.
+TEST_F(CollectionWatcherTest, WatchesOfRemovedDirectoriesAreRemovedTogether) {
+
+  // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  QDir root(temp_dir.path());
+  QStringList album_paths;
+  for (int i = 1; i <= 5; ++i) {
+    ASSERT_TRUE(root.mkpath(u"Collection/Album %1"_s.arg(i)));
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, temp_dir.filePath(u"Collection/Album %1/01.mp3"_s.arg(i))));
+    album_paths << temp_dir.filePath(u"Collection/Album %1"_s.arg(i));
+  }
+  const QString collection_path = temp_dir.filePath(u"Collection"_s);
+  backend_->AddDirectory(collection_path);
+
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+  QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDeleted, &*backend_, &CollectionBackend::DeleteSubdirs);
+  CollectionDirectory dir;
+  dir.id = 1;
+  dir.path = collection_path;
+  watcher.AddDirectory(dir, CollectionSubdirectoryList());
+  ASSERT_EQ(5, backend_->GetAllSongs().count());
+
+  // The watches are removed from the file system watcher first, Windows doesn't delete a directory which is watched.
+  FileSystemWatcherInterface *fs_watcher = watcher.findChild<FileSystemWatcherInterface*>();
+  ASSERT_TRUE(fs_watcher);
+  fs_watcher->Clear();
+  for (const QString &album_path : std::as_const(album_paths)) {
+    ASSERT_TRUE(QDir(album_path).removeRecursively());
+  }
+
+  // Like the scan on startup when the directories were removed while Strawberry wasn't running.
+  RecordingFileSystemWatcher recording_fs_watcher;
+  CollectionWatcherTestAccess::SetFileSystemWatcher(watcher, &recording_fs_watcher);
+  CollectionWatcherTestAccess::FullScan(watcher);
+  CollectionWatcherTestAccess::SetFileSystemWatcher(watcher, fs_watcher);
+
+  EXPECT_EQ(1, recording_fs_watcher.remove_calls);
+  recording_fs_watcher.removed_paths.sort();
+  EXPECT_EQ(album_paths, recording_fs_watcher.removed_paths);
 
 }
 

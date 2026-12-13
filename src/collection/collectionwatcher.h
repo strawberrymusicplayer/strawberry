@@ -224,8 +224,8 @@ class CollectionWatcher : public QObject {
   // Returns the modification time of the cover file, art_automatic_mtimes has the times which were already read while scanning the directory, since the songs of a directory usually have the same cover.
   static qint64 ArtAutomaticMtime(const QUrl &art_automatic, QHash<QString, qint64> &art_automatic_mtimes);
   void AddWatch(const CollectionDirectory &dir, const QString &path);
-  void RemoveWatch(const CollectionDirectory &dir, const CollectionSubdirectory &subdir);
-  void RemoveWatchedPath(const CollectionDirectory &dir, const QString &path);
+  void RemoveWatches(const CollectionDirectory &dir, const CollectionSubdirectoryList &subdirs);
+  bool TakeWatchedPath(const CollectionDirectory &dir, const QString &path);
   void RestoreWatches(const QStringList &changed_paths = QStringList());
   static quint64 GetMtimeForPath(const QString &path);
   static QString ReadSyncedLyricsFromLrc(const QString &lrc_file);
