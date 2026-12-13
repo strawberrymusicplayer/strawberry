@@ -61,6 +61,7 @@ class StreamingSearchModel : public QStandardItemModel {
 
   void set_use_pretty_covers(const bool pretty) { use_pretty_covers_ = pretty; }
   void SetGroupBy(const CollectionModel::Grouping grouping, const bool regroup_now);
+  CollectionModel::Grouping group_by() const { return group_by_; }
 
   // Rebuilds the containers for the results already shown, e.g. after a display setting changes.
   void ReloadResults();

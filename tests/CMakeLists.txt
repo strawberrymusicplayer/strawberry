@@ -154,6 +154,9 @@ set_tests_properties(collectionmodel_test_scale_factor_2 PROPERTIES ENVIRONMENT 
 add_test_file(src/collectionmanager_test.cpp true)
 add_test_file(src/savedgroupingmanager_test.cpp false)
 add_test_file(src/collectionfilterwidget_test.cpp true)
+add_test_file(src/streamingfavoritesview_test.cpp true)
+# The header of the view includes the generated headers of its forms.
+target_include_directories(streamingfavoritesview_test PRIVATE ${CMAKE_BINARY_DIR})
 add_test_file(src/equalizer_test.cpp true)
 add_test_file(src/playlist_test.cpp true)
 add_test_file(src/playlistview_test.cpp true)

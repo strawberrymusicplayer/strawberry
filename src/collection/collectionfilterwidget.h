@@ -99,6 +99,7 @@ class CollectionFilterWidget : public QWidget {
   void UpPressed();
   void DownPressed();
   void ReturnPressed();
+  void SavedGroupingsChanged();
 
  protected:
   void keyReleaseEvent(QKeyEvent *e) override;

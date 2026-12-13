@@ -400,6 +400,7 @@ void CollectionFilterWidget::SaveGroupBy() {
   s.endGroup();
 
   UpdateGroupByActions();
+  Q_EMIT SavedGroupingsChanged();
 
 }
 
@@ -408,6 +409,7 @@ void CollectionFilterWidget::ShowGroupingManager() {
   if (!groupings_manager_) {
     groupings_manager_ = new SavedGroupingManager(saved_groupings_settings_group_, this);
     QObject::connect(groupings_manager_, &SavedGroupingManager::UpdateGroupByActions, this, &CollectionFilterWidget::UpdateGroupByActions);
+    QObject::connect(groupings_manager_, &SavedGroupingManager::UpdateGroupByActions, this, &CollectionFilterWidget::SavedGroupingsChanged);
   }
 
   groupings_manager_->UpdateModel();

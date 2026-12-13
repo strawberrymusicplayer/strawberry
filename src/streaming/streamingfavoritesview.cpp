@@ -19,10 +19,13 @@
 
 #include "config.h"
 
+#include <utility>
+
 #include <QtGlobal>
 #include <QWidget>
 #include <QVariant>
 #include <QString>
+#include <QList>
 #include <QLabel>
 #include <QProgressBar>
 #include <QPushButton>
@@ -43,6 +46,7 @@
 #include "streamingfavoritesview.h"
 #include "streamingcollectionview.h"
 #include "streamingcollectionviewcontainer.h"
+#include "streamingsearchview.h"
 #include "ui_streamingfavoritesview.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -123,6 +127,20 @@ StreamingFavoritesView::StreamingFavoritesView(const StreamingServicePtr service
   }
   else {
     ui_->tabs->removeTab(ui_->tabs->indexOf(ui_->songs));
+  }
+
+  // The collection views and the search share the saved groupings of the service, so the others update their menus when they're changed in one of them.
+  QList<CollectionFilterWidget*> filter_widgets;
+  if (service_->artists_collection_model()) filter_widgets << ui_->artists_collection->filter_widget();
+  if (service_->albums_collection_model()) filter_widgets << ui_->albums_collection->filter_widget();
+  if (service_->songs_collection_model()) filter_widgets << ui_->songs_collection->filter_widget();
+  for (CollectionFilterWidget *filter_widget : std::as_const(filter_widgets)) {
+    QObject::connect(filter_widget, &CollectionFilterWidget::SavedGroupingsChanged, ui_->search_view, &StreamingSearchView::UpdateGroupByActions);
+    for (CollectionFilterWidget *other_filter_widget : std::as_const(filter_widgets)) {
+      if (other_filter_widget != filter_widget) {
+        QObject::connect(filter_widget, &CollectionFilterWidget::SavedGroupingsChanged, other_filter_widget, &CollectionFilterWidget::UpdateGroupByActions);
+      }
+    }
   }
 
   Settings s;
