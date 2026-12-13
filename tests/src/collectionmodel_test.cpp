@@ -423,6 +423,38 @@ TEST_F(CollectionModelTest, ContainerIsSortedAgainWhenSortTagChanges) {
 
 }
 
+// Regression test: the keys of the levels of a container were joined with a dash, so artist "A-B" with album "C" and artist "A" with album "B-C" were in the same album container, and so were the albums of an artist called "Various artists" and the compilations.
+TEST_F(CollectionModelTest, ContainersWithDashesInNamesAreSeparate) {
+
+  UseDatabaseFile();
+  AddSong(u"Title 1"_s, u"A-B"_s, u"C"_s, 123);
+  AddSong(u"Title 2"_s, u"A"_s, u"B-C"_s, 123);
+  Song various_artists_song;
+  various_artists_song.Init(u"Title 3"_s, u"Various artists"_s, u"Album"_s, 123);
+  various_artists_song.set_mtime(0);
+  various_artists_song.set_ctime(0);
+  AddSong(various_artists_song);
+  Song compilation_song;
+  compilation_song.Init(u"Title 4"_s, u"Artist"_s, u"Album"_s, 123);
+  compilation_song.set_compilation(true);
+  compilation_song.set_mtime(0);
+  compilation_song.set_ctime(0);
+  AddSong(compilation_song);
+
+  QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+  model_->SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::Artist, CollectionModel::GroupBy::Album));
+  // The model is reset when it starts loading the songs, and again when they're loaded.
+  ASSERT_TRUE(WaitForResets(&spy_reset, 2));
+  Drain();
+
+  ASSERT_EQ(4, model_->song_nodes().count());
+  EXPECT_EQ(4, model_->container_nodes(1).count());
+  for (CollectionItem *album_item : model_->container_nodes(1)) {
+    EXPECT_EQ(1, album_item->children.count()) << album_item->container_key.toStdString();
+  }
+
+}
+
 // Regression test: the title of a song which became a compilation by being set or detected as one, not by its tag, was shown with the artist, but the view wasn't informed.
 TEST_F(CollectionModelTest, SongTitleIsUpdatedWhenItBecomesCompilation) {
 

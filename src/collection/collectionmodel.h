@@ -268,6 +268,7 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   // Runs in a thread pool, so it doesn't use the model, which can be deleted while the songs are loaded.
   static SongList LoadSongsFromSql(const SharedPtr<CollectionBackend> backend);
 
+  static QString EscapedContainerKey(const QString &key);
   static QString DividerKey(const GroupBy group_by, const Song &song, const QString &sort_text);
   static QString DividerDisplayText(const GroupBy group_by, const QString &key);
 

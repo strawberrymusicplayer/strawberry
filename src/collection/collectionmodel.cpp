@@ -703,7 +703,7 @@ void CollectionModel::AddSongsInternal(const SongList &songs) {
       }
       else {
         if (!container_key.isEmpty()) container_key.append(u'-');
-        container_key.append(ContainerKey(group_by, song, has_unique_album_identifier));
+        container_key.append(EscapedContainerKey(ContainerKey(group_by, song, has_unique_album_identifier)));
         if (container_nodes_[i].contains(container_key)) {
           container = container_nodes_[i].value(container_key);
         }
@@ -1034,8 +1034,8 @@ CollectionItem *CollectionModel::CreateCompilationArtistNode(CollectionItem *par
 
   parent->compilation_artist_node_ = new CollectionItem(CollectionItem::Type::Container, parent);
   parent->compilation_artist_node_->compilation_artist_node_ = nullptr;
-  if (parent != root_ && !parent->container_key.isEmpty()) parent->compilation_artist_node_->container_key.append(parent->container_key);
-  parent->compilation_artist_node_->container_key.append(QLatin1String(kVariousArtists));
+  if (parent != root_ && !parent->container_key.isEmpty()) parent->compilation_artist_node_->container_key.append(parent->container_key + u'-');
+  parent->compilation_artist_node_->container_key.append(u'\\' + QLatin1String(kVariousArtists));
   parent->compilation_artist_node_->display_text = QLatin1String(kVariousArtists);
   parent->compilation_artist_node_->sort_text = " various"_L1;
   parent->compilation_artist_node_->container_level = parent->container_level + 1;
@@ -1523,6 +1523,16 @@ bool CollectionModel::IsSongTitleDataChanged(const Song &song1, const Song &song
          song1.track() != song2.track() ||
          song1.disc() != song2.disc() ||
          song1.TitleWithCompilationArtist() != song2.TitleWithCompilationArtist();
+
+}
+
+QString CollectionModel::EscapedContainerKey(const QString &key) {
+
+  // The keys of the levels of a container are joined with a dash, so the dashes in them are escaped, otherwise "A-B" and "C" would have the same key as "A" and "B-C".
+  QString escaped_key = key;
+  escaped_key.replace(u'\\', "\\\\"_L1);
+  escaped_key.replace(u'-', "\\-"_L1);
+  return escaped_key;
 
 }
 
