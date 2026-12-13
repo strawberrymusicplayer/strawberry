@@ -3058,6 +3058,68 @@ TEST_F(CollectionWatcherCaseInsensitiveTest, DirectoryRenamedToOtherCaseIsNotDup
 
 }
 
+// The renamed directory keeps its modification time, it's only found by its parent, also when it's scanned before its parent.
+TEST_F(CollectionWatcherCaseInsensitiveTest, DirectoryRenamedToOtherCaseIsNotDuplicatedWhenScannedBeforeParent) {
+
+  const QString collection_path = temp_dir_->filePath(u"Data/Music"_s);
+  ASSERT_TRUE(QDir().mkpath(collection_path + u"/abba"_s));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, collection_path + u"/abba/01.mp3"_s));
+  MakeReadable(collection_path + u"/abba/01.mp3"_s);
+  backend_->AddDirectory(collection_path);
+
+  CollectionDirectory dir;
+  dir.id = 1;
+  dir.path = collection_path;
+  const auto scan = [this, &dir]() {
+    CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+    CollectionWatcherTestAccess::ScanAllFileSystems(watcher);
+    QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+    QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+    QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
+    QObject::connect(&watcher, &CollectionWatcher::SongsReadded, &*backend_, &CollectionBackend::MarkSongsUnavailable);
+    QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+    QObject::connect(&watcher, &CollectionWatcher::SubdirsDeleted, &*backend_, &CollectionBackend::DeleteSubdirs);
+    CollectionSubdirectoryList subdirs = backend_->SubdirsInDirectory(dir.id);
+    std::reverse(subdirs.begin(), subdirs.end());
+    watcher.AddDirectory(dir, subdirs);
+  };
+
+  scan();
+  ASSERT_EQ(1, AvailableSongs().count());
+  // The directories are scanned in reverse order, so the renamed directory is scanned before the collection directory.
+  const CollectionSubdirectoryList subdirs = backend_->SubdirsInDirectory(dir.id);
+  qint64 abba_index = -1;
+  qint64 collection_index = -1;
+  for (qint64 i = 0; i < subdirs.count(); ++i) {
+    if (subdirs[i].path == collection_path + u"/abba"_s) abba_index = i;
+    if (subdirs[i].path == collection_path) collection_index = i;
+  }
+  ASSERT_NE(-1, abba_index);
+  ASSERT_LT(collection_index, abba_index);
+
+  // The modification times are in seconds, the collection directory needs a new one to be scanned again.
+  QThread::sleep(1);
+  ASSERT_TRUE(QDir(collection_path).rename(u"abba"_s, u"ABBA"_s));
+  ASSERT_TRUE(QDir(collection_path).entryList(QDir::Dirs | QDir::NoDotAndDotDot).contains(u"ABBA"_s));
+  ASSERT_EQ(subdirs[abba_index].mtime, QFileInfo(collection_path + u"/ABBA"_s).lastModified().toSecsSinceEpoch());
+
+  scan();
+  const SongList songs = backend_->GetAllSongs();
+  QStringList available_files;
+  for (const Song &song : songs) {
+    if (!song.unavailable()) available_files << song.url().toLocalFile();
+  }
+  EXPECT_EQ(QStringList() << collection_path + u"/ABBA/01.mp3"_s, available_files);
+  QStringList subdir_paths;
+  const CollectionSubdirectoryList new_subdirs = backend_->SubdirsInDirectory(dir.id);
+  for (const CollectionSubdirectory &subdir : new_subdirs) {
+    subdir_paths << subdir.path;
+  }
+  EXPECT_FALSE(subdir_paths.contains(collection_path + u"/abba"_s)) << subdir_paths.join(u", "_s).toStdString();
+  EXPECT_TRUE(subdir_paths.contains(collection_path + u"/ABBA"_s)) << subdir_paths.join(u", "_s).toStdString();
+
+}
+
 // Runs the tests of case-insensitive filesystems on a case-insensitive tmpfs, which Linux supports since 6.13, in a user and mount namespace.
 TEST(CollectionWatcherCaseInsensitiveFilesystemTest, CaseInsensitiveFilesystem) {
 
@@ -3088,7 +3150,7 @@ TEST(CollectionWatcherCaseInsensitiveFilesystemTest, CaseInsensitiveFilesystem) 
     GTEST_SKIP() << "No case-insensitive filesystem: " << output.toStdString();
   }
   EXPECT_EQ(0, process.exitCode()) << output.toStdString();
-  EXPECT_TRUE(output.contains("[  PASSED  ] 2 tests.")) << output.toStdString();
+  EXPECT_TRUE(output.contains("[  PASSED  ] 3 tests.")) << output.toStdString();
 
 }
 

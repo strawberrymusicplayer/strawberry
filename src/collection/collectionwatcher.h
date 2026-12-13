@@ -152,7 +152,7 @@ class CollectionWatcher : public QObject {
     CollectionSubdirectoryList deleted_subdirs;
 
     // The entries of the directories, for resolving paths to the names on disk, shared by the whole scan so each directory is only listed once.
-    QHash<QString, QStringList> directory_entries_;
+    QHash<QString, QSet<QString>> directory_entries_;
 
    private:
     ScanTransaction &operator=(const ScanTransaction &transaction) { Q_UNUSED(transaction); return *this; }
@@ -236,10 +236,10 @@ class CollectionWatcher : public QObject {
   // Returns the CUE sheets of a directory by the media files they have songs for, without loading the songs.
   // A CUE sheet can have songs for several media files, and it's not necessarily named after them.
   // CUE sheets which can't be read are added to unreadable_cue_sheets, the songs from them are kept until they can be read.
-  QHash<QString, QString> FindCueSheets(const QStringList &cue_files, const QString &path, QSet<QString> &unreadable_cue_sheets, QHash<QString, QStringList> &directory_entries) const;
+  QHash<QString, QString> FindCueSheets(const QStringList &cue_files, const QString &path, QSet<QString> &unreadable_cue_sheets, QHash<QString, QSet<QString>> &directory_entries) const;
   // Loads the songs of the CUE sheet for the media file, the songs of each CUE sheet are only loaded once in a scan, and only when a media file needs them.
   // Returns false when the CUE sheet can't be read.
-  bool LoadCueSongs(const QString &file, const QString &cue_file, const QString &path, QHash<QString, QMap<QString, SongList>> &loaded_cue_sheets, QSet<QString> &unreadable_cue_sheets, QHash<QString, QStringList> &directory_entries, SongList &songs) const;
+  bool LoadCueSongs(const QString &file, const QString &cue_file, const QString &path, QHash<QString, QMap<QString, SongList>> &loaded_cue_sheets, QSet<QString> &unreadable_cue_sheets, QHash<QString, QSet<QString>> &directory_entries, SongList &songs) const;
   // Returns true when the link is to the directory it's in, or a directory above it, which contains the link again, so it would be scanned again and again.
   // The directories above the link are compared with links resolved, also when the link is reached through other links.
   static bool IsLinkToParentDirectory(const QFileInfo &fileinfo);
@@ -250,16 +250,17 @@ class CollectionWatcher : public QObject {
   static QString PathKey(const QString &filename);
   // Returns the filename with the names of the file and its directories on disk, when it exists with another case or Unicode normalization form, otherwise the filename.
   // The entries of the directories are cached in directory_entries.
-  static QString OnDiskFilename(const QString &filename, QHash<QString, QStringList> &directory_entries);
+  static const QSet<QString> &DirectoryEntries(const QString &path, QHash<QString, QSet<QString>> &directory_entries);
+  static QString OnDiskFilename(const QString &filename, QHash<QString, QSet<QString>> &directory_entries);
   // Returns the path with every component resolved to the name on disk, for OnDiskFilename().
-  static QString OnDiskPath(const QString &path, QHash<QString, QStringList> &directory_entries);
-  static bool IsSpelledAsOnDisk(const QString &dir_path, const QString &path, QHash<QString, QStringList> &directory_entries);
+  static QString OnDiskPath(const QString &path, QHash<QString, QSet<QString>> &directory_entries);
+  static bool IsSpelledAsOnDisk(const QString &dir_path, const QString &path, QHash<QString, QSet<QString>> &directory_entries);
   // Returns the filename on disk with the spelling of the directory being scanned, when it's in that directory.
-  static QString ScanPath(const QString &filename_on_disk, const QString &path, QHash<QString, QStringList> &directory_entries);
+  static QString ScanPath(const QString &filename_on_disk, const QString &path, QHash<QString, QSet<QString>> &directory_entries);
   // Returns the priority of the CUE sheet for the media file, lower is preferred.
   // A CUE sheet named after the media file with its extension, then in another case on case-insensitive filesystems, then the same without the extension, then other CUE sheets.
   // The entries of the directories are cached in directory_entries.
-  static int CueSheetPriority(const QString &media_file, const QString &cue_filename, QHash<QString, QStringList> &directory_entries);
+  static int CueSheetPriority(const QString &media_file, const QString &cue_filename, QHash<QString, QSet<QString>> &directory_entries);
 
   // Updates the sections of a cue associated and altered (according to mtime) media file during a scan.
   void UpdateCueAssociatedSongs(const QString &fingerprint, const SongList &cue_songs, const QUrl &art_automatic, const SongList &old_cue_songs, QHash<QString, qint64> &art_automatic_mtimes, ScanTransaction &t) const;

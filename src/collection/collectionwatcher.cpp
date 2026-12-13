@@ -647,7 +647,6 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
     t.AddToProgress(files_count);
     return;
   }
-  t.MarkPathScanned(path);
 
   const QFileInfo path_info(path);
 
@@ -657,8 +656,8 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
   // The collection directory can be spelled differently than on disk, but a directory below it with another case than on disk was renamed, it's handled like a directory which doesn't exist anymore, the directory with the name on disk is a new directory.
   // The same for a directory reached through a link to a collection directory, also when the link was scanned before that directory was added to the collection.
   const bool inside_link_to_collection_directory = path != dir.path && !inside_link_to_parent_directory && IsInsideLinkToCollectionDirectory(dir.path, path);
-  const bool path_exists = path_info.exists() && !inside_link_to_parent_directory && !inside_link_to_collection_directory && (path == dir.path || IsSpelledAsOnDisk(dir.path, path, t.directory_entries_));
-  const qint64 path_mtime = path_exists && path_info.lastModified().isValid() ? path_info.lastModified().toSecsSinceEpoch() : 0;
+  const bool path_found = path_info.exists() && !inside_link_to_parent_directory && !inside_link_to_collection_directory;
+  const qint64 path_found_mtime = path_found && path_info.lastModified().isValid() ? path_info.lastModified().toSecsSinceEpoch() : 0;
 
   if (inside_link_to_parent_directory) {
     qLog(Warning) << "Ignoring" << path << "which is in a symbolic link to a directory above it";
@@ -682,11 +681,17 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
     }
   }
 
-  if (!force_noincremental && IsDirectoryUnchanged(t, path, subdir.mtime, path_mtime)) {
+  if (!force_noincremental && IsDirectoryUnchanged(t, path, subdir.mtime, path_found_mtime)) {
     // The directory hasn't changed since last time
     t.AddToProgress(files_count);
     return;
   }
+
+  // A directory which was renamed to another case keeps its modification time, but its parent was changed, which scans it again when it's not spelled as on disk anymore.
+  // So the spelling is only compared for a changed directory, and an unchanged directory is not marked as scanned.
+  t.MarkPathScanned(path);
+  const bool path_exists = path_found && (path == dir.path || IsSpelledAsOnDisk(dir.path, path, t.directory_entries_));
+  const qint64 path_mtime = path_exists ? path_found_mtime : 0;
 
   QMap<QString, QStringList> album_art;
   // The modification times of the covers, which are read once for all the songs in the directory.
@@ -1242,7 +1247,7 @@ QString CollectionWatcher::PathKey(const QString &filename) {
 
 }
 
-QHash<QString, QString> CollectionWatcher::FindCueSheets(const QStringList &cue_files, const QString &path, QSet<QString> &unreadable_cue_sheets, QHash<QString, QStringList> &directory_entries) const {
+QHash<QString, QString> CollectionWatcher::FindCueSheets(const QStringList &cue_files, const QString &path, QSet<QString> &unreadable_cue_sheets, QHash<QString, QSet<QString>> &directory_entries) const {
 
   QHash<QString, QString> cue_sheets;
   QHash<QString, int> cue_sheet_priorities;
@@ -1281,7 +1286,19 @@ QHash<QString, QString> CollectionWatcher::FindCueSheets(const QStringList &cue_
 
 }
 
-QString CollectionWatcher::OnDiskFilename(const QString &filename, QHash<QString, QStringList> &directory_entries) {
+const QSet<QString> &CollectionWatcher::DirectoryEntries(const QString &path, QHash<QString, QSet<QString>> &directory_entries) {
+
+  QHash<QString, QSet<QString>>::iterator it = directory_entries.find(path);
+  if (it == directory_entries.end()) {
+    const QStringList entries = QDir(path).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDir::Unsorted);
+    it = directory_entries.insert(path, QSet<QString>(entries.constBegin(), entries.constEnd()));
+  }
+
+  return it.value();
+
+}
+
+QString CollectionWatcher::OnDiskFilename(const QString &filename, QHash<QString, QSet<QString>> &directory_entries) {
 
   // When the file doesn't exist with this name, it's either missing, or a different file on a case-sensitive filesystem.
   if (!QFileInfo::exists(filename)) return filename;
@@ -1290,7 +1307,7 @@ QString CollectionWatcher::OnDiskFilename(const QString &filename, QHash<QString
 
 }
 
-QString CollectionWatcher::OnDiskPath(const QString &path, QHash<QString, QStringList> &directory_entries) {
+QString CollectionWatcher::OnDiskPath(const QString &path, QHash<QString, QSet<QString>> &directory_entries) {
 
   // Every component of the path is resolved, also the directories, for example an absolute path in a CUE sheet with a directory in another Unicode normalization form.
   const QFileInfo fileinfo(path);
@@ -1301,11 +1318,7 @@ QString CollectionWatcher::OnDiskPath(const QString &path, QHash<QString, QStrin
   const QString parent_on_disk = QDir(parent).isRoot() ? parent : OnDiskPath(parent, directory_entries);
   const QString parent_prefix = parent_on_disk.endsWith(u'/') ? parent_on_disk : parent_on_disk + QLatin1Char('/');
 
-  QHash<QString, QStringList>::const_iterator it = directory_entries.constFind(parent_on_disk);
-  if (it == directory_entries.constEnd()) {
-    it = directory_entries.insert(parent_on_disk, QDir(parent_on_disk).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot));
-  }
-  const QStringList &entries = it.value();
+  const QSet<QString> &entries = DirectoryEntries(parent_on_disk, directory_entries);
 
   if (entries.contains(name)) return parent_prefix + name;
 
@@ -1323,7 +1336,7 @@ QString CollectionWatcher::OnDiskPath(const QString &path, QHash<QString, QStrin
 
 }
 
-bool CollectionWatcher::IsSpelledAsOnDisk(const QString &dir_path, const QString &path, QHash<QString, QStringList> &directory_entries) {
+bool CollectionWatcher::IsSpelledAsOnDisk(const QString &dir_path, const QString &path, QHash<QString, QSet<QString>> &directory_entries) {
 
   const QString clean_dir_path = QDir::cleanPath(dir_path);
   const QString clean_path = QDir::cleanPath(path);
@@ -1338,7 +1351,7 @@ bool CollectionWatcher::IsSpelledAsOnDisk(const QString &dir_path, const QString
 
 }
 
-QString CollectionWatcher::ScanPath(const QString &filename_on_disk, const QString &path, QHash<QString, QStringList> &directory_entries) {
+QString CollectionWatcher::ScanPath(const QString &filename_on_disk, const QString &path, QHash<QString, QSet<QString>> &directory_entries) {
 
   // The directory being scanned can be spelled differently than on disk, for example a collection directory added with another case on a case-insensitive filesystem.
   // The media files in it are scanned with that spelling, so the media files on disk use it too.
@@ -1353,7 +1366,7 @@ QString CollectionWatcher::ScanPath(const QString &filename_on_disk, const QStri
 
 }
 
-int CollectionWatcher::CueSheetPriority(const QString &media_file, const QString &cue_filename, QHash<QString, QStringList> &directory_entries) {
+int CollectionWatcher::CueSheetPriority(const QString &media_file, const QString &cue_filename, QHash<QString, QSet<QString>> &directory_entries) {
 
   // Like CueParser::FindCueFilename(), "track.flac.cue" is preferred over "track.cue", but the CUE sheets are compared directly, so a CUE sheet with an uppercase suffix, which is found on case-sensitive filesystems, is also preferred.
   // Normalized, so a media file and its CUE sheet with names in different Unicode normalization forms are compared correctly.
@@ -1367,11 +1380,7 @@ int CollectionWatcher::CueSheetPriority(const QString &media_file, const QString
   // The other spelling is the same file when it exists, but is not another file in the directory.
   const QString cue_stem = cue_fileinfo.completeBaseName();
   const QString cue_dir = QFileInfo(cue_filename).absolutePath();
-  QHash<QString, QStringList>::const_iterator it = directory_entries.constFind(cue_dir);
-  if (it == directory_entries.constEnd()) {
-    it = directory_entries.insert(cue_dir, QDir(cue_dir).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot));
-  }
-  const QStringList &entries = it.value();
+  const QSet<QString> &entries = DirectoryEntries(cue_dir, directory_entries);
   const auto named_after = [&cue_stem, &cue_dir, &cue_fileinfo, &entries](const QString &stem) {
     const QString name = stem + QLatin1Char('.') + cue_fileinfo.suffix();
     return cue_stem.compare(stem, Qt::CaseInsensitive) == 0 && !entries.contains(name) && QFileInfo::exists(cue_dir + QLatin1Char('/') + name);
@@ -1388,7 +1397,7 @@ int CollectionWatcher::CueSheetPriority(const QString &media_file, const QString
 
 }
 
-bool CollectionWatcher::LoadCueSongs(const QString &file, const QString &cue_file, const QString &path, QHash<QString, QMap<QString, SongList>> &loaded_cue_sheets, QSet<QString> &unreadable_cue_sheets, QHash<QString, QStringList> &directory_entries, SongList &songs) const {
+bool CollectionWatcher::LoadCueSongs(const QString &file, const QString &cue_file, const QString &path, QHash<QString, QMap<QString, SongList>> &loaded_cue_sheets, QSet<QString> &unreadable_cue_sheets, QHash<QString, QSet<QString>> &directory_entries, SongList &songs) const {
 
   const QString cue_key = PathKey(cue_file);
   if (unreadable_cue_sheets.contains(cue_key)) return false;
