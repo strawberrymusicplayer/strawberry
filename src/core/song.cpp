@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
 
 #ifdef HAVE_GPOD
@@ -1913,10 +1914,22 @@ void Song::InitFromMTP(const LIBMTP_track_t *track, const QString &host) {
   d->samplerate_ = samplerate > 0 ? samplerate : -1;
   d->bitdepth_ = 0;
 
-  // The bitrate is in bits per second, but it was sent in kbps before, no audio file has a bitrate below 8000 bits per second.
+  // The bitrate is in bits per second, but it was sent in kbps before.
+  // The value which is closer to the average bitrate of the file is taken, the tags and the cover are not audio, but the values differ by a factor of 1000, so it's still clear which one it is.
+  // Without the size or length, a value below 8000 is taken as kbps, the bitrates of most audio files are above 8000 bits per second.
   const int bitrate = static_cast<int>(track->bitrate);
-  constexpr int kMinBitsPerSecond = 8000;
-  d->bitrate_ = bitrate <= 0 ? -1 : (bitrate < kMinBitsPerSecond ? bitrate : bitrate / 1000);
+  if (bitrate <= 0) {
+    d->bitrate_ = -1;
+  }
+  else if (track->filesize > 0 && track->duration > 0) {
+    // Bits per millisecond are kbps.
+    const double average_kbps = static_cast<double>(track->filesize) * 8.0 / static_cast<double>(track->duration);
+    d->bitrate_ = static_cast<double>(bitrate) < average_kbps * std::sqrt(1000.0) ? bitrate : bitrate / 1000;
+  }
+  else {
+    constexpr int kMinBitsPerSecond = 8000;
+    d->bitrate_ = bitrate < kMinBitsPerSecond ? bitrate : bitrate / 1000;
+  }
 
   d->playcount_ = track->usecount;
 

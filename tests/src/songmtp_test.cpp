@@ -32,6 +32,7 @@
 #include <QUrl>
 
 #include "includes/scoped_ptr.h"
+#include "constants/timeconstants.h"
 #include "core/song.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -175,6 +176,43 @@ TEST(SongMTPTest, TracksSentBefore) {
   song.InitFromMTP(&*track, u"device"_s);
   EXPECT_EQ(-1, song.track());
   EXPECT_EQ(320, song.bitrate());
+
+}
+
+// Regression test: bitrates below 8 kbps were read as kbps, and bitrates in kbps above 8000 kbps, which were sent before, were read as bits per second.
+TEST(SongMTPTest, BitrateIsReadWithTheAverageBitrate) {
+
+  // A one hour audio book at 6 kbps with a cover.
+  Song song(Song::Source::Collection);
+  song.set_filetype(Song::FileType::OggOpus);
+  song.set_bitrate(6);
+  song.set_length_nanosec(3600LL * kNsecPerSec);
+  song.set_filesize(3600LL * 6000 / 8 + 500000);
+
+  MtpTrackPtr track(LIBMTP_new_track_t(), &LIBMTP_destroy_track_t);
+  ASSERT_TRUE(track);
+  song.ToMTP(&*track);
+  EXPECT_EQ(6000U, track->bitrate);
+
+  Song song_on_device(Song::Source::Device);
+  song_on_device.InitFromMTP(&*track, u"device"_s);
+  EXPECT_EQ(6, song_on_device.bitrate());
+
+  // A 24 bit 192 kHz WAV file of 3 minutes sent before, with the bitrate in kbps.
+  MtpTrackPtr wav_track = TrackWithFile(LIBMTP_FILETYPE_WAV, u"song.wav"_s);
+  wav_track->bitrate = 9216;
+  wav_track->duration = 180000;
+  wav_track->filesize = 180ULL * 9216000 / 8;
+
+  Song wav_song(Song::Source::Device);
+  wav_song.InitFromMTP(&*wav_track, u"device"_s);
+  EXPECT_EQ(9216, wav_song.bitrate());
+
+  // The same in bits per second.
+  wav_track->bitrate = 9216000;
+  Song wav_song_in_bits_per_second(Song::Source::Device);
+  wav_song_in_bits_per_second.InitFromMTP(&*wav_track, u"device"_s);
+  EXPECT_EQ(9216, wav_song_in_bits_per_second.bitrate());
 
 }
 
