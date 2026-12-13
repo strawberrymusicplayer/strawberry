@@ -1964,7 +1964,6 @@ void CollectionWatcher::RestoreWatches(const QStringList &changed_paths) {
 
   // A watched directory which was deleted and created again lost its watch, and when the file system watcher overflowed, the removal of the watch was lost too, so it's still registered, add the watches again.
   // The directories in a directory which was moved away and replaced have no events, their watches are still for the directories which were moved.
-  // The watches are not removed first, removing them would give an event for each of them, which could overflow the event queue again.
   const QSet<QString> changed_paths_set(changed_paths.constBegin(), changed_paths.constEnd());
   const auto is_changed = [&changed_paths_set](const QString &path) {
     if (changed_paths_set.isEmpty() || changed_paths_set.contains(path)) return true;
@@ -1994,7 +1993,7 @@ void CollectionWatcher::RestoreWatches(const QStringList &changed_paths) {
     fs_watcher_->RemovePaths(removed_paths);
   }
   if (!existing_paths.isEmpty()) {
-    fs_watcher_->AddPaths(existing_paths);
+    fs_watcher_->RenewPaths(existing_paths);
     for (const QString &path : std::as_const(existing_paths)) {
       watched_paths_.insert(path);
     }

@@ -79,6 +79,23 @@ void FileSystemWatcherQt::RemovePaths(const QStringList &paths) {
 
 }
 
+void FileSystemWatcherQt::RenewPaths(const QStringList &paths) {
+
+  // QFileSystemWatcher has removed the watches of directories which were deleted already, removing them again would fail.
+  const QStringList watched_paths = watcher_->directories();
+  const QSet<QString> watched_paths_set(watched_paths.constBegin(), watched_paths.constEnd());
+  QStringList paths_to_remove;
+  for (const QString &path : paths) {
+    if (watched_paths_set.contains(path)) paths_to_remove << path;
+  }
+  if (!paths_to_remove.isEmpty()) {
+    watcher_->removePaths(paths_to_remove);
+  }
+
+  AddPaths(paths);
+
+}
+
 void FileSystemWatcherQt::Clear() {
 
   watcher_->removePaths(watcher_->directories());
