@@ -396,8 +396,7 @@ void CollectionFilterWidget::SaveGroupBy() {
   QByteArray buffer;
   QDataStream datastream(&buffer, QIODevice::WriteOnly);
   datastream << model_->GetGroupBy();
-  s.setValue(SavedGroupingManager::kVersion, u"1"_s);
-  s.setValue(SavedGroupingManager::SettingsKey(name), buffer);
+  SavedGroupingManager::SaveGrouping(s, name, buffer);
   s.endGroup();
 
   UpdateGroupByActions();

@@ -27,8 +27,11 @@
 #include <QDialog>
 #include <QObject>
 #include <QString>
+#include <QByteArray>
 
 #include "collectionmodel.h"
+
+class QSettings;
 
 class QWidget;
 class QStandardItemModel;
@@ -48,6 +51,7 @@ class SavedGroupingManager : public QDialog {
 
   static QString GetSavedGroupingsSettingsGroup(const QString &settings_group);
   static QString SettingsKey(const QString &name);
+  static void SaveGrouping(QSettings &s, const QString &name, const QByteArray &grouping);
 
   void UpdateModel();
 
