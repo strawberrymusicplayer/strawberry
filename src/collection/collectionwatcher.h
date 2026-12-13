@@ -243,6 +243,8 @@ class CollectionWatcher : public QObject {
   // Returns true when the link is to the directory it's in, or a directory above it, which contains the link again, so it would be scanned again and again.
   // The directories above the link are compared with links resolved, also when the link is reached through other links.
   static bool IsLinkToParentDirectory(const QFileInfo &fileinfo);
+  bool IsInsideLinkToCollectionDirectory(const QString &root_path, const QString &path) const;
+  QStringList CollectionDirectoryPaths() const;
   // Returns the key for the media files and CUE sheets in the maps, files which only differ in Unicode normalization form are different files.
   static QString PathKey(const QString &filename);
   // Returns the filename with the names of the file and its directories on disk, when it exists with another case or Unicode normalization form, otherwise the filename.

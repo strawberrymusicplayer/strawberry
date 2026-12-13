@@ -653,11 +653,16 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
   // The collection directory itself can be a link to a directory above it.
   const bool inside_link_to_parent_directory = path != dir.path && IsInsideLinkToParentDirectory(dir.path, path);
   // The collection directory can be spelled differently than on disk, but a directory below it with another case than on disk was renamed, it's handled like a directory which doesn't exist anymore, the directory with the name on disk is a new directory.
-  const bool path_exists = path_info.exists() && !inside_link_to_parent_directory && (path == dir.path || IsSpelledAsOnDisk(dir.path, path, t.directory_entries_));
+  // The same for a directory reached through a link to a collection directory, also when the link was scanned before that directory was added to the collection.
+  const bool inside_link_to_collection_directory = path != dir.path && !inside_link_to_parent_directory && IsInsideLinkToCollectionDirectory(dir.path, path);
+  const bool path_exists = path_info.exists() && !inside_link_to_parent_directory && !inside_link_to_collection_directory && (path == dir.path || IsSpelledAsOnDisk(dir.path, path, t.directory_entries_));
   const qint64 path_mtime = path_exists && path_info.lastModified().isValid() ? path_info.lastModified().toSecsSinceEpoch() : 0;
 
   if (inside_link_to_parent_directory) {
     qLog(Warning) << "Ignoring" << path << "which is in a symbolic link to a directory above it";
+  }
+  else if (inside_link_to_collection_directory) {
+    qLog(Debug) << "Ignoring" << path << "which is in a symbolic link to a collection directory";
   }
   else if (path_info.isSymLink()) {
     const QString real_path = path_info.symLinkTarget();
@@ -665,12 +670,6 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
     if (rejected_filesystems_.contains(storage_info.fileSystemType())) {
       qLog(Warning) << "Ignoring symbolic link" << path << "which links to" << real_path << "with rejected filesystem type" << storage_info.fileSystemType();
       return;
-    }
-    // Do not scan symlinked dirs that are already in collection
-    for (const CollectionDirectory &i : std::as_const(watched_dirs_)) {
-      if (real_path == i.path || real_path.startsWith(i.path + u'/')) {
-        return;
-      }
     }
   }
   else {
@@ -702,7 +701,7 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
   // The same for a child which was renamed to another case on a case-insensitive filesystem, it still exists with the old name, and for the children of a directory which doesn't exist.
   const CollectionSubdirectoryList previous_subdirs = t.GetImmediateSubdirs(path);
   for (const CollectionSubdirectory &prev_subdir : previous_subdirs) {
-    if ((!path_exists || !QFile::exists(prev_subdir.path) || IsInsideLinkToParentDirectory(dir.path, prev_subdir.path) || !IsSpelledAsOnDisk(dir.path, prev_subdir.path, t.directory_entries_)) && prev_subdir.path != path) {
+    if ((!path_exists || !QFile::exists(prev_subdir.path) || IsInsideLinkToParentDirectory(dir.path, prev_subdir.path) || IsInsideLinkToCollectionDirectory(dir.path, prev_subdir.path) || !IsSpelledAsOnDisk(dir.path, prev_subdir.path, t.directory_entries_)) && prev_subdir.path != path) {
       ScanSubdirectory(dir, prev_subdir.path, prev_subdir, 0, t, true);
     }
   }
@@ -1183,6 +1182,50 @@ bool CollectionWatcher::IsInsideLinkToParentDirectory(const QString &root_path, 
   }
 
   return false;
+
+}
+
+bool CollectionWatcher::IsInsideLinkToCollectionDirectory(const QString &root_path, const QString &path) const {
+
+  // Only paths with a link below the collection directory are checked, the collection directory itself can be a link, or be in another collection directory.
+  const QString clean_root_path = QDir::cleanPath(root_path);
+  const QString root_prefix = clean_root_path.endsWith(u'/') ? clean_root_path : clean_root_path + u'/';
+  bool has_link = false;
+  for (QString component_path = QDir::cleanPath(path); component_path != clean_root_path && component_path.startsWith(root_prefix); component_path = QFileInfo(component_path).path()) {
+    const QFileInfo fileinfo(component_path);
+    if (fileinfo.isSymLink() || fileinfo.isJunction()) {
+      has_link = true;
+      break;
+    }
+  }
+  if (!has_link) return false;
+
+  // The path with the links resolved, so a directory in a link to a directory which contains a collection directory is found too.
+  const QString canonical_path = QFileInfo(path).canonicalFilePath();
+  if (canonical_path.isEmpty()) return false;
+
+  const QStringList collection_paths = CollectionDirectoryPaths();
+  return std::any_of(collection_paths.begin(), collection_paths.end(), [&canonical_path](const QString &collection_path) {
+    return canonical_path == collection_path || canonical_path.startsWith(collection_path.endsWith(u'/') ? collection_path : collection_path + u'/');
+  });
+
+}
+
+QStringList CollectionWatcher::CollectionDirectoryPaths() const {
+
+  // The collection directories are added to the watcher one by one when the collection is loaded, the directories which are added later are read from the database.
+  CollectionDirectoryList dirs = watched_dirs_.values();
+  if (backend_) dirs << backend_->GetAllDirectories();
+
+  QStringList paths;
+  for (const CollectionDirectory &dir : std::as_const(dirs)) {
+    const QString path = QDir::cleanPath(dir.path);
+    if (!paths.contains(path)) paths << path;
+    const QString canonical_path = QFileInfo(path).canonicalFilePath();
+    if (!canonical_path.isEmpty() && !paths.contains(canonical_path)) paths << canonical_path;
+  }
+
+  return paths;
 
 }
 
@@ -1818,7 +1861,8 @@ void CollectionWatcher::AddWatch(const CollectionDirectory &dir, const QString &
 
   // A directory in a link to a directory above it is the same directory as one which is watched already, which would get the same watch, then removing it when the directory is removed would also remove the watch of the other directory.
   // It's still mapped, so it's removed when it's scanned.
-  if (!IsInsideLinkToParentDirectory(dir.path, path)) {
+  // The same for a directory in a link to a collection directory, it's watched from that collection directory.
+  if (!IsInsideLinkToParentDirectory(dir.path, path) && !IsInsideLinkToCollectionDirectory(dir.path, path)) {
     fs_watcher_->AddPath(path);
     // The key is only taken when the path is added, adding it again doesn't replace the watch of the file system watchers which skip watched paths.
     if (!watched_paths_.contains(path)) {
@@ -1854,7 +1898,7 @@ bool CollectionWatcher::TakeWatchedPath(const CollectionDirectory &dir, const QS
   if (!watched_paths_.remove(path)) return false;
 
   // A watched directory which was replaced by a link to a directory above it is not removed either, for the same reason, its watch was for the directory which doesn't exist anymore.
-  return !QFile::exists(path) || !IsInsideLinkToParentDirectory(dir.path, path);
+  return !QFile::exists(path) || (!IsInsideLinkToParentDirectory(dir.path, path) && !IsInsideLinkToCollectionDirectory(dir.path, path));
 
 }
 
@@ -1999,7 +2043,7 @@ void CollectionWatcher::RestoreWatches(const QStringList &changed_paths) {
     if (!is_changed(path)) continue;
     if (QFile::exists(path)) {
       // Like when adding the watches, a directory in a link to a directory above it is not watched.
-      if (!IsInsideLinkToParentDirectory(it.value().path, path)) {
+      if (!IsInsideLinkToParentDirectory(it.value().path, path) && !IsInsideLinkToCollectionDirectory(it.value().path, path)) {
         // Renewing all watches is slow for the file system watchers which remove and add them again, like on Windows, only the directories which were replaced are renewed.
         // The directory which was moved away still exists, so the directory which replaced it can't have the same key, the key is only unknown without file IDs, then the directory is renewed too.
         const QByteArray directory_key = Utilities::DirectoryKey(path);

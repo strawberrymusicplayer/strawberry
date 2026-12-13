@@ -1575,6 +1575,79 @@ TEST_F(CollectionWatcherTest, LinkToParentDirectoryIsNotScanned) {
 
 }
 
+// Regression test: only the collection directories added to the watcher were checked, they're added one by one when the collection is loaded, so a link to a collection directory added after the one with the link was scanned, and its songs were in the collection twice.
+TEST_F(CollectionWatcherTest, LinkToOtherCollectionDirectoryIsNotScanned) {
+
+  // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString collection_path = temp_dir.filePath(u"Music"_s);
+  const QString other_collection_path = temp_dir.filePath(u"Other"_s);
+  ASSERT_TRUE(QDir().mkpath(collection_path));
+  ASSERT_TRUE(QDir().mkpath(other_collection_path + u"/Album"_s));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, other_collection_path + u"/Album/01.mp3"_s));
+  MakeReadable(other_collection_path + u"/Album/01.mp3"_s);
+  ASSERT_TRUE(QFile::link(other_collection_path + u"/Album"_s, collection_path + u"/Linked"_s));
+
+  backend_->AddDirectory(collection_path);
+  backend_->AddDirectory(other_collection_path);
+  const ScanResult result = ScanDirectoryToCollection(collection_path);
+  EXPECT_EQ(0, result.new_or_updated);
+  EXPECT_TRUE(backend_->GetAllSongs().isEmpty());
+  const CollectionSubdirectoryList subdirs = backend_->SubdirsInDirectory(1);
+  for (const CollectionSubdirectory &subdir : subdirs) {
+    EXPECT_NE(collection_path + u"/Linked"_s, subdir.path);
+  }
+
+}
+
+// Regression test: a directory in a link to a collection directory was skipped, so when the link was scanned before the other directory was added to the collection, its songs were never removed, and it stayed watched with the same watch as the other directory.
+TEST_F(CollectionWatcherTest, LinkScannedBeforeOtherCollectionDirectoryWasAddedIsRemoved) {
+
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString collection_path = temp_dir.filePath(u"Music"_s);
+  const QString other_collection_path = temp_dir.filePath(u"Other"_s);
+  const QString link_path = collection_path + u"/Linked"_s;
+  ASSERT_TRUE(QDir().mkpath(collection_path));
+  ASSERT_TRUE(QDir().mkpath(other_collection_path + u"/Album"_s));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, other_collection_path + u"/Album/01.mp3"_s));
+  MakeReadable(other_collection_path + u"/Album/01.mp3"_s);
+  ASSERT_TRUE(QFile::link(other_collection_path + u"/Album"_s, link_path));
+
+  backend_->AddDirectory(collection_path);
+  ScanDirectoryToCollection(collection_path);
+  ASSERT_EQ(1, AvailableSongs().count());
+
+  // The other directory is added, and the collection is loaded again with the scan on startup.
+  backend_->AddDirectory(other_collection_path);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+  QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDeleted, &*backend_, &CollectionBackend::DeleteSubdirs);
+  RecordingFileSystemWatcher recording_fs_watcher;
+  FileSystemWatcherInterface *fs_watcher = CollectionWatcherTestAccess::SetFileSystemWatcher(watcher, &recording_fs_watcher);
+  CollectionDirectory dir;
+  dir.id = 1;
+  dir.path = collection_path;
+  const CollectionSubdirectoryList subdirs = backend_->SubdirsInDirectory(dir.id);
+  ASSERT_TRUE(std::any_of(subdirs.begin(), subdirs.end(), [&link_path](const CollectionSubdirectory &subdir) { return subdir.path == link_path; }));
+  watcher.AddDirectory(dir, subdirs);
+  CollectionWatcherTestAccess::SetFileSystemWatcher(watcher, fs_watcher);
+
+  EXPECT_TRUE(AvailableSongs().isEmpty());
+  const CollectionSubdirectoryList new_subdirs = backend_->SubdirsInDirectory(dir.id);
+  for (const CollectionSubdirectory &subdir : new_subdirs) {
+    EXPECT_NE(link_path, subdir.path);
+  }
+  // The link is the same directory as the one in the other collection directory, which has the same watch.
+  EXPECT_FALSE(recording_fs_watcher.added_paths.contains(link_path));
+  EXPECT_FALSE(recording_fs_watcher.removed_paths.contains(link_path));
+
+}
+
 // The collection directory is a link, so the directory the link in it points to is only above the collection directory with the links resolved.
 TEST_F(CollectionWatcherTest, LinkToParentDirectoryOfLinkedCollectionIsNotScanned) {
 
