@@ -140,6 +140,8 @@ void OpenTidalCoverProvider::ReloadSettings() {
   oauth_->set_client_secret(client_secret_);
   if (api_credentials_changed) {
     oauth_->ClearSession();
+    // Clearing the session also stops a login without reporting that it finished, the searches log in with the new credentials.
+    login_in_progress_ = false;
   }
   api_credentials_initialized_ = true;
 
@@ -326,7 +328,8 @@ JsonBaseRequest::JsonObjectResult OpenTidalCoverProvider::ParseJsonObject(QNetwo
     }
   }
 
-  if (reply->error() == QNetworkReply::AuthenticationRequiredError || clear_session) {
+  // Several requests can be rejected with the same access token, only the first one clears the session, otherwise the next ones would stop the login it started, or clear the new access token.
+  if ((reply->error() == QNetworkReply::AuthenticationRequiredError || clear_session) && reply->request().rawHeader("Authorization") == oauth_->authorization_header()) {
     oauth_->ClearSession();
   }
 

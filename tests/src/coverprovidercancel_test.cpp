@@ -73,6 +73,14 @@ class ControlledNetworkReply : public QNetworkReply {
     Q_EMIT finished();
   }
 
+  void FinishUnauthorized() {
+    if (isFinished()) return;
+    setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 401);
+    setError(QNetworkReply::AuthenticationRequiredError, u"Host requires authentication"_s);
+    setFinished(true);
+    Q_EMIT finished();
+  }
+
   qint64 bytesAvailable() const override { return data_.size() - pos_ + QNetworkReply::bytesAvailable(); }
 
  protected:
@@ -111,6 +119,10 @@ class ControlledNetworkAccessManager : public NetworkAccessManager {
 
   void FinishReply(const int i, const QByteArray &data) {
     if (replies.value(i)) replies.value(i)->Finish(data);
+  }
+
+  void FinishReplyUnauthorized(const int i) {
+    if (replies.value(i)) replies.value(i)->FinishUnauthorized();
   }
 
   // The decoded queries of the requests sent, to tell which search a request is for.
@@ -280,6 +292,74 @@ class OpenTidalCoverProviderCancelTest : public ::testing::Test {
   SharedPtr<ControlledNetworkAccessManager> network_;
   std::unique_ptr<OpenTidalCoverProvider> provider_;
 };
+
+constexpr char kOpenTidalAccessToken[] = R"({"token_type": "Bearer", "access_token": "new_token", "expires_in": 3600})";
+
+// Regression test: when two requests were rejected with the same access token, the second one stopped the login the first one started, and the provider never logged in again.
+TEST_F(OpenTidalCoverProviderCancelTest, SecondRejectedRequestKeepsLogin) {
+
+  ASSERT_TRUE(provider_->StartSearch(u"First Artist"_s, u"First Album"_s, QString(), 1));
+  ASSERT_TRUE(provider_->StartSearch(u"Second Artist"_s, u"Second Album"_s, QString(), 2));
+  ASSERT_TRUE(network_->WaitForRequests(2));
+
+  network_->FinishReplyUnauthorized(0);
+  ASSERT_TRUE(provider_->StartSearch(u"Third Artist"_s, u"Third Album"_s, QString(), 3));
+  ASSERT_TRUE(network_->WaitForRequests(3));
+  ASSERT_TRUE(network_->Paths().last().endsWith(u"/oauth2/token"_s)) << network_->Paths().last().toStdString();
+
+  network_->FinishReplyUnauthorized(1);
+  network_->FinishReply(2, kOpenTidalAccessToken);
+
+  // The second search is sent again, and the third search is sent.
+  ASSERT_TRUE(network_->WaitForRequests(5)) << network_->Paths().join(u", "_s).toStdString();
+  EXPECT_TRUE(network_->Queries().at(3).contains(u"Second Artist"_s)) << network_->Queries().at(3).toStdString();
+  EXPECT_TRUE(network_->Queries().at(4).contains(u"Third Artist"_s)) << network_->Queries().at(4).toStdString();
+
+}
+
+// Regression test: a request rejected with the old access token after logging in again cleared the new access token.
+TEST_F(OpenTidalCoverProviderCancelTest, RejectedRequestAfterLoginKeepsNewAccessToken) {
+
+  ASSERT_TRUE(provider_->StartSearch(u"First Artist"_s, u"First Album"_s, QString(), 1));
+  ASSERT_TRUE(provider_->StartSearch(u"Second Artist"_s, u"Second Album"_s, QString(), 2));
+  ASSERT_TRUE(network_->WaitForRequests(2));
+
+  network_->FinishReplyUnauthorized(0);
+  ASSERT_TRUE(network_->WaitForRequests(3));
+  network_->FinishReply(2, kOpenTidalAccessToken);
+  network_->FinishReplyUnauthorized(1);
+
+  ASSERT_TRUE(provider_->StartSearch(u"Third Artist"_s, u"Third Album"_s, QString(), 3));
+  ASSERT_TRUE(network_->WaitForRequests(4));
+  EXPECT_TRUE(network_->Queries().last().contains(u"Third Artist"_s)) << network_->Paths().last().toStdString();
+  ASSERT_TRUE(network_->replies.last());
+  EXPECT_EQ("Bearer new_token", network_->replies.last()->request().rawHeader("Authorization").toStdString());
+
+}
+
+// Regression test: changing the API credentials while logging in stopped the login, and the provider never logged in again.
+TEST_F(OpenTidalCoverProviderCancelTest, ChangedApiCredentialsWhileLoggingInLogsInAgain) {
+
+  ASSERT_TRUE(provider_->StartSearch(u"First Artist"_s, u"First Album"_s, QString(), 1));
+  ASSERT_TRUE(network_->WaitForRequests(1));
+  network_->FinishReplyUnauthorized(0);
+  ASSERT_TRUE(provider_->StartSearch(u"Second Artist"_s, u"Second Album"_s, QString(), 2));
+  ASSERT_TRUE(network_->WaitForRequests(2));
+  ASSERT_TRUE(network_->Paths().last().endsWith(u"/oauth2/token"_s)) << network_->Paths().last().toStdString();
+
+  Settings s;
+  s.beginGroup(u"OpenTidal"_s);
+  s.setValue(QLatin1String(OpenTidalSettings::kClientId), u"new_client_id"_s);
+  s.endGroup();
+  provider_->ReloadSettings();
+
+  ASSERT_TRUE(network_->WaitForRequests(3));
+  EXPECT_TRUE(network_->Paths().last().endsWith(u"/oauth2/token"_s)) << network_->Paths().last().toStdString();
+  network_->FinishReply(2, kOpenTidalAccessToken);
+  ASSERT_TRUE(network_->WaitForRequests(4));
+  EXPECT_TRUE(network_->Queries().last().contains(u"Second Artist"_s)) << network_->Queries().last().toStdString();
+
+}
 
 // Regression test: canceling a search did nothing, its requests were still sent before the requests for the next searches.
 TEST_F(OpenTidalCoverProviderCancelTest, CanceledSearchIsNotSent) {
