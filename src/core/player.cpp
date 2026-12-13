@@ -646,6 +646,11 @@ EngineBase::State Player::PlaybackState() const {
 
   if (current_track_loading_url_.isEmpty()) return engine_->state();
 
+  // Nothing was played before the track, like when playback is resumed at startup, then it's the state the track is going to start in, so pausing or resuming applies to the track, and keeps its position.
+  if (last_state_ != EngineBase::State::Playing && last_state_ != EngineBase::State::Paused) {
+    return pause_ ? EngineBase::State::Paused : EngineBase::State::Playing;
+  }
+
   // The previous track can have ended already, then the engine doesn't play anything, so it's the state which was reported last.
   return last_state_ == EngineBase::State::Playing && pause_ ? EngineBase::State::Paused : last_state_;
 

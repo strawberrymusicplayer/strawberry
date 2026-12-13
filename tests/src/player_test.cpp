@@ -36,6 +36,7 @@
 #include <QDateTime>
 
 #include "includes/shared_ptr.h"
+#include "constants/timeconstants.h"
 #include "core/database.h"
 #include "core/player.h"
 #include "core/settings.h"
@@ -274,6 +275,12 @@ class PlayerTest : public ::testing::Test {
     return engine;
   }
 
+  SharedPtr<TestEngine> UseTestEngine() {
+    const SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+    player_->engine_ = engine;
+    return engine;
+  }
+
   void SecondTrackLoaded() { LoadSucceeded(QUrl(u"test:second"_s), QUrl(u"https://example.com/second"_s)); }
 
   static constexpr quint64 kSecondTrackOffset = 5'000'000'000ULL;
@@ -298,7 +305,7 @@ class PlayerTest : public ::testing::Test {
   }
 
   // Saves that the playlist was playing when exiting, and enables resuming playback.
-  static void SavePlaybackStatus(const int playlist_id, const EngineBase::State state = EngineBase::State::Playing) {
+  static void SavePlaybackStatus(const int playlist_id, const EngineBase::State state = EngineBase::State::Playing, const quint64 position_sec = 0) {
     Settings s;
     s.beginGroup(BehaviourSettings::kSettingsGroup);
     s.setValue(BehaviourSettings::kResumePlayback, true);
@@ -306,8 +313,24 @@ class PlayerTest : public ::testing::Test {
     s.beginGroup("Player");
     s.setValue("playback_state", static_cast<int>(state));
     s.setValue("playback_playlist", playlist_id);
-    s.setValue("playback_position", 0);
+    s.setValue("playback_position", position_sec);
     s.endGroup();
+  }
+
+  static constexpr quint64 kResumedPositionSec = 180;
+
+  // Resumes the playback saved when exiting, the track is still loading.
+  SharedPtr<TestEngine> ResumePlaybackLoadingAsynchronously(const EngineBase::State state) {
+    // Nothing is played at startup.
+    const SharedPtr<TestEngine> engine = UseTestEngine();
+    engine->current_state = EngineBase::State::Empty;
+    EngineStateChanged(EngineBase::State::Empty);
+    url_handler_.load_asynchronously = true;
+    SavePlaybackStatus(playlist_manager_->current_id(), state, kResumedPositionSec);
+    player_->PlaylistsLoaded();
+    RemoveResumeSettings();
+    EXPECT_FALSE(CurrentTrackLoadingUrl().isEmpty());
+    return engine;
   }
 
   static void RemoveResumeSettings() {
@@ -599,6 +622,33 @@ TEST_F(PlayerTest, ResumeWhileLoadingAfterPausedTrackKeepsPlaying) {
   SecondTrackLoaded();
   EXPECT_FALSE(engine->played_paused);
   EXPECT_EQ(kSecondTrackOffset, engine->played_offset_nanosec);
+
+}
+
+// Regression test: pressing play or pause while the track which playback was resumed with at startup was loading started it from the beginning.
+TEST_F(PlayerTest, PlayWhileLoadingTrackResumedPausedKeepsPosition) {
+
+  const SharedPtr<TestEngine> engine = ResumePlaybackLoadingAsynchronously(EngineBase::State::Paused);
+  if (HasFatalFailure()) return;
+
+  player_->PlayPause();
+  LoadSucceeded(CurrentTrackLoadingUrl(), QUrl(u"https://example.com/resumed"_s));
+  ASSERT_FALSE(engine->played_urls.isEmpty());
+  EXPECT_FALSE(engine->played_paused);
+  EXPECT_EQ(kResumedPositionSec * kNsecPerSec, engine->played_offset_nanosec);
+
+}
+
+TEST_F(PlayerTest, PauseWhileLoadingTrackResumedPlayingKeepsPosition) {
+
+  const SharedPtr<TestEngine> engine = ResumePlaybackLoadingAsynchronously(EngineBase::State::Playing);
+  if (HasFatalFailure()) return;
+
+  player_->PlayPause();
+  LoadSucceeded(CurrentTrackLoadingUrl(), QUrl(u"https://example.com/resumed"_s));
+  ASSERT_FALSE(engine->played_urls.isEmpty());
+  EXPECT_TRUE(engine->played_paused);
+  EXPECT_EQ(kResumedPositionSec * kNsecPerSec, engine->played_offset_nanosec);
 
 }
 
