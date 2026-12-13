@@ -52,6 +52,7 @@
 #include "constants/appearancesettings.h"
 #include "constants/filefilterconstants.h"
 #include "utilities/styleutils.h"
+#include "core/logging.h"
 #include "core/iconloader.h"
 #include "core/settings.h"
 #include "core/appearance.h"

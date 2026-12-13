@@ -32,7 +32,6 @@
 #include <QString>
 #include <QSettings>
 
-#include "core/logging.h"
 #include "core/settings.h"
 #include "constants/notificationssettings.h"
 

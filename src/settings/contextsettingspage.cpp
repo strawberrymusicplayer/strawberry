@@ -40,9 +40,10 @@
 #include <QSettings>
 
 #include "constants/mainwindowsettings.h"
+#include "constants/contextsettings.h"
+#include "core/logging.h"
 #include "core/iconloader.h"
 #include "core/settings.h"
-#include "constants/contextsettings.h"
 #include "settingspage.h"
 #include "settingsdialog.h"
 #include "contextsettingspage.h"
