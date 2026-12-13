@@ -298,6 +298,72 @@ TEST_F(CollectionBackendTest, AddOrUpdateSongsStopsWhenTransactionEnded) {
 
 }
 
+// Makes the next commit fail, a deleted or changed song adds a row which breaks a deferred foreign key, which is only checked when the transaction is committed.
+void FailCommitOnChangedSong(const SharedPtr<Database> &database) {
+
+  QSqlDatabase db(database->Connect());
+  QSqlQuery q(db);
+  ASSERT_TRUE(q.exec(u"PRAGMA foreign_keys = ON"_s));
+  ASSERT_TRUE(q.exec(u"CREATE TABLE commit_parent (id INTEGER PRIMARY KEY)"_s));
+  ASSERT_TRUE(q.exec(u"CREATE TABLE commit_child (parent_id INTEGER REFERENCES commit_parent(id) DEFERRABLE INITIALLY DEFERRED)"_s));
+  ASSERT_TRUE(q.exec(QStringLiteral("CREATE TRIGGER fail_commit_on_delete AFTER DELETE ON %1 BEGIN INSERT INTO commit_child (parent_id) VALUES (1); END").arg(QLatin1String(CollectionManager::kSongsTable))));
+  ASSERT_TRUE(q.exec(QStringLiteral("CREATE TRIGGER fail_commit_on_update AFTER UPDATE ON %1 BEGIN INSERT INTO commit_child (parent_id) VALUES (1); END").arg(QLatin1String(CollectionManager::kSongsTable))));
+
+}
+
+TEST_F(CollectionBackendTest, DeleteSongsIsNotReportedWhenCommitFails) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+  backend_->AddOrUpdateSongs(SongList() << MakeDummySong(1));
+  const SongList songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, songs.count());
+  ASSERT_NO_FATAL_FAILURE(FailCommitOnChangedSong(database_));
+
+  QSignalSpy spy(&*backend_, &CollectionBackend::SongsDeleted);
+  backend_->DeleteSongs(songs);
+
+  EXPECT_EQ(0, spy.count());
+  EXPECT_EQ(1, backend_->GetAllSongs().count());
+
+}
+
+TEST_F(CollectionBackendTest, MarkSongsUnavailableIsNotReportedWhenCommitFails) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+  backend_->AddOrUpdateSongs(SongList() << MakeDummySong(1));
+  const SongList songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, songs.count());
+  ASSERT_NO_FATAL_FAILURE(FailCommitOnChangedSong(database_));
+
+  QSignalSpy spy(&*backend_, &CollectionBackend::SongsDeleted);
+  backend_->MarkSongsUnavailable(songs);
+
+  EXPECT_EQ(0, spy.count());
+  const SongList all_songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, all_songs.count());
+  EXPECT_FALSE(all_songs.constFirst().unavailable());
+
+}
+
+// Without a transaction of its own, the songs would be deleted in the transaction which is open, which can still be rolled back.
+TEST_F(CollectionBackendTest, DeleteSongsIsNotReportedWithoutTransaction) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+  backend_->AddOrUpdateSongs(SongList() << MakeDummySong(1));
+  const SongList songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, songs.count());
+
+  QSqlDatabase db(database_->Connect());
+  ASSERT_TRUE(db.transaction());
+  QSignalSpy spy(&*backend_, &CollectionBackend::SongsDeleted);
+  backend_->DeleteSongs(songs);
+  ASSERT_TRUE(db.rollback());
+
+  EXPECT_EQ(0, spy.count());
+  EXPECT_EQ(1, backend_->GetAllSongs().count());
+
+}
+
 // Test adding a single song to the database, then getting various information back about it.
 // Regression test: when some of the songs of a streaming service could not be fetched, the songs missing from the results were deleted.
 TEST_F(CollectionBackendTest, UpdateSongsBySongIDKeepsMissingSongs) {

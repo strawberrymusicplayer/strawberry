@@ -1098,6 +1098,7 @@ void CollectionBackend::DeleteSongs(const SongList &songs) {
   q.prepare(QStringLiteral("DELETE FROM %1 WHERE ROWID = :id").arg(songs_table_));
 
   ScopedTransaction transaction(&db);
+  if (!transaction.started()) return;
   for (const Song &song : songs) {
     q.BindValue(u":id"_s, song.id());
     if (!q.Exec()) {
@@ -1106,7 +1107,7 @@ void CollectionBackend::DeleteSongs(const SongList &songs) {
     }
   }
 
-  transaction.Commit();
+  if (!transaction.Commit()) return;
 
   Q_EMIT SongsDeleted(songs);
 
@@ -1186,6 +1187,7 @@ void CollectionBackend::MarkSongsUnavailable(const SongList &songs, const bool u
   const qint64 lastseen = QDateTime::currentSecsSinceEpoch();
   SongList changed_songs;
   ScopedTransaction transaction(&db);
+  if (!transaction.started()) return;
   for (const Song &song : songs) {
     query.BindValue(u":id"_s, song.id());
     query.BindValue(u":url1"_s, song.url().toString());
@@ -1203,7 +1205,7 @@ void CollectionBackend::MarkSongsUnavailable(const SongList &songs, const bool u
       changed_songs << song;
     }
   }
-  transaction.Commit();
+  if (!transaction.Commit()) return;
 
   if (changed_songs.isEmpty()) return;
 
