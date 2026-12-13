@@ -659,9 +659,12 @@ void CollectionModel::AddReAddOrUpdateSongsInternal(const SongList &songs) {
   // Apply the derived changes now instead of re-queuing them.
   // Re-queuing appended them to the back of updates_, so when this ran inside a bulk transaction the surrounding layout-change transaction wrapped no tree mutation at all (an empty relayout) and the real work landed in a *second* transaction one tick later — wasting a relayout.
   // It also let those changes fall behind a queued Reset and be lost. Removing first keeps re-added songs (same id, new container) from being skipped.
-  RemoveSongsInternal(songs_removed);
+  // The sort texts of the containers are updated after the songs are added again, a song with a changed container key is often added to the same container, it still has the sort text of the container.
+  QSet<CollectionItem*> sort_text_containers;
+  RemoveSongNodes(songs_removed, sort_text_containers);
   UpdateSongsInternal(songs_updated);
   AddSongsInternal(songs_added);
+  UpdateContainerSortTextsFromSongs(sort_text_containers);
 
 }
 
@@ -878,6 +881,14 @@ void CollectionModel::UpdateContainerSortTextFromSongs(CollectionItem *container
 
 void CollectionModel::RemoveSongsInternal(const SongList &songs) {
 
+  QSet<CollectionItem*> sort_text_containers;
+  RemoveSongNodes(songs, sort_text_containers);
+  UpdateContainerSortTextsFromSongs(sort_text_containers);
+
+}
+
+void CollectionModel::RemoveSongNodes(const SongList &songs, QSet<CollectionItem*> &sort_text_containers) {
+
   if (loading_) return;
 
   // Group song nodes to remove by their parent.
@@ -886,7 +897,6 @@ void CollectionModel::RemoveSongsInternal(const SongList &songs) {
   // RemoveSiblingNodes() collapses contiguous rows under each parent into a single beginRemoveRows/endRemoveRows pair so the proxy refreshes once.
   QHash<CollectionItem*, QList<CollectionItem*>> nodes_by_parent;
   QSet<CollectionItem*> parents;
-  QSet<CollectionItem*> sort_text_containers;
   for (const Song &song : songs) {
     if (!song_nodes_.contains(song.id())) continue;
     filter_update_pending_ = true;
@@ -947,9 +957,16 @@ void CollectionModel::RemoveSongsInternal(const SongList &songs) {
     }
   }
 
+  RemoveUnusedDividers(divider_keys);
+
+}
+
+void CollectionModel::UpdateContainerSortTextsFromSongs(const QSet<CollectionItem*> &containers) {
+
   QList<CollectionItem*> changed_containers;
-  for (CollectionItem *container : std::as_const(sort_text_containers)) {
-    UpdateContainerSortTextFromSongs(container, changed_containers, divider_keys);
+  QSet<QString> previous_divider_keys;
+  for (CollectionItem *container : containers) {
+    UpdateContainerSortTextFromSongs(container, changed_containers, previous_divider_keys);
   }
   // The containers are sorted again by the filter when it's informed of the change.
   if (!bulk_mode_) {
@@ -959,7 +976,7 @@ void CollectionModel::RemoveSongsInternal(const SongList &songs) {
     }
   }
 
-  RemoveUnusedDividers(divider_keys);
+  RemoveUnusedDividers(previous_divider_keys);
 
 }
 
