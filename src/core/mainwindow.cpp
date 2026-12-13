@@ -1141,7 +1141,12 @@ MainWindow::MainWindow(Application *app,
 }
 
 MainWindow::~MainWindow() {
+
+  // Still exists when it could not be destroyed in Exit().
+  settings_dialog_.reset();
+
   delete ui_;
+
 }
 
 void MainWindow::ReloadSettings() {
@@ -1443,7 +1448,16 @@ void MainWindow::Exit() {
   ++exit_count_;
 
   // Make sure Settings dialog is destroyed first.
-  settings_dialog_.reset();
+  // A settings page can be waiting for a message box or a file or color dialog, which runs its own event loop, and the message box is destroyed by the page when it's closed.
+  // Then the settings dialog is only hidden, and destroyed together with the main window, when all event loops have finished.
+  if (settings_dialog_) {
+    if (QThread::currentThread()->loopLevel() > 1 || QApplication::activeModalWidget()) {
+      settings_dialog_->hide();
+    }
+    else {
+      settings_dialog_.reset();
+    }
+  }
 
   if (exit_count_ > 1) {
     // Asked to quit again. Never quit the event loop directly here: exec() would return with the subsystems still running in their own threads, and Application's destructor would then delete them from this thread.
