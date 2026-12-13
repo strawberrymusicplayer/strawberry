@@ -937,6 +937,41 @@ TEST_F(SingleSong, MarkSongsUnavailableUpdatesLastSeen) {
 
 }
 
+// Regression test: an unavailable song wasn't expired when a playlist item of another source had the same ID, like a song of a streaming service.
+TEST_F(SingleSong, ExpireSongsIgnoresPlaylistItemsOfOtherSources) {
+
+  AddDummySong();
+  if (HasFatalFailure()) return;
+
+  Song song = backend_->GetSongById(1);
+  ASSERT_TRUE(song.is_valid());
+  backend_->MarkSongsUnavailable(SongList() << song);
+  {
+    QSqlDatabase db(database_->Connect());
+    QSqlQuery q(db);
+    ASSERT_TRUE(q.exec(QStringLiteral("UPDATE %1 SET lastseen = 1").arg(QLatin1String(CollectionManager::kSongsTable))));
+    ASSERT_TRUE(q.exec(QStringLiteral("INSERT INTO playlist_items (playlist, type, collection_id) VALUES (1, %1, 1)").arg(static_cast<int>(Song::Source::Subsonic))));
+  }
+
+  // A playlist item of the song itself keeps it.
+  {
+    QSqlDatabase db(database_->Connect());
+    QSqlQuery q(db);
+    ASSERT_TRUE(q.exec(QStringLiteral("INSERT INTO playlist_items (playlist, type, collection_id) VALUES (2, %1, 1)").arg(static_cast<int>(Song::Source::Collection))));
+  }
+  backend_->ExpireSongs(1, 1);
+  EXPECT_TRUE(backend_->GetSongById(1).is_valid());
+
+  {
+    QSqlDatabase db(database_->Connect());
+    QSqlQuery q(db);
+    ASSERT_TRUE(q.exec(u"DELETE FROM playlist_items WHERE playlist = 2"_s));
+  }
+  backend_->ExpireSongs(1, 1);
+  EXPECT_FALSE(backend_->GetSongById(1).is_valid());
+
+}
+
 // A scan only updates the songs when it's finished, the user set data changed since the scan read the song, for example by playing the song during the scan, is kept.
 TEST_F(SingleSong, ScannedSongKeepsUserSetDataChangedDuringScan) {
 
