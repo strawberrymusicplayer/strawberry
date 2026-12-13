@@ -27,6 +27,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QByteArray>
+#include <QDateTime>
 #include <QString>
 #include <QUrl>
 #include <QHostAddress>
@@ -160,6 +161,39 @@ TEST_F(OAuthenticatorTest, TokenIsSaved) {
   EXPECT_TRUE(spy_finished.first().value(0).toBool());
   EXPECT_TRUE(oauth_->authenticated());
   EXPECT_EQ(SavedAccessToken(), u"access_token"_s);
+
+}
+
+// An expired access token is not used with client credentials, a new one can be requested, unless it's refreshed instead.
+TEST_F(OAuthenticatorTest, ExpiredAccessTokenIsNotAuthenticated) {
+
+  const auto load_session = [this](const qint64 age, const QString &refresh_token) {
+    Settings s;
+    s.beginGroup(QLatin1String(kSettingsGroup));
+    s.setValue(u"token_type"_s, u"Bearer"_s);
+    s.setValue(u"access_token"_s, u"access_token"_s);
+    s.setValue(u"refresh_token"_s, refresh_token);
+    s.setValue(u"expires_in"_s, 3600);
+    s.setValue(u"login_time"_s, QDateTime::currentSecsSinceEpoch() - age);
+    s.endGroup();
+    oauth_->LoadSession();
+  };
+
+  load_session(0, QString());
+  EXPECT_TRUE(oauth_->authenticated());
+  EXPECT_EQ("Bearer access_token", oauth_->authorization_header().toStdString());
+
+  load_session(7200, QString());
+  EXPECT_FALSE(oauth_->authenticated());
+  EXPECT_TRUE(oauth_->authorization_header().isEmpty());
+
+  load_session(7200, u"refresh_token"_s);
+  EXPECT_TRUE(oauth_->authenticated());
+
+  // The user has to log in, so it's used until the server rejects it.
+  oauth_->set_type(OAuthenticator::Type::Authorization_Code);
+  load_session(7200, QString());
+  EXPECT_TRUE(oauth_->authenticated());
 
 }
 

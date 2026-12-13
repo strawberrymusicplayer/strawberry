@@ -72,7 +72,7 @@ class OAuthenticator : public QObject {
   qint64 expires_in() const { return expires_in_; }
   QString country_code() const { return country_code_; }
   quint64 user_id() const { return user_id_; }
-  bool authenticated() const { return !token_type_.isEmpty() && !access_token_.isEmpty(); }
+  bool authenticated() const;
 
   QByteArray authorization_header() const;
 
@@ -94,6 +94,7 @@ class OAuthenticator : public QObject {
   using ParamList = QList<Param>;
 
   QString GrantType() const;
+  bool AccessTokenExpired() const;
   void StartRefreshLoginTimer();
   void ScheduleRefreshRetry();
   void AbortReplies();

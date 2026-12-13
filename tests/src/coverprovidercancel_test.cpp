@@ -26,6 +26,7 @@
 #include <QList>
 #include <QPointer>
 #include <QByteArray>
+#include <QDateTime>
 #include <QString>
 #include <QUrl>
 #include <QUrlQuery>
@@ -310,10 +311,11 @@ TEST_F(OpenTidalCoverProviderCancelTest, SecondRejectedRequestKeepsLogin) {
   network_->FinishReplyUnauthorized(1);
   network_->FinishReply(2, kOpenTidalAccessToken);
 
-  // The second search is sent again, and the third search is sent.
-  ASSERT_TRUE(network_->WaitForRequests(5)) << network_->Paths().join(u", "_s).toStdString();
+  // The rejected searches are sent again, and the third search is sent.
+  ASSERT_TRUE(network_->WaitForRequests(6)) << network_->Paths().join(u", "_s).toStdString();
   EXPECT_TRUE(network_->Queries().at(3).contains(u"Second Artist"_s)) << network_->Queries().at(3).toStdString();
-  EXPECT_TRUE(network_->Queries().at(4).contains(u"Third Artist"_s)) << network_->Queries().at(4).toStdString();
+  EXPECT_TRUE(network_->Queries().at(4).contains(u"First Artist"_s)) << network_->Queries().at(4).toStdString();
+  EXPECT_TRUE(network_->Queries().at(5).contains(u"Third Artist"_s)) << network_->Queries().at(5).toStdString();
 
 }
 
@@ -329,9 +331,10 @@ TEST_F(OpenTidalCoverProviderCancelTest, RejectedRequestAfterLoginKeepsNewAccess
   network_->FinishReply(2, kOpenTidalAccessToken);
   network_->FinishReplyUnauthorized(1);
 
-  ASSERT_TRUE(provider_->StartSearch(u"Third Artist"_s, u"Third Album"_s, QString(), 3));
-  ASSERT_TRUE(network_->WaitForRequests(4));
-  EXPECT_TRUE(network_->Queries().last().contains(u"Third Artist"_s)) << network_->Paths().last().toStdString();
+  // Both searches are sent again.
+  ASSERT_TRUE(network_->WaitForRequests(5));
+  EXPECT_TRUE(network_->Queries().at(3).contains(u"Second Artist"_s)) << network_->Paths().at(3).toStdString();
+  EXPECT_TRUE(network_->Queries().at(4).contains(u"First Artist"_s)) << network_->Paths().at(4).toStdString();
   ASSERT_TRUE(network_->replies.last());
   EXPECT_EQ("Bearer new_token", network_->replies.last()->request().rawHeader("Authorization").toStdString());
 
@@ -356,8 +359,72 @@ TEST_F(OpenTidalCoverProviderCancelTest, ChangedApiCredentialsWhileLoggingInLogs
   ASSERT_TRUE(network_->WaitForRequests(3));
   EXPECT_TRUE(network_->Paths().last().endsWith(u"/oauth2/token"_s)) << network_->Paths().last().toStdString();
   network_->FinishReply(2, kOpenTidalAccessToken);
-  ASSERT_TRUE(network_->WaitForRequests(4));
+  ASSERT_TRUE(network_->WaitForRequests(5));
   EXPECT_TRUE(network_->Queries().last().contains(u"Second Artist"_s)) << network_->Queries().last().toStdString();
+
+}
+
+// Regression test: the saved access token was used after it expired, so the first search was rejected and finished without results.
+TEST_F(OpenTidalCoverProviderCancelTest, ExpiredAccessTokenLogsInBeforeSearching) {
+
+  Settings s;
+  s.beginGroup(u"OpenTidal"_s);
+  s.setValue(u"login_time"_s, QDateTime::currentSecsSinceEpoch() - 7200);
+  s.setValue(u"expires_in"_s, 3600);
+  s.endGroup();
+  provider_ = std::make_unique<OpenTidalCoverProvider>(network_);
+
+  ASSERT_TRUE(provider_->StartSearch(u"Artist"_s, u"Album"_s, QString(), 1));
+  ASSERT_TRUE(network_->WaitForRequests(1));
+  EXPECT_TRUE(network_->Paths().last().endsWith(u"/oauth2/token"_s)) << network_->Paths().last().toStdString();
+  network_->FinishReply(0, kOpenTidalAccessToken);
+
+  ASSERT_TRUE(network_->WaitForRequests(2));
+  ASSERT_TRUE(network_->replies.last());
+  EXPECT_EQ("Bearer new_token", network_->replies.last()->request().rawHeader("Authorization").toStdString());
+
+}
+
+// Regression test: the request which was rejected first was not sent again after logging in, so its search was finished without results.
+TEST_F(OpenTidalCoverProviderCancelTest, RejectedRequestIsSentAgainOnce) {
+
+  QSignalSpy spy(&*provider_, &CoverProvider::SearchFinished);
+
+  ASSERT_TRUE(provider_->StartSearch(u"Artist"_s, u"Album"_s, QString(), 1));
+  ASSERT_TRUE(network_->WaitForRequests(1));
+  network_->FinishReplyUnauthorized(0);
+  EXPECT_EQ(0, spy.count());
+
+  ASSERT_TRUE(network_->WaitForRequests(2));
+  network_->FinishReply(1, kOpenTidalAccessToken);
+  ASSERT_TRUE(network_->WaitForRequests(3));
+  EXPECT_TRUE(network_->Queries().last().contains(u"Artist"_s)) << network_->Paths().last().toStdString();
+
+  // When the new access token is rejected too, the search is finished.
+  network_->FinishReplyUnauthorized(2);
+  EXPECT_EQ(1, spy.count());
+  QTest::qWait(1000);
+  EXPECT_EQ(2, network_->Paths().filter(u"/searchResults"_s).count()) << network_->Paths().join(u", "_s).toStdString();
+  EXPECT_EQ(1, spy.count());
+
+}
+
+// When logging in failed, a request which is rejected later finishes its search, instead of waiting until logging in is tried again.
+TEST_F(OpenTidalCoverProviderCancelTest, RejectedRequestAfterFailedLoginFinishesSearch) {
+
+  QSignalSpy spy(&*provider_, &CoverProvider::SearchFinished);
+
+  ASSERT_TRUE(provider_->StartSearch(u"First Artist"_s, u"First Album"_s, QString(), 1));
+  ASSERT_TRUE(provider_->StartSearch(u"Second Artist"_s, u"Second Album"_s, QString(), 2));
+  ASSERT_TRUE(network_->WaitForRequests(2));
+
+  network_->FinishReplyUnauthorized(0);
+  ASSERT_TRUE(network_->WaitForRequests(3));
+  network_->FinishReplyUnauthorized(2);
+  EXPECT_EQ(1, spy.count());
+
+  network_->FinishReplyUnauthorized(1);
+  EXPECT_EQ(2, spy.count());
 
 }
 
