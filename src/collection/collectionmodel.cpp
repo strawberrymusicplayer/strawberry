@@ -1518,12 +1518,11 @@ QString CollectionModel::SkipArticles(QString name) {
 
 bool CollectionModel::IsSongTitleDataChanged(const Song &song1, const Song &song2) {
 
+  // The title is shown with the artist when the song is a compilation, also when it was detected or set in Strawberry, not only by the tag.
   return song1.url() != song2.url() ||
          song1.track() != song2.track() ||
          song1.disc() != song2.disc() ||
-         song1.title() != song2.title() ||
-         song1.compilation() != song2.compilation() ||
-         (song1.compilation() && song1.artist() != song2.artist());
+         song1.TitleWithCompilationArtist() != song2.TitleWithCompilationArtist();
 
 }
 

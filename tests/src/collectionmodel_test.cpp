@@ -423,6 +423,35 @@ TEST_F(CollectionModelTest, ContainerIsSortedAgainWhenSortTagChanges) {
 
 }
 
+// Regression test: the title of a song which became a compilation by being set or detected as one, not by its tag, was shown with the artist, but the view wasn't informed.
+TEST_F(CollectionModelTest, SongTitleIsUpdatedWhenItBecomesCompilation) {
+
+  // Grouped by genre only, the song stays in the same container when it becomes a compilation, the albums of other artists than compilations are separated by the album artist.
+  UseDatabaseFile();
+  AddSong(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+  model_->SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::Genre));
+  // The model is reset when it starts loading the songs, and again when they're loaded.
+  ASSERT_TRUE(WaitForResets(&spy_reset, 2));
+  Drain();
+
+  const QList<CollectionItem*> song_nodes = model_->song_nodes();
+  ASSERT_EQ(1, song_nodes.count());
+  const QModelIndex song_index = model_->ItemToIndex(song_nodes.first());
+  ASSERT_EQ(u"Title"_s, song_index.data().toString());
+
+  Song compilation_song = song_nodes.first()->metadata;
+  compilation_song.set_compilation_on(true);
+  QSignalSpy spy_data_changed(&*model_, &CollectionModel::dataChanged);
+  model_->AddReAddOrUpdate(SongList() << compilation_song);
+  Drain();
+
+  EXPECT_EQ(u"Artist - Title"_s, song_index.data().toString());
+  const bool song_changed = std::any_of(spy_data_changed.cbegin(), spy_data_changed.cend(), [&song_index](const QList<QVariant> &arguments) { return arguments.at(0).toModelIndex() == song_index; });
+  EXPECT_TRUE(song_changed);
+
+}
+
 TEST_F(CollectionModelTest, MixedCaseHeaders) {
 
   AddSong(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
