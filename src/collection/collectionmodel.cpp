@@ -1075,6 +1075,9 @@ CollectionItem *CollectionModel::CreateContainerItem(const GroupBy group_by, con
     item->sort_text.prepend(divider_key + QLatin1Char(' '));
   }
   item->divider_key = divider_key;
+  if (IsAlbumGroupBy(group_by)) {
+    item->album_icon_cache_key = AlbumIconPixmapCacheKey(backend_->source(), song);
+  }
 
   container_nodes_[container_level].insert(item->container_key, item);
 
@@ -1207,9 +1210,14 @@ void CollectionModel::LoadSongsFromSqlAsyncFinished() {
 
 }
 
-QString CollectionModel::AlbumIconPixmapCacheKey(const CollectionItem *item) const {
+QString CollectionModel::AlbumIconPixmapCacheKey(const Song::Source source, const Song &song) {
 
-  return Song::TextForSource(backend_->source()) + QLatin1Char('/') + item->container_key;
+  // The parts are percent encoded, so they're separated by the slashes.
+  QStringList parts = QStringList() << Song::TextForSource(source);
+  for (const QString &part : {song.effective_albumartist(), song.album(), song.album_id(), song.grouping()}) {
+    parts << QString::fromLatin1(QUrl::toPercentEncoding(part));
+  }
+  return parts.join(QLatin1Char('/'));
 
 }
 
@@ -1222,11 +1230,13 @@ QUrl CollectionModel::AlbumIconPixmapDiskCacheKey(const QString &cache_key) {
 void CollectionModel::ClearItemPixmapCache(CollectionItem *item) {
 
   // Remove from pixmap cache
-  const QString cache_key = AlbumIconPixmapCacheKey(item);
-  QPixmapCache::remove(cache_key);
-  if (use_disk_cache_ && icon_disk_cache_) icon_disk_cache_->remove(AlbumIconPixmapDiskCacheKey(cache_key));
-  if (pending_cache_keys_.contains(cache_key)) {
-    pending_cache_keys_.remove(cache_key);
+  const QString &cache_key = item->album_icon_cache_key;
+  if (!cache_key.isEmpty()) {
+    QPixmapCache::remove(cache_key);
+    if (use_disk_cache_ && icon_disk_cache_) icon_disk_cache_->remove(AlbumIconPixmapDiskCacheKey(cache_key));
+    if (pending_cache_keys_.contains(cache_key)) {
+      pending_cache_keys_.remove(cache_key);
+    }
   }
 
   // Remove from pending art loading
@@ -1281,7 +1291,8 @@ QVariant CollectionModel::AlbumIcon(CollectionItem *item) {
 
   // Check the cache for a pixmap we already loaded.
   // The thumbnails have the size for the device pixel ratio, a thumbnail for another device pixel ratio is loaded again and replaced, so there is only one thumbnail for each album, which is removed when the cover changes.
-  const QString cache_key = AlbumIconPixmapCacheKey(item);
+  const QString cache_key = item->album_icon_cache_key;
+  if (cache_key.isEmpty()) return NoCoverPixmap();
   const qreal device_pixel_ratio = qGuiApp->devicePixelRatio();
 
   QPixmap cached_pixmap;
@@ -1308,14 +1319,15 @@ QVariant CollectionModel::AlbumIcon(CollectionItem *item) {
     return NoCoverPixmap();
   }
 
-  // No art is cached and we're not loading it already.  Load art for the first song in the album.
+  // No art is cached and we're not loading it already.  Load art for the first song of the album of the thumbnail, a container can have songs of several albums, like when grouping by album only.
   const SongList songs = GetChildSongs(item);
   if (!songs.isEmpty()) {
+    const SongList::const_iterator album_song = std::find_if(songs.cbegin(), songs.cend(), [this, &cache_key](const Song &song) { return AlbumIconPixmapCacheKey(backend_->source(), song) == cache_key; });
     AlbumCoverLoaderOptions cover_loader_options(AlbumCoverLoaderOptions::Option::ScaledImage | AlbumCoverLoaderOptions::Option::PadScaledImage);
     cover_loader_options.desired_scaled_size = QSize(kPrettyCoverSize, kPrettyCoverSize);
     cover_loader_options.device_pixel_ratio = device_pixel_ratio;
     cover_loader_options.types = cover_types_;
-    const quint64 id = albumcover_loader_->LoadImageAsync(cover_loader_options, songs.first());
+    const quint64 id = albumcover_loader_->LoadImageAsync(cover_loader_options, album_song == songs.cend() ? songs.first() : *album_song);
     pending_art_[id] = ItemAndCacheKey(item, cache_key);
     pending_cache_keys_.insert(cache_key);
   }

@@ -41,6 +41,7 @@ class CollectionItem : public SimpleTreeItem<CollectionItem> {
   Song metadata;
   CollectionItem *compilation_artist_node_;
   QString divider_key;
+  QString album_icon_cache_key;
 
  private:
   Q_DISABLE_COPY(CollectionItem)

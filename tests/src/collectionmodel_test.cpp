@@ -1817,7 +1817,7 @@ TEST_F(CollectionModelTest, AlbumThumbnailKeepsAspectRatioAndUsesDevicePixelRati
   ASSERT_TRUE(album_index.isValid());
 
   // Thumbnails for another device pixel ratio are not used, they are loaded again and replaced.
-  const QString cache_key = Song::TextForSource(Song::Source::Collection) + u'/' + album_index.data(CollectionModel::Role_ContainerKey).toString();
+  const QString cache_key = CollectionModel::AlbumIconPixmapCacheKey(Song::Source::Collection, song);
   QPixmap other_pixmap(CollectionModel::kPrettyCoverSize, CollectionModel::kPrettyCoverSize);
   other_pixmap.setDevicePixelRatio(qGuiApp->devicePixelRatio() * 2);
   QPixmapCache::insert(cache_key, other_pixmap);
@@ -1912,6 +1912,77 @@ TEST_F(CollectionModelTest, ThumbnailIsLoadedAgainWhenCoverIsSavedToSameFile) {
 
 }
 
+// Regression test: the thumbnails were cached by the container, which depends on the grouping, so a cover changed in one grouping kept the thumbnail of the old cover in the other groupings.
+TEST_F(CollectionModelTest, ThumbnailIsLoadedAgainInOtherGroupingWhenCoverChanges) {
+
+  ASSERT_TRUE(temp_dir_.isValid());
+  const QString cover_filename = temp_dir_.path() + u"/cover.png"_s;
+  QImage cover(100, 100, QImage::Format_ARGB32);
+  cover.fill(Qt::red);
+  ASSERT_TRUE(cover.save(cover_filename));
+
+  // The songs are loaded from the database when the grouping changes.
+  UseDatabaseFile();
+  QPixmapCache::clear();
+  model_ = make_unique<CollectionModel>(backend_, make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>()));
+  collection_filter_ = model_->filter();
+
+  Song song;
+  song.Init(u"Title"_s, u"Grouping cover artist"_s, u"Grouping cover album"_s, 123);
+  song.set_year(1981);
+  song.set_mtime(0);
+  song.set_ctime(0);
+  song.set_art_manual(QUrl::fromLocalFile(cover_filename));
+  AddSong(song);
+
+  const auto set_grouping = [this](const CollectionModel::GroupBy album_group_by) {
+    QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+    model_->SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::AlbumArtist, album_group_by));
+    // The model is reset when it starts loading the songs, and again when they're loaded.
+    if (!WaitForResets(&spy_reset, 2)) return false;
+    Drain();
+    return true;
+  };
+
+  // A cached thumbnail is returned right away, otherwise the cover is loaded first.
+  const auto thumbnail_color = [this]() {
+    QModelIndex artist_index;
+    for (int i = 0; i < model_->rowCount(QModelIndex()); ++i) {
+      const QModelIndex idx = model_->index(i, 0, QModelIndex());
+      if (!idx.data(CollectionModel::Role_IsDivider).toBool()) artist_index = idx;
+    }
+    const QModelIndex album_index = model_->index(0, 0, artist_index);
+    if (!album_index.isValid()) return QColor();
+    const auto center_color = [&album_index]() {
+      const QImage image = album_index.data(Qt::DecorationRole).value<QPixmap>().toImage();
+      return image.pixelColor(image.width() / 2, image.height() / 2);
+    };
+    QSignalSpy spy_data_changed(&*model_, &CollectionModel::dataChanged);
+    const QColor color = center_color();
+    if (color == QColor(Qt::red) || color == QColor(Qt::blue)) return color;
+    QElapsedTimer timer;
+    timer.start();
+    while (spy_data_changed.isEmpty() && timer.elapsed() < 10000) spy_data_changed.wait(100);
+    return center_color();
+  };
+
+  ASSERT_TRUE(set_grouping(CollectionModel::GroupBy::YearAlbum));
+  ASSERT_EQ(QColor(Qt::red), thumbnail_color());
+
+  // The cover changes while the songs are grouped by album without the year.
+  ASSERT_TRUE(set_grouping(CollectionModel::GroupBy::Album));
+  ASSERT_EQ(QColor(Qt::red), thumbnail_color());
+  cover.fill(Qt::blue);
+  ASSERT_TRUE(cover.save(cover_filename));
+  backend_->UpdateManualAlbumArt(song.effective_albumartist(), song.album(), QUrl::fromLocalFile(cover_filename));
+  Drain();
+  ASSERT_EQ(QColor(Qt::blue), thumbnail_color());
+
+  ASSERT_TRUE(set_grouping(CollectionModel::GroupBy::YearAlbum));
+  EXPECT_EQ(QColor(Qt::blue), thumbnail_color());
+
+}
+
 // Regression test: a file with an embedded cover which was changed, like when the embedded cover was replaced with a tag editor, kept the thumbnail of the old cover.
 TEST_F(CollectionModelTest, ThumbnailIsClearedWhenFileWithEmbeddedCoverChanges) {
 
@@ -1931,7 +2002,7 @@ TEST_F(CollectionModelTest, ThumbnailIsClearedWhenFileWithEmbeddedCoverChanges) 
   const QModelIndex album_index = model_->index(0, 0, artist_index);
   ASSERT_TRUE(album_index.isValid());
 
-  const QString cache_key = Song::TextForSource(Song::Source::Collection) + u'/' + album_index.data(CollectionModel::Role_ContainerKey).toString();
+  const QString cache_key = CollectionModel::AlbumIconPixmapCacheKey(Song::Source::Collection, song);
   QPixmap pixmap(CollectionModel::kPrettyCoverSize, CollectionModel::kPrettyCoverSize);
   pixmap.fill(Qt::red);
   ASSERT_TRUE(QPixmapCache::insert(cache_key, pixmap));
