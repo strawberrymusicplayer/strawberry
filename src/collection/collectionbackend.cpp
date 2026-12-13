@@ -719,6 +719,7 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
 
   SongList added_songs;
   SongList changed_songs;
+  SongList deleted_songs;
 
   // Prepare the queries once, and only bind the values for each song.
   SqlQuery q_check_dir(db);
@@ -734,6 +735,10 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
   SqlQuery q_find_url(db);
   // The CUE sheet is matched too, the media file of a CUE sheet can also have a song for the whole media file, for example while the CUE sheet can't be read, which starts at the same position as the first CUE song.
   q_find_url.prepare(QStringLiteral("SELECT %1 FROM %2 WHERE (url = :url1 OR url = :url2 OR url = :url3 OR url = :url4) AND beginning = :beginning AND IFNULL(cue_path, '') = :cue_path ORDER BY unavailable ASC LIMIT 1").arg(Song::kRowIdColumnSpec, songs_table_));
+  SqlQuery q_find_other_url(db);
+  q_find_other_url.prepare(QStringLiteral("SELECT %1 FROM %2 WHERE (url = :url1 OR url = :url2 OR url = :url3 OR url = :url4) AND beginning = :beginning AND IFNULL(cue_path, '') = :cue_path AND ROWID != :id").arg(Song::kRowIdColumnSpec, songs_table_));
+  SqlQuery q_delete(db);
+  q_delete.prepare(QStringLiteral("DELETE FROM %1 WHERE ROWID = :id").arg(songs_table_));
   SqlQuery q_update(db);
   q_update.prepare(QStringLiteral("UPDATE %1 SET %2 WHERE ROWID = :id").arg(songs_table_, Song::kUpdateSpec));
   SqlQuery q_insert(db);
@@ -741,6 +746,45 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
 
   // Songs are usually added in batches from the same directory, so remember which directories exist.
   QHash<int, bool> directory_exists;
+
+  QSet<int> updated_song_ids;
+  for (const Song &song : songs) {
+    if (song.id() != -1) updated_song_ids.insert(song.id());
+  }
+
+  // A song which is moved to the path of another song, like when a file is overwritten by organizing, replaces it, otherwise the URL of the song is not unique, and the song can't be updated.
+  // The other song's file was replaced, or it's an unavailable song for a file which is gone.
+  // When the other song is updated too, like when two files are swapped, it isn't removed.
+  const auto delete_songs_with_url = [this, &q_find_other_url, &q_delete, &updated_song_ids, &deleted_songs](const Song &song) {
+    q_find_other_url.BindValue(u":url1"_s, song.url().toString());
+    q_find_other_url.BindValue(u":url2"_s, song.url().toString(QUrl::FullyEncoded));
+    q_find_other_url.BindValue(u":url3"_s, song.url().toEncoded(QUrl::FullyDecoded));
+    q_find_other_url.BindValue(u":url4"_s, song.url().toEncoded(QUrl::FullyEncoded));
+    q_find_other_url.BindValue(u":beginning"_s, song.beginning_nanosec());
+    // Not a null string, which would be bound as NULL.
+    q_find_other_url.BindValue(u":cue_path"_s, song.has_cue() ? song.cue_path() : u""_s);
+    q_find_other_url.BindValue(u":id"_s, song.id());
+    if (!q_find_other_url.Exec()) {
+      db_->ReportErrors(q_find_other_url);
+      return false;
+    }
+    SongList other_songs;
+    while (q_find_other_url.next()) {
+      Song other_song(source_);
+      other_song.InitFromQuery(q_find_other_url, true);
+      if (!updated_song_ids.contains(other_song.id())) other_songs << other_song;
+    }
+    q_find_other_url.finish();
+    for (const Song &other_song : std::as_const(other_songs)) {
+      q_delete.BindValue(u":id"_s, other_song.id());
+      if (!q_delete.Exec()) {
+        db_->ReportErrors(q_delete);
+        return false;
+      }
+      deleted_songs << other_song;
+    }
+    return true;
+  };
 
   const auto update_song = [this, &q_update](const Song &song_to_update) {
     song_to_update.BindToQuery(&q_update);
@@ -808,6 +852,11 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
         q_current_song.finish();
         if (!current_song.is_valid()) continue;
         updated_song.MergeUserSetDataChangedSince(previous_song_it.value(), current_song);
+      }
+
+      if (!delete_songs_with_url(updated_song)) {
+        if (!transaction.active()) return;
+        continue;
       }
 
       // Update
@@ -901,6 +950,7 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
 
   if (!transaction.Commit()) return;
 
+  if (!deleted_songs.isEmpty()) Q_EMIT SongsDeleted(deleted_songs);
   if (!added_songs.isEmpty()) Q_EMIT SongsAdded(added_songs);
   if (!changed_songs.isEmpty()) Q_EMIT SongsChanged(changed_songs);
 

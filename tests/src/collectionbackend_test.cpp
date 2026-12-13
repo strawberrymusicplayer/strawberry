@@ -21,6 +21,7 @@
 
 #include <memory>
 #include <functional>
+#include <optional>
 
 #include "gtest_include.h"
 
@@ -934,6 +935,59 @@ TEST_F(SingleSong, MarkSongsUnavailableUpdatesLastSeen) {
   song = backend_->GetSongById(1);
   EXPECT_FALSE(song.unavailable());
   EXPECT_EQ(2, song.lastseen());
+
+}
+
+// Regression test: a song moved to the path of another song, like when a file is overwritten by organizing, couldn't be updated, the URL is unique, so the song kept the old path, and its statistics were lost.
+TEST_F(CollectionBackendTest, SongMovedToPathOfOtherSongReplacesIt) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+  Song moved_song = MakeDummySong(1);
+  moved_song.set_url(QUrl::fromLocalFile(u"/tmp/moved.flac"_s));
+  moved_song.set_playcount(5);
+  Song other_song = MakeDummySong(1);
+  other_song.set_url(QUrl::fromLocalFile(u"/tmp/other.flac"_s));
+  backend_->AddOrUpdateSongs(SongList() << moved_song << other_song);
+  moved_song = backend_->GetSongsByUrl(QUrl::fromLocalFile(u"/tmp/moved.flac"_s)).value(0);
+  other_song = backend_->GetSongsByUrl(QUrl::fromLocalFile(u"/tmp/other.flac"_s)).value(0);
+  ASSERT_TRUE(moved_song.is_valid());
+  ASSERT_TRUE(other_song.is_valid());
+
+  QSignalSpy spy_deleted(&*backend_, &CollectionBackend::SongsDeleted);
+  backend_->SongPathChanged(moved_song, QFileInfo(u"/tmp/other.flac"_s), std::nullopt);
+
+  const Song song = backend_->GetSongById(moved_song.id());
+  ASSERT_TRUE(song.is_valid());
+  EXPECT_EQ(QUrl::fromLocalFile(u"/tmp/other.flac"_s), song.url());
+  EXPECT_EQ(5U, song.playcount());
+  EXPECT_FALSE(backend_->GetSongById(other_song.id()).is_valid());
+  ASSERT_EQ(1, spy_deleted.count());
+  const SongList deleted_songs = spy_deleted.at(0).at(0).value<SongList>();
+  ASSERT_EQ(1, deleted_songs.count());
+  EXPECT_EQ(other_song.id(), deleted_songs.at(0).id());
+
+}
+
+// Two songs which are swapped in one update don't remove each other.
+TEST_F(CollectionBackendTest, SwappedSongsAreNotRemoved) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+  Song song1 = MakeDummySong(1);
+  song1.set_url(QUrl::fromLocalFile(u"/tmp/1.flac"_s));
+  Song song2 = MakeDummySong(1);
+  song2.set_url(QUrl::fromLocalFile(u"/tmp/2.flac"_s));
+  backend_->AddOrUpdateSongs(SongList() << song1 << song2);
+  song1 = backend_->GetSongsByUrl(QUrl::fromLocalFile(u"/tmp/1.flac"_s)).value(0);
+  song2 = backend_->GetSongsByUrl(QUrl::fromLocalFile(u"/tmp/2.flac"_s)).value(0);
+  ASSERT_TRUE(song1.is_valid());
+  ASSERT_TRUE(song2.is_valid());
+
+  song1.set_url(QUrl::fromLocalFile(u"/tmp/2.flac"_s));
+  song2.set_url(QUrl::fromLocalFile(u"/tmp/1.flac"_s));
+  backend_->AddOrUpdateSongs(SongList() << song1 << song2);
+
+  EXPECT_TRUE(backend_->GetSongById(song1.id()).is_valid());
+  EXPECT_TRUE(backend_->GetSongById(song2.id()).is_valid());
 
 }
 
