@@ -239,6 +239,9 @@ QNetworkRequest PlexService::CreatePlexTvRequest(const QUrl &url) const {
   network_request.setRawHeader("Accept", "application/json");
   network_request.setRawHeader("X-Plex-Product", kClientProduct);
   network_request.setRawHeader("X-Plex-Client-Identifier", client_id_.toUtf8());
+  // The replies are about the account, like the token when logging in, which is polled with the same URL, so they're neither loaded from nor saved in the disk cache, also before the token is known.
+  network_request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+  network_request.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
   if (!token_.isEmpty()) {
     network_request.setRawHeader("X-Plex-Token", token_.toUtf8());
   }

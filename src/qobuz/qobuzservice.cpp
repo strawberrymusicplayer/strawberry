@@ -386,6 +386,9 @@ void QobuzService::OAuthRedirectReceived() {
   QNetworkRequest network_request(callback_url);
   network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
   network_request.setRawHeader("X-App-Id", app_id_.toUtf8());
+  // The reply has the user's token, the network access manager would save it in the disk cache, since the request has no authorization header.
+  network_request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+  network_request.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
 
   QNetworkReply *reply = network_->get(network_request);
   replies_ << reply;
