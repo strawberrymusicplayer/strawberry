@@ -101,6 +101,10 @@ void SettingsPage::Reject() {
   changed_ = false;
 }
 
+bool SettingsPage::exiting() const {
+  return dialog_ && dialog_->is_exiting();
+}
+
 void SettingsPage::Apply() {
 
   if (!ui_widget_) {

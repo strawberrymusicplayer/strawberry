@@ -1451,7 +1451,7 @@ void MainWindow::Exit() {
   // The settings dialog is only hidden, it's destroyed together with the main window, since a settings page can be waiting for a message box or a file, color or font dialog it owns.
   // A native dialog runs neither a Qt event loop nor is it the active modal widget, so it's not possible to tell when it's safe to destroy the settings dialog here.
   if (settings_dialog_) {
-    settings_dialog_->hide();
+    settings_dialog_->Exit();
   }
 
   if (exit_count_ > 1) {

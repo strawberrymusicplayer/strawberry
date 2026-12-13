@@ -236,6 +236,8 @@ void QobuzSettingsPage::ApiCredentialsFetched(const QString &app_id, const QStri
   ui_->button_fetch_api_credentials->setEnabled(true);
   ui_->button_fetch_api_credentials->setText(tr("Fetch API Credentials"));
 
+  if (exiting()) return;
+
   QMessageBox::information(this, tr("API credentials fetched"), tr("API credentials have been successfully fetched. Click Login to authenticate via your browser."));
 
 }
@@ -244,6 +246,8 @@ void QobuzSettingsPage::ApiCredentialsFetchError(const QString &error) {
 
   ui_->button_fetch_api_credentials->setEnabled(true);
   ui_->button_fetch_api_credentials->setText(tr("Fetch API Credentials"));
+
+  if (exiting()) return;
 
   QMessageBox::warning(this, tr("Credential fetch failed"), error);
 

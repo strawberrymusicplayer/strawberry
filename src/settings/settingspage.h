@@ -70,6 +70,8 @@ class SettingsPage : public QWidget {
   // The dialog that this page belongs to.
   SettingsDialog *dialog() const { return dialog_; }
 
+  bool exiting() const;
+
   void set_changed() { changed_ = true; }
 
   static void ComboBoxLoadFromSettings(const Settings &s, QComboBox *combobox, const QString &setting, const QString &default_value);

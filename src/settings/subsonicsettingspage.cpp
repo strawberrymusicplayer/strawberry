@@ -288,7 +288,9 @@ void SubsonicSettingsPage::SavePasswordFinished() {
     password_save_failed_ = true;
     unsaved_password_ = saving_password_;
     set_changed();
-    QMessageBox::warning(this, tr("Failed to save password"), tr("Failed to save the Subsonic password: %1").arg(save_password_reply_->error()));
+    if (!exiting()) {
+      QMessageBox::warning(this, tr("Failed to save password"), tr("Failed to save the Subsonic password: %1").arg(save_password_reply_->error()));
+    }
   }
 
   save_password_reply_.reset();
