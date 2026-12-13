@@ -388,7 +388,8 @@ TEST_F(CollectionModelTest, SamplerateAndBitrateHeadersAreSortedByNumber) {
 // Regression test: the sort text and the divider of a container were only set when it was created, an artist kept its place when the sort tag of its songs was changed.
 TEST_F(CollectionModelTest, ContainerIsSortedAgainWhenSortTagChanges) {
 
-  for (const QString &album : QStringList() << u"Hot Rats"_s << u"Apostrophe"_s) {
+  const QStringList albums = QStringList() << u"Hot Rats"_s << u"Apostrophe"_s;
+  for (const QString &album : albums) {
     Song song;
     song.Init(u"Title"_s, u"Frank Zappa"_s, album, 123);
     song.set_albumartist(u"Frank Zappa"_s);
