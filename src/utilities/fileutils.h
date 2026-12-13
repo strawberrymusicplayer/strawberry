@@ -34,6 +34,12 @@ class QFileInfo;
 
 namespace Utilities {
 
+#ifdef Q_OS_WIN32
+// Returns the absolute native path with the long path prefix, so a path longer than MAX_PATH can be used with the Windows API, like Qt does for files.
+// The prefix turns off the normalization of the path, so the path is normalized first, the same way as Windows does it for a path without the prefix.
+QString LongNativePath(const QString &path);
+#endif
+
 QByteArray ReadDataFromFile(const QString &filename);
 bool Copy(QIODevice *source, QIODevice *destination);
 bool CopyRecursive(const QString &source, const QString &destination);

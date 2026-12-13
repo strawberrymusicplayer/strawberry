@@ -113,6 +113,43 @@ class FilesystemMusicStorageTest : public ::testing::Test {
   QString root_path_;
 };
 
+// Regression test: on Windows, files could not be renamed when the path was longer than 260 characters, so songs could not be copied, replaced or moved to it.
+// A dot at the end of a directory name is removed on Windows, so the directory is found with and without it.
+TEST_F(FilesystemMusicStorageTest, LongPathAndDirectoryEndingWithDot) {
+
+  const QString long_directory = QString(120, u'a') + u'/' + QString(120, u'b') + u'/' + QString(60, u'c');
+  const QStringList directories = QStringList() << long_directory << u"R.E.M./Album."_s << u"R.E.M./"_s + long_directory;
+  FilesystemMusicStorage storage(Song::Source::Collection, root_path_);
+
+  for (const QString &directory : directories) {
+    SCOPED_TRACE(directory.toStdString());
+
+    MusicStorage::CopyJob job;
+    job.source_ = source_path_ + u"/Album/song.mp3"_s;
+    job.destination_ = directory + u"/song.mp3"_s;
+    const QString destination = root_path_ + u'/' + job.destination_;
+    QString error_text;
+
+    ASSERT_TRUE(CreateFile(job.source_, "copied"));
+    EXPECT_TRUE(storage.CopyToStorage(job, error_text)) << error_text.toStdString();
+    EXPECT_EQ(QByteArray("copied"), ReadFile(destination));
+
+    ASSERT_TRUE(CreateFile(job.source_, "replaced"));
+    job.overwrite_ = true;
+    EXPECT_TRUE(storage.CopyToStorage(job, error_text)) << error_text.toStdString();
+    EXPECT_EQ(QByteArray("replaced"), ReadFile(destination));
+
+    ASSERT_TRUE(CreateFile(job.source_, "moved"));
+    job.destination_ = directory + u"/moved.mp3"_s;
+    job.overwrite_ = false;
+    job.remove_original_ = true;
+    EXPECT_TRUE(storage.CopyToStorage(job, error_text)) << error_text.toStdString();
+    EXPECT_EQ(QByteArray("moved"), ReadFile(root_path_ + u'/' + job.destination_));
+    EXPECT_FALSE(QFile::exists(job.source_));
+  }
+
+}
+
 // Regression test: on Windows, a read-only file was only deleted when it was in a directory which was deleted, not when the file itself was deleted.
 TEST_F(FilesystemMusicStorageTest, DeleteRemovesReadOnlyFile) {
 

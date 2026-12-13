@@ -152,6 +152,36 @@ bool CopyRecursive(const QString &source, const QString &destination) {
 
 }
 
+#ifdef Q_OS_WIN32
+
+QString LongNativePath(const QString &path) {
+
+  const QString native_path = QDir::toNativeSeparators(path);
+  if (path.isEmpty() || native_path.startsWith(QLatin1String("\\\\?\\")) || native_path.startsWith(QLatin1String("\\\\.\\"))) return native_path;
+
+  // Windows removes a dot at the end of a directory name, so "R.E.M." is the directory "R.E.M", which it doesn't do for a path with the prefix.
+  const wchar_t *native_path_data = reinterpret_cast<const wchar_t*>(native_path.utf16());
+  const DWORD length = ::GetFullPathNameW(native_path_data, 0, nullptr, nullptr);
+  if (length == 0) return native_path;
+  std::vector<wchar_t> buffer(length);
+  const DWORD absolute_length = ::GetFullPathNameW(native_path_data, length, buffer.data(), nullptr);
+  if (absolute_length == 0 || absolute_length >= length) return native_path;
+  QString absolute_path = QString::fromWCharArray(buffer.data(), static_cast<qsizetype>(absolute_length));
+  // Spaces at the end are removed too, Qt adds one again, so that a filename with a space at the end isn't another file.
+  if (native_path.endsWith(u' ')) absolute_path.append(u' ');
+
+  // A device name, like "NUL", is changed to a device path.
+  if (absolute_path.startsWith(QLatin1String("\\\\.\\"))) return absolute_path;
+
+  // A UNC path, like \\server\share, gets the prefix for UNC paths instead of its two backslashes.
+  if (absolute_path.startsWith(QLatin1String("\\\\"))) return QLatin1String("\\\\?\\UNC\\") + absolute_path.mid(2);
+
+  return QLatin1String("\\\\?\\") + absolute_path;
+
+}
+
+#endif  // Q_OS_WIN32
+
 namespace {
 
 // Files are copied and compared in chunks, so large files are not held in memory.
@@ -204,21 +234,6 @@ bool IsValidFileId(const FILE_ID_128 &file_id) {
   std::memset(invalid_file_id.Identifier, 0xFF, sizeof(invalid_file_id.Identifier));
 
   return std::memcmp(&file_id, &zero_file_id, sizeof(FILE_ID_128)) != 0 && std::memcmp(&file_id, &invalid_file_id, sizeof(FILE_ID_128)) != 0;
-
-}
-
-// Returns the absolute native path with the long path prefix, so a path longer than MAX_PATH can be opened, like Qt does when it opens files.
-// The prefix turns off the normalization of the path, so the path is made absolute and cleaned first.
-QString LongNativePath(const QString &path) {
-
-  const QString native_path = QDir::toNativeSeparators(path);
-  if (native_path.startsWith(QLatin1String("\\\\?\\")) || native_path.startsWith(QLatin1String("\\\\.\\"))) return native_path;
-
-  const QString absolute_path = QDir::toNativeSeparators(QDir::cleanPath(QFileInfo(path).absoluteFilePath()));
-  // A UNC path, like \\server\share, gets the prefix for UNC paths instead of its two backslashes.
-  if (absolute_path.startsWith(QLatin1String("\\\\"))) return QLatin1String("\\\\?\\UNC\\") + absolute_path.mid(2);
-
-  return QLatin1String("\\\\?\\") + absolute_path;
 
 }
 
