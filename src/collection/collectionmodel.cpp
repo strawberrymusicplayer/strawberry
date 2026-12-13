@@ -128,6 +128,7 @@ CollectionModel::CollectionModel(const SharedPtr<CollectionBackend> backend, con
   QObject::connect(&*backend_, &CollectionBackend::SongsStatisticsChanged, this, &CollectionModel::AddReAddOrUpdate);
   QObject::connect(&*backend_, &CollectionBackend::SongsRatingChanged, this, &CollectionModel::AddReAddOrUpdate);
   QObject::connect(&*backend_, &CollectionBackend::SongsLyricsChanged, this, &CollectionModel::AddReAddOrUpdate);
+  QObject::connect(&*backend_, &CollectionBackend::AlbumArtChanged, this, &CollectionModel::AlbumArtChanged);
 
   backend_->UpdateTotalSongCountAsync();
   backend_->UpdateTotalArtistCountAsync();
@@ -748,7 +749,8 @@ void CollectionModel::UpdateSongsInternal(const SongList &songs) {
     CollectionItem *item = song_nodes_.value(new_song.id());
     const Song &old_song = item->metadata;
     const bool song_title_data_changed = IsSongTitleDataChanged(old_song, new_song);
-    const bool art_changed = !old_song.IsArtEqual(new_song);
+    // A file with an embedded cover which was changed can have another embedded cover, like when it was replaced with a tag editor.
+    const bool art_changed = !old_song.IsArtEqual(new_song) || (new_song.art_embedded() && old_song.mtime() != new_song.mtime());
     // The filter decides again if the song is shown when it's informed of the change.
     const bool filter_data_changed = old_song.rating() != new_song.rating() || old_song.ctime() != new_song.ctime() || old_song.artist() != new_song.artist() || old_song.album() != new_song.album() || old_song.title() != new_song.title() || old_song.unavailable() != new_song.unavailable();
     if (filter_data_changed) filter_update_pending_ = true;
@@ -756,11 +758,7 @@ void CollectionModel::UpdateSongsInternal(const SongList &songs) {
     const bool filter_string_result_changed = filter_->FilterStringAccepts(old_song) != filter_->FilterStringAccepts(new_song);
     SetSongItemData(item, new_song);
     if (art_changed) {
-      for (CollectionItem *parent = item->parent; parent != root_; parent = parent->parent) {
-        if (IsAlbumGroupBy(options_active_.group_by[parent->container_level])) {
-          album_parents << parent;
-        }
-      }
+      AddAlbumParents(item, album_parents);
     }
     if (song_title_data_changed || filter_data_changed || filter_string_result_changed) {
       qLog(Debug) << "Song metadata and title for" << new_song.id() << new_song.PrettyTitleWithArtist() << "changed, informing model";
@@ -773,13 +771,7 @@ void CollectionModel::UpdateSongsInternal(const SongList &songs) {
     }
   }
 
-  for (CollectionItem *item : std::as_const(album_parents)) {
-    ClearItemPixmapCache(item);
-    const QModelIndex idx = ItemToIndex(item);
-    if (idx.isValid() && !bulk_mode_) {
-      Q_EMIT dataChanged(idx, idx);
-    }
-  }
+  ClearAlbumIcons(album_parents);
 
 }
 
@@ -1100,6 +1092,40 @@ void CollectionModel::ClearItemPixmapCache(CollectionItem *item) {
       ++it;
     }
   }
+
+}
+
+void CollectionModel::AddAlbumParents(const CollectionItem *item, QList<CollectionItem*> &album_parents) const {
+
+  for (CollectionItem *parent = item->parent; parent != root_; parent = parent->parent) {
+    if (IsAlbumGroupBy(options_active_.group_by[parent->container_level]) && !album_parents.contains(parent)) {
+      album_parents << parent;
+    }
+  }
+
+}
+
+void CollectionModel::ClearAlbumIcons(const QList<CollectionItem*> &album_parents) {
+
+  for (CollectionItem *item : album_parents) {
+    ClearItemPixmapCache(item);
+    const QModelIndex idx = ItemToIndex(item);
+    if (idx.isValid() && !bulk_mode_) {
+      Q_EMIT dataChanged(idx, idx);
+    }
+  }
+
+}
+
+void CollectionModel::AlbumArtChanged(const SongList &songs) {
+
+  // The songs still have the same cover when an embedded cover was replaced, or a cover file was overwritten, then the icons of their albums are not cleared when the songs are updated.
+  QList<CollectionItem*> album_parents;
+  for (const Song &song : songs) {
+    const CollectionItem *item = song_nodes_.value(song.id());
+    if (item) AddAlbumParents(item, album_parents);
+  }
+  ClearAlbumIcons(album_parents);
 
 }
 

@@ -221,6 +221,7 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
 
   void AddReAddOrUpdate(const SongList &songs);
   void RemoveSongs(const SongList &songs);
+  void AlbumArtChanged(const SongList &songs);
 
   void ClearIconDiskCache();
 
@@ -277,6 +278,8 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   QVariant AlbumIcon(CollectionItem *item);
   const QPixmap &NoCoverPixmap();
   void ClearItemPixmapCache(CollectionItem *item);
+  void AddAlbumParents(const CollectionItem *item, QList<CollectionItem*> &album_parents) const;
+  void ClearAlbumIcons(const QList<CollectionItem*> &album_parents);
   static qint64 MaximumCacheSize(Settings *s, const char *size_id, const char *size_unit_id, const qint64 cache_size_default);
 
  private Q_SLOTS:

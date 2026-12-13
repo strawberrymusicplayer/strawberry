@@ -1951,6 +1951,7 @@ void CollectionBackend::UpdateEmbeddedAlbumArt(const QString &effective_albumart
 
   const SongList songs = GetAlbumSongsForArtUpdate(db, effective_albumartist, album);
   if (!songs.isEmpty()) {
+    Q_EMIT AlbumArtChanged(songs);
     Q_EMIT SongsChanged(songs);
   }
 
@@ -2008,6 +2009,7 @@ void CollectionBackend::UpdateEmbeddedAlbumArtByUrls(const QList<QUrl> &urls, co
     }
   }
 
+  Q_EMIT AlbumArtChanged(songs);
   Q_EMIT SongsChanged(songs);
 
 }
@@ -2037,6 +2039,7 @@ void CollectionBackend::UpdateManualAlbumArt(const QString &effective_albumartis
 
   const SongList songs = GetAlbumSongsForArtUpdate(db, effective_albumartist, album);
   if (!songs.isEmpty()) {
+    Q_EMIT AlbumArtChanged(songs);
     Q_EMIT SongsChanged(songs);
   }
 
