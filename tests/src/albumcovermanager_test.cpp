@@ -897,6 +897,36 @@ TEST_F(AlbumCoverManagerTest, DeleteCoverDoesNothingWhenAlbumsChangedWhileAsking
 
 }
 
+// Regression test: the cover manager is closed when quitting, which deleted the albums while the user was asked, which were used when the user answered.
+TEST_F(AlbumCoverManagerTest, DeleteCoverDoesNothingWhenQuittingWhileAsking) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString cover_filename = temp_dir.filePath(u"cover.jpg"_s);
+  QImage image(8, 8, QImage::Format_RGB32);
+  image.fill(Qt::red);
+  ASSERT_TRUE(image.save(cover_filename, "JPG"));
+
+  // The first artist is selected when the window gets the focus, which loads the albums again, so the albums are added after that.
+  cover_manager_->show();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&*cover_manager_));
+  QCoreApplication::processEvents();
+
+  AlbumItem *album_item = AddAlbum();
+  SetAlbum(album_item, u"Album"_s, Song::FileType::FLAC, QUrl::fromLocalFile(temp_dir.filePath(u"song.flac"_s)));
+  album_item->setData(kRoleArtAutomatic, QUrl::fromLocalFile(cover_filename));
+  SetContextMenuItems(QList<QListWidgetItem*>() << album_item);
+
+  {
+    DeleteConfirmationAnswer answer(QDialogButtonBox::Yes, [this]() { cover_manager_->Exit(); });
+    DeleteCover();
+    EXPECT_EQ(1, answer.shown());
+  }
+  EXPECT_FALSE(cover_manager_->isVisible());
+  EXPECT_TRUE(QFile::exists(cover_filename));
+
+}
+
 // Regression test: albums can share a cover file, when another cover file of one of the albums changed while the user was asked, that album kept the cover, but the shared file was deleted with the other album.
 // None of the covers are deleted then.
 TEST_F(AlbumCoverManagerTest, DeleteCoverKeepsSharedCoverFileWhenCoverFileChangedWhileAsking) {

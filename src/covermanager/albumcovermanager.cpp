@@ -299,6 +299,8 @@ void AlbumCoverManager::closeEvent(QCloseEvent *e) {
   // Cancel any outstanding requests
   CancelRequests();
 
+  // The window is also closed when quitting, while a dialog for the albums of the context menu can still be answered, then nothing is done with the albums.
+  context_menu_items_.clear();
   ui_->artists->clear();
   ui_->albums->clear();
 
