@@ -518,7 +518,8 @@ bool Playlist::setData(const QModelIndex &idx, const QVariant &value, const int 
   const Song pre_edit_metadata = item->OriginalMetadata();
   Song song = pre_edit_metadata;
 
-  if (idx.data() == value) return false;
+  // The edit role has the value of the editor, the display role shows comments on one line.
+  if (idx.data(Qt::EditRole) == value) return false;
 
   if (!set_column_value(song, static_cast<Column>(idx.column()), value)) return false;
 
@@ -528,7 +529,7 @@ bool Playlist::setData(const QModelIndex &idx, const QVariant &value, const int 
   else if (song.is_stream()) {
     item->SetOriginalMetadata(song);
     Q_EMIT dataChanged(index(row, 0), index(row, ColumnCount - 1));
-    Q_EMIT EditingFinished(id_, idx);
+    Q_EMIT EditingFinished(id_, idx, value);
     ScheduleSaveItem(item);
   }
 
@@ -560,7 +561,7 @@ void Playlist::SaveItem(const QModelIndex &idx, PlaylistItemPtr item, const Colu
   // Show the edit immediately: otherwise the cell keeps displaying the pre-edit value (the view re-reads it right after the editor closes) until the write-then-reread round trip below completes asynchronously, which can take a perceptible moment and looks like the edit was reverted.
   UpdateItemMetadata(row, item, song, false);
   if (editing_finished) {
-    Q_EMIT EditingFinished(id_, idx);
+    Q_EMIT EditingFinished(id_, idx, value);
   }
 
   // Bump the item's save generation so a still-in-flight completion from an earlier edit to this same item can recognize (once it eventually completes) that it has been superseded, and avoid clobbering this newer edit with its own stale result.
@@ -571,14 +572,14 @@ void Playlist::SaveItem(const QModelIndex &idx, PlaylistItemPtr item, const Colu
   TaggerReplyPtr reply = tagger_client_->UpdateFileAsync(song.url().toLocalFile(), [column, value](Song &file_song) { return set_column_value(file_song, column, value); });
   QPersistentModelIndex persistent_index = QPersistentModelIndex(idx);
   SharedPtr<QMetaObject::Connection> connection = make_shared<QMetaObject::Connection>();
-  *connection = QObject::connect(&*reply, &TaggerReply::Finished, this, [this, reply, persistent_index, item, save_generation, pre_edit_metadata, editing_finished, connection]() {
-    SaveItemComplete(reply, persistent_index, item, save_generation, pre_edit_metadata, editing_finished);
+  *connection = QObject::connect(&*reply, &TaggerReply::Finished, this, [this, reply, persistent_index, item, save_generation, pre_edit_metadata, connection]() {
+    SaveItemComplete(reply, persistent_index, item, save_generation, pre_edit_metadata);
     QObject::disconnect(*connection);
   }, Qt::QueuedConnection);
 
 }
 
-void Playlist::SaveItemComplete(TaggerReplyPtr reply, const QPersistentModelIndex &idx, PlaylistItemPtr item, const quint64 save_generation, const Song &pre_edit_metadata, const bool editing_finished) {
+void Playlist::SaveItemComplete(TaggerReplyPtr reply, const QPersistentModelIndex &idx, PlaylistItemPtr item, const quint64 save_generation, const Song &pre_edit_metadata) {
 
   // Each write only has the value of its own edit, so a failed write is reported also when the row was removed, or a newer edit superseded it.
   if (!reply->success()) {
@@ -598,28 +599,28 @@ void Playlist::SaveItemComplete(TaggerReplyPtr reply, const QPersistentModelInde
 
   if (!reply->success()) {
     // Resync with the actual file contents rather than assuming pre_edit_metadata still matches what's on disk: with consecutive edits to the same item, pre_edit_metadata is whatever the previous (optimistic) edit left in place, which can itself be a value that was never successfully written (e.g. its own write is still in flight, or already failed but was ignored here due to the generation guard above). Reading the file collapses any such chain of unconfirmed edits to the genuine on-disk state. Only if that reload itself fails to read the file do we fall back to pre_edit_metadata as a last resort.
-    ReloadItem(idx, item, true, save_generation, pre_edit_metadata, editing_finished);
+    ReloadItem(idx, item, true, save_generation, pre_edit_metadata);
     return;
   }
 
   // Resync with the actual file contents: this confirms the value already shown optimistically by setData(), picking up any normalization the tag writer applied.
-  ReloadItem(idx, item, true, save_generation, Song(), editing_finished);
+  ReloadItem(idx, item, true, save_generation, Song());
 
 }
 
-void Playlist::ReloadItem(const QPersistentModelIndex &idx, PlaylistItemPtr item, const bool saved, const quint64 save_generation, const Song &fallback_metadata, const bool editing_finished) {
+void Playlist::ReloadItem(const QPersistentModelIndex &idx, PlaylistItemPtr item, const bool saved, const quint64 save_generation, const Song &fallback_metadata) {
 
   // For a plain (non-save-triggered) reload the caller has no meaningful generation to hand in, so snapshot the item's current one here at kick-off time: if some other edit bumps it before this reload completes, ReloadItemComplete's staleness check below will then correctly detect that and discard this now-stale result instead of clobbering the newer edit.
   const quint64 current_save_generation = saved ? save_generation : item->save_generation();
 
   const Song original_song = item->OriginalMetadata();
   if (!original_song.url().isLocalFile()) {
-    ReloadItemComplete(idx, item, Song(), saved, current_save_generation, fallback_metadata, editing_finished);
+    ReloadItemComplete(idx, item, Song(), current_save_generation, fallback_metadata);
     return;
   }
 
   TaggerReadFileReplyPtr reply = tagger_client_->ReadFileAsync(original_song.url().toLocalFile(), original_song);
-  QObject::connect(&*reply, &TaggerReadFileReply::Finished, this, [this, idx, item, saved, current_save_generation, fallback_metadata, editing_finished](const QString &filename, const Song &song, const TaggerResult &result) {
+  QObject::connect(&*reply, &TaggerReadFileReply::Finished, this, [this, idx, item, current_save_generation, fallback_metadata](const QString &filename, const Song &song, const TaggerResult &result) {
     Song new_metadata;
     if (result.success()) {
       new_metadata = song;
@@ -627,12 +628,12 @@ void Playlist::ReloadItem(const QPersistentModelIndex &idx, PlaylistItemPtr item
     else {
       qLog(Error) << "Could not reload file" << filename << result.error_string();
     }
-    ReloadItemComplete(idx, item, new_metadata, saved, current_save_generation, fallback_metadata, editing_finished);
+    ReloadItemComplete(idx, item, new_metadata, current_save_generation, fallback_metadata);
   }, Qt::QueuedConnection);
 
 }
 
-void Playlist::ReloadItemComplete(const QPersistentModelIndex &idx, PlaylistItemPtr item, const Song &new_metadata, const bool saved, const quint64 save_generation, const Song &fallback_metadata, const bool editing_finished) {
+void Playlist::ReloadItemComplete(const QPersistentModelIndex &idx, PlaylistItemPtr item, const Song &new_metadata, const quint64 save_generation, const Song &fallback_metadata) {
 
   if (!idx.isValid()) {
     return;
@@ -649,10 +650,6 @@ void Playlist::ReloadItemComplete(const QPersistentModelIndex &idx, PlaylistItem
   else if (fallback_metadata.is_valid()) {
     // The reload itself failed to read the file (e.g. a transient I/O error): fall back to the best metadata we still have rather than leaving whatever optimistic value was showing beforehand, which in the write-failure path this fallback comes from is known to have never been written to disk.
     UpdateItemMetadata(idx.row(), item, fallback_metadata, false);
-  }
-
-  if (saved && editing_finished) {
-    Q_EMIT EditingFinished(id_, idx);
   }
 
   ScheduleSaveItem(item);

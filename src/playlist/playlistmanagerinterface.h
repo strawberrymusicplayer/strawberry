@@ -131,7 +131,7 @@ class PlaylistManagerInterface : public QObject {
 
   // Signals that one of manager's playlists has changed (new items, new ordering etc.) - the argument shows which.
   void PlaylistChanged(Playlist *playlist);
-  void EditingFinished(const int playlist_id, const QModelIndex idx);
+  void EditingFinished(const int playlist_id, const QModelIndex idx, const QVariant &value);
   void PlayRequested(const QModelIndex idx, const Playlist::AutoScroll autoscroll);
 
   void PlaylistItemsAdded(const int playlist_id, const QList<QUuid> &track_ids, const QUuid after_track_id);

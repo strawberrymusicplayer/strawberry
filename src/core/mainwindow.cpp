@@ -2592,24 +2592,28 @@ void MainWindow::SelectionSetValue() {
   const QModelIndex menu_index = PlaylistMenuIndex();
   if (!menu_index.isValid()) return;
 
-  Playlist::Column column = static_cast<Playlist::Column>(menu_index.column());
-  QVariant column_value = app_->playlist_manager()->current()->data(menu_index);
+  // The display role shows comments on one line.
+  SetSelectionColumnValue(static_cast<Playlist::Column>(menu_index.column()), menu_index.data(Qt::EditRole));
+
+}
+
+void MainWindow::SetSelectionColumnValue(const Playlist::Column column, const QVariant &value, const int edited_row) {
 
   // The edited songs are updated right away, which can remove them from the filter, so the rows are mapped before.
   Playlist *playlist = app_->playlist_manager()->current();
   const QList<QPersistentModelIndex> source_indexes = SourceIndexes(playlist, ui_->playlist->view()->selectionModel()->selectedRows());
   for (const QPersistentModelIndex &source_index : source_indexes) {
-    if (!source_index.isValid()) continue;
+    if (!source_index.isValid() || source_index.row() == edited_row) continue;
     PlaylistItemPtr item = playlist->item_at(source_index.row());
     if (!item) continue;
     const Song song = item->OriginalMetadata();
     if (!song.is_valid()) continue;
     if (song.url().isLocalFile()) {
       // Only the value is written, the other tags are read from the file, the playlist can have older tags.
-      playlist->SaveColumnValue(source_index, column, column_value);
+      playlist->SaveColumnValue(source_index, column, value);
     }
     else if (song.is_stream()) {
-      playlist->setData(source_index.sibling(source_index.row(), static_cast<int>(column)), column_value, 0);
+      playlist->setData(source_index.sibling(source_index.row(), static_cast<int>(column)), value, 0);
     }
   }
 
@@ -2760,10 +2764,10 @@ void MainWindow::PlaylistClearCurrent() {
 
 }
 
-void MainWindow::PlaylistEditFinished(const int playlist_id, const QModelIndex &idx) {
+void MainWindow::PlaylistEditFinished(const int playlist_id, const QModelIndex &idx, const QVariant &value) {
 
   if (app_->playlist_manager()->current() && playlist_id == app_->playlist_manager()->current()->id() && playlist_menu_index_ == idx) {
-    SelectionSetValue();
+    SetSelectionColumnValue(static_cast<Playlist::Column>(idx.column()), value, idx.row());
   }
 
 }

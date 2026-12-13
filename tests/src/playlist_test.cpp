@@ -207,11 +207,11 @@ class PlaylistTest : public ::testing::Test {
   }
 
   // Forwards to the private Playlist::ReloadItemComplete(), to let tests exercise the save-generation staleness check directly instead of via a real asynchronous write-then-reread round trip.
-  void CallReloadItemComplete(const QPersistentModelIndex &idx, const PlaylistItemPtr &item, const Song &new_metadata, const bool saved, const quint64 save_generation, const Song &fallback_metadata = Song()) {
-    playlist_.ReloadItemComplete(idx, item, new_metadata, saved, save_generation, fallback_metadata);
+  void CallReloadItemComplete(const QPersistentModelIndex &idx, const PlaylistItemPtr &item, const Song &new_metadata, const quint64 save_generation, const Song &fallback_metadata = Song()) {
+    playlist_.ReloadItemComplete(idx, item, new_metadata, save_generation, fallback_metadata);
   }
 
-  // Forwards to the private Playlist::SaveItemComplete(), to let tests exercise the write-failure path directly instead of via a real asynchronous tag write. On failure this now triggers a real (asynchronous) ReloadItem(), so callers must pump the event loop (see WaitForEditingFinished()) for the result to apply.
+  // Forwards to the private Playlist::SaveItemComplete(), to let tests exercise the write-failure path directly instead of via a real asynchronous tag write. On failure this now triggers a real (asynchronous) ReloadItem(), so callers must pump the event loop (see WaitFor()) for the result to apply.
   void CallSaveItemComplete(TaggerReplyPtr reply, const QPersistentModelIndex &idx, const PlaylistItemPtr &item, const quint64 save_generation, const Song &pre_edit_metadata) {
     playlist_.SaveItemComplete(reply, idx, item, save_generation, pre_edit_metadata);
   }
@@ -283,7 +283,7 @@ class PlaylistTest : public ::testing::Test {
     return playlist_.removeRows(rows);
   }
 
-  // Blocks until the given playlist emits RestoreFinished, bounded by timeout_ms like WaitForEditingFinished().
+  // Blocks until the given playlist emits RestoreFinished, bounded by timeout_ms, so a restore that never finishes fails the test instead of hanging the whole run.
   static void WaitForRestoreFinished(Playlist *playlist, const int timeout_ms = 5000) {
     QEventLoop loop;
     QObject::connect(playlist, &Playlist::RestoreFinished, &loop, &QEventLoop::quit);
@@ -307,22 +307,6 @@ class PlaylistTest : public ::testing::Test {
 
   static QString TitleAt(const Playlist &playlist, const int row) {
     return playlist.data(playlist.index(row, static_cast<int>(Playlist::Column::Title))).toString();
-  }
-
-  // Blocks until Playlist::EditingFinished fires, i.e. until an in-flight ReloadItem()'s background reload has completed and ReloadItemComplete() has run.
-  // Bounded by timeout_ms so a regression that stops EditingFinished from firing (or a reload that never completes) fails the test instead of hanging the whole run indefinitely, which would otherwise take down CI.
-  void WaitForEditingFinished(const int timeout_ms = 5000) {
-    QEventLoop loop;
-    QObject::connect(&playlist_, &Playlist::EditingFinished, &loop, &QEventLoop::quit);
-    bool timed_out = false;
-    QTimer::singleShot(timeout_ms, &loop, [&loop, &timed_out]() {
-      timed_out = true;
-      loop.quit();
-    });
-    loop.exec();
-    if (timed_out) {
-      FAIL() << "Timed out after " << timeout_ms << " ms waiting for Playlist::EditingFinished";
-    }
   }
 
   // Declaration order matters here: these must precede playlist_ so they are constructed first - see the comment above the constructor.
@@ -1209,11 +1193,11 @@ TEST_F(PlaylistTest, StaleReloadCompletionDoesNotClobberNewerEdit) {
   metadata_edit_two.set_artist(u"EditTwoArtist"_s);
 
   // The second (newer) edit's reload completes first.
-  CallReloadItemComplete(idx, item, metadata_edit_two, true, generation_edit_two);
+  CallReloadItemComplete(idx, item, metadata_edit_two, generation_edit_two);
   EXPECT_EQ(u"EditTwoArtist"_s, item->OriginalMetadata().artist());
 
   // The first edit's reload, started earlier but slower, completes afterwards. Its captured generation no longer matches the item's current generation, so this stale completion must be discarded rather than clobbering the newer edit.
-  CallReloadItemComplete(idx, item, metadata_edit_one, true, generation_edit_one);
+  CallReloadItemComplete(idx, item, metadata_edit_one, generation_edit_one);
   EXPECT_EQ(u"EditTwoArtist"_s, item->OriginalMetadata().artist());
 
 }
@@ -1240,10 +1224,10 @@ TEST_F(PlaylistTest, StalePlainReloadCompletionDoesNotClobberInFlightEdit) {
   playlist_.UpdateItemMetadata(0, item, edited_metadata, false);
   ASSERT_EQ(u"EditedArtist"_s, item->OriginalMetadata().artist());
 
-  // The plain reload, started before the edit, now completes with saved=false and its stale, pre-edit generation. It must not clobber the newer edit just because it wasn't itself a save-triggered reload.
+  // The plain reload, started before the edit, now completes with its stale, pre-edit generation. It must not clobber the newer edit just because it wasn't itself a save-triggered reload.
   Song stale_reloaded_metadata = song;
   stale_reloaded_metadata.set_artist(u"ReloadedOriginalArtist"_s);
-  CallReloadItemComplete(idx, item, stale_reloaded_metadata, false, generation_at_reload_start);
+  CallReloadItemComplete(idx, item, stale_reloaded_metadata, generation_at_reload_start);
   EXPECT_EQ(u"EditedArtist"_s, item->OriginalMetadata().artist());
 
 }
@@ -1277,7 +1261,7 @@ TEST_F(PlaylistTest, FailedSaveAndFailedReloadFallsBackToPreEditMetadata) {
   reply->set_result(TaggerResult(TaggerResult::ErrorCode::FileSaveError));
 
   CallSaveItemComplete(reply, idx, item, save_generation, pre_edit_metadata);
-  WaitForEditingFinished();
+  ASSERT_TRUE(WaitFor([&item]() { return item->OriginalMetadata().artist() != u"EditedArtist"_s; }));
 
   // With no genuine disk state to fall back on, the pre-edit value is the best available: the optimistic edit must not be left displayed (and persisted) despite never having been written to disk.
   EXPECT_EQ(u"OriginalArtist"_s, item->OriginalMetadata().artist());
@@ -1324,7 +1308,7 @@ TEST_F(PlaylistTest, FailedSaveReloadsActualDiskStateRatherThanStalePreEditChain
   reply->set_result(TaggerResult(TaggerResult::ErrorCode::FileSaveError));
 
   CallSaveItemComplete(reply, idx, item, generation_edit_two, pre_edit_metadata_two);
-  WaitForEditingFinished();
+  ASSERT_TRUE(WaitFor([&item]() { return item->OriginalMetadata().artist() != u"EditTwoArtist"_s; }));
 
   // The item must reflect what is genuinely on disk ("RealDiskArtist"), not edit 1's stale, never-confirmed optimistic value ("EditOneArtist") that pre_edit_metadata_two happened to carry.
   EXPECT_EQ(u"RealDiskArtist"_s, item->OriginalMetadata().artist());
@@ -3131,6 +3115,66 @@ TEST_F(PlaylistTest, SaveColumnValueWritesOnlyValue) {
   EXPECT_EQ(u"Changed title"_s, file_song.title());
   // Setting all selected songs to the edited value is done when an edit is finished, so it's not finished for these.
   EXPECT_EQ(0, spy_editing_finished.count());
+
+}
+
+// Regression test: an edit was also finished after the song was read from the file again, then the selected songs were set to the value shown for the edited song, which is the artist when the album artist was removed.
+// The edit is finished once now, with the value which was entered.
+TEST_F(PlaylistTest, EditFinishedOnceWithEnteredValue) {
+
+  TemporaryResource resource(u":/audio/strawberry.mp3"_s);
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl::fromLocalFile(resource.fileName()));
+  song.set_albumartist(u"Album artist"_s);
+  const Song playlist_song = WriteAndReadFile(tagger_client_, resource.fileName(), song);
+  ASSERT_EQ(u"Album artist"_s, playlist_song.albumartist());
+
+  PlaylistItemPtr item = std::make_shared<SongPlaylistItem>(playlist_song, false);
+  playlist_.InsertItems(PlaylistItemPtrList() << item, -1);
+
+  // The title is changed in the file, so it's known when the song was read from the file again.
+  Song changed_song = playlist_song;
+  changed_song.set_title(u"Changed title"_s);
+  ASSERT_EQ(u"Changed title"_s, WriteAndReadFile(tagger_client_, resource.fileName(), changed_song).title());
+
+  const QModelIndex idx = playlist_.index(0, static_cast<int>(Playlist::Column::AlbumArtist));
+  QSignalSpy spy_editing_finished(&playlist_, &Playlist::EditingFinished);
+  ASSERT_TRUE(playlist_.setData(idx, QString(), Qt::EditRole));
+  ASSERT_TRUE(WaitFor([&item]() { return item->OriginalMetadata().title() == u"Changed title"_s; }));
+
+  // The artist is shown, but it's not the value of the edit.
+  EXPECT_EQ(u"Artist"_s, idx.data().toString());
+  ASSERT_EQ(1, spy_editing_finished.count());
+  EXPECT_EQ(idx, spy_editing_finished.at(0).at(1).toModelIndex());
+  EXPECT_EQ(QString(), spy_editing_finished.at(0).at(2).toString());
+
+  Song file_song;
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(resource.fileName(), file_song).success());
+  EXPECT_EQ(QString(), file_song.albumartist());
+
+}
+
+// A comment is shown on one line, but the value of the editor has the line breaks, so an unchanged comment is not an edit, and replacing the line breaks is.
+TEST_F(PlaylistTest, EditCommentWithLineBreaks) {
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl(u"http://example.com/stream"_s));
+  song.set_comment(u"First line\nSecond line"_s);
+  PlaylistItemPtr item = PlaylistItem::NewFromSong(song);
+  playlist_.InsertItems(PlaylistItemPtrList() << item, -1);
+
+  const QModelIndex idx = playlist_.index(0, static_cast<int>(Playlist::Column::Comment));
+  ASSERT_EQ(u"First line Second line"_s, idx.data().toString());
+  ASSERT_EQ(u"First line\nSecond line"_s, idx.data(Qt::EditRole).toString());
+
+  QSignalSpy spy_editing_finished(&playlist_, &Playlist::EditingFinished);
+  EXPECT_FALSE(playlist_.setData(idx, idx.data(Qt::EditRole), Qt::EditRole));
+  EXPECT_EQ(0, spy_editing_finished.count());
+  EXPECT_TRUE(playlist_.setData(idx, idx.data(), Qt::EditRole));
+  EXPECT_EQ(1, spy_editing_finished.count());
+  EXPECT_EQ(u"First line Second line"_s, item->OriginalMetadata().comment());
 
 }
 
