@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2015, Nick Lanham <nick@afternight.org>
- * Copyright 2019-2022, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -83,6 +83,20 @@ QString SavedGroupingManager::GetSavedGroupingsSettingsGroup(const QString &sett
   }
 
   return QLatin1String(kSavedGroupingsSettingsGroup) + QLatin1Char('_') + settings_group;
+
+}
+
+QString SavedGroupingManager::SettingsKey(const QString &name) {
+
+  QString key = QString::fromLatin1(QUrl::toPercentEncoding(name));
+
+  // The groupings are saved next to the version, so a grouping called "version" would replace it, and then all the groupings would be removed as an old format.
+  // The first character is also percent-encoded then, which is decoded to the same name, the settings are not case sensitive on Windows.
+  if (key.compare(QLatin1String(kVersion), Qt::CaseInsensitive) == 0) {
+    key = QString::fromLatin1(QUrl::toPercentEncoding(key.left(1), QByteArray(), key.left(1).toLatin1())) + key.mid(1);
+  }
+
+  return key;
 
 }
 

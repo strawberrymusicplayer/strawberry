@@ -397,7 +397,7 @@ void CollectionFilterWidget::SaveGroupBy() {
   QDataStream datastream(&buffer, QIODevice::WriteOnly);
   datastream << model_->GetGroupBy();
   s.setValue(SavedGroupingManager::kVersion, u"1"_s);
-  s.setValue(QUrl::toPercentEncoding(name), buffer);
+  s.setValue(SavedGroupingManager::SettingsKey(name), buffer);
   s.endGroup();
 
   UpdateGroupByActions();
