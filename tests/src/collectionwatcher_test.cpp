@@ -2353,10 +2353,51 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowScanWaitsForPausedRescan)
   QSignalSpy spy_compilations(&watcher, &CollectionWatcher::CompilationsNeedUpdating);
   ASSERT_TRUE(QMetaObject::invokeMethod(&watcher, "FileSystemWatcherOverflow"));
   watcher.SetRescanPaused(true);
-  ASSERT_TRUE(spy_compilations.wait(10000));
+  // Nothing is scanned while the rescan is paused, the rescan timer takes 2 seconds.
+  EXPECT_FALSE(spy_compilations.wait(3000));
   EXPECT_EQ(0, spy_scan_started.count());
   EXPECT_EQ(1, backend_->GetAllSongs().count());
 
+  watcher.SetRescanPaused(false);
+  EXPECT_EQ(2, backend_->GetAllSongs().count());
+
+}
+
+// Regression test: the changed paths were scanned while the rescan was paused, like while files are organized, when the rescan timer was started before it was paused.
+TEST_F(CollectionWatcherTest, ChangedPathsWaitForPausedRescan) {
+
+  // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, temp_dir.filePath(u"01.mp3"_s)));
+  MakeReadable(temp_dir.filePath(u"01.mp3"_s));
+
+  backend_->AddDirectory(temp_dir.path());
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+  watcher.ReloadSettingsAsync();
+  QCoreApplication::processEvents();
+  QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  CollectionDirectory dir;
+  dir.id = 1;
+  dir.path = temp_dir.path();
+  watcher.AddDirectory(dir, CollectionSubdirectoryList());
+  ASSERT_EQ(1, backend_->GetAllSongs().count());
+
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, temp_dir.filePath(u"02.mp3"_s)));
+  MakeReadable(temp_dir.filePath(u"02.mp3"_s));
+
+  // The rescan timer is started before the rescan is paused, the change from the file system watcher only queues the path while it's paused.
+  QSignalSpy spy_compilations(&watcher, &CollectionWatcher::CompilationsNeedUpdating);
+  ASSERT_TRUE(QMetaObject::invokeMethod(&watcher, "DirectoryChanged", Q_ARG(QString, temp_dir.path())));
+  watcher.SetRescanPaused(true);
+  // Nothing is scanned while the rescan is paused, the rescan timer takes 2 seconds, also not when it's rescanned now.
+  EXPECT_FALSE(spy_compilations.wait(3000));
+  ASSERT_TRUE(QMetaObject::invokeMethod(&watcher, "RescanPathsNow"));
+  EXPECT_EQ(0, spy_compilations.count());
+  EXPECT_EQ(1, backend_->GetAllSongs().count());
+
+  // The changed path is scanned when the rescan is resumed.
   watcher.SetRescanPaused(false);
   EXPECT_EQ(2, backend_->GetAllSongs().count());
 

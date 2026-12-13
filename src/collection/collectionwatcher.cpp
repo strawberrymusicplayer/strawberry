@@ -2018,12 +2018,15 @@ void CollectionWatcher::RestoreWatches(const QStringList &changed_paths) {
 
 void CollectionWatcher::RescanPathsNow() {
 
+  // The changed paths are kept while the rescan is paused, like while files are organized or deleted, they're scanned when it's resumed, otherwise files which are still copied or moved would be scanned.
+  if (rescan_paused_) return;
+
   // Stopping a scan only stops the scan which was running, otherwise all the changed paths queued after it are thrown away without being scanned.
   CancelStop();
 
   // The scan for the overflow doesn't update when the songs were last seen, the songs which are still available are seen now, otherwise a song marked unavailable by the scans could be expired right away, because it was last seen long ago.
   // This is done before the changed paths are rescanned, they can also mark songs unavailable.
-  const bool overflow_scan = overflow_scan_pending_ && !rescan_paused_;
+  const bool overflow_scan = overflow_scan_pending_;
   if (overflow_scan) {
     // A directory which didn't exist when the file system watcher overflowed could have been created again since then, the scan only adds watches for new directories.
     RestoreWatches();
@@ -2074,7 +2077,6 @@ void CollectionWatcher::RescanPathsNow() {
 
   // Scan all directories to find the changes which were lost when the file system watcher overflowed.
   // Not an incremental scan, which skips directories with an unchanged modification time, so changes to files in them would be missed, the files are still only read again when they changed.
-  // The rescan timer could already be running when the rescan was paused, then the scan is done when it's resumed.
   if (overflow_scan && !stop_or_abort_requested()) {
     PerformScan(false, false);
     // When the scan was stopped, not all directories were scanned, so it's done again with the next rescan.
@@ -2178,7 +2180,12 @@ void CollectionWatcher::SetRescanPausedAsync(bool pause) {
 void CollectionWatcher::SetRescanPaused(bool pause) {
 
   rescan_paused_ = pause;
-  if (!rescan_paused_ && (!rescan_queue_.isEmpty() || overflow_scan_pending_)) RescanPathsNow();
+  if (rescan_paused_) {
+    rescan_timer_->stop();
+  }
+  else if (!rescan_queue_.isEmpty() || overflow_scan_pending_) {
+    RescanPathsNow();
+  }
 
 }
 
