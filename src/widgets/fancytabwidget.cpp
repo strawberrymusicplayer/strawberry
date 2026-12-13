@@ -46,7 +46,7 @@
 #include "fancytabbar.h"
 #include "fancytabdata.h"
 #include "utilities/colorutils.h"
-#include "core/stylehelper.h"
+#include "utilities/styleutils.h"
 #include "core/settings.h"
 #include "constants/appearancesettings.h"
 
@@ -339,10 +339,10 @@ void FancyTabWidget::paintEvent(QPaintEvent *pe) {
   QRect backgroundRect = rect();
   backgroundRect.setWidth(tabBar()->width());
 
-  // The shadow and the border are derived from the base color of StyleHelper, which changes with the palette, also with a custom background color.
+  // The shadow and the border are derived from the base color of the style, which changes with the palette, also with a custom background color.
   // The pixmap has device pixels, so it's drawn again for another device pixel ratio, like when the window was moved to another screen.
   const qreal device_pixel_ratio = devicePixelRatioF();
-  QString key = QString::asprintf("mh_vertical %d %d %d %d %d %d %f", backgroundRect.width(), backgroundRect.height(), bg_color_.rgb(), StyleHelper::baseColor().rgb(), (bg_gradient_ ? 1 : 0), (background_pixmap_.isNull() ? 0 : 1), device_pixel_ratio);
+  QString key = QString::asprintf("mh_vertical %d %d %d %d %d %d %f", backgroundRect.width(), backgroundRect.height(), bg_color_.rgb(), Utilities::StyleBaseColor().rgb(), (bg_gradient_ ? 1 : 0), (background_pixmap_.isNull() ? 0 : 1), device_pixel_ratio);
 
   QPixmap pixmap;
   if (!QPixmapCache::find(key, &pixmap)) {
@@ -357,7 +357,7 @@ void FancyTabWidget::paintEvent(QPaintEvent *pe) {
 
       QRect rect(0, 0, backgroundRect.width(), backgroundRect.height());
 
-      QColor shadow = StyleHelper::shadowColor(false);
+      QColor shadow = Utilities::StyleShadowColor();
       QLinearGradient grad(backgroundRect.topRight(), backgroundRect.topLeft());
       grad.setColorAt(0, bg_color_.lighter(117));
       grad.setColorAt(1, shadow.darker(109));
@@ -391,7 +391,7 @@ void FancyTabWidget::paintEvent(QPaintEvent *pe) {
     p.setPen(dark);
     p.drawLine(backgroundRect.topLeft(), backgroundRect.bottomLeft());
 
-    p.setPen(StyleHelper::borderColor());
+    p.setPen(Utilities::StyleBorderColor());
     p.drawLine(backgroundRect.topRight(), backgroundRect.bottomRight());
 
     p.end();
@@ -444,7 +444,7 @@ void FancyTabWidget::contextMenuEvent(QContextMenuEvent *e) {
 
 QColor FancyTabWidget::DefaultTabbarBgColor() {
 
-  QColor color = StyleHelper::highlightColor();
+  QColor color = Utilities::StyleHighlightColor();
   if (Utilities::IsColorDark(color)) {
     color = color.lighter(130);
   }

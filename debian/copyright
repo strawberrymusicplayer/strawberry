@@ -247,11 +247,6 @@ Copyright: 2018-2021 Jonas Kvinge <jonas@jkvinge.net>
            2020 Pascal Below <spezifisch@below.fr>
 License: GPL-3+
 
-Files: src/core/stylehelper.cpp
-       src/core/stylehelper.h
-Copyright: 2016 The Qt Company Ltd.
-License: GPL-3+
-
 Files: 3rdparty/gstfastspectrum/gstfastspectrum.cpp
        3rdparty/gstfastspectrum/gstfastspectrum.h
 Copyright: 1999 Erik Walthinsen <omega@cse.ogi.edu>

@@ -32,7 +32,7 @@
 #include <QColor>
 #include <QPen>
 
-#include "core/stylehelper.h"
+#include "utilities/styleutils.h"
 #include "fancytabbar.h"
 #include "fancytabwidget.h"
 #include "fancytabdata.h"
@@ -246,7 +246,7 @@ void FancyTabBar::paintEvent(QPaintEvent *pe) {
 
       // Text foreground color
       p.translate(0, -1);
-      p.setPen(selected ? QColor(60, 60, 60) : StyleHelper::panelTextColor());
+      p.setPen(selected ? QColor(60, 60, 60) : Utilities::StylePanelTextColor());
       p.drawText(tabrectText, textFlags, TabText(index));
 
 

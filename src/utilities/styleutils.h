@@ -21,11 +21,19 @@
 #define STYLEUTILS_H
 
 #include <QString>
+#include <QColor>
 
 namespace Utilities {
 
 bool StyleHasCustomPaletteColorsSupport(const QString &style_name);
 bool StyleHasDarkModeSupport(const QString &style_name);
+void SetStyleBaseColor(const QColor &requested_color);
+QColor StyleRequestedBaseColor();
+QColor StyleBaseColor();
+QColor StyleHighlightColor();
+QColor StyleShadowColor();
+QColor StyleBorderColor();
+QColor StylePanelTextColor();
 
 }  // namespace Utilities
 

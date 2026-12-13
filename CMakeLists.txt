@@ -535,7 +535,6 @@ set(SOURCES
   src/core/signalchecker.cpp
   src/core/song.cpp
   src/core/songloader.cpp
-  src/core/stylehelper.cpp
   src/core/stylesheetloader.cpp
   src/core/taskmanager.cpp
   src/core/thread.cpp

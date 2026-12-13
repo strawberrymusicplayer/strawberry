@@ -41,7 +41,7 @@
 #include <QEvent>
 #include <QTest>
 
-#include "core/stylehelper.h"
+#include "utilities/styleutils.h"
 #include "widgets/fancytabwidget.h"
 #include "widgets/fancytabbar.h"
 
@@ -177,13 +177,13 @@ TEST(FancyTabWidgetTest, BackgroundPixmapFillsWideSidebar) {
 
 }
 
-// Regression test: the cached background of the sidebar was kept when the base color of StyleHelper changed with the palette, so with a custom background color, which doesn't change with the palette, the sidebar kept the old border and shadow.
+// Regression test: the cached background of the sidebar was kept when the base color of the style changed with the palette, so with a custom background color, which doesn't change with the palette, the sidebar kept the old border and shadow.
 TEST(FancyTabWidgetTest, BackgroundDrawnAgainWhenBaseColorChanges) {
 
   QPixmapCache::clear();
   // The base color is restored also when the test returns early.
-  const QScopeGuard restore_base_color([requested_base_color = StyleHelper::requestedBaseColor()]() { StyleHelper::setBaseColor(requested_base_color); });
-  StyleHelper::setBaseColor(QColor(0x30, 0x60, 0xC0));
+  const QScopeGuard restore_base_color([requested_base_color = Utilities::StyleRequestedBaseColor()]() { Utilities::SetStyleBaseColor(requested_base_color); });
+  Utilities::SetStyleBaseColor(QColor(0x30, 0x60, 0xC0));
 
   FancyTabWidget tabs;
   QWidget *view = new QWidget;
@@ -201,11 +201,11 @@ TEST(FancyTabWidgetTest, BackgroundDrawnAgainWhenBaseColorChanges) {
     return QColor(image.pixel(x, image.height() - 2));
   };
 
-  EXPECT_EQ(StyleHelper::borderColor().rgb(), border_color().rgb());
+  EXPECT_EQ(Utilities::StyleBorderColor().rgb(), border_color().rgb());
 
   // The background color of the sidebar is kept, like a custom background color, only the base color changes.
-  StyleHelper::setBaseColor(QColor(0xC0, 0x40, 0x30));
-  EXPECT_EQ(StyleHelper::borderColor().rgb(), border_color().rgb());
+  Utilities::SetStyleBaseColor(QColor(0xC0, 0x40, 0x30));
+  EXPECT_EQ(Utilities::StyleBorderColor().rgb(), border_color().rgb());
 
 }
 
@@ -312,8 +312,8 @@ TEST(FancyTabWidgetTest, SideLinesOfGradientDrawnOnce) {
 
   QPixmapCache::clear();
   // The gradient is derived from the base color, which is restored also when the test returns early.
-  const QScopeGuard restore_base_color([requested_base_color = StyleHelper::requestedBaseColor()]() { StyleHelper::setBaseColor(requested_base_color); });
-  StyleHelper::setBaseColor(QColor(StyleHelper::DEFAULT_BASE_COLOR));
+  const QScopeGuard restore_base_color([requested_base_color = Utilities::StyleRequestedBaseColor()]() { Utilities::SetStyleBaseColor(requested_base_color); });
+  Utilities::SetStyleBaseColor(QColor(0x66, 0x66, 0x66));
 
   FancyTabWidget tabs;
   // The gradient is used by default.
@@ -327,7 +327,7 @@ TEST(FancyTabWidgetTest, SideLinesOfGradientDrawnOnce) {
   ASSERT_TRUE(QTest::qWaitForWindowExposed(&tabs));
 
   // At the left side, the gradient has the darkened shadow color, with the dark line drawn once over it.
-  const QColor gradient_color = StyleHelper::shadowColor(false).darker(109);
+  const QColor gradient_color = Utilities::StyleShadowColor().darker(109);
   constexpr int kDarkLineAlpha = 90;
   const auto darkened = [](const int channel) { return channel * (255 - kDarkLineAlpha) / 255; };
 

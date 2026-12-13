@@ -101,7 +101,6 @@
 #include "core/iconloader.h"
 #include "core/taskmanager.h"
 #include "core/song.h"
-#include "core/stylehelper.h"
 #include "core/stylesheetloader.h"
 #include "application.h"
 #include "core/database.h"
@@ -112,6 +111,7 @@
 #include "core/appearance.h"
 #include "utilities/envutils.h"
 #include "utilities/filemanagerutils.h"
+#include "utilities/styleutils.h"
 #include "engine/enginebase.h"
 #include "dialogs/errordialog.h"
 #include "dialogs/aboutdialog.h"
@@ -434,7 +434,7 @@ MainWindow::MainWindow(Application *app,
   ui_->widget_playing->Init(album_cover_choice_controller_);
 
   // Initialize the search widget
-  StyleHelper::setBaseColor(palette().color(QPalette::Highlight).darker());
+  Utilities::SetStyleBaseColor(palette().color(QPalette::Highlight).darker());
 
   // Add tabs to the fancy tab widget
   ui_->tabs->AddTab(context_view_, u"context"_s, IconLoader::Load(u"strawberry"_s, true, 0, 32), tr("Context"));
@@ -1846,7 +1846,7 @@ void MainWindow::changeEvent(QEvent *e) {
   }
   else if (e->type() == QEvent::PaletteChange) {
     // The sidebar colors are derived from the highlight color, recalculate them when the palette changes.
-    StyleHelper::setBaseColor(palette().color(QPalette::Active, QPalette::Highlight).darker());
+    Utilities::SetStyleBaseColor(palette().color(QPalette::Active, QPalette::Highlight).darker());
     ui_->tabs->ReloadSettings();
   }
 
