@@ -570,8 +570,16 @@ SongList CollectionBackend::SongsWithMissingLoudnessCharacteristics(const int id
 
 void CollectionBackend::SongPathChanged(const Song &song, const QFileInfo &new_file, const std::optional<int> new_collection_directory_id) {
 
-  // Take a song and update its path
+  // The song was taken when the organize job was set up, which can be long ago, the song in the collection can have been changed since then, like when it was played or analyzed while the files were moved.
+  // So only the path of the song in the collection is changed, the lock is held until it's updated.
+  QMutexLocker l(db_->Mutex());
   Song updated_song = song;
+  if (song.id() != -1) {
+    updated_song = GetSongById(song.id());
+    if (!updated_song.is_valid()) return;
+    // The scan could have marked it unavailable when the original file was moved, it's at the new path.
+    updated_song.set_unavailable(false);
+  }
   updated_song.set_source(source_);
   updated_song.set_url(QUrl::fromLocalFile(QDir::cleanPath(new_file.filePath())));
   updated_song.set_basefilename(new_file.fileName());

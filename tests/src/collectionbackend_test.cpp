@@ -1034,6 +1034,57 @@ TEST_F(CollectionBackendTest, SongMovedToPathOfOtherSongReplacesIt) {
 
 }
 
+// Regression test: the song from when the organize job was set up was saved with the new path, so the changes made while the file was moved, like playing it, were reverted.
+TEST_F(CollectionBackendTest, SongPathChangedKeepsChangesMadeWhileMoving) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+  Song song = MakeDummySong(1);
+  song.set_url(QUrl::fromLocalFile(u"/tmp/moved.flac"_s));
+  backend_->AddOrUpdateSongs(SongList() << song);
+  const Song organized_song = backend_->GetSongsByUrl(QUrl::fromLocalFile(u"/tmp/moved.flac"_s)).value(0);
+  ASSERT_TRUE(organized_song.is_valid());
+
+  // Played, rated and analyzed while it's moved, and the scan found the original file missing.
+  Song changed_song = organized_song;
+  changed_song.set_playcount(5);
+  changed_song.set_rating(0.8F);
+  changed_song.set_fingerprint(u"fingerprint"_s);
+  changed_song.set_ebur128_integrated_loudness_lufs(-14.0);
+  backend_->AddOrUpdateSongs(SongList() << changed_song);
+  backend_->MarkSongsUnavailable(SongList() << changed_song);
+  ASSERT_TRUE(backend_->GetSongById(organized_song.id()).unavailable());
+
+  backend_->SongPathChanged(organized_song, QFileInfo(u"/tmp/new/moved.flac"_s), std::nullopt);
+
+  const Song moved_song = backend_->GetSongById(organized_song.id());
+  ASSERT_TRUE(moved_song.is_valid());
+  EXPECT_EQ(QUrl::fromLocalFile(u"/tmp/new/moved.flac"_s), moved_song.url());
+  EXPECT_EQ(u"moved.flac"_s, moved_song.basefilename());
+  EXPECT_FALSE(moved_song.unavailable());
+  EXPECT_EQ(5U, moved_song.playcount());
+  EXPECT_FLOAT_EQ(0.8F, moved_song.rating());
+  EXPECT_EQ(u"fingerprint"_s, moved_song.fingerprint());
+  EXPECT_EQ(std::optional<double>(-14.0), moved_song.ebur128_integrated_loudness_lufs());
+
+}
+
+// A song which was deleted while it was moved is not added again.
+TEST_F(CollectionBackendTest, SongPathChangedDoesNotAddDeletedSong) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+  Song song = MakeDummySong(1);
+  song.set_url(QUrl::fromLocalFile(u"/tmp/moved.flac"_s));
+  backend_->AddOrUpdateSongs(SongList() << song);
+  const Song organized_song = backend_->GetSongsByUrl(QUrl::fromLocalFile(u"/tmp/moved.flac"_s)).value(0);
+  ASSERT_TRUE(organized_song.is_valid());
+  backend_->DeleteSongs(SongList() << organized_song);
+
+  backend_->SongPathChanged(organized_song, QFileInfo(u"/tmp/new/moved.flac"_s), std::nullopt);
+
+  EXPECT_TRUE(backend_->GetAllSongs().isEmpty());
+
+}
+
 // Two songs which are swapped in one update don't remove each other.
 TEST_F(CollectionBackendTest, SwappedSongsAreNotRemoved) {
 
