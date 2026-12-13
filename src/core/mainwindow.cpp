@@ -1074,7 +1074,8 @@ MainWindow::MainWindow(Application *app,
   addAction(action_focus_search);
   QObject::connect(action_focus_search, &QAction::triggered, this, &MainWindow::FocusSearchField);
 
-  CheckFullRescanRevisions();
+  // The notice runs its own event loop, so it's shown when the main event loop is running, otherwise quitting while it's shown would only quit that event loop, and the main event loop would be started after the shutdown.
+  QMetaObject::invokeMethod(this, &MainWindow::CheckFullRescanRevisions, Qt::QueuedConnection);
 
   CommandlineOptionsReceived(options);
 
@@ -3396,6 +3397,8 @@ void MainWindow::CheckShowErrorDialog() {
 
 void MainWindow::CheckFullRescanRevisions() {
 
+  if (exit_count_ > 0) return;
+
   const int from = app_->database()->startup_schema_version();
   const int to = app_->database()->current_schema_version();
 
@@ -3422,7 +3425,8 @@ void MainWindow::CheckFullRescanRevisions() {
     message += "</ul>"_L1 + tr("Would you like to run a full rescan right now?");
     QMessageBox messagebox(QMessageBox::Question, tr("Collection rescan notice"), message, QMessageBox::Yes | QMessageBox::No, this);
     messagebox.setTextFormat(Qt::RichText);
-    if (messagebox.exec() == QMessageBox::Yes) {
+    // Strawberry can be quitting when the notice is answered.
+    if (messagebox.exec() == QMessageBox::Yes && exit_count_ == 0) {
       app_->collection()->FullScan();
     }
   }
