@@ -119,4 +119,63 @@ TEST(SongMTPTest, UnknownFilesAreNotValid) {
 
 }
 
+// Regression test: the bitrate was sent in kbps instead of bits per second, and bitrates in bits per second were read as kbps.
+TEST(SongMTPTest, TrackNumberBitrateAndSampleRate) {
+
+  Song song(Song::Source::Collection);
+  song.set_filetype(Song::FileType::MPEG);
+  song.set_track(5);
+  song.set_bitrate(320);
+  song.set_samplerate(44100);
+
+  MtpTrackPtr track(LIBMTP_new_track_t(), &LIBMTP_destroy_track_t);
+  ASSERT_TRUE(track);
+  song.ToMTP(&*track);
+  EXPECT_EQ(5, track->tracknumber);
+  EXPECT_EQ(320000U, track->bitrate);
+  EXPECT_EQ(44100U, track->samplerate);
+
+  Song song_on_device(Song::Source::Device);
+  song_on_device.InitFromMTP(&*track, u"device"_s);
+  EXPECT_EQ(5, song_on_device.track());
+  EXPECT_EQ(320, song_on_device.bitrate());
+  EXPECT_EQ(44100, song_on_device.samplerate());
+
+}
+
+// Regression test: an unset track number was sent as track 65535, and an unset bitrate and sample rate as 4294967295.
+TEST(SongMTPTest, UnsetTrackNumberBitrateAndSampleRate) {
+
+  Song song(Song::Source::Collection);
+  song.set_filetype(Song::FileType::MPEG);
+
+  MtpTrackPtr track(LIBMTP_new_track_t(), &LIBMTP_destroy_track_t);
+  ASSERT_TRUE(track);
+  song.ToMTP(&*track);
+  EXPECT_EQ(0, track->tracknumber);
+  EXPECT_EQ(0U, track->bitrate);
+  EXPECT_EQ(0U, track->samplerate);
+
+  Song song_on_device(Song::Source::Device);
+  song_on_device.InitFromMTP(&*track, u"device"_s);
+  EXPECT_EQ(-1, song_on_device.track());
+  EXPECT_EQ(-1, song_on_device.bitrate());
+  EXPECT_EQ(-1, song_on_device.samplerate());
+
+}
+
+// The values which were sent before are still on the devices.
+TEST(SongMTPTest, TracksSentBefore) {
+
+  MtpTrackPtr track = TrackWithFile(LIBMTP_FILETYPE_MP3, u"song.mp3"_s);
+  track->tracknumber = 65535;
+  track->bitrate = 320;
+
+  Song song(Song::Source::Device);
+  song.InitFromMTP(&*track, u"device"_s);
+  EXPECT_EQ(-1, song.track());
+  EXPECT_EQ(320, song.bitrate());
+
+}
+
 }  // namespace

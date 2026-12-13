@@ -1898,7 +1898,8 @@ void Song::InitFromMTP(const LIBMTP_track_t *track, const QString &host) {
   set_album(QString::fromUtf8(track->album));
   d->genre_ = QString::fromUtf8(track->genre);
   d->composer_ = QString::fromUtf8(track->composer);
-  d->track_ = track->tracknumber;
+  // An unset track number was sent as the highest number before.
+  d->track_ = track->tracknumber > 0 && track->tracknumber < std::numeric_limits<uint16_t>::max() ? track->tracknumber : -1;
 
   d->url_ = QUrl(QStringLiteral("mtp://%1/%2").arg(host, QString::number(track->item_id)));
   d->basefilename_ = QString::number(track->item_id);
@@ -1908,9 +1909,14 @@ void Song::InitFromMTP(const LIBMTP_track_t *track, const QString &host) {
 
   set_length_nanosec(track->duration * kNsecPerMsec);
 
-  d->samplerate_ = static_cast<int>(track->samplerate);
+  const int samplerate = static_cast<int>(track->samplerate);
+  d->samplerate_ = samplerate > 0 ? samplerate : -1;
   d->bitdepth_ = 0;
-  d->bitrate_ = static_cast<int>(track->bitrate);
+
+  // The bitrate is in bits per second, but it was sent in kbps before, no audio file has a bitrate below 8000 bits per second.
+  const int bitrate = static_cast<int>(track->bitrate);
+  constexpr int kMinBitsPerSecond = 8000;
+  d->bitrate_ = bitrate <= 0 ? -1 : (bitrate < kMinBitsPerSecond ? bitrate : bitrate / 1000);
 
   d->playcount_ = track->usecount;
 
@@ -1949,7 +1955,7 @@ void Song::ToMTP(LIBMTP_track_t *track) const {
   track->album = strdup(d->album_.toUtf8().constData());
   track->genre = strdup(d->genre_.toUtf8().constData());
   track->date = nullptr;
-  track->tracknumber = d->track_;
+  track->tracknumber = d->track_ > 0 && d->track_ < std::numeric_limits<uint16_t>::max() ? static_cast<uint16_t>(d->track_) : 0;
   if (d->composer_.isEmpty())
     track->composer = nullptr;
   else
@@ -1962,9 +1968,10 @@ void Song::ToMTP(LIBMTP_track_t *track) const {
 
   track->duration = length_nanosec() / kNsecPerMsec;
 
-  track->bitrate = d->bitrate_;
+  // The bitrate is in bits per second.
+  track->bitrate = static_cast<uint32_t>(std::max(d->bitrate_, 0)) * 1000;
   track->bitratetype = 0;
-  track->samplerate = d->samplerate_;
+  track->samplerate = static_cast<uint32_t>(std::max(d->samplerate_, 0));
   track->nochannels = 0;
   track->wavecodec = 0;
 
