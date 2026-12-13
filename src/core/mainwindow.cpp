@@ -1143,7 +1143,7 @@ MainWindow::MainWindow(Application *app,
 
 MainWindow::~MainWindow() {
 
-  // Still exists when it could not be destroyed in Exit().
+  // Destroyed here and not in Exit(), see Exit().
   settings_dialog_.reset();
 
   delete ui_;
@@ -1448,16 +1448,10 @@ void MainWindow::Exit() {
 
   ++exit_count_;
 
-  // Make sure Settings dialog is destroyed first.
-  // A settings page can be waiting for a message box or a file or color dialog, which runs its own event loop, and the message box is destroyed by the page when it's closed.
-  // Then the settings dialog is only hidden, and destroyed together with the main window, when all event loops have finished.
+  // The settings dialog is only hidden, it's destroyed together with the main window, since a settings page can be waiting for a message box or a file, color or font dialog it owns.
+  // A native dialog runs neither a Qt event loop nor is it the active modal widget, so it's not possible to tell when it's safe to destroy the settings dialog here.
   if (settings_dialog_) {
-    if (QThread::currentThread()->loopLevel() > 1 || QApplication::activeModalWidget()) {
-      settings_dialog_->hide();
-    }
-    else {
-      settings_dialog_.reset();
-    }
+    settings_dialog_->hide();
   }
 
   if (exit_count_ > 1) {
