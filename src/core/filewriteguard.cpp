@@ -19,14 +19,22 @@
 
 #include "config.h"
 
+#ifdef HAVE_GIO
+#  include <gio/gio.h>
+#endif
+
 #include <cstdio>
+#include <memory>
 #include <optional>
+#include <utility>
 
 #include <QtGlobal>
 #include <QFileInfo>
 #include <QDir>
 #include <QFile>
 #include <QTemporaryFile>
+#include <QByteArray>
+#include <QByteArrayList>
 #include <QString>
 
 #include "core/logging.h"
@@ -35,14 +43,124 @@
 
 using namespace Qt::Literals::StringLiterals;
 
+namespace {
+
+#ifdef HAVE_GIO
+
+// The same limit as Linux has.
+constexpr int kMaxLinks = 40;
+
+struct GObjectUnref {
+  void operator()(gpointer object) const { g_object_unref(object); }
+};
+using GFilePtr = std::unique_ptr<GFile, GObjectUnref>;
+using GFileInfoPtr = std::unique_ptr<GFileInfo, GObjectUnref>;
+
+// Returns the target of the link, or an empty string if the file is not a link.
+QByteArray LinkTarget(GFile *file) {
+
+  const GFileInfoPtr info(g_file_query_info(file, G_FILE_ATTRIBUTE_STANDARD_IS_SYMLINK "," G_FILE_ATTRIBUTE_STANDARD_SYMLINK_TARGET, G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, nullptr, nullptr));
+  if (!info || !g_file_info_get_attribute_boolean(&*info, G_FILE_ATTRIBUTE_STANDARD_IS_SYMLINK)) return QByteArray();
+
+  return QByteArray(g_file_info_get_attribute_byte_string(&*info, G_FILE_ATTRIBUTE_STANDARD_SYMLINK_TARGET));
+
+}
+
+GFilePtr RootDirectory(GFile *file) {
+
+  GFilePtr root(g_file_dup(file));
+  while (GFile *parent = g_file_get_parent(&*root)) {
+    root.reset(parent);
+  }
+
+  return root;
+
+}
+
+// Follows the path from the directory, including links to directories, since ".." in the target of a link is relative to the real directory.
+// Returns nullptr if there are too many links.
+GFilePtr FollowPath(GFilePtr directory, const QByteArray &path, int &links) {
+
+  GFilePtr current = path.startsWith('/') ? RootDirectory(&*directory) : std::move(directory);
+  const QByteArrayList names = path.split('/');
+  for (const QByteArray &name : names) {
+    if (name.isEmpty() || name == ".") continue;
+    if (name == "..") {
+      if (GFile *parent = g_file_get_parent(&*current)) {
+        current.reset(parent);
+      }
+      continue;
+    }
+    GFilePtr child(g_file_get_child(&*current, name.constData()));
+    const QByteArray target = LinkTarget(&*child);
+    if (target.isEmpty()) {
+      current = std::move(child);
+      continue;
+    }
+    if (++links > kMaxLinks) return nullptr;
+    current = FollowPath(std::move(current), target, links);
+    if (!current) return nullptr;
+  }
+
+  return current;
+
+}
+
+// GVFS mounts show a link as the file it points to, only GIO can tell that it's a link.
+// Returns an empty string if the link can't be resolved.
+QString ResolveLinkOnGVFS(const QString &filename) {
+
+  const GFilePtr file(g_file_new_for_path(QFile::encodeName(filename).constData()));
+  if (LinkTarget(&*file).isEmpty()) return filename;
+
+  GFilePtr root = RootDirectory(&*file);
+  const std::unique_ptr<char, decltype(&g_free)> path(g_file_get_relative_path(&*root, &*file), &g_free);
+  if (!path) return QString();
+
+  int links = 0;
+  const GFilePtr resolved_file = FollowPath(std::move(root), QByteArray(&*path), links);
+  if (!resolved_file) return QString();
+
+  const std::unique_ptr<char, decltype(&g_free)> resolved_filename(g_file_get_path(&*resolved_file), &g_free);
+
+  return resolved_filename ? QFile::decodeName(&*resolved_filename) : QString();
+
+}
+
+#endif  // HAVE_GIO
+
+// Returns the file a link points to, or the filename if it's not a link.
+QString ResolveLink(const QString &filename) {
+
+  // Empty when the file doesn't exist.
+  const QString canonical_filename = QFileInfo(filename).canonicalFilePath();
+  const QString resolved_filename = canonical_filename.isEmpty() ? filename : canonical_filename;
+
+#ifdef HAVE_GIO
+  if (Utilities::FilenameOnGVFS(resolved_filename)) {
+    return ResolveLinkOnGVFS(resolved_filename);
+  }
+#endif
+
+  return resolved_filename;
+
+}
+
+}  // namespace
+
 FileWriteGuard::FileWriteGuard(const QString &filename)
-    : filename_(filename),
+    : filename_(ResolveLink(filename)),
       working_filename_(filename),
-      active_(Utilities::FilenameOnGVFS(filename)) {}
+      active_(filename_.isEmpty() || Utilities::FilenameOnGVFS(filename_)) {}
 
 bool FileWriteGuard::Init() {
 
   if (!active_) return true;
+
+  if (filename_.isEmpty()) {
+    qLog(Error) << "Failed to get the file the link" << working_filename_ << "points to";
+    return false;
+  }
 
   // The edited file replaces the original by renaming, which only needs write permission on the directory, so a read-only file would be changed, while writing it directly fails.
   if (!QFileInfo(filename_).isWritable()) {
@@ -50,7 +168,8 @@ bool FileWriteGuard::Init() {
     return false;
   }
 
-  temp_file_.setFileTemplate(QDir::tempPath() + "/strawberry_tag_XXXXXX."_L1 + QFileInfo(filename_).suffix());
+  // The extension of the given filename, the file a link points to can have another name.
+  temp_file_.setFileTemplate(QDir::tempPath() + "/strawberry_tag_XXXXXX."_L1 + QFileInfo(working_filename_).suffix());
   if (!temp_file_.open()) {
     qLog(Error) << "Failed to create temporary file for" << filename_ << ":" << temp_file_.errorString();
     return false;

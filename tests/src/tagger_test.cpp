@@ -6514,6 +6514,9 @@ TEST_F(TaggerTest, TestFailedWriteIsReported) {
 
   QTemporaryDir temp_dir;
   ASSERT_TRUE(temp_dir.isValid());
+  // Keeps GIO from starting the GVFS daemon, which isn't needed without a mount.
+  qputenv("GIO_USE_VFS", "local");
+
   // A path with a gvfs directory is handled as a file on a GVFS mount, which is edited as a temporary copy.
   ASSERT_TRUE(QDir(temp_dir.path()).mkdir(u"gvfs"_s));
 
@@ -6565,6 +6568,9 @@ TEST_F(TaggerTest, TestGVFSReadOnlyFileIsNotWritten) {
 
   QTemporaryDir temp_dir;
   ASSERT_TRUE(temp_dir.isValid());
+  // Keeps GIO from starting the GVFS daemon, which isn't needed without a mount.
+  qputenv("GIO_USE_VFS", "local");
+
   // A path with a gvfs directory is handled as a file on a GVFS mount.
   ASSERT_TRUE(QDir(temp_dir.path()).mkdir(u"gvfs"_s));
   const QString filename = temp_dir.filePath(u"gvfs/strawberry.mp3"_s);

@@ -47,6 +47,8 @@ class FileWriteGuard {
   bool Commit();
 
  private:
+  // The file itself when the given filename is a link, since the edited file replaces it by renaming, which would replace the link, and a link and its file can be on different filesystems.
+  // Empty when a link on a GVFS mount can't be resolved.
   QString filename_;
   QString working_filename_;
   bool active_;
