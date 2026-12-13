@@ -1752,9 +1752,9 @@ bool CollectionModel::CompareItems(CollectionItem *a, CollectionItem *b) const {
   if (left.metaType().id() == QMetaType::Int) {
     return left.toInt() < right.toInt();
   }
-  else {
-    return left.toString() < right.toString();
-  }
+
+  // Locale-aware like CollectionFilter, so the songs are in the same order as in the collection tree.
+  return QString::localeAwareCompare(left.toString(), right.toString()) < 0;
 
 }
 
@@ -1790,7 +1790,8 @@ void CollectionModel::GetChildSongs(CollectionItem *item, SongList &songs, QSet<
   switch (item->type) {
     case CollectionItem::Type::Container: {
       QList<CollectionItem*> children = item->children;
-      std::sort(children.begin(), children.end(), std::bind(&CollectionModel::CompareItems, this, std::placeholders::_1, std::placeholders::_2));
+      // Stable like CollectionFilter, items with the same sort text keep their order.
+      std::stable_sort(children.begin(), children.end(), std::bind(&CollectionModel::CompareItems, this, std::placeholders::_1, std::placeholders::_2));
       for (CollectionItem *child : children) {
         GetChildSongs(child, songs, song_ids, urls);
       }

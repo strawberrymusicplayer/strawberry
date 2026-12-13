@@ -423,6 +423,41 @@ TEST_F(CollectionModelTest, ContainerIsSortedAgainWhenSortTagChanges) {
 
 }
 
+// Regression test: the tree is sorted locale-aware, but the child songs were sorted by the Unicode values, so the songs added to a playlist from a container were in another order than in the tree when a name started with an accented letter.
+TEST_F(CollectionModelTest, ChildSongsAreInTreeOrder) {
+
+  if (QString::localeAwareCompare(u"élan"_s, u"zoo"_s) >= 0) GTEST_SKIP() << "The locale doesn't sort accented letters with the letter.";
+
+  Song zoo_song;
+  zoo_song.Init(u"Title"_s, u"Artist"_s, u"Zoo"_s, 123);
+  AddSong(zoo_song);
+  Song elan_song;
+  elan_song.Init(u"Title"_s, u"Artist"_s, u"Élan"_s, 123);
+  AddSong(elan_song);
+
+  // The top level also has the divider.
+  QModelIndex artist_index;
+  for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+    const QModelIndex idx = collection_filter_->index(row, 0, QModelIndex());
+    if (idx.data(CollectionModel::Role_Type).value<CollectionItem::Type>() == CollectionItem::Type::Container) artist_index = idx;
+  }
+  ASSERT_TRUE(artist_index.isValid());
+  QStringList tree_albums;
+  for (int row = 0; row < collection_filter_->rowCount(artist_index); ++row) {
+    tree_albums << collection_filter_->index(row, 0, artist_index).data().toString();
+  }
+  ASSERT_EQ(QStringList() << u"Élan"_s << u"Zoo"_s, tree_albums);
+
+  const auto albums = [](const SongList &songs) {
+    QStringList song_albums;
+    for (const Song &song : songs) song_albums << song.album();
+    return song_albums;
+  };
+  EXPECT_EQ(tree_albums, albums(model_->GetChildSongs(collection_filter_->mapToSource(artist_index))));
+  EXPECT_EQ(tree_albums, albums(collection_filter_->GetChildSongs(QModelIndexList() << artist_index)));
+
+}
+
 // Regression test: the sort text of a container was set from each changed song, so a container whose songs have different sort texts, like when only some have a sort tag, was moved each time one of them was played.
 TEST_F(CollectionModelTest, ContainerIsNotMovedWhenSongWithOtherSortTextIsPlayed) {
 
