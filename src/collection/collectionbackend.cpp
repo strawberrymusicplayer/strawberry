@@ -1174,18 +1174,24 @@ void CollectionBackend::MarkSongsUnavailable(const SongList &songs, const bool u
   // Songs are expired by when they were last seen, which is only updated for available songs after a scan.
   // A song which becomes unavailable is last seen now, otherwise the scan which marks it unavailable expires it right away when the previous scan was long ago, for example when Strawberry wasn't started for a long time and the drive with the music isn't mounted yet.
   // A song which was already unavailable keeps when it was last seen.
+  // Only the songs which still have the URL the scan found are changed, a song which was moved to another collection directory can be found by the scan of the directory it was in before the song was updated with the new URL by the scan of the other directory.
   SqlQuery query(db);
   if (unavailable) {
-    query.prepare(QStringLiteral("UPDATE %1 SET lastseen = CASE WHEN unavailable = 0 THEN :lastseen ELSE lastseen END, unavailable = 1 WHERE ROWID = :id").arg(songs_table_));
+    query.prepare(QStringLiteral("UPDATE %1 SET lastseen = CASE WHEN unavailable = 0 THEN :lastseen ELSE lastseen END, unavailable = 1 WHERE ROWID = :id AND url IN (:url1, :url2, :url3, :url4)").arg(songs_table_));
   }
   else {
-    query.prepare(QStringLiteral("UPDATE %1 SET unavailable = 0 WHERE ROWID = :id").arg(songs_table_));
+    query.prepare(QStringLiteral("UPDATE %1 SET unavailable = 0 WHERE ROWID = :id AND url IN (:url1, :url2, :url3, :url4)").arg(songs_table_));
   }
 
   const qint64 lastseen = QDateTime::currentSecsSinceEpoch();
+  SongList changed_songs;
   ScopedTransaction transaction(&db);
   for (const Song &song : songs) {
     query.BindValue(u":id"_s, song.id());
+    query.BindValue(u":url1"_s, song.url().toString());
+    query.BindValue(u":url2"_s, song.url().toString(QUrl::FullyEncoded));
+    query.BindValue(u":url3"_s, song.url().toEncoded(QUrl::FullyDecoded));
+    query.BindValue(u":url4"_s, song.url().toEncoded(QUrl::FullyEncoded));
     if (unavailable) {
       query.BindValue(u":lastseen"_s, lastseen);
     }
@@ -1193,19 +1199,23 @@ void CollectionBackend::MarkSongsUnavailable(const SongList &songs, const bool u
       db_->ReportErrors(query);
       return;
     }
+    if (query.numRowsAffected() > 0) {
+      changed_songs << song;
+    }
   }
   transaction.Commit();
 
+  if (changed_songs.isEmpty()) return;
+
   if (unavailable) {
-    Q_EMIT SongsDeleted(songs);
+    Q_EMIT SongsDeleted(changed_songs);
   }
   else {
     // The songs were given as they were when unavailable, the receivers should get them as they are now.
-    SongList available_songs = songs;
-    for (Song &song : available_songs) {
+    for (Song &song : changed_songs) {
       song.set_unavailable(false);
     }
-    Q_EMIT SongsAdded(available_songs);
+    Q_EMIT SongsAdded(changed_songs);
   }
 
   UpdateTotalSongCountAsync();

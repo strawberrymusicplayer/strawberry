@@ -1026,6 +1026,38 @@ TEST_F(SingleSong, ExpireSongsIgnoresPlaylistItemsOfOtherSources) {
 
 }
 
+// Regression test: a song moved to another collection directory could be marked unavailable at the new path, when the scan of the directory it was in found it before it was updated with the new path by the scan of the other directory.
+TEST_F(SingleSong, MarkSongsUnavailableIgnoresMovedSongs) {
+
+  AddDummySong();
+  if (HasFatalFailure()) return;
+
+  const Song song_before_move = backend_->GetSongById(1);
+  ASSERT_TRUE(song_before_move.is_valid());
+
+  Song moved_song = song_before_move;
+  moved_song.set_url(QUrl::fromLocalFile(u"/tmp/moved/foo.flac"_s));
+  backend_->AddOrUpdateSongs(SongList() << moved_song);
+  ASSERT_EQ(QUrl::fromLocalFile(u"/tmp/moved/foo.flac"_s), backend_->GetSongById(1).url());
+
+  QSignalSpy spy_deleted(&*backend_, &CollectionBackend::SongsDeleted);
+  backend_->MarkSongsUnavailable(SongList() << song_before_move);
+  EXPECT_FALSE(backend_->GetSongById(1).unavailable());
+  EXPECT_EQ(0, spy_deleted.count());
+
+  // The song with the new path is still marked unavailable.
+  backend_->MarkSongsUnavailable(SongList() << backend_->GetSongById(1));
+  EXPECT_TRUE(backend_->GetSongById(1).unavailable());
+  EXPECT_EQ(1, spy_deleted.count());
+
+  // And it's not marked available again with the old path.
+  QSignalSpy spy_added(&*backend_, &CollectionBackend::SongsAdded);
+  backend_->MarkSongsUnavailable(SongList() << song_before_move, false);
+  EXPECT_TRUE(backend_->GetSongById(1).unavailable());
+  EXPECT_EQ(0, spy_added.count());
+
+}
+
 // A scan only updates the songs when it's finished, the user set data changed since the scan read the song, for example by playing the song during the scan, is kept.
 TEST_F(SingleSong, ScannedSongKeepsUserSetDataChangedDuringScan) {
 
