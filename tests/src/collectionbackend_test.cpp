@@ -327,6 +327,65 @@ TEST_F(CollectionBackendTest, UpdateSongsBySongIDKeepsMissingSongs) {
 
 }
 
+// Regression test: songs of a streaming service were not updated when only their URL or file information changed, for example when their file type was recognized by a newer version.
+TEST_F(CollectionBackendTest, UpdateSongsBySongIDUpdatesFileInformation) {
+
+  Song song(Song::Source::Subsonic);
+  song.set_song_id(u"song"_s);
+  song.set_title(u"Title"_s);
+  song.set_url(QUrl(u"subsonic:song"_s));
+  song.set_directory_id(0);
+  song.set_filetype(Song::FileType::Stream);
+  // The file size and the times are not set, like for Jellyfin songs.
+
+  const auto update = [this](const Song &updated_song) {
+    SongMap songs;
+    songs.insert(updated_song.song_id(), updated_song);
+    QSignalSpy changed_spy(&*backend_, &CollectionBackend::SongsChanged);
+    backend_->UpdateSongsBySongID(songs);
+    return changed_spy.count();
+  };
+  const auto stored_song = [this]() {
+    const SongList songs = backend_->GetAllSongs();
+    return songs.count() == 1 ? songs.first() : Song();
+  };
+
+  update(song);
+  const int id = stored_song().id();
+  ASSERT_NE(-1, id);
+
+  // Nothing changed.
+  EXPECT_EQ(0, update(song));
+
+  song.set_filetype(Song::FileType::OggVorbis);
+  EXPECT_EQ(1, update(song));
+  EXPECT_EQ(Song::FileType::OggVorbis, stored_song().filetype());
+
+  song.set_url(QUrl(u"subsonic:new song"_s));
+  EXPECT_EQ(1, update(song));
+  EXPECT_EQ(song.url(), stored_song().url());
+
+  song.set_filesize(1000);
+  EXPECT_EQ(1, update(song));
+  EXPECT_EQ(1000, stored_song().filesize());
+
+  song.set_mtime(2000);
+  EXPECT_EQ(1, update(song));
+  EXPECT_EQ(2000, stored_song().mtime());
+
+  song.set_ctime(3000);
+  EXPECT_EQ(1, update(song));
+  EXPECT_EQ(3000, stored_song().ctime());
+
+  EXPECT_EQ(0, update(song));
+  EXPECT_EQ(id, stored_song().id());
+
+  // The stream URL is temporary, it's not stored.
+  song.set_stream_url(QUrl(u"https://example.com/stream"_s));
+  EXPECT_EQ(0, update(song));
+
+}
+
 // Removing one song of a streaming service album or artist from the favorites removes the whole album or artist from the favorites, so all its songs are deleted.
 TEST_F(CollectionBackendTest, DeleteSongsOfAlbumsDeletesAllSongsOfTheAlbums) {
 
