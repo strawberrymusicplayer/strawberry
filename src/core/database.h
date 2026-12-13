@@ -69,7 +69,6 @@ class Database : public QObject {
  Q_SIGNALS:
   void ExitFinished();
   void Error(const QString &error);
-  void Errors(const QStringList &errors);
 
  private Q_SLOTS:
   void Exit();
@@ -107,9 +106,6 @@ class Database : public QObject {
 
   // Used by tests
   QString injected_database_name_;
-
-  uint query_hash_;
-  QStringList query_cache_;
 
   // This is the schema version of Strawberry's DB from the app's last run.
   int startup_schema_version_;

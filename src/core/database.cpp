@@ -82,7 +82,6 @@ Database::Database(SharedPtr<TaskManager> task_manager, QObject *parent, const Q
     : QObject(parent),
       task_manager_(task_manager),
       injected_database_name_(database_name),
-      query_hash_(0),
       startup_schema_version_(-1),
       original_thread_(nullptr) {
 
