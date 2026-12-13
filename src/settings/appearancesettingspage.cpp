@@ -68,7 +68,7 @@ AppearanceSettingsPage::AppearanceSettingsPage(SettingsDialog *dialog, SharedPtr
       ui_(new Ui_AppearanceSettingsPage),
       appearance_(appearance),
       original_style_(QApplication::style() ? QApplication::style()->objectName() : QString()),
-      system_palette_(QApplication::palette()),
+      system_palette_(appearance->system_palette()),
       original_dark_mode_(false),
       original_use_custom_color_set_(false),
       background_image_type_(BackgroundImageType::Default) {
@@ -572,7 +572,9 @@ void AppearanceSettingsPage::UseCustomColorSetOptionChanged(const bool checked) 
 void AppearanceSettingsPage::ResetToDefaultColors() {
 
   // Reset the custom color set back to the system default colors.
-  const QPalette &p = system_palette_;
+  // The system colors can have changed since the system palette was saved, for example with dark mode, so get the current ones by applying it.
+  QApplication::setPalette(system_palette_);
+  const QPalette p = QApplication::palette();
   for (const Appearance::ColorRole &color_role : Appearance::ColorRoles()) {
     current_colors_[color_role.role] = p.color(color_role.role);
   }
