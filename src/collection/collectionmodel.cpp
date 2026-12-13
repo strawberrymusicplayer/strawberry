@@ -804,23 +804,74 @@ void CollectionModel::UpdateContainerSortTexts(const CollectionItem *item, const
     if (!divider_key.isEmpty()) {
       sort_text.prepend(divider_key + QLatin1Char(' '));
     }
-    if (sort_text == container->sort_text) continue;
+    SetContainerSortText(container, sort_text, divider_key, changed_containers, previous_divider_keys);
+  }
 
-    if (divider_key != container->divider_key) {
-      if (!divider_key.isEmpty() && !divider_nodes_.contains(divider_key)) {
-        CreateDividerItem(divider_key, DividerDisplayText(group_by, divider_key), root_);
-      }
-      if (!container->divider_key.isEmpty()) {
-        previous_divider_keys << container->divider_key;
-      }
-      container->divider_key = divider_key;
-      // The filter decides again which dividers are shown.
-      filter_update_pending_ = true;
+}
+
+QString CollectionModel::ContainerSortText(const CollectionItem *container, const Song &song, QString &divider_key) const {
+
+  const GroupBy group_by = options_active_.group_by[container->container_level];
+  QString sort_text = SortText(group_by, song, options_active_.sort_skip_articles_for_artists, options_active_.sort_skip_articles_for_albums, options_active_.use_sort_tags);
+  divider_key.clear();
+  if (options_active_.show_dividers && container->container_level == 0) {
+    divider_key = DividerKey(group_by, song, sort_text);
+  }
+  if (!divider_key.isEmpty()) {
+    sort_text.prepend(divider_key + QLatin1Char(' '));
+  }
+
+  return sort_text;
+
+}
+
+void CollectionModel::SetContainerSortText(CollectionItem *container, const QString &sort_text, const QString &divider_key, QList<CollectionItem*> &changed_containers, QSet<QString> &previous_divider_keys) {
+
+  if (sort_text == container->sort_text) return;
+
+  if (divider_key != container->divider_key) {
+    if (!divider_key.isEmpty() && !divider_nodes_.contains(divider_key)) {
+      CreateDividerItem(divider_key, DividerDisplayText(options_active_.group_by[container->container_level], divider_key), root_);
     }
-    container->sort_text = sort_text;
-    if (!changed_containers.contains(container)) {
-      changed_containers << container;
+    if (!container->divider_key.isEmpty()) {
+      previous_divider_keys << container->divider_key;
     }
+    container->divider_key = divider_key;
+    // The filter decides again which dividers are shown.
+    filter_update_pending_ = true;
+  }
+  container->sort_text = sort_text;
+  if (!changed_containers.contains(container)) {
+    changed_containers << container;
+  }
+
+}
+
+void CollectionModel::UpdateContainerSortTextFromSongs(CollectionItem *container, QList<CollectionItem*> &changed_containers, QSet<QString> &previous_divider_keys) {
+
+  // The container keeps its sort text while one of its songs still has it, otherwise it's from the first song.
+  QString first_sort_text;
+  QString first_divider_key;
+  bool has_song = false;
+  QList<CollectionItem*> items = container->children;
+  while (!items.isEmpty()) {
+    const CollectionItem *item = items.takeFirst();
+    if (item->type != CollectionItem::Type::Song) {
+      items << item->children;
+      continue;
+    }
+    QString divider_key;
+    const QString sort_text = ContainerSortText(container, item->metadata, divider_key);
+    if (sort_text == container->sort_text) return;
+    if (!has_song) {
+      first_sort_text = sort_text;
+      first_divider_key = divider_key;
+      has_song = true;
+    }
+  }
+
+  if (has_song) {
+    SetContainerSortText(container, first_sort_text, first_divider_key, changed_containers, previous_divider_keys);
   }
 
 }
@@ -835,12 +886,21 @@ void CollectionModel::RemoveSongsInternal(const SongList &songs) {
   // RemoveSiblingNodes() collapses contiguous rows under each parent into a single beginRemoveRows/endRemoveRows pair so the proxy refreshes once.
   QHash<CollectionItem*, QList<CollectionItem*>> nodes_by_parent;
   QSet<CollectionItem*> parents;
+  QSet<CollectionItem*> sort_text_containers;
   for (const Song &song : songs) {
     if (!song_nodes_.contains(song.id())) continue;
     filter_update_pending_ = true;
     CollectionItem *node = song_nodes_.take(song.id());
     nodes_by_parent[node->parent] << node;
     if (node->parent != root_) parents << node->parent;
+    // The sort text of a container is from the song it was created for, or the last song which changed it, when that song is removed it's from one of the other songs.
+    for (CollectionItem *container = node->parent; container != root_; container = container->parent) {
+      if (IsCompilationArtistNode(container)) continue;
+      QString divider_key;
+      if (ContainerSortText(container, node->metadata, divider_key) == container->sort_text) {
+        sort_text_containers << container;
+      }
+    }
   }
 
   for (auto it = nodes_by_parent.cbegin(); it != nodes_by_parent.cend(); ++it) {
@@ -861,6 +921,7 @@ void CollectionModel::RemoveSongsInternal(const SongList &songs) {
 
       // Consider its parent for the next round
       if (node->parent != root_) parents << node->parent;
+      sort_text_containers.remove(node);
 
       // Maybe consider its divider node.
       // Use the key captured at creation: a container's own metadata is never populated, so recomputing DividerKey here would be wrong for group-bys that derive the key from song fields (e.g. year/samplerate), leaving the divider orphaned.
@@ -883,6 +944,18 @@ void CollectionModel::RemoveSongsInternal(const SongList &songs) {
 
     for (auto it = empty_by_grandparent.cbegin(); it != empty_by_grandparent.cend(); ++it) {
       RemoveSiblingNodes(it.key(), it.value());
+    }
+  }
+
+  QList<CollectionItem*> changed_containers;
+  for (CollectionItem *container : std::as_const(sort_text_containers)) {
+    UpdateContainerSortTextFromSongs(container, changed_containers, divider_keys);
+  }
+  // The containers are sorted again by the filter when it's informed of the change.
+  if (!bulk_mode_) {
+    for (CollectionItem *container : std::as_const(changed_containers)) {
+      const QModelIndex idx = ItemToIndex(container);
+      if (idx.isValid()) Q_EMIT dataChanged(idx, idx);
     }
   }
 

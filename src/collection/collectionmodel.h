@@ -281,6 +281,9 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   void ClearItemPixmapCache(CollectionItem *item);
   void AddAlbumParents(const CollectionItem *item, QList<CollectionItem*> &album_parents) const;
   void UpdateContainerSortTexts(const CollectionItem *item, const Song &old_song, QList<CollectionItem*> &changed_containers, QSet<QString> &previous_divider_keys);
+  QString ContainerSortText(const CollectionItem *container, const Song &song, QString &divider_key) const;
+  void SetContainerSortText(CollectionItem *container, const QString &sort_text, const QString &divider_key, QList<CollectionItem*> &changed_containers, QSet<QString> &previous_divider_keys);
+  void UpdateContainerSortTextFromSongs(CollectionItem *container, QList<CollectionItem*> &changed_containers, QSet<QString> &previous_divider_keys);
   void RemoveUnusedDividers(const QSet<QString> &divider_keys);
   void ClearAlbumIcons(const QList<CollectionItem*> &album_parents);
   static qint64 MaximumCacheSize(Settings *s, const char *size_id, const char *size_unit_id, const qint64 cache_size_default);

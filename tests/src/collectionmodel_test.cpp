@@ -495,6 +495,40 @@ TEST_F(CollectionModelTest, ContainerIsNotMovedWhenSongWithOtherSortTextIsPlayed
 
 }
 
+TEST_F(CollectionModelTest, ContainerIsMovedWhenSongWithItsSortTextIsRemoved) {
+
+  Song tagged_song;
+  tagged_song.Init(u"Title"_s, u"Frank Zappa"_s, u"Hot Rats"_s, 123);
+  tagged_song.set_albumartist(u"Frank Zappa"_s);
+  tagged_song.set_albumartistsort(u"Zappa, Frank"_s);
+  tagged_song = AddSong(tagged_song);
+  tagged_song.set_id(1);
+  Song untagged_song;
+  untagged_song.Init(u"Title"_s, u"Frank Zappa"_s, u"Apostrophe"_s, 123);
+  untagged_song.set_albumartist(u"Frank Zappa"_s);
+  AddSong(untagged_song);
+  AddSong(u"Title"_s, u"Gentle Giant"_s, u"Octopus"_s, 123);
+  Drain();
+
+  const auto top_level_texts = [this]() {
+    QStringList texts;
+    for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+      texts << collection_filter_->index(row, 0, QModelIndex()).data().toString();
+    }
+    return texts;
+  };
+  EXPECT_EQ(QStringList() << u"G"_s << u"Gentle Giant"_s << u"Z"_s << u"Frank Zappa"_s, top_level_texts());
+
+  QEventLoop loop;
+  QObject::connect(&*model_, &CollectionModel::rowsRemoved, &loop, &QEventLoop::quit);
+  backend_->DeleteSongs(SongList() << tagged_song);
+  loop.exec();
+  Drain();
+
+  EXPECT_EQ(QStringList() << u"F"_s << u"Frank Zappa"_s << u"G"_s << u"Gentle Giant"_s, top_level_texts());
+
+}
+
 // Regression test: the keys of the levels of a container were joined with a dash, so artist "A-B" with album "C" and artist "A" with album "B-C" were in the same album container, and so were the albums of an artist called "Various artists" and the compilations.
 TEST_F(CollectionModelTest, ContainersWithDashesInNamesAreSeparate) {
 
