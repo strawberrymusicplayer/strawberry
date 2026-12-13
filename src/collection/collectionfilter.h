@@ -47,6 +47,8 @@ class CollectionFilter : public QSortFilterProxyModel {
   void SetFilterString(const QString &filter_string);
   QString filter_string() const { return filter_string_; }
 
+  bool FilterStringAccepts(const Song &song) const;
+
   void SetFilterMode(const CollectionFilterOptions::FilterMode filter_mode);
   void SetFilterMaxAge(const int filter_max_age);
   void SetFilterMinRating(const float filter_min_rating);

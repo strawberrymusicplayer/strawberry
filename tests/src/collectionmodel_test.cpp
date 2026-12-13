@@ -1199,6 +1199,40 @@ TEST_F(CollectionModelTest, DuplicatesFilterIgnoresUnavailableSongs) {
 
 }
 
+// Regression test: a song which stopped or started matching the filter string because of a field the filter options don't use, like the play count or the genre, kept its visibility.
+TEST_F(CollectionModelTest, FilterStringIsCheckedAgainWhenSongChanges) {
+
+  AddSong(u"Played"_s, u"Artist"_s, u"Album"_s, 1);
+  AddSong(u"Unplayed"_s, u"Artist"_s, u"Album"_s, 1);
+  int played_song_id = -1;
+  for (const Song &song : VisibleSongs()) {
+    if (song.title() == u"Played"_s) played_song_id = song.id();
+  }
+  ASSERT_NE(-1, played_song_id);
+  collection_filter_->SetFilterString(u"playcount:0"_s);
+  ASSERT_EQ(2, VisibleSongs().count());
+
+  backend_->IncrementPlayCount(played_song_id);
+  Drain();
+  SongList visible_songs = VisibleSongs();
+  ASSERT_EQ(1, visible_songs.count());
+  EXPECT_EQ(u"Unplayed"_s, visible_songs.first().title());
+
+  collection_filter_->SetFilterString(u"genre:rock"_s);
+  ASSERT_EQ(0, VisibleSongs().count());
+
+  const CollectionItem *played_song_item = ItemForSongId(played_song_id);
+  ASSERT_NE(nullptr, played_song_item);
+  Song rock_song = played_song_item->metadata;
+  rock_song.set_genre(u"Rock"_s);
+  model_->AddReAddOrUpdate(SongList() << rock_song);
+  Drain();
+  visible_songs = VisibleSongs();
+  ASSERT_EQ(1, visible_songs.count());
+  EXPECT_EQ(u"Played"_s, visible_songs.first().title());
+
+}
+
 // Regression test: the rating and statistics of an unavailable song can still change, for example when it's rated in a playlist, which added it to the collection again.
 TEST_F(CollectionModelTest, UnavailableSongIsNotAddedWhenItChanges) {
 

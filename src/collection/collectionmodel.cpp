@@ -512,7 +512,7 @@ void CollectionModel::ProcessUpdate() {
 
   if (updates_.isEmpty()) {
     timer_update_->stop();
-    // Most updates are changes of the statistics, which aren't used by the filters, so don't go through all songs for these.
+    // Most updates are changes of the statistics, which aren't used by the filter options, so don't go through all songs for these.
     if (filter_update_pending_) {
       filter_update_pending_ = false;
       filter_->SongsChanged();
@@ -752,6 +752,8 @@ void CollectionModel::UpdateSongsInternal(const SongList &songs) {
     // The filter decides again if the song is shown when it's informed of the change.
     const bool filter_data_changed = old_song.rating() != new_song.rating() || old_song.ctime() != new_song.ctime() || old_song.artist() != new_song.artist() || old_song.album() != new_song.album() || old_song.title() != new_song.title() || old_song.unavailable() != new_song.unavailable();
     if (filter_data_changed) filter_update_pending_ = true;
+    // The filter string can search other fields, like the play count or the genre, then the filter decides again if the song is shown when it's informed of the change.
+    const bool filter_string_result_changed = filter_->FilterStringAccepts(old_song) != filter_->FilterStringAccepts(new_song);
     SetSongItemData(item, new_song);
     if (art_changed) {
       for (CollectionItem *parent = item->parent; parent != root_; parent = parent->parent) {
@@ -760,7 +762,7 @@ void CollectionModel::UpdateSongsInternal(const SongList &songs) {
         }
       }
     }
-    if (song_title_data_changed || filter_data_changed) {
+    if (song_title_data_changed || filter_data_changed || filter_string_result_changed) {
       qLog(Debug) << "Song metadata and title for" << new_song.id() << new_song.PrettyTitleWithArtist() << "changed, informing model";
       const QModelIndex idx = ItemToIndex(item);
       if (!idx.isValid()) continue;

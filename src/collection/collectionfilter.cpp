@@ -80,7 +80,13 @@ bool CollectionFilter::filterAcceptsRow(const int source_row, const QModelIndex 
 
   if (!item->metadata.is_valid() || !AcceptsSong(item->metadata, duplicate_song_ids_)) return false;
 
-  return filter_string_.isEmpty() || (filter_tree_ && filter_tree_->accept(item->metadata));
+  return FilterStringAccepts(item->metadata);
+
+}
+
+bool CollectionFilter::FilterStringAccepts(const Song &song) const {
+
+  return filter_string_.isEmpty() || (filter_tree_ && filter_tree_->accept(song));
 
 }
 
