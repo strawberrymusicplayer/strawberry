@@ -140,10 +140,6 @@ void StyleSheetLoader::UpdateStyleSheet(QWidget *widget, SharedPtr<StyleSheetDat
   ReplaceColor(stylesheet, u"LinkVisited"_s, palette, QPalette::LinkVisited);
   ReplaceColor(stylesheet, u"Link"_s, palette, QPalette::Link);
 
-#ifdef Q_OS_MACOS
-  stylesheet.replace(QLatin1String("macos"), QLatin1String("*"));
-#endif
-
   widget->setStyleSheet(stylesheet);
 
 }
