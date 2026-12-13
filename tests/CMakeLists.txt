@@ -147,6 +147,7 @@ endif()
 add_test_file(src/collectionbackend_test.cpp false)
 add_test_file(src/collectionwatcher_test.cpp false)
 add_test_file(src/collectionmodel_test.cpp true)
+add_test_file(src/collectionview_test.cpp true)
 # The album cover thumbnails depend on the device pixel ratio, so they are also tested with a scaled display.
 add_test(NAME collectionmodel_test_scale_factor_2 COMMAND ${CMAKE_CURRENT_BINARY_DIR}/collectionmodel_test${CMAKE_EXECUTABLE_SUFFIX} --gtest_filter=*Thumbnail*)
 set_tests_properties(collectionmodel_test_scale_factor_2 PROPERTIES ENVIRONMENT QT_SCALE_FACTOR=2)

@@ -242,16 +242,11 @@ void CollectionView::SetShowInVarious(const bool on) {
 
   // If we have only one album and we are putting it into Various Artists, check to see
   // if there are other Artists in this album and prompt the user if they'd like them moved, too
-  if (on && albums.size() == 1) {
+  // The map has an entry for each artist of the album, so the selected songs can be of several artists.
+  if (on && albums.uniqueKeys().count() == 1) {
     const QString album = albums.cbegin().key();
-    const SongList all_of_album = backend_->GetSongsByAlbum(album);
-    QSet<QString> other_artists;
-    for (const Song &s : all_of_album) {
-      if (!albums.contains(album, s.artist()) && !other_artists.contains(s.artist())) {
-        other_artists.insert(s.artist());
-      }
-    }
-    if (other_artists.count() > 0) {
+    const QStringList other_artists = OtherArtistsOfAlbum(songs, backend_->GetSongsByAlbum(album));
+    if (!other_artists.isEmpty()) {
       if (QMessageBox::question(this, tr("There are other songs in this album"), tr("Would you like to move the other songs on this album to Various Artists as well?"), QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes) == QMessageBox::Yes) {
         for (const QString &s : other_artists) {
           albums.insert(album, s);
@@ -264,6 +259,27 @@ void CollectionView::SetShowInVarious(const bool on) {
   for (const QString &album : albums_set) {
     backend_->ForceCompilation(album, albums.values(album), on);
   }
+
+}
+
+QStringList CollectionView::OtherArtistsOfAlbum(const SongList &selected_songs, const SongList &album_songs) {
+
+  // Songs of an album with the same name in another directory are of another album, like when compilations are detected, for example "Greatest Hits" of another artist.
+  QSet<QString> directories;
+  QSet<QString> artists;
+  for (const Song &song : selected_songs) {
+    directories << song.url().toString(QUrl::PreferLocalFile | QUrl::RemoveFilename);
+    artists << song.artist();
+  }
+
+  QStringList other_artists;
+  for (const Song &song : album_songs) {
+    if (artists.contains(song.artist()) || other_artists.contains(song.artist())) continue;
+    if (!directories.contains(song.url().toString(QUrl::PreferLocalFile | QUrl::RemoveFilename))) continue;
+    other_artists << song.artist();
+  }
+
+  return other_artists;
 
 }
 

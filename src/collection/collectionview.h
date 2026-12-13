@@ -73,6 +73,8 @@ class CollectionView : public CollectionTreeView {
   int TotalArtists() const { return total_artist_count_; }
   int TotalAlbums() const { return total_album_count_; }
 
+  static QStringList OtherArtistsOfAlbum(const SongList &selected_songs, const SongList &album_songs);
+
  public Q_SLOTS:
   void TotalArtistCountUpdated(const int count);
   void TotalAlbumCountUpdated(const int count);
