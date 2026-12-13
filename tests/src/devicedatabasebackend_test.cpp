@@ -26,6 +26,7 @@
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QSqlDatabase>
+#include <QSqlError>
 #include <QSignalSpy>
 
 #include "includes/shared_ptr.h"
@@ -83,6 +84,31 @@ TEST_F(DeviceDatabaseBackendTest, AddDeviceAddsRowAndTables) {
   ASSERT_NE(-1, id);
   EXPECT_EQ(1, DeviceCount());
   EXPECT_TRUE(DeviceTables().contains(QStringLiteral("device_%1_songs").arg(id))) << DeviceTables().join(u' ').toStdString();
+
+}
+
+// Regression test: the songs of a device had no index for their URL, so looking up each song added by its URL went through all songs, loading a device with many songs took very long.
+TEST_F(DeviceDatabaseBackendTest, SongsAreLookedUpByUrlWithIndex) {
+
+  const int id = backend_->AddDevice(device_);
+  ASSERT_NE(-1, id);
+
+  // The lookup of CollectionBackend::AddOrUpdateSongs() for songs which are not in the database yet.
+  QSqlDatabase db = database_->Connect();
+  SqlQuery q(db);
+  q.prepare(QStringLiteral("EXPLAIN QUERY PLAN SELECT ROWID FROM device_%1_songs WHERE (url = :url1 OR url = :url2 OR url = :url3 OR url = :url4) AND beginning = :beginning AND IFNULL(cue_path, '') = :cue_path ORDER BY unavailable ASC LIMIT 1").arg(id));
+  q.BindValue(u":url1"_s, u"file:///music/song.mp3"_s);
+  q.BindValue(u":url2"_s, u"file:///music/song.mp3"_s);
+  q.BindValue(u":url3"_s, u"file:///music/song.mp3"_s);
+  q.BindValue(u":url4"_s, u"file:///music/song.mp3"_s);
+  q.BindValue(u":beginning"_s, 0);
+  q.BindValue(u":cue_path"_s, QString());
+  ASSERT_TRUE(q.Exec()) << q.lastError().text().toStdString();
+  QStringList query_plan;
+  while (q.next()) {
+    query_plan << q.value(3).toString();
+  }
+  EXPECT_TRUE(query_plan.join(u'\n').contains(QStringLiteral("USING INDEX idx_device_%1_songs_url_beginning_cue_path").arg(id))) << query_plan.join(u'\n').toStdString();
 
 }
 

@@ -42,7 +42,7 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
-constexpr int kDeviceSchemaVersion = 6;
+constexpr int kDeviceSchemaVersion = 7;
 }
 
 DeviceDatabaseBackend::DeviceDatabaseBackend(QObject *parent)
