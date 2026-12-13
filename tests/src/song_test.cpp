@@ -30,6 +30,7 @@
 #include <QUrl>
 
 #include "core/song.h"
+#include "core/enginemetadata.h"
 #include "utilities/coverutils.h"
 #include "utilities/randutils.h"
 
@@ -256,6 +257,56 @@ TEST(SongTest, HashSimilarIsEqualForSimilarSongs) {
 
   ASSERT_TRUE(song1.IsSimilar(song2));
   EXPECT_EQ(HashSimilar(song1), HashSimilar(song2));
+
+}
+
+// Regression test: metadata without a title, like the discovered stream information or only a bitrate, cleared the title, artist and album of a radio stream.
+TEST(SongTest, EngineMetadataWithoutTitleKeepsRadioSong) {
+
+  Song song(Song::Source::Stream);
+  song.set_url(QUrl(u"https://example.com/stream"_s));
+  song.set_title(u"Title"_s);
+  song.set_artist(u"Artist"_s);
+  song.set_album(u"Album"_s);
+
+  EngineMetadata stream_information;
+  stream_information.filetype = Song::FileType::MPEG;
+  stream_information.samplerate = 44100;
+  stream_information.bitrate = 192;
+  EXPECT_TRUE(song.MergeFromEngineMetadata(stream_information));
+
+  EXPECT_EQ(u"Title"_s, song.title());
+  EXPECT_EQ(u"Artist"_s, song.artist());
+  EXPECT_EQ(u"Album"_s, song.album());
+  EXPECT_EQ(Song::FileType::MPEG, song.filetype());
+  EXPECT_EQ(44100, song.samplerate());
+  EXPECT_EQ(192, song.bitrate());
+
+  // An artist without a title only changes the artist.
+  EngineMetadata artist_metadata;
+  artist_metadata.artist = u"New artist"_s;
+  EXPECT_FALSE(song.MergeFromEngineMetadata(artist_metadata));
+  EXPECT_EQ(u"Title"_s, song.title());
+  EXPECT_EQ(u"New artist"_s, song.artist());
+  EXPECT_EQ(u"Album"_s, song.album());
+
+}
+
+// The artist and album of the previous song on a radio stream are not kept for a new title without them.
+TEST(SongTest, EngineMetadataWithTitleClearsPreviousRadioSong) {
+
+  Song song(Song::Source::Stream);
+  song.set_url(QUrl(u"https://example.com/stream"_s));
+  song.set_title(u"Title"_s);
+  song.set_artist(u"Artist"_s);
+  song.set_album(u"Album"_s);
+
+  EngineMetadata title_metadata;
+  title_metadata.title = u"New title"_s;
+  EXPECT_FALSE(song.MergeFromEngineMetadata(title_metadata));
+  EXPECT_EQ(u"New title"_s, song.title());
+  EXPECT_TRUE(song.artist().isEmpty());
+  EXPECT_TRUE(song.album().isEmpty());
 
 }
 

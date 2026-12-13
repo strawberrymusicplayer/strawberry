@@ -2131,16 +2131,18 @@ bool Song::MergeFromEngineMetadata(const EngineMetadata &engine_metadata) {
     if (lyrics().isEmpty() && !engine_metadata.lyrics.isEmpty()) set_lyrics(engine_metadata.lyrics);
   }
   else {
-    const bool isradio = is_radio();
-    if ((isradio || !engine_metadata.title.isEmpty()) && title() != engine_metadata.title) {
+    // A new title on a radio stream is a new song, so an artist and album it doesn't have are cleared, otherwise they would be from the previous song.
+    // Metadata without a title, like only the bitrate or the discovered stream information, is not a new song, so nothing is cleared.
+    const bool new_radio_song = is_radio() && !engine_metadata.title.isEmpty();
+    if (!engine_metadata.title.isEmpty() && title() != engine_metadata.title) {
       set_title(engine_metadata.title);
       minor = false;
     }
-    if ((isradio || !engine_metadata.artist.isEmpty()) && artist() != engine_metadata.artist) {
+    if ((new_radio_song || !engine_metadata.artist.isEmpty()) && artist() != engine_metadata.artist) {
       set_artist(engine_metadata.artist);
       minor = false;
     }
-    if ((isradio || !engine_metadata.album.isEmpty()) && album() != engine_metadata.album) {
+    if ((new_radio_song || !engine_metadata.album.isEmpty()) && album() != engine_metadata.album) {
       set_album(engine_metadata.album);
       minor = false;
     }
