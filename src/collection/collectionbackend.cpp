@@ -2357,10 +2357,14 @@ void CollectionBackend::DeleteAll() {
       }
     }
 
-    t.Commit();
+    if (!t.Commit()) return;
   }
 
   Q_EMIT DatabaseReset();
+
+  UpdateTotalSongCountAsync();
+  UpdateTotalArtistCountAsync();
+  UpdateTotalAlbumCountAsync();
 
 }
 

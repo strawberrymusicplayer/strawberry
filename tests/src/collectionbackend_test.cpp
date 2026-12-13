@@ -25,6 +25,7 @@
 
 #include "gtest_include.h"
 
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QSet>
 #include <QPair>
@@ -2374,6 +2375,38 @@ TEST_F(CollectionBackendTest, ForceCompilationWithoutArtistOnlyChangesSongsWitho
       }
     }
   }
+
+}
+
+// Regression test: deleting all songs, like for a streaming service, didn't update the total counts, so the collection was shown as having songs.
+TEST_F(CollectionBackendTest, DeleteAllUpdatesTotalCounts) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+  Song song = MakeDummySong(1);
+  song.set_url(QUrl::fromLocalFile(u"/tmp/song.flac"_s));
+  song.set_title(u"Title"_s);
+  song.set_artist(u"Artist"_s);
+  song.set_album(u"Album"_s);
+  backend_->AddOrUpdateSongs(SongList() << song);
+  ASSERT_EQ(1, backend_->GetAllSongs().count());
+  // The total counts updated for the added song are not mistaken for the ones updated for deleting all songs.
+  QCoreApplication::processEvents();
+
+  QSignalSpy song_count_spy(&*backend_, &CollectionBackend::TotalSongCountUpdated);
+  QSignalSpy artist_count_spy(&*backend_, &CollectionBackend::TotalArtistCountUpdated);
+  QSignalSpy album_count_spy(&*backend_, &CollectionBackend::TotalAlbumCountUpdated);
+  backend_->DeleteAll();
+  for (QSignalSpy *spy : {&song_count_spy, &artist_count_spy, &album_count_spy}) {
+    if (spy->isEmpty()) spy->wait(1000);
+  }
+
+  EXPECT_TRUE(backend_->GetAllSongs().isEmpty());
+  ASSERT_FALSE(song_count_spy.isEmpty());
+  ASSERT_FALSE(artist_count_spy.isEmpty());
+  ASSERT_FALSE(album_count_spy.isEmpty());
+  EXPECT_EQ(0, song_count_spy.last().at(0).toInt());
+  EXPECT_EQ(0, artist_count_spy.last().at(0).toInt());
+  EXPECT_EQ(0, album_count_spy.last().at(0).toInt());
 
 }
 
