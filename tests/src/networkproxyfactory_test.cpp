@@ -19,16 +19,47 @@
 
 #include "gtest_include.h"
 
+#include <memory>
+#include <vector>
+
+#include <QtGlobal>
+#include <QList>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
 #include <QNetworkProxy>
 
+#include "includes/scoped_ptr.h"
 #include "core/networkproxyfactory.h"
+#include "environmentvariablerestorer.h"
 
 using namespace Qt::Literals::StringLiterals;
 
 // clazy:excludeall=non-pod-global-static
+
+#ifdef Q_OS_LINUX
+// Declared at file scope so that the "friend class NetworkProxyFactoryEnvironmentTest;" in NetworkProxyFactory resolves to this class.
+class NetworkProxyFactoryEnvironmentTest : public ::testing::Test {
+ protected:
+  NetworkProxyFactoryEnvironmentTest() {
+    for (const char *name : {"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"}) {
+      restorers_.push_back(std::make_unique<EnvironmentVariableRestorer>(name));
+      qunsetenv(name);
+    }
+  }
+
+  // Returns the hostname of the proxy for the URL with the current environment, or an empty string without a proxy.
+  // The factory reads the environment variables when it's created, the settings are empty in the tests, so the default system mode is used.
+  static QString ProxyHost(const QString &url) {
+    const ScopedPtr<NetworkProxyFactory> factory(new NetworkProxyFactory);
+    const QList<QNetworkProxy> proxies = factory->queryProxy(QNetworkProxyQuery(QUrl(url)));
+    if (proxies.count() != 1) return u"invalid"_s;
+    return proxies.first().type() == QNetworkProxy::NoProxy ? QString() : proxies.first().hostName();
+  }
+
+  std::vector<std::unique_ptr<EnvironmentVariableRestorer>> restorers_;
+};
+#endif
 
 namespace {
 
@@ -152,20 +183,53 @@ TEST(NetworkProxyFactoryTest, QueryPort) {
 }
 
 #ifdef Q_OS_LINUX
-// The factory reads the environment variables when it's created, this is the only test using it.
-TEST(NetworkProxyFactoryTest, SystemModeWithoutProxyEnvironmentVariables) {
 
-  qunsetenv("HTTP_PROXY");
-  qunsetenv("http_proxy");
-  qunsetenv("ALL_PROXY");
-  qunsetenv("all_proxy");
+TEST_F(NetworkProxyFactoryEnvironmentTest, WithoutProxy) {
 
-  // The settings are empty in the tests, so the default system mode is used.
-  const QList<QNetworkProxy> proxies = NetworkProxyFactory::Instance()->queryProxy(QNetworkProxyQuery(QUrl(u"https://www.example.com/"_s)));
-  ASSERT_EQ(1, proxies.count());
-  EXPECT_EQ(QNetworkProxy::NoProxy, proxies.first().type());
+  EXPECT_EQ(QString(), ProxyHost(u"http://www.example.com/"_s));
+  EXPECT_EQ(QString(), ProxyHost(u"https://www.example.com/"_s));
 
 }
+
+// Regression test: https_proxy was ignored, so HTTPS requests didn't use a proxy, or used the proxy for HTTP.
+TEST_F(NetworkProxyFactoryEnvironmentTest, HttpsProxyIsUsedForHttps) {
+
+  for (const char *name : {"https_proxy", "HTTPS_PROXY"}) {
+    SCOPED_TRACE(name);
+    qputenv(name, "http://https.example.com:3128");
+    EXPECT_EQ(u"https.example.com"_s, ProxyHost(u"https://www.example.com/"_s));
+    EXPECT_EQ(QString(), ProxyHost(u"http://www.example.com/"_s));
+
+    qputenv("http_proxy", "http://http.example.com:3128");
+    qputenv("all_proxy", "http://all.example.com:3128");
+    EXPECT_EQ(u"https.example.com"_s, ProxyHost(u"https://www.example.com/"_s));
+    EXPECT_EQ(u"http.example.com"_s, ProxyHost(u"http://www.example.com/"_s));
+
+    qputenv("no_proxy", "www.example.com");
+    EXPECT_EQ(QString(), ProxyHost(u"https://www.example.com/"_s));
+
+    qunsetenv("no_proxy");
+    qunsetenv("all_proxy");
+    qunsetenv("http_proxy");
+    qunsetenv(name);
+  }
+
+}
+
+TEST_F(NetworkProxyFactoryEnvironmentTest, OtherProxiesAreUsedForHttpsWithoutHttpsProxy) {
+
+  qputenv("all_proxy", "http://all.example.com:3128");
+  EXPECT_EQ(u"all.example.com"_s, ProxyHost(u"https://www.example.com/"_s));
+
+  qputenv("http_proxy", "http://http.example.com:3128");
+  EXPECT_EQ(u"http.example.com"_s, ProxyHost(u"https://www.example.com/"_s));
+
+  // Not supported, so it's skipped.
+  qputenv("https_proxy", "socks4://https.example.com:1080");
+  EXPECT_EQ(u"http.example.com"_s, ProxyHost(u"https://www.example.com/"_s));
+
+}
+
 #endif
 
 }  // namespace

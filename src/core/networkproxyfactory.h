@@ -35,6 +35,9 @@
 #include "constants/networkproxysettings.h"
 
 class NetworkProxyFactory : public QNetworkProxyFactory {
+
+  friend class NetworkProxyFactoryEnvironmentTest;
+
  public:
   static NetworkProxyFactory *Instance();
 
@@ -60,6 +63,9 @@ class NetworkProxyFactory : public QNetworkProxyFactory {
  private:
   explicit NetworkProxyFactory();
 
+  // Returns the scheme of the query in lower case, like "https", or an empty string if it's not known.
+  static QString QueryScheme(const QNetworkProxyQuery &query);
+
   static NetworkProxyFactory *sInstance;
 
   QMutex mutex_;
@@ -74,6 +80,7 @@ class NetworkProxyFactory : public QNetworkProxyFactory {
 
 #ifdef Q_OS_LINUX
   QNetworkProxy env_proxy_;
+  QNetworkProxy env_https_proxy_;
   QString env_no_proxy_;
 #endif
 };
