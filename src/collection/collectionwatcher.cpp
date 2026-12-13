@@ -133,6 +133,7 @@ CollectionWatcher::CollectionWatcher(const Song::Source source,
 #endif
       original_thread_(nullptr),
       rejected_filesystems_(kRejectedFileSystems),
+      collection_directory_paths_read_(false),
       scan_on_startup_(true),
       monitor_(true),
       song_tracking_(false),
@@ -601,6 +602,7 @@ void CollectionWatcher::AddDirectory(const CollectionDirectory &dir, const Colle
   CancelStop();
 
   watched_dirs_[dir.id] = dir;
+  collection_directory_paths_read_ = false;
 
   if (subdirs.isEmpty()) {
     // This is a new directory that we've never seen before. Scan it fully.
@@ -1204,28 +1206,32 @@ bool CollectionWatcher::IsInsideLinkToCollectionDirectory(const QString &root_pa
   const QString canonical_path = QFileInfo(path).canonicalFilePath();
   if (canonical_path.isEmpty()) return false;
 
-  const QStringList collection_paths = CollectionDirectoryPaths();
+  const QStringList &collection_paths = CollectionDirectoryPaths();
   return std::any_of(collection_paths.begin(), collection_paths.end(), [&canonical_path](const QString &collection_path) {
     return canonical_path == collection_path || canonical_path.startsWith(collection_path.endsWith(u'/') ? collection_path : collection_path + u'/');
   });
 
 }
 
-QStringList CollectionWatcher::CollectionDirectoryPaths() const {
+const QStringList &CollectionWatcher::CollectionDirectoryPaths() const {
+
+  if (collection_directory_paths_read_) return collection_directory_paths_;
 
   // The collection directories are added to the watcher one by one when the collection is loaded, the directories which are added later are read from the database.
+  // A directory is added to the database before it's added to the watcher, and removed from the database before it's removed from the watcher, then they're read again.
   CollectionDirectoryList dirs = watched_dirs_.values();
   if (backend_) dirs << backend_->GetAllDirectories();
 
-  QStringList paths;
+  collection_directory_paths_.clear();
   for (const CollectionDirectory &dir : std::as_const(dirs)) {
     const QString path = QDir::cleanPath(dir.path);
-    if (!paths.contains(path)) paths << path;
+    if (!collection_directory_paths_.contains(path)) collection_directory_paths_ << path;
     const QString canonical_path = QFileInfo(path).canonicalFilePath();
-    if (!canonical_path.isEmpty() && !paths.contains(canonical_path)) paths << canonical_path;
+    if (!canonical_path.isEmpty() && !collection_directory_paths_.contains(canonical_path)) collection_directory_paths_ << canonical_path;
   }
+  collection_directory_paths_read_ = true;
 
-  return paths;
+  return collection_directory_paths_;
 
 }
 
@@ -1906,6 +1912,7 @@ void CollectionWatcher::RemoveDirectory(const CollectionDirectory &dir) {
 
   rescan_queue_.remove(dir.id);
   watched_dirs_.remove(dir.id);
+  collection_directory_paths_read_ = false;
 
   // Stop watching the directory's subdirectories
   const QStringList subdir_paths = subdir_mapping_.keys(dir);

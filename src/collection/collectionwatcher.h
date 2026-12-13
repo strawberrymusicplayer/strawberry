@@ -244,7 +244,7 @@ class CollectionWatcher : public QObject {
   // The directories above the link are compared with links resolved, also when the link is reached through other links.
   static bool IsLinkToParentDirectory(const QFileInfo &fileinfo);
   bool IsInsideLinkToCollectionDirectory(const QString &root_path, const QString &path) const;
-  QStringList CollectionDirectoryPaths() const;
+  const QStringList &CollectionDirectoryPaths() const;
   void RescanLinksToRemovedDirectory(const CollectionDirectory &removed_dir);
   // Returns the key for the media files and CUE sheets in the maps, files which only differ in Unicode normalization form are different files.
   static QString PathKey(const QString &filename);
@@ -304,6 +304,9 @@ class CollectionWatcher : public QObject {
   QStringList best_art_filters_;
 
   QByteArrayList rejected_filesystems_;
+
+  mutable QStringList collection_directory_paths_;
+  mutable bool collection_directory_paths_read_;
 
   bool scan_on_startup_;
   bool monitor_;

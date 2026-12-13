@@ -131,6 +131,16 @@ class ScopedCollectionSetting {
   const char *key_;
 };
 
+// Counts how often the collection directories are read.
+class CountingCollectionBackend : public CollectionBackend {
+ public:
+  CollectionDirectoryList GetAllDirectories() override {
+    ++get_all_directories_calls;
+    return CollectionBackend::GetAllDirectories();
+  }
+  int get_all_directories_calls = 0;
+};
+
 class CollectionWatcherTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -1645,6 +1655,44 @@ TEST_F(CollectionWatcherTest, LinkScannedBeforeOtherCollectionDirectoryWasAddedI
   // The link is the same directory as the one in the other collection directory, which has the same watch.
   EXPECT_FALSE(recording_fs_watcher.added_paths.contains(link_path));
   EXPECT_FALSE(recording_fs_watcher.removed_paths.contains(link_path));
+
+}
+
+// Regression test: the collection directories were read from the database for every directory in a link, also for a link to a directory outside the collection, which made the scan on startup slow.
+TEST_F(CollectionWatcherTest, CollectionDirectoriesAreReadOnceForDirectoriesInLink) {
+
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString collection_path = temp_dir.filePath(u"Music"_s);
+  const QString other_collection_path = temp_dir.filePath(u"Other"_s);
+  ASSERT_TRUE(QDir().mkpath(collection_path));
+  ASSERT_TRUE(QDir().mkpath(other_collection_path));
+  for (int i = 0; i < 5; ++i) {
+    ASSERT_TRUE(QDir().mkpath(temp_dir.filePath(u"Disk2/Album%1/CD1"_s.arg(i))));
+  }
+  ASSERT_TRUE(QFile::link(temp_dir.filePath(u"Disk2"_s), collection_path + u"/Disk2"_s));
+
+  SharedPtr<CountingCollectionBackend> backend = make_shared<CountingCollectionBackend>();
+  backend->Init(database_, task_manager_, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+  backend->AddDirectory(collection_path);
+  backend->AddDirectory(other_collection_path);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend, &CollectionBackend::AddOrUpdateSubdirs);
+  CollectionDirectory dir;
+  dir.id = 1;
+  dir.path = collection_path;
+  watcher.AddDirectory(dir, CollectionSubdirectoryList());
+  EXPECT_EQ(12, backend->SubdirsInDirectory(dir.id).count());
+  EXPECT_EQ(1, backend->get_all_directories_calls);
+
+  // They're read again when a collection directory is added.
+  backend->get_all_directories_calls = 0;
+  CollectionDirectory other_dir;
+  other_dir.id = 2;
+  other_dir.path = other_collection_path;
+  watcher.AddDirectory(other_dir, CollectionSubdirectoryList());
+  watcher.AddDirectory(dir, backend->SubdirsInDirectory(dir.id));
+  EXPECT_EQ(1, backend->get_all_directories_calls);
 
 }
 
