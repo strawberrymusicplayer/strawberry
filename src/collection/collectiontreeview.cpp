@@ -559,7 +559,8 @@ void CollectionTreeView::SearchForThis() {
       }
 
       // The container is searched with the equal operator, which also finds the songs without the tag for an unknown container, the default operator ignores an empty value, and would find other containers which contain the text.
-      const auto text_search = [](const QString &column, const QString &text) {
+      // Returns a QString, the string builder of the concatenation would refer to the temporary strings, which are destroyed when the lambda returns.
+      const auto text_search = [](const QString &column, const QString &text) -> QString {
         return column + u":="_s + FilterParser::QuoteValue(text);
       };
 
