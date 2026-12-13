@@ -224,7 +224,7 @@ class CollectionWatcher : public QObject {
   void AddWatch(const CollectionDirectory &dir, const QString &path);
   void RemoveWatch(const CollectionDirectory &dir, const CollectionSubdirectory &subdir);
   void RemoveWatchedPath(const CollectionDirectory &dir, const QString &path);
-  void RestoreWatches();
+  void RestoreWatches(const QStringList &changed_paths = QStringList());
   static quint64 GetMtimeForPath(const QString &path);
   static QString ReadSyncedLyricsFromLrc(const QString &lrc_file);
   static void SetLyricsFromStorage(Song &song, const Song &matching_song, const QString &lrc_file);

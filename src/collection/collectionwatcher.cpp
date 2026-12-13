@@ -1958,16 +1958,27 @@ void CollectionWatcher::FileSystemWatcherOverflow() {
 
 }
 
-void CollectionWatcher::RestoreWatches() {
+void CollectionWatcher::RestoreWatches(const QStringList &changed_paths) {
 
   if (!monitor_) return;
 
-  // A watched directory which was deleted and created again lost its watch, but the removal of the watch was lost too, so it's still registered, add all the watches again.
+  // A watched directory which was deleted and created again lost its watch, and when the file system watcher overflowed, the removal of the watch was lost too, so it's still registered, add the watches again.
+  // The directories in a directory which was moved away and replaced have no events, their watches are still for the directories which were moved.
   // The watches are not removed first, removing them would give an event for each of them, which could overflow the event queue again.
+  const QSet<QString> changed_paths_set(changed_paths.constBegin(), changed_paths.constEnd());
+  const auto is_changed = [&changed_paths_set](const QString &path) {
+    if (changed_paths_set.isEmpty() || changed_paths_set.contains(path)) return true;
+    for (qsizetype i = path.lastIndexOf(u'/'); i > 0; i = path.lastIndexOf(u'/', i - 1)) {
+      if (changed_paths_set.contains(path.left(i))) return true;
+    }
+    return changed_paths_set.contains(u"/"_s);
+  };
+
   QStringList existing_paths;
   QStringList removed_paths;
   for (QHash<QString, CollectionDirectory>::const_iterator it = subdir_mapping_.constBegin(); it != subdir_mapping_.constEnd(); ++it) {
     const QString &path = it.key();
+    if (!is_changed(path)) continue;
     if (QFile::exists(path)) {
       // Like when adding the watches, a directory in a link to a directory above it is not watched.
       if (!IsInsideLinkToParentDirectory(it.value().path, path)) {
@@ -2005,6 +2016,14 @@ void CollectionWatcher::RescanPathsNow() {
     for (const CollectionDirectory &dir : std::as_const(watched_dirs_)) {
       Q_EMIT UpdateLastSeen(dir.id, 0);
     }
+  }
+  else {
+    // A changed directory could have been deleted and created again before this rescan, it's still known, so the scan doesn't add a watch for it.
+    QStringList changed_paths;
+    for (const QStringList &paths : std::as_const(rescan_queue_)) {
+      changed_paths << paths;
+    }
+    if (!changed_paths.isEmpty()) RestoreWatches(changed_paths);
   }
 
   const QList<int> dir_ids = rescan_queue_.keys();

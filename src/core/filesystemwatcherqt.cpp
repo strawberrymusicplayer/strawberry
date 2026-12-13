@@ -20,7 +20,9 @@
 #include "config.h"
 
 #include <QFileSystemWatcher>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 
 #include "core/logging.h"
 #include "filesystemwatcherqt.h"
@@ -33,9 +35,18 @@ FileSystemWatcherQt::FileSystemWatcherQt(QObject *parent) : FileSystemWatcherInt
 
 void FileSystemWatcherQt::AddPaths(const QStringList &paths) {
 
-  const QStringList paths_added = watcher_->addPaths(paths);
-  if (paths_added.isEmpty()) {
-    qLog(Error) << "Failed to add watch for paths" << paths;
+  // QFileSystemWatcher fails to add paths which are already watched.
+  const QStringList watched_paths = watcher_->directories();
+  const QSet<QString> watched_paths_set(watched_paths.constBegin(), watched_paths.constEnd());
+  QStringList paths_to_add;
+  for (const QString &path : paths) {
+    if (!watched_paths_set.contains(path)) paths_to_add << path;
+  }
+  if (paths_to_add.isEmpty()) return;
+
+  const QStringList paths_failed = watcher_->addPaths(paths_to_add);
+  if (!paths_failed.isEmpty()) {
+    qLog(Error) << "Failed to add watch for paths" << paths_failed;
   }
 
 }

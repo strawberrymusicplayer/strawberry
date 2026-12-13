@@ -73,7 +73,6 @@ void FileSystemWatcherWin::AddPaths(const QStringList &paths) {
 
     const QString key = CleanNativePath(path);
     if (thread_from_path_.contains(key)) {
-      qLog(Warning) << "Already watching path" << path;
       continue;
     }
 
