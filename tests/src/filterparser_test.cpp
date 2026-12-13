@@ -62,7 +62,7 @@ TEST(FilterParserTest, ToolTipListsAllFields) {
   const QRegularExpressionMatch fields_match = fields_regex.match(tooltip);
   ASSERT_TRUE(fields_match.hasMatch());
   const QStringList fields = fields_match.captured(1).split(u", "_s);
-  const QStringList expected_fields = QStringList() << u"album"_s << u"albumartist"_s << u"albumartistsort"_s << u"albumsort"_s << u"artist"_s << u"artistsort"_s << u"bitdepth"_s << u"bitrate"_s << u"comment"_s << u"composer"_s << u"composersort"_s << u"filename"_s << u"genre"_s << u"grouping"_s << u"length"_s << u"originalyear"_s << u"performer"_s << u"performersort"_s << u"playcount"_s << u"rating"_s << u"samplerate"_s << u"skipcount"_s << u"title"_s << u"titlesort"_s << u"track"_s << u"url"_s << u"year"_s;
+  const QStringList expected_fields = QStringList() << u"album"_s << u"albumartist"_s << u"albumartistsort"_s << u"albumsort"_s << u"artist"_s << u"artistsort"_s << u"bitdepth"_s << u"bitrate"_s << u"comment"_s << u"composer"_s << u"composersort"_s << u"disc"_s << u"filename"_s << u"filetype"_s << u"genre"_s << u"grouping"_s << u"length"_s << u"originalyear"_s << u"performer"_s << u"performersort"_s << u"playcount"_s << u"rating"_s << u"samplerate"_s << u"skipcount"_s << u"title"_s << u"titlesort"_s << u"track"_s << u"url"_s << u"year"_s;
   EXPECT_EQ(expected_fields, fields);
 
   EXPECT_FALSE(tooltip.contains("font-weight:italic"_L1));
@@ -421,6 +421,31 @@ TEST(FilterParserTest, EqualOperatorWithQuotedValue) {
   EXPECT_TRUE(Accepts(u"title:=\"Live\""_s, SongWithTitle(u"live"_s)));
   EXPECT_FALSE(Accepts(u"title:=\"Live\""_s, SongWithTitle(u"Alive"_s)));
   EXPECT_TRUE(Accepts(u"title:=\"12\\\" Mix\""_s, SongWithTitle(u"12\" Mix"_s)));
+
+}
+
+// Regression test: "Search for this" in the collection searched the disc, file type and format containers as free text, there were no fields for the disc and the file type.
+TEST(FilterParserTest, DiscAndFileTypeFields) {
+
+  Song song;
+  song.set_disc(2);
+  song.set_filetype(Song::FileType::FLAC);
+  song.set_samplerate(44100);
+  song.set_bitdepth(16);
+
+  EXPECT_TRUE(Accepts(u"disc:2"_s, song));
+  EXPECT_FALSE(Accepts(u"disc:<=1"_s, song));
+  EXPECT_TRUE(Accepts(u"filetype:=\"FLAC\""_s, song));
+  EXPECT_FALSE(Accepts(u"filetype:=\"MP3\""_s, song));
+  EXPECT_TRUE(Accepts(u"filetype:=\"FLAC\" samplerate:44100 bitdepth:16"_s, song));
+  EXPECT_FALSE(Accepts(u"filetype:=\"FLAC\" samplerate:44100 bitdepth:<=0"_s, song));
+
+  // A song without a disc number is shown as the first disc.
+  song.set_disc(-1);
+  EXPECT_TRUE(Accepts(u"disc:<=1"_s, song));
+
+  // The file type isn't searched as free text.
+  EXPECT_FALSE(Accepts(u"FLAC"_s, song));
 
 }
 

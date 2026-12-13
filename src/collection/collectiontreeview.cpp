@@ -583,6 +583,9 @@ void CollectionTreeView::SearchForThis() {
         case CollectionModel::GroupBy::OriginalYearAlbumDisc:
           search = year_search(u"originalyear"_s, item->metadata.effective_originalyear()) + u' ' + text_search(u"album"_s, item->metadata.album());
           break;
+        case CollectionModel::GroupBy::Disc:
+          search = item->metadata.disc() > 1 ? QStringLiteral("disc:%1").arg(item->metadata.disc()) : u"disc:<=1"_s;
+          break;
         case CollectionModel::GroupBy::Year:
           search = year_search(u"year"_s, item->metadata.year());
           break;
@@ -600,6 +603,19 @@ void CollectionTreeView::SearchForThis() {
           break;
         case CollectionModel::GroupBy::Grouping:
           search = text_search(u"grouping"_s, item->metadata.grouping());
+          break;
+        case CollectionModel::GroupBy::FileType:
+          search = text_search(u"filetype"_s, item->metadata.TextForFiletype());
+          break;
+        case CollectionModel::GroupBy::Format:
+          search = text_search(u"filetype"_s, item->metadata.TextForFiletype());
+          if (item->metadata.samplerate() > 0) {
+            search += QStringLiteral(" samplerate:%1").arg(item->metadata.samplerate());
+            search += item->metadata.bitdepth() > 0 ? QStringLiteral(" bitdepth:%1").arg(item->metadata.bitdepth()) : u" bitdepth:<=0"_s;
+          }
+          else {
+            search += u" samplerate:<=0"_s;
+          }
           break;
         case CollectionModel::GroupBy::Samplerate:
           search = QStringLiteral("samplerate:%1").arg(item->metadata.samplerate());
