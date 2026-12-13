@@ -108,6 +108,33 @@ TEST(FilterParserTest, QuoteValueRoundTrip) {
 
 }
 
+// The search for an artist and album, like when showing a song from the playlist in the collection.
+TEST(FilterParserTest, QuoteValueArtistAndAlbum) {
+
+  const auto song = [](const QString &artist, const QString &album) {
+    Song artist_album_song;
+    artist_album_song.set_artist(artist);
+    artist_album_song.set_album(album);
+    return artist_album_song;
+  };
+  const auto filter = [](const QString &artist, const QString &album) {
+    return QString(u"artist:"_s + FilterParser::QuoteValue(artist) + u" album:"_s + FilterParser::QuoteValue(album));
+  };
+
+  EXPECT_TRUE(Accepts(filter(u"Simon (and) Garfunkel"_s, u"Live - OR \"Not\""_s), song(u"Simon (and) Garfunkel"_s, u"Live - OR \"Not\""_s)));
+  // All the words have to be in the same field.
+  EXPECT_FALSE(Accepts(filter(u"Pink Floyd"_s, u"The Wall"_s), song(u"Pink"_s, u"The Wall Floyd"_s)));
+  // An empty value is ignored, the other field is still searched.
+  EXPECT_TRUE(Accepts(filter(QString(), u"The Wall"_s), song(u"Pink Floyd"_s, u"The Wall"_s)));
+  EXPECT_FALSE(Accepts(filter(QString(), u"The Wall"_s), song(u"Pink Floyd"_s, u"Animals"_s)));
+  EXPECT_TRUE(Accepts(filter(u"Pink Floyd"_s, QString()), song(u"Pink Floyd"_s, u"Animals"_s)));
+
+  // Without quotes, only the first word is searched for in the field, and the album is searched for as the artist when the artist is empty.
+  EXPECT_TRUE(Accepts(u"artist:Pink Floyd album:The Wall"_s, song(u"Pink"_s, u"The Wall Floyd"_s)));
+  EXPECT_FALSE(Accepts(u"artist: album:Animals"_s, song(u"Pink Floyd"_s, u"Animals"_s)));
+
+}
+
 TEST(FilterParserTest, QuotedValueWithoutEscapes) {
 
   EXPECT_TRUE(Accepts(u"title:\"foo bar\""_s, SongWithTitle(u"Foo Bar"_s)));

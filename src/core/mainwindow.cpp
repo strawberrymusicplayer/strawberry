@@ -139,6 +139,7 @@
 #include "collection/collectionfilter.h"
 #include "collection/collectionmodel.h"
 #include "collection/collectionview.h"
+#include "filterparser/filterparser.h"
 #include "playlist/playlist.h"
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistcontainer.h"
@@ -2738,7 +2739,7 @@ void MainWindow::ShowInCollection() {
   }
   QString search;
   if (!songs.isEmpty()) {
-    search = "artist:"_L1 + songs.first().artist() + " album:"_L1 + songs.first().album();
+    search = "artist:"_L1 + FilterParser::QuoteValue(songs.first().artist()) + " album:"_L1 + FilterParser::QuoteValue(songs.first().album());
   }
   collection_view_->filter_widget()->ShowInCollection(search);
 
