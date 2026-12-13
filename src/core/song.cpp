@@ -1917,13 +1917,19 @@ void Song::InitFromMTP(const LIBMTP_track_t *track, const QString &host) {
   switch (track->filetype) {
     case LIBMTP_FILETYPE_WAV:  d->filetype_ = FileType::WAV;       break;
     case LIBMTP_FILETYPE_OGG:  d->filetype_ = FileType::OggVorbis; break;
-    case LIBMTP_FILETYPE_FLAC: d->filetype_ = FileType::OggFlac;   break;
+    case LIBMTP_FILETYPE_FLAC: d->filetype_ = FileType::FLAC;      break;
     case LIBMTP_FILETYPE_MP2:
     case LIBMTP_FILETYPE_MP3:  d->filetype_ = FileType::MPEG;      break;
     case LIBMTP_FILETYPE_M4A:
     case LIBMTP_FILETYPE_MP4:
     case LIBMTP_FILETYPE_AAC:  d->filetype_ = FileType::MP4;       break;
     case LIBMTP_FILETYPE_WMA:  d->filetype_ = FileType::ASF;       break;
+    case LIBMTP_FILETYPE_ASF:
+    case LIBMTP_FILETYPE_UNDEF_AUDIO:
+      // MTP doesn't have a type for all audio files, like Opus, and ASF can also be a video, so use the filename extension.
+      d->filetype_ = FiletypeByExtension(QFileInfo(QString::fromUtf8(track->filename)).suffix());
+      d->valid_ = d->filetype_ != FileType::Unknown;
+      break;
     default:
       d->filetype_ = FileType::Unknown;
       d->valid_ = false;
@@ -1965,7 +1971,7 @@ void Song::ToMTP(LIBMTP_track_t *track) const {
   track->usecount = d->playcount_;
 
   switch (d->filetype_) {
-    case FileType::ASF:       track->filetype = LIBMTP_FILETYPE_ASF;         break;
+    case FileType::ASF:       track->filetype = LIBMTP_FILETYPE_WMA;         break;
     case FileType::MP4:       track->filetype = LIBMTP_FILETYPE_MP4;         break;
     case FileType::MPEG:      track->filetype = LIBMTP_FILETYPE_MP3;         break;
     case FileType::FLAC:
