@@ -202,15 +202,20 @@ void CollectionView::UpdateContextMenuActions(const bool has_selection) {
   action_rescan_songs_->setVisible(regular_editable > 0);
   action_rescan_songs_->setEnabled(regular_editable > 0);
 
+  // Nothing is selected when a divider was right-clicked, it can't be selected.
+  const bool has_selected_elements = regular_elements > 0;
+
   // Only when all selected items are editable
   action_organize_->setVisible(regular_elements == regular_editable);
-  action_organize_->setEnabled(regular_elements == regular_editable);
+  action_organize_->setEnabled(has_selected_elements && regular_elements == regular_editable);
   action_copy_to_device_->setVisible(regular_elements == regular_editable);
   // Also needs a connected device, IsEmptyChanged keeps it disabled while there is none.
-  action_copy_to_device_->setEnabled(regular_elements == regular_editable && device_manager_->connected_devices_model()->rowCount() > 0);
+  action_copy_to_device_->setEnabled(has_selected_elements && regular_elements == regular_editable && device_manager_->connected_devices_model()->rowCount() > 0);
+
+  action_show_in_browser_->setEnabled(has_selected_elements);
 
   action_delete_files_->setVisible(delete_files_);
-  action_delete_files_->setEnabled(delete_files_);
+  action_delete_files_->setEnabled(delete_files_ && has_selected_elements);
 
   action_show_in_various_->setVisible(has_selection);
   action_no_show_in_various_->setVisible(has_selection);
@@ -325,8 +330,12 @@ void CollectionView::CopyToDevice() {
 
   copy_to_device_dialog_->SetDestinationModel(device_manager_->connected_devices_model(), true);
   copy_to_device_dialog_->SetCopy(true);
-  copy_to_device_dialog_->SetSongs(GetSelectedSongs());
-  copy_to_device_dialog_->show();
+  if (copy_to_device_dialog_->SetSongs(GetSelectedSongs())) {
+    copy_to_device_dialog_->show();
+  }
+  else {
+    copy_to_device_dialog_->ShowNoSongsWarning();
+  }
 
 }
 
@@ -360,6 +369,7 @@ void CollectionView::Delete() {
       files << filename;
     }
   }
+  if (songs.isEmpty()) return;
   if (DeleteConfirmationDialog::warning(files) != QDialogButtonBox::Yes) return;
 
   // Deleting only uses the paths of the files, not the collection directory, the storage of a collection directory can be gone when the dialog was answered, like when it was the only one and it was removed.
