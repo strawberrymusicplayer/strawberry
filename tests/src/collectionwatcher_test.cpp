@@ -1999,6 +1999,11 @@ TEST_F(CollectionWatcherTest, DirectoryRecreatedBeforeRescanIsWatched) {
 // When a directory is moved away and replaced, there are no events for the directories in it, their watches followed the directories which were moved.
 TEST_F(CollectionWatcherTest, DirectoryInReplacedDirectoryIsWatched) {
 
+#ifdef Q_OS_WIN32
+  // Windows doesn't rename a directory while a directory in it is open, which the watch of the directory in it is.
+  GTEST_SKIP() << "A watched directory can't be replaced on Windows";
+#endif
+
   // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
   QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
   ASSERT_TRUE(temp_dir.isValid());
