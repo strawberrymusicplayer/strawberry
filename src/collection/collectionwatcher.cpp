@@ -1920,6 +1920,42 @@ void CollectionWatcher::RemoveDirectory(const CollectionDirectory &dir) {
     fs_watcher_->RemovePaths(watched_paths);
   }
 
+  RescanLinksToRemovedDirectory(dir);
+
+}
+
+void CollectionWatcher::RescanLinksToRemovedDirectory(const CollectionDirectory &removed_dir) {
+
+  QStringList removed_paths;
+  removed_paths << QDir::cleanPath(removed_dir.path);
+  const QString canonical_removed_path = QFileInfo(removed_paths.constFirst()).canonicalFilePath();
+  if (!canonical_removed_path.isEmpty() && !removed_paths.contains(canonical_removed_path)) removed_paths << canonical_removed_path;
+  const auto is_in_removed_directory = [&removed_paths](const QString &path) {
+    return std::any_of(removed_paths.begin(), removed_paths.end(), [&path](const QString &removed_path) {
+      return path == removed_path || path.startsWith(removed_path.endsWith(u'/') ? removed_path : removed_path + u'/');
+    });
+  };
+
+  // The directories in links to the removed directory are not known, also a directory in a link to a directory which contains the removed directory, which is not a link itself.
+  // The directories of the removed directory were removed from the mapping already.
+  bool queued = false;
+  for (QHash<QString, CollectionDirectory>::const_iterator it = subdir_mapping_.constBegin(); it != subdir_mapping_.constEnd(); ++it) {
+    const QString &path = it.key();
+    if (rescan_queue_.value(it.value().id).contains(path)) continue;
+    const QFileInfoList entries = QDir(path).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+    for (const QFileInfo &entry : entries) {
+      if (subdir_mapping_.contains(entry.filePath())) continue;
+      const QString canonical_path = entry.canonicalFilePath();
+      if (canonical_path.isEmpty() || !is_in_removed_directory(canonical_path)) continue;
+      qLog(Debug) << "Rescanning" << path << "with" << entry.filePath() << "which links to the removed collection directory" << removed_dir.path;
+      rescan_queue_[it.value().id] << path;
+      queued = true;
+      break;
+    }
+  }
+
+  if (queued && !rescan_paused_) rescan_timer_->start();
+
 }
 
 QHash<QString, SongList> CollectionWatcher::SongsByPath(const SongList &songs) {
