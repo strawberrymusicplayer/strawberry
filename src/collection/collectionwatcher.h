@@ -27,6 +27,7 @@
 #include <QtGlobal>
 #include <QObject>
 #include <QHash>
+#include <QByteArrayList>
 #include <QMap>
 #include <QMultiMap>
 #include <QSet>
@@ -249,6 +250,7 @@ class CollectionWatcher : public QObject {
   static QString OnDiskFilename(const QString &filename, QHash<QString, QStringList> &directory_entries);
   // Returns the path with every component resolved to the name on disk, for OnDiskFilename().
   static QString OnDiskPath(const QString &path, QHash<QString, QStringList> &directory_entries);
+  static bool IsSpelledAsOnDisk(const QString &dir_path, const QString &path, QHash<QString, QStringList> &directory_entries);
   // Returns the filename on disk with the spelling of the directory being scanned, when it's in that directory.
   static QString ScanPath(const QString &filename_on_disk, const QString &path, QHash<QString, QStringList> &directory_entries);
   // Returns the priority of the CUE sheet for the media file, lower is preferred.
@@ -297,6 +299,8 @@ class CollectionWatcher : public QObject {
   // A list of words use to try to identify the (likely) best album cover art found in an directory to use as cover artwork.
   // e.g. using ["front", "cover"] would identify front.jpg and exclude back.jpg.
   QStringList best_art_filters_;
+
+  QByteArrayList rejected_filesystems_;
 
   bool scan_on_startup_;
   bool monitor_;

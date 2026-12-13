@@ -132,6 +132,7 @@ CollectionWatcher::CollectionWatcher(const Song::Source source,
       fs_watcher_(new FileSystemWatcherQt(this)),
 #endif
       original_thread_(nullptr),
+      rejected_filesystems_(kRejectedFileSystems),
       scan_on_startup_(true),
       monitor_(true),
       song_tracking_(false),
@@ -583,14 +584,14 @@ void CollectionWatcher::AddDirectory(const CollectionDirectory &dir, const Colle
     const QFileInfo path_info(dir.path);
     if (path_info.isSymbolicLink()) {
       const QStorageInfo storage_info(path_info.symLinkTarget());
-      if (kRejectedFileSystems.contains(storage_info.fileSystemType())) {
+      if (rejected_filesystems_.contains(storage_info.fileSystemType())) {
         qLog(Warning) << "Ignoring collection directory path" << dir.path << "which is a symbolic link to path" << path_info.symLinkTarget() << "with rejected filesystem type" << storage_info.fileSystemType();
         return;
       }
     }
     else {
       const QStorageInfo storage_info(dir.path);
-      if (kRejectedFileSystems.contains(storage_info.fileSystemType())) {
+      if (rejected_filesystems_.contains(storage_info.fileSystemType())) {
         qLog(Warning) << "Ignoring collection directory path" << dir.path << "with rejected filesystem type" << storage_info.fileSystemType();
         return;
       }
@@ -651,7 +652,8 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
   // A directory reached through a link to a directory above it was scanned before, also when it's not a link itself, it's handled like a directory which doesn't exist anymore, so the songs and subdirectories found through the link are removed.
   // The collection directory itself can be a link to a directory above it.
   const bool inside_link_to_parent_directory = path != dir.path && IsInsideLinkToParentDirectory(dir.path, path);
-  const bool path_exists = path_info.exists() && !inside_link_to_parent_directory;
+  // The collection directory can be spelled differently than on disk, but a directory below it with another case than on disk was renamed, it's handled like a directory which doesn't exist anymore, the directory with the name on disk is a new directory.
+  const bool path_exists = path_info.exists() && !inside_link_to_parent_directory && (path == dir.path || IsSpelledAsOnDisk(dir.path, path, t.directory_entries_));
   const qint64 path_mtime = path_exists && path_info.lastModified().isValid() ? path_info.lastModified().toSecsSinceEpoch() : 0;
 
   if (inside_link_to_parent_directory) {
@@ -660,7 +662,7 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
   else if (path_info.isSymLink()) {
     const QString real_path = path_info.symLinkTarget();
     const QStorageInfo storage_info(real_path);
-    if (kRejectedFileSystems.contains(storage_info.fileSystemType())) {
+    if (rejected_filesystems_.contains(storage_info.fileSystemType())) {
       qLog(Warning) << "Ignoring symbolic link" << path << "which links to" << real_path << "with rejected filesystem type" << storage_info.fileSystemType();
       return;
     }
@@ -673,7 +675,7 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
   }
   else {
     const QStorageInfo storage_info(path);
-    if (kRejectedFileSystems.contains(storage_info.fileSystemType())) {
+    if (rejected_filesystems_.contains(storage_info.fileSystemType())) {
       qLog(Warning) << "Ignoring path" << path << "with rejected filesystem type" << storage_info.fileSystemType();
       return;
     }
@@ -697,9 +699,10 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
   // If a directory is moved then only its parent gets a changed notification, so we need to look and see if any of our children don't exist anymore.
   // If one has been removed, "rescan" it to get the deleted songs
   // The same for a child which was replaced by a link to a directory above it, it's ignored now, and the directory iterator skips it since it's known.
+  // The same for a child which was renamed to another case on a case-insensitive filesystem, it still exists with the old name, and for the children of a directory which doesn't exist.
   const CollectionSubdirectoryList previous_subdirs = t.GetImmediateSubdirs(path);
   for (const CollectionSubdirectory &prev_subdir : previous_subdirs) {
-    if ((!QFile::exists(prev_subdir.path) || inside_link_to_parent_directory || IsInsideLinkToParentDirectory(dir.path, prev_subdir.path)) && prev_subdir.path != path) {
+    if ((!path_exists || !QFile::exists(prev_subdir.path) || IsInsideLinkToParentDirectory(dir.path, prev_subdir.path) || !IsSpelledAsOnDisk(dir.path, prev_subdir.path, t.directory_entries_)) && prev_subdir.path != path) {
       ScanSubdirectory(dir, prev_subdir.path, prev_subdir, 0, t, true);
     }
   }
@@ -716,7 +719,7 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
 
       if (child_fileinfo.isSymLink()) {
         const QStorageInfo storage_info(child_fileinfo.symLinkTarget());
-        if (kRejectedFileSystems.contains(storage_info.fileSystemType())) {
+        if (rejected_filesystems_.contains(storage_info.fileSystemType())) {
           qLog(Warning) << "Ignoring symbolic link" << child_filepath << "which links to" << child_fileinfo.symLinkTarget() << "with rejected filesystem type" << storage_info.fileSystemType();
           continue;
         }
@@ -1268,6 +1271,21 @@ QString CollectionWatcher::OnDiskPath(const QString &path, QHash<QString, QStrin
   }
 
   return parent_prefix + (entry_on_disk.isEmpty() ? name : entry_on_disk);
+
+}
+
+bool CollectionWatcher::IsSpelledAsOnDisk(const QString &dir_path, const QString &path, QHash<QString, QStringList> &directory_entries) {
+
+  const QString clean_dir_path = QDir::cleanPath(dir_path);
+  const QString clean_path = QDir::cleanPath(path);
+  if (!clean_path.startsWith(clean_dir_path + QLatin1Char('/'))) return true;
+
+  const QString path_on_disk = OnDiskFilename(clean_path, directory_entries);
+  const QString dir_path_on_disk = OnDiskFilename(clean_dir_path, directory_entries);
+  if (!path_on_disk.startsWith(dir_path_on_disk + QLatin1Char('/'))) return true;
+
+  // Only the case is compared, directories which only differ in Unicode normalization form are the same directory.
+  return path_on_disk.mid(dir_path_on_disk.length()).normalized(QString::NormalizationForm_C) == clean_path.mid(clean_dir_path.length()).normalized(QString::NormalizationForm_C);
 
 }
 
@@ -2279,7 +2297,7 @@ quint64 CollectionWatcher::FilesCountForPath(ScanTransaction &t, const QString &
   if (path_info.isSymLink()) {
     const QString real_path = path_info.symLinkTarget();
     const QStorageInfo storage_info(real_path);
-    if (kRejectedFileSystems.contains(storage_info.fileSystemType())) {
+    if (rejected_filesystems_.contains(storage_info.fileSystemType())) {
       return 0;
     }
     for (const CollectionDirectory &dir : std::as_const(watched_dirs_)) {
@@ -2290,7 +2308,7 @@ quint64 CollectionWatcher::FilesCountForPath(ScanTransaction &t, const QString &
   }
   else {
     const QStorageInfo storage_info(path);
-    if (kRejectedFileSystems.contains(storage_info.fileSystemType())) {
+    if (rejected_filesystems_.contains(storage_info.fileSystemType())) {
       return 0;
     }
   }
@@ -2316,7 +2334,7 @@ quint64 CollectionWatcher::FilesCountForPath(ScanTransaction &t, const QString &
         const QString real_path = child_fileinfo.symLinkTarget();
 
         QStorageInfo storage_info(real_path);
-        if (kRejectedFileSystems.contains(storage_info.fileSystemType())) {
+        if (rejected_filesystems_.contains(storage_info.fileSystemType())) {
           continue;
         }
 

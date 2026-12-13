@@ -82,6 +82,8 @@ class CollectionWatcherTestAccess {
   }
   static void RestoreWatches(CollectionWatcher &watcher, const QStringList &changed_paths) { watcher.RestoreWatches(changed_paths); }
   static void FullScan(CollectionWatcher &watcher) { watcher.FullScanNow(); }
+  // The case-insensitive filesystem of the tests is a tmpfs, which is not scanned otherwise.
+  static void ScanAllFileSystems(CollectionWatcher &watcher) { watcher.rejected_filesystems_.clear(); }
 };
 
 namespace {
@@ -2745,19 +2747,27 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowScanUpdatesLastSeenAndExp
 // CollectionWatcherTest.CaseInsensitiveFilesystem runs them on a case-insensitive tmpfs, mounted in a user and mount namespace, so it doesn't need root.
 constexpr char kCaseInsensitiveDirEnv[] = "STRAWBERRY_TEST_CASE_INSENSITIVE_DIR";
 
-class CollectionWatcherCaseInsensitiveTest : public ::testing::Test {
+// The collection backend and the tagger client are used to scan directories on the case-insensitive filesystem.
+class CollectionWatcherCaseInsensitiveTest : public CollectionWatcherTest {
  protected:
   void SetUp() override {
     const QString case_insensitive_path = qEnvironmentVariable(kCaseInsensitiveDirEnv);
     if (case_insensitive_path.isEmpty()) {
       GTEST_SKIP() << "Runs on a case-insensitive filesystem from CollectionWatcherTest.CaseInsensitiveFilesystem.";
     }
+    CollectionWatcherTest::SetUp();
     // The files are created in a directory of their own, which is removed afterwards, so nothing else in the directory is changed.
     temp_dir_ = std::make_unique<QTemporaryDir>(case_insensitive_path + u"/strawberry_test-XXXXXX"_s);
     ASSERT_TRUE(temp_dir_->isValid());
     ASSERT_TRUE(QDir().mkpath(temp_dir_->filePath(u"Data/Music/Album"_s)));
     // Make sure the directory really is case-insensitive.
     ASSERT_TRUE(QFileInfo(temp_dir_->filePath(u"DATA/MUSIC/ALBUM"_s)).isDir());
+  }
+
+  void TearDown() override {
+    // The temporary directory is removed before the backend, the tagger client is stopped by the base class.
+    temp_dir_.reset();
+    if (backend_) CollectionWatcherTest::TearDown();
   }
 
   std::unique_ptr<QTemporaryDir> temp_dir_;
@@ -2777,6 +2787,55 @@ TEST_F(CollectionWatcherCaseInsensitiveTest, LinkToParentDirectoryInOtherCase) {
   EXPECT_TRUE(CollectionWatcher::IsInsideLinkToParentDirectory(collection_path, album_path + u"/Up/Music/Album"_s));
   EXPECT_TRUE(CollectionWatcher::IsInsideLinkToParentDirectory(collection_path, album_path + u"/Self"_s));
   EXPECT_FALSE(CollectionWatcher::IsInsideLinkToParentDirectory(collection_path, album_path));
+
+}
+
+// Regression test: a directory renamed to another case still exists with the old name on a case-insensitive filesystem, so it was kept, and the directory with the new name was added too, then all its songs were in the collection twice.
+TEST_F(CollectionWatcherCaseInsensitiveTest, DirectoryRenamedToOtherCaseIsNotDuplicated) {
+
+  const QString collection_path = temp_dir_->filePath(u"Data/Music"_s);
+  ASSERT_TRUE(QDir().mkpath(collection_path + u"/abba"_s));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, collection_path + u"/abba/01.mp3"_s));
+  MakeReadable(collection_path + u"/abba/01.mp3"_s);
+  backend_->AddDirectory(collection_path);
+
+  CollectionDirectory dir;
+  dir.id = 1;
+  dir.path = collection_path;
+  const auto scan = [this, &dir]() {
+    CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+    CollectionWatcherTestAccess::ScanAllFileSystems(watcher);
+    QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+    QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+    QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
+    QObject::connect(&watcher, &CollectionWatcher::SongsReadded, &*backend_, &CollectionBackend::MarkSongsUnavailable);
+    QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+    QObject::connect(&watcher, &CollectionWatcher::SubdirsDeleted, &*backend_, &CollectionBackend::DeleteSubdirs);
+    watcher.AddDirectory(dir, backend_->SubdirsInDirectory(dir.id));
+  };
+
+  scan();
+  ASSERT_EQ(1, AvailableSongs().count());
+
+  // The modification times are in seconds, the collection directory needs a new one to be scanned again.
+  QThread::sleep(1);
+  ASSERT_TRUE(QDir(collection_path).rename(u"abba"_s, u"ABBA"_s));
+  ASSERT_TRUE(QDir(collection_path).entryList(QDir::Dirs | QDir::NoDotAndDotDot).contains(u"ABBA"_s));
+
+  scan();
+  const SongList songs = backend_->GetAllSongs();
+  QStringList available_files;
+  for (const Song &song : songs) {
+    if (!song.unavailable()) available_files << song.url().toLocalFile();
+  }
+  EXPECT_EQ(QStringList() << collection_path + u"/ABBA/01.mp3"_s, available_files);
+  QStringList subdir_paths;
+  const CollectionSubdirectoryList subdirs = backend_->SubdirsInDirectory(dir.id);
+  for (const CollectionSubdirectory &subdir : subdirs) {
+    subdir_paths << subdir.path;
+  }
+  EXPECT_FALSE(subdir_paths.contains(collection_path + u"/abba"_s)) << subdir_paths.join(u", "_s).toStdString();
+  EXPECT_TRUE(subdir_paths.contains(collection_path + u"/ABBA"_s)) << subdir_paths.join(u", "_s).toStdString();
 
 }
 
@@ -2810,7 +2869,7 @@ TEST(CollectionWatcherCaseInsensitiveFilesystemTest, CaseInsensitiveFilesystem) 
     GTEST_SKIP() << "No case-insensitive filesystem: " << output.toStdString();
   }
   EXPECT_EQ(0, process.exitCode()) << output.toStdString();
-  EXPECT_TRUE(output.contains("[  PASSED  ] 1 test.")) << output.toStdString();
+  EXPECT_TRUE(output.contains("[  PASSED  ] 2 tests.")) << output.toStdString();
 
 }
 
