@@ -1216,9 +1216,9 @@ void CollectionModel::LoadSongsFromSqlAsyncFinished() {
 QString CollectionModel::AlbumIconPixmapCacheKey(const Song::Source source, const Song &song) {
 
   // The parts are percent encoded, so they're separated by the slashes.
-  // Only the album is used, not the grouping, and the album artist of the songs of a compilation without an album artist is the artist of each song, so compilations have no album artist in the key.
+  // Only the album and the disc are used, not the grouping, and the album artist of the songs of a compilation without an album artist is the artist of each song, so compilations have no album artist in the key.
   QStringList parts = QStringList() << Song::TextForSource(source) << (song.is_compilation() ? u"compilation"_s : u"album"_s);
-  for (const QString &part : {song.is_compilation() ? QString() : song.effective_albumartist(), song.album(), song.album_id()}) {
+  for (const QString &part : {song.is_compilation() ? QString() : song.effective_albumartist(), song.album(), song.album_id(), song.disc() > 0 ? QString::number(song.disc()) : QString()}) {
     parts << QString::fromLatin1(QUrl::toPercentEncoding(part));
   }
   return parts.join(QLatin1Char('/'));

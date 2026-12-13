@@ -1983,7 +1983,7 @@ TEST_F(CollectionModelTest, ThumbnailIsLoadedAgainInOtherGroupingWhenCoverChange
 
 }
 
-// Regression test: containers with the same thumbnail, like the discs of an album, only informed the container which started loading it, the other containers kept the icon without a cover.
+// Regression test: containers with the same thumbnail, like an album in two genres, only informed the container which started loading it, the other containers kept the icon without a cover.
 TEST_F(CollectionModelTest, ContainersSharingThumbnailAreInformedWhenItIsLoaded) {
 
   ASSERT_TRUE(temp_dir_.isValid());
@@ -1995,12 +1995,67 @@ TEST_F(CollectionModelTest, ContainersSharingThumbnailAreInformedWhenItIsLoaded)
   QPixmapCache::clear();
   model_ = make_unique<CollectionModel>(backend_, make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>()));
   collection_filter_ = model_->filter();
+  model_->SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::Genre, CollectionModel::GroupBy::Album));
+
+  for (const QString &genre : {u"Genre 1"_s, u"Genre 2"_s}) {
+    Song song;
+    song.Init(u"Title "_s + genre, u"Genre artist"_s, u"Genre album"_s, 123);
+    song.set_genre(genre);
+    song.set_mtime(0);
+    song.set_ctime(0);
+    song.set_art_manual(QUrl::fromLocalFile(cover_filename));
+    AddSong(song);
+  }
+
+  QList<QPersistentModelIndex> album_indexes;
+  for (int i = 0; i < model_->rowCount(QModelIndex()); ++i) {
+    const QModelIndex idx = model_->index(i, 0, QModelIndex());
+    if (!idx.data(CollectionModel::Role_IsDivider).toBool()) album_indexes << model_->index(0, 0, idx);
+  }
+  ASSERT_EQ(2, album_indexes.count());
+
+  // Both albums are shown before the thumbnail is loaded.
+  QSignalSpy spy_data_changed(&*model_, &CollectionModel::dataChanged);
+  for (const QPersistentModelIndex &idx : std::as_const(album_indexes)) {
+    idx.data(Qt::DecorationRole);
+  }
+  const auto informed = [&spy_data_changed](const QModelIndex &idx) {
+    for (const QList<QVariant> &arguments : std::as_const(spy_data_changed)) {
+      if (arguments.at(0).toModelIndex() == idx) return true;
+    }
+    return false;
+  };
+  QElapsedTimer timer;
+  timer.start();
+  while (!(informed(album_indexes.at(0)) && informed(album_indexes.at(1))) && timer.elapsed() < 10000) spy_data_changed.wait(100);
+
+  for (const QPersistentModelIndex &idx : std::as_const(album_indexes)) {
+    EXPECT_TRUE(informed(idx));
+    const QImage image = idx.data(Qt::DecorationRole).value<QPixmap>().toImage();
+    EXPECT_EQ(QColor(Qt::red), image.pixelColor(image.width() / 2, image.height() / 2));
+  }
+
+}
+
+// The discs of an album can have other covers, each disc has its own thumbnail.
+TEST_F(CollectionModelTest, DiscsHaveTheirOwnThumbnails) {
+
+  ASSERT_TRUE(temp_dir_.isValid());
+  QList<QColor> colors = QList<QColor>() << QColor(Qt::red) << QColor(Qt::blue);
+
+  QPixmapCache::clear();
+  model_ = make_unique<CollectionModel>(backend_, make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>()));
+  collection_filter_ = model_->filter();
   model_->SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::AlbumArtist, CollectionModel::GroupBy::AlbumDisc));
 
-  for (const int disc : {1, 2}) {
+  for (int i = 0; i < colors.count(); ++i) {
+    const QString cover_filename = temp_dir_.path() + u"/cover%1.png"_s.arg(i + 1);
+    QImage cover(100, 100, QImage::Format_ARGB32);
+    cover.fill(colors.at(i));
+    ASSERT_TRUE(cover.save(cover_filename));
     Song song;
-    song.Init(u"Title %1"_s.arg(disc), u"Disc artist"_s, u"Disc album"_s, 123);
-    song.set_disc(disc);
+    song.Init(u"Title %1"_s.arg(i + 1), u"Disc artist"_s, u"Disc album"_s, 123);
+    song.set_disc(i + 1);
     song.set_mtime(0);
     song.set_ctime(0);
     song.set_art_manual(QUrl::fromLocalFile(cover_filename));
@@ -2014,28 +2069,16 @@ TEST_F(CollectionModelTest, ContainersSharingThumbnailAreInformedWhenItIsLoaded)
   }
   ASSERT_TRUE(artist_index.isValid());
   ASSERT_EQ(2, model_->rowCount(artist_index));
-  const QPersistentModelIndex disc1_index = model_->index(0, 0, artist_index);
-  const QPersistentModelIndex disc2_index = model_->index(1, 0, artist_index);
 
-  // Both discs are shown before the thumbnail is loaded.
-  QSignalSpy spy_data_changed(&*model_, &CollectionModel::dataChanged);
-  disc1_index.data(Qt::DecorationRole);
-  disc2_index.data(Qt::DecorationRole);
-  const auto informed = [&spy_data_changed](const QModelIndex &idx) {
-    for (const QList<QVariant> &arguments : std::as_const(spy_data_changed)) {
-      if (arguments.at(0).toModelIndex() == idx) return true;
-    }
-    return false;
-  };
-  QElapsedTimer timer;
-  timer.start();
-  while (!(informed(disc1_index) && informed(disc2_index)) && timer.elapsed() < 10000) spy_data_changed.wait(100);
-
-  EXPECT_TRUE(informed(disc1_index));
-  EXPECT_TRUE(informed(disc2_index));
-  for (const QPersistentModelIndex &idx : {disc1_index, disc2_index}) {
-    const QImage image = idx.data(Qt::DecorationRole).value<QPixmap>().toImage();
-    EXPECT_EQ(QColor(Qt::red), image.pixelColor(image.width() / 2, image.height() / 2));
+  for (int row = 0; row < 2; ++row) {
+    const QModelIndex disc_index = model_->index(row, 0, artist_index);
+    QSignalSpy spy_data_changed(&*model_, &CollectionModel::dataChanged);
+    disc_index.data(Qt::DecorationRole);
+    QElapsedTimer timer;
+    timer.start();
+    while (spy_data_changed.isEmpty() && timer.elapsed() < 10000) spy_data_changed.wait(100);
+    const QImage image = disc_index.data(Qt::DecorationRole).value<QPixmap>().toImage();
+    EXPECT_EQ(colors.at(row), image.pixelColor(image.width() / 2, image.height() / 2)) << disc_index.data().toString().toStdString();
   }
 
 }
