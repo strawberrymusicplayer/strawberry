@@ -30,10 +30,10 @@
 #include <QFuture>
 #include <QDataStream>
 #include <QMetaType>
-#include <QPair>
 #include <QSet>
 #include <QList>
 #include <QMap>
+#include <QHash>
 #include <QVariant>
 #include <QString>
 #include <QStringList>
@@ -280,6 +280,8 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   static QUrl AlbumIconPixmapDiskCacheKey(const QString &cache_key);
   QVariant AlbumIcon(CollectionItem *item);
   const QPixmap &NoCoverPixmap();
+  void RemoveAlbumIconFromCache(const QString &cache_key);
+  void AlbumIconsLoaded(const QList<CollectionItem*> &items);
   void ClearItemPixmapCache(CollectionItem *item);
   void AddAlbumParents(const CollectionItem *item, QList<CollectionItem*> &album_parents) const;
   void UpdateContainerSortTexts(const CollectionItem *item, const Song &old_song, QList<CollectionItem*> &changed_containers, QSet<QString> &previous_divider_keys);
@@ -288,7 +290,7 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   void UpdateContainerSortTextFromSongs(CollectionItem *container, QList<CollectionItem*> &changed_containers, QSet<QString> &previous_divider_keys);
   void UpdateContainerSortTextsFromSongs(const QSet<CollectionItem*> &containers);
   void RemoveUnusedDividers(const QSet<QString> &divider_keys);
-  void ClearAlbumIcons(const QList<CollectionItem*> &album_parents);
+  void ClearAlbumIcons(const QList<CollectionItem*> &album_parents, const QSet<QString> &song_cache_keys);
   static qint64 MaximumCacheSize(Settings *s, const char *size_id, const char *size_unit_id, const qint64 cache_size_default);
 
  private Q_SLOTS:
@@ -339,9 +341,14 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   // Keyed on a letter, a year, a century, etc.
   QMap<QString, CollectionItem*> divider_nodes_;
 
-  using ItemAndCacheKey = QPair<CollectionItem*, QString>;
-  QMap<quint64, ItemAndCacheKey> pending_art_;
-  QSet<QString> pending_cache_keys_;
+  // A thumbnail being loaded, it's stale and not cached when the cover changed while it was loaded.
+  struct PendingArt {
+    QString cache_key;
+    bool stale = false;
+  };
+  QMap<quint64, PendingArt> pending_art_;
+  // The album containers waiting for each thumbnail being loaded, containers can share a thumbnail, like the discs of an album.
+  QHash<QString, QList<CollectionItem*>> pending_cache_keys_;
 
   QNetworkDiskCache *icon_disk_cache_;
 };
