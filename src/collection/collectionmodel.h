@@ -342,6 +342,8 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   // Keyed on a letter, a year, a century, etc.
   QMap<QString, CollectionItem*> divider_nodes_;
 
+  QSet<QString> pixmap_cache_keys_;
+
   // A thumbnail being loaded, it's stale and not cached when the cover changed while it was loaded.
   struct PendingArt {
     QString cache_key;

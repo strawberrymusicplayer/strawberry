@@ -65,6 +65,7 @@
 #include "collection/collectionfilter.h"
 #include "core/settings.h"
 #include "constants/collectionsettings.h"
+#include "constants/coverssettings.h"
 #include "covermanager/albumcoverloader.h"
 #include "tagger/taggerclient.h"
 #include "collection/collectiontreeview.h"
@@ -2149,6 +2150,85 @@ TEST_F(CollectionModelTest, AlbumThumbnailIsFromRemainingDiscWhenDiscIsRemoved) 
     const QImage image = first_disc_pixmap.toImage();
     EXPECT_NE(QColor(Qt::blue), image.pixelColor(image.width() / 2, image.height() / 2));
   }
+
+}
+
+// Regression test: the pixmap cache, which is shared with the other models and views, was cleared every time a model was created or the settings were reloaded without the disk cache.
+TEST_F(CollectionModelTest, PixmapCacheOfOthersIsKeptWhenSettingsAreReloaded) {
+
+  const QString other_cache_key = u"CollectionModelTest/other"_s;
+  QPixmap other_pixmap(10, 10);
+  other_pixmap.fill(Qt::green);
+  ASSERT_TRUE(QPixmapCache::insert(other_cache_key, other_pixmap));
+
+  model_ = make_unique<CollectionModel>(backend_, make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>()));
+  collection_filter_ = model_->filter();
+  model_->ReloadSettings();
+  model_->ClearIconDiskCache();
+
+  QPixmap cached_pixmap;
+  EXPECT_TRUE(QPixmapCache::find(other_cache_key, &cached_pixmap));
+  QPixmapCache::remove(other_cache_key);
+
+}
+
+// Regression test: the thumbnails were kept when the types of covers changed, they could be of a type of cover which was no longer used.
+TEST_F(CollectionModelTest, ThumbnailIsLoadedAgainWhenCoverTypesChange) {
+
+  ASSERT_TRUE(temp_dir_.isValid());
+  const QString cover_filename = temp_dir_.path() + u"/cover.png"_s;
+  QImage cover(100, 100, QImage::Format_ARGB32);
+  cover.fill(Qt::red);
+  ASSERT_TRUE(cover.save(cover_filename));
+
+  const QString cover_types_key = QLatin1String(CoversSettings::kSettingsGroup) + u'/' + QLatin1String(CoversSettings::kTypes);
+  const auto remove_cover_types = qScopeGuard([cover_types_key]() { Settings().remove(cover_types_key); });
+  Settings().remove(cover_types_key);
+
+  // Without the disk cache, all the thumbnails were removed when the settings were reloaded.
+  const QString disk_cache_enable_key = QLatin1String(CollectionSettings::kSettingsGroup) + u'/' + QLatin1String(CollectionSettings::kSettingsDiskCacheEnable);
+  const auto remove_disk_cache_enable = qScopeGuard([disk_cache_enable_key]() { Settings().remove(disk_cache_enable_key); });
+  Settings().setValue(disk_cache_enable_key, true);
+
+  QPixmapCache::clear();
+  model_ = make_unique<CollectionModel>(backend_, make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>()));
+  collection_filter_ = model_->filter();
+  // The disk cache is in the temporary directory, the cache location is shared by the test processes on Windows and macOS.
+  model_->SetIconDiskCacheDirectory(temp_dir_.filePath(u"pixmapcache"_s));
+  model_->ReloadSettings();
+
+  Song song;
+  song.Init(u"Title"_s, u"Cover types artist"_s, u"Cover types album"_s, 123);
+  song.set_mtime(0);
+  song.set_ctime(0);
+  song.set_art_manual(QUrl::fromLocalFile(cover_filename));
+  AddSong(song);
+
+  QModelIndex artist_index;
+  for (int i = 0; i < model_->rowCount(QModelIndex()); ++i) {
+    const QModelIndex idx = model_->index(i, 0, QModelIndex());
+    if (!idx.data(CollectionModel::Role_IsDivider).toBool()) artist_index = idx;
+  }
+  ASSERT_TRUE(artist_index.isValid());
+  const QPersistentModelIndex album_index = model_->index(0, 0, artist_index);
+  ASSERT_TRUE(album_index.isValid());
+
+  const auto thumbnail_color = [this, &album_index]() {
+    QSignalSpy spy_data_changed(&*model_, &CollectionModel::dataChanged);
+    album_index.data(Qt::DecorationRole);
+    QElapsedTimer timer;
+    timer.start();
+    while (spy_data_changed.isEmpty() && timer.elapsed() < 10000) spy_data_changed.wait(100);
+    const QImage image = album_index.data(Qt::DecorationRole).value<QPixmap>().toImage();
+    return image.pixelColor(image.width() / 2, image.height() / 2);
+  };
+  ASSERT_EQ(QColor(Qt::red), thumbnail_color());
+
+  // The manual covers are no longer used, the album has no cover.
+  Settings().setValue(cover_types_key, QStringList() << u"art_embedded"_s << u"art_automatic"_s);
+  model_->ReloadSettings();
+
+  EXPECT_NE(QColor(Qt::red), thumbnail_color());
 
 }
 

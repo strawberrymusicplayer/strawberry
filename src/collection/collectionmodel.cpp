@@ -97,6 +97,7 @@ CollectionModel::CollectionModel(const SharedPtr<CollectionBackend> backend, con
       pixmap_no_cover_device_pixel_ratio_(0),
       icon_artist_(IconLoader::Load(u"folder-sound"_s)),
       use_disk_cache_(false),
+      cover_types_(AlbumCoverLoaderOptions::LoadTypes()),
       total_song_count_(0),
       total_artist_count_(0),
       total_album_count_(0),
@@ -248,7 +249,10 @@ void CollectionModel::ReloadSettings() {
 
   settings.endGroup();
 
-  cover_types_ = AlbumCoverLoaderOptions::LoadTypes();
+  // The thumbnails could be of a type of cover which is no longer used, or of another type than the first one now.
+  const AlbumCoverLoaderOptions::Types cover_types = AlbumCoverLoaderOptions::LoadTypes();
+  const bool cover_types_changed = cover_types != cover_types_;
+  cover_types_ = cover_types;
 
   if (show_pretty_covers != options_current_.show_pretty_covers ||
       show_dividers != options_current_.show_dividers ||
@@ -265,8 +269,12 @@ void CollectionModel::ReloadSettings() {
     ScheduleReset();
   }
 
-  if (!use_disk_cache_) {
+  if (cover_types_changed) {
     ClearIconDiskCache();
+  }
+  else if (!use_disk_cache_ && icon_disk_cache_) {
+    // The thumbnails in the pixmap cache are still used without the disk cache.
+    icon_disk_cache_->clear();
   }
 
 }
@@ -1276,6 +1284,7 @@ void CollectionModel::RemoveAlbumIconFromCache(const QString &cache_key) {
   if (cache_key.isEmpty()) return;
 
   QPixmapCache::remove(cache_key);
+  pixmap_cache_keys_.remove(cache_key);
   if (use_disk_cache_ && icon_disk_cache_) icon_disk_cache_->remove(AlbumIconPixmapDiskCacheKey(cache_key));
 
   // A thumbnail being loaded is of the old cover, it's not cached, and the containers waiting for it load it again.
@@ -1366,6 +1375,7 @@ QVariant CollectionModel::AlbumIcon(CollectionItem *item) {
       if (cached_image.load(&*disk_cache_img, "XPM") && cached_image.width() == static_cast<int>(kPrettyCoverSize * device_pixel_ratio)) {
         cached_image.setDevicePixelRatio(device_pixel_ratio);
         QPixmapCache::insert(cache_key, QPixmap::fromImage(cached_image));
+        pixmap_cache_keys_.insert(cache_key);
         return QPixmap::fromImage(cached_image);
       }
     }
@@ -1432,11 +1442,13 @@ void CollectionModel::AlbumCoverLoaded(const quint64 id, const AlbumCoverLoaderR
   if (!result.success || result.image_scaled.isNull() || result.type == AlbumCoverLoaderResult::Type::Unset) {
     // Set the no_cover image so we don't continually try to load art.
     QPixmapCache::insert(cache_key, NoCoverPixmap());
+    pixmap_cache_keys_.insert(cache_key);
   }
   else {
     QPixmap image_pixmap;
     image_pixmap = QPixmap::fromImage(result.image_scaled);
     QPixmapCache::insert(cache_key, image_pixmap);
+    pixmap_cache_keys_.insert(cache_key);
   }
 
   // Save a valid cover in the disk cache, it replaces a thumbnail for another device pixel ratio.
@@ -2067,7 +2079,26 @@ void CollectionModel::TotalAlbumCountUpdatedSlot(const int count) {
 void CollectionModel::ClearIconDiskCache() {
 
   if (icon_disk_cache_) icon_disk_cache_->clear();
-  QPixmapCache::clear();
+
+  for (const QString &cache_key : std::as_const(pixmap_cache_keys_)) {
+    QPixmapCache::remove(cache_key);
+  }
+  pixmap_cache_keys_.clear();
+
+  // The thumbnails being loaded are not cached, the containers waiting for them load them again.
+  for (QMap<quint64, PendingArt>::iterator it = pending_art_.begin(); it != pending_art_.end(); ++it) {
+    it.value().stale = true;
+  }
+
+  if (bulk_mode_) return;
+
+  for (const QMap<QString, CollectionItem*> &containers : container_nodes_) {
+    for (CollectionItem *container : containers) {
+      if (container->album_icon_cache_key.isEmpty()) continue;
+      const QModelIndex idx = ItemToIndex(container);
+      if (idx.isValid()) Q_EMIT dataChanged(idx, idx);
+    }
+  }
 
 }
 
