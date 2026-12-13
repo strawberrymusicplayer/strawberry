@@ -71,7 +71,34 @@ using std::make_shared;
 
 // clazy:excludeall=non-pod-global-static,returning-void-expression
 
+// Declared at file scope so that the "friend class CollectionWatcherTestAccess;" in CollectionWatcher resolves to this class.
+class CollectionWatcherTestAccess {
+ public:
+  // Returns the file system watcher which was used.
+  static FileSystemWatcherInterface *SetFileSystemWatcher(CollectionWatcher &watcher, FileSystemWatcherInterface *fs_watcher) {
+    FileSystemWatcherInterface *previous_fs_watcher = watcher.fs_watcher_;
+    watcher.fs_watcher_ = fs_watcher;
+    return previous_fs_watcher;
+  }
+  static void RestoreWatches(CollectionWatcher &watcher, const QStringList &changed_paths) { watcher.RestoreWatches(changed_paths); }
+};
+
 namespace {
+
+// Records the paths which are added and renewed, without watching them.
+class RecordingFileSystemWatcher : public FileSystemWatcherInterface {
+ public:
+  void AddPaths(const QStringList &paths) override { added_paths << paths; }
+  void RemovePaths(const QStringList &paths) override { removed_paths << paths; }
+  void AddPath(const QString &path) override { added_paths << path; }
+  void RemovePath(const QString &path) override { removed_paths << path; }
+  void Clear() override {}
+  void RenewPaths(const QStringList &paths) override { renewed_paths << paths; }
+
+  QStringList added_paths;
+  QStringList removed_paths;
+  QStringList renewed_paths;
+};
 
 // Sets a collection setting, and removes it again when it goes out of scope, also when a test returns early because an assertion failed, the settings are shared by all the tests.
 class ScopedCollectionSetting {
@@ -2035,6 +2062,50 @@ TEST_F(CollectionWatcherTest, DirectoryInReplacedDirectoryIsWatched) {
   const SongList songs = spy_new_or_updated.at(0).at(0).value<SongList>();
   ASSERT_EQ(1, songs.count());
   EXPECT_EQ(temp_dir.filePath(u"Collection/Album/CD1/02.mp3"_s), songs.at(0).url().toLocalFile());
+
+}
+
+// Regression test: all the watches in a changed directory were renewed, which removes and adds them again on Windows, also for the directories which were not replaced.
+TEST_F(CollectionWatcherTest, OnlyReplacedDirectoriesAreRenewed) {
+
+  // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  QDir root(temp_dir.path());
+  ASSERT_TRUE(root.mkpath(u"Collection/Album 1/CD1"_s));
+  ASSERT_TRUE(root.mkpath(u"Collection/Album 2/CD1"_s));
+  ASSERT_TRUE(root.mkpath(u"New/CD1"_s));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, temp_dir.filePath(u"Collection/Album 1/CD1/01.mp3"_s)));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, temp_dir.filePath(u"Collection/Album 2/CD1/01.mp3"_s)));
+
+  const QString collection_path = temp_dir.filePath(u"Collection"_s);
+  backend_->AddDirectory(collection_path);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  CollectionDirectory dir;
+  dir.id = 1;
+  dir.path = collection_path;
+  watcher.AddDirectory(dir, CollectionSubdirectoryList());
+
+#ifdef Q_OS_WIN32
+  // Windows doesn't rename a directory while a directory in it is open, which the watch of the directory in it is, so the watches are removed first.
+  FileSystemWatcherInterface *fs_watcher = watcher.findChild<FileSystemWatcherInterface*>();
+  ASSERT_TRUE(fs_watcher);
+  fs_watcher->Clear();
+#endif
+  ASSERT_TRUE(root.rename(u"Collection/Album 1"_s, u"Old"_s));
+  ASSERT_TRUE(root.rename(u"New"_s, u"Collection/Album 1"_s));
+
+  RecordingFileSystemWatcher recording_fs_watcher;
+  FileSystemWatcherInterface *previous_fs_watcher = CollectionWatcherTestAccess::SetFileSystemWatcher(watcher, &recording_fs_watcher);
+  CollectionWatcherTestAccess::RestoreWatches(watcher, QStringList() << collection_path);
+  CollectionWatcherTestAccess::SetFileSystemWatcher(watcher, previous_fs_watcher);
+
+  recording_fs_watcher.renewed_paths.sort();
+  EXPECT_EQ(QStringList() << temp_dir.filePath(u"Collection/Album 1"_s) << temp_dir.filePath(u"Collection/Album 1/CD1"_s), recording_fs_watcher.renewed_paths);
+  EXPECT_TRUE(recording_fs_watcher.added_paths.contains(temp_dir.filePath(u"Collection/Album 2/CD1"_s)));
+  EXPECT_FALSE(recording_fs_watcher.added_paths.contains(temp_dir.filePath(u"Collection/Album 1/CD1"_s)));
+  EXPECT_TRUE(recording_fs_watcher.removed_paths.isEmpty());
 
 }
 

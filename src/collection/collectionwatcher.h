@@ -51,6 +51,8 @@ class CueParser;
 class CollectionWatcher : public QObject {
   Q_OBJECT
 
+  friend class CollectionWatcherTestAccess;
+
  public:
   explicit CollectionWatcher(const Song::Source source,
                              const SharedPtr<TaskManager> task_manager,
@@ -288,7 +290,8 @@ class CollectionWatcher : public QObject {
   QThread *original_thread_;
   QHash<QString, CollectionDirectory> subdir_mapping_;
   // The paths which were added to the file system watcher, a mapped directory in a link to a directory above it is not watched.
-  QSet<QString> watched_paths_;
+  // With the key of the directory from Utilities::DirectoryKey() when it was added, the watch follows the directory when it's moved away, so the directory at the path was replaced when its key differs.
+  QHash<QString, QByteArray> watched_paths_;
 
   // A list of words use to try to identify the (likely) best album cover art found in an directory to use as cover artwork.
   // e.g. using ["front", "cover"] would identify front.jpg and exclude back.jpg.

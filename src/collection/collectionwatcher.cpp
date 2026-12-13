@@ -1817,7 +1817,10 @@ void CollectionWatcher::AddWatch(const CollectionDirectory &dir, const QString &
   // It's still mapped, so it's removed when it's scanned.
   if (!IsInsideLinkToParentDirectory(dir.path, path)) {
     fs_watcher_->AddPath(path);
-    watched_paths_.insert(path);
+    // The key is only taken when the path is added, adding it again doesn't replace the watch of the file system watchers which skip watched paths.
+    if (!watched_paths_.contains(path)) {
+      watched_paths_.insert(path, Utilities::DirectoryKey(path));
+    }
   }
   subdir_mapping_[path] = dir;
 
@@ -1973,15 +1976,27 @@ void CollectionWatcher::RestoreWatches(const QStringList &changed_paths) {
     return changed_paths_set.contains(u"/"_s);
   };
 
+  QStringList replaced_paths;
   QStringList existing_paths;
   QStringList removed_paths;
+  QHash<QString, QByteArray> directory_keys;
   for (QHash<QString, CollectionDirectory>::const_iterator it = subdir_mapping_.constBegin(); it != subdir_mapping_.constEnd(); ++it) {
     const QString &path = it.key();
     if (!is_changed(path)) continue;
     if (QFile::exists(path)) {
       // Like when adding the watches, a directory in a link to a directory above it is not watched.
       if (!IsInsideLinkToParentDirectory(it.value().path, path)) {
-        existing_paths << path;
+        // Renewing all watches is slow for the file system watchers which remove and add them again, like on Windows, only the directories which were replaced are renewed.
+        // The directory which was moved away still exists, so the directory which replaced it can't have the same key, the key is only unknown without file IDs, then the directory is renewed too.
+        const QByteArray directory_key = Utilities::DirectoryKey(path);
+        directory_keys.insert(path, directory_key);
+        const QHash<QString, QByteArray>::const_iterator watched_path = watched_paths_.constFind(path);
+        if (watched_path != watched_paths_.constEnd() && (directory_key.isEmpty() || directory_key != watched_path.value())) {
+          replaced_paths << path;
+        }
+        else {
+          existing_paths << path;
+        }
       }
     }
     // Like when removing a watch, only the paths which were added are removed.
@@ -1992,11 +2007,15 @@ void CollectionWatcher::RestoreWatches(const QStringList &changed_paths) {
   if (!removed_paths.isEmpty()) {
     fs_watcher_->RemovePaths(removed_paths);
   }
+  if (!replaced_paths.isEmpty()) {
+    fs_watcher_->RenewPaths(replaced_paths);
+  }
+  // Adding the directories which are watched already does nothing, except with inotify, which watches a directory which was deleted and created again then.
   if (!existing_paths.isEmpty()) {
-    fs_watcher_->RenewPaths(existing_paths);
-    for (const QString &path : std::as_const(existing_paths)) {
-      watched_paths_.insert(path);
-    }
+    fs_watcher_->AddPaths(existing_paths);
+  }
+  for (QHash<QString, QByteArray>::const_iterator it = directory_keys.constBegin(); it != directory_keys.constEnd(); ++it) {
+    watched_paths_.insert(it.key(), it.value());
   }
 
 }
