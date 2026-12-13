@@ -63,8 +63,7 @@ void AutoExpandingTreeView::ItemClicked(const QModelIndex &idx) {
 
 void AutoExpandingTreeView::ItemDoubleClicked(const QModelIndex &idx) {
 
-  ignore_next_click_ = true;
-
+  // The release of a double-click is not a click, and the Enter key emits doubleClicked without a release, so the next click is not ignored.
   if (add_on_double_click_ && IsAddToPlaylistConnected()) {
     QMimeData *q_mimedata = model()->mimeData(QModelIndexList() << idx);
     if (MimeData *mimedata = qobject_cast<MimeData*>(q_mimedata)) {
@@ -77,9 +76,8 @@ void AutoExpandingTreeView::ItemDoubleClicked(const QModelIndex &idx) {
 
 void AutoExpandingTreeView::mousePressEvent(QMouseEvent *event) {
 
-  if (event->modifiers() != Qt::NoModifier) {
-    ignore_next_click_ = true;
-  }
+  // A click with a modifier selects the item without expanding it, it's decided on each press, so it's not left set when the release is on another item.
+  ignore_next_click_ = event->modifiers() != Qt::NoModifier;
 
   QTreeView::mousePressEvent(event);
 

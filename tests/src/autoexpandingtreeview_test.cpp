@@ -21,6 +21,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QPoint>
 #include <QMimeData>
 #include <QModelIndex>
 #include <QModelIndexList>
@@ -132,6 +133,76 @@ TEST_F(AutoExpandingTreeViewTest, MiddleClickEnqueues) {
   EXPECT_EQ(1, received);
   EXPECT_TRUE(enqueue_now);
   EXPECT_EQ(0, TrackedMimeData::alive_);
+
+}
+
+class AutoExpandingTreeViewExpandTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+
+    for (const QString &artist : {u"Artist 1"_s, u"Artist 2"_s}) {
+      QStandardItem *artist_item = new QStandardItem(artist);
+      artist_item->appendRow(new QStandardItem(artist + u" song"_s));
+      model_.appendRow(artist_item);
+    }
+    view_.setModel(&model_);
+    view_.setAnimated(false);
+    view_.resize(400, 300);
+    view_.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&view_));
+    view_.expand(model_.index(0, 0));
+
+  }
+
+  QPoint ItemCenter(const QModelIndex &idx) const { return view_.visualRect(idx).center(); }
+
+  QStandardItemModel model_;
+  AutoExpandingTreeView view_;
+};
+
+// Regression test: the click after a double-click was ignored, the release of a double-click was a click before Qt 6.2, but it's no longer a click.
+TEST_F(AutoExpandingTreeViewExpandTest, ClickAfterDoubleClickExpands) {
+
+  const QModelIndex song_index = model_.index(0, 0, model_.index(0, 0));
+  const QModelIndex artist_index = model_.index(1, 0);
+  ASSERT_FALSE(view_.isExpanded(artist_index));
+  int double_clicked = 0;
+  QObject::connect(&view_, &AutoExpandingTreeView::doubleClicked, &view_, [&double_clicked]() { ++double_clicked; });
+
+  // The events of a double-click, QTest::mouseDClick() only sends the double-click event.
+  QTest::mouseClick(view_.viewport(), Qt::LeftButton, Qt::NoModifier, ItemCenter(song_index));
+  QTest::mouseDClick(view_.viewport(), Qt::LeftButton, Qt::NoModifier, ItemCenter(song_index));
+  QTest::mouseRelease(view_.viewport(), Qt::LeftButton, Qt::NoModifier, ItemCenter(song_index));
+  QTest::mouseClick(view_.viewport(), Qt::LeftButton, Qt::NoModifier, ItemCenter(artist_index), 1000);
+
+  ASSERT_EQ(1, double_clicked);
+  EXPECT_TRUE(view_.isExpanded(artist_index));
+
+}
+
+// Regression test: the Enter key emits doubleClicked in the collection view without a mouse release, so the next click was ignored.
+TEST_F(AutoExpandingTreeViewExpandTest, ClickAfterDoubleClickedWithoutReleaseExpands) {
+
+  const QModelIndex song_index = model_.index(0, 0, model_.index(0, 0));
+  const QModelIndex artist_index = model_.index(1, 0);
+  ASSERT_FALSE(view_.isExpanded(artist_index));
+
+  Q_EMIT view_.doubleClicked(song_index);
+  QTest::mouseClick(view_.viewport(), Qt::LeftButton, Qt::NoModifier, ItemCenter(artist_index));
+
+  EXPECT_TRUE(view_.isExpanded(artist_index));
+
+}
+
+TEST_F(AutoExpandingTreeViewExpandTest, ClickWithModifierDoesNotExpand) {
+
+  const QModelIndex artist_index = model_.index(1, 0);
+
+  QTest::mouseClick(view_.viewport(), Qt::LeftButton, Qt::ControlModifier, ItemCenter(artist_index));
+  EXPECT_FALSE(view_.isExpanded(artist_index));
+
+  QTest::mouseClick(view_.viewport(), Qt::LeftButton, Qt::NoModifier, ItemCenter(artist_index), 1000);
+  EXPECT_TRUE(view_.isExpanded(artist_index));
 
 }
 
