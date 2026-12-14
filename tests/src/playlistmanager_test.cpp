@@ -26,6 +26,7 @@
 #include <QEvent>
 #include <QEventLoop>
 #include <QFile>
+#include <QIODevice>
 #include <QList>
 #include <QMimeData>
 #include <QModelIndex>
@@ -46,6 +47,7 @@
 #include "core/song.h"
 #include "core/taskmanager.h"
 #include "core/urlhandlers.h"
+#include "constants/playlistsettings.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
 #include "covermanager/albumcoverloader.h"
@@ -822,6 +824,33 @@ TEST_F(PlaylistManagerTest, QueueChangedIsOnlySentForOpenPlaylists) {
   spy.clear();
   Q_EMIT playlist->QueueChanged();
   EXPECT_EQ(0, spy.count());
+
+}
+
+// Saving a playlist to a file while it's restoring, like when it's saved right after starting, writes the restored items, not only the items added while restoring.
+TEST_F(PlaylistManagerTest, SaveRestoringPlaylistWritesRestoredItems) {
+
+  WaitForOpenPlaylistsRestored();
+  const int id = playlist_manager_->current_id();
+  Playlist *playlist = playlist_manager_->current();
+  playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Restored1"_s) << MakeStreamItem(u"Restored2"_s));
+  playlist->SavePending();
+  ASSERT_EQ(2, WaitForSavedItems(id).count());
+
+  RestartPlaylistManager();
+  playlist = playlist_manager_->playlist(id);
+  ASSERT_NE(nullptr, playlist);
+  ASSERT_TRUE(playlist->is_restoring());
+
+  const QString filename = temp_dir_.filePath(u"saved.m3u"_s);
+  playlist_manager_->Save(id, u"Saved"_s, filename, PlaylistSettings::PathType::Absolute);
+  WaitForRestoreFinished(playlist);
+
+  QFile file(filename);
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  const QString data = QString::fromUtf8(file.readAll());
+  EXPECT_TRUE(data.contains("http://example.com/Restored1"_L1)) << data.toStdString();
+  EXPECT_TRUE(data.contains("http://example.com/Restored2"_L1)) << data.toStdString();
 
 }
 

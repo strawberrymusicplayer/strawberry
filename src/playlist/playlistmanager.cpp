@@ -300,7 +300,14 @@ void PlaylistManager::Load(const QString &filename) {
 void PlaylistManager::Save(const int id, const QString &playlist_name, const QString &filename, const PlaylistSettings::PathType path_type) {
 
   if (playlists_.contains(id)) {
-    parser_->Save(playlist_name, playlist(id)->GetAllSongs(), filename, path_type);
+    Playlist *playlist = playlists_.value(id).p;
+    // The restored items are only inserted when the playlist is restored, so the playlist is saved then, otherwise the file would only have the items added while restoring.
+    if (playlist->is_restoring()) {
+      QObject::connect(playlist, &Playlist::RestoreDone, this, [this, playlist, playlist_name, filename, path_type]() { parser_->Save(playlist_name, playlist->GetAllSongs(), filename, path_type); }, Qt::SingleShotConnection);
+    }
+    else {
+      parser_->Save(playlist_name, playlist->GetAllSongs(), filename, path_type);
+    }
   }
   else {
     // Playlist is not in the playlist manager: probably save action was triggered from the left sidebar and the playlist isn't loaded.
