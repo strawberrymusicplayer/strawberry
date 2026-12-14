@@ -51,6 +51,7 @@
 #include <QDataStream>
 #include <QIODevice>
 #include <QSet>
+#include <QUuid>
 #include <QSignalSpy>
 #include <QTest>
 #include <QStringList>
@@ -208,7 +209,7 @@ class PlaylistTest : public ::testing::Test {
 
   // Forwards to the private Playlist::ReloadItemComplete(), to let tests exercise the save-generation staleness check directly instead of via a real asynchronous write-then-reread round trip.
   void CallReloadItemComplete(const QPersistentModelIndex &idx, const PlaylistItemPtr &item, const Song &new_metadata, const quint64 save_generation, const Song &fallback_metadata = Song()) {
-    playlist_.ReloadItemComplete(idx, item, new_metadata, save_generation, fallback_metadata);
+    playlist_.ReloadItemComplete(idx, item, new_metadata, save_generation, fallback_metadata, true);
   }
 
   // Forwards to the private Playlist::SaveItemComplete(), to let tests exercise the write-failure path directly instead of via a real asynchronous tag write. On failure this now triggers a real (asynchronous) ReloadItem(), so callers must pump the event loop (see WaitFor()) for the result to apply.
@@ -296,6 +297,16 @@ class PlaylistTest : public ::testing::Test {
     if (timed_out) {
       FAIL() << "Timed out after " << timeout_ms << " ms waiting for Playlist::RestoreFinished";
     }
+  }
+
+  // The items which are saved by themselves when the save timer fires.
+  static QSet<QUuid> PendingSaveItemUuids(const Playlist &playlist) {
+    return playlist.save_item_uuids_;
+  }
+
+  // The save timer doesn't fire during the test, so the items waiting to be saved can be checked.
+  static void DelaySaves(Playlist *playlist) {
+    playlist->timer_save_->setInterval(60000);
   }
 
   static PlaylistItemPtr MakeStreamItem(const QString &title) {
@@ -2285,6 +2296,54 @@ TEST_F(PlaylistTest, SavePendingSavesScheduledChanges) {
     const PlaylistItemPtrList items = playlist_backend->GetPlaylistItems(playlist_id);
     ASSERT_EQ(1, items.count());
     EXPECT_EQ(u"Added"_s, items.first()->OriginalMetadata().title());
+  }
+
+  database->Close();
+
+}
+
+// Reloading an item which didn't change, like an item of a missing file when deleted songs are greyed out, doesn't save it, the items are saved one by one, which is slow for a large playlist.
+TEST_F(PlaylistTest, ReloadSavesOnlyChangedItems) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  TemporaryResource resource(u":/audio/strawberry.mp3"_s);
+
+  SharedPtr<Database> database = std::make_shared<Database>(nullptr, nullptr, temp_dir.filePath(u"strawberry.db"_s));
+  SharedPtr<PlaylistBackend> playlist_backend = std::make_shared<PlaylistBackend>(database, tagger_client_, nullptr);
+
+  const int playlist_id = playlist_backend->CreatePlaylist(u"Reloaded"_s, QString());
+  ASSERT_NE(-1, playlist_id);
+
+  Song missing_song(Song::Source::LocalFile);
+  missing_song.Init(u"Missing"_s, u"Artist"_s, u"Album"_s, 123);
+  missing_song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"missing.mp3"_s)));
+  // The title of the playlist differs from the title of the file, so it's changed by the reload.
+  Song changed_song(Song::Source::LocalFile);
+  changed_song.Init(u"Not the title of the file"_s, u"Artist"_s, u"Album"_s, 123);
+  changed_song.set_url(QUrl::fromLocalFile(resource.fileName()));
+  PlaylistItemSaveDataList items_save_data;
+  items_save_data << PlaylistItem::NewFromSong(missing_song)->CreateSaveData() << PlaylistItem::NewFromSong(changed_song)->CreateSaveData();
+  playlist_backend->SavePlaylist(playlist_id, items_save_data, -1, nullptr);
+
+  {
+    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, playlist_id);
+    WaitForRestoreFinished(&playlist);
+    ASSERT_EQ(2, playlist.rowCount(QModelIndex()));
+    ASSERT_FALSE(playlist.has_pending_save());
+    DelaySaves(&playlist);
+    const QUuid missing_uuid = playlist.item_at(0)->uuid();
+    const QUuid changed_uuid = playlist.item_at(1)->uuid();
+
+    // The files are read in order, so the missing file was read when the changed item is waiting to be saved.
+    playlist.ReloadItems(QList<int>() << 0 << 1);
+    QElapsedTimer timer;
+    timer.start();
+    while (!PendingSaveItemUuids(playlist).contains(changed_uuid) && timer.elapsed() < 5000) {
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    }
+    EXPECT_TRUE(PendingSaveItemUuids(playlist).contains(changed_uuid));
+    EXPECT_FALSE(PendingSaveItemUuids(playlist).contains(missing_uuid));
   }
 
   database->Close();

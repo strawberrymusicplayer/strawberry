@@ -615,12 +615,12 @@ void Playlist::ReloadItem(const QPersistentModelIndex &idx, PlaylistItemPtr item
 
   const Song original_song = item->OriginalMetadata();
   if (!original_song.url().isLocalFile()) {
-    ReloadItemComplete(idx, item, Song(), current_save_generation, fallback_metadata);
+    ReloadItemComplete(idx, item, Song(), current_save_generation, fallback_metadata, saved);
     return;
   }
 
   TaggerReadFileReplyPtr reply = tagger_client_->ReadFileAsync(original_song.url().toLocalFile(), original_song);
-  QObject::connect(&*reply, &TaggerReadFileReply::Finished, this, [this, idx, item, current_save_generation, fallback_metadata](const QString &filename, const Song &song, const TaggerResult &result) {
+  QObject::connect(&*reply, &TaggerReadFileReply::Finished, this, [this, idx, item, current_save_generation, fallback_metadata, saved](const QString &filename, const Song &song, const TaggerResult &result) {
     Song new_metadata;
     if (result.success()) {
       new_metadata = song;
@@ -628,12 +628,12 @@ void Playlist::ReloadItem(const QPersistentModelIndex &idx, PlaylistItemPtr item
     else {
       qLog(Error) << "Could not reload file" << filename << result.error_string();
     }
-    ReloadItemComplete(idx, item, new_metadata, current_save_generation, fallback_metadata);
+    ReloadItemComplete(idx, item, new_metadata, current_save_generation, fallback_metadata, saved);
   }, Qt::QueuedConnection);
 
 }
 
-void Playlist::ReloadItemComplete(const QPersistentModelIndex &idx, PlaylistItemPtr item, const Song &new_metadata, const quint64 save_generation, const Song &fallback_metadata) {
+void Playlist::ReloadItemComplete(const QPersistentModelIndex &idx, PlaylistItemPtr item, const Song &new_metadata, const quint64 save_generation, const Song &fallback_metadata, const bool saved) {
 
   if (!idx.isValid()) {
     return;
@@ -644,15 +644,20 @@ void Playlist::ReloadItemComplete(const QPersistentModelIndex &idx, PlaylistItem
     return;
   }
 
+  bool changed = false;
   if (new_metadata.is_valid()) {
-    UpdateItemMetadata(idx.row(), item, new_metadata, false);
+    changed = UpdateItemMetadata(idx.row(), item, new_metadata, false);
   }
   else if (fallback_metadata.is_valid()) {
     // The reload itself failed to read the file (e.g. a transient I/O error): fall back to the best metadata we still have rather than leaving whatever optimistic value was showing beforehand, which in the write-failure path this fallback comes from is known to have never been written to disk.
-    UpdateItemMetadata(idx.row(), item, fallback_metadata, false);
+    changed = UpdateItemMetadata(idx.row(), item, fallback_metadata, false);
   }
 
-  ScheduleSaveItem(item);
+  // After an edit the item is saved also when the file has the edited value, which was only shown until now, not saved.
+  // A reload which didn't change anything, like a reload of a missing file, isn't saved, saving every item of a large playlist one by one is slow.
+  if (changed || saved) {
+    ScheduleSaveItem(item);
+  }
 
 }
 

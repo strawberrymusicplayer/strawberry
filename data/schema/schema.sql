@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS schema_version (
 
 DELETE FROM schema_version;
 
-INSERT INTO schema_version (version) VALUES (31);
+INSERT INTO schema_version (version) VALUES (32);
 
 CREATE TABLE IF NOT EXISTS directories (
   path TEXT NOT NULL,
@@ -1633,5 +1633,7 @@ CREATE INDEX IF NOT EXISTS idx_titlesort ON songs (titlesort);
 CREATE INDEX IF NOT EXISTS idx_composersort ON songs (composersort);
 
 CREATE INDEX IF NOT EXISTS idx_performersort ON songs (performersort);
+
+CREATE INDEX IF NOT EXISTS idx_playlist_items_playlist_uuid ON playlist_items (playlist, uuid);
 
 CREATE VIEW IF NOT EXISTS duplicated_songs as select artist dup_artist, album dup_album, title dup_title from songs as inner_songs where artist != '' and album != '' and title != '' and unavailable = 0 group by artist, album , title having count(*) > 1;

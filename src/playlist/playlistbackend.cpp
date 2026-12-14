@@ -188,9 +188,11 @@ PlaylistBackend::Playlist PlaylistBackend::GetPlaylist(const int id) {
 
 QString PlaylistBackend::PlaylistItemsQuery() {
 
+  // The row order of a playlist is its ROWID order, without ORDER BY the items would be returned in the order of the index on the playlist and the UUID.
   return QStringLiteral("SELECT %1, %2, p.type, p.uuid FROM playlist_items AS p "
                         "LEFT JOIN songs ON p.type = songs.source AND p.collection_id = songs.ROWID "
-                        "WHERE p.playlist = :playlist"
+                        "WHERE p.playlist = :playlist "
+                        "ORDER BY p.ROWID"
                         ).arg(Song::JoinSpec(u"songs"_s),
                               Song::JoinSpec(u"p"_s));
 
@@ -418,17 +420,17 @@ void PlaylistBackend::SavePlaylist(const int playlist_id, const PlaylistItemSave
     }
   }
 
-  // Save the new ones
+  // Save the new ones, the query is prepared once for all items.
+  SqlQuery insert_query(db);
+  insert_query.prepare(u"INSERT INTO playlist_items (playlist, type, uuid, collection_id, "_s + Song::kColumnSpec + u") VALUES (:playlist, :type, :uuid, :collection_id, "_s + Song::kBindSpec + u")"_s);
   for (const PlaylistItemSaveData &item : items) {
-    SqlQuery q(db);
-    q.prepare(u"INSERT INTO playlist_items (playlist, type, uuid, collection_id, "_s + Song::kColumnSpec + u") VALUES (:playlist, :type, :uuid, :collection_id, "_s + Song::kBindSpec + u")"_s);
-    q.BindValue(u":playlist"_s, playlist_id);
-    q.BindValue(u":type"_s, static_cast<int>(item.source));
-    q.BindValue(u":uuid"_s, item.uuid.toString(QUuid::WithoutBraces));
-    q.BindValue(u":collection_id"_s, item.collection_id);
-    item.song.BindToQuery(&q);
-    if (!q.Exec()) {
-      database_->ReportErrors(q);
+    insert_query.BindValue(u":playlist"_s, playlist_id);
+    insert_query.BindValue(u":type"_s, static_cast<int>(item.source));
+    insert_query.BindValue(u":uuid"_s, item.uuid.toString(QUuid::WithoutBraces));
+    insert_query.BindValue(u":collection_id"_s, item.collection_id);
+    item.song.BindToQuery(&insert_query);
+    if (!insert_query.Exec()) {
+      database_->ReportErrors(insert_query);
       return;
     }
   }
@@ -475,16 +477,17 @@ void PlaylistBackend::SavePlaylistItems(const int playlist_id, const PlaylistIte
   ScopedTransaction transaction(&db);
 
   // The row order of a playlist is its ROWID order, which an update leaves alone, unlike the delete and re-insert SavePlaylist() does.
+  // The query is prepared once for all items.
+  SqlQuery update_query(db);
+  update_query.prepare(u"UPDATE playlist_items SET type=:type, collection_id=:collection_id, "_s + Song::kUpdateSpec + u" WHERE playlist=:playlist AND uuid=:uuid"_s);
   for (const PlaylistItemSaveData &item : items) {
-    SqlQuery q(db);
-    q.prepare(u"UPDATE playlist_items SET type=:type, collection_id=:collection_id, "_s + Song::kUpdateSpec + u" WHERE playlist=:playlist AND uuid=:uuid"_s);
-    q.BindValue(u":playlist"_s, playlist_id);
-    q.BindValue(u":type"_s, static_cast<int>(item.source));
-    q.BindValue(u":uuid"_s, item.uuid.toString(QUuid::WithoutBraces));
-    q.BindValue(u":collection_id"_s, item.collection_id);
-    item.song.BindToQuery(&q);
-    if (!q.Exec()) {
-      database_->ReportErrors(q);
+    update_query.BindValue(u":playlist"_s, playlist_id);
+    update_query.BindValue(u":type"_s, static_cast<int>(item.source));
+    update_query.BindValue(u":uuid"_s, item.uuid.toString(QUuid::WithoutBraces));
+    update_query.BindValue(u":collection_id"_s, item.collection_id);
+    item.song.BindToQuery(&update_query);
+    if (!update_query.Exec()) {
+      database_->ReportErrors(update_query);
       return;
     }
   }
