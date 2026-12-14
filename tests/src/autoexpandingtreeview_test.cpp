@@ -29,6 +29,10 @@
 #include <QStandardItemModel>
 #include <QItemSelectionModel>
 #include <QTest>
+#include <QEvent>
+#include <QStyle>
+#include <QStyleOption>
+#include <QProxyStyle>
 
 #include "core/mimedata.h"
 #include "widgets/autoexpandingtreeview.h"
@@ -136,6 +140,22 @@ TEST_F(AutoExpandingTreeViewTest, MiddleClickEnqueues) {
 
 }
 
+// The view with its state, which is protected.
+class StateAutoExpandingTreeView : public AutoExpandingTreeView {
+ public:
+  bool IsAnimating() const { return state() == AnimatingState; }
+  bool IsIdle() const { return state() == NoState; }
+};
+
+// A style which expands and collapses items on the release of the mouse button, like the macOS style, the other styles do it on the press, which the view ignores while it's animating.
+class ReleaseExpandStyle : public QProxyStyle {
+ public:
+  int styleHint(const StyleHint hint, const QStyleOption *option, const QWidget *widget, QStyleHintReturn *return_data) const override {
+    if (hint == SH_ListViewExpand_SelectMouseType) return QEvent::MouseButtonRelease;
+    return QProxyStyle::styleHint(hint, option, widget, return_data);
+  }
+};
+
 class AutoExpandingTreeViewExpandTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -156,8 +176,9 @@ class AutoExpandingTreeViewExpandTest : public ::testing::Test {
 
   QPoint ItemCenter(const QModelIndex &idx) const { return view_.visualRect(idx).center(); }
 
+  ReleaseExpandStyle release_expand_style_;
   QStandardItemModel model_;
-  AutoExpandingTreeView view_;
+  StateAutoExpandingTreeView view_;
 };
 
 // Regression test: the click after a double-click was ignored, the release of a double-click was a click before Qt 6.2, but it's no longer a click.
@@ -191,6 +212,34 @@ TEST_F(AutoExpandingTreeViewExpandTest, ClickAfterDoubleClickedWithoutReleaseExp
   QTest::mouseClick(view_.viewport(), Qt::LeftButton, Qt::NoModifier, ItemCenter(artist_index));
 
   EXPECT_TRUE(view_.isExpanded(artist_index));
+
+}
+
+// Regression test: the double-click arrives while the item expanded by the first click is animating, then the release of the double-click is a click with the macOS style, which collapsed the item again.
+TEST_F(AutoExpandingTreeViewExpandTest, DoubleClickWhileAnimatingKeepsItemExpanded) {
+
+  const QModelIndex artist_index = model_.index(1, 0);
+  ASSERT_FALSE(view_.isExpanded(artist_index));
+  view_.setStyle(&release_expand_style_);
+  view_.setAnimated(true);
+  int double_clicked = 0;
+  QObject::connect(&view_, &AutoExpandingTreeView::doubleClicked, &view_, [&double_clicked]() { ++double_clicked; });
+
+  QTest::mouseClick(view_.viewport(), Qt::LeftButton, Qt::NoModifier, ItemCenter(artist_index));
+  ASSERT_TRUE(view_.isExpanded(artist_index));
+  ASSERT_TRUE(view_.IsAnimating());
+  QTest::mousePress(view_.viewport(), Qt::LeftButton, Qt::NoModifier, ItemCenter(artist_index));
+  QTest::mouseDClick(view_.viewport(), Qt::LeftButton, Qt::NoModifier, ItemCenter(artist_index));
+  QTest::mouseRelease(view_.viewport(), Qt::LeftButton, Qt::NoModifier, ItemCenter(artist_index));
+
+  EXPECT_EQ(1, double_clicked);
+  EXPECT_TRUE(view_.isExpanded(artist_index));
+
+  // The next click is not ignored.
+  for (int i = 0; i < 50 && !view_.IsIdle(); ++i) QTest::qWait(100);
+  ASSERT_TRUE(view_.IsIdle());
+  QTest::mouseClick(view_.viewport(), Qt::LeftButton, Qt::NoModifier, ItemCenter(artist_index), 1000);
+  EXPECT_FALSE(view_.isExpanded(artist_index));
 
 }
 

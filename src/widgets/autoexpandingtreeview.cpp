@@ -63,7 +63,7 @@ void AutoExpandingTreeView::ItemClicked(const QModelIndex &idx) {
 
 void AutoExpandingTreeView::ItemDoubleClicked(const QModelIndex &idx) {
 
-  // The release of a double-click is not a click, and the Enter key emits doubleClicked without a release, so the next click is not ignored.
+  // The release of a double-click is not a click, except while the view is animating (see mouseDoubleClickEvent()), and the Enter key emits doubleClicked without a release, so the next click is not ignored.
   if (add_on_double_click_ && IsAddToPlaylistConnected()) {
     QMimeData *q_mimedata = model()->mimeData(QModelIndexList() << idx);
     if (MimeData *mimedata = qobject_cast<MimeData*>(q_mimedata)) {
@@ -105,7 +105,9 @@ void AutoExpandingTreeView::mouseDoubleClickEvent(QMouseEvent *event) {
 
   // If the p_state was the "AnimatingState", then the base class's
   // "mouseDoubleClickEvent" method just did nothing, hence the "doubleClicked" signal is not emitted. So let's do it ourselves.
+  // The base class didn't mark the release as the release of a double-click either, with styles which expand items on the release (macOS) it's a click, which is ignored to keep the item expanded by the first click.
   if (idx.isValid() && p_state == AnimatingState) {
+    ignore_next_click_ = true;
     Q_EMIT doubleClicked(idx);
   }
 
