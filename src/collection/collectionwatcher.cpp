@@ -271,7 +271,8 @@ void CollectionWatcher::ReloadSettings() {
 
   best_art_filters_.clear();
   for (const QString &filter : filters) {
-    QString str = filter.trimmed();
+    // In NFC like the file names they are compared with, so a pattern matches a file name in another Unicode normalization form, from macOS or a SMB share.
+    const QString str = filter.trimmed().normalized(QString::NormalizationForm_C);
     if (!str.isEmpty()) best_art_filters_ << str;
   }
 
@@ -2282,7 +2283,7 @@ QString CollectionWatcher::PickBestArt(const QStringList &art_automatic_list) {
     QStringList filtered;
     // The images in the images list are represented by a full path, so we need to isolate just the filename
     for (const QString &art_automatic : art_automatic_list) {
-      const QString filename = QFileInfo(art_automatic).fileName();
+      const QString filename = QFileInfo(art_automatic).fileName().normalized(QString::NormalizationForm_C);
       if (filename.contains(filter_text, Qt::CaseInsensitive)) {
         filtered << art_automatic;
       }

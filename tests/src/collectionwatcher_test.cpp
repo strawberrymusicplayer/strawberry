@@ -38,6 +38,8 @@
 #include <QFile>
 #include <QIODevice>
 #include <QMap>
+#include <QList>
+#include <QPair>
 #include <QSignalSpy>
 #include <QHash>
 #include <QImage>
@@ -3218,6 +3220,37 @@ TEST_F(CollectionWatcherTest, UnreadableArtMatchingPatternUsesOtherImage) {
   const SongList songs = ScanDirectory(temp_dir.path());
   ASSERT_EQ(1, songs.count());
   EXPECT_EQ(QUrl::fromLocalFile(temp_dir.filePath(u"folder.png"_s)), songs.first().art_automatic());
+
+}
+
+// A cover art pattern matches an image whose file name is in another Unicode normalization form, like file names from macOS or a SMB share.
+TEST_F(CollectionWatcherTest, ArtPatternMatchesFileNameInOtherNormalizationForm) {
+
+  const QString composed = u"car\u00e1tula"_s;
+  const QString decomposed = u"cara\u0301tula"_s;
+
+  // The pattern in NFC and the file name in NFD, and the other way around.
+  const QList<QPair<QString, QString>> patterns_and_filenames = QList<QPair<QString, QString>>() << qMakePair(composed, decomposed) << qMakePair(decomposed, composed);
+  for (const QPair<QString, QString> &pattern_and_filename : patterns_and_filenames) {
+    const ScopedCollectionSetting cover_art_patterns(CollectionSettings::kCoverArtPatterns, QStringList() << pattern_and_filename.first);
+
+    // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+    QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+    ASSERT_TRUE(temp_dir.isValid());
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, temp_dir.filePath(u"01.mp3"_s)));
+    const QString cover_filename = temp_dir.filePath(pattern_and_filename.second + u".png"_s);
+    QImage cover(16, 16, QImage::Format_RGB32);
+    cover.fill(Qt::red);
+    ASSERT_TRUE(cover.save(cover_filename, "PNG"));
+    // A bigger image, which is used when the pattern doesn't match.
+    QImage folder(32, 32, QImage::Format_RGB32);
+    folder.fill(Qt::blue);
+    ASSERT_TRUE(folder.save(temp_dir.filePath(u"folder.png"_s), "PNG"));
+
+    const SongList songs = ScanDirectory(temp_dir.path());
+    ASSERT_EQ(1, songs.count());
+    EXPECT_EQ(QUrl::fromLocalFile(cover_filename), songs.first().art_automatic()) << pattern_and_filename.first.toStdString();
+  }
 
 }
 
