@@ -159,7 +159,8 @@ CollectionWatcher::CollectionWatcher(const Song::Source source,
   rescan_timer_->setInterval(2s);
   rescan_timer_->setSingleShot(true);
 
-  periodic_scan_timer_->setInterval(86400 * kMsecPerSec);
+  // Every hour it's checked whether a day has passed since the last scan, which sets the time when it's finished, so with an interval of a day the check after it would be too early and the scan would only run every other day.
+  periodic_scan_timer_->setInterval(1h);
   periodic_scan_timer_->setSingleShot(false);
 
   ReloadSettings();
@@ -611,7 +612,9 @@ void CollectionWatcher::AddDirectory(const CollectionDirectory &dir, const Colle
     transaction.SetKnownSubdirs(subdirs);
     transaction.AddToProgressMax(files_count);
     ScanSubdirectory(dir, dir.path, CollectionSubdirectory(), files_count, transaction);
-    last_scan_time_ = QDateTime::currentSecsSinceEpoch();
+    if (!stop_or_abort_requested()) {
+      last_scan_time_ = QDateTime::currentSecsSinceEpoch();
+    }
     RescanLinksToAddedDirectory(dir);
   }
   else {
@@ -2359,8 +2362,8 @@ void CollectionWatcher::FullScanAsync() {
 
 void CollectionWatcher::IncrementalScanCheck() {
 
-  qint64 duration = QDateTime::currentSecsSinceEpoch() - last_scan_time_;
-  if (duration >= 86400) {
+  const qint64 duration = QDateTime::currentSecsSinceEpoch() - last_scan_time_;
+  if (duration >= kSecsPerDay) {
     qLog(Debug) << "Performing periodic incremental scan.";
     IncrementalScanNow();
   }
@@ -2404,7 +2407,10 @@ void CollectionWatcher::PerformScan(const bool incremental, const bool ignore_mt
 
   }
 
-  last_scan_time_ = QDateTime::currentSecsSinceEpoch();
+  // A stopped scan didn't scan all directories, so the periodic scan isn't postponed.
+  if (!stop_or_abort_requested()) {
+    last_scan_time_ = QDateTime::currentSecsSinceEpoch();
+  }
 
   Q_EMIT CompilationsNeedUpdating();
 
