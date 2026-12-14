@@ -3179,6 +3179,48 @@ TEST_F(CollectionWatcherTest, StoppedScanDoesNotPostponePeriodicScan) {
 
 }
 
+// An unreadable image matching the best cover art pattern isn't used, the readable image matching the next pattern is used, not the biggest image.
+TEST_F(CollectionWatcherTest, UnreadableArtMatchingBestPatternUsesNextPattern) {
+
+  // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, temp_dir.filePath(u"01.mp3"_s)));
+  // The default patterns are "front" and "cover".
+  WriteFile(temp_dir.filePath(u"front.jpg"_s), QByteArray());
+  if (HasFatalFailure()) return;
+  QImage cover(16, 16, QImage::Format_RGB32);
+  cover.fill(Qt::red);
+  ASSERT_TRUE(cover.save(temp_dir.filePath(u"cover.png"_s), "PNG"));
+  QImage folder(32, 32, QImage::Format_RGB32);
+  folder.fill(Qt::blue);
+  ASSERT_TRUE(folder.save(temp_dir.filePath(u"folder.png"_s), "PNG"));
+
+  const SongList songs = ScanDirectory(temp_dir.path());
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(QUrl::fromLocalFile(temp_dir.filePath(u"cover.png"_s)), songs.first().art_automatic());
+
+}
+
+// When no image matching a cover art pattern can be read, the biggest readable image is used.
+TEST_F(CollectionWatcherTest, UnreadableArtMatchingPatternUsesOtherImage) {
+
+  // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, temp_dir.filePath(u"01.mp3"_s)));
+  WriteFile(temp_dir.filePath(u"cover.jpg"_s), "Not an image");
+  if (HasFatalFailure()) return;
+  QImage folder(16, 16, QImage::Format_RGB32);
+  folder.fill(Qt::blue);
+  ASSERT_TRUE(folder.save(temp_dir.filePath(u"folder.png"_s), "PNG"));
+
+  const SongList songs = ScanDirectory(temp_dir.path());
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(QUrl::fromLocalFile(temp_dir.filePath(u"folder.png"_s)), songs.first().art_automatic());
+
+}
+
 #ifdef Q_OS_LINUX
 
 // The tests of case-insensitive filesystems run in a case-insensitive directory given by this environment variable.
