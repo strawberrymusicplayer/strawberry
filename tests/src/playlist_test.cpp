@@ -34,6 +34,7 @@
 #include "collection/collectionplaylistitem.h"
 #include "playlist/playlist.h"
 #include "playlist/playlistbackend.h"
+#include "playlist/playlistitemsavedata.h"
 #include "playlist/songplaylistitem.h"
 #include "queue/queue.h"
 #include "smartplaylists/playlistgenerator.h"
@@ -297,6 +298,26 @@ class PlaylistTest : public ::testing::Test {
     if (timed_out) {
       FAIL() << "Timed out after " << timeout_ms << " ms waiting for Playlist::RestoreFinished";
     }
+  }
+
+  // Saves a playlist with a collection song which was deleted from the collection, followed by the items, and restores it.
+  // The deleted song is the first item in the saved playlist, and the last played item is the item in last_played.
+  static int SavePlaylistWithDeletedCollectionSong(PlaylistBackend *playlist_backend, const QStringList &titles, const int last_played) {
+    const int playlist_id = playlist_backend->CreatePlaylist(u"Deleted"_s, QString());
+    if (playlist_id == -1) return -1;
+    PlaylistItemSaveData deleted_item_save_data;
+    deleted_item_save_data.source = Song::Source::Collection;
+    deleted_item_save_data.uuid = QUuid::createUuid();
+    // There is no song with this ID in the collection.
+    deleted_item_save_data.collection_id = 999;
+    deleted_item_save_data.song = Song(Song::Source::Collection);
+    PlaylistItemSaveDataList items_save_data;
+    items_save_data << deleted_item_save_data;
+    for (const QString &title : titles) {
+      items_save_data << MakeStreamItem(title)->CreateSaveData();
+    }
+    playlist_backend->SavePlaylist(playlist_id, items_save_data, last_played, nullptr);
+    return playlist_id;
   }
 
   // The items which are saved by themselves when the save timer fires.
@@ -2296,6 +2317,64 @@ TEST_F(PlaylistTest, SavePendingSavesScheduledChanges) {
     const PlaylistItemPtrList items = playlist_backend->GetPlaylistItems(playlist_id);
     ASSERT_EQ(1, items.count());
     EXPECT_EQ(u"Added"_s, items.first()->OriginalMetadata().title());
+  }
+
+  database->Close();
+
+}
+
+// The last played item is the same item after collection songs which were deleted from the collection are removed from the restored playlist, and the removed songs are removed from the saved playlist.
+TEST_F(PlaylistTest, RestoredLastPlayedItemIsKeptWhenDeletedCollectionSongsAreRemoved) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  SharedPtr<Database> database = std::make_shared<Database>(nullptr, nullptr, temp_dir.filePath(u"strawberry.db"_s));
+  SharedPtr<PlaylistBackend> playlist_backend = std::make_shared<PlaylistBackend>(database, tagger_client_, nullptr);
+
+  // "Second" was last played, it's the third item in the saved playlist.
+  const int playlist_id = SavePlaylistWithDeletedCollectionSong(&*playlist_backend, QStringList() << u"First"_s << u"Second"_s << u"Third"_s, 2);
+  ASSERT_NE(-1, playlist_id);
+
+  {
+    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, playlist_id);
+    WaitForRestoreFinished(&playlist);
+    ASSERT_EQ(3, playlist.rowCount(QModelIndex()));
+    ASSERT_EQ(1, playlist.last_played_row());
+    EXPECT_EQ(u"Second"_s, TitleAt(playlist, playlist.last_played_row()));
+
+    // The playlist is saved without the deleted song.
+    EXPECT_TRUE(playlist.has_pending_save());
+    playlist.SavePending();
+    QCoreApplication::processEvents();
+  }
+
+  const PlaylistItemPtrList items = playlist_backend->GetPlaylistItems(playlist_id);
+  ASSERT_EQ(3, items.count());
+  EXPECT_EQ(u"First"_s, items.at(0)->OriginalMetadata().title());
+  EXPECT_EQ(1, playlist_backend->GetPlaylist(playlist_id).last_played);
+
+  database->Close();
+
+}
+
+// When the last played item was a collection song which was deleted from the collection, there is no last played item in the restored playlist.
+TEST_F(PlaylistTest, RestoredLastPlayedItemIsClearedWhenItWasDeleted) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  SharedPtr<Database> database = std::make_shared<Database>(nullptr, nullptr, temp_dir.filePath(u"strawberry.db"_s));
+  SharedPtr<PlaylistBackend> playlist_backend = std::make_shared<PlaylistBackend>(database, tagger_client_, nullptr);
+
+  const int playlist_id = SavePlaylistWithDeletedCollectionSong(&*playlist_backend, QStringList() << u"First"_s << u"Second"_s, 0);
+  ASSERT_NE(-1, playlist_id);
+
+  {
+    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, playlist_id);
+    WaitForRestoreFinished(&playlist);
+    ASSERT_EQ(2, playlist.rowCount(QModelIndex()));
+    EXPECT_EQ(-1, playlist.last_played_row());
   }
 
   database->Close();

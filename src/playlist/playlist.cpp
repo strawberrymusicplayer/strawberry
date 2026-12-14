@@ -2171,14 +2171,29 @@ void Playlist::ItemsLoaded() {
     return;
   }
 
+  const PlaylistBackend::Playlist playlist = playlist_backend_->GetPlaylist(id_);
+
   // Backend returns empty elements for collection items which it couldn't match (because they got deleted); we don't need those
+  // The source of the item is checked, the song of such an item is empty, also its source.
+  // The row of the last played item is moved up by the removed items before it, and it's not kept when the last played item itself was removed.
+  int last_played_row = playlist.last_played >= 0 && playlist.last_played < items.count() ? playlist.last_played : -1;
+  bool items_removed = false;
+  int row = 0;
   QMutableListIterator<PlaylistItemPtr> it(items);
   while (it.hasNext()) {
     PlaylistItemPtr item = it.next();
 
-    if (item->IsLocalCollectionItem() && item->EffectiveMetadata().url().isEmpty()) {
+    if (item->source() == Song::Source::Collection && item->EffectiveMetadata().url().isEmpty()) {
       it.remove();
+      items_removed = true;
+      if (row < last_played_row) {
+        --last_played_row;
+      }
+      else if (row == playlist.last_played) {
+        last_played_row = -1;
+      }
     }
+    ++row;
   }
 
   // Restoring the playlist should not be undoable, and inserting at the top makes the rows stored in any existing undo commands invalid.
@@ -2188,15 +2203,16 @@ void Playlist::ItemsLoaded() {
   undo_stack_->clear();
   restoring_ = false;
 
+  last_played_item_index_ = last_played_row == -1 ? QModelIndex() : index(last_played_row);
+
+  // The removed items are removed from the saved playlist too, otherwise they're removed again every time the playlist is restored.
+  if (items_removed) {
+    ForceScheduleSave();
+  }
   // Changes made while restoring were not saved, save them with the restored items.
-  if (save_all_ || save_last_played_ || !save_item_uuids_.isEmpty()) {
+  else if (save_all_ || save_last_played_ || !save_item_uuids_.isEmpty()) {
     timer_save_->start();
   }
-
-  const PlaylistBackend::Playlist playlist = playlist_backend_->GetPlaylist(id_);
-
-  // The newly loaded list of items might be shorter than it was before so look out for a bad last_played index
-  last_played_item_index_ = playlist.last_played == -1 || playlist.last_played >= rowCount() ? QModelIndex() : index(playlist.last_played);
 
   if (playlist.dynamic_type == PlaylistGenerator::Type::Query) {
     PlaylistGeneratorPtr gen = PlaylistGenerator::Create(playlist.dynamic_type);
