@@ -52,7 +52,7 @@ class PlaylistBackend : public QObject {
                                        QObject *parent = nullptr);
 
   struct Playlist {
-    Playlist() : id(-1), favorite(false), last_played(0), dynamic_type(PlaylistGenerator::Type::None) {}
+    Playlist() : id(-1), favorite(false), last_played(0), dynamic_type(PlaylistGenerator::Type::None), sort_column(-1), sort_order(Qt::AscendingOrder) {}
 
     int id;
     QString name;
@@ -63,6 +63,8 @@ class PlaylistBackend : public QObject {
     PlaylistGenerator::Type dynamic_type;
     QString dynamic_backend;
     QByteArray dynamic_data;
+    int sort_column;
+    Qt::SortOrder sort_order;
   };
   using PlaylistList = QList<Playlist>;
 
@@ -84,6 +86,7 @@ class PlaylistBackend : public QObject {
   void SavePlaylistAsync(const int playlist_id, const PlaylistItemSaveDataList &items, const int last_played, PlaylistGeneratorPtr dynamic);
   void SavePlaylistItemsAsync(const int playlist_id, const PlaylistItemSaveDataList &items);
   void SavePlaylistLastPlayedAsync(const int playlist_id, const int last_played);
+  void SavePlaylistSortAsync(const int playlist_id, const int sort_column, const Qt::SortOrder sort_order);
   void RenamePlaylist(const int id, const QString &new_name);
   void FavoritePlaylist(const int id, bool is_favorite);
   void RemovePlaylist(const int id);
@@ -97,6 +100,7 @@ class PlaylistBackend : public QObject {
   void SavePlaylist(const int playlist_id, const PlaylistItemSaveDataList &items, const int last_played, PlaylistGeneratorPtr dynamic);
   void SavePlaylistItems(const int playlist_id, const PlaylistItemSaveDataList &items);
   void SavePlaylistLastPlayed(const int playlist_id, const int last_played);
+  void SavePlaylistSort(const int playlist_id, const int sort_column, const Qt::SortOrder sort_order);
 
  Q_SIGNALS:
   void ExitFinished();

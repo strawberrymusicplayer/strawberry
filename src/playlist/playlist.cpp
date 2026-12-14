@@ -211,6 +211,7 @@ Playlist::Playlist(const SharedPtr<TaskManager> task_manager,
       is_sorted_(false),
       sort_column_(Column::Title),
       sort_order_(Qt::AscendingOrder),
+      sort_state_changed_(false),
       closed_(false),
       save_generation_(0) {
 
@@ -1921,24 +1922,22 @@ QString Playlist::abbreviated_column_name(const Column column) {
 
 void Playlist::sort(const int sort_column_number, const Qt::SortOrder sort_order) {
 
+  // When the view is set to the playlist, the header sorts it by the sort indicator of the playlist shown before, which is not the sort state of this playlist.
+  if (ignore_sorting_) return;
+
   // Remember the state before this operation, so the undo command can restore it (and the header's sort indicator along with it) on undo/redo.
   const bool old_is_sorted = is_sorted_;
   const Column old_column = sort_column_;
   const Qt::SortOrder old_order = sort_order_;
 
-  is_sorted_ = sort_column_number >= 0;
-
   // sort_column_number is -1 when the header's sort indicator is cleared (e.g. when resetting columns to their defaults): just stop treating the playlist as sorted, without reordering it.
-  if (!is_sorted_) {
-    if (ignore_sorting_ || !old_is_sorted) return;
-    undo_stack_->push(new PlaylistUndoCommandSortItems(this, old_is_sorted, old_column, old_order, is_sorted_, sort_column_, sort_order_, items_));
+  if (sort_column_number < 0) {
+    if (!old_is_sorted) return;
+    undo_stack_->push(new PlaylistUndoCommandSortItems(this, old_is_sorted, old_column, old_order, false, sort_column_, sort_order_, items_));
     return;
   }
 
-  sort_column_ = static_cast<Column>(sort_column_number);
-  sort_order_ = sort_order;
-
-  if (ignore_sorting_) return;
+  const Column sort_column = static_cast<Column>(sort_column_number);
 
   PlaylistItemPtrList new_items = items_;
   PlaylistItemPtrList::iterator begin = new_items.begin();
@@ -1946,17 +1945,35 @@ void Playlist::sort(const int sort_column_number, const Qt::SortOrder sort_order
     begin += current_item_index_.row() + 1;
   }
 
-  if (sort_column_ == Column::Album) {
+  if (sort_column == Column::Album) {
     // When sorting by album, also take into account discs and tracks.
-    std::stable_sort(begin, new_items.end(), std::bind(&Playlist::CompareItems, Column::Track, sort_order_, std::placeholders::_1, std::placeholders::_2));
-    std::stable_sort(begin, new_items.end(), std::bind(&Playlist::CompareItems, Column::Disc, sort_order_, std::placeholders::_1, std::placeholders::_2));
-    std::stable_sort(begin, new_items.end(), std::bind(&Playlist::CompareItems, Column::Album, sort_order_, std::placeholders::_1, std::placeholders::_2));
+    std::stable_sort(begin, new_items.end(), std::bind(&Playlist::CompareItems, Column::Track, sort_order, std::placeholders::_1, std::placeholders::_2));
+    std::stable_sort(begin, new_items.end(), std::bind(&Playlist::CompareItems, Column::Disc, sort_order, std::placeholders::_1, std::placeholders::_2));
+    std::stable_sort(begin, new_items.end(), std::bind(&Playlist::CompareItems, Column::Album, sort_order, std::placeholders::_1, std::placeholders::_2));
   }
   else {
-    std::stable_sort(begin, new_items.end(), std::bind(&Playlist::CompareItems, sort_column_, sort_order_, std::placeholders::_1, std::placeholders::_2));
+    std::stable_sort(begin, new_items.end(), std::bind(&Playlist::CompareItems, sort_column, sort_order, std::placeholders::_1, std::placeholders::_2));
   }
 
-  undo_stack_->push(new PlaylistUndoCommandSortItems(this, old_is_sorted, old_column, old_order, is_sorted_, sort_column_, sort_order_, new_items));
+  undo_stack_->push(new PlaylistUndoCommandSortItems(this, old_is_sorted, old_column, old_order, true, sort_column, sort_order, new_items));
+
+}
+
+void Playlist::SetSortState(const bool is_sorted, const Column sort_column, const Qt::SortOrder sort_order) {
+
+  const bool changed = is_sorted != is_sorted_ || (is_sorted && (sort_column != sort_column_ || sort_order != sort_order_));
+
+  is_sorted_ = is_sorted;
+  sort_column_ = sort_column;
+  sort_order_ = sort_order;
+  sort_state_changed_ = true;
+
+  Q_EMIT SortStateChanged(is_sorted_, sort_column_, sort_order_);
+
+  // The sort state of each playlist is saved, so the playlist is sorted the same way, and the header shows it, when it's restored.
+  if (changed && playlist_backend_) {
+    playlist_backend_->SavePlaylistSortAsync(id_, is_sorted_ ? static_cast<int>(sort_column_) : -1, sort_order_);
+  }
 
 }
 
@@ -2172,6 +2189,16 @@ void Playlist::ItemsLoaded() {
   }
 
   const PlaylistBackend::Playlist playlist = playlist_backend_->GetPlaylist(id_);
+
+  // The saved sort state is restored, unless the playlist was sorted while it was restoring.
+  if (!sort_state_changed_) {
+    is_sorted_ = playlist.sort_column >= 0 && playlist.sort_column < ColumnCount;
+    if (is_sorted_) {
+      sort_column_ = static_cast<Column>(playlist.sort_column);
+      sort_order_ = playlist.sort_order;
+    }
+    Q_EMIT SortStateChanged(is_sorted_, sort_column_, sort_order_);
+  }
 
   // Backend returns empty elements for collection items which it couldn't match (because they got deleted); we don't need those
   // The source of the item is checked, the song of such an item is empty, also its source.

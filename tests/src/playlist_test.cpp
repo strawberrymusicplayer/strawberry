@@ -2381,6 +2381,44 @@ TEST_F(PlaylistTest, RestoredLastPlayedItemIsClearedWhenItWasDeleted) {
 
 }
 
+// The sort state of a playlist is saved, so it's sorted the same way when it's restored.
+TEST_F(PlaylistTest, SortStateIsRestored) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  SharedPtr<Database> database = std::make_shared<Database>(nullptr, nullptr, temp_dir.filePath(u"strawberry.db"_s));
+  SharedPtr<PlaylistBackend> playlist_backend = std::make_shared<PlaylistBackend>(database, tagger_client_, nullptr);
+
+  const int playlist_id = playlist_backend->CreatePlaylist(u"Sorted"_s, QString());
+  ASSERT_NE(-1, playlist_id);
+
+  {
+    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, playlist_id);
+    WaitForRestoreFinished(&playlist);
+    playlist.InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"A"_s) << MakeStreamItem(u"B"_s));
+    playlist.sort(static_cast<int>(Playlist::Column::Title), Qt::DescendingOrder);
+    ASSERT_TRUE(playlist.is_sorted());
+    // The sort state is saved by the playlist backend from the event loop.
+    QCoreApplication::processEvents();
+  }
+
+  {
+    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, playlist_id);
+    // Sorting by the sort indicator of another playlist while the view is set to the playlist doesn't change it.
+    playlist.IgnoreSorting(true);
+    playlist.sort(static_cast<int>(Playlist::Column::Artist), Qt::AscendingOrder);
+    playlist.IgnoreSorting(false);
+    WaitForRestoreFinished(&playlist);
+    EXPECT_TRUE(playlist.is_sorted());
+    EXPECT_EQ(Playlist::Column::Title, playlist.sort_column());
+    EXPECT_EQ(Qt::DescendingOrder, playlist.sort_order());
+  }
+
+  database->Close();
+
+}
+
 // Reloading an item which didn't change, like an item of a missing file when deleted songs are greyed out, doesn't save it, the items are saved one by one, which is slow for a large playlist.
 TEST_F(PlaylistTest, ReloadSavesOnlyChangedItems) {
 

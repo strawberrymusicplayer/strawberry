@@ -212,6 +212,9 @@ class Playlist : public QAbstractListModel {
 
   bool stop_after_current() const;
   bool is_dynamic() const { return static_cast<bool>(dynamic_playlist_); }
+  bool is_sorted() const { return is_sorted_; }
+  Column sort_column() const { return sort_column_; }
+  Qt::SortOrder sort_order() const { return sort_order_; }
   // True while the saved items are loaded, the playlist is not saved until they are inserted.
   bool is_restoring() const { return restoring_; }
   int dynamic_history_length() const;
@@ -409,6 +412,8 @@ class Playlist : public QAbstractListModel {
   void MoveItemWithoutUndo(const int source, const int dest);
   void MoveItemsWithoutUndo(int start, const QList<int> &dest_rows);
   void ReOrderWithoutUndo(const PlaylistItemPtrList &new_items);
+  // Used by the sort undo command.
+  void SetSortState(const bool is_sorted, const Column sort_column, const Qt::SortOrder sort_order);
 
   // Returns the rows of the item in ascending order, using item_rows_.
   QList<int> ItemRows(const PlaylistItem *item) const;
@@ -530,6 +535,8 @@ class Playlist : public QAbstractListModel {
   bool is_sorted_;
   Column sort_column_;
   Qt::SortOrder sort_order_;
+  // The sort state was changed, so the saved sort state is not restored.
+  bool sort_state_changed_;
   bool closed_;
   quint64 save_generation_;
 };

@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS schema_version (
 
 DELETE FROM schema_version;
 
-INSERT INTO schema_version (version) VALUES (32);
+INSERT INTO schema_version (version) VALUES (33);
 
 CREATE TABLE IF NOT EXISTS directories (
   path TEXT NOT NULL,
@@ -1483,7 +1483,10 @@ CREATE TABLE IF NOT EXISTS playlists (
 
   dynamic_playlist_type INTEGER,
   dynamic_playlist_backend TEXT,
-  dynamic_playlist_data BLOB
+  dynamic_playlist_data BLOB,
+
+  sort_column INTEGER NOT NULL DEFAULT -1,
+  sort_order INTEGER NOT NULL DEFAULT 0
 
 );
 

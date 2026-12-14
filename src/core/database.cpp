@@ -50,7 +50,7 @@
 
 using namespace Qt::Literals::StringLiterals;
 
-const int Database::kSchemaVersion = 32;
+const int Database::kSchemaVersion = 33;
 
 namespace {
 constexpr char kDatabaseFilename[] = "strawberry.db";

@@ -307,6 +307,7 @@ void PlaylistView::SetPlaylist(Playlist *playlist) {
 
   playlist_ = playlist;
   RestoreHeaderState();
+  SortStateChanged(playlist->is_sorted(), playlist->sort_column(), playlist->sort_order());
   DynamicModeChanged(playlist->is_dynamic());
   setFocus();
   JumpToLastPlayedTrack();
