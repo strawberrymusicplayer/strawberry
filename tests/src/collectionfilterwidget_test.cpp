@@ -17,6 +17,8 @@
  *
  */
 
+#include <memory>
+
 #include <gtest/gtest.h>
 
 #include <QObject>
@@ -27,13 +29,21 @@
 #include <QString>
 #include <QAction>
 #include <QActionGroup>
+#include <QLineEdit>
+#include <QTest>
 
+#include "includes/shared_ptr.h"
 #include "core/settings.h"
+#include "core/memorydatabase.h"
+#include "collection/collectionmanager.h"
+#include "collection/collectionbackend.h"
 #include "collection/collectionmodel.h"
+#include "collection/collectionfilter.h"
 #include "collection/collectionfilterwidget.h"
 #include "collection/savedgroupingmanager.h"
 
 using namespace Qt::Literals::StringLiterals;
+using std::make_shared;
 
 namespace {
 
@@ -69,6 +79,35 @@ TEST(CollectionFilterWidgetTest, SavedGroupingWithoutFirstLevelIsUsed) {
   EXPECT_TRUE(actions.last()->property("group_by").isNull());
 
   Settings().remove(settings_group);
+
+}
+
+// Enter in the search field while the filter is delayed applies the filter first, so the songs matching the text are added, not the first songs of the unfiltered collection.
+TEST(CollectionFilterWidgetTest, ReturnPressedAppliesDelayedFilter) {
+
+  SharedPtr<MemoryDatabase> database = make_shared<MemoryDatabase>(nullptr);
+  SharedPtr<CollectionBackend> backend = make_shared<CollectionBackend>();
+  backend->Init(database, nullptr, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+  CollectionModel model(backend, nullptr);
+
+  CollectionFilterWidget filter_widget;
+  filter_widget.SetDelayBehaviour(CollectionFilterWidget::DelayBehaviour::AlwaysDelayed);
+  filter_widget.Init(&model, model.filter());
+  QLineEdit *line_edit = filter_widget.findChild<QLineEdit*>();
+  ASSERT_NE(nullptr, line_edit);
+
+  QTest::keyClicks(line_edit, u"abba"_s);
+  ASSERT_TRUE(model.filter()->filter_string().isEmpty());
+
+  int return_pressed = 0;
+  QString filter_string;
+  QObject::connect(&filter_widget, &CollectionFilterWidget::ReturnPressed, &filter_widget, [&return_pressed, &filter_string, &model]() {
+    ++return_pressed;
+    filter_string = model.filter()->filter_string();
+  });
+  QTest::keyClick(line_edit, Qt::Key_Return);
+  EXPECT_EQ(1, return_pressed);
+  EXPECT_EQ(u"abba"_s, filter_string);
 
 }
 

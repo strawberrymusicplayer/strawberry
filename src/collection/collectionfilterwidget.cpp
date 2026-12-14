@@ -85,7 +85,7 @@ CollectionFilterWidget::CollectionFilterWidget(QWidget *parent)
 
   ui_->search_field->setToolTip(FilterParser::ToolTip());
 
-  QObject::connect(ui_->search_field, &SearchField::returnPressed, this, &CollectionFilterWidget::ReturnPressed);
+  QObject::connect(ui_->search_field, &SearchField::returnPressed, this, &CollectionFilterWidget::SearchFieldReturnPressed);
   QObject::connect(timer_filter_delay_, &QTimer::timeout, this, &CollectionFilterWidget::FilterDelayTimeout);
 
   timer_filter_delay_->setInterval(kFilterDelay);
@@ -577,6 +577,18 @@ void CollectionFilterWidget::FilterTextChanged(const QString &text) {
     timer_filter_delay_->stop();
     FilterDelayTimeout();
   }
+
+}
+
+void CollectionFilterWidget::SearchFieldReturnPressed() {
+
+  // A delayed filter is applied first, so the songs which are added are the songs matching the text in the search field, not the songs of the unfiltered collection.
+  if (timer_filter_delay_->isActive()) {
+    timer_filter_delay_->stop();
+    FilterDelayTimeout();
+  }
+
+  Q_EMIT ReturnPressed();
 
 }
 

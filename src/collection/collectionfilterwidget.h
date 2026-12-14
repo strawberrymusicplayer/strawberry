@@ -111,6 +111,7 @@ class CollectionFilterWidget : public QWidget {
   void ShowGroupingManager();
 
   void FilterTextChanged(const QString &text);
+  void SearchFieldReturnPressed();
   void FilterDelayTimeout();
 
  private:
