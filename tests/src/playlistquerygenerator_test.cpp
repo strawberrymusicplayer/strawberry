@@ -154,6 +154,26 @@ TEST_F(PlaylistQueryGeneratorTest, SortedDynamicDoesNotRepeatSongsWhenCollection
 
 }
 
+// Regression test: when songs were added to the collection before the songs already added, a batch with only songs which were skipped was empty, which turned off the dynamic playlist.
+TEST_F(PlaylistQueryGeneratorTest, SortedDynamicSkipsToNextSongsWhenCollectionChanges) {
+
+  const SmartPlaylistSearch search(SmartPlaylistSearch::SearchType::All, SmartPlaylistSearch::TermList(), SmartPlaylistSearch::SortType::FieldAsc, SmartPlaylistSearchTerm::Field::Title, 2);
+  PlaylistQueryGenerator generator(u"Sorted"_s, search, true);
+  generator.set_collection_backend(backend_);
+
+  ASSERT_EQ(QStringList() << u"A"_s << u"B"_s, Titles(generator.Generate()));
+  AddSongs(QStringList() << u"0"_s << u"1"_s);
+
+  // One song is generated each time the playlist advances.
+  EXPECT_EQ(QStringList() << u"C"_s, Titles(generator.GenerateMore(1)));
+  EXPECT_EQ(QStringList() << u"D"_s, Titles(generator.GenerateMore(1)));
+  EXPECT_EQ(QStringList() << u"E"_s, Titles(generator.GenerateMore(1)));
+
+  // There are no more songs.
+  EXPECT_EQ(QStringList(), Titles(generator.GenerateMore(1)));
+
+}
+
 TEST_F(PlaylistQueryGeneratorTest, RandomDynamicDoesNotRepeatSongs) {
 
   const SmartPlaylistSearch search(SmartPlaylistSearch::SearchType::All, SmartPlaylistSearch::TermList(), SmartPlaylistSearch::SortType::Random, SmartPlaylistSearchTerm::Field::Title, 2);

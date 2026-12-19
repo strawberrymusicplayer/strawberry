@@ -126,6 +126,7 @@ PlaylistItemPtrList PlaylistQueryGenerator::GenerateMoreLocked(const int count) 
   if (count > 0) {
     search_copy.limit_ = count;
   }
+  const int limit = search_copy.limit_;
 
   // In random order exclude the songs already added, in sorted order continue after them instead.
   // Doing both would skip as many songs as were already added, since the offset counts the rows after excluding them.
@@ -137,6 +138,10 @@ PlaylistItemPtrList PlaylistQueryGenerator::GenerateMoreLocked(const int count) 
     }
     else {
       search_copy.first_item_ = current_pos_;
+      // Songs which were already added are skipped below, so get enough songs to still return the requested number, otherwise the dynamic playlist would end when all of them are skipped.
+      if (limit > 0) {
+        search_copy.limit_ += static_cast<int>(previous_ids_.count());
+      }
     }
   }
 
@@ -151,14 +156,13 @@ PlaylistItemPtrList PlaylistQueryGenerator::GenerateMoreLocked(const int count) 
 
   QMutexLocker l_state(&mutex_state_);
 
-  // Continue after the songs that were returned, the limit can be -1 for no limit.
-  if (!random) {
-    current_pos_ += static_cast<int>(songs.count());
-  }
-
   PlaylistItemPtrList items;
   items.reserve(songs.count());
   for (const Song &song : songs) {
+    // The limit can be -1 for no limit.
+    if (limit > 0 && items.count() >= limit) break;
+    // Continue after the songs that were added or skipped.
+    if (!random) ++current_pos_;
     // In sorted order the offset can return a song that was already added, when songs earlier in the order were added to the collection after the previous call, so skip those.
     if (previous_ids_.contains(song.id())) continue;
     items << PlaylistItem::NewFromSong(song);
