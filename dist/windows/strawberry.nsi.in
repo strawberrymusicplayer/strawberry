@@ -77,6 +77,8 @@
 !define PRODUCT_VERSION_MINOR @STRAWBERRY_VERSION_MINOR@
 !define PRODUCT_VERSION_PATCH @STRAWBERRY_VERSION_PATCH@
 !define PRODUCT_DISPLAY_VERSION "@STRAWBERRY_VERSION_PACKAGE@"
+; The same version as in strawberry.exe, all signed files must have the same product name and version.
+!define PRODUCT_FILE_VERSION "@STRAWBERRY_VERSION_DISPLAY@"
 
 !define PRODUCT_PUBLISHER "Jonas Kvinge"
 !define PRODUCT_WEB_SITE "https://www.strawberrymusicplayer.org/"
@@ -94,7 +96,18 @@
 Unicode True
 ManifestDPIAware true
 
-!ifdef debug
+; The uninstaller is created by makensis, so to sign it, makensis is run twice:
+; With UNINSTALLER_EXPORT the uninstaller is copied to that file, to be signed, the installer is not used.
+; With UNINSTALLER_SIGNED the uninstaller in the installer is replaced with that file.
+!ifdef UNINSTALLER_EXPORT
+  !uninstfinalize 'cmake -E copy "%1" "${UNINSTALLER_EXPORT}"' = 0
+!else ifdef UNINSTALLER_SIGNED
+  !uninstfinalize 'cmake -E copy "${UNINSTALLER_SIGNED}" "%1"' = 0
+!endif
+
+!ifdef UNINSTALLER_EXPORT
+SetCompressor zlib
+!else ifdef debug
 SetCompressor lzma
 !else
 SetCompressor /SOLID lzma
@@ -136,7 +149,20 @@ UninstPage custom un.LockedListPageShow
 
 Name "${PRODUCT_NAME}"
 
-OutFile "${PRODUCT_NAME_SHORT}Setup-${PRODUCT_DISPLAY_VERSION}${build_type}-${compiler}-${arch}.exe"
+!ifdef UNINSTALLER_EXPORT
+  OutFile "UninstallerExport.exe"
+!else
+  OutFile "${PRODUCT_NAME_SHORT}Setup-${PRODUCT_DISPLAY_VERSION}${build_type}-${compiler}-${arch}.exe"
+!endif
+
+; Version information for the installer and the uninstaller
+VIProductVersion "${PRODUCT_VERSION_MAJOR}.${PRODUCT_VERSION_MINOR}.${PRODUCT_VERSION_PATCH}.0"
+VIAddVersionKey "CompanyName" "Strawberry"
+VIAddVersionKey "FileDescription" "${PRODUCT_NAME} Setup"
+VIAddVersionKey "FileVersion" "${PRODUCT_FILE_VERSION}"
+VIAddVersionKey "LegalCopyright" "${PRODUCT_PUBLISHER}"
+VIAddVersionKey "ProductName" "${PRODUCT_NAME_SHORT}"
+VIAddVersionKey "ProductVersion" "${PRODUCT_FILE_VERSION}"
 
 ; CheckPreviousInstall changes this to the directory Strawberry was installed to previously.
 InstallDir "${PRODUCT_INSTALL_DIR}"

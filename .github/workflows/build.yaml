@@ -10,8 +10,8 @@ jobs:
 
   build-opensuse:
     name: Build openSUSE
-    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi') ||
-        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi') ||
+    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi' && github.ref_name != 'windows') ||
+        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi' && github.head_ref != 'windows') ||
         (github.event_name == 'release')
     runs-on: ubuntu-latest
     strategy:
@@ -173,8 +173,8 @@ jobs:
 
   build-fedora:
     name: Build Fedora
-    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi') ||
-        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi') ||
+    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi' && github.ref_name != 'windows') ||
+        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi' && github.head_ref != 'windows') ||
         (github.event_name == 'release')
     runs-on: ubuntu-latest
     strategy:
@@ -315,8 +315,8 @@ jobs:
 
   build-openmandriva:
     name: Build OpenMandriva
-    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi') ||
-        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi') ||
+    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi' && github.ref_name != 'windows') ||
+        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi' && github.head_ref != 'windows') ||
         (github.event_name == 'release')
     runs-on: ubuntu-latest
     strategy:
@@ -464,8 +464,8 @@ jobs:
 
   build-mageia:
     name: Build Mageia
-    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi') ||
-        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi') ||
+    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi' && github.ref_name != 'windows') ||
+        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi' && github.head_ref != 'windows') ||
         (github.event_name == 'release')
     runs-on: ubuntu-latest
     strategy:
@@ -613,8 +613,8 @@ jobs:
 
   build-debian:
     name: Build Debian
-    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi') ||
-        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi') ||
+    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi' && github.ref_name != 'windows') ||
+        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi' && github.head_ref != 'windows') ||
         (github.event_name == 'release')
     runs-on: ubuntu-latest
     strategy:
@@ -767,8 +767,8 @@ jobs:
 
   build-ubuntu:
     name: Build Ubuntu
-    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi') ||
-        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi') ||
+    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi' && github.ref_name != 'windows') ||
+        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi' && github.head_ref != 'windows') ||
         (github.event_name == 'release')
     runs-on: ubuntu-latest
     strategy:
@@ -1050,8 +1050,8 @@ jobs:
 
   build-appimage:
     name: Build AppImage
-    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi') ||
-        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi') ||
+    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi' && github.ref_name != 'windows') ||
+        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi' && github.head_ref != 'windows') ||
         (github.event_name == 'release')
     runs-on: ubuntu-latest
     container:
@@ -1245,8 +1245,8 @@ jobs:
 
   build-freebsd:
     name: Build FreeBSD
-    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi') ||
-        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi')
+    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi' && github.ref_name != 'windows') ||
+        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi' && github.head_ref != 'windows')
     runs-on: ubuntu-latest
     steps:
     - name: Checkout
@@ -1279,8 +1279,8 @@ jobs:
 
   build-openbsd:
     name: Build OpenBSD
-    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi') ||
-        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi')
+    if: (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'macos' && github.ref_name != 'nsi' && github.ref_name != 'windows') ||
+        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos' && github.head_ref != 'nsi' && github.head_ref != 'windows')
     runs-on: ubuntu-latest
     steps:
     - name: Checkout
@@ -1309,8 +1309,8 @@ jobs:
   build-macos:
     name: Build macOS
     if: (github.repository == 'strawberrymusicplayer/strawberry-private') ||
-        (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'nsi') ||
-        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'nsi') ||
+        (github.event_name == 'push' && github.repository == 'strawberrymusicplayer/strawberry' && github.ref_name != 'l10n_master' && github.ref_name != 'nsi' && github.ref_name != 'windows') ||
+        (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'nsi' && github.head_ref != 'windows') ||
         (github.event_name == 'release')
 
     strategy:
@@ -1520,6 +1520,12 @@ jobs:
         (github.event_name == 'pull_request' && github.head_ref != 'l10n_master' && github.head_ref != 'macos') ||
         (github.event_name == 'release')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    env:
+      signpath_sign: ${{secrets.SIGNPATH_ORGANIZATION_ID != '' && matrix.buildtype == 'release' && github.repository == 'strawberrymusicplayer/strawberry' && (github.event_name == 'release' || (github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/windows')))}}
+      signpath_signing_policy: ${{github.event_name == 'release' && 'release-signing' || 'test-signing'}}
     strategy:
       fail-fast: false
       matrix:
@@ -1722,9 +1728,69 @@ jobs:
             exit 1
           fi
 
+      - name: Get version for signing
+        id: signpath-version
+        if: env.signpath_sign == 'true'
+        shell: bash
+        working-directory: build
+        run: |
+          version=$(tr -d '\r' < strawberry.nsi | sed -n 's/^!define PRODUCT_FILE_VERSION "\(.*\)"$/\1/p')
+          test -n "${version}"
+          echo "version=${version}" >> $GITHUB_OUTPUT
+
+      - name: Export uninstaller for signing
+        if: env.signpath_sign == 'true'
+        working-directory: build
+        run: |
+          cmake -E make_directory signpath/binaries signpath/installer
+          makensis -DUNINSTALLER_EXPORT=signpath/binaries/Uninstall.exe strawberry.nsi
+          cmake -E rm UninstallerExport.exe
+          cmake -E copy strawberry.exe signpath/binaries/
+
+      - name: Sign strawberry.exe and uninstaller
+        if: env.signpath_sign == 'true'
+        uses: ./.github/actions/signpath-sign
+        with:
+          directory: build/signpath/binaries
+          artifact-name: signpath-mingw-${{matrix.arch}}-binaries
+          artifact-configuration: windows-binaries
+          signing-policy: ${{env.signpath_signing_policy}}
+          version: ${{steps.signpath-version.outputs.version}}
+          organization-id: ${{secrets.SIGNPATH_ORGANIZATION_ID}}
+          api-token: ${{secrets.SIGNPATH_API_TOKEN}}
+
+      - name: Copy signed strawberry.exe
+        if: env.signpath_sign == 'true'
+        working-directory: build
+        run: cmake -E copy signpath/binaries/strawberry.exe strawberry.exe
+
       - name: Build Windows installer
         working-directory: build
-        run: makensis strawberry.nsi
+        run: makensis ${{env.signpath_sign == 'true' && '-DUNINSTALLER_SIGNED=signpath/binaries/Uninstall.exe' || ''}} strawberry.nsi
+
+      - name: Copy installer for signing
+        if: env.signpath_sign == 'true'
+        shell: bash
+        working-directory: build
+        run: cp StrawberrySetup-*.exe signpath/installer/
+
+      - name: Sign installer
+        if: env.signpath_sign == 'true'
+        uses: ./.github/actions/signpath-sign
+        with:
+          directory: build/signpath/installer
+          artifact-name: signpath-mingw-${{matrix.arch}}-installer
+          artifact-configuration: windows-installer
+          signing-policy: ${{env.signpath_signing_policy}}
+          version: ${{steps.signpath-version.outputs.version}}
+          organization-id: ${{secrets.SIGNPATH_ORGANIZATION_ID}}
+          api-token: ${{secrets.SIGNPATH_API_TOKEN}}
+
+      - name: Copy signed installer
+        if: env.signpath_sign == 'true'
+        shell: bash
+        working-directory: build
+        run: cp signpath/installer/StrawberrySetup-*.exe .
 
       - name: Set Upload path
         id: set-upload-path
@@ -1789,6 +1855,13 @@ jobs:
            buildtype: release
 
     runs-on: ${{matrix.runner}}
+
+    permissions:
+      contents: read
+      actions: write
+    env:
+      signpath_sign: ${{secrets.SIGNPATH_ORGANIZATION_ID != '' && matrix.buildtype == 'release' && github.repository == 'strawberrymusicplayer/strawberry' && (github.event_name == 'release' || (github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/windows')))}}
+      signpath_signing_policy: ${{github.event_name == 'release' && 'release-signing' || 'test-signing'}}
 
     steps:
 
@@ -2126,10 +2199,72 @@ jobs:
         working-directory: build
         run: curl -f -O -L https://aka.ms/vc14/vc_redist.$(test "${{matrix.arch}}" = "x86_64" && echo "x64" || echo "${{matrix.arch}}").exe
 
+      - name: Get version for signing
+        id: signpath-version
+        if: env.signpath_sign == 'true'
+        shell: bash
+        working-directory: build
+        run: |
+          version=$(tr -d '\r' < strawberry.nsi | sed -n 's/^!define PRODUCT_FILE_VERSION "\(.*\)"$/\1/p')
+          test -n "${version}"
+          echo "version=${version}" >> $GITHUB_OUTPUT
+
+      - name: Export uninstaller for signing
+        if: env.signpath_sign == 'true'
+        shell: bash
+        working-directory: build
+        run: |
+          cmake -E make_directory signpath/binaries signpath/installer
+          makensis -DUNINSTALLER_EXPORT=signpath/binaries/Uninstall.exe strawberry.nsi
+          cmake -E rm UninstallerExport.exe
+          cmake -E copy strawberry.exe signpath/binaries/
+
+      - name: Sign strawberry.exe and uninstaller
+        if: env.signpath_sign == 'true'
+        uses: ./.github/actions/signpath-sign
+        with:
+          directory: build/signpath/binaries
+          artifact-name: signpath-msvc-${{matrix.arch}}-binaries
+          artifact-configuration: windows-binaries
+          signing-policy: ${{env.signpath_signing_policy}}
+          version: ${{steps.signpath-version.outputs.version}}
+          organization-id: ${{secrets.SIGNPATH_ORGANIZATION_ID}}
+          api-token: ${{secrets.SIGNPATH_API_TOKEN}}
+
+      - name: Copy signed strawberry.exe
+        if: env.signpath_sign == 'true'
+        shell: bash
+        working-directory: build
+        run: cmake -E copy signpath/binaries/strawberry.exe strawberry.exe
+
       - name: Create nsis installer
         shell: cmd
         working-directory: build
-        run: makensis strawberry.nsi
+        run: makensis ${{env.signpath_sign == 'true' && '/DUNINSTALLER_SIGNED=signpath/binaries/Uninstall.exe' || ''}} strawberry.nsi
+
+      - name: Copy installer for signing
+        if: env.signpath_sign == 'true'
+        shell: bash
+        working-directory: build
+        run: cp StrawberrySetup-*.exe signpath/installer/
+
+      - name: Sign installer
+        if: env.signpath_sign == 'true'
+        uses: ./.github/actions/signpath-sign
+        with:
+          directory: build/signpath/installer
+          artifact-name: signpath-msvc-${{matrix.arch}}-installer
+          artifact-configuration: windows-installer
+          signing-policy: ${{env.signpath_signing_policy}}
+          version: ${{steps.signpath-version.outputs.version}}
+          organization-id: ${{secrets.SIGNPATH_ORGANIZATION_ID}}
+          api-token: ${{secrets.SIGNPATH_API_TOKEN}}
+
+      - name: Copy signed installer
+        if: env.signpath_sign == 'true'
+        shell: bash
+        working-directory: build
+        run: cp signpath/installer/StrawberrySetup-*.exe .
 
       - name: Set Upload path
         id: set-upload-path
@@ -2194,6 +2329,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: artifacts
+          pattern: '!signpath-*'
       - name: Create checksums
         run: |
           for i in $(find artifacts -type f ! -name '*.sha256sum'); do
@@ -2252,6 +2388,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: artifacts
+          pattern: '!signpath-*'
       - name: Create checksums
         run: |
           for i in $(find artifacts -type f ! -name '*.sha256sum'); do
