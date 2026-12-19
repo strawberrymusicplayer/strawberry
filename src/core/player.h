@@ -26,6 +26,7 @@
 
 #include <QtGlobal>
 #include <QObject>
+#include <QPointer>
 #include <QMap>
 #include <QDateTime>
 #include <QString>
@@ -148,6 +149,9 @@ class Player : public PlayerInterface {
   // Returns true if we were supposed to stop after this track.
   bool HandleStopAfter(const Playlist::AutoScroll autoscroll);
 
+  // Plays the next track if NextItem() is waiting for items of a dynamic playlist.
+  void DynamicItemsGenerated();
+
   void UnPause();
 
   // Returns the state of the current track, also while its URL is loading, when the engine still has the state of the previous track.
@@ -199,6 +203,11 @@ class Player : public PlayerInterface {
   qint64 play_end_sec_;
   int playing_start_position_;  // Position when playing the current track was first reported, to reset the error count after it played for a while.
   QUrl invalid_song_pending_url_;  // The track failed to load, and continuing with the next track is queued.
+
+  // The dynamic playlist which had no next track, while more tracks were generated, the next track is played when they are inserted.
+  QPointer<Playlist> next_item_playlist_;
+  EngineBase::TrackChangeFlags next_item_change_;
+  Playlist::AutoScroll next_item_autoscroll_;
 };
 
 #endif  // PLAYER_H

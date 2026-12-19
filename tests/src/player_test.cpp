@@ -19,6 +19,7 @@
 
 #include "config.h"
 
+#include <atomic>
 #include <optional>
 #include <memory>
 
@@ -183,6 +184,7 @@ class TestDynamicGenerator : public PlaylistGenerator {
   PlaylistItemPtrList Generate() override { return GenerateMore(GetDynamicFuture()); }
   PlaylistItemPtrList GenerateMore(const int count) override {
     PlaylistItemPtrList items;
+    if (no_more_items) return items;
     for (int i = 0; i < count; ++i) {
       const QString title = u"generated"_s + QString::number(next_number_.fetchAndAddRelaxed(1));
       Song song(Song::Source::Stream);
@@ -192,6 +194,8 @@ class TestDynamicGenerator : public PlaylistGenerator {
     }
     return items;
   }
+
+  std::atomic<bool> no_more_items = false;
 
  private:
   QAtomicInt next_number_;
@@ -878,6 +882,78 @@ TEST_F(PlayerTest, PreviousInDynamicPlaylistPlaysPreviousTrack) {
   EXPECT_EQ(previous_item, player_->GetCurrentItem());
   EXPECT_EQ(previous_item, playlist->current_item());
   EXPECT_EQ(1, playlist->current_row());
+
+}
+
+// Regression test: when the playing track and all the upcoming tracks of a dynamic playlist were removed, like when their files are deleted, playback stopped, since the new tracks were still being generated.
+TEST_F(PlayerTest, NextWaitsForTracksOfDynamicPlaylist) {
+
+  UseTestEngine();
+  Playlist *playlist = playlist_manager_->active();
+  const SharedPtr<TestDynamicGenerator> generator = make_shared<TestDynamicGenerator>();
+  playlist->InsertSmartPlaylist(generator);
+  ASSERT_TRUE(playlist->is_dynamic());
+  // Removes the playing track and all the tracks after it, the tracks before it are kept.
+  const auto remove_upcoming = [this, playlist]() {
+    ASSERT_TRUE(QTest::qWaitFor([playlist]() { return playlist->dynamic_future_length() >= 4; }, 5000));
+    PlayTrackLoadingAsynchronously(playlist->dynamic_history_length());
+    ASSERT_TRUE(QTest::qWaitFor([playlist]() { return playlist->dynamic_future_length() >= 4; }, 5000));
+    const QUrl url = player_->GetCurrentItem()->OriginalUrl();
+    LoadSucceeded(url, QUrl(u"https://example.com/stream"_s));
+    ASSERT_GT(playlist->current_row(), 0);
+    ASSERT_TRUE(playlist->removeRows(playlist->current_row(), playlist->rowCount() - playlist->current_row()));
+    ASSERT_EQ(-1, playlist->current_row());
+    ASSERT_EQ(-1, playlist->next_row());
+  };
+  PlayTrackLoadingAsynchronously(0);
+  if (HasFatalFailure()) return;
+  QSignalSpy spy_finished(&*player_, &Player::PlaylistFinished);
+
+  for (const bool ended : {false, true}) {
+    SCOPED_TRACE(ended);
+    remove_upcoming();
+    if (HasFatalFailure()) return;
+    const PlaylistItemPtr removed_item = player_->GetCurrentItem();
+    if (ended) {
+      TrackEnded();
+    }
+    else {
+      player_->Next();
+      // Pressed again.
+      player_->Next();
+    }
+    EXPECT_TRUE(QTest::qWaitFor([playlist]() { return playlist->current_row() != -1; }, 5000));
+    ASSERT_TRUE(player_->GetCurrentItem());
+    EXPECT_NE(removed_item, player_->GetCurrentItem());
+    EXPECT_EQ(playlist->current_item(), player_->GetCurrentItem());
+    // Only one track is started, the one after the history.
+    EXPECT_TRUE(QTest::qWaitFor([playlist]() { return playlist->dynamic_future_length() >= 4; }, 5000));
+    EXPECT_EQ(playlist->dynamic_history_length() - 1, playlist->current_row());
+    EXPECT_EQ(4, playlist->dynamic_future_length());
+  }
+  EXPECT_EQ(0, spy_finished.count());
+
+  // Stopping while waiting doesn't start the next track.
+  remove_upcoming();
+  if (HasFatalFailure()) return;
+  player_->Next();
+  player_->Stop();
+  ASSERT_TRUE(QTest::qWaitFor([playlist]() { return playlist->dynamic_future_length() >= 4; }, 5000));
+  QCoreApplication::processEvents();
+  EXPECT_EQ(-1, playlist->current_row());
+  EXPECT_FALSE(player_->GetCurrentItem());
+
+  // Playback stops when there are no more tracks.
+  remove_upcoming();
+  if (HasFatalFailure()) return;
+  ASSERT_TRUE(QTest::qWaitFor([playlist]() { return playlist->dynamic_future_length() >= 4; }, 5000));
+  generator->no_more_items = true;
+  ASSERT_TRUE(playlist->removeRows(playlist->dynamic_history_length(), playlist->dynamic_future_length()));
+  player_->Next();
+  EXPECT_EQ(0, spy_finished.count());
+  EXPECT_TRUE(QTest::qWaitFor([&spy_finished]() { return spy_finished.count() > 0; }, 5000));
+  EXPECT_FALSE(player_->GetCurrentItem());
+  EXPECT_FALSE(playlist->is_dynamic());
 
 }
 

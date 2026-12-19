@@ -227,6 +227,8 @@ class Playlist : public QAbstractListModel {
   int dynamic_history_length() const;
   // The number of items in a dynamic playlist which are left to play.
   int dynamic_future_length() const;
+  // True while items are generated for the dynamic playlist, which are going to be inserted at the end.
+  bool is_generating_dynamic_items() const { return dynamic_playlist_ && dynamic_items_pending_ > 0; }
 
   QString special_type() const { return special_type_; }
   void set_special_type(const QString &v) { special_type_ = v; }
@@ -388,6 +390,8 @@ class Playlist : public QAbstractListModel {
 
  Q_SIGNALS:
   void PendingInsertsCancelled();
+  // Emitted when items were generated for the dynamic playlist, before they are inserted, or when generating them was cancelled.
+  void DynamicItemsGenerated();
   void RestoreFinished();
   // Emitted when restoring finished or was cancelled.
   void RestoreDone();

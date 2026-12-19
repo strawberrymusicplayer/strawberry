@@ -109,7 +109,9 @@ Player::Player(const SharedPtr<TaskManager> task_manager, const SharedPtr<UrlHan
       volume_increment_(5),
       play_offset_nanosec_(0),
       play_end_sec_(0),
-      playing_start_position_(-1) {
+      playing_start_position_(-1),
+      next_item_change_(EngineBase::TrackChangeType::First),
+      next_item_autoscroll_(Playlist::AutoScroll::Maybe) {
 
   setObjectName(QLatin1String(QObject::metaObject()->className()));
 
@@ -532,6 +534,15 @@ void Player::NextItem(const EngineBase::TrackChangeFlags change, const Playlist:
   const bool ignore_repeat_track = change & EngineBase::TrackChangeType::Manual;
 
   int i = active_playlist->next_row(ignore_repeat_track);
+  if (i == -1 && active_playlist->is_generating_dynamic_items()) {
+    // All the upcoming items were removed or played before more items were generated, so it's not the end of the playlist.
+    next_item_playlist_ = active_playlist;
+    next_item_change_ = change;
+    next_item_autoscroll_ = autoscroll;
+    // The items are inserted right after the signal.
+    QObject::connect(active_playlist, &Playlist::DynamicItemsGenerated, this, &Player::DynamicItemsGenerated, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
+    return;
+  }
   if (i == -1) {
     playlist_manager_->active()->set_current_row(i);
     playlist_manager_->active()->reset_last_played();
@@ -541,6 +552,19 @@ void Player::NextItem(const EngineBase::TrackChangeFlags change, const Playlist:
   }
 
   PlayAt(i, false, 0, change, autoscroll, false, true);
+
+}
+
+void Player::DynamicItemsGenerated() {
+
+  if (!next_item_playlist_) return;
+
+  const bool is_active = next_item_playlist_ == playlist_manager_->active();
+  next_item_playlist_.clear();
+  if (!is_active) return;
+
+  // Stops if there is still no next track, or waits again if more items are generated.
+  NextItem(next_item_change_, next_item_autoscroll_);
 
 }
 
@@ -765,6 +789,7 @@ void Player::Stop(const bool stop_after) {
   play_requested_ = false;
 
   current_track_loading_url_.clear();
+  next_item_playlist_.clear();
 
   engine_->Stop(stop_after);
   playlist_manager_->active()->set_current_row(-1);
@@ -941,6 +966,7 @@ void Player::PlayAt(const int index, const bool pause, const quint64 offset_nano
   play_offset_nanosec_ = offset_nanosec;
   playing_start_position_ = -1;
   current_track_loading_url_.clear();
+  next_item_playlist_.clear();
 
   // The user chose to play a track, errors of earlier tracks don't count anymore.
   if (change & EngineBase::TrackChangeType::Manual || change & EngineBase::TrackChangeType::First) {

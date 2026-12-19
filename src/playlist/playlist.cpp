@@ -1079,6 +1079,7 @@ PlaylistGeneratorInserter *Playlist::NewDynamicInserter(const int count) {
     if (empty) {
       TurnOffDynamicPlaylist();
     }
+    Q_EMIT DynamicItemsGenerated();
   });
 
   // The inserter deletes itself when the items are inserted, then generate the items requested in the meantime.
@@ -1284,6 +1285,8 @@ void Playlist::ResetDynamicItemsPending() {
     dynamic_inserter_->Cancel();
   }
   dynamic_inserter_.clear();
+
+  Q_EMIT DynamicItemsGenerated();
 
 }
 
