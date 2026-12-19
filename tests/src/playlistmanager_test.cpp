@@ -1777,4 +1777,63 @@ TEST_F(PlaylistManagerTest, RemovedCollectionSongsAreUpdated) {
 
 }
 
+// Regression test: when collection songs were changed while the playlist was restoring, the songs were added with the old metadata, since they were read before the change.
+TEST_F(PlaylistManagerTest, SongsChangedWhileRestoringAreUpdated) {
+
+  WaitForOpenPlaylistsRestored();
+  collection_backend_->AddDirectory(temp_dir_.path());
+  SongList songs;
+  for (const QString &title : {u"A"_s, u"B"_s}) {
+    Song song(Song::Source::Collection);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_directory_id(1);
+    song.set_url(QUrl::fromLocalFile(temp_dir_.filePath(title + u".mp3"_s)));
+    song.set_filetype(Song::FileType::MPEG);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(songs);
+  songs = collection_backend_->GetAllSongs();
+  ASSERT_EQ(2, songs.count());
+
+  const int id = playlist_manager_->current_id();
+  PlaylistItemPtrList items;
+  for (const Song &song : std::as_const(songs)) items << PlaylistItem::NewFromSong(song);
+  playlist_manager_->current()->InsertItems(items);
+  playlist_manager_->current()->SavePending();
+  ASSERT_EQ(2, WaitForSavedItems(id).count());
+
+  RestartPlaylistManager();
+  Playlist *playlist = playlist_manager_->playlist(id);
+  ASSERT_NE(nullptr, playlist);
+
+  // Wait until the items are read from the database, without handling the event which inserts them, then change one of the songs twice.
+  ASSERT_TRUE(QThreadPool::globalInstance()->waitForDone(10000));
+  ASSERT_TRUE(playlist->is_restoring());
+  ASSERT_EQ(0, playlist->rowCount(QModelIndex()));
+  Song changed_song = songs.at(0);
+  const QString other_title = songs.at(1).title();
+  for (const QString &title : {u"Changed"_s, u"Changed again"_s}) {
+    changed_song.set_title(title);
+    collection_backend_->AddOrUpdateSongs(SongList() << changed_song);
+  }
+  ASSERT_TRUE(playlist->is_restoring());
+
+  WaitForRestoreFinished(playlist);
+  const SongList restored_songs = playlist->GetAllSongs();
+  ASSERT_EQ(2, restored_songs.count());
+  for (const Song &song : restored_songs) {
+    EXPECT_EQ(song.id() == changed_song.id() ? u"Changed again"_s : other_title, song.title());
+  }
+
+  // The songs are updated as usual afterwards.
+  changed_song.set_title(u"Changed later"_s);
+  collection_backend_->AddOrUpdateSongs(SongList() << changed_song);
+  EXPECT_EQ(1, playlist->collection_items(Song::Source::Collection, changed_song.id()).count());
+  EXPECT_EQ(u"Changed later"_s, playlist->collection_items(Song::Source::Collection, changed_song.id()).value(0)->EffectiveMetadata().title());
+
+}
+
 }  // namespace

@@ -750,9 +750,10 @@ void PlaylistManager::UpdateCollectionSongs(const SongList &songs) {
     }
   }
 
-  // The removed items are put back when the removal is undone.
+  // The removed items are put back when the removal is undone, and the items of a restoring playlist are not inserted yet.
   for (Playlist *playlist : std::as_const(playlists)) {
     playlist->UpdateCollectionSongsInUndoCommands(songs);
+    playlist->UpdateCollectionSongsWhileRestoring(songs);
   }
 
 }

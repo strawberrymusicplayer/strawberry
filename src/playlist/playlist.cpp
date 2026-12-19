@@ -2292,6 +2292,8 @@ void Playlist::ItemsLoaded() {
   PlaylistItemPtrList items = watcher->result();
   watcher->deleteLater();
 
+  const QHash<int, Song> changed_songs = std::exchange(songs_changed_while_restoring_, QHash<int, Song>());
+
   if (cancel_restore_) {
     restoring_ = false;
     Q_EMIT RestoreDone();
@@ -2332,6 +2334,13 @@ void Playlist::ItemsLoaded() {
       }
     }
     ++row;
+  }
+
+  // The items can have been read from the database before the songs were changed.
+  if (!changed_songs.isEmpty()) {
+    for (const PlaylistItemPtr &item : std::as_const(items)) {
+      UpdateCollectionItem(item, changed_songs);
+    }
   }
 
   // Restoring the playlist should not be undoable, and inserting at the top makes the rows stored in any existing undo commands invalid.
@@ -3467,16 +3476,35 @@ void Playlist::UpdateCollectionSongsInUndoCommands(const SongList &songs) {
   for (const QUndoCommand *undo_command : undo_commands) {
     const PlaylistItemPtrList items = UndoCommandItems(undo_command);
     for (const PlaylistItemPtr &item : items) {
-      if (!Song::IsLinkedCollectionSource(item->source())) continue;
-      const Song old_song = item->EffectiveMetadata();
-      const QHash<int, Song>::const_iterator it = songs_by_id.constFind(old_song.id());
       // The items in the playlist are updated with UpdateItemMetadata().
-      if (it == songs_by_id.constEnd() || it->directory_id() != old_song.directory_id() || items_by_uuid_.value(item->uuid()) == item) continue;
-      item->SetOriginalMetadata(*it);
-      if (item->HasStreamMetadata()) {
-        item->UpdateStreamMetadata(*it);
-      }
+      if (items_by_uuid_.value(item->uuid()) == item) continue;
+      UpdateCollectionItem(item, songs_by_id);
     }
+  }
+
+}
+
+void Playlist::UpdateCollectionSongsWhileRestoring(const SongList &songs) {
+
+  if (!restoring_) return;
+
+  for (const Song &song : songs) {
+    if (song.is_linked_collection_song() && song.id() != -1) songs_changed_while_restoring_.insert(song.id(), song);
+  }
+
+}
+
+void Playlist::UpdateCollectionItem(const PlaylistItemPtr &item, const QHash<int, Song> &songs_by_id) {
+
+  if (!Song::IsLinkedCollectionSource(item->source())) return;
+
+  const Song old_song = item->EffectiveMetadata();
+  const QHash<int, Song>::const_iterator it = songs_by_id.constFind(old_song.id());
+  if (it == songs_by_id.constEnd() || it->directory_id() != old_song.directory_id()) return;
+
+  item->SetOriginalMetadata(*it);
+  if (item->HasStreamMetadata()) {
+    item->UpdateStreamMetadata(*it);
   }
 
 }

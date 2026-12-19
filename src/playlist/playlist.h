@@ -34,6 +34,7 @@
 #include <QList>
 #include <QMap>
 #include <QSet>
+#include <QHash>
 #include <QMultiMap>
 #include <QMultiHash>
 #include <QMetaType>
@@ -239,6 +240,9 @@ class Playlist : public QAbstractListModel {
   // Updates the items which are only in the undo commands with the changed collection songs, these are not in collection_items().
   void UpdateCollectionSongsInUndoCommands(const SongList &songs);
 
+  // Keeps the changed collection songs while the playlist is restoring, the items being restored are updated with them before they are inserted.
+  void UpdateCollectionSongsWhileRestoring(const SongList &songs);
+
   const PlaylistItemPtr ItemByUuId(const QUuid &uuid) const;
   int IndexByUuId(const QUuid &uuid) const;
 
@@ -424,6 +428,8 @@ class Playlist : public QAbstractListModel {
   QList<QUndoCommand*> UndoCommands() const;
   // Returns the items of an insert or remove command, these can be taken out of the playlist.
   static PlaylistItemPtrList UndoCommandItems(const QUndoCommand *undo_command);
+  // Updates an item which is not in the playlist, if its collection song is one of the songs.
+  static void UpdateCollectionItem(const PlaylistItemPtr &item, const QHash<int, Song> &songs_by_id);
   void MoveItemsWithoutUndo(const QList<int> &source_rows, int pos);
   void MoveItemWithoutUndo(const int source, const int dest);
   void MoveItemsWithoutUndo(int start, const QList<int> &dest_rows);
@@ -538,6 +544,9 @@ class Playlist : public QAbstractListModel {
   // Cancel async restore if songs are already replaced
   bool restoring_;
   bool cancel_restore_;
+
+  // The collection songs changed while restoring, by ID.
+  QHash<int, Song> songs_changed_while_restoring_;
 
   bool scrobbled_;
   qint64 scrobble_point_;
