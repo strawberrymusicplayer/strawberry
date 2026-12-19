@@ -1670,35 +1670,36 @@ void Playlist::UpdateItems(SongList songs) {
   PlaylistItemPtrList replaced_items;
   QHash<const PlaylistItem*, PlaylistItemPtr> replacements;
 
-  for (int i = 0; i < items_.size() && !songs_by_url.isEmpty(); i++) {
-    const PlaylistItemPtr item = items_.value(i);
+  // Returns the new item for an item with a loaded song, or null if the item is already loaded or there is no song for it.
+  const auto create_loaded_item = [&songs_by_url](const PlaylistItemPtr &item) -> PlaylistItemPtr {
     const Song metadata = item->EffectiveMetadata();
     if (metadata.filetype() != Song::FileType::Unknown && metadata.filetype() != Song::FileType::Stream && metadata.filetype() != Song::FileType::CDDA && metadata.init_from_file()) {
-      continue;
+      return nullptr;
     }
     QHash<QUrl, SongList>::iterator songs_it = songs_by_url.find(metadata.url());
-    if (songs_it == songs_by_url.end()) continue;
+    if (songs_it == songs_by_url.end()) return nullptr;
     const Song song = songs_it->takeFirst();
     if (songs_it->isEmpty()) songs_by_url.erase(songs_it);
 
-    PlaylistItemPtr new_item;
+    if (song.is_linked_collection_song()) return make_shared<CollectionPlaylistItem>(song);
+    if (song.url().isLocalFile()) return make_shared<SongPlaylistItem>(song);
+    if (song.is_radio()) return make_shared<RadioStreamPlaylistItem>(song);
+    return make_shared<StreamServicePlaylistItem>(song);
+  };
+
+  // The items which are done, so items in the playlist are not looked up again for the undo commands.
+  QSet<const PlaylistItem*> checked_items;
+
+  for (int i = 0; i < items_.size() && !songs_by_url.isEmpty(); i++) {
+    const PlaylistItemPtr item = items_.value(i);
+    checked_items << &*item;
+    const PlaylistItemPtr new_item = create_loaded_item(item);
+    if (!new_item) continue;
+
+    const Song song = new_item->EffectiveMetadata();
     if (song.is_linked_collection_song()) {
-      new_item = make_shared<CollectionPlaylistItem>(song);
       if (collection_items_[song.source_id()].contains(song.id(), item)) collection_items_[song.source_id()].remove(song.id(), item);
       collection_items_[song.source_id()].insert(song.id(), new_item);
-    }
-    else {
-      if (song.url().isLocalFile()) {
-        new_item = make_shared<SongPlaylistItem>(song);
-      }
-      else {
-        if (song.is_radio()) {
-          new_item = make_shared<RadioStreamPlaylistItem>(song);
-        }
-        else {
-          new_item = make_shared<StreamServicePlaylistItem>(song);
-        }
-      }
     }
     items_by_uuid_.remove(item->uuid());
     items_by_uuid_.insert(new_item->uuid(), new_item);
@@ -1710,12 +1711,35 @@ void Playlist::UpdateItems(SongList songs) {
     replacements.insert(&*item, new_item);
   }
 
+  // Items can have been taken out of the playlist while they were loading, by undoing the insert or removing them, then they are only in the undo commands, which would put the items back without the loaded songs.
+  for (QUndoCommand *undo_command : std::as_const(undo_commands)) {
+    PlaylistItemPtrList command_items;
+    if (const PlaylistUndoCommandInsertItems *undo_command_insert = dynamic_cast<const PlaylistUndoCommandInsertItems*>(undo_command)) {
+      command_items = undo_command_insert->items();
+    }
+    else if (const PlaylistUndoCommandRemoveItems *undo_command_remove = dynamic_cast<const PlaylistUndoCommandRemoveItems*>(undo_command)) {
+      command_items = undo_command_remove->items();
+    }
+    for (const PlaylistItemPtr &item : std::as_const(command_items)) {
+      if (songs_by_url.isEmpty()) break;
+      if (checked_items.contains(&*item)) continue;
+      checked_items << &*item;
+      const PlaylistItemPtr new_item = create_loaded_item(item);
+      if (!new_item) continue;
+      replaced_items << item;
+      replacements.insert(&*item, new_item);
+    }
+  }
+
   if (!replacements.isEmpty()) {
-    // Insert, sort and shuffle commands store the items, so they must also replace them, or undo and redo bring back the old items.
+    // Insert, remove, sort and shuffle commands store the items, so they must also replace them, or undo and redo bring back the old items.
     // They are updated once for all items, and matched by the item itself, so items sharing a URL, such as the tracks of a CUE sheet, each keep their own loaded item.
     for (QUndoCommand *undo_command : std::as_const(undo_commands)) {
       if (PlaylistUndoCommandInsertItems *undo_command_insert = dynamic_cast<PlaylistUndoCommandInsertItems*>(undo_command)) {
         undo_command_insert->ReplaceItems(replacements);
+      }
+      else if (PlaylistUndoCommandRemoveItems *undo_command_remove = dynamic_cast<PlaylistUndoCommandRemoveItems*>(undo_command)) {
+        undo_command_remove->ReplaceItems(replacements);
       }
       else if (PlaylistUndoCommandReOrderItems *undo_command_reorder = dynamic_cast<PlaylistUndoCommandReOrderItems*>(undo_command)) {
         undo_command_reorder->ReplaceItems(replacements);

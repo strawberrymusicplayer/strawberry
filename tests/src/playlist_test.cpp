@@ -1532,6 +1532,76 @@ TEST_F(PlaylistTest, UpdateItemsMatchesSongsByUrlInOrder) {
 
 }
 
+// Regression test: when adding songs was undone while they were loading, redoing it added them without the loaded metadata.
+TEST_F(PlaylistTest, RedoInsertUndoneWhileLoadingAddsLoadedItems) {
+
+  // With auto sort the insert is a child of the undo step.
+  for (const bool auto_sort : {false, true}) {
+    SCOPED_TRACE(auto_sort);
+    playlist_.Clear();
+    playlist_.undo_stack()->clear();
+    playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"A"_s), -1);
+    playlist_.sort(static_cast<int>(Playlist::Column::Title), Qt::AscendingOrder);
+    playlist_.set_auto_sort(auto_sort);
+
+    Song song;
+    song.Init(u"B"_s, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl::fromLocalFile(u"/tmp/does-not-need-to-exist.mp3"_s));
+    playlist_.InsertItems(PlaylistItemPtrList() << std::make_shared<SongPlaylistItem>(song), -1);
+    ASSERT_EQ(2, playlist_.rowCount(QModelIndex()));
+    playlist_.undo_stack()->undo();
+    ASSERT_EQ(1, playlist_.rowCount(QModelIndex()));
+
+    // The song has finished loading, the playlist is not changed.
+    Song loaded_song = song;
+    loaded_song.set_title(u"B loaded"_s);
+    playlist_.UpdateItems(SongList() << loaded_song);
+    ASSERT_EQ(1, playlist_.rowCount(QModelIndex()));
+    EXPECT_EQ(u"A"_s, TitleAt(playlist_, 0));
+
+    playlist_.undo_stack()->redo();
+    ASSERT_EQ(2, playlist_.rowCount(QModelIndex()));
+    EXPECT_EQ(u"B loaded"_s, TitleAt(playlist_, 1));
+    EXPECT_EQ(1, playlist_.IndexByUuId(playlist_.item_at(1)->uuid()));
+  }
+
+}
+
+// Regression test: when a song was removed while it was loading, undoing the removal added it without the loaded metadata.
+TEST_F(PlaylistTest, UndoRemovalWhileLoadingAddsLoadedItem) {
+
+  const auto make_song = [](const QString &title) {
+    Song song;
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl::fromLocalFile(u"/tmp/"_s + title.left(1) + u".mp3"_s));
+    return song;
+  };
+
+  playlist_.InsertItems(PlaylistItemPtrList() << std::make_shared<SongPlaylistItem>(make_song(u"A"_s)) << std::make_shared<SongPlaylistItem>(make_song(u"B"_s)) << std::make_shared<SongPlaylistItem>(make_song(u"C"_s)), -1);
+  ASSERT_TRUE(playlist_.removeRows(1, 1));
+  ASSERT_EQ(2, playlist_.rowCount(QModelIndex()));
+
+  playlist_.UpdateItems(SongList() << make_song(u"A loaded"_s) << make_song(u"B loaded"_s) << make_song(u"C loaded"_s));
+  ASSERT_EQ(2, playlist_.rowCount(QModelIndex()));
+  EXPECT_EQ(u"A loaded"_s, TitleAt(playlist_, 0));
+  EXPECT_EQ(u"C loaded"_s, TitleAt(playlist_, 1));
+
+  playlist_.undo_stack()->undo();
+  ASSERT_EQ(3, playlist_.rowCount(QModelIndex()));
+  EXPECT_EQ(u"A loaded"_s, TitleAt(playlist_, 0));
+  EXPECT_EQ(u"B loaded"_s, TitleAt(playlist_, 1));
+  EXPECT_EQ(u"C loaded"_s, TitleAt(playlist_, 2));
+  const PlaylistItemPtr loaded_item = playlist_.item_at(1);
+
+  // Undoing and redoing the insert adds the same loaded item.
+  playlist_.undo_stack()->undo();
+  ASSERT_EQ(0, playlist_.rowCount(QModelIndex()));
+  playlist_.undo_stack()->redo();
+  ASSERT_EQ(3, playlist_.rowCount(QModelIndex()));
+  EXPECT_EQ(loaded_item, playlist_.item_at(1));
+
+}
+
 // Regression test: an auto-sorted insert too large for the undo stack must still be sorted, and must leave the undo stack empty.
 TEST_F(PlaylistTest, LargeAutoSortedInsertIsSortedAndClearsUndoStack) {
 

@@ -21,6 +21,7 @@
 #include <numeric>
 
 #include <QObject>
+#include <QHash>
 #include <QList>
 
 #include "playlist.h"
@@ -55,5 +56,16 @@ void PlaylistUndoCommandRemoveItems::redo() {
 void PlaylistUndoCommandRemoveItems::undo() {
 
   playlist_->InsertRowsWithoutUndo(rows_, items_);
+
+}
+
+void PlaylistUndoCommandRemoveItems::ReplaceItems(const QHash<const PlaylistItem*, PlaylistItemPtr> &replacements) {
+
+  for (PlaylistItemPtr &item : items_) {
+    const QHash<const PlaylistItem*, PlaylistItemPtr>::const_iterator it = replacements.constFind(&*item);
+    if (it != replacements.constEnd()) {
+      item = it.value();
+    }
+  }
 
 }

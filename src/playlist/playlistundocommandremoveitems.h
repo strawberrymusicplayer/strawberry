@@ -20,6 +20,7 @@
 #ifndef PLAYLISTUNDOCOMMANDREMOVEITEMS_H
 #define PLAYLISTUNDOCOMMANDREMOVEITEMS_H
 
+#include <QHash>
 #include <QList>
 
 #include "playlistundocommandbase.h"
@@ -35,6 +36,9 @@ class PlaylistUndoCommandRemoveItems : public PlaylistUndoCommandBase {
 
   void undo() override;
   void redo() override;
+  // Items can be removed while they are loading, replaces the old items with the new (completely loaded) items.
+  void ReplaceItems(const QHash<const PlaylistItem*, PlaylistItemPtr> &replacements);
+  PlaylistItemPtrList items() const { return items_; }
 
  private:
   const QList<int> rows_;
