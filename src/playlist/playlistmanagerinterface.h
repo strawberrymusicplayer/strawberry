@@ -118,7 +118,7 @@ class PlaylistManagerInterface : public QObject {
   void PlaylistClosed(const int id);
   void PlaylistRenamed(const int id, const QString &new_name);
   void PlaylistFavorited(const int id, const bool favorite);
-  void CurrentChanged(Playlist *new_playlist, const int scroll_position = 0);
+  void CurrentChanged(Playlist *new_playlist, const int scroll_position = -1);
   void ActiveChanged(Playlist *new_playlist);
   void QueueChanged(Playlist *playlist);
 

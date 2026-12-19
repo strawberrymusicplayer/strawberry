@@ -625,7 +625,8 @@ void PlaylistManager::SetCurrentPlaylist(const int id) {
   Q_ASSERT(playlists_.contains(id));
 
   // Save the scroll position for the current playlist.
-  if (playlists_.contains(current_)) {
+  // A playlist which is still restoring is empty, it's scrolled to the last played song when it's shown after it's restored.
+  if (playlists_.contains(current_) && !playlists_.value(current_).p->is_restoring()) {
     playlists_[current_].scroll_position = playlist_container_->view()->verticalScrollBar()->value();
   }
 

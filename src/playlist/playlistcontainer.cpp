@@ -26,6 +26,7 @@
 #include <QList>
 #include <QWidget>
 #include <QItemSelectionModel>
+#include <QSignalBlocker>
 #include <QSortFilterProxyModel>
 #include <QScrollBar>
 #include <QAction>
@@ -208,14 +209,23 @@ void PlaylistContainer::SetViewModel(Playlist *playlist, const int scroll_positi
   view()->setModel(playlist->filter());
   view()->SetPlaylist(playlist);
   view()->selectionModel()->select(manager_->current_selection(), QItemSelectionModel::ClearAndSelect);
-  if (scroll_position != 0) view()->verticalScrollBar()->setValue(scroll_position);
+  if (scroll_position != -1) {
+    // The scroll bar has the range of the previous playlist until the rows are laid out.
+    view()->doItemsLayout();
+    view()->verticalScrollBar()->setValue(scroll_position);
+  }
   playlist->IgnoreSorting(false);
 
   QObject::connect(view()->selectionModel(), &QItemSelectionModel::selectionChanged, this, &PlaylistContainer::SelectionChanged);
   Q_EMIT ViewSelectionModelChanged();
 
-  // Update filter
-  ui_->search_field->setText(playlist->filter()->filter_string());
+  // Show the filter of the playlist.
+  // It's already applied to the playlist, updating it would scroll to the currently playing track.
+  filter_timer_->stop();
+  {
+    const QSignalBlocker blocker(ui_->search_field);
+    ui_->search_field->setText(playlist->filter()->filter_string());
+  }
 
   // Update the no matches label
   QObject::connect(playlist_->filter(), &QSortFilterProxyModel::modelReset, this, &PlaylistContainer::UpdateNoMatchesLabel);

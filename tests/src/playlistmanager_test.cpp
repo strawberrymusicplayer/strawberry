@@ -40,6 +40,7 @@
 #include <QPoint>
 #include <QPointF>
 #include <QPointer>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QString>
 #include <QStringList>
@@ -1233,6 +1234,141 @@ TEST_F(PlaylistManagerTest, SavingPlaylistUsesNameWithAmpersand) {
   EXPECT_TRUE(saved_playlist(u"Drum & Bass.xspf"_s).contains(u"<title>Drum &amp; Bass</title>"_s));
 
   Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup));
+
+}
+
+class PlaylistScrollPositionTest : public PlaylistManagerTest {
+ protected:
+  void SetContainerManager() {
+    playlist_container_.SetManager(SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }));
+  }
+
+  void ShowContainer() {
+    SetContainerManager();
+    // The view needs a playlist before it's shown.
+    playlist_manager_->SetCurrentPlaylist(playlist_manager_->current_id());
+    playlist_container_.resize(800, 400);
+    playlist_container_.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&playlist_container_));
+  }
+
+  int AddPlaylist(const QString &name) {
+    playlist_manager_->New(name);
+    const int id = playlist_manager_->current_id();
+    WaitForOpenPlaylistsRestored();
+    PlaylistItemPtrList items;
+    for (int i = 0; i < 200; ++i) items << MakeStreamItem(u"Title%1"_s.arg(i));
+    playlist_manager_->playlist(id)->InsertItems(items);
+    QCoreApplication::processEvents();
+    return id;
+  }
+
+  QScrollBar *ScrollBar() const { return playlist_container_.view()->verticalScrollBar(); }
+
+  bool RowIsVisible(const int row) const {
+    const QModelIndex idx = playlist_container_.view()->model()->index(row, 0);
+    const QRect rect = playlist_container_.view()->visualRect(idx);
+    return idx.isValid() && playlist_container_.view()->viewport()->rect().intersects(rect);
+  }
+};
+
+// Regression test: a playlist scrolled to the top was scrolled to the last played song when switching back to it.
+TEST_F(PlaylistScrollPositionTest, TopIsKeptWhenSwitchingPlaylist) {
+
+  ShowContainer();
+  if (HasFatalFailure()) return;
+  const int first_id = AddPlaylist(u"First"_s);
+  const int second_id = AddPlaylist(u"Second"_s);
+
+  playlist_manager_->SetCurrentPlaylist(first_id);
+  playlist_manager_->playlist(first_id)->set_current_row(150);
+  QCoreApplication::processEvents();
+  ScrollBar()->setValue(0);
+
+  playlist_manager_->SetCurrentPlaylist(second_id);
+  QCoreApplication::processEvents();
+  playlist_manager_->SetCurrentPlaylist(first_id);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(0, ScrollBar()->value());
+
+}
+
+// Regression test: when the playlists had different filters, the playlist was scrolled to the playing song when switching back to it.
+TEST_F(PlaylistScrollPositionTest, PositionIsKeptWithDifferentFilters) {
+
+  ShowContainer();
+  if (HasFatalFailure()) return;
+  const int first_id = AddPlaylist(u"First"_s);
+  const int second_id = AddPlaylist(u"Second"_s);
+  SearchField *search_field = playlist_container_.findChild<SearchField*>();
+  ASSERT_NE(nullptr, search_field);
+  ASSERT_TRUE(search_field->isVisible());
+  search_field->setText(u"Title1"_s);
+  ASSERT_TRUE(QTest::qWaitFor([this, second_id]() { return playlist_manager_->playlist(second_id)->filter()->filter_string() == "Title1"_L1; }, 5000));
+
+  playlist_manager_->SetCurrentPlaylist(first_id);
+  EXPECT_EQ(QString(), search_field->text());
+  playlist_manager_->playlist(first_id)->set_current_row(150);
+  QCoreApplication::processEvents();
+  ASSERT_GT(ScrollBar()->maximum(), 100);
+  ScrollBar()->setValue(100);
+
+  playlist_manager_->SetCurrentPlaylist(second_id);
+  QCoreApplication::processEvents();
+  // The filter is still shown and applied.
+  EXPECT_EQ(u"Title1"_s, search_field->text());
+  EXPECT_EQ(111, playlist_container_.view()->model()->rowCount());
+
+  playlist_manager_->SetCurrentPlaylist(first_id);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(100, ScrollBar()->value());
+  EXPECT_EQ(QString(), search_field->text());
+  EXPECT_EQ(200, playlist_container_.view()->model()->rowCount());
+
+}
+
+// The position is also kept when nothing was played, and the other playlist is too short to be scrolled.
+TEST_F(PlaylistScrollPositionTest, PositionIsKeptWithoutLastPlayed) {
+
+  ShowContainer();
+  if (HasFatalFailure()) return;
+  const int first_id = AddPlaylist(u"First"_s);
+  ASSERT_EQ(-1, playlist_manager_->playlist(first_id)->last_played_row());
+  ASSERT_GT(ScrollBar()->maximum(), 100);
+  ScrollBar()->setValue(100);
+
+  playlist_manager_->New(u"Second"_s);
+  WaitForOpenPlaylistsRestored();
+  QCoreApplication::processEvents();
+  ASSERT_EQ(0, ScrollBar()->maximum());
+
+  playlist_manager_->SetCurrentPlaylist(first_id);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(100, ScrollBar()->value());
+
+}
+
+// A playlist which was still restoring when switching to another one is scrolled to the last played song when it's shown again.
+TEST_F(PlaylistScrollPositionTest, RestoredPlaylistScrollsToLastPlayed) {
+
+  ShowContainer();
+  if (HasFatalFailure()) return;
+  const int first_id = AddPlaylist(u"First"_s);
+  const int second_id = AddPlaylist(u"Second"_s);
+  playlist_manager_->playlist(first_id)->set_current_row(150);
+  playlist_manager_->playlist(first_id)->SavePending();
+  ASSERT_TRUE(QTest::qWaitFor([this, first_id]() { return playlist_backend_->GetPlaylist(first_id).last_played == 150; }, 5000));
+
+  RestartPlaylistManager();
+  SetContainerManager();
+  playlist_manager_->SetCurrentPlaylist(first_id);
+  ASSERT_TRUE(playlist_manager_->playlist(first_id)->is_restoring());
+  playlist_manager_->SetCurrentPlaylist(second_id);
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->SetCurrentPlaylist(first_id);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(150, playlist_manager_->playlist(first_id)->last_played_row());
+  EXPECT_TRUE(RowIsVisible(150));
 
 }
 

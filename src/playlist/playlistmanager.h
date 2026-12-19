@@ -180,7 +180,7 @@ class PlaylistManager : public PlaylistManagerInterface {
 
  private:
   struct Data {
-    explicit Data(Playlist *_p = nullptr, const QString &_name = QString()) : p(_p), name(_name), scroll_position(0) {}
+    explicit Data(Playlist *_p = nullptr, const QString &_name = QString()) : p(_p), name(_name), scroll_position(-1) {}
     Playlist *p;
     QString name;
     QItemSelection selection;
