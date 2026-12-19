@@ -249,7 +249,13 @@ void PlaylistTabBar::CloseSlot() {
 
   const bool ask_for_delete = s.value(PlaylistSettings::kWarnClosePlaylist, PlaylistSettings::kDefaultWarnClosePlaylist).toBool();
 
-  if (ask_for_delete && !manager_->IsPlaylistFavorite(playlist_id) && !manager_->playlist(playlist_id)->GetAllSongs().empty()) {
+  // A playlist which is restoring doesn't have its songs yet.
+  const auto has_songs = [this, playlist_id]() {
+    const Playlist *playlist = manager_->playlist(playlist_id);
+    return playlist->rowCount() > 0 || (playlist->is_restoring() && !playlist->is_restore_cancelled());
+  };
+
+  if (ask_for_delete && !manager_->IsPlaylistFavorite(playlist_id) && has_songs()) {
     QMessageBox confirmation_box;
     confirmation_box.setWindowIcon(QIcon(u":/icons/64x64/strawberry.png"_s));
     confirmation_box.setWindowTitle(tr("Remove playlist"));

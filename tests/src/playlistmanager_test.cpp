@@ -44,6 +44,7 @@
 #include <QPointer>
 #include <QScopeGuard>
 #include <QScrollBar>
+#include <QMessageBox>
 #include <QSignalSpy>
 #include <QStandardItem>
 #include <QString>
@@ -1893,6 +1894,71 @@ TEST_F(PlaylistManagerTest, SaveRestoringPlaylistBeforeClosingOrClearingWritesAl
       const QList<Playlist*> open_playlists = playlist_manager_->GetAllPlaylists();
       return std::none_of(open_playlists.begin(), open_playlists.end(), [](const Playlist *open_playlist) { return open_playlist->is_restoring(); });
     }, 5000));
+  }
+
+}
+
+// Regression test: closing the tab of a playlist which was still restoring deleted the playlist without asking, since it didn't have any songs yet.
+TEST_F(PlaylistManagerTest, ClosingRestoringPlaylistAsksBeforeDeleting) {
+
+  const auto settings_guard = qScopeGuard([]() { Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup)); });
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kWarnClosePlaylist, true);
+    s.endGroup();
+  }
+
+  // The last playlist can't be closed.
+  WaitForOpenPlaylistsRestored();
+  const int other_id = playlist_manager_->current_id();
+
+  enum class State {
+    Restoring,
+    RestoringFavorite,
+    ClearedWhileRestoring,
+  };
+  for (const State state : {State::Restoring, State::RestoringFavorite, State::ClearedWhileRestoring}) {
+    SCOPED_TRACE(static_cast<int>(state));
+    playlist_manager_->New(u"Second"_s);
+    const int id = playlist_manager_->current_id();
+    ASSERT_NE(other_id, id);
+    WaitForOpenPlaylistsRestored();
+    if (state == State::RestoringFavorite) playlist_manager_->Favorite(id, true);
+    playlist_manager_->current()->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Song"_s));
+    playlist_manager_->current()->SavePending();
+    ASSERT_EQ(1, WaitForSavedItems(id).count());
+
+    RestartPlaylistManager();
+    Playlist *playlist = playlist_manager_->playlist(id);
+    ASSERT_NE(nullptr, playlist);
+    ASSERT_TRUE(playlist->is_restoring());
+    if (state == State::ClearedWhileRestoring) playlist->Clear();
+
+    PlaylistTabBar tab_bar;
+    tab_bar.SetManager(SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }));
+    tab_bar.InsertTab(other_id, 0, u"First"_s, false);
+    tab_bar.InsertTab(id, 1, u"Second"_s, state == State::RestoringFavorite);
+    QSignalSpy close_spy(&tab_bar, &PlaylistTabBar::Close);
+
+    // Cancels the question, if there is one.
+    bool asked = false;
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, &timer, [&asked]() {
+      if (QMessageBox *message_box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+        asked = true;
+        message_box->reject();
+      }
+    });
+    timer.start(10);
+
+    Q_EMIT tab_bar.tabCloseRequested(1);
+    EXPECT_EQ(state == State::Restoring, asked);
+    EXPECT_EQ(state == State::Restoring ? 0 : 1, close_spy.count());
+    timer.stop();
+
+    ASSERT_TRUE(QTest::qWaitFor([playlist]() { return !playlist->is_restoring(); }, 5000));
+    ASSERT_TRUE(playlist_manager_->Close(id));
   }
 
 }
