@@ -23,6 +23,7 @@
 
 #include <QApplication>
 #include <QObject>
+#include <QList>
 #include <QWidget>
 #include <QItemSelectionModel>
 #include <QSortFilterProxyModel>
@@ -278,7 +279,27 @@ void PlaylistContainer::ReloadSettings() {
 
   ui_->toolbar->setVisible(show_toolbar);
 
-  if (!show_toolbar) ui_->search_field->clear();
+  if (!show_toolbar) ClearFilters();
+
+}
+
+void PlaylistContainer::ClearFilters() {
+
+  ui_->search_field->clear();
+  filter_timer_->stop();
+
+  if (!manager_) return;
+
+  // Each playlist has its own filter, which can't be seen or changed without the search field.
+  const QList<Playlist*> playlists = manager_->GetAllPlaylists();
+  for (Playlist *playlist : playlists) {
+    if (playlist->filter()->filter_string().isEmpty()) continue;
+    playlist->filter()->SetFilterString(QString());
+    if (playlist == manager_->current()) {
+      ui_->playlist->JumpToCurrentlyPlayingTrack();
+      UpdateNoMatchesLabel();
+    }
+  }
 
 }
 

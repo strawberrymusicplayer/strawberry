@@ -51,6 +51,7 @@
 #include "includes/shared_ptr.h"
 #include "core/database.h"
 #include "core/mimedata.h"
+#include "core/settings.h"
 #include "core/song.h"
 #include "core/taskmanager.h"
 #include "core/urlhandlers.h"
@@ -71,6 +72,7 @@
 #include "playlist/playlistview.h"
 #include "playlist/songloaderinserter.h"
 #include "tagger/taggerclient.h"
+#include "widgets/searchfield.h"
 #include "mock_settingsprovider.h"
 
 using std::make_shared;
@@ -1045,6 +1047,73 @@ TEST_F(PlaylistManagerTest, RowsDroppedFromOtherInstanceAreAddedByUrl) {
   if (HasFatalFailure()) return;
   ASSERT_EQ(1, playlist->rowCount(QModelIndex()));
   EXPECT_EQ(url, playlist->item_at(0)->OriginalUrl());
+
+}
+
+// Regression test: when the playlist toolbar was hidden, the search field was cleared, but the playlists were still filtered, and there was no search field to clear the filter.
+TEST_F(PlaylistManagerTest, HidingToolbarClearsFilters) {
+
+  WaitForOpenPlaylistsRestored();
+  playlist_container_.SetManager(SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }));
+
+  SongList songs;
+  for (const QString &title : {u"One"_s, u"Two"_s}) {
+    Song song(Song::Source::Stream);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(u"https://example.com/"_s + title));
+    songs << song;
+  }
+  playlist_manager_->New(u"First"_s, songs);
+  Playlist *first_playlist = playlist_manager_->current();
+  playlist_manager_->New(u"Second"_s, songs);
+  Playlist *second_playlist = playlist_manager_->current();
+  ASSERT_NE(first_playlist, second_playlist);
+
+  const auto show_toolbar = [this](const bool show) {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kShowToolbar, show);
+    s.endGroup();
+    playlist_container_.ReloadSettings();
+  };
+
+  // The header uses the rating delegate when the mouse enters, which is only created by PlaylistView::Init().
+  playlist_container_.view()->setHeaderHidden(true);
+  playlist_container_.view()->ReloadSettings();
+  show_toolbar(true);
+  playlist_container_.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&playlist_container_));
+
+  SearchField *search_field = playlist_container_.findChild<SearchField*>();
+  ASSERT_NE(nullptr, search_field);
+
+  // Each playlist has its own filter.
+  search_field->setText(u"Two"_s);
+  EXPECT_EQ(1, second_playlist->filter()->rowCount());
+  playlist_manager_->SetCurrentPlaylist(first_playlist->id());
+  EXPECT_EQ(QString(), search_field->text());
+  search_field->setText(u"Nothing"_s);
+  EXPECT_EQ(0, first_playlist->filter()->rowCount());
+  EXPECT_EQ(1, second_playlist->filter()->rowCount());
+
+  // The filters are kept when other settings are changed.
+  show_toolbar(true);
+  EXPECT_EQ(0, first_playlist->filter()->rowCount());
+  EXPECT_EQ(1, second_playlist->filter()->rowCount());
+
+  show_toolbar(false);
+  EXPECT_EQ(QString(), search_field->text());
+  EXPECT_EQ(2, first_playlist->filter()->rowCount());
+  EXPECT_EQ(2, second_playlist->filter()->rowCount());
+
+  // The filters are still empty when the toolbar is shown again.
+  show_toolbar(true);
+  playlist_manager_->SetCurrentPlaylist(second_playlist->id());
+  EXPECT_EQ(QString(), search_field->text());
+  EXPECT_EQ(2, second_playlist->filter()->rowCount());
+
+  playlist_container_.hide();
+  Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup));
 
 }
 

@@ -122,6 +122,7 @@ class PlaylistContainer : public QWidget {
 
  private:
   void UpdateActiveIcon(const QIcon &icon);
+  void ClearFilters();
   void RepositionNoMatchesLabel(bool force = false);
 
  private:
