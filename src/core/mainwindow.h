@@ -343,7 +343,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   bool IsActivePlaylistCurrentRow(const int row) const;
   QModelIndex PlaylistMenuIndex() const;
 
-  void SetSelectionColumnValue(const Playlist::Column column, const QVariant &value, const int edited_row = -1);
+  static void SetColumnValue(Playlist *playlist, const QList<QPersistentModelIndex> &source_indexes, const Playlist::Column column, const QVariant &value, const int edited_row = -1);
 
 #ifdef HAVE_DBUS
   void UpdateTaskbarProgress(const bool visible, const double progress = 0);

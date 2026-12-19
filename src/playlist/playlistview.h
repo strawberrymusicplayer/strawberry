@@ -102,6 +102,12 @@ class PlaylistView : public QTreeView {
   void SetPlaylist(Playlist *playlist);
   void RemoveSelected();
 
+  // True while an edit is written to the playlist.
+  bool is_committing_edit() const { return committing_edit_; }
+  // The rows of the playlist which were selected when the edit being written was finished.
+  // The edit can remove the edited row from the filter, or change the playing song, which changes the selection before the playlist tells that the editing finished.
+  QList<QPersistentModelIndex> edited_selection() const { return edited_selection_; }
+
   void SetReadOnlySettings(const bool read_only) { read_only_settings_ = read_only; }
 
   Playlist *playlist() const { return playlist_; }
@@ -299,6 +305,8 @@ class PlaylistView : public QTreeView {
   bool rating_locked_;
 
   QPersistentModelIndex edited_index_;
+  bool committing_edit_;
+  QList<QPersistentModelIndex> edited_selection_;
 
   Song song_playing_;
 

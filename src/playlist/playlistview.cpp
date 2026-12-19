@@ -28,6 +28,7 @@
 #include <QObject>
 #include <QWidget>
 #include <QAbstractItemView>
+#include <QAbstractProxyModel>
 #include <QItemSelectionModel>
 #include <QTreeView>
 #include <QHeaderView>
@@ -148,6 +149,7 @@ PlaylistView::PlaylistView(QWidget *parent)
       drag_over_(false),
       column_alignment_(DefaultColumnAlignment()),
       rating_locked_(false),
+      committing_edit_(false),
       dynamic_controls_(new DynamicPlaylistControls(this)),
       rating_delegate_(nullptr) {
 
@@ -912,7 +914,26 @@ void PlaylistView::commitData(QWidget *editor) {
 
   // The edit can remove the row from the filtered playlist, then another row becomes the current row, and this function is called again for it, so the index is stored after the edit.
   const QPersistentModelIndex edited_index(currentIndex());
+
+  const bool nested = committing_edit_;
+  if (!nested) {
+    committing_edit_ = true;
+    if (const QAbstractProxyModel *proxy_model = qobject_cast<const QAbstractProxyModel*>(selectionModel()->model())) {
+      const QModelIndexList selected_indexes = selectionModel()->selectedRows();
+      edited_selection_.reserve(selected_indexes.count());
+      for (const QModelIndex &idx : selected_indexes) {
+        edited_selection_ << QPersistentModelIndex(proxy_model->mapToSource(idx));
+      }
+    }
+  }
+
   QTreeView::commitData(editor);
+
+  if (!nested) {
+    edited_selection_.clear();
+    committing_edit_ = false;
+  }
+
   edited_index_ = edited_index;
 
 }

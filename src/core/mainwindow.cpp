@@ -2631,16 +2631,17 @@ void MainWindow::SelectionSetValue() {
   const QModelIndex menu_index = PlaylistMenuIndex();
   if (!menu_index.isValid()) return;
 
-  // The display role shows comments on one line.
-  SetSelectionColumnValue(static_cast<Playlist::Column>(menu_index.column()), menu_index.data(Qt::EditRole));
-
-}
-
-void MainWindow::SetSelectionColumnValue(const Playlist::Column column, const QVariant &value, const int edited_row) {
-
   // The edited songs are updated right away, which can remove them from the filter, so the rows are mapped before.
   Playlist *playlist = app_->playlist_manager()->current();
   const QList<QPersistentModelIndex> source_indexes = SourceIndexes(playlist, ui_->playlist->view()->selectionModel()->selectedRows());
+
+  // The display role shows comments on one line.
+  SetColumnValue(playlist, source_indexes, static_cast<Playlist::Column>(menu_index.column()), menu_index.data(Qt::EditRole));
+
+}
+
+void MainWindow::SetColumnValue(Playlist *playlist, const QList<QPersistentModelIndex> &source_indexes, const Playlist::Column column, const QVariant &value, const int edited_row) {
+
   for (const QPersistentModelIndex &source_index : source_indexes) {
     if (!source_index.isValid() || source_index.row() == edited_row) continue;
     PlaylistItemPtr item = playlist->item_at(source_index.row());
@@ -2805,9 +2806,14 @@ void MainWindow::PlaylistClearCurrent() {
 
 void MainWindow::PlaylistEditFinished(const int playlist_id, const QModelIndex &idx, const QVariant &value) {
 
-  if (app_->playlist_manager()->current() && playlist_id == app_->playlist_manager()->current()->id() && playlist_menu_index_ == idx) {
-    SetSelectionColumnValue(static_cast<Playlist::Column>(idx.column()), value, idx.row());
-  }
+  Playlist *playlist = app_->playlist_manager()->current();
+  if (!playlist || playlist_id != playlist->id() || playlist_menu_index_ != idx) return;
+
+  // The selection can already have changed because of the edit, so use the rows which were selected before it.
+  SetColumnValue(playlist, ui_->playlist->view()->edited_selection(), static_cast<Playlist::Column>(idx.column()), value, idx.row());
+
+  // The current row can have changed because of the edit, see PlaylistCurrentChanged().
+  if (playlist_menu_index_ != playlist->filter()->mapToSource(ui_->playlist->view()->currentIndex())) playlist_menu_index_ = QPersistentModelIndex();
 
 }
 
@@ -3464,6 +3470,9 @@ void MainWindow::PlaylistViewSelectionModelChanged() {
 }
 
 void MainWindow::PlaylistCurrentChanged(const QModelIndex &proxy_current) {
+
+  // An edit can remove the edited row from the filter, the index is still needed when the editing finished, see PlaylistEditFinished().
+  if (ui_->playlist->view()->is_committing_edit()) return;
 
   const QModelIndex source_current = app_->playlist_manager()->current()->filter()->mapToSource(proxy_current);
 

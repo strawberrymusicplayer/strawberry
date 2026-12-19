@@ -21,6 +21,8 @@
 
 #include "gtest_include.h"
 
+#include <algorithm>
+
 #include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
@@ -30,6 +32,7 @@
 #include <QEvent>
 #include <QHeaderView>
 #include <QModelIndex>
+#include <QPersistentModelIndex>
 #include <QWidget>
 #include <QColor>
 #include <QPalette>
@@ -442,6 +445,60 @@ TEST_F(PlaylistViewTest, RemoveSelectedIsOneUndoStep) {
   EXPECT_EQ(u"remove 1 songs"_s, playlist.undo_stack()->undoText());
   playlist.undo_stack()->undo();
   EXPECT_EQ(QStringList() << u"One"_s << u"Two"_s << u"Three"_s << u"Four"_s << u"Five"_s << u"Six"_s, albums());
+
+}
+
+// Regression test: when the edit removed the row from the filtered playlist, the selection had changed when the editing finished, so the value was not set for the other selected songs.
+TEST_F(PlaylistViewTest, EditedSelectionIsKeptWhenEditedRowIsFilteredOut) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (const QString &artist : {u"Other"_s, u"Artist"_s, u"Artist"_s, u"Artist"_s, u"Artist"_s}) {
+    // The tags of a stream are only changed in the playlist, no file is written.
+    Song song(Song::Source::Stream);
+    song.Init(u"Title"_s, artist, u"Album"_s, 123);
+    song.set_url(QUrl(u"https://example.com/"_s + QString::number(songs.count())));
+    songs << song;
+  }
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  ShowOnlyTitleArtistAndLength(&view);
+
+  playlist.filter()->SetFilterString(u"artist:Artist"_s);
+  ASSERT_EQ(4, playlist.filter()->rowCount());
+
+  const QModelIndex idx = playlist.filter()->index(1, static_cast<int>(Playlist::Column::Artist));
+  QWidget *editor = Edit(&view, idx);
+  ASSERT_NE(editor, nullptr);
+  QItemSelection selection;
+  selection.select(playlist.filter()->index(0, 0), playlist.filter()->index(2, 0));
+  view.selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+  ASSERT_EQ(view.currentIndex(), idx);
+  EXPECT_FALSE(view.is_committing_edit());
+
+  int finished = 0;
+  QList<int> edited_rows;
+  QObject::connect(&playlist, &Playlist::EditingFinished, &view, [&view, &finished, &edited_rows]() {
+    ++finished;
+    EXPECT_TRUE(view.is_committing_edit());
+    const QList<QPersistentModelIndex> edited_selection = view.edited_selection();
+    for (const QPersistentModelIndex &source_index : edited_selection) edited_rows << source_index.row();
+  });
+  QTest::keyClick(editor, Qt::Key_A, Qt::ControlModifier);
+  QTest::keyClicks(editor, u"New"_s);
+  QTest::keyClick(editor, Qt::Key_Return);
+  // The delegate finishes editing with the Return key from the event loop.
+  ASSERT_TRUE(QTest::qWaitFor([&finished]() { return finished > 0; }, 5000));
+
+  EXPECT_EQ(1, finished);
+  EXPECT_EQ(3, playlist.filter()->rowCount());
+  // The rows of the playlist, not of the filter.
+  std::sort(edited_rows.begin(), edited_rows.end());
+  EXPECT_EQ(QList<int>() << 1 << 2 << 3, edited_rows);
+  EXPECT_FALSE(view.is_committing_edit());
+  EXPECT_TRUE(view.edited_selection().isEmpty());
 
 }
 
