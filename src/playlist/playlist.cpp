@@ -599,7 +599,8 @@ void Playlist::ReloadItem(const QPersistentModelIndex &idx, PlaylistItemPtr item
   const quint64 current_save_generation = saved ? save_generation : item->save_generation();
 
   const Song original_song = item->OriginalMetadata();
-  if (!original_song.url().isLocalFile()) {
+  // The tags of the file are for the whole file, not for the track of the CUE sheet.
+  if (!original_song.url().isLocalFile() || original_song.has_cue()) {
     ReloadItemComplete(idx, item, Song(), current_save_generation, fallback_metadata, saved);
     return;
   }

@@ -216,6 +216,9 @@ class PlaylistTest : public ::testing::Test {
     playlist_.ReloadItemComplete(idx, item, new_metadata, save_generation, fallback_metadata, true);
   }
 
+  // Forwards to the private Playlist::InvalidateDeletedSongs().
+  void InvalidateDeletedSongs() { playlist_.InvalidateDeletedSongs(); }
+
   // Forwards to the private Playlist::SaveItemComplete(), to let tests exercise the write-failure path directly instead of via a real asynchronous tag write. On failure this now triggers a real (asynchronous) ReloadItem(), so callers must pump the event loop (see WaitFor()) for the result to apply.
   void CallSaveItemComplete(TaggerReplyPtr reply, const QPersistentModelIndex &idx, const PlaylistItemPtr &item, const quint64 save_generation, const Song &pre_edit_metadata) {
     playlist_.SaveItemComplete(reply, idx, item, save_generation, pre_edit_metadata);
@@ -5022,6 +5025,60 @@ TEST_F(PlaylistTest, NextAndPreviousContinueFromLastPlayedWhenStopped) {
       }
     }
   }
+
+}
+
+// Regression test: reloading the tracks of a CUE sheet, like when rescanning them together with other songs, or when the missing file was back, replaced their metadata with the tags of the whole file.
+TEST_F(PlaylistTest, ReloadKeepsCueTracks) {
+
+  TemporaryResource resource(u":/audio/strawberry.mp3"_s);
+  Song file_song;
+  file_song.Init(u"File title"_s, u"File artist"_s, u"File album"_s, 123);
+  file_song.set_url(QUrl::fromLocalFile(resource.fileName()));
+  ASSERT_TRUE(WriteAndReadFile(tagger_client_, resource.fileName(), file_song).is_valid());
+
+  const auto make_song = [&resource](const QString &title, const int track, const QString &cue_path) {
+    Song song(Song::Source::LocalFile);
+    song.Init(title, u"Artist"_s, u"Album"_s, 1000 * track, 1000 * track + 1000);
+    song.set_track(track);
+    song.set_url(QUrl::fromLocalFile(resource.fileName()));
+    song.set_cue_path(cue_path);
+    return song;
+  };
+  const Song cue_song1 = make_song(u"Track 1"_s, 1, u"/tmp/image.cue"_s);
+  const Song cue_song2 = make_song(u"Track 2"_s, 2, u"/tmp/image.cue"_s);
+  // The song without a CUE sheet is last, and its file is read last, so the reloads of the others are finished too when it's updated.
+  playlist_.InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(cue_song1) << PlaylistItem::NewFromSong(cue_song2) << PlaylistItem::NewFromSong(make_song(u"Old title"_s, 3, QString())));
+
+  const auto expect_cue_tracks_kept = [this, &cue_song1, &cue_song2]() {
+    const QList<Song> cue_songs = QList<Song>() << cue_song1 << cue_song2;
+    for (int row = 0; row < cue_songs.count(); ++row) {
+      SCOPED_TRACE(row);
+      const Song song = playlist_.item_at(row)->OriginalMetadata();
+      EXPECT_EQ(cue_songs[row].title(), song.title());
+      EXPECT_EQ(cue_songs[row].artist(), song.artist());
+      EXPECT_EQ(cue_songs[row].track(), song.track());
+      EXPECT_EQ(cue_songs[row].beginning_nanosec(), song.beginning_nanosec());
+      EXPECT_EQ(cue_songs[row].end_nanosec(), song.end_nanosec());
+      EXPECT_EQ(cue_songs[row].cue_path(), song.cue_path());
+    }
+  };
+
+  playlist_.ReloadItems(QList<int>() << 0 << 1 << 2);
+  EXPECT_TRUE(WaitFor([this]() { return TitleAt(playlist_, 2) == u"File title"_s; }));
+  expect_cue_tracks_kept();
+
+  // The file is missing, and is back.
+  const QString moved_filename = resource.fileName() + u".moved"_s;
+  ASSERT_TRUE(QFile::rename(resource.fileName(), moved_filename));
+  InvalidateDeletedSongs();
+  ASSERT_TRUE(QFile::rename(moved_filename, resource.fileName()));
+  Song new_file_song = file_song;
+  new_file_song.set_title(u"New file title"_s);
+  ASSERT_TRUE(WriteAndReadFile(tagger_client_, resource.fileName(), new_file_song).is_valid());
+  InvalidateDeletedSongs();
+  EXPECT_TRUE(WaitFor([this]() { return TitleAt(playlist_, 2) == u"New file title"_s; }));
+  expect_cue_tracks_kept();
 
 }
 
