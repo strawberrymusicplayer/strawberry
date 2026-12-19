@@ -2822,4 +2822,49 @@ TEST_F(PlaylistScrollPositionTest, CurrentIndexIsKeptWhenSwitchingPlaylist) {
 
 }
 
+// Regression test: when a closed playlist could not be read from the database, it was made current without being open, so there was no current playlist.
+TEST_F(PlaylistManagerTest, PlaylistWhichCannotBeOpenedIsNotMadeCurrent) {
+
+  WaitForOpenPlaylistsRestored();
+  const int first_id = playlist_manager_->current_id();
+  playlist_manager_->New(u"Second"_s);
+  const int second_id = playlist_manager_->current_id();
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->Favorite(second_id, true);
+  ASSERT_TRUE(playlist_manager_->Close(second_id));
+  ASSERT_EQ(first_id, playlist_manager_->current_id());
+
+  const auto exec = [this](const QString &sql) {
+    QMutexLocker l(database_->Mutex());
+    QSqlDatabase db(database_->Connect());
+    QSqlQuery query(db);
+    return query.exec(sql);
+  };
+  QSignalSpy spy_error(&*playlist_manager_, &PlaylistManager::Error);
+  QSignalSpy spy_current_changed(&*playlist_manager_, &PlaylistManager::CurrentChanged);
+
+  // The playlist can't be read.
+  ASSERT_TRUE(exec(u"ALTER TABLE playlists RENAME TO hidden_playlists"_s));
+  playlist_manager_->SetCurrentOrOpen(second_id);
+  ASSERT_TRUE(exec(u"ALTER TABLE hidden_playlists RENAME TO playlists"_s));
+  EXPECT_EQ(1, spy_error.count());
+
+  // The playlist doesn't exist.
+  playlist_manager_->SetCurrentOrOpen(second_id + 100);
+  EXPECT_EQ(2, spy_error.count());
+
+  EXPECT_EQ(0, spy_current_changed.count());
+  EXPECT_EQ(first_id, playlist_manager_->current_id());
+  EXPECT_NE(nullptr, playlist_manager_->current());
+  EXPECT_EQ(QList<int>() << first_id, playlist_manager_->playlist_ids());
+
+  // It's opened when it can be read again.
+  playlist_manager_->SetCurrentOrOpen(second_id);
+  EXPECT_EQ(2, spy_error.count());
+  EXPECT_EQ(second_id, playlist_manager_->current_id());
+  ASSERT_NE(nullptr, playlist_manager_->current());
+  WaitForOpenPlaylistsRestored();
+
+}
+
 }  // namespace

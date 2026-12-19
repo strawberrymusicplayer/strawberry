@@ -875,6 +875,13 @@ void PlaylistManager::Open(const int id) {
 void PlaylistManager::SetCurrentOrOpen(const int id) {
 
   Open(id);
+
+  // It's not opened when it can't be read from the database, or doesn't exist anymore, then keep the current playlist.
+  if (!playlists_.contains(id)) {
+    Q_EMIT Error(tr("Couldn't open playlist"));
+    return;
+  }
+
   SetCurrentPlaylist(id);
 
 }
