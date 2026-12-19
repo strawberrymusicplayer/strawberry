@@ -24,6 +24,8 @@
 
 #include "config.h"
 
+#include <atomic>
+
 #include <QtGlobal>
 #include <QObject>
 #include <QDir>
@@ -69,6 +71,9 @@ class ParserBase : public QObject {
   virtual LoadResult Load(QIODevice *device, const QString &playlist_path = QLatin1String(""), const QDir &dir = QDir(), const bool collection_lookup = true) const = 0;
   virtual void Save(const QString &playlist_name, const SongList &songs, QIODevice *device, const QDir &dir = QDir(), const PlaylistSettings::PathType path_type = PlaylistSettings::PathType::Automatic) const = 0;
 
+  // Makes the playlist being loaded finish without loading the rest of the songs, can be called from any thread.
+  void Stop() { stopped_ = true; }
+
  Q_SIGNALS:
   void Error(const QString &error) const;
 
@@ -93,6 +98,7 @@ class ParserBase : public QObject {
  private:
   const SharedPtr<TaggerClient> tagger_client_;
   const SharedPtr<CollectionBackendInterface> collection_backend_;
+  std::atomic<bool> stopped_;
 };
 
 #endif  // PARSERBASE_H

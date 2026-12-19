@@ -123,6 +123,7 @@ SongLoader::SongLoader(const SharedPtr<UrlHandlers> url_handlers,
       typefind_(nullptr),
       buffer_probe_cb_id_(0),
       end_of_stream_(false),
+      stopped_(false),
       success_(false) {
 
   if (sRawUriSchemes.isEmpty()) {
@@ -193,7 +194,21 @@ SongLoader::Result SongLoader::Load(const QUrl &url) {
 
 }
 
+void SongLoader::Stop() {
+
+  stopped_ = true;
+  playlist_parser_->Stop();
+  cue_parser_->Stop();
+
+  // LoadRemote() can be waiting for the typefind, which is otherwise finished in the thread of this object.
+  SetStateFinished();
+  Q_EMIT LoadRemoteFinished();
+
+}
+
 SongLoader::Result SongLoader::LoadFilenamesBlocking() {
+
+  if (stopped_) return Result::Error;
 
   if (preload_func_) {
     return preload_func_();
@@ -388,7 +403,7 @@ SongLoader::Result SongLoader::LoadLocalAsync(const QString &filename) {
 
 void SongLoader::LoadMetadataBlocking() {
 
-  for (int i = 0; i < songs_.size(); i++) {
+  for (int i = 0; i < songs_.size() && !stopped_; i++) {
     EffectiveSongLoad(songs_[i]);
   }
 
@@ -441,6 +456,7 @@ void SongLoader::LoadLocalDirectory(const QString &filename) {
   QSet<QString> media_filename_set;
   QDirIterator it(filename, QDir::Files | QDir::NoDotAndDotDot | QDir::Readable, QDirIterator::Subdirectories);
   while (it.hasNext()) {
+    if (stopped_) return;
     const QString media_filename = QDir::cleanPath(it.next());
     if (!IsMediaFile(media_filename)) continue;
     media_filenames << media_filename;
@@ -486,6 +502,7 @@ void SongLoader::LoadLocalDirectory(const QString &filename) {
   QSet<QString> cue_media_filenames;
   // The CUE sheet of a file is also loaded when the file has tracks in another CUE sheet, since it can have tracks of other files, which have no CUE sheet with their name.
   for (const QString &media_filename : std::as_const(media_filenames)) {
+    if (stopped_) return;
     const QString cue_filename = CueParser::FindCueFilename(media_filename);
     if (cue_filename.isEmpty() || cue_filenames.contains(cue_filename)) continue;
     cue_filenames.insert(cue_filename);
@@ -507,6 +524,7 @@ void SongLoader::LoadLocalDirectory(const QString &filename) {
   }
 
   for (const QString &media_filename : std::as_const(media_filenames)) {
+    if (stopped_) return;
     if (cue_media_filenames.contains(media_filename)) continue;
     Song song(Song::Source::LocalFile);
     song.InitFromFilePartial(media_filename, QFileInfo(media_filename));
@@ -523,6 +541,7 @@ void SongLoader::LoadLocalDirectory(const QString &filename) {
   QSet<QUrl> collection_urls_looked_up;
   QHash<QUrl, QHash<qint64, SongList>> collection_songs_by_url;
   for (const SongList &song_group : std::as_const(song_groups)) {
+    if (stopped_) return;
     for (const Song &song : song_group) {
       if (!collection_urls_looked_up.contains(song.url())) {
         collection_urls_looked_up.insert(song.url());
@@ -674,6 +693,9 @@ SongLoader::Result SongLoader::LoadRemote() {
   QEventLoop loop;
   QObject::connect(this, &SongLoader::LoadRemoteFinished, &loop, &QEventLoop::quit);
 
+  // Checked after connecting, when it's stopped after this, the event loop quits as soon as it's started.
+  if (stopped_) return Result::Error;
+
   // The timeout is started when nothing can fail before waiting anymore, and before the pipeline is started, since the pipeline can finish right away, which stops the timeout.
   ScheduleTimeoutAsync();
 
@@ -682,6 +704,12 @@ SongLoader::Result SongLoader::LoadRemote() {
 
   // Wait until loading is finished
   loop.exec();
+
+  if (stopped_) {
+    // The pipeline is normally stopped in the thread of this object, which might not have an event loop anymore.
+    gst_element_set_state(&*pipeline, GST_STATE_NULL);
+    return Result::Error;
+  }
 
   // The error is added by what finished the loading.
   return success_ ? Result::Success : Result::Error;

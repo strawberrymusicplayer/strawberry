@@ -37,11 +37,11 @@
 using namespace Qt::Literals::StringLiterals;
 
 ParserBase::ParserBase(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
-    : QObject(parent), tagger_client_(tagger_client), collection_backend_(collection_backend) {}
+    : QObject(parent), tagger_client_(tagger_client), collection_backend_(collection_backend), stopped_(false) {}
 
 void ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning, const int track, const QDir &dir, Song &song, const bool collection_lookup) const {
 
-  if (filename_or_url.isEmpty()) {
+  if (stopped_ || filename_or_url.isEmpty()) {
     return;
   }
 

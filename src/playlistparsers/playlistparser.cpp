@@ -20,6 +20,7 @@
  */
 
 #include <algorithm>
+#include <utility>
 
 #include <QObject>
 #include <QIODevice>
@@ -224,6 +225,14 @@ ParserBase *PlaylistParser::ParserForMagic(const QByteArray &data, const QString
     }
   }
   return nullptr;
+
+}
+
+void PlaylistParser::Stop() {
+
+  for (ParserBase *parser : std::as_const(parsers_)) {
+    parser->Stop();
+  }
 
 }
 

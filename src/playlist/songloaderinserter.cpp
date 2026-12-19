@@ -174,6 +174,11 @@ void SongLoaderInserter::ReleaseDestination() {
   destination_ = nullptr;
   destination_released_ = true;
 
+  // The songs are not used anymore, so stop loading them, otherwise exiting waits for all of them.
+  for (SongLoader *loader : std::as_const(pending_)) {
+    loader->Stop();
+  }
+
 }
 
 void SongLoaderInserter::CancelInserts() {
@@ -259,8 +264,10 @@ void SongLoaderInserter::AsyncLoad() {
   bool first_loaded = false;
   int first_loaded_index = -1;
   for (int i = 0; i < pending_.count(); ++i) {
+    if (destination_released_) break;
     SongLoader *loader = pending_.value(i);
     const SongLoader::Result result = loader->LoadFilenamesBlocking();
+    if (destination_released_) break;
     task_manager_->SetTaskProgress(async_load_id, static_cast<quint64>(++async_progress));
 
     // Always check for errors, even on success (e.g., playlist parsed but some songs failed to load)
@@ -295,6 +302,7 @@ void SongLoaderInserter::AsyncLoad() {
   task_manager_->SetTaskProgress(async_load_id, static_cast<quint64>(async_progress), static_cast<quint64>(songs_.count()));
   SongList songs;
   for (int i = 0; i < pending_.count(); ++i) {
+    if (destination_released_) break;
     SongLoader *loader = pending_.value(i);
     if (i != first_loaded_index) {
       // We already did this earlier for the first successfully-loaded song.

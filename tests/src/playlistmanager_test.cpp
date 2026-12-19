@@ -18,9 +18,12 @@
  */
 
 #include <algorithm>
+#include <atomic>
 #include <memory>
 
 #include "gtest_include.h"
+
+#include <gst/gst.h>
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -35,6 +38,7 @@
 #include <QFileInfo>
 #include <QFileDialog>
 #include <QHeaderView>
+#include <QHostAddress>
 #include <QIODevice>
 #include <QKeySequence>
 #include <QList>
@@ -46,10 +50,12 @@
 #include <QScopeGuard>
 #include <QScrollBar>
 #include <QMessageBox>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QStandardItem>
 #include <QString>
 #include <QStringList>
+#include <QTcpServer>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
@@ -2267,6 +2273,66 @@ TEST_F(PlaylistMissingMetadataTest, EditIsSavedWhenPlaylistIsClosed) {
     Song song;
     return tagger_client_->ReadFileBlocking(filename, song).success() && song.title() == u"Edited"_s;
   }, 10000));
+
+}
+
+// Regression test: when exiting while files were added, all of them were still loaded before the application exited.
+TEST_F(PlaylistManagerTest, DeletedPlaylistStopsLoadingFiles) {
+
+  WaitForOpenPlaylistsRestored();
+
+  // Each file which doesn't exist is an error when it's loaded.
+  QList<QUrl> urls;
+  for (int i = 0; i < 5; ++i) urls << QUrl::fromLocalFile(temp_dir_.filePath(u"missing%1.mp3"_s.arg(i)));
+
+  for (const bool delete_playlist : {false, true}) {
+    SCOPED_TRACE(delete_playlist);
+    Playlist *playlist = new Playlist(task_manager_, make_shared<UrlHandlers>(), playlist_backend_, collection_backend_, tagger_client_, 100);
+    QPointer<SongLoaderInserter> inserter = new SongLoaderInserter(task_manager_, tagger_client_, make_shared<UrlHandlers>(), collection_backend_);
+    std::atomic<int> errors(0);
+    QObject::connect(inserter, &SongLoaderInserter::Error, inserter, [&errors]() { ++errors; }, Qt::DirectConnection);
+
+    // Keep the threads busy, so the playlist is deleted before the files are loaded.
+    QThreadPool *threadpool = QThreadPool::globalInstance();
+    QSemaphore semaphore;
+    const int thread_count = threadpool->maxThreadCount();
+    for (int i = 0; i < thread_count; ++i) threadpool->start([&semaphore]() { semaphore.acquire(); });
+    inserter->Load(playlist, -1, false, false, false, urls);
+    if (delete_playlist) delete playlist;
+    semaphore.release(thread_count);
+
+    ASSERT_TRUE(QTest::qWaitFor([&inserter]() { return inserter.isNull(); }, 10000));
+    EXPECT_EQ(delete_playlist ? 0 : 5, errors.load());
+    EXPECT_TRUE(task_manager_->GetTasks().isEmpty());
+    if (!delete_playlist) delete playlist;
+  }
+
+}
+
+// Regression test: when exiting while a remote URL was loading, the thread waited forever for the event loop, which had already ended.
+TEST_F(PlaylistManagerTest, DeletedPlaylistStopsLoadingRemoteUrl) {
+
+  gst_init(nullptr, nullptr);
+  if (!gst_uri_protocol_is_supported(GST_URI_SRC, "http")) {
+    GTEST_SKIP() << "There is no GStreamer element for HTTP.";
+  }
+
+  WaitForOpenPlaylistsRestored();
+
+  // Accepts the connection, but never replies.
+  QTcpServer server;
+  ASSERT_TRUE(server.listen(QHostAddress::LocalHost));
+
+  Playlist *playlist = new Playlist(task_manager_, make_shared<UrlHandlers>(), playlist_backend_, collection_backend_, tagger_client_, 100);
+  QPointer<SongLoaderInserter> inserter = new SongLoaderInserter(task_manager_, tagger_client_, make_shared<UrlHandlers>(), collection_backend_);
+  inserter->Load(playlist, -1, false, false, false, QList<QUrl>() << QUrl(u"http://127.0.0.1:%1/playlist.m3u"_s.arg(server.serverPort())));
+  EXPECT_TRUE(QTest::qWaitFor([&server]() { return server.hasPendingConnections(); }, 5000));
+
+  // No events are processed in this thread while waiting, like when the application waits for the threads when exiting.
+  delete playlist;
+  EXPECT_TRUE(QThreadPool::globalInstance()->waitForDone(2000));
+
+  EXPECT_TRUE(QTest::qWaitFor([&inserter]() { return inserter.isNull(); }, 10000));
 
 }
 

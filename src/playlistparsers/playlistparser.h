@@ -69,6 +69,9 @@ class PlaylistParser : public QObject {
   ParserBase *ParserForExtension(const Type type, const QString &suffix) const;
   ParserBase *ParserForMimeType(const Type type, const QString &mime) const;
 
+  // Stops all the parsers, see ParserBase::Stop().
+  void Stop();
+
   SongList LoadFromFile(const QString &filename) const;
   SongList LoadFromDevice(QIODevice *device, const QString &path_hint = QString(), const QDir &dir_hint = QDir()) const;
   void Save(const QString &playlist_name, const SongList &songs, const QString &filename, const PlaylistSettings::PathType) const;

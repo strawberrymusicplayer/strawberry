@@ -25,12 +25,14 @@
 
 #include "gtest_include.h"
 
+#include <QBuffer>
 #include <QByteArray>
 #include <QFile>
 #include <QDir>
 #include <QThread>
 #include <QFuture>
 #include <QIODevice>
+#include <QSignalSpy>
 #include <QString>
 #include <QStringList>
 #include <QTcpServer>
@@ -50,6 +52,7 @@
 #include "core/song.h"
 #include "core/songloader.h"
 #include "core/urlhandlers.h"
+#include "playlistparsers/m3uparser.h"
 #include "tagger/taggerclient.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
@@ -977,6 +980,74 @@ TEST_F(SongLoaderRemoteTest, AudioIsLoadedAsStream) {
   EXPECT_TRUE(errors.isEmpty()) << errors.join(u'\n').toStdString();
   ASSERT_EQ(1, songs.count());
   EXPECT_EQ(url, songs.first().url());
+
+}
+
+// Regression test: a remote URL was only finished, or timed out, by the event loop of the thread of the loader, so when exiting while it was loading, the thread waited forever.
+TEST_F(SongLoaderRemoteTest, StopFinishesLoadingWithoutEventLoop) {
+
+  SongLoader loader(make_shared<UrlHandlers>(), nullptr, nullptr);
+  ASSERT_EQ(SongLoader::Result::BlockingLoadRequired, loader.Load(server_.Url(u"/noreply"_s)));
+
+  QSignalSpy spy_new_connection(&server_, &QTcpServer::newConnection);
+  QThreadPool threadpool;
+  QFuture<SongLoader::Result> future = QtConcurrent::run(&threadpool, [&loader]() { return loader.LoadFilenamesBlocking(); });
+  EXPECT_TRUE(spy_new_connection.wait(5000));
+
+  // No events are processed in this thread while waiting.
+  loader.Stop();
+  EXPECT_TRUE(threadpool.waitForDone(2000));
+
+  // Let the load time out if it wasn't stopped, since it uses the loader.
+  ASSERT_TRUE(QTest::qWaitFor([&future]() { return future.isFinished(); }, 10000));
+  EXPECT_EQ(SongLoader::Result::Error, future.result());
+  EXPECT_TRUE(loader.errors().isEmpty()) << loader.errors().join(u'\n').toStdString();
+
+}
+
+// Regression test: the files were still read when the songs were not needed anymore.
+TEST(SongLoaderTest, StoppedLoaderDoesNotReadFiles) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString media_filename = temp_dir.filePath(u"song.flac"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, media_filename));
+
+  SharedPtr<Database> database = make_shared<MemoryDatabase>(nullptr);
+  SharedPtr<CollectionBackend> collection_backend = make_shared<CollectionBackend>();
+  collection_backend->Init(database, nullptr, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+  const SharedPtr<TaggerClient> tagger_client = make_shared<TaggerClient>();
+
+  // Stopped between loading the filename and the metadata.
+  for (const bool stop : {false, true}) {
+    SCOPED_TRACE(stop);
+    SongLoader loader(make_shared<UrlHandlers>(), collection_backend, tagger_client);
+    ASSERT_EQ(SongLoader::Result::BlockingLoadRequired, loader.Load(QUrl::fromLocalFile(media_filename)));
+    ASSERT_EQ(SongLoader::Result::Success, loader.LoadFilenamesBlocking());
+    if (stop) loader.Stop();
+    loader.LoadMetadataBlocking();
+    ASSERT_EQ(1, loader.songs().count());
+    EXPECT_EQ(!stop, loader.songs().first().init_from_file());
+  }
+
+  // Parsers read the files while the playlist is loaded.
+  for (const bool stop : {false, true}) {
+    SCOPED_TRACE(stop);
+    M3UParser parser(tagger_client, collection_backend);
+    if (stop) parser.Stop();
+    QByteArray data("#EXTM3U\nsong.flac\n");
+    QBuffer buffer(&data);
+    ASSERT_TRUE(buffer.open(QIODevice::ReadOnly));
+    const SongList songs = parser.Load(&buffer, QString(), QDir(temp_dir.path())).songs;
+    EXPECT_EQ(!stop, !songs.isEmpty() && songs.first().init_from_file());
+  }
+
+  // Nothing is loaded when it's stopped before loading.
+  SongLoader loader(make_shared<UrlHandlers>(), collection_backend, tagger_client);
+  ASSERT_EQ(SongLoader::Result::BlockingLoadRequired, loader.Load(QUrl::fromLocalFile(temp_dir.path())));
+  loader.Stop();
+  EXPECT_EQ(SongLoader::Result::Error, loader.LoadFilenamesBlocking());
+  EXPECT_TRUE(loader.songs().isEmpty());
 
 }
 
