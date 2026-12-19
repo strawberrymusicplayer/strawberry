@@ -4691,4 +4691,81 @@ TEST_F(PlaylistTest, EditingPlayingStreamIsShown) {
 
 }
 
+// Moving any rows to any position, and undoing and redoing it, moves the persistent indexes, the playing song and the shuffle order with the items.
+TEST_F(PlaylistTest, MoveRowsToAllPositions) {
+
+  constexpr int kCount = 6;
+  PlaylistItemPtrList items;
+  for (int i = 0; i < kCount; ++i) items << MakeMockItemP(QString::number(i));
+
+  for (const PlaylistSequence::ShuffleMode shuffle_mode : {PlaylistSequence::ShuffleMode::Off, PlaylistSequence::ShuffleMode::All}) {
+    playlist_.sequence()->SetShuffleMode(shuffle_mode);
+    playlist_.Clear();
+    playlist_.InsertItems(items);
+    playlist_.set_current_row(2);
+    const PlaylistItemPtr current_item = playlist_.current_item();
+
+    QList<QPersistentModelIndex> indexes;
+    for (int row = 0; row < kCount; ++row) indexes << QPersistentModelIndex(playlist_.index(row, row % 2));
+
+    const auto shuffle_order = [this]() {
+      PlaylistItemPtrList order;
+      const QList<int> virtual_order = VirtualOrder();
+      for (const int row : virtual_order) order << playlist_.item_at(row);
+      return order;
+    };
+    const PlaylistItemPtrList original_shuffle_order = shuffle_order();
+
+    const auto check = [&](const PlaylistItemPtrList &expected_items) {
+      for (int row = 0; row < kCount; ++row) {
+        ASSERT_EQ(expected_items[row], playlist_.item_at(row)) << row;
+        ASSERT_EQ(items[row], playlist_.item_at(indexes[row].row())) << row;
+        ASSERT_EQ(row % 2, indexes[row].column());
+      }
+      ASSERT_EQ(current_item, playlist_.current_item());
+      if (shuffle_mode == PlaylistSequence::ShuffleMode::Off) {
+        ASSERT_EQ(expected_items, shuffle_order());
+      }
+      else {
+        ASSERT_EQ(original_shuffle_order, shuffle_order());
+      }
+    };
+
+    // Each bit is a moved row.
+    for (int moved = 1; moved < (1 << kCount); ++moved) {
+      for (int pos = -1; pos <= kCount; ++pos) {
+        SCOPED_TRACE(testing::Message() << "shuffle " << static_cast<int>(shuffle_mode) << " moved " << moved << " pos " << pos);
+        QList<int> rows;
+        PlaylistItemPtrList items_before;
+        PlaylistItemPtrList items_moved;
+        PlaylistItemPtrList items_after;
+        for (int row = 0; row < kCount; ++row) {
+          if (moved & (1 << row)) {
+            rows << row;
+            items_moved << items[row];
+          }
+          else if (pos == -1 || row < pos) {
+            items_before << items[row];
+          }
+          else {
+            items_after << items[row];
+          }
+        }
+        const PlaylistItemPtrList expected_items = items_before + items_moved + items_after;
+
+        MoveRows(rows, pos);
+        check(expected_items);
+        playlist_.undo_stack()->undo();
+        check(items);
+        playlist_.undo_stack()->redo();
+        check(expected_items);
+        playlist_.undo_stack()->undo();
+        check(items);
+        if (HasFatalFailure()) return;
+      }
+    }
+  }
+
+}
+
 }  // namespace

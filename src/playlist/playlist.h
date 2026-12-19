@@ -441,6 +441,7 @@ class Playlist : public QAbstractListModel {
   void MoveItemsWithoutUndo(const QList<int> &source_rows, int pos);
   void MoveItemWithoutUndo(const int source, const int dest);
   void MoveItemsWithoutUndo(int start, const QList<int> &dest_rows);
+  void MoveItemsToRows(const QList<int> &new_rows);
   void ReOrderWithoutUndo(const PlaylistItemPtrList &new_items);
   // Used by the sort undo command.
   void SetSortState(const bool is_sorted, const Column sort_column, const Qt::SortOrder sort_order);

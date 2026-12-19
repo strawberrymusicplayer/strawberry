@@ -1251,63 +1251,59 @@ void Playlist::MoveItemWithoutUndo(const int source, const int dest) {
   MoveItemsWithoutUndo(QList<int>() << source, dest);
 }
 
-void Playlist::MoveItemsWithoutUndo(const QList<int> &source_rows, int pos) {
+void Playlist::MoveItemsToRows(const QList<int> &new_rows) {
 
-  Q_EMIT layoutAboutToBeChanged();
-
-  PlaylistItemPtrList old_items = items_;
-  PlaylistItemPtrList moved_items;
-  moved_items.reserve(source_rows.count());
-
-  if (pos < 0) {
-    pos = static_cast<int>(items_.count());
-  }
-
-  // Take the items out of the list first, keeping track of whether the insertion point changes
-  int offset = 0;
-  int start = pos;
-  for (const int source_row : source_rows) {
-    moved_items << items_.takeAt(source_row - offset);
-    if (pos > source_row) {
-      --start;
-    }
-    ++offset;
-  }
-
-  // Put the items back in
-  for (int i = start; i < start + moved_items.count(); ++i) {
-    moved_items[i - start]->RemoveForegroundColor(kDynamicHistoryPriority);
-    items_.insert(i, moved_items[i - start]);
+  const PlaylistItemPtrList old_items = items_;
+  for (int row = 0; row < old_items.count(); ++row) {
+    items_[new_rows[row]] = old_items[row];
   }
   InvalidateItemRows();
 
   // Update persistent indexes
-  const QModelIndexList pidx_list = persistentIndexList();
-  for (const QModelIndex &pidx : pidx_list) {
-    const int dest_offset = static_cast<int>(source_rows.indexOf(pidx.row()));
-    if (dest_offset != -1) {
-      // This index was moved
-      changePersistentIndex(pidx, index(start + dest_offset, pidx.column(), QModelIndex()));
-    }
-    else {
-      int d = 0;
-      for (int source_row : source_rows) {
-        if (pidx.row() > source_row) d--;
-      }
-      if (pidx.row() + d >= start) d += static_cast<int>(source_rows.count());
-
-      changePersistentIndex(pidx, index(pidx.row() + d, pidx.column(), QModelIndex()));
-    }
+  const QModelIndexList old_indexes = persistentIndexList();
+  QModelIndexList new_indexes;
+  new_indexes.reserve(old_indexes.count());
+  for (const QModelIndex &idx : old_indexes) {
+    new_indexes << index(new_rows[idx.row()], idx.column());
   }
+  changePersistentIndexList(old_indexes, new_indexes);
 
-  // Update virtual items
+  // Update virtual items, without shuffle they are in the order of the rows.
   if (ShuffleMode() != PlaylistSequence::ShuffleMode::Off) {
-    const QHash<const PlaylistItem*, int> new_rows_of_items = FirstRowsOfItems(items_);
-    const QList<int> old_virtual_items = virtual_items_;
-    for (int i = 0; i < virtual_items_.count(); ++i) {
-      virtual_items_[i] = new_rows_of_items.value(&*old_items[old_virtual_items[i]], -1);
+    for (int &virtual_item : virtual_items_) {
+      virtual_item = new_rows[virtual_item];
     }
   }
+
+}
+
+void Playlist::MoveItemsWithoutUndo(const QList<int> &source_rows, int pos) {
+
+  const int count = static_cast<int>(items_.count());
+  const int moved_count = static_cast<int>(source_rows.count());
+
+  if (pos < 0) {
+    pos = count;
+  }
+
+  // The moved items are inserted after the items before the position which are not moved.
+  const int start = pos - static_cast<int>(std::count_if(source_rows.begin(), source_rows.end(), [pos](const int source_row) { return source_row < pos; }));
+
+  QList<int> new_rows(count, -1);
+  for (int i = 0; i < moved_count; ++i) {
+    new_rows[source_rows[i]] = start + i;
+    items_[source_rows[i]]->RemoveForegroundColor(kDynamicHistoryPriority);
+  }
+  int next_row = 0;
+  for (int &new_row : new_rows) {
+    if (new_row != -1) continue;
+    if (next_row == start) next_row += moved_count;
+    new_row = next_row++;
+  }
+
+  Q_EMIT layoutAboutToBeChanged();
+
+  MoveItemsToRows(new_rows);
 
   // Update current virtual index
   if (current_item_index_.isValid()) {
@@ -1332,64 +1328,32 @@ void Playlist::MoveItemsWithoutUndo(const QList<int> &source_rows, int pos) {
 
 void Playlist::MoveItemsWithoutUndo(int start, const QList<int> &dest_rows) {
 
+  const int count = static_cast<int>(items_.count());
+  const int moved_count = static_cast<int>(dest_rows.count());
+
+  // This is the position the items were moved to, the moved items are after the items before the position which were not moved.
+  start -= static_cast<int>(std::count_if(dest_rows.begin(), dest_rows.end(), [start](const int dest_row) { return dest_row < start; }));
+  if (start < 0) {
+    start = count - moved_count;
+  }
+
+  QList<int> new_rows(count, -1);
+  QList<bool> is_dest_row(count, false);
+  for (int i = 0; i < moved_count; ++i) {
+    new_rows[start + i] = dest_rows[i];
+    is_dest_row[dest_rows[i]] = true;
+  }
+  // The other items keep their order in the rows between them.
+  int next_row = 0;
+  for (int &new_row : new_rows) {
+    if (new_row != -1) continue;
+    while (is_dest_row[next_row]) ++next_row;
+    new_row = next_row++;
+  }
+
   Q_EMIT layoutAboutToBeChanged();
 
-  PlaylistItemPtrList old_items = items_;
-  PlaylistItemPtrList moved_items;
-  moved_items.reserve(dest_rows.count());
-
-  int pos = start;
-  for (const int dest_row : dest_rows) {
-    if (dest_row < pos) --start;
-  }
-
-  if (start < 0) {
-    start = static_cast<int>(items_.count() - dest_rows.count());
-  }
-
-  // Take the items out of the list first
-  for (int i = 0; i < dest_rows.count(); ++i) {
-    moved_items << items_.takeAt(start);
-  }
-
-  // Put the items back in
-  int offset = 0;
-  for (int dest_row : dest_rows) {
-    items_.insert(dest_row, moved_items[offset]);
-    offset++;
-  }
-  InvalidateItemRows();
-
-  // Update persistent indexes
-  const QModelIndexList pidx_list = persistentIndexList();
-  for (const QModelIndex &pidx : pidx_list) {
-    if (pidx.row() >= start && pidx.row() < start + dest_rows.count()) {
-      // This index was moved
-      const int i = pidx.row() - start;
-      changePersistentIndex(pidx, index(dest_rows[i], pidx.column(), QModelIndex()));
-    }
-    else {
-      int d = 0;
-      if (pidx.row() >= start + dest_rows.count()) {
-        d -= static_cast<int>(dest_rows.count());
-      }
-
-      for (int dest_row : dest_rows) {
-        if (pidx.row() + d >= dest_row) d++;
-      }
-
-      changePersistentIndex(pidx, index(pidx.row() + d, pidx.column(), QModelIndex()));
-    }
-  }
-
-  // Update virtual items
-  if (ShuffleMode() != PlaylistSequence::ShuffleMode::Off) {
-    const QHash<const PlaylistItem*, int> new_rows_of_items = FirstRowsOfItems(items_);
-    const QList<int> old_virtual_items = virtual_items_;
-    for (int i = 0; i < virtual_items_.count(); ++i) {
-      virtual_items_[i] = new_rows_of_items.value(&*old_items[old_virtual_items[i]], -1);
-    }
-  }
+  MoveItemsToRows(new_rows);
 
   // Update current virtual index
   if (current_item_index_.isValid()) {
