@@ -36,6 +36,7 @@
 #include <QFileDialog>
 #include <QHeaderView>
 #include <QIODevice>
+#include <QKeySequence>
 #include <QList>
 #include <QMimeData>
 #include <QModelIndex>
@@ -56,6 +57,7 @@
 #include <QTimer>
 #include <QUndoStack>
 #include <QUrl>
+#include <QWidget>
 #include <QtEvents>
 
 #include "includes/scoped_ptr.h"
@@ -2078,6 +2080,46 @@ TEST_F(PlaylistManagerTest, AutoSortSettingIsAppliedToAllPlaylists) {
     ASSERT_TRUE(playlist->is_sorted());
     playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"0"_s));
     EXPECT_EQ(u"0"_s, titles(playlist).constLast());
+  }
+
+}
+
+// Regression test: the undo and redo shortcuts didn't work when the playlist toolbar was hidden.
+TEST_F(PlaylistScrollPositionTest, UndoShortcutsWorkWithHiddenToolbar) {
+
+  const auto settings_guard = qScopeGuard([]() { Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup)); });
+
+  ShowContainer();
+  if (HasFatalFailure()) return;
+  playlist_container_.activateWindow();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&playlist_container_));
+  QWidget *toolbar = playlist_container_.findChild<QWidget*>(u"toolbar"_s);
+  ASSERT_NE(nullptr, toolbar);
+
+  for (const bool show_toolbar : {true, false}) {
+    SCOPED_TRACE(show_toolbar);
+    {
+      Settings s;
+      s.beginGroup(PlaylistSettings::kSettingsGroup);
+      s.setValue(PlaylistSettings::kShowToolbar, show_toolbar);
+      s.endGroup();
+    }
+    playlist_container_.ReloadSettings();
+    ASSERT_EQ(show_toolbar, toolbar->isVisible());
+
+    // The actions are created again for each playlist.
+    for (const QString &name : {u"First"_s, u"Second"_s}) {
+      playlist_manager_->New(name);
+      WaitForOpenPlaylistsRestored();
+      const Playlist *playlist = playlist_manager_->current();
+      playlist_manager_->current()->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Song"_s));
+      playlist_container_.view()->setFocus();
+
+      QTest::keySequence(playlist_container_.view(), QKeySequence(QKeySequence::Undo));
+      EXPECT_EQ(0, playlist->rowCount(QModelIndex()));
+      QTest::keySequence(playlist_container_.view(), QKeySequence(QKeySequence::Redo));
+      EXPECT_EQ(1, playlist->rowCount(QModelIndex()));
+    }
   }
 
 }

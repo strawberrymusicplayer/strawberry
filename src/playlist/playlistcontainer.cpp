@@ -256,6 +256,10 @@ void PlaylistContainer::SetViewModel(Playlist *playlist, const int scroll_positi
   ui_->undo->setDefaultAction(undo_);
   ui_->redo->setDefaultAction(redo_);
 
+  // The shortcuts of the actions on the toolbar buttons don't work when the toolbar is hidden.
+  addAction(undo_);
+  addAction(redo_);
+
   Q_EMIT UndoRedoActionsChanged(undo_, redo_);
 
 }
