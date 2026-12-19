@@ -1035,7 +1035,7 @@ void PlaylistView::JumpToCurrentlyPlayingTrack() {
   QModelIndex current = playlist_->filter()->mapFromSource(playlist_->index(playlist_->current_row(), 0));
   if (!current.isValid()) return;
 
-  if (visibleRegion().boundingRect().contains(visualRect(current))) return;
+  if (viewport()->rect().contains(visualRect(current))) return;
 
   // Usage of the "Jump to the currently playing track" action shall enable autoscroll
   inhibit_autoscroll_ = false;

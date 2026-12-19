@@ -24,6 +24,7 @@
 #include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
+#include <QCoreApplication>
 #include <QContextMenuEvent>
 #include <QEvent>
 #include <QHeaderView>
@@ -35,6 +36,7 @@
 #include <QImage>
 #include <QList>
 #include <QMetaObject>
+#include <QScrollBar>
 #include <QString>
 #include <QTest>
 #include <QTimeLine>
@@ -637,5 +639,43 @@ TEST_F(PlaylistViewTest, HeaderMenuHasMoodColumn) {
 #else
   EXPECT_FALSE(titles.contains(Playlist::column_name(Playlist::Column::Moodbar)));
 #endif
+
+}
+
+// Regression test: the header was included in the visible area, so the playlist was not scrolled to the playing track when it was just below the last visible row.
+TEST_F(PlaylistViewTest, JumpToCurrentlyPlayingTrackShowsRowBelowLastVisibleRow) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 200; ++i) songs << MakeSong(QString::number(i));
+  playlist.InsertSongs(songs);
+  TestPlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  view.setHeaderHidden(false);
+  QCoreApplication::processEvents();
+
+  const auto row_rect = [&view](const int row) { return view.visualRect(view.model()->index(row, 0)); };
+  const auto row_is_shown = [&view, row_rect](const int row) { return view.viewport()->rect().contains(row_rect(row)); };
+
+  ASSERT_EQ(0, view.verticalScrollBar()->value());
+  ASSERT_TRUE(row_is_shown(0));
+  int row = 0;
+  while (row < playlist.rowCount() && row_is_shown(row)) ++row;
+  ASSERT_LT(row, playlist.rowCount());
+  // The row is not fully shown, but it would be if the header was part of the visible area.
+  ASSERT_GT(row_rect(row).bottom(), view.viewport()->rect().bottom());
+  ASSERT_TRUE(view.rect().contains(row_rect(row)));
+
+  // A row which is shown is not scrolled to.
+  playlist.set_current_row(row - 1, Playlist::AutoScroll::Never);
+  view.JumpToCurrentlyPlayingTrack();
+  EXPECT_EQ(0, view.verticalScrollBar()->value());
+
+  playlist.set_current_row(row, Playlist::AutoScroll::Never);
+  ASSERT_EQ(0, view.verticalScrollBar()->value());
+  view.JumpToCurrentlyPlayingTrack();
+  EXPECT_GT(view.verticalScrollBar()->value(), 0);
+  EXPECT_TRUE(row_is_shown(row));
 
 }
