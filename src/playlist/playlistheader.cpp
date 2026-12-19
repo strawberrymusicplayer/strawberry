@@ -194,9 +194,13 @@ void PlaylistHeader::ClearSorting() {
 }
 
 void PlaylistHeader::HideCurrent() {
+
   if (menu_section_ == -1) return;
 
   SetSectionHidden(menu_section_, true);
+
+  Q_EMIT SectionVisibilityChanged(menu_section_, !isSectionHidden(menu_section_));
+
 }
 
 void PlaylistHeader::SetColumnAlignment(QAction *action) {

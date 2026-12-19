@@ -23,11 +23,14 @@
 
 #include <QAbstractItemView>
 #include <QApplication>
+#include <QContextMenuEvent>
+#include <QEvent>
 #include <QHeaderView>
 #include <QModelIndex>
 #include <QWidget>
 #include <QColor>
 #include <QPalette>
+#include <QPoint>
 #include <QImage>
 #include <QMetaObject>
 #include <QString>
@@ -47,6 +50,7 @@
 #include "covermanager/albumcoverloaderresult.h"
 #include "playlist/playlist.h"
 #include "playlist/playlistfilter.h"
+#include "playlist/playlistheader.h"
 #include "playlist/playlistview.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -544,5 +548,58 @@ TEST_F(PlaylistViewTest, RemoveSelectedMakesNextRowCurrent) {
   EXPECT_EQ(0, playlist.rowCount());
   EXPECT_FALSE(view.currentIndex().isValid());
   EXPECT_FALSE(view.selectionModel()->hasSelection());
+
+}
+
+// Regression test: a column hidden with "Hide" in the header menu was shown again when switching to another playlist, when the columns were not stretched.
+TEST_F(PlaylistViewTest, ColumnHiddenFromMenuStaysHiddenInOtherPlaylist) {
+
+  Playlist first_playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  Playlist second_playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 2);
+  // Showing the menu sends a leave event, which uses the rating delegate, and that is only created by Init().
+  class TestPlaylistView : public PlaylistView {
+   protected:
+    void leaveEvent(QEvent *event) override { Q_UNUSED(event) }
+  };
+  TestPlaylistView view;
+  ShowView(&first_playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  PlaylistHeader *header = view.findChild<PlaylistHeader*>();
+  ASSERT_NE(nullptr, header);
+  const int title_column = static_cast<int>(Playlist::Column::Title);
+  const int artist_column = static_cast<int>(Playlist::Column::Artist);
+  const int length_column = static_cast<int>(Playlist::Column::Length);
+  header->SetStretchEnabled(false);
+  ShowOnlyTitleArtistAndLength(&view);
+  for (const int column : {title_column, artist_column, length_column}) {
+    header->resizeSection(column, 90);
+  }
+
+  const auto hide_from_menu = [header](const int column) {
+    const QPoint position(header->sectionViewportPosition(column) + header->sectionSize(column) / 2, 1);
+    QContextMenuEvent event(QContextMenuEvent::Mouse, position, position);
+    header->contextMenuEvent(&event);
+    if (QWidget *menu = QApplication::activePopupWidget()) menu->close();
+    QMetaObject::invokeMethod(header, "HideCurrent", Qt::DirectConnection);
+  };
+  const auto switch_playlist = [&view](Playlist *playlist) {
+    view.setModel(playlist->filter());
+    view.SetPlaylist(playlist);
+  };
+
+  hide_from_menu(artist_column);
+  ASSERT_TRUE(header->isSectionHidden(artist_column));
+  switch_playlist(&second_playlist);
+  EXPECT_TRUE(header->isSectionHidden(artist_column));
+  EXPECT_FALSE(header->isSectionHidden(title_column));
+  EXPECT_FALSE(header->isSectionHidden(length_column));
+
+  // The last visible column can't be hidden.
+  hide_from_menu(length_column);
+  hide_from_menu(title_column);
+  switch_playlist(&first_playlist);
+  EXPECT_TRUE(header->isSectionHidden(length_column));
+  EXPECT_FALSE(header->isSectionHidden(title_column));
 
 }
