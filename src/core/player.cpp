@@ -63,6 +63,7 @@
 #include "playlist/playlistitem.h"
 #include "playlist/playlistmanager.h"
 #include "playlist/playlistsequence.h"
+#include "queue/queue.h"
 #include "equalizer/equalizer.h"
 #include "analyzer/analyzercontainer.h"
 
@@ -509,7 +510,8 @@ void Player::NextItem(const EngineBase::TrackChangeFlags change, const Playlist:
   Playlist *active_playlist = playlist_manager_->active();
 
   // If we received too many errors in auto change, with repeat enabled, we stop
-  if (change & EngineBase::TrackChangeType::Auto) {
+  // The filter can have no matches, so without errors this doesn't apply, and queued tracks are only played once, so these can't loop.
+  if (change & EngineBase::TrackChangeType::Auto && nb_errors_received_ > 0 && active_playlist->queue()->is_empty()) {
     const PlaylistSequence::RepeatMode repeat_mode = active_playlist->RepeatMode();
     if (repeat_mode != PlaylistSequence::RepeatMode::Off) {
       if ((repeat_mode == PlaylistSequence::RepeatMode::Track && nb_errors_received_ >= 3) || (nb_errors_received_ >= playlist_manager_->active()->filter()->rowCount())) {

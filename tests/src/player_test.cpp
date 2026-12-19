@@ -79,6 +79,7 @@
 #include "playlist/playlistmanager.h"
 #include "playlist/playlistsequence.h"
 #include "playlist/playlistview.h"
+#include "queue/queue.h"
 #include "smartplaylists/playlistgenerator.h"
 #include "tagger/taggerclient.h"
 #include "mock_settingsprovider.h"
@@ -395,6 +396,20 @@ class PlayerTest : public ::testing::Test {
     s.remove("playback_playlist");
     s.remove("playback_position");
     s.endGroup();
+  }
+
+  // Playback stops at the first track which fails to load by default.
+  void SetContinueOnError(const bool enabled) {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    if (enabled) {
+      s.setValue(PlaylistSettings::kContinueOnError, true);
+    }
+    else {
+      s.remove(PlaylistSettings::kContinueOnError);
+    }
+    s.endGroup();
+    player_->ReloadSettings();
   }
 
   static void RemoveCrossfadeSettings() {
@@ -799,6 +814,65 @@ TEST_F(PlayerTest, PreviousWithoutCurrentTrackPlaysPreviousTrack) {
     EXPECT_FALSE(player_->PreviousWouldRestartTrack());
     player_->Previous();
     EXPECT_EQ(1, playlist->current_row());
+  }
+
+}
+
+// Regression test: with repeat, playback stopped after the current track when the filter had no matches, so queued tracks were not played, and the track was not repeated.
+TEST_F(PlayerTest, NextWithRepeatAndFilterWithoutMatches) {
+
+  UseTestEngine();
+  const auto cleanup = qScopeGuard([this]() { SetContinueOnError(false); });
+  SetContinueOnError(true);
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertItems(PlaylistItemPtrList() << MakeItem(u"third"_s));
+  playlist->filter()->SetFilterString(u"nomatch"_s);
+  ASSERT_EQ(0, playlist->filter()->rowCount());
+  const auto play_first_track = [this]() {
+    PlayTrackLoadingAsynchronously(0);
+    LoadSucceeded(QUrl(u"test:first"_s), QUrl(u"https://example.com/first"_s));
+  };
+
+  sequence_.SetRepeatMode(PlaylistSequence::RepeatMode::Playlist);
+  play_first_track();
+  if (HasFatalFailure()) return;
+  playlist->queue()->ToggleTracks(QModelIndexList() << playlist->index(1, 0) << playlist->index(2, 0));
+  TrackEnded();
+  EXPECT_EQ(1, playlist->current_row());
+
+  // The next queued track is also played when a queued track fails to load.
+  LoadFailed(QUrl(u"test:second"_s));
+  EXPECT_TRUE(QTest::qWaitFor([playlist]() { return playlist->current_row() == 2; }, 5000));
+  EXPECT_TRUE(playlist->queue()->is_empty());
+
+  // There is nothing left to play.
+  LoadSucceeded(QUrl(u"test:third"_s), QUrl(u"https://example.com/third"_s));
+  TrackEnded();
+  EXPECT_EQ(-1, playlist->current_row());
+
+  sequence_.SetRepeatMode(PlaylistSequence::RepeatMode::Track);
+  play_first_track();
+  if (HasFatalFailure()) return;
+  TrackEnded();
+  EXPECT_EQ(0, playlist->current_row());
+
+}
+
+// With repeat, playback stops when none of the tracks can be played.
+TEST_F(PlayerTest, RepeatStopsWhenAllTracksFail) {
+
+  UseTestEngine();
+  const auto cleanup = qScopeGuard([this]() { SetContinueOnError(false); });
+  SetContinueOnError(true);
+  url_handler_.load_error = true;
+
+  for (const PlaylistSequence::RepeatMode repeat_mode : {PlaylistSequence::RepeatMode::Playlist, PlaylistSequence::RepeatMode::Track}) {
+    SCOPED_TRACE(static_cast<int>(repeat_mode));
+    sequence_.SetRepeatMode(repeat_mode);
+    url_handler_.started_urls.clear();
+    player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, true);
+    EXPECT_TRUE(QTest::qWaitFor([this]() { return playlist_manager_->active()->current_row() == -1; }, 5000));
+    EXPECT_EQ(2, url_handler_.started_urls.count());
   }
 
 }
