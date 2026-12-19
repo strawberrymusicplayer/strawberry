@@ -1552,12 +1552,17 @@ void PlaylistView::Stopped() {
 
 void PlaylistView::AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResult &result) {
 
-  if ((song != Song() && song_playing_ == Song()) || result.album_cover.image == current_song_cover_art_) return;
+  if (song != Song() && song_playing_ == Song()) return;
 
-  current_song_cover_art_ = result.album_cover.image;
+  // Without a cover, the image is the default cover, which is not used as the background.
+  const bool has_cover = result.success && result.type != AlbumCoverLoaderResult::Type::None && result.type != AlbumCoverLoaderResult::Type::Unset;
+  const QImage cover_art = has_cover ? result.album_cover.image : QImage();
+  if (cover_art == current_song_cover_art_) return;
+
+  current_song_cover_art_ = cover_art;
 
   if (background_image_type_ == AppearanceSettings::BackgroundImageType::Album) {
-    set_background_image(result.success && result.type != AlbumCoverLoaderResult::Type::None && result.type != AlbumCoverLoaderResult::Type::Unset ? current_song_cover_art_ : QImage());
+    set_background_image(current_song_cover_art_);
     force_background_redraw_ = true;
     update();
   }

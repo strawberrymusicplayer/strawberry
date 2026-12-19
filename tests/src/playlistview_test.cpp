@@ -109,12 +109,12 @@ class PlaylistViewTest : public ::testing::Test {
     return song;
   }
 
-  static void Play(PlaylistView *view, const Song &song, const QColor &color) {
+  static void Play(PlaylistView *view, const Song &song, const QColor &color, const AlbumCoverLoaderResult::Type type = AlbumCoverLoaderResult::Type::Manual) {
     QImage image(100, 100, QImage::Format_ARGB32);
     image.fill(color);
     AlbumCoverImageResult album_cover;
     album_cover.image = image;
-    const AlbumCoverLoaderResult result(true, AlbumCoverLoaderResult::Type::Manual, album_cover);
+    const AlbumCoverLoaderResult result(type != AlbumCoverLoaderResult::Type::None, type, album_cover);
     QMetaObject::invokeMethod(view, "SongChanged", Qt::DirectConnection, Q_ARG(Song, song));
     QMetaObject::invokeMethod(view, "AlbumCoverLoaded", Qt::DirectConnection, Q_ARG(Song, song), Q_ARG(AlbumCoverLoaderResult, result));
   }
@@ -803,5 +803,47 @@ TEST_F(PlaylistViewTest, GlowStartsAgainWhenEnabled) {
   set_glow_enabled(true);
   view.ReloadSettings();
   EXPECT_FALSE(is_glowing());
+
+}
+
+// Regression test: when the background was changed to the album cover in the settings while playing a song without a cover, the default cover was used as the background.
+TEST_F(PlaylistViewTest, DefaultCoverIsNotUsedAsBackground) {
+
+  const auto set_background_type = [](PlaylistView *view, const AppearanceSettings::BackgroundImageType background_image_type) {
+    Settings s;
+    s.beginGroup(AppearanceSettings::kSettingsGroup);
+    s.setValue(AppearanceSettings::kBackgroundImageType, static_cast<int>(background_image_type));
+    s.endGroup();
+    view->ReloadSettings();
+  };
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  // The image is the default cover when the song has no cover, or when the cover is unset.
+  for (const AlbumCoverLoaderResult::Type type : {AlbumCoverLoaderResult::Type::None, AlbumCoverLoaderResult::Type::Unset}) {
+    SCOPED_TRACE(static_cast<int>(type));
+
+    set_background_type(&view, AppearanceSettings::BackgroundImageType::None);
+    Play(&view, MakeSong(u"No cover"_s), Qt::red, type);
+    set_background_type(&view, AppearanceSettings::BackgroundImageType::Album);
+    ASSERT_TRUE(WaitForFade(&view));
+    EXPECT_FALSE(IsRed(BackgroundColor(&view))) << BackgroundColor(&view).name().toStdString();
+
+    // A cover is used as the background, also when it was loaded before the background was changed.
+    set_background_type(&view, AppearanceSettings::BackgroundImageType::None);
+    Play(&view, MakeSong(u"Cover"_s), Qt::green);
+    set_background_type(&view, AppearanceSettings::BackgroundImageType::Album);
+    ASSERT_TRUE(WaitForFade(&view));
+    EXPECT_TRUE(IsGreen(BackgroundColor(&view))) << BackgroundColor(&view).name().toStdString();
+
+    // The cover is removed from the background when the next song has no cover.
+    Play(&view, MakeSong(u"No cover"_s), Qt::red, type);
+    ASSERT_TRUE(WaitForFade(&view));
+    EXPECT_FALSE(IsGreen(BackgroundColor(&view))) << BackgroundColor(&view).name().toStdString();
+    EXPECT_FALSE(IsRed(BackgroundColor(&view))) << BackgroundColor(&view).name().toStdString();
+  }
 
 }
