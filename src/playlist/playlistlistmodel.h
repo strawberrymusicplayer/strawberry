@@ -92,6 +92,7 @@ class PlaylistListModel : public QStandardItemModel {
  private:
   void AddRowMappings(const QModelIndex &begin, const QModelIndex &end);
   void AddRowItem(QStandardItem *item);
+  void RemoveRowItem(const QStandardItem *item);
   void UpdatePathsRecursive(const QModelIndex &parent);
 
  private:

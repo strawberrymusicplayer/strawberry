@@ -126,25 +126,27 @@ void PlaylistListModel::AddRowItem(QStandardItem *item) {
 void PlaylistListModel::RowsAboutToBeRemoved(const QModelIndex &parent, const int start, const int end) {
 
   for (int i = start; i <= end; ++i) {
-    const QModelIndex idx = index(i, 0, parent);
-    const QStandardItem *item = itemFromIndex(idx);
+    RemoveRowItem(itemFromIndex(index(i, 0, parent)));
+  }
 
-    switch (idx.data(Role_Type).toInt()) {
-      case Type_Playlist:{
-        const int id = idx.data(Role_PlaylistId).toInt();
-        QMap<int, QStandardItem*>::const_iterator it = playlists_by_id_.constFind(id);
-        if (it != playlists_by_id_.constEnd() && it.value() == item) {
-          playlists_by_id_.erase(it);
-        }
-        break;
-      }
+}
 
-      case Type_Folder:
-        break;
+void PlaylistListModel::RemoveRowItem(const QStandardItem *item) {
 
-      default:
-        break;
+  if (!item) return;
+
+  if (item->data(Role_Type).toInt() == Type_Playlist) {
+    const int id = item->data(Role_PlaylistId).toInt();
+    // When the item was moved, the playlist already has a new item.
+    QMap<int, QStandardItem*>::const_iterator it = playlists_by_id_.constFind(id);
+    if (it != playlists_by_id_.constEnd() && it.value() == item) {
+      playlists_by_id_.erase(it);
     }
+  }
+
+  // The items inside are deleted with the item, but only the removal of the item itself is signaled.
+  for (int i = 0; i < item->rowCount(); ++i) {
+    RemoveRowItem(item->child(i));
   }
 
 }
@@ -169,8 +171,10 @@ QStandardItem *PlaylistListModel::FolderByPath(const QString &path) {
 
     const int child_count = parent->rowCount();
     for (int i = 0; i < child_count; ++i) {
-      if (parent->child(i)->data(Qt::DisplayRole).toString() == part) {
-        matching_child = parent->child(i);
+      QStandardItem *child = parent->child(i);
+      // A playlist can have the same name as the folder.
+      if (child->data(Role_Type).toInt() == Type_Folder && child->data(Qt::DisplayRole).toString() == part) {
+        matching_child = child;
         break;
       }
     }
