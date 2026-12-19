@@ -185,6 +185,8 @@ class Playlist : public QAbstractListModel {
 
   // Persistence
   void ScheduleSave();
+  // Saves only the metadata of the item, not the whole playlist.
+  void ScheduleSaveItem(const PlaylistItemPtr &item);
 
   // Accessors
   PlaylistFilter *filter() const;
@@ -470,7 +472,6 @@ class Playlist : public QAbstractListModel {
   void ReloadItemComplete(const QPersistentModelIndex &idx, PlaylistItemPtr item, const Song &new_metadata, const quint64 save_generation, const Song &fallback_metadata, const bool saved);
   void ItemsLoaded();
   void ForceScheduleSave();
-  void ScheduleSaveItem(const PlaylistItemPtr &item);
   void ScheduleSaveLastPlayed();
   void Save();
 

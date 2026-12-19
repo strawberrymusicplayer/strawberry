@@ -2124,4 +2124,39 @@ TEST_F(PlaylistScrollPositionTest, UndoShortcutsWorkWithHiddenToolbar) {
 
 }
 
+// Metadata fetched for a streaming song is applied by the main window with UpdateItemMetadata(), and saved with ScheduleSaveItem().
+TEST_F(PlaylistManagerTest, FetchedStreamingMetadataIsSaved) {
+
+  const int id = AddPlaylistWithPendingItem(true);
+  Playlist *playlist = playlist_manager_->playlist(id);
+  PlaylistItemPtrList new_items;
+  for (const QString &track_id : {u"1"_s, u"2"_s}) {
+    Song song(Song::Source::Spotify);
+    song.Init(u"Old title"_s, u"Old artist"_s, u"Old album"_s, 123);
+    song.set_song_id(track_id);
+    song.set_url(QUrl(u"spotify:track:"_s + track_id));
+    new_items << PlaylistItem::NewFromSong(song);
+  }
+  playlist->InsertItems(new_items);
+  playlist->SavePending();
+  ASSERT_EQ(3, WaitForSavedItems(id).count());
+
+  const PlaylistItemPtr item = playlist->item_at(1);
+  Song fetched_song = item->OriginalMetadata();
+  fetched_song.set_title(u"New title"_s);
+  fetched_song.set_genre(u"New genre"_s);
+  ASSERT_TRUE(playlist->UpdateItemMetadata(1, item, fetched_song, false));
+  playlist->ScheduleSaveItem(item);
+
+  // The save timer saves it, without other changes to the playlist.
+  ASSERT_TRUE(QTest::qWaitFor([this, id]() { return playlist_backend_->GetPlaylistItems(id).value(1)->OriginalMetadata().title() == u"New title"_s; }, 10000));
+  const PlaylistItemPtrList saved_items = playlist_backend_->GetPlaylistItems(id);
+  ASSERT_EQ(3, saved_items.count());
+  EXPECT_EQ(u"New genre"_s, saved_items.at(1)->OriginalMetadata().genre());
+  EXPECT_EQ(u"Old artist"_s, saved_items.at(1)->OriginalMetadata().artist());
+  EXPECT_EQ(u"Added"_s, saved_items.at(0)->OriginalMetadata().title());
+  EXPECT_EQ(u"Old title"_s, saved_items.at(2)->OriginalMetadata().title());
+
+}
+
 }  // namespace
