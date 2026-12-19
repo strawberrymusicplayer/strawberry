@@ -24,6 +24,7 @@
 #include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
+#include <QByteArray>
 #include <QCoreApplication>
 #include <QContextMenuEvent>
 #include <QEvent>
@@ -35,11 +36,14 @@
 #include <QObject>
 #include <QPaintEvent>
 #include <QPoint>
+#include <QPointF>
 #include <QImage>
 #include <QList>
 #include <QMetaObject>
+#include <QMimeData>
 #include <QRegion>
 #include <QScrollBar>
+#include <QSignalSpy>
 #include <QString>
 #include <QTest>
 #include <QTimeLine>
@@ -48,6 +52,7 @@
 #include <QItemSelection>
 #include <QStringList>
 #include <QUndoStack>
+#include <QtEvents>
 
 #include "core/settings.h"
 #include "core/song.h"
@@ -878,5 +883,65 @@ TEST_F(PlaylistViewTest, SwitchingPlaylistDeletesOldSelectionModels) {
       EXPECT_EQ(1, view.selectionModel()->selectedRows().constFirst().row());
     }
   }
+
+}
+
+// Regression test: after something which can't be dropped was dragged over the playlist, mouse moves were ignored with Qt before 6.7, which doesn't send a leave event then.
+TEST_F(PlaylistViewTest, MouseMovesWorkAfterRejectedDrag) {
+
+  // The rating delegate is only created by Init(), it's not used when the rating is locked.
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kRatingLocked, true);
+    s.endGroup();
+  }
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"A"_s) << MakeSong(u"B"_s));
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  view.setDragDropMode(QAbstractItemView::DragDrop);
+
+  const auto position = [&view](const int row) { return view.visualRect(view.model()->index(row, 0)).center(); };
+  const auto move_mouse = [&view, &position](const int row) {
+    const QPointF pos = position(row);
+    QMouseEvent event(QEvent::MouseMove, pos, view.viewport()->mapToGlobal(pos), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(view.viewport(), &event);
+  };
+  const auto drag_enter = [&view, &position](const QMimeData *mimedata) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+    const QPointF pos = position(0);
+#else
+    const QPoint pos = position(0);
+#endif
+    QDragEnterEvent event(pos, Qt::CopyAction, mimedata, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(view.viewport(), &event);
+    return event.isAccepted();
+  };
+  QSignalSpy spy_entered(&view, &QAbstractItemView::entered);
+
+  move_mouse(0);
+  ASSERT_EQ(1, spy_entered.count());
+
+  // No leave event is sent after the rejected drag.
+  QMimeData rejected_mimedata;
+  rejected_mimedata.setData(u"application/x-unknown"_s, QByteArray("0"));
+  ASSERT_FALSE(drag_enter(&rejected_mimedata));
+  move_mouse(1);
+  EXPECT_EQ(2, spy_entered.count());
+
+  // Mouse moves are still ignored during a drag which can be dropped.
+  QMimeData accepted_mimedata;
+  accepted_mimedata.setUrls(QList<QUrl>() << QUrl(u"https://example.com/song"_s));
+  spy_entered.clear();
+  ASSERT_TRUE(drag_enter(&accepted_mimedata));
+  move_mouse(0);
+  move_mouse(0);
+  EXPECT_EQ(0, spy_entered.count());
+  QDragLeaveEvent drag_leave_event;
+  QCoreApplication::sendEvent(view.viewport(), &drag_leave_event);
+  move_mouse(0);
+  EXPECT_EQ(1, spy_entered.count());
 
 }

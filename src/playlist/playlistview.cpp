@@ -1250,7 +1250,8 @@ void PlaylistView::dragEnterEvent(QDragEnterEvent *event) {
 
   QTreeView::dragEnterEvent(event);
   cached_tree_ = QPixmap();
-  drag_over_ = true;
+  // Qt before 6.7 doesn't send a leave event when the drag was rejected.
+  drag_over_ = event->isAccepted();
 
 }
 
