@@ -723,8 +723,10 @@ int Playlist::PreviousVirtualIndex(int i, const bool ignore_repeat_track) const 
   }
 
   // Without a current item, i is the position before the removed current item, so i itself is the first candidate.
+  // When the removal was undone, i is the position of the removed current item itself.
   // Cap it at the last valid index, since i is past the end of the list when wrapping around.
-  const int first_candidate = std::min(current_item_index_.isValid() ? i - 1 : i, static_cast<int>(virtual_items_.count()) - 1);
+  const bool position_is_current = current_item_index_.isValid() || (!removed_current_item_uuid_.isNull() && i >= 0 && i < virtual_items_.count() && item_at(virtual_items_[i])->uuid() == removed_current_item_uuid_);
+  const int first_candidate = std::min(position_is_current ? i - 1 : i, static_cast<int>(virtual_items_.count()) - 1);
 
   // If we're not bothered about whether a song is on the same album then return the previous virtual index, whatever it is.
   if (!album_only) {
@@ -859,6 +861,7 @@ void Playlist::set_current_row(const int i, const AutoScroll autoscroll, const b
 
   current_item_index_ = new_current_item_index;
   removed_current_item_metadata_ = Song();
+  removed_current_item_uuid_ = QUuid();
 
   // If the given item is the first in the queue, remove it from the queue
   if (current_item_index_.isValid() && current_item_index_.row() == queue_->PeekNext()) {
@@ -1514,6 +1517,7 @@ void Playlist::InsertItemsWithoutUndo(const PlaylistItemPtrList &items, const in
   else if (shuffle_mode == PlaylistSequence::ShuffleMode::Off && current_virtual_index_ >= start) {
     current_virtual_index_ += count;
   }
+  RestorePositionOfRemovedCurrentItem(new_rows);
 
   if (!signal_track_ids.isEmpty()) {
     Q_EMIT PlaylistItemsAdded(id_, signal_track_ids, after_track_id);
@@ -1544,6 +1548,26 @@ void Playlist::InsertItemsWithoutUndo(const PlaylistItemPtrList &items, const in
   }
   else {
     ScheduleSave();
+  }
+
+}
+
+void Playlist::RestorePositionOfRemovedCurrentItem(const QList<int> &inserted_rows) {
+
+  if (current_item_index_.isValid() || removed_current_item_uuid_.isNull()) return;
+
+  const QList<int>::const_iterator it = std::find_if(inserted_rows.begin(), inserted_rows.end(), [this](const int row) { return items_[row]->uuid() == removed_current_item_uuid_; });
+  if (it == inserted_rows.end()) return;
+
+  // The item was already played, so continue after it instead of playing it again.
+  const int virtual_index = static_cast<int>(virtual_items_.indexOf(*it));
+  if (ShuffleMode() == PlaylistSequence::ShuffleMode::Off) {
+    current_virtual_index_ = virtual_index;
+  }
+  else {
+    // With shuffle, the inserted items are after the position, so move the item to the end of the played items.
+    ++current_virtual_index_;
+    virtual_items_.move(virtual_index, current_virtual_index_);
   }
 
 }
@@ -2445,6 +2469,7 @@ PlaylistItemPtrList Playlist::RemoveRowsWithoutUndo(const QList<int> &rows) {
   // Keep the metadata of the current item if it's removed, so the next track on the same album can still be found.
   if (current_item_index_.isValid() && std::binary_search(rows.begin(), rows.end(), current_item_index_.row())) {
     removed_current_item_metadata_ = current_item_metadata();
+    removed_current_item_uuid_ = current_uuid();
   }
 
   // The history of a dynamic playlist ends at the last played item, so when it's removed, the history ends at the item before it which is not removed.
@@ -2638,6 +2663,7 @@ void Playlist::InsertRowsWithoutUndo(const QList<int> &rows, const PlaylistItemP
   else if (shuffle_mode == PlaylistSequence::ShuffleMode::Off && current_virtual_index_ >= 0) {
     current_virtual_index_ = current_virtual_index_ < old_count ? new_rows[current_virtual_index_] : current_virtual_index_ + static_cast<int>(rows.count());
   }
+  RestorePositionOfRemovedCurrentItem(rows);
 
   for (const std::pair<QUuid, QList<QUuid>> &part : std::as_const(signal_track_ids)) {
     Q_EMIT PlaylistItemsAdded(id_, part.second, part.first);
@@ -2668,6 +2694,7 @@ PlaylistItemPtrList Playlist::RemoveItemsWithoutUndo(const int row, const int co
   // Keep the metadata of the current item if it's removed, so the next track on the same album can still be found.
   if (current_item_index_.isValid() && current_item_index_.row() >= row && current_item_index_.row() < row + count) {
     removed_current_item_metadata_ = current_item_metadata();
+    removed_current_item_uuid_ = current_uuid();
   }
 
   // The history of a dynamic playlist ends at the last played item, so when it's removed, the history ends at the item before it.

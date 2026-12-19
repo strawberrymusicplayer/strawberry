@@ -414,6 +414,7 @@ class Playlist : public QAbstractListModel {
   void InsertRowsWithoutUndo(const QList<int> &rows, const PlaylistItemPtrList &items);
   void MergeShuffledVirtualItems(QList<int> new_rows);
   void ReshuffleIndicesAfterInsert();
+  void RestorePositionOfRemovedCurrentItem(const QList<int> &inserted_rows);
   void ClearUndoStackAfterRemoval();
   void MoveItemsWithoutUndo(const QList<int> &source_rows, int pos);
   void MoveItemWithoutUndo(const int source, const int dest);
@@ -509,6 +510,9 @@ class Playlist : public QAbstractListModel {
 
   // Metadata of the current item if it was removed from the playlist, used to find the next track on the same album.
   Song removed_current_item_metadata_;
+
+  // UUID of the current item if it was removed from the playlist, used to find its position when the removal is undone.
+  QUuid removed_current_item_uuid_;
 
   PlaylistSequence *playlist_sequence_;
 

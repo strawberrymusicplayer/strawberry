@@ -4347,4 +4347,87 @@ TEST_F(PlaylistTest, ResetLastPlayedIsSaved) {
 
 }
 
+// Regression test: when the playing song was removed and the removal was undone, the song was played again after it finished.
+TEST_F(PlaylistTest, UndoRemoveCurrentContinuesAfterIt) {
+
+  PlaylistItemPtrList items;
+  for (const QString &title : {u"One"_s, u"Two"_s, u"Three"_s, u"Four"_s, u"Five"_s}) items << MakeMockItemP(title);
+  playlist_.InsertItems(items);
+
+  // The only removed song, the first of several, between others, with separate parts, and the first and last song in the playlist.
+  const QList<std::pair<int, QList<int>>> removals = {{1, {1}}, {1, {1, 2}}, {2, {1, 2, 3}}, {2, {0, 2, 4}}, {0, {0}}, {4, {4}}};
+  for (const std::pair<int, QList<int>> &removal : removals) {
+    const int current_row = removal.first;
+    SCOPED_TRACE(current_row);
+    playlist_.set_current_row(-1);
+    playlist_.set_current_row(current_row);
+
+    // Also when it's redone and undone again.
+    playlist_.removeRows(removal.second);
+    for (int i = 0; i < 2; ++i) {
+      playlist_.undo_stack()->undo();
+      ASSERT_EQ(5, playlist_.rowCount());
+      EXPECT_EQ(current_row == 4 ? -1 : current_row + 1, playlist_.next_row());
+      EXPECT_EQ(current_row - 1, playlist_.previous_row());
+      playlist_.undo_stack()->redo();
+      ASSERT_EQ(5 - removal.second.count(), playlist_.rowCount());
+    }
+    playlist_.undo_stack()->undo();
+  }
+
+}
+
+// Regression test: with shuffle, the restored song got a random position after the removed song, so it was played again.
+TEST_F(PlaylistTest, UndoRemoveCurrentWithShuffleContinuesAfterIt) {
+
+  PlaylistItemPtrList items;
+  for (int i = 0; i < 6; ++i) items << MakeMockItemP(QString::number(i));
+  playlist_.InsertItems(items);
+  playlist_.sequence()->SetShuffleMode(PlaylistSequence::ShuffleMode::All);
+
+  // The new position was random.
+  for (int round = 0; round < 20; ++round) {
+    playlist_.set_current_row(-1);
+    playlist_.set_current_row(5);
+    SetVirtualOrder(QList<int>() << 3 << 0 << 5 << 1 << 4 << 2, 2);
+    playlist_.removeRow(5);
+    playlist_.undo_stack()->undo();
+    ASSERT_EQ(QList<int>() << 3 << 0 << 5 << 1 << 4 << 2, VirtualOrder());
+    ASSERT_EQ(QList<int>() << 1 << 4 << 2, PlayNextRows(10));
+
+    // The first song in the shuffle order, removed with a song that is not next to it.
+    playlist_.set_current_row(-1);
+    playlist_.set_current_row(3);
+    SetVirtualOrder(QList<int>() << 3 << 0 << 5 << 1 << 4 << 2, 0);
+    playlist_.removeRows(QList<int>() << 1 << 3);
+    playlist_.undo_stack()->undo();
+    ASSERT_EQ(3, VirtualOrder().first());
+    ASSERT_EQ(QList<int>() << 0 << 1 << 2 << 4 << 5, Sorted(PlayNextRows(10)));
+  }
+
+}
+
+// Regression test: with album shuffle, the restored song was played again with the rest of the album.
+TEST_F(PlaylistTest, UndoRemoveCurrentWithAlbumShuffleContinuesAfterIt) {
+
+  PlaylistItemPtrList items;
+  for (const QString &album : {u"X"_s, u"Y"_s, u"Z"_s}) {
+    for (int i = 1; i <= 3; ++i) items << MakeMockItemP(album + QString::number(i), u"Artist"_s, album);
+  }
+  playlist_.InsertItems(items);
+  playlist_.sequence()->SetShuffleMode(PlaylistSequence::ShuffleMode::Albums);
+
+  // The order of the albums is random.
+  for (int round = 0; round < 20; ++round) {
+    // The album Z and the song X1 were played, and X2 is playing.
+    playlist_.set_current_row(-1);
+    playlist_.set_current_row(1);
+    SetVirtualOrder(QList<int>() << 6 << 7 << 8 << 0 << 1 << 2 << 3 << 4 << 5, 4);
+    playlist_.removeRow(1);
+    playlist_.undo_stack()->undo();
+    ASSERT_EQ(QList<int>() << 2 << 3 << 4 << 5, PlayNextRows(20));
+  }
+
+}
+
 }  // namespace
