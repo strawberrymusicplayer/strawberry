@@ -20,6 +20,7 @@
 #include "config.h"
 
 #include <atomic>
+#include <functional>
 #include <thread>
 
 #include "gtest_include.h"
@@ -27,7 +28,10 @@
 #include <QtGlobal>
 #include <QByteArray>
 #include <QFile>
+#include <QList>
+#include <QSignalSpy>
 #include <QString>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QUrl>
@@ -310,6 +314,96 @@ TEST_F(PlaylistBackendTest, SavedItemsAreFoundWithIndex) {
     query_plan += q.value(3).toString() + u'\n';
   }
   EXPECT_TRUE(query_plan.contains("idx_playlist_items_playlist_uuid"_L1)) << query_plan.toStdString();
+
+}
+
+// Returns the save data of an item with a stream, and its UUID as it's saved.
+PlaylistItemSaveDataList MakeSaveData(const QString &title, QString *uuid) {
+
+  Song song(Song::Source::Stream);
+  song.Init(title, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl(u"http://example.com/"_s + title));
+  const PlaylistItemPtr item = PlaylistItem::NewFromSong(song);
+  *uuid = item->uuid().toString(QUuid::WithoutBraces);
+  return PlaylistItemSaveDataList() << item->CreateSaveData();
+
+}
+
+QStringList SavedUuids(const QSqlDatabase &db, const int playlist_id) {
+
+  QStringList uuids;
+  QSqlQuery q(db);
+  q.prepare(u"SELECT uuid FROM playlist_items WHERE playlist = :playlist ORDER BY ROWID"_s);
+  q.bindValue(u":playlist"_s, playlist_id);
+  EXPECT_TRUE(q.exec());
+  while (q.next()) uuids << q.value(0).toString();
+  return uuids;
+
+}
+
+// Regression test: when the changes of a playlist could not be committed, like when the disk is full, they were rolled back without an error.
+TEST_F(PlaylistBackendTest, FailedCommitIsReported) {
+
+  const int playlist_id = playlist_backend_->CreatePlaylist(u"Playlist"_s, QString());
+  ASSERT_NE(-1, playlist_id);
+  QString saved_uuid;
+  const PlaylistItemSaveDataList saved_items = MakeSaveData(u"Saved"_s, &saved_uuid);
+  playlist_backend_->SavePlaylist(playlist_id, saved_items, -1, nullptr);
+
+  QSignalSpy error_spy(&*database_, &Database::Error);
+  QSqlDatabase db(database_->Connect());
+  ASSERT_EQ(QStringList() << saved_uuid, SavedUuids(db, playlist_id));
+
+  // Each change adds a row violating a foreign key which is only checked by the commit, so the queries succeed and the commit fails.
+  const QStringList queries = QStringList() << u"PRAGMA foreign_keys = ON"_s
+                                            << u"CREATE TABLE test_parent (id INTEGER PRIMARY KEY)"_s
+                                            << u"CREATE TABLE test_child (parent_id INTEGER REFERENCES test_parent (id) DEFERRABLE INITIALLY DEFERRED)"_s
+                                            << u"CREATE TRIGGER test_update_items AFTER UPDATE ON playlist_items BEGIN INSERT INTO test_child VALUES (1); END"_s
+                                            << u"CREATE TRIGGER test_update AFTER UPDATE ON playlists BEGIN INSERT INTO test_child VALUES (1); END"_s
+                                            << u"CREATE TRIGGER test_delete AFTER DELETE ON playlists BEGIN INSERT INTO test_child VALUES (1); END"_s;
+  for (const QString &query : queries) {
+    QSqlQuery q(db);
+    ASSERT_TRUE(q.exec(query)) << query.toStdString();
+  }
+
+  QString other_uuid;
+  const PlaylistItemSaveDataList other_items = MakeSaveData(u"Other"_s, &other_uuid);
+  const QList<std::function<void()>> changes = QList<std::function<void()>>()
+    << [&]() { playlist_backend_->SavePlaylist(playlist_id, other_items, -1, nullptr); }
+    << [&]() { playlist_backend_->SavePlaylistItems(playlist_id, saved_items); }
+    << [&]() { playlist_backend_->SetPlaylistOrder(QList<int>() << playlist_id); }
+    << [&]() { playlist_backend_->SetPlaylistUiPath(playlist_id, u"Folder"_s); }
+    << [&]() { playlist_backend_->RemovePlaylist(playlist_id); };
+  for (int i = 0; i < changes.count(); ++i) {
+    SCOPED_TRACE(i);
+    error_spy.clear();
+    changes[i]();
+    ASSERT_EQ(1, error_spy.count());
+    EXPECT_TRUE(error_spy.first().first().toString().contains(u"FOREIGN KEY"_s)) << error_spy.first().first().toString().toStdString();
+    // The change was rolled back.
+    EXPECT_EQ(QStringList() << saved_uuid, SavedUuids(db, playlist_id));
+    EXPECT_EQ(playlist_id, playlist_backend_->GetPlaylist(playlist_id).id);
+  }
+
+}
+
+// When the transaction can't be started, the playlist is not changed, the items would be deleted and inserted without a transaction.
+TEST_F(PlaylistBackendTest, FailedTransactionStartIsReported) {
+
+  const int playlist_id = playlist_backend_->CreatePlaylist(u"Playlist"_s, QString());
+  ASSERT_NE(-1, playlist_id);
+  QString saved_uuid;
+  playlist_backend_->SavePlaylist(playlist_id, MakeSaveData(u"Saved"_s, &saved_uuid), -1, nullptr);
+
+  // A transaction which is already open on the same connection makes starting another one fail.
+  QSignalSpy error_spy(&*database_, &Database::Error);
+  QSqlDatabase db(database_->Connect());
+  ASSERT_TRUE(db.transaction());
+  QString other_uuid;
+  playlist_backend_->SavePlaylist(playlist_id, MakeSaveData(u"Other"_s, &other_uuid), -1, nullptr);
+  EXPECT_EQ(1, error_spy.count());
+  EXPECT_EQ(QStringList() << saved_uuid, SavedUuids(db, playlist_id));
+  EXPECT_TRUE(db.rollback());
 
 }
 

@@ -383,6 +383,25 @@ PlaylistItemPtr PlaylistBackend::RestoreCueData(PlaylistItemPtr item, SharedPtr<
 
 }
 
+bool PlaylistBackend::CheckTransactionStarted(const ScopedTransaction &transaction) {
+
+  if (transaction.started()) return true;
+
+  database_->ReportError(tr("Could not save the playlist changes to the database, the transaction could not be started: %1").arg(transaction.error()));
+
+  return false;
+
+}
+
+void PlaylistBackend::CommitTransaction(ScopedTransaction &transaction) {
+
+  // The changes are rolled back when the commit fails, like when the disk is full.
+  if (!transaction.Commit()) {
+    database_->ReportError(tr("Could not save the playlist changes to the database: %1").arg(transaction.error()));
+  }
+
+}
+
 void PlaylistBackend::SavePlaylistAsync(const int playlist_id, const PlaylistItemSaveDataList &items, const int last_played, PlaylistGeneratorPtr dynamic) {
 
   QMetaObject::invokeMethod(this, "SavePlaylist", Qt::QueuedConnection, Q_ARG(int, playlist_id), Q_ARG(PlaylistItemSaveDataList, items), Q_ARG(int, last_played), Q_ARG(PlaylistGeneratorPtr, dynamic));
@@ -397,6 +416,7 @@ void PlaylistBackend::SavePlaylist(const int playlist_id, const PlaylistItemSave
   qLog(Debug) << "Saving playlist" << playlist_id;
 
   ScopedTransaction transaction(&db);
+  if (!CheckTransactionStarted(transaction)) return;
 
   // The save is queued, the items of a playlist which was removed before it runs are not saved again.
   {
@@ -461,7 +481,7 @@ void PlaylistBackend::SavePlaylist(const int playlist_id, const PlaylistItemSave
     }
   }
 
-  transaction.Commit();
+  CommitTransaction(transaction);
 
 }
 
@@ -479,6 +499,7 @@ void PlaylistBackend::SavePlaylistItems(const int playlist_id, const PlaylistIte
   qLog(Debug) << "Saving" << items.count() << "items in playlist" << playlist_id;
 
   ScopedTransaction transaction(&db);
+  if (!CheckTransactionStarted(transaction)) return;
 
   // The row order of a playlist is its ROWID order, which an update leaves alone, unlike the delete and re-insert SavePlaylist() does.
   // The query is prepared once for all items.
@@ -496,7 +517,7 @@ void PlaylistBackend::SavePlaylistItems(const int playlist_id, const PlaylistIte
     }
   }
 
-  transaction.Commit();
+  CommitTransaction(transaction);
 
 }
 
@@ -583,6 +604,7 @@ void PlaylistBackend::RemovePlaylist(int id) {
   QSqlDatabase db(database_->Connect());
 
   ScopedTransaction transaction(&db);
+  if (!CheckTransactionStarted(transaction)) return;
 
   {
     SqlQuery q(db);
@@ -604,7 +626,7 @@ void PlaylistBackend::RemovePlaylist(int id) {
     }
   }
 
-  transaction.Commit();
+  CommitTransaction(transaction);
 
 }
 
@@ -643,6 +665,7 @@ void PlaylistBackend::SetPlaylistOrder(const QList<int> &ids) {
   QMutexLocker l(database_->Mutex());
   QSqlDatabase db(database_->Connect());
   ScopedTransaction transaction(&db);
+  if (!CheckTransactionStarted(transaction)) return;
 
   SqlQuery q(db);
   q.prepare(u"UPDATE playlists SET ui_order=-1"_s);
@@ -661,7 +684,7 @@ void PlaylistBackend::SetPlaylistOrder(const QList<int> &ids) {
     }
   }
 
-  transaction.Commit();
+  CommitTransaction(transaction);
 
 }
 
@@ -673,6 +696,7 @@ void PlaylistBackend::SetPlaylistUiPath(const int id, const QString &path) {
   q.prepare(u"UPDATE playlists SET ui_path=:path WHERE ROWID=:id"_s);
 
   ScopedTransaction transaction(&db);
+  if (!CheckTransactionStarted(transaction)) return;
 
   q.BindValue(u":path"_s, path);
   q.BindValue(u":id"_s, id);
@@ -681,6 +705,6 @@ void PlaylistBackend::SetPlaylistUiPath(const int id, const QString &path) {
     return;
   }
 
-  transaction.Commit();
+  CommitTransaction(transaction);
 
 }
