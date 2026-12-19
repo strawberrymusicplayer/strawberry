@@ -1670,6 +1670,45 @@ TEST_F(PlaylistTest, MoveNonContiguousRowsToAnotherPlaylist) {
 
 }
 
+// Moving rows to another playlist removes them from the source playlist at once, instead of one row at a time, and the removal can be undone also when there are more rows than the undo limit.
+TEST_F(PlaylistTest, MoveManyRowsToAnotherPlaylistRemovesThemAtOnce) {
+
+  const int moved_count = Playlist::kUndoItemLimit + 10;
+  Playlist source_playlist(nullptr, nullptr, nullptr, nullptr, tagger_client_, 2);
+  PlaylistItemPtrList items;
+  for (int i = 0; i < moved_count * 2; ++i) {
+    items << MakeMockItemP(QString::number(i));
+  }
+  source_playlist.InsertItems(items);
+  source_playlist.undo_stack()->clear();
+
+  // Move every other row.
+  QModelIndexList source_indexes;
+  for (int row = 0; row < items.count(); row += 2) source_indexes << source_playlist.index(row, 0);
+  ScopedPtr<QMimeData> mimedata(source_playlist.mimeData(source_indexes));
+  ASSERT_TRUE(mimedata);
+
+  QSignalSpy playlist_changed_spy(&source_playlist, &Playlist::PlaylistChanged);
+  ASSERT_TRUE(playlist_.dropMimeData(mimedata.get(), Qt::MoveAction, -1, 0, QModelIndex()));
+  EXPECT_EQ(1, playlist_changed_spy.count());
+  ASSERT_EQ(moved_count, playlist_.rowCount(QModelIndex()));
+  ASSERT_EQ(moved_count, source_playlist.rowCount(QModelIndex()));
+  for (int row = 0; row < moved_count; ++row) {
+    EXPECT_EQ(QString::number(row * 2), TitleAt(playlist_, row));
+    EXPECT_EQ(items[row * 2 + 1], source_playlist.item_at(row));
+  }
+
+  EXPECT_EQ(1, source_playlist.undo_stack()->count());
+  ASSERT_TRUE(source_playlist.undo_stack()->canUndo());
+  source_playlist.undo_stack()->undo();
+  EXPECT_EQ(2, playlist_changed_spy.count());
+  ASSERT_EQ(items.count(), source_playlist.rowCount(QModelIndex()));
+  for (int row = 0; row < items.count(); ++row) {
+    EXPECT_EQ(items[row], source_playlist.item_at(row));
+  }
+
+}
+
 // Regression test: moving songs within a playlist didn't send PlaylistChanged, so MPRIS didn't update whether there is a next or previous song.
 TEST_F(PlaylistTest, MoveSendsPlaylistChanged) {
 

@@ -1156,13 +1156,9 @@ bool Playlist::dropMimeData(const QMimeData *data, Qt::DropAction action, const 
       InsertItemsWithUndo(items, row);
 
       // Remove the items from the source playlist if it was a move event.
-      // Remove from the end, so the rows that are not removed yet don't move, they're undone as one step.
-      if (action == Qt::MoveAction && !source_rows.isEmpty()) {
-        source_playlist->BeginRemoveItemsUndoStep(static_cast<int>(source_rows.count()));
-        for (auto it = source_rows.crbegin(); it != source_rows.crend(); ++it) {
-          source_playlist->undo_stack()->push(new PlaylistUndoCommandRemoveItems(source_playlist, *it, 1));
-        }
-        source_playlist->EndRemoveItemsUndoStep();
+      // The rows are removed at once, and the removal can be undone regardless of the number of rows, so moved items can always be put back.
+      if (action == Qt::MoveAction) {
+        source_playlist->undo_stack()->push(new PlaylistUndoCommandRemoveItems(source_playlist, source_rows));
       }
     }
   }
