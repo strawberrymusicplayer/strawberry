@@ -209,6 +209,15 @@ void PlaylistContainer::SetViewModel(Playlist *playlist, const int scroll_positi
   view()->setModel(playlist->filter());
   view()->SetPlaylist(playlist);
   view()->selectionModel()->select(manager_->current_selection(), QItemSelectionModel::ClearAndSelect);
+  // Setting the playlist makes the last played song current, then the keyboard and editing would use that song instead of the selected song.
+  const QModelIndex view_index = manager_->view_index(manager_->current_id());
+  if (view_index.isValid()) {
+    // The scroll position is restored below, so don't scroll to the index.
+    const bool auto_scroll = view()->hasAutoScroll();
+    view()->setAutoScroll(false);
+    view()->selectionModel()->setCurrentIndex(view_index, QItemSelectionModel::NoUpdate);
+    view()->setAutoScroll(auto_scroll);
+  }
   if (scroll_position != -1) {
     // The scroll bar has the range of the previous playlist until the rows are laid out.
     view()->doItemsLayout();

@@ -26,8 +26,10 @@
 
 #include <QtGlobal>
 #include <QObject>
+#include <QPersistentModelIndex>
 #include <QItemSelectionModel>
 #include <QList>
+#include <QModelIndex>
 #include <QMap>
 #include <QSet>
 #include <QString>
@@ -85,6 +87,8 @@ class PlaylistManager : public PlaylistManagerInterface {
   QItemSelection selection(const int id) const override;
   QItemSelection current_selection() const override { return selection(current_id()); }
   QItemSelection active_selection() const override { return selection(active_id()); }
+  // The index which was current in the view when the playlist was shown the last time, or an invalid index.
+  QModelIndex view_index(const int id) const;
 
   QString GetPlaylistName(const int index) const override { return playlists_[index].name; }
   bool IsPlaylistFavorite(const int index) const { return playlists_[index].p->is_favorite(); }
@@ -186,6 +190,7 @@ class PlaylistManager : public PlaylistManagerInterface {
     Playlist *p;
     QString name;
     QItemSelection selection;
+    QPersistentModelIndex view_index;
     int scroll_position;
   };
 

@@ -2763,4 +2763,63 @@ TEST_F(PlaylistManagerTest, FolderIsInsertedBeforeMetadataIsLoaded) {
 
 }
 
+// Regression test: when switching back to a playlist, the last played song was made current instead of the selected song, so the keyboard and editing used another song than the selected one.
+TEST_F(PlaylistScrollPositionTest, CurrentIndexIsKeptWhenSwitchingPlaylist) {
+
+  ShowContainer();
+  if (HasFatalFailure()) return;
+  const int first_id = AddPlaylist(u"First"_s);
+  const int second_id = AddPlaylist(u"Second"_s);
+  PlaylistView *view = playlist_container_.view();
+
+  const auto set_current_row = [view](const int row) {
+    view->selectionModel()->setCurrentIndex(view->model()->index(row, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+  };
+  const auto switch_playlist = [this](const int id) {
+    playlist_manager_->SetCurrentPlaylist(id);
+    QCoreApplication::processEvents();
+  };
+  const auto selected_rows = [view]() {
+    QList<int> rows;
+    const QModelIndexList indexes = view->selectionModel()->selectedRows();
+    for (const QModelIndex &idx : indexes) rows << idx.row();
+    return rows;
+  };
+
+  for (const bool played : {false, true}) {
+    SCOPED_TRACE(played);
+    switch_playlist(first_id);
+    if (played) playlist_manager_->playlist(first_id)->set_current_row(150);
+    set_current_row(5);
+    ScrollBar()->setValue(100);
+    switch_playlist(second_id);
+    set_current_row(20);
+
+    // The index is kept, without scrolling to it.
+    switch_playlist(first_id);
+    EXPECT_EQ(5, view->currentIndex().row());
+    EXPECT_EQ(QList<int>() << 5, selected_rows());
+    EXPECT_EQ(100, ScrollBar()->value());
+    EXPECT_TRUE(view->hasAutoScroll());
+    QTest::keyClick(view, Qt::Key_Down);
+    EXPECT_EQ(QList<int>() << 6, selected_rows());
+    switch_playlist(second_id);
+    EXPECT_EQ(20, view->currentIndex().row());
+
+    // Songs before it are removed while the other playlist is shown.
+    playlist_manager_->playlist(first_id)->removeRows(0, 2);
+    switch_playlist(first_id);
+    EXPECT_EQ(4, view->currentIndex().row());
+    EXPECT_EQ(QList<int>() << 4, selected_rows());
+  }
+
+  // The song itself is removed while the other playlist is shown.
+  switch_playlist(second_id);
+  playlist_manager_->playlist(first_id)->removeRows(4, 1);
+  switch_playlist(first_id);
+  EXPECT_TRUE(selected_rows().isEmpty());
+  EXPECT_EQ(playlist_manager_->playlist(first_id)->last_played_row(), view->currentIndex().row());
+
+}
+
 }  // namespace

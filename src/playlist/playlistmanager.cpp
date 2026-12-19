@@ -53,6 +53,7 @@
 #include "playlist.h"
 #include "playlistbackend.h"
 #include "playlistcontainer.h"
+#include "playlistfilter.h"
 #include "playlistmanager.h"
 #include "playlistitem.h"
 #include "playlistview.h"
@@ -218,6 +219,12 @@ QItemSelection PlaylistManager::selection(const int id) const {
   QMap<int, Data>::const_iterator it = playlists_.find(id);
   if (it == playlists_.constEnd()) return QItemSelection();
   return it->selection;
+}
+
+QModelIndex PlaylistManager::view_index(const int id) const {
+  QMap<int, Data>::const_iterator it = playlists_.find(id);
+  if (it == playlists_.constEnd()) return QModelIndex();
+  return it->view_index;
 }
 
 void PlaylistManager::ReloadSettings() {
@@ -649,10 +656,15 @@ void PlaylistManager::SetCurrentPlaylist(const int id) {
 
   Q_ASSERT(playlists_.contains(id));
 
-  // Save the scroll position for the current playlist.
+  // Save the scroll position and the current index of the view for the current playlist.
   // A playlist which is still restoring is empty, it's scrolled to the last played song when it's shown after it's restored.
   if (playlists_.contains(current_) && !playlists_.value(current_).p->is_restoring()) {
-    playlists_[current_].scroll_position = playlist_container_->view()->verticalScrollBar()->value();
+    Data &data = playlists_[current_];
+    data.scroll_position = playlist_container_->view()->verticalScrollBar()->value();
+    // The view can still show another playlist.
+    if (playlist_container_->view()->model() == data.p->filter()) {
+      data.view_index = playlist_container_->view()->currentIndex();
+    }
   }
 
   current_ = id;
