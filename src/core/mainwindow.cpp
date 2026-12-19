@@ -2113,6 +2113,16 @@ void MainWindow::PlaylistMenuHidden() {
   playlist_queue_play_next_->setVisible(true);
   playlist_skip_->setVisible(true);
 
+  // The shortcuts of hidden or disabled actions don't work, and the selection can change after the menu was shown.
+  ui_->action_edit_track->setEnabled(true);
+  ui_->action_edit_track->setVisible(true);
+#ifdef HAVE_TAGFETCHER
+  ui_->action_auto_complete_tags->setEnabled(true);
+  ui_->action_auto_complete_tags->setVisible(true);
+#endif
+  ui_->action_add_files_to_transcoder->setEnabled(true);
+  ui_->action_add_files_to_transcoder->setVisible(true);
+
 }
 
 void MainWindow::ShowPlaylistContextMenu(const QPoint global_pos, const QModelIndex &index) {
