@@ -3249,7 +3249,8 @@ TEST_F(CollectionWatcherTest, ArtPatternMatchesFileNameInOtherNormalizationForm)
 
     const SongList songs = ScanDirectory(temp_dir.path());
     ASSERT_EQ(1, songs.count());
-    EXPECT_EQ(QUrl::fromLocalFile(cover_filename), songs.first().art_automatic()) << pattern_and_filename.first.toStdString();
+    // Compared in NFC, on macOS Qt returns the file names of a directory in NFC, regardless of the form they were created in.
+    EXPECT_EQ(cover_filename.normalized(QString::NormalizationForm_C), songs.first().art_automatic().toLocalFile().normalized(QString::NormalizationForm_C)) << pattern_and_filename.first.toStdString();
   }
 
 }

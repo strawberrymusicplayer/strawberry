@@ -29,8 +29,6 @@
 #include <QString>
 #include <QAction>
 #include <QActionGroup>
-#include <QLineEdit>
-#include <QTest>
 
 #include "includes/shared_ptr.h"
 #include "core/settings.h"
@@ -41,6 +39,7 @@
 #include "collection/collectionfilter.h"
 #include "collection/collectionfilterwidget.h"
 #include "collection/savedgroupingmanager.h"
+#include "widgets/searchfield.h"
 
 using namespace Qt::Literals::StringLiterals;
 using std::make_shared;
@@ -93,10 +92,11 @@ TEST(CollectionFilterWidgetTest, ReturnPressedAppliesDelayedFilter) {
   CollectionFilterWidget filter_widget;
   filter_widget.SetDelayBehaviour(CollectionFilterWidget::DelayBehaviour::AlwaysDelayed);
   filter_widget.Init(&model, model.filter());
-  QLineEdit *line_edit = filter_widget.findChild<QLineEdit*>();
-  ASSERT_NE(nullptr, line_edit);
+  // The search field is used instead of its line edit, on macOS it's a native search field without a line edit.
+  SearchField *search_field = filter_widget.findChild<SearchField*>();
+  ASSERT_NE(nullptr, search_field);
 
-  QTest::keyClicks(line_edit, u"abba"_s);
+  search_field->setText(u"abba"_s);
   ASSERT_TRUE(model.filter()->filter_string().isEmpty());
 
   int return_pressed = 0;
@@ -105,7 +105,7 @@ TEST(CollectionFilterWidgetTest, ReturnPressedAppliesDelayedFilter) {
     ++return_pressed;
     filter_string = model.filter()->filter_string();
   });
-  QTest::keyClick(line_edit, Qt::Key_Return);
+  Q_EMIT search_field->returnPressed();
   EXPECT_EQ(1, return_pressed);
   EXPECT_EQ(u"abba"_s, filter_string);
 
