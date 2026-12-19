@@ -221,6 +221,57 @@ TEST_F(PlaylistBackendTest, RestoredCueItemKeepsZeroPlaycountAndRating) {
 
 }
 
+// Regression test: when the CUE sheet was deleted, or didn't have the track anymore, all the tracks got the title and the length of the audio file.
+TEST_F(PlaylistBackendTest, RestoredCueItemsKeepSavedDataWithoutCueTrack) {
+
+  const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
+  const QUrl audio_url = QUrl::fromLocalFile(temp_dir_.filePath(u"album.flac"_s));
+  const int playlist_id = playlist_backend_->CreatePlaylist(u"CUE"_s, QString());
+  ASSERT_NE(-1, playlist_id);
+  PlaylistItemSaveDataList items_save_data;
+  for (int i = 0; i < 2; ++i) {
+    Song song(Song::Source::LocalFile);
+    song.Init(u"Saved title "_s + QString::number(i), u"Saved artist"_s, u"Saved album"_s, i * 100'000'000LL, (i + 1) * 100'000'000LL);
+    song.set_track(i + 1);
+    song.set_url(audio_url);
+    song.set_cue_path(cue_path);
+    song.set_filetype(Song::FileType::FLAC);
+    items_save_data << make_shared<SongPlaylistItem>(song)->CreateSaveData();
+  }
+  playlist_backend_->SavePlaylist(playlist_id, items_save_data, -1, nullptr);
+
+  const auto expect_saved_song = [&cue_path, &audio_url](const Song &song, const int i) {
+    SCOPED_TRACE(i);
+    EXPECT_EQ(u"Saved title "_s + QString::number(i), song.title());
+    EXPECT_EQ(u"Saved artist"_s, song.artist());
+    EXPECT_EQ(u"Saved album"_s, song.album());
+    EXPECT_EQ(i + 1, song.track());
+    EXPECT_EQ(i * 100'000'000LL, song.beginning_nanosec());
+    EXPECT_EQ(100'000'000LL, song.length_nanosec());
+    EXPECT_EQ(audio_url, song.url());
+    EXPECT_EQ(cue_path, song.cue_path());
+  };
+
+  // The CUE sheet doesn't exist.
+  ASSERT_FALSE(QFile::exists(cue_path));
+  SongList songs = playlist_backend_->GetPlaylistSongs(playlist_id);
+  ASSERT_EQ(2, songs.count());
+  expect_saved_song(songs[0], 0);
+  expect_saved_song(songs[1], 1);
+
+  // The CUE sheet only has the first track.
+  {
+    QFile cue_file(cue_path);
+    ASSERT_TRUE(cue_file.open(QIODevice::WriteOnly));
+    cue_file.write("FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"CUE title\"\n    INDEX 01 00:00:00\n");
+  }
+  songs = playlist_backend_->GetPlaylistSongs(playlist_id);
+  ASSERT_EQ(2, songs.count());
+  EXPECT_EQ(u"CUE title"_s, songs[0].title());
+  expect_saved_song(songs[1], 1);
+
+}
+
 #ifndef Q_OS_WIN32
 
 // Regression test: the CUE sheets were read while the database mutex was held, so other threads, also the GUI thread, waited for the files to be read.

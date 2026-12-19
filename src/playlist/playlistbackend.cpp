@@ -314,23 +314,8 @@ void PlaylistBackend::RestoreCueData(PlaylistItemPtrList &playlist_items) {
 
 }
 
-Song PlaylistBackend::ReloadPlaylistItem(PlaylistItemPtr item) const {
-
-  const Song original_song = item->OriginalMetadata();
-  if (!original_song.url().isLocalFile()) return Song();
-
-  Song result = original_song;
-  const TaggerResult tag_result = tagger_client_->ReadFileBlocking(result.url().toLocalFile(), result);
-  if (!tag_result.success()) {
-    qLog(Error) << "Could not reload file" << result.url() << tag_result.error_string();
-    return Song();
-  }
-
-  return result;
-
-}
-
 // If song had a CUE and the CUE still exists, the metadata from it will be applied here.
+// Otherwise the saved metadata is kept, the tags and the length of the audio file are for the whole file, not for the track.
 
 PlaylistItemPtr PlaylistBackend::RestoreCueData(PlaylistItemPtr item, SharedPtr<NewSongFromQueryState> state) {
 
@@ -344,14 +329,7 @@ PlaylistItemPtr PlaylistBackend::RestoreCueData(PlaylistItemPtr item, SharedPtr<
   if (!song.has_cue()) return item;
 
   QString cue_path = song.cue_path();
-  // If .cue was deleted - reload the song
-  if (!QFile::exists(cue_path)) {
-    const Song reloaded_song = ReloadPlaylistItem(item);
-    if (reloaded_song.is_valid()) {
-      item->SetOriginalMetadata(reloaded_song);
-    }
-    return item;
-  }
+  if (!QFile::exists(cue_path)) return item;
 
   SongList songs;
   {
@@ -386,12 +364,7 @@ PlaylistItemPtr PlaylistBackend::RestoreCueData(PlaylistItemPtr item, SharedPtr<
     }
   }
 
-  // There's no such section in the related .cue -> reload the song
-  const Song reloaded_song = ReloadPlaylistItem(item);
-  if (reloaded_song.is_valid()) {
-    item->SetOriginalMetadata(reloaded_song);
-  }
-
+  // There's no such section in the related .cue
   return item;
 
 }
