@@ -946,7 +946,7 @@ void PlaylistView::leaveEvent(QEvent *e) {
 
 void PlaylistView::mousePressEvent(QMouseEvent *event) {
 
-  if (editTriggers() & QAbstractItemView::NoEditTriggers) {
+  if (editTriggers() == QAbstractItemView::NoEditTriggers) {
     QTreeView::mousePressEvent(event);
     return;
   }
@@ -1672,7 +1672,7 @@ void PlaylistView::SetRatingLockStatus(const bool state) {
 
 void PlaylistView::RatingHoverIn(const QModelIndex &idx, const QPoint pos) {
 
-  if (editTriggers() & QAbstractItemView::NoEditTriggers) {
+  if (editTriggers() == QAbstractItemView::NoEditTriggers) {
     return;
   }
 
@@ -1696,7 +1696,7 @@ void PlaylistView::RatingHoverIn(const QModelIndex &idx, const QPoint pos) {
 void PlaylistView::RatingHoverOut() {
 
   // This is also called when rows change, so only when hovering the rating, the rating delegate is created by Init().
-  if (!rating_delegate_ || editTriggers() & QAbstractItemView::NoEditTriggers || !rating_delegate_->is_mouse_over()) {
+  if (!rating_delegate_ || editTriggers() == QAbstractItemView::NoEditTriggers || !rating_delegate_->is_mouse_over()) {
     return;
   }
 

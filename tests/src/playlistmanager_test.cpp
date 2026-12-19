@@ -21,6 +21,7 @@
 
 #include "gtest_include.h"
 
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QByteArray>
 #include <QCoreApplication>
@@ -1554,6 +1555,59 @@ TEST_F(PlaylistManagerTest, RenamingTabToEmptyNameKeepsName) {
   EXPECT_EQ(1, spy_renamed.count());
   EXPECT_EQ(u"New name"_s, playlist_manager_->GetPlaylistName(id));
   EXPECT_EQ(u"New name"_s, tab_bar->tabText(tab_bar->index_of(id)));
+
+}
+
+// Regression test: the ratings could be changed in a view without edit triggers, like the preview of a smart playlist.
+TEST_F(PlaylistManagerTest, RatingCantBeChangedWithoutEditTriggers) {
+
+  WaitForOpenPlaylistsRestored();
+  collection_backend_->AddDirectory(temp_dir_.path());
+  Song song(Song::Source::Collection);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_directory_id(1);
+  song.set_url(QUrl::fromLocalFile(temp_dir_.filePath(u"song.mp3"_s)));
+  song.set_filetype(Song::FileType::MPEG);
+  song.set_mtime(1);
+  song.set_ctime(1);
+  song.set_filesize(1);
+  collection_backend_->AddOrUpdateSongs(SongList() << song);
+  const SongList collection_songs = collection_backend_->GetAllSongs();
+  ASSERT_EQ(1, collection_songs.count());
+  Playlist *playlist = playlist_manager_->current();
+  playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(collection_songs.first()));
+
+  const int rating_column = static_cast<int>(Playlist::Column::Rating);
+  const auto click_rating = [playlist, rating_column](const QAbstractItemView::EditTriggers edit_triggers) {
+    PlaylistView view;
+    view.setEditTriggers(edit_triggers);
+    view.setModel(playlist->filter());
+    view.SetPlaylist(playlist);
+    view.setHeaderHidden(true);
+    for (int column = 0; column < view.header()->count(); ++column) {
+      view.header()->setSectionHidden(column, column != rating_column);
+    }
+    view.resize(300, 300);
+    view.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&view));
+    const QModelIndex idx = view.model()->index(0, rating_column);
+    ASSERT_TRUE(idx.data(Playlist::Role_CanSetRating).toBool());
+    QTest::mouseClick(view.viewport(), Qt::LeftButton, Qt::NoModifier, view.visualRect(idx).center());
+    QCoreApplication::processEvents();
+    // The row is still selected.
+    EXPECT_TRUE(view.selectionModel()->isSelected(idx));
+  };
+  const auto rating = [this]() { return collection_backend_->GetAllSongs().value(0).rating(); };
+  const float old_rating = rating();
+
+  click_rating(QAbstractItemView::NoEditTriggers);
+  if (HasFatalFailure()) return;
+  EXPECT_FLOAT_EQ(old_rating, rating());
+
+  // The playlist has this edit trigger also when inline editing is disabled.
+  click_rating(QAbstractItemView::EditKeyPressed);
+  if (HasFatalFailure()) return;
+  EXPECT_GT(rating(), 0.0F);
 
 }
 
