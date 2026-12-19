@@ -324,45 +324,44 @@ void Queue::Clear() {
 
 void Queue::Move(const QList<int> &proxy_rows, int pos) {
 
-  Q_EMIT layoutAboutToBeChanged();
-  QList<QPersistentModelIndex> moved_items;
+  const int count = static_cast<int>(source_indexes_.count());
+  const int moved_count = static_cast<int>(proxy_rows.count());
 
-  // Take the items out of the list first, keeping track of whether the insertion point changes.
-  // The insertion point is a row before the items are taken out, so it moves up by one for every item taken out before it, compared against the original insertion point.
-  const int original_pos = pos;
-  int offset = 0;
-  moved_items.reserve(proxy_rows.count());
-  for (const int row : proxy_rows) {
-    moved_items << source_indexes_.takeAt(row - offset);
-    if (original_pos != -1 && row < original_pos) --pos;
-    ++offset;
+  if (pos == -1) {
+    pos = count;
   }
 
-  // Put the items back in
-  const int start = pos == -1 ? static_cast<int>(source_indexes_.count()) : pos;
-  for (int i = start; i < start + moved_items.count(); ++i) {
-    source_indexes_.insert(i, moved_items[i - start]);
+  // The moved items are inserted after the items before the position which are not moved.
+  const int start = pos - static_cast<int>(std::count_if(proxy_rows.begin(), proxy_rows.end(), [pos](const int row) { return row < pos; }));
+
+  // Get the new row of each row once, instead of moving the items one at a time, and searching the moved rows for each persistent index.
+  QList<int> new_rows(count, -1);
+  for (int i = 0; i < moved_count; ++i) {
+    new_rows[proxy_rows[i]] = start + i;
+  }
+  int next_row = 0;
+  for (int &new_row : new_rows) {
+    if (new_row != -1) continue;
+    if (next_row == start) next_row += moved_count;
+    new_row = next_row++;
+  }
+
+  Q_EMIT layoutAboutToBeChanged();
+
+  const QList<QPersistentModelIndex> old_source_indexes = source_indexes_;
+  for (int row = 0; row < count; ++row) {
+    source_indexes_[new_rows[row]] = old_source_indexes[row];
   }
   proxy_rows_valid_ = false;
 
   // Update persistent indexes
-  const QModelIndexList pindexes = persistentIndexList();
-  for (const QModelIndex &pidx : pindexes) {
-    const int dest_offset = static_cast<int>(proxy_rows.indexOf(pidx.row()));
-    if (dest_offset != -1) {
-      // This index was moved
-      changePersistentIndex(pidx, index(start + dest_offset, pidx.column(), QModelIndex()));
-    }
-    else {
-      int d = 0;
-      for (int row : proxy_rows) {
-        if (pidx.row() > row) d--;
-      }
-      if (pidx.row() + d >= start) d += static_cast<int>(proxy_rows.count());
-
-      changePersistentIndex(pidx, index(pidx.row() + d, pidx.column(), QModelIndex()));
-    }
+  const QModelIndexList old_indexes = persistentIndexList();
+  QModelIndexList new_indexes;
+  new_indexes.reserve(old_indexes.count());
+  for (const QModelIndex &idx : old_indexes) {
+    new_indexes << index(new_rows[idx.row()], idx.column());
   }
+  changePersistentIndexList(old_indexes, new_indexes);
 
   Q_EMIT layoutChanged();
 

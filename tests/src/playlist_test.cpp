@@ -4768,4 +4768,51 @@ TEST_F(PlaylistTest, MoveRowsToAllPositions) {
 
 }
 
+// Moving any rows in the queue to any position moves the persistent indexes with the tracks.
+TEST_F(PlaylistTest, QueueMoveRowsToAllPositions) {
+
+  constexpr int kCount = 6;
+  PlaylistItemPtrList items;
+  for (int i = 0; i < kCount; ++i) items << MakeMockItemP(QString::number(i));
+  playlist_.InsertItems(items);
+  QModelIndexList source_indexes;
+  for (int row = 0; row < kCount; ++row) source_indexes << playlist_.index(row, 0);
+  Queue *queue = playlist_.queue();
+
+  // Each bit is a moved row.
+  for (int moved = 1; moved < (1 << kCount); ++moved) {
+    for (int pos = -1; pos <= kCount; ++pos) {
+      SCOPED_TRACE(testing::Message() << "moved " << moved << " pos " << pos);
+      queue->Clear();
+      queue->ToggleTracks(source_indexes);
+      QList<QPersistentModelIndex> indexes;
+      for (int row = 0; row < kCount; ++row) indexes << QPersistentModelIndex(queue->index(row, 0));
+
+      QList<int> rows_before;
+      QList<int> rows_moved;
+      QList<int> rows_after;
+      for (int row = 0; row < kCount; ++row) {
+        if (moved & (1 << row)) {
+          rows_moved << row;
+        }
+        else if (pos == -1 || row < pos) {
+          rows_before << row;
+        }
+        else {
+          rows_after << row;
+        }
+      }
+      queue->Move(rows_moved, pos);
+
+      const QList<int> expected_rows = rows_before + rows_moved + rows_after;
+      ASSERT_EQ(expected_rows, QueueSourceRows(queue));
+      for (int row = 0; row < kCount; ++row) {
+        ASSERT_EQ(expected_rows.indexOf(row), indexes[row].row());
+        ASSERT_EQ(expected_rows.indexOf(row), queue->PositionOf(playlist_.index(row, 0)));
+      }
+    }
+  }
+
+}
+
 }  // namespace
