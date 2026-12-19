@@ -1803,14 +1803,14 @@ bool Playlist::CompareItems(const Column column, const Qt::SortOrder sort_order,
     case Column::Samplerate:                return CompareVal(ma.samplerate(), mb.samplerate());
     case Column::Bitdepth:                  return CompareVal(ma.bitdepth(), mb.bitdepth());
     case Column::URL:                       return CompareStr(a->OriginalUrl().path(), b->OriginalUrl().path());
-    case Column::BaseFilename:              return CompareVal(ma.basefilename(), mb.basefilename());
+    case Column::BaseFilename:              return CompareStr(ma.basefilename(), mb.basefilename());
     case Column::Filesize:                  return CompareVal(ma.filesize(), mb.filesize());
-    case Column::Filetype:                  return CompareVal(ma.filetype(), mb.filetype());
+    case Column::Filetype:                  return CompareStr(Song::TextForFiletype(ma.filetype()), Song::TextForFiletype(mb.filetype()));
     case Column::DateModified:              return CompareVal(ma.mtime(), mb.mtime());
     case Column::DateCreated:               return CompareVal(ma.ctime(), mb.ctime());
 
     case Column::Comment:                   return CompareStr(ma.comment(), mb.comment());
-    case Column::Source:                    return CompareVal(ma.source(), mb.source());
+    case Column::Source:                    return CompareStr(Song::DescriptionForSource(ma.source()), Song::DescriptionForSource(mb.source()));
 
     case Column::Rating:                    return CompareVal(ma.rating(), mb.rating());
 

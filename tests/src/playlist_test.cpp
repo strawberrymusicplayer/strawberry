@@ -1637,6 +1637,71 @@ TEST_F(PlaylistTest, SortByTitleUsesShownTitle) {
 
 }
 
+// Returns the titles of the playlist, to compare the order.
+QStringList PlaylistTitles(const Playlist &playlist) {
+  QStringList titles;
+  for (int row = 0; row < playlist.rowCount(QModelIndex()); ++row) {
+    titles << playlist.data(playlist.index(row, static_cast<int>(Playlist::Column::Title))).toString();
+  }
+  return titles;
+}
+
+// Regression test: the filename was sorted case-sensitively, unlike the other text columns, so "b.mp3" was sorted after "C.mp3".
+TEST_F(PlaylistTest, SortByFilenameIgnoresCase) {
+
+  PlaylistItemPtrList items;
+  for (const QString &filename : {u"C.mp3"_s, u"b.mp3"_s, u"A.mp3"_s}) {
+    Song song(Song::Source::LocalFile);
+    song.Init(filename, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl::fromLocalFile(u"/music/"_s + filename));
+    song.set_basefilename(filename);
+    items << PlaylistItem::NewFromSong(song);
+  }
+  playlist_.InsertItems(items);
+
+  playlist_.sort(static_cast<int>(Playlist::Column::BaseFilename), Qt::AscendingOrder);
+  EXPECT_EQ(QStringList() << u"A.mp3"_s << u"b.mp3"_s << u"C.mp3"_s, PlaylistTitles(playlist_));
+
+  playlist_.sort(static_cast<int>(Playlist::Column::BaseFilename), Qt::DescendingOrder);
+  EXPECT_EQ(QStringList() << u"C.mp3"_s << u"b.mp3"_s << u"A.mp3"_s, PlaylistTitles(playlist_));
+
+}
+
+// Regression test: the file type was sorted by the value of the enum, not by the name shown.
+TEST_F(PlaylistTest, SortByFiletypeUsesShownName) {
+
+  PlaylistItemPtrList items;
+  for (const Song::FileType filetype : {Song::FileType::WAV, Song::FileType::FLAC, Song::FileType::MPEG, Song::FileType::AIFF}) {
+    Song song(Song::Source::LocalFile);
+    song.Init(Song::TextForFiletype(filetype), u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(u"file:///music/song"_s));
+    song.set_filetype(filetype);
+    items << PlaylistItem::NewFromSong(song);
+  }
+  playlist_.InsertItems(items);
+
+  playlist_.sort(static_cast<int>(Playlist::Column::Filetype), Qt::AscendingOrder);
+  EXPECT_EQ(QStringList() << u"AIFF"_s << u"FLAC"_s << u"MPEG"_s << u"Wav"_s, PlaylistTitles(playlist_));
+
+}
+
+// Regression test: the source was sorted by the value of the enum, not by its name.
+TEST_F(PlaylistTest, SortBySourceUsesName) {
+
+  PlaylistItemPtrList items;
+  for (const Song::Source source : {Song::Source::LocalFile, Song::Source::Stream, Song::Source::SomaFM, Song::Source::RadioParadise}) {
+    Song song(source);
+    song.Init(Song::DescriptionForSource(source), u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(u"http://example.com/song"_s));
+    items << PlaylistItem::NewFromSong(song);
+  }
+  playlist_.InsertItems(items);
+
+  playlist_.sort(static_cast<int>(Playlist::Column::Source), Qt::AscendingOrder);
+  EXPECT_EQ(QStringList() << u"File"_s << u"Radio Paradise"_s << u"SomaFM"_s << u"Stream"_s, PlaylistTitles(playlist_));
+
+}
+
 // Regression test: an auto-sorted insert too large for the undo stack must still be sorted, and must leave the undo stack empty.
 TEST_F(PlaylistTest, LargeAutoSortedInsertIsSortedAndClearsUndoStack) {
 
@@ -3237,15 +3302,6 @@ TEST_F(PlaylistTest, DropOfRowsWithSameProcessIdFromOtherInstanceIsRejected) {
   EXPECT_EQ(u"Two"_s, TitleAt(playlist_, 1));
   EXPECT_EQ(0, playlist_.queue()->rowCount(QModelIndex()));
 
-}
-
-// Returns the titles of the playlist, to compare the order.
-QStringList PlaylistTitles(const Playlist &playlist) {
-  QStringList titles;
-  for (int row = 0; row < playlist.rowCount(QModelIndex()); ++row) {
-    titles << playlist.data(playlist.index(row, static_cast<int>(Playlist::Column::Title))).toString();
-  }
-  return titles;
 }
 
 // Regression test: the dragged rows were the rows from when the drag started, a dynamic playlist removes the oldest history row when the track changes, so the song after the dragged song was copied.
