@@ -753,3 +753,55 @@ TEST_F(PlaylistViewTest, ColumnAlignmentChangeRepaintsRows) {
   EXPECT_NE(playing_row_image, row_image(0));
 
 }
+
+// Regression test: when the glow effect was disabled in the settings while playing, and then enabled again, the playing row didn't glow until the playback was started again.
+TEST_F(PlaylistViewTest, GlowStartsAgainWhenEnabled) {
+
+  const auto set_glow_enabled = [](const bool enabled) {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kShowBars, true);
+    s.setValue(PlaylistSettings::kGlowEffect, enabled);
+    s.endGroup();
+  };
+
+  set_glow_enabled(true);
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"Album"_s));
+  playlist.set_current_row(0);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  PaintedRegion painted;
+  view.viewport()->installEventFilter(&painted);
+  // The playing row is painted for each step of the glow, about 60 ms apart.
+  const auto is_glowing = [&view, &painted]() {
+    // Paints from the changes before are not from the glow.
+    QTest::qWait(100);
+    painted.region = QRegion();
+    const QPoint position = view.visualRect(view.model()->index(0, 0)).center();
+    return QTest::qWaitFor([&painted, position]() { return painted.region.contains(position); }, 400);
+  };
+
+  EXPECT_FALSE(is_glowing());
+  ASSERT_TRUE(QMetaObject::invokeMethod(&view, "StartGlowing", Qt::DirectConnection));
+  EXPECT_TRUE(is_glowing());
+
+  set_glow_enabled(false);
+  view.ReloadSettings();
+  EXPECT_FALSE(is_glowing());
+
+  set_glow_enabled(true);
+  view.ReloadSettings();
+  EXPECT_TRUE(is_glowing());
+
+  // Paused while the glow is disabled.
+  set_glow_enabled(false);
+  view.ReloadSettings();
+  ASSERT_TRUE(QMetaObject::invokeMethod(&view, "StopGlowing", Qt::DirectConnection));
+  set_glow_enabled(true);
+  view.ReloadSettings();
+  EXPECT_FALSE(is_glowing());
+
+}

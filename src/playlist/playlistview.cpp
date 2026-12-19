@@ -1305,8 +1305,13 @@ void PlaylistView::ReloadSettings() {
   playlist_playing_song_color_ = playlist_playing_song_color;
   s.endGroup();
 
-  if (currently_glowing_ && glow_enabled_ && isVisible()) StartGlowing();
-  if (!glow_enabled_) StopGlowing();
+  if (glow_enabled_) {
+    if (currently_glowing_ && isVisible()) StartGlowing();
+  }
+  else {
+    glow_timer_.stop();
+    glow_intensity_step_ = kGlowIntensitySteps;
+  }
 
   // Background:
   AppearanceSettings::BackgroundImageType background_image_type(AppearanceSettings::kDefaultBackgroundImageType);
