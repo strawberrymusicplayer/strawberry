@@ -412,6 +412,7 @@ class Playlist : public QAbstractListModel {
   PlaylistItemPtrList RemoveRowsWithoutUndo(const QList<int> &rows);
   void InsertRowsWithoutUndo(const QList<int> &rows, const PlaylistItemPtrList &items);
   void MergeShuffledVirtualItems(QList<int> new_rows);
+  void ReshuffleIndicesAfterInsert();
   void ClearUndoStackAfterRemoval();
   void MoveItemsWithoutUndo(const QList<int> &source_rows, int pos);
   void MoveItemWithoutUndo(const int source, const int dest);

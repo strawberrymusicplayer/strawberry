@@ -1279,8 +1279,12 @@ void Playlist::MoveItemsWithoutUndo(const QList<int> &source_rows, int pos) {
   if (current_item_index_.isValid()) {
     current_virtual_index_ = static_cast<int>(virtual_items_.indexOf(current_item_index_.row()));
   }
-  else {
-    current_virtual_index_ = -1;
+  else if (ShuffleMode() == PlaylistSequence::ShuffleMode::Off) {
+    // The current item was removed, so keep the position with the rows around it, rows moved to the position are played next.
+    int played_rows = current_virtual_index_ + 1;
+    played_rows -= static_cast<int>(std::count_if(source_rows.begin(), source_rows.end(), [played_rows](const int source_row) { return source_row < played_rows; }));
+    if (start < played_rows) played_rows += static_cast<int>(source_rows.count());
+    current_virtual_index_ = played_rows - 1;
   }
 
   Q_EMIT layoutChanged();
@@ -1357,8 +1361,14 @@ void Playlist::MoveItemsWithoutUndo(int start, const QList<int> &dest_rows) {
   if (current_item_index_.isValid()) {
     current_virtual_index_ = static_cast<int>(virtual_items_.indexOf(current_item_index_.row()));
   }
-  else {
-    current_virtual_index_ = -1;
+  else if (ShuffleMode() == PlaylistSequence::ShuffleMode::Off) {
+    // The current item was removed, so keep the position with the rows around it, like when moving the rows.
+    int played_rows = current_virtual_index_ + 1;
+    played_rows -= std::clamp(played_rows - start, 0, static_cast<int>(dest_rows.count()));
+    for (const int dest_row : dest_rows) {
+      if (dest_row < played_rows) ++played_rows;
+    }
+    current_virtual_index_ = played_rows - 1;
   }
 
   Q_EMIT layoutChanged();
@@ -1475,9 +1485,12 @@ void Playlist::InsertItemsWithoutUndo(const PlaylistItemPtrList &items, const in
   if (shuffle_mode == PlaylistSequence::ShuffleMode::All || shuffle_mode == PlaylistSequence::ShuffleMode::InsideAlbum) {
     MergeShuffledVirtualItems(new_rows);
   }
+  else if (shuffle_mode == PlaylistSequence::ShuffleMode::Albums || shuffle_mode == PlaylistSequence::ShuffleMode::Grouping) {
+    // These are reshuffled below, the new items are added after the played items.
+    virtual_items_ << new_rows;
+  }
   else {
     // With shuffle off the virtual items are in order, so the new items go to the same position, inserted at once.
-    // Album and grouping shuffle are reshuffled below.
     virtual_items_ = virtual_items_.first(start) + new_rows + virtual_items_.sliced(start);
   }
 
@@ -1514,7 +1527,7 @@ void Playlist::InsertItemsWithoutUndo(const PlaylistItemPtrList &items, const in
   }
 
   if (shuffle_mode == PlaylistSequence::ShuffleMode::Albums || shuffle_mode == PlaylistSequence::ShuffleMode::Grouping) {
-    ReshuffleIndices();
+    ReshuffleIndicesAfterInsert();
   }
 
   if (has_generated_uuids) {
@@ -1523,6 +1536,32 @@ void Playlist::InsertItemsWithoutUndo(const PlaylistItemPtrList &items, const in
   else {
     ScheduleSave();
   }
+
+}
+
+void Playlist::ReshuffleIndicesAfterInsert() {
+
+  if (current_item_index_.isValid() || current_virtual_index_ < 0) {
+    ReshuffleIndices();
+    return;
+  }
+
+  // The current item was removed, so keep the position, and only reshuffle the items which are left to play.
+  const int position = current_virtual_index_;
+  const QList<int> played_items = virtual_items_.first(position + 1);
+  virtual_items_.remove(0, position + 1);
+  ReshuffleIndices();
+
+  // Continue with the album or grouping of the removed item.
+  const bool albums = ShuffleMode() == PlaylistSequence::ShuffleMode::Albums;
+  const QString removed_key = albums ? removed_current_item_metadata_.AlbumKey() : removed_current_item_metadata_.GroupingKey();
+  std::stable_partition(virtual_items_.begin(), virtual_items_.end(), [this, albums, &removed_key](const int row) {
+    const Song song = items_[row]->EffectiveMetadata();
+    return (albums ? song.AlbumKey() : song.GroupingKey()) == removed_key;
+  });
+
+  virtual_items_ = played_items + virtual_items_;
+  current_virtual_index_ = position;
 
 }
 
@@ -1996,8 +2035,15 @@ void Playlist::ReOrderWithoutUndo(const PlaylistItemPtrList &new_items) {
   if (current_item_index_.isValid()) {
     current_virtual_index_ = static_cast<int>(virtual_items_.indexOf(current_item_index_.row()));
   }
-  else {
-    current_virtual_index_ = -1;
+  else if (ShuffleMode() == PlaylistSequence::ShuffleMode::Off && current_virtual_index_ >= 0) {
+    // The current item was removed, so continue with the same next item, or after the previous item when there is no next item.
+    const int next_row = current_virtual_index_ + 1;
+    if (next_row < old_items.count()) {
+      current_virtual_index_ = new_rows.value(&*old_items[next_row]) - 1;
+    }
+    else {
+      current_virtual_index_ = new_rows.value(&*old_items.last());
+    }
   }
 
   Q_EMIT layoutChanged();
@@ -2530,9 +2576,12 @@ void Playlist::InsertRowsWithoutUndo(const QList<int> &rows, const PlaylistItemP
   if (shuffle_mode == PlaylistSequence::ShuffleMode::All || shuffle_mode == PlaylistSequence::ShuffleMode::InsideAlbum) {
     MergeShuffledVirtualItems(rows);
   }
+  else if (shuffle_mode == PlaylistSequence::ShuffleMode::Albums || shuffle_mode == PlaylistSequence::ShuffleMode::Grouping) {
+    // These are reshuffled below, the new items are added after the played items.
+    virtual_items_ << rows;
+  }
   else {
     // With shuffle off the virtual items are in order, so the new items go to the same positions.
-    // Album and grouping shuffle are reshuffled below.
     QList<int> merged_virtual_items;
     merged_virtual_items.reserve(virtual_items_.count() + rows.count());
     std::merge(virtual_items_.cbegin(), virtual_items_.cend(), rows.cbegin(), rows.cend(), std::back_inserter(merged_virtual_items));
@@ -2556,7 +2605,7 @@ void Playlist::InsertRowsWithoutUndo(const QList<int> &rows, const PlaylistItemP
   }
 
   if (shuffle_mode == PlaylistSequence::ShuffleMode::Albums || shuffle_mode == PlaylistSequence::ShuffleMode::Grouping) {
-    ReshuffleIndices();
+    ReshuffleIndicesAfterInsert();
   }
 
   // PlaylistChanged is emitted when rows are inserted, but not for a layout change.
