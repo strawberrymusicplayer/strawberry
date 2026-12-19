@@ -182,6 +182,7 @@ class PlaylistView : public QTreeView {
   void AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResult &result = AlbumCoverLoaderResult());
   void DynamicModeChanged(const bool dynamic);
   void SetRatingLockStatus(const bool state);
+  void UpdateVisibleSelectedRatings();
   void RatingHoverIn(const QModelIndex &idx, const QPoint pos);
   void RatingHoverOut();
   void SortStateChanged(const bool is_sorted, const Playlist::Column column, const Qt::SortOrder sort_order);

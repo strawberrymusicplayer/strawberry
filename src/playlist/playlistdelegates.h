@@ -204,7 +204,7 @@ class RatingItemDelegate : public PlaylistDelegateBase {
   QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &idx) const override;
   QString displayText(const QVariant &value, const QLocale &locale) const override;
 
-  void set_mouse_over(const QModelIndex &idx, const QModelIndexList &selected_indexes, const QPoint pos);
+  void set_mouse_over(const QModelIndex &idx, const QPoint pos);
   void set_mouse_out();
   bool is_mouse_over() const { return mouse_over_index_.isValid(); }
   QModelIndex mouse_over_index() const { return mouse_over_index_; }
@@ -212,10 +212,9 @@ class RatingItemDelegate : public PlaylistDelegateBase {
  private:
   RatingPainter painter_;
 
-  // Persistent indexes, since rows can be inserted, removed or moved while the mouse is over the rating, which would make plain indexes point to other rows.
+  // A persistent index, since rows can be inserted, removed or moved while the mouse is over the rating, which would make a plain index point to another row.
   QPersistentModelIndex mouse_over_index_;
   QPoint mouse_over_pos_;
-  QList<QPersistentModelIndex> selected_indexes_;
 };
 
 class Ebur128LoudnessLUFSItemDelegate : public PlaylistDelegateBase {

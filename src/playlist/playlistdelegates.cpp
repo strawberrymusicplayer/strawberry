@@ -34,6 +34,7 @@
 #include <QFutureWatcher>
 #include <QAbstractItemModel>
 #include <QAbstractItemView>
+#include <QItemSelectionModel>
 #include <QCompleter>
 #include <QDateTime>
 #include <QDir>
@@ -520,16 +521,9 @@ void SongSourceDelegate::paint(QPainter *painter, const QStyleOptionViewItem &op
 
 RatingItemDelegate::RatingItemDelegate(QObject *parent) : PlaylistDelegateBase(parent) {}
 
-void RatingItemDelegate::set_mouse_over(const QModelIndex &idx, const QModelIndexList &selected_indexes, const QPoint pos) {
+void RatingItemDelegate::set_mouse_over(const QModelIndex &idx, const QPoint pos) {
 
   mouse_over_index_ = idx;
-  // The selection contains the cells of all columns, but only the rating cells are painted by this delegate, so only keep those, since this is called for every mouse move.
-  selected_indexes_.clear();
-  for (const QModelIndex &selected_index : selected_indexes) {
-    if (selected_index.column() == static_cast<int>(Playlist::Column::Rating)) {
-      selected_indexes_ << QPersistentModelIndex(selected_index);
-    }
-  }
   mouse_over_pos_ = pos;
 
 }
@@ -537,7 +531,6 @@ void RatingItemDelegate::set_mouse_over(const QModelIndex &idx, const QModelInde
 void RatingItemDelegate::set_mouse_out() {
 
   mouse_over_index_ = QPersistentModelIndex();
-  selected_indexes_.clear();
 
 }
 
@@ -549,7 +542,14 @@ void RatingItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &op
   // Don't draw anything else if the user can't set the rating of this item
   if (!idx.data(Playlist::Role_CanSetRating).toBool()) return;
 
-  const bool hover = mouse_over_index_.isValid() && (mouse_over_index_ == idx || (selected_indexes_.contains(mouse_over_index_) && selected_indexes_.contains(QPersistentModelIndex(idx))));
+  bool hover = mouse_over_index_.isValid() && mouse_over_index_ == idx;
+  if (!hover && mouse_over_index_.isValid()) {
+    // The hovered rating is shown on all selected rows when the hovered row is selected.
+    // Ask the selection model instead of using a list of the selected cells, which is slow with a large selection.
+    const QAbstractItemView *view = qobject_cast<const QAbstractItemView*>(option.widget);
+    const QItemSelectionModel *selection_model = view ? view->selectionModel() : nullptr;
+    hover = selection_model && selection_model->isSelected(mouse_over_index_) && selection_model->isSelected(idx);
+  }
 
   const float rating = (hover ? RatingPainter::RatingForPos(mouse_over_pos_, option.rect) : idx.data().toFloat());
 

@@ -1692,6 +1692,24 @@ void PlaylistView::SetRatingLockStatus(const bool state) {
 
 }
 
+void PlaylistView::UpdateVisibleSelectedRatings() {
+
+  if (!selectionModel()->hasSelection()) return;
+
+  // Only go through the visible rows, this is called for every mouse move, and the selection can be large.
+  const int rating_column = static_cast<int>(Playlist::Column::Rating);
+  const QModelIndex first_index = indexAt(QPoint(columnViewportPosition(rating_column), 0));
+  if (!first_index.isValid()) return;
+
+  const int row_count = model()->rowCount();
+  for (int row = first_index.row(); row < row_count; ++row) {
+    const QModelIndex idx = model()->index(row, rating_column);
+    if (visualRect(idx).top() > viewport()->rect().bottom()) break;
+    if (selectionModel()->isSelected(idx)) update(idx);
+  }
+
+}
+
 void PlaylistView::RatingHoverIn(const QModelIndex &idx, const QPoint pos) {
 
   if (editTriggers() == QAbstractItemView::NoEditTriggers) {
@@ -1699,15 +1717,12 @@ void PlaylistView::RatingHoverIn(const QModelIndex &idx, const QPoint pos) {
   }
 
   const QModelIndex old_index = rating_delegate_->mouse_over_index();
-  rating_delegate_->set_mouse_over(idx, selectedIndexes(), pos);
+  rating_delegate_->set_mouse_over(idx, pos);
   setCursor(Qt::PointingHandCursor);
 
   update(idx);
   update(old_index);
-  const QModelIndexList indexes = selectedIndexes();
-  for (const QModelIndex &i : indexes) {
-    if (i.column() == static_cast<int>(Playlist::Column::Rating)) update(i);
-  }
+  UpdateVisibleSelectedRatings();
 
   // The hovered rating is also shown on the other selected rows, which can include the playing row.
   InvalidateCachedCurrentPixmap();
@@ -1726,12 +1741,7 @@ void PlaylistView::RatingHoverOut() {
   setCursor(QCursor());
 
   update(old_index);
-  const QModelIndexList indexes = selectedIndexes();
-  for (const QModelIndex &i : indexes) {
-    if (i.column() == static_cast<int>(Playlist::Column::Rating)) {
-      update(i);
-    }
-  }
+  UpdateVisibleSelectedRatings();
 
   InvalidateCachedCurrentPixmap();
 
