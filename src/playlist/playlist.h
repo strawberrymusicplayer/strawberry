@@ -413,6 +413,12 @@ class Playlist : public QAbstractListModel {
   void StartRestore();
 
   void SetCurrentIsPaused(const bool paused);
+  // True when playback is stopped, and there is a last played item to continue from, not when the current item was removed while it was playing.
+  bool is_stopped_at_last_played() const { return !current_item_index_.isValid() && removed_current_item_uuid_.isNull() && last_played_item_index_.isValid(); }
+  // The position in the play order which the next and previous items are relative to.
+  int play_position() const;
+  // The song which the next and previous songs on the same album are found with.
+  Song play_position_metadata() const;
   int NextVirtualIndex(int i, const bool ignore_repeat_track) const;
   int PreviousVirtualIndex(int i, const bool ignore_repeat_track) const;
   bool FilterContainsVirtualIndex(const int i) const;

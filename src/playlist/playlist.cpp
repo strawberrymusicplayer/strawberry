@@ -684,6 +684,21 @@ bool Playlist::FilterContainsVirtualIndex(const int i) const {
   return filter_->filterAcceptsRow(virtual_items_[i], QModelIndex());
 }
 
+int Playlist::play_position() const {
+
+  return is_stopped_at_last_played() ? static_cast<int>(virtual_items_.indexOf(last_played_row())) : current_virtual_index_;
+
+}
+
+Song Playlist::play_position_metadata() const {
+
+  if (current_item()) return current_item_metadata();
+  if (is_stopped_at_last_played()) return item_at(last_played_row())->EffectiveMetadata();
+
+  return removed_current_item_metadata_;
+
+}
+
 int Playlist::NextVirtualIndex(int i, const bool ignore_repeat_track) const {
 
   const PlaylistSequence::RepeatMode repeat_mode = RepeatMode();
@@ -710,7 +725,7 @@ int Playlist::NextVirtualIndex(int i, const bool ignore_repeat_track) const {
   }
 
   // We need to advance i until we get something else on the same album
-  const Song last_song = current_item() ? current_item_metadata() : removed_current_item_metadata_;
+  const Song last_song = play_position_metadata();
   for (int j = i + 1; j < virtual_items_.count(); ++j) {
     if (item_at(virtual_items_[j])->GetShouldSkip()) {
       continue;
@@ -741,10 +756,10 @@ int Playlist::PreviousVirtualIndex(int i, const bool ignore_repeat_track) const 
     return i;
   }
 
-  // Without a current item, i is the position before the removed current item, so i itself is the first candidate.
+  // When the current item was removed, i is the position before it, so i itself is the first candidate.
   // When the removal was undone, i is the position of the removed current item itself.
   // Cap it at the last valid index, since i is past the end of the list when wrapping around.
-  const bool position_is_current = current_item_index_.isValid() || (!removed_current_item_uuid_.isNull() && i >= 0 && i < virtual_items_.count() && item_at(virtual_items_[i])->uuid() == removed_current_item_uuid_);
+  const bool position_is_current = current_item_index_.isValid() || is_stopped_at_last_played() || (!removed_current_item_uuid_.isNull() && i >= 0 && i < virtual_items_.count() && item_at(virtual_items_[i])->uuid() == removed_current_item_uuid_);
   const int first_candidate = std::min(position_is_current ? i - 1 : i, static_cast<int>(virtual_items_.count()) - 1);
 
   // If we're not bothered about whether a song is on the same album then return the previous virtual index, whatever it is.
@@ -757,7 +772,7 @@ int Playlist::PreviousVirtualIndex(int i, const bool ignore_repeat_track) const 
   }
 
   // We need to decrement i until we get something else on the same album
-  const Song last_song = current_item() ? current_item_metadata() : removed_current_item_metadata_;
+  const Song last_song = play_position_metadata();
   for (int j = first_candidate; j >= 0; --j) {
     if (item_at(virtual_items_[j])->GetShouldSkip()) {
       continue;
@@ -780,7 +795,13 @@ int Playlist::next_row(const bool ignore_repeat_track) {
     return queue_->PeekNext();
   }
 
-  int next_virtual_index = NextVirtualIndex(current_virtual_index_, ignore_repeat_track);
+  const int position = play_position();
+  int next_virtual_index = NextVirtualIndex(position, ignore_repeat_track);
+  if (next_virtual_index >= virtual_items_.count() && is_stopped_at_last_played() && ShuffleMode() != PlaylistSequence::ShuffleMode::Off) {
+    // Playing again starts a new shuffle order, so the items before the last played item can be played too.
+    next_virtual_index = NextVirtualIndex(-1, ignore_repeat_track);
+    if (next_virtual_index == position) next_virtual_index = static_cast<int>(virtual_items_.count());
+  }
   if (next_virtual_index >= virtual_items_.count()) {
     // We've gone off the end of the playlist.
 
@@ -790,8 +811,8 @@ int Playlist::next_row(const bool ignore_repeat_track) {
         return -1;
       case PlaylistSequence::RepeatMode::Track:
         // The current item was removed, so there is nothing to repeat.
-        if (!current_item_index_.isValid()) return -1;
-        next_virtual_index = current_virtual_index_;
+        if (!current_item_index_.isValid() && !is_stopped_at_last_played()) return -1;
+        next_virtual_index = position;
         break;
 
       default:
@@ -824,7 +845,8 @@ int Playlist::previous_row(const bool ignore_repeat_track) const {
     if (idx.isValid() && idx != current_item_index_) return idx.row();
   }
 
-  int prev_virtual_index = PreviousVirtualIndex(current_virtual_index_, ignore_repeat_track);
+  const int position = play_position();
+  int prev_virtual_index = PreviousVirtualIndex(position, ignore_repeat_track);
   if (prev_virtual_index < 0) {
     // We've gone off the beginning of the playlist.
 
@@ -833,8 +855,8 @@ int Playlist::previous_row(const bool ignore_repeat_track) const {
         return -1;
       case PlaylistSequence::RepeatMode::Track:
         // The current item was removed, so there is nothing to repeat.
-        if (!current_item_index_.isValid()) return -1;
-        prev_virtual_index = current_virtual_index_;
+        if (!current_item_index_.isValid() && !is_stopped_at_last_played()) return -1;
+        prev_virtual_index = position;
         break;
 
       default:

@@ -691,6 +691,62 @@ TEST_F(PlayerTest, PreviousRestartingTrackDoesNotCountSkip) {
 
 }
 
+// Regression test: when stopped, Next played nothing with repeat album and "Stop after each track", and Previous played nothing.
+TEST_F(PlayerTest, NextAndPreviousPlayWhenStopped) {
+
+  UseTestEngine();
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertItems(PlaylistItemPtrList() << MakeItem(u"third"_s) << MakeItem(u"fourth"_s));
+  ASSERT_EQ(4, playlist->rowCount());
+
+  for (const PlaylistSequence::RepeatMode repeat_mode : {PlaylistSequence::RepeatMode::Off, PlaylistSequence::RepeatMode::Album, PlaylistSequence::RepeatMode::OneByOne}) {
+    SCOPED_TRACE(static_cast<int>(repeat_mode));
+    sequence_.SetRepeatMode(repeat_mode);
+    PlayTrackLoadingAsynchronously(1);
+    if (HasFatalFailure()) return;
+
+    player_->Stop();
+    ASSERT_EQ(-1, playlist->current_row());
+    player_->Next();
+    EXPECT_EQ(2, playlist->current_row());
+    ASSERT_TRUE(player_->GetCurrentItem());
+    EXPECT_EQ(u"third"_s, player_->GetCurrentItem()->EffectiveMetadata().title());
+
+    player_->Stop();
+    player_->Previous();
+    EXPECT_EQ(1, playlist->current_row());
+    ASSERT_TRUE(player_->GetCurrentItem());
+    EXPECT_EQ(u"second"_s, player_->GetCurrentItem()->EffectiveMetadata().title());
+  }
+
+}
+
+// Regression test: when Previous restarts the current track, it did nothing when stopped, or when the current track was removed.
+TEST_F(PlayerTest, PreviousWithoutCurrentTrackPlaysPreviousTrack) {
+
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertItems(PlaylistItemPtrList() << MakeItem(u"third"_s));
+
+  for (const bool remove : {false, true}) {
+    SCOPED_TRACE(remove);
+    UseRestartBehaviourWithLastPressed(QDateTime::currentDateTime().addSecs(-10));
+    PlayTrackLoadingAsynchronously(2);
+    if (HasFatalFailure()) return;
+    playlist->reset_played_indexes();
+    if (remove) {
+      playlist->removeRow(2);
+    }
+    else {
+      player_->Stop();
+    }
+    ASSERT_EQ(-1, playlist->current_row());
+    EXPECT_FALSE(player_->PreviousWouldRestartTrack());
+    player_->Previous();
+    EXPECT_EQ(1, playlist->current_row());
+  }
+
+}
+
 // Regression test: playing an index which is not in the playlist, like the next track in the queue when double clicking the only track in the queue removed it, took the current track as skipped, and cleared the current track while the engine still had it.
 TEST_F(PlayerTest, PlayingIndexNotInPlaylistKeepsCurrentTrack) {
 

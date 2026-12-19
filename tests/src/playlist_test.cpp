@@ -2171,9 +2171,10 @@ TEST_F(PlaylistTest, RemovedCurrentMetadataIsResetWhenCurrentRowChanges) {
   ASSERT_NE(-1, next_row);
   EXPECT_EQ(item_y2, playlist_.item_at(next_row));
 
-  // Clearing the current row must not fall back to the album of the removed track.
+  // Clearing the current row must not fall back to the album of the removed track, it continues after the last played track.
   playlist_.set_current_row(-1);
-  EXPECT_EQ(-1, playlist_.next_row());
+  ASSERT_NE(-1, playlist_.next_row());
+  EXPECT_EQ(item_y2, playlist_.item_at(playlist_.next_row()));
 
 }
 
@@ -4951,6 +4952,76 @@ TEST_F(PlaylistTest, RemoveDuplicatesKeepsDifferentSongsWithoutTags) {
 
   playlist_.undo_stack()->undo();
   EXPECT_EQ(items, playlist_.GetAllItems());
+
+}
+
+// Regression test: when stopped, the next and previous songs were not found with repeat album and shuffle inside album, and the next song was the first one otherwise.
+TEST_F(PlaylistTest, NextAndPreviousContinueFromLastPlayedWhenStopped) {
+
+  PlaylistItemPtrList items;
+  for (const QString &album : {u"X"_s, u"Y"_s}) {
+    for (int i = 1; i <= 3; ++i) items << MakeMockItemP(album + QString::number(i), u"Artist"_s, album);
+  }
+  playlist_.InsertItems(items);
+
+  const auto play_and_stop = [this](const int row) {
+    playlist_.set_current_row(row);
+    playlist_.set_current_row(-1);
+    playlist_.reset_played_indexes();
+  };
+
+  // Nothing was played yet.
+  EXPECT_EQ(0, playlist_.next_row());
+  EXPECT_EQ(-1, playlist_.previous_row());
+
+  struct Expected {
+    PlaylistSequence::RepeatMode repeat_mode;
+    int row;
+    int next_row;
+    int previous_row;
+  };
+  const QList<Expected> expected_rows = {
+    {PlaylistSequence::RepeatMode::Off, 0, 1, -1},
+    {PlaylistSequence::RepeatMode::Off, 2, 3, 1},
+    {PlaylistSequence::RepeatMode::Off, 5, -1, 4},
+    {PlaylistSequence::RepeatMode::Track, 2, 3, 1},
+    {PlaylistSequence::RepeatMode::Album, 1, 2, 0},
+    {PlaylistSequence::RepeatMode::Album, 5, 3, 4},
+    {PlaylistSequence::RepeatMode::Album, 3, 4, 5},
+    {PlaylistSequence::RepeatMode::Playlist, 2, 3, 1},
+    {PlaylistSequence::RepeatMode::Playlist, 5, 0, 4},
+    {PlaylistSequence::RepeatMode::Playlist, 0, 1, 5},
+    {PlaylistSequence::RepeatMode::OneByOne, 2, 3, 1},
+  };
+  for (const Expected &expected : expected_rows) {
+    SCOPED_TRACE(static_cast<int>(expected.repeat_mode) * 10 + expected.row);
+    playlist_.sequence()->SetRepeatMode(expected.repeat_mode);
+    play_and_stop(expected.row);
+    EXPECT_EQ(expected.next_row, playlist_.next_row(true));
+    EXPECT_EQ(expected.previous_row, playlist_.previous_row(true));
+    EXPECT_EQ(expected.row, playlist_.last_played_row());
+  }
+
+  // With shuffle it's another song, also when the last played song is the last one in the shuffle order.
+  for (const PlaylistSequence::RepeatMode repeat_mode : {PlaylistSequence::RepeatMode::Off, PlaylistSequence::RepeatMode::Playlist}) {
+    playlist_.sequence()->SetRepeatMode(repeat_mode);
+    for (const PlaylistSequence::ShuffleMode shuffle_mode : {PlaylistSequence::ShuffleMode::All, PlaylistSequence::ShuffleMode::InsideAlbum, PlaylistSequence::ShuffleMode::Albums}) {
+      playlist_.sequence()->SetShuffleMode(shuffle_mode);
+      for (int row = 0; row < 6; ++row) {
+        SCOPED_TRACE(static_cast<int>(shuffle_mode) * 10 + row);
+        playlist_.set_current_row(row);
+        SetVirtualOrder(QList<int>() << 3 << 0 << 5 << 1 << 4 << 2, static_cast<int>((QList<int>() << 3 << 0 << 5 << 1 << 4 << 2).indexOf(row)));
+        playlist_.set_current_row(-1);
+        const int next_row = playlist_.next_row(true);
+        ASSERT_NE(-1, next_row);
+        EXPECT_NE(row, next_row);
+        EXPECT_EQ(next_row, playlist_.next_row(true));
+        if (shuffle_mode == PlaylistSequence::ShuffleMode::InsideAlbum) {
+          EXPECT_EQ(row / 3, next_row / 3);
+        }
+      }
+    }
+  }
 
 }
 

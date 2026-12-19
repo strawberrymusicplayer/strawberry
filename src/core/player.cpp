@@ -582,6 +582,10 @@ void Player::PlayPlaylistInternal(const EngineBase::TrackChangeFlags change, con
 
 bool Player::HandleStopAfter(const Playlist::AutoScroll autoscroll) {
 
+  // When stopped there is nothing to stop after, so Next plays the next track.
+  // After an error only the player has no item, and after removing the playing track only the playlist has no current row.
+  if (!current_item_ && playlist_manager_->active()->current_row() == -1) return false;
+
   if (playlist_manager_->active()->stop_after_current()) {
     // Find what the next track would've been, and mark that one as current, so it plays next time the user presses Play.
     const int next_row = playlist_manager_->active()->next_row();
@@ -775,8 +779,8 @@ void Player::StopAfterCurrent() {
 
 bool Player::PreviousWouldRestartTrack() const {
 
-  // Check if it has been over two seconds since previous button was pressed
-  return menu_previousmode_ == BehaviourSettings::PreviousBehaviour::Restart && last_pressed_previous_.isValid() && last_pressed_previous_.secsTo(QDateTime::currentDateTime()) >= 2;
+  // Check if it has been over two seconds since previous button was pressed, without a current track there is nothing to restart.
+  return menu_previousmode_ == BehaviourSettings::PreviousBehaviour::Restart && playlist_manager_->active()->current_row() != -1 && last_pressed_previous_.isValid() && last_pressed_previous_.secsTo(QDateTime::currentDateTime()) >= 2;
 
 }
 
@@ -790,14 +794,12 @@ void Player::PreviousItem(const EngineBase::TrackChangeFlags change) {
   const bool ignore_repeat_track = change & EngineBase::TrackChangeType::Manual;
 
   if (menu_previousmode_ == BehaviourSettings::PreviousBehaviour::Restart) {
-    // Check if it has been over two seconds since previous button was pressed
-    QDateTime now = QDateTime::currentDateTime();
-    if (last_pressed_previous_.isValid() && last_pressed_previous_.secsTo(now) >= 2) {
-      last_pressed_previous_ = now;
+    const bool restart_track = PreviousWouldRestartTrack();
+    last_pressed_previous_ = QDateTime::currentDateTime();
+    if (restart_track) {
       PlayAt(playlist_manager_->active()->current_row(), false, 0, change | EngineBase::TrackChangeType::Restart, Playlist::AutoScroll::Always, false, true);
       return;
     }
-    last_pressed_previous_ = now;
   }
 
   const int i = playlist_manager_->active()->take_previous_row(ignore_repeat_track);
