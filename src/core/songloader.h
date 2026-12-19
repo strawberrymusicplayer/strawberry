@@ -87,6 +87,8 @@ class SongLoader : public QObject {
   // Completely load songs previously loaded with LoadFilenamesBlocking().
   // When finished, the Song objects in songs() contain metadata now. This method is blocking, do not call it from the UI thread.
   void LoadMetadataBlocking();
+  // Completely loads a song which only has the filename, from the collection or the file. This method is blocking, do not call it from the UI thread.
+  void EffectiveSongLoad(Song &song);
   Result LoadAudioCD();
 
   QStringList errors() const;
@@ -122,7 +124,6 @@ class SongLoader : public QObject {
   Result LoadLocal(const QString &filename);
   SongList CollectionSongs(const QString &filename) const;
   SongLoader::Result LoadLocalAsync(const QString &filename);
-  void EffectiveSongLoad(Song &song);
   bool IsMediaFile(const QString &filename) const;
   // Loads the tracks of the CUE sheet of the media file to songs, the relative filenames in the CUE sheet are in the directory of the media file.
   // Without the collection lookup, the tracks are not replaced by the tracks in the collection, and the metadata of each media file is only read once.

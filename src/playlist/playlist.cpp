@@ -540,6 +540,8 @@ void Playlist::SaveItem(const QModelIndex &idx, PlaylistItemPtr item, const Colu
 
   // Show the edit immediately: otherwise the cell keeps displaying the pre-edit value (the view re-reads it right after the editor closes) until the write-then-reread round trip below completes asynchronously, which can take a perceptible moment and looks like the edit was reverted.
   UpdateItemMetadata(row, item, song, false);
+  // Save the edit now, the playlist can be closed before the file is written and read again.
+  ScheduleSaveItem(item);
   if (editing_finished) {
     Q_EMIT EditingFinished(id_, idx, value);
   }
@@ -633,7 +635,7 @@ void Playlist::ReloadItemComplete(const QPersistentModelIndex &idx, PlaylistItem
     changed = UpdateItemMetadata(idx.row(), item, fallback_metadata, false);
   }
 
-  // After an edit the item is saved also when the file has the edited value, which was only shown until now, not saved.
+  // After an edit the item is always saved, the edited value was saved before the file was written.
   // A reload which didn't change anything, like a reload of a missing file, isn't saved, saving every item of a large playlist one by one is slow.
   if (changed || saved) {
     ScheduleSaveItem(item);
@@ -1105,6 +1107,7 @@ bool Playlist::dropMimeData(const QMimeData *data, Qt::DropAction action, const 
     items.reserve(item_mimedata->items_.count());
     for (const PlaylistItemPtr &item : item_mimedata->items_) items << item->Copy();
     InsertItems(items, row, play_now, enqueue_now, enqueue_next_now);
+    LoadMissingMetadata(items);
   }
   else if (const PlaylistGeneratorMimeData *generator_mimedata = qobject_cast<const PlaylistGeneratorMimeData*>(data)) {
     InsertSmartPlaylist(generator_mimedata->generator_, row, play_now, enqueue_now, enqueue_next_now);
@@ -1138,6 +1141,7 @@ bool Playlist::dropMimeData(const QMimeData *data, Qt::DropAction action, const 
       for (const int i : std::as_const(source_rows)) items << source_playlist->item_at(i)->Copy();
 
       InsertItemsWithUndo(items, row);
+      LoadMissingMetadata(items);
 
       // Remove the items from the source playlist if it was a move event.
       // The rows are removed at once, and the removal can be undone regardless of the number of rows, so moved items can always be put back.
@@ -1657,6 +1661,27 @@ void Playlist::InsertCollectionItems(const SongList &songs, const int pos, const
 
 void Playlist::InsertSongs(const SongList &songs, const int pos, const bool play_now, const bool enqueue, const bool enqueue_next, const bool signal) {
   InsertSongItems<SongPlaylistItem>(songs, pos, play_now, enqueue, enqueue_next, signal);
+}
+
+void Playlist::LoadMissingMetadata(const PlaylistItemPtrList &items) {
+
+  if (!task_manager_ || !tagger_client_ || !collection_backend_) return;
+
+  SongList songs;
+  QSet<QUuid> uuids;
+  for (const PlaylistItemPtr &item : items) {
+    if (item->source() != Song::Source::LocalFile) continue;
+    const Song song = item->OriginalMetadata();
+    // The modification time is set when the file is read, the tracks of a CUE sheet are loaded with the CUE sheet.
+    if (!song.url().isLocalFile() || song.has_cue() || song.mtime() > 0) continue;
+    songs << song;
+    uuids << item->uuid();
+  }
+  if (songs.isEmpty()) return;
+
+  SongLoaderInserter *inserter = new SongLoaderInserter(task_manager_, tagger_client_, url_handlers_, collection_backend_);
+  inserter->LoadMetadata(this, songs, uuids);
+
 }
 
 QList<QUuid> Playlist::InsertSongsOrCollectionItems(const SongList &songs, const QString &playlist_name, const int pos, const bool play_now, const bool enqueue, const bool enqueue_next, const bool signal) {
@@ -2416,6 +2441,8 @@ void Playlist::ItemsLoaded() {
   if (greyout) {
     InvalidateDeletedSongs();
   }
+
+  LoadMissingMetadata(items);
 
   Q_EMIT RestoreDone();
 

@@ -24,6 +24,8 @@
 
 #include "config.h"
 
+#include <atomic>
+
 #include <QObject>
 #include <QList>
 #include <QSet>
@@ -56,6 +58,8 @@ class SongLoaderInserter : public QObject {
 
   void Load(Playlist *destination, const int row, const bool play_now, const bool enqueue, const bool enqueue_next, const QList<QUrl> &urls, const bool signal = false);
   void LoadAudioCD(Playlist *destination, const int row, const bool play_now, const bool enqueue, const bool enqueue_next);
+  // Loads the metadata of songs which are already in the playlist, and updates the items with the UUIDs.
+  void LoadMetadata(Playlist *destination, const SongList &songs, const QSet<QUuid> &uuids);
 
  Q_SIGNALS:
   void Error(const QString &message);
@@ -73,6 +77,7 @@ class SongLoaderInserter : public QObject {
 
  private:
   void AsyncLoad();
+  void AsyncLoadMetadata(SongLoader *loader);
   void CollectLoadedSongs();
 
  private:
@@ -88,6 +93,8 @@ class SongLoaderInserter : public QObject {
   bool enqueue_next_;
   bool signal_;
   bool cancelled_;
+  // Set when the playlist is deleted, also when exiting, so the thread loading metadata stops.
+  std::atomic<bool> destination_released_;
 
   SongList songs_;
   QString playlist_name_;

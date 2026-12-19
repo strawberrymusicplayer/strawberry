@@ -57,6 +57,7 @@
 #include <QTimer>
 #include <QUndoStack>
 #include <QUrl>
+#include <QUuid>
 #include <QWidget>
 #include <QtEvents>
 
@@ -2156,6 +2157,116 @@ TEST_F(PlaylistManagerTest, FetchedStreamingMetadataIsSaved) {
   EXPECT_EQ(u"Old artist"_s, saved_items.at(1)->OriginalMetadata().artist());
   EXPECT_EQ(u"Added"_s, saved_items.at(0)->OriginalMetadata().title());
   EXPECT_EQ(u"Old title"_s, saved_items.at(2)->OriginalMetadata().title());
+
+}
+
+class PlaylistMissingMetadataTest : public PlaylistManagerTest {
+ protected:
+  // An item as it's inserted before the tags are loaded, it only has the filename.
+  PlaylistItemPtr MakeUnloadedItem(const QString &filename, const bool exists = true) const {
+    const QString path = temp_dir_.filePath(filename);
+    if (exists) {
+      EXPECT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, path));
+      EXPECT_TRUE(QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner));
+    }
+    Song song(Song::Source::LocalFile);
+    song.InitFromFilePartial(path, QFileInfo(path));
+    return PlaylistItem::NewFromSong(song);
+  }
+
+  static bool IsLoaded(const PlaylistItemPtr &item) { return item && item->OriginalMetadata().mtime() > 0 && item->OriginalMetadata().length_nanosec() > 0; }
+
+  bool WaitForSavedTitle(const int id, const int row, const QString &title) const {
+    return QTest::qWaitFor([this, id, row, title]() {
+      const PlaylistItemPtr item = playlist_backend_->GetPlaylistItems(id).value(row);
+      return item && item->OriginalMetadata().title() == title;
+    }, 10000);
+  }
+};
+
+// Regression test: when a playlist was closed, or Strawberry was closed, before the tags of the added files were loaded, the songs only had the filename after that.
+TEST_F(PlaylistMissingMetadataTest, MissingMetadataIsLoadedWhenRestored) {
+
+  WaitForOpenPlaylistsRestored();
+  const int id = playlist_manager_->current_id();
+  playlist_manager_->current()->InsertItems(PlaylistItemPtrList() << MakeUnloadedItem(u"first.flac"_s) << MakeUnloadedItem(u"missing.flac"_s, false) << MakeUnloadedItem(u"second.flac"_s));
+  playlist_manager_->current()->SavePending();
+  ASSERT_EQ(3, WaitForSavedItems(id).count());
+  ASSERT_FALSE(IsLoaded(playlist_backend_->GetPlaylistItems(id).value(0)));
+
+  RestartPlaylistManager();
+  WaitForOpenPlaylistsRestored();
+  Playlist *playlist = playlist_manager_->playlist(id);
+  ASSERT_EQ(3, playlist->rowCount(QModelIndex()));
+  const QUuid uuid = playlist->item_at(0)->uuid();
+  EXPECT_TRUE(QTest::qWaitFor([playlist]() { return IsLoaded(playlist->item_at(0)) && IsLoaded(playlist->item_at(2)); }, 10000));
+  EXPECT_EQ(uuid, playlist->item_at(0)->uuid());
+  EXPECT_EQ(u"missing.flac"_s, playlist->item_at(1)->OriginalMetadata().title());
+
+  // The loaded songs are saved, and the missing file doesn't save the playlist again when it's restored.
+  playlist->SavePending();
+  ASSERT_TRUE(QTest::qWaitFor([this, id]() { return IsLoaded(playlist_backend_->GetPlaylistItems(id).value(2)); }, 10000));
+  RestartPlaylistManager();
+  WaitForOpenPlaylistsRestored();
+  ASSERT_TRUE(QThreadPool::globalInstance()->waitForDone(10000));
+  QCoreApplication::processEvents();
+  EXPECT_TRUE(IsLoaded(playlist_manager_->playlist(id)->item_at(0)));
+  EXPECT_FALSE(playlist_manager_->playlist(id)->has_pending_save());
+
+}
+
+// Regression test: songs dragged to another playlist before their tags were loaded were copied without them, and only the songs in the first playlist were updated.
+TEST_F(PlaylistMissingMetadataTest, MissingMetadataIsLoadedWhenDraggedToOtherPlaylist) {
+
+  WaitForOpenPlaylistsRestored();
+  Playlist *source_playlist = playlist_manager_->current();
+  source_playlist->InsertItems(PlaylistItemPtrList() << MakeUnloadedItem(u"first.flac"_s) << MakeUnloadedItem(u"second.flac"_s));
+  playlist_manager_->New(u"Second"_s);
+  WaitForOpenPlaylistsRestored();
+  Playlist *playlist = playlist_manager_->current();
+  ASSERT_NE(source_playlist, playlist);
+
+  const std::unique_ptr<QMimeData> mimedata(source_playlist->mimeData(QModelIndexList() << source_playlist->index(0, 0) << source_playlist->index(1, 0)));
+  ASSERT_TRUE(playlist->dropMimeData(&*mimedata, Qt::MoveAction, -1, 0, QModelIndex()));
+  ASSERT_EQ(2, playlist->rowCount(QModelIndex()));
+  EXPECT_EQ(0, source_playlist->rowCount(QModelIndex()));
+  EXPECT_TRUE(QTest::qWaitFor([playlist]() { return IsLoaded(playlist->item_at(0)) && IsLoaded(playlist->item_at(1)); }, 10000));
+
+  // The loaded songs are kept when the drop is undone and done again.
+  playlist->undo_stack()->undo();
+  ASSERT_EQ(0, playlist->rowCount(QModelIndex()));
+  playlist->undo_stack()->redo();
+  ASSERT_EQ(2, playlist->rowCount(QModelIndex()));
+  EXPECT_TRUE(IsLoaded(playlist->item_at(0)));
+  EXPECT_TRUE(IsLoaded(playlist->item_at(1)));
+
+}
+
+// Regression test: a song edited in the playlist was only saved after the file was written and read again, so the edit was lost in the playlist when it was closed before that.
+TEST_F(PlaylistMissingMetadataTest, EditIsSavedWhenPlaylistIsClosed) {
+
+  playlist_manager_->New(u"Second"_s);
+  const int id = playlist_manager_->current_id();
+  playlist_manager_->Favorite(id, true);
+  WaitForOpenPlaylistsRestored();
+  Playlist *playlist = playlist_manager_->playlist(id);
+  const PlaylistItemPtr item = MakeUnloadedItem(u"song.flac"_s);
+  const QString filename = item->OriginalMetadata().url().toLocalFile();
+  playlist->InsertItems(PlaylistItemPtrList() << item);
+  playlist->SavePending();
+  ASSERT_EQ(1, WaitForSavedItems(id).count());
+  ASSERT_FALSE(playlist->has_pending_save());
+
+  ASSERT_TRUE(playlist->setData(playlist->index(0, static_cast<int>(Playlist::Column::Title)), u"Edited"_s, Qt::EditRole));
+  EXPECT_TRUE(playlist->has_pending_save());
+  ASSERT_TRUE(playlist_manager_->Close(id));
+  EXPECT_TRUE(WaitForSavedTitle(id, 0, u"Edited"_s));
+
+  // The file is written too.
+  EXPECT_TRUE(QTest::qWaitFor([this, filename]() {
+    Song song;
+    return tagger_client_->ReadFileBlocking(filename, song).success() && song.title() == u"Edited"_s;
+  }, 10000));
 
 }
 

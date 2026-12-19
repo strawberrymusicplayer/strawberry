@@ -463,6 +463,9 @@ class Playlist : public QAbstractListModel {
   // EditingFinished() is emitted for an edit in the playlist, not when the values are set from elsewhere.
   void SaveItem(const QModelIndex &idx, PlaylistItemPtr item, const Column column, const QVariant &value, const Song &song, const Song &pre_edit_metadata, const bool editing_finished);
 
+  // Loads the metadata of the items in the playlist which only have the filename, since their playlist was closed, or they were copied, before it was loaded.
+  void LoadMissingMetadata(const PlaylistItemPtrList &items);
+
  private Q_SLOTS:
   void TracksAboutToBeDequeued(const int begin);
   void TracksDequeued();
