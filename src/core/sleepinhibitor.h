@@ -35,7 +35,7 @@ class QDBusPendingCallWatcher;
 class QDBusServiceWatcher;
 
 // Prevents the system from suspending while playing, so playback is not stopped by the automatic sleep on idle.
-// The inhibitor is requested through the XDG desktop portal, falling back to org.freedesktop.PowerManagement and then systemd-logind.
+// The inhibitor is requested through KDE Plasma PolicyAgent (on KDE), the XDG desktop portal, org.freedesktop.PowerManagement, and systemd-logind.
 // Only sleep is inhibited, the screen can still be turned off and locked.
 class SleepInhibitor : public QObject {
   Q_OBJECT
@@ -50,6 +50,7 @@ class SleepInhibitor : public QObject {
  private:
   enum class Backend {
     None,
+    PolicyAgent,
     Portal,
     PowerManagement,
     Login1
@@ -62,6 +63,7 @@ class SleepInhibitor : public QObject {
   };
 
   static QString BackendName(const Backend backend);
+  Backend FirstBackend() const;
   bool WantInhibit() const { return enabled_ && playing_; }
   void Update();
   void ReleaseTimeout();
@@ -95,6 +97,7 @@ class SleepInhibitor : public QObject {
   quint64 acquire_generation_;
   quint64 portal_request_counter_;
   QDBusObjectPath portal_handle_;
+  uint policyagent_cookie_;
   uint powermanagement_cookie_;
   QDBusUnixFileDescriptor login1_fd_;
 };

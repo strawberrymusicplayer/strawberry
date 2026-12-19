@@ -39,6 +39,7 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusServiceWatcher>
 
+#include "utilities/envutils.h"
 #include "core/logging.h"
 #include "sleepinhibitor.h"
 
@@ -46,6 +47,11 @@ using namespace Qt::Literals::StringLiterals;
 using namespace std::chrono_literals;
 
 namespace {
+
+constexpr char kPolicyAgentService[] = "org.kde.Solid.PowerManagement";
+constexpr char kPolicyAgentPath[] = "/org/kde/Solid/PowerManagement/PolicyAgent";
+constexpr char kPolicyAgentInterface[] = "org.kde.Solid.PowerManagement.PolicyAgent";
+constexpr uint kPolicyAgentInhibitSleep = 1;
 
 constexpr char kPortalService[] = "org.freedesktop.portal.Desktop";
 constexpr char kPortalPath[] = "/org/freedesktop/portal/desktop";
@@ -75,6 +81,8 @@ QString SleepInhibitor::BackendName(const Backend backend) {
   switch (backend) {
     case Backend::None:
       return u"none"_s;
+    case Backend::PolicyAgent:
+      return QLatin1String(kPolicyAgentInterface);
     case Backend::Portal:
       return QLatin1String(kPortalInhibitInterface);
     case Backend::PowerManagement:
@@ -84,6 +92,16 @@ QString SleepInhibitor::BackendName(const Backend backend) {
   }
 
   return QString();
+
+}
+
+SleepInhibitor::Backend SleepInhibitor::FirstBackend() const {
+
+  if (Utilities::DesktopEnvironment().contains(u"KDE"_s, Qt::CaseInsensitive)) {
+    return Backend::PolicyAgent;
+  }
+
+  return Backend::Portal;
 
 }
 
@@ -101,6 +119,7 @@ SleepInhibitor::SleepInhibitor(QObject *parent)
       acquiring_backend_(Backend::None),
       acquire_generation_(0),
       portal_request_counter_(0),
+      policyagent_cookie_(0),
       powermanagement_cookie_(0) {
 
   timer_release_->setSingleShot(true);
@@ -114,6 +133,7 @@ SleepInhibitor::SleepInhibitor(QObject *parent)
   // systemd-logind keeps its inhibitors when restarted, so it is not watched.
   service_watcher_->setConnection(QDBusConnection::sessionBus());
   service_watcher_->setWatchMode(QDBusServiceWatcher::WatchForOwnerChange);
+  service_watcher_->addWatchedService(QLatin1String(kPolicyAgentService));
   service_watcher_->addWatchedService(QLatin1String(kPortalService));
   service_watcher_->addWatchedService(QLatin1String(kPowerManagementService));
   QObject::connect(service_watcher_, &QDBusServiceWatcher::serviceOwnerChanged, this, &SleepInhibitor::ServiceOwnerChanged);
@@ -160,7 +180,8 @@ void SleepInhibitor::Update() {
   if (WantInhibit()) {
     timer_release_->stop();
     if (status_ == Status::Released && !unavailable_) {
-      Acquire(Backend::Portal);
+      acquire_errors_.clear();
+      Acquire(FirstBackend());
     }
     return;
   }
@@ -204,9 +225,11 @@ void SleepInhibitor::Acquire(const Backend backend) {
   switch (backend) {
     case Backend::None:
       return;
+    case Backend::PolicyAgent:
+      message = QDBusMessage::createMethodCall(QLatin1String(kPolicyAgentService), QLatin1String(kPolicyAgentPath), QLatin1String(kPolicyAgentInterface), u"AddInhibition"_s);
+      message << kPolicyAgentInhibitSleep << application << reason;
+      break;
     case Backend::Portal:{
-      // The portal is the first backend tried, so a new request starts here.
-      acquire_errors_.clear();
       // Subscribe to the Response signal before the request is made so the response is not missed, the request object path is predictable from the handle token.
       const QString handle_token = u"strawberry_sleep_inhibit_%1"_s.arg(++portal_request_counter_);
       QString sender = bus.baseService().mid(1);
@@ -247,6 +270,15 @@ void SleepInhibitor::AcquireFinished(QDBusPendingCallWatcher *watcher, const Bac
   switch (backend) {
     case Backend::None:
       break;
+    case Backend::PolicyAgent:{
+      const QDBusPendingReply<uint> reply = *watcher;
+      if (!reply.isValid()) {
+        AcquireFailed(backend, reply.error().name() + u' ' + reply.error().message());
+        return;
+      }
+      policyagent_cookie_ = reply.value();
+      break;
+    }
     case Backend::Portal:{
       const QDBusPendingReply<QDBusObjectPath> reply = *watcher;
       if (!reply.isValid()) {
@@ -347,6 +379,9 @@ void SleepInhibitor::AcquireFailed(const Backend backend, const QString &error) 
   }
 
   switch (backend) {
+    case Backend::PolicyAgent:
+      Acquire(Backend::Portal);
+      return;
     case Backend::Portal:
       Acquire(Backend::PowerManagement);
       return;
@@ -361,7 +396,8 @@ void SleepInhibitor::AcquireFailed(const Backend backend, const QString &error) 
   // A service became available while the requests were in flight, so try once more.
   if (retry_acquire_) {
     retry_acquire_ = false;
-    Acquire(Backend::Portal);
+    acquire_errors_.clear();
+    Acquire(FirstBackend());
     return;
   }
 
@@ -396,11 +432,16 @@ void SleepInhibitor::ServiceOwnerChanged(const QString &service, const QString &
 
   Q_UNUSED(old_owner)
 
-  const bool held_by_service = status_ == Status::Held && ((backend_ == Backend::Portal && service == QLatin1String(kPortalService)) || (backend_ == Backend::PowerManagement && service == QLatin1String(kPowerManagementService)));
+  const bool held_by_service = status_ == Status::Held && (
+    (backend_ == Backend::PolicyAgent && service == QLatin1String(kPolicyAgentService)) ||
+    (backend_ == Backend::Portal && service == QLatin1String(kPortalService)) ||
+    (backend_ == Backend::PowerManagement && service == QLatin1String(kPowerManagementService))
+  );
 
   if (held_by_service) {
     // The inhibitor went away with the old owner, so forget it without releasing it and request it again.
     qLog(Debug) << service << "restarted, requesting sleep inhibitor again";
+    policyagent_cookie_ = 0;
     portal_handle_ = QDBusObjectPath();
     powermanagement_cookie_ = 0;
     backend_ = Backend::None;
@@ -429,6 +470,13 @@ void SleepInhibitor::Release() {
   switch (backend_) {
     case Backend::None:
       break;
+    case Backend::PolicyAgent:{
+      QDBusMessage message = QDBusMessage::createMethodCall(QLatin1String(kPolicyAgentService), QLatin1String(kPolicyAgentPath), QLatin1String(kPolicyAgentInterface), u"ReleaseInhibition"_s);
+      message << policyagent_cookie_;
+      QDBusConnection::sessionBus().send(message);
+      policyagent_cookie_ = 0;
+      break;
+    }
     case Backend::Portal:
       ClosePortalRequest();
       break;
