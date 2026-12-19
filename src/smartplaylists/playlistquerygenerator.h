@@ -62,6 +62,7 @@ class PlaylistQueryGenerator : public PlaylistGenerator {
 
   // Generate() and GenerateMore() run in a concurrent thread, and a dynamic playlist can generate more songs again before the previous call finished.
   QMutex mutex_;
+  mutable QMutex mutex_state_;
   QList<int> previous_ids_;
   int current_pos_;
 };

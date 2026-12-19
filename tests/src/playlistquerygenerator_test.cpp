@@ -21,12 +21,18 @@
 
 #include "gtest_include.h"
 
+#include <QByteArray>
+#include <QDataStream>
+#include <QIODevice>
 #include <QList>
 #include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QElapsedTimer>
 #include <QFuture>
+#include <QMutexLocker>
+#include <QThread>
 #include <QThreadPool>
 #include <QTemporaryDir>
 #include <QtConcurrentRun>
@@ -164,6 +170,77 @@ TEST_F(PlaylistQueryGeneratorTest, RandomDynamicDoesNotRepeatSongs) {
 
 }
 
+// Regression test: the position was not saved, so after a restart, a sorted dynamic playlist added the first songs again.
+TEST_F(PlaylistQueryGeneratorTest, SortedDynamicContinuesAfterRestoring) {
+
+  const SmartPlaylistSearch search(SmartPlaylistSearch::SearchType::All, SmartPlaylistSearch::TermList(), SmartPlaylistSearch::SortType::FieldAsc, SmartPlaylistSearchTerm::Field::Title, 2);
+  PlaylistQueryGenerator generator(u"Sorted"_s, search, true);
+  generator.set_collection_backend(backend_);
+  ASSERT_EQ(QStringList() << u"A"_s << u"B"_s, Titles(generator.Generate()));
+
+  PlaylistQueryGenerator restored_generator;
+  restored_generator.set_collection_backend(backend_);
+  restored_generator.Load(generator.Save());
+  EXPECT_TRUE(restored_generator.is_dynamic());
+  EXPECT_EQ(QStringList() << u"C"_s << u"D"_s, Titles(restored_generator.GenerateMore(2)));
+
+  // Generating a new playlist starts with the first songs.
+  EXPECT_EQ(QStringList() << u"A"_s << u"B"_s, Titles(restored_generator.Generate()));
+
+}
+
+// Regression test: the songs already added were not saved, so after a restart, a random dynamic playlist could add the same songs again.
+TEST_F(PlaylistQueryGeneratorTest, RandomDynamicDoesNotRepeatSongsAfterRestoring) {
+
+  // The order is random.
+  for (int i = 0; i < 20; ++i) {
+    const SmartPlaylistSearch search(SmartPlaylistSearch::SearchType::All, SmartPlaylistSearch::TermList(), SmartPlaylistSearch::SortType::Random, SmartPlaylistSearchTerm::Field::Title, 2);
+    PlaylistQueryGenerator generator(u"Random"_s, search, true);
+    generator.set_collection_backend(backend_);
+    QStringList titles = Titles(generator.Generate());
+
+    PlaylistQueryGenerator restored_generator;
+    restored_generator.set_collection_backend(backend_);
+    restored_generator.Load(generator.Save());
+    titles << Titles(restored_generator.GenerateMore(3));
+    titles.sort();
+    ASSERT_EQ(QStringList() << u"A"_s << u"B"_s << u"C"_s << u"D"_s << u"E"_s, titles);
+  }
+
+}
+
+// Data saved by older versions doesn't have the state, the settings are still loaded, and data which can't be read is ignored.
+TEST_F(PlaylistQueryGeneratorTest, LoadsDataWithoutState) {
+
+  const SmartPlaylistSearch search(SmartPlaylistSearch::SearchType::All, SmartPlaylistSearch::TermList(), SmartPlaylistSearch::SortType::FieldAsc, SmartPlaylistSearchTerm::Field::Title, 2);
+  QByteArray old_data;
+  {
+    QDataStream s(&old_data, QIODevice::WriteOnly);
+    s << search << true;
+  }
+
+  // The second has a truncated list of songs.
+  const QList<QByteArray> datas = QList<QByteArray>() << old_data << QByteArray(old_data + QByteArray("\x00\x00\x00\x05\x00", 5));
+  for (const QByteArray &data : datas) {
+    PlaylistQueryGenerator generator;
+    generator.set_collection_backend(backend_);
+    generator.Load(data);
+    EXPECT_TRUE(generator.is_dynamic());
+    EXPECT_EQ(2, generator.GetDynamicFuture());
+    EXPECT_EQ(QStringList() << u"A"_s << u"B"_s, Titles(generator.GenerateMore(2)));
+  }
+
+  // The state is only saved for dynamic playlists.
+  PlaylistQueryGenerator generator(u"Sorted"_s, search, false);
+  QByteArray data;
+  {
+    QDataStream s(&data, QIODevice::WriteOnly);
+    s << search << false;
+  }
+  EXPECT_EQ(data, generator.Save());
+
+}
+
 TEST_F(PlaylistQueryGeneratorTest, TextTermsMatchWildcardsLiterally) {
 
   AddSongs(QStringList() << u"100% Hits"_s << u"100 Hits"_s << u"a_b"_s << u"axb"_s << u"back\\slash"_s);
@@ -243,6 +320,40 @@ TEST(PlaylistQueryGeneratorConcurrentTest, ConcurrentRandomDynamicDoesNotRepeatS
 
   EXPECT_EQ(kCallCount, titles.count());
   EXPECT_EQ(kCallCount, QSet<QString>(titles.begin(), titles.end()).count());
+
+}
+
+// A playlist is saved while the database is locked, so saving must not wait for songs being generated, which waits for the database.
+TEST(PlaylistQueryGeneratorConcurrentTest, SaveWhileGeneratingWithLockedDatabase) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  SharedPtr<Database> database = make_shared<Database>(nullptr, nullptr, temp_dir.filePath(u"strawberry.db"_s));
+  SharedPtr<CollectionBackend> backend = make_shared<CollectionBackend>();
+  backend->Init(database, nullptr, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+
+  const SmartPlaylistSearch search(SmartPlaylistSearch::SearchType::All, SmartPlaylistSearch::TermList(), SmartPlaylistSearch::SortType::FieldAsc, SmartPlaylistSearchTerm::Field::Title, 2);
+  PlaylistQueryGenerator generator(u"Sorted"_s, search, true);
+  generator.set_collection_backend(backend);
+
+  QThreadPool threadpool;
+  QFuture<PlaylistItemPtrList> generate_future;
+  QFuture<QByteArray> save_future;
+  bool saved = false;
+  {
+    QMutexLocker l(database->Mutex());
+    generate_future = QtConcurrent::run(&threadpool, [&generator]() { return generator.GenerateMore(1); });
+    // Wait until the generator is likely waiting for the database.
+    QThread::msleep(100);
+    save_future = QtConcurrent::run(&threadpool, [&generator]() { return generator.Save(); });
+    QElapsedTimer timer;
+    timer.start();
+    while (!save_future.isFinished() && timer.elapsed() < 5000) QThread::msleep(1);
+    saved = save_future.isFinished();
+  }
+  generate_future.waitForFinished();
+  save_future.waitForFinished();
+  EXPECT_TRUE(saved);
 
 }
 
