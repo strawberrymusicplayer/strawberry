@@ -4117,4 +4117,155 @@ TEST_F(PlaylistTest, InsertAfterRemovingCurrentWithAlbumShuffleKeepsPlayedItems)
 
 }
 
+// Regression test: when a dynamic playlist was started from stopped, no songs were added, so when the last song was started, there was no next song.
+TEST_F(PlaylistTest, DynamicPlaylistStartedAfterStopGeneratesMore) {
+
+  SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
+  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
+  playlist.set_sequence(&sequence_);
+
+  constexpr int kFuture = 3;
+  SharedPtr<BlockingDynamicGenerator> generator = std::make_shared<BlockingDynamicGenerator>(kFuture);
+  const GeneratorReleaser generator_releaser(generator);
+  generator->Release(100);
+  playlist.InsertSmartPlaylist(generator);
+  ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == kFuture + 1; }));
+
+  // Song 0 was played, then playback was stopped.
+  playlist.set_current_row(0);
+  playlist.set_current_row(-1);
+
+  // Starting the same song again doesn't add songs.
+  playlist.set_current_row(0);
+  playlist.set_current_row(-1);
+  EXPECT_EQ(0, DynamicItemsPending(playlist));
+  EXPECT_EQ(kFuture + 1, playlist.rowCount());
+
+  // The last song is started, it's moved after the history, and the other songs are still played.
+  playlist.set_current_row(kFuture);
+  EXPECT_EQ(1, playlist.current_row());
+  EXPECT_EQ(u"Song 3"_s, TitleAt(playlist, 1));
+  EXPECT_EQ(u"Song 1"_s, TitleAt(playlist, 2));
+  EXPECT_EQ(2, playlist.next_row());
+  ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == 1 + 1 + kFuture; }));
+  EXPECT_EQ(1, generator->requested());
+
+}
+
+// Regression test: when a dynamic playlist was stopped, sorting and shuffling also moved the history, so songs which were not played became part of the history, and were removed.
+TEST_F(PlaylistTest, DynamicPlaylistStoppedKeepsHistoryWhenSortingAndShuffling) {
+
+  SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
+  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
+  playlist.set_sequence(&sequence_);
+
+  constexpr int kFuture = 6;
+  SharedPtr<BlockingDynamicGenerator> generator = std::make_shared<BlockingDynamicGenerator>(kFuture);
+  const GeneratorReleaser generator_releaser(generator);
+  generator->Release(100);
+  playlist.InsertSmartPlaylist(generator);
+  ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == kFuture + 1; }));
+  playlist.set_current_row(0);
+  playlist.set_current_row(1);
+  ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == 1 + 1 + kFuture; }));
+  playlist.set_current_row(-1);
+
+  const auto titles = [&playlist]() {
+    QStringList ret;
+    for (int row = 0; row < playlist.rowCount(); ++row) ret << TitleAt(playlist, row);
+    return ret;
+  };
+
+  playlist.sort(static_cast<int>(Playlist::Column::Title), Qt::DescendingOrder);
+  EXPECT_EQ(QStringList() << u"Song 0"_s << u"Song 1"_s << u"Song 7"_s << u"Song 6"_s << u"Song 5"_s << u"Song 4"_s << u"Song 3"_s << u"Song 2"_s, titles());
+
+  // The order is random.
+  for (int i = 0; i < 20; ++i) {
+    playlist.Shuffle();
+    ASSERT_EQ(QStringList() << u"Song 0"_s << u"Song 1"_s, titles().first(2));
+  }
+  EXPECT_EQ(1, playlist.last_played_row());
+
+}
+
+// Regression test: when the last played song of a dynamic playlist was removed, the songs played before it were no longer in the history, so no songs were added for the next song.
+TEST_F(PlaylistTest, DynamicPlaylistKeepsHistoryWhenLastPlayedIsRemoved) {
+
+  for (const bool stopped : {false, true}) {
+    for (const bool consecutive : {false, true}) {
+      SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
+      Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
+      playlist.set_sequence(&sequence_);
+
+      constexpr int kFuture = 4;
+      SharedPtr<BlockingDynamicGenerator> generator = std::make_shared<BlockingDynamicGenerator>(kFuture);
+      const GeneratorReleaser generator_releaser(generator);
+      generator->Release(100);
+      playlist.InsertSmartPlaylist(generator);
+      ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == kFuture + 1; }));
+      for (int row = 0; row < 4; ++row) playlist.set_current_row(row);
+      ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == 3 + 1 + kFuture; }));
+      if (stopped) playlist.set_current_row(-1);
+
+      // Song 2 and 3 are removed, or song 1 and 3.
+      ASSERT_TRUE(playlist.removeRows(QList<int>() << (consecutive ? 2 : 1) << 3));
+      ASSERT_EQ(1, playlist.last_played_row());
+      EXPECT_EQ(2, playlist.dynamic_history_length());
+
+      // Song 5 is started, it's moved after the history.
+      ASSERT_EQ(u"Song 5"_s, TitleAt(playlist, 3));
+      playlist.set_current_row(3);
+      EXPECT_EQ(2, playlist.current_row());
+      EXPECT_EQ(u"Song 5"_s, TitleAt(playlist, 2));
+      EXPECT_EQ(u"Song 4"_s, TitleAt(playlist, 3));
+      EXPECT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == 2 + 1 + kFuture; }));
+
+      // All songs are removed, so there is no history.
+      playlist.Clear();
+      EXPECT_EQ(-1, playlist.last_played_row());
+    }
+  }
+
+}
+
+// Regression test: when several songs before the last played song were deleted from the collection, another song was the last played song in the restored playlist.
+TEST_F(PlaylistTest, RestoredLastPlayedItemIsKeptWhenSeveralCollectionSongsWereDeleted) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  SharedPtr<Database> database = std::make_shared<Database>(nullptr, nullptr, temp_dir.filePath(u"strawberry.db"_s));
+  SharedPtr<PlaylistBackend> playlist_backend = std::make_shared<PlaylistBackend>(database, tagger_client_, nullptr);
+
+  // Two songs before "Second" are deleted, "Second" was last played.
+  const int playlist_id = SavePlaylistWithDeletedCollectionSong(&*playlist_backend, QStringList(), -1);
+  ASSERT_NE(-1, playlist_id);
+  PlaylistItemSaveData deleted_item_save_data;
+  deleted_item_save_data.source = Song::Source::Collection;
+  deleted_item_save_data.collection_id = 999;
+  deleted_item_save_data.song = Song(Song::Source::Collection);
+  PlaylistItemSaveDataList items_save_data;
+  for (const QString &title : {QString(), u"First"_s, QString(), u"Second"_s, u"Third"_s}) {
+    if (title.isEmpty()) {
+      deleted_item_save_data.uuid = QUuid::createUuid();
+      items_save_data << deleted_item_save_data;
+    }
+    else {
+      items_save_data << MakeStreamItem(title)->CreateSaveData();
+    }
+  }
+  playlist_backend->SavePlaylist(playlist_id, items_save_data, 3, nullptr);
+
+  {
+    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, playlist_id);
+    WaitForRestoreFinished(&playlist);
+    ASSERT_EQ(3, playlist.rowCount(QModelIndex()));
+    ASSERT_EQ(1, playlist.last_played_row());
+    EXPECT_EQ(u"Second"_s, TitleAt(playlist, playlist.last_played_row()));
+  }
+
+  database->Close();
+
+}
+
 }  // namespace

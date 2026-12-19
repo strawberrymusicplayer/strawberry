@@ -938,8 +938,8 @@ void Playlist::set_current_row(const int i, const AutoScroll autoscroll, const b
   // We have to ensure that this invariant is maintained.
   if (dynamic_playlist_ && current_item_index_.isValid()) {
 
-    // When advancing to the next track
-    if (old_current_item_index.isValid() && i > old_current_item_index.row()) {
+    // When advancing to a track after the history, also when the playlist was stopped, or the current item was removed.
+    if (i >= dynamic_history_length()) {
       // Move the new item one position ahead of the last item in the history.
       MoveItemWithoutUndo(current_item_index_.row(), dynamic_history_length());
 
@@ -1967,9 +1967,8 @@ void Playlist::sort(const int sort_column_number, const Qt::SortOrder sort_order
 
   PlaylistItemPtrList new_items = items_;
   PlaylistItemPtrList::iterator begin = new_items.begin();
-  if (dynamic_playlist_ && current_item_index_.isValid()) {
-    begin += current_item_index_.row() + 1;
-  }
+  // The history and the current item of a dynamic playlist are not sorted, also when it's stopped.
+  begin += dynamic_history_length();
 
   if (sort_column == Column::Album) {
     // When sorting by album, also take into account discs and tracks.
@@ -2235,8 +2234,9 @@ void Playlist::ItemsLoaded() {
 
   // Backend returns empty elements for collection items which it couldn't match (because they got deleted); we don't need those
   // The source of the item is checked, the song of such an item is empty, also its source.
-  // The row of the last played item is moved up by the removed items before it, and it's not kept when the last played item itself was removed.
-  int last_played_row = playlist.last_played >= 0 && playlist.last_played < items.count() ? playlist.last_played : -1;
+  // The row of the last played item is moved up by the removed items before it, and it's not kept when the last played item itself was removed, except for a dynamic playlist, where the history ends at the item before it.
+  const int saved_last_played_row = playlist.last_played >= 0 && playlist.last_played < items.count() ? playlist.last_played : -1;
+  int last_played_row = saved_last_played_row;
   bool items_removed = false;
   int row = 0;
   QMutableListIterator<PlaylistItemPtr> it(items);
@@ -2246,11 +2246,11 @@ void Playlist::ItemsLoaded() {
     if (item->source() == Song::Source::Collection && item->EffectiveMetadata().url().isEmpty()) {
       it.remove();
       items_removed = true;
-      if (row < last_played_row) {
+      if (row < saved_last_played_row) {
         --last_played_row;
       }
-      else if (row == playlist.last_played) {
-        last_played_row = -1;
+      else if (row == saved_last_played_row) {
+        last_played_row = playlist.dynamic_type == PlaylistGenerator::Type::None ? -1 : last_played_row - 1;
       }
     }
     ++row;
@@ -2413,6 +2413,13 @@ PlaylistItemPtrList Playlist::RemoveRowsWithoutUndo(const QList<int> &rows) {
   // Keep the metadata of the current item if it's removed, so the next track on the same album can still be found.
   if (current_item_index_.isValid() && std::binary_search(rows.begin(), rows.end(), current_item_index_.row())) {
     removed_current_item_metadata_ = current_item_metadata();
+  }
+
+  // The history of a dynamic playlist ends at the last played item, so when it's removed, the history ends at the item before it which is not removed.
+  if (dynamic_playlist_ && std::binary_search(rows.begin(), rows.end(), last_played_row())) {
+    int new_last_played_row = last_played_row() - 1;
+    while (new_last_played_row >= 0 && std::binary_search(rows.begin(), rows.end(), new_last_played_row)) --new_last_played_row;
+    last_played_item_index_ = new_last_played_row >= 0 ? index(new_last_played_row) : QModelIndex();
   }
 
   // Removing each part separately moves all the items after it, and updates the views and the play order, for each part.
@@ -2629,6 +2636,11 @@ PlaylistItemPtrList Playlist::RemoveItemsWithoutUndo(const int row, const int co
   // Keep the metadata of the current item if it's removed, so the next track on the same album can still be found.
   if (current_item_index_.isValid() && current_item_index_.row() >= row && current_item_index_.row() < row + count) {
     removed_current_item_metadata_ = current_item_metadata();
+  }
+
+  // The history of a dynamic playlist ends at the last played item, so when it's removed, the history ends at the item before it.
+  if (dynamic_playlist_ && last_played_row() >= row && last_played_row() < row + count) {
+    last_played_item_index_ = row > 0 ? index(row - 1) : QModelIndex();
   }
 
   // Remove items
@@ -2882,17 +2894,15 @@ void Playlist::Shuffle() {
   PlaylistItemPtrList new_items(items_);
 
   int begin = 0;
-  if (current_item_index_.isValid()) {
-    if (dynamic_playlist_) {
-      // Keep the history and the current track fixed; only shuffle the future region (mirrors sort()).
-      begin = current_item_index_.row() + 1;
+  if (dynamic_playlist_) {
+    // Keep the history and the current track fixed, also when stopped; only shuffle the future region (mirrors sort()).
+    begin = dynamic_history_length();
+  }
+  else if (current_item_index_.isValid()) {
+    if (new_items[0] != new_items[current_item_index_.row()]) {
+      std::swap(new_items[0], new_items[current_item_index_.row()]);
     }
-    else {
-      if (new_items[0] != new_items[current_item_index_.row()]) {
-        std::swap(new_items[0], new_items[current_item_index_.row()]);
-      }
-      begin = 1;
-    }
+    begin = 1;
   }
 
   static std::mt19937 rng{std::random_device{}()};
