@@ -1172,12 +1172,33 @@ bool Song::IsOnSameAlbum(const Song &other) const {
 
 }
 
+namespace {
+
+// Songs without tags have an empty title, and songs which are still loading have the filename as title, so these can be equal for different songs.
+bool HasSimilarMetadata(const Song &song) {
+
+  if (!song.fingerprint().isEmpty() || !song.acoustid_fingerprint().isEmpty()) return true;
+
+  return !song.title().isEmpty() && (song.title() != song.basefilename() || !song.artist().isEmpty() || !song.album().isEmpty());
+
+}
+
+}  // namespace
+
 bool Song::IsSimilar(const Song &other) const {
+
+  const bool has_similar_metadata = HasSimilarMetadata(*this);
+  if (has_similar_metadata != HasSimilarMetadata(other)) return false;
+
+  // Without metadata to compare, only the same file is similar, the tracks of a CUE sheet have the same file.
+  if (!has_similar_metadata && (url() != other.url() || beginning_nanosec() != other.beginning_nanosec())) return false;
+
   return title().compare(other.title(), Qt::CaseInsensitive) == 0 &&
          artist().compare(other.artist(), Qt::CaseInsensitive) == 0 &&
          album().compare(other.album(), Qt::CaseInsensitive) == 0 &&
          fingerprint().compare(other.fingerprint()) == 0 &&
          acoustid_fingerprint().compare(other.acoustid_fingerprint()) == 0;
+
 }
 
 Song::Source Song::SourceFromURL(const QUrl &url) {
@@ -2316,9 +2337,12 @@ size_t qHash(const Song &song) {
 }
 
 size_t HashSimilar(const Song &song) {
+
   // Should compare the same fields as function IsSimilar
   // The case insensitive compare in IsSimilar is the same as comparing the case folded strings, the lowercase strings can be different, like for the Greek final sigma.
-  return qHash(song.title().toCaseFolded()) ^ qHash(song.artist().toCaseFolded()) ^ qHash(song.album().toCaseFolded()) ^ qHash(song.fingerprint()) ^ qHash(song.acoustid_fingerprint());
+  const size_t hash = qHash(song.title().toCaseFolded()) ^ qHash(song.artist().toCaseFolded()) ^ qHash(song.album().toCaseFolded()) ^ qHash(song.fingerprint()) ^ qHash(song.acoustid_fingerprint());
+  return HasSimilarMetadata(song) ? hash : hash ^ qHash(song.url()) ^ qHash(song.beginning_nanosec());
+
 }
 
 bool Song::ContainsRegexList(const QString &str, const RegularExpressionList &regex_list) {

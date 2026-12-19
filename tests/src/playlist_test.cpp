@@ -4902,4 +4902,56 @@ TEST_F(PlaylistTest, UpdateItemsKeepsStreams) {
 
 }
 
+// Regression test: different songs without tags, or with only the filename while they were loading, were removed as duplicates of each other.
+TEST_F(PlaylistTest, RemoveDuplicatesKeepsDifferentSongsWithoutTags) {
+
+  const auto make_song = [](const QString &filename, const QString &title = QString(), const QString &artist = QString(), const qint64 beginning = 0) {
+    Song song(Song::Source::LocalFile);
+    song.Init(title, artist, QString(), beginning, beginning + 100);
+    song.set_url(QUrl::fromLocalFile(filename));
+    song.set_basefilename(QFileInfo(filename).fileName());
+    return song;
+  };
+  Song fingerprint_song1 = make_song(u"/tmp/fingerprint1.flac"_s);
+  fingerprint_song1.set_fingerprint(u"fingerprint"_s);
+  Song fingerprint_song2 = make_song(u"/tmp/fingerprint2.flac"_s);
+  fingerprint_song2.set_fingerprint(u"fingerprint"_s);
+
+  // The songs, and whether they are kept.
+  const QList<std::pair<Song, bool>> songs = {
+    {make_song(u"/tmp/a.wav"_s), true},
+    {make_song(u"/tmp/b.wav"_s), true},
+    {make_song(u"/tmp/a.wav"_s), false},
+    // Loading
+    {make_song(u"/tmp/CD1/01.flac"_s, u"01.flac"_s), true},
+    {make_song(u"/tmp/CD2/01.flac"_s, u"01.flac"_s), true},
+    {make_song(u"/tmp/CD2/01.flac"_s, u"01.flac"_s), false},
+    // The tracks of a CUE sheet
+    {make_song(u"/tmp/image.flac"_s, QString(), QString(), 1000), true},
+    {make_song(u"/tmp/image.flac"_s, QString(), QString(), 2000), true},
+    {make_song(u"/tmp/image.flac"_s, QString(), QString(), 2000), false},
+    // Songs with tags or fingerprints are compared with them, also when they are different files.
+    {make_song(u"/tmp/c.mp3"_s, u"Title"_s, u"Artist"_s), true},
+    {make_song(u"/tmp/d.mp3"_s, u"title"_s, u"Artist"_s), false},
+    {make_song(u"/tmp/e.mp3"_s, u"Title"_s), true},
+    {make_song(u"/tmp/f.mp3"_s, u"Title"_s), false},
+    {fingerprint_song1, true},
+    {fingerprint_song2, false},
+  };
+  PlaylistItemPtrList items;
+  PlaylistItemPtrList expected_items;
+  for (const std::pair<Song, bool> &song : songs) {
+    items << PlaylistItem::NewFromSong(song.first);
+    if (song.second) expected_items << items.last();
+  }
+  playlist_.InsertItems(items);
+
+  playlist_.RemoveDuplicateSongs();
+  EXPECT_EQ(expected_items, playlist_.GetAllItems());
+
+  playlist_.undo_stack()->undo();
+  EXPECT_EQ(items, playlist_.GetAllItems());
+
+}
+
 }  // namespace
