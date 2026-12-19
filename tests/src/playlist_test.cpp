@@ -4301,4 +4301,50 @@ TEST_F(PlaylistTest, UpdateItemsKeepsEngineMetadataOfCurrentItem) {
 
 }
 
+// Regression test: when the end of the playlist was reached, the last played item was reset, but this was not saved, so after a restart the last item was the last played item again.
+TEST_F(PlaylistTest, ResetLastPlayedIsSaved) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  SharedPtr<Database> database = std::make_shared<Database>(nullptr, nullptr, temp_dir.filePath(u"strawberry.db"_s));
+  SharedPtr<PlaylistBackend> playlist_backend = std::make_shared<PlaylistBackend>(database, tagger_client_, nullptr);
+  const int playlist_id = playlist_backend->CreatePlaylist(u"Playlist"_s, QString());
+  ASSERT_NE(-1, playlist_id);
+
+  {
+    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, playlist_id);
+    WaitForRestoreFinished(&playlist);
+    playlist.InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"First"_s) << MakeStreamItem(u"Second"_s));
+    playlist.set_current_row(1);
+    playlist.SavePending();
+    QCoreApplication::processEvents();
+    ASSERT_EQ(1, playlist_backend->GetPlaylist(playlist_id).last_played);
+
+    // Like the player does at the end of the playlist.
+    playlist.set_current_row(-1);
+    playlist.reset_last_played();
+    EXPECT_EQ(-1, playlist.last_played_row());
+    EXPECT_TRUE(playlist.has_pending_save());
+    playlist.SavePending();
+    QCoreApplication::processEvents();
+    EXPECT_EQ(-1, playlist_backend->GetPlaylist(playlist_id).last_played);
+    EXPECT_EQ(2, playlist_backend->GetPlaylistItems(playlist_id).count());
+
+    // There is nothing to save when it's already reset.
+    playlist.reset_last_played();
+    EXPECT_FALSE(playlist.has_pending_save());
+  }
+
+  {
+    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, playlist_id);
+    WaitForRestoreFinished(&playlist);
+    ASSERT_EQ(2, playlist.rowCount(QModelIndex()));
+    EXPECT_EQ(-1, playlist.last_played_row());
+  }
+
+  database->Close();
+
+}
+
 }  // namespace

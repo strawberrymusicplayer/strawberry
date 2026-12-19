@@ -202,7 +202,7 @@ class Playlist : public QAbstractListModel {
 
   int current_row() const;
   int last_played_row() const;
-  void reset_last_played() { last_played_item_index_ = QPersistentModelIndex(); }
+  void reset_last_played();
   void reset_played_indexes() { played_indexes_.clear(); }
   int next_row(const bool ignore_repeat_track = false);
   int previous_row(const bool ignore_repeat_track = false) const;

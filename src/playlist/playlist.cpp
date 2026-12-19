@@ -645,6 +645,15 @@ int Playlist::last_played_row() const {
   return last_played_item_index_.isValid() ? last_played_item_index_.row() : -1;
 }
 
+void Playlist::reset_last_played() {
+
+  if (!last_played_item_index_.isValid()) return;
+
+  last_played_item_index_ = QPersistentModelIndex();
+  ScheduleSaveLastPlayed();
+
+}
+
 void Playlist::ShuffleModeChanged(const PlaylistSequence::ShuffleMode shuffle_mode) {
   Q_UNUSED(shuffle_mode)
   ReshuffleIndices();
