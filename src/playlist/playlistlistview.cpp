@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2013, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -72,8 +72,7 @@ bool PlaylistListView::ItemsSelected() const {
 
 void PlaylistListView::selectionChanged(const QItemSelection &selected, const QItemSelection &deselected) {
 
-  Q_UNUSED(selected)
-  Q_UNUSED(deselected)
+  AutoExpandingTreeView::selectionChanged(selected, deselected);
 
   Q_EMIT ItemsSelectedChanged(selectionModel()->selectedRows().count() > 0);
 
