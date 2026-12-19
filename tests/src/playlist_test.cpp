@@ -1602,6 +1602,41 @@ TEST_F(PlaylistTest, UndoRemovalWhileLoadingAddsLoadedItem) {
 
 }
 
+// Regression test: songs without a title are shown with their filename, but were sorted as if the title was empty, before all the other songs and not in order.
+TEST_F(PlaylistTest, SortByTitleUsesShownTitle) {
+
+  const auto make_item = [](const QString &title, const QString &titlesort, const QString &filename) {
+    Song song;
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_titlesort(titlesort);
+    song.set_url(QUrl::fromLocalFile(u"/tmp/"_s + filename));
+    song.set_basefilename(filename);
+    return std::make_shared<SongPlaylistItem>(song);
+  };
+
+  // The title sort tag is still used before the title.
+  const PlaylistItemPtr item_a = make_item(u"A"_s, QString(), u"z.mp3"_s);
+  const PlaylistItemPtr item_b = make_item(QString(), QString(), u"b.mp3"_s);
+  const PlaylistItemPtr item_c = make_item(u"The C"_s, u"C, The"_s, u"y.mp3"_s);
+  const PlaylistItemPtr item_d = make_item(QString(), QString(), u"d.mp3"_s);
+  const PlaylistItemPtr item_e = make_item(u"E"_s, QString(), u"x.mp3"_s);
+  playlist_.InsertItems(PlaylistItemPtrList() << item_e << item_d << item_c << item_b << item_a, -1);
+
+  const auto items = [this]() {
+    PlaylistItemPtrList ret;
+    for (int row = 0; row < playlist_.rowCount(QModelIndex()); ++row) ret << playlist_.item_at(row);
+    return ret;
+  };
+
+  playlist_.sort(static_cast<int>(Playlist::Column::Title), Qt::AscendingOrder);
+  EXPECT_EQ(PlaylistItemPtrList() << item_a << item_b << item_c << item_d << item_e, items());
+  EXPECT_TRUE(TitleAt(playlist_, 1).startsWith(u"b"_s));
+
+  playlist_.sort(static_cast<int>(Playlist::Column::Title), Qt::DescendingOrder);
+  EXPECT_EQ(PlaylistItemPtrList() << item_e << item_d << item_c << item_b << item_a, items());
+
+}
+
 // Regression test: an auto-sorted insert too large for the undo stack must still be sorted, and must leave the undo stack empty.
 TEST_F(PlaylistTest, LargeAutoSortedInsertIsSortedAndClearsUndoStack) {
 

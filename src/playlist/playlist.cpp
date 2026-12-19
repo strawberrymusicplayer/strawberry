@@ -1796,6 +1796,10 @@ QMimeData *Playlist::mimeData(const QModelIndexList &indexes) const {
 
 namespace {
 
+inline QString TitleForSorting(const Song &song) {
+  return song.titlesort().isEmpty() ? song.PrettyTitle() : song.titlesort();
+}
+
 inline bool CompareStr(const QString &a, const QString &b) {
   return QString::localeAwareCompare(a.toLower(), b.toLower()) < 0;
 }
@@ -1816,7 +1820,7 @@ bool Playlist::CompareItems(const Column column, const Qt::SortOrder sort_order,
   const Song &mb = b->EffectiveMetadata();
 
   switch (column) {
-    case Column::Title:                     return CompareStr(ma.effective_titlesort(), mb.effective_titlesort());
+    case Column::Title:                     return CompareStr(TitleForSorting(ma), TitleForSorting(mb));
     case Column::TitleSort:                 return CompareStr(ma.titlesort(), mb.titlesort());
     case Column::Artist:                    return CompareStr(ma.effective_artistsort(), mb.effective_artistsort());
     case Column::ArtistSort:                return CompareStr(ma.artistsort(), mb.artistsort());
