@@ -1183,7 +1183,9 @@ bool Playlist::dropMimeData(const QMimeData *data, Qt::DropAction action, const 
       // Remove the items from the source playlist if it was a move event.
       // The rows are removed at once, and the removal can be undone regardless of the number of rows, so moved items can always be put back.
       if (action == Qt::MoveAction) {
+        const int old_dynamic_future_length = source_playlist->dynamic_future_length();
         source_playlist->undo_stack()->push(new PlaylistUndoCommandRemoveItems(source_playlist, source_rows));
+        source_playlist->FillDynamicFutureAfterRemoval(old_dynamic_future_length);
       }
     }
   }
@@ -2530,10 +2532,14 @@ void Playlist::RemoveItemsWithoutUndo(const QList<int> &indicesIn) {
   rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
   rows.removeIf([this](const int row) { return row < 0 || row >= items_.count(); });
 
+  const int old_dynamic_future_length = dynamic_future_length();
+
   RemoveRowsWithoutUndo(rows);
 
   // The rows stored in the undo commands are no longer valid.
   undo_stack_->clear();
+
+  FillDynamicFutureAfterRemoval(old_dynamic_future_length);
 
 }
 
@@ -2549,6 +2555,8 @@ bool Playlist::removeRows(const int row, const int count, const QModelIndex &par
     return false;
   }
 
+  const int old_dynamic_future_length = dynamic_future_length();
+
   if (count > kUndoItemLimit) {
     // Too big to keep in the undo stack. Also clear the stack because it might have been invalidated.
     RemoveItemsWithoutUndo(row, count);
@@ -2557,6 +2565,8 @@ bool Playlist::removeRows(const int row, const int count, const QModelIndex &par
   else {
     undo_stack_->push(new PlaylistUndoCommandRemoveItems(this, row, count));
   }
+
+  FillDynamicFutureAfterRemoval(old_dynamic_future_length);
 
   return true;
 
@@ -2572,6 +2582,8 @@ bool Playlist::removeRows(const QList<int> &rows) {
     return false;
   }
 
+  const int old_dynamic_future_length = dynamic_future_length();
+
   if (sorted_rows.count() > kUndoItemLimit) {
     // Too big to keep in the undo stack. Also clear the stack because it might have been invalidated.
     RemoveRowsWithoutUndo(sorted_rows);
@@ -2580,6 +2592,8 @@ bool Playlist::removeRows(const QList<int> &rows) {
   else {
     undo_stack_->push(new PlaylistUndoCommandRemoveItems(this, sorted_rows));
   }
+
+  FillDynamicFutureAfterRemoval(old_dynamic_future_length);
 
   return true;
 
@@ -3058,6 +3072,19 @@ void Playlist::RepopulateDynamicPlaylist() {
 
   RemoveItemsNotInQueue();
   InsertSmartPlaylist(dynamic_playlist_);
+
+}
+
+void Playlist::FillDynamicFutureAfterRemoval(const int old_future_length) {
+
+  // Items are normally added when the next item is started, but now there is no next item.
+  // When all items were removed, also the history, the playlist is left empty.
+  if (!dynamic_playlist_ || old_future_length == 0 || dynamic_future_length() > 0 || items_.isEmpty()) return;
+
+  const int count = dynamic_playlist_->GetDynamicFuture() - dynamic_items_pending_;
+  if (count > 0) {
+    InsertDynamicItems(count);
+  }
 
 }
 
@@ -3882,6 +3909,10 @@ void Playlist::AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResult &
 
 int Playlist::dynamic_history_length() const {
   return dynamic_playlist_ && last_played_item_index_.isValid() ? last_played_item_index_.row() + 1 : 0;
+}
+
+int Playlist::dynamic_future_length() const {
+  return dynamic_playlist_ ? static_cast<int>(items_.count()) - dynamic_history_length() : 0;
 }
 
 void Playlist::TurnOffDynamicPlaylist() {

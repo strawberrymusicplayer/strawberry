@@ -5146,4 +5146,67 @@ TEST_F(PlaylistTest, RepeatKeepsPositionOfRemovedCurrentItemAtTheEnd) {
 
 }
 
+// Regression test: songs are added to a dynamic playlist when the next song is started, so when all the songs left to play were removed, no songs were added, and the playlist ended.
+TEST_F(PlaylistTest, DynamicPlaylistIsFilledWhenAllUpcomingSongsAreRemoved) {
+
+  constexpr int kFuture = 4;
+
+  // The ways songs are removed, with the rows in order.
+  using RemoveFunction = std::function<void(Playlist &playlist, const QList<int> &rows)>;
+  const QList<std::pair<QString, RemoveFunction>> remove_functions = {
+    {u"range"_s, [](Playlist &playlist, const QList<int> &rows) { EXPECT_TRUE(playlist.removeRows(rows.first(), static_cast<int>(rows.count()))); }},
+    {u"rows"_s, [](Playlist &playlist, const QList<int> &rows) { EXPECT_TRUE(playlist.removeRows(rows)); }},
+    {u"without undo"_s, [](Playlist &playlist, const QList<int> &rows) { playlist.RemoveItemsWithoutUndo(rows); }},
+    {u"move"_s, [this](Playlist &playlist, const QList<int> &rows) {
+      QModelIndexList indexes;
+      for (const int row : rows) indexes << playlist.index(row, 0);
+      const ScopedPtr<QMimeData> mimedata(playlist.mimeData(indexes));
+      EXPECT_TRUE(playlist_.dropMimeData(&*mimedata, Qt::MoveAction, -1, 0, QModelIndex()));
+    }},
+  };
+
+  for (const auto &[name, remove] : remove_functions) {
+    SCOPED_TRACE(name.toStdString());
+    SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
+    Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
+    playlist.set_sequence(&sequence_);
+
+    SharedPtr<BlockingDynamicGenerator> generator = std::make_shared<BlockingDynamicGenerator>(kFuture);
+    const GeneratorReleaser generator_releaser(generator);
+    generator->Release(100);
+    playlist.InsertSmartPlaylist(generator);
+    ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == kFuture + 1; }));
+    playlist.set_current_row(0);
+    playlist.set_current_row(1);
+    ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == 2 + kFuture; }));
+    ASSERT_EQ(1, generator->requested());
+
+    // There are still songs left to play, songs are added when the next one is started.
+    remove(playlist, QList<int>() << 2 << 3);
+    EXPECT_EQ(0, DynamicItemsPending(playlist));
+    ASSERT_EQ(4, playlist.rowCount());
+
+    // All the songs left to play are removed.
+    remove(playlist, QList<int>() << 2 << 3);
+    EXPECT_EQ(kFuture, DynamicItemsPending(playlist));
+    ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == 2 + kFuture; }));
+    EXPECT_EQ(1 + kFuture, generator->requested());
+    EXPECT_EQ(1, playlist.current_row());
+    EXPECT_EQ(2, playlist.next_row());
+
+    // The playing song is removed too, the history is kept.
+    remove(playlist, QList<int>() << 1 << 2 << 3 << 4 << 5);
+    ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == 1 + kFuture; }));
+    EXPECT_EQ(1 + 2 * kFuture, generator->requested());
+    EXPECT_EQ(1, playlist.next_row());
+
+    // All songs are removed, the playlist is left empty.
+    remove(playlist, QList<int>() << 0 << 1 << 2 << 3 << 4);
+    EXPECT_EQ(0, DynamicItemsPending(playlist));
+    EXPECT_EQ(0, playlist.rowCount());
+    EXPECT_TRUE(playlist.is_dynamic());
+  }
+
+}
+
 }  // namespace

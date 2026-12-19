@@ -225,6 +225,8 @@ class Playlist : public QAbstractListModel {
   // It's false when the playlist was cleared, then the saved items won't be inserted.
   bool has_unrestored_items() const { return restore_failed_ || (restoring_ && !cancel_restore_); }
   int dynamic_history_length() const;
+  // The number of items in a dynamic playlist which are left to play.
+  int dynamic_future_length() const;
 
   QString special_type() const { return special_type_; }
   void set_special_type(const QString &v) { special_type_ = v; }
@@ -466,6 +468,8 @@ class Playlist : public QAbstractListModel {
   void ResetDynamicItemsPending();
   PlaylistGeneratorInserter *NewDynamicInserter(const int count);
   void InsertDynamicItems(const int count);
+  // Fills the future of a dynamic playlist again when all the items left to play were removed.
+  void FillDynamicFutureAfterRemoval(const int old_future_length);
 
   // Grays out and reloads all deleted songs in all playlists. Also, "ungreys" those songs which were once deleted but now got restored somehow.
   void InvalidateDeletedSongs();
