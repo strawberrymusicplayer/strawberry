@@ -2867,4 +2867,49 @@ TEST_F(PlaylistManagerTest, PlaylistWhichCannotBeOpenedIsNotMadeCurrent) {
 
 }
 
+// Regression test: when the playlists could not be read at startup, they were all marked as closed when the order of the tabs was saved, so they were not opened the next time either.
+TEST_F(PlaylistManagerTest, PlaylistsWhichCouldNotBeReadAreNotClosed) {
+
+  const auto exec = [this](const QString &sql) {
+    QMutexLocker l(database_->Mutex());
+    QSqlDatabase db(database_->Connect());
+    QSqlQuery query(db);
+    return query.exec(sql);
+  };
+  const auto save_order = [this]() { playlist_manager_->ChangePlaylistOrder(playlist_manager_->playlist_ids()); };
+
+  // There are two open playlists and a closed favorite playlist.
+  WaitForOpenPlaylistsRestored();
+  const int first_id = playlist_manager_->current_id();
+  playlist_manager_->New(u"Second"_s);
+  const int second_id = playlist_manager_->current_id();
+  playlist_manager_->New(u"Closed"_s);
+  const int closed_id = playlist_manager_->current_id();
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->Favorite(closed_id, true);
+  save_order();
+  ASSERT_TRUE(playlist_manager_->Close(closed_id));
+  save_order();
+  RestartPlaylistManager();
+  WaitForOpenPlaylistsRestored();
+  ASSERT_EQ(QList<int>() << first_id << second_id, playlist_manager_->playlist_ids());
+
+  // The playlists can't be read, so there is only a new playlist.
+  QSignalSpy spy_error(&*database_, &Database::Error);
+  ASSERT_TRUE(exec(u"ALTER TABLE playlists RENAME COLUMN sort_column TO hidden_sort_column"_s));
+  RestartPlaylistManager();
+  EXPECT_GT(spy_error.count(), 0);
+  const int new_id = playlist_manager_->current_id();
+  ASSERT_EQ(QList<int>() << new_id, playlist_manager_->playlist_ids());
+  ASSERT_TRUE(QTest::qWaitFor([this, new_id]() { return !playlist_manager_->playlist(new_id)->is_restoring(); }, 5000));
+  save_order();
+  ASSERT_TRUE(exec(u"ALTER TABLE playlists RENAME COLUMN hidden_sort_column TO sort_column"_s));
+
+  // They are opened when they can be read again, and the closed playlist is still closed.
+  RestartPlaylistManager();
+  WaitForOpenPlaylistsRestored();
+  EXPECT_EQ(QList<int>() << first_id << second_id << new_id, playlist_manager_->playlist_ids());
+
+}
+
 }  // namespace

@@ -273,6 +273,7 @@ void PlaylistManager::RegisterPlaylist(Playlist *playlist, const int id, const Q
   QObject::connect(&*current_albumcover_loader_, &CurrentAlbumCoverLoader::AlbumCoverLoaded, playlist, &Playlist::AlbumCoverLoaded);
 
   playlists_[id] = Data(playlist, name);
+  opened_playlist_ids_ << id;
 
   Q_EMIT PlaylistAdded(id, name, favorite);
 
@@ -720,7 +721,16 @@ void PlaylistManager::SetActivePaused() { active()->Paused(); }
 void PlaylistManager::SetActiveStopped() { active()->Stopped(); }
 
 void PlaylistManager::ChangePlaylistOrder(const QList<int> &ids) {
-  playlist_backend_->SetPlaylistOrder(ids);
+
+  // Only mark playlists which were open as closed.
+  // A playlist which could not be read at startup was never open, it must still be opened the next time.
+  QList<int> closed_ids;
+  for (const int id : std::as_const(opened_playlist_ids_)) {
+    if (!ids.contains(id)) closed_ids << id;
+  }
+
+  playlist_backend_->SetPlaylistOrder(ids, closed_ids);
+
 }
 
 void PlaylistManager::UpdateSummaryText() {

@@ -156,6 +156,10 @@ PlaylistBackend::PlaylistList PlaylistBackend::GetPlaylists(const GetPlaylistsFl
     ret << p;
   }
 
+  if (q.lastError().isValid()) {
+    database_->ReportErrors(q);
+  }
+
   return ret;
 
 }
@@ -669,7 +673,7 @@ void PlaylistBackend::FavoritePlaylist(const int id, const bool is_favorite) {
 
 }
 
-void PlaylistBackend::SetPlaylistOrder(const QList<int> &ids) {
+void PlaylistBackend::SetPlaylistOrder(const QList<int> &ids, const QList<int> &closed_ids) {
 
   QMutexLocker l(database_->Mutex());
   QSqlDatabase db(database_->Connect());
@@ -677,10 +681,13 @@ void PlaylistBackend::SetPlaylistOrder(const QList<int> &ids) {
   if (!CheckTransactionStarted(transaction)) return;
 
   SqlQuery q(db);
-  q.prepare(u"UPDATE playlists SET ui_order=-1"_s);
-  if (!q.Exec()) {
-    database_->ReportErrors(q);
-    return;
+  q.prepare(u"UPDATE playlists SET ui_order=-1 WHERE ROWID=:id"_s);
+  for (const int id : closed_ids) {
+    q.BindValue(u":id"_s, id);
+    if (!q.Exec()) {
+      database_->ReportErrors(q);
+      return;
+    }
   }
 
   q.prepare(u"UPDATE playlists SET ui_order=:index WHERE ROWID=:id"_s);

@@ -371,7 +371,7 @@ TEST_F(PlaylistBackendTest, FailedCommitIsReported) {
   const QList<std::function<void()>> changes = QList<std::function<void()>>()
     << [&]() { playlist_backend_->SavePlaylist(playlist_id, other_items, -1, nullptr); }
     << [&]() { playlist_backend_->SavePlaylistItems(playlist_id, saved_items); }
-    << [&]() { playlist_backend_->SetPlaylistOrder(QList<int>() << playlist_id); }
+    << [&]() { playlist_backend_->SetPlaylistOrder(QList<int>() << playlist_id, QList<int>()); }
     << [&]() { playlist_backend_->SetPlaylistUiPath(playlist_id, u"Folder"_s); }
     << [&]() { playlist_backend_->RemovePlaylist(playlist_id); };
   for (int i = 0; i < changes.count(); ++i) {

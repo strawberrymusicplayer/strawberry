@@ -230,6 +230,9 @@ class PlaylistManager : public PlaylistManagerInterface {
   };
   QMap<int, ClosedPlaylist> closed_playlists_;
   quint64 save_sequence_;
+
+  // All the playlists which have been open since startup, also when they are closed now.
+  QSet<int> opened_playlist_ids_;
 };
 
 #endif  // PLAYLISTMANAGER_H
