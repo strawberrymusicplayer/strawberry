@@ -83,6 +83,7 @@
 #include "playlist/playlistview.h"
 #include "playlist/songloaderinserter.h"
 #include "tagger/taggerclient.h"
+#include "widgets/renametablineedit.h"
 #include "widgets/searchfield.h"
 #include "mock_settingsprovider.h"
 
@@ -1516,6 +1517,43 @@ TEST_F(PlaylistManagerTest, RatingLockIsRestored) {
     EXPECT_GT(rating(), 0.0F);
     EXPECT_NE(old_rating, rating());
   }
+
+}
+
+// Regression test: a playlist could be renamed to an empty name by double-clicking the tab, but not from the menu.
+TEST_F(PlaylistManagerTest, RenamingTabToEmptyNameKeepsName) {
+
+  WaitForOpenPlaylistsRestored();
+  playlist_container_.SetManager(SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }));
+  playlist_manager_->New(u"Old name"_s);
+  const int id = playlist_manager_->current_id();
+  WaitForOpenPlaylistsRestored();
+
+  PlaylistTabBar *tab_bar = playlist_container_.findChild<PlaylistTabBar*>();
+  ASSERT_NE(nullptr, tab_bar);
+  RenameTabLineEdit *editor = tab_bar->findChild<RenameTabLineEdit*>();
+  ASSERT_NE(nullptr, editor);
+  QSignalSpy spy_renamed(&*playlist_manager_, &PlaylistManager::PlaylistRenamed);
+
+  const auto rename_tab = [tab_bar, editor, id](const QString &name) {
+    QTest::mouseDClick(tab_bar, Qt::LeftButton, Qt::NoModifier, tab_bar->tabRect(tab_bar->index_of(id)).center());
+    EXPECT_FALSE(editor->isHidden());
+    editor->setText(name);
+    QTest::keyClick(editor, Qt::Key_Return);
+    EXPECT_TRUE(editor->isHidden());
+  };
+
+  for (const QString &name : {QString(), u"  "_s, u"Old name"_s}) {
+    rename_tab(name);
+    EXPECT_EQ(0, spy_renamed.count());
+    EXPECT_EQ(u"Old name"_s, playlist_manager_->GetPlaylistName(id));
+    EXPECT_EQ(u"Old name"_s, tab_bar->tabText(tab_bar->index_of(id)));
+  }
+
+  rename_tab(u"New name"_s);
+  EXPECT_EQ(1, spy_renamed.count());
+  EXPECT_EQ(u"New name"_s, playlist_manager_->GetPlaylistName(id));
+  EXPECT_EQ(u"New name"_s, tab_bar->tabText(tab_bar->index_of(id)));
 
 }
 

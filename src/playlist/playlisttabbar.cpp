@@ -192,7 +192,7 @@ void PlaylistTabBar::RenameSlot() {
   const QString old_name = manager_->GetPlaylistName(playlist_id);
   const QString new_name = QInputDialog::getText(this, tr("Rename playlist"), tr("Enter a new name for this playlist"), QLineEdit::Normal, old_name);
 
-  if (new_name.isEmpty() || new_name == old_name) return;
+  if (new_name.trimmed().isEmpty() || new_name == old_name) return;
 
   Q_EMIT Rename(playlist_id, new_name);
 
@@ -203,7 +203,11 @@ void PlaylistTabBar::RenameInline() {
   // The editor was already hidden, or the change was discarded.
   if (rename_playlist_id_ == -1) return;
 
-  Q_EMIT Rename(rename_playlist_id_, rename_editor_->text());
+  // Keep the old name when the new name is empty, like when renaming from the menu.
+  const QString new_name = rename_editor_->text();
+  if (!new_name.trimmed().isEmpty() && new_name != manager_->GetPlaylistName(rename_playlist_id_)) {
+    Q_EMIT Rename(rename_playlist_id_, new_name);
+  }
   HideEditor();
 
 }
