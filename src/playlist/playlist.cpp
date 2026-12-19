@@ -1631,7 +1631,7 @@ void Playlist::InsertSongs(const SongList &songs, const int pos, const bool play
   InsertSongItems<SongPlaylistItem>(songs, pos, play_now, enqueue, enqueue_next, signal);
 }
 
-void Playlist::InsertSongsOrCollectionItems(const SongList &songs, const QString &playlist_name, const int pos, const bool play_now, const bool enqueue, const bool enqueue_next, const bool signal) {
+QList<QUuid> Playlist::InsertSongsOrCollectionItems(const SongList &songs, const QString &playlist_name, const int pos, const bool play_now, const bool enqueue, const bool enqueue_next, const bool signal) {
 
   if (!playlist_name.isEmpty()) {
     Q_EMIT Rename(id_, playlist_name);
@@ -1639,11 +1639,17 @@ void Playlist::InsertSongsOrCollectionItems(const SongList &songs, const QString
 
   PlaylistItemPtrList items;
   items.reserve(songs.count());
+  QList<QUuid> uuids;
+  uuids.reserve(songs.count());
   for (const Song &song : songs) {
-    items << PlaylistItem::NewFromSong(song, signal);
+    const PlaylistItemPtr item = PlaylistItem::NewFromSong(song, signal);
+    items << item;
+    uuids << item->uuid();
   }
 
   InsertItems(items, pos, play_now, enqueue, enqueue_next);
+
+  return uuids;
 
 }
 
@@ -1671,7 +1677,7 @@ void Playlist::InsertRadioItems(const SongList &songs, const int pos, const bool
 
 }
 
-void Playlist::UpdateItems(SongList songs) {
+void Playlist::UpdateItems(SongList songs, const QSet<QUuid> &uuids) {
 
   qLog(Debug) << "Updating playlist with new tracks' info";
 
@@ -1702,7 +1708,8 @@ void Playlist::UpdateItems(SongList songs) {
   QHash<const PlaylistItem*, PlaylistItemPtr> replacements;
 
   // Returns the new item for an item with a loaded song, or null if the item is already loaded or there is no song for it.
-  const auto create_loaded_item = [&songs_by_url](const PlaylistItemPtr &item) -> PlaylistItemPtr {
+  const auto create_loaded_item = [&songs_by_url, &uuids](const PlaylistItemPtr &item) -> PlaylistItemPtr {
+    if (!uuids.isEmpty() && !uuids.contains(item->uuid())) return nullptr;
     const Song metadata = item->EffectiveMetadata();
     if (metadata.filetype() != Song::FileType::Unknown && metadata.filetype() != Song::FileType::Stream && metadata.filetype() != Song::FileType::CDDA && metadata.init_from_file()) {
       return nullptr;

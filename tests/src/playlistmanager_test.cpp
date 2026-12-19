@@ -1668,4 +1668,47 @@ TEST_F(PlaylistManagerTest, ClosingCurrentTabSelectsNearestTab) {
 
 }
 
+// Regression test: when the playlist was cleared while songs were loading, undoing it added them without the loaded metadata.
+TEST_F(PlaylistManagerTest, ClearedItemsAreUpdatedWhenLoaded) {
+
+  WaitForOpenPlaylistsRestored();
+  Playlist *playlist = playlist_manager_->current();
+  const auto title = [playlist]() { return playlist->item_at(0)->EffectiveMetadata().title(); };
+
+  // Clearing is undone before or after the songs are loaded.
+  for (const bool undo_first : {true, false}) {
+    SCOPED_TRACE(undo_first);
+    SongLoaderInserter *inserter = new SongLoaderInserter(task_manager_, tagger_client_, make_shared<UrlHandlers>(), collection_backend_);
+    // UDP streams are inserted at once, without connecting to them.
+    inserter->Load(playlist, -1, false, false, false, QList<QUrl>() << QUrl(u"udp://127.0.0.1:1234"_s));
+    ASSERT_EQ(1, playlist->rowCount(QModelIndex()));
+    const QString old_title = title();
+    ASSERT_NE(u"Loaded"_s, old_title);
+    const Song song = playlist->item_at(0)->EffectiveMetadata();
+    Song loaded_song = song;
+    loaded_song.set_title(u"Loaded"_s);
+
+    playlist->Clear();
+    ASSERT_EQ(0, playlist->rowCount(QModelIndex()));
+    if (undo_first) {
+      playlist->undo_stack()->undo();
+      Q_EMIT inserter->EffectiveLoadFinished(SongList() << loaded_song);
+    }
+    else {
+      // A new item with the same URL is not updated.
+      playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(song));
+      Q_EMIT inserter->EffectiveLoadFinished(SongList() << loaded_song);
+      ASSERT_EQ(1, playlist->rowCount(QModelIndex()));
+      EXPECT_EQ(old_title, title());
+      playlist->undo_stack()->undo();
+      ASSERT_EQ(0, playlist->rowCount(QModelIndex()));
+      playlist->undo_stack()->undo();
+    }
+    ASSERT_EQ(1, playlist->rowCount(QModelIndex()));
+    EXPECT_EQ(u"Loaded"_s, title());
+    playlist->Clear();
+  }
+
+}
+
 }  // namespace

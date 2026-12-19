@@ -26,7 +26,9 @@
 #include <QtConcurrentRun>
 #include <QtAlgorithms>
 #include <QList>
+#include <QSet>
 #include <QUrl>
+#include <QUuid>
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
@@ -52,7 +54,8 @@ SongLoaderInserter::SongLoaderInserter(const SharedPtr<TaskManager> task_manager
       play_now_(true),
       enqueue_(false),
       enqueue_next_(false),
-      signal_(false) {}
+      signal_(false),
+      cancelled_(false) {}
 
 SongLoaderInserter::~SongLoaderInserter() { qDeleteAll(pending_); }
 
@@ -66,7 +69,7 @@ void SongLoaderInserter::Load(Playlist *destination, const int row, const bool p
   signal_ = signal;
 
   QObject::connect(destination, &Playlist::destroyed, this, &SongLoaderInserter::ReleaseDestination);
-  QObject::connect(destination, &Playlist::PendingInsertsCancelled, this, &SongLoaderInserter::ReleaseDestination);
+  QObject::connect(destination, &Playlist::PendingInsertsCancelled, this, &SongLoaderInserter::CancelInserts);
   QObject::connect(this, &SongLoaderInserter::PreloadFinished, this, &SongLoaderInserter::InsertSongs);
   QObject::connect(this, &SongLoaderInserter::EffectiveLoadFinished, this, &SongLoaderInserter::UpdateItems);
 
@@ -123,7 +126,7 @@ void SongLoaderInserter::LoadAudioCD(Playlist *destination, const int row, const
 
   // The tracks are inserted and updated later, so stop using the playlist if it is closed while the audio CD is loading.
   QObject::connect(destination, &Playlist::destroyed, this, &SongLoaderInserter::ReleaseDestination);
-  QObject::connect(destination, &Playlist::PendingInsertsCancelled, this, &SongLoaderInserter::ReleaseDestination);
+  QObject::connect(destination, &Playlist::PendingInsertsCancelled, this, &SongLoaderInserter::CancelInserts);
 
   SongLoader *loader = new SongLoader(url_handlers_, collection_backend_, tagger_client_, this);
   QObject::connect(loader, &SongLoader::AudioCDTracksLoaded, this, &SongLoaderInserter::AudioCDTracksLoadedSlot);
@@ -153,6 +156,17 @@ void SongLoaderInserter::LoadAudioCD(Playlist *destination, const int row, const
 
 void SongLoaderInserter::ReleaseDestination() { destination_ = nullptr; }
 
+void SongLoaderInserter::CancelInserts() {
+
+  cancelled_ = true;
+
+  // The items which are already inserted are still updated, since removing them can be undone.
+  if (inserted_uuids_.isEmpty()) {
+    ReleaseDestination();
+  }
+
+}
+
 void SongLoaderInserter::AudioCDTracksLoadedSlot() {
 
   SongLoader *loader = qobject_cast<SongLoader*>(sender());
@@ -174,9 +188,9 @@ void SongLoaderInserter::AudioCDTracksLoadedSlot() {
 void SongLoaderInserter::AudioCDTracksUpdatedSlot() {
 
   SongLoader *loader = qobject_cast<SongLoader*>(sender());
-  if (!loader || loader->songs().isEmpty() || !destination_) return;
+  if (!loader || loader->songs().isEmpty()) return;
 
-  destination_->UpdateItems(loader->songs());
+  UpdateItems(loader->songs());
 
 }
 
@@ -191,8 +205,9 @@ void SongLoaderInserter::AudioCDLoadingFinishedSlot(const bool success) {
 void SongLoaderInserter::InsertSongs() {
 
   // Insert songs (that haven't been completely loaded) to allow user to see and play them while not loaded completely
-  if (destination_) {
-    destination_->InsertSongsOrCollectionItems(songs_, playlist_name_, row_, play_now_, enqueue_, enqueue_next_, signal_);
+  if (destination_ && !cancelled_) {
+    const QList<QUuid> uuids = destination_->InsertSongsOrCollectionItems(songs_, playlist_name_, row_, play_now_, enqueue_, enqueue_next_, signal_);
+    inserted_uuids_ = QSet<QUuid>(uuids.begin(), uuids.end());
   }
 
 }
@@ -208,9 +223,9 @@ void SongLoaderInserter::CollectLoadedSongs() {
 
 void SongLoaderInserter::UpdateItems(const SongList &songs) {
 
-  // Not after the load was cancelled, a song with the same URL in the new items would get the metadata from this load.
+  // After the load was cancelled, only the items from this load are updated, otherwise a song with the same URL in the new items would get the metadata from this load.
   if (destination_) {
-    destination_->UpdateItems(songs);
+    destination_->UpdateItems(songs, cancelled_ ? inserted_uuids_ : QSet<QUuid>());
   }
 
 }

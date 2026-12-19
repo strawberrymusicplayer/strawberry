@@ -26,8 +26,10 @@
 
 #include <QObject>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QUrl>
+#include <QUuid>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -62,6 +64,7 @@ class SongLoaderInserter : public QObject {
 
  private Q_SLOTS:
   void ReleaseDestination();
+  void CancelInserts();
   void AudioCDTracksLoadedSlot();
   void AudioCDTracksUpdatedSlot();
   void AudioCDLoadingFinishedSlot(const bool success);
@@ -84,9 +87,11 @@ class SongLoaderInserter : public QObject {
   bool enqueue_;
   bool enqueue_next_;
   bool signal_;
+  bool cancelled_;
 
   SongList songs_;
   QString playlist_name_;
+  QSet<QUuid> inserted_uuids_;
 
   QList<SongList> loaded_songs_;
   QList<SongLoader*> pending_;
