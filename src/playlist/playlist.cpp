@@ -3157,10 +3157,13 @@ bool AlbumShuffleComparator(const QHash<QString, int> &album_key_positions, cons
 void Playlist::ReshuffleIndices() {
 
   const PlaylistSequence::ShuffleMode shuffle_mode = ShuffleMode();
+  bool keep_position = false;
   switch (shuffle_mode) {
     case PlaylistSequence::ShuffleMode::Off:{
       // No shuffling - sort the virtual item list normally.
-      std::sort(virtual_items_.begin(), virtual_items_.end());
+      // When it's already sorted, like when a dynamic playlist is turned off, the position of a removed current item is still right.
+      keep_position = std::is_sorted(virtual_items_.constBegin(), virtual_items_.constEnd());
+      if (!keep_position) std::sort(virtual_items_.begin(), virtual_items_.end());
       break;
     }
 
@@ -3271,7 +3274,7 @@ void Playlist::ReshuffleIndices() {
   if (current_item_index_.isValid()) {
     current_virtual_index_ = static_cast<int>(virtual_items_.indexOf(current_item_index_.row()));
   }
-  else {
+  else if (!keep_position) {
     current_virtual_index_ = -1;
   }
 

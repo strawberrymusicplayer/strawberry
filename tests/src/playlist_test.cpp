@@ -5082,4 +5082,68 @@ TEST_F(PlaylistTest, ReloadKeepsCueTracks) {
 
 }
 
+// Regression test: when a dynamic playlist was turned off after the playing song was removed, the position was lost, so the next song was the first one in the history.
+TEST_F(PlaylistTest, DynamicPlaylistTurnedOffKeepsPositionOfRemovedCurrentItem) {
+
+  for (const bool shuffle : {false, true}) {
+    for (const bool undo : {false, true}) {
+      SCOPED_TRACE(QStringLiteral("shuffle: %1 undo: %2").arg(shuffle).arg(undo).toStdString());
+      sequence_.SetShuffleMode(shuffle ? PlaylistSequence::ShuffleMode::All : PlaylistSequence::ShuffleMode::Off);
+      SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
+      Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
+      playlist.set_sequence(&sequence_);
+
+      constexpr int kFuture = 4;
+      SharedPtr<BlockingDynamicGenerator> generator = std::make_shared<BlockingDynamicGenerator>(kFuture);
+      const GeneratorReleaser generator_releaser(generator);
+      generator->Release(100);
+      playlist.InsertSmartPlaylist(generator);
+      ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == kFuture + 1; }));
+      for (int row = 0; row < 4; ++row) playlist.set_current_row(row);
+      ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == 3 + 1 + kFuture; }));
+
+      ASSERT_TRUE(playlist.removeRow(3));
+      ASSERT_EQ(-1, playlist.current_row());
+      ASSERT_EQ(3, playlist.next_row());
+
+      playlist.TurnOffDynamicPlaylist();
+      ASSERT_FALSE(playlist.is_dynamic());
+
+      if (shuffle) {
+        // There is a new shuffle order, and all songs are played once.
+        QSet<int> rows;
+        for (int row = playlist.next_row(); row != -1 && !rows.contains(row); row = playlist.next_row()) {
+          rows << row;
+          playlist.set_current_row(row);
+        }
+        EXPECT_EQ(playlist.rowCount(), rows.count());
+        continue;
+      }
+
+      if (undo) playlist.undo_stack()->undo();
+      EXPECT_EQ(u"Song 4"_s, TitleAt(playlist, playlist.next_row()));
+      EXPECT_EQ(u"Song 2"_s, TitleAt(playlist, playlist.take_previous_row()));
+    }
+  }
+
+}
+
+// Regression test: when the playing song at the end of a repeated playlist was removed, looking up the next song lost the position, so songs added after it were not played next.
+TEST_F(PlaylistTest, RepeatKeepsPositionOfRemovedCurrentItemAtTheEnd) {
+
+  PlaylistItemPtrList items;
+  for (int i = 0; i < 4; ++i) items << MakeMockItemP(QString::number(i));
+  playlist_.InsertItems(items);
+  sequence_.SetRepeatMode(PlaylistSequence::RepeatMode::Playlist);
+  playlist_.set_current_row(3);
+  ASSERT_TRUE(playlist_.removeRow(3));
+
+  EXPECT_EQ(0, playlist_.next_row());
+  EXPECT_EQ(0, playlist_.next_row());
+  // The songs added after the removed song are next.
+  playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"new"_s));
+  EXPECT_EQ(3, playlist_.next_row());
+
+}
+
 }  // namespace
