@@ -1038,3 +1038,63 @@ TEST_F(PlaylistViewTest, CachedRowsUseCurrentDevicePixelRatio) {
   QCoreApplication::sendEvent(view.viewport(), &drag_leave_event);
 
 }
+
+// Regression test: the cached playing row was not drawn again when the focus changed, so the focus rectangle was missing, or still shown when another row or widget had focus.
+TEST_F(PlaylistViewTest, CachedRowIsUpdatedWhenFocusChanges) {
+
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kShowBars, true);
+    s.setValue(PlaylistSettings::kGlowEffect, false);
+    s.endGroup();
+  }
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"A"_s) << MakeSong(u"B"_s));
+  playlist.set_current_row(0);
+  QWidget window;
+  PlaylistView *view = new PlaylistView(&window);
+  QWidget *other_widget = new QWidget(&window);
+  other_widget->setFocusPolicy(Qt::StrongFocus);
+  DevicePixelRatioDelegate delegate;
+  view->setItemDelegate(&delegate);
+  view->setModel(playlist.filter());
+  view->SetPlaylist(&playlist);
+  view->setHeaderHidden(true);
+  view->ReloadSettings();
+  view->resize(300, 300);
+  window.resize(400, 400);
+  window.show();
+  window.activateWindow();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&window));
+
+  const auto is_drawn_again = [view, &delegate]() {
+    delegate.device_pixel_ratios.clear();
+    view->viewport()->grab();
+    return delegate.device_pixel_ratios.contains(0);
+  };
+
+  other_widget->setFocus();
+  view->selectionModel()->setCurrentIndex(view->model()->index(0, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+  ASSERT_FALSE(view->hasFocus());
+  is_drawn_again();
+  EXPECT_FALSE(is_drawn_again());
+
+  // The playing row is the current row.
+  view->setFocus();
+  ASSERT_TRUE(view->hasFocus());
+  EXPECT_TRUE(is_drawn_again());
+  EXPECT_FALSE(is_drawn_again());
+
+  // Another row gets the focus.
+  view->selectionModel()->setCurrentIndex(view->model()->index(1, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+  EXPECT_TRUE(is_drawn_again());
+  EXPECT_FALSE(is_drawn_again());
+
+  // All rows are drawn as inactive when the playlist loses the focus.
+  other_widget->setFocus();
+  ASSERT_FALSE(view->hasFocus());
+  EXPECT_TRUE(is_drawn_again());
+  EXPECT_FALSE(is_drawn_again());
+
+}

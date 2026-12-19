@@ -130,6 +130,8 @@ PlaylistView::PlaylistView(QWidget *parent)
       currenttrack_play_(u":/pictures/currenttrack_play.png"_s),
       currenttrack_pause_(u":/pictures/currenttrack_pause.png"_s),
       cached_current_row_row_(-1),
+      cached_current_row_state_(QStyle::State_None),
+      cached_current_row_focus_column_(-1),
       drop_indicator_row_(-1),
       drag_over_(false),
       column_alignment_(DefaultColumnAlignment()),
@@ -613,7 +615,8 @@ void PlaylistView::drawRow(QPainter *painter, const QStyleOptionViewItem &option
       opt.decorationSize = QSize(20, 20);
 
       // Draw the actual row data on top.  We cache this, because it's fairly expensive (1-2ms), and we do it many times per second.
-      if (cached_current_row_rect_ != opt.rect || cached_current_row_row_ != idx.row() || cached_current_row_.isNull() || !qFuzzyCompare(cached_current_row_.devicePixelRatio(), devicePixelRatioF())) {
+      const int focus_column = FocusColumn(idx);
+      if (cached_current_row_rect_ != opt.rect || cached_current_row_row_ != idx.row() || cached_current_row_state_ != opt.state || cached_current_row_focus_column_ != focus_column || cached_current_row_.isNull() || !qFuzzyCompare(cached_current_row_.devicePixelRatio(), devicePixelRatioF())) {
         // We can't update the cache if we're not drawing the entire region,
         // QTreeView clips its drawing to only the columns in the region, so it wouldn't update the whole pixmap properly.
         const bool whole_region = current_paint_region_.boundingRect().width() == viewport()->width();
@@ -660,10 +663,19 @@ void PlaylistView::drawRow(QPainter *painter, const QStyleOptionViewItem &option
 
 }
 
+int PlaylistView::FocusColumn(const QModelIndex &idx) const {
+
+  const QModelIndex current = currentIndex();
+  return hasFocus() && current.isValid() && current.row() == idx.row() ? current.column() : -1;
+
+}
+
 void PlaylistView::UpdateCachedCurrentRowPixmap(QStyleOptionViewItem option, const QModelIndex &idx) {  // clazy:exclude=function-args-by-ref
 
   cached_current_row_rect_ = option.rect;
   cached_current_row_row_ = idx.row();
+  cached_current_row_state_ = option.state;
+  cached_current_row_focus_column_ = FocusColumn(idx);
 
   option.rect.moveTo(0, 0);
   const qreal device_pixel_ratio = devicePixelRatioF();
@@ -1692,9 +1704,8 @@ void PlaylistView::RatingHoverIn(const QModelIndex &idx, const QPoint pos) {
     if (i.column() == static_cast<int>(Playlist::Column::Rating)) update(i);
   }
 
-  if (idx.data(Playlist::Role_IsCurrent).toBool() || old_index.data(Playlist::Role_IsCurrent).toBool()) {
-    InvalidateCachedCurrentPixmap();
-  }
+  // The hovered rating is also shown on the other selected rows, which can include the playing row.
+  InvalidateCachedCurrentPixmap();
 
 }
 
@@ -1717,9 +1728,7 @@ void PlaylistView::RatingHoverOut() {
     }
   }
 
-  if (old_index.data(Playlist::Role_IsCurrent).toBool()) {
-    InvalidateCachedCurrentPixmap();
-  }
+  InvalidateCachedCurrentPixmap();
 
 }
 

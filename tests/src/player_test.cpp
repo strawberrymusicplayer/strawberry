@@ -17,6 +17,8 @@
  *
  */
 
+#include "config.h"
+
 #include <optional>
 #include <memory>
 
@@ -24,18 +26,28 @@
 
 #include <gst/gst.h>
 
+#include <QAbstractItemView>
 #include <QCoreApplication>
+#include <QEvent>
+#include <QHeaderView>
+#include <QImage>
+#include <QItemSelectionModel>
 #include <QList>
 #include <QMetaObject>
+#include <QModelIndex>
+#include <QPixmap>
+#include <QPoint>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QString>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QThread>
 #include <QUndoStack>
 #include <QUrl>
 #include <QUuid>
 #include <QDateTime>
+#include <QtEvents>
 
 #include "includes/shared_ptr.h"
 #include "constants/timeconstants.h"
@@ -51,16 +63,23 @@
 #include "collection/collectionmanager.h"
 #include "constants/backendsettings.h"
 #include "constants/behavioursettings.h"
+#include "constants/playlistsettings.h"
 #include "covermanager/albumcoverloader.h"
 #include "covermanager/currentalbumcoverloader.h"
 #include "playlist/playlist.h"
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistcontainer.h"
+#include "playlist/playlistfilter.h"
 #include "playlist/playlistitem.h"
 #include "playlist/playlistmanager.h"
 #include "playlist/playlistsequence.h"
+#include "playlist/playlistview.h"
 #include "tagger/taggerclient.h"
 #include "mock_settingsprovider.h"
+
+#ifdef HAVE_MOODBAR
+#  include "moodbar/moodbarloader.h"
+#endif
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -1025,6 +1044,77 @@ TEST_F(PlayerTest, SavesPlaybackStatusOnlyForLastPlayedSong) {
   player_->SavePlaybackStatus();
   EXPECT_EQ(EngineBase::State::Empty, saved_state());
   EXPECT_EQ(-1, saved_playlist());
+
+}
+
+// Regression test: hovering the rating of a selected song shows the new rating on all selected songs, but not on the playing song, and the playing song could keep showing it afterwards.
+TEST_F(PlayerTest, HoveredRatingIsShownOnSelectedPlayingSong) {
+
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kShowBars, true);
+    s.setValue(PlaylistSettings::kGlowEffect, false);
+    s.endGroup();
+  }
+  const auto cleanup = qScopeGuard([]() { Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup)); });
+
+  Playlist *playlist = playlist_manager_->active();
+  playlist->Clear();
+  PlaylistItemPtrList items;
+  for (int id = 1; id <= 2; ++id) {
+    Song song(Song::Source::Collection);
+    song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+    song.set_id(id);
+    song.set_url(QUrl::fromLocalFile(u"/music/%1.flac"_s.arg(id)));
+    items << PlaylistItem::NewFromSong(song);
+  }
+  playlist->InsertItems(items);
+  playlist->set_current_row(0);
+
+  PlaylistView view;
+#ifdef HAVE_MOODBAR
+  const SharedPtr<MoodbarLoader> moodbar_loader = make_shared<MoodbarLoader>();
+  view.Init(player_, playlist_manager_, collection_backend_, moodbar_loader, current_albumcover_loader_);
+#else
+  view.Init(player_, playlist_manager_, collection_backend_, current_albumcover_loader_);
+#endif
+  view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+  view.setModel(playlist->filter());
+  view.SetPlaylist(playlist);
+  view.ReloadSettings();
+  const int rating_column = static_cast<int>(Playlist::Column::Rating);
+  view.setHeaderHidden(true);
+  for (int column = 0; column < view.header()->count(); ++column) {
+    view.header()->setSectionHidden(column, column != rating_column);
+  }
+  view.resize(300, 300);
+  view.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&view));
+  view.selectAll();
+
+  const QModelIndex playing_index = view.model()->index(0, rating_column);
+  const QModelIndex other_index = view.model()->index(1, rating_column);
+  ASSERT_TRUE(other_index.data(Playlist::Role_CanSetRating).toBool());
+  ASSERT_TRUE(view.selectionModel()->isSelected(playing_index));
+  ASSERT_TRUE(view.selectionModel()->isSelected(other_index));
+  const auto playing_row = [&view, &playing_index]() { return view.viewport()->grab(view.visualRect(playing_index)).toImage(); };
+  const auto move_mouse = [&view](const QPoint position) {
+    QMouseEvent event(QEvent::MouseMove, position, view.viewport()->mapToGlobal(position), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(view.viewport(), &event);
+  };
+
+  // Painting the whole view caches the playing row.
+  view.viewport()->grab();
+  const QImage not_hovered = playing_row();
+  move_mouse(view.visualRect(other_index).center());
+  view.viewport()->grab();
+  EXPECT_NE(not_hovered, playing_row());
+
+  // The mouse is moved below the songs.
+  move_mouse(QPoint(10, 290));
+  view.viewport()->grab();
+  EXPECT_EQ(not_hovered, playing_row());
 
 }
 

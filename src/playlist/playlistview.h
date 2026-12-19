@@ -40,6 +40,7 @@
 #include <QColor>
 #include <QRect>
 #include <QRegion>
+#include <QStyle>
 #include <QStyleOption>
 #include <QPoint>
 #include <QBasicTimer>
@@ -192,6 +193,8 @@ class PlaylistView : public QTreeView {
   void ReloadBarPixmaps();
   QList<QPixmap> LoadBarPixmap(const QString &filename, const bool keep_aspect_ratio);
   void LoadTinyPlayPausePixmaps(const int desired_size);
+  // Returns the column of the current cell when it's in the row and the playlist has focus, otherwise -1.
+  int FocusColumn(const QModelIndex &idx) const;
   void UpdateCachedCurrentRowPixmap(QStyleOptionViewItem option, const QModelIndex &idx);
 
   void set_background_image_type(AppearanceSettings::BackgroundImageType bg) {
@@ -282,6 +285,9 @@ class PlaylistView : public QTreeView {
   QPixmap cached_current_row_;
   QRect cached_current_row_rect_;
   int cached_current_row_row_;
+  // The state and the focus column the cached row was drawn with.
+  QStyle::State cached_current_row_state_;
+  int cached_current_row_focus_column_;
 
   QPixmap cached_tree_;
   int drop_indicator_row_;
