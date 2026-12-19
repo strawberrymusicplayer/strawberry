@@ -422,3 +422,62 @@ TEST_F(PlaylistViewTest, RemoveSelectedIsOneUndoStep) {
   EXPECT_EQ(QStringList() << u"One"_s << u"Two"_s << u"Three"_s << u"Four"_s << u"Five"_s << u"Six"_s, albums());
 
 }
+
+// Regression test: when the edit removed the row from the filtered playlist, Tab continued editing in another song, so the next value was written to the wrong song.
+TEST_F(PlaylistViewTest, TabEndsEditingWhenEditedRowIsFilteredOut) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (const QString &title : {u"One"_s, u"Two"_s, u"Three"_s}) {
+    // The tags of a stream are only changed in the playlist, no file is written.
+    Song song(Song::Source::Stream);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(u"https://example.com/"_s + title));
+    songs << song;
+  }
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  ShowOnlyTitleArtistAndLength(&view);
+
+  const int artist_column = static_cast<int>(Playlist::Column::Artist);
+  const auto edit_artist = [&view, &playlist, artist_column](const int row, const QString &artist, const Qt::Key key, const Qt::KeyboardModifiers modifiers) {
+    QWidget *editor = Edit(&view, playlist.filter()->index(row, artist_column));
+    ASSERT_NE(editor, nullptr);
+    QTest::keyClick(editor, Qt::Key_A, Qt::ControlModifier);
+    QTest::keyClicks(editor, artist);
+    QTest::keyClick(editor, key, modifiers);
+  };
+
+  playlist.filter()->SetFilterString(u"artist:Artist"_s);
+  ASSERT_EQ(3, playlist.filter()->rowCount());
+
+  // The row is still shown, editing continues in the next row.
+  edit_artist(0, u"Artist 1"_s, Qt::Key_Tab, Qt::NoModifier);
+  if (::testing::Test::HasFatalFailure()) return;
+  ASSERT_EQ(3, playlist.filter()->rowCount());
+  EXPECT_EQ(view.currentIndex(), playlist.filter()->index(1, static_cast<int>(Playlist::Column::Title)));
+  EXPECT_TRUE(IsEditing(&view));
+
+  // The row is no longer shown.
+  edit_artist(1, u"Other"_s, Qt::Key_Tab, Qt::NoModifier);
+  if (::testing::Test::HasFatalFailure()) return;
+  EXPECT_EQ(u"Other"_s, playlist.item_at(1)->EffectiveMetadata().artist());
+  ASSERT_EQ(2, playlist.filter()->rowCount());
+  EXPECT_FALSE(IsEditing(&view));
+
+  edit_artist(1, u"Other"_s, Qt::Key_Backtab, Qt::ShiftModifier);
+  if (::testing::Test::HasFatalFailure()) return;
+  EXPECT_EQ(u"Other"_s, playlist.item_at(2)->EffectiveMetadata().artist());
+  ASSERT_EQ(1, playlist.filter()->rowCount());
+  EXPECT_FALSE(IsEditing(&view));
+
+  // The remaining song can still be edited.
+  edit_artist(0, u"Artist 2"_s, Qt::Key_Backtab, Qt::ShiftModifier);
+  if (::testing::Test::HasFatalFailure()) return;
+  EXPECT_EQ(u"Artist 2"_s, playlist.item_at(0)->EffectiveMetadata().artist());
+  EXPECT_EQ(view.currentIndex(), playlist.filter()->index(0, static_cast<int>(Playlist::Column::Title)));
+  EXPECT_TRUE(IsEditing(&view));
+
+}

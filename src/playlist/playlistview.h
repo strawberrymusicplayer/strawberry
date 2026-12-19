@@ -28,6 +28,7 @@
 #include <QObject>
 #include <QAbstractItemDelegate>
 #include <QAbstractItemModel>
+#include <QPersistentModelIndex>
 #include <QStyleOptionViewItem>
 #include <QAbstractItemView>
 #include <QTreeView>
@@ -156,6 +157,7 @@ class PlaylistView : public QTreeView {
 
   // QAbstractItemView
   void rowsInserted(const QModelIndex &parent, const int start, const int end) override;
+  void commitData(QWidget *editor) override;
   void closeEditor(QWidget *editor, const QAbstractItemDelegate::EndEditHint hint) override;
   void startDrag(const Qt::DropActions drop_actions) override;
 
@@ -290,6 +292,8 @@ class PlaylistView : public QTreeView {
   QByteArray header_state_;
   ColumnAlignmentMap column_alignment_;
   bool rating_locked_;
+
+  QPersistentModelIndex edited_index_;
 
   Song song_playing_;
 

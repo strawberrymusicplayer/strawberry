@@ -880,6 +880,15 @@ QModelIndex PlaylistView::PrevEditableIndex(const QModelIndex &current) {
 
 }
 
+void PlaylistView::commitData(QWidget *editor) {
+
+  // The edit can remove the row from the filtered playlist, then another row becomes the current row, and this function is called again for it, so the index is stored after the edit.
+  const QPersistentModelIndex edited_index(currentIndex());
+  QTreeView::commitData(editor);
+  edited_index_ = edited_index;
+
+}
+
 void PlaylistView::closeEditor(QWidget *editor, const QAbstractItemDelegate::EndEditHint hint) {
 
   if (hint == QAbstractItemDelegate::NoHint) {
@@ -887,12 +896,15 @@ void PlaylistView::closeEditor(QWidget *editor, const QAbstractItemDelegate::End
   }
   else if (hint == QAbstractItemDelegate::EditNextItem || hint == QAbstractItemDelegate::EditPreviousItem) {
 
+    // When the edited row is no longer shown, editing ends instead of continuing with another song.
     QModelIndex idx;
-    if (hint == QAbstractItemDelegate::EditNextItem) {
-      idx = NextEditableIndex(currentIndex());
-    }
-    else {
-      idx = PrevEditableIndex(currentIndex());
+    if (edited_index_.isValid()) {
+      if (hint == QAbstractItemDelegate::EditNextItem) {
+        idx = NextEditableIndex(edited_index_);
+      }
+      else {
+        idx = PrevEditableIndex(edited_index_);
+      }
     }
 
     if (idx.isValid()) {
