@@ -798,6 +798,11 @@ int Playlist::PreviousVirtualIndex(int i, const bool ignore_repeat_track) const 
 
 int Playlist::next_row(const bool ignore_repeat_track) {
 
+  // This item was already taken from the queue, so it's before the items which are still queued.
+  if (is_stopped_before_last_played() && !item_at(last_played_row())->GetShouldSkip()) {
+    return last_played_row();
+  }
+
   // Any queued items take priority
   if (!queue_->is_empty()) {
     return queue_->PeekNext();
@@ -909,6 +914,10 @@ void Playlist::set_current_row(const int i, const AutoScroll autoscroll, const b
   }
 
   current_item_index_ = new_current_item_index;
+  if (current_item_index_.isValid()) {
+    // When the same item is next, like with repeat track, it was already played.
+    stopped_before_item_index_ = is_stopping && current_item_index_ != old_current_item_index ? current_item_index_ : QPersistentModelIndex();
+  }
   removed_current_item_metadata_ = Song();
   removed_current_item_uuid_ = QUuid();
 

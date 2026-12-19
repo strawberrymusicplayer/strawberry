@@ -764,6 +764,95 @@ TEST_F(PlayerTest, NextAndPreviousPlayWhenStopped) {
 
 }
 
+// Regression test: when playback stopped after a track, Next skipped the track which was going to play next, a queued track was not played at all.
+TEST_F(PlayerTest, NextPlaysTrackWhichPlaybackStoppedBefore) {
+
+  UseTestEngine();
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertItems(PlaylistItemPtrList() << MakeItem(u"third"_s) << MakeItem(u"fourth"_s));
+  ASSERT_EQ(4, playlist->rowCount());
+  const auto play_first_track = [this]() {
+    PlayTrackLoadingAsynchronously(0);
+    LoadSucceeded(QUrl(u"test:first"_s), QUrl(u"https://example.com/first"_s));
+  };
+
+  // Stop after this track.
+  play_first_track();
+  if (HasFatalFailure()) return;
+  player_->StopAfterCurrent();
+  TrackEnded();
+  ASSERT_EQ(-1, playlist->current_row());
+  ASSERT_EQ(1, playlist->last_played_row());
+  // Stopping again doesn't change it.
+  player_->Stop();
+  EXPECT_EQ(1, playlist->next_row());
+  player_->Next();
+  EXPECT_EQ(1, playlist->current_row());
+  EXPECT_EQ(2, playlist->next_row());
+
+  // The track was played now, so Next continues after it.
+  player_->Stop();
+  EXPECT_EQ(2, playlist->next_row());
+
+  // Previous plays the track which playback stopped after.
+  play_first_track();
+  if (HasFatalFailure()) return;
+  player_->StopAfterCurrent();
+  TrackEnded();
+  player_->Previous();
+  EXPECT_EQ(0, playlist->current_row());
+
+  // The track is skipped when it's selected to be skipped.
+  play_first_track();
+  if (HasFatalFailure()) return;
+  player_->StopAfterCurrent();
+  TrackEnded();
+  playlist->item_at(1)->SetShouldSkip(true);
+  EXPECT_EQ(2, playlist->next_row());
+  playlist->item_at(1)->SetShouldSkip(false);
+  EXPECT_EQ(1, playlist->next_row());
+
+  // Stop after each track, also when Next stops the playing track.
+  sequence_.SetRepeatMode(PlaylistSequence::RepeatMode::OneByOne);
+  for (const bool ended : {true, false}) {
+    SCOPED_TRACE(ended);
+    play_first_track();
+    if (HasFatalFailure()) return;
+    if (ended) {
+      TrackEnded();
+    }
+    else {
+      player_->Next();
+    }
+    ASSERT_EQ(-1, playlist->current_row());
+    player_->Next();
+    EXPECT_EQ(1, playlist->current_row());
+  }
+
+  // The track from the queue is played first, then the tracks which are still queued.
+  play_first_track();
+  if (HasFatalFailure()) return;
+  playlist->queue()->ToggleTracks(QModelIndexList() << playlist->index(3, 0) << playlist->index(2, 0));
+  TrackEnded();
+  ASSERT_EQ(-1, playlist->current_row());
+  player_->Next();
+  EXPECT_EQ(3, playlist->current_row());
+  EXPECT_EQ(2, playlist->next_row());
+  playlist->queue()->Clear();
+
+  // With repeat track, the same track is next, but it was already played, and Next overrides it.
+  sequence_.SetRepeatMode(PlaylistSequence::RepeatMode::Track);
+  play_first_track();
+  if (HasFatalFailure()) return;
+  player_->StopAfterCurrent();
+  TrackEnded();
+  ASSERT_EQ(-1, playlist->current_row());
+  ASSERT_EQ(0, playlist->last_played_row());
+  player_->Next();
+  EXPECT_EQ(1, playlist->current_row());
+
+}
+
 // Regression test: in a dynamic playlist, Previous played another track when the previous track was after the current track, since it's moved after the history when it's set as the current track.
 TEST_F(PlayerTest, PreviousInDynamicPlaylistPlaysPreviousTrack) {
 

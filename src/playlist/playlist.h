@@ -419,6 +419,8 @@ class Playlist : public QAbstractListModel {
   void SetCurrentIsPaused(const bool paused);
   // True when playback is stopped, and there is a last played item to continue from, not when the current item was removed while it was playing.
   bool is_stopped_at_last_played() const { return !current_item_index_.isValid() && removed_current_item_uuid_.isNull() && last_played_item_index_.isValid(); }
+  // True when playback was stopped before the last played item, so that item wasn't played yet, and is the next one to play.
+  bool is_stopped_before_last_played() const { return is_stopped_at_last_played() && stopped_before_item_index_ == last_played_item_index_; }
   // The position in the play order which the next and previous items are relative to.
   int play_position() const;
   // The song which the next and previous songs on the same album are found with.
@@ -542,6 +544,8 @@ class Playlist : public QAbstractListModel {
 
   QPersistentModelIndex current_item_index_;
   QPersistentModelIndex last_played_item_index_;
+  // The item which was set as the current item to play next time when playback stopped after the item before it.
+  QPersistentModelIndex stopped_before_item_index_;
   QPersistentModelIndex stop_after_;
   bool current_is_paused_;
   int current_virtual_index_;
