@@ -32,10 +32,13 @@
 #include <QWidget>
 #include <QColor>
 #include <QPalette>
+#include <QObject>
+#include <QPaintEvent>
 #include <QPoint>
 #include <QImage>
 #include <QList>
 #include <QMetaObject>
+#include <QRegion>
 #include <QScrollBar>
 #include <QString>
 #include <QTest>
@@ -677,5 +680,76 @@ TEST_F(PlaylistViewTest, JumpToCurrentlyPlayingTrackShowsRowBelowLastVisibleRow)
   view.JumpToCurrentlyPlayingTrack();
   EXPECT_GT(view.verticalScrollBar()->value(), 0);
   EXPECT_TRUE(row_is_shown(row));
+
+}
+
+namespace {
+
+// Collects the region painted in a widget.
+class PaintedRegion : public QObject {
+ public:
+  bool eventFilter(QObject *object, QEvent *event) override {
+    if (event->type() == QEvent::Paint) region += static_cast<QPaintEvent*>(event)->region();
+    return QObject::eventFilter(object, event);
+  }
+
+  QRegion region;
+};
+
+}  // namespace
+
+// Regression test: the rows were not repainted when the alignment of a column was changed, and the playing row was still drawn with the old alignment, since it's cached.
+TEST_F(PlaylistViewTest, ColumnAlignmentChangeRepaintsRows) {
+
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kShowBars, true);
+    s.setValue(PlaylistSettings::kGlowEffect, false);
+    s.endGroup();
+  }
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"First"_s) << MakeSong(u"Second"_s));
+  playlist.set_current_row(0);
+  PlaylistView view;
+  // PlaylistManager connects this for each playlist.
+  QObject::connect(&view, &PlaylistView::ColumnAlignmentChanged, &playlist, &Playlist::SetColumnAlignment);
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  const int title_column = static_cast<int>(Playlist::Column::Title);
+  for (int column = 0; column < view.header()->count(); ++column) {
+    view.header()->setSectionHidden(column, column != title_column);
+  }
+  view.setFocusPolicy(Qt::NoFocus);
+  view.selectionModel()->clear();
+
+  const auto row_rect = [&view, title_column](const int row) { return view.visualRect(view.model()->index(row, title_column)); };
+  const auto row_image = [&view, row_rect](const int row) { return view.viewport()->grab(row_rect(row)).toImage(); };
+  // Grabbing only a row doesn't update the cached row, so paint everything first.
+  const auto paint_all = [&view]() { return view.viewport()->grab(); };
+
+  paint_all();
+  const QImage playing_row_image = row_image(0);
+  const QImage other_row_image = row_image(1);
+  ASSERT_EQ(playing_row_image, row_image(0));
+  ASSERT_EQ(other_row_image, row_image(1));
+
+  // Let pending paints finish, nothing is painted without a change.
+  PaintedRegion painted;
+  view.viewport()->installEventFilter(&painted);
+  ASSERT_TRUE(QTest::qWaitFor([&painted]() {
+    painted.region = QRegion();
+    QCoreApplication::processEvents();
+    return painted.region.isEmpty();
+  }, 2000));
+
+  view.SetColumnAlignment(title_column, Qt::AlignRight | Qt::AlignVCenter);
+  EXPECT_TRUE(QTest::qWaitFor([&painted, row_rect]() { return painted.region.contains(row_rect(0).center()) && painted.region.contains(row_rect(1).center()); }, 2000));
+
+  paint_all();
+  EXPECT_NE(other_row_image, row_image(1));
+  EXPECT_NE(playing_row_image, row_image(0));
 
 }

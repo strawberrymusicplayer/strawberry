@@ -1485,6 +1485,8 @@ void PlaylistView::SetColumnAlignment(const int section, const Qt::Alignment ali
 
   column_alignment_[section] = alignment;
   Q_EMIT ColumnAlignmentChanged(column_alignment_);
+  InvalidateCachedCurrentPixmap();
+  viewport()->update();
   SaveSettings();
 
 }
