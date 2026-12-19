@@ -70,18 +70,22 @@ void SongLoaderInserter::Load(Playlist *destination, const int row, const bool p
   QObject::connect(this, &SongLoaderInserter::PreloadFinished, this, &SongLoaderInserter::InsertSongs);
   QObject::connect(this, &SongLoaderInserter::EffectiveLoadFinished, this, &SongLoaderInserter::UpdateItems);
 
-  for (const QUrl &url : urls) {
+  loaded_songs_.resize(urls.count());
+
+  for (qsizetype i = 0; i < urls.count(); ++i) {
+    const QUrl &url = urls.at(i);
     SongLoader *loader = new SongLoader(url_handlers_, collection_backend_, tagger_client_, this);
 
     const SongLoader::Result result = loader->Load(url);
 
     if (result == SongLoader::Result::BlockingLoadRequired) {
       pending_.append(loader);
+      pending_positions_.append(i);
       continue;
     }
 
     if (result == SongLoader::Result::Success) {
-      songs_ << loader->songs();
+      loaded_songs_[i] = loader->songs();
       playlist_name_ = loader->playlist_name();
     }
     
@@ -95,6 +99,7 @@ void SongLoaderInserter::Load(Playlist *destination, const int row, const bool p
   }
 
   if (pending_.isEmpty()) {
+    CollectLoadedSongs();
     InsertSongs();
     deleteLater();
   }
@@ -192,6 +197,15 @@ void SongLoaderInserter::InsertSongs() {
 
 }
 
+void SongLoaderInserter::CollectLoadedSongs() {
+
+  for (const SongList &songs : std::as_const(loaded_songs_)) {
+    songs_ << songs;
+  }
+  loaded_songs_.clear();
+
+}
+
 void SongLoaderInserter::UpdateItems(const SongList &songs) {
 
   // Not after the load was cancelled, a song with the same URL in the new items would get the metadata from this load.
@@ -232,10 +246,11 @@ void SongLoaderInserter::AsyncLoad() {
       first_loaded_index = i;
     }
 
-    songs_ << loader->songs();
+    loaded_songs_[pending_positions_.value(i)] = loader->songs();
     playlist_name_ = loader->playlist_name();
 
   }
+  CollectLoadedSongs();
   task_manager_->SetTaskFinished(async_load_id);
   Q_EMIT PreloadFinished();
 

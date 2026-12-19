@@ -70,6 +70,7 @@ class SongLoaderInserter : public QObject {
 
  private:
   void AsyncLoad();
+  void CollectLoadedSongs();
 
  private:
   const SharedPtr<TaskManager> task_manager_;
@@ -87,7 +88,9 @@ class SongLoaderInserter : public QObject {
   SongList songs_;
   QString playlist_name_;
 
+  QList<SongList> loaded_songs_;
   QList<SongLoader*> pending_;
+  QList<qsizetype> pending_positions_;
 };
 
 #endif  // SONGLOADERINSERTER_H

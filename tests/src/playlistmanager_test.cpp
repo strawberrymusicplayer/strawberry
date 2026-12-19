@@ -1117,4 +1117,59 @@ TEST_F(PlaylistManagerTest, HidingToolbarClearsFilters) {
 
 }
 
+// Regression test: when some of the added URLs were in the collection, these were added before the others, instead of in the order of the URLs.
+TEST_F(PlaylistManagerTest, AddedUrlsKeepOrderWhenSomeAreInCollection) {
+
+  WaitForOpenPlaylistsRestored();
+  Playlist *playlist = playlist_manager_->current();
+
+  QList<QUrl> urls;
+  for (int i = 1; i <= 5; ++i) urls << CreateLocalFile(u"0%1.mp3"_s.arg(i));
+
+  // The second and the fourth file are in the collection.
+  collection_backend_->AddDirectory(temp_dir_.path());
+  SongList collection_songs;
+  for (const int i : {1, 3}) {
+    Song song(Song::Source::Collection);
+    song.Init(u"Collection %1"_s.arg(i), u"Artist"_s, u"Album"_s, 123);
+    song.set_directory_id(1);
+    song.set_url(urls.at(i));
+    song.set_filetype(Song::FileType::MPEG);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(4);
+    collection_songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(collection_songs);
+  ASSERT_EQ(2, collection_backend_->GetAllSongs().count());
+
+  const auto playlist_urls = [playlist]() {
+    QList<QUrl> ret;
+    for (int row = 0; row < playlist->rowCount(QModelIndex()); ++row) ret << playlist->item_at(row)->OriginalUrl();
+    return ret;
+  };
+
+  playlist->InsertUrls(urls);
+  WaitForLoadedUrls(playlist, 5);
+  if (HasFatalFailure()) return;
+  EXPECT_EQ(urls, playlist_urls());
+  EXPECT_EQ(u"Collection 1"_s, playlist->item_at(1)->EffectiveMetadata().title());
+  EXPECT_EQ(u"Collection 3"_s, playlist->item_at(3)->EffectiveMetadata().title());
+
+  // Only URLs in the collection, which are added at once, in another order.
+  playlist->Clear();
+  const QList<QUrl> collection_urls = QList<QUrl>() << urls.at(3) << urls.at(1);
+  playlist->InsertUrls(collection_urls);
+  EXPECT_EQ(collection_urls, playlist_urls());
+
+  // A file which doesn't exist is left out.
+  playlist->Clear();
+  const QUrl missing_url = QUrl::fromLocalFile(temp_dir_.filePath(u"missing.mp3"_s));
+  playlist->InsertUrls(QList<QUrl>() << urls.at(4) << missing_url << urls.at(3) << urls.at(0));
+  WaitForLoadedUrls(playlist, 3);
+  if (HasFatalFailure()) return;
+  EXPECT_EQ(QList<QUrl>() << urls.at(4) << urls.at(3) << urls.at(0), playlist_urls());
+
+}
+
 }  // namespace
