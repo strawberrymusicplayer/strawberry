@@ -318,6 +318,11 @@ void PlaylistView::SetPlaylist(Playlist *playlist) {
   SortStateChanged(playlist->is_sorted(), playlist->sort_column(), playlist->sort_order());
   DynamicModeChanged(playlist->is_dynamic());
   setFocus();
+
+  // The scroll bar still has the position of the previous playlist, start from the top when there is no last played song to jump to.
+  currently_autoscrolling_ = true;
+  scrollToTop();
+  currently_autoscrolling_ = false;
   JumpToLastPlayedTrack();
 
   QObject::connect(playlist_, &Playlist::RestoreFinished, this, &PlaylistView::JumpToLastPlayedTrack);

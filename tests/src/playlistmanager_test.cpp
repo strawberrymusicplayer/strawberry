@@ -1440,6 +1440,45 @@ TEST_F(PlaylistScrollPositionTest, RestoredPlaylistScrollsToLastPlayed) {
 
 }
 
+// Regression test: a playlist without a last played song was shown at the scroll position of the previous playlist the first time it was shown.
+TEST_F(PlaylistScrollPositionTest, FirstShownPlaylistWithoutLastPlayedStartsAtTop) {
+
+  ShowContainer();
+  if (HasFatalFailure()) return;
+  const int first_id = AddPlaylist(u"First"_s);
+  const int second_id = AddPlaylist(u"Second"_s);
+  playlist_manager_->playlist(first_id)->SavePending();
+  playlist_manager_->playlist(second_id)->SavePending();
+  ASSERT_TRUE(QTest::qWaitFor([this, first_id, second_id]() { return playlist_backend_->GetPlaylistItems(first_id).count() == 200 && playlist_backend_->GetPlaylistItems(second_id).count() == 200; }, 5000));
+
+  RestartPlaylistManager();
+  SetContainerManager();
+  playlist_manager_->SetCurrentPlaylist(second_id);
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->playlist(second_id)->set_current_row(150, Playlist::AutoScroll::Always);
+  QCoreApplication::processEvents();
+  const int second_position = ScrollBar()->value();
+  ASSERT_GT(second_position, 0);
+
+  ASSERT_EQ(-1, playlist_manager_->playlist(first_id)->last_played_row());
+  playlist_manager_->SetCurrentPlaylist(first_id);
+  QCoreApplication::processEvents();
+  ASSERT_EQ(200, playlist_container_.view()->model()->rowCount());
+  EXPECT_EQ(0, ScrollBar()->value());
+  EXPECT_TRUE(RowIsVisible(0));
+
+  // It's not a scroll by the user, so the playlist still follows the playing song.
+  playlist_manager_->playlist(first_id)->set_current_row(150, Playlist::AutoScroll::Maybe);
+  QCoreApplication::processEvents();
+  EXPECT_TRUE(RowIsVisible(150));
+
+  // The position of the other playlist was saved before it was scrolled.
+  playlist_manager_->SetCurrentPlaylist(second_id);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(second_position, ScrollBar()->value());
+
+}
+
 // Regression test: the play icon was replaced with the playlist icon when the Playlists panel was shown for the first time, and it was missing when the active playlist was added to the panel while playing.
 TEST_F(PlaylistManagerTest, PlaylistsPanelKeepsPlayIcon) {
 
