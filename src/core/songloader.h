@@ -87,6 +87,8 @@ class SongLoader : public QObject {
   // Completely load songs previously loaded with LoadFilenamesBlocking().
   // When finished, the Song objects in songs() contain metadata now. This method is blocking, do not call it from the UI thread.
   void LoadMetadataBlocking();
+  // Only loads the metadata of the first song.
+  void LoadFirstMetadataBlocking();
   // Completely loads a song which only has the filename, from the collection or the file. This method is blocking, do not call it from the UI thread.
   void EffectiveSongLoad(Song &song);
   Result LoadAudioCD();

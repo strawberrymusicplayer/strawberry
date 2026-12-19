@@ -409,6 +409,14 @@ void SongLoader::LoadMetadataBlocking() {
 
 }
 
+void SongLoader::LoadFirstMetadataBlocking() {
+
+  if (!songs_.isEmpty() && !stopped_) {
+    EffectiveSongLoad(songs_.first());
+  }
+
+}
+
 void SongLoader::EffectiveSongLoad(Song &song) {
 
   if (!song.url().isLocalFile()) return;

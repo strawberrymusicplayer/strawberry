@@ -335,6 +335,8 @@ class Playlist : public QAbstractListModel {
   void RateSong(const QModelIndex &idx, const float rating);
   void RateSongs(const QModelIndexList &index_list, const float rating);
 
+  // True if the metadata of the items is used when they are inserted, to sort the playlist or to shuffle the albums or groupings.
+  bool insert_uses_metadata() const;
   void set_auto_sort(const bool auto_sort) { auto_sort_ = auto_sort; }
 
   void ReloadItem(const QPersistentModelIndex &idx, PlaylistItemPtr item, const bool saved = false, const quint64 save_generation = -1, const Song &fallback_metadata = Song());

@@ -56,6 +56,7 @@ SongLoaderInserter::SongLoaderInserter(const SharedPtr<TaskManager> task_manager
       enqueue_next_(false),
       signal_(false),
       cancelled_(false),
+      load_metadata_first_(false),
       destination_released_(false) {}
 
 SongLoaderInserter::~SongLoaderInserter() { qDeleteAll(pending_); }
@@ -68,6 +69,7 @@ void SongLoaderInserter::Load(Playlist *destination, const int row, const bool p
   enqueue_ = enqueue;
   enqueue_next_ = enqueue_next;
   signal_ = signal;
+  load_metadata_first_ = destination->insert_uses_metadata();
 
   QObject::connect(destination, &Playlist::destroyed, this, &SongLoaderInserter::ReleaseDestination);
   QObject::connect(destination, &Playlist::PendingInsertsCancelled, this, &SongLoaderInserter::CancelInserts);
@@ -262,7 +264,7 @@ void SongLoaderInserter::AsyncLoad() {
   int async_load_id = task_manager_->StartTask(tr("Loading tracks"));
   task_manager_->SetTaskProgress(async_load_id, static_cast<quint64>(async_progress), static_cast<quint64>(pending_.count()));
   bool first_loaded = false;
-  int first_loaded_index = -1;
+  int metadata_loaded_index = -1;
   for (int i = 0; i < pending_.count(); ++i) {
     if (destination_released_) break;
     SongLoader *loader = pending_.value(i);
@@ -280,12 +282,18 @@ void SongLoaderInserter::AsyncLoad() {
       continue;
     }
 
-    if (!first_loaded) {
+    if (!first_loaded && !loader->songs().isEmpty()) {
       // Load everything from the first song.
       // It'll start playing as soon as we emit PreloadFinished, so it needs to have the duration set to show properly in the UI.
-      loader->LoadMetadataBlocking();
+      // The other songs, like the rest of a folder, are loaded after they are inserted, unless inserting them uses the metadata.
+      if (load_metadata_first_) {
+        loader->LoadMetadataBlocking();
+        metadata_loaded_index = i;
+      }
+      else {
+        loader->LoadFirstMetadataBlocking();
+      }
       first_loaded = true;
-      first_loaded_index = i;
     }
 
     loaded_songs_[pending_positions_.value(i)] = loader->songs();
@@ -304,8 +312,7 @@ void SongLoaderInserter::AsyncLoad() {
   for (int i = 0; i < pending_.count(); ++i) {
     if (destination_released_) break;
     SongLoader *loader = pending_.value(i);
-    if (i != first_loaded_index) {
-      // We already did this earlier for the first successfully-loaded song.
+    if (i != metadata_loaded_index) {
       loader->LoadMetadataBlocking();
     }
     songs << loader->songs();

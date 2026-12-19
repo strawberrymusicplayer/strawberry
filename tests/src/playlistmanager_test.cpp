@@ -31,6 +31,7 @@
 #include <QCoreApplication>
 #include <QDataStream>
 #include <QDialog>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QEventLoop>
@@ -2693,6 +2694,72 @@ TEST_F(PlaylistScrollPositionTest, PlaylistWhichCannotBeCreatedIsNotAdded) {
   Playlist *new_playlist = playlist_manager_->current();
   EXPECT_TRUE(QTest::qWaitFor([new_playlist]() { return new_playlist->rowCount() == 1; }));
   EXPECT_EQ(1, playlist->rowCount());
+
+}
+
+// Regression test: the metadata of all songs in a folder was loaded before any of them were inserted, so adding a large folder showed nothing until all files were read.
+// When inserting the songs uses the metadata, like when the playlist is sorted automatically, it's still loaded first.
+TEST_F(PlaylistManagerTest, FolderIsInsertedBeforeMetadataIsLoaded) {
+
+  WaitForOpenPlaylistsRestored();
+  Playlist *playlist = playlist_manager_->current();
+
+  // The titles are in the opposite order of the filenames.
+  const QString path = temp_dir_.filePath(u"folder"_s);
+  ASSERT_TRUE(QDir().mkpath(path));
+  const QStringList file_titles = QStringList() << u"C"_s << u"B"_s << u"A"_s;
+  for (int i = 0; i < file_titles.count(); ++i) {
+    const QString filename = path + u"/%1.mp3"_s.arg(i);
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
+    ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner));
+    Song song;
+    song.Init(file_titles[i], u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl::fromLocalFile(filename));
+    ASSERT_TRUE(tagger_client_->WriteFileBlocking(filename, song).success());
+  }
+
+  const auto titles = [playlist]() {
+    QStringList ret;
+    for (int row = 0; row < playlist->rowCount(); ++row) ret << playlist->item_at(row)->EffectiveMetadata().title();
+    return ret;
+  };
+
+  struct Mode {
+    bool auto_sort;
+    PlaylistSequence::ShuffleMode shuffle_mode;
+    bool metadata_loaded_first;
+    QStringList loaded_titles;
+  };
+  const QStringList sorted_titles = QStringList() << u"A"_s << u"B"_s << u"C"_s;
+  const QList<Mode> modes = {
+    {false, PlaylistSequence::ShuffleMode::Off, false, file_titles},
+    {false, PlaylistSequence::ShuffleMode::All, false, file_titles},
+    {false, PlaylistSequence::ShuffleMode::Albums, true, file_titles},
+    {false, PlaylistSequence::ShuffleMode::Grouping, true, file_titles},
+    {true, PlaylistSequence::ShuffleMode::Off, true, sorted_titles},
+  };
+  for (int i = 0; i < modes.count(); ++i) {
+    SCOPED_TRACE(i);
+    const Mode &mode = modes[i];
+    sequence_.SetShuffleMode(mode.shuffle_mode);
+    playlist->set_auto_sort(mode.auto_sort);
+    if (mode.auto_sort) playlist->sort(static_cast<int>(Playlist::Column::Title), Qt::AscendingOrder);
+
+    QStringList inserted_titles;
+    const QMetaObject::Connection connection = QObject::connect(playlist, &Playlist::rowsInserted, playlist, [&inserted_titles, &titles]() { inserted_titles = titles(); });
+    playlist->InsertUrls(QList<QUrl>() << QUrl::fromLocalFile(path));
+    EXPECT_TRUE(QTest::qWaitFor([&titles, &mode]() { return titles() == mode.loaded_titles; }, 10000));
+    QObject::disconnect(connection);
+
+    // The first song is always loaded, since it can be played at once.
+    ASSERT_EQ(3, inserted_titles.count());
+    EXPECT_EQ(u"C"_s, inserted_titles[0]);
+    EXPECT_EQ(mode.metadata_loaded_first, inserted_titles[1] == u"B"_s);
+    EXPECT_EQ(mode.metadata_loaded_first, inserted_titles[2] == u"A"_s);
+
+    ASSERT_TRUE(QTest::qWaitFor([this]() { return task_manager_->GetTasks().isEmpty(); }, 10000));
+    playlist->Clear();
+  }
 
 }
 

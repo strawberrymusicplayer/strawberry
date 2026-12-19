@@ -685,6 +685,13 @@ bool Playlist::FilterContainsVirtualIndex(const int i) const {
   return filter_->filterAcceptsRow(virtual_items_[i], QModelIndex());
 }
 
+bool Playlist::insert_uses_metadata() const {
+
+  const PlaylistSequence::ShuffleMode shuffle_mode = ShuffleMode();
+  return (auto_sort_ && is_sorted_) || shuffle_mode == PlaylistSequence::ShuffleMode::Albums || shuffle_mode == PlaylistSequence::ShuffleMode::Grouping;
+
+}
+
 int Playlist::play_position() const {
 
   return is_stopped_at_last_played() ? static_cast<int>(virtual_items_.indexOf(last_played_row())) : current_virtual_index_;

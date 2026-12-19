@@ -93,6 +93,8 @@ class SongLoaderInserter : public QObject {
   bool enqueue_next_;
   bool signal_;
   bool cancelled_;
+  // Set when the metadata has to be loaded before the songs are inserted.
+  bool load_metadata_first_;
   // Set when the playlist is deleted, also when exiting, so the thread loading the songs stops.
   std::atomic<bool> destination_released_;
 
