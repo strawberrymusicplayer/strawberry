@@ -228,15 +228,21 @@ void Player::SaveVolume() {
 
 void Player::SavePlaybackStatus() {
 
+  // Playback is resumed with the last played song of the playlist, which is another song when the playlist of the playing song was closed, or the playing song was removed from it.
+  const Playlist *active_playlist = playlist_manager_->active();
+  const int last_played_row = active_playlist->last_played_row();
+  const bool playing_last_played = current_item_ && last_played_row != -1 && active_playlist->item_at(last_played_row)->uuid() == current_item_->uuid();
+
   Settings s;
 
   s.beginGroup(kSettingsGroup);
-  s.setValue(kPlaybackState, static_cast<int>(GetState()));
-  if (GetState() == EngineBase::State::Playing || GetState() == EngineBase::State::Paused) {
-    s.setValue(kPlaybackPlaylist, playlist_manager_->active()->id());
+  if (playing_last_played && (GetState() == EngineBase::State::Playing || GetState() == EngineBase::State::Paused)) {
+    s.setValue(kPlaybackState, static_cast<int>(GetState()));
+    s.setValue(kPlaybackPlaylist, active_playlist->id());
     s.setValue(kPlaybackPosition, engine_->position_nanosec() / kNsecPerSec);
   }
   else {
+    s.setValue(kPlaybackState, static_cast<int>(EngineBase::State::Empty));
     s.setValue(kPlaybackPlaylist, -1);
     s.setValue(kPlaybackPosition, 0);
   }

@@ -32,6 +32,7 @@
 #include <QString>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QUndoStack>
 #include <QUrl>
 #include <QUuid>
 #include <QDateTime>
@@ -971,6 +972,59 @@ TEST_F(PlayerTest, PlayingItemIsUpdatedWhenItFinishedLoading) {
   EXPECT_EQ(u"First loaded"_s, spy_song_changed.first().first().value<Song>().title());
   // It's the same track for MPRIS.
   EXPECT_EQ(uuid, player_->GetCurrentItem()->uuid());
+
+}
+
+// Regression test: when the playlist of the playing song was closed, or the song was removed, the position was saved with another song, which was resumed from that position at the next start.
+TEST_F(PlayerTest, SavesPlaybackStatusOnlyForLastPlayedSong) {
+
+  const auto cleanup = qScopeGuard([]() { RemoveResumeSettings(); });
+  const auto saved_state = []() {
+    Settings s;
+    s.beginGroup("Player");
+    return static_cast<EngineBase::State>(s.value("playback_state").toInt());
+  };
+  const auto saved_playlist = []() {
+    Settings s;
+    s.beginGroup("Player");
+    return s.value("playback_playlist").toInt();
+  };
+
+  UseTestEngine();
+  playlist_manager_->New(u"Second"_s);
+  const int id = playlist_manager_->current_id();
+  Playlist *playlist = playlist_manager_->playlist(id);
+  playlist->InsertItems(PlaylistItemPtrList() << MakeItem(u"third"_s) << MakeItem(u"fourth"_s));
+  playlist_manager_->SetActivePlaylist(id);
+  PlayTrackLoadingAsynchronously(1);
+  if (HasFatalFailure()) return;
+  LoadSucceeded(QUrl(u"test:fourth"_s), QUrl(u"https://example.com/fourth"_s));
+
+  for (const EngineBase::State state : {EngineBase::State::Playing, EngineBase::State::Paused}) {
+    EngineStateChanged(state);
+    player_->SavePlaybackStatus();
+    EXPECT_EQ(state, saved_state());
+    EXPECT_EQ(id, saved_playlist());
+  }
+
+  // The song is removed, then the removal is undone.
+  ASSERT_TRUE(playlist->removeRow(1));
+  player_->SavePlaybackStatus();
+  EXPECT_EQ(EngineBase::State::Empty, saved_state());
+  EXPECT_EQ(-1, saved_playlist());
+  playlist->undo_stack()->undo();
+  player_->SavePlaybackStatus();
+  EXPECT_EQ(EngineBase::State::Paused, saved_state());
+  EXPECT_EQ(id, saved_playlist());
+
+  // The playlist is closed, another song was the last played song in the playlist which is active then.
+  ASSERT_TRUE(playlist_manager_->Close(id));
+  ASSERT_NE(id, playlist_manager_->active_id());
+  playlist_manager_->active()->set_current_row(1);
+  ASSERT_TRUE(player_->GetCurrentItem());
+  player_->SavePlaybackStatus();
+  EXPECT_EQ(EngineBase::State::Empty, saved_state());
+  EXPECT_EQ(-1, saved_playlist());
 
 }
 
