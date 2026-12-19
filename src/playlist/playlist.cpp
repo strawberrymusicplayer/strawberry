@@ -499,8 +499,16 @@ bool Playlist::setData(const QModelIndex &idx, const QVariant &value, const int 
     SaveItem(idx, item, static_cast<Column>(idx.column()), value, song, pre_edit_metadata, true);
   }
   else if (song.is_stream()) {
-    item->SetOriginalMetadata(song);
-    Q_EMIT dataChanged(index(row, 0), index(row, ColumnCount - 1));
+    if (item->HasStreamMetadata()) {
+      // Updating the original metadata would replace the metadata of what is playing on the stream now, and the stream URL it resolved to, so only the edited value is changed in it too.
+      Song stream_song = item->EffectiveMetadata();
+      set_column_value(stream_song, static_cast<Column>(idx.column()), value);
+      item->SetOriginalMetadata(song);
+      UpdateItemMetadata(row, item, stream_song, true);
+    }
+    else {
+      UpdateItemMetadata(row, item, song, false);
+    }
     Q_EMIT EditingFinished(id_, idx, value);
     ScheduleSaveItem(item);
   }

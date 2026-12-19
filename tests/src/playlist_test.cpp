@@ -4602,4 +4602,54 @@ TEST_F(PlaylistTest, InsertWithAlbumShuffleKeepsPlayedItems) {
 
 }
 
+// Regression test: editing a playing stream in the playlist only changed its saved metadata, the playlist and the current song kept the old value until another song was played.
+TEST_F(PlaylistTest, EditingPlayingStreamIsShown) {
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Station"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl(u"https://example.com/radio"_s));
+  playlist_.InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(song));
+  playlist_.set_current_row(0);
+  const PlaylistItemPtr item = playlist_.current_item();
+  const QModelIndex title_index = playlist_.index(0, static_cast<int>(Playlist::Column::Title));
+  const QModelIndex genre_index = playlist_.index(0, static_cast<int>(Playlist::Column::Genre));
+
+  QSignalSpy spy_song_changed(&playlist_, &Playlist::CurrentSongChanged);
+  QSignalSpy spy_metadata_changed(&playlist_, &Playlist::CurrentSongMetadataChanged);
+  QSignalSpy spy_editing_finished(&playlist_, &Playlist::EditingFinished);
+
+  // The stream didn't send any metadata yet.
+  ASSERT_FALSE(item->HasStreamMetadata());
+  EXPECT_TRUE(playlist_.setData(title_index, u"My station"_s, Qt::EditRole));
+  EXPECT_EQ(u"My station"_s, title_index.data(Qt::DisplayRole).toString());
+  EXPECT_FALSE(item->HasStreamMetadata());
+  EXPECT_EQ(1, spy_song_changed.count());
+
+  Song stream_song = item->OriginalMetadata();
+  stream_song.set_title(u"Playing now"_s);
+  stream_song.set_stream_url(QUrl(u"https://example.com/resolved"_s));
+  stream_song.set_bitrate(128);
+  playlist_.UpdateItemMetadata(0, item, stream_song, true);
+  spy_song_changed.clear();
+  spy_metadata_changed.clear();
+
+  // Only the edited value is changed, what is playing on the stream now is kept.
+  EXPECT_TRUE(playlist_.setData(genre_index, u"Jazz"_s, Qt::EditRole));
+  EXPECT_EQ(u"Jazz"_s, genre_index.data(Qt::DisplayRole).toString());
+  EXPECT_EQ(1, spy_metadata_changed.count());
+  EXPECT_EQ(u"Jazz"_s, playlist_.current_item_metadata().genre());
+  EXPECT_EQ(u"Playing now"_s, playlist_.current_item_metadata().title());
+  EXPECT_EQ(QUrl(u"https://example.com/resolved"_s), playlist_.current_item_metadata().stream_url());
+  EXPECT_EQ(128, playlist_.current_item_metadata().bitrate());
+  EXPECT_EQ(u"Jazz"_s, item->OriginalMetadata().genre());
+  EXPECT_EQ(u"My station"_s, item->OriginalMetadata().title());
+
+  // The title the station already has is shown too, instead of what is playing on the stream now.
+  EXPECT_TRUE(playlist_.setData(title_index, u"My station"_s, Qt::EditRole));
+  EXPECT_EQ(u"My station"_s, title_index.data(Qt::DisplayRole).toString());
+  EXPECT_EQ(1, spy_song_changed.count());
+  EXPECT_EQ(3, spy_editing_finished.count());
+
+}
+
 }  // namespace
