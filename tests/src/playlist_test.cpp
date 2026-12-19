@@ -4815,4 +4815,91 @@ TEST_F(PlaylistTest, QueueMoveRowsToAllPositions) {
 
 }
 
+// Regression test: when songs finished loading, a song which was edited, but not written to the file and read again yet, got the tags from before the edit.
+TEST_F(PlaylistTest, EditWhileLoadingIsKept) {
+
+  TemporaryResource resource(u":/audio/strawberry.mp3"_s);
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl::fromLocalFile(resource.fileName()));
+  // The song is loaded before the edit.
+  const Song loaded_song = WriteAndReadFile(tagger_client_, resource.fileName(), song);
+  ASSERT_EQ(u"Title"_s, loaded_song.title());
+
+  Song unloaded_song(Song::Source::LocalFile);
+  unloaded_song.InitFromFilePartial(resource.fileName(), QFileInfo(resource.fileName()));
+  playlist_.InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(unloaded_song));
+  const QModelIndex title_index = playlist_.index(0, static_cast<int>(Playlist::Column::Title));
+  ASSERT_TRUE(playlist_.setData(title_index, u"Edited"_s, Qt::EditRole));
+  playlist_.UpdateItems(SongList() << loaded_song);
+  EXPECT_EQ(u"Edited"_s, title_index.data(Qt::DisplayRole).toString());
+
+  // The file is read after the edit is written, which also loads the other tags.
+  ASSERT_TRUE(WaitFor([this]() { return playlist_.item_at(0)->OriginalMetadata().album() == u"Album"_s; }));
+  EXPECT_EQ(u"Edited"_s, title_index.data(Qt::DisplayRole).toString());
+  EXPECT_TRUE(playlist_.item_at(0)->OriginalMetadata().init_from_file());
+
+}
+
+// Regression test: when songs finished loading, their items were replaced, so songs which were open in the tag editor were not updated when they were saved, and songs to skip were no longer skipped.
+TEST_F(PlaylistTest, LoadedItemsCanStillBeUsed) {
+
+  Song song(Song::Source::LocalFile);
+  song.Init(u"song.mp3"_s, QString(), QString(), 0);
+  song.set_url(QUrl::fromLocalFile(u"/tmp/does-not-need-to-exist.mp3"_s));
+
+  // The song can have been added to the collection while it was loading, that needs another type of item.
+  for (const Song::Source source : {Song::Source::LocalFile, Song::Source::Collection}) {
+    SCOPED_TRACE(static_cast<int>(source));
+    playlist_.Clear();
+    playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"A"_s) << PlaylistItem::NewFromSong(song));
+    const PlaylistItemPtr item = playlist_.item_at(1);
+    playlist_.SkipTracks(QModelIndexList() << playlist_.index(1, 0));
+    ASSERT_TRUE(item->GetShouldSkip());
+
+    Song loaded_song = song;
+    loaded_song.set_source(source);
+    loaded_song.set_id(1);
+    loaded_song.set_title(u"Loaded"_s);
+    QSignalSpy spy_data_changed(&playlist_, &Playlist::dataChanged);
+    playlist_.UpdateItems(SongList() << loaded_song);
+    EXPECT_EQ(1, spy_data_changed.count());
+    EXPECT_EQ(u"Loaded"_s, TitleAt(playlist_, 1));
+    EXPECT_EQ(source == Song::Source::LocalFile, playlist_.item_at(1) == item);
+    EXPECT_EQ(source, playlist_.item_at(1)->source());
+    EXPECT_TRUE(playlist_.item_at(1)->GetShouldSkip());
+    EXPECT_EQ(1, playlist_.row_of(item));
+    EXPECT_EQ(source == Song::Source::Collection ? 1 : 0, playlist_.collection_items(Song::Source::Collection, 1).count());
+  }
+
+  const PlaylistItemPtr removed_item = playlist_.item_at(1);
+  playlist_.removeRows(1, 1);
+  EXPECT_EQ(-1, playlist_.row_of(removed_item));
+
+}
+
+// Regression test: when other songs added with a stream finished loading, the stream got the metadata it was added with, so edits, and what was playing on the stream, were lost.
+TEST_F(PlaylistTest, UpdateItemsKeepsStreams) {
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Station"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl(u"https://example.com/radio"_s));
+  song.set_filetype(Song::FileType::Stream);
+  playlist_.InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(song));
+  playlist_.set_current_row(0);
+  ASSERT_TRUE(playlist_.setData(playlist_.index(0, static_cast<int>(Playlist::Column::Title)), u"My station"_s, Qt::EditRole));
+  Song stream_song = playlist_.current_item()->OriginalMetadata();
+  stream_song.set_title(u"Playing now"_s);
+  stream_song.set_stream_url(QUrl(u"https://example.com/resolved"_s));
+  playlist_.UpdateItemMetadata(0, playlist_.current_item(), stream_song, true);
+
+  QSignalSpy spy_song_changed(&playlist_, &Playlist::CurrentSongChanged);
+  playlist_.UpdateItems(SongList() << song);
+  EXPECT_EQ(u"Playing now"_s, playlist_.current_item_metadata().title());
+  EXPECT_EQ(QUrl(u"https://example.com/resolved"_s), playlist_.current_item_metadata().stream_url());
+  EXPECT_EQ(u"My station"_s, playlist_.current_item()->OriginalMetadata().title());
+  EXPECT_EQ(0, spy_song_changed.count());
+
+}
+
 }  // namespace

@@ -232,7 +232,8 @@ class Playlist : public QAbstractListModel {
   const PlaylistItemPtr &item_at(const int index) const { return items_[index]; }
   bool has_item_at(const int index) const { return index >= 0 && index < rowCount(); }
 
-  int row_of(const PlaylistItemPtr &item) const { return static_cast<int>(items_.indexOf(item)); }
+  // The item is looked up by its UUID, since it can have been replaced when it finished loading, see UpdateItems().
+  int row_of(const PlaylistItemPtr &item) const { return IndexByUuId(item->uuid()); }
 
   PlaylistItemPtr current_item() const;
   QUuid current_uuid() const;

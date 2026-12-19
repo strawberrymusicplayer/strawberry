@@ -1752,34 +1752,45 @@ void Playlist::UpdateItems(SongList songs, const QSet<QUuid> &uuids) {
   PlaylistItemPtrList replaced_items;
   QHash<const PlaylistItem*, PlaylistItemPtr> replacements;
 
-  // Returns the new item for an item with a loaded song, or null if the item is already loaded or there is no song for it.
-  const auto create_loaded_item = [&songs_by_url, &uuids](const PlaylistItemPtr &item) -> PlaylistItemPtr {
-    if (!uuids.isEmpty() && !uuids.contains(item->uuid())) return nullptr;
-    const Song metadata = item->EffectiveMetadata();
+  // Returns the loaded song for an item, or an invalid song if the item is already loaded or there is no song for it.
+  const auto take_loaded_song = [&songs_by_url, &uuids](const PlaylistItemPtr &item) -> Song {
+    if (!uuids.isEmpty() && !uuids.contains(item->uuid())) return Song();
+    const Song metadata = item->OriginalMetadata();
+    // Streams have no tags to load, the metadata they were inserted with can have been edited or fetched since then.
+    if (metadata.is_stream()) return Song();
     if (metadata.filetype() != Song::FileType::Unknown && metadata.filetype() != Song::FileType::Stream && metadata.filetype() != Song::FileType::CDDA && metadata.init_from_file()) {
-      return nullptr;
+      return Song();
     }
     QHash<QUrl, SongList>::iterator songs_it = songs_by_url.find(metadata.url());
-    if (songs_it == songs_by_url.end()) return nullptr;
+    if (songs_it == songs_by_url.end()) return Song();
     const Song song = songs_it->takeFirst();
     if (songs_it->isEmpty()) songs_by_url.erase(songs_it);
+    return song;
+  };
 
-    PlaylistItemPtr new_item;
-    if (song.is_linked_collection_song()) new_item = make_shared<CollectionPlaylistItem>(song);
-    else if (song.url().isLocalFile()) new_item = make_shared<SongPlaylistItem>(song);
-    else if (song.is_radio()) new_item = make_shared<RadioStreamPlaylistItem>(song);
-    else new_item = make_shared<StreamServicePlaylistItem>(song);
+  // The item is kept when possible, since it can be in use, like by the tag editor, or by an edit which is being written to the file.
+  // Returns the new item when the song has another source, like when it was added to the collection, which needs another type of item, otherwise null.
+  const auto update_item = [](const PlaylistItemPtr &item, const Song &song) -> PlaylistItemPtr {
+    if (song.source() == item->source()) {
+      item->SetOriginalMetadata(song);
+      item->UpdateStreamMetadata(song);
+      return nullptr;
+    }
 
-    // It's still the same track, also when it's playing, so keep the track ID used for MPRIS, and the bitrate from the engine.
+    const PlaylistItemPtr new_item = PlaylistItem::NewFromSong(song);
+    // It's still the same track, also when it's playing, so keep the track ID used for MPRIS, the bitrate from the engine, and whether it's skipped.
     new_item->set_uuid(item->uuid());
+    new_item->SetShouldSkip(item->GetShouldSkip());
     if (item->HasStreamMetadata()) {
-      new_item->SetStreamMetadata(metadata);
+      new_item->SetStreamMetadata(item->EffectiveMetadata());
       new_item->UpdateStreamMetadata(song);
     }
     return new_item;
   };
 
   const PlaylistItemPtr old_current_item = current_item();
+  const Song old_current_metadata = current_item_metadata();
+  bool current_item_updated = false;
 
   // The items which are done, so items in the playlist are not looked up again for the undo commands.
   QSet<const PlaylistItem*> checked_items;
@@ -1787,10 +1798,24 @@ void Playlist::UpdateItems(SongList songs, const QSet<QUuid> &uuids) {
   for (int i = 0; i < items_.size() && !songs_by_url.isEmpty(); i++) {
     const PlaylistItemPtr item = items_.value(i);
     checked_items << &*item;
-    const PlaylistItemPtr new_item = create_loaded_item(item);
-    if (!new_item) continue;
+    const Song song = take_loaded_song(item);
+    if (!song.is_valid()) continue;
 
-    const Song song = new_item->EffectiveMetadata();
+    // The item was edited and the file not read again yet, so the song can have been loaded before the edit was written.
+    // The file is read again after the edit is written, the loaded song is only used if that fails.
+    if (item->save_generation() > 0) {
+      ReloadItem(index(i, 0), item, true, item->save_generation(), song);
+      continue;
+    }
+
+    if (item == old_current_item) current_item_updated = true;
+
+    const PlaylistItemPtr new_item = update_item(item, song);
+    if (!new_item) {
+      Q_EMIT dataChanged(index(i, 0), index(i, ColumnCount - 1));
+      continue;
+    }
+
     if (song.is_linked_collection_song()) {
       if (collection_items_[song.source_id()].contains(song.id(), item)) collection_items_[song.source_id()].remove(song.id(), item);
       collection_items_[song.source_id()].insert(song.id(), new_item);
@@ -1812,7 +1837,10 @@ void Playlist::UpdateItems(SongList songs, const QSet<QUuid> &uuids) {
       if (songs_by_url.isEmpty()) break;
       if (checked_items.contains(&*item)) continue;
       checked_items << &*item;
-      const PlaylistItemPtr new_item = create_loaded_item(item);
+      const Song song = take_loaded_song(item);
+      // An edited item keeps the edit, its other tags are read when the playlist is opened the next time.
+      if (!song.is_valid() || item->save_generation() > 0) continue;
+      const PlaylistItemPtr new_item = update_item(item, song);
       if (!new_item) continue;
       replaced_items << item;
       replacements.insert(&*item, new_item);
@@ -1835,14 +1863,15 @@ void Playlist::UpdateItems(SongList songs, const QSet<QUuid> &uuids) {
     }
   }
 
-  // The playing item was replaced, so the player must use the new item, and the new metadata must be shown, like when the metadata of the playing item is changed.
+  // The new metadata of the playing item must be shown, like when it's changed, and if the item was replaced, the player must use the new item.
   const PlaylistItemPtr new_current_item = current_item();
-  if (old_current_item && new_current_item && new_current_item != old_current_item) {
-    Q_EMIT CurrentItemReplaced(old_current_item, new_current_item);
-    const Song old_metadata = old_current_item->EffectiveMetadata();
+  if (current_item_updated && new_current_item) {
+    if (new_current_item != old_current_item) {
+      Q_EMIT CurrentItemReplaced(old_current_item, new_current_item);
+    }
     const Song new_metadata = new_current_item->EffectiveMetadata();
-    InformOfCurrentSongChange(MinorMetadataChange(old_metadata, new_metadata));
-    if (new_metadata.length_nanosec() != old_metadata.length_nanosec()) {
+    InformOfCurrentSongChange(MinorMetadataChange(old_current_metadata, new_metadata));
+    if (new_metadata.length_nanosec() != old_current_metadata.length_nanosec()) {
       UpdateScrobblePoint();
     }
   }

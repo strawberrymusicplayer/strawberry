@@ -962,38 +962,49 @@ TEST_F(PlayerTest, ChangingTrackDoesNotEmitSeeked) {
 TEST_F(PlayerTest, PlayingItemIsUpdatedWhenItFinishedLoading) {
 
   UseTestEngine();
-  PlayTrackLoadingAsynchronously(0);
-  if (HasFatalFailure()) return;
-  LoadSucceeded(QUrl(u"test:first"_s), QUrl(u"https://example.com/first"_s));
   Playlist *playlist = playlist_manager_->active();
-  ASSERT_EQ(playlist->current_item(), player_->GetCurrentItem());
-  const QUuid uuid = player_->GetCurrentItem()->uuid();
+  const auto make_song = [](const Song::Source source, const QString &url, const QString &title) {
+    Song song(source);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(url));
+    return song;
+  };
 
-  QSignalSpy spy_song_changed(&*playlist_manager_, &PlaylistManager::CurrentSongChanged);
+  // The item is updated when the loaded song has the same source, and replaced when it has another source.
+  for (const Song::Source source : {Song::Source::LocalFile, Song::Source::CDDA}) {
+    SCOPED_TRACE(static_cast<int>(source));
+    playlist->Clear();
+    playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(make_song(Song::Source::LocalFile, u"test:first"_s, u"first"_s)) << PlaylistItem::NewFromSong(make_song(Song::Source::LocalFile, u"test:second"_s, u"second"_s)));
+    PlayTrackLoadingAsynchronously(0);
+    if (HasFatalFailure()) return;
+    LoadSucceeded(QUrl(u"test:first"_s), QUrl(u"https://example.com/first"_s));
+    const PlaylistItemPtr item = player_->GetCurrentItem();
+    ASSERT_EQ(playlist->current_item(), item);
+    const QUuid uuid = item->uuid();
 
-  // Another track finished loading.
-  Song second_song(Song::Source::Stream);
-  second_song.Init(u"Second loaded"_s, u"Artist"_s, u"Album"_s, 123);
-  second_song.set_url(QUrl(u"test:second"_s));
-  playlist->UpdateItems(SongList() << second_song);
-  EXPECT_EQ(u"first"_s, player_->GetCurrentItem()->EffectiveMetadata().title());
-  EXPECT_EQ(0, spy_song_changed.count());
+    QSignalSpy spy_song_changed(&*playlist_manager_, &PlaylistManager::CurrentSongChanged);
 
-  Song first_song(Song::Source::Stream);
-  first_song.Init(u"First loaded"_s, u"Artist"_s, u"Album"_s, 123);
-  first_song.set_url(QUrl(u"test:first"_s));
-  // The player already has the new item when the song change is sent.
-  QString player_title;
-  QObject::connect(&*playlist_manager_, &PlaylistManager::CurrentSongChanged, &*player_, [this, &player_title]() { player_title = player_->GetCurrentItem()->EffectiveMetadata().title(); });
-  playlist->UpdateItems(SongList() << first_song);
-  ASSERT_TRUE(player_->GetCurrentItem());
-  EXPECT_EQ(playlist->current_item(), player_->GetCurrentItem());
-  EXPECT_EQ(u"First loaded"_s, player_->GetCurrentItem()->EffectiveMetadata().title());
-  EXPECT_EQ(u"First loaded"_s, player_title);
-  ASSERT_EQ(1, spy_song_changed.count());
-  EXPECT_EQ(u"First loaded"_s, spy_song_changed.first().first().value<Song>().title());
-  // It's the same track for MPRIS.
-  EXPECT_EQ(uuid, player_->GetCurrentItem()->uuid());
+    // Another track finished loading.
+    playlist->UpdateItems(SongList() << make_song(source, u"test:second"_s, u"Second loaded"_s));
+    EXPECT_EQ(u"Second loaded"_s, playlist->item_at(1)->EffectiveMetadata().title());
+    EXPECT_EQ(u"first"_s, player_->GetCurrentItem()->EffectiveMetadata().title());
+    EXPECT_EQ(0, spy_song_changed.count());
+
+    // The player already has the new item when the song change is sent.
+    QString player_title;
+    const QMetaObject::Connection connection = QObject::connect(&*playlist_manager_, &PlaylistManager::CurrentSongChanged, &*player_, [this, &player_title]() { player_title = player_->GetCurrentItem()->EffectiveMetadata().title(); });
+    playlist->UpdateItems(SongList() << make_song(source, u"test:first"_s, u"First loaded"_s));
+    QObject::disconnect(connection);
+    ASSERT_TRUE(player_->GetCurrentItem());
+    EXPECT_EQ(source == Song::Source::LocalFile, player_->GetCurrentItem() == item);
+    EXPECT_EQ(playlist->current_item(), player_->GetCurrentItem());
+    EXPECT_EQ(u"First loaded"_s, player_->GetCurrentItem()->EffectiveMetadata().title());
+    EXPECT_EQ(u"First loaded"_s, player_title);
+    ASSERT_EQ(1, spy_song_changed.count());
+    EXPECT_EQ(u"First loaded"_s, spy_song_changed.first().first().value<Song>().title());
+    // It's the same track for MPRIS.
+    EXPECT_EQ(uuid, player_->GetCurrentItem()->uuid());
+  }
 
 }
 
