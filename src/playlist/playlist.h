@@ -425,6 +425,7 @@ class Playlist : public QAbstractListModel {
   void MergeShuffledVirtualItems(QList<int> new_rows);
   void ReshuffleIndicesAfterInsert();
   void RestorePositionOfRemovedCurrentItem(const QList<int> &inserted_rows);
+  void RestoreRemovedLastPlayedItem(const QList<int> &inserted_rows);
   void ClearUndoStackAfterRemoval();
   // Returns the undo commands, including the commands in macros, an auto-sorted insert is a macro with the insert and sort commands as its children.
   QList<QUndoCommand*> UndoCommands() const;
@@ -529,6 +530,10 @@ class Playlist : public QAbstractListModel {
 
   // UUID of the current item if it was removed from the playlist, used to find its position when the removal is undone.
   QUuid removed_current_item_uuid_;
+
+  // UUIDs of the last played items which were removed from the playlist since the last song was played, used to find the last played item when the removals are undone.
+  // There can be several, since the history of a dynamic playlist ends at the item before a removed item, which can be removed too.
+  QList<QUuid> removed_last_played_item_uuids_;
 
   PlaylistSequence *playlist_sequence_;
 

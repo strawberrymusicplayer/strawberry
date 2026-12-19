@@ -1018,7 +1018,7 @@ TEST_F(PlaylistTest, UndoRemoveCurrent) {
 
   playlist_.undo_stack()->undo();
   EXPECT_EQ(-1, playlist_.current_row());
-  EXPECT_EQ(-1, playlist_.last_played_row());
+  EXPECT_EQ(0, playlist_.last_played_row());
 
 }
 
@@ -1037,7 +1037,7 @@ TEST_F(PlaylistTest, UndoRemoveOldCurrent) {
 
   playlist_.undo_stack()->undo();
   EXPECT_EQ(-1, playlist_.current_row());
-  EXPECT_EQ(-1, playlist_.last_played_row());
+  EXPECT_EQ(0, playlist_.last_played_row());
 
 }
 
@@ -4458,5 +4458,94 @@ TEST_F(PlaylistTest, FilterChangeSendsRowSignals) {
 
 }
 #endif
+
+// Regression test: undoing the removal of the playing song of a dynamic playlist didn't make it part of the history again, so it was played again after the next song.
+TEST_F(PlaylistTest, UndoRemoveLastPlayedRestoresDynamicHistory) {
+
+  for (const bool stopped : {false, true}) {
+    for (const bool consecutive : {false, true}) {
+      SCOPED_TRACE(stopped);
+      SCOPED_TRACE(consecutive);
+      SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
+      Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
+      playlist.set_sequence(&sequence_);
+
+      constexpr int kFuture = 4;
+      SharedPtr<BlockingDynamicGenerator> generator = std::make_shared<BlockingDynamicGenerator>(kFuture);
+      const GeneratorReleaser generator_releaser(generator);
+      generator->Release(100);
+      playlist.InsertSmartPlaylist(generator);
+      ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == kFuture + 1; }));
+      for (int row = 0; row < 4; ++row) playlist.set_current_row(row);
+      ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == 3 + 1 + kFuture; }));
+      if (stopped) playlist.set_current_row(-1);
+
+      // Song 3 is removed with song 2 or 1, then the song which is the last in the history after that.
+      ASSERT_TRUE(playlist.removeRows(QList<int>() << (consecutive ? 2 : 1) << 3));
+      ASSERT_EQ(1, playlist.last_played_row());
+      ASSERT_TRUE(playlist.removeRow(1));
+      ASSERT_EQ(0, playlist.last_played_row());
+
+      playlist.undo_stack()->undo();
+      EXPECT_EQ(1, playlist.last_played_row());
+      playlist.undo_stack()->undo();
+      EXPECT_EQ(3, playlist.last_played_row());
+      playlist.undo_stack()->redo();
+      EXPECT_EQ(1, playlist.last_played_row());
+      playlist.undo_stack()->undo();
+      EXPECT_EQ(3, playlist.last_played_row());
+      EXPECT_EQ(4, playlist.dynamic_history_length());
+
+      // The next song is played after the restored song, which is not played again.
+      if (!stopped) {
+        EXPECT_EQ(4, playlist.next_row());
+      }
+      playlist.set_current_row(4);
+      EXPECT_EQ(4, playlist.current_row());
+      EXPECT_EQ(u"Song 3"_s, TitleAt(playlist, 3));
+      EXPECT_EQ(u"Song 4"_s, TitleAt(playlist, 4));
+      EXPECT_EQ(u"Song 5"_s, TitleAt(playlist, playlist.next_row()));
+      EXPECT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == 4 + 1 + kFuture; }));
+    }
+  }
+
+}
+
+// Regression test: undoing the removal of the last played song didn't make it the last played song again, so after stopping, playing started with the first song.
+TEST_F(PlaylistTest, UndoRemoveLastPlayedRestoresLastPlayed) {
+
+  PlaylistItemPtrList items;
+  for (const QString &title : {u"One"_s, u"Two"_s, u"Three"_s, u"Four"_s, u"Five"_s}) items << MakeMockItemP(title);
+  playlist_.InsertItems(items);
+
+  for (const QList<int> &rows : {QList<int>() << 2, QList<int>() << 1 << 2 << 3, QList<int>() << 0 << 2 << 4}) {
+    SCOPED_TRACE(rows.count());
+    playlist_.set_current_row(2);
+    ASSERT_EQ(2, playlist_.last_played_row());
+    playlist_.removeRows(rows);
+    ASSERT_EQ(-1, playlist_.last_played_row());
+    playlist_.set_current_row(-1);
+    playlist_.undo_stack()->undo();
+    EXPECT_EQ(2, playlist_.last_played_row());
+  }
+
+  // Another song was played after the song was removed.
+  playlist_.set_current_row(2);
+  playlist_.removeRow(2);
+  playlist_.set_current_row(0);
+  playlist_.undo_stack()->undo();
+  ASSERT_EQ(5, playlist_.rowCount(QModelIndex()));
+  EXPECT_EQ(0, playlist_.last_played_row());
+
+  // The end of the playlist was reached after the song was removed.
+  playlist_.set_current_row(4);
+  playlist_.removeRow(4);
+  playlist_.set_current_row(-1);
+  playlist_.reset_last_played();
+  playlist_.undo_stack()->undo();
+  ASSERT_EQ(5, playlist_.rowCount(QModelIndex()));
+  EXPECT_EQ(-1, playlist_.last_played_row());
+
+}
 
 }  // namespace

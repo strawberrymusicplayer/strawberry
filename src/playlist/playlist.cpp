@@ -647,6 +647,8 @@ int Playlist::last_played_row() const {
 
 void Playlist::reset_last_played() {
 
+  removed_last_played_item_uuids_.clear();
+
   if (!last_played_item_index_.isValid()) return;
 
   last_played_item_index_ = QPersistentModelIndex();
@@ -975,6 +977,7 @@ void Playlist::set_current_row(const int i, const AutoScroll autoscroll, const b
 
   if (current_item_index_.isValid()) {
     last_played_item_index_ = current_item_index_;
+    removed_last_played_item_uuids_.clear();
     played_indexes_.append(current_item_index_);
     if (played_indexes_.count() > kMaxPlayedIndexes) {
       played_indexes_.remove(0, played_indexes_.count() - kMaxPlayedIndexes);
@@ -1518,6 +1521,7 @@ void Playlist::InsertItemsWithoutUndo(const PlaylistItemPtrList &items, const in
     current_virtual_index_ += count;
   }
   RestorePositionOfRemovedCurrentItem(new_rows);
+  RestoreRemovedLastPlayedItem(new_rows);
 
   if (!signal_track_ids.isEmpty()) {
     Q_EMIT PlaylistItemsAdded(id_, signal_track_ids, after_track_id);
@@ -1568,6 +1572,21 @@ void Playlist::RestorePositionOfRemovedCurrentItem(const QList<int> &inserted_ro
     // With shuffle, the inserted items are after the position, so move the item to the end of the played items.
     ++current_virtual_index_;
     virtual_items_.move(virtual_index, current_virtual_index_);
+  }
+
+}
+
+void Playlist::RestoreRemovedLastPlayedItem(const QList<int> &inserted_rows) {
+
+  if (removed_last_played_item_uuids_.isEmpty()) return;
+
+  for (const int row : inserted_rows) {
+    const qsizetype i = removed_last_played_item_uuids_.indexOf(items_[row]->uuid());
+    if (i == -1) continue;
+    last_played_item_index_ = index(row);
+    // The items removed before this one are still removed.
+    removed_last_played_item_uuids_.resize(i);
+    return;
   }
 
 }
@@ -2503,11 +2522,14 @@ PlaylistItemPtrList Playlist::RemoveRowsWithoutUndo(const QList<int> &rows) {
     removed_current_item_uuid_ = current_uuid();
   }
 
-  // The history of a dynamic playlist ends at the last played item, so when it's removed, the history ends at the item before it which is not removed.
-  if (dynamic_playlist_ && std::binary_search(rows.begin(), rows.end(), last_played_row())) {
-    int new_last_played_row = last_played_row() - 1;
-    while (new_last_played_row >= 0 && std::binary_search(rows.begin(), rows.end(), new_last_played_row)) --new_last_played_row;
-    last_played_item_index_ = new_last_played_row >= 0 ? index(new_last_played_row) : QModelIndex();
+  if (std::binary_search(rows.begin(), rows.end(), last_played_row())) {
+    removed_last_played_item_uuids_ << items_[last_played_row()]->uuid();
+    // The history of a dynamic playlist ends at the last played item, so when it's removed, the history ends at the item before it which is not removed.
+    if (dynamic_playlist_) {
+      int new_last_played_row = last_played_row() - 1;
+      while (new_last_played_row >= 0 && std::binary_search(rows.begin(), rows.end(), new_last_played_row)) --new_last_played_row;
+      last_played_item_index_ = new_last_played_row >= 0 ? index(new_last_played_row) : QModelIndex();
+    }
   }
 
   // Removing each part separately moves all the items after it, and updates the views and the play order, for each part.
@@ -2695,6 +2717,7 @@ void Playlist::InsertRowsWithoutUndo(const QList<int> &rows, const PlaylistItemP
     current_virtual_index_ = current_virtual_index_ < old_count ? new_rows[current_virtual_index_] : current_virtual_index_ + static_cast<int>(rows.count());
   }
   RestorePositionOfRemovedCurrentItem(rows);
+  RestoreRemovedLastPlayedItem(rows);
 
   for (const std::pair<QUuid, QList<QUuid>> &part : std::as_const(signal_track_ids)) {
     Q_EMIT PlaylistItemsAdded(id_, part.second, part.first);
@@ -2728,9 +2751,12 @@ PlaylistItemPtrList Playlist::RemoveItemsWithoutUndo(const int row, const int co
     removed_current_item_uuid_ = current_uuid();
   }
 
-  // The history of a dynamic playlist ends at the last played item, so when it's removed, the history ends at the item before it.
-  if (dynamic_playlist_ && last_played_row() >= row && last_played_row() < row + count) {
-    last_played_item_index_ = row > 0 ? index(row - 1) : QModelIndex();
+  if (last_played_row() >= row && last_played_row() < row + count) {
+    removed_last_played_item_uuids_ << items_[last_played_row()]->uuid();
+    // The history of a dynamic playlist ends at the last played item, so when it's removed, the history ends at the item before it.
+    if (dynamic_playlist_) {
+      last_played_item_index_ = row > 0 ? index(row - 1) : QModelIndex();
+    }
   }
 
   // Remove items
