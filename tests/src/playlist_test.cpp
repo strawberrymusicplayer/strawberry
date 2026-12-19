@@ -4548,4 +4548,58 @@ TEST_F(PlaylistTest, UndoRemoveLastPlayedRestoresLastPlayed) {
 
 }
 
+// Regression test: with album and grouping shuffle, adding songs while a song was playing started the shuffle order over, so albums which were already played were played again.
+TEST_F(PlaylistTest, InsertWithAlbumShuffleKeepsPlayedItems) {
+
+  for (const PlaylistSequence::ShuffleMode shuffle_mode : {PlaylistSequence::ShuffleMode::Albums, PlaylistSequence::ShuffleMode::Grouping}) {
+    SCOPED_TRACE(static_cast<int>(shuffle_mode));
+    const auto make_item = [this, shuffle_mode](const QString &title) {
+      const QString key = title.left(1);
+      return shuffle_mode == PlaylistSequence::ShuffleMode::Albums ? MakeMockItemP(title, u"Artist"_s, key) : MakeMockItemWithGroupingP(title, key);
+    };
+
+    // The order of the albums is random.
+    for (int round = 0; round < 20; ++round) {
+      playlist_.Clear();
+      playlist_.sequence()->SetShuffleMode(shuffle_mode);
+      PlaylistItemPtrList items;
+      for (const QString &key : {u"V"_s, u"W"_s, u"X"_s, u"Y"_s}) {
+        for (int i = 1; i <= 3; ++i) items << make_item(key + QString::number(i));
+      }
+      playlist_.InsertItems(items);
+
+      // V and X1 were played, and X2 is playing.
+      playlist_.set_current_row(7);
+      SetVirtualOrder(QList<int>() << 0 << 1 << 2 << 6 << 7 << 8 << 3 << 4 << 5 << 9 << 10 << 11, 4);
+
+      // New songs at the start, a song of the playing album at the end, and undoing the removal of songs which are not next to each other.
+      playlist_.InsertItems(PlaylistItemPtrList() << make_item(u"Z1"_s) << make_item(u"Z2"_s), 0);
+      playlist_.InsertItems(PlaylistItemPtrList() << make_item(u"X4"_s), -1);
+      ASSERT_EQ(u"W1"_s, TitleAt(playlist_, 5));
+      ASSERT_EQ(u"Y1"_s, TitleAt(playlist_, 11));
+      ASSERT_TRUE(playlist_.removeRows(QList<int>() << 5 << 11));
+      playlist_.undo_stack()->undo();
+
+      ASSERT_EQ(u"X2"_s, TitleAt(playlist_, playlist_.current_row()));
+      EXPECT_EQ(u"X1"_s, TitleAt(playlist_, playlist_.previous_row()));
+
+      QStringList titles;
+      const QList<int> rows = PlayNextRows(20);
+      for (const int row : rows) titles << TitleAt(playlist_, row);
+      ASSERT_EQ(10, titles.count()) << titles.join(u' ').toStdString();
+      EXPECT_EQ(u"X3"_s, titles.at(0)) << titles.join(u' ').toStdString();
+      EXPECT_EQ(u"X4"_s, titles.at(1)) << titles.join(u' ').toStdString();
+      // The albums are played one at a time, with the songs in order.
+      for (const QString &first_title : {u"W1"_s, u"Y1"_s, u"Z1"_s}) {
+        const qsizetype i = titles.indexOf(first_title);
+        ASSERT_NE(-1, i) << titles.join(u' ').toStdString();
+        EXPECT_EQ(first_title.left(1) + u'2', titles.value(i + 1)) << titles.join(u' ').toStdString();
+      }
+      std::sort(titles.begin(), titles.end());
+      ASSERT_EQ(QStringList() << u"W1"_s << u"W2"_s << u"W3"_s << u"X3"_s << u"X4"_s << u"Y1"_s << u"Y2"_s << u"Y3"_s << u"Z1"_s << u"Z2"_s, titles);
+    }
+  }
+
+}
+
 }  // namespace

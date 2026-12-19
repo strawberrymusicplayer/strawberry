@@ -1593,23 +1593,24 @@ void Playlist::RestoreRemovedLastPlayedItem(const QList<int> &inserted_rows) {
 
 void Playlist::ReshuffleIndicesAfterInsert() {
 
-  if (current_item_index_.isValid() || current_virtual_index_ < 0) {
+  if (current_virtual_index_ < 0) {
     ReshuffleIndices();
     return;
   }
 
-  // The current item was removed, so keep the position, and only reshuffle the items which are left to play.
+  // Keep the position, and only reshuffle the items which are left to play, otherwise items which were already played are played again.
   const int position = current_virtual_index_;
   const QList<int> played_items = virtual_items_.first(position + 1);
   virtual_items_.remove(0, position + 1);
   ReshuffleIndices();
 
-  // Continue with the album or grouping of the removed item.
+  // Continue with the album or grouping of the current item, also when it was removed.
   const bool albums = ShuffleMode() == PlaylistSequence::ShuffleMode::Albums;
-  const QString removed_key = albums ? removed_current_item_metadata_.AlbumKey() : removed_current_item_metadata_.GroupingKey();
-  std::stable_partition(virtual_items_.begin(), virtual_items_.end(), [this, albums, &removed_key](const int row) {
+  const Song current_song = current_item_index_.isValid() ? current_item_metadata() : removed_current_item_metadata_;
+  const QString current_key = albums ? current_song.AlbumKey() : current_song.GroupingKey();
+  std::stable_partition(virtual_items_.begin(), virtual_items_.end(), [this, albums, &current_key](const int row) {
     const Song song = items_[row]->EffectiveMetadata();
-    return (albums ? song.AlbumKey() : song.GroupingKey()) == removed_key;
+    return (albums ? song.AlbumKey() : song.GroupingKey()) == current_key;
   });
 
   virtual_items_ = played_items + virtual_items_;
