@@ -1611,4 +1611,61 @@ TEST_F(PlaylistManagerTest, RatingCantBeChangedWithoutEditTriggers) {
 
 }
 
+// Regression test: when the current tab was closed, and it was the first one, the playlist with the lowest ID was selected, instead of the nearest tab.
+TEST_F(PlaylistManagerTest, ClosingCurrentTabSelectsNearestTab) {
+
+  WaitForOpenPlaylistsRestored();
+  const int first_id = playlist_manager_->current_id();
+  playlist_container_.SetManager(SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }));
+  PlaylistTabBar *tab_bar = playlist_container_.findChild<PlaylistTabBar*>();
+  ASSERT_NE(nullptr, tab_bar);
+  // The first playlist was added before the container was connected.
+  tab_bar->InsertTab(first_id, 0, u"First"_s, false);
+
+  QList<int> ids;
+  for (const QString &name : {u"Second"_s, u"Third"_s, u"Fourth"_s}) {
+    playlist_manager_->New(name);
+    ids << playlist_manager_->current_id();
+    ASSERT_LT(first_id, ids.last());
+  }
+  WaitForOpenPlaylistsRestored();
+  const int second_id = ids.at(0);
+  const int third_id = ids.at(1);
+  const int fourth_id = ids.at(2);
+
+  const auto tab_ids = [tab_bar]() {
+    QList<int> ret;
+    for (int i = 0; i < tab_bar->count(); ++i) ret << tab_bar->id_of(i);
+    return ret;
+  };
+
+  // The order is fourth, third, first, second.
+  tab_bar->moveTab(tab_bar->index_of(fourth_id), 0);
+  tab_bar->moveTab(tab_bar->index_of(third_id), 1);
+  ASSERT_EQ(QList<int>() << fourth_id << third_id << first_id << second_id, tab_ids());
+
+  // The first tab.
+  playlist_manager_->SetCurrentPlaylist(fourth_id);
+  ASSERT_EQ(0, tab_bar->currentIndex());
+  tab_bar->CloseCurrentTab();
+  ASSERT_EQ(QList<int>() << third_id << first_id << second_id, tab_ids());
+  EXPECT_EQ(third_id, tab_bar->current_id());
+  EXPECT_EQ(third_id, playlist_manager_->current_id());
+
+  // A tab in the middle, the tab before it is selected.
+  playlist_manager_->SetCurrentPlaylist(first_id);
+  tab_bar->CloseCurrentTab();
+  ASSERT_EQ(QList<int>() << third_id << second_id, tab_ids());
+  EXPECT_EQ(third_id, tab_bar->current_id());
+  EXPECT_EQ(third_id, playlist_manager_->current_id());
+
+  // Closing another tab keeps the current tab.
+  playlist_manager_->SetCurrentPlaylist(second_id);
+  Q_EMIT tab_bar->tabCloseRequested(0);
+  ASSERT_EQ(QList<int>() << second_id, tab_ids());
+  EXPECT_EQ(second_id, tab_bar->current_id());
+  EXPECT_EQ(second_id, playlist_manager_->current_id());
+
+}
+
 }  // namespace

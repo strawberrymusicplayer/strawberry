@@ -21,6 +21,8 @@
 
 #include "config.h"
 
+#include <algorithm>
+
 #include <QWidget>
 #include <QAbstractItemModel>
 #include <QList>
@@ -301,8 +303,9 @@ void PlaylistTabBar::CloseSlot() {
   Q_EMIT Close(playlist_id);
 
   // Select the nearest tab when the current tab was closed, closing another tab keeps the current tab.
-  if (closing_current_tab && count() < tab_count && menu_index_ > 0) {
-    setCurrentIndex(menu_index_ - 1);
+  // When the first tab was closed, the nearest tab is the new first tab.
+  if (closing_current_tab && count() < tab_count) {
+    setCurrentIndex(std::max(menu_index_ - 1, 0));
   }
 
   // Update playlist tab order/visibility
