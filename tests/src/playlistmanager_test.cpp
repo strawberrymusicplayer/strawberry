@@ -196,18 +196,26 @@ class PlaylistManagerTest : public ::testing::Test {
     QTest::qWait(200);
   }
 
-  // Adds a stream, and emits the loaded metadata of the same stream from an inserter, with the load cancelled first if requested, returning the resulting title.
-  QString TitleAfterLoadFinished(const bool cancel) {
+  // Loads a stream which is already in the playlist, with the load cancelled before it's finished if requested, returning the resulting titles.
+  QStringList TitlesAfterLoadFinished(const bool cancel) {
     WaitForOpenPlaylistsRestored();
     Playlist *playlist = playlist_manager_->current();
-    playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Stream"_s));
+    // UDP streams are inserted at once, without connecting to them.
+    const QUrl url(u"udp://127.0.0.1:1234"_s);
+    Song song(Song::Source::Stream);
+    song.Init(u"Stream"_s, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(url);
+    playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(song));
     SongLoaderInserter *inserter = new SongLoaderInserter(task_manager_, tagger_client_, make_shared<UrlHandlers>(), collection_backend_);
-    inserter->Load(playlist, -1, false, false, false, QList<QUrl>());
+    inserter->Load(playlist, -1, false, false, false, QList<QUrl>() << url);
     if (cancel) Q_EMIT playlist->PendingInsertsCancelled();
-    Song loaded_song = playlist->item_at(0)->EffectiveMetadata();
-    loaded_song.set_title(u"Loaded"_s);
-    Q_EMIT inserter->EffectiveLoadFinished(SongList() << loaded_song);
-    return playlist->item_at(0)->EffectiveMetadata().title();
+    song.set_title(u"Loaded"_s);
+    Q_EMIT inserter->EffectiveLoadFinished(SongList() << song);
+    QStringList titles;
+    for (int row = 0; row < playlist->rowCount(QModelIndex()); ++row) {
+      titles << playlist->item_at(row)->EffectiveMetadata().title();
+    }
+    return titles;
   }
 
   static PlaylistItemPtr MakeStreamItem(const QString &title) {
@@ -820,17 +828,58 @@ TEST_F(PlaylistManagerTest, LoadedUrlsAreInsertedWhenDeferredDeletesAreProcessed
 
 }
 
-// Regression test: a cancelled load updated the items of the new load with the same URL.
-TEST_F(PlaylistManagerTest, CancelledLoadDoesNotUpdateItems) {
+// Regression test: a load updated the first item with the same URL, also when it was not added by that load.
+TEST_F(PlaylistManagerTest, LoadOnlyUpdatesItsOwnItems) {
 
-  EXPECT_EQ(u"Stream"_s, TitleAfterLoadFinished(true));
+  EXPECT_EQ(QStringList() << u"Stream"_s << u"Loaded"_s, TitlesAfterLoadFinished(false));
 
 }
 
-// A load which isn't cancelled updates the items.
-TEST_F(PlaylistManagerTest, LoadUpdatesItems) {
+// The items which were inserted before the load was cancelled are still updated, but not the other items with the same URL.
+TEST_F(PlaylistManagerTest, CancelledLoadOnlyUpdatesItsOwnItems) {
 
-  EXPECT_EQ(u"Loaded"_s, TitleAfterLoadFinished(false));
+  EXPECT_EQ(QStringList() << u"Stream"_s << u"Loaded"_s, TitlesAfterLoadFinished(true));
+
+}
+
+// Regression test: when files which were already in the restored playlist were added again, the restored items got the loaded metadata, and the added items only had the filename.
+TEST_F(PlaylistManagerTest, AddingFilesOfRestoredItemsAgainLoadsAddedItems) {
+
+  QList<QUrl> urls;
+  for (const QString &filename : {u"first.flac"_s, u"second.flac"_s}) {
+    const QString path = temp_dir_.filePath(filename);
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, path));
+    urls << QUrl::fromLocalFile(path);
+  }
+  const auto add_files = [this, &urls]() {
+    MimeData mimedata(false);
+    mimedata.setUrls(urls);
+    playlist_manager_->current()->dropMimeData(&mimedata, Qt::CopyAction, -1, 0, QModelIndex());
+  };
+  // The metadata is loaded for each row, the first file is already loaded when it's inserted.
+  const auto is_loaded = [this](const int row) {
+    const Playlist *playlist = playlist_manager_->current();
+    return playlist->has_item_at(row) && playlist->item_at(row)->EffectiveMetadata().init_from_file();
+  };
+
+  WaitForOpenPlaylistsRestored();
+  const int id = playlist_manager_->current_id();
+  add_files();
+  ASSERT_TRUE(QTest::qWaitFor([&is_loaded]() { return is_loaded(0) && is_loaded(1); }, 10000));
+  playlist_manager_->current()->SavePending();
+  ASSERT_EQ(2, WaitForSavedItems(id).count());
+
+  RestartPlaylistManager();
+  WaitForOpenPlaylistsRestored();
+  ASSERT_EQ(id, playlist_manager_->current_id());
+  ASSERT_EQ(2, playlist_manager_->current()->rowCount(QModelIndex()));
+  ASSERT_FALSE(is_loaded(1));
+
+  add_files();
+  EXPECT_TRUE(QTest::qWaitFor([&is_loaded]() { return is_loaded(2) && is_loaded(3); }, 5000));
+  EXPECT_EQ(4, playlist_manager_->current()->rowCount(QModelIndex()));
+  EXPECT_FALSE(is_loaded(0));
+  EXPECT_FALSE(is_loaded(1));
 
 }
 

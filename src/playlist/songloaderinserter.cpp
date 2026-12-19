@@ -223,9 +223,9 @@ void SongLoaderInserter::CollectLoadedSongs() {
 
 void SongLoaderInserter::UpdateItems(const SongList &songs) {
 
-  // After the load was cancelled, only the items from this load are updated, otherwise a song with the same URL in the new items would get the metadata from this load.
-  if (destination_) {
-    destination_->UpdateItems(songs, cancelled_ ? inserted_uuids_ : QSet<QUuid>());
+  // Only the items from this load are updated, otherwise another item with the same URL in the playlist would get the metadata instead.
+  if (destination_ && !inserted_uuids_.isEmpty()) {
+    destination_->UpdateItems(songs, inserted_uuids_);
   }
 
 }
