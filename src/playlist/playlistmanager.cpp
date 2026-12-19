@@ -299,8 +299,15 @@ void PlaylistManager::Load(const QString &filename) {
 
 void PlaylistManager::Save(const int id, const QString &playlist_name, const QString &filename, const PlaylistSettings::PathType path_type) {
 
+  Playlist *playlist = nullptr;
   if (playlists_.contains(id)) {
-    Playlist *playlist = playlists_.value(id).p;
+    playlist = playlists_.value(id).p;
+  }
+  else if (closed_playlists_.contains(id)) {
+    playlist = closed_playlists_.value(id).playlist;
+  }
+
+  if (playlist) {
     // The restored items are only inserted when the playlist is restored, so the playlist is saved then, otherwise the file would only have the items added while restoring.
     if (playlist->is_restoring()) {
       QObject::connect(playlist, &Playlist::RestoreDone, this, [this, playlist, playlist_name, filename, path_type]() { parser_->Save(playlist_name, playlist->GetAllSongs(), filename, path_type); }, Qt::SingleShotConnection);

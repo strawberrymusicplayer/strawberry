@@ -862,6 +862,60 @@ TEST_F(PlaylistManagerTest, SaveRestoringPlaylistWritesRestoredItems) {
 
 }
 
+// Regression test: a closed favorite playlist was exported from the database before its pending changes were saved, so the changes were missing in the file.
+TEST_F(PlaylistManagerTest, SaveClosedFavoritePlaylistWritesPendingChanges) {
+
+  WaitForOpenPlaylistsRestored();
+  const int id = AddPlaylistWithPendingItem(true);
+  ASSERT_TRUE(playlist_manager_->playlist(id)->has_pending_save());
+  ASSERT_TRUE(playlist_manager_->Close(id));
+  ASSERT_FALSE(playlist_manager_->IsPlaylistOpen(id));
+
+  const QString filename = temp_dir_.filePath(u"saved.m3u"_s);
+  playlist_manager_->Save(id, u"Saved"_s, filename, PlaylistSettings::PathType::Absolute);
+  // The pending changes are saved to the database from the event loop, reading the playlist from the database finishes before that.
+  QThreadPool::globalInstance()->waitForDone();
+  ASSERT_TRUE(QTest::qWaitFor([&filename]() { return QFile::exists(filename); }, 5000));
+
+  QFile file(filename);
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  const QString data = QString::fromUtf8(file.readAll());
+  EXPECT_TRUE(data.contains("http://example.com/Added"_L1)) << data.toStdString();
+
+}
+
+// When the favorite playlist was closed while it was restoring, the file has the restored items and the items added while restoring.
+TEST_F(PlaylistManagerTest, SaveClosedRestoringFavoritePlaylistWritesAllItems) {
+
+  WaitForOpenPlaylistsRestored();
+  const int id = playlist_manager_->current_id();
+  playlist_manager_->Favorite(id, true);
+  playlist_manager_->current()->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Restored"_s));
+  playlist_manager_->current()->SavePending();
+  ASSERT_EQ(1, WaitForSavedItems(id).count());
+  // The last playlist can't be closed.
+  playlist_manager_->New(u"Second"_s);
+  WaitForOpenPlaylistsRestored();
+
+  RestartPlaylistManager();
+  Playlist *playlist = playlist_manager_->playlist(id);
+  ASSERT_NE(nullptr, playlist);
+  ASSERT_TRUE(playlist->is_restoring());
+  playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added"_s));
+  ASSERT_TRUE(playlist_manager_->Close(id));
+
+  const QString filename = temp_dir_.filePath(u"saved.m3u"_s);
+  playlist_manager_->Save(id, u"Saved"_s, filename, PlaylistSettings::PathType::Absolute);
+  ASSERT_TRUE(QTest::qWaitFor([&filename]() { return QFile::exists(filename); }, 5000));
+
+  QFile file(filename);
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  const QString data = QString::fromUtf8(file.readAll());
+  EXPECT_TRUE(data.contains("http://example.com/Restored"_L1)) << data.toStdString();
+  EXPECT_TRUE(data.contains("http://example.com/Added"_L1)) << data.toStdString();
+
+}
+
 // Shows the playlist in the view like PlaylistContainer::SetViewModel() does when the current playlist changes.
 void ShowPlaylist(PlaylistView *view, Playlist *playlist) {
   playlist->IgnoreSorting(true);
