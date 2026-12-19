@@ -64,6 +64,8 @@ class PlaylistManager : public PlaylistManagerInterface {
 
   ~PlaylistManager() override;
 
+  void ReloadSettings();
+
   int current_id() const override { return current_; }
   int active_id() const override { return active_; }
 
@@ -208,6 +210,8 @@ class PlaylistManager : public PlaylistManagerInterface {
 
   int current_;
   int active_;
+
+  bool auto_sort_;
 
   // Closed favorite playlists, kept until their pending changes are saved, they are used again when they are opened before that.
   struct ClosedPlaylist {

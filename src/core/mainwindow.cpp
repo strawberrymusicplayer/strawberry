@@ -1240,6 +1240,7 @@ void MainWindow::ReloadAllSettings() {
   app_->player()->ReloadSettings();
   collection_view_->ReloadSettings();
   ui_->playlist->view()->ReloadSettings();
+  app_->playlist_manager()->ReloadSettings();
   app_->playlist_manager()->playlist_container()->ReloadSettings();
   app_->playlist_manager()->sequence()->ReloadSettings();
   app_->current_albumcover_loader()->ReloadSettingsAsync();

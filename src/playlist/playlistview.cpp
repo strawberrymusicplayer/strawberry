@@ -121,7 +121,6 @@ PlaylistView::PlaylistView(QWidget *parent)
       bars_enabled_(true),
       glow_enabled_(true),
       select_track_(false),
-      auto_sort_(false),
       currently_glowing_(false),
       glow_intensity_step_(0),
       inhibit_autoscroll_timer_(new QTimer(this)),
@@ -311,7 +310,6 @@ void PlaylistView::SetPlaylist(Playlist *playlist) {
   DynamicModeChanged(playlist->is_dynamic());
   setFocus();
   JumpToLastPlayedTrack();
-  playlist->set_auto_sort(auto_sort_);
 
   QObject::connect(playlist_, &Playlist::RestoreFinished, this, &PlaylistView::JumpToLastPlayedTrack);
   QObject::connect(playlist_, &Playlist::MaybeAutoscroll, this, &PlaylistView::MaybeAutoscroll);
@@ -1283,7 +1281,6 @@ void PlaylistView::ReloadSettings() {
   glow_enabled_ = bars_enabled_ && s.value(PlaylistSettings::kGlowEffect, glow_effect).toBool();
   bool editmetadatainline = s.value(PlaylistSettings::kEditMetadataInline, PlaylistSettings::kDefaultEditMetadataInline).toBool();
   select_track_ = s.value(PlaylistSettings::kSelectTrack, PlaylistSettings::kDefaultSelectTrack).toBool();
-  auto_sort_ = s.value(PlaylistSettings::kAutoSort, PlaylistSettings::kDefaultAutoSort).toBool();
   setAlternatingRowColors(s.value(PlaylistSettings::kAlternatingRowColors, PlaylistSettings::kDefaultAlternatingRowColors).toBool());
   s.endGroup();
 
@@ -1386,8 +1383,6 @@ void PlaylistView::ReloadSettings() {
     edit_triggers &= ~QAbstractItemView::SelectedClicked;
   }
   setEditTriggers(edit_triggers);
-
-  if (playlist_) playlist_->set_auto_sort(auto_sort_);
 
 }
 

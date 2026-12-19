@@ -2012,4 +2012,74 @@ TEST_F(PlaylistManagerTest, ClosingRestoringPlaylistAsksBeforeDeleting) {
 
 }
 
+// Regression test: the auto sort setting was only applied to a playlist when it was shown, so songs added to a sorted playlist which was not shown since starting were added at the end, and other playlists kept sorting after it was turned off.
+TEST_F(PlaylistManagerTest, AutoSortSettingIsAppliedToAllPlaylists) {
+
+  const auto settings_guard = qScopeGuard([]() { Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup)); });
+  const auto set_auto_sort = [](const bool auto_sort) {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kAutoSort, auto_sort);
+    s.endGroup();
+  };
+  const auto titles = [](const Playlist *playlist) {
+    QStringList ret;
+    for (int row = 0; row < playlist->rowCount(QModelIndex()); ++row) ret << playlist->item_at(row)->EffectiveMetadata().title();
+    return ret;
+  };
+
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->New(u"Second"_s);
+  const int id = playlist_manager_->current_id();
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->Favorite(id, true);
+  Playlist *playlist = playlist_manager_->playlist(id);
+  playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"D"_s) << MakeStreamItem(u"B"_s));
+  playlist->sort(static_cast<int>(Playlist::Column::Title), Qt::AscendingOrder);
+  playlist->SavePending();
+  ASSERT_EQ(2, WaitForSavedItems(id).count());
+  ASSERT_TRUE(QTest::qWaitFor([this, id]() { return playlist_backend_->GetPlaylist(id).sort_column == static_cast<int>(Playlist::Column::Title); }, 5000));
+
+  // The playlist is restored, but not shown.
+  set_auto_sort(true);
+  RestartPlaylistManager();
+  WaitForOpenPlaylistsRestored();
+  ASSERT_NE(id, playlist_manager_->current_id());
+  playlist = playlist_manager_->playlist(id);
+  ASSERT_TRUE(playlist->is_sorted());
+  playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"C"_s));
+  EXPECT_EQ(QStringList() << u"B"_s << u"C"_s << u"D"_s, titles(playlist));
+
+  // The setting is turned off and on while another playlist is shown.
+  set_auto_sort(false);
+  playlist_manager_->ReloadSettings();
+  playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"A"_s));
+  EXPECT_EQ(QStringList() << u"B"_s << u"C"_s << u"D"_s << u"A"_s, titles(playlist));
+  set_auto_sort(true);
+  playlist_manager_->ReloadSettings();
+  playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"E"_s));
+  EXPECT_EQ(QStringList() << u"A"_s << u"B"_s << u"C"_s << u"D"_s << u"E"_s, titles(playlist));
+
+  // The setting is turned off while the playlist is closed, it's opened again before and after its changes are saved.
+  for (const bool wait_for_saved : {false, true}) {
+    SCOPED_TRACE(wait_for_saved);
+    set_auto_sort(true);
+    playlist_manager_->ReloadSettings();
+    const qsizetype count = playlist_manager_->playlist(id)->rowCount(QModelIndex());
+    ASSERT_TRUE(playlist_manager_->Close(id));
+    if (wait_for_saved) QTest::qWait(200);
+    set_auto_sort(false);
+    playlist_manager_->ReloadSettings();
+    playlist_manager_->Open(id);
+    WaitForOpenPlaylistsRestored();
+    playlist = playlist_manager_->playlist(id);
+    ASSERT_NE(nullptr, playlist);
+    ASSERT_EQ(count, playlist->rowCount(QModelIndex()));
+    ASSERT_TRUE(playlist->is_sorted());
+    playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"0"_s));
+    EXPECT_EQ(u"0"_s, titles(playlist).constLast());
+  }
+
+}
+
 }  // namespace

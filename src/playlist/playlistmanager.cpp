@@ -83,6 +83,7 @@ PlaylistManager::PlaylistManager(const SharedPtr<TaskManager> task_manager,
       playlist_container_(nullptr),
       current_(-1),
       active_(-1),
+      auto_sort_(false),
       save_sequence_(0) {
 
   setObjectName(QLatin1String(QObject::metaObject()->className()));
@@ -111,6 +112,8 @@ void PlaylistManager::Init(PlaylistSequence *sequence, PlaylistContainer *playli
   QObject::connect(&*collection_backend_, &CollectionBackend::SongsLyricsChanged, this, &PlaylistManager::UpdateCollectionSongs);
 
   QObject::connect(parser_, &PlaylistParser::Error, this, &PlaylistManager::Error);
+
+  ReloadSettings();
 
   const PlaylistBackend::PlaylistList playlists = playlist_backend_->GetAllOpenPlaylists();
   for (const PlaylistBackend::Playlist &p : playlists) {
@@ -217,6 +220,19 @@ QItemSelection PlaylistManager::selection(const int id) const {
   return it->selection;
 }
 
+void PlaylistManager::ReloadSettings() {
+
+  Settings s;
+  s.beginGroup(PlaylistSettings::kSettingsGroup);
+  auto_sort_ = s.value(PlaylistSettings::kAutoSort, PlaylistSettings::kDefaultAutoSort).toBool();
+  s.endGroup();
+
+  for (const Data &data : std::as_const(playlists_)) {
+    data.p->set_auto_sort(auto_sort_);
+  }
+
+}
+
 Playlist *PlaylistManager::AddPlaylist(const int id, const QString &name, const QString &special_type, const QString &ui_path, const bool favorite) {
 
   Playlist *ret = new Playlist(task_manager_, url_handlers_, playlist_backend_, collection_backend_, tagger_client_, id, special_type, favorite);
@@ -230,6 +246,8 @@ Playlist *PlaylistManager::AddPlaylist(const int id, const QString &name, const 
 }
 
 void PlaylistManager::RegisterPlaylist(Playlist *playlist, const int id, const QString &name, const bool favorite) {
+
+  playlist->set_auto_sort(auto_sort_);
 
   QObject::connect(playlist, &Playlist::CurrentSongChanged, this, &PlaylistManager::CurrentSongChanged);
   QObject::connect(playlist, &Playlist::CurrentSongMetadataChanged, this, &PlaylistManager::CurrentSongMetadataChanged);
