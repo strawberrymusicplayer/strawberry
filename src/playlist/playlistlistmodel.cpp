@@ -72,6 +72,16 @@ QString PlaylistListModel::ItemPath(const QStandardItem *item) {
 
 }
 
+QString PlaylistListModel::FolderName(const QString &name) {
+
+  // The folders are saved as a path separated by "/", where empty names are skipped.
+  QString folder_name = name;
+  folder_name.replace(u'/', u' ');
+
+  return folder_name.trimmed().isEmpty() ? QString() : folder_name;
+
+}
+
 void PlaylistListModel::RowsChanged(const QModelIndex &begin, const QModelIndex &end) {
   AddRowMappings(begin, end);
 }
@@ -219,7 +229,14 @@ QStandardItem *PlaylistListModel::NewPlaylist(const QString &name, const int id)
 
 bool PlaylistListModel::setData(const QModelIndex &idx, const QVariant &value, int role) {
 
-  if (!QStandardItemModel::setData(idx, value, role)) {
+  QVariant new_value = value;
+  if ((role == Qt::EditRole || role == Qt::DisplayRole) && idx.data(Role_Type).toInt() == Type_Folder) {
+    const QString folder_name = FolderName(value.toString());
+    if (folder_name.isEmpty()) return false;
+    new_value = folder_name;
+  }
+
+  if (!QStandardItemModel::setData(idx, new_value, role)) {
     return false;
   }
 

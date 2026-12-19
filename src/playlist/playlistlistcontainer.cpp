@@ -216,12 +216,10 @@ void PlaylistListContainer::RecursivelySetIcons(QStandardItem *parent) const {
 
 void PlaylistListContainer::NewFolderClicked() {
 
-  QString name = QInputDialog::getText(this, tr("New folder"), tr("Enter the name of the folder"));
+  const QString name = PlaylistListModel::FolderName(QInputDialog::getText(this, tr("New folder"), tr("Enter the name of the folder")));
   if (name.isEmpty()) {
     return;
   }
-
-  name.replace(u'/', u' ');
 
   model_->invisibleRootItem()->appendRow(model_->NewFolder(name));
 

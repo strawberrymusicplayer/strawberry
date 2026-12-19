@@ -168,4 +168,40 @@ TEST(PlaylistListModelTest, RemovingOldRowsOfMovedFolderKeepsPlaylists) {
 
 }
 
+// Regression test: a folder could be renamed to a name with "/", which separates the folders in the saved path, so after a restart the playlists were in a subfolder.
+TEST(PlaylistListModelTest, RenamingFolderReplacesSlash) {
+
+  PlaylistListModel model;
+
+  QStandardItem *folder = model.FolderByPath(u"Rock/Bands"_s);
+  folder->appendRow(model.NewPlaylist(u"Playlist 1"_s, 1));
+
+  QSignalSpy spy(&model, &PlaylistListModel::PlaylistPathChanged);
+  EXPECT_TRUE(model.setData(folder->index(), u"AC/DC"_s, Qt::EditRole));
+
+  EXPECT_EQ(u"AC DC"_s, folder->text());
+  ASSERT_EQ(1, spy.count());
+  EXPECT_EQ(u"Rock/AC DC"_s, PlaylistPaths(spy).value(1));
+  // The saved path leads back to the same folder.
+  EXPECT_EQ(folder, model.FolderByPath(PlaylistPaths(spy).value(1)));
+
+}
+
+// Regression test: a folder could be renamed to an empty name, which is skipped in the saved path, so after a restart the folder was gone and the playlists were in the folder above.
+TEST(PlaylistListModelTest, RenamingFolderToEmptyNameKeepsName) {
+
+  PlaylistListModel model;
+
+  QStandardItem *folder = model.FolderByPath(u"Rock"_s);
+  folder->appendRow(model.NewPlaylist(u"Playlist 1"_s, 1));
+
+  QSignalSpy spy(&model, &PlaylistListModel::PlaylistPathChanged);
+  for (const QString &name : {QString(), u" "_s, u"/"_s}) {
+    EXPECT_FALSE(model.setData(folder->index(), name, Qt::EditRole));
+    EXPECT_EQ(u"Rock"_s, folder->text());
+  }
+  EXPECT_EQ(0, spy.count());
+
+}
+
 }  // namespace
