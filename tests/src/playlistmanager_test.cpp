@@ -92,6 +92,7 @@
 #include "playlist/playlistlistmodel.h"
 #include "playlist/playlistmanager.h"
 #include "smartplaylists/playlistgenerator.h"
+#include "smartplaylists/playlistquerygenerator.h"
 #include "playlist/playlistsequence.h"
 #include "playlist/playlistfilter.h"
 #include "playlist/playlisttabbar.h"
@@ -2552,6 +2553,81 @@ TEST_F(PlaylistManagerTest, SavingPlaylistWithFailedRestoreToFile) {
   const QString data = QString::fromUtf8(file.readAll());
   EXPECT_TRUE(data.contains("http://example.com/Saved"_L1)) << data.toStdString();
   EXPECT_TRUE(data.contains("http://example.com/Added"_L1)) << data.toStdString();
+
+}
+
+// Regression test: when a song was played before the playlist was restored, the saved last played song replaced it, so stopping and playing again started the wrong song.
+TEST_F(PlaylistManagerTest, RestoringKeepsNewerLastPlayed) {
+
+  enum class Action {
+    None,
+    Play,
+    PlayToEnd,
+    PlayAfterFailedRestore,
+    PlayDynamic,
+  };
+  for (const Action action : {Action::None, Action::Play, Action::PlayToEnd, Action::PlayAfterFailedRestore, Action::PlayDynamic}) {
+    SCOPED_TRACE(static_cast<int>(action));
+
+    WaitForOpenPlaylistsRestored();
+    playlist_manager_->New(u"Second"_s);
+    const int id = playlist_manager_->current_id();
+    WaitForOpenPlaylistsRestored();
+    playlist_manager_->current()->SavePending();
+    QCoreApplication::processEvents();
+
+    // "Two" was last played.
+    PlaylistItemSaveDataList items_save_data;
+    for (const QString &title : {u"One"_s, u"Two"_s, u"Three"_s, u"Four"_s}) items_save_data << MakeStreamItem(title)->CreateSaveData();
+    PlaylistGeneratorPtr generator;
+    if (action == Action::PlayDynamic) {
+      generator = make_shared<PlaylistQueryGenerator>();
+      generator->set_collection_backend(collection_backend_);
+    }
+    playlist_backend_->SavePlaylist(id, items_save_data, 1, generator);
+
+    if (action == Action::PlayAfterFailedRestore) {
+      RestartWithFailedRestore();
+      SetPlaylistItemsReadable(true);
+    }
+    else {
+      RestartPlaylistManager();
+    }
+    Playlist *playlist = playlist_manager_->playlist(id);
+    ASSERT_NE(nullptr, playlist);
+    ASSERT_TRUE(playlist->has_unrestored_items());
+
+    playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added"_s));
+    if (action != Action::None) playlist->set_current_row(0);
+    if (action == Action::PlayToEnd) {
+      // Like the player does at the end of the playlist.
+      playlist->set_current_row(-1);
+      playlist->reset_last_played();
+    }
+    if (action == Action::PlayAfterFailedRestore) playlist->SavePending();
+    ASSERT_TRUE(QTest::qWaitFor([playlist]() { return !playlist->has_unrestored_items(); }, 5000));
+    ASSERT_EQ(action == Action::PlayDynamic, playlist->is_dynamic());
+
+    QStringList expected_titles = QStringList() << u"One"_s << u"Two"_s << u"Three"_s << u"Four"_s << u"Added"_s;
+    int expected_last_played = 4;
+    if (action == Action::None) expected_last_played = 1;
+    if (action == Action::PlayToEnd) expected_last_played = -1;
+    if (action == Action::PlayDynamic) {
+      // It's played after the saved history, and the songs which are not played yet are still after it.
+      expected_titles.move(4, 2);
+      expected_last_played = 2;
+      EXPECT_EQ(3, playlist->dynamic_history_length());
+    }
+    EXPECT_EQ(expected_last_played, playlist->last_played_row());
+    if (action != Action::None && action != Action::PlayToEnd) {
+      EXPECT_EQ(expected_last_played, playlist->current_row());
+    }
+
+    playlist->SavePending();
+    QCoreApplication::processEvents();
+    EXPECT_EQ(expected_titles, SavedTitles(id));
+    EXPECT_EQ(expected_last_played, playlist_backend_->GetPlaylist(id).last_played);
+  }
 
 }
 

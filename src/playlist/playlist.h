@@ -560,6 +560,8 @@ class Playlist : public QAbstractListModel {
   bool cancel_restore_;
   // The saved items could not be read from the database, the playlist is not saved until they are, since that would delete them.
   bool restore_failed_;
+  // A song was played, or the last played song was reset, before the saved items were restored, it's newer than the saved last played song.
+  bool last_played_changed_before_restored_;
 
   // The collection songs changed while restoring, by ID.
   QHash<int, Song> songs_changed_while_restoring_;

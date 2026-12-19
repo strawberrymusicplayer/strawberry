@@ -175,6 +175,7 @@ Playlist::Playlist(const SharedPtr<TaskManager> task_manager,
       restoring_(false),
       cancel_restore_(false),
       restore_failed_(false),
+      last_played_changed_before_restored_(false),
       scrobbled_(false),
       scrobble_point_(-1),
       dynamic_items_pending_(0),
@@ -2231,6 +2232,8 @@ void Playlist::ScheduleSaveLastPlayed() {
 
   if (is_loading_ || !playlist_backend_) return;
 
+  if (has_unrestored_items()) last_played_changed_before_restored_ = true;
+
   // A pending full save already writes the last played row, so there is nothing to add.
   if (!save_all_) {
     save_last_played_ = true;
@@ -2372,6 +2375,7 @@ void Playlist::ItemsLoaded() {
   const QHash<int, Song> changed_songs = std::exchange(songs_changed_while_restoring_, QHash<int, Song>());
 
   if (cancel_restore_) {
+    last_played_changed_before_restored_ = false;
     restoring_ = false;
     Q_EMIT RestoreDone();
     return;
@@ -2438,6 +2442,8 @@ void Playlist::ItemsLoaded() {
   undo_stack_->clear();
   restoring_ = false;
 
+  const bool last_played_changed = std::exchange(last_played_changed_before_restored_, false);
+  const QPersistentModelIndex new_last_played_item_index = last_played_item_index_;
   last_played_item_index_ = last_played_row == -1 ? QModelIndex() : index(last_played_row);
 
   // The removed items are removed from the saved playlist too, otherwise they're removed again every time the playlist is restored.
@@ -2462,6 +2468,17 @@ void Playlist::ItemsLoaded() {
         TurnOnDynamicPlaylist(gen);
       }
 
+    }
+  }
+
+  if (last_played_changed) {
+    if (!dynamic_playlist_) {
+      last_played_item_index_ = new_last_played_item_index;
+    }
+    // The history of a dynamic playlist ends at the last played item, so the item is moved to the end of the saved history, otherwise the restored items before it are history too, and removed.
+    else if (new_last_played_item_index.isValid()) {
+      MoveItemWithoutUndo(new_last_played_item_index.row(), dynamic_history_length());
+      last_played_item_index_ = new_last_played_item_index;
     }
   }
 
