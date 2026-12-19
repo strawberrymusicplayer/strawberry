@@ -35,16 +35,21 @@
 #include <QPalette>
 #include <QObject>
 #include <QPaintEvent>
+#include <QPainter>
+#include <QPixmap>
 #include <QPoint>
 #include <QPointF>
 #include <QImage>
 #include <QList>
+#include <QMap>
 #include <QMetaObject>
 #include <QMimeData>
 #include <QRegion>
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QString>
+#include <QStyledItemDelegate>
+#include <QStyleOptionViewItem>
 #include <QTest>
 #include <QTimeLine>
 #include <QUrl>
@@ -943,5 +948,93 @@ TEST_F(PlaylistViewTest, MouseMovesWorkAfterRejectedDrag) {
   QCoreApplication::sendEvent(view.viewport(), &drag_leave_event);
   move_mouse(0);
   EXPECT_EQ(1, spy_entered.count());
+
+}
+
+namespace {
+
+// A view which can be moved to a screen with another device pixel ratio.
+class ScaledPlaylistView : public PlaylistView {
+ public:
+  int device_pixel_ratio = 1;
+
+ protected:
+  int metric(const PaintDeviceMetric metric) const override {
+    if (metric == PdmDevicePixelRatio) return device_pixel_ratio;
+    if (metric == PdmDevicePixelRatioScaled) return static_cast<int>(device_pixel_ratio * devicePixelRatioFScale());
+    return PlaylistView::metric(metric);
+  }
+};
+
+// Remembers the device pixel ratio of the pixmap each row was last painted on, the rows are also painted directly on the view.
+class DevicePixelRatioDelegate : public QStyledItemDelegate {
+ public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+  void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &idx) const override {
+    if (const QPixmap *pixmap = dynamic_cast<const QPixmap*>(painter->device())) device_pixel_ratios[idx.row()] = pixmap->devicePixelRatio();
+    QStyledItemDelegate::paint(painter, option, idx);
+  }
+
+  mutable QMap<int, qreal> device_pixel_ratios;
+};
+
+}  // namespace
+
+// Regression test: the device pixel ratio was only read when the view was created, so the playing row, and all rows while dragging, were blurry after moving the window to a screen with another scale.
+TEST_F(PlaylistViewTest, CachedRowsUseCurrentDevicePixelRatio) {
+
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kShowBars, true);
+    s.setValue(PlaylistSettings::kGlowEffect, false);
+    s.endGroup();
+  }
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"A"_s) << MakeSong(u"B"_s));
+  playlist.set_current_row(0);
+  ScaledPlaylistView view;
+  DevicePixelRatioDelegate delegate;
+  view.setItemDelegate(&delegate);
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  view.setDragDropMode(QAbstractItemView::DragDrop);
+
+  const auto painted_device_pixel_ratio = [&view, &delegate](const int row) {
+    delegate.device_pixel_ratios.clear();
+    view.viewport()->grab();
+    // 0 when the row was not painted on a pixmap again.
+    return delegate.device_pixel_ratios.value(row, 0);
+  };
+
+  // Only the playing row is cached.
+  for (const int device_pixel_ratio : {2, 1, 2}) {
+    SCOPED_TRACE(device_pixel_ratio);
+    view.device_pixel_ratio = device_pixel_ratio;
+    EXPECT_EQ(device_pixel_ratio, painted_device_pixel_ratio(0));
+    EXPECT_EQ(0, painted_device_pixel_ratio(0));
+  }
+
+  // All rows are cached while dragging.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+  const QPointF pos = view.visualRect(view.model()->index(1, 0)).center();
+#else
+  const QPoint pos = view.visualRect(view.model()->index(1, 0)).center();
+#endif
+  QMimeData mimedata;
+  mimedata.setUrls(QList<QUrl>() << QUrl(u"https://example.com/song"_s));
+  QDragEnterEvent drag_enter_event(pos, Qt::CopyAction, &mimedata, Qt::LeftButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(view.viewport(), &drag_enter_event);
+  ASSERT_TRUE(drag_enter_event.isAccepted());
+  QDragMoveEvent drag_move_event(pos, Qt::CopyAction, &mimedata, Qt::LeftButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(view.viewport(), &drag_move_event);
+  for (const int device_pixel_ratio : {2, 1, 2}) {
+    SCOPED_TRACE(device_pixel_ratio);
+    view.device_pixel_ratio = device_pixel_ratio;
+    EXPECT_EQ(device_pixel_ratio, painted_device_pixel_ratio(1));
+    EXPECT_EQ(0, painted_device_pixel_ratio(1));
+  }
+  QDragLeaveEvent drag_leave_event;
+  QCoreApplication::sendEvent(view.viewport(), &drag_leave_event);
 
 }

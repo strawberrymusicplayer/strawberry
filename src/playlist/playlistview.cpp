@@ -174,9 +174,6 @@ PlaylistView::PlaylistView(QWidget *parent)
 
   dynamic_controls_->hide();
 
-  // To proper scale all pixmaps
-  device_pixel_ratio_ = devicePixelRatioF();
-
   // For fading
   QObject::connect(fade_animation_, &QTimeLine::valueChanged, this, &PlaylistView::FadePreviousBackgroundImage);
   fade_animation_->setDirection(QTimeLine::Direction::Backward);  // 1.0 -> 0.0
@@ -616,7 +613,7 @@ void PlaylistView::drawRow(QPainter *painter, const QStyleOptionViewItem &option
       opt.decorationSize = QSize(20, 20);
 
       // Draw the actual row data on top.  We cache this, because it's fairly expensive (1-2ms), and we do it many times per second.
-      if (cached_current_row_rect_ != opt.rect || cached_current_row_row_ != idx.row() || cached_current_row_.isNull()) {
+      if (cached_current_row_rect_ != opt.rect || cached_current_row_row_ != idx.row() || cached_current_row_.isNull() || !qFuzzyCompare(cached_current_row_.devicePixelRatio(), devicePixelRatioF())) {
         // We can't update the cache if we're not drawing the entire region,
         // QTreeView clips its drawing to only the columns in the region, so it wouldn't update the whole pixmap properly.
         const bool whole_region = current_paint_region_.boundingRect().width() == viewport()->width();
@@ -669,8 +666,9 @@ void PlaylistView::UpdateCachedCurrentRowPixmap(QStyleOptionViewItem option, con
   cached_current_row_row_ = idx.row();
 
   option.rect.moveTo(0, 0);
-  cached_current_row_ = QPixmap(static_cast<int>(option.rect.width() * device_pixel_ratio_), static_cast<int>(option.rect.height() * device_pixel_ratio_));
-  cached_current_row_.setDevicePixelRatio(device_pixel_ratio_);
+  const qreal device_pixel_ratio = devicePixelRatioF();
+  cached_current_row_ = QPixmap(static_cast<int>(option.rect.width() * device_pixel_ratio), static_cast<int>(option.rect.height() * device_pixel_ratio));
+  cached_current_row_.setDevicePixelRatio(device_pixel_ratio);
   cached_current_row_.fill(Qt::transparent);
 
   QPainter p(&cached_current_row_);
@@ -1169,9 +1167,10 @@ void PlaylistView::paintEvent(QPaintEvent *event) {
   QPainter p(viewport());
 
   if (drop_indicator_row_ != -1) {
-    if (cached_tree_.isNull()) {
-      cached_tree_ = QPixmap(static_cast<int>(size().width() * device_pixel_ratio_), static_cast<int>(size().height() * device_pixel_ratio_));
-      cached_tree_.setDevicePixelRatio(device_pixel_ratio_);
+    const qreal device_pixel_ratio = devicePixelRatioF();
+    if (cached_tree_.isNull() || !qFuzzyCompare(cached_tree_.devicePixelRatio(), device_pixel_ratio)) {
+      cached_tree_ = QPixmap(static_cast<int>(size().width() * device_pixel_ratio), static_cast<int>(size().height() * device_pixel_ratio));
+      cached_tree_.setDevicePixelRatio(device_pixel_ratio);
       cached_tree_.fill(Qt::transparent);
 
       QPainter cache_painter(&cached_tree_);

@@ -223,7 +223,6 @@ class PlaylistView : public QTreeView {
   Playlist *playlist_;
   PlaylistHeader *header_;
 
-  qreal device_pixel_ratio_;
   AppearanceSettings::BackgroundImageType background_image_type_;
   QString background_image_filename_;
   AppearanceSettings::BackgroundImagePosition background_image_position_;
