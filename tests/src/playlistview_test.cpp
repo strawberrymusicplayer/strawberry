@@ -22,6 +22,7 @@
 #include "gtest_include.h"
 
 #include <QAbstractItemView>
+#include <QAction>
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QEvent>
@@ -32,6 +33,7 @@
 #include <QPalette>
 #include <QPoint>
 #include <QImage>
+#include <QList>
 #include <QMetaObject>
 #include <QString>
 #include <QTest>
@@ -551,16 +553,21 @@ TEST_F(PlaylistViewTest, RemoveSelectedMakesNextRowCurrent) {
 
 }
 
+namespace {
+
+// Showing the header menu sends a leave event, which uses the rating delegate, and that is only created by Init().
+class TestPlaylistView : public PlaylistView {
+ protected:
+  void leaveEvent(QEvent *event) override { Q_UNUSED(event) }
+};
+
+}  // namespace
+
 // Regression test: a column hidden with "Hide" in the header menu was shown again when switching to another playlist, when the columns were not stretched.
 TEST_F(PlaylistViewTest, ColumnHiddenFromMenuStaysHiddenInOtherPlaylist) {
 
   Playlist first_playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
   Playlist second_playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 2);
-  // Showing the menu sends a leave event, which uses the rating delegate, and that is only created by Init().
-  class TestPlaylistView : public PlaylistView {
-   protected:
-    void leaveEvent(QEvent *event) override { Q_UNUSED(event) }
-  };
   TestPlaylistView view;
   ShowView(&first_playlist, &view);
   if (::testing::Test::HasFatalFailure()) return;
@@ -601,5 +608,34 @@ TEST_F(PlaylistViewTest, ColumnHiddenFromMenuStaysHiddenInOtherPlaylist) {
   switch_playlist(&first_playlist);
   EXPECT_TRUE(header->isSectionHidden(length_column));
   EXPECT_FALSE(header->isSectionHidden(title_column));
+
+}
+
+// Regression test: without moodbar support, the mood column was missing in the header menu, instead of the moodbar column, which is always empty then.
+TEST_F(PlaylistViewTest, HeaderMenuHasMoodColumn) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  TestPlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  PlaylistHeader *header = view.findChild<PlaylistHeader*>();
+  ASSERT_NE(nullptr, header);
+  QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(1, 1), QPoint(1, 1));
+  header->contextMenuEvent(&event);
+  QWidget *menu = QApplication::activePopupWidget();
+  ASSERT_NE(nullptr, menu);
+  QStringList titles;
+  const QList<QAction*> actions = menu->actions();
+  for (const QAction *action : actions) titles << action->text();
+  menu->close();
+
+  EXPECT_TRUE(titles.contains(Playlist::column_name(Playlist::Column::Title)));
+  EXPECT_TRUE(titles.contains(Playlist::column_name(Playlist::Column::Mood)));
+#ifdef HAVE_MOODBAR
+  EXPECT_TRUE(titles.contains(Playlist::column_name(Playlist::Column::Moodbar)));
+#else
+  EXPECT_FALSE(titles.contains(Playlist::column_name(Playlist::Column::Moodbar)));
+#endif
 
 }
