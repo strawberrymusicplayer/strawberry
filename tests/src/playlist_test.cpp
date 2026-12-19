@@ -4231,6 +4231,45 @@ TEST_F(PlaylistTest, DynamicPlaylistKeepsHistoryWhenLastPlayedIsRemoved) {
 
 }
 
+// Regression test: when the filter hid the rest of a dynamic playlist, the end was reached, and the history was lost, so the played songs were moved after the next song played, and no songs were added.
+TEST_F(PlaylistTest, DynamicPlaylistKeepsHistoryWhenEndIsReached) {
+
+  SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
+  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
+  playlist.set_sequence(&sequence_);
+
+  constexpr int kFuture = 4;
+  SharedPtr<BlockingDynamicGenerator> generator = std::make_shared<BlockingDynamicGenerator>(kFuture);
+  const GeneratorReleaser generator_releaser(generator);
+  generator->Release(100);
+  playlist.InsertSmartPlaylist(generator);
+  ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == kFuture + 1; }));
+  for (int row = 0; row < 3; ++row) playlist.set_current_row(row);
+  ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == 2 + 1 + kFuture; }));
+
+  // Only the playing song is shown, so there is no next song.
+  playlist.filter()->SetFilterString(u"\"Song 2\""_s);
+  ASSERT_EQ(1, playlist.filter()->rowCount());
+  ASSERT_EQ(-1, playlist.next_row());
+
+  // Like the player does at the end of the playlist.
+  playlist.set_current_row(-1);
+  playlist.reset_last_played();
+  EXPECT_EQ(2, playlist.last_played_row());
+  EXPECT_EQ(3, playlist.dynamic_history_length());
+
+  // Song 5 is started, it's moved after the history, and a song is added.
+  playlist.filter()->SetFilterString(QString());
+  ASSERT_EQ(u"Song 5"_s, TitleAt(playlist, 5));
+  playlist.set_current_row(5);
+  EXPECT_EQ(3, playlist.current_row());
+  EXPECT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == 3 + 1 + kFuture; }));
+  QStringList titles;
+  for (int row = 0; row < playlist.rowCount(); ++row) titles << TitleAt(playlist, row);
+  EXPECT_EQ(QStringList() << u"Song 0"_s << u"Song 1"_s << u"Song 2"_s << u"Song 5"_s << u"Song 3"_s << u"Song 4"_s << u"Song 6"_s << u"Song 7"_s, titles);
+
+}
+
 // Regression test: when several songs before the last played song were deleted from the collection, another song was the last played song in the restored playlist.
 TEST_F(PlaylistTest, RestoredLastPlayedItemIsKeptWhenSeveralCollectionSongsWereDeleted) {
 

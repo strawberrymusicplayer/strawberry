@@ -657,6 +657,10 @@ int Playlist::last_played_row() const {
 
 void Playlist::reset_last_played() {
 
+  // The history of a dynamic playlist ends at the last played item, without it, the played items are no longer history, and are moved after the next song played.
+  // The end is also reached when the filter hides the rest of the items.
+  if (dynamic_playlist_) return;
+
   removed_last_played_item_uuids_.clear();
 
   if (!last_played_item_index_.isValid()) return;
