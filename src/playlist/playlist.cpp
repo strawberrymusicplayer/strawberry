@@ -1679,11 +1679,22 @@ void Playlist::UpdateItems(SongList songs) {
     const Song song = songs_it->takeFirst();
     if (songs_it->isEmpty()) songs_by_url.erase(songs_it);
 
-    if (song.is_linked_collection_song()) return make_shared<CollectionPlaylistItem>(song);
-    if (song.url().isLocalFile()) return make_shared<SongPlaylistItem>(song);
-    if (song.is_radio()) return make_shared<RadioStreamPlaylistItem>(song);
-    return make_shared<StreamServicePlaylistItem>(song);
+    PlaylistItemPtr new_item;
+    if (song.is_linked_collection_song()) new_item = make_shared<CollectionPlaylistItem>(song);
+    else if (song.url().isLocalFile()) new_item = make_shared<SongPlaylistItem>(song);
+    else if (song.is_radio()) new_item = make_shared<RadioStreamPlaylistItem>(song);
+    else new_item = make_shared<StreamServicePlaylistItem>(song);
+
+    // It's still the same track, also when it's playing, so keep the track ID used for MPRIS, and the bitrate from the engine.
+    new_item->set_uuid(item->uuid());
+    if (item->HasStreamMetadata()) {
+      new_item->SetStreamMetadata(metadata);
+      new_item->UpdateStreamMetadata(song);
+    }
+    return new_item;
   };
+
+  const PlaylistItemPtr old_current_item = current_item();
 
   // The items which are done, so items in the playlist are not looked up again for the undo commands.
   QSet<const PlaylistItem*> checked_items;
@@ -1742,6 +1753,18 @@ void Playlist::UpdateItems(SongList songs) {
       else if (PlaylistUndoCommandReOrderItems *undo_command_reorder = dynamic_cast<PlaylistUndoCommandReOrderItems*>(undo_command)) {
         undo_command_reorder->ReplaceItems(replacements);
       }
+    }
+  }
+
+  // The playing item was replaced, so the player must use the new item, and the new metadata must be shown, like when the metadata of the playing item is changed.
+  const PlaylistItemPtr new_current_item = current_item();
+  if (old_current_item && new_current_item && new_current_item != old_current_item) {
+    Q_EMIT CurrentItemReplaced(old_current_item, new_current_item);
+    const Song old_metadata = old_current_item->EffectiveMetadata();
+    const Song new_metadata = new_current_item->EffectiveMetadata();
+    InformOfCurrentSongChange(MinorMetadataChange(old_metadata, new_metadata));
+    if (new_metadata.length_nanosec() != old_metadata.length_nanosec()) {
+      UpdateScrobblePoint();
     }
   }
 

@@ -118,6 +118,15 @@ Player::Player(const SharedPtr<TaskManager> task_manager, const SharedPtr<UrlHan
 
   QObject::connect(&*url_handlers, &UrlHandlers::Registered, this, &Player::UrlHandlerRegistered);
   QObject::connect(&*url_handlers, &UrlHandlers::UnRegistered, this, &Player::UrlHandlerUnregistered);
+  QObject::connect(&*playlist_manager, &PlaylistManager::CurrentItemReplaced, this, &Player::CurrentItemReplaced);
+
+}
+
+void Player::CurrentItemReplaced(PlaylistItemPtr old_item, PlaylistItemPtr new_item) {
+
+  if (current_item_ && current_item_ == old_item) {
+    current_item_ = new_item;
+  }
 
 }
 

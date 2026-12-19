@@ -33,6 +33,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QUrl>
+#include <QUuid>
 #include <QDateTime>
 
 #include "includes/shared_ptr.h"
@@ -931,6 +932,45 @@ TEST_F(PlayerTest, ChangingTrackDoesNotEmitSeeked) {
   if (HasFatalFailure()) return;
 
   EXPECT_EQ(0, spy_seeked.count());
+
+}
+
+// Regression test: when the playing track finished loading, like when the tags of an audio CD were received, the player kept the old item, so the new tags were not used for scrobbling.
+TEST_F(PlayerTest, PlayingItemIsUpdatedWhenItFinishedLoading) {
+
+  UseTestEngine();
+  PlayTrackLoadingAsynchronously(0);
+  if (HasFatalFailure()) return;
+  LoadSucceeded(QUrl(u"test:first"_s), QUrl(u"https://example.com/first"_s));
+  Playlist *playlist = playlist_manager_->active();
+  ASSERT_EQ(playlist->current_item(), player_->GetCurrentItem());
+  const QUuid uuid = player_->GetCurrentItem()->uuid();
+
+  QSignalSpy spy_song_changed(&*playlist_manager_, &PlaylistManager::CurrentSongChanged);
+
+  // Another track finished loading.
+  Song second_song(Song::Source::Stream);
+  second_song.Init(u"Second loaded"_s, u"Artist"_s, u"Album"_s, 123);
+  second_song.set_url(QUrl(u"test:second"_s));
+  playlist->UpdateItems(SongList() << second_song);
+  EXPECT_EQ(u"first"_s, player_->GetCurrentItem()->EffectiveMetadata().title());
+  EXPECT_EQ(0, spy_song_changed.count());
+
+  Song first_song(Song::Source::Stream);
+  first_song.Init(u"First loaded"_s, u"Artist"_s, u"Album"_s, 123);
+  first_song.set_url(QUrl(u"test:first"_s));
+  // The player already has the new item when the song change is sent.
+  QString player_title;
+  QObject::connect(&*playlist_manager_, &PlaylistManager::CurrentSongChanged, &*player_, [this, &player_title]() { player_title = player_->GetCurrentItem()->EffectiveMetadata().title(); });
+  playlist->UpdateItems(SongList() << first_song);
+  ASSERT_TRUE(player_->GetCurrentItem());
+  EXPECT_EQ(playlist->current_item(), player_->GetCurrentItem());
+  EXPECT_EQ(u"First loaded"_s, player_->GetCurrentItem()->EffectiveMetadata().title());
+  EXPECT_EQ(u"First loaded"_s, player_title);
+  ASSERT_EQ(1, spy_song_changed.count());
+  EXPECT_EQ(u"First loaded"_s, spy_song_changed.first().first().value<Song>().title());
+  // It's the same track for MPRIS.
+  EXPECT_EQ(uuid, player_->GetCurrentItem()->uuid());
 
 }
 

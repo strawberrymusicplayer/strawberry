@@ -4268,4 +4268,37 @@ TEST_F(PlaylistTest, RestoredLastPlayedItemIsKeptWhenSeveralCollectionSongsWereD
 
 }
 
+// When the playing song finished loading, the bitrate received from the engine is kept, and the scrobble point is updated to the length.
+TEST_F(PlaylistTest, UpdateItemsKeepsEngineMetadataOfCurrentItem) {
+
+  const auto make_song = [](const QString &title, const qint64 length_nanosec) {
+    Song song(Song::Source::CDDA);
+    song.Init(title, u"Artist"_s, u"Album"_s, length_nanosec);
+    song.set_url(QUrl(u"cdda://1"_s));
+    song.set_filetype(Song::FileType::CDDA);
+    return song;
+  };
+  constexpr qint64 kSecond = 1'000'000'000LL;
+
+  playlist_.InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(make_song(u"Track 1"_s, 0)), -1);
+  playlist_.set_current_row(0);
+  Song stream_song = playlist_.current_item()->EffectiveMetadata();
+  stream_song.set_bitrate(1411);
+  playlist_.UpdateItemMetadata(0, playlist_.current_item(), stream_song, true);
+  const QUuid uuid = playlist_.current_item()->uuid();
+  const qint64 scrobble_point = playlist_.scrobble_point_nanosec();
+
+  QSignalSpy spy_song_changed(&playlist_, &Playlist::CurrentSongChanged);
+  playlist_.UpdateItems(SongList() << make_song(u"Title"_s, 100 * kSecond));
+
+  EXPECT_EQ(1, spy_song_changed.count());
+  EXPECT_EQ(u"Title"_s, playlist_.current_item_metadata().title());
+  EXPECT_EQ(1411, playlist_.current_item_metadata().bitrate());
+  EXPECT_NE(scrobble_point, playlist_.scrobble_point_nanosec());
+  EXPECT_EQ(50 * kSecond, playlist_.scrobble_point_nanosec());
+  EXPECT_EQ(uuid, playlist_.current_item()->uuid());
+  EXPECT_EQ(0, playlist_.IndexByUuId(uuid));
+
+}
+
 }  // namespace

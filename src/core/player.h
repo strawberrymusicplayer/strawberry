@@ -122,6 +122,8 @@ class Player : public PlayerInterface {
   void UrlHandlerRegistered(UrlHandler *url_handler) const;
   void UrlHandlerUnregistered(UrlHandler *url_handler);
 
+  void CurrentItemReplaced(PlaylistItemPtr old_item, PlaylistItemPtr new_item);
+
   void EngineStateChanged(const EngineBase::State);
   void EngineMetadataReceived(const EngineMetadata &engine_metadata);
   void TrackAboutToEnd();

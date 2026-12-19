@@ -370,6 +370,7 @@ class Playlist : public QAbstractListModel {
   void RestoreDone();
   void CurrentSongChanged(const Song &metadata);
   void CurrentSongMetadataChanged(const Song &metadata);
+  void CurrentItemReplaced(PlaylistItemPtr old_item, PlaylistItemPtr new_item);
   void EditingFinished(const int playlist_id, const QModelIndex idx, const QVariant &value);
   void PlayRequested(const QModelIndex idx, const Playlist::AutoScroll autoscroll);
   void MaybeAutoscroll(const Playlist::AutoScroll autoscroll);
