@@ -196,8 +196,8 @@ Playlist::Playlist(const SharedPtr<TaskManager> task_manager,
   filter_->setSourceModel(this);
   queue_->setSourceModel(this);
 
-  QObject::connect(queue_, &Queue::rowsAboutToBeRemoved, this, &Playlist::TracksAboutToBeDequeued);
-  QObject::connect(queue_, &Queue::rowsRemoved, this, &Playlist::TracksDequeued);
+  QObject::connect(queue_, &Queue::TracksAboutToBeRemoved, this, &Playlist::TracksAboutToBeDequeued);
+  QObject::connect(queue_, &Queue::TracksRemoved, this, &Playlist::TracksDequeued);
 
   QObject::connect(queue_, &Queue::rowsInserted, this, &Playlist::TracksEnqueued);
 
@@ -3032,25 +3032,18 @@ PlaylistItemPtrList Playlist::collection_items(const Song::Source source, const 
   return collection_items_[static_cast<int>(source)].values(song_id);
 }
 
-void Playlist::TracksAboutToBeDequeued(const QModelIndex &idx, const int begin, const int end) {
-
-  Q_UNUSED(idx)
-  Q_UNUSED(end)
+void Playlist::TracksAboutToBeDequeued(const int begin) {
 
   // The queue positions of the tracks after the removed ones change too.
-  for (int i = begin; i < queue_->rowCount(); ++i) {
-    temp_dequeue_change_indexes_ << queue_->mapToSource(queue_->index(i, static_cast<int>(Column::Title)));
-  }
+  dequeue_changed_rows_ = QueuedRows(begin);
 
 }
 
 void Playlist::TracksDequeued() {
 
-  for (const QModelIndex &idx : std::as_const(temp_dequeue_change_indexes_)) {
-    Q_EMIT dataChanged(idx, idx);
-  }
-  temp_dequeue_change_indexes_.clear();
-  Q_EMIT QueueChanged();
+  const QList<int> rows = dequeue_changed_rows_;
+  dequeue_changed_rows_.clear();
+  UpdateQueuePositions(rows);
 
 }
 
@@ -3059,22 +3052,47 @@ void Playlist::TracksEnqueued(const QModelIndex &parent_idx, const int begin, co
   Q_UNUSED(parent_idx)
   Q_UNUSED(end)
 
-  // The queued rows are not contiguous or in order in the playlist, so update each row instead of a range, which can be reversed.
   // The queue positions of the tracks after the inserted ones changed too.
-  for (int i = begin; i < queue_->rowCount(); ++i) {
-    const QModelIndex idx = queue_->mapToSource(queue_->index(i, static_cast<int>(Column::Title)));
-    Q_EMIT dataChanged(idx, idx);
-  }
-
-  Q_EMIT QueueChanged();
+  UpdateQueuePositions(QueuedRows(begin));
 
 }
 
 void Playlist::QueueLayoutChanged() {
 
-  for (int i = 0; i < queue_->rowCount(); ++i) {
-    const QModelIndex idx = queue_->mapToSource(queue_->index(i, static_cast<int>(Column::Title)));
-    Q_EMIT dataChanged(idx, idx);
+  UpdateQueuePositions(QueuedRows(0));
+
+}
+
+QList<int> Playlist::QueuedRows(const int begin) const {
+
+  QList<int> rows;
+  rows.reserve(queue_->rowCount() - begin);
+  for (int i = begin; i < queue_->rowCount(); ++i) {
+    const QModelIndex idx = queue_->mapToSource(queue_->index(i, 0));
+    // The track can have been removed from the playlist.
+    if (idx.isValid()) rows << idx.row();
+  }
+
+  return rows;
+
+}
+
+void Playlist::UpdateQueuePositions(QList<int> rows) {
+
+  // The queued rows are not contiguous or in order in the playlist, so sort them, and update the rows next to each other together.
+  std::sort(rows.begin(), rows.end());
+
+  const int column = static_cast<int>(Column::Title);
+  qsizetype i = 0;
+  while (i < rows.count()) {
+    const int first = rows[i];
+    int last = first;
+    ++i;
+    while (i < rows.count() && rows[i] <= last + 1) {
+      last = rows[i];
+      ++i;
+    }
+    Q_EMIT dataChanged(index(first, column), index(last, column), QList<int>() << Role_QueuePosition);
   }
 
   Q_EMIT QueueChanged();

@@ -442,7 +442,7 @@ class Playlist : public QAbstractListModel {
   void SaveItem(const QModelIndex &idx, PlaylistItemPtr item, const Column column, const QVariant &value, const Song &song, const Song &pre_edit_metadata, const bool editing_finished);
 
  private Q_SLOTS:
-  void TracksAboutToBeDequeued(const QModelIndex &idx, const int begin, const int end);
+  void TracksAboutToBeDequeued(const int begin);
   void TracksDequeued();
   void TracksEnqueued(const QModelIndex &parent_idx, const int begin, const int end);
   void QueueLayoutChanged();
@@ -455,12 +455,16 @@ class Playlist : public QAbstractListModel {
   void Save();
 
  private:
+  QList<int> QueuedRows(const int begin) const;
+  void UpdateQueuePositions(QList<int> rows);
+
+ private:
   bool is_loading_;
   PlaylistFilter *filter_;
   Queue *queue_;
   QTimer *timer_save_;
 
-  QList<QModelIndex> temp_dequeue_change_indexes_;
+  QList<int> dequeue_changed_rows_;
 
   const SharedPtr<TaskManager> task_manager_;
   const SharedPtr<UrlHandlers> url_handlers_;

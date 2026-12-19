@@ -67,6 +67,7 @@
 #include <QEvent>
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QMap>
 #include <QSemaphore>
 #include <QAtomicInt>
 
@@ -3427,6 +3428,135 @@ QList<int> QueueSourceRows(const Queue *queue) {
     rows << queue->mapToSource(queue->index(row, 0)).row();
   }
   return rows;
+}
+
+// Regression test: each queued track was added on its own and updated all the tracks in the queue, and each update searched the whole queue and updated the total length, which was slow for large queues.
+TEST_F(PlaylistTest, QueueChangesUpdateTracksTogether) {
+
+  const int count = 100;
+  PlaylistItemPtrList items;
+  for (int i = 0; i < count; ++i) items << MakeMockItemP(QString::number(i), u"Artist"_s, u"Album"_s, 1000);
+  playlist_.InsertItems(items);
+
+  Queue *queue = playlist_.queue();
+  QSignalSpy spy_data_changed(&playlist_, &Playlist::dataChanged);
+  QSignalSpy spy_rows_inserted(queue, &Queue::rowsInserted);
+  QSignalSpy spy_rows_removed(queue, &Queue::rowsRemoved);
+  QSignalSpy spy_total_length(queue, &Queue::TotalLengthChanged);
+  const auto clear_spies = [&]() {
+    spy_data_changed.clear();
+    spy_rows_inserted.clear();
+    spy_rows_removed.clear();
+    spy_total_length.clear();
+  };
+
+  QModelIndexList source_indexes;
+  for (int i = 0; i < count; ++i) source_indexes << playlist_.index(i, 0);
+  queue->ToggleTracks(source_indexes);
+  EXPECT_EQ(count, queue->ItemCount());
+  EXPECT_EQ(static_cast<quint64>(count) * 1000, queue->GetTotalLength());
+  EXPECT_EQ(1, spy_rows_inserted.count());
+  EXPECT_EQ(1, spy_data_changed.count());
+  EXPECT_EQ(1, spy_total_length.count());
+
+  // All the tracks get a new queue position.
+  clear_spies();
+  EXPECT_EQ(0, queue->TakeNext());
+  EXPECT_EQ(static_cast<quint64>(count - 1) * 1000, queue->GetTotalLength());
+  EXPECT_EQ(1, spy_data_changed.count());
+  EXPECT_EQ(1, spy_total_length.count());
+
+  // Removing queued tracks from the playlist.
+  clear_spies();
+  playlist_.removeRows(10, 20, QModelIndex());
+  EXPECT_EQ(count - 21, queue->ItemCount());
+  EXPECT_EQ(static_cast<quint64>(count - 21) * 1000, queue->GetTotalLength());
+  EXPECT_EQ(1, spy_rows_removed.count());
+  EXPECT_EQ(1, spy_total_length.count());
+
+  // Removing tracks from the queue.
+  clear_spies();
+  queue->ToggleTracks(QModelIndexList() << playlist_.index(20, 0) << playlist_.index(21, 0) << playlist_.index(22, 0));
+  EXPECT_EQ(count - 24, queue->ItemCount());
+  EXPECT_EQ(static_cast<quint64>(count - 24) * 1000, queue->GetTotalLength());
+  EXPECT_EQ(1, spy_rows_removed.count());
+  EXPECT_EQ(1, spy_total_length.count());
+
+  // Removing tracks which are not next to each other, the playlist is updated once.
+  clear_spies();
+  QList<int> scattered_rows;
+  for (int row = 0; row < queue->ItemCount(); row += 2) scattered_rows << row;
+  const int remaining = queue->ItemCount() - static_cast<int>(scattered_rows.count());
+  QSignalSpy spy_queue_changed(&playlist_, &Playlist::QueueChanged);
+  queue->Remove(scattered_rows);
+  EXPECT_EQ(remaining, queue->ItemCount());
+  EXPECT_EQ(static_cast<quint64>(remaining) * 1000, queue->GetTotalLength());
+  EXPECT_EQ(1, spy_queue_changed.count());
+  EXPECT_EQ(1, spy_total_length.count());
+
+  clear_spies();
+  queue->Clear();
+  EXPECT_EQ(0U, queue->GetTotalLength());
+  EXPECT_EQ(1, spy_total_length.count());
+
+}
+
+// Regression test: a queued track was only found by an index in the first column, so toggling it in another column, like when double-clicking it, added it to the queue again instead of removing it.
+TEST_F(PlaylistTest, ToggleQueuedTrackInAnotherColumn) {
+
+  playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"A"_s) << MakeMockItemP(u"B"_s));
+  const int column = static_cast<int>(Playlist::Column::Artist);
+  ASSERT_NE(0, column);
+
+  playlist_.queue()->ToggleTracks(QModelIndexList() << playlist_.index(1, column));
+  EXPECT_EQ(1, playlist_.queue()->ItemCount());
+  EXPECT_TRUE(playlist_.queue()->ContainsSourceRow(1));
+
+  playlist_.queue()->ToggleTracks(QModelIndexList() << playlist_.index(1, column));
+  EXPECT_EQ(0, playlist_.queue()->ItemCount());
+
+}
+
+// The queue positions follow the queued tracks when the playlist and the queue change.
+TEST_F(PlaylistTest, QueuePositionsAfterChanges) {
+
+  playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"C"_s) << MakeMockItemP(u"A"_s) << MakeMockItemP(u"D"_s) << MakeMockItemP(u"B"_s));
+  Queue *queue = playlist_.queue();
+
+  const auto positions = [this]() {
+    QMap<QString, int> ret;
+    for (int row = 0; row < playlist_.rowCount(QModelIndex()); ++row) {
+      const int position = playlist_.index(row, 0).data(Playlist::Role_QueuePosition).toInt();
+      EXPECT_EQ(position != -1, playlist_.queue()->ContainsSourceRow(row));
+      ret.insert(TitleAt(playlist_, row), position);
+    }
+    return ret;
+  };
+  using Positions = QMap<QString, int>;
+
+  queue->ToggleTracks(QModelIndexList() << playlist_.index(2, 0) << playlist_.index(0, 0) << playlist_.index(3, 0));
+  EXPECT_EQ((Positions{{u"A"_s, -1}, {u"B"_s, 2}, {u"C"_s, 1}, {u"D"_s, 0}}), positions());
+
+  playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"E"_s), 0);
+  EXPECT_EQ((Positions{{u"A"_s, -1}, {u"B"_s, 2}, {u"C"_s, 1}, {u"D"_s, 0}, {u"E"_s, -1}}), positions());
+
+  playlist_.sort(static_cast<int>(Playlist::Column::Title), Qt::AscendingOrder);
+  EXPECT_EQ((Positions{{u"A"_s, -1}, {u"B"_s, 2}, {u"C"_s, 1}, {u"D"_s, 0}, {u"E"_s, -1}}), positions());
+
+  queue->MoveUp(2);
+  EXPECT_EQ((Positions{{u"A"_s, -1}, {u"B"_s, 1}, {u"C"_s, 2}, {u"D"_s, 0}, {u"E"_s, -1}}), positions());
+
+  // B is in the queue already, so it's moved to the front, and E is added.
+  queue->InsertFirst(QModelIndexList() << playlist_.index(4, 0) << playlist_.index(1, 0));
+  EXPECT_EQ((Positions{{u"A"_s, -1}, {u"B"_s, 1}, {u"C"_s, 3}, {u"D"_s, 2}, {u"E"_s, 0}}), positions());
+
+  // A is added and D is removed.
+  queue->ToggleTracks(QModelIndexList() << playlist_.index(0, 0) << playlist_.index(3, 0));
+  EXPECT_EQ((Positions{{u"A"_s, 3}, {u"B"_s, 1}, {u"C"_s, 2}, {u"D"_s, -1}, {u"E"_s, 0}}), positions());
+
+  playlist_.removeRows(1, 1, QModelIndex());
+  EXPECT_EQ((Positions{{u"A"_s, 2}, {u"C"_s, 1}, {u"D"_s, -1}, {u"E"_s, 0}}), positions());
+
 }
 
 // Regression test: rows dragged in the queue were the rows when the drag started, so another song was moved when the queue had changed during the drag.

@@ -28,6 +28,7 @@
 #include <QAbstractItemModel>
 #include <QAbstractProxyModel>
 #include <QList>
+#include <QHash>
 #include <QVariant>
 #include <QString>
 #include <QStringList>
@@ -84,17 +85,25 @@ class Queue : public QAbstractProxyModel {
   void TotalLengthChanged(const quint64 length);
   void ItemCountChanged(const int count);
   void SummaryTextChanged(const QString &message);
+  void TracksAboutToBeRemoved(const int first_row);
+  void TracksRemoved();
 
  private Q_SLOTS:
-  void SourceDataChanged(const QModelIndex &top_left, const QModelIndex &bottom_right);
+  void SourceDataChanged(const QModelIndex &top_left, const QModelIndex &bottom_right, const QList<int> &roles);
   void SourceLayoutChanged();
   void UpdateTotalLength();
 
  private:
+  int ProxyRow(const int source_row) const;
+  void InsertTracks(const int row, const QModelIndexList &source_indexes);
+  void RemoveTracks(QList<int> &proxy_rows);
+
+ private:
   QList<QPersistentModelIndex> source_indexes_;
+  mutable QHash<QPersistentModelIndex, int> proxy_rows_;
+  mutable bool proxy_rows_valid_;
   const Playlist *playlist_;
   quint64 total_length_ns_;
-  QMetaObject::Connection signal_item_count_changed_;
 };
 
 #endif  // QUEUE_H
