@@ -249,10 +249,10 @@ void PlaylistTabBar::CloseSlot() {
 
   const bool ask_for_delete = s.value(PlaylistSettings::kWarnClosePlaylist, PlaylistSettings::kDefaultWarnClosePlaylist).toBool();
 
-  // A playlist which is restoring doesn't have its songs yet.
+  // A playlist which is restoring, or which could not be restored, doesn't have its songs.
   const auto has_songs = [this, playlist_id]() {
     const Playlist *playlist = manager_->playlist(playlist_id);
-    return playlist->rowCount() > 0 || (playlist->is_restoring() && !playlist->is_restore_cancelled());
+    return playlist->rowCount() > 0 || playlist->has_unrestored_items();
   };
 
   if (ask_for_delete && !manager_->IsPlaylistFavorite(playlist_id) && has_songs()) {

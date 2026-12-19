@@ -461,4 +461,74 @@ TEST_F(PlaylistBackendTest, PlaylistSongsDoNotIncludeDeletedCollectionSongs) {
 
 }
 
+// Regression test: a playlist which could not be read from the database was the same as a playlist without items, also when reading failed after some of the items.
+TEST_F(PlaylistBackendTest, FailedReadIsReported) {
+
+  const int playlist_id = playlist_backend_->CreatePlaylist(u"Playlist"_s, QString());
+  ASSERT_NE(-1, playlist_id);
+  PlaylistItemSaveDataList items_save_data;
+  for (const QString &title : {u"First"_s, u"Second"_s}) {
+    Song song(Song::Source::Stream);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(u"http://example.com/"_s + title));
+    items_save_data << make_shared<SongPlaylistItem>(song)->CreateSaveData();
+  }
+  playlist_backend_->SavePlaylist(playlist_id, items_save_data, -1, nullptr);
+
+  bool success = false;
+  EXPECT_EQ(2, playlist_backend_->GetPlaylistItems(playlist_id, &success).count());
+  EXPECT_TRUE(success);
+  success = false;
+  EXPECT_EQ(2, playlist_backend_->GetPlaylistSongs(playlist_id, &success).count());
+  EXPECT_TRUE(success);
+  success = false;
+  EXPECT_EQ(playlist_id, playlist_backend_->GetPlaylist(playlist_id, &success).id);
+  EXPECT_TRUE(success);
+
+  // A playlist which doesn't exist is not an error.
+  success = false;
+  EXPECT_TRUE(playlist_backend_->GetPlaylistItems(playlist_id + 1, &success).isEmpty());
+  EXPECT_TRUE(success);
+  success = false;
+  EXPECT_EQ(-1, playlist_backend_->GetPlaylist(playlist_id + 1, &success).id);
+  EXPECT_TRUE(success);
+
+  const auto exec = [this](const QString &statement) {
+    QSqlDatabase db(database_->Connect());
+    QSqlQuery query(db);
+    return query.exec(statement);
+  };
+
+  // The title of the second item can't be read, abs() fails for the lowest integer.
+  // Without the index the rows are read one by one, instead of all being read and sorted before the first one is returned.
+  ASSERT_TRUE(exec(u"DROP INDEX idx_playlist_items_playlist_uuid"_s));
+  ASSERT_TRUE(exec(u"ALTER TABLE playlist_items RENAME COLUMN title TO saved_title"_s));
+  ASSERT_TRUE(exec(u"ALTER TABLE playlist_items ADD COLUMN title TEXT AS (abs(-9223372036854775807 - (saved_title = 'Second'))) VIRTUAL"_s));
+  {
+    QSqlDatabase db(database_->Connect());
+    QSqlQuery query(db);
+    query.setForwardOnly(true);
+    ASSERT_TRUE(query.exec(u"SELECT title FROM playlist_items ORDER BY ROWID"_s));
+    ASSERT_TRUE(query.next());
+    ASSERT_FALSE(query.next());
+  }
+  success = true;
+  EXPECT_TRUE(playlist_backend_->GetPlaylistItems(playlist_id, &success).isEmpty());
+  EXPECT_FALSE(success);
+
+  ASSERT_TRUE(exec(u"ALTER TABLE playlist_items RENAME TO hidden_playlist_items"_s));
+  success = true;
+  EXPECT_TRUE(playlist_backend_->GetPlaylistItems(playlist_id, &success).isEmpty());
+  EXPECT_FALSE(success);
+  success = true;
+  EXPECT_TRUE(playlist_backend_->GetPlaylistSongs(playlist_id, &success).isEmpty());
+  EXPECT_FALSE(success);
+
+  ASSERT_TRUE(exec(u"ALTER TABLE playlists RENAME TO hidden_playlists"_s));
+  success = true;
+  EXPECT_EQ(-1, playlist_backend_->GetPlaylist(playlist_id, &success).id);
+  EXPECT_FALSE(success);
+
+}
+
 }  // namespace

@@ -26,6 +26,7 @@
 #include <iterator>
 #include <utility>
 #include <memory>
+#include <optional>
 #include <functional>
 #include <unordered_map>
 #include <random>
@@ -173,6 +174,7 @@ Playlist::Playlist(const SharedPtr<TaskManager> task_manager,
       special_type_(special_type),
       restoring_(false),
       cancel_restore_(false),
+      restore_failed_(false),
       scrobbled_(false),
       scrobble_point_(-1),
       dynamic_items_pending_(0),
@@ -2274,6 +2276,12 @@ void Playlist::Save() {
   // The changes are kept pending, and saved when the playlist is restored, unless the restored items are not inserted because the playlist was cleared.
   if (restoring_ && !cancel_restore_) return;
 
+  // Try to restore the saved items again, the changes are kept pending and saved with the restored items.
+  if (restore_failed_) {
+    StartRestore();
+    return;
+  }
+
   ++save_generation_;
 
   // The items are snapshotted here, on the playlist's own thread, rather than handing the items themselves to the database thread:
@@ -2325,11 +2333,23 @@ void Playlist::Restore() {
   current_virtual_index_ = -1;
   endResetModel();
 
+  StartRestore();
+
+}
+
+void Playlist::StartRestore() {
+
   restoring_ = true;
   cancel_restore_ = false;
-  QFuture<PlaylistItemPtrList> future = QtConcurrent::run(&PlaylistBackend::GetPlaylistItems, playlist_backend_, id_);
-  QFutureWatcher<PlaylistItemPtrList> *watcher = new QFutureWatcher<PlaylistItemPtrList>(this);
-  QObject::connect(watcher, &QFutureWatcher<PlaylistItemPtrList>::finished, this, &Playlist::ItemsLoaded);
+  restore_failed_ = false;
+  QFuture<std::optional<PlaylistItemPtrList>> future = QtConcurrent::run([playlist_backend = playlist_backend_, id = id_]() -> std::optional<PlaylistItemPtrList> {
+    bool success = false;
+    const PlaylistItemPtrList items = playlist_backend->GetPlaylistItems(id, &success);
+    if (!success) return std::nullopt;
+    return items;
+  });
+  QFutureWatcher<std::optional<PlaylistItemPtrList>> *watcher = new QFutureWatcher<std::optional<PlaylistItemPtrList>>(this);
+  QObject::connect(watcher, &QFutureWatcher<std::optional<PlaylistItemPtrList>>::finished, this, &Playlist::ItemsLoaded);
   watcher->setFuture(future);
 
 }
@@ -2345,8 +2365,8 @@ void Playlist::ClearCollectionItems() {
 
 void Playlist::ItemsLoaded() {
 
-  QFutureWatcher<PlaylistItemPtrList> *watcher = static_cast<QFutureWatcher<PlaylistItemPtrList>*>(sender());
-  PlaylistItemPtrList items = watcher->result();
+  QFutureWatcher<std::optional<PlaylistItemPtrList>> *watcher = static_cast<QFutureWatcher<std::optional<PlaylistItemPtrList>>*>(sender());
+  const std::optional<PlaylistItemPtrList> loaded_items = watcher->result();
   watcher->deleteLater();
 
   const QHash<int, Song> changed_songs = std::exchange(songs_changed_while_restoring_, QHash<int, Song>());
@@ -2357,7 +2377,18 @@ void Playlist::ItemsLoaded() {
     return;
   }
 
-  const PlaylistBackend::Playlist playlist = playlist_backend_->GetPlaylist(id_);
+  bool success = loaded_items.has_value();
+  PlaylistBackend::Playlist playlist;
+  if (success) playlist = playlist_backend_->GetPlaylist(id_, &success);
+  if (!success) {
+    qLog(Error) << "Could not restore playlist" << id_;
+    restoring_ = false;
+    restore_failed_ = true;
+    Q_EMIT RestoreDone();
+    return;
+  }
+
+  PlaylistItemPtrList items = *loaded_items;
 
   // The saved sort state is restored, unless the playlist was sorted while it was restoring.
   if (!sort_state_changed_) {
@@ -2959,6 +2990,7 @@ void Playlist::Clear() {
 
   // If loading songs from session restore async, don't insert them
   cancel_restore_ = true;
+  restore_failed_ = false;
 
   // URLs and smart playlists still being loaded are not inserted in the cleared playlist.
   Q_EMIT PendingInsertsCancelled();

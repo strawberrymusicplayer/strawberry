@@ -44,6 +44,7 @@
 #include <QList>
 #include <QMimeData>
 #include <QModelIndex>
+#include <QMutexLocker>
 #include <QPoint>
 #include <QPointF>
 #include <QPointer>
@@ -52,6 +53,8 @@
 #include <QMessageBox>
 #include <QSemaphore>
 #include <QSignalSpy>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QStandardItem>
 #include <QString>
 #include <QStringList>
@@ -261,6 +264,48 @@ class PlaylistManagerTest : public ::testing::Test {
       items = playlist_backend_->GetPlaylistItems(id);
     }
     return items;
+  }
+
+  // Renames the table with the playlist items, so reading them fails until it's renamed back.
+  void SetPlaylistItemsReadable(const bool readable) const {
+    QMutexLocker l(database_->Mutex());
+    QSqlDatabase db(database_->Connect());
+    QSqlQuery query(db);
+    ASSERT_TRUE(query.exec(readable ? u"ALTER TABLE hidden_playlist_items RENAME TO playlist_items"_s : u"ALTER TABLE playlist_items RENAME TO hidden_playlist_items"_s));
+  }
+
+  // Restarts with the playlists failing to restore.
+  void RestartWithFailedRestore() {
+    SetPlaylistItemsReadable(false);
+    RestartPlaylistManager();
+    ASSERT_TRUE(QTest::qWaitFor([this]() {
+      const QList<Playlist*> open_playlists = playlist_manager_->GetAllPlaylists();
+      return std::none_of(open_playlists.begin(), open_playlists.end(), [](const Playlist *open_playlist) { return open_playlist->is_restoring(); });
+    }, 5000));
+  }
+
+  // Adds a favorite playlist with a saved item, which failed to restore, the items can't be read until SetPlaylistItemsReadable() is called.
+  void AddPlaylistWithFailedRestore(int &id) {
+    WaitForOpenPlaylistsRestored();
+    playlist_manager_->New(u"Second"_s);
+    id = playlist_manager_->current_id();
+    WaitForOpenPlaylistsRestored();
+    playlist_manager_->Favorite(id, true);
+    playlist_manager_->current()->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Saved"_s));
+    playlist_manager_->current()->SavePending();
+    ASSERT_EQ(1, WaitForSavedItems(id).count());
+    RestartWithFailedRestore();
+    ASSERT_NE(nullptr, playlist_manager_->playlist(id));
+    ASSERT_EQ(0, playlist_manager_->playlist(id)->rowCount());
+  }
+
+  QStringList SavedTitles(const int id) const {
+    QStringList titles;
+    const PlaylistItemPtrList items = playlist_backend_->GetPlaylistItems(id);
+    for (const PlaylistItemPtr &item : items) {
+      titles << item->OriginalMetadata().title();
+    }
+    return titles;
   }
 
   QTemporaryDir temp_dir_;
@@ -2014,8 +2059,9 @@ TEST_F(PlaylistManagerTest, ClosingRestoringPlaylistAsksBeforeDeleting) {
     Restoring,
     RestoringFavorite,
     ClearedWhileRestoring,
+    RestoreFailed,
   };
-  for (const State state : {State::Restoring, State::RestoringFavorite, State::ClearedWhileRestoring}) {
+  for (const State state : {State::Restoring, State::RestoringFavorite, State::ClearedWhileRestoring, State::RestoreFailed}) {
     SCOPED_TRACE(static_cast<int>(state));
     playlist_manager_->New(u"Second"_s);
     const int id = playlist_manager_->current_id();
@@ -2026,10 +2072,16 @@ TEST_F(PlaylistManagerTest, ClosingRestoringPlaylistAsksBeforeDeleting) {
     playlist_manager_->current()->SavePending();
     ASSERT_EQ(1, WaitForSavedItems(id).count());
 
-    RestartPlaylistManager();
+    if (state == State::RestoreFailed) {
+      RestartWithFailedRestore();
+      SetPlaylistItemsReadable(true);
+    }
+    else {
+      RestartPlaylistManager();
+    }
     Playlist *playlist = playlist_manager_->playlist(id);
     ASSERT_NE(nullptr, playlist);
-    ASSERT_TRUE(playlist->is_restoring());
+    ASSERT_EQ(state != State::RestoreFailed, playlist->is_restoring());
     if (state == State::ClearedWhileRestoring) playlist->Clear();
 
     PlaylistTabBar tab_bar;
@@ -2050,8 +2102,9 @@ TEST_F(PlaylistManagerTest, ClosingRestoringPlaylistAsksBeforeDeleting) {
     timer.start(10);
 
     Q_EMIT tab_bar.tabCloseRequested(1);
-    EXPECT_EQ(state == State::Restoring, asked);
-    EXPECT_EQ(state == State::Restoring ? 0 : 1, close_spy.count());
+    const bool should_ask = state == State::Restoring || state == State::RestoreFailed;
+    EXPECT_EQ(should_ask, asked);
+    EXPECT_EQ(should_ask ? 0 : 1, close_spy.count());
     timer.stop();
 
     ASSERT_TRUE(QTest::qWaitFor([playlist]() { return !playlist->is_restoring(); }, 5000));
@@ -2372,6 +2425,133 @@ TEST_F(PlaylistManagerTest, DeletedPlaylistStopsLoadingRemoteUrl) {
   EXPECT_TRUE(QThreadPool::globalInstance()->waitForDone(2000));
 
   EXPECT_TRUE(QTest::qWaitFor([&inserter]() { return inserter.isNull(); }, 10000));
+
+}
+
+// Regression test: a playlist which could not be read from the database was restored as an empty playlist, so the saved songs were deleted the next time it was saved.
+TEST_F(PlaylistManagerTest, FailedRestoreKeepsSavedItems) {
+
+  int id = -1;
+  AddPlaylistWithFailedRestore(id);
+  if (HasFatalFailure()) return;
+  Playlist *playlist = playlist_manager_->playlist(id);
+  EXPECT_TRUE(playlist->has_unrestored_items());
+
+  // The playlist is restored again before it's saved, and not saved when that fails too.
+  playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added"_s));
+  playlist->SavePending();
+  ASSERT_TRUE(QTest::qWaitFor([playlist]() { return !playlist->is_restoring(); }, 5000));
+  EXPECT_TRUE(playlist->has_unrestored_items());
+  EXPECT_FALSE(playlist->has_pending_save());
+  EXPECT_EQ(1, playlist->rowCount());
+
+  SetPlaylistItemsReadable(true);
+  EXPECT_EQ(QStringList() << u"Saved"_s, SavedTitles(id));
+
+  // The changes made before are saved too.
+  playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added later"_s));
+  playlist->SavePending();
+  EXPECT_TRUE(QTest::qWaitFor([playlist]() { return !playlist->has_unrestored_items(); }, 5000));
+  EXPECT_EQ(3, playlist->rowCount());
+  playlist->SavePending();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(QStringList() << u"Saved"_s << u"Added"_s << u"Added later"_s, SavedTitles(id));
+
+}
+
+// The changes to a playlist which could not be restored are saved with the saved songs when it's closed.
+TEST_F(PlaylistManagerTest, ClosingPlaylistWithFailedRestoreKeepsSavedItems) {
+
+  int id = -1;
+  AddPlaylistWithFailedRestore(id);
+  if (HasFatalFailure()) return;
+  const QPointer<Playlist> playlist = playlist_manager_->playlist(id);
+  SetPlaylistItemsReadable(true);
+
+  playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added"_s));
+  ASSERT_TRUE(playlist_manager_->Close(id));
+  EXPECT_TRUE(QTest::qWaitFor([&playlist]() { return playlist.isNull(); }, 5000));
+  EXPECT_EQ(QStringList() << u"Saved"_s << u"Added"_s, SavedTitles(id));
+
+}
+
+// A closed playlist which still can't be restored is deleted without saving it.
+TEST_F(PlaylistManagerTest, ClosingPlaylistWhichStillFailsToRestoreKeepsSavedItems) {
+
+  int id = -1;
+  AddPlaylistWithFailedRestore(id);
+  if (HasFatalFailure()) return;
+  const QPointer<Playlist> playlist = playlist_manager_->playlist(id);
+
+  playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added"_s));
+  ASSERT_TRUE(playlist_manager_->Close(id));
+  EXPECT_TRUE(QTest::qWaitFor([&playlist]() { return playlist.isNull(); }, 5000));
+  SetPlaylistItemsReadable(true);
+  EXPECT_EQ(QStringList() << u"Saved"_s, SavedTitles(id));
+
+}
+
+// Exiting waits for a playlist which is restored again before its changes are saved, and doesn't wait forever when that fails too.
+TEST_F(PlaylistManagerTest, ExitingWithFailedRestoreKeepsSavedItems) {
+
+  for (const bool readable : {false, true}) {
+    SCOPED_TRACE(readable);
+    int id = -1;
+    AddPlaylistWithFailedRestore(id);
+    if (HasFatalFailure()) return;
+    if (readable) SetPlaylistItemsReadable(true);
+
+    playlist_manager_->playlist(id)->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added"_s));
+    QSignalSpy saved_spy(&*playlist_manager_, &PlaylistManager::PendingPlaylistsSaved);
+    playlist_manager_->SavePendingPlaylistsAsync();
+    EXPECT_TRUE(QTest::qWaitFor([&saved_spy]() { return saved_spy.count() == 1; }, 5000));
+    QCoreApplication::processEvents();
+    if (!readable) SetPlaylistItemsReadable(true);
+    EXPECT_EQ(readable ? QStringList({u"Saved"_s, u"Added"_s}) : QStringList(u"Saved"_s), SavedTitles(id));
+    RestartPlaylistManager();
+  }
+
+}
+
+// Clearing a playlist which could not be restored removes the saved songs, like for any other playlist.
+TEST_F(PlaylistManagerTest, ClearingPlaylistWithFailedRestoreRemovesSavedItems) {
+
+  int id = -1;
+  AddPlaylistWithFailedRestore(id);
+  if (HasFatalFailure()) return;
+  SetPlaylistItemsReadable(true);
+  Playlist *playlist = playlist_manager_->playlist(id);
+
+  playlist->Clear();
+  EXPECT_FALSE(playlist->has_unrestored_items());
+  playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added"_s));
+  playlist->SavePending();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(QStringList() << u"Added"_s, SavedTitles(id));
+
+}
+
+// Regression test: saving a playlist to a file when its songs could not be read from the database replaced the file with an empty playlist.
+TEST_F(PlaylistManagerTest, SavingPlaylistWithFailedRestoreToFile) {
+
+  int id = -1;
+  AddPlaylistWithFailedRestore(id);
+  if (HasFatalFailure()) return;
+  playlist_manager_->playlist(id)->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added"_s));
+
+  const QString filename = temp_dir_.filePath(u"saved.m3u"_s);
+  playlist_manager_->Save(id, u"Saved"_s, filename, PlaylistSettings::PathType::Absolute);
+  QTest::qWait(200);
+  EXPECT_FALSE(QFile::exists(filename));
+
+  SetPlaylistItemsReadable(true);
+  playlist_manager_->Save(id, u"Saved"_s, filename, PlaylistSettings::PathType::Absolute);
+  ASSERT_TRUE(QTest::qWaitFor([&filename]() { return QFile::exists(filename); }, 5000));
+  QFile file(filename);
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  const QString data = QString::fromUtf8(file.readAll());
+  EXPECT_TRUE(data.contains("http://example.com/Saved"_L1)) << data.toStdString();
+  EXPECT_TRUE(data.contains("http://example.com/Added"_L1)) << data.toStdString();
 
 }
 

@@ -40,6 +40,7 @@
 #include <QUrl>
 #include <QUuid>
 #include <QSqlDatabase>
+#include <QSqlError>
 
 #include "includes/shared_ptr.h"
 #include "core/database.h"
@@ -159,7 +160,9 @@ PlaylistBackend::PlaylistList PlaylistBackend::GetPlaylists(const GetPlaylistsFl
 
 }
 
-PlaylistBackend::Playlist PlaylistBackend::GetPlaylist(const int id) {
+PlaylistBackend::Playlist PlaylistBackend::GetPlaylist(const int id, bool *success) {
+
+  if (success) *success = false;
 
   QMutexLocker l(database_->Mutex());
   QSqlDatabase db(database_->Connect());
@@ -173,7 +176,15 @@ PlaylistBackend::Playlist PlaylistBackend::GetPlaylist(const int id) {
     return Playlist();
   }
 
-  if (!q.next()) return Playlist();
+  const bool found = q.next();
+  if (q.lastError().isValid()) {
+    database_->ReportErrors(q);
+    return Playlist();
+  }
+
+  if (success) *success = true;
+
+  if (!found) return Playlist();
 
   Playlist p;
   p.id = q.value(0).toInt();
@@ -204,7 +215,7 @@ QString PlaylistBackend::PlaylistItemsQuery() {
 
 }
 
-PlaylistItemPtrList PlaylistBackend::GetPlaylistItems(const int playlist_id) {
+PlaylistItemPtrList PlaylistBackend::GetPlaylistItems(const int playlist_id, bool *success) {
 
   PlaylistItemPtrList playlist_items;
 
@@ -223,9 +234,13 @@ PlaylistItemPtrList PlaylistBackend::GetPlaylistItems(const int playlist_id) {
         playlist_items << NewPlaylistItemFromQuery(SqlRow(q));
       }
     }
-    else {
+    // Reading the rows can also fail, then next() returns false like after the last row.
+    const bool failed = q.lastError().isValid();
+    if (failed) {
       database_->ReportErrors(q);
+      playlist_items.clear();
     }
+    if (success) *success = !failed;
 
   }
 
@@ -245,7 +260,9 @@ QFuture<SongList> PlaylistBackend::GetPlaylistSongsAsync(const int playlist_id) 
   promise->start();
   const QFuture<SongList> future = promise->future();
   QMetaObject::invokeMethod(this, [this, promise, playlist_id]() {
-    promise->addResult(GetPlaylistSongs(playlist_id));
+    bool success = false;
+    const SongList songs = GetPlaylistSongs(playlist_id, &success);
+    if (success) promise->addResult(songs);
     promise->finish();
   }, Qt::QueuedConnection);
 
@@ -253,39 +270,13 @@ QFuture<SongList> PlaylistBackend::GetPlaylistSongsAsync(const int playlist_id) 
 
 }
 
-SongList PlaylistBackend::GetPlaylistSongs(const int playlist_id) {
+SongList PlaylistBackend::GetPlaylistSongs(const int playlist_id, bool *success) {
 
-  PlaylistItemPtrList playlist_items;
-
-  {
-    QMutexLocker l(database_->Mutex());
-    QSqlDatabase db(database_->Connect());
-    SqlQuery q(db);
-    // Forward iterations only may be faster
-    q.setForwardOnly(true);
-    q.prepare(PlaylistItemsQuery());
-    q.BindValue(u":playlist"_s, playlist_id);
-    // Don't return early on errors, the connection must be closed below.
-    if (q.Exec()) {
-      while (q.next()) {
-        playlist_items << NewPlaylistItemFromQuery(SqlRow(q));
-      }
-    }
-    else {
-      database_->ReportErrors(q);
-    }
-
-  }
-
-  RestoreCueData(playlist_items);
-
-  if (QThread::currentThread() != thread() && QThread::currentThread() != qApp->thread()) {
-    Close();
-  }
+  const PlaylistItemPtrList playlist_items = GetPlaylistItems(playlist_id, success);
 
   SongList songs;
   songs.reserve(playlist_items.count());
-  for (const PlaylistItemPtr &item : std::as_const(playlist_items)) {
+  for (const PlaylistItemPtr &item : playlist_items) {
     const Song song = item->EffectiveMetadata();
     if (item->source() == Song::Source::Collection && song.url().isEmpty()) continue;
     songs << song;

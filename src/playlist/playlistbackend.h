@@ -76,12 +76,13 @@ class PlaylistBackend : public QObject {
   PlaylistList GetAllPlaylists();
   PlaylistList GetAllOpenPlaylists();
   PlaylistList GetAllFavoritePlaylists();
-  PlaylistBackend::Playlist GetPlaylist(const int id);
+  // An error reading the playlist can't be told from a playlist without items, or one which doesn't exist, by the result, so success is set to false on errors.
+  PlaylistBackend::Playlist GetPlaylist(const int id, bool *success = nullptr);
 
-  PlaylistItemPtrList GetPlaylistItems(const int playlist_id);
-  SongList GetPlaylistSongs(const int playlist_id);
+  PlaylistItemPtrList GetPlaylistItems(const int playlist_id, bool *success = nullptr);
+  SongList GetPlaylistSongs(const int playlist_id, bool *success = nullptr);
   // Gets the songs after the saves which are queued before it, and before a removal which is queued after it.
-  // The future has no result if the backend exits before the songs are read.
+  // The future has no result if the songs could not be read, or if the backend exits before they are read.
   QFuture<SongList> GetPlaylistSongsAsync(const int playlist_id);
 
   void SetPlaylistOrder(const QList<int> &ids);

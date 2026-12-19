@@ -221,8 +221,9 @@ class Playlist : public QAbstractListModel {
   Qt::SortOrder sort_order() const { return sort_order_; }
   // True while the saved items are loaded, the playlist is not saved until they are inserted.
   bool is_restoring() const { return restoring_; }
-  // The playlist was cleared while restoring, so the items being restored won't be inserted.
-  bool is_restore_cancelled() const { return restoring_ && cancel_restore_; }
+  // True while the saved items are not in the playlist, since they are still loaded, or could not be read from the database.
+  // It's false when the playlist was cleared, then the saved items won't be inserted.
+  bool has_unrestored_items() const { return restore_failed_ || (restoring_ && !cancel_restore_); }
   int dynamic_history_length() const;
 
   QString special_type() const { return special_type_; }
@@ -344,6 +345,7 @@ class Playlist : public QAbstractListModel {
 
   // Saves the changes waiting for the save timer now, used when exiting, since the timer would fire after the playlist backend exited.
   // Changes made while restoring are saved when the playlist is restored, wait for RestoreDone() when is_restoring() is true.
+  // This starts restoring the playlist again when it failed before, so is_restoring() can be true after this.
   void SavePending();
 
  public Q_SLOTS:
@@ -407,6 +409,7 @@ class Playlist : public QAbstractListModel {
 
  private:
   void Restore();
+  void StartRestore();
 
   void SetCurrentIsPaused(const bool paused);
   int NextVirtualIndex(int i, const bool ignore_repeat_track) const;
@@ -555,6 +558,8 @@ class Playlist : public QAbstractListModel {
   // Cancel async restore if songs are already replaced
   bool restoring_;
   bool cancel_restore_;
+  // The saved items could not be read from the database, the playlist is not saved until they are, since that would delete them.
+  bool restore_failed_;
 
   // The collection songs changed while restoring, by ID.
   QHash<int, Song> songs_changed_while_restoring_;

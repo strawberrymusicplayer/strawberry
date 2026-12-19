@@ -153,6 +153,8 @@ void PlaylistManager::SavePendingPlaylistsAsync() {
 
   for (const Data &data : std::as_const(playlists_)) {
     Playlist *playlist = data.p;
+    // This can start restoring the playlist again when that failed before.
+    if (!playlist->is_restoring()) playlist->SavePending();
     if (playlist->is_restoring()) {
       playlists_restoring_ << playlist;
       QObject::connect(playlist, &Playlist::RestoreDone, this, [this, playlist]() {
@@ -161,14 +163,13 @@ void PlaylistManager::SavePendingPlaylistsAsync() {
       }, Qt::SingleShotConnection);
       QObject::connect(playlist, &QObject::destroyed, this, [this, playlist]() { PendingPlaylistSaved(playlist); }, Qt::SingleShotConnection);
     }
-    else {
-      playlist->SavePending();
-    }
   }
 
   // The closed favorite playlists which are restoring save their pending changes when they are restored.
   for (const ClosedPlaylist &closed_playlist : std::as_const(closed_playlists_)) {
     Playlist *playlist = closed_playlist.playlist;
+    // It can have changed after it was closed, like when songs which were still loading finished loading.
+    if (!playlist->is_restoring()) playlist->SavePending();
     if (playlist->is_restoring()) {
       playlists_restoring_ << playlist;
       // It's usually saved by SaveClosedPlaylist(), saving it here too saves it when it's opened again before it's restored.
@@ -177,10 +178,6 @@ void PlaylistManager::SavePendingPlaylistsAsync() {
         PendingPlaylistSaved(playlist);
       }, Qt::SingleShotConnection);
       QObject::connect(playlist, &QObject::destroyed, this, [this, playlist]() { PendingPlaylistSaved(playlist); }, Qt::SingleShotConnection);
-    }
-    else {
-      // It can have changed after it was closed, like when songs which were still loading finished loading.
-      playlist->SavePending();
     }
   }
 
@@ -325,12 +322,12 @@ void PlaylistManager::Save(const int id, const QString &playlist_name, const QSt
     playlist = closed_playlists_.value(id).playlist;
   }
 
-  if (playlist && (!playlist->is_restoring() || playlist->is_restore_cancelled())) {
+  if (playlist && !playlist->has_unrestored_items()) {
     parser_->Save(playlist_name, playlist->GetAllSongs(), filename, path_type);
     return;
   }
 
-  // The playlist isn't loaded, like when it's saved from the playlist list, or it's restoring, then it only has the items added while restoring, which are inserted after the restored items.
+  // The playlist isn't loaded, like when it's saved from the playlist list, or it's restoring, or could not be restored, then it only has the items added since then, which are inserted after the restored items.
   // The songs are read from the database instead of waiting for the playlist to be restored, since it can be cleared or closed before that.
   const SongList added_songs = playlist ? playlist->GetAllSongs() : SongList();
   QFutureWatcher<SongList> *watcher = new QFutureWatcher<SongList>(this);
@@ -578,6 +575,12 @@ void PlaylistManager::SaveClosedPlaylist(const int id, Playlist *playlist) {
 
   playlist->SavePending();
 
+  // It's restored again before saving when that failed before, the changes are saved when that's done.
+  if (playlist->is_restoring()) {
+    it->restore_done_connection = QObject::connect(playlist, &Playlist::RestoreDone, this, [this, id, playlist]() { SaveClosedPlaylist(id, playlist); }, Qt::SingleShotConnection);
+    return;
+  }
+
   // The save is queued to the playlist backend, the playlist is kept until it's done, so it's used when it's opened again before that, rather than restoring it from the database without the changes.
   it->save_sequence = ++save_sequence_;
   it->save_generation = playlist->save_generation();
@@ -595,7 +598,8 @@ void PlaylistManager::ClosedPlaylistSaved(const int id, const quint64 sequence) 
 
   // It can have changed after the save was queued, like when songs which were still loading finished loading.
   // A newer save can already be queued behind this notification, the database doesn't have those changes yet, so a new notification is queued behind it.
-  if (playlist->has_pending_save() || playlist->save_generation() != it->save_generation) {
+  // It can also be restoring again, when that failed before, the changes are saved when that's done.
+  if (playlist->is_restoring() || playlist->has_pending_save() || playlist->save_generation() != it->save_generation) {
     SaveClosedPlaylist(id, playlist);
     return;
   }
