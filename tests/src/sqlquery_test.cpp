@@ -21,8 +21,10 @@
 
 #include "gtest_include.h"
 
+#include <QVariant>
 #include <QString>
 #include <QSqlDatabase>
+#include <QSqlQuery>
 
 #include "core/sqlquery.h"
 
@@ -47,6 +49,23 @@ TEST(SqlQueryTest, LastQueryReplacesWholePlaceholders) {
     q.BindValue(u":album"_s, u"Album"_s);
     ASSERT_TRUE(q.Exec());
     EXPECT_EQ(u"SELECT Title :album, Sort, Album"_s, q.LastQuery()) << q.LastQuery().toStdString();
+
+    // The query is executed again with other values, without preparing it again.
+    q.BindValue(u":title"_s, u"Other title"_s);
+    q.BindValue(u":titlesort"_s, QVariant());
+    q.BindValue(u":album"_s, 1);
+    ASSERT_TRUE(q.Exec());
+    EXPECT_EQ(u"SELECT Other title, NULL, 1"_s, q.LastQuery()) << q.LastQuery().toStdString();
+
+    // The query of a failed query, this is logged.
+    ASSERT_TRUE(QSqlQuery(db).exec(u"CREATE TABLE songs (title TEXT UNIQUE)"_s));
+    SqlQuery insert_query(db);
+    ASSERT_TRUE(insert_query.prepare(u"INSERT INTO songs (title) VALUES (:title)"_s));
+    insert_query.BindValue(u":title"_s, u"Title"_s);
+    ASSERT_TRUE(insert_query.Exec());
+    insert_query.BindValue(u":title"_s, u"Title"_s);
+    ASSERT_FALSE(insert_query.Exec());
+    EXPECT_EQ(u"INSERT INTO songs (title) VALUES (Title)"_s, insert_query.LastQuery()) << insert_query.LastQuery().toStdString();
   }
 
   QSqlDatabase::removeDatabase(QLatin1String(kConnectionName));

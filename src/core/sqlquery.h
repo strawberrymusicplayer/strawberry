@@ -24,7 +24,6 @@
 
 #include <optional>
 
-#include <QMap>
 #include <QVariant>
 #include <QString>
 #include <QSqlDatabase>
@@ -49,12 +48,10 @@ class SqlQuery : public QSqlQuery {
   void BindBoolValue(const QString &placeholder, const bool value);
   void BindNotNullIntValue(const QString &placeholder, const int value);
 
-  bool Exec();
+  bool Exec() { return exec(); }
+  // Returns the query with the bound values, for error messages.
+  // It's created when it's needed, not for each query, since that takes longer than inserting a row.
   QString LastQuery() const;
-
- private:
-  QMap<QString, QVariant> bound_values_;
-  QString last_query_;
 };
 
 #endif  // SQLQUERY_H

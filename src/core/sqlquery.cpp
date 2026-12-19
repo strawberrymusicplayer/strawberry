@@ -19,7 +19,6 @@
 
 #include "config.h"
 
-#include <QMap>
 #include <QVariant>
 #include <QString>
 #include <QStringView>
@@ -33,8 +32,6 @@
 using namespace Qt::Literals::StringLiterals;
 
 void SqlQuery::BindValue(const QString &placeholder, const QVariant &value) {
-
-  bound_values_.insert(placeholder, value);
 
   bindValue(placeholder, value);
 
@@ -94,33 +91,23 @@ void SqlQuery::BindNotNullIntValue(const QString &placeholder, const int value) 
 
 }
 
-bool SqlQuery::Exec() {
-
-  const bool success = exec();
+QString SqlQuery::LastQuery() const {
 
   // The placeholders are replaced by their whole name in one pass, since a placeholder can be the start of another, like :title and :titlesort, and a value can contain the name of a placeholder.
   static const QRegularExpression regex_placeholder(u":\\w+"_s);
   const QString executed_query = executedQuery();
-  last_query_.clear();
+  QString last_query;
   qsizetype position = 0;
   QRegularExpressionMatchIterator match_iterator = regex_placeholder.globalMatch(executed_query);
   while (match_iterator.hasNext()) {
     const QRegularExpressionMatch match = match_iterator.next();
-    const QMap<QString, QVariant>::const_iterator bound_value = bound_values_.constFind(match.captured());
-    if (bound_value == bound_values_.constEnd()) continue;
-    last_query_ += QStringView(executed_query).mid(position, match.capturedStart() - position);
-    last_query_ += bound_value.value().toString();
+    const QVariant bound_value = boundValue(match.captured());
+    last_query += QStringView(executed_query).mid(position, match.capturedStart() - position);
+    last_query += bound_value.isValid() ? bound_value.toString() : u"NULL"_s;
     position = match.capturedEnd();
   }
-  last_query_ += QStringView(executed_query).mid(position);
-  bound_values_.clear();
+  last_query += QStringView(executed_query).mid(position);
 
-  return success;
-
-}
-
-QString SqlQuery::LastQuery() const {
-
-  return last_query_;
+  return last_query;
 
 }
