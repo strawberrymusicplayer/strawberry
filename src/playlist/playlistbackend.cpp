@@ -270,7 +270,9 @@ SongList PlaylistBackend::GetPlaylistSongs(const int playlist_id) {
   SongList songs;
   songs.reserve(playlist_items.count());
   for (const PlaylistItemPtr &item : std::as_const(playlist_items)) {
-    songs << item->EffectiveMetadata();
+    const Song song = item->EffectiveMetadata();
+    if (item->source() == Song::Source::Collection && song.url().isEmpty()) continue;
+    songs << song;
   }
 
   return songs;

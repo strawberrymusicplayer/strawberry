@@ -407,4 +407,58 @@ TEST_F(PlaylistBackendTest, FailedTransactionStartIsReported) {
 
 }
 
+// Regression test: songs deleted from the collection were returned as empty songs, so saving a playlist which isn't open to a file added empty entries.
+TEST_F(PlaylistBackendTest, PlaylistSongsDoNotIncludeDeletedCollectionSongs) {
+
+  collection_backend_->AddDirectory(temp_dir_.path());
+  SongList collection_songs;
+  for (const QString &title : {u"Deleted"_s, u"Unavailable"_s, u"Kept"_s}) {
+    Song song(Song::Source::Collection);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_directory_id(1);
+    song.set_url(QUrl::fromLocalFile(temp_dir_.filePath(title + u".mp3"_s)));
+    song.set_filetype(Song::FileType::MPEG);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    collection_songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(collection_songs);
+
+  PlaylistItemSaveDataList items_save_data;
+  SongList deleted_songs;
+  SongList unavailable_songs;
+  const SongList saved_songs = collection_backend_->GetAllSongs();
+  for (const Song &song : saved_songs) {
+    const PlaylistItemPtr item = PlaylistItem::NewFromSong(song);
+    ASSERT_EQ(Song::Source::Collection, item->source());
+    items_save_data << item->CreateSaveData();
+    if (song.title() == "Deleted"_L1) deleted_songs << song;
+    if (song.title() == "Unavailable"_L1) unavailable_songs << song;
+  }
+  ASSERT_EQ(3, items_save_data.count());
+  QString stream_uuid;
+  items_save_data << MakeSaveData(u"Stream"_s, &stream_uuid);
+
+  const int playlist_id = playlist_backend_->CreatePlaylist(u"Playlist"_s, QString());
+  ASSERT_NE(-1, playlist_id);
+  playlist_backend_->SavePlaylist(playlist_id, items_save_data, -1, nullptr);
+  ASSERT_EQ(4, playlist_backend_->GetPlaylistSongs(playlist_id).count());
+
+  ASSERT_EQ(1, deleted_songs.count());
+  ASSERT_EQ(1, unavailable_songs.count());
+  collection_backend_->DeleteSongs(deleted_songs);
+  collection_backend_->MarkSongsUnavailable(unavailable_songs);
+
+  QStringList titles;
+  const SongList songs = playlist_backend_->GetPlaylistSongs(playlist_id);
+  for (const Song &song : songs) {
+    EXPECT_FALSE(song.url().isEmpty());
+    titles << song.title();
+  }
+  // A song which is only unavailable, like when the drive isn't mounted, is kept.
+  EXPECT_EQ(QStringList() << u"Unavailable"_s << u"Kept"_s << u"Stream"_s, titles);
+
+}
+
 }  // namespace
