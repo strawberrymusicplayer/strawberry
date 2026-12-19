@@ -150,6 +150,7 @@ PlaylistView::PlaylistView(QWidget *parent)
       column_alignment_(DefaultColumnAlignment()),
       rating_locked_(false),
       committing_edit_(false),
+      inserting_playlist_rows_(false),
       dynamic_controls_(new DynamicPlaylistControls(this)),
       rating_delegate_(nullptr) {
 
@@ -319,6 +320,8 @@ void PlaylistView::SetPlaylist(Playlist *playlist) {
     QObject::disconnect(playlist_, &Playlist::MaybeAutoscroll, this, &PlaylistView::MaybeAutoscroll);
     QObject::disconnect(playlist_, &Playlist::destroyed, this, &PlaylistView::PlaylistDestroyed);
     QObject::disconnect(playlist_, &Playlist::QueueChanged, this, &PlaylistView::Update);
+    QObject::disconnect(playlist_, &Playlist::rowsAboutToBeInserted, this, &PlaylistView::PlaylistRowsAboutToBeInserted);
+    QObject::disconnect(playlist_, &Playlist::rowsInserted, this, &PlaylistView::PlaylistRowsInserted);
 
     QObject::disconnect(playlist_, &Playlist::DynamicModeChanged, this, &PlaylistView::DynamicModeChanged);
     QObject::disconnect(dynamic_controls_, &DynamicPlaylistControls::Expand, playlist_, &Playlist::ExpandDynamicPlaylist);
@@ -328,6 +331,7 @@ void PlaylistView::SetPlaylist(Playlist *playlist) {
   }
 
   playlist_ = playlist;
+  inserting_playlist_rows_ = false;
   RestoreHeaderState();
   SortStateChanged(playlist->is_sorted(), playlist->sort_column(), playlist->sort_order());
   DynamicModeChanged(playlist->is_dynamic());
@@ -343,6 +347,9 @@ void PlaylistView::SetPlaylist(Playlist *playlist) {
   QObject::connect(playlist_, &Playlist::MaybeAutoscroll, this, &PlaylistView::MaybeAutoscroll);
   QObject::connect(playlist_, &Playlist::destroyed, this, &PlaylistView::PlaylistDestroyed);
   QObject::connect(playlist_, &Playlist::QueueChanged, this, &PlaylistView::Update);
+  // The filter was connected to the playlist before, so it has inserted the rows when PlaylistRowsInserted() is called.
+  QObject::connect(playlist_, &Playlist::rowsAboutToBeInserted, this, &PlaylistView::PlaylistRowsAboutToBeInserted);
+  QObject::connect(playlist_, &Playlist::rowsInserted, this, &PlaylistView::PlaylistRowsInserted);
 
   QObject::connect(playlist_, &Playlist::DynamicModeChanged, this, &PlaylistView::DynamicModeChanged);
   QObject::connect(dynamic_controls_, &DynamicPlaylistControls::Expand, playlist_, &Playlist::ExpandDynamicPlaylist);
@@ -1503,14 +1510,23 @@ bool PlaylistView::eventFilter(QObject *object, QEvent *event) {
 
 }
 
+void PlaylistView::PlaylistRowsAboutToBeInserted() {
+  inserting_playlist_rows_ = true;
+}
+
+void PlaylistView::PlaylistRowsInserted() {
+  inserting_playlist_rows_ = false;
+}
+
 void PlaylistView::rowsInserted(const QModelIndex &parent, const int start, const int end) {
 
   const bool at_end = end == model()->rowCount(parent) - 1;
 
   QTreeView::rowsInserted(parent, start, end);
 
-  if (at_end && playlist_ && !playlist_->is_dynamic()) {
+  if (at_end && inserting_playlist_rows_ && playlist_ && !playlist_->is_dynamic()) {
     // If the rows were inserted at the end of the playlist then let's scroll the view so the user can see.
+    // Rows are also inserted in the view when the filter is changed or cleared, these are not new.
     // However, don't do this for dynamic playlists as they continuously add items at the end, and we want to keep the current playing track visible instead.
     scrollTo(model()->index(start, 0, parent), QAbstractItemView::PositionAtTop);
   }

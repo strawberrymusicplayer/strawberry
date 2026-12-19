@@ -409,6 +409,59 @@ TEST_F(PlaylistViewTest, TabEndsEditingBeforeRowWhichCantBeEdited) {
 
 }
 
+// Regression test: when the filter was cleared, or an edited song matched the filter again, the view was scrolled like when songs are added at the end.
+TEST_F(PlaylistViewTest, OnlyScrollsToRowsAddedToPlaylist) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 200; ++i) {
+    // The tags of a stream are only changed in the playlist, no file is written.
+    Song song(Song::Source::Stream);
+    song.Init(u"Title"_s, i % 50 == 10 ? u"Match"_s : u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(u"https://example.com/"_s + QString::number(i)));
+    songs << song;
+  }
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  view.scrollToTop();
+
+  playlist.filter()->SetFilterString(u"artist:Match"_s);
+  ASSERT_EQ(4, playlist.filter()->rowCount());
+  playlist.filter()->SetFilterString(QString());
+  ASSERT_EQ(200, playlist.filter()->rowCount());
+  // The view updates the scroll bar from the event loop.
+  ASSERT_TRUE(QTest::qWaitFor([&view]() { return view.verticalScrollBar()->maximum() > 0; }, 5000));
+  EXPECT_EQ(0, view.verticalScrollBar()->value());
+
+  // The playing song is scrolled to right after the filter is cleared, see PlaylistContainer::UpdateFilter().
+  playlist.set_current_row(100);
+  playlist.filter()->SetFilterString(u"artist:Match"_s);
+  ASSERT_EQ(4, playlist.filter()->rowCount());
+  playlist.filter()->SetFilterString(QString());
+  view.JumpToCurrentlyPlayingTrack();
+  EXPECT_TRUE(view.viewport()->rect().contains(view.visualRect(playlist.filter()->index(100, 0)).center()));
+
+  // The last song is shown again after an edit.
+  const QModelIndex last_artist_idx = playlist.index(199, static_cast<int>(Playlist::Column::Artist));
+  ASSERT_TRUE(playlist.setData(last_artist_idx, u"Other"_s, Qt::EditRole));
+  playlist.filter()->SetFilterString(u"artist:Artist"_s);
+  ASSERT_EQ(195, playlist.filter()->rowCount());
+  view.scrollToTop();
+  ASSERT_TRUE(playlist.setData(last_artist_idx, u"Artist"_s, Qt::EditRole));
+  ASSERT_EQ(196, playlist.filter()->rowCount());
+  QCoreApplication::processEvents();
+  EXPECT_EQ(0, view.verticalScrollBar()->value());
+
+  // Songs added at the end are scrolled to, also with a filter.
+  playlist.InsertSongs(SongList() << songs.first());
+  ASSERT_EQ(197, playlist.filter()->rowCount());
+  EXPECT_TRUE(view.viewport()->rect().intersects(view.visualRect(playlist.filter()->index(196, static_cast<int>(Playlist::Column::Title)))));
+  EXPECT_GT(view.verticalScrollBar()->value(), 0);
+
+}
+
 // The ranges of a selection are removed separately, they're undone as one step, but not together with an earlier removal.
 TEST_F(PlaylistViewTest, RemoveSelectedIsOneUndoStep) {
 

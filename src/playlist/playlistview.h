@@ -221,6 +221,9 @@ class PlaylistView : public QTreeView {
 
   void RepositionDynamicControls();
 
+  void PlaylistRowsAboutToBeInserted();
+  void PlaylistRowsInserted();
+
   SharedPtr<Player> player_;
   SharedPtr<PlaylistManager> playlist_manager_;
   SharedPtr<CollectionBackend> collection_backend_;
@@ -307,6 +310,8 @@ class PlaylistView : public QTreeView {
   QPersistentModelIndex edited_index_;
   bool committing_edit_;
   QList<QPersistentModelIndex> edited_selection_;
+
+  bool inserting_playlist_rows_;
 
   Song song_playing_;
 
