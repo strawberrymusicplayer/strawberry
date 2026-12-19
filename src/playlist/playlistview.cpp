@@ -786,27 +786,24 @@ void PlaylistView::RemoveSelected() {
   int rows_removed = 0;
   QItemSelection selection(selectionModel()->selection());
 
-  if (selection.isEmpty()) {
+  if (!playlist_ || selection.isEmpty()) {
     return;
   }
 
   // Store the last selected row, which is the last in the list
   int last_row = selection.last().top();
 
-  // Sort the selection, so we remove the items at the *bottom* first, ensuring we don't have to mess around with changing row numbers
-  std::sort(selection.begin(), selection.end(), [](const QItemSelectionRange &a, const QItemSelectionRange &b) { return b.bottom() < a.bottom(); });
-
-  // The ranges are removed separately, but undone as one step.
-  int count = 0;
-  for (const QItemSelectionRange &range : std::as_const(selection)) count += range.height();
-  if (playlist_) playlist_->BeginRemoveItemsUndoStep(count);
-
-  for (const QItemSelectionRange &range : selection) {
+  // The rows of all the ranges are removed at once, as one undo step.
+  QList<int> source_rows;
+  for (const QItemSelectionRange &range : std::as_const(selection)) {
     if (range.top() < last_row) rows_removed += range.height();
-    model()->removeRows(range.top(), range.height(), range.parent());
+    for (int row = range.top(); row <= range.bottom(); ++row) {
+      // The view shows the playlist through the filter, except in the smart playlist search preview.
+      source_rows << (model() == playlist_->filter() ? playlist_->filter()->mapToSource(model()->index(row, 0, range.parent())).row() : row);
+    }
   }
 
-  if (playlist_) playlist_->EndRemoveItemsUndoStep();
+  playlist_->removeRows(source_rows);
 
   int new_row = last_row - rows_removed;
   // Index of the first column for the row to select

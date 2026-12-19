@@ -192,6 +192,7 @@ void PlaylistContainer::SetViewModel(Playlist *playlist, const int scroll_positi
     QObject::disconnect(playlist_->filter(), &QSortFilterProxyModel::modelReset, this, &PlaylistContainer::UpdateNoMatchesLabel);
     QObject::disconnect(playlist_->filter(), &QSortFilterProxyModel::rowsInserted, this, &PlaylistContainer::UpdateNoMatchesLabel);
     QObject::disconnect(playlist_->filter(), &QSortFilterProxyModel::rowsRemoved, this, &PlaylistContainer::UpdateNoMatchesLabel);
+    QObject::disconnect(playlist_->filter(), &QSortFilterProxyModel::layoutChanged, this, &PlaylistContainer::UpdateNoMatchesLabel);
   }
   if (playlist_) {
     QObject::disconnect(playlist_, &Playlist::modelReset, this, &PlaylistContainer::UpdateNoMatchesLabel);
@@ -219,6 +220,8 @@ void PlaylistContainer::SetViewModel(Playlist *playlist, const int scroll_positi
   QObject::connect(playlist_->filter(), &QSortFilterProxyModel::modelReset, this, &PlaylistContainer::UpdateNoMatchesLabel);
   QObject::connect(playlist_->filter(), &QSortFilterProxyModel::rowsInserted, this, &PlaylistContainer::UpdateNoMatchesLabel);
   QObject::connect(playlist_->filter(), &QSortFilterProxyModel::rowsRemoved, this, &PlaylistContainer::UpdateNoMatchesLabel);
+  // Rows which are not consecutive are removed in a layout change.
+  QObject::connect(playlist_->filter(), &QSortFilterProxyModel::layoutChanged, this, &PlaylistContainer::UpdateNoMatchesLabel);
   QObject::connect(playlist_, &Playlist::modelReset, this, &PlaylistContainer::UpdateNoMatchesLabel);
   QObject::connect(playlist_, &Playlist::rowsInserted, this, &PlaylistContainer::UpdateNoMatchesLabel);
   QObject::connect(playlist_, &Playlist::rowsRemoved, this, &PlaylistContainer::UpdateNoMatchesLabel);

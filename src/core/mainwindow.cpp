@@ -3829,14 +3829,13 @@ void MainWindow::PlaylistDelete() {
       ui_->playlist->view()->RemoveSelected();
     }
 
-    // The view can only remove the rows it shows, the hidden rows are removed from the playlist, from the last row, so the other rows don't move.
+    // The view can only remove the rows it shows, the hidden rows are removed from the playlist.
     QList<int> hidden_source_rows;
     for (const QPersistentModelIndex &source_idx : std::as_const(hidden_source_indexes)) {
       if (source_idx.isValid()) hidden_source_rows << source_idx.row();
     }
-    std::sort(hidden_source_rows.begin(), hidden_source_rows.end(), std::greater<int>());
-    for (const int source_row : std::as_const(hidden_source_rows)) {
-      playlist->removeRows(source_row, 1, QModelIndex());
+    if (!hidden_source_rows.isEmpty()) {
+      playlist->removeRows(hidden_source_rows);
     }
 
     if (removed_count > 0) playlist->EndRemoveItemsUndoStep();

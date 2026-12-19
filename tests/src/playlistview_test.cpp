@@ -222,6 +222,42 @@ TEST_F(PlaylistViewTest, CoverChangedAgainBeforePaintKeepsFadingFromShownCover) 
 
 }
 
+// The rows selected in the filtered view are removed from the playlist, also when they are not consecutive in the playlist.
+TEST_F(PlaylistViewTest, RemoveSelectedRemovesFilteredRows) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (const QString &album : {u"Keep 1"_s, u"Drop 1"_s, u"Keep 2"_s, u"Drop 2"_s, u"Keep 3"_s, u"Drop 3"_s}) songs << MakeSong(album);
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  const auto albums = [&playlist]() {
+    QStringList ret;
+    for (int row = 0; row < playlist.rowCount(); ++row) ret << playlist.item_at(row)->EffectiveMetadata().album();
+    return ret;
+  };
+
+  playlist.filter()->SetFilterString(u"Drop"_s);
+  ASSERT_EQ(3, playlist.filter()->rowCount());
+
+  QItemSelection selection;
+  selection.select(playlist.filter()->index(0, 0), playlist.filter()->index(0, 0));
+  selection.select(playlist.filter()->index(2, 0), playlist.filter()->index(2, 0));
+  view.selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+  view.RemoveSelected();
+  EXPECT_EQ(QStringList() << u"Keep 1"_s << u"Keep 2"_s << u"Drop 2"_s << u"Keep 3"_s, albums());
+  EXPECT_EQ(1, playlist.filter()->rowCount());
+
+  ASSERT_TRUE(playlist.undo_stack()->canUndo());
+  EXPECT_EQ(u"remove 2 songs"_s, playlist.undo_stack()->undoText());
+  playlist.undo_stack()->undo();
+  EXPECT_EQ(QStringList() << u"Keep 1"_s << u"Drop 1"_s << u"Keep 2"_s << u"Drop 2"_s << u"Keep 3"_s << u"Drop 3"_s, albums());
+  EXPECT_EQ(3, playlist.filter()->rowCount());
+
+}
+
 }  // namespace
 
 // Regression test: the current track bar was created when the palette changed, also when the row height wasn't known yet, so the bar was created without pixmaps.

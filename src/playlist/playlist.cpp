@@ -23,6 +23,7 @@
 
 #include <cstdlib>
 #include <algorithm>
+#include <iterator>
 #include <utility>
 #include <memory>
 #include <functional>
@@ -1517,25 +1518,7 @@ void Playlist::InsertItemsWithoutUndo(const PlaylistItemPtrList &items, const in
     new_rows << i;
   }
   if (shuffle_mode == PlaylistSequence::ShuffleMode::All || shuffle_mode == PlaylistSequence::ShuffleMode::InsideAlbum) {
-    // Insert the new items at random positions after the current virtual index, so the existing shuffle order is kept.
-    // The new items are shuffled and merged with the following virtual items in one pass, each position takes a new item with the probability of the new items left, which gives the same result as inserting each new item at a random position, without moving the following virtual items for each new item.
-    std::mt19937 rng{std::random_device{}()};
-    std::shuffle(new_rows.begin(), new_rows.end(), rng);
-    const qsizetype first_position = std::clamp(current_virtual_index_ + 1, 0, static_cast<int>(virtual_items_.count()));
-    QList<int> merged_rows;
-    merged_rows.reserve(virtual_items_.count() - first_position + count);
-    qsizetype virtual_index = first_position;
-    qsizetype new_index = 0;
-    for (qsizetype positions_left = virtual_items_.count() - first_position + count; positions_left > 0; --positions_left) {
-      std::uniform_int_distribution<qsizetype> dist(0, positions_left - 1);
-      if (dist(rng) < count - new_index) {
-        merged_rows << new_rows[new_index++];
-      }
-      else {
-        merged_rows << virtual_items_[virtual_index++];
-      }
-    }
-    virtual_items_ = virtual_items_.first(first_position) + merged_rows;
+    MergeShuffledVirtualItems(new_rows);
   }
   else {
     // With shuffle off the virtual items are in order, so the new items go to the same position, inserted at once.
@@ -1585,6 +1568,31 @@ void Playlist::InsertItemsWithoutUndo(const PlaylistItemPtrList &items, const in
   else {
     ScheduleSave();
   }
+
+}
+
+void Playlist::MergeShuffledVirtualItems(QList<int> new_rows) {
+
+  // Insert the new items at random positions after the current virtual index, so the existing shuffle order is kept.
+  // The new items are shuffled and merged with the following virtual items in one pass, each position takes a new item with the probability of the new items left, which gives the same result as inserting each new item at a random position, without moving the following virtual items for each new item.
+  const qsizetype count = new_rows.count();
+  std::mt19937 rng{std::random_device{}()};
+  std::shuffle(new_rows.begin(), new_rows.end(), rng);
+  const qsizetype first_position = std::clamp(current_virtual_index_ + 1, 0, static_cast<int>(virtual_items_.count()));
+  QList<int> merged_rows;
+  merged_rows.reserve(virtual_items_.count() - first_position + count);
+  qsizetype virtual_index = first_position;
+  qsizetype new_index = 0;
+  for (qsizetype positions_left = virtual_items_.count() - first_position + count; positions_left > 0; --positions_left) {
+    std::uniform_int_distribution<qsizetype> dist(0, positions_left - 1);
+    if (dist(rng) < count - new_index) {
+      merged_rows << new_rows[new_index++];
+    }
+    else {
+      merged_rows << virtual_items_[virtual_index++];
+    }
+  }
+  virtual_items_ = virtual_items_.first(first_position) + merged_rows;
 
 }
 
@@ -2273,26 +2281,14 @@ void Playlist::ItemsLoaded() {
 
 }
 
-static bool DescendingIntLessThan(const int a, const int b) { return a > b; }
-
 void Playlist::RemoveItemsWithoutUndo(const QList<int> &indicesIn) {
 
-  // Sort the indices descending because removing elements 'backwards' is easier - indices don't 'move' in the process.
-  QList<int> indices = indicesIn;
-  std::sort(indices.begin(), indices.end(), DescendingIntLessThan);
+  QList<int> rows = indicesIn;
+  std::sort(rows.begin(), rows.end());
+  rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+  rows.removeIf([this](const int row) { return row < 0 || row >= items_.count(); });
 
-  for (int j = 0; j < indices.count(); j++) {
-    int beginning = indices[j], end = indices[j];
-
-    // Splits the indices into sequences. For example this: [1, 2, 4], will get split into [1, 2] and [4].
-    while (j != indices.count() - 1 && indices[j] == indices[j + 1] + 1) {
-      beginning--;
-      j++;
-    }
-
-    // Remove the current sequence.
-    RemoveItemsWithoutUndo(beginning, end - beginning + 1);
-  }
+  RemoveRowsWithoutUndo(rows);
 
   // The rows stored in the undo commands are no longer valid.
   undo_stack_->clear();
@@ -2314,19 +2310,48 @@ bool Playlist::removeRows(const int row, const int count, const QModelIndex &par
   if (count > kUndoItemLimit) {
     // Too big to keep in the undo stack. Also clear the stack because it might have been invalidated.
     RemoveItemsWithoutUndo(row, count);
-    // The undo step for rows removed in several parts is still open, so the stack is cleared when it ends.
-    if (remove_items_undo_step_depth_ > 0) {
-      clear_undo_stack_ = true;
-    }
-    else {
-      undo_stack_->clear();
-    }
+    ClearUndoStackAfterRemoval();
   }
   else {
     undo_stack_->push(new PlaylistUndoCommandRemoveItems(this, row, count));
   }
 
   return true;
+
+}
+
+bool Playlist::removeRows(const QList<int> &rows) {
+
+  QList<int> sorted_rows = rows;
+  std::sort(sorted_rows.begin(), sorted_rows.end());
+  sorted_rows.erase(std::unique(sorted_rows.begin(), sorted_rows.end()), sorted_rows.end());
+
+  if (sorted_rows.isEmpty() || sorted_rows.first() < 0 || sorted_rows.last() >= items_.count()) {
+    return false;
+  }
+
+  if (sorted_rows.count() > kUndoItemLimit) {
+    // Too big to keep in the undo stack. Also clear the stack because it might have been invalidated.
+    RemoveRowsWithoutUndo(sorted_rows);
+    ClearUndoStackAfterRemoval();
+  }
+  else {
+    undo_stack_->push(new PlaylistUndoCommandRemoveItems(this, sorted_rows));
+  }
+
+  return true;
+
+}
+
+void Playlist::ClearUndoStackAfterRemoval() {
+
+  // The undo step for rows removed in several parts is still open, so the stack is cleared when it ends.
+  if (remove_items_undo_step_depth_ > 0) {
+    clear_undo_stack_ = true;
+  }
+  else {
+    undo_stack_->clear();
+  }
 
 }
 
@@ -2349,39 +2374,221 @@ void Playlist::EndRemoveItemsUndoStep() {
 
 }
 
-bool Playlist::removeRows(QList<int> &rows) {
+PlaylistItemPtrList Playlist::RemoveRowsWithoutUndo(const QList<int> &rows) {
 
-  if (rows.isEmpty()) {
-    return false;
+  if (rows.isEmpty() || rows.first() < 0 || rows.last() >= items_.count()) {
+    return PlaylistItemPtrList();
   }
 
-  // Start from the end to be sure that indices won't 'move' during the removal process
-  std::sort(rows.begin(), rows.end(), std::greater<int>());
-
-  // The sequences are removed separately, but undone as one step.
-  BeginRemoveItemsUndoStep(static_cast<int>(rows.count()));
-
-  bool success = true;
-  QList<int> part;
-  while (!rows.isEmpty()) {
-    // We're splitting the input list into sequences of consecutive numbers
-    part.append(rows.takeFirst());
-    while (!rows.isEmpty() && rows.first() == part.last() - 1) {
-      part.append(rows.takeFirst());
-    }
-
-    // And now we're removing the current sequence
-    if (!removeRows(part.last(), static_cast<int>(part.size()))) {
-      success = false;
-      break;
-    }
-
-    part.clear();
+  // Consecutive rows are removed as one range.
+  if (rows.last() - rows.first() + 1 == rows.count()) {
+    return RemoveItemsWithoutUndo(rows.first(), static_cast<int>(rows.count()));
   }
 
-  EndRemoveItemsUndoStep();
+  // Keep the metadata of the current item if it's removed, so the next track on the same album can still be found.
+  if (current_item_index_.isValid() && std::binary_search(rows.begin(), rows.end(), current_item_index_.row())) {
+    removed_current_item_metadata_ = current_item_metadata();
+  }
 
-  return success;
+  // Removing each part separately moves all the items after it, and updates the views and the play order, for each part.
+  Q_EMIT layoutAboutToBeChanged();
+
+  // The new row of each row, -1 for the removed rows.
+  QList<int> new_rows(items_.count(), -1);
+  PlaylistItemPtrList items;
+  items.reserve(rows.count());
+  PlaylistItemPtrList remaining_items;
+  remaining_items.reserve(items_.count() - rows.count());
+  qsizetype next_removed_row = 0;
+  for (int row = 0; row < items_.count(); ++row) {
+    if (next_removed_row < rows.count() && rows[next_removed_row] == row) {
+      items << items_[row];
+      ++next_removed_row;
+    }
+    else {
+      new_rows[row] = static_cast<int>(remaining_items.count());
+      remaining_items << items_[row];
+    }
+  }
+  items_ = remaining_items;
+  InvalidateItemRows();
+
+  QList<QUuid> signal_track_ids;
+  for (const PlaylistItemPtr &item : std::as_const(items)) {
+    items_by_uuid_.remove(item->uuid());
+    const int id = item->EffectiveMetadata().id();
+    const int source_id = item->EffectiveMetadata().source_id();
+    if (id != -1 && collection_items_[source_id].contains(id, item)) {
+      collection_items_[source_id].remove(id, item);
+    }
+    if (item->signal()) {
+      signal_track_ids << item->uuid();
+    }
+  }
+
+  // The indexes of the removed rows become invalid.
+  const QModelIndexList indexes = persistentIndexList();
+  for (const QModelIndex &idx : indexes) {
+    const int new_row = new_rows[idx.row()];
+    changePersistentIndex(idx, new_row == -1 ? QModelIndex() : index(new_row, idx.column(), idx.parent()));
+  }
+
+  // Count the removed virtual items up to and including the current virtual index, so the position in the shuffle order can be kept.
+  int removed_up_to_current_virtual_index = 0;
+  for (int i = 0; i <= current_virtual_index_ && i < virtual_items_.count(); ++i) {
+    if (new_rows[virtual_items_[i]] == -1) {
+      ++removed_up_to_current_virtual_index;
+    }
+  }
+
+  // Update virtual items
+  virtual_items_.removeIf([&new_rows](const int virtual_item) { return new_rows[virtual_item] == -1; });
+  for (int &virtual_item : virtual_items_) {
+    virtual_item = new_rows[virtual_item];
+  }
+
+  Q_EMIT layoutChanged();
+
+  Q_ASSERT(items_.count() == virtual_items_.count());
+
+  // Update current virtual index
+  if (current_item_index_.isValid()) {
+    current_virtual_index_ = static_cast<int>(virtual_items_.indexOf(current_item_index_.row()));
+  }
+  else {
+    current_virtual_index_ -= removed_up_to_current_virtual_index;
+  }
+
+  if (!signal_track_ids.isEmpty()) {
+    Q_EMIT PlaylistItemsRemoved(id_, signal_track_ids);
+  }
+
+  // PlaylistChanged is emitted when rows are removed, but not for a layout change.
+  Q_EMIT PlaylistChanged();
+
+  ScheduleSave();
+
+  return items;
+
+}
+
+void Playlist::InsertRowsWithoutUndo(const QList<int> &rows, const PlaylistItemPtrList &items) {
+
+  if (rows.isEmpty() || rows.count() != items.count() || rows.first() < 0 || rows.last() >= items_.count() + rows.count()) {
+    return;
+  }
+
+  // Consecutive rows are inserted as one range.
+  if (rows.last() - rows.first() + 1 == rows.count()) {
+    InsertItemsWithoutUndo(items, rows.first());
+    return;
+  }
+
+  Q_EMIT layoutAboutToBeChanged();
+
+  // The new row of each existing row.
+  QList<int> new_rows;
+  new_rows.reserve(items_.count());
+  PlaylistItemPtrList new_items;
+  new_items.reserve(items_.count() + items.count());
+  qsizetype next_inserted_row = 0;
+  qsizetype old_row = 0;
+  for (int row = 0; row < items_.count() + items.count(); ++row) {
+    if (next_inserted_row < rows.count() && rows[next_inserted_row] == row) {
+      new_items << items[next_inserted_row++];
+    }
+    else {
+      new_rows << row;
+      new_items << items_[old_row++];
+    }
+  }
+  const int old_count = static_cast<int>(items_.count());
+  items_ = new_items;
+  InvalidateItemRows();
+
+  bool has_generated_uuids = false;
+  // The inserted items to signal, with the track after which they are inserted, for each part.
+  QList<std::pair<QUuid, QList<QUuid>>> signal_track_ids;
+  int part_first_row = -1;
+  int signal_part_first_row = -1;
+  for (qsizetype i = 0; i < items.count(); ++i) {
+    const PlaylistItemPtr &item = items[i];
+    if (i == 0 || rows[i] != rows[i - 1] + 1) {
+      part_first_row = rows[i];
+    }
+    items_by_uuid_.insert(item->uuid(), item);
+
+    if (Song::IsLinkedCollectionSource(item->source())) {
+      const int id = item->EffectiveMetadata().id();
+      if (id != -1) {
+        collection_items_[item->EffectiveMetadata().source_id()].insert(id, item);
+      }
+    }
+
+    if (item->uuid_generated()) {
+      has_generated_uuids = true;
+    }
+    if (item->signal()) {
+      if (signal_part_first_row != part_first_row) {
+        signal_track_ids << std::make_pair(part_first_row > 0 ? items_[part_first_row - 1]->uuid() : QUuid(), QList<QUuid>());
+        signal_part_first_row = part_first_row;
+      }
+      signal_track_ids.last().second << item->uuid();
+      item->set_signal(false);
+    }
+  }
+
+  const QModelIndexList indexes = persistentIndexList();
+  for (const QModelIndex &idx : indexes) {
+    changePersistentIndex(idx, index(new_rows[idx.row()], idx.column(), idx.parent()));
+  }
+
+  // Update virtual items
+  for (int &virtual_item : virtual_items_) {
+    virtual_item = new_rows[virtual_item];
+  }
+  const PlaylistSequence::ShuffleMode shuffle_mode = ShuffleMode();
+  if (shuffle_mode == PlaylistSequence::ShuffleMode::All || shuffle_mode == PlaylistSequence::ShuffleMode::InsideAlbum) {
+    MergeShuffledVirtualItems(rows);
+  }
+  else {
+    // With shuffle off the virtual items are in order, so the new items go to the same positions.
+    // Album and grouping shuffle are reshuffled below.
+    QList<int> merged_virtual_items;
+    merged_virtual_items.reserve(virtual_items_.count() + rows.count());
+    std::merge(virtual_items_.cbegin(), virtual_items_.cend(), rows.cbegin(), rows.cend(), std::back_inserter(merged_virtual_items));
+    virtual_items_ = merged_virtual_items;
+  }
+
+  Q_EMIT layoutChanged();
+
+  Q_ASSERT(items_.count() == virtual_items_.count());
+
+  // Update current virtual index
+  if (current_item_index_.isValid()) {
+    current_virtual_index_ = static_cast<int>(virtual_items_.indexOf(current_item_index_.row()));
+  }
+  else if (shuffle_mode == PlaylistSequence::ShuffleMode::Off && current_virtual_index_ >= 0) {
+    current_virtual_index_ = current_virtual_index_ < old_count ? new_rows[current_virtual_index_] : current_virtual_index_ + static_cast<int>(rows.count());
+  }
+
+  for (const std::pair<QUuid, QList<QUuid>> &part : std::as_const(signal_track_ids)) {
+    Q_EMIT PlaylistItemsAdded(id_, part.second, part.first);
+  }
+
+  if (shuffle_mode == PlaylistSequence::ShuffleMode::Albums || shuffle_mode == PlaylistSequence::ShuffleMode::Grouping) {
+    ReshuffleIndices();
+  }
+
+  // PlaylistChanged is emitted when rows are inserted, but not for a layout change.
+  Q_EMIT PlaylistChanged();
+
+  if (has_generated_uuids) {
+    ForceScheduleSave();
+  }
+  else {
+    ScheduleSave();
+  }
 
 }
 

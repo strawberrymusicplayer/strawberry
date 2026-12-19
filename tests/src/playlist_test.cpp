@@ -2752,6 +2752,99 @@ TEST_F(PlaylistTest, ScatteredRemovalTooBigToUndoClearsUndoStack) {
 
 }
 
+// Rows which are not consecutive are removed and undone in one layout change, instead of a removal for each part, which moved all the rows after it and updated the views each time.
+TEST_F(PlaylistTest, ScatteredRemovalIsOneLayoutChange) {
+
+  PlaylistItemPtrList items;
+  for (const QString &title : {u"A"_s, u"B"_s, u"C"_s, u"D"_s, u"E"_s, u"F"_s}) {
+    items << MakeMockItemP(title);
+  }
+  playlist_.InsertItems(items);
+  playlist_.set_current_row(3);
+  playlist_.queue()->ToggleTracks(QModelIndexList() << playlist_.index(0, 0) << playlist_.index(1, 0));
+  const QPersistentModelIndex e_index(playlist_.index(4, 0));
+  const QPersistentModelIndex f_index(playlist_.index(5, 0));
+  const int undo_count = playlist_.undo_stack()->count();
+
+  QSignalSpy rows_removed_spy(&playlist_, &Playlist::rowsRemoved);
+  QSignalSpy rows_inserted_spy(&playlist_, &Playlist::rowsInserted);
+  QSignalSpy layout_changed_spy(&playlist_, &Playlist::layoutChanged);
+  QSignalSpy playlist_changed_spy(&playlist_, &Playlist::PlaylistChanged);
+
+  ASSERT_TRUE(playlist_.removeRows(QList<int>() << 4 << 0 << 2));
+  ASSERT_EQ(3, playlist_.rowCount(QModelIndex()));
+  EXPECT_EQ(u"B"_s, TitleAt(playlist_, 0));
+  EXPECT_EQ(u"D"_s, TitleAt(playlist_, 1));
+  EXPECT_EQ(u"F"_s, TitleAt(playlist_, 2));
+  EXPECT_EQ(0, rows_removed_spy.count());
+  EXPECT_EQ(1, layout_changed_spy.count());
+  EXPECT_EQ(1, playlist_changed_spy.count());
+  EXPECT_EQ(undo_count + 1, playlist_.undo_stack()->count());
+  EXPECT_EQ(u"remove 3 songs"_s, playlist_.undo_stack()->undoText());
+  EXPECT_EQ(1, playlist_.current_row());
+  EXPECT_FALSE(e_index.isValid());
+  EXPECT_EQ(2, f_index.row());
+  EXPECT_EQ(QList<int>() << 0 << 1 << 2, VirtualOrder());
+  // The removed row is removed from the queue.
+  EXPECT_EQ(1, playlist_.queue()->rowCount());
+  EXPECT_TRUE(playlist_.queue()->ContainsSourceRow(0));
+
+  playlist_.undo_stack()->undo();
+  ASSERT_EQ(6, playlist_.rowCount(QModelIndex()));
+  for (int row = 0; row < items.count(); ++row) {
+    EXPECT_EQ(items[row], playlist_.item_at(row));
+  }
+  EXPECT_EQ(0, rows_inserted_spy.count());
+  EXPECT_EQ(2, layout_changed_spy.count());
+  EXPECT_EQ(2, playlist_changed_spy.count());
+  EXPECT_EQ(3, playlist_.current_row());
+  EXPECT_EQ(5, f_index.row());
+  EXPECT_EQ(QList<int>() << 0 << 1 << 2 << 3 << 4 << 5, VirtualOrder());
+
+  playlist_.undo_stack()->redo();
+  ASSERT_EQ(3, playlist_.rowCount(QModelIndex()));
+  EXPECT_EQ(u"B"_s, TitleAt(playlist_, 0));
+  EXPECT_EQ(u"D"_s, TitleAt(playlist_, 1));
+  EXPECT_EQ(u"F"_s, TitleAt(playlist_, 2));
+  EXPECT_EQ(0, rows_removed_spy.count());
+
+}
+
+// With shuffle, removing and undoing rows which are not consecutive keeps the shuffle order of the other rows.
+TEST_F(PlaylistTest, ScatteredRemovalWithShuffleKeepsOrder) {
+
+  PlaylistItemPtrList items;
+  for (int i = 0; i < 6; ++i) {
+    items << MakeMockItemP(QString::number(i));
+  }
+  playlist_.InsertItems(items);
+
+  playlist_.sequence()->SetShuffleMode(PlaylistSequence::ShuffleMode::All);
+  playlist_.set_current_row(2);
+
+  // Shuffle order 4, 0, 2 (current), 5, 1, 3.
+  SetVirtualOrder(QList<int>() << 4 << 0 << 2 << 5 << 1 << 3, 2);
+
+  // Row 4 is before the current track in the shuffle order, row 1 is after it.
+  ASSERT_TRUE(playlist_.removeRows(QList<int>() << 1 << 4));
+  ASSERT_EQ(4, playlist_.rowCount(QModelIndex()));
+  ASSERT_EQ(1, playlist_.current_row());
+
+  // The rows of the items 0, 2, 3 and 5 are now 0, 1, 2 and 3.
+  EXPECT_EQ(QList<int>() << 0 << 1 << 3 << 2, VirtualOrder());
+  EXPECT_EQ(items[5], playlist_.item_at(playlist_.next_row()));
+
+  // The items are inserted again after the current track in the shuffle order.
+  playlist_.undo_stack()->undo();
+  ASSERT_EQ(6, playlist_.rowCount(QModelIndex()));
+  ASSERT_EQ(2, playlist_.current_row());
+  const QList<int> virtual_order = VirtualOrder();
+  EXPECT_EQ(QList<int>() << 0 << 1 << 2 << 3 << 4 << 5, Sorted(virtual_order));
+  EXPECT_EQ(QList<int>() << 0 << 2, virtual_order.first(2));
+  EXPECT_LT(virtual_order.indexOf(5), virtual_order.indexOf(3));
+
+}
+
 // Removing many rows at once, with and without undo, keeps the current row on the same item.
 TEST_F(PlaylistTest, RemoveManyRowsKeepsCurrentItem) {
 

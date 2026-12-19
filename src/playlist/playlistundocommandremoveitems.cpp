@@ -17,25 +17,43 @@
  *
  */
 
+#include <algorithm>
+#include <numeric>
+
 #include <QObject>
+#include <QList>
 
 #include "playlist.h"
 #include "playlistundocommandremoveitems.h"
 
-PlaylistUndoCommandRemoveItems::PlaylistUndoCommandRemoveItems(Playlist *playlist, const int pos, const int count) : PlaylistUndoCommandBase(playlist), pos_(pos), count_(count) {
+namespace {
 
-  setText(QObject::tr("remove %n songs", "", count));
+QList<int> ConsecutiveRows(const int pos, const int count) {
+
+  QList<int> rows(std::max(count, 0));
+  std::iota(rows.begin(), rows.end(), pos);
+  return rows;
+
+}
+
+}  // namespace
+
+PlaylistUndoCommandRemoveItems::PlaylistUndoCommandRemoveItems(Playlist *playlist, const int pos, const int count) : PlaylistUndoCommandRemoveItems(playlist, ConsecutiveRows(pos, count)) {}
+
+PlaylistUndoCommandRemoveItems::PlaylistUndoCommandRemoveItems(Playlist *playlist, const QList<int> &rows) : PlaylistUndoCommandBase(playlist), rows_(rows) {
+
+  setText(QObject::tr("remove %n songs", "", static_cast<int>(rows.count())));
 
 }
 
 void PlaylistUndoCommandRemoveItems::redo() {
 
-  items_ = playlist_->RemoveItemsWithoutUndo(pos_, count_);
+  items_ = playlist_->RemoveRowsWithoutUndo(rows_);
 
 }
 
 void PlaylistUndoCommandRemoveItems::undo() {
 
-  playlist_->InsertItemsWithoutUndo(items_, pos_);
+  playlist_->InsertRowsWithoutUndo(rows_, items_);
 
 }

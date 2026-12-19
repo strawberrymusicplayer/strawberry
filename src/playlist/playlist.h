@@ -256,6 +256,7 @@ class Playlist : public QAbstractListModel {
   // Rows removed in several parts, like the ranges of a selection, are undone as one step, the parts are removed between these calls.
   void BeginRemoveItemsUndoStep(const int count);
   void EndRemoveItemsUndoStep();
+  bool removeRows(const QList<int> &rows);
 
   bool scrobbled() const { return scrobbled_; }
   void set_scrobbled(const bool state) { scrobbled_ = state; }
@@ -408,6 +409,10 @@ class Playlist : public QAbstractListModel {
   // Modify the playlist without changing the undo stack.  These are used by our friends in PlaylistUndoCommands
   void InsertItemsWithoutUndo(const PlaylistItemPtrList &items, const int pos, const bool enqueue = false, const bool enqueue_next = false);
   PlaylistItemPtrList RemoveItemsWithoutUndo(const int row, const int count);
+  PlaylistItemPtrList RemoveRowsWithoutUndo(const QList<int> &rows);
+  void InsertRowsWithoutUndo(const QList<int> &rows, const PlaylistItemPtrList &items);
+  void MergeShuffledVirtualItems(QList<int> new_rows);
+  void ClearUndoStackAfterRemoval();
   void MoveItemsWithoutUndo(const QList<int> &source_rows, int pos);
   void MoveItemWithoutUndo(const int source, const int dest);
   void MoveItemsWithoutUndo(int start, const QList<int> &dest_rows);
@@ -421,9 +426,6 @@ class Playlist : public QAbstractListModel {
   void InvalidateItemRows();
 
   void RemoveItemsNotInQueue();
-
-  // Removes rows with given indices from this playlist.
-  bool removeRows(QList<int> &rows);
 
   void TurnOnDynamicPlaylist(PlaylistGeneratorPtr gen);
   void ResetDynamicItemsPending();
