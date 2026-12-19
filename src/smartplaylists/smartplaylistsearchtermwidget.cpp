@@ -38,7 +38,7 @@
 #include "core/iconloader.h"
 #include "utilities/colorutils.h"
 #include "playlist/playlist.h"
-#include "playlist/playlistdelegates.h"
+#include "playlist/tagcompleter.h"
 #include "smartplaylistsearchterm.h"
 #include "smartplaylistsearchtermwidget.h"
 #include "smartplaylistsearchtermwidgetoverlay.h"

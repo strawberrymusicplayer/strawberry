@@ -108,7 +108,7 @@
 #include "widgets/ratingbox.h"
 #include "collection/collectionbackend.h"
 #include "playlist/playlist.h"
-#include "playlist/playlistdelegates.h"
+#include "playlist/tagcompleter.h"
 #ifdef HAVE_TAGFETCHER
 #  include "tagfetcher/tagfetcher.h"
 #  include "trackselectiondialog.h"

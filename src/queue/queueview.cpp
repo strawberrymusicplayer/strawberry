@@ -39,7 +39,7 @@
 #include "core/iconloader.h"
 #include "core/settings.h"
 #include "playlist/playlist.h"
-#include "playlist/playlistdelegates.h"
+#include "playlist/queueditemdelegate.h"
 #include "playlist/playlistmanager.h"
 #include "queue.h"
 #include "queueview.h"

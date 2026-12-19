@@ -700,7 +700,21 @@ set(SOURCES
   src/playlist/playlist.cpp
   src/playlist/playlistbackend.cpp
   src/playlist/playlistcontainer.cpp
-  src/playlist/playlistdelegates.cpp
+  src/playlist/queueditemdelegate.cpp
+  src/playlist/playlistdelegatebase.cpp
+  src/playlist/lengthitemdelegate.cpp
+  src/playlist/sizeitemdelegate.cpp
+  src/playlist/dateitemdelegate.cpp
+  src/playlist/lastplayeditemdelegate.cpp
+  src/playlist/filetypeitemdelegate.cpp
+  src/playlist/textitemdelegate.cpp
+  src/playlist/tagcompleter.cpp
+  src/playlist/tagcompletionitemdelegate.cpp
+  src/playlist/nativeseparatorsdelegate.cpp
+  src/playlist/songsourcedelegate.cpp
+  src/playlist/ratingitemdelegate.cpp
+  src/playlist/ebur128loudnesslufsitemdelegate.cpp
+  src/playlist/ebur128loudnessrangeluitemdelegate.cpp
   src/playlist/playlistfilter.cpp
   src/playlist/playlistheader.cpp
   src/playlist/playlistitem.cpp
@@ -1033,7 +1047,21 @@ set(HEADERS
   src/playlist/playlist.h
   src/playlist/playlistbackend.h
   src/playlist/playlistcontainer.h
-  src/playlist/playlistdelegates.h
+  src/playlist/queueditemdelegate.h
+  src/playlist/playlistdelegatebase.h
+  src/playlist/lengthitemdelegate.h
+  src/playlist/sizeitemdelegate.h
+  src/playlist/dateitemdelegate.h
+  src/playlist/lastplayeditemdelegate.h
+  src/playlist/filetypeitemdelegate.h
+  src/playlist/textitemdelegate.h
+  src/playlist/tagcompleter.h
+  src/playlist/tagcompletionitemdelegate.h
+  src/playlist/nativeseparatorsdelegate.h
+  src/playlist/songsourcedelegate.h
+  src/playlist/ratingitemdelegate.h
+  src/playlist/ebur128loudnesslufsitemdelegate.h
+  src/playlist/ebur128loudnessrangeluitemdelegate.h
   src/playlist/playlistfilter.h
   src/playlist/playlistheader.h
   src/playlist/playlistlistcontainer.h

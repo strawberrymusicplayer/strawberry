@@ -45,7 +45,7 @@
 #include "core/database.h"
 #include "core/song.h"
 #include "playlist/playlist.h"
-#include "playlist/playlistdelegates.h"
+#include "playlist/tagcompleter.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
 #include "smartplaylists/smartplaylistsearchterm.h"

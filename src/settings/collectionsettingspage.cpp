@@ -56,7 +56,7 @@
 #include "collection/collectiondirectorymodel.h"
 #include "collectionsettingspage.h"
 #include "collectionsettingsdirectorymodel.h"
-#include "playlist/playlistdelegates.h"
+#include "playlist/nativeseparatorsdelegate.h"
 #include "settings/settingsdialog.h"
 #include "settings/settingspage.h"
 #include "constants/collectionsettings.h"
