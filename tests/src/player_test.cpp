@@ -27,6 +27,8 @@
 #include <gst/gst.h>
 
 #include <QAbstractItemView>
+#include <QAtomicInt>
+#include <QByteArray>
 #include <QCoreApplication>
 #include <QEvent>
 #include <QHeaderView>
@@ -77,6 +79,7 @@
 #include "playlist/playlistmanager.h"
 #include "playlist/playlistsequence.h"
 #include "playlist/playlistview.h"
+#include "smartplaylists/playlistgenerator.h"
 #include "tagger/taggerclient.h"
 #include "mock_settingsprovider.h"
 
@@ -166,6 +169,31 @@ class TestEngine : public EngineBase {
   quint64 played_offset_nanosec = 0;
   QList<QUrl> played_urls;
   QList<QUrl> preloaded_urls;
+};
+
+// Generates songs with increasing numbers for a dynamic playlist.
+class TestDynamicGenerator : public PlaylistGenerator {
+ public:
+  Type type() const override { return Type::Query; }
+  void Load(const QByteArray &data) override { Q_UNUSED(data) }
+  QByteArray Save() const override { return QByteArray(); }
+  bool is_dynamic() const override { return true; }
+  int GetDynamicFuture() override { return 4; }
+  PlaylistItemPtrList Generate() override { return GenerateMore(GetDynamicFuture()); }
+  PlaylistItemPtrList GenerateMore(const int count) override {
+    PlaylistItemPtrList items;
+    for (int i = 0; i < count; ++i) {
+      const QString title = u"generated"_s + QString::number(next_number_.fetchAndAddRelaxed(1));
+      Song song(Song::Source::Stream);
+      song.Init(title, u"Artist"_s, u"Album"_s, 123);
+      song.set_url(QUrl(u"test:"_s + title));
+      items << PlaylistItem::NewFromSong(song);
+    }
+    return items;
+  }
+
+ private:
+  QAtomicInt next_number_;
 };
 
 }  // namespace
@@ -718,6 +746,34 @@ TEST_F(PlayerTest, NextAndPreviousPlayWhenStopped) {
     ASSERT_TRUE(player_->GetCurrentItem());
     EXPECT_EQ(u"second"_s, player_->GetCurrentItem()->EffectiveMetadata().title());
   }
+
+}
+
+// Regression test: in a dynamic playlist, Previous played another track when the previous track was after the current track, since it's moved after the history when it's set as the current track.
+TEST_F(PlayerTest, PreviousInDynamicPlaylistPlaysPreviousTrack) {
+
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertSmartPlaylist(make_shared<TestDynamicGenerator>());
+  ASSERT_TRUE(playlist->is_dynamic());
+  ASSERT_TRUE(QTest::qWaitFor([playlist]() { return playlist->rowCount() >= 6; }));
+
+  for (int row = 0; row < 4; ++row) {
+    PlayTrackLoadingAsynchronously(row);
+    if (HasFatalFailure()) return;
+    ASSERT_EQ(row, playlist->current_row());
+  }
+  const PlaylistItemPtr previous_item = player_->GetCurrentItem();
+
+  // A track in the history is played again, so the tracks after it are not in the history anymore.
+  PlayTrackLoadingAsynchronously(0);
+  if (HasFatalFailure()) return;
+  ASSERT_EQ(3, playlist->previous_row());
+
+  player_->Previous();
+
+  EXPECT_EQ(previous_item, player_->GetCurrentItem());
+  EXPECT_EQ(previous_item, playlist->current_item());
+  EXPECT_EQ(1, playlist->current_row());
 
 }
 

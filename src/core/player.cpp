@@ -803,12 +803,13 @@ void Player::PreviousItem(const EngineBase::TrackChangeFlags change) {
   }
 
   const int i = playlist_manager_->active()->take_previous_row(ignore_repeat_track);
-  playlist_manager_->active()->set_current_row(i, Playlist::AutoScroll::Always, false);
   if (i == -1) {
+    playlist_manager_->active()->set_current_row(i);
     Stop();
     return;
   }
 
+  // PlayAt() sets the current row, in a dynamic playlist this can move the track to another row, so the row can't be used after it's set.
   PlayAt(i, false, 0, change, Playlist::AutoScroll::Always, false);
 
 }
