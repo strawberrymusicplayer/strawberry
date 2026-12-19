@@ -40,6 +40,7 @@
 #include <QPoint>
 #include <QPointF>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QStandardItem>
@@ -70,6 +71,7 @@
 #include "playlist/playlist.h"
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistcontainer.h"
+#include "playlist/playlistheader.h"
 #include "playlist/playlistitem.h"
 #include "playlist/playlistlistcontainer.h"
 #include "playlist/playlistlistmodel.h"
@@ -1434,6 +1436,86 @@ TEST_F(PlaylistManagerTest, PlaylistsPanelKeepsPlayIcon) {
   EXPECT_EQ(model->playlist_icon().cacheKey(), icon_key(other_id));
   container.ActivePlaying();
   EXPECT_EQ(play_icon_key, icon_key(other_id));
+
+}
+
+// Regression test: the saved rating lock was only used for the check mark in the header menu, the ratings could be changed after a restart, and the lock was then saved as off.
+TEST_F(PlaylistManagerTest, RatingLockIsRestored) {
+
+  const auto settings_guard = qScopeGuard([]() { Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup)); });
+  const auto set_locked = [](const bool locked) {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kRatingLocked, locked);
+    s.endGroup();
+  };
+  const auto saved_locked = []() {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    return s.value(PlaylistSettings::kRatingLocked).toBool();
+  };
+
+  WaitForOpenPlaylistsRestored();
+  collection_backend_->AddDirectory(temp_dir_.path());
+  Song song(Song::Source::Collection);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_directory_id(1);
+  song.set_url(QUrl::fromLocalFile(temp_dir_.filePath(u"song.mp3"_s)));
+  song.set_filetype(Song::FileType::MPEG);
+  song.set_mtime(1);
+  song.set_ctime(1);
+  song.set_filesize(1);
+  collection_backend_->AddOrUpdateSongs(SongList() << song);
+  const SongList collection_songs = collection_backend_->GetAllSongs();
+  ASSERT_EQ(1, collection_songs.count());
+  Playlist *playlist = playlist_manager_->current();
+  playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(collection_songs.first()));
+
+  const int rating_column = static_cast<int>(Playlist::Column::Rating);
+  const auto show_view = [playlist, rating_column](PlaylistView *view) {
+    view->setModel(playlist->filter());
+    view->SetPlaylist(playlist);
+    view->setHeaderHidden(true);
+    for (int column = 0; column < view->header()->count(); ++column) {
+      view->header()->setSectionHidden(column, column != rating_column);
+    }
+    view->resize(300, 300);
+    view->show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(view));
+    ASSERT_TRUE(view->model()->index(0, rating_column).data(Playlist::Role_CanSetRating).toBool());
+  };
+  const auto click_rating = [rating_column](PlaylistView *view) {
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, view->visualRect(view->model()->index(0, rating_column)).center());
+    QCoreApplication::processEvents();
+  };
+  const auto rating = [this]() { return collection_backend_->GetAllSongs().value(0).rating(); };
+  const float old_rating = rating();
+
+  set_locked(true);
+  {
+    PlaylistView view;
+    show_view(&view);
+    if (HasFatalFailure()) return;
+    click_rating(&view);
+    EXPECT_FLOAT_EQ(old_rating, rating());
+    view.SaveSettings();
+    EXPECT_TRUE(saved_locked());
+
+    // Unlocked from the header menu.
+    PlaylistHeader *header = view.findChild<PlaylistHeader*>();
+    ASSERT_NE(nullptr, header);
+    Q_EMIT header->SectionRatingLockStatusChanged(false);
+    view.SaveSettings();
+    EXPECT_FALSE(saved_locked());
+  }
+  {
+    PlaylistView view;
+    show_view(&view);
+    if (HasFatalFailure()) return;
+    click_rating(&view);
+    EXPECT_GT(rating(), 0.0F);
+    EXPECT_NE(old_rating, rating());
+  }
 
 }
 

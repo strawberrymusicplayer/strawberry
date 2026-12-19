@@ -350,6 +350,7 @@ void PlaylistView::LoadHeaderState() {
       column_alignment_.clear();
     }
   }
+  rating_locked_ = s.value(PlaylistSettings::kRatingLocked, PlaylistSettings::kDefaultRatingLocked).toBool();
   s.endGroup();
 
   if (column_alignment_.isEmpty()) {
