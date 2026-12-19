@@ -2046,6 +2046,7 @@ void MainWindow::AddToPlaylist(QMimeData *q_mimedata) {
 
   if (!q_mimedata) return;
 
+  bool new_playlist = false;
   if (MimeData *mimedata = qobject_cast<MimeData*>(q_mimedata)) {
     // Should we replace the flags with the user's preference?
     if (mimedata->override_user_settings_) {
@@ -2065,8 +2066,16 @@ void MainWindow::AddToPlaylist(QMimeData *q_mimedata) {
       delete q_mimedata;
       return;
     }
+    new_playlist = mimedata->open_in_new_playlist_;
   }
-  app_->playlist_manager()->current()->dropMimeData(q_mimedata, Qt::CopyAction, -1, 0, QModelIndex());
+
+  Playlist *playlist = app_->playlist_manager()->current();
+  if (new_playlist) {
+    playlist->DropMimeDataInNewPlaylist(q_mimedata, Qt::CopyAction);
+  }
+  else {
+    playlist->dropMimeData(q_mimedata, Qt::CopyAction, -1, 0, QModelIndex());
+  }
   delete q_mimedata;
 
 }

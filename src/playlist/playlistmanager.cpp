@@ -324,7 +324,7 @@ void PlaylistManager::Load(const QString &filename) {
 
   Playlist *playlist = AddPlaylist(id, fileinfo.completeBaseName(), QString(), QString(), false);
 
-  playlist->InsertUrls(QList<QUrl>() << QUrl::fromLocalFile(filename));
+  playlist->InsertUrls(QList<QUrl>() << QUrl::fromLocalFile(filename), -1, false, false, false, false, true);
 
 }
 

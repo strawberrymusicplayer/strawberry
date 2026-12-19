@@ -55,13 +55,14 @@ SongLoaderInserter::SongLoaderInserter(const SharedPtr<TaskManager> task_manager
       enqueue_(false),
       enqueue_next_(false),
       signal_(false),
+      new_playlist_(false),
       cancelled_(false),
       load_metadata_first_(false),
       destination_released_(false) {}
 
 SongLoaderInserter::~SongLoaderInserter() { qDeleteAll(pending_); }
 
-void SongLoaderInserter::Load(Playlist *destination, const int row, const bool play_now, const bool enqueue, const bool enqueue_next, const QList<QUrl> &urls, const bool signal) {
+void SongLoaderInserter::Load(Playlist *destination, const int row, const bool play_now, const bool enqueue, const bool enqueue_next, const QList<QUrl> &urls, const bool signal, const bool new_playlist) {
 
   destination_ = destination;
   row_ = row;
@@ -69,6 +70,7 @@ void SongLoaderInserter::Load(Playlist *destination, const int row, const bool p
   enqueue_ = enqueue;
   enqueue_next_ = enqueue_next;
   signal_ = signal;
+  new_playlist_ = new_playlist;
   load_metadata_first_ = destination->insert_uses_metadata();
 
   QObject::connect(destination, &Playlist::destroyed, this, &SongLoaderInserter::ReleaseDestination);
@@ -233,7 +235,7 @@ void SongLoaderInserter::InsertSongs() {
 
   // Insert songs (that haven't been completely loaded) to allow user to see and play them while not loaded completely
   if (destination_ && !cancelled_) {
-    const QList<QUuid> uuids = destination_->InsertSongsOrCollectionItems(songs_, playlist_name_, row_, play_now_, enqueue_, enqueue_next_, signal_);
+    const QList<QUuid> uuids = destination_->InsertSongsOrCollectionItems(songs_, new_playlist_ ? playlist_name_ : QString(), row_, play_now_, enqueue_, enqueue_next_, signal_);
     inserted_uuids_ = QSet<QUuid>(uuids.begin(), uuids.end());
   }
 

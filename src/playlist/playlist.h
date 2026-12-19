@@ -321,6 +321,9 @@ class Playlist : public QAbstractListModel {
   QMimeData *mimeData(const QModelIndexList &indexes) const override;
   bool dropMimeData(const QMimeData *data, Qt::DropAction action, const int row, const int column, const QModelIndex &parent_index) override;
 
+  // Inserts the data in this playlist, which was just created for it, so it's renamed if the data is a playlist file with a name.
+  bool DropMimeDataInNewPlaylist(const QMimeData *data, const Qt::DropAction action);
+
   // Returns true if the data are rows dragged from this playlist.
   bool IsDraggedFromThisPlaylist(const QMimeData *data) const;
   void sort(const int sort_column_number, const Qt::SortOrder sort_order) override;
@@ -372,7 +375,8 @@ class Playlist : public QAbstractListModel {
 
   void SetColumnAlignment(const ColumnAlignmentMap &alignment);
 
-  void InsertUrls(const QList<QUrl> &urls, const int pos = -1, const bool play_now = false, const bool enqueue = false, const bool enqueue_next = false, const bool signal = false);
+  // If new_playlist is set, the playlist was just created for the URLs, and is renamed if they have a playlist file with a name.
+  void InsertUrls(const QList<QUrl> &urls, const int pos = -1, const bool play_now = false, const bool enqueue = false, const bool enqueue_next = false, const bool signal = false, const bool new_playlist = false);
   // Removes items with given indices from the playlist. This operation is not undoable.
   void RemoveItemsWithoutUndo(const QList<int> &indicesIn);
 
@@ -413,6 +417,8 @@ class Playlist : public QAbstractListModel {
   void Rename(const int id, const QString &name);
 
  private:
+  bool InsertMimeData(const QMimeData *data, const Qt::DropAction action, const int row, const bool new_playlist);
+
   void Restore();
   void StartRestore();
 

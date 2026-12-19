@@ -1122,6 +1122,16 @@ bool Playlist::dropMimeData(const QMimeData *data, Qt::DropAction action, const 
   Q_UNUSED(column)
   Q_UNUSED(parent_index)
 
+  return InsertMimeData(data, action, row, false);
+
+}
+
+bool Playlist::DropMimeDataInNewPlaylist(const QMimeData *data, const Qt::DropAction action) {
+  return InsertMimeData(data, action, -1, true);
+}
+
+bool Playlist::InsertMimeData(const QMimeData *data, const Qt::DropAction action, const int row, const bool new_playlist) {
+
   if (action == Qt::IgnoreAction) return false;
 
   bool play_now = false;
@@ -1205,7 +1215,7 @@ bool Playlist::dropMimeData(const QMimeData *data, Qt::DropAction action, const 
   }
   else if (data->hasUrls()) {
     // URL list dragged from the file list or some other app, or rows dragged from a playlist of another instance
-    InsertUrls(data->urls(), row, play_now, enqueue_now, enqueue_next_now);
+    InsertUrls(data->urls(), row, play_now, enqueue_now, enqueue_next_now, false, new_playlist);
   }
   else if (data->hasFormat(QLatin1String(kRowsMimetype))) {
     // Rows of another instance without URLs, the rows are only valid in the instance they were dragged from.
@@ -1223,12 +1233,12 @@ bool Playlist::IsDraggedFromThisPlaylist(const QMimeData *data) const {
 
 }
 
-void Playlist::InsertUrls(const QList<QUrl> &urls, const int pos, const bool play_now, const bool enqueue, const bool enqueue_next, const bool signal) {
+void Playlist::InsertUrls(const QList<QUrl> &urls, const int pos, const bool play_now, const bool enqueue, const bool enqueue_next, const bool signal, const bool new_playlist) {
 
   SongLoaderInserter *inserter = new SongLoaderInserter(task_manager_, tagger_client_, url_handlers_, collection_backend_);
   QObject::connect(inserter, &SongLoaderInserter::Error, this, &Playlist::Error);
 
-  inserter->Load(this, pos, play_now, enqueue, enqueue_next, urls, signal);
+  inserter->Load(this, pos, play_now, enqueue, enqueue_next, urls, signal, new_playlist);
 
 }
 

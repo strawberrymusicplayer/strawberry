@@ -803,6 +803,66 @@ TEST_F(PlaylistManagerTest, ReplacingPlaylistCancelsUrlsBeingLoaded) {
 
 }
 
+// Regression test: adding an XSPF file with a title to an existing playlist renamed the playlist, the title is only used for a playlist created for the file.
+TEST_F(PlaylistManagerTest, PlaylistFileOnlyRenamesNewPlaylist) {
+
+  WaitForOpenPlaylistsRestored();
+  const QString path = temp_dir_.filePath(u"file name.xspf"_s);
+  {
+    QFile file(path);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?><playlist version=\"1\" xmlns=\"http://xspf.org/ns/0/\"><title>File title</title><trackList><track><location>http://127.0.0.1/one.mp3</location><title>One</title></track></trackList></playlist>");
+  }
+  const QUrl url = QUrl::fromLocalFile(path);
+
+  // Added to, and replacing the songs of, an existing playlist.
+  ASSERT_TRUE(playlist_manager_->New(u"My name"_s));
+  const int id = playlist_manager_->current_id();
+  Playlist *playlist = playlist_manager_->current();
+  for (const bool clear_first : {false, true}) {
+    SCOPED_TRACE(clear_first);
+    playlist->Clear();
+    DropUrl(playlist, url, clear_first);
+    WaitForLoadedUrls(playlist, 1);
+    if (HasFatalFailure()) return;
+    EXPECT_EQ(u"My name"_s, playlist_manager_->playlist_name(id));
+  }
+
+  // Dropped in a playlist created for the file.
+  ASSERT_TRUE(playlist_manager_->New(u"New"_s));
+  const int new_id = playlist_manager_->current_id();
+  ASSERT_NE(id, new_id);
+  MimeData mimedata;
+  mimedata.setUrls(QList<QUrl>() << url);
+  ASSERT_TRUE(playlist_manager_->current()->DropMimeDataInNewPlaylist(&mimedata, Qt::CopyAction));
+  WaitForLoadedUrls(playlist_manager_->current(), 1);
+  if (HasFatalFailure()) return;
+  EXPECT_EQ(u"File title"_s, playlist_manager_->playlist_name(new_id));
+  EXPECT_EQ(u"My name"_s, playlist_manager_->playlist_name(id));
+
+  // Renamed by the user, and the file is added again.
+  playlist_manager_->Rename(new_id, u"Other name"_s);
+  DropUrl(playlist_manager_->current(), url, false);
+  WaitForLoadedUrls(playlist_manager_->current(), 2);
+  if (HasFatalFailure()) return;
+  EXPECT_EQ(u"Other name"_s, playlist_manager_->playlist_name(new_id));
+
+  // Load playlist.
+  const QList<Playlist*> old_playlists = playlist_manager_->GetAllPlaylists();
+  playlist_manager_->Load(path);
+  Playlist *loaded_playlist = nullptr;
+  const QList<Playlist*> playlists = playlist_manager_->GetAllPlaylists();
+  for (Playlist *open_playlist : playlists) {
+    if (!old_playlists.contains(open_playlist)) loaded_playlist = open_playlist;
+  }
+  ASSERT_NE(nullptr, loaded_playlist);
+  EXPECT_EQ(u"file name"_s, playlist_manager_->playlist_name(loaded_playlist->id()));
+  WaitForLoadedUrls(loaded_playlist, 1);
+  if (HasFatalFailure()) return;
+  EXPECT_EQ(u"File title"_s, playlist_manager_->playlist_name(loaded_playlist->id()));
+
+}
+
 // Regression test: URLs still being loaded when the playlist was cleared were inserted in the cleared playlist.
 TEST_F(PlaylistManagerTest, ClearingPlaylistCancelsUrlsBeingLoaded) {
 
