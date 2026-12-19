@@ -42,6 +42,7 @@
 #include <QPointer>
 #include <QScrollBar>
 #include <QSignalSpy>
+#include <QStandardItem>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -70,6 +71,8 @@
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistcontainer.h"
 #include "playlist/playlistitem.h"
+#include "playlist/playlistlistcontainer.h"
+#include "playlist/playlistlistmodel.h"
 #include "playlist/playlistmanager.h"
 #include "smartplaylists/playlistgenerator.h"
 #include "playlist/playlistsequence.h"
@@ -1369,6 +1372,68 @@ TEST_F(PlaylistScrollPositionTest, RestoredPlaylistScrollsToLastPlayed) {
   QCoreApplication::processEvents();
   EXPECT_EQ(150, playlist_manager_->playlist(first_id)->last_played_row());
   EXPECT_TRUE(RowIsVisible(150));
+
+}
+
+// Regression test: the play icon was replaced with the playlist icon when the Playlists panel was shown for the first time, and it was missing when the active playlist was added to the panel while playing.
+TEST_F(PlaylistManagerTest, PlaylistsPanelKeepsPlayIcon) {
+
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->New(u"Active"_s);
+  const int active_id = playlist_manager_->current_id();
+  playlist_manager_->New(u"Other"_s);
+  const int other_id = playlist_manager_->current_id();
+  WaitForOpenPlaylistsRestored();
+
+  PlaylistListContainer container;
+  container.Init(task_manager_, tagger_client_, SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }), playlist_backend_, nullptr, nullptr);
+  const PlaylistListModel *model = container.findChild<PlaylistListModel*>();
+  ASSERT_NE(nullptr, model);
+  const auto icon_key = [model](const int id) {
+    const QStandardItem *item = model->PlaylistById(id);
+    return item ? item->icon().cacheKey() : -1;
+  };
+
+  // The playlists are added to the panel when they are favorited, the active one while it's already playing.
+  playlist_manager_->Favorite(other_id, true);
+  playlist_manager_->SetActivePlaylist(active_id);
+  container.ActivePlaying();
+  ASSERT_EQ(-1, icon_key(active_id));
+  playlist_manager_->Favorite(active_id, true);
+  ASSERT_NE(nullptr, model->PlaylistById(active_id));
+  EXPECT_FALSE(model->PlaylistById(active_id)->icon().isNull());
+  container.ActivePlaying();
+  const qint64 play_icon_key = icon_key(active_id);
+  ASSERT_FALSE(model->PlaylistById(active_id)->icon().isNull());
+
+  // The icons are loaded when the panel is shown.
+  container.show();
+  EXPECT_EQ(play_icon_key, icon_key(active_id));
+  EXPECT_NE(play_icon_key, icon_key(other_id));
+
+  // The pause icon is kept when the playlist is added again.
+  container.ActivePaused();
+  const qint64 pause_icon_key = icon_key(active_id);
+  EXPECT_NE(play_icon_key, pause_icon_key);
+  playlist_manager_->Favorite(active_id, false);
+  ASSERT_EQ(-1, icon_key(active_id));
+  playlist_manager_->Favorite(active_id, true);
+  EXPECT_EQ(pause_icon_key, icon_key(active_id));
+
+  // No play or pause icon when stopped.
+  container.ActiveStopped();
+  EXPECT_EQ(model->playlist_icon().cacheKey(), icon_key(active_id));
+  playlist_manager_->Favorite(active_id, false);
+  playlist_manager_->Favorite(active_id, true);
+  EXPECT_EQ(model->playlist_icon().cacheKey(), icon_key(active_id));
+
+  // The icon is not moved to another playlist until it's playing.
+  container.ActivePlaying();
+  playlist_manager_->SetActivePlaylist(other_id);
+  EXPECT_EQ(model->playlist_icon().cacheKey(), icon_key(active_id));
+  EXPECT_EQ(model->playlist_icon().cacheKey(), icon_key(other_id));
+  container.ActivePlaying();
+  EXPECT_EQ(play_icon_key, icon_key(other_id));
 
 }
 

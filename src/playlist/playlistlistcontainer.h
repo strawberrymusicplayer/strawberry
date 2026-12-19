@@ -109,6 +109,7 @@ class PlaylistListContainer : public QWidget {
   void RecursivelyFindPlaylists(const QModelIndex &parent, QSet<int> &ids) const;
 
   void UpdateActiveIcon(int id, const QIcon &icon);
+  void SetActiveIcon(const QIcon &icon);
 
   SharedPtr<TaskManager> task_manager_;
   SharedPtr<TaggerClient> tagger_client_;
@@ -134,6 +135,8 @@ class PlaylistListContainer : public QWidget {
   QIcon padded_play_icon_;
 
   int active_playlist_id_;
+
+  QIcon active_icon_;
 
   ScopedPtr<OrganizeDialog> organize_dialog_;
 };

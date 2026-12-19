@@ -183,6 +183,7 @@ void PlaylistListContainer::showEvent(QShowEvent *e) {
 
     // Apply these icons to items that have already been created.
     RecursivelySetIcons(model_->invisibleRootItem());
+    UpdateActiveIcon(active_playlist_id_, active_icon_);
 
   }
 
@@ -246,6 +247,10 @@ void PlaylistListContainer::AddPlaylist(const int id, const QString &name, const
   QStandardItem *parent_folder = model_->FolderByPath(ui_path);
   parent_folder->appendRow(playlist_item);
 
+  if (id == active_playlist_id_) {
+    UpdateActiveIcon(id, active_icon_);
+  }
+
 }
 
 void PlaylistListContainer::PlaylistRenamed(const int id, const QString &new_name) {
@@ -306,7 +311,7 @@ void PlaylistListContainer::ActiveChanged(Playlist *new_playlist) {
   const int new_id = new_playlist->id();
 
   if (new_id != active_playlist_id_) {
-    UpdateActiveIcon(active_playlist_id_, QIcon());
+    SetActiveIcon(QIcon());
   }
 
   active_playlist_id_ = new_id;
@@ -535,16 +540,23 @@ void PlaylistListContainer::ActivePlaying() {
 
     padded_play_icon_.addPixmap(new_pixmap);
   }
-  UpdateActiveIcon(active_playlist_id_, padded_play_icon_);
+  SetActiveIcon(padded_play_icon_);
 
 }
 
 void PlaylistListContainer::ActivePaused() {
-  UpdateActiveIcon(active_playlist_id_, QIcon(u":/pictures/tiny-pause.png"_s));
+  SetActiveIcon(QIcon(u":/pictures/tiny-pause.png"_s));
 }
 
 void PlaylistListContainer::ActiveStopped() {
-  UpdateActiveIcon(active_playlist_id_, QIcon());
+  SetActiveIcon(QIcon());
+}
+
+void PlaylistListContainer::SetActiveIcon(const QIcon &icon) {
+
+  active_icon_ = icon;
+  UpdateActiveIcon(active_playlist_id_, icon);
+
 }
 
 void PlaylistListContainer::UpdateActiveIcon(const int id, const QIcon &icon) {
