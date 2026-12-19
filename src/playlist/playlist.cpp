@@ -3499,7 +3499,7 @@ void Playlist::SkipTracks(const QModelIndexList &source_indexes) {
   for (const QModelIndex &source_index : source_indexes) {
     PlaylistItemPtr track_to_skip = item_at(source_index.row());
     track_to_skip->SetShouldSkip(!(track_to_skip->GetShouldSkip()));
-    Q_EMIT dataChanged(source_index, source_index);
+    Q_EMIT dataChanged(index(source_index.row(), 0), index(source_index.row(), ColumnCount - 1));
   }
 
 }

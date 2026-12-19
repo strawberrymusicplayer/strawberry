@@ -53,6 +53,7 @@
 #include <QIODevice>
 #include <QSet>
 #include <QUuid>
+#include <QFont>
 #include <QSignalSpy>
 #include <QTest>
 #include <QStringList>
@@ -1705,6 +1706,32 @@ TEST_F(PlaylistTest, MoveManyRowsToAnotherPlaylistRemovesThemAtOnce) {
   ASSERT_EQ(items.count(), source_playlist.rowCount(QModelIndex()));
   for (int row = 0; row < items.count(); ++row) {
     EXPECT_EQ(items[row], source_playlist.item_at(row));
+  }
+
+}
+
+// Regression test: toggling the skip status only updated the cell of the index, but skipped tracks are struck out in all columns.
+TEST_F(PlaylistTest, SkipTracksUpdatesWholeRows) {
+
+  playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"One"_s) << MakeMockItemP(u"Two"_s) << MakeMockItemP(u"Three"_s));
+  const QModelIndex last_column_index = playlist_.index(2, Playlist::ColumnCount - 1);
+
+  QSignalSpy spy(&playlist_, &Playlist::dataChanged);
+  const QModelIndexList indexes = QModelIndexList() << playlist_.index(0, 0) << playlist_.index(2, 0);
+
+  // Skip the tracks, then don't skip them anymore.
+  for (const bool skip : {true, false}) {
+    spy.clear();
+    playlist_.SkipTracks(indexes);
+    ASSERT_EQ(indexes.count(), spy.count());
+    for (int i = 0; i < indexes.count(); ++i) {
+      const int row = indexes[i].row();
+      EXPECT_EQ(skip, playlist_.item_at(row)->GetShouldSkip());
+      EXPECT_EQ(playlist_.index(row, 0), spy[i][0].toModelIndex());
+      EXPECT_EQ(playlist_.index(row, Playlist::ColumnCount - 1), spy[i][1].toModelIndex());
+    }
+    EXPECT_FALSE(playlist_.item_at(1)->GetShouldSkip());
+    EXPECT_EQ(skip, last_column_index.data(Qt::FontRole).value<QFont>().strikeOut());
   }
 
 }
