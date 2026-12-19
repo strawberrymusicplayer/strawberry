@@ -1677,19 +1677,8 @@ void Playlist::InsertRadioItems(const SongList &songs, const int pos, const bool
 
 }
 
-void Playlist::UpdateItems(SongList songs, const QSet<QUuid> &uuids) {
+QList<QUndoCommand*> Playlist::UndoCommands() const {
 
-  qLog(Debug) << "Updating playlist with new tracks' info";
-
-  // Walk through the playlist's items, and look up the song for each item by URL: if an item corresponds to a song, update the item with the new metadata, and don't use that song again.
-  // Songs with the same URL, such as the tracks of a CUE sheet, are used in their order.
-  // And we also update the undo actions.
-  QHash<QUrl, SongList> songs_by_url;
-  for (const Song &song : std::as_const(songs)) {
-    songs_by_url[song.url()] << song;
-  }
-
-  // The undo commands, including the commands in macros, an auto-sorted insert is a macro with the insert and sort commands as its children.
   QList<QUndoCommand*> undo_commands;
   for (int y = 0; y < undo_stack_->count(); y++) {
     QUndoCommand *undo_command = const_cast<QUndoCommand*>(undo_stack_->command(y));
@@ -1702,6 +1691,38 @@ void Playlist::UpdateItems(SongList songs, const QSet<QUuid> &uuids) {
       undo_commands << undo_command;
     }
   }
+
+  return undo_commands;
+
+}
+
+PlaylistItemPtrList Playlist::UndoCommandItems(const QUndoCommand *undo_command) {
+
+  if (const PlaylistUndoCommandInsertItems *undo_command_insert = dynamic_cast<const PlaylistUndoCommandInsertItems*>(undo_command)) {
+    return undo_command_insert->items();
+  }
+
+  if (const PlaylistUndoCommandRemoveItems *undo_command_remove = dynamic_cast<const PlaylistUndoCommandRemoveItems*>(undo_command)) {
+    return undo_command_remove->items();
+  }
+
+  return PlaylistItemPtrList();
+
+}
+
+void Playlist::UpdateItems(SongList songs, const QSet<QUuid> &uuids) {
+
+  qLog(Debug) << "Updating playlist with new tracks' info";
+
+  // Walk through the playlist's items, and look up the song for each item by URL: if an item corresponds to a song, update the item with the new metadata, and don't use that song again.
+  // Songs with the same URL, such as the tracks of a CUE sheet, are used in their order.
+  // And we also update the undo actions.
+  QHash<QUrl, SongList> songs_by_url;
+  for (const Song &song : std::as_const(songs)) {
+    songs_by_url[song.url()] << song;
+  }
+
+  const QList<QUndoCommand*> undo_commands = UndoCommands();
 
   // The replaced items are kept, so their addresses are not reused until the sort and shuffle commands are updated below.
   PlaylistItemPtrList replaced_items;
@@ -1761,15 +1782,9 @@ void Playlist::UpdateItems(SongList songs, const QSet<QUuid> &uuids) {
   }
 
   // Items can have been taken out of the playlist while they were loading, by undoing the insert or removing them, then they are only in the undo commands, which would put the items back without the loaded songs.
-  for (QUndoCommand *undo_command : std::as_const(undo_commands)) {
-    PlaylistItemPtrList command_items;
-    if (const PlaylistUndoCommandInsertItems *undo_command_insert = dynamic_cast<const PlaylistUndoCommandInsertItems*>(undo_command)) {
-      command_items = undo_command_insert->items();
-    }
-    else if (const PlaylistUndoCommandRemoveItems *undo_command_remove = dynamic_cast<const PlaylistUndoCommandRemoveItems*>(undo_command)) {
-      command_items = undo_command_remove->items();
-    }
-    for (const PlaylistItemPtr &item : std::as_const(command_items)) {
+  for (const QUndoCommand *undo_command : undo_commands) {
+    const PlaylistItemPtrList command_items = UndoCommandItems(undo_command);
+    for (const PlaylistItemPtr &item : command_items) {
       if (songs_by_url.isEmpty()) break;
       if (checked_items.contains(&*item)) continue;
       checked_items << &*item;
@@ -1783,7 +1798,7 @@ void Playlist::UpdateItems(SongList songs, const QSet<QUuid> &uuids) {
   if (!replacements.isEmpty()) {
     // Insert, remove, sort and shuffle commands store the items, so they must also replace them, or undo and redo bring back the old items.
     // They are updated once for all items, and matched by the item itself, so items sharing a URL, such as the tracks of a CUE sheet, each keep their own loaded item.
-    for (QUndoCommand *undo_command : std::as_const(undo_commands)) {
+    for (QUndoCommand *undo_command : undo_commands) {
       if (PlaylistUndoCommandInsertItems *undo_command_insert = dynamic_cast<PlaylistUndoCommandInsertItems*>(undo_command)) {
         undo_command_insert->ReplaceItems(replacements);
       }
@@ -3436,6 +3451,33 @@ bool Playlist::UpdateItemMetadata(const int row, PlaylistItemPtr item, const Son
   Q_EMIT PlaylistItemMetadataChanged(id_, item->uuid());
 
   return true;
+
+}
+
+void Playlist::UpdateCollectionSongsInUndoCommands(const SongList &songs) {
+
+  if (undo_stack_->count() == 0) return;
+
+  QHash<int, Song> songs_by_id;
+  for (const Song &song : songs) {
+    if (song.is_linked_collection_song() && song.id() != -1) songs_by_id.insert(song.id(), song);
+  }
+
+  const QList<QUndoCommand*> undo_commands = UndoCommands();
+  for (const QUndoCommand *undo_command : undo_commands) {
+    const PlaylistItemPtrList items = UndoCommandItems(undo_command);
+    for (const PlaylistItemPtr &item : items) {
+      if (!Song::IsLinkedCollectionSource(item->source())) continue;
+      const Song old_song = item->EffectiveMetadata();
+      const QHash<int, Song>::const_iterator it = songs_by_id.constFind(old_song.id());
+      // The items in the playlist are updated with UpdateItemMetadata().
+      if (it == songs_by_id.constEnd() || it->directory_id() != old_song.directory_id() || items_by_uuid_.value(item->uuid()) == item) continue;
+      item->SetOriginalMetadata(*it);
+      if (item->HasStreamMetadata()) {
+        item->UpdateStreamMetadata(*it);
+      }
+    }
+  }
 
 }
 

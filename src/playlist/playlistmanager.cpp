@@ -750,6 +750,11 @@ void PlaylistManager::UpdateCollectionSongs(const SongList &songs) {
     }
   }
 
+  // The removed items are put back when the removal is undone.
+  for (Playlist *playlist : std::as_const(playlists)) {
+    playlist->UpdateCollectionSongsInUndoCommands(songs);
+  }
+
 }
 
 // When Player has processed the new song chosen by the user...

@@ -55,6 +55,7 @@
 #include <streaming/streamingservice.h>
 
 class QMimeData;
+class QUndoCommand;
 class QUndoStack;
 class QTimer;
 
@@ -234,6 +235,9 @@ class Playlist : public QAbstractListModel {
   Song current_item_metadata() const;
 
   PlaylistItemPtrList collection_items(const Song::Source source, const int song_id) const;
+
+  // Updates the items which are only in the undo commands with the changed collection songs, these are not in collection_items().
+  void UpdateCollectionSongsInUndoCommands(const SongList &songs);
 
   const PlaylistItemPtr ItemByUuId(const QUuid &uuid) const;
   int IndexByUuId(const QUuid &uuid) const;
@@ -416,6 +420,10 @@ class Playlist : public QAbstractListModel {
   void ReshuffleIndicesAfterInsert();
   void RestorePositionOfRemovedCurrentItem(const QList<int> &inserted_rows);
   void ClearUndoStackAfterRemoval();
+  // Returns the undo commands, including the commands in macros, an auto-sorted insert is a macro with the insert and sort commands as its children.
+  QList<QUndoCommand*> UndoCommands() const;
+  // Returns the items of an insert or remove command, these can be taken out of the playlist.
+  static PlaylistItemPtrList UndoCommandItems(const QUndoCommand *undo_command);
   void MoveItemsWithoutUndo(const QList<int> &source_rows, int pos);
   void MoveItemWithoutUndo(const int source, const int dest);
   void MoveItemsWithoutUndo(int start, const QList<int> &dest_rows);

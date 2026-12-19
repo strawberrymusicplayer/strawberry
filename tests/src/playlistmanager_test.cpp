@@ -17,6 +17,7 @@
  *
  */
 
+#include <algorithm>
 #include <memory>
 
 #include "gtest_include.h"
@@ -1706,6 +1707,71 @@ TEST_F(PlaylistManagerTest, ClearedItemsAreUpdatedWhenLoaded) {
     }
     ASSERT_EQ(1, playlist->rowCount(QModelIndex()));
     EXPECT_EQ(u"Loaded"_s, title());
+    playlist->Clear();
+  }
+
+}
+
+// Regression test: when collection songs were changed while they were removed from the playlist, undoing the removal added them with the old metadata.
+TEST_F(PlaylistManagerTest, RemovedCollectionSongsAreUpdated) {
+
+  WaitForOpenPlaylistsRestored();
+  collection_backend_->AddDirectory(temp_dir_.path());
+  SongList songs;
+  for (const QString &title : {u"A"_s, u"B"_s, u"C"_s}) {
+    Song song(Song::Source::Collection);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_directory_id(1);
+    song.set_url(QUrl::fromLocalFile(temp_dir_.filePath(title + u".mp3"_s)));
+    song.set_filetype(Song::FileType::MPEG);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(songs);
+  songs = collection_backend_->GetAllSongs();
+  ASSERT_EQ(3, songs.count());
+
+  // Changes the titles in the collection.
+  const auto change_titles = [this, &songs](const QString &suffix) {
+    for (Song &song : songs) song.set_title(song.title().left(1) + suffix);
+    collection_backend_->AddOrUpdateSongs(songs);
+    QCoreApplication::processEvents();
+  };
+
+  Playlist *playlist = playlist_manager_->current();
+  const auto titles = [playlist]() {
+    QStringList ret;
+    const SongList playlist_songs = playlist->GetAllSongs();
+    for (const Song &song : playlist_songs) ret << song.title();
+    std::sort(ret.begin(), ret.end());
+    return ret;
+  };
+
+  // With auto sort the insert is a child of the undo step.
+  for (const bool auto_sort : {false, true}) {
+    SCOPED_TRACE(auto_sort);
+    playlist->sort(static_cast<int>(Playlist::Column::Title), Qt::AscendingOrder);
+    playlist->set_auto_sort(auto_sort);
+    PlaylistItemPtrList items;
+    for (const Song &song : std::as_const(songs)) items << PlaylistItem::NewFromSong(song);
+    playlist->InsertItems(items);
+
+    // One of the songs is removed, the others are still in the playlist.
+    ASSERT_TRUE(playlist->removeRows(1, 1));
+    change_titles(u"2"_s);
+    EXPECT_EQ(QStringList() << u"A2"_s << u"C2"_s, titles());
+    playlist->undo_stack()->undo();
+    EXPECT_EQ(QStringList() << u"A2"_s << u"B2"_s << u"C2"_s, titles());
+
+    // Adding the songs is undone.
+    playlist->undo_stack()->undo();
+    ASSERT_EQ(0, playlist->rowCount(QModelIndex()));
+    change_titles(u"3"_s);
+    playlist->undo_stack()->redo();
+    EXPECT_EQ(QStringList() << u"A3"_s << u"B3"_s << u"C3"_s, titles());
+
     playlist->Clear();
   }
 
