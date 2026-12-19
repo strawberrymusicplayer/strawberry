@@ -21,13 +21,17 @@
 
 #include "gtest_include.h"
 
+#include <QApplication>
 #include <QByteArray>
 #include <QCoreApplication>
 #include <QDataStream>
+#include <QDialog>
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileInfo>
+#include <QFileDialog>
 #include <QHeaderView>
 #include <QIODevice>
 #include <QList>
@@ -38,6 +42,7 @@
 #include <QPointer>
 #include <QSignalSpy>
 #include <QString>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
@@ -1169,6 +1174,65 @@ TEST_F(PlaylistManagerTest, AddedUrlsKeepOrderWhenSomeAreInCollection) {
   WaitForLoadedUrls(playlist, 3);
   if (HasFatalFailure()) return;
   EXPECT_EQ(QList<QUrl>() << urls.at(4) << urls.at(3) << urls.at(0), playlist_urls());
+
+}
+
+// Regression test: the text of the tab was used as the name when saving a playlist, where "&" is escaped, so "&&" was in the suggested filename and in the title of the saved playlist.
+TEST_F(PlaylistManagerTest, SavingPlaylistUsesNameWithAmpersand) {
+
+  WaitForOpenPlaylistsRestored();
+  playlist_container_.SetManager(SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }));
+
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kLastSavePath, temp_dir_.path());
+    s.setValue(PlaylistSettings::kLastSaveExtension, u"xspf"_s);
+    s.setValue(PlaylistSettings::kPathType, static_cast<int>(PlaylistSettings::PathType::Absolute));
+    s.endGroup();
+  }
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl(u"https://example.com/song"_s));
+  playlist_manager_->New(u"Rock & Roll"_s, SongList() << song);
+  const int first_id = playlist_manager_->current_id();
+  playlist_manager_->New(u"Drum & Bass"_s, SongList() << song);
+  const int second_id = playlist_manager_->current_id();
+
+  PlaylistTabBar *tab_bar = playlist_container_.findChild<PlaylistTabBar*>();
+  ASSERT_NE(nullptr, tab_bar);
+
+  // Accepts the file dialog with the suggested filename.
+  QStringList suggested_filenames;
+  QTimer timer;
+  QObject::connect(&timer, &QTimer::timeout, &timer, [&suggested_filenames]() {
+    QFileDialog *dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+    if (!dialog) return;
+    const QStringList filenames = dialog->selectedFiles();
+    if (filenames.isEmpty()) return;
+    suggested_filenames << QFileInfo(filenames.first()).fileName();
+    static_cast<QDialog*>(dialog)->done(QDialog::Accepted);
+  });
+  timer.start(10);
+
+  const auto saved_playlist = [this](const QString &filename) {
+    QFile file(temp_dir_.filePath(filename));
+    return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+  };
+
+  // Another playlist than the current one, and the current one.
+  Q_EMIT tab_bar->Save(first_id);
+  EXPECT_EQ(QStringList() << u"Rock & Roll.xspf"_s, suggested_filenames);
+  EXPECT_TRUE(saved_playlist(u"Rock & Roll.xspf"_s).contains(u"<title>Rock &amp; Roll</title>"_s));
+
+  suggested_filenames.clear();
+  ASSERT_EQ(second_id, playlist_manager_->current_id());
+  Q_EMIT tab_bar->Save(-1);
+  EXPECT_EQ(QStringList() << u"Drum & Bass.xspf"_s, suggested_filenames);
+  EXPECT_TRUE(saved_playlist(u"Drum & Bass.xspf"_s).contains(u"<title>Drum &amp; Bass</title>"_s));
+
+  Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup));
 
 }
 

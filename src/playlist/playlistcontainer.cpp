@@ -392,10 +392,11 @@ void PlaylistContainer::LoadPlaylist() {
 
 void PlaylistContainer::SavePlaylist(const int id) {
 
-  // Use the tab name as the suggested name, the playlist can be another than the current playlist when it's saved from the tab bar.
-  const QString suggested_name = ui_->tab_bar->tabText(id == -1 ? ui_->tab_bar->currentIndex() : ui_->tab_bar->index_of(id));
+  // The playlist can be another than the current playlist when it's saved from the tab bar.
+  // The text of the tab is not used, since "&" is escaped in it.
+  const int playlist_id = id == -1 ? manager_->current_id() : id;
 
-  manager_->SaveWithUI(id, suggested_name);
+  manager_->SaveWithUI(playlist_id, manager_->GetPlaylistName(playlist_id));
 
 }
 
