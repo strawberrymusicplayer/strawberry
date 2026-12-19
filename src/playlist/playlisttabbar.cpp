@@ -493,7 +493,10 @@ void PlaylistTabBar::dropEvent(QDropEvent *e) {
     setCurrentIndex(drag_hover_tab_);
   }
 
-  manager_->current()->dropMimeData(e->mimeData(), e->proposedAction(), -1, 0, QModelIndex());
+  Playlist *playlist = manager_->current();
+  if (playlist->IsDraggedFromThisPlaylist(e->mimeData())) return;
+
+  playlist->dropMimeData(e->mimeData(), e->proposedAction(), -1, 0, QModelIndex());
 
 }
 

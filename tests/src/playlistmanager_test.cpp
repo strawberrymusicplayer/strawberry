@@ -31,6 +31,8 @@
 #include <QList>
 #include <QMimeData>
 #include <QModelIndex>
+#include <QPoint>
+#include <QPointF>
 #include <QPointer>
 #include <QSignalSpy>
 #include <QString>
@@ -39,7 +41,9 @@
 #include <QThread>
 #include <QThreadPool>
 #include <QTimer>
+#include <QUndoStack>
 #include <QUrl>
+#include <QtEvents>
 
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
@@ -61,6 +65,7 @@
 #include "smartplaylists/playlistgenerator.h"
 #include "playlist/playlistsequence.h"
 #include "playlist/playlistfilter.h"
+#include "playlist/playlisttabbar.h"
 #include "playlist/playlistview.h"
 #include "playlist/songloaderinserter.h"
 #include "tagger/taggerclient.h"
@@ -893,6 +898,70 @@ TEST_F(PlaylistManagerTest, SwitchingPlaylistsKeepsTheirSortState) {
   EXPECT_TRUE(first_playlist->is_sorted());
   EXPECT_EQ(Playlist::Column::Title, first_playlist->sort_column());
   EXPECT_EQ(static_cast<int>(Playlist::Column::Title), view->header()->sortIndicatorSection());
+
+}
+
+// Drags the data over the tab and drops it.
+void DropOnTab(PlaylistTabBar *tab_bar, const int tab_index, const QMimeData *mimedata) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+  const QPointF pos = tab_bar->tabRect(tab_index).center();
+#else
+  const QPoint pos = tab_bar->tabRect(tab_index).center();
+#endif
+  QDragEnterEvent drag_enter_event(pos, Qt::CopyAction | Qt::MoveAction, mimedata, Qt::LeftButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(tab_bar, &drag_enter_event);
+  ASSERT_TRUE(drag_enter_event.isAccepted());
+  QDragMoveEvent drag_move_event(pos, Qt::CopyAction | Qt::MoveAction, mimedata, Qt::LeftButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(tab_bar, &drag_move_event);
+  ASSERT_TRUE(drag_move_event.isAccepted());
+  QDropEvent drop_event(pos, Qt::CopyAction | Qt::MoveAction, mimedata, Qt::LeftButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(tab_bar, &drop_event);
+}
+
+// Regression test: rows dropped on the tab of their own playlist were moved to the end of the playlist.
+TEST_F(PlaylistManagerTest, RowsDroppedOnOwnTabAreNotMoved) {
+
+  WaitForOpenPlaylistsRestored();
+  Playlist *first_playlist = playlist_manager_->current();
+  playlist_manager_->New(u"Second"_s);
+  Playlist *second_playlist = playlist_manager_->current();
+  ASSERT_NE(first_playlist, second_playlist);
+  WaitForOpenPlaylistsRestored();
+
+  const PlaylistItemPtrList items = PlaylistItemPtrList() << MakeStreamItem(u"A"_s) << MakeStreamItem(u"B"_s) << MakeStreamItem(u"C"_s);
+  first_playlist->InsertItems(items);
+  const int undo_count = first_playlist->undo_stack()->count();
+
+  PlaylistTabBar tab_bar;
+  // The manager is owned by the test.
+  tab_bar.SetManager(SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }));
+  tab_bar.InsertTab(first_playlist->id(), 0, u"First"_s, false);
+  tab_bar.InsertTab(second_playlist->id(), 1, u"Second"_s, false);
+  QObject::connect(&tab_bar, &PlaylistTabBar::CurrentIdChanged, &*playlist_manager_, &PlaylistManager::SetCurrentPlaylist);
+  tab_bar.resize(tab_bar.sizeHint());
+  tab_bar.show();
+  tab_bar.setCurrentIndex(1);
+  ASSERT_EQ(second_playlist, playlist_manager_->current());
+
+  ScopedPtr<QMimeData> mimedata(first_playlist->mimeData(QModelIndexList() << first_playlist->index(0, 0)));
+  ASSERT_TRUE(mimedata);
+
+  // The tab is selected, but the rows are not moved.
+  DropOnTab(&tab_bar, 0, mimedata.get());
+  if (HasFatalFailure()) return;
+  EXPECT_EQ(first_playlist, playlist_manager_->current());
+  ASSERT_EQ(items.count(), first_playlist->rowCount(QModelIndex()));
+  for (int row = 0; row < items.count(); ++row) {
+    EXPECT_EQ(items[row], first_playlist->item_at(row)) << row;
+  }
+  EXPECT_EQ(undo_count, first_playlist->undo_stack()->count());
+
+  // Rows dropped on the tab of another playlist are still added to it.
+  DropOnTab(&tab_bar, 1, mimedata.get());
+  if (HasFatalFailure()) return;
+  EXPECT_EQ(second_playlist, playlist_manager_->current());
+  ASSERT_EQ(1, second_playlist->rowCount(QModelIndex()));
+  EXPECT_EQ(u"A"_s, second_playlist->item_at(0)->EffectiveMetadata().title());
 
 }
 
