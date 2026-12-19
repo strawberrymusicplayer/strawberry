@@ -121,7 +121,10 @@ void PlaylistManager::Init(PlaylistSequence *sequence, PlaylistContainer *playli
   }
 
   // If no playlist exists then make a new one
-  if (playlists_.isEmpty()) New(tr("Playlist"));
+  if (playlists_.isEmpty() && !New(tr("Playlist"))) {
+    // There always has to be a current and an active playlist.
+    qFatal("Couldn't create playlist");
+  }
 
   // A restore can be cancelled and a playlist can be deleted while it's restoring, both have to count as loaded, since playback and the command-line options wait for all the playlists.
   for (const Data &data : std::as_const(playlists_)) {
@@ -275,13 +278,16 @@ void PlaylistManager::RegisterPlaylist(Playlist *playlist, const int id, const Q
 
 }
 
-void PlaylistManager::New(const QString &name, const SongList &songs, const QString &special_type) {
+bool PlaylistManager::New(const QString &name, const SongList &songs, const QString &special_type) {
 
-  if (name.isNull()) return;
+  if (name.isNull()) return false;
 
-  int id = playlist_backend_->CreatePlaylist(name, special_type);
+  const int id = playlist_backend_->CreatePlaylist(name, special_type);
 
-  if (id == -1) qFatal("Couldn't create playlist");
+  if (id == -1) {
+    Q_EMIT Error(tr("Couldn't create playlist"));
+    return false;
+  }
 
   Playlist *playlist = AddPlaylist(id, name, special_type, QString(), false);
   playlist->InsertSongsOrCollectionItems(songs);
@@ -292,6 +298,8 @@ void PlaylistManager::New(const QString &name, const SongList &songs, const QStr
   if (name == tr("Playlist")) {
     Rename(id, QStringLiteral("%1 %2").arg(name, QString::number(id)));
   }
+
+  return true;
 
 }
 
@@ -865,9 +873,8 @@ bool PlaylistManager::IsPlaylistOpen(const int id) {
 
 void PlaylistManager::PlaySmartPlaylist(PlaylistGeneratorPtr generator, bool as_new, bool clear) {
 
-  if (as_new) {
-    New(generator->name());
-  }
+  // Don't clear or add to the current playlist instead.
+  if (as_new && !New(generator->name())) return;
 
   if (clear) {
     current()->Clear();

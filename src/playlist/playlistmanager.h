@@ -102,7 +102,7 @@ class PlaylistManager : public PlaylistManagerInterface {
   void SavePendingPlaylistsAsync();
 
  public Q_SLOTS:
-  void New(const QString &name, const SongList &songs = SongList(), const QString &special_type = QString()) override;
+  bool New(const QString &name, const SongList &songs = SongList(), const QString &special_type = QString()) override;
   void Load(const QString &filename) override;
   void Save(const int id, const QString &playlist_name, const QString &filename, const PlaylistSettings::PathType path_type) override;
   // Display a file dialog to let user choose a file before saving the file

@@ -2631,4 +2631,69 @@ TEST_F(PlaylistManagerTest, RestoringKeepsNewerLastPlayed) {
 
 }
 
+// Regression test: Strawberry was aborted when a new playlist could not be created in the database, like when the disk is full.
+TEST_F(PlaylistScrollPositionTest, PlaylistWhichCannotBeCreatedIsNotAdded) {
+
+  SetContainerManager();
+  WaitForOpenPlaylistsRestored();
+  const int id = playlist_manager_->current_id();
+  Playlist *playlist = playlist_manager_->current();
+  playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Existing"_s));
+  const auto exec = [this](const QString &sql) {
+    QMutexLocker l(database_->Mutex());
+    QSqlDatabase db(database_->Connect());
+    QSqlQuery query(db);
+    return query.exec(sql);
+  };
+  ASSERT_TRUE(exec(u"CREATE TRIGGER test_insert BEFORE INSERT ON playlists BEGIN SELECT RAISE(ABORT, 'Test error'); END"_s));
+
+  QSignalSpy spy_error(&*playlist_manager_, &PlaylistManager::Error);
+  QSignalSpy spy_added(&*playlist_manager_, &PlaylistManager::PlaylistAdded);
+
+  EXPECT_FALSE(playlist_manager_->New(u"New"_s));
+  EXPECT_EQ(1, spy_error.count());
+
+  // The songs which were to be added to the new playlist are not added to the current playlist, and it's not cleared.
+  playlist_manager_->PlaySmartPlaylist(std::make_shared<PlaylistQueryGenerator>(u"Smart"_s, SmartPlaylistSearch()), true, true);
+  EXPECT_EQ(2, spy_error.count());
+
+  PlaylistTabBar *tab_bar = playlist_container_.findChild<PlaylistTabBar*>();
+  ASSERT_NE(nullptr, tab_bar);
+  MimeData mimedata;
+  mimedata.setUrls(QList<QUrl>() << QUrl(u"udp://127.0.0.1:1234"_s));
+  const auto drop_outside_tabs = [tab_bar, &mimedata]() {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+    const QPointF pos = tab_bar->tabRect(tab_bar->count() - 1).topRight() + QPoint(10, 5);
+#else
+    const QPoint pos = tab_bar->tabRect(tab_bar->count() - 1).topRight() + QPoint(10, 5);
+#endif
+    // The drop event is only sent to the widget which the drag entered.
+    QDragEnterEvent drag_enter_event(pos, Qt::CopyAction, &mimedata, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(tab_bar, &drag_enter_event);
+    QDragMoveEvent drag_move_event(pos, Qt::CopyAction, &mimedata, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(tab_bar, &drag_move_event);
+    QDropEvent drop_event(pos, Qt::CopyAction, &mimedata, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(tab_bar, &drop_event);
+  };
+  drop_outside_tabs();
+  EXPECT_EQ(3, spy_error.count());
+
+  EXPECT_EQ(0, spy_added.count());
+  EXPECT_EQ(QList<int>() << id, playlist_manager_->playlist_ids());
+  EXPECT_EQ(id, playlist_manager_->current_id());
+  QTest::qWait(200);
+  EXPECT_EQ(1, playlist->rowCount());
+
+  // It works again when the playlist can be created.
+  ASSERT_TRUE(exec(u"DROP TRIGGER test_insert"_s));
+  drop_outside_tabs();
+  EXPECT_EQ(3, spy_error.count());
+  EXPECT_EQ(1, spy_added.count());
+  EXPECT_NE(id, playlist_manager_->current_id());
+  Playlist *new_playlist = playlist_manager_->current();
+  EXPECT_TRUE(QTest::qWaitFor([new_playlist]() { return new_playlist->rowCount() == 1; }));
+  EXPECT_EQ(1, playlist->rowCount());
+
+}
+
 }  // namespace

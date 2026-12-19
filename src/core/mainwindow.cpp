@@ -2060,8 +2060,10 @@ void MainWindow::AddToPlaylist(QMimeData *q_mimedata) {
     }
 
     // Should we create a new playlist for the songs?
-    if (mimedata->open_in_new_playlist_) {
-      app_->playlist_manager()->New(mimedata->get_name_for_new_playlist());
+    if (mimedata->open_in_new_playlist_ && !app_->playlist_manager()->New(mimedata->get_name_for_new_playlist())) {
+      // Don't add to the current playlist instead.
+      delete q_mimedata;
+      return;
     }
   }
   app_->playlist_manager()->current()->dropMimeData(q_mimedata, Qt::CopyAction, -1, 0, QModelIndex());

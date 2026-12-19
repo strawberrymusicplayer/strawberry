@@ -494,11 +494,9 @@ void PlaylistTabBar::dropEvent(QDropEvent *e) {
 
   if (drag_hover_tab_ == -1) {
     const MimeData *mime_data = qobject_cast<const MimeData*>(e->mimeData());
-    if (mime_data && !mime_data->name_for_new_playlist_.isEmpty()) {
-      manager_->New(mime_data->name_for_new_playlist_);
-    }
-    else {
-      manager_->New(tr("Playlist"));
+    if (!manager_->New(mime_data && !mime_data->name_for_new_playlist_.isEmpty() ? mime_data->name_for_new_playlist_ : tr("Playlist"))) {
+      // Don't add to the current playlist instead.
+      return;
     }
     setCurrentIndex(count() - 1);
   }
