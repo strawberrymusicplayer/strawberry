@@ -803,25 +803,17 @@ void PlaylistView::RemoveSelected() {
     }
   }
 
+  // The current index can become invalid when the rows are removed.
+  const int current_column = currentIndex().isValid() ? currentIndex().column() : 0;
+
   playlist_->removeRows(source_rows);
 
   int new_row = last_row - rows_removed;
-  // Index of the first column for the row to select
-  QModelIndex new_idx = model()->index(new_row, 0);
-
-  // Select the new current item, we want always the item after the last selected
+  // Select the new current item, we want always the item after the last selected, or the new last row when there is none.
+  const QModelIndex new_idx = model()->index(qMin(new_row, model()->rowCount() - 1), current_column);
   if (new_idx.isValid()) {
-    // Workaround to update keyboard selected row, if it's not the first row (this also triggers selection)
-    if (new_row != 0) {
-      QKeyEvent key_event(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
-      keyPressEvent(&key_event);
-    }
-    // Update visual selection with the entire row
-    selectionModel()->select(new_idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-  }
-  else {
-    // We're removing the last item, select the new last row
-    selectionModel()->select(model()->index(model()->rowCount() - 1, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    // The keyboard continues from the current index, so it must be the selected row.
+    selectionModel()->setCurrentIndex(new_idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
   }
 
 }

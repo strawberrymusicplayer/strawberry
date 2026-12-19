@@ -21,6 +21,7 @@
 
 #include "gtest_include.h"
 
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QHeaderView>
 #include <QModelIndex>
@@ -479,5 +480,69 @@ TEST_F(PlaylistViewTest, TabEndsEditingWhenEditedRowIsFilteredOut) {
   EXPECT_EQ(u"Artist 2"_s, playlist.item_at(0)->EffectiveMetadata().artist());
   EXPECT_EQ(view.currentIndex(), playlist.filter()->index(0, static_cast<int>(Playlist::Column::Title)));
   EXPECT_TRUE(IsEditing(&view));
+
+}
+
+// Regression test: when rows which are not consecutive were removed, the first row became the current row, so the view scrolled to the top, and the keyboard continued from there instead of from the selected row.
+TEST_F(PlaylistViewTest, RemoveSelectedMakesNextRowCurrent) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 200; ++i) songs << MakeSong(QString::number(i));
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  // Several rows can be selected in the playlist, this is set in playlistcontainer.ui.
+  view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+
+  const int title_column = static_cast<int>(Playlist::Column::Title);
+
+  // Removes the rows, the last row is the current row, like when they were selected with the mouse.
+  const auto remove_rows = [&view, title_column](const QList<int> &rows) {
+    view.selectionModel()->clear();
+    for (const int row : rows) {
+      view.selectionModel()->setCurrentIndex(view.model()->index(row, title_column), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    }
+    view.RemoveSelected();
+  };
+  // The album of the current row, when it's the only selected row, and it's shown.
+  const auto current_album = [&view, &playlist]() {
+    const QModelIndex current = view.currentIndex();
+    const QModelIndexList selected_rows = view.selectionModel()->selectedRows();
+    if (!current.isValid() || selected_rows.count() != 1 || selected_rows.first().row() != current.row()) return QString();
+    if (!view.viewport()->rect().intersects(view.visualRect(current))) return QString();
+    return playlist.item_at(current.row())->EffectiveMetadata().album();
+  };
+
+  // Rows which are not consecutive.
+  remove_rows(QList<int>() << 100 << 110);
+  EXPECT_EQ(u"111"_s, current_album());
+  EXPECT_EQ(title_column, view.currentIndex().column());
+
+  QTest::keyClick(&view, Qt::Key_Down);
+  EXPECT_EQ(u"112"_s, current_album());
+
+  // Consecutive rows.
+  remove_rows(QList<int>() << 50 << 51);
+  EXPECT_EQ(u"52"_s, current_album());
+
+  // The first rows.
+  remove_rows(QList<int>() << 0 << 2);
+  EXPECT_EQ(u"3"_s, current_album());
+  remove_rows(QList<int>() << 0);
+  EXPECT_EQ(u"3"_s, current_album());
+
+  // There is no row after the last row, the new last row is selected.
+  remove_rows(QList<int>() << 10 << playlist.rowCount() - 1);
+  EXPECT_EQ(u"198"_s, current_album());
+
+  // All rows.
+  view.selectAll();
+  view.RemoveSelected();
+  EXPECT_EQ(0, playlist.rowCount());
+  EXPECT_FALSE(view.currentIndex().isValid());
+  EXPECT_FALSE(view.selectionModel()->hasSelection());
 
 }
