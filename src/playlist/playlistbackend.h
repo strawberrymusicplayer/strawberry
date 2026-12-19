@@ -30,6 +30,7 @@
 #include <QList>
 #include <QSet>
 #include <QString>
+#include <QFuture>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -79,6 +80,9 @@ class PlaylistBackend : public QObject {
 
   PlaylistItemPtrList GetPlaylistItems(const int playlist_id);
   SongList GetPlaylistSongs(const int playlist_id);
+  // Gets the songs after the saves which are queued before it, and before a removal which is queued after it.
+  // The future has no result if the backend exits before the songs are read.
+  QFuture<SongList> GetPlaylistSongsAsync(const int playlist_id);
 
   void SetPlaylistOrder(const QList<int> &ids);
   void SetPlaylistUiPath(const int id, const QString &path);

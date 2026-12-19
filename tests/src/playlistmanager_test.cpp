@@ -869,6 +869,7 @@ TEST_F(PlaylistManagerTest, SaveRestoringPlaylistWritesRestoredItems) {
   const QString filename = temp_dir_.filePath(u"saved.m3u"_s);
   playlist_manager_->Save(id, u"Saved"_s, filename, PlaylistSettings::PathType::Absolute);
   WaitForRestoreFinished(playlist);
+  ASSERT_TRUE(QTest::qWaitFor([&filename]() { return QFile::exists(filename); }, 5000));
 
   QFile file(filename);
   ASSERT_TRUE(file.open(QIODevice::ReadOnly));
@@ -1833,6 +1834,66 @@ TEST_F(PlaylistManagerTest, SongsChangedWhileRestoringAreUpdated) {
   collection_backend_->AddOrUpdateSongs(SongList() << changed_song);
   EXPECT_EQ(1, playlist->collection_items(Song::Source::Collection, changed_song.id()).count());
   EXPECT_EQ(u"Changed later"_s, playlist->collection_items(Song::Source::Collection, changed_song.id()).value(0)->EffectiveMetadata().title());
+
+}
+
+// Regression test: when a playlist was saved to a file while it was restoring, and then closed or cleared before it was restored, the file was not written, or written without the restored items.
+TEST_F(PlaylistManagerTest, SaveRestoringPlaylistBeforeClosingOrClearingWritesAllItems) {
+
+  WaitForOpenPlaylistsRestored();
+  // The last playlist can't be closed.
+  const int other_id = playlist_manager_->current_id();
+
+  enum class Action {
+    Close,
+    ClearAfterSaving,
+    ClearBeforeSaving,
+  };
+  for (const Action action : {Action::Close, Action::ClearAfterSaving, Action::ClearBeforeSaving}) {
+    SCOPED_TRACE(static_cast<int>(action));
+    playlist_manager_->New(u"Second"_s);
+    const int id = playlist_manager_->current_id();
+    ASSERT_NE(other_id, id);
+    WaitForOpenPlaylistsRestored();
+    playlist_manager_->current()->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Restored"_s));
+    playlist_manager_->current()->SavePending();
+    ASSERT_EQ(1, WaitForSavedItems(id).count());
+
+    RestartPlaylistManager();
+    Playlist *playlist = playlist_manager_->playlist(id);
+    ASSERT_NE(nullptr, playlist);
+    ASSERT_TRUE(playlist->is_restoring());
+    if (action == Action::ClearBeforeSaving) playlist->Clear();
+    playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added"_s));
+
+    const QString filename = temp_dir_.filePath(u"saved%1.m3u"_s.arg(static_cast<int>(action)));
+    playlist_manager_->Save(id, u"Saved"_s, filename, PlaylistSettings::PathType::Absolute);
+    if (action == Action::Close) {
+      ASSERT_TRUE(playlist_manager_->Close(id));
+    }
+    else if (action == Action::ClearAfterSaving) {
+      playlist->Clear();
+    }
+
+    EXPECT_TRUE(QTest::qWaitFor([&filename]() { return QFile::exists(filename); }, 5000));
+    QFile file(filename);
+    EXPECT_TRUE(file.open(QIODevice::ReadOnly));
+    const QString data = QString::fromUtf8(file.readAll());
+    const qsizetype restored_position = data.indexOf("http://example.com/Restored"_L1);
+    const qsizetype added_position = data.indexOf("http://example.com/Added"_L1);
+    EXPECT_NE(-1, added_position) << data.toStdString();
+    if (action == Action::ClearBeforeSaving) {
+      EXPECT_EQ(-1, restored_position) << data.toStdString();
+    }
+    else {
+      EXPECT_NE(-1, restored_position) << data.toStdString();
+      EXPECT_LT(restored_position, added_position) << data.toStdString();
+    }
+    ASSERT_TRUE(QTest::qWaitFor([this]() {
+      const QList<Playlist*> open_playlists = playlist_manager_->GetAllPlaylists();
+      return std::none_of(open_playlists.begin(), open_playlists.end(), [](const Playlist *open_playlist) { return open_playlist->is_restoring(); });
+    }, 5000));
+  }
 
 }
 

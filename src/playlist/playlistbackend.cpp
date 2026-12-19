@@ -27,6 +27,8 @@
 #include <QObject>
 #include <QApplication>
 #include <QThread>
+#include <QFuture>
+#include <QPromise>
 #include <QMutex>
 #include <QIODevice>
 #include <QDir>
@@ -234,6 +236,20 @@ PlaylistItemPtrList PlaylistBackend::GetPlaylistItems(const int playlist_id) {
   }
 
   return playlist_items;
+
+}
+
+QFuture<SongList> PlaylistBackend::GetPlaylistSongsAsync(const int playlist_id) {
+
+  SharedPtr<QPromise<SongList>> promise = make_shared<QPromise<SongList>>();
+  promise->start();
+  const QFuture<SongList> future = promise->future();
+  QMetaObject::invokeMethod(this, [this, promise, playlist_id]() {
+    promise->addResult(GetPlaylistSongs(playlist_id));
+    promise->finish();
+  }, Qt::QueuedConnection);
+
+  return future;
 
 }
 

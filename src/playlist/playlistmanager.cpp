@@ -26,7 +26,6 @@
 #include <QtGlobal>
 #include <QObject>
 #include <QDialog>
-#include <QtConcurrentRun>
 #include <QFuture>
 #include <QFutureWatcher>
 #include <QDir>
@@ -308,25 +307,21 @@ void PlaylistManager::Save(const int id, const QString &playlist_name, const QSt
     playlist = closed_playlists_.value(id).playlist;
   }
 
-  if (playlist) {
-    // The restored items are only inserted when the playlist is restored, so the playlist is saved then, otherwise the file would only have the items added while restoring.
-    if (playlist->is_restoring()) {
-      QObject::connect(playlist, &Playlist::RestoreDone, this, [this, playlist, playlist_name, filename, path_type]() { parser_->Save(playlist_name, playlist->GetAllSongs(), filename, path_type); }, Qt::SingleShotConnection);
-    }
-    else {
-      parser_->Save(playlist_name, playlist->GetAllSongs(), filename, path_type);
-    }
+  if (playlist && (!playlist->is_restoring() || playlist->is_restore_cancelled())) {
+    parser_->Save(playlist_name, playlist->GetAllSongs(), filename, path_type);
+    return;
   }
-  else {
-    // Playlist is not in the playlist manager: probably save action was triggered from the left sidebar and the playlist isn't loaded.
-    QFuture<SongList> future = QtConcurrent::run(&PlaylistBackend::GetPlaylistSongs, playlist_backend_, id);
-    QFutureWatcher<SongList> *watcher = new QFutureWatcher<SongList>(this);
-    QObject::connect(watcher, &QFutureWatcher<SongList>::finished, this, [this, watcher, playlist_name, filename, path_type]() {
-      ItemsLoadedForSavePlaylist(playlist_name, watcher->result(), filename, path_type);
-      watcher->deleteLater();
-    });
-    watcher->setFuture(future);
-  }
+
+  // The playlist isn't loaded, like when it's saved from the playlist list, or it's restoring, then it only has the items added while restoring, which are inserted after the restored items.
+  // The songs are read from the database instead of waiting for the playlist to be restored, since it can be cleared or closed before that.
+  const SongList added_songs = playlist ? playlist->GetAllSongs() : SongList();
+  QFutureWatcher<SongList> *watcher = new QFutureWatcher<SongList>(this);
+  QObject::connect(watcher, &QFutureWatcher<SongList>::finished, this, [this, watcher, added_songs, playlist_name, filename, path_type]() {
+    watcher->deleteLater();
+    if (watcher->future().resultCount() == 0) return;
+    ItemsLoadedForSavePlaylist(playlist_name, watcher->result() + added_songs, filename, path_type);
+  });
+  watcher->setFuture(playlist_backend_->GetPlaylistSongsAsync(id));
 
 }
 

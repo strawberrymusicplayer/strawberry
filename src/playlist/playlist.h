@@ -219,6 +219,8 @@ class Playlist : public QAbstractListModel {
   Qt::SortOrder sort_order() const { return sort_order_; }
   // True while the saved items are loaded, the playlist is not saved until they are inserted.
   bool is_restoring() const { return restoring_; }
+  // The playlist was cleared while restoring, so the items being restored won't be inserted.
+  bool is_restore_cancelled() const { return restoring_ && cancel_restore_; }
   int dynamic_history_length() const;
 
   QString special_type() const { return special_type_; }
