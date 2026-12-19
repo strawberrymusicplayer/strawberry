@@ -21,7 +21,9 @@
 
 #include "gtest_include.h"
 
+#include <QByteArray>
 #include <QCoreApplication>
+#include <QDataStream>
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QEventLoop>
@@ -962,6 +964,33 @@ TEST_F(PlaylistManagerTest, RowsDroppedOnOwnTabAreNotMoved) {
   EXPECT_EQ(second_playlist, playlist_manager_->current());
   ASSERT_EQ(1, second_playlist->rowCount(QModelIndex()));
   EXPECT_EQ(u"A"_s, second_playlist->item_at(0)->EffectiveMetadata().title());
+
+}
+
+// Regression test: songs dragged from a playlist of another instance were not added, the rows are only valid in the other instance, but the URLs were ignored.
+TEST_F(PlaylistManagerTest, RowsDroppedFromOtherInstanceAreAddedByUrl) {
+
+  WaitForOpenPlaylistsRestored();
+  Playlist *playlist = playlist_manager_->current();
+  const QUrl url = CreateLocalFile(u"song.mp3"_s);
+
+  // The data of another instance, with a pointer which is not valid here, and another process ID.
+  const quintptr other_playlist = 1;
+  const qint64 other_pid = QCoreApplication::applicationPid() + 1;
+  QByteArray rows_data;
+  QDataStream stream(&rows_data, QIODevice::WriteOnly);
+  stream.writeRawData(reinterpret_cast<const char*>(&other_playlist), sizeof(other_playlist));
+  stream << (QList<int>() << 0);
+  stream.writeRawData(reinterpret_cast<const char*>(&other_pid), sizeof(other_pid));
+  QMimeData mimedata;
+  mimedata.setData(QLatin1String(Playlist::kRowsMimetype), rows_data);
+  mimedata.setUrls(QList<QUrl>() << url);
+
+  EXPECT_TRUE(playlist->dropMimeData(&mimedata, Qt::MoveAction, -1, 0, QModelIndex()));
+  WaitForLoadedUrls(playlist, 1);
+  if (HasFatalFailure()) return;
+  ASSERT_EQ(1, playlist->rowCount(QModelIndex()));
+  EXPECT_EQ(url, playlist->item_at(0)->OriginalUrl());
 
 }
 

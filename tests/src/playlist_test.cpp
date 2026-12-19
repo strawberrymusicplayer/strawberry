@@ -3209,6 +3209,36 @@ TEST_F(PlaylistTest, DropOfRowsWithoutProcessIdIsRejected) {
 
 }
 
+// Regression test: when the process ID was the same, like for an instance in another sandbox, the pointer in the data was used, although the data wasn't from this instance.
+TEST_F(PlaylistTest, DropOfRowsWithSameProcessIdFromOtherInstanceIsRejected) {
+
+  Playlist other_playlist(nullptr, nullptr, nullptr, nullptr, tagger_client_, 2);
+  other_playlist.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"A"_s));
+  playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"One"_s) << MakeMockItemP(u"Two"_s));
+
+  // The pointers are valid here, so the test doesn't crash if the data is used.
+  for (const Playlist *source_playlist : {&other_playlist, &playlist_}) {
+    const qint64 pid = QCoreApplication::applicationPid();
+    QByteArray rows_data;
+    QDataStream stream(&rows_data, QIODevice::WriteOnly);
+    stream.writeRawData(reinterpret_cast<const char*>(&source_playlist), sizeof(&source_playlist));
+    stream << (QList<int>() << 0);
+    stream.writeRawData(reinterpret_cast<const char*>(&pid), sizeof(pid));
+    QMimeData mimedata;
+    mimedata.setData(QLatin1String(Playlist::kRowsMimetype), rows_data);
+
+    EXPECT_FALSE(playlist_.IsDraggedFromThisPlaylist(&mimedata));
+    EXPECT_FALSE(playlist_.dropMimeData(&mimedata, Qt::CopyAction, -1, 0, QModelIndex()));
+    EXPECT_FALSE(playlist_.queue()->dropMimeData(&mimedata, Qt::CopyAction, -1, 0, QModelIndex()));
+  }
+
+  ASSERT_EQ(2, playlist_.rowCount(QModelIndex()));
+  EXPECT_EQ(u"One"_s, TitleAt(playlist_, 0));
+  EXPECT_EQ(u"Two"_s, TitleAt(playlist_, 1));
+  EXPECT_EQ(0, playlist_.queue()->rowCount(QModelIndex()));
+
+}
+
 // Returns the titles of the playlist, to compare the order.
 QStringList PlaylistTitles(const Playlist &playlist) {
   QStringList titles;

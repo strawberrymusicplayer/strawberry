@@ -34,7 +34,6 @@
 #include <QString>
 #include <QStringList>
 #include <QMimeData>
-#include <QCoreApplication>
 #include <QAbstractItemModel>
 #include <QAbstractProxyModel>
 
@@ -409,37 +408,17 @@ bool Queue::dropMimeData(const QMimeData *data, Qt::DropAction action, const int
   else if (data->hasFormat(QLatin1String(Playlist::kRowsMimetype))) {
     // Dragged from the playlist
 
-    Playlist *playlist = nullptr;
-    QList<int> source_rows;
-    qint64 pid = 0;
-    QDataStream stream(data->data(QLatin1String(Playlist::kRowsMimetype)));
-    // The data must be complete, including the process ID, which Playlist::mimeData() always writes, so data from another instance without it is not mistaken for this one.
-    if (stream.readRawData(reinterpret_cast<char*>(&playlist), sizeof(&playlist)) != static_cast<int>(sizeof(&playlist))) {
-      return false;
-    }
-    stream >> source_rows;
-    if (stream.status() != QDataStream::Ok || stream.readRawData(reinterpret_cast<char*>(&pid), sizeof(pid)) != static_cast<int>(sizeof(pid))) {
-      return false;
-    }
-
     // The queue can only contain rows of its own playlist, rows dragged from another playlist or another instance are different songs, or don't exist here.
-    // The pointer is only compared, it's not valid in another process.
-    if (pid != QCoreApplication::applicationPid()) {
+    const PlaylistRowsMimeData *rows_mimedata = qobject_cast<const PlaylistRowsMimeData*>(data);
+    if (!rows_mimedata || !rows_mimedata->playlist() || rows_mimedata->playlist() != sourceModel()) {
       return false;
     }
 
-    // The rows can have changed during the drag, use the rows of the dragged items now.
-    if (const PlaylistRowsMimeData *rows_mimedata = qobject_cast<const PlaylistRowsMimeData*>(data)) {
-      playlist = rows_mimedata->playlist();
-      source_rows = rows_mimedata->rows();
-    }
-
-    if (playlist != sourceModel()) {
-      return false;
-    }
+    // The rows of the dragged items now, the playlist can have changed during the drag.
+    const QList<int> source_rows = rows_mimedata->rows();
 
     QModelIndexList source_indexes;
-    for (int source_row : std::as_const(source_rows)) {
+    for (const int source_row : source_rows) {
       const QModelIndex source_index = sourceModel()->index(source_row, 0);
       // Skip rows that don't exist (anymore), the playlist could have changed during the drag.
       if (!source_index.isValid()) continue;

@@ -32,7 +32,6 @@
 #include <chrono>
 
 #include <QObject>
-#include <QCoreApplication>
 #include <QtConcurrentRun>
 #include <QFuture>
 #include <QFutureWatcher>
@@ -135,35 +134,6 @@ QHash<const PlaylistItem*, int> FirstRowsOfItems(const PlaylistItemPtrList &item
     if (!rows.contains(item)) rows.insert(item, i);
   }
   return rows;
-
-}
-
-// Reads the playlist rows dragged from a playlist, the source playlist is only valid when the process ID is the ID of this process.
-// Returns false if the data is incomplete, Playlist::mimeData() always writes the process ID, so data without it could be from another instance, and the source playlist is not valid.
-bool ReadRowsMimeData(const QMimeData *data, Playlist *&source_playlist, QList<int> &source_rows, qint64 &pid) {
-
-  QDataStream stream(data->data(QLatin1String(Playlist::kRowsMimetype)));
-  if (stream.readRawData(reinterpret_cast<char*>(&source_playlist), sizeof(source_playlist)) != static_cast<int>(sizeof(source_playlist))) {
-    return false;
-  }
-  stream >> source_rows;
-  if (stream.status() != QDataStream::Ok) {
-    return false;
-  }
-
-  if (stream.readRawData(reinterpret_cast<char*>(&pid), sizeof(pid)) != static_cast<int>(sizeof(pid))) {
-    return false;
-  }
-
-  // The rows can have changed during the drag, use the rows of the dragged items now, and the source playlist only if it's still open.
-  if (pid == QCoreApplication::applicationPid()) {
-    if (const PlaylistRowsMimeData *rows_mimedata = qobject_cast<const PlaylistRowsMimeData*>(data)) {
-      source_playlist = rows_mimedata->playlist();
-      source_rows = rows_mimedata->rows();
-    }
-  }
-
-  return true;
 
 }
 
@@ -1122,31 +1092,22 @@ bool Playlist::dropMimeData(const QMimeData *data, Qt::DropAction action, const 
   else if (const RadioMimeData *radio_mimedata = qobject_cast<const RadioMimeData*>(data)) {
     InsertRadioItems(radio_mimedata->songs, row, play_now, enqueue_now, enqueue_next_now);
   }
-  else if (data->hasFormat(QLatin1String(kRowsMimetype))) {
-    // Dragged from the playlist
+  else if (const PlaylistRowsMimeData *rows_mimedata = qobject_cast<const PlaylistRowsMimeData*>(data)) {
+    // Dragged from a playlist of this instance
     // Rearranging it is tricky...
 
-    // Get the list of rows that were moved
-    QList<int> source_rows;
-    Playlist *source_playlist = nullptr;
-    qint64 pid = 0;
-    const qint64 own_pid = QCoreApplication::applicationPid();
-    if (!ReadRowsMimeData(data, source_playlist, source_rows, pid)) return false;
+    // The source playlist can have been closed, and the rows removed, during the drag.
+    Playlist *source_playlist = rows_mimedata->playlist();
+    QList<int> source_rows = rows_mimedata->rows();
+    if (!source_playlist || source_rows.isEmpty()) return false;
 
     std::stable_sort(source_rows.begin(), source_rows.end());  // Make sure we take them in order
-
-    // The source playlist can have been closed during the drag.
-    if (pid == own_pid && source_playlist) {
-      // Skip rows which don't exist, the data could be from before the playlist changed.
-      source_rows.removeIf([source_playlist](const int source_row) { return !source_playlist->has_item_at(source_row); });
-    }
-    if (source_rows.isEmpty()) return false;
 
     if (source_playlist == this) {
       // Dragged from this playlist - rearrange the items
       undo_stack_->push(new PlaylistUndoCommandMoveItems(this, source_rows, row));
     }
-    else if (pid == own_pid && source_playlist) {
+    else {
       // Drag from a different playlist
       // Insert copies, so the items are not shared between the playlists.
       PlaylistItemPtrList items;
@@ -1168,8 +1129,12 @@ bool Playlist::dropMimeData(const QMimeData *data, Qt::DropAction action, const 
     inserter->LoadAudioCD(this, row, play_now, enqueue_now, enqueue_next_now);
   }
   else if (data->hasUrls()) {
-    // URL list dragged from the file list or some other app
+    // URL list dragged from the file list or some other app, or rows dragged from a playlist of another instance
     InsertUrls(data->urls(), row, play_now, enqueue_now, enqueue_next_now);
+  }
+  else if (data->hasFormat(QLatin1String(kRowsMimetype))) {
+    // Rows of another instance without URLs, the rows are only valid in the instance they were dragged from.
+    return false;
   }
 
   return true;
@@ -1178,14 +1143,8 @@ bool Playlist::dropMimeData(const QMimeData *data, Qt::DropAction action, const 
 
 bool Playlist::IsDraggedFromThisPlaylist(const QMimeData *data) const {
 
-  if (!data->hasFormat(QLatin1String(kRowsMimetype))) return false;
-
-  Playlist *source_playlist = nullptr;
-  QList<int> source_rows;
-  qint64 pid = 0;
-  if (!ReadRowsMimeData(data, source_playlist, source_rows, pid)) return false;
-
-  return source_playlist == this && pid == QCoreApplication::applicationPid();
+  const PlaylistRowsMimeData *rows_mimedata = qobject_cast<const PlaylistRowsMimeData*>(data);
+  return rows_mimedata && rows_mimedata->playlist() == this;
 
 }
 
@@ -1777,15 +1736,11 @@ QMimeData *Playlist::mimeData(const QModelIndexList &indexes) const {
   }
   QDataStream stream(&buffer);
 
-  const Playlist *self = this;
-  const qint64 pid = QCoreApplication::applicationPid();
-
-  stream.writeRawData(reinterpret_cast<char*>(&self), sizeof(&self));
   stream << rows;
-  stream.writeRawData(reinterpret_cast<const char*>(&pid), sizeof(pid));
   buffer.close();
 
-  // The rows are also kept as persistent indexes, the rows can change during the drag.
+  // When the rows are dropped in this instance, Qt passes this object to the drop, so the playlist and the rows are taken from it, not from the data, which can be from another instance.
+  // The rows are kept as persistent indexes, the rows can change during the drag.
   QMimeData *mimedata = new PlaylistRowsMimeData(const_cast<Playlist*>(this), row_indexes);
   mimedata->setUrls(urls);
   mimedata->setData(QLatin1String(kRowsMimetype), buffer.data());
