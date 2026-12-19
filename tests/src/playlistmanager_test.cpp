@@ -1474,7 +1474,7 @@ TEST_F(PlaylistManagerTest, RatingLockIsRestored) {
   playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(collection_songs.first()));
 
   const int rating_column = static_cast<int>(Playlist::Column::Rating);
-  const auto show_view = [playlist, rating_column](PlaylistView *view) {
+  const auto show_view = [playlist](PlaylistView *view) {
     view->setModel(playlist->filter());
     view->SetPlaylist(playlist);
     view->setHeaderHidden(true);
@@ -1486,7 +1486,7 @@ TEST_F(PlaylistManagerTest, RatingLockIsRestored) {
     ASSERT_TRUE(QTest::qWaitForWindowExposed(view));
     ASSERT_TRUE(view->model()->index(0, rating_column).data(Playlist::Role_CanSetRating).toBool());
   };
-  const auto click_rating = [rating_column](PlaylistView *view) {
+  const auto click_rating = [](PlaylistView *view) {
     QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, view->visualRect(view->model()->index(0, rating_column)).center());
     QCoreApplication::processEvents();
   };
@@ -1578,7 +1578,7 @@ TEST_F(PlaylistManagerTest, RatingCantBeChangedWithoutEditTriggers) {
   playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(collection_songs.first()));
 
   const int rating_column = static_cast<int>(Playlist::Column::Rating);
-  const auto click_rating = [playlist, rating_column](const QAbstractItemView::EditTriggers edit_triggers) {
+  const auto click_rating = [playlist](const QAbstractItemView::EditTriggers edit_triggers) {
     PlaylistView view;
     view.setEditTriggers(edit_triggers);
     view.setModel(playlist->filter());

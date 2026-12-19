@@ -454,7 +454,7 @@ TEST_F(PlaylistViewTest, TabEndsEditingWhenEditedRowIsFilteredOut) {
   ShowOnlyTitleArtistAndLength(&view);
 
   const int artist_column = static_cast<int>(Playlist::Column::Artist);
-  const auto edit_artist = [&view, &playlist, artist_column](const int row, const QString &artist, const Qt::Key key, const Qt::KeyboardModifiers modifiers) {
+  const auto edit_artist = [&view, &playlist](const int row, const QString &artist, const Qt::Key key, const Qt::KeyboardModifiers modifiers) {
     QWidget *editor = Edit(&view, playlist.filter()->index(row, artist_column));
     ASSERT_NE(editor, nullptr);
     QTest::keyClick(editor, Qt::Key_A, Qt::ControlModifier);
@@ -511,7 +511,7 @@ TEST_F(PlaylistViewTest, RemoveSelectedMakesNextRowCurrent) {
   const int title_column = static_cast<int>(Playlist::Column::Title);
 
   // Removes the rows, the last row is the current row, like when they were selected with the mouse.
-  const auto remove_rows = [&view, title_column](const QList<int> &rows) {
+  const auto remove_rows = [&view](const QList<int> &rows) {
     view.selectionModel()->clear();
     for (const int row : rows) {
       view.selectionModel()->setCurrentIndex(view.model()->index(row, title_column), QItemSelectionModel::Select | QItemSelectionModel::Rows);
@@ -725,7 +725,7 @@ TEST_F(PlaylistViewTest, ColumnAlignmentChangeRepaintsRows) {
   view.setFocusPolicy(Qt::NoFocus);
   view.selectionModel()->clear();
 
-  const auto row_rect = [&view, title_column](const int row) { return view.visualRect(view.model()->index(row, title_column)); };
+  const auto row_rect = [&view](const int row) { return view.visualRect(view.model()->index(row, title_column)); };
   const auto row_image = [&view, row_rect](const int row) { return view.viewport()->grab(row_rect(row)).toImage(); };
   // Grabbing only a row doesn't update the cached row, so paint everything first.
   const auto paint_all = [&view]() { return view.viewport()->grab(); };

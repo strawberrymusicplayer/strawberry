@@ -4110,7 +4110,8 @@ TEST_F(PlaylistTest, InsertAfterRemovingCurrentWithAlbumShuffleKeepsPlayedItems)
     const QList<int> rows = PlayNextRows(20);
     for (const int row : rows) titles << TitleAt(playlist_, row);
     ASSERT_EQ(10, titles.count()) << titles.join(u' ').toStdString();
-    EXPECT_EQ(QStringList() << u"X3"_s << u"X4"_s, titles.first(2)) << titles.join(u' ').toStdString();
+    EXPECT_EQ(u"X3"_s, titles.at(0)) << titles.join(u' ').toStdString();
+    EXPECT_EQ(u"X4"_s, titles.at(1)) << titles.join(u' ').toStdString();
     std::sort(titles.begin(), titles.end());
     EXPECT_EQ(QStringList() << u"W1"_s << u"W2"_s << u"W3"_s << u"X3"_s << u"X4"_s << u"Y1"_s << u"Y2"_s << u"Y3"_s << u"Z1"_s << u"Z2"_s, titles);
   }
@@ -4182,7 +4183,8 @@ TEST_F(PlaylistTest, DynamicPlaylistStoppedKeepsHistoryWhenSortingAndShuffling) 
   // The order is random.
   for (int i = 0; i < 20; ++i) {
     playlist.Shuffle();
-    ASSERT_EQ(QStringList() << u"Song 0"_s << u"Song 1"_s, titles().first(2));
+    ASSERT_EQ(u"Song 0"_s, TitleAt(playlist, 0));
+    ASSERT_EQ(u"Song 1"_s, TitleAt(playlist, 1));
   }
   EXPECT_EQ(1, playlist.last_played_row());
 
