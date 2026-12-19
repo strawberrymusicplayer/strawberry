@@ -1,0 +1,67 @@
+name: Sign with SignPath
+description: Signs the Windows files in a directory with SignPath and replaces them with the signed files
+inputs:
+  directory:
+    description: Directory with the files to sign, all files in it must be in the artifact configuration
+    required: true
+  artifact-name:
+    description: Name for the temporary GitHub artifact, it must start with "signpath-" and be unique in the workflow run
+    required: true
+  artifact-configuration:
+    description: Slug of the SignPath artifact configuration
+    required: true
+  signing-policy:
+    description: Slug of the SignPath signing policy
+    required: true
+  version:
+    description: Product version which the files must have
+    required: true
+  organization-id:
+    description: SignPath organization ID
+    required: true
+  api-token:
+    description: SignPath API token
+    required: true
+runs:
+  using: composite
+  steps:
+    # SignPath only signs files which are GitHub artifacts of the workflow run.
+    - name: Upload unsigned files
+      id: upload
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{inputs.artifact-name}}
+        path: ${{inputs.directory}}/
+        if-no-files-found: error
+        retention-days: 1
+
+    # Release signing requests wait for manual approval.
+    - name: Sign files
+      uses: signpath/github-action-submit-signing-request@v3
+      with:
+        api-token: ${{inputs.api-token}}
+        organization-id: ${{inputs.organization-id}}
+        project-slug: strawberry
+        signing-policy-slug: ${{inputs.signing-policy}}
+        artifact-configuration-slug: ${{inputs.artifact-configuration}}
+        github-artifact-id: ${{steps.upload.outputs.artifact-id}}
+        wait-for-completion: true
+        wait-for-completion-timeout-in-seconds: 7200
+        output-artifact-directory: ${{inputs.directory}}
+        parameters: |
+          version: ${{toJSON(inputs.version)}}
+
+    # Artifacts of a public repository can be downloaded by anyone who is logged in to GitHub.
+    - name: Delete unsigned files
+      if: always() && steps.upload.outputs.artifact-id != ''
+      uses: actions/github-script@v9
+      env:
+        ARTIFACT_ID: ${{steps.upload.outputs.artifact-id}}
+      with:
+        script: |
+          try {
+            await github.rest.actions.deleteArtifact({owner: context.repo.owner, repo: context.repo.repo, artifact_id: Number(process.env.ARTIFACT_ID)});
+          }
+          catch (error) {
+            core.warning(`Could not delete the artifact with the unsigned files: ${error.message}`);
+          }

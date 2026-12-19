@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "windows-installer": the installer with the signed files. -->
+<!-- SignPath doesn't read this file, changes must also be made to the artifact configuration in the SignPath project. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="StrawberrySetup-*.exe" product-name="Strawberry" product-version="${version}">
+      <authenticode-sign description="Strawberry Music Player" description-url="https://www.strawberrymusicplayer.org/" />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
