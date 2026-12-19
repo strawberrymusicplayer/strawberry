@@ -2366,4 +2366,39 @@ TEST_F(CollectionModelTest, NoCoverThumbnailUsesDevicePixelRatio) {
 
 }
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+// Regression test: the filter string was changed before the proxy model knew which rows were shown, so without a row mapping, like after it was invalidated, no signals were sent for the changed rows.
+TEST_F(CollectionModelTest, FilterStringChangeSendsRowSignals) {
+
+  AddSong(u"Matching"_s, u"First"_s, u"Album"_s, 123);
+  AddSong(u"Hidden"_s, u"Second"_s, u"Album"_s, 123);
+  const int row_count = collection_filter_->rowCount(QModelIndex());
+  ASSERT_GT(row_count, 1);
+
+  // The rows can be removed and inserted in several parts.
+  int removed_rows = 0;
+  int inserted_rows = 0;
+  QObject::connect(collection_filter_, &QAbstractItemModel::rowsRemoved, collection_filter_, [&removed_rows](const QModelIndex &parent, const int first, const int last) {
+    if (!parent.isValid()) removed_rows += last - first + 1;
+  });
+  QObject::connect(collection_filter_, &QAbstractItemModel::rowsInserted, collection_filter_, [&inserted_rows](const QModelIndex &parent, const int first, const int last) {
+    if (!parent.isValid()) inserted_rows += last - first + 1;
+  });
+
+  collection_filter_->invalidate();
+  collection_filter_->SetFilterString(u"matching"_s);
+  EXPECT_EQ(row_count - 1, removed_rows);
+  EXPECT_EQ(0, inserted_rows);
+  EXPECT_EQ(1, collection_filter_->rowCount(QModelIndex()));
+
+  removed_rows = 0;
+  collection_filter_->invalidate();
+  collection_filter_->SetFilterString(QString());
+  EXPECT_EQ(0, removed_rows);
+  EXPECT_EQ(row_count - 1, inserted_rows);
+  EXPECT_EQ(row_count, collection_filter_->rowCount(QModelIndex()));
+
+}
+#endif
+
 }  // namespace

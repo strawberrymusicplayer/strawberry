@@ -286,6 +286,8 @@ void CollectionFilter::SongsChanged() {
 
 void CollectionFilter::SetFilterString(const QString &filter_string) {
 
+  BeginRowsFilterChange();
+
   filter_string_ = filter_string;
 
   if (filter_string.isEmpty()) {
@@ -296,7 +298,7 @@ void CollectionFilter::SetFilterString(const QString &filter_string) {
     filter_tree_.reset(p.parse());
   }
 
-  setFilterFixedString(filter_string);
+  EndRowsFilterChange();
 
 }
 

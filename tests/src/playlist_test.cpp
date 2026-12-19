@@ -33,6 +33,7 @@
 #include "core/taskmanager.h"
 #include "collection/collectionplaylistitem.h"
 #include "playlist/playlist.h"
+#include "playlist/playlistfilter.h"
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistitemsavedata.h"
 #include "playlist/songplaylistitem.h"
@@ -4431,5 +4432,31 @@ TEST_F(PlaylistTest, UndoRemoveCurrentWithAlbumShuffleContinuesAfterIt) {
   }
 
 }
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+// Regression test: the filter was changed before the proxy model knew which rows were shown, so without a row mapping, like after it was invalidated, no signals were sent for the changed rows.
+TEST_F(PlaylistTest, FilterChangeSendsRowSignals) {
+
+  playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"One"_s) << MakeMockItemP(u"Two"_s) << MakeMockItemP(u"Three"_s));
+  PlaylistFilter *filter = playlist_.filter();
+  QSignalSpy removed_spy(filter, &QAbstractItemModel::rowsRemoved);
+  QSignalSpy inserted_spy(filter, &QAbstractItemModel::rowsInserted);
+
+  // The rows before and after the shown row are removed.
+  filter->invalidate();
+  filter->SetFilterString(u"Two"_s);
+  EXPECT_EQ(2, removed_spy.count());
+  EXPECT_EQ(0, inserted_spy.count());
+  EXPECT_EQ(1, filter->rowCount());
+
+  removed_spy.clear();
+  filter->invalidate();
+  filter->SetFilterString(QString());
+  EXPECT_EQ(0, removed_spy.count());
+  EXPECT_EQ(2, inserted_spy.count());
+  EXPECT_EQ(3, filter->rowCount());
+
+}
+#endif
 
 }  // namespace

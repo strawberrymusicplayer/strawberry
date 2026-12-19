@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2012, David Sansome <me@davidsansome.com>
- * Copyright 2018-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,6 +21,7 @@
 
 #include "config.h"
 
+#include <QtGlobal>
 #include <QObject>
 #include <QString>
 
@@ -60,13 +61,33 @@ bool PlaylistFilter::filterAcceptsRow(const int source_row, const QModelIndex &s
 
 }
 
+void PlaylistFilter::BeginRowsFilterChange() {
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+  beginFilterChange();
+#endif
+
+}
+
+void PlaylistFilter::EndRowsFilterChange() {
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+  endFilterChange(QSortFilterProxyModel::Direction::Rows);
+#else
+  invalidateRowsFilter();
+#endif
+
+}
+
 void PlaylistFilter::SetFilterString(const QString &filter_string) {
+
+  BeginRowsFilterChange();
 
   filter_string_ = filter_string;
 
   FilterParser p(filter_string_);
   filter_tree_.reset(p.parse());
 
-  setFilterFixedString(filter_string);
+  EndRowsFilterChange();
 
 }
