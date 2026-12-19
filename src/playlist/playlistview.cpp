@@ -280,6 +280,16 @@ void PlaylistView::setModel(QAbstractItemModel *m) {
 
   QTreeView::setModel(m);
 
+  // Qt creates a new selection model for the view and the header each time the model is changed, and only deletes the old ones with their model or the view.
+  // They are deleted later, since the model can be changed from a signal of the old selection model.
+  const QList<QAbstractItemView*> views = QList<QAbstractItemView*>() << this << header();
+  for (const QAbstractItemView *view : views) {
+    const QList<QItemSelectionModel*> selection_models = view->findChildren<QItemSelectionModel*>(Qt::FindDirectChildrenOnly);
+    for (QItemSelectionModel *selection_model : selection_models) {
+      if (selection_model != selectionModel()) selection_model->deleteLater();
+    }
+  }
+
   QObject::connect(model(), &QAbstractItemModel::dataChanged, this, &PlaylistView::InvalidateCachedCurrentPixmap);
   // Stop hovering the rating before the rows change, while the hovered index is still valid, otherwise the hover is painted on the row it moved to, or the cursor is not reset when the row is removed.
   QObject::connect(model(), &QAbstractItemModel::layoutAboutToBeChanged, this, &PlaylistView::RatingHoverOut);

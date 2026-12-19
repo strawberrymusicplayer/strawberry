@@ -847,3 +847,36 @@ TEST_F(PlaylistViewTest, DefaultCoverIsNotUsedAsBackground) {
   }
 
 }
+
+// Regression test: each time another playlist was shown, the selection models of the previous playlist were kept, and updated with every change to their playlist, until the playlist was closed.
+TEST_F(PlaylistViewTest, SwitchingPlaylistDeletesOldSelectionModels) {
+
+  Playlist first_playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  Playlist second_playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 2);
+  for (Playlist *playlist : {&first_playlist, &second_playlist}) {
+    playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(MakeSong(u"A"_s)) << PlaylistItem::NewFromSong(MakeSong(u"B"_s)));
+  }
+  PlaylistView view;
+  ShowView(&first_playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  for (int i = 0; i < 3; ++i) {
+    for (Playlist *playlist : {&second_playlist, &first_playlist}) {
+      view.setModel(playlist->filter());
+      view.SetPlaylist(playlist);
+      QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+      EXPECT_EQ(QList<QItemSelectionModel*>() << view.selectionModel(), view.findChildren<QItemSelectionModel*>());
+      EXPECT_EQ(view.selectionModel(), view.header()->selectionModel());
+      EXPECT_EQ(playlist->filter(), view.selectionModel()->model());
+
+      // Setting the same model again keeps the selection model.
+      view.setModel(playlist->filter());
+      QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+      view.selectionModel()->select(playlist->filter()->index(1, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+      ASSERT_EQ(1, view.selectionModel()->selectedRows().count());
+      EXPECT_EQ(1, view.selectionModel()->selectedRows().constFirst().row());
+    }
+  }
+
+}
