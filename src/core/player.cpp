@@ -828,7 +828,17 @@ void Player::Stop(const bool stop_after) {
 }
 
 void Player::StopAfterCurrent() {
-  playlist_manager_->active()->StopAfter(playlist_manager_->active()->current_row());
+
+  Playlist *playlist = playlist_manager_->active();
+
+  // The playing song has no row when it was removed from the playlist, or its playlist was closed.
+  if (playlist->current_row() == -1 && current_item_) {
+    playlist->SetStopAfterPlayingSong(!playlist->stop_after_playing_song());
+    return;
+  }
+
+  playlist->StopAfter(playlist->current_row());
+
 }
 
 bool Player::PreviousWouldRestartTrack() const {

@@ -164,6 +164,7 @@ Playlist::Playlist(const SharedPtr<TaskManager> task_manager,
       item_rows_valid_(false),
       save_all_(false),
       save_last_played_(false),
+      stop_after_playing_song_(false),
       current_is_paused_(false),
       current_virtual_index_(-1),
       playlist_sequence_(nullptr),
@@ -923,6 +924,7 @@ void Playlist::set_current_row(const int i, const AutoScroll autoscroll, const b
   }
   removed_current_item_metadata_ = Song();
   removed_current_item_uuid_ = QUuid();
+  stop_after_playing_song_ = false;
 
   // If the given item is the first in the queue, remove it from the queue
   if (current_item_index_.isValid() && current_item_index_.row() == queue_->PeekNext()) {
@@ -2723,6 +2725,8 @@ PlaylistItemPtrList Playlist::RemoveRowsWithoutUndo(const QList<int> &rows) {
   if (current_item_index_.isValid() && std::binary_search(rows.begin(), rows.end(), current_item_index_.row())) {
     removed_current_item_metadata_ = current_item_metadata();
     removed_current_item_uuid_ = current_uuid();
+    // The song keeps playing, so playback still stops after it.
+    if (stop_after_playing_song()) stop_after_playing_song_ = true;
   }
 
   if (std::binary_search(rows.begin(), rows.end(), last_played_row())) {
@@ -2952,6 +2956,8 @@ PlaylistItemPtrList Playlist::RemoveItemsWithoutUndo(const int row, const int co
   if (current_item_index_.isValid() && current_item_index_.row() >= row && current_item_index_.row() < row + count) {
     removed_current_item_metadata_ = current_item_metadata();
     removed_current_item_uuid_ = current_uuid();
+    // The song keeps playing, so playback still stops after it.
+    if (stop_after_playing_song()) stop_after_playing_song_ = true;
   }
 
   if (last_played_row() >= row && last_played_row() < row + count) {
@@ -3028,6 +3034,8 @@ bool Playlist::RemoveItemWithSignal(PlaylistItemPtr item) {
 
 void Playlist::StopAfter(const int row) {
 
+  stop_after_playing_song_ = false;
+
   const QModelIndex old_stop_after = stop_after_;
 
   if ((stop_after_.isValid() && stop_after_.row() == row) || row == -1) {
@@ -3062,13 +3070,30 @@ void Playlist::ClearStreamMetadata() {
 
 }
 
+void Playlist::SetStopAfterPlayingSong(const bool stop_after) {
+
+  // It's only used while the playing song has no row, a row marked to stop after is kept for when it's played.
+  stop_after_playing_song_ = stop_after;
+
+}
+
 bool Playlist::stop_after_current() const {
 
   if (RepeatMode() == PlaylistSequence::RepeatMode::OneByOne) {
     return true;
   }
 
-  return stop_after_.isValid() && current_item_index_.isValid() && stop_after_.row() == current_item_index_.row();
+  return stop_after_playing_song();
+
+}
+
+bool Playlist::stop_after_playing_song() const {
+
+  if (current_item_index_.isValid()) {
+    return stop_after_.isValid() && stop_after_.row() == current_item_index_.row();
+  }
+
+  return stop_after_playing_song_;
 
 }
 

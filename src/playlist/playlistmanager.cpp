@@ -723,9 +723,12 @@ void PlaylistManager::SetActivePlaylist(const int id) {
   if (active_ != -1 && active_ != id) {
     const bool scrobbled = active()->scrobbled();
     const qint64 scrobble_point_nanosec = active()->scrobble_point_nanosec();
+    const bool stop_after_playing_song = active()->stop_after_playing_song();
     active()->set_current_row(-1);
     // The playing song keeps playing when its playlist is closed, so keep when to scrobble it, and that it was scrobbled, until another song is played.
     playlists_.value(id).p->SetScrobbleState(scrobbled, scrobble_point_nanosec);
+    // Playback also still stops after it.
+    playlists_.value(id).p->SetStopAfterPlayingSong(stop_after_playing_song);
   }
 
   active_ = id;

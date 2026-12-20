@@ -219,6 +219,7 @@ class Playlist : public QAbstractListModel {
   QModelIndex current_index() const;
 
   bool stop_after_current() const;
+  bool stop_after_playing_song() const;
   bool is_dynamic() const { return static_cast<bool>(dynamic_playlist_); }
   bool is_sorted() const { return is_sorted_; }
   Column sort_column() const { return sort_column_; }
@@ -311,6 +312,7 @@ class Playlist : public QAbstractListModel {
   void RemoveDeletedSongs();
 
   void StopAfter(const int row);
+  void SetStopAfterPlayingSong(const bool stop_after);
   void ReloadItems(const QList<int> &rows);
   void InformOfCurrentSongChange(const bool minor);
 
@@ -571,6 +573,7 @@ class Playlist : public QAbstractListModel {
   // The item which was set as the current item to play next time when playback stopped after the item before it.
   QPersistentModelIndex stopped_before_item_index_;
   QPersistentModelIndex stop_after_;
+  bool stop_after_playing_song_;
   bool current_is_paused_;
   int current_virtual_index_;
 

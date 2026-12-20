@@ -1510,6 +1510,67 @@ TEST_F(PlayerTest, ClosingPlaylistKeepsScrobbleStateOfPlayingSong) {
 
 }
 
+// Regression test: "Stop after this track" was lost when the row of the playing song was removed, or its playlist was closed, and it could not be set again.
+TEST_F(PlayerTest, StopAfterPlayingSongIsKeptWithoutItsRow) {
+
+  UseTestEngine();
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertItems(PlaylistItemPtrList() << MakeItem(u"third"_s) << MakeItem(u"fourth"_s));
+  const auto play_first_row = [this, playlist]() {
+    const QUrl url = playlist->item_at(0)->OriginalUrl();
+    PlayTrackLoadingAsynchronously(0);
+    if (HasFatalFailure()) return;
+    LoadSucceeded(url, QUrl(u"https://example.com/"_s + url.path()));
+  };
+
+  // Set before the row is removed.
+  play_first_row();
+  if (HasFatalFailure()) return;
+  player_->StopAfterCurrent();
+  ASSERT_TRUE(playlist->stop_after_current());
+  playlist->removeRow(0);
+  ASSERT_EQ(-1, playlist->current_row());
+  EXPECT_TRUE(playlist->stop_after_current());
+  TrackEnded();
+  EXPECT_EQ(-1, playlist->current_row());
+  EXPECT_EQ(0, playlist->last_played_row());
+  EXPECT_FALSE(playlist->stop_after_current());
+
+  // Set and unset after the row is removed.
+  play_first_row();
+  if (HasFatalFailure()) return;
+  playlist->removeRow(0);
+  ASSERT_EQ(-1, playlist->current_row());
+  player_->StopAfterCurrent();
+  EXPECT_TRUE(playlist->stop_after_current());
+  player_->StopAfterCurrent();
+  EXPECT_FALSE(playlist->stop_after_current());
+  player_->StopAfterCurrent();
+  EXPECT_TRUE(playlist->stop_after_current());
+  TrackEnded();
+  EXPECT_EQ(-1, playlist->current_row());
+
+  // Set before the playlist of the playing song is closed.
+  playlist_manager_->New(u"New"_s);
+  playlist_manager_->current()->InsertItems(PlaylistItemPtrList() << MakeItem(u"fifth"_s));
+  playlist_manager_->SetActivePlaylist(playlist_manager_->current_id());
+  const int id = playlist_manager_->active_id();
+  PlayTrackLoadingAsynchronously(0);
+  if (HasFatalFailure()) return;
+  LoadSucceeded(QUrl(u"test:fifth"_s), QUrl(u"https://example.com/fifth"_s));
+  player_->StopAfterCurrent();
+  ASSERT_TRUE(playlist_manager_->Close(id));
+  ASSERT_EQ(playlist, playlist_manager_->active());
+  ASSERT_EQ(-1, playlist->current_row());
+  EXPECT_TRUE(playlist->stop_after_current());
+
+  // Another song doesn't stop after it.
+  play_first_row();
+  if (HasFatalFailure()) return;
+  EXPECT_FALSE(playlist->stop_after_current());
+
+}
+
 // Regression test: activating a playlist with MPRIS played the song after the last played song, so the last played song was skipped, and playback stopped when it was the last song, or with the one by one repeat mode.
 TEST_F(PlayerTest, ActivatingPlaylistPlaysLastPlayedSong) {
 
