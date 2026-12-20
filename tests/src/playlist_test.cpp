@@ -2701,6 +2701,41 @@ TEST_F(PlaylistTest, ShuffleTurnedOnWhilePlayingPlaysAllTracks) {
 
 }
 
+// Regression test: the files were checked in the GUI thread, so the window froze while files on a slow network share were checked.
+TEST_F(PlaylistTest, RemoveUnavailableSongsChecksFilesInAnotherThread) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString existing_filename = temp_dir.filePath(u"existing.flac"_s);
+  {
+    QFile file(existing_filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+  const auto make_song = [](const QString &title, const QUrl &url) {
+    Song song;
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(url);
+    return song;
+  };
+  const QUrl missing_url = QUrl::fromLocalFile(temp_dir.filePath(u"missing.flac"_s));
+  // Two tracks of the same missing file, like the tracks of a CUE sheet.
+  playlist_.InsertSongs(SongList() << make_song(u"Existing"_s, QUrl::fromLocalFile(existing_filename)) << make_song(u"Missing1"_s, missing_url) << make_song(u"Stream"_s, QUrl(u"https://example.com/stream"_s)) << make_song(u"Missing2"_s, missing_url));
+  ASSERT_EQ(4, playlist_.rowCount());
+
+  playlist_.RemoveUnavailableSongs();
+  EXPECT_EQ(4, playlist_.rowCount());
+
+  // The rows are found again when the files were checked.
+  playlist_.InsertSongs(SongList() << make_song(u"Added"_s, QUrl(u"https://example.com/added"_s)), 0);
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return playlist_.rowCount() == 3; }, 10000));
+  QStringList titles;
+  for (int row = 0; row < playlist_.rowCount(); ++row) {
+    titles << playlist_.item_at(row)->EffectiveMetadata().title();
+  }
+  EXPECT_EQ(QStringList({u"Added"_s, u"Existing"_s, u"Stream"_s}), titles);
+
+}
+
 // Regression test: restoring a playlist must not be undoable, and must clear undo commands added while the restore was in progress, since their rows are no longer valid.
 TEST_F(PlaylistTest, RestoreClearsUndoStack) {
 

@@ -3870,20 +3870,7 @@ void Playlist::InvalidateDeletedSongs() {
 }
 
 void Playlist::RemoveDeletedSongs() {
-
-  QList<int> rows_to_remove;
-
-  for (int row = 0; row < items_.count(); ++row) {
-    const PlaylistItemPtr item = items_.value(row);
-    const Song song = item->EffectiveMetadata();
-
-    if (song.url().isLocalFile() && !QFile::exists(song.url().toLocalFile())) {
-      rows_to_remove.append(row);  // clazy:exclude=reserve-candidates
-    }
-  }
-
-  removeRows(rows_to_remove);
-
+  RemoveUnavailableSongs();
 }
 
 namespace {
@@ -3939,18 +3926,39 @@ void Playlist::RemoveDuplicateSongs() {
 
 void Playlist::RemoveUnavailableSongs() {
 
-  QList<int> rows_to_remove;
-  for (int row = 0; row < items_.count(); ++row) {
-    const PlaylistItemPtr item = items_.value(row);
-    const Song &song = item->EffectiveMetadata();
-
-    // Check only local files
-    if (song.url().isLocalFile() && !QFile::exists(song.url().toLocalFile())) {
-      rows_to_remove.append(row);  // clazy:exclude=reserve-candidates
-    }
+  // Only local files are checked, each file once, since the tracks of a CUE sheet have the same file.
+  QSet<QString> filenames;
+  for (const PlaylistItemPtr &item : std::as_const(items_)) {
+    const QUrl url = item->EffectiveMetadata().url();
+    if (url.isLocalFile()) filenames << url.toLocalFile();
   }
+  if (filenames.isEmpty()) return;
 
-  removeRows(rows_to_remove);
+  // Checking files on a slow or unreachable network share can take long, so it's not done in the GUI thread.
+  QFuture<QSet<QString>> future = QtConcurrent::run([filenames]() {
+    QSet<QString> missing_filenames;
+    for (const QString &filename : filenames) {
+      if (!QFile::exists(filename)) missing_filenames << filename;
+    }
+    return missing_filenames;
+  });
+
+  QFutureWatcher<QSet<QString>> *watcher = new QFutureWatcher<QSet<QString>>(this);
+  QObject::connect(watcher, &QFutureWatcher<QSet<QString>>::finished, this, [this, watcher]() {
+    watcher->deleteLater();
+    const QSet<QString> missing_filenames = watcher->result();
+    if (missing_filenames.isEmpty()) return;
+    // The playlist can have changed while the files were checked, so the rows are found again.
+    QList<int> rows_to_remove;
+    for (int row = 0; row < items_.count(); ++row) {
+      const QUrl url = items_.value(row)->EffectiveMetadata().url();
+      if (url.isLocalFile() && missing_filenames.contains(url.toLocalFile())) {
+        rows_to_remove.append(row);
+      }
+    }
+    removeRows(rows_to_remove);
+  });
+  watcher->setFuture(future);
 
 }
 
