@@ -1831,6 +1831,86 @@ TEST_F(PlaylistTest, UndoingASortAlsoRevertsSortState) {
 
 }
 
+// Regression test: the playlist was still marked as sorted after it was shuffled, so sorting by the same column did nothing in the header menu, and auto-sort undid the shuffle when songs were added.
+TEST_F(PlaylistTest, ShuffleClearsSortState) {
+
+  playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"B"_s) << MakeMockItemP(u"D"_s) << MakeMockItemP(u"C"_s));
+  playlist_.sort(static_cast<int>(Playlist::Column::Title), Qt::DescendingOrder);
+  playlist_.set_auto_sort(true);
+  const QStringList sorted_titles = QStringList() << u"D"_s << u"C"_s << u"B"_s;
+  ASSERT_EQ(sorted_titles, PlaylistTitles(playlist_));
+
+  // The header shows the sort state from the signal.
+  QList<bool> sort_states;
+  QObject::connect(&playlist_, &Playlist::SortStateChanged, &playlist_, [&sort_states](const bool is_sorted, const Playlist::Column column, const Qt::SortOrder sort_order) {
+    EXPECT_EQ(Playlist::Column::Title, column);
+    EXPECT_EQ(Qt::DescendingOrder, sort_order);
+    sort_states << is_sorted;
+  });
+
+  playlist_.Shuffle();
+  const QStringList shuffled_titles = PlaylistTitles(playlist_);
+  EXPECT_FALSE(IsSorted());
+
+  playlist_.undo_stack()->undo();
+  EXPECT_TRUE(IsSorted());
+  EXPECT_EQ(sorted_titles, PlaylistTitles(playlist_));
+
+  playlist_.undo_stack()->redo();
+  EXPECT_FALSE(IsSorted());
+  EXPECT_EQ(shuffled_titles, PlaylistTitles(playlist_));
+  EXPECT_EQ(QList<bool>() << false << true << false, sort_states);
+
+  // The added song is not sorted.
+  playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"E"_s));
+  EXPECT_EQ(QStringList(shuffled_titles) << u"E"_s, PlaylistTitles(playlist_));
+
+}
+
+// Regression test: the playlist was still marked as sorted after songs were moved, so auto-sort moved them back when songs were added.
+TEST_F(PlaylistTest, MovingRowsClearsSortState) {
+
+  playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"B"_s) << MakeMockItemP(u"D"_s) << MakeMockItemP(u"C"_s));
+  playlist_.sort(static_cast<int>(Playlist::Column::Title), Qt::AscendingOrder);
+  playlist_.set_auto_sort(true);
+  const QStringList sorted_titles = QStringList() << u"B"_s << u"C"_s << u"D"_s;
+  ASSERT_EQ(sorted_titles, PlaylistTitles(playlist_));
+
+  // It's still sorted when the songs are dropped where they already are.
+  MoveRows(QList<int>() << 1, 1);
+  MoveRows(QList<int>() << 0 << 1, 2);
+  MoveRows(QList<int>() << 2, -1);
+  EXPECT_EQ(sorted_titles, PlaylistTitles(playlist_));
+  EXPECT_TRUE(IsSorted());
+
+  MoveRows(QList<int>() << 2, 0);
+  const QStringList moved_titles = QStringList() << u"D"_s << u"B"_s << u"C"_s;
+  EXPECT_EQ(moved_titles, PlaylistTitles(playlist_));
+  EXPECT_FALSE(IsSorted());
+
+  playlist_.undo_stack()->undo();
+  EXPECT_EQ(sorted_titles, PlaylistTitles(playlist_));
+  EXPECT_TRUE(IsSorted());
+  EXPECT_EQ(Playlist::Column::Title, SortColumn());
+  EXPECT_EQ(Qt::AscendingOrder, SortOrder());
+
+  playlist_.undo_stack()->redo();
+  EXPECT_EQ(moved_titles, PlaylistTitles(playlist_));
+  EXPECT_FALSE(IsSorted());
+
+  // The added song is not sorted.
+  playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"A"_s));
+  EXPECT_EQ(QStringList(moved_titles) << u"A"_s, PlaylistTitles(playlist_));
+
+  // Songs which are not next to each other are moved together.
+  playlist_.sort(static_cast<int>(Playlist::Column::Title), Qt::AscendingOrder);
+  ASSERT_TRUE(IsSorted());
+  MoveRows(QList<int>() << 0 << 2, 1);
+  EXPECT_EQ(QStringList() << u"A"_s << u"C"_s << u"B"_s << u"D"_s, PlaylistTitles(playlist_));
+  EXPECT_FALSE(IsSorted());
+
+}
+
 // Regression test: moving non-contiguous rows to another playlist must remove exactly those rows from the source playlist.
 // The rows used to be removed in ascending order, so every removal shifted the rows after it and the wrong items were removed.
 TEST_F(PlaylistTest, MoveNonContiguousRowsToAnotherPlaylist) {

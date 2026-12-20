@@ -91,6 +91,7 @@ class Playlist : public QAbstractListModel {
   friend class PlaylistUndoCommandRemoveItems;
   friend class PlaylistUndoCommandMoveItems;
   friend class PlaylistUndoCommandReOrderItems;
+  friend class PlaylistUndoCommandShuffleItems;
   friend class PlaylistUndoCommandSortItems;
   friend class PlaylistTest;
 

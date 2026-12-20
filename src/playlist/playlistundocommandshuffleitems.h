@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2020-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,14 +20,21 @@
 #ifndef PLAYLISTUNDOCOMMANDSHUFFLEITEMS_H
 #define PLAYLISTUNDOCOMMANDSHUFFLEITEMS_H
 
+#include "playlist.h"
 #include "playlistundocommandreorderitems.h"
 #include "playlistitem.h"
-
-class Playlist;
 
 class PlaylistUndoCommandShuffleItems : public PlaylistUndoCommandReOrderItems {
  public:
   explicit PlaylistUndoCommandShuffleItems(Playlist *playlist, const PlaylistItemPtrList &new_items);
+
+  void undo() override;
+  void redo() override;
+
+ private:
+  bool old_is_sorted_;
+  Playlist::Column old_column_;
+  Qt::SortOrder old_sort_order_;
 };
 
 #endif  // PLAYLISTUNDOCOMMANDSHUFFLEITEMS_H
