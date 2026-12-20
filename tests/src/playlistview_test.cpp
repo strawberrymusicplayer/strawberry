@@ -31,6 +31,8 @@
 #include <QContextMenuEvent>
 #include <QEvent>
 #include <QHeaderView>
+#include <QLineEdit>
+#include <QSpinBox>
 #include <QModelIndex>
 #include <QPersistentModelIndex>
 #include <QWidget>
@@ -69,6 +71,7 @@
 #include "covermanager/albumcoverimageresult.h"
 #include "covermanager/albumcoverloaderresult.h"
 #include "playlist/playlist.h"
+#include "playlist/playlistdelegatebase.h"
 #include "playlist/playlistfilter.h"
 #include "playlist/playlistheader.h"
 #include "playlist/playlistview.h"
@@ -613,6 +616,71 @@ TEST_F(PlaylistViewTest, SongChangeDoesNotEndEditing) {
   ASSERT_TRUE(QTest::qWaitFor([&view]() { return !IsEditing(&view); }, 5000));
   play(1);
   EXPECT_EQ(1, view.currentIndex().row());
+
+}
+
+// Regression test: when the edited row was updated, like when the edited song was paused or the next song started, the editor was set to the old value again, so the text which was typed was lost.
+TEST_F(PlaylistViewTest, RowUpdateKeepsTypedText) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 2; ++i) {
+    // The tags of a stream are only changed in the playlist, no file is written.
+    Song song(Song::Source::Stream);
+    song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(u"https://example.com/"_s + QString::number(i)));
+    song.set_track(3);
+    songs << song;
+  }
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  ShowOnlyTitleArtistAndLength(&view);
+  view.header()->setSectionHidden(static_cast<int>(Playlist::Column::Track), false);
+  // The base class of the delegates, which are only created by Init().
+  view.setItemDelegate(new PlaylistDelegateBase(&view));
+
+  const QModelIndex artist_index = playlist.filter()->index(0, static_cast<int>(Playlist::Column::Artist));
+  QLineEdit *artist_editor = qobject_cast<QLineEdit*>(Edit(&view, artist_index));
+  ASSERT_NE(artist_editor, nullptr);
+  EXPECT_EQ(u"Artist"_s, artist_editor->text());
+  ASSERT_EQ(u"Artist"_s, artist_editor->selectedText());
+
+  // The text is still selected, so typing replaces it.
+  playlist.set_current_row(0);
+  EXPECT_EQ(u"Artist"_s, artist_editor->selectedText());
+  QTest::keyClicks(artist_editor, u"Ne"_s);
+  playlist.set_current_row(1);
+  EXPECT_EQ(u"Ne"_s, artist_editor->text());
+  QTest::keyClicks(artist_editor, u"w"_s);
+  QTest::keyClick(artist_editor, Qt::Key_Return);
+  // The delegate finishes editing with the Return key from the event loop.
+  ASSERT_TRUE(QTest::qWaitFor([&view]() { return !IsEditing(&view); }, 5000));
+  EXPECT_EQ(u"New"_s, playlist.item_at(0)->EffectiveMetadata().artist());
+
+  // A number is edited with a spin box.
+  QSpinBox *track_editor = qobject_cast<QSpinBox*>(Edit(&view, playlist.filter()->index(0, static_cast<int>(Playlist::Column::Track))));
+  ASSERT_NE(track_editor, nullptr);
+  EXPECT_EQ(3, track_editor->value());
+  track_editor->selectAll();
+  QTest::keyClicks(track_editor, u"1"_s);
+  playlist.set_current_row(0);
+  QTest::keyClicks(track_editor, u"2"_s);
+  EXPECT_EQ(12, track_editor->value());
+  QTest::keyClick(track_editor, Qt::Key_Escape);
+  ASSERT_TRUE(QTest::qWaitFor([&view]() { return !IsEditing(&view); }, 5000));
+
+  // A new value is shown when nothing was typed, but doesn't replace typed text.
+  const int title_column = static_cast<int>(Playlist::Column::Title);
+  QLineEdit *title_editor = qobject_cast<QLineEdit*>(Edit(&view, playlist.filter()->index(0, title_column)));
+  ASSERT_NE(title_editor, nullptr);
+  ASSERT_TRUE(playlist.setData(playlist.index(0, title_column), u"Updated"_s, Qt::EditRole));
+  EXPECT_EQ(u"Updated"_s, title_editor->text());
+  title_editor->selectAll();
+  QTest::keyClicks(title_editor, u"Typed"_s);
+  ASSERT_TRUE(playlist.setData(playlist.index(0, title_column), u"Updated again"_s, Qt::EditRole));
+  EXPECT_EQ(u"Typed"_s, title_editor->text());
 
 }
 

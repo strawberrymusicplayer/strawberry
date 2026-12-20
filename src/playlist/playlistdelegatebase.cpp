@@ -20,6 +20,7 @@
 #include "config.h"
 
 #include <QApplication>
+#include <QWidget>
 #include <QObject>
 #include <QAbstractItemView>
 #include <QTreeView>
@@ -28,8 +29,11 @@
 #include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QModelIndex>
+#include <QMetaObject>
+#include <QMetaProperty>
 #include <QMetaType>
 #include <QVariant>
+#include <QByteArray>
 #include <QString>
 #include <QLocale>
 #include <QPainter>
@@ -45,6 +49,11 @@
 #include "playlistdelegatebase.h"
 
 using namespace Qt::Literals::StringLiterals;
+
+namespace {
+// The value an editor was last set to from the model.
+constexpr char kModelValueProperty[] = "model_value";
+}  // namespace
 
 const int PlaylistDelegateBase::kMinHeight = 19;
 
@@ -115,6 +124,19 @@ void PlaylistDelegateBase::paint(QPainter *painter, const QStyleOptionViewItem &
       DrawBox(painter, rect, option.font, tr("stop"));
     }
   }
+
+}
+
+void PlaylistDelegateBase::setEditorData(QWidget *editor, const QModelIndex &idx) const {
+
+  // This is also called each time the row is updated while editing, like when playback is paused or the next track starts.
+  // What the user has typed is kept, and when the value is the same, the editor is left alone, so the selected text and the cursor position are kept too.
+  const QByteArray property_name = editor->metaObject()->userProperty().name();
+  const QVariant model_value = editor->property(kModelValueProperty);
+  if (model_value.isValid() && (editor->property(property_name.constData()) != model_value || idx.data(Qt::EditRole) == model_value)) return;
+
+  QueuedItemDelegate::setEditorData(editor, idx);
+  editor->setProperty(kModelValueProperty, editor->property(property_name.constData()));
 
 }
 

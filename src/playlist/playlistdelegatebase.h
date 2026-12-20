@@ -32,6 +32,7 @@
 
 #include "queueditemdelegate.h"
 
+class QWidget;
 class QPainter;
 class QAbstractItemView;
 class QHelpEvent;
@@ -46,6 +47,7 @@ class PlaylistDelegateBase : public QueuedItemDelegate {
   void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &idx) const override;
   QString displayText(const QVariant &value, const QLocale &locale) const override;
   QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &idx) const override;
+  void setEditorData(QWidget *editor, const QModelIndex &idx) const override;
 
   QStyleOptionViewItem Adjusted(const QStyleOptionViewItem &option, const QModelIndex &idx) const;
 
