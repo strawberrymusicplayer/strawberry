@@ -273,6 +273,7 @@ class PlaylistView : public QTreeView {
   bool bars_enabled_;
   bool glow_enabled_;
   bool select_track_;
+  QPersistentModelIndex playing_track_;
 
   bool currently_glowing_;
   QBasicTimer glow_timer_;

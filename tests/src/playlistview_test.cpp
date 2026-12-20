@@ -621,6 +621,79 @@ TEST_F(PlaylistViewTest, SongChangeDoesNotEndEditing) {
 
 }
 
+// Regression test: when the playing track is selected automatically, it was also selected again when only its metadata changed, like the title of a stream, so the selection was lost.
+TEST_F(PlaylistViewTest, MetadataChangeDoesNotSelectPlayingTrackAgain) {
+
+  Settings s;
+  s.beginGroup(PlaylistSettings::kSettingsGroup);
+  s.setValue(PlaylistSettings::kSelectTrack, true);
+  s.endGroup();
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 4; ++i) {
+    Song song(Song::Source::Stream);
+    song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(u"https://example.com/"_s + QString::number(i)));
+    songs << song;
+  }
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  // This is connected through the playlist manager in the application.
+  int changes = 0;
+  QObject::connect(&playlist, &Playlist::CurrentSongChanged, &view, [&view, &changes](const Song &song) {
+    ++changes;
+    QMetaObject::invokeMethod(&view, "SongChanged", Qt::DirectConnection, Q_ARG(Song, song));
+  });
+  const auto selected_rows = [&view]() {
+    QList<int> rows;
+    const QModelIndexList indexes = view.selectionModel()->selectedRows();
+    for (const QModelIndex &idx : indexes) rows << idx.row();
+    std::sort(rows.begin(), rows.end());
+    return rows;
+  };
+  const auto select_rows = [&view](const int first, const int last) {
+    view.selectionModel()->setCurrentIndex(view.model()->index(first, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    view.selectionModel()->select(QItemSelection(view.model()->index(first, 0), view.model()->index(last, 0)), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+  };
+
+  playlist.set_current_row(0);
+  ASSERT_EQ(1, changes);
+  EXPECT_EQ(QList<int>() << 0, selected_rows());
+
+  // The stream has a new title.
+  select_rows(2, 3);
+  Song song = playlist.current_item_metadata();
+  song.set_title(u"New title"_s);
+  playlist.UpdateItemMetadata(playlist.current_item(), song, true);
+  ASSERT_EQ(2, changes);
+  EXPECT_EQ(QList<int>() << 2 << 3, selected_rows());
+  EXPECT_EQ(2, view.currentIndex().row());
+
+  // The next track is selected.
+  playlist.set_current_row(1);
+  ASSERT_EQ(3, changes);
+  EXPECT_EQ(QList<int>() << 1, selected_rows());
+
+  // The track is started again while it's playing.
+  select_rows(2, 3);
+  playlist.set_current_row(1, Playlist::AutoScroll::Maybe, false, true);
+  ASSERT_EQ(4, changes);
+  EXPECT_EQ(QList<int>() << 2 << 3, selected_rows());
+
+  // The same track is selected when it's played again after it was stopped, which the player does like this.
+  playlist.set_current_row(-1);
+  QMetaObject::invokeMethod(&view, "Stopped", Qt::DirectConnection);
+  EXPECT_EQ(QList<int>() << 2 << 3, selected_rows());
+  playlist.set_current_row(1);
+  ASSERT_EQ(5, changes);
+  EXPECT_EQ(QList<int>() << 1, selected_rows());
+
+}
+
 // Regression test: when the edited row was updated, like when the edited song was paused or the next song started, the editor was set to the old value again, so the text which was typed was lost.
 TEST_F(PlaylistViewTest, RowUpdateKeepsTypedText) {
 
