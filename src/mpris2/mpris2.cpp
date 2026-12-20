@@ -149,6 +149,7 @@ Mpris2::Mpris2(const SharedPtr<Player> player,
   QObject::connect(&*playlist_manager_, &PlaylistManager::AllPlaylistsLoaded, this, &Mpris2::AllPlaylistsLoaded);
   QObject::connect(&*playlist_manager_, &PlaylistManager::CurrentSongChanged, this, &Mpris2::CurrentSongChanged);
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistChanged, this, &Mpris2::PlaylistChangedSlot);
+  QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistRenamed, this, &Mpris2::PlaylistRenamed);
   QObject::connect(&*playlist_manager_, &PlaylistManager::QueueChanged, this, &Mpris2::PlaylistQueueChanged);
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistAdded, this, &Mpris2::PlaylistCollectionChanged);
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistClosed, this, &Mpris2::PlaylistCollectionChanged);
@@ -949,6 +950,21 @@ void Mpris2::PlaylistChangedSlot(Playlist *playlist) {
   // This is for all changes, the items added and removed signals are only sent for some, and the queue and album shuffle are updated after the songs are added, so notify when control returns to the event loop.
   if (playlist == playlist_manager_->active()) {
     QueueCapabilitiesNotification();
+  }
+
+}
+
+void Mpris2::PlaylistRenamed(const int id, const QString &new_name) {
+
+  MprisPlaylist mpris_playlist;
+  mpris_playlist.id = MakePlaylistPath(id);
+  mpris_playlist.name = new_name;
+
+  Q_EMIT PlaylistChanged(mpris_playlist);
+
+  // The name is also part of the active playlist property.
+  if (id == playlist_manager_->active_id()) {
+    EmitNotification(u"ActivePlaylist"_s, QVariant::fromValue(ActivePlaylist()), u"org.mpris.MediaPlayer2.Playlists"_s);
   }
 
 }
