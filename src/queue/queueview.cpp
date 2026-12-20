@@ -22,7 +22,6 @@
 #include "config.h"
 
 #include <algorithm>
-#include <utility>
 
 #include <QWidget>
 #include <QAbstractItemModel>
@@ -146,32 +145,24 @@ void QueueView::CurrentPlaylistChanged(Playlist *playlist) {
 
 }
 
-void QueueView::MoveUp() {
+QList<int> QueueView::SelectedRows() const {
 
-  QModelIndexList indexes = ui_->list->selectionModel()->selectedRows();
-  std::stable_sort(indexes.begin(), indexes.end());
+  QList<int> rows;
+  const QModelIndexList indexes = ui_->list->selectionModel()->selectedRows();
+  rows.reserve(indexes.count());
+  for (const QModelIndex &idx : indexes) rows << idx.row();
+  std::sort(rows.begin(), rows.end());
 
-  if (indexes.isEmpty() || indexes.first().row() == 0) return;
-
-  for (const QModelIndex &idx : std::as_const(indexes)) {
-    current_playlist_->queue()->MoveUp(idx.row());
-  }
+  return rows;
 
 }
 
+void QueueView::MoveUp() {
+  current_playlist_->queue()->MoveUp(SelectedRows());
+}
+
 void QueueView::MoveDown() {
-
-  QModelIndexList indexes = ui_->list->selectionModel()->selectedRows();
-  std::stable_sort(indexes.begin(), indexes.end());
-
-  if (indexes.isEmpty() || indexes.last().row() == current_playlist_->queue()->rowCount() - 1) {
-    return;
-  }
-
-  for (int i = static_cast<int>(indexes.count() - 1); i >= 0; --i) {
-    current_playlist_->queue()->MoveDown(indexes[i].row());
-  }
-
+  current_playlist_->queue()->MoveDown(SelectedRows());
 }
 
 void QueueView::Clear() {

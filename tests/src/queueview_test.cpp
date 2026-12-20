@@ -34,6 +34,7 @@
 #include <QModelIndexList>
 #include <QItemSelectionModel>
 #include <QList>
+#include <QSignalSpy>
 #include <QMetaObject>
 #include <QString>
 #include <QUrl>
@@ -129,6 +130,72 @@ TEST(QueueViewTest, MoveShortcutsMoveInDirectionOfArrow) {
   QTest::keyClick(queue_list, Qt::Key_Down, Qt::ControlModifier);
   EXPECT_TRUE(wait_for_move(1));
   EXPECT_EQ(2, position());
+
+}
+
+// Regression test: the selected songs were moved one at a time, each time updating the whole queue, which was slow with many songs.
+TEST(QueueViewTest, SelectedSongsAreMovedTogether) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  QModelIndexList indexes;
+  for (const QString &title : {u"A"_s, u"B"_s, u"C"_s, u"D"_s, u"E"_s, u"F"_s, u"G"_s}) songs << MakeSong(title);
+  playlist.InsertSongs(songs);
+  for (int row = 0; row < playlist.rowCount(); ++row) indexes << playlist.index(row, 0);
+  Queue *queue = playlist.queue();
+  queue->ToggleTracks(indexes);
+  ASSERT_EQ(7, queue->rowCount());
+
+  QueueView queue_view;
+  QMetaObject::invokeMethod(&queue_view, "CurrentPlaylistChanged", Qt::DirectConnection, Q_ARG(Playlist*, &playlist));
+  QTreeView *queue_list = queue_view.findChild<QTreeView*>(u"list"_s);
+  QToolButton *move_up = queue_view.findChild<QToolButton*>(u"move_up"_s);
+  QToolButton *move_down = queue_view.findChild<QToolButton*>(u"move_down"_s);
+  ASSERT_TRUE(queue_list && move_up && move_down);
+
+  const auto titles = [&playlist, queue]() {
+    QString ret;
+    for (int row = 0; row < queue->rowCount(); ++row) ret += playlist.item_at(queue->mapToSource(queue->index(row, 0)).row())->EffectiveMetadata().title();
+    return ret;
+  };
+  const auto selected_titles = [&playlist, queue, queue_list]() {
+    QString ret;
+    for (int row = 0; row < queue->rowCount(); ++row) {
+      const QModelIndex idx = queue->index(row, 0);
+      if (queue_list->selectionModel()->isSelected(idx)) ret += playlist.item_at(queue->mapToSource(idx).row())->EffectiveMetadata().title();
+    }
+    return ret;
+  };
+
+  // Songs which are next to each other, and one on its own.
+  for (const int row : {2, 3, 5}) queue_list->selectionModel()->select(queue->index(row, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+  ASSERT_EQ(u"CDF"_s, selected_titles());
+  QSignalSpy spy(queue, &Queue::layoutChanged);
+
+  move_up->click();
+  EXPECT_EQ(u"ACDBFEG"_s, titles());
+  EXPECT_EQ(u"CDF"_s, selected_titles());
+  EXPECT_EQ(1, spy.count());
+
+  move_up->click();
+  EXPECT_EQ(u"CDAFBEG"_s, titles());
+  EXPECT_EQ(2, spy.count());
+  // The first song can't be moved further up.
+  EXPECT_FALSE(move_up->isEnabled());
+
+  spy.clear();
+  move_down->click();
+  EXPECT_EQ(u"ACDBFEG"_s, titles());
+  EXPECT_EQ(u"CDF"_s, selected_titles());
+  EXPECT_EQ(1, spy.count());
+  move_down->click();
+  EXPECT_EQ(u"ABCDEFG"_s, titles());
+  move_down->click();
+  EXPECT_EQ(u"ABECDGF"_s, titles());
+  EXPECT_EQ(u"CDF"_s, selected_titles());
+  EXPECT_EQ(3, spy.count());
+  // The last song can't be moved further down.
+  EXPECT_FALSE(move_down->isEnabled());
 
 }
 

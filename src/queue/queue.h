@@ -56,8 +56,8 @@ class Queue : public QAbstractProxyModel {
   void InsertFirst(const QModelIndexList &source_indexes);
   void Clear();
   void Move(const QList<int> &proxy_rows, int pos);
-  void MoveUp(const int row);
-  void MoveDown(const int row);
+  void MoveUp(const QList<int> &proxy_rows);
+  void MoveDown(const QList<int> &proxy_rows);
   void Remove(QList<int> &proxy_rows);
 
   // QAbstractProxyModel
@@ -97,6 +97,7 @@ class Queue : public QAbstractProxyModel {
   int ProxyRow(const int source_row) const;
   void InsertTracks(const int row, const QModelIndexList &source_indexes);
   void RemoveTracks(QList<int> &proxy_rows);
+  void MoveTracksToRows(const QList<int> &new_rows);
 
  private:
   QList<QPersistentModelIndex> source_indexes_;

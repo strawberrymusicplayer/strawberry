@@ -26,6 +26,7 @@
 
 #include <QObject>
 #include <QWidget>
+#include <QList>
 #include <QString>
 
 #include "includes/shared_ptr.h"
@@ -55,6 +56,8 @@ class QueueView : public QWidget {
   void Clear();
 
  private:
+  QList<int> SelectedRows() const;
+
   Ui_QueueView *ui_;
 
   SharedPtr<PlaylistManager> playlist_manager_;

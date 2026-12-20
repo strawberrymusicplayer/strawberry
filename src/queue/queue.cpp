@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <numeric>
 #include <utility>
 
 #include <QObject>
@@ -346,10 +347,16 @@ void Queue::Move(const QList<int> &proxy_rows, int pos) {
     new_row = next_row++;
   }
 
+  MoveTracksToRows(new_rows);
+
+}
+
+void Queue::MoveTracksToRows(const QList<int> &new_rows) {
+
   Q_EMIT layoutAboutToBeChanged();
 
   const QList<QPersistentModelIndex> old_source_indexes = source_indexes_;
-  for (int row = 0; row < count; ++row) {
+  for (qsizetype row = 0; row < new_rows.count(); ++row) {
     source_indexes_[new_rows[row]] = old_source_indexes[row];
   }
   proxy_rows_valid_ = false;
@@ -367,12 +374,42 @@ void Queue::Move(const QList<int> &proxy_rows, int pos) {
 
 }
 
-void Queue::MoveUp(int row) {
-  Move(QList<int>() << row, row - 1);
+void Queue::MoveUp(const QList<int> &proxy_rows) {
+
+  if (proxy_rows.isEmpty() || proxy_rows.first() <= 0 || proxy_rows.last() >= source_indexes_.count()) return;
+
+  QList<int> new_rows(source_indexes_.count());
+  std::iota(new_rows.begin(), new_rows.end(), 0);
+  // The track above a group of moved rows ends up below the whole group.
+  int row_above = -1;
+  for (qsizetype i = 0; i < proxy_rows.count(); ++i) {
+    const int row = proxy_rows[i];
+    if (i == 0 || proxy_rows[i - 1] != row - 1) row_above = row - 1;
+    new_rows[row] = row - 1;
+    new_rows[row_above] = row;
+  }
+
+  MoveTracksToRows(new_rows);
+
 }
 
-void Queue::MoveDown(int row) {
-  Move(QList<int>() << row, row + 2);
+void Queue::MoveDown(const QList<int> &proxy_rows) {
+
+  if (proxy_rows.isEmpty() || proxy_rows.first() < 0 || proxy_rows.last() >= source_indexes_.count() - 1) return;
+
+  QList<int> new_rows(source_indexes_.count());
+  std::iota(new_rows.begin(), new_rows.end(), 0);
+  // The track below a group of moved rows ends up above the whole group.
+  int row_below = -1;
+  for (qsizetype i = proxy_rows.count() - 1; i >= 0; --i) {
+    const int row = proxy_rows[i];
+    if (i == proxy_rows.count() - 1 || proxy_rows[i + 1] != row + 1) row_below = row + 1;
+    new_rows[row] = row + 1;
+    new_rows[row_below] = row;
+  }
+
+  MoveTracksToRows(new_rows);
+
 }
 
 QStringList Queue::mimeTypes() const {

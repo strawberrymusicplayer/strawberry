@@ -3049,11 +3049,11 @@ TEST_F(PlaylistTest, QueueMove) {
   EXPECT_EQ(QList<int>() << 0 << 2 << 3 << 4 << 1, queued_source_rows());
 
   reset_queue();
-  queue->MoveUp(2);
+  queue->MoveUp(QList<int>() << 2);
   EXPECT_EQ(QList<int>() << 0 << 2 << 1 << 3 << 4, queued_source_rows());
 
   reset_queue();
-  queue->MoveDown(2);
+  queue->MoveDown(QList<int>() << 2);
   EXPECT_EQ(QList<int>() << 0 << 1 << 3 << 2 << 4, queued_source_rows());
 
 }
@@ -3610,7 +3610,7 @@ TEST_F(PlaylistTest, QueueChangesAreNotified) {
   EXPECT_GE(spy.count(), 1);
 
   spy.clear();
-  playlist_.queue()->MoveUp(1);
+  playlist_.queue()->MoveUp(QList<int>() << 1);
   EXPECT_GE(spy.count(), 1);
 
   spy.clear();
@@ -3741,7 +3741,7 @@ TEST_F(PlaylistTest, QueuePositionsAfterChanges) {
   playlist_.sort(static_cast<int>(Playlist::Column::Title), Qt::AscendingOrder);
   EXPECT_EQ((Positions{{u"A"_s, -1}, {u"B"_s, 2}, {u"C"_s, 1}, {u"D"_s, 0}, {u"E"_s, -1}}), positions());
 
-  queue->MoveUp(2);
+  queue->MoveUp(QList<int>() << 2);
   EXPECT_EQ((Positions{{u"A"_s, -1}, {u"B"_s, 1}, {u"C"_s, 2}, {u"D"_s, 0}, {u"E"_s, -1}}), positions());
 
   // B is in the queue already, so it's moved to the front, and E is added.
