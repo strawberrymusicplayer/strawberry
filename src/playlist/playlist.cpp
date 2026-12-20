@@ -1598,16 +1598,18 @@ void Playlist::InsertItemsWithoutUndo(const PlaylistItemPtrList &items, const in
 
   if (enqueue) {
     QModelIndexList indexes;
+    indexes.reserve(end - start + 1);
     for (int i = start; i <= end; ++i) {
-      indexes << index(i, 0);  // clazy:exclude=reserve-candidates
+      indexes << index(i, 0);
     }
     queue_->ToggleTracks(indexes);
   }
 
   if (enqueue_next) {
     QModelIndexList indexes;
+    indexes.reserve(end - start + 1);
     for (int i = start; i <= end; ++i) {
-      indexes << index(i, 0);  // clazy:exclude=reserve-candidates
+      indexes << index(i, 0);
     }
     queue_->InsertFirst(indexes);
   }
