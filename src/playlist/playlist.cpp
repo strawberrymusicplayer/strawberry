@@ -2138,6 +2138,12 @@ void Playlist::sort(const int sort_column_number, const Qt::SortOrder sort_order
   // When the view is set to the playlist, the header sorts it by the sort indicator of the playlist shown before, which is not the sort state of this playlist.
   if (ignore_sorting_) return;
 
+  // The saved items are not in the playlist yet, sort when they are restored.
+  if (restoring_ && !cancel_restore_) {
+    pending_sort_ = PendingSort { sort_column_number, sort_order };
+    return;
+  }
+
   // Remember the state before this operation, so the undo command can restore it (and the header's sort indicator along with it) on undo/redo.
   const bool old_is_sorted = is_sorted_;
   const Column old_column = sort_column_;
@@ -2168,6 +2174,17 @@ void Playlist::sort(const int sort_column_number, const Qt::SortOrder sort_order
   }
 
   undo_stack_->push(new PlaylistUndoCommandSortItems(this, old_is_sorted, old_column, old_order, true, sort_column, sort_order, new_items));
+
+}
+
+void Playlist::DropPendingSort() {
+
+  if (!pending_sort_) return;
+
+  pending_sort_.reset();
+
+  // The header shows the sort which is dropped.
+  Q_EMIT SortStateChanged(is_sorted_, sort_column_, sort_order_);
 
 }
 
@@ -2437,14 +2454,18 @@ void Playlist::ItemsLoaded() {
     qLog(Error) << "Could not restore playlist" << id_;
     restoring_ = false;
     restore_failed_ = true;
+    DropPendingSort();
     Q_EMIT RestoreDone();
     return;
   }
 
   PlaylistItemPtrList items = *loaded_items;
 
-  // The saved sort state is restored, unless the playlist was sorted while it was restoring.
-  if (!sort_state_changed_) {
+  // The saved sort state is restored, unless the playlist was sorted after it failed to restore before, then the restored items are sorted the same way.
+  if (sort_state_changed_) {
+    if (!pending_sort_) pending_sort_ = PendingSort { is_sorted_ ? static_cast<int>(sort_column_) : -1, sort_order_ };
+  }
+  else {
     is_sorted_ = playlist.sort_column >= 0 && playlist.sort_column < ColumnCount;
     if (is_sorted_) {
       sort_column_ = static_cast<Column>(playlist.sort_column);
@@ -2529,6 +2550,11 @@ void Playlist::ItemsLoaded() {
       MoveItemWithoutUndo(new_last_played_item_index.row(), dynamic_history_length());
       last_played_item_index_ = new_last_played_item_index;
     }
+  }
+
+  // The history of a dynamic playlist is restored now, so it's not sorted.
+  if (const std::optional<PendingSort> pending_sort = std::exchange(pending_sort_, std::nullopt)) {
+    sort(pending_sort->column, pending_sort->order);
   }
 
   Q_EMIT RestoreFinished();
@@ -3069,6 +3095,7 @@ void Playlist::Clear() {
   // If loading songs from session restore async, don't insert them
   cancel_restore_ = true;
   restore_failed_ = false;
+  DropPendingSort();
 
   // URLs and smart playlists still being loaded are not inserted in the cleared playlist.
   Q_EMIT PendingInsertsCancelled();

@@ -24,6 +24,8 @@
 
 #include "config.h"
 
+#include <optional>
+
 #include <QtGlobal>
 #include <QObject>
 #include <QAbstractItemModel>
@@ -468,6 +470,7 @@ class Playlist : public QAbstractListModel {
   void ReOrderWithoutUndo(const PlaylistItemPtrList &new_items);
   // Used by the sort undo command.
   void SetSortState(const bool is_sorted, const Column sort_column, const Qt::SortOrder sort_order);
+  void DropPendingSort();
 
   // Returns the rows of the item in ascending order, using item_rows_.
   QList<int> ItemRows(const PlaylistItem *item) const;
@@ -590,6 +593,13 @@ class Playlist : public QAbstractListModel {
   bool restore_failed_;
   // A song was played, or the last played song was reset, before the saved items were restored, it's newer than the saved last played song.
   bool last_played_changed_before_restored_;
+
+  // The sort to do when the saved items are restored, the column is -1 to stop treating the playlist as sorted.
+  struct PendingSort {
+    int column;
+    Qt::SortOrder order;
+  };
+  std::optional<PendingSort> pending_sort_;
 
   // The collection songs changed while restoring, by ID.
   QHash<int, Song> songs_changed_while_restoring_;

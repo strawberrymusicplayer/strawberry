@@ -2684,6 +2684,96 @@ TEST_F(PlaylistTest, SortStateIsRestored) {
 
 }
 
+// Regression test: sorting while the saved songs were being restored only marked the playlist as sorted, the songs were still in the saved order.
+TEST_F(PlaylistTest, SortWhileRestoringSortsRestoredSongs) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  SharedPtr<Database> database = std::make_shared<Database>(nullptr, nullptr, temp_dir.filePath(u"strawberry.db"_s));
+  SharedPtr<PlaylistBackend> playlist_backend = std::make_shared<PlaylistBackend>(database, tagger_client_, nullptr);
+
+  const int playlist_id = playlist_backend->CreatePlaylist(u"Restored"_s, QString());
+  ASSERT_NE(-1, playlist_id);
+  PlaylistItemSaveDataList items_save_data;
+  items_save_data << MakeStreamItem(u"C"_s)->CreateSaveData() << MakeStreamItem(u"A"_s)->CreateSaveData() << MakeStreamItem(u"B"_s)->CreateSaveData();
+  playlist_backend->SavePlaylist(playlist_id, items_save_data, 0, nullptr);
+
+  const auto titles = [](const Playlist &playlist) {
+    QStringList ret;
+    for (int row = 0; row < playlist.rowCount(QModelIndex()); ++row) ret << TitleAt(playlist, row);
+    return ret;
+  };
+
+  {
+    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, playlist_id);
+    ASSERT_TRUE(playlist.is_restoring());
+    playlist.InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"D"_s));
+    // The last sort is used.
+    playlist.sort(static_cast<int>(Playlist::Column::Artist), Qt::DescendingOrder);
+    playlist.sort(static_cast<int>(Playlist::Column::Title), Qt::AscendingOrder);
+    EXPECT_FALSE(playlist.is_sorted());
+
+    // The songs are sorted when the view jumps to the last played song.
+    QStringList finished_titles;
+    QObject::connect(&playlist, &Playlist::RestoreFinished, &playlist, [&playlist, &finished_titles, titles]() { finished_titles = titles(playlist); });
+    WaitForRestoreFinished(&playlist);
+    EXPECT_EQ(QStringList() << u"A"_s << u"B"_s << u"C"_s << u"D"_s, finished_titles);
+    EXPECT_TRUE(playlist.is_sorted());
+    EXPECT_EQ(Playlist::Column::Title, playlist.sort_column());
+    EXPECT_EQ(Qt::AscendingOrder, playlist.sort_order());
+    EXPECT_EQ(2, playlist.last_played_row());
+
+    playlist.undo_stack()->undo();
+    EXPECT_EQ(QStringList() << u"C"_s << u"A"_s << u"B"_s << u"D"_s, titles(playlist));
+    EXPECT_FALSE(playlist.is_sorted());
+    EXPECT_FALSE(playlist.undo_stack()->canUndo());
+    playlist.undo_stack()->redo();
+
+    playlist.SavePending();
+    QCoreApplication::processEvents();
+  }
+
+  // The order and the sort state are saved, and the sort can be cleared while restoring.
+  {
+    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, playlist_id);
+    playlist.sort(-1, Qt::AscendingOrder);
+    QList<bool> sorted;
+    QObject::connect(&playlist, &Playlist::SortStateChanged, &playlist, [&sorted](const bool is_sorted, const Playlist::Column column, const Qt::SortOrder sort_order) {
+      Q_UNUSED(column);
+      Q_UNUSED(sort_order);
+      sorted << is_sorted;
+    });
+    WaitForRestoreFinished(&playlist);
+    EXPECT_EQ(QStringList() << u"A"_s << u"B"_s << u"C"_s << u"D"_s, titles(playlist));
+    EXPECT_EQ(QList<bool>() << true << false, sorted);
+    EXPECT_FALSE(playlist.is_sorted());
+    QCoreApplication::processEvents();
+    EXPECT_EQ(-1, playlist_backend->GetPlaylist(playlist_id).sort_column);
+  }
+
+  // When the playlist is cleared there are no songs to wait for.
+  {
+    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, playlist_id);
+    playlist.sort(static_cast<int>(Playlist::Column::Title), Qt::DescendingOrder);
+    QSignalSpy sort_state_spy(&playlist, &Playlist::SortStateChanged);
+    playlist.Clear();
+    EXPECT_EQ(1, sort_state_spy.count());
+    EXPECT_FALSE(playlist.is_sorted());
+    playlist.InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"F"_s) << MakeStreamItem(u"E"_s));
+    ASSERT_TRUE(playlist.is_restoring());
+    playlist.sort(static_cast<int>(Playlist::Column::Title), Qt::AscendingOrder);
+    EXPECT_TRUE(playlist.is_sorted());
+    EXPECT_EQ(QStringList() << u"E"_s << u"F"_s, titles(playlist));
+    ASSERT_TRUE(WaitFor([&playlist]() { return !playlist.is_restoring(); }));
+    EXPECT_TRUE(playlist.is_sorted());
+    EXPECT_EQ(QStringList() << u"E"_s << u"F"_s, titles(playlist));
+  }
+
+  database->Close();
+
+}
+
 // Reloading an item which didn't change, like an item of a missing file when deleted songs are greyed out, doesn't save it, the items are saved one by one, which is slow for a large playlist.
 TEST_F(PlaylistTest, ReloadSavesOnlyChangedItems) {
 

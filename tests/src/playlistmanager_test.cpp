@@ -2584,6 +2584,36 @@ TEST_F(PlaylistManagerTest, FailedRestoreKeepsSavedItems) {
 
 }
 
+// Sorting a playlist which fails to restore is dropped, and sorting it after that also sorts the saved songs when they are restored.
+TEST_F(PlaylistManagerTest, SortWithFailedRestoreSortsSavedItems) {
+
+  int id = -1;
+  AddPlaylistWithFailedRestore(id);
+  if (HasFatalFailure()) return;
+  Playlist *playlist = playlist_manager_->playlist(id);
+
+  playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"B"_s) << MakeStreamItem(u"A"_s));
+  playlist->SavePending();
+  ASSERT_TRUE(playlist->is_restoring());
+  playlist->sort(static_cast<int>(Playlist::Column::Title), Qt::AscendingOrder);
+  QSignalSpy sort_state_spy(playlist, &Playlist::SortStateChanged);
+  ASSERT_TRUE(QTest::qWaitFor([playlist]() { return !playlist->is_restoring(); }, 5000));
+  ASSERT_TRUE(playlist->has_unrestored_items());
+  EXPECT_EQ(1, sort_state_spy.count());
+  EXPECT_FALSE(playlist->is_sorted());
+
+  SetPlaylistItemsReadable(true);
+  playlist->sort(static_cast<int>(Playlist::Column::Title), Qt::AscendingOrder);
+  EXPECT_TRUE(playlist->is_sorted());
+  playlist->SavePending();
+  ASSERT_TRUE(QTest::qWaitFor([playlist]() { return !playlist->has_unrestored_items(); }, 5000));
+  EXPECT_TRUE(playlist->is_sorted());
+  playlist->SavePending();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(QStringList() << u"A"_s << u"B"_s << u"Saved"_s, SavedTitles(id));
+
+}
+
 // The changes to a playlist which could not be restored are saved with the saved songs when it's closed.
 TEST_F(PlaylistManagerTest, ClosingPlaylistWithFailedRestoreKeepsSavedItems) {
 
