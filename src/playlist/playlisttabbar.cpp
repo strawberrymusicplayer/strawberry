@@ -492,6 +492,9 @@ void PlaylistTabBar::timerEvent(QTimerEvent *e) {
 
 void PlaylistTabBar::dropEvent(QDropEvent *e) {
 
+  // There is no drag leave event after a drop, and the drop can open a new playlist, so don't go back to the hovered tab.
+  drag_hover_timer_.stop();
+
   const bool new_playlist = drag_hover_tab_ == -1;
   if (new_playlist) {
     const MimeData *mime_data = qobject_cast<const MimeData*>(e->mimeData());

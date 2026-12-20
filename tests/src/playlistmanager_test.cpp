@@ -1206,6 +1206,39 @@ TEST_F(PlaylistManagerTest, RowsDroppedOnOwnTabAreNotMoved) {
 
 }
 
+// Regression test: the timer which selects the hovered tab was still running after a drop, so when a dynamic smart playlist dropped on a tab was opened in a new playlist, the view went back to the hovered tab.
+TEST_F(PlaylistManagerTest, HoveredTabIsNotSelectedAfterDrop) {
+
+  WaitForOpenPlaylistsRestored();
+  Playlist *first_playlist = playlist_manager_->current();
+  playlist_manager_->New(u"Second"_s);
+  Playlist *second_playlist = playlist_manager_->current();
+  ASSERT_NE(first_playlist, second_playlist);
+  WaitForOpenPlaylistsRestored();
+  first_playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"A"_s));
+
+  PlaylistTabBar tab_bar;
+  // The manager is owned by the test.
+  tab_bar.SetManager(SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }));
+  tab_bar.InsertTab(first_playlist->id(), 0, u"First"_s, false);
+  tab_bar.InsertTab(second_playlist->id(), 1, u"Second"_s, false);
+  QObject::connect(&tab_bar, &PlaylistTabBar::CurrentIdChanged, &*playlist_manager_, &PlaylistManager::SetCurrentPlaylist);
+  tab_bar.resize(tab_bar.sizeHint());
+  tab_bar.show();
+
+  ScopedPtr<QMimeData> mimedata(first_playlist->mimeData(QModelIndexList() << first_playlist->index(0, 0)));
+  ASSERT_TRUE(mimedata);
+  DropOnTab(&tab_bar, 0, mimedata.get());
+  if (HasFatalFailure()) return;
+  ASSERT_EQ(0, tab_bar.currentIndex());
+
+  // Another playlist is shown after the drop, the hovered tab would be selected after 500 ms.
+  tab_bar.setCurrentIndex(1);
+  EXPECT_FALSE(QTest::qWaitFor([&tab_bar]() { return tab_bar.currentIndex() != 1; }, 1000));
+  EXPECT_EQ(second_playlist, playlist_manager_->current());
+
+}
+
 // Regression test: songs dragged from a playlist of another instance were not added, the rows are only valid in the other instance, but the URLs were ignored.
 TEST_F(PlaylistManagerTest, RowsDroppedFromOtherInstanceAreAddedByUrl) {
 
