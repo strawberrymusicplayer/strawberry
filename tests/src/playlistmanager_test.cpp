@@ -76,6 +76,7 @@
 
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
+#include "constants/timeconstants.h"
 #include "core/database.h"
 #include "core/mimedata.h"
 #include "core/settings.h"
@@ -1240,6 +1241,39 @@ TEST_F(PlaylistManagerTest, SelectionIsKeptWhenRowsAreSortedOrInserted) {
   ASSERT_EQ(first_playlist->filter(), view->model());
   EXPECT_EQ(QStringList({u"G"_s, u"H"_s, u"I"_s}), SelectedTitles(view));
   EXPECT_TRUE(summary.startsWith(u"3 selected of"_s)) << summary.toStdString();
+
+}
+
+// Regression test: the summary was updated before the filter handled removed rows, so the length of the selected songs was taken from other rows.
+TEST_F(PlaylistManagerTest, SummaryHasLengthOfSelectedSongsAfterRowsAreRemoved) {
+
+  playlist_container_.SetManager(SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }));
+  WaitForOpenPlaylistsRestored();
+  PlaylistView *view = playlist_container_.view();
+
+  QString summary;
+  QObject::connect(&*playlist_manager_, &PlaylistManager::SummaryTextChanged, &playlist_container_, [&summary](const QString &text) { summary = text; });
+
+  const int id = playlist_manager_->current_id();
+  Playlist *playlist = playlist_manager_->current();
+  PlaylistItemPtrList items;
+  for (int i = 1; i <= 6; ++i) {
+    Song song(Song::Source::Stream);
+    song.Init(u"Title"_s + QString::number(i), u"Artist"_s, u"Album"_s, i * 60 * kNsecPerSec);
+    song.set_url(QUrl(u"http://example.com/"_s + QString::number(i)));
+    items << PlaylistItem::NewFromSong(song);
+  }
+  playlist->InsertItems(items);
+  playlist_manager_->SetCurrentPlaylist(id);
+  ASSERT_EQ(playlist->filter(), view->model());
+
+  view->selectionModel()->select(QItemSelection(view->model()->index(3, 0), view->model()->index(4, view->model()->columnCount() - 1)), QItemSelectionModel::ClearAndSelect);
+  ASSERT_TRUE(summary.startsWith(u"2 selected of 6 track"_s)) << summary.toStdString();
+  const QString expected_summary = QString(summary).replace(u"of 6 track"_s, u"of 4 track"_s);
+
+  ASSERT_TRUE(playlist->removeRows(0, 2));
+  ASSERT_EQ(4, playlist->rowCount());
+  EXPECT_EQ(expected_summary, summary);
 
 }
 

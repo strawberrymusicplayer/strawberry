@@ -193,13 +193,14 @@ Playlist::Playlist(const SharedPtr<TaskManager> task_manager,
 
   undo_stack_->setUndoLimit(kUndoStackSize);
 
-  QObject::connect(this, &Playlist::rowsInserted, this, &Playlist::PlaylistChanged);
-  QObject::connect(this, &Playlist::rowsRemoved, this, &Playlist::PlaylistChanged);
-
   Restore();
 
   filter_->setSourceModel(this);
   queue_->setSourceModel(this);
+
+  // Connected after the filter and the queue, so they handled the inserted or removed rows before the summary and others read the rows through them.
+  QObject::connect(this, &Playlist::rowsInserted, this, &Playlist::PlaylistChanged);
+  QObject::connect(this, &Playlist::rowsRemoved, this, &Playlist::PlaylistChanged);
 
   QObject::connect(queue_, &Queue::TracksAboutToBeRemoved, this, &Playlist::TracksAboutToBeDequeued);
   QObject::connect(queue_, &Queue::TracksRemoved, this, &Playlist::TracksDequeued);
