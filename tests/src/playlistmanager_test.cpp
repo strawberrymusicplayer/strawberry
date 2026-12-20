@@ -43,6 +43,7 @@
 #include <QIODevice>
 #include <QKeySequence>
 #include <QList>
+#include <QLineEdit>
 #include <QMimeData>
 #include <QModelIndex>
 #include <QMutexLocker>
@@ -1292,6 +1293,68 @@ TEST_F(PlaylistManagerTest, HidingToolbarClearsFilters) {
   playlist_manager_->SetCurrentPlaylist(second_playlist->id());
   EXPECT_EQ(QString(), search_field->text());
   EXPECT_EQ(2, second_playlist->filter()->rowCount());
+
+  playlist_container_.hide();
+  Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup));
+
+}
+
+// Regression test: the filter of a large playlist is delayed, and when return was pressed in the search field before it was applied, the current song was played, although it didn't match.
+TEST_F(PlaylistManagerTest, KeysInSearchFieldApplyDelayedFilter) {
+
+  WaitForOpenPlaylistsRestored();
+  playlist_container_.SetManager(SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }));
+
+  constexpr int kSongs = 5000;
+  SongList songs;
+  songs.reserve(kSongs);
+  for (int i = 0; i < kSongs; ++i) {
+    Song song(Song::Source::Stream);
+    song.Init(u"Title%1"_s.arg(i), u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(u"https://example.com/%1"_s.arg(i)));
+    songs << song;
+  }
+  playlist_manager_->New(u"Large"_s, songs);
+  Playlist *playlist = playlist_manager_->current();
+  ASSERT_EQ(kSongs, playlist->rowCount());
+
+  Settings s;
+  s.beginGroup(PlaylistSettings::kSettingsGroup);
+  s.setValue(PlaylistSettings::kShowToolbar, true);
+  s.endGroup();
+  playlist_container_.ReloadSettings();
+
+  // The header uses the rating delegate when the mouse enters, which is only created by PlaylistView::Init().
+  PlaylistView *view = playlist_container_.view();
+  view->setHeaderHidden(true);
+  view->ReloadSettings();
+  playlist_container_.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&playlist_container_));
+
+  SearchField *search_field = playlist_container_.findChild<SearchField*>();
+  ASSERT_NE(nullptr, search_field);
+  QLineEdit *line_edit = search_field->findChild<QLineEdit*>();
+  ASSERT_NE(nullptr, line_edit);
+
+  QList<int> played_rows;
+  QObject::connect(view, &PlaylistView::PlayItem, view, [playlist, &played_rows](const QModelIndex &idx) { played_rows << playlist->filter()->mapToSource(idx).row(); });
+
+  view->setCurrentIndex(playlist->filter()->index(0, 0));
+  search_field->setText(u"Title4321"_s);
+  // Not applied yet.
+  ASSERT_EQ(kSongs, playlist->filter()->rowCount());
+  QTest::keyClick(line_edit, Qt::Key_Return);
+  EXPECT_EQ(1, playlist->filter()->rowCount());
+  EXPECT_EQ(QList<int>() << 4321, played_rows);
+
+  search_field->clear();
+  ASSERT_EQ(kSongs, playlist->filter()->rowCount());
+  view->setCurrentIndex(playlist->filter()->index(0, 0));
+  search_field->setText(u"Title1234"_s);
+  ASSERT_EQ(kSongs, playlist->filter()->rowCount());
+  QTest::keyClick(line_edit, Qt::Key_Down);
+  EXPECT_EQ(1, playlist->filter()->rowCount());
+  EXPECT_EQ(1234, playlist->filter()->mapToSource(view->currentIndex()).row());
 
   playlist_container_.hide();
   Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup));

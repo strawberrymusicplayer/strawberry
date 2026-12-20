@@ -590,6 +590,11 @@ bool PlaylistContainer::eventFilter(QObject *objectWatched, QEvent *event) {
         case Qt::Key_PageDown:
         case Qt::Key_Return:
         case Qt::Key_Enter:
+          // The filter is delayed for large playlists, the key is for the songs matching the text which was typed, so don't wait for it.
+          if (filter_timer_->isActive()) {
+            filter_timer_->stop();
+            UpdateFilter();
+          }
           view()->setFocus(Qt::OtherFocusReason);
           QApplication::sendEvent(ui_->playlist, event);
           return true;
