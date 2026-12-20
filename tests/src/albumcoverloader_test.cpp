@@ -37,6 +37,7 @@
 #include <QBuffer>
 #include <QTemporaryDir>
 #include <QHash>
+#include <QSet>
 #include <QByteArray>
 
 #include "includes/shared_ptr.h"
@@ -171,7 +172,7 @@ TEST(AlbumCoverLoaderTest, CancelledRemoteCoverIsAborted) {
 // Replies to the requests for a path with a redirect to another path, and to the requests for cover.png with the image.
 class RedirectingServer : public QTcpServer {
  public:
-  explicit RedirectingServer(QObject *parent = nullptr) : QTcpServer(parent), requests_(0) {
+  explicit RedirectingServer(QObject *parent = nullptr) : QTcpServer(parent) {
     QObject::connect(this, &QTcpServer::newConnection, this, [this]() {
       while (QTcpSocket *socket = nextPendingConnection()) {
         QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket]() { ReadyRead(socket); });
@@ -181,7 +182,8 @@ class RedirectingServer : public QTcpServer {
 
   QUrl Url(const QString &path) const { return QUrl(u"http://127.0.0.1:%1%2"_s.arg(serverPort()).arg(path)); }
   void AddRedirect(const QByteArray &path, const QByteArray &location) { redirects_.insert(path, location); }
-  int requests() const { return requests_; }
+  // The paths requested, each path is only included once, because QNetworkAccessManager can send a request again.
+  QSet<QByteArray> paths() const { return paths_; }
 
  private:
   void ReadyRead(QTcpSocket *socket) {
@@ -190,7 +192,7 @@ class RedirectingServer : public QTcpServer {
     while (request.contains("\r\n\r\n")) {
       const QByteArray path = request.split(' ').value(1);
       request.remove(0, request.indexOf("\r\n\r\n") + 4);
-      ++requests_;
+      paths_.insert(path);
       if (redirects_.contains(path)) {
         socket->write("HTTP/1.1 302 Found\r\nLocation: " + redirects_.value(path) + "\r\nContent-Length: 0\r\n\r\n");
       }
@@ -209,7 +211,7 @@ class RedirectingServer : public QTcpServer {
 
   QHash<QByteArray, QByteArray> redirects_;
   QHash<QTcpSocket*, QByteArray> buffers_;
-  int requests_;
+  QSet<QByteArray> paths_;
 };
 
 AlbumCoverLoaderOptions ManualCoverOptions() {
@@ -231,7 +233,7 @@ TEST(AlbumCoverLoaderTest, RedirectedRemoteCoverIsLoaded) {
   const AlbumCoverLoaderResult result = spy_loaded.at(0).at(1).value<AlbumCoverLoaderResult>();
   EXPECT_TRUE(result.success);
   EXPECT_EQ(Image().size(), result.album_cover.image.size());
-  EXPECT_EQ(2, server.requests());
+  EXPECT_EQ(QSet<QByteArray>({ "/redirect.png", "/cover.png" }), server.paths());
 
 }
 
@@ -256,21 +258,23 @@ TEST(AlbumCoverLoaderTest, UnsafeRedirectIsNotFollowed) {
 
 }
 
-// A redirect loop is stopped after a few redirects, instead of the 50 redirects QNetworkAccessManager follows by default.
-TEST(AlbumCoverLoaderTest, RedirectLoopIsLimited) {
+// Only a few redirects are followed, instead of the 50 redirects QNetworkAccessManager follows by default.
+TEST(AlbumCoverLoaderTest, RedirectsAreLimited) {
 
   RedirectingServer server;
   ASSERT_TRUE(server.listen(QHostAddress::LocalHost));
-  server.AddRedirect("/loop.png", "/loop.png");
+  for (int i = 0; i < 10; ++i) {
+    server.AddRedirect("/" + QByteArray::number(i) + ".png", "/" + QByteArray::number(i + 1) + ".png");
+  }
 
   AlbumCoverLoader loader(nullptr);
   QSignalSpy spy_loaded(&loader, &AlbumCoverLoader::AlbumCoverLoaded);
-  loader.LoadImageAsync(ManualCoverOptions(), false, QUrl(), server.Url(u"/loop.png"_s), false);
+  loader.LoadImageAsync(ManualCoverOptions(), false, QUrl(), server.Url(u"/0.png"_s), false);
   ASSERT_TRUE(WaitFor([&spy_loaded]() { return spy_loaded.count() > 0; }));
 
   EXPECT_FALSE(spy_loaded.at(0).at(1).value<AlbumCoverLoaderResult>().success);
   // The first request and 3 redirects.
-  EXPECT_EQ(4, server.requests());
+  EXPECT_EQ(QSet<QByteArray>({ "/0.png", "/1.png", "/2.png", "/3.png" }), server.paths());
 
 }
 
