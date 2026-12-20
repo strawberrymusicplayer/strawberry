@@ -27,6 +27,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QByteArray>
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QContextMenuEvent>
 #include <QEvent>
@@ -1336,6 +1337,32 @@ class DevicePixelRatioDelegate : public QStyledItemDelegate {
 };
 
 }  // namespace
+
+// Regression test: copying without a current song, like after a search without matches, replaced the clipboard with empty text.
+TEST_F(PlaylistViewTest, CopyWithoutCurrentSongKeepsClipboard) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  Song song(Song::Source::Stream);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl(u"https://example.com/song"_s));
+  playlist.InsertSongs(SongList() << song);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  QClipboard *clipboard = QApplication::clipboard();
+  clipboard->setText(u"Kept"_s);
+  view.selectionModel()->clearCurrentIndex();
+  ASSERT_FALSE(view.currentIndex().isValid());
+  QTest::keyClick(&view, Qt::Key_C, Qt::ControlModifier);
+  EXPECT_EQ(u"Kept"_s, clipboard->text());
+
+  // The current song is copied.
+  view.setCurrentIndex(view.model()->index(0, 0));
+  QTest::keyClick(&view, Qt::Key_C, Qt::ControlModifier);
+  EXPECT_TRUE(clipboard->text().contains(u"Title"_s));
+
+}
 
 // Regression test: the device pixel ratio was only read when the view was created, so the playing row, and all rows while dragging, were blurry after moving the window to a screen with another scale.
 TEST_F(PlaylistViewTest, CachedRowsUseCurrentDevicePixelRatio) {

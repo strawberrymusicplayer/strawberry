@@ -1573,6 +1573,9 @@ Qt::Alignment PlaylistView::column_alignment(int section) const {
 
 void PlaylistView::CopyCurrentSongToClipboard() const {
 
+  // There is no current song after a search without matches, the clipboard is kept then.
+  if (!currentIndex().isValid()) return;
+
   // Get the display text of all visible columns.
   QStringList columns;
 
