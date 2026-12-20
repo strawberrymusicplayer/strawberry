@@ -209,6 +209,7 @@ class GstEnginePipeline : public QObject {
   static void ElementRemovedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self);
   static void PadAddedCallback(GstElement *element, GstPad *pad, gpointer self);
   static void SourceSetupCallback(GstElement *playbin, GstElement *source, gpointer self);
+  static void PauseDecodebin3(GstElement *playbin);
   static void NotifyVolumeCallback(GstElement *element, GParamSpec *param_spec, gpointer self);
   static void NotifyMuteCallback(GstElement *element, GParamSpec *param_spec, gpointer self);
   static void AboutToFinishCallback(GstPlayBin *playbin, gpointer self);

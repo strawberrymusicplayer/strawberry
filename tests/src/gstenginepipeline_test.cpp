@@ -1208,6 +1208,48 @@ TEST(GstEnginePipelineTest, CancelledWarmupIsNotPending) {
 
 }
 
+// Gets the state of decodebin3 when the source is set up, before the source is started.
+void Decodebin3StateSourceSetupCallback(GstElement *playbin, GstElement *source, gpointer data) {
+
+  Q_UNUSED(source)
+
+  GstIterator *iterator = gst_bin_iterate_all_by_element_factory_name(GST_BIN(playbin), "decodebin3");
+  GValue value = G_VALUE_INIT;
+  if (gst_iterator_next(iterator, &value) == GST_ITERATOR_OK) {
+    *reinterpret_cast<std::atomic<GstState>*>(data) = GST_STATE(GST_ELEMENT(g_value_get_object(&value)));
+    g_value_unset(&value);
+  }
+  gst_iterator_free(iterator);
+
+}
+
+// Regression test: the source was started before decodebin3 was set to PAUSED, when the stream reached decodebin3 before that, it was discarded, so the pipeline never prerolled and playback didn't start.
+TEST(GstEnginePipelineTest, Decodebin3IsPausedBeforeSourceStarts) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  ASSERT_TRUE(QFile::exists(res.fileName()));
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  // The handler isn't disconnected by the pipeline, so this is declared before it, and is deleted after it.
+  std::atomic<GstState> decodebin3_state(GST_STATE_VOID_PENDING);
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  if (!GstEnginePipelineTest::UsesPlaybin3(pipeline)) {
+    GTEST_SKIP() << "playbin3 is not supported by this GStreamer version.";
+  }
+  GstEnginePipelineTest::ConnectPlaybinSignal(pipeline, "source-setup", G_CALLBACK(Decodebin3StateSourceSetupCallback), &decodebin3_state);
+
+  pipeline.Play(true, 0);
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PAUSED; }));
+  EXPECT_EQ(GST_STATE_PAUSED, decodebin3_state.load());
+
+}
+
 // Regression test: a buffering message from the queue while waiting for the warm-up made playback not pending, although the warm-up still starts playback, so pausing then was ignored, this made CancelledWarmupIsNotPending fail when the buffering finished after the preroll.
 TEST(GstEnginePipelineTest, WarmupIsPendingWhileBuffering) {
 

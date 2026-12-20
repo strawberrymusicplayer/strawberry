@@ -1248,13 +1248,35 @@ void GstEnginePipeline::ElementRemovedCallback(GstBin *bin, GstBin *sub_bin, Gst
 
 }
 
-void GstEnginePipeline::SourceSetupCallback(GstElement *playbin, GstElement *source, gpointer self) {
+void GstEnginePipeline::PauseDecodebin3(GstElement *playbin) {
 
-  Q_UNUSED(playbin)
+  // uridecodebin3 starts the source before it sets decodebin3 to PAUSED.
+  // When the stream reaches decodebin3 before that, the elements decodebin3 adds for the stream only go to READY, so they discard the stream, and the pipeline never prerolls.
+  GstIterator *iterator = gst_bin_iterate_all_by_element_factory_name(GST_BIN(playbin), "decodebin3");
+  if (!iterator) return;
+
+  GValue value = G_VALUE_INIT;
+  if (gst_iterator_next(iterator, &value) == GST_ITERATOR_OK) {
+    GstElement *decodebin3 = GST_ELEMENT(g_value_get_object(&value));
+    GstObject *uridecodebin3 = gst_element_get_parent(decodebin3);
+    // The source for the next track is also set up while playing, or when the pipeline is stopped, the state is not changed then.
+    if (uridecodebin3 && GST_STATE(decodebin3) == GST_STATE_READY && GST_STATE_NEXT(uridecodebin3) == GST_STATE_PAUSED) {
+      gst_element_set_state(decodebin3, GST_STATE_PAUSED);
+    }
+    if (uridecodebin3) gst_object_unref(uridecodebin3);
+    g_value_unset(&value);
+  }
+  gst_iterator_free(iterator);
+
+}
+
+void GstEnginePipeline::SourceSetupCallback(GstElement *playbin, GstElement *source, gpointer self) {
 
   GstEnginePipeline *instance = reinterpret_cast<GstEnginePipeline*>(self);
 
   qLog(Debug) << "Pipeline" << instance->id() << "source-setup, source element is" << G_OBJECT_TYPE_NAME(source);
+
+  PauseDecodebin3(playbin);
 
   {
     QMutexLocker l(&instance->mutex_source_device_);
