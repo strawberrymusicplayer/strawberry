@@ -896,11 +896,10 @@ void Mpris2::ActivatePlaylist(const QDBusObjectPath &mpris2_playlist_id) {
     qLog(Error) << "Playlist isn't opened!";
     return;
   }
-  playlist_manager_->SetActivePlaylist(playlist_id);
-  player_->Next();
+  player_->ActivatePlaylist(playlist_id);
 
   // A changed active playlist replaces the track list when the notification is sent, see ActivePlaylistChanged().
-  // When the playlist was already active, Next() can still play a song which is not in the track list, so replace it now.
+  // When the playlist was already active, starting it can still play a song which is not in the track list, so replace it now.
   if (!active_playlist_notification_pending_) {
     EmitTrackListReplaced();
   }

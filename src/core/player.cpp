@@ -572,6 +572,34 @@ void Player::PlayPlaylist(const QString &playlist_name) {
   PlayPlaylistInternal(EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Always, playlist_name);
 }
 
+void Player::ActivatePlaylist(const int playlist_id) {
+
+  pause_time_ = QDateTime();
+  play_offset_nanosec_ = 0;
+
+  // An empty playlist doesn't set the current item, but it's still the requested playlist.
+  SkipResumePlayback();
+
+  playlist_manager_->SetActivePlaylist(playlist_id);
+  if (playlist_manager_->active()->rowCount() == 0) {
+    Stop();
+    return;
+  }
+
+  PlayActivePlaylist(EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Always);
+
+}
+
+void Player::PlayActivePlaylist(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll) {
+
+  int i = playlist_manager_->active()->current_row();
+  if (i == -1) i = playlist_manager_->active()->last_played_row();
+  if (i == -1) i = 0;
+
+  PlayAt(i, false, 0, change, autoscroll, true);
+
+}
+
 void Player::PlayPlaylistInternal(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll, const QString &playlist_name) {
 
   pause_time_ = QDateTime();
@@ -598,11 +626,7 @@ void Player::PlayPlaylistInternal(const EngineBase::TrackChangeFlags change, con
   playlist_manager_->SetCurrentPlaylist(playlist->id());
   if (playlist->rowCount() == 0) return;
 
-  int i = playlist_manager_->active()->current_row();
-  if (i == -1) i = playlist_manager_->active()->last_played_row();
-  if (i == -1) i = 0;
-
-  PlayAt(i, false, 0, change, autoscroll, true);
+  PlayActivePlaylist(change, autoscroll);
 
 }
 

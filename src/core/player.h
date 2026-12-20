@@ -96,6 +96,7 @@ class Player : public PlayerInterface {
   void Next() override;
   void Previous() override;
   void PlayPlaylist(const QString &playlist_name) override;
+  void ActivatePlaylist(const int playlist_id);
   void SetVolumeFromSlider(const int value) override;
   void SetVolumeFromEngine(const uint volume) override;
   void SetMuteFromEngine(const bool mute);
@@ -134,6 +135,7 @@ class Player : public PlayerInterface {
   void PreviousItem(const EngineBase::TrackChangeFlags change);
 
   void NextInternal(const EngineBase::TrackChangeFlags, const Playlist::AutoScroll autoscroll);
+  void PlayActivePlaylist(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll);
   void PlayPlaylistInternal(const EngineBase::TrackChangeFlags, const Playlist::AutoScroll autoscroll, const QString &playlist_name);
 
   void FatalError();

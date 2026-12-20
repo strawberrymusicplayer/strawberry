@@ -1459,6 +1459,57 @@ TEST_F(PlayerTest, ClosingPlaylistKeepsScrobbleStateOfPlayingSong) {
 
 }
 
+// Regression test: activating a playlist with MPRIS played the song after the last played song, so the last played song was skipped, and playback stopped when it was the last song, or with the one by one repeat mode.
+TEST_F(PlayerTest, ActivatingPlaylistPlaysLastPlayedSong) {
+
+  UseTestEngine();
+  url_handler_.load_asynchronously = true;
+  const int first_id = playlist_manager_->current_id();
+  playlist_manager_->New(u"Second"_s);
+  const int second_id = playlist_manager_->current_id();
+  Playlist *second_playlist = playlist_manager_->playlist(second_id);
+  second_playlist->InsertItems(PlaylistItemPtrList() << MakeItem(u"third"_s) << MakeItem(u"fourth"_s));
+  playlist_manager_->SetCurrentPlaylist(first_id);
+
+  for (const PlaylistSequence::RepeatMode repeat_mode : {PlaylistSequence::RepeatMode::Off, PlaylistSequence::RepeatMode::OneByOne}) {
+    SCOPED_TRACE(static_cast<int>(repeat_mode));
+    playlist_manager_->sequence()->SetRepeatMode(repeat_mode);
+
+    // Nothing was played in the playlist.
+    playlist_manager_->SetActivePlaylist(first_id);
+    second_playlist->reset_last_played();
+    player_->ActivatePlaylist(second_id);
+    EXPECT_EQ(second_id, playlist_manager_->active_id());
+    EXPECT_EQ(0, second_playlist->current_row());
+    ASSERT_TRUE(player_->GetCurrentItem());
+
+    for (const int last_played_row : {0, 1}) {
+      SCOPED_TRACE(last_played_row);
+      player_->PlayAt(last_played_row, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, true);
+      player_->ActivatePlaylist(first_id);
+      EXPECT_EQ(first_id, playlist_manager_->active_id());
+      ASSERT_TRUE(player_->GetCurrentItem());
+      EXPECT_EQ(playlist_manager_->playlist(first_id)->current_item(), player_->GetCurrentItem());
+
+      player_->ActivatePlaylist(second_id);
+      EXPECT_EQ(second_id, playlist_manager_->active_id());
+      EXPECT_EQ(last_played_row, second_playlist->current_row());
+      ASSERT_TRUE(player_->GetCurrentItem());
+      EXPECT_EQ(second_playlist->current_item(), player_->GetCurrentItem());
+    }
+  }
+
+  // The playlist which is shown doesn't change.
+  EXPECT_EQ(first_id, playlist_manager_->current_id());
+
+  // There is nothing to play in an empty playlist.
+  playlist_manager_->New(u"Empty"_s);
+  player_->ActivatePlaylist(playlist_manager_->current_id());
+  EXPECT_EQ(playlist_manager_->current_id(), playlist_manager_->active_id());
+  EXPECT_FALSE(player_->GetCurrentItem());
+
+}
+
 class PlayerRatingHoverTest : public PlayerTest {
  protected:
   void SetUp() override {
