@@ -55,6 +55,12 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace {
 
+// Gives access to the protected functions.
+class TestParser : public M3UParser {
+ public:
+  using ParserBase::AbsoluteFilename;
+};
+
 class ParserBaseTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -185,6 +191,50 @@ TEST_F(ParserBaseTest, NestedPlaylistWithColonIsExpanded) {
 }
 
 #endif  // Q_OS_WIN
+
+TEST_F(ParserBaseTest, AbsoluteFilename) {
+
+#ifdef Q_OS_WIN
+  const QDir dir(u"X:/Playlists"_s);
+  EXPECT_EQ(u"X:/Playlists/Album/01.mp3"_s, TestParser::AbsoluteFilename(u"Album/01.mp3"_s, dir));
+  EXPECT_EQ(u"Y:/Music/01.mp3"_s, TestParser::AbsoluteFilename(u"Y:/Music/01.mp3"_s, dir));
+  EXPECT_EQ(u"//server/share/01.mp3"_s, TestParser::AbsoluteFilename(u"//server/share/01.mp3"_s, dir));
+  // Regression test: a path without a drive was used on the current drive of the application, instead of the drive of the playlist.
+  EXPECT_EQ(u"X:/Music/01.mp3"_s, TestParser::AbsoluteFilename(u"/Music/01.mp3"_s, dir));
+  EXPECT_EQ(u"X:/Music/01.mp3"_s, TestParser::AbsoluteFilename(u"\\Music\\01.mp3"_s, dir));
+  EXPECT_EQ(u"//server/share/Music/01.mp3"_s, TestParser::AbsoluteFilename(u"\\Music\\01.mp3"_s, QDir(u"//server/share/Playlists/Rock"_s)));
+#else
+  const QDir dir(u"/playlists"_s);
+  EXPECT_EQ(u"/playlists/Album/01.mp3"_s, TestParser::AbsoluteFilename(u"Album/01.mp3"_s, dir));
+  EXPECT_EQ(u"/music/01.mp3"_s, TestParser::AbsoluteFilename(u"/music/01.mp3"_s, dir));
+  // A backslash is an ordinary character in a file name.
+  EXPECT_EQ(u"/playlists/\\01.mp3"_s, TestParser::AbsoluteFilename(u"\\01.mp3"_s, dir));
+#endif
+
+}
+
+#ifdef Q_OS_WIN
+// Regression test: the song was not found when the playlist was on another drive than the current drive.
+TEST_F(ParserBaseTest, PathWithoutDriveIsLoadedFromDriveOfPlaylist) {
+
+  const QString path = AddSong(u"Album"_s, u"01.mp3"_s);
+  ASSERT_FALSE(path.isEmpty());
+  const QString absolute_path = QFileInfo(path).absoluteFilePath();
+  ASSERT_EQ(u':', absolute_path.at(1));
+  const QString path_without_drive = QDir::toNativeSeparators(absolute_path.mid(2));
+
+  for (const std::unique_ptr<ParserBase> &parser : parsers_) {
+    SCOPED_TRACE(parser->name().toStdString());
+    QByteArray data = Save(parser.get(), QUrl::fromLocalFile(path));
+    ASSERT_TRUE(data.contains("Album/01.mp3")) << data.constData();
+    data.replace("Album/01.mp3", path_without_drive.toUtf8());
+    const SongList songs = Load(parser.get(), data);
+    ASSERT_EQ(1, songs.size());
+    EXPECT_EQ(QUrl::fromLocalFile(absolute_path), songs[0].url());
+  }
+
+}
+#endif
 
 TEST_F(ParserBaseTest, UrlsAndOtherRelativePathsAreNotChanged) {
 

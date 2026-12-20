@@ -184,7 +184,7 @@ return_song:
     if (!album.isEmpty()) song.set_album(album);
     if (!art.isEmpty()) {
       // Local images are saved as filenames, which can be relative to the playlist, and a URL without a scheme is never loaded.
-      song.set_art_manual(HasUrlScheme(art) ? QUrl(art) : QUrl::fromLocalFile(QDir::cleanPath(dir.absoluteFilePath(art))));
+      song.set_art_manual(HasUrlScheme(art) ? QUrl(art) : QUrl::fromLocalFile(QDir::cleanPath(AbsoluteFilename(art, dir))));
     }
     if (nanosec > 0) song.set_length_nanosec(nanosec);
     if (track_num > 0) song.set_track(track_num);

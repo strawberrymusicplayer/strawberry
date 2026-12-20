@@ -54,6 +54,22 @@ bool ParserBase::IsUrl(const QString &location, const QDir &dir) {
 
 }
 
+QString ParserBase::AbsoluteFilename(const QString &filename, const QDir &dir) {
+
+#ifdef Q_OS_WIN
+  // QDir::isAbsolutePath() is also true for a path without a drive, like "\Music\01.flac", which would be used on the current drive of the application.
+  const QString path = QDir::fromNativeSeparators(filename);
+  if (path.startsWith(u'/') && !path.startsWith("//"_L1)) {
+    const QString dir_path = dir.absolutePath();
+    // QDir::absoluteFilePath() only handles a drive, not a network share like "//server/share".
+    return dir_path.startsWith("//"_L1) ? dir_path.section(u'/', 0, 3) + path : dir.absoluteFilePath(path);
+  }
+#endif
+
+  return QDir::isAbsolutePath(filename) ? filename : dir.absoluteFilePath(filename);
+
+}
+
 QString ParserBase::LocalFilename(const QString &filename_or_url, const QDir &dir) {
 
   QString filename = filename_or_url;
@@ -63,10 +79,7 @@ QString ParserBase::LocalFilename(const QString &filename_or_url, const QDir &di
     filename = url.toLocalFile();
   }
 
-  filename = QDir::cleanPath(filename);
-
-  // Make the path absolute
-  return QDir::isAbsolutePath(filename) ? filename : dir.absoluteFilePath(filename);
+  return AbsoluteFilename(QDir::cleanPath(filename), dir);
 
 }
 

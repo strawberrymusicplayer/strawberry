@@ -90,6 +90,9 @@ class ParserBase : public QObject {
   static bool HasUrlScheme(const QString &location);
   // Whether the location is a URL, and not a relative path to an existing file which starts like a URL.
   static bool IsUrl(const QString &location, const QDir &dir);
+  // Returns the absolute path of a file in a playlist in the directory.
+  // On Windows, a path without a drive is on the same drive or network share as the playlist.
+  static QString AbsoluteFilename(const QString &filename, const QDir &dir);
 
   // Songs of a CUE sheet share the media file, so the track number is saved in the playlist too, to find the song in the collection when loading, or 0 for other songs.
   static int CueTrack(const Song &song) { return song.has_cue() && song.track() > 0 ? song.track() : 0; }

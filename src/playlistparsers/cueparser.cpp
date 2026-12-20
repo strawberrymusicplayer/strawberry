@@ -113,7 +113,7 @@ QList<CueParser::CueEntry> CueParser::ParseEntries(QIODevice *device, const QDir
       const QString &line_value = splitted[1];
 
       if (line_name.compare(QLatin1String(kFile), Qt::CaseInsensitive) == 0) {
-        file = QDir::isAbsolutePath(line_value) ? line_value : dir.absoluteFilePath(line_value);
+        file = AbsoluteFilename(line_value, dir);
         if (splitted.size() > 2) {
           file_type = splitted[2];
         }
@@ -267,7 +267,7 @@ QList<CueParser::CueEntry> CueParser::ParseEntries(QIODevice *device, const QDir
         // A track without INDEX 01 can continue in the new file, which is known when an INDEX follows.
         if (!index_01) {
           has_pending_file = true;
-          pending_file = QDir::isAbsolutePath(line_value) ? line_value : dir.absoluteFilePath(line_value);
+          pending_file = AbsoluteFilename(line_value, dir);
           pending_file_type = splitted.size() > 2 ? splitted[2] : QString();
           continue;
         }

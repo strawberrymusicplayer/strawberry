@@ -88,7 +88,7 @@ QString M3UParser::DecodeLocation(const QString &location, const QDir &dir) {
   if (!location.contains(u'%') || HasUrlScheme(location)) return location;
 
   const QString decoded_location = QUrl::fromPercentEncoding(location.toUtf8());
-  if (decoded_location == location || QFileInfo::exists(dir.absoluteFilePath(location)) || !QFileInfo::exists(dir.absoluteFilePath(decoded_location))) {
+  if (decoded_location == location || QFileInfo::exists(AbsoluteFilename(location, dir)) || !QFileInfo::exists(AbsoluteFilename(decoded_location, dir))) {
     return location;
   }
 
@@ -187,10 +187,7 @@ void M3UParser::LoadNested(const QString &filename, const QDir &dir, QSet<QStrin
   }
 
   // Resolve the reference path against the current directory.
-  QString abs_path = QDir::cleanPath(filename);
-  if (!QDir::isAbsolutePath(abs_path)) {
-    abs_path = dir.absoluteFilePath(abs_path);
-  }
+  const QString abs_path = AbsoluteFilename(QDir::cleanPath(filename), dir);
 
   // Identify the file by its canonical path when it resolves on disk, otherwise by the cleaned absolute path.
   const QString key = QFileInfo(abs_path).canonicalFilePath();
