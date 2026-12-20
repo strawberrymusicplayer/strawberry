@@ -1376,8 +1376,9 @@ TEST_F(PlaylistManagerTest, KeysInSearchFieldApplyDelayedFilter) {
 
   SearchField *search_field = playlist_container_.findChild<SearchField*>();
   ASSERT_NE(nullptr, search_field);
-  QLineEdit *line_edit = search_field->findChild<QLineEdit*>();
-  ASSERT_NE(nullptr, line_edit);
+  // There is no line edit on macOS, the native search field sends the keys to the search field itself.
+  QWidget *key_receiver = search_field->findChild<QLineEdit*>();
+  if (!key_receiver) key_receiver = search_field;
 
   QList<int> played_rows;
   QObject::connect(view, &PlaylistView::PlayItem, view, [playlist, &played_rows](const QModelIndex &idx) { played_rows << playlist->filter()->mapToSource(idx).row(); });
@@ -1386,7 +1387,7 @@ TEST_F(PlaylistManagerTest, KeysInSearchFieldApplyDelayedFilter) {
   search_field->setText(u"Title4321"_s);
   // Not applied yet.
   ASSERT_EQ(kSongs, playlist->filter()->rowCount());
-  QTest::keyClick(line_edit, Qt::Key_Return);
+  QTest::keyClick(key_receiver, Qt::Key_Return);
   EXPECT_EQ(1, playlist->filter()->rowCount());
   EXPECT_EQ(QList<int>() << 4321, played_rows);
 
@@ -1395,7 +1396,7 @@ TEST_F(PlaylistManagerTest, KeysInSearchFieldApplyDelayedFilter) {
   view->setCurrentIndex(playlist->filter()->index(0, 0));
   search_field->setText(u"Title1234"_s);
   ASSERT_EQ(kSongs, playlist->filter()->rowCount());
-  QTest::keyClick(line_edit, Qt::Key_Down);
+  QTest::keyClick(key_receiver, Qt::Key_Down);
   EXPECT_EQ(1, playlist->filter()->rowCount());
   EXPECT_EQ(1234, playlist->filter()->mapToSource(view->currentIndex()).row());
 
@@ -2554,12 +2555,13 @@ TEST_F(PlaylistManagerTest, DeletedPlaylistStopsLoadingFiles) {
 
     // Keep the threads busy, so the playlist is deleted before the files are loaded.
     QThreadPool *threadpool = QThreadPool::globalInstance();
-    QSemaphore semaphore;
+    // The semaphore is shared with the threads, since some of them can still be waiting to acquire it when the inserter is finished.
+    const SharedPtr<QSemaphore> semaphore = make_shared<QSemaphore>();
     const int thread_count = threadpool->maxThreadCount();
-    for (int i = 0; i < thread_count; ++i) threadpool->start([&semaphore]() { semaphore.acquire(); });
+    for (int i = 0; i < thread_count; ++i) threadpool->start([semaphore]() { semaphore->acquire(); });
     inserter->Load(playlist, -1, false, false, false, urls);
     if (delete_playlist) delete playlist;
-    semaphore.release(thread_count);
+    semaphore->release(thread_count);
 
     ASSERT_TRUE(QTest::qWaitFor([&inserter]() { return inserter.isNull(); }, 10000));
     EXPECT_EQ(delete_playlist ? 0 : 5, errors.load());
