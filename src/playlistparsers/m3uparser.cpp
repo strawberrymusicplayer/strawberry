@@ -153,7 +153,7 @@ void M3UParser::ParsePlaylistData(QIODevice *device, const QDir &dir, QSet<QStri
         LoadNested(location, dir, ancestors, expanded, depth, collection_lookup, ret);
       }
       else {
-        Song song = LoadSong(location, 0, current_metadata.track, dir, collection_lookup);
+        Song song = LoadSongOrMissingFile(location, current_metadata.track, dir, collection_lookup);
         // The collection has the metadata of the song, like with the other playlist formats.
         if (song.source() != Song::Source::Collection) {
           if (!current_metadata.title.isEmpty()) {
@@ -166,7 +166,8 @@ void M3UParser::ParsePlaylistData(QIODevice *device, const QDir &dir, QSet<QStri
             song.set_length_nanosec(current_metadata.length);
           }
         }
-        ret << song;
+        // A URL which can't be handled has no URL in the song.
+        if (!song.url().isEmpty()) ret << song;
 
         current_metadata = Metadata();
       }

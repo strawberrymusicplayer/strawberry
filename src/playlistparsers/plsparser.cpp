@@ -91,7 +91,9 @@ ParserBase::LoadResult PLSParser::Load(QIODevice *device, const QString &playlis
   for (const Entry &entry : std::as_const(entries)) {
     // Title and length lines also add an entry, only the entries with a file are songs.
     if (entry.file.isEmpty()) continue;
-    Song song = LoadSong(entry.file, 0, entry.track, dir, collection_lookup);
+    Song song = LoadSongOrMissingFile(entry.file, entry.track, dir, collection_lookup);
+    // A URL which can't be handled has no URL in the song.
+    if (song.url().isEmpty()) continue;
     // The collection has the metadata of the song, like with the other playlist formats.
     // The length is saved in whole seconds, which would also move the end of a CUE track, so its audio would be cut and the next track not played gapless.
     if (song.source() != Song::Source::Collection) {

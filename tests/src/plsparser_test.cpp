@@ -279,4 +279,39 @@ TEST_F(PLSParserTest, RelativeFileNameWithLineBreakIsKeptRelative) {
 }
 #endif
 
+// Regression test: a file which doesn't exist was returned as a song without a URL, so it could never be played, also not when the file was back.
+TEST_F(PLSParserTest, MissingFilesKeepTheirPath) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+
+  TemporaryResource leaf(u":/audio/strawberry.mp3"_s);
+  ASSERT_TRUE(QFile::exists(leaf.fileName()));
+
+  const QString missing = tmp.filePath(u"missing.flac"_s);
+  const QUrl missing_url = QUrl::fromLocalFile(tmp.filePath(u"missing url.flac"_s));
+  const QString playlist = tmp.filePath(u"playlist.pls"_s);
+  ASSERT_TRUE(WriteFile(playlist, u"[playlist]\nFile1=%1\nTitle1=First\nLength1=180\nFile2=relative.flac\nFile3=unknownscheme:something\nFile4=%2\nFile5=%3\nNumberOfEntries=5\nVersion=2\n"_s.arg(missing, QString::fromLatin1(missing_url.toEncoded()), leaf.fileName()).toUtf8()));
+
+  PLSParser parser = MakeParser();
+  const ParserBase::LoadResult result = Load(parser, playlist);
+  // The URL with the unknown scheme is not a file, so it's skipped.
+  ASSERT_EQ(result.songs.size(), 4);
+  EXPECT_EQ(result.songs[0].url(), QUrl::fromLocalFile(missing));
+  EXPECT_EQ(result.songs[0].title(), u"First"_s);
+  EXPECT_EQ(result.songs[0].length_nanosec(), 180 * kNsecPerSec);
+  EXPECT_EQ(result.songs[1].url(), QUrl::fromLocalFile(tmp.filePath(u"relative.flac"_s)));
+  EXPECT_EQ(result.songs[1].title(), u"relative.flac"_s);
+  EXPECT_EQ(result.songs[2].url(), missing_url);
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_TRUE(result.songs[i].is_valid());
+    EXPECT_EQ(result.songs[i].source(), Song::Source::LocalFile);
+    // The tags are read when the file is back.
+    EXPECT_FALSE(result.songs[i].init_from_file());
+  }
+  EXPECT_EQ(result.songs[3].url(), QUrl::fromLocalFile(leaf.fileName()));
+  EXPECT_TRUE(result.songs[3].init_from_file());
+
+}
+
 }  // namespace

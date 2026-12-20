@@ -82,6 +82,8 @@ class ParserBase : public QObject {
   // Also sets the song's metadata by searching in the Collection, or loading from the file as a fallback.
   // This function should always be used when loading a playlist.
   Song LoadSong(const QString &filename_or_url, const qint64 beginning, const int track, const QDir &dir, const bool collection_lookup) const;
+  // Like LoadSong(), but a local file which doesn't exist is returned as a song with its path and filename, as it's inserted before the tags are loaded, so it can be played when the file is back.
+  Song LoadSongOrMissingFile(const QString &filename_or_url, const int track, const QDir &dir, const bool collection_lookup) const;
   void LoadSong(const QString &filename_or_url, const qint64 beginning, const int track, const QDir &dir, Song &song, const bool collection_lookup) const;
 
   // If the URL is a file:// URL then returns its path, absolute or relative to the directory depending on the path_type option.
@@ -96,6 +98,9 @@ class ParserBase : public QObject {
   static QString WithoutLineBreaks(const QString &text);
 
  private:
+  // Returns the absolute path of a local file, or an empty string if it's a URL of something else.
+  static QString LocalFilename(const QString &filename_or_url, const QDir &dir);
+
   const SharedPtr<TaggerClient> tagger_client_;
   const SharedPtr<CollectionBackendInterface> collection_backend_;
   std::atomic<bool> stopped_;

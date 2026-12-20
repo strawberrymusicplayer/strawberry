@@ -36,8 +36,35 @@
 
 using namespace Qt::Literals::StringLiterals;
 
+namespace {
+
+bool HasUrlScheme(const QString &location) {
+
+  static const QRegularExpression regex_url_schema(u"^[a-z]{2,}:"_s, QRegularExpression::CaseInsensitiveOption);
+  return location.contains(regex_url_schema);
+
+}
+
+}  // namespace
+
 ParserBase::ParserBase(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
     : QObject(parent), tagger_client_(tagger_client), collection_backend_(collection_backend), stopped_(false) {}
+
+QString ParserBase::LocalFilename(const QString &filename_or_url, const QDir &dir) {
+
+  QString filename = filename_or_url;
+  if (HasUrlScheme(filename_or_url)) {
+    const QUrl url(filename_or_url);
+    if (Song::SourceFromURL(url) != Song::Source::LocalFile) return QString();
+    filename = url.toLocalFile();
+  }
+
+  filename = QDir::cleanPath(filename);
+
+  // Make the path absolute
+  return QDir::isAbsolutePath(filename) ? filename : dir.absoluteFilePath(filename);
+
+}
 
 void ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning, const int track, const QDir &dir, Song &song, const bool collection_lookup) const {
 
@@ -45,16 +72,10 @@ void ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning
     return;
   }
 
-  QString filename = filename_or_url;
-
-  static const QRegularExpression regex_url_schema(QStringLiteral("^[a-z]{2,}:"), QRegularExpression::CaseInsensitiveOption);
-  if (filename_or_url.contains(regex_url_schema)) {
+  if (HasUrlScheme(filename_or_url)) {
     QUrl url(filename_or_url);
     song.set_source(Song::SourceFromURL(url));
-    if (song.source() == Song::Source::LocalFile) {
-      filename = url.toLocalFile();
-    }
-    else if (song.is_stream()) {
+    if (song.is_stream()) {
       url = QUrl::fromUserInput(filename_or_url);
       if (url.host() == "open.spotify.com"_L1 && url.path().startsWith("/track/"_L1)) {
         song.set_source(Song::Source::Spotify);
@@ -67,20 +88,14 @@ void ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning
       song.set_valid(true);
       return;
     }
-    else {
+    if (song.source() != Song::Source::LocalFile) {
       qLog(Error) << "Don't know how to handle" << url;
       Q_EMIT Error(tr("Don't know how to handle %1").arg(filename_or_url));
       return;
     }
   }
 
-  filename = QDir::cleanPath(filename);
-
-  // Make the path absolute
-  if (!QDir::isAbsolutePath(filename)) {
-    filename = dir.absoluteFilePath(filename);
-  }
-
+  const QString filename = LocalFilename(filename_or_url, dir);
   const QUrl url = QUrl::fromLocalFile(filename);
 
   // Search the collection
@@ -133,6 +148,18 @@ Song ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning
 
   Song song(Song::Source::LocalFile);
   LoadSong(filename_or_url, beginning, track, dir, song, collection_lookup);
+
+  return song;
+
+}
+
+Song ParserBase::LoadSongOrMissingFile(const QString &filename_or_url, const int track, const QDir &dir, const bool collection_lookup) const {
+
+  Song song = LoadSong(filename_or_url, 0, track, dir, collection_lookup);
+  if (song.url().isEmpty() && !filename_or_url.isEmpty()) {
+    const QString filename = LocalFilename(filename_or_url, dir);
+    if (!filename.isEmpty()) song.InitFromFilePartial(filename, QFileInfo(filename));
+  }
 
   return song;
 

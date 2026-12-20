@@ -38,6 +38,7 @@
 #include <QUrl>
 
 #include "core/song.h"
+#include "constants/timeconstants.h"
 #include "includes/shared_ptr.h"
 #include "playlistparsers/m3uparser.h"
 #include "playlistparsers/parserbase.h"
@@ -855,6 +856,41 @@ TEST_F(M3UParserTest, OtherExtTagIsNotLength) {
   EXPECT_EQ(result.songs[0].artist(), u"Artist"_s);
   EXPECT_EQ(result.songs[0].title(), u"Title"_s);
   EXPECT_EQ(result.songs[0].length_nanosec(), 200000000000LL);
+
+}
+
+// Regression test: a file which doesn't exist was returned as a song without a URL, so it could never be played, also not when the file was back.
+TEST_F(M3UParserTest, MissingFilesKeepTheirPath) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+
+  TemporaryResource leaf(u":/audio/strawberry.mp3"_s);
+  ASSERT_TRUE(QFile::exists(leaf.fileName()));
+
+  const QString missing = tmp.filePath(u"missing.flac"_s);
+  const QUrl missing_url = QUrl::fromLocalFile(tmp.filePath(u"missing url.flac"_s));
+  const QString playlist = tmp.filePath(u"playlist.m3u"_s);
+  ASSERT_TRUE(WriteFile(playlist, u"#EXTM3U\n#EXTINF:180,Artist - First\n%1\nrelative.flac\nunknownscheme:something\n%2\n%3\n"_s.arg(missing, QString::fromLatin1(missing_url.toEncoded()), leaf.fileName())));
+
+  M3UParser parser = MakeParser();
+  const ParserBase::LoadResult result = Load(parser, playlist);
+  // The URL with the unknown scheme is not a file, so it's skipped.
+  ASSERT_EQ(result.songs.size(), 4);
+  EXPECT_EQ(result.songs[0].url(), QUrl::fromLocalFile(missing));
+  EXPECT_EQ(result.songs[0].title(), u"First"_s);
+  EXPECT_EQ(result.songs[0].length_nanosec(), 180 * kNsecPerSec);
+  EXPECT_EQ(result.songs[1].url(), QUrl::fromLocalFile(tmp.filePath(u"relative.flac"_s)));
+  EXPECT_EQ(result.songs[1].title(), u"relative.flac"_s);
+  EXPECT_EQ(result.songs[2].url(), missing_url);
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_TRUE(result.songs[i].is_valid());
+    EXPECT_EQ(result.songs[i].source(), Song::Source::LocalFile);
+    // The tags are read when the file is back.
+    EXPECT_FALSE(result.songs[i].init_from_file());
+  }
+  EXPECT_EQ(result.songs[3].url(), QUrl::fromLocalFile(leaf.fileName()));
+  EXPECT_TRUE(result.songs[3].init_from_file());
 
 }
 
