@@ -41,6 +41,8 @@
 #include <QHeaderView>
 #include <QHostAddress>
 #include <QIODevice>
+#include <QItemSelection>
+#include <QItemSelectionModel>
 #include <QKeySequence>
 #include <QList>
 #include <QLineEdit>
@@ -1139,6 +1141,61 @@ TEST_F(PlaylistManagerTest, SwitchingPlaylistsKeepsTheirSortState) {
   EXPECT_TRUE(first_playlist->is_sorted());
   EXPECT_EQ(Playlist::Column::Title, first_playlist->sort_column());
   EXPECT_EQ(static_cast<int>(Playlist::Column::Title), view->header()->sortIndicatorSection());
+
+}
+
+QStringList SelectedTitles(const PlaylistView *view) {
+
+  QStringList titles;
+  const QModelIndexList indexes = view->selectionModel()->selectedRows(static_cast<int>(Playlist::Column::Title));
+  for (const QModelIndex &idx : indexes) {
+    titles << idx.data().toString();
+  }
+  titles.sort();
+  return titles;
+
+}
+
+// Regression test: the selection was kept by its first and last row, after sorting the summary had the wrong number of selected songs, and other songs were selected when switching back to the playlist.
+TEST_F(PlaylistManagerTest, SelectionIsKeptWhenRowsAreSortedOrInserted) {
+
+  playlist_container_.SetManager(SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }));
+  WaitForOpenPlaylistsRestored();
+  PlaylistView *view = playlist_container_.view();
+
+  QString summary;
+  QObject::connect(&*playlist_manager_, &PlaylistManager::SummaryTextChanged, &playlist_container_, [&summary](const QString &text) { summary = text; });
+
+  const int first_id = playlist_manager_->current_id();
+  Playlist *first_playlist = playlist_manager_->current();
+  PlaylistItemPtrList items;
+  for (const QString &title : {u"J"_s, u"I"_s, u"H"_s, u"G"_s, u"F"_s, u"E"_s, u"D"_s, u"C"_s, u"B"_s, u"A"_s}) {
+    items << MakeStreamItem(title);
+  }
+  first_playlist->InsertItems(items);
+  playlist_manager_->SetCurrentPlaylist(first_id);
+  ASSERT_EQ(first_playlist->filter(), view->model());
+
+  view->selectionModel()->select(QItemSelection(view->model()->index(1, 0), view->model()->index(3, view->model()->columnCount() - 1)), QItemSelectionModel::ClearAndSelect);
+  ASSERT_EQ(QStringList({u"G"_s, u"H"_s, u"I"_s}), SelectedTitles(view));
+  EXPECT_TRUE(summary.startsWith(u"3 selected of"_s)) << summary.toStdString();
+
+  first_playlist->sort(static_cast<int>(Playlist::Column::Title), Qt::AscendingOrder);
+  ASSERT_EQ(u"A"_s, first_playlist->item_at(0)->EffectiveMetadata().title());
+  EXPECT_EQ(QStringList({u"G"_s, u"H"_s, u"I"_s}), SelectedTitles(view));
+  EXPECT_TRUE(summary.startsWith(u"3 selected of"_s)) << summary.toStdString();
+
+  playlist_manager_->New(u"Second"_s);
+  WaitForRestoreFinished(playlist_manager_->current());
+
+  // A song inserted between the selected songs while the playlist isn't shown is not selected.
+  first_playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"New"_s), 7);
+  ASSERT_EQ(u"New"_s, first_playlist->item_at(7)->EffectiveMetadata().title());
+
+  playlist_manager_->SetCurrentPlaylist(first_id);
+  ASSERT_EQ(first_playlist->filter(), view->model());
+  EXPECT_EQ(QStringList({u"G"_s, u"H"_s, u"I"_s}), SelectedTitles(view));
+  EXPECT_TRUE(summary.startsWith(u"3 selected of"_s)) << summary.toStdString();
 
 }
 

@@ -21,6 +21,7 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <utility>
 
 #include <QtGlobal>
@@ -216,9 +217,31 @@ QList<Playlist*> PlaylistManager::GetAllPlaylists() const {
 }
 
 QItemSelection PlaylistManager::selection(const int id) const {
+
   QMap<int, Data>::const_iterator it = playlists_.find(id);
   if (it == playlists_.constEnd()) return QItemSelection();
-  return it->selection;
+
+  QList<int> rows;
+  rows.reserve(it->selected_rows.count());
+  for (const QPersistentModelIndex &idx : it->selected_rows) {
+    if (idx.isValid()) rows << idx.row();
+  }
+  std::sort(rows.begin(), rows.end());
+  rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+
+  // Rows next to each other are selected as one range, selecting many ranges is slow.
+  const QAbstractItemModel *model = it->p->filter();
+  const int last_column = model->columnCount() - 1;
+  QItemSelection selection;
+  for (qsizetype i = 0; i < rows.count();) {
+    qsizetype j = i;
+    while (j + 1 < rows.count() && rows[j + 1] == rows[j] + 1) ++j;
+    selection.append(QItemSelectionRange(model->index(rows[i], 0), model->index(rows[j], last_column)));
+    i = j + 1;
+  }
+
+  return selection;
+
 }
 
 QModelIndex PlaylistManager::view_index(const int id) const {
@@ -667,6 +690,16 @@ void PlaylistManager::SetCurrentPlaylist(const int id) {
     // The view can still show another playlist.
     if (playlist_container_->view()->model() == data.p->filter()) {
       data.view_index = playlist_container_->view()->currentIndex();
+      // The selection ranges are kept by their first and last row, which end up at other rows when the rows are sorted, so keep each selected row.
+      data.selected_rows.clear();
+      if (playlist_container_->view()->selectionModel()) {
+        const QItemSelection ranges = playlist_container_->view()->selectionModel()->selection();
+        for (const QItemSelectionRange &range : ranges) {
+          for (int row = range.top(); row <= range.bottom(); ++row) {
+            data.selected_rows << QPersistentModelIndex(range.model()->index(row, 0));
+          }
+        }
+      }
     }
   }
 
@@ -772,7 +805,11 @@ void PlaylistManager::UpdateSummaryText() {
   int selected = 0;
 
   // Get the length of the selected tracks
-  const QItemSelection ranges = playlists_.value(current_id()).selection;
+  // The selection of the view is up to date, also when rows were moved without a selection change.
+  QItemSelection ranges;
+  if (playlist_container_ && playlist_container_->view()->model() == current()->filter() && playlist_container_->view()->selectionModel()) {
+    ranges = playlist_container_->view()->selectionModel()->selection();
+  }
   for (const QItemSelectionRange &range : ranges) {
     if (!range.isValid()) continue;
 
@@ -804,8 +841,12 @@ void PlaylistManager::UpdateSummaryText() {
 }
 
 void PlaylistManager::SelectionChanged(const QItemSelection &selection) {
-  playlists_[current_id()].selection = selection;
+
+  Q_UNUSED(selection)
+
+  // The selection is taken from the view, it's kept when another playlist is shown.
   UpdateSummaryText();
+
 }
 
 void PlaylistManager::UpdateCollectionSongs(const SongList &songs) {

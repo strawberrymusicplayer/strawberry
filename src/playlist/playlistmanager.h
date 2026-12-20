@@ -193,7 +193,7 @@ class PlaylistManager : public PlaylistManagerInterface {
     explicit Data(Playlist *_p = nullptr, const QString &_name = QString()) : p(_p), name(_name), scroll_position(-1) {}
     Playlist *p;
     QString name;
-    QItemSelection selection;
+    QList<QPersistentModelIndex> selected_rows;
     QPersistentModelIndex view_index;
     int scroll_position;
   };
