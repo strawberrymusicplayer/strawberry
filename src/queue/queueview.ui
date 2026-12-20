@@ -111,9 +111,6 @@
            <height>22</height>
           </size>
          </property>
-         <property name="shortcut">
-          <string>Ctrl+K</string>
-         </property>
         </widget>
        </item>
        <item>
