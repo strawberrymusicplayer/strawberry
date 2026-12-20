@@ -124,6 +124,7 @@ class PlaylistView : public QTreeView {
   void SaveSettings();
   void SetColumnAlignment(const int section, const Qt::Alignment alignment);
   void JumpToCurrentlyPlayingTrack();
+  void InvalidateCachedCurrentPixmap();
 
  Q_SIGNALS:
   void PlayItem(const QModelIndex idx, const Playlist::AutoScroll autoscroll);
@@ -174,7 +175,6 @@ class PlaylistView : public QTreeView {
   void HeaderSectionResized(const int logical_index, const int old_size, const int new_size);
   void InhibitAutoscrollTimeout();
   void MaybeAutoscroll(const Playlist::AutoScroll autoscroll);
-  void InvalidateCachedCurrentPixmap();
   void PlaylistDestroyed();
   void StretchChanged(const bool stretch);
   void FadePreviousBackgroundImage(const qreal value);

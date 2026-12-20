@@ -62,6 +62,9 @@
 #include <QToolTip>
 #include <QUrl>
 #include <QItemSelectionModel>
+#include <QScopeGuard>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QItemSelection>
 #include <QStringList>
 #include <QUndoStack>
@@ -71,6 +74,12 @@
 #include "core/song.h"
 #include "constants/appearancesettings.h"
 #include "constants/playlistsettings.h"
+#ifdef HAVE_MOODBAR
+#  include "constants/moodbarsettings.h"
+#  include "includes/shared_ptr.h"
+#  include "moodbar/moodbaritemdelegate.h"
+#  include "moodbar/moodbarloader.h"
+#endif
 #include "covermanager/albumcoverimageresult.h"
 #include "covermanager/albumcoverloaderresult.h"
 #include "playlist/playlist.h"
@@ -80,6 +89,10 @@
 #include "playlist/playlistview.h"
 
 using namespace Qt::Literals::StringLiterals;
+
+#ifdef HAVE_MOODBAR
+using std::make_shared;
+#endif
 
 namespace {
 
@@ -290,6 +303,90 @@ TEST_F(PlaylistViewTest, RemoveSelectedRemovesFilteredRows) {
 }
 
 }  // namespace
+
+#ifdef HAVE_MOODBAR
+
+// Regression test: the playing row is drawn from a cached image, so it kept the moodbar of the old style when the style was changed.
+TEST_F(PlaylistViewTest, PlayingRowIsPaintedAgainWhenMoodbarStyleChanges) {
+
+  // Counts the rows it paints, without loading moodbars.
+  class CountingMoodbarItemDelegate : public MoodbarItemDelegate {
+   public:
+    using MoodbarItemDelegate::MoodbarItemDelegate;
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &idx) const override {
+      Q_UNUSED(painter)
+      Q_UNUSED(option)
+      painted_rows_ << idx.row();
+    }
+    mutable QList<int> painted_rows_;
+  };
+
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kShowBars, true);
+    s.setValue(PlaylistSettings::kGlowEffect, false);
+    s.endGroup();
+    s.beginGroup(MoodbarSettings::kSettingsGroup);
+    s.setValue(MoodbarSettings::kStyle, static_cast<int>(MoodbarSettings::Style::Normal));
+    s.endGroup();
+  }
+  const auto restore_settings = qScopeGuard([]() { Settings().remove(QLatin1String(MoodbarSettings::kSettingsGroup)); });
+
+  // The moodbar cache is in a temporary directory, the cache location is from XDG_CACHE_HOME on Linux, and from the test location elsewhere.
+  QTemporaryDir cache_dir;
+  ASSERT_TRUE(cache_dir.isValid());
+  const bool had_cache_home = qEnvironmentVariableIsSet("XDG_CACHE_HOME");
+  const QByteArray old_cache_home = qgetenv("XDG_CACHE_HOME");
+  qputenv("XDG_CACHE_HOME", cache_dir.path().toLocal8Bit());
+  QStandardPaths::setTestModeEnabled(true);
+  const auto restore_cache_location = qScopeGuard([had_cache_home, &old_cache_home]() {
+    QStandardPaths::setTestModeEnabled(false);
+    if (had_cache_home) {
+      qputenv("XDG_CACHE_HOME", old_cache_home);
+    }
+    else {
+      qunsetenv("XDG_CACHE_HOME");
+    }
+  });
+  SharedPtr<MoodbarLoader> moodbar_loader = make_shared<MoodbarLoader>();
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"First"_s) << MakeSong(u"Second"_s));
+  playlist.set_current_row(0);
+
+  PlaylistView view;
+  CountingMoodbarItemDelegate *delegate = new CountingMoodbarItemDelegate(moodbar_loader, &view, &view);
+  view.setItemDelegateForColumn(static_cast<int>(Playlist::Column::Moodbar), delegate);
+  ShowView(&playlist, &view);
+  if (HasFatalFailure()) return;
+  // The moodbar column is first, so it's not outside of the view.
+  const int moodbar_column = static_cast<int>(Playlist::Column::Moodbar);
+  view.setColumnHidden(moodbar_column, false);
+  view.header()->moveSection(view.header()->visualIndex(moodbar_column), 0);
+  view.setColumnWidth(moodbar_column, 100);
+  view.selectionModel()->clear();
+  ASSERT_TRUE(QTest::qWaitFor([delegate]() { return delegate->painted_rows_.contains(0); }, 5000));
+
+  // The playing row is drawn from the cached image now.
+  delegate->painted_rows_.clear();
+  view.viewport()->repaint();
+  ASSERT_TRUE(delegate->painted_rows_.contains(1));
+  ASSERT_FALSE(delegate->painted_rows_.contains(0));
+
+  delegate->painted_rows_.clear();
+  {
+    Settings s;
+    s.beginGroup(MoodbarSettings::kSettingsGroup);
+    s.setValue(MoodbarSettings::kStyle, static_cast<int>(MoodbarSettings::Style::Happy));
+    s.endGroup();
+  }
+  Q_EMIT moodbar_loader->StyleChanged();
+  EXPECT_TRUE(QTest::qWaitFor([delegate]() { return delegate->painted_rows_.contains(0); }, 2000));
+
+}
+
+#endif  // HAVE_MOODBAR
 
 // Regression test: the current track bar was created when the palette changed, also when the row height wasn't known yet, so the bar was created without pixmaps.
 // When the bar was disabled, the row height was set when the current row was drawn without the bar, so when the bar was enabled, it was drawn with the empty pixmaps.
