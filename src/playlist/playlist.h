@@ -203,6 +203,7 @@ class Playlist : public QAbstractListModel {
   bool is_closed() const { return closed_; }
   void set_closed(const bool closed) { closed_ = closed; }
   bool has_pending_save() const;
+  bool has_pending_inserts() const { return pending_inserts_ > 0; }
   // Incremented every time saving is queued to the playlist backend.
   quint64 save_generation() const { return save_generation_; }
   void set_favorite(const bool favorite) { favorite_ = favorite; }
@@ -397,6 +398,7 @@ class Playlist : public QAbstractListModel {
 
  Q_SIGNALS:
   void PendingInsertsCancelled();
+  void PendingInsertsFinished();
   // Emitted when items were generated for the dynamic playlist, before they are inserted, or when generating them was cancelled.
   void DynamicItemsGenerated();
   void RestoreFinished();
@@ -490,6 +492,7 @@ class Playlist : public QAbstractListModel {
   void TurnOnDynamicPlaylist(PlaylistGeneratorPtr gen);
   void ResetDynamicItemsPending();
   PlaylistGeneratorInserter *NewDynamicInserter(const int count);
+  void AddPendingInsert(QObject *inserter);
   void InsertDynamicItems(const int count);
   // Fills the future of a dynamic playlist again when all the items left to play were removed.
   void FillDynamicFutureAfterRemoval(const int old_future_length);
@@ -621,6 +624,7 @@ class Playlist : public QAbstractListModel {
   int dynamic_items_pending_;
   // The number of pending items which are not being generated yet, since only one batch is generated at a time.
   int dynamic_items_queued_;
+  int pending_inserts_;
   quint64 dynamic_generation_;
   QPointer<PlaylistGeneratorInserter> dynamic_inserter_;
 

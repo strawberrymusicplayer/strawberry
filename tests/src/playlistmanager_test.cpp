@@ -727,6 +727,50 @@ TEST_F(PlaylistManagerTest, ClosedPlaylistIsKeptUntilNewestSaveIsDone) {
 
 }
 
+// Regression test: a closed favorite playlist was deleted when it was saved, also when a smart playlist was still being generated for it, so the generated songs were never added and saved.
+TEST_F(PlaylistManagerTest, ClosedFavoritePlaylistIsKeptUntilSongsBeingAddedAreSaved) {
+
+  // Generates a stream item when the test lets it.
+  class WaitingGenerator : public PlaylistGenerator {
+   public:
+    explicit WaitingGenerator(QSemaphore *semaphore) : semaphore_(semaphore) {}
+    Type type() const override { return Type::Query; }
+    void Load(const QByteArray &data) override { Q_UNUSED(data) }
+    QByteArray Save() const override { return QByteArray(); }
+    PlaylistItemPtrList Generate() override {
+      semaphore_->acquire();
+      return PlaylistItemPtrList() << MakeStreamItem(u"Generated"_s);
+    }
+
+   private:
+    QSemaphore *semaphore_;
+  };
+
+  const int id = AddPlaylistWithPendingItem(true);
+  if (HasFatalFailure()) return;
+  QPointer<Playlist> playlist = playlist_manager_->playlist(id);
+
+  QSemaphore semaphore;
+  // The generating thread uses the semaphore, so it has to be done before the semaphore is deleted.
+  const auto finish_generating = qScopeGuard([&semaphore]() {
+    if (semaphore.available() == 0) semaphore.release();
+    QThreadPool::globalInstance()->waitForDone(10000);
+  });
+  playlist->InsertSmartPlaylist(make_shared<WaitingGenerator>(&semaphore));
+  ASSERT_TRUE(playlist_manager_->Close(id));
+
+  // The closed playlist is saved while the songs are being generated, it's kept after that.
+  ASSERT_TRUE(QTest::qWaitFor([this, id]() { return SavedTitles(id) == QStringList(u"Added"_s); }, 5000));
+  QTest::qWait(200);
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  ASSERT_FALSE(playlist.isNull());
+
+  semaphore.release();
+  ASSERT_TRUE(QTest::qWaitFor([&playlist]() { return playlist.isNull(); }, 10000));
+  EXPECT_EQ(QStringList({u"Added"_s, u"Generated"_s}), SavedTitles(id));
+
+}
+
 // Regression test: the playlist created on the first run was not counted, so it was never reported that the playlists were loaded.
 TEST_F(PlaylistManagerTest, AllPlaylistsLoadedIsSentOnFirstRun) {
 

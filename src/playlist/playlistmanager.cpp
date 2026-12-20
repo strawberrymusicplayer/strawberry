@@ -604,7 +604,7 @@ void PlaylistManager::KeepClosedPlaylistUntilSaved(const int id, Playlist *playl
   }
 
   // Changes made while restoring are only saved when the playlist is restored.
-  closed_playlist.restore_done_connection = QObject::connect(playlist, &Playlist::RestoreDone, this, [this, id, playlist]() { SaveClosedPlaylist(id, playlist); }, Qt::SingleShotConnection);
+  closed_playlist.wait_connection = QObject::connect(playlist, &Playlist::RestoreDone, this, [this, id, playlist]() { SaveClosedPlaylist(id, playlist); }, Qt::SingleShotConnection);
   closed_playlists_.insert(id, closed_playlist);
 
 }
@@ -618,7 +618,13 @@ void PlaylistManager::SaveClosedPlaylist(const int id, Playlist *playlist) {
 
   // It's restored again before saving when that failed before, the changes are saved when that's done.
   if (playlist->is_restoring()) {
-    it->restore_done_connection = QObject::connect(playlist, &Playlist::RestoreDone, this, [this, id, playlist]() { SaveClosedPlaylist(id, playlist); }, Qt::SingleShotConnection);
+    it->wait_connection = QObject::connect(playlist, &Playlist::RestoreDone, this, [this, id, playlist]() { SaveClosedPlaylist(id, playlist); }, Qt::SingleShotConnection);
+    return;
+  }
+
+  // The songs which are still being loaded are added to the playlist when they are loaded, it's saved again when that's done, it would be lost if it was deleted before.
+  if (playlist->has_pending_inserts()) {
+    it->wait_connection = QObject::connect(playlist, &Playlist::PendingInsertsFinished, this, [this, id, playlist]() { SaveClosedPlaylist(id, playlist); }, Qt::SingleShotConnection);
     return;
   }
 
@@ -640,7 +646,7 @@ void PlaylistManager::ClosedPlaylistSaved(const int id, const quint64 sequence) 
   // It can have changed after the save was queued, like when songs which were still loading finished loading.
   // A newer save can already be queued behind this notification, the database doesn't have those changes yet, so a new notification is queued behind it.
   // It can also be restoring again, when that failed before, the changes are saved when that's done.
-  if (playlist->is_restoring() || playlist->has_pending_save() || playlist->save_generation() != it->save_generation) {
+  if (playlist->is_restoring() || playlist->has_pending_inserts() || playlist->has_pending_save() || playlist->save_generation() != it->save_generation) {
     SaveClosedPlaylist(id, playlist);
     return;
   }
@@ -658,7 +664,7 @@ void PlaylistManager::DeleteClosedPlaylist(const int id) {
   // It's deleted now, so a restore which finishes later can't save it, the playlist could have been removed and its ID reused by then.
   // When exiting, the playlist being deleted counts as saved, so the removal has to be queued before.
   const ClosedPlaylist closed_playlist = closed_playlists_.take(id);
-  QObject::disconnect(closed_playlist.restore_done_connection);
+  QObject::disconnect(closed_playlist.wait_connection);
   PlaylistLoadingFinished(closed_playlist.playlist);
   delete closed_playlist.playlist;
 
@@ -942,7 +948,7 @@ void PlaylistManager::Open(const int id) {
   if (closed_playlists_.contains(id)) {
     const ClosedPlaylist closed_playlist = closed_playlists_.take(id);
     // It saves its own pending changes now, also when it's restoring.
-    QObject::disconnect(closed_playlist.restore_done_connection);
+    QObject::disconnect(closed_playlist.wait_connection);
     closed_playlist.playlist->setParent(nullptr);
     closed_playlist.playlist->set_closed(false);
     // The playlist could have been moved to another folder while it was closed, that's only stored in the database.

@@ -229,8 +229,8 @@ class PlaylistManager : public PlaylistManagerInterface {
     quint64 save_sequence;
     // The save generation of the playlist when the save notification was queued.
     quint64 save_generation;
-    // The connection saving the playlist when it's restored, disconnected when it's opened again or removed before that.
-    QMetaObject::Connection restore_done_connection;
+    // The connection saving the playlist when it's restored, or when the songs still being loaded are added, disconnected when it's opened again or removed before that.
+    QMetaObject::Connection wait_connection;
   };
   QMap<int, ClosedPlaylist> closed_playlists_;
   quint64 save_sequence_;

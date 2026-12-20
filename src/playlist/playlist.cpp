@@ -180,6 +180,7 @@ Playlist::Playlist(const SharedPtr<TaskManager> task_manager,
       scrobble_point_(-1),
       dynamic_items_pending_(0),
       dynamic_items_queued_(0),
+      pending_inserts_(0),
       dynamic_generation_(0),
       auto_sort_(false),
       is_sorted_(false),
@@ -1067,6 +1068,7 @@ PlaylistGeneratorInserter *Playlist::NewDynamicInserter(const int count) {
   PlaylistGeneratorInserter *inserter = new PlaylistGeneratorInserter(task_manager_, collection_backend_, this);
   QObject::connect(inserter, &PlaylistGeneratorInserter::Error, this, &Playlist::Error);
   QObject::connect(inserter, &PlaylistGeneratorInserter::PlayRequested, this, &Playlist::PlayRequested);
+  AddPendingInsert(inserter);
 
   dynamic_inserter_ = inserter;
 
@@ -1215,6 +1217,7 @@ bool Playlist::InsertMimeData(const QMimeData *data, const Qt::DropAction action
   else if (data->hasFormat(QLatin1String(kCddaMimeType))) {
     SongLoaderInserter *inserter = new SongLoaderInserter(task_manager_, tagger_client_, url_handlers_, collection_backend_);
     QObject::connect(inserter, &SongLoaderInserter::Error, this, &Playlist::Error);
+    AddPendingInsert(inserter);
     inserter->LoadAudioCD(this, row, play_now, enqueue_now, enqueue_next_now);
   }
   else if (data->hasUrls()) {
@@ -1241,8 +1244,19 @@ void Playlist::InsertUrls(const QList<QUrl> &urls, const int pos, const bool pla
 
   SongLoaderInserter *inserter = new SongLoaderInserter(task_manager_, tagger_client_, url_handlers_, collection_backend_);
   QObject::connect(inserter, &SongLoaderInserter::Error, this, &Playlist::Error);
+  AddPendingInsert(inserter);
 
   inserter->Load(this, pos, play_now, enqueue, enqueue_next, urls, signal, new_playlist);
+
+}
+
+void Playlist::AddPendingInsert(QObject *inserter) {
+
+  ++pending_inserts_;
+  QObject::connect(inserter, &QObject::destroyed, this, [this]() {
+    --pending_inserts_;
+    if (pending_inserts_ == 0) Q_EMIT PendingInsertsFinished();
+  });
 
 }
 
@@ -1270,6 +1284,7 @@ void Playlist::InsertSmartPlaylist(PlaylistGeneratorPtr generator, const int pos
   else {
     inserter = new PlaylistGeneratorInserter(task_manager_, collection_backend_, this);
     QObject::connect(inserter, &PlaylistGeneratorInserter::Error, this, &Playlist::Error);
+    AddPendingInsert(inserter);
     // The dynamic inserter is cancelled when the dynamic playlist is turned off.
     QObject::connect(this, &Playlist::PendingInsertsCancelled, inserter, &PlaylistGeneratorInserter::Cancel);
   }
@@ -1719,6 +1734,7 @@ void Playlist::LoadMissingMetadata(const PlaylistItemPtrList &items) {
   if (songs.isEmpty()) return;
 
   SongLoaderInserter *inserter = new SongLoaderInserter(task_manager_, tagger_client_, url_handlers_, collection_backend_);
+  AddPendingInsert(inserter);
   inserter->LoadMetadata(this, songs, uuids);
 
 }
