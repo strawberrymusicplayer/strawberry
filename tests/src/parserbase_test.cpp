@@ -318,4 +318,25 @@ TEST_F(ParserBaseTest, UrlsAndOtherRelativePathsAreNotChanged) {
 
 }
 
+// Regression test: a URL of a streaming service with a song ID which is a number was loaded as a web address, like "http://subsonic:1234/", since the ID was read as a port.
+TEST_F(ParserBaseTest, StreamingServiceUrlWithNumberIdIsNotChanged) {
+
+  for (const std::unique_ptr<ParserBase> &parser : parsers_) {
+    SCOPED_TRACE(parser->name().toStdString());
+    for (const QUrl &url : {QUrl(u"subsonic:1234"_s), QUrl(u"tidal:1234"_s), QUrl(u"qobuz:1234"_s), QUrl(u"https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"_s)}) {
+      SCOPED_TRACE(url.toString().toStdString());
+      const SongList songs = Load(parser.get(), Save(parser.get(), url));
+      ASSERT_EQ(1, songs.size());
+      if (url.scheme() == "https"_L1) {
+        // A Spotify web address is still turned into a Spotify URL.
+        EXPECT_EQ(QUrl(u"spotify:track:4uLU6hMCjMI75M1A2tKUQC"_s), songs[0].url());
+      }
+      else {
+        EXPECT_EQ(url, songs[0].url());
+      }
+    }
+  }
+
+}
+
 }  // namespace

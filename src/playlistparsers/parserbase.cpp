@@ -126,7 +126,7 @@ void ParserBase::LoadSong(const QString &location, const qint64 beginning, const
     QUrl url(filename_or_url);
     song.set_source(Song::SourceFromURL(url));
     if (song.is_stream()) {
-      url = QUrl::fromUserInput(filename_or_url);
+      // QUrl::fromUserInput() is not used, it reads a location like "subsonic:1234" as host and port, and returns "http://subsonic:1234".
       if (url.host() == "open.spotify.com"_L1 && url.path().startsWith("/track/"_L1)) {
         song.set_source(Song::Source::Spotify);
         url.setScheme("spotify"_L1);
