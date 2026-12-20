@@ -71,6 +71,8 @@ class ParserBase : public QObject {
   virtual LoadResult Load(QIODevice *device, const QString &playlist_path = QLatin1String(""), const QDir &dir = QDir(), const bool collection_lookup = true) const = 0;
   virtual void Save(const QString &playlist_name, const SongList &songs, QIODevice *device, const QDir &dir = QDir(), const PlaylistSettings::PathType path_type = PlaylistSettings::PathType::Automatic) const = 0;
 
+  void set_base_url(const QUrl &base_url) { base_url_ = base_url; }
+
   // Makes the playlist being loaded finish without loading the rest of the songs, can be called from any thread.
   void Stop() { stopped_ = true; }
 
@@ -83,9 +85,11 @@ class ParserBase : public QObject {
   // This function should always be used when loading a playlist.
   Song LoadSong(const QString &filename_or_url, const qint64 beginning, const int track, const QDir &dir, const bool collection_lookup) const;
   // Like LoadSong(), but a local file which doesn't exist is returned as a song with its path and filename, as it's inserted before the tags are loaded, so it can be played when the file is back.
-  Song LoadSongOrMissingFile(const QString &filename_or_url, const int track, const QDir &dir, const bool collection_lookup) const;
-  void LoadSong(const QString &filename_or_url, const qint64 beginning, const int track, const QDir &dir, Song &song, const bool collection_lookup) const;
+  Song LoadSongOrMissingFile(const QString &location, const int track, const QDir &dir, const bool collection_lookup) const;
+  void LoadSong(const QString &location, const qint64 beginning, const int track, const QDir &dir, Song &song, const bool collection_lookup) const;
 
+  // Returns the URL of a relative location in a playlist which was downloaded, other locations are returned as they are.
+  QString ResolveLocation(const QString &location) const;
   // Whether the location starts like a URL, which a relative path like "Tron: Legacy/01.flac" does too.
   static bool HasUrlScheme(const QString &location);
   // Whether the location is a URL, and not a relative path to an existing file which starts like a URL.
@@ -111,6 +115,7 @@ class ParserBase : public QObject {
 
   const SharedPtr<TaggerClient> tagger_client_;
   const SharedPtr<CollectionBackendInterface> collection_backend_;
+  QUrl base_url_;
   std::atomic<bool> stopped_;
 };
 

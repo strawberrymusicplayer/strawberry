@@ -142,7 +142,7 @@ void M3UParser::ParsePlaylistData(QIODevice *device, const QDir &dir, QSet<QStri
       }
     }
     else if (!line.isEmpty()) {
-      const QString location = DecodeLocation(line, dir);
+      const QString location = DecodeLocation(ResolveLocation(line), dir);
       if (IsNestedPlaylistReference(location, dir)) {
         // Nested playlist reference — expand recursively instead of treating as a track.
         // Discard any preceding #EXTINF because metadata describes tracks, not playlists.

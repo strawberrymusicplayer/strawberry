@@ -24,6 +24,7 @@
 
 #include <initializer_list>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include <QtGlobal>
@@ -33,6 +34,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QIODevice>
+#include <QList>
 #include <QString>
 #include <QTemporaryDir>
 #include <QThread>
@@ -58,7 +60,9 @@ namespace {
 // Gives access to the protected functions.
 class TestParser : public M3UParser {
  public:
+  using M3UParser::M3UParser;
   using ParserBase::AbsoluteFilename;
+  using ParserBase::ResolveLocation;
 };
 
 class ParserBaseTest : public ::testing::Test {
@@ -235,6 +239,61 @@ TEST_F(ParserBaseTest, PathWithoutDriveIsLoadedFromDriveOfPlaylist) {
 
 }
 #endif
+
+TEST_F(ParserBaseTest, ResolveLocation) {
+
+  TestParser parser(nullptr, nullptr);
+  EXPECT_EQ(u"Album/01.mp3"_s, parser.ResolveLocation(u"Album/01.mp3"_s));
+
+  parser.set_base_url(QUrl(u"https://user:pass@example.com/lists/rock.m3u?id=1"_s));
+  const QList<std::pair<QString, QString>> locations = {
+      {u"Album/01.mp3"_s, u"https://user:pass@example.com/lists/Album/01.mp3"_s},
+      {u"../01.mp3"_s, u"https://user:pass@example.com/01.mp3"_s},
+      {u"/01.mp3"_s, u"https://user:pass@example.com/01.mp3"_s},
+      {u"//cdn.example.com/01.mp3"_s, u"https://cdn.example.com/01.mp3"_s},
+      {u"?id=2"_s, u"https://user:pass@example.com/lists/rock.m3u?id=2"_s},
+      {u"01.mp3?id=2"_s, u"https://user:pass@example.com/lists/01.mp3?id=2"_s},
+      {u"01: Song.mp3"_s, u"https://user:pass@example.com/lists/01:%20Song.mp3"_s},
+      {u"100%25 %231.mp3"_s, u"https://user:pass@example.com/lists/100%25%20%231.mp3"_s},
+      {u"100% #1.mp3"_s, u"https://user:pass@example.com/lists/100%25%20%231.mp3"_s},
+      // These are not relative.
+      {u"http://example.com/01.mp3"_s, u"http://example.com/01.mp3"_s},
+      {u"file:///music/01.mp3"_s, u"file:///music/01.mp3"_s},
+      {u"C:\\Music\\01.mp3"_s, u"C:\\Music\\01.mp3"_s},
+      {u"\\\\server\\share\\01.mp3"_s, u"\\\\server\\share\\01.mp3"_s},
+      {QString(), QString()},
+  };
+  for (const std::pair<QString, QString> &location : locations) {
+    EXPECT_EQ(location.second, parser.ResolveLocation(location.first));
+  }
+
+}
+
+TEST_F(ParserBaseTest, RelativePathsAreRelativeToBaseUrl) {
+
+  const QUrl local_url = QUrl::fromLocalFile(tmp_.filePath(u"Album/100% #1.mp3"_s));
+  for (const std::unique_ptr<ParserBase> &parser : parsers_) {
+    SCOPED_TRACE(parser->name().toStdString());
+    const QByteArray data = Save(parser.get(), local_url);
+    parser->set_base_url(QUrl(u"https://example.com/lists/rock"_s));
+    const SongList songs = Load(parser.get(), data);
+    ASSERT_EQ(1, songs.size());
+    EXPECT_EQ(QUrl(u"https://example.com/lists/Album/100%25%20%231.mp3"_s), songs[0].url());
+    EXPECT_EQ(Song::Source::Stream, songs[0].source());
+  }
+
+}
+
+TEST_F(ParserBaseTest, RelativeXspfImageIsRelativeToBaseUrl) {
+
+  XSPFParser parser(nullptr, nullptr);
+  parser.set_base_url(QUrl(u"https://example.com/lists/rock.xspf"_s));
+  const SongList songs = Load(&parser, "<playlist version=\"1\" xmlns=\"http://xspf.org/ns/0/\"><trackList><track><location>01.mp3</location><image>My%20Cover.jpg</image></track></trackList></playlist>");
+  ASSERT_EQ(1, songs.size());
+  EXPECT_EQ(QUrl(u"https://example.com/lists/01.mp3"_s), songs[0].url());
+  EXPECT_EQ(QUrl(u"https://example.com/lists/My%20Cover.jpg"_s), songs[0].art_manual());
+
+}
 
 TEST_F(ParserBaseTest, UrlsAndOtherRelativePathsAreNotChanged) {
 

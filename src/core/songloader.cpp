@@ -598,7 +598,33 @@ void SongLoader::Timeout() {
 
 }
 
+QUrl SongLoader::RedirectedUrl() const {
+
+  QUrl url = url_;
+  if (GstPad *pad = gst_element_get_static_pad(typefind_, "sink")) {
+    GstQuery *query = gst_query_new_uri();
+    if (gst_pad_peer_query(pad, query)) {
+      gchar *redirected_url = nullptr;
+      gst_query_parse_uri_redirection(query, &redirected_url);
+      if (redirected_url) {
+        url = QUrl::fromEncoded(redirected_url);
+        g_free(redirected_url);
+      }
+    }
+    gst_query_unref(query);
+    gst_object_unref(pad);
+  }
+
+  return url;
+
+}
+
 void SongLoader::StopTypefind() {
+
+  // Relative locations in the playlist are relative to the URL it was downloaded from.
+  if (success_ && parser_) {
+    parser_->set_base_url(pipeline_ ? RedirectedUrl() : url_);
+  }
 
   // Destroy the pipeline
   if (pipeline_) {

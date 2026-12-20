@@ -152,6 +152,7 @@ class SongLoader : public QObject {
   bool IsPipelinePlaying();
   bool ChangeState(const State from, const State to);
   bool SetStateFinished();
+  QUrl RedirectedUrl() const;
   void StopTypefindAsync(const bool success, const QString &error = QString());
   void CleanupPipeline();
 

@@ -128,7 +128,7 @@ Song XSPFParser::ParseTrack(QXmlStreamReader *reader, const QDir &dir, const boo
           platform = reader->readElementText().toLower();
         }
         else if (name == "location"_L1 || name == "url"_L1) {
-          location = DecodeLocation(reader->readElementText(), dir);
+          location = DecodeLocation(ResolveLocation(reader->readElementText()), dir);
         }
         else if (name == "title"_L1) {
           title = reader->readElementText();
@@ -140,7 +140,7 @@ Song XSPFParser::ParseTrack(QXmlStreamReader *reader, const QDir &dir, const boo
           album = reader->readElementText();
         }
         else if (name == "image"_L1) {
-          art = DecodeLocation(reader->readElementText(), dir);
+          art = DecodeLocation(ResolveLocation(reader->readElementText()), dir);
         }
         else if (name == "duration"_L1) {  // in milliseconds.
           const QString duration = reader->readElementText();

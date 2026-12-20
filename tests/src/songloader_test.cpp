@@ -810,6 +810,7 @@ class FakeHttpServer : public QTcpServer {
     if (path.startsWith("/noreply")) return;
 
     QByteArray status = "200 OK";
+    QByteArray headers;
     QByteArray data;
     if (path.startsWith("/notfound")) {
       status = "404 Not Found";
@@ -817,6 +818,13 @@ class FakeHttpServer : public QTcpServer {
     }
     else if (path.startsWith("/text")) {
       data = "Hello, this is some text which is not a playlist.\n";
+    }
+    else if (path.startsWith("/redirect")) {
+      status = "302 Found";
+      headers = "Location: /moved/to/relative.m3u\r\n";
+    }
+    else if (path.endsWith("/relative.m3u")) {
+      data = "#EXTM3U\n#EXTINF:5,Artist - Title\nMy Songs/01.mp3\n/music/02.mp3\n../03.mp3\nother.m3u\nhttp://example.com/stream.mp3\n";
     }
     else if (path.startsWith("/playlist")) {
       data = "#EXTM3U\nhttp://example.com/stream.mp3\n";
@@ -839,7 +847,7 @@ class FakeHttpServer : public QTcpServer {
       if (file.open(QIODevice::ReadOnly)) data = file.readAll();
     }
 
-    socket->write("HTTP/1.1 " + status + "\r\nContent-Type: text/plain\r\nContent-Length: " + QByteArray::number(data.size()) + "\r\nConnection: close\r\n\r\n" + data);
+    socket->write("HTTP/1.1 " + status + "\r\n" + headers + "Content-Type: text/plain\r\nContent-Length: " + QByteArray::number(data.size()) + "\r\nConnection: close\r\n\r\n" + data);
     socket->disconnectFromHost();
 
   }
@@ -943,6 +951,36 @@ TEST_F(SongLoaderRemoteTest, PlaylistIsLoaded) {
   EXPECT_TRUE(errors.isEmpty()) << errors.join(u'\n').toStdString();
   ASSERT_EQ(1, songs.count());
   EXPECT_EQ(QUrl(u"http://example.com/stream.mp3"_s), songs.first().url());
+
+}
+
+// Regression test: the relative entries of a playlist from a web address were loaded as local files in the working directory.
+TEST_F(SongLoaderRemoteTest, RelativeEntriesAreRelativeToPlaylistUrl) {
+
+  QStringList errors;
+  SongList songs;
+  EXPECT_EQ(SongLoader::Result::Success, Load(server_.Url(u"/some/lists/relative.m3u"_s), errors, &songs));
+  EXPECT_TRUE(errors.isEmpty()) << errors.join(u'\n').toStdString();
+  ASSERT_EQ(5, songs.count());
+  EXPECT_EQ(server_.Url(u"/some/lists/My%20Songs/01.mp3"_s), songs[0].url());
+  EXPECT_EQ(u"Title"_s, songs[0].title());
+  EXPECT_EQ(Song::Source::Stream, songs[0].source());
+  EXPECT_EQ(server_.Url(u"/music/02.mp3"_s), songs[1].url());
+  EXPECT_EQ(server_.Url(u"/some/03.mp3"_s), songs[2].url());
+  EXPECT_EQ(server_.Url(u"/some/lists/other.m3u"_s), songs[3].url());
+  EXPECT_EQ(QUrl(u"http://example.com/stream.mp3"_s), songs[4].url());
+
+}
+
+// The entries are relative to the address the server redirected to.
+TEST_F(SongLoaderRemoteTest, RelativeEntriesAreRelativeToRedirectedUrl) {
+
+  QStringList errors;
+  SongList songs;
+  EXPECT_EQ(SongLoader::Result::Success, Load(server_.Url(u"/redirect/list.m3u"_s), errors, &songs));
+  EXPECT_TRUE(errors.isEmpty()) << errors.join(u'\n').toStdString();
+  ASSERT_EQ(5, songs.count());
+  EXPECT_EQ(server_.Url(u"/moved/to/My%20Songs/01.mp3"_s), songs[0].url());
 
 }
 

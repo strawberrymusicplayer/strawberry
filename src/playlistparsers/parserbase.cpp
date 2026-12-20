@@ -39,6 +39,30 @@ using namespace Qt::Literals::StringLiterals;
 ParserBase::ParserBase(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
     : QObject(parent), tagger_client_(tagger_client), collection_backend_(collection_backend), stopped_(false) {}
 
+QString ParserBase::ResolveLocation(const QString &location) const {
+
+  if (base_url_.isEmpty() || location.isEmpty() || HasUrlScheme(location)) return location;
+
+  // Windows paths with a drive or a network share are not relative to the URL.
+  static const QRegularExpression regex_windows_path(u"^([a-z]:[\\\\/]|\\\\\\\\)"_s, QRegularExpression::CaseInsensitiveOption);
+  if (location.contains(regex_windows_path)) return location;
+
+  // The location can be a URL, or a file name which is not encoded, like "100% #1.mp3".
+  QString relative_url = location;
+  static const QRegularExpression regex_percent_not_encoded(u"%(?![0-9a-f]{2})"_s, QRegularExpression::CaseInsensitiveOption);
+  if (relative_url.contains(regex_percent_not_encoded)) {
+    relative_url.replace(u'%', "%25"_L1);
+  }
+  relative_url.replace(u'#', "%23"_L1);
+  // A colon in the first part of the path would be read as the end of a URL scheme.
+  if (!relative_url.startsWith(u'/') && !relative_url.startsWith(u'?')) {
+    relative_url.prepend("./"_L1);
+  }
+
+  return QString::fromLatin1(base_url_.resolved(QUrl(relative_url)).toEncoded());
+
+}
+
 bool ParserBase::HasUrlScheme(const QString &location) {
 
   static const QRegularExpression regex_url_schema(u"^[a-z]{2,}:"_s, QRegularExpression::CaseInsensitiveOption);
@@ -83,11 +107,13 @@ QString ParserBase::LocalFilename(const QString &filename_or_url, const QDir &di
 
 }
 
-void ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning, const int track, const QDir &dir, Song &song, const bool collection_lookup) const {
+void ParserBase::LoadSong(const QString &location, const qint64 beginning, const int track, const QDir &dir, Song &song, const bool collection_lookup) const {
 
-  if (stopped_ || filename_or_url.isEmpty()) {
+  if (stopped_ || location.isEmpty()) {
     return;
   }
+
+  const QString filename_or_url = ResolveLocation(location);
 
   if (IsUrl(filename_or_url, dir)) {
     QUrl url(filename_or_url);
@@ -170,8 +196,9 @@ Song ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning
 
 }
 
-Song ParserBase::LoadSongOrMissingFile(const QString &filename_or_url, const int track, const QDir &dir, const bool collection_lookup) const {
+Song ParserBase::LoadSongOrMissingFile(const QString &location, const int track, const QDir &dir, const bool collection_lookup) const {
 
+  const QString filename_or_url = ResolveLocation(location);
   Song song = LoadSong(filename_or_url, 0, track, dir, collection_lookup);
   if (song.url().isEmpty() && !filename_or_url.isEmpty()) {
     const QString filename = LocalFilename(filename_or_url, dir);
