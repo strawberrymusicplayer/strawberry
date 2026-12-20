@@ -169,6 +169,7 @@ class PlaylistManager : public PlaylistManagerInterface {
   void ItemsLoadedForSavePlaylist(const QString &playlist_name, const SongList &songs, const QString &filename, const PlaylistSettings::PathType path_type);
   void PlaylistLoadingFinished(Playlist *playlist);
   void ClosedPlaylistSaved(const int id, const quint64 sequence);
+  void NewDynamicPlaylist(const QString &name, PlaylistGeneratorPtr generator, const bool play_now, const bool enqueue, const bool enqueue_next);
 
  private:
   Playlist *AddPlaylist(const int id, const QString &name, const QString &special_type, const QString &ui_path, const bool favorite);

@@ -266,6 +266,7 @@ void PlaylistManager::RegisterPlaylist(Playlist *playlist, const int id, const Q
   QObject::connect(playlist, &Playlist::Error, this, &PlaylistManager::Error);
   QObject::connect(playlist, &Playlist::PlayRequested, this, &PlaylistManager::PlayRequested);
   QObject::connect(playlist, &Playlist::Rename, this, &PlaylistManager::Rename);
+  QObject::connect(playlist, &Playlist::NewDynamicPlaylistRequested, this, &PlaylistManager::NewDynamicPlaylist);
   QObject::connect(playlist, &Playlist::PlaylistItemsAdded, this, &PlaylistManager::PlaylistItemsAdded);
   QObject::connect(playlist, &Playlist::PlaylistItemsRemoved, this, &PlaylistManager::PlaylistItemsRemoved);
   QObject::connect(playlist, &Playlist::PlaylistItemMetadataChanged, this, &PlaylistManager::PlaylistItemMetadataChanged);
@@ -553,6 +554,7 @@ void PlaylistManager::UnregisterPlaylist(Playlist *playlist) {
   QObject::disconnect(playlist, &Playlist::Error, this, &PlaylistManager::Error);
   QObject::disconnect(playlist, &Playlist::PlayRequested, this, &PlaylistManager::PlayRequested);
   QObject::disconnect(playlist, &Playlist::Rename, this, &PlaylistManager::Rename);
+  QObject::disconnect(playlist, &Playlist::NewDynamicPlaylistRequested, this, &PlaylistManager::NewDynamicPlaylist);
   QObject::disconnect(playlist, &Playlist::PlaylistItemsAdded, this, &PlaylistManager::PlaylistItemsAdded);
   QObject::disconnect(playlist, &Playlist::PlaylistItemsRemoved, this, &PlaylistManager::PlaylistItemsRemoved);
   QObject::disconnect(playlist, &Playlist::PlaylistItemMetadataChanged, this, &PlaylistManager::PlaylistItemMetadataChanged);
@@ -934,6 +936,16 @@ void PlaylistManager::PlaySmartPlaylist(PlaylistGeneratorPtr generator, bool as_
   }
 
   current()->InsertSmartPlaylist(generator);
+
+}
+
+void PlaylistManager::NewDynamicPlaylist(const QString &name, PlaylistGeneratorPtr generator, const bool play_now, const bool enqueue, const bool enqueue_next) {
+
+  // The smart playlist can be dropped on the playlist view, so wait until the drop is finished before the view is set to the new playlist.
+  QMetaObject::invokeMethod(this, [this, name, generator, play_now, enqueue, enqueue_next]() {
+    if (!New(name)) return;
+    current()->InsertSmartPlaylist(generator, -1, play_now, enqueue, enqueue_next);
+  }, Qt::QueuedConnection);
 
 }
 

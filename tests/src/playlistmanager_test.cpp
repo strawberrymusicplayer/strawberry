@@ -94,6 +94,7 @@
 #include "playlist/playlistlistmodel.h"
 #include "playlist/playlistmanager.h"
 #include "smartplaylists/playlistgenerator.h"
+#include "smartplaylists/playlistgeneratormimedata.h"
 #include "smartplaylists/playlistquerygenerator.h"
 #include "playlist/playlistsequence.h"
 #include "playlist/playlistfilter.h"
@@ -2985,6 +2986,76 @@ TEST_F(PlaylistManagerTest, RestoringKeepsNewerLastPlayed) {
     EXPECT_EQ(expected_titles, SavedTitles(id));
     EXPECT_EQ(expected_last_played, playlist_backend_->GetPlaylist(id).last_played);
   }
+
+}
+
+// Regression test: adding a dynamic smart playlist to a normal playlist turned it into a dynamic playlist, so the songs which were already in it were removed while playing.
+TEST_F(PlaylistManagerTest, DynamicSmartPlaylistIsNotAddedToPlaylistWithSongs) {
+
+  class StreamGenerator : public PlaylistGenerator {
+   public:
+    explicit StreamGenerator(const bool dynamic) : dynamic_(dynamic) {}
+    Type type() const override { return Type::Query; }
+    void Load(const QByteArray &data) override { Q_UNUSED(data); }
+    QByteArray Save() const override { return QByteArray(); }
+    bool is_dynamic() const override { return dynamic_; }
+    PlaylistItemPtrList Generate() override { return PlaylistItemPtrList() << MakeStreamItem(u"Generated1"_s) << MakeStreamItem(u"Generated2"_s); }
+
+   private:
+    bool dynamic_;
+  };
+
+  const auto drop = [](Playlist *playlist, const bool dynamic, const bool clear_first = false, const bool play_now = false) {
+    PlaylistGeneratorMimeData mimedata(make_shared<StreamGenerator>(dynamic));
+    mimedata.name_for_new_playlist_ = u"Smart"_s;
+    mimedata.clear_first_ = clear_first;
+    mimedata.play_now_ = play_now;
+    EXPECT_TRUE(playlist->dropMimeData(&mimedata, Qt::CopyAction, -1, 0, QModelIndex()));
+  };
+
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->New(u"Own"_s);
+  WaitForOpenPlaylistsRestored();
+  Playlist *playlist = playlist_manager_->current();
+  playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Own"_s));
+  const qsizetype playlists = playlist_manager_->playlist_ids().count();
+
+  // It's added to a new playlist.
+  QSignalSpy spy_play(&*playlist_manager_, &PlaylistManager::PlayRequested);
+  drop(playlist, true, false, true);
+  ASSERT_TRUE(QTest::qWaitFor([this, playlist]() { return playlist_manager_->current() != playlist && playlist_manager_->current()->rowCount() == 2; }, 5000));
+  Playlist *dynamic_playlist = playlist_manager_->current();
+  EXPECT_EQ(playlists + 1, playlist_manager_->playlist_ids().count());
+  EXPECT_EQ(u"Smart"_s, playlist_manager_->GetPlaylistName(dynamic_playlist->id()));
+  EXPECT_TRUE(dynamic_playlist->is_dynamic());
+  ASSERT_EQ(1, spy_play.count());
+  EXPECT_EQ(dynamic_playlist, spy_play.first().first().toModelIndex().model());
+  EXPECT_FALSE(playlist->is_dynamic());
+  EXPECT_EQ(1, playlist->rowCount());
+
+  // A playlist which is already dynamic is used.
+  drop(dynamic_playlist, true);
+  ASSERT_TRUE(QTest::qWaitFor([dynamic_playlist]() { return dynamic_playlist->rowCount() == 4; }, 5000));
+
+  // A smart playlist which is not dynamic is added to the playlist.
+  drop(playlist, false);
+  ASSERT_TRUE(QTest::qWaitFor([playlist]() { return playlist->rowCount() == 3; }, 5000));
+  EXPECT_FALSE(playlist->is_dynamic());
+
+  // The playlist is replaced.
+  drop(playlist, true, true);
+  ASSERT_TRUE(QTest::qWaitFor([playlist]() { return playlist->rowCount() == 2; }, 5000));
+  EXPECT_TRUE(playlist->is_dynamic());
+
+  // An empty playlist is used.
+  EXPECT_EQ(playlists + 1, playlist_manager_->playlist_ids().count());
+  playlist_manager_->New(u"Empty"_s);
+  WaitForOpenPlaylistsRestored();
+  Playlist *empty_playlist = playlist_manager_->current();
+  drop(empty_playlist, true);
+  ASSERT_TRUE(QTest::qWaitFor([empty_playlist]() { return empty_playlist->rowCount() == 2; }, 5000));
+  EXPECT_TRUE(empty_playlist->is_dynamic());
+  EXPECT_EQ(playlists + 2, playlist_manager_->playlist_ids().count());
 
 }
 

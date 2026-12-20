@@ -1169,7 +1169,13 @@ bool Playlist::InsertMimeData(const QMimeData *data, const Qt::DropAction action
     LoadMissingMetadata(items);
   }
   else if (const PlaylistGeneratorMimeData *generator_mimedata = qobject_cast<const PlaylistGeneratorMimeData*>(data)) {
-    InsertSmartPlaylist(generator_mimedata->generator_, row, play_now, enqueue_now, enqueue_next_now);
+    // In a dynamic playlist, the songs before the playing song are the history, which is removed while playing, so a normal playlist with songs is not turned into one.
+    if (generator_mimedata->generator_->is_dynamic() && !new_playlist && !dynamic_playlist_ && (!items_.isEmpty() || has_unrestored_items())) {
+      Q_EMIT NewDynamicPlaylistRequested(generator_mimedata->get_name_for_new_playlist(), generator_mimedata->generator_, play_now, enqueue_now, enqueue_next_now);
+    }
+    else {
+      InsertSmartPlaylist(generator_mimedata->generator_, row, play_now, enqueue_now, enqueue_next_now);
+    }
   }
   else if (const StreamSongMimeData *stream_song_mimedata = qobject_cast<const StreamSongMimeData*>(data)) {
     InsertStreamingItems(stream_song_mimedata->service, stream_song_mimedata->songs, row, play_now, enqueue_now, enqueue_next_now);

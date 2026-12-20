@@ -423,6 +423,9 @@ class Playlist : public QAbstractListModel {
 
   void Rename(const int id, const QString &name);
 
+  // Emitted instead of inserting a dynamic smart playlist in a normal playlist with songs, it should be inserted in a new playlist.
+  void NewDynamicPlaylistRequested(const QString &name, PlaylistGeneratorPtr generator, const bool play_now, const bool enqueue, const bool enqueue_next);
+
  private:
   bool InsertMimeData(const QMimeData *data, const Qt::DropAction action, const int row, const bool new_playlist);
 
