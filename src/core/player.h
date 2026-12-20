@@ -182,6 +182,7 @@ class Player : public PlayerInterface {
   bool play_requested_;
 
   PlaylistItemPtr current_item_;
+  PlaylistItemPtr preloaded_item_;
 
   bool pause_;
   EngineBase::TrackChangeFlags stream_change_type_;

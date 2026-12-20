@@ -615,6 +615,57 @@ TEST_F(PlayerTest, UnPauseWhileNextTrackWithSameUrlIsLoading) {
 
 }
 
+// Regression test: the stream URL preloaded for the next track was kept when other tracks were queued in front of it, and played later, when it could have expired.
+TEST_F(PlayerTest, PreloadedStreamUrlIsNotUsedForLaterTrackChange) {
+
+  const SharedPtr<TestEngine> engine = UseTestEngine();
+  Playlist *playlist = playlist_manager_->active();
+  playlist->Clear();
+  PlaylistItemPtrList items;
+  for (const QString &title : {u"a"_s, u"b"_s, u"c"_s}) {
+    Song song(Song::Source::Tidal);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(u"test:"_s + title));
+    items << PlaylistItem::NewFromSong(song);
+  }
+  playlist->InsertItems(items);
+  PlayTrackLoadingAsynchronously(0);
+  if (HasFatalFailure()) return;
+  LoadSucceeded(QUrl(u"test:a"_s), QUrl(u"https://example.com/a"_s));
+
+  // The URL of the next track is loaded, then another track is queued in front of it, and the track itself after that.
+  TrackAboutToEnd();
+  LoadSucceeded(QUrl(u"test:b"_s), QUrl(u"https://example.com/b1"_s));
+  ASSERT_EQ(QList<QUrl>() << QUrl(u"https://example.com/b1"_s), engine->preloaded_urls);
+  playlist->queue()->ToggleTracks(QModelIndexList() << playlist->index(2, 0) << playlist->index(1, 0));
+  url_handler_.started_urls.clear();
+  TrackEnded();
+  ASSERT_EQ(2, playlist->current_row());
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"test:c"_s), url_handler_.started_urls);
+  LoadSucceeded(QUrl(u"test:c"_s), QUrl(u"https://example.com/c"_s));
+
+  // The URL is loaded again for the track which was postponed.
+  url_handler_.started_urls.clear();
+  TrackAboutToEnd();
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"test:b"_s), url_handler_.started_urls);
+  LoadSucceeded(QUrl(u"test:b"_s), QUrl(u"https://example.com/b2"_s));
+  TrackEnded();
+  EXPECT_EQ(1, playlist->current_row());
+  ASSERT_FALSE(engine->played_urls.isEmpty());
+  EXPECT_EQ(QUrl(u"https://example.com/b2"_s), engine->played_urls.last());
+
+  // The next track has the URL of its earlier playback, and ends before its URL is loaded again, it's played when it's loaded.
+  url_handler_.started_urls.clear();
+  TrackAboutToEnd();
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"test:c"_s), url_handler_.started_urls);
+  TrackEnded();
+  ASSERT_EQ(2, playlist->current_row());
+  EXPECT_EQ(QUrl(u"https://example.com/b2"_s), engine->played_urls.last());
+  LoadSucceeded(QUrl(u"test:c"_s), QUrl(u"https://example.com/c2"_s));
+  EXPECT_EQ(QUrl(u"https://example.com/c2"_s), engine->played_urls.last());
+
+}
+
 // Regression test: pausing while the URL of the current track was loading only paused the previous track, which the engine still plays, so the current track was played when it was loaded, and from the position of the previous track.
 TEST_F(PlayerTest, PauseWhileLoadingStartsTrackPaused) {
 

@@ -385,7 +385,10 @@ void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
 
       Song song;
       if (is_current) song = current_item->EffectiveMetadata();
-      else if (is_next) song = next_item->EffectiveMetadata();
+      else if (is_next) {
+        song = next_item->EffectiveMetadata();
+        preloaded_item_ = next_item;
+      }
 
       bool update = false;
 
@@ -1041,9 +1044,11 @@ void Player::PlayAt(const int index, const bool pause, const quint64 offset_nano
   }
 
   // A stream URL from an earlier playback of the item can have expired, or contain credentials that are not valid anymore, load it with the URL handler again.
-  // An automatic track change plays the stream URL that was just preloaded.
+  // An automatic track change plays the stream URL that was just preloaded for this item.
+  const bool url_preloaded = change & EngineBase::TrackChangeType::Auto && current_item_ == preloaded_item_;
+  preloaded_item_.reset();
   QUrl url = current_item_->EffectiveUrl();
-  if (!(change & EngineBase::TrackChangeType::Auto) && current_item_->EffectiveMetadata().stream_url_can_expire() && url_handlers_->CanHandle(current_item_->OriginalUrl())) {
+  if (!url_preloaded && current_item_->EffectiveMetadata().stream_url_can_expire() && url_handlers_->CanHandle(current_item_->OriginalUrl())) {
     url = current_item_->OriginalUrl();
   }
 
@@ -1267,6 +1272,10 @@ void Player::TrackAboutToEnd() {
   if (!has_next_row || !next_item) return;
 
   QUrl url = next_item->EffectiveUrl();
+  // The stream URL can be from an earlier playback, or it was preloaded before other songs were queued in front of it, so it can have expired.
+  if (next_item != preloaded_item_ && next_item->EffectiveMetadata().stream_url_can_expire() && url_handlers_->CanHandle(next_item->OriginalUrl())) {
+    url = next_item->OriginalUrl();
+  }
 
   // Get the actual track URL rather than the stream URL.
   if (url_handlers_->CanHandle(url)) {
@@ -1289,6 +1298,7 @@ void Player::TrackAboutToEnd() {
         Song song = next_item->EffectiveMetadata();
         song.set_stream_url(url);
         next_item->SetStreamMetadata(song);
+        preloaded_item_ = next_item;
         break;
     }
   }
