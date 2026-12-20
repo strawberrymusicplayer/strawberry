@@ -2081,9 +2081,10 @@ void MainWindow::AddToPlaylistFromAction(QAction *action) {
   PlaylistItemPtrList items;
   SongList songs;
 
-  // Get the selected playlist items
-  const QModelIndexList proxy_indexes = ui_->playlist->view()->selectionModel()->selectedRows();
-  for (const QModelIndex &proxy_index : proxy_indexes) {
+  // Get the selected playlist items in the order of the playlist, the rows of the selection are in the order they were selected.
+  QModelIndexList proxy_indexes = ui_->playlist->view()->selectionModel()->selectedRows();
+  std::sort(proxy_indexes.begin(), proxy_indexes.end());
+  for (const QModelIndex &proxy_index : std::as_const(proxy_indexes)) {
     const QModelIndex source_index = app_->playlist_manager()->current()->filter()->mapToSource(proxy_index);
     if (!source_index.isValid()) continue;
     PlaylistItemPtr item = app_->playlist_manager()->current()->item_at(source_index.row());
