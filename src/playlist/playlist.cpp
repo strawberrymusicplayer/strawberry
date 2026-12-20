@@ -3227,7 +3227,8 @@ void Playlist::Shuffle() {
 
   PlaylistItemPtrList new_items(items_);
 
-  int begin = 0;
+  qsizetype begin = 0;
+  qsizetype end = new_items.count();
   if (dynamic_playlist_) {
     // Keep the history and the current track fixed, also when stopped; only shuffle the future region (mirrors sort()).
     begin = dynamic_history_length();
@@ -3238,9 +3239,28 @@ void Playlist::Shuffle() {
     }
     begin = 1;
   }
+  else if (is_stopped_at_last_played()) {
+    // Playback continues from the last played song when stopped, so it's first like the current song, otherwise the songs shuffled before it would not be played.
+    std::swap(new_items[0], new_items[last_played_item_index_.row()]);
+    begin = 1;
+  }
+  else if (!removed_current_item_uuid_.isNull() && ShuffleMode() == PlaylistSequence::ShuffleMode::Off && !new_items.isEmpty()) {
+    // The playing song was removed, the position is before the song which is played next, which is kept when the rows are reordered, so it's first.
+    // Without a next song, the position is after the last song, which is kept last, so there is still no next song.
+    const qsizetype next_row = current_virtual_index_ + 1;
+    if (next_row >= 0 && next_row < new_items.count()) {
+      std::swap(new_items[0], new_items[next_row]);
+      begin = 1;
+    }
+    else {
+      end = new_items.count() - 1;
+    }
+  }
 
   static std::mt19937 rng{std::random_device{}()};
-  std::shuffle(new_items.begin() + begin, new_items.end(), rng);
+  if (begin < end) {
+    std::shuffle(new_items.begin() + begin, new_items.begin() + end, rng);
+  }
 
   undo_stack_->push(new PlaylistUndoCommandShuffleItems(this, new_items));
 

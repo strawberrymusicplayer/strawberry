@@ -1077,6 +1077,70 @@ TEST_F(PlaylistTest, ShuffleKeepsAllItemsWithTheCurrentItemFirst) {
 
 }
 
+// Regression test: when stopped, the last played song was shuffled to a random row, playback continued from it, so the songs shuffled before it were not played.
+TEST_F(PlaylistTest, ShuffleWhileStoppedKeepsLastPlayedSongFirst) {
+
+  PlaylistItemPtrList items;
+  for (int i = 0; i < 20; ++i) {
+    items << MakeMockItemP(u"Item "_s + QString::number(i));
+  }
+  playlist_.InsertItems(items);
+  playlist_.set_current_row(5);
+  playlist_.set_current_row(-1);
+  ASSERT_EQ(-1, playlist_.current_row());
+  ASSERT_EQ(5, playlist_.last_played_row());
+
+  for (int shuffle = 0; shuffle < 5; ++shuffle) {
+    playlist_.Shuffle();
+    ASSERT_EQ(0, playlist_.last_played_row());
+    EXPECT_EQ(u"Item 5"_s, playlist_.item_at(0)->EffectiveMetadata().title());
+    EXPECT_EQ(1, playlist_.next_row());
+  }
+
+}
+
+// Regression test: after the playing song was removed, the song played next was shuffled to a random row, so the songs shuffled before it were not played.
+TEST_F(PlaylistTest, ShuffleAfterRemovingPlayingSongKeepsNextSongFirst) {
+
+  PlaylistItemPtrList items;
+  for (int i = 0; i < 20; ++i) {
+    items << MakeMockItemP(u"Item "_s + QString::number(i));
+  }
+  playlist_.InsertItems(items);
+  playlist_.set_current_row(5);
+  playlist_.removeRow(5);
+  ASSERT_EQ(-1, playlist_.current_row());
+  ASSERT_EQ(u"Item 6"_s, playlist_.item_at(playlist_.next_row())->EffectiveMetadata().title());
+
+  for (int shuffle = 0; shuffle < 5; ++shuffle) {
+    playlist_.Shuffle();
+    ASSERT_EQ(0, playlist_.next_row());
+    EXPECT_EQ(u"Item 6"_s, playlist_.item_at(0)->EffectiveMetadata().title());
+  }
+
+}
+
+// After the last song was removed while it was playing, there is still no next song after shuffling.
+TEST_F(PlaylistTest, ShuffleAfterRemovingLastPlayingSongHasNoNextSong) {
+
+  PlaylistItemPtrList items;
+  for (int i = 0; i < 20; ++i) {
+    items << MakeMockItemP(u"Item "_s + QString::number(i));
+  }
+  playlist_.InsertItems(items);
+  playlist_.set_current_row(19);
+  playlist_.removeRow(19);
+  ASSERT_EQ(-1, playlist_.current_row());
+  ASSERT_EQ(-1, playlist_.next_row());
+
+  for (int shuffle = 0; shuffle < 5; ++shuffle) {
+    playlist_.Shuffle();
+    EXPECT_EQ(-1, playlist_.next_row());
+    EXPECT_EQ(u"Item 18"_s, playlist_.item_at(18)->EffectiveMetadata().title());
+  }
+
+}
+
 TEST_F(PlaylistTest, ShuffleThenNext) {
 
   // Add 100 items
