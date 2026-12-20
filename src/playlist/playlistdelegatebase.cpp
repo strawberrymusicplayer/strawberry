@@ -35,6 +35,7 @@
 #include <QVariant>
 #include <QByteArray>
 #include <QString>
+#include <QTextDocument>
 #include <QLocale>
 #include <QPainter>
 #include <QPoint>
@@ -178,6 +179,12 @@ bool PlaylistDelegateBase::helpEvent(QHelpEvent *event, QAbstractItemView *view,
     text.replace("\\n"_L1, "<br />"_L1);
     text.replace("\r\n"_L1, "<br />"_L1);
     text.replace("\n"_L1, "<br />"_L1);
+    // Text without a tag is shown as plain text, with the escaped characters as they are.
+    if (!text.isEmpty()) text = "<qt>"_L1 + text + "</qt>"_L1;
+  }
+  else if (Qt::mightBeRichText(text)) {
+    // The text is never HTML, so show the tags instead of using them.
+    text = "<qt>"_L1 + text.toHtmlEscaped() + "</qt>"_L1;
   }
 
   if (text.isEmpty() || !event) return false;

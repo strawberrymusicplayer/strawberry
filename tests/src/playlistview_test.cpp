@@ -55,8 +55,10 @@
 #include <QString>
 #include <QStyledItemDelegate>
 #include <QStyleOptionViewItem>
+#include <QTextDocument>
 #include <QTest>
 #include <QTimeLine>
+#include <QToolTip>
 #include <QUrl>
 #include <QItemSelectionModel>
 #include <QItemSelection>
@@ -681,6 +683,49 @@ TEST_F(PlaylistViewTest, RowUpdateKeepsTypedText) {
   QTest::keyClicks(title_editor, u"Typed"_s);
   ASSERT_TRUE(playlist.setData(playlist.index(0, title_column), u"Updated again"_s, Qt::EditRole));
   EXPECT_EQ(u"Typed"_s, title_editor->text());
+
+}
+
+// Regression test: the tooltip of a comment without a line break showed escaped characters like "&amp;", and tags in the other columns were used as HTML.
+TEST_F(PlaylistViewTest, ToolTipShowsTextAsItIs) {
+
+  const QString long_text = u" is a text which is too long for the column"_s;
+  const QStringList texts = QStringList({ u"Simon & Garfunkel \"quoted\""_s + long_text, u"1 < 2 &amp;"_s + long_text, u"Song <i>live</i>"_s + long_text, u"Plain"_s + long_text });
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (const QString &text : texts) {
+    Song song(Song::Source::Stream);
+    song.Init(text, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(u"https://example.com/"_s + QString::number(songs.count())));
+    song.set_comment(text);
+    songs << song;
+  }
+  songs[3].set_comment(texts[0] + u"\nSecond & last line"_s);
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  PlaylistDelegateBase delegate(&view);
+
+  // Returns the text of the tooltip as it's shown.
+  const auto tooltip = [&view, &delegate](const int row, const Playlist::Column column) {
+    const QModelIndex idx = view.model()->index(row, static_cast<int>(column));
+    QToolTip::showText(QPoint(), QString());
+    QHelpEvent event(QEvent::ToolTip, QPoint(10, 10), view.viewport()->mapToGlobal(QPoint(10, 10)));
+    delegate.helpEvent(&event, &view, QStyleOptionViewItem(), idx);
+    const QString text = QToolTip::isVisible() ? QToolTip::text() : QString();
+    if (!Qt::mightBeRichText(text)) return text;
+    QTextDocument document;
+    document.setHtml(text);
+    return document.toPlainText();
+  };
+
+  for (int row = 0; row < songs.count(); ++row) {
+    SCOPED_TRACE(row);
+    EXPECT_EQ(songs[row].title(), tooltip(row, Playlist::Column::Title));
+    EXPECT_EQ(songs[row].comment(), tooltip(row, Playlist::Column::Comment));
+  }
 
 }
 
