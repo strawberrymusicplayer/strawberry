@@ -207,6 +207,8 @@ TEST_F(ParserBaseTest, AbsoluteFilename) {
   EXPECT_EQ(u"X:/Music/01.mp3"_s, TestParser::AbsoluteFilename(u"/Music/01.mp3"_s, dir));
   EXPECT_EQ(u"X:/Music/01.mp3"_s, TestParser::AbsoluteFilename(u"\\Music\\01.mp3"_s, dir));
   EXPECT_EQ(u"//server/share/Music/01.mp3"_s, TestParser::AbsoluteFilename(u"\\Music\\01.mp3"_s, QDir(u"//server/share/Playlists/Rock"_s)));
+  // Regression test: the path was empty when the directory had no drive either.
+  EXPECT_EQ(u"/Music/01.mp3"_s, TestParser::AbsoluteFilename(u"/Music/01.mp3"_s, QDir(u"/Playlists"_s)));
 #else
   const QDir dir(u"/playlists"_s);
   EXPECT_EQ(u"/playlists/Album/01.mp3"_s, TestParser::AbsoluteFilename(u"Album/01.mp3"_s, dir));

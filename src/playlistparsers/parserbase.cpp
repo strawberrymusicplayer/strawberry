@@ -86,7 +86,14 @@ QString ParserBase::AbsoluteFilename(const QString &filename, const QDir &dir) {
   if (path.startsWith(u'/') && !path.startsWith("//"_L1)) {
     const QString dir_path = dir.absolutePath();
     // QDir::absoluteFilePath() only handles a drive, not a network share like "//server/share".
-    return dir_path.startsWith("//"_L1) ? dir_path.section(u'/', 0, 3) + path : dir.absoluteFilePath(path);
+    if (dir_path.startsWith("//"_L1)) {
+      return dir_path.section(u'/', 0, 3) + path;
+    }
+    if (dir_path.length() >= 2 && dir_path.at(0).isLetter() && dir_path.at(1) == u':') {
+      return dir_path.left(2) + path;
+    }
+    // QDir::absoluteFilePath() returns an empty string when the directory has no drive either, then there is no drive to use.
+    return filename;
   }
 #endif
 
