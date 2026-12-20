@@ -1191,10 +1191,12 @@ jobs:
         working-directory: build
         run: make install DESTDIR="${GITHUB_WORKSPACE}/AppDir"
       - name: Download appimagetools
+        env:
+          GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
         run: |
-          api_url="https://api.github.com/repos/jonaski/appimagetools/releases/latest"
-          deploy_url=$(curl -s "${api_url}" | jq -r '.assets[] | select(.name | test("^appimagedeploy-.*-Linux-x86_64\\.AppImage$")) | .browser_download_url')
-          builder_url=$(curl -s "${api_url}" | jq -r '.assets[] | select(.name | test("^appimagebuilder-.*-Linux-x86_64\\.AppImage$")) | .browser_download_url')
+          curl -fsSL --retry 5 -H "Authorization: Bearer ${GITHUB_TOKEN}" -o appimagetools.json "https://api.github.com/repos/jonaski/appimagetools/releases/latest"
+          deploy_url=$(jq -r '.assets[] | select(.name | test("^appimagedeploy-.*-Linux-x86_64\\.AppImage$")) | .browser_download_url' appimagetools.json)
+          builder_url=$(jq -r '.assets[] | select(.name | test("^appimagebuilder-.*-Linux-x86_64\\.AppImage$")) | .browser_download_url' appimagetools.json)
           curl -fL -o appimagedeploy.AppImage "${deploy_url}"
           curl -fL -o appimagebuilder.AppImage "${builder_url}"
           chmod +x appimagedeploy.AppImage appimagebuilder.AppImage
