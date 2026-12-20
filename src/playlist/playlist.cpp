@@ -1161,12 +1161,7 @@ bool Playlist::InsertMimeData(const QMimeData *data, const Qt::DropAction action
     }
   }
   else if (const PlaylistItemMimeData *item_mimedata = qobject_cast<const PlaylistItemMimeData*>(data)) {
-    // Insert copies, since the items might already be in a playlist.
-    PlaylistItemPtrList items;
-    items.reserve(item_mimedata->items_.count());
-    for (const PlaylistItemPtr &item : item_mimedata->items_) items << item->Copy();
-    InsertItems(items, row, play_now, enqueue_now, enqueue_next_now);
-    LoadMissingMetadata(items);
+    InsertItemCopies(item_mimedata->items_, row, play_now, enqueue_now, enqueue_next_now);
   }
   else if (const PlaylistGeneratorMimeData *generator_mimedata = qobject_cast<const PlaylistGeneratorMimeData*>(data)) {
     // In a dynamic playlist, the songs before the playing song are the history, which is removed while playing, so a normal playlist with songs is not turned into one.
@@ -1457,6 +1452,17 @@ void Playlist::InsertItems(const PlaylistItemPtrList &itemsIn, const int pos, co
       Q_EMIT PlayRequested(index(row, 0), AutoScroll::Maybe);
     }
   }
+
+}
+
+void Playlist::InsertItemCopies(const PlaylistItemPtrList &items, const int pos, const bool play_now, const bool enqueue, const bool enqueue_next) {
+
+  PlaylistItemPtrList copies;
+  copies.reserve(items.count());
+  for (const PlaylistItemPtr &item : items) copies << item->Copy();
+
+  InsertItems(copies, pos, play_now, enqueue, enqueue_next);
+  LoadMissingMetadata(copies);
 
 }
 

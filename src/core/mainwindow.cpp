@@ -2088,8 +2088,7 @@ void MainWindow::AddToPlaylistFromAction(QAction *action) {
     if (!source_index.isValid()) continue;
     PlaylistItemPtr item = app_->playlist_manager()->current()->item_at(source_index.row());
     if (!item) continue;
-    // Insert copies, so the items are not shared between the playlists, or between rows when adding to the current playlist.
-    items << item->Copy();
+    items << item;
     songs << item->EffectiveMetadata();
   }
 
@@ -2101,14 +2100,14 @@ void MainWindow::AddToPlaylistFromAction(QAction *action) {
     app_->playlist_manager()->New(Song::GetNameForNewPlaylist(songs));
     if (app_->playlist_manager()->current()->id() != current_id) {
       // I'm sure the new playlist was created and is selected, so I can just insert items
-      app_->playlist_manager()->current()->InsertItems(items);
+      app_->playlist_manager()->current()->InsertItemCopies(items);
       // Set back the current playlist
       app_->playlist_manager()->SetCurrentPlaylist(current_id);
     }
   }
   else {
     // We're inserting in a existing playlist
-    app_->playlist_manager()->playlist(destination)->InsertItems(items);
+    app_->playlist_manager()->playlist(destination)->InsertItemCopies(items);
   }
 
 }

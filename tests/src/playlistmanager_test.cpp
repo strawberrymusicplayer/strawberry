@@ -2701,6 +2701,31 @@ TEST_F(PlaylistMissingMetadataTest, MissingMetadataIsLoadedWhenDraggedToOtherPla
 
 }
 
+// Regression test: songs added to another playlist from the playlist menu before their tags were loaded were copied without them, and only the songs in the first playlist were updated.
+TEST_F(PlaylistMissingMetadataTest, MissingMetadataIsLoadedWhenCopiedToOtherPlaylist) {
+
+  WaitForOpenPlaylistsRestored();
+  Playlist *source_playlist = playlist_manager_->current();
+  const PlaylistItemPtrList items = PlaylistItemPtrList() << MakeUnloadedItem(u"first.flac"_s) << MakeUnloadedItem(u"second.flac"_s);
+  source_playlist->InsertItems(items);
+  playlist_manager_->New(u"Second"_s);
+  WaitForOpenPlaylistsRestored();
+  Playlist *playlist = playlist_manager_->current();
+  ASSERT_NE(source_playlist, playlist);
+
+  playlist->InsertItemCopies(items);
+  ASSERT_EQ(2, playlist->rowCount(QModelIndex()));
+  EXPECT_TRUE(QTest::qWaitFor([playlist]() { return IsLoaded(playlist->item_at(0)) && IsLoaded(playlist->item_at(1)); }, 10000));
+
+  // The items are not shared between the playlists.
+  for (int row = 0; row < items.count(); ++row) {
+    EXPECT_EQ(items[row], source_playlist->item_at(row)) << row;
+    EXPECT_NE(items[row], playlist->item_at(row)) << row;
+    EXPECT_NE(items[row]->uuid(), playlist->item_at(row)->uuid()) << row;
+  }
+
+}
+
 // Regression test: a song edited in the playlist was only saved after the file was written and read again, so the edit was lost in the playlist when it was closed before that.
 TEST_F(PlaylistMissingMetadataTest, EditIsSavedWhenPlaylistIsClosed) {
 
