@@ -597,6 +597,7 @@ bool GlobalShortcutsBackendKGlobalAccel::ReleaseKeyFromOtherShortcuts(const Glob
     // The keys KGlobalAccel has now are used, it can leave out a key it doesn't set.
     key_sequences_kept.clear();
     const QList<KGlobalAccelKeySequence> reply_keys = reply.value();
+    key_sequences_kept.reserve(reply_keys.count());
     for (const KGlobalAccelKeySequence &key : reply_keys) {
       key_sequences_kept << GlobalShortcutsManager::NormalizeKeySequence(ToKeySequence(key));
     }
@@ -624,6 +625,7 @@ bool GlobalShortcutsBackendKGlobalAccel::ReleaseOtherShortcutWithoutShortcutKeys
 
   const QList<QKeySequence> keys = ToKeySequenceList(keys_reply.value());
   QList<QKeySequence> normalized_keys;
+  normalized_keys.reserve(keys.count());
   bool has_key = false;
   bool has_other_keys = false;
   for (const QKeySequence &key : keys) {
@@ -734,6 +736,7 @@ bool GlobalShortcutsBackendKGlobalAccel::RegisterShortcut(const GlobalShortcutsM
   QDBusError error;
   if (shortcut_keys_available_) {
     QList<KGlobalAccelKeySequence> keys;
+    keys.reserve(active_shortcut.count());
     for (const QKeySequence &key_sequence : std::as_const(active_shortcut)) {
       keys << ToKGlobalAccelKeySequence(key_sequence);
     }
@@ -748,6 +751,7 @@ bool GlobalShortcutsBackendKGlobalAccel::RegisterShortcut(const GlobalShortcutsM
     }
     else {
       const QList<KGlobalAccelKeySequence> reply_keys = reply.value();
+      result_sequence_reply.reserve(reply_keys.count());
       for (const KGlobalAccelKeySequence &key : reply_keys) {
         result_sequence_reply << ToKeySequence(key);
       }
@@ -798,6 +802,7 @@ bool GlobalShortcutsBackendKGlobalAccel::RegisterShortcut(const GlobalShortcutsM
 
   // The play/pause key is normalized like the shortcuts loaded from the settings.
   QList<QKeySequence> result_sequence;
+  result_sequence.reserve(result_sequence_reply.count());
   for (const QKeySequence &key_sequence : std::as_const(result_sequence_reply)) {
     result_sequence << GlobalShortcutsManager::NormalizeKeySequence(key_sequence);
   }

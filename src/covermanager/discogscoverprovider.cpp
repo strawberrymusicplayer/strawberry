@@ -223,6 +223,7 @@ QNetworkReply *DiscogsCoverProvider::CreateRequest(const QUrl &url, const ParamL
 
   QUrlQuery url_query;
   QStringList query_items;
+  query_items.reserve(request_params.count());
 
   // Encode the arguments
   using EncodedParam = QPair<QByteArray, QByteArray>;

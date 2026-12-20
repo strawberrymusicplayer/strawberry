@@ -404,8 +404,9 @@ void Udisks2Lister::HandleFinishedUnmountJob(const QDBusObjectPath &partition_pa
     qLog(Warning) << "UDisks2 umount job finished, but the mount points of" << partition_path.path() << "could not be read:" << filesystem.lastError().message();
     return;
   }
-  QStringList mount_paths;
   const QList<QByteArray> mountpoints = qvariant_cast<QList<QByteArray>>(mountpoints_value);
+  QStringList mount_paths;
+  mount_paths.reserve(mountpoints.count());
   for (const QByteArray &p : mountpoints) {
     mount_paths << QString::fromUtf8(p.data(), static_cast<qint64>(qstrlen(p.data())));
   }

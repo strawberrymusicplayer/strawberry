@@ -19,6 +19,8 @@
 
 #include "config.h"
 
+#include <iterator>
+
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -262,6 +264,7 @@ void Migrate() {
 QList<RenamedKey> RenamedKeys() {
 
   QList<RenamedKey> renamed_keys;
+  renamed_keys.reserve(static_cast<qsizetype>(std::size(kRenamedKeys)));
   for (const RenamedKey &renamed_key : kRenamedKeys) {
     renamed_keys << renamed_key;
   }

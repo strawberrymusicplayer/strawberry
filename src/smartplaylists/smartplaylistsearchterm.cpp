@@ -134,6 +134,7 @@ QString SmartPlaylistSearchTerm::ToSql(QVariantList &bound_values) const {
           return negate ? u"1 = 1"_s : u"0 = 1"_s;
         }
         QStringList placeholders;
+        placeholders.reserve(filetypes.count());
         for (const int filetype : filetypes) {
           bound_values.append(filetype);
           placeholders << u"?"_s;

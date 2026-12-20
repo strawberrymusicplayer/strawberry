@@ -993,6 +993,7 @@ void AlbumCoverManager::DeleteCover() {
   std::optional<ConfirmedCoverFiles> confirmed_files;
   Q_FOREVER {
     songs.clear();
+    songs.reserve(list_widget_items.count());
     for (QListWidgetItem *list_widget_item : list_widget_items) {
       songs << AlbumItemAsSong(static_cast<AlbumItem*>(list_widget_item));
     }

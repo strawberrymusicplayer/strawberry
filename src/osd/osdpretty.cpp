@@ -107,6 +107,7 @@ constexpr int kDropShadowAlpha[kDropShadowSize] = { 117, 96, 77, 59, 44, 32, 22,
 QGradientStops DropShadowStops(const qreal start, const qreal pixel_length) {
 
   QGradientStops stops;
+  stops.reserve(kDropShadowSize + 1);
   stops << QGradientStop(start, QColor(0, 0, 0, kDropShadowAlpha[0]));
   for (int i = 0; i < kDropShadowSize; ++i) {
     stops << QGradientStop(start + (i + 0.5) * pixel_length, QColor(0, 0, 0, kDropShadowAlpha[i]));

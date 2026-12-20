@@ -1247,6 +1247,7 @@ void CollectionModel::LoadSongsFromSqlAsyncFinished() {
   if (!reset_pending) {
     // Add the loaded songs before the updates queued while loading, so those are applied after them, otherwise a song removed while loading is added again by the loaded songs.
     QList<CollectionModelUpdate> load_updates;
+    load_updates.reserve((songs.count() + 399LL) / 400LL);
     for (qint64 i = 0; i < songs.count(); i += 400LL) {
       load_updates << CollectionModelUpdate(CollectionModelUpdate::Type::Add, songs.mid(i, std::min(songs.count() - i, 400LL)));
     }
@@ -1265,7 +1266,9 @@ QString CollectionModel::AlbumIconPixmapCacheKey(const Song::Source source, cons
 
   // The parts are percent encoded, so they're separated by the slashes.
   // Only the album and the disc are used, not the grouping, and the album artist of the songs of a compilation without an album artist is the artist of each song, so compilations have no album artist in the key.
-  QStringList parts = QStringList() << Song::TextForSource(source) << (song.is_compilation() ? u"compilation"_s : u"album"_s);
+  QStringList parts;
+  parts.reserve(6);
+  parts << Song::TextForSource(source) << (song.is_compilation() ? u"compilation"_s : u"album"_s);
   for (const QString &part : {song.is_compilation() ? QString() : song.effective_albumartist(), song.album(), song.album_id(), song.disc() > 0 ? QString::number(song.disc()) : QString()}) {
     parts << QString::fromLatin1(QUrl::toPercentEncoding(part));
   }

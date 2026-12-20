@@ -864,6 +864,7 @@ void PlaylistManager::UpdateCollectionSongs(const SongList &songs) {
 
   // The closed playlists which are kept until they're saved are updated too, they're used again when they're opened before that.
   QList<Playlist*> playlists = GetAllPlaylists();
+  playlists.reserve(playlists.count() + closed_playlists_.count());
   for (const ClosedPlaylist &closed_playlist : std::as_const(closed_playlists_)) {
     playlists << closed_playlist.playlist;
   }

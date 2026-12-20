@@ -830,8 +830,9 @@ void TagEditor::ClearCover() {
 void TagEditor::DeleteCover() {
 
   // The cover files of the songs when the tag editor was opened are deleted when saving, these can be the user's own images.
-  SongList songs;
   const QList<int> rows = CoverUpdateRows();
+  SongList songs;
+  songs.reserve(rows.count());
   for (const int row : rows) {
     songs << data_.value(row).original_;
   }
