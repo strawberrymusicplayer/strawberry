@@ -596,6 +596,10 @@ bool PlaylistContainer::eventFilter(QObject *objectWatched, QEvent *event) {
             UpdateFilter();
           }
           view()->setFocus(Qt::OtherFocusReason);
+          // There is no current song after the filter had no matches, so play the first match.
+          if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && !view()->currentIndex().isValid()) {
+            view()->setCurrentIndex(manager_->current()->filter()->index(0, 0));
+          }
           QApplication::sendEvent(ui_->playlist, event);
           return true;
         case Qt::Key_Escape:

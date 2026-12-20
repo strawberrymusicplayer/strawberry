@@ -1405,6 +1405,68 @@ TEST_F(PlaylistManagerTest, KeysInSearchFieldApplyDelayedFilter) {
 
 }
 
+// Regression test: return in the search field did nothing when the filter had no matches before, since there was no current song anymore.
+TEST_F(PlaylistManagerTest, ReturnInSearchFieldPlaysFirstMatchAfterNoMatches) {
+
+  WaitForOpenPlaylistsRestored();
+  playlist_container_.SetManager(SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }));
+
+  SongList songs;
+  for (int i = 0; i < 4; ++i) {
+    Song song(Song::Source::Stream);
+    song.Init(i < 2 ? u"First%1"_s.arg(i) : u"Second%1"_s.arg(i), u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(u"https://example.com/%1"_s.arg(i)));
+    songs << song;
+  }
+  playlist_manager_->New(u"Playlist"_s, songs);
+  Playlist *playlist = playlist_manager_->current();
+  ASSERT_EQ(4, playlist->rowCount());
+
+  Settings s;
+  s.beginGroup(PlaylistSettings::kSettingsGroup);
+  s.setValue(PlaylistSettings::kShowToolbar, true);
+  s.endGroup();
+  playlist_container_.ReloadSettings();
+
+  // The header uses the rating delegate when the mouse enters, which is only created by PlaylistView::Init().
+  PlaylistView *view = playlist_container_.view();
+  view->setHeaderHidden(true);
+  view->ReloadSettings();
+  playlist_container_.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&playlist_container_));
+
+  SearchField *search_field = playlist_container_.findChild<SearchField*>();
+  ASSERT_NE(nullptr, search_field);
+  // There is no line edit on macOS, the native search field sends the keys to the search field itself.
+  QWidget *key_receiver = search_field->findChild<QLineEdit*>();
+  if (!key_receiver) key_receiver = search_field;
+
+  QList<int> played_rows;
+  QObject::connect(view, &PlaylistView::PlayItem, view, [playlist, &played_rows](const QModelIndex &idx) { played_rows << playlist->filter()->mapToSource(idx).row(); });
+
+  // Nothing is played without a match.
+  view->setCurrentIndex(playlist->filter()->index(0, 0));
+  search_field->setText(u"None"_s);
+  ASSERT_EQ(0, playlist->filter()->rowCount());
+  QTest::keyClick(key_receiver, Qt::Key_Return);
+  EXPECT_EQ(QList<int>(), played_rows);
+
+  search_field->setText(u"Second"_s);
+  ASSERT_EQ(2, playlist->filter()->rowCount());
+  ASSERT_FALSE(view->currentIndex().isValid());
+  QTest::keyClick(key_receiver, Qt::Key_Return);
+  EXPECT_EQ(QList<int>() << 2, played_rows);
+
+  // The current song is played when there is one.
+  view->setCurrentIndex(playlist->filter()->index(1, 0));
+  QTest::keyClick(key_receiver, Qt::Key_Enter);
+  EXPECT_EQ(QList<int>() << 2 << 3, played_rows);
+
+  playlist_container_.hide();
+  Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup));
+
+}
+
 // Regression test: when some of the added URLs were in the collection, these were added before the others, instead of in the order of the URLs.
 TEST_F(PlaylistManagerTest, AddedUrlsKeepOrderWhenSomeAreInCollection) {
 
