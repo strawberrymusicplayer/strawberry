@@ -2343,7 +2343,8 @@ void MainWindow::ShowPlaylistContextMenu(const QPoint global_pos, const QModelIn
       // Don't add the current playlist
       if (playlist_id != app_->playlist_manager()->current()->id()) {
         QAction *existing_playlist = new QAction(playlist_add_to_another_menu_);
-        existing_playlist->setText(app_->playlist_manager()->playlist_name(playlist_id));
+        // A single "&" marks the shortcut key of the action, and is not shown.
+        existing_playlist->setText(app_->playlist_manager()->playlist_name(playlist_id).replace(u'&', "&&"_L1));
         existing_playlist->setData(playlist_id);
         playlist_add_to_another_menu_->addAction(existing_playlist);
       }
