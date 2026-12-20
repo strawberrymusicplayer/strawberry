@@ -3501,7 +3501,8 @@ Playlist::Columns Playlist::ChangedColumns(const Song &metadata1, const Song &me
   if (metadata1.albumsort() != metadata2.albumsort()) {
     columns << Column::AlbumSort;
   }
-  if (metadata1.effective_albumartist() != metadata2.effective_albumartist()) {
+  // The column shows the album artist of compilations only, and the filter can use the compilation state.
+  if (metadata1.playlist_effective_albumartist() != metadata2.playlist_effective_albumartist() || metadata1.is_compilation() != metadata2.is_compilation()) {
     columns << Column::AlbumArtist;
   }
   if (metadata1.albumartistsort() != metadata2.albumartistsort()) {
@@ -3522,7 +3523,8 @@ Playlist::Columns Playlist::ChangedColumns(const Song &metadata1, const Song &me
   if (metadata1.year() != metadata2.year()) {
     columns << Column::Year;
   }
-  if (metadata1.originalyear() != metadata2.originalyear()) {
+  // The column shows the year when there is no original year.
+  if (metadata1.effective_originalyear() != metadata2.effective_originalyear()) {
     columns << Column::OriginalYear;
   }
   if (metadata1.track() != metadata2.track()) {
