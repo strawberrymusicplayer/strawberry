@@ -49,6 +49,7 @@
 #include <QList>
 #include <QMap>
 #include <QMetaObject>
+#include <QMetaProperty>
 #include <QMimeData>
 #include <QRegion>
 #include <QScrollBar>
@@ -897,6 +898,32 @@ TEST_F(PlaylistViewTest, ToolTipShowsTextAsItIs) {
     EXPECT_EQ(songs[row].title(), tooltip(row, Playlist::Column::Title));
     EXPECT_EQ(songs[row].comment(), tooltip(row, Playlist::Column::Comment));
   }
+
+}
+
+// Regression test: the editor held 32767 characters, so a longer comment was cut off when the editor was closed, also without changes.
+TEST_F(PlaylistViewTest, EditorKeepsLongValue) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  Song song(Song::Source::Stream);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl(u"https://example.com/stream"_s));
+  const QString comment(40000, u'x');
+  song.set_comment(comment);
+  playlist.InsertSongs(SongList() << song);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  PlaylistDelegateBase delegate(&view);
+
+  const QModelIndex idx = view.model()->index(0, static_cast<int>(Playlist::Column::Comment));
+  QWidget *editor = delegate.createEditor(view.viewport(), QStyleOptionViewItem(), idx);
+  ASSERT_TRUE(editor);
+  delegate.setEditorData(editor, idx);
+  EXPECT_EQ(comment, editor->property(editor->metaObject()->userProperty().name()).toString());
+  delegate.setModelData(editor, view.model(), idx);
+  EXPECT_EQ(comment, playlist.item_at(0)->EffectiveMetadata().comment());
+  delete editor;
 
 }
 

@@ -19,8 +19,11 @@
 
 #include "config.h"
 
+#include <limits>
+
 #include <QApplication>
 #include <QWidget>
+#include <QLineEdit>
 #include <QObject>
 #include <QAbstractItemView>
 #include <QTreeView>
@@ -135,6 +138,11 @@ void PlaylistDelegateBase::setEditorData(QWidget *editor, const QModelIndex &idx
   const QByteArray property_name = editor->metaObject()->userProperty().name();
   const QVariant model_value = editor->property(kModelValueProperty);
   if (model_value.isValid() && (editor->property(property_name.constData()) != model_value || idx.data(Qt::EditRole) == model_value)) return;
+
+  // A line edit holds 32767 characters by default, a longer value, like a comment with lyrics, would be cut off when the editor is closed.
+  if (QLineEdit *line_edit = qobject_cast<QLineEdit*>(editor)) {
+    line_edit->setMaxLength(std::numeric_limits<int>::max());
+  }
 
   QueuedItemDelegate::setEditorData(editor, idx);
   editor->setProperty(kModelValueProperty, editor->property(property_name.constData()));
