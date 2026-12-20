@@ -215,4 +215,44 @@ TEST(QueueViewTest, SwitchingPlaylistDeletesOldSelectionModels) {
 
 }
 
+// Regression test: the buttons were not updated when another playlist was shown, so the queue couldn't be cleared with the button when the queue of the previous playlist was empty.
+TEST(QueueViewTest, ButtonsAreUpdatedWhenSwitchingPlaylist) {
+
+  Playlist empty_playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 2);
+  playlist.InsertSongs(SongList() << MakeSong(u"First"_s) << MakeSong(u"Second"_s) << MakeSong(u"Third"_s));
+  playlist.queue()->ToggleTracks(QModelIndexList() << playlist.index(0, 0) << playlist.index(1, 0) << playlist.index(2, 0));
+  ASSERT_EQ(3, playlist.queue()->rowCount());
+
+  QueueView queue_view;
+  QTreeView *queue_list = queue_view.findChild<QTreeView*>(u"list"_s);
+  ASSERT_TRUE(queue_list);
+  const auto show_playlist = [&queue_view](Playlist *new_playlist) {
+    QMetaObject::invokeMethod(&queue_view, "CurrentPlaylistChanged", Qt::DirectConnection, Q_ARG(Playlist*, new_playlist));
+  };
+  const auto is_enabled = [&queue_view](const QString &name) {
+    const QToolButton *button = queue_view.findChild<QToolButton*>(name);
+    return button && button->isEnabled();
+  };
+
+  show_playlist(&empty_playlist);
+  EXPECT_FALSE(is_enabled(u"clear"_s));
+
+  show_playlist(&playlist);
+  EXPECT_TRUE(is_enabled(u"clear"_s));
+  EXPECT_FALSE(is_enabled(u"remove"_s));
+
+  queue_list->setCurrentIndex(playlist.queue()->index(1, 0));
+  EXPECT_TRUE(is_enabled(u"remove"_s));
+  EXPECT_TRUE(is_enabled(u"move_up"_s));
+  EXPECT_TRUE(is_enabled(u"move_down"_s));
+
+  show_playlist(&empty_playlist);
+  EXPECT_FALSE(is_enabled(u"clear"_s));
+  EXPECT_FALSE(is_enabled(u"remove"_s));
+  EXPECT_FALSE(is_enabled(u"move_up"_s));
+  EXPECT_FALSE(is_enabled(u"move_down"_s));
+
+}
+
 }  // namespace
