@@ -640,13 +640,21 @@ bool Player::HandleStopAfter(const Playlist::AutoScroll autoscroll) {
   if (!current_item_ && playlist_manager_->active()->current_row() == -1) return false;
 
   if (playlist_manager_->active()->stop_after_current()) {
+    // Only the song which ended is unmarked, a row marked to stop after is kept for when it's played, also when the repeat mode stopped playback, or the playing song has no row.
+    const bool current_row_marked = playlist_manager_->active()->current_row() != -1 && playlist_manager_->active()->stop_after_playing_song();
+
     // Find what the next track would've been, and mark that one as current, so it plays next time the user presses Play.
     const int next_row = playlist_manager_->active()->next_row();
     if (next_row != -1) {
       playlist_manager_->active()->set_current_row(next_row, autoscroll, true);
     }
 
-    playlist_manager_->active()->StopAfter(-1);
+    if (current_row_marked) {
+      playlist_manager_->active()->StopAfter(-1);
+    }
+    else {
+      playlist_manager_->active()->SetStopAfterPlayingSong(false);
+    }
 
     Stop(true);
     return true;

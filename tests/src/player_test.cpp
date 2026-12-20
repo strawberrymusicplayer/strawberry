@@ -1571,6 +1571,50 @@ TEST_F(PlayerTest, StopAfterPlayingSongIsKeptWithoutItsRow) {
 
 }
 
+// Regression test: when playback stopped after a song without a row, or because of the one by one repeat mode, another row marked to stop after was unmarked too.
+TEST_F(PlayerTest, StoppingKeepsOtherRowMarkedToStopAfter) {
+
+  UseTestEngine();
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertItems(PlaylistItemPtrList() << MakeItem(u"third"_s) << MakeItem(u"fourth"_s));
+  const auto play_row = [this, playlist](const int row) {
+    const QUrl url = playlist->item_at(row)->OriginalUrl();
+    PlayTrackLoadingAsynchronously(row);
+    if (HasFatalFailure()) return;
+    LoadSucceeded(url, QUrl(u"https://example.com/"_s + url.path()));
+  };
+
+  // Stopped after the playing song, which was removed.
+  play_row(0);
+  if (HasFatalFailure()) return;
+  playlist->StopAfter(2);
+  playlist->removeRow(0);
+  player_->StopAfterCurrent();
+  ASSERT_TRUE(playlist->stop_after_current());
+  TrackEnded();
+  ASSERT_EQ(-1, playlist->current_row());
+  play_row(1);
+  if (HasFatalFailure()) return;
+  ASSERT_EQ(u"third"_s, playlist->current_item()->EffectiveMetadata().title());
+  EXPECT_TRUE(playlist->stop_after_current());
+  TrackEnded();
+  ASSERT_EQ(-1, playlist->current_row());
+  EXPECT_FALSE(playlist->stop_after_current());
+
+  // Stopped by the repeat mode.
+  play_row(0);
+  if (HasFatalFailure()) return;
+  playlist->StopAfter(2);
+  sequence_.SetRepeatMode(PlaylistSequence::RepeatMode::OneByOne);
+  TrackEnded();
+  ASSERT_EQ(-1, playlist->current_row());
+  sequence_.SetRepeatMode(PlaylistSequence::RepeatMode::Off);
+  play_row(2);
+  if (HasFatalFailure()) return;
+  EXPECT_TRUE(playlist->stop_after_current());
+
+}
+
 // Regression test: activating a playlist with MPRIS played the song after the last played song, so the last played song was skipped, and playback stopped when it was the last song, or with the one by one repeat mode.
 TEST_F(PlayerTest, ActivatingPlaylistPlaysLastPlayedSong) {
 
