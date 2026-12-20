@@ -23,12 +23,17 @@
 
 #include <QWidget>
 #include <QAction>
+#include <QCoreApplication>
+#include <QEvent>
 #include <QKeySequence>
 #include <QVBoxLayout>
 #include <QTreeView>
+#include <QHeaderView>
 #include <QToolButton>
 #include <QModelIndex>
 #include <QModelIndexList>
+#include <QItemSelectionModel>
+#include <QList>
 #include <QMetaObject>
 #include <QString>
 #include <QUrl>
@@ -168,6 +173,45 @@ TEST(QueueViewTest, ClearPlaylistShortcutWorksWithSongsInQueue) {
   EXPECT_EQ(2, triggered);
 
   EXPECT_EQ(2, playlist.queue()->rowCount());
+
+}
+
+// Regression test: each time another playlist was shown, the selection models for the queue of the previous playlist were kept, and still followed all changes of that queue.
+TEST(QueueViewTest, SwitchingPlaylistDeletesOldSelectionModels) {
+
+  Playlist first_playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  Playlist second_playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 2);
+  for (Playlist *playlist : {&first_playlist, &second_playlist}) {
+    playlist->InsertSongs(SongList() << MakeSong(u"First"_s) << MakeSong(u"Second"_s));
+    playlist->queue()->ToggleTracks(QModelIndexList() << playlist->index(0, 0) << playlist->index(1, 0));
+    ASSERT_EQ(2, playlist->queue()->rowCount());
+  }
+
+  QueueView queue_view;
+  QTreeView *queue_list = queue_view.findChild<QTreeView*>(u"list"_s);
+  ASSERT_TRUE(queue_list);
+  QToolButton *remove_button = queue_view.findChild<QToolButton*>(u"remove"_s);
+  ASSERT_TRUE(remove_button);
+
+  for (int i = 0; i < 3; ++i) {
+    for (Playlist *playlist : {&first_playlist, &second_playlist}) {
+      // The same playlist can be set again, which keeps the selection model.
+      for (int j = 0; j < 2; ++j) {
+        QMetaObject::invokeMethod(&queue_view, "CurrentPlaylistChanged", Qt::DirectConnection, Q_ARG(Playlist*, playlist));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        EXPECT_EQ(QList<QItemSelectionModel*>() << queue_list->selectionModel(), queue_list->findChildren<QItemSelectionModel*>());
+        EXPECT_EQ(queue_list->selectionModel(), queue_list->header()->selectionModel());
+        EXPECT_EQ(playlist->queue(), queue_list->selectionModel()->model());
+      }
+
+      // The buttons still follow the selection.
+      queue_list->setCurrentIndex(playlist->queue()->index(1, 0));
+      queue_list->clearSelection();
+      EXPECT_FALSE(remove_button->isEnabled());
+      queue_list->selectAll();
+      EXPECT_TRUE(remove_button->isEnabled());
+    }
+  }
 
 }
 

@@ -130,6 +130,12 @@ void QueueView::CurrentPlaylistChanged(Playlist *playlist) {
 
   ui_->list->setModel(current_playlist_->queue());
 
+  // Qt creates a new selection model for the list and its header each time the model is changed, and only deletes the old ones with their model or the list.
+  const QList<QItemSelectionModel*> selection_models = ui_->list->findChildren<QItemSelectionModel*>();
+  for (QItemSelectionModel *selection_model : selection_models) {
+    if (selection_model != ui_->list->selectionModel()) selection_model->deleteLater();
+  }
+
   QObject::connect(ui_->list->selectionModel(), &QItemSelectionModel::currentChanged, this, &QueueView::UpdateButtonState);
   QObject::connect(ui_->list->selectionModel(), &QItemSelectionModel::selectionChanged, this, &QueueView::UpdateButtonState);
 
