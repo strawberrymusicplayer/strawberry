@@ -1602,7 +1602,8 @@ void PlaylistView::SongChanged(const Song &song) {
 
   song_playing_ = song;
 
-  if (select_track_ && playlist_) {
+  // Changing the current index while editing would save the unfinished text, so the playing track is not selected then.
+  if (select_track_ && playlist_ && state() != QAbstractItemView::EditingState) {
     const QModelIndex current_index = playlist_->filter()->mapFromSource(playlist_->index(playlist_->current_row(), 0));
     if (!current_index.isValid()) return;
     selectionModel()->setCurrentIndex(current_index, QItemSelectionModel::ClearAndSelect|QItemSelectionModel::Rows);

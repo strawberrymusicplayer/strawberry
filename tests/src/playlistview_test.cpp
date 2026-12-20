@@ -555,6 +555,67 @@ TEST_F(PlaylistViewTest, EditedSelectionIsKeptWhenEditedRowIsFilteredOut) {
 
 }
 
+// Regression test: when the playing track is selected automatically, and the next song started while editing, the unfinished text was saved, and the selection was already the next song, so the text was also saved for that song when editing from the menu.
+TEST_F(PlaylistViewTest, SongChangeDoesNotEndEditing) {
+
+  Settings s;
+  s.beginGroup(PlaylistSettings::kSettingsGroup);
+  s.setValue(PlaylistSettings::kSelectTrack, true);
+  s.endGroup();
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 4; ++i) {
+    // The tags of a stream are only changed in the playlist, no file is written.
+    Song song(Song::Source::Stream);
+    song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(u"https://example.com/"_s + QString::number(i)));
+    songs << song;
+  }
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  ShowOnlyTitleArtistAndLength(&view);
+
+  const auto play = [&playlist, &view](const int row) {
+    playlist.set_current_row(row);
+    QMetaObject::invokeMethod(&view, "SongChanged", Qt::DirectConnection, Q_ARG(Song, playlist.current_item_metadata()));
+  };
+
+  play(2);
+  EXPECT_EQ(2, view.currentIndex().row());
+
+  int finished = 0;
+  QObject::connect(&playlist, &Playlist::EditingFinished, &view, [&finished]() { ++finished; });
+  const QModelIndex idx = playlist.filter()->index(0, static_cast<int>(Playlist::Column::Artist));
+  QWidget *editor = Edit(&view, idx);
+  ASSERT_NE(editor, nullptr);
+  QTest::keyClick(editor, Qt::Key_A, Qt::ControlModifier);
+  QTest::keyClicks(editor, u"Ne"_s);
+
+  play(3);
+  EXPECT_EQ(0, finished);
+  EXPECT_EQ(u"Artist"_s, playlist.item_at(0)->EffectiveMetadata().artist());
+  EXPECT_EQ(idx, view.currentIndex());
+  ASSERT_EQ(editor, view.indexWidget(idx));
+
+  // Editing continues with the text which was already typed.
+  QTest::keyClicks(editor, u"w"_s);
+  QTest::keyClick(editor, Qt::Key_Return);
+  // The delegate finishes editing with the Return key from the event loop.
+  ASSERT_TRUE(QTest::qWaitFor([&finished]() { return finished > 0; }, 5000));
+  EXPECT_EQ(1, finished);
+  EXPECT_EQ(u"New"_s, playlist.item_at(0)->EffectiveMetadata().artist());
+  EXPECT_EQ(u"Artist"_s, playlist.item_at(3)->EffectiveMetadata().artist());
+
+  // The playing track is selected again when not editing.
+  ASSERT_TRUE(QTest::qWaitFor([&view]() { return !IsEditing(&view); }, 5000));
+  play(1);
+  EXPECT_EQ(1, view.currentIndex().row());
+
+}
+
 // Regression test: when the edit removed the row from the filtered playlist, Tab continued editing in another song, so the next value was written to the wrong song.
 TEST_F(PlaylistViewTest, TabEndsEditingWhenEditedRowIsFilteredOut) {
 
