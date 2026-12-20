@@ -283,6 +283,8 @@ class Playlist : public QAbstractListModel {
   void set_scrobbled(const bool state) { scrobbled_ = state; }
   qint64 scrobble_point_nanosec() const { return scrobble_point_; }
   void UpdateScrobblePoint(const qint64 seek_point_nanosec = 0);
+  void UpdateScrobblePoint(const qint64 seek_point_nanosec, const qint64 length_nanosec);
+  void SetScrobbleState(const bool scrobbled, const qint64 scrobble_point_nanosec);
 
   // Changing the playlist
   void InsertItems(const PlaylistItemPtrList &itemsIn, const int pos = -1, const bool play_now = false, const bool enqueue = false, const bool enqueue_next = false);

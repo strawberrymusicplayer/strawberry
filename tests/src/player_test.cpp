@@ -1412,6 +1412,53 @@ TEST_F(PlayerTest, SavesPlaybackStatusOnlyForLastPlayedSong) {
 
 }
 
+// Regression test: when the playlist of the playing song was closed, the scrobble state of another playlist was used for the song, so it was scrobbled too early, or scrobbled again.
+TEST_F(PlayerTest, ClosingPlaylistKeepsScrobbleStateOfPlayingSong) {
+
+  constexpr qint64 kSecond = 1'000'000'000LL;
+
+  UseTestEngine();
+  const auto play_in_new_playlist = [this]() {
+    playlist_manager_->New(u"New"_s);
+    Song song(Song::Source::Stream);
+    song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 100 * kSecond);
+    song.set_url(QUrl(u"test:long"_s));
+    playlist_manager_->current()->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(song));
+    playlist_manager_->SetActivePlaylist(playlist_manager_->current_id());
+    PlayTrackLoadingAsynchronously(0);
+    if (HasFatalFailure()) return;
+    LoadSucceeded(QUrl(u"test:long"_s), QUrl(u"https://example.com/long"_s));
+  };
+
+  for (const bool scrobbled : {false, true}) {
+    SCOPED_TRACE(scrobbled);
+    play_in_new_playlist();
+    if (HasFatalFailure()) return;
+    const int id = playlist_manager_->active_id();
+    EXPECT_FALSE(playlist_manager_->active()->scrobbled());
+    EXPECT_EQ(50 * kSecond, playlist_manager_->active()->scrobble_point_nanosec());
+    playlist_manager_->active()->set_scrobbled(scrobbled);
+
+    ASSERT_TRUE(playlist_manager_->Close(id));
+    ASSERT_NE(id, playlist_manager_->active_id());
+    ASSERT_TRUE(player_->GetCurrentItem());
+    EXPECT_EQ(scrobbled, playlist_manager_->active()->scrobbled());
+    EXPECT_EQ(50 * kSecond, playlist_manager_->active()->scrobble_point_nanosec());
+
+    // The length is still the length of the playing song when seeking.
+    player_->SeekToNanosec(5 * kSecond);
+    EXPECT_EQ(55 * kSecond, playlist_manager_->active()->scrobble_point_nanosec());
+  }
+
+  // Another song starts with its own state.
+  playlist_manager_->active()->set_scrobbled(true);
+  play_in_new_playlist();
+  if (HasFatalFailure()) return;
+  EXPECT_FALSE(playlist_manager_->active()->scrobbled());
+  EXPECT_EQ(50 * kSecond, playlist_manager_->active()->scrobble_point_nanosec());
+
+}
+
 class PlayerRatingHoverTest : public PlayerTest {
  protected:
   void SetUp() override {

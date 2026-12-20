@@ -1078,7 +1078,8 @@ void Player::SeekToNanosec(const quint64 nanosec) {
   engine_->Seek(static_cast<quint64>(position_nanosec));
 
   qLog(Debug) << "Track seeked to" << position_nanosec << "ns - updating scrobble point";
-  playlist_manager_->active()->UpdateScrobblePoint(position_nanosec);
+  // The playing song is not in the active playlist when its playlist was closed.
+  playlist_manager_->active()->UpdateScrobblePoint(position_nanosec, current_item_ ? current_item_->EffectiveMetadata().length_nanosec() : length_nanosec);
 
   Q_EMIT Seeked(position_nanosec / 1000);
 

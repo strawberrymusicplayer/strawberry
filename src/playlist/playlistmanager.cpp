@@ -681,7 +681,13 @@ void PlaylistManager::SetActivePlaylist(const int id) {
   Q_ASSERT(playlists_.contains(id));
 
   // Kinda a hack: unset the current item from the old active playlist before setting the new one
-  if (active_ != -1 && active_ != id) active()->set_current_row(-1);
+  if (active_ != -1 && active_ != id) {
+    const bool scrobbled = active()->scrobbled();
+    const qint64 scrobble_point_nanosec = active()->scrobble_point_nanosec();
+    active()->set_current_row(-1);
+    // The playing song keeps playing when its playlist is closed, so keep when to scrobble it, and that it was scrobbled, until another song is played.
+    playlists_.value(id).p->SetScrobbleState(scrobbled, scrobble_point_nanosec);
+  }
 
   active_ = id;
 

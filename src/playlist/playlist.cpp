@@ -3926,27 +3926,36 @@ void Playlist::SkipTracks(const QModelIndexList &source_indexes) {
 }
 
 void Playlist::UpdateScrobblePoint(const qint64 seek_point_nanosec) {
+  UpdateScrobblePoint(seek_point_nanosec, current_item_metadata().length_nanosec());
+}
 
-  const qint64 length = current_item_metadata().length_nanosec();
+void Playlist::UpdateScrobblePoint(const qint64 seek_point_nanosec, const qint64 length_nanosec) {
 
   if (seek_point_nanosec <= 0) {
-    if (length == 0) {
+    if (length_nanosec == 0) {
       scrobble_point_ = kMaxScrobblePointNsecs;
     }
     else {
-      scrobble_point_ = std::clamp(length / 2, kMinScrobblePointNsecs, kMaxScrobblePointNsecs);
+      scrobble_point_ = std::clamp(length_nanosec / 2, kMinScrobblePointNsecs, kMaxScrobblePointNsecs);
     }
   }
   else {
-    if (length <= 0) {
+    if (length_nanosec <= 0) {
       scrobble_point_ = seek_point_nanosec + kMaxScrobblePointNsecs;
     }
     else {
-      scrobble_point_ = std::clamp(seek_point_nanosec + (length / 2), seek_point_nanosec + kMinScrobblePointNsecs, seek_point_nanosec + kMaxScrobblePointNsecs);
+      scrobble_point_ = std::clamp(seek_point_nanosec + (length_nanosec / 2), seek_point_nanosec + kMinScrobblePointNsecs, seek_point_nanosec + kMaxScrobblePointNsecs);
     }
   }
 
   scrobbled_ = false;
+
+}
+
+void Playlist::SetScrobbleState(const bool scrobbled, const qint64 scrobble_point_nanosec) {
+
+  scrobbled_ = scrobbled;
+  scrobble_point_ = scrobble_point_nanosec;
 
 }
 
