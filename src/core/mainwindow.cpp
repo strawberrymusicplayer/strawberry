@@ -1763,15 +1763,10 @@ void MainWindow::SaveGeometry() {
 
 void MainWindow::PlayIndex(const QModelIndex &idx, Playlist::AutoScroll autoscroll) {
 
-  if (!idx.isValid()) return;
+  // The song can be in another playlist than the current one, like when it's added to the active playlist with MPRIS.
+  const int row = app_->playlist_manager()->SetActiveToPlaylistOfIndex(idx);
+  if (row == -1) return;
 
-  int row = idx.row();
-  if (idx.model() == app_->playlist_manager()->current()->filter()) {
-    // The index was in the proxy model (might've been filtered), so we need to get the actual row in the source model.
-    row = app_->playlist_manager()->current()->filter()->mapToSource(idx).row();
-  }
-
-  app_->playlist_manager()->SetActiveToCurrent();
   // Playing the current song again is a new play, also for the scrobblers, like when double clicking it.
   app_->player()->PlayAt(row, false, 0, EngineBase::TrackChangeType::Manual, autoscroll, true, true);
 

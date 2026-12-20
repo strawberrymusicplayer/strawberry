@@ -698,6 +698,30 @@ void PlaylistManager::SetActiveToCurrent() {
 
 }
 
+int PlaylistManager::SetActiveToPlaylistOfIndex(const QModelIndex &idx) {
+
+  if (!idx.isValid()) return -1;
+
+  for (QMap<int, Data>::const_iterator it = playlists_.constBegin(); it != playlists_.constEnd(); ++it) {
+    const Playlist *playlist = it.value().p;
+    int row = -1;
+    if (idx.model() == playlist) {
+      row = idx.row();
+    }
+    else if (idx.model() == playlist->filter()) {
+      row = playlist->filter()->mapToSource(idx).row();
+    }
+    if (row == -1) continue;
+
+    const int id = it.key();
+    if (id != active_id()) SetActivePlaylist(id);
+    return row;
+  }
+
+  return -1;
+
+}
+
 void PlaylistManager::ClearCurrent() {
   current()->Clear();
 }

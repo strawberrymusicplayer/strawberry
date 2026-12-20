@@ -1299,6 +1299,49 @@ TEST_F(PlaylistManagerTest, HidingToolbarClearsFilters) {
 
 }
 
+// Regression test: when a song was added to another playlist than the current one to be played now, the song in the same row of the current playlist was played.
+TEST_F(PlaylistManagerTest, PlayRequestedActivatesPlaylistOfSong) {
+
+  WaitForOpenPlaylistsRestored();
+  const auto add_playlist = [this](const QString &name) {
+    playlist_manager_->New(name);
+    Playlist *playlist = playlist_manager_->current();
+    playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(name + u'1') << MakeStreamItem(name + u'2') << MakeStreamItem(name + u'3'));
+    return playlist;
+  };
+  Playlist *first_playlist = add_playlist(u"First"_s);
+  Playlist *second_playlist = add_playlist(u"Second"_s);
+  ASSERT_NE(first_playlist, second_playlist);
+  WaitForOpenPlaylistsRestored();
+
+  // Like the main window does.
+  int played_row = -1;
+  QObject::connect(&*playlist_manager_, &PlaylistManager::PlayRequested, &*playlist_manager_, [this, &played_row](const QModelIndex &idx) { played_row = playlist_manager_->SetActiveToPlaylistOfIndex(idx); });
+
+  playlist_manager_->SetActivePlaylist(first_playlist->id());
+  ASSERT_EQ(second_playlist, playlist_manager_->current());
+  first_playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"New"_s), 1, true);
+  EXPECT_EQ(1, played_row);
+  EXPECT_EQ(first_playlist, playlist_manager_->active());
+  EXPECT_EQ(second_playlist, playlist_manager_->current());
+
+  // The playlist can also be neither the active nor the current playlist.
+  playlist_manager_->SetActivePlaylist(second_playlist->id());
+  first_playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Last"_s), -1, true);
+  EXPECT_EQ(4, played_row);
+  EXPECT_EQ(first_playlist, playlist_manager_->active());
+
+  // The view uses the index of the filter.
+  second_playlist->filter()->SetFilterString(u"Second3"_s);
+  ASSERT_EQ(1, second_playlist->filter()->rowCount());
+  EXPECT_EQ(2, playlist_manager_->SetActiveToPlaylistOfIndex(second_playlist->filter()->index(0, 0)));
+  EXPECT_EQ(second_playlist, playlist_manager_->active());
+
+  EXPECT_EQ(-1, playlist_manager_->SetActiveToPlaylistOfIndex(QModelIndex()));
+  EXPECT_EQ(second_playlist, playlist_manager_->active());
+
+}
+
 // Regression test: the filter of a large playlist is delayed, and when return was pressed in the search field before it was applied, the current song was played, although it didn't match.
 TEST_F(PlaylistManagerTest, KeysInSearchFieldApplyDelayedFilter) {
 

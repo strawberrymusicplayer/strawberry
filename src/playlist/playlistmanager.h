@@ -121,6 +121,9 @@ class PlaylistManager : public PlaylistManagerInterface {
   void SetCurrentPlaylist(const int id) override;
   void SetActivePlaylist(const int id) override;
   void SetActiveToCurrent() override;
+  // Makes the playlist of the index active, the index is either from the playlist or from its filter.
+  // Returns the row in the playlist, or -1 when the index is not from an open playlist, then the active playlist is not changed.
+  int SetActiveToPlaylistOfIndex(const QModelIndex &idx);
 
   void SelectionChanged(const QItemSelection &selection) override;
 
