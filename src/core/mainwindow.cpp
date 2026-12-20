@@ -2652,7 +2652,8 @@ void MainWindow::SetColumnValue(Playlist *playlist, const QList<QPersistentModel
     PlaylistItemPtr item = playlist->item_at(source_index.row());
     if (!item) continue;
     const Song song = item->OriginalMetadata();
-    if (!song.is_valid()) continue;
+    // Like the tag editor, songs which can't be edited are skipped, the tags of a CUE sheet track would be written to the file of all its tracks.
+    if (!song.IsEditable()) continue;
     if (song.url().isLocalFile()) {
       // Only the value is written, the other tags are read from the file, the playlist can have older tags.
       playlist->SaveColumnValue(source_index, column, value);
