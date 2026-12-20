@@ -597,8 +597,22 @@ bool PlaylistContainer::eventFilter(QObject *objectWatched, QEvent *event) {
           }
           view()->setFocus(Qt::OtherFocusReason);
           // There is no current song after the filter had no matches, so play the first match.
-          if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && !view()->currentIndex().isValid()) {
-            view()->setCurrentIndex(manager_->current()->filter()->index(0, 0));
+          if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
+            if (!view()->currentIndex().isValid()) {
+              view()->setCurrentIndex(manager_->current()->filter()->index(0, 0));
+            }
+          }
+          // The current song is not selected when the selected song doesn't match, the key would move on from it, and do nothing when it's the only match.
+          else if (!view()->selectionModel()->hasSelection()) {
+            if (!ui_->search_field->text().isEmpty()) {
+              // Without a current song the key goes to the first match.
+              view()->selectionModel()->clearCurrentIndex();
+            }
+            else if (view()->currentIndex().isValid()) {
+              view()->setCurrentIndex(view()->currentIndex());
+              view()->scrollTo(view()->currentIndex());
+              return true;
+            }
           }
           QApplication::sendEvent(ui_->playlist, event);
           return true;

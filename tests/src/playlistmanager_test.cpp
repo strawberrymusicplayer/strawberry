@@ -1467,6 +1467,102 @@ TEST_F(PlaylistManagerTest, ReturnInSearchFieldPlaysFirstMatchAfterNoMatches) {
 
 }
 
+// Regression test: down in the search field skipped the first match when the selected song didn't match, and selected nothing when there was only one match.
+TEST_F(PlaylistManagerTest, DownInSearchFieldSelectsFirstMatch) {
+
+
+  WaitForOpenPlaylistsRestored();
+  playlist_container_.SetManager(SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }));
+
+  SongList songs;
+  for (int i = 0; i < 4; ++i) {
+    Song song(Song::Source::Stream);
+    song.Init(i < 2 ? u"First%1"_s.arg(i) : u"Second%1"_s.arg(i), u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(u"https://example.com/%1"_s.arg(i)));
+    songs << song;
+  }
+  playlist_manager_->New(u"Playlist"_s, songs);
+  Playlist *playlist = playlist_manager_->current();
+  ASSERT_EQ(4, playlist->rowCount());
+
+  Settings s;
+  s.beginGroup(PlaylistSettings::kSettingsGroup);
+  s.setValue(PlaylistSettings::kShowToolbar, true);
+  s.endGroup();
+  playlist_container_.ReloadSettings();
+
+  // The header uses the rating delegate when the mouse enters, which is only created by PlaylistView::Init().
+  PlaylistView *view = playlist_container_.view();
+  view->setHeaderHidden(true);
+  view->ReloadSettings();
+  playlist_container_.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&playlist_container_));
+
+  SearchField *search_field = playlist_container_.findChild<SearchField*>();
+  ASSERT_NE(nullptr, search_field);
+  // There is no line edit on macOS, the native search field sends the keys to the search field itself.
+  QWidget *key_receiver = search_field->findChild<QLineEdit*>();
+  if (!key_receiver) key_receiver = search_field;
+
+  const auto selected_rows = [playlist, view]() {
+    QList<int> rows;
+    const QModelIndexList indexes = view->selectionModel()->selectedRows();
+    for (const QModelIndex &idx : indexes) rows << playlist->filter()->mapToSource(idx).row();
+    return rows;
+  };
+  const auto current_row = [playlist, view]() { return playlist->filter()->mapToSource(view->currentIndex()).row(); };
+
+  // The first song of the playlist is not skipped without a filter either.
+  ASSERT_EQ(QList<int>(), selected_rows());
+  QTest::keyClick(key_receiver, Qt::Key_Down);
+  EXPECT_EQ(QList<int>() << 0, selected_rows());
+
+  // The matches are after the selected song.
+  search_field->setText(u"Second"_s);
+  ASSERT_EQ(2, playlist->filter()->rowCount());
+  ASSERT_EQ(QList<int>(), selected_rows());
+  QTest::keyClick(key_receiver, Qt::Key_Down);
+  EXPECT_EQ(QList<int>() << 2, selected_rows());
+  EXPECT_EQ(2, current_row());
+  // It moves on from a selected match.
+  QTest::keyClick(key_receiver, Qt::Key_Down);
+  EXPECT_EQ(QList<int>() << 3, selected_rows());
+
+  // The matches are before the selected song.
+  search_field->setText(u"First"_s);
+  ASSERT_EQ(2, playlist->filter()->rowCount());
+  ASSERT_EQ(QList<int>(), selected_rows());
+  QTest::keyClick(key_receiver, Qt::Key_PageDown);
+  EXPECT_EQ(QList<int>() << 0, selected_rows());
+
+  // There is only one match.
+  for (const Qt::Key key : {Qt::Key_Down, Qt::Key_PageUp, Qt::Key_PageDown}) {
+    SCOPED_TRACE(key);
+    search_field->clear();
+    view->setCurrentIndex(playlist->filter()->index(0, 0));
+    search_field->setText(u"Second3"_s);
+    ASSERT_EQ(1, playlist->filter()->rowCount());
+    ASSERT_EQ(QList<int>(), selected_rows());
+    QTest::keyClick(key_receiver, key);
+    EXPECT_EQ(QList<int>() << 3, selected_rows());
+  }
+
+  // The current song is selected when the search was cleared.
+  search_field->clear();
+  view->setCurrentIndex(playlist->filter()->index(0, 0));
+  search_field->setText(u"Second"_s);
+  search_field->clear();
+  ASSERT_EQ(4, playlist->filter()->rowCount());
+  ASSERT_EQ(QList<int>(), selected_rows());
+  ASSERT_EQ(2, current_row());
+  QTest::keyClick(key_receiver, Qt::Key_Down);
+  EXPECT_EQ(QList<int>() << 2, selected_rows());
+
+  playlist_container_.hide();
+  Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup));
+
+}
+
 // Regression test: when some of the added URLs were in the collection, these were added before the others, instead of in the order of the URLs.
 TEST_F(PlaylistManagerTest, AddedUrlsKeepOrderWhenSomeAreInCollection) {
 
