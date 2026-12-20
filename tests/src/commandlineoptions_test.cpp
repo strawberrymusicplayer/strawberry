@@ -44,7 +44,7 @@ using namespace Qt::Literals::StringLiterals;
 namespace {
 
 // Parses the arguments like main() does, with the program name as the first argument.
-CommandlineOptions::ParseResult Parse(const QByteArrayList &arguments, CommandlineOptions::PlayerAction *player_action = nullptr, int *volume_modifier = nullptr) {
+CommandlineOptions::ParseResult Parse(const QByteArrayList &arguments, CommandlineOptions::PlayerAction *player_action = nullptr, int *volume_modifier = nullptr, int *play_track_at = nullptr) {
 
   QByteArrayList all_arguments = QByteArrayList() << QByteArrayLiteral("strawberry") << arguments;
   std::vector<char*> argv;
@@ -66,6 +66,7 @@ CommandlineOptions::ParseResult Parse(const QByteArrayList &arguments, Commandli
   const CommandlineOptions::ParseResult result = options.Parse();
   if (player_action) *player_action = options.player_action();
   if (volume_modifier) *volume_modifier = options.volume_modifier();
+  if (play_track_at) *play_track_at = options.play_track_at();
 
   return result;
 
@@ -111,6 +112,23 @@ TEST(CommandlineOptionsTest, VolumeChangeIsLimited) {
   EXPECT_EQ(100, volume_modifier);
   EXPECT_EQ(CommandlineOptions::ParseResult::Run, Parse(QByteArrayList() << QByteArrayLiteral("--volume-decrease-by") << QByteArrayLiteral("-2147483648"), nullptr, &volume_modifier));
   EXPECT_EQ(100, volume_modifier);
+
+}
+
+// Regression test: the track number counted from 0, so the first track was played with 0, but the help says "Play the <n>th track".
+TEST(CommandlineOptionsTest, PlayTrackCountsFromOne) {
+
+  int play_track_at = 0;
+  EXPECT_EQ(CommandlineOptions::ParseResult::Run, Parse(QByteArrayList() << QByteArrayLiteral("--play-track") << QByteArrayLiteral("1"), nullptr, nullptr, &play_track_at));
+  EXPECT_EQ(0, play_track_at);
+  EXPECT_EQ(CommandlineOptions::ParseResult::Run, Parse(QByteArrayList() << QByteArrayLiteral("-k") << QByteArrayLiteral("3"), nullptr, nullptr, &play_track_at));
+  EXPECT_EQ(2, play_track_at);
+
+  // There is no track 0, and the option is ignored when it's not a number.
+  for (const QByteArray &track : {QByteArrayLiteral("0"), QByteArrayLiteral("-1"), QByteArrayLiteral("first")}) {
+    EXPECT_EQ(CommandlineOptions::ParseResult::Run, Parse(QByteArrayList() << QByteArrayLiteral("--play-track") << track, nullptr, nullptr, &play_track_at)) << track.constData();
+    EXPECT_EQ(-1, play_track_at) << track.constData();
+  }
 
 }
 

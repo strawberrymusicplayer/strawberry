@@ -340,10 +340,12 @@ CommandlineOptions::ParseResult CommandlineOptions::Parse() {
         player_action_ = PlayerAction::RestartOrPrevious;
         break;
 
-      case 'k':
-        play_track_at_ = OptArgToString(option_argument).toInt(&ok);
-        if (!ok) play_track_at_ = -1;
+      case 'k':{
+        // The first track is 1, like the help says, the row in the playlist starts at 0.
+        const int track = OptArgToString(option_argument).toInt(&ok);
+        play_track_at_ = ok && track >= 1 ? track - 1 : -1;
         break;
+      }
 
       case 'w':
         window_size_ = OptArgToString(option_argument);
