@@ -5028,6 +5028,53 @@ TEST_F(PlaylistTest, NextAndPreviousContinueFromLastPlayedWhenStopped) {
 
 }
 
+// Regression test: with repeat album or shuffle inside albums, there was no next song when nothing was played yet, or after the album was played to its end, since no song is on the same album as no song.
+TEST_F(PlaylistTest, NextStartsWithFirstSongWhenNothingWasPlayed) {
+
+  PlaylistItemPtrList items;
+  for (const QString &album : {u"X"_s, u"Y"_s}) {
+    for (int i = 1; i <= 3; ++i) items << MakeMockItemP(album + QString::number(i), u"Artist"_s, album);
+  }
+  playlist_.InsertItems(items);
+
+  playlist_.sequence()->SetRepeatMode(PlaylistSequence::RepeatMode::Album);
+  EXPECT_EQ(0, playlist_.next_row(true));
+  EXPECT_EQ(0, playlist_.next_row());
+
+  // The first song which is in the filter and not skipped.
+  playlist_.filter()->SetFilterString(u"album:Y"_s);
+  ASSERT_EQ(3, playlist_.filter()->rowCount());
+  EXPECT_EQ(3, playlist_.next_row(true));
+  items.at(3)->SetShouldSkip(true);
+  EXPECT_EQ(4, playlist_.next_row(true));
+  items.at(3)->SetShouldSkip(false);
+  playlist_.filter()->SetFilterString(u"album:Z"_s);
+  ASSERT_EQ(0, playlist_.filter()->rowCount());
+  EXPECT_EQ(-1, playlist_.next_row(true));
+  playlist_.filter()->SetFilterString(QString());
+
+  // The album of the first song is repeated.
+  EXPECT_EQ(QList<int>() << 0 << 1 << 2 << 0 << 1, PlayNextRows(5));
+  playlist_.set_current_row(-1);
+  playlist_.reset_last_played();
+
+  // Only the album of the first song is played, and it can be started again after that.
+  playlist_.sequence()->SetRepeatMode(PlaylistSequence::RepeatMode::Off);
+  playlist_.sequence()->SetShuffleMode(PlaylistSequence::ShuffleMode::InsideAlbum);
+  for (int i = 0; i < 2; ++i) {
+    SCOPED_TRACE(i);
+    SetVirtualOrder(QList<int>() << 4 << 0 << 5 << 1 << 3 << 2, -1);
+    // The order is shuffled again when the first song is played, so only the first song is known.
+    const QList<int> rows = PlayNextRows(6);
+    EXPECT_EQ(4, rows.value(0, -1));
+    EXPECT_EQ(QList<int>() << 3 << 4 << 5, Sorted(rows));
+    // Like the player does when there is no next song.
+    playlist_.set_current_row(-1);
+    playlist_.reset_last_played();
+  }
+
+}
+
 // Regression test: reloading the tracks of a CUE sheet, like when rescanning them together with other songs, or when the missing file was back, replaced their metadata with the tags of the whole file.
 TEST_F(PlaylistTest, ReloadKeepsCueTracks) {
 

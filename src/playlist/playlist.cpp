@@ -710,7 +710,9 @@ Song Playlist::play_position_metadata() const {
 int Playlist::NextVirtualIndex(int i, const bool ignore_repeat_track) const {
 
   const PlaylistSequence::RepeatMode repeat_mode = RepeatMode();
-  const bool album_only = repeat_mode == PlaylistSequence::RepeatMode::Album || ShuffleMode() == PlaylistSequence::ShuffleMode::InsideAlbum;
+  // When nothing was played there is no album to stay on, so the first item is next.
+  const bool has_play_position_item = current_item_index_.isValid() || is_stopped_at_last_played() || !removed_current_item_uuid_.isNull();
+  const bool album_only = has_play_position_item && (repeat_mode == PlaylistSequence::RepeatMode::Album || ShuffleMode() == PlaylistSequence::ShuffleMode::InsideAlbum);
 
   // This one's easy - if we have to repeat the current track then just return i
   // Without a current item, i is the position before the removed current item, so there is nothing to repeat.
