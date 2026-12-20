@@ -86,11 +86,16 @@ class ParserBase : public QObject {
   Song LoadSongOrMissingFile(const QString &filename_or_url, const int track, const QDir &dir, const bool collection_lookup) const;
   void LoadSong(const QString &filename_or_url, const qint64 beginning, const int track, const QDir &dir, Song &song, const bool collection_lookup) const;
 
-  // If the URL is a file:// URL then returns its path, absolute or relative to the directory depending on the path_type option.
-  // Otherwise, returns the URL as is. This function should always be used when saving a playlist.
+  // Whether the location starts like a URL, which a relative path like "Tron: Legacy/01.flac" does too.
+  static bool HasUrlScheme(const QString &location);
+  // Whether the location is a URL, and not a relative path to an existing file which starts like a URL.
+  static bool IsUrl(const QString &location, const QDir &dir);
+
   // Songs of a CUE sheet share the media file, so the track number is saved in the playlist too, to find the song in the collection when loading, or 0 for other songs.
   static int CueTrack(const Song &song) { return song.has_cue() && song.track() > 0 ? song.track() : 0; }
 
+  // If the URL is a file:// URL then returns its path, absolute or relative to the directory depending on the path_type option.
+  // Otherwise, returns the URL as is. This function should always be used when saving a playlist.
   static QString URLOrFilename(const QUrl &url, const QDir &dir, const PlaylistSettings::PathType path_type);
 
   // Playlists with an entry per line can't have line breaks in a value, they're read as the end of the line.

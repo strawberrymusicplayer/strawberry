@@ -86,7 +86,7 @@ class M3UParser : public ParserBase {
 
   // Returns true when a playlist entry is a local (non-URL) reference to another .m3u/.m3u8 file, which must be expanded rather than loaded as a track.
   // Remote or stream URLs (those carrying a URL scheme, such as an HLS http .m3u8) are left for LoadSong to turn into a stream, matching its own URL-scheme detection.
-  static bool IsNestedPlaylistReference(const QString &line);
+  static bool IsNestedPlaylistReference(const QString &line, const QDir &dir);
 
   // Parses playlist data read from device, appending resolved tracks to ret.
   // Local nested .m3u/.m3u8 references are expanded via LoadNested while every other entry loads as a track.

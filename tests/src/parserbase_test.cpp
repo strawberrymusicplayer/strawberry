@@ -1,0 +1,210 @@
+/*
+ * Strawberry Music Player
+ * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ *
+ * Strawberry is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Strawberry is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Strawberry.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#include "config.h"
+
+#include "gtest_include.h"
+#include "test_utils.h"
+
+#include <initializer_list>
+#include <memory>
+#include <vector>
+
+#include <QtGlobal>
+#include <QBuffer>
+#include <QByteArray>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QIODevice>
+#include <QString>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QUrl>
+
+#include "constants/playlistsettings.h"
+#include "core/song.h"
+#include "includes/shared_ptr.h"
+#include "playlistparsers/asxiniparser.h"
+#include "playlistparsers/m3uparser.h"
+#include "playlistparsers/parserbase.h"
+#include "playlistparsers/plsparser.h"
+#include "playlistparsers/wplparser.h"
+#include "playlistparsers/xspfparser.h"
+#include "tagger/taggerclient.h"
+
+using namespace Qt::Literals::StringLiterals;
+
+// clazy:excludeall=non-pod-global-static
+
+namespace {
+
+class ParserBaseTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_TRUE(tmp_.isValid());
+
+    tagger_client_ = new TaggerClient();
+    tagger_client_thread_ = new QThread();
+    tagger_client_->moveToThread(tagger_client_thread_);
+    // The client has to be deleted by its own thread, which only happens as the thread finishes.
+    QObject::connect(tagger_client_thread_, &QThread::finished, tagger_client_, &QObject::deleteLater);
+    tagger_client_thread_->start();
+
+    const SharedPtr<TaggerClient> tagger_client(tagger_client_, [](TaggerClient *client) { Q_UNUSED(client) });
+    parsers_.push_back(std::make_unique<M3UParser>(tagger_client, nullptr));
+    parsers_.push_back(std::make_unique<PLSParser>(tagger_client, nullptr));
+    parsers_.push_back(std::make_unique<WplParser>(tagger_client, nullptr));
+    parsers_.push_back(std::make_unique<AsxIniParser>(tagger_client, nullptr));
+    parsers_.push_back(std::make_unique<XSPFParser>(tagger_client, nullptr));
+  }
+
+  void TearDown() override {
+    parsers_.clear();
+    if (!tagger_client_thread_) return;
+    tagger_client_thread_->exit();
+    EXPECT_TRUE(tagger_client_thread_->wait(5000));
+    delete tagger_client_thread_;
+  }
+
+  // Adds a song in a folder of the playlist directory, and returns its path.
+  QString AddSong(const QString &folder, const QString &filename) const {
+    TemporaryResource audio(u":/audio/strawberry.mp3"_s);
+    const QString path = tmp_.filePath(folder + u'/' + filename);
+    if (!QDir(tmp_.path()).mkpath(folder) || !QFile::copy(audio.fileName(), path)) return QString();
+    return path;
+  }
+
+  QByteArray Save(const ParserBase *parser, const QUrl &url) const {
+    Song song(Song::Source::LocalFile);
+    song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(url);
+    QByteArray data;
+    QBuffer buffer(&data);
+    if (!buffer.open(QIODevice::WriteOnly)) return QByteArray();
+    parser->Save(u"Playlist"_s, SongList() << song, &buffer, QDir(tmp_.path()), PlaylistSettings::PathType::Relative);
+    return data;
+  }
+
+  SongList Load(const ParserBase *parser, QByteArray data) const {
+    QBuffer buffer(&data);
+    if (!buffer.open(QIODevice::ReadOnly)) return SongList();
+    return parser->Load(&buffer, QString(), QDir(tmp_.path()), false).songs;
+  }
+
+  QTemporaryDir tmp_;
+  QThread *tagger_client_thread_ = nullptr;
+  TaggerClient *tagger_client_ = nullptr;
+  // All parsers which can save relative paths.
+  std::vector<std::unique_ptr<ParserBase>> parsers_;
+};
+
+#ifndef Q_OS_WIN
+
+// Regression test: a relative path starting like a URL, because of a colon in the name of the folder, was saved as it is, and loaded as a URL.
+TEST_F(ParserBaseTest, RelativePathWithColonIsLoadedBack) {
+
+  const QString path = AddSong(u"Tron: Legacy"_s, u"01.mp3"_s);
+  ASSERT_FALSE(path.isEmpty());
+
+  for (const std::unique_ptr<ParserBase> &parser : parsers_) {
+    SCOPED_TRACE(parser->name().toStdString());
+    const QByteArray data = Save(parser.get(), QUrl::fromLocalFile(path));
+    EXPECT_TRUE(data.contains("./Tron")) << data.constData();
+    const SongList songs = Load(parser.get(), data);
+    ASSERT_EQ(1, songs.size());
+    EXPECT_EQ(QUrl::fromLocalFile(path), songs[0].url());
+  }
+
+}
+
+// The path in front is also used when the file is missing, so the path is kept.
+TEST_F(ParserBaseTest, RelativePathWithColonOfMissingFileIsKept) {
+
+  const QUrl url = QUrl::fromLocalFile(tmp_.filePath(u"Tron: Legacy/01.mp3"_s));
+
+  const M3UParser m3u_parser(nullptr, nullptr);
+  const PLSParser pls_parser(nullptr, nullptr);
+  for (const ParserBase *parser : std::initializer_list<const ParserBase*>{&m3u_parser, &pls_parser}) {
+    SCOPED_TRACE(parser->name().toStdString());
+    const SongList songs = Load(parser, Save(parser, url));
+    ASSERT_EQ(1, songs.size());
+    EXPECT_EQ(url, songs[0].url());
+  }
+
+}
+
+// Playlists saved before, or by other programs, don't have a path in front.
+TEST_F(ParserBaseTest, RelativePathWithColonWithoutPathInFrontIsLoaded) {
+
+  const QString path = AddSong(u"Tron: Legacy"_s, u"01.mp3"_s);
+  ASSERT_FALSE(path.isEmpty());
+
+  for (const std::unique_ptr<ParserBase> &parser : parsers_) {
+    SCOPED_TRACE(parser->name().toStdString());
+    QByteArray data = Save(parser.get(), QUrl::fromLocalFile(path));
+    data.replace("./Tron", "Tron").replace("%3A", ":").replace("%20", " ");
+    ASSERT_TRUE(data.contains("Tron: Legacy/01.mp3")) << data.constData();
+    ASSERT_FALSE(data.contains("./Tron")) << data.constData();
+    const SongList songs = Load(parser.get(), data);
+    ASSERT_EQ(1, songs.size());
+    EXPECT_EQ(QUrl::fromLocalFile(path), songs[0].url());
+  }
+
+}
+
+TEST_F(ParserBaseTest, NestedPlaylistWithColonIsExpanded) {
+
+  const QString path = AddSong(u"Tron: Legacy"_s, u"01.mp3"_s);
+  ASSERT_FALSE(path.isEmpty());
+  QFile nested(tmp_.filePath(u"Tron: Legacy/all.m3u"_s));
+  ASSERT_TRUE(nested.open(QIODevice::WriteOnly));
+  nested.write("01.mp3\n");
+  nested.close();
+
+  const SongList songs = Load(parsers_.front().get(), "#EXTM3U\nTron: Legacy/all.m3u\n");
+  ASSERT_EQ(1, songs.size());
+  EXPECT_EQ(QUrl::fromLocalFile(path), songs[0].url());
+
+}
+
+#endif  // Q_OS_WIN
+
+TEST_F(ParserBaseTest, UrlsAndOtherRelativePathsAreNotChanged) {
+
+  const QString path = AddSong(u"Album"_s, u"01.mp3"_s);
+  ASSERT_FALSE(path.isEmpty());
+
+  for (const std::unique_ptr<ParserBase> &parser : parsers_) {
+    SCOPED_TRACE(parser->name().toStdString());
+
+    const QByteArray data = Save(parser.get(), QUrl::fromLocalFile(path));
+    EXPECT_TRUE(data.contains("Album/01.mp3")) << data.constData();
+    EXPECT_FALSE(data.contains("./Album")) << data.constData();
+
+    for (const QUrl &url : {QUrl(u"https://example.com/stream.mp3"_s), QUrl(u"spotify:track:4uLU6hMCjMI75M1A2tKUQC"_s)}) {
+      const SongList songs = Load(parser.get(), Save(parser.get(), url));
+      ASSERT_EQ(1, songs.size());
+      EXPECT_EQ(url, songs[0].url());
+    }
+  }
+
+}
+
+}  // namespace

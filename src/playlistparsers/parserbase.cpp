@@ -36,24 +36,28 @@
 
 using namespace Qt::Literals::StringLiterals;
 
-namespace {
+ParserBase::ParserBase(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
+    : QObject(parent), tagger_client_(tagger_client), collection_backend_(collection_backend), stopped_(false) {}
 
-bool HasUrlScheme(const QString &location) {
+bool ParserBase::HasUrlScheme(const QString &location) {
 
   static const QRegularExpression regex_url_schema(u"^[a-z]{2,}:"_s, QRegularExpression::CaseInsensitiveOption);
   return location.contains(regex_url_schema);
 
 }
 
-}  // namespace
+bool ParserBase::IsUrl(const QString &location, const QDir &dir) {
 
-ParserBase::ParserBase(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
-    : QObject(parent), tagger_client_(tagger_client), collection_backend_(collection_backend), stopped_(false) {}
+  if (!HasUrlScheme(location)) return false;
+
+  return location.contains("://"_L1) || !QFileInfo::exists(dir.absoluteFilePath(location));
+
+}
 
 QString ParserBase::LocalFilename(const QString &filename_or_url, const QDir &dir) {
 
   QString filename = filename_or_url;
-  if (HasUrlScheme(filename_or_url)) {
+  if (IsUrl(filename_or_url, dir)) {
     const QUrl url(filename_or_url);
     if (Song::SourceFromURL(url) != Song::Source::LocalFile) return QString();
     filename = url.toLocalFile();
@@ -72,7 +76,7 @@ void ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning
     return;
   }
 
-  if (HasUrlScheme(filename_or_url)) {
+  if (IsUrl(filename_or_url, dir)) {
     QUrl url(filename_or_url);
     song.set_source(Song::SourceFromURL(url));
     if (song.is_stream()) {
@@ -194,7 +198,8 @@ QString ParserBase::URLOrFilename(const QUrl &url, const QDir &dir, const Playli
     const QString relative = dir.relativeFilePath(filename);
 
     if (!relative.startsWith("../"_L1) || path_type == PlaylistSettings::PathType::Relative) {
-      return relative;
+      // A path like "Tron: Legacy/01.flac" would be read as a URL, so it needs a path in front of it.
+      return HasUrlScheme(relative) ? "./"_L1 + relative : relative;
     }
   }
 

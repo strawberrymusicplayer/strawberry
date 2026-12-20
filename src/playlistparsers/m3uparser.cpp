@@ -38,7 +38,6 @@
 #include <QStringList>
 #include <QStringDecoder>
 #include <QUrl>
-#include <QRegularExpression>
 #include <QSettings>
 
 #include "includes/shared_ptr.h"
@@ -86,8 +85,7 @@ ParserBase::LoadResult M3UParser::Load(QIODevice *device, const QString &playlis
 QString M3UParser::DecodeLocation(const QString &location, const QDir &dir) {
 
   // URLs are decoded when they are loaded.
-  static const QRegularExpression regex_url_schema(u"^[a-z]{2,}:"_s, QRegularExpression::CaseInsensitiveOption);
-  if (!location.contains(u'%') || location.contains(regex_url_schema)) return location;
+  if (!location.contains(u'%') || HasUrlScheme(location)) return location;
 
   const QString decoded_location = QUrl::fromPercentEncoding(location.toUtf8());
   if (decoded_location == location || QFileInfo::exists(dir.absoluteFilePath(location)) || !QFileInfo::exists(dir.absoluteFilePath(decoded_location))) {
@@ -98,12 +96,11 @@ QString M3UParser::DecodeLocation(const QString &location, const QDir &dir) {
 
 }
 
-bool M3UParser::IsNestedPlaylistReference(const QString &line) {
+bool M3UParser::IsNestedPlaylistReference(const QString &line, const QDir &dir) {
 
   // A URL scheme (http, https, file, and so on) marks a stream or remote entry that LoadSong handles as a track, so only local paths are expanded as nested playlists.
   // Reuse the same scheme detection LoadSong applies so the two stay in agreement.
-  static const QRegularExpression regex_url_schema(u"^[a-z]{2,}:"_s, QRegularExpression::CaseInsensitiveOption);
-  if (line.contains(regex_url_schema)) {
+  if (IsUrl(line, dir)) {
     return false;
   }
 
@@ -146,7 +143,7 @@ void M3UParser::ParsePlaylistData(QIODevice *device, const QDir &dir, QSet<QStri
     }
     else if (!line.isEmpty()) {
       const QString location = DecodeLocation(line, dir);
-      if (IsNestedPlaylistReference(location)) {
+      if (IsNestedPlaylistReference(location, dir)) {
         // Nested playlist reference — expand recursively instead of treating as a track.
         // Discard any preceding #EXTINF because metadata describes tracks, not playlists.
         current_metadata = Metadata();
