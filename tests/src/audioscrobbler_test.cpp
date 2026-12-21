@@ -40,18 +40,25 @@ namespace {
 // Records the songs now playing, like the services do to know which song to send love for.
 class TestScrobblerService : public ScrobblerService {
  public:
-  explicit TestScrobblerService(const SharedPtr<ScrobblerSettingsService> settings) : ScrobblerService(u"Test"_s, nullptr, settings, nullptr) {}
+  explicit TestScrobblerService(const SharedPtr<ScrobblerSettingsService> settings, const QString &name = u"Test"_s) : ScrobblerService(name, nullptr, settings, nullptr) {}
 
   void ReloadSettings() override {}
   bool authentication_required() const override { return false; }
   bool use_authorization_header() const override { return false; }
   QByteArray authorization_header() const override { return QByteArray(); }
   bool enabled() const override { return true; }
+  bool authenticated() const override { return is_authenticated; }
+  bool love_supported() const override { return true; }
   void UpdateNowPlaying(const Song &song) override {
     song_playing = song;
     ++now_playing_updates;
   }
+  void UpdateNowPlayingMetadata(const Song &song) override { song_playing = song; }
   void ClearPlaying() override { song_playing = Song(); }
+  void Love() override {
+    ++loves;
+    if (love_fails) Q_EMIT LoveFailed(song_playing);
+  }
   void Scrobble(const Song &song) override { Q_UNUSED(song) }
   void Start(const bool initial) override { Q_UNUSED(initial) }
   void Stop() override {}
@@ -59,6 +66,9 @@ class TestScrobblerService : public ScrobblerService {
 
   Song song_playing;
   int now_playing_updates = 0;
+  bool is_authenticated = true;
+  bool love_fails = false;
+  int loves = 0;
 };
 
 Song MakeSong(const QString &artist, const QString &title) {
@@ -215,6 +225,191 @@ TEST_F(AudioScrobblerTest, CanOnlyScrobbleSongsKnownByServices) {
   EXPECT_FALSE(scrobbler_.CanScrobble(Song()));
   scrobbler_.ToggleScrobbling();
   EXPECT_FALSE(scrobbler_.CanScrobble(song));
+
+}
+
+// Regression test: metadata changed while scrobbling was switched off was not sent when it was switched on, so love failed because of the missing recording ID.
+TEST_F(AudioScrobblerTest, SwitchingOnUsesMetadataChangedWhileOff) {
+
+  scrobbler_.ToggleScrobbling();
+  Song song = MakeSong(u"Artist"_s, u"First"_s);
+  scrobbler_.UpdateNowPlaying(song);
+  song.set_musicbrainz_recording_id(u"recording_mbid"_s);
+  scrobbler_.UpdateNowPlayingMetadata(song);
+
+  // The metadata of another song is not used.
+  scrobbler_.UpdateNowPlayingMetadata(MakeSong(u"Artist"_s, u"Second"_s));
+
+  scrobbler_.ToggleScrobbling();
+  ASSERT_TRUE(scrobbler_.enabled());
+  EXPECT_EQ(u"First"_s, service_->song_playing.title());
+  EXPECT_EQ(u"recording_mbid"_s, service_->song_playing.musicbrainz_recording_id());
+
+}
+
+// Love is only sent again to the service it failed for.
+TEST_F(AudioScrobblerTest, LoveIsRetriedForFailedServiceOnly) {
+
+  const SharedPtr<TestScrobblerService> failing_service = make_shared<TestScrobblerService>(scrobbler_.settings(), u"Failing"_s);
+  failing_service->love_fails = true;
+  scrobbler_.AddService(failing_service);
+  QSignalSpy spy(&scrobbler_, &AudioScrobbler::LoveFailed);
+
+  scrobbler_.UpdateNowPlaying(MakeSong(u"Artist"_s, u"First"_s));
+  scrobbler_.Love();
+  EXPECT_EQ(1, service_->loves);
+  EXPECT_EQ(1, failing_service->loves);
+  ASSERT_EQ(1, spy.count());
+  EXPECT_EQ(u"First"_s, spy.first().value(0).value<Song>().title());
+
+  failing_service->love_fails = false;
+  scrobbler_.Love();
+  EXPECT_EQ(1, service_->loves);
+  EXPECT_EQ(2, failing_service->loves);
+  EXPECT_EQ(1, spy.count());
+
+  // The next song is sent to both.
+  scrobbler_.UpdateNowPlaying(MakeSong(u"Artist"_s, u"Second"_s));
+  scrobbler_.Love();
+  EXPECT_EQ(2, service_->loves);
+  EXPECT_EQ(3, failing_service->loves);
+
+}
+
+// Regression test: love was not enabled again when it failed while scrobbling was switched off, and scrobbling was switched on while the same song was playing.
+TEST_F(AudioScrobblerTest, LoveFailedWhileSwitchedOffIsReportedWhenSwitchedOn) {
+
+  const SharedPtr<TestScrobblerService> failing_service = make_shared<TestScrobblerService>(scrobbler_.settings(), u"Failing"_s);
+  scrobbler_.AddService(failing_service);
+  QSignalSpy spy(&scrobbler_, &AudioScrobbler::LoveFailed);
+
+  const Song song = MakeSong(u"Artist"_s, u"First"_s);
+  scrobbler_.UpdateNowPlaying(song);
+  scrobbler_.Love();
+  scrobbler_.ToggleScrobbling();
+  ASSERT_FALSE(scrobbler_.enabled());
+  Q_EMIT failing_service->LoveFailed(song);
+  EXPECT_EQ(1, spy.count());
+
+  scrobbler_.ToggleScrobbling();
+  ASSERT_TRUE(scrobbler_.enabled());
+  ASSERT_EQ(2, spy.count());
+  EXPECT_EQ(u"First"_s, spy.last().value(0).value<Song>().title());
+  EXPECT_TRUE(scrobbler_.CanScrobble(song));
+  // The time of the song is not restarted.
+  EXPECT_EQ(1, failing_service->now_playing_updates);
+
+  // It's only reported once.
+  scrobbler_.ToggleScrobbling();
+  scrobbler_.ToggleScrobbling();
+  EXPECT_EQ(2, spy.count());
+
+  // Love is only sent again to the service it failed for.
+  scrobbler_.Love();
+  EXPECT_EQ(1, service_->loves);
+  EXPECT_EQ(2, failing_service->loves);
+
+}
+
+TEST_F(AudioScrobblerTest, SentLoveIsNotReportedAsFailedWhenSwitchedOn) {
+
+  QSignalSpy spy(&scrobbler_, &AudioScrobbler::LoveFailed);
+
+  scrobbler_.UpdateNowPlaying(MakeSong(u"Artist"_s, u"First"_s));
+  scrobbler_.Love();
+  scrobbler_.ToggleScrobbling();
+  scrobbler_.ToggleScrobbling();
+  ASSERT_TRUE(scrobbler_.enabled());
+  EXPECT_EQ(0, spy.count());
+
+}
+
+TEST_F(AudioScrobblerTest, LoveFailedWhileSwitchedOffIsNotReportedForNextSong) {
+
+  QSignalSpy spy(&scrobbler_, &AudioScrobbler::LoveFailed);
+
+  const Song song = MakeSong(u"Artist"_s, u"First"_s);
+  scrobbler_.UpdateNowPlaying(song);
+  scrobbler_.Love();
+  scrobbler_.ToggleScrobbling();
+  Q_EMIT service_->LoveFailed(song);
+  EXPECT_EQ(1, spy.count());
+
+  scrobbler_.UpdateNowPlaying(MakeSong(u"Artist"_s, u"Second"_s));
+  scrobbler_.ToggleScrobbling();
+  ASSERT_TRUE(scrobbler_.enabled());
+  EXPECT_EQ(1, spy.count());
+
+}
+
+// The source of the song can be excluded in the settings while love is being sent.
+TEST_F(AudioScrobblerTest, LoveFailedWhileSourceExcludedIsReportedWhenIncluded) {
+
+  QSignalSpy spy(&scrobbler_, &AudioScrobbler::LoveFailed);
+
+  const Song song = MakeSong(u"Artist"_s, u"First"_s);
+  scrobbler_.UpdateNowPlaying(song);
+  scrobbler_.Love();
+
+  Settings s;
+  s.beginGroup(ScrobblerSettings::kSettingsGroup);
+  s.setValue(ScrobblerSettings::kSources, QStringList() << Song::TextForSource(Song::Source::LocalFile));
+  s.endGroup();
+  scrobbler_.ReloadSettings();
+  ASSERT_FALSE(scrobbler_.CanScrobble(song));
+  Q_EMIT service_->LoveFailed(song);
+  EXPECT_EQ(1, spy.count());
+
+  s.beginGroup(ScrobblerSettings::kSettingsGroup);
+  s.setValue(ScrobblerSettings::kSources, QStringList() << Song::TextForSource(Song::Source::LocalFile) << Song::TextForSource(Song::Source::Collection));
+  s.endGroup();
+  scrobbler_.ReloadSettings();
+  ASSERT_TRUE(scrobbler_.CanScrobble(song));
+  EXPECT_EQ(2, spy.count());
+
+}
+
+TEST_F(AudioScrobblerTest, LoveFailsWhenNotAuthenticated) {
+
+  QSignalSpy spy_love_failed(&scrobbler_, &AudioScrobbler::LoveFailed);
+  QSignalSpy spy_error(&scrobbler_, &AudioScrobbler::ErrorMessage);
+
+  service_->is_authenticated = false;
+  scrobbler_.UpdateNowPlaying(MakeSong(u"Artist"_s, u"First"_s));
+  scrobbler_.Love();
+  EXPECT_EQ(0, service_->loves);
+  EXPECT_EQ(1, spy_love_failed.count());
+  EXPECT_EQ(1, spy_error.count());
+
+  service_->is_authenticated = true;
+  scrobbler_.Love();
+  EXPECT_EQ(1, service_->loves);
+  EXPECT_EQ(1, spy_love_failed.count());
+  EXPECT_EQ(1, spy_error.count());
+
+}
+
+// The titles of a radio stream have the same URL.
+TEST_F(AudioScrobblerTest, LateLoveFailureOfPreviousSongIsIgnored) {
+
+  QSignalSpy spy(&scrobbler_, &AudioScrobbler::LoveFailed);
+
+  const Song first_song = MakeSong(u"Artist"_s, u"First"_s);
+  Song second_song = MakeSong(u"Artist"_s, u"Second"_s);
+  second_song.set_url(first_song.url());
+
+  scrobbler_.UpdateNowPlaying(first_song);
+  scrobbler_.Love();
+  scrobbler_.UpdateNowPlaying(second_song);
+  Q_EMIT service_->LoveFailed(first_song);
+  EXPECT_EQ(0, spy.count());
+
+  Q_EMIT service_->LoveFailed(second_song);
+  EXPECT_EQ(1, spy.count());
+
+  scrobbler_.ClearPlaying();
+  Q_EMIT service_->LoveFailed(second_song);
+  EXPECT_EQ(1, spy.count());
 
 }
 

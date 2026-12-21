@@ -50,6 +50,8 @@ class ScrobblerService : public JsonBaseRequest {
   virtual void ClearPlaying() = 0;
   virtual void Scrobble(const Song &song) = 0;
   virtual void Love() {}
+  virtual bool love_supported() const { return false; }
+  virtual void UpdateNowPlayingMetadata(const Song &song) { Q_UNUSED(song) }
 
   virtual void Start(const bool initial = false) = 0;
   virtual void Stop() = 0;
@@ -67,6 +69,7 @@ class ScrobblerService : public JsonBaseRequest {
  Q_SIGNALS:
   void ErrorMessage(const QString &error);
   void OpenSettingsDialog();
+  void LoveFailed(const Song &song);
 
  protected:
   const QString name_;
