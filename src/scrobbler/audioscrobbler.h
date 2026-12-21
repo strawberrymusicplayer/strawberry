@@ -29,7 +29,6 @@
 #include <QList>
 #include <QMap>
 #include <QString>
-#include <QUrl>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -72,6 +71,7 @@ class AudioScrobbler : public QObject {
   const QList<Song::Source> &sources() const { return settings_->sources(); }
 
   void UpdateNowPlaying(const Song &song);
+  void UpdateNowPlayingMetadata(const Song &song);
   void ClearPlaying();
   void Scrobble(const Song &song, const qint64 scrobble_point);
 
@@ -86,7 +86,7 @@ class AudioScrobbler : public QObject {
 
  Q_SIGNALS:
   void ErrorMessage(const QString &error);
-  void LoveFailed(const QUrl &song_url);
+  void LoveFailed(const Song &song);
 
  private:
   SharedPtr<ScrobblerSettingsService> settings_;

@@ -25,7 +25,6 @@
 #include <QPair>
 #include <QByteArray>
 #include <QString>
-#include <QUrl>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -51,6 +50,9 @@ class ScrobblerService : public JsonBaseRequest {
   virtual void ClearPlaying() = 0;
   virtual void Scrobble(const Song &song) = 0;
   virtual void Love() {}
+  virtual bool love_supported() const { return false; }
+  // The current song's metadata changed without it becoming a new song, for example when a recording ID was added to its tags.
+  virtual void UpdateNowPlayingMetadata(const Song &song) { Q_UNUSED(song) }
 
   virtual void Start(const bool initial = false) = 0;
   virtual void Stop() = 0;
@@ -68,8 +70,8 @@ class ScrobblerService : public JsonBaseRequest {
  Q_SIGNALS:
   void ErrorMessage(const QString &error);
   void OpenSettingsDialog();
-  // The love for the song with this URL was not and will not be delivered, so the user can try again.
-  void LoveFailed(const QUrl &song_url);
+  // The love for this song was not and will not be delivered, so the user can try again.
+  void LoveFailed(const Song &song);
 
  protected:
   const QString name_;

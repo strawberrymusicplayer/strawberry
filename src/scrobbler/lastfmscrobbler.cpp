@@ -496,6 +496,15 @@ void LastFMScrobbler::UpdateNowPlayingRequestFinished(QNetworkReply *reply) {
 
 }
 
+void LastFMScrobbler::UpdateNowPlayingMetadata(const Song &song) {
+
+  // Keep the scrobble state, only the tags of the same song changed.
+  if (song_playing_.is_valid() && song.url() == song_playing_.url() && song.beginning_nanosec() == song_playing_.beginning_nanosec()) {
+    song_playing_ = song;
+  }
+
+}
+
 void LastFMScrobbler::ClearPlaying() {
 
   CheckScrobblePrevSong();
@@ -918,12 +927,12 @@ void LastFMScrobbler::SingleScrobbleRequestFinished(QNetworkReply *reply, Scrobb
 void LastFMScrobbler::Love() {
 
   if (!song_playing_.is_valid() || !song_playing_.is_metadata_good()) {
-    Q_EMIT LoveFailed(song_playing_.url());
+    Q_EMIT LoveFailed(song_playing_);
     return;
   }
 
   if (!authenticated()) {
-    Q_EMIT LoveFailed(song_playing_.url());
+    Q_EMIT LoveFailed(song_playing_);
     Q_EMIT OpenSettingsDialog();
     return;
   }
@@ -944,17 +953,17 @@ void LastFMScrobbler::Love() {
   }
 
   QNetworkReply *reply = CreateRequest(params);
-  const QUrl song_url = song_playing_.url();
-  QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, song_url]{ LoveRequestFinished(reply, song_url); });
+  const Song song = song_playing_;
+  QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, song]{ LoveRequestFinished(reply, song); });
 
 }
 
-void LastFMScrobbler::LoveRequestFinished(QNetworkReply *reply, const QUrl &song_url) {
+void LastFMScrobbler::LoveRequestFinished(QNetworkReply *reply, const Song &song) {
 
   if (!replies_.contains(reply)) return;
 
   if (!LoveReplySucceeded(reply)) {
-    Q_EMIT LoveFailed(song_url);
+    Q_EMIT LoveFailed(song);
   }
 
 }

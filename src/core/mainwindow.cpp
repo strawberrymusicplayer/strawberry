@@ -610,6 +610,7 @@ MainWindow::MainWindow(Application *app,
   QObject::connect(ui_->action_love, &QAction::triggered, this, &MainWindow::Love);
   QObject::connect(&*app_->scrobbler(), &AudioScrobbler::ErrorMessage, this, &MainWindow::ShowErrorDialog);
   QObject::connect(&*app_->scrobbler(), &AudioScrobbler::LoveFailed, this, &MainWindow::LoveFailed);
+  QObject::connect(&*app_->playlist_manager(), &PlaylistManager::CurrentSongMetadataChanged, &*app_->scrobbler(), &AudioScrobbler::UpdateNowPlayingMetadata);
 
   // Playlist view actions
   ui_->action_next_playlist->setShortcuts(QList<QKeySequence>() << QKeySequence::fromString(u"Ctrl+Tab"_s) << QKeySequence::fromString(u"Ctrl+PgDown"_s));
@@ -3787,13 +3788,16 @@ void MainWindow::Love() {
 
 }
 
-void MainWindow::LoveFailed(const QUrl &song_url) {
+void MainWindow::LoveFailed(const Song &song) {
 
-  // Love is only enabled for the current song, a late failure for a previous song changes nothing.
+  // Love is only enabled for the song that is playing, a late failure for another song or after playback stopped changes nothing.
+  const EngineBase::State state = app_->player()->GetState();
+  if (state != EngineBase::State::Playing && state != EngineBase::State::Paused) return;
   Playlist *playlist = app_->playlist_manager()->active();
   if (!app_->scrobbler()->enabled() || !playlist || !playlist->current_item()) return;
-  const Song song = playlist->current_item()->EffectiveMetadata();
-  if (!song.is_metadata_good() || (!song_url.isEmpty() && song.url() != song_url)) return;
+  const Song current_song = playlist->current_item()->EffectiveMetadata();
+  if (!current_song.is_metadata_good()) return;
+  if (song.is_valid() && (song.url() != current_song.url() || song.beginning_nanosec() != current_song.beginning_nanosec())) return;
 
   ui_->button_love->setEnabled(true);
   ui_->action_love->setEnabled(true);

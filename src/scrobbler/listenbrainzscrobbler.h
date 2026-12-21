@@ -71,6 +71,8 @@ class ListenBrainzScrobbler : public ScrobblerService {
   void ClearPlaying() override;
   void Scrobble(const Song &song) override;
   void Love() override;
+  bool love_supported() const override { return true; }
+  void UpdateNowPlayingMetadata(const Song &song) override;
   void Start(const bool initial = false) override;
   void Stop() override;
 
@@ -83,9 +85,9 @@ class ListenBrainzScrobbler : public ScrobblerService {
  private:
   // A love waiting to be sent, along with the number of times sending it has already failed.
   struct LoveRequest {
-    explicit LoveRequest(const QString &_recording_mbid, const QUrl &_song_url) : recording_mbid(_recording_mbid), song_url(_song_url), attempts(0) {}
+    explicit LoveRequest(const QString &_recording_mbid, const Song &_song) : recording_mbid(_recording_mbid), song(_song), attempts(0) {}
     QString recording_mbid;
-    QUrl song_url;
+    Song song;
     int attempts;
   };
 

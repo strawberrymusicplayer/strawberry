@@ -144,6 +144,16 @@ void AudioScrobbler::UpdateNowPlaying(const Song &song) {
 
 }
 
+void AudioScrobbler::UpdateNowPlayingMetadata(const Song &song) {
+
+  const QList<ScrobblerServicePtr> services = GetAll();
+  for (ScrobblerServicePtr service : services) {
+    if (!service->enabled()) continue;
+    service->UpdateNowPlayingMetadata(song);
+  }
+
+}
+
 void AudioScrobbler::ClearPlaying() {
 
   const QList<ScrobblerServicePtr> services = GetAll();
@@ -173,14 +183,14 @@ void AudioScrobbler::Love() {
   bool sent = false;
   const QList<ScrobblerServicePtr> services = GetAll();
   for (ScrobblerServicePtr service : services) {
-    if (!service->enabled() || !service->authenticated()) continue;
+    if (!service->enabled() || !service->authenticated() || !service->love_supported()) continue;
     service->Love();
     sent = true;
   }
 
   // No service took the love, for example because none is authenticated, so it can be tried again.
   if (!sent) {
-    Q_EMIT LoveFailed(QUrl());
+    Q_EMIT LoveFailed(Song());
   }
 
 }
