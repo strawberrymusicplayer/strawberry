@@ -284,6 +284,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   void LoveButtonVisibilityChanged(const bool value);
   void SendNowPlaying();
   void Love();
+  void LoveFailed(const QUrl &song_url);
 
   void ExitFinished();
 

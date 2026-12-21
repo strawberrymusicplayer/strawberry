@@ -86,9 +86,10 @@ class LastFMScrobbler : public ScrobblerService {
   void UpdateNowPlayingRequestFinished(QNetworkReply *reply);
   void ScrobbleRequestFinished(QNetworkReply *reply, ScrobblerCacheItemPtrList cache_items);
   void SingleScrobbleRequestFinished(QNetworkReply *reply, ScrobblerCacheItemPtr cache_item);
-  void LoveRequestFinished(QNetworkReply *reply);
+  void LoveRequestFinished(QNetworkReply *reply, const QUrl &song_url);
 
  private:
+  bool LoveReplySucceeded(QNetworkReply *reply);
   enum class ScrobbleErrorCode {
     NoError = 1,
     InvalidService = 2,

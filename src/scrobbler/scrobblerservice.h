@@ -25,6 +25,7 @@
 #include <QPair>
 #include <QByteArray>
 #include <QString>
+#include <QUrl>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -67,6 +68,8 @@ class ScrobblerService : public JsonBaseRequest {
  Q_SIGNALS:
   void ErrorMessage(const QString &error);
   void OpenSettingsDialog();
+  // The love for the song with this URL was not and will not be delivered, so the user can try again.
+  void LoveFailed(const QUrl &song_url);
 
  protected:
   const QString name_;

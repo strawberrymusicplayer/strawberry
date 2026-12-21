@@ -917,9 +917,13 @@ void LastFMScrobbler::SingleScrobbleRequestFinished(QNetworkReply *reply, Scrobb
 
 void LastFMScrobbler::Love() {
 
-  if (!song_playing_.is_valid() || !song_playing_.is_metadata_good()) return;
+  if (!song_playing_.is_valid() || !song_playing_.is_metadata_good()) {
+    Q_EMIT LoveFailed(song_playing_.url());
+    return;
+  }
 
   if (!authenticated()) {
+    Q_EMIT LoveFailed(song_playing_.url());
     Q_EMIT OpenSettingsDialog();
     return;
   }
@@ -940,13 +944,24 @@ void LastFMScrobbler::Love() {
   }
 
   QNetworkReply *reply = CreateRequest(params);
-  QObject::connect(reply, &QNetworkReply::finished, this, [this, reply]{ LoveRequestFinished(reply); });
+  const QUrl song_url = song_playing_.url();
+  QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, song_url]{ LoveRequestFinished(reply, song_url); });
 
 }
 
-void LastFMScrobbler::LoveRequestFinished(QNetworkReply *reply) {
+void LastFMScrobbler::LoveRequestFinished(QNetworkReply *reply, const QUrl &song_url) {
 
   if (!replies_.contains(reply)) return;
+
+  if (!LoveReplySucceeded(reply)) {
+    Q_EMIT LoveFailed(song_url);
+  }
+
+}
+
+// Returns false when Last.fm didn't record the love, after reporting why.
+bool LastFMScrobbler::LoveReplySucceeded(QNetworkReply *reply) {
+
   replies_.removeAll(reply);
   QObject::disconnect(reply, nullptr, this, nullptr);
   reply->deleteLater();
@@ -954,7 +969,7 @@ void LastFMScrobbler::LoveRequestFinished(QNetworkReply *reply) {
   const JsonObjectResult json_object_result = ParseJsonObject(reply);
   if (json_object_result.error_code != ErrorCode::Success) {
     Error(json_object_result.error_message);
-    return;
+    return false;
   }
   const QJsonObject &json_object = json_object_result.json_object;
 
@@ -962,19 +977,19 @@ void LastFMScrobbler::LoveRequestFinished(QNetworkReply *reply) {
     const QJsonValue json_value = json_object["error"_L1];
     if (!json_value.isObject()) {
       Error(u"Error is not on object."_s);
-      return;
+      return false;
     }
     const QJsonObject json_obj_error = json_value.toObject();
     if (json_obj_error.isEmpty()) {
       Error(u"Received empty json error object."_s, json_object);
-      return;
+      return false;
     }
     if (json_obj_error.contains("code"_L1) && json_obj_error.contains("#text"_L1)) {
       int code = json_obj_error["code"_L1].toInt();
       QString text = json_obj_error["#text"_L1].toString();
       QString error_reason = QStringLiteral("%1 (%2)").arg(text, QString::number(code));
       Error(error_reason);
-      return;
+      return false;
     }
   }
 
@@ -985,10 +1000,12 @@ void LastFMScrobbler::LoveRequestFinished(QNetworkReply *reply) {
       if (json_obj_lfm.contains("status"_L1)) {
         const QString status = json_obj_lfm["status"_L1].toString();
         qLog(Debug) << name_ << "Received love status:" << status;
-        return;
+        return true;
       }
     }
   }
+
+  return true;
 
 }
 

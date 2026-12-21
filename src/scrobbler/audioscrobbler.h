@@ -29,6 +29,7 @@
 #include <QList>
 #include <QMap>
 #include <QString>
+#include <QUrl>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -85,6 +86,7 @@ class AudioScrobbler : public QObject {
 
  Q_SIGNALS:
   void ErrorMessage(const QString &error);
+  void LoveFailed(const QUrl &song_url);
 
  private:
   SharedPtr<ScrobblerSettingsService> settings_;

@@ -57,6 +57,7 @@ void AudioScrobbler::AddService(ScrobblerServicePtr service) {
   services_.insert(service->name(), service);
 
   QObject::connect(&*service, &ScrobblerService::ErrorMessage, this, &AudioScrobbler::ErrorReceived);
+  QObject::connect(&*service, &ScrobblerService::LoveFailed, this, &AudioScrobbler::LoveFailed);
 
   qLog(Debug) << "Registered scrobbler service" << service->name();
 

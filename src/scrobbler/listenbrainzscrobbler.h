@@ -83,8 +83,9 @@ class ListenBrainzScrobbler : public ScrobblerService {
  private:
   // A love waiting to be sent, along with the number of times sending it has already failed.
   struct LoveRequest {
-    explicit LoveRequest(const QString &_recording_mbid) : recording_mbid(_recording_mbid), attempts(0) {}
+    explicit LoveRequest(const QString &_recording_mbid, const QUrl &_song_url) : recording_mbid(_recording_mbid), song_url(_song_url), attempts(0) {}
     QString recording_mbid;
+    QUrl song_url;
     int attempts;
   };
 
