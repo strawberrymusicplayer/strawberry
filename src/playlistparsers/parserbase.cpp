@@ -24,6 +24,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QString>
+#include <QStringView>
 #include <QRegularExpression>
 #include <QUrl>
 
@@ -242,7 +243,23 @@ QString ParserBase::URLOrFilename(const QUrl &url, const QDir &dir, const Playli
   const QString filename = url.toLocalFile();
 
   if (path_type != PlaylistSettings::PathType::Absolute && QDir::isAbsolutePath(filename)) {
-    const QString relative = dir.relativeFilePath(filename);
+    QString relative = dir.relativeFilePath(filename);
+    if (relative.startsWith("../"_L1)) {
+      const QFileInfo fileinfo(filename);
+      const QString canonical_dir = fileinfo.dir().canonicalPath();
+      if (!canonical_dir.isEmpty()) {
+        const QString resolved = dir.relativeFilePath(QDir(canonical_dir).filePath(fileinfo.fileName()));
+        QStringView original_tail(relative);
+        QStringView resolved_tail(resolved);
+        while (original_tail.startsWith("../"_L1) && resolved_tail.startsWith("../"_L1)) {
+          original_tail = original_tail.sliced(3);
+          resolved_tail = resolved_tail.sliced(3);
+        }
+        if (original_tail.startsWith("../"_L1) && !resolved_tail.startsWith("../"_L1) && !QDir::isAbsolutePath(resolved)) {
+          relative = resolved;
+        }
+      }
+    }
 
     if (!relative.startsWith("../"_L1) || path_type == PlaylistSettings::PathType::Relative) {
       // A path like "Tron: Legacy/01.flac" would be read as a URL, so it needs a path in front of it.
