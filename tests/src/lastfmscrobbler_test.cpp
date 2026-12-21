@@ -457,4 +457,29 @@ TEST_F(LastFMScrobblerTest, LoveSendsSameTrackAsNowPlaying) {
 
 }
 
+TEST_F(LastFMScrobblerTest, LoveFailureIsReported) {
+
+  Song song(Song::Source::LocalFile);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 180'000'000'000LL);
+  song.set_url(QUrl(u"file:///music/title.mp3"_s));
+  QSignalSpy spy(&*scrobbler_, &LastFMScrobbler::LoveFailed);
+  scrobbler_->UpdateNowPlaying(song);
+  ASSERT_TRUE(network_->WaitForRequests(1));
+  network_->FinishReply(0, 200, QByteArray(kNowPlayingReply));
+
+  scrobbler_->Love();
+  ASSERT_TRUE(network_->WaitForRequests(2));
+  network_->FinishReply(1, 200, QByteArray(kServiceOfflineReply));
+  QCoreApplication::processEvents();
+  ASSERT_EQ(1, spy.count());
+  EXPECT_EQ(song.url(), spy.first().value(0).value<Song>().url());
+
+  scrobbler_->Love();
+  ASSERT_TRUE(network_->WaitForRequests(3));
+  network_->FinishReply(2, 200, QByteArray("{}"));
+  QCoreApplication::processEvents();
+  EXPECT_EQ(1, spy.count());
+
+}
+
 }  // namespace

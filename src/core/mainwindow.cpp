@@ -591,6 +591,8 @@ MainWindow::MainWindow(Application *app,
   QObject::connect(ui_->action_love, &QAction::triggered, this, &MainWindow::Love);
   QObject::connect(&*app_->scrobbler(), &AudioScrobbler::ErrorMessage, this, &MainWindow::ShowErrorDialog);
   QObject::connect(&*app_->scrobbler(), &AudioScrobbler::SwitchedOnWhilePlaying, this, &MainWindow::UpdateLoveEnabled);
+  QObject::connect(&*app_->scrobbler(), &AudioScrobbler::LoveFailed, this, &MainWindow::UpdateLoveEnabled);
+  QObject::connect(&*app_->playlist_manager(), &PlaylistManager::CurrentSongMetadataChanged, &*app_->scrobbler(), &AudioScrobbler::UpdateNowPlayingMetadata);
 
   // Playlist view actions
   ui_->action_next_playlist->setShortcuts(QList<QKeySequence>() << QKeySequence::fromString(u"Ctrl+Tab"_s) << QKeySequence::fromString(u"Ctrl+PgDown"_s));
@@ -3789,10 +3791,11 @@ void MainWindow::SetToggleScrobblingIcon(const bool value) {
 
 void MainWindow::Love() {
 
-  app_->scrobbler()->Love();
+  // Disable love before sending it, a love that fails right away enables it again from UpdateLoveEnabled().
   ui_->button_love->setEnabled(false);
   ui_->action_love->setEnabled(false);
   systemtrayicon_->LoveStateChanged(false);
+  app_->scrobbler()->Love();
 
 }
 
