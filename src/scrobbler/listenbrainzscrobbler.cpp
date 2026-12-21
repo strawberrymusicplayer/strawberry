@@ -442,6 +442,15 @@ void ListenBrainzScrobbler::SendNowPlaying(const Song &song) {
 
 }
 
+void ListenBrainzScrobbler::UpdateNowPlayingMetadata(const Song &song) {
+
+  // Keep the scrobble state, only the tags of the same song changed.
+  if (song_playing_.is_valid() && song.url() == song_playing_.url() && song.beginning_nanosec() == song_playing_.beginning_nanosec()) {
+    song_playing_ = song;
+  }
+
+}
+
 void ListenBrainzScrobbler::UpdateNowPlayingRequestFinished(QNetworkReply *reply) {
 
   if (!replies_.contains(reply)) return;
@@ -737,21 +746,26 @@ void ListenBrainzScrobbler::ScrobbleRequestFinished(QNetworkReply *reply, Scrobb
 
 void ListenBrainzScrobbler::Love() {
 
-  if (!song_playing_.is_valid() || !song_playing_.is_metadata_good()) return;
+  if (!song_playing_.is_valid() || !song_playing_.is_metadata_good()) {
+    Q_EMIT LoveFailed(song_playing_);
+    return;
+  }
 
   if (!authenticated()) {
+    Q_EMIT LoveFailed(song_playing_);
     Q_EMIT OpenSettingsDialog();
     return;
   }
 
   if (song_playing_.musicbrainz_recording_id().isEmpty()) {
     Error(tr("Missing MusicBrainz recording ID for %1 %2 %3").arg(song_playing_.artist(), song_playing_.album(), song_playing_.title()));
+    Q_EMIT LoveFailed(song_playing_);
     return;
   }
 
   qLog(Debug) << "ListenBrainz: Queueing love for song" << song_playing_.artist() << song_playing_.album() << song_playing_.title();
 
-  queue_love_ << LoveRequest(song_playing_.musicbrainz_recording_id());
+  queue_love_ << LoveRequest(song_playing_.musicbrainz_recording_id(), song_playing_);
 
   ScheduleFlushRequests();
 
@@ -801,6 +815,7 @@ void ListenBrainzScrobbler::LoveRequestFinished(QNetworkReply *reply, LoveReques
       return;
     }
     Error(json_object_result.error_message);
+    Q_EMIT LoveFailed(love_request.song);
     return;
   }
   const QJsonObject &json_object = json_object_result.json_object;

@@ -57,6 +57,7 @@ void AudioScrobbler::AddService(ScrobblerServicePtr service) {
   services_.insert(service->name(), service);
 
   QObject::connect(&*service, &ScrobblerService::ErrorMessage, this, &AudioScrobbler::ErrorReceived);
+  QObject::connect(&*service, &ScrobblerService::LoveFailed, this, &AudioScrobbler::LoveFailed);
 
   qLog(Debug) << "Registered scrobbler service" << service->name();
 
@@ -143,6 +144,16 @@ void AudioScrobbler::UpdateNowPlaying(const Song &song) {
 
 }
 
+void AudioScrobbler::UpdateNowPlayingMetadata(const Song &song) {
+
+  const QList<ScrobblerServicePtr> services = GetAll();
+  for (ScrobblerServicePtr service : services) {
+    if (!service->enabled()) continue;
+    service->UpdateNowPlayingMetadata(song);
+  }
+
+}
+
 void AudioScrobbler::ClearPlaying() {
 
   const QList<ScrobblerServicePtr> services = GetAll();
@@ -169,10 +180,17 @@ void AudioScrobbler::Scrobble(const Song &song, const qint64 scrobble_point) {
 
 void AudioScrobbler::Love() {
 
+  bool sent = false;
   const QList<ScrobblerServicePtr> services = GetAll();
   for (ScrobblerServicePtr service : services) {
-    if (!service->enabled() || !service->authenticated()) continue;
+    if (!service->enabled() || !service->authenticated() || !service->love_supported()) continue;
     service->Love();
+    sent = true;
+  }
+
+  // No service took the love, for example because none is authenticated, so it can be tried again.
+  if (!sent) {
+    Q_EMIT LoveFailed(Song());
   }
 
 }
