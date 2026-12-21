@@ -170,10 +170,17 @@ void AudioScrobbler::Scrobble(const Song &song, const qint64 scrobble_point) {
 
 void AudioScrobbler::Love() {
 
+  bool sent = false;
   const QList<ScrobblerServicePtr> services = GetAll();
   for (ScrobblerServicePtr service : services) {
     if (!service->enabled() || !service->authenticated()) continue;
     service->Love();
+    sent = true;
+  }
+
+  // No service took the love, for example because none is authenticated, so it can be tried again.
+  if (!sent) {
+    Q_EMIT LoveFailed(QUrl());
   }
 
 }

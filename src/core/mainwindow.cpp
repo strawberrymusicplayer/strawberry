@@ -3779,10 +3779,11 @@ void MainWindow::SetToggleScrobblingIcon(const bool value) {
 
 void MainWindow::Love() {
 
-  app_->scrobbler()->Love();
+  // Disable love before sending it, a love that fails right away enables it again from LoveFailed.
   ui_->button_love->setEnabled(false);
   ui_->action_love->setEnabled(false);
   systemtrayicon_->LoveStateChanged(false);
+  app_->scrobbler()->Love();
 
 }
 
