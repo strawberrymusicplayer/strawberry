@@ -72,6 +72,7 @@ class GstEngineTest {
  public:
   static void SetOutput(GstEngine &engine, const QString &output) { engine.output_ = output; }
   static void SetMidiSoundfont(GstEngine &engine, const QString &soundfont) { engine.midi_soundfont_ = soundfont; }
+  static QString MalformedMidiFileMessage(const QUrl &url) { return GstEngine::MalformedMidiFileMessage(url); }
   // The soundfont of the FluidSynth decoder in the current pipeline, a null string when there is none.
   static QString FluidSynthSoundfont(const GstEngine &engine) {
     if (!engine.current_pipeline_ || !engine.current_pipeline_->pipeline_) return QString();
@@ -998,6 +999,68 @@ TEST_F(GstEngineFadingTest, MidiFileWithoutSynthesizerIsAnError) {
   EXPECT_FALSE(GstEngineTest::HasPipeline(*engine_));
   ASSERT_EQ(1, spy_error.count());
   EXPECT_EQ(GstMidiSynthesizer::MissingMessage(), spy_error.at(0).at(0).toString());
+
+}
+
+// Appends what some programs left after the last track of MIDI files, an incomplete chunk, which GStreamer's MIDI parser refuses.
+static bool AppendJunkAfterLastTrack(const QString &filename) {
+
+  QFile file(filename);
+  if (!file.open(QIODevice::Append)) return false;
+  const QByteArray junk = QByteArray::fromHex("0000000800ff030000ff2f00");
+  return file.write(junk) == junk.size();
+
+}
+
+// A malformed MIDI file is reported as such, with where it may be repaired, other files keep GStreamer's error.
+TEST_F(GstEngineFadingTest, MalformedMidiFileMessageIsOnlyForMalformedMidiFiles) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 1));
+  EXPECT_TRUE(GstEngineTest::MalformedMidiFileMessage(QUrl::fromLocalFile(filename)).isEmpty());
+
+  ASSERT_TRUE(AppendJunkAfterLastTrack(filename));
+  const QString message = GstEngineTest::MalformedMidiFileMessage(QUrl::fromLocalFile(filename));
+  EXPECT_TRUE(message.contains(QDir::toNativeSeparators(filename)));
+  EXPECT_TRUE(message.contains(u"malformed"_s));
+  EXPECT_TRUE(message.contains(u"miditagger"_s));
+
+  // The same data in a file which isn't a MIDI file by its name.
+  const QString other_filename = temp_dir.filePath(u"song.wav"_s);
+  ASSERT_TRUE(QFile::copy(filename, other_filename));
+  EXPECT_TRUE(GstEngineTest::MalformedMidiFileMessage(QUrl::fromLocalFile(other_filename)).isEmpty());
+  EXPECT_TRUE(GstEngineTest::MalformedMidiFileMessage(QUrl::fromLocalFile(temp_dir.filePath(u"missing.mid"_s))).isEmpty());
+
+}
+
+// GStreamer refuses a malformed MIDI file with a general stream error, the error shown says the file is malformed.
+TEST_F(GstEngineFadingTest, MalformedMidiFileIsReported) {
+
+  if (!GstMidiSynthesizer::Available()) {
+    GTEST_SKIP() << "No GStreamer MIDI synthesizer, fluiddec or wildmididec, is installed";
+  }
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 1));
+  ASSERT_TRUE(AppendJunkAfterLastTrack(filename));
+  url_ = QUrl::fromLocalFile(filename);
+
+  QSignalSpy spy_error(&*engine_, &EngineBase::Error);
+  QSignalSpy spy_invalid(&*engine_, &EngineBase::InvalidSongRequested);
+  if (Load()) {
+    engine_->Play(false, 0);
+  }
+  // The pipeline is removed after the error.
+  ASSERT_TRUE(WaitFor([&spy_error]() { return !spy_error.isEmpty(); }));
+
+  ASSERT_EQ(1, spy_error.count());
+  EXPECT_EQ(GstEngineTest::MalformedMidiFileMessage(url_), spy_error.at(0).at(0).toString());
+  // Like other files which can't be played, it's skipped.
+  EXPECT_EQ(1, spy_invalid.count());
 
 }
 

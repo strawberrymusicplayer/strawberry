@@ -163,6 +163,8 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   bool AnyExclusivePipelineActive() const;
 
   static bool IsMidiUrl(const QUrl &url);
+  // GStreamer refuses a malformed MIDI file with a general stream error, this is the error to show instead, or an empty string when the file isn't a malformed MIDI file.
+  static QString MalformedMidiFileMessage(const QUrl &url);
 #ifdef HAVE_ALSA
   // MIDI files are played to an external device by their own pipeline, the audio pipeline is not used then, and the other way around.
   // MIDI files go to the external device when a MIDI port was chosen, otherwise they're played like the other files, through a software synthesizer in the audio pipeline.

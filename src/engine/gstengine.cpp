@@ -44,6 +44,10 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QIODevice>
 #include <QTimeLine>
 #include <QEasingCurve>
 #include <QMetaObject>
@@ -62,7 +66,6 @@
 #include "gstengine.h"
 #include "gstenginepipeline.h"
 #include "gstbufferconsumer.h"
-#include <QFileInfo>
 #include "core/settings.h"
 #include "constants/backendsettings.h"
 #include "tagger/taggermidi.h"
@@ -913,10 +916,15 @@ void GstEngine::HandlePipelineError(const int pipeline_id, const int domain, con
 
   qLog(Error) << "GStreamer error:" << domain << error_code << message;
 
-  Q_EMIT Error(message);
-
-  if (!debugstr.isEmpty()) {
-    Q_EMIT Error(debugstr);
+  const QString malformed_midi_file_message = domain == static_cast<int>(GST_STREAM_ERROR) && current_pipeline_ && current_pipeline_->id() == pipeline_id ? MalformedMidiFileMessage(stream_url_) : QString();
+  if (malformed_midi_file_message.isEmpty()) {
+    Q_EMIT Error(message);
+    if (!debugstr.isEmpty()) {
+      Q_EMIT Error(debugstr);
+    }
+  }
+  else {
+    Q_EMIT Error(malformed_midi_file_message);
   }
 
   if (fadeout_pause_pipeline_ && pipeline_id == fadeout_pause_pipeline_->id()) {
@@ -1523,6 +1531,23 @@ bool GstEngine::IsMidiUrl(const QUrl &url) {
 
 }
 
+QString GstEngine::MalformedMidiFileMessage(const QUrl &url) {
+
+  if (!url.isLocalFile() || !IsMidiUrl(url)) return QString();
+
+  // MIDI files are small, a large file with a MIDI extension is something else.
+  QFile file(url.toLocalFile());
+  if (file.size() > 16 * 1024 * 1024 || !file.open(QIODevice::ReadOnly)) return QString();
+  const QByteArray data = file.readAll();
+  file.close();
+
+  MIDI::FileInfo info;
+  if (MIDI::Parse(data, info) != MIDI::ParseResult::Damaged) return QString();
+
+  return tr("The MIDI file %1 is malformed and can't be played. It may be repairable with miditagger.").arg(QDir::toNativeSeparators(url.toLocalFile()));
+
+}
+
 #ifdef HAVE_ALSA
 
 bool GstEngine::UseMidiDevice(const QUrl &url) const {
@@ -1622,9 +1647,15 @@ void GstEngine::MidiPipelineError(const int pipeline_id, const int domain, const
 
   if (!midi_pipeline_ || midi_pipeline_->id() != pipeline_id) return;
 
-  Q_EMIT Error(message);
-  if (!debugstr.isEmpty()) {
-    Q_EMIT Error(debugstr);
+  const QString malformed_midi_file_message = !output_error && domain == static_cast<int>(GST_STREAM_ERROR) ? MalformedMidiFileMessage(stream_url_) : QString();
+  if (malformed_midi_file_message.isEmpty()) {
+    Q_EMIT Error(message);
+    if (!debugstr.isEmpty()) {
+      Q_EMIT Error(debugstr);
+    }
+  }
+  else {
+    Q_EMIT Error(malformed_midi_file_message);
   }
 
   FinishMidiPipeline();
