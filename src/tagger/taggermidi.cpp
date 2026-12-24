@@ -347,14 +347,35 @@ void RemoveDecoration(QString &text) {
 
 }
 
+// The text of a title line of a karaoke file, without "@T", the decoration and the quotes around it.
+QString KaraokeTitleLine(const QByteArray &text) {
+
+  QString line = Utilities::TextFromData(text.mid(2)).trimmed();
+  RemoveDecoration(line);
+  if (line.size() >= 2 && line.startsWith(u'"') && line.endsWith(u'"')) line = line.mid(1, line.size() - 2).trimmed();
+  return line;
+
+}
+
+// The artist in the second title line of a karaoke file, or an empty string when the line is a credit for the file.
+QString KaraokeArtist(const QString &line) {
+
+  QString artist = line;
+  if (artist.startsWith("by "_L1, Qt::CaseInsensitive)) artist = artist.mid(3).trimmed();
+  static const QStringList kCreditWords = QStringList() << u"karaoke"_s << u"kar "_s << u"kar'"_s << u"kar-"_s << u"sequenc"_s << u"brought to you"_s << u"copyright"_s << u"lyrics"_s << u"midi"_s << u"transcri"_s << u"words"_s << u"music by"_s << u"composed"_s << u"written"_s << u"traditional"_s << u"unknown"_s << u"@"_s << u"http"_s << u"www."_s;
+  for (const QString &word : kCreditWords) {
+    if (artist.contains(word, Qt::CaseInsensitive)) return QString();
+  }
+  return artist;
+
+}
+
 void SetKaraokeTitleAndArtist(const QList<TextEvent> &text_events, MIDI::FileInfo &info) {
 
   QStringList title_lines;
   for (const TextEvent &event : text_events) {
     if (event.text.startsWith("@T")) {
-      QString line = Utilities::TextFromData(event.text.mid(2)).trimmed();
-      RemoveDecoration(line);
-      if (line.size() >= 2 && line.startsWith(u'"') && line.endsWith(u'"')) line = line.mid(1, line.size() - 2).trimmed();
+      const QString line = KaraokeTitleLine(event.text);
       if (!line.isEmpty()) title_lines << line;
     }
   }
@@ -363,13 +384,88 @@ void SetKaraokeTitleAndArtist(const QList<TextEvent> &text_events, MIDI::FileInf
   info.title = title_lines.first();
 
   if (title_lines.count() < 2) return;
-  QString artist = title_lines.at(1);
-  if (artist.startsWith("by "_L1, Qt::CaseInsensitive)) artist = artist.mid(3).trimmed();
-  static const QStringList kCreditWords = QStringList() << u"karaoke"_s << u"kar "_s << u"kar'"_s << u"kar-"_s << u"sequenc"_s << u"brought to you"_s << u"copyright"_s << u"lyrics"_s << u"midi"_s << u"transcri"_s << u"words"_s << u"music by"_s << u"composed"_s << u"written"_s << u"traditional"_s << u"unknown"_s << u"@"_s << u"http"_s << u"www."_s;
-  for (const QString &word : kCreditWords) {
-    if (artist.contains(word, Qt::CaseInsensitive)) return;
+  info.artist = KaraokeArtist(title_lines.at(1));
+
+}
+
+// An event of a track, the time since the event before it, as it was written, and the bytes of the event.
+struct TrackEvent {
+  quint32 delta = 0;
+  QByteArray delta_bytes;  // Empty for a new event, or when the time changed.
+  QByteArray bytes;
+};
+
+void AppendVariableLength(QByteArray &data, const quint32 value) {
+
+  QByteArray bytes(1, static_cast<char>(value & 0x7F));
+  for (quint32 rest = value >> 7; rest > 0; rest >>= 7) {
+    bytes.prepend(static_cast<char>((rest & 0x7F) | 0x80));
   }
-  info.artist = artist;
+  data.append(bytes);
+
+}
+
+// Splits a track into its events, returns false when the track is damaged.
+bool ReadTrackEvents(const QByteArray &data, qsizetype pos, const qsizetype end, QList<TrackEvent> &events) {
+
+  quint8 running_status = 0;
+  while (pos < end) {
+    const qsizetype delta_pos = pos;
+    quint32 delta = 0;
+    if (!ReadVariableLength(data, pos, end, delta) || pos >= end) return false;
+    const qsizetype event_pos = pos;
+    quint8 status = static_cast<quint8>(data[pos]);
+    if (status & 0x80) {
+      ++pos;
+      if (status < 0xF0) running_status = status;
+    }
+    else if (running_status != 0) {
+      status = running_status;
+    }
+    else {
+      return false;
+    }
+    if (status == 0xFF || status == 0xF0 || status == 0xF7) {
+      if (status == 0xFF && pos++ >= end) return false;
+      quint32 size = 0;
+      if (!ReadVariableLength(data, pos, end, size) || pos + static_cast<qsizetype>(size) > end) return false;
+      pos += size;
+    }
+    else if (status >= 0xF0) {
+      // System common and real-time messages are not in files.
+      return false;
+    }
+    else {
+      const quint8 message = status & 0xF0;
+      pos += (message == 0xC0 || message == 0xD0) ? 1 : 2;
+      if (pos > end) return false;
+    }
+    events << TrackEvent{ delta, data.mid(delta_pos, event_pos - delta_pos), data.mid(event_pos, pos - event_pos) };
+  }
+  return true;
+
+}
+
+// The text of a text event, or an empty array for other events.
+QByteArray TextEventText(const QByteArray &bytes) {
+
+  if (bytes.size() < 3 || static_cast<quint8>(bytes[0]) != 0xFF || bytes[1] != 0x01) return QByteArray();
+  qsizetype pos = 2;
+  quint32 size = 0;
+  if (!ReadVariableLength(bytes, pos, bytes.size(), size)) return QByteArray();
+  return bytes.mid(pos, size);
+
+}
+
+// A text event with a title line of a karaoke file, in Latin-1, which karaoke players read, or in UTF-8 for other characters.
+QByteArray KaraokeTitleLineEvent(const QString &line) {
+
+  const bool latin1 = std::all_of(line.cbegin(), line.cend(), [](const QChar c) { return c.unicode() <= 0xFF; });
+  const QByteArray text = "@T" + (latin1 ? line.toLatin1() : line.toUtf8());
+  QByteArray bytes = QByteArray::fromHex("ff01");
+  AppendVariableLength(bytes, static_cast<quint32>(text.size()));
+  bytes.append(text);
+  return bytes;
 
 }
 
@@ -659,6 +755,146 @@ bool MIDI::WriteTags(const QByteArray &data, const Song &song, QByteArray &outpu
 
 }
 
+bool MIDI::WriteKaraokeTitleAndArtist(const QByteArray &data, const QString &title, const QString &artist, QByteArray &output) {
+
+  if (data.size() < 14 || !data.startsWith("MThd")) return false;
+  const qsizetype header_end = 8 + static_cast<qsizetype>(ReadBigEndian(data, 4, 4));
+  if (header_end > data.size()) return false;
+
+  // The tracks are split into events, a damaged file is not written, miditagger can repair it.
+  struct Chunk {
+    QByteArray id;
+    QByteArray payload;
+    QList<TrackEvent> events;
+    bool changed = false;
+  };
+  QList<Chunk> chunks;
+  qsizetype pos = header_end;
+  while (pos < data.size()) {
+    if (data.size() - pos < 8) return false;
+    const qsizetype length = static_cast<qsizetype>(ReadBigEndian(data, pos + 4, 4));
+    if (length > data.size() - pos - 8) return false;
+    Chunk chunk;
+    chunk.id = data.mid(pos, 4);
+    chunk.payload = data.mid(pos + 8, length);
+    if (chunk.id == "MTrk" && !ReadTrackEvents(data, pos + 8, pos + 8 + length, chunk.events)) return false;
+    chunks << chunk;
+    pos += 8 + length;
+  }
+
+  // The title lines which are read as the title and the artist, like in SetKaraokeTitleAndArtist().
+  QList<std::pair<qsizetype, qsizetype>> title_lines;
+  for (qsizetype c = 0; c < chunks.count(); ++c) {
+    for (qsizetype e = 0; e < chunks[c].events.count(); ++e) {
+      const QByteArray text = TextEventText(chunks[c].events[e].bytes);
+      if (text.startsWith("@T") && !KaraokeTitleLine(text).isEmpty()) {
+        title_lines << std::make_pair(c, e);
+      }
+    }
+  }
+
+  // An empty title would make the next line the title.
+  if (title.isEmpty()) {
+    if (title_lines.isEmpty() && artist.isEmpty()) {
+      output = data;
+      return true;
+    }
+    return false;
+  }
+
+  std::pair<qsizetype, qsizetype> title_line;
+  if (title_lines.isEmpty()) {
+    // The title goes after the karaoke header lines, like "@KMIDI KARAOKE FILE", of the first track which has them.
+    qsizetype chunk = -1;
+    qsizetype event = 0;
+    for (qsizetype c = 0; c < chunks.count() && chunk == -1; ++c) {
+      if (chunks[c].id != "MTrk") continue;
+      for (qsizetype e = 0; e < chunks[c].events.count(); ++e) {
+        if (!TextEventText(chunks[c].events[e].bytes).startsWith('@')) break;
+        chunk = c;
+        event = e + 1;
+      }
+    }
+    if (chunk == -1) {
+      for (qsizetype c = 0; c < chunks.count() && chunk == -1; ++c) {
+        if (chunks[c].id == "MTrk") chunk = c;
+      }
+    }
+    if (chunk == -1) return false;
+    chunks[chunk].events.insert(event, TrackEvent{ 0, QByteArray(), KaraokeTitleLineEvent(title) });
+    chunks[chunk].changed = true;
+    title_line = std::make_pair(chunk, event);
+  }
+  else {
+    // A line which already reads as the title is kept as it is, with its decoration.
+    title_line = title_lines.first();
+    TrackEvent &event = chunks[title_line.first].events[title_line.second];
+    if (KaraokeTitleLine(TextEventText(event.bytes)) != title) {
+      event.bytes = KaraokeTitleLineEvent(title);
+      chunks[title_line.first].changed = true;
+    }
+  }
+
+  // The second line is the artist, unless it's a credit for the file, then the artist is added before it.
+  const bool has_artist_line = title_lines.count() >= 2 && !KaraokeArtist(KaraokeTitleLine(TextEventText(chunks[title_lines[1].first].events[title_lines[1].second].bytes))).isEmpty();
+  if (has_artist_line) {
+    Chunk &chunk = chunks[title_lines[1].first];
+    const qsizetype e = title_lines[1].second;
+    if (artist.isEmpty()) {
+      // The time of the removed line is kept, by adding it to the next event.
+      if (e + 1 < chunk.events.count()) {
+        chunk.events[e + 1].delta += chunk.events[e].delta;
+        chunk.events[e + 1].delta_bytes.clear();
+      }
+      chunk.events.removeAt(e);
+      chunk.changed = true;
+    }
+    else if (KaraokeArtist(KaraokeTitleLine(TextEventText(chunk.events[e].bytes))) != artist) {
+      chunk.events[e].bytes = KaraokeTitleLineEvent(artist);
+      chunk.changed = true;
+    }
+  }
+  else if (!artist.isEmpty()) {
+    chunks[title_line.first].events.insert(title_line.second + 1, TrackEvent{ 0, QByteArray(), KaraokeTitleLineEvent(artist) });
+    chunks[title_line.first].changed = true;
+  }
+
+  output = data.left(header_end);
+  for (const Chunk &chunk : std::as_const(chunks)) {
+    QByteArray payload = chunk.payload;
+    if (chunk.changed) {
+      payload.clear();
+      for (const TrackEvent &event : chunk.events) {
+        if (event.delta_bytes.isEmpty()) {
+          AppendVariableLength(payload, event.delta);
+        }
+        else {
+          payload.append(event.delta_bytes);
+        }
+        payload.append(event.bytes);
+      }
+    }
+    output.append(chunk.id);
+    const quint32 length = static_cast<quint32>(payload.size());
+    for (int shift = 24; shift >= 0; shift -= 8) {
+      output.append(static_cast<char>((length >> shift) & 0xFF));
+    }
+    output.append(payload);
+  }
+
+  // The music and the words must be the same as before.
+  FileInfo before;
+  FileInfo after;
+  ParseStandardMidiFile(data, before);
+  if (ParseStandardMidiFile(output, after) != ParseResult::Success || after.length_nanosec != before.length_nanosec || after.lyrics != before.lyrics || after.synced_lyrics != before.synced_lyrics) {
+    qLog(Error) << "Writing the title and the artist to the karaoke file would change it";
+    return false;
+  }
+
+  return true;
+
+}
+
 TaggerResult MIDI::ReadFile(const QFileInfo &fileinfo, Song &song) {
 
   if (!fileinfo.exists()) {
@@ -804,10 +1040,8 @@ TaggerResult TaggerMIDI::WriteFile(const QString &filename, const Song &song, co
     return TaggerResult::ErrorCode::Success;
   }
 
-  // Karaoke players read standard MIDI files, they may not play a karaoke file wrapped in a RIFF MIDI file, so karaoke files are left as they are.
-  if (QFileInfo(filename).suffix().compare("kar"_L1, Qt::CaseInsensitive) == 0) {
-    return TaggerResult::ErrorCode::Unsupported;
-  }
+  // Karaoke players read standard MIDI files, they may not play a karaoke file wrapped in a RIFF MIDI file, so only the title and the artist are written, to the title lines of the karaoke file.
+  const bool karaoke_file = QFileInfo(filename).suffix().compare("kar"_L1, Qt::CaseInsensitive) == 0;
 
   qLog(Debug) << "Saving tags to MIDI file" << filename;
 
@@ -827,7 +1061,7 @@ TaggerResult TaggerMIDI::WriteFile(const QString &filename, const Song &song, co
   file.close();
 
   QByteArray output;
-  if (!MIDI::WriteTags(data, song, output)) {
+  if (karaoke_file ? !MIDI::WriteKaraokeTitleAndArtist(data, song.title(), song.artist(), output) : !MIDI::WriteTags(data, song, output)) {
     qLog(Error) << "MIDI file" << filename << "is damaged or not a MIDI file, the tags are not written";
     return TaggerResult::ErrorCode::FileParseError;
   }

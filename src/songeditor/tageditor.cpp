@@ -395,6 +395,10 @@ void TagEditor::UpdateSelection(const QModelIndexList &indexes) {
   bool compilation_enabled = false;
   bool rating_enabled = false;
   bool comment_enabled = false;
+  bool album_enabled = false;
+  bool track_enabled = false;
+  bool disc_enabled = false;
+  bool year_enabled = false;
   bool titlesort_enabled = false;
   bool artistsort_enabled = false;
   bool albumsort_enabled = false;
@@ -450,6 +454,18 @@ void TagEditor::UpdateSelection(const QModelIndexList &indexes) {
     }
     if (song.comment_supported()) {
       comment_enabled = true;
+    }
+    if (song.album_supported()) {
+      album_enabled = true;
+    }
+    if (song.track_supported()) {
+      track_enabled = true;
+    }
+    if (song.disc_supported()) {
+      disc_enabled = true;
+    }
+    if (song.year_supported()) {
+      year_enabled = true;
     }
     if (song.titlesort_supported()) {
       titlesort_enabled = true;
@@ -537,6 +553,10 @@ void TagEditor::UpdateSelection(const QModelIndexList &indexes) {
   ui_->compilation->setEnabled(compilation_enabled);
   ui_->rating->setEnabled(rating_enabled);
   ui_->comment->setEnabled(comment_enabled);
+  ui_->album->setEnabled(album_enabled);
+  ui_->track->setEnabled(track_enabled);
+  ui_->disc->setEnabled(disc_enabled);
+  ui_->year->setEnabled(year_enabled);
   ui_->titlesort->setEnabled(titlesort_enabled);
   ui_->artistsort->setEnabled(artistsort_enabled);
   ui_->albumsort->setEnabled(albumsort_enabled);

@@ -203,6 +203,65 @@ TEST(TaggerMIDITest, DecoratedTrackNameTitle) {
 
 }
 
+// Reads the title and the artist of the karaoke file written by WriteKaraokeTitleAndArtist().
+static MIDI::FileInfo WriteKaraoke(const QByteArray &data, const QString &title, const QString &artist, QByteArray &output) {
+
+  MIDI::FileInfo info;
+  if (MIDI::WriteKaraokeTitleAndArtist(data, title, artist, output)) {
+    MIDI::Parse(output, info);
+  }
+  return info;
+
+}
+
+TEST(TaggerMIDITest, WriteKaraokeTitleAndArtist) {
+
+  // The first title line is the title, the second the artist, the other lines and events are kept.
+  QByteArray output;
+  MIDI::FileInfo info = WriteKaraoke(KaraokeFile(), u"New Title"_s, u"New Artist"_s, output);
+  EXPECT_EQ(u"New Title"_s, info.title);
+  EXPECT_EQ(u"New Artist"_s, info.artist);
+  EXPECT_EQ(KaraokeFile("@TNew Artist", "@TNew Title"), output);
+
+  // Lines which already read as the title and the artist are kept, with their decoration.
+  const QByteArray decorated = KaraokeFile("@T>>> The Band <<<", "@T>>> Dancing Song <<<");
+  ASSERT_TRUE(MIDI::WriteKaraokeTitleAndArtist(decorated, u"Dancing Song"_s, u"The Band"_s, output));
+  EXPECT_EQ(decorated, output);
+
+  // A credit in the second line is not the artist, the artist is added before it.
+  info = WriteKaraoke(KaraokeFile("@TKaraoke by Someone"), u"Dancing Song"_s, u"The Band"_s, output);
+  EXPECT_EQ(u"The Band"_s, info.artist);
+  EXPECT_TRUE(output.contains("@TKaraoke by Someone"));
+
+  // Characters which are not in Latin-1 are written in UTF-8.
+  info = WriteKaraoke(KaraokeFile(), u"上を向いて歩こう"_s, u"Björk"_s, output);
+  EXPECT_EQ(u"上を向いて歩こう"_s, info.title);
+  EXPECT_EQ(u"Björk"_s, info.artist);
+  EXPECT_TRUE(output.contains("@TBj\xF6rk"));
+
+  // Without an artist the artist line is removed, its time goes to the next event, so the words keep their times.
+  const QByteArray words = Meta(0, 0x01, "@TDancing Song") + Meta(96, 0x01, "@TThe Band") + Meta(96, 0x01, "\\Hello") + Meta(192, 0x01, "/world") + kEndOfTrack;
+  const QByteArray timed = Header(0, 1, 96) + Track(Meta(0, 0x01, "@KMIDI KARAOKE FILE") + words);
+  info = WriteKaraoke(timed, u"Dancing Song"_s, QString(), output);
+  EXPECT_EQ(u"Dancing Song"_s, info.title);
+  EXPECT_TRUE(info.artist.isEmpty());
+  EXPECT_EQ(u"[00:01.00]Hello\n[00:02.00]world"_s, info.synced_lyrics);
+  EXPECT_FALSE(output.contains("The Band"));
+
+  // A file without title lines gets them after the karaoke header lines.
+  const QByteArray untitled = Header(0, 1, 96) + Track(Meta(0, 0x01, "@KMIDI KARAOKE FILE") + Meta(0, 0x01, "@LENGL") + Meta(192, 0x01, "\\Hello") + kEndOfTrack);
+  info = WriteKaraoke(untitled, u"Dancing Song"_s, u"The Band"_s, output);
+  EXPECT_EQ(u"Dancing Song"_s, info.title);
+  EXPECT_EQ(u"The Band"_s, info.artist);
+  EXPECT_EQ(Header(0, 1, 96) + Track(Meta(0, 0x01, "@KMIDI KARAOKE FILE") + Meta(0, 0x01, "@LENGL") + Meta(0, 0x01, "@TDancing Song") + Meta(0, 0x01, "@TThe Band") + Meta(192, 0x01, "\\Hello") + kEndOfTrack), output);
+
+  // Damaged files, files which are not standard MIDI files and an empty title which would make the artist the title are not written.
+  EXPECT_FALSE(MIDI::WriteKaraokeTitleAndArtist(KaraokeFile() + QByteArray::fromHex("0000000800ff03"), u"Title"_s, u"Artist"_s, output));
+  EXPECT_FALSE(MIDI::WriteKaraokeTitleAndArtist(RiffMidi(KaraokeFile(), QByteArray()), u"Title"_s, u"Artist"_s, output));
+  EXPECT_FALSE(MIDI::WriteKaraokeTitleAndArtist(KaraokeFile(), QString(), u"Artist"_s, output));
+
+}
+
 TEST(TaggerMIDITest, ReadKaraokeFileLyrics) {
 
   QTemporaryDir temp_dir;
@@ -229,16 +288,38 @@ TEST(TaggerMIDITest, ReadKaraokeFileLyrics) {
   EXPECT_FALSE(song.lyrics_supported());
   EXPECT_FALSE(song.synced_lyrics_supported());
 
-  // Tags are not written to karaoke files, so they stay standard MIDI files for karaoke players.
-  EXPECT_FALSE(song.write_tags_supported());
-  EXPECT_FALSE(song.IsEditable());
+  // Only the title and the artist are written to karaoke files, in their title lines, so they stay standard MIDI files for karaoke players.
+  EXPECT_TRUE(song.write_tags_supported());
+  EXPECT_TRUE(song.IsEditable());
+  EXPECT_TRUE(song.is_karaoke_file());
+  EXPECT_FALSE(song.album_supported());
+  EXPECT_FALSE(song.track_supported());
+  EXPECT_FALSE(song.disc_supported());
+  EXPECT_FALSE(song.year_supported());
+  EXPECT_FALSE(song.genre_supported());
+  EXPECT_FALSE(song.comment_supported());
   Song tagged_song(song);
   tagged_song.set_title(u"New Title"_s);
-  EXPECT_EQ(TaggerResult::ErrorCode::Unsupported, TaggerMIDI().WriteFile(filename, tagged_song, SaveTagsOption::Tags, SaveTagCoverData(), TagID3v2Version::Default).error_code);
+  tagged_song.set_artist(u"New Artist"_s);
+  tagged_song.set_album(u"Not Written"_s);
+  ASSERT_TRUE(TaggerMIDI().WriteFile(filename, tagged_song, SaveTagsOption::Tags, SaveTagCoverData(), TagID3v2Version::Default).success());
   {
     QFile file(filename);
     ASSERT_TRUE(file.open(QIODevice::ReadOnly));
-    EXPECT_EQ(KaraokeFile(), file.readAll());
+    EXPECT_TRUE(file.readAll().startsWith("MThd"));
+  }
+  Song written_song;
+  ASSERT_TRUE(TaggerMIDI().ReadFile(filename, written_song).success());
+  EXPECT_EQ(u"New Title"_s, written_song.title());
+  EXPECT_EQ(u"New Artist"_s, written_song.artist());
+  EXPECT_TRUE(written_song.album().isEmpty());
+  EXPECT_EQ(song.lyrics(), written_song.lyrics());
+  EXPECT_EQ(song.synced_lyrics(), written_song.synced_lyrics());
+  EXPECT_EQ(song.length_nanosec(), written_song.length_nanosec());
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    ASSERT_EQ(file.write(KaraokeFile()), KaraokeFile().size());
   }
 
   // Lyrics stored in the database and an LRC file take precedence over the lyrics in the file.

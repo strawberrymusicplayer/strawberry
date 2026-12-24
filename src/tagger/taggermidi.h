@@ -35,7 +35,7 @@ namespace MIDI {
 // Tags are written by wrapping a standard MIDI file in a RIFF MIDI file, the MIDI data is kept as it is, so it plays the same.
 // Karaoke files (.kar) are standard MIDI files with the title in @T text events and the words in text events.
 // The lyrics are read from the lyric events, or the words of a karaoke file, as plain and as synchronized lyrics, they are not written.
-// Tags are not written to karaoke files, karaoke players may not play them wrapped in a RIFF MIDI file.
+// Only the title and the artist are written to karaoke files, in their title lines, karaoke players may not play them wrapped in a RIFF MIDI file.
 
 struct FileInfo {
   qint64 length_nanosec = 0;
@@ -66,6 +66,9 @@ ParseResult ParseStandardMidiFile(const QByteArray &data, FileInfo &info);
 bool HasMidiHeader(const QByteArray &data);
 // The file with the tags of the song in its INFO chunk, returns false when the data is not a MIDI file which can be written, like a damaged RIFF file.
 bool WriteTags(const QByteArray &data, const Song &song, QByteArray &output);
+// The karaoke file with the title and the artist in its first two title lines, which karaoke players show, the file stays a standard MIDI file.
+// Returns false when the file is damaged or not a standard MIDI file, or for an empty title with title lines or an artist, which would make the next line the title.
+bool WriteKaraokeTitleAndArtist(const QByteArray &data, const QString &title, const QString &artist, QByteArray &output);
 TaggerResult ReadFile(const QFileInfo &fileinfo, Song &song);
 
 }  // namespace MIDI

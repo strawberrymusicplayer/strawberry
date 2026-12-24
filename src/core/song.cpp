@@ -751,7 +751,7 @@ bool Song::write_tags_supported() const {
          d->filetype_ == FileType::DSF ||
          d->filetype_ == FileType::DSDIFF ||
          d->filetype_ == FileType::WAV ||
-         (d->filetype_ == FileType::MIDI && !d->url_.path().endsWith(".kar"_L1, Qt::CaseInsensitive));
+         d->filetype_ == FileType::MIDI;
 
 }
 
@@ -801,7 +801,7 @@ bool Song::grouping_supported() const {
 }
 
 bool Song::genre_supported() const {
-  return additional_tags_supported() || d->filetype_ == FileType::ASF || d->filetype_ == FileType::MIDI;
+  return additional_tags_supported() || d->filetype_ == FileType::ASF || (d->filetype_ == FileType::MIDI && !is_karaoke_file());
 }
 
 bool Song::compilation_supported() const {
@@ -827,7 +827,29 @@ bool Song::rating_supported() const {
 }
 
 bool Song::comment_supported() const {
-  return additional_tags_supported() || d->filetype_ == FileType::MIDI;
+  return additional_tags_supported() || (d->filetype_ == FileType::MIDI && !is_karaoke_file());
+}
+
+// Only the title and the artist are written to karaoke files, in their title lines, so they stay standard MIDI files for karaoke players.
+bool Song::is_karaoke_file() const {
+  return d->filetype_ == FileType::MIDI && d->url_.path().endsWith(".kar"_L1, Qt::CaseInsensitive);
+}
+
+bool Song::album_supported() const {
+  return !is_karaoke_file();
+}
+
+bool Song::track_supported() const {
+  return !is_karaoke_file();
+}
+
+// The INFO chunk of MIDI files has no disc number.
+bool Song::disc_supported() const {
+  return d->filetype_ != FileType::MIDI;
+}
+
+bool Song::year_supported() const {
+  return !is_karaoke_file();
 }
 
 bool Song::lyrics_supported() const {

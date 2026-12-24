@@ -438,6 +438,11 @@ class Song {
   bool compilation_supported() const;
   bool rating_supported() const;
   bool comment_supported() const;
+  bool album_supported() const;
+  bool track_supported() const;
+  bool disc_supported() const;
+  bool year_supported() const;
+  bool is_karaoke_file() const;
   bool lyrics_supported() const;
   bool synced_lyrics_supported() const;
 
