@@ -211,6 +211,12 @@ class GstEnginePipeline : public QObject {
   static void ElementRemovedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self);
   static void PadAddedCallback(GstElement *element, GstPad *pad, gpointer self);
   static void ElementSetupCallback(GstElement *playbin, GstElement *element, gpointer self);
+  // The start of the segment the MIDI decoder is playing, and whether its first buffer in that segment has been seen.
+  struct MidiDecoderSegment {
+    GstClockTime start = 0;
+    bool first_buffer_pending = true;
+  };
+  static GstPadProbeReturn MidiDecoderStartProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data);
   static void SourceSetupCallback(GstElement *playbin, GstElement *source, gpointer self);
   static void PauseDecodebin3(GstElement *playbin);
   static void NotifyVolumeCallback(GstElement *element, GParamSpec *param_spec, gpointer self);

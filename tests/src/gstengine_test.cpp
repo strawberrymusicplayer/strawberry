@@ -20,6 +20,7 @@
 #include <atomic>
 #include <memory>
 #include <thread>
+#include <tuple>
 
 #include "gtest_include.h"
 
@@ -565,6 +566,40 @@ class GstEngineTest {
   static void LockSeekSection(GstEngine &engine) { engine.current_pipeline_->mutex_seek_section_.lock(); }
   static void UnlockSeekSection(GstEngine &engine) { engine.current_pipeline_->mutex_seek_section_.unlock(); }
 
+  using MidiDecoderSegment = GstEnginePipeline::MidiDecoderSegment;
+  using BufferTimes = std::tuple<GstClockTime, GstClockTime, GstClockTime>;
+
+  // Passes a segment which starts at the given time to the probe on the output of the MIDI decoder.
+  static void ProbeMidiDecoderSegment(MidiDecoderSegment &segment, const GstClockTime start) {
+    GstSegment gst_segment;
+    gst_segment_init(&gst_segment, GST_FORMAT_TIME);
+    gst_segment.start = start;
+    gst_segment.time = start;
+    gst_segment.position = start;
+    GstEvent *event = gst_event_new_segment(&gst_segment);
+    GstPadProbeInfo info {};
+    info.type = GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM;
+    info.data = event;
+    GstEnginePipeline::MidiDecoderStartProbeCallback(nullptr, &info, &segment);
+    gst_event_unref(event);
+  }
+
+  // Passes a buffer to the probe on the output of the MIDI decoder, and returns its decoding and presentation timestamps and duration after the probe.
+  static BufferTimes ProbeMidiDecoderBuffer(MidiDecoderSegment &segment, const GstClockTime timestamp, const GstClockTime duration) {
+    GstBuffer *buffer = gst_buffer_new();
+    GST_BUFFER_DTS(buffer) = timestamp;
+    GST_BUFFER_PTS(buffer) = timestamp;
+    GST_BUFFER_DURATION(buffer) = duration;
+    GstPadProbeInfo info {};
+    info.type = GST_PAD_PROBE_TYPE_BUFFER;
+    info.data = buffer;
+    GstEnginePipeline::MidiDecoderStartProbeCallback(nullptr, &info, &segment);
+    buffer = GST_PAD_PROBE_INFO_BUFFER(&info);
+    const BufferTimes times(GST_BUFFER_DTS(buffer), GST_BUFFER_PTS(buffer), GST_BUFFER_DURATION(buffer));
+    gst_buffer_unref(buffer);
+    return times;
+  }
+
   // Passes a buffer which ends after the end of the section to the buffer probe, when the next section of the same file is queued, like playing a multipart file does.
   static void ProbeBufferAfterSectionEnd(GstEngine &engine, const QUrl &url, const qint64 section_end_nanosec) {
     GstEnginePipelinePtr pipeline = engine.current_pipeline_;
@@ -902,6 +937,33 @@ TEST_F(GstEngineFadingTest, MidiFileIsPlayedBySoftwareSynthesizerWithoutMidiPort
   EXPECT_TRUE(WaitForPipeline([this]() { return engine_->position_nanosec() >= 3 * kNsecPerSec; }));
 
   engine_->Stop();
+
+}
+
+// The sink waits for its clock to reach the time of the first buffer before rendering it, and the clock of pipewiresink doesn't run before the sink has rendered a buffer, so the first buffer of the MIDI decoder has to start at the start of the segment, or the playback doesn't start.
+TEST(GstEnginePipelineMidiDecoderTest, FirstBufferStartsAtTheSegmentStart) {
+
+  InitializeGStreamer();
+
+  GstEngineTest::MidiDecoderSegment segment;
+
+  // fluiddec's first buffer starts one 10 ms tick after the start of the segment.
+  GstEngineTest::ProbeMidiDecoderSegment(segment, 0);
+  EXPECT_EQ(GstEngineTest::BufferTimes(0, 0, 20 * GST_MSECOND), GstEngineTest::ProbeMidiDecoderBuffer(segment, 10 * GST_MSECOND, 10 * GST_MSECOND));
+  // The next buffers are left as they are.
+  EXPECT_EQ(GstEngineTest::BufferTimes(20 * GST_MSECOND, 20 * GST_MSECOND, 10 * GST_MSECOND), GstEngineTest::ProbeMidiDecoderBuffer(segment, 20 * GST_MSECOND, 10 * GST_MSECOND));
+
+  // After a seek, midiparse plays the file again from the beginning, and the sink drops the buffers before the start of the segment.
+  GstEngineTest::ProbeMidiDecoderSegment(segment, 5 * GST_SECOND);
+  EXPECT_EQ(GstEngineTest::BufferTimes(10 * GST_MSECOND, 10 * GST_MSECOND, 10 * GST_MSECOND), GstEngineTest::ProbeMidiDecoderBuffer(segment, 10 * GST_MSECOND, 10 * GST_MSECOND));
+
+  // A segment which doesn't start at the beginning.
+  GstEngineTest::ProbeMidiDecoderSegment(segment, 5 * GST_SECOND);
+  EXPECT_EQ(GstEngineTest::BufferTimes(5 * GST_SECOND, 5 * GST_SECOND, 20 * GST_MSECOND), GstEngineTest::ProbeMidiDecoderBuffer(segment, 5 * GST_SECOND + 10 * GST_MSECOND, 10 * GST_MSECOND));
+
+  // A buffer which starts at the start of the segment is left as it is.
+  GstEngineTest::ProbeMidiDecoderSegment(segment, 0);
+  EXPECT_EQ(GstEngineTest::BufferTimes(0, 0, 10 * GST_MSECOND), GstEngineTest::ProbeMidiDecoderBuffer(segment, 0, 10 * GST_MSECOND));
 
 }
 
