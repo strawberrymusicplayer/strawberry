@@ -65,6 +65,33 @@ QByteArray Bytes(const std::initializer_list<int> bytes) {
 
 const QByteArray kEndOfTrack = Bytes({0x00, 0xFF, 0x2F, 0x00});
 
+QByteArray LittleEndian32(const quint32 value) {
+
+  QByteArray data;
+  for (int i = 0; i < 4; ++i) {
+    data.append(static_cast<char>((value >> (8 * i)) & 0xFF));
+  }
+  return data;
+
+}
+
+// A RIFF chunk, padded to an even length.
+QByteArray Chunk(const QByteArray &id, const QByteArray &body) {
+  return id + LittleEndian32(static_cast<quint32>(body.size())) + body + (body.size() % 2 ? QByteArray(1, '\0') : QByteArray());
+}
+
+QByteArray InfoString(const QString &text) {
+  return text.toUtf8() + QByteArray(1, '\0');
+}
+
+QByteArray RiffMidi(const QByteArray &smf, const QByteArray &info_fields) {
+
+  QByteArray body = QByteArray("RMID") + Chunk("data", smf);
+  if (!info_fields.isEmpty()) body += Chunk("LIST", QByteArray("INFO") + info_fields);
+  return QByteArray("RIFF") + LittleEndian32(static_cast<quint32>(body.size())) + body;
+
+}
+
 TEST(TaggerMIDITest, LengthAtDefaultTempo) {
 
   // 192 ticks at 96 ticks per beat is 2 beats, at the default 120 beats per minute that is 1 second.
@@ -145,6 +172,61 @@ TEST(TaggerMIDITest, DamagedFileKeepsTheLengthBeforeTheDamage) {
   MIDI::FileInfo info;
   EXPECT_EQ(MIDI::ParseResult::Damaged, MIDI::Parse(data, info));
   EXPECT_EQ(kNsecPerSec, info.length_nanosec);
+
+}
+
+TEST(TaggerMIDITest, RiffMidiWithInfoTags) {
+
+  // An odd length MIDI file, so the data chunk is padded.
+  const QByteArray smf = Header(0, 1, 96) + Track(Bytes({0x00, 0xFF, 0x03, 0x04, 'O', 'l', 'd', 's', 0x00, 0x90, 60, 100, 0x81, 0x40, 0x80, 60, 0}) + kEndOfTrack);
+  ASSERT_EQ(1, smf.size() % 2);
+  const QByteArray info = Chunk("INAM", InfoString(u"Three Little Birds"_s)) + Chunk("IART", InfoString(u"Bob Marley"_s)) + Chunk("IPRD", InfoString(u"Exodus"_s)) + Chunk("IGNR", InfoString(u"Reggae"_s)) + Chunk("ICRD", InfoString(u"1977-06-03"_s)) + Chunk("ITRK", InfoString(u"4/10"_s)) + Chunk("ICMT", InfoString(u"Björk"_s)) + Chunk("ISFT", InfoString(u"miditagger"_s));
+  const QByteArray data = RiffMidi(smf, info);
+
+  EXPECT_TRUE(MIDI::HasMidiHeader(data.left(12)));
+  MIDI::FileInfo file_info;
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(data, file_info));
+  EXPECT_EQ(kNsecPerSec, file_info.length_nanosec);
+  // The INFO title replaces the name of the first track.
+  EXPECT_EQ(u"Three Little Birds"_s, file_info.title);
+  EXPECT_EQ(u"Bob Marley"_s, file_info.artist);
+  EXPECT_EQ(u"Exodus"_s, file_info.album);
+  EXPECT_EQ(u"Reggae"_s, file_info.genre);
+  EXPECT_EQ(1977, file_info.year);
+  EXPECT_EQ(4, file_info.track);
+  EXPECT_EQ(u"Björk"_s, file_info.comment);
+
+}
+
+TEST(TaggerMIDITest, RiffMidiWithoutTagsAndOldEncodings) {
+
+  const QByteArray smf = Header(0, 1, 96) + Track(Bytes({0x00, 0xFF, 0x03, 0x04, 'N', 'a', 'm', 'e', 0x00, 0x90, 60, 100, 0x81, 0x40, 0x80, 60, 0}) + kEndOfTrack);
+
+  MIDI::FileInfo file_info;
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(RiffMidi(smf, QByteArray()), file_info));
+  EXPECT_EQ(u"Name"_s, file_info.title);
+  EXPECT_TRUE(file_info.artist.isEmpty());
+
+  // Older software writes Latin-1, which is not valid UTF-8.
+  MIDI::FileInfo latin1_info;
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(RiffMidi(smf, Chunk("IART", QByteArray("Bj\xf6rk", 5) + QByteArray(1, '\0'))), latin1_info));
+  EXPECT_EQ(u"Björk"_s, latin1_info.artist);
+
+}
+
+TEST(TaggerMIDITest, RiffFilesWhichAreNotMidi) {
+
+  MIDI::FileInfo info;
+  // A WAV file with a MIDI extension, as found in a real MIDI collection.
+  const QByteArray wave = QByteArray("RIFF") + LittleEndian32(16) + QByteArray("WAVEfmt ") + LittleEndian32(0);
+  EXPECT_FALSE(MIDI::HasMidiHeader(wave));
+  EXPECT_EQ(MIDI::ParseResult::NotMIDI, MIDI::Parse(wave, info));
+  // RIFF MIDI without the data chunk.
+  EXPECT_EQ(MIDI::ParseResult::NotMIDI, MIDI::Parse(RiffMidi(QByteArray(), Chunk("INAM", InfoString(u"Title"_s))).replace("data", "junk"), info));
+  // A data chunk longer than the file.
+  QByteArray cut = RiffMidi(Header(0, 1, 96) + Track(kEndOfTrack), QByteArray());
+  cut.truncate(cut.size() - 4);
+  EXPECT_EQ(MIDI::ParseResult::Damaged, MIDI::Parse(cut, info));
 
 }
 

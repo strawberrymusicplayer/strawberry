@@ -29,6 +29,7 @@
 #include <QFile>
 #include <QUrl>
 #include <QDateTime>
+#include <QStringDecoder>
 
 #include "constants/timeconstants.h"
 #include "core/logging.h"
@@ -69,6 +70,57 @@ bool ReadVariableLength(const QByteArray &data, qsizetype &pos, const qsizetype 
 
 }
 
+quint32 ReadLittleEndian32(const QByteArray &data, const qsizetype pos) {
+
+  quint32 value = 0;
+  for (int i = 3; i >= 0; --i) {
+    value = (value << 8) | static_cast<quint8>(data[pos + i]);
+  }
+  return value;
+
+}
+
+// The INFO strings end with a zero byte, the encoding is not given, UTF-8 is used when it's valid, else Latin-1, which older software writes.
+QString DecodeInfoString(const QByteArray &value) {
+
+  const qsizetype null_pos = value.indexOf('\0');
+  const QByteArray text = null_pos == -1 ? value : value.left(null_pos);
+  QStringDecoder decoder(QStringDecoder::Utf8);
+  const QString decoded = decoder(text);
+  return (decoder.hasError() ? QString::fromLatin1(text) : decoded).trimmed();
+
+}
+
+// Reads the fields of a RIFF INFO list, the same fields as in WAV files.
+void ReadInfoChunk(const QByteArray &info, MIDI::FileInfo &tags) {
+
+  qsizetype pos = 0;
+  while (pos + 8 <= info.size()) {
+    const QByteArray field_id = info.mid(pos, 4);
+    const qsizetype size = static_cast<qsizetype>(ReadLittleEndian32(info, pos + 4));
+    if (size > info.size() - pos - 8) break;
+    const QString value = DecodeInfoString(info.mid(pos + 8, size));
+    if (field_id == "INAM") tags.title = value;
+    else if (field_id == "IART") tags.artist = value;
+    else if (field_id == "IPRD") tags.album = value;
+    else if (field_id == "IGNR") tags.genre = value;
+    else if (field_id == "ICMT") tags.comment = value;
+    else if (field_id == "ICRD") {
+      // A year, or a date starting with the year.
+      bool ok = false;
+      const int year = value.left(4).toInt(&ok);
+      if (ok && year > 0) tags.year = year;
+    }
+    else if (field_id == "ITRK") {
+      bool ok = false;
+      const int track = value.section(u'/', 0, 0).toInt(&ok);
+      if (ok && track > 0) tags.track = track;
+    }
+    pos += 8 + size + (size % 2);
+  }
+
+}
+
 // Converts ticks to nanoseconds at one tempo, without overflowing for long files.
 quint64 TicksToNanosec(const quint64 ticks, const quint64 tempo_usec, const quint64 division) {
 
@@ -86,7 +138,67 @@ bool MIDI::IsSupportedFormat(const QFileInfo &fileinfo) {
 
 }
 
+bool MIDI::HasMidiHeader(const QByteArray &data) {
+
+  return data.startsWith("MThd") || (data.size() >= 12 && data.startsWith("RIFF") && data.mid(8, 4) == "RMID");
+
+}
+
 MIDI::ParseResult MIDI::Parse(const QByteArray &data, FileInfo &info) {
+
+  if (!data.startsWith("RIFF")) {
+    return ParseStandardMidiFile(data, info);
+  }
+  if (data.size() < 12 || data.mid(8, 4) != "RMID") {
+    return ParseResult::NotMIDI;
+  }
+
+  // The chunks of the RIFF file, the MIDI data is in the "data" chunk, the tags are in the "LIST" chunk of the "INFO" type.
+  // The sizes are little endian, and a chunk of odd size is followed by a padding byte.
+  const qsizetype riff_end = std::min(data.size(), static_cast<qsizetype>(8) + static_cast<qsizetype>(ReadLittleEndian32(data, 4)));
+  QByteArray midi_data;
+  FileInfo tags;
+  bool damaged = false;
+  qsizetype pos = 12;
+  while (pos + 8 <= riff_end) {
+    const QByteArray chunk_id = data.mid(pos, 4);
+    const qsizetype size = static_cast<qsizetype>(ReadLittleEndian32(data, pos + 4));
+    if (size > riff_end - pos - 8) {
+      damaged = true;
+      break;
+    }
+    if (chunk_id == "data" && midi_data.isEmpty()) {
+      midi_data = data.mid(pos + 8, size);
+    }
+    else if (chunk_id == "LIST" && size >= 4 && data.mid(pos + 8, 4) == "INFO") {
+      ReadInfoChunk(data.mid(pos + 12, size - 4), tags);
+    }
+    pos += 8 + size + (size % 2);
+  }
+
+  if (midi_data.isEmpty()) {
+    return damaged ? ParseResult::Damaged : ParseResult::NotMIDI;
+  }
+
+  const ParseResult result = ParseStandardMidiFile(midi_data, info);
+  if (result == ParseResult::NotMIDI || result == ParseResult::Unsupported) {
+    return result;
+  }
+
+  // The tags in the INFO chunk replace the name of the first track.
+  if (!tags.title.isEmpty()) info.title = tags.title;
+  info.artist = tags.artist;
+  info.album = tags.album;
+  info.genre = tags.genre;
+  info.comment = tags.comment;
+  info.year = tags.year;
+  info.track = tags.track;
+
+  return damaged ? ParseResult::Damaged : result;
+
+}
+
+MIDI::ParseResult MIDI::ParseStandardMidiFile(const QByteArray &data, FileInfo &info) {
 
   if (data.size() < 14 || !data.startsWith("MThd")) {
     return ParseResult::NotMIDI;
@@ -260,9 +372,14 @@ TaggerResult MIDI::ReadFile(const QFileInfo &fileinfo, Song &song) {
   song.set_lastseen(QDateTime::currentSecsSinceEpoch());
   song.set_init_from_file(true);
 
-  if (!info.title.isEmpty()) {
-    song.set_title(info.title);
-  }
+  // Set also when empty, so a tag removed from the file is removed from the song when it's read again.
+  song.set_title(info.title);
+  song.set_artist(info.artist);
+  song.set_album(info.album);
+  song.set_genre(info.genre);
+  song.set_comment(info.comment);
+  song.set_year(info.year);
+  song.set_track(info.track);
   song.set_length_nanosec(info.length_nanosec);
   song.set_filetype(Song::FileType::MIDI);
   song.set_valid(true);
@@ -285,7 +402,7 @@ TaggerResult TaggerMIDI::IsMediaFile(const QString &filename) const {
     return TaggerResult(TaggerResult::ErrorCode::FileOpenError, file.errorString());
   }
 
-  return file.read(4) == "MThd" ? TaggerResult::ErrorCode::Success : TaggerResult::ErrorCode::Unsupported;
+  return MIDI::HasMidiHeader(file.read(12)) ? TaggerResult::ErrorCode::Success : TaggerResult::ErrorCode::Unsupported;
 
 }
 
