@@ -981,10 +981,17 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
         QString fingerprint;
 #ifdef HAVE_SONGTRACKING
         if (song_tracking_) {
-          Chromaprinter chromaprinter(file);
-          fingerprint = chromaprinter.CreateFingerprint();
-          if (fingerprint.isEmpty()) {
-            fingerprint = "NONE"_L1;
+          // The fingerprint is of the audio, so it's only made again when the media file changed, not when the tags are read again because only the CUE sheet, the LRC file or the album art changed, or because the whole collection is rescanned.
+          const bool media_file_changed = matching_song.filesize() != fileinfo.size() || matching_song.mtime() != std::max(fileinfo.lastModified().toSecsSinceEpoch(), matching_song_cue_mtime);
+          if (!media_file_changed && !matching_song.fingerprint().isEmpty() && matching_song.fingerprint() != "NONE"_L1) {
+            fingerprint = matching_song.fingerprint();
+          }
+          else {
+            Chromaprinter chromaprinter(file);
+            fingerprint = chromaprinter.CreateFingerprint();
+            if (fingerprint.isEmpty()) {
+              fingerprint = "NONE"_L1;
+            }
           }
         }
 #endif
@@ -1456,7 +1463,7 @@ void CollectionWatcher::UpdateCueAssociatedSongs(const QString &fingerprint,
   for (Song new_cue_song : cue_songs) {
     new_cue_song.set_source(source_);
     new_cue_song.set_directory_id(t.dir_id());
-    PerformEBUR128Analysis(new_cue_song);
+    PerformEBUR128Analysis(new_cue_song, sections_map.value(static_cast<quint64>(new_cue_song.beginning_nanosec())));
     new_cue_song.set_fingerprint(fingerprint);
 
     if (sections_map.contains(static_cast<quint64>(new_cue_song.beginning_nanosec()))) {  // Changed section
@@ -1638,7 +1645,7 @@ bool CollectionWatcher::UpdateNonCueAssociatedSong(const QString &file,
     song_on_disk.set_source(source_);
     song_on_disk.set_directory_id(t.dir_id());
     song_on_disk.set_id(matching_song.id());
-    PerformEBUR128Analysis(song_on_disk);
+    PerformEBUR128Analysis(song_on_disk, matching_song);
     song_on_disk.set_fingerprint(fingerprint);
     song_on_disk.set_art_automatic(art_automatic);
     song_on_disk.set_art_automatic_mtime(ArtAutomaticMtime(art_automatic, art_automatic_mtimes));
@@ -1772,11 +1779,31 @@ void CollectionWatcher::AddChangedSong(const Song &matching_song, const Song &ne
 
 }
 
-void CollectionWatcher::PerformEBUR128Analysis(Song &song) const {
+bool CollectionWatcher::HasSameAudio(const Song &song, const Song &collection_song) {
+
+  // The same media file, unchanged, and for CUE songs the same part of it.
+  // The mtime of CUE songs is the later of the media file's and the CUE sheet's, so a changed CUE sheet counts as changed audio too.
+  return collection_song.is_valid() &&
+         song.mtime() == collection_song.mtime() &&
+         song.filesize() == collection_song.filesize() &&
+         song.has_cue() == collection_song.has_cue() &&
+         song.beginning_nanosec() == collection_song.beginning_nanosec() &&
+         (!song.has_cue() || song.end_nanosec() == collection_song.end_nanosec());
+
+}
+
+void CollectionWatcher::PerformEBUR128Analysis(Song &song, const Song &collection_song) const {
 
   if (!song_ebur128_loudness_analysis_) return;
 
 #ifdef HAVE_EBUR128
+  // The loudness is of the audio, analysing it decodes the whole file, so the measures are kept when only the tags are read again, for example in a full rescan, or when the LRC file or the album art changed.
+  if (collection_song.ebur128_integrated_loudness_lufs() && collection_song.ebur128_loudness_range_lu() && HasSameAudio(song, collection_song)) {
+    song.set_ebur128_integrated_loudness_lufs(collection_song.ebur128_integrated_loudness_lufs());
+    song.set_ebur128_loudness_range_lu(collection_song.ebur128_loudness_range_lu());
+    return;
+  }
+
   std::optional<EBUR128Measures> loudness_characteristics = EBUR128Analysis::Compute(song);
   if (loudness_characteristics) {
     song.set_ebur128_integrated_loudness_lufs(loudness_characteristics->loudness_lufs);
@@ -1784,6 +1811,7 @@ void CollectionWatcher::PerformEBUR128Analysis(Song &song) const {
   }
 #else
   Q_UNUSED(song)
+  Q_UNUSED(collection_song)
 #endif
 
 }

@@ -92,6 +92,7 @@ class CollectionWatcherTestAccess {
   static qint64 LastScanTime(const CollectionWatcher &watcher) { return watcher.last_scan_time_; }
   static void SetLastScanTime(CollectionWatcher &watcher, const qint64 last_scan_time) { watcher.last_scan_time_ = last_scan_time; }
   static qint64 PeriodicScanInterval(const CollectionWatcher &watcher) { return watcher.periodic_scan_timer_->interval(); }
+  static bool HasSameAudio(const Song &song, const Song &collection_song) { return CollectionWatcher::HasSameAudio(song, collection_song); }
 };
 
 namespace {
@@ -1455,6 +1456,137 @@ TEST_F(CollectionWatcherTest, DirectoryWithParentInOtherNormalizationFormKeepsSo
   EXPECT_FALSE(songs_after_scan.first().unavailable());
 
 }
+
+#ifdef HAVE_EBUR128
+// The loudness of a song is of its audio, it's not analysed again when only the tags are read again, like in a full rescan.
+// The first scan is without the analysis, and the measures are set in the collection, so a full rescan with the analysis enabled only keeps them.
+// The analysis can't run in the main thread, the collection runs the watcher in its own thread, so the test would also stop at the assertion if the file was analysed again.
+TEST_F(CollectionWatcherTest, FullRescanKeepsLoudnessOfUnchangedMediaFile) {
+
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"track.wav"_s);
+  WriteWavFile(filename, 1, 3);
+  if (HasFatalFailure()) return;
+  backend_->AddDirectory(temp_dir.path());
+
+  ScanDirectoryToCollection(temp_dir.path());
+  SongList songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, songs.count());
+  Song song = songs.first();
+  song.set_ebur128_integrated_loudness_lufs(-20.5);
+  song.set_ebur128_loudness_range_lu(4.5);
+  backend_->AddOrUpdateSongs(SongList() << song);
+
+  const ScopedCollectionSetting loudness_analysis(CollectionSettings::kSongENUR128LoudnessAnalysis, true);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+  QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsMTimeUpdated, &*backend_, &CollectionBackend::UpdateMTimesOnly);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  CollectionDirectory dir;
+  dir.id = 1;
+  dir.path = temp_dir.path();
+  watcher.AddDirectory(dir, CollectionSubdirectoryList());
+  QSignalSpy spy_touched(&watcher, &CollectionWatcher::SongsMTimeUpdated);
+  CollectionWatcherTestAccess::FullScan(watcher);
+
+  // The full rescan read the tags again, and found the song unchanged, with the same loudness.
+  ASSERT_EQ(1, spy_touched.count());
+  songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(std::optional<double>(-20.5), songs.first().ebur128_integrated_loudness_lufs());
+  EXPECT_EQ(std::optional<double>(4.5), songs.first().ebur128_loudness_range_lu());
+
+}
+#endif  // HAVE_EBUR128
+
+// The loudness and the fingerprint are kept only for the same audio, the media file changed when its mtime or its size changed, and a CUE song when its part of the media file changed.
+TEST_F(CollectionWatcherTest, SameAudioIsTheUnchangedMediaFileOrPartOfIt) {
+
+  Song collection_song(Song::Source::Collection);
+  collection_song.set_valid(true);
+  collection_song.set_mtime(1000);
+  collection_song.set_filesize(5000);
+  collection_song.set_beginning_nanosec(0);
+  collection_song.set_end_nanosec(3 * kNsecPerSec);
+
+  Song song(collection_song);
+  EXPECT_TRUE(CollectionWatcherTestAccess::HasSameAudio(song, collection_song));
+  EXPECT_FALSE(CollectionWatcherTestAccess::HasSameAudio(song, Song()));
+
+  song.set_mtime(1001);
+  EXPECT_FALSE(CollectionWatcherTestAccess::HasSameAudio(song, collection_song));
+  song.set_mtime(1000);
+  song.set_filesize(5001);
+  EXPECT_FALSE(CollectionWatcherTestAccess::HasSameAudio(song, collection_song));
+  song.set_filesize(5000);
+
+  // The length of a song for the whole media file can change with a newer tag reader, its audio is the same.
+  song.set_end_nanosec(3 * kNsecPerSec + 1);
+  EXPECT_TRUE(CollectionWatcherTestAccess::HasSameAudio(song, collection_song));
+
+  // A CUE song is the same audio when it's the same part of the media file.
+  collection_song.set_cue_path(u"/music/album.cue"_s);
+  song.set_cue_path(u"/music/album.cue"_s);
+  song.set_end_nanosec(3 * kNsecPerSec);
+  EXPECT_TRUE(CollectionWatcherTestAccess::HasSameAudio(song, collection_song));
+  song.set_end_nanosec(2 * kNsecPerSec);
+  EXPECT_FALSE(CollectionWatcherTestAccess::HasSameAudio(song, collection_song));
+  song.set_end_nanosec(3 * kNsecPerSec);
+  song.set_beginning_nanosec(kNsecPerSec);
+  EXPECT_FALSE(CollectionWatcherTestAccess::HasSameAudio(song, collection_song));
+
+}
+
+#ifdef HAVE_SONGTRACKING
+// Like the loudness, the fingerprint is not made again when only the tags are read again, but when the media file changed.
+TEST_F(CollectionWatcherTest, FullRescanKeepsFingerprintOfUnchangedMediaFile) {
+
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"track.wav"_s);
+  WriteWavFile(filename, 1);
+  if (HasFatalFailure()) return;
+  SetModificationTime(filename, QDateTime::currentDateTime().addSecs(-60));
+  if (HasFatalFailure()) return;
+  backend_->AddDirectory(temp_dir.path());
+
+  const ScopedCollectionSetting song_tracking(CollectionSettings::kSongTracking, true);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+  QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsMTimeUpdated, &*backend_, &CollectionBackend::UpdateMTimesOnly);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  CollectionDirectory dir;
+  dir.id = 1;
+  dir.path = temp_dir.path();
+  watcher.AddDirectory(dir, CollectionSubdirectoryList());
+  SongList songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, songs.count());
+  if (songs.first().fingerprint().isEmpty() || songs.first().fingerprint() == u"NONE"_s) GTEST_SKIP() << "No fingerprint for the test media file";
+
+  // A fingerprint which Chromaprint doesn't make, so it's seen whether the fingerprint was made again.
+  Song song = songs.first();
+  song.set_fingerprint(u"Fingerprint stored before"_s);
+  backend_->AddOrUpdateSongs(SongList() << song);
+
+  CollectionWatcherTestAccess::FullScan(watcher);
+  songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(u"Fingerprint stored before"_s, songs.first().fingerprint());
+
+  // A changed media file of the same size gets a new fingerprint.
+  WriteWavFile(filename, 2);
+  if (HasFatalFailure()) return;
+  SetModificationTime(filename, QDateTime::currentDateTime().addSecs(-30));
+  if (HasFatalFailure()) return;
+  CollectionWatcherTestAccess::FullScan(watcher);
+  songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, songs.count());
+  EXPECT_NE(u"Fingerprint stored before"_s, songs.first().fingerprint());
+  EXPECT_FALSE(songs.first().fingerprint().isEmpty());
+
+}
+#endif  // HAVE_SONGTRACKING
 
 // A media file moved to another directory in the collection is found by fingerprint, and keeps its song, also when the old directory is scanned in the same transaction.
 TEST_F(CollectionWatcherTest, MediaFileMovedToAnotherDirectoryIsFoundByFingerprint) {
