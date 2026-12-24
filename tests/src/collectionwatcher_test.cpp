@@ -301,6 +301,31 @@ class CollectionWatcherTest : public ::testing::Test {
     file.close();
   }
 
+  // Writes a format 0 Standard MIDI File which plays a note for the given seconds at the default tempo of 120 beats per minute.
+  static void WriteMidiFile(const QString &filename, const int seconds) {
+    constexpr int division = 96;
+    const quint32 ticks = static_cast<quint32>(seconds * 2 * division);
+    QByteArray track;
+    track.append("\x00\x90\x3C\x64", 4);
+    for (int shift = 21; shift > 0; shift -= 7) {
+      track.append(static_cast<char>(((ticks >> shift) & 0x7F) | 0x80));
+    }
+    track.append(static_cast<char>(ticks & 0x7F));
+    track.append("\x80\x3C\x00\x00\xFF\x2F\x00", 7);
+    QByteArray data("MThd\x00\x00\x00\x06\x00\x00\x00\x01", 12);
+    data.append(static_cast<char>(division >> 8));
+    data.append(static_cast<char>(division & 0xFF));
+    data.append("MTrk");
+    for (int shift = 24; shift >= 0; shift -= 8) {
+      data.append(static_cast<char>((track.size() >> shift) & 0xFF));
+    }
+    data.append(track);
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+
   // Makes the file unreadable, returns false when it can still be read, for example when the test is running as root.
   static bool MakeUnreadable(const QString &filename) {
     if (!QFile::setPermissions(filename, QFile::Permissions())) return false;
@@ -1455,6 +1480,37 @@ TEST_F(CollectionWatcherTest, DirectoryWithParentInOtherNormalizationFormKeepsSo
   EXPECT_FALSE(songs_after_scan.first().unavailable());
 
 }
+
+#ifdef HAVE_EBUR128
+// A MIDI file's loudness depends on the synthesizer and the soundfont, so the scan doesn't render it to analyse the loudness.
+TEST_F(CollectionWatcherTest, ScanDoesNotAnalyseLoudnessOfMidiFile) {
+
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  WriteMidiFile(temp_dir.filePath(u"tune.mid"_s), 3);
+  if (HasFatalFailure()) return;
+  backend_->AddDirectory(temp_dir.path());
+
+  // The watcher runs in this thread, where analysing the loudness asserts, so it's not done.
+  const ScopedCollectionSetting loudness_analysis(CollectionSettings::kSongENUR128LoudnessAnalysis, true);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+  QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  CollectionDirectory dir;
+  dir.id = 1;
+  dir.path = temp_dir.path();
+  watcher.AddDirectory(dir, CollectionSubdirectoryList());
+  CollectionWatcherTestAccess::FullScan(watcher);
+
+  const SongList songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(Song::FileType::MIDI, songs.first().filetype());
+  EXPECT_EQ(3 * kNsecPerSec, songs.first().length_nanosec());
+  EXPECT_FALSE(songs.first().ebur128_integrated_loudness_lufs());
+  EXPECT_FALSE(songs.first().ebur128_loudness_range_lu());
+
+}
+#endif  // HAVE_EBUR128
 
 // A media file moved to another directory in the collection is found by fingerprint, and keeps its song, also when the old directory is scanned in the same transaction.
 TEST_F(CollectionWatcherTest, MediaFileMovedToAnotherDirectoryIsFoundByFingerprint) {

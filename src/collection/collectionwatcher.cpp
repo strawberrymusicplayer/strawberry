@@ -1776,6 +1776,9 @@ void CollectionWatcher::PerformEBUR128Analysis(Song &song) const {
 
   if (!song_ebur128_loudness_analysis_) return;
 
+  // The loudness of a MIDI file depends on the synthesizer and the soundfont it's played with, analysing it renders the whole file, which takes much longer than decoding audio, and the measures would be wrong after the soundfont is changed.
+  if (song.filetype() == Song::FileType::MIDI) return;
+
 #ifdef HAVE_EBUR128
   std::optional<EBUR128Measures> loudness_characteristics = EBUR128Analysis::Compute(song);
   if (loudness_characteristics) {
