@@ -749,7 +749,8 @@ bool Song::write_tags_supported() const {
          d->filetype_ == FileType::APE ||
          d->filetype_ == FileType::DSF ||
          d->filetype_ == FileType::DSDIFF ||
-         d->filetype_ == FileType::WAV;
+         d->filetype_ == FileType::WAV ||
+         d->filetype_ == FileType::MIDI;
 
 }
 
@@ -799,7 +800,7 @@ bool Song::grouping_supported() const {
 }
 
 bool Song::genre_supported() const {
-  return additional_tags_supported() || d->filetype_ == FileType::ASF;
+  return additional_tags_supported() || d->filetype_ == FileType::ASF || d->filetype_ == FileType::MIDI;
 }
 
 bool Song::compilation_supported() const {
@@ -825,7 +826,7 @@ bool Song::rating_supported() const {
 }
 
 bool Song::comment_supported() const {
-  return additional_tags_supported();
+  return additional_tags_supported() || d->filetype_ == FileType::MIDI;
 }
 
 bool Song::lyrics_supported() const {

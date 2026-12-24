@@ -27,12 +27,14 @@
 #include <QString>
 #include <QFileInfo>
 #include <QFile>
+#include <QSaveFile>
 #include <QUrl>
 #include <QDateTime>
 #include <QStringDecoder>
 
 #include "constants/timeconstants.h"
 #include "core/logging.h"
+#include "core/filewriteguard.h"
 #include "core/song.h"
 #include "taggerbase.h"
 
@@ -111,13 +113,40 @@ void ReadInfoChunk(const QByteArray &info, MIDI::FileInfo &tags) {
       const int year = value.left(4).toInt(&ok);
       if (ok && year > 0) tags.year = year;
     }
-    else if (field_id == "ITRK") {
+    // ITRK is written by MIDI taggers, IPRT by TagLib in WAV files.
+    else if (field_id == "ITRK" || (field_id == "IPRT" && tags.track == -1)) {
       bool ok = false;
       const int track = value.section(u'/', 0, 0).toInt(&ok);
       if (ok && track > 0) tags.track = track;
     }
     pos += 8 + size + (size % 2);
   }
+
+}
+
+void AppendLittleEndian32(QByteArray &data, const quint32 value) {
+
+  for (int i = 0; i < 4; ++i) {
+    data.append(static_cast<char>((value >> (8 * i)) & 0xFF));
+  }
+
+}
+
+// Appends a RIFF chunk, a chunk of odd size is followed by a padding byte.
+void AppendChunk(QByteArray &data, const QByteArray &chunk_id, const QByteArray &payload) {
+
+  data.append(chunk_id);
+  AppendLittleEndian32(data, static_cast<quint32>(payload.size()));
+  data.append(payload);
+  if (payload.size() % 2 != 0) data.append('\0');
+
+}
+
+// The INFO fields written for the tags of a song, other INFO fields in the file are kept.
+const QList<QByteArray> &WrittenInfoFields() {
+
+  static const QList<QByteArray> fields = QList<QByteArray>() << "INAM" << "IART" << "IPRD" << "IGNR" << "ICMT" << "ICRD" << "ITRK" << "IPRT";
+  return fields;
 
 }
 
@@ -323,6 +352,92 @@ MIDI::ParseResult MIDI::ParseStandardMidiFile(const QByteArray &data, FileInfo &
 
 }
 
+bool MIDI::WriteTags(const QByteArray &data, const Song &song, QByteArray &output) {
+
+  QByteArray midi_data;
+  // The chunks of a RIFF file other than the MIDI data and the INFO list, like a DLS sound bank, and the INFO fields which aren't tags of a song, like the copyright, are kept.
+  QList<std::pair<QByteArray, QByteArray>> other_chunks;
+  QList<std::pair<QByteArray, QByteArray>> info_fields;
+
+  if (data.startsWith("MThd")) {
+    midi_data = data;
+  }
+  else if (data.size() >= 12 && data.startsWith("RIFF") && data.mid(8, 4) == "RMID") {
+    const qsizetype riff_end = 8 + static_cast<qsizetype>(ReadLittleEndian32(data, 4));
+    // A damaged file is not written, the part after the damage would be lost.
+    if (riff_end > data.size()) return false;
+    qsizetype pos = 12;
+    while (pos + 8 <= riff_end) {
+      const QByteArray chunk_id = data.mid(pos, 4);
+      const qsizetype size = static_cast<qsizetype>(ReadLittleEndian32(data, pos + 4));
+      if (size > riff_end - pos - 8) return false;
+      const QByteArray payload = data.mid(pos + 8, size);
+      if (chunk_id == "data" && midi_data.isEmpty()) {
+        midi_data = payload;
+      }
+      else if (chunk_id == "LIST" && payload.startsWith("INFO")) {
+        qsizetype field_pos = 4;
+        while (field_pos + 8 <= payload.size()) {
+          const QByteArray field_id = payload.mid(field_pos, 4);
+          const qsizetype field_size = static_cast<qsizetype>(ReadLittleEndian32(payload, field_pos + 4));
+          if (field_size > payload.size() - field_pos - 8) return false;
+          if (!WrittenInfoFields().contains(field_id)) {
+            info_fields << std::make_pair(field_id, payload.mid(field_pos + 8, field_size));
+          }
+          field_pos += 8 + field_size + (field_size % 2);
+        }
+      }
+      else {
+        other_chunks << std::make_pair(chunk_id, payload);
+      }
+      pos += 8 + size + (size % 2);
+    }
+    if (!midi_data.startsWith("MThd")) return false;
+  }
+  else {
+    return false;
+  }
+
+  // The strings are written as UTF-8, ending with a zero byte, an empty tag is left out.
+  const auto add_field = [&info_fields](const QByteArray &field_id, const QString &value) {
+    if (value.isEmpty()) return;
+    info_fields << std::make_pair(field_id, value.toUtf8() + '\0');
+  };
+  add_field("INAM", song.title());
+  add_field("IART", song.artist());
+  add_field("IPRD", song.album());
+  add_field("IGNR", song.genre());
+  add_field("ICMT", song.comment());
+  add_field("ICRD", song.year() > 0 ? QString::number(song.year()) : QString());
+  add_field("ITRK", song.track() > 0 ? QString::number(song.track()) : QString());
+
+  // A standard MIDI file without tags stays a standard MIDI file.
+  if (data.startsWith("MThd") && info_fields.isEmpty()) {
+    output = data;
+    return true;
+  }
+
+  QByteArray riff_data("RMID");
+  AppendChunk(riff_data, "data", midi_data);
+  for (const std::pair<QByteArray, QByteArray> &chunk : std::as_const(other_chunks)) {
+    AppendChunk(riff_data, chunk.first, chunk.second);
+  }
+  if (!info_fields.isEmpty()) {
+    QByteArray info("INFO");
+    for (const std::pair<QByteArray, QByteArray> &field : std::as_const(info_fields)) {
+      AppendChunk(info, field.first, field.second);
+    }
+    AppendChunk(riff_data, "LIST", info);
+  }
+
+  output = QByteArray("RIFF");
+  AppendLittleEndian32(output, static_cast<quint32>(riff_data.size()));
+  output.append(riff_data);
+
+  return true;
+
+}
+
 TaggerResult MIDI::ReadFile(const QFileInfo &fileinfo, Song &song) {
 
   if (!fileinfo.exists()) {
@@ -434,13 +549,59 @@ TaggerResult TaggerMIDI::ReadStream(const QUrl &url, const QString &filename, co
 
 TaggerResult TaggerMIDI::WriteFile(const QString &filename, const Song &song, const SaveTagsOptions save_tags_options, const SaveTagCoverData &save_tag_cover_data, const TagID3v2Version id3v2_version) const {
 
-  Q_UNUSED(filename);
-  Q_UNUSED(song);
-  Q_UNUSED(save_tags_options);
   Q_UNUSED(save_tag_cover_data);
   Q_UNUSED(id3v2_version);
 
-  return TaggerResult::ErrorCode::Unsupported;
+  if (filename.isEmpty()) {
+    return TaggerResult::ErrorCode::FilenameMissing;
+  }
+  if (!QFile::exists(filename)) {
+    return TaggerResult::ErrorCode::FileDoesNotExist;
+  }
+
+  // The INFO chunk has no fields for the play count, the rating or a cover, so only the tags are written.
+  if (!save_tags_options.testFlag(SaveTagsOption::Tags)) {
+    return TaggerResult::ErrorCode::Success;
+  }
+
+  qLog(Debug) << "Saving tags to MIDI file" << filename;
+
+  FileWriteGuard write_guard(filename);
+  if (!write_guard.Init()) {
+    return TaggerResult::ErrorCode::FileOpenError;
+  }
+
+  QFile file(write_guard.working_filename());
+  if (!file.open(QIODevice::ReadOnly)) {
+    return TaggerResult(TaggerResult::ErrorCode::FileOpenError, file.errorString());
+  }
+  if (file.size() > kMaxFileSize) {
+    return TaggerResult::ErrorCode::Unsupported;
+  }
+  const QByteArray data = file.readAll();
+  file.close();
+
+  QByteArray output;
+  if (!MIDI::WriteTags(data, song, output)) {
+    qLog(Error) << "MIDI file" << filename << "is damaged or not a MIDI file, the tags are not written";
+    return TaggerResult::ErrorCode::FileParseError;
+  }
+  if (output == data) {
+    return TaggerResult::ErrorCode::Success;
+  }
+
+  // The whole file is written again, to a new file which replaces it, so the file is not left cut short when writing fails.
+  QSaveFile save_file(write_guard.working_filename());
+  if (!save_file.open(QIODevice::WriteOnly) || save_file.write(output) != output.size() || !save_file.commit()) {
+    qLog(Error) << "Could not write MIDI file" << filename << save_file.errorString();
+    return TaggerResult(TaggerResult::ErrorCode::FileOpenError, save_file.errorString());
+  }
+
+  if (!write_guard.Commit()) {
+    return TaggerResult::ErrorCode::FileOpenError;
+  }
+
+  return TaggerResult::ErrorCode::Success;
 
 }
 
@@ -462,21 +623,20 @@ TaggerResult TaggerMIDI::SaveEmbeddedCover(const QString &filename, const SaveTa
 
 }
 
+// The INFO chunk has no fields for the play count and the rating, they're kept in the collection, like for the other formats which can't store them.
 TaggerResult TaggerMIDI::SaveSongPlaycount(const QString &filename, const uint playcount) const {
 
-  Q_UNUSED(filename);
   Q_UNUSED(playcount);
 
-  return TaggerResult::ErrorCode::Unsupported;
+  return QFile::exists(filename) ? TaggerResult::ErrorCode::Success : TaggerResult::ErrorCode::FileDoesNotExist;
 
 }
 
 TaggerResult TaggerMIDI::SaveSongRating(const QString &filename, const float rating) const {
 
-  Q_UNUSED(filename);
   Q_UNUSED(rating);
 
-  return TaggerResult::ErrorCode::Unsupported;
+  return QFile::exists(filename) ? TaggerResult::ErrorCode::Success : TaggerResult::ErrorCode::FileDoesNotExist;
 
 }
 

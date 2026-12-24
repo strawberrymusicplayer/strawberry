@@ -26,6 +26,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
+#include <QDir>
+#include <QStringList>
 
 #include "constants/timeconstants.h"
 #include "core/song.h"
@@ -264,6 +266,159 @@ TEST(TaggerMIDITest, ReadFile) {
   EXPECT_FALSE(reader.IsMediaFile(other_filename).success());
   Song other_song;
   EXPECT_FALSE(reader.ReadFile(other_filename, other_song).success());
+
+}
+
+// The MIDI data in the data chunk of a RIFF MIDI file, which is the first chunk in the files written.
+QByteArray RiffMidiData(const QByteArray &riff) {
+
+  if (riff.size() < 20 || riff.mid(12, 4) != "data") return QByteArray();
+  quint32 size = 0;
+  for (int i = 3; i >= 0; --i) {
+    size = (size << 8) | static_cast<quint8>(riff[16 + i]);
+  }
+  return riff.mid(20, size);
+
+}
+
+Song TaggedSong() {
+
+  Song song;
+  song.set_title(u"Für Elise"_s);
+  song.set_artist(u"Ludwig van Beethoven"_s);
+  song.set_album(u"Bagatelles"_s);
+  song.set_genre(u"Classical"_s);
+  song.set_comment(u"WoO 59"_s);
+  song.set_year(1810);
+  song.set_track(3);
+  return song;
+
+}
+
+TEST(TaggerMIDITest, WriteTagsWrapsStandardFileAndKeepsMidiData) {
+
+  // An odd length, so the data chunk is padded.
+  const QByteArray smf = Header(0, 1, 96) + Track(Bytes({0x00, 0xFF, 0x03, 0x02, 'O', 'l', 0x00, 0x90, 60, 100, 0x81, 0x40, 0x80, 60, 0}) + kEndOfTrack);
+  ASSERT_EQ(1, smf.size() % 2);
+
+  QByteArray output;
+  ASSERT_TRUE(MIDI::WriteTags(smf, TaggedSong(), output));
+  EXPECT_TRUE(output.startsWith("RIFF"));
+  EXPECT_EQ(output.mid(8, 4), "RMID");
+  EXPECT_EQ(smf, RiffMidiData(output));
+  EXPECT_EQ(0, output.size() % 2);
+
+  MIDI::FileInfo info;
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(output, info));
+  EXPECT_EQ(u"Für Elise"_s, info.title);
+  EXPECT_EQ(u"Ludwig van Beethoven"_s, info.artist);
+  EXPECT_EQ(u"Bagatelles"_s, info.album);
+  EXPECT_EQ(u"Classical"_s, info.genre);
+  EXPECT_EQ(u"WoO 59"_s, info.comment);
+  EXPECT_EQ(1810, info.year);
+  EXPECT_EQ(3, info.track);
+  EXPECT_EQ(kNsecPerSec, info.length_nanosec);
+
+  // Writing the same tags again doesn't change the file.
+  QByteArray output_again;
+  ASSERT_TRUE(MIDI::WriteTags(output, TaggedSong(), output_again));
+  EXPECT_EQ(output, output_again);
+
+}
+
+TEST(TaggerMIDITest, WriteTagsKeepsOtherChunksAndInfoFields) {
+
+  const QByteArray smf = Header(0, 1, 96) + Track(Bytes({0x00, 0x90, 60, 100, 0x81, 0x40, 0x80, 60, 0}) + kEndOfTrack);
+  const QByteArray info_fields = Chunk("INAM", InfoString(u"Old title"_s)) + Chunk("IART", InfoString(u"Old artist"_s)) + Chunk("ICOP", InfoString(u"(C) 1997"_s)) + Chunk("IPRT", InfoString(u"9"_s)) + Chunk("ISFT", InfoString(u"Sequencer"_s));
+  QByteArray body = QByteArray("RMID") + Chunk("data", smf) + Chunk("DLS ", QByteArray("sound bank")) + Chunk("LIST", QByteArray("INFO") + info_fields);
+  const QByteArray riff = QByteArray("RIFF") + LittleEndian32(static_cast<quint32>(body.size())) + body;
+
+  Song song;
+  song.set_title(u"New title"_s);
+  song.set_track(2);
+  QByteArray output;
+  ASSERT_TRUE(MIDI::WriteTags(riff, song, output));
+  EXPECT_EQ(smf, RiffMidiData(output));
+  EXPECT_TRUE(output.contains(Chunk("DLS ", QByteArray("sound bank"))));
+  EXPECT_TRUE(output.contains(Chunk("ICOP", InfoString(u"(C) 1997"_s))));
+  EXPECT_TRUE(output.contains(Chunk("ISFT", InfoString(u"Sequencer"_s))));
+  EXPECT_FALSE(output.contains("IPRT"));
+  EXPECT_FALSE(output.contains("Old"));
+
+  MIDI::FileInfo info;
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(output, info));
+  EXPECT_EQ(u"New title"_s, info.title);
+  EXPECT_TRUE(info.artist.isEmpty());
+  EXPECT_EQ(2, info.track);
+
+}
+
+TEST(TaggerMIDITest, WriteTagsWithoutTagsAndDamagedFiles) {
+
+  const QByteArray smf = Header(0, 1, 96) + Track(Bytes({0x00, 0x90, 60, 100, 0x81, 0x40, 0x80, 60, 0}) + kEndOfTrack);
+
+  // A standard MIDI file without tags stays a standard MIDI file.
+  QByteArray output;
+  ASSERT_TRUE(MIDI::WriteTags(smf, Song(), output));
+  EXPECT_EQ(smf, output);
+
+  // A RIFF file with a chunk which is cut short is not written, the data after it would be lost.
+  QByteArray damaged = RiffMidi(smf, Chunk("INAM", InfoString(u"Title"_s)));
+  damaged.chop(4);
+  EXPECT_FALSE(MIDI::WriteTags(damaged, TaggedSong(), output));
+
+  EXPECT_FALSE(MIDI::WriteTags(QByteArray("ID3 not a MIDI file"), TaggedSong(), output));
+
+}
+
+TEST(TaggerMIDITest, WriteFile) {
+
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString filename = dir.filePath(u"song.mid"_s);
+  const QByteArray smf = Header(0, 1, 96) + Track(Bytes({0x00, 0x90, 60, 100, 0x81, 0x40, 0x80, 60, 0}) + kEndOfTrack);
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write(smf);
+  }
+  const QFileDevice::Permissions permissions = QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup;
+  ASSERT_TRUE(QFile::setPermissions(filename, permissions));
+  // Read back, the permissions for the current user are set too.
+  const QFileDevice::Permissions permissions_before = QFile::permissions(filename);
+
+  TaggerMIDI tagger;
+
+  // The play count and the rating have no place in the file, saving them doesn't change it.
+  EXPECT_TRUE(tagger.WriteFile(filename, TaggedSong(), SaveTagsOptions(SaveTagsOption::Playcount) | SaveTagsOption::Rating, SaveTagCoverData(), TagID3v2Version::Default).success());
+  EXPECT_TRUE(tagger.SaveSongPlaycount(filename, 5).success());
+  EXPECT_TRUE(tagger.SaveSongRating(filename, 0.8F).success());
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    EXPECT_EQ(smf, file.readAll());
+  }
+
+  ASSERT_TRUE(tagger.WriteFile(filename, TaggedSong(), SaveTagsOption::Tags, SaveTagCoverData(), TagID3v2Version::Default).success());
+  EXPECT_EQ(permissions_before, QFile::permissions(filename));
+  EXPECT_EQ(QStringList() << u"song.mid"_s, QDir(dir.path()).entryList(QDir::Files));
+
+  Song song;
+  ASSERT_TRUE(tagger.ReadFile(filename, song).success());
+  EXPECT_EQ(u"Für Elise"_s, song.title());
+  EXPECT_EQ(u"Ludwig van Beethoven"_s, song.artist());
+  EXPECT_EQ(u"Bagatelles"_s, song.album());
+  EXPECT_EQ(1810, song.year());
+  EXPECT_EQ(3, song.track());
+  EXPECT_EQ(kNsecPerSec, song.length_nanosec());
+  EXPECT_TRUE(song.write_tags_supported());
+  EXPECT_TRUE(song.genre_supported());
+  EXPECT_TRUE(song.comment_supported());
+  EXPECT_FALSE(song.albumartist_supported());
+  EXPECT_FALSE(song.lyrics_supported());
+  EXPECT_FALSE(song.save_embedded_cover_supported());
+
+  EXPECT_EQ(TaggerResult::ErrorCode::FileDoesNotExist, tagger.WriteFile(dir.filePath(u"missing.mid"_s), TaggedSong(), SaveTagsOption::Tags, SaveTagCoverData(), TagID3v2Version::Default).error_code);
 
 }
 

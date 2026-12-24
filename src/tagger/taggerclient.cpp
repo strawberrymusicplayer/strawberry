@@ -258,10 +258,10 @@ void TaggerClient::ProcessRequest(TaggerRequestPtr request) {
       const TaggerFileLocks::Locker l(&file_locks_, write_file_request->filename, TaggerFileLocks::Mode::Write);
       // Read without the values of a song, so the tags which are not in the file are not written.
       Song song;
-      result = tagger_.ReadFile(write_file_request->filename, song);
+      result = WriterFor(write_file_request->filename).ReadFile(write_file_request->filename, song);
       if (result.success()) {
         if (write_file_request->update_song(song)) {
-          result = tagger_.WriteFile(write_file_request->filename, song, write_file_request->save_tags_options, write_file_request->save_tag_cover_data, write_file_request->tag_id3v2_version);
+          result = WriterFor(write_file_request->filename).WriteFile(write_file_request->filename, song, write_file_request->save_tags_options, write_file_request->save_tag_cover_data, write_file_request->tag_id3v2_version);
         }
         else {
           result = TaggerResult(TaggerResult::ErrorCode::Unsupported);
@@ -325,6 +325,13 @@ bool TaggerClient::UseGMEReader(const QString &filename, const TaggerResult &tag
 bool TaggerClient::UseMIDIReader(const QString &filename) {
 
   return MIDI::IsSupportedFormat(QFileInfo(filename));
+
+}
+
+const TaggerBase &TaggerClient::WriterFor(const QString &filename) const {
+
+  if (UseMIDIReader(filename)) return midireader_;
+  return tagger_;
 
 }
 
@@ -418,7 +425,7 @@ TaggerReadStreamReplyPtr TaggerClient::ReadStreamAsync(const QUrl &url, const QS
 TaggerResult TaggerClient::WriteFileBlocking(const QString &filename, const Song &song, const SaveTagsOptions save_tags_options, const SaveTagCoverData &save_tag_cover_data, const TagID3v2Version tag_id3v2_version) {
 
   const TaggerFileLocks::Locker l(&file_locks_, filename, TaggerFileLocks::Mode::Write);
-  return tagger_.WriteFile(filename, song, save_tags_options, save_tag_cover_data, tag_id3v2_version);
+  return WriterFor(filename).WriteFile(filename, song, save_tags_options, save_tag_cover_data, tag_id3v2_version);
 
 }
 
@@ -430,7 +437,7 @@ TaggerResult TaggerClient::WriteFileBlocking(const QString &filename, const std:
     return TaggerResult::ErrorCode::Success;
   }
 
-  return tagger_.WriteFile(filename, song, save_tags_options, SaveTagCoverData(), TagID3v2Version::Default);
+  return WriterFor(filename).WriteFile(filename, song, save_tags_options, SaveTagCoverData(), TagID3v2Version::Default);
 
 }
 
@@ -475,7 +482,7 @@ TaggerReplyPtr TaggerClient::UpdateFileAsync(const QString &filename, const std:
 TaggerResult TaggerClient::LoadCoverDataBlocking(const QString &filename, QByteArray &data) {
 
   const TaggerFileLocks::Locker l(&file_locks_, filename, TaggerFileLocks::Mode::Read);
-  return tagger_.LoadEmbeddedCover(filename, data);
+  return WriterFor(filename).LoadEmbeddedCover(filename, data);
 
 }
 
@@ -531,7 +538,7 @@ TaggerLoadCoverImageReplyPtr TaggerClient::LoadCoverImageAsync(const QString &fi
 TaggerResult TaggerClient::SaveCoverBlocking(const QString &filename, const SaveTagCoverData &save_tag_cover_data) {
 
   const TaggerFileLocks::Locker l(&file_locks_, filename, TaggerFileLocks::Mode::Write);
-  return tagger_.SaveEmbeddedCover(filename, save_tag_cover_data);
+  return WriterFor(filename).SaveEmbeddedCover(filename, save_tag_cover_data);
 
 }
 
@@ -572,7 +579,7 @@ TaggerReplyPtr TaggerClient::SaveSongPlaycountAsync(const QString &filename, con
 TaggerResult TaggerClient::SaveSongPlaycountBlocking(const QString &filename, const uint playcount) {
 
   const TaggerFileLocks::Locker l(&file_locks_, filename, TaggerFileLocks::Mode::Write);
-  return tagger_.SaveSongPlaycount(filename, playcount);
+  return WriterFor(filename).SaveSongPlaycount(filename, playcount);
 
 }
 
@@ -589,7 +596,7 @@ void TaggerClient::SaveSongsPlaycountAsync(const SongList &songs) {
 TaggerResult TaggerClient::SaveSongRatingBlocking(const QString &filename, const float rating) {
 
   const TaggerFileLocks::Locker l(&file_locks_, filename, TaggerFileLocks::Mode::Write);
-  return tagger_.SaveSongRating(filename, rating);
+  return WriterFor(filename).SaveSongRating(filename, rating);
 
 }
 
@@ -623,7 +630,7 @@ void TaggerClient::SaveSongsRatingAsync(const SongList &songs) {
 TaggerResult TaggerClient::SaveSongLyricsBlocking(const QString &filename, const QString &lyrics) {
 
   const TaggerFileLocks::Locker l(&file_locks_, filename, TaggerFileLocks::Mode::Write);
-  return tagger_.SaveSongLyrics(filename, lyrics);
+  return WriterFor(filename).SaveSongLyrics(filename, lyrics);
 
 }
 
@@ -648,7 +655,7 @@ TaggerReplyPtr TaggerClient::SaveSongLyricsAsync(const QString &filename, const 
 TaggerResult TaggerClient::SaveSongSyncedLyricsBlocking(const QString &filename, const QString &synced_lyrics) {
 
   const TaggerFileLocks::Locker l(&file_locks_, filename, TaggerFileLocks::Mode::Write);
-  return tagger_.SaveSongSyncedLyrics(filename, synced_lyrics);
+  return WriterFor(filename).SaveSongSyncedLyrics(filename, synced_lyrics);
 
 }
 

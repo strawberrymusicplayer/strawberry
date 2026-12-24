@@ -29,9 +29,10 @@
 
 namespace MIDI {
 
-// Standard MIDI files, played to an external device through an ALSA sequencer port.
+// Standard MIDI files, played by a software synthesizer, or by an external device through an ALSA sequencer port.
 // TagLib can't read them, so the length is worked out from the tempo map, and the title is the name of the first track.
-// RIFF MIDI files (RMID) wrap a standard MIDI file, their INFO chunk has the tags, like the tags written by a MIDI tagger.
+// RIFF MIDI files (RMID) wrap a standard MIDI file, their INFO chunk has the tags, like the tags of WAV files.
+// Tags are written by wrapping a standard MIDI file in a RIFF MIDI file, the MIDI data is kept as it is, so it plays the same.
 
 struct FileInfo {
   qint64 length_nanosec = 0;
@@ -58,6 +59,8 @@ ParseResult Parse(const QByteArray &data, FileInfo &info);
 ParseResult ParseStandardMidiFile(const QByteArray &data, FileInfo &info);
 // Whether the data starts like a standard or a RIFF MIDI file.
 bool HasMidiHeader(const QByteArray &data);
+// The file with the tags of the song in its INFO chunk, returns false when the data is not a MIDI file which can be written, like a damaged RIFF file.
+bool WriteTags(const QByteArray &data, const Song &song, QByteArray &output);
 TaggerResult ReadFile(const QFileInfo &fileinfo, Song &song);
 
 }  // namespace MIDI

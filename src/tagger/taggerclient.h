@@ -115,6 +115,8 @@ class TaggerClient : public QObject {
   static bool UseGMEReader(const QString &filename, const TaggerResult &taglib_result);
   // MIDI files are read without TagLib, which can't read them, so scanning them doesn't log errors.
   static bool UseMIDIReader(const QString &filename);
+  // The tagger which writes the file, TagLib can't write MIDI files.
+  const TaggerBase &WriterFor(const QString &filename) const;
 
  Q_SIGNALS:
   void ExitFinished();
