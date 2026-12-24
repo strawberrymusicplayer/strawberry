@@ -2485,6 +2485,21 @@ void GstEnginePipeline::BufferingMessageReceived(GstMessage *msg) {
     return;
   }
 
+  // A MIDI file is synthesized from a local file, the queue runs low when the synthesizer renders slower than the queue drains, like after a seek, where the file is rendered again from its beginning, and pausing doesn't make the synthesizer faster.
+  // Pausing while playing also deadlocks pipewiresink at times, it releases the lock of its thread loop twice when it was paused while it waited for a free buffer.
+  bool midi_stream = false;
+  {
+    QMutexLocker l(&mutex_url_);
+    midi_stream = GstEngine::IsMidiUrl(stream_url_);
+  }
+  if (midi_stream) {
+    // Buffering from the previous stream is finished, otherwise playback waits for buffering which doesn't finish.
+    if (buffering_.load()) {
+      FinishBuffering();
+    }
+    return;
+  }
+
   // Buffering finished when the source for a newer state request was set up before this is replaced by this.
   ++buffering_generation_;
 

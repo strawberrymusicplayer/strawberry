@@ -967,6 +967,41 @@ TEST(GstEnginePipelineMidiDecoderTest, FirstBufferStartsAtTheSegmentStart) {
 
 }
 
+// The queue of a MIDI file runs low when the synthesizer renders slower than the queue drains, like after a seek, where the file is rendered again from its beginning, so the pipeline isn't paused for buffering, pausing doesn't make the synthesizer faster.
+TEST_F(GstEngineFadingTest, MidiFileIsNotPausedForBuffering) {
+
+  if (!GstMidiSynthesizer::Available()) {
+    GTEST_SKIP() << "No GStreamer MIDI synthesizer, fluiddec or wildmididec, is installed";
+  }
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 4));
+  url_ = QUrl::fromLocalFile(filename);
+
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(engine_->Play(false, 0));
+  ASSERT_TRUE(WaitForPipeline([this]() { return PlaybackStarted(); }));
+
+  GstEngineTest::BufferingMessage(*engine_, 10);
+  EXPECT_FALSE(GstEngineTest::Buffering(*engine_));
+  EXPECT_EQ(GST_STATE_PLAYING, GstEngineTest::TargetState(*engine_));
+  EXPECT_EQ(GST_STATE_NULL, GstEngineTest::PendingState(*engine_));
+
+  // Buffering from a previous stream is finished.
+  GstEngineTest::SetBuffering(*engine_, true);
+  GstEngineTest::BufferingMessage(*engine_, 10);
+  EXPECT_FALSE(GstEngineTest::Buffering(*engine_));
+
+  // Playback goes on.
+  const qint64 position = engine_->position_nanosec();
+  EXPECT_TRUE(WaitForPipeline([this, position]() { return engine_->position_nanosec() > position + 500 * kNsecPerMsec; }));
+
+  engine_->Stop();
+
+}
+
 // A soundfont installed on the system, for the tests of the soundfont setting.
 static QString InstalledSoundfont() {
 
