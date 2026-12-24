@@ -277,7 +277,9 @@ class CollectionWatcher : public QObject {
 
   static void AddChangedSong(const Song &matching_song, const Song &new_song, ScanTransaction &t);
 
-  void PerformEBUR128Analysis(Song &song) const;
+  // Measures the loudness of the song, or keeps the measures of the song in the collection it was made from when its audio is the same.
+  void PerformEBUR128Analysis(Song &song, const Song &collection_song = Song()) const;
+  static bool HasSameAudio(const Song &song, const Song &collection_song);
 
   quint64 FilesCountForPath(ScanTransaction &t, const QString &path, const qint64 subdir_mtime = 0);
   bool IsDirectoryUnchanged(ScanTransaction &t, const QString &path, const qint64 subdir_mtime, const qint64 path_mtime);
