@@ -559,7 +559,7 @@ QList<SongEditor::Data> SongEditor::LoadData(const SongList &songs) const {
     // The dialog is deleted, for example when quitting, so don't read the remaining files.
     if (stop_loading_) break;
     const Song &song = songs.at(i);
-    if (!song.IsEditable()) continue;
+    if (!CanEditSong(song)) continue;
     // Streams have no file to reload the tags from, their metadata is applied to the playlist item.
     if (song.is_stream()) {
       Data tag_data(song, i);

@@ -474,6 +474,8 @@ class Song {
   QString PrettyRating() const;
 
   bool IsEditable() const;
+  // Whether the lyrics can be edited, also for files with tags which can't be written, when the lyrics can be stored in the database.
+  bool IsLyricsEditable() const;
 
   // Comparison functions
   bool IsFileInfoEqual(const Song &other) const;

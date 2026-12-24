@@ -345,7 +345,8 @@ QVariant CollectionModel::data(CollectionItem *item, const int role) const {
     case Role_ContainerKey:
       return item->container_key;
 
-    case Role_Editable:{
+    case Role_Editable:
+    case Role_LyricsEditable:{
       if (item->type == CollectionItem::Type::Container) {
         // If we have even one non editable item as a child, we ourselves are not available for edit
         if (item->children.isEmpty()) {
@@ -357,7 +358,7 @@ QVariant CollectionModel::data(CollectionItem *item, const int role) const {
         return true;
       }
       if (item->type == CollectionItem::Type::Song) {
-        return item->metadata.IsEditable();
+        return role == Role_LyricsEditable ? item->metadata.IsLyricsEditable() : item->metadata.IsEditable();
       }
       return false;
     }

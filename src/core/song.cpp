@@ -1003,6 +1003,10 @@ bool Song::IsEditable() const {
   return d->valid_ && d->url_.isValid() && ((d->url_.isLocalFile() && write_tags_supported() && !has_cue()) || is_stream());
 }
 
+bool Song::IsLyricsEditable() const {
+  return IsEditable() || (d->valid_ && d->url_.isValid() && d->url_.isLocalFile() && !has_cue() && is_local_collection_song());
+}
+
 bool Song::IsFileInfoEqual(const Song &other) const {
 
   return d->beginning_ == other.d->beginning_ &&

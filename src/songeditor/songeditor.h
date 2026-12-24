@@ -142,6 +142,8 @@ class SongEditor : public QDialog {
   virtual void LoadingChanged(const bool loading) { Q_UNUSED(loading) }
   // No valid songs were loaded.
   virtual void NoSongs() {}
+  // Whether the song can be edited in this editor, called in another thread when loading the songs.
+  virtual bool CanEditSong(const Song &song) const { return song.IsEditable(); }
 
   void showEvent(QShowEvent *e) override;
   void hideEvent(QHideEvent *e) override;
