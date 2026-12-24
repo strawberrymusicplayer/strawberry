@@ -228,10 +228,8 @@ const QStringList Song::kAcceptedExtensions = QStringList() << u"wav"_s
                                                             << u"dts"_s
                                                             << u"spc"_s
                                                             << u"vgm"_s
-#ifdef HAVE_ALSA
                                                             << u"mid"_s
                                                             << u"midi"_s
-#endif
                                                             << u"tak"_s;
 
 const QStringList Song::kRejectedExtensions = QStringList() << u"tmp"_s

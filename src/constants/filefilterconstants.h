@@ -20,8 +20,6 @@
 #ifndef FILEFILTERCONSTANTS_H
 #define FILEFILTERCONSTANTS_H
 
-#include "config.h"
-
 #include <QtGlobal>
 
 constexpr char kAllFilesFilterSpec[] = QT_TRANSLATE_NOOP("FileFilter", "All Files (*)");
@@ -33,9 +31,7 @@ constexpr char kAudioFileFilter[] =
     "*.ac3 *.dts "
     "*.mod *.s3m *.xm *.it "
     "*.spc *.vgm "
-#ifdef HAVE_ALSA
     "*.mid *.midi "
-#endif
     "*.tak";
 
 constexpr char kPlaylistFileFilter[] = "*.cue *.m3u *.m3u8 *.pls *.xspf *.asx *.asxini";

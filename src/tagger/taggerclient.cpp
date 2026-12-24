@@ -324,13 +324,7 @@ bool TaggerClient::UseGMEReader(const QString &filename, const TaggerResult &tag
 
 bool TaggerClient::UseMIDIReader(const QString &filename) {
 
-#ifdef HAVE_ALSA
   return MIDI::IsSupportedFormat(QFileInfo(filename));
-#else
-  // MIDI files are played through an ALSA sequencer port, without ALSA they can't be played.
-  Q_UNUSED(filename);
-  return false;
-#endif
 
 }
 

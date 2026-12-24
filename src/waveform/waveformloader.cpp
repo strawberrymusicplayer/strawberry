@@ -137,7 +137,7 @@ WaveformLoader::LoadResult WaveformLoader::Load(const QUrl &url, const bool has_
     return LoadStatus::CannotLoad;
   }
 
-  // MIDI files are played by an external device, a software synthesizer would decode them, but the sound would not be the device's.
+  // MIDI files have no audio of their own, the software synthesizer would have to play the whole file first, and on an external MIDI device the sound is not the synthesizer's.
   if (Song::FiletypeByExtension(QFileInfo(url.toLocalFile()).suffix()) == Song::FileType::MIDI) {
     return LoadStatus::CannotLoad;
   }

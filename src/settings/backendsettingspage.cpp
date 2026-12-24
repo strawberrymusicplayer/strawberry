@@ -472,7 +472,8 @@ void BackendSettingsPage::Save() {
 void BackendSettingsPage::Load_MidiPorts(const QString &client_name, const QString &port_name) {
 
   ui_->combobox_midi_port->clear();
-  ui_->combobox_midi_port->addItem(tr("None"), QStringList());
+  // Without a port, MIDI files are played like the other files, through a software synthesizer to the audio output.
+  ui_->combobox_midi_port->addItem(tr("Software synthesizer (audio output)"), QStringList());
 
   // The client and port names are saved, the numbers can change when devices are plugged in or the computer restarts.
   int selected = 0;

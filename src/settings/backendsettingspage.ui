@@ -200,7 +200,7 @@
         <item>
          <widget class="QLabel" name="label_midi_port">
           <property name="text">
-           <string>Port</string>
+           <string>Output</string>
           </property>
           <property name="buddy">
            <cstring>combobox_midi_port</cstring>
@@ -229,7 +229,7 @@
       <item>
        <widget class="QLabel" name="label_midi_note">
         <property name="text">
-         <string>MIDI files are played to an external device through this ALSA sequencer port. The volume, equalizer, ReplayGain and fading don't apply to them.</string>
+         <string>MIDI files are played with a software synthesizer through the audio output, like the other files, or to an external MIDI device through an ALSA sequencer port. On an external device, the volume, equalizer, ReplayGain and fading don't apply to them.</string>
         </property>
         <property name="wordWrap">
          <bool>true</bool>

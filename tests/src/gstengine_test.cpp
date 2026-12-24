@@ -27,6 +27,9 @@
 #include <gst/pbutils/pbutils.h>
 
 #include <QFile>
+#include <QByteArray>
+#include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QElapsedTimer>
@@ -65,6 +68,13 @@ using namespace Qt::Literals::StringLiterals;
 class GstEngineTest {
  public:
   static void SetOutput(GstEngine &engine, const QString &output) { engine.output_ = output; }
+#ifdef HAVE_ALSA
+  static void SetMidiPort(GstEngine &engine, const QString &client_name, const QString &port_name) {
+    engine.midi_port_client_ = client_name;
+    engine.midi_port_name_ = port_name;
+  }
+  static bool HasMidiPipeline(const GstEngine &engine) { return engine.midi_pipeline_ != nullptr; }
+#endif
 
   // Sets the buffer the scope is taken from, like when a buffer was received from the pipeline, the engine takes the reference.
   static void SetScopeBuffer(GstEngine &engine, GstBuffer *buffer, const QString &format) {
@@ -810,6 +820,92 @@ TEST_F(GstEngineFadingTest, LoadDuringFadeOutToPauseDoesNotFadeInNextTrack) {
   EXPECT_FALSE(GstEngineTest::HasFadedOutToPause(*engine_));
 
 }
+
+// Writes a MIDI file with a note each half second, for the given number of seconds, at the default tempo of 120 beats per minute.
+static bool WriteMidiFile(const QString &filename, const int seconds) {
+
+  QByteArray track;
+  for (int i = 0; i < seconds * 2; ++i) {
+    // Delta time 0, note on, then after 480 ticks, a quarter note, note off.
+    track.append(QByteArray::fromHex("00903c64"));
+    track.append(QByteArray::fromHex("8360803c00"));
+  }
+  track.append(QByteArray::fromHex("00ff2f00"));
+
+  QByteArray data = QByteArray::fromHex("4d546864000000060000000101e0");
+  data.append("MTrk");
+  const quint32 length = static_cast<quint32>(track.size());
+  data.append(static_cast<char>((length >> 24) & 0xFF));
+  data.append(static_cast<char>((length >> 16) & 0xFF));
+  data.append(static_cast<char>((length >> 8) & 0xFF));
+  data.append(static_cast<char>(length & 0xFF));
+  data.append(track);
+
+  QFile file(filename);
+  if (!file.open(QIODevice::WriteOnly)) return false;
+  return file.write(data) == data.size();
+
+}
+
+// Without a MIDI port, a MIDI file is played like the other files, in the audio pipeline, by a software synthesizer such as FluidSynth.
+TEST_F(GstEngineFadingTest, MidiFileIsPlayedBySoftwareSynthesizerWithoutMidiPort) {
+
+  GstElementFactory *fluiddec = gst_element_factory_find("fluiddec");
+  GstElementFactory *wildmididec = gst_element_factory_find("wildmididec");
+  const bool have_synthesizer = fluiddec || wildmididec;
+  if (fluiddec) gst_object_unref(fluiddec);
+  if (wildmididec) gst_object_unref(wildmididec);
+  if (!have_synthesizer) {
+    GTEST_SKIP() << "No GStreamer MIDI synthesizer, fluiddec or wildmididec, is installed";
+  }
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 4));
+  url_ = QUrl::fromLocalFile(filename);
+
+  ASSERT_TRUE(Load());
+  EXPECT_TRUE(GstEngineTest::HasPipeline(*engine_));
+#ifdef HAVE_ALSA
+  EXPECT_FALSE(GstEngineTest::HasMidiPipeline(*engine_));
+#endif
+  ASSERT_TRUE(engine_->Play(false, 0));
+  ASSERT_TRUE(WaitForPipeline([this]() { return PlaybackStarted(); }));
+
+  // The synthesized audio plays, so the position moves on.
+  EXPECT_TRUE(WaitForPipeline([this]() { return engine_->position_nanosec() > 500 * kNsecPerMsec; }));
+
+  // Seeking goes through the synthesizer to the MIDI parser.
+  engine_->Seek(3 * kNsecPerSec);
+  EXPECT_TRUE(WaitForPipeline([this]() { return engine_->position_nanosec() >= 3 * kNsecPerSec; }));
+
+  engine_->Stop();
+
+}
+
+#ifdef HAVE_ALSA
+// With a MIDI port, a MIDI file goes to the device, not to the audio pipeline, and a port which isn't connected is an error, the file is not played by the software synthesizer instead.
+TEST_F(GstEngineFadingTest, MidiFileGoesToTheMidiPortWhenOneIsChosen) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 1));
+  url_ = QUrl::fromLocalFile(filename);
+
+  GstEngineTest::SetMidiPort(*engine_, u"Strawberry test device which is not connected"_s, u"Port 1"_s);
+  QSignalSpy spy_error(&*engine_, &EngineBase::Error);
+  EXPECT_FALSE(Load());
+  // No file is discovered when it isn't loaded.
+  discovering_ = false;
+  EXPECT_FALSE(GstEngineTest::HasPipeline(*engine_));
+  EXPECT_FALSE(GstEngineTest::HasMidiPipeline(*engine_));
+  ASSERT_EQ(1, spy_error.count());
+  EXPECT_TRUE(spy_error.at(0).at(0).toString().contains(u"Strawberry test device which is not connected"_s));
+
+}
+#endif
 
 // Regression test: after stopping a track while it faded out to pause, the next track was faded in from silence when it was unpaused.
 TEST_F(GstEngineFadingTest, StopAfterFadeOutToPauseDoesNotFadeInNextTrack) {

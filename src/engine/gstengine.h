@@ -165,6 +165,8 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
 #ifdef HAVE_ALSA
   // MIDI files are played to an external device by their own pipeline, the audio pipeline is not used then, and the other way around.
   static bool IsMidiUrl(const QUrl &url);
+  // MIDI files go to the external device when a MIDI port was chosen, otherwise they're played like the other files, through a software synthesizer in the audio pipeline.
+  bool UseMidiDevice(const QUrl &url) const;
   bool LoadMidi(const QUrl &stream_url);
   void FinishMidiPipeline();
 #endif

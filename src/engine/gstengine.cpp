@@ -240,8 +240,8 @@ EngineBase::State GstEngine::actual_state() const {
 void GstEngine::StartPreloading(const QUrl &media_url, const QUrl &stream_url, const bool force_stop_at_end, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec) {
 
 #ifdef HAVE_ALSA
-  // Gapless playback queues the next file in the audio pipeline, which can't play MIDI, and a MIDI pipeline plays one file, so the next track is loaded when this one ended.
-  if (midi_pipeline_ || IsMidiUrl(stream_url)) return;
+  // Gapless playback queues the next file in the audio pipeline, which can't play to the MIDI device, and a MIDI pipeline plays one file, so the next track is loaded when this one ended.
+  if (midi_pipeline_ || UseMidiDevice(stream_url)) return;
 #endif
 
   const GstUrl gst_url = FixupUrl(stream_url);
@@ -267,7 +267,7 @@ bool GstEngine::Load(const QUrl &media_url, const QUrl &stream_url, const Engine
   EngineBase::Load(media_url, stream_url, change, force_stop_at_end, beginning_offset_nanosec, end_offset_nanosec, ebur128_integrated_loudness_lufs);
 
 #ifdef HAVE_ALSA
-  if (IsMidiUrl(stream_url)) {
+  if (UseMidiDevice(stream_url)) {
     return LoadMidi(stream_url);
   }
   if (midi_pipeline_) {
@@ -1507,6 +1507,12 @@ void GstEngine::SetSpotifyAccessToken() {
 bool GstEngine::IsMidiUrl(const QUrl &url) {
 
   return url.isLocalFile() && MIDI::IsSupportedFormat(QFileInfo(url.toLocalFile()));
+
+}
+
+bool GstEngine::UseMidiDevice(const QUrl &url) const {
+
+  return !midi_port_client_.isEmpty() && IsMidiUrl(url);
 
 }
 

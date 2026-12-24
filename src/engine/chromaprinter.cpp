@@ -152,7 +152,7 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
 
   ClearLastError();
 
-  // MIDI files are played by an external device, a software synthesizer would decode them, but the fingerprint would not match a recording.
+  // MIDI files have no audio of their own, the audio of a software synthesizer would not match the fingerprint of a recording.
   if (url_.isLocalFile() && Song::FiletypeByExtension(QFileInfo(url_.toLocalFile()).suffix()) == Song::FileType::MIDI) {
     return QString();
   }

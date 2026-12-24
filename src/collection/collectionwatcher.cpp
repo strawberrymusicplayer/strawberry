@@ -955,7 +955,7 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
       }
 #endif
 #ifdef HAVE_EBUR128
-      // MIDI files are played by an external device, so they have no loudness.
+      // MIDI files have no audio of their own, so they have no loudness.
       if (song_ebur128_loudness_analysis_ && matching_song.filetype() != Song::FileType::MIDI && (!matching_song.ebur128_integrated_loudness_lufs() || !matching_song.ebur128_loudness_range_lu())) {
         missing_loudness_characteristics = true;
       }
@@ -1776,7 +1776,7 @@ void CollectionWatcher::AddChangedSong(const Song &matching_song, const Song &ne
 
 void CollectionWatcher::PerformEBUR128Analysis(Song &song) const {
 
-  // MIDI files are played by an external device, a software synthesizer would decode them, but the loudness would not be the device's.
+  // MIDI files have no audio of their own, the software synthesizer would have to play the whole file first, and on an external MIDI device the loudness is not the synthesizer's.
   if (!song_ebur128_loudness_analysis_ || song.filetype() == Song::FileType::MIDI) return;
 
 #ifdef HAVE_EBUR128
