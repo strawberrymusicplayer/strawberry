@@ -31,7 +31,7 @@ constexpr char kAudioFileFilter[] =
     "*.ac3 *.dts "
     "*.mod *.s3m *.xm *.it "
     "*.spc *.vgm "
-    "*.mid *.midi "
+    "*.mid *.midi *.kar "
     "*.tak";
 
 constexpr char kPlaylistFileFilter[] = "*.cue *.m3u *.m3u8 *.pls *.xspf *.asx *.asxini";

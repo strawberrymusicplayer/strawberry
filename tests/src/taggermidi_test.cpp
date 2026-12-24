@@ -94,6 +94,162 @@ QByteArray RiffMidi(const QByteArray &smf, const QByteArray &info_fields) {
 
 }
 
+// A variable-length quantity.
+QByteArray VariableLength(quint32 value) {
+
+  QByteArray data(1, static_cast<char>(value & 0x7F));
+  while ((value >>= 7) > 0) {
+    data.prepend(static_cast<char>((value & 0x7F) | 0x80));
+  }
+  return data;
+
+}
+
+// A meta event with text, like a text (1), track name (3) or lyric (5) event.
+QByteArray Meta(const quint32 delta, const int type, const QByteArray &text) {
+  return VariableLength(delta) + Bytes({0xFF, type}) + VariableLength(static_cast<quint32>(text.size())) + text;
+}
+
+// A karaoke file in the layout of Soft Karaoke files, at 96 ticks per beat and the default tempo, 192 ticks are 1 second.
+// The words have a line, a new line, and a new paragraph, the last word is padded with zero bytes, and the first track has a copyright starting with a slash, which is not part of the words.
+QByteArray KaraokeFile(const QByteArray &artist_line = "@TThe Band") {
+
+  const QByteArray first_track = Track(Meta(0, 0x01, "/ Copyright 1994") + kEndOfTrack);
+  const QByteArray header_track = Track(Meta(0, 0x01, "@KMIDI KARAOKE FILE") + Meta(0, 0x01, "@V0100") + Meta(0, 0x01, "@I Lyrics entered by someone") + kEndOfTrack);
+  QByteArray words = Meta(0, 0x01, "@LENGL") + Meta(0, 0x01, "@TDancing Song") + Meta(0, 0x01, artist_line) + Meta(0, 0x01, "@TKar'ed by Someone");
+  words += Meta(192, 0x01, "\\Hel") + Meta(48, 0x01, "lo") + Meta(144, 0x01, "/world") + Meta(576, 0x01, "\\Sec") + Meta(24, 0x01, QByteArray("ond\0\0\0", 6)) + Meta(24, 0x01, " verse");
+  return Header(1, 3, 96) + first_track + header_track + Track(words + kEndOfTrack);
+
+}
+
+TEST(TaggerMIDITest, KaraokeFileTitleArtistAndLyrics) {
+
+  MIDI::FileInfo info;
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(KaraokeFile(), info));
+  EXPECT_EQ(u"Dancing Song"_s, info.title);
+  EXPECT_EQ(u"The Band"_s, info.artist);
+  EXPECT_EQ(u"Hello\nworld\n\nSecond verse"_s, info.lyrics);
+  EXPECT_EQ(u"[00:01.00]Hello\n[00:02.00]world\n[00:05.00]Second verse"_s, info.synced_lyrics);
+
+  // The second title line is the artist without "by", but not when it's a credit for the karaoke file.
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(KaraokeFile("@Tby The Band"), info));
+  EXPECT_EQ(u"The Band"_s, info.artist);
+  info = MIDI::FileInfo();
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(KaraokeFile("@TKaraoke by Someone"), info));
+  EXPECT_TRUE(info.artist.isEmpty());
+  info = MIDI::FileInfo();
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(KaraokeFile("@TWords & Music by Someone"), info));
+  EXPECT_TRUE(info.artist.isEmpty());
+  EXPECT_EQ(u"Dancing Song"_s, info.title);
+
+  // The tags of a RIFF MIDI file take precedence.
+  info = MIDI::FileInfo();
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(RiffMidi(KaraokeFile(), Chunk("INAM", InfoString(u"Tagged Title"_s)) + Chunk("IART", InfoString(u"Tagged Artist"_s))), info));
+  EXPECT_EQ(u"Tagged Title"_s, info.title);
+  EXPECT_EQ(u"Tagged Artist"_s, info.artist);
+  EXPECT_EQ(u"Hello\nworld\n\nSecond verse"_s, info.lyrics);
+
+}
+
+TEST(TaggerMIDITest, LyricEventsWithLineBreaksAndTempoChange) {
+
+  // The lyrics are in the second track, with a carriage return at the end of each line, and a line feed after an empty line for a new paragraph.
+  // The space at the end of a word and at the start of the next one is one space in the lyrics.
+  // The tempo doubles after 2 seconds, so the last line, a beat later, starts at 2.25 seconds.
+  // The third track has a shorter copy of the lyrics, which is not read.
+  const QByteArray tempo_track = Track(Meta(384, 0x51, Bytes({0x03, 0xD0, 0x90})) + kEndOfTrack);
+  QByteArray lyrics = Meta(0, 0x05, "Copyright notice") + Meta(0, 0x05, "\r") + Meta(0, 0x05, "\n");
+  lyrics += Meta(96, 0x05, "Ca") + Meta(48, 0x05, "f\xC3\xA9 ") + Meta(48, 0x05, " song\r\n") + Meta(96, 0x05, "Next ") + Meta(0, 0x05, "line\r");
+  lyrics += Meta(96, 0x05, "\r") + Meta(96, 0x05, "Last");
+  const QByteArray copy_track = Track(Meta(96, 0x05, "Caf\xC3\xA9") + kEndOfTrack);
+  const QByteArray data = Header(1, 3, 96) + tempo_track + Track(lyrics + kEndOfTrack) + copy_track;
+
+  MIDI::FileInfo info;
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(data, info));
+  EXPECT_EQ(u"Copyright notice\n\nCaf\u00E9 song\nNext line\n\nLast"_s, info.lyrics);
+  EXPECT_EQ(u"[00:00.00]Copyright notice\n[00:00.50]Caf\u00E9 song\n[00:01.50]Next line\n[00:02.25]Last"_s, info.synced_lyrics);
+
+}
+
+TEST(TaggerMIDITest, TextEventsWhichAreNotLyrics) {
+
+  // Text events with credits, and an instrument name, are not lyrics in a file without the karaoke header.
+  const QByteArray data = Header(0, 1, 96) + Track(Meta(0, 0x01, "Sequenced by someone") + Meta(0, 0x01, "/ http://example.com/") + Meta(0, 0x03, "Song") + Meta(96, 0x01, "\\Verse") + kEndOfTrack);
+
+  MIDI::FileInfo info;
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(data, info));
+  EXPECT_EQ(u"Song"_s, info.title);
+  EXPECT_TRUE(info.artist.isEmpty());
+  EXPECT_TRUE(info.lyrics.isEmpty());
+  EXPECT_TRUE(info.synced_lyrics.isEmpty());
+
+}
+
+TEST(TaggerMIDITest, ReadKaraokeFileLyrics) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.kar"_s);
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    ASSERT_EQ(file.write(KaraokeFile()), KaraokeFile().size());
+  }
+
+  EXPECT_TRUE(MIDI::IsSupportedFormat(QFileInfo(filename)));
+  EXPECT_EQ(Song::FileType::MIDI, Song::FiletypeByExtension(u"KAR"_s));
+
+  Song song;
+  ASSERT_TRUE(TaggerMIDI().ReadFile(filename, song).success());
+  EXPECT_EQ(Song::FileType::MIDI, song.filetype());
+  EXPECT_EQ(u"Dancing Song"_s, song.title());
+  EXPECT_EQ(u"Hello\nworld\n\nSecond verse"_s, song.lyrics());
+  EXPECT_EQ(Song::StorageType::Tag, song.lyrics_storage_type());
+  EXPECT_EQ(u"[00:01.00]Hello\n[00:02.00]world\n[00:05.00]Second verse"_s, song.synced_lyrics());
+  EXPECT_EQ(Song::StorageType::Tag, song.synced_lyrics_storage_type());
+  // The lyrics can't be written to the file.
+  EXPECT_FALSE(song.lyrics_supported());
+  EXPECT_FALSE(song.synced_lyrics_supported());
+
+  // Tags are not written to karaoke files, so they stay standard MIDI files for karaoke players.
+  EXPECT_FALSE(song.write_tags_supported());
+  EXPECT_FALSE(song.IsEditable());
+  Song tagged_song(song);
+  tagged_song.set_title(u"New Title"_s);
+  EXPECT_EQ(TaggerResult::ErrorCode::Unsupported, TaggerMIDI().WriteFile(filename, tagged_song, SaveTagsOption::Tags, SaveTagCoverData(), TagID3v2Version::Default).error_code);
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    EXPECT_EQ(KaraokeFile(), file.readAll());
+  }
+
+  // Lyrics stored in the database and an LRC file take precedence over the lyrics in the file.
+  Song stored_song;
+  stored_song.set_lyrics(u"Stored lyrics"_s);
+  stored_song.set_lyrics_storage_type(Song::StorageType::Database);
+  stored_song.set_synced_lyrics(u"[00:00.00]From the LRC file"_s);
+  stored_song.set_synced_lyrics_storage_type(Song::StorageType::File);
+  ASSERT_TRUE(TaggerMIDI().ReadFile(filename, stored_song).success());
+  EXPECT_EQ(u"Stored lyrics"_s, stored_song.lyrics());
+  EXPECT_EQ(Song::StorageType::Database, stored_song.lyrics_storage_type());
+  EXPECT_EQ(u"[00:00.00]From the LRC file"_s, stored_song.synced_lyrics());
+  EXPECT_EQ(Song::StorageType::File, stored_song.synced_lyrics_storage_type());
+
+  // Lyrics removed from the file are removed from the song when it's read again.
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    const QByteArray data = Header(0, 1, 96) + Track(Bytes({0x00, 0x90, 60, 100, 0x60, 0x80, 60, 0}) + kEndOfTrack);
+    ASSERT_EQ(file.write(data), data.size());
+  }
+  ASSERT_TRUE(TaggerMIDI().ReadFile(filename, song).success());
+  EXPECT_TRUE(song.lyrics().isEmpty());
+  EXPECT_EQ(Song::StorageType::None, song.lyrics_storage_type());
+  EXPECT_TRUE(song.synced_lyrics().isEmpty());
+  EXPECT_EQ(Song::StorageType::None, song.synced_lyrics_storage_type());
+
+}
+
 TEST(TaggerMIDITest, LengthAtDefaultTempo) {
 
   // 192 ticks at 96 ticks per beat is 2 beats, at the default 120 beats per minute that is 1 second.

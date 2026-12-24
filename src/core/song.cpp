@@ -230,6 +230,7 @@ const QStringList Song::kAcceptedExtensions = QStringList() << u"wav"_s
                                                             << u"vgm"_s
                                                             << u"mid"_s
                                                             << u"midi"_s
+                                                            << u"kar"_s
                                                             << u"tak"_s;
 
 const QStringList Song::kRejectedExtensions = QStringList() << u"tmp"_s
@@ -750,7 +751,7 @@ bool Song::write_tags_supported() const {
          d->filetype_ == FileType::DSF ||
          d->filetype_ == FileType::DSDIFF ||
          d->filetype_ == FileType::WAV ||
-         d->filetype_ == FileType::MIDI;
+         (d->filetype_ == FileType::MIDI && !d->url_.path().endsWith(".kar"_L1, Qt::CaseInsensitive));
 
 }
 
@@ -1535,7 +1536,7 @@ QStringList Song::ExtensionsForFiletype(const FileType filetype) {
     case FileType::IT:          return QStringList() << u"it"_s;
     case FileType::SPC:         return QStringList() << u"spc"_s;
     case FileType::VGM:         return QStringList() << u"vgm"_s;
-    case FileType::MIDI:        return QStringList() << u"mid"_s << u"midi"_s;
+    case FileType::MIDI:        return QStringList() << u"mid"_s << u"midi"_s << u"kar"_s;
     default:                    return QStringList();
   }
 

@@ -23,8 +23,10 @@
 #include <utility>
 
 #include <QList>
+#include <QMap>
 #include <QByteArray>
 #include <QString>
+#include <QStringList>
 #include <QFileInfo>
 #include <QFile>
 #include <QSaveFile>
@@ -36,6 +38,7 @@
 #include "core/logging.h"
 #include "core/filewriteguard.h"
 #include "core/song.h"
+#include "utilities/textencodingutils.h"
 #include "taggerbase.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -158,12 +161,214 @@ quint64 TicksToNanosec(const quint64 ticks, const quint64 tempo_usec, const quin
 
 }
 
+using TempoChanges = QList<std::pair<quint64, quint64>>;
+
+// Converts a time in ticks to nanoseconds with the tempo changes, which are sorted by time.
+quint64 TickToNanosec(const quint64 tick, const TempoChanges &tempo_changes, const quint64 division) {
+
+  quint64 nanosec = 0;
+  quint64 last_tick = 0;
+  quint64 tempo = kDefaultTempoUsec;
+  for (const std::pair<quint64, quint64> &tempo_change : tempo_changes) {
+    if (tempo_change.first >= tick) break;
+    nanosec += TicksToNanosec(tempo_change.first - last_tick, tempo, division);
+    last_tick = tempo_change.first;
+    tempo = tempo_change.second;
+  }
+  return nanosec + TicksToNanosec(tick - last_tick, tempo, division);
+
+}
+
+// A lyric or text event, the text is cut at the first zero byte, some karaoke files pad the text with them.
+struct TextEvent {
+  int track = 0;
+  quint64 tick = 0;
+  QByteArray text;
+};
+
+int TextSize(const QList<TextEvent> &events) {
+
+  int size = 0;
+  for (const TextEvent &event : events) {
+    size += static_cast<int>(event.text.size());
+  }
+  return size;
+
+}
+
+// The events of the track with the most text, so the lyrics of a file with copies of them in more tracks are read once.
+QList<TextEvent> LargestTrack(const QList<TextEvent> &events) {
+
+  QMap<int, QList<TextEvent>> tracks;
+  for (const TextEvent &event : events) {
+    tracks[event.track] << event;
+  }
+
+  QList<TextEvent> largest;
+  for (const QList<TextEvent> &track : std::as_const(tracks)) {
+    if (TextSize(track) > TextSize(largest)) largest = track;
+  }
+  return largest;
+
+}
+
+// The words of a karaoke file (.kar), in text events.
+// Lines starting with @ are the header, @K marks a karaoke file, @L is the language, @T the title and other information, and @I more information.
+// The words are in one track, a text starting with a slash starts a new line, with a backslash a new paragraph, the other text events, like the copyright, are in other tracks.
+QList<TextEvent> KaraokeWords(const QList<TextEvent> &text_events) {
+
+  bool has_header = false;
+  QMap<int, QList<TextEvent>> tracks;
+  QMap<int, int> line_starts;
+  for (const TextEvent &event : text_events) {
+    if (event.text.startsWith('@')) {
+      if (event.text.startsWith("@K") || event.text.startsWith("@L") || event.text.startsWith("@T")) has_header = true;
+      continue;
+    }
+    tracks[event.track] << event;
+    if (event.text.startsWith('/') || event.text.startsWith('\\')) ++line_starts[event.track];
+  }
+
+  int words_track = -1;
+  for (QMap<int, int>::const_iterator it = line_starts.constBegin(); it != line_starts.constEnd(); ++it) {
+    if (words_track == -1 || it.value() > line_starts.value(words_track)) words_track = it.key();
+  }
+
+  // Without the header, the slashes and backslashes must be used for more than a few lines, so other text, like a copyright starting with a slash, is not read as lyrics.
+  if (words_track == -1 || (!has_header && line_starts.value(words_track) < 3)) {
+    return QList<TextEvent>();
+  }
+
+  return tracks.value(words_track);
+
+}
+
+struct LyricsLine {
+  qint64 msec = -1;
+  QByteArray text;
+  bool new_paragraph = false;
+};
+
+// Splits the lyric events in lines, a line starts at the time of its first word.
+// A carriage return or line feed in the text ends a line, a slash at the start of the text starts a new line and a backslash a new paragraph, like in karaoke files.
+// A line break after an empty line starts a new paragraph.
+QList<LyricsLine> LyricsLines(const QList<TextEvent> &events, const TempoChanges &tempo_changes, const quint64 division) {
+
+  QList<LyricsLine> lines;
+  LyricsLine line;
+  bool new_paragraph = false;
+
+  const auto end_line = [&lines, &line, &new_paragraph]() {
+    // Words are often followed by a space and the next word starts with one too.
+    line.text = line.text.simplified();
+    if (line.text.isEmpty()) {
+      if (!lines.isEmpty()) new_paragraph = true;
+    }
+    else {
+      line.new_paragraph = new_paragraph && !lines.isEmpty();
+      lines << line;
+      new_paragraph = false;
+    }
+    line = LyricsLine();
+  };
+
+  for (const TextEvent &event : events) {
+    QByteArray text = event.text;
+    if (text.startsWith('\\')) {
+      if (!line.text.trimmed().isEmpty()) end_line();
+      if (!lines.isEmpty()) new_paragraph = true;
+      text.remove(0, 1);
+    }
+    else if (text.startsWith('/')) {
+      if (!line.text.trimmed().isEmpty()) end_line();
+      text.remove(0, 1);
+    }
+    for (qsizetype i = 0; i < text.size(); ++i) {
+      const char c = text.at(i);
+      if (c == '\r' || c == '\n') {
+        // A carriage return and line feed together are one line break.
+        if (c == '\n' && i > 0 && text.at(i - 1) == '\r') continue;
+        end_line();
+        continue;
+      }
+      if (line.msec == -1 && c != ' ' && c != '\t') {
+        line.msec = static_cast<qint64>(TickToNanosec(event.tick, tempo_changes, division) / kNsecPerMsec);
+      }
+      line.text.append(c);
+    }
+  }
+  if (!line.text.trimmed().isEmpty()) end_line();
+
+  return lines;
+
+}
+
+// Makes the plain and the synchronized lyrics, in LRC format, from the lines.
+// The encoding of the text is not given, it's detected from all the text, so the lines are decoded together.
+void SetLyrics(const QList<LyricsLine> &lines, MIDI::FileInfo &info) {
+
+  if (lines.isEmpty()) return;
+
+  QByteArray plain_lyrics;
+  for (const LyricsLine &line : lines) {
+    if (line.new_paragraph) plain_lyrics.append('\n');
+    plain_lyrics.append(line.text);
+    plain_lyrics.append('\n');
+  }
+  plain_lyrics.chop(1);
+
+  info.lyrics = Utilities::TextFromData(plain_lyrics);
+
+  // Decoding the lines together keeps the line breaks, so the decoded lines are the same lines, otherwise decode them one by one.
+  QStringList decoded_lines = info.lyrics.split(u'\n', Qt::SkipEmptyParts);
+  if (decoded_lines.count() != lines.count()) {
+    decoded_lines.clear();
+    for (const LyricsLine &line : lines) {
+      decoded_lines << Utilities::TextFromData(line.text);
+    }
+  }
+
+  QStringList lrc_lines;
+  for (qsizetype i = 0; i < lines.count(); ++i) {
+    const qint64 msec = lines.at(i).msec;
+    lrc_lines << u"[%1:%2.%3]%4"_s.arg(msec / 60000, 2, 10, u'0').arg((msec / 1000) % 60, 2, 10, u'0').arg((msec % 1000) / 10, 2, 10, u'0').arg(decoded_lines.at(i));
+  }
+  info.synced_lyrics = lrc_lines.join(u'\n');
+
+}
+
+// The title and artist from the @T lines of a karaoke file, the first is the title, the second is usually the artist, but can be a credit for the karaoke file or the songwriters instead.
+void SetKaraokeTitleAndArtist(const QList<TextEvent> &text_events, MIDI::FileInfo &info) {
+
+  QStringList title_lines;
+  for (const TextEvent &event : text_events) {
+    if (event.text.startsWith("@T")) {
+      QString line = Utilities::TextFromData(event.text.mid(2)).trimmed();
+      if (line.size() >= 2 && line.startsWith(u'"') && line.endsWith(u'"')) line = line.mid(1, line.size() - 2).trimmed();
+      if (!line.isEmpty()) title_lines << line;
+    }
+  }
+
+  if (title_lines.isEmpty()) return;
+  info.title = title_lines.first();
+
+  if (title_lines.count() < 2) return;
+  QString artist = title_lines.at(1);
+  if (artist.startsWith("by "_L1, Qt::CaseInsensitive)) artist = artist.mid(3).trimmed();
+  static const QStringList kCreditWords = QStringList() << u"karaoke"_s << u"kar "_s << u"kar'"_s << u"kar-"_s << u"sequenc"_s << u"brought to you"_s << u"copyright"_s << u"lyrics"_s << u"midi"_s << u"transcri"_s << u"words"_s << u"music by"_s << u"composed"_s << u"written"_s << u"traditional"_s << u"unknown"_s << u"@"_s << u"http"_s << u"www."_s;
+  for (const QString &word : kCreditWords) {
+    if (artist.contains(word, Qt::CaseInsensitive)) return;
+  }
+  info.artist = artist;
+
+}
+
 }  // namespace
 
 bool MIDI::IsSupportedFormat(const QFileInfo &fileinfo) {
 
   const QString suffix = fileinfo.suffix();
-  return suffix.compare("mid"_L1, Qt::CaseInsensitive) == 0 || suffix.compare("midi"_L1, Qt::CaseInsensitive) == 0;
+  return suffix.compare("mid"_L1, Qt::CaseInsensitive) == 0 || suffix.compare("midi"_L1, Qt::CaseInsensitive) == 0 || suffix.compare("kar"_L1, Qt::CaseInsensitive) == 0;
 
 }
 
@@ -214,9 +419,9 @@ MIDI::ParseResult MIDI::Parse(const QByteArray &data, FileInfo &info) {
     return result;
   }
 
-  // The tags in the INFO chunk replace the name of the first track.
+  // The tags in the INFO chunk replace the name of the first track and the title and artist of a karaoke file.
   if (!tags.title.isEmpty()) info.title = tags.title;
-  info.artist = tags.artist;
+  if (!tags.artist.isEmpty()) info.artist = tags.artist;
   info.album = tags.album;
   info.genre = tags.genre;
   info.comment = tags.comment;
@@ -244,7 +449,9 @@ MIDI::ParseResult MIDI::ParseStandardMidiFile(const QByteArray &data, FileInfo &
     return ParseResult::Unsupported;
   }
 
-  QList<std::pair<quint64, quint64>> tempo_changes;
+  TempoChanges tempo_changes;
+  QList<TextEvent> lyric_events;
+  QList<TextEvent> text_events;
   quint64 end_tick = 0;
   int tracks = 0;
   bool damaged = false;
@@ -300,6 +507,14 @@ MIDI::ParseResult MIDI::ParseStandardMidiFile(const QByteArray &data, FileInfo &
             // The encoding of the text is not given, Latin-1 reads any byte.
             title = QString::fromLatin1(data.mid(pos, size)).trimmed();
           }
+          else if ((type == 0x01 || type == 0x05) && size > 0) {
+            QByteArray text = data.mid(pos, size);
+            const qsizetype null_pos = text.indexOf('\0');
+            if (null_pos != -1) text.truncate(null_pos);
+            if (!text.isEmpty()) {
+              (type == 0x05 ? lyric_events : text_events) << TextEvent{ tracks, tick, text };
+            }
+          }
           pos += size;
           if (type == 0x2F) break;
         }
@@ -333,19 +548,14 @@ MIDI::ParseResult MIDI::ParseStandardMidiFile(const QByteArray &data, FileInfo &
   // In format 1 files the tempo changes are in the first track, but they apply to all tracks, so they are sorted by time.
   std::stable_sort(tempo_changes.begin(), tempo_changes.end(), [](const std::pair<quint64, quint64> &a, const std::pair<quint64, quint64> &b) { return a.first < b.first; });
 
-  quint64 nanosec = 0;
-  quint64 last_tick = 0;
-  quint64 tempo = kDefaultTempoUsec;
-  for (const std::pair<quint64, quint64> &tempo_change : std::as_const(tempo_changes)) {
-    if (tempo_change.first >= end_tick) break;
-    nanosec += TicksToNanosec(tempo_change.first - last_tick, tempo, division);
-    last_tick = tempo_change.first;
-    tempo = tempo_change.second;
-  }
-  nanosec += TicksToNanosec(end_tick - last_tick, tempo, division);
-
-  info.length_nanosec = static_cast<qint64>(nanosec);
+  info.length_nanosec = static_cast<qint64>(TickToNanosec(end_tick, tempo_changes, division));
   info.title = title;
+  SetKaraokeTitleAndArtist(text_events, info);
+
+  // The lyrics are in lyric events, or in text events in karaoke files, some files have both, the one with more text is used.
+  const QList<TextEvent> lyrics = LargestTrack(lyric_events);
+  const QList<TextEvent> karaoke_words = KaraokeWords(text_events);
+  SetLyrics(LyricsLines(TextSize(karaoke_words) > TextSize(lyrics) ? karaoke_words : lyrics, tempo_changes, division), info);
 
   // A file cut short is still read, midiparse plays the events before the damage.
   return damaged ? ParseResult::Damaged : ParseResult::Success;
@@ -497,6 +707,25 @@ TaggerResult MIDI::ReadFile(const QFileInfo &fileinfo, Song &song) {
   song.set_track(info.track);
   song.set_length_nanosec(info.length_nanosec);
   song.set_filetype(Song::FileType::MIDI);
+
+  // The lyrics from the file can't be changed in the file, but lyrics stored in the database or an LRC file take precedence over them, like over the lyrics in the tags of other files.
+  // Lyrics from the file read before are cleared, so lyrics removed from the file are removed from the song.
+  if (song.lyrics_storage_type() == Song::StorageType::Tag) {
+    song.set_lyrics(QString());
+    song.set_lyrics_storage_type(Song::StorageType::None);
+  }
+  if (song.synced_lyrics_storage_type() == Song::StorageType::Tag) {
+    song.set_synced_lyrics(QString());
+    song.set_synced_lyrics_storage_type(Song::StorageType::None);
+  }
+  if (!info.lyrics.isEmpty() && song.lyrics_storage_type() != Song::StorageType::Database) {
+    song.set_lyrics(info.lyrics);
+    song.set_lyrics_storage_type(Song::StorageType::Tag);
+  }
+  if (!info.synced_lyrics.isEmpty() && song.synced_lyrics_storage_type() != Song::StorageType::Database && song.synced_lyrics_storage_type() != Song::StorageType::File) {
+    song.set_synced_lyrics(info.synced_lyrics);
+    song.set_synced_lyrics_storage_type(Song::StorageType::Tag);
+  }
   song.set_valid(true);
 
   return TaggerResult::ErrorCode::Success;
@@ -562,6 +791,11 @@ TaggerResult TaggerMIDI::WriteFile(const QString &filename, const Song &song, co
   // The INFO chunk has no fields for the play count, the rating or a cover, so only the tags are written.
   if (!save_tags_options.testFlag(SaveTagsOption::Tags)) {
     return TaggerResult::ErrorCode::Success;
+  }
+
+  // Karaoke players read standard MIDI files, they may not play a karaoke file wrapped in a RIFF MIDI file, so karaoke files are left as they are.
+  if (QFileInfo(filename).suffix().compare("kar"_L1, Qt::CaseInsensitive) == 0) {
+    return TaggerResult::ErrorCode::Unsupported;
   }
 
   qLog(Debug) << "Saving tags to MIDI file" << filename;

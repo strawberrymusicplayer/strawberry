@@ -33,6 +33,9 @@ namespace MIDI {
 // TagLib can't read them, so the length is worked out from the tempo map, and the title is the name of the first track.
 // RIFF MIDI files (RMID) wrap a standard MIDI file, their INFO chunk has the tags, like the tags of WAV files.
 // Tags are written by wrapping a standard MIDI file in a RIFF MIDI file, the MIDI data is kept as it is, so it plays the same.
+// Karaoke files (.kar) are standard MIDI files with the title in @T text events and the words in text events.
+// The lyrics are read from the lyric events, or the words of a karaoke file, as plain and as synchronized lyrics, they are not written.
+// Tags are not written to karaoke files, karaoke players may not play them wrapped in a RIFF MIDI file.
 
 struct FileInfo {
   qint64 length_nanosec = 0;
@@ -43,6 +46,8 @@ struct FileInfo {
   QString comment;
   int year = -1;
   int track = -1;
+  QString lyrics;
+  QString synced_lyrics;  // LRC
 };
 
 enum class ParseResult {
