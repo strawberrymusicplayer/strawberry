@@ -33,6 +33,7 @@
 #include <QUrl>
 #include <QDateTime>
 #include <QStringDecoder>
+#include <QRegularExpression>
 
 #include "constants/timeconstants.h"
 #include "core/logging.h"
@@ -338,12 +339,21 @@ void SetLyrics(const QList<LyricsLine> &lines, MIDI::FileInfo &info) {
 }
 
 // The title and artist from the @T lines of a karaoke file, the first is the title, the second is usually the artist, but can be a credit for the karaoke file or the songwriters instead.
+// Some files decorate the track name and the title lines of karaoke files, like ">>> Title <<<" or "*** Title ***".
+void RemoveDecoration(QString &text) {
+
+  static const QRegularExpression kDecoration(u"^[<>*\\s]+|[<>*\\s]+$"_s);
+  text.remove(kDecoration);
+
+}
+
 void SetKaraokeTitleAndArtist(const QList<TextEvent> &text_events, MIDI::FileInfo &info) {
 
   QStringList title_lines;
   for (const TextEvent &event : text_events) {
     if (event.text.startsWith("@T")) {
       QString line = Utilities::TextFromData(event.text.mid(2)).trimmed();
+      RemoveDecoration(line);
       if (line.size() >= 2 && line.startsWith(u'"') && line.endsWith(u'"')) line = line.mid(1, line.size() - 2).trimmed();
       if (!line.isEmpty()) title_lines << line;
     }
@@ -505,7 +515,8 @@ MIDI::ParseResult MIDI::ParseStandardMidiFile(const QByteArray &data, FileInfo &
           }
           else if (type == 0x03 && tracks == 0 && title.isEmpty() && size > 0) {
             // The encoding of the text is not given, Latin-1 reads any byte.
-            title = QString::fromLatin1(data.mid(pos, size)).trimmed();
+            title = QString::fromLatin1(data.mid(pos, size));
+            RemoveDecoration(title);
           }
           else if ((type == 0x01 || type == 0x05) && size > 0) {
             QByteArray text = data.mid(pos, size);

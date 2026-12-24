@@ -112,11 +112,11 @@ QByteArray Meta(const quint32 delta, const int type, const QByteArray &text) {
 
 // A karaoke file in the layout of Soft Karaoke files, at 96 ticks per beat and the default tempo, 192 ticks are 1 second.
 // The words have a line, a new line, and a new paragraph, the last word is padded with zero bytes, and the first track has a copyright starting with a slash, which is not part of the words.
-QByteArray KaraokeFile(const QByteArray &artist_line = "@TThe Band") {
+QByteArray KaraokeFile(const QByteArray &artist_line = "@TThe Band", const QByteArray &title_line = "@TDancing Song") {
 
   const QByteArray first_track = Track(Meta(0, 0x01, "/ Copyright 1994") + kEndOfTrack);
   const QByteArray header_track = Track(Meta(0, 0x01, "@KMIDI KARAOKE FILE") + Meta(0, 0x01, "@V0100") + Meta(0, 0x01, "@I Lyrics entered by someone") + kEndOfTrack);
-  QByteArray words = Meta(0, 0x01, "@LENGL") + Meta(0, 0x01, "@TDancing Song") + Meta(0, 0x01, artist_line) + Meta(0, 0x01, "@TKar'ed by Someone");
+  QByteArray words = Meta(0, 0x01, "@LENGL") + Meta(0, 0x01, title_line) + Meta(0, 0x01, artist_line) + Meta(0, 0x01, "@TKar'ed by Someone");
   words += Meta(192, 0x01, "\\Hel") + Meta(48, 0x01, "lo") + Meta(144, 0x01, "/world") + Meta(576, 0x01, "\\Sec") + Meta(24, 0x01, QByteArray("ond\0\0\0", 6)) + Meta(24, 0x01, " verse");
   return Header(1, 3, 96) + first_track + header_track + Track(words + kEndOfTrack);
 
@@ -141,6 +141,12 @@ TEST(TaggerMIDITest, KaraokeFileTitleArtistAndLyrics) {
   ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(KaraokeFile("@TWords & Music by Someone"), info));
   EXPECT_TRUE(info.artist.isEmpty());
   EXPECT_EQ(u"Dancing Song"_s, info.title);
+
+  // Decorations around the lines are not part of the title and the artist.
+  info = MIDI::FileInfo();
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(KaraokeFile("@T***  The Band  ***", "@T>>> Dancing Song (1987) <<<"), info));
+  EXPECT_EQ(u"Dancing Song (1987)"_s, info.title);
+  EXPECT_EQ(u"The Band"_s, info.artist);
 
   // The tags of a RIFF MIDI file take precedence.
   info = MIDI::FileInfo();
@@ -182,6 +188,18 @@ TEST(TaggerMIDITest, TextEventsWhichAreNotLyrics) {
   EXPECT_TRUE(info.artist.isEmpty());
   EXPECT_TRUE(info.lyrics.isEmpty());
   EXPECT_TRUE(info.synced_lyrics.isEmpty());
+
+}
+
+TEST(TaggerMIDITest, DecoratedTrackNameTitle) {
+
+  // The decoration around the name of the first track is not part of the title, other punctuation is.
+  MIDI::FileInfo info;
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(Header(0, 1, 96) + Track(Meta(0, 0x03, "***  Michelle  ***") + kEndOfTrack), info));
+  EXPECT_EQ(u"Michelle"_s, info.title);
+  info = MIDI::FileInfo();
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(Header(0, 1, 96) + Track(Meta(0, 0x03, "\"Help!\" (1965)") + kEndOfTrack), info));
+  EXPECT_EQ(u"\"Help!\" (1965)"_s, info.title);
 
 }
 
