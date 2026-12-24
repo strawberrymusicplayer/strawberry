@@ -74,6 +74,8 @@ TEST(SongTest, FiletypeByExtension) {
                                                                                                    << qMakePair(u"it"_s, Song::FileType::IT)
                                                                                                    << qMakePair(u"spc"_s, Song::FileType::SPC)
                                                                                                    << qMakePair(u"vgm"_s, Song::FileType::VGM)
+                                                                                                   << qMakePair(u"mid"_s, Song::FileType::MIDI)
+                                                                                                   << qMakePair(u"MIDI"_s, Song::FileType::MIDI)
                                                                                                    << qMakePair(u"FLAC"_s, Song::FileType::FLAC)
                                                                                                    << qMakePair(u"Mp3"_s, Song::FileType::MPEG)
                                                                                                    << qMakePair(u"ogg"_s, Song::FileType::OggVorbis)

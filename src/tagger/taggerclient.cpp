@@ -222,7 +222,12 @@ void TaggerClient::ProcessRequest(TaggerRequestPtr request) {
 
   if (TaggerIsMediaFileRequestPtr is_media_file_request = dynamic_pointer_cast<TaggerIsMediaFileRequest>(request)) {
     const TaggerFileLocks::Locker l(&file_locks_, is_media_file_request->filename, TaggerFileLocks::Mode::Read);
-    result = tagger_.IsMediaFile(is_media_file_request->filename);
+    if (UseMIDIReader(is_media_file_request->filename)) {
+      result = midireader_.IsMediaFile(is_media_file_request->filename);
+    }
+    else {
+      result = tagger_.IsMediaFile(is_media_file_request->filename);
+    }
     if (UseGMEReader(is_media_file_request->filename, result)) {
       result = gmereader_.IsMediaFile(is_media_file_request->filename);
     }
@@ -317,11 +322,26 @@ bool TaggerClient::UseGMEReader(const QString &filename, const TaggerResult &tag
   return (taglib_result.error_code == TaggerResult::ErrorCode::FileOpenError || taglib_result.error_code == TaggerResult::ErrorCode::Unsupported) && GME::IsSupportedFormat(QFileInfo(filename));
 }
 
+bool TaggerClient::UseMIDIReader(const QString &filename) {
+
+#ifdef HAVE_ALSA
+  return MIDI::IsSupportedFormat(QFileInfo(filename));
+#else
+  // MIDI files are played through an ALSA sequencer port, without ALSA they can't be played.
+  Q_UNUSED(filename);
+  return false;
+#endif
+
+}
+
 bool TaggerClient::IsMediaFileBlocking(const QString &filename) const {
 
   Q_ASSERT(QThread::currentThread() != thread());
 
   const TaggerFileLocks::Locker l(&file_locks_, filename, TaggerFileLocks::Mode::Read);
+  if (UseMIDIReader(filename)) {
+    return midireader_.IsMediaFile(filename).success();
+  }
   return tagger_.IsMediaFile(filename).success() || gmereader_.IsMediaFile(filename).success();
 
 }
@@ -345,6 +365,9 @@ TaggerReplyPtr TaggerClient::IsMediaFileAsync(const QString &filename) {
 TaggerResult TaggerClient::ReadFileBlocking(const QString &filename, Song &song) {
 
   const TaggerFileLocks::Locker l(&file_locks_, filename, TaggerFileLocks::Mode::Read);
+  if (UseMIDIReader(filename)) {
+    return midireader_.ReadFile(filename, song);
+  }
   const TaggerResult result = tagger_.ReadFile(filename, song);
   if (UseGMEReader(filename, result)) {
     return gmereader_.ReadFile(filename, song);

@@ -42,6 +42,10 @@
 #  include "gstfastspectrumplugin.h"
 #endif
 
+#ifdef HAVE_ALSA
+#  include "gstalsamidisinkplugin.h"
+#endif
+
 #ifdef HAVE_CHROMAPRINT
 #  include "chromaprinter.h"
 #endif
@@ -71,6 +75,10 @@ bool Initialize(QString &error) {
 
 #ifdef HAVE_GSTFASTSPECTRUM
   gst_strawberry_fastspectrum_register_static();
+#endif
+
+#ifdef HAVE_ALSA
+  gst_strawberry_alsamidisink_register_static();
 #endif
 
 #ifdef Q_OS_WIN32

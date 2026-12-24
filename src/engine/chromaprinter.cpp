@@ -35,11 +35,13 @@
 #include <QByteArray>
 #include <QString>
 #include <QUrl>
+#include <QFileInfo>
 #include <QMutexLocker>
 #include <QElapsedTimer>
 
 #include "chromaprinter.h"
 #include "core/logging.h"
+#include "core/song.h"
 #include "core/signalchecker.h"
 #include "engine/gstthreadtaskpool.h"
 
@@ -149,6 +151,11 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
   }
 
   ClearLastError();
+
+  // MIDI files are played by an external device, a software synthesizer would decode them, but the fingerprint would not match a recording.
+  if (url_.isLocalFile() && Song::FiletypeByExtension(QFileInfo(url_.toLocalFile()).suffix()) == Song::FileType::MIDI) {
+    return QString();
+  }
 
   auto set_error = [this](const QString &error) {
     SetLastError(error);

@@ -68,12 +68,16 @@ class BackendSettingsPage : public SettingsPage {
   void radiobutton_alsa_pcm_clicked(const bool checked);
   void FadingOptionsChanged();
   void BufferDefaults();
+#ifdef HAVE_ALSA
+  void MidiPortsRefresh();
+#endif
 
  private:
   void Load_Output(QString output, QVariant device);
   void Load_Device(const QString &output, const QVariant &device);
 #ifdef HAVE_ALSA
   void SwitchALSADevices(const ALSAPluginType alsa_plugin_type);
+  void Load_MidiPorts(const QString &client_name, const QString &port_name);
 #endif
   void SelectDevice(const QString &device_new);
   QVariant CurrentDevice() const;

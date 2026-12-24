@@ -118,6 +118,7 @@ class Song {
     SPC = 22,
     VGM = 23,
     ALAC = 24, // MP4, with ALAC codec
+    MIDI = 25,
     CDDA = 90,
     Stream = 91
   };

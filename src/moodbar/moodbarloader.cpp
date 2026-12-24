@@ -44,6 +44,7 @@
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
+#include "core/song.h"
 #include "core/standardpaths.h"
 #include "core/settings.h"
 
@@ -131,6 +132,11 @@ QUrl MoodbarLoader::CacheUrlEntry(const QString &filename) {
 MoodbarLoader::LoadResult MoodbarLoader::Load(const QUrl &url, const bool has_cue) {
 
   if (!url.isLocalFile() || has_cue) {
+    return LoadStatus::CannotLoad;
+  }
+
+  // MIDI files are played by an external device, a software synthesizer would decode them, but the sound would not be the device's.
+  if (Song::FiletypeByExtension(QFileInfo(url.toLocalFile()).suffix()) == Song::FileType::MIDI) {
     return LoadStatus::CannotLoad;
   }
 

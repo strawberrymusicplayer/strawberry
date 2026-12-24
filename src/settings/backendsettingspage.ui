@@ -190,6 +190,56 @@
     </widget>
    </item>
    <item>
+    <widget class="QGroupBox" name="groupbox_midi_output">
+     <property name="title">
+      <string>MIDI output</string>
+     </property>
+     <layout class="QVBoxLayout" name="layout_midi_output">
+      <item>
+       <layout class="QHBoxLayout" name="layout_midi_port">
+        <item>
+         <widget class="QLabel" name="label_midi_port">
+          <property name="text">
+           <string>Port</string>
+          </property>
+          <property name="buddy">
+           <cstring>combobox_midi_port</cstring>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QComboBox" name="combobox_midi_port">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="button_midi_refresh">
+          <property name="text">
+           <string>Refresh</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QLabel" name="label_midi_note">
+        <property name="text">
+         <string>MIDI files are played to an external device through this ALSA sequencer port. The volume, equalizer, ReplayGain and fading don't apply to them.</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
     <widget class="QGroupBox" name="groupbox_options">
      <property name="title">
       <string>Options</string>
@@ -925,6 +975,8 @@
   <tabstop>radiobutton_alsa_plughw</tabstop>
   <tabstop>radiobutton_alsa_pcm</tabstop>
   <tabstop>checkbox_exclusive_mode</tabstop>
+  <tabstop>combobox_midi_port</tabstop>
+  <tabstop>button_midi_refresh</tabstop>
   <tabstop>checkbox_volume_control</tabstop>
   <tabstop>checkbox_volume_exponential</tabstop>
   <tabstop>checkbox_channels</tabstop>

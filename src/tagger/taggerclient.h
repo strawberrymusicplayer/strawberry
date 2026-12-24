@@ -36,6 +36,7 @@
 
 #include "taggertaglib.h"
 #include "taggergme.h"
+#include "taggermidi.h"
 #include "taggerfilelocks.h"
 #include "taggerrequest.h"
 #include "taggerresult.h"
@@ -112,6 +113,8 @@ class TaggerClient : public QObject {
   void ProcessRequest(TaggerRequestPtr request);
   static bool IsWriteRequest(TaggerRequestPtr request);
   static bool UseGMEReader(const QString &filename, const TaggerResult &taglib_result);
+  // MIDI files are read without TagLib, which can't read them, so scanning them doesn't log errors.
+  static bool UseMIDIReader(const QString &filename);
 
  Q_SIGNALS:
   void ExitFinished();
@@ -134,6 +137,7 @@ class TaggerClient : public QObject {
   mutable TaggerFileLocks file_locks_;
   TaggerTagLib tagger_;
   TaggerGME gmereader_;
+  TaggerMIDI midireader_;
   // Set when exiting, the requests reading files are dropped, but the requests writing to files are still processed, so changes to the tags are not lost.
   std::atomic<bool> abort_;
   // Set when the tagger exited and moved back to the original thread.

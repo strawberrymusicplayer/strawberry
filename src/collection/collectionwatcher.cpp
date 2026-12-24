@@ -50,6 +50,7 @@
 #include <QSettings>
 
 #include "core/logging.h"
+#include "core/song.h"
 #include "core/taskmanager.h"
 #include "core/settings.h"
 #include "utilities/imageutils.h"
@@ -954,7 +955,8 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
       }
 #endif
 #ifdef HAVE_EBUR128
-      if (song_ebur128_loudness_analysis_ && (!matching_song.ebur128_integrated_loudness_lufs() || !matching_song.ebur128_loudness_range_lu())) {
+      // MIDI files are played by an external device, so they have no loudness.
+      if (song_ebur128_loudness_analysis_ && matching_song.filetype() != Song::FileType::MIDI && (!matching_song.ebur128_integrated_loudness_lufs() || !matching_song.ebur128_loudness_range_lu())) {
         missing_loudness_characteristics = true;
       }
 #endif
@@ -1564,7 +1566,7 @@ void CollectionWatcher::UseMediaFileWhileCueSheetUnreadable(const QString &file,
     missing_fingerprint = song_tracking_ && file_song_in_db.fingerprint().isEmpty();
 #endif
 #ifdef HAVE_EBUR128
-    missing_loudness_characteristics = song_ebur128_loudness_analysis_ && (!file_song_in_db.ebur128_integrated_loudness_lufs() || !file_song_in_db.ebur128_loudness_range_lu());
+    missing_loudness_characteristics = song_ebur128_loudness_analysis_ && file_song_in_db.filetype() != Song::FileType::MIDI && (!file_song_in_db.ebur128_integrated_loudness_lufs() || !file_song_in_db.ebur128_loudness_range_lu());
 #endif
     if (!changed_lrc && !changed_art && !missing_fingerprint && !missing_loudness_characteristics) {
       return;
@@ -1774,7 +1776,8 @@ void CollectionWatcher::AddChangedSong(const Song &matching_song, const Song &ne
 
 void CollectionWatcher::PerformEBUR128Analysis(Song &song) const {
 
-  if (!song_ebur128_loudness_analysis_) return;
+  // MIDI files are played by an external device, a software synthesizer would decode them, but the loudness would not be the device's.
+  if (!song_ebur128_loudness_analysis_ || song.filetype() == Song::FileType::MIDI) return;
 
 #ifdef HAVE_EBUR128
   std::optional<EBUR128Measures> loudness_characteristics = EBUR128Analysis::Compute(song);

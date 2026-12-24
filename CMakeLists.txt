@@ -596,6 +596,7 @@ set(SOURCES
   src/tagger/taglibfilereffactory.cpp
   src/tagger/taggerfilestream.cpp
   src/tagger/taggergme.cpp
+  src/tagger/taggermidi.cpp
   src/tagger/taggerrequest.cpp
   src/tagger/taggerismediafilerequest.cpp
   src/tagger/taggerreadfilerequest.cpp
@@ -1503,6 +1504,9 @@ endif()
 
 if(HAVE_ALSA)
   list(APPEND SOURCES src/engine/alsaaudiodevicelister.cpp src/engine/alsapcmaudiodevicelister.cpp)
+  # MIDI file playback to an external device through an ALSA sequencer port.
+  list(APPEND SOURCES src/engine/gstalsamidisink.c src/engine/gstalsamidisinkplugin.cpp src/engine/alsamidiports.cpp src/engine/midipipeline.cpp)
+  list(APPEND HEADERS src/engine/midipipeline.h)
 endif()
 if(HAVE_PULSE)
   list(APPEND SOURCES src/engine/pulseaudiodevicelister.cpp)

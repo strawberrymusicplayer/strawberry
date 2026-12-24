@@ -228,6 +228,10 @@ const QStringList Song::kAcceptedExtensions = QStringList() << u"wav"_s
                                                             << u"dts"_s
                                                             << u"spc"_s
                                                             << u"vgm"_s
+#ifdef HAVE_ALSA
+                                                            << u"mid"_s
+                                                            << u"midi"_s
+#endif
                                                             << u"tak"_s;
 
 const QStringList Song::kRejectedExtensions = QStringList() << u"tmp"_s
@@ -1357,6 +1361,7 @@ QString Song::TextForFiletype(const FileType filetype) {
     case FileType::SPC:         return u"SNES SPC700"_s;
     case FileType::VGM:         return u"VGM"_s;
     case FileType::ALAC:        return u"ALAC"_s;
+    case FileType::MIDI:        return u"MIDI"_s;
     case FileType::Stream:      return u"Stream"_s;
     case FileType::Unknown:
     default:                    return QObject::tr("Unknown");
@@ -1390,6 +1395,7 @@ QString Song::ExtensionForFiletype(const FileType filetype) {
     case FileType::SPC:         return u"spc"_s;
     case FileType::VGM:         return u"vgm"_s;
     case FileType::ALAC:        return u"m4a"_s;
+    case FileType::MIDI:        return u"mid"_s;
     case FileType::Unknown:
     default:                    return u"dat"_s;
   }
@@ -1470,6 +1476,7 @@ Song::FileType Song::FiletypeByMimetype(const QString &mimetype) {
   if (mimetype.compare("audio/x-spc"_L1, Qt::CaseInsensitive) == 0) return FileType::SPC;
   if (mimetype.compare("audio/x-vgm"_L1, Qt::CaseInsensitive) == 0) return FileType::VGM;
   if (mimetype.compare("audio/x-alac"_L1, Qt::CaseInsensitive) == 0) return FileType::ALAC;
+  if (mimetype.compare("audio/midi"_L1, Qt::CaseInsensitive) == 0 || mimetype.compare("audio/x-midi"_L1, Qt::CaseInsensitive) == 0) return FileType::MIDI;
 
   return FileType::Unknown;
 
@@ -1498,6 +1505,7 @@ Song::FileType Song::FiletypeByDescription(const QString &text) {
   if (text.compare("SNES SPC700"_L1, Qt::CaseInsensitive) == 0) return FileType::SPC;
   if (text.compare("VGM"_L1, Qt::CaseInsensitive) == 0) return FileType::VGM;
   if (text.compare("Apple Lossless Audio Codec (ALAC)"_L1, Qt::CaseInsensitive) == 0) return FileType::ALAC;
+  if (text.compare("MIDI"_L1, Qt::CaseInsensitive) == 0) return FileType::MIDI;
 
   return FileType::Unknown;
 
@@ -1528,6 +1536,7 @@ QStringList Song::ExtensionsForFiletype(const FileType filetype) {
     case FileType::IT:          return QStringList() << u"it"_s;
     case FileType::SPC:         return QStringList() << u"spc"_s;
     case FileType::VGM:         return QStringList() << u"vgm"_s;
+    case FileType::MIDI:        return QStringList() << u"mid"_s << u"midi"_s;
     default:                    return QStringList();
   }
 
@@ -1555,7 +1564,8 @@ Song::FileType Song::FiletypeByExtension(const QString &ext) {
                                                                             << FileType::XM
                                                                             << FileType::IT
                                                                             << FileType::SPC
-                                                                            << FileType::VGM;
+                                                                            << FileType::VGM
+                                                                            << FileType::MIDI;
 
   for (const FileType filetype : kFiletypesWithExtensions) {
     if (ExtensionsForFiletype(filetype).contains(ext, Qt::CaseInsensitive)) {

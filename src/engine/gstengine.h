@@ -44,6 +44,9 @@
 #include "gsturl.h"
 #include "gstenginepipeline.h"
 #include "gstbufferconsumer.h"
+#ifdef HAVE_ALSA
+#  include "midipipeline.h"
+#endif
 
 class QTimer;
 class QTimerEvent;
@@ -129,6 +132,10 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   void BufferingFinished();
 
   void PipelineFinished(const int pipeline_id);
+#ifdef HAVE_ALSA
+  void MidiEndOfStreamReached(const int pipeline_id);
+  void MidiPipelineError(const int pipeline_id, const int domain, const int error_code, const QString &message, const QString &debugstr, const bool output_error);
+#endif
 
  private:
   GstUrl FixupUrl(const QUrl &url);
@@ -155,6 +162,13 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   bool OldExclusivePipelineActive() const;
   bool AnyExclusivePipelineActive() const;
 
+#ifdef HAVE_ALSA
+  // MIDI files are played to an external device by their own pipeline, the audio pipeline is not used then, and the other way around.
+  static bool IsMidiUrl(const QUrl &url);
+  bool LoadMidi(const QUrl &stream_url);
+  void FinishMidiPipeline();
+#endif
+
 #ifdef HAVE_SPOTIFY
   void SetSpotifyAccessToken() override;
 #endif
@@ -169,6 +183,11 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   QMap<int, GstEnginePipelinePtr> fadeout_pipelines_;
   GstEnginePipelinePtr fadeout_pause_pipeline_;
   QMap<int, GstEnginePipelinePtr> old_pipelines_;
+#ifdef HAVE_ALSA
+  MidiPipelinePtr midi_pipeline_;
+  QString midi_port_client_;
+  QString midi_port_name_;
+#endif
 
   QList<GstBufferConsumer*> buffer_consumers_;
 

@@ -38,6 +38,9 @@ constexpr char kBS2B[] = "bs2b";
 constexpr char kPlaybin3[] = "playbin3";
 constexpr char kHTTP2[] = "http2";
 constexpr char kStrictSSL[] = "strict_ssl";
+// The ALSA sequencer port MIDI files are played to, saved by name, the numbers can change.
+constexpr char kMidiPortClient[] = "midi_port_client";
+constexpr char kMidiPortName[] = "midi_port_name";
 constexpr char kBufferDuration[] = "buffer_duration";
 constexpr char kBufferLowWatermark[] = "buffer_low_watermark";
 constexpr char kBufferHighWatermark[] = "buffer_high_watermark";

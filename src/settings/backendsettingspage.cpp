@@ -28,6 +28,7 @@
 #include <QMetaType>
 #include <QVariant>
 #include <QString>
+#include <QStringList>
 #include <QRegularExpression>
 #include <QFontMetrics>
 #include <QAbstractItemView>
@@ -39,6 +40,7 @@
 #include <QSpinBox>
 #include <QLabel>
 #include <QRadioButton>
+#include <QPushButton>
 
 #include "backendsettingspage.h"
 
@@ -51,6 +53,9 @@
 #include "engine/enginedevice.h"
 #include "engine/audiodevicelisters.h"
 #include "engine/audiodevicelister.h"
+#ifdef HAVE_ALSA
+#  include "engine/alsamidiports.h"
+#endif
 #include "widgets/lineedit.h"
 #include "widgets/stickyslider.h"
 #include "settings/settingspage.h"
@@ -117,6 +122,12 @@ BackendSettingsPage::BackendSettingsPage(SettingsDialog *dialog, const SharedPtr
   QObject::connect(ui_->checkbox_fadeout_auto, &QCheckBox::toggled, this, &BackendSettingsPage::FadingOptionsChanged);
   QObject::connect(ui_->checkbox_channels, &QCheckBox::toggled, ui_->widget_channels, &QSpinBox::setEnabled);
   QObject::connect(ui_->button_buffer_defaults, &QPushButton::clicked, this, &BackendSettingsPage::BufferDefaults);
+#ifdef HAVE_ALSA
+  QObject::connect(ui_->button_midi_refresh, &QPushButton::clicked, this, &BackendSettingsPage::MidiPortsRefresh);
+#else
+  // MIDI files are played through an ALSA sequencer port.
+  ui_->groupbox_midi_output->hide();
+#endif
 
 #ifdef Q_OS_WIN32
   ui_->widget_exclusive_mode->show();
@@ -208,6 +219,10 @@ void BackendSettingsPage::Load() {
   ui_->checkbox_fadeout_pauseresume->setChecked(s.value(kFadeoutPauseEnabled, kDefaultFadeoutPauseEnabled).toBool());
   ui_->spinbox_fadeduration->setValue(s.value(kFadeoutDuration, kDefaultFadeoutDuration).toInt());
   ui_->spinbox_fadeduration_pauseresume->setValue(s.value(kFadeoutPauseDuration, kDefaultFadeoutPauseDuration).toInt());
+
+#ifdef HAVE_ALSA
+  Load_MidiPorts(s.value(kMidiPortClient).toString(), s.value(kMidiPortName).toString());
+#endif
 
   configloaded_ = true;
 
@@ -443,9 +458,49 @@ void BackendSettingsPage::Save() {
   s.setValue(kFadeoutDuration, ui_->spinbox_fadeduration->value());
   s.setValue(kFadeoutPauseDuration, ui_->spinbox_fadeduration_pauseresume->value());
 
+#ifdef HAVE_ALSA
+  const QStringList midi_port = ui_->combobox_midi_port->currentData().toStringList();
+  s.setValue(kMidiPortClient, midi_port.value(0));
+  s.setValue(kMidiPortName, midi_port.value(1));
+#endif
+
   s.endGroup();
 
 }
+
+#ifdef HAVE_ALSA
+void BackendSettingsPage::Load_MidiPorts(const QString &client_name, const QString &port_name) {
+
+  ui_->combobox_midi_port->clear();
+  ui_->combobox_midi_port->addItem(tr("None"), QStringList());
+
+  // The client and port names are saved, the numbers can change when devices are plugged in or the computer restarts.
+  int selected = 0;
+  const QList<AlsaMidiPorts::Port> ports = AlsaMidiPorts::List();
+  for (const AlsaMidiPorts::Port &port : ports) {
+    ui_->combobox_midi_port->addItem(IconLoader::Load(u"alsa"_s), port.description(), QStringList() << port.client_name << port.port_name);
+    if (port.client_name == client_name && port.port_name == port_name) {
+      selected = ui_->combobox_midi_port->count() - 1;
+    }
+  }
+
+  // A port which is not connected now is kept, so the setting is not lost when the device is unplugged.
+  if (selected == 0 && !client_name.isEmpty()) {
+    ui_->combobox_midi_port->addItem(IconLoader::Load(u"alsa"_s), tr("%1: %2 (not connected)").arg(client_name, port_name), QStringList() << client_name << port_name);
+    selected = ui_->combobox_midi_port->count() - 1;
+  }
+
+  ui_->combobox_midi_port->setCurrentIndex(selected);
+
+}
+
+void BackendSettingsPage::MidiPortsRefresh() {
+
+  const QStringList midi_port = ui_->combobox_midi_port->currentData().toStringList();
+  Load_MidiPorts(midi_port.value(0), midi_port.value(1));
+
+}
+#endif
 
 void BackendSettingsPage::OutputChanged(const int index) {
 
