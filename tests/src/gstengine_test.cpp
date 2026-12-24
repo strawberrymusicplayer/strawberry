@@ -46,6 +46,8 @@
 #include <QTimer>
 #include <QString>
 #include <QUrl>
+#include <QDir>
+#include <QFileInfo>
 
 #include "includes/shared_ptr.h"
 #include "constants/timeconstants.h"
@@ -56,6 +58,7 @@
 #include "engine/gstengine.h"
 #include "engine/gstenginepipeline.h"
 #include "engine/gststartup.h"
+#include "engine/gstmidisynthesizer.h"
 #include "gststartup_test_utils.h"
 
 #include "test_utils.h"
@@ -68,6 +71,28 @@ using namespace Qt::Literals::StringLiterals;
 class GstEngineTest {
  public:
   static void SetOutput(GstEngine &engine, const QString &output) { engine.output_ = output; }
+  static void SetMidiSoundfont(GstEngine &engine, const QString &soundfont) { engine.midi_soundfont_ = soundfont; }
+  // The soundfont of the FluidSynth decoder in the current pipeline, a null string when there is none.
+  static QString FluidSynthSoundfont(const GstEngine &engine) {
+    if (!engine.current_pipeline_ || !engine.current_pipeline_->pipeline_) return QString();
+    QString soundfont;
+    GstIterator *it = gst_bin_iterate_recurse(GST_BIN(engine.current_pipeline_->pipeline_));
+    GValue item = G_VALUE_INIT;
+    while (gst_iterator_next(it, &item) == GST_ITERATOR_OK) {
+      GstElement *element = GST_ELEMENT(g_value_get_object(&item));
+      GstElementFactory *factory = gst_element_get_factory(element);
+      if (factory && g_strcmp0(GST_OBJECT_NAME(factory), "fluiddec") == 0) {
+        gchar *value = nullptr;
+        g_object_get(element, "soundfont", &value, nullptr);
+        soundfont = value ? QString::fromUtf8(value) : u""_s;
+        g_free(value);
+      }
+      g_value_reset(&item);
+    }
+    g_value_unset(&item);
+    gst_iterator_free(it);
+    return soundfont;
+  }
 #ifdef HAVE_ALSA
   static void SetMidiPort(GstEngine &engine, const QString &client_name, const QString &port_name) {
     engine.midi_port_client_ = client_name;
@@ -850,12 +875,7 @@ static bool WriteMidiFile(const QString &filename, const int seconds) {
 // Without a MIDI port, a MIDI file is played like the other files, in the audio pipeline, by a software synthesizer such as FluidSynth.
 TEST_F(GstEngineFadingTest, MidiFileIsPlayedBySoftwareSynthesizerWithoutMidiPort) {
 
-  GstElementFactory *fluiddec = gst_element_factory_find("fluiddec");
-  GstElementFactory *wildmididec = gst_element_factory_find("wildmididec");
-  const bool have_synthesizer = fluiddec || wildmididec;
-  if (fluiddec) gst_object_unref(fluiddec);
-  if (wildmididec) gst_object_unref(wildmididec);
-  if (!have_synthesizer) {
+  if (!GstMidiSynthesizer::Available()) {
     GTEST_SKIP() << "No GStreamer MIDI synthesizer, fluiddec or wildmididec, is installed";
   }
 
@@ -881,6 +901,103 @@ TEST_F(GstEngineFadingTest, MidiFileIsPlayedBySoftwareSynthesizerWithoutMidiPort
   EXPECT_TRUE(WaitForPipeline([this]() { return engine_->position_nanosec() >= 3 * kNsecPerSec; }));
 
   engine_->Stop();
+
+}
+
+// A soundfont installed on the system, for the tests of the soundfont setting.
+static QString InstalledSoundfont() {
+
+  for (const QString &directory : {u"/usr/share/sounds/sf2"_s, u"/usr/share/soundfonts"_s, u"/usr/share/sounds/sf3"_s}) {
+    const QFileInfoList soundfonts = QDir(directory).entryInfoList(QStringList() << u"*.sf2"_s << u"*.sf3"_s, QDir::Files);
+    if (!soundfonts.isEmpty()) return soundfonts.first().absoluteFilePath();
+  }
+  return QString();
+
+}
+
+// FluidSynth plays MIDI files with the soundfont from the settings.
+TEST_F(GstEngineFadingTest, MidiFileIsPlayedWithTheChosenSoundfont) {
+
+  const QString soundfont = InstalledSoundfont();
+  if (!GstMidiSynthesizer::FluidSynthAvailable() || soundfont.isEmpty()) {
+    GTEST_SKIP() << "FluidSynth (fluiddec) or a soundfont is not installed";
+  }
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 2));
+  url_ = QUrl::fromLocalFile(filename);
+
+  GstEngineTest::SetMidiSoundfont(*engine_, soundfont);
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(engine_->Play(false, 0));
+  ASSERT_TRUE(WaitForPipeline([this]() { return PlaybackStarted(); }));
+  EXPECT_TRUE(WaitForPipeline([this]() { return engine_->position_nanosec() > 500 * kNsecPerMsec; }));
+  EXPECT_EQ(soundfont, GstEngineTest::FluidSynthSoundfont(*engine_));
+  engine_->Stop();
+
+}
+
+// A soundfont which was removed would make FluidSynth fail, the default soundfont is used instead.
+TEST_F(GstEngineFadingTest, MidiFileIsPlayedWithTheDefaultSoundfontWhenTheChosenOneIsMissing) {
+
+  if (!GstMidiSynthesizer::FluidSynthAvailable()) {
+    GTEST_SKIP() << "FluidSynth (fluiddec) is not installed";
+  }
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 2));
+  url_ = QUrl::fromLocalFile(filename);
+
+  GstEngineTest::SetMidiSoundfont(*engine_, temp_dir.filePath(u"removed.sf2"_s));
+  QSignalSpy spy_error(&*engine_, &EngineBase::Error);
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(engine_->Play(false, 0));
+  ASSERT_TRUE(WaitForPipeline([this]() { return PlaybackStarted(); }));
+  EXPECT_TRUE(WaitForPipeline([this]() { return engine_->position_nanosec() > 500 * kNsecPerMsec; }));
+  EXPECT_EQ(0, spy_error.count());
+  // FluidSynth sets the property to the default soundfont it loaded.
+  EXPECT_FALSE(GstEngineTest::FluidSynthSoundfont(*engine_).contains(u"removed.sf2"_s));
+  engine_->Stop();
+
+}
+
+// Without a synthesizer, the error says what to install, instead of the message of playbin about a missing plugin.
+TEST_F(GstEngineFadingTest, MidiFileWithoutSynthesizerIsAnError) {
+
+  // The synthesizers are removed from the registry for this test, and added again after it.
+  GstRegistry *registry = gst_registry_get();
+  QList<GstPluginFeature*> removed_features;
+  for (const char *name : {"fluiddec", "wildmididec"}) {
+    GstPluginFeature *feature = gst_registry_lookup_feature(registry, name);
+    if (feature) {
+      gst_registry_remove_feature(registry, feature);
+      removed_features << feature;
+    }
+  }
+  const QScopeGuard restore_features = qScopeGuard([registry, &removed_features]() {
+    for (GstPluginFeature *feature : std::as_const(removed_features)) {
+      gst_registry_add_feature(registry, feature);
+      gst_object_unref(feature);
+    }
+  });
+  ASSERT_FALSE(GstMidiSynthesizer::Available());
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 1));
+  url_ = QUrl::fromLocalFile(filename);
+
+  QSignalSpy spy_error(&*engine_, &EngineBase::Error);
+  EXPECT_FALSE(Load());
+  discovering_ = false;
+  EXPECT_FALSE(GstEngineTest::HasPipeline(*engine_));
+  ASSERT_EQ(1, spy_error.count());
+  EXPECT_EQ(GstMidiSynthesizer::MissingMessage(), spy_error.at(0).at(0).toString());
 
 }
 

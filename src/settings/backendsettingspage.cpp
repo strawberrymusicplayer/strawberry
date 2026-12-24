@@ -41,10 +41,15 @@
 #include <QLabel>
 #include <QRadioButton>
 #include <QPushButton>
+#include <QLineEdit>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QDir>
 
 #include "backendsettingspage.h"
 
 #include "constants/backendsettings.h"
+#include "constants/filefilterconstants.h"
 #include "core/iconloader.h"
 #include "core/logging.h"
 #include "core/settings.h"
@@ -53,6 +58,7 @@
 #include "engine/enginedevice.h"
 #include "engine/audiodevicelisters.h"
 #include "engine/audiodevicelister.h"
+#include "engine/gstmidisynthesizer.h"
 #ifdef HAVE_ALSA
 #  include "engine/alsamidiports.h"
 #endif
@@ -124,10 +130,16 @@ BackendSettingsPage::BackendSettingsPage(SettingsDialog *dialog, const SharedPtr
   QObject::connect(ui_->button_buffer_defaults, &QPushButton::clicked, this, &BackendSettingsPage::BufferDefaults);
 #ifdef HAVE_ALSA
   QObject::connect(ui_->button_midi_refresh, &QPushButton::clicked, this, &BackendSettingsPage::MidiPortsRefresh);
+  QObject::connect(ui_->combobox_midi_port, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &BackendSettingsPage::UpdateMidiSoundfont);
 #else
-  // MIDI files are played through an ALSA sequencer port.
-  ui_->groupbox_midi_output->hide();
+  // External MIDI devices are played to through an ALSA sequencer port, without ALSA MIDI files are only played by the software synthesizer.
+  ui_->label_midi_port->hide();
+  ui_->combobox_midi_port->hide();
+  ui_->button_midi_refresh->hide();
+  ui_->label_midi_note->setText(tr("MIDI files are played with a software synthesizer through the audio output, like the other files."));
 #endif
+  QObject::connect(ui_->button_midi_soundfont, &QPushButton::clicked, this, &BackendSettingsPage::SelectMidiSoundfont);
+  ui_->label_midi_synthesizer_missing->setVisible(!GstMidiSynthesizer::Available());
 
 #ifdef Q_OS_WIN32
   ui_->widget_exclusive_mode->show();
@@ -223,6 +235,8 @@ void BackendSettingsPage::Load() {
 #ifdef HAVE_ALSA
   Load_MidiPorts(s.value(kMidiPortClient).toString(), s.value(kMidiPortName).toString());
 #endif
+  ui_->lineedit_midi_soundfont->setText(s.value(kMidiSoundfont).toString());
+  UpdateMidiSoundfont();
 
   configloaded_ = true;
 
@@ -463,8 +477,39 @@ void BackendSettingsPage::Save() {
   s.setValue(kMidiPortClient, midi_port.value(0));
   s.setValue(kMidiPortName, midi_port.value(1));
 #endif
+  s.setValue(kMidiSoundfont, ui_->lineedit_midi_soundfont->text().trimmed());
 
   s.endGroup();
+
+}
+
+void BackendSettingsPage::UpdateMidiSoundfont() {
+
+  // The soundfont is for FluidSynth, which plays MIDI files when no external MIDI device is chosen.
+#ifdef HAVE_ALSA
+  const bool software_synthesizer = ui_->combobox_midi_port->currentData().toStringList().isEmpty();
+#else
+  const bool software_synthesizer = true;
+#endif
+  const bool enabled = software_synthesizer && GstMidiSynthesizer::FluidSynthAvailable();
+  ui_->label_midi_soundfont->setEnabled(enabled);
+  ui_->lineedit_midi_soundfont->setEnabled(enabled);
+  ui_->button_midi_soundfont->setEnabled(enabled);
+
+}
+
+void BackendSettingsPage::SelectMidiSoundfont() {
+
+  // Start in the folder of the chosen soundfont, or where the distributions install soundfonts.
+  QString directory = QFileInfo(ui_->lineedit_midi_soundfont->text().trimmed()).absolutePath();
+  if (ui_->lineedit_midi_soundfont->text().trimmed().isEmpty() || !QFileInfo::exists(directory)) {
+    directory = QFileInfo::exists(u"/usr/share/sounds/sf2"_s) ? u"/usr/share/sounds/sf2"_s : QDir::homePath();
+  }
+
+  const QString filename = QFileDialog::getOpenFileName(this, tr("Select soundfont"), directory, tr("Soundfonts (*.sf2 *.sf3 *.dls)") + u";;"_s + tr(kAllFilesFilterSpec));
+  if (!filename.isEmpty()) {
+    ui_->lineedit_midi_soundfont->setText(QDir::toNativeSeparators(filename));
+  }
 
 }
 

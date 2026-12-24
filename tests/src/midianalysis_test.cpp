@@ -37,6 +37,7 @@
 
 #include "gststartup_test_utils.h"
 #include "core/song.h"
+#include "engine/gstmidisynthesizer.h"
 
 #ifdef HAVE_MOODBAR
 #  include "moodbar/moodbarpipeline.h"
@@ -62,12 +63,7 @@ class MidiAnalysisTest : public ::testing::Test {
 
     InitializeGStreamer();
 
-    GstElementFactory *fluiddec = gst_element_factory_find("fluiddec");
-    GstElementFactory *wildmididec = gst_element_factory_find("wildmididec");
-    const bool have_synthesizer = fluiddec || wildmididec;
-    if (fluiddec) gst_object_unref(fluiddec);
-    if (wildmididec) gst_object_unref(wildmididec);
-    if (!have_synthesizer) {
+    if (!GstMidiSynthesizer::Available()) {
       GTEST_SKIP() << "No GStreamer MIDI synthesizer, fluiddec or wildmididec, is installed";
     }
 

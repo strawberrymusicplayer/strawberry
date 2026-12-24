@@ -227,6 +227,50 @@
        </layout>
       </item>
       <item>
+       <layout class="QHBoxLayout" name="layout_midi_soundfont">
+        <item>
+         <widget class="QLabel" name="label_midi_soundfont">
+          <property name="text">
+           <string>Soundfont</string>
+          </property>
+          <property name="buddy">
+           <cstring>lineedit_midi_soundfont</cstring>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLineEdit" name="lineedit_midi_soundfont">
+          <property name="toolTip">
+           <string>The soundfont the software synthesizer plays MIDI files with, leave it empty for the default soundfont.</string>
+          </property>
+          <property name="placeholderText">
+           <string>Default soundfont</string>
+          </property>
+          <property name="clearButtonEnabled">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="button_midi_soundfont">
+          <property name="text">
+           <string>Browse...</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QLabel" name="label_midi_synthesizer_missing">
+        <property name="text">
+         <string>No MIDI synthesizer is installed, install the GStreamer FluidSynth plugin (fluiddec) to play MIDI files through the audio output.</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QLabel" name="label_midi_note">
         <property name="text">
          <string>MIDI files are played with a software synthesizer through the audio output, like the other files, or to an external MIDI device through an ALSA sequencer port. On an external device, the volume, equalizer, ReplayGain and fading don't apply to them.</string>
@@ -977,6 +1021,8 @@
   <tabstop>checkbox_exclusive_mode</tabstop>
   <tabstop>combobox_midi_port</tabstop>
   <tabstop>button_midi_refresh</tabstop>
+  <tabstop>lineedit_midi_soundfont</tabstop>
+  <tabstop>button_midi_soundfont</tabstop>
   <tabstop>checkbox_volume_control</tabstop>
   <tabstop>checkbox_volume_exponential</tabstop>
   <tabstop>checkbox_channels</tabstop>

@@ -162,9 +162,9 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   bool OldExclusivePipelineActive() const;
   bool AnyExclusivePipelineActive() const;
 
+  static bool IsMidiUrl(const QUrl &url);
 #ifdef HAVE_ALSA
   // MIDI files are played to an external device by their own pipeline, the audio pipeline is not used then, and the other way around.
-  static bool IsMidiUrl(const QUrl &url);
   // MIDI files go to the external device when a MIDI port was chosen, otherwise they're played like the other files, through a software synthesizer in the audio pipeline.
   bool UseMidiDevice(const QUrl &url) const;
   bool LoadMidi(const QUrl &stream_url);
@@ -185,6 +185,8 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   QMap<int, GstEnginePipelinePtr> fadeout_pipelines_;
   GstEnginePipelinePtr fadeout_pause_pipeline_;
   QMap<int, GstEnginePipelinePtr> old_pipelines_;
+  // The soundfont of the software synthesizer playing MIDI files in the audio pipeline.
+  QString midi_soundfont_;
 #ifdef HAVE_ALSA
   MidiPipelinePtr midi_pipeline_;
   QString midi_port_client_;

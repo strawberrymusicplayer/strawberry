@@ -62,11 +62,12 @@
 #include "gstengine.h"
 #include "gstenginepipeline.h"
 #include "gstbufferconsumer.h"
+#include <QFileInfo>
+#include "core/settings.h"
+#include "constants/backendsettings.h"
+#include "tagger/taggermidi.h"
+#include "gstmidisynthesizer.h"
 #ifdef HAVE_ALSA
-#  include <QFileInfo>
-#  include "core/settings.h"
-#  include "constants/backendsettings.h"
-#  include "tagger/taggermidi.h"
 #  include "alsamidiports.h"
 #  include "midipipeline.h"
 #endif
@@ -244,6 +245,9 @@ void GstEngine::StartPreloading(const QUrl &media_url, const QUrl &stream_url, c
   if (midi_pipeline_ || UseMidiDevice(stream_url)) return;
 #endif
 
+  // Without a synthesizer the MIDI file is not queued, it's an error when it's loaded.
+  if (IsMidiUrl(stream_url) && !GstMidiSynthesizer::Available()) return;
+
   const GstUrl gst_url = FixupUrl(stream_url);
 
   // No crossfading, so we can just queue the new URL in the existing pipeline and get gapless playback (hopefully)
@@ -274,6 +278,15 @@ bool GstEngine::Load(const QUrl &media_url, const QUrl &stream_url, const Engine
     FinishMidiPipeline();
   }
 #endif
+
+  // Without a synthesizer playbin fails with a message about a missing plugin, which doesn't say what to install.
+  if (IsMidiUrl(stream_url) && !GstMidiSynthesizer::Available()) {
+    qLog(Error) << "Could not load MIDI file" << Utilities::UrlForLog(stream_url) << "no MIDI synthesizer is installed";
+    Q_EMIT Error(GstMidiSynthesizer::MissingMessage());
+    Q_EMIT StateChanged(State::Error);
+    Q_EMIT FatalError();
+    return false;
+  }
 
   const GstUrl gst_url = FixupUrl(stream_url);
 
@@ -770,15 +783,16 @@ void GstEngine::ReloadSettings() {
 
   if (output_.isEmpty()) output_ = QLatin1String(kAutoSink);
 
-#ifdef HAVE_ALSA
   {
     Settings s;
     s.beginGroup(BackendSettings::kSettingsGroup);
+    midi_soundfont_ = s.value(BackendSettings::kMidiSoundfont).toString();
+#ifdef HAVE_ALSA
     midi_port_client_ = s.value(BackendSettings::kMidiPortClient).toString();
     midi_port_name_ = s.value(BackendSettings::kMidiPortName).toString();
+#endif
     s.endGroup();
   }
-#endif
 
 #ifdef HAVE_SPOTIFY
   if (current_pipeline_ && old_spotify_access_token != spotify_access_token_) {
@@ -1181,6 +1195,7 @@ GstEnginePipelinePtr GstEngine::CreatePipeline() {
   pipeline->set_channels(channels_enabled_, channels_);
   pipeline->set_bs2b_enabled(bs2b_enabled_);
   pipeline->set_strict_ssl_enabled(strict_ssl_enabled_);
+  pipeline->set_midi_soundfont(midi_soundfont_);
   pipeline->set_fading_enabled(FadingSupport(output_) && (fadeout_enabled_ || crossfade_enabled_ || autocrossfade_enabled_ || fadeout_pause_enabled_));
 
 #ifdef HAVE_SPOTIFY
@@ -1502,13 +1517,13 @@ void GstEngine::SetSpotifyAccessToken() {
 }
 #endif  // HAVE_SPOTIFY
 
-#ifdef HAVE_ALSA
-
 bool GstEngine::IsMidiUrl(const QUrl &url) {
 
   return url.isLocalFile() && MIDI::IsSupportedFormat(QFileInfo(url.toLocalFile()));
 
 }
+
+#ifdef HAVE_ALSA
 
 bool GstEngine::UseMidiDevice(const QUrl &url) const {
 

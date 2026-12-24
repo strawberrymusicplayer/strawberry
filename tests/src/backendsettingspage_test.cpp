@@ -25,6 +25,8 @@
 
 #include <QComboBox>
 #include <QLineEdit>
+#include <QLabel>
+#include <QPushButton>
 #include <QListView>
 #include <QRadioButton>
 #include <QString>
@@ -38,6 +40,7 @@
 #include "engine/enginebase.h"
 #include "engine/enginedevice.h"
 #include "engine/gstengine.h"
+#include "engine/gstmidisynthesizer.h"
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistmanager.h"
 #include "settings/backendsettingspage.h"
@@ -143,6 +146,38 @@ class BackendSettingsPageTest : public ::testing::Test {
 
   QComboBox combobox_;
 };
+
+#ifdef HAVE_ALSA
+// The soundfont is for the software synthesizer, it can't be chosen for an external MIDI device, or when FluidSynth is not installed.
+TEST_F(BackendSettingsPageTest, SoundfontIsOnlyForTheSoftwareSynthesizer) {
+
+  CreatePage();
+  QComboBox *combobox_midi_port = page_->findChild<QComboBox*>(u"combobox_midi_port"_s);
+  QLineEdit *lineedit_midi_soundfont = page_->findChild<QLineEdit*>(u"lineedit_midi_soundfont"_s);
+  QPushButton *button_midi_soundfont = page_->findChild<QPushButton*>(u"button_midi_soundfont"_s);
+  QLabel *label_midi_synthesizer_missing = page_->findChild<QLabel*>(u"label_midi_synthesizer_missing"_s);
+  ASSERT_NE(nullptr, combobox_midi_port);
+  ASSERT_NE(nullptr, lineedit_midi_soundfont);
+  ASSERT_NE(nullptr, button_midi_soundfont);
+  ASSERT_NE(nullptr, label_midi_synthesizer_missing);
+
+  // The warning is only shown without a synthesizer.
+  EXPECT_EQ(GstMidiSynthesizer::Available(), label_midi_synthesizer_missing->isHidden());
+
+  combobox_midi_port->clear();
+  combobox_midi_port->addItem(u"Software synthesizer (audio output)"_s, QStringList());
+  combobox_midi_port->addItem(u"Device: Port 1"_s, QStringList() << u"Device"_s << u"Port 1"_s);
+
+  combobox_midi_port->setCurrentIndex(0);
+  EXPECT_EQ(GstMidiSynthesizer::FluidSynthAvailable(), lineedit_midi_soundfont->isEnabled());
+  EXPECT_EQ(GstMidiSynthesizer::FluidSynthAvailable(), button_midi_soundfont->isEnabled());
+
+  combobox_midi_port->setCurrentIndex(1);
+  EXPECT_FALSE(lineedit_midi_soundfont->isEnabled());
+  EXPECT_FALSE(button_midi_soundfont->isEnabled());
+
+}
+#endif
 
 TEST_F(BackendSettingsPageTest, FindsDeviceByValue) {
 

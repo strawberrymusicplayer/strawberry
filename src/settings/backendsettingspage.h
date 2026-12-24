@@ -71,6 +71,8 @@ class BackendSettingsPage : public SettingsPage {
 #ifdef HAVE_ALSA
   void MidiPortsRefresh();
 #endif
+  void UpdateMidiSoundfont();
+  void SelectMidiSoundfont();
 
  private:
   void Load_Output(QString output, QVariant device);

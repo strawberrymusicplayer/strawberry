@@ -41,6 +41,8 @@ constexpr char kStrictSSL[] = "strict_ssl";
 // The ALSA sequencer port MIDI files are played to, saved by name, the numbers can change.
 constexpr char kMidiPortClient[] = "midi_port_client";
 constexpr char kMidiPortName[] = "midi_port_name";
+// The soundfont of the software synthesizer, empty for its default soundfont.
+constexpr char kMidiSoundfont[] = "midi_soundfont";
 constexpr char kBufferDuration[] = "buffer_duration";
 constexpr char kBufferLowWatermark[] = "buffer_low_watermark";
 constexpr char kBufferHighWatermark[] = "buffer_high_watermark";

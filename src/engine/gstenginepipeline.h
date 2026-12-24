@@ -91,6 +91,8 @@ class GstEnginePipeline : public QObject {
   void set_channels(const bool enabled, const int channels);
   void set_bs2b_enabled(const bool enabled);
   void set_strict_ssl_enabled(const bool enabled);
+  // The soundfont FluidSynth plays MIDI files with, empty for its default soundfont.
+  void set_midi_soundfont(const QString &soundfont);
   void set_fading_enabled(const bool enabled);
   // The fading element is only created when building the pipeline, without it fading has no effect on the volume.
   bool fading_enabled() const { return fading_enabled_; }
@@ -208,6 +210,7 @@ class GstEnginePipeline : public QObject {
   static void ElementAddedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self);
   static void ElementRemovedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self);
   static void PadAddedCallback(GstElement *element, GstPad *pad, gpointer self);
+  static void ElementSetupCallback(GstElement *playbin, GstElement *element, gpointer self);
   static void SourceSetupCallback(GstElement *playbin, GstElement *source, gpointer self);
   static void PauseDecodebin3(GstElement *playbin);
   static void NotifyVolumeCallback(GstElement *element, GParamSpec *param_spec, gpointer self);
@@ -289,6 +292,8 @@ class GstEnginePipeline : public QObject {
   bool volume_exponential_;
   bool fading_enabled_;
   std::atomic<bool> strict_ssl_enabled_;
+  // Set before the pipeline is created, and read in the streaming thread by ElementSetupCallback.
+  QByteArray midi_soundfont_;
 
   // Buffering
   quint64 buffer_duration_nanosec_;
@@ -493,6 +498,7 @@ class GstEnginePipeline : public QObject {
   std::optional<gulong> pad_added_cb_id_;
   std::optional<gulong> notify_source_cb_id_;
   std::optional<gulong> about_to_finish_cb_id_;
+  std::optional<gulong> element_setup_cb_id_;
   std::optional<gulong> notify_volume_cb_id_;
   std::optional<gulong> notify_mute_cb_id_;
 

@@ -59,6 +59,8 @@
 #include <QVariant>
 #include <QString>
 #include <QUrl>
+#include <QFile>
+#include <QFileInfo>
 #include <QVersionNumber>
 #include <QTimer>
 #include <QTimeLine>
@@ -407,6 +409,18 @@ void GstEnginePipeline::set_bs2b_enabled(const bool enabled) {
   bs2b_enabled_ = enabled;
 }
 
+void GstEnginePipeline::set_midi_soundfont(const QString &soundfont) {
+
+  // A soundfont which can't be opened is an error in FluidSynth, it doesn't play the file then, so the default soundfont is used instead.
+  if (!soundfont.isEmpty() && !QFileInfo::exists(soundfont)) {
+    qLog(Warning) << "Soundfont" << soundfont << "does not exist, using the default soundfont";
+    midi_soundfont_.clear();
+    return;
+  }
+  midi_soundfont_ = QFile::encodeName(soundfont);
+
+}
+
 void GstEnginePipeline::set_strict_ssl_enabled(const bool enabled) {
   strict_ssl_enabled_ = enabled;
 }
@@ -516,6 +530,11 @@ void GstEnginePipeline::DisconnectCallbacks() {
       about_to_finish_cb_id_.reset();
     }
 
+    if (element_setup_cb_id_.has_value()) {
+      g_signal_handler_disconnect(G_OBJECT(pipeline_), element_setup_cb_id_.value());
+      element_setup_cb_id_.reset();
+    }
+
     {
       // volume_, notify_volume_cb_id_ and notify_mute_cb_id_ are mutated together under mutex_volume_.
       QMutexLocker locker(&mutex_volume_);
@@ -613,6 +632,9 @@ bool GstEnginePipeline::InitFromUrl(const QUrl &media_url, const QUrl &stream_ur
   pad_added_cb_id_ = CHECKED_GCONNECT(G_OBJECT(pipeline_), "pad-added", &PadAddedCallback, this);
   notify_source_cb_id_ = CHECKED_GCONNECT(G_OBJECT(pipeline_), "source-setup", &SourceSetupCallback, this);
   about_to_finish_cb_id_ = CHECKED_GCONNECT(G_OBJECT(pipeline_), "about-to-finish", &AboutToFinishCallback, this);
+  if (!midi_soundfont_.isEmpty()) {
+    element_setup_cb_id_ = CHECKED_GCONNECT(G_OBJECT(pipeline_), "element-setup", &ElementSetupCallback, this);
+  }
 
   if (!InitAudioBin(error)) return false;
 
@@ -1267,6 +1289,21 @@ void GstEnginePipeline::PauseDecodebin3(GstElement *playbin) {
     g_value_unset(&value);
   }
   gst_iterator_free(iterator);
+
+}
+
+void GstEnginePipeline::ElementSetupCallback(GstElement *playbin, GstElement *element, gpointer self) {
+
+  Q_UNUSED(playbin)
+
+  GstEnginePipeline *instance = reinterpret_cast<GstEnginePipeline*>(self);
+
+  // The decoder of MIDI files, set up before it loads its soundfont when it starts.
+  GstElementFactory *factory = gst_element_get_factory(element);
+  if (!factory || g_strcmp0(GST_OBJECT_NAME(factory), "fluiddec") != 0) return;
+
+  qLog(Debug) << "Pipeline" << instance->id() << "using soundfont" << instance->midi_soundfont_;
+  g_object_set(element, "soundfont", instance->midi_soundfont_.constData(), nullptr);
 
 }
 
