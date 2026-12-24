@@ -173,6 +173,7 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
 
   const QMap<QString, CollectionItem*> &container_nodes(const int i) const { return container_nodes_[i]; }
   QList<CollectionItem*> song_nodes() const { return song_nodes_.values(); }
+  bool midi_songs_available() const { return midi_songs_available_; }
 
   // Returns the index of the song with the given ID, or an invalid index if it isn't in the model.
   QModelIndex IndexOfSong(const int song_id) const;
@@ -218,6 +219,7 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   void TotalArtistCountUpdated(const int count);
   void TotalAlbumCountUpdated(const int count);
   void GroupingChanged(const CollectionModel::Grouping g, const bool separate_albums_by_grouping);
+  void MidiSongsAvailableChanged(const bool available);
 
  public Q_SLOTS:
 
@@ -335,6 +337,9 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
 
   // Keyed on database ID
   QMap<int, CollectionItem*> song_nodes_;
+  // The number of MIDI songs in song_nodes_, and whether there were any when the updates were last done, the file type filter is only offered when there are.
+  int midi_song_count_;
+  bool midi_songs_available_;
 
   // Keyed on whatever the key is for that level - artist, album, year, etc.
   QMap<QString, CollectionItem*> container_nodes_[3];
