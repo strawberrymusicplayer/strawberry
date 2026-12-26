@@ -260,6 +260,25 @@ TEST(TaggerMIDITest, WriteKaraokeTitleAndArtist) {
   EXPECT_FALSE(MIDI::WriteKaraokeTitleAndArtist(RiffMidi(KaraokeFile(), QByteArray()), u"Title"_s, u"Artist"_s, output));
   EXPECT_FALSE(MIDI::WriteKaraokeTitleAndArtist(KaraokeFile(), QString(), u"Artist"_s, output));
 
+  // A title or an artist which wouldn't be read back is not written.
+  EXPECT_FALSE(MIDI::WriteKaraokeTitleAndArtist(KaraokeFile(), u"***"_s, u"The Band"_s, output));
+  EXPECT_FALSE(MIDI::WriteKaraokeTitleAndArtist(KaraokeFile(), u"Dancing Song"_s, u"Karaoke by Someone"_s, output));
+
+}
+
+// "Unknown" is not an artist, but it's part of the names of artists.
+TEST(TaggerMIDITest, KaraokeFileUnknownArtist) {
+
+  for (const QByteArray &line : {QByteArray("@TUnknown"), QByteArray("@Tunknown artist"), QByteArray("@TArtist: Unknown")}) {
+    MIDI::FileInfo info;
+    ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(KaraokeFile(line), info));
+    EXPECT_TRUE(info.artist.isEmpty()) << line.constData();
+  }
+
+  QByteArray output;
+  const MIDI::FileInfo info = WriteKaraoke(KaraokeFile(), u"Dancing Song"_s, u"Unknown Mortal Orchestra"_s, output);
+  EXPECT_EQ(u"Unknown Mortal Orchestra"_s, info.artist);
+
 }
 
 TEST(TaggerMIDITest, ReadKaraokeFileLyrics) {

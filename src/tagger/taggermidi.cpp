@@ -362,10 +362,13 @@ QString KaraokeArtist(const QString &line) {
 
   QString artist = line;
   if (artist.startsWith("by "_L1, Qt::CaseInsensitive)) artist = artist.mid(3).trimmed();
-  static const QStringList kCreditWords = QStringList() << u"karaoke"_s << u"kar "_s << u"kar'"_s << u"kar-"_s << u"sequenc"_s << u"brought to you"_s << u"copyright"_s << u"lyrics"_s << u"midi"_s << u"transcri"_s << u"words"_s << u"music by"_s << u"composed"_s << u"written"_s << u"traditional"_s << u"unknown"_s << u"@"_s << u"http"_s << u"www."_s;
+  static const QStringList kCreditWords = QStringList() << u"karaoke"_s << u"kar "_s << u"kar'"_s << u"kar-"_s << u"sequenc"_s << u"brought to you"_s << u"copyright"_s << u"lyrics"_s << u"midi"_s << u"transcri"_s << u"words"_s << u"music by"_s << u"composed"_s << u"written"_s << u"traditional"_s << u"@"_s << u"http"_s << u"www."_s;
   for (const QString &word : kCreditWords) {
     if (artist.contains(word, Qt::CaseInsensitive)) return QString();
   }
+  // Only when it's the whole line, it's also part of the names of artists, like "Unknown Mortal Orchestra".
+  static const QRegularExpression kUnknownArtist(u"^((artist|author|composer)s?\\W*)?unknown(\\W*(artist|author|composer)s?)?\\W*$"_s, QRegularExpression::CaseInsensitiveOption);
+  if (kUnknownArtist.match(artist).hasMatch()) return QString();
   return artist;
 
 }
@@ -457,10 +460,10 @@ QByteArray TextEventText(const QByteArray &bytes) {
 
 }
 
-// A text event with a title line of a karaoke file, in Latin-1, which karaoke players read, or in UTF-8 for other characters.
+// A text event with a title line of a karaoke file, in Latin-1, which karaoke players read, or in UTF-8 for other characters, or when the Latin-1 text would be read back in another encoding.
 QByteArray KaraokeTitleLineEvent(const QString &line) {
 
-  const bool latin1 = std::all_of(line.cbegin(), line.cend(), [](const QChar c) { return c.unicode() <= 0xFF; });
+  const bool latin1 = std::all_of(line.cbegin(), line.cend(), [](const QChar c) { return c.unicode() <= 0xFF; }) && Utilities::TextFromData(line.toLatin1()) == line;
   const QByteArray text = "@T" + (latin1 ? line.toLatin1() : line.toUtf8());
   QByteArray bytes = QByteArray::fromHex("ff01");
   AppendVariableLength(bytes, static_cast<quint32>(text.size()));
@@ -891,6 +894,12 @@ bool MIDI::WriteKaraokeTitleAndArtist(const QByteArray &data, const QString &tit
     return false;
   }
 
+  // Some text can't be read back as the title or the artist, like an artist which looks like a credit, so the collection would not match the file.
+  if (after.title != title.trimmed() || after.artist != artist.trimmed()) {
+    qLog(Error) << "The title" << title << "and the artist" << artist << "can't be stored in the karaoke file";
+    return false;
+  }
+
   return true;
 
 }
@@ -1067,7 +1076,7 @@ TaggerResult TaggerMIDI::WriteFile(const QString &filename, const Song &song, co
 
   QByteArray output;
   if (karaoke_file ? !MIDI::WriteKaraokeTitleAndArtist(data, song.title(), song.artist(), output) : !MIDI::WriteTags(data, song, output)) {
-    qLog(Error) << "MIDI file" << filename << "is damaged or not a MIDI file, the tags are not written";
+    qLog(Error) << "MIDI file" << filename << "is damaged, not a MIDI file, or can't store the tags, they are not written";
     return TaggerResult::ErrorCode::FileParseError;
   }
   if (output == data) {
