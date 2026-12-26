@@ -371,6 +371,32 @@ TEST_F(SongEditorTest, TagEditorKeepsFieldsKaraokeFileCantStore) {
     EXPECT_EQ(song.filetype() == Song::FileType::MIDI ? QString() : u"New Album"_s, song.album());
   }
 
+  // The rating is set by its own handler too.
+  ASSERT_TRUE(QMetaObject::invokeMethod(&editor, "SongRated", Qt::DirectConnection, Q_ARG(float, 0.8F)));
+  const SongList rated_songs = editor.songs();
+  for (const Song &song : rated_songs) {
+    EXPECT_FLOAT_EQ(song.filetype() == Song::FileType::MIDI ? karaoke_song.rating() : 0.8F, song.rating());
+  }
+
+#ifdef HAVE_TAGFETCHER
+  Song new_metadata = karaoke_song;
+  new_metadata.set_title(u"Fetched title"_s);
+  new_metadata.set_artist(u"Fetched artist"_s);
+  new_metadata.set_album(u"Fetched album"_s);
+  new_metadata.set_track(7);
+  new_metadata.set_year(2001);
+  ASSERT_TRUE(QMetaObject::invokeMethod(&editor, "FetchTagSongChosen", Qt::DirectConnection, Q_ARG(Song, karaoke_song), Q_ARG(Song, new_metadata)));
+  const SongList fetched_songs = editor.songs();
+  for (const Song &song : fetched_songs) {
+    if (song.filetype() != Song::FileType::MIDI) continue;
+    EXPECT_EQ(u"Fetched title"_s, song.title());
+    EXPECT_EQ(u"Fetched artist"_s, song.artist());
+    EXPECT_EQ(karaoke_song.album(), song.album());
+    EXPECT_EQ(karaoke_song.track(), song.track());
+    EXPECT_EQ(karaoke_song.year(), song.year());
+  }
+#endif
+
   QThreadPool::globalInstance()->waitForDone();
 
 }

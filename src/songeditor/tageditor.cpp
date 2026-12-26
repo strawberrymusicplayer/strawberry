@@ -1280,6 +1280,7 @@ void TagEditor::SongRated(const float rating) {
 
   for (const QModelIndex &idx : indexes) {
     if (!data_[idx.row()].current_.is_valid()) continue;
+    if (!FieldSupported(data_[idx.row()].original_, u"rating"_s)) continue;
     data_[idx.row()].current_.set_rating(rating);
   }
 
@@ -1333,9 +1334,10 @@ void TagEditor::FetchTagSongChosen(const Song &original_song, const Song &new_me
     found = true;
     tag_data.current_.set_title(new_metadata.title());
     tag_data.current_.set_artist(new_metadata.artist());
-    tag_data.current_.set_album(new_metadata.album());
-    tag_data.current_.set_track(new_metadata.track());
-    tag_data.current_.set_year(new_metadata.year());
+    // Karaoke files can only store the title and the artist.
+    if (FieldSupported(tag_data.original_, u"album"_s)) tag_data.current_.set_album(new_metadata.album());
+    if (FieldSupported(tag_data.original_, u"track"_s)) tag_data.current_.set_track(new_metadata.track());
+    if (FieldSupported(tag_data.original_, u"year"_s)) tag_data.current_.set_year(new_metadata.year());
     if (std::any_of(sel.cbegin(), sel.cend(), [row](const QModelIndex &idx) { return idx.row() == row; })) {
       selected = true;
     }

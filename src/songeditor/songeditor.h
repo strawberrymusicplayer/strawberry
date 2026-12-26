@@ -180,6 +180,9 @@ class SongEditor : public QDialog {
   QMap<int, Song> collection_lyrics_songs_;
   QMap<int, Song> collection_synced_lyrics_songs_;
 
+  // Whether the field can be stored in the file of the song.
+  static bool FieldSupported(const Song &song, const QString &id);
+
  private Q_SLOTS:
   void SetSongsFinished();
   void SetPendingSongs(const QMap<int, Song> &saved_collection_songs = QMap<int, Song>());
@@ -213,8 +216,6 @@ class SongEditor : public QDialog {
   bool IsValueModified(const QModelIndexList &sel, const QString &id) const;
 
   void InitFieldValue(const FieldData &field, const QModelIndexList &sel);
-  // Whether the field can be stored in the file of the song.
-  static bool FieldSupported(const Song &song, const QString &id);
   void UpdateFieldValue(const FieldData &field, const QModelIndexList &sel);
   void UpdateModifiedField(const FieldData &field, const QModelIndexList &sel);
   void ResetFieldValue(const FieldData &field, const QModelIndexList &sel);
