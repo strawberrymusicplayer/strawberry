@@ -23,12 +23,17 @@
 
 #include "gtest_include.h"
 
+#ifdef HAVE_ALSA
+#  include <alsa/asoundlib.h>
+#endif
+
 #include <QComboBox>
 #include <QLineEdit>
 #include <QLabel>
 #include <QPushButton>
 #include <QListView>
 #include <QRadioButton>
+#include <QScopeGuard>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -44,6 +49,8 @@
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistmanager.h"
 #include "settings/backendsettingspage.h"
+
+#include "gststartup_test_utils.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -134,6 +141,7 @@ class BackendSettingsPageTest : public ::testing::Test {
 
   QString CurrentDeviceValue() const { return combobox_device_->currentData().toString(); }
   QVariant CurrentDevice() const { return page_->CurrentDevice(); }
+  void LoadMidiPorts(const QString &client_name, const QString &port_name) { page_->Load_MidiPorts(client_name, port_name); }
 
   SharedPtr<UrlHandlers> url_handlers_;
   SharedPtr<Player> player_;
@@ -148,8 +156,43 @@ class BackendSettingsPageTest : public ::testing::Test {
 };
 
 #ifdef HAVE_ALSA
+// A device which is connected, but has no port with the saved name, is not shown as disconnected, since its first port is used.
+TEST_F(BackendSettingsPageTest, MidiPortWhichIsNotFoundIsKept) {
+
+  snd_seq_t *seq = nullptr;
+  if (snd_seq_open(&seq, "default", SND_SEQ_OPEN_INPUT, SND_SEQ_NONBLOCK) < 0) {
+    GTEST_SKIP() << "The ALSA sequencer is not available.";
+  }
+  const QScopeGuard close_seq = qScopeGuard([seq]() { snd_seq_close(seq); });
+  const QString client_name = u"Test device %1"_s.arg(snd_seq_client_id(seq));
+  ASSERT_EQ(0, snd_seq_set_client_name(seq, client_name.toUtf8().constData()));
+  ASSERT_GE(snd_seq_create_simple_port(seq, "Port 1", SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_WRITE, SND_SEQ_PORT_TYPE_APPLICATION), 0);
+
+  CreatePage();
+  const QComboBox *combobox_midi_port = page_->findChild<QComboBox*>(u"combobox_midi_port"_s);
+  ASSERT_NE(nullptr, combobox_midi_port);
+
+  LoadMidiPorts(client_name, u"Port 1"_s);
+  EXPECT_EQ(QStringList() << client_name << u"Port 1"_s, combobox_midi_port->currentData().toStringList());
+  EXPECT_FALSE(combobox_midi_port->currentText().contains(u"not "_s));
+
+  // The saved name is kept, and the port which is used is shown.
+  LoadMidiPorts(client_name, u"Old name"_s);
+  EXPECT_EQ(QStringList() << client_name << u"Old name"_s, combobox_midi_port->currentData().toStringList());
+  EXPECT_EQ(client_name + u": Old name (not found, using Port 1)"_s, combobox_midi_port->currentText());
+
+  LoadMidiPorts(u"No such device"_s, u"Port 1"_s);
+  EXPECT_EQ(QStringList() << u"No such device"_s << u"Port 1"_s, combobox_midi_port->currentData().toStringList());
+  EXPECT_EQ(u"No such device: Port 1 (not connected)"_s, combobox_midi_port->currentText());
+
+}
+
 // The soundfont is for the software synthesizer, it can't be chosen for an external MIDI device, or when FluidSynth is not installed.
 TEST_F(BackendSettingsPageTest, SoundfontIsOnlyForTheSoftwareSynthesizer) {
+
+  // The synthesizers are only found when GStreamer is initialized.
+  InitializeGStreamer();
+  if (HasFatalFailure()) return;
 
   CreatePage();
   QComboBox *combobox_midi_port = page_->findChild<QComboBox*>(u"combobox_midi_port"_s);

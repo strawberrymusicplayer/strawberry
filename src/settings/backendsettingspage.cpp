@@ -522,17 +522,23 @@ void BackendSettingsPage::Load_MidiPorts(const QString &client_name, const QStri
 
   // The client and port names are saved, the numbers can change when devices are plugged in or the computer restarts.
   int selected = 0;
+  QString fallback_port_name;
   const QList<AlsaMidiPorts::Port> ports = AlsaMidiPorts::List();
   for (const AlsaMidiPorts::Port &port : ports) {
     ui_->combobox_midi_port->addItem(IconLoader::Load(u"alsa"_s), port.description(), QStringList() << port.client_name << port.port_name);
     if (port.client_name == client_name && port.port_name == port_name) {
       selected = ui_->combobox_midi_port->count() - 1;
     }
+    if (port.client_name == client_name && fallback_port_name.isEmpty()) {
+      fallback_port_name = port.port_name;
+    }
   }
 
   // A port which is not connected now is kept, so the setting is not lost when the device is unplugged.
+  // When the device is connected, but has no port with the name, its first port is used, see AlsaMidiPorts::Resolve().
   if (selected == 0 && !client_name.isEmpty()) {
-    ui_->combobox_midi_port->addItem(IconLoader::Load(u"alsa"_s), tr("%1: %2 (not connected)").arg(client_name, port_name), QStringList() << client_name << port_name);
+    const QString description = fallback_port_name.isEmpty() ? tr("%1: %2 (not connected)").arg(client_name, port_name) : tr("%1: %2 (not found, using %3)").arg(client_name, port_name, fallback_port_name);
+    ui_->combobox_midi_port->addItem(IconLoader::Load(u"alsa"_s), description, QStringList() << client_name << port_name);
     selected = ui_->combobox_midi_port->count() - 1;
   }
 
