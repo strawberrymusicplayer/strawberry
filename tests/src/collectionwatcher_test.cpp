@@ -89,6 +89,7 @@ class CollectionWatcherTestAccess {
   // The case-insensitive filesystem of the tests is a tmpfs, which is not scanned otherwise.
   static void ScanAllFileSystems(CollectionWatcher &watcher) { watcher.rejected_filesystems_.clear(); }
   static void IncrementalScanCheck(CollectionWatcher &watcher) { watcher.IncrementalScanCheck(); }
+  static void IncrementalScanNow(CollectionWatcher &watcher) { watcher.IncrementalScanNow(); }
   static qint64 LastScanTime(const CollectionWatcher &watcher) { return watcher.last_scan_time_; }
   static void SetLastScanTime(CollectionWatcher &watcher, const qint64 last_scan_time) { watcher.last_scan_time_ = last_scan_time; }
   static qint64 PeriodicScanInterval(const CollectionWatcher &watcher) { return watcher.periodic_scan_timer_->interval(); }
@@ -1508,6 +1509,13 @@ TEST_F(CollectionWatcherTest, ScanDoesNotAnalyseLoudnessOfMidiFile) {
   EXPECT_EQ(3 * kNsecPerSec, songs.first().length_nanosec());
   EXPECT_FALSE(songs.first().ebur128_integrated_loudness_lufs());
   EXPECT_FALSE(songs.first().ebur128_loudness_range_lu());
+
+  // The loudness is not missing, so the file isn't read again when it's scanned again.
+  QSignalSpy spy_updated(&watcher, &CollectionWatcher::NewOrUpdatedSongs);
+  QSignalSpy spy_touched(&watcher, &CollectionWatcher::SongsMTimeUpdated);
+  CollectionWatcherTestAccess::IncrementalScanNow(watcher);
+  EXPECT_EQ(0, spy_updated.count());
+  EXPECT_EQ(0, spy_touched.count());
 
 }
 #endif  // HAVE_EBUR128
