@@ -153,13 +153,15 @@ static GstFlowReturn send_raw_sysex(GstStrawberryAlsaMidiSink *self, const guint
 }
 
 /* Sends a message made by the element itself, such as a note-off at pause. Errors are only logged.
- * Called with the lock held. */
-static void send_internal(GstStrawberryAlsaMidiSink *self, snd_seq_event_t *ev, gint64 deadline) {
+ * Returns whether the message was sent. Called with the lock held. */
+static gboolean send_internal(GstStrawberryAlsaMidiSink *self, snd_seq_event_t *ev, gint64 deadline) {
   int err = send_event(self, ev, deadline);
 
   if (err < 0) {
     GST_WARNING_OBJECT(self, "Could not send a clean-up event: %s", snd_strerror(err));
+    return FALSE;
   }
+  return TRUE;
 }
 
 static void send_controller(GstStrawberryAlsaMidiSink *self, int channel, unsigned int param, int value, gint64 deadline) {
@@ -168,6 +170,28 @@ static void send_controller(GstStrawberryAlsaMidiSink *self, int channel, unsign
   snd_seq_ev_clear(&ev);
   snd_seq_ev_set_controller(&ev, channel, param, value);
   send_internal(self, &ev, deadline);
+}
+
+/* Sends note-offs for the notes known to be on. A note whose note-off could not be sent is still known to be on, so it can be ended later.
+ * Called with the lock held. */
+static void send_note_offs(GstStrawberryAlsaMidiSink *self, gint64 deadline) {
+  int channel;
+
+  for (channel = 0; channel < MIDI_CHANNELS; channel++) {
+    int key;
+
+    for (key = 0; key < MIDI_KEYS; key++) {
+      if (self->notes[channel][key] > 0) {
+        snd_seq_event_t ev;
+
+        snd_seq_ev_clear(&ev);
+        snd_seq_ev_set_noteoff(&ev, channel, key, 0);
+        if (send_internal(self, &ev, deadline)) {
+          self->notes[channel][key] = 0;
+        }
+      }
+    }
+  }
 }
 
 /* Ends every sounding note: note-offs for the notes known to be on, then sustain off, all sound off and all notes off on every channel used.
@@ -181,20 +205,7 @@ static void silence(GstStrawberryAlsaMidiSink *self, gboolean keep_sustain) {
   if (self->seq == NULL) {
     return;
   }
-  for (channel = 0; channel < MIDI_CHANNELS; channel++) {
-    int key;
-
-    for (key = 0; key < MIDI_KEYS; key++) {
-      if (self->notes[channel][key] > 0) {
-        snd_seq_event_t ev;
-
-        snd_seq_ev_clear(&ev);
-        snd_seq_ev_set_noteoff(&ev, channel, key, 0);
-        send_internal(self, &ev, deadline);
-        self->notes[channel][key] = 0;
-      }
-    }
-  }
+  send_note_offs(self, deadline);
   for (channel = 0; channel < MIDI_CHANNELS; channel++) {
     if (self->channels_used & (1u << channel)) {
       send_controller(self, channel, CC_SUSTAIN, 0, deadline);
@@ -214,7 +225,8 @@ static void silence(GstStrawberryAlsaMidiSink *self, gboolean keep_sustain) {
   GST_DEBUG_OBJECT(self, "Silenced, keep_sustain=%d", keep_sustain);
 }
 
-/* Restores the sustain pedal values that silence() turned off. Called with the lock held. */
+/* Ends the notes which silence() could not end, because the output stayed full, and restores the sustain pedal values that it turned off.
+ * Called with the lock held. */
 static void resume(GstStrawberryAlsaMidiSink *self) {
   gint64 deadline = g_get_monotonic_time() + SILENCE_TIMEOUT_US;
   int channel;
@@ -222,6 +234,7 @@ static void resume(GstStrawberryAlsaMidiSink *self) {
   if (self->seq == NULL || !self->restore_sustain) {
     return;
   }
+  send_note_offs(self, deadline);
   for (channel = 0; channel < MIDI_CHANNELS; channel++) {
     if (self->sustain[channel] > 0) {
       send_controller(self, channel, CC_SUSTAIN, self->sustain[channel], deadline);
