@@ -694,6 +694,34 @@ void SongEditor::InitFieldValue(const FieldData &field, const QModelIndexList &s
 
 }
 
+bool SongEditor::FieldSupported(const Song &song, const QString &id) {
+
+  // The fields which can't be written to all MIDI and karaoke files, the title and the artist can always be written.
+  if (song.filetype() != Song::FileType::MIDI) return true;
+
+  if (id == "album"_L1) return song.album_supported();
+  if (id == "track"_L1) return song.track_supported();
+  if (id == "disc"_L1) return song.disc_supported();
+  if (id == "year"_L1) return song.year_supported();
+  if (id == "genre"_L1) return song.genre_supported();
+  if (id == "comment"_L1) return song.comment_supported();
+  if (id == "albumartist"_L1) return song.albumartist_supported();
+  if (id == "composer"_L1) return song.composer_supported();
+  if (id == "performer"_L1) return song.performer_supported();
+  if (id == "grouping"_L1) return song.grouping_supported();
+  if (id == "compilation"_L1) return song.compilation_supported();
+  if (id == "rating"_L1) return song.rating_supported();
+  if (id == "titlesort"_L1) return song.titlesort_supported();
+  if (id == "artistsort"_L1) return song.artistsort_supported();
+  if (id == "albumsort"_L1) return song.albumsort_supported();
+  if (id == "albumartistsort"_L1) return song.albumartistsort_supported();
+  if (id == "composersort"_L1) return song.composersort_supported();
+  if (id == "performersort"_L1) return song.performersort_supported();
+
+  return true;
+
+}
+
 void SongEditor::UpdateFieldValue(const FieldData &field, const QModelIndexList &sel) {
 
   // Get the value from the field
@@ -711,8 +739,9 @@ void SongEditor::UpdateFieldValue(const FieldData &field, const QModelIndexList 
     return;
   }
 
-  // Set it in each selected song
+  // Set it in each selected song which can store it, with different file types selected the field is enabled when any of them can.
   for (const QModelIndex &i : sel) {
+    if (!FieldSupported(data_[i.row()].original_, field.id_)) continue;
     data_[i.row()].set_value(field.id_, value);
   }
 

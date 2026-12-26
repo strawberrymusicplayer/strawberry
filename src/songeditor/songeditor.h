@@ -213,6 +213,8 @@ class SongEditor : public QDialog {
   bool IsValueModified(const QModelIndexList &sel, const QString &id) const;
 
   void InitFieldValue(const FieldData &field, const QModelIndexList &sel);
+  // Whether the field can be stored in the file of the song.
+  static bool FieldSupported(const Song &song, const QString &id);
   void UpdateFieldValue(const FieldData &field, const QModelIndexList &sel);
   void UpdateModifiedField(const FieldData &field, const QModelIndexList &sel);
   void ResetFieldValue(const FieldData &field, const QModelIndexList &sel);

@@ -331,6 +331,50 @@ TEST_F(SongEditorTest, TagEditorWritesTitleAndArtistOfKaraokeFile) {
 
 }
 
+// With a karaoke file and an MP3 file selected the album can be edited, but it's only changed for the MP3 file, a karaoke file can't store it.
+TEST_F(SongEditorTest, TagEditorKeepsFieldsKaraokeFileCantStore) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const Song mp3_song = CreateSong(temp_dir);
+  ASSERT_TRUE(mp3_song.is_valid());
+
+  const QString filename = temp_dir.filePath(u"song.kar"_s);
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    // A standard MIDI file with one note.
+    file.write(QByteArray::fromHex("4d546864000000060000000100604d54726b0000000c00903c6460803c0000ff2f00"));
+  }
+  Song karaoke_song(Song::Source::LocalFile);
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, karaoke_song).success());
+
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  ASSERT_TRUE(editor.SetSongs(SongList() << mp3_song << karaoke_song));
+  ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 2; }));
+
+  QListWidget *song_list = editor.findChild<QListWidget*>(u"song_list"_s);
+  ASSERT_NE(nullptr, song_list);
+  song_list->selectAll();
+  QWidget *tags_tab = editor.findChild<QWidget*>(u"tab_tags"_s);
+  ASSERT_NE(nullptr, tags_tab);
+  LineEdit *album = tags_tab->findChild<LineEdit*>(u"album"_s);
+  ASSERT_NE(nullptr, album);
+  ASSERT_TRUE(album->isEnabled());
+  album->setText(u"New Album"_s);
+  tags_tab->findChild<LineEdit*>(u"artist"_s)->setText(u"New Artist"_s);
+
+  const SongList songs = editor.songs();
+  for (const Song &song : songs) {
+    EXPECT_EQ(u"New Artist"_s, song.artist());
+    EXPECT_EQ(song.filetype() == Song::FileType::MIDI ? QString() : u"New Album"_s, song.album());
+  }
+
+  QThreadPool::globalInstance()->waitForDone();
+
+}
+
 #ifdef HAVE_TAGFETCHER
 // Regression test: a fetched tag result was only applied to the first row with the song, so when the song was in another row too, saving that row wrote the old values back.
 TEST_F(SongEditorTest, TagEditorAppliesFetchedTagsToAllRowsWithSong) {
