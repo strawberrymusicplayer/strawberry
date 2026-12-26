@@ -20,13 +20,23 @@
 #include <atomic>
 #include <memory>
 #include <thread>
+#include <tuple>
 
 #include "gtest_include.h"
 
 #include <gst/gst.h>
 #include <gst/pbutils/pbutils.h>
 
+#include "config.h"
+
+#ifdef HAVE_ALSA
+#  include <alsa/asoundlib.h>
+#endif
+
 #include <QFile>
+#include <QByteArray>
+#include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QElapsedTimer>
@@ -43,6 +53,8 @@
 #include <QTimer>
 #include <QString>
 #include <QUrl>
+#include <QDir>
+#include <QFileInfo>
 
 #include "includes/shared_ptr.h"
 #include "constants/timeconstants.h"
@@ -53,6 +65,10 @@
 #include "engine/gstengine.h"
 #include "engine/gstenginepipeline.h"
 #include "engine/gststartup.h"
+#include "engine/gstmidisynthesizer.h"
+#ifdef HAVE_ALSA
+#  include "engine/midipipeline.h"
+#endif
 #include "gststartup_test_utils.h"
 
 #include "test_utils.h"
@@ -65,6 +81,36 @@ using namespace Qt::Literals::StringLiterals;
 class GstEngineTest {
  public:
   static void SetOutput(GstEngine &engine, const QString &output) { engine.output_ = output; }
+  static void SetMidiSoundfont(GstEngine &engine, const QString &soundfont) { engine.midi_soundfont_ = soundfont; }
+  static QString MalformedMidiFileMessage(const QUrl &url) { return GstEngine::MalformedMidiFileMessage(url); }
+  // The soundfont of the FluidSynth decoder in the current pipeline, a null string when there is none.
+  static QString FluidSynthSoundfont(const GstEngine &engine) {
+    if (!engine.current_pipeline_ || !engine.current_pipeline_->pipeline_) return QString();
+    QString soundfont;
+    GstIterator *it = gst_bin_iterate_recurse(GST_BIN(engine.current_pipeline_->pipeline_));
+    GValue item = G_VALUE_INIT;
+    while (gst_iterator_next(it, &item) == GST_ITERATOR_OK) {
+      GstElement *element = GST_ELEMENT(g_value_get_object(&item));
+      GstElementFactory *factory = gst_element_get_factory(element);
+      if (factory && g_strcmp0(GST_OBJECT_NAME(factory), "fluiddec") == 0) {
+        gchar *value = nullptr;
+        g_object_get(element, "soundfont", &value, nullptr);
+        soundfont = value ? QString::fromUtf8(value) : u""_s;
+        g_free(value);
+      }
+      g_value_reset(&item);
+    }
+    g_value_unset(&item);
+    gst_iterator_free(it);
+    return soundfont;
+  }
+#ifdef HAVE_ALSA
+  static void SetMidiPort(GstEngine &engine, const QString &client_name, const QString &port_name) {
+    engine.midi_port_client_ = client_name;
+    engine.midi_port_name_ = port_name;
+  }
+  static bool HasMidiPipeline(const GstEngine &engine) { return engine.midi_pipeline_ != nullptr; }
+#endif
 
   // Sets the buffer the scope is taken from, like when a buffer was received from the pipeline, the engine takes the reference.
   static void SetScopeBuffer(GstEngine &engine, GstBuffer *buffer, const QString &format) {
@@ -529,6 +575,40 @@ class GstEngineTest {
   static void LockSeekSection(GstEngine &engine) { engine.current_pipeline_->mutex_seek_section_.lock(); }
   static void UnlockSeekSection(GstEngine &engine) { engine.current_pipeline_->mutex_seek_section_.unlock(); }
 
+  using MidiDecoderSegment = GstEnginePipeline::MidiDecoderSegment;
+  using BufferTimes = std::tuple<GstClockTime, GstClockTime, GstClockTime>;
+
+  // Passes a segment which starts at the given time to the probe on the output of the MIDI decoder.
+  static void ProbeMidiDecoderSegment(MidiDecoderSegment &segment, const GstClockTime start) {
+    GstSegment gst_segment;
+    gst_segment_init(&gst_segment, GST_FORMAT_TIME);
+    gst_segment.start = start;
+    gst_segment.time = start;
+    gst_segment.position = start;
+    GstEvent *event = gst_event_new_segment(&gst_segment);
+    GstPadProbeInfo info {};
+    info.type = GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM;
+    info.data = event;
+    GstEnginePipeline::MidiDecoderStartProbeCallback(nullptr, &info, &segment);
+    gst_event_unref(event);
+  }
+
+  // Passes a buffer to the probe on the output of the MIDI decoder, and returns its decoding and presentation timestamps and duration after the probe.
+  static BufferTimes ProbeMidiDecoderBuffer(MidiDecoderSegment &segment, const GstClockTime timestamp, const GstClockTime duration) {
+    GstBuffer *buffer = gst_buffer_new();
+    GST_BUFFER_DTS(buffer) = timestamp;
+    GST_BUFFER_PTS(buffer) = timestamp;
+    GST_BUFFER_DURATION(buffer) = duration;
+    GstPadProbeInfo info {};
+    info.type = GST_PAD_PROBE_TYPE_BUFFER;
+    info.data = buffer;
+    GstEnginePipeline::MidiDecoderStartProbeCallback(nullptr, &info, &segment);
+    buffer = GST_PAD_PROBE_INFO_BUFFER(&info);
+    const BufferTimes times(GST_BUFFER_DTS(buffer), GST_BUFFER_PTS(buffer), GST_BUFFER_DURATION(buffer));
+    gst_buffer_unref(buffer);
+    return times;
+  }
+
   // Passes a buffer which ends after the end of the section to the buffer probe, when the next section of the same file is queued, like playing a multipart file does.
   static void ProbeBufferAfterSectionEnd(GstEngine &engine, const QUrl &url, const qint64 section_end_nanosec) {
     GstEnginePipelinePtr pipeline = engine.current_pipeline_;
@@ -810,6 +890,354 @@ TEST_F(GstEngineFadingTest, LoadDuringFadeOutToPauseDoesNotFadeInNextTrack) {
   EXPECT_FALSE(GstEngineTest::HasFadedOutToPause(*engine_));
 
 }
+
+// Writes a MIDI file with a note each half second, for the given number of seconds, at the default tempo of 120 beats per minute.
+static bool WriteMidiFile(const QString &filename, const int seconds) {
+
+  QByteArray track;
+  for (int i = 0; i < seconds * 2; ++i) {
+    // Delta time 0, note on, then after 480 ticks, a quarter note, note off.
+    track.append(QByteArray::fromHex("00903c64"));
+    track.append(QByteArray::fromHex("8360803c00"));
+  }
+  track.append(QByteArray::fromHex("00ff2f00"));
+
+  QByteArray data = QByteArray::fromHex("4d546864000000060000000101e0");
+  data.append("MTrk");
+  const quint32 length = static_cast<quint32>(track.size());
+  data.append(static_cast<char>((length >> 24) & 0xFF));
+  data.append(static_cast<char>((length >> 16) & 0xFF));
+  data.append(static_cast<char>((length >> 8) & 0xFF));
+  data.append(static_cast<char>(length & 0xFF));
+  data.append(track);
+
+  QFile file(filename);
+  if (!file.open(QIODevice::WriteOnly)) return false;
+  return file.write(data) == data.size();
+
+}
+
+// Without a MIDI port, a MIDI file is played like the other files, in the audio pipeline, by a software synthesizer such as FluidSynth.
+TEST_F(GstEngineFadingTest, MidiFileIsPlayedBySoftwareSynthesizerWithoutMidiPort) {
+
+  if (!GstMidiSynthesizer::Available()) {
+    GTEST_SKIP() << "No GStreamer MIDI synthesizer, fluiddec or wildmididec, is installed";
+  }
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 4));
+  url_ = QUrl::fromLocalFile(filename);
+
+  ASSERT_TRUE(Load());
+  EXPECT_TRUE(GstEngineTest::HasPipeline(*engine_));
+#ifdef HAVE_ALSA
+  EXPECT_FALSE(GstEngineTest::HasMidiPipeline(*engine_));
+#endif
+  ASSERT_TRUE(engine_->Play(false, 0));
+  ASSERT_TRUE(WaitForPipeline([this]() { return PlaybackStarted(); }));
+
+  // The synthesized audio plays, so the position moves on.
+  EXPECT_TRUE(WaitForPipeline([this]() { return engine_->position_nanosec() > 500 * kNsecPerMsec; }));
+
+  // Seeking goes through the synthesizer to the MIDI parser.
+  engine_->Seek(3 * kNsecPerSec);
+  EXPECT_TRUE(WaitForPipeline([this]() { return engine_->position_nanosec() >= 3 * kNsecPerSec; }));
+
+  engine_->Stop();
+
+}
+
+// The sink waits for its clock to reach the time of the first buffer before rendering it, and the clock of pipewiresink doesn't run before the sink has rendered a buffer, so the first buffer of the MIDI decoder has to start at the start of the segment, or the playback doesn't start.
+TEST(GstEnginePipelineMidiDecoderTest, FirstBufferStartsAtTheSegmentStart) {
+
+  InitializeGStreamer();
+
+  GstEngineTest::MidiDecoderSegment segment;
+
+  // fluiddec's first buffer starts one 10 ms tick after the start of the segment.
+  GstEngineTest::ProbeMidiDecoderSegment(segment, 0);
+  EXPECT_EQ(GstEngineTest::BufferTimes(0, 0, 20 * GST_MSECOND), GstEngineTest::ProbeMidiDecoderBuffer(segment, 10 * GST_MSECOND, 10 * GST_MSECOND));
+  // The next buffers are left as they are.
+  EXPECT_EQ(GstEngineTest::BufferTimes(20 * GST_MSECOND, 20 * GST_MSECOND, 10 * GST_MSECOND), GstEngineTest::ProbeMidiDecoderBuffer(segment, 20 * GST_MSECOND, 10 * GST_MSECOND));
+
+  // After a seek, midiparse plays the file again from the beginning, and the sink drops the buffers before the start of the segment.
+  GstEngineTest::ProbeMidiDecoderSegment(segment, 5 * GST_SECOND);
+  EXPECT_EQ(GstEngineTest::BufferTimes(10 * GST_MSECOND, 10 * GST_MSECOND, 10 * GST_MSECOND), GstEngineTest::ProbeMidiDecoderBuffer(segment, 10 * GST_MSECOND, 10 * GST_MSECOND));
+
+  // A segment which doesn't start at the beginning.
+  GstEngineTest::ProbeMidiDecoderSegment(segment, 5 * GST_SECOND);
+  EXPECT_EQ(GstEngineTest::BufferTimes(5 * GST_SECOND, 5 * GST_SECOND, 20 * GST_MSECOND), GstEngineTest::ProbeMidiDecoderBuffer(segment, 5 * GST_SECOND + 10 * GST_MSECOND, 10 * GST_MSECOND));
+
+  // A buffer which starts at the start of the segment is left as it is.
+  GstEngineTest::ProbeMidiDecoderSegment(segment, 0);
+  EXPECT_EQ(GstEngineTest::BufferTimes(0, 0, 10 * GST_MSECOND), GstEngineTest::ProbeMidiDecoderBuffer(segment, 0, 10 * GST_MSECOND));
+
+}
+
+// The queue of a MIDI file runs low when the synthesizer renders slower than the queue drains, like after a seek, where the file is rendered again from its beginning, so the pipeline isn't paused for buffering, pausing doesn't make the synthesizer faster.
+TEST_F(GstEngineFadingTest, MidiFileIsNotPausedForBuffering) {
+
+  if (!GstMidiSynthesizer::Available()) {
+    GTEST_SKIP() << "No GStreamer MIDI synthesizer, fluiddec or wildmididec, is installed";
+  }
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 4));
+  url_ = QUrl::fromLocalFile(filename);
+
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(engine_->Play(false, 0));
+  ASSERT_TRUE(WaitForPipeline([this]() { return PlaybackStarted(); }));
+
+  GstEngineTest::BufferingMessage(*engine_, 10);
+  EXPECT_FALSE(GstEngineTest::Buffering(*engine_));
+  EXPECT_EQ(GST_STATE_PLAYING, GstEngineTest::TargetState(*engine_));
+  EXPECT_EQ(GST_STATE_NULL, GstEngineTest::PendingState(*engine_));
+
+  // Buffering from a previous stream is finished.
+  GstEngineTest::SetBuffering(*engine_, true);
+  GstEngineTest::BufferingMessage(*engine_, 10);
+  EXPECT_FALSE(GstEngineTest::Buffering(*engine_));
+
+  // Playback goes on.
+  const qint64 position = engine_->position_nanosec();
+  EXPECT_TRUE(WaitForPipeline([this, position]() { return engine_->position_nanosec() > position + 500 * kNsecPerMsec; }));
+
+  engine_->Stop();
+
+}
+
+// A soundfont installed on the system, for the tests of the soundfont setting.
+static QString InstalledSoundfont() {
+
+  for (const QString &directory : {u"/usr/share/sounds/sf2"_s, u"/usr/share/soundfonts"_s, u"/usr/share/sounds/sf3"_s}) {
+    const QFileInfoList soundfonts = QDir(directory).entryInfoList(QStringList() << u"*.sf2"_s << u"*.sf3"_s, QDir::Files);
+    if (!soundfonts.isEmpty()) return soundfonts.first().absoluteFilePath();
+  }
+  return QString();
+
+}
+
+// FluidSynth plays MIDI files with the soundfont from the settings.
+TEST_F(GstEngineFadingTest, MidiFileIsPlayedWithTheChosenSoundfont) {
+
+  const QString soundfont = InstalledSoundfont();
+  if (!GstMidiSynthesizer::FluidSynthAvailable() || soundfont.isEmpty()) {
+    GTEST_SKIP() << "FluidSynth (fluiddec) or a soundfont is not installed";
+  }
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 2));
+  url_ = QUrl::fromLocalFile(filename);
+
+  GstEngineTest::SetMidiSoundfont(*engine_, soundfont);
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(engine_->Play(false, 0));
+  ASSERT_TRUE(WaitForPipeline([this]() { return PlaybackStarted(); }));
+  EXPECT_TRUE(WaitForPipeline([this]() { return engine_->position_nanosec() > 500 * kNsecPerMsec; }));
+  EXPECT_EQ(soundfont, GstEngineTest::FluidSynthSoundfont(*engine_));
+  engine_->Stop();
+
+}
+
+// A soundfont which was removed would make FluidSynth fail, the default soundfont is used instead.
+TEST_F(GstEngineFadingTest, MidiFileIsPlayedWithTheDefaultSoundfontWhenTheChosenOneIsMissing) {
+
+  if (!GstMidiSynthesizer::FluidSynthAvailable()) {
+    GTEST_SKIP() << "FluidSynth (fluiddec) is not installed";
+  }
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 2));
+  url_ = QUrl::fromLocalFile(filename);
+
+  GstEngineTest::SetMidiSoundfont(*engine_, temp_dir.filePath(u"removed.sf2"_s));
+  QSignalSpy spy_error(&*engine_, &EngineBase::Error);
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(engine_->Play(false, 0));
+  ASSERT_TRUE(WaitForPipeline([this]() { return PlaybackStarted(); }));
+  EXPECT_TRUE(WaitForPipeline([this]() { return engine_->position_nanosec() > 500 * kNsecPerMsec; }));
+  EXPECT_EQ(0, spy_error.count());
+  // FluidSynth sets the property to the default soundfont it loaded.
+  EXPECT_FALSE(GstEngineTest::FluidSynthSoundfont(*engine_).contains(u"removed.sf2"_s));
+  engine_->Stop();
+
+}
+
+// Without a synthesizer, the error says what to install, instead of the message of playbin about a missing plugin.
+TEST_F(GstEngineFadingTest, MidiFileWithoutSynthesizerIsAnError) {
+
+  // The synthesizers are removed from the registry for this test, and added again after it.
+  GstRegistry *registry = gst_registry_get();
+  QList<GstPluginFeature*> removed_features;
+  for (const char *name : {"fluiddec", "wildmididec"}) {
+    GstPluginFeature *feature = gst_registry_lookup_feature(registry, name);
+    if (feature) {
+      gst_registry_remove_feature(registry, feature);
+      removed_features << feature;
+    }
+  }
+  const QScopeGuard restore_features = qScopeGuard([registry, &removed_features]() {
+    for (GstPluginFeature *feature : std::as_const(removed_features)) {
+      gst_registry_add_feature(registry, feature);
+      gst_object_unref(feature);
+    }
+  });
+  ASSERT_FALSE(GstMidiSynthesizer::Available());
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 1));
+  url_ = QUrl::fromLocalFile(filename);
+
+  QSignalSpy spy_error(&*engine_, &EngineBase::Error);
+  EXPECT_FALSE(Load());
+  discovering_ = false;
+  EXPECT_FALSE(GstEngineTest::HasPipeline(*engine_));
+  ASSERT_EQ(1, spy_error.count());
+  EXPECT_EQ(GstMidiSynthesizer::MissingMessage(), spy_error.at(0).at(0).toString());
+
+}
+
+// Appends what some programs left after the last track of MIDI files, an incomplete chunk, which GStreamer's MIDI parser refuses.
+static bool AppendJunkAfterLastTrack(const QString &filename) {
+
+  QFile file(filename);
+  if (!file.open(QIODevice::Append)) return false;
+  const QByteArray junk = QByteArray::fromHex("0000000800ff030000ff2f00");
+  return file.write(junk) == junk.size();
+
+}
+
+// A malformed MIDI file is reported as such, with where it may be repaired, other files keep GStreamer's error.
+TEST_F(GstEngineFadingTest, MalformedMidiFileMessageIsOnlyForMalformedMidiFiles) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 1));
+  EXPECT_TRUE(GstEngineTest::MalformedMidiFileMessage(QUrl::fromLocalFile(filename)).isEmpty());
+
+  ASSERT_TRUE(AppendJunkAfterLastTrack(filename));
+  const QString message = GstEngineTest::MalformedMidiFileMessage(QUrl::fromLocalFile(filename));
+  EXPECT_TRUE(message.contains(QDir::toNativeSeparators(filename)));
+  EXPECT_TRUE(message.contains(u"malformed"_s));
+  EXPECT_TRUE(message.contains(u"miditagger"_s));
+
+  // The same data in a file which isn't a MIDI file by its name.
+  const QString other_filename = temp_dir.filePath(u"song.wav"_s);
+  ASSERT_TRUE(QFile::copy(filename, other_filename));
+  EXPECT_TRUE(GstEngineTest::MalformedMidiFileMessage(QUrl::fromLocalFile(other_filename)).isEmpty());
+  EXPECT_TRUE(GstEngineTest::MalformedMidiFileMessage(QUrl::fromLocalFile(temp_dir.filePath(u"missing.mid"_s))).isEmpty());
+
+}
+
+// GStreamer refuses a malformed MIDI file with a general stream error, the error shown says the file is malformed.
+TEST_F(GstEngineFadingTest, MalformedMidiFileIsReported) {
+
+  if (!GstMidiSynthesizer::Available()) {
+    GTEST_SKIP() << "No GStreamer MIDI synthesizer, fluiddec or wildmididec, is installed";
+  }
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 1));
+  ASSERT_TRUE(AppendJunkAfterLastTrack(filename));
+  url_ = QUrl::fromLocalFile(filename);
+
+  QSignalSpy spy_error(&*engine_, &EngineBase::Error);
+  QSignalSpy spy_invalid(&*engine_, &EngineBase::InvalidSongRequested);
+  if (Load()) {
+    engine_->Play(false, 0);
+  }
+  // The pipeline is removed after the error.
+  ASSERT_TRUE(WaitFor([&spy_error]() { return !spy_error.isEmpty(); }));
+
+  ASSERT_EQ(1, spy_error.count());
+  EXPECT_EQ(GstEngineTest::MalformedMidiFileMessage(url_), spy_error.at(0).at(0).toString());
+  // Like other files which can't be played, it's skipped.
+  EXPECT_EQ(1, spy_invalid.count());
+
+}
+
+#ifdef HAVE_ALSA
+// With a MIDI port, a MIDI file goes to the device, not to the audio pipeline, and a port which isn't connected is an error, the file is not played by the software synthesizer instead.
+TEST_F(GstEngineFadingTest, MidiFileGoesToTheMidiPortWhenOneIsChosen) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 1));
+  url_ = QUrl::fromLocalFile(filename);
+
+  GstEngineTest::SetMidiPort(*engine_, u"Strawberry test device which is not connected"_s, u"Port 1"_s);
+  QSignalSpy spy_error(&*engine_, &EngineBase::Error);
+  EXPECT_FALSE(Load());
+  // No file is discovered when it isn't loaded.
+  discovering_ = false;
+  EXPECT_FALSE(GstEngineTest::HasPipeline(*engine_));
+  EXPECT_FALSE(GstEngineTest::HasMidiPipeline(*engine_));
+  ASSERT_EQ(1, spy_error.count());
+  EXPECT_TRUE(spy_error.at(0).at(0).toString().contains(u"Strawberry test device which is not connected"_s));
+
+}
+
+// A track of a CUE sheet is a section of the file, the position and the length are relative to it, and it ends at the end of the section.
+TEST(MidiPipelineTest, PlaysOnlyTheSection) {
+
+  InitializeGStreamer();
+
+  // The MIDI port the file is sent to.
+  snd_seq_t *seq = nullptr;
+  if (snd_seq_open(&seq, "default", SND_SEQ_OPEN_INPUT, SND_SEQ_NONBLOCK) < 0) {
+    GTEST_SKIP() << "No ALSA sequencer";
+  }
+  const QScopeGuard close_seq = qScopeGuard([seq]() { snd_seq_close(seq); });
+  const int port = snd_seq_create_simple_port(seq, "in", SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_WRITE, SND_SEQ_PORT_TYPE_APPLICATION);
+  ASSERT_GE(port, 0);
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 10));
+
+  MidiPipeline pipeline;
+  QString error;
+  if (!pipeline.Init(QUrl::fromLocalFile(filename), u"%1:%2"_s.arg(snd_seq_client_id(seq)).arg(port), error)) {
+    GTEST_SKIP() << error.toStdString();
+  }
+  EXPECT_EQ(10 * kNsecPerSec, pipeline.length());
+  pipeline.SetSection(4 * kNsecPerSec, 0);
+  EXPECT_EQ(6 * kNsecPerSec, pipeline.length());
+  pipeline.SetSection(4 * kNsecPerSec, 6 * kNsecPerSec);
+  EXPECT_EQ(2 * kNsecPerSec, pipeline.length());
+
+  QSignalSpy spy_end(&pipeline, &MidiPipeline::EndOfStreamReached);
+  ASSERT_TRUE(pipeline.Play(true, 0));
+  EXPECT_LT(pipeline.position(), kNsecPerSec);
+  // The end of the section is kept when seeking in it.
+  ASSERT_TRUE(pipeline.Seek(kNsecPerSec));
+  EXPECT_GE(pipeline.position(), kNsecPerSec);
+  EXPECT_LT(pipeline.position(), 2 * kNsecPerSec);
+  QElapsedTimer timer;
+  timer.start();
+  pipeline.Unpause();
+  ASSERT_TRUE(spy_end.wait(10000));
+  // The rest of the file is 5 seconds.
+  EXPECT_LT(timer.elapsed(), 3000);
+
+}
+#endif
 
 // Regression test: after stopping a track while it faded out to pause, the next track was faded in from silence when it was unpaused.
 TEST_F(GstEngineFadingTest, StopAfterFadeOutToPauseDoesNotFadeInNextTrack) {

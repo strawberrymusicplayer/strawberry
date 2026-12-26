@@ -51,6 +51,8 @@
 #include <QDir>
 #include <QStringList>
 #include <QDialogButtonBox>
+#include <QStandardItemModel>
+#include <QByteArray>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -257,6 +259,144 @@ TEST_F(SongEditorTest, TagEditorSavesTagsAndLyrics) {
   EXPECT_EQ(u"New lyrics"_s, saved_song.lyrics());
 
   // The tag completers load their models from the collection backend in the background, wait for them before the backend is deleted.
+  QThreadPool::globalInstance()->waitForDone();
+
+}
+
+// Only the title and the artist are written to karaoke files, in their title lines, the other fields are disabled.
+TEST_F(SongEditorTest, TagEditorWritesTitleAndArtistOfKaraokeFile) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.kar"_s);
+  // A standard MIDI file with the karaoke header, the title and the artist lines, and the word "Hello" with a note.
+  QByteArray track;
+  for (const QByteArray &text : {QByteArray("@KMIDI KARAOKE FILE"), QByteArray("@TOld Title"), QByteArray("@TOld Artist"), QByteArray("\\Hello")}) {
+    track += QByteArray::fromHex("00ff01") + QByteArray(1, static_cast<char>(text.size())) + text;
+  }
+  track += QByteArray::fromHex("00903c6460803c0000ff2f00");
+  const QByteArray data = QByteArray::fromHex("4d546864000000060000000100") + QByteArray(1, '\x60') + "MTrk" + QByteArray::fromHex("000000") + QByteArray(1, static_cast<char>(track.size())) + track;
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    ASSERT_EQ(data.size(), file.write(data));
+  }
+
+  Song song(Song::Source::LocalFile);
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
+  ASSERT_EQ(u"Old Title"_s, song.title());
+  ASSERT_EQ(u"Old Artist"_s, song.artist());
+  ASSERT_TRUE(song.IsEditable());
+
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  ASSERT_TRUE(editor.SetSongs(SongList() << song));
+  ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 1; }));
+
+  // The fields of the tags tab, the lyrics search dialog has fields with the same names.
+  QWidget *tags_tab = editor.findChild<QWidget*>(u"tab_tags"_s);
+  ASSERT_NE(nullptr, tags_tab);
+  for (const QString &name : {u"title"_s, u"artist"_s}) {
+    QWidget *field = tags_tab->findChild<QWidget*>(name);
+    ASSERT_NE(nullptr, field);
+    EXPECT_TRUE(field->isEnabled()) << name.toStdString();
+  }
+  for (const QString &name : {u"album"_s, u"track"_s, u"disc"_s, u"year"_s, u"genre"_s, u"comment"_s}) {
+    QWidget *field = tags_tab->findChild<QWidget*>(name);
+    ASSERT_NE(nullptr, field);
+    EXPECT_FALSE(field->isEnabled()) << name.toStdString();
+  }
+
+  tags_tab->findChild<LineEdit*>(u"title"_s)->setText(u"New Title"_s);
+  tags_tab->findChild<LineEdit*>(u"artist"_s)->setText(u"New Artist"_s);
+  QSignalSpy spy_accepted(&editor, &QDialog::accepted);
+  QSignalSpy spy_error(&editor, &SongEditor::Error);
+  editor.accept();
+  ASSERT_TRUE(WaitFor([&spy_accepted]() { return spy_accepted.count() > 0; }));
+  EXPECT_EQ(0, spy_error.count());
+
+  // The file is still a standard MIDI file, with the new title lines.
+  Song saved_song(Song::Source::LocalFile);
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, saved_song).success());
+  EXPECT_EQ(u"New Title"_s, saved_song.title());
+  EXPECT_EQ(u"New Artist"_s, saved_song.artist());
+  QFile file(filename);
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  const QByteArray saved_data = file.readAll();
+  EXPECT_TRUE(saved_data.startsWith("MThd"));
+  EXPECT_TRUE(saved_data.contains("@TNew Title"));
+  EXPECT_FALSE(saved_data.contains("Old"));
+
+  QThreadPool::globalInstance()->waitForDone();
+
+}
+
+// With a karaoke file and an MP3 file selected the album can be edited, but it's only changed for the MP3 file, a karaoke file can't store it.
+TEST_F(SongEditorTest, TagEditorKeepsFieldsKaraokeFileCantStore) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const Song mp3_song = CreateSong(temp_dir);
+  ASSERT_TRUE(mp3_song.is_valid());
+
+  const QString filename = temp_dir.filePath(u"song.kar"_s);
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    // A standard MIDI file with one note.
+    file.write(QByteArray::fromHex("4d546864000000060000000100604d54726b0000000c00903c6460803c0000ff2f00"));
+  }
+  Song karaoke_song(Song::Source::LocalFile);
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, karaoke_song).success());
+
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  ASSERT_TRUE(editor.SetSongs(SongList() << mp3_song << karaoke_song));
+  ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 2; }));
+
+  QListWidget *song_list = editor.findChild<QListWidget*>(u"song_list"_s);
+  ASSERT_NE(nullptr, song_list);
+  song_list->selectAll();
+  QWidget *tags_tab = editor.findChild<QWidget*>(u"tab_tags"_s);
+  ASSERT_NE(nullptr, tags_tab);
+  LineEdit *album = tags_tab->findChild<LineEdit*>(u"album"_s);
+  ASSERT_NE(nullptr, album);
+  ASSERT_TRUE(album->isEnabled());
+  album->setText(u"New Album"_s);
+  tags_tab->findChild<LineEdit*>(u"artist"_s)->setText(u"New Artist"_s);
+
+  const SongList songs = editor.songs();
+  for (const Song &song : songs) {
+    EXPECT_EQ(u"New Artist"_s, song.artist());
+    EXPECT_EQ(song.filetype() == Song::FileType::MIDI ? QString() : u"New Album"_s, song.album());
+  }
+
+  // The rating is set by its own handler too.
+  ASSERT_TRUE(QMetaObject::invokeMethod(&editor, "SongRated", Qt::DirectConnection, Q_ARG(float, 0.8F)));
+  const SongList rated_songs = editor.songs();
+  for (const Song &song : rated_songs) {
+    EXPECT_FLOAT_EQ(song.filetype() == Song::FileType::MIDI ? karaoke_song.rating() : 0.8F, song.rating());
+  }
+
+#ifdef HAVE_TAGFETCHER
+  Song new_metadata = karaoke_song;
+  new_metadata.set_title(u"Fetched title"_s);
+  new_metadata.set_artist(u"Fetched artist"_s);
+  new_metadata.set_album(u"Fetched album"_s);
+  new_metadata.set_track(7);
+  new_metadata.set_year(2001);
+  ASSERT_TRUE(QMetaObject::invokeMethod(&editor, "FetchTagSongChosen", Qt::DirectConnection, Q_ARG(Song, karaoke_song), Q_ARG(Song, new_metadata)));
+  const SongList fetched_songs = editor.songs();
+  for (const Song &song : fetched_songs) {
+    if (song.filetype() != Song::FileType::MIDI) continue;
+    EXPECT_EQ(u"Fetched title"_s, song.title());
+    EXPECT_EQ(u"Fetched artist"_s, song.artist());
+    EXPECT_EQ(karaoke_song.album(), song.album());
+    EXPECT_EQ(karaoke_song.track(), song.track());
+    EXPECT_EQ(karaoke_song.year(), song.year());
+  }
+#endif
+
   QThreadPool::globalInstance()->waitForDone();
 
 }
@@ -784,6 +924,69 @@ TEST_F(SongEditorTest, LyricsEditorKeepsCollectionChangesWhenSavingLyrics) {
   EXPECT_EQ(1, collection_songs.first().playcount());
   // Only the lyrics were saved, not the synchronized lyrics.
   EXPECT_EQ(u"[00:01.00]Other synced lyrics"_s, collection_songs.first().synced_lyrics());
+
+}
+
+// The lyrics can't be written to karaoke files, but they can be edited in the lyrics editor when they're in the collection, and are stored in the database.
+TEST_F(SongEditorTest, LyricsEditorStoresKaraokeLyricsInDatabase) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.kar"_s);
+  // A standard MIDI file with the lyric event "Hello" at the start.
+  const QByteArray track = QByteArray::fromHex("00ff0506") + "Hello\r" + QByteArray::fromHex("00903c6460803c0000ff2f00");
+  QByteArray data = QByteArray::fromHex("4d546864000000060000000100") + QByteArray(1, '\x60') + "MTrk";
+  data.append(QByteArray::fromHex("000000") + QByteArray(1, static_cast<char>(track.size())) + track);
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    ASSERT_EQ(data.size(), file.write(data));
+  }
+
+  Song song(Song::Source::LocalFile);
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
+  ASSERT_EQ(u"Hello"_s, song.lyrics());
+  ASSERT_EQ(Song::StorageType::Tag, song.lyrics_storage_type());
+  EXPECT_FALSE(song.lyrics_supported());
+
+  collection_backend_->AddDirectory(temp_dir.path());
+  song.set_source(Song::Source::Collection);
+  song.set_directory_id(1);
+  collection_backend_->AddOrUpdateSongs(SongList() << song);
+  SongList collection_songs = collection_backend_->GetAllSongs();
+  ASSERT_EQ(1, collection_songs.count());
+  const Song collection_song = collection_songs.first();
+  EXPECT_TRUE(collection_song.IsLyricsEditable());
+
+  LyricsEditor editor(tagger_client_, collection_backend_, lyrics_providers_);
+  ASSERT_TRUE(editor.SetSongs(SongList() << collection_song));
+  ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 1; }));
+
+  // The lyrics can't be stored in the tags, so the database is chosen.
+  const QList<LyricsTab*> lyrics_tabs = editor.findChildren<LyricsTab*>();
+  ASSERT_EQ(2, lyrics_tabs.count());
+  LyricsTab *lyrics_tab = lyrics_tabs.at(0)->synced() ? lyrics_tabs.at(1) : lyrics_tabs.at(0);
+  EXPECT_EQ(Song::StorageType::Database, editor.songs().first().lyrics_storage_type());
+  QStandardItemModel *storage_model = qobject_cast<QStandardItemModel*>(lyrics_tab->storage()->model());
+  ASSERT_TRUE(storage_model);
+  EXPECT_FALSE(storage_model->item(lyrics_tab->storage()->findData(static_cast<int>(Song::StorageType::Tag)))->isEnabled());
+  lyrics_tab->lyrics()->setPlainText(u"New lyrics"_s);
+
+  QSignalSpy spy_accepted(&editor, &QDialog::accepted);
+  QSignalSpy spy_songs_changed(&*collection_backend_, &CollectionBackend::SongsChanged);
+  editor.accept();
+  ASSERT_TRUE(WaitFor([&spy_accepted]() { return spy_accepted.count() > 0; }));
+  ASSERT_TRUE(WaitFor([&spy_songs_changed]() { return spy_songs_changed.count() > 0; }));
+
+  collection_songs = collection_backend_->GetAllSongs();
+  ASSERT_EQ(1, collection_songs.count());
+  EXPECT_EQ(u"New lyrics"_s, collection_songs.first().lyrics());
+  EXPECT_EQ(Song::StorageType::Database, collection_songs.first().lyrics_storage_type());
+
+  // The file is not changed.
+  QFile file(filename);
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  EXPECT_EQ(data, file.readAll());
 
 }
 

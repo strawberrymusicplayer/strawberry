@@ -29,6 +29,7 @@
 #include <QString>
 #include <QAction>
 #include <QActionGroup>
+#include <QMenu>
 
 #include "includes/shared_ptr.h"
 #include "core/settings.h"
@@ -108,6 +109,41 @@ TEST(CollectionFilterWidgetTest, ReturnPressedAppliesDelayedFilter) {
   Q_EMIT search_field->returnPressed();
   EXPECT_EQ(1, return_pressed);
   EXPECT_EQ(u"abba"_s, filter_string);
+
+}
+
+TEST(CollectionFilterWidgetTest, FileTypeMenuIsShownWhenThereAreMidiSongs) {
+
+  SharedPtr<MemoryDatabase> database = make_shared<MemoryDatabase>(nullptr);
+  SharedPtr<CollectionBackend> backend = make_shared<CollectionBackend>();
+  backend->Init(database, nullptr, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+  CollectionModel model(backend, nullptr);
+
+  CollectionFilterWidget filter_widget;
+  filter_widget.Init(&model, model.filter());
+
+  QMenu *file_type_menu = nullptr;
+  const QList<QAction*> menu_actions = filter_widget.menu()->actions();
+  for (QAction *action : menu_actions) {
+    if (action->menu() && action->text() == u"Filter by file type"_s) file_type_menu = action->menu();
+  }
+  ASSERT_NE(nullptr, file_type_menu);
+  EXPECT_FALSE(file_type_menu->menuAction()->isVisible());
+
+  Q_EMIT model.MidiSongsAvailableChanged(true);
+  EXPECT_TRUE(file_type_menu->menuAction()->isVisible());
+
+  const QList<QAction*> file_type_actions = file_type_menu->actions();
+  ASSERT_EQ(3, file_type_actions.count());
+  EXPECT_TRUE(file_type_actions.at(0)->isChecked());
+  file_type_actions.at(2)->trigger();
+  EXPECT_EQ(CollectionFilterOptions::FileTypeFilter::MIDI, model.filter()->file_type_filter());
+
+  // With the menu hidden the filter can't be changed, so it goes back to all files.
+  Q_EMIT model.MidiSongsAvailableChanged(false);
+  EXPECT_FALSE(file_type_menu->menuAction()->isVisible());
+  EXPECT_TRUE(file_type_actions.at(0)->isChecked());
+  EXPECT_EQ(CollectionFilterOptions::FileTypeFilter::All, model.filter()->file_type_filter());
 
 }
 

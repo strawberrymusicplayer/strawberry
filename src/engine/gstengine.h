@@ -44,6 +44,9 @@
 #include "gsturl.h"
 #include "gstenginepipeline.h"
 #include "gstbufferconsumer.h"
+#ifdef HAVE_ALSA
+#  include "midipipeline.h"
+#endif
 
 class QTimer;
 class QTimerEvent;
@@ -110,6 +113,9 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   void AddBufferConsumer(GstBufferConsumer *consumer);
   void RemoveBufferConsumer(GstBufferConsumer *consumer);
 
+  // Whether the url is a local MIDI file.
+  static bool IsMidiUrl(const QUrl &url);
+
  protected:
   void timerEvent(QTimerEvent *e) override;
 
@@ -129,6 +135,10 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   void BufferingFinished();
 
   void PipelineFinished(const int pipeline_id);
+#ifdef HAVE_ALSA
+  void MidiEndOfStreamReached(const int pipeline_id);
+  void MidiPipelineError(const int pipeline_id, const int domain, const int error_code, const QString &message, const QString &debugstr, const bool output_error);
+#endif
 
  private:
   GstUrl FixupUrl(const QUrl &url);
@@ -155,6 +165,16 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   bool OldExclusivePipelineActive() const;
   bool AnyExclusivePipelineActive() const;
 
+  // GStreamer refuses a malformed MIDI file with a general stream error, this is the error to show instead, or an empty string when the file isn't a malformed MIDI file.
+  static QString MalformedMidiFileMessage(const QUrl &url);
+#ifdef HAVE_ALSA
+  // MIDI files are played to an external device by their own pipeline, the audio pipeline is not used then, and the other way around.
+  // MIDI files go to the external device when a MIDI port was chosen, otherwise they're played like the other files, through a software synthesizer in the audio pipeline.
+  bool UseMidiDevice(const QUrl &url) const;
+  bool LoadMidi(const QUrl &stream_url);
+  void FinishMidiPipeline();
+#endif
+
 #ifdef HAVE_SPOTIFY
   void SetSpotifyAccessToken() override;
 #endif
@@ -169,6 +189,13 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   QMap<int, GstEnginePipelinePtr> fadeout_pipelines_;
   GstEnginePipelinePtr fadeout_pause_pipeline_;
   QMap<int, GstEnginePipelinePtr> old_pipelines_;
+  // The soundfont of the software synthesizer playing MIDI files in the audio pipeline.
+  QString midi_soundfont_;
+#ifdef HAVE_ALSA
+  MidiPipelinePtr midi_pipeline_;
+  QString midi_port_client_;
+  QString midi_port_name_;
+#endif
 
   QList<GstBufferConsumer*> buffer_consumers_;
 

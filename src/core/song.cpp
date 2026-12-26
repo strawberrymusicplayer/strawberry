@@ -228,6 +228,9 @@ const QStringList Song::kAcceptedExtensions = QStringList() << u"wav"_s
                                                             << u"dts"_s
                                                             << u"spc"_s
                                                             << u"vgm"_s
+                                                            << u"mid"_s
+                                                            << u"midi"_s
+                                                            << u"kar"_s
                                                             << u"tak"_s;
 
 const QStringList Song::kRejectedExtensions = QStringList() << u"tmp"_s
@@ -747,7 +750,8 @@ bool Song::write_tags_supported() const {
          d->filetype_ == FileType::APE ||
          d->filetype_ == FileType::DSF ||
          d->filetype_ == FileType::DSDIFF ||
-         d->filetype_ == FileType::WAV;
+         d->filetype_ == FileType::WAV ||
+         d->filetype_ == FileType::MIDI;
 
 }
 
@@ -797,7 +801,7 @@ bool Song::grouping_supported() const {
 }
 
 bool Song::genre_supported() const {
-  return additional_tags_supported() || d->filetype_ == FileType::ASF;
+  return additional_tags_supported() || d->filetype_ == FileType::ASF || (d->filetype_ == FileType::MIDI && !is_karaoke_file());
 }
 
 bool Song::compilation_supported() const {
@@ -823,7 +827,29 @@ bool Song::rating_supported() const {
 }
 
 bool Song::comment_supported() const {
-  return additional_tags_supported();
+  return additional_tags_supported() || (d->filetype_ == FileType::MIDI && !is_karaoke_file());
+}
+
+// Only the title and the artist are written to karaoke files, in their title lines, so they stay standard MIDI files for karaoke players.
+bool Song::is_karaoke_file() const {
+  return d->filetype_ == FileType::MIDI && d->url_.path().endsWith(".kar"_L1, Qt::CaseInsensitive);
+}
+
+bool Song::album_supported() const {
+  return !is_karaoke_file();
+}
+
+bool Song::track_supported() const {
+  return !is_karaoke_file();
+}
+
+// The INFO chunk of MIDI files has no disc number.
+bool Song::disc_supported() const {
+  return d->filetype_ != FileType::MIDI;
+}
+
+bool Song::year_supported() const {
+  return !is_karaoke_file();
 }
 
 bool Song::lyrics_supported() const {
@@ -997,6 +1023,10 @@ QString Song::PrettyRating() const {
 
 bool Song::IsEditable() const {
   return d->valid_ && d->url_.isValid() && ((d->url_.isLocalFile() && write_tags_supported() && !has_cue()) || is_stream());
+}
+
+bool Song::IsLyricsEditable() const {
+  return IsEditable() || (d->valid_ && d->url_.isValid() && d->url_.isLocalFile() && !has_cue() && is_local_collection_song());
 }
 
 bool Song::IsFileInfoEqual(const Song &other) const {
@@ -1357,6 +1387,7 @@ QString Song::TextForFiletype(const FileType filetype) {
     case FileType::SPC:         return u"SNES SPC700"_s;
     case FileType::VGM:         return u"VGM"_s;
     case FileType::ALAC:        return u"ALAC"_s;
+    case FileType::MIDI:        return u"MIDI"_s;
     case FileType::Stream:      return u"Stream"_s;
     case FileType::Unknown:
     default:                    return QObject::tr("Unknown");
@@ -1390,6 +1421,7 @@ QString Song::ExtensionForFiletype(const FileType filetype) {
     case FileType::SPC:         return u"spc"_s;
     case FileType::VGM:         return u"vgm"_s;
     case FileType::ALAC:        return u"m4a"_s;
+    case FileType::MIDI:        return u"mid"_s;
     case FileType::Unknown:
     default:                    return u"dat"_s;
   }
@@ -1470,6 +1502,7 @@ Song::FileType Song::FiletypeByMimetype(const QString &mimetype) {
   if (mimetype.compare("audio/x-spc"_L1, Qt::CaseInsensitive) == 0) return FileType::SPC;
   if (mimetype.compare("audio/x-vgm"_L1, Qt::CaseInsensitive) == 0) return FileType::VGM;
   if (mimetype.compare("audio/x-alac"_L1, Qt::CaseInsensitive) == 0) return FileType::ALAC;
+  if (mimetype.compare("audio/midi"_L1, Qt::CaseInsensitive) == 0 || mimetype.compare("audio/x-midi"_L1, Qt::CaseInsensitive) == 0) return FileType::MIDI;
 
   return FileType::Unknown;
 
@@ -1498,6 +1531,7 @@ Song::FileType Song::FiletypeByDescription(const QString &text) {
   if (text.compare("SNES SPC700"_L1, Qt::CaseInsensitive) == 0) return FileType::SPC;
   if (text.compare("VGM"_L1, Qt::CaseInsensitive) == 0) return FileType::VGM;
   if (text.compare("Apple Lossless Audio Codec (ALAC)"_L1, Qt::CaseInsensitive) == 0) return FileType::ALAC;
+  if (text.compare("MIDI"_L1, Qt::CaseInsensitive) == 0) return FileType::MIDI;
 
   return FileType::Unknown;
 
@@ -1528,6 +1562,7 @@ QStringList Song::ExtensionsForFiletype(const FileType filetype) {
     case FileType::IT:          return QStringList() << u"it"_s;
     case FileType::SPC:         return QStringList() << u"spc"_s;
     case FileType::VGM:         return QStringList() << u"vgm"_s;
+    case FileType::MIDI:        return QStringList() << u"mid"_s << u"midi"_s << u"kar"_s;
     default:                    return QStringList();
   }
 
@@ -1555,7 +1590,8 @@ Song::FileType Song::FiletypeByExtension(const QString &ext) {
                                                                             << FileType::XM
                                                                             << FileType::IT
                                                                             << FileType::SPC
-                                                                            << FileType::VGM;
+                                                                            << FileType::VGM
+                                                                            << FileType::MIDI;
 
   for (const FileType filetype : kFiletypesWithExtensions) {
     if (ExtensionsForFiletype(filetype).contains(ext, Qt::CaseInsensitive)) {

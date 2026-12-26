@@ -2402,3 +2402,78 @@ TEST_F(CollectionModelTest, FilterStringChangeSendsRowSignals) {
 #endif
 
 }  // namespace
+
+// The songs are cleared and loaded again when the grouping changes, the MIDI songs are still available, so the file type filter is kept.
+TEST_F(CollectionModelTest, MidiSongsStayAvailableWhenGroupingChanges) {
+
+  UseDatabaseFile();
+  if (HasFatalFailure()) return;
+
+  Song midi_song;
+  midi_song.Init(u"Dream Faces Waltz"_s, u"Meissler"_s, u"Otto Higel Piano Rolls"_s, 123);
+  midi_song.set_filetype(Song::FileType::MIDI);
+  AddSong(midi_song);
+  Drain();
+  ASSERT_TRUE(model_->midi_songs_available());
+
+  QSignalSpy spy_midi(&*model_, &CollectionModel::MidiSongsAvailableChanged);
+  QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+  model_->SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::Genre));
+  ASSERT_TRUE(WaitForResets(&spy_reset, 2));
+  Drain();
+  EXPECT_TRUE(model_->midi_songs_available());
+  EXPECT_EQ(0, spy_midi.count());
+
+}
+
+TEST_F(CollectionModelTest, FileTypeFilterAndMidiSongsAvailable) {
+
+  QSignalSpy spy_midi(&*model_, &CollectionModel::MidiSongsAvailableChanged);
+
+  Song audio_song;
+  audio_song.Init(u"Title"_s, u"Gentle Giant"_s, u"Octopus"_s, 123);
+  audio_song.set_filetype(Song::FileType::FLAC);
+  AddSong(audio_song);
+  Drain();
+  EXPECT_FALSE(model_->midi_songs_available());
+  EXPECT_EQ(0, spy_midi.count());
+
+  Song midi_song;
+  midi_song.Init(u"Dream Faces Waltz"_s, u"Meissler"_s, u"Otto Higel Piano Rolls"_s, 123);
+  midi_song.set_filetype(Song::FileType::MIDI);
+  midi_song = AddSong(midi_song);
+  midi_song.set_id(2);
+  Drain();
+  EXPECT_TRUE(model_->midi_songs_available());
+  ASSERT_EQ(1, spy_midi.count());
+  EXPECT_TRUE(spy_midi.at(0).at(0).toBool());
+
+  const auto top_level_texts = [this]() {
+    QStringList texts;
+    for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+      texts << collection_filter_->index(row, 0, QModelIndex()).data().toString();
+    }
+    return texts;
+  };
+  EXPECT_EQ(QStringList() << u"G"_s << u"Gentle Giant"_s << u"M"_s << u"Meissler"_s, top_level_texts());
+
+  collection_filter_->SetFilterFileType(CollectionFilterOptions::FileTypeFilter::MIDI);
+  EXPECT_EQ(QStringList() << u"M"_s << u"Meissler"_s, top_level_texts());
+
+  collection_filter_->SetFilterFileType(CollectionFilterOptions::FileTypeFilter::Audio);
+  EXPECT_EQ(QStringList() << u"G"_s << u"Gentle Giant"_s, top_level_texts());
+
+  collection_filter_->SetFilterFileType(CollectionFilterOptions::FileTypeFilter::All);
+  EXPECT_EQ(QStringList() << u"G"_s << u"Gentle Giant"_s << u"M"_s << u"Meissler"_s, top_level_texts());
+
+  // Removing the last MIDI song tells that there are none left.
+  QEventLoop loop;
+  QObject::connect(&*model_, &CollectionModel::rowsRemoved, &loop, &QEventLoop::quit);
+  backend_->DeleteSongs(SongList() << midi_song);
+  loop.exec();
+  Drain();
+  EXPECT_FALSE(model_->midi_songs_available());
+  ASSERT_EQ(2, spy_midi.count());
+  EXPECT_FALSE(spy_midi.at(1).at(0).toBool());
+
+}

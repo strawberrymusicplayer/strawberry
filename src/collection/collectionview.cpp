@@ -181,6 +181,7 @@ void CollectionView::UpdateContextMenuActions(const bool has_selection) {
 
   int regular_elements = 0;
   int regular_editable = 0;
+  int regular_lyrics_editable = 0;
 
   if (filter_model() && selectionModel()) {
     const QModelIndexList selected_indexes = filter_model()->mapSelectionToSource(selectionModel()->selection()).indexes();
@@ -188,6 +189,9 @@ void CollectionView::UpdateContextMenuActions(const bool has_selection) {
       ++regular_elements;
       if (collection_model()->data(idx, CollectionModel::Role_Editable).toBool()) {
         ++regular_editable;
+      }
+      if (collection_model()->data(idx, CollectionModel::Role_LyricsEditable).toBool()) {
+        ++regular_lyrics_editable;
       }
     }
   }
@@ -197,8 +201,9 @@ void CollectionView::UpdateContextMenuActions(const bool has_selection) {
   action_edit_track_->setEnabled(regular_editable == 1);
   action_edit_tracks_->setVisible(regular_editable > 1);
   action_edit_tracks_->setEnabled(regular_editable > 1);
-  action_edit_lyrics_->setVisible(regular_editable > 0);
-  action_edit_lyrics_->setEnabled(regular_editable > 0);
+  // The lyrics can also be edited for songs with tags which can't be written, they are stored in the database.
+  action_edit_lyrics_->setVisible(regular_lyrics_editable > 0);
+  action_edit_lyrics_->setEnabled(regular_lyrics_editable > 0);
 
   action_rescan_songs_->setVisible(regular_editable > 0);
   action_rescan_songs_->setEnabled(regular_editable > 0);

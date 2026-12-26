@@ -51,6 +51,7 @@ class LyricsEditor : public SongEditor {
   // SongEditor
   QString SettingsGroup() const override;
   void Save() override;
+  bool CanEditSong(const Song &song) const override;
 
  private:
   Ui_LyricsEditor *ui_;

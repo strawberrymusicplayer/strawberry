@@ -2168,6 +2168,7 @@ void MainWindow::ShowPlaylistContextMenu(const QPoint global_pos, const QModelIn
   bool cue_selected = false;
   qint64 selected = ui_->playlist->view()->selectionModel()->selectedRows().count();
   int editable = 0;
+  int lyrics_editable = 0;
   int in_queue = 0;
   int not_in_queue = 0;
   int in_skipped = 0;
@@ -2197,6 +2198,9 @@ void MainWindow::ShowPlaylistContextMenu(const QPoint global_pos, const QModelIn
     else if (item->EffectiveMetadata().IsEditable()) {
       ++editable;
     }
+    if (item->EffectiveMetadata().IsLyricsEditable()) {
+      ++lyrics_editable;
+    }
 
     if (src_idx.data(Playlist::Role_QueuePosition).toInt() == -1) ++not_in_queue;
     else ++in_queue;
@@ -2209,8 +2213,9 @@ void MainWindow::ShowPlaylistContextMenu(const QPoint global_pos, const QModelIn
   // this is available when we have one or many files and at least one of those is not CUE related
   ui_->action_edit_track->setEnabled(local_songs > 0 && editable > 0);
   ui_->action_edit_track->setVisible(local_songs > 0 && editable > 0);
-  playlist_edit_lyrics_->setEnabled(local_songs > 0 && editable > 0);
-  playlist_edit_lyrics_->setVisible(local_songs > 0 && editable > 0);
+  // The lyrics can also be edited for collection songs with tags which can't be written, they are stored in the database.
+  playlist_edit_lyrics_->setEnabled(local_songs > 0 && lyrics_editable > 0);
+  playlist_edit_lyrics_->setVisible(local_songs > 0 && lyrics_editable > 0);
 #ifdef HAVE_TAGFETCHER
   ui_->action_auto_complete_tags->setEnabled(local_songs > 0 && editable > 0);
   ui_->action_auto_complete_tags->setVisible(local_songs > 0 && editable > 0);
@@ -2429,7 +2434,7 @@ void MainWindow::RescanSongs() {
 
 }
 
-bool MainWindow::GetSelectedPlaylistSongs(SongList &songs, PlaylistItemPtrList &items) const {
+bool MainWindow::GetSelectedPlaylistSongs(SongList &songs, PlaylistItemPtrList &items, const bool lyrics_only) const {
 
   const QModelIndexList proxy_indexes = ui_->playlist->view()->selectionModel()->selectedRows();
   for (const QModelIndex &proxy_index : proxy_indexes) {
@@ -2438,7 +2443,7 @@ bool MainWindow::GetSelectedPlaylistSongs(SongList &songs, PlaylistItemPtrList &
     PlaylistItemPtr item = app_->playlist_manager()->current()->item_at(source_index.row());
     if (!item) continue;
     Song song = item->OriginalMetadata();
-    if (song.IsEditable()) {
+    if (lyrics_only ? song.IsLyricsEditable() : song.IsEditable()) {
       songs << song;
       items << item;
     }
@@ -2477,7 +2482,7 @@ void MainWindow::EditLyrics() {
 
   SongList songs;
   PlaylistItemPtrList items;
-  if (!GetSelectedPlaylistSongs(songs, items)) return;
+  if (!GetSelectedPlaylistSongs(songs, items, true)) return;
 
   // Like the tag editor, the songs set while it's loading or saving are set when it's finished, then they are still from the previous playlist.
   if (lyrics_editor_->SetSongs(songs, items)) {

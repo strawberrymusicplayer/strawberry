@@ -118,6 +118,7 @@ class Song {
     SPC = 22,
     VGM = 23,
     ALAC = 24, // MP4, with ALAC codec
+    MIDI = 25,
     CDDA = 90,
     Stream = 91
   };
@@ -437,6 +438,11 @@ class Song {
   bool compilation_supported() const;
   bool rating_supported() const;
   bool comment_supported() const;
+  bool album_supported() const;
+  bool track_supported() const;
+  bool disc_supported() const;
+  bool year_supported() const;
+  bool is_karaoke_file() const;
   bool lyrics_supported() const;
   bool synced_lyrics_supported() const;
 
@@ -473,6 +479,8 @@ class Song {
   QString PrettyRating() const;
 
   bool IsEditable() const;
+  // Whether the lyrics can be edited, also for files with tags which can't be written, when the lyrics can be stored in the database.
+  bool IsLyricsEditable() const;
 
   // Comparison functions
   bool IsFileInfoEqual(const Song &other) const;

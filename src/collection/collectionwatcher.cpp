@@ -511,6 +511,7 @@ bool CollectionWatcher::ScanTransaction::HasSongsWithMissingLoudnessCharacterist
   if (cached_songs_missing_loudness_characteristics_dirty_) {
     const SongList songs = watcher_->backend_->SongsWithMissingLoudnessCharacteristics(dir_id_);
     for (const Song &song : songs) {
+      if (!IsMissingLoudnessCharacteristics(song)) continue;
       const QString p = song.url().toLocalFile().section(u'/', 0, -2);
       cached_songs_missing_loudness_characteristics_.insert(p, song);
     }
@@ -954,7 +955,7 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
       }
 #endif
 #ifdef HAVE_EBUR128
-      if (song_ebur128_loudness_analysis_ && (!matching_song.ebur128_integrated_loudness_lufs() || !matching_song.ebur128_loudness_range_lu())) {
+      if (song_ebur128_loudness_analysis_ && IsMissingLoudnessCharacteristics(matching_song)) {
         missing_loudness_characteristics = true;
       }
 #endif
@@ -1564,7 +1565,7 @@ void CollectionWatcher::UseMediaFileWhileCueSheetUnreadable(const QString &file,
     missing_fingerprint = song_tracking_ && file_song_in_db.fingerprint().isEmpty();
 #endif
 #ifdef HAVE_EBUR128
-    missing_loudness_characteristics = song_ebur128_loudness_analysis_ && (!file_song_in_db.ebur128_integrated_loudness_lufs() || !file_song_in_db.ebur128_loudness_range_lu());
+    missing_loudness_characteristics = song_ebur128_loudness_analysis_ && IsMissingLoudnessCharacteristics(file_song_in_db);
 #endif
     if (!changed_lrc && !changed_art && !missing_fingerprint && !missing_loudness_characteristics) {
       return;
@@ -1772,9 +1773,19 @@ void CollectionWatcher::AddChangedSong(const Song &matching_song, const Song &ne
 
 }
 
+bool CollectionWatcher::IsMissingLoudnessCharacteristics(const Song &song) {
+
+  // The loudness of MIDI files is not analysed, so it's not missing, otherwise they would be read again on each scan.
+  return song.filetype() != Song::FileType::MIDI && (!song.ebur128_integrated_loudness_lufs() || !song.ebur128_loudness_range_lu());
+
+}
+
 void CollectionWatcher::PerformEBUR128Analysis(Song &song) const {
 
   if (!song_ebur128_loudness_analysis_) return;
+
+  // The loudness of a MIDI file depends on the synthesizer and the soundfont it's played with, analysing it renders the whole file, which takes much longer than decoding audio, and the measures would be wrong after the soundfont is changed.
+  if (song.filetype() == Song::FileType::MIDI) return;
 
 #ifdef HAVE_EBUR128
   std::optional<EBUR128Measures> loudness_characteristics = EBUR128Analysis::Compute(song);

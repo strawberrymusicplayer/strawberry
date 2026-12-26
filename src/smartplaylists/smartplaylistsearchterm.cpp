@@ -64,6 +64,7 @@ const QList<Song::FileType> kFileTypes = QList<Song::FileType>() << Song::FileTy
                                                                  << Song::FileType::SPC
                                                                  << Song::FileType::VGM
                                                                  << Song::FileType::ALAC
+                                                                 << Song::FileType::MIDI
                                                                  << Song::FileType::CDDA
                                                                  << Song::FileType::Stream;
 

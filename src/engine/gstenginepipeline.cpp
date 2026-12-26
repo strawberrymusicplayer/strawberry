@@ -59,6 +59,8 @@
 #include <QVariant>
 #include <QString>
 #include <QUrl>
+#include <QFile>
+#include <QFileInfo>
 #include <QVersionNumber>
 #include <QTimer>
 #include <QTimeLine>
@@ -407,6 +409,18 @@ void GstEnginePipeline::set_bs2b_enabled(const bool enabled) {
   bs2b_enabled_ = enabled;
 }
 
+void GstEnginePipeline::set_midi_soundfont(const QString &soundfont) {
+
+  // A soundfont which can't be opened is an error in FluidSynth, it doesn't play the file then, so the default soundfont is used instead.
+  if (!soundfont.isEmpty() && !QFileInfo::exists(soundfont)) {
+    qLog(Warning) << "Soundfont" << soundfont << "does not exist, using the default soundfont";
+    midi_soundfont_.clear();
+    return;
+  }
+  midi_soundfont_ = QFile::encodeName(soundfont);
+
+}
+
 void GstEnginePipeline::set_strict_ssl_enabled(const bool enabled) {
   strict_ssl_enabled_ = enabled;
 }
@@ -516,6 +530,11 @@ void GstEnginePipeline::DisconnectCallbacks() {
       about_to_finish_cb_id_.reset();
     }
 
+    if (element_setup_cb_id_.has_value()) {
+      g_signal_handler_disconnect(G_OBJECT(pipeline_), element_setup_cb_id_.value());
+      element_setup_cb_id_.reset();
+    }
+
     {
       // volume_, notify_volume_cb_id_ and notify_mute_cb_id_ are mutated together under mutex_volume_.
       QMutexLocker locker(&mutex_volume_);
@@ -613,6 +632,7 @@ bool GstEnginePipeline::InitFromUrl(const QUrl &media_url, const QUrl &stream_ur
   pad_added_cb_id_ = CHECKED_GCONNECT(G_OBJECT(pipeline_), "pad-added", &PadAddedCallback, this);
   notify_source_cb_id_ = CHECKED_GCONNECT(G_OBJECT(pipeline_), "source-setup", &SourceSetupCallback, this);
   about_to_finish_cb_id_ = CHECKED_GCONNECT(G_OBJECT(pipeline_), "about-to-finish", &AboutToFinishCallback, this);
+  element_setup_cb_id_ = CHECKED_GCONNECT(G_OBJECT(pipeline_), "element-setup", &ElementSetupCallback, this);
 
   if (!InitAudioBin(error)) return false;
 
@@ -1267,6 +1287,73 @@ void GstEnginePipeline::PauseDecodebin3(GstElement *playbin) {
     g_value_unset(&value);
   }
   gst_iterator_free(iterator);
+
+}
+
+void GstEnginePipeline::ElementSetupCallback(GstElement *playbin, GstElement *element, gpointer self) {
+
+  Q_UNUSED(playbin)
+
+  GstEnginePipeline *instance = reinterpret_cast<GstEnginePipeline*>(self);
+
+  // The decoder of MIDI files, set up before it loads its soundfont when it starts.
+  GstElementFactory *factory = gst_element_get_factory(element);
+  if (!factory || g_strcmp0(GST_OBJECT_NAME(factory), "fluiddec") != 0) return;
+
+  if (!instance->midi_soundfont_.isEmpty()) {
+    qLog(Debug) << "Pipeline" << instance->id() << "using soundfont" << instance->midi_soundfont_;
+    g_object_set(element, "soundfont", instance->midi_soundfont_.constData(), nullptr);
+  }
+
+  GstPad *pad = gst_element_get_static_pad(element, "src");
+  if (pad) {
+    gst_pad_add_probe(pad, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM), &MidiDecoderStartProbeCallback, new MidiDecoderSegment, [](gpointer segment) { delete static_cast<MidiDecoderSegment*>(segment); });
+    gst_object_unref(pad);
+  }
+
+}
+
+// fluiddec's first buffer starts one 10 ms tick after the start of the segment, and the sink waits for its clock to reach that time before rendering the buffer.
+// The clock of pipewiresink doesn't run before the sink has rendered a buffer, so the playback doesn't start, and the next seek or stop deadlocks in the sink.
+// Starting the first buffer at the start of the segment, with its duration covering the tick, makes the sink render it straight away.
+// After a seek midiparse plays the file again from the beginning, and the sink drops the buffers before the start of the segment, so these buffers are left as they are.
+GstPadProbeReturn GstEnginePipeline::MidiDecoderStartProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data) {
+
+  Q_UNUSED(pad)
+
+  MidiDecoderSegment *segment = static_cast<MidiDecoderSegment*>(data);
+
+  if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM) {
+    GstEvent *event = GST_PAD_PROBE_INFO_EVENT(info);
+    if (GST_EVENT_TYPE(event) == GST_EVENT_SEGMENT) {
+      const GstSegment *gst_segment = nullptr;
+      gst_event_parse_segment(event, &gst_segment);
+      if (gst_segment->format == GST_FORMAT_TIME) {
+        segment->start = gst_segment->start;
+        segment->first_buffer_pending = true;
+      }
+    }
+    return GST_PAD_PROBE_OK;
+  }
+
+  if (!segment->first_buffer_pending) return GST_PAD_PROBE_OK;
+  segment->first_buffer_pending = false;
+
+  GstBuffer *buffer = GST_PAD_PROBE_INFO_BUFFER(info);
+  if (!GST_BUFFER_PTS_IS_VALID(buffer) || GST_BUFFER_PTS(buffer) <= segment->start) return GST_PAD_PROBE_OK;
+
+  buffer = gst_buffer_make_writable(buffer);
+  if (GST_BUFFER_DURATION_IS_VALID(buffer)) {
+    GST_BUFFER_DURATION(buffer) += GST_BUFFER_PTS(buffer) - segment->start;
+  }
+  GST_BUFFER_PTS(buffer) = segment->start;
+  // The sink times buffers by their decoding timestamp when they have one.
+  if (GST_BUFFER_DTS_IS_VALID(buffer)) {
+    GST_BUFFER_DTS(buffer) = segment->start;
+  }
+  GST_PAD_PROBE_INFO_DATA(info) = buffer;
+
+  return GST_PAD_PROBE_OK;
 
 }
 
@@ -2395,6 +2482,21 @@ void GstEnginePipeline::BufferingMessageReceived(GstMessage *msg) {
 
   // Only handle buffering messages from the queue2 element in audiobin - not the one that's created automatically by playbin.
   if (GST_ELEMENT(GST_MESSAGE_SRC(msg)) != audioqueue_) {
+    return;
+  }
+
+  // A MIDI file is synthesized from a local file, the queue runs low when the synthesizer renders slower than the queue drains, like after a seek, where the file is rendered again from its beginning, and pausing doesn't make the synthesizer faster.
+  // Pausing while playing also deadlocks pipewiresink at times, it releases the lock of its thread loop twice when it was paused while it waited for a free buffer.
+  bool midi_stream = false;
+  {
+    QMutexLocker l(&mutex_url_);
+    midi_stream = GstEngine::IsMidiUrl(stream_url_);
+  }
+  if (midi_stream) {
+    // Buffering from the previous stream is finished, otherwise playback waits for buffering which doesn't finish.
+    if (buffering_.load()) {
+      FinishBuffering();
+    }
     return;
   }
 

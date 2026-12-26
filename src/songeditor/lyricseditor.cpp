@@ -58,6 +58,13 @@ QString LyricsEditor::SettingsGroup() const {
 
 }
 
+bool LyricsEditor::CanEditSong(const Song &song) const {
+
+  // Only the lyrics are saved, so songs with tags which can't be written can be edited too, when the lyrics can be stored in the database.
+  return song.IsLyricsEditable();
+
+}
+
 void LyricsEditor::Save() {
 
   // Only the lyrics are saved, the other fields of the songs are saved as they were loaded.
