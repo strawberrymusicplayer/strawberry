@@ -171,9 +171,12 @@ TEST_F(MidiAnalysisTest, LoudnessIsMeasuredFromSynthesizedAudio) {
   std::optional<EBUR128Measures> measures;
   QThread *thread = QThread::create([&song, &measures]() { measures = EBUR128Analysis::Compute(song); });
   thread->start();
-  ASSERT_TRUE(thread->wait(30000));
+  const bool finished = thread->wait(30000);
+  // The thread uses the variables here, so it must end before they are destroyed, also when it took too long.
+  thread->wait();
   delete thread;
 
+  ASSERT_TRUE(finished);
   ASSERT_TRUE(measures.has_value());
   ASSERT_TRUE(measures->loudness_lufs.has_value());
   // Silence measures as minus infinity, so a finite loudness shows the synthesizer made sound.
