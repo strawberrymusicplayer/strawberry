@@ -2403,6 +2403,29 @@ TEST_F(CollectionModelTest, FilterStringChangeSendsRowSignals) {
 
 }  // namespace
 
+// The songs are cleared and loaded again when the grouping changes, the MIDI songs are still available, so the file type filter is kept.
+TEST_F(CollectionModelTest, MidiSongsStayAvailableWhenGroupingChanges) {
+
+  UseDatabaseFile();
+  if (HasFatalFailure()) return;
+
+  Song midi_song;
+  midi_song.Init(u"Dream Faces Waltz"_s, u"Meissler"_s, u"Otto Higel Piano Rolls"_s, 123);
+  midi_song.set_filetype(Song::FileType::MIDI);
+  AddSong(midi_song);
+  Drain();
+  ASSERT_TRUE(model_->midi_songs_available());
+
+  QSignalSpy spy_midi(&*model_, &CollectionModel::MidiSongsAvailableChanged);
+  QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+  model_->SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::Genre));
+  ASSERT_TRUE(WaitForResets(&spy_reset, 2));
+  Drain();
+  EXPECT_TRUE(model_->midi_songs_available());
+  EXPECT_EQ(0, spy_midi.count());
+
+}
+
 TEST_F(CollectionModelTest, FileTypeFilterAndMidiSongsAvailable) {
 
   QSignalSpy spy_midi(&*model_, &CollectionModel::MidiSongsAvailableChanged);

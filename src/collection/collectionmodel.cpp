@@ -531,11 +531,20 @@ void CollectionModel::ProcessUpdate() {
       filter_update_pending_ = false;
       filter_->SongsChanged();
     }
-    // Only checked when all updates are done, a reset clears the songs before they're added again, which isn't the last MIDI song being removed.
-    if (midi_songs_available_ != (midi_song_count_ > 0)) {
-      midi_songs_available_ = midi_song_count_ > 0;
-      Q_EMIT MidiSongsAvailableChanged(midi_songs_available_);
-    }
+    UpdateMidiSongsAvailable();
+  }
+
+}
+
+void CollectionModel::UpdateMidiSongsAvailable() {
+
+  // Only checked when all updates are done and the songs are loaded, a reset clears the songs before they're added again, which isn't the last MIDI song being removed.
+  if (loading_ || !updates_.isEmpty()) return;
+
+  const bool available = midi_song_count_ > 0;
+  if (midi_songs_available_ != available) {
+    midi_songs_available_ = available;
+    Q_EMIT MidiSongsAvailableChanged(available);
   }
 
 }
@@ -1273,6 +1282,9 @@ void CollectionModel::LoadSongsFromSqlAsyncFinished() {
   if (!updates_.isEmpty() && !timer_update_->isActive()) {
     timer_update_->start();
   }
+
+  // Without songs there are no updates to check it after.
+  UpdateMidiSongsAvailable();
 
 }
 

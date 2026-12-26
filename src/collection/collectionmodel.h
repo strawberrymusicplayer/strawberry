@@ -299,6 +299,7 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
 
  private Q_SLOTS:
   void ResetInternal();
+  void UpdateMidiSongsAvailable();
   void ScheduleReset();
   void ProcessUpdate();
   void LoadSongsFromSqlAsyncFinished();
