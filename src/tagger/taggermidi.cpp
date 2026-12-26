@@ -1057,7 +1057,12 @@ TaggerResult TaggerMIDI::WriteFile(const QString &filename, const Song &song, co
   if (file.size() > kMaxFileSize) {
     return TaggerResult::ErrorCode::Unsupported;
   }
+  // The file is replaced by what was read, so a file which wasn't read completely must not be written.
   const QByteArray data = file.readAll();
+  if (file.error() != QFileDevice::NoError || data.size() != file.size()) {
+    qLog(Error) << "Could not read MIDI file" << filename << file.errorString();
+    return TaggerResult(TaggerResult::ErrorCode::FileOpenError, file.errorString());
+  }
   file.close();
 
   QByteArray output;
