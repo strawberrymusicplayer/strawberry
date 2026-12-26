@@ -1605,6 +1605,8 @@ bool GstEngine::LoadMidi(const QUrl &stream_url) {
     return false;
   }
 
+  pipeline->SetSection(beginning_offset_nanosec_, end_offset_nanosec_);
+
   QObject::connect(&*pipeline, &MidiPipeline::EndOfStreamReached, this, &GstEngine::MidiEndOfStreamReached);
   QObject::connect(&*pipeline, &MidiPipeline::Error, this, &GstEngine::MidiPipelineError);
 

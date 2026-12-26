@@ -41,6 +41,10 @@ class MidiPipeline : public QObject {
   // Builds the pipeline for a local file, port is the sink's address, like "20:0".
   bool Init(const QUrl &url, const QString &port, QString &error);
 
+  // Plays only a section of the file, like a track of a CUE sheet, an end offset of 0 is the end of the file.
+  // The offsets passed to Play() and Seek(), the position and the length are relative to the section. Call it before Play().
+  void SetSection(const quint64 beginning_offset_nanosec, const qint64 end_offset_nanosec);
+
   int id() const { return id_; }
   const QUrl &url() const { return url_; }
 
@@ -52,7 +56,7 @@ class MidiPipeline : public QObject {
 
   GstState state() const;
   qint64 position() const;
-  qint64 length() const { return length_nanosec_; }
+  qint64 length() const;
 
  Q_SIGNALS:
   void EndOfStreamReached(const int pipeline_id);
@@ -70,6 +74,8 @@ class MidiPipeline : public QObject {
   const int id_;
   QUrl url_;
   qint64 length_nanosec_;
+  qint64 beginning_offset_nanosec_;
+  qint64 end_offset_nanosec_;
   GstElement *pipeline_;
   GstElement *sink_;
 };

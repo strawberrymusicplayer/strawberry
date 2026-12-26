@@ -27,6 +27,12 @@
 #include <gst/gst.h>
 #include <gst/pbutils/pbutils.h>
 
+#include "config.h"
+
+#ifdef HAVE_ALSA
+#  include <alsa/asoundlib.h>
+#endif
+
 #include <QFile>
 #include <QByteArray>
 #include <QSignalSpy>
@@ -60,6 +66,9 @@
 #include "engine/gstenginepipeline.h"
 #include "engine/gststartup.h"
 #include "engine/gstmidisynthesizer.h"
+#ifdef HAVE_ALSA
+#  include "engine/midipipeline.h"
+#endif
 #include "gststartup_test_utils.h"
 
 #include "test_utils.h"
@@ -1180,6 +1189,52 @@ TEST_F(GstEngineFadingTest, MidiFileGoesToTheMidiPortWhenOneIsChosen) {
   EXPECT_FALSE(GstEngineTest::HasMidiPipeline(*engine_));
   ASSERT_EQ(1, spy_error.count());
   EXPECT_TRUE(spy_error.at(0).at(0).toString().contains(u"Strawberry test device which is not connected"_s));
+
+}
+
+// A track of a CUE sheet is a section of the file, the position and the length are relative to it, and it ends at the end of the section.
+TEST(MidiPipelineTest, PlaysOnlyTheSection) {
+
+  InitializeGStreamer();
+
+  // The MIDI port the file is sent to.
+  snd_seq_t *seq = nullptr;
+  if (snd_seq_open(&seq, "default", SND_SEQ_OPEN_INPUT, SND_SEQ_NONBLOCK) < 0) {
+    GTEST_SKIP() << "No ALSA sequencer";
+  }
+  const QScopeGuard close_seq = qScopeGuard([seq]() { snd_seq_close(seq); });
+  const int port = snd_seq_create_simple_port(seq, "in", SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_WRITE, SND_SEQ_PORT_TYPE_APPLICATION);
+  ASSERT_GE(port, 0);
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mid"_s);
+  ASSERT_TRUE(WriteMidiFile(filename, 10));
+
+  MidiPipeline pipeline;
+  QString error;
+  if (!pipeline.Init(QUrl::fromLocalFile(filename), u"%1:%2"_s.arg(snd_seq_client_id(seq)).arg(port), error)) {
+    GTEST_SKIP() << error.toStdString();
+  }
+  EXPECT_EQ(10 * kNsecPerSec, pipeline.length());
+  pipeline.SetSection(4 * kNsecPerSec, 0);
+  EXPECT_EQ(6 * kNsecPerSec, pipeline.length());
+  pipeline.SetSection(4 * kNsecPerSec, 6 * kNsecPerSec);
+  EXPECT_EQ(2 * kNsecPerSec, pipeline.length());
+
+  QSignalSpy spy_end(&pipeline, &MidiPipeline::EndOfStreamReached);
+  ASSERT_TRUE(pipeline.Play(true, 0));
+  EXPECT_LT(pipeline.position(), kNsecPerSec);
+  // The end of the section is kept when seeking in it.
+  ASSERT_TRUE(pipeline.Seek(kNsecPerSec));
+  EXPECT_GE(pipeline.position(), kNsecPerSec);
+  EXPECT_LT(pipeline.position(), 2 * kNsecPerSec);
+  QElapsedTimer timer;
+  timer.start();
+  pipeline.Unpause();
+  ASSERT_TRUE(spy_end.wait(10000));
+  // The rest of the file is 5 seconds.
+  EXPECT_LT(timer.elapsed(), 3000);
 
 }
 #endif

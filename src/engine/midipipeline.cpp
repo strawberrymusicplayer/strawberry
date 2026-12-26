@@ -17,6 +17,8 @@
  *
  */
 
+#include <algorithm>
+
 #include <glib.h>
 #include <gst/gst.h>
 
@@ -47,6 +49,8 @@ MidiPipeline::MidiPipeline(QObject *parent)
     : QObject(parent),
       id_(sId++),
       length_nanosec_(0),
+      beginning_offset_nanosec_(0),
+      end_offset_nanosec_(0),
       pipeline_(nullptr),
       sink_(nullptr) {}
 
@@ -140,6 +144,21 @@ bool MidiPipeline::WaitForStateChange(const GstStateChangeReturn state_change_re
 
 }
 
+void MidiPipeline::SetSection(const quint64 beginning_offset_nanosec, const qint64 end_offset_nanosec) {
+
+  beginning_offset_nanosec_ = static_cast<qint64>(beginning_offset_nanosec);
+  end_offset_nanosec_ = end_offset_nanosec > beginning_offset_nanosec_ ? end_offset_nanosec : 0;
+
+}
+
+qint64 MidiPipeline::length() const {
+
+  if (end_offset_nanosec_ > 0) return end_offset_nanosec_ - beginning_offset_nanosec_;
+
+  return std::max(0LL, length_nanosec_ - beginning_offset_nanosec_);
+
+}
+
 bool MidiPipeline::Play(const bool pause, const quint64 offset_nanosec) {
 
   if (!pipeline_) return false;
@@ -149,7 +168,8 @@ bool MidiPipeline::Play(const bool pause, const quint64 offset_nanosec) {
     return false;
   }
 
-  if (offset_nanosec > 0 && !Seek(offset_nanosec)) {
+  // The seek also sets the end of the section.
+  if ((offset_nanosec > 0 || beginning_offset_nanosec_ > 0 || end_offset_nanosec_ > 0) && !Seek(offset_nanosec)) {
     qLog(Warning) << "MIDI pipeline" << id_ << "could not seek to the start offset";
   }
 
@@ -179,7 +199,7 @@ bool MidiPipeline::Seek(const quint64 offset_nanosec) {
   if (!pipeline_) return false;
 
   // midiparse answers the seeking query with not seekable, but a flushing seek works, it replays the file from the start, and the sink drops the notes before the target.
-  const bool success = gst_element_seek_simple(pipeline_, GST_FORMAT_TIME, static_cast<GstSeekFlags>(GST_SEEK_FLAG_FLUSH), static_cast<gint64>(offset_nanosec));
+  const bool success = gst_element_seek(pipeline_, 1.0, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH, GST_SEEK_TYPE_SET, beginning_offset_nanosec_ + static_cast<gint64>(offset_nanosec), GST_SEEK_TYPE_SET, end_offset_nanosec_ > 0 ? end_offset_nanosec_ : static_cast<gint64>(GST_CLOCK_TIME_NONE));
   if (success && GST_STATE(pipeline_) == GST_STATE_PAUSED) {
     // The flush loses the preroll, wait for it, so the position is right when playback is resumed.
     gst_element_get_state(pipeline_, nullptr, nullptr, kStateChangeTimeout);
@@ -210,7 +230,7 @@ qint64 MidiPipeline::position() const {
     return 0;
   }
 
-  return position;
+  return std::max(0LL, static_cast<qint64>(position) - beginning_offset_nanosec_);
 
 }
 
