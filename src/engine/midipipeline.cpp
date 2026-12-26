@@ -221,6 +221,9 @@ GstBusSyncReply MidiPipeline::BusSyncCallback(GstBus *bus, GstMessage *msg, gpoi
   MidiPipeline *instance = reinterpret_cast<MidiPipeline*>(self);
   instance->HandleBusMessage(msg);
 
+  // The handler owns a message it drops.
+  gst_message_unref(msg);
+
   return GST_BUS_DROP;
 
 }
