@@ -177,6 +177,28 @@ TEST(TaggerMIDITest, LyricEventsWithLineBreaksAndTempoChange) {
 
 }
 
+// The time of a line is the same with a tempo change before every line, also with more than one at the same time.
+TEST(TaggerMIDITest, LyricTimesWithManyTempoChanges) {
+
+  // The tempo is 500000 us and 250000 us per beat in turns, a beat each, so a line starts every 0.75 seconds.
+  constexpr int kLines = 100;
+  QByteArray events;
+  for (int i = 0; i < kLines; ++i) {
+    events += Meta(i == 0 ? 0 : 96, 0x51, Bytes({0x01, 0x00, 0x00})) + Meta(0, 0x51, Bytes({0x07, 0xA1, 0x20}));
+    events += Meta(0, 0x05, "line\r") + Meta(96, 0x51, Bytes({0x03, 0xD0, 0x90}));
+  }
+
+  MIDI::FileInfo info;
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(Header(0, 1, 96) + Track(events + kEndOfTrack), info));
+  const QStringList lines = info.synced_lyrics.split(u'\n');
+  ASSERT_EQ(kLines, lines.count());
+  EXPECT_EQ(u"[00:00.00]line"_s, lines.at(0));
+  EXPECT_EQ(u"[00:00.75]line"_s, lines.at(1));
+  EXPECT_EQ(u"[01:14.25]line"_s, lines.at(99));
+  EXPECT_EQ(74750 * kNsecPerMsec, info.length_nanosec);
+
+}
+
 TEST(TaggerMIDITest, TextEventsWhichAreNotLyrics) {
 
   // Text events with credits, and an instrument name, are not lyrics in a file without the karaoke header.

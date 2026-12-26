@@ -20,6 +20,7 @@
 #include "taggermidi.h"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 #include <QList>
@@ -164,21 +165,40 @@ quint64 TicksToNanosec(const quint64 ticks, const quint64 tempo_usec, const quin
 
 using TempoChanges = QList<std::pair<quint64, quint64>>;
 
-// Converts a time in ticks to nanoseconds with the tempo changes, which are sorted by time.
-quint64 TickToNanosec(const quint64 tick, const TempoChanges &tempo_changes, const quint64 division) {
+// Converts times in ticks to nanoseconds with the tempo changes, which are sorted by time.
+// The time of each tempo change is calculated once, a file can have many tempo changes and many lyrics.
+class TempoMap {
+ public:
+  explicit TempoMap(const TempoChanges &tempo_changes, const quint64 division) : division_(division) {
 
-  quint64 nanosec = 0;
-  quint64 last_tick = 0;
-  quint64 tempo = kDefaultTempoUsec;
-  for (const std::pair<quint64, quint64> &tempo_change : tempo_changes) {
-    if (tempo_change.first >= tick) break;
-    nanosec += TicksToNanosec(tempo_change.first - last_tick, tempo, division);
-    last_tick = tempo_change.first;
-    tempo = tempo_change.second;
+    sections_.reserve(tempo_changes.count() + 1);
+    sections_ << Section{ 0, 0, kDefaultTempoUsec };
+    for (const std::pair<quint64, quint64> &tempo_change : tempo_changes) {
+      const Section &last = sections_.constLast();
+      const quint64 nanosec = last.nanosec + TicksToNanosec(tempo_change.first - last.tick, last.tempo_usec, division_);
+      sections_ << Section{ tempo_change.first, nanosec, tempo_change.second };
+    }
+
   }
-  return nanosec + TicksToNanosec(tick - last_tick, tempo, division);
 
-}
+  quint64 TickToNanosec(const quint64 tick) const {
+
+    // The last section starting at or before the tick, the first section starts at 0.
+    const Section &section = *std::prev(std::upper_bound(sections_.cbegin(), sections_.cend(), tick, [](const quint64 value, const Section &s) { return value < s.tick; }));
+    return section.nanosec + TicksToNanosec(tick - section.tick, section.tempo_usec, division_);
+
+  }
+
+ private:
+  // The part of the file from a tempo change to the next.
+  struct Section {
+    quint64 tick;
+    quint64 nanosec;
+    quint64 tempo_usec;
+  };
+  quint64 division_;
+  QList<Section> sections_;
+};
 
 // A lyric or text event, the text is cut at the first zero byte, some karaoke files pad the text with them.
 struct TextEvent {
@@ -253,7 +273,7 @@ struct LyricsLine {
 // Splits the lyric events in lines, a line starts at the time of its first word.
 // A carriage return or line feed in the text ends a line, a slash at the start of the text starts a new line and a backslash a new paragraph, like in karaoke files.
 // A line break after an empty line starts a new paragraph.
-QList<LyricsLine> LyricsLines(const QList<TextEvent> &events, const TempoChanges &tempo_changes, const quint64 division) {
+QList<LyricsLine> LyricsLines(const QList<TextEvent> &events, const TempoMap &tempo_map) {
 
   QList<LyricsLine> lines;
   LyricsLine line;
@@ -293,7 +313,7 @@ QList<LyricsLine> LyricsLines(const QList<TextEvent> &events, const TempoChanges
         continue;
       }
       if (line.msec == -1 && c != ' ' && c != '\t') {
-        line.msec = static_cast<qint64>(TickToNanosec(event.tick, tempo_changes, division) / kNsecPerMsec);
+        line.msec = static_cast<qint64>(tempo_map.TickToNanosec(event.tick) / kNsecPerMsec);
       }
       line.text.append(c);
     }
@@ -658,14 +678,16 @@ MIDI::ParseResult MIDI::ParseStandardMidiFile(const QByteArray &data, FileInfo &
   // In format 1 files the tempo changes are in the first track, but they apply to all tracks, so they are sorted by time.
   std::stable_sort(tempo_changes.begin(), tempo_changes.end(), [](const std::pair<quint64, quint64> &a, const std::pair<quint64, quint64> &b) { return a.first < b.first; });
 
-  info.length_nanosec = static_cast<qint64>(TickToNanosec(end_tick, tempo_changes, division));
+  const TempoMap tempo_map(tempo_changes, division);
+
+  info.length_nanosec = static_cast<qint64>(tempo_map.TickToNanosec(end_tick));
   info.title = title;
   SetKaraokeTitleAndArtist(text_events, info);
 
   // The lyrics are in lyric events, or in text events in karaoke files, some files have both, the one with more text is used.
   const QList<TextEvent> lyrics = LargestTrack(lyric_events);
   const QList<TextEvent> karaoke_words = KaraokeWords(text_events);
-  SetLyrics(LyricsLines(TextSize(karaoke_words) > TextSize(lyrics) ? karaoke_words : lyrics, tempo_changes, division), info);
+  SetLyrics(LyricsLines(TextSize(karaoke_words) > TextSize(lyrics) ? karaoke_words : lyrics, tempo_map), info);
 
   // A file cut short is still read, midiparse plays the events before the damage.
   return damaged ? ParseResult::Damaged : ParseResult::Success;
