@@ -38,7 +38,7 @@ struct _GstStrawberryAlsaMidiSink {
   /* Protected by the object lock. */
   gchar *port;
 
-  /* Set by unlock() and cleared by unlock_stop(); read without the lock. */
+  /* Set by unlock() and before pausing, cleared by unlock_stop(); read without the lock. */
   gint unlocked;
 
   /* Everything below is protected by lock. */
@@ -62,11 +62,9 @@ G_DEFINE_TYPE_WITH_CODE(GstStrawberryAlsaMidiSink, gst_strawberry_alsa_midi_sink
 GST_ELEMENT_REGISTER_DEFINE(strawberry_alsamidisink, "strawberry-alsamidisink", GST_RANK_NONE, GST_TYPE_STRAWBERRY_ALSA_MIDI_SINK)
 
 /* Sends one event to the subscribers of the source port.
- * With interruptible set, a full output pool is waited on until unlock() is called; otherwise for at most SILENCE_TIMEOUT_US.
+ * A full output pool is waited on until the deadline, or without a deadline (0) until unlock() is called.
  * Called with the lock held. */
-static int send_event(GstStrawberryAlsaMidiSink *self, snd_seq_event_t *ev, gboolean interruptible) {
-  gint64 deadline = g_get_monotonic_time() + SILENCE_TIMEOUT_US;
-
+static int send_event(GstStrawberryAlsaMidiSink *self, snd_seq_event_t *ev, gint64 deadline) {
   snd_seq_ev_set_source(ev, self->source_port);
   snd_seq_ev_set_subs(ev);
   snd_seq_ev_set_direct(ev);
@@ -79,25 +77,36 @@ static int send_event(GstStrawberryAlsaMidiSink *self, snd_seq_event_t *ev, gboo
     if (err != -EAGAIN) {
       return err;
     }
-    if (interruptible && g_atomic_int_get(&self->unlocked)) {
+    if (deadline == 0 && g_atomic_int_get(&self->unlocked)) {
       return -EINTR;
     }
-    if (!interruptible && g_get_monotonic_time() > deadline) {
+    if (deadline != 0 && g_get_monotonic_time() > deadline) {
       return -ETIMEDOUT;
     }
     g_usleep(1000);
   }
 }
 
-/* Sends an event from the stream. Called with the lock held. */
+/* Sends an event from the stream. When it's interrupted by a pause, the event is sent after playback is resumed.
+ * Called from render() with the lock held; the lock is released while paused. */
 static GstFlowReturn render_event(GstStrawberryAlsaMidiSink *self, snd_seq_event_t *ev) {
-  int err = send_event(self, ev, TRUE);
+  int err;
 
+  while ((err = send_event(self, ev, 0)) == -EINTR) {
+    GstFlowReturn ret;
+
+    g_mutex_unlock(&self->lock);
+    ret = gst_base_sink_wait_preroll(GST_BASE_SINK(self));
+    g_mutex_lock(&self->lock);
+    if (ret != GST_FLOW_OK) {
+      return ret;
+    }
+    if (self->seq == NULL) {
+      return GST_FLOW_FLUSHING;
+    }
+  }
   if (err == 0) {
     return GST_FLOW_OK;
-  }
-  if (err == -EINTR) {
-    return GST_FLOW_FLUSHING;
   }
   GST_ELEMENT_ERROR(self, RESOURCE, WRITE, ("Could not send a MIDI event to the ALSA sequencer port."), ("snd_seq_event_output_direct: %s", snd_strerror(err)));
   return GST_FLOW_ERROR;
@@ -145,26 +154,28 @@ static GstFlowReturn send_raw_sysex(GstStrawberryAlsaMidiSink *self, const guint
 
 /* Sends a message made by the element itself, such as a note-off at pause. Errors are only logged.
  * Called with the lock held. */
-static void send_internal(GstStrawberryAlsaMidiSink *self, snd_seq_event_t *ev) {
-  int err = send_event(self, ev, FALSE);
+static void send_internal(GstStrawberryAlsaMidiSink *self, snd_seq_event_t *ev, gint64 deadline) {
+  int err = send_event(self, ev, deadline);
 
   if (err < 0) {
     GST_WARNING_OBJECT(self, "Could not send a clean-up event: %s", snd_strerror(err));
   }
 }
 
-static void send_controller(GstStrawberryAlsaMidiSink *self, int channel, unsigned int param, int value) {
+static void send_controller(GstStrawberryAlsaMidiSink *self, int channel, unsigned int param, int value, gint64 deadline) {
   snd_seq_event_t ev;
 
   snd_seq_ev_clear(&ev);
   snd_seq_ev_set_controller(&ev, channel, param, value);
-  send_internal(self, &ev);
+  send_internal(self, &ev, deadline);
 }
 
 /* Ends every sounding note: note-offs for the notes known to be on, then sustain off, all sound off and all notes off on every channel used.
  * With keep_sustain set, the sustain values are kept so that resume() can restore them; otherwise all channel state is forgotten.
+ * All the events share one deadline, so a device which doesn't take them can't block the caller for longer.
  * Called with the lock held. */
 static void silence(GstStrawberryAlsaMidiSink *self, gboolean keep_sustain) {
+  gint64 deadline = g_get_monotonic_time() + SILENCE_TIMEOUT_US;
   int channel;
 
   if (self->seq == NULL) {
@@ -179,16 +190,16 @@ static void silence(GstStrawberryAlsaMidiSink *self, gboolean keep_sustain) {
 
         snd_seq_ev_clear(&ev);
         snd_seq_ev_set_noteoff(&ev, channel, key, 0);
-        send_internal(self, &ev);
+        send_internal(self, &ev, deadline);
         self->notes[channel][key] = 0;
       }
     }
   }
   for (channel = 0; channel < MIDI_CHANNELS; channel++) {
     if (self->channels_used & (1u << channel)) {
-      send_controller(self, channel, CC_SUSTAIN, 0);
-      send_controller(self, channel, CC_ALL_SOUND_OFF, 0);
-      send_controller(self, channel, CC_ALL_NOTES_OFF, 0);
+      send_controller(self, channel, CC_SUSTAIN, 0, deadline);
+      send_controller(self, channel, CC_ALL_SOUND_OFF, 0, deadline);
+      send_controller(self, channel, CC_ALL_NOTES_OFF, 0, deadline);
     }
   }
   snd_seq_drain_output(self->seq);
@@ -205,6 +216,7 @@ static void silence(GstStrawberryAlsaMidiSink *self, gboolean keep_sustain) {
 
 /* Restores the sustain pedal values that silence() turned off. Called with the lock held. */
 static void resume(GstStrawberryAlsaMidiSink *self) {
+  gint64 deadline = g_get_monotonic_time() + SILENCE_TIMEOUT_US;
   int channel;
 
   if (self->seq == NULL || !self->restore_sustain) {
@@ -212,7 +224,7 @@ static void resume(GstStrawberryAlsaMidiSink *self) {
   }
   for (channel = 0; channel < MIDI_CHANNELS; channel++) {
     if (self->sustain[channel] > 0) {
-      send_controller(self, channel, CC_SUSTAIN, self->sustain[channel]);
+      send_controller(self, channel, CC_SUSTAIN, self->sustain[channel], deadline);
     }
   }
   self->restore_sustain = FALSE;
@@ -303,14 +315,19 @@ static GstFlowReturn handle_channel_message(GstStrawberryAlsaMidiSink *self, con
   }
   if (type == 0x80 || type == 0x90) {
     guint8 key = data[1];
+    GstFlowReturn ret;
 
     /* A note-off for a note that was never sent, because it was dropped above or silenced already, is not needed. */
     if (self->notes[channel][key] == 0) {
       GST_LOG_OBJECT(self, "Dropping note-off %u:%u for a note that is not sounding", channel, key);
       return GST_FLOW_OK;
     }
-    self->notes[channel][key]--;
-    return send_bytes(self, data, length);
+    ret = send_bytes(self, data, length);
+    /* The note was silenced already when playback was paused while sending. */
+    if (ret == GST_FLOW_OK && self->notes[channel][key] > 0) {
+      self->notes[channel][key]--;
+    }
+    return ret;
   }
   if (type == 0xB0 && data[1] == CC_SUSTAIN) {
     self->sustain[channel] = data[2];
@@ -525,7 +542,9 @@ static GstStateChangeReturn gst_strawberry_alsa_midi_sink_change_state(GstElemen
       g_mutex_unlock(&self->lock);
     } break;
     case GST_STATE_CHANGE_PLAYING_TO_PAUSED: {
-      /* A render() already past its clock wait finishes first, because it holds the lock; after this, note-ons are dropped until playing again. */
+      /* Interrupt a render() waiting on a full output pool, which holds the lock; the base class only calls unlock() when chaining up, and clears it again with unlock_stop().
+       * A render() already past its clock wait finishes or waits for playing first; after this, note-ons are dropped until playing again. */
+      g_atomic_int_set(&self->unlocked, 1);
       g_mutex_lock(&self->lock);
       self->playing = FALSE;
       silence(self, TRUE);
