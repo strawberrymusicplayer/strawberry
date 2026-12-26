@@ -649,6 +649,30 @@ TEST(TaggerMIDITest, WriteTagsKeepsOtherChunksAndInfoFields) {
 
 }
 
+// A title or artist which was cleared must not be read from the MIDI data again.
+TEST(TaggerMIDITest, WriteTagsClearsTitleAndArtistOfTheMidiData) {
+
+  MIDI::FileInfo info;
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(KaraokeFile(), info));
+  ASSERT_EQ(u"Dancing Song"_s, info.title);
+  ASSERT_EQ(u"The Band"_s, info.artist);
+
+  QByteArray output;
+  ASSERT_TRUE(MIDI::WriteTags(KaraokeFile(), Song(), output));
+  EXPECT_EQ(KaraokeFile(), RiffMidiData(output));
+  info = MIDI::FileInfo();
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(output, info));
+  EXPECT_TRUE(info.title.isEmpty());
+  EXPECT_TRUE(info.artist.isEmpty());
+
+  // Without INFO fields for them, the title and the artist of the MIDI data are still used.
+  info = MIDI::FileInfo();
+  ASSERT_EQ(MIDI::ParseResult::Success, MIDI::Parse(RiffMidi(KaraokeFile(), Chunk("IPRD", InfoString(u"Album"_s))), info));
+  EXPECT_EQ(u"Dancing Song"_s, info.title);
+  EXPECT_EQ(u"The Band"_s, info.artist);
+
+}
+
 TEST(TaggerMIDITest, WriteTagsWithoutTagsAndDamagedFiles) {
 
   const QByteArray smf = Header(0, 1, 96) + Track(Bytes({0x00, 0x90, 60, 100, 0x81, 0x40, 0x80, 60, 0}) + kEndOfTrack);

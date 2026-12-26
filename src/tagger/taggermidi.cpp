@@ -107,8 +107,9 @@ void ReadInfoChunk(const QByteArray &info, MIDI::FileInfo &tags) {
     const qsizetype size = static_cast<qsizetype>(ReadLittleEndian32(info, pos + 4));
     if (size > info.size() - pos - 8) break;
     const QString value = DecodeInfoString(info.mid(pos + 8, size));
-    if (field_id == "INAM") tags.title = value;
-    else if (field_id == "IART") tags.artist = value;
+    // An empty title or artist is not null, unlike one which is not in the list.
+    if (field_id == "INAM") tags.title = value.isEmpty() ? u""_s : value;
+    else if (field_id == "IART") tags.artist = value.isEmpty() ? u""_s : value;
     else if (field_id == "IPRD") tags.album = value;
     else if (field_id == "IGNR") tags.genre = value;
     else if (field_id == "ICMT") tags.comment = value;
@@ -548,9 +549,9 @@ MIDI::ParseResult MIDI::Parse(const QByteArray &data, FileInfo &info) {
     return result;
   }
 
-  // The tags in the INFO chunk replace the name of the first track and the title and artist of a karaoke file.
-  if (!tags.title.isEmpty()) info.title = tags.title;
-  if (!tags.artist.isEmpty()) info.artist = tags.artist;
+  // The tags in the INFO chunk replace the name of the first track and the title and artist of a karaoke file, also when they are empty, then they were cleared.
+  if (!tags.title.isNull()) info.title = tags.title;
+  if (!tags.artist.isNull()) info.artist = tags.artist;
   info.album = tags.album;
   info.genre = tags.genre;
   info.comment = tags.comment;
@@ -740,13 +741,17 @@ bool MIDI::WriteTags(const QByteArray &data, const Song &song, QByteArray &outpu
     return false;
   }
 
-  // The strings are written as UTF-8, ending with a zero byte, an empty tag is left out.
-  const auto add_field = [&info_fields](const QByteArray &field_id, const QString &value) {
-    if (value.isEmpty()) return;
+  // The title and the artist which are read from the MIDI data without the INFO fields.
+  FileInfo midi_info;
+  ParseStandardMidiFile(midi_data, midi_info);
+
+  // The strings are written as UTF-8, ending with a zero byte, an empty tag is left out, unless another value would be read from the MIDI data then.
+  const auto add_field = [&info_fields](const QByteArray &field_id, const QString &value, const QString &midi_value = QString()) {
+    if (value.isEmpty() && midi_value.isEmpty()) return;
     info_fields << std::make_pair(field_id, value.toUtf8() + '\0');
   };
-  add_field("INAM", song.title());
-  add_field("IART", song.artist());
+  add_field("INAM", song.title(), midi_info.title);
+  add_field("IART", song.artist(), midi_info.artist);
   add_field("IPRD", song.album());
   add_field("IGNR", song.genre());
   add_field("ICMT", song.comment());
