@@ -352,6 +352,11 @@ static GstFlowReturn handle_message(GstStrawberryAlsaMidiSink *self, const guint
   }
   /* midiparse leaves the first byte of the next delta time on running-status messages, so the length comes from the status. */
   if (status < 0xF0) {
+    /* midiparse doesn't check the data bytes, and the key is used as an index in the note table. */
+    if (data[1] > 0x7F || (length == 3 && data[2] > 0x7F)) {
+      GST_WARNING_OBJECT(self, "Dropping a message with an invalid data byte: status 0x%02x", status);
+      return GST_FLOW_OK;
+    }
     return handle_channel_message(self, data, length, pts);
   }
   return send_bytes(self, data, length);
