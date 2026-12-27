@@ -176,6 +176,7 @@ Playlist::Playlist(const SharedPtr<TaskManager> task_manager,
       restoring_(false),
       cancel_restore_(false),
       restore_failed_(false),
+      restore_retry_(false),
       last_played_changed_before_restored_(false),
       scrobbled_(false),
       scrobble_point_(-1),
@@ -2381,6 +2382,7 @@ void Playlist::Save() {
   // Try to restore the saved items again, the changes are kept pending and saved with the restored items.
   if (restore_failed_) {
     StartRestore();
+    restore_retry_ = true;
     return;
   }
 
@@ -2444,6 +2446,7 @@ void Playlist::StartRestore() {
   restoring_ = true;
   cancel_restore_ = false;
   restore_failed_ = false;
+  restore_retry_ = false;
   QFuture<std::optional<PlaylistItemPtrList>> future = QtConcurrent::run([playlist_backend = playlist_backend_, id = id_]() -> std::optional<PlaylistItemPtrList> {
     bool success = false;
     const PlaylistItemPtrList items = playlist_backend->GetPlaylistItems(id, &success);
@@ -2488,6 +2491,10 @@ void Playlist::ItemsLoaded() {
     restoring_ = false;
     restore_failed_ = true;
     DropPendingSort();
+    // Changes made while restoring were not saved, saving them tries to restore the playlist again, but only once, so it's not tried over and over when the saved items can't be read.
+    if (!std::exchange(restore_retry_, false) && (save_all_ || save_last_played_ || !save_item_uuids_.isEmpty())) {
+      timer_save_->start();
+    }
     Q_EMIT RestoreDone();
     return;
   }

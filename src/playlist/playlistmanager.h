@@ -186,6 +186,7 @@ class PlaylistManager : public PlaylistManagerInterface {
   void DeleteClosedPlaylist(const int id);
   // Shows the file dialog for saving a playlist, and returns the file name, or an empty string if it was cancelled.
   QString GetSaveFileName(const QString &filename, const QString &filters, QString &selected_filter) const;
+  void SavePendingWhenRestored(Playlist *playlist);
   void PendingPlaylistSaved(Playlist *playlist);
 
  private:

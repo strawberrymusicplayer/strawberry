@@ -162,10 +162,7 @@ void PlaylistManager::SavePendingPlaylistsAsync() {
     if (!playlist->is_restoring()) playlist->SavePending();
     if (playlist->is_restoring()) {
       playlists_restoring_ << playlist;
-      QObject::connect(playlist, &Playlist::RestoreDone, this, [this, playlist]() {
-        playlist->SavePending();
-        PendingPlaylistSaved(playlist);
-      }, Qt::SingleShotConnection);
+      QObject::connect(playlist, &Playlist::RestoreDone, this, [this, playlist]() { SavePendingWhenRestored(playlist); }, Qt::SingleShotConnection);
       QObject::connect(playlist, &QObject::destroyed, this, [this, playlist]() { PendingPlaylistSaved(playlist); }, Qt::SingleShotConnection);
     }
   }
@@ -178,10 +175,7 @@ void PlaylistManager::SavePendingPlaylistsAsync() {
     if (playlist->is_restoring()) {
       playlists_restoring_ << playlist;
       // It's usually saved by SaveClosedPlaylist(), saving it here too saves it when it's opened again before it's restored.
-      QObject::connect(playlist, &Playlist::RestoreDone, this, [this, playlist]() {
-        playlist->SavePending();
-        PendingPlaylistSaved(playlist);
-      }, Qt::SingleShotConnection);
+      QObject::connect(playlist, &Playlist::RestoreDone, this, [this, playlist]() { SavePendingWhenRestored(playlist); }, Qt::SingleShotConnection);
       QObject::connect(playlist, &QObject::destroyed, this, [this, playlist]() { PendingPlaylistSaved(playlist); }, Qt::SingleShotConnection);
     }
   }
@@ -189,6 +183,19 @@ void PlaylistManager::SavePendingPlaylistsAsync() {
   if (playlists_restoring_.isEmpty()) {
     Q_EMIT PendingPlaylistsSaved();
   }
+
+}
+
+void PlaylistManager::SavePendingWhenRestored(Playlist *playlist) {
+
+  // Saving can start restoring the playlist again when that failed, the changes are saved when that's done.
+  playlist->SavePending();
+  if (playlist->is_restoring()) {
+    QObject::connect(playlist, &Playlist::RestoreDone, this, [this, playlist]() { SavePendingWhenRestored(playlist); }, Qt::SingleShotConnection);
+    return;
+  }
+
+  PendingPlaylistSaved(playlist);
 
 }
 
