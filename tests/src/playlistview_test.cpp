@@ -22,6 +22,7 @@
 #include "gtest_include.h"
 
 #include <algorithm>
+#include <cstdlib>
 
 #include <QAbstractItemView>
 #include <QAction>
@@ -51,6 +52,7 @@
 #include <QMetaObject>
 #include <QMetaProperty>
 #include <QMimeData>
+#include <QRect>
 #include <QRegion>
 #include <QScrollBar>
 #include <QSignalSpy>
@@ -1430,6 +1432,79 @@ TEST_F(PlaylistViewTest, MouseMovesWorkAfterRejectedDrag) {
   QCoreApplication::sendEvent(view.viewport(), &drag_leave_event);
   move_mouse(0);
   EXPECT_EQ(1, spy_entered.count());
+
+}
+
+namespace {
+
+// Counts the rows which are drawn.
+class RowCountingPlaylistView : public PlaylistView {
+ public:
+  int drawn_rows() const { return drawn_rows_; }
+  void reset_drawn_rows() { drawn_rows_ = 0; }
+
+ protected:
+  void drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &idx) const override {
+    ++drawn_rows_;
+    PlaylistView::drawRow(painter, option, idx);
+  }
+
+ private:
+  mutable int drawn_rows_ = 0;
+};
+
+}  // namespace
+
+// Regression test: while dragging, the rows were drawn from the cache, and then the base class drew all of them again each time the drop indicator moved.
+TEST_F(PlaylistViewTest, DragOverPlaylistDrawsRowsFromCache) {
+
+  // The rating delegate is only created by Init(), it's not used when the rating is locked.
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kRatingLocked, true);
+    s.endGroup();
+  }
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"A"_s) << MakeSong(u"B"_s));
+  RowCountingPlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  view.setDragDropMode(QAbstractItemView::DragDrop);
+
+  // Dragging below the last row shows the drop indicator below it.
+  const QRect last_row_rect = view.visualRect(view.model()->index(1, 0));
+  ASSERT_TRUE(last_row_rect.isValid());
+  const int drop_pos = last_row_rect.bottom() + 1;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+  const QPointF pos(view.viewport()->width() / 2, drop_pos + 50);
+#else
+  const QPoint pos(view.viewport()->width() / 2, drop_pos + 50);
+#endif
+  QMimeData mimedata;
+  mimedata.setUrls(QList<QUrl>() << QUrl(u"https://example.com/song"_s));
+  QDragEnterEvent drag_enter_event(pos, Qt::CopyAction, &mimedata, Qt::LeftButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(view.viewport(), &drag_enter_event);
+  ASSERT_TRUE(drag_enter_event.isAccepted());
+  QDragMoveEvent drag_move_event(pos, Qt::CopyAction, &mimedata, Qt::LeftButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(view.viewport(), &drag_move_event);
+
+  // The first paint draws the rows in the cache, the next paint only draws the cache and the drop indicator.
+  view.reset_drawn_rows();
+  view.viewport()->repaint();
+  EXPECT_EQ(2, view.drawn_rows());
+  view.reset_drawn_rows();
+  const QImage image = view.viewport()->grab().toImage();
+  ASSERT_FALSE(image.isNull());
+  EXPECT_EQ(0, view.drawn_rows());
+
+  // The drop indicator is still drawn.
+  const QColor line_color = QApplication::palette().color(QPalette::Highlight);
+  const QColor color = image.pixelColor(image.width() / 2, static_cast<int>(drop_pos * image.devicePixelRatio()));
+  EXPECT_LE(std::abs(line_color.red() - color.red()) + std::abs(line_color.green() - color.green()) + std::abs(line_color.blue() - color.blue()), 30) << color.name().toStdString();
+
+  QDragLeaveEvent drag_leave_event;
+  QCoreApplication::sendEvent(view.viewport(), &drag_leave_event);
 
 }
 

@@ -1288,8 +1288,6 @@ void PlaylistView::paintEvent(QPaintEvent *event) {
   p.setPen(line_pen);
   p.drawLine(QPoint(0, drop_pos), QPoint(width(), drop_pos));
 
-  QTreeView::paintEvent(event);
-
 }
 
 void PlaylistView::dragMoveEvent(QDragMoveEvent *event) {
