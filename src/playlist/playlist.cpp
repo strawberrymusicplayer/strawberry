@@ -58,6 +58,9 @@
 #include <QFlags>
 #include <QSettings>
 #include <QTimer>
+#include <QThreadPool>
+#include <QPointer>
+#include <QCoreApplication>
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
@@ -124,6 +127,20 @@ constexpr qint64 kMinScrobblePointNsecs = 31LL * kNsecPerSec;
 constexpr qint64 kMaxScrobblePointNsecs = 240LL * kNsecPerSec;
 
 constexpr int kMaxPlayedIndexes = 100;
+
+// Checking files on a slow or unreachable network share can take long, so the files are checked in a thread of their own, and the threads of the global thread pool, which restores and loads playlists, are not all waiting for the files.
+QThreadPool *FileCheckThreadPool() {
+
+  static QPointer<QThreadPool> thread_pool;
+  if (!thread_pool) {
+    thread_pool = new QThreadPool(QCoreApplication::instance());
+    thread_pool->setObjectName(u"PlaylistFileCheck"_s);
+    thread_pool->setMaxThreadCount(1);
+  }
+
+  return thread_pool;
+
+}
 
 // Maps each item to its first row, like PlaylistItemPtrList::indexOf(), for looking up the rows of many items without scanning the list for each item.
 QHash<const PlaylistItem*, int> FirstRowsOfItems(const PlaylistItemPtrList &items) {
@@ -3959,7 +3976,7 @@ void Playlist::CheckLocalFiles(const std::function<void(const QSet<QString> &fil
   if (filenames.isEmpty()) return;
 
   // Checking files on a slow or unreachable network share can take long, so it's not done in the GUI thread.
-  QFuture<QSet<QString>> future = QtConcurrent::run([filenames]() {
+  QFuture<QSet<QString>> future = QtConcurrent::run(FileCheckThreadPool(), [filenames]() {
     QSet<QString> missing_filenames;
     for (const QString &filename : filenames) {
       if (!QFile::exists(filename)) missing_filenames << filename;

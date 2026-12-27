@@ -72,6 +72,8 @@
 #include <QElapsedTimer>
 #include <QMap>
 #include <QSemaphore>
+#include <QThreadPool>
+#include <QScopeGuard>
 #include <QAtomicInt>
 
 using ::testing::Return;
@@ -2773,6 +2775,34 @@ TEST_F(PlaylistTest, InvalidateDeletedSongsChecksFilesInAnotherThread) {
   EXPECT_FALSE(greyed_out(u"Added"_s));
   EXPECT_FALSE(greyed_out(u"Existing"_s));
   EXPECT_FALSE(greyed_out(u"Stream"_s));
+
+}
+
+// Regression test: the files were checked in the global thread pool, so with several playlists on an unreachable network share, its threads were all waiting for the files, and restoring or loading playlists waited too.
+TEST_F(PlaylistTest, FilesAreCheckedWhileGlobalThreadPoolIsBusy) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  Song song;
+  song.Init(u"Missing"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"missing.flac"_s)));
+  Song other_song;
+  other_song.Init(u"Other"_s, u"Artist"_s, u"Album"_s, 123);
+  other_song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"other.flac"_s)));
+  playlist_.InsertSongs(SongList() << song << other_song);
+
+  // Keep the threads of the global thread pool busy, like checks of files on an unreachable share.
+  QThreadPool *thread_pool = QThreadPool::globalInstance();
+  const SharedPtr<QSemaphore> semaphore = std::make_shared<QSemaphore>();
+  const int thread_count = thread_pool->maxThreadCount();
+  for (int i = 0; i < thread_count; ++i) thread_pool->start([semaphore]() { semaphore->acquire(); });
+  const QScopeGuard release_threads([semaphore, thread_count]() { semaphore->release(thread_count); });
+
+  InvalidateDeletedSongs();
+  EXPECT_TRUE(QTest::qWaitFor([this]() { return playlist_.data(playlist_.index(0, 0), Qt::ForegroundRole).isValid(); }, 5000));
+
+  playlist_.RemoveUnavailableSongs();
+  EXPECT_TRUE(QTest::qWaitFor([this]() { return playlist_.rowCount() == 0; }, 5000));
 
 }
 
