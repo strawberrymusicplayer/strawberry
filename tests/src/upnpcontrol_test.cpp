@@ -4,6 +4,7 @@
 #include <memory>
 
 #include <QHostAddress>
+#include <QPointer>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTest>
@@ -25,6 +26,7 @@ class FakeRenderer : public QObject {
   FakeRenderer() {
     QObject::connect(&server_, &QTcpServer::newConnection, this, [this]() {
       QTcpSocket *socket = server_.nextPendingConnection();
+      socket_ = socket;
       const auto data = std::make_shared<QByteArray>();
       QObject::connect(socket, &QTcpSocket::readyRead, this, [this, socket, data]() {
         data->append(socket->readAll());
@@ -46,6 +48,12 @@ class FakeRenderer : public QObject {
   }
 
   bool Start() { return server_.listen(QHostAddress::LocalHost); }
+  void Respond(const QByteArray &response) {
+    if (socket_) {
+      socket_->write(response);
+      socket_->disconnectFromHost();
+    }
+  }
   UpnpRenderer renderer() const {
     UpnpRenderer result;
     result.address = QHostAddress::LocalHost;
@@ -60,6 +68,7 @@ class FakeRenderer : public QObject {
 
  private:
   QTcpServer server_;
+  QPointer<QTcpSocket> socket_;
 };
 
 }  // namespace
@@ -137,7 +146,10 @@ TEST(UpnpControlTest, RejectsInvalidResponseAndDoesNotFollowRedirects) {
   FakeRenderer server;
   ASSERT_TRUE(server.Start());
   server.responder = [](int index) -> QByteArray {
-    if (index == 1) return Response("Pause");
+    if (index == 1) {
+      const QByteArray body = "<root><u:PlayResponse xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\"/></root>";
+      return "HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+    }
     return "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1/other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
   };
   UpnpControl control(server.renderer());
@@ -149,4 +161,26 @@ TEST(UpnpControlTest, RejectsInvalidResponseAndDoesNotFollowRedirects) {
   EXPECT_FALSE(results[0]);
   EXPECT_FALSE(results[1]);
   EXPECT_EQ(server.requests.size(), 2);
+}
+
+TEST(UpnpControlTest, ClearsQueuedCommandsWithoutOvertakingInFlightRequest) {
+  FakeRenderer server;
+  ASSERT_TRUE(server.Start());
+  UpnpControl control(server.renderer());
+  server.responder = [](int index) { return index == 1 ? QByteArray() : Response("Stop"); };
+  int old_callbacks = 0;
+  control.Play([&](const UpnpControl::Result &) { ++old_callbacks; });
+  control.Pause([&](const UpnpControl::Result &) { ++old_callbacks; });
+  ASSERT_TRUE(QTest::qWaitFor([&]() { return server.requests.size() == 1; }, 2000));
+  control.ClearPending();
+  bool stopped = false;
+  control.Stop([&](const UpnpControl::Result &result) { stopped = result.success; });
+  QTest::qWait(50);
+  EXPECT_EQ(server.requests.size(), 1);
+  EXPECT_EQ(old_callbacks, 0);
+  server.Respond(Response("Play"));
+  ASSERT_TRUE(QTest::qWaitFor([&]() { return stopped; }, 2000));
+  ASSERT_EQ(server.requests.size(), 2);
+  EXPECT_TRUE(server.requests[1].contains("#Stop"));
+  EXPECT_EQ(old_callbacks, 0);
 }

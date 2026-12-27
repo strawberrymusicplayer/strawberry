@@ -72,6 +72,7 @@
 #include "alarm/alarmclockpage_android.h"
 #include "alarm/clockpage_android.h"
 #include "widgets/androidwidgets.h"
+#include "widgets/androidoutputpage.h"
 #include "widgets/fancytabwidget.h"
 #include "widgets/playlisttitleheader.h"
 #include "widgets/scantaskcontrols_android.h"
@@ -212,6 +213,25 @@ void MainWindow::SetupAndroidLayout() {
   ui_->layout_player_controls->addWidget(android_mute_button_);
   UpdateAndroidMuteButton(app_->player()->is_muted());
 
+  android_output_button_ = new QToolButton(ui_->player_controls);
+  android_output_button_->setIcon(IconLoader::Load(u"speaker"_s, true, 0, 32));
+  android_output_button_->setIconSize(ui_->pause_play_button->iconSize());
+  android_output_button_->setAutoRaise(true);
+  android_output_button_->setCheckable(true);
+  const auto update_output_button = [this]() {
+    const QString name = tr("Audio output: %1").arg(app_->player()->AndroidOutputName());
+    android_output_button_->setAccessibleName(name);
+    android_output_button_->setToolTip(name);
+    android_output_button_->setChecked(app_->player()->HasAndroidNetworkOutput());
+  };
+  update_output_button();
+  QObject::connect(&*app_->player(), &Player::AndroidOutputChanged, this, update_output_button);
+  QObject::connect(android_output_button_, &QToolButton::clicked, this, [this, update_output_button]() {
+    update_output_button();
+    ShowAndroidOutput();
+  });
+  ui_->layout_player_controls->addWidget(android_output_button_);
+
   // Move the existing container so the saved Love visibility setting still applies.
   ui_->layout_player_controls->removeWidget(ui_->widget_love);
   ui_->layout_player_controls->addWidget(ui_->widget_love);
@@ -224,7 +244,7 @@ void MainWindow::SetupAndroidLayout() {
   ui_->action_transcoder->setVisible(false);
   ui_->action_add_files_to_transcoder->setVisible(false);
 
-  for (QToolButton *button : {ui_->back_button, ui_->pause_play_button, ui_->stop_button, ui_->forward_button, ui_->button_love, android_mute_button_}) {
+  for (QToolButton *button : {ui_->back_button, ui_->pause_play_button, ui_->stop_button, ui_->forward_button, ui_->button_love, android_mute_button_, android_output_button_}) {
     button->setMinimumSize(48, 48);
   }
 
@@ -391,6 +411,22 @@ void MainWindow::ShowAndroidAlarmClockFromClock() {
   android_alarm_clock_from_clock_ = true;
   android_alarm_clock_page_->SetClockParent(true);
 
+}
+
+void MainWindow::ShowAndroidOutput() {
+  android_output_previous_tab_ = ui_->tabs->currentWidget();
+  if (!android_output_page_) {
+    android_output_page_ = new AndroidOutputPage(app_->player(), android_alarm_player_, this);
+    QObject::connect(android_output_page_, &AndroidOutputPage::Closed, this, [this]() {
+      const QPointer<QWidget> previous = android_output_previous_tab_;
+      QTimer::singleShot(0, this, [this, previous]() {
+        if (ui_->tabs->currentIndex() != ui_->tabs->IndexOfTab(android_tools_pages_) || !previous) return;
+        const int index = ui_->tabs->indexOf(previous);
+        if (index >= 0 && ui_->tabs->isTabVisible(index)) ui_->tabs->setCurrentIndex(index);
+      });
+    });
+  }
+  ShowAndroidTool(android_output_page_, true);
 }
 
 QWidget *MainWindow::CreateAndroidSettingsTab() {

@@ -101,6 +101,7 @@ class AlarmClock;
 class AlarmPlayer;
 class AlarmClockPage;
 class ClockPage;
+class AndroidOutputPage;
 #endif
 #ifdef Q_OS_WIN32
 class Windows7ThumbBar;
@@ -321,6 +322,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   void ShowAndroidAlarmClock();
   void ShowAndroidClock();
   void ShowAndroidAlarmClockFromClock();
+  void ShowAndroidOutput();
   QWidget *CreateAndroidSettingsTab();
   void SetupAndroidSettingsTab();
   void EmbedAndroidSettingsDialog(SettingsDialog *settings_dialog);
@@ -355,6 +357,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
 #ifdef Q_OS_ANDROID
   QStackedWidget *android_playlist_pages_ = nullptr;
   QToolButton *android_mute_button_ = nullptr;
+  QToolButton *android_output_button_ = nullptr;
   QWidget *android_settings_tab_ = nullptr;
   QStackedWidget *android_tools_pages_ = nullptr;
   QWidget *android_tools_list_ = nullptr;
@@ -364,6 +367,8 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   AlarmPlayer *android_alarm_player_ = nullptr;
   QPointer<AlarmClockPage> android_alarm_clock_page_;
   QPointer<ClockPage> android_clock_page_;
+  QPointer<AndroidOutputPage> android_output_page_;
+  QPointer<QWidget> android_output_previous_tab_;
   QPointer<QWidget> android_previous_tab_;
   bool android_settings_overview_on_open_ = true;
 #endif

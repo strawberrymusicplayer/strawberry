@@ -124,6 +124,16 @@ if(NOT ANDROID)
     ${UPNP-CONTROL-TEST-MOC}
     ${CMAKE_SOURCE_DIR}/src/engine/upnpcontrol_android.cpp
   )
+  add_test_file(src/upnpplayback_test.cpp true)
+  qt_wrap_cpp(UPNP-PLAYBACK-TEST-MOC ${CMAKE_SOURCE_DIR}/src/engine/upnpplayback_android.h)
+  target_sources(upnpplayback_test PRIVATE
+    ${UPNP-PLAYBACK-TEST-MOC}
+    ${UPNP-MEDIA-RELAY-TEST-MOC}
+    ${UPNP-CONTROL-TEST-MOC}
+    ${CMAKE_SOURCE_DIR}/src/engine/upnpplayback_android.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/upnpmediarelay_android.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/upnpcontrol_android.cpp
+  )
 endif()
 add_test_file(src/oauthenticator_test.cpp true)
 qt_wrap_cpp(OAUTHENTICATOR-TEST-MOC src/oauthenticator_test.h)

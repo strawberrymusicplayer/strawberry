@@ -42,6 +42,7 @@ class UpnpControl : public QObject {
   void SetVolume(uint volume, Callback callback);
   void GetMute(Callback callback);
   void SetMute(bool mute, Callback callback);
+  void ClearPending();
   void Cancel();
 
  private:

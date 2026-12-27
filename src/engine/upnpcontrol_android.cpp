@@ -50,26 +50,43 @@ bool ParseResponse(const QByteArray &body, const QString &service, const QString
   if (body.size() > kMaxResponseSize) return false;
   QXmlStreamReader reader(body);
   bool found = false;
+  bool body_found = false;
   const QString response_name = action + QStringLiteral("Response");
-  while (!reader.atEnd()) {
-    reader.readNext();
-    if (!reader.isStartElement()) continue;
-    if (reader.name() == response_name && reader.namespaceUri() == service) {
-      if (found) return false;
-      found = true;
-      while (reader.readNextStartElement()) {
-        const QString name = reader.name().toString();
-        if (values->contains(name)) return false;
-        values->insert(name, reader.readElementText());
-      }
+  const QString soap_namespace = QStringLiteral("http://schemas.xmlsoap.org/soap/envelope/");
+  if (!reader.readNextStartElement() || reader.name() != QLatin1String("Envelope") || reader.namespaceUri() != soap_namespace) return false;
+  while (reader.readNextStartElement()) {
+    if (reader.name() != QLatin1String("Body") || reader.namespaceUri() != soap_namespace) {
+      reader.skipCurrentElement();
+      continue;
     }
-    else if (reader.name() == QLatin1String("errorCode")) {
-      const QString code = reader.readElementText().trimmed();
-      bool ok = false;
-      const uint number = code.toUInt(&ok);
-      if (ok) *fault_code = QString::number(number);
+    if (body_found) return false;
+    body_found = true;
+    while (reader.readNextStartElement()) {
+      if (reader.name() == response_name && reader.namespaceUri() == service) {
+        if (found) return false;
+        found = true;
+        while (reader.readNextStartElement()) {
+          const QString name = reader.name().toString();
+          if (values->contains(name)) return false;
+          values->insert(name, reader.readElementText());
+        }
+      }
+      else if (reader.name() == QLatin1String("Fault") && reader.namespaceUri() == soap_namespace) {
+        while (!reader.atEnd()) {
+          reader.readNext();
+          if (reader.isEndElement() && reader.name() == QLatin1String("Fault") && reader.namespaceUri() == soap_namespace) break;
+          if (reader.isStartElement() && reader.name() == QLatin1String("errorCode")) {
+            const QString code = reader.readElementText().trimmed();
+            bool ok = false;
+            const uint number = code.toUInt(&ok);
+            if (ok) *fault_code = QString::number(number);
+          }
+        }
+      }
+      else reader.skipCurrentElement();
     }
   }
+  while (!reader.atEnd()) reader.readNext();
   return !reader.hasError() && found;
 }
 
@@ -154,6 +171,11 @@ void UpnpControl::Cancel() {
   }
 }
 
+void UpnpControl::ClearPending() {
+  ++generation_;
+  commands_.clear();
+}
+
 void UpnpControl::Enqueue(const QString &action, const Arguments &arguments, const bool rendering, Callback callback) {
   const QUrl url = rendering ? renderer_.rendering_url : renderer_.transport_url;
   const QString service = rendering ? renderer_.rendering_type : renderer_.transport_type;
@@ -195,7 +217,13 @@ void UpnpControl::Next() {
     if (data->size() > kMaxResponseSize) reply->abort();
   });
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, command, data, generation]() {
-    if (reply != reply_ || generation != generation_) return;
+    if (reply != reply_) return;
+    if (generation != generation_) {
+      reply_ = nullptr;
+      reply->deleteLater();
+      Next();
+      return;
+    }
     data->append(reply->readAll());
     Result result;
     QString fault_code;

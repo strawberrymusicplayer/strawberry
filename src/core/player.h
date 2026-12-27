@@ -30,6 +30,11 @@
 #include <QDateTime>
 #include <QString>
 #include <QUrl>
+#ifdef Q_OS_ANDROID
+#  include <functional>
+#  include <optional>
+#  include "engine/upnpdiscovery_android.h"
+#endif
 
 #include "includes/shared_ptr.h"
 #include "core/urlhandler.h"
@@ -76,6 +81,17 @@ class Player : public PlayerInterface {
 
   // Called regularly with the position while playing.
   void TrackPositionChanged(const int position);
+
+#ifdef Q_OS_ANDROID
+  void SwitchAndroidOutput(const std::optional<UpnpRenderer> &renderer, std::function<void(bool)> callback);
+  void UsePhoneForAndroidAlarm();
+  QString AndroidOutputName() const;
+  QString AndroidOutputId() const;
+  bool HasAndroidNetworkOutput() const;
+#endif
+
+ Q_SIGNALS:
+  void AndroidOutputChanged();
 
  public Q_SLOTS:
   void ReloadSettings() override;
@@ -190,6 +206,10 @@ class Player : public PlayerInterface {
   qint64 play_end_sec_;
   int playing_start_position_;  // Position when playing the current track was first reported, to reset the error count after it played for a while.
   QUrl invalid_song_pending_url_;  // The track failed to load, and continuing with the next track is queued.
+#ifdef Q_OS_ANDROID
+  quint64 android_output_switch_generation_ = 0;
+  std::function<void(bool)> android_output_switch_callback_;
+#endif
 };
 
 #endif  // PLAYER_H

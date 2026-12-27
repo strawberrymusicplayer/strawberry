@@ -62,6 +62,9 @@
 #include "gstengine.h"
 #include "gstenginepipeline.h"
 #include "gstbufferconsumer.h"
+#ifdef Q_OS_ANDROID
+#  include "upnpplayback_android.h"
+#endif
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -165,6 +168,9 @@ bool GstEngine::Init() {
 
 EngineBase::State GstEngine::state() const {
 
+#ifdef Q_OS_ANDROID
+  if (android_output_) return android_output_->state();
+#endif
   // The pipeline is not started yet while waiting for an exclusive pipeline to finish, so report the state it will start in, so pausing and unpausing works.
   if (current_pipeline_ && (delayed_state_ == State::Playing || delayed_state_ == State::Paused)) {
     return delayed_state_;
@@ -186,6 +192,9 @@ EngineBase::State GstEngine::state() const {
 
 EngineBase::State GstEngine::actual_state() const {
 
+#ifdef Q_OS_ANDROID
+  if (android_output_) return android_output_->state();
+#endif
   if (!current_pipeline_) return stream_url_.isEmpty() ? State::Empty : State::Idle;
 
   switch (current_pipeline_->state()) {
@@ -205,6 +214,9 @@ EngineBase::State GstEngine::actual_state() const {
 
 void GstEngine::StartPreloading(const QUrl &media_url, const QUrl &stream_url, const bool force_stop_at_end, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec) {
 
+#ifdef Q_OS_ANDROID
+  if (android_output_) return;
+#endif
   const GstUrl gst_url = FixupUrl(stream_url);
 
   // No crossfading, so we can just queue the new URL in the existing pipeline and get gapless playback (hopefully)
@@ -225,8 +237,17 @@ void GstEngine::StartPreloading(const QUrl &media_url, const QUrl &stream_url, c
 
 bool GstEngine::Load(const QUrl &media_url, const QUrl &stream_url, const EngineBase::TrackChangeFlags change, const bool force_stop_at_end, const quint64 beginning_offset_nanosec, const qint64 end_offset_nanosec, const std::optional<double> ebur128_integrated_loudness_lufs) {
 
+#ifdef Q_OS_ANDROID
+  if (android_output_switching_) {
+    Q_EMIT Error(tr("Wait until the output switch has finished."));
+    return false;
+  }
+#endif
   EngineBase::Load(media_url, stream_url, change, force_stop_at_end, beginning_offset_nanosec, end_offset_nanosec, ebur128_integrated_loudness_lufs);
 
+#ifdef Q_OS_ANDROID
+  if (android_output_) return android_output_->Load(media_url, stream_url, beginning_offset_nanosec, end_offset_nanosec);
+#endif
   const GstUrl gst_url = FixupUrl(stream_url);
 
   bool crossfade = current_pipeline_ && ((crossfade_enabled_ && change & EngineBase::TrackChangeType::Manual) || (autocrossfade_enabled_ && change & EngineBase::TrackChangeType::Auto) || ((crossfade_enabled_ || autocrossfade_enabled_) && change & EngineBase::TrackChangeType::Scan));
@@ -304,6 +325,9 @@ bool GstEngine::Load(const QUrl &media_url, const QUrl &stream_url, const Engine
 
 bool GstEngine::Play(const bool pause, const quint64 offset_nanosec) {
 
+#ifdef Q_OS_ANDROID
+  if (android_output_) return android_output_->Play(pause, offset_nanosec);
+#endif
   if (!current_pipeline_ || current_pipeline_->is_buffering()) {
     return false;
   }
@@ -350,6 +374,18 @@ bool GstEngine::Play(const bool pause, const quint64 offset_nanosec) {
 
 void GstEngine::Stop(const bool stop_after) {
 
+#ifdef Q_OS_ANDROID
+  if (android_output_switching_) {
+    android_output_switch_cancelled_ = true;
+    return;
+  }
+  if (android_output_) {
+    media_url_.clear();
+    stream_url_.clear();
+    android_output_->Stop();
+    return;
+  }
+#endif
   StopTimers();
 
   delayed_state_ = State::Empty;
@@ -387,6 +423,12 @@ void GstEngine::Stop(const bool stop_after) {
 
 void GstEngine::Pause() {
 
+#ifdef Q_OS_ANDROID
+  if (android_output_) {
+    android_output_->Pause();
+    return;
+  }
+#endif
   if (!current_pipeline_ || current_pipeline_->is_buffering()) return;
 
   // Playback is waiting for an exclusive pipeline to finish, so start it paused instead, and keep the offset, also when it was already going to start paused.
@@ -436,6 +478,12 @@ void GstEngine::Pause() {
 
 void GstEngine::Unpause() {
 
+#ifdef Q_OS_ANDROID
+  if (android_output_) {
+    android_output_->Unpause();
+    return;
+  }
+#endif
   if (!current_pipeline_ || current_pipeline_->is_buffering()) return;
 
   // Playback is waiting for an exclusive pipeline to finish, so start it playing instead of paused.
@@ -475,6 +523,12 @@ void GstEngine::Unpause() {
 
 void GstEngine::Seek(const quint64 offset_nanosec) {
 
+#ifdef Q_OS_ANDROID
+  if (android_output_) {
+    android_output_->Seek(offset_nanosec);
+    return;
+  }
+#endif
   if (!current_pipeline_) return;
 
   seek_pos_ = beginning_offset_nanosec_ + offset_nanosec;
@@ -490,15 +544,30 @@ void GstEngine::Seek(const quint64 offset_nanosec) {
 }
 
 void GstEngine::SetVolumeSW(const uint volume) {
+#ifdef Q_OS_ANDROID
+  if (android_output_) {
+    android_output_->SetVolume(volume);
+    return;
+  }
+#endif
   if (current_pipeline_) current_pipeline_->SetVolume(volume);
 }
 
 void GstEngine::SetMuteSW(const bool mute) {
+#ifdef Q_OS_ANDROID
+  if (android_output_) {
+    android_output_->SetMute(mute);
+    return;
+  }
+#endif
   if (current_pipeline_) current_pipeline_->SetMute(mute);
 }
 
 qint64 GstEngine::position_nanosec() const {
 
+#ifdef Q_OS_ANDROID
+  if (android_output_) return android_output_->position_nanosec();
+#endif
   if (!current_pipeline_) return 0;
 
   const qint64 result = current_pipeline_->position() - static_cast<qint64>(beginning_offset_nanosec_);
@@ -508,6 +577,9 @@ qint64 GstEngine::position_nanosec() const {
 
 qint64 GstEngine::length_nanosec() const {
 
+#ifdef Q_OS_ANDROID
+  if (android_output_) return android_output_->length_nanosec();
+#endif
   if (!current_pipeline_) return 0;
 
   const qint64 result = end_offset_nanosec_ - static_cast<qint64>(beginning_offset_nanosec_);

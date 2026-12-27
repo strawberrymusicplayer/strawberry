@@ -26,11 +26,14 @@
 #include "config.h"
 
 #include <optional>
+#include <QtGlobal>
+#ifdef Q_OS_ANDROID
+#  include <functional>
+#endif
 
 #include <gst/gst.h>
 #include <gst/pbutils/pbutils.h>
 
-#include <QtGlobal>
 #include <QObject>
 #include <QFuture>
 #include <QByteArray>
@@ -48,6 +51,10 @@
 class QTimer;
 class QTimerEvent;
 class TaskManager;
+#ifdef Q_OS_ANDROID
+class UpnpPlayback;
+struct UpnpRenderer;
+#endif
 
 class GstEngine : public EngineBase, public GstBufferConsumer {
   Q_OBJECT
@@ -89,6 +96,18 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   bool ALSADeviceSupport(const QString &output) const override;
   bool ExclusiveModeSupport(const QString &output) const override;
   bool FadingSupport(const QString &output) const override;
+
+#ifdef Q_OS_ANDROID
+  void RefreshMarkers(quint64 beginning_offset_nanosec, qint64 end_offset_nanosec) override;
+  void ConnectAndroidOutput(const UpnpRenderer &renderer);
+  void DisconnectAndroidOutput(bool force, std::function<void(bool)> callback);
+  bool HasAndroidNetworkOutput() const { return android_output_ != nullptr; }
+  bool AndroidOutputSwitching() const { return android_output_switching_; }
+  bool AndroidOutputSwitchCancelled() const { return android_output_switch_cancelled_; }
+  QString AndroidOutputName() const;
+  QString AndroidOutputId() const;
+  void ReadAndroidOutputVolume();
+#endif
 
   void ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format) override;
 
@@ -203,6 +222,13 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   State delayed_state_;
   bool delayed_state_pause_;
   quint64 delayed_state_offset_nanosec_;
+#ifdef Q_OS_ANDROID
+  UpnpPlayback *android_output_ = nullptr;
+  uint android_phone_volume_ = 100;
+  bool android_phone_muted_ = false;
+  bool android_output_switching_ = false;
+  bool android_output_switch_cancelled_ = false;
+#endif
 };
 
 #endif  // GSTENGINE_H

@@ -164,6 +164,7 @@ void AlarmPlayer::StartAlarm(const QString &token, const QByteArray &json, const
 
   // AlarmService.java already stopped a previous alarm, but its request may arrive later.
   if (session_.Start(token)) Release();
+  player_->UsePhoneForAndroidAlarm();
   fade_start_msec_ = fade_start_msec;
   fade_msec_ = fade_msec;
 

@@ -35,6 +35,7 @@ class AlarmPlayer : public QObject {
 
   // Tells AlarmService.java that alarms can be played here, once the playlists are loaded.
   void SetReady();
+  bool is_active() const { return session_.phase() != AlarmPlaybackSession::Phase::Idle; }
 
  private:
   struct Items {
