@@ -3852,7 +3852,8 @@ void Playlist::InformOfCurrentSongChange(const bool minor) {
 void Playlist::InvalidateDeletedSongs() {
 
   CheckLocalFiles([this](const QSet<QString> &filenames, const QSet<QString> &missing_filenames) {
-    QList<int> invalidated_rows;
+    QList<int> changed_rows;
+    QList<int> restored_rows;
     for (int row = 0; row < items_.count(); ++row) {
       PlaylistItemPtr item = items_.value(row);
       const QUrl url = item->EffectiveMetadata().url();
@@ -3862,15 +3863,31 @@ void Playlist::InvalidateDeletedSongs() {
       if (!exists && !item->HasForegroundColor(kInvalidSongPriority)) {
         // Gray out the song if it's not there
         item->SetForegroundColor(kInvalidSongPriority, kInvalidSongColor);
-        invalidated_rows.append(row);  // clazy:exclude=reserve-candidates
+        changed_rows.append(row);
       }
       else if (exists && item->HasForegroundColor(kInvalidSongPriority)) {
         item->RemoveForegroundColor(kInvalidSongPriority);
-        invalidated_rows.append(row);  // clazy:exclude=reserve-candidates
+        changed_rows.append(row);
+        restored_rows.append(row);
       }
     }
-    if (!invalidated_rows.isEmpty()) {
-      ReloadItems(invalidated_rows);
+
+    // The rows were already shown when the files were checked, so they're painted again with the new color, rows next to each other together.
+    qsizetype i = 0;
+    while (i < changed_rows.count()) {
+      const int first = changed_rows[i];
+      int last = first;
+      ++i;
+      while (i < changed_rows.count() && changed_rows[i] == last + 1) {
+        last = changed_rows[i];
+        ++i;
+      }
+      Q_EMIT dataChanged(index(first, 0), index(last, ColumnCount - 1), QList<int>() << Qt::ForegroundRole);
+    }
+
+    // The tags of a file which is back can have changed, a missing file can't be read, so it's not reloaded.
+    if (!restored_rows.isEmpty()) {
+      ReloadItems(restored_rows);
     }
   });
 

@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <functional>
 #include <memory>
+#include <utility>
 
 #include "gtest_include.h"
 
@@ -54,6 +55,7 @@
 #include <QIODevice>
 #include <QSet>
 #include <QUuid>
+#include <QFile>
 #include <QFont>
 #include <QSignalSpy>
 #include <QTest>
@@ -2771,6 +2773,51 @@ TEST_F(PlaylistTest, InvalidateDeletedSongsChecksFilesInAnotherThread) {
   EXPECT_FALSE(greyed_out(u"Added"_s));
   EXPECT_FALSE(greyed_out(u"Existing"_s));
   EXPECT_FALSE(greyed_out(u"Stream"_s));
+
+}
+
+// Regression test: since the files are checked in another thread, the rows were already shown, and changing their color didn't paint them again.
+TEST_F(PlaylistTest, InvalidateDeletedSongsPaintsChangedRowsAgain) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"missing.flac"_s);
+  Song song;
+  song.Init(u"Missing"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl::fromLocalFile(filename));
+  Song stream_song;
+  stream_song.Init(u"Stream"_s, u"Artist"_s, u"Album"_s, 123);
+  stream_song.set_url(QUrl(u"https://example.com/stream"_s));
+  playlist_.InsertSongs(SongList() << stream_song << song);
+  ASSERT_EQ(2, playlist_.rowCount());
+
+  QSignalSpy spy(&playlist_, &Playlist::dataChanged);
+  const auto row_painted_again = [&spy]() {
+    for (const QList<QVariant> &arguments : std::as_const(spy)) {
+      const QModelIndex top_left = arguments.value(0).toModelIndex();
+      const QModelIndex bottom_right = arguments.value(1).toModelIndex();
+      const QList<int> roles = arguments.value(2).value<QList<int>>();
+      if (top_left.row() <= 1 && bottom_right.row() >= 1 && top_left.column() == 0 && bottom_right.column() == Playlist::ColumnCount - 1 && (roles.isEmpty() || roles.contains(Qt::ForegroundRole))) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const auto greyed_out = [this]() { return playlist_.data(playlist_.index(1, 0), Qt::ForegroundRole).isValid(); };
+
+  InvalidateDeletedSongs();
+  ASSERT_TRUE(QTest::qWaitFor(greyed_out, 10000));
+  EXPECT_TRUE(row_painted_again());
+
+  // The file is back.
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+  spy.clear();
+  InvalidateDeletedSongs();
+  ASSERT_TRUE(QTest::qWaitFor([&greyed_out]() { return !greyed_out(); }, 10000));
+  EXPECT_TRUE(row_painted_again());
 
 }
 
