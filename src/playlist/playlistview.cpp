@@ -1832,8 +1832,13 @@ void PlaylistView::RatingHoverOut() {
 
 void PlaylistView::startDrag(const Qt::DropActions drop_actions) {
 
+  const QModelIndexList indexes = selectedIndexes();
+  if (indexes.isEmpty()) return;
+  QMimeData *mimedata = model()->mimeData(indexes);
+  if (!mimedata) return;
+
   QDrag *drag = new QDrag(this);
-  drag->setMimeData(model()->mimeData(selectedIndexes()));
+  drag->setMimeData(mimedata);
   drag->exec(drop_actions, Qt::CopyAction);
 
 }

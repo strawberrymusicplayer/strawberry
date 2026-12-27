@@ -33,6 +33,7 @@
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QContextMenuEvent>
+#include <QDrag>
 #include <QEvent>
 #include <QHeaderView>
 #include <QLineEdit>
@@ -1453,6 +1454,33 @@ TEST_F(PlaylistViewTest, TypingJumpsToSongWhenFilterIsHidden) {
   QTest::keyClick(&view, Qt::Key_C);
   EXPECT_EQ(1, spy.count());
   EXPECT_EQ(2, view.currentIndex().row());
+
+}
+
+namespace {
+
+// Starts a drag like the view does when the mouse is moved with the button pressed.
+class DragStartingPlaylistView : public PlaylistView {
+ public:
+  void StartDrag() { startDrag(Qt::CopyAction | Qt::MoveAction); }
+};
+
+}  // namespace
+
+// Regression test: a drag was started also when nothing was selected, like when the pressed row was removed before the drag started, the drag had no data, and was not deleted until the view was deleted.
+TEST_F(PlaylistViewTest, DragWithoutSelectionIsNotStarted) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"A"_s));
+  DragStartingPlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  view.clearSelection();
+  ASSERT_TRUE(view.selectionModel()->selectedIndexes().isEmpty());
+
+  view.StartDrag();
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  EXPECT_TRUE(view.findChildren<QDrag*>().isEmpty());
 
 }
 
