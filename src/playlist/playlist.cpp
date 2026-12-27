@@ -129,6 +129,8 @@ constexpr qint64 kMaxScrobblePointNsecs = 240LL * kNsecPerSec;
 
 constexpr int kMaxPlayedIndexes = 100;
 
+constexpr int kFileThreadCount = 4;
+
 // Maps each item to its first row, like PlaylistItemPtrList::indexOf(), for looking up the rows of many items without scanning the list for each item.
 QHash<const PlaylistItem*, int> FirstRowsOfItems(const PlaylistItemPtrList &items) {
 
@@ -2455,12 +2457,30 @@ void Playlist::StartRestore() {
   restore_retry_ = false;
   QFuture<std::optional<PlaylistItemPtrList>> future = QtConcurrent::run([playlist_backend = playlist_backend_, id = id_]() -> std::optional<PlaylistItemPtrList> {
     bool success = false;
-    const PlaylistItemPtrList items = playlist_backend->GetPlaylistItems(id, &success);
+    const PlaylistItemPtrList items = playlist_backend->ReadPlaylistItems(id, &success);
     if (!success) return std::nullopt;
     return items;
   });
   QFutureWatcher<std::optional<PlaylistItemPtrList>> *watcher = new QFutureWatcher<std::optional<PlaylistItemPtrList>>(this);
-  QObject::connect(watcher, &QFutureWatcher<std::optional<PlaylistItemPtrList>>::finished, this, &Playlist::ItemsLoaded);
+  QObject::connect(watcher, &QFutureWatcher<std::optional<PlaylistItemPtrList>>::finished, this, [this, watcher]() {
+    watcher->deleteLater();
+    const std::optional<PlaylistItemPtrList> loaded_items = watcher->result();
+    if (cancel_restore_ || !loaded_items.has_value() || !PlaylistBackend::HasCueData(loaded_items.value())) {
+      ItemsLoaded(loaded_items);
+      return;
+    }
+    // The CUE sheets are read in the file threads, since they can be on a slow or unreachable network share.
+    QFuture<PlaylistItemPtrList> cue_future = QtConcurrent::run(FileThreadPool(), [playlist_backend = playlist_backend_](PlaylistItemPtrList items) {
+      playlist_backend->RestoreCueData(items);
+      return items;
+    }, loaded_items.value());
+    QFutureWatcher<PlaylistItemPtrList> *cue_watcher = new QFutureWatcher<PlaylistItemPtrList>(this);
+    QObject::connect(cue_watcher, &QFutureWatcher<PlaylistItemPtrList>::finished, this, [this, cue_watcher]() {
+      cue_watcher->deleteLater();
+      ItemsLoaded(cue_watcher->result());
+    });
+    cue_watcher->setFuture(cue_future);
+  });
   watcher->setFuture(future);
 
 }
@@ -2474,11 +2494,7 @@ void Playlist::ClearCollectionItems() {
 
 }
 
-void Playlist::ItemsLoaded() {
-
-  QFutureWatcher<std::optional<PlaylistItemPtrList>> *watcher = static_cast<QFutureWatcher<std::optional<PlaylistItemPtrList>>*>(sender());
-  const std::optional<PlaylistItemPtrList> loaded_items = watcher->result();
-  watcher->deleteLater();
+void Playlist::ItemsLoaded(const std::optional<PlaylistItemPtrList> &loaded_items) {
 
   const QHash<int, Song> changed_songs = std::exchange(songs_changed_while_restoring_, QHash<int, Song>());
 
@@ -3955,13 +3971,14 @@ void Playlist::RemoveDuplicateSongs() {
 
 }
 
-QThreadPool *Playlist::FileCheckThreadPool() {
+QThreadPool *Playlist::FileThreadPool() {
 
   static QPointer<QThreadPool> thread_pool;
   if (!thread_pool) {
     thread_pool = new QThreadPool(QCoreApplication::instance());
-    thread_pool->setObjectName(u"PlaylistFileCheck"_s);
-    thread_pool->setMaxThreadCount(1);
+    thread_pool->setObjectName(u"PlaylistFiles"_s);
+    // More than one, so the files of other playlists are read while the files of one playlist are on an unreachable share.
+    thread_pool->setMaxThreadCount(kFileThreadCount);
   }
 
   return thread_pool;
@@ -3979,7 +3996,7 @@ QFuture<QSet<QString>> Playlist::CheckLocalFiles(const std::function<void(const 
   if (filenames.isEmpty()) return QFuture<QSet<QString>>();
 
   // Checking files on a slow or unreachable network share can take long, so it's not done in the GUI thread.
-  QFuture<QSet<QString>> future = QtConcurrent::run(FileCheckThreadPool(), [filenames](QPromise<QSet<QString>> &promise) {
+  QFuture<QSet<QString>> future = QtConcurrent::run(FileThreadPool(), [filenames](QPromise<QSet<QString>> &promise) {
     QSet<QString> missing_filenames;
     for (const QString &filename : filenames) {
       if (promise.isCanceled()) return;
@@ -3996,7 +4013,7 @@ QFuture<QSet<QString>> Playlist::CheckLocalFiles(const std::function<void(const 
     finished(filenames, watcher->result());
   });
   watcher->setFuture(future);
-  // The files are checked one playlist at a time, the check of a deleted playlist is skipped, or stopped at the next file, so the checks of the other playlists and exiting don't wait for it.
+  // The file threads are shared by the playlists, the check of a deleted playlist is skipped, or stopped at the next file, so the checks of the other playlists and exiting don't wait for it.
   QObject::connect(watcher, &QObject::destroyed, watcher, [future]() mutable { future.cancel(); });
 
   return future;

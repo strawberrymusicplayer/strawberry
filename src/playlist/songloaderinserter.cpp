@@ -169,7 +169,8 @@ void SongLoaderInserter::LoadMetadata(Playlist *destination, const SongList &son
   QObject::connect(this, &SongLoaderInserter::EffectiveLoadFinished, this, &SongLoaderInserter::UpdateItems);
 
   SongLoader *loader = new SongLoader(url_handlers_, collection_backend_, tagger_client_, this);
-  (void)QtConcurrent::run(&SongLoaderInserter::AsyncLoadMetadata, this, loader);
+  // The files can be on a slow or unreachable network share, so they are read in the file threads of the playlists.
+  (void)QtConcurrent::run(Playlist::FileThreadPool(), &SongLoaderInserter::AsyncLoadMetadata, this, loader);
 
 }
 

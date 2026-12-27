@@ -79,7 +79,13 @@ class PlaylistBackend : public QObject {
   // An error reading the playlist can't be told from a playlist without items, or one which doesn't exist, by the result, so success is set to false on errors.
   PlaylistBackend::Playlist GetPlaylist(const int id, bool *success = nullptr);
 
+  // Reads the items, and the CUE sheets of the CUE tracks, see ReadPlaylistItems() and RestoreCueData().
   PlaylistItemPtrList GetPlaylistItems(const int playlist_id, bool *success = nullptr);
+  // Reads the items from the database only, without reading the CUE sheets, which can be on a slow or unreachable network share.
+  PlaylistItemPtrList ReadPlaylistItems(const int playlist_id, bool *success = nullptr);
+  static bool HasCueData(const PlaylistItemPtrList &playlist_items);
+  // Applies the metadata of the CUE sheets to the CUE tracks.
+  void RestoreCueData(PlaylistItemPtrList &playlist_items);
   SongList GetPlaylistSongs(const int playlist_id, bool *success = nullptr);
   // Gets the songs after the saves which are queued before it, and before a removal which is queued after it.
   // The future has no result if the songs could not be read, or if the backend exits before they are read.
@@ -124,8 +130,9 @@ class PlaylistBackend : public QObject {
 
   static QString PlaylistItemsQuery();
   static PlaylistItemPtr NewPlaylistItemFromQuery(const SqlRow &row);
-  void RestoreCueData(PlaylistItemPtrList &playlist_items);
   PlaylistItemPtr RestoreCueData(PlaylistItemPtr item, SharedPtr<NewSongFromQueryState> state);
+  // Closes the database connection of the current thread when it's a concurrent thread, since the connection is unique to the thread.
+  void CloseInConcurrentThread();
 
   enum GetPlaylistsFlags {
     GetPlaylists_OpenInUi = 1,

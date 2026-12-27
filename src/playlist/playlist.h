@@ -110,6 +110,9 @@ class Playlist : public QAbstractListModel {
 
   ~Playlist() override;
 
+  // Reading files on a slow or unreachable network share can take long, so the files of the playlists are checked and read in a thread pool of their own, and the threads of the global thread pool, which restores and loads playlists, are not all waiting for the files.
+  static QThreadPool *FileThreadPool();
+
   void SkipTracks(const QModelIndexList &source_indexes);
 
   // Always add new columns to the end of this enum - the values are persisted
@@ -503,8 +506,6 @@ class Playlist : public QAbstractListModel {
 
   // Grays out the songs whose file is missing, and "ungreys" and reloads the songs whose file is back.
   void InvalidateDeletedSongs();
-  // Checking files on a slow or unreachable network share can take long, so the files are checked in a thread of their own, and the threads of the global thread pool, which restores and loads playlists, are not all waiting for the files.
-  static QThreadPool *FileCheckThreadPool();
   // Checks in another thread which local files of the songs are missing, and calls the function with the checked and the missing file names in the GUI thread.
   QFuture<QSet<QString>> CheckLocalFiles(const std::function<void(const QSet<QString> &filenames, const QSet<QString> &missing_filenames)> &finished);
 
@@ -524,7 +525,7 @@ class Playlist : public QAbstractListModel {
   void QueueLayoutChanged();
   void SaveItemComplete(TaggerReplyPtr reply, const QPersistentModelIndex &idx, PlaylistItemPtr item, const quint64 save_generation, const Song &pre_edit_metadata);
   void ReloadItemComplete(const QPersistentModelIndex &idx, PlaylistItemPtr item, const Song &new_metadata, const quint64 save_generation, const Song &fallback_metadata, const bool saved);
-  void ItemsLoaded();
+  void ItemsLoaded(const std::optional<PlaylistItemPtrList> &loaded_items);
   void ForceScheduleSave();
   void ScheduleSaveLastPlayed();
   void Save();

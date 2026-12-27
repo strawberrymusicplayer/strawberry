@@ -21,6 +21,7 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <utility>
 #include <memory>
 
@@ -221,6 +222,15 @@ QString PlaylistBackend::PlaylistItemsQuery() {
 
 PlaylistItemPtrList PlaylistBackend::GetPlaylistItems(const int playlist_id, bool *success) {
 
+  PlaylistItemPtrList playlist_items = ReadPlaylistItems(playlist_id, success);
+  RestoreCueData(playlist_items);
+
+  return playlist_items;
+
+}
+
+PlaylistItemPtrList PlaylistBackend::ReadPlaylistItems(const int playlist_id, bool *success) {
+
   PlaylistItemPtrList playlist_items;
 
   {
@@ -248,13 +258,17 @@ PlaylistItemPtrList PlaylistBackend::GetPlaylistItems(const int playlist_id, boo
 
   }
 
-  RestoreCueData(playlist_items);
+  CloseInConcurrentThread();
+
+  return playlist_items;
+
+}
+
+void PlaylistBackend::CloseInConcurrentThread() {
 
   if (QThread::currentThread() != thread() && QThread::currentThread() != qApp->thread()) {
     Close();
   }
-
-  return playlist_items;
 
 }
 
@@ -303,7 +317,15 @@ PlaylistItemPtr PlaylistBackend::NewPlaylistItemFromQuery(const SqlRow &row) {
 
 }
 
+bool PlaylistBackend::HasCueData(const PlaylistItemPtrList &playlist_items) {
+
+  return std::any_of(playlist_items.cbegin(), playlist_items.cend(), [](const PlaylistItemPtr &item) { return item->source() == Song::Source::LocalFile && item->EffectiveMetadata().has_cue(); });
+
+}
+
 void PlaylistBackend::RestoreCueData(PlaylistItemPtrList &playlist_items) {
+
+  if (!HasCueData(playlist_items)) return;
 
   // The CUE sheets and tags are read after the database mutex is released, since reading them can take a while, and other threads, also the GUI thread, wait for the mutex.
   // It's probable that we'll have a few songs associated with the same CUE, so we're caching results of parsing CUEs
@@ -311,6 +333,9 @@ void PlaylistBackend::RestoreCueData(PlaylistItemPtrList &playlist_items) {
   for (PlaylistItemPtr &item : playlist_items) {
     item = RestoreCueData(item, state);
   }
+
+  // The songs of the CUE sheets are looked up in the collection.
+  CloseInConcurrentThread();
 
 }
 

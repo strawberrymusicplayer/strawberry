@@ -2803,6 +2803,8 @@ TEST_F(PlaylistMissingMetadataTest, MissingMetadataIsLoadedWhenRestored) {
   RestartPlaylistManager();
   WaitForOpenPlaylistsRestored();
   ASSERT_TRUE(QThreadPool::globalInstance()->waitForDone(10000));
+  // The tags are read in the file threads of the playlists.
+  ASSERT_TRUE(Playlist::FileThreadPool()->waitForDone(10000));
   QCoreApplication::processEvents();
   EXPECT_TRUE(IsLoaded(playlist_manager_->playlist(id)->item_at(0)));
   EXPECT_FALSE(playlist_manager_->playlist(id)->has_pending_save());
@@ -2858,6 +2860,25 @@ TEST_F(PlaylistMissingMetadataTest, MissingMetadataIsLoadedWhenCopiedToOtherPlay
     EXPECT_NE(items[row], playlist->item_at(row)) << row;
     EXPECT_NE(items[row]->uuid(), playlist->item_at(row)->uuid()) << row;
   }
+
+}
+
+// Regression test: the tags were read in the global thread pool, so when its threads were waiting for files on an unreachable share, the tags of other songs were not loaded, and other work in the pool waited for the tags.
+TEST_F(PlaylistMissingMetadataTest, MissingMetadataIsLoadedWhileGlobalThreadPoolIsBusy) {
+
+  WaitForOpenPlaylistsRestored();
+  Playlist *playlist = playlist_manager_->current();
+
+  // Keep the threads of the global thread pool busy.
+  QThreadPool *thread_pool = QThreadPool::globalInstance();
+  const SharedPtr<QSemaphore> semaphore = make_shared<QSemaphore>();
+  const int thread_count = thread_pool->maxThreadCount();
+  for (int i = 0; i < thread_count; ++i) thread_pool->start([semaphore]() { semaphore->acquire(); });
+  const QScopeGuard release_threads([semaphore, thread_count]() { semaphore->release(thread_count); });
+
+  playlist->InsertItemCopies(PlaylistItemPtrList() << MakeUnloadedItem(u"first.flac"_s) << MakeUnloadedItem(u"second.flac"_s));
+  ASSERT_EQ(2, playlist->rowCount(QModelIndex()));
+  EXPECT_TRUE(QTest::qWaitFor([playlist]() { return IsLoaded(playlist->item_at(0)) && IsLoaded(playlist->item_at(1)); }, 10000));
 
 }
 

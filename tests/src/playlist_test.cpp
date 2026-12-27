@@ -224,8 +224,7 @@ class PlaylistTest : public ::testing::Test {
   // Forwards to the private Playlist::InvalidateDeletedSongs().
   void InvalidateDeletedSongs() { playlist_.InvalidateDeletedSongs(); }
 
-  // Forward to the private Playlist::FileCheckThreadPool() and Playlist::CheckLocalFiles().
-  static QThreadPool *FileCheckThreadPool() { return Playlist::FileCheckThreadPool(); }
+  // Forwards to the private Playlist::CheckLocalFiles().
   static QFuture<QSet<QString>> CheckLocalFiles(Playlist *playlist, const std::function<void(const QSet<QString> &filenames, const QSet<QString> &missing_filenames)> &finished) { return playlist->CheckLocalFiles(finished); }
 
   // Forwards to the private Playlist::SaveItemComplete(), to let tests exercise the write-failure path directly instead of via a real asynchronous tag write. On failure this now triggers a real (asynchronous) ReloadItem(), so callers must pump the event loop (see WaitFor()) for the result to apply.
@@ -2833,7 +2832,7 @@ TEST_F(PlaylistTest, FilesAreCheckedWhileGlobalThreadPoolIsBusy) {
 
 }
 
-// Regression test: the files are checked one playlist at a time, and the check of a deleted playlist still ran, so the checks of the other playlists and exiting waited for it.
+// Regression test: the check of a deleted playlist still ran, so the checks of the other playlists and exiting waited for it.
 TEST_F(PlaylistTest, FileCheckOfDeletedPlaylistIsCancelled) {
 
   QTemporaryDir temp_dir;
@@ -2842,16 +2841,19 @@ TEST_F(PlaylistTest, FileCheckOfDeletedPlaylistIsCancelled) {
   song.Init(u"Missing"_s, u"Artist"_s, u"Album"_s, 123);
   song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"missing.flac"_s)));
 
-  // Keep the file check thread busy, like a check of files on an unreachable share.
-  QThreadPool *thread_pool = FileCheckThreadPool();
+  // Keep the file threads busy, like checks of files on an unreachable share.
+  QThreadPool *thread_pool = Playlist::FileThreadPool();
   const SharedPtr<QSemaphore> semaphore = std::make_shared<QSemaphore>();
   const SharedPtr<QSemaphore> started = std::make_shared<QSemaphore>();
-  thread_pool->start([semaphore, started]() {
-    started->release();
-    semaphore->acquire();
-  });
-  QScopeGuard release_thread([semaphore]() { semaphore->release(); });
-  ASSERT_TRUE(started->tryAcquire(1, 5000));
+  const int thread_count = thread_pool->maxThreadCount();
+  for (int i = 0; i < thread_count; ++i) {
+    thread_pool->start([semaphore, started]() {
+      started->release();
+      semaphore->acquire();
+    });
+  }
+  QScopeGuard release_threads([semaphore, thread_count]() { semaphore->release(thread_count); });
+  ASSERT_TRUE(started->tryAcquire(thread_count, 5000));
 
   std::unique_ptr<Playlist> playlist = std::make_unique<Playlist>(nullptr, nullptr, nullptr, nullptr, nullptr, 2);
   playlist->InsertSongs(SongList() << song);
@@ -2867,8 +2869,8 @@ TEST_F(PlaylistTest, FileCheckOfDeletedPlaylistIsCancelled) {
   EXPECT_TRUE(future.isCanceled());
 
   // The check of the deleted playlist is skipped, and the check of another playlist is done.
-  release_thread.dismiss();
-  semaphore->release();
+  release_threads.dismiss();
+  semaphore->release(thread_count);
   QSet<QString> other_missing_filenames;
   bool other_checked = false;
   playlist_.InsertSongs(SongList() << song);
@@ -2967,6 +2969,76 @@ TEST_F(PlaylistTest, RestoreClearsUndoStack) {
 
     EXPECT_FALSE(playlist.undo_stack()->canUndo());
     EXPECT_FALSE(playlist.undo_stack()->canRedo());
+  }
+
+  database->Close();
+
+}
+
+// Regression test: the CUE sheets were read in the global thread pool while restoring, so when its threads were waiting for files on an unreachable share, other playlists were not restored.
+// The CUE sheets are read in the file threads, and a playlist without CUE tracks is restored while they are busy.
+TEST_F(PlaylistTest, CueSheetsAreReadInFileThreadsWhenRestoring) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  SharedPtr<Database> database = std::make_shared<Database>(nullptr, nullptr, temp_dir.filePath(u"strawberry.db"_s));
+  SharedPtr<PlaylistBackend> playlist_backend = std::make_shared<PlaylistBackend>(database, tagger_client_, nullptr);
+
+  const QString cue_path = temp_dir.filePath(u"album.cue"_s);
+  {
+    QFile cue_file(cue_path);
+    ASSERT_TRUE(cue_file.open(QIODevice::WriteOnly));
+    cue_file.write("FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"CUE title\"\n    INDEX 01 00:00:00\n");
+  }
+  // The tracks of a CUE sheet without its audio file are skipped.
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, temp_dir.filePath(u"album.flac"_s)));
+  Song cue_song(Song::Source::LocalFile);
+  cue_song.Init(u"Saved title"_s, u"Artist"_s, u"Album"_s, 0, 180'000'000'000LL);
+  cue_song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"album.flac"_s)));
+  cue_song.set_cue_path(cue_path);
+  cue_song.set_filetype(Song::FileType::FLAC);
+  cue_song.set_valid(true);
+  const int cue_playlist_id = playlist_backend->CreatePlaylist(u"CUE"_s, QString());
+  ASSERT_NE(-1, cue_playlist_id);
+  playlist_backend->SavePlaylist(cue_playlist_id, PlaylistItemSaveDataList() << std::make_shared<SongPlaylistItem>(cue_song)->CreateSaveData(), -1, nullptr);
+  const int stream_playlist_id = playlist_backend->CreatePlaylist(u"Streams"_s, QString());
+  ASSERT_NE(-1, stream_playlist_id);
+  playlist_backend->SavePlaylist(stream_playlist_id, PlaylistItemSaveDataList() << MakeStreamItem(u"Stream"_s)->CreateSaveData(), -1, nullptr);
+
+  {
+    // Keep the file threads busy, like reading files on an unreachable share.
+    QThreadPool *thread_pool = Playlist::FileThreadPool();
+    const SharedPtr<QSemaphore> semaphore = std::make_shared<QSemaphore>();
+    const SharedPtr<QSemaphore> started = std::make_shared<QSemaphore>();
+    const int thread_count = thread_pool->maxThreadCount();
+    for (int i = 0; i < thread_count; ++i) {
+      thread_pool->start([semaphore, started]() {
+        started->release();
+        semaphore->acquire();
+      });
+    }
+    QScopeGuard release_threads([semaphore, thread_count]() { semaphore->release(thread_count); });
+    ASSERT_TRUE(started->tryAcquire(thread_count, 5000));
+
+    Playlist cue_playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, cue_playlist_id);
+    Playlist stream_playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, stream_playlist_id);
+    WaitForRestoreFinished(&stream_playlist);
+    ASSERT_EQ(1, stream_playlist.rowCount(QModelIndex()));
+
+    // The items are read from the database, the CUE sheet waits for the file threads.
+    ASSERT_TRUE(QThreadPool::globalInstance()->waitForDone(5000));
+    QCoreApplication::processEvents();
+    EXPECT_TRUE(cue_playlist.is_restoring());
+    EXPECT_EQ(0, cue_playlist.rowCount(QModelIndex()));
+
+    release_threads.dismiss();
+    semaphore->release(thread_count);
+    if (cue_playlist.is_restoring()) {
+      WaitForRestoreFinished(&cue_playlist);
+    }
+    ASSERT_EQ(1, cue_playlist.rowCount(QModelIndex()));
+    EXPECT_EQ(u"CUE title"_s, cue_playlist.item_at(0)->EffectiveMetadata().title());
+    ASSERT_TRUE(thread_pool->waitForDone(5000));
   }
 
   database->Close();
