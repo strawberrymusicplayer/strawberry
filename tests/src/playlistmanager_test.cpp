@@ -3267,6 +3267,53 @@ TEST_F(PlaylistManagerTest, RestoringKeepsNewerLastPlayed) {
 
 }
 
+// Regression test: when a dynamic playlist was turned on after the first restore failed, the saved dynamic playlist replaced it when the playlist was restored again.
+TEST_F(PlaylistManagerTest, RestoreKeepsDynamicPlaylistTurnedOnAfterFailedRestore) {
+
+  class StreamGenerator : public PlaylistGenerator {
+   public:
+    Type type() const override { return Type::Query; }
+    void Load(const QByteArray &data) override { Q_UNUSED(data); }
+    QByteArray Save() const override { return QByteArray("turned on"); }
+    bool is_dynamic() const override { return true; }
+    PlaylistItemPtrList Generate() override { return PlaylistItemPtrList() << MakeStreamItem(u"Generated"_s); }
+  };
+
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->New(u"Dynamic"_s);
+  const int id = playlist_manager_->current_id();
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->current()->SavePending();
+  QCoreApplication::processEvents();
+
+  // The saved dynamic playlist.
+  PlaylistItemSaveDataList items_save_data;
+  items_save_data << MakeStreamItem(u"Saved"_s)->CreateSaveData();
+  PlaylistGeneratorPtr saved_generator = make_shared<PlaylistQueryGenerator>();
+  saved_generator->set_collection_backend(collection_backend_);
+  playlist_backend_->SavePlaylist(id, items_save_data, 0, saved_generator);
+  const QByteArray saved_dynamic_data = playlist_backend_->GetPlaylist(id).dynamic_data;
+  ASSERT_NE(QByteArray("turned on"), saved_dynamic_data);
+
+  RestartWithFailedRestore();
+  Playlist *playlist = playlist_manager_->playlist(id);
+  ASSERT_NE(nullptr, playlist);
+  ASSERT_FALSE(playlist->is_dynamic());
+
+  // Saving the dynamic playlist turned on now restores the playlist again.
+  playlist->InsertSmartPlaylist(make_shared<StreamGenerator>());
+  ASSERT_TRUE(playlist->is_dynamic());
+  SetPlaylistItemsReadable(true);
+  playlist->SavePending();
+  ASSERT_TRUE(QTest::qWaitFor([playlist]() { return !playlist->has_unrestored_items(); }, 5000));
+  ASSERT_TRUE(playlist->is_dynamic());
+
+  // The changes made while restoring are saved with the restored items.
+  playlist->SavePending();
+  EXPECT_TRUE(QTest::qWaitFor([this, id]() { return playlist_backend_->GetPlaylist(id).dynamic_data == QByteArray("turned on"); }, 5000));
+
+}
+
 // Regression test: turning on the restored dynamic playlist scheduled a save, so all the items of a dynamic playlist were saved again each time it was restored.
 TEST_F(PlaylistManagerTest, RestoringDynamicPlaylistDoesNotSaveIt) {
 

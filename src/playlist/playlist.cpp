@@ -2564,7 +2564,8 @@ void Playlist::ItemsLoaded() {
     timer_save_->start();
   }
 
-  if (playlist.dynamic_type == PlaylistGenerator::Type::Query) {
+  // A dynamic playlist turned on while restoring, like after the first restore failed, is kept, it's saved with the restored items.
+  if (playlist.dynamic_type == PlaylistGenerator::Type::Query && !dynamic_playlist_) {
     PlaylistGeneratorPtr gen = PlaylistGenerator::Create(playlist.dynamic_type);
     if (gen) {
 
