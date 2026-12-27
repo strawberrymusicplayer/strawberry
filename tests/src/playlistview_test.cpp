@@ -1508,6 +1508,70 @@ TEST_F(PlaylistViewTest, DragOverPlaylistDrawsRowsFromCache) {
 
 }
 
+// Regression test: the y position of the drop indicator was taken from the column in the first position, a hidden column has no rectangle, so the drop indicator was always drawn at the top.
+TEST_F(PlaylistViewTest, DropIndicatorIsDrawnAtRowWhenFirstColumnIsHidden) {
+
+  // The rating delegate is only created by Init(), it's not used when the rating is locked.
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kRatingLocked, true);
+    s.endGroup();
+  }
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"A"_s) << MakeSong(u"B"_s) << MakeSong(u"C"_s));
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  view.setDragDropMode(QAbstractItemView::DragDrop);
+  view.header()->setSectionHidden(view.header()->logicalIndex(0), true);
+  const int shown_column = view.header()->logicalIndex(1);
+  ASSERT_FALSE(view.header()->isSectionHidden(shown_column));
+
+  QMimeData mimedata;
+  mimedata.setUrls(QList<QUrl>() << QUrl(u"https://example.com/song"_s));
+  const auto drag_to = [&view, &mimedata](const int y) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+    const QPointF pos(view.viewport()->width() / 2, y);
+#else
+    const QPoint pos(view.viewport()->width() / 2, y);
+#endif
+    QDragMoveEvent drag_move_event(pos, Qt::CopyAction, &mimedata, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(view.viewport(), &drag_move_event);
+    return view.viewport()->grab().toImage();
+  };
+  const QColor line_color = QApplication::palette().color(QPalette::Highlight);
+  const auto is_line = [&line_color](const QImage &image, const int y) {
+    const QColor color = image.pixelColor(image.width() / 2, static_cast<int>(y * image.devicePixelRatio()));
+    return std::abs(line_color.red() - color.red()) + std::abs(line_color.green() - color.green()) + std::abs(line_color.blue() - color.blue()) <= 30;
+  };
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+  const QPointF enter_pos(view.viewport()->width() / 2, 1);
+#else
+  const QPoint enter_pos(view.viewport()->width() / 2, 1);
+#endif
+  QDragEnterEvent drag_enter_event(enter_pos, Qt::CopyAction, &mimedata, Qt::LeftButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(view.viewport(), &drag_enter_event);
+  ASSERT_TRUE(drag_enter_event.isAccepted());
+
+  // Above the second row.
+  const QRect second_row_rect = view.visualRect(view.model()->index(1, shown_column));
+  ASSERT_TRUE(second_row_rect.isValid());
+  QImage image = drag_to(second_row_rect.top() + 1);
+  EXPECT_TRUE(is_line(image, second_row_rect.top()));
+
+  // Below the last row.
+  const QRect last_row_rect = view.visualRect(view.model()->index(2, shown_column));
+  ASSERT_TRUE(last_row_rect.isValid());
+  image = drag_to(last_row_rect.bottom() + 50);
+  EXPECT_TRUE(is_line(image, last_row_rect.bottom() + 1));
+
+  QDragLeaveEvent drag_leave_event;
+  QCoreApplication::sendEvent(view.viewport(), &drag_leave_event);
+
+}
+
 namespace {
 
 // A view which can be moved to a screen with another device pixel ratio.

@@ -1241,7 +1241,15 @@ void PlaylistView::paintEvent(QPaintEvent *event) {
     return;
   }
 
-  const int first_column = header_->logicalIndex(0);
+  // The rows are found in a shown column, an index in a hidden column has no rectangle.
+  int first_column = header_->logicalIndex(0);
+  for (int visual_index = 0; visual_index < header_->count(); ++visual_index) {
+    const int logical_index = header_->logicalIndex(visual_index);
+    if (!header_->isSectionHidden(logical_index)) {
+      first_column = logical_index;
+      break;
+    }
+  }
 
   // Find the y position of the drop indicator
   QModelIndex drop_index = model()->index(drop_indicator_row_, first_column);
