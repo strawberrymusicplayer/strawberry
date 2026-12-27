@@ -598,7 +598,7 @@ void PlaylistView::drawRow(QPainter *painter, const QStyleOptionViewItem &option
     if (bars_enabled_) {
 
       const_cast<PlaylistView*>(this)->last_current_item_ = idx;
-      const_cast<PlaylistView*>(this)->last_glow_rect_ = opt.rect;
+      const_cast<PlaylistView*>(this)->last_glow_rect_ = opt.rect.translated(horizontalOffset(), verticalOffset());
 
       int step = glow_intensity_step_;
       if (step >= kGlowIntensitySteps) {
@@ -726,7 +726,7 @@ void PlaylistView::timerEvent(QTimerEvent *event) {
 void PlaylistView::GlowIntensityChanged() {
   glow_intensity_step_ = (glow_intensity_step_ + 1) % (kGlowIntensitySteps * 2);
 
-  viewport()->update(last_glow_rect_);
+  viewport()->update(last_glow_rect_.translated(-horizontalOffset(), -verticalOffset()));
 }
 
 void PlaylistView::StopGlowing() {

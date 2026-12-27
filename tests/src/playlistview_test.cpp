@@ -1300,6 +1300,46 @@ TEST_F(PlaylistViewTest, GlowStartsAgainWhenEnabled) {
 
 }
 
+// Regression test: the glow repainted the rectangle where the playing row was painted last, after a small scroll the rows are moved without painting them, so the glow was painted where the row was before.
+TEST_F(PlaylistViewTest, GlowFollowsPlayingRowAfterScrolling) {
+
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kShowBars, true);
+    s.setValue(PlaylistSettings::kGlowEffect, true);
+    s.endGroup();
+    // Without a background image, the rows are moved without painting them when scrolling.
+    s.beginGroup(AppearanceSettings::kSettingsGroup);
+    s.setValue(AppearanceSettings::kBackgroundImageType, static_cast<int>(AppearanceSettings::BackgroundImageType::None));
+    s.endGroup();
+  }
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 40; ++i) songs << MakeSong(QString::number(i));
+  playlist.InsertSongs(songs);
+  playlist.set_current_row(10);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  view.scrollToTop();
+  ASSERT_TRUE(QMetaObject::invokeMethod(&view, "StartGlowing", Qt::DirectConnection));
+  QTest::qWait(200);
+
+  // Scroll the playing row up by two rows.
+  const int row_height = view.visualRect(view.model()->index(0, 0)).height();
+  ASSERT_GT(row_height, 0);
+  view.verticalScrollBar()->setValue(view.verticalScrollMode() == QAbstractItemView::ScrollPerItem ? 2 : 2 * row_height);
+  QTest::qWait(100);
+
+  PaintedRegion painted;
+  view.viewport()->installEventFilter(&painted);
+  const QPoint position = view.visualRect(view.model()->index(10, 0)).center();
+  ASSERT_TRUE(view.viewport()->rect().contains(position));
+  EXPECT_TRUE(QTest::qWaitFor([&painted, position]() { return painted.region.contains(position); }, 1000));
+
+}
+
 // Regression test: when the background was changed to the album cover in the settings while playing a song without a cover, the default cover was used as the background.
 TEST_F(PlaylistViewTest, DefaultCoverIsNotUsedAsBackground) {
 
