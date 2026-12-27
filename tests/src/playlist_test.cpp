@@ -54,6 +54,7 @@
 #include <QDataStream>
 #include <QIODevice>
 #include <QSet>
+#include <QFuture>
 #include <QUuid>
 #include <QFile>
 #include <QFont>
@@ -222,6 +223,10 @@ class PlaylistTest : public ::testing::Test {
 
   // Forwards to the private Playlist::InvalidateDeletedSongs().
   void InvalidateDeletedSongs() { playlist_.InvalidateDeletedSongs(); }
+
+  // Forward to the private Playlist::FileCheckThreadPool() and Playlist::CheckLocalFiles().
+  static QThreadPool *FileCheckThreadPool() { return Playlist::FileCheckThreadPool(); }
+  static QFuture<QSet<QString>> CheckLocalFiles(Playlist *playlist, const std::function<void(const QSet<QString> &filenames, const QSet<QString> &missing_filenames)> &finished) { return playlist->CheckLocalFiles(finished); }
 
   // Forwards to the private Playlist::SaveItemComplete(), to let tests exercise the write-failure path directly instead of via a real asynchronous tag write. On failure this now triggers a real (asynchronous) ReloadItem(), so callers must pump the event loop (see WaitFor()) for the result to apply.
   void CallSaveItemComplete(TaggerReplyPtr reply, const QPersistentModelIndex &idx, const PlaylistItemPtr &item, const quint64 save_generation, const Song &pre_edit_metadata) {
@@ -2803,6 +2808,58 @@ TEST_F(PlaylistTest, FilesAreCheckedWhileGlobalThreadPoolIsBusy) {
 
   playlist_.RemoveUnavailableSongs();
   EXPECT_TRUE(QTest::qWaitFor([this]() { return playlist_.rowCount() == 0; }, 5000));
+
+}
+
+// Regression test: the files are checked one playlist at a time, and the check of a deleted playlist still ran, so the checks of the other playlists and exiting waited for it.
+TEST_F(PlaylistTest, FileCheckOfDeletedPlaylistIsCancelled) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  Song song;
+  song.Init(u"Missing"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"missing.flac"_s)));
+
+  // Keep the file check thread busy, like a check of files on an unreachable share.
+  QThreadPool *thread_pool = FileCheckThreadPool();
+  const SharedPtr<QSemaphore> semaphore = std::make_shared<QSemaphore>();
+  const SharedPtr<QSemaphore> started = std::make_shared<QSemaphore>();
+  thread_pool->start([semaphore, started]() {
+    started->release();
+    semaphore->acquire();
+  });
+  QScopeGuard release_thread([semaphore]() { semaphore->release(); });
+  ASSERT_TRUE(started->tryAcquire(1, 5000));
+
+  std::unique_ptr<Playlist> playlist = std::make_unique<Playlist>(nullptr, nullptr, nullptr, nullptr, nullptr, 2);
+  playlist->InsertSongs(SongList() << song);
+  bool checked = false;
+  QFuture<QSet<QString>> future = CheckLocalFiles(&*playlist, [&checked](const QSet<QString> &filenames, const QSet<QString> &missing_filenames) {
+    Q_UNUSED(filenames)
+    Q_UNUSED(missing_filenames)
+    checked = true;
+  });
+  ASSERT_TRUE(future.isValid());
+
+  playlist.reset();
+  EXPECT_TRUE(future.isCanceled());
+
+  // The check of the deleted playlist is skipped, and the check of another playlist is done.
+  release_thread.dismiss();
+  semaphore->release();
+  QSet<QString> other_missing_filenames;
+  bool other_checked = false;
+  playlist_.InsertSongs(SongList() << song);
+  CheckLocalFiles(&playlist_, [&other_checked, &other_missing_filenames](const QSet<QString> &filenames, const QSet<QString> &missing_filenames) {
+    Q_UNUSED(filenames)
+    other_missing_filenames = missing_filenames;
+    other_checked = true;
+  });
+  EXPECT_TRUE(QTest::qWaitFor([&other_checked]() { return other_checked; }, 5000));
+  EXPECT_EQ(1, other_missing_filenames.count());
+  EXPECT_TRUE(thread_pool->waitForDone(5000));
+  QCoreApplication::processEvents();
+  EXPECT_FALSE(checked);
 
 }
 

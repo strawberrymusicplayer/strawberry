@@ -62,6 +62,7 @@ class QMimeData;
 class QUndoCommand;
 class QUndoStack;
 class QTimer;
+class QThreadPool;
 
 class TaskManager;
 class UrlHandlers;
@@ -502,8 +503,10 @@ class Playlist : public QAbstractListModel {
 
   // Grays out the songs whose file is missing, and "ungreys" and reloads the songs whose file is back.
   void InvalidateDeletedSongs();
+  // Checking files on a slow or unreachable network share can take long, so the files are checked in a thread of their own, and the threads of the global thread pool, which restores and loads playlists, are not all waiting for the files.
+  static QThreadPool *FileCheckThreadPool();
   // Checks in another thread which local files of the songs are missing, and calls the function with the checked and the missing file names in the GUI thread.
-  void CheckLocalFiles(const std::function<void(const QSet<QString> &filenames, const QSet<QString> &missing_filenames)> &finished);
+  QFuture<QSet<QString>> CheckLocalFiles(const std::function<void(const QSet<QString> &filenames, const QSet<QString> &missing_filenames)> &finished);
 
   void ClearCollectionItems();
 
