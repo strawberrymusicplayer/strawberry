@@ -4614,6 +4614,29 @@ TEST_F(PlaylistTest, SortAfterRemovingCurrentKeepsNextItem) {
 
 }
 
+// Regression test: when the playing song was removed from the first row, the position was the same as when nothing was played, so sorting the playlist played the new first song next.
+TEST_F(PlaylistTest, SortAfterRemovingCurrentAtFirstRowKeepsNextItem) {
+
+  InsertAndRemoveCurrent(QStringList() << u"X"_s << u"C"_s << u"A"_s << u"B"_s, 0);
+  if (HasFatalFailure()) return;
+  ASSERT_EQ(u"C"_s, NextTitle());
+
+  // A, B, position, C.
+  playlist_.sort(static_cast<int>(Playlist::Column::Title), Qt::AscendingOrder);
+  ASSERT_EQ(u"A"_s, TitleAt(playlist_, 0));
+  EXPECT_EQ(u"C"_s, NextTitle());
+  playlist_.undo_stack()->undo();
+  ASSERT_EQ(u"C"_s, TitleAt(playlist_, 0));
+  EXPECT_EQ(u"C"_s, NextTitle());
+
+  // Undoing a shuffle.
+  playlist_.Shuffle();
+  playlist_.undo_stack()->undo();
+  ASSERT_EQ(u"C"_s, TitleAt(playlist_, 0));
+  EXPECT_EQ(u"C"_s, NextTitle());
+
+}
+
 // When the last song was removed while playing, there is no next song, so playing continues after the previous song.
 TEST_F(PlaylistTest, SortAfterRemovingLastCurrentContinuesAfterPreviousItem) {
 

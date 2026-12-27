@@ -2280,7 +2280,8 @@ void Playlist::ReOrderWithoutUndo(const PlaylistItemPtrList &new_items) {
   if (current_item_index_.isValid()) {
     current_virtual_index_ = static_cast<int>(virtual_items_.indexOf(current_item_index_.row()));
   }
-  else if (ShuffleMode() == PlaylistSequence::ShuffleMode::Off && current_virtual_index_ >= 0) {
+  // The position is -1 also when the current item was removed from the first row.
+  else if (ShuffleMode() == PlaylistSequence::ShuffleMode::Off && !old_items.isEmpty() && (current_virtual_index_ >= 0 || !removed_current_item_uuid_.isNull())) {
     // The current item was removed, so continue with the same next item, or after the previous item when there is no next item.
     const int next_row = current_virtual_index_ + 1;
     if (next_row < old_items.count()) {
