@@ -833,9 +833,11 @@ void PlaylistView::contextMenuEvent(QContextMenuEvent *e) {
       if (rect.isEmpty()) {
         rect = visualRect(index.sibling(index.row(), FirstShownColumn()));
       }
-      // The menu is shown at the position from the event when the row is scrolled out of view.
-      if (rect.intersects(viewport()->rect())) {
-        global_pos = viewport()->mapToGlobal(rect.center());
+      // The cell can have no width, or be scrolled out of view, so the menu is shown at the nearest position in the view.
+      if (rect.height() > 0) {
+        const QPoint center = rect.center();
+        const QPoint pos(std::clamp(center.x(), 0, std::max(0, viewport()->width() - 1)), std::clamp(center.y(), 0, std::max(0, viewport()->height() - 1)));
+        global_pos = viewport()->mapToGlobal(pos);
       }
     }
   }

@@ -1418,11 +1418,30 @@ TEST_F(PlaylistViewTest, KeyboardContextMenuIsShownAtRowWhenColumnIsHidden) {
   EXPECT_GE(pos.y(), row_rect.top());
   EXPECT_LE(pos.y(), row_rect.bottom());
 
-  // When the row is scrolled out of view, the menu is shown at the position from the event.
+  // The first shown column has no width.
+  const int shown_width = view.header()->sectionSize(shown_column);
+  view.header()->resizeSection(shown_column, 0);
+  pos = open_menu();
+  EXPECT_TRUE(view.viewport()->rect().contains(pos));
+  EXPECT_GE(pos.y(), row_rect.top());
+  EXPECT_LE(pos.y(), row_rect.bottom());
+  view.header()->resizeSection(shown_column, shown_width);
+
+  // The first shown column is scrolled out of view.
+  view.header()->resizeSection(view.header()->logicalIndex(2), view.viewport()->width() * 3);
+  view.horizontalScrollBar()->setValue(view.horizontalScrollBar()->maximum());
+  ASSERT_FALSE(view.visualRect(view.model()->index(3, shown_column)).intersects(view.viewport()->rect()));
+  pos = open_menu();
+  EXPECT_TRUE(view.viewport()->rect().contains(pos));
+  EXPECT_GE(pos.y(), row_rect.top());
+  EXPECT_LE(pos.y(), row_rect.bottom());
+
+  // When the row is scrolled out of view, the menu is shown at the nearest position in the view.
   view.scrollToBottom();
   ASSERT_FALSE(view.visualRect(view.model()->index(3, shown_column)).intersects(view.viewport()->rect()));
   pos = open_menu();
-  EXPECT_EQ(event_pos, pos);
+  EXPECT_TRUE(view.viewport()->rect().contains(pos));
+  EXPECT_EQ(0, pos.y());
 
 }
 
