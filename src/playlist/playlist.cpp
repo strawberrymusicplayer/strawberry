@@ -1909,8 +1909,11 @@ void Playlist::UpdateItems(SongList songs, const QSet<QUuid> &uuids) {
       continue;
     }
 
+    // The new item can be from another source, so the old item is removed with its own ID and source.
+    const int old_song_id = item->EffectiveMetadata().id();
+    const int old_song_source_id = item->EffectiveMetadata().source_id();
+    if (old_song_id != -1) collection_items_[old_song_source_id].remove(old_song_id, item);
     if (song.is_linked_collection_song()) {
-      if (collection_items_[song.source_id()].contains(song.id(), item)) collection_items_[song.source_id()].remove(song.id(), item);
       collection_items_[song.source_id()].insert(song.id(), new_item);
     }
     items_by_uuid_.remove(item->uuid());

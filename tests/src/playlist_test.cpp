@@ -1553,6 +1553,28 @@ TEST_F(PlaylistTest, UndoRedoAutoSortedInsert) {
 
 }
 
+// Regression test: when a collection item was replaced by an item of another source, the old item was looked up with the ID and source of the new song, so it was not removed from the collection items.
+TEST_F(PlaylistTest, ReplacedCollectionItemIsRemovedFromCollectionItems) {
+
+  Song song(Song::Source::Collection);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_id(1);
+  song.set_url(QUrl::fromLocalFile(u"/music/song.flac"_s));
+  playlist_.InsertItems(PlaylistItemPtrList() << std::make_shared<CollectionPlaylistItem>(song));
+  ASSERT_EQ(1, playlist_.collection_items(Song::Source::Collection, 1).count());
+
+  // The file is loaded again, but it's no longer in the collection.
+  Song loaded_song(Song::Source::LocalFile);
+  loaded_song.Init(u"Title loaded"_s, u"Artist"_s, u"Album"_s, 123);
+  loaded_song.set_url(song.url());
+  playlist_.UpdateItems(SongList() << loaded_song);
+  ASSERT_EQ(u"Title loaded"_s, TitleAt(playlist_, 0));
+  ASSERT_EQ(Song::Source::LocalFile, playlist_.item_at(0)->source());
+
+  EXPECT_EQ(0, playlist_.collection_items(Song::Source::Collection, 1).count());
+
+}
+
 // Regression test: when an auto-sorted insert's item is replaced after loading, redo must bring back the loaded item rather than the one stored by the sort command.
 TEST_F(PlaylistTest, RedoAutoSortedInsertKeepsLoadedItem) {
 
