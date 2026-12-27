@@ -3267,6 +3267,52 @@ TEST_F(PlaylistManagerTest, RestoringKeepsNewerLastPlayed) {
 
 }
 
+// Regression test: turning on the restored dynamic playlist scheduled a save, so all the items of a dynamic playlist were saved again each time it was restored.
+TEST_F(PlaylistManagerTest, RestoringDynamicPlaylistDoesNotSaveIt) {
+
+  class StreamGenerator : public PlaylistGenerator {
+   public:
+    Type type() const override { return Type::Query; }
+    void Load(const QByteArray &data) override { Q_UNUSED(data); }
+    QByteArray Save() const override { return QByteArray(); }
+    bool is_dynamic() const override { return true; }
+    PlaylistItemPtrList Generate() override { return PlaylistItemPtrList() << MakeStreamItem(u"Generated"_s); }
+  };
+
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->New(u"Dynamic"_s);
+  const int id = playlist_manager_->current_id();
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->current()->SavePending();
+  QCoreApplication::processEvents();
+
+  PlaylistItemSaveDataList items_save_data;
+  for (const QString &title : {u"One"_s, u"Two"_s}) items_save_data << MakeStreamItem(title)->CreateSaveData();
+  PlaylistGeneratorPtr generator = make_shared<PlaylistQueryGenerator>();
+  generator->set_collection_backend(collection_backend_);
+  playlist_backend_->SavePlaylist(id, items_save_data, 0, generator);
+
+  RestartPlaylistManager();
+  Playlist *playlist = playlist_manager_->playlist(id);
+  ASSERT_NE(nullptr, playlist);
+  ASSERT_TRUE(QTest::qWaitFor([playlist]() { return !playlist->has_unrestored_items(); }, 5000));
+  ASSERT_TRUE(playlist->is_dynamic());
+  ASSERT_EQ(2, playlist->rowCount(QModelIndex()));
+  EXPECT_FALSE(playlist->has_pending_save());
+
+  // Turning on a dynamic playlist is still saved.
+  playlist_manager_->New(u"Other"_s);
+  WaitForOpenPlaylistsRestored();
+  Playlist *other_playlist = playlist_manager_->current();
+  ASSERT_NE(playlist, other_playlist);
+  other_playlist->SavePending();
+  ASSERT_FALSE(other_playlist->has_pending_save());
+  other_playlist->InsertSmartPlaylist(make_shared<StreamGenerator>());
+  EXPECT_TRUE(other_playlist->is_dynamic());
+  EXPECT_TRUE(other_playlist->has_pending_save());
+
+}
+
 // Regression test: adding a dynamic smart playlist to a normal playlist turned it into a dynamic playlist, so the songs which were already in it were removed while playing.
 TEST_F(PlaylistManagerTest, DynamicSmartPlaylistIsNotAddedToPlaylistWithSongs) {
 

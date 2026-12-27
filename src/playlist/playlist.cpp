@@ -1276,6 +1276,7 @@ void Playlist::InsertSmartPlaylist(PlaylistGeneratorPtr generator, const int pos
   // Turn on the dynamic playlist first, so the items generated now are counted as pending for it.
   if (generator->is_dynamic()) {
     TurnOnDynamicPlaylist(generator);
+    ScheduleSave();
   }
 
   PlaylistGeneratorInserter *inserter = nullptr;
@@ -1318,8 +1319,6 @@ void Playlist::TurnOnDynamicPlaylist(PlaylistGeneratorPtr gen) {
   ResetDynamicItemsPending();
   ShuffleModeChanged(PlaylistSequence::ShuffleMode::Off);
   Q_EMIT DynamicModeChanged(true);
-
-  ScheduleSave();
 
 }
 
