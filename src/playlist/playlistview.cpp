@@ -1253,8 +1253,9 @@ void PlaylistView::paintEvent(QPaintEvent *event) {
       cached_tree_.setDevicePixelRatio(device_pixel_ratio);
       cached_tree_.fill(Qt::transparent);
 
+      // All the rows are drawn in the cache, the paint event can be for only a part of the viewport, like the rows shown by scrolling, and the cache is used for the whole viewport.
       QPainter cache_painter(&cached_tree_);
-      drawTree(&cache_painter, event->region());
+      drawTree(&cache_painter, QRegion(viewport()->rect()));
     }
 
     p.drawPixmap(0, 0, cached_tree_);

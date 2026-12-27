@@ -1732,6 +1732,62 @@ TEST_F(PlaylistViewTest, DragOverPlaylistDrawsRowsFromCache) {
 
 }
 
+// Regression test: after scrolling while dragging, only the rows shown by scrolling were painted, and the cache was drawn from that paint, so it only had those rows, and the other rows were not shown until the drag ended.
+TEST_F(PlaylistViewTest, DragAfterScrollingDrawsAllRowsInCache) {
+
+  {
+    Settings s;
+    // The rating delegate is only created by Init(), it's not used when the rating is locked.
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kRatingLocked, true);
+    s.endGroup();
+    // Without a background image, the rows are moved without painting them when scrolling.
+    s.beginGroup(AppearanceSettings::kSettingsGroup);
+    s.setValue(AppearanceSettings::kBackgroundImageType, static_cast<int>(AppearanceSettings::BackgroundImageType::None));
+    s.endGroup();
+  }
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 40; ++i) songs << MakeSong(QString::number(i));
+  playlist.InsertSongs(songs);
+  RowCountingPlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  view.setDragDropMode(QAbstractItemView::DragDrop);
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+  const QPointF pos(view.viewport()->width() / 2, view.viewport()->height() / 2);
+#else
+  const QPoint pos(view.viewport()->width() / 2, view.viewport()->height() / 2);
+#endif
+  QMimeData mimedata;
+  mimedata.setUrls(QList<QUrl>() << QUrl(u"https://example.com/song"_s));
+  QDragEnterEvent drag_enter_event(pos, Qt::CopyAction, &mimedata, Qt::LeftButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(view.viewport(), &drag_enter_event);
+  ASSERT_TRUE(drag_enter_event.isAccepted());
+  QDragMoveEvent drag_move_event(pos, Qt::CopyAction, &mimedata, Qt::LeftButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(view.viewport(), &drag_move_event);
+  view.viewport()->repaint();
+
+  // Scroll down by two rows, then the rows which are shown are painted, and drawn in the cache again.
+  const int row_height = view.visualRect(view.model()->index(0, 0)).height();
+  ASSERT_GT(row_height, 0);
+  view.reset_drawn_rows();
+  view.verticalScrollBar()->setValue(view.verticalScrollMode() == QAbstractItemView::ScrollPerItem ? 2 : 2 * row_height);
+  QTest::qWait(100);
+
+  int shown_rows = 0;
+  for (int row = 0; row < view.model()->rowCount(); ++row) {
+    if (view.visualRect(view.model()->index(row, 0)).intersects(view.viewport()->rect())) ++shown_rows;
+  }
+  ASSERT_GT(shown_rows, 4);
+  EXPECT_GE(view.drawn_rows(), shown_rows);
+
+  QDragLeaveEvent drag_leave_event;
+  QCoreApplication::sendEvent(view.viewport(), &drag_leave_event);
+
+}
+
 // Regression test: the y position of the drop indicator was taken from the column in the first position, a hidden column has no rectangle, so the drop indicator was always drawn at the top.
 TEST_F(PlaylistViewTest, DropIndicatorIsDrawnAtRowWhenFirstColumnIsHidden) {
 
