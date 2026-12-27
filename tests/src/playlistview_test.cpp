@@ -23,6 +23,8 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <memory>
+#include <utility>
 
 #include <QAbstractItemView>
 #include <QAction>
@@ -73,8 +75,13 @@
 #include <QUndoStack>
 #include <QtEvents>
 
+#include "includes/shared_ptr.h"
+#include "core/memorydatabase.h"
 #include "core/settings.h"
 #include "core/song.h"
+#include "collection/collectionbackend.h"
+#include "collection/collectionmanager.h"
+#include "collection/collectionplaylistitem.h"
 #include "constants/appearancesettings.h"
 #include "constants/playlistsettings.h"
 #ifdef HAVE_MOODBAR
@@ -1297,6 +1304,84 @@ TEST_F(PlaylistViewTest, GlowStartsAgainWhenEnabled) {
   set_glow_enabled(true);
   view.ReloadSettings();
   EXPECT_FALSE(is_glowing());
+
+}
+
+// Regression test: clicking the rating of a selected song with Ctrl or Shift to change the selection also rated all the selected songs.
+TEST_F(PlaylistViewTest, ClickingRatingWithCtrlOrShiftDoesNotRateSongs) {
+
+  SharedPtr<MemoryDatabase> database = std::make_shared<MemoryDatabase>(nullptr);
+  SharedPtr<CollectionBackend> collection_backend = std::make_shared<CollectionBackend>();
+  collection_backend->Init(database, nullptr, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+  collection_backend->AddDirectory(u"/music"_s);
+  const CollectionDirectoryList directories = collection_backend->GetAllDirectories();
+  ASSERT_EQ(1, directories.count());
+  SongList songs;
+  for (const QString &title : {u"One"_s, u"Two"_s}) {
+    Song song;
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_directory_id(directories.constFirst().id);
+    song.set_url(QUrl::fromLocalFile(u"/music/"_s + title + u".flac"_s));
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    songs << song;
+  }
+  collection_backend->AddOrUpdateSongs(songs);
+  PlaylistItemPtrList items;
+  QList<int> ids;
+  for (const Song &song : std::as_const(songs)) {
+    const SongList collection_songs = collection_backend->GetSongsByUrl(song.url());
+    ASSERT_EQ(1, collection_songs.count());
+    Song collection_song = collection_songs.constFirst();
+    collection_song.set_source(Song::Source::Collection);
+    ids << collection_song.id();
+    items << std::make_shared<CollectionPlaylistItem>(collection_song);
+  }
+
+  Playlist playlist(nullptr, nullptr, nullptr, collection_backend, nullptr, 1);
+  playlist.InsertItems(items);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  const int rating_column = static_cast<int>(Playlist::Column::Rating);
+  view.header()->setSectionHidden(rating_column, false);
+  view.header()->resizeSection(rating_column, 100);
+  // Like in the playlist container.
+  view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+  const QModelIndex rating_index = view.model()->index(0, rating_column);
+  ASSERT_TRUE(rating_index.data(Playlist::Role_CanSetRating).toBool());
+
+  // The mouse is not moved, since the rating delegate is only created by Init().
+  const auto click_last_star = [&view, &rating_index](const Qt::KeyboardModifiers modifiers) {
+    view.selectAll();
+    // Right of the stars is the highest rating.
+    const QRect rect = view.visualRect(rating_index);
+    const QPointF pos(rect.right() - 1, rect.center().y());
+    QMouseEvent press_event(QEvent::MouseButtonPress, pos, view.viewport()->mapToGlobal(pos), Qt::LeftButton, Qt::LeftButton, modifiers);
+    QCoreApplication::sendEvent(view.viewport(), &press_event);
+    QMouseEvent release_event(QEvent::MouseButtonRelease, pos, view.viewport()->mapToGlobal(pos), Qt::LeftButton, Qt::NoButton, modifiers);
+    QCoreApplication::sendEvent(view.viewport(), &release_event);
+    // The ratings are updated from the event loop.
+    QTest::qWait(100);
+  };
+  const auto ratings = [&collection_backend, &ids]() {
+    QList<float> ret;
+    for (const int id : std::as_const(ids)) ret << collection_backend->GetSongById(id).rating();
+    return ret;
+  };
+  const QList<float> unrated = ratings();
+  ASSERT_FALSE(view.visualRect(rating_index).isEmpty());
+
+  for (const Qt::KeyboardModifiers modifiers : {Qt::KeyboardModifiers(Qt::ControlModifier), Qt::KeyboardModifiers(Qt::ShiftModifier)}) {
+    SCOPED_TRACE(static_cast<int>(modifiers));
+    click_last_star(modifiers);
+    EXPECT_EQ(unrated, ratings());
+  }
+
+  // A click without them rates the selected songs.
+  click_last_star(Qt::NoModifier);
+  EXPECT_EQ(QList<float>({1.0F, 1.0F}), ratings());
 
 }
 

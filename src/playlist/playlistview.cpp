@@ -1024,7 +1024,8 @@ void PlaylistView::mousePressEvent(QMouseEvent *event) {
         player_->Next();
         break;
       case Qt::LeftButton:{
-        if (idx.data(Playlist::Role_CanSetRating).toBool() && !rating_locked_) {
+        // Clicking with Ctrl or Shift changes the selection, the songs are not rated.
+        if (idx.data(Playlist::Role_CanSetRating).toBool() && !rating_locked_ && !(event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier))) {
           // Calculate which star was clicked
           float new_rating = RatingPainter::RatingForPos(event->pos(), visualRect(idx));
           if (selectedIndexes().contains(idx)) {
