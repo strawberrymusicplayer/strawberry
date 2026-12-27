@@ -301,6 +301,7 @@ void PlaylistContainer::ReloadSettings() {
   }
 
   ui_->toolbar->setVisible(show_toolbar);
+  ui_->playlist->set_filter_shown(show_toolbar);
 
   if (!show_toolbar) ClearFilters();
 

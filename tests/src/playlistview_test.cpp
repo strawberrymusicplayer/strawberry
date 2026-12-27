@@ -1425,6 +1425,37 @@ TEST_F(PlaylistViewTest, KeyboardContextMenuIsShownAtRowWhenColumnIsHidden) {
 
 }
 
+// Regression test: typing in the playlist was always sent to the filter, which is not shown when the toolbar is hidden, so typing didn't jump to a matching song either.
+TEST_F(PlaylistViewTest, TypingJumpsToSongWhenFilterIsHidden) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (const QString &title : {u"Apple"_s, u"Banana"_s, u"Cherry"_s}) {
+    Song song(Song::Source::Stream);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(u"https://example.com/"_s + title));
+    songs << song;
+  }
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  const int title_column = static_cast<int>(Playlist::Column::Title);
+  QSignalSpy spy(&view, &PlaylistView::FocusOnFilterSignal);
+
+  // The text is typed in the filter when it's shown.
+  view.setCurrentIndex(view.model()->index(0, title_column));
+  QTest::keyClick(&view, Qt::Key_C);
+  EXPECT_EQ(1, spy.count());
+  EXPECT_EQ(0, view.currentIndex().row());
+
+  view.set_filter_shown(false);
+  QTest::keyClick(&view, Qt::Key_C);
+  EXPECT_EQ(1, spy.count());
+  EXPECT_EQ(2, view.currentIndex().row());
+
+}
+
 // Regression test: the glow repainted the rectangle where the playing row was painted last, after a small scroll the rows are moved without painting them, so the glow was painted where the row was before.
 TEST_F(PlaylistViewTest, GlowFollowsPlayingRowAfterScrolling) {
 

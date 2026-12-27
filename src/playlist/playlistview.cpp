@@ -149,6 +149,7 @@ PlaylistView::PlaylistView(QWidget *parent)
       drag_over_(false),
       column_alignment_(DefaultColumnAlignment()),
       rating_locked_(false),
+      filter_shown_(true),
       committing_edit_(false),
       inserting_playlist_rows_(false),
       dynamic_controls_(new DynamicPlaylistControls(this)),
@@ -797,7 +798,7 @@ void PlaylistView::keyPressEvent(QKeyEvent *event) {
     Q_EMIT SeekForward();
     event->accept();
   }
-  else if (event->modifiers() == Qt::NoModifier && ((event->key() >= Qt::Key_Exclam && event->key() <= Qt::Key_Z) || event->key() == Qt::Key_Backspace || event->key() == Qt::Key_Escape)) {
+  else if (filter_shown_ && event->modifiers() == Qt::NoModifier && ((event->key() >= Qt::Key_Exclam && event->key() <= Qt::Key_Z) || event->key() == Qt::Key_Backspace || event->key() == Qt::Key_Escape)) {
     Q_EMIT FocusOnFilterSignal(event);
     event->accept();
   }
