@@ -263,7 +263,9 @@ void PlaylistView::SetItemDelegates() {
   setItemDelegateForColumn(static_cast<int>(Playlist::Column::Source), new SongSourceDelegate(this));
 
 #ifdef HAVE_MOODBAR
-  setItemDelegateForColumn(static_cast<int>(Playlist::Column::Moodbar), new MoodbarItemDelegate(moodbar_loader_, this, this));
+  if (moodbar_loader_) {
+    setItemDelegateForColumn(static_cast<int>(Playlist::Column::Moodbar), new MoodbarItemDelegate(moodbar_loader_, this, this));
+  }
 #endif
 
   rating_delegate_ = new RatingItemDelegate(this);
@@ -766,6 +768,10 @@ void PlaylistView::showEvent(QShowEvent *e) {
 
 void PlaylistView::keyPressEvent(QKeyEvent *event) {
 
+  if (event->key() == Qt::Key_Control || event->key() == Qt::Key_Shift) {
+    RatingHoverOut();
+  }
+
   if (!model() || state() == QAbstractItemView::EditingState) {
     QTreeView::keyPressEvent(event);
   }
@@ -1007,7 +1013,8 @@ void PlaylistView::mouseMoveEvent(QMouseEvent *event) {
   // Check whether rating section is locked by user or not
   if (!rating_locked_) {
     QModelIndex idx = indexAt(event->pos());
-    if (idx.isValid() && idx.data(Playlist::Role_CanSetRating).toBool()) {
+    // Clicking the rating with Ctrl or Shift changes the selection instead of setting the rating, so the rating isn't shown.
+    if (idx.isValid() && idx.data(Playlist::Role_CanSetRating).toBool() && !(event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier))) {
       RatingHoverIn(idx, event->pos());
     }
     else if (rating_delegate_->is_mouse_over()) {

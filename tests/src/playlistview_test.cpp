@@ -98,6 +98,7 @@
 #include "playlist/playlistfilter.h"
 #include "playlist/playlistheader.h"
 #include "playlist/playlistview.h"
+#include "playlist/ratingitemdelegate.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -1383,6 +1384,61 @@ TEST_F(PlaylistViewTest, ClickingRatingWithCtrlOrShiftDoesNotRateSongs) {
   // A click without them rates the selected songs.
   click_last_star(Qt::NoModifier);
   EXPECT_EQ(QList<float>({1.0F, 1.0F}), ratings());
+
+}
+
+// Regression test: while Ctrl or Shift was held, hovering the rating still showed the new rating on the selected songs, but clicking with them doesn't set the rating.
+TEST_F(PlaylistViewTest, RatingIsNotShownWhileCtrlOrShiftIsHeld) {
+
+  // The rating can only be set for songs in the collection.
+  PlaylistItemPtrList items;
+  int id = 0;
+  for (const QString &album : {u"One"_s, u"Two"_s}) {
+    Song song = MakeSong(album);
+    song.set_source(Song::Source::Collection);
+    song.set_id(++id);
+    items << std::make_shared<CollectionPlaylistItem>(song);
+  }
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertItems(items);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  view.SetItemDelegates();
+  const int rating_column = static_cast<int>(Playlist::Column::Rating);
+  view.header()->setSectionHidden(rating_column, false);
+  view.header()->resizeSection(rating_column, 100);
+  RatingItemDelegate *rating_delegate = qobject_cast<RatingItemDelegate*>(view.itemDelegateForColumn(rating_column));
+  ASSERT_TRUE(rating_delegate);
+  const QModelIndex rating_index = view.model()->index(0, rating_column);
+  ASSERT_TRUE(rating_index.data(Playlist::Role_CanSetRating).toBool());
+  const QRect rect = view.visualRect(rating_index);
+  ASSERT_FALSE(rect.isEmpty());
+
+  const auto move_mouse = [&view, &rect](const Qt::KeyboardModifiers modifiers) {
+    const QPointF pos(rect.center());
+    QMouseEvent event(QEvent::MouseMove, pos, view.viewport()->mapToGlobal(pos), Qt::NoButton, Qt::NoButton, modifiers);
+    QCoreApplication::sendEvent(view.viewport(), &event);
+  };
+
+  for (const Qt::KeyboardModifiers modifiers : {Qt::KeyboardModifiers(Qt::ControlModifier), Qt::KeyboardModifiers(Qt::ShiftModifier)}) {
+    SCOPED_TRACE(static_cast<int>(modifiers));
+    move_mouse(modifiers);
+    EXPECT_FALSE(rating_delegate->is_mouse_over());
+  }
+
+  move_mouse(Qt::NoModifier);
+  EXPECT_TRUE(rating_delegate->is_mouse_over());
+
+  // Pressing Ctrl or Shift while hovering the rating also stops showing it.
+  for (const Qt::Key key : {Qt::Key_Control, Qt::Key_Shift}) {
+    SCOPED_TRACE(static_cast<int>(key));
+    move_mouse(Qt::NoModifier);
+    ASSERT_TRUE(rating_delegate->is_mouse_over());
+    QKeyEvent key_event(QEvent::KeyPress, key, key == Qt::Key_Control ? Qt::ControlModifier : Qt::ShiftModifier);
+    QCoreApplication::sendEvent(&view, &key_event);
+    EXPECT_FALSE(rating_delegate->is_mouse_over());
+  }
 
 }
 
