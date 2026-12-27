@@ -1385,6 +1385,46 @@ TEST_F(PlaylistViewTest, ClickingRatingWithCtrlOrShiftDoesNotRateSongs) {
 
 }
 
+// Regression test: the context menu opened with the keyboard was shown at the current index, which has no rectangle when its column is hidden, so the menu was shown at the top left of the playlist.
+TEST_F(PlaylistViewTest, KeyboardContextMenuIsShownAtRowWhenColumnIsHidden) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 40; ++i) songs << MakeSong(QString::number(i));
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  const int hidden_column = view.header()->logicalIndex(1);
+  const int shown_column = view.header()->logicalIndex(0);
+  view.setCurrentIndex(view.model()->index(3, hidden_column));
+  view.header()->setSectionHidden(hidden_column, true);
+  ASSERT_EQ(3, view.currentIndex().row());
+  ASSERT_EQ(hidden_column, view.currentIndex().column());
+
+  QSignalSpy spy(&view, &PlaylistView::ShowPlaylistContextMenu);
+  const QPoint event_pos(5, 5);
+  const auto open_menu = [&view, &spy, &event_pos]() {
+    spy.clear();
+    QContextMenuEvent event(QContextMenuEvent::Keyboard, event_pos, view.viewport()->mapToGlobal(event_pos));
+    QCoreApplication::sendEvent(view.viewport(), &event);
+    return spy.count() == 1 ? view.viewport()->mapFromGlobal(spy.constFirst().constFirst().toPoint()) : QPoint(-1, -1);
+  };
+
+  const QRect row_rect = view.visualRect(view.model()->index(3, shown_column));
+  ASSERT_TRUE(row_rect.isValid());
+  QPoint pos = open_menu();
+  EXPECT_GE(pos.y(), row_rect.top());
+  EXPECT_LE(pos.y(), row_rect.bottom());
+
+  // When the row is scrolled out of view, the menu is shown at the position from the event.
+  view.scrollToBottom();
+  ASSERT_FALSE(view.visualRect(view.model()->index(3, shown_column)).intersects(view.viewport()->rect()));
+  pos = open_menu();
+  EXPECT_EQ(event_pos, pos);
+
+}
+
 // Regression test: the glow repainted the rectangle where the playing row was painted last, after a small scroll the rows are moved without painting them, so the glow was painted where the row was before.
 TEST_F(PlaylistViewTest, GlowFollowsPlayingRowAfterScrolling) {
 

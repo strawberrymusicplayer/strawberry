@@ -807,6 +807,19 @@ void PlaylistView::keyPressEvent(QKeyEvent *event) {
 
 }
 
+int PlaylistView::FirstShownColumn() const {
+
+  for (int visual_index = 0; visual_index < header_->count(); ++visual_index) {
+    const int logical_index = header_->logicalIndex(visual_index);
+    if (!header_->isSectionHidden(logical_index)) {
+      return logical_index;
+    }
+  }
+
+  return header_->logicalIndex(0);
+
+}
+
 void PlaylistView::contextMenuEvent(QContextMenuEvent *e) {
 
   QModelIndex index;
@@ -814,7 +827,15 @@ void PlaylistView::contextMenuEvent(QContextMenuEvent *e) {
   if (e->reason() == QContextMenuEvent::Keyboard) {
     index = currentIndex();
     if (index.isValid()) {
-      global_pos = viewport()->mapToGlobal(visualRect(index).center());
+      // The column of the current index can be hidden, then the menu is shown at the row.
+      QRect rect = visualRect(index);
+      if (rect.isEmpty()) {
+        rect = visualRect(index.sibling(index.row(), FirstShownColumn()));
+      }
+      // The menu is shown at the position from the event when the row is scrolled out of view.
+      if (rect.intersects(viewport()->rect())) {
+        global_pos = viewport()->mapToGlobal(rect.center());
+      }
     }
   }
   else {
@@ -1242,15 +1263,7 @@ void PlaylistView::paintEvent(QPaintEvent *event) {
     return;
   }
 
-  // The rows are found in a shown column, an index in a hidden column has no rectangle.
-  int first_column = header_->logicalIndex(0);
-  for (int visual_index = 0; visual_index < header_->count(); ++visual_index) {
-    const int logical_index = header_->logicalIndex(visual_index);
-    if (!header_->isSectionHidden(logical_index)) {
-      first_column = logical_index;
-      break;
-    }
-  }
+  const int first_column = FirstShownColumn();
 
   // Find the y position of the drop indicator
   QModelIndex drop_index = model()->index(drop_indicator_row_, first_column);

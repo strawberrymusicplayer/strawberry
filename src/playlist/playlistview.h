@@ -218,6 +218,7 @@ class PlaylistView : public QTreeView {
   QList<int> GetEditableColumns(const int row);
   QModelIndex NextEditableIndex(const QModelIndex &current);
   QModelIndex PrevEditableIndex(const QModelIndex &current);
+  int FirstShownColumn() const;
 
   void RepositionDynamicControls();
 
