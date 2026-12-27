@@ -3851,15 +3851,14 @@ void Playlist::InformOfCurrentSongChange(const bool minor) {
 
 void Playlist::InvalidateDeletedSongs() {
 
-  QList<int> invalidated_rows;
-
-  for (int row = 0; row < items_.count(); ++row) {
-    PlaylistItemPtr item = items_.value(row);
-    const Song song = item->EffectiveMetadata();
-
-    if (song.url().isValid() && song.url().isLocalFile()) {
-      const bool exists = QFile::exists(song.url().toLocalFile());
-
+  CheckLocalFiles([this](const QSet<QString> &filenames, const QSet<QString> &missing_filenames) {
+    QList<int> invalidated_rows;
+    for (int row = 0; row < items_.count(); ++row) {
+      PlaylistItemPtr item = items_.value(row);
+      const QUrl url = item->EffectiveMetadata().url();
+      // Songs added while the files were checked are left as they are.
+      if (!url.isLocalFile() || !filenames.contains(url.toLocalFile())) continue;
+      const bool exists = !missing_filenames.contains(url.toLocalFile());
       if (!exists && !item->HasForegroundColor(kInvalidSongPriority)) {
         // Gray out the song if it's not there
         item->SetForegroundColor(kInvalidSongPriority, kInvalidSongColor);
@@ -3870,11 +3869,10 @@ void Playlist::InvalidateDeletedSongs() {
         invalidated_rows.append(row);  // clazy:exclude=reserve-candidates
       }
     }
-  }
-
-  if (!invalidated_rows.isEmpty()) {
-    ReloadItems(invalidated_rows);
-  }
+    if (!invalidated_rows.isEmpty()) {
+      ReloadItems(invalidated_rows);
+    }
+  });
 
 }
 
@@ -3933,7 +3931,7 @@ void Playlist::RemoveDuplicateSongs() {
 
 }
 
-void Playlist::RemoveUnavailableSongs() {
+void Playlist::CheckLocalFiles(const std::function<void(const QSet<QString> &filenames, const QSet<QString> &missing_filenames)> &finished) {
 
   // Only local files are checked, each file once, since the tracks of a CUE sheet have the same file.
   QSet<QString> filenames;
@@ -3952,12 +3950,21 @@ void Playlist::RemoveUnavailableSongs() {
     return missing_filenames;
   });
 
+  // The playlist can have changed while the files were checked, so the rows are found again by the function.
   QFutureWatcher<QSet<QString>> *watcher = new QFutureWatcher<QSet<QString>>(this);
-  QObject::connect(watcher, &QFutureWatcher<QSet<QString>>::finished, this, [this, watcher]() {
+  QObject::connect(watcher, &QFutureWatcher<QSet<QString>>::finished, this, [watcher, filenames, finished]() {
     watcher->deleteLater();
-    const QSet<QString> missing_filenames = watcher->result();
+    finished(filenames, watcher->result());
+  });
+  watcher->setFuture(future);
+
+}
+
+void Playlist::RemoveUnavailableSongs() {
+
+  CheckLocalFiles([this](const QSet<QString> &filenames, const QSet<QString> &missing_filenames) {
+    Q_UNUSED(filenames)
     if (missing_filenames.isEmpty()) return;
-    // The playlist can have changed while the files were checked, so the rows are found again.
     QList<int> rows_to_remove;
     for (int row = 0; row < items_.count(); ++row) {
       const QUrl url = items_.value(row)->EffectiveMetadata().url();
@@ -3967,7 +3974,6 @@ void Playlist::RemoveUnavailableSongs() {
     }
     removeRows(rows_to_remove);
   });
-  watcher->setFuture(future);
 
 }
 

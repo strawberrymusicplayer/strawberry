@@ -2736,6 +2736,44 @@ TEST_F(PlaylistTest, RemoveUnavailableSongsChecksFilesInAnotherThread) {
 
 }
 
+// Regression test: graying out missing songs when the playlist was restored checked the files in the GUI thread, so the window froze while files on a slow network share were checked.
+TEST_F(PlaylistTest, InvalidateDeletedSongsChecksFilesInAnotherThread) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString existing_filename = temp_dir.filePath(u"existing.flac"_s);
+  {
+    QFile file(existing_filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+  const auto make_song = [](const QString &title, const QUrl &url) {
+    Song song;
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(url);
+    return song;
+  };
+  const QUrl missing_url = QUrl::fromLocalFile(temp_dir.filePath(u"missing.flac"_s));
+  playlist_.InsertSongs(SongList() << make_song(u"Existing"_s, QUrl::fromLocalFile(existing_filename)) << make_song(u"Missing"_s, missing_url) << make_song(u"Stream"_s, QUrl(u"https://example.com/stream"_s)));
+  ASSERT_EQ(3, playlist_.rowCount());
+  const auto greyed_out = [this](const QString &title) {
+    for (int row = 0; row < playlist_.rowCount(); ++row) {
+      if (TitleAt(playlist_, row) == title) return playlist_.data(playlist_.index(row, 0), Qt::ForegroundRole).isValid();
+    }
+    return false;
+  };
+
+  InvalidateDeletedSongs();
+  EXPECT_FALSE(greyed_out(u"Missing"_s));
+
+  // The rows are found again when the files were checked, the file of a song added in the meantime is checked the next time.
+  playlist_.InsertSongs(SongList() << make_song(u"Added"_s, QUrl::fromLocalFile(temp_dir.filePath(u"added.flac"_s))), 0);
+  ASSERT_TRUE(QTest::qWaitFor([&greyed_out]() { return greyed_out(u"Missing"_s); }, 10000));
+  EXPECT_FALSE(greyed_out(u"Added"_s));
+  EXPECT_FALSE(greyed_out(u"Existing"_s));
+  EXPECT_FALSE(greyed_out(u"Stream"_s));
+
+}
+
 // Regression test: restoring a playlist must not be undoable, and must clear undo commands added while the restore was in progress, since their rows are no longer valid.
 TEST_F(PlaylistTest, RestoreClearsUndoStack) {
 
@@ -5433,12 +5471,16 @@ TEST_F(PlaylistTest, ReloadKeepsCueTracks) {
   const QString moved_filename = resource.fileName() + u".moved"_s;
   ASSERT_TRUE(QFile::rename(resource.fileName(), moved_filename));
   InvalidateDeletedSongs();
+  // The files are checked in another thread.
+  const auto greyed_out = [this]() { return playlist_.data(playlist_.index(2, 0), Qt::ForegroundRole).isValid(); };
+  ASSERT_TRUE(WaitFor(greyed_out));
   ASSERT_TRUE(QFile::rename(moved_filename, resource.fileName()));
   Song new_file_song = file_song;
   new_file_song.set_title(u"New file title"_s);
   ASSERT_TRUE(WriteAndReadFile(tagger_client_, resource.fileName(), new_file_song).is_valid());
   InvalidateDeletedSongs();
   EXPECT_TRUE(WaitFor([this]() { return TitleAt(playlist_, 2) == u"New file title"_s; }));
+  EXPECT_FALSE(greyed_out());
   expect_cue_tracks_kept();
 
 }

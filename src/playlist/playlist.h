@@ -25,6 +25,7 @@
 #include "config.h"
 
 #include <optional>
+#include <functional>
 
 #include <QtGlobal>
 #include <QObject>
@@ -501,6 +502,8 @@ class Playlist : public QAbstractListModel {
 
   // Grays out and reloads all deleted songs in all playlists. Also, "ungreys" those songs which were once deleted but now got restored somehow.
   void InvalidateDeletedSongs();
+  // Checks in another thread which local files of the songs are missing, and calls the function with the checked and the missing file names in the GUI thread.
+  void CheckLocalFiles(const std::function<void(const QSet<QString> &filenames, const QSet<QString> &missing_filenames)> &finished);
 
   void ClearCollectionItems();
 
