@@ -96,7 +96,7 @@ class PlaylistListContainer : public QWidget {
   void CurrentChanged(Playlist *new_playlist);
   void ActiveChanged(Playlist *new_playlist);
 
-  void ItemsSelectedChanged(const bool selected);
+  void UpdateActions();
 
   void SavePlaylist();
   void Delete();

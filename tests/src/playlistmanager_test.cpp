@@ -74,6 +74,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
+#include <QToolButton>
 #include <QThreadPool>
 #include <QTimer>
 #include <QUndoStack>
@@ -110,6 +111,7 @@
 #include "playlist/playlistitem.h"
 #include "playlist/playlistlistcontainer.h"
 #include "playlist/playlistlistmodel.h"
+#include "playlist/playlistlistview.h"
 #include "playlist/playlistmanager.h"
 #include "smartplaylists/playlistgenerator.h"
 #include "smartplaylists/playlistgeneratormimedata.h"
@@ -2542,6 +2544,95 @@ TEST_F(PlaylistManagerTest, CopyToDeviceHasSavedSongsOfUnrestoredPlaylist) {
 
 }
 #endif
+
+// Regression test: saving and copying to a device were offered for a folder in the Playlists panel, but did nothing.
+TEST_F(PlaylistManagerTest, PlaylistsPanelOnlySavesAndCopiesPlaylists) {
+
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->New(u"Songs"_s);
+  const int id = playlist_manager_->current_id();
+  playlist_manager_->Favorite(id, true);
+  WaitForOpenPlaylistsRestored();
+
+  PlaylistListContainer container;
+  container.Init(task_manager_, tagger_client_, SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }), playlist_backend_, nullptr, nullptr);
+  PlaylistListModel *model = container.findChild<PlaylistListModel*>();
+  ASSERT_NE(nullptr, model);
+  PlaylistListView *tree = container.findChild<PlaylistListView*>();
+  ASSERT_NE(nullptr, tree);
+  const QToolButton *button_remove = container.findChild<QToolButton*>(u"remove"_s);
+  ASSERT_NE(nullptr, button_remove);
+  const QToolButton *button_save = container.findChild<QToolButton*>(u"save_playlist"_s);
+  ASSERT_NE(nullptr, button_save);
+  model->FolderByPath(u"Folder"_s);
+  const auto find_index = [tree](const QString &text) { return tree->model()->match(tree->model()->index(0, 0), Qt::DisplayRole, text, 1, Qt::MatchExactly).value(0); };
+  const QModelIndex playlist_index = find_index(u"Songs"_s);
+  const QModelIndex folder_index = find_index(u"Folder"_s);
+  ASSERT_TRUE(playlist_index.isValid());
+  ASSERT_TRUE(folder_index.isValid());
+
+  // Opens the context menu and returns the names of the actions shown, except the separators.
+  const auto menu_actions = [&container]() {
+    QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(5, 5), container.mapToGlobal(QPoint(5, 5)));
+    QCoreApplication::sendEvent(&container, &event);
+    QStringList texts;
+    QWidget *menu = QApplication::activePopupWidget();
+    if (!menu) return texts;
+    const QList<QAction*> actions = menu->actions();
+    for (const QAction *action : actions) {
+      if (action->isVisible() && !action->isSeparator()) texts << action->text();
+    }
+    menu->close();
+    return texts;
+  };
+  const auto check = [&](const bool remove, const bool save) {
+    QStringList texts = QStringList() << u"New folder"_s;
+    if (remove) texts << u"Delete"_s;
+    if (save) {
+      texts << u"Save playlist"_s;
+#ifndef Q_OS_WIN32
+      texts << u"Copy to device..."_s;
+#endif
+    }
+    EXPECT_EQ(remove, button_remove->isEnabled());
+    EXPECT_EQ(save, button_save->isEnabled());
+    EXPECT_EQ(texts, menu_actions());
+    // Opening the menu doesn't change the buttons.
+    EXPECT_EQ(remove, button_remove->isEnabled());
+    EXPECT_EQ(save, button_save->isEnabled());
+  };
+
+  container.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&container));
+
+  QItemSelectionModel *selection_model = tree->selectionModel();
+  {
+    SCOPED_TRACE("folder");
+    selection_model->setCurrentIndex(folder_index, QItemSelectionModel::ClearAndSelect);
+    check(true, false);
+  }
+  {
+    SCOPED_TRACE("playlist");
+    selection_model->setCurrentIndex(playlist_index, QItemSelectionModel::ClearAndSelect);
+    check(true, true);
+  }
+  {
+    SCOPED_TRACE("nothing");
+    selection_model->clearSelection();
+    check(false, false);
+  }
+  {
+    SCOPED_TRACE("playlist after nothing");
+    selection_model->setCurrentIndex(playlist_index, QItemSelectionModel::ClearAndSelect);
+    check(true, true);
+  }
+  {
+    SCOPED_TRACE("folder after playlist");
+    selection_model->setCurrentIndex(folder_index, QItemSelectionModel::ClearAndSelect);
+    check(true, false);
+  }
+
+}
 
 // Regression test: the play icon was replaced with the playlist icon when the Playlists panel was shown for the first time, and it was missing when the active playlist was added to the panel while playing.
 TEST_F(PlaylistManagerTest, PlaylistsPanelKeepsPlayIcon) {

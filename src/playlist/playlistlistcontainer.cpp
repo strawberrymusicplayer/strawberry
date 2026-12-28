@@ -110,13 +110,15 @@ PlaylistListContainer::PlaylistListContainer(QWidget *parent)
   proxy_->sort(0);
   ui_->tree->setModel(proxy_);
 
-  QObject::connect(ui_->tree, &PlaylistListView::ItemsSelectedChanged, this, &PlaylistListContainer::ItemsSelectedChanged);
+  QObject::connect(ui_->tree, &PlaylistListView::ItemsSelectedChanged, this, &PlaylistListContainer::UpdateActions);
+  QObject::connect(ui_->tree->selectionModel(), &QItemSelectionModel::currentChanged, this, &PlaylistListContainer::UpdateActions);
   QObject::connect(ui_->tree, &PlaylistListView::doubleClicked, this, &PlaylistListContainer::ItemDoubleClicked);
   QObject::connect(ui_->tree, &PlaylistListView::ItemMimeDataDroppedSignal, this, &PlaylistListContainer::ItemMimeDataDropped);
 
   model_->invisibleRootItem()->setData(PlaylistListModel::Type_Folder, PlaylistListModel::Role_Type);
 
   ReloadSettings();
+  UpdateActions();
 
 }
 
@@ -187,9 +189,6 @@ void PlaylistListContainer::showEvent(QShowEvent *e) {
     UpdateActiveIcon(active_playlist_id_, active_icon_);
 
   }
-
-  ui_->remove->setEnabled(ui_->tree->ItemsSelected());
-  ui_->save_playlist->setEnabled(ui_->tree->ItemsSelected());
 
   QWidget::showEvent(e);
 
@@ -352,9 +351,20 @@ void PlaylistListContainer::PlaylistPathChanged(const int id, const QString &new
 
 }
 
-void PlaylistListContainer::ItemsSelectedChanged(const bool selected) {
-  ui_->remove->setEnabled(selected);
-  ui_->save_playlist->setEnabled(selected);
+void PlaylistListContainer::UpdateActions() {
+
+  // Folders can be deleted, but only a playlist can be saved or copied, that's done for the current item.
+  const bool items_selected = ui_->tree->ItemsSelected();
+  const QModelIndex idx = ui_->tree->currentIndex();
+  const bool playlist_selected = items_selected && idx.isValid() && idx.data(PlaylistListModel::Role_Type).toInt() == PlaylistListModel::Type_Playlist;
+
+  // The buttons are disabled when their action is not visible.
+  action_remove_->setVisible(items_selected);
+  action_save_playlist_->setVisible(playlist_selected);
+#ifndef Q_OS_WIN32
+  action_copy_to_device_->setVisible(playlist_selected);
+#endif
+
 }
 
 void PlaylistListContainer::ItemDoubleClicked(const QModelIndex &proxy_idx) {
@@ -523,12 +533,6 @@ void PlaylistListContainer::contextMenuEvent(QContextMenuEvent *e) {
     menu_->addAction(action_copy_to_device_);
 #endif
   }
-
-  action_remove_->setVisible(ui_->tree->ItemsSelected());
-  action_save_playlist_->setVisible(ui_->tree->ItemsSelected());
-#ifndef Q_OS_WIN32
-  action_copy_to_device_->setVisible(ui_->tree->ItemsSelected());
-#endif
 
   menu_->popup(e->globalPos());
 
