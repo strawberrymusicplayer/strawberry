@@ -84,7 +84,7 @@ const int CollectionModel::kPrettyCoverSize = 32;
 
 namespace {
 constexpr char kPixmapDiskCacheDir[] = "pixmapcache";
-constexpr char kVariousArtists[] = QT_TR_NOOP("Various artists");
+constexpr char kVariousArtists[] = "Various artists";
 }  // namespace
 
 CollectionModel::CollectionModel(const SharedPtr<CollectionBackend> backend, const SharedPtr<AlbumCoverLoader> albumcover_loader, QObject *parent)
@@ -1182,7 +1182,7 @@ CollectionItem *CollectionModel::CreateCompilationArtistNode(CollectionItem *par
   parent->compilation_artist_node_->compilation_artist_node_ = nullptr;
   if (parent != root_ && !parent->container_key.isEmpty()) parent->compilation_artist_node_->container_key.append(parent->container_key + u'-');
   parent->compilation_artist_node_->container_key.append(u'\\' + QLatin1String(kVariousArtists));
-  parent->compilation_artist_node_->display_text = QLatin1String(kVariousArtists);
+  parent->compilation_artist_node_->display_text = tr("Various artists");
   parent->compilation_artist_node_->sort_text = " various"_L1;
   parent->compilation_artist_node_->container_level = parent->container_level + 1;
 

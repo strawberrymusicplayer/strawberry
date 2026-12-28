@@ -48,6 +48,7 @@
 #include <QPersistentModelIndex>
 #include <QItemSelectionModel>
 #include <QScrollBar>
+#include <QTranslator>
 #include <QTreeView>
 #include <QTemporaryDir>
 #include <QThreadPool>
@@ -305,6 +306,37 @@ TEST_F(CollectionModelTest, CompilationAlbums) {
   QModelIndex album_index = model_->index(0, 0, va_index);
   EXPECT_EQ(model_->data(album_index).toString(), u"Album"_s);
   EXPECT_TRUE(model_->hasChildren(album_index));
+
+}
+
+// The text of the node with the compilations is translated, the key of the container isn't.
+TEST_F(CollectionModelTest, VariousArtistsIsTranslated) {
+
+  class VariousArtistsTranslator : public QTranslator {
+   public:
+    QString translate(const char *context, const char *source_text, const char *disambiguation, const int n) const override {
+      Q_UNUSED(disambiguation)
+      Q_UNUSED(n)
+      if (qstrcmp(context, "CollectionModel") != 0 || qstrcmp(source_text, "Various artists") != 0) return QString();
+      return u"Diverse artister"_s;
+    }
+    bool isEmpty() const override { return false; }
+  };
+
+  VariousArtistsTranslator translator;
+  ASSERT_TRUE(QCoreApplication::installTranslator(&translator));
+
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_compilation(true);
+  song.set_mtime(0);
+  song.set_ctime(0);
+  AddSong(song);
+
+  ASSERT_EQ(1, model_->rowCount(QModelIndex()));
+  const QModelIndex various_artists_index = model_->index(0, 0, QModelIndex());
+  EXPECT_EQ(u"Diverse artister"_s, various_artists_index.data().toString());
+  EXPECT_EQ(u"\\Various artists"_s, model_->data(various_artists_index, CollectionModel::Role_ContainerKey).toString());
 
 }
 
