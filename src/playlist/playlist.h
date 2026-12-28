@@ -373,6 +373,8 @@ class Playlist : public QAbstractListModel {
   // This starts restoring the playlist again when it failed before, so is_restoring() can be true after this.
   void SavePending();
 
+  void CancelFileTasks();
+
  public Q_SLOTS:
   void set_current_row(const int i, const Playlist::AutoScroll autoscroll = Playlist::AutoScroll::Maybe, const bool is_stopping = false, const bool force_inform = false);
   void Paused();
@@ -406,6 +408,7 @@ class Playlist : public QAbstractListModel {
  Q_SIGNALS:
   void PendingInsertsCancelled();
   void PendingInsertsFinished();
+  void FileTasksCancelled();
   // Emitted when items were generated for the dynamic playlist, before they are inserted, or when generating them was cancelled.
   void DynamicItemsGenerated();
   void RestoreFinished();
@@ -619,6 +622,8 @@ class Playlist : public QAbstractListModel {
   // A song was played, or the last played song was reset, before the saved items were restored, it's newer than the saved last played song.
   bool last_played_changed_before_restored_;
 
+  QFuture<PlaylistItemPtrList> restore_cue_future_;
+
   // The sort to do when the saved items are restored, the column is -1 to stop treating the playlist as sorted.
   struct PendingSort {
     int column;
@@ -639,6 +644,7 @@ class Playlist : public QAbstractListModel {
   // The number of pending items which are not being generated yet, since only one batch is generated at a time.
   int dynamic_items_queued_;
   int pending_inserts_;
+  bool file_tasks_cancelled_;
   quint64 dynamic_generation_;
   QPointer<PlaylistGeneratorInserter> dynamic_inserter_;
 

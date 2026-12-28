@@ -189,6 +189,7 @@ Playlist::Playlist(const SharedPtr<TaskManager> task_manager,
       dynamic_items_pending_(0),
       dynamic_items_queued_(0),
       pending_inserts_(0),
+      file_tasks_cancelled_(false),
       dynamic_generation_(0),
       auto_sort_(false),
       is_sorted_(false),
@@ -1749,7 +1750,7 @@ void Playlist::InsertSongs(const SongList &songs, const int pos, const bool play
 
 void Playlist::LoadMissingMetadata(const PlaylistItemPtrList &items) {
 
-  if (!task_manager_ || !tagger_client_ || !collection_backend_) return;
+  if (!task_manager_ || !tagger_client_ || !collection_backend_ || file_tasks_cancelled_) return;
 
   SongList songs;
   QSet<QUuid> uuids;
@@ -2490,16 +2491,24 @@ void Playlist::StartRestore() {
       return;
     }
     // The CUE sheets are read in the file threads, since they can be on a slow or unreachable network share.
-    QFuture<PlaylistItemPtrList> cue_future = QtConcurrent::run(FileThreadPool(), [playlist_backend = playlist_backend_](PlaylistItemPtrList items) {
+    restore_cue_future_ = QtConcurrent::run(FileThreadPool(), [playlist_backend = playlist_backend_](PlaylistItemPtrList items) {
       playlist_backend->RestoreCueData(items);
       return items;
     }, loaded_items.value());
     QFutureWatcher<PlaylistItemPtrList> *cue_watcher = new QFutureWatcher<PlaylistItemPtrList>(this);
-    QObject::connect(cue_watcher, &QFutureWatcher<PlaylistItemPtrList>::finished, this, [this, cue_watcher]() {
+    // When the playlist is cleared, the restore is done without waiting for the CUE step, which can be waiting for a file thread, or reading a CUE sheet on an unreachable share.
+    const auto cue_step_done = [this, cue_watcher]() {
+      QObject::disconnect(cue_watcher, nullptr, this, nullptr);
       cue_watcher->deleteLater();
-      ItemsLoaded(cue_watcher->result());
-    });
-    cue_watcher->setFuture(cue_future);
+      // The future holds the items, which are not kept after they are restored.
+      restore_cue_future_ = QFuture<PlaylistItemPtrList>();
+      ItemsLoaded(cue_watcher->isCanceled() ? std::nullopt : std::optional<PlaylistItemPtrList>(cue_watcher->result()));
+    };
+    QObject::connect(cue_watcher, &QFutureWatcher<PlaylistItemPtrList>::finished, this, cue_step_done);
+    QObject::connect(cue_watcher, &QFutureWatcher<PlaylistItemPtrList>::canceled, this, cue_step_done);
+    cue_watcher->setFuture(restore_cue_future_);
+    // The file threads are shared by the playlists, the CUE step of a deleted playlist is skipped, so the other playlists and exiting don't wait for it.
+    QObject::connect(cue_watcher, &QObject::destroyed, cue_watcher, [future = restore_cue_future_]() mutable { future.cancel(); });
   });
   watcher->setFuture(future);
 
@@ -3200,6 +3209,7 @@ void Playlist::Clear() {
 
   // If loading songs from session restore async, don't insert them
   cancel_restore_ = true;
+  restore_cue_future_.cancel();
   restore_failed_ = false;
   DropPendingSort();
 
@@ -4013,7 +4023,7 @@ QFuture<QSet<QString>> Playlist::CheckLocalFiles(const std::function<void(const 
     const QUrl url = item->EffectiveMetadata().url();
     if (url.isLocalFile()) filenames << url.toLocalFile();
   }
-  if (filenames.isEmpty()) return QFuture<QSet<QString>>();
+  if (filenames.isEmpty() || file_tasks_cancelled_) return QFuture<QSet<QString>>();
 
   // Checking files on a slow or unreachable network share can take long, so it's not done in the GUI thread.
   QFuture<QSet<QString>> future = QtConcurrent::run(FileThreadPool(), [filenames](QPromise<QSet<QString>> &promise) {
@@ -4035,8 +4045,16 @@ QFuture<QSet<QString>> Playlist::CheckLocalFiles(const std::function<void(const 
   watcher->setFuture(future);
   // The file threads are shared by the playlists, the check of a deleted playlist is skipped, or stopped at the next file, so the checks of the other playlists and exiting don't wait for it.
   QObject::connect(watcher, &QObject::destroyed, watcher, [future]() mutable { future.cancel(); });
+  QObject::connect(this, &Playlist::FileTasksCancelled, watcher, [future]() mutable { future.cancel(); });
 
   return future;
+
+}
+
+void Playlist::CancelFileTasks() {
+
+  file_tasks_cancelled_ = true;
+  Q_EMIT FileTasksCancelled();
 
 }
 

@@ -2882,6 +2882,50 @@ TEST_F(PlaylistMissingMetadataTest, MissingMetadataIsLoadedWhileGlobalThreadPool
 
 }
 
+// Regression test: when exiting, the file checks and tag loads waiting for the file threads were still done, so exiting waited for all of them when the threads were busy with files on an unreachable share.
+TEST_F(PlaylistMissingMetadataTest, ExitingSkipsFileTasksWhichHaveNotStarted) {
+
+  WaitForOpenPlaylistsRestored();
+  Playlist *playlist = playlist_manager_->current();
+
+  // Keep the file threads busy, like reading files on an unreachable share.
+  QThreadPool *thread_pool = Playlist::FileThreadPool();
+  const SharedPtr<QSemaphore> semaphore = make_shared<QSemaphore>();
+  const SharedPtr<QSemaphore> started = make_shared<QSemaphore>();
+  const int thread_count = thread_pool->maxThreadCount();
+  for (int i = 0; i < thread_count; ++i) {
+    thread_pool->start([semaphore, started]() {
+      started->release();
+      semaphore->acquire();
+    });
+  }
+  QScopeGuard release_threads([semaphore, thread_count]() { semaphore->release(thread_count); });
+  ASSERT_TRUE(started->tryAcquire(thread_count, 5000));
+
+  // The tags of the songs are loaded, and the missing file is removed, when the file threads are free.
+  playlist->InsertItemCopies(PlaylistItemPtrList() << MakeUnloadedItem(u"first.flac"_s) << MakeUnloadedItem(u"missing.flac"_s, false));
+  ASSERT_EQ(2, playlist->rowCount(QModelIndex()));
+  playlist->RemoveUnavailableSongs();
+
+  QSignalSpy spy(&*playlist_manager_, &PlaylistManager::PendingPlaylistsSaved);
+  playlist_manager_->SavePendingPlaylistsAsync();
+  ASSERT_EQ(1, spy.count());
+
+  release_threads.dismiss();
+  semaphore->release(thread_count);
+  ASSERT_TRUE(thread_pool->waitForDone(10000));
+  QCoreApplication::processEvents();
+  EXPECT_FALSE(IsLoaded(playlist->item_at(0)));
+  EXPECT_EQ(2, playlist->rowCount(QModelIndex()));
+
+  // No new file checks are started after that.
+  playlist->RemoveUnavailableSongs();
+  ASSERT_TRUE(thread_pool->waitForDone(10000));
+  QCoreApplication::processEvents();
+  EXPECT_EQ(2, playlist->rowCount(QModelIndex()));
+
+}
+
 // Regression test: a song edited in the playlist was only saved after the file was written and read again, so the edit was lost in the playlist when it was closed before that.
 TEST_F(PlaylistMissingMetadataTest, EditIsSavedWhenPlaylistIsClosed) {
 

@@ -3045,6 +3045,71 @@ TEST_F(PlaylistTest, CueSheetsAreReadInFileThreadsWhenRestoring) {
 
 }
 
+// Regression test: a playlist cleared while its CUE sheets were waiting for a file thread kept restoring until a file thread was free, and exiting waited for it.
+TEST_F(PlaylistTest, ClearedPlaylistDoesNotWaitForCueSheets) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  SharedPtr<Database> database = std::make_shared<Database>(nullptr, nullptr, temp_dir.filePath(u"strawberry.db"_s));
+  SharedPtr<PlaylistBackend> playlist_backend = std::make_shared<PlaylistBackend>(database, tagger_client_, nullptr);
+
+  const QString cue_path = temp_dir.filePath(u"album.cue"_s);
+  {
+    QFile cue_file(cue_path);
+    ASSERT_TRUE(cue_file.open(QIODevice::WriteOnly));
+    cue_file.write("FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"CUE title\"\n    INDEX 01 00:00:00\n");
+  }
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, temp_dir.filePath(u"album.flac"_s)));
+  Song cue_song(Song::Source::LocalFile);
+  cue_song.Init(u"Saved title"_s, u"Artist"_s, u"Album"_s, 0, 180'000'000'000LL);
+  cue_song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"album.flac"_s)));
+  cue_song.set_cue_path(cue_path);
+  cue_song.set_filetype(Song::FileType::FLAC);
+  cue_song.set_valid(true);
+  const int cue_playlist_id = playlist_backend->CreatePlaylist(u"CUE"_s, QString());
+  ASSERT_NE(-1, cue_playlist_id);
+  playlist_backend->SavePlaylist(cue_playlist_id, PlaylistItemSaveDataList() << std::make_shared<SongPlaylistItem>(cue_song)->CreateSaveData(), -1, nullptr);
+
+  {
+    // Keep the file threads busy, like checks of files on an unreachable share.
+    QThreadPool *thread_pool = Playlist::FileThreadPool();
+    const SharedPtr<QSemaphore> semaphore = std::make_shared<QSemaphore>();
+    const SharedPtr<QSemaphore> started = std::make_shared<QSemaphore>();
+    const int thread_count = thread_pool->maxThreadCount();
+    for (int i = 0; i < thread_count; ++i) {
+      thread_pool->start([semaphore, started]() {
+        started->release();
+        semaphore->acquire();
+      });
+    }
+    QScopeGuard release_threads([semaphore, thread_count]() { semaphore->release(thread_count); });
+    ASSERT_TRUE(started->tryAcquire(thread_count, 5000));
+
+    Playlist cue_playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, cue_playlist_id);
+    ASSERT_TRUE(QThreadPool::globalInstance()->waitForDone(5000));
+    QCoreApplication::processEvents();
+    ASSERT_TRUE(cue_playlist.is_restoring());
+
+    // The restore is done while the file threads are still busy.
+    QSignalSpy spy(&cue_playlist, &Playlist::RestoreDone);
+    cue_playlist.Clear();
+    EXPECT_TRUE(QTest::qWaitFor([&cue_playlist]() { return !cue_playlist.is_restoring(); }, 5000));
+    EXPECT_EQ(1, spy.count());
+    EXPECT_EQ(0, cue_playlist.rowCount(QModelIndex()));
+
+    // The CUE sheet is not inserted when the file threads are free.
+    release_threads.dismiss();
+    semaphore->release(thread_count);
+    ASSERT_TRUE(thread_pool->waitForDone(5000));
+    QCoreApplication::processEvents();
+    EXPECT_EQ(1, spy.count());
+    EXPECT_EQ(0, cue_playlist.rowCount(QModelIndex()));
+  }
+
+  database->Close();
+
+}
+
 // Regression test: changes waiting for the save timer must be saved by SavePending() when exiting, since the timer would fire after the playlist backend exited.
 TEST_F(PlaylistTest, SavePendingSavesScheduledChanges) {
 

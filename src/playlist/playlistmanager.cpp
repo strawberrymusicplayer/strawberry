@@ -158,6 +158,7 @@ void PlaylistManager::SavePendingPlaylistsAsync() {
 
   for (const Data &data : std::as_const(playlists_)) {
     Playlist *playlist = data.p;
+    playlist->CancelFileTasks();
     // This can start restoring the playlist again when that failed before.
     if (!playlist->is_restoring()) playlist->SavePending();
     if (playlist->is_restoring()) {
@@ -170,6 +171,7 @@ void PlaylistManager::SavePendingPlaylistsAsync() {
   // The closed favorite playlists which are restoring save their pending changes when they are restored.
   for (const ClosedPlaylist &closed_playlist : std::as_const(closed_playlists_)) {
     Playlist *playlist = closed_playlist.playlist;
+    playlist->CancelFileTasks();
     // It can have changed after it was closed, like when songs which were still loading finished loading.
     if (!playlist->is_restoring()) playlist->SavePending();
     if (playlist->is_restoring()) {
