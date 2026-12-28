@@ -29,6 +29,11 @@
 #include <QString>
 #include <QAction>
 #include <QActionGroup>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QPushButton>
+#include <QSignalSpy>
 
 #include "includes/shared_ptr.h"
 #include "core/settings.h"
@@ -38,6 +43,7 @@
 #include "collection/collectionmodel.h"
 #include "collection/collectionfilter.h"
 #include "collection/collectionfilterwidget.h"
+#include "collection/groupbydialog.h"
 #include "collection/savedgroupingmanager.h"
 #include "widgets/searchfield.h"
 
@@ -108,6 +114,73 @@ TEST(CollectionFilterWidgetTest, ReturnPressedAppliesDelayedFilter) {
   Q_EMIT search_field->returnPressed();
   EXPECT_EQ(1, return_pressed);
   EXPECT_EQ(u"abba"_s, filter_string);
+
+}
+
+// Regression test: the choices of a cancelled advanced grouping dialog were still shown the next time it was opened.
+TEST(CollectionFilterWidgetTest, CancelledAdvancedGroupingIsNotKept) {
+
+  GroupByDialog dialog;
+  QComboBox *combobox_first = dialog.findChild<QComboBox*>(u"combobox_first"_s);
+  QComboBox *combobox_second = dialog.findChild<QComboBox*>(u"combobox_second"_s);
+  QComboBox *combobox_third = dialog.findChild<QComboBox*>(u"combobox_third"_s);
+  QCheckBox *checkbox_separate_albums = dialog.findChild<QCheckBox*>(u"checkbox_separate_albums_by_grouping"_s);
+  QDialogButtonBox *buttonbox = dialog.findChild<QDialogButtonBox*>();
+  ASSERT_NE(nullptr, combobox_first);
+  ASSERT_NE(nullptr, combobox_second);
+  ASSERT_NE(nullptr, combobox_third);
+  ASSERT_NE(nullptr, checkbox_separate_albums);
+  ASSERT_NE(nullptr, buttonbox);
+
+  const auto choices = [&]() {
+    return QList<int>() << combobox_first->currentIndex() << combobox_second->currentIndex() << combobox_third->currentIndex() << (checkbox_separate_albums->isChecked() ? 1 : 0);
+  };
+  const auto change_choices = [&]() {
+    combobox_first->setCurrentIndex(combobox_first->currentIndex() + 1);
+    combobox_second->setCurrentIndex(combobox_second->currentIndex() + 1);
+    combobox_third->setCurrentIndex(combobox_third->currentIndex() + 1);
+    checkbox_separate_albums->toggle();
+  };
+
+  QSignalSpy spy(&dialog, &GroupByDialog::Accepted);
+
+  // Cancelled before a grouping was set, the defaults are shown again.
+  const QList<int> default_choices = choices();
+  dialog.show();
+  change_choices();
+  buttonbox->button(QDialogButtonBox::Cancel)->click();
+  EXPECT_FALSE(dialog.isVisible());
+  EXPECT_EQ(default_choices, choices());
+
+  // The grouping of the collection, closing the window is the same as cancelling.
+  dialog.CollectionGroupingChanged(CollectionModel::Grouping(CollectionModel::GroupBy::Genre, CollectionModel::GroupBy::Artist, CollectionModel::GroupBy::Album), true);
+  const QList<int> collection_choices = choices();
+  EXPECT_NE(default_choices, collection_choices);
+  dialog.show();
+  change_choices();
+  dialog.close();
+  EXPECT_FALSE(dialog.isVisible());
+  EXPECT_EQ(collection_choices, choices());
+
+  // Reset only changes the choices, so it's cancelled too.
+  dialog.show();
+  buttonbox->button(QDialogButtonBox::Reset)->click();
+  EXPECT_EQ(default_choices, choices());
+  buttonbox->button(QDialogButtonBox::Cancel)->click();
+  EXPECT_EQ(collection_choices, choices());
+  EXPECT_EQ(0, spy.count());
+
+  // The accepted choices are kept when the dialog is cancelled the next time, also when it's not informed of the new grouping.
+  dialog.show();
+  change_choices();
+  const QList<int> accepted_choices = choices();
+  buttonbox->button(QDialogButtonBox::Ok)->click();
+  EXPECT_EQ(1, spy.count());
+  dialog.show();
+  change_choices();
+  buttonbox->button(QDialogButtonBox::Cancel)->click();
+  EXPECT_EQ(accepted_choices, choices());
+  EXPECT_EQ(1, spy.count());
 
 }
 

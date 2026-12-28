@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -86,10 +86,14 @@ int ComboBoxIndexForGroupBy(const CollectionModel::GroupBy group_by) {
 
 }  // namespace
 
-GroupByDialog::GroupByDialog(QWidget *parent) : QDialog(parent), ui_(make_unique<Ui_GroupByDialog>()) {
+GroupByDialog::GroupByDialog(QWidget *parent)
+    : QDialog(parent),
+      ui_(make_unique<Ui_GroupByDialog>()),
+      separate_albums_by_grouping_(false) {
 
   ui_->setupUi(this);
   Reset();
+  grouping_ = SelectedGrouping();
 
   QObject::connect(ui_->buttonbox->button(QDialogButtonBox::Reset), &QPushButton::clicked, this, &GroupByDialog::Reset);
 
@@ -108,19 +112,35 @@ void GroupByDialog::Reset() {
 
 }
 
+CollectionModel::Grouping GroupByDialog::SelectedGrouping() const {
+
+  return CollectionModel::Grouping(
+    GroupByForComboBoxIndex(ui_->combobox_first->currentIndex()),
+    GroupByForComboBoxIndex(ui_->combobox_second->currentIndex()),
+    GroupByForComboBoxIndex(ui_->combobox_third->currentIndex()));
+
+}
+
 void GroupByDialog::accept() {
 
-  Q_EMIT Accepted(CollectionModel::Grouping(
-      GroupByForComboBoxIndex(ui_->combobox_first->currentIndex()),
-      GroupByForComboBoxIndex(ui_->combobox_second->currentIndex()),
-      GroupByForComboBoxIndex(ui_->combobox_third->currentIndex())),
-    ui_->checkbox_separate_albums_by_grouping->isChecked()
-   );
+  grouping_ = SelectedGrouping();
+  separate_albums_by_grouping_ = ui_->checkbox_separate_albums_by_grouping->isChecked();
+  Q_EMIT Accepted(grouping_, separate_albums_by_grouping_);
   QDialog::accept();
 
 }
 
+void GroupByDialog::reject() {
+
+  CollectionGroupingChanged(grouping_, separate_albums_by_grouping_);
+  QDialog::reject();
+
+}
+
 void GroupByDialog::CollectionGroupingChanged(const CollectionModel::Grouping g, const bool separate_albums_by_grouping) {
+
+  grouping_ = g;
+  separate_albums_by_grouping_ = separate_albums_by_grouping;
 
   ui_->combobox_first->setCurrentIndex(ComboBoxIndexForGroupBy(g[0]));
   ui_->combobox_second->setCurrentIndex(ComboBoxIndexForGroupBy(g[1]));
