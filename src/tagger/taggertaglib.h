@@ -87,8 +87,26 @@ class TaggerTagLib : public TaggerBase {
   TaggerResult SaveSongRating(const QString &filename, const float rating) const override;
   TaggerResult SaveSongLyrics(const QString &filename, const QString &lyrics) const override;
   TaggerResult SaveSongSyncedLyrics(const QString &filename, const QString &synced_lyrics) const override;
+  // The translation has its own tag which other players don't show as the lyrics, the lyrics tags are not changed.
+  TaggerResult SaveSongLyricsTranslation(const QString &filename, const QString &translation) const;
+  // The translation is empty when the file has none.
+  TaggerResult LoadSongLyricsTranslation(const QString &filename, QString &translation) const;
 
  private:
+  // The tag of the file which has the lyrics translation, only one of them is set.
+  struct LyricsTranslationTag {
+    TagLib::ID3v2::Tag *id3v2 = nullptr;
+    TagLib::Ogg::XiphComment *vorbis_comment = nullptr;
+    TagLib::APE::Tag *ape = nullptr;
+    TagLib::MP4::Tag *mp4 = nullptr;
+    TagLib::ASF::Tag *asf = nullptr;
+    bool valid() const { return id3v2 || vorbis_comment || ape || mp4 || asf; }
+  };
+  // When create is false, a tag which the file does not have is not created.
+  static LyricsTranslationTag FindLyricsTranslationTag(TagLib::File *file, const bool create);
+  static QString LyricsTranslation(const LyricsTranslationTag &tag);
+  void SetLyricsTranslation(const LyricsTranslationTag &tag, const QString &translation) const;
+
   static void ClearTags(Song &song);
   static bool IsVariousArtists(const Song &song);
   static QString CompilationValue(const Song &song, const bool has_compilation);

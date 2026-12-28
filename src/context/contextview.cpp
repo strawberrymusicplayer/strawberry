@@ -58,6 +58,8 @@
 #include <QShowEvent>
 #include <QHideEvent>
 #include <QTimer>
+#include <QPropertyAnimation>
+#include <QEasingCurve>
 #include <QTextDocument>
 #include <QTextCursor>
 #include <QTextBlock>
@@ -77,6 +79,7 @@
 #include "covermanager/albumcoverchoicecontroller.h"
 #include "lyrics/lyricsfetcher.h"
 #include "lyrics/lyricssearchresult.h"
+#include "lyrics/lyricstranslationclient.h"
 #include "constants/contextsettings.h"
 #include "constants/timeconstants.h"
 
@@ -88,6 +91,9 @@ using namespace Qt::Literals::StringLiterals;
 namespace {
 
 constexpr qint64 kSyncedLyricsMaxUpdateTimeMs = 250;
+constexpr int kScrollDelayMs = 50;
+constexpr int kScrollDurationMs = 300;
+constexpr qint64 kManualScrollPauseMs = 5000;
 
 constexpr char kSongCount[] = QT_TRANSLATE_N_NOOP("ContextView", "%n song(s)");
 constexpr char kArtistCount[] = QT_TRANSLATE_N_NOOP("ContextView", "%n artist(s)");
@@ -109,7 +115,11 @@ ContextView::ContextView(QWidget *parent)
       collectionview_(nullptr),
       album_cover_choice_controller_(nullptr),
       lyrics_fetcher_(nullptr),
+      lyrics_translation_client_(nullptr),
       timer_synced_lyrics_(new QTimer(this)),
+      timer_scroll_(new QTimer(this)),
+      animation_scroll_(nullptr),
+      synced_lyrics_scroll_(ContextSettings::kDefaultSyncedLyricsScroll),
       menu_options_(new QMenu(this)),
       action_show_album_(nullptr),
       action_show_data_(nullptr),
@@ -147,8 +157,6 @@ ContextView::ContextView(QWidget *parent)
       lyrics_id_(-1),
       synced_lyrics_enabled_(ContextSettings::kDefaultSyncedLyrics),
       synced_lyrics_click_to_seek_(ContextSettings::kDefaultSyncedLyricsClickToSeek),
-      synced_lyrics_bold_(ContextSettings::kDefaultSyncedLyricsBold),
-      synced_lyrics_italic_(ContextSettings::kDefaultSyncedLyricsItalic),
       synced_lyrics_line_(-1),
       synced_lyrics_offset_msec_(0) {
 
@@ -285,9 +293,22 @@ ContextView::ContextView(QWidget *parent)
   timer_synced_lyrics_->setTimerType(Qt::PreciseTimer);
   QObject::connect(timer_synced_lyrics_, &QTimer::timeout, this, &ContextView::UpdateSyncedLyricsPosition);
 
+  timer_scroll_->setSingleShot(true);
+  timer_scroll_->setInterval(kScrollDelayMs);
+  QObject::connect(timer_scroll_, &QTimer::timeout, this, &ContextView::ScrollToSyncedLyricsLine);
+  animation_scroll_ = new QPropertyAnimation(scrollarea_->verticalScrollBar(), "value", this);
+  animation_scroll_->setDuration(kScrollDurationMs);
+  animation_scroll_->setEasingCurve(QEasingCurve::OutCubic);
+  // Only emitted when the user scrolls, not when the value is set.
+  QObject::connect(scrollarea_->verticalScrollBar(), &QScrollBar::actionTriggered, this, [this]() {
+    timer_scroll_->stop();
+    animation_scroll_->stop();
+    elapsed_manual_scroll_.start();
+  });
+
 }
 
-void ContextView::Init(CollectionView *collectionview, AlbumCoverChoiceController *album_cover_choice_controller, SharedPtr<Player> player, SharedPtr<LyricsProviders> lyrics_providers) {
+void ContextView::Init(CollectionView *collectionview, AlbumCoverChoiceController *album_cover_choice_controller, SharedPtr<Player> player, SharedPtr<LyricsProviders> lyrics_providers, SharedPtr<NetworkAccessManager> network, SharedPtr<TaggerClient> tagger_client) {
 
   collectionview_ = collectionview;
   album_cover_choice_controller_ = album_cover_choice_controller;
@@ -295,11 +316,13 @@ void ContextView::Init(CollectionView *collectionview, AlbumCoverChoiceControlle
 
   widget_album_->Init(album_cover_choice_controller_);
   lyrics_fetcher_ = new LyricsFetcher(lyrics_providers, this);
+  lyrics_translation_client_ = new LyricsTranslationClient(network, tagger_client, this);
 
   QObject::connect(collectionview_, &CollectionView::TotalSongCountUpdated_, this, &ContextView::UpdateNoSong);
   QObject::connect(collectionview_, &CollectionView::TotalArtistCountUpdated_, this, &ContextView::UpdateNoSong);
   QObject::connect(collectionview_, &CollectionView::TotalAlbumCountUpdated_, this, &ContextView::UpdateNoSong);
   QObject::connect(lyrics_fetcher_, &LyricsFetcher::LyricsFetched, this, &ContextView::UpdateLyrics);
+  QObject::connect(lyrics_translation_client_, &LyricsTranslationClient::TranslationFinished, this, &ContextView::TranslationFinished);
 
   AddActions();
 
@@ -314,11 +337,16 @@ void ContextView::showEvent(QShowEvent *e) {
     UpdateSyncedLyricsPosition();
   }
 
+  // The lyrics are not translated while hidden.
+  TranslateLyrics();
+
 }
 
 void ContextView::hideEvent(QHideEvent *e) {
 
   timer_synced_lyrics_->stop();
+  timer_scroll_->stop();
+  animation_scroll_->stop();
 
   QWidget::hideEvent(e);
 
@@ -380,6 +408,15 @@ void ContextView::LyricsContextMenu(const QPoint pos) {
     QAction *first_action = menu->actions().value(0);
     menu->insertAction(first_action, action_seek_to_line_);
     menu->insertSeparator(first_action);
+  }
+
+  if (!synced_lyrics_lines_.isEmpty()) {
+    menu->addSeparator();
+    QAction *action_scroll_to_line = menu->addAction(tr("Scroll to current line"));
+    QObject::connect(action_scroll_to_line, &QAction::triggered, this, [this]() {
+      elapsed_manual_scroll_.invalidate();
+      ScrollToSyncedLyricsLine();
+    });
   }
 
   if (action_edit_lyrics_ && song_playing_.is_valid() && song_playing_.IsEditable()) {
@@ -461,11 +498,19 @@ void ContextView::ReloadSettings() {
   font_normal_.setFamily(s.value(ContextSettings::kFontNormal, default_font).toString());
   // The default font can have a pixel size instead of a point size, then the point size is not positive either.
   if (font_size_normal > 0) font_normal_.setPointSizeF(font_size_normal);
-  synced_lyrics_bold_ = s.value(ContextSettings::kSyncedLyricsBold, ContextSettings::kDefaultSyncedLyricsBold).toBool();
-  synced_lyrics_italic_ = s.value(ContextSettings::kSyncedLyricsItalic, ContextSettings::kDefaultSyncedLyricsItalic).toBool();
-  synced_lyrics_color_ = s.value(ContextSettings::kSyncedLyricsSystemColor, ContextSettings::kDefaultSyncedLyricsSystemColor).toBool()
-                            ? QColor() : s.value(ContextSettings::kSyncedLyricsColor).value<QColor>();
+  synced_lyrics_scroll_ = s.value(ContextSettings::kSyncedLyricsScroll, ContextSettings::kDefaultSyncedLyricsScroll).toBool();
+  synced_lyrics_format_ = LyricsStyleFormat(s, {ContextSettings::kSyncedLyricsCustomFont, ContextSettings::kSyncedLyricsFont, ContextSettings::kSyncedLyricsFontSize, ContextSettings::kSyncedLyricsBold, ContextSettings::kSyncedLyricsItalic, ContextSettings::kSyncedLyricsUnderline, ContextSettings::kSyncedLyricsSystemColor, ContextSettings::kSyncedLyricsColor, ContextSettings::kDefaultSyncedLyricsBold, ContextSettings::kDefaultSyncedLyricsItalic}, font_normal_);
+  translated_lyrics_format_ = LyricsStyleFormat(s, {ContextSettings::kTranslatedLyricsCustomFont, ContextSettings::kTranslatedLyricsFont, ContextSettings::kTranslatedLyricsFontSize, ContextSettings::kTranslatedLyricsBold, ContextSettings::kTranslatedLyricsItalic, ContextSettings::kTranslatedLyricsUnderline, ContextSettings::kTranslatedLyricsSystemColor, ContextSettings::kTranslatedLyricsColor, ContextSettings::kDefaultTranslatedLyricsBold, ContextSettings::kDefaultTranslatedLyricsItalic}, font_normal_);
+  current_translated_lyrics_format_ = translated_lyrics_format_;
+  if (s.value(ContextSettings::kCurrentTranslatedLyricsCustomStyle, ContextSettings::kDefaultCurrentTranslatedLyricsCustomStyle).toBool()) {
+    current_translated_lyrics_format_ = LyricsStyleFormat(s, {ContextSettings::kCurrentTranslatedLyricsCustomFont, ContextSettings::kCurrentTranslatedLyricsFont, ContextSettings::kCurrentTranslatedLyricsFontSize, ContextSettings::kCurrentTranslatedLyricsBold, ContextSettings::kCurrentTranslatedLyricsItalic, ContextSettings::kCurrentTranslatedLyricsUnderline, ContextSettings::kCurrentTranslatedLyricsSystemColor, ContextSettings::kCurrentTranslatedLyricsColor, ContextSettings::kDefaultCurrentTranslatedLyricsBold, ContextSettings::kDefaultTranslatedLyricsItalic}, font_normal_);
+  }
   s.endGroup();
+
+  // The lyrics text is set again when the translation in it is no longer right, because the service, the language or the style of the translation can be different.
+  if (translation_shown_) synced_lyrics_shown_.clear();
+  // A failed translation is tried again.
+  if (lyrics_translation_client_->ReloadSettings() || !translation_error_.isEmpty()) ClearTranslation();
 
   UpdateFonts();
   // Refresh the current line even when playback is paused or its timestamp has not changed.
@@ -516,6 +561,9 @@ void ContextView::Stopped() {
   synced_lyrics_lines_.clear();
   synced_lyrics_line_ = -1;
   timer_synced_lyrics_->stop();
+  lyrics_lines_.clear();
+  ClearTranslation();
+  lyrics_translation_client_->SetPlayingFile(QString());
   // Ignore a pending lyrics search, so a late result does not show lyrics or restart the timer with no song playing.
   lyrics_id_ = -1;
   image_original_ = QImage();
@@ -551,6 +599,8 @@ void ContextView::SongChanged(const Song &song) {
     fetched_lyrics_provider_.clear();
     lyrics_id_ = -1;
     lyrics_tried_ = false;
+    elapsed_manual_scroll_.invalidate();
+    lyrics_translation_client_->SetPlayingFile(song_playing_.url().toLocalFile());
     SetSong();
   }
 
@@ -771,6 +821,7 @@ void ContextView::SetLyricsText() {
     timer_synced_lyrics_->stop();
     textedit_play_lyrics_->Clear();
     textedit_play_lyrics_->hide();
+    SetLyricsLines(QStringList());
     return;
   }
 
@@ -807,8 +858,11 @@ void ContextView::SetLyricsText() {
       synced_lyrics_line_ = -1;
       SetSyncedLyricsText(synced_lyrics_provider);
       textedit_play_lyrics_->show();
+      ScheduleScrollToSyncedLyricsLine();
     }
     UpdateSyncedLyricsPosition();
+    // The text can be unchanged when the translation was turned on.
+    TranslateLyrics();
     return;
   }
 
@@ -819,24 +873,44 @@ void ContextView::SetLyricsText() {
   timer_synced_lyrics_->stop();
 
   QString text;
+  QString provider_text;
+  bool translate = true;
   if (!lyrics_.isEmpty()) {
     text = lyrics_;
   }
   else if (!fetched_lyrics_.isEmpty()) {
     text = fetched_lyrics_;
     if (!fetched_lyrics_provider_.isEmpty()) {
-      text += "\n\n"_L1 + LyricsProviderText(fetched_lyrics_provider_) + u'\n';
+      provider_text = "\n\n"_L1 + LyricsProviderText(fetched_lyrics_provider_) + u'\n';
+    }
+    else {
+      // The text that no lyrics were found.
+      translate = false;
     }
   }
 
   if (text.isEmpty()) {
     textedit_play_lyrics_->Clear();
     textedit_play_lyrics_->hide();
+    SetLyricsLines(QStringList());
   }
   else {
     // Lyrics are plain text, rich text detection would render lyrics starting with something like a tag as HTML.
     textedit_play_lyrics_->SetPlainText(text);
+    QStringList lines;
+    if (translate) {
+      for (QTextBlock block = textedit_play_lyrics_->document()->begin(); block.isValid(); block = block.next()) {
+        lines << block.text().replace(QChar(QChar::LineSeparator), u' ');
+      }
+    }
+    if (!provider_text.isEmpty()) {
+      QTextCursor cursor(textedit_play_lyrics_->document());
+      cursor.movePosition(QTextCursor::End);
+      cursor.insertText(provider_text);
+      textedit_play_lyrics_->updateGeometry();
+    }
     textedit_play_lyrics_->show();
+    SetLyricsLines(lines);
   }
 
 }
@@ -859,16 +933,20 @@ void ContextView::SetSyncedLyricsText(const QString &provider) {
 
   // One block per line, so the block number is the line number when marking the active line.
   // Characters which insertText() turns into a new block are replaced, otherwise the block numbers would no longer match the lines.
+  // The line separator is replaced too, it separates the line from the translation in the same block.
   textedit_play_lyrics_->Clear();
   QTextCursor cursor(textedit_play_lyrics_->document());
   const QTextCharFormat char_format;
+  QStringList lines;
+  lines.reserve(synced_lyrics_lines_.size());
   for (qsizetype i = 0; i < synced_lyrics_lines_.size(); ++i) {
     if (i > 0) cursor.insertBlock();
     QString text = synced_lyrics_lines_.at(i).text;
-    for (const QChar c : {QChar(u'\r'), QChar(u'\n'), QChar(QChar::ParagraphSeparator), QChar(0xFDD0), QChar(0xFDD1)}) {
+    for (const QChar c : {QChar(u'\r'), QChar(u'\n'), QChar(QChar::ParagraphSeparator), QChar(QChar::LineSeparator), QChar(0xFDD0), QChar(0xFDD1)}) {
       text.replace(c, u' ');
     }
     cursor.insertText(text, char_format);
+    lines << text;
   }
 
   if (!provider.isEmpty()) {
@@ -876,6 +954,130 @@ void ContextView::SetSyncedLyricsText(const QString &provider) {
     cursor.insertBlock();
     cursor.insertText(LyricsProviderText(provider), char_format);
   }
+
+  textedit_play_lyrics_->updateGeometry();
+  UpdateLyricsCursor(textedit_play_lyrics_->viewport()->mapFromGlobal(QCursor::pos()));
+
+  SetLyricsLines(lines);
+
+}
+
+QTextCharFormat ContextView::LyricsStyleFormat(const Settings &s, const LyricsStyleSettings &style, const QFont &default_font) {
+
+  QTextCharFormat char_format;
+  // Without a custom font, the format has no font, so the text has the font of the lyrics.
+  if (s.value(style.custom_font, false).toBool()) {
+    char_format.setFontFamilies(QStringList() << s.value(style.font, default_font.family()).toString());
+    const qreal font_size = s.value(style.font_size, default_font.pointSizeF()).toReal();
+    if (font_size > 0) char_format.setFontPointSize(font_size);
+  }
+  char_format.setFontWeight(s.value(style.bold, style.default_bold).toBool() ? QFont::Bold : QFont::Normal);
+  char_format.setFontItalic(s.value(style.italic, style.default_italic).toBool());
+  char_format.setFontUnderline(s.value(style.underline, false).toBool());
+  if (!s.value(style.system_color, true).toBool()) {
+    const QColor color = s.value(style.color).value<QColor>();
+    if (color.isValid()) char_format.setForeground(color);
+  }
+
+  return char_format;
+
+}
+
+void ContextView::SetLyricsLines(const QStringList &lines) {
+
+  // The text was replaced.
+  lyrics_lines_ = lines;
+  translation_shown_ = false;
+
+  TranslateLyrics();
+
+}
+
+void ContextView::ClearTranslation() {
+
+  lyrics_translation_client_->Cancel();
+  translation_source_lines_.clear();
+  translated_lines_.clear();
+  translation_error_.clear();
+  translation_id_.reset();
+
+}
+
+void ContextView::TranslateLyrics() {
+
+  if (!lyrics_translation_client_) return;
+
+  if (lyrics_lines_ != translation_source_lines_) ClearTranslation();
+
+  if (lyrics_lines_.isEmpty() || !lyrics_translation_client_->config().enabled || translation_shown_ || translation_id_) return;
+
+  if (!translation_source_lines_.isEmpty()) {
+    ShowTranslation();
+    return;
+  }
+
+  // Only translate the lyrics when they are seen, translating is limited by the services. showEvent() translates them when the view is shown.
+  if (!isVisible()) return;
+
+  translation_source_lines_ = lyrics_lines_;
+  LyricsTranslationStorage::Lyrics lyrics;
+  lyrics.lines = lyrics_lines_;
+  // Only set for synchronized lyrics.
+  lyrics.times.reserve(synced_lyrics_lines_.size());
+  for (const Utilities::LRCLine &lrc_line : std::as_const(synced_lyrics_lines_)) lyrics.times << lrc_line.time;
+  // CUE tracks share one media file, so the translation can't be saved to it.
+  if (song_playing_.url().isLocalFile() && !song_playing_.has_cue()) lyrics.filename = song_playing_.url().toLocalFile();
+  translation_id_ = lyrics_translation_client_->Translate(lyrics);
+
+}
+
+void ContextView::TranslationFinished(const quint64 id, const QStringList &translated_lines, const QString &error) {
+
+  if (!translation_id_ || *translation_id_ != id) return;
+
+  translation_id_.reset();
+  translated_lines_ = translated_lines;
+  translation_error_ = error;
+
+  ShowTranslation();
+
+}
+
+void ContextView::ShowTranslation() {
+
+  // The text moves, so the line under the mouse can be another one.
+  CancelLyricsClick();
+
+  translation_shown_ = true;
+
+  // The translation is added to the block of the line, or replaces the text in it, so the block number is still the line number.
+  const bool replace = lyrics_translation_client_->config().replace;
+  QTextCursor cursor(textedit_play_lyrics_->document());
+  cursor.beginEditBlock();
+  for (qsizetype i = 0; i < std::min(translated_lines_.size(), lyrics_lines_.size()); ++i) {
+    if (translated_lines_.at(i).isEmpty()) continue;
+    const QTextBlock block = textedit_play_lyrics_->document()->findBlockByNumber(static_cast<int>(i));
+    if (!block.isValid()) break;
+    if (replace) {
+      cursor.setPosition(block.position());
+      cursor.setPosition(block.position() + block.length() - 1, QTextCursor::KeepAnchor);
+      cursor.insertText(translated_lines_.at(i), QTextCharFormat());
+      continue;
+    }
+    cursor.setPosition(block.position() + block.length() - 1);
+    cursor.insertText(QString(QChar(QChar::LineSeparator)), QTextCharFormat());
+    cursor.insertText(translated_lines_.at(i), translated_lyrics_format_);
+  }
+  if (!translation_error_.isEmpty()) {
+    cursor.movePosition(QTextCursor::End);
+    cursor.insertBlock();
+    cursor.insertText(tr("(Translation failed: %1)").arg(translation_error_), QTextCharFormat());
+  }
+  cursor.endEditBlock();
+
+  // The new text of the current line needs the format, and the line was moved.
+  SetSyncedLyricsLineFormat(synced_lyrics_line_, true);
+  ScheduleScrollToSyncedLyricsLine();
 
   textedit_play_lyrics_->updateGeometry();
   UpdateLyricsCursor(textedit_play_lyrics_->viewport()->mapFromGlobal(QCursor::pos()));
@@ -1047,17 +1249,58 @@ void ContextView::SetSyncedLyricsLineFormat(const qsizetype line, const bool act
   if (!first_text_block.isValid() || !last_text_block.isValid()) return;
 
   // Use a separate cursor, the formatting is changed without touching the text or the user's selection.
+  // Replace the format so inactive lines inherit the font and the palette color again.
+  const QTextCharFormat char_format = active ? synced_lyrics_format_ : QTextCharFormat();
   QTextCursor cursor(first_text_block);
-  cursor.setPosition(last_text_block.position() + last_text_block.length() - 1, QTextCursor::KeepAnchor);
-  QTextCharFormat char_format;
-  char_format.setFontWeight(active && synced_lyrics_bold_ ? QFont::Bold : QFont::Normal);
-  char_format.setFontItalic(active && synced_lyrics_italic_);
-  if (active && synced_lyrics_color_.isValid()) char_format.setForeground(synced_lyrics_color_);
-  // Replace the format so inactive lines inherit the palette color again.
-  cursor.setCharFormat(char_format);
+  for (QTextBlock text_block = first_text_block; text_block.isValid() && text_block.blockNumber() <= last_text_block.blockNumber(); text_block = text_block.next()) {
+    // The translation in the same block has its own format.
+    const qsizetype separator = text_block.text().indexOf(QChar(QChar::LineSeparator));
+    const int length = separator == -1 ? text_block.length() - 1 : static_cast<int>(separator) + 1;
+    cursor.setPosition(text_block.position());
+    cursor.setPosition(text_block.position() + length, QTextCursor::KeepAnchor);
+    cursor.setCharFormat(char_format);
+    if (separator != -1) {
+      cursor.setPosition(text_block.position() + length);
+      cursor.setPosition(text_block.position() + text_block.length() - 1, QTextCursor::KeepAnchor);
+      cursor.setCharFormat(active ? current_translated_lyrics_format_ : translated_lyrics_format_);
+    }
+  }
 
   // Font styles can change the line wrapping.
   textedit_play_lyrics_->updateGeometry();
+
+}
+
+void ContextView::ScheduleScrollToSyncedLyricsLine() {
+
+  if (synced_lyrics_scroll_ && !synced_lyrics_lines_.isEmpty() && isVisible()) timer_scroll_->start();
+
+}
+
+void ContextView::ScrollToSyncedLyricsLine() {
+
+  if (synced_lyrics_lines_.isEmpty() || !isVisible()) return;
+
+  // Don't scroll while the user is reading other lines, selecting text or clicking a line.
+  if (elapsed_manual_scroll_.isValid() && !elapsed_manual_scroll_.hasExpired(kManualScrollPauseMs)) return;
+  if (QApplication::mouseButtons() != Qt::NoButton) return;
+
+  // Before the first line, the top is shown with the title and the album cover.
+  int value = 0;
+  const QTextBlock block = textedit_play_lyrics_->document()->findBlockByNumber(static_cast<int>(synced_lyrics_line_));
+  if (synced_lyrics_line_ >= 0 && block.isValid()) {
+    const QRectF rect = textedit_play_lyrics_->document()->documentLayout()->blockBoundingRect(block);
+    const QPoint position = textedit_play_lyrics_->viewport()->mapTo(widget_scrollarea_, QPoint(0, qRound(rect.center().y()) - textedit_play_lyrics_->verticalScrollBar()->value()));
+    value = position.y() - scrollarea_->viewport()->height() / 2;
+  }
+
+  QScrollBar *scrollbar = scrollarea_->verticalScrollBar();
+  value = std::clamp(value, scrollbar->minimum(), scrollbar->maximum());
+  animation_scroll_->stop();
+  if (value == scrollbar->value()) return;
+  animation_scroll_->setStartValue(scrollbar->value());
+  animation_scroll_->setEndValue(value);
+  animation_scroll_->start();
 
 }
 
@@ -1094,6 +1337,7 @@ void ContextView::UpdateSyncedLyricsLine(const qint64 position_msec) {
     SetSyncedLyricsLineFormat(synced_lyrics_line_, false);
     SetSyncedLyricsLineFormat(line, true);
     synced_lyrics_line_ = line;
+    ScheduleScrollToSyncedLyricsLine();
   }
 
   // Only while playing, the position does not change otherwise, Playing() and Seeked() update the active line when that changes.

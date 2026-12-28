@@ -196,6 +196,187 @@
     </widget>
    </item>
    <item>
+    <widget class="QGroupBox" name="groupbox_translation">
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Preferred" vsizetype="Maximum">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+     <property name="title">
+      <string>Translation</string>
+     </property>
+     <layout class="QVBoxLayout" name="layout_translation">
+      <item>
+       <widget class="QCheckBox" name="checkbox_translation">
+        <property name="toolTip">
+         <string>The lyrics of the playing song are sent to the translation service</string>
+        </property>
+        <property name="text">
+         <string>Translate lyrics</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QFormLayout" name="formlayout_translation">
+        <item row="0" column="0">
+         <widget class="QLabel" name="label_translation_service">
+          <property name="text">
+           <string>Service</string>
+          </property>
+          <property name="buddy">
+           <cstring>combobox_translation_service</cstring>
+          </property>
+         </widget>
+        </item>
+        <item row="0" column="1">
+         <widget class="QComboBox" name="combobox_translation_service"/>
+        </item>
+        <item row="1" column="0">
+         <widget class="QLabel" name="label_translation_language">
+          <property name="text">
+           <string>Translate to</string>
+          </property>
+          <property name="buddy">
+           <cstring>combobox_translation_language</cstring>
+          </property>
+         </widget>
+        </item>
+        <item row="1" column="1">
+         <widget class="QComboBox" name="combobox_translation_language"/>
+        </item>
+        <item row="3" column="0">
+         <widget class="QLabel" name="label_translation_display">
+          <property name="text">
+           <string>Show</string>
+          </property>
+          <property name="buddy">
+           <cstring>combobox_translation_display</cstring>
+          </property>
+         </widget>
+        </item>
+        <item row="3" column="1">
+         <widget class="QComboBox" name="combobox_translation_display"/>
+        </item>
+        <item row="4" column="0">
+         <widget class="QLabel" name="label_translation_storage">
+          <property name="text">
+           <string>Save to</string>
+          </property>
+          <property name="buddy">
+           <cstring>combobox_translation_storage</cstring>
+          </property>
+         </widget>
+        </item>
+        <item row="4" column="1">
+         <widget class="QComboBox" name="combobox_translation_storage"/>
+        </item>
+        <item row="5" column="1">
+         <widget class="QLabel" name="label_translation_storage_info">
+          <property name="wordWrap">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+        <item row="6" column="0">
+         <widget class="QLabel" name="label_translation_cache_size">
+          <property name="text">
+           <string>Cache size</string>
+          </property>
+          <property name="buddy">
+           <cstring>spinbox_translation_cache_size</cstring>
+          </property>
+         </widget>
+        </item>
+        <item row="6" column="1">
+         <layout class="QHBoxLayout" name="layout_translation_cache">
+          <item>
+           <widget class="QSpinBox" name="spinbox_translation_cache_size">
+            <property name="suffix">
+             <string> MB</string>
+            </property>
+            <property name="minimum">
+             <number>1</number>
+            </property>
+            <property name="maximum">
+             <number>1024</number>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="button_translation_clear_cache">
+            <property name="text">
+             <string>Clear cache</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="spacer_translation_cache">
+            <property name="orientation">
+             <enum>Qt::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>10</width>
+              <height>10</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+         </layout>
+        </item>
+        <item row="2" column="0">
+         <widget class="QLabel" name="label_translation_deepl_api_key">
+          <property name="text">
+           <string>DeepL API key</string>
+          </property>
+          <property name="buddy">
+           <cstring>lineedit_translation_deepl_api_key</cstring>
+          </property>
+         </widget>
+        </item>
+        <item row="2" column="1">
+         <widget class="QLineEdit" name="lineedit_translation_deepl_api_key">
+          <property name="echoMode">
+           <enum>QLineEdit::Password</enum>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QLabel" name="label_translation_ignored_languages">
+        <property name="text">
+         <string>Do not translate lyrics in these languages</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+        <property name="buddy">
+         <cstring>translation_ignored_languages</cstring>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QListWidget" name="translation_ignored_languages">
+        <property name="minimumSize">
+         <size>
+          <width>0</width>
+          <height>140</height>
+         </size>
+        </property>
+        <property name="maximumSize">
+         <size>
+          <width>16777215</width>
+          <height>140</height>
+         </size>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
     <spacer name="spacer_bottom">
      <property name="orientation">
       <enum>Qt::Vertical</enum>
@@ -226,6 +407,15 @@
   <tabstop>lineedit_api_credential_id</tabstop>
   <tabstop>lineedit_api_credential_secret</tabstop>
   <tabstop>button_authenticate</tabstop>
+  <tabstop>checkbox_translation</tabstop>
+  <tabstop>combobox_translation_service</tabstop>
+  <tabstop>combobox_translation_language</tabstop>
+  <tabstop>lineedit_translation_deepl_api_key</tabstop>
+  <tabstop>combobox_translation_display</tabstop>
+  <tabstop>combobox_translation_storage</tabstop>
+  <tabstop>spinbox_translation_cache_size</tabstop>
+  <tabstop>button_translation_clear_cache</tabstop>
+  <tabstop>translation_ignored_languages</tabstop>
  </tabstops>
  <resources/>
  <connections/>

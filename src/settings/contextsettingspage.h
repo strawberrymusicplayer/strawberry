@@ -33,7 +33,12 @@
 
 class QAction;
 class QCheckBox;
+class QDoubleSpinBox;
+class QFontComboBox;
+class QLabel;
+class QPushButton;
 
+class Settings;
 class SettingsDialog;
 class Ui_ContextSettingsPage;
 
@@ -53,15 +58,45 @@ class ContextSettingsPage : public SettingsPage {
   static void ShowMenuTooltip(QAction *action);
   void HeadlineFontChanged();
   void NormalFontChanged();
-  void SelectSyncedLyricsColor();
-  void UpdateSyncedLyricsColor();
+  void UpdateSyncedLyricsStyle();
+  void UpdateTranslatedLyricsStyle();
+  void UpdateCurrentTranslatedLyricsStyle();
   void UpdateSyncedLyricsNotHighlighted();
   void UpdateSyncedLyricsStyleEnabled();
 
  private:
+  // The widgets and settings for the style of a kind of lyrics line, the currently playing or the translated lines.
+  struct LyricsStyle {
+    QCheckBox *checkbox_custom_font;
+    QLabel *label_font;
+    QFontComboBox *font;
+    QLabel *label_font_size;
+    QDoubleSpinBox *font_size;
+    QCheckBox *checkbox_bold;
+    QCheckBox *checkbox_italic;
+    QCheckBox *checkbox_underline;
+    QCheckBox *checkbox_system_color;
+    QLabel *label_color;
+    QPushButton *select_color;
+    QLabel *preview;
+    const char *font_key;
+    const char *font_size_key;
+    const char *color_key;
+    // Invalid when no color was chosen, then the system text color is shown, and no color is saved, so it follows the theme.
+    QColor color;
+  };
+
+  void LoadLyricsStyle(const Settings &s, LyricsStyle &style);
+  static void SaveLyricsStyle(Settings &s, const LyricsStyle &style);
+  void SelectLyricsColor(LyricsStyle &style);
+  void UpdateLyricsStyle(const LyricsStyle &style);
+
+ private:
   Ui_ContextSettingsPage *ui_;
   QHash<QString, QCheckBox*> checkboxes_;
-  QColor synced_lyrics_color_;
+  LyricsStyle synced_lyrics_style_;
+  LyricsStyle translated_lyrics_style_;
+  LyricsStyle current_translated_lyrics_style_;
 };
 
 #endif  // CONTEXTSETTINGSPAGE_H

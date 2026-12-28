@@ -104,6 +104,10 @@ class TaggerClient : public QObject {
   [[nodiscard]] TaggerReplyPtr SaveSongSyncedLyricsAsync(const QString &filename, const QString &synced_lyrics);
   TaggerResult SaveSongSyncedLyricsBlocking(const QString &filename, const QString &synced_lyrics);
 
+  [[nodiscard]] TaggerReplyPtr SaveSongLyricsTranslationAsync(const QString &filename, const QString &translation);
+  TaggerResult SaveSongLyricsTranslationBlocking(const QString &filename, const QString &translation);
+  TaggerResult LoadSongLyricsTranslationBlocking(const QString &filename, QString &translation) const;
+
  private:
   bool HaveRequests() const;
   void EnqueueRequest(TaggerRequestPtr request);

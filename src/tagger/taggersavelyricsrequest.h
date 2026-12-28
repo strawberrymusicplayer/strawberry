@@ -33,6 +33,7 @@ class TaggerSaveLyricsRequest : public TaggerRequest {
   static SharedPtr<TaggerSaveLyricsRequest> Create(const QString &filename) { return make_shared<TaggerSaveLyricsRequest>(filename); }
   QString lyrics;
   bool synced;  // Whether the lyrics are synchronized lyrics in LRC format.
+  bool translation;  // Whether the lyrics are the translation, which has its own tag.
 };
 
 using TaggerSaveLyricsRequestPtr = SharedPtr<TaggerSaveLyricsRequest>;

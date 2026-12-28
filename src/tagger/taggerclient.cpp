@@ -295,7 +295,10 @@ void TaggerClient::ProcessRequest(TaggerRequestPtr request) {
     result = SaveSongRatingBlocking(save_rating_request->filename, save_rating_request->rating);
   }
   else if (TaggerSaveLyricsRequestPtr save_lyrics_request = dynamic_pointer_cast<TaggerSaveLyricsRequest>(request)) {
-    if (save_lyrics_request->synced) {
+    if (save_lyrics_request->translation) {
+      result = SaveSongLyricsTranslationBlocking(save_lyrics_request->filename, save_lyrics_request->lyrics);
+    }
+    else if (save_lyrics_request->synced) {
       result = SaveSongSyncedLyricsBlocking(save_lyrics_request->filename, save_lyrics_request->lyrics);
     }
     else {
@@ -650,5 +653,37 @@ TaggerReplyPtr TaggerClient::SaveSongSyncedLyricsAsync(const QString &filename, 
   EnqueueRequest(request);
 
   return reply;
+
+}
+
+TaggerResult TaggerClient::SaveSongLyricsTranslationBlocking(const QString &filename, const QString &translation) {
+
+  const TaggerFileLocks::Locker l(&file_locks_, filename, TaggerFileLocks::Mode::Write);
+  return tagger_.SaveSongLyricsTranslation(filename, translation);
+
+}
+
+TaggerReplyPtr TaggerClient::SaveSongLyricsTranslationAsync(const QString &filename, const QString &translation) {
+
+  Q_ASSERT(exited_ || QThread::currentThread() != thread());
+
+  TaggerReplyPtr reply = TaggerReply::Create<TaggerReply>(filename);
+
+  TaggerSaveLyricsRequestPtr request = TaggerSaveLyricsRequest::Create(filename);
+  request->reply = reply;
+  request->filename = filename;
+  request->lyrics = translation;
+  request->translation = true;
+
+  EnqueueRequest(request);
+
+  return reply;
+
+}
+
+TaggerResult TaggerClient::LoadSongLyricsTranslationBlocking(const QString &filename, QString &translation) const {
+
+  const TaggerFileLocks::Locker l(&file_locks_, filename, TaggerFileLocks::Mode::Read);
+  return tagger_.LoadSongLyricsTranslation(filename, translation);
 
 }
