@@ -167,8 +167,8 @@ void PlaylistTabBar::mouseDoubleClickEvent(QMouseEvent *e) {
 
   int index = tabAt(e->pos());
 
-  // Discard a double click with the middle button
-  if (e->button() != Qt::MiddleButton) {
+  // Pressing another button twice quickly, like the back or forward button, is a double click too.
+  if (e->button() == Qt::LeftButton) {
     if (index == -1) {
       action_new_->activate(QAction::Trigger);
     }

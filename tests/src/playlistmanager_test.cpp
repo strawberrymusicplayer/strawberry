@@ -53,6 +53,7 @@
 #include <QMenu>
 #include <QMimeData>
 #include <QModelIndex>
+#include <QMouseEvent>
 #include <QMutexLocker>
 #include <QPalette>
 #include <QPushButton>
@@ -2718,6 +2719,57 @@ TEST_F(PlaylistManagerTest, RenamingTabToEmptyNameKeepsName) {
   EXPECT_EQ(1, spy_renamed.count());
   EXPECT_EQ(u"New name"_s, playlist_manager_->GetPlaylistName(id));
   EXPECT_EQ(u"New name"_s, tab_bar->tabText(tab_bar->index_of(id)));
+
+}
+
+// Regression test: pressing the back or forward mouse button twice quickly renamed the tab, or created a new playlist when it was outside the tabs.
+TEST_F(PlaylistManagerTest, OnlyLeftDoubleClickRenamesTabOrCreatesPlaylist) {
+
+  WaitForOpenPlaylistsRestored();
+  playlist_container_.SetManager(SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }));
+  playlist_manager_->New(u"One"_s);
+  playlist_manager_->New(u"Two"_s);
+  const int id = playlist_manager_->current_id();
+  WaitForOpenPlaylistsRestored();
+
+  PlaylistTabBar *tab_bar = playlist_container_.findChild<PlaylistTabBar*>();
+  ASSERT_NE(nullptr, tab_bar);
+  RenameTabLineEdit *editor = tab_bar->findChild<RenameTabLineEdit*>();
+  ASSERT_NE(nullptr, editor);
+  QAction action_new;
+  QAction action_load;
+  tab_bar->SetActions(&action_new, &action_load);
+  QSignalSpy spy_new(&action_new, &QAction::triggered);
+
+  playlist_container_.resize(1000, 400);
+  playlist_container_.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&playlist_container_));
+  const QPoint tab_pos = tab_bar->tabRect(tab_bar->index_of(id)).center();
+  const QPoint empty_pos(tab_bar->width() - 5, tab_pos.y());
+  ASSERT_EQ(-1, tab_bar->tabAt(empty_pos));
+
+  for (const Qt::MouseButton button : {Qt::BackButton, Qt::ForwardButton, Qt::RightButton, Qt::MiddleButton}) {
+    SCOPED_TRACE(static_cast<int>(button));
+    // Only the double click is sent, since releasing the middle button closes the tab.
+    for (const QPoint pos : {tab_pos, empty_pos}) {
+      QMouseEvent event(QEvent::MouseButtonDblClick, pos, tab_bar->mapToGlobal(pos), button, button, Qt::NoModifier);
+      QCoreApplication::sendEvent(tab_bar, &event);
+    }
+    EXPECT_TRUE(editor->isHidden());
+    EXPECT_EQ(0, spy_new.count());
+  }
+
+  QTest::mouseDClick(tab_bar, Qt::LeftButton, Qt::NoModifier, empty_pos);
+  EXPECT_TRUE(editor->isHidden());
+  EXPECT_EQ(1, spy_new.count());
+
+  QTest::mouseDClick(tab_bar, Qt::LeftButton, Qt::NoModifier, tab_pos);
+  EXPECT_FALSE(editor->isHidden());
+  EXPECT_EQ(1, spy_new.count());
+
+  // The editor uses the playlist manager when it's closed, which is deleted before the tab bar here.
+  QTest::keyClick(editor, Qt::Key_Escape);
+  EXPECT_TRUE(editor->isHidden());
 
 }
 
