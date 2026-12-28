@@ -38,6 +38,7 @@
 #include <QPointF>
 #include <QRegion>
 #include <QSignalSpy>
+#include <QStandardItem>
 #include <QString>
 #include <QTest>
 
@@ -199,6 +200,76 @@ TEST(PlaylistListViewTest, HoldingDraggedSongsOverCurrentItemOpensPlaylist) {
   EXPECT_EQ(1, spy_dropped.count());
   QTest::qWait(kWaitMsec);
   EXPECT_EQ(2, spy_open.count());
+
+}
+
+// Regression test: a collapsed folder wasn't expanded when holding dragged songs over it, so the songs couldn't be dropped on a playlist inside it.
+TEST(PlaylistListViewTest, HoldingDraggedSongsOverFolderExpandsIt) {
+
+  PlaylistListModel model;
+  QStandardItem *folder = model.NewFolder(u"Folder"_s);
+  QStandardItem *subfolder = model.NewFolder(u"Subfolder"_s);
+  QStandardItem *playlist = model.NewPlaylist(u"Playlist"_s, 1);
+  subfolder->appendRow(playlist);
+  folder->appendRow(subfolder);
+  model.invisibleRootItem()->appendRow(folder);
+
+  PlaylistListView view;
+  view.setModel(&model);
+  view.setAcceptDrops(true);
+  view.setDragDropMode(QAbstractItemView::DragDrop);
+  view.resize(300, 300);
+  view.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&view));
+
+  QMimeData mimedata;
+  mimedata.setData(QLatin1String(Playlist::kRowsMimetype), QByteArray("rows"));
+
+  const auto drag_move = [&view, &mimedata](const QModelIndex &idx) {
+    const DragPosition position = view.visualRect(idx).center();
+    QDragMoveEvent event(position, Qt::CopyAction | Qt::MoveAction, &mimedata, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(view.viewport(), &event);
+    EXPECT_EQ(idx, view.currentIndex());
+  };
+
+  // Longer than the time the songs must be held.
+  constexpr int kWaitMsec = 900;
+
+  QSignalSpy spy_open(&view, &PlaylistListView::doubleClicked);
+  QSignalSpy spy_dropped(&view, &PlaylistListView::ItemMimeDataDroppedSignal);
+
+  {
+    QDragEnterEvent event(DragPosition(view.visualRect(folder->index()).center()), Qt::CopyAction | Qt::MoveAction, &mimedata, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(view.viewport(), &event);
+    EXPECT_TRUE(event.isAccepted());
+  }
+
+  // Only the folder the songs are held over is expanded.
+  drag_move(folder->index());
+  EXPECT_FALSE(view.isExpanded(folder->index()));
+  ASSERT_TRUE(QTest::qWaitFor([&view, folder]() { return view.isExpanded(folder->index()); }, 5000));
+  EXPECT_FALSE(view.isExpanded(subfolder->index()));
+
+  // The items inside can be hovered when the folder is expanded, which is animated.
+  QTest::qWait(kWaitMsec);
+  drag_move(subfolder->index());
+  ASSERT_TRUE(QTest::qWaitFor([&view, subfolder]() { return view.isExpanded(subfolder->index()); }, 5000));
+
+  // An expanded folder is not collapsed.
+  QTest::qWait(kWaitMsec);
+  drag_move(folder->index());
+  QTest::qWait(kWaitMsec);
+  EXPECT_TRUE(view.isExpanded(folder->index()));
+  EXPECT_EQ(0, spy_open.count());
+
+  // The songs can be dropped on the playlist inside.
+  drag_move(playlist->index());
+  {
+    QDropEvent event(DragPosition(view.visualRect(playlist->index()).center()), Qt::CopyAction | Qt::MoveAction, &mimedata, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(view.viewport(), &event);
+  }
+  ASSERT_EQ(1, spy_dropped.count());
+  EXPECT_EQ(playlist->index(), spy_dropped.first().first().toModelIndex());
 
 }
 

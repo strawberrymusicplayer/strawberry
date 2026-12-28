@@ -30,6 +30,7 @@
 #include <QPaintEvent>
 
 #include "widgets/autoexpandingtreeview.h"
+#include "playlistlistmodel.h"
 #include "playlistlistview.h"
 #include "playlist.h"
 
@@ -129,8 +130,14 @@ void PlaylistListView::timerEvent(QTimerEvent *e) {
   QTreeView::timerEvent(e);
   if (e->timerId() == drag_hover_timer_.timerId()) {
     drag_hover_timer_.stop();
-    if (currentIndex().isValid()) {
-      Q_EMIT doubleClicked(currentIndex());
+    const QModelIndex idx = currentIndex();
+    if (!idx.isValid()) return;
+    if (idx.data(PlaylistListModel::Role_Type).toInt() == PlaylistListModel::Type_Folder) {
+      // Expand the folder, so the songs can be dropped on a playlist inside it.
+      expand(idx);
+    }
+    else {
+      Q_EMIT doubleClicked(idx);
     }
   }
 
