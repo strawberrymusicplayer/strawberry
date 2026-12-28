@@ -1217,7 +1217,7 @@ bool CollectionWatcher::IsInsideLinkToCollectionDirectory(const QString &root_pa
 
   const QStringList &collection_paths = CollectionDirectoryPaths();
   return std::any_of(collection_paths.begin(), collection_paths.end(), [&canonical_path](const QString &collection_path) {
-    return canonical_path == collection_path || canonical_path.startsWith(collection_path.endsWith(u'/') ? collection_path : collection_path + u'/');
+    return Utilities::PathInDirectory(canonical_path, collection_path);
   });
 
 }
@@ -1958,7 +1958,7 @@ void CollectionWatcher::RescanLinksToRemovedDirectory(const CollectionDirectory 
   if (!canonical_removed_path.isEmpty() && !removed_paths.contains(canonical_removed_path)) removed_paths << canonical_removed_path;
   const auto is_in_removed_directory = [&removed_paths](const QString &path) {
     return std::any_of(removed_paths.begin(), removed_paths.end(), [&path](const QString &removed_path) {
-      return path == removed_path || path.startsWith(removed_path.endsWith(u'/') ? removed_path : removed_path + u'/');
+      return Utilities::PathInDirectory(path, removed_path);
     });
   };
 
@@ -2007,7 +2007,7 @@ void CollectionWatcher::RescanLinksToAddedDirectory(const CollectionDirectory &a
     const QString &path = it.key();
     if (it.value().id == added_dir.id || rescan_queue_.value(it.value().id).contains(path)) continue;
     const bool in_link = std::any_of(link_paths.begin(), link_paths.end(), [&path](const QString &link_path) {
-      return path == link_path || path.startsWith(link_path + u'/');
+      return Utilities::PathInDirectory(path, link_path);
     });
     if (!in_link || !IsInsideLinkToCollectionDirectory(it.value().path, path)) continue;
     qLog(Debug) << "Rescanning" << path << "which is in a link to the added collection directory" << added_dir.path;
@@ -2460,7 +2460,7 @@ quint64 CollectionWatcher::FilesCountForPath(ScanTransaction &t, const QString &
       return 0;
     }
     for (const CollectionDirectory &dir : std::as_const(watched_dirs_)) {
-      if (real_path == dir.path || real_path.startsWith(dir.path + u'/')) {
+      if (Utilities::PathInDirectory(real_path, dir.path)) {
         return 0;
       }
     }
@@ -2499,7 +2499,7 @@ quint64 CollectionWatcher::FilesCountForPath(ScanTransaction &t, const QString &
 
         bool points_into_watched_dir = false;
         for (const CollectionDirectory &dir : std::as_const(watched_dirs_)) {
-          if (real_path == dir.path || real_path.startsWith(dir.path + u'/')) {
+          if (Utilities::PathInDirectory(real_path, dir.path)) {
             points_into_watched_dir = true;
             break;
           }
