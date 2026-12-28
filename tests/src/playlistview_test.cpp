@@ -1119,6 +1119,50 @@ TEST_F(PlaylistViewTest, ColumnHiddenFromMenuStaysHiddenInOtherPlaylist) {
 
 }
 
+// Regression test: "Lock rating" wasn't updated when the header menu was opened outside the columns, so it was shown the first time, and after opening the menu on the rating column.
+TEST_F(PlaylistViewTest, HeaderMenuOnlyHasLockRatingForRatingColumn) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  TestPlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  PlaylistHeader *header = view.findChild<PlaylistHeader*>();
+  ASSERT_NE(nullptr, header);
+  const int title_column = static_cast<int>(Playlist::Column::Title);
+  const int rating_column = static_cast<int>(Playlist::Column::Rating);
+  header->SetStretchEnabled(false);
+  for (int i = 0; i < header->count(); ++i) {
+    header->setSectionHidden(i, i != title_column && i != rating_column);
+  }
+  header->resizeSection(title_column, 90);
+  header->resizeSection(rating_column, 90);
+
+  const auto has_lock_rating = [header](const int x) {
+    QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(x, 1), QPoint(x, 1));
+    header->contextMenuEvent(&event);
+    QWidget *menu = QApplication::activePopupWidget();
+    EXPECT_NE(nullptr, menu);
+    if (!menu) return false;
+    bool visible = false;
+    const QList<QAction*> actions = menu->actions();
+    for (const QAction *action : actions) {
+      if (action->text() == "&Lock rating"_L1) visible = action->isVisible();
+    }
+    menu->close();
+    return visible;
+  };
+  const auto column_x = [header](const int column) { return header->sectionViewportPosition(column) + header->sectionSize(column) / 2; };
+  const int outside_x = header->length() + 10;
+  ASSERT_EQ(-1, header->logicalIndexAt(outside_x));
+
+  EXPECT_FALSE(has_lock_rating(outside_x));
+  EXPECT_TRUE(has_lock_rating(column_x(rating_column)));
+  EXPECT_FALSE(has_lock_rating(outside_x));
+  EXPECT_FALSE(has_lock_rating(column_x(title_column)));
+
+}
+
 // Regression test: without moodbar support, the mood column was missing in the header menu, instead of the moodbar column, which is always empty then.
 TEST_F(PlaylistViewTest, HeaderMenuHasMoodColumn) {
 
