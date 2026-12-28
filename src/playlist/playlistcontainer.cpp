@@ -34,7 +34,6 @@
 #include <QSize>
 #include <QFont>
 #include <QIcon>
-#include <QColor>
 #include <QFrame>
 #include <QPalette>
 #include <QTimer>
@@ -95,12 +94,10 @@ PlaylistContainer::PlaylistContainer(QWidget *parent)
   no_matches_label_->raise();
   no_matches_label_->hide();
 
-  // Set the colour of the no matches label to the disabled text colour
-  QPalette no_matches_palette = no_matches_label_->palette();
-  const QColor no_matches_color = no_matches_palette.color(QPalette::Disabled, QPalette::Text);
-  no_matches_palette.setColor(QPalette::Normal, QPalette::WindowText, no_matches_color);
-  no_matches_palette.setColor(QPalette::Inactive, QPalette::WindowText, no_matches_color);
-  no_matches_label_->setPalette(no_matches_palette);
+  // Use the disabled text colour for the no matches label.
+  // A palette set on the label would keep the old colour when the system theme changes.
+  no_matches_label_->setForegroundRole(QPalette::Text);
+  no_matches_label_->setEnabled(false);
 
   // Remove QFrame border
   ui_->toolbar->setStyleSheet(u"QFrame { border: 0px; }"_s);

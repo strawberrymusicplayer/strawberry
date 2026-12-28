@@ -28,6 +28,7 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QByteArray>
+#include <QColor>
 #include <QCoreApplication>
 #include <QDataStream>
 #include <QDialog>
@@ -44,11 +45,13 @@
 #include <QItemSelection>
 #include <QItemSelectionModel>
 #include <QKeySequence>
+#include <QLabel>
 #include <QList>
 #include <QLineEdit>
 #include <QMimeData>
 #include <QModelIndex>
 #include <QMutexLocker>
+#include <QPalette>
 #include <QPushButton>
 #include <QPoint>
 #include <QPointF>
@@ -82,6 +85,7 @@
 #include "core/mimedata.h"
 #include "core/settings.h"
 #include "core/song.h"
+#include "core/stylesheetloader.h"
 #include "core/taskmanager.h"
 #include "core/urlhandlers.h"
 #include "constants/playlistsettings.h"
@@ -94,6 +98,7 @@
 #  include "device/devicemanager.h"
 #  include "organize/organizedialog.h"
 #endif
+#include "playlist/dynamicplaylistcontrols.h"
 #include "playlist/playlist.h"
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistcontainer.h"
@@ -1856,6 +1861,44 @@ TEST_F(PlaylistManagerTest, KeysInSearchFieldApplyDelayedFilter) {
 
   playlist_container_.hide();
   Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup));
+
+}
+
+// Regression test: the "No matches found" label and the dynamic playlist controls kept the colors of the old palette when the system theme changed.
+TEST_F(PlaylistManagerTest, PlaylistColorsFollowPalette) {
+
+  // The playlist is in a window with a style sheet like in the application, since Qt changes the palette of widgets with a style sheet in another way.
+  QWidget window;
+  PlaylistContainer *container = new PlaylistContainer(&window);
+  StyleSheetLoader stylesheet_loader;
+  stylesheet_loader.SetStyleSheet(&window, u":/style/strawberry.css"_s);
+  ASSERT_FALSE(window.styleSheet().isEmpty());
+  window.ensurePolished();
+
+  const QList<QLabel*> labels = container->view()->findChildren<QLabel*>(Qt::FindDirectChildrenOnly);
+  ASSERT_EQ(1, labels.count());
+  const QLabel *label = labels.first();
+  const DynamicPlaylistControls *controls = container->view()->findChild<DynamicPlaylistControls*>();
+  ASSERT_TRUE(controls);
+
+  const QPalette original_palette = QApplication::palette();
+  const QScopeGuard restore_palette = qScopeGuard([&original_palette]() { QApplication::setPalette(original_palette); });
+
+  // Changed twice, also when the colors were already changed once.
+  for (const QColor &window_color : {QColor(30, 30, 30), QColor(240, 240, 240)}) {
+    QPalette palette(window_color);
+    const QColor disabled_text_color = window_color.lightness() < 128 ? QColor(110, 111, 112) : QColor(150, 151, 152);
+    palette.setColor(QPalette::Disabled, QPalette::Text, disabled_text_color);
+    palette.setColor(QPalette::AlternateBase, window_color);
+    QApplication::setPalette(palette);
+    QCoreApplication::processEvents();
+
+    // The label is drawn with this color.
+    EXPECT_EQ(disabled_text_color, label->palette().color(label->foregroundRole())) << label->palette().color(label->foregroundRole()).name().toStdString();
+
+    const QColor background = window_color.lighter(80);
+    EXPECT_TRUE(controls->styleSheet().contains(u"rgba(%1, %2, %3, 50%)"_s.arg(background.red()).arg(background.green()).arg(background.blue()))) << controls->styleSheet().toStdString();
+  }
 
 }
 
