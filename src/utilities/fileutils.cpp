@@ -866,6 +866,13 @@ FileIdentity CompareFiles(const QString &filename1, const QString &filename2) {
 
 }
 
+bool PathInDirectory(const QString &path, const QString &directory_path) {
+
+  if (path == directory_path) return true;
+  return path.startsWith(directory_path.endsWith(u'/') ? directory_path : directory_path + u'/');
+
+}
+
 bool FilesHaveSameContents(const QString &filename1, const QString &filename2) {
 
   const qint64 size = QFileInfo(filename1).size();

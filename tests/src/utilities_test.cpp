@@ -339,6 +339,18 @@ TEST(UtilitiesTest, DecodeHtmlEntities) {
 
 }
 
+TEST(UtilitiesTest, PathInDirectory) {
+
+  EXPECT_TRUE(Utilities::PathInDirectory(u"/music"_s, u"/music"_s));
+  EXPECT_TRUE(Utilities::PathInDirectory(u"/music/album"_s, u"/music"_s));
+  EXPECT_FALSE(Utilities::PathInDirectory(u"/music2/album"_s, u"/music"_s));
+  EXPECT_FALSE(Utilities::PathInDirectory(u"/"_s, u"/music"_s));
+  // The root directory, and the root of a drive on Windows, end with a separator.
+  EXPECT_TRUE(Utilities::PathInDirectory(u"/music"_s, u"/"_s));
+  EXPECT_TRUE(Utilities::PathInDirectory(u"E:/music"_s, u"E:/"_s));
+
+}
+
 TEST(UtilitiesTest, PathWithoutFilenameExtension) {
 
   ASSERT_EQ(Utilities::PathWithoutFilenameExtension(u"/home/jonas/test/filename.txt"_s), u"/home/jonas/test/filename"_s);

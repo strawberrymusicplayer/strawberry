@@ -52,6 +52,7 @@
 #include "core/database.h"
 #include "core/scopedtransaction.h"
 #include "core/song.h"
+#include "utilities/fileutils.h"
 
 #include "collectiondirectory.h"
 #include "collectionbackend.h"
@@ -59,18 +60,6 @@
 #include "collectiontask.h"
 
 using namespace Qt::Literals::StringLiterals;
-
-namespace {
-
-// The path is the directory itself, or a path in it.
-bool PathInDirectory(const QString &path, const QString &directory_path) {
-
-  if (path == directory_path) return true;
-  return path.startsWith(directory_path.endsWith(u'/') ? directory_path : directory_path + u'/');
-
-}
-
-}  // namespace
 
 CollectionBackend::CollectionBackend(QObject *parent)
     : CollectionBackendInterface(parent),
@@ -628,7 +617,7 @@ void CollectionBackend::AddOrUpdateSubdirs(const CollectionSubdirectoryList &sub
       directory_it = directory_paths.insert(subdir.directory_id, q_dir_path.next() ? q_dir_path.value(0).toString() : QString());
       q_dir_path.finish();
     }
-    if (directory_it.value().isNull() || !PathInDirectory(subdir.path, directory_it.value())) continue;
+    if (directory_it.value().isNull() || !Utilities::PathInDirectory(subdir.path, directory_it.value())) continue;
 
     // See if this subdirectory already exists in the database
     q_exists.BindValue(u":id"_s, subdir.directory_id);
