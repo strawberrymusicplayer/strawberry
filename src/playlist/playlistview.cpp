@@ -774,9 +774,20 @@ bool PlaylistView::IsFilterKey(const QKeyEvent *event) {
   }
 
   // The text is typed in the filter, also capital letters, letters which are not in A to Z, and digits from the keypad, but not shortcuts.
-  if (event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) return false;
+  if (event->modifiers() & Qt::MetaModifier) return false;
+#ifdef Q_OS_MACOS
+  // The Option key is used to type characters, and is reported as Alt.
+  if (event->modifiers() & Qt::ControlModifier) return false;
+#else
+  // AltGr is reported as both Ctrl and Alt on Windows, only one of them is a shortcut.
+  if (event->modifiers().testFlag(Qt::ControlModifier) != event->modifiers().testFlag(Qt::AltModifier)) return false;
+#endif
+
+  // Characters like emojis are two UTF-16 code units, which are not printable on their own.
   const QString text = event->text();
-  return !text.isEmpty() && std::all_of(text.cbegin(), text.cend(), [](const QChar c) { return c.isPrint(); });
+  if (text.isEmpty() || !text.isValidUtf16()) return false;
+  const QList<uint> characters = text.toUcs4();
+  return std::all_of(characters.cbegin(), characters.cend(), [](const uint c) { return QChar::isPrint(c); });
 
 }
 

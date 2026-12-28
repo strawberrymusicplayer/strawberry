@@ -1633,10 +1633,52 @@ TEST_F(PlaylistViewTest, TypedTextIsSentToFilter) {
 
   // Shortcuts and keys without text are not typed in the filter.
   press_key(Qt::Key_A, Qt::ControlModifier, u"\u0001"_s);
+#ifndef Q_OS_MACOS
   press_key(Qt::Key_A, Qt::AltModifier, u"a"_s);
+#endif
   press_key(Qt::Key_Tab, Qt::NoModifier, u"\t"_s);
   press_key(Qt::Key_Shift, Qt::ShiftModifier, QString());
   EXPECT_EQ(4, spy.count());
+
+}
+
+// Regression test: characters typed with AltGr on Windows, which is reported as Ctrl and Alt, or with Option on macOS, which is reported as Alt, and characters which are two UTF-16 code units, were not typed in the filter.
+TEST_F(PlaylistViewTest, TextTypedWithAltGrIsSentToFilter) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  QStringList typed;
+  QObject::connect(&view, &PlaylistView::FocusOnFilterSignal, &view, [&typed](QKeyEvent *event) { typed << event->text(); });
+
+  const auto press_key = [&view](const int key, const Qt::KeyboardModifiers modifiers, const QString &text) {
+    QKeyEvent event(QEvent::KeyPress, key, modifiers, text);
+    QCoreApplication::sendEvent(&view, &event);
+  };
+
+#ifdef Q_OS_MACOS
+  const Qt::KeyboardModifiers altgr = Qt::AltModifier;
+#else
+  const Qt::KeyboardModifiers altgr = Qt::ControlModifier | Qt::AltModifier;
+#endif
+  const QString emoji = QString::fromUtf8("\xF0\x9F\x8E\xB5");
+  press_key(Qt::Key_A, altgr, u"ą"_s);
+  press_key(Qt::Key_A, altgr | Qt::ShiftModifier, u"Ą"_s);
+  press_key(Qt::Key_At, altgr, u"@"_s);
+  press_key(Qt::Key_unknown, Qt::NoModifier, emoji);
+  const QStringList expected = QStringList() << u"ą"_s << u"Ą"_s << u"@"_s << emoji;
+  EXPECT_EQ(expected, typed);
+
+  // Shortcuts, and half a character, are not typed in the filter.
+  press_key(Qt::Key_A, altgr, u"\u0001"_s);
+  press_key(Qt::Key_1, Qt::ControlModifier, u"1"_s);
+  press_key(Qt::Key_1, Qt::ControlModifier | Qt::ShiftModifier, u"1"_s);
+  press_key(Qt::Key_1, Qt::MetaModifier, u"1"_s);
+  press_key(Qt::Key_1, altgr | Qt::MetaModifier, u"1"_s);
+  press_key(Qt::Key_unknown, Qt::NoModifier, emoji.left(1));
+  EXPECT_EQ(expected, typed);
 
 }
 
