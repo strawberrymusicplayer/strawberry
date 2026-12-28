@@ -934,9 +934,16 @@ void Playlist::set_current_row(const int i, const AutoScroll autoscroll, const b
   removed_current_item_uuid_ = QUuid();
   stop_after_playing_song_ = false;
 
-  // If the given item is the first in the queue, remove it from the queue
-  if (current_item_index_.isValid() && current_item_index_.row() == queue_->PeekNext()) {
-    queue_->TakeNext();
+  // The item is played, so it's removed from the queue, also when it's not the first in the queue, otherwise it would be played again when it's next in the queue.
+  if (current_item_index_.isValid()) {
+    const int queue_row = queue_->PositionOf(current_item_index_);
+    if (queue_row == 0) {
+      queue_->TakeNext();
+    }
+    else if (queue_row > 0) {
+      QList<int> queue_rows = QList<int>() << queue_row;
+      queue_->Remove(queue_rows);
+    }
   }
 
   if (current_item_index_ == old_current_item_index && !force_inform) {
