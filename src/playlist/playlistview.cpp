@@ -319,7 +319,7 @@ void PlaylistView::setModel(QAbstractItemModel *m) {
 void PlaylistView::SetPlaylist(Playlist *playlist) {
 
   if (playlist_) {
-    QObject::disconnect(playlist_, &Playlist::RestoreFinished, this, &PlaylistView::JumpToLastPlayedTrack);
+    QObject::disconnect(playlist_, &Playlist::RestoreFinished, this, &PlaylistView::PlaylistRestoreFinished);
     QObject::disconnect(playlist_, &Playlist::MaybeAutoscroll, this, &PlaylistView::MaybeAutoscroll);
     QObject::disconnect(playlist_, &Playlist::destroyed, this, &PlaylistView::PlaylistDestroyed);
     QObject::disconnect(playlist_, &Playlist::QueueChanged, this, &PlaylistView::Update);
@@ -346,7 +346,7 @@ void PlaylistView::SetPlaylist(Playlist *playlist) {
   currently_autoscrolling_ = false;
   JumpToLastPlayedTrack();
 
-  QObject::connect(playlist_, &Playlist::RestoreFinished, this, &PlaylistView::JumpToLastPlayedTrack);
+  QObject::connect(playlist_, &Playlist::RestoreFinished, this, &PlaylistView::PlaylistRestoreFinished);
   QObject::connect(playlist_, &Playlist::MaybeAutoscroll, this, &PlaylistView::MaybeAutoscroll);
   QObject::connect(playlist_, &Playlist::destroyed, this, &PlaylistView::PlaylistDestroyed);
   QObject::connect(playlist_, &Playlist::QueueChanged, this, &PlaylistView::Update);
@@ -1177,6 +1177,15 @@ void PlaylistView::JumpToLastPlayedTrack() {
   currently_autoscrolling_ = true;
   scrollTo(last_played, QAbstractItemView::PositionAtCenter);
   currently_autoscrolling_ = false;
+
+}
+
+void PlaylistView::PlaylistRestoreFinished() {
+
+  // Songs can be added and selected while the playlist is restored, then the selection is kept, and the last played song is not selected.
+  if (selectionModel() && selectionModel()->hasSelection()) return;
+
+  JumpToLastPlayedTrack();
 
 }
 

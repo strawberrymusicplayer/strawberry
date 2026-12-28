@@ -183,6 +183,7 @@ class PlaylistView : public QTreeView {
   void StopGlowing();
   void StartGlowing();
   void JumpToLastPlayedTrack();
+  void PlaylistRestoreFinished();
   void CopyCurrentSongToClipboard() const;
   void Playing();
   void Stopped();

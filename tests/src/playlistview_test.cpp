@@ -1309,6 +1309,34 @@ TEST_F(PlaylistViewTest, GlowStartsAgainWhenEnabled) {
 
 }
 
+// Regression test: when a restore finished, the last played song was selected, which replaced a selection made while the playlist was restored.
+TEST_F(PlaylistViewTest, SelectionMadeWhileRestoringIsKept) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"One"_s) << MakeSong(u"Two"_s) << MakeSong(u"Three"_s));
+  playlist.set_current_row(2);
+  ASSERT_EQ(2, playlist.last_played_row());
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+
+  // A song is selected while the playlist is restored.
+  view.setCurrentIndex(view.model()->index(0, 0));
+  ASSERT_TRUE(view.selectionModel()->isRowSelected(0, QModelIndex()));
+  Q_EMIT playlist.RestoreFinished();
+  EXPECT_EQ(0, view.currentIndex().row());
+  EXPECT_TRUE(view.selectionModel()->isRowSelected(0, QModelIndex()));
+  EXPECT_FALSE(view.selectionModel()->isRowSelected(2, QModelIndex()));
+
+  // Without a selection, the last played song is selected.
+  view.clearSelection();
+  Q_EMIT playlist.RestoreFinished();
+  EXPECT_EQ(2, view.currentIndex().row());
+  EXPECT_TRUE(view.selectionModel()->isRowSelected(2, QModelIndex()));
+
+}
+
 // Regression test: clicking the rating of a selected song with Ctrl or Shift to change the selection also rated all the selected songs.
 TEST_F(PlaylistViewTest, ClickingRatingWithCtrlOrShiftDoesNotRateSongs) {
 
