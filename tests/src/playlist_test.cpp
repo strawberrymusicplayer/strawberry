@@ -4925,6 +4925,41 @@ TEST_F(PlaylistTest, DynamicPlaylistPreviousGoesBackInHistory) {
 
 }
 
+// Regression test: after Previous in a dynamic playlist, Next played a new song instead of the song it went back from.
+TEST_F(PlaylistTest, DynamicPlaylistNextAfterPreviousPlaysSongWentBackFrom) {
+
+  SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
+  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
+  playlist.set_sequence(&sequence_);
+
+  constexpr int kFuture = 3;
+  SharedPtr<BlockingDynamicGenerator> generator = std::make_shared<BlockingDynamicGenerator>(kFuture);
+  const GeneratorReleaser generator_releaser(generator);
+  generator->Release(100);
+  playlist.InsertSmartPlaylist(generator);
+  ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == kFuture + 1; }));
+  for (int row = 0; row < 4; ++row) {
+    playlist.set_current_row(row);
+  }
+  ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == 3 + 1 + kFuture; }));
+  ASSERT_EQ(u"Song 3"_s, TitleAt(playlist, playlist.current_row()));
+
+  const int previous_row = playlist.take_previous_row();
+  ASSERT_NE(-1, previous_row);
+  playlist.set_current_row(previous_row);
+  ASSERT_EQ(u"Song 2"_s, TitleAt(playlist, playlist.current_row()));
+
+  // Next plays the songs after it again, then the songs which were not played yet.
+  for (const QString &title : {u"Song 3"_s, u"Song 4"_s}) {
+    SCOPED_TRACE(title.toStdString());
+    const int next_row = playlist.next_row();
+    ASSERT_NE(-1, next_row);
+    playlist.set_current_row(next_row);
+    EXPECT_EQ(title, TitleAt(playlist, playlist.current_row()));
+  }
+
+}
+
 // Regression test: when a dynamic playlist was stopped, sorting and shuffling also moved the history, so songs which were not played became part of the history, and were removed.
 TEST_F(PlaylistTest, DynamicPlaylistStoppedKeepsHistoryWhenSortingAndShuffling) {
 
