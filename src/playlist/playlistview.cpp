@@ -60,6 +60,7 @@
 #include <QScrollBar>
 #include <QtEvents>
 #include <QDrag>
+#include <QScopedValueRollback>
 #include <QSignalBlocker>
 
 #include "includes/qt_blurimage.h"
@@ -1196,6 +1197,15 @@ void PlaylistView::scrollContentsBy(const int dx, const int dy) {
     inhibit_autoscroll_ = true;
     inhibit_autoscroll_timer_->start();
   }
+
+}
+
+void PlaylistView::updateGeometries() {
+
+  // The view is scrolled when the range of the scroll bars gets smaller, like when the view is enlarged, or songs are removed, while it's scrolled to the end.
+  // This is not a scroll by the user, so the view keeps following the playing song.
+  const QScopedValueRollback<bool> autoscrolling(currently_autoscrolling_, true);
+  QTreeView::updateGeometries();
 
 }
 

@@ -169,6 +169,7 @@ class PlaylistView : public QTreeView {
   void scrollContentsBy(const int dx, const int dy) override;
 
   // QAbstractItemView
+  void updateGeometries() override;
   void rowsInserted(const QModelIndex &parent, const int start, const int end) override;
   void commitData(QWidget *editor) override;
   void closeEditor(QWidget *editor, const QAbstractItemDelegate::EndEditHint hint) override;

@@ -1313,6 +1313,61 @@ TEST_F(PlaylistViewTest, PlayingSongIsFollowedAfterAddingSongs) {
 
 }
 
+// Regression test: when the view was enlarged, or songs were removed, while the playlist was scrolled to the end, it was handled as a scroll by the user, so the playlist didn't follow the playing song afterwards.
+TEST_F(PlaylistViewTest, PlayingSongIsFollowedAfterScrollRangeChange) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 200; ++i) songs << MakeSong(QString::number(i));
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  const auto row_is_shown = [&view](const int row) { return view.viewport()->rect().intersects(view.visualRect(view.model()->index(row, static_cast<int>(Playlist::Column::Title)))); };
+  // Scrolls to the end of the playlist without the user.
+  const auto play_last_song = [&playlist, &view]() {
+    playlist.set_current_row(playlist.rowCount() - 1, Playlist::AutoScroll::Always);
+    return view.verticalScrollBar()->value() > 0 && view.verticalScrollBar()->value() == view.verticalScrollBar()->maximum();
+  };
+
+  for (const QAbstractItemView::ScrollMode scroll_mode : {QAbstractItemView::ScrollPerItem, QAbstractItemView::ScrollPerPixel}) {
+    view.setVerticalScrollMode(scroll_mode);
+    view.resize(300, 300);
+    QCoreApplication::processEvents();
+
+    // The view is enlarged.
+    ASSERT_TRUE(play_last_song());
+    int scroll_position = view.verticalScrollBar()->value();
+    view.resize(300, 600);
+    QCoreApplication::processEvents();
+    ASSERT_LT(view.verticalScrollBar()->value(), scroll_position);
+    ASSERT_FALSE(row_is_shown(50));
+    playlist.set_current_row(50, Playlist::AutoScroll::Maybe);
+    EXPECT_TRUE(row_is_shown(50));
+
+    // Songs are removed, but not the song which is the current index, since the view scrolls to the song which becomes the current index then.
+    ASSERT_TRUE(play_last_song());
+    scroll_position = view.verticalScrollBar()->value();
+    playlist.removeRows(100, 10);
+    QCoreApplication::processEvents();
+    ASSERT_LT(view.verticalScrollBar()->value(), scroll_position);
+    ASSERT_FALSE(row_is_shown(51));
+    playlist.set_current_row(51, Playlist::AutoScroll::Maybe);
+    EXPECT_TRUE(row_is_shown(51));
+  }
+
+  // The playlist is still not scrolled to the next song just after the user scrolled, also when the view was enlarged.
+  view.resize(300, 300);
+  QCoreApplication::processEvents();
+  view.verticalScrollBar()->setValue(view.verticalScrollBar()->maximum());
+  view.resize(300, 600);
+  QCoreApplication::processEvents();
+  playlist.set_current_row(52, Playlist::AutoScroll::Maybe);
+  EXPECT_FALSE(row_is_shown(52));
+
+}
+
 // Regression test: adding songs at the end of the playlist also scrolled sideways to the title, and didn't scroll to the songs when the title was hidden and the view scrolls per pixel.
 TEST_F(PlaylistViewTest, AddingSongsDoesNotScrollSideways) {
 
