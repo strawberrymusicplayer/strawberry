@@ -4754,6 +4754,38 @@ TEST_F(PlaylistTest, SortAfterRemovingCurrentAtFirstRowKeepsNextItem) {
 
 }
 
+// After the playing song is removed, songs inserted or moved to where it was are played next, also when it was the first song, then that's the top of the playlist.
+TEST_F(PlaylistTest, SongsPutWhereRemovedCurrentWasArePlayedNext) {
+
+  InsertAndRemoveCurrent(QStringList() << u"X"_s << u"C"_s << u"A"_s << u"B"_s, 0);
+  if (HasFatalFailure()) return;
+  ASSERT_EQ(u"C"_s, NextTitle());
+
+  // B, C, A.
+  MoveRows(QList<int>() << 2, 0);
+  if (HasFatalFailure()) return;
+  ASSERT_EQ(u"B"_s, TitleAt(playlist_, 0));
+  EXPECT_EQ(u"B"_s, NextTitle());
+  playlist_.undo_stack()->undo();
+  ASSERT_EQ(u"C"_s, TitleAt(playlist_, 0));
+  EXPECT_EQ(u"C"_s, NextTitle());
+
+  playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"Y"_s), 0);
+  ASSERT_EQ(u"Y"_s, TitleAt(playlist_, 0));
+  EXPECT_EQ(u"Y"_s, NextTitle());
+  playlist_.undo_stack()->undo();
+  ASSERT_EQ(u"C"_s, TitleAt(playlist_, 0));
+  EXPECT_EQ(u"C"_s, NextTitle());
+
+  // The same as when the removed song was not the first song.
+  playlist_.Clear();
+  InsertAndRemoveCurrent(QStringList() << u"P"_s << u"X"_s << u"C"_s, 1);
+  if (HasFatalFailure()) return;
+  playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"Y"_s), 1);
+  EXPECT_EQ(u"Y"_s, NextTitle());
+
+}
+
 // When the last song was removed while playing, there is no next song, so playing continues after the previous song.
 TEST_F(PlaylistTest, SortAfterRemovingLastCurrentContinuesAfterPreviousItem) {
 
