@@ -1762,7 +1762,11 @@ void PlaylistView::SongChanged(const Song &song) {
   if (select_track_ && state() != QAbstractItemView::EditingState) {
     const QModelIndex current_index = playlist_->filter()->mapFromSource(playing_track);
     if (!current_index.isValid()) return;
+    // Selecting the playing track doesn't scroll to it, that's done by MaybeAutoscroll(), but not just after the user clicked on or scrolled the playlist.
+    const bool auto_scroll = hasAutoScroll();
+    setAutoScroll(false);
     selectionModel()->setCurrentIndex(current_index, QItemSelectionModel::ClearAndSelect|QItemSelectionModel::Rows);
+    setAutoScroll(auto_scroll);
   }
 
 }

@@ -731,6 +731,56 @@ TEST_F(PlaylistViewTest, SongChangeDoesNotEndEditing) {
 
 }
 
+// Regression test: when the playing track is selected automatically, the playlist was scrolled to it also just after the user scrolled, and this was handled as a scroll by the user, so the playlist didn't follow the playing track afterwards.
+TEST_F(PlaylistViewTest, SelectingPlayingTrackDoesNotScrollWhileBrowsing) {
+
+  Settings s;
+  s.beginGroup(PlaylistSettings::kSettingsGroup);
+  s.setValue(PlaylistSettings::kSelectTrack, true);
+  s.endGroup();
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 200; ++i) songs << MakeSong(QString::number(i));
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  // This is connected through the playlist manager in the application.
+  QObject::connect(&playlist, &Playlist::CurrentSongChanged, &view, [&view](const Song &song) {
+    QMetaObject::invokeMethod(&view, "SongChanged", Qt::DirectConnection, Q_ARG(Song, song));
+  });
+  const auto row_position = [&view](const int row) { return view.visualRect(view.model()->index(row, static_cast<int>(Playlist::Column::Title))).center().y(); };
+  const auto is_centered = [&view, row_position](const int row) { return std::abs(row_position(row) - view.viewport()->height() / 2) < view.viewport()->height() / 4; };
+
+  // The user didn't scroll, so each playing track is shown in the middle, not at the edge.
+  playlist.set_current_row(50, Playlist::AutoScroll::Maybe);
+  EXPECT_EQ(50, view.currentIndex().row());
+  EXPECT_TRUE(is_centered(50)) << row_position(50);
+  playlist.set_current_row(100, Playlist::AutoScroll::Maybe);
+  EXPECT_EQ(100, view.currentIndex().row());
+  EXPECT_TRUE(is_centered(100)) << row_position(100);
+
+  // The user scrolls, the next track is selected, but the playlist stays where it is.
+  view.verticalScrollBar()->setValue(10);
+  playlist.set_current_row(150, Playlist::AutoScroll::Maybe);
+  EXPECT_EQ(150, view.currentIndex().row());
+  EXPECT_TRUE(view.selectionModel()->isRowSelected(150, QModelIndex()));
+  EXPECT_EQ(10, view.verticalScrollBar()->value());
+
+  // The user skips to a track.
+  playlist.set_current_row(151, Playlist::AutoScroll::Always);
+  EXPECT_EQ(151, view.currentIndex().row());
+  EXPECT_TRUE(is_centered(151)) << row_position(151);
+
+  // The keyboard still scrolls to the current row.
+  view.verticalScrollBar()->setValue(10);
+  view.setCurrentIndex(view.model()->index(150, 0));
+  EXPECT_TRUE(view.viewport()->rect().contains(0, row_position(150)));
+
+}
+
 // Regression test: when the playing track is selected automatically, it was also selected again when only its metadata changed, like the title of a stream, so the selection was lost.
 TEST_F(PlaylistViewTest, MetadataChangeDoesNotSelectPlayingTrackAgain) {
 
