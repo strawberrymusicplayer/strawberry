@@ -225,7 +225,7 @@ class PlaylistView : public QTreeView {
   QModelIndex NextEditableIndex(const QModelIndex &current);
   QModelIndex PrevEditableIndex(const QModelIndex &current);
   int FirstShownColumn() const;
-  void ScrollToRow(const QModelIndex &idx);
+  void ScrollToRow(const QModelIndex &idx, const QAbstractItemView::ScrollHint hint);
   static bool IsFilterKey(const QKeyEvent *event);
   // Returns whether the button is the back or forward button, which skip to the previous or next song.
   bool IsSkipButton(const Qt::MouseButton button) const;

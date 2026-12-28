@@ -1313,6 +1313,48 @@ TEST_F(PlaylistViewTest, PlayingSongIsFollowedAfterAddingSongs) {
 
 }
 
+// Regression test: adding songs at the end of the playlist also scrolled sideways to the title, and didn't scroll to the songs when the title was hidden and the view scrolls per pixel.
+TEST_F(PlaylistViewTest, AddingSongsDoesNotScrollSideways) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 200; ++i) songs << MakeSong(QString::number(i));
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  const auto row_is_at_top = [&view](const int row) {
+    const QRect rect = view.visualRect(view.model()->index(row, static_cast<int>(Playlist::Column::Artist)));
+    return rect.height() > 0 && rect.top() == 0;
+  };
+
+  // The columns are wider than the view, and the title is scrolled out of view.
+  PlaylistHeader *header = qobject_cast<PlaylistHeader*>(view.header());
+  ASSERT_TRUE(header);
+  header->SetStretchEnabled(false);
+  constexpr int kTitleColumn = static_cast<int>(Playlist::Column::Title);
+  header->resizeSection(static_cast<int>(Playlist::Column::Album), view.viewport()->width() * 2);
+  const int horizontal_position = view.horizontalScrollBar()->maximum();
+  view.horizontalScrollBar()->setValue(horizontal_position);
+  ASSERT_GT(horizontal_position, 0);
+  ASSERT_FALSE(view.visualRect(view.model()->index(0, kTitleColumn)).intersects(view.viewport()->rect()));
+
+  playlist.InsertSongs(songs);
+  EXPECT_TRUE(row_is_at_top(200));
+  EXPECT_EQ(horizontal_position, view.horizontalScrollBar()->value());
+
+  // The title is hidden.
+  view.setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+  header->HideSection(kTitleColumn);
+  ASSERT_TRUE(header->isSectionHidden(kTitleColumn));
+  const int horizontal_position_title_hidden = view.horizontalScrollBar()->value();
+  playlist.InsertSongs(songs);
+  EXPECT_TRUE(row_is_at_top(400));
+  EXPECT_EQ(horizontal_position_title_hidden, view.horizontalScrollBar()->value());
+
+}
+
 // Regression test: jumping to the playing or last played song also scrolled sideways to the title, and also when the row was already shown, if the title was scrolled out of view or hidden.
 TEST_F(PlaylistViewTest, JumpingToSongDoesNotScrollSideways) {
 

@@ -1212,11 +1212,11 @@ void PlaylistView::MaybeAutoscroll(const Playlist::AutoScroll autoscroll) {
 
 }
 
-void PlaylistView::ScrollToRow(const QModelIndex &idx) {
+void PlaylistView::ScrollToRow(const QModelIndex &idx, const QAbstractItemView::ScrollHint hint) {
 
-  // QTreeView also centers the column, and does nothing for a hidden column when scrolling per pixel.
+  // QTreeView also scrolls sideways to the column, and does nothing for a hidden column when scrolling per pixel.
   const int horizontal_position = horizontalScrollBar()->value();
-  scrollTo(idx.sibling(idx.row(), FirstShownColumn()), QAbstractItemView::PositionAtCenter);
+  scrollTo(idx.sibling(idx.row(), FirstShownColumn()), hint);
   horizontalScrollBar()->setValue(horizontal_position);
 
 }
@@ -1239,7 +1239,7 @@ void PlaylistView::JumpToCurrentlyPlayingTrack() {
 
   // Scroll to the item
   currently_autoscrolling_ = true;
-  ScrollToRow(current);
+  ScrollToRow(current, QAbstractItemView::PositionAtCenter);
   currently_autoscrolling_ = false;
 
 }
@@ -1263,7 +1263,7 @@ void PlaylistView::JumpToLastPlayedTrack() {
   horizontalScrollBar()->setValue(horizontal_position);
 
   // Scroll to the item
-  ScrollToRow(last_played);
+  ScrollToRow(last_played, QAbstractItemView::PositionAtCenter);
   currently_autoscrolling_ = false;
 
 }
@@ -1676,7 +1676,7 @@ void PlaylistView::rowsInserted(const QModelIndex &parent, const int start, cons
     // However, don't do this for dynamic playlists as they continuously add items at the end, and we want to keep the current playing track visible instead.
     // This is not a scroll by the user, so the view keeps following the playing song.
     currently_autoscrolling_ = true;
-    scrollTo(model()->index(start, 0, parent), QAbstractItemView::PositionAtTop);
+    ScrollToRow(model()->index(start, 0, parent), QAbstractItemView::PositionAtTop);
     currently_autoscrolling_ = false;
   }
 
