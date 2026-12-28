@@ -544,6 +544,49 @@ TEST_F(PlaylistManagerTest, CloseRestoringFavoritePlaylistWhileExitingSavesIt) {
 
 }
 
+// Regression test: changes made while exiting waited for a playlist to be restored were lost when the wait ended before the save timer ran out.
+TEST_F(PlaylistManagerTest, ChangesMadeWhileExitingAreSaved) {
+
+  WaitForOpenPlaylistsRestored();
+  Playlist *restored_playlist = playlist_manager_->current();
+  const int restored_id = restored_playlist->id();
+  const int restoring_id = AddRestoringFavoritePlaylistWithItem();
+
+  QSignalSpy spy(&*playlist_manager_, &PlaylistManager::PendingPlaylistsSaved);
+  playlist_manager_->SavePendingPlaylistsAsync();
+  ASSERT_EQ(0, spy.count());
+
+  // A restored playlist, and a new playlist which is restored after the one waited for.
+  restored_playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Restored"_s));
+  ASSERT_TRUE(restored_playlist->has_pending_save());
+  ASSERT_TRUE(playlist_manager_->New(u"New"_s));
+  const int new_id = playlist_manager_->current_id();
+  playlist_manager_->current()->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"New"_s));
+
+  ASSERT_TRUE(spy.wait(5000));
+  // The saves are queued before the playlist backend exits.
+  QCoreApplication::processEvents();
+  EXPECT_EQ(1, spy.count());
+  EXPECT_EQ(QStringList() << u"Restored"_s, SavedTitles(restored_id));
+  EXPECT_EQ(QStringList() << u"Added"_s, SavedTitles(restoring_id));
+  EXPECT_EQ(QStringList() << u"New"_s, SavedTitles(new_id));
+
+}
+
+// The playlists are not used anymore when the playlist manager is deleted while exiting waits for a playlist.
+TEST_F(PlaylistManagerTest, DeletingPlaylistManagerWhileExitingDoesNotSavePlaylists) {
+
+  WaitForOpenPlaylistsRestored();
+  AddRestoringFavoritePlaylistWithItem();
+
+  int saved_count = 0;
+  QObject::connect(&*playlist_manager_, &PlaylistManager::PendingPlaylistsSaved, &playlist_container_, [&saved_count]() { ++saved_count; });
+  playlist_manager_->SavePendingPlaylistsAsync();
+  playlist_manager_.reset();
+  EXPECT_EQ(0, saved_count);
+
+}
+
 // Regression test: opening a closed restoring playlist again while exiting disconnected the exit handling, and it wasn't saved.
 TEST_F(PlaylistManagerTest, ReopenClosedRestoringPlaylistWhileExitingSavesIt) {
 

@@ -101,6 +101,9 @@ PlaylistManager::PlaylistManager(const SharedPtr<TaskManager> task_manager,
 
 PlaylistManager::~PlaylistManager() {
 
+  // Deleting a playlist which is waited for when exiting checks the other playlists, which can already be deleted.
+  saving_pending_playlists_ = false;
+
   const QList<Data> datas = playlists_.values();
   for (const Data &data : datas) delete data.p;
 
@@ -166,11 +169,7 @@ void PlaylistManager::SavePendingPlaylistsAsync() {
     playlist->CancelFileTasks();
     // This can start restoring the playlist again when that failed before.
     if (!playlist->is_restoring()) playlist->SavePending();
-    if (playlist->is_restoring()) {
-      playlists_restoring_ << playlist;
-      QObject::connect(playlist, &Playlist::RestoreDone, this, [this, playlist]() { SavePendingWhenRestored(playlist); }, Qt::SingleShotConnection);
-      QObject::connect(playlist, &QObject::destroyed, this, [this, playlist]() { PendingPlaylistSaved(playlist); }, Qt::SingleShotConnection);
-    }
+    if (playlist->is_restoring()) WaitForRestoreAndSave(playlist);
   }
 
   // The closed favorite playlists which are restoring save their pending changes when they are restored.
@@ -179,16 +178,20 @@ void PlaylistManager::SavePendingPlaylistsAsync() {
     playlist->CancelFileTasks();
     // It can have changed after it was closed, like when songs which were still loading finished loading.
     if (!playlist->is_restoring()) playlist->SavePending();
-    if (playlist->is_restoring()) {
-      playlists_restoring_ << playlist;
-      // It's usually saved by SaveClosedPlaylist(), saving it here too saves it when it's opened again before it's restored.
-      QObject::connect(playlist, &Playlist::RestoreDone, this, [this, playlist]() { SavePendingWhenRestored(playlist); }, Qt::SingleShotConnection);
-      QObject::connect(playlist, &QObject::destroyed, this, [this, playlist]() { PendingPlaylistSaved(playlist); }, Qt::SingleShotConnection);
-    }
+    // It's usually saved by SaveClosedPlaylist(), saving it here too saves it when it's opened again before it's restored.
+    if (playlist->is_restoring()) WaitForRestoreAndSave(playlist);
   }
 
   saving_pending_playlists_ = true;
   CheckPendingPlaylistsSaved();
+
+}
+
+void PlaylistManager::WaitForRestoreAndSave(Playlist *playlist) {
+
+  playlists_restoring_ << playlist;
+  QObject::connect(playlist, &Playlist::RestoreDone, this, [this, playlist]() { SavePendingWhenRestored(playlist); }, Qt::SingleShotConnection);
+  QObject::connect(playlist, &QObject::destroyed, this, [this, playlist]() { PendingPlaylistSaved(playlist); }, Qt::SingleShotConnection);
 
 }
 
@@ -223,6 +226,18 @@ void PlaylistManager::FileSaveFinished() {
 void PlaylistManager::CheckPendingPlaylistsSaved() {
 
   if (!saving_pending_playlists_ || !playlists_restoring_.isEmpty() || pending_file_saves_ > 0) return;
+
+  // The playlists can have changed while waiting, and their save timers don't run out before the playlist backend exits.
+  QList<Playlist*> playlists = GetAllPlaylists();
+  for (const ClosedPlaylist &closed_playlist : std::as_const(closed_playlists_)) {
+    playlists << closed_playlist.playlist;
+  }
+  for (Playlist *playlist : std::as_const(playlists)) {
+    playlist->SavePending();
+    // It can have been opened while waiting, or saving can start restoring it again, the changes are saved when it's restored.
+    if (playlist->is_restoring() && playlist->has_unsaved_changes()) WaitForRestoreAndSave(playlist);
+  }
+  if (!playlists_restoring_.isEmpty()) return;
 
   saving_pending_playlists_ = false;
   Q_EMIT PendingPlaylistsSaved();
