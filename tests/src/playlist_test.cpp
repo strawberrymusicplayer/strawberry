@@ -6362,4 +6362,67 @@ TEST_F(PlaylistTest, DynamicPlaylistIsFilledWhenAllUpcomingSongsAreRemoved) {
 
 }
 
+// Regression test: when the playing song of a dynamic playlist was moved to the end, or all the songs left to play were moved before it, no songs were added, and the playlist ended.
+TEST_F(PlaylistTest, DynamicPlaylistIsFilledWhenAllUpcomingSongsAreMoved) {
+
+  constexpr int kFuture = 4;
+
+  struct Move {
+    QString name;
+    QList<int> rows;
+    int pos;
+    bool stopped;
+    int current_row;
+    bool filled;
+  };
+  // The history is row 0, the current song is row 1, and the songs left to play are the rows 2 to 5.
+  const QList<Move> moves = {
+    {u"current song to the end"_s, {1}, -1, false, 5, true},
+    {u"current song to the row after the last"_s, {1}, 6, false, 5, true},
+    {u"upcoming songs before the current song"_s, {2, 3, 4, 5}, 1, false, 5, true},
+    {u"last played song to the end when stopped"_s, {1}, -1, true, 5, true},
+    {u"current song before the last two songs"_s, {1}, 4, false, 3, false},
+    {u"some upcoming songs before the current song"_s, {2, 3}, 0, false, 3, false},
+  };
+
+  for (const Move &move : moves) {
+    SCOPED_TRACE(move.name.toStdString());
+    SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
+    Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
+    playlist.set_sequence(&sequence_);
+
+    SharedPtr<BlockingDynamicGenerator> generator = std::make_shared<BlockingDynamicGenerator>(kFuture);
+    const GeneratorReleaser generator_releaser(generator);
+    generator->Release(100);
+    playlist.InsertSmartPlaylist(generator);
+    ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == kFuture + 1; }));
+    playlist.set_current_row(0);
+    playlist.set_current_row(1);
+    ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == 2 + kFuture; }));
+    ASSERT_EQ(1, generator->requested());
+    if (move.stopped) playlist.set_current_row(-1);
+    const PlaylistItemPtrList old_items = playlist.GetAllItems();
+
+    QModelIndexList indexes;
+    for (const int row : move.rows) indexes << playlist.index(row, 0);
+    const ScopedPtr<QMimeData> mimedata(playlist.mimeData(indexes));
+    EXPECT_TRUE(playlist.dropMimeData(&*mimedata, Qt::MoveAction, move.pos, 0, QModelIndex()));
+    EXPECT_EQ(move.current_row, playlist.last_played_row());
+    EXPECT_EQ(move.filled ? kFuture : 0, DynamicItemsPending(playlist));
+    // The next song is a song left to play, also when it was just added.
+    EXPECT_TRUE(WaitFor([&playlist, &move]() { return playlist.next_row() == move.current_row + 1; }));
+    EXPECT_EQ(2 + kFuture + (move.filled ? kFuture : 0), playlist.rowCount());
+    EXPECT_EQ(1 + (move.filled ? kFuture : 0), generator->requested());
+
+    // The added songs are undone first, then the move.
+    if (move.filled) playlist.undo_stack()->undo();
+    playlist.undo_stack()->undo();
+    EXPECT_EQ(old_items, playlist.GetAllItems());
+    EXPECT_EQ(1, playlist.last_played_row());
+    EXPECT_EQ(2, playlist.next_row());
+    EXPECT_EQ(0, DynamicItemsPending(playlist));
+  }
+
+}
+
 }  // namespace

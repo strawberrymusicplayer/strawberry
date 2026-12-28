@@ -1226,7 +1226,9 @@ bool Playlist::InsertMimeData(const QMimeData *data, const Qt::DropAction action
       // Dragged from this playlist - rearrange the items
       // When nothing is moved, there is nothing to undo, and an undo command would remove the commands which can be redone.
       if (RowsStayInPlace(source_rows, row)) return true;
+      const int old_dynamic_future_length = dynamic_future_length();
       undo_stack_->push(new PlaylistUndoCommandMoveItems(this, source_rows, row));
+      FillEmptyDynamicFuture(old_dynamic_future_length);
     }
     else {
       // Drag from a different playlist
@@ -1243,7 +1245,7 @@ bool Playlist::InsertMimeData(const QMimeData *data, const Qt::DropAction action
       if (action == Qt::MoveAction) {
         const int old_dynamic_future_length = source_playlist->dynamic_future_length();
         source_playlist->undo_stack()->push(new PlaylistUndoCommandRemoveItems(source_playlist, source_rows));
-        source_playlist->FillDynamicFutureAfterRemoval(old_dynamic_future_length);
+        source_playlist->FillEmptyDynamicFuture(old_dynamic_future_length);
       }
     }
   }
@@ -2724,7 +2726,7 @@ void Playlist::RemoveItemsWithoutUndo(const QList<int> &indicesIn) {
   // The rows stored in the undo commands are no longer valid.
   undo_stack_->clear();
 
-  FillDynamicFutureAfterRemoval(old_dynamic_future_length);
+  FillEmptyDynamicFuture(old_dynamic_future_length);
 
 }
 
@@ -2751,7 +2753,7 @@ bool Playlist::removeRows(const int row, const int count, const QModelIndex &par
     undo_stack_->push(new PlaylistUndoCommandRemoveItems(this, row, count));
   }
 
-  FillDynamicFutureAfterRemoval(old_dynamic_future_length);
+  FillEmptyDynamicFuture(old_dynamic_future_length);
 
   return true;
 
@@ -2778,7 +2780,7 @@ bool Playlist::removeRows(const QList<int> &rows) {
     undo_stack_->push(new PlaylistUndoCommandRemoveItems(this, sorted_rows));
   }
 
-  FillDynamicFutureAfterRemoval(old_dynamic_future_length);
+  FillEmptyDynamicFuture(old_dynamic_future_length);
 
   return true;
 
@@ -3292,7 +3294,7 @@ void Playlist::RepopulateDynamicPlaylist() {
 
 }
 
-void Playlist::FillDynamicFutureAfterRemoval(const int old_future_length) {
+void Playlist::FillEmptyDynamicFuture(const int old_future_length) {
 
   // Items are normally added when the next item is started, but now there is no next item.
   // When all items were removed, also the history, the playlist is left empty.

@@ -511,8 +511,8 @@ class Playlist : public QAbstractListModel {
   PlaylistGeneratorInserter *NewDynamicInserter(const int count);
   void AddPendingInsert(QObject *inserter);
   void InsertDynamicItems(const int count);
-  // Fills the future of a dynamic playlist again when all the items left to play were removed.
-  void FillDynamicFutureAfterRemoval(const int old_future_length);
+  // Fills the future of a dynamic playlist again when all the items left to play were removed, or moved to the history.
+  void FillEmptyDynamicFuture(const int old_future_length);
 
   // Grays out the songs whose file is missing, and "ungreys" and reloads the songs whose file is back.
   void InvalidateDeletedSongs();
