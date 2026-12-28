@@ -4761,6 +4761,44 @@ TEST_F(PlaylistTest, DynamicPlaylistStartedAfterStopGeneratesMore) {
 
 }
 
+// Regression test: playing a song in the history of a dynamic playlist made the history shorter, so the songs played after it were played again as the future.
+TEST_F(PlaylistTest, DynamicPlaylistPlayingHistorySongContinuesWithFuture) {
+
+  SharedPtr<TaskManager> task_manager = std::make_shared<TaskManager>();
+  Playlist playlist(task_manager, nullptr, nullptr, nullptr, tagger_client_, 2);
+  playlist.set_sequence(&sequence_);
+
+  constexpr int kFuture = 3;
+  SharedPtr<BlockingDynamicGenerator> generator = std::make_shared<BlockingDynamicGenerator>(kFuture);
+  const GeneratorReleaser generator_releaser(generator);
+  generator->Release(100);
+  playlist.InsertSmartPlaylist(generator);
+  ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == kFuture + 1; }));
+  for (int row = 0; row < 3; ++row) {
+    playlist.set_current_row(row);
+  }
+  ASSERT_TRUE(WaitFor([&playlist]() { return playlist.rowCount() == 2 + 1 + kFuture; }));
+  ASSERT_EQ(2, playlist.current_row());
+  const int requested = generator->requested();
+
+  // Song 0 is played again, it's moved after the history, and the songs after it are not played again.
+  playlist.set_current_row(0);
+  EXPECT_EQ(2, playlist.current_row());
+  EXPECT_EQ(u"Song 1"_s, TitleAt(playlist, 0));
+  EXPECT_EQ(u"Song 2"_s, TitleAt(playlist, 1));
+  EXPECT_EQ(u"Song 0"_s, TitleAt(playlist, 2));
+  EXPECT_EQ(3, playlist.next_row());
+  EXPECT_EQ(u"Song 3"_s, TitleAt(playlist, playlist.next_row()));
+  // The history is up to the playing song.
+  EXPECT_EQ(3, playlist.dynamic_history_length());
+
+  // The future is still full, so no songs are added.
+  QTest::qWait(100);
+  EXPECT_EQ(2 + 1 + kFuture, playlist.rowCount());
+  EXPECT_EQ(requested, generator->requested());
+
+}
+
 // Regression test: when a dynamic playlist was stopped, sorting and shuffling also moved the history, so songs which were not played became part of the history, and were removed.
 TEST_F(PlaylistTest, DynamicPlaylistStoppedKeepsHistoryWhenSortingAndShuffling) {
 

@@ -1022,7 +1022,8 @@ void Playlist::set_current_row(const int i, const AutoScroll autoscroll, const b
   if (dynamic_playlist_ && current_item_index_.isValid()) {
 
     // When advancing to a track after the history, also when the playlist was stopped, or the current item was removed.
-    if (i >= dynamic_history_length()) {
+    // A track in the history, other than the last played track, is also moved, otherwise the history after it would be played again as the future.
+    if (i != dynamic_history_length() - 1) {
       // Move the new item one position ahead of the last item in the history.
       MoveItemWithoutUndo(current_item_index_.row(), dynamic_history_length());
 

@@ -923,16 +923,18 @@ TEST_F(PlayerTest, PreviousInDynamicPlaylistPlaysPreviousTrack) {
   }
   const PlaylistItemPtr previous_item = player_->GetCurrentItem();
 
-  // A track in the history is played again, so the tracks after it are not in the history anymore.
+  // A track in the history is played again, it's moved after the history, so the previous track is one row before it.
   PlayTrackLoadingAsynchronously(0);
   if (HasFatalFailure()) return;
-  ASSERT_EQ(3, playlist->previous_row());
+  ASSERT_EQ(3, playlist->current_row());
+  ASSERT_EQ(2, playlist->previous_row());
 
+  // The previous track is also in the history, so it's moved after the history when it's played.
   player_->Previous();
 
   EXPECT_EQ(previous_item, player_->GetCurrentItem());
   EXPECT_EQ(previous_item, playlist->current_item());
-  EXPECT_EQ(1, playlist->current_row());
+  EXPECT_EQ(3, playlist->current_row());
 
 }
 
