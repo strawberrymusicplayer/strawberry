@@ -37,6 +37,7 @@
 #include <QMimeData>
 #include <QMetaType>
 #include <QList>
+#include <QSet>
 #include <QSize>
 #include <QTimeLine>
 #include <QTimer>
@@ -1077,13 +1078,20 @@ void PlaylistView::mousePressEvent(QMouseEvent *event) {
         if (idx.data(Playlist::Role_CanSetRating).toBool() && !rating_locked_ && !(event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier))) {
           // Calculate which star was clicked
           float new_rating = RatingPainter::RatingForPos(event->pos(), visualRect(idx));
-          if (selectedIndexes().contains(idx)) {
-            // Update all the selected item ratings
+          if (selectionModel()->isSelected(idx)) {
+            // Update all the selected item ratings.
+            // The rows are taken from the selection ranges, the list of all selected cells has a cell for each column of each row, so it's slow to make and to search with a large selection.
+            QSet<int> rows;
             QModelIndexList src_index_list;
-            const QModelIndexList indexes = selectedIndexes();
-            for (const QModelIndex &i : indexes) {
-              if (i.data(Playlist::Role_CanSetRating).toBool()) {
-                src_index_list << playlist_->filter()->mapToSource(i);
+            const QItemSelection selection = selectionModel()->selection();
+            for (const QItemSelectionRange &range : selection) {
+              if (idx.column() < range.left() || idx.column() > range.right()) continue;
+              for (int row = range.top(); row <= range.bottom(); ++row) {
+                const QModelIndex rating_index = model()->index(row, idx.column());
+                if (!rows.contains(row) && rating_index.data(Playlist::Role_CanSetRating).toBool()) {
+                  rows.insert(row);
+                  src_index_list << playlist_->filter()->mapToSource(rating_index);
+                }
               }
             }
             if (!src_index_list.isEmpty()) {

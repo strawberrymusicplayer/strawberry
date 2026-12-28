@@ -1347,7 +1347,7 @@ TEST_F(PlaylistViewTest, ClickingRatingWithCtrlOrShiftDoesNotRateSongs) {
   const CollectionDirectoryList directories = collection_backend->GetAllDirectories();
   ASSERT_EQ(1, directories.count());
   SongList songs;
-  for (const QString &title : {u"One"_s, u"Two"_s}) {
+  for (const QString &title : {u"One"_s, u"Two"_s, u"Three"_s, u"Four"_s}) {
     Song song;
     song.Init(title, u"Artist"_s, u"Album"_s, 123);
     song.set_directory_id(directories.constFirst().id);
@@ -1411,7 +1411,31 @@ TEST_F(PlaylistViewTest, ClickingRatingWithCtrlOrShiftDoesNotRateSongs) {
 
   // A click without them rates the selected songs.
   click_last_star(Qt::NoModifier);
-  EXPECT_EQ(QList<float>({1.0F, 1.0F}), ratings());
+  EXPECT_EQ(QList<float>({1.0F, 1.0F, 1.0F, 1.0F}), ratings());
+
+  // Only the selected songs are rated, also when the selection has more than one range.
+  // Left of the stars is no rating.
+  const auto click_no_stars = [&view](const QModelIndex &idx) {
+    const QRect rect = view.visualRect(idx);
+    const QPointF pos(rect.left() + 1, rect.center().y());
+    QMouseEvent press_event(QEvent::MouseButtonPress, pos, view.viewport()->mapToGlobal(pos), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(view.viewport(), &press_event);
+    QMouseEvent release_event(QEvent::MouseButtonRelease, pos, view.viewport()->mapToGlobal(pos), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(view.viewport(), &release_event);
+    QTest::qWait(100);
+  };
+  view.clearSelection();
+  view.selectionModel()->select(view.model()->index(0, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+  view.selectionModel()->select(view.model()->index(2, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+  ASSERT_EQ(2, view.selectionModel()->selection().count());
+  click_no_stars(view.model()->index(2, rating_column));
+  EXPECT_EQ(QList<float>({0.0F, 1.0F, 0.0F, 1.0F}), ratings());
+
+  // Clicking a song which is not selected only rates that song.
+  view.clearSelection();
+  view.selectionModel()->select(view.model()->index(0, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+  click_no_stars(view.model()->index(1, rating_column));
+  EXPECT_EQ(QList<float>({0.0F, 0.0F, 0.0F, 1.0F}), ratings());
 
 }
 
