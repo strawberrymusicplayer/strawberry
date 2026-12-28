@@ -1366,6 +1366,58 @@ TEST_F(SingleSong, ScannedSongKeepsUserSetDataChangedDuringScan) {
 
 }
 
+// Regression test: a song which was moved during the scan, like by organize, got the old path back when the scan was finished.
+TEST_F(SingleSong, ScannedSongMovedDuringScanKeepsNewPath) {
+
+  AddDummySong();
+  if (HasFatalFailure()) return;
+
+  const Song previous_song = backend_->GetSongById(1);
+  ASSERT_TRUE(previous_song.is_valid());
+
+  Song scanned_song(previous_song);
+  scanned_song.set_title(u"New title"_s);
+
+  backend_->SongPathChanged(previous_song, QFileInfo(u"/tmp/moved.flac"_s), std::nullopt);
+
+  QSignalSpy changed_spy(&*backend_, &CollectionBackend::SongsChanged);
+  backend_->AddOrUpdateScannedSongs(SongList() << scanned_song, SongList() << previous_song);
+  EXPECT_EQ(0, changed_spy.count());
+  EXPECT_EQ(QUrl::fromLocalFile(u"/tmp/moved.flac"_s), backend_->GetSongById(1).url());
+
+  // A scan which found the song at the new path updates it, also when it started before the path was changed.
+  scanned_song.set_url(QUrl::fromLocalFile(u"/tmp/moved.flac"_s));
+  backend_->AddOrUpdateScannedSongs(SongList() << scanned_song, SongList() << previous_song);
+  EXPECT_EQ(1, changed_spy.count());
+  EXPECT_EQ(QUrl::fromLocalFile(u"/tmp/moved.flac"_s), backend_->GetSongById(1).url());
+  EXPECT_EQ(u"New title"_s, backend_->GetSongById(1).title());
+
+}
+
+// Regression test: a song which was moved during the scan, like by organize, was deleted when the scan didn't find it at the old path.
+TEST_F(SingleSong, MissingSongMovedDuringScanIsNotDeleted) {
+
+  AddDummySong();
+  if (HasFatalFailure()) return;
+
+  const Song song_before_move = backend_->GetSongById(1);
+  ASSERT_TRUE(song_before_move.is_valid());
+  backend_->SongPathChanged(song_before_move, QFileInfo(u"/tmp/moved.flac"_s), std::nullopt);
+
+  QSignalSpy deleted_spy(&*backend_, &CollectionBackend::SongsDeleted);
+  backend_->DeleteMissingSongs(SongList() << song_before_move);
+  EXPECT_EQ(0, deleted_spy.count());
+  const Song moved_song = backend_->GetSongById(1);
+  ASSERT_TRUE(moved_song.is_valid());
+
+  // It's deleted when it's missing at the path it has now.
+  backend_->DeleteMissingSongs(SongList() << moved_song);
+  ASSERT_EQ(1, deleted_spy.count());
+  EXPECT_EQ(1, deleted_spy.at(0).at(0).value<SongList>().count());
+  EXPECT_FALSE(backend_->GetSongById(1).is_valid());
+
+}
+
 // Play statistics which were reset during the scan stay reset.
 TEST_F(SingleSong, ScannedSongKeepsPlayStatisticsResetDuringScan) {
 

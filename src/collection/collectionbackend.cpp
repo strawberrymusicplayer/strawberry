@@ -875,6 +875,12 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
         }
         q_current_song.finish();
         if (!current_song.is_valid()) continue;
+        // The song was moved during the scan, for example by organize, the scan would change it back to the old path, where the file doesn't exist anymore.
+        // The file at the new path is found by the next scan.
+        if (current_song.url() != previous_song_it.value().url() && current_song.url() != song.url()) {
+          qLog(Debug) << "Not updating song" << song.id() << "from" << previous_song_it.value().url() << "since it was moved to" << current_song.url() << "during the scan";
+          continue;
+        }
         updated_song.MergeUserSetDataChangedSince(previous_song_it.value(), current_song);
       }
 
@@ -1116,25 +1122,54 @@ void CollectionBackend::DeleteSongsAsync(const SongList &songs) {
 
 void CollectionBackend::DeleteSongs(const SongList &songs) {
 
+  DeleteSongsInternal(songs, false);
+
+}
+
+void CollectionBackend::DeleteMissingSongs(const SongList &songs) {
+
+  DeleteSongsInternal(songs, true);
+
+}
+
+void CollectionBackend::DeleteSongsInternal(const SongList &songs, const bool only_with_same_url) {
+
   QMutexLocker l(db_->Mutex());
   QSqlDatabase db(db_->Connect());
 
   SqlQuery q(db);
-  q.prepare(QStringLiteral("DELETE FROM %1 WHERE ROWID = :id").arg(songs_table_));
+  if (only_with_same_url) {
+    q.prepare(QStringLiteral("DELETE FROM %1 WHERE ROWID = :id AND url IN (:url1, :url2, :url3, :url4)").arg(songs_table_));
+  }
+  else {
+    q.prepare(QStringLiteral("DELETE FROM %1 WHERE ROWID = :id").arg(songs_table_));
+  }
 
+  SongList deleted_songs;
   ScopedTransaction transaction(&db);
   if (!transaction.started()) return;
   for (const Song &song : songs) {
     q.BindValue(u":id"_s, song.id());
+    if (only_with_same_url) {
+      q.BindValue(u":url1"_s, song.url().toString());
+      q.BindValue(u":url2"_s, song.url().toString(QUrl::FullyEncoded));
+      q.BindValue(u":url3"_s, song.url().toEncoded(QUrl::FullyDecoded));
+      q.BindValue(u":url4"_s, song.url().toEncoded(QUrl::FullyEncoded));
+    }
     if (!q.Exec()) {
       db_->ReportErrors(q);
       return;
+    }
+    if (!only_with_same_url || q.numRowsAffected() > 0) {
+      deleted_songs << song;
     }
   }
 
   if (!transaction.Commit()) return;
 
-  Q_EMIT SongsDeleted(songs);
+  if (only_with_same_url && deleted_songs.isEmpty()) return;
+
+  Q_EMIT SongsDeleted(deleted_songs);
 
   UpdateTotalSongCountAsync();
   UpdateTotalArtistCountAsync();

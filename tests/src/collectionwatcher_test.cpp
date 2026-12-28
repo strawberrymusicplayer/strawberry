@@ -221,7 +221,7 @@ class CollectionWatcherTest : public ::testing::Test {
     }
     QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
     QObject::connect(&watcher, &CollectionWatcher::SongsMTimeUpdated, &*backend_, &CollectionBackend::UpdateMTimesOnly);
-    QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+    QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteMissingSongs);
     QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
     // Like CollectionManager, songs which are restored without changes are marked available again.
     QObject::connect(&watcher, &CollectionWatcher::SongsReadded, &*backend_, &CollectionBackend::MarkSongsUnavailable);
@@ -1767,6 +1767,61 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowFindsNewDirectory) {
 
 }
 
+// Regression test: a song which organize moved during the scan got the old path back when the scan was finished, then the next scan added the moved file as a new song, without the play count and rating.
+TEST_F(CollectionWatcherTest, SongMovedDuringScanKeepsPlayCountAndRating) {
+
+  // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString old_filename = temp_dir.filePath(u"old.mp3"_s);
+  const QString new_filename = temp_dir.filePath(u"new.mp3"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, old_filename));
+  MakeReadable(old_filename);
+
+  backend_->AddDirectory(temp_dir.path());
+  ScanDirectoryToCollection(temp_dir.path());
+  ASSERT_EQ(1, backend_->GetAllSongs().count());
+  const int song_id = backend_->GetAllSongs().first().id();
+  backend_->IncrementPlayCount(song_id);
+  backend_->UpdateSongRating(song_id, 0.8F);
+  const Song song = backend_->GetSongById(song_id);
+
+  // The song gets a cover, so the scan updates it.
+  QFile cover_file(temp_dir.filePath(u"cover.jpg"_s));
+  ASSERT_TRUE(cover_file.open(QIODevice::WriteOnly));
+  ASSERT_EQ(5, cover_file.write("cover"));
+  cover_file.close();
+
+  {
+    CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+    // Connected first, so the song is moved after the scan read it, and before the scan is stored.
+    QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, [this, &old_filename, &new_filename, &song]() {
+      EXPECT_TRUE(QFile::rename(old_filename, new_filename));
+      backend_->SongPathChanged(song, QFileInfo(new_filename), std::nullopt);
+    });
+    QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+    QSignalSpy spy_new_or_updated(&watcher, &CollectionWatcher::NewOrUpdatedSongs);
+    CollectionDirectory dir;
+    dir.id = 1;
+    dir.path = temp_dir.path();
+    watcher.AddDirectory(dir, CollectionSubdirectoryList());
+    ASSERT_EQ(1, spy_new_or_updated.count());
+  }
+  EXPECT_EQ(QUrl::fromLocalFile(new_filename), backend_->GetSongById(song_id).url());
+
+  ScanDirectoryToCollection(temp_dir.path());
+  const SongList songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(song_id, songs.first().id());
+  EXPECT_EQ(QUrl::fromLocalFile(new_filename), songs.first().url());
+  EXPECT_FALSE(songs.first().unavailable());
+  EXPECT_EQ(1U, songs.first().playcount());
+  EXPECT_FLOAT_EQ(0.8F, songs.first().rating());
+  // The change which wasn't stored by the first scan is found again.
+  EXPECT_EQ(QUrl::fromLocalFile(temp_dir.filePath(u"cover.jpg"_s)), songs.first().art_automatic());
+
+}
+
 #ifdef Q_OS_UNIX
 // Regression test: a link to a directory above it was scanned again and again through the link, up to the limit of links in a path, which added the songs many times.
 TEST_F(CollectionWatcherTest, LinkToParentDirectoryIsNotScanned) {
@@ -1852,7 +1907,7 @@ TEST_F(CollectionWatcherTest, LinkScannedBeforeOtherCollectionDirectoryWasAddedI
   backend_->AddDirectory(other_collection_path);
   CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
-  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteMissingSongs);
   QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDeleted, &*backend_, &CollectionBackend::DeleteSubdirs);
@@ -1937,7 +1992,7 @@ TEST_F(CollectionWatcherTest, LinkToCollectionDirectoryMountedLaterIsNotScanned)
   backend_->AddDirectory(other_collection_path);
   CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
-  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteMissingSongs);
   QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDeleted, &*backend_, &CollectionBackend::DeleteSubdirs);
@@ -1985,7 +2040,7 @@ TEST_F(CollectionWatcherTest, LinkToRemovedCollectionDirectoryIsScanned) {
   backend_->AddDirectory(other_collection_path);
   CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
-  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteMissingSongs);
   QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDeleted, &*backend_, &CollectionBackend::DeleteSubdirs);
@@ -2034,7 +2089,7 @@ TEST_F(CollectionWatcherTest, LinkToRemovedCollectionDirectoryIsScannedAfterScan
   backend_->AddDirectory(other_collection_path);
   CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
-  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteMissingSongs);
   QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDeleted, &*backend_, &CollectionBackend::DeleteSubdirs);
@@ -2084,7 +2139,7 @@ TEST_F(CollectionWatcherTest, LinkToAddedCollectionDirectoryIsRemoved) {
   backend_->AddDirectory(collection_path);
   CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
-  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteMissingSongs);
   QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDeleted, &*backend_, &CollectionBackend::DeleteSubdirs);
@@ -2132,7 +2187,7 @@ TEST_F(CollectionWatcherTest, LinkToDirectoryWithRemovedCollectionDirectoryIsSca
   backend_->AddDirectory(other_collection_path);
   CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
-  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteMissingSongs);
   QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDeleted, &*backend_, &CollectionBackend::DeleteSubdirs);
@@ -2271,7 +2326,7 @@ TEST_F(CollectionWatcherTest, LinkReplacedByLinkToParentDirectoryRemovesSavedSub
   CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   watcher.ReloadSettingsAsync();
   QCoreApplication::processEvents();
-  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteMissingSongs);
   QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDeleted, &*backend_, &CollectionBackend::DeleteSubdirs);
   CollectionDirectory dir;
@@ -2464,7 +2519,7 @@ TEST_F(CollectionWatcherTest, ChangedLinkToParentDirectoryRemovesSavedSubdirecto
   CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   watcher.ReloadSettingsAsync();
   QCoreApplication::processEvents();
-  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteMissingSongs);
   QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDeleted, &*backend_, &CollectionBackend::DeleteSubdirs);
   CollectionDirectory dir;
@@ -2600,7 +2655,7 @@ TEST_F(CollectionWatcherTest, DirectoryRecreatedBeforeRescanIsWatched) {
   backend_->AddDirectory(temp_dir.path());
   CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
-  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteMissingSongs);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
   CollectionDirectory dir;
   dir.id = 1;
@@ -2642,7 +2697,7 @@ TEST_F(CollectionWatcherTest, DirectoryInReplacedDirectoryIsWatched) {
   backend_->AddDirectory(collection_path);
   CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
-  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteMissingSongs);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
   CollectionDirectory dir;
   dir.id = 1;
@@ -2682,7 +2737,7 @@ TEST_F(CollectionWatcherTest, WatchesOfRemovedDirectoriesAreRemovedTogether) {
 
   CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
-  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteMissingSongs);
   QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDeleted, &*backend_, &CollectionBackend::DeleteSubdirs);
@@ -2827,7 +2882,7 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowWatchesRecreatedDirectory
   backend_->AddDirectory(temp_dir.path());
   CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
-  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteMissingSongs);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
   CollectionDirectory dir;
   dir.id = 1;
@@ -3130,7 +3185,7 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowWatchesDirectoryCreatedAg
   backend_->AddDirectory(temp_dir.path());
   CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
   QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
-  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteMissingSongs);
   QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
   CollectionDirectory dir;
   dir.id = 1;
@@ -3531,7 +3586,7 @@ TEST_F(CollectionWatcherCaseInsensitiveTest, DirectoryRenamedToOtherCaseIsNotDup
     CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
     CollectionWatcherTestAccess::ScanAllFileSystems(watcher);
     QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
-    QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+    QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteMissingSongs);
     QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
     QObject::connect(&watcher, &CollectionWatcher::SongsReadded, &*backend_, &CollectionBackend::MarkSongsUnavailable);
     QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
@@ -3580,7 +3635,7 @@ TEST_F(CollectionWatcherCaseInsensitiveTest, DirectoryRenamedToOtherCaseIsNotDup
     CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
     CollectionWatcherTestAccess::ScanAllFileSystems(watcher);
     QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
-    QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteSongs);
+    QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteMissingSongs);
     QObject::connect(&watcher, &CollectionWatcher::SongsUnavailable, &*backend_, &CollectionBackend::MarkSongsUnavailable);
     QObject::connect(&watcher, &CollectionWatcher::SongsReadded, &*backend_, &CollectionBackend::MarkSongsUnavailable);
     QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);

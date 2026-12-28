@@ -267,6 +267,7 @@ class CollectionBackend : public CollectionBackendInterface {
   void UpdateSongsBySongID(const SongMap &new_songs, const bool delete_missing_songs = true);
   void UpdateMTimesOnly(const SongList &songs);
   void DeleteSongs(const SongList &songs);
+  void DeleteMissingSongs(const SongList &songs);
   void DeleteSongsByUrls(const QList<QUrl> &url);
   void DeleteSongsOfAlbums(const SongList &songs);
   void DeleteSongsOfArtists(const SongList &songs);
@@ -341,6 +342,7 @@ class CollectionBackend : public CollectionBackendInterface {
 
   // previous_songs are the songs which updated songs were made from, by song ID, the user set data changed in the database since then is kept.
   void AddOrUpdateSongsInternal(const SongList &songs, const QHash<int, Song> &previous_songs);
+  void DeleteSongsInternal(const SongList &songs, const bool only_with_same_url);
 
   Song GetSongById(const int id, QSqlDatabase &db);
   SongList GetSongsById(const QStringList &ids, QSqlDatabase &db);
