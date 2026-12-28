@@ -20,6 +20,7 @@
 #include "config.h"
 
 #include <atomic>
+#include <cstdlib>
 #include <functional>
 #include <thread>
 
@@ -27,6 +28,8 @@
 
 #include <QtGlobal>
 #include <QByteArray>
+#include <QCoreApplication>
+#include <QDeadlineTimer>
 #include <QFile>
 #include <QList>
 #include <QSignalSpy>
@@ -34,6 +37,7 @@
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QThreadPool>
 #include <QUrl>
 #include <QUuid>
 #include <QSqlDatabase>
@@ -51,6 +55,7 @@
 #include "core/taskmanager.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
+#include "playlist/playlist.h"
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistitem.h"
 #include "playlist/songplaylistitem.h"
@@ -421,6 +426,67 @@ QStringList SavedUuids(const QSqlDatabase &db, const int playlist_id) {
   return uuids;
 
 }
+
+#ifdef GTEST_HAS_DEATH_TEST
+
+// Destroys the application while a thread of the thread pool restores the CUE data of the items, and exits with 0 when the first item then has the title.
+[[noreturn]] void DestroyApplicationWhileRestoringCueData(QThreadPool *thread_pool, const SharedPtr<PlaylistBackend> playlist_backend, PlaylistItemPtrList items, const QString &title) {
+
+  std::atomic<bool> started = false;
+  std::atomic<bool> restored = false;
+  thread_pool->start([playlist_backend, &items, &started, &restored]() {
+    started = true;
+    // Like reading a CUE sheet on a slow share, it's done after the application instance is cleared, unless destroying the application waits for this thread before that.
+    const QDeadlineTimer deadline(500);
+    while (QCoreApplication::instance() && !deadline.hasExpired()) QThread::msleep(1);
+    playlist_backend->RestoreCueData(items);
+    restored = true;
+  });
+  while (!started) QThread::msleep(1);
+
+  // It's on the stack of main(), which isn't returned to.
+  QCoreApplication::instance()->~QCoreApplication();
+  std::_Exit(restored && items.first()->EffectiveMetadata().title() == title ? 0 : 1);
+
+}
+
+// Regression test: a CUE step still running when the application was destroyed crashed, like the step of a playlist which was cleared or deleted just before exiting.
+TEST_F(PlaylistBackendTest, CueDataIsRestoredBeforeApplicationIsDestroyed) {
+
+  // The threads of this process don't exist in a forked process, so the test is run again in a new process.
+  testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
+  {
+    QFile cue_file(cue_path);
+    ASSERT_TRUE(cue_file.open(QIODevice::WriteOnly));
+    cue_file.write("FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"CUE title\"\n    INDEX 01 00:00:00\n");
+  }
+  const int playlist_id = SaveCueSongPlaylist(cue_path, temp_dir_.filePath(u"album.flac"_s));
+  ASSERT_NE(-1, playlist_id);
+  const PlaylistItemPtrList items = playlist_backend_->ReadPlaylistItems(playlist_id);
+  ASSERT_EQ(1, items.count());
+
+  EXPECT_EXIT(DestroyApplicationWhileRestoringCueData(Playlist::FileThreadPool(), playlist_backend_, items, u"CUE title"_s), testing::ExitedWithCode(0), "");
+
+}
+
+// The threads of the global thread pool are only waited for after the application instance is cleared.
+TEST_F(PlaylistBackendTest, ConnectionIsClosedAfterApplicationInstanceIsCleared) {
+
+  testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  // The CUE sheet doesn't exist, so the saved title is kept.
+  const int playlist_id = SaveCueSongPlaylist(temp_dir_.filePath(u"missing.cue"_s), temp_dir_.filePath(u"album.flac"_s));
+  ASSERT_NE(-1, playlist_id);
+  const PlaylistItemPtrList items = playlist_backend_->ReadPlaylistItems(playlist_id);
+  ASSERT_EQ(1, items.count());
+
+  EXPECT_EXIT(DestroyApplicationWhileRestoringCueData(QThreadPool::globalInstance(), playlist_backend_, items, u"Saved title"_s), testing::ExitedWithCode(0), "");
+
+}
+
+#endif  // GTEST_HAS_DEATH_TEST
 
 // Regression test: when the changes of a playlist could not be committed, like when the disk is full, they were rolled back without an error.
 TEST_F(PlaylistBackendTest, FailedCommitIsReported) {

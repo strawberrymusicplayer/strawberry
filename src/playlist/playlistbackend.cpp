@@ -26,7 +26,6 @@
 #include <memory>
 
 #include <QObject>
-#include <QApplication>
 #include <QThread>
 #include <QFuture>
 #include <QPromise>
@@ -266,7 +265,8 @@ PlaylistItemPtrList PlaylistBackend::ReadPlaylistItems(const int playlist_id, bo
 
 void PlaylistBackend::CloseInConcurrentThread() {
 
-  if (QThread::currentThread() != thread() && QThread::currentThread() != qApp->thread()) {
+  // The original thread is the main thread, the application instance can't be used here, since it can be destroyed while a thread is still running.
+  if (QThread::currentThread() != thread() && QThread::currentThread() != original_thread_) {
     Close();
   }
 

@@ -4011,6 +4011,10 @@ QThreadPool *Playlist::FileThreadPool() {
     thread_pool->setObjectName(u"PlaylistFiles"_s);
     // More than one, so the files of other playlists are read while the files of one playlist are on an unreachable share.
     thread_pool->setMaxThreadCount(kFileThreadCount);
+    // The thread pool is deleted after the application instance is cleared, and running tasks, like reading CUE sheets, still need the instance to use the database, so wait for them before that.
+    qAddPostRoutine([]() {
+      if (thread_pool) thread_pool->waitForDone();
+    });
   }
 
   return thread_pool;
