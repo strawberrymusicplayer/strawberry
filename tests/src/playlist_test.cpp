@@ -3556,6 +3556,35 @@ TEST_F(PlaylistTest, PlayedTrackIsRemovedFromQueue) {
 
 }
 
+// Regression test: restarting the playing track removed it from the queue, when it was queued to be played again later.
+TEST_F(PlaylistTest, RestartedTrackStaysInQueue) {
+
+  playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"Zero"_s) << MakeMockItemP(u"One"_s) << MakeMockItemP(u"Two"_s));
+  playlist_.set_current_row(0);
+  playlist_.queue()->ToggleTracks(QModelIndexList() << playlist_.index(2, 0) << playlist_.index(0, 0));
+  ASSERT_EQ(2, playlist_.queue()->rowCount(QModelIndex()));
+
+  // The playing track is restarted, like with Previous, or when it's double-clicked.
+  playlist_.set_current_row(0);
+  EXPECT_EQ(2, playlist_.queue()->rowCount(QModelIndex()));
+  EXPECT_EQ(1, playlist_.data(playlist_.index(0, 0), Playlist::Role_QueuePosition).toInt());
+  EXPECT_EQ(2, playlist_.next_row());
+
+  // It's played again after the track before it in the queue.
+  playlist_.set_current_row(playlist_.next_row());
+  ASSERT_EQ(0, playlist_.next_row());
+  playlist_.set_current_row(playlist_.next_row());
+  EXPECT_EQ(0, playlist_.current_row());
+  EXPECT_TRUE(playlist_.queue()->is_empty());
+
+  // When it's first in the queue, playing it again is its turn in the queue.
+  playlist_.queue()->ToggleTracks(QModelIndexList() << playlist_.index(0, 0));
+  ASSERT_EQ(0, playlist_.next_row());
+  playlist_.set_current_row(playlist_.next_row());
+  EXPECT_TRUE(playlist_.queue()->is_empty());
+
+}
+
 // Regression test: the queue markers of each queued track must be updated, the queued tracks are not in order in the playlist, so one range from the first to the last could be reversed, and was ignored.
 // The tracks after added or removed ones get a new queue position, so they must be updated too.
 TEST_F(PlaylistTest, QueueMarkersUpdatedForEachQueuedTrack) {

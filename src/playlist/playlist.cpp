@@ -951,7 +951,8 @@ void Playlist::set_current_row(const int i, const AutoScroll autoscroll, const b
     if (queue_row == 0) {
       queue_->TakeNext();
     }
-    else if (queue_row > 0) {
+    // When the playing item is played again, like when it's restarted or repeated, it was queued to be played again later, so it stays in the queue.
+    else if (queue_row > 0 && current_item_index_ != old_current_item_index) {
       QList<int> queue_rows = QList<int>() << queue_row;
       queue_->Remove(queue_rows);
     }
