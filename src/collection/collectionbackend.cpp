@@ -995,6 +995,7 @@ void CollectionBackend::UpdateSongsBySongID(const SongMap &new_songs, const bool
 
   CollectionTask task(task_manager_, tr("Updating %1 database.").arg(Song::TextForSource(source_)));
   ScopedTransaction transaction(&db);
+  if (!transaction.started()) return;
 
   SongList added_songs;
   SongList changed_songs;
@@ -1076,7 +1077,7 @@ void CollectionBackend::UpdateSongsBySongID(const SongMap &new_songs, const bool
     }
   }
 
-  transaction.Commit();
+  if (!transaction.Commit()) return;
 
   if (!deleted_songs.isEmpty()) Q_EMIT SongsDeleted(deleted_songs);
   if (!added_songs.isEmpty()) Q_EMIT SongsAdded(added_songs);
@@ -1787,6 +1788,7 @@ void CollectionBackend::CompilationsNeedUpdating() {
   SongList changed_songs;
 
   ScopedTransaction transaction(&db);
+  if (!transaction.started()) return;
 
   QMap<QString, CompilationInfo>::const_iterator it = compilation_info.constBegin();
   for (; it != compilation_info.constEnd(); ++it) {
@@ -1797,11 +1799,11 @@ void CollectionBackend::CompilationsNeedUpdating() {
     const bool compilation_detected = info.artists.count() > 1;
     const QList<QUrl> &urls = compilation_detected ? info.urls_not_compilation_detected : info.urls_compilation_detected;
     for (const QUrl &url : urls) {
-      UpdateCompilations(db, changed_songs, url, compilation_detected);
+      if (!UpdateCompilations(db, changed_songs, url, compilation_detected) && !transaction.active()) return;
     }
   }
 
-  transaction.Commit();
+  if (!transaction.Commit()) return;
 
   if (!changed_songs.isEmpty()) {
     Q_EMIT SongsChanged(changed_songs);
@@ -1811,6 +1813,7 @@ void CollectionBackend::CompilationsNeedUpdating() {
 
 bool CollectionBackend::UpdateCompilations(const QSqlDatabase &db, SongList &changed_songs, const QUrl &url, const bool compilation_detected) {
 
+  SongList songs;
   {  // Get song, so we can tell the model its updated
     SqlQuery q(db);
     q.prepare(QStringLiteral("SELECT %1 FROM %2 WHERE (url = :url1 OR url = :url2 OR url = :url3 OR url = :url4) AND unavailable = 0").arg(Song::kRowIdColumnSpec, songs_table_));
@@ -1823,7 +1826,7 @@ bool CollectionBackend::UpdateCompilations(const QSqlDatabase &db, SongList &cha
         Song song(source_);
         song.InitFromQuery(q, true);
         song.set_compilation_detected(compilation_detected);
-        changed_songs << song;
+        songs << song;
       }
     }
     else {
@@ -1844,6 +1847,8 @@ bool CollectionBackend::UpdateCompilations(const QSqlDatabase &db, SongList &cha
     db_->ReportErrors(q);
     return false;
   }
+
+  changed_songs << songs;
 
   return true;
 
