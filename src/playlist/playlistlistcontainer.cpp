@@ -25,6 +25,7 @@
 #include <memory>
 
 #include <QObject>
+#include <QPointer>
 #include <QWidget>
 #include <QStandardItemModel>
 #include <QAbstractItemModel>
@@ -407,32 +408,38 @@ void PlaylistListContainer::CopyToDevice() {
       return;
     }
 
-    Playlist *playlist = playlist_manager_->playlist(playlist_id);
-    if (!playlist) {
-      return;
-    }
-
     QStandardItem *item = model_->PlaylistById(playlist_id);
-    QString playlist_name = item ? item->text() : tr("Playlist");
+    const QString playlist_name = item ? item->text() : tr("Playlist");
 
-    // Reuse the organize dialog, but set the detail about the playlist name
-    if (!organize_dialog_) {
-      organize_dialog_ = make_unique<OrganizeDialog>(task_manager_, tagger_client_, nullptr, this);
-      organize_dialog_->SetCollectionDirectoryModel(collection_directory_model_);
-    }
-    organize_dialog_->SetDestinationModel(device_manager_->connected_devices_model(), true);
-    organize_dialog_->SetCopy(true);
-    organize_dialog_->SetPlaylist(playlist_name);
-    if (organize_dialog_->SetSongs(playlist->GetAllSongs())) {
-      organize_dialog_->show();
-    }
-    else {
-      organize_dialog_->ShowNoSongsWarning();
-    }
+    // The saved songs have to be read first when the playlist is restoring, or could not be restored.
+    playlist_manager_->LoadSongs(playlist_id, [container = QPointer<PlaylistListContainer>(this), playlist_name](const bool success, const SongList &songs) {
+      if (container && success) container->CopySongsToDevice(playlist_name, songs);
+    });
   }
 #endif
 
 }
+
+#ifndef Q_OS_WIN32
+void PlaylistListContainer::CopySongsToDevice(const QString &playlist_name, const SongList &songs) {
+
+  // Reuse the organize dialog, but set the detail about the playlist name
+  if (!organize_dialog_) {
+    organize_dialog_ = make_unique<OrganizeDialog>(task_manager_, tagger_client_, nullptr, this);
+    organize_dialog_->SetCollectionDirectoryModel(collection_directory_model_);
+  }
+  organize_dialog_->SetDestinationModel(device_manager_->connected_devices_model(), true);
+  organize_dialog_->SetCopy(true);
+  organize_dialog_->SetPlaylist(playlist_name);
+  if (organize_dialog_->SetSongs(songs)) {
+    organize_dialog_->show();
+  }
+  else {
+    organize_dialog_->ShowNoSongsWarning();
+  }
+
+}
+#endif
 
 void PlaylistListContainer::Delete() {
 

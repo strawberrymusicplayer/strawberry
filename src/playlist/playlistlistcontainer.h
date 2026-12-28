@@ -32,6 +32,7 @@
 
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
+#include "core/song.h"
 
 class QStandardItem;
 class QSortFilterProxyModel;
@@ -110,6 +111,10 @@ class PlaylistListContainer : public QWidget {
 
   void UpdateActiveIcon(int id, const QIcon &icon);
   void SetActiveIcon(const QIcon &icon);
+
+#ifndef Q_OS_WIN32
+  void CopySongsToDevice(const QString &playlist_name, const SongList &songs);
+#endif
 
   SharedPtr<TaskManager> task_manager_;
   SharedPtr<TaggerClient> tagger_client_;

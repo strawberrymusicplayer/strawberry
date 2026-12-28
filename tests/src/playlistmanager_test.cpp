@@ -90,6 +90,10 @@
 #include "covermanager/albumcoverloader.h"
 #include "covermanager/currentalbumcoverloader.h"
 #include "dialogs/saveplaylistsdialog.h"
+#ifndef Q_OS_WIN32
+#  include "device/devicemanager.h"
+#  include "organize/organizedialog.h"
+#endif
 #include "playlist/playlist.h"
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistcontainer.h"
@@ -2372,6 +2376,82 @@ TEST_F(PlaylistScrollPositionTest, FirstShownPlaylistWithoutLastPlayedStartsAtTo
   EXPECT_EQ(second_position, ScrollBar()->value());
 
 }
+
+#ifndef Q_OS_WIN32
+// Regression test: copying a playlist to a device from the Playlists panel only copied the songs added since the start when the playlist was still restoring, or could not be restored, or told that there were no songs.
+TEST_F(PlaylistManagerTest, CopyToDeviceHasSavedSongsOfUnrestoredPlaylist) {
+
+  const auto make_local_item = [this](const QString &title) {
+    Song song(Song::Source::LocalFile);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(CreateLocalFile(title + u".flac"_s));
+    song.set_filetype(Song::FileType::FLAC);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(4);
+    return PlaylistItem::NewFromSong(song);
+  };
+
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->New(u"Second"_s);
+  const int id = playlist_manager_->current_id();
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->Favorite(id, true);
+  playlist_manager_->current()->InsertItems(PlaylistItemPtrList() << make_local_item(u"Saved"_s));
+  playlist_manager_->current()->SavePending();
+  ASSERT_EQ(1, WaitForSavedItems(id).count());
+
+  const SharedPtr<DeviceManager> device_manager = make_shared<DeviceManager>(task_manager_, database_, tagger_client_, make_shared<AlbumCoverLoader>(tagger_client_));
+
+  enum class State { Restored, Restoring, RestoreFailed };
+  for (const State state : {State::Restored, State::Restoring, State::RestoreFailed}) {
+    SCOPED_TRACE(static_cast<int>(state));
+
+    if (state == State::RestoreFailed) {
+      RestartWithFailedRestore();
+      SetPlaylistItemsReadable(true);
+    }
+    else {
+      RestartPlaylistManager();
+      if (state == State::Restored) WaitForOpenPlaylistsRestored();
+    }
+    Playlist *playlist = playlist_manager_->playlist(id);
+    ASSERT_NE(nullptr, playlist);
+    ASSERT_EQ(state != State::Restored, playlist->has_unrestored_items());
+
+    PlaylistListContainer container;
+    container.Init(task_manager_, tagger_client_, SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }), playlist_backend_, device_manager, nullptr);
+    playlist_manager_->SetCurrentPlaylist(id);
+
+    // Songs added since then are after the saved songs.
+    if (state == State::RestoreFailed) {
+      playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added"_s));
+    }
+    QStringList titles;
+    bool finished = false;
+    playlist_manager_->LoadSongs(id, [&titles, &finished](const bool success, const SongList &songs) {
+      EXPECT_TRUE(success);
+      for (const Song &song : songs) titles << song.title();
+      finished = true;
+    });
+    EXPECT_EQ(state == State::Restored, finished);
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(&container, "CopyToDevice", Qt::DirectConnection));
+    const auto dialog_is_shown = []() {
+      const QWidgetList widgets = QApplication::topLevelWidgets();
+      return std::any_of(widgets.begin(), widgets.end(), [](const QWidget *widget) { return qobject_cast<const OrganizeDialog*>(widget) && widget->isVisible(); });
+    };
+    EXPECT_TRUE(QTest::qWaitFor([&container, dialog_is_shown]() { return dialog_is_shown() || container.findChild<QMessageBox*>(); }, 5000));
+    EXPECT_TRUE(dialog_is_shown());
+    EXPECT_EQ(nullptr, container.findChild<QMessageBox*>());
+
+    ASSERT_TRUE(QTest::qWaitFor([&finished]() { return finished; }, 5000));
+    EXPECT_EQ(state == State::RestoreFailed ? QStringList() << u"Saved"_s << u"Added"_s : QStringList() << u"Saved"_s, titles);
+    WaitForOpenPlaylistsRestored();
+  }
+
+}
+#endif
 
 // Regression test: the play icon was replaced with the playlist icon when the Playlists panel was shown for the first time, and it was missing when the active playlist was added to the panel while playing.
 TEST_F(PlaylistManagerTest, PlaylistsPanelKeepsPlayIcon) {

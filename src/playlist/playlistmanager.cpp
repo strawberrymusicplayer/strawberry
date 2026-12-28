@@ -22,6 +22,7 @@
 #include "config.h"
 
 #include <algorithm>
+#include <functional>
 #include <utility>
 
 #include <QtGlobal>
@@ -380,6 +381,17 @@ void PlaylistManager::Load(const QString &filename) {
 
 void PlaylistManager::Save(const int id, const QString &playlist_name, const QString &filename, const PlaylistSettings::PathType path_type) {
 
+  // Exiting waits until the file is written, otherwise it would be lost without an error.
+  ++pending_file_saves_;
+  LoadSongs(id, [this, playlist_name, filename, path_type](const bool success, const SongList &songs) {
+    if (success) parser_->Save(playlist_name, songs, filename, path_type);
+    FileSaveFinished();
+  });
+
+}
+
+void PlaylistManager::LoadSongs(const int id, const std::function<void(const bool success, const SongList &songs)> &finished) {
+
   Playlist *playlist = nullptr;
   if (playlists_.contains(id)) {
     playlist = playlists_.value(id).p;
@@ -389,26 +401,23 @@ void PlaylistManager::Save(const int id, const QString &playlist_name, const QSt
   }
 
   if (playlist && !playlist->has_unrestored_items()) {
-    parser_->Save(playlist_name, playlist->GetAllSongs(), filename, path_type);
+    finished(true, playlist->GetAllSongs());
     return;
   }
 
   // The playlist isn't loaded, like when it's saved from the playlist list, or it's restoring, or could not be restored, then it only has the items added since then, which are inserted after the restored items.
   // The songs are read from the database instead of waiting for the playlist to be restored, since it can be cleared or closed before that.
   const SongList added_songs = playlist ? playlist->GetAllSongs() : SongList();
-  // Exiting waits until the file is written, otherwise it would be lost without an error.
-  ++pending_file_saves_;
   QFutureWatcher<PlaylistItemPtrList> *watcher = new QFutureWatcher<PlaylistItemPtrList>(this);
-  QObject::connect(watcher, &QFutureWatcher<PlaylistItemPtrList>::finished, this, [this, watcher, added_songs, playlist_name, filename, path_type]() {
+  QObject::connect(watcher, &QFutureWatcher<PlaylistItemPtrList>::finished, this, [this, watcher, added_songs, finished]() {
     watcher->deleteLater();
     if (watcher->future().resultCount() == 0) {
-      FileSaveFinished();
+      finished(false, SongList());
       return;
     }
     const PlaylistItemPtrList playlist_items = watcher->result();
     if (!PlaylistBackend::HasCueData(playlist_items)) {
-      ItemsLoadedForSavePlaylist(playlist_name, PlaylistBackend::SongsFromItems(playlist_items) + added_songs, filename, path_type);
-      FileSaveFinished();
+      finished(true, PlaylistBackend::SongsFromItems(playlist_items) + added_songs);
       return;
     }
     // The CUE sheets are read in the file threads of the playlists, like when the playlist is restored, since they can be on a slow or unreachable network share, then saving the playlists and exiting would wait for them in the database thread.
@@ -417,20 +426,13 @@ void PlaylistManager::Save(const int id, const QString &playlist_name, const QSt
       return PlaylistBackend::SongsFromItems(items);
     }, playlist_items);
     QFutureWatcher<SongList> *cue_watcher = new QFutureWatcher<SongList>(this);
-    QObject::connect(cue_watcher, &QFutureWatcher<SongList>::finished, this, [this, cue_watcher, added_songs, playlist_name, filename, path_type]() {
+    QObject::connect(cue_watcher, &QFutureWatcher<SongList>::finished, this, [cue_watcher, added_songs, finished]() {
       cue_watcher->deleteLater();
-      ItemsLoadedForSavePlaylist(playlist_name, cue_watcher->result() + added_songs, filename, path_type);
-      FileSaveFinished();
+      finished(true, cue_watcher->result() + added_songs);
     });
     cue_watcher->setFuture(cue_future);
   });
   watcher->setFuture(playlist_backend_->ReadPlaylistItemsAsync(id));
-
-}
-
-void PlaylistManager::ItemsLoadedForSavePlaylist(const QString &playlist_name, const SongList &songs, const QString &filename, const PlaylistSettings::PathType path_type) {
-
-  parser_->Save(playlist_name, songs, filename, path_type);
 
 }
 
