@@ -26,8 +26,10 @@
 #include <gst/gst.h>
 
 #include <QAbstractItemView>
+#include <QAction>
 #include <QApplication>
 #include <QByteArray>
+#include <QClipboard>
 #include <QColor>
 #include <QCoreApplication>
 #include <QDataStream>
@@ -48,6 +50,7 @@
 #include <QLabel>
 #include <QList>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMimeData>
 #include <QModelIndex>
 #include <QMutexLocker>
@@ -2715,6 +2718,63 @@ TEST_F(PlaylistManagerTest, RenamingTabToEmptyNameKeepsName) {
   EXPECT_EQ(1, spy_renamed.count());
   EXPECT_EQ(u"New name"_s, playlist_manager_->GetPlaylistName(id));
   EXPECT_EQ(u"New name"_s, tab_bar->tabText(tab_bar->index_of(id)));
+
+}
+
+// Regression test: opening the context menu of the editor canceled the renaming, so the name could not be pasted from the menu.
+TEST_F(PlaylistManagerTest, ContextMenuDoesNotCancelRenamingTab) {
+
+  WaitForOpenPlaylistsRestored();
+  playlist_container_.SetManager(SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }));
+  playlist_manager_->New(u"Old name"_s);
+  const int id = playlist_manager_->current_id();
+  WaitForOpenPlaylistsRestored();
+
+  playlist_container_.resize(600, 400);
+  playlist_container_.show();
+  playlist_container_.activateWindow();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&playlist_container_));
+
+  PlaylistTabBar *tab_bar = playlist_container_.findChild<PlaylistTabBar*>();
+  ASSERT_NE(nullptr, tab_bar);
+  RenameTabLineEdit *editor = tab_bar->findChild<RenameTabLineEdit*>();
+  ASSERT_NE(nullptr, editor);
+
+  const auto paste_from_menu = [tab_bar, editor, id](const QString &name) {
+    QTest::mouseDClick(tab_bar, Qt::LeftButton, Qt::NoModifier, tab_bar->tabRect(tab_bar->index_of(id)).center());
+    ASSERT_TRUE(editor->hasFocus());
+    // Type something first, so the editor has a change it could finish.
+    editor->selectAll();
+    QTest::keyClicks(editor, u"Typed"_s);
+    editor->selectAll();
+    QApplication::clipboard()->setText(name);
+
+    QContextMenuEvent event(QContextMenuEvent::Mouse, editor->rect().center(), editor->mapToGlobal(editor->rect().center()));
+    QCoreApplication::sendEvent(editor, &event);
+    QMenu *menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+    ASSERT_NE(nullptr, menu);
+    QAction *action_paste = menu->findChild<QAction*>(u"edit-paste"_s);
+    if (action_paste) action_paste->trigger();
+    menu->close();
+    ASSERT_NE(nullptr, action_paste);
+    ASSERT_FALSE(editor->isHidden());
+    EXPECT_TRUE(editor->hasFocus());
+    EXPECT_EQ(name, editor->text());
+    EXPECT_EQ(u"Old name"_s, tab_bar->tabText(tab_bar->index_of(id)));
+  };
+
+  // Moving the focus to another widget still discards the new name.
+  paste_from_menu(u"Discarded name"_s);
+  if (HasFatalFailure()) return;
+  playlist_container_.view()->setFocus();
+  EXPECT_TRUE(editor->isHidden());
+  EXPECT_EQ(u"Old name"_s, playlist_manager_->GetPlaylistName(id));
+
+  paste_from_menu(u"Pasted name"_s);
+  if (HasFatalFailure()) return;
+  QTest::keyClick(editor, Qt::Key_Return);
+  EXPECT_TRUE(editor->isHidden());
+  EXPECT_EQ(u"Pasted name"_s, playlist_manager_->GetPlaylistName(id));
 
 }
 

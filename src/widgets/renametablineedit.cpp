@@ -19,6 +19,7 @@
  */
 
 #include <QtGlobal>
+#include <QApplication>
 #include <QWidget>
 #include <QLineEdit>
 #include <QKeyEvent>
@@ -42,7 +43,13 @@ void RenameTabLineEdit::keyPressEvent(QKeyEvent *e) {
 
 void RenameTabLineEdit::focusOutEvent(QFocusEvent *e) {
 
-  Q_UNUSED(e);
+  // The context menu of the editor takes the focus while it's open, the editing continues when it's closed.
+  // The default event doesn't trigger editingFinished() for the editor's own menu.
+  const QWidget *popup = QApplication::activePopupWidget();
+  if (e->reason() == Qt::PopupFocusReason && popup && popup->parentWidget() == this) {
+    QLineEdit::focusOutEvent(e);
+    return;
+  }
 
   // if the user hasn't explicitly accepted, discard the value
   Q_EMIT EditingCanceled();
