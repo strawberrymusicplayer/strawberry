@@ -1212,6 +1212,15 @@ void PlaylistView::MaybeAutoscroll(const Playlist::AutoScroll autoscroll) {
 
 }
 
+void PlaylistView::ScrollToRow(const QModelIndex &idx) {
+
+  // QTreeView also centers the column, and does nothing for a hidden column when scrolling per pixel.
+  const int horizontal_position = horizontalScrollBar()->value();
+  scrollTo(idx.sibling(idx.row(), FirstShownColumn()), QAbstractItemView::PositionAtCenter);
+  horizontalScrollBar()->setValue(horizontal_position);
+
+}
+
 void PlaylistView::JumpToCurrentlyPlayingTrack() {
 
   Q_ASSERT(playlist_);
@@ -1221,14 +1230,16 @@ void PlaylistView::JumpToCurrentlyPlayingTrack() {
   QModelIndex current = playlist_->filter()->mapFromSource(playlist_->index(playlist_->current_row(), 0));
   if (!current.isValid()) return;
 
-  if (viewport()->rect().contains(visualRect(current))) return;
+  // Only the vertical position matters, the columns can be scrolled out of view.
+  const QRect rect = visualRect(current.sibling(current.row(), FirstShownColumn()));
+  if (rect.height() > 0 && rect.top() >= 0 && rect.bottom() < viewport()->height()) return;
 
   // Usage of the "Jump to the currently playing track" action shall enable autoscroll
   inhibit_autoscroll_ = false;
 
   // Scroll to the item
   currently_autoscrolling_ = true;
-  scrollTo(current, QAbstractItemView::PositionAtCenter);
+  ScrollToRow(current);
   currently_autoscrolling_ = false;
 
 }
@@ -1242,15 +1253,17 @@ void PlaylistView::JumpToLastPlayedTrack() {
   QModelIndex last_played = playlist_->filter()->mapFromSource(playlist_->index(playlist_->last_played_row(), 0));
   if (!last_played.isValid()) return;
 
-  // Selecting the song can scroll to it too.
+  // Selecting the song can scroll to it too, also sideways.
   currently_autoscrolling_ = true;
+  const int horizontal_position = horizontalScrollBar()->value();
 
   // Select last played song
   last_current_item_ = last_played;
   setCurrentIndex(last_current_item_);
+  horizontalScrollBar()->setValue(horizontal_position);
 
   // Scroll to the item
-  scrollTo(last_played, QAbstractItemView::PositionAtCenter);
+  ScrollToRow(last_played);
   currently_autoscrolling_ = false;
 
 }
