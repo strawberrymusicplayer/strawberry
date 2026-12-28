@@ -459,13 +459,16 @@ void PlaylistTabBar::dragEnterEvent(QDragEnterEvent *e) {
 
 void PlaylistTabBar::dragMoveEvent(QDragMoveEvent *e) {
 
-  drag_hover_tab_ = tabAt(e->position().toPoint());
+  const int hover_tab = tabAt(e->position().toPoint());
+  const bool hover_tab_changed = hover_tab != drag_hover_tab_;
+  drag_hover_tab_ = hover_tab;
 
   if (drag_hover_tab_ != -1) {
     e->setDropAction(Qt::CopyAction);
     e->accept(tabRect(drag_hover_tab_));
 
-    if (!drag_hover_timer_.isActive()) {
+    // Each tab has to be hovered for the whole time before it's selected, not only the time left from the tab before it.
+    if (hover_tab_changed || !drag_hover_timer_.isActive()) {
       drag_hover_timer_.start(kDragHoverTimeout, this);
     }
   }
