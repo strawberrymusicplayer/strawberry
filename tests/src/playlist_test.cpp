@@ -49,6 +49,7 @@
 
 #include <QtDebug>
 #include <QMimeData>
+#include <QItemSelectionModel>
 #include <QUrl>
 #include <QByteArray>
 #include <QDataStream>
@@ -3911,6 +3912,26 @@ TEST_F(PlaylistTest, UpdateItemMetadataAfterRowsChanged) {
   EXPECT_FALSE(playlist_.UpdateItemMetadata(item_e, changed_metadata(item_e, u"E2"_s), false));
   // Neither is a null item.
   EXPECT_FALSE(playlist_.UpdateItemMetadata(PlaylistItemPtr(), changed_metadata(item_e, u"E3"_s), false));
+
+}
+
+// Regression test: the URLs of dragged songs were in the order the songs were selected, so other programs got them in another order than the playlist.
+TEST_F(PlaylistTest, DraggedUrlsAreInPlaylistOrder) {
+
+  const QStringList titles = QStringList() << u"One"_s << u"Two"_s << u"Three"_s << u"Four"_s;
+  PlaylistItemPtrList items;
+  for (const QString &title : titles) items << MakeStreamItem(title);
+  playlist_.InsertItems(items);
+
+  // Select the rows in another order, like when clicking them with Ctrl.
+  QItemSelectionModel selection_model(playlist_.filter());
+  for (const int row : {3, 0, 2}) {
+    selection_model.select(playlist_.filter()->index(row, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+  }
+
+  const ScopedPtr<QMimeData> mimedata(playlist_.filter()->mimeData(selection_model.selectedIndexes()));
+  ASSERT_TRUE(mimedata);
+  EXPECT_EQ(QList<QUrl>() << items[0]->OriginalUrl() << items[2]->OriginalUrl() << items[3]->OriginalUrl(), mimedata->urls());
 
 }
 

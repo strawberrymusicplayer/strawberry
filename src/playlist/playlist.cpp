@@ -2008,15 +2008,21 @@ QMimeData *Playlist::mimeData(const QModelIndexList &indexes) const {
   // We only want one index per row, but we can't just take column 0 because the user might have hidden it.
   const int first_column = indexes.first().column();
 
-  QList<QUrl> urls;
-  QList<int> rows;
   QModelIndexList row_indexes;
   for (const QModelIndex &idx : indexes) {
-    if (idx.column() != first_column) continue;
+    if (idx.column() == first_column) row_indexes << idx;
+  }
 
+  // The indexes are in the order they were selected, other programs should get the songs in the order of the playlist.
+  std::sort(row_indexes.begin(), row_indexes.end());
+
+  QList<QUrl> urls;
+  QList<int> rows;
+  urls.reserve(row_indexes.count());
+  rows.reserve(row_indexes.count());
+  for (const QModelIndex &idx : std::as_const(row_indexes)) {
     urls << items_[idx.row()]->OriginalUrl();
     rows << idx.row();
-    row_indexes << idx;
   }
 
   QBuffer buffer;
