@@ -1674,7 +1674,10 @@ void PlaylistView::rowsInserted(const QModelIndex &parent, const int start, cons
     // If the rows were inserted at the end of the playlist then let's scroll the view so the user can see.
     // Rows are also inserted in the view when the filter is changed or cleared, these are not new.
     // However, don't do this for dynamic playlists as they continuously add items at the end, and we want to keep the current playing track visible instead.
+    // This is not a scroll by the user, so the view keeps following the playing song.
+    currently_autoscrolling_ = true;
     scrollTo(model()->index(start, 0, parent), QAbstractItemView::PositionAtTop);
+    currently_autoscrolling_ = false;
   }
 
 }

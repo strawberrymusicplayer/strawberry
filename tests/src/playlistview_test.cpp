@@ -1280,6 +1280,39 @@ TEST_F(PlaylistViewTest, JumpToCurrentlyPlayingTrackShowsRowBelowLastVisibleRow)
 
 }
 
+// Regression test: scrolling to songs added at the end of the playlist was handled as a scroll by the user, so the playlist didn't follow the playing song afterwards.
+TEST_F(PlaylistViewTest, PlayingSongIsFollowedAfterAddingSongs) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 200; ++i) songs << MakeSong(QString::number(i));
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  const auto row_is_shown = [&view](const int row) { return view.viewport()->rect().intersects(view.visualRect(view.model()->index(row, static_cast<int>(Playlist::Column::Title)))); };
+
+  playlist.set_current_row(50, Playlist::AutoScroll::Maybe);
+  ASSERT_TRUE(row_is_shown(50));
+
+  // The added songs are shown, until the next song is played.
+  playlist.InsertSongs(songs);
+  EXPECT_TRUE(row_is_shown(200));
+  EXPECT_FALSE(row_is_shown(50));
+  playlist.set_current_row(51, Playlist::AutoScroll::Maybe);
+  EXPECT_TRUE(row_is_shown(51));
+
+  // The playlist is still not scrolled to the next song just after the user scrolled, also when songs were added.
+  view.verticalScrollBar()->setValue(100);
+  playlist.InsertSongs(songs);
+  ASSERT_TRUE(row_is_shown(400));
+  playlist.set_current_row(52, Playlist::AutoScroll::Maybe);
+  EXPECT_TRUE(row_is_shown(400));
+  EXPECT_FALSE(row_is_shown(52));
+
+}
+
 // Regression test: jumping to the playing or last played song also scrolled sideways to the title, and also when the row was already shown, if the title was scrolled out of view or hidden.
 TEST_F(PlaylistViewTest, JumpingToSongDoesNotScrollSideways) {
 
