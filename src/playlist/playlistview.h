@@ -221,6 +221,7 @@ class PlaylistView : public QTreeView {
   QModelIndex NextEditableIndex(const QModelIndex &current);
   QModelIndex PrevEditableIndex(const QModelIndex &current);
   int FirstShownColumn() const;
+  static bool IsFilterKey(const QKeyEvent *event);
 
   void RepositionDynamicControls();
 

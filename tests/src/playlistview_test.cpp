@@ -1532,6 +1532,47 @@ TEST_F(PlaylistViewTest, TypingJumpsToSongWhenFilterIsHidden) {
 
 }
 
+// Regression test: only keys from ! to Z without modifiers were typed in the filter, so capital letters, letters which are not in A to Z, and digits from the keypad jumped to a song instead, and were not in the filter.
+TEST_F(PlaylistViewTest, TypedTextIsSentToFilter) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (const QString &title : {u"Apple"_s, u"Banana"_s}) {
+    Song song(Song::Source::Stream);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(u"https://example.com/"_s + title));
+    songs << song;
+  }
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  const int title_column = static_cast<int>(Playlist::Column::Title);
+  view.setCurrentIndex(view.model()->index(1, title_column));
+  QSignalSpy spy(&view, &PlaylistView::FocusOnFilterSignal);
+
+  const auto press_key = [&view](const int key, const Qt::KeyboardModifiers modifiers, const QString &text) {
+    QKeyEvent event(QEvent::KeyPress, key, modifiers, text);
+    QCoreApplication::sendEvent(&view, &event);
+  };
+
+  press_key(Qt::Key_A, Qt::ShiftModifier, u"A"_s);
+  press_key(Qt::Key_Adiaeresis, Qt::NoModifier, u"ä"_s);
+  press_key(Qt::Key_5, Qt::KeypadModifier, u"5"_s);
+  press_key(Qt::Key_ParenLeft, Qt::ShiftModifier, u"("_s);
+  EXPECT_EQ(4, spy.count());
+  // The current song is not changed by searching for it.
+  EXPECT_EQ(1, view.currentIndex().row());
+
+  // Shortcuts and keys without text are not typed in the filter.
+  press_key(Qt::Key_A, Qt::ControlModifier, u"\u0001"_s);
+  press_key(Qt::Key_A, Qt::AltModifier, u"a"_s);
+  press_key(Qt::Key_Tab, Qt::NoModifier, u"\t"_s);
+  press_key(Qt::Key_Shift, Qt::ShiftModifier, QString());
+  EXPECT_EQ(4, spy.count());
+
+}
+
 namespace {
 
 // Starts a drag like the view does when the mouse is moved with the button pressed.

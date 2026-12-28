@@ -766,6 +766,19 @@ void PlaylistView::showEvent(QShowEvent *e) {
 
 }
 
+bool PlaylistView::IsFilterKey(const QKeyEvent *event) {
+
+  if (event->key() == Qt::Key_Backspace || event->key() == Qt::Key_Escape) {
+    return event->modifiers() == Qt::NoModifier;
+  }
+
+  // The text is typed in the filter, also capital letters, letters which are not in A to Z, and digits from the keypad, but not shortcuts.
+  if (event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) return false;
+  const QString text = event->text();
+  return !text.isEmpty() && std::all_of(text.cbegin(), text.cend(), [](const QChar c) { return c.isPrint(); });
+
+}
+
 void PlaylistView::keyPressEvent(QKeyEvent *event) {
 
   if (event->key() == Qt::Key_Control || event->key() == Qt::Key_Shift) {
@@ -804,7 +817,7 @@ void PlaylistView::keyPressEvent(QKeyEvent *event) {
     Q_EMIT SeekForward();
     event->accept();
   }
-  else if (filter_shown_ && event->modifiers() == Qt::NoModifier && ((event->key() >= Qt::Key_Exclam && event->key() <= Qt::Key_Z) || event->key() == Qt::Key_Backspace || event->key() == Qt::Key_Escape)) {
+  else if (filter_shown_ && IsFilterKey(event)) {
     Q_EMIT FocusOnFilterSignal(event);
     event->accept();
   }
