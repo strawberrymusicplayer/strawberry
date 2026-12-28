@@ -1022,7 +1022,7 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
         }
       }
 #endif
-      if (song_tracking_ && !fingerprint.isEmpty() && fingerprint != "NONE"_L1 && FindSongsByFingerprint(file, fingerprint, matching_songs)) {
+      if (song_tracking_ && !fingerprint.isEmpty() && fingerprint != "NONE"_L1 && FindSongsByFingerprint(file, fingerprint, t, matching_songs)) {
 
         // The song is in the database and still on disk.
         // Check the mtime to see if it's been changed since it was added.
@@ -1687,6 +1687,8 @@ SongList CollectionWatcher::ScanNewFile(const QString &file, const QString &fing
 
 void CollectionWatcher::AddChangedSong(const Song &matching_song, const Song &new_song, ScanTransaction &t) {
 
+  t.matched_song_ids_.insert(matching_song.id());
+
   bool notify_new = false;
   QStringList changes;
 
@@ -2054,17 +2056,27 @@ bool CollectionWatcher::FindSongsByPath(const QHash<QString, SongList> &songs_by
 
 }
 
-bool CollectionWatcher::FindSongsByFingerprint(const QString &file, const QString &fingerprint, SongList &songs_out) {
+bool CollectionWatcher::FindSongsByFingerprint(const QString &file, const QString &fingerprint, const ScanTransaction &t, SongList &songs_out) const {
 
+  const QString name = QFileInfo(file).fileName();
+  SongList songs_with_same_name;
   const SongList songs = backend_->GetSongsByFingerprint(fingerprint);
   for (const Song &song : songs) {
-    QString filename = song.url().toLocalFile();
-    QFileInfo info(filename);
+    if (t.matched_song_ids_.contains(song.id())) continue;
+    const QString filename = song.url().toLocalFile();
+    const QFileInfo info(filename);
     // Allow multiple songs in different directories with the same fingerprint.
     // Only use the matching song by fingerprint if it doesn't already exist in a different path.
     if (file == filename || !info.exists()) {
       songs_out << song;
+      if (info.fileName() == name) {
+        songs_with_same_name << song;
+      }
     }
+  }
+
+  if (!songs_with_same_name.isEmpty()) {
+    songs_out = songs_with_same_name;
   }
 
   return !songs_out.isEmpty();

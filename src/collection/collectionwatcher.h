@@ -154,6 +154,10 @@ class CollectionWatcher : public QObject {
     // The entries of the directories, for resolving paths to the names on disk, shared by the whole scan so each directory is only listed once.
     QHash<QString, QSet<QString>> directory_entries_;
 
+    // The IDs of the songs which were already matched with a media file in this scan.
+    // The collection still has their old file path until the transaction is committed, so FindSongsByFingerprint() leaves them out.
+    QSet<int> matched_song_ids_;
+
    private:
     ScanTransaction &operator=(const ScanTransaction &transaction) { Q_UNUSED(transaction); return *this; }
 
@@ -216,7 +220,9 @@ class CollectionWatcher : public QObject {
   static QHash<QString, SongList> SongsByPath(const SongList &songs);
   // The songs with the exact path, otherwise the songs found by the path in NFC, but not songs of another file on disk whose name only differs in Unicode normalization form.
   static bool FindSongsByPath(const QHash<QString, SongList> &songs_by_path, const QString &path, const QSet<QString> &files_on_disk, SongList &songs_out);
-  bool FindSongsByFingerprint(const QString &file, const QString &fingerprint, SongList &songs_out);
+  // The songs with the fingerprint whose media file doesn't exist anymore, and which were not already matched with another media file in this scan.
+  // When there are songs of a media file with the same name, only those are used, so identical media files which are moved together keep their own songs.
+  bool FindSongsByFingerprint(const QString &file, const QString &fingerprint, const ScanTransaction &t, SongList &songs_out) const;
   static bool FindSongsByFingerprint(const QString &file, const SongList &songs, const QString &fingerprint, SongList &songs_out);
   inline static QString ExtensionPart(const QString &fileName);
   inline static QString DirectoryPart(const QString &fileName);
