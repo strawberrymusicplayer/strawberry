@@ -104,6 +104,8 @@ CollectionModel::CollectionModel(const SharedPtr<CollectionBackend> backend, con
       loading_(false),
       bulk_mode_(false),
       filter_update_pending_(false),
+      midi_song_count_(0),
+      midi_songs_available_(false),
       icon_disk_cache_(new QNetworkDiskCache(this)) {
 
   setObjectName(backend_->source() == Song::Source::Collection ? QLatin1String(QObject::metaObject()->className()) : QStringLiteral("%1%2").arg(Song::DescriptionForSource(backend_->source()), QLatin1String(QObject::metaObject()->className())));
@@ -179,6 +181,7 @@ void CollectionModel::Clear() {
     root_ = nullptr;
   }
   song_nodes_.clear();
+  midi_song_count_ = 0;
   container_nodes_[0].clear();
   container_nodes_[1].clear();
   container_nodes_[2].clear();
@@ -342,7 +345,8 @@ QVariant CollectionModel::data(CollectionItem *item, const int role) const {
     case Role_ContainerKey:
       return item->container_key;
 
-    case Role_Editable:{
+    case Role_Editable:
+    case Role_LyricsEditable:{
       if (item->type == CollectionItem::Type::Container) {
         // If we have even one non editable item as a child, we ourselves are not available for edit
         if (item->children.isEmpty()) {
@@ -354,7 +358,7 @@ QVariant CollectionModel::data(CollectionItem *item, const int role) const {
         return true;
       }
       if (item->type == CollectionItem::Type::Song) {
-        return item->metadata.IsEditable();
+        return role == Role_LyricsEditable ? item->metadata.IsLyricsEditable() : item->metadata.IsEditable();
       }
       return false;
     }
@@ -527,6 +531,20 @@ void CollectionModel::ProcessUpdate() {
       filter_update_pending_ = false;
       filter_->SongsChanged();
     }
+    UpdateMidiSongsAvailable();
+  }
+
+}
+
+void CollectionModel::UpdateMidiSongsAvailable() {
+
+  // Only checked when all updates are done and the songs are loaded, a reset clears the songs before they're added again, which isn't the last MIDI song being removed.
+  if (loading_ || !updates_.isEmpty()) return;
+
+  const bool available = midi_song_count_ > 0;
+  if (midi_songs_available_ != available) {
+    midi_songs_available_ = available;
+    Q_EMIT MidiSongsAvailableChanged(available);
   }
 
 }
@@ -741,6 +759,7 @@ void CollectionModel::AddSongsInternal(const SongList &songs) {
       CollectionItem *item = new CollectionItem(CollectionItem::Type::Song, container);
       SetSongItemData(item, song);
       song_nodes_.insert(song.id(), item);
+      if (song.filetype() == Song::FileType::MIDI) ++midi_song_count_;
     }
     if (!bulk_mode_) endInsertRows();
   }
@@ -767,8 +786,10 @@ void CollectionModel::UpdateSongsInternal(const SongList &songs) {
     // A file with an embedded cover which was changed can have another embedded cover, like when it was replaced with a tag editor.
     const bool art_changed = !old_song.IsArtEqual(new_song) || (new_song.art_embedded() && old_song.mtime() != new_song.mtime());
     // The filter decides again if the song is shown when it's informed of the change.
-    const bool filter_data_changed = old_song.rating() != new_song.rating() || old_song.ctime() != new_song.ctime() || old_song.artist() != new_song.artist() || old_song.album() != new_song.album() || old_song.title() != new_song.title() || old_song.unavailable() != new_song.unavailable();
+    const bool filter_data_changed = old_song.rating() != new_song.rating() || old_song.ctime() != new_song.ctime() || old_song.artist() != new_song.artist() || old_song.album() != new_song.album() || old_song.title() != new_song.title() || old_song.unavailable() != new_song.unavailable() || old_song.filetype() != new_song.filetype();
     if (filter_data_changed) filter_update_pending_ = true;
+    if (old_song.filetype() == Song::FileType::MIDI) --midi_song_count_;
+    if (new_song.filetype() == Song::FileType::MIDI) ++midi_song_count_;
     // The filter string can search other fields, like the play count or the genre, then the filter decides again if the song is shown when it's informed of the change.
     const bool filter_string_result_changed = filter_->FilterStringAccepts(old_song) != filter_->FilterStringAccepts(new_song);
     SetSongItemData(item, new_song);
@@ -921,6 +942,7 @@ void CollectionModel::RemoveSongNodes(const SongList &songs, QSet<CollectionItem
     if (!song_nodes_.contains(song.id())) continue;
     filter_update_pending_ = true;
     CollectionItem *node = song_nodes_.take(song.id());
+    if (node->metadata.filetype() == Song::FileType::MIDI) --midi_song_count_;
     nodes_by_parent[node->parent] << node;
     if (node->parent != root_) parents << node->parent;
     // The sort text and the album thumbnail of a container are from the song it was created for, or the last song which changed it, when that song is removed they're from one of the other songs.
@@ -1159,6 +1181,7 @@ void CollectionModel::CreateSongItem(const Song &song, CollectionItem *parent) {
   CollectionItem *item = new CollectionItem(CollectionItem::Type::Song, parent);
   SetSongItemData(item, song);
   song_nodes_.insert(song.id(), item);
+  if (song.filetype() == Song::FileType::MIDI) ++midi_song_count_;
 
   if (!bulk_mode_) endInsertRows();
 
@@ -1259,6 +1282,9 @@ void CollectionModel::LoadSongsFromSqlAsyncFinished() {
   if (!updates_.isEmpty() && !timer_update_->isActive()) {
     timer_update_->start();
   }
+
+  // Without songs there are no updates to check it after.
+  UpdateMidiSongsAvailable();
 
 }
 

@@ -110,6 +110,8 @@ class CollectionFilterWidget : public QWidget {
   void SaveGroupBy();
   void ShowGroupingManager();
 
+  void MidiSongsAvailableChanged(const bool available);
+
   void FilterTextChanged(const QString &text);
   void SearchFieldReturnPressed();
   void FilterDelayTimeout();
@@ -128,12 +130,15 @@ class CollectionFilterWidget : public QWidget {
 
   QMenu *filter_age_menu_;
   QMenu *filter_rating_menu_;
+  QMenu *filter_file_type_menu_;
   QMenu *group_by_menu_;
   QMenu *collection_menu_;
   QList<QToolButton*> buttons_;
   QActionGroup *group_by_group_;
   QHash<QAction*, int> filter_max_ages_;
   QHash<QAction*, float> filter_min_rating_;
+  QHash<QAction*, CollectionFilterOptions::FileTypeFilter> filter_file_types_;
+  QAction *filter_file_type_all_;
 
   QTimer *timer_filter_delay_;
 

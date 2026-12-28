@@ -28,6 +28,7 @@
 #include <QMetaType>
 #include <QVariant>
 #include <QString>
+#include <QStringList>
 #include <QRegularExpression>
 #include <QFontMetrics>
 #include <QAbstractItemView>
@@ -39,10 +40,16 @@
 #include <QSpinBox>
 #include <QLabel>
 #include <QRadioButton>
+#include <QPushButton>
+#include <QLineEdit>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QDir>
 
 #include "backendsettingspage.h"
 
 #include "constants/backendsettings.h"
+#include "constants/filefilterconstants.h"
 #include "core/iconloader.h"
 #include "core/logging.h"
 #include "core/settings.h"
@@ -51,6 +58,10 @@
 #include "engine/enginedevice.h"
 #include "engine/audiodevicelisters.h"
 #include "engine/audiodevicelister.h"
+#include "engine/gstmidisynthesizer.h"
+#ifdef HAVE_ALSA
+#  include "engine/alsamidiports.h"
+#endif
 #include "widgets/lineedit.h"
 #include "widgets/stickyslider.h"
 #include "settings/settingspage.h"
@@ -117,6 +128,18 @@ BackendSettingsPage::BackendSettingsPage(SettingsDialog *dialog, const SharedPtr
   QObject::connect(ui_->checkbox_fadeout_auto, &QCheckBox::toggled, this, &BackendSettingsPage::FadingOptionsChanged);
   QObject::connect(ui_->checkbox_channels, &QCheckBox::toggled, ui_->widget_channels, &QSpinBox::setEnabled);
   QObject::connect(ui_->button_buffer_defaults, &QPushButton::clicked, this, &BackendSettingsPage::BufferDefaults);
+#ifdef HAVE_ALSA
+  QObject::connect(ui_->button_midi_refresh, &QPushButton::clicked, this, &BackendSettingsPage::MidiPortsRefresh);
+  QObject::connect(ui_->combobox_midi_port, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &BackendSettingsPage::UpdateMidiSoundfont);
+#else
+  // External MIDI devices are played to through an ALSA sequencer port, without ALSA MIDI files are only played by the software synthesizer.
+  ui_->label_midi_port->hide();
+  ui_->combobox_midi_port->hide();
+  ui_->button_midi_refresh->hide();
+  ui_->label_midi_note->setText(tr("MIDI files are played with a software synthesizer through the audio output, like the other files."));
+#endif
+  QObject::connect(ui_->button_midi_soundfont, &QPushButton::clicked, this, &BackendSettingsPage::SelectMidiSoundfont);
+  ui_->label_midi_synthesizer_missing->setVisible(!GstMidiSynthesizer::Available());
 
 #ifdef Q_OS_WIN32
   ui_->widget_exclusive_mode->show();
@@ -208,6 +231,12 @@ void BackendSettingsPage::Load() {
   ui_->checkbox_fadeout_pauseresume->setChecked(s.value(kFadeoutPauseEnabled, kDefaultFadeoutPauseEnabled).toBool());
   ui_->spinbox_fadeduration->setValue(s.value(kFadeoutDuration, kDefaultFadeoutDuration).toInt());
   ui_->spinbox_fadeduration_pauseresume->setValue(s.value(kFadeoutPauseDuration, kDefaultFadeoutPauseDuration).toInt());
+
+#ifdef HAVE_ALSA
+  Load_MidiPorts(s.value(kMidiPortClient).toString(), s.value(kMidiPortName).toString());
+#endif
+  ui_->lineedit_midi_soundfont->setText(s.value(kMidiSoundfont).toString());
+  UpdateMidiSoundfont();
 
   configloaded_ = true;
 
@@ -443,9 +472,87 @@ void BackendSettingsPage::Save() {
   s.setValue(kFadeoutDuration, ui_->spinbox_fadeduration->value());
   s.setValue(kFadeoutPauseDuration, ui_->spinbox_fadeduration_pauseresume->value());
 
+#ifdef HAVE_ALSA
+  const QStringList midi_port = ui_->combobox_midi_port->currentData().toStringList();
+  s.setValue(kMidiPortClient, midi_port.value(0));
+  s.setValue(kMidiPortName, midi_port.value(1));
+#endif
+  s.setValue(kMidiSoundfont, ui_->lineedit_midi_soundfont->text().trimmed());
+
   s.endGroup();
 
 }
+
+void BackendSettingsPage::UpdateMidiSoundfont() {
+
+  // The soundfont is for FluidSynth, which plays MIDI files when no external MIDI device is chosen.
+#ifdef HAVE_ALSA
+  const bool software_synthesizer = ui_->combobox_midi_port->currentData().toStringList().isEmpty();
+#else
+  const bool software_synthesizer = true;
+#endif
+  const bool enabled = software_synthesizer && GstMidiSynthesizer::FluidSynthAvailable();
+  ui_->label_midi_soundfont->setEnabled(enabled);
+  ui_->lineedit_midi_soundfont->setEnabled(enabled);
+  ui_->button_midi_soundfont->setEnabled(enabled);
+
+}
+
+void BackendSettingsPage::SelectMidiSoundfont() {
+
+  // Start in the folder of the chosen soundfont, or where the distributions install soundfonts.
+  QString directory = QFileInfo(ui_->lineedit_midi_soundfont->text().trimmed()).absolutePath();
+  if (ui_->lineedit_midi_soundfont->text().trimmed().isEmpty() || !QFileInfo::exists(directory)) {
+    directory = QFileInfo::exists(u"/usr/share/sounds/sf2"_s) ? u"/usr/share/sounds/sf2"_s : QDir::homePath();
+  }
+
+  const QString filename = QFileDialog::getOpenFileName(this, tr("Select soundfont"), directory, tr("Soundfonts (*.sf2 *.sf3 *.dls)") + u";;"_s + tr(kAllFilesFilterSpec));
+  if (!filename.isEmpty()) {
+    ui_->lineedit_midi_soundfont->setText(QDir::toNativeSeparators(filename));
+  }
+
+}
+
+#ifdef HAVE_ALSA
+void BackendSettingsPage::Load_MidiPorts(const QString &client_name, const QString &port_name) {
+
+  ui_->combobox_midi_port->clear();
+  // Without a port, MIDI files are played like the other files, through a software synthesizer to the audio output.
+  ui_->combobox_midi_port->addItem(tr("Software synthesizer (audio output)"), QStringList());
+
+  // The client and port names are saved, the numbers can change when devices are plugged in or the computer restarts.
+  int selected = 0;
+  QString fallback_port_name;
+  const QList<AlsaMidiPorts::Port> ports = AlsaMidiPorts::List();
+  for (const AlsaMidiPorts::Port &port : ports) {
+    ui_->combobox_midi_port->addItem(IconLoader::Load(u"alsa"_s), port.description(), QStringList() << port.client_name << port.port_name);
+    if (port.client_name == client_name && port.port_name == port_name) {
+      selected = ui_->combobox_midi_port->count() - 1;
+    }
+    if (port.client_name == client_name && fallback_port_name.isEmpty()) {
+      fallback_port_name = port.port_name;
+    }
+  }
+
+  // A port which is not connected now is kept, so the setting is not lost when the device is unplugged.
+  // When the device is connected, but has no port with the name, its first port is used, see AlsaMidiPorts::Resolve().
+  if (selected == 0 && !client_name.isEmpty()) {
+    const QString description = fallback_port_name.isEmpty() ? tr("%1: %2 (not connected)").arg(client_name, port_name) : tr("%1: %2 (not found, using %3)").arg(client_name, port_name, fallback_port_name);
+    ui_->combobox_midi_port->addItem(IconLoader::Load(u"alsa"_s), description, QStringList() << client_name << port_name);
+    selected = ui_->combobox_midi_port->count() - 1;
+  }
+
+  ui_->combobox_midi_port->setCurrentIndex(selected);
+
+}
+
+void BackendSettingsPage::MidiPortsRefresh() {
+
+  const QStringList midi_port = ui_->combobox_midi_port->currentData().toStringList();
+  Load_MidiPorts(midi_port.value(0), midi_port.value(1));
+
+}
+#endif
 
 void BackendSettingsPage::OutputChanged(const int index) {
 

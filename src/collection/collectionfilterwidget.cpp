@@ -74,9 +74,11 @@ CollectionFilterWidget::CollectionFilterWidget(QWidget *parent)
       groupings_manager_(nullptr),
       filter_age_menu_(nullptr),
       filter_rating_menu_(nullptr),
+      filter_file_type_menu_(nullptr),
       group_by_menu_(nullptr),
       collection_menu_(nullptr),
       group_by_group_(nullptr),
+      filter_file_type_all_(nullptr),
       timer_filter_delay_(new QTimer(this)),
       filter_applies_to_model_(true),
       delay_behaviour_(DelayBehaviour::DelayedOnLargeLibraries) {
@@ -134,6 +136,25 @@ CollectionFilterWidget::CollectionFilterWidget(QWidget *parent)
   filter_min_rating_[ui_->filter_min_rating_60p] = 0.6F;
   filter_min_rating_[ui_->filter_min_rating_80p] = 0.8F;
 
+  // Filter by file type, only shown when the collection has MIDI files.
+  QActionGroup *filter_file_type_group = new QActionGroup(this);
+  filter_file_type_all_ = filter_file_type_group->addAction(tr("All files"));
+  QAction *filter_file_type_audio = filter_file_type_group->addAction(tr("Audio only"));
+  QAction *filter_file_type_midi = filter_file_type_group->addAction(tr("MIDI only"));
+  const QList<QAction*> filter_file_type_actions = filter_file_type_group->actions();
+  for (QAction *action : filter_file_type_actions) {
+    action->setCheckable(true);
+  }
+  filter_file_type_all_->setChecked(true);
+
+  filter_file_type_menu_ = new QMenu(tr("Filter by file type"), this);
+  filter_file_type_menu_->addActions(filter_file_type_actions);
+  filter_file_type_menu_->menuAction()->setVisible(false);
+
+  filter_file_types_[filter_file_type_all_] = CollectionFilterOptions::FileTypeFilter::All;
+  filter_file_types_[filter_file_type_audio] = CollectionFilterOptions::FileTypeFilter::Audio;
+  filter_file_types_[filter_file_type_midi] = CollectionFilterOptions::FileTypeFilter::MIDI;
+
   QObject::connect(ui_->save_grouping, &QAction::triggered, this, &CollectionFilterWidget::SaveGroupBy);
   QObject::connect(ui_->manage_groupings, &QAction::triggered, this, &CollectionFilterWidget::ShowGroupingManager);
 
@@ -146,6 +167,7 @@ CollectionFilterWidget::CollectionFilterWidget(QWidget *parent)
   collection_menu_->addSeparator();
   collection_menu_->addMenu(filter_age_menu_);
   collection_menu_->addMenu(filter_rating_menu_);
+  collection_menu_->addMenu(filter_file_type_menu_);
   collection_menu_->addSeparator();
   ui_->options->setMenu(collection_menu_);
 
@@ -172,6 +194,10 @@ void CollectionFilterWidget::Init(CollectionModel *model, CollectionFilter *filt
     for (QAction *action : filter_actions) {
       QObject::disconnect(action, &QAction::triggered, this, nullptr);
     }
+    const QList<QAction*> file_type_actions = filter_file_types_.keys();
+    for (QAction *action : file_type_actions) {
+      QObject::disconnect(action, &QAction::triggered, this, nullptr);
+    }
   }
 
   model_ = model;
@@ -192,6 +218,15 @@ void CollectionFilterWidget::Init(CollectionModel *model, CollectionFilter *filt
     const float filter_min_rate = filter_min_rating_.value(action);
     QObject::connect(action, &QAction::triggered, this, [this, filter_min_rate]() { if (filter_) filter_->SetFilterMinRating(filter_min_rate); } );
   }
+
+  const QList<QAction*> file_type_actions = filter_file_types_.keys();
+  for (QAction *action : file_type_actions) {
+    const CollectionFilterOptions::FileTypeFilter file_type_filter = filter_file_types_.value(action);
+    QObject::connect(action, &QAction::triggered, this, [this, file_type_filter]() { if (filter_) filter_->SetFilterFileType(file_type_filter); } );
+  }
+
+  QObject::connect(model_, &CollectionModel::MidiSongsAvailableChanged, this, &CollectionFilterWidget::MidiSongsAvailableChanged);
+  MidiSongsAvailableChanged(model_->midi_songs_available());
 
   // Load settings
   if (!settings_group_.isEmpty()) {
@@ -514,6 +549,18 @@ void CollectionFilterWidget::ShowInCollection(const QString &search) {
   }
 
   ui_->search_field->setText(search);
+
+}
+
+void CollectionFilterWidget::MidiSongsAvailableChanged(const bool available) {
+
+  filter_file_type_menu_->menuAction()->setVisible(available);
+
+  // Without MIDI files the menu is hidden, so the filter goes back to all files, it can't be left on with no way to see or change it.
+  if (!available && !filter_file_type_all_->isChecked()) {
+    filter_file_type_all_->setChecked(true);
+    if (filter_) filter_->SetFilterFileType(CollectionFilterOptions::FileTypeFilter::All);
+  }
 
 }
 

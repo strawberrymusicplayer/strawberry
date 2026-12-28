@@ -52,6 +52,8 @@ class CollectionFilter : public QSortFilterProxyModel {
   void SetFilterMode(const CollectionFilterOptions::FilterMode filter_mode);
   void SetFilterMaxAge(const int filter_max_age);
   void SetFilterMinRating(const float filter_min_rating);
+  void SetFilterFileType(const CollectionFilterOptions::FileTypeFilter file_type_filter);
+  CollectionFilterOptions::FileTypeFilter file_type_filter() const { return filter_options_.file_type_filter(); }
 
   // Updates what depends on all the songs, like which songs are duplicates, when songs were added or removed, or data used by the filters was changed.
   void SongsChanged();

@@ -92,7 +92,7 @@ bool CollectionFilter::FilterStringAccepts(const Song &song) const {
 
 bool CollectionFilter::HasSongFilter() const {
 
-  return filter_options_.filter_mode() != CollectionFilterOptions::FilterMode::All || filter_options_.max_age() != -1 || filter_options_.min_rating() >= 0.0F;
+  return filter_options_.filter_mode() != CollectionFilterOptions::FilterMode::All || filter_options_.max_age() != -1 || filter_options_.min_rating() >= 0.0F || filter_options_.file_type_filter() != CollectionFilterOptions::FileTypeFilter::All;
 
 }
 
@@ -260,6 +260,17 @@ void CollectionFilter::SetFilterMinRating(const float filter_min_rating) {
 
   BeginRowsFilterChange();
   filter_options_.set_min_rating(filter_min_rating);
+  CalculateFilterData(duplicate_song_ids_, visible_divider_keys_);
+  EndRowsFilterChange();
+
+}
+
+void CollectionFilter::SetFilterFileType(const CollectionFilterOptions::FileTypeFilter file_type_filter) {
+
+  if (filter_options_.file_type_filter() == file_type_filter) return;
+
+  BeginRowsFilterChange();
+  filter_options_.set_file_type_filter(file_type_filter);
   CalculateFilterData(duplicate_song_ids_, visible_divider_keys_);
   EndRowsFilterChange();
 

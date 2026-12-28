@@ -395,6 +395,10 @@ void TagEditor::UpdateSelection(const QModelIndexList &indexes) {
   bool compilation_enabled = false;
   bool rating_enabled = false;
   bool comment_enabled = false;
+  bool album_enabled = false;
+  bool track_enabled = false;
+  bool disc_enabled = false;
+  bool year_enabled = false;
   bool titlesort_enabled = false;
   bool artistsort_enabled = false;
   bool albumsort_enabled = false;
@@ -450,6 +454,18 @@ void TagEditor::UpdateSelection(const QModelIndexList &indexes) {
     }
     if (song.comment_supported()) {
       comment_enabled = true;
+    }
+    if (song.album_supported()) {
+      album_enabled = true;
+    }
+    if (song.track_supported()) {
+      track_enabled = true;
+    }
+    if (song.disc_supported()) {
+      disc_enabled = true;
+    }
+    if (song.year_supported()) {
+      year_enabled = true;
     }
     if (song.titlesort_supported()) {
       titlesort_enabled = true;
@@ -537,6 +553,10 @@ void TagEditor::UpdateSelection(const QModelIndexList &indexes) {
   ui_->compilation->setEnabled(compilation_enabled);
   ui_->rating->setEnabled(rating_enabled);
   ui_->comment->setEnabled(comment_enabled);
+  ui_->album->setEnabled(album_enabled);
+  ui_->track->setEnabled(track_enabled);
+  ui_->disc->setEnabled(disc_enabled);
+  ui_->year->setEnabled(year_enabled);
   ui_->titlesort->setEnabled(titlesort_enabled);
   ui_->artistsort->setEnabled(artistsort_enabled);
   ui_->albumsort->setEnabled(albumsort_enabled);
@@ -1260,6 +1280,7 @@ void TagEditor::SongRated(const float rating) {
 
   for (const QModelIndex &idx : indexes) {
     if (!data_[idx.row()].current_.is_valid()) continue;
+    if (!FieldSupported(data_[idx.row()].original_, u"rating"_s)) continue;
     data_[idx.row()].current_.set_rating(rating);
   }
 
@@ -1313,9 +1334,10 @@ void TagEditor::FetchTagSongChosen(const Song &original_song, const Song &new_me
     found = true;
     tag_data.current_.set_title(new_metadata.title());
     tag_data.current_.set_artist(new_metadata.artist());
-    tag_data.current_.set_album(new_metadata.album());
-    tag_data.current_.set_track(new_metadata.track());
-    tag_data.current_.set_year(new_metadata.year());
+    // Karaoke files can only store the title and the artist.
+    if (FieldSupported(tag_data.original_, u"album"_s)) tag_data.current_.set_album(new_metadata.album());
+    if (FieldSupported(tag_data.original_, u"track"_s)) tag_data.current_.set_track(new_metadata.track());
+    if (FieldSupported(tag_data.original_, u"year"_s)) tag_data.current_.set_year(new_metadata.year());
     if (std::any_of(sel.cbegin(), sel.cend(), [row](const QModelIndex &idx) { return idx.row() == row; })) {
       selected = true;
     }

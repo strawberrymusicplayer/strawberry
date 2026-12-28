@@ -357,8 +357,8 @@ void ContextView::contextMenuEvent(QContextMenuEvent *e) {
   if (menu_options_ && widget_stacked_->currentWidget() == widget_stop_) {
     menu_options_->popup(mapToGlobal(e->pos()));
   }
-  // The lyrics of the playing song can be edited when the song can be edited.
-  else if (menu_playing_ && song_playing_.is_valid() && song_playing_.IsEditable()) {
+  // The lyrics of the playing song can be edited when the song can be edited, or its lyrics can be stored in the database.
+  else if (menu_playing_ && song_playing_.is_valid() && song_playing_.IsLyricsEditable()) {
     menu_playing_->popup(mapToGlobal(e->pos()));
   }
   else {
@@ -382,7 +382,7 @@ void ContextView::LyricsContextMenu(const QPoint pos) {
     menu->insertSeparator(first_action);
   }
 
-  if (action_edit_lyrics_ && song_playing_.is_valid() && song_playing_.IsEditable()) {
+  if (action_edit_lyrics_ && song_playing_.is_valid() && song_playing_.IsLyricsEditable()) {
     menu->addSeparator();
     menu->addAction(action_edit_lyrics_);
   }

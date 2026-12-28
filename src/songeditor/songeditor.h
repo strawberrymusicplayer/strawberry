@@ -142,6 +142,8 @@ class SongEditor : public QDialog {
   virtual void LoadingChanged(const bool loading) { Q_UNUSED(loading) }
   // No valid songs were loaded.
   virtual void NoSongs() {}
+  // Whether the song can be edited in this editor, called in another thread when loading the songs.
+  virtual bool CanEditSong(const Song &song) const { return song.IsEditable(); }
 
   void showEvent(QShowEvent *e) override;
   void hideEvent(QHideEvent *e) override;
@@ -177,6 +179,9 @@ class SongEditor : public QDialog {
   // The collection songs with only the lyrics or the synchronized lyrics saved, only those are updated in the collection.
   QMap<int, Song> collection_lyrics_songs_;
   QMap<int, Song> collection_synced_lyrics_songs_;
+
+  // Whether the field can be stored in the file of the song.
+  static bool FieldSupported(const Song &song, const QString &id);
 
  private Q_SLOTS:
   void SetSongsFinished();

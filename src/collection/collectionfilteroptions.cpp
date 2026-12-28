@@ -24,7 +24,7 @@
 
 #include "collectionfilteroptions.h"
 
-CollectionFilterOptions::CollectionFilterOptions() : filter_mode_(FilterMode::All), max_age_(-1), max_age_cutoff_(0), min_rating_(-1.0F) {}
+CollectionFilterOptions::CollectionFilterOptions() : filter_mode_(FilterMode::All), max_age_(-1), max_age_cutoff_(0), min_rating_(-1.0F), file_type_filter_(FileTypeFilter::All) {}
 
 void CollectionFilterOptions::set_max_age(const int max_age) {
 
@@ -42,6 +42,9 @@ bool CollectionFilterOptions::Matches(const Song &song) const {
   if (min_rating_ >= 0.0F) {
     if (song.rating() <= min_rating_) return false;
   }
+
+  if (file_type_filter_ == FileTypeFilter::Audio && song.filetype() == Song::FileType::MIDI) return false;
+  if (file_type_filter_ == FileTypeFilter::MIDI && song.filetype() != Song::FileType::MIDI) return false;
 
   if (!filter_text_.isNull()) {
     return song.albumartist().contains(filter_text_, Qt::CaseInsensitive) || song.artist().contains(filter_text_, Qt::CaseInsensitive) || song.album().contains(filter_text_, Qt::CaseInsensitive) || song.title().contains(filter_text_, Qt::CaseInsensitive);

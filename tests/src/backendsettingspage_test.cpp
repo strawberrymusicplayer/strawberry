@@ -23,10 +23,17 @@
 
 #include "gtest_include.h"
 
+#ifdef HAVE_ALSA
+#  include <alsa/asoundlib.h>
+#endif
+
 #include <QComboBox>
 #include <QLineEdit>
+#include <QLabel>
+#include <QPushButton>
 #include <QListView>
 #include <QRadioButton>
+#include <QScopeGuard>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -38,9 +45,12 @@
 #include "engine/enginebase.h"
 #include "engine/enginedevice.h"
 #include "engine/gstengine.h"
+#include "engine/gstmidisynthesizer.h"
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistmanager.h"
 #include "settings/backendsettingspage.h"
+
+#include "gststartup_test_utils.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -131,6 +141,7 @@ class BackendSettingsPageTest : public ::testing::Test {
 
   QString CurrentDeviceValue() const { return combobox_device_->currentData().toString(); }
   QVariant CurrentDevice() const { return page_->CurrentDevice(); }
+  void LoadMidiPorts(const QString &client_name, const QString &port_name) { page_->Load_MidiPorts(client_name, port_name); }
 
   SharedPtr<UrlHandlers> url_handlers_;
   SharedPtr<Player> player_;
@@ -143,6 +154,73 @@ class BackendSettingsPageTest : public ::testing::Test {
 
   QComboBox combobox_;
 };
+
+#ifdef HAVE_ALSA
+// A device which is connected, but has no port with the saved name, is not shown as disconnected, since its first port is used.
+TEST_F(BackendSettingsPageTest, MidiPortWhichIsNotFoundIsKept) {
+
+  snd_seq_t *seq = nullptr;
+  if (snd_seq_open(&seq, "default", SND_SEQ_OPEN_INPUT, SND_SEQ_NONBLOCK) < 0) {
+    GTEST_SKIP() << "The ALSA sequencer is not available.";
+  }
+  const QScopeGuard close_seq = qScopeGuard([seq]() { snd_seq_close(seq); });
+  const QString client_name = u"Test device %1"_s.arg(snd_seq_client_id(seq));
+  ASSERT_EQ(0, snd_seq_set_client_name(seq, client_name.toUtf8().constData()));
+  ASSERT_GE(snd_seq_create_simple_port(seq, "Port 1", SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_WRITE, SND_SEQ_PORT_TYPE_APPLICATION), 0);
+
+  CreatePage();
+  const QComboBox *combobox_midi_port = page_->findChild<QComboBox*>(u"combobox_midi_port"_s);
+  ASSERT_NE(nullptr, combobox_midi_port);
+
+  LoadMidiPorts(client_name, u"Port 1"_s);
+  EXPECT_EQ(QStringList() << client_name << u"Port 1"_s, combobox_midi_port->currentData().toStringList());
+  EXPECT_FALSE(combobox_midi_port->currentText().contains(u"not "_s));
+
+  // The saved name is kept, and the port which is used is shown.
+  LoadMidiPorts(client_name, u"Old name"_s);
+  EXPECT_EQ(QStringList() << client_name << u"Old name"_s, combobox_midi_port->currentData().toStringList());
+  EXPECT_EQ(client_name + u": Old name (not found, using Port 1)"_s, combobox_midi_port->currentText());
+
+  LoadMidiPorts(u"No such device"_s, u"Port 1"_s);
+  EXPECT_EQ(QStringList() << u"No such device"_s << u"Port 1"_s, combobox_midi_port->currentData().toStringList());
+  EXPECT_EQ(u"No such device: Port 1 (not connected)"_s, combobox_midi_port->currentText());
+
+}
+
+// The soundfont is for the software synthesizer, it can't be chosen for an external MIDI device, or when FluidSynth is not installed.
+TEST_F(BackendSettingsPageTest, SoundfontIsOnlyForTheSoftwareSynthesizer) {
+
+  // The synthesizers are only found when GStreamer is initialized.
+  InitializeGStreamer();
+  if (HasFatalFailure()) return;
+
+  CreatePage();
+  QComboBox *combobox_midi_port = page_->findChild<QComboBox*>(u"combobox_midi_port"_s);
+  QLineEdit *lineedit_midi_soundfont = page_->findChild<QLineEdit*>(u"lineedit_midi_soundfont"_s);
+  QPushButton *button_midi_soundfont = page_->findChild<QPushButton*>(u"button_midi_soundfont"_s);
+  QLabel *label_midi_synthesizer_missing = page_->findChild<QLabel*>(u"label_midi_synthesizer_missing"_s);
+  ASSERT_NE(nullptr, combobox_midi_port);
+  ASSERT_NE(nullptr, lineedit_midi_soundfont);
+  ASSERT_NE(nullptr, button_midi_soundfont);
+  ASSERT_NE(nullptr, label_midi_synthesizer_missing);
+
+  // The warning is only shown without a synthesizer.
+  EXPECT_EQ(GstMidiSynthesizer::Available(), label_midi_synthesizer_missing->isHidden());
+
+  combobox_midi_port->clear();
+  combobox_midi_port->addItem(u"Software synthesizer (audio output)"_s, QStringList());
+  combobox_midi_port->addItem(u"Device: Port 1"_s, QStringList() << u"Device"_s << u"Port 1"_s);
+
+  combobox_midi_port->setCurrentIndex(0);
+  EXPECT_EQ(GstMidiSynthesizer::FluidSynthAvailable(), lineedit_midi_soundfont->isEnabled());
+  EXPECT_EQ(GstMidiSynthesizer::FluidSynthAvailable(), button_midi_soundfont->isEnabled());
+
+  combobox_midi_port->setCurrentIndex(1);
+  EXPECT_FALSE(lineedit_midi_soundfont->isEnabled());
+  EXPECT_FALSE(button_midi_soundfont->isEnabled());
+
+}
+#endif
 
 TEST_F(BackendSettingsPageTest, FindsDeviceByValue) {
 

@@ -44,6 +44,10 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QIODevice>
 #include <QTimeLine>
 #include <QEasingCurve>
 #include <QMetaObject>
@@ -62,6 +66,14 @@
 #include "gstengine.h"
 #include "gstenginepipeline.h"
 #include "gstbufferconsumer.h"
+#include "core/settings.h"
+#include "constants/backendsettings.h"
+#include "tagger/taggermidi.h"
+#include "gstmidisynthesizer.h"
+#ifdef HAVE_ALSA
+#  include "alsamidiports.h"
+#  include "midipipeline.h"
+#endif
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -167,6 +179,10 @@ bool GstEngine::Init() {
 
 EngineBase::State GstEngine::state() const {
 
+#ifdef HAVE_ALSA
+  if (midi_pipeline_) return actual_state();
+#endif
+
   // The pipeline is not started yet while waiting for an exclusive pipeline to finish, so report the state it will start in, so pausing and unpausing works.
   if (current_pipeline_ && (delayed_state_ == State::Playing || delayed_state_ == State::Paused)) {
     return delayed_state_;
@@ -193,6 +209,21 @@ EngineBase::State GstEngine::state() const {
 
 EngineBase::State GstEngine::actual_state() const {
 
+#ifdef HAVE_ALSA
+  if (midi_pipeline_) {
+    switch (midi_pipeline_->state()) {
+      case GST_STATE_PLAYING:
+        return State::Playing;
+      case GST_STATE_PAUSED:
+        return State::Paused;
+      case GST_STATE_READY:
+        return State::Idle;
+      default:
+        return State::Empty;
+    }
+  }
+#endif
+
   if (!current_pipeline_) return stream_url_.isEmpty() ? State::Empty : State::Idle;
 
   switch (current_pipeline_->state()) {
@@ -211,6 +242,14 @@ EngineBase::State GstEngine::actual_state() const {
 }
 
 void GstEngine::StartPreloading(const QUrl &media_url, const QUrl &stream_url, const bool force_stop_at_end, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec) {
+
+#ifdef HAVE_ALSA
+  // Gapless playback queues the next file in the audio pipeline, which can't play to the MIDI device, and a MIDI pipeline plays one file, so the next track is loaded when this one ended.
+  if (midi_pipeline_ || UseMidiDevice(stream_url)) return;
+#endif
+
+  // Without a synthesizer the MIDI file is not queued, it's an error when it's loaded.
+  if (IsMidiUrl(stream_url) && !GstMidiSynthesizer::Available()) return;
 
   const GstUrl gst_url = FixupUrl(stream_url);
 
@@ -233,6 +272,24 @@ void GstEngine::StartPreloading(const QUrl &media_url, const QUrl &stream_url, c
 bool GstEngine::Load(const QUrl &media_url, const QUrl &stream_url, const EngineBase::TrackChangeFlags change, const bool force_stop_at_end, const quint64 beginning_offset_nanosec, const qint64 end_offset_nanosec, const std::optional<double> ebur128_integrated_loudness_lufs) {
 
   EngineBase::Load(media_url, stream_url, change, force_stop_at_end, beginning_offset_nanosec, end_offset_nanosec, ebur128_integrated_loudness_lufs);
+
+#ifdef HAVE_ALSA
+  if (UseMidiDevice(stream_url)) {
+    return LoadMidi(stream_url);
+  }
+  if (midi_pipeline_) {
+    FinishMidiPipeline();
+  }
+#endif
+
+  // Without a synthesizer playbin fails with a message about a missing plugin, which doesn't say what to install.
+  if (IsMidiUrl(stream_url) && !GstMidiSynthesizer::Available()) {
+    qLog(Error) << "Could not load MIDI file" << Utilities::UrlForLog(stream_url) << "no MIDI synthesizer is installed";
+    Q_EMIT Error(GstMidiSynthesizer::MissingMessage());
+    Q_EMIT StateChanged(State::Error);
+    Q_EMIT FatalError();
+    return false;
+  }
 
   const GstUrl gst_url = FixupUrl(stream_url);
 
@@ -318,6 +375,22 @@ bool GstEngine::Load(const QUrl &media_url, const QUrl &stream_url, const Engine
 
 bool GstEngine::Play(const bool pause, const quint64 offset_nanosec) {
 
+#ifdef HAVE_ALSA
+  if (midi_pipeline_) {
+    // A failure posts an error, which is handled in MidiPipelineError().
+    if (!midi_pipeline_->Play(pause, offset_nanosec)) return false;
+    if (pause) {
+      StopTimers();
+    }
+    else {
+      StartTimers();
+    }
+    Q_EMIT StateChanged(pause ? State::Paused : State::Playing);
+    Q_EMIT ValidSongRequested(stream_url_);
+    return true;
+  }
+#endif
+
   if (!current_pipeline_ || current_pipeline_->is_buffering()) {
     return false;
   }
@@ -391,6 +464,12 @@ void GstEngine::Stop(const bool stop_after) {
   beginning_offset_nanosec_ = 0;
   end_offset_nanosec_ = 0;
 
+#ifdef HAVE_ALSA
+  if (midi_pipeline_) {
+    FinishMidiPipeline();
+  }
+#endif
+
   // Check if we started a fade out. If it isn't finished yet and the user pressed stop, we cancel the fader and just stop the playback.
   if (fadeout_pause_pipeline_) {
     StopFadeoutPause();
@@ -418,6 +497,18 @@ void GstEngine::Stop(const bool stop_after) {
 }
 
 void GstEngine::Pause() {
+
+#ifdef HAVE_ALSA
+  if (midi_pipeline_) {
+    if (midi_pipeline_->state() == GST_STATE_PLAYING) {
+      midi_pipeline_->Pause();
+      ++pause_request_id_;
+      Q_EMIT StateChanged(State::Paused);
+      StopTimers();
+    }
+    return;
+  }
+#endif
 
   if (!current_pipeline_ || current_pipeline_->is_buffering()) return;
 
@@ -471,6 +562,18 @@ void GstEngine::Pause() {
 
 void GstEngine::Unpause() {
 
+#ifdef HAVE_ALSA
+  if (midi_pipeline_) {
+    if (midi_pipeline_->state() == GST_STATE_PAUSED) {
+      midi_pipeline_->Unpause();
+      ++pause_request_id_;
+      Q_EMIT StateChanged(State::Playing);
+      StartTimers();
+    }
+    return;
+  }
+#endif
+
   if (!current_pipeline_ || current_pipeline_->is_buffering()) return;
 
   // Playback is waiting for an exclusive pipeline to finish, so start it playing instead of paused.
@@ -514,6 +617,15 @@ void GstEngine::Unpause() {
 
 void GstEngine::Seek(const quint64 offset_nanosec) {
 
+#ifdef HAVE_ALSA
+  if (midi_pipeline_) {
+    if (!midi_pipeline_->Seek(offset_nanosec)) {
+      qLog(Warning) << "MIDI seek failed";
+    }
+    return;
+  }
+#endif
+
   if (!current_pipeline_) return;
 
   // Playback is waiting for an exclusive pipeline to finish, so it starts from this position, the seek is newer than the offset playback was requested from.
@@ -544,6 +656,10 @@ void GstEngine::SetMuteSW(const bool mute) {
 
 qint64 GstEngine::position_nanosec() const {
 
+#ifdef HAVE_ALSA
+  if (midi_pipeline_) return midi_pipeline_->position();
+#endif
+
   if (!current_pipeline_) return 0;
 
   const qint64 result = current_pipeline_->position() - static_cast<qint64>(beginning_offset_nanosec_);
@@ -552,6 +668,11 @@ qint64 GstEngine::position_nanosec() const {
 }
 
 qint64 GstEngine::length_nanosec() const {
+
+#ifdef HAVE_ALSA
+  // midiparse doesn't know the length, it's worked out from the file.
+  if (midi_pipeline_) return midi_pipeline_->length();
+#endif
 
   if (!current_pipeline_) return 0;
 
@@ -664,6 +785,17 @@ void GstEngine::ReloadSettings() {
   EngineBase::ReloadSettings();
 
   if (output_.isEmpty()) output_ = QLatin1String(kAutoSink);
+
+  {
+    Settings s;
+    s.beginGroup(BackendSettings::kSettingsGroup);
+    midi_soundfont_ = s.value(BackendSettings::kMidiSoundfont).toString();
+#ifdef HAVE_ALSA
+    midi_port_client_ = s.value(BackendSettings::kMidiPortClient).toString();
+    midi_port_name_ = s.value(BackendSettings::kMidiPortName).toString();
+#endif
+    s.endGroup();
+  }
 
 #ifdef HAVE_SPOTIFY
   if (current_pipeline_ && old_spotify_access_token != spotify_access_token_) {
@@ -784,10 +916,15 @@ void GstEngine::HandlePipelineError(const int pipeline_id, const int domain, con
 
   qLog(Error) << "GStreamer error:" << domain << error_code << message;
 
-  Q_EMIT Error(message);
-
-  if (!debugstr.isEmpty()) {
-    Q_EMIT Error(debugstr);
+  const QString malformed_midi_file_message = domain == static_cast<int>(GST_STREAM_ERROR) && current_pipeline_ && current_pipeline_->id() == pipeline_id ? MalformedMidiFileMessage(stream_url_) : QString();
+  if (malformed_midi_file_message.isEmpty()) {
+    Q_EMIT Error(message);
+    if (!debugstr.isEmpty()) {
+      Q_EMIT Error(debugstr);
+    }
+  }
+  else {
+    Q_EMIT Error(malformed_midi_file_message);
   }
 
   if (fadeout_pause_pipeline_ && pipeline_id == fadeout_pause_pipeline_->id()) {
@@ -1066,6 +1203,7 @@ GstEnginePipelinePtr GstEngine::CreatePipeline() {
   pipeline->set_channels(channels_enabled_, channels_);
   pipeline->set_bs2b_enabled(bs2b_enabled_);
   pipeline->set_strict_ssl_enabled(strict_ssl_enabled_);
+  pipeline->set_midi_soundfont(midi_soundfont_);
   pipeline->set_fading_enabled(FadingSupport(output_) && (fadeout_enabled_ || crossfade_enabled_ || autocrossfade_enabled_ || fadeout_pause_enabled_));
 
 #ifdef HAVE_SPOTIFY
@@ -1386,3 +1524,155 @@ void GstEngine::SetSpotifyAccessToken() {
 
 }
 #endif  // HAVE_SPOTIFY
+
+bool GstEngine::IsMidiUrl(const QUrl &url) {
+
+  return url.isLocalFile() && MIDI::IsSupportedFormat(QFileInfo(url.toLocalFile()));
+
+}
+
+QString GstEngine::MalformedMidiFileMessage(const QUrl &url) {
+
+  if (!url.isLocalFile() || !IsMidiUrl(url)) return QString();
+
+  // MIDI files are small, a large file with a MIDI extension is something else.
+  QFile file(url.toLocalFile());
+  if (file.size() > 16 * 1024 * 1024 || !file.open(QIODevice::ReadOnly)) return QString();
+  const QByteArray data = file.readAll();
+  file.close();
+
+  MIDI::FileInfo info;
+  if (MIDI::Parse(data, info) != MIDI::ParseResult::Damaged) return QString();
+
+  return tr("The MIDI file %1 is malformed and can't be played. It may be repairable with miditagger.").arg(QDir::toNativeSeparators(url.toLocalFile()));
+
+}
+
+#ifdef HAVE_ALSA
+
+bool GstEngine::UseMidiDevice(const QUrl &url) const {
+
+  return !midi_port_client_.isEmpty() && IsMidiUrl(url);
+
+}
+
+bool GstEngine::LoadMidi(const QUrl &stream_url) {
+
+  // A delayed start or a fade out to pause was for the previous pipeline.
+  delayed_state_ = State::Empty;
+  delayed_state_pause_ = false;
+  delayed_state_offset_nanosec_ = 0;
+  if (fadeout_pause_pipeline_) {
+    StopFadeoutPause();
+  }
+  has_faded_out_to_pause_ = false;
+
+  // The audio pipeline is not crossfaded into a MIDI file, the device starts playing it at once.
+  if (current_pipeline_) {
+    GstEnginePipelinePtr old_pipeline = current_pipeline_;
+    current_pipeline_ = GstEnginePipelinePtr();
+    FinishPipeline(old_pipeline);
+  }
+  if (midi_pipeline_) {
+    FinishMidiPipeline();
+  }
+
+  // There is no audio for the analyzer, so it shows silence instead of the last audio of the previous track.
+  if (latest_buffer_) {
+    gst_buffer_unref(latest_buffer_);
+    latest_buffer_ = nullptr;
+  }
+  std::fill(scope_.begin(), scope_.end(), 0);
+
+  BufferingFinished();
+
+  // The port is found by name every time, the client numbers change when devices are plugged in or the computer restarts.
+  const QString port = AlsaMidiPorts::Resolve(midi_port_client_, midi_port_name_);
+  if (port.isEmpty() && !midi_port_client_.isEmpty()) {
+    qLog(Error) << "MIDI port" << midi_port_name_ << "of" << midi_port_client_ << "is not connected";
+  }
+
+  MidiPipelinePtr pipeline(new MidiPipeline);
+  QString error;
+  if (!pipeline->Init(stream_url, port, error)) {
+    if (!midi_port_client_.isEmpty() && port.isEmpty()) {
+      error = tr("The MIDI port \"%1: %2\" is not connected. Connect the device, or choose another port in Settings, Backend.").arg(midi_port_client_, midi_port_name_);
+    }
+    qLog(Error) << "Could not load MIDI file" << Utilities::UrlForLog(stream_url) << error;
+    Q_EMIT Error(error);
+    Q_EMIT StateChanged(State::Error);
+    Q_EMIT FatalError();
+    return false;
+  }
+
+  pipeline->SetSection(beginning_offset_nanosec_, end_offset_nanosec_);
+
+  QObject::connect(&*pipeline, &MidiPipeline::EndOfStreamReached, this, &GstEngine::MidiEndOfStreamReached);
+  QObject::connect(&*pipeline, &MidiPipeline::Error, this, &GstEngine::MidiPipelineError);
+
+  midi_pipeline_ = pipeline;
+
+  return true;
+
+}
+
+void GstEngine::FinishMidiPipeline() {
+
+  if (!midi_pipeline_) return;
+
+  qLog(Debug) << "MIDI pipeline" << midi_pipeline_->id() << "finished";
+
+  // Deleting the pipeline stops it, the sink silences the sounding notes then.
+  QObject::disconnect(&*midi_pipeline_, nullptr, this, nullptr);
+  midi_pipeline_.reset();
+
+  // Exiting waits for the pipelines to finish when fading out is enabled.
+  if (!current_pipeline_ && old_pipelines_.isEmpty() && fadeout_pipelines_.isEmpty()) {
+    Q_EMIT Finished();
+  }
+
+}
+
+void GstEngine::MidiEndOfStreamReached(const int pipeline_id) {
+
+  if (!midi_pipeline_ || midi_pipeline_->id() != pipeline_id) return;
+
+  FinishMidiPipeline();
+
+  Q_EMIT TrackEnded();
+
+}
+
+void GstEngine::MidiPipelineError(const int pipeline_id, const int domain, const int error_code, const QString &message, const QString &debugstr, const bool output_error) {
+
+  qLog(Error) << "GStreamer MIDI error:" << domain << error_code << message << debugstr;
+
+  if (!midi_pipeline_ || midi_pipeline_->id() != pipeline_id) return;
+
+  const QString malformed_midi_file_message = !output_error && domain == static_cast<int>(GST_STREAM_ERROR) ? MalformedMidiFileMessage(stream_url_) : QString();
+  if (malformed_midi_file_message.isEmpty()) {
+    Q_EMIT Error(message);
+    if (!debugstr.isEmpty()) {
+      Q_EMIT Error(debugstr);
+    }
+  }
+  else {
+    Q_EMIT Error(malformed_midi_file_message);
+  }
+
+  FinishMidiPipeline();
+  StopTimers();
+
+  Q_EMIT StateChanged(State::Error);
+
+  // A problem with the port stops playback, the next files would fail the same way, a damaged file is skipped.
+  if (output_error) {
+    Q_EMIT FatalError();
+  }
+  else {
+    Q_EMIT InvalidSongRequested(stream_url_);
+  }
+
+}
+
+#endif  // HAVE_ALSA
