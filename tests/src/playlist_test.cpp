@@ -496,6 +496,56 @@ TEST_F(PlaylistTest, RepeatAlbum) {
 
 }
 
+// Regression test: when nothing was played, the previous song was searched for on the album of an empty song when repeating or shuffling albums, so there was none, or it was a song without tags.
+TEST_F(PlaylistTest, PreviousWhenNothingWasPlayed) {
+
+  using RepeatMode = PlaylistSequence::RepeatMode;
+  using ShuffleMode = PlaylistSequence::ShuffleMode;
+
+  playlist_.InsertItems(PlaylistItemPtrList()
+      << MakeMockItemP(u"One"_s, u"Artist"_s, u"Album one"_s)
+      << MakeMockItemP(u"Untagged"_s)
+      << MakeMockItemP(u"Two"_s, u"Artist"_s, u"Album two"_s)
+      << MakeMockItemP(u"Three"_s, u"Artist"_s, u"Album one"_s));
+  ASSERT_EQ(4, playlist_.rowCount(QModelIndex()));
+  ASSERT_EQ(-1, playlist_.current_row());
+  ASSERT_EQ(-1, playlist_.last_played_row());
+
+  playlist_.sequence()->SetRepeatMode(RepeatMode::Off);
+  EXPECT_EQ(-1, playlist_.previous_row());
+
+  playlist_.sequence()->SetRepeatMode(RepeatMode::Playlist);
+  EXPECT_EQ(3, playlist_.previous_row());
+
+  playlist_.sequence()->SetRepeatMode(RepeatMode::Album);
+  EXPECT_EQ(0, playlist_.next_row());
+  EXPECT_EQ(3, playlist_.previous_row());
+
+  // The previous song is the last song in the shuffle order, which is the only one left when the others are skipped.
+  playlist_.sequence()->SetShuffleMode(ShuffleMode::InsideAlbum);
+  playlist_.sequence()->SetRepeatMode(RepeatMode::Off);
+  EXPECT_EQ(-1, playlist_.previous_row());
+  playlist_.sequence()->SetRepeatMode(RepeatMode::Playlist);
+  EXPECT_NE(-1, playlist_.previous_row());
+  playlist_.SkipTracks(QModelIndexList() << playlist_.index(0, 0) << playlist_.index(1, 0) << playlist_.index(3, 0));
+  EXPECT_EQ(2, playlist_.previous_row());
+  playlist_.SkipTracks(QModelIndexList() << playlist_.index(0, 0) << playlist_.index(1, 0) << playlist_.index(3, 0));
+
+  // The previous song is still on the same album when a song was played.
+  playlist_.sequence()->SetShuffleMode(ShuffleMode::Off);
+  playlist_.sequence()->SetRepeatMode(RepeatMode::Album);
+  playlist_.set_current_row(0);
+  EXPECT_EQ(3, playlist_.previous_row());
+  playlist_.set_current_row(-1);
+  EXPECT_EQ(0, playlist_.last_played_row());
+  playlist_.reset_played_indexes();
+  EXPECT_EQ(3, playlist_.previous_row());
+  playlist_.set_current_row(2);
+  playlist_.reset_played_indexes();
+  EXPECT_EQ(2, playlist_.previous_row());
+
+}
+
 TEST_F(PlaylistTest, RemoveBeforeCurrent) {
 
   playlist_.InsertItems(PlaylistItemPtrList()

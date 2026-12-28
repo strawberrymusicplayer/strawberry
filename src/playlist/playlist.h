@@ -456,6 +456,8 @@ class Playlist : public QAbstractListModel {
   bool is_stopped_at_last_played() const { return !current_item_index_.isValid() && removed_current_item_uuid_.isNull() && last_played_item_index_.isValid(); }
   // True when playback was stopped before the last played item, so that item wasn't played yet, and is the next one to play.
   bool is_stopped_before_last_played() const { return is_stopped_at_last_played() && stopped_before_item_index_ == last_played_item_index_; }
+  // True when there is a current item, a last played item to continue from, or the current item was removed, false when nothing was played.
+  bool has_play_position_item() const { return current_item_index_.isValid() || is_stopped_at_last_played() || !removed_current_item_uuid_.isNull(); }
   // The position in the play order which the next and previous items are relative to.
   int play_position() const;
   // The song which the next and previous songs on the same album are found with.
