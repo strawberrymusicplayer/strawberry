@@ -17,10 +17,14 @@
  *
  */
 
+#include <atomic>
+#include <cstdlib>
+#include <functional>
 #include <memory>
 
 #include "gtest_include.h"
 
+#include <QCoreApplication>
 #include <QByteArray>
 #include <QDataStream>
 #include <QIODevice>
@@ -29,6 +33,7 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QDeadlineTimer>
 #include <QElapsedTimer>
 #include <QFuture>
 #include <QMutexLocker>
@@ -43,7 +48,9 @@
 #include "core/memorydatabase.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
+#include "playlist/playlist.h"
 #include "playlist/playlistitem.h"
+#include "playlist/tagcompleter.h"
 #include "smartplaylists/smartplaylistsearch.h"
 #include "smartplaylists/smartplaylistsearchterm.h"
 #include "smartplaylists/playlistquerygenerator.h"
@@ -376,5 +383,72 @@ TEST(PlaylistQueryGeneratorConcurrentTest, SaveWhileGeneratingWithLockedDatabase
   EXPECT_TRUE(saved);
 
 }
+
+#ifdef GTEST_HAS_DEATH_TEST
+
+// Destroys the application while a thread of the global thread pool is about to read the database, and exits with 0 when it read the expected titles.
+[[noreturn]] void DestroyApplicationWhileReadingTitles(const std::function<QStringList()> &read_titles, const QStringList &expected_titles) {
+
+  std::atomic<bool> started = false;
+  QStringList titles;
+  QThreadPool::globalInstance()->start([&read_titles, &started, &titles]() {
+    started = true;
+    // Like waiting for the database, it's read after the application instance is cleared, unless destroying the application waits for this thread before that.
+    const QDeadlineTimer deadline(500);
+    while (QCoreApplication::instance() && !deadline.hasExpired()) QThread::msleep(1);
+    titles = read_titles();
+  });
+  while (!started) QThread::msleep(1);
+
+  // It's on the stack of main(), which isn't returned to. The threads of the global thread pool are finished after this.
+  QCoreApplication::instance()->~QCoreApplication();
+  titles.sort();
+  std::_Exit(titles == expected_titles ? 0 : 1);
+
+}
+
+// Regression test: generating a smart playlist, or reading the values for the tag completion, crashed when it was still running when the application was destroyed.
+TEST(PlaylistQueryGeneratorExitTest, DatabaseIsReadBeforeApplicationIsDestroyed) {
+
+  // The threads of this process don't exist in a forked process, so the test is run again in a new process.
+  testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  SharedPtr<Database> database = make_shared<Database>(nullptr, nullptr, temp_dir.filePath(u"strawberry.db"_s));
+  SharedPtr<CollectionBackend> backend = make_shared<CollectionBackend>();
+  backend->Init(database, nullptr, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+  backend->AddDirectory(u"/tmp"_s);
+
+  Song song;
+  song.set_directory_id(1);
+  song.set_url(QUrl::fromLocalFile(u"/tmp/song.flac"_s));
+  song.set_mtime(1);
+  song.set_ctime(1);
+  song.set_filesize(1);
+  song.set_title(u"Title"_s);
+  song.set_titlesort(u"Sort title"_s);
+  backend->AddOrUpdateSongs(SongList() << song);
+  ASSERT_EQ(1, backend->GetAllSongs().count());
+
+  const auto generate = [backend]() {
+    const SmartPlaylistSearch search(SmartPlaylistSearch::SearchType::All, SmartPlaylistSearch::TermList(), SmartPlaylistSearch::SortType::FieldAsc, SmartPlaylistSearchTerm::Field::Title, -1);
+    PlaylistQueryGenerator generator(u"Test"_s, search, false);
+    generator.set_collection_backend(backend);
+    QStringList titles;
+    const PlaylistItemPtrList items = generator.Generate();
+    for (const PlaylistItemPtr &item : items) {
+      titles << item->EffectiveMetadata().title();
+    }
+    return titles;
+  };
+  EXPECT_EXIT(DestroyApplicationWhileReadingTitles(generate, QStringList(u"Title"_s)), testing::ExitedWithCode(0), "");
+
+  const auto complete = [backend]() { return TagCompleter::Values(backend, Playlist::Column::TitleSort); };
+  EXPECT_EXIT(DestroyApplicationWhileReadingTitles(complete, QStringList(u"Sort title"_s)), testing::ExitedWithCode(0), "");
+
+}
+
+#endif  // GTEST_HAS_DEATH_TEST
 
 }  // namespace

@@ -480,6 +480,9 @@ QStringList SavedUuids(const QSqlDatabase &db, const int playlist_id) {
 
   // It's on the stack of main(), which isn't returned to.
   QCoreApplication::instance()->~QCoreApplication();
+  // Destroying the application doesn't wait for the threads of other thread pools.
+  const QDeadlineTimer deadline(5000);
+  while (!restored && !deadline.hasExpired()) QThread::msleep(1);
   std::_Exit(restored && items.first()->EffectiveMetadata().title() == title ? 0 : 1);
 
 }
@@ -505,7 +508,7 @@ TEST_F(PlaylistBackendTest, CueDataIsRestoredBeforeApplicationIsDestroyed) {
 
 }
 
-// The threads of the global thread pool are only waited for after the application instance is cleared.
+// The threads of other thread pools are not waited for before the application instance is cleared.
 TEST_F(PlaylistBackendTest, ConnectionIsClosedAfterApplicationInstanceIsCleared) {
 
   testing::GTEST_FLAG(death_test_style) = "threadsafe";
@@ -516,7 +519,8 @@ TEST_F(PlaylistBackendTest, ConnectionIsClosedAfterApplicationInstanceIsCleared)
   const PlaylistItemPtrList items = playlist_backend_->ReadPlaylistItems(playlist_id);
   ASSERT_EQ(1, items.count());
 
-  EXPECT_EXIT(DestroyApplicationWhileRestoringCueData(QThreadPool::globalInstance(), playlist_backend_, items, u"Saved title"_s), testing::ExitedWithCode(0), "");
+  QThreadPool thread_pool;
+  EXPECT_EXIT(DestroyApplicationWhileRestoringCueData(&thread_pool, playlist_backend_, items, u"Saved title"_s), testing::ExitedWithCode(0), "");
 
 }
 

@@ -27,7 +27,9 @@
 #include <sqlite3.h>
 
 #include <QObject>
+#include <QCoreApplication>
 #include <QThread>
+#include <QThreadPool>
 #include <QMutex>
 #include <QIODevice>
 #include <QDir>
@@ -73,6 +75,18 @@ std::filesystem::path FilesystemPath(const QString &filename) {
 #endif
 }
 
+// The database can't be used without the application instance, but Qt only waits for the threads of the global thread pool after the instance is cleared.
+// Wait for them before that, so queries which are still running in these threads when exiting are finished first.
+void WaitForGlobalThreadPoolBeforeApplicationIsDestroyed() {
+
+  static const bool added = []() {
+    qAddPostRoutine([]() { QThreadPool::globalInstance()->waitForDone(); });
+    return true;
+  }();
+  Q_UNUSED(added)
+
+}
+
 }  // namespace
 
 int Database::sNextConnectionId = 1;
@@ -88,6 +102,8 @@ Database::Database(SharedPtr<TaskManager> task_manager, QObject *parent, const Q
   setObjectName(QLatin1String(QObject::metaObject()->className()));
 
   original_thread_ = thread();
+
+  WaitForGlobalThreadPoolBeforeApplicationIsDestroyed();
 
   {
     QMutexLocker l(&sNextConnectionIdMutex);
