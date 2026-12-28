@@ -3542,7 +3542,7 @@ SongList Playlist::GetAllSongs() const {
   songs.reserve(items_.count());
   for (int i = 0; i < items_.count(); ++i) {
     const PlaylistItemPtr item = items_.at(i);
-    songs << item->EffectiveMetadata();
+    songs << item->OriginalMetadata();
   }
   return songs;
 

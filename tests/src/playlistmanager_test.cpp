@@ -3733,6 +3733,43 @@ TEST_F(PlaylistManagerTest, SavingPlaylistWithFailedRestoreToFile) {
 
 }
 
+// Regression test: saving a playlist to a file while a radio station was playing saved the title and artist of the song it was playing as the name of the station.
+TEST_F(PlaylistManagerTest, SavingPlaylistToFileKeepsNameOfPlayingRadioStation) {
+
+  WaitForOpenPlaylistsRestored();
+
+  Song station(Song::Source::Stream);
+  station.set_title(u"Station"_s);
+  station.set_url(QUrl(u"http://example.com/radio"_s));
+  station.set_valid(true);
+  Playlist *playlist = playlist_manager_->current();
+  playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(station));
+  playlist->set_current_row(0);
+
+  // Like Player::EngineMetadataReceived() does when the station starts playing a song.
+  Song playing_song = playlist->current_item_metadata();
+  playing_song.set_title(u"Current title"_s);
+  playing_song.set_artist(u"Current artist"_s);
+  playlist->UpdateItemMetadata(0, playlist->current_item(), playing_song, true);
+  ASSERT_EQ(u"Current title"_s, playlist->current_item_metadata().title());
+
+  for (const QString &extension : {u"m3u8"_s, u"xspf"_s}) {
+    SCOPED_TRACE(extension.toStdString());
+    const QString filename = temp_dir_.filePath(u"saved."_s + extension);
+    playlist_manager_->Save(playlist->id(), u"Saved"_s, filename, PlaylistSettings::PathType::Absolute);
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    const QString data = QString::fromUtf8(file.readAll());
+    EXPECT_TRUE(data.contains("http://example.com/radio"_L1)) << data.toStdString();
+    EXPECT_TRUE(data.contains("Station"_L1)) << data.toStdString();
+    EXPECT_FALSE(data.contains("Current"_L1)) << data.toStdString();
+  }
+
+  // The song it's playing is still shown.
+  EXPECT_EQ(u"Current title"_s, playlist->current_item_metadata().title());
+
+}
+
 // Regression test: when a song was played before the playlist was restored, the saved last played song replaced it, so stopping and playing again started the wrong song.
 TEST_F(PlaylistManagerTest, RestoringKeepsNewerLastPlayed) {
 
