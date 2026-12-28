@@ -327,7 +327,7 @@ bool PlaylistBackend::HasCueData(const PlaylistItemPtrList &playlist_items) {
 
 }
 
-void PlaylistBackend::RestoreCueData(PlaylistItemPtrList &playlist_items) {
+void PlaylistBackend::RestoreCueData(PlaylistItemPtrList &playlist_items, const std::function<bool()> &is_canceled) {
 
   if (!HasCueData(playlist_items)) return;
 
@@ -335,6 +335,7 @@ void PlaylistBackend::RestoreCueData(PlaylistItemPtrList &playlist_items) {
   // It's probable that we'll have a few songs associated with the same CUE, so we're caching results of parsing CUEs
   SharedPtr<NewSongFromQueryState> state = make_shared<NewSongFromQueryState>();
   for (PlaylistItemPtr &item : playlist_items) {
+    if (is_canceled && is_canceled()) break;
     item = RestoreCueData(item, state);
   }
 

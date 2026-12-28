@@ -24,6 +24,8 @@
 
 #include "config.h"
 
+#include <functional>
+
 #include <QObject>
 #include <QMutex>
 #include <QHash>
@@ -85,7 +87,8 @@ class PlaylistBackend : public QObject {
   PlaylistItemPtrList ReadPlaylistItems(const int playlist_id, bool *success = nullptr);
   static bool HasCueData(const PlaylistItemPtrList &playlist_items);
   // Applies the metadata of the CUE sheets to the CUE tracks.
-  void RestoreCueData(PlaylistItemPtrList &playlist_items);
+  // When is_canceled returns true, it stops before the next item, then the items after it are not restored.
+  void RestoreCueData(PlaylistItemPtrList &playlist_items, const std::function<bool()> &is_canceled = nullptr);
   SongList GetPlaylistSongs(const int playlist_id, bool *success = nullptr);
   // The songs of the items, without the collection songs which were deleted from the collection.
   static SongList SongsFromItems(const PlaylistItemPtrList &playlist_items);

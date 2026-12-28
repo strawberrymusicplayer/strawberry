@@ -2492,9 +2492,10 @@ void Playlist::StartRestore() {
       return;
     }
     // The CUE sheets are read in the file threads, since they can be on a slow or unreachable network share.
-    restore_cue_future_ = QtConcurrent::run(FileThreadPool(), [playlist_backend = playlist_backend_](PlaylistItemPtrList items) {
-      playlist_backend->RestoreCueData(items);
-      return items;
+    // When it's cancelled while it's running, like when the playlist is deleted, it stops at the next item, like the file checks.
+    restore_cue_future_ = QtConcurrent::run(FileThreadPool(), [playlist_backend = playlist_backend_](QPromise<PlaylistItemPtrList> &promise, PlaylistItemPtrList items) {
+      playlist_backend->RestoreCueData(items, [&promise]() { return promise.isCanceled(); });
+      promise.addResult(items);
     }, loaded_items.value());
     QFutureWatcher<PlaylistItemPtrList> *cue_watcher = new QFutureWatcher<PlaylistItemPtrList>(this);
     // When the playlist is cleared, the restore is done without waiting for the CUE step, which can be waiting for a file thread, or reading a CUE sheet on an unreachable share.
@@ -2503,7 +2504,7 @@ void Playlist::StartRestore() {
       cue_watcher->deleteLater();
       // The future holds the items, which are not kept after they are restored.
       restore_cue_future_ = QFuture<PlaylistItemPtrList>();
-      ItemsLoaded(cue_watcher->isCanceled() ? std::nullopt : std::optional<PlaylistItemPtrList>(cue_watcher->result()));
+      ItemsLoaded(cue_watcher->isCanceled() || cue_watcher->future().resultCount() == 0 ? std::nullopt : std::optional<PlaylistItemPtrList>(cue_watcher->result()));
     };
     QObject::connect(cue_watcher, &QFutureWatcher<PlaylistItemPtrList>::finished, this, cue_step_done);
     QObject::connect(cue_watcher, &QFutureWatcher<PlaylistItemPtrList>::canceled, this, cue_step_done);

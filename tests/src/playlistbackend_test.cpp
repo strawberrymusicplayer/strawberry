@@ -149,6 +149,36 @@ TEST_F(PlaylistBackendTest, RestoresCueData) {
 }
 
 // Regression test: the restored item was replaced with a new item, which got a new ID, so the whole playlist was saved again every time it was loaded, and the play statistics, the rating and the cover set by the user were lost.
+// Regression test: the CUE step of a restore read all the CUE sheets also when it was cancelled while running, like when the playlist was deleted.
+TEST_F(PlaylistBackendTest, CancelledCueRestoreStopsAtNextItem) {
+
+  const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
+  const QString audio_path = temp_dir_.filePath(u"album.flac"_s);
+  {
+    QFile cue_file(cue_path);
+    ASSERT_TRUE(cue_file.open(QIODevice::WriteOnly));
+    cue_file.write("FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"CUE title\"\n    INDEX 01 00:00:00\n");
+  }
+  const int playlist_id = SaveCueSongPlaylist(cue_path, audio_path);
+  ASSERT_NE(-1, playlist_id);
+  const PlaylistItemPtr item = playlist_backend_->ReadPlaylistItems(playlist_id).value(0);
+  ASSERT_TRUE(item);
+
+  PlaylistItemPtrList items;
+  for (int i = 0; i < 3; ++i) {
+    items << PlaylistItem::NewFromSong(item->OriginalMetadata());
+  }
+
+  // It's cancelled after the first item is restored.
+  int checks = 0;
+  playlist_backend_->RestoreCueData(items, [&checks]() { return ++checks > 1; });
+  EXPECT_EQ(2, checks);
+  EXPECT_EQ(u"CUE title"_s, items.value(0)->EffectiveMetadata().title());
+  EXPECT_EQ(u"Saved title"_s, items.value(1)->EffectiveMetadata().title());
+  EXPECT_EQ(u"Saved title"_s, items.value(2)->EffectiveMetadata().title());
+
+}
+
 TEST_F(PlaylistBackendTest, RestoredCueItemKeepsIdAndUserSetData) {
 
   const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
