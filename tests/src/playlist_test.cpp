@@ -66,6 +66,8 @@
 #include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QUndoStack>
+#include <QMutexLocker>
+#include <QSqlQuery>
 #include <QThread>
 #include <QEventLoop>
 #include <QTimer>
@@ -3234,6 +3236,64 @@ TEST_F(PlaylistTest, SortStateIsRestored) {
     EXPECT_TRUE(playlist.is_sorted());
     EXPECT_EQ(Playlist::Column::Title, playlist.sort_column());
     EXPECT_EQ(Qt::DescendingOrder, playlist.sort_order());
+  }
+
+  database->Close();
+
+}
+
+// Regression test: clearing a playlist before it was restored kept its saved sort state, so it was sorted again the next time it was restored.
+TEST_F(PlaylistTest, ClearingUnrestoredPlaylistClearsSavedSortState) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  SharedPtr<Database> database = std::make_shared<Database>(nullptr, nullptr, temp_dir.filePath(u"strawberry.db"_s));
+  SharedPtr<PlaylistBackend> playlist_backend = std::make_shared<PlaylistBackend>(database, tagger_client_, nullptr);
+
+  // Renames the table with the playlist items, so reading them fails until it's renamed back.
+  const auto rename_table = [&database](const QString &old_name, const QString &new_name) {
+    QMutexLocker l(database->Mutex());
+    QSqlQuery q(database->Connect());
+    return q.exec(u"ALTER TABLE %1 RENAME TO %2"_s.arg(old_name, new_name));
+  };
+
+  enum class State { Restoring, RestoreFailed, Restored };
+  for (const State state : {State::Restoring, State::RestoreFailed, State::Restored}) {
+    SCOPED_TRACE(static_cast<int>(state));
+
+    const int playlist_id = playlist_backend->CreatePlaylist(u"Sorted"_s, QString());
+    ASSERT_NE(-1, playlist_id);
+    playlist_backend->SavePlaylist(playlist_id, PlaylistItemSaveDataList() << MakeStreamItem(u"B"_s)->CreateSaveData(), -1, nullptr);
+    playlist_backend->SavePlaylistSort(playlist_id, static_cast<int>(Playlist::Column::Title), Qt::DescendingOrder);
+    ASSERT_EQ(static_cast<int>(Playlist::Column::Title), playlist_backend->GetPlaylist(playlist_id).sort_column);
+
+    {
+      if (state == State::RestoreFailed) {
+        ASSERT_TRUE(rename_table(u"playlist_items"_s, u"hidden_playlist_items"_s));
+      }
+      Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, playlist_id);
+      ASSERT_TRUE(playlist.is_restoring());
+      if (state != State::Restoring) {
+        ASSERT_TRUE(WaitFor([&playlist]() { return !playlist.is_restoring(); }));
+      }
+      if (state == State::RestoreFailed) {
+        ASSERT_TRUE(rename_table(u"hidden_playlist_items"_s, u"playlist_items"_s));
+      }
+      ASSERT_EQ(state != State::Restored, playlist.has_unrestored_items());
+      // The header shows the sort state of a restored playlist, and it's kept when the playlist is cleared.
+      EXPECT_EQ(state == State::Restored, playlist.is_sorted());
+      playlist.Clear();
+      EXPECT_EQ(state == State::Restored, playlist.is_sorted());
+      ASSERT_TRUE(WaitFor([&playlist]() { return !playlist.is_restoring(); }));
+      playlist.SavePending();
+      QCoreApplication::processEvents();
+    }
+
+    Playlist playlist(nullptr, nullptr, playlist_backend, nullptr, tagger_client_, playlist_id);
+    WaitForRestoreFinished(&playlist);
+    EXPECT_EQ(0, playlist.rowCount());
+    EXPECT_EQ(state == State::Restored, playlist.is_sorted());
   }
 
   database->Close();

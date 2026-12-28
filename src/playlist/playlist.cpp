@@ -3231,11 +3231,18 @@ int Playlist::IndexByUuId(const QUuid &uuid) const {
 
 void Playlist::Clear() {
 
+  const bool unrestored = has_unrestored_items();
+
   // If loading songs from session restore async, don't insert them
   cancel_restore_ = true;
   restore_cue_future_.cancel();
   restore_failed_ = false;
   DropPendingSort();
+
+  // The saved sort state is not restored either, so replace it, otherwise the playlist would be sorted by it the next time it's restored.
+  if (unrestored && playlist_backend_) {
+    playlist_backend_->SavePlaylistSortAsync(id_, is_sorted_ ? static_cast<int>(sort_column_) : -1, sort_order_);
+  }
 
   // URLs and smart playlists still being loaded are not inserted in the cleared playlist.
   Q_EMIT PendingInsertsCancelled();
