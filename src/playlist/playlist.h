@@ -573,6 +573,8 @@ class Playlist : public QAbstractListModel {
 
   QList<QPersistentModelIndex> played_indexes_;
 
+  QPersistentModelIndex previous_item_index_;
+
   QMultiMap<int, PlaylistItemPtr> collection_items_[Song::kSourceCount];
 
   QPersistentModelIndex current_item_index_;

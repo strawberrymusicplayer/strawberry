@@ -899,12 +899,19 @@ int Playlist::previous_row(const bool ignore_repeat_track) const {
 
 int Playlist::take_previous_row(const bool ignore_repeat_track) {
 
+  int row = -1;
   while (!played_indexes_.isEmpty()) {
     const QPersistentModelIndex idx = played_indexes_.takeLast();
-    if (idx.isValid() && idx != current_item_index_) return idx.row();
+    if (idx.isValid() && idx != current_item_index_) {
+      row = idx.row();
+      break;
+    }
   }
+  if (row == -1) row = previous_row(ignore_repeat_track);
 
-  return previous_row(ignore_repeat_track);
+  previous_item_index_ = row == -1 ? QPersistentModelIndex() : QPersistentModelIndex(index(row, 0));
+
+  return row;
 
 }
 
@@ -913,6 +920,9 @@ void Playlist::set_current_row(const int i, const AutoScroll autoscroll, const b
   const QPersistentModelIndex old_current_item_index = current_item_index_;
   QPersistentModelIndex new_current_item_index;
   if (i != -1) new_current_item_index = QPersistentModelIndex(index(i, 0, QModelIndex()));
+
+  const bool is_previous_item = previous_item_index_.isValid() && previous_item_index_ == new_current_item_index;
+  previous_item_index_ = QPersistentModelIndex();
 
   if (new_current_item_index != current_item_index_) ClearStreamMetadata();
 
@@ -1030,7 +1040,8 @@ void Playlist::set_current_row(const int i, const AutoScroll autoscroll, const b
 
     // When advancing to a track after the history, also when the playlist was stopped, or the current item was removed.
     // A track in the history, other than the last played track, is also moved, otherwise the history after it would be played again as the future.
-    if (i != dynamic_history_length() - 1) {
+    // A track played with Previous is not moved, then the history ends at it, so Previous goes further back in the history, and Next plays the track after it again.
+    if (i >= dynamic_history_length() || (i < dynamic_history_length() - 1 && !is_previous_item)) {
       // Move the new item one position ahead of the last item in the history.
       MoveItemWithoutUndo(current_item_index_.row(), dynamic_history_length());
 

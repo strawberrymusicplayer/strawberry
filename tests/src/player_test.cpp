@@ -929,12 +929,12 @@ TEST_F(PlayerTest, PreviousInDynamicPlaylistPlaysPreviousTrack) {
   ASSERT_EQ(3, playlist->current_row());
   ASSERT_EQ(2, playlist->previous_row());
 
-  // The previous track is also in the history, so it's moved after the history when it's played.
+  // The previous track is played with Previous, so it's not moved, the history ends at it.
   player_->Previous();
 
   EXPECT_EQ(previous_item, player_->GetCurrentItem());
   EXPECT_EQ(previous_item, playlist->current_item());
-  EXPECT_EQ(3, playlist->current_row());
+  EXPECT_EQ(2, playlist->current_row());
 
 }
 
