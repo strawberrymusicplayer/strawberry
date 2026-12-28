@@ -1907,6 +1907,7 @@ void Playlist::UpdateItems(SongList songs, const QSet<QUuid> &uuids) {
   const PlaylistItemPtr old_current_item = current_item();
   const Song old_current_metadata = current_item_metadata();
   bool current_item_updated = false;
+  QList<QUuid> updated_uuids;
 
   // The items which are done, so items in the playlist are not looked up again for the undo commands.
   QSet<const PlaylistItem*> checked_items;
@@ -1925,6 +1926,7 @@ void Playlist::UpdateItems(SongList songs, const QSet<QUuid> &uuids) {
     }
 
     if (item == old_current_item) current_item_updated = true;
+    updated_uuids << item->uuid();
 
     const PlaylistItemPtr new_item = update_item(item, song);
     if (!new_item) {
@@ -1980,6 +1982,11 @@ void Playlist::UpdateItems(SongList songs, const QSet<QUuid> &uuids) {
         undo_command_reorder->ReplaceItems(replacements);
       }
     }
+  }
+
+  // The songs were added without their tags, so MPRIS clients which got them with the filename as title need the loaded metadata.
+  for (const QUuid &uuid : std::as_const(updated_uuids)) {
+    Q_EMIT PlaylistItemMetadataChanged(id_, uuid);
   }
 
   // The new metadata of the playing item must be shown, like when it's changed, and if the item was replaced, the player must use the new item.

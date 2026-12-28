@@ -1577,6 +1577,40 @@ TEST_F(PlaylistTest, ReplacedCollectionItemIsRemovedFromCollectionItems) {
 
 }
 
+// Regression test: MPRIS clients were not notified when the tags of added songs were loaded, so they kept showing the filenames.
+TEST_F(PlaylistTest, LoadedSongsNotifyMetadataChanged) {
+
+  const auto make_song = [](const Song::Source source, const QString &filename, const QString &title) {
+    Song song(source);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl::fromLocalFile(u"/music/"_s + filename));
+    return song;
+  };
+  playlist_.InsertSongs(SongList() << make_song(Song::Source::LocalFile, u"1.flac"_s, u"1.flac"_s) << make_song(Song::Source::LocalFile, u"2.flac"_s, u"2.flac"_s) << make_song(Song::Source::LocalFile, u"3.flac"_s, u"3.flac"_s));
+  ASSERT_EQ(3, playlist_.rowCount(QModelIndex()));
+  const QUuid uuid1 = playlist_.item_at(0)->uuid();
+  const QUuid uuid2 = playlist_.item_at(1)->uuid();
+
+  // The loaded metadata must be in the playlist when the signal is sent.
+  QList<QUuid> uuids;
+  QStringList titles;
+  QObject::connect(&playlist_, &Playlist::PlaylistItemMetadataChanged, &playlist_, [this, &uuids, &titles](const int playlist_id, const QUuid &uuid) {
+    Q_UNUSED(playlist_id)
+    uuids << uuid;
+    const PlaylistItemPtr item = playlist_.ItemByUuId(uuid);
+    titles << (item ? item->EffectiveMetadata().title() : QString());
+  });
+
+  // The second song is in the collection, so its item is replaced, the third song is not loaded.
+  Song collection_song = make_song(Song::Source::Collection, u"2.flac"_s, u"Title 2"_s);
+  collection_song.set_id(1);
+  playlist_.UpdateItems(SongList() << make_song(Song::Source::LocalFile, u"1.flac"_s, u"Title 1"_s) << collection_song);
+
+  EXPECT_EQ(QList<QUuid>() << uuid1 << uuid2, uuids);
+  EXPECT_EQ(QStringList() << u"Title 1"_s << u"Title 2"_s, titles);
+
+}
+
 // Regression test: when an auto-sorted insert's item is replaced after loading, redo must bring back the loaded item rather than the one stored by the sort command.
 TEST_F(PlaylistTest, RedoAutoSortedInsertKeepsLoadedItem) {
 
