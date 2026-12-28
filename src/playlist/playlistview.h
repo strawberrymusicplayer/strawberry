@@ -171,6 +171,7 @@ class PlaylistView : public QTreeView {
   // QAbstractItemView
   void updateGeometries() override;
   void rowsInserted(const QModelIndex &parent, const int start, const int end) override;
+  void rowsAboutToBeRemoved(const QModelIndex &parent, const int start, const int end) override;
   void commitData(QWidget *editor) override;
   void closeEditor(QWidget *editor, const QAbstractItemDelegate::EndEditHint hint) override;
   void startDrag(const Qt::DropActions drop_actions) override;
@@ -180,6 +181,7 @@ class PlaylistView : public QTreeView {
   void SetHeaderState();
   void HeaderSectionResized(const int logical_index, const int old_size, const int new_size);
   void InhibitAutoscrollTimeout();
+  void RowsRemoved();
   void MaybeAutoscroll(const Playlist::AutoScroll autoscroll);
   void PlaylistDestroyed();
   void StretchChanged(const bool stretch);
@@ -297,6 +299,7 @@ class PlaylistView : public QTreeView {
   QTimer *inhibit_autoscroll_timer_;
   bool inhibit_autoscroll_;
   bool currently_autoscrolling_;
+  bool auto_scroll_before_removal_;  // Whether the view scrolls to the current index, saved while rows are removed.
 
   int row_height_;  // Used to invalidate the currenttrack_bar pixmaps
   QList<QPixmap> currenttrack_bar_left_;

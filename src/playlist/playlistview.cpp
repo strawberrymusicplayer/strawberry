@@ -141,6 +141,7 @@ PlaylistView::PlaylistView(QWidget *parent)
       inhibit_autoscroll_timer_(new QTimer(this)),
       inhibit_autoscroll_(false),
       currently_autoscrolling_(false),
+      auto_scroll_before_removal_(true),
       row_height_(-1),
       currenttrack_play_(u":/pictures/currenttrack_play.png"_s),
       currenttrack_pause_(u":/pictures/currenttrack_pause.png"_s),
@@ -291,6 +292,7 @@ void PlaylistView::setModel(QAbstractItemModel *m) {
     QObject::disconnect(model(), &QAbstractItemModel::rowsAboutToBeInserted, this, &PlaylistView::RatingHoverOut);
     QObject::disconnect(model(), &QAbstractItemModel::rowsAboutToBeRemoved, this, &PlaylistView::RatingHoverOut);
     QObject::disconnect(model(), &QAbstractItemModel::modelAboutToBeReset, this, &PlaylistView::RatingHoverOut);
+    QObject::disconnect(model(), &QAbstractItemModel::rowsRemoved, this, &PlaylistView::RowsRemoved);
 
     // When changing the model, always invalidate the current pixmap.
     // If a remote client uses "stop after", without invaliding the stop mark would not appear.
@@ -315,6 +317,7 @@ void PlaylistView::setModel(QAbstractItemModel *m) {
   QObject::connect(model(), &QAbstractItemModel::rowsAboutToBeInserted, this, &PlaylistView::RatingHoverOut);
   QObject::connect(model(), &QAbstractItemModel::rowsAboutToBeRemoved, this, &PlaylistView::RatingHoverOut);
   QObject::connect(model(), &QAbstractItemModel::modelAboutToBeReset, this, &PlaylistView::RatingHoverOut);
+  QObject::connect(model(), &QAbstractItemModel::rowsRemoved, this, &PlaylistView::RowsRemoved);
 
 }
 
@@ -925,6 +928,8 @@ void PlaylistView::RemoveSelected() {
   const QModelIndex new_idx = model()->index(qMin(new_row, model()->rowCount() - 1), current_column);
   if (new_idx.isValid()) {
     // The keyboard continues from the current index, so it must be the selected row.
+    // The view scrolls to it when it's not shown, that's not a scroll by the user, so the view keeps following the playing song.
+    const QScopedValueRollback<bool> autoscrolling(currently_autoscrolling_, true);
     selectionModel()->setCurrentIndex(new_idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
   }
 
@@ -1690,6 +1695,22 @@ void PlaylistView::rowsInserted(const QModelIndex &parent, const int start, cons
     currently_autoscrolling_ = false;
   }
 
+}
+
+void PlaylistView::rowsAboutToBeRemoved(const QModelIndex &parent, const int start, const int end) {
+
+  // When the current index is removed, a row next to it is made the current index, and the view would scroll to that.
+  // The rows can be removed without the user, like the history of a dynamic playlist, so the view stays where it is.
+  // The selection model can change the current index after this function, so scrolling is turned on again in RowsRemoved().
+  auto_scroll_before_removal_ = hasAutoScroll();
+  setAutoScroll(false);
+
+  QTreeView::rowsAboutToBeRemoved(parent, start, end);
+
+}
+
+void PlaylistView::RowsRemoved() {
+  setAutoScroll(auto_scroll_before_removal_);
 }
 
 ColumnAlignmentMap PlaylistView::DefaultColumnAlignment() {

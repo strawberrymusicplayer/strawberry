@@ -1346,7 +1346,7 @@ TEST_F(PlaylistViewTest, PlayingSongIsFollowedAfterScrollRangeChange) {
     playlist.set_current_row(50, Playlist::AutoScroll::Maybe);
     EXPECT_TRUE(row_is_shown(50));
 
-    // Songs are removed, but not the song which is the current index, since the view scrolls to the song which becomes the current index then.
+    // Songs are removed.
     ASSERT_TRUE(play_last_song());
     scroll_position = view.verticalScrollBar()->value();
     playlist.removeRows(100, 10);
@@ -1365,6 +1365,71 @@ TEST_F(PlaylistViewTest, PlayingSongIsFollowedAfterScrollRangeChange) {
   QCoreApplication::processEvents();
   playlist.set_current_row(52, Playlist::AutoScroll::Maybe);
   EXPECT_FALSE(row_is_shown(52));
+
+}
+
+// Regression test: when the song which is the current index was removed, the view scrolled to the song next to it, and it was handled as a scroll by the user, so the playlist didn't follow the playing song afterwards.
+TEST_F(PlaylistViewTest, PlayingSongIsFollowedAfterRemovingCurrentIndex) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 200; ++i) songs << MakeSong(QString::number(i));
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  const auto row_is_shown = [&view](const int row) { return view.viewport()->rect().intersects(view.visualRect(view.model()->index(row, static_cast<int>(Playlist::Column::Title)))); };
+  // Selects a song without scrolling to it, the view shows the playing song.
+  const auto select_row = [&playlist, &view, &row_is_shown](const int row) {
+    view.setAutoScroll(false);
+    view.selectionModel()->setCurrentIndex(view.model()->index(row, static_cast<int>(Playlist::Column::Title)), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    view.setAutoScroll(true);
+    playlist.set_current_row(150, Playlist::AutoScroll::Always);
+    return row_is_shown(150) && !row_is_shown(row);
+  };
+
+  for (const QAbstractItemView::ScrollMode scroll_mode : {QAbstractItemView::ScrollPerItem, QAbstractItemView::ScrollPerPixel}) {
+    view.setVerticalScrollMode(scroll_mode);
+    QCoreApplication::processEvents();
+
+    // A song next to the removed song becomes the current index, which one depends on the row and the selection mode, the playlist uses extended selection.
+    for (const std::pair<int, QAbstractItemView::SelectionMode> &test : {std::make_pair(10, QAbstractItemView::ExtendedSelection), std::make_pair(0, QAbstractItemView::ExtendedSelection), std::make_pair(10, QAbstractItemView::SingleSelection)}) {
+      const int row = test.first;
+      SCOPED_TRACE(testing::Message() << "row " << row << " selection mode " << static_cast<int>(test.second));
+      view.setSelectionMode(test.second);
+      ASSERT_TRUE(select_row(row));
+      const int scroll_position = view.verticalScrollBar()->value();
+      playlist.removeRows(row, 1);
+      QCoreApplication::processEvents();
+      ASSERT_TRUE(view.currentIndex().isValid());
+      EXPECT_FALSE(row_is_shown(view.currentIndex().row()));
+      EXPECT_EQ(scroll_position, view.verticalScrollBar()->value());
+      EXPECT_TRUE(view.hasAutoScroll());
+      ASSERT_FALSE(row_is_shown(50));
+      playlist.set_current_row(50, Playlist::AutoScroll::Maybe);
+      EXPECT_TRUE(row_is_shown(50));
+    }
+
+    // When the user removes the selected song, the view shows the song which is selected instead, and still follows the playing song.
+    view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+    ASSERT_TRUE(select_row(10));
+    view.RemoveSelected();
+    QCoreApplication::processEvents();
+    ASSERT_EQ(10, view.currentIndex().row());
+    EXPECT_TRUE(row_is_shown(10));
+    ASSERT_FALSE(row_is_shown(50));
+    playlist.set_current_row(50, Playlist::AutoScroll::Maybe);
+    EXPECT_TRUE(row_is_shown(50));
+  }
+
+  // The playlist is still not scrolled to the next song just after the user scrolled.
+  ASSERT_TRUE(select_row(10));
+  view.verticalScrollBar()->setValue(view.verticalScrollBar()->maximum());
+  playlist.removeRows(10, 1);
+  QCoreApplication::processEvents();
+  playlist.set_current_row(50, Playlist::AutoScroll::Maybe);
+  EXPECT_FALSE(row_is_shown(50));
 
 }
 
