@@ -26,6 +26,7 @@
 
 #include <QBasicTimer>
 #include <QObject>
+#include <QPersistentModelIndex>
 #include <QWidget>
 #include <QString>
 
@@ -63,6 +64,7 @@ class PlaylistListView : public AutoExpandingTreeView {
 
  private:
   QBasicTimer drag_hover_timer_;
+  QPersistentModelIndex drag_hover_index_;
 };
 
 #endif  // PLAYLISTLISTVIEW_H
