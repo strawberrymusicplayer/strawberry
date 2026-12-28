@@ -1020,6 +1020,19 @@ bool Song::IsFileInfoEqual(const Song &other) const {
 
 }
 
+bool Song::IsStoredFileInfoEqual(const Song &stored_song) const {
+
+  // Unset values are stored as 0, so they are equal to 0, otherwise the songs of services which don't set them would be updated each time.
+  const auto is_equal = [](const qint64 value, const qint64 stored_value) { return std::max<qint64>(0, value) == std::max<qint64>(0, stored_value); };
+
+  return d->url_.toString(QUrl::FullyEncoded) == stored_song.d->url_.toString(QUrl::FullyEncoded) &&
+         d->filetype_ == stored_song.d->filetype_ &&
+         is_equal(d->filesize_, stored_song.d->filesize_) &&
+         is_equal(d->mtime_, stored_song.d->mtime_) &&
+         is_equal(d->ctime_, stored_song.d->ctime_);
+
+}
+
 bool Song::IsMetadataEqual(const Song &other) const {
 
   return d->title_ == other.d->title_ &&

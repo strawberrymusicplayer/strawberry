@@ -478,6 +478,7 @@ class Song {
 
   // Comparison functions
   bool IsFileInfoEqual(const Song &other) const;
+  bool IsStoredFileInfoEqual(const Song &stored_song) const;
   bool IsMetadataEqual(const Song &other) const;
   bool IsPlayStatisticsEqual(const Song &other) const;
   bool IsRatingEqual(const Song &other) const;

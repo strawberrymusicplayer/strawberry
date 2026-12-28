@@ -70,20 +70,6 @@ bool PathInDirectory(const QString &path, const QString &directory_path) {
 
 }
 
-// The URL and file information which are stored in the database, not the temporary stream URL.
-bool IsStoredFileInfoEqual(const Song &song, const Song &stored_song) {
-
-  // Unset values are stored as 0, so they are equal to 0, otherwise the songs of services which don't set them would be updated each time.
-  const auto is_equal = [](const qint64 value, const qint64 stored_value) { return std::max<qint64>(0, value) == std::max<qint64>(0, stored_value); };
-
-  return song.url().toString(QUrl::FullyEncoded) == stored_song.url().toString(QUrl::FullyEncoded) &&
-         song.filetype() == stored_song.filetype() &&
-         is_equal(song.filesize(), stored_song.filesize()) &&
-         is_equal(song.mtime(), stored_song.mtime()) &&
-         is_equal(song.ctime(), stored_song.ctime());
-
-}
-
 }  // namespace
 
 CollectionBackend::CollectionBackend(QObject *parent)
@@ -1115,7 +1101,7 @@ void CollectionBackend::UpdateSongsBySongID(const SongMap &new_songs, const bool
 
       const Song &old_song = old_song_it.value();
 
-      if (!new_song.IsAllMetadataEqual(old_song) || !new_song.IsFingerprintEqual(old_song) || !IsStoredFileInfoEqual(new_song, old_song)) {  // Update existing song.
+      if (!new_song.IsAllMetadataEqual(old_song) || !new_song.IsFingerprintEqual(old_song) || !new_song.IsStoredFileInfoEqual(old_song)) {  // Update existing song.
 
         {
           SqlQuery q(db);
