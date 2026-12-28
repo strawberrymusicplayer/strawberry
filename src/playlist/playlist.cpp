@@ -3247,7 +3247,7 @@ void Playlist::Clear() {
     RemoveItemsWithoutUndo(0, count);
     undo_stack_->clear();
   }
-  else {
+  else if (count > 0) {
     undo_stack_->push(new PlaylistUndoCommandRemoveItems(this, 0, count));
   }
 

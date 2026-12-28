@@ -3915,6 +3915,30 @@ TEST_F(PlaylistTest, UpdateItemMetadataAfterRowsChanged) {
 
 }
 
+// Regression test: clearing an empty playlist added an undo step which did nothing, and removed the steps which could be redone.
+TEST_F(PlaylistTest, ClearingEmptyPlaylistKeepsUndoStack) {
+
+  playlist_.Clear();
+  EXPECT_EQ(0, playlist_.undo_stack()->count());
+
+  playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"One"_s) << MakeMockItemP(u"Two"_s));
+  playlist_.undo_stack()->undo();
+  ASSERT_EQ(0, playlist_.rowCount());
+
+  playlist_.Clear();
+  ASSERT_TRUE(playlist_.undo_stack()->canRedo());
+  playlist_.undo_stack()->redo();
+  EXPECT_EQ(2, playlist_.rowCount());
+
+  // Clearing a playlist with songs can still be undone.
+  playlist_.Clear();
+  EXPECT_EQ(0, playlist_.rowCount());
+  EXPECT_EQ(2, playlist_.undo_stack()->count());
+  playlist_.undo_stack()->undo();
+  EXPECT_EQ(2, playlist_.rowCount());
+
+}
+
 // Regression test: the URLs of dragged songs were in the order the songs were selected, so other programs got them in another order than the playlist.
 TEST_F(PlaylistTest, DraggedUrlsAreInPlaylistOrder) {
 
