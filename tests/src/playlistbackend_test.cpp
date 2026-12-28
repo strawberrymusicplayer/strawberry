@@ -184,6 +184,40 @@ TEST_F(PlaylistBackendTest, CancelledCueRestoreStopsAtNextItem) {
 
 }
 
+// Regression test: a CUE sheet which couldn't be read was tried again for each of its tracks, which can take long on an unreachable network share.
+TEST_F(PlaylistBackendTest, MissingCueSheetIsOnlyTriedOnce) {
+
+  const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
+  const int playlist_id = SaveCueSongPlaylist(cue_path, temp_dir_.filePath(u"album.flac"_s));
+  ASSERT_NE(-1, playlist_id);
+  const PlaylistItemPtr item = playlist_backend_->ReadPlaylistItems(playlist_id).value(0);
+  ASSERT_TRUE(item);
+
+  PlaylistItemPtrList items;
+  for (int i = 0; i < 2; ++i) {
+    items << PlaylistItem::NewFromSong(item->OriginalMetadata());
+  }
+
+  // The CUE sheet is created after the first item, so it would be used for the second item if it was tried again.
+  int checks = 0;
+  playlist_backend_->RestoreCueData(items, [&checks, &cue_path]() {
+    if (++checks == 2) {
+      QFile cue_file(cue_path);
+      EXPECT_TRUE(cue_file.open(QIODevice::WriteOnly));
+      cue_file.write("FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"CUE title\"\n    INDEX 01 00:00:00\n");
+    }
+    return false;
+  });
+  EXPECT_EQ(2, checks);
+  EXPECT_EQ(u"Saved title"_s, items.value(0)->EffectiveMetadata().title());
+  EXPECT_EQ(u"Saved title"_s, items.value(1)->EffectiveMetadata().title());
+
+  // It's read when the playlist is restored the next time.
+  playlist_backend_->RestoreCueData(items);
+  EXPECT_EQ(u"CUE title"_s, items.value(0)->EffectiveMetadata().title());
+
+}
+
 TEST_F(PlaylistBackendTest, RestoredCueItemKeepsIdAndUserSetData) {
 
   const QString cue_path = temp_dir_.filePath(u"album.cue"_s);

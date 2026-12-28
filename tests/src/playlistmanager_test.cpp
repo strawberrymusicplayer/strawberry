@@ -1295,6 +1295,95 @@ TEST_F(PlaylistManagerTest, ExitingFinishesWhenPlaylistBeingSavedToFileCannotBeR
 
 }
 
+// Regression test: exiting waited for the CUE sheets of all the playlists being restored, also when there was nothing to save, which can take long on an unreachable share.
+TEST_F(PlaylistManagerTest, ExitingOnlyWaitsForCueSheetsWhenPlaylistHasChanges) {
+
+  WaitForOpenPlaylistsRestored();
+
+  const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
+  {
+    QFile cue_file(cue_path);
+    ASSERT_TRUE(cue_file.open(QIODevice::WriteOnly));
+    cue_file.write("FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"CUE title\"\n    INDEX 01 00:00:00\n");
+  }
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, temp_dir_.filePath(u"album.flac"_s)));
+  Song cue_song(Song::Source::LocalFile);
+  cue_song.Init(u"Saved title"_s, u"Artist"_s, u"Album"_s, 0, 180'000'000'000LL);
+  cue_song.set_url(QUrl::fromLocalFile(temp_dir_.filePath(u"album.flac"_s)));
+  cue_song.set_cue_path(cue_path);
+  cue_song.set_filetype(Song::FileType::FLAC);
+  cue_song.set_valid(true);
+
+  for (const bool cue_step_started : {false, true}) {
+    for (const bool changed : {false, true}) {
+      SCOPED_TRACE(testing::Message() << "CUE step started: " << cue_step_started << ", changed: " << changed);
+
+      const int id = playlist_backend_->CreatePlaylist(u"CUE"_s, QString());
+      ASSERT_NE(-1, id);
+      playlist_backend_->SavePlaylist(id, PlaylistItemSaveDataList() << PlaylistItem::NewFromSong(cue_song)->CreateSaveData(), -1, nullptr);
+
+      // Keep the file threads busy, like reading files on an unreachable share.
+      QThreadPool *thread_pool = Playlist::FileThreadPool();
+      const SharedPtr<QSemaphore> semaphore = make_shared<QSemaphore>();
+      const SharedPtr<QSemaphore> started = make_shared<QSemaphore>();
+      const int thread_count = thread_pool->maxThreadCount();
+      for (int i = 0; i < thread_count; ++i) {
+        thread_pool->start([semaphore, started]() {
+          started->release();
+          semaphore->acquire();
+        });
+      }
+      QScopeGuard release_threads([semaphore, thread_count]() { semaphore->release(thread_count); });
+      ASSERT_TRUE(started->tryAcquire(thread_count, 5000));
+
+      playlist_manager_->Open(id);
+      Playlist *playlist = playlist_manager_->playlist(id);
+      ASSERT_NE(nullptr, playlist);
+      if (cue_step_started) {
+        // The items are read in the global thread pool, then the CUE step waits for a file thread.
+        QThreadPool::globalInstance()->waitForDone();
+        QCoreApplication::processEvents();
+      }
+      ASSERT_TRUE(playlist->is_restoring());
+      if (changed) {
+        playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added"_s));
+      }
+
+      QSignalSpy spy(&*playlist_manager_, &PlaylistManager::PendingPlaylistsSaved);
+      playlist_manager_->SavePendingPlaylistsAsync();
+      if (changed) {
+        QTest::qWait(200);
+        EXPECT_EQ(0, spy.count());
+      }
+      else {
+        EXPECT_TRUE(QTest::qWaitFor([&spy]() { return spy.count() > 0; }, 5000));
+        // The saved items are not in the playlist, a change made now restores them before it's saved, so they are not replaced.
+        EXPECT_TRUE(playlist->has_unrestored_items());
+        EXPECT_EQ(0, playlist->rowCount());
+      }
+
+      release_threads.dismiss();
+      semaphore->release(thread_count);
+      EXPECT_TRUE(QTest::qWaitFor([&spy]() { return spy.count() > 0; }, 5000));
+      EXPECT_EQ(1, spy.count());
+      ASSERT_TRUE(thread_pool->waitForDone(5000));
+      // The save is queued before the playlist backend exits.
+      QCoreApplication::processEvents();
+      EXPECT_EQ(changed ? QStringList({u"CUE title"_s, u"Added"_s}) : QStringList(u"CUE title"_s), SavedTitles(id));
+
+      if (!changed) {
+        playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added later"_s));
+        playlist->SavePending();
+        WaitForRestoreFinished(playlist);
+        playlist->SavePending();
+        QCoreApplication::processEvents();
+        EXPECT_EQ(QStringList({u"CUE title"_s, u"Added later"_s}), SavedTitles(id));
+      }
+    }
+  }
+
+}
+
 // Shows the playlist in the view like PlaylistContainer::SetViewModel() does when the current playlist changes.
 void ShowPlaylist(PlaylistView *view, Playlist *playlist) {
   playlist->IgnoreSorting(true);

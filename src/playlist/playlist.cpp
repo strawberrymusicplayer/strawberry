@@ -2392,6 +2392,12 @@ bool Playlist::has_pending_save() const {
 
 }
 
+bool Playlist::has_unsaved_changes() const {
+
+  return save_all_ || save_last_played_ || !save_item_uuids_.isEmpty() || pending_sort_.has_value();
+
+}
+
 void Playlist::SavePending() {
 
   if (!timer_save_->isActive()) return;
@@ -2491,6 +2497,11 @@ void Playlist::StartRestore() {
       ItemsLoaded(loaded_items);
       return;
     }
+    // Exiting doesn't wait for the CUE sheets when there is nothing to save, the playlist is then not restored, so the saved items are kept.
+    if (file_tasks_cancelled_ && !has_unsaved_changes()) {
+      ItemsLoaded(std::nullopt);
+      return;
+    }
     // The CUE sheets are read in the file threads, since they can be on a slow or unreachable network share.
     // When it's cancelled while it's running, like when the playlist is deleted, it stops at the next item, like the file checks.
     restore_cue_future_ = QtConcurrent::run(FileThreadPool(), [playlist_backend = playlist_backend_](QPromise<PlaylistItemPtrList> &promise, PlaylistItemPtrList items) {
@@ -2540,12 +2551,17 @@ void Playlist::ItemsLoaded(const std::optional<PlaylistItemPtrList> &loaded_item
   PlaylistBackend::Playlist playlist;
   if (success) playlist = playlist_backend_->GetPlaylist(id_, &success);
   if (!success) {
-    qLog(Error) << "Could not restore playlist" << id_;
+    if (file_tasks_cancelled_) {
+      qLog(Debug) << "Restoring playlist" << id_ << "was stopped when exiting";
+    }
+    else {
+      qLog(Error) << "Could not restore playlist" << id_;
+    }
     restoring_ = false;
     restore_failed_ = true;
     DropPendingSort();
     // Changes made while restoring were not saved, saving them tries to restore the playlist again, but only once, so it's not tried over and over when the saved items can't be read.
-    if (!std::exchange(restore_retry_, false) && (save_all_ || save_last_played_ || !save_item_uuids_.isEmpty())) {
+    if (!std::exchange(restore_retry_, false) && has_unsaved_changes()) {
       timer_save_->start();
     }
     Q_EMIT RestoreDone();
@@ -4061,6 +4077,10 @@ void Playlist::CancelFileTasks() {
 
   file_tasks_cancelled_ = true;
   Q_EMIT FileTasksCancelled();
+
+  if (restoring_ && !has_unsaved_changes()) {
+    restore_cue_future_.cancel();
+  }
 
 }
 

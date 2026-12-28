@@ -208,6 +208,8 @@ class Playlist : public QAbstractListModel {
   bool is_closed() const { return closed_; }
   void set_closed(const bool closed) { closed_ = closed; }
   bool has_pending_save() const;
+  // True when there are changes which aren't saved, also when they wait for the playlist to be restored, then the save timer is not active.
+  bool has_unsaved_changes() const;
   bool has_pending_inserts() const { return pending_inserts_ > 0; }
   // Incremented every time saving is queued to the playlist backend.
   quint64 save_generation() const { return save_generation_; }
@@ -373,6 +375,7 @@ class Playlist : public QAbstractListModel {
   // This starts restoring the playlist again when it failed before, so is_restoring() can be true after this.
   void SavePending();
 
+  // Stops reading files when exiting, also the CUE sheets of a playlist being restored, unless it has unsaved changes, which are saved with the restored items.
   void CancelFileTasks();
 
  public Q_SLOTS:

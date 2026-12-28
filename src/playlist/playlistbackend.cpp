@@ -358,19 +358,19 @@ PlaylistItemPtr PlaylistBackend::RestoreCueData(PlaylistItemPtr item, SharedPtr<
   // We're only interested in .cue songs here
   if (!song.has_cue()) return item;
 
-  QString cue_path = song.cue_path();
-  if (!QFile::exists(cue_path)) return item;
+  const QString cue_path = song.cue_path();
 
   SongList songs;
   {
     QMutexLocker locker(&state->mutex_);
 
     if (!state->cached_cues_.contains(cue_path)) {
+      // A CUE sheet which can't be read is remembered too, so it's only tried once for all its tracks, that can take long on an unreachable network share.
       QFile cue_file(cue_path);
-      if (!cue_file.open(QIODevice::ReadOnly)) return item;
-
-      songs = cue_parser.Load(&cue_file, cue_path, QDir(cue_path.section(u'/', 0, -2))).songs;
-      cue_file.close();
+      if (cue_file.exists() && cue_file.open(QIODevice::ReadOnly)) {
+        songs = cue_parser.Load(&cue_file, cue_path, QDir(cue_path.section(u'/', 0, -2))).songs;
+        cue_file.close();
+      }
       state->cached_cues_[cue_path] = songs;
     }
     else {
