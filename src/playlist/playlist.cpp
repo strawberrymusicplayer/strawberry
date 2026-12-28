@@ -1224,6 +1224,8 @@ bool Playlist::InsertMimeData(const QMimeData *data, const Qt::DropAction action
 
     if (source_playlist == this) {
       // Dragged from this playlist - rearrange the items
+      // When nothing is moved, there is nothing to undo, and an undo command would remove the commands which can be redone.
+      if (RowsStayInPlace(source_rows, row)) return true;
       undo_stack_->push(new PlaylistUndoCommandMoveItems(this, source_rows, row));
     }
     else {
@@ -1346,6 +1348,16 @@ void Playlist::TurnOnDynamicPlaylist(PlaylistGeneratorPtr gen) {
   ResetDynamicItemsPending();
   ShuffleModeChanged(PlaylistSequence::ShuffleMode::Off);
   Q_EMIT DynamicModeChanged(true);
+
+}
+
+bool Playlist::RowsStayInPlace(const QList<int> &source_rows, const int pos) const {
+
+  const int first = source_rows.first();
+  const int last = source_rows.last();
+  if (last - first + 1 != static_cast<int>(source_rows.count())) return false;
+
+  return pos < 0 ? last == static_cast<int>(items_.count()) - 1 : pos >= first && pos <= last + 1;
 
 }
 
@@ -3350,6 +3362,9 @@ void Playlist::ReloadItems(const QList<int> &rows) {
 }
 
 void Playlist::Shuffle() {
+
+  // There is nothing to undo, and an undo command would remove the commands which can be redone.
+  if (items_.isEmpty()) return;
 
   PlaylistItemPtrList new_items(items_);
 

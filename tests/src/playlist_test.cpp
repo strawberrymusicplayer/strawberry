@@ -4083,6 +4083,47 @@ TEST_F(PlaylistTest, ClearingEmptyPlaylistKeepsUndoStack) {
 
 }
 
+// Regression test: dropping songs where they already are added an undo step which did nothing, and removed the steps which could be redone.
+TEST_F(PlaylistTest, DroppingRowsInPlaceKeepsUndoStack) {
+
+  playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"One"_s) << MakeMockItemP(u"Two"_s) << MakeMockItemP(u"Three"_s) << MakeMockItemP(u"Four"_s));
+  playlist_.removeRows(3, 1);
+  playlist_.undo_stack()->undo();
+  const QStringList titles = QStringList() << u"One"_s << u"Two"_s << u"Three"_s << u"Four"_s;
+  ASSERT_EQ(titles, PlaylistTitles(playlist_));
+  ASSERT_EQ(2, playlist_.undo_stack()->count());
+
+  // Above and below the song, in the middle of several songs, and the last song at the end.
+  MoveRows(QList<int>() << 1, 1);
+  MoveRows(QList<int>() << 1, 2);
+  MoveRows(QList<int>() << 0 << 1 << 2, 1);
+  MoveRows(QList<int>() << 3, -1);
+  EXPECT_EQ(titles, PlaylistTitles(playlist_));
+  EXPECT_EQ(2, playlist_.undo_stack()->count());
+
+  ASSERT_TRUE(playlist_.undo_stack()->canRedo());
+  playlist_.undo_stack()->redo();
+  EXPECT_EQ(QStringList() << u"One"_s << u"Two"_s << u"Three"_s, PlaylistTitles(playlist_));
+
+}
+
+// Regression test: shuffling an empty playlist added an undo step which did nothing, and removed the steps which could be redone.
+TEST_F(PlaylistTest, ShufflingEmptyPlaylistKeepsUndoStack) {
+
+  playlist_.Shuffle();
+  EXPECT_EQ(0, playlist_.undo_stack()->count());
+
+  playlist_.InsertItems(PlaylistItemPtrList() << MakeMockItemP(u"One"_s) << MakeMockItemP(u"Two"_s));
+  playlist_.undo_stack()->undo();
+  ASSERT_EQ(0, playlist_.rowCount());
+
+  playlist_.Shuffle();
+  ASSERT_TRUE(playlist_.undo_stack()->canRedo());
+  playlist_.undo_stack()->redo();
+  EXPECT_EQ(2, playlist_.rowCount());
+
+}
+
 // Regression test: the URLs of dragged songs were in the order the songs were selected, so other programs got them in another order than the playlist.
 TEST_F(PlaylistTest, DraggedUrlsAreInPlaylistOrder) {
 
@@ -5809,8 +5850,17 @@ TEST_F(PlaylistTest, MoveRowsToAllPositions) {
         }
         const PlaylistItemPtrList expected_items = items_before + items_moved + items_after;
 
+        const int undo_count = playlist_.undo_stack()->count();
+        const int undo_index = playlist_.undo_stack()->index();
         MoveRows(rows, pos);
         check(expected_items);
+        // Without a change, there is nothing to undo.
+        if (expected_items == items) {
+          ASSERT_EQ(undo_count, playlist_.undo_stack()->count());
+          ASSERT_EQ(undo_index, playlist_.undo_stack()->index());
+          continue;
+        }
+        ASSERT_EQ(undo_index + 1, playlist_.undo_stack()->index());
         playlist_.undo_stack()->undo();
         check(items);
         playlist_.undo_stack()->redo();
