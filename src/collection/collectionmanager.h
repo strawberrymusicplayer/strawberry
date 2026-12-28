@@ -31,7 +31,9 @@
 #include <QList>
 #include <QHash>
 #include <QMap>
+#include <QMutex>
 #include <QString>
+#include <QUrl>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -76,6 +78,7 @@ class CollectionManager : public QObject {
 
  private:
   void SyncPlaycountAndRatingToFiles();
+  void DeferPlaycountAndRatingSave(const Song &song, const bool save_playcount, const bool save_rating);
   void SavePendingSongSaves();
   static Song CurrentLyricsToSave(const SharedPtr<CollectionBackend> &backend, const Song &song);
   void SaveLyricsToFile(const Song &song);
@@ -84,6 +87,8 @@ class CollectionManager : public QObject {
   void BackendChangesReceived();
   void ExitBackendAndWatcher();
   void CheckExitFinished();
+  void SetCurrentSongUrl(const QUrl &url);
+  QUrl CurrentSongUrl() const;
   static bool IsCurrentSongSaveDeferred(const Song &song, const QUrl &current_song_url);
   static bool CanSaveToFile(const Song &song);
 
@@ -143,6 +148,7 @@ class CollectionManager : public QObject {
   bool save_lyrics_to_files_;
 
   QUrl current_song_url_;
+  mutable QMutex mutex_current_song_url_;
 
   QMap<QUrl, SharedPtr<PendingSongSave>> pending_song_saves_;
 

@@ -26,6 +26,7 @@
 #include <QtGlobal>
 #include <QObject>
 #include <QThread>
+#include <QMutexLocker>
 #include <QList>
 #include <QUrl>
 #include <QSettings>
@@ -177,7 +178,7 @@ void CollectionManager::SavePendingSongSavesAndExit() {
 
   // Save the playcounts, ratings and lyrics deferred for the playing song, playback is not stopped when exiting without fadeout.
   // The tagger exits after the collection, so these are saved.
-  current_song_url_ = QUrl();
+  SetCurrentSongUrl(QUrl());
   if (!pending_song_saves_.isEmpty()) {
     SavePendingSongSaves();
   }
@@ -289,7 +290,7 @@ void CollectionManager::CurrentSongChanged(const Song &song) {
 
   if (exiting_) return;
 
-  current_song_url_ = song.url();
+  SetCurrentSongUrl(song.url());
 
   if (!pending_song_saves_.isEmpty()) {
     SavePendingSongSaves();
@@ -301,7 +302,7 @@ void CollectionManager::Stopped() {
 
   if (exiting_) return;
 
-  current_song_url_ = QUrl();
+  SetCurrentSongUrl(QUrl());
 
   if (!pending_song_saves_.isEmpty()) {
     SavePendingSongSaves();
@@ -358,7 +359,17 @@ void CollectionManager::SyncPlaycountAndRatingToFiles() {
     const QUrl url = song.url();
     (void)tagger_client_->WriteFileBlocking(url.toLocalFile(), [this, song_id, &url](Song &current_song) {
       current_song = backend_->GetSongById(song_id);
-      return current_song.is_valid() && current_song.url() == url && CanSaveToFile(current_song);
+      if (!current_song.is_valid() || current_song.url() != url || !CanSaveToFile(current_song)) return false;
+      // Checked just before the file is written, the playing song can change while the songs are saved.
+      if (IsCurrentSongSaveDeferred(current_song, CurrentSongUrl())) {
+        QMetaObject::invokeMethod(this, [this, current_song]() {
+          DeferPlaycountAndRatingSave(current_song, true, true);
+          // It can have stopped playing since it was checked.
+          SavePendingSongSaves();
+        }, Qt::QueuedConnection);
+        return false;
+      }
+      return true;
     }, save_tags_options);
     task_manager_->SetTaskProgress(task_id, ++i, nb_songs);
   }
@@ -377,18 +388,7 @@ void CollectionManager::SongsPlaycountChanged(const SongList &songs, const bool 
     for (const Song &song : songs) {
       if (!CanSaveToFile(song)) continue;
       if (IsCurrentSongSaveDeferred(song, current_song_url_)) {
-        qLog(Debug) << "Deferring playcount save for currently playing file" << song.url().toLocalFile();
-        if (pending_song_saves_.contains(song.url())) {
-          SharedPtr<PendingSongSave> pending_song_save = pending_song_saves_.value(song.url());
-          pending_song_save->save_playcount = true;
-          pending_song_save->song.set_playcount(song.playcount());
-        }
-        else {
-          SharedPtr<PendingSongSave> pending_song_save = make_shared<PendingSongSave>();
-          pending_song_save->save_playcount = true;
-          pending_song_save->song = song;
-          pending_song_saves_.insert(song.url(), pending_song_save);
-        }
+        DeferPlaycountAndRatingSave(song, true, false);
       }
       else {
         songs_to_save_now << song;
@@ -408,18 +408,7 @@ void CollectionManager::SongsRatingChanged(const SongList &songs, const bool sav
     for (const Song &song : songs) {
       if (!CanSaveToFile(song)) continue;
       if (IsCurrentSongSaveDeferred(song, current_song_url_)) {
-        qLog(Debug) << "Deferring rating save for currently playing file" << song.url().toLocalFile();
-        if (pending_song_saves_.contains(song.url())) {
-          SharedPtr<PendingSongSave> pending_song_save = pending_song_saves_.value(song.url());
-          pending_song_save->save_rating = true;
-          pending_song_save->song.set_rating(song.rating());
-        }
-        else {
-          SharedPtr<PendingSongSave> pending_song_save = make_shared<PendingSongSave>();
-          pending_song_save->save_rating = true;
-          pending_song_save->song = song;
-          pending_song_saves_.insert(song.url(), pending_song_save);
-        }
+        DeferPlaycountAndRatingSave(song, false, true);
       }
       else {
         songs_to_save_now << song;
@@ -588,6 +577,41 @@ bool CollectionManager::IsCurrentSongSaveDeferred(const Song &song, const QUrl &
 
 }
 
+void CollectionManager::SetCurrentSongUrl(const QUrl &url) {
+
+  QMutexLocker l(&mutex_current_song_url_);
+  current_song_url_ = url;
+
+}
+
+QUrl CollectionManager::CurrentSongUrl() const {
+
+  QMutexLocker l(&mutex_current_song_url_);
+  return current_song_url_;
+
+}
+
+void CollectionManager::DeferPlaycountAndRatingSave(const Song &song, const bool save_playcount, const bool save_rating) {
+
+  qLog(Debug) << "Deferring playcount or rating save for currently playing file" << song.url().toLocalFile();
+
+  SharedPtr<PendingSongSave> pending_song_save = pending_song_saves_.value(song.url());
+  if (!pending_song_save) {
+    pending_song_save = make_shared<PendingSongSave>();
+    pending_song_save->song = song;
+    pending_song_saves_.insert(song.url(), pending_song_save);
+  }
+  if (save_playcount) {
+    pending_song_save->save_playcount = true;
+    pending_song_save->song.set_playcount(song.playcount());
+  }
+  if (save_rating) {
+    pending_song_save->save_rating = true;
+    pending_song_save->song.set_rating(song.rating());
+  }
+
+}
+
 void CollectionManager::SavePendingSongSaves() {
 
   for (QMap<QUrl, SharedPtr<PendingSongSave>>::iterator it = pending_song_saves_.begin(); it != pending_song_saves_.end();) {
@@ -598,11 +622,12 @@ void CollectionManager::SavePendingSongSaves() {
       continue;
     }
     qLog(Debug) << "Saving deferred playcount, rating or lyrics for" << url.toLocalFile();
-    if (pending_song_save->save_playcount) {
-      tagger_client_->SaveSongsPlaycountAsync(SongList() << pending_song_save->song);
-    }
-    if (pending_song_save->save_rating) {
-      tagger_client_->SaveSongsRatingAsync(SongList() << pending_song_save->song);
+    if (pending_song_save->save_playcount || pending_song_save->save_rating) {
+      // Both are saved at once, and the file is only written when it doesn't have them already.
+      SaveTagsOptions save_tags_options;
+      save_tags_options.setFlag(SaveTagsOption::Playcount, pending_song_save->save_playcount);
+      save_tags_options.setFlag(SaveTagsOption::Rating, pending_song_save->save_rating);
+      (void)tagger_client_->WriteFileAsync(url.toLocalFile(), pending_song_save->song, save_tags_options);
     }
     if (pending_song_save->save_lyrics) {
       // Check the lyrics against the collection outside the GUI thread, and save them when that is done.
