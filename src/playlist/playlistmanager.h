@@ -102,7 +102,7 @@ class PlaylistManager : public PlaylistManagerInterface {
   PlaylistContainer *playlist_container() const override { return playlist_container_; }
 
   // Saves the changes of the playlists waiting to be saved, before the playlist backend exits.
-  // Playlists still being restored are saved when they are restored, PendingPlaylistsSaved() is emitted when all playlists are saved.
+  // Playlists still being restored are saved when they are restored, PendingPlaylistsSaved() is emitted when all playlists are saved, and the playlists being saved to files are written.
   void SavePendingPlaylistsAsync();
 
  public Q_SLOTS:
@@ -188,6 +188,9 @@ class PlaylistManager : public PlaylistManagerInterface {
   QString GetSaveFileName(const QString &filename, const QString &filters, QString &selected_filter) const;
   void SavePendingWhenRestored(Playlist *playlist);
   void PendingPlaylistSaved(Playlist *playlist);
+  void FileSaveFinished();
+  // Emits PendingPlaylistsSaved() when exiting and nothing is left to wait for.
+  void CheckPendingPlaylistsSaved();
 
  private:
   struct Data {
@@ -238,6 +241,11 @@ class PlaylistManager : public PlaylistManagerInterface {
 
   // All the playlists which have been open since startup, also when they are closed now.
   QSet<int> opened_playlist_ids_;
+
+  // The number of playlists being saved to files which are waiting for their songs to be read.
+  int pending_file_saves_;
+  // Set when exiting, until PendingPlaylistsSaved() is emitted.
+  bool saving_pending_playlists_;
 };
 
 #endif  // PLAYLISTMANAGER_H

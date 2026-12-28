@@ -87,7 +87,9 @@ PlaylistManager::PlaylistManager(const SharedPtr<TaskManager> task_manager,
       current_(-1),
       active_(-1),
       auto_sort_(false),
-      save_sequence_(0) {
+      save_sequence_(0),
+      pending_file_saves_(0),
+      saving_pending_playlists_(false) {
 
   setObjectName(QLatin1String(QObject::metaObject()->className()));
 
@@ -183,9 +185,8 @@ void PlaylistManager::SavePendingPlaylistsAsync() {
     }
   }
 
-  if (playlists_restoring_.isEmpty()) {
-    Q_EMIT PendingPlaylistsSaved();
-  }
+  saving_pending_playlists_ = true;
+  CheckPendingPlaylistsSaved();
 
 }
 
@@ -206,9 +207,23 @@ void PlaylistManager::PendingPlaylistSaved(Playlist *playlist) {
 
   if (!playlists_restoring_.remove(playlist)) return;
 
-  if (playlists_restoring_.isEmpty()) {
-    Q_EMIT PendingPlaylistsSaved();
-  }
+  CheckPendingPlaylistsSaved();
+
+}
+
+void PlaylistManager::FileSaveFinished() {
+
+  --pending_file_saves_;
+  CheckPendingPlaylistsSaved();
+
+}
+
+void PlaylistManager::CheckPendingPlaylistsSaved() {
+
+  if (!saving_pending_playlists_ || !playlists_restoring_.isEmpty() || pending_file_saves_ > 0) return;
+
+  saving_pending_playlists_ = false;
+  Q_EMIT PendingPlaylistsSaved();
 
 }
 
@@ -380,13 +395,19 @@ void PlaylistManager::Save(const int id, const QString &playlist_name, const QSt
   // The playlist isn't loaded, like when it's saved from the playlist list, or it's restoring, or could not be restored, then it only has the items added since then, which are inserted after the restored items.
   // The songs are read from the database instead of waiting for the playlist to be restored, since it can be cleared or closed before that.
   const SongList added_songs = playlist ? playlist->GetAllSongs() : SongList();
+  // Exiting waits until the file is written, otherwise it would be lost without an error.
+  ++pending_file_saves_;
   QFutureWatcher<PlaylistItemPtrList> *watcher = new QFutureWatcher<PlaylistItemPtrList>(this);
   QObject::connect(watcher, &QFutureWatcher<PlaylistItemPtrList>::finished, this, [this, watcher, added_songs, playlist_name, filename, path_type]() {
     watcher->deleteLater();
-    if (watcher->future().resultCount() == 0) return;
+    if (watcher->future().resultCount() == 0) {
+      FileSaveFinished();
+      return;
+    }
     const PlaylistItemPtrList playlist_items = watcher->result();
     if (!PlaylistBackend::HasCueData(playlist_items)) {
       ItemsLoadedForSavePlaylist(playlist_name, PlaylistBackend::SongsFromItems(playlist_items) + added_songs, filename, path_type);
+      FileSaveFinished();
       return;
     }
     // The CUE sheets are read in the file threads of the playlists, like when the playlist is restored, since they can be on a slow or unreachable network share, then saving the playlists and exiting would wait for them in the database thread.
@@ -398,6 +419,7 @@ void PlaylistManager::Save(const int id, const QString &playlist_name, const QSt
     QObject::connect(cue_watcher, &QFutureWatcher<SongList>::finished, this, [this, cue_watcher, added_songs, playlist_name, filename, path_type]() {
       cue_watcher->deleteLater();
       ItemsLoadedForSavePlaylist(playlist_name, cue_watcher->result() + added_songs, filename, path_type);
+      FileSaveFinished();
     });
     cue_watcher->setFuture(cue_future);
   });
