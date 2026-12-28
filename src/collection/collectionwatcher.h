@@ -289,8 +289,6 @@ class CollectionWatcher : public QObject {
   bool IsDirectoryUnchanged(ScanTransaction &t, const QString &path, const qint64 subdir_mtime, const qint64 path_mtime);
   quint64 FilesCountForSubdirs(ScanTransaction &t, const CollectionSubdirectoryList &subdirs, QMap<QString, quint64> &subdir_files_count);
 
-  QString FindCueFilename(const QString &filename);
-
  private:
   const Song::Source source_;
 
@@ -338,8 +336,6 @@ class CollectionWatcher : public QObject {
   bool rescan_paused_;
   // Set when the file system watcher lost changes, all directories are scanned after rescanning the changed paths.
   bool overflow_scan_pending_;
-
-  int total_watches_;
 
   CueParser *cue_parser_;
 

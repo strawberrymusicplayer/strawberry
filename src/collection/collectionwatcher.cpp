@@ -148,7 +148,6 @@ CollectionWatcher::CollectionWatcher(const Song::Source source,
       periodic_scan_timer_(new QTimer(this)),
       rescan_paused_(false),
       overflow_scan_pending_(false),
-      total_watches_(0),
       cue_parser_(new CueParser(tagger_client, backend, this)),
       last_scan_time_(0) {
 

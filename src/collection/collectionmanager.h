@@ -61,7 +61,6 @@ class CollectionManager : public QObject {
   ~CollectionManager() override;
 
   static const char *kSongsTable;
-  static const char *kFtsTable;
   static const char *kDirsTable;
   static const char *kSubdirsTable;
 
