@@ -71,6 +71,7 @@
 #include "core/player.h"
 #include "playlist/playlistitem.h"
 #include "engine/enginebase.h"
+#include "utilities/colorutils.h"
 #include "utilities/strutils.h"
 #include "utilities/timeutils.h"
 #include "utilities/lrcutils.h"
@@ -499,12 +500,7 @@ void ContextView::ReloadSettings() {
   // The default font can have a pixel size instead of a point size, then the point size is not positive either.
   if (font_size_normal > 0) font_normal_.setPointSizeF(font_size_normal);
   synced_lyrics_scroll_ = s.value(ContextSettings::kSyncedLyricsScroll, ContextSettings::kDefaultSyncedLyricsScroll).toBool();
-  synced_lyrics_format_ = LyricsStyleFormat(s, {ContextSettings::kSyncedLyricsCustomFont, ContextSettings::kSyncedLyricsFont, ContextSettings::kSyncedLyricsFontSize, ContextSettings::kSyncedLyricsBold, ContextSettings::kSyncedLyricsItalic, ContextSettings::kSyncedLyricsUnderline, ContextSettings::kSyncedLyricsSystemColor, ContextSettings::kSyncedLyricsColor, ContextSettings::kDefaultSyncedLyricsBold, ContextSettings::kDefaultSyncedLyricsItalic}, font_normal_);
-  translated_lyrics_format_ = LyricsStyleFormat(s, {ContextSettings::kTranslatedLyricsCustomFont, ContextSettings::kTranslatedLyricsFont, ContextSettings::kTranslatedLyricsFontSize, ContextSettings::kTranslatedLyricsBold, ContextSettings::kTranslatedLyricsItalic, ContextSettings::kTranslatedLyricsUnderline, ContextSettings::kTranslatedLyricsSystemColor, ContextSettings::kTranslatedLyricsColor, ContextSettings::kDefaultTranslatedLyricsBold, ContextSettings::kDefaultTranslatedLyricsItalic}, font_normal_);
-  current_translated_lyrics_format_ = translated_lyrics_format_;
-  if (s.value(ContextSettings::kCurrentTranslatedLyricsCustomStyle, ContextSettings::kDefaultCurrentTranslatedLyricsCustomStyle).toBool()) {
-    current_translated_lyrics_format_ = LyricsStyleFormat(s, {ContextSettings::kCurrentTranslatedLyricsCustomFont, ContextSettings::kCurrentTranslatedLyricsFont, ContextSettings::kCurrentTranslatedLyricsFontSize, ContextSettings::kCurrentTranslatedLyricsBold, ContextSettings::kCurrentTranslatedLyricsItalic, ContextSettings::kCurrentTranslatedLyricsUnderline, ContextSettings::kCurrentTranslatedLyricsSystemColor, ContextSettings::kCurrentTranslatedLyricsColor, ContextSettings::kDefaultCurrentTranslatedLyricsBold, ContextSettings::kDefaultTranslatedLyricsItalic}, font_normal_);
-  }
+  LoadLyricsFormats(s);
   s.endGroup();
 
   // The lyrics text is set again when the translation in it is no longer right, because the service, the language or the style of the translation can be different.
@@ -962,7 +958,63 @@ void ContextView::SetSyncedLyricsText(const QString &provider) {
 
 }
 
-QTextCharFormat ContextView::LyricsStyleFormat(const Settings &s, const LyricsStyleSettings &style, const QFont &default_font) {
+void ContextView::LoadLyricsFormats(const Settings &s) {
+
+  synced_lyrics_format_ = LyricsStyleFormat(s, {ContextSettings::kSyncedLyricsCustomFont, ContextSettings::kSyncedLyricsFont, ContextSettings::kSyncedLyricsFontSize, ContextSettings::kSyncedLyricsBold, ContextSettings::kSyncedLyricsItalic, ContextSettings::kSyncedLyricsUnderline, ContextSettings::kSyncedLyricsSystemColor, ContextSettings::kSyncedLyricsColor, ContextSettings::kSyncedLyricsAlbumCoverColor, ContextSettings::kDefaultSyncedLyricsBold, ContextSettings::kDefaultSyncedLyricsItalic}, font_normal_);
+  translated_lyrics_format_ = LyricsStyleFormat(s, {ContextSettings::kTranslatedLyricsCustomFont, ContextSettings::kTranslatedLyricsFont, ContextSettings::kTranslatedLyricsFontSize, ContextSettings::kTranslatedLyricsBold, ContextSettings::kTranslatedLyricsItalic, ContextSettings::kTranslatedLyricsUnderline, ContextSettings::kTranslatedLyricsSystemColor, ContextSettings::kTranslatedLyricsColor, ContextSettings::kTranslatedLyricsAlbumCoverColor, ContextSettings::kDefaultTranslatedLyricsBold, ContextSettings::kDefaultTranslatedLyricsItalic}, font_normal_);
+  current_translated_lyrics_format_ = translated_lyrics_format_;
+  if (s.value(ContextSettings::kCurrentTranslatedLyricsCustomStyle, ContextSettings::kDefaultCurrentTranslatedLyricsCustomStyle).toBool()) {
+    current_translated_lyrics_format_ = LyricsStyleFormat(s, {ContextSettings::kCurrentTranslatedLyricsCustomFont, ContextSettings::kCurrentTranslatedLyricsFont, ContextSettings::kCurrentTranslatedLyricsFontSize, ContextSettings::kCurrentTranslatedLyricsBold, ContextSettings::kCurrentTranslatedLyricsItalic, ContextSettings::kCurrentTranslatedLyricsUnderline, ContextSettings::kCurrentTranslatedLyricsSystemColor, ContextSettings::kCurrentTranslatedLyricsColor, ContextSettings::kCurrentTranslatedLyricsAlbumCoverColor, ContextSettings::kDefaultCurrentTranslatedLyricsBold, ContextSettings::kDefaultTranslatedLyricsItalic}, font_normal_);
+  }
+
+}
+
+void ContextView::UpdateLyricsFormats() {
+
+  // There are no lyrics before Init().
+  if (!lyrics_translation_client_) return;
+
+  Settings s;
+  s.beginGroup(ContextSettings::kSettingsGroup);
+  LoadLyricsFormats(s);
+  s.endGroup();
+
+  // The translations are only in the same block as the lyrics when they don't replace the lyrics.
+  if (translation_shown_) {
+    QTextCursor cursor(textedit_play_lyrics_->document());
+    cursor.beginEditBlock();
+    for (QTextBlock text_block = textedit_play_lyrics_->document()->begin(); text_block.isValid(); text_block = text_block.next()) {
+      const qsizetype separator = text_block.text().indexOf(QChar(QChar::LineSeparator));
+      if (separator == -1) continue;
+      cursor.setPosition(text_block.position() + static_cast<int>(separator) + 1);
+      cursor.setPosition(text_block.position() + text_block.length() - 1, QTextCursor::KeepAnchor);
+      cursor.setCharFormat(translated_lyrics_format_);
+    }
+    cursor.endEditBlock();
+  }
+  SetSyncedLyricsLineFormat(synced_lyrics_line_, true);
+
+}
+
+void ContextView::SetAlbumCoverColor(const QColor &color) {
+
+  if (color == album_cover_color_) return;
+
+  album_cover_color_ = color;
+  UpdateLyricsFormats();
+
+}
+
+void ContextView::changeEvent(QEvent *e) {
+
+  // The color of the album cover needs to be readable on the new background.
+  if (e->type() == QEvent::PaletteChange && album_cover_color_.isValid()) UpdateLyricsFormats();
+
+  QWidget::changeEvent(e);
+
+}
+
+QTextCharFormat ContextView::LyricsStyleFormat(const Settings &s, const LyricsStyleSettings &style, const QFont &default_font) const {
 
   QTextCharFormat char_format;
   // Without a custom font, the format has no font, so the text has the font of the lyrics.
@@ -974,7 +1026,10 @@ QTextCharFormat ContextView::LyricsStyleFormat(const Settings &s, const LyricsSt
   char_format.setFontWeight(s.value(style.bold, style.default_bold).toBool() ? QFont::Bold : QFont::Normal);
   char_format.setFontItalic(s.value(style.italic, style.default_italic).toBool());
   char_format.setFontUnderline(s.value(style.underline, false).toBool());
-  if (!s.value(style.system_color, true).toBool()) {
+  if (album_cover_color_.isValid() && s.value(style.album_cover_color, false).toBool()) {
+    char_format.setForeground(Utilities::ColorWithContrast(album_cover_color_, textedit_play_lyrics_->palette().color(textedit_play_lyrics_->viewport()->backgroundRole()), 4.5F));
+  }
+  else if (!s.value(style.system_color, true).toBool()) {
     const QColor color = s.value(style.color).value<QColor>();
     if (color.isValid()) char_format.setForeground(color);
   }

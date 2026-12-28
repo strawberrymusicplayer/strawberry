@@ -446,6 +446,16 @@
        </widget>
       </item>
       <item>
+       <widget class="QCheckBox" name="checkbox_synced_lyrics_album_cover_color">
+        <property name="toolTip">
+         <string>The other color is used when there is no album cover</string>
+        </property>
+        <property name="text">
+         <string>Use color from the album cover of the playing song</string>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QCheckBox" name="checkbox_synced_lyrics_system_color">
         <property name="text">
          <string>Use system text color</string>
@@ -588,6 +598,16 @@
        <widget class="QCheckBox" name="checkbox_translated_lyrics_underline">
         <property name="text">
          <string>Underline</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="checkbox_translated_lyrics_album_cover_color">
+        <property name="toolTip">
+         <string>The other color is used when there is no album cover</string>
+        </property>
+        <property name="text">
+         <string>Use color from the album cover of the playing song</string>
         </property>
        </widget>
       </item>
@@ -746,6 +766,16 @@
           <widget class="QCheckBox" name="checkbox_current_translated_lyrics_underline">
            <property name="text">
             <string>Underline</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QCheckBox" name="checkbox_current_translated_lyrics_album_cover_color">
+           <property name="toolTip">
+            <string>The other color is used when there is no album cover</string>
+           </property>
+           <property name="text">
+            <string>Use color from the album cover of the playing song</string>
            </property>
           </widget>
          </item>
@@ -1117,6 +1147,7 @@
   <tabstop>checkbox_synced_lyrics_bold</tabstop>
   <tabstop>checkbox_synced_lyrics_italic</tabstop>
   <tabstop>checkbox_synced_lyrics_underline</tabstop>
+  <tabstop>checkbox_synced_lyrics_album_cover_color</tabstop>
   <tabstop>checkbox_synced_lyrics_system_color</tabstop>
   <tabstop>select_synced_lyrics_color</tabstop>
   <tabstop>checkbox_translated_lyrics_custom_font</tabstop>
@@ -1125,6 +1156,7 @@
   <tabstop>checkbox_translated_lyrics_bold</tabstop>
   <tabstop>checkbox_translated_lyrics_italic</tabstop>
   <tabstop>checkbox_translated_lyrics_underline</tabstop>
+  <tabstop>checkbox_translated_lyrics_album_cover_color</tabstop>
   <tabstop>checkbox_translated_lyrics_system_color</tabstop>
   <tabstop>select_translated_lyrics_color</tabstop>
   <tabstop>checkbox_current_translated_lyrics_custom_style</tabstop>
@@ -1134,6 +1166,7 @@
   <tabstop>checkbox_current_translated_lyrics_bold</tabstop>
   <tabstop>checkbox_current_translated_lyrics_italic</tabstop>
   <tabstop>checkbox_current_translated_lyrics_underline</tabstop>
+  <tabstop>checkbox_current_translated_lyrics_album_cover_color</tabstop>
   <tabstop>checkbox_current_translated_lyrics_system_color</tabstop>
   <tabstop>select_current_translated_lyrics_color</tabstop>
  </tabstops>

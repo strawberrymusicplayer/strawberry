@@ -72,6 +72,7 @@ ContextSettingsPage::ContextSettingsPage(SettingsDialog *dialog, QWidget *parent
 
   checkboxes_[QLatin1String(kSyncedLyricsBold)] = ui_->checkbox_synced_lyrics_bold;
   checkboxes_[QLatin1String(kSyncedLyricsItalic)] = ui_->checkbox_synced_lyrics_italic;
+  checkboxes_[QLatin1String(kSyncedLyricsAlbumCoverColor)] = ui_->checkbox_synced_lyrics_album_cover_color;
   checkboxes_[QLatin1String(kSyncedLyricsSystemColor)] = ui_->checkbox_synced_lyrics_system_color;
   checkboxes_[QLatin1String(kSyncedLyricsUnderline)] = ui_->checkbox_synced_lyrics_underline;
   checkboxes_[QLatin1String(kSyncedLyricsCustomFont)] = ui_->checkbox_synced_lyrics_custom_font;
@@ -80,6 +81,7 @@ ContextSettingsPage::ContextSettingsPage(SettingsDialog *dialog, QWidget *parent
   checkboxes_[QLatin1String(kTranslatedLyricsItalic)] = ui_->checkbox_translated_lyrics_italic;
   checkboxes_[QLatin1String(kTranslatedLyricsUnderline)] = ui_->checkbox_translated_lyrics_underline;
   checkboxes_[QLatin1String(kTranslatedLyricsCustomFont)] = ui_->checkbox_translated_lyrics_custom_font;
+  checkboxes_[QLatin1String(kTranslatedLyricsAlbumCoverColor)] = ui_->checkbox_translated_lyrics_album_cover_color;
   checkboxes_[QLatin1String(kTranslatedLyricsSystemColor)] = ui_->checkbox_translated_lyrics_system_color;
 
   synced_lyrics_style_ = LyricsStyle{ui_->checkbox_synced_lyrics_custom_font, ui_->label_synced_lyrics_font, ui_->font_synced_lyrics, ui_->label_synced_lyrics_font_size, ui_->font_size_synced_lyrics, ui_->checkbox_synced_lyrics_bold, ui_->checkbox_synced_lyrics_italic, ui_->checkbox_synced_lyrics_underline, ui_->checkbox_synced_lyrics_system_color, ui_->label_synced_lyrics_color, ui_->select_synced_lyrics_color, ui_->preview_synced_lyrics, kSyncedLyricsFont, kSyncedLyricsFontSize, kSyncedLyricsColor, QColor()};
@@ -90,7 +92,7 @@ ContextSettingsPage::ContextSettingsPage(SettingsDialog *dialog, QWidget *parent
   QObject::connect(ui_->select_translated_lyrics_color, &QPushButton::clicked, this, [this]() { SelectLyricsColor(translated_lyrics_style_); });
   QObject::connect(ui_->select_current_translated_lyrics_color, &QPushButton::clicked, this, [this]() { SelectLyricsColor(current_translated_lyrics_style_); });
 
-  for (QCheckBox *checkbox : {ui_->checkbox_synced_lyrics_custom_font, ui_->checkbox_synced_lyrics_bold, ui_->checkbox_synced_lyrics_italic, ui_->checkbox_synced_lyrics_underline, ui_->checkbox_synced_lyrics_system_color}) {
+  for (QCheckBox *checkbox : {ui_->checkbox_synced_lyrics_custom_font, ui_->checkbox_synced_lyrics_bold, ui_->checkbox_synced_lyrics_italic, ui_->checkbox_synced_lyrics_underline, ui_->checkbox_synced_lyrics_album_cover_color, ui_->checkbox_synced_lyrics_system_color}) {
     QObject::connect(checkbox, &QCheckBox::toggled, this, &ContextSettingsPage::UpdateSyncedLyricsStyle);
   }
   for (QCheckBox *checkbox : {ui_->checkbox_translated_lyrics_custom_font, ui_->checkbox_translated_lyrics_bold, ui_->checkbox_translated_lyrics_italic, ui_->checkbox_translated_lyrics_underline, ui_->checkbox_translated_lyrics_system_color}) {
@@ -221,6 +223,7 @@ void ContextSettingsPage::Load() {
   ui_->checkbox_current_translated_lyrics_bold->setChecked(s.value(kCurrentTranslatedLyricsBold, kDefaultCurrentTranslatedLyricsBold).toBool());
   ui_->checkbox_current_translated_lyrics_italic->setChecked(s.value(kCurrentTranslatedLyricsItalic, ui_->checkbox_translated_lyrics_italic->isChecked()).toBool());
   ui_->checkbox_current_translated_lyrics_underline->setChecked(s.value(kCurrentTranslatedLyricsUnderline, ui_->checkbox_translated_lyrics_underline->isChecked()).toBool());
+  ui_->checkbox_current_translated_lyrics_album_cover_color->setChecked(s.value(kCurrentTranslatedLyricsAlbumCoverColor, ui_->checkbox_translated_lyrics_album_cover_color->isChecked()).toBool());
   ui_->checkbox_current_translated_lyrics_system_color->setChecked(s.value(kCurrentTranslatedLyricsSystemColor, ui_->checkbox_translated_lyrics_system_color->isChecked()).toBool());
   ui_->font_current_translated_lyrics->setCurrentFont(s.value(kCurrentTranslatedLyricsFont, ui_->font_translated_lyrics->currentFont().family()).toString());
   ui_->font_size_current_translated_lyrics->setValue(s.value(kCurrentTranslatedLyricsFontSize, ui_->font_size_translated_lyrics->value()).toReal());
@@ -265,6 +268,7 @@ void ContextSettingsPage::Save() {
     s.setValue(kCurrentTranslatedLyricsBold, ui_->checkbox_current_translated_lyrics_bold->isChecked());
     s.setValue(kCurrentTranslatedLyricsItalic, ui_->checkbox_current_translated_lyrics_italic->isChecked());
     s.setValue(kCurrentTranslatedLyricsUnderline, ui_->checkbox_current_translated_lyrics_underline->isChecked());
+    s.setValue(kCurrentTranslatedLyricsAlbumCoverColor, ui_->checkbox_current_translated_lyrics_album_cover_color->isChecked());
     s.setValue(kCurrentTranslatedLyricsSystemColor, ui_->checkbox_current_translated_lyrics_system_color->isChecked());
     SaveLyricsStyle(s, current_translated_lyrics_style_);
   }
@@ -393,7 +397,7 @@ void ContextSettingsPage::UpdateCurrentTranslatedLyricsStyle() {
 void ContextSettingsPage::UpdateSyncedLyricsNotHighlighted() {
 
   // Without a different font, bold, italic, underline or a chosen color, the currently playing line looks like the other lines.
-  const bool system_color = ui_->checkbox_synced_lyrics_system_color->isChecked() || !synced_lyrics_style_.color.isValid();
+  const bool system_color = !ui_->checkbox_synced_lyrics_album_cover_color->isChecked() && (ui_->checkbox_synced_lyrics_system_color->isChecked() || !synced_lyrics_style_.color.isValid());
   const bool same_font = !ui_->checkbox_synced_lyrics_custom_font->isChecked() || (ui_->font_synced_lyrics->currentFont().family() == ui_->font_normal->currentFont().family() && qFuzzyCompare(ui_->font_size_synced_lyrics->value(), ui_->font_size_normal->value()));
   const bool not_highlighted = same_font && !ui_->checkbox_synced_lyrics_bold->isChecked() && !ui_->checkbox_synced_lyrics_italic->isChecked() && !ui_->checkbox_synced_lyrics_underline->isChecked() && system_color;
   ui_->label_synced_lyrics_not_highlighted->setVisible(not_highlighted);

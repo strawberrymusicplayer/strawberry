@@ -903,6 +903,7 @@ MainWindow::MainWindow(Application *app,
   QObject::connect(&*app_->player(), &Player::Seeked, context_view_, &ContextView::Seeked);
   QObject::connect(&*app_->player(), &Player::Stopped, context_view_, &ContextView::Stopped);
   QObject::connect(this, &MainWindow::AlbumCoverReady, context_view_, &ContextView::AlbumCoverLoaded);
+  QObject::connect(this, &MainWindow::AlbumCoverColorChanged, context_view_, &ContextView::SetAlbumCoverColor);
   QObject::connect(this, &MainWindow::AlbumCoverColorChanged, ui_->tabs, &FancyTabWidget::SetAlbumCoverColor);
   QObject::connect(this, &MainWindow::AlbumCoverColorChanged, ui_->playlist->view(), &PlaylistView::SetAlbumCoverColor);
   QObject::connect(this, &MainWindow::AlbumCoverColorChanged, osd_, &OSDBase::SetAlbumCoverColor);

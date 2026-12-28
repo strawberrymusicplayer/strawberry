@@ -85,6 +85,7 @@ class ContextView : public QWidget {
  protected:
   bool eventFilter(QObject *watched, QEvent *event) override;
   void showEvent(QShowEvent *e) override;
+  void changeEvent(QEvent *e) override;
   void hideEvent(QHideEvent *e) override;
   void dragEnterEvent(QDragEnterEvent *e) override;
   void dropEvent(QDropEvent *e) override;
@@ -128,10 +129,15 @@ class ContextView : public QWidget {
     const char *underline;
     const char *system_color;
     const char *color;
+    const char *album_cover_color;
     bool default_bold;
     bool default_italic;
   };
-  static QTextCharFormat LyricsStyleFormat(const Settings &s, const LyricsStyleSettings &style, const QFont &default_font);
+  QTextCharFormat LyricsStyleFormat(const Settings &s, const LyricsStyleSettings &style, const QFont &default_font) const;
+  // Loads the formats of the lyrics lines, the settings need to be in the context group.
+  void LoadLyricsFormats(const Settings &s);
+  // Updates the shown lyrics when the color of the album cover or the background it needs to be readable on was changed.
+  void UpdateLyricsFormats();
   // Scrolls after the layout is updated for the changed lines.
   void ScheduleScrollToSyncedLyricsLine();
   void ScrollToSyncedLyricsLine();
@@ -174,6 +180,8 @@ class ContextView : public QWidget {
   void Seeked(const qint64 microseconds);
   void SongChanged(const Song &song);
   void AlbumCoverLoaded(const Song &song, const QImage &image);
+  // The color of the album cover of the playing song, invalid when there is none.
+  void SetAlbumCoverColor(const QColor &color);
 
  private:
   CollectionView *collectionview_;
@@ -261,6 +269,7 @@ class ContextView : public QWidget {
   QTextCharFormat translated_lyrics_format_;
   // The format of the translation of the currently playing synchronized lyrics line.
   QTextCharFormat current_translated_lyrics_format_;
+  QColor album_cover_color_;
   ParsedSyncedLyrics parsed_tag_synced_lyrics_;
   ParsedSyncedLyrics parsed_fetched_synced_lyrics_;
   QString title_fmt_;

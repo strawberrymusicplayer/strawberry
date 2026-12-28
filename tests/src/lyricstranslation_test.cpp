@@ -73,6 +73,7 @@
 #include "lyrics/lyricstranslationstorage.h"
 #include "tagger/taggerclient.h"
 #include "utilities/lrcutils.h"
+#include "utilities/colorutils.h"
 #include "settings/contextsettingspage.h"
 
 using std::make_shared;
@@ -730,6 +731,41 @@ TEST_F(LyricsTranslationTest, StyleSettingsAreSaved) {
   EXPECT_EQ(8.5, page.findChild<QDoubleSpinBox*>(u"font_size_translated_lyrics"_s)->value());
   EXPECT_TRUE(page.findChild<QCheckBox*>(u"checkbox_synced_lyrics_underline"_s)->isChecked());
   EXPECT_FALSE(page.findChild<QCheckBox*>(u"checkbox_synced_lyrics_custom_font"_s)->isChecked());
+
+}
+
+TEST_F(ContextViewTranslationTest, AlbumCoverColor) {
+
+  SetContextSetting(ContextSettings::kSyncedLyricsAlbumCoverColor, true);
+  SetContextSetting(ContextSettings::kTranslatedLyricsAlbumCoverColor, true);
+  SetContextSetting(ContextSettings::kTranslatedLyricsSystemColor, false);
+  SetContextSetting(ContextSettings::kTranslatedLyricsColor, QColor(Qt::red));
+
+  network_->replies_ << qMakePair(200, QByteArray(R"([["Привет","en"],["Мир","en"]])"));
+  CreateView();
+  context_view_->SongChanged(SongWithLyrics(QString(), u"[00:00.00]Hello\n[00:10.00]World"_s));
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return LyricsText() == u"Hello\nПривет\nWorld\nМир"_s; }));
+
+  const auto expect_other_colors = [this]() {
+    EXPECT_FALSE(FormatOf(u"Hello"_s).hasProperty(QTextFormat::ForegroundBrush));
+    EXPECT_EQ(QColor(Qt::red), FormatOf(u"Мир"_s).foreground().color());
+  };
+  expect_other_colors();
+
+  const QColor background = LyricsEdit()->palette().color(LyricsEdit()->viewport()->backgroundRole());
+  for (const QColor &color : {QColor(20, 90, 60), QColor(250, 240, 120)}) {
+    context_view_->SetAlbumCoverColor(color);
+    const QColor text_color = Utilities::ColorWithContrast(color, background, 4.5F);
+    EXPECT_EQ(text_color, FormatOf(u"Hello"_s).foreground().color());
+    EXPECT_EQ(text_color, FormatOf(u"Привет"_s).foreground().color());
+    EXPECT_EQ(text_color, FormatOf(u"Мир"_s).foreground().color());
+    EXPECT_FALSE(FormatOf(u"World"_s).hasProperty(QTextFormat::ForegroundBrush));
+  }
+  EXPECT_EQ(u"Hello\nПривет\nWorld\nМир"_s, LyricsText());
+
+  context_view_->SetAlbumCoverColor(QColor());
+  expect_other_colors();
+  EXPECT_EQ(1, network_->requests_.size());
 
 }
 

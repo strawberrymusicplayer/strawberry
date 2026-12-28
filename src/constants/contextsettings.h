@@ -51,6 +51,7 @@ constexpr char kSyncedLyricsBold[] = "synced_lyrics_bold";
 constexpr char kSyncedLyricsItalic[] = "synced_lyrics_italic";
 constexpr char kSyncedLyricsSystemColor[] = "synced_lyrics_system_color";
 constexpr char kSyncedLyricsColor[] = "synced_lyrics_color";
+constexpr char kSyncedLyricsAlbumCoverColor[] = "synced_lyrics_album_cover_color";
 
 constexpr char kTranslatedLyricsCustomFont[] = "translated_lyrics_custom_font";
 constexpr char kTranslatedLyricsFont[] = "translated_lyrics_font";
@@ -60,6 +61,7 @@ constexpr char kTranslatedLyricsItalic[] = "translated_lyrics_italic";
 constexpr char kTranslatedLyricsUnderline[] = "translated_lyrics_underline";
 constexpr char kTranslatedLyricsSystemColor[] = "translated_lyrics_system_color";
 constexpr char kTranslatedLyricsColor[] = "translated_lyrics_color";
+constexpr char kTranslatedLyricsAlbumCoverColor[] = "translated_lyrics_album_cover_color";
 
 constexpr char kCurrentTranslatedLyricsCustomStyle[] = "current_translated_lyrics_custom_style";
 constexpr char kCurrentTranslatedLyricsCustomFont[] = "current_translated_lyrics_custom_font";
@@ -70,6 +72,7 @@ constexpr char kCurrentTranslatedLyricsItalic[] = "current_translated_lyrics_ita
 constexpr char kCurrentTranslatedLyricsUnderline[] = "current_translated_lyrics_underline";
 constexpr char kCurrentTranslatedLyricsSystemColor[] = "current_translated_lyrics_system_color";
 constexpr char kCurrentTranslatedLyricsColor[] = "current_translated_lyrics_color";
+constexpr char kCurrentTranslatedLyricsAlbumCoverColor[] = "current_translated_lyrics_album_cover_color";
 
 constexpr char kDefaultTitleFmt[] = "%title% - %artist%";
 constexpr char kDefaultSummaryFmt[] = "%album%";
