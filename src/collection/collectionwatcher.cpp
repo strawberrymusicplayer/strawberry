@@ -954,7 +954,7 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
       }
 #endif
 #ifdef HAVE_EBUR128
-      if (song_ebur128_loudness_analysis_ && (!matching_song.ebur128_integrated_loudness_lufs() || !matching_song.ebur128_loudness_range_lu())) {
+      if (song_ebur128_loudness_analysis_ && !matching_song.ebur128_analysis_failed() && (!matching_song.ebur128_integrated_loudness_lufs() || !matching_song.ebur128_loudness_range_lu())) {
         missing_loudness_characteristics = true;
       }
 #endif
@@ -1564,7 +1564,7 @@ void CollectionWatcher::UseMediaFileWhileCueSheetUnreadable(const QString &file,
     missing_fingerprint = song_tracking_ && file_song_in_db.fingerprint().isEmpty();
 #endif
 #ifdef HAVE_EBUR128
-    missing_loudness_characteristics = song_ebur128_loudness_analysis_ && (!file_song_in_db.ebur128_integrated_loudness_lufs() || !file_song_in_db.ebur128_loudness_range_lu());
+    missing_loudness_characteristics = song_ebur128_loudness_analysis_ && !file_song_in_db.ebur128_analysis_failed() && (!file_song_in_db.ebur128_integrated_loudness_lufs() || !file_song_in_db.ebur128_loudness_range_lu());
 #endif
     if (!changed_lrc && !changed_art && !missing_fingerprint && !missing_loudness_characteristics) {
       return;
@@ -1784,6 +1784,7 @@ void CollectionWatcher::PerformEBUR128Analysis(Song &song) const {
     song.set_ebur128_integrated_loudness_lufs(loudness_characteristics->loudness_lufs);
     song.set_ebur128_loudness_range_lu(loudness_characteristics->range_lu);
   }
+  song.set_ebur128_analysis_failed(!loudness_characteristics);
 #else
   Q_UNUSED(song)
 #endif

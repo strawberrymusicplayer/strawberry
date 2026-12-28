@@ -248,6 +248,7 @@ class Song {
 
   std::optional<double> ebur128_integrated_loudness_lufs() const;
   std::optional<double> ebur128_loudness_range_lu() const;
+  bool ebur128_analysis_failed() const;
 
   int id3v2_version() const;
 
@@ -350,6 +351,7 @@ class Song {
 
   void set_ebur128_integrated_loudness_lufs(const std::optional<double> v);
   void set_ebur128_loudness_range_lu(const std::optional<double> v);
+  void set_ebur128_analysis_failed(const bool v);
 
   void set_id3v2_version(const int v);
 

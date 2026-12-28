@@ -58,6 +58,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
+#include "core/database.h"
 #include "core/memorydatabase.h"
 #include "core/taskmanager.h"
 #include "tagger/taggerclient.h"
@@ -165,6 +166,14 @@ class CollectionWatcherTest : public ::testing::Test {
     backend_->Init(database_, task_manager_, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
   }
 
+  // Uses a database file instead of the database in memory, which has separate data for each thread.
+  void UseDatabaseFile() {
+    ASSERT_TRUE(database_dir_.isValid());
+    database_ = make_shared<Database>(nullptr, nullptr, database_dir_.filePath(u"strawberry.db"_s));
+    backend_ = make_shared<CollectionBackend>();
+    backend_->Init(database_, task_manager_, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+  }
+
   void TearDown() override {
     backend_.reset();
     database_.reset();
@@ -246,6 +255,21 @@ class CollectionWatcherTest : public ::testing::Test {
       s.remove(CollectionSettings::kSongTracking);
       s.endGroup();
     }
+    return result;
+  }
+
+  // Scans the directory in another thread, like the collection does, the loudness can't be analyzed in the main thread.
+  // UseDatabaseFile() must be called first.
+  ScanResult ScanDirectoryToCollectionInThread(const QString &path) {
+    ScanResult result;
+    const std::unique_ptr<QThread> thread(QThread::create([this, &path, &result]() {
+      result = ScanDirectoryToCollection(path);
+      backend_->Close();
+    }));
+    thread->start();
+    thread->wait();
+    // The songs are stored in the collection backend in this thread.
+    QCoreApplication::processEvents();
     return result;
   }
 
@@ -360,6 +384,7 @@ class CollectionWatcherTest : public ::testing::Test {
   QThread *tagger_client_thread_ = nullptr;
   SharedPtr<TaggerClient> tagger_client_;
   SharedPtr<TaskManager> task_manager_;
+  QTemporaryDir database_dir_;
   SharedPtr<Database> database_;
   SharedPtr<CollectionBackend> backend_;
 };
@@ -1641,6 +1666,63 @@ TEST_F(CollectionWatcherTest, IdenticalMediaFilesWithCueSheetsMovedTogetherKeepT
   EXPECT_EQ(song_ids, moved_song_ids);
 
 }
+
+#ifdef HAVE_EBUR128
+// A media file which can't be decoded is only analyzed once, not on every scan, until it changes.
+TEST_F(CollectionWatcherTest, FailedLoudnessAnalysisIsNotRepeated) {
+
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"track.wav"_s);
+  WriteWavFile(filename, 1, 5);
+  if (HasFatalFailure()) return;
+  QByteArray valid_data;
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    valid_data = file.readAll();
+  }
+  // Set an unknown format in the header, the tags can still be read, but the audio can't be decoded.
+  QByteArray invalid_data = valid_data;
+  invalid_data[20] = '\x34';
+  invalid_data[21] = '\x12';
+  WriteFile(filename, invalid_data);
+  if (HasFatalFailure()) return;
+  SetModificationTime(filename, QDateTime::currentDateTime().addSecs(-60));
+  if (HasFatalFailure()) return;
+
+  const ScopedCollectionSetting loudness_analysis(CollectionSettings::kSongENUR128LoudnessAnalysis, true);
+  UseDatabaseFile();
+  if (HasFatalFailure()) return;
+  backend_->AddDirectory(temp_dir.path());
+
+  ScanDirectoryToCollectionInThread(temp_dir.path());
+  const SongList songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, songs.count());
+  EXPECT_TRUE(songs.first().ebur128_analysis_failed());
+  EXPECT_FALSE(songs.first().ebur128_integrated_loudness_lufs().has_value());
+  EXPECT_FALSE(songs.first().ebur128_loudness_range_lu().has_value());
+  EXPECT_TRUE(backend_->SongsWithMissingLoudnessCharacteristics(1).isEmpty());
+
+  // The media file is not read again.
+  const ScanResult unchanged_scan = ScanDirectoryToCollectionInThread(temp_dir.path());
+  EXPECT_EQ(0, unchanged_scan.new_or_updated);
+  EXPECT_EQ(0, unchanged_scan.touched);
+
+  // When the media file is replaced, it's analyzed again.
+  WriteFile(filename, valid_data);
+  if (HasFatalFailure()) return;
+  ScanDirectoryToCollectionInThread(temp_dir.path());
+  const SongList changed_songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, changed_songs.count());
+  EXPECT_EQ(songs.first().id(), changed_songs.first().id());
+  EXPECT_FALSE(changed_songs.first().ebur128_analysis_failed());
+  EXPECT_TRUE(changed_songs.first().ebur128_integrated_loudness_lufs().has_value());
+  EXPECT_TRUE(changed_songs.first().ebur128_loudness_range_lu().has_value());
+  EXPECT_TRUE(backend_->SongsWithMissingLoudnessCharacteristics(1).isEmpty());
+
+}
+#endif  // HAVE_EBUR128
 
 // When the file system watcher lost changes, the collection is scanned, so a new directory is found before the next full scan.
 TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowFindsNewDirectory) {
