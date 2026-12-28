@@ -363,6 +363,17 @@ void PlaylistView::SetPlaylist(Playlist *playlist) {
 
 }
 
+void PlaylistView::RestoreScrollPosition(const int scroll_position) {
+
+  // This is not a scroll by the user, so the view keeps following the playing song.
+  currently_autoscrolling_ = true;
+  // The scroll bar has the range of the previous playlist until the rows are laid out.
+  doItemsLayout();
+  verticalScrollBar()->setValue(scroll_position);
+  currently_autoscrolling_ = false;
+
+}
+
 void PlaylistView::LoadHeaderState() {
 
   Settings s;
@@ -1188,12 +1199,14 @@ void PlaylistView::JumpToLastPlayedTrack() {
   QModelIndex last_played = playlist_->filter()->mapFromSource(playlist_->index(playlist_->last_played_row(), 0));
   if (!last_played.isValid()) return;
 
+  // Selecting the song can scroll to it too.
+  currently_autoscrolling_ = true;
+
   // Select last played song
   last_current_item_ = last_played;
   setCurrentIndex(last_current_item_);
 
   // Scroll to the item
-  currently_autoscrolling_ = true;
   scrollTo(last_played, QAbstractItemView::PositionAtCenter);
   currently_autoscrolling_ = false;
 

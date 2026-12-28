@@ -100,6 +100,7 @@ class PlaylistView : public QTreeView {
 
   void SetItemDelegates();
   void SetPlaylist(Playlist *playlist);
+  void RestoreScrollPosition(const int scroll_position);
   void RemoveSelected();
 
   void set_filter_shown(const bool filter_shown) { filter_shown_ = filter_shown; }

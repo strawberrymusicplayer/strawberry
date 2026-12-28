@@ -2138,6 +2138,43 @@ TEST_F(PlaylistScrollPositionTest, TopIsKeptWhenSwitchingPlaylist) {
 
 }
 
+// Regression test: restoring the scroll position when switching playlists counted as a scroll by the user, so the view didn't follow the playing song for 30 seconds.
+TEST_F(PlaylistScrollPositionTest, PlayingSongIsFollowedAfterSwitchingPlaylist) {
+
+  ShowContainer();
+  if (HasFatalFailure()) return;
+  const int first_id = AddPlaylist(u"First"_s);
+  const int second_id = AddPlaylist(u"Second"_s);
+
+  playlist_manager_->SetCurrentPlaylist(first_id);
+  Playlist *playlist = playlist_manager_->playlist(first_id);
+  playlist->set_current_row(150);
+  QCoreApplication::processEvents();
+  ScrollBar()->setValue(20);
+  // The user scrolled more than 30 seconds ago.
+  ASSERT_TRUE(QMetaObject::invokeMethod(playlist_container_.view(), "InhibitAutoscrollTimeout", Qt::DirectConnection));
+
+  playlist_manager_->SetCurrentPlaylist(second_id);
+  QCoreApplication::processEvents();
+  playlist_manager_->SetCurrentPlaylist(first_id);
+  QCoreApplication::processEvents();
+  ASSERT_EQ(20, ScrollBar()->value());
+  ASSERT_FALSE(RowIsVisible(151));
+  playlist->set_current_row(151, Playlist::AutoScroll::Maybe);
+  EXPECT_TRUE(RowIsVisible(151));
+
+  // The view doesn't follow the playing song right after the user scrolled, also when switching playlists.
+  ScrollBar()->setValue(20);
+  playlist_manager_->SetCurrentPlaylist(second_id);
+  QCoreApplication::processEvents();
+  playlist_manager_->SetCurrentPlaylist(first_id);
+  QCoreApplication::processEvents();
+  playlist->set_current_row(152, Playlist::AutoScroll::Maybe);
+  EXPECT_FALSE(RowIsVisible(152));
+  EXPECT_EQ(20, ScrollBar()->value());
+
+}
+
 // Regression test: when the playlists had different filters, the playlist was scrolled to the playing song when switching back to it.
 TEST_F(PlaylistScrollPositionTest, PositionIsKeptWithDifferentFilters) {
 

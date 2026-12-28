@@ -28,7 +28,6 @@
 #include <QItemSelectionModel>
 #include <QSignalBlocker>
 #include <QSortFilterProxyModel>
-#include <QScrollBar>
 #include <QAction>
 #include <QPoint>
 #include <QString>
@@ -219,9 +218,7 @@ void PlaylistContainer::SetViewModel(Playlist *playlist, const int scroll_positi
     view()->setAutoScroll(auto_scroll);
   }
   if (scroll_position != -1) {
-    // The scroll bar has the range of the previous playlist until the rows are laid out.
-    view()->doItemsLayout();
-    view()->verticalScrollBar()->setValue(scroll_position);
+    view()->RestoreScrollPosition(scroll_position);
   }
   playlist->IgnoreSorting(false);
 
