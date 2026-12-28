@@ -2260,6 +2260,48 @@ TEST_F(CollectionBackendTest, CueSheetSongsAreListedAsSeparateAlbum) {
 
 }
 
+// Regression test: the artist and album were joined with a dash, so different albums could be listed as one album with the files of both, and an embedded cover was saved to all of them.
+TEST_F(CollectionBackendTest, DifferentAlbumsAreNotListedAsOneAlbum) {
+
+  backend_->AddDirectory(u"/music"_s);
+
+  SongList songs;
+  const auto add_song = [&songs](const QString &filename, const QString &artist, const QString &album, const bool compilation) {
+    Song song = MakeDummySong(1);
+    song.set_title(filename);
+    song.set_artist(artist);
+    song.set_album(album);
+    song.set_compilation(compilation);
+    song.set_filetype(Song::FileType::FLAC);
+    song.set_url(QUrl::fromLocalFile(u"/music/"_s + filename));
+    songs << song;
+  };
+  add_song(u"1.flac"_s, u"A-B"_s, u"C"_s, false);
+  add_song(u"2.flac"_s, u"A"_s, u"B-C"_s, false);
+  // A compilation with the name of an artist who has songs without an album.
+  add_song(u"3.flac"_s, u"Artist"_s, ""_L1, false);
+  add_song(u"4.flac"_s, u"Other artist"_s, u"Artist"_s, true);
+  // Songs of the same album are still one album.
+  add_song(u"5.flac"_s, u"A"_s, u"B-C"_s, false);
+  backend_->AddOrUpdateSongs(songs);
+
+  const CollectionBackend::AlbumList albums = backend_->GetAllAlbums();
+  EXPECT_EQ(4, albums.count());
+
+  const auto album_urls = [&albums](const QString &album_artist, const QString &album) {
+    QList<QUrl> urls;
+    for (const CollectionBackend::Album &album_info : albums) {
+      if (album_info.album_artist == album_artist && album_info.album == album) urls << album_info.urls;
+    }
+    return urls;
+  };
+  EXPECT_EQ(QList<QUrl>() << QUrl::fromLocalFile(u"/music/1.flac"_s), album_urls(u"A-B"_s, u"C"_s));
+  EXPECT_EQ(QList<QUrl>() << QUrl::fromLocalFile(u"/music/2.flac"_s) << QUrl::fromLocalFile(u"/music/5.flac"_s), album_urls(u"A"_s, u"B-C"_s));
+  EXPECT_EQ(QList<QUrl>() << QUrl::fromLocalFile(u"/music/3.flac"_s), album_urls(u"Artist"_s, QString()));
+  EXPECT_EQ(QList<QUrl>() << QUrl::fromLocalFile(u"/music/4.flac"_s), album_urls(QString(), u"Artist"_s));
+
+}
+
 // Regression test: the songs of a CUE sheet were updated once for every song, the album has the URL of the shared file once for every song, and each URL returns all the songs of the file.
 TEST_F(CollectionBackendTest, UpdateEmbeddedAlbumArtByUrlsUpdatesEachSongOnce) {
 

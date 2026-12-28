@@ -1871,7 +1871,8 @@ CollectionBackend::AlbumList CollectionBackend::GetAlbums(const QString &artist,
     return AlbumList();
   }
 
-  QMap<QString, Album> albums;
+  // The parts of the key are kept separate, joined with a dash "A-B" and "C" would have the same key as "A" and "B-C", and an album without an album artist the same key as the songs without an album of an artist with that name.
+  QMap<QStringList, Album> albums;
   while (query.Next()) {
 
     Album album_info;
@@ -1909,23 +1910,8 @@ CollectionBackend::AlbumList CollectionBackend::GetAlbums(const QString &artist,
 
     album_info.art_unset = query.Value(9).toBool();
 
-    QString key;
-    if (!album_info.album_artist.isEmpty()) {
-      key.append(album_info.album_artist);
-    }
-    if (!album_info.album.isEmpty()) {
-      if (!key.isEmpty()) key.append(u'-');
-      key.append(album_info.album);
-    }
-    if (!filetype.isEmpty()) {
-      key.append(filetype);
-    }
     // Songs from CUE sheets are listed as a separate album, the cover can't be embedded in them like for the songs in their own files, and the album only has the CUE sheet of its first song.
-    if (!key.isEmpty() && !album_info.cue_path.isEmpty()) {
-      key.append(u"-cue"_s);
-    }
-
-    if (key.isEmpty()) continue;
+    const QStringList key = QStringList() << album_info.album_artist << album_info.album << filetype << (album_info.cue_path.isEmpty() ? QString() : u"cue"_s);
 
     if (albums.contains(key)) {
       albums[key].urls.append(url);
