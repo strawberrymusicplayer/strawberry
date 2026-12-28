@@ -109,6 +109,7 @@
 #include "core/settings.h"
 #include "core/player.h"
 #include "core/appearance.h"
+#include "utilities/imageutils.h"
 #include "utilities/envutils.h"
 #include "utilities/filemanagerutils.h"
 #include "utilities/styleutils.h"
@@ -902,6 +903,9 @@ MainWindow::MainWindow(Application *app,
   QObject::connect(&*app_->player(), &Player::Seeked, context_view_, &ContextView::Seeked);
   QObject::connect(&*app_->player(), &Player::Stopped, context_view_, &ContextView::Stopped);
   QObject::connect(this, &MainWindow::AlbumCoverReady, context_view_, &ContextView::AlbumCoverLoaded);
+  QObject::connect(this, &MainWindow::AlbumCoverColorChanged, ui_->tabs, &FancyTabWidget::SetAlbumCoverColor);
+  QObject::connect(this, &MainWindow::AlbumCoverColorChanged, ui_->playlist->view(), &PlaylistView::SetAlbumCoverColor);
+  QObject::connect(this, &MainWindow::AlbumCoverColorChanged, osd_, &OSDBase::SetAlbumCoverColor);
   QObject::connect(this, &MainWindow::SearchCoverInProgress, context_view_->album_widget(), &ContextAlbum::SearchCoverInProgress);
   QObject::connect(context_view_, &ContextView::AlbumEnabledChanged, this, &MainWindow::TabSwitched);
   QObject::connect(context_view_, &ContextView::SaveLyrics, &*app_->collection(), &CollectionManager::SaveLyrics);
@@ -916,6 +920,12 @@ MainWindow::MainWindow(Application *app,
   QObject::connect(ui_->multi_loading_indicator, &MultiLoadingIndicator::TaskCountChange, this, &MainWindow::TaskCountChanged);
 
   ui_->track_slider->Init();
+#ifdef HAVE_MOODBAR
+  QObject::connect(this, &MainWindow::AlbumCoverColorChanged, ui_->track_slider->moodbar_proxy_style(), &MoodbarProxyStyle::SetAlbumCoverColor);
+#endif
+#ifdef HAVE_WAVEFORM
+  QObject::connect(this, &MainWindow::AlbumCoverColorChanged, ui_->track_slider->waveform_proxy_style(), &WaveformProxyStyle::SetAlbumCoverColor);
+#endif
 
 #ifdef HAVE_MOODBAR
   QObject::connect(&*app_->moodbar_controller(), &MoodbarController::CurrentMoodbarDataChanged, ui_->track_slider->moodbar_proxy_style(), &MoodbarProxyStyle::SetMoodbarData);
@@ -1585,6 +1595,7 @@ void MainWindow::MediaStopped() {
   song_playing_ = Song();
   song_ = Song();
   album_cover_ = AlbumCoverImageResult();
+  Q_EMIT AlbumCoverColorChanged(QColor());
 
   app_->scrobbler()->ClearPlaying();
 
@@ -3706,6 +3717,10 @@ void MainWindow::AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResult
   album_cover_ = result.album_cover;
 
   Q_EMIT AlbumCoverReady(song, result.album_cover.image);
+
+  // Without a cover, the image is the default cover.
+  const bool has_cover = result.success && result.type != AlbumCoverLoaderResult::Type::None && result.type != AlbumCoverLoaderResult::Type::Unset;
+  Q_EMIT AlbumCoverColorChanged(has_cover ? ImageUtils::ProminentColor(result.image_scaled.isNull() ? result.album_cover.image : result.image_scaled) : QColor());
 
   const bool enable_change_art = song.is_local_collection_song() && !song.effective_albumartist().isEmpty() && !song.album().isEmpty();
   album_cover_choice_controller_->show_cover_action()->setEnabled(result.success && result.type != AlbumCoverLoaderResult::Type::Unset);

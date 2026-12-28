@@ -362,6 +362,11 @@
           <string>Custom...</string>
          </property>
         </item>
+        <item>
+         <property name="text">
+          <string>Album cover</string>
+         </property>
+        </item>
        </widget>
       </item>
       <item row="3" column="0">

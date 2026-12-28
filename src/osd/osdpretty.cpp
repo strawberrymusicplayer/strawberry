@@ -69,6 +69,7 @@
 #  include <LayerShellQt/Window>
 #endif
 
+#include "utilities/colorutils.h"
 #include "osdpretty.h"
 #include "ui_osdpretty.h"
 
@@ -180,6 +181,7 @@ OSDPretty::OSDPretty(const Mode mode, QWidget *parent)
       ui_(new Ui_OSDPretty),
       mode_(mode),
       background_color_(OSDPrettySettings::kDefaultBackgroundColor),
+      background_album_cover_color_(false),
       background_opacity_(OSDPrettySettings::kDefaultBackgroundOpacity),
       popup_screen_(nullptr),
       disable_duration_(OSDPrettySettings::kDefaultDisableDuration),
@@ -541,6 +543,7 @@ void OSDPretty::Load() {
   s.beginGroup(OSDPrettySettings::kSettingsGroup);
   foreground_color_ = QColor(static_cast<QRgb>(s.value(OSDPrettySettings::kForegroundColor, OSDPrettySettings::kDefaultForegroundColor).toInt()));
   background_color_ = QColor(static_cast<QRgb>(s.value(OSDPrettySettings::kBackgroundColor, OSDPrettySettings::kDefaultBackgroundColor).toInt()));
+  background_album_cover_color_ = s.value(OSDPrettySettings::kBackgroundAlbumCoverColor, false).toBool();
   background_opacity_ = s.value(OSDPrettySettings::kBackgroundOpacity, OSDPrettySettings::kDefaultBackgroundOpacity).toDouble();
   font_.fromString(s.value(OSDPrettySettings::kFont, QLatin1String(OSDPrettySettings::kDefaultFont)).toString());
   disable_duration_ = s.value(OSDPrettySettings::kDisableDuration, OSDPrettySettings::kDefaultDisableDuration).toBool();
@@ -583,6 +586,12 @@ void OSDPretty::ReloadSettings() {
 
 QRect OSDPretty::BoxBorder() const {
   return rect().adjusted(kDropShadowSize, kDropShadowSize, -kDropShadowSize, -kDropShadowSize);
+}
+
+QColor OSDPretty::BoxColor() const {
+
+  return background_album_cover_color_ && album_cover_color_.isValid() ? Utilities::ColorWithContrast(album_cover_color_, foreground_color_, 4.5F) : background_color_;
+
 }
 
 void OSDPretty::paintEvent(QPaintEvent *e) {
@@ -634,7 +643,8 @@ void OSDPretty::paintEvent(QPaintEvent *e) {
   }
 
   // Box background
-  p.setBrush(background_color_);
+  const QColor box_color = BoxColor();
+  p.setBrush(box_color);
   p.setPen(QPen());
   p.setOpacity(background_opacity_);
   p.drawRoundedRect(box, kBorderRadius, kBorderRadius);
@@ -659,7 +669,7 @@ void OSDPretty::paintEvent(QPaintEvent *e) {
 
   // Box border
   p.setBrush(QBrush());
-  p.setPen(QPen(background_color_.darker(150), 2));
+  p.setPen(QPen(box_color.darker(150), 2));
   p.drawRoundedRect(box, kBorderRadius, kBorderRadius);
 
 }
@@ -1060,6 +1070,16 @@ QPoint OSDPretty::current_pos() const {
 void OSDPretty::set_background_color(const QRgb color) {
   background_color_ = color;
   if (isVisible()) update();
+}
+
+void OSDPretty::set_background_album_cover_color(const bool background_album_cover_color) {
+  background_album_cover_color_ = background_album_cover_color;
+  if (isVisible()) update();
+}
+
+void OSDPretty::set_album_cover_color(const QColor &color) {
+  album_cover_color_ = color;
+  if (isVisible() && background_album_cover_color_) update();
 }
 
 void OSDPretty::set_background_opacity(const qreal opacity) {

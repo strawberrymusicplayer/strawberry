@@ -81,6 +81,7 @@
 #include "ebur128loudnesslufsitemdelegate.h"
 #include "ebur128loudnessrangeluitemdelegate.h"
 #include "playlistheader.h"
+#include "utilities/colorutils.h"
 #include "playlistview.h"
 #include "playlistfilter.h"
 #include "playlistproxystyle.h"
@@ -524,6 +525,29 @@ void PlaylistView::HeaderSectionResized(const int logical_index, const int old_s
 
 }
 
+void PlaylistView::ResetBarPixmaps() {
+
+  // The bar is created again when it's drawn, when the row height is known.
+  currenttrack_bar_left_.clear();
+  currenttrack_bar_mid_.clear();
+  currenttrack_bar_right_.clear();
+
+}
+
+void PlaylistView::SetAlbumCoverColor(const QColor &color) {
+
+  if (color == album_cover_color_) return;
+
+  album_cover_color_ = color;
+  if (playlist_playing_song_album_cover_color_) {
+    ResetBarPixmaps();
+    viewport()->update();
+  }
+
+  Q_EMIT AlbumCoverColorChanged(color);
+
+}
+
 void PlaylistView::ReloadBarPixmaps() {
 
   currenttrack_bar_left_ = LoadBarPixmap(u":/pictures/currenttrack_bar_left.png"_s, true);
@@ -547,7 +571,11 @@ QList<QPixmap> PlaylistView::LoadBarPixmap(const QString &filename, const bool k
   QPainter p(&image_scaled);
   p.setCompositionMode(QPainter::CompositionMode_SourceAtop);
   p.setOpacity(0.7);
-  if (playlist_playing_song_color_.isValid()) {
+  const QColor text_color = QApplication::palette().color(QPalette::HighlightedText);
+  if (playlist_playing_song_album_cover_color_ && album_cover_color_.isValid()) {
+    p.fillRect(image_scaled.rect(), Utilities::ColorWithContrast(album_cover_color_, text_color, 4.0F));
+  }
+  else if (playlist_playing_song_color_.isValid()) {
     p.fillRect(image_scaled.rect(), playlist_playing_song_color_);
   }
   else {
@@ -1394,10 +1422,12 @@ void PlaylistView::ReloadSettings() {
   int blur_radius = s.value(AppearanceSettings::kBackgroundImageBlurRadius, AppearanceSettings::kDefaultBackgroundImageBlurRadius).toInt();
   int opacity_level = s.value(AppearanceSettings::kBackgroundImageOpacityLevel, AppearanceSettings::kDefaultBackgroundImageOpacityLevel).toInt();
   QColor playlist_playing_song_color = s.value(AppearanceSettings::kPlaylistPlayingSongColor).value<QColor>();
-  if (playlist_playing_song_color != playlist_playing_song_color_) {
+  const bool playlist_playing_song_album_cover_color = s.value(AppearanceSettings::kPlaylistPlayingSongAlbumCoverColor, false).toBool();
+  if (playlist_playing_song_color != playlist_playing_song_color_ || playlist_playing_song_album_cover_color != playlist_playing_song_album_cover_color_) {
     row_height_ = -1;
   }
   playlist_playing_song_color_ = playlist_playing_song_color;
+  playlist_playing_song_album_cover_color_ = playlist_playing_song_album_cover_color;
   s.endGroup();
 
   if (glow_enabled_) {
@@ -1521,10 +1551,7 @@ void PlaylistView::changeEvent(QEvent *event) {
 
   if (event->type() == QEvent::PaletteChange) {
     // The current track bar is colored with the highlight color and the cached row is drawn with the palette text color.
-    // The bar is created again when it's drawn, when the row height is known.
-    currenttrack_bar_left_.clear();
-    currenttrack_bar_mid_.clear();
-    currenttrack_bar_right_.clear();
+    ResetBarPixmaps();
     InvalidateCachedCurrentPixmap();
   }
 

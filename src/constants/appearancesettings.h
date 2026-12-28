@@ -61,8 +61,10 @@ constexpr char kColorPlaceholderText[] = "color_placeholder_text";
 constexpr char kTabBarSystemColor[] = "tab_system_color";
 constexpr char kTabBarGradient[] = "tab_gradient";
 constexpr char kTabBarColor[] = "tab_color";
+constexpr char kTabBarAlbumCoverColor[] = "tab_album_cover_color";
 
 constexpr char kPlaylistPlayingSongColor[] = "playlist_playing_song_color";
+constexpr char kPlaylistPlayingSongAlbumCoverColor[] = "playlist_playing_song_album_cover_color";
 
 constexpr char kBackgroundImageType[] = "background_image_type";
 constexpr char kBackgroundImageFilename[] = "background_image_file";

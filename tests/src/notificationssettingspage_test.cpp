@@ -26,6 +26,7 @@
 #include <QVariant>
 #include <QList>
 #include <QSlider>
+#include <QComboBox>
 
 #include "includes/shared_ptr.h"
 #include "core/settings.h"
@@ -97,6 +98,36 @@ TEST_F(NotificationsSettingsPageTest, BackgroundOpacityIsKeptWhenLoadedAndSaved)
 
     EXPECT_DOUBLE_EQ(opacity, SavedBackgroundOpacity().toDouble()) << percent;
   }
+
+}
+
+TEST_F(NotificationsSettingsPageTest, AlbumCoverBackgroundIsSaved) {
+
+  {
+    NotificationsSettingsPage page(nullptr, &osd_);
+    page.Load();
+    QComboBox *combobox = page.findChild<QComboBox*>(u"notifications_bg_preset"_s);
+    ASSERT_NE(nullptr, combobox);
+    ASSERT_EQ(4, combobox->count());
+    EXPECT_EQ(0, combobox->currentIndex());
+  }
+
+  {
+    Settings s;
+    s.beginGroup(OSDPrettySettings::kSettingsGroup);
+    s.setValue(OSDPrettySettings::kBackgroundAlbumCoverColor, true);
+    s.endGroup();
+  }
+  NotificationsSettingsPage page(nullptr, &osd_);
+  page.Load();
+  EXPECT_EQ(3, page.findChild<QComboBox*>(u"notifications_bg_preset"_s)->currentIndex());
+  page.Save();
+
+  Settings s;
+  s.beginGroup(OSDPrettySettings::kSettingsGroup);
+  EXPECT_TRUE(s.value(OSDPrettySettings::kBackgroundAlbumCoverColor).toBool());
+  // The color for when there is no album cover is kept.
+  EXPECT_EQ(OSDPrettySettings::kPresetBlue, static_cast<QRgb>(s.value(OSDPrettySettings::kBackgroundColor).toInt()));
 
 }
 

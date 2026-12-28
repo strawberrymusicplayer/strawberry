@@ -144,6 +144,10 @@ void FancyTabWidget::ReloadSettings() {
   if (!bg_color_system_) {
     bg_color_ = s.value(AppearanceSettings::kTabBarColor, bg_color_).value<QColor>();
   }
+  if (album_cover_color_.isValid() && s.value(AppearanceSettings::kTabBarAlbumCoverColor, false).toBool()) {
+    // The text needs to be readable, also on the lighter side of the gradient.
+    bg_color_ = Utilities::ColorWithContrast(album_cover_color_, Utilities::StylePanelTextColor(), 4.0F);
+  }
   iconsize_smallsidebar_ = s.value(AppearanceSettings::kIconSizeTabbarSmallMode, IconSize_SmallSidebar).toInt();
   iconsize_largesidebar_ = s.value(AppearanceSettings::kIconSizeTabbarLargeMode, IconSize_LargeSidebar).toInt();
   s.endGroup();
@@ -152,6 +156,20 @@ void FancyTabWidget::ReloadSettings() {
 
   update();
   TabBarUpdateGeometry();
+
+}
+
+void FancyTabWidget::SetAlbumCoverColor(const QColor &color) {
+
+  if (color == album_cover_color_) return;
+
+  album_cover_color_ = color;
+
+  Settings s;
+  s.beginGroup(AppearanceSettings::kSettingsGroup);
+  const bool use_album_cover_color = s.value(AppearanceSettings::kTabBarAlbumCoverColor, false).toBool();
+  s.endGroup();
+  if (use_album_cover_color) ReloadSettings();
 
 }
 

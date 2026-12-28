@@ -59,6 +59,7 @@ void WaveformSettingsPage::Load() {
   Settings s;
   s.beginGroup(kSettingsGroup);
   current_waveform_color_ = s.value(kColor).value<QColor>();
+  ui_->waveform_album_cover_color->setChecked(s.value(kAlbumCoverColor, false).toBool());
   ui_->waveform_save->setChecked(s.value(kSave, kDefaultSave).toBool());
   s.endGroup();
 
@@ -89,6 +90,7 @@ void WaveformSettingsPage::Save() {
   else {
     s.remove(kColor);
   }
+  s.setValue(kAlbumCoverColor, ui_->waveform_album_cover_color->isChecked());
   s.setValue(kSave, ui_->waveform_save->isChecked());
   s.endGroup();
 

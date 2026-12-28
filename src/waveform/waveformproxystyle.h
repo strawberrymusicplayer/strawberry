@@ -68,6 +68,9 @@ class WaveformProxyStyle : public QProxyStyle {
   bool eventFilter(QObject *object, QEvent *event) override;
 
  public Q_SLOTS:
+  // The color of the album cover of the playing song, invalid when there is none.
+  void SetAlbumCoverColor(const QColor &color);
+
   // An empty byte array means there's no waveform, so just show a normal slider.
   void SetWaveformData(const QByteArray &data);
 
@@ -101,6 +104,8 @@ class WaveformProxyStyle : public QProxyStyle {
 
   bool show_;
   QColor color_;
+  bool use_album_cover_color_;
+  QColor album_cover_color_;
   QByteArray data_;
 
   State state_;

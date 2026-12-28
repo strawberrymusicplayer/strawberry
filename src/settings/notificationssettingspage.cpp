@@ -190,11 +190,15 @@ void NotificationsSettingsPage::Load() {
 
   // Pretty OSD
   pretty_popup_->ReloadSettings();
+  pretty_popup_->set_album_cover_color(osd_->album_cover_color());
   // Round to the nearest percent, since the opacity is not exact, for example 0.29 * 100 is slightly below 29, so truncating it would lower the saved opacity every time the settings are loaded.
   ui_->notifications_opacity->setValue(qRound(pretty_popup_->background_opacity() * 100));
 
   QRgb color = pretty_popup_->background_color();
-  if (color == OSDPrettySettings::kPresetBlue) {
+  if (pretty_popup_->background_album_cover_color()) {
+    ui_->notifications_bg_preset->setCurrentIndex(3);
+  }
+  else if (color == OSDPrettySettings::kPresetBlue) {
     ui_->notifications_bg_preset->setCurrentIndex(0);
   }
   else if (color == OSDPrettySettings::kPresetRed) {
@@ -266,6 +270,7 @@ void NotificationsSettingsPage::Save() {
   s.beginGroup(OSDPrettySettings::kSettingsGroup);
   s.setValue(OSDPrettySettings::kForegroundColor, pretty_popup_->foreground_color());
   s.setValue(OSDPrettySettings::kBackgroundColor, pretty_popup_->background_color());
+  s.setValue(OSDPrettySettings::kBackgroundAlbumCoverColor, pretty_popup_->background_album_cover_color());
   s.setValue(OSDPrettySettings::kBackgroundOpacity, pretty_popup_->background_opacity());
   s.setValue(OSDPrettySettings::kPopupScreen, pretty_popup_->popup_screen());
   s.setValue(OSDPrettySettings::kPopupPos, pretty_popup_->popup_pos());
@@ -298,6 +303,9 @@ void NotificationsSettingsPage::PrettyColorPresetChanged(int index) {
 
   if (dialog()->is_loading_settings()) return;
 
+  // The color chosen before is used when there is no album cover.
+  pretty_popup_->set_background_album_cover_color(index == 3);
+
   switch (index) {
     case 0:
       pretty_popup_->set_background_color(OSDPrettySettings::kPresetBlue);
@@ -305,6 +313,9 @@ void NotificationsSettingsPage::PrettyColorPresetChanged(int index) {
 
     case 1:
       pretty_popup_->set_background_color(OSDPrettySettings::kPresetRed);
+      break;
+
+    case 3:
       break;
 
     case 2:

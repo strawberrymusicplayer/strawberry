@@ -82,6 +82,8 @@ class FancyTabWidget : public QTabWidget {
  public Q_SLOTS:
   void SetMode(const FancyTabWidget::Mode mode);
   void SetCurrentIndex(int idx);
+  // The color of the album cover of the playing song, invalid when there is none.
+  void SetAlbumCoverColor(const QColor &color);
 
  private Q_SLOTS:
   void TabBarUpdateGeometry();
@@ -110,6 +112,7 @@ class FancyTabWidget : public QTabWidget {
   bool bg_color_system_;
   bool bg_gradient_;
   QColor bg_color_;
+  QColor album_cover_color_;
   int iconsize_smallsidebar_;
   int iconsize_largesidebar_;
 };

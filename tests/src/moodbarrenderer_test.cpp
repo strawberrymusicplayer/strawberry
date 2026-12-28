@@ -22,6 +22,7 @@
 #include "gtest_include.h"
 
 #include <QImage>
+#include <QPalette>
 #include <QPainter>
 #include <QColor>
 #include <QRect>
@@ -74,6 +75,24 @@ TEST(MoodbarRendererTest, EmptyRectIsNotDrawn) {
       EXPECT_EQ(0, qAlpha(image.pixel(x, y))) << x << "," << y;
     }
   }
+
+}
+
+TEST(MoodbarRendererTest, AlbumCoverStyleUsesColorOfAlbumCover) {
+
+  QByteArray data;
+  for (int i = 0; i < 900; ++i) data.append(static_cast<char>(i % 200)).append(static_cast<char>(100)).append(static_cast<char>(50));
+
+  QPalette palette;
+  palette.setColor(QPalette::Highlight, Qt::blue);
+  const MoodbarSettings::Style style = MoodbarSettings::Style::AlbumCover;
+  EXPECT_FALSE(MoodbarRenderer::StyleName(style).isEmpty());
+
+  const ColorVector system_colors = MoodbarRenderer::Colors(data, MoodbarSettings::Style::SystemPalette, palette);
+  EXPECT_EQ(system_colors, MoodbarRenderer::Colors(data, style, MoodbarRenderer::PaletteForStyle(style, palette, QColor())));
+  const ColorVector cover_colors = MoodbarRenderer::Colors(data, style, MoodbarRenderer::PaletteForStyle(style, palette, QColor(20, 200, 40)));
+  EXPECT_NE(system_colors, cover_colors);
+  EXPECT_NEAR(QColor(20, 200, 40).hsvHue(), cover_colors.at(10).hsvHue(), 25);
 
 }
 

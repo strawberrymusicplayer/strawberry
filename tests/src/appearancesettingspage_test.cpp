@@ -202,4 +202,40 @@ TEST_F(AppearanceSettingsPageTest, ResetColorsUsesCurrentSystemColors) {
 
 }
 
+// The color of the album cover is a separate option, and the system color is saved for when there is no album cover.
+TEST_F(AppearanceSettingsPageTest, AlbumCoverColorIsSaved) {
+
+  const auto button = [](AppearanceSettingsPage *page, const QString &name) { return page->findChild<QRadioButton*>(name); };
+  {
+    AppearanceSettingsPage page(nullptr, appearance_);
+    ASSERT_NE(nullptr, button(&page, u"tabbar_album_cover_color"_s));
+    ASSERT_NE(nullptr, button(&page, u"playlist_playing_song_color_album_cover"_s));
+    EXPECT_FALSE(button(&page, u"tabbar_album_cover_color"_s)->isChecked());
+    EXPECT_FALSE(button(&page, u"playlist_playing_song_color_album_cover"_s)->isChecked());
+    button(&page, u"tabbar_custom_color"_s)->setChecked(true);
+    EXPECT_TRUE(page.findChild<QPushButton*>(u"select_tabbar_color"_s)->isEnabled());
+    button(&page, u"tabbar_album_cover_color"_s)->setChecked(true);
+    EXPECT_FALSE(page.findChild<QPushButton*>(u"select_tabbar_color"_s)->isEnabled());
+    button(&page, u"playlist_playing_song_color_album_cover"_s)->setChecked(true);
+    page.Save();
+  }
+
+  Settings s;
+  s.beginGroup(AppearanceSettings::kSettingsGroup);
+  EXPECT_TRUE(s.value(AppearanceSettings::kTabBarSystemColor).toBool());
+  EXPECT_FALSE(s.value(AppearanceSettings::kPlaylistPlayingSongColor).value<QColor>().isValid());
+
+  AppearanceSettingsPage page(nullptr, appearance_);
+  EXPECT_TRUE(button(&page, u"tabbar_album_cover_color"_s)->isChecked());
+  EXPECT_TRUE(button(&page, u"playlist_playing_song_color_album_cover"_s)->isChecked());
+
+  button(&page, u"tabbar_system_color"_s)->setChecked(true);
+  button(&page, u"playlist_playing_song_color_custom"_s)->setChecked(true);
+  page.Save();
+  page.Load();
+  EXPECT_TRUE(button(&page, u"tabbar_system_color"_s)->isChecked());
+  EXPECT_TRUE(button(&page, u"playlist_playing_song_color_custom"_s)->isChecked());
+
+}
+
 }  // namespace

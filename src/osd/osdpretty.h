@@ -81,11 +81,17 @@ class OSDPretty : public QWidget {
   // These will get overwritten when ReloadSettings() is called
   void set_foreground_color(const QRgb color);
   void set_background_color(const QRgb color);
+  // Whether the background has the color of the album cover, when there is one.
+  void set_background_album_cover_color(const bool background_album_cover_color);
+  // The color of the album cover of the playing song, invalid when there is none.
+  void set_album_cover_color(const QColor &color);
   void set_background_opacity(const qreal opacity);
   void set_font(const QFont &font);
 
   QRgb foreground_color() const { return foreground_color_.rgb(); }
   QRgb background_color() const { return background_color_.rgb(); }
+  bool background_album_cover_color() const { return background_album_cover_color_; }
+  QColor album_cover_color() const { return album_cover_color_; }
   qreal background_opacity() const { return background_opacity_; }
   QString popup_screen() const { return popup_screen_name_; }
   QPoint popup_pos() const { return popup_pos_; }
@@ -145,6 +151,8 @@ class OSDPretty : public QWidget {
   void Load();
 
   QRect BoxBorder() const;
+  // The background color to draw, readable with the text color.
+  QColor BoxColor() const;
 
   static QScreen *ScreenByName(const QString &name);
 
@@ -163,6 +171,8 @@ class OSDPretty : public QWidget {
   // Settings loaded from Settings
   QColor foreground_color_;
   QColor background_color_;
+  bool background_album_cover_color_;
+  QColor album_cover_color_;
   qreal background_opacity_;
   QString popup_screen_name_;
   QPoint popup_pos_;

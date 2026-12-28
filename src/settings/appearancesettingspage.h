@@ -63,9 +63,9 @@ class AppearanceSettingsPage : public SettingsPage {
   void SelectBackgroundImage();
   void BackgroundImageBlurLevelChanged(const int value);
   void BackgroundImageOpacityLevelChanged(const int percent);
-  void TabBarSystemColor(const bool checked);
+  void TabBarCustomColor(const bool checked);
   void TabBarSelectBGColor();
-  void PlaylistPlayingSongColorSystem(const bool checked);
+  void PlaylistPlayingSongColorCustom(const bool checked);
   void PlaylistPlayingSongSelectColor();
 
  private:

@@ -30,6 +30,7 @@ enum class Style {
   Frozen,
   Happy,
   SystemPalette,
+  AlbumCover,
   StyleCount
 };
 

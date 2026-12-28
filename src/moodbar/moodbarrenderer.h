@@ -43,6 +43,8 @@ class MoodbarRenderer {
   static QString StyleName(const MoodbarSettings::Style style);
 
   static ColorVector Colors(const QByteArray &data, const MoodbarSettings::Style style, const QPalette &palette);
+  // The palette to get the colors with, the album cover style uses the color of the album cover in place of the highlight color, when there is one.
+  static QPalette PaletteForStyle(const MoodbarSettings::Style style, const QPalette &palette, const QColor &album_cover_color);
   static void Render(const ColorVector &colors, QPainter *p, const QRect rect);
   static QImage RenderToImage(const ColorVector &colors, const QSize size);
 

@@ -45,6 +45,7 @@
 #include <QStringList>
 #include <QUrl>
 #include <QImage>
+#include <QColor>
 #include <QTimer>
 #include <QtEvents>
 
@@ -145,6 +146,8 @@ class MainWindow : public QMainWindow, public PlatformInterface {
 
  Q_SIGNALS:
   void AlbumCoverReady(const Song &song, const QImage &image);
+  // The color is invalid when there is no album cover.
+  void AlbumCoverColorChanged(const QColor &color);
   void SearchCoverInProgress();
   // Signals that stop playing after track was toggled.
   void StopAfterToggled(const bool stop);

@@ -135,6 +135,10 @@ void OSDBase::ReloadPrettyOSDSettings() {
 
 }
 
+QColor OSDBase::album_cover_color() const { return pretty_popup_->album_cover_color(); }
+
+void OSDBase::SetAlbumCoverColor(const QColor &color) { pretty_popup_->set_album_cover_color(color); }
+
 void OSDBase::ReshowCurrentSong() {
 
   // The pretty OSD is shown for this message also when notifications are disabled.
