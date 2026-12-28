@@ -625,7 +625,7 @@ void AlbumCoverChoiceController::ShowCover(const Song &song, const QPixmap &pixm
   }
 
   dialog->setWindowTitle(title_text);
-  dialog->setFixedSize(label->pixmap(Qt::ReturnByValue).size() / pixmap.devicePixelRatioF());
+  dialog->setFixedSize(label->pixmap().size() / pixmap.devicePixelRatioF());
   dialog->show();
 
 }
