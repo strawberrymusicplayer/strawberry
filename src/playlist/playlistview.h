@@ -148,6 +148,8 @@ class PlaylistView : public QTreeView {
   void timerEvent(QTimerEvent *event) override;
   void mouseMoveEvent(QMouseEvent *event) override;
   void mousePressEvent(QMouseEvent *event) override;
+  void mouseReleaseEvent(QMouseEvent *event) override;
+  void mouseDoubleClickEvent(QMouseEvent *event) override;
   void leaveEvent(QEvent *e) override;
   void paintEvent(QPaintEvent *event) override;
   void dragMoveEvent(QDragMoveEvent *event) override;
@@ -224,6 +226,9 @@ class PlaylistView : public QTreeView {
   QModelIndex PrevEditableIndex(const QModelIndex &current);
   int FirstShownColumn() const;
   static bool IsFilterKey(const QKeyEvent *event);
+  // Returns whether the button is the back or forward button, which skip to the previous or next song.
+  bool IsSkipButton(const Qt::MouseButton button) const;
+  void SkipSong(const QMouseEvent *event);
 
   void RepositionDynamicControls();
 

@@ -1058,7 +1058,10 @@ void PlaylistView::mouseMoveEvent(QMouseEvent *event) {
     }
   }
 
-  if (!drag_over_) {
+  // Moving the mouse with only the back or forward button pressed would start dragging the selected songs.
+  const bool only_skip_buttons = IsSkipButton(Qt::BackButton) && event->buttons() != Qt::NoButton && !(event->buttons() & ~(Qt::BackButton | Qt::ForwardButton));
+
+  if (!drag_over_ && !only_skip_buttons) {
     QTreeView::mouseMoveEvent(event);
   }
 
@@ -1074,10 +1077,36 @@ void PlaylistView::leaveEvent(QEvent *e) {
 
 }
 
+bool PlaylistView::IsSkipButton(const Qt::MouseButton button) const {
+
+  // The smart playlist search preview has no edit triggers, and doesn't control the player.
+  return editTriggers() != QAbstractItemView::NoEditTriggers && (button == Qt::BackButton || button == Qt::ForwardButton);
+
+}
+
+void PlaylistView::SkipSong(const QMouseEvent *event) {
+
+  if (!indexAt(event->pos()).isValid()) return;
+
+  if (event->button() == Qt::BackButton) {
+    player_->Previous();
+  }
+  else {
+    player_->Next();
+  }
+
+}
+
 void PlaylistView::mousePressEvent(QMouseEvent *event) {
 
   if (editTriggers() == QAbstractItemView::NoEditTriggers) {
     QTreeView::mousePressEvent(event);
+    return;
+  }
+
+  // The back and forward buttons are not passed on, since QTreeView handles them like the left button, and would select the song, and play it when the button is pressed twice.
+  if (IsSkipButton(event->button())) {
+    SkipSong(event);
     return;
   }
 
@@ -1089,12 +1118,6 @@ void PlaylistView::mousePressEvent(QMouseEvent *event) {
   QModelIndex idx = indexAt(event->pos());
   if (idx.isValid()) {
     switch (event->button()) {
-      case Qt::XButton1:
-        player_->Previous();
-        break;
-      case Qt::XButton2:
-        player_->Next();
-        break;
       case Qt::LeftButton:{
         // Clicking with Ctrl or Shift changes the selection, the songs are not rated.
         if (idx.data(Playlist::Role_CanSetRating).toBool() && !rating_locked_ && !(event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier))) {
@@ -1136,6 +1159,26 @@ void PlaylistView::mousePressEvent(QMouseEvent *event) {
   inhibit_autoscroll_timer_->start();
 
   QTreeView::mousePressEvent(event);
+
+}
+
+void PlaylistView::mouseReleaseEvent(QMouseEvent *event) {
+
+  if (IsSkipButton(event->button())) return;
+
+  QTreeView::mouseReleaseEvent(event);
+
+}
+
+void PlaylistView::mouseDoubleClickEvent(QMouseEvent *event) {
+
+  // The second of two quick presses is a double click instead of a press.
+  if (IsSkipButton(event->button())) {
+    SkipSong(event);
+    return;
+  }
+
+  QTreeView::mouseDoubleClickEvent(event);
 
 }
 

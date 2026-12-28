@@ -52,6 +52,7 @@
 #include <QUndoStack>
 #include <QUrl>
 #include <QUuid>
+#include <QWindow>
 #include <QDateTime>
 #include <QtEvents>
 
@@ -1833,6 +1834,89 @@ TEST_F(PlayerRatingHoverTest, HoveringRatingOnlyUsesVisibleRows) {
   EXPECT_EQ(selected, RatingImage(view, 105));
 
   EXPECT_EQ(0, view.selected_indexes_count);
+
+}
+
+// Counts the skips instead of changing the song.
+class SkipCountingPlayer : public Player {
+ public:
+  using Player::Player;
+  void Next() override { ++next_count; }
+  void Previous() override { ++previous_count; }
+
+  int next_count = 0;
+  int previous_count = 0;
+};
+
+// Counts the drags instead of starting them.
+class DragCountingPlaylistView : public PlaylistView {
+ public:
+  void startDrag(const Qt::DropActions drop_actions) override {
+    Q_UNUSED(drop_actions)
+    ++drag_count;
+  }
+
+  int drag_count = 0;
+};
+
+// Regression test: the back and forward mouse buttons were also handled as clicks on the song under the mouse, so it was selected, and pressing a button twice quickly was a double click, which plays the song.
+TEST_F(PlayerRatingHoverTest, BackAndForwardButtonsOnlySkipSongs) {
+
+  const SharedPtr<SkipCountingPlayer> player = make_shared<SkipCountingPlayer>(task_manager_, url_handlers_, playlist_manager_);
+  player_ = player;
+  DragCountingPlaylistView view;
+  ShowRatings(view, 4);
+  if (HasFatalFailure()) return;
+  view.setDragEnabled(true);
+  // Clicking the rating would rate the song.
+  constexpr int kTitleColumn = static_cast<int>(Playlist::Column::Title);
+  view.header()->setSectionHidden(kTitleColumn, false);
+  view.header()->setSectionHidden(kRatingColumn, true);
+
+  // The events are sent to the window, so double clicks are made from the presses like for a real mouse.
+  const auto position = [&view](const int row) { return view.viewport()->mapTo(&view, view.visualRect(view.model()->index(row, kTitleColumn)).center()); };
+  const auto selected_rows = [&view]() {
+    QList<int> rows;
+    const QModelIndexList indexes = view.selectionModel()->selectedRows(kTitleColumn);
+    for (const QModelIndex &idx : indexes) rows << idx.row();
+    return rows;
+  };
+  QWindow *window = view.windowHandle();
+  QSignalSpy double_clicked_spy(&view, &PlaylistView::doubleClicked);
+
+  QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, position(0));
+  ASSERT_EQ(QList<int>() << 0, selected_rows());
+
+  QTest::mouseClick(window, Qt::ForwardButton, Qt::NoModifier, position(2));
+  EXPECT_EQ(1, player->next_count);
+  EXPECT_EQ(QList<int>() << 0, selected_rows());
+  QTest::mouseClick(window, Qt::BackButton, Qt::NoModifier, position(2));
+  EXPECT_EQ(1, player->previous_count);
+  EXPECT_EQ(QList<int>() << 0, selected_rows());
+
+  // Pressing the button twice quickly skips twice.
+  QTest::mouseDClick(window, Qt::ForwardButton, Qt::NoModifier, position(2));
+  EXPECT_EQ(3, player->next_count);
+  QTest::mouseDClick(window, Qt::BackButton, Qt::NoModifier, position(2));
+  EXPECT_EQ(3, player->previous_count);
+  EXPECT_EQ(0, double_clicked_spy.count());
+  EXPECT_EQ(QList<int>() << 0, selected_rows());
+
+  // Moving the mouse with the button pressed doesn't drag the selected song.
+  QTest::mousePress(window, Qt::ForwardButton, Qt::NoModifier, position(1));
+  QTest::mouseMove(window, position(3));
+  QTest::mouseMove(window, position(2));
+  QTest::mouseRelease(window, Qt::ForwardButton, Qt::NoModifier, position(2));
+  EXPECT_EQ(4, player->next_count);
+  EXPECT_EQ(0, view.drag_count);
+  EXPECT_EQ(QList<int>() << 0, selected_rows());
+
+  // The left button still works.
+  QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, position(1));
+  EXPECT_EQ(1, double_clicked_spy.count());
+  EXPECT_EQ(QList<int>() << 1, selected_rows());
+  EXPECT_EQ(4, player->next_count);
+  EXPECT_EQ(3, player->previous_count);
 
 }
 
