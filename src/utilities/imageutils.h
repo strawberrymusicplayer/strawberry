@@ -26,6 +26,7 @@
 #include <QStringList>
 #include <QUrl>
 #include <QImage>
+#include <QColor>
 #include <QPixmap>
 
 class ImageUtils {
@@ -43,6 +44,8 @@ class ImageUtils {
   static QByteArray SaveImageToJpegData(const QImage &image);
   static QByteArray FileToJpegData(const QString &filename);
   static QImage ScaleImage(const QImage &image, const QSize desired_size, const qreal device_pixel_ratio, const Padding padding);
+  // Returns the most prominent color of the image, colorful areas count more than gray ones. The color is invalid when there is no image.
+  static QColor ProminentColor(const QImage &image);
   static QImage GenerateNoCoverImage(const QSize size, const qreal device_pixel_ratio);
 
  private:

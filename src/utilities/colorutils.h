@@ -38,6 +38,12 @@ bool IsPaletteDark(const QPalette &palette, const QPalette::ColorRole background
 // For grays this is the lightness difference, but it also includes differences in hue and saturation.
 float ColorDifference(const QColor &color1, const QColor &color2);
 
+// Returns the contrast ratio of the colors as defined by WCAG, from 1 for the same color to 21 for black and white.
+float ColorContrast(const QColor &color1, const QColor &color2);
+
+// Returns the color with the lightness changed as little as needed to have the contrast ratio to the other color, the hue is kept.
+QColor ColorWithContrast(const QColor &color, const QColor &other_color, const float contrast);
+
 }  // namespace Utilities
 
 #endif  // COLORUTILS_H

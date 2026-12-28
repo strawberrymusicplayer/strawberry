@@ -17,6 +17,8 @@
  *
  */
 
+#include <algorithm>
+#include <array>
 #include <utility>
 
 #include <QByteArray>
@@ -24,6 +26,7 @@
 #include <QStringList>
 #include <QBuffer>
 #include <QImage>
+#include <QColor>
 #include <QImageReader>
 #include <QPainter>
 #include <QSize>
@@ -165,5 +168,65 @@ QImage ImageUtils::GenerateNoCoverImage(const QSize size, const qreal device_pix
   image_square.setDevicePixelRatio(device_pixel_ratio);
 
   return image_square;
+
+}
+
+QColor ImageUtils::ProminentColor(const QImage &image) {
+
+  if (image.isNull()) return QColor();
+
+  constexpr int kSize = 64;
+  constexpr int kHues = 24;
+  // The colorful areas need to be at least this part of the image, otherwise it's a gray image.
+  constexpr double kMinimumColorful = 0.02;
+
+  struct ColorSum {
+    double red = 0;
+    double green = 0;
+    double blue = 0;
+    double weight = 0;
+    void Add(const QColor &color, const double color_weight) {
+      red += color.redF() * color_weight;
+      green += color.greenF() * color_weight;
+      blue += color.blueF() * color_weight;
+      weight += color_weight;
+    }
+    void Add(const ColorSum &other) {
+      red += other.red;
+      green += other.green;
+      blue += other.blue;
+      weight += other.weight;
+    }
+    QColor Color() const { return QColor::fromRgbF(static_cast<float>(std::clamp(red / weight, 0.0, 1.0)), static_cast<float>(std::clamp(green / weight, 0.0, 1.0)), static_cast<float>(std::clamp(blue / weight, 0.0, 1.0))); }
+  };
+
+  const QImage scaled_image = image.scaled(kSize, kSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_ARGB32);
+
+  ColorSum all;
+  std::array<ColorSum, kHues> hues;
+  for (int y = 0; y < scaled_image.height(); ++y) {
+    for (int x = 0; x < scaled_image.width(); ++x) {
+      const QColor color = scaled_image.pixelColor(x, y);
+      if (color.alpha() < 128) continue;
+      all.Add(color, 1.0);
+      // The difference between the channels, which is low for grays and also for dark colors.
+      const double chroma = static_cast<double>(color.hsvSaturationF()) * static_cast<double>(color.valueF());
+      if (color.hsvHue() < 0 || chroma < 0.15) continue;
+      hues[static_cast<size_t>(color.hsvHue() * kHues / 360)].Add(color, chroma);
+    }
+  }
+
+  if (all.weight == 0) return QColor();
+
+  // The neighboring hues are included, a color is often at the border of two of them.
+  ColorSum prominent;
+  for (size_t i = 0; i < kHues; ++i) {
+    ColorSum sum = hues[i];
+    sum.Add(hues[(i + 1) % kHues]);
+    sum.Add(hues[(i + kHues - 1) % kHues]);
+    if (sum.weight > prominent.weight) prominent = sum;
+  }
+
+  return prominent.weight < all.weight * kMinimumColorful ? all.Color() : prominent.Color();
 
 }
