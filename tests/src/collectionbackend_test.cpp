@@ -1418,6 +1418,93 @@ TEST_F(SingleSong, MissingSongMovedDuringScanIsNotDeleted) {
 
 }
 
+// What was edited is saved, and the other changes to the song while it was edited are kept.
+TEST_F(SingleSong, EditedSongKeepsChangesWhileEdited) {
+
+  AddDummySong();
+  if (HasFatalFailure()) return;
+
+  backend_->UpdateSongRating(1, 0.4F);
+  backend_->IncrementPlayCount(1);
+  const Song previous_song = backend_->GetSongById(1);
+  ASSERT_TRUE(previous_song.is_valid());
+  ASSERT_EQ(Song::StorageType::None, previous_song.synced_lyrics_storage_type());
+
+  // Played, rated, analyzed and moved while it's edited.
+  Song changed_song = previous_song;
+  changed_song.set_playcount(5);
+  changed_song.set_skipcount(2);
+  changed_song.set_lastplayed(previous_song.lastplayed() + 100);
+  changed_song.set_rating(0.8F);
+  changed_song.set_fingerprint(u"fingerprint"_s);
+  changed_song.set_ebur128_integrated_loudness_lufs(-14.0);
+  changed_song.set_art_manual(QUrl(u"file:///cover.jpg"_s));
+  changed_song.set_compilation_on(true);
+  changed_song.set_synced_lyrics(u"[00:01.00]Synced lyrics"_s);
+  changed_song.set_synced_lyrics_storage_type(Song::StorageType::Database);
+  backend_->AddOrUpdateSongs(SongList() << changed_song);
+  backend_->SongPathChanged(previous_song, QFileInfo(u"/tmp/moved.flac"_s), std::nullopt);
+
+  Song edited_song = previous_song;
+  edited_song.set_title(u"New title"_s);
+  // Preselected by the editor.
+  edited_song.set_synced_lyrics_storage_type(Song::StorageType::Tag);
+  QSignalSpy changed_spy(&*backend_, &CollectionBackend::SongsChanged);
+  backend_->UpdateEditedSongs(SongList() << edited_song, SongList() << previous_song);
+
+  Song song = backend_->GetSongById(1);
+  EXPECT_EQ(u"New title"_s, song.title());
+  EXPECT_EQ(QUrl::fromLocalFile(u"/tmp/moved.flac"_s), song.url());
+  EXPECT_EQ(5U, song.playcount());
+  EXPECT_EQ(2U, song.skipcount());
+  EXPECT_EQ(previous_song.lastplayed() + 100, song.lastplayed());
+  EXPECT_FLOAT_EQ(0.8F, song.rating());
+  EXPECT_EQ(u"fingerprint"_s, song.fingerprint());
+  EXPECT_EQ(std::optional<double>(-14.0), song.ebur128_integrated_loudness_lufs());
+  EXPECT_EQ(QUrl(u"file:///cover.jpg"_s), song.art_manual());
+  EXPECT_TRUE(song.compilation_on());
+  EXPECT_EQ(u"[00:01.00]Synced lyrics"_s, song.synced_lyrics());
+  EXPECT_EQ(Song::StorageType::Database, song.synced_lyrics_storage_type());
+
+  // The models are updated with the kept changes too.
+  ASSERT_EQ(1, changed_spy.count());
+  const SongList changed_songs = changed_spy.at(0).at(0).value<SongList>();
+  ASSERT_EQ(1, changed_songs.count());
+  EXPECT_EQ(5U, changed_songs.first().playcount());
+
+  // The rating, the cover, the lyrics and resetting the play statistics are saved when they were edited, also when they were changed in the meantime.
+  edited_song = previous_song;
+  edited_song.set_playcount(0);
+  edited_song.set_lastplayed(-1);
+  edited_song.set_rating(0.2F);
+  edited_song.set_art_manual(QUrl(u"file:///edited.jpg"_s));
+  edited_song.set_synced_lyrics(u"[00:01.00]Edited lyrics"_s);
+  edited_song.set_synced_lyrics_storage_type(Song::StorageType::Database);
+  backend_->UpdateEditedSongs(SongList() << edited_song, SongList() << previous_song);
+
+  song = backend_->GetSongById(1);
+  EXPECT_EQ(0U, song.playcount());
+  EXPECT_EQ(-1, song.lastplayed());
+  EXPECT_FLOAT_EQ(0.2F, song.rating());
+  EXPECT_EQ(QUrl(u"file:///edited.jpg"_s), song.art_manual());
+  EXPECT_EQ(u"[00:01.00]Edited lyrics"_s, song.synced_lyrics());
+
+}
+
+// A song which was deleted while it was edited is not added again.
+TEST_F(SingleSong, EditedSongDeletedWhileEditedIsNotAdded) {
+
+  AddDummySong();
+  if (HasFatalFailure()) return;
+
+  const Song song = backend_->GetSongById(1);
+  ASSERT_TRUE(song.is_valid());
+  backend_->DeleteSongs(SongList() << song);
+  backend_->UpdateEditedSongs(SongList() << song, SongList() << song);
+  EXPECT_TRUE(backend_->GetAllSongs().isEmpty());
+
+}
+
 // Play statistics which were reset during the scan stay reset.
 TEST_F(SingleSong, ScannedSongKeepsPlayStatisticsResetDuringScan) {
 

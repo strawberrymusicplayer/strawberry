@@ -613,6 +613,10 @@ bool SongEditor::SetSongs(const SongList &s, const PlaylistItemPtrList &items) {
   playlist_items_ = items;
   song_list_->clear();
   collection_songs_.clear();
+  previous_collection_songs_.clear();
+  for (const Song &song : s) {
+    if (song.is_local_collection_song()) previous_collection_songs_.insert(song.id(), song);
+  }
   collection_lyrics_songs_.clear();
   collection_synced_lyrics_songs_.clear();
 
@@ -844,7 +848,7 @@ void SongEditor::SaveDataFinished() {
   saved_collection_songs.insert(collection_synced_lyrics_songs_);
 
   if (!collection_songs_.isEmpty()) {
-    collection_backend_->AddOrUpdateSongsAsync(collection_songs_.values());
+    collection_backend_->UpdateEditedSongsAsync(collection_songs_.values(), previous_collection_songs_.values());
     collection_songs_.clear();
   }
 

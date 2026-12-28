@@ -174,6 +174,7 @@ class SongEditor : public QDialog {
   int save_tag_pending_;
   // The collection songs which were saved, they are updated in the collection when all songs are saved.
   QMap<int, Song> collection_songs_;
+  QMap<int, Song> previous_collection_songs_;
   // The collection songs with only the lyrics or the synchronized lyrics saved, only those are updated in the collection.
   QMap<int, Song> collection_lyrics_songs_;
   QMap<int, Song> collection_synced_lyrics_songs_;

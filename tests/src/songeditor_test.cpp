@@ -787,6 +787,56 @@ TEST_F(SongEditorTest, LyricsEditorKeepsCollectionChangesWhenSavingLyrics) {
 
 }
 
+// Regression test: saving in the tag editor saved the whole song as it was when the dialog was opened to the collection, so the playcount and rating from when the dialog was open were lost.
+TEST_F(SongEditorTest, TagEditorKeepsCollectionChangesWhenSavingTags) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  Song song = CreateSong(temp_dir);
+  ASSERT_TRUE(song.IsEditable());
+
+  // Add the song to the collection.
+  collection_backend_->AddDirectory(temp_dir.path());
+  song.set_source(Song::Source::Collection);
+  song.set_directory_id(1);
+  collection_backend_->AddOrUpdateSongs(SongList() << song);
+  const SongList collection_songs = collection_backend_->GetAllSongs();
+  ASSERT_EQ(1, collection_songs.count());
+  song = collection_songs.first();
+  ASSERT_EQ(0U, song.playcount());
+
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  ASSERT_TRUE(editor.SetSongs(SongList() << song));
+  ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 1; }));
+
+  // The song is played and rated while the editor is open.
+  collection_backend_->IncrementPlayCount(song.id());
+  collection_backend_->UpdateSongRating(song.id(), 0.8F);
+
+  LineEdit *title = editor.findChild<LineEdit*>(u"title"_s);
+  ASSERT_NE(nullptr, title);
+  title->setText(u"New title"_s);
+
+  QSignalSpy spy_accepted(&editor, &QDialog::accepted);
+  QSignalSpy spy_error(&editor, &SongEditor::Error);
+  QSignalSpy spy_songs_changed(&*collection_backend_, &CollectionBackend::SongsChanged);
+  editor.accept();
+  ASSERT_TRUE(WaitFor([&spy_accepted]() { return spy_accepted.count() > 0; }));
+  ASSERT_TRUE(WaitFor([&spy_songs_changed]() { return spy_songs_changed.count() > 0; }));
+  EXPECT_EQ(0, spy_error.count());
+
+  const Song saved_song = collection_backend_->GetSongById(song.id());
+  EXPECT_EQ(u"New title"_s, saved_song.title());
+  EXPECT_EQ(1U, saved_song.playcount());
+  EXPECT_GT(saved_song.lastplayed(), 0);
+  EXPECT_FLOAT_EQ(0.8F, saved_song.rating());
+
+  // The tag completers load their models from the collection backend in the background, wait for them before the backend is deleted.
+  QThreadPool::globalInstance()->waitForDone();
+
+}
+
 // Regression test: lyrics which could not be written to the tags were kept in the edited songs, so the playlist got lyrics which were not saved anywhere.
 TEST_F(SongEditorTest, LyricsEditorRevertsLyricsNotWrittenToTags) {
 

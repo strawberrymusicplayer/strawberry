@@ -990,6 +990,97 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
 
 }
 
+void CollectionBackend::UpdateEditedSongsAsync(const SongList &songs, const SongList &previous_songs) {
+  QMetaObject::invokeMethod(this, "UpdateEditedSongs", Qt::QueuedConnection, Q_ARG(SongList, songs), Q_ARG(SongList, previous_songs));
+}
+
+void CollectionBackend::UpdateEditedSongs(const SongList &songs, const SongList &previous_songs) {
+
+  QHash<int, Song> previous_songs_by_id;
+  for (const Song &previous_song : previous_songs) {
+    if (previous_song.id() != -1) previous_songs_by_id.insert(previous_song.id(), previous_song);
+  }
+
+  // The lock is held until the songs are updated, so they are not changed after they are read here.
+  QMutexLocker l(db_->Mutex());
+  QSqlDatabase db(db_->Connect());
+
+  SongList updated_songs;
+  updated_songs.reserve(songs.count());
+  for (const Song &song : songs) {
+    const Song current_song = GetSongById(song.id(), db);
+    // The song was deleted from the collection while it was edited.
+    if (!current_song.is_valid()) continue;
+    Song updated_song = song;
+    const QHash<int, Song>::const_iterator previous_song_it = previous_songs_by_id.constFind(song.id());
+    if (previous_song_it != previous_songs_by_id.constEnd()) {
+      KeepChangesWhileEdited(updated_song, previous_song_it.value(), current_song);
+    }
+    updated_songs << updated_song;
+  }
+
+  if (!updated_songs.isEmpty()) {
+    AddOrUpdateSongs(updated_songs);
+  }
+
+}
+
+void CollectionBackend::KeepChangesWhileEdited(Song &edited_song, const Song &previous_song, const Song &current_song) {
+
+  // These are not edited.
+  edited_song.set_url(current_song.url());
+  edited_song.set_basefilename(current_song.basefilename());
+  edited_song.set_directory_id(current_song.directory_id());
+  edited_song.set_unavailable(current_song.unavailable());
+  edited_song.set_fingerprint(current_song.fingerprint());
+  edited_song.set_ebur128_integrated_loudness_lufs(current_song.ebur128_integrated_loudness_lufs());
+  edited_song.set_ebur128_loudness_range_lu(current_song.ebur128_loudness_range_lu());
+  edited_song.set_ebur128_analysis_failed(current_song.ebur128_analysis_failed());
+  edited_song.set_compilation_detected(current_song.compilation_detected());
+  edited_song.set_compilation_on(current_song.compilation_on());
+  edited_song.set_compilation_off(current_song.compilation_off());
+
+  if (edited_song.playcount() == previous_song.playcount()) {
+    edited_song.set_playcount(current_song.playcount());
+  }
+  if (edited_song.skipcount() == previous_song.skipcount()) {
+    edited_song.set_skipcount(current_song.skipcount());
+  }
+  // A song which was never played can have both 0 and -1.
+  if (std::max<qint64>(0, edited_song.lastplayed()) == std::max<qint64>(0, previous_song.lastplayed())) {
+    edited_song.set_lastplayed(current_song.lastplayed());
+  }
+
+  if (edited_song.rating() == previous_song.rating()) {
+    edited_song.set_rating(current_song.rating());
+  }
+
+  if (edited_song.IsArtEqual(previous_song)) {
+    edited_song.set_art_embedded(current_song.art_embedded());
+    edited_song.set_art_automatic(current_song.art_automatic());
+    // Setting another automatic cover clears its modification time.
+    edited_song.set_art_automatic_mtime(current_song.art_automatic_mtime());
+    edited_song.set_art_manual(current_song.art_manual());
+    edited_song.set_art_unset(current_song.art_unset());
+  }
+
+  // The editor preselects where to store lyrics which are not stored anywhere, so without lyrics that's not a change.
+  const auto lyrics_edited = [](const QString &lyrics, const Song::StorageType storage_type, const QString &previous_lyrics, const Song::StorageType previous_storage_type) {
+    if (lyrics.isEmpty() && previous_lyrics.isEmpty() && previous_storage_type == Song::StorageType::None) return false;
+    return lyrics != previous_lyrics || storage_type != previous_storage_type;
+  };
+  if (!lyrics_edited(edited_song.lyrics(), edited_song.lyrics_storage_type(), previous_song.lyrics(), previous_song.lyrics_storage_type())) {
+    edited_song.set_lyrics(current_song.lyrics());
+    edited_song.set_lyrics_storage_type(current_song.lyrics_storage_type());
+  }
+  if (!lyrics_edited(edited_song.synced_lyrics(), edited_song.synced_lyrics_storage_type(), previous_song.synced_lyrics(), previous_song.synced_lyrics_storage_type())) {
+    edited_song.set_synced_lyrics(current_song.synced_lyrics());
+    edited_song.set_synced_lyrics_storage_type(current_song.synced_lyrics_storage_type());
+    edited_song.set_lrc_mtime(current_song.lrc_mtime());
+  }
+
+}
+
 void CollectionBackend::UpdateSongsBySongIDAsync(const SongMap &new_songs, const bool delete_missing_songs) {
   QMetaObject::invokeMethod(this, "UpdateSongsBySongID", Qt::QueuedConnection, Q_ARG(SongMap, new_songs), Q_ARG(bool, delete_missing_songs));
 }
