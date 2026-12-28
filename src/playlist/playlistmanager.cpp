@@ -36,6 +36,7 @@
 #include <QList>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QRegularExpression>
 #include <QUrl>
 #include <QAbstractItemModel>
@@ -1111,6 +1112,15 @@ void PlaylistManager::SaveAllPlaylists() {
     }
     return filename.left(i).trimmed();
   };
+
+  struct PlaylistFile {
+    int id;
+    QString name;
+    QString filepath;
+  };
+  QList<PlaylistFile> playlist_files;
+  playlist_files.reserve(playlists_.count());
+  QStringList existing_filenames;
   for (QMap<int, Data>::const_iterator it = playlists_.constBegin(); it != playlists_.constEnd(); ++it) {
     const Data &data = *it;
 
@@ -1136,7 +1146,24 @@ void PlaylistManager::SaveAllPlaylists() {
     filename_keys << filename_key(unique_filename);
 
     const QString filepath = path + QLatin1Char('/') + unique_filename + QLatin1Char('.') + extension;
-    Save(it.key(), data.name, filepath, path_type);
+    playlist_files << PlaylistFile{ it.key(), data.name, filepath };
+    const QFileInfo fileinfo(filepath);
+    if (fileinfo.exists()) existing_filenames << fileinfo.fileName();
+  }
+
+  if (!existing_filenames.isEmpty()) {
+    const int count = static_cast<int>(existing_filenames.count());
+    const QString text = count == 1 ? tr("%1 already exists. Do you want to replace it?").arg(existing_filenames.first()) : tr("%n files already exist. Do you want to replace them?", "", count);
+    QMessageBox message_box(QMessageBox::Question, tr("Save playlists"), text, QMessageBox::Yes | QMessageBox::No);
+    message_box.setDefaultButton(QMessageBox::No);
+    if (count > 1) message_box.setDetailedText(existing_filenames.join(u'\n'));
+    if (message_box.exec() != QMessageBox::Yes) return;
+  }
+
+  for (const PlaylistFile &playlist_file : std::as_const(playlist_files)) {
+    // The playlist can have been closed while the question was shown.
+    if (!playlists_.contains(playlist_file.id)) continue;
+    Save(playlist_file.id, playlist_file.name, playlist_file.filepath, path_type);
   }
 
 }

@@ -49,6 +49,7 @@
 #include <QMimeData>
 #include <QModelIndex>
 #include <QMutexLocker>
+#include <QPushButton>
 #include <QPoint>
 #include <QPointF>
 #include <QPointer>
@@ -88,6 +89,7 @@
 #include "collection/collectionmanager.h"
 #include "covermanager/albumcoverloader.h"
 #include "covermanager/currentalbumcoverloader.h"
+#include "dialogs/saveplaylistsdialog.h"
 #include "playlist/playlist.h"
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistcontainer.h"
@@ -2079,6 +2081,84 @@ TEST_F(PlaylistManagerTest, SavingPlaylistUsesNameWithAmpersand) {
   EXPECT_TRUE(saved_playlist(u"Drum & Bass.xspf"_s).contains(u"<title>Drum &amp; Bass</title>"_s));
 
   Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup));
+
+}
+
+// Regression test: saving all playlists replaced existing files without asking.
+TEST_F(PlaylistManagerTest, SavingAllPlaylistsAsksBeforeReplacingFiles) {
+
+  const QScopeGuard remove_settings = qScopeGuard([]() { Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup)); });
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kLastSaveAllPath, temp_dir_.path());
+    s.setValue(PlaylistSettings::kLastSaveAllExtension, u"m3u"_s);
+    s.setValue(PlaylistSettings::kPathType, static_cast<int>(PlaylistSettings::PathType::Absolute));
+    s.endGroup();
+  }
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl(u"https://example.com/song"_s));
+  playlist_manager_->New(u"First"_s, SongList() << song);
+  playlist_manager_->New(u"Second"_s, SongList() << song);
+  WaitForOpenPlaylistsRestored();
+
+  const auto write_file = [this](const QString &filename) {
+    QFile file(temp_dir_.filePath(filename));
+    return file.open(QIODevice::WriteOnly) && file.write("old") == 3;
+  };
+  const auto read_file = [this](const QString &filename) {
+    QFile file(temp_dir_.filePath(filename));
+    return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+  };
+
+  // Accepts the dialog, and answers the question, if there is one.
+  QMessageBox::StandardButton answer = QMessageBox::No;
+  QStringList questions;
+  QStringList details;
+  QTimer timer;
+  QObject::connect(&timer, &QTimer::timeout, &timer, [&answer, &questions, &details]() {
+    QWidget *widget = QApplication::activeModalWidget();
+    if (SavePlaylistsDialog *dialog = qobject_cast<SavePlaylistsDialog*>(widget)) {
+      static_cast<QDialog*>(dialog)->accept();
+    }
+    else if (QMessageBox *message_box = qobject_cast<QMessageBox*>(widget)) {
+      questions << message_box->text();
+      details << message_box->detailedText();
+      message_box->button(answer)->click();
+    }
+  });
+  timer.start(10);
+
+  // Nothing is saved when the answer is no, also not the playlist without a file.
+  ASSERT_TRUE(write_file(u"First.m3u"_s));
+  playlist_manager_->SaveAllPlaylists();
+  ASSERT_EQ(1, questions.count());
+  EXPECT_TRUE(questions.constFirst().contains("First.m3u"_L1));
+  EXPECT_EQ(u"old"_s, read_file(u"First.m3u"_s));
+  EXPECT_FALSE(QFile::exists(temp_dir_.filePath(u"Second.m3u"_s)));
+
+  // It only asks once for all the files.
+  ASSERT_TRUE(write_file(u"Second.m3u"_s));
+  questions.clear();
+  details.clear();
+  answer = QMessageBox::Yes;
+  playlist_manager_->SaveAllPlaylists();
+  ASSERT_EQ(1, questions.count());
+  EXPECT_EQ(u"First.m3u\nSecond.m3u"_s, details.constFirst());
+  EXPECT_TRUE(read_file(u"First.m3u"_s).contains("https://example.com/song"_L1));
+  EXPECT_TRUE(read_file(u"Second.m3u"_s).contains("https://example.com/song"_L1));
+
+  // There is no question without existing files.
+  const QStringList filenames = QDir(temp_dir_.path()).entryList(QStringList() << u"*.m3u"_s, QDir::Files);
+  for (const QString &filename : filenames) {
+    ASSERT_TRUE(QFile::remove(temp_dir_.filePath(filename)));
+  }
+  questions.clear();
+  playlist_manager_->SaveAllPlaylists();
+  EXPECT_TRUE(questions.isEmpty());
+  EXPECT_TRUE(read_file(u"First.m3u"_s).contains("https://example.com/song"_L1));
 
 }
 
