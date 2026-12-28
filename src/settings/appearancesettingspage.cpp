@@ -72,6 +72,7 @@ AppearanceSettingsPage::AppearanceSettingsPage(SettingsDialog *dialog, SharedPtr
       system_palette_(appearance->system_palette()),
       original_dark_mode_(false),
       original_use_custom_color_set_(false),
+      original_use_album_cover_color_set_(false),
       background_image_type_(BackgroundImageType::Default) {
 
   ui_->setupUi(this);
@@ -93,7 +94,9 @@ AppearanceSettingsPage::AppearanceSettingsPage(SettingsDialog *dialog, SharedPtr
 
   QObject::connect(ui_->checkbox_dark_mode, &QCheckBox::toggled, this, &AppearanceSettingsPage::DarkModeToggled);
 
-  QObject::connect(ui_->use_custom_color_set, &QRadioButton::toggled, this, &AppearanceSettingsPage::UseCustomColorSetOptionChanged);
+  QObject::connect(ui_->use_system_color_set, &QRadioButton::toggled, this, &AppearanceSettingsPage::ColorSetOptionChanged);
+  QObject::connect(ui_->use_custom_color_set, &QRadioButton::toggled, this, &AppearanceSettingsPage::ColorSetOptionChanged);
+  QObject::connect(ui_->use_album_cover_color_set, &QRadioButton::toggled, this, &AppearanceSettingsPage::ColorSetOptionChanged);
   QObject::connect(ui_->use_custom_color_set, &QRadioButton::toggled, ui_->widget_custom_colors, &QWidget::setEnabled);
   QObject::connect(ui_->button_dark_colors, &QPushButton::pressed, this, &AppearanceSettingsPage::SetDarkColors);
   QObject::connect(ui_->button_reset_colors, &QPushButton::pressed, this, &AppearanceSettingsPage::ResetToDefaultColors);
@@ -155,10 +158,13 @@ void AppearanceSettingsPage::Load() {
   ui_->checkbox_dark_mode->setChecked(original_dark_mode_);
 
   // Colors
-  const QPalette palette = QApplication::palette();
-
   // Keep in mind originals colors, in case the user clicks on Cancel, to be able to restore colors
   original_use_custom_color_set_ = s.value(kUseCustomColorSet, kDefaultUseCustomColorSet).toBool();
+  original_use_album_cover_color_set_ = s.value(kUseAlbumCoverColorSet, false).toBool();
+  if (original_use_album_cover_color_set_) original_use_custom_color_set_ = false;
+
+  // The custom colors start with the system colors, not with the colors of the album cover.
+  const QPalette palette = original_use_album_cover_color_set_ ? system_palette_ : QApplication::palette();
 
   current_colors_.clear();
   for (const Appearance::ColorRole &color_role : Appearance::ColorRoles()) {
@@ -210,7 +216,8 @@ void AppearanceSettingsPage::Load() {
   }
   background_image_filename_ = s.value(kBackgroundImageFilename).toString();
 
-  ui_->use_system_color_set->setChecked(!original_use_custom_color_set_);
+  ui_->use_system_color_set->setChecked(!original_use_custom_color_set_ && !original_use_album_cover_color_set_);
+  ui_->use_album_cover_color_set->setChecked(original_use_album_cover_color_set_);
   ui_->use_custom_color_set->setChecked(original_use_custom_color_set_);
   ui_->widget_custom_colors->setEnabled(original_use_custom_color_set_);
 
@@ -297,14 +304,23 @@ void AppearanceSettingsPage::Save() {
 
   // Colors
   const bool use_custom_color_set = Utilities::StyleHasCustomPaletteColorsSupport(selected_style) && ui_->use_custom_color_set->isChecked();
+  const bool use_album_cover_color_set = Utilities::StyleHasCustomPaletteColorsSupport(selected_style) && ui_->use_album_cover_color_set->isChecked();
   s.setValue(kUseCustomColorSet, use_custom_color_set);
+  s.setValue(kUseAlbumCoverColorSet, use_album_cover_color_set);
   if (use_custom_color_set) {
+    // The colors can have changed since they were chosen, when another song started and the album cover colors were used before.
+    ApplyCustomColors();
     for (const Appearance::ColorRole &color_role : Appearance::ColorRoles()) {
       s.setValue(color_role.settings_key, current_colors_.value(color_role.role));
     }
   }
   else {
-    QApplication::setPalette(system_palette_);
+    if (use_album_cover_color_set) {
+      appearance_->ApplyAlbumCoverColors(system_palette_);
+    }
+    else {
+      QApplication::setPalette(system_palette_);
+    }
     for (const Appearance::ColorRole &color_role : Appearance::ColorRoles()) {
       s.remove(color_role.settings_key);
     }
@@ -372,11 +388,13 @@ void AppearanceSettingsPage::Save() {
   s.endGroup();
 
   appearance_->set_system_palette(system_palette_);
+  appearance_->set_use_album_cover_color_set(use_album_cover_color_set);
 
   // Cancel restores the look of the saved settings, these are the saved settings now, so clicking Cancel after Apply doesn't change the look back to how it was when the dialog was opened while keeping the settings.
   original_style_ = QApplication::style() ? QApplication::style()->objectName() : QString();
   original_dark_mode_ = dark_mode;
   original_use_custom_color_set_ = use_custom_color_set;
+  original_use_album_cover_color_set_ = use_album_cover_color_set;
   original_colors_ = current_colors_;
   original_tabbar_bg_color_ = current_tabbar_bg_color_;
   original_background_image_filename_ = background_image_filename_;
@@ -396,7 +414,11 @@ void AppearanceSettingsPage::Cancel() {
 #endif
 
   if (original_use_custom_color_set_) {
+    QApplication::setPalette(system_palette_);
     Appearance::SetCustomPaletteColors(original_colors_);
+  }
+  else if (original_use_album_cover_color_set_) {
+    appearance_->ApplyAlbumCoverColors(system_palette_);
   }
   else {
     QApplication::setPalette(system_palette_);
@@ -455,8 +477,8 @@ void AppearanceSettingsPage::SetStyle(const QString &new_style, const bool apply
   if (style_changed) {
     QApplication::setPalette(QPalette());
     system_palette_ = QApplication::palette();
-    if (ui_->use_custom_color_set->isChecked()) {
-      ApplyCustomColors();
+    if (!ui_->use_system_color_set->isChecked()) {
+      ApplyColorSet();
     }
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     QGuiApplication::styleHints()->setColorScheme(dark_mode_support && ui_->checkbox_dark_mode->isChecked() ? Qt::ColorScheme::Dark : Qt::ColorScheme::Unknown);
@@ -548,7 +570,25 @@ void AppearanceSettingsPage::SelectColor(const QPalette::ColorRole role) {
 }
 
 void AppearanceSettingsPage::ApplyCustomColors() {
+
+  // The album cover colors also have a highlight color, which is not one of the custom colors.
+  QApplication::setPalette(system_palette_);
   Appearance::SetCustomPaletteColors(current_colors_);
+
+}
+
+void AppearanceSettingsPage::ApplyColorSet() {
+
+  if (ui_->use_custom_color_set->isChecked()) {
+    ApplyCustomColors();
+  }
+  else if (ui_->use_album_cover_color_set->isChecked()) {
+    appearance_->ApplyAlbumCoverColors(system_palette_);
+  }
+  else {
+    QApplication::setPalette(system_palette_);
+  }
+
 }
 
 void AppearanceSettingsPage::SetDarkColors() {
@@ -568,14 +608,10 @@ void AppearanceSettingsPage::SetDarkColors() {
 
 }
 
-void AppearanceSettingsPage::UseCustomColorSetOptionChanged(const bool checked) {
+void AppearanceSettingsPage::ColorSetOptionChanged(const bool checked) {
 
-  if (checked) {
-    ApplyCustomColors();
-  }
-  else {
-    QApplication::setPalette(system_palette_);
-  }
+  // The option which was checked before is changed too.
+  if (checked) ApplyColorSet();
 
 }
 

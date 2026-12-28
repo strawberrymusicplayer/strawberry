@@ -95,6 +95,16 @@
        </widget>
       </item>
       <item>
+       <widget class="QRadioButton" name="use_album_cover_color_set">
+        <property name="toolTip">
+         <string>The system colors are used when there is no album cover</string>
+        </property>
+        <property name="text">
+         <string>Use colors from the album cover of the playing song</string>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QWidget" name="widget_custom_colors" native="true">
         <layout class="QFormLayout" name="layout_custom_colors"/>
        </widget>
@@ -704,6 +714,7 @@
   <tabstop>checkbox_system_icons</tabstop>
   <tabstop>use_system_color_set</tabstop>
   <tabstop>use_custom_color_set</tabstop>
+  <tabstop>use_album_cover_color_set</tabstop>
   <tabstop>button_dark_colors</tabstop>
   <tabstop>button_reset_colors</tabstop>
   <tabstop>tabbar_system_color</tabstop>

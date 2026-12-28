@@ -961,6 +961,7 @@ MainWindow::MainWindow(Application *app,
   appearance_->set_default_style(default_style);
   appearance_->set_system_palette(QApplication::palette());
   appearance_->LoadCustomPaletteColors();
+  QObject::connect(this, &MainWindow::AlbumCoverColorChanged, &*appearance_, &Appearance::SetAlbumCoverColor);
   StyleSheetLoader *css_loader = new StyleSheetLoader(this);
   css_loader->SetStyleSheet(this, u":/style/strawberry.css"_s);
 

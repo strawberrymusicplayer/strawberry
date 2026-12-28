@@ -24,7 +24,14 @@
 #include "gtest_include.h"
 
 #include <QApplication>
+#include <QTest>
+#include <QWidget>
+#include <QListWidget>
+#include <QVBoxLayout>
+#include <QCoreApplication>
 #include <QString>
+#include <QList>
+#include <QMap>
 #include <QColor>
 #include <QPalette>
 #include <QStyle>
@@ -34,6 +41,7 @@
 #include "includes/shared_ptr.h"
 #include "core/settings.h"
 #include "core/appearance.h"
+#include "utilities/colorutils.h"
 #include "settings/appearancesettingspage.h"
 #include "constants/appearancesettings.h"
 
@@ -235,6 +243,154 @@ TEST_F(AppearanceSettingsPageTest, AlbumCoverColorIsSaved) {
   page.Load();
   EXPECT_TRUE(button(&page, u"tabbar_system_color"_s)->isChecked());
   EXPECT_TRUE(button(&page, u"playlist_playing_song_color_custom"_s)->isChecked());
+
+}
+
+// The colors stay light or dark, have the hue of the album cover, and all text is readable, also for covers with extreme colors.
+TEST_F(AppearanceSettingsPageTest, AlbumCoverColorsAreReadable) {
+
+  const QPalette light_palette = QApplication::palette();
+  QPalette dark_palette = light_palette;
+  for (const Appearance::ColorRole &color_role : Appearance::ColorRoles()) {
+    dark_palette.setColor(color_role.role, Appearance::DarkColors().value(color_role.role));
+  }
+
+  QList<QColor> cover_colors = QList<QColor>() << Qt::black << Qt::white << Qt::gray << Qt::yellow << Qt::blue;
+  for (int hue = 0; hue < 360; hue += 20) cover_colors << QColor::fromHsv(hue, 255, 255) << QColor::fromHsv(hue, 120, 90);
+
+  for (const QPalette &palette : {light_palette, dark_palette}) {
+    for (const QColor &cover_color : cover_colors) {
+      SCOPED_TRACE(cover_color.name().toStdString());
+      const QMap<QPalette::ColorRole, QColor> colors = Appearance::AlbumCoverColors(palette, cover_color);
+      for (const Appearance::ColorRole &color_role : Appearance::ColorRoles()) {
+        EXPECT_TRUE(colors.value(color_role.role).isValid());
+      }
+      EXPECT_EQ(Utilities::IsColorDark(palette.color(QPalette::Window)), Utilities::IsColorDark(colors.value(QPalette::Window)));
+      EXPECT_GE(Utilities::ColorContrast(colors.value(QPalette::WindowText), colors.value(QPalette::Window)), 6.8F);
+      EXPECT_GE(Utilities::ColorContrast(colors.value(QPalette::Text), colors.value(QPalette::Base)), 6.8F);
+      EXPECT_GE(Utilities::ColorContrast(colors.value(QPalette::Text), colors.value(QPalette::AlternateBase)), 4.5F);
+      EXPECT_GE(Utilities::ColorContrast(colors.value(QPalette::ButtonText), colors.value(QPalette::Button)), 6.8F);
+      EXPECT_GE(Utilities::ColorContrast(colors.value(QPalette::ToolTipText), colors.value(QPalette::ToolTipBase)), 6.8F);
+      EXPECT_GE(Utilities::ColorContrast(colors.value(QPalette::HighlightedText), colors.value(QPalette::Highlight)), 2.9F);
+      EXPECT_GE(Utilities::ColorContrast(colors.value(QPalette::Highlight), colors.value(QPalette::Base)), 2.9F);
+    }
+  }
+
+}
+
+// The palette follows the album cover only when it's the saved setting, and the preview is restored by Cancel.
+TEST_F(AppearanceSettingsPageTest, AlbumCoverColorSet) {
+
+  const auto window_color = []() { return QApplication::palette().color(QPalette::Window); };
+  const QColor system_highlight_color = QApplication::palette().color(QPalette::Highlight);
+  const auto cover_window_color = [this](const QColor &color) { return Appearance::AlbumCoverColors(appearance_->system_palette(), color).value(QPalette::Window); };
+
+  appearance_->SetAlbumCoverColor(Qt::red);
+  EXPECT_EQ(system_window_color_, window_color());
+
+  {
+    AppearanceSettingsPage page(nullptr, appearance_);
+    QRadioButton *radiobutton = page.findChild<QRadioButton*>(u"use_album_cover_color_set"_s);
+    ASSERT_NE(nullptr, radiobutton);
+    EXPECT_FALSE(radiobutton->isChecked());
+    radiobutton->setChecked(true);
+    EXPECT_EQ(cover_window_color(Qt::red), window_color());
+    page.Reject();
+    EXPECT_EQ(system_window_color_, window_color());
+    EXPECT_EQ(system_highlight_color, QApplication::palette().color(QPalette::Highlight));
+  }
+  appearance_->SetAlbumCoverColor(Qt::green);
+  EXPECT_EQ(system_window_color_, window_color());
+
+  {
+    AppearanceSettingsPage page(nullptr, appearance_);
+    page.findChild<QRadioButton*>(u"use_album_cover_color_set"_s)->setChecked(true);
+    page.Apply();
+  }
+  EXPECT_EQ(cover_window_color(Qt::green), window_color());
+  // The next songs are based on the system colors, not on the colors of the previous album cover.
+  appearance_->SetAlbumCoverColor(Qt::blue);
+  EXPECT_EQ(cover_window_color(Qt::blue), window_color());
+  appearance_->SetAlbumCoverColor(QColor());
+  EXPECT_EQ(system_window_color_, window_color());
+  EXPECT_EQ(system_highlight_color, QApplication::palette().color(QPalette::Highlight));
+
+  // Used again after a restart.
+  appearance_ = make_shared<Appearance>();
+  appearance_->set_default_style(QApplication::style()->objectName());
+  appearance_->LoadCustomPaletteColors();
+  appearance_->SetAlbumCoverColor(Qt::blue);
+  EXPECT_EQ(cover_window_color(Qt::blue), window_color());
+
+  // The custom colors don't keep the highlight color of the album cover, also when the song changes while the settings are open.
+  AppearanceSettingsPage page(nullptr, appearance_);
+  EXPECT_TRUE(page.findChild<QRadioButton*>(u"use_album_cover_color_set"_s)->isChecked());
+  SelectDarkColors(&page);
+  EXPECT_EQ(dark_window_color_, window_color());
+  EXPECT_EQ(system_highlight_color, QApplication::palette().color(QPalette::Highlight));
+  appearance_->SetAlbumCoverColor(Qt::red);
+  page.Apply();
+  EXPECT_EQ(dark_window_color_, window_color());
+  EXPECT_EQ(system_highlight_color, QApplication::palette().color(QPalette::Highlight));
+  appearance_->SetAlbumCoverColor(Qt::green);
+  EXPECT_EQ(dark_window_color_, window_color());
+
+}
+
+// Regression test: setting the same colors again, for example when opening the settings or clicking Cancel, left the lists and buttons with the system colors, while the window kept the colors of the album cover.
+TEST_F(AppearanceSettingsPageTest, SameColorsAgainUpdatesAllWidgets) {
+
+  QWidget window;
+  QVBoxLayout *layout = new QVBoxLayout(&window);
+  QListWidget *list = new QListWidget(&window);
+  QPushButton *button = new QPushButton(&window);
+  QRadioButton *radiobutton = new QRadioButton(&window);
+  layout->addWidget(list);
+  layout->addWidget(button);
+  layout->addWidget(radiobutton);
+  // Widgets with a style sheet, like in the main window, don't get the palette from their parent.
+  window.setStyleSheet(u"#playlist { background-color: red; }"_s);
+  window.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+
+  const QList<const QWidget*> widgets = QList<const QWidget*>() << &window << list << button << radiobutton;
+  const auto check_colors = [&widgets]() {
+    QCoreApplication::processEvents();
+    const QPalette palette = QApplication::palette();
+    for (const QWidget *widget : widgets) {
+      SCOPED_TRACE(widget->metaObject()->className());
+      for (const QPalette::ColorRole role : {QPalette::Window, QPalette::Base, QPalette::Button, QPalette::Highlight}) {
+        EXPECT_EQ(palette.color(role), widget->palette().color(role));
+      }
+    }
+  };
+
+  // Without any colors set explicitly, this is the palette of the system, like when Strawberry is started.
+  QPalette system_palette = appearance_->system_palette();
+  system_palette.setResolveMask(0);
+  appearance_->set_system_palette(system_palette);
+
+  appearance_->set_use_album_cover_color_set(true);
+  appearance_->SetAlbumCoverColor(QColor(190, 110, 70));
+  check_colors();
+  appearance_->ApplyAlbumCoverColors(system_palette);
+  EXPECT_NE(system_window_color_, QApplication::palette().color(QPalette::Window));
+  check_colors();
+
+  // Platform themes like GTK set a palette for these widgets when the system palette is set, the platform used for the tests doesn't.
+  for (int i = 0; i < 2; ++i) {
+    QApplication::setPalette(system_palette);
+    QPalette theme_palette = QApplication::palette();
+    theme_palette.setResolveMask(~QPalette::ResolveMask(0));
+    QApplication::setPalette(theme_palette, "QAbstractItemView");
+    QApplication::setPalette(theme_palette, "QAbstractButton");
+    Appearance::SetCustomPaletteColors(Appearance::DarkColors());
+    EXPECT_EQ(dark_window_color_, QApplication::palette().color(QPalette::Window));
+    check_colors();
+  }
+
+  appearance_->SetAlbumCoverColor(QColor());
+  check_colors();
 
 }
 
