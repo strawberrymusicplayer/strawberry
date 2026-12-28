@@ -272,15 +272,15 @@ void PlaylistBackend::CloseInConcurrentThread() {
 
 }
 
-QFuture<SongList> PlaylistBackend::GetPlaylistSongsAsync(const int playlist_id) {
+QFuture<PlaylistItemPtrList> PlaylistBackend::ReadPlaylistItemsAsync(const int playlist_id) {
 
-  SharedPtr<QPromise<SongList>> promise = make_shared<QPromise<SongList>>();
+  SharedPtr<QPromise<PlaylistItemPtrList>> promise = make_shared<QPromise<PlaylistItemPtrList>>();
   promise->start();
-  const QFuture<SongList> future = promise->future();
+  const QFuture<PlaylistItemPtrList> future = promise->future();
   QMetaObject::invokeMethod(this, [this, promise, playlist_id]() {
     bool success = false;
-    const SongList songs = GetPlaylistSongs(playlist_id, &success);
-    if (success) promise->addResult(songs);
+    const PlaylistItemPtrList playlist_items = ReadPlaylistItems(playlist_id, &success);
+    if (success) promise->addResult(playlist_items);
     promise->finish();
   }, Qt::QueuedConnection);
 
@@ -290,7 +290,11 @@ QFuture<SongList> PlaylistBackend::GetPlaylistSongsAsync(const int playlist_id) 
 
 SongList PlaylistBackend::GetPlaylistSongs(const int playlist_id, bool *success) {
 
-  const PlaylistItemPtrList playlist_items = GetPlaylistItems(playlist_id, success);
+  return SongsFromItems(GetPlaylistItems(playlist_id, success));
+
+}
+
+SongList PlaylistBackend::SongsFromItems(const PlaylistItemPtrList &playlist_items) {
 
   SongList songs;
   songs.reserve(playlist_items.count());

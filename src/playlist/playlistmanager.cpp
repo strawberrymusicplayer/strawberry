@@ -29,6 +29,7 @@
 #include <QDialog>
 #include <QFuture>
 #include <QFutureWatcher>
+#include <QtConcurrentRun>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -379,13 +380,28 @@ void PlaylistManager::Save(const int id, const QString &playlist_name, const QSt
   // The playlist isn't loaded, like when it's saved from the playlist list, or it's restoring, or could not be restored, then it only has the items added since then, which are inserted after the restored items.
   // The songs are read from the database instead of waiting for the playlist to be restored, since it can be cleared or closed before that.
   const SongList added_songs = playlist ? playlist->GetAllSongs() : SongList();
-  QFutureWatcher<SongList> *watcher = new QFutureWatcher<SongList>(this);
-  QObject::connect(watcher, &QFutureWatcher<SongList>::finished, this, [this, watcher, added_songs, playlist_name, filename, path_type]() {
+  QFutureWatcher<PlaylistItemPtrList> *watcher = new QFutureWatcher<PlaylistItemPtrList>(this);
+  QObject::connect(watcher, &QFutureWatcher<PlaylistItemPtrList>::finished, this, [this, watcher, added_songs, playlist_name, filename, path_type]() {
     watcher->deleteLater();
     if (watcher->future().resultCount() == 0) return;
-    ItemsLoadedForSavePlaylist(playlist_name, watcher->result() + added_songs, filename, path_type);
+    const PlaylistItemPtrList playlist_items = watcher->result();
+    if (!PlaylistBackend::HasCueData(playlist_items)) {
+      ItemsLoadedForSavePlaylist(playlist_name, PlaylistBackend::SongsFromItems(playlist_items) + added_songs, filename, path_type);
+      return;
+    }
+    // The CUE sheets are read in the file threads of the playlists, like when the playlist is restored, since they can be on a slow or unreachable network share, then saving the playlists and exiting would wait for them in the database thread.
+    QFuture<SongList> cue_future = QtConcurrent::run(Playlist::FileThreadPool(), [playlist_backend = playlist_backend_](PlaylistItemPtrList items) {
+      playlist_backend->RestoreCueData(items);
+      return PlaylistBackend::SongsFromItems(items);
+    }, playlist_items);
+    QFutureWatcher<SongList> *cue_watcher = new QFutureWatcher<SongList>(this);
+    QObject::connect(cue_watcher, &QFutureWatcher<SongList>::finished, this, [this, cue_watcher, added_songs, playlist_name, filename, path_type]() {
+      cue_watcher->deleteLater();
+      ItemsLoadedForSavePlaylist(playlist_name, cue_watcher->result() + added_songs, filename, path_type);
+    });
+    cue_watcher->setFuture(cue_future);
   });
-  watcher->setFuture(playlist_backend_->GetPlaylistSongsAsync(id));
+  watcher->setFuture(playlist_backend_->ReadPlaylistItemsAsync(id));
 
 }
 

@@ -87,9 +87,11 @@ class PlaylistBackend : public QObject {
   // Applies the metadata of the CUE sheets to the CUE tracks.
   void RestoreCueData(PlaylistItemPtrList &playlist_items);
   SongList GetPlaylistSongs(const int playlist_id, bool *success = nullptr);
-  // Gets the songs after the saves which are queued before it, and before a removal which is queued after it.
-  // The future has no result if the songs could not be read, or if the backend exits before they are read.
-  QFuture<SongList> GetPlaylistSongsAsync(const int playlist_id);
+  // The songs of the items, without the collection songs which were deleted from the collection.
+  static SongList SongsFromItems(const PlaylistItemPtrList &playlist_items);
+  // Reads the items like ReadPlaylistItems(), after the saves which are queued before it, and before a removal which is queued after it.
+  // The future has no result if the items could not be read, or if the backend exits before they are read.
+  QFuture<PlaylistItemPtrList> ReadPlaylistItemsAsync(const int playlist_id);
 
   // Saves the order of the open playlists, and marks the closed playlists as closed, other playlists are not changed.
   void SetPlaylistOrder(const QList<int> &ids, const QList<int> &closed_ids);

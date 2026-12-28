@@ -1148,6 +1148,65 @@ TEST_F(PlaylistManagerTest, SaveClosedRestoringFavoritePlaylistWritesAllItems) {
 
 }
 
+// Regression test: saving a playlist which isn't loaded to a file read its CUE sheets in the database thread, so saving the playlists and exiting waited for CUE sheets on an unreachable share.
+TEST_F(PlaylistManagerTest, SavePlaylistReadsCueSheetsInFileThreads) {
+
+  WaitForOpenPlaylistsRestored();
+
+  const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
+  {
+    QFile cue_file(cue_path);
+    ASSERT_TRUE(cue_file.open(QIODevice::WriteOnly));
+    cue_file.write("FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"CUE title\"\n    INDEX 01 00:00:00\n");
+  }
+  // The tracks of a CUE sheet without its audio file are skipped.
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, temp_dir_.filePath(u"album.flac"_s)));
+  Song cue_song(Song::Source::LocalFile);
+  cue_song.Init(u"Saved title"_s, u"Artist"_s, u"Album"_s, 0, 180'000'000'000LL);
+  cue_song.set_url(QUrl::fromLocalFile(temp_dir_.filePath(u"album.flac"_s)));
+  cue_song.set_cue_path(cue_path);
+  cue_song.set_filetype(Song::FileType::FLAC);
+  cue_song.set_valid(true);
+  const int id = playlist_backend_->CreatePlaylist(u"CUE"_s, QString());
+  ASSERT_NE(-1, id);
+  playlist_backend_->SavePlaylist(id, PlaylistItemSaveDataList() << PlaylistItem::NewFromSong(cue_song)->CreateSaveData(), -1, nullptr);
+
+  // Keep the file threads busy, like reading files on an unreachable share.
+  QThreadPool *thread_pool = Playlist::FileThreadPool();
+  const SharedPtr<QSemaphore> semaphore = make_shared<QSemaphore>();
+  const SharedPtr<QSemaphore> started = make_shared<QSemaphore>();
+  const int thread_count = thread_pool->maxThreadCount();
+  for (int i = 0; i < thread_count; ++i) {
+    thread_pool->start([semaphore, started]() {
+      started->release();
+      semaphore->acquire();
+    });
+  }
+  QScopeGuard release_threads([semaphore, thread_count]() { semaphore->release(thread_count); });
+  ASSERT_TRUE(started->tryAcquire(thread_count, 5000));
+
+  const QString filename = temp_dir_.filePath(u"saved.m3u"_s);
+  playlist_manager_->Save(id, u"Saved"_s, filename, PlaylistSettings::PathType::Absolute);
+
+  // The items are read in the database thread, the CUE sheet waits for the file threads.
+  QSignalSpy spy(&*playlist_backend_, &PlaylistBackend::PlaylistSaved);
+  playlist_backend_->NotifyPlaylistSavedAsync(id, 1);
+  ASSERT_TRUE(spy.wait(5000));
+  QCoreApplication::processEvents();
+  EXPECT_FALSE(QFile::exists(filename));
+
+  release_threads.dismiss();
+  semaphore->release(thread_count);
+  ASSERT_TRUE(QTest::qWaitFor([&filename]() { return QFile::exists(filename); }, 5000));
+
+  QFile file(filename);
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  const QString data = QString::fromUtf8(file.readAll());
+  EXPECT_TRUE(data.contains("CUE title"_L1)) << data.toStdString();
+  EXPECT_FALSE(data.contains("Saved title"_L1)) << data.toStdString();
+
+}
+
 // Shows the playlist in the view like PlaylistContainer::SetViewModel() does when the current playlist changes.
 void ShowPlaylist(PlaylistView *view, Playlist *playlist) {
   playlist->IgnoreSorting(true);
