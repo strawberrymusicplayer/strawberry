@@ -1440,6 +1440,21 @@ TEST_F(PlaylistViewTest, RatingIsNotShownWhileCtrlOrShiftIsHeld) {
     EXPECT_FALSE(rating_delegate->is_mouse_over());
   }
 
+  // Ctrl or Shift can be pressed while another widget has the keyboard focus, then clicking with them stops showing the rating, and doesn't set it.
+  const float rating = playlist.item_at(0)->EffectiveMetadata().rating();
+  for (const Qt::KeyboardModifiers modifiers : {Qt::KeyboardModifiers(Qt::ControlModifier), Qt::KeyboardModifiers(Qt::ShiftModifier)}) {
+    SCOPED_TRACE(static_cast<int>(modifiers));
+    move_mouse(Qt::NoModifier);
+    ASSERT_TRUE(rating_delegate->is_mouse_over());
+    const QPointF pos(rect.center());
+    QMouseEvent press_event(QEvent::MouseButtonPress, pos, view.viewport()->mapToGlobal(pos), Qt::LeftButton, Qt::LeftButton, modifiers);
+    QCoreApplication::sendEvent(view.viewport(), &press_event);
+    QMouseEvent release_event(QEvent::MouseButtonRelease, pos, view.viewport()->mapToGlobal(pos), Qt::LeftButton, Qt::NoButton, modifiers);
+    QCoreApplication::sendEvent(view.viewport(), &release_event);
+    EXPECT_FALSE(rating_delegate->is_mouse_over());
+    EXPECT_FLOAT_EQ(rating, playlist.item_at(0)->EffectiveMetadata().rating());
+  }
+
 }
 
 // Regression test: the context menu opened with the keyboard was shown at the current index, which has no rectangle when its column is hidden, so the menu was shown at the top left of the playlist.

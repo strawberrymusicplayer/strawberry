@@ -1058,6 +1058,11 @@ void PlaylistView::mousePressEvent(QMouseEvent *event) {
     return;
   }
 
+  // Ctrl or Shift can be pressed while another widget has the keyboard focus, then the rating shown while hovering is still shown, but clicking changes the selection, so the songs would look rated.
+  if (event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) {
+    RatingHoverOut();
+  }
+
   QModelIndex idx = indexAt(event->pos());
   if (idx.isValid()) {
     switch (event->button()) {
