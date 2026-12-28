@@ -255,6 +255,78 @@ TEST_F(PlaylistBackendTest, RestoredCueItemKeepsIdAndUserSetData) {
 
 }
 
+// Regression test: a track of a CUE sheet added as a file got the song from the collection when its folder was added to the collection later, so it was shown as a collection song which couldn't be rated.
+TEST_F(PlaylistBackendTest, RestoredCueItemStaysFileWhenInCollection) {
+
+  const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
+  const QString audio_path = temp_dir_.filePath(u"album.flac"_s);
+  {
+    QFile cue_file(cue_path);
+    ASSERT_TRUE(cue_file.open(QIODevice::WriteOnly));
+    cue_file.write("FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"CUE title\"\n    INDEX 01 00:00:00\n");
+  }
+  const int playlist_id = SaveCueSongPlaylist(cue_path, audio_path);
+  ASSERT_NE(-1, playlist_id);
+
+  collection_backend_->AddDirectory(temp_dir_.path());
+  Song collection_song(Song::Source::Collection);
+  collection_song.Init(u"CUE title"_s, u"Artist"_s, u"Album"_s, 0, 180'000'000'000LL);
+  collection_song.set_url(QUrl::fromLocalFile(audio_path));
+  collection_song.set_cue_path(cue_path);
+  collection_song.set_directory_id(1);
+  collection_song.set_filetype(Song::FileType::FLAC);
+  collection_song.set_mtime(1);
+  collection_song.set_ctime(1);
+  collection_song.set_filesize(1);
+  collection_song.set_valid(true);
+  collection_backend_->AddOrUpdateSongs(SongList() << collection_song);
+  ASSERT_TRUE(collection_backend_->GetSongByUrl(QUrl::fromLocalFile(audio_path), 0).is_valid());
+
+  const PlaylistItemPtrList items = playlist_backend_->GetPlaylistItems(playlist_id);
+  ASSERT_EQ(1, items.count());
+  const PlaylistItemPtr item = items.first();
+  EXPECT_EQ(Song::Source::LocalFile, item->source());
+  const Song song = item->EffectiveMetadata();
+  EXPECT_EQ(u"CUE title"_s, song.title());
+  EXPECT_EQ(cue_path, song.cue_path());
+  EXPECT_EQ(Song::Source::LocalFile, song.source());
+  EXPECT_EQ(-1, song.id());
+
+}
+
+// Regression test: a track of a CUE sheet which was saved with the song from the collection got its row in the saved playlist as collection ID when the CUE sheet was missing, so a copy of it was another song in the collection.
+TEST_F(PlaylistBackendTest, SavedCueItemWithCollectionSongIsRestoredAsFile) {
+
+  // The CUE sheet doesn't exist.
+  const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
+
+  const PlaylistItemPtr item = PlaylistItem::NewFromSource(Song::Source::LocalFile);
+  Song collection_song(Song::Source::Collection);
+  collection_song.Init(u"Saved title"_s, u"Artist"_s, u"Album"_s, 0, 180'000'000'000LL);
+  collection_song.set_id(10);
+  collection_song.set_directory_id(1);
+  collection_song.set_url(QUrl::fromLocalFile(temp_dir_.filePath(u"album.flac"_s)));
+  collection_song.set_cue_path(cue_path);
+  collection_song.set_filetype(Song::FileType::FLAC);
+  collection_song.set_valid(true);
+  item->SetOriginalMetadata(collection_song);
+
+  const int playlist_id = playlist_backend_->CreatePlaylist(u"CUE"_s, QString());
+  ASSERT_NE(-1, playlist_id);
+  playlist_backend_->SavePlaylist(playlist_id, PlaylistItemSaveDataList() << item->CreateSaveData(), -1, nullptr);
+
+  const PlaylistItemPtrList items = playlist_backend_->GetPlaylistItems(playlist_id);
+  ASSERT_EQ(1, items.count());
+  const Song song = items.first()->EffectiveMetadata();
+  EXPECT_EQ(u"Saved title"_s, song.title());
+  EXPECT_EQ(cue_path, song.cue_path());
+  EXPECT_EQ(Song::Source::LocalFile, song.source());
+  EXPECT_EQ(-1, song.id());
+  EXPECT_EQ(-1, song.directory_id());
+  EXPECT_EQ(Song::Source::LocalFile, items.first()->Copy()->source());
+
+}
+
 // Regression test: a saved play count of 0 and a saved rating of 0 or not set were replaced with the ones of the audio file, which all the tracks of the CUE sheet share.
 TEST_F(PlaylistBackendTest, RestoredCueItemKeepsZeroPlaycountAndRating) {
 

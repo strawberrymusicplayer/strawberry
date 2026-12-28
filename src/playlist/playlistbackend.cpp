@@ -339,9 +339,6 @@ void PlaylistBackend::RestoreCueData(PlaylistItemPtrList &playlist_items, const 
     item = RestoreCueData(item, state);
   }
 
-  // The songs of the CUE sheets are looked up in the collection.
-  CloseInConcurrentThread();
-
 }
 
 // If song had a CUE and the CUE still exists, the metadata from it will be applied here.
@@ -349,7 +346,7 @@ void PlaylistBackend::RestoreCueData(PlaylistItemPtrList &playlist_items, const 
 
 PlaylistItemPtr PlaylistBackend::RestoreCueData(PlaylistItemPtr item, SharedPtr<NewSongFromQueryState> state) {
 
-  // We need collection to run a CueParser; also, this method applies only to file-type PlaylistItems
+  // This method applies only to file-type PlaylistItems
   if (item->source() != Song::Source::LocalFile) return item;
 
   CueParser cue_parser(tagger_client_, collection_backend_);
@@ -368,7 +365,8 @@ PlaylistItemPtr PlaylistBackend::RestoreCueData(PlaylistItemPtr item, SharedPtr<
       // A CUE sheet which can't be read is remembered too, so it's only tried once for all its tracks, that can take long on an unreachable network share.
       QFile cue_file(cue_path);
       if (cue_file.exists() && cue_file.open(QIODevice::ReadOnly)) {
-        songs = cue_parser.Load(&cue_file, cue_path, QDir(cue_path.section(u'/', 0, -2))).songs;
+        // The tracks are not looked up in the collection, the item is still a file when its folder was added to the collection, and a file item with a collection song can't be rated, and its plays are not counted.
+        songs = cue_parser.Load(&cue_file, cue_path, QDir(cue_path.section(u'/', 0, -2)), false).songs;
         cue_file.close();
       }
       state->cached_cues_[cue_path] = songs;
