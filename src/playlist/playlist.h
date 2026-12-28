@@ -488,6 +488,8 @@ class Playlist : public QAbstractListModel {
   static PlaylistItemPtrList UndoCommandItems(const QUndoCommand *undo_command);
   // Updates an item which is not in the playlist, if its collection song is one of the songs.
   static void UpdateCollectionItem(const PlaylistItemPtr &item, const QHash<int, Song> &songs_by_id);
+  // Maps each item to its first row, like PlaylistItemPtrList::indexOf(), for looking up the rows of many items without scanning the list for each item.
+  static QHash<const PlaylistItem*, int> FirstRowsOfItems(const PlaylistItemPtrList &items);
   // Returns true if the rows, in ascending order, are moved to where they already are.
   bool RowsStayInPlace(const QList<int> &source_rows, const int pos) const;
   void MoveItemsWithoutUndo(const QList<int> &source_rows, int pos);

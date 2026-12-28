@@ -131,19 +131,6 @@ constexpr int kMaxPlayedIndexes = 100;
 
 constexpr int kFileThreadCount = 4;
 
-// Maps each item to its first row, like PlaylistItemPtrList::indexOf(), for looking up the rows of many items without scanning the list for each item.
-QHash<const PlaylistItem*, int> FirstRowsOfItems(const PlaylistItemPtrList &items) {
-
-  QHash<const PlaylistItem*, int> rows;
-  rows.reserve(items.size());
-  for (int i = 0; i < items.size(); ++i) {
-    const PlaylistItem *item = &*items[i];
-    if (!rows.contains(item)) rows.insert(item, i);
-  }
-  return rows;
-
-}
-
 }  // namespace
 
 Playlist::Playlist(const SharedPtr<TaskManager> task_manager,
@@ -2293,6 +2280,18 @@ void Playlist::SetSortState(const bool is_sorted, const Column sort_column, cons
   if (changed && playlist_backend_) {
     playlist_backend_->SavePlaylistSortAsync(id_, is_sorted_ ? static_cast<int>(sort_column_) : -1, sort_order_);
   }
+
+}
+
+QHash<const PlaylistItem*, int> Playlist::FirstRowsOfItems(const PlaylistItemPtrList &items) {
+
+  QHash<const PlaylistItem*, int> rows;
+  rows.reserve(items.size());
+  for (int i = 0; i < items.size(); ++i) {
+    const PlaylistItem *item = &*items[i];
+    if (!rows.contains(item)) rows.insert(item, i);
+  }
+  return rows;
 
 }
 
