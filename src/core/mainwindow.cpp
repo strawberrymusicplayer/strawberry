@@ -1582,6 +1582,7 @@ void MainWindow::MediaStopped() {
 
 }
 
+// Playback can start paused, like when it's resumed at startup, so the slider is enabled here too, not only when playing.
 void MainWindow::MediaPaused() {
 
   ui_->action_stop->setEnabled(true);
@@ -1590,6 +1591,9 @@ void MainWindow::MediaPaused() {
   ui_->action_play_pause->setText(tr("Play"));
 
   ui_->action_play_pause->setEnabled(true);
+
+  const PlaylistItemPtr item = app_->player()->GetCurrentItem();
+  ui_->track_slider->SetCanSeek(item && !(item->options() & PlaylistItem::Option::SeekDisabled));
 
   if (!track_position_timer_->isActive()) {
     track_position_timer_->start();
