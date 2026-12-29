@@ -36,7 +36,7 @@
 
 const char *TurbineAnalyzer::kName = QT_TRANSLATE_NOOP("AnalyzerContainer", "Turbine");
 
-TurbineAnalyzer::TurbineAnalyzer(QWidget *parent) : BoomAnalyzer(parent) {}
+TurbineAnalyzer::TurbineAnalyzer(QWidget *parent) : BoomBaseAnalyzer(parent) {}
 
 double TurbineAnalyzer::BarHeight(const float value) const {
 

@@ -667,6 +667,7 @@ set(SOURCES
   src/analyzer/analyzerbase.cpp
   src/analyzer/analyzercontainer.cpp
   src/analyzer/blockanalyzer.cpp
+  src/analyzer/boombaseanalyzer.cpp
   src/analyzer/boomanalyzer.cpp
   src/analyzer/turbineanalyzer.cpp
   src/analyzer/sonogramanalyzer.cpp
@@ -1023,6 +1024,7 @@ set(HEADERS
   src/analyzer/analyzerbase.h
   src/analyzer/analyzercontainer.h
   src/analyzer/blockanalyzer.h
+  src/analyzer/boombaseanalyzer.h
   src/analyzer/boomanalyzer.h
   src/analyzer/turbineanalyzer.h
   src/analyzer/sonogramanalyzer.h

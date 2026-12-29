@@ -24,11 +24,11 @@
 #ifndef TURBINEANALYZER_H
 #define TURBINEANALYZER_H
 
-#include "boomanalyzer.h"
+#include "boombaseanalyzer.h"
 
 class QPainter;
 
-class TurbineAnalyzer : public BoomAnalyzer {
+class TurbineAnalyzer : public BoomBaseAnalyzer {
   Q_OBJECT
 
  public:

@@ -168,8 +168,8 @@ Copyright: 2003-2005, Max Howell <max.howell@methylblue.com>
            2010, 2014, John Maguire <john.maguire@gmail.com>
 License: GPL-2+
 
-Files: src/analyzer/boomanalyzer.cpp
-       src/analyzer/boomanalyzer.h
+Files: src/analyzer/boombaseanalyzer.*
+       src/analyzer/boomanalyzer.*
 Copyright: 2004, Max Howell <max.howell@methylblue.com>
            2009-2010, David Sansome <davidsansome@gmail.com>
            2010, 2014, John Maguire <john.maguire@gmail.com>

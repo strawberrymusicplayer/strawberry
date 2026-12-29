@@ -26,18 +26,13 @@
 #ifndef BOOMANALYZER_H
 #define BOOMANALYZER_H
 
-#include "analyzerbase.h"
-
-#include <QtGlobal>
 #include <QObject>
-#include <QPixmap>
-#include <QPainter>
-#include <QColor>
+
+#include "boombaseanalyzer.h"
 
 class QWidget;
-class QResizeEvent;
 
-class BoomAnalyzer : public AnalyzerBase {
+class BoomAnalyzer : public BoomBaseAnalyzer {
   Q_OBJECT
 
  public:
@@ -45,38 +40,9 @@ class BoomAnalyzer : public AnalyzerBase {
 
   static const char *kName;
 
-  void transform(Scope &s) override;
-  void analyze(QPainter &p, const Scope &scope, const bool new_frame) override;
-
- public Q_SLOTS:
-  void changeK_barHeight(const int new_value);
-  void changeF_peakSpeed(const int new_value);
-
  protected:
-  void resizeEvent(QResizeEvent *e) override;
-  void paletteChange() override;
-
-  virtual double BarHeight(const float value) const;
-
-  void UpdateHeights();
-
-  virtual void DrawCanvas();
-
-  static const int kColumnWidth;
-  static const int kMaxBandCount;
-  static const int kMinBandCount;
-
-  int bands_;
-  Scope scope_;
-
-  double K_barHeight_, F_peakSpeed_, F_;
-
-  std::vector<double> bar_height_;
-  std::vector<double> peak_height_;
-  std::vector<double> peak_speed_;
-
-  QPixmap barPixmap_;
-  QPixmap canvas_;
+  double BarHeight(const float value) const override;
+  void DrawCanvas() override;
 };
 
 #endif  // BOOMANALYZER_H
