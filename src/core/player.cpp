@@ -822,6 +822,7 @@ void Player::UnPause() {
 
 }
 
+// A track without a length, like radio, can't be seeked to the start, so the previous track is played instead of doing nothing.
 void Player::RestartOrPrevious() {
 
   pause_time_ = QDateTime();
@@ -830,7 +831,8 @@ void Player::RestartOrPrevious() {
   // While the URL of another track is loading, it's the position of the track before it, and the track which is loading hasn't started yet.
   // The playing track can also be loading again because its stream URL can be expired, then it starts from the beginning when it's loaded.
   const bool other_track_loading = is_current_track_loading() && current_item_ && engine_->media_url() != current_item_->OriginalUrl();
-  if (other_track_loading || engine_->position_nanosec() < 8 * kNsecPerSec) {
+  const bool can_restart = is_current_track_loading() || engine_->length_nanosec() > 0;
+  if (other_track_loading || !can_restart || engine_->position_nanosec() < 8 * kNsecPerSec) {
     Previous();
     return;
   }

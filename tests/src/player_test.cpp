@@ -144,7 +144,7 @@ class TestEngine : public EngineBase {
   void SetVolumeSW(const uint percent) override { Q_UNUSED(percent) }
   void SetMuteSW(const bool mute) override { Q_UNUSED(mute) }
   qint64 position_nanosec() const override { return current_position_nanosec; }
-  qint64 length_nanosec() const override { return 10'000'000'000LL; }
+  qint64 length_nanosec() const override { return current_length_nanosec; }
   OutputDetailsList GetOutputsList() const override { return OutputDetailsList(); }
   bool ValidOutput(const QString &output) override {
     Q_UNUSED(output)
@@ -170,6 +170,7 @@ class TestEngine : public EngineBase {
 
   State current_state = State::Playing;
   qint64 current_position_nanosec = 1'000'000'000LL;
+  qint64 current_length_nanosec = 10'000'000'000LL;
   QList<quint64> seeked_offsets_nanosec;
   bool played_paused = false;
   quint64 played_offset_nanosec = 0;
@@ -658,6 +659,34 @@ TEST_F(PlayerTest, RestartOrPreviousWhileLoadingPlaysPreviousTrack) {
   player_->RestartOrPrevious();
   EXPECT_TRUE(engine->seeked_offsets_nanosec.isEmpty());
   EXPECT_EQ(0, playlist_manager_->active()->current_row());
+
+}
+
+TEST_F(PlayerTest, RestartOrPreviousRestartsTrackWithLength) {
+
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  SecondTrackLoaded();
+  engine->current_position_nanosec = 9'000'000'000LL;
+
+  player_->RestartOrPrevious();
+  EXPECT_EQ(QList<quint64>() << 0, engine->seeked_offsets_nanosec);
+  EXPECT_EQ(1, playlist_manager_->active()->current_row());
+
+}
+
+// Regression test: nothing happened for a track without a length, like radio, after it had played for a while, since it can't be seeked.
+TEST_F(PlayerTest, RestartOrPreviousPlaysPreviousTrackWithoutLength) {
+
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  SecondTrackLoaded();
+  engine->current_position_nanosec = 9'000'000'000LL;
+  engine->current_length_nanosec = 0;
+
+  player_->RestartOrPrevious();
+  EXPECT_TRUE(engine->seeked_offsets_nanosec.isEmpty());
+  EXPECT_EQ(0, playlist_manager_->active()->current_row());
+  LoadSucceeded(QUrl(u"test:first"_s), QUrl(u"https://example.com/first"_s));
+  EXPECT_EQ(QUrl(u"https://example.com/first"_s), engine->played_urls.constLast());
 
 }
 
