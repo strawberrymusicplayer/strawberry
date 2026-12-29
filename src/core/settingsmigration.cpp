@@ -181,7 +181,6 @@ void MigrateRemovedKeys(Settings &s) {
 
 void MigrateTranscoder(Settings &s) {
 
-
   // The WMA options were saved for the GStreamer 0.10 encoder "ffenc_wmav2", which is "avenc_wmav2" now.
   // Settings which are already saved for the new encoder are kept, they are newer.
   const QString legacy_prefix = u"ffenc_wmav2"_s;
@@ -214,7 +213,6 @@ void MigrateTranscoder(Settings &s) {
   }
 
   s.endGroup();
-
 
 }
 
