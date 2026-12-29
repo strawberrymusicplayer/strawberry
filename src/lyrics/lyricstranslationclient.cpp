@@ -295,19 +295,19 @@ quint64 LyricsTranslationClient::Translate(const LyricsTranslationStorage::Lyric
     return id_;
   }
 
-  if (const LyricsTranslationStorage::Translation *translation = translations_cache_.object(lyrics_.Hash())) {
-    EmitFinishedLater(TranslatedLines(*translation), QString());
-    return id_;
-  }
-
-  storage_->Load(lyrics_, ServiceId(), config_.language, [this, id = id_](const std::optional<LyricsTranslationStorage::Translation> &translation, const bool saved) {
+  storage_->Load(lyrics_, ServiceId(), config_.language, [this, id = id_](const std::optional<LyricsTranslationStorage::Translation> &saved_translation, const bool saved) {
     if (!active_ || id != id_) return;
+    std::optional<LyricsTranslationStorage::Translation> translation = saved_translation;
+    if (!translation) {
+      // Another song can have the same lyrics, then the translation is reused, but it still needs to be saved for this song.
+      if (const LyricsTranslationStorage::Translation *cached_translation = translations_cache_.object(lyrics_.Hash())) translation = *cached_translation;
+    }
     if (!translation) {
       StartRequests();
       return;
     }
     // The translation is moved to where it should be when the setting was changed, so the song is not translated again.
-    if (!saved && !IsIgnored(*translation)) storage_->Save(lyrics_, *translation, false);
+    if (!saved_translation || (!saved && !IsIgnored(*translation))) storage_->Save(lyrics_, *translation, IsIgnored(*translation));
     translations_cache_.insert(lyrics_.Hash(), new LyricsTranslationStorage::Translation(*translation));
     EmitFinishedLater(TranslatedLines(*translation), QString());
   });

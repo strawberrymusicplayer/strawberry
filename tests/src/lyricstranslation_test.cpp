@@ -442,6 +442,24 @@ TEST_F(LyricsTranslationTest, SavedInTags) {
 
 }
 
+// Songs with the same lyrics are only translated once, but the translation is saved for each of them.
+TEST_F(LyricsTranslationTest, ReusedTranslationIsSavedForEachSong) {
+
+  SetStorage(LyricsSettings::kTranslationStorageLrc);
+  QTemporaryDir dir;
+  LyricsTranslationStorage::Lyrics lyrics;
+  lyrics.lines << u"Hello"_s;
+  network_->replies_ << qMakePair(200, QByteArray(R"([["Привет","en"]])"));
+  LyricsTranslationClient client(network_);
+  for (const QString &name : {u"First"_s, u"Second"_s}) {
+    lyrics.filename = dir.filePath(name + u".flac"_s);
+    EXPECT_EQ(QStringList() << u"Привет"_s, Translate(client, lyrics).at(1).toStringList());
+    EXPECT_TRUE(QFile::exists(dir.filePath(name + u".ru.lrc"_s)));
+  }
+  EXPECT_EQ(1, network_->requests_.size());
+
+}
+
 class ContextViewTranslationTest : public LyricsTranslationTest {
  protected:
   void CreateView() {
