@@ -461,6 +461,7 @@ void CollectionBackend::RemoveDirectory(const CollectionDirectory &dir) {
   DeleteSongs(FindSongsInDirectory(dir.id));
 
   ScopedTransaction transaction(&db);
+  if (!transaction.started()) return;
 
   // Delete the subdirs that were in this directory
   {
@@ -484,7 +485,7 @@ void CollectionBackend::RemoveDirectory(const CollectionDirectory &dir) {
     }
   }
 
-  transaction.Commit();
+  if (!transaction.Commit()) return;
 
   Q_EMIT DirectoryDeleted(dir);
 

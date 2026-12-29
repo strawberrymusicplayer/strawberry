@@ -376,6 +376,27 @@ TEST_F(CollectionBackendTest, DeleteSongsIsNotReportedWhenCommitFails) {
 
 }
 
+// Regression test: the directory was reported as removed when the commit failed, so it was gone from the settings and not watched anymore, but it was still in the database.
+TEST_F(CollectionBackendTest, RemoveDirectoryIsNotReportedWhenCommitFails) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+  const CollectionDirectoryList dirs = backend_->GetAllDirectories();
+  ASSERT_EQ(1, dirs.count());
+  ASSERT_NO_FATAL_FAILURE(FailCommitOnChangedSong(database_));
+  {
+    QSqlDatabase db(database_->Connect());
+    QSqlQuery q(db);
+    ASSERT_TRUE(q.exec(QStringLiteral("CREATE TRIGGER fail_commit_on_delete_directory AFTER DELETE ON %1 BEGIN INSERT INTO commit_child (parent_id) VALUES (1); END").arg(QLatin1String(CollectionManager::kDirsTable))));
+  }
+
+  QSignalSpy spy(&*backend_, &CollectionBackend::DirectoryDeleted);
+  backend_->RemoveDirectory(dirs.constFirst());
+
+  EXPECT_EQ(0, spy.count());
+  EXPECT_EQ(1, backend_->GetAllDirectories().count());
+
+}
+
 TEST_F(CollectionBackendTest, MarkSongsUnavailableIsNotReportedWhenCommitFails) {
 
   backend_->AddDirectory(u"/tmp"_s);
