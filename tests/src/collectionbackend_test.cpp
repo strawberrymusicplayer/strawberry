@@ -3110,6 +3110,56 @@ TEST_F(CollectionBackendTest, DeleteAllUpdatesTotalCounts) {
 
 }
 
+// Regression test: a song added without an album has a null album until it's read from the database, where the album is an empty string, so it was not found.
+TEST_F(CollectionBackendTest, SongsAddedWithoutAlbumAreChanged) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+
+  Song song = MakeDummySong(1);
+  song.set_url(QUrl::fromLocalFile(u"/tmp/album/song.flac"_s));
+  song.set_title(u"Title"_s);
+  song.set_artist(u"Artist"_s);
+  song.set_album(QString());
+  Song other_song = song;
+  other_song.set_url(QUrl::fromLocalFile(u"/tmp/album/other.flac"_s));
+  other_song.set_album(u"Album"_s);
+
+  QSignalSpy added_spy(&*backend_, &CollectionBackend::SongsAdded);
+  backend_->AddOrUpdateSongs(SongList() << song << other_song);
+  ASSERT_EQ(1, added_spy.count());
+  const SongList added_songs = *(reinterpret_cast<SongList*>(added_spy[0][0].data()));
+  ASSERT_EQ(2, added_songs.count());
+  const Song added_song = added_songs.first();
+  ASSERT_TRUE(added_song.album().isNull());
+  const int song_id = added_song.id();
+  const int other_song_id = added_songs.last().id();
+
+  for (const bool on : {true, false}) {
+    backend_->ForceCompilation(added_song.album(), QStringList() << added_song.artist(), QStringList() << u"/tmp/album/"_s, on);
+    EXPECT_EQ(on, backend_->GetSongById(song_id).compilation_on());
+    EXPECT_EQ(!on, backend_->GetSongById(song_id).compilation_off());
+  }
+
+  const QUrl cover_url = QUrl::fromLocalFile(u"/tmp/cover.png"_s);
+  backend_->UpdateManualAlbumArt(added_song.effective_albumartist(), added_song.album(), cover_url);
+  EXPECT_EQ(cover_url, backend_->GetSongById(song_id).art_manual());
+  backend_->UpdateEmbeddedAlbumArt(added_song.effective_albumartist(), added_song.album(), true);
+  EXPECT_TRUE(backend_->GetSongById(song_id).art_embedded());
+  backend_->ClearAlbumArt(added_song.effective_albumartist(), added_song.album(), false);
+  EXPECT_TRUE(backend_->GetSongById(song_id).art_manual().isEmpty());
+  EXPECT_FALSE(backend_->GetSongById(song_id).art_embedded());
+  backend_->UnsetAlbumArt(added_song.effective_albumartist(), added_song.album());
+  EXPECT_TRUE(backend_->GetSongById(song_id).art_unset());
+
+  // The song with an album is not changed.
+  const Song unchanged_song = backend_->GetSongById(other_song_id);
+  EXPECT_FALSE(unchanged_song.compilation_on());
+  EXPECT_FALSE(unchanged_song.compilation_off());
+  EXPECT_TRUE(unchanged_song.art_manual().isEmpty());
+  EXPECT_FALSE(unchanged_song.art_unset());
+
+}
+
 // Regression test: the songs of the artists with the album name were changed in all directories, so showing an album in various artists also changed the albums of the artists with the same name in other directories.
 TEST_F(CollectionBackendTest, ForceCompilationOnlyChangesSongsInTheDirectories) {
 

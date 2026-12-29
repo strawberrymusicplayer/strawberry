@@ -2094,7 +2094,7 @@ void CollectionBackend::UpdateEmbeddedAlbumArt(const QString &effective_albumart
     }
     q.BindValue(u":art_embedded"_s, art_embedded ? 1 : 0);
     if (!effective_albumartist.isEmpty()) q.BindValue(u":effective_albumartist"_s, effective_albumartist);
-    q.BindValue(u":album"_s, album);
+    q.BindStringValue(u":album"_s, album);
     if (!q.Exec()) {
       db_->ReportErrors(q);
       return;
@@ -2183,7 +2183,7 @@ void CollectionBackend::UpdateManualAlbumArt(const QString &effective_albumartis
     q.prepare(QStringLiteral("UPDATE %1 SET art_manual = :art_manual, art_unset = 0 WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist)));
     q.BindValue(u":art_manual"_s, art_manual.isValid() ? art_manual.toString(QUrl::FullyEncoded) : ""_L1);
     if (!effective_albumartist.isEmpty()) q.BindValue(u":effective_albumartist"_s, effective_albumartist);
-    q.BindValue(u":album"_s, album);
+    q.BindStringValue(u":album"_s, album);
     if (!q.Exec()) {
       db_->ReportErrors(q);
       return;
@@ -2213,7 +2213,7 @@ void CollectionBackend::UnsetAlbumArt(const QString &effective_albumartist, cons
     SqlQuery q(db);
     q.prepare(QStringLiteral("UPDATE %1 SET art_unset = 1, art_manual = '', art_automatic = '', art_embedded = 0 WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist)));
     if (!effective_albumartist.isEmpty()) q.BindValue(u":effective_albumartist"_s, effective_albumartist);
-    q.BindValue(u":album"_s, album);
+    q.BindStringValue(u":album"_s, album);
     if (!q.Exec()) {
       db_->ReportErrors(q);
       return;
@@ -2243,7 +2243,7 @@ void CollectionBackend::ClearAlbumArt(const QString &effective_albumartist, cons
     q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = 0, art_automatic = '', art_manual = '', art_unset = :art_unset WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist)));
     q.BindValue(u":art_unset"_s, art_unset ? 1 : 0);
     if (!effective_albumartist.isEmpty()) q.BindValue(u":effective_albumartist"_s, effective_albumartist);
-    q.BindValue(u":album"_s, album);
+    q.BindStringValue(u":album"_s, album);
     if (!q.Exec()) {
       db_->ReportErrors(q);
       return;
@@ -2268,7 +2268,7 @@ void CollectionBackend::ForceCompilation(const QString &album, const QStringList
     // The songs without an artist are only the songs of the album without an artist, not the songs of all artists, an empty artist is stored as an empty string.
     SqlQuery q(db);
     q.prepare(QStringLiteral("SELECT %1 FROM %2 WHERE album = :album AND artist = :artist AND unavailable = 0").arg(Song::kRowIdColumnSpec, songs_table_));
-    q.BindValue(u":album"_s, album);
+    q.BindStringValue(u":album"_s, album);
     q.BindStringValue(u":artist"_s, artist);
     if (!q.Exec()) {
       db_->ReportErrors(q);
