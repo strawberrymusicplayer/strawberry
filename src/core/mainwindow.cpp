@@ -3499,7 +3499,13 @@ void MainWindow::AutoCompleteTags() {
     return;
   }
 
-  autocomplete_tag_items_.clear();
+  // Get the selected songs
+  SongList songs;
+  PlaylistItemPtrList items;
+  // The dialog can still be open for other songs, then their items are kept, so they are reloaded when it's accepted.
+  if (!GetSelectedPlaylistSongs(songs, items)) return;
+
+  autocomplete_tag_items_ = items;
   autocomplete_tag_playlist_ = app_->playlist_manager()->current();
 
   // Create the tag fetching stuff if it hasn't been already
@@ -3515,23 +3521,7 @@ void MainWindow::AutoCompleteTags() {
     QObject::connect(&*track_selection_dialog_, &TrackSelectionDialog::Error, this, &MainWindow::ShowErrorDialog);
   }
 
-  // Get the selected songs and start fetching tags for them
-  SongList songs;
-  const QModelIndexList proxy_indexes = ui_->playlist->view()->selectionModel()->selectedRows();
-  for (const QModelIndex &proxy_index : proxy_indexes) {
-    const QModelIndex source_index = app_->playlist_manager()->current()->filter()->mapToSource(proxy_index);
-    if (!source_index.isValid()) continue;
-    PlaylistItemPtr item = app_->playlist_manager()->current()->item_at(source_index.row());
-    if (!item) continue;
-    Song song = item->OriginalMetadata();
-    if (song.IsEditable()) {
-      songs << song;
-      autocomplete_tag_items_ << item;
-    }
-  }
-
-  if (songs.isEmpty()) return;
-
+  // Start fetching tags for the songs
   track_selection_dialog_->Init(songs);
   tag_fetcher_->StartFetch(songs);
   track_selection_dialog_->show();
