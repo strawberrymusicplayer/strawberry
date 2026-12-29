@@ -96,7 +96,6 @@
 #include "utilities/mimeutils.h"
 #include "utilities/lrcutils.h"
 #include "utilities/imageutils.h"
-#include "utilities/coverutils.h"
 #include "utilities/coveroptions.h"
 #include "tagger/taggerclient.h"
 #include "tagger/tagid3v2version.h"
@@ -1070,14 +1069,15 @@ void TagEditor::Save() {
               cover_url = ref.cover_result_.cover_url;
             }
             else {
-              QString cover_hash = QString::fromLatin1(CoverUtils::Sha1CoverHash(ref.current_.effective_albumartist(), ref.current_.album()).toHex());
-              if (cover_urls.contains(cover_hash)) {
-                cover_url = cover_urls[cover_hash];
+              // Songs with the same cover file, like the songs of a disc, share the cover, so it's only saved once.
+              const QString cover_filepath = album_cover_choice_controller_->CoverFilePath(ref.current_, ref.cover_result_.cover_url);
+              if (cover_urls.contains(cover_filepath)) {
+                cover_url = cover_urls.value(cover_filepath);
               }
               else {
                 cover_url = album_cover_choice_controller_->SaveCoverToFileAutomatic(ref.current_, ref.cover_result_);
                 if (cover_url.isValid()) {
-                  cover_urls.insert(cover_hash, cover_url);
+                  cover_urls.insert(cover_filepath, cover_url);
                 }
               }
             }

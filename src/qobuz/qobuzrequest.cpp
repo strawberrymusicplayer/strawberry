@@ -1383,7 +1383,7 @@ void QobuzRequest::AddAlbumCoverRequest(const Song &song) {
 
   AlbumCoverRequest request;
   request.url = cover_url;
-  request.filename = CoverUtils::CoverFilePath(CoverOptions(), song.source(), song.effective_albumartist(), song.effective_album(), song.album_id(), QString(), cover_url);
+  request.filename = CoverUtils::CoverFilePath(CoverOptions(), song.source(), song.effective_albumartist(), song.effective_album(), song.disc(), song.album_id(), QString(), cover_url);
   if (request.filename.isEmpty()) return;
 
   album_covers_requests_sent_.insert(cover_url, song.song_id());

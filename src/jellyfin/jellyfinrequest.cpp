@@ -711,7 +711,7 @@ void JellyfinRequest::AddAlbumCoverRequest(const Song &song) {
   request.image_id = image_id;
   request.url = cover_url;
   // The filename already includes the image tag from the cover URL.
-  request.filename = cover_path + QLatin1Char('/') + CoverUtils::CoverFilenameFromSource(Song::Source::Jellyfin, cover_url, song.effective_albumartist(), song.album(), image_item_id, u"jpg"_s);
+  request.filename = cover_path + QLatin1Char('/') + CoverUtils::CoverFilenameFromSource(Song::Source::Jellyfin, cover_url, song.effective_albumartist(), song.album(), song.disc(), image_item_id, u"jpg"_s);
   if (request.filename.isEmpty()) return;
 
   // The cover is already in the cache, so reuse it instead of re-downloading it on every catalog load.

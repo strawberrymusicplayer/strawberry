@@ -512,7 +512,7 @@ void PlexRequest::AddAlbumCoverRequest(const Song &song) {
   AlbumCoverRequest request;
   request.image_id = image_id;
   request.url = cover_url;
-  request.filename = cover_path + QLatin1Char('/') + CoverUtils::CoverFilenameFromSource(Song::Source::Plex, cover_url, song.effective_albumartist(), song.album(), image_id, u"jpg"_s);
+  request.filename = cover_path + QLatin1Char('/') + CoverUtils::CoverFilenameFromSource(Song::Source::Plex, cover_url, song.effective_albumartist(), song.album(), song.disc(), image_id, u"jpg"_s);
 
   // The cover is already in the cache, so reuse it instead of downloading it on every sync.
   if (QFile::exists(request.filename)) {

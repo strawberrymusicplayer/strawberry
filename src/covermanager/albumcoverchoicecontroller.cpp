@@ -704,7 +704,7 @@ void AlbumCoverChoiceController::AlbumCoverFetched(const quint64 id, const Album
         SaveCoverEmbeddedToCollectionSongs(song, result);
         continue;
       }
-      const QString cover_filepath = CoverUtils::CoverFilePath(cover_options_, song.source(), song.effective_albumartist(), song.effective_album(), song.album_id(), QFileInfo(song.url().toLocalFile()).path(), result.cover_url, u"jpg"_s);
+      const QString cover_filepath = CoverFilePath(song, result.cover_url);
       if (!cover_urls.contains(cover_filepath)) {
         cover_urls.insert(cover_filepath, SaveCoverToFileAutomatic(song, result));
       }
@@ -848,11 +848,19 @@ void AlbumCoverChoiceController::LoadCurrentAlbumCover(const Song &song) {
 
 }
 
+// Returns the file SaveCoverToFileAutomatic() saves the cover of the song to, unless the file exists and is not overwritten.
+QString AlbumCoverChoiceController::CoverFilePath(const Song &song, const QUrl &cover_url) const {
+
+  return CoverUtils::CoverFilePath(cover_options_, song.source(), song.effective_albumartist(), song.effective_album(), song.disc(), song.album_id(), QFileInfo(song.url().toLocalFile()).path(), cover_url, u"jpg"_s);
+
+}
+
 QUrl AlbumCoverChoiceController::SaveCoverToFileAutomatic(const Song &song, const AlbumCoverImageResult &result, const bool force_overwrite) {
 
   return SaveCoverToFileAutomatic(song.source(),
                                   song.effective_albumartist(),
                                   song.effective_album(),
+                                  song.disc(),
                                   song.album_id(),
                                   QFileInfo(song.url().toLocalFile()).path(),
                                   result,
@@ -863,12 +871,13 @@ QUrl AlbumCoverChoiceController::SaveCoverToFileAutomatic(const Song &song, cons
 QUrl AlbumCoverChoiceController::SaveCoverToFileAutomatic(const Song::Source source,
                                                           const QString &artist,
                                                           const QString &album,
+                                                          const int disc,
                                                           const QString &album_id,
                                                           const QString &album_dir,
                                                           const AlbumCoverImageResult &result,
                                                           const bool force_overwrite) {
 
-  QString filepath = CoverUtils::CoverFilePath(cover_options_, source, artist, album, album_id, album_dir, result.cover_url, u"jpg"_s);
+  QString filepath = CoverUtils::CoverFilePath(cover_options_, source, artist, album, disc, album_id, album_dir, result.cover_url, u"jpg"_s);
   if (filepath.isEmpty()) return QUrl();
 
   QFile file(filepath);

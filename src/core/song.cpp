@@ -1792,16 +1792,9 @@ void Song::InitArtManual() {
     }();
     const int source = static_cast<int>(d->source_);
     const QString image_cache_dir = source >= 0 && source < kSourceCount ? image_cache_dirs[static_cast<size_t>(source)] : ImageCacheDir(d->source_);
-    const QString path = image_cache_dir + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHash(effective_albumartist(), effective_album()).toHex()) + u".jpg"_s;
+    const QString path = image_cache_dir + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHash(effective_albumartist(), effective_album(), disc()).toHex()) + u".jpg"_s;
     if (QFile::exists(path)) {
       d->art_manual_ = QUrl::fromLocalFile(path);
-    }
-    else {
-      // The covers saved before have the hash without a separator between the artist and album as filename.
-      const QString path_without_separator = image_cache_dir + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHashWithoutSeparator(effective_albumartist(), effective_album()).toHex()) + u".jpg"_s;
-      if (QFile::exists(path_without_separator)) {
-        d->art_manual_ = QUrl::fromLocalFile(path_without_separator);
-      }
     }
   }
 
@@ -1884,7 +1877,7 @@ void Song::InitFromItdb(Itdb_Track *track, const QString &prefix) {
       QString cover_path = ImageCacheDir(Source::Device);
       QDir dir(cover_path);
       if (!dir.exists()) dir.mkpath(cover_path);
-      QString cover_file = cover_path + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHash(effective_albumartist(), effective_album()).toHex()) + u".jpg"_s;
+      QString cover_file = cover_path + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHash(effective_albumartist(), effective_album(), disc()).toHex()) + u".jpg"_s;
       GError *error = nullptr;
       if (dir.exists() && gdk_pixbuf_save(pixbuf, cover_file.toUtf8().constData(), "jpeg", &error, nullptr)) {
         d->art_manual_ = QUrl::fromLocalFile(cover_file);

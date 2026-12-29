@@ -143,8 +143,10 @@ class AlbumCoverChoiceController : public QWidget {
 
   QUrl SaveCoverAutomatic(Song &song, const AlbumCoverImageResult &result);
 
+  QString CoverFilePath(const Song &song, const QUrl &cover_url) const;
+
   QUrl SaveCoverToFileAutomatic(const Song &song, const AlbumCoverImageResult &result, const bool force_overwrite = false);
-  QUrl SaveCoverToFileAutomatic(const Song::Source source, const QString &artist, const QString &album, const QString &album_id, const QString &album_dir, const AlbumCoverImageResult &result, const bool force_overwrite = false);
+  QUrl SaveCoverToFileAutomatic(const Song::Source source, const QString &artist, const QString &album, const int disc, const QString &album_id, const QString &album_dir, const AlbumCoverImageResult &result, const bool force_overwrite = false);
 
   void SaveCoverEmbeddedToCollectionSongs(const Song &song, const AlbumCoverImageResult &result);
   void SaveCoverEmbeddedToCollectionSongs(const Song &song, const QString &cover_filename, const QByteArray &image_data = QByteArray(), const QString &mime_type = QString());

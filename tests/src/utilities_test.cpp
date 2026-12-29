@@ -941,17 +941,17 @@ TEST(UtilitiesTest, CoverFilenameFromId) {
   EXPECT_NE(hashed_filename, CoverUtils::FilenameFromId(hash_as_id));
   EXPECT_NE(hashed_filename, CoverUtils::FilenameFromId(hashed_filename));
 
-  const QString subsonic_filename = CoverUtils::CoverFilenameFromSource(Song::Source::Subsonic, QUrl(), u"Artist"_s, u"Album"_s, u"../../x"_s, u"jpg"_s);
+  const QString subsonic_filename = CoverUtils::CoverFilenameFromSource(Song::Source::Subsonic, QUrl(), u"Artist"_s, u"Album"_s, -1, u"../../x"_s, u"jpg"_s);
   EXPECT_FALSE(subsonic_filename.contains(u'/'));
   EXPECT_TRUE(subsonic_filename.endsWith(u".jpg"_s));
 
-  EXPECT_EQ(u"12345-1280x1280.jpg"_s, CoverUtils::CoverFilenameFromSource(Song::Source::Tidal, QUrl(u"https://resources.tidal.com/images/a/b/c/1280x1280.jpg"_s), u"Artist"_s, u"Album"_s, u"12345"_s, QString()));
-  const QString tidal_filename = CoverUtils::CoverFilenameFromSource(Song::Source::Tidal, QUrl(u"https://example.com/images/..%5C..%5Cx"_s), u"Artist"_s, u"Album"_s, u"12345"_s, u"jpg"_s);
+  EXPECT_EQ(u"12345-1280x1280.jpg"_s, CoverUtils::CoverFilenameFromSource(Song::Source::Tidal, QUrl(u"https://resources.tidal.com/images/a/b/c/1280x1280.jpg"_s), u"Artist"_s, u"Album"_s, -1, u"12345"_s, QString()));
+  const QString tidal_filename = CoverUtils::CoverFilenameFromSource(Song::Source::Tidal, QUrl(u"https://example.com/images/..%5C..%5Cx"_s), u"Artist"_s, u"Album"_s, -1, u"12345"_s, u"jpg"_s);
   EXPECT_FALSE(tidal_filename.contains(u'\\'));
   EXPECT_FALSE(tidal_filename.contains(u'/'));
 
   const QString long_id(256, u'a');
-  const QString jellyfin_filename = CoverUtils::CoverFilenameFromSource(Song::Source::Jellyfin, QUrl(u"https://example.com/Items/"_s + long_id + u"/Images/"_s + long_id + u"?tag="_s + long_id), u"Artist"_s, u"Album"_s, long_id, u"jpg"_s);
+  const QString jellyfin_filename = CoverUtils::CoverFilenameFromSource(Song::Source::Jellyfin, QUrl(u"https://example.com/Items/"_s + long_id + u"/Images/"_s + long_id + u"?tag="_s + long_id), u"Artist"_s, u"Album"_s, -1, long_id, u"jpg"_s);
   EXPECT_LT(jellyfin_filename.length(), 255);
 
 }
@@ -959,12 +959,22 @@ TEST(UtilitiesTest, CoverFilenameFromId) {
 // Regression test: the artist and album were hashed without a separator, so artist "AB" with album "C" had the same cover file as artist "A" with album "BC".
 TEST(UtilitiesTest, Sha1CoverHashSeparatesArtistAndAlbum) {
 
-  EXPECT_NE(CoverUtils::Sha1CoverHash(u"AB"_s, u"C"_s), CoverUtils::Sha1CoverHash(u"A"_s, u"BC"_s));
+  EXPECT_NE(CoverUtils::Sha1CoverHash(u"AB"_s, u"C"_s, -1), CoverUtils::Sha1CoverHash(u"A"_s, u"BC"_s, -1));
   // The case doesn't matter.
-  EXPECT_EQ(CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s), CoverUtils::Sha1CoverHash(u"ARTIST"_s, u"album"_s));
-  EXPECT_EQ(QByteArray::fromHex("f1a9e0e9b1deb673780ac739d7bdef81a28c6f12"), CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s));
-  // The hash used before is kept for finding the covers saved before.
-  EXPECT_EQ(QByteArray::fromHex("6f1c1ff8a7b2ed18beb1fd613f43576c95cfea6c"), CoverUtils::Sha1CoverHashWithoutSeparator(u"Artist"_s, u"Album"_s));
+  EXPECT_EQ(CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, -1), CoverUtils::Sha1CoverHash(u"ARTIST"_s, u"album"_s, -1));
+  EXPECT_EQ(QByteArray::fromHex("f1a9e0e9b1deb673780ac739d7bdef81a28c6f12"), CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, -1));
+
+}
+
+TEST(UtilitiesTest, Sha1CoverHashUsesDisc) {
+
+  const QByteArray hash_without_disc = CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, -1);
+  EXPECT_EQ(hash_without_disc, CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, 0));
+  EXPECT_NE(hash_without_disc, CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, 1));
+  EXPECT_NE(CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, 1), CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, 2));
+  // The disc is separated from the album.
+  EXPECT_NE(CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album1"_s, -1), CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, 1));
+  EXPECT_NE(CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album1"_s, 2), CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, 12));
 
 }
 
@@ -988,8 +998,8 @@ TEST(UtilitiesTest, CoverFilePathIsEmptyWhenDirectoryCantBeCreated) {
   options.cover_pattern = u"%albumartist-%album"_s;
   options.cover_lowercase = true;
 
-  EXPECT_TRUE(CoverUtils::CoverFilePath(options, Song::Source::Collection, u"Artist"_s, u"Album"_s, QString(), filename + u"/album"_s, QUrl(), u"jpg"_s).isEmpty());
-  EXPECT_EQ(temp_dir.filePath(u"album/artist-album.jpg"_s), CoverUtils::CoverFilePath(options, Song::Source::Collection, u"Artist"_s, u"Album"_s, QString(), temp_dir.filePath(u"album"_s), QUrl(), u"jpg"_s));
+  EXPECT_TRUE(CoverUtils::CoverFilePath(options, Song::Source::Collection, u"Artist"_s, u"Album"_s, -1, QString(), filename + u"/album"_s, QUrl(), u"jpg"_s).isEmpty());
+  EXPECT_EQ(temp_dir.filePath(u"album/artist-album.jpg"_s), CoverUtils::CoverFilePath(options, Song::Source::Collection, u"Artist"_s, u"Album"_s, -1, QString(), temp_dir.filePath(u"album"_s), QUrl(), u"jpg"_s));
 
 }
 
@@ -1005,8 +1015,8 @@ TEST(UtilitiesTest, CoverFilePathDoesNotReplaceVariablesInTags) {
   options.cover_pattern = u"%albumartist_%album_%artist"_s;
   options.cover_lowercase = false;
 
-  EXPECT_EQ(temp_dir.filePath(u"%album_Title_%album.jpg"_s), CoverUtils::CoverFilePath(options, Song::Source::Collection, u"%album"_s, u"Title"_s, QString(), temp_dir.path(), QUrl(), u"jpg"_s));
-  EXPECT_EQ(temp_dir.filePath(u"Artist_%artist_Artist.jpg"_s), CoverUtils::CoverFilePath(options, Song::Source::Collection, u"Artist"_s, u"%artist"_s, QString(), temp_dir.path(), QUrl(), u"jpg"_s));
+  EXPECT_EQ(temp_dir.filePath(u"%album_Title_%album.jpg"_s), CoverUtils::CoverFilePath(options, Song::Source::Collection, u"%album"_s, u"Title"_s, -1, QString(), temp_dir.path(), QUrl(), u"jpg"_s));
+  EXPECT_EQ(temp_dir.filePath(u"Artist_%artist_Artist.jpg"_s), CoverUtils::CoverFilePath(options, Song::Source::Collection, u"Artist"_s, u"%artist"_s, -1, QString(), temp_dir.path(), QUrl(), u"jpg"_s));
 
 }
 
@@ -1024,7 +1034,7 @@ TEST(UtilitiesTest, CoverFilePathFromPatternIsNotHiddenOrReserved) {
 
   const auto cover_filename = [&options, &temp_dir](const QString &pattern, const QString &artist, const QString &album) {
     options.cover_pattern = pattern;
-    return QFileInfo(CoverUtils::CoverFilePath(options, Song::Source::Collection, artist, album, QString(), temp_dir.path(), QUrl(), u"jpg"_s)).fileName();
+    return QFileInfo(CoverUtils::CoverFilePath(options, Song::Source::Collection, artist, album, -1, QString(), temp_dir.path(), QUrl(), u"jpg"_s)).fileName();
   };
 
   EXPECT_EQ(u"And You Will Know Us by the Trail of Dead-Album.jpg"_s, cover_filename(u"%albumartist-%album"_s, u"...And You Will Know Us by the Trail of Dead"_s, u"Album"_s));
@@ -1032,7 +1042,7 @@ TEST(UtilitiesTest, CoverFilePathFromPatternIsNotHiddenOrReserved) {
 
   // Names reserved on Windows, also in lowercase or with a dot, give the filename from the source instead.
   for (const QString &album : {u"Con"_s, u"aux"_s, u"COM1"_s, u"Nul.Live"_s}) {
-    EXPECT_EQ(CoverUtils::CoverFilenameFromSource(Song::Source::Collection, QUrl(), u"Artist"_s, album, QString(), u"jpg"_s), cover_filename(u"%album"_s, u"Artist"_s, album)) << album.toStdString();
+    EXPECT_EQ(CoverUtils::CoverFilenameFromSource(Song::Source::Collection, QUrl(), u"Artist"_s, album, -1, QString(), u"jpg"_s), cover_filename(u"%album"_s, u"Artist"_s, album)) << album.toStdString();
   }
   EXPECT_EQ(u"Console.jpg"_s, cover_filename(u"%album"_s, u"Artist"_s, u"Console"_s));
 
@@ -1051,7 +1061,7 @@ TEST(UtilitiesTest, CoverFilePathFromPatternTransliteratesNames) {
   options.cover_replace_spaces = true;
 
   const auto cover_filename = [&options, &temp_dir](const QString &artist, const QString &album) {
-    return QFileInfo(CoverUtils::CoverFilePath(options, Song::Source::Collection, artist, album, QString(), temp_dir.path(), QUrl(), u"jpg"_s)).fileName();
+    return QFileInfo(CoverUtils::CoverFilePath(options, Song::Source::Collection, artist, album, -1, QString(), temp_dir.path(), QUrl(), u"jpg"_s)).fileName();
   };
 
   // ASCII names are kept as they are.
@@ -1065,10 +1075,10 @@ TEST(UtilitiesTest, CoverFilePathFromPatternTransliteratesNames) {
   EXPECT_NE(cover_filename(u"スピッツ"_s, u"インディゴ地平線"_s), japanese_filename);
 
   // When nothing but the separator is left, the filename from the source is used, so it's not the same for other albums, and it's not a hidden file.
-  const QString hash_filename = QString::fromLatin1(CoverUtils::Sha1CoverHash(u"🎵"_s, u"🎶"_s).toHex()) + u".jpg"_s;
+  const QString hash_filename = QString::fromLatin1(CoverUtils::Sha1CoverHash(u"🎵"_s, u"🎶"_s, -1).toHex()) + u".jpg"_s;
   EXPECT_EQ(hash_filename, cover_filename(u"🎵"_s, u"🎶"_s));
   options.cover_pattern = u"%album"_s;
-  EXPECT_EQ(QString::fromLatin1(CoverUtils::Sha1CoverHash(u"Artist"_s, u"🎶"_s).toHex()) + u".jpg"_s, cover_filename(u"Artist"_s, u"🎶"_s));
+  EXPECT_EQ(QString::fromLatin1(CoverUtils::Sha1CoverHash(u"Artist"_s, u"🎶"_s, -1).toHex()) + u".jpg"_s, cover_filename(u"Artist"_s, u"🎶"_s));
 
 }
 

@@ -30,12 +30,11 @@
 class CoverUtils {
 
  public:
-  static QByteArray Sha1CoverHash(const QString &artist, const QString &album);
-  static QByteArray Sha1CoverHashWithoutSeparator(const QString &artist, const QString &album);
+  static QByteArray Sha1CoverHash(const QString &artist, const QString &album, const int disc);
   static QString AlbumCoverFilename(const QString &artist, const QString &album, const QString &extension);
   static QString FilenameFromId(const QString &id);
-  static QString CoverFilenameFromSource(const Song::Source source, const QUrl &cover_url, const QString &artist, const QString &album, const QString &album_id, const QString &extension);
-  static QString CoverFilePath(const CoverOptions &options, const Song::Source source, const QString &artist, const QString &album, const QString &album_id, const QString &album_dir, const QUrl &cover_url, const QString &extension = QString());
+  static QString CoverFilenameFromSource(const Song::Source source, const QUrl &cover_url, const QString &artist, const QString &album, const int disc, const QString &album_id, const QString &extension);
+  static QString CoverFilePath(const CoverOptions &options, const Song::Source source, const QString &artist, const QString &album, const int disc, const QString &album_id, const QString &album_dir, const QUrl &cover_url, const QString &extension = QString());
 
  private:
   static QString CoverFilenameFromVariable(const CoverOptions &options, const QString &artist, QString album);
