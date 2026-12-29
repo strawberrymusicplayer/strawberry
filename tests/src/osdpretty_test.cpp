@@ -27,6 +27,8 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QImage>
+#include <QColor>
+#include <QRegion>
 #include <QString>
 #include <QList>
 #include <QTimer>
@@ -55,6 +57,7 @@
 #include "constants/notificationssettings.h"
 #include "osd/osdpretty.h"
 #include "osd/osdbase.h"
+#include "utilities/colorutils.h"
 
 #include "devicepixels.h"
 #include "pixmaprecordingpaintdevice.h"
@@ -264,6 +267,28 @@ TEST(OSDPrettyPaintTest, ShadowIsDrawnWithDevicePixels) {
   for (const QPixmap &pixmap : pixmaps) {
     if (pixmap.devicePixelRatio() < device_pixel_ratio) {
       EXPECT_EQ(background_pattern_size, pixmap.size());
+    }
+  }
+
+}
+
+// The text is readable on the painted background with the color of any album cover, including the gradient.
+TEST(OSDPrettyPaintTest, TextIsReadableOnAlbumCoverColor) {
+
+  OSDPretty osd(OSDPretty::Mode::Popup);
+  osd.set_background_opacity(1.0);
+  osd.set_background_album_cover_color(true);
+  osd.resize(400, 200);
+  for (const QColor &foreground_color : {QColor(Qt::white), QColor(Qt::black)}) {
+    osd.set_foreground_color(foreground_color.rgb());
+    for (const QColor &album_cover_color : {QColor(117, 117, 117), QColor(Qt::black), QColor(Qt::white), QColor(Qt::red), QColor(Qt::yellow), QColor(Qt::blue)}) {
+      osd.set_album_cover_color(album_cover_color);
+      QImage image(osd.size(), QImage::Format_ARGB32_Premultiplied);
+      image.fill(Qt::transparent);
+      osd.render(&image, QPoint(), QRegion(), QWidget::RenderFlags());
+      for (int y = image.height() / 4; y < image.height() * 3 / 4; y += 10) {
+        EXPECT_GE(Utilities::ColorContrast(foreground_color, image.pixelColor(image.width() / 2, y)), 4.4F) << album_cover_color.name().toStdString() << " " << y;
+      }
     }
   }
 

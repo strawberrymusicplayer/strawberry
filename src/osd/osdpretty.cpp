@@ -661,9 +661,13 @@ void OSDPretty::paintEvent(QPaintEvent *e) {
   p.setClipping(false);
 
   // Gradient overlay
+  // A light gradient makes light text hard to read, so with the color of the album cover it's dark when the text is lighter than the box.
+  const bool album_cover_color = background_album_cover_color_ && album_cover_color_.isValid();
+  const bool dark_gradient = album_cover_color && Utilities::ColorContrast(foreground_color_, Qt::black) > Utilities::ColorContrast(box_color, Qt::black);
+  const int gradient_color = dark_gradient ? 0 : 255;
   QLinearGradient gradient(0, 0, 0, height());
-  gradient.setColorAt(0, QColor(255, 255, 255, kGradientTopAlpha));
-  gradient.setColorAt(1, QColor(255, 255, 255, kGradientBottomAlpha));
+  gradient.setColorAt(0, QColor(gradient_color, gradient_color, gradient_color, kGradientTopAlpha));
+  gradient.setColorAt(1, QColor(gradient_color, gradient_color, gradient_color, kGradientBottomAlpha));
   p.setBrush(gradient);
   p.drawRoundedRect(box, kBorderRadius, kBorderRadius);
 
