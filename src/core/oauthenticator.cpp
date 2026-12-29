@@ -737,9 +737,13 @@ void OAuthenticator::AccessTokenRequestFinished(QNetworkReply *reply, const bool
   }
 
   login_time_ = QDateTime::currentSecsSinceEpoch();
-  country_code_.clear();
-  user_id_ = 0;
   refresh_retry_interval_ = 0;
+
+  // Refreshing doesn't change the user, and the reply can be without it, like the refresh token.
+  if (!refresh_token) {
+    country_code_.clear();
+    user_id_ = 0;
+  }
 
   if (json_object.contains("user"_L1) && json_object["user"_L1].isObject()) {
     const QJsonObject object_user = json_object["user"_L1].toObject();

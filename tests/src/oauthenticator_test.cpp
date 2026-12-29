@@ -78,10 +78,10 @@ class TokenServer {
 
   }
 
-  void Reply() {
+  void Reply(const QByteArray &user = QByteArray()) {
 
     if (!socket_ || socket_->state() != QAbstractSocket::ConnectedState) return;
-    const QByteArray body = R"({"token_type":"Bearer","access_token":"access_token","refresh_token":"refresh_token","expires_in":3600})";
+    const QByteArray body = R"({"token_type":"Bearer","access_token":"access_token","refresh_token":"refresh_token","expires_in":3600)" + (user.isEmpty() ? QByteArray() : R"(,"user":)" + user) + "}";
     socket_->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
     socket_->flush();
 
@@ -194,6 +194,53 @@ TEST_F(OAuthenticatorTest, ExpiredAccessTokenIsNotAuthenticated) {
   oauth_->set_type(OAuthenticator::Type::Authorization_Code);
   load_session(7200, QString());
   EXPECT_TRUE(oauth_->authenticated());
+
+}
+
+// Regression test: the user ID and country code were cleared when the reply for refreshing the access token was without the user.
+TEST_F(OAuthenticatorTest, UserIsKeptWhenAccessTokenIsRefreshed) {
+
+  const auto saved_value = [](const QString &key) {
+    Settings s;
+    s.beginGroup(QLatin1String(kSettingsGroup));
+    return s.value(key).toString();
+  };
+
+  QSignalSpy spy_finished(&*oauth_, &OAuthenticator::AuthenticationFinished);
+  oauth_->Authenticate();
+  ASSERT_TRUE(token_server_.WaitForRequest());
+  token_server_.Reply(R"({"userId":123,"countryCode":"NO"})");
+  ASSERT_TRUE(spy_finished.wait(5000));
+  EXPECT_EQ(123U, oauth_->user_id());
+  EXPECT_EQ(u"NO"_s, oauth_->country_code());
+
+  ASSERT_TRUE(oauth_->RefreshAccessToken());
+  ASSERT_TRUE(token_server_.WaitForRequest());
+  token_server_.Reply();
+  ASSERT_TRUE(spy_finished.wait(5000));
+  EXPECT_TRUE(spy_finished.last().value(0).toBool());
+  EXPECT_EQ(123U, oauth_->user_id());
+  EXPECT_EQ(u"NO"_s, oauth_->country_code());
+  EXPECT_EQ(u"123"_s, saved_value(u"user_id"_s));
+  EXPECT_EQ(u"NO"_s, saved_value(u"country_code"_s));
+
+  // The user in the reply is still used.
+  ASSERT_TRUE(oauth_->RefreshAccessToken());
+  ASSERT_TRUE(token_server_.WaitForRequest());
+  token_server_.Reply(R"({"userId":123,"countryCode":"SE"})");
+  ASSERT_TRUE(spy_finished.wait(5000));
+  EXPECT_EQ(u"SE"_s, oauth_->country_code());
+  EXPECT_EQ(u"SE"_s, saved_value(u"country_code"_s));
+
+  // A new login can be for another user.
+  oauth_->Authenticate();
+  ASSERT_TRUE(token_server_.WaitForRequest());
+  token_server_.Reply();
+  ASSERT_TRUE(spy_finished.wait(5000));
+  EXPECT_EQ(0U, oauth_->user_id());
+  EXPECT_TRUE(oauth_->country_code().isEmpty());
+  EXPECT_TRUE(saved_value(u"user_id"_s).isEmpty());
+  EXPECT_TRUE(saved_value(u"country_code"_s).isEmpty());
 
 }
 
