@@ -823,9 +823,9 @@ void Player::UnPause() {
 }
 
 // A track without a length, like radio, can't be seeked to the start, so the previous track is played instead of doing nothing.
+// A paused track stays paused when it's restarted, so the time it was paused is kept, UnPause() uses it to find out if the stream URL can be expired.
 void Player::RestartOrPrevious() {
 
-  pause_time_ = QDateTime();
   play_offset_nanosec_ = 0;
 
   // While the URL of another track is loading, it's the position of the track before it, and the track which is loading hasn't started yet.

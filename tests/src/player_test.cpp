@@ -349,9 +349,11 @@ class PlayerTest : public ::testing::Test {
 
   // Continues playing after it was paused for so long that the stream URL can be expired.
   void UnPauseWithExpiredStreamUrl() {
-    player_->pause_time_ = QDateTime::currentDateTime().addSecs(-60);
+    SetPausedWithExpiredStreamUrl();
     player_->UnPause();
   }
+
+  void SetPausedWithExpiredStreamUrl() { player_->pause_time_ = QDateTime::currentDateTime().addSecs(-60); }
 
   bool PlaysPaused() const { return player_->pause_; }
 
@@ -704,6 +706,31 @@ TEST_F(PlayerTest, RestartOrPreviousWhileLoadingExpiredStreamUrlRestartsTrack) {
   LoadSucceeded(QUrl(u"test:same"_s), QUrl(u"https://example.com/2"_s));
   EXPECT_EQ(QUrl(u"https://example.com/2"_s), engine->played_urls.constLast());
   EXPECT_EQ(0ULL, engine->played_offset_nanosec);
+
+}
+
+// Regression test: restarting a paused track cleared the time it was paused, so the stream URL, which can be expired, was not requested again when it was resumed.
+TEST_F(PlayerTest, RestartOrPreviousWhilePausedRequestsExpiredStreamUrl) {
+
+  const SharedPtr<TestEngine> engine = PlayTrackFollowedBySameTrack();
+  engine->current_length_nanosec = 200 * kNsecPerSec;
+  engine->current_position_nanosec = 60 * kNsecPerSec;
+  engine->Pause();
+  SetPausedWithExpiredStreamUrl();
+  url_handler_.started_urls.clear();
+
+  player_->RestartOrPrevious();
+  EXPECT_EQ(EngineBase::State::Paused, engine->state());
+  EXPECT_EQ(QList<quint64>() << 0, engine->seeked_offsets_nanosec);
+  engine->current_position_nanosec = 0;
+
+  player_->PlayPause(0, Playlist::AutoScroll::Never);
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"test:same"_s), url_handler_.started_urls);
+
+  LoadSucceeded(QUrl(u"test:same"_s), QUrl(u"https://example.com/2"_s));
+  EXPECT_EQ(QUrl(u"https://example.com/2"_s), engine->played_urls.constLast());
+  EXPECT_EQ(0ULL, engine->played_offset_nanosec);
+  EXPECT_FALSE(engine->played_paused);
 
 }
 
