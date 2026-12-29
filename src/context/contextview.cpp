@@ -294,7 +294,6 @@ ContextView::ContextView(QWidget *parent)
   QObject::connect(timer_synced_lyrics_, &QTimer::timeout, this, &ContextView::UpdateSyncedLyricsPosition);
 
   timer_scroll_->setSingleShot(true);
-  timer_scroll_->setInterval(kScrollDelayMs);
   QObject::connect(timer_scroll_, &QTimer::timeout, this, &ContextView::ScrollToSyncedLyricsLine);
   animation_scroll_ = new QPropertyAnimation(scrollarea_->verticalScrollBar(), "value", this);
   animation_scroll_->setDuration(kScrollDurationMs);
@@ -304,6 +303,8 @@ ContextView::ContextView(QWidget *parent)
     timer_scroll_->stop();
     animation_scroll_->stop();
     elapsed_manual_scroll_.start();
+    // Scroll back to the line after the pause even if it's still the same line, but let the user read while playback is paused.
+    if (!player_ || player_->GetState() == EngineBase::State::Playing) ScheduleScrollToSyncedLyricsLine(kManualScrollPauseMs);
   });
 
 }
@@ -1287,7 +1288,13 @@ void ContextView::SetSyncedLyricsLineFormat(const qsizetype line, const bool act
 
 void ContextView::ScheduleScrollToSyncedLyricsLine() {
 
-  if (synced_lyrics_scroll_ && !synced_lyrics_lines_.isEmpty() && isVisible()) timer_scroll_->start();
+  ScheduleScrollToSyncedLyricsLine(kScrollDelayMs);
+
+}
+
+void ContextView::ScheduleScrollToSyncedLyricsLine(const int delay_msec) {
+
+  if (synced_lyrics_scroll_ && !synced_lyrics_lines_.isEmpty() && isVisible()) timer_scroll_->start(delay_msec);
 
 }
 
@@ -1295,9 +1302,15 @@ void ContextView::ScrollToSyncedLyricsLine() {
 
   if (synced_lyrics_lines_.isEmpty() || !isVisible()) return;
 
-  // Don't scroll while the user is reading other lines, selecting text or clicking a line.
-  if (elapsed_manual_scroll_.isValid() && !elapsed_manual_scroll_.hasExpired(kManualScrollPauseMs)) return;
-  if (QApplication::mouseButtons() != Qt::NoButton) return;
+  // Don't scroll while the user is reading other lines, selecting text or clicking a line, try again later.
+  if (elapsed_manual_scroll_.isValid() && elapsed_manual_scroll_.elapsed() < kManualScrollPauseMs) {
+    ScheduleScrollToSyncedLyricsLine(static_cast<int>(kManualScrollPauseMs - elapsed_manual_scroll_.elapsed()));
+    return;
+  }
+  if (QApplication::mouseButtons() != Qt::NoButton) {
+    ScheduleScrollToSyncedLyricsLine();
+    return;
+  }
 
   // Before the first line, the top is shown with the title and the album cover.
   int value = 0;

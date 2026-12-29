@@ -819,6 +819,8 @@ TEST_F(ContextViewTranslationTest, ScrollsToCurrentLine) {
   context_view_->Seeked(32500000);
   QTest::qWait(600);
   EXPECT_EQ(scrollbar->minimum(), scrollbar->value());
+  // After the pause it scrolls back, also when the line did not change.
+  EXPECT_TRUE(QTest::qWaitFor([&centered]() { return centered(32); }, 8000));
 
   // Without the option it does not scroll.
   SetContextSetting(ContextSettings::kSyncedLyricsScroll, false);
