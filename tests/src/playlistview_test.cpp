@@ -36,6 +36,7 @@
 #include <QDrag>
 #include <QEvent>
 #include <QHeaderView>
+#include <QInputDevice>
 #include <QLineEdit>
 #include <QSpinBox>
 #include <QModelIndex>
@@ -107,6 +108,18 @@ using std::make_shared;
 #endif
 
 namespace {
+
+void OpenHeaderContextMenu(PlaylistHeader *header, const QPoint &pos) {
+
+  // The constructor with the reason is deprecated since Qt 6.13, where the constructor without it was added.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
+  QContextMenuEvent event(pos, pos);
+#else
+  QContextMenuEvent event(QContextMenuEvent::Mouse, pos, pos);
+#endif
+  header->contextMenuEvent(&event);
+
+}
 
 class PlaylistViewTest : public ::testing::Test {
  protected:
@@ -1143,8 +1156,7 @@ TEST_F(PlaylistViewTest, ColumnHiddenFromMenuStaysHiddenInOtherPlaylist) {
 
   const auto hide_from_menu = [header](const int column) {
     const QPoint position(header->sectionViewportPosition(column) + header->sectionSize(column) / 2, 1);
-    QContextMenuEvent event(QContextMenuEvent::Mouse, position, position);
-    header->contextMenuEvent(&event);
+    OpenHeaderContextMenu(header, position);
     if (QWidget *menu = QApplication::activePopupWidget()) menu->close();
     QMetaObject::invokeMethod(header, "HideCurrent", Qt::DirectConnection);
   };
@@ -1189,8 +1201,7 @@ TEST_F(PlaylistViewTest, HeaderMenuOnlyHasLockRatingForRatingColumn) {
   header->resizeSection(rating_column, 90);
 
   const auto has_lock_rating = [header](const int x) {
-    QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(x, 1), QPoint(x, 1));
-    header->contextMenuEvent(&event);
+    OpenHeaderContextMenu(header, QPoint(x, 1));
     QWidget *menu = QApplication::activePopupWidget();
     EXPECT_NE(nullptr, menu);
     if (!menu) return false;
@@ -1223,8 +1234,7 @@ TEST_F(PlaylistViewTest, HeaderMenuHasMoodColumn) {
 
   PlaylistHeader *header = view.findChild<PlaylistHeader*>();
   ASSERT_NE(nullptr, header);
-  QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(1, 1), QPoint(1, 1));
-  header->contextMenuEvent(&event);
+  OpenHeaderContextMenu(header, QPoint(1, 1));
   QWidget *menu = QApplication::activePopupWidget();
   ASSERT_NE(nullptr, menu);
   QStringList titles;
@@ -1891,7 +1901,12 @@ TEST_F(PlaylistViewTest, KeyboardContextMenuIsShownAtRowWhenColumnIsHidden) {
   const QPoint event_pos(5, 5);
   const auto open_menu = [&view, &spy, &event_pos]() {
     spy.clear();
+    // The constructor with the reason is deprecated since Qt 6.13, where the reason is taken from the device.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
+    QContextMenuEvent event(event_pos, view.viewport()->mapToGlobal(event_pos), Qt::NoModifier, QInputDevice::primaryKeyboard());
+#else
     QContextMenuEvent event(QContextMenuEvent::Keyboard, event_pos, view.viewport()->mapToGlobal(event_pos));
+#endif
     QCoreApplication::sendEvent(view.viewport(), &event);
     return spy.count() == 1 ? view.viewport()->mapFromGlobal(spy.constFirst().constFirst().toPoint()) : QPoint(-1, -1);
   };
