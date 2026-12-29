@@ -494,6 +494,32 @@ TEST_F(PlayerTest, EndOfPreviousTrackDoesNotSkipLoadingTrack) {
 
 }
 
+// The main window doesn't use the position of the engine while the current track is loading, since it's the position of the previous track, otherwise the current track is scrobbled before it's played.
+TEST_F(PlayerTest, CurrentTrackIsLoadingUntilEnginePlaysIt) {
+
+  EXPECT_FALSE(player_->is_current_track_loading());
+
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  EXPECT_EQ(QUrl(u"test:second"_s), player_->GetCurrentItem()->OriginalUrl());
+  EXPECT_EQ(QUrl(u"test:first"_s), engine->media_url());
+  EXPECT_TRUE(player_->is_current_track_loading());
+
+  SecondTrackLoaded();
+  EXPECT_EQ(QUrl(u"test:second"_s), engine->media_url());
+  EXPECT_FALSE(player_->is_current_track_loading());
+
+}
+
+TEST_F(PlayerTest, CurrentTrackIsNotLoadingAfterStop) {
+
+  PlayFirstTrackAndLoadSecondTrack();
+  ASSERT_TRUE(player_->is_current_track_loading());
+
+  player_->Stop();
+  EXPECT_FALSE(player_->is_current_track_loading());
+
+}
+
 // Regression test: a URL which was loading when its URL handler was unregistered, like when the streaming service was disabled, was never loaded again, since the URL handler didn't complete the load anymore.
 TEST_F(PlayerTest, UnregisteredUrlHandlerDoesNotKeepUrlLoading) {
 

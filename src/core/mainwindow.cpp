@@ -1929,6 +1929,8 @@ void MainWindow::Seeked(const qint64 microseconds) {
 
 void MainWindow::UpdateTrackPosition() {
 
+  if (app_->player()->is_current_track_loading()) return;
+
   PlaylistItemPtr item = app_->player()->GetCurrentItem();
   if (!item) return;
 

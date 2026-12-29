@@ -72,6 +72,7 @@ class Player : public PlayerInterface {
   PlaylistItemPtr GetItemAt(const int pos) const override;
 
   bool PreviousWouldRestartTrack() const;
+  bool is_current_track_loading() const { return !current_track_loading_url_.isEmpty(); }
 
   void SetAnalyzer(AnalyzerContainer *analyzer) { analyzer_ = analyzer; }
   void SetEqualizer(SharedPtr<Equalizer> equalizer) { equalizer_ = equalizer; }
