@@ -458,6 +458,68 @@ TEST_F(CollectionModelTest, ContainerIsSortedAgainWhenSortTagChanges) {
 
 }
 
+// Regression test: the songs outside album containers were sorted by the title also when they have a title sort tag, only the containers used the sort tags.
+TEST_F(CollectionModelTest, SongsOutsideAlbumsAreSortedByTitleSortTag) {
+
+  const QString use_sort_tags_key = QLatin1String(CollectionSettings::kSettingsGroup) + u'/' + QLatin1String(CollectionSettings::kUseSortTags);
+  const auto remove_use_sort_tags = qScopeGuard([use_sort_tags_key]() { Settings().remove(use_sort_tags_key); });
+  Settings().remove(use_sort_tags_key);
+
+  // The songs are loaded again in another thread when the grouping or the settings are changed.
+  UseDatabaseFile();
+
+  const QStringList titles = QStringList() << u"The Alpha"_s << u"Beta"_s << u"Gamma"_s;
+  for (const QString &title : titles) {
+    Song song;
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_genre(u"Genre"_s);
+    if (title == u"Gamma"_s) song.set_titlesort(u"Aardvark"_s);
+    AddSong(song);
+  }
+
+  const auto song_titles = [this]() {
+    QStringList texts;
+    for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+      const QModelIndex container_index = collection_filter_->index(row, 0, QModelIndex());
+      for (int child_row = 0; child_row < collection_filter_->rowCount(container_index); ++child_row) {
+        texts << collection_filter_->index(child_row, 0, container_index).data().toString();
+      }
+    }
+    return texts;
+  };
+
+  {
+    QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+    model_->SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::Genre));
+    ASSERT_TRUE(WaitForResets(&spy_reset, 2));
+    Drain();
+  }
+  EXPECT_EQ(QStringList() << u"Gamma"_s << u"Beta"_s << u"The Alpha"_s, song_titles());
+
+  // The song is moved when only its title sort tag is changed.
+  const QList<CollectionItem*> song_nodes = model_->song_nodes();
+  for (const CollectionItem *node : song_nodes) {
+    if (node->metadata.title() != u"The Alpha"_s) continue;
+    Song changed_song = node->metadata;
+    changed_song.set_titlesort(u"Alpha, The"_s);
+    backend_->AddOrUpdateSongs(SongList() << changed_song);
+    break;
+  }
+  Drain();
+  EXPECT_EQ(QStringList() << u"Gamma"_s << u"The Alpha"_s << u"Beta"_s, song_titles());
+
+  // The titles are used when sort tags are turned off.
+  Settings().setValue(use_sort_tags_key, false);
+  {
+    QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+    model_->ReloadSettings();
+    ASSERT_TRUE(WaitForResets(&spy_reset, 2));
+    Drain();
+  }
+  EXPECT_EQ(QStringList() << u"Beta"_s << u"Gamma"_s << u"The Alpha"_s, song_titles());
+
+}
+
 // Regression test: the tree is sorted locale-aware, but the child songs were sorted by the Unicode values, so the songs added to a playlist from a container were in another order than in the tree when a name started with an accented letter.
 TEST_F(CollectionModelTest, ChildSongsAreInTreeOrder) {
 

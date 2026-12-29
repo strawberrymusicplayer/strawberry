@@ -1168,7 +1168,7 @@ void CollectionModel::CreateSongItem(const Song &song, CollectionItem *parent) {
 void CollectionModel::SetSongItemData(CollectionItem *item, const Song &song) const {
 
   item->display_text = song.TitleWithCompilationArtist();
-  item->sort_text = HasParentAlbumGroupBy(item->parent) ? SortTextForSong(song) : SortText(song.title());
+  item->sort_text = HasParentAlbumGroupBy(item->parent) ? SortTextForSong(song) : SortText(options_active_.use_sort_tags ? song.effective_titlesort() : song.title());
   item->metadata = song;
 
 }
@@ -1710,6 +1710,7 @@ bool CollectionModel::IsSongTitleDataChanged(const Song &song1, const Song &song
   return song1.url() != song2.url() ||
          song1.track() != song2.track() ||
          song1.disc() != song2.disc() ||
+         song1.titlesort() != song2.titlesort() ||
          song1.TitleWithCompilationArtist() != song2.TitleWithCompilationArtist();
 
 }
