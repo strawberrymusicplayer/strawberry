@@ -451,12 +451,6 @@ void CollectionModel::ScheduleReset() {
 
 }
 
-void CollectionModel::ScheduleAddSongs(const SongList &songs) {
-
-  ScheduleUpdate(CollectionModelUpdate::Type::Add, songs);
-
-}
-
 void CollectionModel::ScheduleRemoveSongs(const SongList &songs) {
 
   ScheduleUpdate(CollectionModelUpdate::Type::Remove, songs);

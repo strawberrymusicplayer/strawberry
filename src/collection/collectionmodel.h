@@ -237,7 +237,6 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   QVariant data(CollectionItem *item, const int role) const;
 
   void ScheduleUpdate(const CollectionModelUpdate::Type type, const SongList &songs = SongList());
-  void ScheduleAddSongs(const SongList &songs);
   void ScheduleRemoveSongs(const SongList &songs);
 
   void AddReAddOrUpdateSongsInternal(const SongList &songs);
