@@ -45,6 +45,9 @@ QString TaggerResult::error_string() const {
     case ErrorCode::FileSaveError:
       error_string = QObject::tr("Could not save file");
       break;
+    case ErrorCode::Canceled:
+      error_string = QObject::tr("Canceled");
+      break;
     case ErrorCode::CustomError:
       return error_text;
   }

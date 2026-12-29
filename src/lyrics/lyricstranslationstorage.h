@@ -29,6 +29,7 @@
 #include <QObject>
 #include <QHash>
 #include <QList>
+#include <QMutex>
 #include <QString>
 #include <QStringList>
 
@@ -111,7 +112,14 @@ class LyricsTranslationStorage : public QObject {
   void SavePendingTags();
 
  private:
+  // Used by the tagger thread to check whether a file can still be written when it's the turn of its request.
+  struct WriteState {
+    QMutex mutex;
+    QString playing_filename;
+  };
+
   const SharedPtr<TaggerClient> tagger_client_;
+  const SharedPtr<WriteState> write_state_;
   Type type_;
   qint64 max_cache_size_;
   QString playing_filename_;

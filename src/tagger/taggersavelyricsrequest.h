@@ -20,6 +20,8 @@
 #ifndef TAGGERSAVELYRICSREQUEST_H
 #define TAGGERSAVELYRICSREQUEST_H
 
+#include <functional>
+
 #include <QString>
 
 #include "includes/shared_ptr.h"
@@ -34,6 +36,7 @@ class TaggerSaveLyricsRequest : public TaggerRequest {
   QString lyrics;
   bool synced;  // Whether the lyrics are synchronized lyrics in LRC format.
   bool translation;  // Whether the lyrics are the translation, which has its own tag.
+  std::function<bool()> can_save;  // Called in the tagger thread before writing the file, which is not written if it returns false.
 };
 
 using TaggerSaveLyricsRequestPtr = SharedPtr<TaggerSaveLyricsRequest>;

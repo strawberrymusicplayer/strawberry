@@ -469,6 +469,40 @@ TEST_F(LyricsTranslationTest, ReusedTranslationIsSavedForEachSong) {
 
 }
 
+// A file which is played again before its queued tags are written is written later.
+TEST_F(LyricsTranslationTest, PlayedAgainBeforeTagsAreWritten) {
+
+  SetStorage(LyricsSettings::kTranslationStorageTags);
+  QTemporaryDir dir;
+  LyricsTranslationStorage::Lyrics lyrics;
+  lyrics.lines << u"Hello"_s;
+  lyrics.filename = dir.filePath(u"strawberry.flac"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, lyrics.filename));
+  QFile::setPermissions(lyrics.filename, QFile::ReadOwner | QFile::WriteOwner);
+
+  // The requests are processed when the thread is started.
+  QThread thread;
+  SharedPtr<TaggerClient> tagger_client = make_shared<TaggerClient>();
+  tagger_client->moveToThread(&thread);
+  const QScopeGuard stop_thread([&thread]() { thread.quit(); thread.wait(); });
+
+  network_->replies_ << qMakePair(200, QByteArray(R"([["Привет","en"]])"));
+  LyricsTranslationClient client(network_, tagger_client);
+  client.SetPlayingFile(lyrics.filename);
+  (void)Translate(client, lyrics);
+  client.SetPlayingFile(QString());
+  client.SetPlayingFile(lyrics.filename);
+  thread.start();
+  QTest::qWait(100);
+  QString text;
+  ASSERT_TRUE(tagger_client->LoadSongLyricsTranslationBlocking(lyrics.filename, text).success());
+  EXPECT_TRUE(text.isEmpty());
+
+  client.SetPlayingFile(QString());
+  EXPECT_TRUE(QTest::qWaitFor([&tagger_client, &lyrics, &text]() { (void)tagger_client->LoadSongLyricsTranslationBlocking(lyrics.filename, text); return !text.isEmpty(); }));
+
+}
+
 class ContextViewTranslationTest : public LyricsTranslationTest {
  protected:
   void CreateView() {

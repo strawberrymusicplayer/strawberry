@@ -33,6 +33,7 @@
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QHash>
+#include <QMutexLocker>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QString>
@@ -48,6 +49,7 @@
 #include "tagger/taggerresult.h"
 #include "lyricstranslationstorage.h"
 
+using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
@@ -76,6 +78,7 @@ QString Timestamp(const uint time) {
 LyricsTranslationStorage::LyricsTranslationStorage(const SharedPtr<TaggerClient> tagger_client, QObject *parent)
     : QObject(parent),
       tagger_client_(tagger_client),
+      write_state_(make_shared<WriteState>()),
       type_(Type::Cache),
       max_cache_size_(static_cast<qint64>(LyricsSettings::kDefaultTranslationCacheSize) * 1024 * 1024),
       timer_pending_tags_(new QTimer(this)) {
@@ -341,6 +344,10 @@ void LyricsTranslationStorage::SetPlayingFile(const QString &filename) {
   if (filename == playing_filename_) return;
 
   playing_filename_ = filename;
+  {
+    QMutexLocker l(&write_state_->mutex);
+    write_state_->playing_filename = filename;
+  }
   SavePendingTags();
 
 }
@@ -357,8 +364,19 @@ void LyricsTranslationStorage::SavePendingTags() {
       ++it;
       continue;
     }
-    const TaggerReplyPtr reply = tagger_client_->SaveSongLyricsTranslationAsync(it.key(), it.value());
-    QObject::connect(&*reply, &TaggerReply::Finished, this, [](const QString &filename, const TaggerResult &result) {
+    // The file can be played again while the request is waiting for other files.
+    const auto can_save = [write_state = write_state_, filename = it.key()]() {
+      QMutexLocker l(&write_state->mutex);
+      return write_state->playing_filename != filename;
+    };
+    const TaggerReplyPtr reply = tagger_client_->SaveSongLyricsTranslationAsync(it.key(), it.value(), can_save);
+    QObject::connect(&*reply, &TaggerReply::Finished, this, [this, text = it.value()](const QString &filename, const TaggerResult &result) {
+      if (result.error_code == TaggerResult::ErrorCode::Canceled) {
+        if (type_ != Type::Tags || pending_tags_.contains(filename)) return;
+        pending_tags_.insert(filename, text);
+        SavePendingTags();
+        return;
+      }
       if (!result.success()) qLog(Error) << "Could not save lyrics translation to" << filename << ":" << result.error_string();
     });
     it = pending_tags_.erase(it);
