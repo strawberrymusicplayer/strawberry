@@ -24,18 +24,15 @@
 #include "gtest_include.h"
 
 #include <QByteArray>
-#include <QByteArrayList>
-#include <QHostAddress>
 #include <QNetworkReply>
 #include <QString>
-#include <QTcpServer>
-#include <QTcpSocket>
 #include <QTest>
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
 #include "core/httpbaserequest.h"
 #include "core/networkaccessmanager.h"
+#include "redirectingserver.h"
 
 using namespace Qt::Literals::StringLiterals;
 using std::make_shared;
@@ -43,45 +40,6 @@ using std::make_shared;
 // clazy:excludeall=non-pod-global-static
 
 namespace {
-
-// Redirects the requests for /redirect to the redirect URL, and replies to the other requests.
-class RedirectingServer {
- public:
-  RedirectingServer() {
-    QObject::connect(&server_, &QTcpServer::newConnection, &server_, [this]() {
-      while (QTcpSocket *socket = server_.nextPendingConnection()) {
-        QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket]() { ReadyRead(socket); });
-      }
-    });
-  }
-
-  bool Listen() { return server_.listen(QHostAddress::LocalHost); }
-  QUrl Url(const QString &path) const { return QUrl(u"http://127.0.0.1:%1%2"_s.arg(server_.serverPort()).arg(path)); }
-  void set_redirect_url(const QUrl &redirect_url) { redirect_url_ = redirect_url; }
-  const QByteArrayList &requests() const { return requests_; }
-
- private:
-  void ReadyRead(QTcpSocket *socket) {
-    QByteArray data = socket->property("data").toByteArray() + socket->readAll();
-    if (!data.contains("\r\n\r\n")) {
-      socket->setProperty("data", data);
-      return;
-    }
-    socket->setProperty("data", QByteArray());
-    requests_ << data;
-    if (data.contains(" /redirect ")) {
-      socket->write("HTTP/1.1 302 Found\r\nLocation: " + redirect_url_.toEncoded() + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-    }
-    else {
-      socket->write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
-    }
-    socket->disconnectFromHost();
-  }
-
-  QTcpServer server_;
-  QUrl redirect_url_;
-  QByteArrayList requests_;
-};
 
 class TestRequest : public HttpBaseRequest {
  public:

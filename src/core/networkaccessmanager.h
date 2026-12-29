@@ -29,6 +29,7 @@
 #include <QHash>
 #include <QList>
 #include <QMetaObject>
+#include <QUrl>
 #include <QVersionNumber>
 
 class QIODevice;
@@ -40,6 +41,8 @@ class NetworkAccessManager : public QNetworkAccessManager {
  public:
   explicit NetworkAccessManager(QObject *parent = nullptr);
   ~NetworkAccessManager() override;
+
+  static bool IsRedirectToSameServer(const QUrl &url, const QUrl &redirect_url);
 
  protected:
   QNetworkReply *createRequest(Operation op, const QNetworkRequest &network_request, QIODevice *outgoing_data) override;

@@ -75,7 +75,8 @@ QNetworkRequest PlexBaseRequest::CreateNetworkRequest(const QUrl &url) const {
     network_request.setSslConfiguration(sslconfig);
   }
 
-  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+  // The token is sent in a header, don't send it to another server, see PlexService::HandleRedirects().
+  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
   network_request.setTransferTimeout(QNetworkRequest::DefaultTransferTimeoutConstant);
   network_request.setRawHeader("X-Plex-Client-Identifier", client_id().toUtf8());
   network_request.setRawHeader("X-Plex-Token", token().toUtf8());
@@ -90,6 +91,7 @@ QNetworkReply *PlexBaseRequest::CreateGetRequest(const QString &ressource_path, 
   network_request.setRawHeader("Accept", "application/json");
 
   QNetworkReply *reply = network_->get(network_request);
+  PlexService::HandleRedirects(reply);
   QObject::connect(reply, &QNetworkReply::sslErrors, this, &PlexBaseRequest::HandleSSLErrors);
 
   return reply;
@@ -99,12 +101,11 @@ QNetworkReply *PlexBaseRequest::CreateGetRequest(const QString &ressource_path, 
 // Requests an image from the server, the token is sent in a header, so it's not part of the URL.
 QNetworkReply *PlexBaseRequest::CreateImageRequest(const QUrl &url) const {
 
-  QNetworkRequest network_request = CreateNetworkRequest(url);
-  // The token is sent in a header, don't send it to another server.
-  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
+  QNetworkReply *reply = network_->get(CreateNetworkRequest(url));
+  PlexService::HandleRedirects(reply);
 
   // SSL errors are not reported as errors of the request, covers are optional, the failed reply is only logged, the certificate is still verified.
-  return network_->get(network_request);
+  return reply;
 
 }
 
@@ -119,7 +120,7 @@ void PlexBaseRequest::HandleSSLErrors(const QList<QSslError> &ssl_errors) {
 JsonBaseRequest::JsonObjectResult PlexBaseRequest::ParseJsonObject(QNetworkReply *reply) {
 
   if (reply->error() != QNetworkReply::NoError && reply->error() < 200) {
-    return JsonObjectResult(ErrorCode::NetworkError, QStringLiteral("%1 (%2)").arg(reply->errorString(), QString::number(reply->error())));
+    return JsonObjectResult(ErrorCode::NetworkError, PlexService::NetworkErrorString(reply));
   }
 
   JsonObjectResult result(ErrorCode::Success);
@@ -150,7 +151,7 @@ JsonBaseRequest::JsonObjectResult PlexBaseRequest::ParseJsonObject(QNetworkReply
   if (result.error_code == ErrorCode::Success) {
     if (reply->error() != QNetworkReply::NoError) {
       result.error_code = ErrorCode::NetworkError;
-      result.error_message = QStringLiteral("%1 (%2)").arg(reply->errorString(), QString::number(reply->error()));
+      result.error_message = PlexService::NetworkErrorString(reply);
     }
     else if (result.http_status_code < 200 || result.http_status_code > 299) {
       result.error_code = ErrorCode::HttpError;

@@ -118,6 +118,8 @@ class PlexService : public StreamingService {
   bool HasSongs() const;
 
  public:
+  static void HandleRedirects(QNetworkReply *reply);
+  static QString NetworkErrorString(const QNetworkReply *reply);
   static QString ServerId(const QString &server_machine_identifier, const QUrl &server_url);
 
  Q_SIGNALS:

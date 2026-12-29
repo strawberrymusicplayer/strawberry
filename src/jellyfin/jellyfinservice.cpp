@@ -634,14 +634,9 @@ void JellyfinService::HandleRedirects(QNetworkReply *reply) {
 
   QObject::connect(reply, &QNetworkReply::redirected, reply, [reply](const QUrl &redirect_url) {
     // Only follow redirects to the same server, since the authorization headers and the password in the login would be sent to the new location too.
-    // Also allow switching from HTTP to HTTPS on the same server, which a reverse proxy commonly does.
     // Compare with the URL of the request, reply->url() is already the redirect URL here, the request URL is not changed by redirects.
     const QUrl url = reply->request().url();
-    const bool same_host = redirect_url.host().compare(url.host(), Qt::CaseInsensitive) == 0;
-    const int default_port = url.scheme() == "https"_L1 ? 443 : 80;
-    const bool same_origin = same_host && redirect_url.scheme() == url.scheme() && redirect_url.port(default_port) == url.port(default_port);
-    const bool https_upgrade = same_host && url.scheme() == "http"_L1 && redirect_url.scheme() == "https"_L1;
-    if (same_origin || https_upgrade) {
+    if (NetworkAccessManager::IsRedirectToSameServer(url, redirect_url)) {
       Q_EMIT reply->redirectAllowed();
     }
     else {

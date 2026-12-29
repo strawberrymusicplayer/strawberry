@@ -230,3 +230,16 @@ QNetworkReply *NetworkAccessManager::createRequest(Operation op, const QNetworkR
   return reply;
 
 }
+
+// For requests with credentials, which use QNetworkRequest::UserVerifiedRedirectPolicy, since Qt also sends the headers of the request to the new location.
+// Switching from HTTP to HTTPS on the same server is also allowed, which a reverse proxy commonly does.
+bool NetworkAccessManager::IsRedirectToSameServer(const QUrl &url, const QUrl &redirect_url) {
+
+  if (redirect_url.host().compare(url.host(), Qt::CaseInsensitive) != 0) return false;
+
+  if (url.scheme() == "http"_L1 && redirect_url.scheme() == "https"_L1) return true;
+
+  const int default_port = url.scheme() == "https"_L1 ? 443 : 80;
+  return redirect_url.scheme() == url.scheme() && redirect_url.port(default_port) == url.port(default_port);
+
+}

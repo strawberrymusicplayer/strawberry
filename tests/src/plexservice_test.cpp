@@ -34,6 +34,7 @@
 #include <QByteArray>
 #include <QElapsedTimer>
 #include <QTimer>
+#include <QTest>
 #include <QPointer>
 #include <QNetworkRequest>
 #include <QNetworkReply>
@@ -49,6 +50,8 @@
 #include "covermanager/albumcoverloader.h"
 #include "constants/plexsettings.h"
 #include "plex/plexservice.h"
+#include "plex/plexbaserequest.h"
+#include "redirectingserver.h"
 
 using namespace Qt::Literals::StringLiterals;
 using std::make_shared;
@@ -120,6 +123,37 @@ class FakeNetworkAccessManager : public NetworkAccessManager {
       return reply;
     }
     return new FakeNetworkReply(network_request, QByteArray(), true, this);
+  }
+};
+
+// Sends the requests to plex.tv to the server instead, or replies with the servers when they are set, the other requests are sent unchanged.
+class PlexTvNetworkAccessManager : public NetworkAccessManager {
+ public:
+  QUrl plex_tv_url;
+  QByteArray servers;
+
+ protected:
+  QNetworkReply *createRequest(const Operation op, const QNetworkRequest &network_request, QIODevice *outgoing_data) override {
+    if (network_request.url().host() != "plex.tv"_L1) return NetworkAccessManager::createRequest(op, network_request, outgoing_data);
+    if (!servers.isEmpty()) return new FakeNetworkReply(network_request, servers, false, this);
+    QNetworkRequest new_network_request(network_request);
+    new_network_request.setUrl(plex_tv_url);
+    return NetworkAccessManager::createRequest(op, new_network_request, outgoing_data);
+  }
+};
+
+class TestPlexRequest : public PlexBaseRequest {
+ public:
+  explicit TestPlexRequest(PlexService *service, const SharedPtr<NetworkAccessManager> network) : PlexBaseRequest(service, network) {}
+
+  using PlexBaseRequest::CreateGetRequest;
+  using PlexBaseRequest::CreateImageRequest;
+  using PlexBaseRequest::ParseJsonObject;
+
+ protected:
+  void Error(const QString &error, const QVariant &debug) override {
+    Q_UNUSED(error)
+    Q_UNUSED(debug)
   }
 };
 
@@ -585,5 +619,114 @@ TEST_F(PlexServiceTest, SongsServerIsSavedWhenSongsAreReceivedWithError) {
 
   EXPECT_EQ(1, service->songs_collection_backend()->GetAllSongs().count());
   EXPECT_EQ(u"server1"_s, Setting(PlexSettings::kSongsServer).toString());
+
+}
+
+// Regression test: the token was sent to other servers when the server redirected to them.
+TEST_F(PlexServiceTest, RequestsAreNotRedirectedToOtherServer) {
+
+  RedirectingServer server;
+  RedirectingServer other_server;
+  ASSERT_TRUE(server.Listen());
+  ASSERT_TRUE(other_server.Listen());
+  server.set_redirect_url(other_server.Url(u"/target"_s));
+
+  SetServer(QString(), server.Url(QString()));
+  const SharedPtr<NetworkAccessManager> network = make_shared<NetworkAccessManager>();
+  SharedPtr<PlexService> service = CreateService(network);
+  TestPlexRequest request(&*service, network);
+
+  QNetworkReply *reply = request.CreateGetRequest(u"/library/sections"_s, {});
+  ASSERT_TRUE(QTest::qWaitFor([reply]() { return reply->isFinished(); }, 5000));
+  EXPECT_NE(QNetworkReply::NoError, reply->error());
+  EXPECT_TRUE(request.ParseJsonObject(reply).error_message.contains(u"another server 127.0.0.1"_s));
+
+  QNetworkReply *image_reply = request.CreateImageRequest(server.Url(u"/library/metadata/1/thumb/2"_s));
+  ASSERT_TRUE(QTest::qWaitFor([image_reply]() { return image_reply->isFinished(); }, 5000));
+  EXPECT_NE(QNetworkReply::NoError, image_reply->error());
+
+  QSignalSpy spy_test_failure(&*service, &PlexService::TestFailure);
+  service->SendPing();
+  ASSERT_TRUE(QTest::qWaitFor([&spy_test_failure]() { return !spy_test_failure.isEmpty(); }, 5000));
+  EXPECT_TRUE(spy_test_failure.first().first().toString().contains(u"another server 127.0.0.1"_s));
+
+  ASSERT_EQ(3, server.requests().count());
+  for (const QByteArray &server_request : server.requests()) {
+    EXPECT_TRUE(server_request.toLower().contains("x-plex-token: server-token"));
+  }
+  EXPECT_TRUE(other_server.requests().isEmpty());
+
+}
+
+TEST_F(PlexServiceTest, RequestsAreRedirectedToSameServer) {
+
+  RedirectingServer server;
+  ASSERT_TRUE(server.Listen());
+  server.set_redirect_url(server.Url(u"/target"_s));
+  server.set_reply(R"({"MediaContainer":{}})");
+
+  SetServer(QString(), server.Url(QString()));
+  SharedPtr<PlexService> service = CreateService();
+  QSignalSpy spy_test_success(&*service, &PlexService::TestSuccess);
+  service->SendPing();
+  ASSERT_TRUE(QTest::qWaitFor([&spy_test_success]() { return !spy_test_success.isEmpty(); }, 5000));
+
+  ASSERT_EQ(2, server.requests().count());
+  EXPECT_TRUE(server.requests().value(1).toLower().contains("x-plex-token: server-token"));
+
+}
+
+// Regression test: the token of the account was sent to another server when plex.tv redirected to it.
+TEST_F(PlexServiceTest, PlexTvRequestsAreNotRedirectedToOtherServer) {
+
+  RedirectingServer server;
+  RedirectingServer other_server;
+  ASSERT_TRUE(server.Listen());
+  ASSERT_TRUE(other_server.Listen());
+  server.set_redirect_url(other_server.Url(u"/target"_s));
+  other_server.set_reply("[]");
+
+  SetServer(QString(), QUrl(u"https://server1.example.com:32400"_s));
+  const SharedPtr<PlexTvNetworkAccessManager> network = make_shared<PlexTvNetworkAccessManager>();
+  network->plex_tv_url = server.Url(u"/redirect"_s);
+  SharedPtr<PlexService> service = CreateService(network);
+
+  // The login fails after the redirect, the request for the servers is sent first.
+  service->GetServers();
+  ASSERT_TRUE(QTest::qWaitFor([&server]() { return server.requests().count() == 1; }, 5000));
+  EXPECT_TRUE(server.requests().value(0).toLower().contains("x-plex-token: token"));
+  QSignalSpy spy_login_failure(&*service, &PlexService::LoginFailure);
+  service->Authenticate();
+  ASSERT_TRUE(QTest::qWaitFor([&spy_login_failure]() { return !spy_login_failure.isEmpty(); }, 5000));
+  EXPECT_TRUE(spy_login_failure.first().first().toString().contains(u"another server 127.0.0.1"_s));
+  EXPECT_TRUE(other_server.requests().isEmpty());
+
+}
+
+// Regression test: the token was sent to another server when the server redirected the connection test to it, and the connection was selected.
+TEST_F(PlexServiceTest, ConnectionTestIsNotRedirectedToOtherServer) {
+
+  RedirectingServer server;
+  RedirectingServer other_server;
+  RedirectingServer second_server;
+  ASSERT_TRUE(server.Listen());
+  ASSERT_TRUE(other_server.Listen());
+  ASSERT_TRUE(second_server.Listen());
+  server.set_redirect_url(other_server.Url(u"/target"_s));
+  other_server.set_reply(R"({"MediaContainer":{"machineIdentifier":"server1"}})");
+  second_server.set_redirect_url(second_server.Url(u"/target"_s));
+  second_server.set_reply(R"({"MediaContainer":{"machineIdentifier":"server1"}})");
+
+  SetServer(QString(), QUrl());
+  const SharedPtr<PlexTvNetworkAccessManager> network = make_shared<PlexTvNetworkAccessManager>();
+  network->servers = R"([{"name":"Server 1","provides":"server","owned":false,"accessToken":"server-token","clientIdentifier":"server1","connections":[{"uri":")" + server.Url(QString()).toEncoded() + R"(","local":false,"relay":false},{"uri":")" + second_server.Url(QString()).toEncoded() + R"(","local":false,"relay":false}]}])";
+  SharedPtr<PlexService> service = CreateService(network);
+  service->GetServers();
+  ASSERT_TRUE(QTest::qWaitFor([&service]() { return !service->server_url().isEmpty(); }, 5000));
+
+  EXPECT_EQ(second_server.Url(QString()), service->server_url());
+  ASSERT_EQ(1, server.requests().count());
+  EXPECT_TRUE(server.requests().value(0).toLower().contains("x-plex-token: server-token"));
+  EXPECT_TRUE(other_server.requests().isEmpty());
 
 }
