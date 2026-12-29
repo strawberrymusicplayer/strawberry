@@ -41,8 +41,8 @@ using namespace Qt::Literals::StringLiterals;
 
 class CollectionBackendInterface;
 
-PLSParser::PLSParser(const SharedPtr<TagReaderClient> tagreader_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
-    : ParserBase(tagreader_client, collection_backend, parent) {}
+PLSParser::PLSParser(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
+    : ParserBase(tagger_client, collection_backend, parent) {}
 
 ParserBase::LoadResult PLSParser::Load(QIODevice *device, const QString &playlist_path, const QDir &dir, const bool collection_lookup) const {
 
@@ -91,9 +91,15 @@ ParserBase::LoadResult PLSParser::Load(QIODevice *device, const QString &playlis
   for (const Entry &entry : std::as_const(entries)) {
     // Title and length lines also add an entry, only the entries with a file are songs.
     if (entry.file.isEmpty()) continue;
-    Song song = LoadSong(entry.file, 0, entry.track, dir, collection_lookup);
-    if (!entry.title.isEmpty()) song.set_title(entry.title);
-    if (entry.length_nanosec != -1) song.set_length_nanosec(entry.length_nanosec);
+    Song song = LoadSongOrMissingFile(entry.file, entry.track, dir, collection_lookup);
+    // A URL which can't be handled has no URL in the song.
+    if (song.url().isEmpty()) continue;
+    // The collection has the metadata of the song, like with the other playlist formats.
+    // The length is saved in whole seconds, which would also move the end of a CUE track, so its audio would be cut and the next track not played gapless.
+    if (song.source() != Song::Source::Collection) {
+      if (!entry.title.isEmpty()) song.set_title(entry.title);
+      if (entry.length_nanosec != -1) song.set_length_nanosec(entry.length_nanosec);
+    }
     ret << song;
   }
 
@@ -113,8 +119,14 @@ void PLSParser::Save(const QString &playlist_name, const SongList &songs, QIODev
   int n = 1;
   for (const Song &song : songs) {
     if (CueTrack(song) > 0) s << "Track" << n << "=" << CueTrack(song) << Qt::endl;
-    s << "File" << n << "=" << URLOrFilename(song.url(), dir, path_type) << Qt::endl;
-    s << "Title" << n << "=" << song.title() << Qt::endl;
+    QString location = URLOrFilename(song.url(), dir, path_type);
+    // A line break would end the line, the rest of the value would be ignored, so a file name with a line break is saved as a percent encoded URL, so it's on one line.
+    // A relative path is kept relative, as a relative file URL, it's resolved against the playlist directory when loading.
+    if (HasLineBreak(location)) {
+      location = QString::fromLatin1((song.url().isLocalFile() ? QUrl::fromLocalFile(location) : song.url()).toEncoded());
+    }
+    s << "File" << n << "=" << location << Qt::endl;
+    s << "Title" << n << "=" << WithoutLineBreaks(song.title()) << Qt::endl;
     s << "Length" << n << "=" << song.length_nanosec() / kNsecPerSec << Qt::endl;
     ++n;
   }

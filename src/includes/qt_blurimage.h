@@ -1,7 +1,6 @@
 /*
  * Strawberry Music Player
- * This file was part of Clementine.
- * Copyright 2011, David Sansome <me@davidsansome.com>
+ * Copyright 2023-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,9 +20,12 @@
 #ifndef QT_BLURIMAGE_H
 #define QT_BLURIMAGE_H
 
-#include "config.h"
+#include <QtGlobal>
 
-// Exported by QtGui
+QT_BEGIN_NAMESPACE
+class QPainter;
+class QImage;
 void qt_blurImage(QPainter *p, QImage &blurImage, qreal radius, bool quality, bool alphaOnly, int transposed = 0);
+QT_END_NAMESPACE
 
 #endif  // QT_BLURIMAGE_H

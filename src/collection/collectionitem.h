@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -41,6 +41,7 @@ class CollectionItem : public SimpleTreeItem<CollectionItem> {
   Song metadata;
   CollectionItem *compilation_artist_node_;
   QString divider_key;
+  QString album_icon_cache_key;
 
  private:
   Q_DISABLE_COPY(CollectionItem)

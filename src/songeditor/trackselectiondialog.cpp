@@ -35,6 +35,7 @@
 #include <QVariant>
 #include <QString>
 #include <QStringList>
+#include <QList>
 #include <QSet>
 #include <QUrl>
 #include <QPalette>
@@ -50,15 +51,15 @@
 
 #include "core/iconloader.h"
 #include "core/logging.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "widgets/busyindicator.h"
 #include "trackselectiondialog.h"
 #include "ui_trackselectiondialog.h"
 
-TrackSelectionDialog::TrackSelectionDialog(const SharedPtr<TagReaderClient> tagreader_client, QWidget *parent)
+TrackSelectionDialog::TrackSelectionDialog(const SharedPtr<TaggerClient> tagger_client, QWidget *parent)
     : QDialog(parent),
       ui_(new Ui_TrackSelectionDialog),
-      tagreader_client_(tagreader_client),
+      tagger_client_(tagger_client),
       save_on_close_(false),
       saving_(false) {
 
@@ -129,10 +130,11 @@ void TrackSelectionDialog::Init(const SongList &songs) {
 
 QList<int> TrackSelectionDialog::RowsForSong(const Song &song) const {
 
-  // The same file can be selected more than once, for example when it's in the playlist twice, all its rows get the results.
+  // The same song can be selected more than once, for example when it's in the playlist twice, all its rows get the results.
+  // Songs of a CUE sheet have the same file, they are told apart by where they begin in it.
   QList<int> rows;
   for (int i = 0; i < data_.count(); ++i) {
-    if (data_[i].original_song_.url() == song.url()) {
+    if (data_[i].original_song_.url() == song.url() && data_[i].original_song_.beginning_nanosec() == song.beginning_nanosec()) {
       rows << i;
     }
   }
@@ -309,7 +311,7 @@ void TrackSelectionDialog::SaveData(const QList<Data> &_data) const {
     copy.set_year(new_metadata.year());
     copy.set_musicbrainz_recording_id(new_metadata.musicbrainz_recording_id());
 
-    const TagReaderResult result = tagreader_client_->WriteFileBlocking(copy.url().toLocalFile(), copy, TagReaderClient::SaveOption::Tags, SaveTagCoverData());
+    const TaggerResult result = tagger_client_->WriteFileBlocking(copy.url().toLocalFile(), copy, TaggerClient::SaveOption::Tags, SaveTagCoverData());
     if (!result.success()) {
       qLog(Error) << "Failed to write new auto-tags to" << copy.url().toLocalFile() << result.error_string();
     }
@@ -336,13 +338,14 @@ void TrackSelectionDialog::accept() {
 
   QDialog::accept();
 
-  // A file selected more than once is only chosen once.
-  QSet<QUrl> chosen_urls;
+  // A song selected more than once is only chosen once, songs of a CUE sheet have the same file, but are different songs.
+  QList<std::pair<QUrl, qint64>> chosen_songs;
   for (const Data &tag_data : std::as_const(data_)) {
-    if (tag_data.pending_ || tag_data.results_.isEmpty() || tag_data.selected_result_ == -1 || chosen_urls.contains(tag_data.original_song_.url())) {
+    const std::pair<QUrl, qint64> chosen_song(tag_data.original_song_.url(), tag_data.original_song_.beginning_nanosec());
+    if (tag_data.pending_ || tag_data.results_.isEmpty() || tag_data.selected_result_ == -1 || chosen_songs.contains(chosen_song)) {
       continue;
     }
-    chosen_urls << tag_data.original_song_.url();
+    chosen_songs << chosen_song;
 
     const Song &new_metadata = tag_data.results_[tag_data.selected_result_];
 

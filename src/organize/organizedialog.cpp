@@ -52,6 +52,7 @@
 #include <QToolButton>
 #include <QShowEvent>
 #include <QCloseEvent>
+#include <QMessageBox>
 #include <QSettings>
 
 #include "includes/shared_ptr.h"
@@ -63,7 +64,7 @@
 #include "utilities/screenutils.h"
 #include "widgets/freespacebar.h"
 #include "widgets/linetextedit.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectiondirectorymodel.h"
 #include "organize.h"
@@ -94,7 +95,7 @@ constexpr char kDestination[] = "destination";
 }  // namespace
 
 OrganizeDialog::OrganizeDialog(const SharedPtr<TaskManager> task_manager,
-                               const SharedPtr<TagReaderClient> tagreader_client,
+                               const SharedPtr<TaggerClient> tagger_client,
                                const SharedPtr<CollectionBackend> collection_backend,
                                QWidget *parentwindow,
                                QWidget *parent)
@@ -102,7 +103,7 @@ OrganizeDialog::OrganizeDialog(const SharedPtr<TaskManager> task_manager,
       parentwindow_(parentwindow),
       ui_(new Ui_OrganizeDialog),
       task_manager_(task_manager),
-      tagreader_client_(tagreader_client),
+      tagger_client_(tagger_client),
       collection_backend_(collection_backend),
       stop_loading_songs_(false),
       songs_generation_(0),
@@ -195,6 +196,8 @@ void OrganizeDialog::SetDestinationModel(QAbstractItemModel *model, const bool d
   ui_->destination->setModel(model);
 
   ui_->eject_after->setVisible(devices);
+  // Devices have their own album cover options in the device properties.
+  ui_->albumcover->setVisible(!devices);
 
   devices_ = devices;
 
@@ -213,7 +216,7 @@ void OrganizeDialog::closeEvent(QCloseEvent *e) {
 
   Q_UNUSED(e)
 
-  if (!devices_) SaveGeometry();
+  SaveGeometry();
 
 }
 
@@ -234,7 +237,7 @@ void OrganizeDialog::accept() {
 
   // It deletes itself when it's finished.
   const bool copy = ui_->aftercopying->currentIndex() == 0;
-  Organize *organize = new Organize(task_manager_, tagreader_client_, storage, format_, copy, ui_->overwrite->isChecked(), ui_->albumcover->isChecked(), new_songs_info_, original_roots, ui_->eject_after->isChecked(), playlist_);
+  Organize *organize = new Organize(task_manager_, tagger_client_, storage, format_, copy, ui_->overwrite->isChecked(), devices_ || ui_->albumcover->isChecked(), new_songs_info_, original_roots, ui_->eject_after->isChecked(), playlist_);
   QObject::connect(organize, &Organize::Finished, this, &OrganizeDialog::OrganizeFinished);
   QObject::connect(organize, &Organize::FileCopied, this, &OrganizeDialog::FileCopied);
   if (collection_backend_) {
@@ -270,12 +273,14 @@ void OrganizeDialog::LoadGeometry() {
 
   if (parentwindow_) {
     // Center the window on the same screen as the parentwindow.
-    Utilities::CenterWidgetOnScreen(Utilities::GetScreen(parentwindow_), this);
+    Utilities::CenterWidgetOnScreen(parentwindow_->screen(), this);
   }
 
 }
 
 void OrganizeDialog::SaveGeometry() {
+
+  if (devices_) return;
 
   if (parentwindow_) {
     Settings s;
@@ -288,7 +293,7 @@ void OrganizeDialog::SaveGeometry() {
 
 void OrganizeDialog::AdjustSize() {
 
-  QScreen *screen = Utilities::GetScreen(this);
+  QScreen *screen = this->screen();
   int max_width = 0;
   int max_height = 0;
   if (screen) {
@@ -411,7 +416,18 @@ bool OrganizeDialog::SetUrls(const QList<QUrl> &urls) {
 
 }
 
+void OrganizeDialog::ShowNoSongsWarning() {
+
+  QMessageBox *messagebox = new QMessageBox(QMessageBox::Warning, tr("Error"), devices_ ? tr("None of the selected songs were suitable for copying to a device") : tr("None of the selected songs were suitable for organizing"), QMessageBox::Ok, parentwindow_ ? parentwindow_ : this);
+  messagebox->setAttribute(Qt::WA_DeleteOnClose);
+  messagebox->open();
+
+}
+
 bool OrganizeDialog::SetFilenames(const QStringList &filenames) {
+
+  // Without files, it's known now that there are no songs, so the dialog is not shown.
+  if (filenames.isEmpty()) return SetSongs(SongList());
 
   const QFuture<SongList> future = QtConcurrent::run(&OrganizeDialog::LoadSongsBlocking, this, filenames);
   songs_futures_ << future;
@@ -422,7 +438,11 @@ bool OrganizeDialog::SetFilenames(const QStringList &filenames) {
     songs_futures_.removeIf([](const QFuture<SongList> &songs_future) { return songs_future.isFinished(); });
     // Other songs were set while loading these.
     if (songs_generation != songs_generation_) return;
-    SetSongs(watcher->result());
+    // The dialog is shown while the songs are loaded, so when none of the files could be loaded, it's closed, otherwise an empty dialog would be shown.
+    if (!SetSongs(watcher->result()) && isVisible()) {
+      reject();
+      ShowNoSongsWarning();
+    }
   });
   watcher->setFuture(future);
 
@@ -466,7 +486,7 @@ SongList OrganizeDialog::LoadSongsBlocking(const QStringList &filenames) const {
     }
 
     Song song;
-    const TagReaderResult result = tagreader_client_->ReadFileBlocking(filename, &song);
+    const TaggerResult result = tagger_client_->ReadFileBlocking(filename, song);
     if (result.success() && song.is_valid()) {
       songs << song;
     }

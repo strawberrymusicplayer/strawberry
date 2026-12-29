@@ -39,6 +39,7 @@ class TaskManager : public QObject {
 
   struct Task {
     Task() : id(0), progress(0), progress_max(0), blocks_collection_scans(false) {}
+    int percentage() const { return progress_max > 0 ? static_cast<int>(static_cast<float>(progress) / static_cast<float>(progress_max) * 100.0F) : -1; }
     int id;
     QString name;
     quint64 progress;
@@ -65,7 +66,6 @@ class TaskManager : public QObject {
   int StartTask(const QString &name);
   void SetTaskBlocksCollectionScans(const int id);
   void SetTaskProgress(const int id, const quint64 progress, const quint64 max = 0);
-  void IncreaseTaskProgress(const int id, const quint64 progress, const quint64 max = 0);
   void SetTaskFinished(const int id);
   quint64 GetTaskProgress(const int id);
   // Returns true while a task which blocks collection scans is running.

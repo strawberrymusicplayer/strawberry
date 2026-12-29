@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,9 +20,20 @@
 #ifndef GSTSTARTUP_H
 #define GSTSTARTUP_H
 
+#include <QString>
+
 namespace GstStartup {
-void Initialize();
+
+// Sets the environment for GStreamer, GIO and libsoup, call it before QApplication is constructed, while no other threads are running, since they can read the environment while it's changed.
 void SetEnvironment();
+void SetHTTPEnvironment();
+
+// Initializes GStreamer, call SetEnvironment() first.
+bool Initialize(QString &error);
+
+// Initializes GStreamer and writes the fingerprint of the file to the standard output, for the --create-fingerprint commandline option, call SetEnvironment() first.
+bool CreateFingerprint(const QString &filename);
+
 }  // namespace GstStartup
 
 #endif  // GSTSTARTUP_H

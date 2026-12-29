@@ -56,7 +56,7 @@
 #include "collection/collectiondirectorymodel.h"
 #include "collectionsettingspage.h"
 #include "collectionsettingsdirectorymodel.h"
-#include "playlist/playlistdelegates.h"
+#include "playlist/nativeseparatorsdelegate.h"
 #include "settings/settingsdialog.h"
 #include "settings/settingspage.h"
 #include "constants/collectionsettings.h"
@@ -348,7 +348,7 @@ void CollectionSettingsPage::DiskCacheSizeUnitChanged(int index) {
 
 void CollectionSettingsPage::UpdateIconDiskCacheSize() {
 
-  ui_->disk_cache_in_use->setText(collection_model_->icon_disk_cache_size() == 0 ? u"empty"_s : Utilities::PrettySize(collection_model_->icon_disk_cache_size()));
+  ui_->disk_cache_in_use->setText(collection_model_->icon_disk_cache_size() == 0 ? tr("empty") : Utilities::PrettySize(collection_model_->icon_disk_cache_size()));
 
 }
 

@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2020-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,9 +23,9 @@
 #include <QDialog>
 #include <QString>
 #include <QUrl>
-#include <QLineEdit>
 
-#include "ui_addstreamdialog.h"
+class QShowEvent;
+class Ui_AddStreamDialog;
 
 class AddStreamDialog : public QDialog {
   Q_OBJECT
@@ -34,8 +34,8 @@ class AddStreamDialog : public QDialog {
   explicit AddStreamDialog(QWidget *parent = nullptr);
   ~AddStreamDialog() override;
 
-  QUrl url() const { return QUrl(ui_->url->text()); }
-  void set_url(const QUrl &url) { ui_->url->setText(url.toString()); }
+  QUrl url() const;
+  void set_url(const QUrl &url);
 
  protected:
   void showEvent(QShowEvent *e) override;

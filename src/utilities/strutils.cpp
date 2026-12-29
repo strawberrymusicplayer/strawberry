@@ -18,8 +18,15 @@
  *
  */
 
+#include <array>
+#include <cmath>
+
+#include <QtGlobal>
+#include <QObject>
+#include <QCoreApplication>
 #include <QByteArray>
 #include <QString>
+#include <QLocale>
 #include <QUrl>
 #include <QStringList>
 #include <QRegularExpression>
@@ -29,31 +36,29 @@
 #include <QMetaEnum>
 
 #include "strutils.h"
-#include "core/song.h"
 
 using namespace Qt::Literals::StringLiterals;
 
 namespace Utilities {
 
-QString PrettySize(const quint64 bytes) {
+QString PrettySize(const quint64 bytes, const QLocale &locale) {
 
-  QString ret;
-
-  if (bytes > 0LL) {
-    if (bytes <= 1000LL) {
-      ret = QString::number(bytes) + " bytes"_L1;
-    }
-    else if (bytes <= 1000LL * 1000LL) {
-      ret = QString::asprintf("%.1f KB", static_cast<float>(bytes) / 1000.0F);
-    }
-    else if (bytes <= 1000LL * 1000LL * 1000LL) {
-      ret = QString::asprintf("%.1f MB", static_cast<float>(bytes) / (1000.0F * 1000.0F));
-    }
-    else {
-      ret = QString::asprintf("%.1f GB", static_cast<float>(bytes) / (1000.0F * 1000.0F * 1000.0F));
-    }
+  if (bytes < 1000) {
+    return QObject::tr("%n byte(s)", nullptr, static_cast<int>(bytes));
   }
-  return ret;
+
+  // The unit is chosen after rounding to one decimal, so 999999 bytes is "1.0 MB", not "1000.0 KB".
+  // The units go up to EB, which is above the largest size, so the size is never more than 1000 of a unit.
+  // The units are translated with the number, since some languages use other units, like "Ko" in French, and other spacing.
+  static constexpr std::array<const char*, 6> kUnits = { QT_TRANSLATE_NOOP("QObject", "%1 KB"), QT_TRANSLATE_NOOP("QObject", "%1 MB"), QT_TRANSLATE_NOOP("QObject", "%1 GB"), QT_TRANSLATE_NOOP("QObject", "%1 TB"), QT_TRANSLATE_NOOP("QObject", "%1 PB"), QT_TRANSLATE_NOOP("QObject", "%1 EB") };
+  double size = static_cast<double>(bytes) / 1000.0;
+  size_t unit = 0;
+  while (unit + 1 < kUnits.size() && std::round(size * 10.0) / 10.0 >= 1000.0) {
+    size /= 1000.0;
+    ++unit;
+  }
+
+  return QCoreApplication::translate("QObject", kUnits[unit]).arg(locale.toString(size, 'f', 1));
 
 }
 
@@ -122,122 +127,11 @@ QString DecodeHtmlEntities(const QString &text) {
 
 }
 
-QString ReplaceMessage(const QString &message, const Song &song, const QString &newline, const bool html_escaped) {
-
-  static const QRegularExpression variable_replacer(u"[%][a-z]+[%]"_s);
-
-  // Build the result in one pass, so variables in the values themselves, for example a title containing "%album%", are not replaced.
-  QString copy;
-  qsizetype pos = 0;
-  QRegularExpressionMatchIterator match_iterator = variable_replacer.globalMatch(message);
-  while (match_iterator.hasNext()) {
-    const QRegularExpressionMatch match = match_iterator.next();
-    copy += message.mid(pos, match.capturedStart() - pos);
-    copy += ReplaceVariable(match.captured(0), song, newline, html_escaped);
-    pos = match.capturedEnd();
-  }
-  copy += message.mid(pos);
-
-  static const QRegularExpression regexp(u" - (>|$)"_s);
-  qint64 index_of = copy.indexOf(regexp);
-  if (index_of >= 0) copy = copy.remove(index_of, 3);
-
-  return copy;
-
-}
-
-QString ReplaceVariable(const QString &variable, const Song &song, const QString &newline, const bool html_escaped) {
-
-  QString value = variable;
-
-  if (variable == "%title%"_L1) {
-    value = song.PrettyTitle();
-  }
-  else if (variable == "%titlesort%"_L1) {
-    value = song.titlesort();
-  }
-  else if (variable == "%album%"_L1) {
-    value = song.album();
-  }
-  else if (variable == "%albumsort%"_L1) {
-    value = song.albumsort();
-  }
-  else if (variable == "%artist%"_L1) {
-    value = song.artist();
-  }
-  else if (variable == "%artistsort%"_L1) {
-    value = song.artistsort();
-  }
-  else if (variable == "%albumartist%"_L1) {
-    value = song.effective_albumartist();
-  }
-  else if (variable == "%albumartistsort%"_L1) {
-    value = song.albumartistsort();
-  }
-  else if (variable == "%track%"_L1) {
-    value.setNum(song.track());
-  }
-  else if (variable == "%disc%"_L1) {
-    value.setNum(song.disc());
-  }
-  else if (variable == "%year%"_L1) {
-    value = song.PrettyYear();
-  }
-  else if (variable == "%originalyear%"_L1) {
-    value = song.PrettyOriginalYear();
-  }
-  else if (variable == "%genre%"_L1) {
-    value = song.genre();
-  }
-  else if (variable == "%composer%"_L1) {
-    value = song.composer();
-  }
-  else if (variable == "%composersort%"_L1) {
-    value = song.composersort();
-  }
-  else if (variable == "%performer%"_L1) {
-    value = song.performer();
-  }
-  else if (variable == "%performersort%"_L1) {
-    value = song.performersort();
-  }
-  else if (variable == "%grouping%"_L1) {
-    value = song.grouping();
-  }
-  else if (variable == "%length%"_L1) {
-    value = song.PrettyLength();
-  }
-  else if (variable == "%filename%"_L1) {
-    value = song.basefilename();
-  }
-  else if (variable == "%url%"_L1) {
-    value = song.url().toString();
-  }
-  else if (variable == "%playcount%"_L1) {
-    value.setNum(song.playcount());
-  }
-  else if (variable == "%skipcount%"_L1) {
-    value.setNum(song.skipcount());
-  }
-  else if (variable == "%rating%"_L1) {
-    value = song.PrettyRating();
-  }
-  else if (variable == "%newline%"_L1) {
-    return QString(newline);  // No HTML escaping, return immediately.
-  }
-
-  if (html_escaped) {
-    value = value.toHtmlEscaped();
-  }
-  return value;
-
-}
-
 QString StringListToHTML(const QStringList &string_list) {
 
   QString html;
   for (const QString &string : string_list) {
-    html += string + "<br />"_L1;
+    html += string.toHtmlEscaped() + "<br />"_L1;
   }
 
   return html;
@@ -246,7 +140,7 @@ QString StringListToHTML(const QStringList &string_list) {
 
 QString UrlForLog(const QUrl &url) {
 
-  return url.adjusted(QUrl::RemoveUserInfo | QUrl::RemoveQuery).toString();
+  return url.adjusted(QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment).toString();
 
 }
 
@@ -288,9 +182,10 @@ QString RedactUrls(const QString &text) {
       redacted_url = UrlForLog(url);
     }
     else {
-      // Remove the query and user info from the text when it can't be parsed as a URL.
+      // Remove the query, fragment and user info from the text when it can't be parsed as a URL.
       redacted_url = url_text;
-      const qsizetype query_start = redacted_url.indexOf(u'?');
+      static const QRegularExpression regex_query_or_fragment(u"[?#]"_s);
+      const qsizetype query_start = redacted_url.indexOf(regex_query_or_fragment);
       if (query_start >= 0) redacted_url.truncate(query_start);
       const qsizetype authority_start = redacted_url.indexOf("://"_L1) + 3;
       const qsizetype path_start = redacted_url.indexOf(u'/', authority_start);

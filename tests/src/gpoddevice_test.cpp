@@ -44,7 +44,7 @@
 #include "device/devicedatabasebackend.h"
 #include "device/devicelister.h"
 #include "device/gpoddevice.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -98,7 +98,7 @@ class GPodDeviceTest : public ::testing::Test {
     database_id_ = device_backend_->AddDevice(device);
     ASSERT_NE(-1, database_id_);
 
-    albumcover_loader_ = make_shared<AlbumCoverLoader>(SharedPtr<TagReaderClient>());
+    albumcover_loader_ = make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>());
 
   }
 
@@ -109,7 +109,7 @@ class GPodDeviceTest : public ::testing::Test {
   }
 
   void CreateDevice() {
-    device_ = std::make_unique<TestGPodDevice>(QUrl::fromLocalFile(mount_dir_.path()), &lister_, u"test"_s, nullptr, task_manager_, database_, SharedPtr<TagReaderClient>(), albumcover_loader_, database_id_, true);
+    device_ = std::make_unique<TestGPodDevice>(QUrl::fromLocalFile(mount_dir_.path()), &lister_, u"test"_s, nullptr, task_manager_, database_, SharedPtr<TaggerClient>(), albumcover_loader_, database_id_, true);
     ASSERT_TRUE(device_->Init());
   }
 
@@ -153,7 +153,8 @@ TEST_F(GPodDeviceTest, CopyFailsAfterFailedLoad) {
   CreateDevice();
   Connect(false);
 
-  EXPECT_FALSE(device_->StartCopy(nullptr));
+  QList<Song::FileType> supported_filetypes;
+  EXPECT_FALSE(device_->StartCopy(supported_filetypes));
   QString error_text;
   EXPECT_FALSE(device_->FinishCopy(false, error_text));
 
@@ -164,7 +165,10 @@ TEST_F(GPodDeviceTest, CopyWaitingForLoadFailsWhenLoadFails) {
 
   CreateDevice();
   GPodDevice *device = &*device_;
-  QFuture<bool> future = QtConcurrent::run([device]() { return device->StartCopy(nullptr); });
+  QFuture<bool> future = QtConcurrent::run([device]() {
+    QList<Song::FileType> supported_filetypes;
+    return device->StartCopy(supported_filetypes);
+  });
   // Not fatal, finishing the load and waiting for the copy below keeps the copy from using the device after it's deleted.
   EXPECT_TRUE(device_->waiting_for_database.tryAcquire(1, 5000));
   Connect(false);
@@ -199,7 +203,8 @@ TEST_F(GPodDeviceTest, CopyStartsAfterSuccessfulLoad) {
   Connect(true);
 
   for (int i = 0; i < 2; ++i) {
-    ASSERT_TRUE(device_->StartCopy(nullptr));
+    QList<Song::FileType> supported_filetypes;
+    ASSERT_TRUE(device_->StartCopy(supported_filetypes));
     QString error_text;
     EXPECT_TRUE(device_->FinishCopy(true, error_text));
   }

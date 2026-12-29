@@ -39,7 +39,7 @@
 #include <QNetworkDiskCache>
 #include <QNetworkCacheMetaData>
 
-#include "engine/gststartup.h"
+#include "gststartup_test_utils.h"
 #include "core/settings.h"
 #include "core/standardpaths.h"
 #include "constants/waveformsettings.h"
@@ -57,7 +57,7 @@ namespace {
 class WaveformLoaderTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    GstStartup::Initialize();
+    InitializeGStreamer();
 
     // Isolate the cache: redirect CacheLocation to a per-user test path BEFORE constructing the loader (the loader fixes its cache dir in its ctor).
     QStandardPaths::setTestModeEnabled(true);

@@ -28,6 +28,7 @@
 #include <QObject>
 #include <QWidget>
 #include <QAbstractItemView>
+#include <QAbstractProxyModel>
 #include <QItemSelectionModel>
 #include <QTreeView>
 #include <QHeaderView>
@@ -36,6 +37,7 @@
 #include <QMimeData>
 #include <QMetaType>
 #include <QList>
+#include <QSet>
 #include <QSize>
 #include <QTimeLine>
 #include <QTimer>
@@ -58,6 +60,7 @@
 #include <QScrollBar>
 #include <QtEvents>
 #include <QDrag>
+#include <QScopedValueRollback>
 #include <QSignalBlocker>
 
 #include "includes/qt_blurimage.h"
@@ -66,7 +69,19 @@
 #include "core/player.h"
 #include "playlistmanager.h"
 #include "playlist.h"
-#include "playlistdelegates.h"
+#include "playlistdelegatebase.h"
+#include "lengthitemdelegate.h"
+#include "sizeitemdelegate.h"
+#include "dateitemdelegate.h"
+#include "lastplayeditemdelegate.h"
+#include "filetypeitemdelegate.h"
+#include "textitemdelegate.h"
+#include "tagcompletionitemdelegate.h"
+#include "nativeseparatorsdelegate.h"
+#include "songsourcedelegate.h"
+#include "ratingitemdelegate.h"
+#include "ebur128loudnesslufsitemdelegate.h"
+#include "ebur128loudnessrangeluitemdelegate.h"
 #include "playlistheader.h"
 #include "playlistview.h"
 #include "playlistfilter.h"
@@ -121,20 +136,25 @@ PlaylistView::PlaylistView(QWidget *parent)
       bars_enabled_(true),
       glow_enabled_(true),
       select_track_(false),
-      auto_sort_(false),
       currently_glowing_(false),
       glow_intensity_step_(0),
       inhibit_autoscroll_timer_(new QTimer(this)),
       inhibit_autoscroll_(false),
       currently_autoscrolling_(false),
+      auto_scroll_before_removal_(true),
       row_height_(-1),
       currenttrack_play_(u":/pictures/currenttrack_play.png"_s),
       currenttrack_pause_(u":/pictures/currenttrack_pause.png"_s),
       cached_current_row_row_(-1),
+      cached_current_row_state_(QStyle::State_None),
+      cached_current_row_focus_column_(-1),
       drop_indicator_row_(-1),
       drag_over_(false),
       column_alignment_(DefaultColumnAlignment()),
       rating_locked_(false),
+      filter_shown_(true),
+      committing_edit_(false),
+      inserting_playlist_rows_(false),
       dynamic_controls_(new DynamicPlaylistControls(this)),
       rating_delegate_(nullptr) {
 
@@ -174,9 +194,6 @@ PlaylistView::PlaylistView(QWidget *parent)
   verticalScrollBar()->installEventFilter(this);
 
   dynamic_controls_->hide();
-
-  // To proper scale all pixmaps
-  device_pixel_ratio_ = devicePixelRatioF();
 
   // For fading
   QObject::connect(fade_animation_, &QTimeLine::valueChanged, this, &PlaylistView::FadePreviousBackgroundImage);
@@ -249,7 +266,9 @@ void PlaylistView::SetItemDelegates() {
   setItemDelegateForColumn(static_cast<int>(Playlist::Column::Source), new SongSourceDelegate(this));
 
 #ifdef HAVE_MOODBAR
-  setItemDelegateForColumn(static_cast<int>(Playlist::Column::Moodbar), new MoodbarItemDelegate(moodbar_loader_, this, this));
+  if (moodbar_loader_) {
+    setItemDelegateForColumn(static_cast<int>(Playlist::Column::Moodbar), new MoodbarItemDelegate(moodbar_loader_, this, this));
+  }
 #endif
 
   rating_delegate_ = new RatingItemDelegate(this);
@@ -273,6 +292,7 @@ void PlaylistView::setModel(QAbstractItemModel *m) {
     QObject::disconnect(model(), &QAbstractItemModel::rowsAboutToBeInserted, this, &PlaylistView::RatingHoverOut);
     QObject::disconnect(model(), &QAbstractItemModel::rowsAboutToBeRemoved, this, &PlaylistView::RatingHoverOut);
     QObject::disconnect(model(), &QAbstractItemModel::modelAboutToBeReset, this, &PlaylistView::RatingHoverOut);
+    QObject::disconnect(model(), &QAbstractItemModel::rowsRemoved, this, &PlaylistView::RowsRemoved);
 
     // When changing the model, always invalidate the current pixmap.
     // If a remote client uses "stop after", without invaliding the stop mark would not appear.
@@ -281,22 +301,35 @@ void PlaylistView::setModel(QAbstractItemModel *m) {
 
   QTreeView::setModel(m);
 
+  // Qt creates a new selection model for the view and the header each time the model is changed, and only deletes the old ones with their model or the view.
+  // They are deleted later, since the model can be changed from a signal of the old selection model.
+  const QList<QAbstractItemView*> views = QList<QAbstractItemView*>() << this << header();
+  for (const QAbstractItemView *view : views) {
+    const QList<QItemSelectionModel*> selection_models = view->findChildren<QItemSelectionModel*>(Qt::FindDirectChildrenOnly);
+    for (QItemSelectionModel *selection_model : selection_models) {
+      if (selection_model != selectionModel()) selection_model->deleteLater();
+    }
+  }
+
   QObject::connect(model(), &QAbstractItemModel::dataChanged, this, &PlaylistView::InvalidateCachedCurrentPixmap);
   // Stop hovering the rating before the rows change, while the hovered index is still valid, otherwise the hover is painted on the row it moved to, or the cursor is not reset when the row is removed.
   QObject::connect(model(), &QAbstractItemModel::layoutAboutToBeChanged, this, &PlaylistView::RatingHoverOut);
   QObject::connect(model(), &QAbstractItemModel::rowsAboutToBeInserted, this, &PlaylistView::RatingHoverOut);
   QObject::connect(model(), &QAbstractItemModel::rowsAboutToBeRemoved, this, &PlaylistView::RatingHoverOut);
   QObject::connect(model(), &QAbstractItemModel::modelAboutToBeReset, this, &PlaylistView::RatingHoverOut);
+  QObject::connect(model(), &QAbstractItemModel::rowsRemoved, this, &PlaylistView::RowsRemoved);
 
 }
 
 void PlaylistView::SetPlaylist(Playlist *playlist) {
 
   if (playlist_) {
-    QObject::disconnect(playlist_, &Playlist::RestoreFinished, this, &PlaylistView::JumpToLastPlayedTrack);
+    QObject::disconnect(playlist_, &Playlist::RestoreFinished, this, &PlaylistView::PlaylistRestoreFinished);
     QObject::disconnect(playlist_, &Playlist::MaybeAutoscroll, this, &PlaylistView::MaybeAutoscroll);
     QObject::disconnect(playlist_, &Playlist::destroyed, this, &PlaylistView::PlaylistDestroyed);
     QObject::disconnect(playlist_, &Playlist::QueueChanged, this, &PlaylistView::Update);
+    QObject::disconnect(playlist_, &Playlist::rowsAboutToBeInserted, this, &PlaylistView::PlaylistRowsAboutToBeInserted);
+    QObject::disconnect(playlist_, &Playlist::rowsInserted, this, &PlaylistView::PlaylistRowsInserted);
 
     QObject::disconnect(playlist_, &Playlist::DynamicModeChanged, this, &PlaylistView::DynamicModeChanged);
     QObject::disconnect(dynamic_controls_, &DynamicPlaylistControls::Expand, playlist_, &Playlist::ExpandDynamicPlaylist);
@@ -306,22 +339,42 @@ void PlaylistView::SetPlaylist(Playlist *playlist) {
   }
 
   playlist_ = playlist;
+  inserting_playlist_rows_ = false;
   RestoreHeaderState();
+  SortStateChanged(playlist->is_sorted(), playlist->sort_column(), playlist->sort_order());
   DynamicModeChanged(playlist->is_dynamic());
   setFocus();
-  JumpToLastPlayedTrack();
-  playlist->set_auto_sort(auto_sort_);
 
-  QObject::connect(playlist_, &Playlist::RestoreFinished, this, &PlaylistView::JumpToLastPlayedTrack);
+  // The scroll bar still has the position of the previous playlist, start from the top when there is no last played song to jump to.
+  currently_autoscrolling_ = true;
+  scrollToTop();
+  currently_autoscrolling_ = false;
+  JumpToLastPlayedTrack();
+
+  QObject::connect(playlist_, &Playlist::RestoreFinished, this, &PlaylistView::PlaylistRestoreFinished);
   QObject::connect(playlist_, &Playlist::MaybeAutoscroll, this, &PlaylistView::MaybeAutoscroll);
   QObject::connect(playlist_, &Playlist::destroyed, this, &PlaylistView::PlaylistDestroyed);
   QObject::connect(playlist_, &Playlist::QueueChanged, this, &PlaylistView::Update);
+  // The filter was connected to the playlist before, so it has inserted the rows when PlaylistRowsInserted() is called.
+  QObject::connect(playlist_, &Playlist::rowsAboutToBeInserted, this, &PlaylistView::PlaylistRowsAboutToBeInserted);
+  QObject::connect(playlist_, &Playlist::rowsInserted, this, &PlaylistView::PlaylistRowsInserted);
 
   QObject::connect(playlist_, &Playlist::DynamicModeChanged, this, &PlaylistView::DynamicModeChanged);
   QObject::connect(dynamic_controls_, &DynamicPlaylistControls::Expand, playlist_, &Playlist::ExpandDynamicPlaylist);
   QObject::connect(dynamic_controls_, &DynamicPlaylistControls::Repopulate, playlist_, &Playlist::RepopulateDynamicPlaylist);
   QObject::connect(dynamic_controls_, &DynamicPlaylistControls::TurnOff, playlist_, &Playlist::TurnOffDynamicPlaylist);
   QObject::connect(playlist_, &Playlist::SortStateChanged, this, &PlaylistView::SortStateChanged);
+
+}
+
+void PlaylistView::RestoreScrollPosition(const int scroll_position) {
+
+  // This is not a scroll by the user, so the view keeps following the playing song.
+  currently_autoscrolling_ = true;
+  // The scroll bar has the range of the previous playlist until the rows are laid out.
+  doItemsLayout();
+  verticalScrollBar()->setValue(scroll_position);
+  currently_autoscrolling_ = false;
 
 }
 
@@ -349,6 +402,7 @@ void PlaylistView::LoadHeaderState() {
       column_alignment_.clear();
     }
   }
+  rating_locked_ = s.value(PlaylistSettings::kRatingLocked, PlaylistSettings::kDefaultRatingLocked).toBool();
   s.endGroup();
 
   if (column_alignment_.isEmpty()) {
@@ -563,7 +617,7 @@ void PlaylistView::drawRow(QPainter *painter, const QStyleOptionViewItem &option
     if (bars_enabled_) {
 
       const_cast<PlaylistView*>(this)->last_current_item_ = idx;
-      const_cast<PlaylistView*>(this)->last_glow_rect_ = opt.rect;
+      const_cast<PlaylistView*>(this)->last_glow_rect_ = opt.rect.translated(horizontalOffset(), verticalOffset());
 
       int step = glow_intensity_step_;
       if (step >= kGlowIntensitySteps) {
@@ -606,7 +660,8 @@ void PlaylistView::drawRow(QPainter *painter, const QStyleOptionViewItem &option
       opt.decorationSize = QSize(20, 20);
 
       // Draw the actual row data on top.  We cache this, because it's fairly expensive (1-2ms), and we do it many times per second.
-      if (cached_current_row_rect_ != opt.rect || cached_current_row_row_ != idx.row() || cached_current_row_.isNull()) {
+      const int focus_column = FocusColumn(idx);
+      if (cached_current_row_rect_ != opt.rect || cached_current_row_row_ != idx.row() || cached_current_row_state_ != opt.state || cached_current_row_focus_column_ != focus_column || cached_current_row_.isNull() || !qFuzzyCompare(cached_current_row_.devicePixelRatio(), devicePixelRatioF())) {
         // We can't update the cache if we're not drawing the entire region,
         // QTreeView clips its drawing to only the columns in the region, so it wouldn't update the whole pixmap properly.
         const bool whole_region = current_paint_region_.boundingRect().width() == viewport()->width();
@@ -653,14 +708,24 @@ void PlaylistView::drawRow(QPainter *painter, const QStyleOptionViewItem &option
 
 }
 
+int PlaylistView::FocusColumn(const QModelIndex &idx) const {
+
+  const QModelIndex current = currentIndex();
+  return hasFocus() && current.isValid() && current.row() == idx.row() ? current.column() : -1;
+
+}
+
 void PlaylistView::UpdateCachedCurrentRowPixmap(QStyleOptionViewItem option, const QModelIndex &idx) {  // clazy:exclude=function-args-by-ref
 
   cached_current_row_rect_ = option.rect;
   cached_current_row_row_ = idx.row();
+  cached_current_row_state_ = option.state;
+  cached_current_row_focus_column_ = FocusColumn(idx);
 
   option.rect.moveTo(0, 0);
-  cached_current_row_ = QPixmap(static_cast<int>(option.rect.width() * device_pixel_ratio_), static_cast<int>(option.rect.height() * device_pixel_ratio_));
-  cached_current_row_.setDevicePixelRatio(device_pixel_ratio_);
+  const qreal device_pixel_ratio = devicePixelRatioF();
+  cached_current_row_ = QPixmap(static_cast<int>(option.rect.width() * device_pixel_ratio), static_cast<int>(option.rect.height() * device_pixel_ratio));
+  cached_current_row_.setDevicePixelRatio(device_pixel_ratio);
   cached_current_row_.fill(Qt::transparent);
 
   QPainter p(&cached_current_row_);
@@ -680,7 +745,7 @@ void PlaylistView::timerEvent(QTimerEvent *event) {
 void PlaylistView::GlowIntensityChanged() {
   glow_intensity_step_ = (glow_intensity_step_ + 1) % (kGlowIntensitySteps * 2);
 
-  viewport()->update(last_glow_rect_);
+  viewport()->update(last_glow_rect_.translated(-horizontalOffset(), -verticalOffset()));
 }
 
 void PlaylistView::StopGlowing() {
@@ -717,7 +782,35 @@ void PlaylistView::showEvent(QShowEvent *e) {
 
 }
 
+bool PlaylistView::IsFilterKey(const QKeyEvent *event) {
+
+  if (event->key() == Qt::Key_Backspace || event->key() == Qt::Key_Escape) {
+    return event->modifiers() == Qt::NoModifier;
+  }
+
+  // The text is typed in the filter, also capital letters, letters which are not in A to Z, and digits from the keypad, but not shortcuts.
+  if (event->modifiers() & Qt::MetaModifier) return false;
+#ifdef Q_OS_MACOS
+  // The Option key is used to type characters, and is reported as Alt.
+  if (event->modifiers() & Qt::ControlModifier) return false;
+#else
+  // AltGr is reported as both Ctrl and Alt on Windows, only one of them is a shortcut.
+  if (event->modifiers().testFlag(Qt::ControlModifier) != event->modifiers().testFlag(Qt::AltModifier)) return false;
+#endif
+
+  // Characters like emojis are two UTF-16 code units, which are not printable on their own.
+  const QString text = event->text();
+  if (text.isEmpty() || !text.isValidUtf16()) return false;
+  const QList<uint> characters = text.toUcs4();
+  return std::all_of(characters.cbegin(), characters.cend(), [](const uint c) { return QChar::isPrint(c); });
+
+}
+
 void PlaylistView::keyPressEvent(QKeyEvent *event) {
+
+  if (event->key() == Qt::Key_Control || event->key() == Qt::Key_Shift) {
+    RatingHoverOut();
+  }
 
   if (!model() || state() == QAbstractItemView::EditingState) {
     QTreeView::keyPressEvent(event);
@@ -751,13 +844,26 @@ void PlaylistView::keyPressEvent(QKeyEvent *event) {
     Q_EMIT SeekForward();
     event->accept();
   }
-  else if (event->modifiers() == Qt::NoModifier && ((event->key() >= Qt::Key_Exclam && event->key() <= Qt::Key_Z) || event->key() == Qt::Key_Backspace || event->key() == Qt::Key_Escape)) {
+  else if (filter_shown_ && IsFilterKey(event)) {
     Q_EMIT FocusOnFilterSignal(event);
     event->accept();
   }
   else {
     QTreeView::keyPressEvent(event);
   }
+
+}
+
+int PlaylistView::FirstShownColumn() const {
+
+  for (int visual_index = 0; visual_index < header_->count(); ++visual_index) {
+    const int logical_index = header_->logicalIndex(visual_index);
+    if (!header_->isSectionHidden(logical_index)) {
+      return logical_index;
+    }
+  }
+
+  return header_->logicalIndex(0);
 
 }
 
@@ -768,7 +874,17 @@ void PlaylistView::contextMenuEvent(QContextMenuEvent *e) {
   if (e->reason() == QContextMenuEvent::Keyboard) {
     index = currentIndex();
     if (index.isValid()) {
-      global_pos = viewport()->mapToGlobal(visualRect(index).center());
+      // The column of the current index can be hidden, then the menu is shown at the row.
+      QRect rect = visualRect(index);
+      if (rect.isEmpty()) {
+        rect = visualRect(index.sibling(index.row(), FirstShownColumn()));
+      }
+      // The cell can have no width, or be scrolled out of view, so the menu is shown at the nearest position in the view.
+      if (rect.height() > 0) {
+        const QPoint center = rect.center();
+        const QPoint pos(std::clamp(center.x(), 0, std::max(0, viewport()->width() - 1)), std::clamp(center.y(), 0, std::max(0, viewport()->height() - 1)));
+        global_pos = viewport()->mapToGlobal(pos);
+      }
     }
   }
   else {
@@ -785,49 +901,49 @@ void PlaylistView::RemoveSelected() {
   int rows_removed = 0;
   QItemSelection selection(selectionModel()->selection());
 
-  if (selection.isEmpty()) {
+  if (!playlist_ || selection.isEmpty()) {
     return;
   }
 
   // Store the last selected row, which is the last in the list
   int last_row = selection.last().top();
 
-  // Sort the selection, so we remove the items at the *bottom* first, ensuring we don't have to mess around with changing row numbers
-  std::sort(selection.begin(), selection.end(), [](const QItemSelectionRange &a, const QItemSelectionRange &b) { return b.bottom() < a.bottom(); });
-
-  for (const QItemSelectionRange &range : selection) {
+  // The rows of all the ranges are removed at once, as one undo step.
+  QList<int> source_rows;
+  for (const QItemSelectionRange &range : std::as_const(selection)) {
     if (range.top() < last_row) rows_removed += range.height();
-    model()->removeRows(range.top(), range.height(), range.parent());
+    for (int row = range.top(); row <= range.bottom(); ++row) {
+      // The view shows the playlist through the filter, except in the smart playlist search preview.
+      source_rows << (model() == playlist_->filter() ? playlist_->filter()->mapToSource(model()->index(row, 0, range.parent())).row() : row);
+    }
   }
+
+  // The current index can become invalid when the rows are removed.
+  const int current_column = currentIndex().isValid() ? currentIndex().column() : 0;
+
+  playlist_->removeRows(source_rows);
 
   int new_row = last_row - rows_removed;
-  // Index of the first column for the row to select
-  QModelIndex new_idx = model()->index(new_row, 0);
-
-  // Select the new current item, we want always the item after the last selected
+  // Select the new current item, we want always the item after the last selected, or the new last row when there is none.
+  const QModelIndex new_idx = model()->index(qMin(new_row, model()->rowCount() - 1), current_column);
   if (new_idx.isValid()) {
-    // Workaround to update keyboard selected row, if it's not the first row (this also triggers selection)
-    if (new_row != 0) {
-      QKeyEvent key_event(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
-      keyPressEvent(&key_event);
-    }
-    // Update visual selection with the entire row
-    selectionModel()->select(new_idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-  }
-  else {
-    // We're removing the last item, select the new last row
-    selectionModel()->select(model()->index(model()->rowCount() - 1, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    // The keyboard continues from the current index, so it must be the selected row.
+    // The view scrolls to it when it's not shown, that's not a scroll by the user, so the view keeps following the playing song.
+    const QScopedValueRollback<bool> autoscrolling(currently_autoscrolling_, true);
+    selectionModel()->setCurrentIndex(new_idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
   }
 
 }
 
-QList<int> PlaylistView::GetEditableColumns() {
+QList<int> PlaylistView::GetEditableColumns(const int row) {
 
+  // The columns which can be edited depend on the song of the row, songs like CUE tracks can't be edited at all.
   QList<int> columns;
+  if (row < 0 || row >= model()->rowCount()) return columns;
   QHeaderView *h = header();
   for (int col = 0; col < h->count(); col++) {
     if (h->isSectionHidden(col)) continue;
-    QModelIndex idx = model()->index(0, col);
+    const QModelIndex idx = model()->index(row, col);
     if (idx.flags() & Qt::ItemIsEditable) columns << h->visualIndex(col);
   }
   std::sort(columns.begin(), columns.end());
@@ -837,29 +953,67 @@ QList<int> PlaylistView::GetEditableColumns() {
 
 QModelIndex PlaylistView::NextEditableIndex(const QModelIndex &current) {
 
-  QList<int> columns = GetEditableColumns();
   QHeaderView *h = header();
-  int idx = static_cast<int>(columns.indexOf(h->visualIndex(current.column())));
-
-  if (idx + 1 >= columns.size()) {
-    return model()->index(current.row() + 1, h->logicalIndex(columns.first()));
+  const int current_visual_index = h->visualIndex(current.column());
+  const QList<int> columns = GetEditableColumns(current.row());
+  for (const int visual_index : columns) {
+    if (visual_index > current_visual_index) {
+      return model()->index(current.row(), h->logicalIndex(visual_index));
+    }
   }
 
-  return model()->index(current.row(), h->logicalIndex(columns[idx + 1]));
+  // After the last editable column, editing continues in the first editable column of the next row, when the next row can't be edited, editing ends.
+  const QList<int> next_row_columns = GetEditableColumns(current.row() + 1);
+  if (next_row_columns.isEmpty()) return QModelIndex();
+
+  return model()->index(current.row() + 1, h->logicalIndex(next_row_columns.first()));
 
 }
 
 QModelIndex PlaylistView::PrevEditableIndex(const QModelIndex &current) {
 
-  QList<int> columns = GetEditableColumns();
   QHeaderView *h = header();
-  int idx = static_cast<int>(columns.indexOf(h->visualIndex(current.column())));
-
-  if (idx - 1 < 0) {
-    return model()->index(current.row() - 1, h->logicalIndex(columns.last()));
+  const int current_visual_index = h->visualIndex(current.column());
+  const QList<int> columns = GetEditableColumns(current.row());
+  for (qsizetype i = columns.count() - 1; i >= 0; --i) {
+    if (columns[i] < current_visual_index) {
+      return model()->index(current.row(), h->logicalIndex(columns[i]));
+    }
   }
 
-  return model()->index(current.row(), h->logicalIndex(columns[idx - 1]));
+  // Before the first editable column, editing continues in the last editable column of the previous row, when the previous row can't be edited, editing ends.
+  const QList<int> previous_row_columns = GetEditableColumns(current.row() - 1);
+  if (previous_row_columns.isEmpty()) return QModelIndex();
+
+  return model()->index(current.row() - 1, h->logicalIndex(previous_row_columns.last()));
+
+}
+
+void PlaylistView::commitData(QWidget *editor) {
+
+  // The edit can remove the row from the filtered playlist, then another row becomes the current row, and this function is called again for it, so the index is stored after the edit.
+  const QPersistentModelIndex edited_index(currentIndex());
+
+  const bool nested = committing_edit_;
+  if (!nested) {
+    committing_edit_ = true;
+    if (const QAbstractProxyModel *proxy_model = qobject_cast<const QAbstractProxyModel*>(selectionModel()->model())) {
+      const QModelIndexList selected_indexes = selectionModel()->selectedRows();
+      edited_selection_.reserve(selected_indexes.count());
+      for (const QModelIndex &idx : selected_indexes) {
+        edited_selection_ << QPersistentModelIndex(proxy_model->mapToSource(idx));
+      }
+    }
+  }
+
+  QTreeView::commitData(editor);
+
+  if (!nested) {
+    edited_selection_.clear();
+    committing_edit_ = false;
+  }
+
+  edited_index_ = edited_index;
 
 }
 
@@ -870,12 +1024,15 @@ void PlaylistView::closeEditor(QWidget *editor, const QAbstractItemDelegate::End
   }
   else if (hint == QAbstractItemDelegate::EditNextItem || hint == QAbstractItemDelegate::EditPreviousItem) {
 
+    // When the edited row is no longer shown, editing ends instead of continuing with another song.
     QModelIndex idx;
-    if (hint == QAbstractItemDelegate::EditNextItem) {
-      idx = NextEditableIndex(currentIndex());
-    }
-    else {
-      idx = PrevEditableIndex(currentIndex());
+    if (edited_index_.isValid()) {
+      if (hint == QAbstractItemDelegate::EditNextItem) {
+        idx = NextEditableIndex(edited_index_);
+      }
+      else {
+        idx = PrevEditableIndex(edited_index_);
+      }
     }
 
     if (idx.isValid()) {
@@ -898,7 +1055,8 @@ void PlaylistView::mouseMoveEvent(QMouseEvent *event) {
   // Check whether rating section is locked by user or not
   if (!rating_locked_) {
     QModelIndex idx = indexAt(event->pos());
-    if (idx.isValid() && idx.data(Playlist::Role_CanSetRating).toBool()) {
+    // Clicking the rating with Ctrl or Shift changes the selection instead of setting the rating, so the rating isn't shown.
+    if (idx.isValid() && idx.data(Playlist::Role_CanSetRating).toBool() && !(event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier))) {
       RatingHoverIn(idx, event->pos());
     }
     else if (rating_delegate_->is_mouse_over()) {
@@ -906,7 +1064,10 @@ void PlaylistView::mouseMoveEvent(QMouseEvent *event) {
     }
   }
 
-  if (!drag_over_) {
+  // Moving the mouse with only the back or forward button pressed would start dragging the selected songs.
+  const bool only_skip_buttons = IsSkipButton(Qt::BackButton) && event->buttons() != Qt::NoButton && !(event->buttons() & ~(Qt::BackButton | Qt::ForwardButton));
+
+  if (!drag_over_ && !only_skip_buttons) {
     QTreeView::mouseMoveEvent(event);
   }
 
@@ -922,33 +1083,66 @@ void PlaylistView::leaveEvent(QEvent *e) {
 
 }
 
+bool PlaylistView::IsSkipButton(const Qt::MouseButton button) const {
+
+  // The smart playlist search preview has no edit triggers, and doesn't control the player.
+  return editTriggers() != QAbstractItemView::NoEditTriggers && (button == Qt::BackButton || button == Qt::ForwardButton);
+
+}
+
+void PlaylistView::SkipSong(const QMouseEvent *event) {
+
+  if (!indexAt(event->pos()).isValid()) return;
+
+  if (event->button() == Qt::BackButton) {
+    player_->Previous();
+  }
+  else {
+    player_->Next();
+  }
+
+}
+
 void PlaylistView::mousePressEvent(QMouseEvent *event) {
 
-  if (editTriggers() & QAbstractItemView::NoEditTriggers) {
+  if (editTriggers() == QAbstractItemView::NoEditTriggers) {
     QTreeView::mousePressEvent(event);
     return;
+  }
+
+  // The back and forward buttons are not passed on, since QTreeView handles them like the left button, and would select the song, and play it when the button is pressed twice.
+  if (IsSkipButton(event->button())) {
+    SkipSong(event);
+    return;
+  }
+
+  // Ctrl or Shift can be pressed while another widget has the keyboard focus, then the rating shown while hovering is still shown, but clicking changes the selection, so the songs would look rated.
+  if (event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) {
+    RatingHoverOut();
   }
 
   QModelIndex idx = indexAt(event->pos());
   if (idx.isValid()) {
     switch (event->button()) {
-      case Qt::XButton1:
-        player_->Previous();
-        break;
-      case Qt::XButton2:
-        player_->Next();
-        break;
       case Qt::LeftButton:{
-        if (idx.data(Playlist::Role_CanSetRating).toBool() && !rating_locked_) {
+        // Clicking with Ctrl or Shift changes the selection, the songs are not rated.
+        if (idx.data(Playlist::Role_CanSetRating).toBool() && !rating_locked_ && !(event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier))) {
           // Calculate which star was clicked
           float new_rating = RatingPainter::RatingForPos(event->pos(), visualRect(idx));
-          if (selectedIndexes().contains(idx)) {
-            // Update all the selected item ratings
+          if (selectionModel()->isSelected(idx)) {
+            // Update all the selected item ratings.
+            // The rows are taken from the selection ranges, the list of all selected cells has a cell for each column of each row, so it's slow to make and to search with a large selection.
+            QSet<int> rows;
             QModelIndexList src_index_list;
-            const QModelIndexList indexes = selectedIndexes();
-            for (const QModelIndex &i : indexes) {
-              if (i.data(Playlist::Role_CanSetRating).toBool()) {
-                src_index_list << playlist_->filter()->mapToSource(i);
+            const QItemSelection selection = selectionModel()->selection();
+            for (const QItemSelectionRange &range : selection) {
+              if (idx.column() < range.left() || idx.column() > range.right()) continue;
+              for (int row = range.top(); row <= range.bottom(); ++row) {
+                const QModelIndex rating_index = model()->index(row, idx.column());
+                if (!rows.contains(row) && rating_index.data(Playlist::Role_CanSetRating).toBool()) {
+                  rows.insert(row);
+                  src_index_list << playlist_->filter()->mapToSource(rating_index);
+                }
               }
             }
             if (!src_index_list.isEmpty()) {
@@ -974,6 +1168,26 @@ void PlaylistView::mousePressEvent(QMouseEvent *event) {
 
 }
 
+void PlaylistView::mouseReleaseEvent(QMouseEvent *event) {
+
+  if (IsSkipButton(event->button())) return;
+
+  QTreeView::mouseReleaseEvent(event);
+
+}
+
+void PlaylistView::mouseDoubleClickEvent(QMouseEvent *event) {
+
+  // The second of two quick presses is a double click instead of a press.
+  if (IsSkipButton(event->button())) {
+    SkipSong(event);
+    return;
+  }
+
+  QTreeView::mouseDoubleClickEvent(event);
+
+}
+
 void PlaylistView::scrollContentsBy(const int dx, const int dy) {
 
   if (dx != 0) {
@@ -991,6 +1205,15 @@ void PlaylistView::scrollContentsBy(const int dx, const int dy) {
 
 }
 
+void PlaylistView::updateGeometries() {
+
+  // The view is scrolled when the range of the scroll bars gets smaller, like when the view is enlarged, or songs are removed, while it's scrolled to the end.
+  // This is not a scroll by the user, so the view keeps following the playing song.
+  const QScopedValueRollback<bool> autoscrolling(currently_autoscrolling_, true);
+  QTreeView::updateGeometries();
+
+}
+
 void PlaylistView::InhibitAutoscrollTimeout() {
   // For 30 seconds after the user clicks on or scrolls the playlist we promise not to automatically scroll the view to keep up with a track change.
   inhibit_autoscroll_ = false;
@@ -1004,6 +1227,15 @@ void PlaylistView::MaybeAutoscroll(const Playlist::AutoScroll autoscroll) {
 
 }
 
+void PlaylistView::ScrollToRow(const QModelIndex &idx, const QAbstractItemView::ScrollHint hint) {
+
+  // QTreeView also scrolls sideways to the column, and does nothing for a hidden column when scrolling per pixel.
+  const int horizontal_position = horizontalScrollBar()->value();
+  scrollTo(idx.sibling(idx.row(), FirstShownColumn()), hint);
+  horizontalScrollBar()->setValue(horizontal_position);
+
+}
+
 void PlaylistView::JumpToCurrentlyPlayingTrack() {
 
   Q_ASSERT(playlist_);
@@ -1013,14 +1245,16 @@ void PlaylistView::JumpToCurrentlyPlayingTrack() {
   QModelIndex current = playlist_->filter()->mapFromSource(playlist_->index(playlist_->current_row(), 0));
   if (!current.isValid()) return;
 
-  if (visibleRegion().boundingRect().contains(visualRect(current))) return;
+  // Only the vertical position matters, the columns can be scrolled out of view.
+  const QRect rect = visualRect(current.sibling(current.row(), FirstShownColumn()));
+  if (rect.height() > 0 && rect.top() >= 0 && rect.bottom() < viewport()->height()) return;
 
   // Usage of the "Jump to the currently playing track" action shall enable autoscroll
   inhibit_autoscroll_ = false;
 
   // Scroll to the item
   currently_autoscrolling_ = true;
-  scrollTo(current, QAbstractItemView::PositionAtCenter);
+  ScrollToRow(current, QAbstractItemView::PositionAtCenter);
   currently_autoscrolling_ = false;
 
 }
@@ -1034,14 +1268,27 @@ void PlaylistView::JumpToLastPlayedTrack() {
   QModelIndex last_played = playlist_->filter()->mapFromSource(playlist_->index(playlist_->last_played_row(), 0));
   if (!last_played.isValid()) return;
 
+  // Selecting the song can scroll to it too, also sideways.
+  currently_autoscrolling_ = true;
+  const int horizontal_position = horizontalScrollBar()->value();
+
   // Select last played song
   last_current_item_ = last_played;
   setCurrentIndex(last_current_item_);
+  horizontalScrollBar()->setValue(horizontal_position);
 
   // Scroll to the item
-  currently_autoscrolling_ = true;
-  scrollTo(last_played, QAbstractItemView::PositionAtCenter);
+  ScrollToRow(last_played, QAbstractItemView::PositionAtCenter);
   currently_autoscrolling_ = false;
+
+}
+
+void PlaylistView::PlaylistRestoreFinished() {
+
+  // Songs can be added and selected while the playlist is restored, then the selection is kept, and the last played song is not selected.
+  if (selectionModel() && selectionModel()->hasSelection()) return;
+
+  JumpToLastPlayedTrack();
 
 }
 
@@ -1087,8 +1334,8 @@ void PlaylistView::paintEvent(QPaintEvent *event) {
             }
           }
           else {
-            int resize_width = qMin(qMin(background_image_.size().width(), pb_width), background_image_maxsize_);
-            int resize_height = qMin(qMin(background_image_.size().height(), pb_height), background_image_maxsize_);
+            int resize_width = std::min(std::min(background_image_.size().width(), pb_width), background_image_maxsize_);
+            int resize_height = std::min(std::min(background_image_.size().height(), pb_height), background_image_maxsize_);
             cached_scaled_background_image_ = QPixmap::fromImage(background_image_.scaled(resize_width, resize_height, Qt::KeepAspectRatio, Qt::SmoothTransformation));
           }
         }
@@ -1139,13 +1386,15 @@ void PlaylistView::paintEvent(QPaintEvent *event) {
   QPainter p(viewport());
 
   if (drop_indicator_row_ != -1) {
-    if (cached_tree_.isNull()) {
-      cached_tree_ = QPixmap(static_cast<int>(size().width() * device_pixel_ratio_), static_cast<int>(size().height() * device_pixel_ratio_));
-      cached_tree_.setDevicePixelRatio(device_pixel_ratio_);
+    const qreal device_pixel_ratio = devicePixelRatioF();
+    if (cached_tree_.isNull() || !qFuzzyCompare(cached_tree_.devicePixelRatio(), device_pixel_ratio)) {
+      cached_tree_ = QPixmap(static_cast<int>(size().width() * device_pixel_ratio), static_cast<int>(size().height() * device_pixel_ratio));
+      cached_tree_.setDevicePixelRatio(device_pixel_ratio);
       cached_tree_.fill(Qt::transparent);
 
+      // All the rows are drawn in the cache, the paint event can be for only a part of the viewport, like the rows shown by scrolling, and the cache is used for the whole viewport.
       QPainter cache_painter(&cached_tree_);
-      drawTree(&cache_painter, event->region());
+      drawTree(&cache_painter, QRegion(viewport()->rect()));
     }
 
     p.drawPixmap(0, 0, cached_tree_);
@@ -1155,7 +1404,7 @@ void PlaylistView::paintEvent(QPaintEvent *event) {
     return;
   }
 
-  const int first_column = header_->logicalIndex(0);
+  const int first_column = FirstShownColumn();
 
   // Find the y position of the drop indicator
   QModelIndex drop_index = model()->index(drop_indicator_row_, first_column);
@@ -1202,8 +1451,6 @@ void PlaylistView::paintEvent(QPaintEvent *event) {
   p.setPen(line_pen);
   p.drawLine(QPoint(0, drop_pos), QPoint(width(), drop_pos));
 
-  QTreeView::paintEvent(event);
-
 }
 
 void PlaylistView::dragMoveEvent(QDragMoveEvent *event) {
@@ -1220,7 +1467,8 @@ void PlaylistView::dragEnterEvent(QDragEnterEvent *event) {
 
   QTreeView::dragEnterEvent(event);
   cached_tree_ = QPixmap();
-  drag_over_ = true;
+  // Qt before 6.7 doesn't send a leave event when the drag was rejected.
+  drag_over_ = event->isAccepted();
 
 }
 
@@ -1261,7 +1509,6 @@ void PlaylistView::ReloadSettings() {
   glow_enabled_ = bars_enabled_ && s.value(PlaylistSettings::kGlowEffect, glow_effect).toBool();
   bool editmetadatainline = s.value(PlaylistSettings::kEditMetadataInline, PlaylistSettings::kDefaultEditMetadataInline).toBool();
   select_track_ = s.value(PlaylistSettings::kSelectTrack, PlaylistSettings::kDefaultSelectTrack).toBool();
-  auto_sort_ = s.value(PlaylistSettings::kAutoSort, PlaylistSettings::kDefaultAutoSort).toBool();
   setAlternatingRowColors(s.value(PlaylistSettings::kAlternatingRowColors, PlaylistSettings::kDefaultAlternatingRowColors).toBool());
   s.endGroup();
 
@@ -1283,8 +1530,13 @@ void PlaylistView::ReloadSettings() {
   playlist_playing_song_color_ = playlist_playing_song_color;
   s.endGroup();
 
-  if (currently_glowing_ && glow_enabled_ && isVisible()) StartGlowing();
-  if (!glow_enabled_) StopGlowing();
+  if (glow_enabled_) {
+    if (currently_glowing_ && isVisible()) StartGlowing();
+  }
+  else {
+    glow_timer_.stop();
+    glow_intensity_step_ = kGlowIntensitySteps;
+  }
 
   // Background:
   AppearanceSettings::BackgroundImageType background_image_type(AppearanceSettings::kDefaultBackgroundImageType);
@@ -1360,8 +1612,6 @@ void PlaylistView::ReloadSettings() {
   }
   setEditTriggers(edit_triggers);
 
-  if (playlist_) playlist_->set_auto_sort(auto_sort_);
-
 }
 
 void PlaylistView::SaveSettings() {
@@ -1421,18 +1671,46 @@ bool PlaylistView::eventFilter(QObject *object, QEvent *event) {
 
 }
 
+void PlaylistView::PlaylistRowsAboutToBeInserted() {
+  inserting_playlist_rows_ = true;
+}
+
+void PlaylistView::PlaylistRowsInserted() {
+  inserting_playlist_rows_ = false;
+}
+
 void PlaylistView::rowsInserted(const QModelIndex &parent, const int start, const int end) {
 
   const bool at_end = end == model()->rowCount(parent) - 1;
 
   QTreeView::rowsInserted(parent, start, end);
 
-  if (at_end && playlist_ && !playlist_->is_dynamic()) {
+  if (at_end && inserting_playlist_rows_ && playlist_ && !playlist_->is_dynamic()) {
     // If the rows were inserted at the end of the playlist then let's scroll the view so the user can see.
+    // Rows are also inserted in the view when the filter is changed or cleared, these are not new.
     // However, don't do this for dynamic playlists as they continuously add items at the end, and we want to keep the current playing track visible instead.
-    scrollTo(model()->index(start, 0, parent), QAbstractItemView::PositionAtTop);
+    // This is not a scroll by the user, so the view keeps following the playing song.
+    currently_autoscrolling_ = true;
+    ScrollToRow(model()->index(start, 0, parent), QAbstractItemView::PositionAtTop);
+    currently_autoscrolling_ = false;
   }
 
+}
+
+void PlaylistView::rowsAboutToBeRemoved(const QModelIndex &parent, const int start, const int end) {
+
+  // When the current index is removed, a row next to it is made the current index, and the view would scroll to that.
+  // The rows can be removed without the user, like the history of a dynamic playlist, so the view stays where it is.
+  // The selection model can change the current index after this function, so scrolling is turned on again in RowsRemoved().
+  auto_scroll_before_removal_ = hasAutoScroll();
+  setAutoScroll(false);
+
+  QTreeView::rowsAboutToBeRemoved(parent, start, end);
+
+}
+
+void PlaylistView::RowsRemoved() {
+  setAutoScroll(auto_scroll_before_removal_);
 }
 
 ColumnAlignmentMap PlaylistView::DefaultColumnAlignment() {
@@ -1463,6 +1741,8 @@ void PlaylistView::SetColumnAlignment(const int section, const Qt::Alignment ali
 
   column_alignment_[section] = alignment;
   Q_EMIT ColumnAlignmentChanged(column_alignment_);
+  InvalidateCachedCurrentPixmap();
+  viewport()->update();
   SaveSettings();
 
 }
@@ -1472,6 +1752,9 @@ Qt::Alignment PlaylistView::column_alignment(int section) const {
 }
 
 void PlaylistView::CopyCurrentSongToClipboard() const {
+
+  // There is no current song after a search without matches, the clipboard is kept then.
+  if (!currentIndex().isValid()) return;
 
   // Get the display text of all visible columns.
   QStringList columns;
@@ -1502,10 +1785,22 @@ void PlaylistView::SongChanged(const Song &song) {
 
   song_playing_ = song;
 
-  if (select_track_ && playlist_) {
-    const QModelIndex current_index = playlist_->filter()->mapFromSource(playlist_->index(playlist_->current_row(), 0));
+  if (!playlist_) return;
+
+  // The song also changes when a stream gets a new title or the playing track is edited or started again, the selection is kept then.
+  const QModelIndex playing_track = playlist_->index(playlist_->current_row(), 0);
+  if (!playing_track.isValid() || playing_track_ == playing_track) return;
+  playing_track_ = playing_track;
+
+  // Changing the current index while editing would save the unfinished text, so the playing track is not selected then.
+  if (select_track_ && state() != QAbstractItemView::EditingState) {
+    const QModelIndex current_index = playlist_->filter()->mapFromSource(playing_track);
     if (!current_index.isValid()) return;
+    // Selecting the playing track doesn't scroll to it, that's done by MaybeAutoscroll(), but not just after the user clicked on or scrolled the playlist.
+    const bool auto_scroll = hasAutoScroll();
+    setAutoScroll(false);
     selectionModel()->setCurrentIndex(current_index, QItemSelectionModel::ClearAndSelect|QItemSelectionModel::Rows);
+    setAutoScroll(auto_scroll);
   }
 
 }
@@ -1513,6 +1808,8 @@ void PlaylistView::SongChanged(const Song &song) {
 void PlaylistView::Playing() {}
 
 void PlaylistView::Stopped() {
+
+  playing_track_ = QPersistentModelIndex();
 
   if (song_playing_ == Song()) return;
   song_playing_ = Song();
@@ -1523,12 +1820,17 @@ void PlaylistView::Stopped() {
 
 void PlaylistView::AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResult &result) {
 
-  if ((song != Song() && song_playing_ == Song()) || result.album_cover.image == current_song_cover_art_) return;
+  if (song != Song() && song_playing_ == Song()) return;
 
-  current_song_cover_art_ = result.album_cover.image;
+  // Without a cover, the image is the default cover, which is not used as the background.
+  const bool has_cover = result.success && result.type != AlbumCoverLoaderResult::Type::None && result.type != AlbumCoverLoaderResult::Type::Unset;
+  const QImage cover_art = has_cover ? result.album_cover.image : QImage();
+  if (cover_art == current_song_cover_art_) return;
+
+  current_song_cover_art_ = cover_art;
 
   if (background_image_type_ == AppearanceSettings::BackgroundImageType::Album) {
-    set_background_image(result.success && result.type != AlbumCoverLoaderResult::Type::None && result.type != AlbumCoverLoaderResult::Type::Unset ? current_song_cover_art_ : QImage());
+    set_background_image(current_song_cover_art_);
     force_background_redraw_ = true;
     update();
   }
@@ -1636,33 +1938,47 @@ void PlaylistView::SetRatingLockStatus(const bool state) {
 
 }
 
+void PlaylistView::UpdateVisibleSelectedRatings() {
+
+  if (!selectionModel()->hasSelection()) return;
+
+  // Only go through the visible rows, this is called for every mouse move, and the selection can be large.
+  const int rating_column = static_cast<int>(Playlist::Column::Rating);
+  const QModelIndex first_index = indexAt(QPoint(columnViewportPosition(rating_column), 0));
+  if (!first_index.isValid()) return;
+
+  const int row_count = model()->rowCount();
+  for (int row = first_index.row(); row < row_count; ++row) {
+    const QModelIndex idx = model()->index(row, rating_column);
+    if (visualRect(idx).top() > viewport()->rect().bottom()) break;
+    if (selectionModel()->isSelected(idx)) update(idx);
+  }
+
+}
+
 void PlaylistView::RatingHoverIn(const QModelIndex &idx, const QPoint pos) {
 
-  if (editTriggers() & QAbstractItemView::NoEditTriggers) {
+  if (editTriggers() == QAbstractItemView::NoEditTriggers) {
     return;
   }
 
   const QModelIndex old_index = rating_delegate_->mouse_over_index();
-  rating_delegate_->set_mouse_over(idx, selectedIndexes(), pos);
+  rating_delegate_->set_mouse_over(idx, pos);
   setCursor(Qt::PointingHandCursor);
 
   update(idx);
   update(old_index);
-  const QModelIndexList indexes = selectedIndexes();
-  for (const QModelIndex &i : indexes) {
-    if (i.column() == static_cast<int>(Playlist::Column::Rating)) update(i);
-  }
+  UpdateVisibleSelectedRatings();
 
-  if (idx.data(Playlist::Role_IsCurrent).toBool() || old_index.data(Playlist::Role_IsCurrent).toBool()) {
-    InvalidateCachedCurrentPixmap();
-  }
+  // The hovered rating is also shown on the other selected rows, which can include the playing row.
+  InvalidateCachedCurrentPixmap();
 
 }
 
 void PlaylistView::RatingHoverOut() {
 
-  // This is also called when rows change, so only when hovering the rating.
-  if (editTriggers() & QAbstractItemView::NoEditTriggers || !rating_delegate_->is_mouse_over()) {
+  // This is also called when rows change, so only when hovering the rating, the rating delegate is created by Init().
+  if (!rating_delegate_ || editTriggers() == QAbstractItemView::NoEditTriggers || !rating_delegate_->is_mouse_over()) {
     return;
   }
 
@@ -1671,23 +1987,21 @@ void PlaylistView::RatingHoverOut() {
   setCursor(QCursor());
 
   update(old_index);
-  const QModelIndexList indexes = selectedIndexes();
-  for (const QModelIndex &i : indexes) {
-    if (i.column() == static_cast<int>(Playlist::Column::Rating)) {
-      update(i);
-    }
-  }
+  UpdateVisibleSelectedRatings();
 
-  if (old_index.data(Playlist::Role_IsCurrent).toBool()) {
-    InvalidateCachedCurrentPixmap();
-  }
+  InvalidateCachedCurrentPixmap();
 
 }
 
 void PlaylistView::startDrag(const Qt::DropActions drop_actions) {
 
+  const QModelIndexList indexes = selectedIndexes();
+  if (indexes.isEmpty()) return;
+  QMimeData *mimedata = model()->mimeData(indexes);
+  if (!mimedata) return;
+
   QDrag *drag = new QDrag(this);
-  drag->setMimeData(model()->mimeData(selectedIndexes()));
+  drag->setMimeData(mimedata);
   drag->exec(drop_actions, Qt::CopyAction);
 
 }

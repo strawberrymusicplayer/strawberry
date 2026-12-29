@@ -73,8 +73,6 @@ Files: src/core/main.h
        src/covermanager/qobuzcoverprovider.h
        src/covermanager/spotifycoverprovider.cpp
        src/covermanager/spotifycoverprovider.h
-       src/covermanager/musixmatchcoverprovider.cpp
-       src/covermanager/musixmatchcoverprovider.h
        src/globalshortcuts/globalshortcutsbackend-kglobalaccel.cpp
        src/globalshortcuts/globalshortcutsbackend-kglobalaccel.h
        src/globalshortcuts/globalshortcutsbackend-x11.cpp
@@ -85,8 +83,10 @@ Files: src/core/main.h
        src/globalshortcuts/globalshortcut.h
        src/globalshortcuts/globalshortcut-x11.cpp
        src/globalshortcuts/globalshortcut-win.cpp
-       src/globalshortcuts/keymapper_x11.h
-       src/globalshortcuts/keymapper_win.h
+       src/globalshortcuts/x11keymapper.cpp
+       src/globalshortcuts/x11keymapper.h
+       src/globalshortcuts/windowskeymapper.cpp
+       src/globalshortcuts/windowskeymapper.h
        src/lyrics/*
        src/scrobbler/*
        src/subsonic/*
@@ -245,11 +245,6 @@ License: GPL-2+
 Files: src/scrobbler/subsonicscrobbler.*
 Copyright: 2018-2021 Jonas Kvinge <jonas@jkvinge.net>
            2020 Pascal Below <spezifisch@below.fr>
-License: GPL-3+
-
-Files: src/core/stylehelper.cpp
-       src/core/stylehelper.h
-Copyright: 2016 The Qt Company Ltd.
 License: GPL-3+
 
 Files: 3rdparty/gstfastspectrum/gstfastspectrum.cpp

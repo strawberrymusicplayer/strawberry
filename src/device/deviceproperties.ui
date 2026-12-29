@@ -415,6 +415,76 @@
        </item>
       </layout>
      </widget>
+     <widget class="QWidget" name="tab_albumcover">
+      <attribute name="title">
+       <string>Album cover</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="layout_albumcover">
+       <item>
+        <widget class="QCheckBox" name="albumcover_copy">
+         <property name="text">
+          <string>Copy album covers</string>
+         </property>
+         <property name="checked">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <layout class="QFormLayout" name="layout_albumcover_options">
+         <item row="0" column="0">
+          <widget class="QLabel" name="label_albumcover_type">
+           <property name="text">
+            <string>Album cover type</string>
+           </property>
+           <property name="buddy">
+            <cstring>albumcover_type</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget class="QComboBox" name="albumcover_type"/>
+         </item>
+         <item row="1" column="0">
+          <widget class="QLabel" name="label_albumcover_max_size">
+           <property name="text">
+            <string>Resize album covers</string>
+           </property>
+           <property name="buddy">
+            <cstring>albumcover_max_size</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="1">
+          <widget class="QComboBox" name="albumcover_max_size"/>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget class="QLabel" name="label_albumcover_help">
+         <property name="text">
+          <string>Album covers larger than the selected size are scaled down when they are copied to this device, the album covers in the collection are not changed.</string>
+         </property>
+         <property name="wordWrap">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <spacer name="spacer_albumcover">
+         <property name="orientation">
+          <enum>Qt::Vertical</enum>
+         </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>20</width>
+           <height>40</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
+      </layout>
+     </widget>
     </widget>
    </item>
    <item>
@@ -453,6 +523,9 @@
   <tabstop>transcode_unsupported</tabstop>
   <tabstop>transcode_all</tabstop>
   <tabstop>transcode_format</tabstop>
+  <tabstop>albumcover_copy</tabstop>
+  <tabstop>albumcover_type</tabstop>
+  <tabstop>albumcover_max_size</tabstop>
  </tabstops>
  <resources>
   <include location="../../data/data.qrc"/>

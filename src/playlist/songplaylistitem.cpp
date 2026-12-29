@@ -33,8 +33,19 @@ SongPlaylistItem::SongPlaylistItem(const Song::Source source, const QUuid &uuid)
 SongPlaylistItem::SongPlaylistItem(const Song &song, const bool signal) : PlaylistItem(song.source(), QUuid(), signal), song_(song) {}
 
 bool SongPlaylistItem::InitFromQuery(const SqlRow &query) {
+
   song_.InitFromQuery(query, false, static_cast<int>(Song::kRowIdColumns.count()));
+
+  // The tracks of CUE sheets could be saved with the song from the collection in earlier versions.
+  // The ID is the row in the saved playlist, not in the collection, so it would be used for another song in the collection.
+  if (song_.is_linked_collection_song() && !Song::IsLinkedCollectionSource(source_)) {
+    song_.set_source(source_);
+    song_.set_id(-1);
+    song_.set_directory_id(-1);
+  }
+
   return true;
+
 }
 
 void SongPlaylistItem::SetArtManual(const QUrl &cover_url) {

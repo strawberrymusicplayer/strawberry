@@ -21,7 +21,13 @@
    along with Strawberry.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
+
+#include <QtGlobal>
 #include <QPainter>
+#include <QColor>
+#include <QImage>
+#include <QRectF>
 #include <QResizeEvent>
 
 #include "engine/enginebase.h"
@@ -37,7 +43,7 @@ void SonogramAnalyzer::resizeEvent(QResizeEvent *e) {
 
   Q_UNUSED(e)
 
-  canvas_ = QPixmap(size());
+  canvas_ = CreatePixmap(size());
   canvas_.fill(palette().color(QPalette::Window));
 
 }
@@ -53,15 +59,22 @@ void SonogramAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame
     return;
   }
 
-  QPainter canvas_painter(&canvas_);
-  canvas_painter.drawPixmap(0, 0, canvas_, 1, 0, width() - 1, -1);
+  // The canvas is moved one pixel to the left, the pixmap has device pixels, so one pixel is the device pixel ratio.
+  const qreal device_pixel_ratio = canvas_.devicePixelRatio();
+  const int column_device_width = std::max(1, qRound(device_pixel_ratio));
+  canvas_.scroll(-column_device_width, 0, canvas_.rect());
+
+  // The new column is drawn in an image with a pixel for each row, which is scaled to the device pixels when it's drawn on the canvas.
+  const QColor window_color = palette().color(QPalette::Window);
+  QImage column(1, height(), QImage::Format_RGB32);
+  column.fill(window_color);
 
   Scope::const_iterator it = s.begin(), end = s.end();
 
-  for (int y = height() - 1; y;) {
+  for (int y = height() - 1; y > 0; --y) {
     QColor c;
     if (it >= end || *it < .005) {
-      c = palette().color(QPalette::Window);
+      c = window_color;
     }
     else if (*it < .05) {
       c.setHsv(95, 255, 255 - static_cast<int>(*it * 4000.0));
@@ -73,12 +86,14 @@ void SonogramAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame
       c = Qt::red;
     }
 
-    canvas_painter.setPen(c);
-    canvas_painter.drawPoint(width() - 1, y--);
+    reinterpret_cast<QRgb*>(column.scanLine(y))[0] = c.rgb();
 
     if (it < end) ++it;
   }
 
+  QPainter canvas_painter(&canvas_);
+  const qreal column_width = static_cast<qreal>(column_device_width) / device_pixel_ratio;
+  canvas_painter.drawImage(QRectF(width() - column_width, 0, column_width, height()), column);
   canvas_painter.end();
 
   p.drawPixmap(0, 0, canvas_);

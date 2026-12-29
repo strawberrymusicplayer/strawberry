@@ -30,7 +30,7 @@
 #include <QCoreApplication>
 #include <QSignalSpy>
 
-#include "engine/gststartup.h"
+#include "gststartup_test_utils.h"
 #include "moodbar/moodbarpipeline.h"
 
 #include "test_utils.h"
@@ -42,7 +42,7 @@ namespace {
 // Regression test: a request for a pipeline which finished before the request connected to Finished never got the result.
 TEST(MoodbarPipelineTest, NotifyFinishedCallsBackOnce) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));

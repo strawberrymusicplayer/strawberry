@@ -1,6 +1,6 @@
 /* This file is part of Strawberry.
    Copyright 2011, David Sansome <me@davidsansome.com>
-   Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+   Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -24,6 +24,7 @@
 #include <cstring>
 
 #include <iostream>
+#include <iterator>
 #include <utility>
 #include <memory>
 #include <chrono>
@@ -78,11 +79,18 @@ static QtMessageHandler sOriginalMessageHandler = nullptr;
 template<class T>
 static T CreateLogger(Level level, const QString &class_name, int line, const char *category);
 
-void GLog(const char *domain, int level, const char *message, void* /*unused*/) {
+static void GLog(const gchar *domain, GLogLevelFlags level, const gchar *message, gpointer user_data) {
 
-  switch (level) {
-    case G_LOG_FLAG_RECURSION:
-    case G_LOG_FLAG_FATAL:
+  Q_UNUSED(user_data)
+
+  // The level is combined with flags, like G_LOG_FLAG_FATAL for errors, which are always fatal, so only the level is compared.
+  // Fatal messages are logged as errors, also warnings made fatal with G_DEBUG, since the application is aborted after them.
+  if ((level & G_LOG_FLAG_FATAL) != 0) {
+    qLogCat(Error, domain) << message;
+    return;
+  }
+
+  switch (level & G_LOG_LEVEL_MASK) {
     case G_LOG_LEVEL_ERROR:
     case G_LOG_LEVEL_CRITICAL:
       qLogCat(Error, domain) << message;
@@ -102,6 +110,10 @@ void GLog(const char *domain, int level, const char *message, void* /*unused*/) 
 
 }
 
+void InstallGLibLogHandler() {
+  g_log_set_default_handler(&GLog, nullptr);
+}
+
 template<class T>
 class DebugBase : public QDebug {
  public:
@@ -111,26 +123,29 @@ class DebugBase : public QDebug {
   T &nospace() { return static_cast<T&>(QDebug::nospace()); }
 };
 
+// Holds the buffer for BufferedDebug.
+class BufferedDebugBuffer {
+ public:
+  std::shared_ptr<QBuffer> buf_;
+};
+
 // Debug message will be stored in a buffer.
-class BufferedDebug : public DebugBase<BufferedDebug> {
+// QDebug has a raw pointer to the buffer, so the buffer is in a base class before it, which is destroyed after QDebug.
+// The buffer must not be deleted with deleteLater(), since messages are also logged from threads without an event loop, like the GStreamer threads.
+class BufferedDebug : public BufferedDebugBuffer, public DebugBase<BufferedDebug> {
  public:
   BufferedDebug() = default;
-  explicit BufferedDebug(QtMsgType msg_type) : buf_(new QBuffer, later_deleter) {
+  explicit BufferedDebug(QtMsgType msg_type) {
 
     Q_UNUSED(msg_type)
 
+    buf_ = std::make_shared<QBuffer>();
     buf_->open(QIODevice::WriteOnly);
 
     // QDebug doesn't have a method to set a new io device, but swap() allows the devices to be swapped between two instances.
     QDebug other(buf_.get());
     swap(other);
   }
-
-  // Delete function for the buffer. Since a base class is holding a reference to the raw pointer,
-  // it shouldn't be deleted until after the deletion of this object is complete.
-  static void later_deleter(QBuffer *b) { b->deleteLater(); }
-
-  std::shared_ptr<QBuffer> buf_;
 };
 
 // Debug message will be logged immediately.
@@ -191,6 +206,8 @@ void Init() {
   sClassLevels = new QMap<QString, Level>();
   sNullDevice = new NullDevice;
   sNullDevice->open(QIODevice::ReadWrite);
+  // The first write stores in the device that it's sequential, so it's done here, before other threads use the device.
+  sNullDevice->write("", 1);
 
   // Catch other messages from Qt
   if (!sOriginalMessageHandler) {
@@ -361,7 +378,8 @@ void DumpStackTrace() {
 
 #ifdef HAVE_BACKTRACE
   void *callstack[128];
-  int callstack_size = backtrace(reinterpret_cast<void**>(&callstack), sizeof(callstack));
+  // The size is the number of entries, not the size in bytes.
+  int callstack_size = backtrace(reinterpret_cast<void**>(&callstack), static_cast<int>(std::size(callstack)));
   char **symbols = backtrace_symbols(reinterpret_cast<void**>(&callstack), callstack_size);
   // Start from 1 to skip ourself.
   for (int i = 1; i < callstack_size; ++i) {

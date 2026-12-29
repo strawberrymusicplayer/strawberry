@@ -19,11 +19,15 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <memory>
 
 #include "gtest_include.h"
 
 #include <QObject>
+#include <QPointer>
+#include <QEvent>
+#include <QCoreApplication>
 #include <QByteArray>
 #include <QString>
 #include <QStringList>
@@ -39,6 +43,7 @@
 #include <QNetworkRequest>
 #include <QNetworkReply>
 #include <QRegularExpression>
+#include <QScopeGuard>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -46,6 +51,7 @@
 #include "core/taskmanager.h"
 #include "core/memorydatabase.h"
 #include "core/networkaccessmanager.h"
+#include "collection/collectionbackend.h"
 #include "constants/spotifysettings.h"
 #include "spotify/spotifyservice.h"
 #include "spotify/spotifyrequest.h"
@@ -73,7 +79,7 @@ class FakeNetworkReply : public QNetworkReply {
 
  protected:
   qint64 readData(char *data, const qint64 maxlen) override {
-    const qint64 len = qMin(maxlen, data_.size() - pos_);
+    const qint64 len = std::min(maxlen, data_.size() - pos_);
     if (len <= 0) return -1;
     memcpy(data, data_.constData() + pos_, static_cast<size_t>(len));
     pos_ += len;
@@ -89,8 +95,11 @@ class FakeNetworkReply : public QNetworkReply {
 class FakeSpotifyNetworkAccessManager : public NetworkAccessManager {
  public:
   static constexpr int kArtistsPageSize = 5;
+  // The search returns at most this many items in a page, also when more are requested, like the Spotify API.
+  int search_page_size = 4;
 
   int artists_total = 12;
+  int search_total = 100;
   // Replies for the paths ending with the key.
   QMap<QString, QByteArray> replies;
   QList<QUrl> requested_urls;
@@ -125,6 +134,10 @@ class FakeSpotifyNetworkAccessManager : public NetworkAccessManager {
     if (url.path().endsWith("/me/following"_L1)) {
       data = FollowingPage(QUrlQuery(url).queryItemValue(u"after"_s));
     }
+    else if (url.path().endsWith("/search"_L1)) {
+      const QUrlQuery url_query(url);
+      data = SearchTracksPage(url_query.queryItemValue(u"offset"_s).toInt(), url_query.queryItemValue(u"limit"_s).toInt());
+    }
     else if (url.path().endsWith("/albums"_L1)) {
       data = R"({"items": [], "limit": 50, "offset": 0, "total": 0, "next": null})";
     }
@@ -134,11 +147,51 @@ class FakeSpotifyNetworkAccessManager : public NetworkAccessManager {
   }
 
  private:
+  QByteArray SearchTracksPage(const int offset, const int limit) const {
+
+    const int count = std::max(0, std::min(std::min(search_page_size, limit > 0 ? limit : search_page_size), search_total - offset));
+
+    QJsonArray items;
+    for (int i = offset; i < offset + count; ++i) {
+      QJsonObject artist;
+      artist["type"_L1] = u"artist"_s;
+      artist["id"_L1] = u"artist"_s;
+      artist["name"_L1] = u"Artist"_s;
+      QJsonObject album;
+      album["type"_L1] = u"album"_s;
+      album["id"_L1] = u"album"_s;
+      album["name"_L1] = u"Album"_s;
+      album["images"_L1] = QJsonArray();
+      QJsonObject track;
+      track["type"_L1] = u"track"_s;
+      track["id"_L1] = QStringLiteral("track%1").arg(i);
+      track["name"_L1] = QStringLiteral("Track %1").arg(i);
+      track["uri"_L1] = QStringLiteral("spotify:track:track%1").arg(i);
+      track["duration_ms"_L1] = 1000;
+      track["track_number"_L1] = i + 1;
+      track["disc_number"_L1] = 1;
+      track["artists"_L1] = QJsonArray() << artist;
+      track["album"_L1] = album;
+      items << track;
+    }
+
+    QJsonObject tracks;
+    tracks["items"_L1] = items;
+    tracks["limit"_L1] = limit;
+    tracks["offset"_L1] = offset;
+    tracks["total"_L1] = search_total;
+
+    QJsonObject object;
+    object["tracks"_L1] = tracks;
+    return QJsonDocument(object).toJson(QJsonDocument::Compact);
+
+  }
+
   // The cursor is the ID of the last artist of the previous page.
   QByteArray FollowingPage(const QString &after) const {
 
     const int first = after.isEmpty() ? 0 : after.mid(6).toInt() + 1;
-    const int last = qMin(first + kArtistsPageSize, artists_total) - 1;
+    const int last = std::min(first + kArtistsPageSize, artists_total) - 1;
 
     QJsonArray items;
     for (int i = first; i <= last; ++i) {
@@ -251,6 +304,100 @@ TEST(SpotifyRequestTest, FollowedArtistsArePagedWithCursor) {
 
 }
 
+// Regression test: when the search returned less items in a page than the search limit, the next pages were requested with the whole search limit until all results were received, so the search limit was ignored.
+TEST(SpotifyRequestTest, SearchPagingStopsAtSearchLimit) {
+
+  SetFakeSpotifySession();
+  {
+    Settings s;
+    s.beginGroup(QLatin1String(SpotifySettings::kSettingsGroup));
+    s.setValue(QLatin1String(SpotifySettings::kSongsSearchLimit), 10);
+    s.setValue(QLatin1String(SpotifySettings::kFetchAlbums), false);
+    s.endGroup();
+  }
+  const QScopeGuard remove_settings = qScopeGuard([]() {
+    Settings s;
+    s.beginGroup(QLatin1String(SpotifySettings::kSettingsGroup));
+    s.remove(QLatin1String(SpotifySettings::kSongsSearchLimit));
+    s.remove(QLatin1String(SpotifySettings::kFetchAlbums));
+    s.endGroup();
+  });
+
+  SharedPtr<TaskManager> task_manager = make_shared<TaskManager>();
+  SharedPtr<MemoryDatabase> database = make_shared<MemoryDatabase>(task_manager);
+  SharedPtr<FakeSpotifyNetworkAccessManager> network = make_shared<FakeSpotifyNetworkAccessManager>();
+  SpotifyService service(task_manager, database, network, nullptr);
+  ASSERT_TRUE(service.authenticated());
+  ASSERT_EQ(10, service.songssearchlimit());
+
+  SpotifyRequest request(&service, network, SpotifyRequest::Type::SearchSongs, nullptr);
+  QSignalSpy spy(&request, &SpotifyRequest::Results);
+  request.Search(1, u"strawberry"_s);
+  request.Process();
+  ASSERT_TRUE(spy.wait(30000));
+
+  QStringList search_pages;
+  for (const QUrl &url : std::as_const(network->requested_urls)) {
+    if (url.path().endsWith("/search"_L1)) {
+      const QUrlQuery url_query(url);
+      search_pages << QStringLiteral("%1+%2").arg(url_query.queryItemValue(u"offset"_s).toInt()).arg(url_query.queryItemValue(u"limit"_s));
+    }
+  }
+
+  // The pages are only requested for the rest of the search limit.
+  EXPECT_EQ(QStringList() << u"0+10"_s << u"4+6"_s << u"8+2"_s, search_pages);
+  EXPECT_EQ(10, spy.first().value(1).value<SongMap>().count());
+
+}
+
+// Regression test: the whole search limit was requested in the first page, the Spotify API returns an error for a limit higher than 50, so a search with a higher search limit failed.
+TEST(SpotifyRequestTest, SearchLimitAbovePageSizeIsRequestedInPages) {
+
+  SetFakeSpotifySession();
+  {
+    Settings s;
+    s.beginGroup(QLatin1String(SpotifySettings::kSettingsGroup));
+    s.setValue(QLatin1String(SpotifySettings::kSongsSearchLimit), 120);
+    s.setValue(QLatin1String(SpotifySettings::kFetchAlbums), false);
+    s.endGroup();
+  }
+  const QScopeGuard remove_settings = qScopeGuard([]() {
+    Settings s;
+    s.beginGroup(QLatin1String(SpotifySettings::kSettingsGroup));
+    s.remove(QLatin1String(SpotifySettings::kSongsSearchLimit));
+    s.remove(QLatin1String(SpotifySettings::kFetchAlbums));
+    s.endGroup();
+  });
+
+  SharedPtr<TaskManager> task_manager = make_shared<TaskManager>();
+  SharedPtr<MemoryDatabase> database = make_shared<MemoryDatabase>(task_manager);
+  SharedPtr<FakeSpotifyNetworkAccessManager> network = make_shared<FakeSpotifyNetworkAccessManager>();
+  network->search_page_size = 50;
+  network->search_total = 200;
+  SpotifyService service(task_manager, database, network, nullptr);
+  ASSERT_TRUE(service.authenticated());
+  ASSERT_EQ(120, service.songssearchlimit());
+
+  SpotifyRequest request(&service, network, SpotifyRequest::Type::SearchSongs, nullptr);
+  QSignalSpy spy(&request, &SpotifyRequest::Results);
+  request.Search(1, u"strawberry"_s);
+  request.Process();
+  ASSERT_TRUE(spy.wait(30000));
+
+  QStringList search_pages;
+  for (const QUrl &url : std::as_const(network->requested_urls)) {
+    if (url.path().endsWith("/search"_L1)) {
+      const QUrlQuery url_query(url);
+      search_pages << QStringLiteral("%1+%2").arg(url_query.queryItemValue(u"offset"_s).toInt()).arg(url_query.queryItemValue(u"limit"_s));
+    }
+  }
+
+  // The pages have at most 50 items, the next page is also requested after a full page, until the search limit is reached.
+  EXPECT_EQ(QStringList() << u"0+50"_s << u"50+50"_s << u"100+20"_s, search_pages);
+  EXPECT_EQ(120, spy.first().value(1).value<SongMap>().count());
+
+}
+
 // Regression test: an album by another artist ended the processing of the reply, so the next albums of the artist were lost, and only the first listed artist was compared, so albums where the artist is listed after another artist were skipped.
 TEST(SpotifyRequestTest, ArtistAlbumsByOtherArtistsAreSkipped) {
 
@@ -275,6 +422,26 @@ TEST(SpotifyRequestTest, ArtistAlbumsByOtherArtistsAreSkipped) {
 
   // The songs are requested for the albums of the artist, also the one listing the artist after another artist, and not for the album by the other artist.
   EXPECT_EQ(QStringList() << u"featured"_s << u"own"_s, network->AlbumSongsRequested());
+
+}
+
+// Regression test: the service deleted its collection backends with deleteLater(), which are owned by shared pointers, so a backend still used elsewhere, like by a running favorites load, was deleted when the service was removed, and deleted again when it was released.
+TEST(SpotifyRequestTest, CollectionBackendIsKeptWhileUsedAfterServiceIsDeleted) {
+
+  SharedPtr<TaskManager> task_manager = make_shared<TaskManager>();
+  SharedPtr<MemoryDatabase> database = make_shared<MemoryDatabase>(task_manager);
+  SharedPtr<FakeSpotifyNetworkAccessManager> network = make_shared<FakeSpotifyNetworkAccessManager>();
+  SharedPtr<SpotifyService> service = make_shared<SpotifyService>(task_manager, database, network, nullptr);
+
+  SharedPtr<CollectionBackend> songs_collection_backend = service->songs_collection_backend();
+  const QPointer<CollectionBackend> songs_collection_backend_pointer(&*songs_collection_backend);
+  service.reset();
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+  EXPECT_FALSE(songs_collection_backend_pointer.isNull());
+
+  songs_collection_backend.reset();
+  EXPECT_TRUE(songs_collection_backend_pointer.isNull());
 
 }
 

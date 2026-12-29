@@ -26,6 +26,7 @@
 #include <QtGlobal>
 
 #include "constants/timeconstants.h"
+#include "engine/enginebase.h"
 #include "mpris2/mpris2.h"
 
 namespace {
@@ -50,6 +51,30 @@ TEST(Mpris2Test, SeekPositionIsLimitedToTheSong) {
   // The offset comes from a D-Bus client, the largest offsets don't overflow.
   EXPECT_EQ(static_cast<quint64>(kLengthNanosec), Mpris2::SeekPositionNanosec(10'900'000'000LL, kLengthNanosec, std::numeric_limits<qint64>::max()));
   EXPECT_EQ(0ULL, Mpris2::SeekPositionNanosec(10'900'000'000LL, kLengthNanosec, std::numeric_limits<qint64>::min()));
+
+}
+
+// Regression test: seeking was reported as possible when playback was stopped, but the engine has no song to seek in then, and the change wasn't notified.
+TEST(Mpris2Test, CanOnlySeekWhilePlayingOrPaused) {
+
+  EXPECT_TRUE(Mpris2::CanSeek(EngineBase::State::Playing, true, kLengthNanosec));
+  EXPECT_TRUE(Mpris2::CanSeek(EngineBase::State::Paused, true, kLengthNanosec));
+  EXPECT_FALSE(Mpris2::CanSeek(EngineBase::State::Idle, true, kLengthNanosec));
+  EXPECT_FALSE(Mpris2::CanSeek(EngineBase::State::Empty, true, kLengthNanosec));
+  EXPECT_FALSE(Mpris2::CanSeek(EngineBase::State::Error, true, kLengthNanosec));
+
+}
+
+// Regression test: seeking was reported as not possible for the songs of streaming services, like Tidal and Qobuz, which have a length and can be seeked, like with the seek slider.
+// Radio streams have no length, the player doesn't seek in them.
+TEST(Mpris2Test, CanSeekInSongsWithLength) {
+
+  EXPECT_TRUE(Mpris2::CanSeek(EngineBase::State::Playing, true, kLengthNanosec));
+  EXPECT_FALSE(Mpris2::CanSeek(EngineBase::State::Playing, true, 0));
+  EXPECT_FALSE(Mpris2::CanSeek(EngineBase::State::Playing, true, -1));
+
+  // Seeking can be disabled for the playlist item.
+  EXPECT_FALSE(Mpris2::CanSeek(EngineBase::State::Playing, false, kLengthNanosec));
 
 }
 

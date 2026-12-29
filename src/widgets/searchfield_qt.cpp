@@ -1,6 +1,6 @@
 /*
 Copyright (C) 2011 by Mike McQuaid
-Copyright (C) 2018-2024 by Jonas Kvinge <jonas@jkvinge.net>
+Copyright (C) 2018-2026 by Jonas Kvinge <jonas@jkvinge.net>
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -24,6 +24,8 @@ THE SOFTWARE.
 #include "searchfield.h"
 #include "searchfield_qt_private.h"
 
+#include <algorithm>
+
 #include <QWidget>
 #include <QApplication>
 #include <QString>
@@ -40,32 +42,31 @@ THE SOFTWARE.
 
 using namespace Qt::Literals::StringLiterals;
 
+namespace {
+constexpr int kDefaultIconSize = 20;
+}
+
 SearchField::SearchField(QWidget *parent) : QWidget(parent) {
 
   QLineEdit *lineEdit = new QLineEdit(this);
   QObject::connect(lineEdit, &QLineEdit::textChanged, this, &SearchField::textChanged);
   QObject::connect(lineEdit, &QLineEdit::editingFinished, this, &SearchField::editingFinished);
   QObject::connect(lineEdit, &QLineEdit::returnPressed, this, &SearchField::returnPressed);
-  QObject::connect(lineEdit, &QLineEdit::textChanged, this, &SearchField::setText);
 
   QPushButton *clearbutton = new QPushButton(this);
   QIcon clearIcon(IconLoader::Load(u"edit-clear-locationbar-ltr"_s));
 
   clearbutton->setIcon(clearIcon);
-  clearbutton->setIconSize(QSize(20, 20));
   clearbutton->setStyleSheet(u"border: none; padding: 2px;"_s);
-  clearbutton->resize(clearbutton->sizeHint());
 
   QObject::connect(clearbutton, &QPushButton::clicked, this, &SearchField::clear);
 
   pimpl = new SearchFieldPrivate(this, lineEdit, clearbutton);
 
-  const int frame_width = lineEdit->style()->pixelMetric(QStyle::PM_DefaultFrameWidth);
+  // The focus is given to the line edit, also when it's given to the search field by Qt.
+  setFocusProxy(lineEdit);
 
-  lineEdit->setStyleSheet(QStringLiteral("QLineEdit { padding-left: %1px; } ").arg(clearbutton->width()));
-  const int width = frame_width + qMax(lineEdit->minimumSizeHint().width(), pimpl->clearButtonPaddedWidth());
-  const int height = frame_width + qMax(lineEdit->minimumSizeHint().height(), pimpl->clearButtonPaddedHeight());
-  lineEdit->setMinimumSize(width, height);
+  setIconSize(kDefaultIconSize);
 
   QVBoxLayout *layout = new QVBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
@@ -82,8 +83,8 @@ void SearchField::setIconSize(const int iconsize) {
 
   pimpl->lineedit_->setStyleSheet(QStringLiteral("QLineEdit { padding-left: %1px; } ").arg(pimpl->clearbutton_->width()));
   const int frame_width = pimpl->lineedit_->style()->pixelMetric(QStyle::PM_DefaultFrameWidth);
-  const int width = frame_width + qMax(pimpl->lineedit_->minimumSizeHint().width(), pimpl->clearButtonPaddedWidth());
-  const int height = frame_width + qMax(pimpl->lineedit_->minimumSizeHint().height(), pimpl->clearButtonPaddedHeight());
+  const int width = frame_width + std::max(pimpl->lineedit_->minimumSizeHint().width(), pimpl->clearButtonPaddedWidth());
+  const int height = frame_width + std::max(pimpl->lineedit_->minimumSizeHint().height(), pimpl->clearButtonPaddedHeight());
   pimpl->lineedit_->setMinimumSize(width, height);
 
 }
@@ -108,20 +109,6 @@ void SearchField::setPlaceholderText(const QString &text) {
 
 QString SearchField::placeholderText() const {
   return pimpl->lineedit_->placeholderText();
-}
-
-bool SearchField::hasFocus() const {
-  Q_ASSERT(pimpl && pimpl->lineedit_);
-  return pimpl && pimpl->lineedit_ && pimpl->lineedit_->hasFocus();
-}
-
-void SearchField::setFocus(Qt::FocusReason reason) {
-  Q_ASSERT(pimpl && pimpl->lineedit_);
-  if (pimpl && pimpl->lineedit_) pimpl->lineedit_->setFocus(reason);
-}
-
-void SearchField::setFocus() {
-  setFocus(Qt::OtherFocusReason);
 }
 
 void SearchField::clear() {

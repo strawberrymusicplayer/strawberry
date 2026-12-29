@@ -19,6 +19,7 @@
  *
  */
 
+#include <algorithm>
 #include <cmath>
 
 #include <QList>
@@ -77,7 +78,8 @@ RatingPainter::RatingPainter() {
 
 QRect RatingPainter::Contents(const QRect rect) {
 
-  const int width = kStarSize * kStarCount;
+  // The stars are centred, when the rectangle is narrower, the stars which fit are drawn from the left.
+  const int width = std::min(kStarSize * kStarCount, rect.width());
   const int x = rect.x() + (rect.width() - width) / 2;
 
   return QRect(x, rect.y(), width, rect.height());
@@ -86,8 +88,9 @@ QRect RatingPainter::Contents(const QRect rect) {
 
 float RatingPainter::RatingForPos(const QPoint pos, const QRect rect) {
 
+  // The width of all stars is used, also when only some of them are drawn.
   const QRect contents = Contents(rect);
-  const float raw = static_cast<float>(pos.x() - contents.left()) / static_cast<float>(contents.width());
+  const float raw = static_cast<float>(pos.x() - contents.left()) / static_cast<float>(kStarSize * kStarCount);
 
   // Check if the position was to the right or left of the rectangle.
   if (raw < 0) return 0;
@@ -100,13 +103,14 @@ float RatingPainter::RatingForPos(const QPoint pos, const QRect rect) {
 
 void RatingPainter::Paint(QPainter *painter, const QRect rect, float rating) const {
 
-  QSize size(qMin(kStarSize * kStarCount, rect.width()), qMin(kStarSize, rect.height()));
-  QPoint pos(rect.center() - QPoint(size.width() / 2, size.height() / 2));
+  QSize size(std::min(kStarSize * kStarCount, rect.width()), std::min(kStarSize, rect.height()));
+  // The same position as for RatingForPos(), so the rating under the mouse is the star which is drawn there.
+  const QPoint pos(Contents(rect).x(), rect.center().y() - size.height() / 2);
 
   rating *= kStarCount;
 
   // Draw the stars
-  const int star = qBound(0, static_cast<int>(lround(rating * 2.0)), kStarCount * 2);
+  const int star = std::clamp(static_cast<int>(lround(rating * 2.0)), 0, kStarCount * 2);
   painter->setRenderHint(QPainter::SmoothPixmapTransform);
   painter->drawPixmap(QRect(pos, size), stars_[star], QRect(QPoint(0, 0), size));
 

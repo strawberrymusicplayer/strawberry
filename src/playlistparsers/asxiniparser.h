@@ -35,14 +35,14 @@
 #include "parserbase.h"
 
 class QIODevice;
-class TagReaderClient;
+class TaggerClient;
 class CollectionBackendInterface;
 
 class AsxIniParser : public ParserBase {
   Q_OBJECT
 
  public:
-  explicit AsxIniParser(const SharedPtr<TagReaderClient> tagreader_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent = nullptr);
+  explicit AsxIniParser(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent = nullptr);
 
   QString name() const override { return QStringLiteral("ASX/INI"); }
   QStringList file_extensions() const override { return QStringList() << QStringLiteral("asxini"); }

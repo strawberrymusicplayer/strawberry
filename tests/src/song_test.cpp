@@ -24,8 +24,15 @@
 #include <QList>
 #include <QPair>
 #include <QString>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QUrl>
 
 #include "core/song.h"
+#include "core/enginemetadata.h"
+#include "utilities/coverutils.h"
+#include "utilities/randutils.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -69,14 +76,237 @@ TEST(SongTest, FiletypeByExtension) {
                                                                                                    << qMakePair(u"vgm"_s, Song::FileType::VGM)
                                                                                                    << qMakePair(u"FLAC"_s, Song::FileType::FLAC)
                                                                                                    << qMakePair(u"Mp3"_s, Song::FileType::MPEG)
-                                                                                                   << qMakePair(u"ogg"_s, Song::FileType::Unknown)
-                                                                                                   << qMakePair(u"tta"_s, Song::FileType::Unknown)
+                                                                                                   << qMakePair(u"ogg"_s, Song::FileType::OggVorbis)
+                                                                                                   << qMakePair(u"oga"_s, Song::FileType::OggVorbis)
+                                                                                                   << qMakePair(u"tta"_s, Song::FileType::TrueAudio)
                                                                                                    << qMakePair(u"dat"_s, Song::FileType::Unknown)
                                                                                                    << qMakePair(QString(), Song::FileType::Unknown);
 
   for (const QPair<QString, Song::FileType> &extension : extensions) {
     EXPECT_EQ(extension.second, Song::FiletypeByExtension(extension.first)) << extension.first.toStdString();
   }
+
+}
+
+TEST(SongTest, ReplaceVariable) {
+
+  Song song;
+  song.set_title(Utilities::GetRandomStringWithChars(8));
+  song.set_titlesort(Utilities::GetRandomStringWithChars(8));
+  song.set_album(Utilities::GetRandomStringWithChars(8));
+  song.set_albumsort(Utilities::GetRandomStringWithChars(8));
+  song.set_artist(Utilities::GetRandomStringWithChars(8));
+  song.set_artistsort(Utilities::GetRandomStringWithChars(8));
+  song.set_albumartist(Utilities::GetRandomStringWithChars(8));
+  song.set_albumartistsort(Utilities::GetRandomStringWithChars(8));
+  song.set_track(5);
+  song.set_disc(2);
+  song.set_year(1999);
+  song.set_originalyear(2000);
+  song.set_genre(Utilities::GetRandomStringWithChars(8));
+  song.set_composer(Utilities::GetRandomStringWithChars(8));
+  song.set_composersort(Utilities::GetRandomStringWithChars(8));
+  song.set_performer(Utilities::GetRandomStringWithChars(8));
+  song.set_performersort(Utilities::GetRandomStringWithChars(8));
+  song.set_grouping(Utilities::GetRandomStringWithChars(8));
+  song.set_length_nanosec(900000000000);
+  song.set_url(QUrl(u"file:///home/jonas/Music/test_song.flac"_s));
+  song.set_skipcount(20);
+  song.set_playcount(90);
+  song.set_rating(1.0);
+
+  ASSERT_EQ(song.ReplaceVariable(u"%title%"_s, ""_L1), song.title());
+  ASSERT_EQ(song.ReplaceVariable(u"%titlesort%"_s, ""_L1), song.titlesort());
+  ASSERT_EQ(song.ReplaceVariable(u"%album%"_s, ""_L1), song.album());
+  ASSERT_EQ(song.ReplaceVariable(u"%albumsort%"_s, ""_L1), song.albumsort());
+  ASSERT_EQ(song.ReplaceVariable(u"%artist%"_s, ""_L1), song.artist());
+  ASSERT_EQ(song.ReplaceVariable(u"%artistsort%"_s, ""_L1), song.artistsort());
+  ASSERT_EQ(song.ReplaceVariable(u"%albumartist%"_s, ""_L1), song.effective_albumartist());
+  ASSERT_EQ(song.ReplaceVariable(u"%albumartistsort%"_s, ""_L1), song.albumartistsort());
+  ASSERT_EQ(song.ReplaceVariable(u"%track%"_s, ""_L1), QString::number(song.track()));
+  ASSERT_EQ(song.ReplaceVariable(u"%disc%"_s, ""_L1), QString::number(song.disc()));
+  ASSERT_EQ(song.ReplaceVariable(u"%year%"_s, ""_L1), QString::number(song.year()));
+  ASSERT_EQ(song.ReplaceVariable(u"%originalyear%"_s, ""_L1), QString::number(song.originalyear()));
+  ASSERT_EQ(song.ReplaceVariable(u"%genre%"_s, ""_L1), song.genre());
+  ASSERT_EQ(song.ReplaceVariable(u"%composer%"_s, ""_L1), song.composer());
+  ASSERT_EQ(song.ReplaceVariable(u"%composersort%"_s, ""_L1), song.composersort());
+  ASSERT_EQ(song.ReplaceVariable(u"%performer%"_s, ""_L1), song.performer());
+  ASSERT_EQ(song.ReplaceVariable(u"%performersort%"_s, ""_L1), song.performersort());
+  ASSERT_EQ(song.ReplaceVariable(u"%grouping%"_s, ""_L1), song.grouping());
+  ASSERT_EQ(song.ReplaceVariable(u"%length%"_s, ""_L1), song.PrettyLength());
+  ASSERT_EQ(song.ReplaceVariable(u"%filename%"_s, ""_L1), song.basefilename());
+  ASSERT_EQ(song.ReplaceVariable(u"%url%"_s, ""_L1), song.url().toString());
+  ASSERT_EQ(song.ReplaceVariable(u"%playcount%"_s, ""_L1), QString::number(song.playcount()));
+  ASSERT_EQ(song.ReplaceVariable(u"%skipcount%"_s, ""_L1), QString::number(song.skipcount()));
+  ASSERT_EQ(song.ReplaceVariable(u"%rating%"_s, ""_L1), song.PrettyRating());
+
+}
+
+// Regression test: a song without a track or disc number showed -1.
+TEST(SongTest, ReplaceVariableWithoutTrackAndDisc) {
+
+  Song song;
+  EXPECT_EQ(QString(), song.ReplaceVariable(u"%track%"_s, ""_L1));
+  EXPECT_EQ(QString(), song.ReplaceVariable(u"%disc%"_s, ""_L1));
+
+  song.set_track(0);
+  song.set_disc(0);
+  EXPECT_EQ(QString(), song.ReplaceVariable(u"%track%"_s, ""_L1));
+  EXPECT_EQ(QString(), song.ReplaceVariable(u"%disc%"_s, ""_L1));
+
+}
+
+TEST(SongTest, ReplaceMessage) {
+
+  Song song;
+  song.set_title(Utilities::GetRandomStringWithChars(8));
+  song.set_album(Utilities::GetRandomStringWithChars(8));
+  song.set_artist(Utilities::GetRandomStringWithChars(8));
+  song.set_artistsort(Utilities::GetRandomStringWithChars(8));
+  song.set_albumartist(Utilities::GetRandomStringWithChars(8));
+  song.set_albumartistsort(Utilities::GetRandomStringWithChars(8));
+  song.set_track(5);
+  song.set_disc(2);
+  song.set_year(1999);
+  song.set_originalyear(2000);
+  song.set_genre(Utilities::GetRandomStringWithChars(8));
+  song.set_composer(Utilities::GetRandomStringWithChars(8));
+  song.set_performer(Utilities::GetRandomStringWithChars(8));
+  song.set_grouping(Utilities::GetRandomStringWithChars(8));
+  song.set_length_nanosec(900000000000);
+  song.set_url(QUrl(u"file:///home/jonas/Music/test_song.flac"_s));
+  song.set_skipcount(20);
+  song.set_playcount(90);
+  song.set_rating(1.0);
+
+  ASSERT_EQ(song.ReplaceMessage(u"%title% - %artist%"_s, ""_L1), song.title() + u" - "_s + song.artist());
+  ASSERT_EQ(song.ReplaceMessage(u"%artistsort% - %albumartistsort%"_s, ""_L1), song.artistsort() + u" - "_s + song.albumartistsort());
+
+  // Variables in the values themselves are not replaced.
+  Song song_with_variable;
+  song_with_variable.set_title(u"Title %album%"_s);
+  song_with_variable.set_album(u"Album"_s);
+  ASSERT_EQ(song_with_variable.ReplaceMessage(u"%title% / %album%"_s, ""_L1), u"Title %album% / Album"_s);
+
+  // The values are only escaped for HTML when asked, the message itself and the newline are not escaped.
+  Song song_with_html;
+  song_with_html.set_title(u"<Title> & More"_s);
+  ASSERT_EQ(song_with_html.ReplaceMessage(u"<b>%title%</b>%newline%"_s, u"<br />"_s, Song::HtmlEscape::No), u"<b><Title> & More</b><br />"_s);
+  ASSERT_EQ(song_with_html.ReplaceMessage(u"<b>%title%</b>%newline%"_s, u"<br />"_s, Song::HtmlEscape::Yes), u"<b>&lt;Title&gt; &amp; More</b><br />"_s);
+
+}
+
+// The covers in the cache saved before with the hash without a separator between the artist and album are still found, the covers saved with the hash with the separator are used first.
+TEST(SongTest, InitArtManualFindsCoverWithHashWithoutSeparator) {
+
+  const QString image_cache_dir = Song::ImageCacheDir(Song::Source::LocalFile);
+  ASSERT_TRUE(QDir().mkpath(image_cache_dir));
+  const QString cover_path = image_cache_dir + u"/"_s + QString::fromLatin1(CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s).toHex()) + u".jpg"_s;
+  const QString cover_path_without_separator = image_cache_dir + u"/"_s + QString::fromLatin1(CoverUtils::Sha1CoverHashWithoutSeparator(u"Artist"_s, u"Album"_s).toHex()) + u".jpg"_s;
+  ASSERT_NE(cover_path, cover_path_without_separator);
+
+  const auto art_manual = []() {
+    Song song;
+    song.set_albumartist(u"Artist"_s);
+    song.set_album(u"Album"_s);
+    song.InitFromFilePartial(u"/music/song.mp3"_s, QFileInfo(u"/music/song.mp3"_s));
+    return song.art_manual();
+  };
+
+  EXPECT_TRUE(art_manual().isEmpty());
+
+  {
+    QFile file(cover_path_without_separator);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+  EXPECT_EQ(QUrl::fromLocalFile(cover_path_without_separator), art_manual());
+
+  {
+    QFile file(cover_path);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+  EXPECT_EQ(QUrl::fromLocalFile(cover_path), art_manual());
+
+  QFile::remove(cover_path);
+  QFile::remove(cover_path_without_separator);
+
+}
+
+TEST(SongTest, ColumnIndexIsTheIndexInTheColumnList) {
+
+  for (qsizetype i = 0; i < Song::kRowIdColumns.count(); ++i) {
+    EXPECT_EQ(i, Song::ColumnIndex(Song::kRowIdColumns.at(i))) << Song::kRowIdColumns.at(i).toStdString();
+  }
+  EXPECT_EQ(0, Song::ColumnIndex(u"ROWID"_s));
+  EXPECT_EQ(-1, Song::ColumnIndex(u"no_such_column"_s));
+
+}
+
+// Regression test: the hash used the lowercase strings, which can be different for strings which are equal in the case insensitive compare of IsSimilar, so removing the duplicates of a playlist didn't remove them.
+TEST(SongTest, HashSimilarIsEqualForSimilarSongs) {
+
+  Song song1;
+  song1.set_title(u"ΟΔΥΣΣΕΥΣ"_s);
+  song1.set_artist(u"\u00B5-Ziq"_s);
+  song1.set_album(u"Lo\u017Ft"_s);
+
+  Song song2;
+  song2.set_title(u"Οδυσσευς"_s);
+  song2.set_artist(u"\u03BC-ziq"_s);
+  song2.set_album(u"lost"_s);
+
+  ASSERT_TRUE(song1.IsSimilar(song2));
+  EXPECT_EQ(HashSimilar(song1), HashSimilar(song2));
+
+}
+
+// Regression test: metadata without a title, like the discovered stream information or only a bitrate, cleared the title, artist and album of a radio stream.
+TEST(SongTest, EngineMetadataWithoutTitleKeepsRadioSong) {
+
+  Song song(Song::Source::Stream);
+  song.set_url(QUrl(u"https://example.com/stream"_s));
+  song.set_title(u"Title"_s);
+  song.set_artist(u"Artist"_s);
+  song.set_album(u"Album"_s);
+
+  EngineMetadata stream_information;
+  stream_information.filetype = Song::FileType::MPEG;
+  stream_information.samplerate = 44100;
+  stream_information.bitrate = 192;
+  EXPECT_TRUE(song.MergeFromEngineMetadata(stream_information));
+
+  EXPECT_EQ(u"Title"_s, song.title());
+  EXPECT_EQ(u"Artist"_s, song.artist());
+  EXPECT_EQ(u"Album"_s, song.album());
+  EXPECT_EQ(Song::FileType::MPEG, song.filetype());
+  EXPECT_EQ(44100, song.samplerate());
+  EXPECT_EQ(192, song.bitrate());
+
+  // An artist without a title only changes the artist.
+  EngineMetadata artist_metadata;
+  artist_metadata.artist = u"New artist"_s;
+  EXPECT_FALSE(song.MergeFromEngineMetadata(artist_metadata));
+  EXPECT_EQ(u"Title"_s, song.title());
+  EXPECT_EQ(u"New artist"_s, song.artist());
+  EXPECT_EQ(u"Album"_s, song.album());
+
+}
+
+// The artist and album of the previous song on a radio stream are not kept for a new title without them.
+TEST(SongTest, EngineMetadataWithTitleClearsPreviousRadioSong) {
+
+  Song song(Song::Source::Stream);
+  song.set_url(QUrl(u"https://example.com/stream"_s));
+  song.set_title(u"Title"_s);
+  song.set_artist(u"Artist"_s);
+  song.set_album(u"Album"_s);
+
+  EngineMetadata title_metadata;
+  title_metadata.title = u"New title"_s;
+  EXPECT_FALSE(song.MergeFromEngineMetadata(title_metadata));
+  EXPECT_EQ(u"New title"_s, song.title());
+  EXPECT_TRUE(song.artist().isEmpty());
+  EXPECT_TRUE(song.album().isEmpty());
 
 }
 

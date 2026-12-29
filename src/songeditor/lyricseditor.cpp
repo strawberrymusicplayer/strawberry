@@ -33,11 +33,11 @@ namespace {
 constexpr char kSettingsGroup[] = "LyricsEditor";
 }
 
-LyricsEditor::LyricsEditor(const SharedPtr<TagReaderClient> tagreader_client,
+LyricsEditor::LyricsEditor(const SharedPtr<TaggerClient> tagger_client,
                            const SharedPtr<CollectionBackend> collection_backend,
                            const SharedPtr<LyricsProviders> lyrics_providers,
                            QWidget *parent)
-    : SongEditor(tagreader_client, collection_backend, lyrics_providers, parent),
+    : SongEditor(tagger_client, collection_backend, lyrics_providers, parent),
       ui_(new Ui_LyricsEditor) {
 
   ui_->setupUi(this);
@@ -64,7 +64,7 @@ void LyricsEditor::Save() {
   for (int i = 0; i < data_.count(); ++i) {
     bool lyrics_changed = false;
     bool synced_lyrics_changed = false;
-    PrepareLyricsForSave(&data_[i], &lyrics_changed, &synced_lyrics_changed);
+    PrepareLyricsForSave(data_[i], lyrics_changed, synced_lyrics_changed);
     SaveLyricsData(i, lyrics_changed, synced_lyrics_changed);
   }
 

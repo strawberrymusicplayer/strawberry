@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2020-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,9 +22,8 @@
 
 #include <QList>
 
+#include "playlist.h"
 #include "playlistundocommandbase.h"
-
-class Playlist;
 
 class PlaylistUndoCommandMoveItems : public PlaylistUndoCommandBase {
  public:
@@ -36,6 +35,9 @@ class PlaylistUndoCommandMoveItems : public PlaylistUndoCommandBase {
  private:
   QList<int> source_rows_;
   int pos_;
+  bool clear_sort_state_;
+  Playlist::Column old_column_;
+  Qt::SortOrder old_sort_order_;
 };
 
 #endif  // PLAYLISTUNDOCOMMANDMOVEITEMS_H

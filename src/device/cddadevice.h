@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2025, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -46,7 +46,7 @@ class DeviceLister;
 class DeviceManager;
 class TaskManager;
 class Database;
-class TagReaderClient;
+class TaggerClient;
 class AlbumCoverLoader;
 
 class CDDADevice : public ConnectedDevice {
@@ -59,7 +59,7 @@ class CDDADevice : public ConnectedDevice {
                                   DeviceManager *device_manager,
                                   const SharedPtr<TaskManager> task_manager,
                                   const SharedPtr<Database> database,
-                                  const SharedPtr<TagReaderClient> tagreader_client,
+                                  const SharedPtr<TaggerClient> tagger_client,
                                   const SharedPtr<AlbumCoverLoader> albumcover_loader,
                                   const int database_id,
                                   const bool first_time,
@@ -85,8 +85,18 @@ class CDDADevice : public ConnectedDevice {
   void SongLoadingFinished();
 
  private:
+  enum class MediaState {
+    Unknown,
+    NoMedia,
+    MediaReady
+  };
+
+  MediaState GetMediaState() const;
+
+ private:
   CDDASongLoader cdda_song_loader_;
   CdIo_t *cdio_;
+  MediaState media_state_;
   QTimer *timer_disc_changed_;
 };
 

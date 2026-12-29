@@ -67,7 +67,12 @@ TEST(RadioViewTest, RefreshChannelsInMenuRefreshesChannels) {
   QSignalSpy get_channels_spy(&radio_view, &RadioView::GetChannels);
   QSignalSpy refresh_channels_spy(&radio_view, &RadioView::RefreshChannels);
 
+  // The constructor with the reason is deprecated since Qt 6.13, where the constructor without it was added.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
+  QContextMenuEvent context_menu_event(QPoint(1, 1), QPoint(1, 1));
+#else
   QContextMenuEvent context_menu_event(QContextMenuEvent::Mouse, QPoint(1, 1), QPoint(1, 1));
+#endif
   // Scroll areas only handle mouse context menu events sent to the viewport.
   QApplication::sendEvent(radio_view.viewport(), &context_menu_event);
 

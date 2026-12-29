@@ -29,7 +29,6 @@
 #include <QtGlobal>
 #include <QObject>
 #include <QWidget>
-#include <QMap>
 #include <QPointer>
 #include <QString>
 #include <QImage>
@@ -69,8 +68,6 @@ class OSDPretty : public QWidget {
 
   explicit OSDPretty(const Mode mode, QWidget *parent = nullptr);
   ~OSDPretty() override;
-
-  bool IsTransparencyAvailable() const;
 
   // Wayland compositors don't let windows position themselves, so on Wayland the OSD is shown as a layer shell surface, which not all compositors support.
   static bool IsLayerShellAvailable();
@@ -115,6 +112,7 @@ class OSDPretty : public QWidget {
   void ReloadSettings();
 
  protected:
+  bool event(QEvent *e) override;
   void paintEvent(QPaintEvent *e) override;
   void enterEvent(QEnterEvent *e) override;
   void leaveEvent(QEvent *e) override;
@@ -124,20 +122,31 @@ class OSDPretty : public QWidget {
   void mouseReleaseEvent(QMouseEvent *e) override;
 
  private:
+  bool IsTransparencyAvailable() const;
   void Reposition();
   void UpdateMaximumSize();
+  void UpdateIcon();
   void SetOpacity(const qreal opacity);
 #ifdef HAVE_LAYERSHELLQT
   void InitLayerShell();
-  void SetLayerShellPosition(QScreen *screen, const QPoint &pos, const bool right_edge, const bool bottom_edge);
+  void SetLayerShellPosition(QScreen *screen, const QPoint pos, const bool right_edge, const bool bottom_edge);
   void RecreateLayerShellSurface();
   void RecreatePlatformWindow();
-  QPoint LayerShellPopupPos(const QRect &geometry, const QPoint &pos) const;
+  void RecreateHiddenPlatformWindow();
+  QPoint LayerShellPopupPos(const QRect geometry, const QPoint pos) const;
 #endif
   QRect PopupGeometry(QScreen *screen) const;
+  // Keeps the position within the geometry of the screen, the position is relative to the geometry.
+  QPoint KeepOnScreen(const QRect geometry, const QPoint pos) const;
+  // Snaps the position to the horizontal center of the screen when it's near it, the position is relative to the geometry.
+  QPoint SnapToCenter(const QRect geometry, const QPoint pos) const;
+  // Shows the OSD on the screen it's dragged to, and updates the size limits for it, so it fits on it before it's kept within its bounds.
+  void SetDragScreen(QScreen *screen);
   void Load();
 
   QRect BoxBorder() const;
+
+  static QScreen *ScreenByName(const QString &name);
 
  private Q_SLOTS:
   void FaderValueChanged(const qreal value);
@@ -162,10 +171,11 @@ class OSDPretty : public QWidget {
   // The OSD is kept always on top until you click (no timer)
   bool disable_duration_;
 
-  // Cached pixmaps
-  QPixmap shadow_edge_[4];
-  QPixmap shadow_corner_[4];
+  // The background pattern
   QPixmap background_;
+
+  // The image of the message, which is scaled for the device pixel ratio of the screen the OSD is shown on.
+  QImage image_;
 
   // For dragging the OSD
   QPoint original_window_pos_;
@@ -179,6 +189,7 @@ class OSDPretty : public QWidget {
   QPoint layer_shell_committed_pos_;
   QGraphicsOpacityEffect *opacity_effect_;
   bool layer_shell_dragging_;
+  bool recreate_platform_window_queued_;
 #endif
 
   // For timeout of notification
@@ -192,8 +203,6 @@ class OSDPretty : public QWidget {
 
   // Toggling requested, we have to show or hide the OSD
   bool toggle_mode_;
-
-  QMap<QString, QPointer<QScreen>> screens_;
 };
 
 #endif  // OSDPRETTY_H

@@ -27,6 +27,7 @@
 #include <QtGlobal>
 #include <QObject>
 #include <QHash>
+#include <QByteArrayList>
 #include <QMap>
 #include <QMultiMap>
 #include <QSet>
@@ -43,7 +44,7 @@ class QThread;
 class QTimer;
 
 class TaskManager;
-class TagReaderClient;
+class TaggerClient;
 class CollectionBackend;
 class FileSystemWatcherInterface;
 class CueParser;
@@ -51,10 +52,12 @@ class CueParser;
 class CollectionWatcher : public QObject {
   Q_OBJECT
 
+  friend class CollectionWatcherTestAccess;
+
  public:
   explicit CollectionWatcher(const Song::Source source,
                              const SharedPtr<TaskManager> task_manager,
-                             const SharedPtr<TagReaderClient> tagreader_client,
+                             const SharedPtr<TaggerClient> tagger_client,
                              const SharedPtr<CollectionBackend> backend,
                              QObject *parent = nullptr);
 
@@ -73,6 +76,9 @@ class CollectionWatcher : public QObject {
   void Stop();
   void CancelStop();
   void Abort();
+
+  // Returns true when the path is in a link to a directory above it, or is that link, only the links below the collection directory are checked.
+  static bool IsInsideLinkToParentDirectory(const QString &root_path, const QString &path);
 
   void ExitAsync();
 
@@ -146,7 +152,11 @@ class CollectionWatcher : public QObject {
     CollectionSubdirectoryList deleted_subdirs;
 
     // The entries of the directories, for resolving paths to the names on disk, shared by the whole scan so each directory is only listed once.
-    QHash<QString, QStringList> directory_entries_;
+    QHash<QString, QSet<QString>> directory_entries_;
+
+    // The IDs of the songs which were already matched with a media file in this scan.
+    // The collection still has their old file path until the transaction is committed, so FindSongsByFingerprint() leaves them out.
+    QSet<int> matched_song_ids_;
 
    private:
     ScanTransaction &operator=(const ScanTransaction &transaction) { Q_UNUSED(transaction); return *this; }
@@ -200,7 +210,7 @@ class CollectionWatcher : public QObject {
   void IncrementalScanNow();
   void FullScanNow();
   void RescanPathsNow();
-  void ScanSubdirectory(const CollectionDirectory &dir, const QString &path, const CollectionSubdirectory &subdir, const quint64 files_count, CollectionWatcher::ScanTransaction *t, const bool force_noincremental = false);
+  void ScanSubdirectory(const CollectionDirectory &dir, const QString &path, const CollectionSubdirectory &subdir, const quint64 files_count, CollectionWatcher::ScanTransaction &t, const bool force_noincremental = false);
   void RescanSongs(const SongList &songs);
 
  private:
@@ -210,61 +220,74 @@ class CollectionWatcher : public QObject {
   static QHash<QString, SongList> SongsByPath(const SongList &songs);
   // The songs with the exact path, otherwise the songs found by the path in NFC, but not songs of another file on disk whose name only differs in Unicode normalization form.
   static bool FindSongsByPath(const QHash<QString, SongList> &songs_by_path, const QString &path, const QSet<QString> &files_on_disk, SongList &songs_out);
-  bool FindSongsByFingerprint(const QString &file, const QString &fingerprint, SongList &songs_out);
+  // The songs with the fingerprint whose media file doesn't exist anymore, and which were not already matched with another media file in this scan.
+  // When there are songs of a media file with the same name, only those are used, so identical media files which are moved together keep their own songs.
+  bool FindSongsByFingerprint(const QString &file, const QString &fingerprint, const ScanTransaction &t, SongList &songs_out) const;
   static bool FindSongsByFingerprint(const QString &file, const SongList &songs, const QString &fingerprint, SongList &songs_out);
-  inline static QString NoExtensionPart(const QString &fileName);
   inline static QString ExtensionPart(const QString &fileName);
   inline static QString DirectoryPart(const QString &fileName);
   QString PickBestArt(const QStringList &art_automatic_list);
   QUrl ArtForSong(const QString &path, QMap<QString, QStringList> &art_automatic_list);
-  static qint64 ArtAutomaticMtime(const QUrl &art_automatic);
+  // Returns the modification time of the cover file, art_automatic_mtimes has the times which were already read while scanning the directory, since the songs of a directory usually have the same cover.
+  static qint64 ArtAutomaticMtime(const QUrl &art_automatic, QHash<QString, qint64> &art_automatic_mtimes);
   void AddWatch(const CollectionDirectory &dir, const QString &path);
-  void RemoveWatch(const CollectionDirectory &dir, const CollectionSubdirectory &subdir);
-  void RestoreWatches();
+  void RemoveWatches(const CollectionDirectory &dir, const CollectionSubdirectoryList &subdirs);
+  bool TakeWatchedPath(const CollectionDirectory &dir, const QString &path);
+  void RestoreWatches(const QStringList &changed_paths = QStringList());
   static quint64 GetMtimeForPath(const QString &path);
   static QString ReadSyncedLyricsFromLrc(const QString &lrc_file);
-  static void SetLyricsFromStorage(Song *song, const Song &matching_song, const QString &lrc_file);
+  static void SetLyricsFromStorage(Song &song, const Song &matching_song, const QString &lrc_file);
   void PerformScan(const bool incremental, const bool ignore_mtimes);
 
   // Returns the CUE sheets of a directory by the media files they have songs for, without loading the songs.
   // A CUE sheet can have songs for several media files, and it's not necessarily named after them.
   // CUE sheets which can't be read are added to unreadable_cue_sheets, the songs from them are kept until they can be read.
-  QHash<QString, QString> FindCueSheets(const QStringList &cue_files, const QString &path, QSet<QString> *unreadable_cue_sheets, QHash<QString, QStringList> *directory_entries) const;
+  QHash<QString, QString> FindCueSheets(const QStringList &cue_files, const QString &path, QSet<QString> &unreadable_cue_sheets, QHash<QString, QSet<QString>> &directory_entries) const;
   // Loads the songs of the CUE sheet for the media file, the songs of each CUE sheet are only loaded once in a scan, and only when a media file needs them.
   // Returns false when the CUE sheet can't be read.
-  bool LoadCueSongs(const QString &file, const QString &cue_file, const QString &path, QHash<QString, QMap<QString, SongList>> *loaded_cue_sheets, QSet<QString> *unreadable_cue_sheets, QHash<QString, QStringList> *directory_entries, SongList *songs) const;
+  bool LoadCueSongs(const QString &file, const QString &cue_file, const QString &path, QHash<QString, QMap<QString, SongList>> &loaded_cue_sheets, QSet<QString> &unreadable_cue_sheets, QHash<QString, QSet<QString>> &directory_entries, SongList &songs) const;
+  // Returns true when the link is to the directory it's in, or a directory above it, which contains the link again, so it would be scanned again and again.
+  // The directories above the link are compared with links resolved, also when the link is reached through other links.
+  static bool IsLinkToParentDirectory(const QFileInfo &fileinfo);
+  bool IsInsideLinkToCollectionDirectory(const QString &root_path, const QString &path) const;
+  const QStringList &CollectionDirectoryPaths() const;
+  void RescanLinksToRemovedDirectory(const CollectionDirectory &removed_dir);
+  void RescanLinksToAddedDirectory(const CollectionDirectory &added_dir);
   // Returns the key for the media files and CUE sheets in the maps, files which only differ in Unicode normalization form are different files.
   static QString PathKey(const QString &filename);
   // Returns the filename with the names of the file and its directories on disk, when it exists with another case or Unicode normalization form, otherwise the filename.
   // The entries of the directories are cached in directory_entries.
-  static QString OnDiskFilename(const QString &filename, QHash<QString, QStringList> *directory_entries);
+  static const QSet<QString> &DirectoryEntries(const QString &path, QHash<QString, QSet<QString>> &directory_entries);
+  static QString OnDiskFilename(const QString &filename, QHash<QString, QSet<QString>> &directory_entries);
   // Returns the path with every component resolved to the name on disk, for OnDiskFilename().
-  static QString OnDiskPath(const QString &path, QHash<QString, QStringList> *directory_entries);
+  static QString OnDiskPath(const QString &path, QHash<QString, QSet<QString>> &directory_entries);
+  static bool IsSpelledAsOnDisk(const QString &dir_path, const QString &path, QHash<QString, QSet<QString>> &directory_entries);
   // Returns the filename on disk with the spelling of the directory being scanned, when it's in that directory.
-  static QString ScanPath(const QString &filename_on_disk, const QString &path, QHash<QString, QStringList> *directory_entries);
+  static QString ScanPath(const QString &filename_on_disk, const QString &path, QHash<QString, QSet<QString>> &directory_entries);
   // Returns the priority of the CUE sheet for the media file, lower is preferred.
   // A CUE sheet named after the media file with its extension, then in another case on case-insensitive filesystems, then the same without the extension, then other CUE sheets.
   // The entries of the directories are cached in directory_entries.
-  static int CueSheetPriority(const QString &media_file, const QString &cue_filename, QHash<QString, QStringList> *directory_entries);
+  static int CueSheetPriority(const QString &media_file, const QString &cue_filename, QHash<QString, QSet<QString>> &directory_entries);
 
   // Updates the sections of a cue associated and altered (according to mtime) media file during a scan.
-  void UpdateCueAssociatedSongs(const QString &fingerprint, const SongList &cue_songs, const QUrl &art_automatic, const SongList &old_cue_songs, ScanTransaction *t) const;
+  void UpdateCueAssociatedSongs(const QString &fingerprint, const SongList &cue_songs, const QUrl &art_automatic, const SongList &old_cue_songs, QHash<QString, qint64> &art_automatic_mtimes, ScanTransaction &t) const;
   // Updates the songs of the media file in the collection with the CUE songs of the CUE sheet, and retires the songs which are not used anymore.
-  void UpdateCueSongs(const QString &fingerprint, const SongList &cue_songs, const QUrl &art_automatic, const QString &cue_file, const SongList &matching_songs, ScanTransaction *t) const;
+  void UpdateCueSongs(const QString &fingerprint, const SongList &cue_songs, const QUrl &art_automatic, const QString &cue_file, const SongList &matching_songs, QHash<QString, qint64> &art_automatic_mtimes, ScanTransaction &t) const;
   // Marks the CUE songs of a media file unavailable while its CUE sheet can't be read, and adds or updates a song for the whole media file.
-  void UseMediaFileWhileCueSheetUnreadable(const QString &file, const QFileInfo &fileinfo, const SongList &cue_songs_in_db, const SongList &file_songs_in_db, const QUrl &art_automatic, const QString &lrc_file, ScanTransaction *t);
+  void UseMediaFileWhileCueSheetUnreadable(const QString &file, const QFileInfo &fileinfo, const SongList &cue_songs_in_db, const SongList &file_songs_in_db, const QUrl &art_automatic, const QString &lrc_file, QHash<QString, qint64> &art_automatic_mtimes, ScanTransaction &t);
   // Updates a single non-cue associated and altered (according to mtime) song during a scan.
-  bool UpdateNonCueAssociatedSong(const QString &file, const QString &fingerprint, const SongList &matching_songs, const QUrl &art_automatic, const QString &lrc_file, const bool cue_deleted, ScanTransaction *t);
+  bool UpdateNonCueAssociatedSong(const QString &file, const QString &fingerprint, const SongList &matching_songs, const QUrl &art_automatic, const QString &lrc_file, const bool cue_deleted, QHash<QString, qint64> &art_automatic_mtimes, ScanTransaction &t);
   // Scans a single media file that's present on the disk but not yet in the collection.
   // It may result in a multiple files added to the collection when the media file has many sections (like a CUE related media file).
   SongList ScanNewFile(const QString &file, const QString &fingerprint, const SongList &cue_songs, const QString &lrc_file) const;
 
-  static void AddChangedSong(const Song &matching_song, const Song &new_song, ScanTransaction *t);
+  static void AddChangedSong(const Song &matching_song, const Song &new_song, ScanTransaction &t);
 
   void PerformEBUR128Analysis(Song &song) const;
 
-  quint64 FilesCountForPath(ScanTransaction *t, const QString &path);
-  quint64 FilesCountForSubdirs(ScanTransaction *t, const CollectionSubdirectoryList &subdirs, QMap<QString, quint64> &subdir_files_count);
+  quint64 FilesCountForPath(ScanTransaction &t, const QString &path, const qint64 subdir_mtime = 0);
+  bool IsDirectoryUnchanged(ScanTransaction &t, const QString &path, const qint64 subdir_mtime, const qint64 path_mtime);
+  quint64 FilesCountForSubdirs(ScanTransaction &t, const CollectionSubdirectoryList &subdirs, QMap<QString, quint64> &subdir_files_count);
 
   QString FindCueFilename(const QString &filename);
 
@@ -272,7 +295,7 @@ class CollectionWatcher : public QObject {
   const Song::Source source_;
 
   const SharedPtr<TaskManager> task_manager_;
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
   const SharedPtr<CollectionBackend> backend_;
 
   QString device_name_;
@@ -280,10 +303,18 @@ class CollectionWatcher : public QObject {
   FileSystemWatcherInterface *fs_watcher_;
   QThread *original_thread_;
   QHash<QString, CollectionDirectory> subdir_mapping_;
+  // The paths which were added to the file system watcher, a mapped directory in a link to a directory above it is not watched.
+  // With the key of the directory from Utilities::DirectoryKey() when it was added, the watch follows the directory when it's moved away, so the directory at the path was replaced when its key differs.
+  QHash<QString, QByteArray> watched_paths_;
 
   // A list of words use to try to identify the (likely) best album cover art found in an directory to use as cover artwork.
   // e.g. using ["front", "cover"] would identify front.jpg and exclude back.jpg.
   QStringList best_art_filters_;
+
+  QByteArrayList rejected_filesystems_;
+
+  mutable QStringList collection_directory_paths_;
+  mutable bool collection_directory_paths_read_;
 
   bool scan_on_startup_;
   bool monitor_;
@@ -315,12 +346,10 @@ class CollectionWatcher : public QObject {
   qint64 last_scan_time_;
 };
 
-inline QString CollectionWatcher::NoExtensionPart(const QString &fileName) {
-  return fileName.contains(u'.') ? fileName.section(u'.', 0, -2) : QLatin1String("");
-}
-// Thanks Amarok
+// Only the filename is used, a dot in a directory name is not an extension.
 inline QString CollectionWatcher::ExtensionPart(const QString &fileName) {
-  return fileName.contains(u'.') ? fileName.mid(fileName.lastIndexOf(u'.') + 1).toLower() : QLatin1String("");
+  const QString name = fileName.section(u'/', -1, -1);
+  return name.contains(u'.') ? name.mid(name.lastIndexOf(u'.') + 1).toLower() : QLatin1String("");
 }
 inline QString CollectionWatcher::DirectoryPart(const QString &fileName) {
   return fileName.section(u'/', 0, -2);

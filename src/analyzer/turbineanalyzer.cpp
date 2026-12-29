@@ -28,56 +28,20 @@
 #include <algorithm>
 
 #include <QPainter>
+#include <QColor>
+#include <QPointF>
 
 #include "turbineanalyzer.h"
-#include "engine/enginebase.h"
 
 const char *TurbineAnalyzer::kName = QT_TRANSLATE_NOOP("AnalyzerContainer", "Turbine");
 
 TurbineAnalyzer::TurbineAnalyzer(QWidget *parent) : BoomAnalyzer(parent) {}
 
-void TurbineAnalyzer::analyze(QPainter &p, const Scope &scope, const bool new_frame) {
+double TurbineAnalyzer::BarHeight(const float value) const {
 
-  if (!new_frame || engine_->state() == EngineBase::State::Paused) {
-    p.drawPixmap(0, 0, canvas_);
-    return;
-  }
-
-  const uint hd2 = static_cast<uint>(height() / 2);
-  const uint kMaxHeight = hd2 - 1;
-
-  AnalyzerBase::interpolate(scope, scope_);
-
-  for (uint i = 0; i < static_cast<uint>(bands_); ++i) {
-    float h = static_cast<float>(std::min(log10(scope_[i] * 256.0) * F_ * 0.5, kMaxHeight * 1.0));
-
-    if (h > bar_height_[i]) {
-      bar_height_[i] = h;
-      if (h > peak_height_[i]) {
-        peak_height_[i] = h;
-        peak_speed_[i] = 0.01;
-      }
-      else {
-        goto peak_handling;
-      }
-    }
-    else {
-      if (bar_height_[i] > 0.0) {
-        bar_height_[i] -= K_barHeight_;  // 1.4
-        bar_height_[i] = std::max(0.0, bar_height_[i]);
-      }
-
-      peak_handling:
-      if (peak_height_[i] > 0.0) {
-        peak_height_[i] -= peak_speed_[i];
-        peak_speed_[i] *= F_peakSpeed_;  // 1.12
-        peak_height_[i] = std::max(0.0, std::max(bar_height_[i], peak_height_[i]));
-      }
-    }
-  }
-
-  DrawCanvas();
-  p.drawPixmap(0, 0, canvas_);
+  // The bars go up and down from the middle, so they have half the height.
+  const uint max_height = static_cast<uint>(height() / 2) - 1;
+  return static_cast<float>(std::min(log10(value * 256.0) * F_ * 0.5, max_height * 1.0));
 
 }
 
@@ -92,20 +56,19 @@ void TurbineAnalyzer::DrawCanvas() {
 
   for (uint i = 0, x = 0, y = 0; i < static_cast<uint>(bands_); ++i, x += kColumnWidth + 1) {
     y = hd2 - static_cast<uint>(bar_height_[i]);
-    canvas_painter.drawPixmap(static_cast<int>(x + 1), static_cast<int>(y), barPixmap_, 0, static_cast<int>(y), -1, -1);
-    canvas_painter.drawPixmap(static_cast<int>(x + 1), static_cast<int>(hd2), barPixmap_, 0, static_cast<int>(bar_height_[i]), -1, -1);
+    canvas_painter.drawPixmap(QPointF(x + 1, y), barPixmap_, PixmapRect(barPixmap_, 0, y, -1, -1));
+    canvas_painter.drawPixmap(QPointF(x + 1, hd2), barPixmap_, PixmapRect(barPixmap_, 0, static_cast<int>(bar_height_[i]), -1, -1));
 
-    canvas_painter.setPen(palette().color(QPalette::Active, QPalette::Highlight));
     if (bar_height_[i] > 0) {
-      canvas_painter.drawRect(static_cast<int>(x), static_cast<int>(y), kColumnWidth - 1, static_cast<int>(bar_height_[i]) * 2 - 1);
+      DrawPixelOutline(canvas_painter, static_cast<int>(x), static_cast<int>(y), kColumnWidth - 1, static_cast<int>(bar_height_[i]) * 2 - 1, palette().color(QPalette::Active, QPalette::Highlight));
     }
 
     const uint x2 = x + kColumnWidth - 1;
-    canvas_painter.setPen(palette().color(QPalette::Midlight));
+    const QColor peak_color = palette().color(QPalette::Midlight);
     y = hd2 - static_cast<uint>(peak_height_[i]);
-    canvas_painter.drawLine(static_cast<int>(x), static_cast<int>(y), static_cast<int>(x2), static_cast<int>(y));
+    DrawPixelLine(canvas_painter, static_cast<int>(x), static_cast<int>(x2), static_cast<int>(y), peak_color);
     y = hd2 + static_cast<uint>(peak_height_[i]);
-    canvas_painter.drawLine(static_cast<int>(x), static_cast<int>(y), static_cast<int>(x2), static_cast<int>(y));
+    DrawPixelLine(canvas_painter, static_cast<int>(x), static_cast<int>(x2), static_cast<int>(y), peak_color);
   }
 
 }

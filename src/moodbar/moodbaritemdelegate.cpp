@@ -227,6 +227,8 @@ void MoodbarItemDelegate::ReloadAllColors() {
     }
   }
 
+  // The playing row is drawn from a cached image, which isn't changed by the style, so the row would not be painted again.
+  playlist_view_->InvalidateCachedCurrentPixmap();
   playlist_view_->viewport()->update();
 
 }

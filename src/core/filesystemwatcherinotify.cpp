@@ -107,6 +107,13 @@ void FileSystemWatcherInotify::AddPath(const QString &path) {
 
 }
 
+void FileSystemWatcherInotify::RenewPaths(const QStringList &paths) {
+
+  // Adding a path again already replaces the watch when the directory was replaced, removing the watches first would give an event for each of them, which could overflow the event queue.
+  AddPaths(paths);
+
+}
+
 void FileSystemWatcherInotify::RemovePaths(const QStringList &paths) {
 
   if (inotify_fd_ == -1) {

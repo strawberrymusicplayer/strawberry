@@ -31,12 +31,15 @@
 #include <QWidget>
 #include <QPixmap>
 #include <QPainter>
+#include <QPointF>
 #include <QColor>
 #include <QBrush>
 #include <QPen>
 #include <QPoint>
 #include <QSize>
 #include <QTimerEvent>
+#include <QShowEvent>
+#include <QHideEvent>
 
 #include "fht.h"
 #include "analyzerbase.h"
@@ -60,7 +63,6 @@ constexpr float kPixelScale = 0.02F;
 
 RainbowAnalyzer::RainbowAnalyzer(const RainbowType rbtype, QWidget *parent)
     : AnalyzerBase(parent, 9),
-      timer_id_(startTimer(kFrameIntervalMs)),
       frame_(0),
       current_buffer_(0),
       available_rainbow_width_(0),
@@ -73,8 +75,10 @@ RainbowAnalyzer::RainbowAnalyzer(const RainbowType rbtype, QWidget *parent)
   cat_dash_[1] = QPixmap(u":/pictures/rainbowdash.png"_s);
   memset(history_, 0, sizeof(history_));
 
+  // The pen width is rounded down to whole pixels.
+  const int pen_width = kRainbowHeight[Index(rainbowtype_)] / kRainbowBands;
   for (int i = 0; i < kRainbowBands; ++i) {
-    colors_[i] = QPen(QColor::fromHsv(i * 255 / kRainbowBands, 255, 255), kRainbowHeight[rainbowtype_] / kRainbowBands, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin);  // NOLINT(bugprone-integer-division)
+    colors_[i] = QPen(QColor::fromHsv(i * 255 / kRainbowBands, 255, 255), pen_width, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin);
 
     // pow constants computed so that
     // | band_scale(0) | ~= .5 and | band_scale(5) | ~= 32
@@ -85,10 +89,24 @@ RainbowAnalyzer::RainbowAnalyzer(const RainbowType rbtype, QWidget *parent)
 
 void RainbowAnalyzer::transform(Scope &s) { fht_->spectrum(s.data()); }
 
+void RainbowAnalyzer::showEvent(QShowEvent *e) {
+
+  AnalyzerBase::showEvent(e);
+  frame_timer_.start(kFrameIntervalMs, this);
+
+}
+
+void RainbowAnalyzer::hideEvent(QHideEvent *e) {
+
+  AnalyzerBase::hideEvent(e);
+  frame_timer_.stop();
+
+}
+
 void RainbowAnalyzer::timerEvent(QTimerEvent *e) {
 
-  if (e->timerId() == timer_id_) {
-    frame_ = (frame_ + 1) % kFrameCount[rainbowtype_];
+  if (e->timerId() == frame_timer_.timerId()) {
+    frame_ = (frame_ + 1) % kFrameCount[Index(rainbowtype_)];
   }
   else {
     AnalyzerBase::timerEvent(e);
@@ -104,7 +122,7 @@ void RainbowAnalyzer::resizeEvent(QResizeEvent *e) {
   buffer_[0] = QPixmap();
   buffer_[1] = QPixmap();
 
-  available_rainbow_width_ = width() - kWidth[rainbowtype_] + kRainbowOverlap[rainbowtype_];
+  available_rainbow_width_ = width() - kWidth[Index(rainbowtype_)] + kRainbowOverlap[Index(rainbowtype_)];
   px_per_frame_ = available_rainbow_width_ / (kHistorySize - 1) + 1;
   x_offset_ = px_per_frame_ * (kHistorySize - 1) - available_rainbow_width_;
 
@@ -143,10 +161,10 @@ void RainbowAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame)
     QPointF *dest = polyline;
     float *source = history_;
 
-    const float top_of = static_cast<float>(height()) / 2 - static_cast<float>(kRainbowHeight[rainbowtype_]) / 2;
+    const float top_of = static_cast<float>(height()) / 2 - static_cast<float>(kRainbowHeight[Index(rainbowtype_)]) / 2;
     for (int band = 0; band < kRainbowBands; ++band) {
       // Calculate the Y position of this band.
-      const float y = static_cast<float>(kRainbowHeight[rainbowtype_]) / static_cast<float>(kRainbowBands + 1) * (static_cast<float>(band) + 0.5F) + top_of;
+      const float y = static_cast<float>(kRainbowHeight[Index(rainbowtype_)]) / static_cast<float>(kRainbowBands + 1) * (static_cast<float>(band) + 0.5F) + top_of;
 
       // Add each point in the line.
       for (int x = 0; x < kHistorySize; ++x) {
@@ -159,7 +177,7 @@ void RainbowAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame)
     // Do we have to draw the whole rainbow into the buffer?
     if (buffer_[0].isNull()) {
       for (int i = 0; i < 2; ++i) {
-        buffer_[i] = QPixmap(QSize(width() + x_offset_, height()));
+        buffer_[i] = CreatePixmap(width() + x_offset_, height());
         buffer_[i].fill(background_brush_.color());
       }
       current_buffer_ = 0;
@@ -179,8 +197,8 @@ void RainbowAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame)
       QPainter buffer_painter(&buffer_[current_buffer_]);
       buffer_painter.setRenderHint(QPainter::Antialiasing);
 
-      buffer_painter.drawPixmap(0, 0, buffer_[last_buffer], px_per_frame_, 0, x_offset_ + available_rainbow_width_ - px_per_frame_, 0);
-      buffer_painter.fillRect(x_offset_ + available_rainbow_width_ - px_per_frame_, 0, kWidth[rainbowtype_] - kRainbowOverlap[rainbowtype_] + px_per_frame_, height(), background_brush_);
+      buffer_painter.drawPixmap(QPointF(0, 0), buffer_[last_buffer], PixmapRect(buffer_[last_buffer], px_per_frame_, 0, x_offset_ + available_rainbow_width_ - px_per_frame_, 0));
+      buffer_painter.fillRect(x_offset_ + available_rainbow_width_ - px_per_frame_, 0, kWidth[Index(rainbowtype_)] - kRainbowOverlap[Index(rainbowtype_)] + px_per_frame_, height(), background_brush_);
 
       for (int band = kRainbowBands - 1; band >= 0; --band) {
         buffer_painter.setPen(colors_[band]);
@@ -190,22 +208,22 @@ void RainbowAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame)
   }
 
   // Draw the buffer on to the widget
-  p.drawPixmap(0, 0, buffer_[current_buffer_], x_offset_, 0, 0, 0);
+  p.drawPixmap(QPointF(0, 0), buffer_[current_buffer_], PixmapRect(buffer_[current_buffer_], x_offset_, 0, 0, 0));
 
   // Draw rainbow analyzer (nyan cat or rainbowdash)
   // Nyan nyan nyan nyan dash dash dash dash.
   if (!is_playing_) {
     // Ssshhh!
-    p.drawPixmap(SleepingDestRect(rainbowtype_), cat_dash_[rainbowtype_], SleepingSourceRect(rainbowtype_));
+    p.drawPixmap(SleepingDestRect(rainbowtype_), cat_dash_[Index(rainbowtype_)], SleepingSourceRect(rainbowtype_));
   }
   else {
-    p.drawPixmap(DestRect(rainbowtype_), cat_dash_[rainbowtype_], SourceRect(rainbowtype_));
+    p.drawPixmap(DestRect(rainbowtype_), cat_dash_[Index(rainbowtype_)], SourceRect(rainbowtype_));
   }
 
 }
 
 NyanCatAnalyzer::NyanCatAnalyzer(QWidget *parent)
-    : RainbowAnalyzer(RainbowAnalyzer::Nyancat, parent) {}
+    : RainbowAnalyzer(RainbowType::Nyancat, parent) {}
 
 RainbowDashAnalyzer::RainbowDashAnalyzer(QWidget *parent)
-    : RainbowAnalyzer(RainbowAnalyzer::Dash, parent) {}
+    : RainbowAnalyzer(RainbowType::Dash, parent) {}

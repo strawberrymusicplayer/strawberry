@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -88,8 +88,11 @@ class StretchHeaderView : public QHeaderView {
 
  private Q_SLOTS:
   void SectionResized(const int logical, const int old_size, const int new_size);
+  void SectionCountChanged(const int old_count, const int new_count);
 
  private:
+  friend class StretchHeaderViewTest;
+
   bool stretch_enabled_;
   QList<ColumnWidthType> column_widths_;
 

@@ -159,13 +159,17 @@ void LocalRedirectServer::ReadyRead() {
 
 }
 
-bool LocalRedirectServer::IsRedirect(const QUrl &url) {
+bool LocalRedirectServer::IsRedirect(const QUrl &url) const {
 
   if (!url.isValid()) return false;
 
-  // OAuth redirects have the code or an error (OAuthenticator), Qobuz redirects have code_autorisation (QobuzService), and Last.fm redirects have the token (LastFMScrobbler).
-  // Keep this in line with the parameters the users of this server read.
   const QUrlQuery url_query(url);
+
+  // The state is also required in the redirect when there is an error (RFC 6749, section 4.1.2.1).
+  if (!state_.isEmpty() && url_query.queryItemValue(u"state"_s) != state_) return false;
+
+  // OAuth redirects have the code or an error (OAuthenticator), Qobuz redirects have code_autorisation or the code (QobuzService), and Last.fm redirects have the token (LastFMScrobbler).
+  // Keep this in line with the parameters the users of this server read.
   return url_query.hasQueryItem(u"code"_s) ||
          url_query.hasQueryItem(u"code_autorisation"_s) ||
          url_query.hasQueryItem(u"token"_s) ||

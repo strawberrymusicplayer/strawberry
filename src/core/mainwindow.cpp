@@ -101,7 +101,6 @@
 #include "core/iconloader.h"
 #include "core/taskmanager.h"
 #include "core/song.h"
-#include "core/stylehelper.h"
 #include "core/stylesheetloader.h"
 #include "application.h"
 #include "core/database.h"
@@ -112,7 +111,7 @@
 #include "core/appearance.h"
 #include "utilities/envutils.h"
 #include "utilities/filemanagerutils.h"
-#include "utilities/screenutils.h"
+#include "utilities/styleutils.h"
 #include "engine/enginebase.h"
 #include "dialogs/errordialog.h"
 #include "dialogs/aboutdialog.h"
@@ -140,6 +139,7 @@
 #include "collection/collectionfilter.h"
 #include "collection/collectionmodel.h"
 #include "collection/collectionview.h"
+#include "filterparser/filterparser.h"
 #include "playlist/playlist.h"
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistcontainer.h"
@@ -199,6 +199,7 @@
 #endif
 
 #include "streaming/streamingservices.h"
+#include "credentialsmanager/credentialsmanager.h"
 #include "streaming/streamingservice.h"
 #include "streaming/streaminglibraryview.h"
 #include "streaming/streamingfavoritesview.h"
@@ -253,6 +254,7 @@
 
 #ifdef HAVE_QTSPARKLE
 #  include <qtsparkle-qt6/Updater>
+#  include "constants/qtsparkleconstants.h"
 #endif  // HAVE_QTSPARKLE
 
 #ifdef HAVE_DISCORD_RPC
@@ -291,43 +293,6 @@ Playlist *PlaylistOfIndex(const QPersistentModelIndex &idx) {
 }
 
 }  // namespace
-
-#ifdef HAVE_QTSPARKLE
-namespace {
-
-#  if defined(__APPLE__)
-#    if defined(__x86_64__)
-constexpr char QTSPARKLE_URL[] = "https://www.strawberrymusicplayer.org/sparkle-macos-x86_64";
-#    elif defined(__aarch64__)
-constexpr char QTSPARKLE_URL[] = "https://www.strawberrymusicplayer.org/sparkle-macos-arm64";
-#    else
-#      error "Unsupported macOS arch for QtSparkle"
-#    endif
-
-#  elif defined(__MINGW32__)
-#    if defined(__x86_64__)
-constexpr char QTSPARKLE_URL[] = "https://www.strawberrymusicplayer.org/sparkle-windows-mingw-x64";
-#    elif defined(__i686__)
-constexpr char QTSPARKLE_URL[] = "https://www.strawberrymusicplayer.org/sparkle-windows-mingw-x86";
-#    else
-#      error "Unsupported MinGW arch for QtSparkle"
-#    endif
-
-#  elif defined(_MSC_VER)
-#    if defined(_WIN64)
-constexpr char QTSPARKLE_URL[] = "https://www.strawberrymusicplayer.org/sparkle-windows-msvc-x64";
-#    elif defined(_WIN32)
-constexpr char QTSPARKLE_URL[] = "https://www.strawberrymusicplayer.org/sparkle-windows-msvc-x86";
-#    else
-#      error "Unsupported MSVC arch for QtSparkle"
-#    endif
-
-#  else
-#    error "Unsupported OS for QtSparkle"
-#  endif  // OS
-
-}  // namespace
-#endif  // HAVE_QTSPARKLE
 
 MainWindow::MainWindow(Application *app,
                        SharedPtr<SystemTrayIcon> systemtrayicon, OSDBase *osd,
@@ -371,7 +336,7 @@ MainWindow::MainWindow(Application *app,
       queue_view_(new QueueView(this)),
       settings_dialog_(std::bind(&MainWindow::CreateSettingsDialog, this)),
       cover_manager_([this, app]() {
-        AlbumCoverManager *cover_manager = new AlbumCoverManager(app->network(), app->collection_backend(), app->tagreader_client(), app->albumcover_loader(), app->current_albumcover_loader(), app->cover_providers(), app->streaming_services(), this);
+        AlbumCoverManager *cover_manager = new AlbumCoverManager(app->network(), app->collection_backend(), app->tagger_client(), app->albumcover_loader(), app->current_albumcover_loader(), app->cover_providers(), app->streaming_services(), this);
         cover_manager->Init();
 
         // Cover manager connections
@@ -381,7 +346,7 @@ MainWindow::MainWindow(Application *app,
       }),
       equalizer_(new Equalizer),
       organize_dialog_([this, app]() {
-        OrganizeDialog *dialog = new OrganizeDialog(app->task_manager(), app->tagreader_client(), app->collection_backend(), this);
+        OrganizeDialog *dialog = new OrganizeDialog(app->task_manager(), app->tagger_client(), app->collection_backend(), this);
         dialog->SetCollectionDirectoryModel(app->collection()->model()->directory_model());
         dialog->SetDestinationModel(app->collection()->model()->directory_model());
         return dialog;
@@ -403,24 +368,6 @@ MainWindow::MainWindow(Application *app,
 #endif
                                                            app->current_albumcover_loader(),
                                                            this)),
-#ifdef HAVE_SUBSONIC
-      subsonic_view_(new StreamingLibraryView(app->streaming_services()->ServiceBySource(Song::Source::Subsonic), QLatin1String(SubsonicSettings::kSettingsGroup), this)),
-#endif
-#ifdef HAVE_TIDAL
-      tidal_view_(new StreamingFavoritesView(app->streaming_services()->ServiceBySource(Song::Source::Tidal), app->albumcover_loader(), QLatin1String(TidalSettings::kSettingsGroup), this)),
-#endif
-#ifdef HAVE_SPOTIFY
-      spotify_view_(new StreamingFavoritesView(app->streaming_services()->ServiceBySource(Song::Source::Spotify), app->albumcover_loader(), QLatin1String(SpotifySettings::kSettingsGroup), this)),
-#endif
-#ifdef HAVE_QOBUZ
-      qobuz_view_(new StreamingFavoritesView(app->streaming_services()->ServiceBySource(Song::Source::Qobuz), app->albumcover_loader(), QLatin1String(QobuzSettings::kSettingsGroup), this)),
-#endif
-#ifdef HAVE_PLEX
-      plex_view_(new StreamingLibraryView(app->streaming_services()->ServiceBySource(Song::Source::Plex), QLatin1String(PlexSettings::kSettingsGroup), this)),
-#endif
-#ifdef HAVE_JELLYFIN
-      jellyfin_view_(new StreamingFavoritesView(app->streaming_services()->ServiceBySource(Song::Source::Jellyfin), app->albumcover_loader(), QLatin1String(JellyfinSettings::kSettingsGroup), this)),
-#endif
       radio_view_(new RadioViewContainer(this)),
       collection_show_all_(nullptr),
       collection_show_duplicates_(nullptr),
@@ -479,22 +426,20 @@ MainWindow::MainWindow(Application *app,
   }
 #endif
 
-  if (QGuiApplication::platformName() != "wayland"_L1) {
+  if (!QGuiApplication::platformName().startsWith("wayland"_L1)) {
     setWindowIcon(IconLoader::Load(u"strawberry"_s));
   }
 
-  systemtrayicon_->SetDevicePixelRatioF(devicePixelRatioF());
-
   QObject::connect(&*app->database(), &Database::Error, this, &MainWindow::ShowErrorDialog);
 
-  album_cover_choice_controller_->Init(app->network(), app->tagreader_client(), app->collection()->backend(), app->albumcover_loader(), app->current_albumcover_loader(), app->cover_providers(), app->streaming_services());
+  album_cover_choice_controller_->Init(app->network(), app->tagger_client(), app->collection()->backend(), app->albumcover_loader(), app->current_albumcover_loader(), app->cover_providers(), app->streaming_services());
 
   ui_->multi_loading_indicator->SetTaskManager(app_->task_manager());
   context_view_->Init(collection_view_->view(), album_cover_choice_controller_, app_->player(), app_->lyrics_providers());
   ui_->widget_playing->Init(album_cover_choice_controller_);
 
   // Initialize the search widget
-  StyleHelper::setBaseColor(palette().color(QPalette::Highlight).darker());
+  Utilities::SetStyleBaseColor(palette().color(QPalette::Highlight).darker());
 
   // Add tabs to the fancy tab widget
   ui_->tabs->AddTab(context_view_, u"context"_s, IconLoader::Load(u"strawberry"_s, true, 0, 32), tr("Context"));
@@ -505,24 +450,8 @@ MainWindow::MainWindow(Application *app,
   ui_->tabs->AddTab(file_view_, u"files"_s, IconLoader::Load(u"document-open"_s, true, 0, 32), tr("Files"));
   ui_->tabs->AddTab(radio_view_, u"radios"_s, IconLoader::Load(u"radio"_s, true, 0, 32), tr("Radios"));
   ui_->tabs->AddTab(device_view_, u"devices"_s, IconLoader::Load(u"device"_s, true, 0, 32), tr("Devices"));
-#ifdef HAVE_SUBSONIC
-  ui_->tabs->AddTab(subsonic_view_, u"subsonic"_s, IconLoader::Load(u"subsonic"_s, true, 0, 32), tr("Subsonic"));
-#endif
-#ifdef HAVE_TIDAL
-  ui_->tabs->AddTab(tidal_view_, u"tidal"_s, IconLoader::Load(u"tidal"_s, true, 0, 32), tr("Tidal"));
-#endif
-#ifdef HAVE_SPOTIFY
-  ui_->tabs->AddTab(spotify_view_, u"spotify"_s, IconLoader::Load(u"spotify"_s, true, 0, 32), tr("Spotify"));
-#endif
-#ifdef HAVE_QOBUZ
-  ui_->tabs->AddTab(qobuz_view_, u"qobuz"_s, IconLoader::Load(u"qobuz"_s, true, 0, 32), tr("Qobuz"));
-#endif
-#ifdef HAVE_PLEX
-  ui_->tabs->AddTab(plex_view_, u"plex"_s, IconLoader::Load(u"plex"_s, true, 0, 32), tr("Plex"));
-#endif
-#ifdef HAVE_JELLYFIN
-  ui_->tabs->AddTab(jellyfin_view_, u"jellyfin"_s, IconLoader::Load(u"jellyfin"_s, true, 0, 32), tr("Jellyfin"));
-#endif
+  // Add the streaming services which are enabled, before the order of the tabs is loaded.
+  ReloadStreamingServices(true);
 
   // Add the playing widget to the fancy tab widget
   ui_->tabs->AddBottomWidget(ui_->widget_playing);
@@ -565,9 +494,9 @@ MainWindow::MainWindow(Application *app,
 #endif
 
   collection_view_->view()->setModel(app_->collection()->model()->filter());
-  collection_view_->view()->Init(app->task_manager(), app->tagreader_client(), app->network(), app->albumcover_loader(), app->current_albumcover_loader(), app->cover_providers(), app->lyrics_providers(), app->collection(), app->device_manager(), app->streaming_services());
-  device_view_->view()->Init(app->task_manager(), app->tagreader_client(), app->device_manager(), app->collection_model()->directory_model());
-  playlist_list_->Init(app_->task_manager(), app->tagreader_client(), app_->playlist_manager(), app_->playlist_backend(), app_->device_manager(), app->collection_model()->directory_model());
+  collection_view_->view()->Init(app->task_manager(), app->tagger_client(), app->network(), app->albumcover_loader(), app->current_albumcover_loader(), app->cover_providers(), app->lyrics_providers(), app->collection(), app->device_manager(), app->streaming_services());
+  device_view_->view()->Init(app->task_manager(), app->tagger_client(), app->device_manager(), app->collection_model()->directory_model());
+  playlist_list_->Init(app_->task_manager(), app->tagger_client(), app_->playlist_manager(), app_->playlist_backend(), app_->device_manager(), app->collection_model()->directory_model());
 
   organize_dialog_->SetDestinationModel(app_->collection()->model()->directory_model());
 
@@ -816,6 +745,7 @@ MainWindow::MainWindow(Application *app,
     QObject::connect(&*app_->player()->engine(), &EngineBase::StateChanged, smtc_, &WinSystemMediaTransportControls::EngineStateChanged);
     QObject::connect(&*app_->playlist_manager(), &PlaylistManager::CurrentSongChanged, smtc_, &WinSystemMediaTransportControls::CurrentSongChanged);
     QObject::connect(&*app_->current_albumcover_loader(), &CurrentAlbumCoverLoader::AlbumCoverLoaded, smtc_, &WinSystemMediaTransportControls::AlbumCoverLoaded);
+    QObject::connect(&*app_->player(), &Player::Seeked, smtc_, &WinSystemMediaTransportControls::Seeked);
   }
 #endif
 
@@ -847,6 +777,7 @@ MainWindow::MainWindow(Application *app,
   collection_show_all_->setChecked(true);
 
   QObject::connect(collection_view_group, &QActionGroup::triggered, this, &MainWindow::ChangeCollectionFilterMode);
+  QObject::connect(collection_view_->filter_widget(), &CollectionFilterWidget::FilterModeChanged, this, &MainWindow::CollectionFilterModeChanged);
 
   QAction *collection_config_action = new QAction(IconLoader::Load(u"configure"_s), tr("Configure collection..."), this);
   QObject::connect(collection_config_action, &QAction::triggered, this, &MainWindow::OpenCollectionSettingsDialog);
@@ -861,59 +792,6 @@ MainWindow::MainWindow(Application *app,
   collection_view_->filter_widget()->AddMenuAction(collection_show_untagged_);
   collection_view_->filter_widget()->AddMenuAction(separator);
   collection_view_->filter_widget()->AddMenuAction(collection_config_action);
-
-#ifdef HAVE_SUBSONIC
-  QObject::connect(subsonic_view_, &StreamingLibraryView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(subsonic_view_->view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-#endif
-
-#ifdef HAVE_TIDAL
-  QObject::connect(tidal_view_, &StreamingFavoritesView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(tidal_view_->artists_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(tidal_view_->albums_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(tidal_view_->songs_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(tidal_view_->search_view(), &StreamingSearchView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(tidal_view_->search_view(), &StreamingSearchView::AddToPlaylist, this, &MainWindow::AddToPlaylist);
-  if (TidalServicePtr tidalservice = app_->streaming_services()->Service<TidalService>()) {
-    QObject::connect(this, &MainWindow::AuthorizationUrlReceived, &*tidalservice, &TidalService::AuthorizationUrlReceived);
-  }
-#endif
-
-#ifdef HAVE_QOBUZ
-  QObject::connect(qobuz_view_, &StreamingFavoritesView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(qobuz_view_->artists_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(qobuz_view_->albums_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(qobuz_view_->songs_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(qobuz_view_->search_view(), &StreamingSearchView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(qobuz_view_->search_view(), &StreamingSearchView::AddToPlaylist, this, &MainWindow::AddToPlaylist);
-#endif
-
-#ifdef HAVE_SPOTIFY
-  QObject::connect(spotify_view_, &StreamingFavoritesView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(spotify_view_->artists_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(spotify_view_->albums_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(spotify_view_->songs_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(spotify_view_->search_view(), &StreamingSearchView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(spotify_view_->search_view(), &StreamingSearchView::AddToPlaylist, this, &MainWindow::AddToPlaylist);
-  if (SpotifyServicePtr spotifyservice = app_->streaming_services()->Service<SpotifyService>()) {
-    QObject::connect(&*spotifyservice, &SpotifyService::UpdateSpotifyAccessToken, &*app_->player()->engine(), &EngineBase::UpdateSpotifyAccessToken);
-  }
-#endif
-
-#ifdef HAVE_PLEX
-  QObject::connect(plex_view_, &StreamingLibraryView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(plex_view_->view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-#endif
-
-#ifdef HAVE_JELLYFIN
-  QObject::connect(jellyfin_view_, &StreamingFavoritesView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(&*app_->streaming_services()->ServiceBySource(Song::Source::Jellyfin), &StreamingService::ShowErrorDialog, this, &MainWindow::ShowErrorDialog);
-  QObject::connect(jellyfin_view_->artists_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(jellyfin_view_->albums_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(jellyfin_view_->songs_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
-  QObject::connect(jellyfin_view_->search_view(), &StreamingSearchView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
-  QObject::connect(jellyfin_view_->search_view(), &StreamingSearchView::AddToPlaylist, this, &MainWindow::AddToPlaylist);
-#endif
 
   QObject::connect(radio_view_, &RadioViewContainer::Refresh, &*app_->radio_services(), &RadioServices::RefreshChannels);
   QObject::connect(radio_view_->view(), &RadioView::GetChannels, &*app_->radio_services(), &RadioServices::GetChannels);
@@ -986,12 +864,7 @@ MainWindow::MainWindow(Application *app,
   // Tray icon
   systemtrayicon_->SetupMenu(ui_->action_previous_track, ui_->action_play_pause, ui_->action_stop, ui_->action_stop_after_this_track, ui_->action_next_track, ui_->action_mute, ui_->action_love, ui_->action_quit);
   QObject::connect(&*systemtrayicon_, &SystemTrayIcon::PlayPause, &*app_->player(), &Player::PlayPauseHelper);
-  QObject::connect(&*systemtrayicon_, &SystemTrayIcon::SeekForward, &*app_->player(), &Player::SeekForward);
-  QObject::connect(&*systemtrayicon_, &SystemTrayIcon::SeekBackward, &*app_->player(), &Player::SeekBackward);
-  QObject::connect(&*systemtrayicon_, &SystemTrayIcon::NextTrack, &*app_->player(), &Player::Next);
-  QObject::connect(&*systemtrayicon_, &SystemTrayIcon::PreviousTrack, &*app_->player(), &Player::Previous);
   QObject::connect(&*systemtrayicon_, &SystemTrayIcon::ShowHide, this, &MainWindow::ToggleShowHide);
-  QObject::connect(&*systemtrayicon_, &SystemTrayIcon::ChangeVolume, this, &MainWindow::VolumeWheelEvent);
 
   // Windows 7 thumbbar buttons
 #ifdef Q_OS_WIN32
@@ -1036,7 +909,6 @@ MainWindow::MainWindow(Application *app,
   QObject::connect(&*app_->player(), &Player::Paused, context_view_, &ContextView::Paused);
   QObject::connect(&*app_->player(), &Player::Seeked, context_view_, &ContextView::Seeked);
   QObject::connect(&*app_->player(), &Player::Stopped, context_view_, &ContextView::Stopped);
-  QObject::connect(&*app_->player(), &Player::Error, context_view_, &ContextView::Error);
   QObject::connect(this, &MainWindow::AlbumCoverReady, context_view_, &ContextView::AlbumCoverLoaded);
   QObject::connect(this, &MainWindow::SearchCoverInProgress, context_view_->album_widget(), &ContextAlbum::SearchCoverInProgress);
   QObject::connect(context_view_, &ContextView::AlbumEnabledChanged, this, &MainWindow::TabSwitched);
@@ -1073,9 +945,7 @@ MainWindow::MainWindow(Application *app,
   ui_->widget_playing->set_ideal_height(ui_->status_bar->sizeHint().height() + ui_->player_controls->sizeHint().height());
   QObject::connect(&*app_->playlist_manager(), &PlaylistManager::CurrentSongChanged, ui_->widget_playing, &PlayingWidget::SongChanged);
   QObject::connect(&*app_->player(), &Player::PlaylistFinished, ui_->widget_playing, &PlayingWidget::Stopped);
-  QObject::connect(&*app_->player(), &Player::Playing, ui_->widget_playing, &PlayingWidget::Playing);
   QObject::connect(&*app_->player(), &Player::Stopped, ui_->widget_playing, &PlayingWidget::Stopped);
-  QObject::connect(&*app_->player(), &Player::Error, ui_->widget_playing, &PlayingWidget::Error);
   QObject::connect(ui_->widget_playing, &PlayingWidget::ShowAboveStatusBarChanged, this, &MainWindow::PlayingWidgetPositionChanged);
   QObject::connect(this, &MainWindow::AlbumCoverReady, ui_->widget_playing, &PlayingWidget::AlbumCoverLoaded);
   QObject::connect(this, &MainWindow::SearchCoverInProgress, ui_->widget_playing, &PlayingWidget::SearchCoverInProgress);
@@ -1135,10 +1005,7 @@ MainWindow::MainWindow(Application *app,
   }
 
   ui_->tabs->setCurrentIndex(settings.value(FancyTabWidget::kCurrentTab, 1).toInt());
-  FancyTabWidget::Mode default_mode = FancyTabWidget::Mode::LargeSidebar;
-  FancyTabWidget::Mode tab_mode = static_cast<FancyTabWidget::Mode>(settings.value(FancyTabWidget::kTabMode, static_cast<int>(default_mode)).toInt());
-  if (tab_mode == FancyTabWidget::Mode::None) tab_mode = default_mode;
-  ui_->tabs->SetMode(tab_mode);
+  ui_->tabs->SetMode(static_cast<FancyTabWidget::Mode>(settings.value(FancyTabWidget::kTabMode, static_cast<int>(FancyTabWidget::Mode::LargeSidebar)).toInt()));
 
   TabSwitched();
 
@@ -1148,9 +1015,6 @@ MainWindow::MainWindow(Application *app,
   ui_->splitter->setChildrenCollapsible(false);
 
   ReloadSettings();
-
-  // Reload pretty OSD to avoid issues with fonts
-  osd_->ReloadPrettyOSDSettings();
 
   // Reload playlist settings, for BG and glowing
   ui_->playlist->view()->ReloadSettings();
@@ -1179,6 +1043,9 @@ MainWindow::MainWindow(Application *app,
       break;
     case BehaviourSettings::StartupBehaviour::Hide:
       if (systemtrayicon_->IsSystemTrayAvailable() && systemtrayicon_->isVisible()) {
+        // Used when the window is shown from the system tray, it's not shown minimized then.
+        was_maximized_ = settings.value(MainWindowSettings::kMaximized, MainWindowSettings::kDefaultMaximized).toBool();
+        if (was_maximized_) setWindowState(windowState() | Qt::WindowMaximized);
         break;
       }
       [[fallthrough]];
@@ -1216,7 +1083,8 @@ MainWindow::MainWindow(Application *app,
   addAction(action_focus_search);
   QObject::connect(action_focus_search, &QAction::triggered, this, &MainWindow::FocusSearchField);
 
-  CheckFullRescanRevisions();
+  // The notice runs its own event loop, so it's shown when the main event loop is running, otherwise quitting while it's shown would only quit that event loop, and the main event loop would be started after the shutdown.
+  QMetaObject::invokeMethod(this, &MainWindow::CheckFullRescanRevisions, Qt::QueuedConnection);
 
   CommandlineOptionsReceived(options);
 
@@ -1283,7 +1151,12 @@ MainWindow::MainWindow(Application *app,
 }
 
 MainWindow::~MainWindow() {
+
+  // Destroyed here and not in Exit(), see Exit().
+  settings_dialog_.reset();
+
   delete ui_;
+
 }
 
 void MainWindow::ReloadSettings() {
@@ -1295,12 +1168,10 @@ void MainWindow::ReloadSettings() {
 #else
   const bool systemtray_available = systemtrayicon_->IsSystemTrayAvailable();
   s.beginGroup(BehaviourSettings::kSettingsGroup);
-  const bool showtrayicon = s.value(BehaviourSettings::kShowTrayIcon, systemtray_available).toBool();
+  const bool showtrayicon = s.value(BehaviourSettings::kShowTrayIcon, BehaviourSettings::kDefaultShowTrayIcon).toBool();
   s.endGroup();
-  const bool keeprunning_available = systemtray_available && showtrayicon;
-  if (systemtray_available) {
-    systemtrayicon_->setVisible(showtrayicon);
-  }
+  const bool keeprunning_available = showtrayicon;
+  systemtrayicon_->setVisible(showtrayicon);
   if ((!showtrayicon || !systemtray_available) && !isVisible()) {
     show();
   }
@@ -1364,78 +1235,6 @@ void MainWindow::ReloadSettings() {
   album_cover_choice_controller_->search_cover_auto_action()->setChecked(s.value(MainWindowSettings::kSearchForCoverAuto, MainWindowSettings::kDefaultSearchForCoverAuto).toBool());
   s.endGroup();
 
-#ifdef HAVE_SUBSONIC
-  s.beginGroup(SubsonicSettings::kSettingsGroup);
-  bool enable_subsonic = s.value(SubsonicSettings::kEnabled, SubsonicSettings::kDefaultEnabled).toBool();
-  s.endGroup();
-  if (enable_subsonic) {
-    ui_->tabs->EnableTab(subsonic_view_);
-  }
-  else {
-    ui_->tabs->DisableTab(subsonic_view_);
-  }
-#endif
-
-#ifdef HAVE_TIDAL
-  s.beginGroup(TidalSettings::kSettingsGroup);
-  bool enable_tidal = s.value(TidalSettings::kEnabled, TidalSettings::kDefaultEnabled).toBool();
-  s.endGroup();
-  if (enable_tidal) {
-    ui_->tabs->EnableTab(tidal_view_);
-  }
-  else {
-    ui_->tabs->DisableTab(tidal_view_);
-  }
-#endif
-
-#ifdef HAVE_SPOTIFY
-  s.beginGroup(SpotifySettings::kSettingsGroup);
-  bool enable_spotify = s.value(SpotifySettings::kEnabled, SpotifySettings::kDefaultEnabled).toBool();
-  s.endGroup();
-  if (enable_spotify) {
-    ui_->tabs->EnableTab(spotify_view_);
-  }
-  else {
-    ui_->tabs->DisableTab(spotify_view_);
-  }
-#endif
-
-#ifdef HAVE_QOBUZ
-  s.beginGroup(QobuzSettings::kSettingsGroup);
-  bool enable_qobuz = s.value(QobuzSettings::kEnabled, QobuzSettings::kDefaultEnabled).toBool();
-  s.endGroup();
-  if (enable_qobuz) {
-    ui_->tabs->EnableTab(qobuz_view_);
-  }
-  else {
-    ui_->tabs->DisableTab(qobuz_view_);
-  }
-#endif
-
-#ifdef HAVE_PLEX
-  s.beginGroup(PlexSettings::kSettingsGroup);
-  bool enable_plex = s.value(PlexSettings::kEnabled, PlexSettings::kDefaultEnabled).toBool();
-  s.endGroup();
-  if (enable_plex) {
-    ui_->tabs->EnableTab(plex_view_);
-  }
-  else {
-    ui_->tabs->DisableTab(plex_view_);
-  }
-#endif
-
-#ifdef HAVE_JELLYFIN
-  s.beginGroup(JellyfinSettings::kSettingsGroup);
-  bool enable_jellyfin = s.value(JellyfinSettings::kEnabled, JellyfinSettings::kDefaultEnabled).toBool();
-  s.endGroup();
-  if (enable_jellyfin) {
-    ui_->tabs->EnableTab(jellyfin_view_);
-  }
-  else {
-    ui_->tabs->DisableTab(jellyfin_view_);
-  }
-#endif
-
 #ifdef HAVE_NETWORKREMOTE
   app_->network_remote()->Update();
 #endif
@@ -1453,6 +1252,7 @@ void MainWindow::ReloadAllSettings() {
   app_->player()->ReloadSettings();
   collection_view_->ReloadSettings();
   ui_->playlist->view()->ReloadSettings();
+  app_->playlist_manager()->ReloadSettings();
   app_->playlist_manager()->playlist_container()->ReloadSettings();
   app_->playlist_manager()->sequence()->ReloadSettings();
   app_->current_albumcover_loader()->ReloadSettingsAsync();
@@ -1463,7 +1263,10 @@ void MainWindow::ReloadAllSettings() {
   playlist_list_->ReloadSettings();
   smartplaylists_view_->ReloadSettings();
   radio_view_->ReloadSettings();
+  app_->credentials_manager()->ReloadSettings();
   app_->streaming_services()->ReloadSettings();
+  // The services which were enabled are added after the settings of the other services are reloaded, they load the settings when they're added.
+  ReloadStreamingServices();
   app_->scrobbler()->ReloadSettings();
   app_->radio_services()->ReloadSettings();
   app_->cover_providers()->ReloadSettings();
@@ -1482,31 +1285,147 @@ void MainWindow::ReloadAllSettings() {
   // Reconcile the seekbar mode after both proxy styles have reloaded, so a moodbar/waveform change made from either Preferences page keeps the two mutually exclusive and the active style consistent.
   ui_->track_slider->ReloadSettings();
 #endif
-#ifdef HAVE_SUBSONIC
-  subsonic_view_->ReloadSettings();
-#endif
-#ifdef HAVE_TIDAL
-  tidal_view_->ReloadSettings();
-  tidal_view_->search_view()->ReloadSettings();
-#endif
-#ifdef HAVE_SPOTIFY
-  spotify_view_->ReloadSettings();
-  spotify_view_->search_view()->ReloadSettings();
-#endif
-#ifdef HAVE_QOBUZ
-  qobuz_view_->ReloadSettings();
-  qobuz_view_->search_view()->ReloadSettings();
-#endif
-#ifdef HAVE_PLEX
-  plex_view_->ReloadSettings();
-#endif
-#ifdef HAVE_JELLYFIN
-  jellyfin_view_->ReloadSettings();
-  jellyfin_view_->search_view()->ReloadSettings();
-#endif
+  for (QWidget *streaming_view : std::as_const(streaming_views_)) {
+    if (StreamingLibraryView *library_view = qobject_cast<StreamingLibraryView*>(streaming_view)) {
+      library_view->ReloadSettings();
+    }
+    else if (StreamingFavoritesView *favorites_view = qobject_cast<StreamingFavoritesView*>(streaming_view)) {
+      favorites_view->ReloadSettings();
+      favorites_view->search_view()->ReloadSettings();
+    }
+  }
 #ifdef HAVE_DISCORD_RPC
   discord_rich_presence_->ReloadSettings();
 #endif
+
+}
+
+QList<MainWindow::StreamingServiceTab> MainWindow::StreamingServiceTabs() const {
+
+  Settings s;
+  QList<StreamingServiceTab> tabs;
+
+#ifdef HAVE_SUBSONIC
+  s.beginGroup(SubsonicSettings::kSettingsGroup);
+  tabs << StreamingServiceTab{Song::Source::Subsonic, QLatin1String(SubsonicSettings::kSettingsGroup), s.value(SubsonicSettings::kEnabled, SubsonicSettings::kDefaultEnabled).toBool(), u"subsonic"_s, u"subsonic"_s, tr("Subsonic"), StreamingViewType::Library};
+  s.endGroup();
+#endif
+
+#ifdef HAVE_TIDAL
+  s.beginGroup(TidalSettings::kSettingsGroup);
+  tabs << StreamingServiceTab{Song::Source::Tidal, QLatin1String(TidalSettings::kSettingsGroup), s.value(TidalSettings::kEnabled, TidalSettings::kDefaultEnabled).toBool(), u"tidal"_s, u"tidal"_s, tr("Tidal"), StreamingViewType::Favorites};
+  s.endGroup();
+#endif
+
+#ifdef HAVE_SPOTIFY
+  s.beginGroup(SpotifySettings::kSettingsGroup);
+  tabs << StreamingServiceTab{Song::Source::Spotify, QLatin1String(SpotifySettings::kSettingsGroup), s.value(SpotifySettings::kEnabled, SpotifySettings::kDefaultEnabled).toBool(), u"spotify"_s, u"spotify"_s, tr("Spotify"), StreamingViewType::Favorites};
+  s.endGroup();
+#endif
+
+#ifdef HAVE_QOBUZ
+  s.beginGroup(QobuzSettings::kSettingsGroup);
+  tabs << StreamingServiceTab{Song::Source::Qobuz, QLatin1String(QobuzSettings::kSettingsGroup), s.value(QobuzSettings::kEnabled, QobuzSettings::kDefaultEnabled).toBool(), u"qobuz"_s, u"qobuz"_s, tr("Qobuz"), StreamingViewType::Favorites};
+  s.endGroup();
+#endif
+
+#ifdef HAVE_PLEX
+  s.beginGroup(PlexSettings::kSettingsGroup);
+  tabs << StreamingServiceTab{Song::Source::Plex, QLatin1String(PlexSettings::kSettingsGroup), s.value(PlexSettings::kEnabled, PlexSettings::kDefaultEnabled).toBool(), u"plex"_s, u"plex"_s, tr("Plex"), StreamingViewType::Library};
+  s.endGroup();
+#endif
+
+#ifdef HAVE_JELLYFIN
+  s.beginGroup(JellyfinSettings::kSettingsGroup);
+  tabs << StreamingServiceTab{Song::Source::Jellyfin, QLatin1String(JellyfinSettings::kSettingsGroup), s.value(JellyfinSettings::kEnabled, JellyfinSettings::kDefaultEnabled).toBool(), u"jellyfin"_s, u"jellyfin"_s, tr("Jellyfin"), StreamingViewType::Favorites};
+  s.endGroup();
+#endif
+
+  return tabs;
+
+}
+
+void MainWindow::ReloadStreamingServices(const bool startup) {
+
+  const QList<StreamingServiceTab> tabs = StreamingServiceTabs();
+  for (const StreamingServiceTab &tab : tabs) {
+    const bool running = app_->streaming_services()->ServiceBySource(tab.source) != nullptr;
+    if (tab.enabled && !running) {
+      AddStreamingService(tab, startup);
+    }
+    else if (!tab.enabled && running) {
+      RemoveStreamingService(tab.source);
+    }
+  }
+
+}
+
+void MainWindow::AddStreamingService(const StreamingServiceTab &tab, const bool startup) {
+
+  const StreamingServicePtr service = app_->CreateStreamingService(tab.source);
+  if (!service) return;
+
+  // The service can emit these signals when it loads the settings, so they're connected before it's added.
+#ifdef HAVE_TIDAL
+  if (TidalService *tidal_service = qobject_cast<TidalService*>(&*service)) {
+    QObject::connect(this, &MainWindow::AuthorizationUrlReceived, tidal_service, &TidalService::AuthorizationUrlReceived);
+  }
+#endif
+#ifdef HAVE_SPOTIFY
+  if (SpotifyService *spotify_service = qobject_cast<SpotifyService*>(&*service)) {
+    QObject::connect(spotify_service, &SpotifyService::UpdateSpotifyAccessToken, &*app_->player()->engine(), &EngineBase::UpdateSpotifyAccessToken);
+  }
+#endif
+  if (tab.source == Song::Source::Jellyfin) {
+    QObject::connect(&*service, &StreamingService::ShowErrorDialog, this, &MainWindow::ShowErrorDialog);
+  }
+
+  app_->streaming_services()->AddService(service);
+
+  QWidget *view = nullptr;
+  switch (tab.view_type) {
+    case StreamingViewType::Library:{
+      StreamingLibraryView *library_view = new StreamingLibraryView(service, tab.settings_group, this);
+      QObject::connect(library_view, &StreamingLibraryView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
+      QObject::connect(library_view->view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
+      view = library_view;
+      break;
+    }
+    case StreamingViewType::Favorites:{
+      StreamingFavoritesView *favorites_view = new StreamingFavoritesView(service, app_->albumcover_loader(), tab.settings_group, this);
+      QObject::connect(favorites_view, &StreamingFavoritesView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
+      QObject::connect(favorites_view->artists_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
+      QObject::connect(favorites_view->albums_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
+      QObject::connect(favorites_view->songs_collection_view(), &StreamingCollectionView::AddToPlaylistSignal, this, &MainWindow::AddToPlaylist);
+      QObject::connect(favorites_view->search_view(), &StreamingSearchView::OpenSettingsDialog, this, &MainWindow::OpenServiceSettingsDialog);
+      QObject::connect(favorites_view->search_view(), &StreamingSearchView::AddToPlaylist, this, &MainWindow::AddToPlaylist);
+      view = favorites_view;
+      break;
+    }
+  }
+
+  streaming_views_.insert(tab.source, view);
+  ui_->tabs->AddTab(view, tab.name, IconLoader::Load(tab.icon, true, 0, 32), tab.label);
+  // At startup the tabs are shown when the order of the tabs is loaded.
+  if (!startup) ui_->tabs->EnableTab(view);
+
+}
+
+void MainWindow::RemoveStreamingService(const Song::Source source) {
+
+  // The view uses the models of the service, so it's deleted before the service.
+  if (QWidget *view = streaming_views_.take(source)) {
+    ui_->tabs->RemoveTab(view);
+    delete view;
+  }
+
+  if (const StreamingServicePtr service = app_->streaming_services()->ServiceBySource(source)) {
+    QObject::disconnect(this, nullptr, &*service, nullptr);
+    QObject::disconnect(&*service, nullptr, this, nullptr);
+    QObject::disconnect(&*service, nullptr, &*app_->player()->engine(), nullptr);
+  }
+
+  app_->streaming_services()->RemoveService(source);
 
 }
 
@@ -1518,12 +1437,16 @@ void MainWindow::RefreshStyleSheet() {
 
 void MainWindow::SaveSettings() {
 
-  SaveGeometry();
+  // When exiting, playback is stopped and the window is hidden while fading out, so keep what was saved before that.
+  if (exit_count_ == 0) {
+    SaveGeometry();
+    app_->player()->SavePlaybackStatus();
+  }
   app_->player()->SaveVolume();
-  app_->player()->SavePlaybackStatus();
   ui_->tabs->SaveSettings(QLatin1String(MainWindowSettings::kSettingsGroup));
   ui_->playlist->view()->SaveSettings();
   app_->scrobbler()->WriteCache();
+  equalizer_->SavePending();
 
   Settings s;
   s.beginGroup(MainWindowSettings::kSettingsGroup);
@@ -1535,12 +1458,15 @@ void MainWindow::SaveSettings() {
 
 void MainWindow::Exit() {
 
-  ++exit_count_;
-
   SaveSettings();
 
-  // Make sure Settings dialog is destroyed first.
-  settings_dialog_.reset();
+  ++exit_count_;
+
+  // The settings dialog is only hidden, it's destroyed together with the main window, since a settings page can be waiting for a message box or a file, color or font dialog it owns.
+  // A native dialog runs neither a Qt event loop nor is it the active modal widget, so it's not possible to tell when it's safe to destroy the settings dialog here.
+  if (settings_dialog_) {
+    settings_dialog_->Exit();
+  }
 
   if (exit_count_ > 1) {
     // Asked to quit again. Never quit the event loop directly here: exec() would return with the subsystems still running in their own threads, and Application's destructor would then delete them from this thread.
@@ -1585,6 +1511,11 @@ void MainWindow::DoExit() {
   if (exit_started_) return;
   exit_started_ = true;
 
+  // The cover manager asks before it's closed while fetching covers, it's too late to cancel when the windows are closed after the shutdown.
+  if (cover_manager_) {
+    cover_manager_->Exit();
+  }
+
   QObject::connect(app_, &Application::ExitFinished, this, &MainWindow::ExitFinished);
   app_->Exit();
 
@@ -1611,7 +1542,10 @@ void MainWindow::ExitFinished() {
   // Quit the event loop directly instead, like Qt's application delegate does when the termination is accepted, so the application exits through main().
   QCoreApplication::exit();
 #else
-  QCoreApplication::quit();
+  // QCoreApplication::quit() doesn't quit when a window refuses to close, like a message box without a cancel button, then the application would keep running without the database.
+  // The windows are closed first, since some save their settings when they are closed, then the event loop is always quit.
+  QApplication::closeAllWindows();
+  QCoreApplication::exit();
 #endif
 
 }
@@ -1841,15 +1775,10 @@ void MainWindow::SaveGeometry() {
 
 void MainWindow::PlayIndex(const QModelIndex &idx, Playlist::AutoScroll autoscroll) {
 
-  if (!idx.isValid()) return;
+  // The song can be in another playlist than the current one, like when it's added to the active playlist with MPRIS.
+  const int row = app_->playlist_manager()->SetActiveToPlaylistOfIndex(idx);
+  if (row == -1) return;
 
-  int row = idx.row();
-  if (idx.model() == app_->playlist_manager()->current()->filter()) {
-    // The index was in the proxy model (might've been filtered), so we need to get the actual row in the source model.
-    row = app_->playlist_manager()->current()->filter()->mapToSource(idx).row();
-  }
-
-  app_->playlist_manager()->SetActiveToCurrent();
   // Playing the current song again is a new play, also for the scrobblers, like when double clicking it.
   app_->player()->PlayAt(row, false, 0, EngineBase::TrackChangeType::Manual, autoscroll, true, true);
 
@@ -1873,7 +1802,8 @@ void MainWindow::PlaylistDoubleClick(const QModelIndex &idx) {
 
     case BehaviourSettings::PlaylistAddBehaviour::Enqueue:
       app_->playlist_manager()->current()->queue()->ToggleTracks(QModelIndexList() << source_idx);
-      if (app_->player()->GetState() != EngineBase::State::Playing) {
+      // When the track was removed from the queue, and the queue is empty now, nothing is played.
+      if (app_->player()->GetState() != EngineBase::State::Playing && !app_->playlist_manager()->current()->queue()->is_empty()) {
         app_->playlist_manager()->SetActiveToCurrent();
         app_->player()->PlayAt(app_->playlist_manager()->current()->queue()->TakeNext(), false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, true);
       }
@@ -1950,7 +1880,7 @@ void MainWindow::changeEvent(QEvent *e) {
   }
   else if (e->type() == QEvent::PaletteChange) {
     // The sidebar colors are derived from the highlight color, recalculate them when the palette changes.
-    StyleHelper::setBaseColor(palette().color(QPalette::Active, QPalette::Highlight).darker());
+    Utilities::SetStyleBaseColor(palette().color(QPalette::Active, QPalette::Highlight).darker());
     ui_->tabs->ReloadSettings();
   }
 
@@ -2123,6 +2053,7 @@ void MainWindow::AddToPlaylist(QMimeData *q_mimedata) {
 
   if (!q_mimedata) return;
 
+  bool new_playlist = false;
   if (MimeData *mimedata = qobject_cast<MimeData*>(q_mimedata)) {
     // Should we replace the flags with the user's preference?
     if (mimedata->override_user_settings_) {
@@ -2137,11 +2068,21 @@ void MainWindow::AddToPlaylist(QMimeData *q_mimedata) {
     }
 
     // Should we create a new playlist for the songs?
-    if (mimedata->open_in_new_playlist_) {
-      app_->playlist_manager()->New(mimedata->get_name_for_new_playlist());
+    if (mimedata->open_in_new_playlist_ && !app_->playlist_manager()->New(mimedata->get_name_for_new_playlist())) {
+      // Don't add to the current playlist instead.
+      delete q_mimedata;
+      return;
     }
+    new_playlist = mimedata->open_in_new_playlist_;
   }
-  app_->playlist_manager()->current()->dropMimeData(q_mimedata, Qt::CopyAction, -1, 0, QModelIndex());
+
+  Playlist *playlist = app_->playlist_manager()->current();
+  if (new_playlist) {
+    playlist->DropMimeDataInNewPlaylist(q_mimedata, Qt::CopyAction);
+  }
+  else {
+    playlist->dropMimeData(q_mimedata, Qt::CopyAction, -1, 0, QModelIndex());
+  }
   delete q_mimedata;
 
 }
@@ -2152,15 +2093,15 @@ void MainWindow::AddToPlaylistFromAction(QAction *action) {
   PlaylistItemPtrList items;
   SongList songs;
 
-  // Get the selected playlist items
-  const QModelIndexList proxy_indexes = ui_->playlist->view()->selectionModel()->selectedRows();
-  for (const QModelIndex &proxy_index : proxy_indexes) {
+  // Get the selected playlist items in the order of the playlist, the rows of the selection are in the order they were selected.
+  QModelIndexList proxy_indexes = ui_->playlist->view()->selectionModel()->selectedRows();
+  std::sort(proxy_indexes.begin(), proxy_indexes.end());
+  for (const QModelIndex &proxy_index : std::as_const(proxy_indexes)) {
     const QModelIndex source_index = app_->playlist_manager()->current()->filter()->mapToSource(proxy_index);
     if (!source_index.isValid()) continue;
     PlaylistItemPtr item = app_->playlist_manager()->current()->item_at(source_index.row());
     if (!item) continue;
-    // Insert copies, so the items are not shared between the playlists, or between rows when adding to the current playlist.
-    items << item->Copy();
+    items << item;
     songs << item->EffectiveMetadata();
   }
 
@@ -2172,14 +2113,14 @@ void MainWindow::AddToPlaylistFromAction(QAction *action) {
     app_->playlist_manager()->New(Song::GetNameForNewPlaylist(songs));
     if (app_->playlist_manager()->current()->id() != current_id) {
       // I'm sure the new playlist was created and is selected, so I can just insert items
-      app_->playlist_manager()->current()->InsertItems(items);
+      app_->playlist_manager()->current()->InsertItemCopies(items);
       // Set back the current playlist
       app_->playlist_manager()->SetCurrentPlaylist(current_id);
     }
   }
   else {
     // We're inserting in a existing playlist
-    app_->playlist_manager()->playlist(destination)->InsertItems(items);
+    app_->playlist_manager()->playlist(destination)->InsertItemCopies(items);
   }
 
 }
@@ -2189,6 +2130,16 @@ void MainWindow::PlaylistMenuHidden() {
   playlist_queue_->setVisible(true);
   playlist_queue_play_next_->setVisible(true);
   playlist_skip_->setVisible(true);
+
+  // The shortcuts of hidden or disabled actions don't work, and the selection can change after the menu was shown.
+  ui_->action_edit_track->setEnabled(true);
+  ui_->action_edit_track->setVisible(true);
+#ifdef HAVE_TAGFETCHER
+  ui_->action_auto_complete_tags->setEnabled(true);
+  ui_->action_auto_complete_tags->setVisible(true);
+#endif
+  ui_->action_add_files_to_transcoder->setEnabled(true);
+  ui_->action_add_files_to_transcoder->setVisible(true);
 
 }
 
@@ -2404,7 +2355,8 @@ void MainWindow::ShowPlaylistContextMenu(const QPoint global_pos, const QModelIn
       // Don't add the current playlist
       if (playlist_id != app_->playlist_manager()->current()->id()) {
         QAction *existing_playlist = new QAction(playlist_add_to_another_menu_);
-        existing_playlist->setText(app_->playlist_manager()->playlist_name(playlist_id));
+        // A single "&" marks the shortcut key of the action, and is not shown.
+        existing_playlist->setText(app_->playlist_manager()->playlist_name(playlist_id).replace(u'&', "&&"_L1));
         existing_playlist->setData(playlist_id);
         playlist_add_to_another_menu_->addAction(existing_playlist);
       }
@@ -2489,7 +2441,7 @@ void MainWindow::RescanSongs() {
 
 }
 
-bool MainWindow::GetSelectedPlaylistSongs(SongList *songs, PlaylistItemPtrList *items) const {
+bool MainWindow::GetSelectedPlaylistSongs(SongList &songs, PlaylistItemPtrList &items) const {
 
   const QModelIndexList proxy_indexes = ui_->playlist->view()->selectionModel()->selectedRows();
   for (const QModelIndex &proxy_index : proxy_indexes) {
@@ -2499,12 +2451,12 @@ bool MainWindow::GetSelectedPlaylistSongs(SongList *songs, PlaylistItemPtrList *
     if (!item) continue;
     Song song = item->OriginalMetadata();
     if (song.IsEditable()) {
-      *songs << song;
-      *items << item;
+      songs << song;
+      items << item;
     }
   }
 
-  return !items->isEmpty();
+  return !items.isEmpty();
 
 }
 
@@ -2512,7 +2464,7 @@ void MainWindow::EditTracks() {
 
   SongList songs;
   PlaylistItemPtrList items;
-  if (!GetSelectedPlaylistSongs(&songs, &items)) return;
+  if (!GetSelectedPlaylistSongs(songs, items)) return;
 
   // The dialog is not modal, so the current playlist can change before it is accepted.
   // It keeps the previous songs while it is loading or saving them, then they are still from the previous playlist, and these are set when it's finished.
@@ -2537,7 +2489,7 @@ void MainWindow::EditLyrics() {
 
   SongList songs;
   PlaylistItemPtrList items;
-  if (!GetSelectedPlaylistSongs(&songs, &items)) return;
+  if (!GetSelectedPlaylistSongs(songs, items)) return;
 
   // Like the tag editor, the songs set while it's loading or saving are set when it's finished, then they are still from the previous playlist.
   if (lyrics_editor_->SetSongs(songs, items)) {
@@ -2696,24 +2648,30 @@ void MainWindow::SelectionSetValue() {
   const QModelIndex menu_index = PlaylistMenuIndex();
   if (!menu_index.isValid()) return;
 
-  Playlist::Column column = static_cast<Playlist::Column>(menu_index.column());
-  QVariant column_value = app_->playlist_manager()->current()->data(menu_index);
-
   // The edited songs are updated right away, which can remove them from the filter, so the rows are mapped before.
   Playlist *playlist = app_->playlist_manager()->current();
   const QList<QPersistentModelIndex> source_indexes = SourceIndexes(playlist, ui_->playlist->view()->selectionModel()->selectedRows());
+
+  // The display role shows comments on one line.
+  SetColumnValue(playlist, source_indexes, static_cast<Playlist::Column>(menu_index.column()), menu_index.data(Qt::EditRole));
+
+}
+
+void MainWindow::SetColumnValue(Playlist *playlist, const QList<QPersistentModelIndex> &source_indexes, const Playlist::Column column, const QVariant &value, const int edited_row) {
+
   for (const QPersistentModelIndex &source_index : source_indexes) {
-    if (!source_index.isValid()) continue;
+    if (!source_index.isValid() || source_index.row() == edited_row) continue;
     PlaylistItemPtr item = playlist->item_at(source_index.row());
     if (!item) continue;
     const Song song = item->OriginalMetadata();
-    if (!song.is_valid()) continue;
+    // Like the tag editor, songs which can't be edited are skipped, the tags of a CUE sheet track would be written to the file of all its tracks.
+    if (!song.IsEditable()) continue;
     if (song.url().isLocalFile()) {
       // Only the value is written, the other tags are read from the file, the playlist can have older tags.
-      playlist->SaveColumnValue(source_index, column, column_value);
+      playlist->SaveColumnValue(source_index, column, value);
     }
     else if (song.is_stream()) {
-      playlist->setData(source_index.sibling(source_index.row(), static_cast<int>(column)), column_value, 0);
+      playlist->setData(source_index.sibling(source_index.row(), static_cast<int>(column)), value, 0);
     }
   }
 
@@ -2746,10 +2704,10 @@ void MainWindow::AddFile() {
   s.beginGroup(MainWindowSettings::kSettingsGroup);
   QString directory = s.value(MainWindowSettings::kAddMediaPath, QDir::currentPath()).toString();
 
-  PlaylistParser parser(app_->tagreader_client(), app_->collection_backend());
+  PlaylistParser parser(app_->tagger_client(), app_->collection_backend());
 
   // Show dialog
-  const QStringList filenames = QFileDialog::getOpenFileNames(this, tr("Add file"), directory, QStringLiteral("%1 (%2);;%3;;%4").arg(tr("Music"), QLatin1String(kFileFilter), parser.filters(PlaylistParser::Type::Load), tr(kAllFilesFilterSpec)));
+  const QStringList filenames = QFileDialog::getOpenFileNames(this, tr("Add file"), directory, QStringLiteral("%1 (%2 %3);;%4;;%5").arg(tr("Music"), QLatin1String(kAudioFileFilter), QLatin1String(kPlaylistFileFilter), parser.filters(PlaylistParser::Type::Load), tr(kAllFilesFilterSpec)));
 
   if (filenames.isEmpty()) return;
 
@@ -2830,7 +2788,7 @@ void MainWindow::ShowInCollection() {
   }
   QString search;
   if (!songs.isEmpty()) {
-    search = "artist:"_L1 + songs.first().artist() + " album:"_L1 + songs.first().album();
+    search = "artist:"_L1 + FilterParser::QuoteValue(songs.first().artist()) + " album:"_L1 + FilterParser::QuoteValue(songs.first().album());
   }
   collection_view_->filter_widget()->ShowInCollection(search);
 
@@ -2842,8 +2800,12 @@ void MainWindow::PlaylistRemoveCurrent() {
 
 void MainWindow::PlaylistClearCurrent() {
 
-  if (app_->playlist_manager()->current()->rowCount() > Playlist::kUndoItemLimit) {
-    QMessageBox messagebox(QMessageBox::Warning, tr("Clear playlist"), tr("Playlist has %1 songs, too large to undo, are you sure you want to clear the playlist?").arg(app_->playlist_manager()->current()->rowCount()), QMessageBox::Ok | QMessageBox::Cancel);
+  // The playlist is kept, since the current playlist can be changed or closed while the confirmation is open.
+  const QPointer<Playlist> playlist = app_->playlist_manager()->current();
+  if (!playlist) return;
+
+  if (playlist->rowCount() > Playlist::kUndoItemLimit) {
+    QMessageBox messagebox(QMessageBox::Warning, tr("Clear playlist"), tr("Playlist has %1 songs, too large to undo, are you sure you want to clear the playlist?").arg(playlist->rowCount()), QMessageBox::Ok | QMessageBox::Cancel);
     messagebox.setTextFormat(Qt::RichText);
     int result = messagebox.exec();
     switch (result) {
@@ -2853,17 +2815,23 @@ void MainWindow::PlaylistClearCurrent() {
       default:
         return;
     }
+    if (!playlist) return;
   }
 
-  app_->playlist_manager()->ClearCurrent();
+  playlist->Clear();
 
 }
 
-void MainWindow::PlaylistEditFinished(const int playlist_id, const QModelIndex &idx) {
+void MainWindow::PlaylistEditFinished(const int playlist_id, const QModelIndex &idx, const QVariant &value) {
 
-  if (app_->playlist_manager()->current() && playlist_id == app_->playlist_manager()->current()->id() && playlist_menu_index_ == idx) {
-    SelectionSetValue();
-  }
+  Playlist *playlist = app_->playlist_manager()->current();
+  if (!playlist || playlist_id != playlist->id() || playlist_menu_index_ != idx) return;
+
+  // The selection can already have changed because of the edit, so use the rows which were selected before it.
+  SetColumnValue(playlist, ui_->playlist->view()->edited_selection(), static_cast<Playlist::Column>(idx.column()), value, idx.row());
+
+  // The current row can have changed because of the edit, see PlaylistCurrentChanged().
+  if (playlist_menu_index_ != playlist->filter()->mapToSource(ui_->playlist->view()->currentIndex())) playlist_menu_index_ = QPersistentModelIndex();
 
 }
 
@@ -2873,9 +2841,7 @@ void MainWindow::CommandlineOptionsReceived(const QByteArray &string_options) {
   options.Load(string_options);
 
   if (options.is_empty()) {
-    raise();
-    show();
-    activateWindow();
+    Raise();
     return;
   }
 
@@ -2938,7 +2904,7 @@ void MainWindow::CommandlineOptionsReceived(const CommandlineOptions &options) {
         if (w_ok && h_ok) {
           QSize window_size(w, h);
           if (window_size.isValid()) {
-            QScreen *screen = Utilities::GetScreen(this);
+            QScreen *screen = this->screen();
             if (screen) {
               const QRect sr = screen->availableGeometry();
               window_size = window_size.boundedTo(sr.size());
@@ -3005,10 +2971,10 @@ void MainWindow::CommandlineOptionsReceived(const CommandlineOptions &options) {
     AddToPlaylist(mimedata);
   }
 
-  if (options.set_volume() != -1) app_->player()->SetVolume(static_cast<uint>(qBound(0, options.set_volume(), 100)));
+  if (options.set_volume() != -1) app_->player()->SetVolume(static_cast<uint>(std::clamp(options.set_volume(), 0, 100)));
 
   if (options.volume_modifier() != 0) {
-    app_->player()->SetVolume(static_cast<uint>(qBound(0, static_cast<int>(app_->player()->GetVolume()) + options.volume_modifier(), 100)));
+    app_->player()->SetVolume(static_cast<uint>(std::clamp(static_cast<int>(app_->player()->GetVolume()) + options.volume_modifier(), 0, 100)));
   }
 
   // Seek to the start instead of wrapping around when the position is negative.
@@ -3150,20 +3116,28 @@ void MainWindow::PlayingWidgetPositionChanged(const bool above_status_bar) {
 void MainWindow::CopyFilesToCollection(const QList<QUrl> &urls) {
 
   organize_dialog_->SetDestinationModel(app_->collection_model()->directory_model());
-  organize_dialog_->SetUrls(urls);
   organize_dialog_->SetCopy(true);
-  organize_dialog_->show();
-  organize_dialog_->raise();
+  if (organize_dialog_->SetUrls(urls)) {
+    organize_dialog_->show();
+    organize_dialog_->raise();
+  }
+  else {
+    organize_dialog_->ShowNoSongsWarning();
+  }
 
 }
 
 void MainWindow::MoveFilesToCollection(const QList<QUrl> &urls) {
 
   organize_dialog_->SetDestinationModel(app_->collection_model()->directory_model());
-  organize_dialog_->SetUrls(urls);
   organize_dialog_->SetCopy(false);
-  organize_dialog_->show();
-  organize_dialog_->raise();
+  if (organize_dialog_->SetUrls(urls)) {
+    organize_dialog_->show();
+    organize_dialog_->raise();
+  }
+  else {
+    organize_dialog_->ShowNoSongsWarning();
+  }
 
 }
 
@@ -3176,7 +3150,7 @@ void MainWindow::CopyFilesToDevice(const QList<QUrl> &urls) {
     organize_dialog_->raise();
   }
   else {
-    QMessageBox::warning(this, tr("Error"), tr("None of the selected songs were suitable for copying to a device"));
+    organize_dialog_->ShowNoSongsWarning();
   }
 
 }
@@ -3245,7 +3219,7 @@ void MainWindow::PlaylistOpenInBrowser() {
     urls << QUrl(source_index.sibling(source_index.row(), static_cast<int>(Playlist::Column::URL)).data().toString());
   }
 
-  Utilities::OpenInFileBrowser(urls);
+  Utilities::OpenInFileBrowser(urls, this);
 
 }
 
@@ -3331,7 +3305,7 @@ void MainWindow::PlaylistCopyToDevice() {
     organize_dialog_->raise();
   }
   else {
-    QMessageBox::warning(this, tr("Error"), tr("None of the selected songs were suitable for copying to a device"));
+    organize_dialog_->ShowNoSongsWarning();
   }
 
 }
@@ -3346,6 +3320,22 @@ void MainWindow::ChangeCollectionFilterMode(QAction *action) {
   }
   else {
     collection_view_->filter_widget()->SetFilterMode(CollectionFilterOptions::FilterMode::All);
+  }
+
+}
+
+void MainWindow::CollectionFilterModeChanged(const CollectionFilterOptions::FilterMode filter_mode) {
+
+  switch (filter_mode) {
+    case CollectionFilterOptions::FilterMode::All:
+      collection_show_all_->setChecked(true);
+      break;
+    case CollectionFilterOptions::FilterMode::Duplicates:
+      collection_show_duplicates_->setChecked(true);
+      break;
+    case CollectionFilterOptions::FilterMode::Untagged:
+      collection_show_untagged_->setChecked(true);
+      break;
   }
 
 }
@@ -3373,6 +3363,8 @@ SettingsDialog *MainWindow::CreateSettingsDialog() {
                                                        app_->lyrics_providers(),
                                                        app_->scrobbler(),
                                                        app_->streaming_services(),
+                                                       app_->network(),
+                                                       app_->credentials_manager(),
                                                        appearance_,
 #ifdef HAVE_GLOBALSHORTCUTS
                                                        globalshortcuts_manager_,
@@ -3397,13 +3389,9 @@ void MainWindow::OpenSettingsDialog() {
 
 }
 
-void MainWindow::OpenSettingsDialogAtPage(const SettingsDialog::Page page) {
-  settings_dialog_->OpenAtPage(page);
-}
-
 TagEditor *MainWindow::CreateTagEditor() {
 
-  TagEditor *tag_editor = new TagEditor(app_->network(), app_->tagreader_client(), app_->collection_backend(), app_->albumcover_loader(), app_->current_albumcover_loader(), app_->cover_providers(), app_->lyrics_providers(), app_->streaming_services());
+  TagEditor *tag_editor = new TagEditor(app_->network(), app_->tagger_client(), app_->collection_backend(), app_->albumcover_loader(), app_->current_albumcover_loader(), app_->cover_providers(), app_->lyrics_providers(), app_->streaming_services());
   QObject::connect(tag_editor, &TagEditor::accepted, this, &MainWindow::TagEditorAccepted);
   QObject::connect(tag_editor, &TagEditor::Error, this, &MainWindow::ShowErrorDialog);
   // The songs set while the dialog was loading or saving were set now, they are from the playlist they were set from.
@@ -3417,7 +3405,7 @@ TagEditor *MainWindow::CreateTagEditor() {
 
 LyricsEditor *MainWindow::CreateLyricsEditor() {
 
-  LyricsEditor *lyrics_editor = new LyricsEditor(app_->tagreader_client(), app_->collection_backend(), app_->lyrics_providers());
+  LyricsEditor *lyrics_editor = new LyricsEditor(app_->tagger_client(), app_->collection_backend(), app_->lyrics_providers());
   QObject::connect(lyrics_editor, &LyricsEditor::accepted, this, &MainWindow::LyricsEditorAccepted);
   QObject::connect(lyrics_editor, &LyricsEditor::Error, this, &MainWindow::ShowErrorDialog);
   // The songs set while the lyrics editor was loading or saving were set now, they are from the playlist they were set from.
@@ -3457,6 +3445,8 @@ void MainWindow::CheckShowErrorDialog() {
 
 void MainWindow::CheckFullRescanRevisions() {
 
+  if (exit_count_ > 0) return;
+
   const int from = app_->database()->startup_schema_version();
   const int to = app_->database()->current_schema_version();
 
@@ -3481,7 +3471,10 @@ void MainWindow::CheckFullRescanRevisions() {
       message += "<li>"_L1 + reason + "</li>"_L1;
     }
     message += "</ul>"_L1 + tr("Would you like to run a full rescan right now?");
-    if (QMessageBox::question(this, tr("Collection rescan notice"), message, QMessageBox::Yes, QMessageBox::No) == QMessageBox::Yes) {
+    QMessageBox messagebox(QMessageBox::Question, tr("Collection rescan notice"), message, QMessageBox::Yes | QMessageBox::No, this);
+    messagebox.setTextFormat(Qt::RichText);
+    // Strawberry can be quitting when the notice is answered.
+    if (messagebox.exec() == QMessageBox::Yes && exit_count_ == 0) {
       app_->collection()->FullScan();
     }
   }
@@ -3496,6 +3489,9 @@ void MainWindow::PlaylistViewSelectionModelChanged() {
 
 void MainWindow::PlaylistCurrentChanged(const QModelIndex &proxy_current) {
 
+  // An edit can remove the edited row from the filter, the index is still needed when the editing finished, see PlaylistEditFinished().
+  if (ui_->playlist->view()->is_committing_edit()) return;
+
   const QModelIndex source_current = app_->playlist_manager()->current()->filter()->mapToSource(proxy_current);
 
   // If the user moves the current index using the keyboard and then presses
@@ -3506,7 +3502,13 @@ void MainWindow::PlaylistCurrentChanged(const QModelIndex &proxy_current) {
 
 void MainWindow::Raise() {
 
+  // A minimized window is already visible, and activating it doesn't restore it on Windows.
+  if (isMinimized()) {
+    setWindowState(windowState() & ~Qt::WindowMinimized);
+  }
+
   show();
+  raise();
   activateWindow();
 
 }
@@ -3534,11 +3536,12 @@ void MainWindow::AutoCompleteTags() {
   }
 
   autocomplete_tag_items_.clear();
+  autocomplete_tag_playlist_ = app_->playlist_manager()->current();
 
   // Create the tag fetching stuff if it hasn't been already
   if (!tag_fetcher_) {
     tag_fetcher_ = make_unique<TagFetcher>(app_->network());
-    track_selection_dialog_ = make_unique<TrackSelectionDialog>(app_->tagreader_client());
+    track_selection_dialog_ = make_unique<TrackSelectionDialog>(app_->tagger_client());
     track_selection_dialog_->set_save_on_close(true);
 
     QObject::connect(&*tag_fetcher_, &TagFetcher::ResultAvailable, &*track_selection_dialog_, &TrackSelectionDialog::FetchTagFinished, Qt::QueuedConnection);
@@ -3576,7 +3579,7 @@ void MainWindow::AutoCompleteTags() {
 
 void MainWindow::AutoCompleteTagsAccepted() {
 
-  Playlist *playlist = app_->playlist_manager()->current();
+  Playlist *playlist = autocomplete_tag_playlist_;
   if (playlist) {
     QList<int> rows_to_reload;
     for (int i = 0; i < autocomplete_tag_items_.count(); i++) {
@@ -3592,6 +3595,7 @@ void MainWindow::AutoCompleteTagsAccepted() {
   }
 
   autocomplete_tag_items_.clear();
+  autocomplete_tag_playlist_.clear();
 
 }
 
@@ -3645,16 +3649,27 @@ void MainWindow::keyPressEvent(QKeyEvent *e) {
 
 }
 
+// The cover is chosen in a dialog, the current song can change while it's open, so a copy is passed, and the cover is saved to the album of the song it was chosen for.
+// The current cover is reloaded by the controller when the song is still the current song.
 void MainWindow::LoadCoverFromFile() {
-  album_cover_choice_controller_->LoadCoverFromFile(&song_);
+
+  Song song = song_;
+  album_cover_choice_controller_->LoadCoverFromFile(song);
+
 }
 
 void MainWindow::LoadCoverFromURL() {
-  album_cover_choice_controller_->LoadCoverFromURL(&song_);
+
+  Song song = song_;
+  album_cover_choice_controller_->LoadCoverFromURL(song);
+
 }
 
 void MainWindow::SearchForCover() {
-  album_cover_choice_controller_->SearchForCover(&song_);
+
+  Song song = song_;
+  album_cover_choice_controller_->SearchForCover(song);
+
 }
 
 void MainWindow::SaveCoverToFile() {
@@ -3662,11 +3677,11 @@ void MainWindow::SaveCoverToFile() {
 }
 
 void MainWindow::UnsetCover() {
-  album_cover_choice_controller_->UnsetCover(&song_);
+  album_cover_choice_controller_->UnsetCover(song_);
 }
 
 void MainWindow::ClearCover() {
-  album_cover_choice_controller_->ClearCover(&song_);
+  album_cover_choice_controller_->ClearCover(song_);
 }
 
 void MainWindow::DeleteCover() {
@@ -3681,7 +3696,7 @@ void MainWindow::DeleteCover() {
     if (!song_.IsOnSameAlbum(song) || song_.IsArtEqual(song)) break;
     song = song_;
   }
-  album_cover_choice_controller_->DeleteCover(&song, true, *confirmed_files);
+  album_cover_choice_controller_->DeleteCover(song, true, *confirmed_files);
 
 }
 
@@ -3846,20 +3861,24 @@ void MainWindow::PlaylistDelete() {
       app_->player()->Stop();
     }
 
+    // The shown and the hidden rows are undone as one step.
+    if (removed_count > 0) playlist->BeginRemoveItemsUndoStep(removed_count);
+
     if (!removed_selection.isEmpty()) {
       ui_->playlist->view()->selectionModel()->select(removed_selection, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
       ui_->playlist->view()->RemoveSelected();
     }
 
-    // The view can only remove the rows it shows, the hidden rows are removed from the playlist, from the last row, so the other rows don't move.
+    // The view can only remove the rows it shows, the hidden rows are removed from the playlist.
     QList<int> hidden_source_rows;
     for (const QPersistentModelIndex &source_idx : std::as_const(hidden_source_indexes)) {
       if (source_idx.isValid()) hidden_source_rows << source_idx.row();
     }
-    std::sort(hidden_source_rows.begin(), hidden_source_rows.end(), std::greater<int>());
-    for (const int source_row : std::as_const(hidden_source_rows)) {
-      playlist->removeRows(source_row, 1, QModelIndex());
+    if (!hidden_source_rows.isEmpty()) {
+      playlist->removeRows(hidden_source_rows);
     }
+
+    if (removed_count > 0) playlist->EndRemoveItemsUndoStep();
 
     if (app_->player()->GetState() == EngineBase::State::Playing && is_current_item) {
       app_->player()->Next();
@@ -3887,38 +3906,26 @@ void MainWindow::FocusSearchField() {
 
   if (ui_->tabs->currentIndex() == ui_->tabs->IndexOfTab(collection_view_) && !collection_view_->filter_widget()->SearchFieldHasFocus()) {
     collection_view_->filter_widget()->FocusSearchField();
+    return;
   }
-#ifdef HAVE_SUBSONIC
-  else if (ui_->tabs->currentIndex() == ui_->tabs->IndexOfTab(subsonic_view_) && !subsonic_view_->SearchFieldHasFocus()) {
-    subsonic_view_->FocusSearchField();
+
+  for (QWidget *streaming_view : std::as_const(streaming_views_)) {
+    if (ui_->tabs->currentIndex() != ui_->tabs->IndexOfTab(streaming_view)) continue;
+    if (StreamingLibraryView *library_view = qobject_cast<StreamingLibraryView*>(streaming_view)) {
+      if (!library_view->SearchFieldHasFocus()) {
+        library_view->FocusSearchField();
+        return;
+      }
+    }
+    else if (StreamingFavoritesView *favorites_view = qobject_cast<StreamingFavoritesView*>(streaming_view)) {
+      if (!favorites_view->SearchFieldHasFocus()) {
+        favorites_view->FocusSearchField();
+        return;
+      }
+    }
   }
-#endif
-#ifdef HAVE_TIDAL
-  else if (ui_->tabs->currentIndex() == ui_->tabs->IndexOfTab(tidal_view_) && !tidal_view_->SearchFieldHasFocus()) {
-    tidal_view_->FocusSearchField();
-  }
-#endif
-#ifdef HAVE_SPOTIFY
-  else if (ui_->tabs->currentIndex() == ui_->tabs->IndexOfTab(spotify_view_) && !spotify_view_->SearchFieldHasFocus()) {
-    spotify_view_->FocusSearchField();
-  }
-#endif
-#ifdef HAVE_QOBUZ
-  else if (ui_->tabs->currentIndex() == ui_->tabs->IndexOfTab(qobuz_view_) && !qobuz_view_->SearchFieldHasFocus()) {
-    qobuz_view_->FocusSearchField();
-  }
-#endif
-#ifdef HAVE_PLEX
-  else if (ui_->tabs->currentIndex() == ui_->tabs->IndexOfTab(plex_view_) && !plex_view_->SearchFieldHasFocus()) {
-    plex_view_->FocusSearchField();
-  }
-#endif
-#ifdef HAVE_JELLYFIN
-  else if (ui_->tabs->currentIndex() == ui_->tabs->IndexOfTab(jellyfin_view_) && !jellyfin_view_->SearchFieldHasFocus()) {
-    jellyfin_view_->FocusSearchField();
-  }
-#endif
-  else if (!ui_->playlist->SearchFieldHasFocus()) {
+
+  if (!ui_->playlist->SearchFieldHasFocus()) {
     ui_->playlist->FocusSearchField();
   }
 
@@ -3989,8 +3996,9 @@ void MainWindow::ProcessMetadataQueue() {
 #ifdef HAVE_QOBUZ
   if (metadata_queue_entry.source == Song::Source::Qobuz) {
     if (QobuzServicePtr qobuz_service = app_->streaming_services()->Service<QobuzService>()) {
+      // The request uses the service, so the slots keep the service until the request finished, also when the service is removed because it was disabled.
       QobuzMetadataRequest *request = new QobuzMetadataRequest(&*qobuz_service, qobuz_service->network(), this);
-      QObject::connect(request, &QobuzMetadataRequest::MetadataReceived, this, [this, metadata_queue_entry, request](const QString &received_track_id, const Song &fetched_song) {
+      QObject::connect(request, &QobuzMetadataRequest::MetadataReceived, this, [this, metadata_queue_entry, request, qobuz_service](const QString &received_track_id, const Song &fetched_song) {
         Q_UNUSED(received_track_id);
         Playlist *playlist = PlaylistOfIndex(metadata_queue_entry.persistent_index);
         if (playlist && fetched_song.is_valid()) {
@@ -4012,7 +4020,9 @@ void MainWindow::ProcessMetadataQueue() {
             if (fetched_song.year() > 0) updated_song.set_year(fetched_song.year());
             if (fetched_song.length_nanosec() > 0) updated_song.set_length_nanosec(fetched_song.length_nanosec());
             if (fetched_song.art_automatic().isValid()) updated_song.set_art_automatic(fetched_song.art_automatic());
-            playlist->UpdateItemMetadata(metadata_queue_entry.persistent_index.row(), playlist_item, updated_song, false);
+            if (playlist->UpdateItemMetadata(metadata_queue_entry.persistent_index.row(), playlist_item, updated_song, false)) {
+              playlist->ScheduleSaveItem(playlist_item);
+            }
           }
         }
         request->deleteLater();
@@ -4021,7 +4031,7 @@ void MainWindow::ProcessMetadataQueue() {
           metadata_queue_timer_->start();
         }
       });
-      QObject::connect(request, &QobuzMetadataRequest::MetadataFailure, this, [this, request](const QString &failed_track_id, const QString &error) {
+      QObject::connect(request, &QobuzMetadataRequest::MetadataFailure, this, [this, request, qobuz_service](const QString &failed_track_id, const QString &error) {
         Q_UNUSED(failed_track_id);
         qLog(Error) << "Failed to fetch Qobuz metadata:" << error;
         request->deleteLater();
@@ -4039,8 +4049,9 @@ void MainWindow::ProcessMetadataQueue() {
 #ifdef HAVE_SPOTIFY
   if (metadata_queue_entry.source == Song::Source::Spotify) {
     if (SpotifyServicePtr spotify_service = app_->streaming_services()->Service<SpotifyService>()) {
+      // The request uses the service, so the slots keep the service until the request finished, also when the service is removed because it was disabled.
       SpotifyMetadataRequest *request = new SpotifyMetadataRequest(&*spotify_service, app_->network(), this);
-      QObject::connect(request, &SpotifyMetadataRequest::MetadataReceived, this, [this, metadata_queue_entry, request](const QString &received_track_id, const Song &fetched_song) {
+      QObject::connect(request, &SpotifyMetadataRequest::MetadataReceived, this, [this, metadata_queue_entry, request, spotify_service](const QString &received_track_id, const Song &fetched_song) {
         Q_UNUSED(received_track_id);
         Playlist *playlist = PlaylistOfIndex(metadata_queue_entry.persistent_index);
         if (playlist && fetched_song.is_valid()) {
@@ -4062,7 +4073,9 @@ void MainWindow::ProcessMetadataQueue() {
             if (fetched_song.year() > 0) updated_song.set_year(fetched_song.year());
             if (fetched_song.length_nanosec() > 0) updated_song.set_length_nanosec(fetched_song.length_nanosec());
             if (fetched_song.art_automatic().isValid()) updated_song.set_art_automatic(fetched_song.art_automatic());
-            playlist->UpdateItemMetadata(metadata_queue_entry.persistent_index.row(), playlist_item, updated_song, false);
+            if (playlist->UpdateItemMetadata(metadata_queue_entry.persistent_index.row(), playlist_item, updated_song, false)) {
+              playlist->ScheduleSaveItem(playlist_item);
+            }
           }
         }
         request->deleteLater();
@@ -4071,7 +4084,7 @@ void MainWindow::ProcessMetadataQueue() {
           metadata_queue_timer_->start();
         }
       });
-      QObject::connect(request, &SpotifyMetadataRequest::MetadataFailure, this, [this, request](const QString &failed_track_id, const QString &error) {
+      QObject::connect(request, &SpotifyMetadataRequest::MetadataFailure, this, [this, request, spotify_service](const QString &failed_track_id, const QString &error) {
         Q_UNUSED(failed_track_id);
         qLog(Error) << "Failed to fetch Spotify metadata:" << error;
         request->deleteLater();

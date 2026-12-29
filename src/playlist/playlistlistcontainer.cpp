@@ -25,6 +25,7 @@
 #include <memory>
 
 #include <QObject>
+#include <QPointer>
 #include <QWidget>
 #include <QStandardItemModel>
 #include <QAbstractItemModel>
@@ -109,27 +110,29 @@ PlaylistListContainer::PlaylistListContainer(QWidget *parent)
   proxy_->sort(0);
   ui_->tree->setModel(proxy_);
 
-  QObject::connect(ui_->tree, &PlaylistListView::ItemsSelectedChanged, this, &PlaylistListContainer::ItemsSelectedChanged);
+  QObject::connect(ui_->tree, &PlaylistListView::ItemsSelectedChanged, this, &PlaylistListContainer::UpdateActions);
+  QObject::connect(ui_->tree->selectionModel(), &QItemSelectionModel::currentChanged, this, &PlaylistListContainer::UpdateActions);
   QObject::connect(ui_->tree, &PlaylistListView::doubleClicked, this, &PlaylistListContainer::ItemDoubleClicked);
   QObject::connect(ui_->tree, &PlaylistListView::ItemMimeDataDroppedSignal, this, &PlaylistListContainer::ItemMimeDataDropped);
 
   model_->invisibleRootItem()->setData(PlaylistListModel::Type_Folder, PlaylistListModel::Role_Type);
 
   ReloadSettings();
+  UpdateActions();
 
 }
 
 PlaylistListContainer::~PlaylistListContainer() { delete ui_; }
 
 void PlaylistListContainer::Init(const SharedPtr<TaskManager> task_manager,
-                                 const SharedPtr<TagReaderClient> tagreader_client,
+                                 const SharedPtr<TaggerClient> tagger_client,
                                  const SharedPtr<PlaylistManager> playlist_manager,
                                  const SharedPtr<PlaylistBackend> playlist_backend,
                                  const SharedPtr<DeviceManager> device_manager,
                                  CollectionDirectoryModel *collection_directory_model) {
 
   task_manager_ = task_manager;
-  tagreader_client_ = tagreader_client;
+  tagger_client_ = tagger_client;
   playlist_manager_ = playlist_manager;
   playlist_backend_ = playlist_backend;
   device_manager_ = device_manager;
@@ -183,11 +186,9 @@ void PlaylistListContainer::showEvent(QShowEvent *e) {
 
     // Apply these icons to items that have already been created.
     RecursivelySetIcons(model_->invisibleRootItem());
+    UpdateActiveIcon(active_playlist_id_, active_icon_);
 
   }
-
-  ui_->remove->setEnabled(ui_->tree->ItemsSelected());
-  ui_->save_playlist->setEnabled(ui_->tree->ItemsSelected());
 
   QWidget::showEvent(e);
 
@@ -216,12 +217,10 @@ void PlaylistListContainer::RecursivelySetIcons(QStandardItem *parent) const {
 
 void PlaylistListContainer::NewFolderClicked() {
 
-  QString name = QInputDialog::getText(this, tr("New folder"), tr("Enter the name of the folder"));
+  const QString name = PlaylistListModel::FolderName(QInputDialog::getText(this, tr("New folder"), tr("Enter the name of the folder")));
   if (name.isEmpty()) {
     return;
   }
-
-  name.replace(u'/', u' ');
 
   model_->invisibleRootItem()->appendRow(model_->NewFolder(name));
 
@@ -247,6 +246,10 @@ void PlaylistListContainer::AddPlaylist(const int id, const QString &name, const
   QStandardItem *playlist_item = model_->NewPlaylist(name, id);
   QStandardItem *parent_folder = model_->FolderByPath(ui_path);
   parent_folder->appendRow(playlist_item);
+
+  if (id == active_playlist_id_) {
+    UpdateActiveIcon(id, active_icon_);
+  }
 
 }
 
@@ -308,7 +311,7 @@ void PlaylistListContainer::ActiveChanged(Playlist *new_playlist) {
   const int new_id = new_playlist->id();
 
   if (new_id != active_playlist_id_) {
-    UpdateActiveIcon(active_playlist_id_, QIcon());
+    SetActiveIcon(QIcon());
   }
 
   active_playlist_id_ = new_id;
@@ -348,9 +351,20 @@ void PlaylistListContainer::PlaylistPathChanged(const int id, const QString &new
 
 }
 
-void PlaylistListContainer::ItemsSelectedChanged(const bool selected) {
-  ui_->remove->setEnabled(selected);
-  ui_->save_playlist->setEnabled(selected);
+void PlaylistListContainer::UpdateActions() {
+
+  // Folders can be deleted, but only a playlist can be saved or copied, that's done for the current item.
+  const bool items_selected = ui_->tree->ItemsSelected();
+  const QModelIndex idx = ui_->tree->currentIndex();
+  const bool playlist_selected = items_selected && idx.isValid() && idx.data(PlaylistListModel::Role_Type).toInt() == PlaylistListModel::Type_Playlist;
+
+  // The buttons are disabled when their action is not visible.
+  action_remove_->setVisible(items_selected);
+  action_save_playlist_->setVisible(playlist_selected);
+#ifndef Q_OS_WIN32
+  action_copy_to_device_->setVisible(playlist_selected);
+#endif
+
 }
 
 void PlaylistListContainer::ItemDoubleClicked(const QModelIndex &proxy_idx) {
@@ -404,28 +418,38 @@ void PlaylistListContainer::CopyToDevice() {
       return;
     }
 
-    Playlist *playlist = playlist_manager_->playlist(playlist_id);
-    if (!playlist) {
-      return;
-    }
-
     QStandardItem *item = model_->PlaylistById(playlist_id);
-    QString playlist_name = item ? item->text() : tr("Playlist");
+    const QString playlist_name = item ? item->text() : tr("Playlist");
 
-    // Reuse the organize dialog, but set the detail about the playlist name
-    if (!organize_dialog_) {
-      organize_dialog_ = make_unique<OrganizeDialog>(task_manager_, tagreader_client_, nullptr, this);
-      organize_dialog_->SetCollectionDirectoryModel(collection_directory_model_);
-    }
-    organize_dialog_->SetDestinationModel(device_manager_->connected_devices_model(), true);
-    organize_dialog_->SetCopy(true);
-    organize_dialog_->SetPlaylist(playlist_name);
-    organize_dialog_->SetSongs(playlist->GetAllSongs());
-    organize_dialog_->show();
+    // The saved songs have to be read first when the playlist is restoring, or could not be restored.
+    playlist_manager_->LoadSongs(playlist_id, [container = QPointer<PlaylistListContainer>(this), playlist_name](const bool success, const SongList &songs) {
+      if (container && success) container->CopySongsToDevice(playlist_name, songs);
+    });
   }
 #endif
 
 }
+
+#ifndef Q_OS_WIN32
+void PlaylistListContainer::CopySongsToDevice(const QString &playlist_name, const SongList &songs) {
+
+  // Reuse the organize dialog, but set the detail about the playlist name
+  if (!organize_dialog_) {
+    organize_dialog_ = make_unique<OrganizeDialog>(task_manager_, tagger_client_, nullptr, this);
+    organize_dialog_->SetCollectionDirectoryModel(collection_directory_model_);
+  }
+  organize_dialog_->SetDestinationModel(device_manager_->connected_devices_model(), true);
+  organize_dialog_->SetCopy(true);
+  organize_dialog_->SetPlaylist(playlist_name);
+  if (organize_dialog_->SetSongs(songs)) {
+    organize_dialog_->show();
+  }
+  else {
+    organize_dialog_->ShowNoSongsWarning();
+  }
+
+}
+#endif
 
 void PlaylistListContainer::Delete() {
 
@@ -446,7 +470,7 @@ void PlaylistListContainer::Delete() {
 
       case PlaylistListModel::Type_Folder:
         // Find all the playlists inside.
-        RecursivelyFindPlaylists(idx, &ids);
+        RecursivelyFindPlaylists(idx, ids);
         folders_to_delete << idx;
         break;
 
@@ -478,11 +502,11 @@ void PlaylistListContainer::Delete() {
 
 }
 
-void PlaylistListContainer::RecursivelyFindPlaylists(const QModelIndex &parent, QSet<int> *ids) const {
+void PlaylistListContainer::RecursivelyFindPlaylists(const QModelIndex &parent, QSet<int> &ids) const {
 
   switch (parent.data(PlaylistListModel::Role_Type).toInt()) {
     case PlaylistListModel::Type_Playlist:
-      ids->insert(parent.data(PlaylistListModel::Role_PlaylistId).toInt());
+      ids.insert(parent.data(PlaylistListModel::Role_PlaylistId).toInt());
       break;
 
     case PlaylistListModel::Type_Folder:
@@ -510,12 +534,6 @@ void PlaylistListContainer::contextMenuEvent(QContextMenuEvent *e) {
 #endif
   }
 
-  action_remove_->setVisible(ui_->tree->ItemsSelected());
-  action_save_playlist_->setVisible(ui_->tree->ItemsSelected());
-#ifndef Q_OS_WIN32
-  action_copy_to_device_->setVisible(ui_->tree->ItemsSelected());
-#endif
-
   menu_->popup(e->globalPos());
 
 }
@@ -533,16 +551,23 @@ void PlaylistListContainer::ActivePlaying() {
 
     padded_play_icon_.addPixmap(new_pixmap);
   }
-  UpdateActiveIcon(active_playlist_id_, padded_play_icon_);
+  SetActiveIcon(padded_play_icon_);
 
 }
 
 void PlaylistListContainer::ActivePaused() {
-  UpdateActiveIcon(active_playlist_id_, QIcon(u":/pictures/tiny-pause.png"_s));
+  SetActiveIcon(QIcon(u":/pictures/tiny-pause.png"_s));
 }
 
 void PlaylistListContainer::ActiveStopped() {
-  UpdateActiveIcon(active_playlist_id_, QIcon());
+  SetActiveIcon(QIcon());
+}
+
+void PlaylistListContainer::SetActiveIcon(const QIcon &icon) {
+
+  active_icon_ = icon;
+  UpdateActiveIcon(active_playlist_id_, icon);
+
 }
 
 void PlaylistListContainer::UpdateActiveIcon(const int id, const QIcon &icon) {

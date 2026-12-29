@@ -122,20 +122,17 @@ class Song {
     Stream = 91
   };
 
+  enum class HtmlEscape {
+    No,
+    Yes,
+  };
+
   static const QStringList kColumns;
   static const QStringList kRowIdColumns;
   static const QString kColumnSpec;
   static const QString kRowIdColumnSpec;
   static const QString kBindSpec;
   static const QString kUpdateSpec;
-
-  static const QStringList kTextSearchColumns;
-  static const QStringList kIntSearchColumns;
-  static const QStringList kUIntSearchColumns;
-  static const QStringList kInt64SearchColumns;
-  static const QStringList kFloatSearchColumns;
-  static const QStringList kNumericalSearchColumns;
-  static const QStringList kSearchColumns;
 
   using RegularExpressionList = QList<QRegularExpression>;
   static const RegularExpressionList kAlbumDisc;
@@ -251,33 +248,9 @@ class Song {
 
   std::optional<double> ebur128_integrated_loudness_lufs() const;
   std::optional<double> ebur128_loudness_range_lu() const;
+  bool ebur128_analysis_failed() const;
 
   int id3v2_version() const;
-
-  QString *mutable_title();
-  QString *mutable_album();
-  QString *mutable_artist();
-  QString *mutable_albumartist();
-  QString *mutable_genre();
-  QString *mutable_composer();
-  QString *mutable_performer();
-  QString *mutable_grouping();
-  QString *mutable_comment();
-  QString *mutable_lyrics();
-  QString *mutable_synced_lyrics();
-  QString *mutable_acoustid_id();
-  QString *mutable_acoustid_fingerprint();
-  QString *mutable_musicbrainz_album_artist_id();
-  QString *mutable_musicbrainz_artist_id();
-  QString *mutable_musicbrainz_original_artist_id();
-  QString *mutable_musicbrainz_album_id();
-  QString *mutable_musicbrainz_original_album_id();
-  QString *mutable_musicbrainz_recording_id();
-  QString *mutable_musicbrainz_track_id();
-  QString *mutable_musicbrainz_disc_id();
-  QString *mutable_musicbrainz_release_group_id();
-  QString *mutable_musicbrainz_work_id();
-  QString *mutable_edition();
 
   bool init_from_file() const;
 
@@ -378,6 +351,7 @@ class Song {
 
   void set_ebur128_integrated_loudness_lufs(const std::optional<double> v);
   void set_ebur128_loudness_range_lu(const std::optional<double> v);
+  void set_ebur128_analysis_failed(const bool v);
 
   void set_id3v2_version(const int v);
 
@@ -492,8 +466,6 @@ class Song {
 
   QString TitleWithCompilationArtist() const;
 
-  QString SampleRateBitDepthToText() const;
-
   static QString Ebur128LoudnessLUFSToText(const std::optional<double> v);
   QString Ebur128LoudnessLUFSToText() const;
 
@@ -544,16 +516,11 @@ class Song {
 
   QString ShareURL() const;
 
-  bool IsFileLossless() const;
   static FileType FiletypeByMimetype(const QString &mimetype);
   static FileType FiletypeByDescription(const QString &text);
   static FileType FiletypeByExtension(const QString &ext);
   static bool IsLinkedCollectionSource(const Source source);
   static QString ImageCacheDir(const Source source);
-
-  // Sort songs alphabetically using their pretty title
-  static bool CompareSongsName(const Song &song1, const Song &song2);
-  static void SortSongsListAlphabetically(QList<Song> *songs);
 
   // Constructors
   void Init(const QString &title, const QString &artist, const QString &album, const qint64 length_nanosec);
@@ -578,7 +545,7 @@ class Song {
   // Save
   void BindToQuery(SqlQuery *query) const;
 #ifdef HAVE_MPRIS2
-  void ToXesam(QVariantMap *map) const;
+  void ToXesam(QVariantMap &map) const;
 #endif
 
   // Returns true if only minor fields changed, and false if a major field (title, artist or album) was updated from the engine metadata.
@@ -605,9 +572,12 @@ class Song {
   static QString StripRegexList(QString str, const RegularExpressionList &regex_list);
   static bool AlbumContainsDisc(const QString &album);
   static QString AlbumRemoveDisc(const QString &album);
-  static QString AlbumRemoveMisc(const QString &album);
   static QString AlbumRemoveDiscMisc(const QString &album);
   static QString TitleRemoveMisc(const QString &title);
+
+  // Returns the message with the variables, like %title%, replaced with the values of the song, and %newline% with the newline.
+  QString ReplaceMessage(const QString &message, const QString &newline, const HtmlEscape html_escape = HtmlEscape::No) const;
+  QString ReplaceVariable(const QString &variable, const QString &newline, const HtmlEscape html_escape = HtmlEscape::No) const;
 
   static QString GetNameForNewPlaylist(const QList<Song> &songs);
 

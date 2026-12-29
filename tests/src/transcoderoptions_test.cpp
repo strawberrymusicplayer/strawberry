@@ -612,4 +612,33 @@ TEST(TranscoderOptionsTest, LegacyWMAOutputFormatIsSelected) {
 
 }
 
+// Regression test: the MP3 quality goes up to 10, lamemp3enc only accepts up to 9.999, so GStreamer ignored the value, and the encoder used its default quality of 4.
+TEST(TranscoderOptionsTest, MP3QualityIsClampedToEncoderRange) {
+
+  Settings().remove(u"Transcoder"_s);
+  {
+    Settings s;
+    s.beginGroup(u"Transcoder/lamemp3enc"_s);
+    s.setValue(u"target"_s, 0);
+    s.setValue(u"quality"_s, 10.0);
+    s.endGroup();
+  }
+
+  GstElement *encoder = TranscoderTest::CreateElement(u"lamemp3enc"_s);
+  if (!encoder) {
+    GTEST_SKIP() << "lamemp3enc is not installed.";
+  }
+
+  GParamSpec *property = g_object_class_find_property(G_OBJECT_GET_CLASS(encoder), "quality");
+  ASSERT_NE(nullptr, property);
+  ASSERT_EQ(G_TYPE_FLOAT, property->value_type);
+  gfloat quality = 0;
+  g_object_get(encoder, "quality", &quality, nullptr);
+  EXPECT_FLOAT_EQ(G_PARAM_SPEC_FLOAT(property)->maximum, quality);
+  gst_object_unref(encoder);
+
+  Settings().remove(u"Transcoder"_s);
+
+}
+
 }  // namespace

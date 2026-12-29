@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,22 +20,30 @@
 #include "config.h"
 
 #include <cstring>
+#include <iostream>
 #include <glib.h>
 
 #include <gst/gst.h>
 #include <gst/pbutils/pbutils.h>
 
+#include <QtGlobal>
 #include <QCoreApplication>
 #include <QString>
 #include <QDir>
 #include <QFile>
 
 #include "core/logging.h"
+#include "core/settings.h"
 #include "core/standardpaths.h"
+#include "constants/backendsettings.h"
 #include "utilities/envutils.h"
 
 #ifdef HAVE_GSTFASTSPECTRUM
 #  include "gstfastspectrumplugin.h"
+#endif
+
+#ifdef HAVE_CHROMAPRINT
+#  include "chromaprinter.h"
 #endif
 
 #include "gststartup.h"
@@ -44,12 +52,22 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace GstStartup {
 
-void Initialize() {
+bool Initialize(QString &error) {
 
-  SetEnvironment();
-
-  gst_init(nullptr, nullptr);
+  // gst_init() exits the application when GStreamer can't be initialized, without a message the user can see.
+  GError *gerror = nullptr;
+  if (!gst_init_check(nullptr, nullptr, &gerror)) {
+    error = gerror ? QString::fromUtf8(gerror->message) : u"Unknown error"_s;
+    if (gerror) g_error_free(gerror);
+    return false;
+  }
   gst_pb_utils_init();
+
+  // GLib thread pools take the scheduling settings of the thread which creates the first of them, and GStreamer creates its thread pool for the streaming threads with the first task.
+  // A task is created here on the main thread, otherwise the pool could be created on the moodbar or waveform thread, which run with the idle priority, and the streaming threads for playback would get it too.
+  // With GLib before 2.75.3, the threads are created by the thread which starts the task, and only the scheduling settings of the main thread are set on them, which an unprivileged thread with the idle priority can't do, so the background pipelines get their own threads instead, see GstSetBackgroundTaskPool().
+  GstTask *task = gst_task_new([](gpointer user_data) { Q_UNUSED(user_data) }, nullptr, nullptr);
+  gst_object_unref(task);
 
 #ifdef HAVE_GSTFASTSPECTRUM
   gst_strawberry_fastspectrum_register_static();
@@ -74,6 +92,8 @@ void Initialize() {
     }
   }
 #endif
+
+  return true;
 
 }
 
@@ -151,6 +171,46 @@ void SetEnvironment() {
   QString gst_registry_filename = StandardPaths::WritableLocation(StandardPaths::StandardLocation::AppLocalDataLocation) + QStringLiteral("/gst-registry-%1-bin").arg(QCoreApplication::applicationVersion());
   qLog(Debug) << "Setting GStreamer registry file to" << gst_registry_filename;
   Utilities::SetEnv("GST_REGISTRY", gst_registry_filename);
+#endif
+
+  SetHTTPEnvironment();
+
+}
+
+void SetHTTPEnvironment() {
+
+  // libsoup, which GStreamer uses for HTTP streams, only checks whether SOUP_FORCE_HTTP1 is set, and only the first time it connects, so it's set once at startup, from SetEnvironment().
+  // Changing the setting needs a restart, when HTTP/2 is enabled the variable is not removed, so it can still be set in the environment Strawberry is started with.
+  Settings s;
+  s.beginGroup(BackendSettings::kSettingsGroup);
+  const bool http2_enabled = s.value(BackendSettings::kHTTP2, BackendSettings::kDefaultHTTP2).toBool();
+  s.endGroup();
+
+  if (!http2_enabled) {
+    Utilities::SetEnv("SOUP_FORCE_HTTP1", u"1"_s);
+  }
+
+  qLog(Debug) << "SOUP_FORCE_HTTP1:" << (qEnvironmentVariableIsSet("SOUP_FORCE_HTTP1") ? "ON" : "OFF");
+
+}
+
+bool CreateFingerprint(const QString &filename) {
+
+#ifdef HAVE_CHROMAPRINT
+  QString error;
+  if (!Initialize(error)) {
+    qLog(Error) << "Could not initialize GStreamer:" << error;
+    return false;
+  }
+  Chromaprinter chromaprinter(filename);
+  const QString fingerprint = chromaprinter.CreateFingerprint();
+  if (fingerprint.isEmpty()) return false;
+  std::cout << fingerprint.toLocal8Bit().constData() << std::endl;
+  return true;
+#else
+  Q_UNUSED(filename)
+  qLog(Error) << "Strawberry was built without Chromaprint, fingerprints can't be created.";
+  return false;
 #endif
 
 }

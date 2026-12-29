@@ -35,12 +35,13 @@
 
 class ScrobblerSettingsService;
 class SubsonicService;
+class StreamingServices;
 
 class SubsonicScrobbler : public ScrobblerService {
   Q_OBJECT
 
  public:
-  explicit SubsonicScrobbler(const SharedPtr<ScrobblerSettingsService> settings, const SharedPtr<NetworkAccessManager> network, const SharedPtr<SubsonicService> service, QObject *parent = nullptr);
+  explicit SubsonicScrobbler(const SharedPtr<ScrobblerSettingsService> settings, const SharedPtr<NetworkAccessManager> network, const SharedPtr<StreamingServices> streaming_services, QObject *parent = nullptr);
 
   void ReloadSettings() override;
 
@@ -78,7 +79,7 @@ class SubsonicScrobbler : public ScrobblerService {
     QDateTime time;
   };
 
-  const SharedPtr<SubsonicService> service_;
+  const SharedPtr<StreamingServices> streaming_services_;
   bool enabled_;
   bool submitted_;
   Song song_playing_;

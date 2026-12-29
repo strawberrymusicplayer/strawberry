@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <numeric>
 #include <utility>
 
 #include <QObject>
@@ -34,7 +35,6 @@
 #include <QString>
 #include <QStringList>
 #include <QMimeData>
-#include <QCoreApplication>
 #include <QAbstractItemModel>
 #include <QAbstractProxyModel>
 
@@ -50,12 +50,35 @@ namespace {
 constexpr char kRowsMimetype[] = "application/x-strawberry-queue-rows";
 }
 
-Queue::Queue(Playlist *playlist, QObject *parent) : QAbstractProxyModel(parent), playlist_(playlist), total_length_ns_(0) {
+Queue::Queue(Playlist *playlist, QObject *parent) : QAbstractProxyModel(parent), proxy_rows_valid_(false), playlist_(playlist), total_length_ns_(0) {
 
-  signal_item_count_changed_ = QObject::connect(this, &Queue::ItemCountChanged, this, &Queue::UpdateTotalLength);
+  QObject::connect(this, &Queue::ItemCountChanged, this, &Queue::UpdateTotalLength);
   QObject::connect(this, &Queue::TotalLengthChanged, this, &Queue::UpdateSummaryText);
 
   UpdateSummaryText();
+
+}
+
+int Queue::ProxyRow(const int source_row) const {
+
+  if (source_indexes_.isEmpty()) return -1;
+
+  if (!proxy_rows_valid_) {
+    proxy_rows_.clear();
+    proxy_rows_.reserve(source_indexes_.count());
+    for (int i = 0; i < source_indexes_.count(); ++i) {
+      const QPersistentModelIndex &source_index = source_indexes_[i];
+      if (!source_index.isValid()) continue;
+      const QPersistentModelIndex key(source_index.sibling(source_index.row(), 0));
+      if (!proxy_rows_.contains(key)) proxy_rows_.insert(key, i);
+    }
+    proxy_rows_valid_ = true;
+  }
+
+  const QModelIndex source_index = sourceModel()->index(source_row, 0);
+  if (!source_index.isValid()) return -1;
+
+  return proxy_rows_.value(QPersistentModelIndex(source_index), -1);
 
 }
 
@@ -63,22 +86,16 @@ QModelIndex Queue::mapFromSource(const QModelIndex &source_index) const {
 
   if (!source_index.isValid()) return QModelIndex();
 
-  const int source_row = source_index.row();
-  for (int i = 0; i < source_indexes_.count(); ++i) {
-    if (source_indexes_[i].row() == source_row) {
-      return index(i, source_index.column());
-    }
-  }
-  return QModelIndex();
+  const int proxy_row = ProxyRow(source_index.row());
+  if (proxy_row == -1) return QModelIndex();
+
+  return index(proxy_row, source_index.column());
 
 }
 
 bool Queue::ContainsSourceRow(const int source_row) const {
 
-  for (int i = 0; i < source_indexes_.count(); ++i) {
-    if (source_indexes_[i].row() == source_row) return true;
-  }
-  return false;
+  return ProxyRow(source_row) != -1;
 
 }
 
@@ -106,44 +123,45 @@ void Queue::setSourceModel(QAbstractItemModel *source_model) {
 
 }
 
-void Queue::SourceDataChanged(const QModelIndex &top_left, const QModelIndex &bottom_right) {
+void Queue::SourceDataChanged(const QModelIndex &top_left, const QModelIndex &bottom_right, const QList<int> &roles) {
 
+  // The playlist updates the queue positions shown for the tracks when the queue changes, that doesn't change the tracks.
+  if (roles.count() == 1 && roles.first() == Playlist::Role_QueuePosition) return;
+
+  bool changed = false;
   for (int row = top_left.row(); row <= bottom_right.row(); ++row) {
-    QModelIndex proxy_index = mapFromSource(sourceModel()->index(row, 0));
-    if (!proxy_index.isValid()) continue;
+    const int proxy_row = ProxyRow(row);
+    if (proxy_row == -1) continue;
 
+    const QModelIndex proxy_index = index(proxy_row, 0);
     Q_EMIT dataChanged(proxy_index, proxy_index);
+    changed = true;
   }
-  Q_EMIT ItemCountChanged(ItemCount());
+
+  // The length of the tracks can have changed.
+  if (changed) Q_EMIT ItemCountChanged(ItemCount());
 
 }
 
 void Queue::SourceLayoutChanged() {
 
-  QObject::disconnect(signal_item_count_changed_);
-
-  // Collect the invalid rows first, then remove them in descending order.
-  // This keeps the indexes valid across the begin/endRemoveRows signal emissions instead of mutating the list mid-iteration.
   QList<int> invalid_rows;
   for (int i = 0; i < source_indexes_.count(); ++i) {
     if (!source_indexes_[i].isValid()) invalid_rows << i;
   }
-  for (int j = static_cast<int>(invalid_rows.count()) - 1; j >= 0; --j) {
-    const int row = invalid_rows[j];
-    beginRemoveRows(QModelIndex(), row, row);
-    source_indexes_.removeAt(row);
-    endRemoveRows();
-  }
+  if (invalid_rows.isEmpty()) return;
 
-  signal_item_count_changed_ = QObject::connect(this, &Queue::ItemCountChanged, this, &Queue::UpdateTotalLength);
+  RemoveTracks(invalid_rows);
 
   Q_EMIT ItemCountChanged(ItemCount());
 
 }
 
 QModelIndex Queue::index(int row, int column, const QModelIndex &parent) const {
-  Q_UNUSED(parent);
+
+  if (!hasIndex(row, column, parent)) return QModelIndex();
   return createIndex(row, column);
+
 }
 
 QModelIndex Queue::parent(const QModelIndex &child) const {
@@ -187,23 +205,24 @@ QVariant Queue::data(const QModelIndex &proxy_index, int role) const {
 
 void Queue::ToggleTracks(const QModelIndexList &source_indexes) {
 
+  QList<int> dequeue_rows;
+  QModelIndexList enqueue_indexes;
   for (const QModelIndex &source_index : source_indexes) {
-    QModelIndex proxy_index = mapFromSource(source_index);
-    if (proxy_index.isValid()) {
-      // Dequeue the track
-      const int row = proxy_index.row();
-      beginRemoveRows(QModelIndex(), row, row);
-      source_indexes_.removeAt(row);
-      endRemoveRows();
+    if (!source_index.isValid()) continue;
+    const int proxy_row = ProxyRow(source_index.row());
+    if (proxy_row == -1) {
+      enqueue_indexes << source_index;
     }
     else {
-      // Enqueue the track
-      const int row = static_cast<int>(source_indexes_.count());
-      beginInsertRows(QModelIndex(), row, row);
-      source_indexes_ << QPersistentModelIndex(source_index);
-      endInsertRows();
+      dequeue_rows << proxy_row;
     }
   }
+  if (dequeue_rows.isEmpty() && enqueue_indexes.isEmpty()) return;
+
+  RemoveTracks(dequeue_rows);
+  InsertTracks(static_cast<int>(source_indexes_.count()), enqueue_indexes);
+
+  Q_EMIT ItemCountChanged(ItemCount());
 
 }
 
@@ -211,25 +230,35 @@ void Queue::InsertFirst(const QModelIndexList &source_indexes) {
 
   if (source_indexes.isEmpty()) return;
 
+  // Tracks which are already in the queue are moved to the beginning.
+  QList<int> queued_rows;
   for (const QModelIndex &source_index : source_indexes) {
-    QModelIndex proxy_index = mapFromSource(source_index);
-    if (proxy_index.isValid()) {
-      // Already in the queue, so remove it to be reinserted later
-      const int row = proxy_index.row();
-      beginRemoveRows(QModelIndex(), row, row);
-      source_indexes_.removeAt(row);
-      endRemoveRows();
-    }
+    const int proxy_row = ProxyRow(source_index.row());
+    if (proxy_row != -1) queued_rows << proxy_row;
   }
 
-  const int rows = static_cast<int>(source_indexes.count());
-  // Enqueue the tracks at the beginning
-  beginInsertRows(QModelIndex(), 0, rows - 1);
-  int offset = 0;
+  RemoveTracks(queued_rows);
+  InsertTracks(0, source_indexes);
+
+  Q_EMIT ItemCountChanged(ItemCount());
+
+}
+
+void Queue::InsertTracks(const int row, const QModelIndexList &source_indexes) {
+
+  if (source_indexes.isEmpty()) return;
+
+  QList<QPersistentModelIndex> new_source_indexes;
+  new_source_indexes.reserve(source_indexes_.count() + source_indexes.count());
+  new_source_indexes << source_indexes_.first(row);
   for (const QModelIndex &source_index : source_indexes) {
-    source_indexes_.insert(offset, QPersistentModelIndex(source_index));
-    offset++;
+    new_source_indexes << QPersistentModelIndex(source_index);
   }
+  new_source_indexes << source_indexes_.sliced(row);
+
+  beginInsertRows(QModelIndex(), row, row + static_cast<int>(source_indexes.count()) - 1);
+  source_indexes_ = new_source_indexes;
+  proxy_rows_valid_ = false;
   endInsertRows();
 
 }
@@ -283,63 +312,104 @@ void Queue::Clear() {
 
   if (source_indexes_.isEmpty()) return;
 
+  Q_EMIT TracksAboutToBeRemoved(0);
   beginRemoveRows(QModelIndex(), 0, static_cast<int>(source_indexes_.count() - 1));
   source_indexes_.clear();
+  proxy_rows_valid_ = false;
   endRemoveRows();
+  Q_EMIT TracksRemoved();
+
+  Q_EMIT ItemCountChanged(ItemCount());
 
 }
 
 void Queue::Move(const QList<int> &proxy_rows, int pos) {
 
+  const int count = static_cast<int>(source_indexes_.count());
+  const int moved_count = static_cast<int>(proxy_rows.count());
+
+  if (pos == -1) {
+    pos = count;
+  }
+
+  // The moved items are inserted after the items before the position which are not moved.
+  const int start = pos - static_cast<int>(std::count_if(proxy_rows.begin(), proxy_rows.end(), [pos](const int row) { return row < pos; }));
+
+  // Get the new row of each row once, instead of moving the items one at a time, and searching the moved rows for each persistent index.
+  QList<int> new_rows(count, -1);
+  for (int i = 0; i < moved_count; ++i) {
+    new_rows[proxy_rows[i]] = start + i;
+  }
+  int next_row = 0;
+  for (int &new_row : new_rows) {
+    if (new_row != -1) continue;
+    if (next_row == start) next_row += moved_count;
+    new_row = next_row++;
+  }
+
+  MoveTracksToRows(new_rows);
+
+}
+
+void Queue::MoveTracksToRows(const QList<int> &new_rows) {
+
   Q_EMIT layoutAboutToBeChanged();
-  QList<QPersistentModelIndex> moved_items;
 
-  // Take the items out of the list first, keeping track of whether the insertion point changes.
-  // The insertion point is a row before the items are taken out, so it moves up by one for every item taken out before it, compared against the original insertion point.
-  const int original_pos = pos;
-  int offset = 0;
-  moved_items.reserve(proxy_rows.count());
-  for (const int row : proxy_rows) {
-    moved_items << source_indexes_.takeAt(row - offset);
-    if (original_pos != -1 && row < original_pos) --pos;
-    ++offset;
+  const QList<QPersistentModelIndex> old_source_indexes = source_indexes_;
+  for (qsizetype row = 0; row < new_rows.count(); ++row) {
+    source_indexes_[new_rows[row]] = old_source_indexes[row];
   }
-
-  // Put the items back in
-  const int start = pos == -1 ? static_cast<int>(source_indexes_.count()) : pos;
-  for (int i = start; i < start + moved_items.count(); ++i) {
-    source_indexes_.insert(i, moved_items[i - start]);
-  }
+  proxy_rows_valid_ = false;
 
   // Update persistent indexes
-  const QModelIndexList pindexes = persistentIndexList();
-  for (const QModelIndex &pidx : pindexes) {
-    const int dest_offset = static_cast<int>(proxy_rows.indexOf(pidx.row()));
-    if (dest_offset != -1) {
-      // This index was moved
-      changePersistentIndex(pidx, index(start + dest_offset, pidx.column(), QModelIndex()));
-    }
-    else {
-      int d = 0;
-      for (int row : proxy_rows) {
-        if (pidx.row() > row) d--;
-      }
-      if (pidx.row() + d >= start) d += static_cast<int>(proxy_rows.count());
-
-      changePersistentIndex(pidx, index(pidx.row() + d, pidx.column(), QModelIndex()));
-    }
+  const QModelIndexList old_indexes = persistentIndexList();
+  QModelIndexList new_indexes;
+  new_indexes.reserve(old_indexes.count());
+  for (const QModelIndex &idx : old_indexes) {
+    new_indexes << index(new_rows[idx.row()], idx.column());
   }
+  changePersistentIndexList(old_indexes, new_indexes);
 
   Q_EMIT layoutChanged();
 
 }
 
-void Queue::MoveUp(int row) {
-  Move(QList<int>() << row, row - 1);
+void Queue::MoveUp(const QList<int> &proxy_rows) {
+
+  if (proxy_rows.isEmpty() || proxy_rows.first() <= 0 || proxy_rows.last() >= source_indexes_.count()) return;
+
+  QList<int> new_rows(source_indexes_.count());
+  std::iota(new_rows.begin(), new_rows.end(), 0);
+  // The track above a group of moved rows ends up below the whole group.
+  int row_above = -1;
+  for (qsizetype i = 0; i < proxy_rows.count(); ++i) {
+    const int row = proxy_rows[i];
+    if (i == 0 || proxy_rows[i - 1] != row - 1) row_above = row - 1;
+    new_rows[row] = row - 1;
+    new_rows[row_above] = row;
+  }
+
+  MoveTracksToRows(new_rows);
+
 }
 
-void Queue::MoveDown(int row) {
-  Move(QList<int>() << row, row + 2);
+void Queue::MoveDown(const QList<int> &proxy_rows) {
+
+  if (proxy_rows.isEmpty() || proxy_rows.first() < 0 || proxy_rows.last() >= source_indexes_.count() - 1) return;
+
+  QList<int> new_rows(source_indexes_.count());
+  std::iota(new_rows.begin(), new_rows.end(), 0);
+  // The track below a group of moved rows ends up above the whole group.
+  int row_below = -1;
+  for (qsizetype i = proxy_rows.count() - 1; i >= 0; --i) {
+    const int row = proxy_rows[i];
+    if (i == proxy_rows.count() - 1 || proxy_rows[i + 1] != row + 1) row_below = row + 1;
+    new_rows[row] = row + 1;
+    new_rows[row_below] = row;
+  }
+
+  MoveTracksToRows(new_rows);
+
 }
 
 QStringList Queue::mimeTypes() const {
@@ -407,56 +477,29 @@ bool Queue::dropMimeData(const QMimeData *data, Qt::DropAction action, const int
   else if (data->hasFormat(QLatin1String(Playlist::kRowsMimetype))) {
     // Dragged from the playlist
 
-    Playlist *playlist = nullptr;
-    QList<int> source_rows;
-    qint64 pid = 0;
-    QDataStream stream(data->data(QLatin1String(Playlist::kRowsMimetype)));
-    // The data must be complete, including the process ID, which Playlist::mimeData() always writes, so data from another instance without it is not mistaken for this one.
-    if (stream.readRawData(reinterpret_cast<char*>(&playlist), sizeof(&playlist)) != static_cast<int>(sizeof(&playlist))) {
-      return false;
-    }
-    stream >> source_rows;
-    if (stream.status() != QDataStream::Ok || stream.readRawData(reinterpret_cast<char*>(&pid), sizeof(pid)) != static_cast<int>(sizeof(pid))) {
-      return false;
-    }
-
     // The queue can only contain rows of its own playlist, rows dragged from another playlist or another instance are different songs, or don't exist here.
-    // The pointer is only compared, it's not valid in another process.
-    if (pid != QCoreApplication::applicationPid()) {
+    const PlaylistRowsMimeData *rows_mimedata = qobject_cast<const PlaylistRowsMimeData*>(data);
+    if (!rows_mimedata || !rows_mimedata->playlist() || rows_mimedata->playlist() != sourceModel()) {
       return false;
     }
 
-    // The rows can have changed during the drag, use the rows of the dragged items now.
-    if (const PlaylistRowsMimeData *rows_mimedata = qobject_cast<const PlaylistRowsMimeData*>(data)) {
-      playlist = rows_mimedata->playlist();
-      source_rows = rows_mimedata->rows();
-    }
-
-    if (playlist != sourceModel()) {
-      return false;
-    }
+    // The rows of the dragged items now, the playlist can have changed during the drag.
+    const QList<int> source_rows = rows_mimedata->rows();
 
     QModelIndexList source_indexes;
-    for (int source_row : std::as_const(source_rows)) {
+    for (const int source_row : source_rows) {
       const QModelIndex source_index = sourceModel()->index(source_row, 0);
       // Skip rows that don't exist (anymore), the playlist could have changed during the drag.
       if (!source_index.isValid()) continue;
-      const QModelIndex proxy_index = mapFromSource(source_index);
-      if (proxy_index.isValid()) {
-        // This row was already in the queue, so no need to add it again
-        continue;
-      }
+      // Skip rows that are already in the queue.
+      if (ContainsSourceRow(source_row)) continue;
 
       source_indexes << source_index;
     }
 
     if (!source_indexes.isEmpty()) {
-      const int insert_point = row == -1 ? static_cast<int>(source_indexes_.count()) : row;
-      beginInsertRows(QModelIndex(), insert_point, insert_point + static_cast<int>(source_indexes.count() - 1));
-      for (int i = 0; i < source_indexes.count(); ++i) {
-        source_indexes_.insert(insert_point + i, source_indexes[i]);
-      }
-      endInsertRows();
+      InsertTracks(row == -1 ? static_cast<int>(source_indexes_.count()) : row, source_indexes);
+      Q_EMIT ItemCountChanged(ItemCount());
     }
   }
 
@@ -490,9 +533,14 @@ int Queue::TakeNext() {
 
   if (source_indexes_.isEmpty()) return -1;
 
+  Q_EMIT TracksAboutToBeRemoved(0);
   beginRemoveRows(QModelIndex(), 0, 0);
   int ret = source_indexes_.takeFirst().row();
+  proxy_rows_valid_ = false;
   endRemoveRows();
+  Q_EMIT TracksRemoved();
+
+  Q_EMIT ItemCountChanged(ItemCount());
 
   return ret;
 
@@ -507,13 +555,25 @@ QVariant Queue::headerData(int section, Qt::Orientation orientation, int role) c
 
 void Queue::Remove(QList<int> &proxy_rows) {
 
+  RemoveTracks(proxy_rows);
+
+  Q_EMIT ItemCountChanged(ItemCount());
+
+}
+
+void Queue::RemoveTracks(QList<int> &proxy_rows) {
+
   // Remove the rows in descending order so the remaining row numbers stay valid, removing contiguous rows together.
-  // The row removal signals update the playlist, so no layout change is emitted.
+  // The removal signals update the views and the playlist, so no layout change is emitted.
   // Rows which don't exist are skipped first, so they don't make the rows next to them be skipped too.
   const qsizetype row_count = source_indexes_.count();
   proxy_rows.erase(std::remove_if(proxy_rows.begin(), proxy_rows.end(), [row_count](const int row) { return row < 0 || row >= row_count; }), proxy_rows.end());
   std::sort(proxy_rows.begin(), proxy_rows.end(), std::greater<int>());
   proxy_rows.erase(std::unique(proxy_rows.begin(), proxy_rows.end()), proxy_rows.end());
+
+  if (proxy_rows.isEmpty()) return;
+
+  Q_EMIT TracksAboutToBeRemoved(proxy_rows.last());
 
   qsizetype i = 0;
   while (i < proxy_rows.count()) {
@@ -526,7 +586,10 @@ void Queue::Remove(QList<int> &proxy_rows) {
     }
     beginRemoveRows(QModelIndex(), first, last);
     source_indexes_.remove(first, last - first + 1);
+    proxy_rows_valid_ = false;
     endRemoveRows();
   }
+
+  Q_EMIT TracksRemoved();
 
 }

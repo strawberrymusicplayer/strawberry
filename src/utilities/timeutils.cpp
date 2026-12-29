@@ -1,7 +1,7 @@
 /*
  * Strawberry Music Player
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -17,6 +17,9 @@
  * along with Strawberry.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
+
+#include <algorithm>
+#include <limits>
 
 #include <QtGlobal>
 #include <QObject>
@@ -34,18 +37,19 @@ namespace Utilities {
 
 using namespace Qt::Literals::StringLiterals;
 
-QString PrettyTime(int seconds) {
+QString PrettyTime(const qint64 seconds) {
 
   // last.fm sometimes gets the track length wrong, so you end up with negative times.
-  seconds = qAbs(seconds);
+  // The absolute value is computed unsigned, since qAbs() of the lowest value overflows.
+  const quint64 absolute_seconds = seconds < 0 ? 0 - static_cast<quint64>(seconds) : static_cast<quint64>(seconds);
 
-  int hours = seconds / (60 * 60);
-  int minutes = (seconds / 60) % 60;
-  seconds %= 60;
+  const quint64 hours = absolute_seconds / (60 * 60);
+  const quint64 minutes = (absolute_seconds / 60) % 60;
+  const quint64 remaining_seconds = absolute_seconds % 60;
 
   QString ret;
-  if (hours > 0) ret = QString::asprintf("%d:%02d:%02d", hours, minutes, seconds);
-  else ret = QString::asprintf("%d:%02d", minutes, seconds);
+  if (hours > 0) ret = QString::asprintf("%llu:%02llu:%02llu", hours, minutes, remaining_seconds);
+  else ret = QString::asprintf("%llu:%02llu", minutes, remaining_seconds);
 
   return ret;
 
@@ -56,18 +60,19 @@ QString PrettyTimeDelta(const int seconds) {
 }
 
 QString PrettyTimeNanosec(const qint64 nanoseconds) {
-  return PrettyTime(static_cast<int>(nanoseconds / kNsecPerSec));
+  return PrettyTime(nanoseconds / kNsecPerSec);
 }
 
 QString WordyTime(const quint64 seconds) {
 
-  quint64 days = seconds / (60LL * 60LL * 24LL);
+  constexpr quint64 secs_per_day = static_cast<quint64>(kSecsPerDay);
+  const quint64 days = seconds / secs_per_day;
 
-  // TODO: Make the plural rules translatable
   QStringList parts;
 
-  if (days > 0) parts << (days == 1 ? QObject::tr("1 day") : QObject::tr("%1 days").arg(days));
-  parts << PrettyTime(static_cast<int>(seconds - days * 60 * 60 * 24));
+  // The plural form is chosen by the translation, since languages have other plural rules, like Russian with one form for 2 to 4 and another for 5 and more.
+  if (days > 0) parts << QObject::tr("%n day(s)", nullptr, static_cast<int>(std::min(days, static_cast<quint64>(std::numeric_limits<int>::max()))));
+  parts << PrettyTime(static_cast<qint64>(seconds - days * secs_per_day));
 
   return parts.join(u' ');
 
@@ -82,13 +87,14 @@ QString Ago(const qint64 seconds_since_epoch, const QLocale &locale) {
   const QDateTime now = QDateTime::currentDateTime();
   const QDateTime then = QDateTime::fromSecsSinceEpoch(seconds_since_epoch);
   const qint64 days_ago = then.date().daysTo(now.date());
-  const QString time = then.time().toString(locale.timeFormat(QLocale::ShortFormat));
 
-  if (days_ago == 0) return QObject::tr("Today") + u' ' + time;
-  if (days_ago == 1) return QObject::tr("Yesterday") + u' ' + time;
-  if (days_ago <= 7) return QObject::tr("%1 days ago").arg(days_ago);
+  // The time and date are formatted with the locale, since QTime::toString() and QDate::toString() only take the format from it, and always use the C locale, then the AM/PM text, month names and digits would be in English.
+  if (days_ago == 0) return QObject::tr("Today") + u' ' + locale.toString(then.time(), QLocale::ShortFormat);
+  if (days_ago == 1) return QObject::tr("Yesterday") + u' ' + locale.toString(then.time(), QLocale::ShortFormat);
+  if (days_ago > 1 && days_ago <= 7) return QObject::tr("%n day(s) ago", nullptr, static_cast<int>(days_ago));
 
-  return then.date().toString(locale.dateFormat(QLocale::ShortFormat));
+  // A time on a later day, for example from a clock which was wrong, has the date like the times more than a week ago.
+  return locale.toString(then.date(), QLocale::ShortFormat);
 
 }
 
@@ -100,10 +106,10 @@ QString PrettyFutureDate(const QDate date) {
   if (delta_days < 0) return QString();
   if (delta_days == 0) return QObject::tr("Today");
   if (delta_days == 1) return QObject::tr("Tomorrow");
-  if (delta_days <= 7) return QObject::tr("In %1 days").arg(delta_days);
+  if (delta_days <= 7) return QObject::tr("In %n day(s)", nullptr, static_cast<int>(delta_days));
   if (delta_days <= 14) return QObject::tr("Next week");
 
-  return QObject::tr("In %1 weeks").arg(delta_days / 7);
+  return QObject::tr("In %n week(s)", nullptr, static_cast<int>(std::min(delta_days / 7, static_cast<qint64>(std::numeric_limits<int>::max()))));
 
 }
 

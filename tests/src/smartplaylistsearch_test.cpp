@@ -192,6 +192,45 @@ TEST(SmartPlaylistSearchTermTest, FilepathNotEqualsExcludesThePath) {
 
 }
 
+// Regression test: a part of a path was parsed as a URL, a # started the fragment and a ? the query of the URL, so the path didn't match.
+TEST(SmartPlaylistSearchTermTest, FilepathContainsMatchesHashAndQuestionMark) {
+
+  const QList<QPair<QString, Song::FileType>> songs = QList<QPair<QString, Song::FileType>>() << qMakePair(u"/music/#1 hits/a.flac"_s, Song::FileType::FLAC)
+                                                                                           << qMakePair(u"/music/what?.mp3"_s, Song::FileType::MPEG)
+                                                                                           << qMakePair(u"/music/other æ.flac"_s, Song::FileType::FLAC);
+
+  EXPECT_EQ(QStringList() << u"/music/#1 hits/a.flac"_s, MatchingSongs(SmartPlaylistSearchTerm(SmartPlaylistSearchTerm::Field::Filepath, SmartPlaylistSearchTerm::Operator::Contains, u"#1 hits/"_s), songs));
+  EXPECT_EQ(QStringList() << u"/music/what?.mp3"_s, MatchingSongs(SmartPlaylistSearchTerm(SmartPlaylistSearchTerm::Field::Filepath, SmartPlaylistSearchTerm::Operator::Contains, u"what?"_s), songs));
+  EXPECT_EQ(QStringList() << u"/music/what?.mp3"_s, MatchingSongs(SmartPlaylistSearchTerm(SmartPlaylistSearchTerm::Field::Filepath, SmartPlaylistSearchTerm::Operator::EndsWith, u"what?.mp3"_s), songs));
+  EXPECT_EQ(QStringList() << u"/music/what?.mp3"_s << u"/music/other æ.flac"_s, MatchingSongs(SmartPlaylistSearchTerm(SmartPlaylistSearchTerm::Field::Filepath, SmartPlaylistSearchTerm::Operator::NotContains, u"#1"_s), songs));
+  EXPECT_EQ(QStringList() << u"/music/other æ.flac"_s, MatchingSongs(SmartPlaylistSearchTerm(SmartPlaylistSearchTerm::Field::Filepath, SmartPlaylistSearchTerm::Operator::Contains, u"other æ"_s), songs));
+
+}
+
+#ifdef Q_OS_WIN32
+// Regression test: a part of a path with backslashes, as paths are written on Windows, was parsed as a URL, so it didn't match the stored URLs, which have forward slashes.
+TEST(SmartPlaylistSearchTermTest, FilepathContainsMatchesBackslashPath) {
+
+  const QList<QPair<QString, Song::FileType>> songs = QList<QPair<QString, Song::FileType>>() << qMakePair(u"C:/Music/Album/a.flac"_s, Song::FileType::FLAC)
+                                                                                           << qMakePair(u"D:/Other/b.flac"_s, Song::FileType::FLAC);
+
+  EXPECT_EQ(QStringList() << u"C:/Music/Album/a.flac"_s, MatchingSongs(SmartPlaylistSearchTerm(SmartPlaylistSearchTerm::Field::Filepath, SmartPlaylistSearchTerm::Operator::Contains, u"Music\\Album\\"_s), songs));
+  EXPECT_EQ(QStringList() << u"C:/Music/Album/a.flac"_s, MatchingSongs(SmartPlaylistSearchTerm(SmartPlaylistSearchTerm::Field::Filepath, SmartPlaylistSearchTerm::Operator::Contains, u"C:\\Music"_s), songs));
+  EXPECT_EQ(QStringList() << u"C:/Music/Album/a.flac"_s, MatchingSongs(SmartPlaylistSearchTerm(SmartPlaylistSearchTerm::Field::Filepath, SmartPlaylistSearchTerm::Operator::EndsWith, u"Album\\a.flac"_s), songs));
+
+}
+#else
+// A backslash is a part of a file name on other systems, so it's matched as it is.
+TEST(SmartPlaylistSearchTermTest, FilepathContainsMatchesBackslashInFileName) {
+
+  const QList<QPair<QString, Song::FileType>> songs = QList<QPair<QString, Song::FileType>>() << qMakePair(u"/music/a\\b.flac"_s, Song::FileType::FLAC)
+                                                                                           << qMakePair(u"/music/a/b.flac"_s, Song::FileType::FLAC);
+
+  EXPECT_EQ(QStringList() << u"/music/a\\b.flac"_s, MatchingSongs(SmartPlaylistSearchTerm(SmartPlaylistSearchTerm::Field::Filepath, SmartPlaylistSearchTerm::Operator::Contains, u"a\\b"_s), songs));
+
+}
+#endif
+
 // Regression test: the text operators were applied to the number of the file type, "contains FLAC" (2) also matched MPC (12) and the module formats (20-24).
 TEST(SmartPlaylistSearchTermTest, FiletypeContainsMatchesTheNameOfTheFiletype) {
 
@@ -210,6 +249,18 @@ TEST(SmartPlaylistSearchTermTest, FiletypeStartsWithAndEndsWithMatchTheNameOrExt
   EXPECT_EQ(QStringList() << u"/music/a b.flac"_s << u"/music/c.ogg"_s, MatchingSongs(SmartPlaylistSearchTerm(SmartPlaylistSearchTerm::Field::Filetype, SmartPlaylistSearchTerm::Operator::StartsWith, u"f"_s), kSongs));
   // Also not the module formats.
   EXPECT_EQ(QStringList() << u"/music/a b.flac"_s << u"/music/b.mpc"_s << u"/music/c.ogg"_s, MatchingSongs(SmartPlaylistSearchTerm(SmartPlaylistSearchTerm::Field::Filetype, SmartPlaylistSearchTerm::Operator::EndsWith, u"c"_s), kSongs));
+
+}
+
+// Regression test: ogg and tta were not recognised, so songs with an unknown file type were matched instead.
+TEST(SmartPlaylistSearchTermTest, FiletypeEqualsOggMatchesVorbis) {
+
+  const QList<QPair<QString, Song::FileType>> songs = QList<QPair<QString, Song::FileType>>() << qMakePair(u"/music/a.ogg"_s, Song::FileType::OggVorbis)
+                                                                                              << qMakePair(u"/music/b.tta"_s, Song::FileType::TrueAudio)
+                                                                                              << qMakePair(u"/music/c.dat"_s, Song::FileType::Unknown);
+
+  EXPECT_EQ(QStringList() << u"/music/a.ogg"_s, MatchingSongs(SmartPlaylistSearchTerm(SmartPlaylistSearchTerm::Field::Filetype, SmartPlaylistSearchTerm::Operator::Equals, u"ogg"_s), songs));
+  EXPECT_EQ(QStringList() << u"/music/b.tta"_s, MatchingSongs(SmartPlaylistSearchTerm(SmartPlaylistSearchTerm::Field::Filetype, SmartPlaylistSearchTerm::Operator::Equals, u"tta"_s), songs));
 
 }
 

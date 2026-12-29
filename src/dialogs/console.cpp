@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,11 +21,18 @@
 
 #include "config.h"
 
+#include <memory>
+#include <utility>
+
 #include <QWidget>
 #include <QDialog>
 #include <QString>
 #include <QStringList>
 #include <QFont>
+#include <QMetaObject>
+#include <QMutexLocker>
+#include <QPromise>
+#include <QFutureWatcher>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QSqlRecord>
@@ -34,60 +41,129 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QTextBrowser>
+#include <QTextDocument>
+#include <QTextCursor>
+#include <QTextBlockFormat>
+#include <QTextCharFormat>
 
 #include "console.h"
+#include "ui_console.h"
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
 #include "core/database.h"
 
+using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
 
-Console::Console(const SharedPtr<Database> database, QWidget *parent) : QDialog(parent), ui_{}, database_(database) {
+Console::Console(const SharedPtr<Database> database, QWidget *parent) : QDialog(parent), ui_(new Ui_Console), database_(database) {
 
-  ui_.setupUi(this);
+  ui_->setupUi(this);
 
   setWindowFlags(windowFlags() | Qt::WindowMaximizeButtonHint);
 
-  QObject::connect(ui_.run, &QPushButton::clicked, this, &Console::RunQuery);
+  QObject::connect(ui_->run, &QPushButton::clicked, this, &Console::RunQuery);
 
   QFont font(u"Monospace"_s);
   font.setStyleHint(QFont::TypeWriter);
 
-  ui_.output->setFont(font);
-  ui_.query->setFont(font);
+  ui_->output->setFont(font);
+  ui_->query->setFont(font);
 
+}
+
+Console::~Console() {
+  delete ui_;
 }
 
 void Console::RunQuery() {
 
-  QSqlDatabase db = database_->Connect();
+  const QString query_text = ui_->query->text();
+  ui_->run->setEnabled(false);
+
+  SharedPtr<QPromise<QueryResult>> promise = make_shared<QPromise<QueryResult>>();
+  QFutureWatcher<QueryResult> *watcher = new QFutureWatcher<QueryResult>(this);
+  QObject::connect(watcher, &QFutureWatcher<QueryResult>::finished, this, [this, watcher]() {
+    watcher->deleteLater();
+    ui_->run->setEnabled(true);
+    if (watcher->future().resultCount() > 0) {
+      ShowResult(watcher->result());
+    }
+  });
+  watcher->setFuture(promise->future());
+  promise->start();
+
+  SharedPtr<Database> database = database_;
+  QMetaObject::invokeMethod(&*database_, [database, promise, query_text]() {
+    promise->addResult(ExecQuery(&*database, query_text));
+    promise->finish();
+  }, Qt::QueuedConnection);
+
+}
+
+Console::QueryResult Console::ExecQuery(Database *database, const QString &query_text) {
+
+  QueryResult result;
+
+  QMutexLocker l(database->Mutex());
+  QSqlDatabase db = database->Connect();
   QSqlQuery query(db);
-  if (!query.prepare(ui_.query->text())) {
+  if (!query.prepare(query_text) || !query.exec()) {
     qLog(Error) << query.lastError();
-    Q_EMIT Error(query.lastError().text());
-    return;
-  }
-  if (!query.exec()) {
-    qLog(Error) << query.lastError();
-    Q_EMIT Error(query.lastError().text());
-    return;
+    result.error = query.lastError().text();
+    return result;
   }
 
-  ui_.output->append(u"<b>&gt; "_s + query.executedQuery() + u"</b>"_s);
+  result.executed_query = query.executedQuery();
+  result.is_select = query.isSelect();
+  if (!result.is_select) {
+    result.rows_affected = query.numRowsAffected();
+  }
 
-  while (query.next() && query.isValid()) {
-    QSqlRecord record = query.record();
+  while (query.next()) {
+    if (result.rows.count() == kMaxRows) {
+      result.truncated = true;
+      break;
+    }
+    const QSqlRecord record = query.record();
     QStringList values;  // clazy:exclude=container-inside-loop
     values.reserve(record.count());
     for (int i = 0; i < record.count(); ++i) {
       values.append(record.value(i).toString());
     }
-
-    ui_.output->append(values.join(u'|'));
-
+    result.rows.append(values.join(u'|'));
   }
 
-  ui_.output->verticalScrollBar()->setValue(ui_.output->verticalScrollBar()->maximum());
+  return result;
+
+}
+
+void Console::ShowResult(const QueryResult &result) {
+
+  if (!result.error.isEmpty()) {
+    Q_EMIT Error(result.error);
+    return;
+  }
+
+  // The query is shown in bold, so it is escaped to show it as it was written.
+  ui_->output->append(u"<b>&gt; "_s + result.executed_query.toHtmlEscaped() + u"</b>"_s);
+
+  QTextCursor cursor(ui_->output->document());
+  cursor.movePosition(QTextCursor::End);
+
+  QStringList lines = result.rows;
+  if (result.truncated) {
+    lines << tr("Only the first %n rows are shown.", nullptr, kMaxRows);
+  }
+  if (!result.is_select) {
+    lines << tr("%n rows affected.", nullptr, result.rows_affected);
+  }
+
+  for (const QString &line : std::as_const(lines)) {
+    cursor.insertBlock(QTextBlockFormat(), QTextCharFormat());
+    cursor.insertText(line);
+  }
+
+  ui_->output->verticalScrollBar()->setValue(ui_->output->verticalScrollBar()->maximum());
 
 }

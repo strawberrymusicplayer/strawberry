@@ -16,6 +16,7 @@
    along with Strawberry.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <QColor>
 #include <QPainter>
 #include <QResizeEvent>
 #include "engine/enginebase.h"
@@ -30,8 +31,9 @@ void WaveRubberAnalyzer::resizeEvent(QResizeEvent *e) {
 
   Q_UNUSED(e)
 
-  canvas_ = QPixmap(size());
-  canvas_.fill(palette().color(QPalette::AlternateBase));
+  // The same background color as for the frames, the analyzer shows the canvas while paused.
+  canvas_ = CreatePixmap(size());
+  canvas_.fill(palette().color(QPalette::Window));
 
 }
 
@@ -42,14 +44,16 @@ void WaveRubberAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_fra
     return;
   }
 
-  // Clear the canvas
-  canvas_ = QPixmap(size());
+  // Clear the canvas, it's only allocated again when the size changed, not for every frame.
+  if (canvas_.deviceIndependentSize().toSize() != size()) {
+    canvas_ = CreatePixmap(size());
+  }
   canvas_.fill(palette().color(QPalette::Window));
 
   QPainter canvas_painter(&canvas_);
 
-  // Set the pen color to the QT palette highlight color
-  canvas_painter.setPen(palette().color(QPalette::Highlight));
+  const QColor highlight_color = palette().color(QPalette::Highlight);
+
   // Get pointer to amplitude data
   const float *amplitude_data = s.data();
 
@@ -65,7 +69,6 @@ void WaveRubberAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_fra
     // Normalize amplitude to 0-1 range
     const float color_factor = amplitude_data[i] / 2.0F + 0.5F;
     const int rgb_value = static_cast<int>(255 - color_factor * 255);
-    QColor highlight_color = palette().color(QPalette::Highlight);
     // Blend blue and green with highlight color from QT palette based on amplitude
     QColor blended_color = QColor(rgb_value, highlight_color.green(), highlight_color.blue());
     canvas_painter.setPen(blended_color);

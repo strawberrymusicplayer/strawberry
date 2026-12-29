@@ -1,6 +1,6 @@
 /* This file is part of Strawberry.
    Copyright 2011, David Sansome <me@davidsansome.com>
-   Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+   Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -48,18 +48,22 @@
 
 namespace logging {
 
+// Filtered messages are written to this from all threads at the same time.
 class NullDevice : public QIODevice {
   Q_OBJECT
 
  public:
   explicit NullDevice(QObject *parent = nullptr) : QIODevice(parent) {}
 
+  // QIODevice doesn't keep a position for sequential devices, so writing doesn't change the device.
+  bool isSequential() const override { return true; }
+
  protected:
   qint64 readData(char *data, qint64 len) override { Q_UNUSED(data) Q_UNUSED(len) return -1; }
   qint64 writeData(const char *data, qint64 len) override { Q_UNUSED(data) return len; }
 };
 
-enum Level {
+enum Level : int {
   Level_Fatal = -1,
   Level_Error = 0,
   Level_Warning,
@@ -93,7 +97,7 @@ QNoDebug CreateLoggerDebug(const int line, const char *pretty_function, const ch
 QDebug CreateLoggerDebug(const int line, const char *pretty_function, const char *category);
 #endif  // QT_NO_DEBUG_OUTPUT
 
-void GLog(const char *domain, int level, const char *message, void *user_data);
+void InstallGLibLogHandler();
 
 extern const char *kDefaultLogLevels;
 

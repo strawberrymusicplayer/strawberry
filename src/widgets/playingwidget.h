@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2013-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2013-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -52,6 +52,8 @@ class AlbumCoverChoiceController;
 class PlayingWidget : public QWidget {
   Q_OBJECT
 
+  friend class PlayingWidgetTest;
+
  public:
   explicit PlayingWidget(QWidget *parent = nullptr);
 
@@ -68,9 +70,7 @@ class PlayingWidget : public QWidget {
   void ShowAboveStatusBarChanged(const bool above);
 
  public Q_SLOTS:
-  void Playing();
   void Stopped();
-  void Error();
   void SongChanged(const Song &song);
   void SearchCoverInProgress();
   void AlbumCoverLoaded(const Song &song, const QImage &image);
@@ -119,6 +119,9 @@ class PlayingWidget : public QWidget {
   QTextDocument *details_;
   qreal pixmap_previous_track_opacity_;
   bool downloading_covers_;
+  qint64 cover_scaled_image_key_;
+  int cover_scaled_size_;
+  qreal cover_scaled_device_pixel_ratio_;
 
   Song song_;
   Song song_playing_;
@@ -135,7 +138,6 @@ class PlayingWidget : public QWidget {
   void SetImage(const QImage &image);
   void DrawContents(QPainter *p);
   void ScaleCover();
-  void GetCoverAutomatically();
 };
 
 #endif  // PLAYINGWIDGET_H

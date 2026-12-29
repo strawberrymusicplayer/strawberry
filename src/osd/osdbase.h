@@ -28,7 +28,6 @@
 #include <QObject>
 #include <QString>
 #include <QUrl>
-#include <QDateTime>
 #include <QImage>
 
 #include "includes/shared_ptr.h"
@@ -47,14 +46,14 @@ class OSDBase : public QObject {
   ~OSDBase() override;
 
   int timeout_msec() const { return timeout_msec_; }
-  void ReloadPrettyOSDSettings();
   void SetPrettyOSDToggleMode(bool toggle);
 
   OSDSettings::Type GetSupportedType() const;
   bool IsTypeSupported(const OSDSettings::Type type) const;
   virtual bool SupportsNativeNotifications() const;
   virtual bool SupportsTrayPopups() const;
-  static bool SupportsOSDPretty();
+  virtual bool SupportsOSDPretty() const;
+  virtual bool NativeNotificationsSupportMarkup() const;
 
  public Q_SLOTS:
   void ReloadSettings();
@@ -76,16 +75,24 @@ class OSDBase : public QObject {
 
   void AlbumCoverLoaded(const Song &song, const QUrl &cover_url, const QImage &image);
 
+ protected:
+  void UpdateType();
+
  private:
   enum class MessageType {
     Summary,
     Message
   };
+  void ReloadPrettyOSDSettings();
   void ShowPlaying(const Song &song, const QUrl &cover_url, const QImage &image, const bool preview = false);
   void ShowMessage(const QString &summary, const QString &message = QString(), const QString &icon = QStringLiteral("strawberry"), const QImage &image = QImage());
   QString ReplaceMessage(const MessageType type, const QString &message, const Song &song);
   // Returns the type of notification the next message is shown with, which is used to escape the message for it.
   OSDSettings::Type ShownType() const;
+  // Returns the summary for the song, the custom text or "artist - title", escaped for the type of notification it's shown with.
+  QString SongSummary(const Song &song);
+  // Returns the message escaped for the type of notification it's shown with, the message is shown as HTML by the pretty OSD and by D-Bus notifications.
+  QString EscapeMessage(const QString &message) const;
   virtual void ShowMessageNative(const QString &summary, const QString &message, const QString &icon = QString(), const QImage &image = QImage());
 
  private:
@@ -93,6 +100,7 @@ class OSDBase : public QObject {
   OSDPretty *pretty_popup_;
 
   int timeout_msec_;
+  OSDSettings::Type configured_type_;
   OSDSettings::Type type_;
   bool show_on_volume_change_;
   bool show_art_;

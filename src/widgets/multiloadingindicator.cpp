@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2025, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -18,6 +18,8 @@
  * along with Strawberry.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
+
+#include <algorithm>
 
 #include <QtGlobal>
 #include <QWidget>
@@ -57,7 +59,7 @@ MultiLoadingIndicator::MultiLoadingIndicator(QWidget *parent)
 QSize MultiLoadingIndicator::sizeHint() const {
 
   const int width = kHorizontalPadding * 2 + spinner_->sizeHint().width() + kSpacing + fontMetrics().horizontalAdvance(text_);
-  const int height = kVerticalPadding * 2 + qMax(spinner_->sizeHint().height(), fontMetrics().height());
+  const int height = kVerticalPadding * 2 + std::max(spinner_->sizeHint().height(), fontMetrics().height());
 
   return QSize(width, height);
 
@@ -80,18 +82,18 @@ void MultiLoadingIndicator::UpdateText() {
     QString task_text = task.name;
     if (!task_text.isEmpty()) task_text[0] = task_text[0].toLower();
 
-    if (task.progress_max > 0) {
-      int percentage = static_cast<int>(static_cast<float>(task.progress) / static_cast<float>(task.progress_max) * 100.0F);
+    const int percentage = task.percentage();
+    if (percentage >= 0) {
       task_text += QStringLiteral(" %1%").arg(percentage);
     }
 
     strings << task_text;
   }
 
-  text_ = strings.join(", "_L1);
-  if (!text_.isEmpty()) {
-    text_[0] = text_[0].toUpper();
-    text_ += "..."_L1;
+  QString text = strings.join(", "_L1);
+  if (!text.isEmpty()) {
+    text[0] = text[0].toUpper();
+    text += "..."_L1;
   }
 
   if (task_count_ != tasks.count()) {
@@ -99,6 +101,9 @@ void MultiLoadingIndicator::UpdateText() {
     Q_EMIT TaskCountChange(static_cast<int>(tasks.count()));
   }
 
+  if (text == text_) return;
+
+  text_ = text;
   update();
   updateGeometry();
 

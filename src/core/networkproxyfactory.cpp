@@ -56,9 +56,16 @@ NetworkProxyFactory::NetworkProxyFactory()
 
   // A default constructed QNetworkProxy is DefaultProxy, ProxyFromUrls() returns NoProxy when no proxy is set.
   env_proxy_ = ProxyFromUrls(urls);
+  // The other proxies are also used for HTTPS when there's no proxy for it, like Qt does.
+  env_https_proxy_ = ProxyFromUrls(QStringList() << QString::fromLocal8Bit(qgetenv("HTTPS_PROXY"))
+                                                 << QString::fromLocal8Bit(qgetenv("https_proxy"))
+                                                 << urls);
+  // Don't log the passwords.
   if (env_proxy_.type() != QNetworkProxy::NoProxy) {
-    // Don't log the password.
     qLog(Debug) << "Detected system proxy:" << env_proxy_.type() << env_proxy_.hostName() << env_proxy_.port();
+  }
+  if (env_https_proxy_.type() != QNetworkProxy::NoProxy && env_https_proxy_ != env_proxy_) {
+    qLog(Debug) << "Detected system proxy for HTTPS:" << env_https_proxy_.type() << env_https_proxy_.hostName() << env_https_proxy_.port();
   }
 
   env_no_proxy_ = QString::fromLocal8Bit(qgetenv("no_proxy"));
@@ -107,18 +114,20 @@ QList<QNetworkProxy> NetworkProxyFactory::queryProxy(const QNetworkProxyQuery &q
   QNetworkProxy ret;
 
   switch (mode_) {
-    case NetworkProxySettings::Mode::System:
+    case NetworkProxySettings::Mode::System:{
 #ifdef Q_OS_LINUX
-      if (env_proxy_.type() == QNetworkProxy::NoProxy || HostMatchesNoProxy(query.peerHostName(), QueryPort(query), env_no_proxy_)) {
+      const QNetworkProxy &env_proxy = QueryScheme(query) == "https"_L1 ? env_https_proxy_ : env_proxy_;
+      if (env_proxy.type() == QNetworkProxy::NoProxy || HostMatchesNoProxy(query.peerHostName(), QueryPort(query), env_no_proxy_)) {
         ret.setType(QNetworkProxy::NoProxy);
       }
       else {
-        ret = env_proxy_;
+        ret = env_proxy;
       }
       break;
 #else
       return systemProxyForQuery(query);
 #endif
+    }
 
     case NetworkProxySettings::Mode::Direct:
       ret.setType(QNetworkProxy::NoProxy);
@@ -183,11 +192,17 @@ QNetworkProxy NetworkProxyFactory::ProxyFromUrls(const QStringList &urls) {
 
 }
 
+QString NetworkProxyFactory::QueryScheme(const QNetworkProxyQuery &query) {
+
+  return query.protocolTag().isEmpty() ? query.url().scheme().toLower() : query.protocolTag().toLower();
+
+}
+
 int NetworkProxyFactory::QueryPort(const QNetworkProxyQuery &query) {
 
   if (query.peerPort() != -1) return query.peerPort();
 
-  const QString scheme = query.protocolTag().isEmpty() ? query.url().scheme().toLower() : query.protocolTag().toLower();
+  const QString scheme = QueryScheme(query);
   if (scheme == "http"_L1) return 80;
   if (scheme == "https"_L1) return 443;
 

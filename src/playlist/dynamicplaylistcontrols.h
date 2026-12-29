@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,6 +23,9 @@
 #define DYNAMICPLAYLISTCONTROLS_H
 
 #include <QWidget>
+#include <QString>
+
+class QEvent;
 
 class Ui_DynamicPlaylistControls;
 
@@ -38,8 +41,15 @@ class DynamicPlaylistControls : public QWidget {
   void Repopulate();
   void TurnOff();
 
+ protected:
+  void changeEvent(QEvent *event) override;
+
+ private:
+  void UpdateStyleSheet();
+
  private:
   Ui_DynamicPlaylistControls *ui_;
+  QString stylesheet_template_;
 };
 
 #endif  // DYNAMICPLAYLISTCONTROLS_H

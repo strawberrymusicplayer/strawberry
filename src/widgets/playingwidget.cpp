@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2013-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2013-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,6 +19,7 @@
  *
  */
 
+#include <algorithm>
 #include <memory>
 
 #include <QtGlobal>
@@ -85,14 +86,18 @@ PlayingWidget::PlayingWidget(QWidget *parent)
       timeline_fade_(new QTimeLine(1000, this)),
       details_(new QTextDocument(this)),
       pixmap_previous_track_opacity_(0.0),
-      downloading_covers_(false) {
+      downloading_covers_(false),
+      cover_scaled_image_key_(0),
+      cover_scaled_size_(-1),
+      cover_scaled_device_pixel_ratio_(0.0) {
 
   SetHeight(0);
 
   // Load settings
   Settings s;
   s.beginGroup(kSettingsGroup);
-  mode_ = static_cast<Mode>(s.value(kMode, static_cast<int>(Mode::LargeSongDetails)).toInt());
+  const int mode = s.value(kMode, static_cast<int>(Mode::LargeSongDetails)).toInt();
+  mode_ = mode == static_cast<int>(Mode::SmallSongDetails) ? Mode::SmallSongDetails : Mode::LargeSongDetails;
   fit_width_ = s.value(kFitCoverWidth, false).toBool();
   s.endGroup();
 
@@ -107,7 +112,7 @@ PlayingWidget::PlayingWidget(QWidget *parent)
 
   fit_cover_width_action_ = menu_->addAction(tr("Fit cover to width"));
   fit_cover_width_action_->setCheckable(true);
-  fit_cover_width_action_->setEnabled(true);
+  fit_cover_width_action_->setEnabled(mode_ != Mode::SmallSongDetails);
   QObject::connect(fit_cover_width_action_, &QAction::toggled, this, &PlayingWidget::FitCoverWidth);
   fit_cover_width_action_->setChecked(fit_width_);
   menu_->addSeparator();
@@ -261,8 +266,6 @@ void PlayingWidget::ShowAboveStatusBar(const bool above) {
 
 }
 
-void PlayingWidget::Playing() {}
-
 void PlayingWidget::Stopped() {
 
   playing_ = false;
@@ -272,10 +275,6 @@ void PlayingWidget::Stopped() {
   image_current_ = QImage();
   SetVisible(false);
 
-}
-
-void PlayingWidget::Error() {
-  active_ = false;
 }
 
 void PlayingWidget::SongChanged(const Song &song) {
@@ -344,7 +343,15 @@ void PlayingWidget::SetImage(const QImage &image) {
 
 void PlayingWidget::ScaleCover() {
 
-  QImage image = ImageUtils::ScaleImage(image_original_, QSize(desired_height_, desired_height_), devicePixelRatioF(), true);
+  const qreal device_pixel_ratio = devicePixelRatioF();
+  if (image_original_.cacheKey() == cover_scaled_image_key_ && desired_height_ == cover_scaled_size_ && qFuzzyCompare(device_pixel_ratio, cover_scaled_device_pixel_ratio_)) {
+    return;
+  }
+  cover_scaled_image_key_ = image_original_.cacheKey();
+  cover_scaled_size_ = desired_height_;
+  cover_scaled_device_pixel_ratio_ = device_pixel_ratio;
+
+  QImage image = ImageUtils::ScaleImage(image_original_, QSize(desired_height_, desired_height_), device_pixel_ratio, ImageUtils::Padding::Pad);
   if (image.isNull()) pixmap_cover_ = QPixmap();
   else pixmap_cover_ = QPixmap::fromImage(image);
   update();
@@ -357,7 +364,12 @@ void PlayingWidget::SetHeight(int height) {
   update();
 
   if (height >= total_height_ - 5) visible_ = true;
-  if (height <= 5) visible_ = false;
+  if (height <= 5) {
+    visible_ = false;
+    // The fade to the current track is not continued while hidden, so the previous track is removed, otherwise it would be shown faded over the current track when shown again.
+    timeline_fade_->stop();
+    pixmap_previous_track_ = QPixmap();
+  }
 
   if (timeline_show_hide_->state() == QTimeLine::Running) {
     if (timeline_show_hide_->direction() == QTimeLine::Backward && enabled_ && active_) {
@@ -379,7 +391,7 @@ void PlayingWidget::UpdateHeight() {
       break;
     case Mode::LargeSongDetails:
       if (fit_width_) desired_height_ = width();
-      else desired_height_ = qMin(kMaxCoverSize, width());
+      else desired_height_ = std::min(kMaxCoverSize, width());
       total_height_ = kTopBorder + desired_height_ + kBottomOffset + static_cast<int>(details_->size().height());
       break;
   }
@@ -464,7 +476,7 @@ void PlayingWidget::DrawContents(QPainter *p) {
     case Mode::LargeSongDetails:
       // Work out how high the text is going to be
       const int text_height = static_cast<int>(details_->size().height());
-      const int cover_size = fit_width_ ? width() : qMin(kMaxCoverSize, width());
+      const int cover_size = fit_width_ ? width() : std::min(kMaxCoverSize, width());
       const int x_offset = (width() - desired_height_) / 2;
 
       // Draw the cover
@@ -537,7 +549,7 @@ void PlayingWidget::dragEnterEvent(QDragEnterEvent *e) {
 
 void PlayingWidget::dropEvent(QDropEvent *e) {
 
-  album_cover_choice_controller_->SaveCover(&song_, e);
+  album_cover_choice_controller_->SaveCover(song_, e);
 
   QWidget::dropEvent(e);
 

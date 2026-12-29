@@ -57,7 +57,7 @@ class StyleSheetLoader : public QObject {
 
  private:
   void UpdateStyleSheet(QWidget *widget, SharedPtr<StyleSheetData> styledata);
-  static void ReplaceColor(QString *css, const QString &name, const QPalette &palette, const QPalette::ColorRole role);
+  static void ReplaceColor(QString &css, const QString &name, const QPalette &palette, const QPalette::ColorRole role);
 
  private:
   QHash<QWidget*, SharedPtr<StyleSheetData>> styledata_;

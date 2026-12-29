@@ -31,6 +31,7 @@
 #include <QTemporaryDir>
 #include <QSettings>
 #include <QDebug>
+#include <QThreadPool>
 
 #include "logging_env.h"
 #include "metatypes_env.h"
@@ -67,6 +68,9 @@ int main(int argc, char **argv) {
   QSettings::setDefaultFormat(QSettings::IniFormat);
   QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_dir.path());
   QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, settings_dir.path());
+  // The system scope is used for settings not in the user scope, so it's also redirected, otherwise system-wide settings of the test host would be used.
+  QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, settings_dir.path() + u"/system"_s);
+  QSettings::setPath(QSettings::NativeFormat, QSettings::SystemScope, settings_dir.path() + u"/system"_s);
 
   // StandardPaths uses XDG_CACHE_HOME and XDG_DATA_HOME on Unix, except macOS, also when the test mode of QStandardPaths is enabled, so every test binary used the same cache and data directories.
   // The tests which remove these directories, like the waveform tests, then failed when the test binaries were run in parallel, so each process uses its own directories in the temporary directory.
@@ -76,6 +80,11 @@ int main(int argc, char **argv) {
   testing::AddGlobalTestEnvironment(new ResourcesEnvironment);
   testing::AddGlobalTestEnvironment(new LoggingEnvironment);
 
-  return RUN_ALL_TESTS();
+  const int result = RUN_ALL_TESTS();
+
+  // Tasks which are still running in the global thread pool, like loading the songs of a collection model deleted by a test, are not waited for when the application is deleted, and they crash when they use the database after that, so they are finished first.
+  QThreadPool::globalInstance()->waitForDone();
+
+  return result;
 
 }

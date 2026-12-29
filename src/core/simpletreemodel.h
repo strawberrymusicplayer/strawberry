@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -31,7 +31,7 @@ template<typename T>
 class SimpleTreeModel : public QAbstractItemModel {
  public:
   explicit SimpleTreeModel(T *root = nullptr, QObject *parent = nullptr);
-  ~SimpleTreeModel() override {}
+  ~SimpleTreeModel() override = default;
 
   // QAbstractItemModel
   int columnCount(const QModelIndex &parent) const override;
@@ -44,9 +44,9 @@ class SimpleTreeModel : public QAbstractItemModel {
   QModelIndex ItemToIndex(T *item) const;
 
   // Called by items
-  void BeginInsert(T *parent, int start, int end = -1);
+  void BeginInsert(T *parent, const int start, const int end);
   void EndInsert();
-  void BeginDelete(T *parent, int start, int end = -1);
+  void BeginDelete(T *parent, const int start, const int end);
   void EndDelete();
   void EmitDataChanged(T *item);
 
@@ -61,7 +61,7 @@ SimpleTreeModel<T>::SimpleTreeModel(T *root, QObject *parent)
 template<typename T>
 T *SimpleTreeModel<T>::IndexToItem(const QModelIndex &idx) const {
   if (!idx.isValid()) return root_;
-  return reinterpret_cast<T*>(idx.internalPointer());
+  return static_cast<T*>(idx.internalPointer());
 }
 
 template<typename T>
@@ -79,11 +79,11 @@ int SimpleTreeModel<T>::columnCount(const QModelIndex &parent) const {
 template<typename T>
 QModelIndex SimpleTreeModel<T>::index(const int row, const int column, const QModelIndex &parent) const {
 
-  Q_UNUSED(column);
+  // The model has one column, only the first column has children.
+  if (column != 0 || parent.column() > 0) return QModelIndex();
 
   T *parent_item = IndexToItem(parent);
-  if (!parent_item || row < 0 || parent_item->children.count() <= row)
-    return QModelIndex();
+  if (!parent_item || row < 0 || parent_item->children.count() <= row) return QModelIndex();
 
   return ItemToIndex(parent_item->children[row]);
 
@@ -96,6 +96,7 @@ QModelIndex SimpleTreeModel<T>::parent(const QModelIndex &idx) const {
 
 template<typename T>
 int SimpleTreeModel<T>::rowCount(const QModelIndex &parent) const {
+  if (parent.column() > 0) return 0;
   T *item = IndexToItem(parent);
   if (!item) return 0;
   return item->children.count();
@@ -103,14 +104,14 @@ int SimpleTreeModel<T>::rowCount(const QModelIndex &parent) const {
 
 template<typename T>
 bool SimpleTreeModel<T>::hasChildren(const QModelIndex &parent) const {
+  if (parent.column() > 0) return false;
   T *item = IndexToItem(parent);
-  if (!item) return 0;
+  if (!item) return false;
   return !item->children.isEmpty();
 }
 
 template<typename T>
-void SimpleTreeModel<T>::BeginInsert(T *parent, int start, int end) {
-  if (end == -1) end = start;
+void SimpleTreeModel<T>::BeginInsert(T *parent, const int start, const int end) {
   beginInsertRows(ItemToIndex(parent), start, end);
 }
 
@@ -120,8 +121,7 @@ void SimpleTreeModel<T>::EndInsert() {
 }
 
 template<typename T>
-void SimpleTreeModel<T>::BeginDelete(T *parent, int start, int end) {
-  if (end == -1) end = start;
+void SimpleTreeModel<T>::BeginDelete(T *parent, const int start, const int end) {
   beginRemoveRows(ItemToIndex(parent), start, end);
 }
 

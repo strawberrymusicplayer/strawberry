@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -28,18 +28,21 @@
 #include <QWidget>
 #include <QDialog>
 #include <QString>
-
-#include "ui_console.h"
+#include <QStringList>
 
 #include "includes/shared_ptr.h"
 
 class Database;
+class Ui_Console;
 
 class Console : public QDialog {
   Q_OBJECT
 
  public:
   explicit Console(const SharedPtr<Database> database, QWidget *parent = nullptr);
+  ~Console() override;
+
+  static constexpr int kMaxRows = 1000;
 
  private Q_SLOTS:
   void RunQuery();
@@ -48,7 +51,20 @@ class Console : public QDialog {
   void Error(const QString &error);
 
  private:
-  Ui::Console ui_;
+  struct QueryResult {
+    QueryResult() : truncated(false), is_select(false), rows_affected(0) {}
+    QString error;
+    QString executed_query;
+    QStringList rows;
+    bool truncated;
+    bool is_select;
+    int rows_affected;
+  };
+
+  static QueryResult ExecQuery(Database *database, const QString &query_text);
+  void ShowResult(const QueryResult &result);
+
+  Ui_Console *ui_;
   const SharedPtr<Database> database_;
 };
 

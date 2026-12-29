@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This code was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -72,7 +72,7 @@ class DeviceInfo : public SimpleTreeItem<DeviceInfo> {
         forget_(false) {}
 
   explicit DeviceInfo(const Type _type, DeviceInfo *_parent = nullptr)
-      : SimpleTreeItem<DeviceInfo>(_parent),
+      : SimpleTreeItem<DeviceInfo>(this, _parent),
         type_(_type),
         database_id_(-1),
         size_(0),
@@ -117,6 +117,7 @@ class DeviceInfo : public SimpleTreeItem<DeviceInfo> {
 
   MusicStorage::TranscodeMode transcode_mode_;
   Song::FileType transcode_format_;
+  MusicStorage::AlbumCoverOptions albumcover_options_;
 
   int task_percentage_;
 

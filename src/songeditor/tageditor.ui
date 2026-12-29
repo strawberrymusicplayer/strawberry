@@ -1346,22 +1346,22 @@
   <customwidget>
    <class>TextEdit</class>
    <extends>QTextEdit</extends>
-   <header>widgets/lineedit.h</header>
+   <header>widgets/textedit.h</header>
   </customwidget>
   <customwidget>
    <class>SpinBox</class>
    <extends>QSpinBox</extends>
-   <header>widgets/lineedit.h</header>
+   <header>widgets/spinbox.h</header>
   </customwidget>
   <customwidget>
    <class>CheckBox</class>
    <extends>QCheckBox</extends>
-   <header>widgets/lineedit.h</header>
+   <header>widgets/checkbox.h</header>
   </customwidget>
   <customwidget>
    <class>RatingBox</class>
    <extends>QWidget</extends>
-   <header>widgets/lineedit.h</header>
+   <header>widgets/ratingbox.h</header>
    <container>1</container>
   </customwidget>
  </customwidgets>

@@ -24,12 +24,15 @@
 
 #include "config.h"
 
+#include <functional>
+
 #include <QObject>
 #include <QMutex>
 #include <QHash>
 #include <QList>
 #include <QSet>
 #include <QString>
+#include <QFuture>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -39,20 +42,21 @@
 #include "smartplaylists/playlistgenerator.h"
 
 class QThread;
+class ScopedTransaction;
 class Database;
-class TagReaderClient;
+class TaggerClient;
 
 class PlaylistBackend : public QObject {
   Q_OBJECT
 
  public:
   Q_INVOKABLE explicit PlaylistBackend(const SharedPtr<Database> database,
-                                       const SharedPtr<TagReaderClient> tagreader_client,
+                                       const SharedPtr<TaggerClient> tagger_client,
                                        const SharedPtr<CollectionBackend> collection_backend,
                                        QObject *parent = nullptr);
 
   struct Playlist {
-    Playlist() : id(-1), favorite(false), last_played(0), dynamic_type(PlaylistGenerator::Type::None) {}
+    Playlist() : id(-1), favorite(false), last_played(0), dynamic_type(PlaylistGenerator::Type::None), sort_column(-1), sort_order(Qt::AscendingOrder) {}
 
     int id;
     QString name;
@@ -63,6 +67,8 @@ class PlaylistBackend : public QObject {
     PlaylistGenerator::Type dynamic_type;
     QString dynamic_backend;
     QByteArray dynamic_data;
+    int sort_column;
+    Qt::SortOrder sort_order;
   };
   using PlaylistList = QList<Playlist>;
 
@@ -72,18 +78,33 @@ class PlaylistBackend : public QObject {
   PlaylistList GetAllPlaylists();
   PlaylistList GetAllOpenPlaylists();
   PlaylistList GetAllFavoritePlaylists();
-  PlaylistBackend::Playlist GetPlaylist(const int id);
+  // An error reading the playlist can't be told from a playlist without items, or one which doesn't exist, by the result, so success is set to false on errors.
+  PlaylistBackend::Playlist GetPlaylist(const int id, bool *success = nullptr);
 
-  PlaylistItemPtrList GetPlaylistItems(const int playlist_id);
-  SongList GetPlaylistSongs(const int playlist_id);
+  // Reads the items, and the CUE sheets of the CUE tracks, see ReadPlaylistItems() and RestoreCueData().
+  PlaylistItemPtrList GetPlaylistItems(const int playlist_id, bool *success = nullptr);
+  // Reads the items from the database only, without reading the CUE sheets, which can be on a slow or unreachable network share.
+  PlaylistItemPtrList ReadPlaylistItems(const int playlist_id, bool *success = nullptr);
+  static bool HasCueData(const PlaylistItemPtrList &playlist_items);
+  // Applies the metadata of the CUE sheets to the CUE tracks.
+  // When is_canceled returns true, it stops before the next item, then the items after it are not restored.
+  void RestoreCueData(PlaylistItemPtrList &playlist_items, const std::function<bool()> &is_canceled = nullptr);
+  SongList GetPlaylistSongs(const int playlist_id, bool *success = nullptr);
+  // The songs of the items, without the collection songs which were deleted from the collection.
+  static SongList SongsFromItems(const PlaylistItemPtrList &playlist_items);
+  // Reads the items like ReadPlaylistItems(), after the saves which are queued before it, and before a removal which is queued after it.
+  // The future has no result if the items could not be read, or if the backend exits before they are read.
+  QFuture<PlaylistItemPtrList> ReadPlaylistItemsAsync(const int playlist_id);
 
-  void SetPlaylistOrder(const QList<int> &ids);
+  // Saves the order of the open playlists, and marks the closed playlists as closed, other playlists are not changed.
+  void SetPlaylistOrder(const QList<int> &ids, const QList<int> &closed_ids);
   void SetPlaylistUiPath(const int id, const QString &path);
 
   int CreatePlaylist(const QString &name, const QString &special_type);
   void SavePlaylistAsync(const int playlist_id, const PlaylistItemSaveDataList &items, const int last_played, PlaylistGeneratorPtr dynamic);
   void SavePlaylistItemsAsync(const int playlist_id, const PlaylistItemSaveDataList &items);
   void SavePlaylistLastPlayedAsync(const int playlist_id, const int last_played);
+  void SavePlaylistSortAsync(const int playlist_id, const int sort_column, const Qt::SortOrder sort_order);
   void RenamePlaylist(const int id, const QString &new_name);
   void FavoritePlaylist(const int id, bool is_favorite);
   void RemovePlaylist(const int id);
@@ -97,12 +118,16 @@ class PlaylistBackend : public QObject {
   void SavePlaylist(const int playlist_id, const PlaylistItemSaveDataList &items, const int last_played, PlaylistGeneratorPtr dynamic);
   void SavePlaylistItems(const int playlist_id, const PlaylistItemSaveDataList &items);
   void SavePlaylistLastPlayed(const int playlist_id, const int last_played);
+  void SavePlaylistSort(const int playlist_id, const int sort_column, const Qt::SortOrder sort_order);
 
  Q_SIGNALS:
   void ExitFinished();
   void PlaylistSaved(const int id, const quint64 sequence);
 
  private:
+  bool CheckTransactionStarted(const ScopedTransaction &transaction);
+  void CommitTransaction(ScopedTransaction &transaction);
+
   struct NewSongFromQueryState {
     QHash<QString, SongList> cached_cues_;
     QMutex mutex_;
@@ -110,9 +135,9 @@ class PlaylistBackend : public QObject {
 
   static QString PlaylistItemsQuery();
   static PlaylistItemPtr NewPlaylistItemFromQuery(const SqlRow &row);
-  void RestoreCueData(PlaylistItemPtrList &playlist_items);
-  Song ReloadPlaylistItem(PlaylistItemPtr item) const;
   PlaylistItemPtr RestoreCueData(PlaylistItemPtr item, SharedPtr<NewSongFromQueryState> state);
+  // Closes the database connection of the current thread when it's a concurrent thread, since the connection is unique to the thread.
+  void CloseInConcurrentThread();
 
   enum GetPlaylistsFlags {
     GetPlaylists_OpenInUi = 1,
@@ -122,7 +147,7 @@ class PlaylistBackend : public QObject {
   PlaylistList GetPlaylists(const GetPlaylistsFlags flags);
 
   const SharedPtr<Database> database_;
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
   const SharedPtr<CollectionBackend> collection_backend_;
   QThread *original_thread_;
 };

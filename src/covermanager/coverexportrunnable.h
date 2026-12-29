@@ -34,13 +34,13 @@
 #include "albumcoverexport.h"
 
 class QImage;
-class TagReaderClient;
+class TaggerClient;
 
 class CoverExportRunnable : public QObject, public QRunnable {
   Q_OBJECT
 
  public:
-  explicit CoverExportRunnable(const SharedPtr<TagReaderClient> tagreader_client,
+  explicit CoverExportRunnable(const SharedPtr<TaggerClient> tagger_client,
                                const AlbumCoverExport::DialogResult &dialog_result,
                                const AlbumCoverLoaderOptions::Types &cover_types,
                                const Song &song,
@@ -61,7 +61,7 @@ class CoverExportRunnable : public QObject, public QRunnable {
   static bool SaveImage(const QImage &image, const QString &filename);
   static bool CopyCoverFile(const QString &source_filename, const QString &destination_filename);
 
-  SharedPtr<TagReaderClient> tagreader_client_;
+  SharedPtr<TaggerClient> tagger_client_;
   AlbumCoverExport::DialogResult dialog_result_;
   AlbumCoverLoaderOptions::Types cover_types_;
   Song song_;

@@ -33,7 +33,7 @@
 #include <QVariant>
 
 #include "includes/shared_ptr.h"
-#include "engine/gststartup.h"
+#include "gststartup_test_utils.h"
 #include "engine/enginebase.h"
 #include "core/song.h"
 #include "core/playerinterface.h"
@@ -219,7 +219,7 @@ TEST(WaveformControllerTest, PlaybackStoppedEmitsEmptyData) {
 
 TEST(WaveformControllerTest, StaleUrlAsyncLoadCompleteDoesNotEmit) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
   ResetWaveformCache();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
@@ -260,7 +260,7 @@ TEST(WaveformControllerTest, StaleUrlAsyncLoadCompleteDoesNotEmit) {
 
 TEST(WaveformControllerTest, NullCurrentItemAsyncLoadCompleteDoesNotEmit) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
   ResetWaveformCache();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
@@ -382,7 +382,7 @@ TEST(WaveformControllerTest, ReloadSettingsUpdatesEnabledFlag) {
 
 TEST(WaveformControllerTest, ReloadSettingsDisabledMidAsyncDoesNotEmitData) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
   ResetWaveformCache();
   QStandardPaths::setTestModeEnabled(true);
 

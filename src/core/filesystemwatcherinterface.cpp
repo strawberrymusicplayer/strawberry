@@ -21,3 +21,10 @@
 
 FileSystemWatcherInterface::FileSystemWatcherInterface(QObject *parent)
     : QObject(parent) {}
+
+void FileSystemWatcherInterface::RenewPaths(const QStringList &paths) {
+
+  RemovePaths(paths);
+  AddPaths(paths);
+
+}

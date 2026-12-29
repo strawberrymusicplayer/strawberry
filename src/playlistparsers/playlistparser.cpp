@@ -20,6 +20,7 @@
  */
 
 #include <algorithm>
+#include <utility>
 
 #include <QObject>
 #include <QIODevice>
@@ -48,15 +49,15 @@ using namespace Qt::Literals::StringLiterals;
 
 const int PlaylistParser::kMagicSize = 512;
 
-PlaylistParser::PlaylistParser(const SharedPtr<TagReaderClient> tagreader_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent) : QObject(parent), default_parser_(nullptr) {
+PlaylistParser::PlaylistParser(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent) : QObject(parent), default_parser_(nullptr) {
 
-  AddParser(new XSPFParser(tagreader_client, collection_backend, this));
-  AddParser(new M3UParser(tagreader_client, collection_backend, this));
-  AddParser(new PLSParser(tagreader_client, collection_backend, this));
-  AddParser(new ASXParser(tagreader_client, collection_backend, this));
-  AddParser(new AsxIniParser(tagreader_client, collection_backend, this));
-  AddParser(new CueParser(tagreader_client, collection_backend, this));
-  AddParser(new WplParser(tagreader_client, collection_backend, this));
+  AddParser(new XSPFParser(tagger_client, collection_backend, this));
+  AddParser(new M3UParser(tagger_client, collection_backend, this));
+  AddParser(new PLSParser(tagger_client, collection_backend, this));
+  AddParser(new ASXParser(tagger_client, collection_backend, this));
+  AddParser(new AsxIniParser(tagger_client, collection_backend, this));
+  AddParser(new CueParser(tagger_client, collection_backend, this));
+  AddParser(new WplParser(tagger_client, collection_backend, this));
 
 }
 
@@ -224,6 +225,14 @@ ParserBase *PlaylistParser::ParserForMagic(const QByteArray &data, const QString
     }
   }
   return nullptr;
+
+}
+
+void PlaylistParser::Stop() {
+
+  for (ParserBase *parser : std::as_const(parsers_)) {
+    parser->Stop();
+  }
 
 }
 

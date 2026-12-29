@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2025, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,12 +23,21 @@
 
 #include <QObject>
 #include <QCoreApplication>
+#include <QGuiApplication>
+#include <QScreen>
+#include <QList>
+#include <QMetaObject>
 #include <QSystemTrayIcon>
 #include <QAction>
 #include <QMenu>
 #include <QIcon>
 #include <QString>
 #include <QUrl>
+
+#ifdef HAVE_DBUS
+#  include <QDBusConnection>
+#  include <QDBusConnectionInterface>
+#endif
 
 #include "core/song.h"
 #include "core/iconloader.h"
@@ -52,18 +61,25 @@ SystemTrayIcon::SystemTrayIcon(QObject *parent)
       action_stop_after_this_track_(nullptr),
       action_mute_(nullptr),
       action_love_(nullptr),
-      available_(false),
-      device_pixel_ratio_(1.0),
+      device_pixel_ratio_(MaxDevicePixelRatio()),
       trayicon_progress_(false),
       song_progress_(0) {
 
-  if (isSystemTrayAvailable()) {
-    available_ = true;
-    setIcon(icon_normal_);
-    setToolTip(QCoreApplication::applicationName());
-  }
+  setIcon(icon_normal_);
+  setToolTip(QCoreApplication::applicationName());
 
   QObject::connect(this, &QSystemTrayIcon::activated, this, &SystemTrayIcon::Clicked);
+
+  // The icon is drawn for the highest device pixel ratio of the screens, since the screen of the system tray is not known, so it's drawn again when the screens change.
+  const QList<QScreen*> screens = QGuiApplication::screens();
+  for (QScreen *screen : screens) {
+    WatchScreen(screen);
+  }
+  QObject::connect(qGuiApp, &QGuiApplication::screenAdded, this, [this](QScreen *screen) {
+    WatchScreen(screen);
+    UpdateDevicePixelRatioLater();
+  });
+  QObject::connect(qGuiApp, &QGuiApplication::screenRemoved, this, &SystemTrayIcon::UpdateDevicePixelRatioLater);
 
 }
 
@@ -100,11 +116,40 @@ void SystemTrayIcon::InitPixmaps() {
 
 }
 
-void SystemTrayIcon::SetDevicePixelRatioF(const qreal device_pixel_ratio) {
+qreal SystemTrayIcon::MaxDevicePixelRatio() {
+
+  qreal device_pixel_ratio = 1.0;
+  const QList<QScreen*> screens = QGuiApplication::screens();
+  for (const QScreen *screen : screens) {
+    device_pixel_ratio = qMax(device_pixel_ratio, screen->devicePixelRatio());
+  }
+
+  return device_pixel_ratio;
+
+}
+
+void SystemTrayIcon::WatchScreen(QScreen *screen) {
+
+  // There is no signal for the device pixel ratio, it changes with the logical DPI, or on Wayland with the geometry, which is in device independent pixels.
+  QObject::connect(screen, &QScreen::logicalDotsPerInchChanged, this, &SystemTrayIcon::UpdateDevicePixelRatioLater);
+  QObject::connect(screen, &QScreen::geometryChanged, this, &SystemTrayIcon::UpdateDevicePixelRatioLater);
+
+}
+
+void SystemTrayIcon::UpdateDevicePixelRatioLater() {
+
+  // Queued, so a removed screen is no longer in the screens, and the screens are updated.
+  QMetaObject::invokeMethod(this, &SystemTrayIcon::UpdateDevicePixelRatio, Qt::QueuedConnection);
+
+}
+
+void SystemTrayIcon::UpdateDevicePixelRatio() {
+
+  const qreal device_pixel_ratio = MaxDevicePixelRatio();
+  if (qFuzzyCompare(device_pixel_ratio, device_pixel_ratio_)) return;
 
   device_pixel_ratio_ = device_pixel_ratio;
-
-  InitPixmaps();
+  UpdateIcon();
 
 }
 
@@ -137,14 +182,13 @@ void SystemTrayIcon::SetupMenu(QAction *previous, QAction *play, QAction *stop, 
   menu_->addSeparator();
   menu_->addAction(quit->icon(), quit->text(), quit, &QAction::trigger);
 
-  if (available_) setContextMenu(menu_);
+  setContextMenu(menu_);
 
 }
 
 void SystemTrayIcon::Clicked(const QSystemTrayIcon::ActivationReason activation_reason) {
 
   switch (activation_reason) {
-    case QSystemTrayIcon::DoubleClick:
     case QSystemTrayIcon::Trigger:
       Q_EMIT ShowHide();
       break;
@@ -159,16 +203,39 @@ void SystemTrayIcon::Clicked(const QSystemTrayIcon::ActivationReason activation_
 
 }
 
+bool SystemTrayIcon::MessagesAreMarkup() {
+
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+  // Qt uses the StatusNotifierItem system tray on other platforms than X11, and on X11 when the StatusNotifierWatcher is registered.
+  // It sends the messages as D-Bus notifications, and notification servers read the body of the notification as markup.
+  if (QGuiApplication::platformName() != "xcb"_L1) return true;
+#  ifdef HAVE_DBUS
+  const QDBusConnectionInterface *dbus_interface = QDBusConnection::sessionBus().interface();
+  return dbus_interface && dbus_interface->isServiceRegistered(u"org.kde.StatusNotifierWatcher"_s);
+#  else
+  return false;
+#  endif
+#else
+  // The messages are shown as plain text.
+  return false;
+#endif
+
+}
+
+QString SystemTrayIcon::PopupMessage(const QString &message) {
+
+  return MessagesAreMarkup() ? message.toHtmlEscaped() : message;
+
+}
+
 void SystemTrayIcon::ShowPopup(const QString &summary, const QString &message, const int timeout) {
-  if (available_) showMessage(summary, message, QSystemTrayIcon::NoIcon, timeout);
+  if (IsSystemTrayAvailable()) showMessage(summary, PopupMessage(message), QSystemTrayIcon::NoIcon, timeout);
 }
 
 void SystemTrayIcon::UpdateIcon() {
 
-  if (available_) {
-    InitPixmaps();
-    setIcon(CreateIcon(pixmap_normal_, pixmap_grey_));
-  }
+  InitPixmaps();
+  setIcon(CreateIcon(pixmap_normal_, pixmap_grey_));
 
 }
 
@@ -218,8 +285,11 @@ void SystemTrayIcon::SetStopped() {
 
 void SystemTrayIcon::SetProgress(const int percentage) {
 
+  if (percentage == song_progress_) return;
+
   song_progress_ = percentage;
-  UpdateIcon();
+
+  if (trayicon_progress_) UpdateIcon();
 
 }
 
@@ -229,11 +299,11 @@ void SystemTrayIcon::MuteButtonStateChanged(const bool value) {
 
 void SystemTrayIcon::SetNowPlaying(const Song &song, const QUrl &url) {
   Q_UNUSED(url)
-  if (available_) setToolTip(song.PrettyTitleWithArtist());
+  setToolTip(song.PrettyTitleWithArtist());
 }
 
 void SystemTrayIcon::ClearNowPlaying() {
-  if (available_) setToolTip(QCoreApplication::applicationName());
+  setToolTip(QCoreApplication::applicationName());
 }
 
 void SystemTrayIcon::LoveVisibilityChanged(const bool value) {

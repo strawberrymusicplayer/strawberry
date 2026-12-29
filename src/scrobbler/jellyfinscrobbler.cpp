@@ -34,6 +34,8 @@
 #include "constants/timeconstants.h"
 #include "constants/jellyfinsettings.h"
 #include "jellyfin/jellyfinservice.h"
+#include "streaming/streamingservice.h"
+#include "streaming/streamingservices.h"
 
 #include "scrobblersettingsservice.h"
 #include "scrobblerservice.h"
@@ -47,9 +49,9 @@ constexpr int kResyncPositionDelayMs = 2000;
 constexpr int kResyncPositionMaxAttempts = 5;
 }  // namespace
 
-JellyfinScrobbler::JellyfinScrobbler(const SharedPtr<ScrobblerSettingsService> settings, const SharedPtr<NetworkAccessManager> network, const SharedPtr<JellyfinService> service, const SharedPtr<Player> player, const SharedPtr<PlaylistManager> playlist_manager, QObject *parent)
+JellyfinScrobbler::JellyfinScrobbler(const SharedPtr<ScrobblerSettingsService> settings, const SharedPtr<NetworkAccessManager> network, const SharedPtr<StreamingServices> streaming_services, const SharedPtr<Player> player, const SharedPtr<PlaylistManager> playlist_manager, QObject *parent)
     : ScrobblerService(QLatin1String(kName), network, settings, parent),
-      service_(service),
+      streaming_services_(streaming_services),
       player_(player),
       enabled_(false),
       new_play_(false),
@@ -69,9 +71,13 @@ JellyfinScrobbler::JellyfinScrobbler(const SharedPtr<ScrobblerSettingsService> s
   timer_resync_position_.setInterval(kResyncPositionDelayMs);
   QObject::connect(&timer_resync_position_, &QTimer::timeout, this, &JellyfinScrobbler::ResyncPosition);
 
-  if (service_) {
-    QObject::connect(&*service_, &JellyfinService::ScrobbleError, this, &JellyfinScrobbler::ScrobbleError);
-    QObject::connect(&*service_, &JellyfinService::PlaybackReportsCleared, this, &JellyfinScrobbler::PlaybackReportsCleared);
+  // The service is only created while Jellyfin is enabled.
+  if (streaming_services_) {
+    QObject::connect(&*streaming_services_, &StreamingServices::ServiceAdded, this, &JellyfinScrobbler::ServiceAdded);
+    QObject::connect(&*streaming_services_, &StreamingServices::ServiceRemoved, this, &JellyfinScrobbler::ServiceRemoved);
+    if (const JellyfinServicePtr jellyfin_service = service()) {
+      ConnectService(&*jellyfin_service);
+    }
   }
 
   if (player_) {
@@ -104,7 +110,36 @@ void JellyfinScrobbler::ReloadSettings() {
 
 JellyfinServicePtr JellyfinScrobbler::service() const {
 
-  return service_;
+  // The service is only created while it's enabled, so it's looked up each time it's used.
+  return streaming_services_ ? streaming_services_->Service<JellyfinService>() : JellyfinServicePtr();
+
+}
+
+void JellyfinScrobbler::ConnectService(JellyfinService *jellyfin_service) {
+
+  QObject::connect(jellyfin_service, &JellyfinService::ScrobbleError, this, &JellyfinScrobbler::ScrobbleError);
+  QObject::connect(jellyfin_service, &JellyfinService::PlaybackReportsCleared, this, &JellyfinScrobbler::PlaybackReportsCleared);
+
+}
+
+void JellyfinScrobbler::ServiceAdded(const SharedPtr<StreamingService> service) {
+
+  if (!service || service->source() != Song::Source::Jellyfin) return;
+
+  if (JellyfinService *jellyfin_service = qobject_cast<JellyfinService*>(&*service)) {
+    ConnectService(jellyfin_service);
+  }
+
+}
+
+void JellyfinScrobbler::ServiceRemoved(const SharedPtr<StreamingService> service) {
+
+  if (!service || service->source() != Song::Source::Jellyfin) return;
+
+  QObject::disconnect(&*service, nullptr, this, nullptr);
+
+  // Jellyfin was disabled, the stop of the playing song can't be reported.
+  PlaybackReportsCleared();
 
 }
 
@@ -235,8 +270,11 @@ void JellyfinScrobbler::StartPlayback() {
   if (!ReportingActive()) return;
 
   // Jellyfin counts the play when playback start is reported.
+  const JellyfinServicePtr jellyfin_service = service();
+  if (!jellyfin_service) return;
+
   qLog(Debug) << "JellyfinScrobbler: Reporting playback start for" << song_playing_.artist() << song_playing_.title();
-  service()->ReportPlaybackStart(song_playing_.song_id());
+  jellyfin_service->ReportPlaybackStart(song_playing_.song_id());
   playback_reported_ = true;
   // The engine plays the stream, the player's state is updated after it tells that it plays.
   paused_ = false;
@@ -452,8 +490,11 @@ void JellyfinScrobbler::SendPlaybackProgress() {
 
   if (!CheckPlaying()) return;
 
+  const JellyfinServicePtr jellyfin_service = service();
+  if (!jellyfin_service) return;
+
   qLog(Debug) << "JellyfinScrobbler: Reporting playback progress for" << song_playing_.artist() << song_playing_.title();
-  service()->ReportPlaybackProgress(song_playing_.song_id(), PositionNanosec(), paused_);
+  jellyfin_service->ReportPlaybackProgress(song_playing_.song_id(), PositionNanosec(), paused_);
 
 }
 
@@ -463,10 +504,11 @@ void JellyfinScrobbler::ReportStopped() {
   if (!playback_reported_) return;
   playback_reported_ = false;
 
-  if (!service()) return;
+  const JellyfinServicePtr jellyfin_service = service();
+  if (!jellyfin_service) return;
 
   qLog(Debug) << "JellyfinScrobbler: Reporting playback stop for" << song_playing_.artist() << song_playing_.title();
-  service()->ReportPlaybackStopped(song_playing_.song_id(), PositionNanosec());
+  jellyfin_service->ReportPlaybackStopped(song_playing_.song_id(), PositionNanosec());
 
 }
 

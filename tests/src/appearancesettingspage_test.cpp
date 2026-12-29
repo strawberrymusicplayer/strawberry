@@ -72,6 +72,25 @@ class AppearanceSettingsPageTest : public ::testing::Test {
     Q_EMIT button_dark_colors->pressed();
   }
 
+  // Saves the dark colors as the custom color set and applies them, like when Strawberry is started with a custom color set.
+  void StartWithDarkColors() {
+    Settings s;
+    s.beginGroup(QLatin1String(AppearanceSettings::kSettingsGroup));
+    s.setValue(QLatin1String(AppearanceSettings::kUseCustomColorSet), true);
+    for (const Appearance::ColorRole &color_role : Appearance::ColorRoles()) {
+      s.setValue(color_role.settings_key, Appearance::DarkColors().value(color_role.role));
+    }
+    s.endGroup();
+    appearance_->LoadCustomPaletteColors();
+    ASSERT_EQ(dark_window_color_, QApplication::palette().color(QPalette::Window));
+  }
+
+  static void ResetColors(AppearanceSettingsPage *page) {
+    QPushButton *button_reset_colors = page->findChild<QPushButton*>(u"button_reset_colors"_s);
+    ASSERT_NE(nullptr, button_reset_colors);
+    Q_EMIT button_reset_colors->pressed();
+  }
+
   static bool UseCustomColorSetChecked(AppearanceSettingsPage *page) {
     QRadioButton *radiobutton_use_custom_color_set = page->findChild<QRadioButton*>(u"use_custom_color_set"_s);
     return radiobutton_use_custom_color_set && radiobutton_use_custom_color_set->isChecked();
@@ -124,6 +143,62 @@ TEST_F(AppearanceSettingsPageTest, CancelAfterApplyKeepsAppliedColors) {
 
   page.Reject();
   EXPECT_EQ(dark_window_color_, QApplication::palette().color(QPalette::Window));
+
+}
+
+// Regression test: when Strawberry was started with a custom color set, the custom colors were used as the system colors, so switching to the system colors didn't change anything until the next restart.
+TEST_F(AppearanceSettingsPageTest, SystemColorsAfterStartingWithCustomColors) {
+
+  ASSERT_NO_FATAL_FAILURE(StartWithDarkColors());
+
+  AppearanceSettingsPage page(nullptr, appearance_);
+  ASSERT_TRUE(UseCustomColorSetChecked(&page));
+
+  QRadioButton *radiobutton_use_system_color_set = page.findChild<QRadioButton*>(u"use_system_color_set"_s);
+  ASSERT_NE(nullptr, radiobutton_use_system_color_set);
+  radiobutton_use_system_color_set->setChecked(true);
+  EXPECT_EQ(system_window_color_, QApplication::palette().color(QPalette::Window));
+
+  page.Apply();
+  EXPECT_EQ(system_window_color_, QApplication::palette().color(QPalette::Window));
+  EXPECT_EQ(system_window_color_, appearance_->system_palette().color(QPalette::Window));
+
+}
+
+// Regression test: when Strawberry was started with a custom color set, resetting the colors set the same custom colors again.
+TEST_F(AppearanceSettingsPageTest, ResetColorsAfterStartingWithCustomColors) {
+
+  ASSERT_NO_FATAL_FAILURE(StartWithDarkColors());
+
+  AppearanceSettingsPage page(nullptr, appearance_);
+  ASSERT_NO_FATAL_FAILURE(ResetColors(&page));
+  EXPECT_TRUE(UseCustomColorSetChecked(&page));
+  EXPECT_EQ(system_window_color_, QApplication::palette().color(QPalette::Window));
+
+  page.Apply();
+  Settings s;
+  s.beginGroup(QLatin1String(AppearanceSettings::kSettingsGroup));
+  EXPECT_EQ(system_window_color_, s.value(QLatin1String(AppearanceSettings::kColorWindow)).value<QColor>());
+  s.endGroup();
+
+}
+
+// The colors are reset to the current system colors, also when they changed since Strawberry was started.
+TEST_F(AppearanceSettingsPageTest, ResetColorsUsesCurrentSystemColors) {
+
+  QApplication::setPalette(QPalette());
+  const QColor current_window_color = QApplication::palette().color(QPalette::Window);
+  // The system palette doesn't have any colors set explicitly.
+  QPalette old_system_palette = QApplication::palette();
+  old_system_palette.setColor(QPalette::Window, QColor(1, 2, 3));
+  old_system_palette.setResolveMask(0);
+  ASSERT_NE(current_window_color, old_system_palette.color(QPalette::Window));
+  appearance_->set_system_palette(old_system_palette);
+  ASSERT_NO_FATAL_FAILURE(StartWithDarkColors());
+
+  AppearanceSettingsPage page(nullptr, appearance_);
+  ASSERT_NO_FATAL_FAILURE(ResetColors(&page));
+  EXPECT_EQ(current_window_color, QApplication::palette().color(QPalette::Window));
 
 }
 

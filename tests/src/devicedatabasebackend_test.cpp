@@ -26,6 +26,7 @@
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QSqlDatabase>
+#include <QSqlError>
 #include <QSignalSpy>
 
 #include "includes/shared_ptr.h"
@@ -86,6 +87,31 @@ TEST_F(DeviceDatabaseBackendTest, AddDeviceAddsRowAndTables) {
 
 }
 
+// Regression test: the songs of a device had no index for their URL, so looking up each song added by its URL went through all songs, loading a device with many songs took very long.
+TEST_F(DeviceDatabaseBackendTest, SongsAreLookedUpByUrlWithIndex) {
+
+  const int id = backend_->AddDevice(device_);
+  ASSERT_NE(-1, id);
+
+  // The lookup of CollectionBackend::AddOrUpdateSongs() for songs which are not in the database yet.
+  QSqlDatabase db = database_->Connect();
+  SqlQuery q(db);
+  q.prepare(QStringLiteral("EXPLAIN QUERY PLAN SELECT ROWID FROM device_%1_songs WHERE (url = :url1 OR url = :url2 OR url = :url3 OR url = :url4) AND beginning = :beginning AND IFNULL(cue_path, '') = :cue_path ORDER BY unavailable ASC LIMIT 1").arg(id));
+  q.BindValue(u":url1"_s, u"file:///music/song.mp3"_s);
+  q.BindValue(u":url2"_s, u"file:///music/song.mp3"_s);
+  q.BindValue(u":url3"_s, u"file:///music/song.mp3"_s);
+  q.BindValue(u":url4"_s, u"file:///music/song.mp3"_s);
+  q.BindValue(u":beginning"_s, 0);
+  q.BindValue(u":cue_path"_s, QString());
+  ASSERT_TRUE(q.Exec()) << q.lastError().text().toStdString();
+  QStringList query_plan;
+  while (q.next()) {
+    query_plan << q.value(3).toString();
+  }
+  EXPECT_TRUE(query_plan.join(u'\n').contains(QStringLiteral("USING INDEX idx_device_%1_songs_url_beginning_cue_path").arg(id))) << query_plan.join(u'\n').toStdString();
+
+}
+
 // Regression test: when the transaction couldn't be started, the device row and its tables were saved outside of it, but the device wasn't connected.
 TEST_F(DeviceDatabaseBackendTest, AddDeviceWithoutTransactionAddsNothing) {
 
@@ -102,6 +128,62 @@ TEST_F(DeviceDatabaseBackendTest, AddDeviceWithoutTransactionAddsNothing) {
   EXPECT_TRUE(DeviceTables().isEmpty()) << DeviceTables().join(u' ').toStdString();
   ASSERT_EQ(1, spy_error.count());
   EXPECT_TRUE(spy_error.at(0).at(0).toString().contains(device_.friendly_name_)) << spy_error.at(0).at(0).toString().toStdString();
+
+}
+
+TEST_F(DeviceDatabaseBackendTest, AlbumCoverOptionsAreSaved) {
+
+  device_.albumcover_options_.copy = false;
+  device_.albumcover_options_.type = MusicStorage::AlbumCoverType::AlbumDirectory;
+  device_.albumcover_options_.max_size = 500;
+  const int id = backend_->AddDevice(device_);
+  ASSERT_NE(-1, id);
+
+  DeviceDatabaseBackend::DeviceList devices = backend_->GetAllDevices();
+  ASSERT_EQ(1, devices.count());
+  EXPECT_FALSE(devices.first().albumcover_options_.copy);
+  EXPECT_EQ(MusicStorage::AlbumCoverType::AlbumDirectory, devices.first().albumcover_options_.type);
+  EXPECT_EQ(500, devices.first().albumcover_options_.max_size);
+
+  MusicStorage::AlbumCoverOptions albumcover_options;
+  albumcover_options.copy = true;
+  albumcover_options.type = MusicStorage::AlbumCoverType::Embedded;
+  albumcover_options.max_size = 1000;
+  backend_->SetDeviceOptions(id, device_.friendly_name_, device_.icon_name_, device_.transcode_mode_, device_.transcode_format_, albumcover_options);
+
+  devices = backend_->GetAllDevices();
+  ASSERT_EQ(1, devices.count());
+  EXPECT_TRUE(devices.first().albumcover_options_.copy);
+  EXPECT_EQ(MusicStorage::AlbumCoverType::Embedded, devices.first().albumcover_options_.type);
+  EXPECT_EQ(1000, devices.first().albumcover_options_.max_size);
+
+}
+
+// Devices saved before the album cover options were added copy the album covers as they are.
+TEST_F(DeviceDatabaseBackendTest, AlbumCoverOptionsDefaultToCopyingAsIs) {
+
+  const int id = backend_->AddDevice(device_);
+  ASSERT_NE(-1, id);
+
+  {
+    QSqlDatabase db = database_->Connect();
+    SqlQuery q(db);
+    q.prepare(u"INSERT INTO devices (unique_id, friendly_name, schema_version) VALUES ('old', 'Old device', (SELECT schema_version FROM devices WHERE ROWID=:id))"_s);
+    q.BindValue(u":id"_s, id);
+    ASSERT_TRUE(q.Exec());
+  }
+
+  const DeviceDatabaseBackend::DeviceList devices = backend_->GetAllDevices();
+  ASSERT_EQ(2, devices.count());
+  int old_devices = 0;
+  for (const DeviceDatabaseBackend::Device &device : devices) {
+    if (device.unique_id_ != "old"_L1) continue;
+    ++old_devices;
+    EXPECT_TRUE(device.albumcover_options_.copy);
+    EXPECT_EQ(MusicStorage::AlbumCoverType::PreserveAsIs, device.albumcover_options_.type);
+    EXPECT_EQ(0, device.albumcover_options_.max_size);
+  }
+  EXPECT_EQ(1, old_devices);
 
 }
 

@@ -32,6 +32,7 @@
 
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
+#include "core/song.h"
 
 class QStandardItem;
 class QSortFilterProxyModel;
@@ -41,7 +42,7 @@ class QContextMenuEvent;
 class QShowEvent;
 
 class TaskManager;
-class TagReaderClient;
+class TaggerClient;
 class DeviceManager;
 class CollectionDirectoryModel;
 class PlaylistManager;
@@ -59,7 +60,7 @@ class PlaylistListContainer : public QWidget {
   ~PlaylistListContainer() override;
 
   void Init(const SharedPtr<TaskManager> task_manager,
-            const SharedPtr<TagReaderClient> tagreader_client,
+            const SharedPtr<TaggerClient> tagger_client,
             const SharedPtr<PlaylistManager> playlist_manager,
             const SharedPtr<PlaylistBackend> playlist_backend,
             const SharedPtr<DeviceManager> device_manager,
@@ -95,7 +96,7 @@ class PlaylistListContainer : public QWidget {
   void CurrentChanged(Playlist *new_playlist);
   void ActiveChanged(Playlist *new_playlist);
 
-  void ItemsSelectedChanged(const bool selected);
+  void UpdateActions();
 
   void SavePlaylist();
   void Delete();
@@ -106,12 +107,17 @@ class PlaylistListContainer : public QWidget {
   QStandardItem *ItemForFolder(const QString &name) const;
   void RecursivelySetIcons(QStandardItem *parent) const;
 
-  void RecursivelyFindPlaylists(const QModelIndex &parent, QSet<int> *ids) const;
+  void RecursivelyFindPlaylists(const QModelIndex &parent, QSet<int> &ids) const;
 
   void UpdateActiveIcon(int id, const QIcon &icon);
+  void SetActiveIcon(const QIcon &icon);
+
+#ifndef Q_OS_WIN32
+  void CopySongsToDevice(const QString &playlist_name, const SongList &songs);
+#endif
 
   SharedPtr<TaskManager> task_manager_;
-  SharedPtr<TagReaderClient> tagreader_client_;
+  SharedPtr<TaggerClient> tagger_client_;
   SharedPtr<PlaylistManager> playlist_manager_;
   SharedPtr<PlaylistBackend> playlist_backend_;
   SharedPtr<DeviceManager> device_manager_;
@@ -134,6 +140,8 @@ class PlaylistListContainer : public QWidget {
   QIcon padded_play_icon_;
 
   int active_playlist_id_;
+
+  QIcon active_icon_;
 
   ScopedPtr<OrganizeDialog> organize_dialog_;
 };

@@ -56,6 +56,9 @@ void UrlHandlers::Unregister(UrlHandler *url_handler) {
   QObject::disconnect(url_handler, &UrlHandler::destroyed, this, &UrlHandlers::Destroyed);
   QObject::disconnect(url_handler, &UrlHandler::AsyncLoadComplete, nullptr, nullptr);
 
+  // The loads which are running are not completed anymore.
+  Q_EMIT UnRegistered(url_handler);
+
 }
 
 void UrlHandlers::Destroyed(QObject *object) {

@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2015, Nick Lanham <nick@afternight.org>
- * Copyright 2019-2022, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -27,8 +27,11 @@
 #include <QDialog>
 #include <QObject>
 #include <QString>
+#include <QByteArray>
 
 #include "collectionmodel.h"
+
+class QSettings;
 
 class QWidget;
 class QStandardItemModel;
@@ -47,6 +50,8 @@ class SavedGroupingManager : public QDialog {
   static inline constexpr char kVersion[] = "version";
 
   static QString GetSavedGroupingsSettingsGroup(const QString &settings_group);
+  static QString SettingsKey(const QString &name);
+  static void SaveGrouping(QSettings &s, const QString &name, const QByteArray &grouping);
 
   void UpdateModel();
 

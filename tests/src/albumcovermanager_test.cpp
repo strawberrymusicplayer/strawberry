@@ -49,6 +49,9 @@
 #include <QTest>
 #include <QTemporaryDir>
 #include <QDialogButtonBox>
+#include <QMessageBox>
+#include <QTimer>
+#include <QApplication>
 
 #include "test_utils.h"
 
@@ -57,9 +60,9 @@
 #include "core/memorydatabase.h"
 #include "core/taskmanager.h"
 #include "core/networkaccessmanager.h"
-#include "tagreader/tagreaderclient.h"
-#include "tagreader/tagreaderreply.h"
-#include "tagreader/tagreaderresult.h"
+#include "tagger/taggerclient.h"
+#include "tagger/taggerreply.h"
+#include "tagger/taggerresult.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
 #include "covermanager/albumcoverloader.h"
@@ -81,16 +84,16 @@ class AlbumCoverManagerTest : public ::testing::Test {
  protected:
   void SetUp() override {
     // The tag reader runs on its own thread like in the application, saving covers asynchronously requires it.
-    tagreader_client_ = SharedPtr<TagReaderClient>(new TagReaderClient(), [](TagReaderClient *tagreader_client) { tagreader_client->deleteLater(); });
-    tagreader_client_thread_ = new QThread();
-    tagreader_client_->moveToThread(tagreader_client_thread_);
-    tagreader_client_thread_->start();
+    tagger_client_ = SharedPtr<TaggerClient>(new TaggerClient(), [](TaggerClient *tagger_client) { tagger_client->deleteLater(); });
+    tagger_client_thread_ = new QThread();
+    tagger_client_->moveToThread(tagger_client_thread_);
+    tagger_client_thread_->start();
     task_manager_ = make_shared<TaskManager>();
     database_ = make_shared<MemoryDatabase>(nullptr);
     collection_backend_ = make_shared<CollectionBackend>();
     collection_backend_->Init(database_, task_manager_, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
-    albumcover_loader_ = make_shared<AlbumCoverLoader>(tagreader_client_);
-    cover_manager_ = std::make_unique<AlbumCoverManager>(make_shared<NetworkAccessManager>(), collection_backend_, tagreader_client_, albumcover_loader_, make_shared<CurrentAlbumCoverLoader>(albumcover_loader_), make_shared<CoverProviders>(), make_shared<StreamingServices>(), &mainwindow_);
+    albumcover_loader_ = make_shared<AlbumCoverLoader>(tagger_client_);
+    cover_manager_ = std::make_unique<AlbumCoverManager>(make_shared<NetworkAccessManager>(), collection_backend_, tagger_client_, albumcover_loader_, make_shared<CurrentAlbumCoverLoader>(albumcover_loader_), make_shared<CoverProviders>(), make_shared<StreamingServices>(), &mainwindow_);
     cover_manager_->Init();
     // The default cover types.
     SetCoverTypes(AlbumCoverLoaderOptions::Types() << AlbumCoverLoaderOptions::Type::Unset << AlbumCoverLoaderOptions::Type::Embedded << AlbumCoverLoaderOptions::Type::Manual << AlbumCoverLoaderOptions::Type::Automatic);
@@ -100,10 +103,10 @@ class AlbumCoverManagerTest : public ::testing::Test {
     cover_manager_.reset();
     // Release the tag reader before stopping its thread, it's deleted with deleteLater() on its thread.
     albumcover_loader_.reset();
-    tagreader_client_.reset();
-    tagreader_client_thread_->exit();
-    tagreader_client_thread_->wait(5000);
-    delete tagreader_client_thread_;
+    tagger_client_.reset();
+    tagger_client_thread_->exit();
+    tagger_client_thread_->wait(5000);
+    delete tagger_client_thread_;
   }
 
   // Adds an album which shows no cover, like before the thumbnail is loaded.
@@ -129,6 +132,7 @@ class AlbumCoverManagerTest : public ::testing::Test {
 
   void ClickAbort() { cover_manager_->abort_progress_->click(); }
 
+  qsizetype FetchingCovers() const { return cover_manager_->cover_fetching_tasks_.count(); }
   void FetchAlbumCovers() { cover_manager_->FetchAlbumCovers(); }
   void FetchSingleCover() { cover_manager_->FetchSingleCover(); }
   // Finishes fetching one of the covers without finding a cover.
@@ -156,8 +160,8 @@ class AlbumCoverManagerTest : public ::testing::Test {
 
   // Finishes saving the embedded cover to one of the files, like the tag reader does when the cover was saved or saving it failed.
   void FinishEmbeddedCoverSave(const quint64 id, const QUrl &url, const bool success) {
-    TagReaderReplyPtr reply = TagReaderReply::Create<TagReaderReply>(url.toLocalFile());
-    reply->set_result(TagReaderResult(success ? TagReaderResult::ErrorCode::Success : TagReaderResult::ErrorCode::FileOpenError));
+    TaggerReplyPtr reply = TaggerReply::Create<TaggerReply>(url.toLocalFile());
+    reply->set_result(TaggerResult(success ? TaggerResult::ErrorCode::Success : TaggerResult::ErrorCode::FileOpenError));
     cover_manager_->SaveEmbeddedCoverFinished(reply, id, url);
   }
   // Clears the albums, like when another artist is selected.
@@ -169,7 +173,7 @@ class AlbumCoverManagerTest : public ::testing::Test {
   void SetSaveEmbeddedCover() { cover_manager_->album_cover_choice_controller_->set_save_embedded_cover_override(true); }
   void SaveImageToAlbums(const AlbumCoverImageResult &result) {
     Song song = cover_manager_->GetFirstSelectedAsSong();
-    cover_manager_->SaveImageToAlbums(&song, result);
+    cover_manager_->SaveImageToAlbums(song, result);
   }
   bool CoverIsBeingEmbedded(AlbumItem *album_item) const {
     for (const AlbumCoverManager::CoverSave &cover_save : std::as_const(cover_manager_->cover_saves_)) {
@@ -215,8 +219,8 @@ class AlbumCoverManagerTest : public ::testing::Test {
   static constexpr int kRoleCuePath = AlbumCoverManager::Role_CuePath;
 
   QMainWindow mainwindow_;
-  QThread *tagreader_client_thread_ = nullptr;
-  SharedPtr<TagReaderClient> tagreader_client_;
+  QThread *tagger_client_thread_ = nullptr;
+  SharedPtr<TaggerClient> tagger_client_;
   SharedPtr<TaskManager> task_manager_;
   SharedPtr<Database> database_;
   SharedPtr<CollectionBackend> collection_backend_;
@@ -325,6 +329,45 @@ TEST_F(AlbumCoverManagerTest, FetchingAfterAbortCountsOnlyNewCovers) {
   FetchSingleCover();
   EXPECT_EQ(1, ProgressMaximum());
   EXPECT_TRUE(StatusText().contains(u"out of 1"_s)) << StatusText().toStdString();
+
+}
+
+// Regression test: closing the window while fetching covers asks first, also when the application was exiting, and the windows are closed when the shutdown has finished, so when it was canceled, the application kept running without the database.
+TEST_F(AlbumCoverManagerTest, ExitWhileFetchingClosesWithoutAsking) {
+
+  // Answers with "Don't stop!".
+  int asked = 0;
+  QTimer answer_timer;
+  QObject::connect(&answer_timer, &QTimer::timeout, &answer_timer, [&asked]() {
+    QMessageBox *message_box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    if (!message_box) return;
+    ++asked;
+    message_box->done(QMessageBox::AcceptRole);
+  });
+  answer_timer.start(10);
+
+  // The first artist is selected when the window gets the focus, which loads the albums again, so the albums are added after that.
+  cover_manager_->show();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&*cover_manager_));
+  QCoreApplication::processEvents();
+
+  SetAlbum(AddAlbum(), u"Album 1"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/music/album1/song.flac"_s));
+  SetAlbum(AddAlbum(), u"Album 2"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/music/album2/song.flac"_s));
+  FetchAlbumCovers();
+  ASSERT_EQ(2, FetchingCovers());
+
+  // The window is not closed when the user wants to continue fetching the covers.
+  EXPECT_FALSE(cover_manager_->close());
+  EXPECT_EQ(1, asked);
+  EXPECT_TRUE(cover_manager_->isVisible());
+
+  // There are no cover providers, so fetching the covers finished while the question was shown.
+  FetchAlbumCovers();
+  ASSERT_EQ(2, FetchingCovers());
+  cover_manager_->Exit();
+  EXPECT_EQ(1, asked);
+  EXPECT_FALSE(cover_manager_->isVisible());
+  EXPECT_EQ(0, FetchingCovers());
 
 }
 
@@ -592,7 +635,7 @@ TEST_F(AlbumCoverManagerTest, CoverIsSavedToFileForAlbumsWhichCantEmbedCovers) {
   EXPECT_TRUE(flac_album_item->data(kRoleArtEmbedded).toBool());
   EXPECT_TRUE(flac_album_item->data(kRoleArtManual).toUrl().isEmpty());
   QByteArray embedded_cover_data;
-  ASSERT_TRUE(tagreader_client_->LoadCoverDataBlocking(flac_file.fileName(), embedded_cover_data).success());
+  ASSERT_TRUE(tagger_client_->LoadCoverDataBlocking(flac_file.fileName(), embedded_cover_data).success());
   EXPECT_EQ(result.image_data, embedded_cover_data);
 
   // The embedded cover of the CUE sheet album is no longer used, so the new cover file is shown instead of it, the file is not changed.
@@ -670,7 +713,7 @@ TEST_F(AlbumCoverManagerTest, CoverFileForAlbumOnlyChangesTheFilesOfTheAlbum) {
   SaveImageToAlbums(result);
   ASSERT_TRUE(QTest::qWaitFor([this, mp3_album_item]() { return !CoverIsBeingEmbedded(mp3_album_item); }, 10000));
   QByteArray embedded_cover_data;
-  ASSERT_TRUE(tagreader_client_->LoadCoverDataBlocking(mp3_file.fileName(), embedded_cover_data).success());
+  ASSERT_TRUE(tagger_client_->LoadCoverDataBlocking(mp3_file.fileName(), embedded_cover_data).success());
   EXPECT_EQ(result.image_data, embedded_cover_data);
   ASSERT_TRUE(QTest::qWaitFor([this]() { return collection_backend_->GetSongById(2).art_embedded(); }, 10000));
   // The collection is updated asynchronously, give it time to apply a wrong update.
@@ -851,6 +894,36 @@ TEST_F(AlbumCoverManagerTest, DeleteCoverDoesNothingWhenAlbumsChangedWhileAsking
   }
   EXPECT_TRUE(QFile::exists(cover_filename));
   EXPECT_TRUE(ItemHasCover(album_item));
+
+}
+
+// Regression test: the cover manager is closed when quitting, which deleted the albums while the user was asked, which were used when the user answered.
+TEST_F(AlbumCoverManagerTest, DeleteCoverDoesNothingWhenQuittingWhileAsking) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString cover_filename = temp_dir.filePath(u"cover.jpg"_s);
+  QImage image(8, 8, QImage::Format_RGB32);
+  image.fill(Qt::red);
+  ASSERT_TRUE(image.save(cover_filename, "JPG"));
+
+  // The first artist is selected when the window gets the focus, which loads the albums again, so the albums are added after that.
+  cover_manager_->show();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&*cover_manager_));
+  QCoreApplication::processEvents();
+
+  AlbumItem *album_item = AddAlbum();
+  SetAlbum(album_item, u"Album"_s, Song::FileType::FLAC, QUrl::fromLocalFile(temp_dir.filePath(u"song.flac"_s)));
+  album_item->setData(kRoleArtAutomatic, QUrl::fromLocalFile(cover_filename));
+  SetContextMenuItems(QList<QListWidgetItem*>() << album_item);
+
+  {
+    DeleteConfirmationAnswer answer(QDialogButtonBox::Yes, [this]() { cover_manager_->Exit(); });
+    DeleteCover();
+    EXPECT_EQ(1, answer.shown());
+  }
+  EXPECT_FALSE(cover_manager_->isVisible());
+  EXPECT_TRUE(QFile::exists(cover_filename));
 
 }
 

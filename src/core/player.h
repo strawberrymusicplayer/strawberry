@@ -26,6 +26,7 @@
 
 #include <QtGlobal>
 #include <QObject>
+#include <QPointer>
 #include <QMap>
 #include <QDateTime>
 #include <QString>
@@ -55,6 +56,7 @@ class Player : public PlayerInterface {
   Q_OBJECT
 
   friend class PlayerTest;
+  friend class DiscordRichPresenceTest;
 
  public:
   explicit Player(const SharedPtr<TaskManager> task_manager, const SharedPtr<UrlHandlers> url_handlers, const SharedPtr<PlaylistManager> playlist_manager, QObject *parent = nullptr);
@@ -94,6 +96,7 @@ class Player : public PlayerInterface {
   void Next() override;
   void Previous() override;
   void PlayPlaylist(const QString &playlist_name) override;
+  void ActivatePlaylist(const int playlist_id);
   void SetVolumeFromSlider(const int value) override;
   void SetVolumeFromEngine(const uint volume) override;
   void SetMuteFromEngine(const bool mute);
@@ -117,10 +120,11 @@ class Player : public PlayerInterface {
   void ShowOSD() override;
   void TogglePrettyOSD();
 
-  void HandleAuthentication();
-
  private Q_SLOTS:
   void UrlHandlerRegistered(UrlHandler *url_handler) const;
+  void UrlHandlerUnregistered(UrlHandler *url_handler);
+
+  void CurrentItemReplaced(PlaylistItemPtr old_item, PlaylistItemPtr new_item);
 
   void EngineStateChanged(const EngineBase::State);
   void EngineMetadataReceived(const EngineMetadata &engine_metadata);
@@ -131,6 +135,7 @@ class Player : public PlayerInterface {
   void PreviousItem(const EngineBase::TrackChangeFlags change);
 
   void NextInternal(const EngineBase::TrackChangeFlags, const Playlist::AutoScroll autoscroll);
+  void PlayActivePlaylist(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll);
   void PlayPlaylistInternal(const EngineBase::TrackChangeFlags, const Playlist::AutoScroll autoscroll, const QString &playlist_name);
 
   void FatalError();
@@ -140,12 +145,23 @@ class Player : public PlayerInterface {
   void HandleLoadResult(const UrlHandler::LoadResult &result);
 
  private:
-  void ResumePlayback();
+  // Returns false when the playlist of the saved playback isn't open anymore.
+  bool ResumePlayback();
 
   // Returns true if we were supposed to stop after this track.
   bool HandleStopAfter(const Playlist::AutoScroll autoscroll);
 
+  // Plays the next track if NextItem() is waiting for items of a dynamic playlist.
+  void DynamicItemsGenerated();
+
   void UnPause();
+
+  // Returns the state of the current track, also while its URL is loading, when the engine still has the state of the previous track.
+  EngineBase::State PlaybackState() const;
+
+  // Pauses or continues while the URL of the current track is loading, so the track starts paused or playing when it's loaded.
+  void PauseLoadingTrack();
+  void UnPauseLoadingTrack();
 
   void SetMuted(const bool mute);
 
@@ -166,6 +182,7 @@ class Player : public PlayerInterface {
   bool play_requested_;
 
   PlaylistItemPtr current_item_;
+  PlaylistItemPtr preloaded_item_;
 
   bool pause_;
   EngineBase::TrackChangeFlags stream_change_type_;
@@ -189,6 +206,11 @@ class Player : public PlayerInterface {
   qint64 play_end_sec_;
   int playing_start_position_;  // Position when playing the current track was first reported, to reset the error count after it played for a while.
   QUrl invalid_song_pending_url_;  // The track failed to load, and continuing with the next track is queued.
+
+  // The dynamic playlist which had no next track, while more tracks were generated, the next track is played when they are inserted.
+  QPointer<Playlist> next_item_playlist_;
+  EngineBase::TrackChangeFlags next_item_change_;
+  Playlist::AutoScroll next_item_autoscroll_;
 };
 
 #endif  // PLAYER_H

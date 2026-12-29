@@ -21,7 +21,10 @@
 
 #include "config.h"
 
+#include <algorithm>
+
 #include <QtGlobal>
+#include <QCoreApplication>
 #include <QThread>
 #include <QString>
 #include <QStringList>
@@ -67,6 +70,11 @@ void DeleteFiles::Start(const SongList &songs) {
   QObject::connect(thread_, &QThread::finished, thread_, &QThread::deleteLater);
   // This is deleted when the thread finished, not when processing finished, since the thread still uses this when the slot processing the files returns, deleting it in the original thread before that crashes.
   QObject::connect(thread_, &QThread::finished, this, &QObject::deleteLater);
+  // Stop after the current file when the application quits, and wait until deleting was finished, since the thread can't keep running while the application is destroyed.
+  QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, thread_, [thread = thread_]() {
+    thread->requestInterruption();
+    thread->wait();
+  });
 
   moveToThread(thread_);
   thread_->start();
@@ -94,8 +102,8 @@ void DeleteFiles::ProcessSomeFiles() {
     started_ = true;
   }
 
-  // None left?
-  if (progress_ >= songs_.count()) {
+  // None left, or the application is quitting?
+  if (progress_ >= songs_.count() || QThread::currentThread()->isInterruptionRequested()) {
     task_manager_->SetTaskProgress(task_id_, static_cast<quint64>(progress_), static_cast<quint64>(songs_.count()));
 
     // Finishing can fail when all files were deleted, for example when writing the device database fails.
@@ -118,8 +126,8 @@ void DeleteFiles::ProcessSomeFiles() {
 
   // We process files in batches so we can be cancelled part-way through.
 
-  const qint64 n = qMin(static_cast<qint64>(songs_.count()), static_cast<qint64>(progress_ + kBatchSize));
-  for (; progress_ < n; ++progress_) {
+  const qint64 n = std::min(static_cast<qint64>(songs_.count()), static_cast<qint64>(progress_ + kBatchSize));
+  for (; progress_ < n && !QThread::currentThread()->isInterruptionRequested(); ++progress_) {
     task_manager_->SetTaskProgress(task_id_, static_cast<quint64>(progress_), static_cast<quint64>(songs_.count()));
 
     const Song song = songs_.value(progress_);

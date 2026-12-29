@@ -31,7 +31,6 @@
 #include <QSettings>
 #include <QNetworkProxy>
 
-#include "utilities/envutils.h"
 #include "constants/timeconstants.h"
 #include "core/logging.h"
 #include "core/settings.h"
@@ -42,8 +41,6 @@
 #ifdef HAVE_SPOTIFY
 #  include "constants/spotifysettings.h"
 #endif
-
-using namespace Qt::Literals::StringLiterals;
 
 EngineBase::EngineBase(QObject *parent)
     : QObject(parent),
@@ -83,7 +80,6 @@ EngineBase::EngineBase(QObject *parent)
       channels_enabled_(false),
       channels_(0),
       bs2b_enabled_(false),
-      http2_enabled_(true),
       strict_ssl_enabled_(false),
 #ifdef HAVE_SPOTIFY
       spotify_bitrate_(SpotifySettings::kDefaultBitrate),
@@ -218,13 +214,6 @@ void EngineBase::ReloadSettings() {
   fadeout_pause_duration_nanosec_ = (fadeout_pause_duration_ * kNsecPerMsec);
 
   bs2b_enabled_ = s.value(BackendSettings::kBS2B, BackendSettings::kDefaultBS2B).toBool();
-
-  bool http2_enabled = s.value(BackendSettings::kHTTP2, BackendSettings::kDefaultHTTP2).toBool();
-  if (http2_enabled != http2_enabled_) {
-    http2_enabled_ = http2_enabled;
-    Utilities::SetEnv("SOUP_FORCE_HTTP1", http2_enabled_ ? ""_L1 : u"1"_s);
-    qLog(Debug) << "SOUP_FORCE_HTTP1:" << (http2_enabled_ ? "OFF" : "ON");
-  }
 
   strict_ssl_enabled_ = s.value(BackendSettings::kStrictSSL, BackendSettings::kDefaultStrictSSL).toBool();
 

@@ -45,17 +45,11 @@ class SearchField : public QWidget {
   QString text() const;
   QString placeholderText() const;
 
-#ifndef Q_OS_MACOS
-  bool hasFocus() const;
-#endif
-  void setFocus(Qt::FocusReason reason);
-
  public Q_SLOTS:
   void setText(const QString &new_text);
   void setPlaceholderText(const QString &text);
   void clear();
   void selectAll();
-  void setFocus();
 
  Q_SIGNALS:
   void textChanged(const QString &text);

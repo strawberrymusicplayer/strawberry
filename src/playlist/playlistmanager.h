@@ -24,10 +24,14 @@
 
 #include "config.h"
 
+#include <functional>
+
 #include <QtGlobal>
 #include <QObject>
+#include <QPersistentModelIndex>
 #include <QItemSelectionModel>
 #include <QList>
+#include <QModelIndex>
 #include <QMap>
 #include <QSet>
 #include <QString>
@@ -41,7 +45,7 @@
 #include "smartplaylists/playlistgenerator.h"
 
 class TaskManager;
-class TagReaderClient;
+class TaggerClient;
 class UrlHandlers;
 class CollectionBackend;
 class CurrentAlbumCoverLoader;
@@ -55,7 +59,7 @@ class PlaylistManager : public PlaylistManagerInterface {
 
  public:
   explicit PlaylistManager(const SharedPtr<TaskManager> task_manager,
-                           const SharedPtr<TagReaderClient> tagreader_client,
+                           const SharedPtr<TaggerClient> tagger_client,
                            const SharedPtr<UrlHandlers> url_handlers,
                            const SharedPtr<PlaylistBackend> playlist_backend,
                            const SharedPtr<CollectionBackend> collection_backend,
@@ -63,6 +67,8 @@ class PlaylistManager : public PlaylistManagerInterface {
                            QObject *parent = nullptr);
 
   ~PlaylistManager() override;
+
+  void ReloadSettings();
 
   int current_id() const override { return current_; }
   int active_id() const override { return active_; }
@@ -83,6 +89,8 @@ class PlaylistManager : public PlaylistManagerInterface {
   QItemSelection selection(const int id) const override;
   QItemSelection current_selection() const override { return selection(current_id()); }
   QItemSelection active_selection() const override { return selection(active_id()); }
+  // The index which was current in the view when the playlist was shown the last time, or an invalid index.
+  QModelIndex view_index(const int id) const;
 
   QString GetPlaylistName(const int index) const override { return playlists_[index].name; }
   bool IsPlaylistFavorite(const int index) const { return playlists_[index].p->is_favorite(); }
@@ -96,11 +104,15 @@ class PlaylistManager : public PlaylistManagerInterface {
   PlaylistContainer *playlist_container() const override { return playlist_container_; }
 
   // Saves the changes of the playlists waiting to be saved, before the playlist backend exits.
-  // Playlists still being restored are saved when they are restored, PendingPlaylistsSaved() is emitted when all playlists are saved.
+  // Playlists still being restored are saved when they are restored, PendingPlaylistsSaved() is emitted when all playlists are saved, and the playlists being saved to files are written.
   void SavePendingPlaylistsAsync();
 
+  // Calls the function with all the songs of the playlist, also when it's closed, still restoring, or could not be restored, then the saved songs are read from the database first.
+  // The function is called directly when the playlist is restored, and with success set to false when the songs could not be read.
+  void LoadSongs(const int id, const std::function<void(const bool success, const SongList &songs)> &finished);
+
  public Q_SLOTS:
-  void New(const QString &name, const SongList &songs = SongList(), const QString &special_type = QString()) override;
+  bool New(const QString &name, const SongList &songs = SongList(), const QString &special_type = QString()) override;
   void Load(const QString &filename) override;
   void Save(const int id, const QString &playlist_name, const QString &filename, const PlaylistSettings::PathType path_type) override;
   // Display a file dialog to let user choose a file before saving the file
@@ -115,6 +127,9 @@ class PlaylistManager : public PlaylistManagerInterface {
   void SetCurrentPlaylist(const int id) override;
   void SetActivePlaylist(const int id) override;
   void SetActiveToCurrent() override;
+  // Makes the playlist of the index active, the index is either from the playlist or from its filter.
+  // Returns the row in the playlist, or -1 when the index is not from an open playlist, then the active playlist is not changed.
+  int SetActiveToPlaylistOfIndex(const QModelIndex &idx);
 
   void SelectionChanged(const QItemSelection &selection) override;
 
@@ -157,9 +172,9 @@ class PlaylistManager : public PlaylistManagerInterface {
   void OneOfPlaylistsQueueChanged();
   void UpdateSummaryText();
   void UpdateCollectionSongs(const SongList &songs);
-  void ItemsLoadedForSavePlaylist(const QString &playlist_name, const SongList &songs, const QString &filename, const PlaylistSettings::PathType path_type);
   void PlaylistLoadingFinished(Playlist *playlist);
   void ClosedPlaylistSaved(const int id, const quint64 sequence);
+  void NewDynamicPlaylist(const QString &name, PlaylistGeneratorPtr generator, const bool play_now, const bool enqueue, const bool enqueue_next);
 
  private:
   Playlist *AddPlaylist(const int id, const QString &name, const QString &special_type, const QString &ui_path, const bool favorite);
@@ -175,20 +190,27 @@ class PlaylistManager : public PlaylistManagerInterface {
   // Deletes the kept closed playlist without saving it, when it's removed.
   void DeleteClosedPlaylist(const int id);
   // Shows the file dialog for saving a playlist, and returns the file name, or an empty string if it was cancelled.
-  QString GetSaveFileName(const QString &filename, const QString &filters, QString *selected_filter) const;
+  QString GetSaveFileName(const QString &filename, const QString &filters, QString &selected_filter) const;
+  // Makes exiting wait until the playlist is restored and its pending changes are saved, or until it's deleted.
+  void WaitForRestoreAndSave(Playlist *playlist);
+  void SavePendingWhenRestored(Playlist *playlist);
   void PendingPlaylistSaved(Playlist *playlist);
+  void FileSaveFinished();
+  // Saves the changes made while waiting, and emits PendingPlaylistsSaved() when exiting and nothing is left to wait for.
+  void CheckPendingPlaylistsSaved();
 
  private:
   struct Data {
-    explicit Data(Playlist *_p = nullptr, const QString &_name = QString()) : p(_p), name(_name), scroll_position(0) {}
+    explicit Data(Playlist *_p = nullptr, const QString &_name = QString()) : p(_p), name(_name), scroll_position(-1) {}
     Playlist *p;
     QString name;
-    QItemSelection selection;
+    QList<QPersistentModelIndex> selected_rows;
+    QPersistentModelIndex view_index;
     int scroll_position;
   };
 
   const SharedPtr<TaskManager> task_manager_;
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
   const SharedPtr<UrlHandlers> url_handlers_;
   const SharedPtr<PlaylistBackend> playlist_backend_;
   const SharedPtr<CollectionBackend> collection_backend_;
@@ -209,6 +231,8 @@ class PlaylistManager : public PlaylistManagerInterface {
   int current_;
   int active_;
 
+  bool auto_sort_;
+
   // Closed favorite playlists, kept until their pending changes are saved, they are used again when they are opened before that.
   struct ClosedPlaylist {
     Playlist *playlist;
@@ -216,11 +240,19 @@ class PlaylistManager : public PlaylistManagerInterface {
     quint64 save_sequence;
     // The save generation of the playlist when the save notification was queued.
     quint64 save_generation;
-    // The connection saving the playlist when it's restored, disconnected when it's opened again or removed before that.
-    QMetaObject::Connection restore_done_connection;
+    // The connection saving the playlist when it's restored, or when the songs still being loaded are added, disconnected when it's opened again or removed before that.
+    QMetaObject::Connection wait_connection;
   };
   QMap<int, ClosedPlaylist> closed_playlists_;
   quint64 save_sequence_;
+
+  // All the playlists which have been open since startup, also when they are closed now.
+  QSet<int> opened_playlist_ids_;
+
+  // The number of playlists being saved to files which are waiting for their songs to be read.
+  int pending_file_saves_;
+  // Set when exiting, until PendingPlaylistsSaved() is emitted.
+  bool saving_pending_playlists_;
 };
 
 #endif  // PLAYLISTMANAGER_H

@@ -37,6 +37,12 @@
 #include <QSizePolicy>
 #include <QMenu>
 #include <QAction>
+#include <QAbstractTextDocumentLayout>
+#include <QApplication>
+#include <QCoreApplication>
+#include <QMouseEvent>
+#include <QCursor>
+#include <QScrollBar>
 #include <QFontDatabase>
 #include <QVBoxLayout>
 #include <QGridLayout>
@@ -61,6 +67,7 @@
 #include "core/iconloader.h"
 #include "core/settings.h"
 #include "core/player.h"
+#include "playlist/playlistitem.h"
 #include "engine/enginebase.h"
 #include "utilities/strutils.h"
 #include "utilities/timeutils.h"
@@ -79,7 +86,22 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
+
 constexpr qint64 kSyncedLyricsMaxUpdateTimeMs = 250;
+
+constexpr char kSongCount[] = QT_TRANSLATE_N_NOOP("ContextView", "%n song(s)");
+constexpr char kArtistCount[] = QT_TRANSLATE_N_NOOP("ContextView", "%n artist(s)");
+constexpr char kAlbumCount[] = QT_TRANSLATE_N_NOOP("ContextView", "%n album(s)");
+
+QString CountText(const char *source_text, const int count, const QString &english_singular, const QString &english_plural) {
+
+  const QString text = QCoreApplication::translate("ContextView", source_text, nullptr, count);
+  if (text != QString::fromLatin1(source_text).replace("%n"_L1, QString::number(count))) return text;
+
+  return (count == 1 ? english_singular : english_plural).arg(count);
+
+}
+
 }  // namespace
 
 ContextView::ContextView(QWidget *parent)
@@ -124,6 +146,7 @@ ContextView::ContextView(QWidget *parent)
       lyrics_tried_(false),
       lyrics_id_(-1),
       synced_lyrics_enabled_(ContextSettings::kDefaultSyncedLyrics),
+      synced_lyrics_click_to_seek_(ContextSettings::kDefaultSyncedLyricsClickToSeek),
       synced_lyrics_bold_(ContextSettings::kDefaultSyncedLyricsBold),
       synced_lyrics_italic_(ContextSettings::kDefaultSyncedLyricsItalic),
       synced_lyrics_line_(-1),
@@ -175,6 +198,7 @@ ContextView::ContextView(QWidget *parent)
   // Stopped
 
   label_stop_summary_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+  label_stop_summary_->setTextFormat(Qt::RichText);
 
   layout_stop_->setContentsMargins(0, 0, 0, 0);
   layout_stop_->addWidget(label_stop_summary_);
@@ -221,6 +245,16 @@ ContextView::ContextView(QWidget *parent)
   textedit_play_lyrics_->setContextMenuPolicy(Qt::CustomContextMenu);
   QObject::connect(textedit_play_lyrics_, &QWidget::customContextMenuRequested, this, &ContextView::LyricsContextMenu);
   textedit_play_lyrics_->hide();
+  textedit_play_lyrics_->viewport()->installEventFilter(this);
+  textedit_play_lyrics_->setMouseTracking(true);
+  textedit_play_lyrics_->viewport()->setMouseTracking(true);
+
+  QObject::connect(textedit_play_lyrics_, &QTextEdit::selectionChanged, this, [this]() {
+    if (textedit_play_lyrics_->textCursor().hasSelection()) CancelLyricsClick();
+  });
+  QObject::connect(scrollarea_->verticalScrollBar(), &QScrollBar::valueChanged, this, &ContextView::CancelLyricsClick);
+  QObject::connect(textedit_play_lyrics_->verticalScrollBar(), &QScrollBar::valueChanged, this, &ContextView::CancelLyricsClick);
+  QObject::connect(textedit_play_lyrics_->horizontalScrollBar(), &QScrollBar::valueChanged, this, &ContextView::CancelLyricsClick);
 
   layout_play_->setContentsMargins(0, 0, 0, 0);
   layout_play_->addWidget(widget_play_data_);
@@ -303,7 +337,7 @@ void ContextView::dragEnterEvent(QDragEnterEvent *e) {
 void ContextView::dropEvent(QDropEvent *e) {
 
   if (song_playing_.is_valid()) {
-    album_cover_choice_controller_->SaveCover(&song_playing_, e);
+    album_cover_choice_controller_->SaveCover(song_playing_, e);
   }
 
   QWidget::dropEvent(e);
@@ -333,10 +367,21 @@ void ContextView::contextMenuEvent(QContextMenuEvent *e) {
 
 }
 
-void ContextView::LyricsContextMenu(const QPoint &pos) {
+void ContextView::LyricsContextMenu(const QPoint pos) {
 
   QMenu *menu = textedit_play_lyrics_->createStandardContextMenu(pos);
   menu->setAttribute(Qt::WA_DeleteOnClose);
+
+  // The position is in the coordinates of the viewport, like the mouse events.
+  const std::optional<qsizetype> line = SyncedLyricsLineAt(pos);
+  if (line && SyncedLyricsSeekPosition(*line)) {
+    action_seek_to_line_ = new QAction(IconLoader::Load(u"media-playback-start"_s), tr("Seek to line"), menu);
+    QObject::connect(action_seek_to_line_, &QAction::triggered, this, [this, line]() { SeekToSyncedLyricsLine(*line); });
+    QAction *first_action = menu->actions().value(0);
+    menu->insertAction(first_action, action_seek_to_line_);
+    menu->insertSeparator(first_action);
+  }
+
   if (action_edit_lyrics_ && song_playing_.is_valid() && song_playing_.IsEditable()) {
     menu->addSeparator();
     menu->addAction(action_edit_lyrics_);
@@ -401,6 +446,7 @@ void ContextView::ReloadSettings() {
   action_show_lyrics_->setChecked(s.value(ContextSettings::kSongLyrics, ContextSettings::kDefaultSongLyrics).toBool());
   action_search_lyrics_->setChecked(s.value(ContextSettings::kSearchLyrics, ContextSettings::kDefaultSearchLyrics).toBool());
   synced_lyrics_enabled_ = s.value(ContextSettings::kSyncedLyrics, ContextSettings::kDefaultSyncedLyrics).toBool();
+  synced_lyrics_click_to_seek_ = s.value(ContextSettings::kSyncedLyricsClickToSeek, ContextSettings::kDefaultSyncedLyricsClickToSeek).toBool();
   // Font sizes which are not positive, for example from an edited configuration file, fall back to the defaults.
   qreal font_size_headline = s.value(ContextSettings::kFontSizeHeadline, ContextSettings::kDefaultFontSizeHeadline).toReal();
   if (font_size_headline <= 0) font_size_headline = ContextSettings::kDefaultFontSizeHeadline;
@@ -455,6 +501,9 @@ void ContextView::Paused() {
 
 void ContextView::Stopped() {
 
+  CancelLyricsClick();
+  DisableSeekToLine();
+
   song_playing_ = Song();
   widget_album_->set_song_playing(song_playing_);
   song_prev_ = Song();
@@ -474,13 +523,6 @@ void ContextView::Stopped() {
 
 }
 
-void ContextView::Error() {
-
-  // Playback stopped because of an error, Playing() reschedules if playback starts again.
-  timer_synced_lyrics_->stop();
-
-}
-
 void ContextView::Seeked(const qint64 microseconds) {
 
   // Update the active line right away from the seek position, seeking is asynchronous, so the engine can still report the position before seeking.
@@ -497,6 +539,8 @@ void ContextView::SongChanged(const Song &song) {
     UpdateSong(song);
   }
   else {
+    CancelLyricsClick();
+    DisableSeekToLine();
     song_prev_ = song_playing_;
     song_playing_ = song;
     widget_album_->set_song_playing(song_playing_);
@@ -529,11 +573,18 @@ void ContextView::SearchLyrics() {
 
 void ContextView::FadeStopFinished() {
 
+  // A song can start while fading to the stopped cover, before its own cover is loaded, the song is still shown then.
+  if (song_playing_.is_valid()) return;
+
   widget_stacked_->setCurrentWidget(widget_stop_);
   NoSong();
   ResetSong();
   widget_stacked_->updateGeometry();
 
+}
+
+QString ContextView::LyricsProviderText(const QString &provider) {
+  return tr("(Lyrics from %1)").arg(provider);
 }
 
 QString ContextView::DataLabelText(const int value, const QString &suffix) {
@@ -570,16 +621,11 @@ void ContextView::NoSong() {
   textedit_top_->SetText(tr("No song playing"));
 
   QString html;
-  if (collectionview_->TotalSongs() == 1) html += tr("%1 song").arg(collectionview_->TotalSongs());
-  else html += tr("%1 songs").arg(collectionview_->TotalSongs());
+  html += CountText(kSongCount, collectionview_->TotalSongs(), u"%1 song"_s, u"%1 songs"_s);
   html += "<br />"_L1;
-
-  if (collectionview_->TotalArtists() == 1) html += tr("%1 artist").arg(collectionview_->TotalArtists());
-  else html += tr("%1 artists").arg(collectionview_->TotalArtists());
+  html += CountText(kArtistCount, collectionview_->TotalArtists(), u"%1 artist"_s, u"%1 artists"_s);
   html += "<br />"_L1;
-
-  if (collectionview_->TotalAlbums() == 1) html += tr("%1 album").arg(collectionview_->TotalAlbums());
-  else html += tr("%1 albums").arg(collectionview_->TotalAlbums());
+  html += CountText(kAlbumCount, collectionview_->TotalAlbums(), u"%1 album"_s, u"%1 albums"_s);
   html += "<br />"_L1;
 
   label_stop_summary_->setFont(font_normal_);
@@ -601,7 +647,7 @@ void ContextView::UpdateFonts() {
 void ContextView::SetSong() {
 
   textedit_top_->setFont(font_headline_);
-  textedit_top_->SetText(QStringLiteral("<b>%1</b><br />%2").arg(Utilities::ReplaceMessage(title_fmt_, song_playing_, u"<br />"_s, true), Utilities::ReplaceMessage(summary_fmt_, song_playing_, u"<br />"_s, true)));
+  textedit_top_->SetText(QStringLiteral("<b>%1</b><br />%2").arg(song_playing_.ReplaceMessage(title_fmt_, u"<br />"_s, Song::HtmlEscape::Yes), song_playing_.ReplaceMessage(summary_fmt_, u"<br />"_s, Song::HtmlEscape::Yes)));
 
   label_stop_summary_->clear();
 
@@ -620,8 +666,8 @@ void ContextView::SetSong() {
     widget_play_data_->show();
     SetDataLabel(label_filetype_title_, label_filetype_, song_playing_.TextForFiletype());
     SetDataLabel(label_length_title_, label_length_, song_playing_.length_nanosec() <= 0 ? QString() : Utilities::PrettyTimeNanosec(song_playing_.length_nanosec()));
-    SetDataLabel(label_samplerate_title_, label_samplerate_, DataLabelText(song_playing_.samplerate(), u"Hz"_s));
-    SetDataLabel(label_bitdepth_title_, label_bitdepth_, DataLabelText(song_playing_.bitdepth(), u"Bit"_s));
+    SetDataLabel(label_samplerate_title_, label_samplerate_, DataLabelText(song_playing_.samplerate(), tr("Hz")));
+    SetDataLabel(label_bitdepth_title_, label_bitdepth_, DataLabelText(song_playing_.bitdepth(), tr("Bit")));
     SetDataLabel(label_bitrate_title_, label_bitrate_, DataLabelText(song_playing_.bitrate(), tr("kbps")));
     spacer_play_data_->changeSize(20, 20, QSizePolicy::Fixed);
   }
@@ -644,7 +690,7 @@ void ContextView::SetSong() {
 
 void ContextView::UpdateSong(const Song &song) {
 
-  const QString top_text = QStringLiteral("<b>%1</b><br />%2").arg(Utilities::ReplaceMessage(title_fmt_, song, u"<br />"_s, true), Utilities::ReplaceMessage(summary_fmt_, song, u"<br />"_s, true));
+  const QString top_text = QStringLiteral("<b>%1</b><br />%2").arg(song.ReplaceMessage(title_fmt_, u"<br />"_s, Song::HtmlEscape::Yes), song.ReplaceMessage(summary_fmt_, u"<br />"_s, Song::HtmlEscape::Yes));
   if (top_text != textedit_top_->Text()) {
     textedit_top_->SetText(top_text);
   }
@@ -657,10 +703,10 @@ void ContextView::UpdateSong(const Song &song) {
       SetDataLabel(label_length_title_, label_length_, song.length_nanosec() <= 0 ? QString() : Utilities::PrettyTimeNanosec(song.length_nanosec()));
     }
     if (song.samplerate() != song_playing_.samplerate()) {
-      SetDataLabel(label_samplerate_title_, label_samplerate_, DataLabelText(song.samplerate(), u"Hz"_s));
+      SetDataLabel(label_samplerate_title_, label_samplerate_, DataLabelText(song.samplerate(), tr("Hz")));
     }
     if (song.bitdepth() != song_playing_.bitdepth()) {
-      SetDataLabel(label_bitdepth_title_, label_bitdepth_, DataLabelText(song.bitdepth(), u"Bit"_s));
+      SetDataLabel(label_bitdepth_title_, label_bitdepth_, DataLabelText(song.bitdepth(), tr("Bit")));
     }
     if (song.bitrate() != song_playing_.bitrate()) {
       SetDataLabel(label_bitrate_title_, label_bitrate_, DataLabelText(song.bitrate(), tr("kbps")));
@@ -696,7 +742,7 @@ void ContextView::UpdateLyrics(const quint64 id, const LyricsSearchResult &resul
 
   // Fetched lyrics are kept apart from the lyrics from the tags, so the tags are still used if the settings change.
   if (result.lyrics.isEmpty() && result.synced_lyrics.isEmpty()) {
-    fetched_lyrics_ = "No lyrics found.\n"_L1;
+    fetched_lyrics_ = tr("No lyrics found.") + u'\n';
     fetched_synced_lyrics_.clear();
     fetched_lyrics_provider_.clear();
   }
@@ -718,6 +764,7 @@ void ContextView::UpdateLyrics(const quint64 id, const LyricsSearchResult &resul
 void ContextView::SetLyricsText() {
 
   if (!action_show_lyrics_->isChecked()) {
+    DisableSeekToLine();
     synced_lyrics_lines_.clear();
     synced_lyrics_line_ = -1;
     synced_lyrics_shown_.clear();
@@ -732,7 +779,7 @@ void ContextView::SetLyricsText() {
   QString synced_lyrics;
   QString synced_lyrics_provider;
   if (synced_lyrics_enabled_) {
-    const std::optional<Utilities::LRCLines> &tag_lrc_lines = ParseSyncedLyrics(&parsed_tag_synced_lyrics_, synced_lyrics_);
+    const std::optional<Utilities::LRCLines> &tag_lrc_lines = ParseSyncedLyrics(parsed_tag_synced_lyrics_, synced_lyrics_);
     if (tag_lrc_lines.has_value() && !tag_lrc_lines->isEmpty()) {
       lrc_lines = &*tag_lrc_lines;
       synced_lyrics = synced_lyrics_;
@@ -740,7 +787,7 @@ void ContextView::SetLyricsText() {
       synced_lyrics_offset_msec_ = song_playing_.beginning_nanosec() / kNsecPerMsec;
     }
     else {
-      const std::optional<Utilities::LRCLines> &fetched_lrc_lines = ParseSyncedLyrics(&parsed_fetched_synced_lyrics_, fetched_synced_lyrics_);
+      const std::optional<Utilities::LRCLines> &fetched_lrc_lines = ParseSyncedLyrics(parsed_fetched_synced_lyrics_, fetched_synced_lyrics_);
       if (fetched_lrc_lines.has_value() && !fetched_lrc_lines->isEmpty()) {
         lrc_lines = &*fetched_lrc_lines;
         synced_lyrics = fetched_synced_lyrics_;
@@ -765,6 +812,7 @@ void ContextView::SetLyricsText() {
     return;
   }
 
+  DisableSeekToLine();
   synced_lyrics_lines_.clear();
   synced_lyrics_line_ = -1;
   synced_lyrics_shown_.clear();
@@ -777,7 +825,7 @@ void ContextView::SetLyricsText() {
   else if (!fetched_lyrics_.isEmpty()) {
     text = fetched_lyrics_;
     if (!fetched_lyrics_provider_.isEmpty()) {
-      text += "\n\n(Lyrics from "_L1 + fetched_lyrics_provider_ + ")\n"_L1;
+      text += "\n\n"_L1 + LyricsProviderText(fetched_lyrics_provider_) + u'\n';
     }
   }
 
@@ -793,18 +841,21 @@ void ContextView::SetLyricsText() {
 
 }
 
-const std::optional<Utilities::LRCLines> &ContextView::ParseSyncedLyrics(ParsedSyncedLyrics *parsed_synced_lyrics, const QString &synced_lyrics) {
+const std::optional<Utilities::LRCLines> &ContextView::ParseSyncedLyrics(ParsedSyncedLyrics &parsed_synced_lyrics, const QString &synced_lyrics) {
 
-  if (synced_lyrics != parsed_synced_lyrics->synced_lyrics) {
-    parsed_synced_lyrics->synced_lyrics = synced_lyrics;
-    parsed_synced_lyrics->lrc_lines = Utilities::ParseLRC(synced_lyrics);
+  if (synced_lyrics != parsed_synced_lyrics.synced_lyrics) {
+    parsed_synced_lyrics.synced_lyrics = synced_lyrics;
+    parsed_synced_lyrics.lrc_lines = Utilities::ParseLRC(synced_lyrics);
   }
 
-  return parsed_synced_lyrics->lrc_lines;
+  return parsed_synced_lyrics.lrc_lines;
 
 }
 
 void ContextView::SetSyncedLyricsText(const QString &provider) {
+
+  CancelLyricsClick();
+  DisableSeekToLine();
 
   // One block per line, so the block number is the line number when marking the active line.
   // Characters which insertText() turns into a new block are replaced, otherwise the block numbers would no longer match the lines.
@@ -823,10 +874,161 @@ void ContextView::SetSyncedLyricsText(const QString &provider) {
   if (!provider.isEmpty()) {
     cursor.insertBlock();
     cursor.insertBlock();
-    cursor.insertText("(Lyrics from "_L1 + provider + u')', char_format);
+    cursor.insertText(LyricsProviderText(provider), char_format);
   }
 
   textedit_play_lyrics_->updateGeometry();
+  UpdateLyricsCursor(textedit_play_lyrics_->viewport()->mapFromGlobal(QCursor::pos()));
+
+}
+
+std::optional<qsizetype> ContextView::SyncedLyricsLineAt(const QPoint position) const {
+
+  if (synced_lyrics_lines_.isEmpty() || !textedit_play_lyrics_->viewport()->rect().contains(position)) return std::nullopt;
+
+  const QPointF document_position = QPointF(position) + QPointF(textedit_play_lyrics_->horizontalScrollBar()->value(), textedit_play_lyrics_->verticalScrollBar()->value());
+  const int text_position = textedit_play_lyrics_->document()->documentLayout()->hitTest(document_position, Qt::ExactHit);
+  if (text_position < 0) return std::nullopt;
+
+  const QTextBlock block = textedit_play_lyrics_->document()->findBlock(text_position);
+  if (!block.isValid()) return std::nullopt;
+
+  const qsizetype line = block.blockNumber();
+  // Exclude the provider attribution and any blocks outside the synchronized lyrics.
+  if (line < 0 || line >= synced_lyrics_lines_.size()) return std::nullopt;
+
+  return line;
+
+}
+
+std::optional<quint64> ContextView::SyncedLyricsSeekPosition(const qsizetype line) const {
+
+  if (!player_ || line < 0 || line >= synced_lyrics_lines_.size()) return std::nullopt;
+  if (player_->GetState() != EngineBase::State::Playing && player_->GetState() != EngineBase::State::Paused) return std::nullopt;
+  const PlaylistItemPtr item = player_->GetCurrentItem();
+  if (!item || (item->options() & PlaylistItem::Option::SeekDisabled)) return std::nullopt;
+
+  const qint64 length_nanosec = player_->engine()->length_nanosec();
+  const qint64 position_msec = static_cast<qint64>(synced_lyrics_lines_.at(line).time) - synced_lyrics_offset_msec_;
+  // Tagged CUE lyrics can include lines belonging to other tracks in the same media file.
+  if (length_nanosec <= 0 || position_msec < 0 || position_msec > length_nanosec / kNsecPerMsec) return std::nullopt;
+
+  return static_cast<quint64>(position_msec * kNsecPerMsec);
+
+}
+
+void ContextView::UpdateLyricsCursor(const QPoint position) {
+
+  lyrics_cursor_shape_ = Qt::IBeamCursor;
+  // Without seeking by clicking a line, the synchronized lyrics are like other text.
+  if (!synced_lyrics_lines_.isEmpty() && synced_lyrics_click_to_seek_) {
+    const std::optional<qsizetype> line = SyncedLyricsLineAt(position);
+    lyrics_cursor_shape_ = line && SyncedLyricsSeekPosition(*line) ? Qt::PointingHandCursor : Qt::ArrowCursor;
+  }
+  if (textedit_play_lyrics_->viewport()->cursor().shape() != lyrics_cursor_shape_) {
+    textedit_play_lyrics_->viewport()->setCursor(lyrics_cursor_shape_);
+  }
+
+}
+
+void ContextView::SeekToSyncedLyricsLine(const qsizetype line) {
+
+  const std::optional<quint64> position = SyncedLyricsSeekPosition(line);
+  if (!position) return;
+
+  // Return keyboard focus to the view so playback keys reach MainWindow instead of QTextEdit.
+  setFocus(Qt::MouseFocusReason);
+  player_->SeekToNanosec(*position);
+
+}
+
+void ContextView::DisableSeekToLine() {
+
+  // The line number is only valid for the lyrics which were shown, the same line number in the lyrics of the next song would seek in that song.
+  if (action_seek_to_line_) action_seek_to_line_->setEnabled(false);
+
+}
+
+void ContextView::CancelLyricsClick() {
+
+  lyrics_click_.reset();
+
+}
+
+bool ContextView::eventFilter(QObject *watched, QEvent *event) {
+
+  if (watched != textedit_play_lyrics_->viewport()) return QWidget::eventFilter(watched, event);
+  // QTextEdit changes its viewport cursor during mouse handling; retain the lyric hover cursor.
+  if (event->type() == QEvent::CursorChange) {
+    if (synced_lyrics_lines_.isEmpty() || !synced_lyrics_click_to_seek_) lyrics_cursor_shape_ = Qt::IBeamCursor;
+    if (textedit_play_lyrics_->viewport()->cursor().shape() != lyrics_cursor_shape_) {
+      textedit_play_lyrics_->viewport()->setCursor(lyrics_cursor_shape_);
+    }
+    return QWidget::eventFilter(watched, event);
+  }
+  if (synced_lyrics_lines_.isEmpty() || !synced_lyrics_click_to_seek_) {
+    CancelLyricsClick();
+    UpdateLyricsCursor(textedit_play_lyrics_->viewport()->mapFromGlobal(QCursor::pos()));
+    return QWidget::eventFilter(watched, event);
+  }
+
+  switch (event->type()) {
+    case QEvent::MouseButtonPress:{
+      CancelLyricsClick();
+      const QMouseEvent *mouse_event = static_cast<QMouseEvent*>(event);
+      if (mouse_event->button() != Qt::LeftButton || mouse_event->modifiers() != Qt::NoModifier) break;
+
+      const QPoint position = mouse_event->position().toPoint();
+      const std::optional<qsizetype> line = SyncedLyricsLineAt(position);
+      if (line && SyncedLyricsSeekPosition(*line)) lyrics_click_ = LyricsClick{position, *line};
+      break;
+    }
+
+    case QEvent::MouseMove:{
+      const QMouseEvent *mouse_event = static_cast<QMouseEvent*>(event);
+      UpdateLyricsCursor(mouse_event->position().toPoint());
+      if (!lyrics_click_) break;
+      const QPoint distance = mouse_event->position().toPoint() - lyrics_click_->position;
+      if (!mouse_event->buttons().testFlag(Qt::LeftButton) || mouse_event->modifiers() != Qt::NoModifier || distance.manhattanLength() >= QApplication::startDragDistance()) {
+        CancelLyricsClick();
+      }
+      break;
+    }
+
+    case QEvent::MouseButtonRelease:{
+      if (!lyrics_click_) break;
+      const LyricsClick press = *lyrics_click_;
+      CancelLyricsClick();
+      const QMouseEvent *mouse_event = static_cast<QMouseEvent*>(event);
+      if (mouse_event->button() != Qt::LeftButton || mouse_event->modifiers() != Qt::NoModifier || textedit_play_lyrics_->textCursor().hasSelection()) break;
+
+      const QPoint position = mouse_event->position().toPoint();
+      if ((position - press.position).manhattanLength() >= QApplication::startDragDistance()) break;
+      const std::optional<qsizetype> line = SyncedLyricsLineAt(position);
+      if (!line || *line != press.line) break;
+
+      SeekToSyncedLyricsLine(*line);
+      break;
+    }
+
+    case QEvent::Enter:{
+      UpdateLyricsCursor(textedit_play_lyrics_->viewport()->mapFromGlobal(QCursor::pos()));
+      break;
+    }
+
+    case QEvent::Wheel:
+    case QEvent::Hide:
+    case QEvent::Resize:
+    case QEvent::UngrabMouse:{
+      CancelLyricsClick();
+      break;
+    }
+
+    default:
+      break;
+  }
+
+  return QWidget::eventFilter(watched, event);
 
 }
 

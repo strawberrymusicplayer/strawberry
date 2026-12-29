@@ -129,8 +129,9 @@ TEST_F(PlaylistParserCueTest, PLSTrackAfterFile) {
   ASSERT_EQ(1, songs.count());
   EXPECT_EQ(2, songs[0].track());
   EXPECT_EQ(MakeCueSong(2).beginning_nanosec(), songs[0].beginning_nanosec());
-  EXPECT_EQ(u"Other title"_s, songs[0].title());
-  EXPECT_EQ(7 * 1'000'000'000LL, songs[0].length_nanosec());
+  // The song is in the collection, so it keeps the title and length from the collection, the length in whole seconds would cut the CUE track.
+  EXPECT_EQ(MakeCueSong(2).title(), songs[0].title());
+  EXPECT_EQ(MakeCueSong(2).length_nanosec(), songs[0].length_nanosec());
 
 }
 

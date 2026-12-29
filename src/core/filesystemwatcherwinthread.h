@@ -24,6 +24,7 @@
 
 #include <QThread>
 #include <QMutex>
+#include <QWaitCondition>
 #include <QList>
 #include <QMap>
 #include <QString>
@@ -37,10 +38,12 @@ class FileSystemWatcherWinThread : public QThread {
   explicit FileSystemWatcherWinThread();
   ~FileSystemWatcherWinThread() override;
 
-  // All of these are called from the owning FileSystemWatcherWin's thread.
+  // These are called with the mutex of the owning FileSystemWatcherWin locked, from its thread, or from the thread of a device notification.
   bool AddPath(const QString &path, HANDLE handle);
   bool RemovePath(const QString &path);
   bool IsEmpty();
+  // Waits until the worker has closed the handles of the removed paths.
+  void WaitForClosedHandles();
   void Stop();
 
  Q_SIGNALS:
@@ -55,6 +58,7 @@ class FileSystemWatcherWinThread : public QThread {
   void ClosePending();
 
   QMutex mutex_;
+  QWaitCondition handles_closed_;
   QList<HANDLE> handles_;  // handles_[0] is the wakeup event, the rest are notification handles.
   QMap<QString, HANDLE> handle_from_path_;
   QMap<HANDLE, QString> path_from_handle_;

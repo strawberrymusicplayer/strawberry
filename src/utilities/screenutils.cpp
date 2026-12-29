@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2023, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2023-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -17,20 +17,13 @@
  *
  */
 
-#include <QGuiApplication>
+#include <QRect>
 #include <QWidget>
 #include <QScreen>
-#include <QWindow>
 
 #include "screenutils.h"
 
 namespace Utilities {
-
-QScreen *GetScreen(QWidget *widget) {
-
-  return widget->screen();
-
-}
 
 void CenterWidgetOnScreen(QScreen *screen, QWidget *widget) {
 

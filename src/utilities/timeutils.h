@@ -1,7 +1,7 @@
 /*
  * Strawberry Music Player
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -28,7 +28,7 @@
 
 namespace Utilities {
 
-QString PrettyTime(int seconds);
+QString PrettyTime(const qint64 seconds);
 QString PrettyTimeDelta(const int seconds);
 QString PrettyTimeNanosec(const qint64 nanoseconds);
 QString WordyTime(const quint64 seconds);

@@ -24,6 +24,8 @@
 
 #include "config.h"
 
+#include <vector>
+
 #include <QtGlobal>
 #include <QDataStream>
 #include <QByteArray>
@@ -64,7 +66,14 @@ class CommandlineOptions {
     ResizeWindow = 10
   };
 
-  bool Parse();
+  enum class ParseResult {
+    Run,
+    Exit,
+    Error,
+    CreateFingerprint
+  };
+
+  ParseResult Parse();
 
   bool is_empty() const;
   bool contains_play_options() const;
@@ -83,13 +92,14 @@ class CommandlineOptions {
   QString log_levels() const { return log_levels_; }
   QString playlist_name() const { return playlist_name_; }
   QString window_size() const { return window_size_; }
+  QString fingerprint_filename() const { return fingerprint_filename_; }
 
   QByteArray Serialize() const;
   void Load(const QByteArray &serialized);
 
  private:
   // These are "invalid" characters to pass to getopt_long for options that shouldn't have a short (single character) option.
-  enum LongOptions {
+  enum LongOptions : int {
     VolumeUp = 256,
     VolumeDown,
     SeekTo,
@@ -119,7 +129,7 @@ class CommandlineOptions {
 #ifdef Q_OS_WIN32
   LPWSTR *argv_;
 #else
-  char **argv_;
+  std::vector<char*> argv_;
 #endif
 
   UrlListAction url_list_action_;
@@ -139,6 +149,8 @@ class CommandlineOptions {
   QString window_size_;
 
   QList<QUrl> urls_;
+
+  QString fingerprint_filename_;
 };
 
 QDataStream &operator<<(QDataStream &s, const CommandlineOptions &a);

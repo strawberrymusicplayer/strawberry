@@ -36,6 +36,10 @@ class FileSystemWatcherInterface : public QObject {
   virtual void RemovePath(const QString &path) = 0;
   virtual void Clear() = 0;
 
+  // Watches the paths again, also when they're watched already, since the directory at a path can have been moved away and replaced, then the watch is still for the directory which was moved.
+  // Removes the watches and adds them again, unless the file system watcher does this itself when a path is added again.
+  virtual void RenewPaths(const QStringList &paths);
+
  Q_SIGNALS:
   void PathChanged(const QString &path);
   // Emitted when changes were lost, because there were too many at once, the watched paths need to be scanned to find them.

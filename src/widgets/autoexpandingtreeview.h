@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2025, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -40,11 +40,9 @@ class AutoExpandingTreeView : public QTreeView {
   explicit AutoExpandingTreeView(QWidget *parent = nullptr);
 
   void SetAutoOpen(bool v) { auto_open_ = v; }
-  void SetExpandOnReset(bool v) { expand_on_reset_ = v; }
   void SetAddOnDoubleClick(bool v) { add_on_double_click_ = v; }
 
  public Q_SLOTS:
-  void RecursivelyExpandSlot(const QModelIndex &idx);
   void UpAndFocus();
   void DownAndFocus();
 
@@ -54,7 +52,6 @@ class AutoExpandingTreeView : public QTreeView {
 
  protected:
   // QAbstractItemView
-  void reset() override;
   void currentChanged(const QModelIndex &current_index, const QModelIndex &previous_index) override;
 
   // QWidget
@@ -62,19 +59,16 @@ class AutoExpandingTreeView : public QTreeView {
   void mouseDoubleClickEvent(QMouseEvent *event) override;
   void keyPressEvent(QKeyEvent *event) override;
 
-  virtual bool CanRecursivelyExpand(const QModelIndex &idx) const { Q_UNUSED(idx); return true; }
-
  private Q_SLOTS:
   void ItemExpanded(const QModelIndex &idx);
   void ItemClicked(const QModelIndex &idx);
   void ItemDoubleClicked(const QModelIndex &idx);
 
  private:
-  bool RecursivelyExpand(const QModelIndex &idx, int *count);
+  bool IsAddToPlaylistConnected() const;
 
  private:
   bool auto_open_;
-  bool expand_on_reset_;
   bool add_on_double_click_;
   bool ignore_next_click_;
 };

@@ -64,10 +64,16 @@ QVariant FilterTree::DataFromColumn(const FilterColumn filter_column, const Song
       return song.comment();
     case FilterColumn::Track:
       return song.track();
+    case FilterColumn::Disc:
+      return song.disc();
     case FilterColumn::Year:
       return song.year();
     case FilterColumn::OriginalYear:
       return song.effective_originalyear();
+    case FilterColumn::FileType:
+      return song.TextForFiletype();
+    case FilterColumn::Compilation:
+      return song.is_compilation() ? 1 : 0;
     case FilterColumn::Length:{
       // Whole seconds, truncated like the length is shown, so searching for the shown length matches it.
       // An unknown length is -1, which is kept, so it doesn't become 0.

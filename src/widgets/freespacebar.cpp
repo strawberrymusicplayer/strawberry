@@ -18,6 +18,7 @@
  *
  */
 
+#include <algorithm>
 #include <utility>
 
 #include <QtGlobal>
@@ -25,6 +26,7 @@
 #include <QList>
 #include <QString>
 #include <QImage>
+#include <QSizeF>
 #include <QFont>
 #include <QFontMetrics>
 #include <QPainter>
@@ -41,8 +43,6 @@
 
 #include "utilities/strutils.h"
 #include "freespacebar.h"
-
-using namespace Qt::Literals::StringLiterals;
 
 class QPaintEvent;
 
@@ -97,27 +97,31 @@ void FreeSpaceBar::paintEvent(QPaintEvent *e) {
   labels_rect.setTop(labels_rect.top() + kBarHeight + kLabelBoxPadding);
 
   // Draw the reflection
-  // Create the reflected pixmap
-  QImage reflection(reflection_rect.size(), QImage::Format_ARGB32_Premultiplied);
+  // Create the reflected image, with device pixels, so it's sharp on high DPI screens.
+  // The painter uses device independent pixels, like the widget.
+  const qreal device_pixel_ratio = devicePixelRatioF();
+  const QRect reflection_image_rect(QPoint(0, 0), reflection_rect.size());
+  QImage reflection((QSizeF(reflection_rect.size()) * device_pixel_ratio).toSize(), QImage::Format_ARGB32_Premultiplied);
+  reflection.setDevicePixelRatio(device_pixel_ratio);
   reflection.fill(palette().color(QPalette::Window).rgba());
   QPainter p(&reflection);
 
   // Set up the transformation
   QTransform transform;
   transform.scale(1.0, -1.0);
-  transform.translate(0.0, -reflection.height());
+  transform.translate(0.0, -reflection_image_rect.height());
   p.setTransform(transform);
 
   // Draw the bar
-  DrawBar(&p, QRect(QPoint(0, 0), reflection.size()));
+  DrawBar(&p, reflection_image_rect);
 
   // Make it fade out towards the bottom
-  QLinearGradient fade_gradient(reflection.rect().topLeft(), reflection.rect().bottomLeft());
+  QLinearGradient fade_gradient(reflection_image_rect.topLeft(), reflection_image_rect.bottomLeft());
   fade_gradient.setColorAt(0.0, QColor(0, 0, 0, 0));
   fade_gradient.setColorAt(1.0, QColor(0, 0, 0, 128));
 
   p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-  p.fillRect(reflection.rect(), fade_gradient);
+  p.fillRect(reflection_image_rect, fade_gradient);
 
   p.end();
 
@@ -162,7 +166,7 @@ void FreeSpaceBar::DrawBar(QPainter *p, const QRect r) {
   if (additional_ > 0) {
     QRect additional_rect(bar_rect);
     additional_rect.setLeft(bar_rect.right());
-    additional_rect.setWidth(static_cast<int>(static_cast<float>(r.width()) * (static_cast<float>(qMin(free_, additional_)) / static_cast<float>(total_)) + 1.0F));
+    additional_rect.setWidth(static_cast<int>(static_cast<float>(r.width()) * (static_cast<float>(std::min(free_, additional_)) / static_cast<float>(total_)) + 1.0F));
 
     QLinearGradient additional_gradient(additional_rect.topLeft(), additional_rect.bottomLeft());
     additional_gradient.setColorAt(0, kColorAdd1);
@@ -194,8 +198,14 @@ void FreeSpaceBar::DrawBar(QPainter *p, const QRect r) {
 
 void FreeSpaceBar::DrawText(QPainter *p, const QRect r) {
 
+  // The small font is one point smaller, or one pixel smaller for a font sized in pixels, which has no point size.
   QFont small_font(font());
-  small_font.setPointSize(small_font.pointSize() - 1);
+  if (small_font.pointSizeF() > 1.0) {
+    small_font.setPointSizeF(small_font.pointSizeF() - 1.0);
+  }
+  else if (small_font.pixelSize() > 1) {
+    small_font.setPixelSize(small_font.pixelSize() - 1);
+  }
   small_font.setBold(true);
   QFontMetrics small_metrics(small_font);
   p->setFont(small_font);
@@ -242,13 +252,7 @@ void FreeSpaceBar::DrawText(QPainter *p, const QRect r) {
 
 QString FreeSpaceBar::TextForSize(const QString &prefix, const quint64 size) {
 
-  QString ret;
-  if (size > 0) {
-    ret = Utilities::PrettySize(size);
-  }
-  else {
-    ret = u"0 MB"_s;
-  }
+  QString ret = Utilities::PrettySize(size);
 
   if (!prefix.isEmpty()) ret.prepend(prefix + QLatin1Char(' '));
 

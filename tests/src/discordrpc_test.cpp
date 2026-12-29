@@ -26,6 +26,11 @@
 #include <QByteArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QTemporaryDir>
 
 #include "discord/discordrpc.h"
 #include "discord/discordpresence.h"
@@ -40,6 +45,9 @@ class DiscordRPCTest : public ::testing::Test {
     const QJsonDocument json_document = QJsonDocument::fromJson(discord_rpc.CreatePresenceMessage(presence));
     return json_document.object().value("args"_L1).toObject().value("activity"_L1).toObject();
   }
+
+  static QLocalSocket::LocalSocketState SocketState(const DiscordRPC &discord_rpc) { return discord_rpc.socket_->state(); }
+  static bool SentHandshake(const DiscordRPC &discord_rpc) { return discord_rpc.state_ == DiscordRPC::State::SentHandshake; }
 };
 
 namespace {
@@ -55,6 +63,42 @@ DiscordPresence Presence(const QString &title, const QString &artist, const QStr
   presence.large_image_key = u"embedded_cover"_s;
   presence.large_image_text = u"on "_s + album;
   return presence;
+
+}
+
+// Sets an environment variable, and restores it when it goes out of scope.
+class ScopedEnvironmentVariable {
+ public:
+  ScopedEnvironmentVariable(const char *name, const QString &value) : name_(name), was_set_(qEnvironmentVariableIsSet(name)), old_value_(qgetenv(name)) {
+    qputenv(name, value.toLocal8Bit());
+  }
+  ~ScopedEnvironmentVariable() {
+    if (was_set_) {
+      qputenv(name_, old_value_);
+    }
+    else {
+      qunsetenv(name_);
+    }
+  }
+
+ private:
+  Q_DISABLE_COPY_MOVE(ScopedEnvironmentVariable)
+  const char *name_;
+  const bool was_set_;
+  const QByteArray old_value_;
+};
+
+// Processes events until the condition is true, or the timeout passed.
+template<typename Condition>
+bool WaitFor(Condition condition, const qint64 timeout_msec = 5000) {
+
+  QElapsedTimer timer;
+  timer.start();
+  while (!condition() && timer.elapsed() < timeout_msec) {
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+  }
+
+  return condition();
 
 }
 
@@ -113,5 +157,42 @@ TEST_F(DiscordRPCTest, ShortTextsArePadded) {
 
   EXPECT_EQ(u"X "_s, activity.value("details"_L1).toString());
   EXPECT_EQ(u"Y "_s, activity.value("state"_L1).toString());
+
+}
+
+// Regression test: when connecting to a path failed, the next path was connected from the error signal, so when it was connected right away, QLocalSocket closed it after the error signal, and it was not connected again until Strawberry was restarted.
+TEST_F(DiscordRPCTest, PathConnectedAfterFailedPathStaysConnected) {
+
+#ifdef Q_OS_WIN32
+  // On Windows, Discord uses named pipes, which don't depend on the environment variables, so the test can't point the paths at its own directories, and it would connect to Discord if it's running.
+  GTEST_SKIP() << "Discord uses fixed named pipes on Windows.";
+#endif
+
+  // The paths in the first directory don't exist, Discord listens in the second directory.
+  QTemporaryDir no_discord_dir;
+  QTemporaryDir discord_dir;
+  ASSERT_TRUE(no_discord_dir.isValid());
+  ASSERT_TRUE(discord_dir.isValid());
+  const ScopedEnvironmentVariable xdg_runtime_dir("XDG_RUNTIME_DIR", no_discord_dir.path());
+  const ScopedEnvironmentVariable tmpdir("TMPDIR", discord_dir.path());
+
+  QLocalServer server;
+  ASSERT_TRUE(server.listen(discord_dir.filePath(u"discord-ipc-0"_s)));
+
+  DiscordRPC discord_rpc(u"1"_s);
+  discord_rpc.Initialize();
+
+  ASSERT_TRUE(WaitFor([&server]() { return server.hasPendingConnections(); }));
+  QLocalSocket *discord_socket = server.nextPendingConnection();
+  ASSERT_TRUE(discord_socket);
+
+  // The handshake is received, and the connection is kept.
+  EXPECT_TRUE(WaitFor([discord_socket]() { return discord_socket->bytesAvailable() > 8 || discord_socket->state() != QLocalSocket::ConnectedState; }));
+  // The socket is closed after the error is handled.
+  WaitFor([]() { return false; }, 200);
+
+  EXPECT_EQ(QLocalSocket::ConnectedState, discord_socket->state());
+  EXPECT_EQ(QLocalSocket::ConnectedState, SocketState(discord_rpc));
+  EXPECT_TRUE(SentHandshake(discord_rpc));
 
 }

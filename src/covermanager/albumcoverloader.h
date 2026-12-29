@@ -45,13 +45,13 @@ class QThread;
 class QTimer;
 class QNetworkReply;
 class NetworkAccessManager;
-class TagReaderClient;
+class TaggerClient;
 
 class AlbumCoverLoader : public QObject {
   Q_OBJECT
 
  public:
-  explicit AlbumCoverLoader(const SharedPtr<TagReaderClient> tagreader_client, QObject *parent = nullptr);
+  explicit AlbumCoverLoader(const SharedPtr<TaggerClient> tagger_client, QObject *parent = nullptr);
 
   // Stops loading covers, tasks not finished yet are not finished, and new tasks are not processed.
   void ExitAsync();
@@ -134,7 +134,7 @@ class AlbumCoverLoader : public QObject {
   void AbortRemoteImages(const QSet<quint64> &ids);
 
  private:
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
   const SharedPtr<NetworkAccessManager> network_;
   QTimer *timer_process_tasks_;
   std::atomic<bool> stop_requested_;

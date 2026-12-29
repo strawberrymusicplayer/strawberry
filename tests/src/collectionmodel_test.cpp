@@ -48,6 +48,7 @@
 #include <QPersistentModelIndex>
 #include <QItemSelectionModel>
 #include <QScrollBar>
+#include <QTranslator>
 #include <QTreeView>
 #include <QTemporaryDir>
 #include <QThreadPool>
@@ -65,8 +66,9 @@
 #include "collection/collectionfilter.h"
 #include "core/settings.h"
 #include "constants/collectionsettings.h"
+#include "constants/coverssettings.h"
 #include "covermanager/albumcoverloader.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 #include "collection/collectiontreeview.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -307,6 +309,37 @@ TEST_F(CollectionModelTest, CompilationAlbums) {
 
 }
 
+// The text of the node with the compilations is translated, the key of the container isn't.
+TEST_F(CollectionModelTest, VariousArtistsIsTranslated) {
+
+  class VariousArtistsTranslator : public QTranslator {
+   public:
+    QString translate(const char *context, const char *source_text, const char *disambiguation, const int n) const override {
+      Q_UNUSED(disambiguation)
+      Q_UNUSED(n)
+      if (qstrcmp(context, "CollectionModel") != 0 || qstrcmp(source_text, "Various artists") != 0) return QString();
+      return u"Diverse artister"_s;
+    }
+    bool isEmpty() const override { return false; }
+  };
+
+  VariousArtistsTranslator translator;
+  ASSERT_TRUE(QCoreApplication::installTranslator(&translator));
+
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_compilation(true);
+  song.set_mtime(0);
+  song.set_ctime(0);
+  AddSong(song);
+
+  ASSERT_EQ(1, model_->rowCount(QModelIndex()));
+  const QModelIndex various_artists_index = model_->index(0, 0, QModelIndex());
+  EXPECT_EQ(u"Diverse artister"_s, various_artists_index.data().toString());
+  EXPECT_EQ(u"\\Various artists"_s, model_->data(various_artists_index, CollectionModel::Role_ContainerKey).toString());
+
+}
+
 TEST_F(CollectionModelTest, NumericHeaders) {
 
   AddSong(u"Title"_s, u"1artist"_s, u"Album"_s, 123);
@@ -321,6 +354,311 @@ TEST_F(CollectionModelTest, NumericHeaders) {
   EXPECT_EQ(u"2artist"_s, collection_filter_->index(3, 0, QModelIndex()).data().toString());
   EXPECT_EQ(u"Z"_s, collection_filter_->index(4, 0, QModelIndex()).data().toString());
   EXPECT_EQ(u"zartist"_s, collection_filter_->index(5, 0, QModelIndex()).data().toString());
+
+}
+
+// Regression test: unknown years, sample rates, bit depths and bitrates are -1, their dividers showed "-001", "-1" or "0" instead of "Unknown".
+TEST_F(CollectionModelTest, UnknownNumberHeaders) {
+
+  // The songs are loaded again in another thread when the grouping is changed.
+  UseDatabaseFile();
+
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_year(-1);
+  song.set_originalyear(-1);
+  song.set_samplerate(-1);
+  song.set_bitdepth(-1);
+  song.set_bitrate(-1);
+  AddSong(song);
+
+  const QList<CollectionModel::GroupBy> group_bys = QList<CollectionModel::GroupBy>() << CollectionModel::GroupBy::YearAlbum << CollectionModel::GroupBy::OriginalYearAlbum << CollectionModel::GroupBy::Year << CollectionModel::GroupBy::Samplerate << CollectionModel::GroupBy::Bitdepth << CollectionModel::GroupBy::Bitrate;
+  for (const CollectionModel::GroupBy group_by : group_bys) {
+    QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+    model_->SetGroupBy(CollectionModel::Grouping(group_by));
+    ASSERT_TRUE(WaitForResets(&spy_reset, 1));
+    Drain();
+    ASSERT_EQ(2, collection_filter_->rowCount(QModelIndex())) << static_cast<int>(group_by);
+    const QModelIndex divider_index = collection_filter_->index(0, 0, QModelIndex());
+    ASSERT_TRUE(divider_index.data(CollectionModel::Role_IsDivider).toBool()) << static_cast<int>(group_by);
+    EXPECT_EQ(u"Unknown"_s, divider_index.data().toString()) << static_cast<int>(group_by) << ": " << divider_index.data().toString().toStdString();
+  }
+
+}
+
+// Regression test: the sort texts of sample rates and bitrates were padded to fewer digits than they have, they're compared as text, so 192000 was sorted before 44100, and 1411 before 320.
+TEST_F(CollectionModelTest, SamplerateAndBitrateHeadersAreSortedByNumber) {
+
+  // The songs are loaded again in another thread when the grouping is changed.
+  UseDatabaseFile();
+
+  const QList<QPair<int, int>> samplerates_and_bitrates = QList<QPair<int, int>>() << qMakePair(192000, 1411) << qMakePair(8000, 320) << qMakePair(2822400, 5645) << qMakePair(44100, 96);
+  for (const QPair<int, int> &samplerate_and_bitrate : samplerates_and_bitrates) {
+    Song song;
+    song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+    song.set_samplerate(samplerate_and_bitrate.first);
+    song.set_bitrate(samplerate_and_bitrate.second);
+    AddSong(song);
+  }
+
+  // Each divider is followed by the item with the same number.
+  const auto top_level_texts = [this](const CollectionModel::GroupBy group_by) {
+    QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+    model_->SetGroupBy(CollectionModel::Grouping(group_by));
+    WaitForResets(&spy_reset, 1);
+    Drain();
+    QStringList texts;
+    for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+      texts << collection_filter_->index(row, 0, QModelIndex()).data().toString();
+    }
+    return texts;
+  };
+  EXPECT_EQ(QStringList() << u"8000"_s << u"8000"_s << u"44100"_s << u"44100"_s << u"192000"_s << u"192000"_s << u"2822400"_s << u"2822400"_s, top_level_texts(CollectionModel::GroupBy::Samplerate));
+  EXPECT_EQ(QStringList() << u"96"_s << u"96"_s << u"320"_s << u"320"_s << u"1411"_s << u"1411"_s << u"5645"_s << u"5645"_s, top_level_texts(CollectionModel::GroupBy::Bitrate));
+
+}
+
+// Regression test: the sort text and the divider of a container were only set when it was created, an artist kept its place when the sort tag of its songs was changed.
+TEST_F(CollectionModelTest, ContainerIsSortedAgainWhenSortTagChanges) {
+
+  const QStringList albums = QStringList() << u"Hot Rats"_s << u"Apostrophe"_s;
+  for (const QString &album : albums) {
+    Song song;
+    song.Init(u"Title"_s, u"Frank Zappa"_s, album, 123);
+    song.set_albumartist(u"Frank Zappa"_s);
+    AddSong(song);
+  }
+  Song song;
+  song.Init(u"Title"_s, u"Cream"_s, u"Disraeli Gears"_s, 123);
+  song.set_albumartist(u"Cream"_s);
+  AddSong(song);
+
+  const auto top_level_texts = [this]() {
+    QStringList texts;
+    for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+      texts << collection_filter_->index(row, 0, QModelIndex()).data().toString();
+    }
+    return texts;
+  };
+  ASSERT_EQ(QStringList() << u"C"_s << u"Cream"_s << u"F"_s << u"Frank Zappa"_s, top_level_texts());
+
+  // The songs are changed one by one, like when they're in different directories.
+  const QList<CollectionItem*> song_nodes = model_->song_nodes();
+  for (const CollectionItem *node : song_nodes) {
+    if (node->metadata.albumartist() != u"Frank Zappa"_s) continue;
+    Song changed_song = node->metadata;
+    changed_song.set_albumartistsort(u"Zappa, Frank"_s);
+    model_->AddReAddOrUpdate(SongList() << changed_song);
+    Drain();
+  }
+
+  EXPECT_EQ(QStringList() << u"C"_s << u"Cream"_s << u"Z"_s << u"Frank Zappa"_s, top_level_texts());
+
+}
+
+// Regression test: the tree is sorted locale-aware, but the child songs were sorted by the Unicode values, so the songs added to a playlist from a container were in another order than in the tree when a name started with an accented letter.
+TEST_F(CollectionModelTest, ChildSongsAreInTreeOrder) {
+
+  if (QString::localeAwareCompare(u"élan"_s, u"zoo"_s) >= 0) GTEST_SKIP() << "The locale doesn't sort accented letters with the letter.";
+
+  Song zoo_song;
+  zoo_song.Init(u"Title"_s, u"Artist"_s, u"Zoo"_s, 123);
+  AddSong(zoo_song);
+  Song elan_song;
+  elan_song.Init(u"Title"_s, u"Artist"_s, u"Élan"_s, 123);
+  AddSong(elan_song);
+
+  // The top level also has the divider.
+  QModelIndex artist_index;
+  for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+    const QModelIndex idx = collection_filter_->index(row, 0, QModelIndex());
+    if (idx.data(CollectionModel::Role_Type).value<CollectionItem::Type>() == CollectionItem::Type::Container) artist_index = idx;
+  }
+  ASSERT_TRUE(artist_index.isValid());
+  QStringList tree_albums;
+  for (int row = 0; row < collection_filter_->rowCount(artist_index); ++row) {
+    tree_albums << collection_filter_->index(row, 0, artist_index).data().toString();
+  }
+  ASSERT_EQ(QStringList() << u"Élan"_s << u"Zoo"_s, tree_albums);
+
+  const auto albums = [](const SongList &songs) {
+    QStringList song_albums;
+    for (const Song &song : songs) song_albums << song.album();
+    return song_albums;
+  };
+  EXPECT_EQ(tree_albums, albums(model_->GetChildSongs(collection_filter_->mapToSource(artist_index))));
+  EXPECT_EQ(tree_albums, albums(collection_filter_->GetChildSongs(QModelIndexList() << artist_index)));
+
+}
+
+// Regression test: the sort text of a container was set from each changed song, so a container whose songs have different sort texts, like when only some have a sort tag, was moved each time one of them was played.
+TEST_F(CollectionModelTest, ContainerIsNotMovedWhenSongWithOtherSortTextIsPlayed) {
+
+  Song tagged_song;
+  tagged_song.Init(u"Title"_s, u"Frank Zappa"_s, u"Hot Rats"_s, 123);
+  tagged_song.set_albumartist(u"Frank Zappa"_s);
+  tagged_song.set_albumartistsort(u"Zappa, Frank"_s);
+  AddSong(tagged_song);
+  Song untagged_song;
+  untagged_song.Init(u"Title"_s, u"Frank Zappa"_s, u"Apostrophe"_s, 123);
+  untagged_song.set_albumartist(u"Frank Zappa"_s);
+  AddSong(untagged_song);
+
+  const auto top_level_texts = [this]() {
+    QStringList texts;
+    for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+      texts << collection_filter_->index(row, 0, QModelIndex()).data().toString();
+    }
+    return texts;
+  };
+  const QStringList texts = top_level_texts();
+  ASSERT_EQ(2, texts.count());
+
+  // Both songs are played, the statistics are changed one by one.
+  for (int i = 0; i < 2; ++i) {
+    const QList<CollectionItem*> song_nodes = model_->song_nodes();
+    for (const CollectionItem *node : song_nodes) {
+      Song played_song = node->metadata;
+      played_song.set_playcount(played_song.playcount() + 1);
+      model_->AddReAddOrUpdate(SongList() << played_song);
+      Drain();
+      EXPECT_EQ(texts, top_level_texts()) << played_song.album().toStdString();
+    }
+  }
+
+}
+
+TEST_F(CollectionModelTest, ContainerIsMovedWhenSongWithItsSortTextIsRemoved) {
+
+  Song tagged_song;
+  tagged_song.Init(u"Title"_s, u"Frank Zappa"_s, u"Hot Rats"_s, 123);
+  tagged_song.set_albumartist(u"Frank Zappa"_s);
+  tagged_song.set_albumartistsort(u"Zappa, Frank"_s);
+  tagged_song = AddSong(tagged_song);
+  tagged_song.set_id(1);
+  Song untagged_song;
+  untagged_song.Init(u"Title"_s, u"Frank Zappa"_s, u"Apostrophe"_s, 123);
+  untagged_song.set_albumartist(u"Frank Zappa"_s);
+  AddSong(untagged_song);
+  AddSong(u"Title"_s, u"Gentle Giant"_s, u"Octopus"_s, 123);
+  Drain();
+
+  const auto top_level_texts = [this]() {
+    QStringList texts;
+    for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+      texts << collection_filter_->index(row, 0, QModelIndex()).data().toString();
+    }
+    return texts;
+  };
+  EXPECT_EQ(QStringList() << u"G"_s << u"Gentle Giant"_s << u"Z"_s << u"Frank Zappa"_s, top_level_texts());
+
+  QEventLoop loop;
+  QObject::connect(&*model_, &CollectionModel::rowsRemoved, &loop, &QEventLoop::quit);
+  backend_->DeleteSongs(SongList() << tagged_song);
+  loop.exec();
+  Drain();
+
+  EXPECT_EQ(QStringList() << u"F"_s << u"Frank Zappa"_s << u"G"_s << u"Gentle Giant"_s, top_level_texts());
+
+}
+
+// Regression test: a song with another container key below the top level, like when the album was renamed, is removed and added again, the top level container got its sort text from the other songs before the song was added again.
+TEST_F(CollectionModelTest, ContainerIsNotMovedWhenSongWithItsSortTextIsMovedToOtherAlbum) {
+
+  Song tagged_song;
+  tagged_song.Init(u"Title"_s, u"Frank Zappa"_s, u"Hot Rats"_s, 123);
+  tagged_song.set_albumartist(u"Frank Zappa"_s);
+  tagged_song.set_albumartistsort(u"Zappa, Frank"_s);
+  AddSong(tagged_song);
+  Song untagged_song;
+  untagged_song.Init(u"Title"_s, u"Frank Zappa"_s, u"Apostrophe"_s, 123);
+  untagged_song.set_albumartist(u"Frank Zappa"_s);
+  AddSong(untagged_song);
+  AddSong(u"Title"_s, u"Gentle Giant"_s, u"Octopus"_s, 123);
+  Drain();
+
+  const auto top_level_texts = [this]() {
+    QStringList texts;
+    for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+      texts << collection_filter_->index(row, 0, QModelIndex()).data().toString();
+    }
+    return texts;
+  };
+  const QStringList expected_texts = QStringList() << u"G"_s << u"Gentle Giant"_s << u"Z"_s << u"Frank Zappa"_s;
+  ASSERT_EQ(expected_texts, top_level_texts());
+
+  Song renamed_song;
+  const QList<CollectionItem*> song_nodes = model_->song_nodes();
+  for (const CollectionItem *node : song_nodes) {
+    if (node->metadata.album() == u"Hot Rats"_s) renamed_song = node->metadata;
+  }
+  ASSERT_TRUE(renamed_song.is_valid());
+  renamed_song.set_album(u"Hot Rats (Remaster)"_s);
+  model_->AddReAddOrUpdate(SongList() << renamed_song);
+  Drain();
+
+  EXPECT_EQ(expected_texts, top_level_texts());
+
+}
+
+// Regression test: the keys of the levels of a container were joined with a dash, so artist "A-B" with album "C" and artist "A" with album "B-C" were in the same album container, and so were the albums of an artist called "Various artists" and the compilations.
+TEST_F(CollectionModelTest, ContainersWithDashesInNamesAreSeparate) {
+
+  UseDatabaseFile();
+  AddSong(u"Title 1"_s, u"A-B"_s, u"C"_s, 123);
+  AddSong(u"Title 2"_s, u"A"_s, u"B-C"_s, 123);
+  Song various_artists_song;
+  various_artists_song.Init(u"Title 3"_s, u"Various artists"_s, u"Album"_s, 123);
+  various_artists_song.set_mtime(0);
+  various_artists_song.set_ctime(0);
+  AddSong(various_artists_song);
+  Song compilation_song;
+  compilation_song.Init(u"Title 4"_s, u"Artist"_s, u"Album"_s, 123);
+  compilation_song.set_compilation(true);
+  compilation_song.set_mtime(0);
+  compilation_song.set_ctime(0);
+  AddSong(compilation_song);
+
+  QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+  model_->SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::Artist, CollectionModel::GroupBy::Album));
+  // The model is reset when it starts loading the songs, and again when they're loaded.
+  ASSERT_TRUE(WaitForResets(&spy_reset, 2));
+  Drain();
+
+  ASSERT_EQ(4, model_->song_nodes().count());
+  EXPECT_EQ(4, model_->container_nodes(1).count());
+  for (CollectionItem *album_item : model_->container_nodes(1)) {
+    EXPECT_EQ(1, album_item->children.count()) << album_item->container_key.toStdString();
+  }
+
+}
+
+// Regression test: the title of a song which became a compilation by being set or detected as one, not by its tag, was shown with the artist, but the view wasn't informed.
+TEST_F(CollectionModelTest, SongTitleIsUpdatedWhenItBecomesCompilation) {
+
+  // Grouped by genre only, the song stays in the same container when it becomes a compilation, the albums of other artists than compilations are separated by the album artist.
+  UseDatabaseFile();
+  AddSong(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+  model_->SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::Genre));
+  // The model is reset when it starts loading the songs, and again when they're loaded.
+  ASSERT_TRUE(WaitForResets(&spy_reset, 2));
+  Drain();
+
+  const QList<CollectionItem*> song_nodes = model_->song_nodes();
+  ASSERT_EQ(1, song_nodes.count());
+  const QModelIndex song_index = model_->ItemToIndex(song_nodes.first());
+  ASSERT_EQ(u"Title"_s, song_index.data().toString());
+
+  Song compilation_song = song_nodes.first()->metadata;
+  compilation_song.set_compilation_on(true);
+  QSignalSpy spy_data_changed(&*model_, &CollectionModel::dataChanged);
+  model_->AddReAddOrUpdate(SongList() << compilation_song);
+  Drain();
+
+  EXPECT_EQ(u"Artist - Title"_s, song_index.data().toString());
+  const bool song_changed = std::any_of(spy_data_changed.cbegin(), spy_data_changed.cend(), [&song_index](const QList<QVariant> &arguments) { return arguments.at(0).toModelIndex() == song_index; });
+  EXPECT_TRUE(song_changed);
 
 }
 
@@ -1199,6 +1537,114 @@ TEST_F(CollectionModelTest, DuplicatesFilterIgnoresUnavailableSongs) {
 
 }
 
+// Regression test: a song which stopped or started matching the filter string because of a field the filter options don't use, like the play count or the genre, kept its visibility.
+TEST_F(CollectionModelTest, FilterStringIsCheckedAgainWhenSongChanges) {
+
+  AddSong(u"Played"_s, u"Artist"_s, u"Album"_s, 1);
+  AddSong(u"Unplayed"_s, u"Artist"_s, u"Album"_s, 1);
+  int played_song_id = -1;
+  for (const Song &song : VisibleSongs()) {
+    if (song.title() == u"Played"_s) played_song_id = song.id();
+  }
+  ASSERT_NE(-1, played_song_id);
+  collection_filter_->SetFilterString(u"playcount:0"_s);
+  ASSERT_EQ(2, VisibleSongs().count());
+
+  backend_->IncrementPlayCount(played_song_id);
+  Drain();
+  SongList visible_songs = VisibleSongs();
+  ASSERT_EQ(1, visible_songs.count());
+  EXPECT_EQ(u"Unplayed"_s, visible_songs.first().title());
+
+  collection_filter_->SetFilterString(u"genre:rock"_s);
+  ASSERT_EQ(0, VisibleSongs().count());
+
+  const CollectionItem *played_song_item = ItemForSongId(played_song_id);
+  ASSERT_NE(nullptr, played_song_item);
+  Song rock_song = played_song_item->metadata;
+  rock_song.set_genre(u"Rock"_s);
+  model_->AddReAddOrUpdate(SongList() << rock_song);
+  Drain();
+  visible_songs = VisibleSongs();
+  ASSERT_EQ(1, visible_songs.count());
+  EXPECT_EQ(u"Played"_s, visible_songs.first().title());
+
+}
+
+// Regression test: the rating and statistics of an unavailable song can still change, for example when it's rated in a playlist, which added it to the collection again.
+TEST_F(CollectionModelTest, UnavailableSongIsNotAddedWhenItChanges) {
+
+  Song song = AddSong(u"Title"_s, u"Artist"_s, u"Album"_s, 1);
+  ASSERT_EQ(1, VisibleSongs().count());
+  song = VisibleSongs().first();
+
+  backend_->MarkSongsUnavailable(SongList() << song);
+  Drain();
+  ASSERT_EQ(0, VisibleSongs().count());
+  ASSERT_EQ(0, model_->rowCount(QModelIndex()));
+
+  backend_->UpdateSongRating(song.id(), 0.8F);
+  Drain();
+  EXPECT_EQ(0, VisibleSongs().count());
+  EXPECT_EQ(0, model_->rowCount(QModelIndex()));
+
+  backend_->IncrementPlayCount(song.id());
+  backend_->IncrementSkipCount(song.id(), 0.5F);
+  backend_->ResetPlayStatistics(song.id());
+  Drain();
+  EXPECT_EQ(0, VisibleSongs().count());
+  EXPECT_EQ(0, model_->rowCount(QModelIndex()));
+
+  // The song is shown again when it's available again.
+  backend_->MarkSongsUnavailable(SongList() << song, false);
+  Drain();
+  ASSERT_EQ(1, VisibleSongs().count());
+  EXPECT_EQ(song.id(), VisibleSongs().first().id());
+
+}
+
+// A song which becomes unavailable through a change is removed, like when it's deleted.
+TEST_F(CollectionModelTest, SongChangedToUnavailableIsRemoved) {
+
+  Song song = MakeSongWithId(1, u"Artist"_s, u"Album"_s);
+  model_->AddReAddOrUpdate(SongList() << song);
+  Drain();
+  ASSERT_EQ(1, VisibleSongs().count());
+
+  song.set_unavailable(true);
+  model_->AddReAddOrUpdate(SongList() << song);
+  Drain();
+  EXPECT_EQ(0, VisibleSongs().count());
+  EXPECT_EQ(0, model_->rowCount(QModelIndex()));
+
+}
+
+// Regression test: when a song was deleted from the collection while it was playing, the play count was still updated when it ended, which added an empty song to the collection.
+TEST_F(CollectionModelTest, DeletedSongIsNotAddedWhenItsPlayCountChanges) {
+
+  Song song = AddSong(u"Title"_s, u"Artist"_s, u"Album"_s, 1);
+  ASSERT_EQ(1, VisibleSongs().count());
+  song = VisibleSongs().first();
+
+  backend_->DeleteSongs(SongList() << song);
+  Drain();
+  ASSERT_EQ(0, VisibleSongs().count());
+
+  QSignalSpy spy_statistics_changed(&*backend_, &CollectionBackend::SongsStatisticsChanged);
+  backend_->IncrementPlayCount(song.id());
+  backend_->IncrementSkipCount(song.id(), 0.5F);
+  Drain();
+  EXPECT_EQ(0, spy_statistics_changed.count());
+  EXPECT_EQ(0, VisibleSongs().count());
+  EXPECT_EQ(0, model_->rowCount(QModelIndex()));
+
+  // An empty song, like the deleted song read from the collection, is not added either.
+  model_->AddReAddOrUpdate(SongList() << Song());
+  Drain();
+  EXPECT_EQ(0, model_->rowCount(QModelIndex()));
+
+}
+
 // Regression test: the songs restored by the watcher still had the unavailable flag, so they were not counted as duplicates.
 TEST_F(CollectionModelTest, DuplicatesFilterIncludesRestoredSongs) {
 
@@ -1380,7 +1826,7 @@ TEST_F(CollectionModelTest, AlbumThumbnailKeepsAspectRatioAndUsesDevicePixelRati
   Settings().setValue(disk_cache_enable_key, true);
   QPixmapCache::clear();
 
-  model_ = make_unique<CollectionModel>(backend_, make_shared<AlbumCoverLoader>(SharedPtr<TagReaderClient>()));
+  model_ = make_unique<CollectionModel>(backend_, make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>()));
   collection_filter_ = model_->filter();
   // The disk cache is in the temporary directory, the cache location is shared by the test processes on Windows and macOS.
   const QString disk_cache_directory = temp_dir_.filePath(u"pixmapcache"_s);
@@ -1404,7 +1850,7 @@ TEST_F(CollectionModelTest, AlbumThumbnailKeepsAspectRatioAndUsesDevicePixelRati
   ASSERT_TRUE(album_index.isValid());
 
   // Thumbnails for another device pixel ratio are not used, they are loaded again and replaced.
-  const QString cache_key = Song::TextForSource(Song::Source::Collection) + u'/' + album_index.data(CollectionModel::Role_ContainerKey).toString();
+  const QString cache_key = CollectionModel::AlbumIconPixmapCacheKey(Song::Source::Collection, song);
   QPixmap other_pixmap(CollectionModel::kPrettyCoverSize, CollectionModel::kPrettyCoverSize);
   other_pixmap.setDevicePixelRatio(qGuiApp->devicePixelRatio() * 2);
   QPixmapCache::insert(cache_key, other_pixmap);
@@ -1450,6 +1896,490 @@ TEST_F(CollectionModelTest, AlbumThumbnailKeepsAspectRatioAndUsesDevicePixelRati
 
 }
 
+// Regression test: the thumbnail of an album was only loaded again when the cover of its songs changed, a cover file which was overwritten with another cover kept the old thumbnail.
+TEST_F(CollectionModelTest, ThumbnailIsLoadedAgainWhenCoverIsSavedToSameFile) {
+
+  ASSERT_TRUE(temp_dir_.isValid());
+  const QString cover_filename = temp_dir_.path() + u"/cover.png"_s;
+  QImage cover(100, 100, QImage::Format_ARGB32);
+  cover.fill(Qt::red);
+  ASSERT_TRUE(cover.save(cover_filename));
+
+  QPixmapCache::clear();
+  model_ = make_unique<CollectionModel>(backend_, make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>()));
+  collection_filter_ = model_->filter();
+
+  Song song;
+  song.Init(u"Title"_s, u"Saved cover artist"_s, u"Saved cover album"_s, 123);
+  song.set_mtime(0);
+  song.set_ctime(0);
+  song.set_art_manual(QUrl::fromLocalFile(cover_filename));
+  AddSong(song);
+
+  QModelIndex artist_index;
+  for (int i = 0; i < model_->rowCount(QModelIndex()); ++i) {
+    const QModelIndex idx = model_->index(i, 0, QModelIndex());
+    if (!idx.data(CollectionModel::Role_IsDivider).toBool()) artist_index = idx;
+  }
+  ASSERT_TRUE(artist_index.isValid());
+  const QModelIndex album_index = model_->index(0, 0, artist_index);
+  ASSERT_TRUE(album_index.isValid());
+
+  const auto thumbnail_color = [this, &album_index]() {
+    QSignalSpy spy_data_changed(&*model_, &CollectionModel::dataChanged);
+    album_index.data(Qt::DecorationRole);
+    QElapsedTimer timer;
+    timer.start();
+    while (spy_data_changed.isEmpty() && timer.elapsed() < 10000) spy_data_changed.wait(100);
+    const QImage image = album_index.data(Qt::DecorationRole).value<QPixmap>().toImage();
+    return image.pixelColor(image.width() / 2, image.height() / 2);
+  };
+  ASSERT_EQ(QColor(Qt::red), thumbnail_color());
+
+  cover.fill(Qt::blue);
+  ASSERT_TRUE(cover.save(cover_filename));
+  backend_->UpdateManualAlbumArt(song.effective_albumartist(), song.album(), QUrl::fromLocalFile(cover_filename));
+  Drain();
+
+  EXPECT_EQ(QColor(Qt::blue), thumbnail_color());
+
+}
+
+// Regression test: the thumbnails were cached by the container, which depends on the grouping, so a cover changed in one grouping kept the thumbnail of the old cover in the other groupings.
+TEST_F(CollectionModelTest, ThumbnailIsLoadedAgainInOtherGroupingWhenCoverChanges) {
+
+  ASSERT_TRUE(temp_dir_.isValid());
+  const QString cover_filename = temp_dir_.path() + u"/cover.png"_s;
+  QImage cover(100, 100, QImage::Format_ARGB32);
+  cover.fill(Qt::red);
+  ASSERT_TRUE(cover.save(cover_filename));
+
+  // The songs are loaded from the database when the grouping changes.
+  UseDatabaseFile();
+  QPixmapCache::clear();
+  model_ = make_unique<CollectionModel>(backend_, make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>()));
+  collection_filter_ = model_->filter();
+
+  Song song;
+  song.Init(u"Title"_s, u"Grouping cover artist"_s, u"Grouping cover album"_s, 123);
+  song.set_year(1981);
+  song.set_mtime(0);
+  song.set_ctime(0);
+  song.set_art_manual(QUrl::fromLocalFile(cover_filename));
+  AddSong(song);
+
+  const auto set_grouping = [this](const CollectionModel::GroupBy album_group_by) {
+    QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+    model_->SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::AlbumArtist, album_group_by));
+    // The model is reset when it starts loading the songs, and again when they're loaded.
+    if (!WaitForResets(&spy_reset, 2)) return false;
+    Drain();
+    return true;
+  };
+
+  // A cached thumbnail is returned right away, otherwise the cover is loaded first.
+  const auto thumbnail_color = [this]() {
+    QModelIndex artist_index;
+    for (int i = 0; i < model_->rowCount(QModelIndex()); ++i) {
+      const QModelIndex idx = model_->index(i, 0, QModelIndex());
+      if (!idx.data(CollectionModel::Role_IsDivider).toBool()) artist_index = idx;
+    }
+    const QModelIndex album_index = model_->index(0, 0, artist_index);
+    if (!album_index.isValid()) return QColor();
+    const auto center_color = [&album_index]() {
+      const QImage image = album_index.data(Qt::DecorationRole).value<QPixmap>().toImage();
+      return image.pixelColor(image.width() / 2, image.height() / 2);
+    };
+    QSignalSpy spy_data_changed(&*model_, &CollectionModel::dataChanged);
+    const QColor color = center_color();
+    if (color == QColor(Qt::red) || color == QColor(Qt::blue)) return color;
+    QElapsedTimer timer;
+    timer.start();
+    while (spy_data_changed.isEmpty() && timer.elapsed() < 10000) spy_data_changed.wait(100);
+    return center_color();
+  };
+
+  ASSERT_TRUE(set_grouping(CollectionModel::GroupBy::YearAlbum));
+  ASSERT_EQ(QColor(Qt::red), thumbnail_color());
+
+  // The cover changes while the songs are grouped by album without the year.
+  ASSERT_TRUE(set_grouping(CollectionModel::GroupBy::Album));
+  ASSERT_EQ(QColor(Qt::red), thumbnail_color());
+  cover.fill(Qt::blue);
+  ASSERT_TRUE(cover.save(cover_filename));
+  backend_->UpdateManualAlbumArt(song.effective_albumartist(), song.album(), QUrl::fromLocalFile(cover_filename));
+  Drain();
+  ASSERT_EQ(QColor(Qt::blue), thumbnail_color());
+
+  ASSERT_TRUE(set_grouping(CollectionModel::GroupBy::YearAlbum));
+  EXPECT_EQ(QColor(Qt::blue), thumbnail_color());
+
+}
+
+// Regression test: containers with the same thumbnail, like an album in two genres, only informed the container which started loading it, the other containers kept the icon without a cover.
+TEST_F(CollectionModelTest, ContainersSharingThumbnailAreInformedWhenItIsLoaded) {
+
+  ASSERT_TRUE(temp_dir_.isValid());
+  const QString cover_filename = temp_dir_.path() + u"/cover.png"_s;
+  QImage cover(100, 100, QImage::Format_ARGB32);
+  cover.fill(Qt::red);
+  ASSERT_TRUE(cover.save(cover_filename));
+
+  QPixmapCache::clear();
+  model_ = make_unique<CollectionModel>(backend_, make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>()));
+  collection_filter_ = model_->filter();
+  model_->SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::Genre, CollectionModel::GroupBy::Album));
+
+  for (const QString &genre : {u"Genre 1"_s, u"Genre 2"_s}) {
+    Song song;
+    song.Init(u"Title "_s + genre, u"Genre artist"_s, u"Genre album"_s, 123);
+    song.set_genre(genre);
+    song.set_mtime(0);
+    song.set_ctime(0);
+    song.set_art_manual(QUrl::fromLocalFile(cover_filename));
+    AddSong(song);
+  }
+
+  QList<QPersistentModelIndex> album_indexes;
+  for (int i = 0; i < model_->rowCount(QModelIndex()); ++i) {
+    const QModelIndex idx = model_->index(i, 0, QModelIndex());
+    if (!idx.data(CollectionModel::Role_IsDivider).toBool()) album_indexes << model_->index(0, 0, idx);
+  }
+  ASSERT_EQ(2, album_indexes.count());
+
+  // Both albums are shown before the thumbnail is loaded.
+  QSignalSpy spy_data_changed(&*model_, &CollectionModel::dataChanged);
+  for (const QPersistentModelIndex &idx : std::as_const(album_indexes)) {
+    idx.data(Qt::DecorationRole);
+  }
+  const auto informed = [&spy_data_changed](const QModelIndex &idx) {
+    for (const QList<QVariant> &arguments : std::as_const(spy_data_changed)) {
+      if (arguments.at(0).toModelIndex() == idx) return true;
+    }
+    return false;
+  };
+  QElapsedTimer timer;
+  timer.start();
+  while (!(informed(album_indexes.at(0)) && informed(album_indexes.at(1))) && timer.elapsed() < 10000) spy_data_changed.wait(100);
+
+  for (const QPersistentModelIndex &idx : std::as_const(album_indexes)) {
+    EXPECT_TRUE(informed(idx));
+    const QImage image = idx.data(Qt::DecorationRole).value<QPixmap>().toImage();
+    EXPECT_EQ(QColor(Qt::red), image.pixelColor(image.width() / 2, image.height() / 2));
+  }
+
+}
+
+// The discs of an album can have other covers, each disc has its own thumbnail.
+TEST_F(CollectionModelTest, DiscsHaveTheirOwnThumbnails) {
+
+  ASSERT_TRUE(temp_dir_.isValid());
+  QList<QColor> colors = QList<QColor>() << QColor(Qt::red) << QColor(Qt::blue);
+
+  QPixmapCache::clear();
+  model_ = make_unique<CollectionModel>(backend_, make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>()));
+  collection_filter_ = model_->filter();
+  model_->SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::AlbumArtist, CollectionModel::GroupBy::AlbumDisc));
+
+  for (int i = 0; i < colors.count(); ++i) {
+    const QString cover_filename = temp_dir_.path() + u"/cover%1.png"_s.arg(i + 1);
+    QImage cover(100, 100, QImage::Format_ARGB32);
+    cover.fill(colors.at(i));
+    ASSERT_TRUE(cover.save(cover_filename));
+    Song song;
+    song.Init(u"Title %1"_s.arg(i + 1), u"Disc artist"_s, u"Disc album"_s, 123);
+    song.set_disc(i + 1);
+    song.set_mtime(0);
+    song.set_ctime(0);
+    song.set_art_manual(QUrl::fromLocalFile(cover_filename));
+    AddSong(song);
+  }
+
+  QModelIndex artist_index;
+  for (int i = 0; i < model_->rowCount(QModelIndex()); ++i) {
+    const QModelIndex idx = model_->index(i, 0, QModelIndex());
+    if (!idx.data(CollectionModel::Role_IsDivider).toBool()) artist_index = idx;
+  }
+  ASSERT_TRUE(artist_index.isValid());
+  ASSERT_EQ(2, model_->rowCount(artist_index));
+
+  for (int row = 0; row < 2; ++row) {
+    const QModelIndex disc_index = model_->index(row, 0, artist_index);
+    QSignalSpy spy_data_changed(&*model_, &CollectionModel::dataChanged);
+    disc_index.data(Qt::DecorationRole);
+    QElapsedTimer timer;
+    timer.start();
+    while (spy_data_changed.isEmpty() && timer.elapsed() < 10000) spy_data_changed.wait(100);
+    const QImage image = disc_index.data(Qt::DecorationRole).value<QPixmap>().toImage();
+    EXPECT_EQ(colors.at(row), image.pixelColor(image.width() / 2, image.height() / 2)) << disc_index.data().toString().toStdString();
+  }
+
+}
+
+// Regression test: the album thumbnail of a container was from the song it was created for, when the songs of that disc were removed, the cover of another disc was loaded and cached for the removed disc.
+TEST_F(CollectionModelTest, AlbumThumbnailIsFromRemainingDiscWhenDiscIsRemoved) {
+
+  ASSERT_TRUE(temp_dir_.isValid());
+  const QList<QColor> colors = QList<QColor>() << QColor(Qt::red) << QColor(Qt::blue);
+
+  QPixmapCache::clear();
+  model_ = make_unique<CollectionModel>(backend_, make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>()));
+  collection_filter_ = model_->filter();
+  model_->SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::AlbumArtist, CollectionModel::GroupBy::Album));
+
+  SongList songs;
+  for (int i = 0; i < colors.count(); ++i) {
+    const QString cover_filename = temp_dir_.path() + u"/cover%1.png"_s.arg(i + 1);
+    QImage cover(100, 100, QImage::Format_ARGB32);
+    cover.fill(colors.at(i));
+    ASSERT_TRUE(cover.save(cover_filename));
+    Song song;
+    song.Init(u"Title %1"_s.arg(i + 1), u"Disc artist"_s, u"Disc album"_s, 123);
+    song.set_disc(i + 1);
+    song.set_mtime(0);
+    song.set_ctime(0);
+    song.set_art_manual(QUrl::fromLocalFile(cover_filename));
+    song = AddSong(song);
+    song.set_id(i + 1);
+    songs << song;
+  }
+
+  const auto thumbnail_color = [this]() {
+    QModelIndex artist_index;
+    for (int i = 0; i < model_->rowCount(QModelIndex()); ++i) {
+      const QModelIndex idx = model_->index(i, 0, QModelIndex());
+      if (!idx.data(CollectionModel::Role_IsDivider).toBool()) artist_index = idx;
+    }
+    const QModelIndex album_index = model_->index(0, 0, artist_index);
+    if (!album_index.isValid()) return QColor();
+    const auto center_color = [&album_index]() {
+      const QImage image = album_index.data(Qt::DecorationRole).value<QPixmap>().toImage();
+      return image.pixelColor(image.width() / 2, image.height() / 2);
+    };
+    QSignalSpy spy_data_changed(&*model_, &CollectionModel::dataChanged);
+    const QColor color = center_color();
+    if (color == QColor(Qt::red) || color == QColor(Qt::blue)) return color;
+    QElapsedTimer timer;
+    timer.start();
+    while (spy_data_changed.isEmpty() && timer.elapsed() < 10000) spy_data_changed.wait(100);
+    return center_color();
+  };
+
+  // The album is shown with the cover of the first disc.
+  ASSERT_EQ(QColor(Qt::red), thumbnail_color());
+
+  // The first disc is removed, the album is shown with the cover of the second disc.
+  QEventLoop loop;
+  QObject::connect(&*model_, &CollectionModel::rowsRemoved, &loop, &QEventLoop::quit);
+  backend_->DeleteSongs(SongList() << songs.at(0));
+  loop.exec();
+  Drain();
+  EXPECT_EQ(QColor(Qt::blue), thumbnail_color());
+
+  // The cover of the second disc was not cached for the first disc.
+  QPixmap first_disc_pixmap;
+  if (QPixmapCache::find(CollectionModel::AlbumIconPixmapCacheKey(Song::Source::Collection, songs.at(0)), &first_disc_pixmap)) {
+    const QImage image = first_disc_pixmap.toImage();
+    EXPECT_NE(QColor(Qt::blue), image.pixelColor(image.width() / 2, image.height() / 2));
+  }
+
+}
+
+// Regression test: the pixmap cache, which is shared with the other models and views, was cleared every time a model was created or the settings were reloaded without the disk cache.
+TEST_F(CollectionModelTest, PixmapCacheOfOthersIsKeptWhenSettingsAreReloaded) {
+
+  const QString other_cache_key = u"CollectionModelTest/other"_s;
+  QPixmap other_pixmap(10, 10);
+  other_pixmap.fill(Qt::green);
+  ASSERT_TRUE(QPixmapCache::insert(other_cache_key, other_pixmap));
+
+  model_ = make_unique<CollectionModel>(backend_, make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>()));
+  collection_filter_ = model_->filter();
+  model_->ReloadSettings();
+  model_->ClearIconDiskCache();
+
+  QPixmap cached_pixmap;
+  EXPECT_TRUE(QPixmapCache::find(other_cache_key, &cached_pixmap));
+  QPixmapCache::remove(other_cache_key);
+
+}
+
+// Regression test: the thumbnails were kept when the types of covers changed, they could be of a type of cover which was no longer used.
+TEST_F(CollectionModelTest, ThumbnailIsLoadedAgainWhenCoverTypesChange) {
+
+  ASSERT_TRUE(temp_dir_.isValid());
+  const QString cover_filename = temp_dir_.path() + u"/cover.png"_s;
+  QImage cover(100, 100, QImage::Format_ARGB32);
+  cover.fill(Qt::red);
+  ASSERT_TRUE(cover.save(cover_filename));
+
+  const QString cover_types_key = QLatin1String(CoversSettings::kSettingsGroup) + u'/' + QLatin1String(CoversSettings::kTypes);
+  const auto remove_cover_types = qScopeGuard([cover_types_key]() { Settings().remove(cover_types_key); });
+  Settings().remove(cover_types_key);
+
+  // Without the disk cache, all the thumbnails were removed when the settings were reloaded.
+  const QString disk_cache_enable_key = QLatin1String(CollectionSettings::kSettingsGroup) + u'/' + QLatin1String(CollectionSettings::kSettingsDiskCacheEnable);
+  const auto remove_disk_cache_enable = qScopeGuard([disk_cache_enable_key]() { Settings().remove(disk_cache_enable_key); });
+  Settings().setValue(disk_cache_enable_key, true);
+
+  QPixmapCache::clear();
+  model_ = make_unique<CollectionModel>(backend_, make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>()));
+  collection_filter_ = model_->filter();
+  // The disk cache is in the temporary directory, the cache location is shared by the test processes on Windows and macOS.
+  model_->SetIconDiskCacheDirectory(temp_dir_.filePath(u"pixmapcache"_s));
+  model_->ReloadSettings();
+
+  Song song;
+  song.Init(u"Title"_s, u"Cover types artist"_s, u"Cover types album"_s, 123);
+  song.set_mtime(0);
+  song.set_ctime(0);
+  song.set_art_manual(QUrl::fromLocalFile(cover_filename));
+  AddSong(song);
+
+  QModelIndex artist_index;
+  for (int i = 0; i < model_->rowCount(QModelIndex()); ++i) {
+    const QModelIndex idx = model_->index(i, 0, QModelIndex());
+    if (!idx.data(CollectionModel::Role_IsDivider).toBool()) artist_index = idx;
+  }
+  ASSERT_TRUE(artist_index.isValid());
+  const QPersistentModelIndex album_index = model_->index(0, 0, artist_index);
+  ASSERT_TRUE(album_index.isValid());
+
+  const auto thumbnail_color = [this, &album_index]() {
+    QSignalSpy spy_data_changed(&*model_, &CollectionModel::dataChanged);
+    album_index.data(Qt::DecorationRole);
+    QElapsedTimer timer;
+    timer.start();
+    while (spy_data_changed.isEmpty() && timer.elapsed() < 10000) spy_data_changed.wait(100);
+    const QImage image = album_index.data(Qt::DecorationRole).value<QPixmap>().toImage();
+    return image.pixelColor(image.width() / 2, image.height() / 2);
+  };
+  ASSERT_EQ(QColor(Qt::red), thumbnail_color());
+
+  // The manual covers are no longer used, the album has no cover.
+  Settings().setValue(cover_types_key, QStringList() << u"art_embedded"_s << u"art_automatic"_s);
+  model_->ReloadSettings();
+
+  EXPECT_NE(QColor(Qt::red), thumbnail_color());
+
+}
+
+// Regression test: the thumbnails were cached by the album artist of a song, which is the artist of each song for a compilation without an album artist, so a cover change only removed the thumbnail of one artist, and the containers of the other artists, like the discs, kept the old cover.
+TEST_F(CollectionModelTest, ThumbnailsOfCompilationWithoutAlbumArtistAreLoadedAgainWhenCoverChanges) {
+
+  ASSERT_TRUE(temp_dir_.isValid());
+  const QString cover_filename = temp_dir_.path() + u"/cover.png"_s;
+  QImage cover(100, 100, QImage::Format_ARGB32);
+  cover.fill(Qt::red);
+  ASSERT_TRUE(cover.save(cover_filename));
+
+  // The songs are loaded from the database when the grouping changes.
+  UseDatabaseFile();
+  QPixmapCache::clear();
+  model_ = make_unique<CollectionModel>(backend_, make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>()));
+  collection_filter_ = model_->filter();
+
+  const QStringList artists = QStringList() << u"Compilation artist 1"_s << u"Compilation artist 2"_s;
+  for (int i = 0; i < artists.count(); ++i) {
+    Song song;
+    song.Init(u"Title %1"_s.arg(i + 1), artists.at(i), u"Compilation cover album"_s, 123);
+    song.set_disc(i + 1);
+    song.set_compilation(true);
+    song.set_mtime(0);
+    song.set_ctime(0);
+    song.set_art_manual(QUrl::fromLocalFile(cover_filename));
+    AddSong(song);
+  }
+
+  const auto set_grouping = [this](const CollectionModel::GroupBy album_group_by) {
+    QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+    model_->SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::AlbumArtist, album_group_by));
+    // The model is reset when it starts loading the songs, and again when they're loaded.
+    if (!WaitForResets(&spy_reset, 2)) return false;
+    Drain();
+    return true;
+  };
+
+  // A cached thumbnail is returned right away, otherwise the cover is loaded first.
+  const auto thumbnail_colors = [this]() {
+    QList<QColor> colors;
+    QModelIndex artist_index;
+    for (int i = 0; i < model_->rowCount(QModelIndex()); ++i) {
+      const QModelIndex idx = model_->index(i, 0, QModelIndex());
+      if (!idx.data(CollectionModel::Role_IsDivider).toBool()) artist_index = idx;
+    }
+    for (int row = 0; row < model_->rowCount(artist_index); ++row) {
+      const QModelIndex album_index = model_->index(row, 0, artist_index);
+      const auto center_color = [&album_index]() {
+        const QImage image = album_index.data(Qt::DecorationRole).value<QPixmap>().toImage();
+        return image.pixelColor(image.width() / 2, image.height() / 2);
+      };
+      QSignalSpy spy_data_changed(&*model_, &CollectionModel::dataChanged);
+      QColor color = center_color();
+      if (color != QColor(Qt::red) && color != QColor(Qt::blue)) {
+        QElapsedTimer timer;
+        timer.start();
+        while (spy_data_changed.isEmpty() && timer.elapsed() < 10000) spy_data_changed.wait(100);
+        color = center_color();
+      }
+      colors << color;
+    }
+    return colors;
+  };
+
+  ASSERT_TRUE(set_grouping(CollectionModel::GroupBy::AlbumDisc));
+  ASSERT_EQ(QList<QColor>() << QColor(Qt::red) << QColor(Qt::red), thumbnail_colors());
+
+  // The cover changes while the songs are grouped by album without the discs, the cover manager updates compilations without an album artist.
+  ASSERT_TRUE(set_grouping(CollectionModel::GroupBy::Album));
+  ASSERT_EQ(QList<QColor>() << QColor(Qt::red), thumbnail_colors());
+  cover.fill(Qt::blue);
+  ASSERT_TRUE(cover.save(cover_filename));
+  backend_->UpdateManualAlbumArt(QString(), u"Compilation cover album"_s, QUrl::fromLocalFile(cover_filename));
+  Drain();
+  ASSERT_EQ(QList<QColor>() << QColor(Qt::blue), thumbnail_colors());
+
+  ASSERT_TRUE(set_grouping(CollectionModel::GroupBy::AlbumDisc));
+  EXPECT_EQ(QList<QColor>() << QColor(Qt::blue) << QColor(Qt::blue), thumbnail_colors());
+
+}
+
+// Regression test: a file with an embedded cover which was changed, like when the embedded cover was replaced with a tag editor, kept the thumbnail of the old cover.
+TEST_F(CollectionModelTest, ThumbnailIsClearedWhenFileWithEmbeddedCoverChanges) {
+
+  Song song;
+  song.Init(u"Title"_s, u"Embedded cover artist"_s, u"Embedded cover album"_s, 123);
+  song.set_mtime(0);
+  song.set_ctime(0);
+  song.set_art_embedded(true);
+  AddSong(song);
+
+  QModelIndex artist_index;
+  for (int i = 0; i < model_->rowCount(QModelIndex()); ++i) {
+    const QModelIndex idx = model_->index(i, 0, QModelIndex());
+    if (!idx.data(CollectionModel::Role_IsDivider).toBool()) artist_index = idx;
+  }
+  ASSERT_TRUE(artist_index.isValid());
+  const QModelIndex album_index = model_->index(0, 0, artist_index);
+  ASSERT_TRUE(album_index.isValid());
+
+  const QString cache_key = CollectionModel::AlbumIconPixmapCacheKey(Song::Source::Collection, song);
+  QPixmap pixmap(CollectionModel::kPrettyCoverSize, CollectionModel::kPrettyCoverSize);
+  pixmap.fill(Qt::red);
+  ASSERT_TRUE(QPixmapCache::insert(cache_key, pixmap));
+
+  const QList<CollectionItem*> song_nodes = model_->song_nodes();
+  ASSERT_EQ(1, song_nodes.count());
+  Song changed_song = song_nodes.first()->metadata;
+  changed_song.set_mtime(changed_song.mtime() + 10);
+  model_->AddReAddOrUpdate(SongList() << changed_song);
+  Drain();
+
+  QPixmap cached_pixmap;
+  EXPECT_FALSE(QPixmapCache::find(cache_key, &cached_pixmap));
+
+}
+
 TEST_F(CollectionModelTest, NoCoverThumbnailUsesDevicePixelRatio) {
 
   AddSong(u"Title"_s, u"No cover artist"_s, u"No cover album"_s, 123);
@@ -1467,5 +2397,40 @@ TEST_F(CollectionModelTest, NoCoverThumbnailUsesDevicePixelRatio) {
   EXPECT_EQ(static_cast<int>(CollectionModel::kPrettyCoverSize * qGuiApp->devicePixelRatio()), pixmap.width());
 
 }
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+// Regression test: the filter string was changed before the proxy model knew which rows were shown, so without a row mapping, like after it was invalidated, no signals were sent for the changed rows.
+TEST_F(CollectionModelTest, FilterStringChangeSendsRowSignals) {
+
+  AddSong(u"Matching"_s, u"First"_s, u"Album"_s, 123);
+  AddSong(u"Hidden"_s, u"Second"_s, u"Album"_s, 123);
+  const int row_count = collection_filter_->rowCount(QModelIndex());
+  ASSERT_GT(row_count, 1);
+
+  // The rows can be removed and inserted in several parts.
+  int removed_rows = 0;
+  int inserted_rows = 0;
+  QObject::connect(collection_filter_, &QAbstractItemModel::rowsRemoved, collection_filter_, [&removed_rows](const QModelIndex &parent, const int first, const int last) {
+    if (!parent.isValid()) removed_rows += last - first + 1;
+  });
+  QObject::connect(collection_filter_, &QAbstractItemModel::rowsInserted, collection_filter_, [&inserted_rows](const QModelIndex &parent, const int first, const int last) {
+    if (!parent.isValid()) inserted_rows += last - first + 1;
+  });
+
+  collection_filter_->invalidate();
+  collection_filter_->SetFilterString(u"matching"_s);
+  EXPECT_EQ(row_count - 1, removed_rows);
+  EXPECT_EQ(0, inserted_rows);
+  EXPECT_EQ(1, collection_filter_->rowCount(QModelIndex()));
+
+  removed_rows = 0;
+  collection_filter_->invalidate();
+  collection_filter_->SetFilterString(QString());
+  EXPECT_EQ(0, removed_rows);
+  EXPECT_EQ(row_count - 1, inserted_rows);
+  EXPECT_EQ(row_count, collection_filter_->rowCount(QModelIndex()));
+
+}
+#endif
 
 }  // namespace

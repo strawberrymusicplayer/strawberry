@@ -31,8 +31,16 @@
 #include "imageutils.h"
 #include "fileutils.h"
 #include "mimeutils.h"
+#include "core/logging.h"
 
 using namespace Qt::Literals::StringLiterals;
+
+namespace {
+
+// The no cover image is drawn partly transparent.
+constexpr qreal kNoCoverOpacity = 0.4;
+
+}  // namespace
 
 const QStringList &ImageUtils::SupportedImageMimeTypes() {
 
@@ -66,15 +74,26 @@ const QStringList &ImageUtils::SupportedImageFormats() {
 
 }
 
+bool ImageUtils::IsSupportedImageType(const QString &type) {
+
+  return SupportedImageMimeTypes().contains(type, Qt::CaseInsensitive) || SupportedImageFormats().contains(type, Qt::CaseInsensitive);
+
+}
+
 QByteArray ImageUtils::SaveImageToJpegData(const QImage &image) {
 
   if (image.isNull()) return QByteArray();
 
   QByteArray image_data;
   QBuffer buffer(&image_data);
-  if (buffer.open(QIODevice::WriteOnly)) {
-    image.save(&buffer, "JPEG");
-    buffer.close();
+  if (!buffer.open(QIODevice::WriteOnly)) return QByteArray();
+
+  // The JPEG writer writes the data while encoding, so the start of the image can be written before it fails.
+  const bool success = image.save(&buffer, "JPEG");
+  buffer.close();
+  if (!success) {
+    qLog(Error) << "Could not save image as JPEG";
+    return QByteArray();
   }
 
   return image_data;
@@ -101,7 +120,7 @@ QByteArray ImageUtils::FileToJpegData(const QString &filename) {
 
 }
 
-QImage ImageUtils::ScaleImage(const QImage &image, const QSize desired_size, const qreal device_pixel_ratio, const bool pad) {
+QImage ImageUtils::ScaleImage(const QImage &image, const QSize desired_size, const qreal device_pixel_ratio, const Padding padding) {
 
   if (image.isNull()) return image;
 
@@ -111,7 +130,7 @@ QImage ImageUtils::ScaleImage(const QImage &image, const QSize desired_size, con
   QImage image_scaled = image.scaled(scale_size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 
   // Pad the image
-  if (pad && image_scaled.width() != image_scaled.height()) {
+  if (padding == Padding::Pad && image_scaled.width() != image_scaled.height()) {
     QImage image_padded(scale_size, QImage::Format_ARGB32);
     image_padded.fill(Qt::transparent);
 
@@ -139,7 +158,7 @@ QImage ImageUtils::GenerateNoCoverImage(const QSize size, const qreal device_pix
   QImage image_square(scale_size, QImage::Format_ARGB32);
   image_square.fill(0);
   QPainter p(&image_square);
-  p.setOpacity(0.4);
+  p.setOpacity(kNoCoverOpacity);
   p.drawImage((image_square.width() - image_scaled.width()) / 2, (image_square.height() - image_scaled.height()) / 2, image_scaled);
   p.end();
 

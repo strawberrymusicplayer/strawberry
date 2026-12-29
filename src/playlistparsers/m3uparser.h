@@ -39,14 +39,14 @@
 #include "parserbase.h"
 
 class QIODevice;
-class TagReaderClient;
+class TaggerClient;
 class CollectionBackendInterface;
 
 class M3UParser : public ParserBase {
   Q_OBJECT
 
  public:
-  explicit M3UParser(const SharedPtr<TagReaderClient> tagreader_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent = nullptr);
+  explicit M3UParser(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent = nullptr);
 
   QString name() const override { return QStringLiteral("M3U"); }
   QStringList file_extensions() const override { return QStringList() << QStringLiteral("m3u") << QStringLiteral("m3u8"); }
@@ -76,7 +76,7 @@ class M3UParser : public ParserBase {
     int track;
   };
 
-  static bool ParseMetadata(const QString &line, Metadata *metadata);
+  static bool ParseMetadata(const QString &line, Metadata &metadata);
   // The track info of #EXTINF, which ParseMetadata() reads back as the same artist and title.
   static QString ExtInfTrackInfo(const QString &artist, const QString &title);
 
@@ -86,7 +86,7 @@ class M3UParser : public ParserBase {
 
   // Returns true when a playlist entry is a local (non-URL) reference to another .m3u/.m3u8 file, which must be expanded rather than loaded as a track.
   // Remote or stream URLs (those carrying a URL scheme, such as an HLS http .m3u8) are left for LoadSong to turn into a stream, matching its own URL-scheme detection.
-  static bool IsNestedPlaylistReference(const QString &line);
+  static bool IsNestedPlaylistReference(const QString &line, const QDir &dir);
 
   // Parses playlist data read from device, appending resolved tracks to ret.
   // Local nested .m3u/.m3u8 references are expanded via LoadNested while every other entry loads as a track.

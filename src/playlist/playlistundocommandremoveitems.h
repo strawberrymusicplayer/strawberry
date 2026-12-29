@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2020-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,6 +20,7 @@
 #ifndef PLAYLISTUNDOCOMMANDREMOVEITEMS_H
 #define PLAYLISTUNDOCOMMANDREMOVEITEMS_H
 
+#include <QHash>
 #include <QList>
 
 #include "playlistundocommandbase.h"
@@ -28,22 +29,20 @@
 class PlaylistUndoCommandRemoveItems : public PlaylistUndoCommandBase {
  public:
   explicit PlaylistUndoCommandRemoveItems(Playlist *playlist, const int pos, const int count);
+  // The rows are in ascending order, they don't need to be consecutive.
+  explicit PlaylistUndoCommandRemoveItems(Playlist *playlist, const QList<int> &rows);
 
   int id() const override { return static_cast<int>(PlaylistUndoCommandBase::Type::RemoveItems); }
 
   void undo() override;
   void redo() override;
-  bool mergeWith(const QUndoCommand *other) override;
+  // Items can be removed while they are loading, replaces the old items with the new (completely loaded) items.
+  void ReplaceItems(const QHash<const PlaylistItem*, PlaylistItemPtr> &replacements);
+  PlaylistItemPtrList items() const { return items_; }
 
  private:
-  struct Range {
-    Range(const int pos, const int count) : pos_(pos), count_(count) {}
-    int pos_;
-    int count_;
-    PlaylistItemPtrList items_;
-  };
-
-  QList<Range> ranges_;
+  const QList<int> rows_;
+  PlaylistItemPtrList items_;
 };
 
 #endif  // PLAYLISTUNDOCOMMANDREMOVEITEMS_H

@@ -110,6 +110,7 @@ JellyfinService::JellyfinService(const SharedPtr<TaskManager> task_manager,
       verify_certificate_(true),
       download_album_covers_(true),
       enabled_(false),
+      exited_(false),
       login_in_flight_(false),
       login_test_pending_(false),
       login_queued_(false),
@@ -222,6 +223,36 @@ CollectionFilter *JellyfinService::songs_collection_filter_model() {
 
 void JellyfinService::Exit() {
 
+  // The service can be kept by its songs in the playlists, the service which replaces it uses the same collection tables and device, and logging in with the same device revokes the access token of the other login.
+  exited_ = true;
+
+  // The replies are not handled anymore, a finished login would send the requests waiting for it, which would update the collection.
+  while (!replies_.isEmpty()) {
+    QNetworkReply *reply = replies_.takeFirst();
+    QObject::disconnect(reply, nullptr, this, nullptr);
+    if (reply->isRunning()) reply->abort();
+    reply->deleteLater();
+  }
+  login_in_flight_ = false;
+  login_test_pending_ = false;
+  login_queued_ = false;
+  login_queued_test_ = false;
+  test_login_reply_ = nullptr;
+  token_validation_reply_ = nullptr;
+
+  timer_search_delay_->stop();
+  ResetRequest(artists_request_);
+  ResetRequest(albums_request_);
+  ResetRequest(songs_request_);
+  ResetRequest(search_request_);
+  search_after_login_ = false;
+  pending_catalogs_ = 0;
+
+  favorite_request_->Clear();
+  pending_favorite_changes_.clear();
+  pending_scrobble_requests_.clear();
+  if (scrobble_request_) scrobble_request_->Clear();
+
   wait_for_exit_ << &*artists_collection_backend_ << &*albums_collection_backend_ << &*songs_collection_backend_;
 
   QObject::connect(&*artists_collection_backend_, &CollectionBackend::ExitFinished, this, &JellyfinService::ExitReceived);
@@ -244,6 +275,18 @@ void JellyfinService::ExitReceived() {
 
 }
 
+void JellyfinService::SaveFavoritesAccount() {
+
+  Settings s;
+  s.beginGroup(JellyfinSettings::kSettingsGroup);
+  if (!s.contains(JellyfinSettings::kFavoritesUrl) && !s.contains(JellyfinSettings::kFavoritesUsername)) {
+    s.setValue(JellyfinSettings::kFavoritesUrl, s.value(JellyfinSettings::kUrl).toUrl());
+    s.setValue(JellyfinSettings::kFavoritesUsername, s.value(JellyfinSettings::kUsername).toString());
+  }
+  s.endGroup();
+
+}
+
 void JellyfinService::ReloadSettings() {
 
   Settings s;
@@ -260,25 +303,41 @@ void JellyfinService::ReloadSettings() {
   username_ = s.value(JellyfinSettings::kUsername).toString();
 
   // Allow automatic logins again when the server or username changed, a changed password is handled by SetPassword().
-  if (NormalizedServerUrl(server_url_) != NormalizedServerUrl(previous_server_url) || username_ != previous_username) {
+  const bool account_changed = NormalizedServerUrl(server_url_) != NormalizedServerUrl(previous_server_url) || username_ != previous_username;
+  if (account_changed) {
     login_rejected_ = false;
     login_failed_timer_.invalidate();
     failed_password_.clear();
     catalog_401_logins_ = 0;
-    // Requests in progress and the stored favorites belong to the previous server or user.
+    // Requests in progress belong to the previous server or user.
     if (!previous_server_url.isEmpty() || !previous_username.isEmpty()) {
       AbortRequests(tr("The Jellyfin server or username changed."));
-      artists_collection_backend_->DeleteAllAsync();
-      albums_collection_backend_->DeleteAllAsync();
-      songs_collection_backend_->DeleteAllAsync();
     }
   }
 
+  // The stored favorites belong to the server and user they were received for, which are kept in the settings, since the server or user can be changed while Jellyfin is disabled, and the service is created again when it's enabled.
+  // Without them in the settings, the favorites are from before they were kept, and only the previous server and user of this service are known.
+  bool favorites_account_changed = false;
+  if (s.contains(JellyfinSettings::kFavoritesUrl) || s.contains(JellyfinSettings::kFavoritesUsername)) {
+    favorites_account_changed = NormalizedServerUrl(server_url_) != NormalizedServerUrl(s.value(JellyfinSettings::kFavoritesUrl).toUrl()) || username_ != s.value(JellyfinSettings::kFavoritesUsername).toString();
+  }
+  else {
+    favorites_account_changed = account_changed && (!previous_server_url.isEmpty() || !previous_username.isEmpty());
+  }
+  if (favorites_account_changed) {
+    artists_collection_backend_->DeleteAllAsync();
+    albums_collection_backend_->DeleteAllAsync();
+    songs_collection_backend_->DeleteAllAsync();
+  }
+  s.setValue(JellyfinSettings::kFavoritesUrl, server_url_);
+  s.setValue(JellyfinSettings::kFavoritesUsername, username_);
+
   // The password is stored in the credentials manager, only read it when Jellyfin is configured, since reading it can show a keyring password prompt.
   // Settings are reloaded for changes on every settings page, so only read it again when it could have changed.
+  // Another credentials backend can have another password, also when the settings page didn't save it.
   bool read_password = false;
   if (enabled && server_url_.isValid() && !username_.isEmpty()) {
-    read_password = password_.isEmpty() || password_saved_ || NormalizedServerUrl(server_url_) != NormalizedServerUrl(previous_server_url) || username_ != previous_username;
+    read_password = password_.isEmpty() || password_saved_ || password_backend_ != CredentialsManager::BackendSelection() || NormalizedServerUrl(server_url_) != NormalizedServerUrl(previous_server_url) || username_ != previous_username;
   }
   else {
     // Jellyfin was disabled or is not configured, a password read in progress must not start a login, the login waiting for it fails below.
@@ -315,6 +374,7 @@ void JellyfinService::ReloadSettings() {
       QObject::disconnect(&*read_password_reply_, nullptr, this, nullptr);
       read_password_reply_.reset();
     }
+    password_backend_ = CredentialsManager::BackendSelection();
     read_password_reply_ = credentials_manager_->ReadPasswordAsync(QLatin1String(JellyfinSettings::kCredentialsService));
     QObject::connect(&*read_password_reply_, &CredentialsReply::Finished, this, &JellyfinService::ReadPasswordFinished);
   }
@@ -736,7 +796,7 @@ void JellyfinService::Reauthenticate(const QString &rejected_access_token) {
 
 bool JellyfinService::AutomaticLoginAllowed() const {
 
-  if (login_rejected_) return false;
+  if (exited_ || login_rejected_) return false;
 
   return !login_failed_timer_.isValid() || login_failed_timer_.elapsed() >= kLoginRetryDelaySecs * kMsecPerSec;
 

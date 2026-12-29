@@ -31,6 +31,7 @@
 #include "includes/shared_ptr.h"
 #include "core/networkaccessmanager.h"
 #include "core/logging.h"
+#include "streaming/streamingservices.h"
 #include "spotify/spotifyservice.h"
 #include "albumcoverfetcher.h"
 #include "jsoncoverprovider.h"
@@ -43,13 +44,20 @@ constexpr char kApiUrl[] = "https://api.spotify.com/v1";
 constexpr int kLimit = 10;
 }  // namespace
 
-SpotifyCoverProvider::SpotifyCoverProvider(const SpotifyServicePtr service, SharedPtr<NetworkAccessManager> network, QObject *parent)
+SpotifyCoverProvider::SpotifyCoverProvider(const SharedPtr<StreamingServices> streaming_services, SharedPtr<NetworkAccessManager> network, QObject *parent)
     : JsonCoverProvider(u"Spotify"_s, true, true, 2.5, true, true, network, parent),
-      service_(service) {}
+      streaming_services_(streaming_services) {}
+
+SpotifyServicePtr SpotifyCoverProvider::service() const {
+
+  return streaming_services_ ? streaming_services_->Service<SpotifyService>() : SpotifyServicePtr();
+
+}
 
 bool SpotifyCoverProvider::authenticated() const {
 
-  return service_->authenticated();
+  const SpotifyServicePtr spotify_service = service();
+  return spotify_service && spotify_service->authenticated();
 
 }
 
@@ -61,19 +69,22 @@ bool SpotifyCoverProvider::use_authorization_header() const {
 
 QByteArray SpotifyCoverProvider::authorization_header() const {
 
-  return service_->authorization_header();
+  const SpotifyServicePtr spotify_service = service();
+  return spotify_service ? spotify_service->authorization_header() : QByteArray();
 
 }
 
 void SpotifyCoverProvider::ClearSession() {
 
-  service_->ClearSession();
+  if (const SpotifyServicePtr spotify_service = service()) {
+    spotify_service->ClearSession();
+  }
 
 }
 
 bool SpotifyCoverProvider::StartSearch(const QString &artist, const QString &album, const QString &title, const int id) {
 
-  if (!service_->authenticated()) return false;
+  if (!authenticated()) return false;
 
   if (artist.isEmpty() && album.isEmpty() && title.isEmpty()) return false;
 
@@ -158,7 +169,9 @@ JsonBaseRequest::JsonObjectResult SpotifyCoverProvider::ParseJsonObject(QNetwork
 
   // Refresh the access token instead of clearing the session, which would lose the refresh token too.
   if (reply->error() == QNetworkReply::AuthenticationRequiredError) {
-    service_->AccessTokenRejected(reply->request().rawHeader("Authorization"));
+    if (const SpotifyServicePtr spotify_service = service()) {
+      spotify_service->AccessTokenRejected(reply->request().rawHeader("Authorization"));
+    }
   }
 
   return result;

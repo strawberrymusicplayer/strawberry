@@ -1,0 +1,103 @@
+/*
+ * Strawberry Music Player
+ * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ *
+ * Strawberry is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Strawberry is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Strawberry.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+
+#include "config.h"
+
+#include "gtest_include.h"
+
+#include <QString>
+#include <QVariant>
+#include <QList>
+#include <QSlider>
+
+#include "includes/shared_ptr.h"
+#include "core/settings.h"
+#include "constants/notificationssettings.h"
+#include "osd/osdbase.h"
+#include "settings/notificationssettingspage.h"
+
+using namespace Qt::Literals::StringLiterals;
+
+namespace {
+
+// An OSD without a system tray icon.
+class TestOSD : public OSDBase {
+ public:
+  TestOSD() : OSDBase(SharedPtr<SystemTrayIcon>()) {}
+  bool SupportsTrayPopups() const override { return false; }
+};
+
+class NotificationsSettingsPageTest : public ::testing::Test {
+ protected:
+  void SetUp() override { RemoveSettings(); }
+
+  void TearDown() override { RemoveSettings(); }
+
+  static void RemoveSettings() {
+
+    Settings s;
+    s.remove(QLatin1String(OSDSettings::kSettingsGroup));
+    s.remove(QLatin1String(OSDPrettySettings::kSettingsGroup));
+
+  }
+
+  static void SaveBackgroundOpacity(const double opacity) {
+
+    Settings s;
+    s.beginGroup(OSDPrettySettings::kSettingsGroup);
+    s.setValue(OSDPrettySettings::kBackgroundOpacity, opacity);
+    s.endGroup();
+
+  }
+
+  static QVariant SavedBackgroundOpacity() {
+
+    Settings s;
+    s.beginGroup(OSDPrettySettings::kSettingsGroup);
+    const QVariant opacity = s.value(OSDPrettySettings::kBackgroundOpacity);
+    s.endGroup();
+    return opacity;
+
+  }
+
+  TestOSD osd_;
+};
+
+// Regression test: the opacity was truncated to a whole percent when the settings were loaded, so an opacity like 0.29, which is slightly below 29 percent as a floating point number, was saved one percent lower every time.
+TEST_F(NotificationsSettingsPageTest, BackgroundOpacityIsKeptWhenLoadedAndSaved) {
+
+  const QList<int> percents = QList<int>() << 29 << 57 << 58 << 85;
+  for (const int percent : percents) {
+    const double opacity = percent / 100.0;
+    SaveBackgroundOpacity(opacity);
+
+    NotificationsSettingsPage page(nullptr, &osd_);
+    page.Load();
+    QSlider *slider_opacity = page.findChild<QSlider*>(u"notifications_opacity"_s);
+    ASSERT_NE(nullptr, slider_opacity);
+    EXPECT_EQ(percent, slider_opacity->value());
+    page.Save();
+
+    EXPECT_DOUBLE_EQ(opacity, SavedBackgroundOpacity().toDouble()) << percent;
+  }
+
+}
+
+}  // namespace

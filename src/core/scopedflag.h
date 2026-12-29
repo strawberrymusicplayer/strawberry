@@ -1,6 +1,7 @@
 /*
  * Strawberry Music Player
  * Copyright 2026, Malte Zilinski <malte@zilinski.eu>
+ * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,8 +24,8 @@
 // Sets a bool for the duration of a scope and clears it on the way out, even on early return.
 class ScopedFlag {
  public:
-  explicit ScopedFlag(bool &flag) : flag_(flag) { flag_ = true; }
-  ~ScopedFlag() { flag_ = false; }
+  explicit ScopedFlag(bool &flag);
+  ~ScopedFlag();
   ScopedFlag(const ScopedFlag&) = delete;
   ScopedFlag &operator=(const ScopedFlag&) = delete;
  private:

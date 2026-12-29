@@ -35,8 +35,8 @@
       <translation type="unfinished">It is a fork of Clementine released in 2018 aimed at music collectors and audiophiles.</translation>
     </message>
     <message>
-      <source>Strawberry is free software released under GPL. The source code is available on %1</source>
-      <translation type="unfinished">Strawberry is free software released under GPL. The source code is available on %1</translation>
+      <source>Strawberry is free software released under GPL. The source code is available on %1.</source>
+      <translation type="unfinished">Strawberry is free software released under GPL. The source code is available on %1.</translation>
     </message>
     <message>
       <source>You should have received a copy of the GNU General Public License along with this program.  If not, see %1</source>

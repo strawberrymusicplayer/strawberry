@@ -43,6 +43,11 @@ class OSDMac : public OSDBase {
 
  private:
   void ShowMessageNative(const QString &summary, const QString &message, const QString &icon, const QImage &image) override;
+  void CheckAuthorization();
+  void SetAuthorized(const bool authorized);
+
+ private:
+  bool authorized_;
 };
 
 #endif  // OSDMAC_H

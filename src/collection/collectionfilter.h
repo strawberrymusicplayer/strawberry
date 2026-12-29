@@ -47,6 +47,8 @@ class CollectionFilter : public QSortFilterProxyModel {
   void SetFilterString(const QString &filter_string);
   QString filter_string() const { return filter_string_; }
 
+  bool FilterStringAccepts(const Song &song) const;
+
   void SetFilterMode(const CollectionFilterOptions::FilterMode filter_mode);
   void SetFilterMaxAge(const int filter_max_age);
   void SetFilterMinRating(const float filter_min_rating);
@@ -65,7 +67,7 @@ class CollectionFilter : public QSortFilterProxyModel {
   void GetChildSongs(CollectionItem *item, QSet<int> &song_ids, QList<QUrl> &urls, SongList &songs) const;
   bool HasSongFilter() const;
   bool AcceptsSong(const Song &song, const QSet<int> &duplicate_song_ids) const;
-  void CalculateFilterData(QSet<int> *duplicate_song_ids, QSet<QString> *divider_keys) const;
+  void CalculateFilterData(QSet<int> &duplicate_song_ids, QSet<QString> &divider_keys) const;
   void BeginRowsFilterChange();
   void EndRowsFilterChange();
   // Starts the timer for when the next shown song becomes older than the age filter.

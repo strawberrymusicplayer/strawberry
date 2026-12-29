@@ -28,30 +28,34 @@
 
 #include "includes/shared_ptr.h"
 #include "constants/subsonicsettings.h"
-#include "settings/settingspage.h"
+#include "settings/streamingsettingspage.h"
 #include "credentialsmanager/credentialsreply.h"
 
 class QEvent;
 class SettingsDialog;
-class SubsonicService;
+class StreamingService;
+class StreamingServices;
+class CredentialsManager;
 class Ui_SubsonicSettingsPage;
 
-class SubsonicSettingsPage : public SettingsPage {
+class SubsonicSettingsPage : public StreamingSettingsPage {
   Q_OBJECT
 
  public:
-  explicit SubsonicSettingsPage(SettingsDialog *dialog, const SharedPtr<SubsonicService> service, QWidget *parent = nullptr);
+  explicit SubsonicSettingsPage(SettingsDialog *dialog, const SharedPtr<StreamingServices> streaming_services, const SharedPtr<CredentialsManager> credentials_manager, QWidget *parent = nullptr);
   ~SubsonicSettingsPage() override;
 
   void Load() override;
   void Save() override;
+  bool IsChanged() const override;
 
   bool eventFilter(QObject *object, QEvent *event) override;
 
- Q_SIGNALS:
-  void Test(const QUrl &url, const QString &username, const QString &password, const SubsonicSettings::AuthMethod auth_method, const bool redirect = false);
+ protected:
+  void ConnectService(StreamingService *service) override;
 
  private Q_SLOTS:
+  void DeleteSongsClicked();
   void CheckboxDownloadAlbumCoversToggled(bool enabled);
   void TestClicked();
   void TestSuccess();
@@ -60,9 +64,23 @@ class SubsonicSettingsPage : public SettingsPage {
   void SavePasswordFinished();
 
  private:
+  bool PasswordBackendChanged() const;
+  void StartPasswordRead();
+  void SavePassword(const QString &password);
+
+ private:
   Ui_SubsonicSettingsPage *ui_;
-  const SharedPtr<SubsonicService> service_;
+  const SharedPtr<CredentialsManager> credentials_manager_;
   QString loaded_password_;
+  // The credentials backend the password was loaded from, see CredentialsManager::BackendSelection().
+  QString loaded_password_backend_;
+  QString previous_backend_password_;  // The password read from the previous backend when another backend was selected meanwhile, it's saved in the new backend when no password is stored there.
+  QUrl read_password_server_url_;  // The server URL and username the password is read for.
+  QString read_password_username_;
+  QString saving_password_;  // The password being written to the credentials manager, empty to remove it.
+  bool password_save_failed_;  // Writing the password failed, the password is written again on the next save until it succeeds.
+  QString unsaved_password_;  // The password that failed to be written, it's shown in the password field when the page is loaded again.
+  bool password_deleted_;  // The password was deleted by this page, also before the page was loaded again, so it's also deleted from another credentials backend selected since, until a password is loaded or saved.
   CredentialsReplyPtr read_password_reply_;
   CredentialsReplyPtr save_password_reply_;
 };

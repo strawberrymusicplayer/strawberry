@@ -21,6 +21,11 @@
 
 #include <gst/gst.h>
 
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <thread>
 #include <initializer_list>
 #include <utility>
 
@@ -42,13 +47,15 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QList>
+#include <QMutex>
 #include <QMutexLocker>
 #include <QTimeLine>
 #include <QEasingCurve>
 
 #include "constants/timeconstants.h"
-#include "engine/gststartup.h"
+#include "gststartup_test_utils.h"
 #include "engine/gstenginepipeline.h"
+#include "engine/gstbufferconsumer.h"
 
 #include "test_utils.h"
 
@@ -81,6 +88,12 @@ class GstEnginePipelineTest {
   static double FaderVolume(const GstEnginePipeline &pipeline) {
     gdouble volume = -1.0;
     g_object_get(G_OBJECT(pipeline.volume_fading_), "volume", &volume, nullptr);
+    return volume;
+  }
+
+  static double EqualizerPreampVolume(const GstEnginePipeline &pipeline) {
+    gdouble volume = -1.0;
+    g_object_get(G_OBJECT(pipeline.equalizer_preamp_), "volume", &volume, nullptr);
     return volume;
   }
 
@@ -140,6 +153,55 @@ class GstEnginePipelineTest {
     pipeline.stream_url_ = stream_url;
   }
 
+  // Passes an S16LE buffer with the interleaved samples to the buffer probe, the pad has the number of channels in its caps.
+  static void ProbeInt16Buffer(GstEnginePipeline &pipeline, const int channels, const QList<int16_t> &samples) {
+    GstPad *pad = gst_pad_new("src", GST_PAD_SRC);
+    gst_pad_set_active(pad, TRUE);
+    GstEvent *stream_start_event = gst_event_new_stream_start("test");
+    gst_pad_store_sticky_event(pad, stream_start_event);
+    gst_event_unref(stream_start_event);
+    GstCaps *caps = gst_caps_new_simple("audio/x-raw", "format", G_TYPE_STRING, "S16LE", "layout", G_TYPE_STRING, "interleaved", "channels", G_TYPE_INT, channels, "rate", G_TYPE_INT, 44100, nullptr);
+    GstEvent *caps_event = gst_event_new_caps(caps);
+    gst_caps_unref(caps);
+    gst_pad_store_sticky_event(pad, caps_event);
+    gst_event_unref(caps_event);
+
+    const gsize size = static_cast<gsize>(samples.size()) * sizeof(int16_t);
+    GstBuffer *buffer = gst_buffer_new_allocate(nullptr, size, nullptr);
+    gst_buffer_fill(buffer, 0, samples.constData(), size);
+    GstPadProbeInfo info {};
+    info.type = GST_PAD_PROBE_TYPE_BUFFER;
+    info.data = buffer;
+    GstEnginePipeline::BufferProbeCallback(pad, &info, &pipeline);
+    gst_buffer_unref(buffer);
+    gst_pad_set_active(pad, FALSE);
+    gst_object_unref(pad);
+  }
+
+  static bool UsesPlaybin3(const GstEnginePipeline &pipeline) {
+    return pipeline.playbin3_support_ && pipeline.playbin3_enabled_;
+  }
+
+  // Connects a handler to a signal of the playbin, the handler runs after the handler of the pipeline, which was connected first.
+  // The pipeline doesn't disconnect it, so the data must be kept until the pipeline is deleted.
+  static void ConnectPlaybinSignal(GstEnginePipeline &pipeline, const char *signal_name, GCallback callback, gpointer data) {
+    g_signal_connect(G_OBJECT(pipeline.pipeline_), signal_name, callback, data);
+  }
+
+  // The fakesink output doesn't sync to the clock by default, so the stream is played right away instead of in real time.
+  static void SyncAudioSink(GstEnginePipeline &pipeline) {
+    g_object_set(G_OBJECT(pipeline.audiosink_), "sync", TRUE, nullptr);
+  }
+
+  static QMutex *MutexNextUrl(GstEnginePipeline &pipeline) {
+    return &pipeline.mutex_next_url_;
+  }
+
+  // Marks the current stream as about to finish, like the about-to-finish callback does, which ignores it at the start of the stream, where playbin3 can emit it for short files.
+  static void SetAboutToFinish(GstEnginePipeline &pipeline) {
+    pipeline.about_to_finish_ = true;
+  }
+
   // Prepares next-track URLs and the GStreamer URI under the next-URL mutex, then marks the URI pending for stream-start promotion.
   // This simulates queued gapless state without preloading a pipeline or starting playback.
   static void SetNextUrlsAndMarkSet(GstEnginePipeline &pipeline, const QUrl &media_url, const QUrl &stream_url) {
@@ -182,9 +244,32 @@ void ProcessEventsFor(const int duration_msec) {
   }
 }
 
+// Keeps the samples and the format of the last buffer, which the analyzer would get.
+class TestBufferConsumer : public GstBufferConsumer {
+ public:
+  void ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format) override {
+
+    Q_UNUSED(pipeline_id)
+
+    format_ = format;
+    samples_.clear();
+    GstMapInfo map_info;
+    if (gst_buffer_map(buffer, &map_info, GST_MAP_READ)) {
+      samples_.resize(static_cast<qsizetype>(map_info.size / sizeof(int16_t)));
+      memcpy(samples_.data(), map_info.data, static_cast<size_t>(samples_.size()) * sizeof(int16_t));
+      gst_buffer_unmap(buffer, &map_info);
+    }
+    gst_buffer_unref(buffer);
+
+  }
+
+  QString format_;
+  QList<int16_t> samples_;
+};
+
 TEST(GstEnginePipelineTest, PartialTagUpdatesPreserveMetadataAndExplicitTagsWin) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   const QUrl media_url(u"https://example.test/media"_s);
   const QUrl stream_url(u"https://example.test/stream"_s);
@@ -253,7 +338,7 @@ TEST(GstEnginePipelineTest, PartialTagUpdatesPreserveMetadataAndExplicitTagsWin)
 
 TEST(GstEnginePipelineTest, ReplacedTitlesReparseJsonAndLegacyMetadata) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -282,7 +367,7 @@ TEST(GstEnginePipelineTest, ReplacedTitlesReparseJsonAndLegacyMetadata) {
 
 TEST(GstEnginePipelineTest, NewTitleDoesNotKeepPreviousArtistAndAlbum) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -313,7 +398,7 @@ TEST(GstEnginePipelineTest, NewTitleDoesNotKeepPreviousArtistAndAlbum) {
 // Regression test: when the artist and album of the next song came before its title, in a separate message, the title cleared them.
 TEST(GstEnginePipelineTest, NewTitleKeepsArtistAndAlbumJustReceived) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -333,7 +418,7 @@ TEST(GstEnginePipelineTest, NewTitleKeepsArtistAndAlbumJustReceived) {
 // A received artist and album only belong to the next title.
 TEST(GstEnginePipelineTest, ReceivedArtistAndAlbumAreOnlyKeptForOneTitle) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -354,7 +439,7 @@ TEST(GstEnginePipelineTest, ReceivedArtistAndAlbumAreOnlyKeptForOneTitle) {
 // An artist and album sent again for the current song are not those of the next song.
 TEST(GstEnginePipelineTest, RepeatedArtistAndAlbumAreNotKeptForNewTitle) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -373,7 +458,7 @@ TEST(GstEnginePipelineTest, RepeatedArtistAndAlbumAreNotKeptForNewTitle) {
 // An artist or album received after the title of a song belongs to that song.
 TEST(GstEnginePipelineTest, ArtistAndAlbumAfterTitleAreNotKeptForNewTitle) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -393,7 +478,7 @@ TEST(GstEnginePipelineTest, ArtistAndAlbumAfterTitleAreNotKeptForNewTitle) {
 // The artist and album of the next title are parsed from it when the artist and album received belong to the previous title.
 TEST(GstEnginePipelineTest, ArtistAndAlbumAfterJsonTitleDoNotReplaceNextJsonTitle) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -413,7 +498,7 @@ TEST(GstEnginePipelineTest, ArtistAndAlbumAfterJsonTitleDoNotReplaceNextJsonTitl
 // An artist and album replacing those parsed from the current title belong to the next title.
 TEST(GstEnginePipelineTest, ArtistAndAlbumReplacingJsonTitleValuesAreKeptForNewTitle) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -433,7 +518,7 @@ TEST(GstEnginePipelineTest, ArtistAndAlbumReplacingJsonTitleValuesAreKeptForNewT
 // A title with an artist and album in it is still split when the artist and album of the song came before it.
 TEST(GstEnginePipelineTest, NewTitleIsSplitWhenArtistAndAlbumAreKept) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -461,7 +546,7 @@ TEST(GstEnginePipelineTest, NewTitleIsSplitWhenArtistAndAlbumAreKept) {
 // The kept value wins over the one in the title, a value which wasn't kept comes from the title.
 TEST(GstEnginePipelineTest, SplitTitleOnlyFillsInMissingValues) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -490,7 +575,7 @@ TEST(GstEnginePipelineTest, SplitTitleOnlyFillsInMissingValues) {
 // A title sent together with an artist or album is the real title, so it's not split, as always.
 TEST(GstEnginePipelineTest, TitleWithExplicitArtistOrAlbumIsNotSplit) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -515,7 +600,7 @@ TEST(GstEnginePipelineTest, TitleWithExplicitArtistOrAlbumIsNotSplit) {
 // An artist and album in separate messages are both kept, in either order, also when the first one stops the current title from being split.
 TEST(GstEnginePipelineTest, ArtistAndAlbumInSeparateMessagesAreBothKept) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -550,7 +635,7 @@ TEST(GstEnginePipelineTest, ArtistAndAlbumInSeparateMessagesAreBothKept) {
 // The same title again doesn't lose what the current song's artist and album are, while the title can't be split.
 TEST(GstEnginePipelineTest, RepeatedTitleKeepsCurrentSongComparison) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -571,7 +656,7 @@ TEST(GstEnginePipelineTest, RepeatedTitleKeepsCurrentSongComparison) {
 // The same title again, like with a bitrate update, doesn't use up the artist and album received for the next title.
 TEST(GstEnginePipelineTest, RepeatedTitleKeepsReceivedArtistAndAlbum) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -592,7 +677,7 @@ TEST(GstEnginePipelineTest, RepeatedTitleKeepsReceivedArtistAndAlbum) {
 // The same title again with an artist or album says that value belongs to the current title.
 TEST(GstEnginePipelineTest, RepeatedTitleWithArtistOrAlbumUsesUpOnlyThatValue) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -621,7 +706,7 @@ TEST(GstEnginePipelineTest, RepeatedTitleWithArtistOrAlbumUsesUpOnlyThatValue) {
 // Only the value which was received is kept for the new title.
 TEST(GstEnginePipelineTest, ReceivedArtistAndAlbumAreKeptIndependently) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -648,7 +733,7 @@ TEST(GstEnginePipelineTest, ReceivedArtistAndAlbumAreKeptIndependently) {
 // The same title again with an explicit artist or album is not split, like a new title with an explicit artist or album.
 TEST(GstEnginePipelineTest, RepeatedTitleWithExplicitArtistOrAlbumIsNotSplit) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -683,7 +768,7 @@ TEST(GstEnginePipelineTest, RepeatedTitleWithExplicitArtistOrAlbumIsNotSplit) {
 // An artist or album changed back to the value of the current song is not kept for the next song.
 TEST(GstEnginePipelineTest, ArtistAndAlbumChangedBackAreNotKeptForNewTitle) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -706,7 +791,7 @@ TEST(GstEnginePipelineTest, ArtistAndAlbumChangedBackAreNotKeptForNewTitle) {
 // The last different value received is the one kept for the next song.
 TEST(GstEnginePipelineTest, LastReceivedArtistAndAlbumAreKeptForNewTitle) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -728,7 +813,7 @@ TEST(GstEnginePipelineTest, LastReceivedArtistAndAlbumAreKeptForNewTitle) {
 // A title from JSON is only parsed once, so a separator in it is not split as an artist and title.
 TEST(GstEnginePipelineTest, SplitJsonTitleIsNotSplitAgain) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -746,7 +831,7 @@ TEST(GstEnginePipelineTest, SplitJsonTitleIsNotSplitAgain) {
 
 TEST(GstEnginePipelineTest, StreamStartResetsMetadataOnOrdinaryAndGaplessPaths) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   const QUrl current_media_url(u"https://example.test/current-media"_s);
   const QUrl current_stream_url(u"https://example.test/current-stream"_s);
@@ -798,7 +883,7 @@ TEST(GstEnginePipelineTest, StreamStartResetsMetadataOnOrdinaryAndGaplessPaths) 
 
 TEST(GstEnginePipelineTest, InitFromUrlResetsRetainedMetadata) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -829,7 +914,7 @@ TEST(GstEnginePipelineTest, InitFromUrlResetsRetainedMetadata) {
 
 TEST(GstEnginePipelineTest, WhitespaceTagsClearValuesButAbsentTagsRetainThem) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QList<EngineMetadata> metadata;
   GstEnginePipeline pipeline;
@@ -856,7 +941,7 @@ TEST(GstEnginePipelineTest, WhitespaceTagsClearValuesButAbsentTagsRetainThem) {
 // Regression test: pausing while playback was waiting for the audio device warm-up was ignored, and the warm-up timer then started playback anyway.
 TEST(GstEnginePipelineTest, PauseDuringDeviceWarmupHoldsPlayback) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -864,7 +949,7 @@ TEST(GstEnginePipelineTest, PauseDuringDeviceWarmupHoldsPlayback) {
 
   GstEnginePipeline pipeline;
   pipeline.set_output_device(u"fakesink"_s, QVariant());
-  pipeline.set_device_warmup_duration_ms(500);
+  pipeline.set_device_warmup_duration_ms(500, 500);
   QString error;
   ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
 
@@ -891,7 +976,7 @@ TEST(GstEnginePipelineTest, PauseDuringDeviceWarmupHoldsPlayback) {
 // Regression test: without a warm-up, playback goes straight to PLAYING, and pausing before the pipeline was PLAYING was ignored.
 TEST(GstEnginePipelineTest, PauseDuringDirectStartHoldsPlayback) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -899,7 +984,7 @@ TEST(GstEnginePipelineTest, PauseDuringDirectStartHoldsPlayback) {
 
   GstEnginePipeline pipeline;
   pipeline.set_output_device(u"fakesink"_s, QVariant());
-  pipeline.set_device_warmup_duration_ms(0);
+  pipeline.set_device_warmup_duration_ms(0, 0);
   QString error;
   ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
 
@@ -921,7 +1006,7 @@ TEST(GstEnginePipelineTest, PauseDuringDirectStartHoldsPlayback) {
 // Regression test: playback was not pending anymore after the warm-up delay elapsed, before the pipeline was PLAYING, so pausing then was ignored.
 TEST(GstEnginePipelineTest, PlayPendingUntilPlaying) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -930,7 +1015,7 @@ TEST(GstEnginePipelineTest, PlayPendingUntilPlaying) {
   for (const int device_warmup_duration_ms : {0, 300}) {
     GstEnginePipeline pipeline;
     pipeline.set_output_device(u"fakesink"_s, QVariant());
-    pipeline.set_device_warmup_duration_ms(device_warmup_duration_ms);
+    pipeline.set_device_warmup_duration_ms(device_warmup_duration_ms, device_warmup_duration_ms);
     QString error;
     ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
 
@@ -950,7 +1035,7 @@ TEST(GstEnginePipelineTest, PlayPendingUntilPlaying) {
 // Regression test: when the pipeline was PLAYING before the pause requested in PauseBeforePlaying() was applied, unpausing before the pause was applied did nothing, since the state was still PLAYING, so playback stayed paused.
 TEST(GstEnginePipelineTest, UnpauseBeforePauseIsAppliedResumesPlayback) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -958,10 +1043,14 @@ TEST(GstEnginePipelineTest, UnpauseBeforePauseIsAppliedResumesPlayback) {
 
   GstEnginePipeline pipeline;
   pipeline.set_output_device(u"fakesink"_s, QVariant());
-  pipeline.set_device_warmup_duration_ms(0);
+  pipeline.set_device_warmup_duration_ms(0, 0);
   QString error;
   ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
 
+  // PLAYING is only applied after the pipeline prerolled, so it prerolls first, the state messages of going to PLAYING are not processed after that.
+  // Also until buffering finished, playback is not pending while buffering.
+  pipeline.Play(true, 0);
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PAUSED && !pipeline.is_buffering(); }));
   // Let the pipeline reach PLAYING without processing the state messages, then pause while going to PLAYING is still in progress for the pipeline.
   pipeline.Play(false, 0);
   ASSERT_TRUE(GstEnginePipelineTest::WaitForPipelineState(pipeline, GST_STATE_PLAYING));
@@ -1009,7 +1098,7 @@ TEST(GstEnginePipelineTest, UnpauseBeforePauseIsAppliedResumesPlayback) {
 // Regression test: a request to go to PLAYING which was superseded by a request to go to PAUSED, like a pause while going back to PLAYING after buffering, stayed pending, so the paused pipeline was reported as playing.
 TEST(GstEnginePipelineTest, SupersededPlayingRequestIsNotPending) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -1017,7 +1106,7 @@ TEST(GstEnginePipelineTest, SupersededPlayingRequestIsNotPending) {
 
   GstEnginePipeline pipeline;
   pipeline.set_output_device(u"fakesink"_s, QVariant());
-  pipeline.set_device_warmup_duration_ms(0);
+  pipeline.set_device_warmup_duration_ms(0, 0);
   QString error;
   ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
 
@@ -1034,7 +1123,7 @@ TEST(GstEnginePipelineTest, SupersededPlayingRequestIsNotPending) {
 // Regression test: the PLAYING state message from before pausing cleared the request to go to PLAYING when unpausing, so playback was not pending after the PAUSED state message from the pause, and pausing was missed.
 TEST(GstEnginePipelineTest, StaleStateMessagesKeepPlaybackPending) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -1042,10 +1131,14 @@ TEST(GstEnginePipelineTest, StaleStateMessagesKeepPlaybackPending) {
 
   GstEnginePipeline pipeline;
   pipeline.set_output_device(u"fakesink"_s, QVariant());
-  pipeline.set_device_warmup_duration_ms(0);
+  pipeline.set_device_warmup_duration_ms(0, 0);
   QString error;
   ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
 
+  // PLAYING is only applied after the pipeline prerolled, so it prerolls first, the state messages of going to PLAYING are not processed after that.
+  // Also until buffering finished, playback is not pending while buffering.
+  pipeline.Play(true, 0);
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PAUSED && !pipeline.is_buffering(); }));
   // Let the pipeline reach PLAYING, then PAUSED, without processing the state messages, and unpause before any of them are processed.
   pipeline.Play(false, 0);
   ASSERT_TRUE(GstEnginePipelineTest::WaitForPipelineState(pipeline, GST_STATE_PLAYING));
@@ -1081,7 +1174,7 @@ TEST(GstEnginePipelineTest, StaleStateMessagesKeepPlaybackPending) {
 // Regression test: a state change cancelled the warm-up timer, but playback stayed pending until the timer elapsed, so the paused pipeline was reported as playing.
 TEST(GstEnginePipelineTest, CancelledWarmupIsNotPending) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -1089,7 +1182,7 @@ TEST(GstEnginePipelineTest, CancelledWarmupIsNotPending) {
 
   GstEnginePipeline pipeline;
   pipeline.set_output_device(u"fakesink"_s, QVariant());
-  pipeline.set_device_warmup_duration_ms(2000);
+  pipeline.set_device_warmup_duration_ms(2000, 2000);
   QString error;
   ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
 
@@ -1115,10 +1208,52 @@ TEST(GstEnginePipelineTest, CancelledWarmupIsNotPending) {
 
 }
 
+// Gets the state of decodebin3 when the source is set up, before the source is started.
+void Decodebin3StateSourceSetupCallback(GstElement *playbin, GstElement *source, gpointer data) {
+
+  Q_UNUSED(source)
+
+  GstIterator *iterator = gst_bin_iterate_all_by_element_factory_name(GST_BIN(playbin), "decodebin3");
+  GValue value = G_VALUE_INIT;
+  if (gst_iterator_next(iterator, &value) == GST_ITERATOR_OK) {
+    *reinterpret_cast<std::atomic<GstState>*>(data) = GST_STATE(GST_ELEMENT(g_value_get_object(&value)));
+    g_value_unset(&value);
+  }
+  gst_iterator_free(iterator);
+
+}
+
+// Regression test: the source was started before decodebin3 was set to PAUSED, when the stream reached decodebin3 before that, it was discarded, so the pipeline never prerolled and playback didn't start.
+TEST(GstEnginePipelineTest, Decodebin3IsPausedBeforeSourceStarts) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  ASSERT_TRUE(QFile::exists(res.fileName()));
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  // The handler isn't disconnected by the pipeline, so this is declared before it, and is deleted after it.
+  std::atomic<GstState> decodebin3_state(GST_STATE_VOID_PENDING);
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  if (!GstEnginePipelineTest::UsesPlaybin3(pipeline)) {
+    GTEST_SKIP() << "playbin3 is not supported by this GStreamer version.";
+  }
+  GstEnginePipelineTest::ConnectPlaybinSignal(pipeline, "source-setup", G_CALLBACK(Decodebin3StateSourceSetupCallback), &decodebin3_state);
+
+  pipeline.Play(true, 0);
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PAUSED; }));
+  EXPECT_EQ(GST_STATE_PAUSED, decodebin3_state.load());
+
+}
+
 // Regression test: a buffering message from the queue while waiting for the warm-up made playback not pending, although the warm-up still starts playback, so pausing then was ignored, this made CancelledWarmupIsNotPending fail when the buffering finished after the preroll.
 TEST(GstEnginePipelineTest, WarmupIsPendingWhileBuffering) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -1126,13 +1261,13 @@ TEST(GstEnginePipelineTest, WarmupIsPendingWhileBuffering) {
 
   GstEnginePipeline pipeline;
   pipeline.set_output_device(u"fakesink"_s, QVariant());
-  pipeline.set_device_warmup_duration_ms(2000);
+  pipeline.set_device_warmup_duration_ms(2000, 2000);
   QString error;
   ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
 
   // Wait until the pipeline is prerolled, waiting for the warm-up, and no longer buffering.
   pipeline.Play(false, 0);
-  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PAUSED && pipeline.play_pending(); }));
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PAUSED && pipeline.play_pending() && !pipeline.is_buffering(); }));
 
   // Buffering while waiting for the warm-up, playback is still pending, the events are not processed in between, so no buffering message changes it.
   GstEnginePipelineTest::SetBuffering(pipeline, true);
@@ -1148,7 +1283,7 @@ TEST(GstEnginePipelineTest, WarmupIsPendingWhileBuffering) {
 // Regression test: when unpausing quickly with a warm-up, before the pause was applied, the warm-up timer did not start playback when the PLAYING state message from before the pause was processed but not the PAUSED state message, so playback stayed paused.
 TEST(GstEnginePipelineTest, WarmupAfterQuickUnpauseResumesPlayback) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -1157,13 +1292,13 @@ TEST(GstEnginePipelineTest, WarmupAfterQuickUnpauseResumesPlayback) {
   GstEnginePipeline pipeline;
   pipeline.set_output_device(u"fakesink"_s, QVariant());
   // The warm-up timers don't elapse during the test, the test elapses the warm-up itself, so it controls the order of the state messages.
-  pipeline.set_device_warmup_duration_ms(600000);
+  pipeline.set_device_warmup_duration_ms(600000, 600000);
   QString error;
   ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
 
-  // Wait for the preroll, elapse the warm-up, which requests PLAYING, then apply the request without processing the bus messages, and let the pipeline reach PLAYING.
+  // Wait for the preroll and for buffering to finish, elapse the warm-up, which requests PLAYING, then apply the request without processing the bus messages, and let the pipeline reach PLAYING.
   pipeline.Play(false, 0);
-  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PAUSED && pipeline.play_pending(); }));
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PAUSED && pipeline.play_pending() && !pipeline.is_buffering(); }));
   GstEnginePipelineTest::DeviceWarmupElapsed(pipeline);
   ASSERT_EQ(GST_STATE_PLAYING, GstEnginePipelineTest::TargetState(pipeline));
   ASSERT_EQ(GST_STATE_PAUSED, pipeline.state());
@@ -1209,7 +1344,7 @@ TEST(GstEnginePipelineTest, WarmupAfterQuickUnpauseResumesPlayback) {
 // Regression test: when the seek to the offset failed when starting playback, like for a stream which is not seekable, playback never started, and pausing and unpausing did not start it either.
 TEST(GstEnginePipelineTest, FailedStartupSeekStartsPlayback) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   QFile wav_file(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(wav_file.open(QIODevice::ReadOnly));
@@ -1238,7 +1373,7 @@ TEST(GstEnginePipelineTest, FailedStartupSeekStartsPlayback) {
     const QUrl url(QString::fromLatin1(gst_url));
     GstEnginePipeline pipeline;
     pipeline.set_output_device(u"fakesink"_s, QVariant());
-    pipeline.set_device_warmup_duration_ms(0);
+    pipeline.set_device_warmup_duration_ms(0, 0);
     QString error;
     ASSERT_TRUE(pipeline.InitFromUrl(url, url, gst_url, 0, 0, 0.0, error)) << error.toStdString();
 
@@ -1264,7 +1399,7 @@ TEST(GstEnginePipelineTest, FailedStartupSeekStartsPlayback) {
 // Regression test: pressing Next again before the next track was playing started fading out that track from full volume, since its fade-in was not running yet, so the skipped track was audible.
 TEST(GstEnginePipelineTest, FaderContinuesFromFaderNotRunningYet) {
 
-  GstStartup::Initialize();
+  InitializeGStreamer();
 
   TemporaryResource res(u":/audio/strawberry.wav"_s);
   ASSERT_TRUE(QFile::exists(res.fileName()));
@@ -1298,4 +1433,187 @@ TEST(GstEnginePipelineTest, FaderContinuesFromFaderNotRunningYet) {
 
 }
 
+// The source-setup handler of the test, it tries to lock the next URL lock while the source of the next URI is set up.
+struct NextUrlSourceSetup {
+  QMutex *mutex_next_url = nullptr;
+  // Set when playbin3 emitted about-to-finish, playbin3 only sets up the source of the next URI right away after it.
+  std::atomic<bool> about_to_finish {false};
+  // Set from the main thread while the next URL is set, the source of the current URI is set up before.
+  std::atomic<bool> setting_next_url {false};
+  std::thread::id setting_next_url_thread_id;
+  std::atomic<int> source_setups {0};
+  // The source setups in the thread setting the next URL, while it's set.
+  std::atomic<int> source_setups_while_setting_next_url {0};
+  std::atomic<int> locked_source_setups {0};
+};
+
+void NextUrlAboutToFinishCallback(GstElement *playbin, gpointer data) {
+
+  Q_UNUSED(playbin)
+
+  reinterpret_cast<NextUrlSourceSetup*>(data)->about_to_finish = true;
+
+}
+
+void NextUrlSourceSetupCallback(GstElement *playbin, GstElement *source, gpointer data) {
+
+  Q_UNUSED(playbin)
+  Q_UNUSED(source)
+
+  NextUrlSourceSetup *next_url_source_setup = reinterpret_cast<NextUrlSourceSetup*>(data);
+  if (!next_url_source_setup->setting_next_url.load()) return;
+
+  if (std::this_thread::get_id() == next_url_source_setup->setting_next_url_thread_id) {
+    ++next_url_source_setup->source_setups_while_setting_next_url;
+  }
+
+  // Another thread only holds the lock briefly, the thread setting the next URI held it until the source was set up, which never happens while waiting in the same thread.
+  if (next_url_source_setup->mutex_next_url->tryLock(2000)) {
+    next_url_source_setup->mutex_next_url->unlock();
+    ++next_url_source_setup->locked_source_setups;
+  }
+  ++next_url_source_setup->source_setups;
+
+}
+
+// Regression test: the next URI was set while holding the next URL lock, playbin3 sets up the source of the next URI right away when the current stream is about to finish, and the source setup takes the URL lock, which is taken before the next URL lock elsewhere, so the locks were taken in the opposite order, which could deadlock.
+TEST(GstEnginePipelineTest, NextUrlIsSetWithoutHoldingNextUrlLock) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  ASSERT_TRUE(QFile::exists(res.fileName()));
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  // The handlers aren't disconnected by the pipeline, so this is declared before it, and is deleted after it.
+  NextUrlSourceSetup next_url_source_setup;
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  if (!GstEnginePipelineTest::UsesPlaybin3(pipeline)) {
+    GTEST_SKIP() << "playbin3 is not supported by this GStreamer version.";
+  }
+
+  // The stream is played in real time, so it doesn't finish right away, and playbin3 has time to set up the next stream before the pipeline is deleted.
+  GstEnginePipelineTest::SyncAudioSink(pipeline);
+
+  next_url_source_setup.mutex_next_url = GstEnginePipelineTest::MutexNextUrl(pipeline);
+  GstEnginePipelineTest::ConnectPlaybinSignal(pipeline, "about-to-finish", G_CALLBACK(NextUrlAboutToFinishCallback), &next_url_source_setup);
+  GstEnginePipelineTest::ConnectPlaybinSignal(pipeline, "source-setup", G_CALLBACK(NextUrlSourceSetupCallback), &next_url_source_setup);
+
+  bool end_of_stream = false;
+  QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&end_of_stream](const int pipeline_id, const bool has_next_track) {
+    Q_UNUSED(pipeline_id)
+    if (!has_next_track) end_of_stream = true;
+  });
+
+  // The test file is so short that playbin3 emits about-to-finish while prerolling, the pipeline ignores it at the start of the stream.
+  pipeline.Play(false, 0);
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PLAYING; }));
+  ASSERT_TRUE(WaitFor([&next_url_source_setup]() { return next_url_source_setup.about_to_finish.load(); }));
+
+  // The next URL is set when the current stream is about to finish, like the player does.
+  next_url_source_setup.setting_next_url_thread_id = std::this_thread::get_id();
+  next_url_source_setup.setting_next_url = true;
+  GstEnginePipelineTest::SetAboutToFinish(pipeline);
+  pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0);
+  const int source_setups_while_setting_next_url = next_url_source_setup.source_setups_while_setting_next_url.load();
+  next_url_source_setup.setting_next_url = false;
+
+  // playbin3 set up the source of the next URI while it was set, in the same thread, so the source setup ran while the next URL was set.
+  ASSERT_GT(source_setups_while_setting_next_url, 0);
+  EXPECT_EQ(next_url_source_setup.source_setups.load(), next_url_source_setup.locked_source_setups.load());
+
+  // playbin3 is still setting up the next stream, setting the pipeline to NULL while it's set up can deadlock in GStreamer, so the pipeline is only deleted after the stream finished.
+  EXPECT_TRUE(WaitFor([&end_of_stream]() { return end_of_stream; }));
+
+}
+
+// Regression test: the equalizer shows the preamp in dB like the bands, from -24 dB to +12 dB, but it was applied as a volume from 0.0 to 2.0, so -100 was silence, and +100 was +6 dB.
+TEST(GstEnginePipelineTest, EqualizerPreampIsAppliedInDecibels) {
+
+  InitializeGStreamer();
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  pipeline.set_equalizer_enabled(true);
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  ASSERT_TRUE(QFile::exists(res.fileName()));
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+
+  const QList<int> band_gains = QList<int>(10, 0);
+
+  pipeline.SetEqualizerParams(0, band_gains);
+  EXPECT_DOUBLE_EQ(1.0, GstEnginePipelineTest::EqualizerPreampVolume(pipeline));
+
+  // -100 is -24 dB.
+  pipeline.SetEqualizerParams(-100, band_gains);
+  EXPECT_NEAR(std::pow(10.0, -24.0 / 20.0), GstEnginePipelineTest::EqualizerPreampVolume(pipeline), 1e-6);
+
+  // -50 is -12 dB.
+  pipeline.SetEqualizerParams(-50, band_gains);
+  EXPECT_NEAR(std::pow(10.0, -12.0 / 20.0), GstEnginePipelineTest::EqualizerPreampVolume(pipeline), 1e-6);
+
+  // 100 is +12 dB.
+  pipeline.SetEqualizerParams(100, band_gains);
+  EXPECT_NEAR(std::pow(10.0, 12.0 / 20.0), GstEnginePipelineTest::EqualizerPreampVolume(pipeline), 1e-6);
+
+  // The preamp is not applied when the equalizer is disabled.
+  pipeline.set_equalizer_enabled(false);
+  EXPECT_DOUBLE_EQ(1.0, GstEnginePipelineTest::EqualizerPreampVolume(pipeline));
+
+}
+
 }  // namespace
+
+// Regression test: the analyzer reads interleaved stereo, but the buffers were passed on with the channels of the stream, so the samples of the other channels were read as later samples, and mono and surround sound showed a wrong spectrum.
+TEST(GstEnginePipelineTest, MonoAnalyzerBufferIsMixedToStereo) {
+
+  InitializeGStreamer();
+
+  TestBufferConsumer consumer;
+  GstEnginePipeline pipeline;
+  pipeline.AddBufferConsumer(&consumer);
+
+  GstEnginePipelineTest::ProbeInt16Buffer(pipeline, 1, { 100, -200, 300 });
+
+  EXPECT_EQ(u"S16LE"_s, consumer.format_);
+  EXPECT_EQ(QList<int16_t>({ 100, 100, -200, -200, 300, 300 }), consumer.samples_);
+
+}
+
+TEST(GstEnginePipelineTest, SurroundAnalyzerBufferIsMixedToStereo) {
+
+  InitializeGStreamer();
+
+  TestBufferConsumer consumer;
+  GstEnginePipeline pipeline;
+  pipeline.AddBufferConsumer(&consumer);
+
+  // Two frames with 6 channels, like 5.1 surround sound.
+  GstEnginePipelineTest::ProbeInt16Buffer(pipeline, 6, { 600, 0, 0, 0, 0, 0, 60, 60, 60, 60, -60, -60 });
+
+  EXPECT_EQ(u"S16LE"_s, consumer.format_);
+  EXPECT_EQ(QList<int16_t>({ 100, 100, 20, 20 }), consumer.samples_);
+
+}
+
+TEST(GstEnginePipelineTest, StereoAnalyzerBufferIsUnchanged) {
+
+  InitializeGStreamer();
+
+  TestBufferConsumer consumer;
+  GstEnginePipeline pipeline;
+  pipeline.AddBufferConsumer(&consumer);
+
+  GstEnginePipelineTest::ProbeInt16Buffer(pipeline, 2, { 1, 2, 3, 4 });
+
+  EXPECT_EQ(u"S16LE"_s, consumer.format_);
+  EXPECT_EQ(QList<int16_t>({ 1, 2, 3, 4 }), consumer.samples_);
+
+}

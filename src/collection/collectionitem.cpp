@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -26,7 +26,7 @@ CollectionItem::CollectionItem(SimpleTreeModel<CollectionItem> *_model)
       compilation_artist_node_(nullptr) {}
 
 CollectionItem::CollectionItem(const Type _type, CollectionItem *_parent)
-    : SimpleTreeItem<CollectionItem>(_parent),
+    : SimpleTreeItem<CollectionItem>(this, _parent),
       type(_type),
       container_level(-1),
       compilation_artist_node_(nullptr) {}

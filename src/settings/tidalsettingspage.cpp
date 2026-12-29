@@ -45,10 +45,9 @@
 using namespace Qt::Literals::StringLiterals;
 using namespace TidalSettings;
 
-TidalSettingsPage::TidalSettingsPage(SettingsDialog *dialog, SharedPtr<TidalService> service, QWidget *parent)
-    : SettingsPage(dialog, parent),
-      ui_(new Ui::TidalSettingsPage),
-      service_(service) {
+TidalSettingsPage::TidalSettingsPage(SettingsDialog *dialog, const SharedPtr<StreamingServices> streaming_services, QWidget *parent)
+    : StreamingSettingsPage(dialog, streaming_services, Song::Source::Tidal, parent),
+      ui_(new Ui::TidalSettingsPage) {
 
   ui_->setupUi(this);
   setWindowIcon(IconLoader::Load(u"tidal"_s, true, 0, 32));
@@ -58,11 +57,6 @@ TidalSettingsPage::TidalSettingsPage(SettingsDialog *dialog, SharedPtr<TidalServ
 
   QObject::connect(ui_->button_login, &QPushButton::clicked, this, &TidalSettingsPage::LoginClicked);
   QObject::connect(ui_->login_state, &LoginStateWidget::LogoutClicked, this, &TidalSettingsPage::LogoutClicked);
-
-  QObject::connect(this, &TidalSettingsPage::Authorize, &*service_, &TidalService::StartAuthorization);
-
-  QObject::connect(&*service_, &StreamingService::LoginFailure, this, &TidalSettingsPage::LoginFailure);
-  QObject::connect(&*service_, &StreamingService::LoginSuccess, this, &TidalSettingsPage::LoginSuccess);
 
   dialog->installEventFilter(this);
 
@@ -83,13 +77,35 @@ TidalSettingsPage::TidalSettingsPage(SettingsDialog *dialog, SharedPtr<TidalServ
   ui_->streamurl->addItem(u"playbackinfopostpaywall"_s, static_cast<int>(StreamUrlMethod::PlaybackInfoPostPaywall));
   ui_->streamurl->addItem(u"playbackinfo"_s, static_cast<int>(StreamUrlMethod::PlaybackInfo));
 
+  InitStreamingService(QList<QWidget*>() << ui_->button_login << ui_->login_state);
+
 }
 
 TidalSettingsPage::~TidalSettingsPage() { delete ui_; }
 
+void TidalSettingsPage::ConnectService(StreamingService *service) {
+
+  QObject::connect(service, &StreamingService::LoginFailure, this, &TidalSettingsPage::LoginFailure);
+  QObject::connect(service, &StreamingService::LoginSuccess, this, &TidalSettingsPage::LoginSuccess);
+
+}
+
+void TidalSettingsPage::ServiceChanged() {
+
+  UpdateLoginState();
+
+}
+
+void TidalSettingsPage::UpdateLoginState() {
+
+  const SharedPtr<TidalService> tidal_service = service<TidalService>();
+  ui_->login_state->SetLoggedIn(tidal_service && tidal_service->authenticated() ? LoginStateWidget::State::LoggedIn : LoginStateWidget::State::LoggedOut);
+
+}
+
 void TidalSettingsPage::showEvent(QShowEvent *e) {
 
-  ui_->login_state->SetLoggedIn(service_->authenticated() ? LoginStateWidget::State::LoggedIn : LoginStateWidget::State::LoggedOut);
+  UpdateLoginState();
   SettingsPage::showEvent(e);
 
 }
@@ -127,7 +143,8 @@ void TidalSettingsPage::Load() {
   ui_->checkbox_show_search_album_quality->setChecked(s.value(kShowSearchAlbumQuality, kDefaultShowSearchAlbumQuality).toBool());
   s.endGroup();
 
-  if (service_->authenticated()) {
+  const SharedPtr<TidalService> tidal_service = service<TidalService>();
+  if (tidal_service && tidal_service->authenticated()) {
     ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedIn);
   }
 
@@ -170,7 +187,11 @@ void TidalSettingsPage::LoginClicked() {
     QMessageBox::critical(this, tr("Configuration incomplete"), tr("Missing Tidal client ID."));
     return;
   }
-  Q_EMIT Authorize(client_id);
+
+  const SharedPtr<TidalService> tidal_service = service<TidalService>();
+  if (!tidal_service) return;
+
+  tidal_service->StartAuthorization(client_id);
   ui_->button_login->setEnabled(false);
 
 }
@@ -178,7 +199,7 @@ void TidalSettingsPage::LoginClicked() {
 bool TidalSettingsPage::eventFilter(QObject *object, QEvent *event) {
 
   if (object == dialog() && event->type() == QEvent::Enter) {
-    ui_->button_login->setEnabled(true);
+    ui_->button_login->setEnabled(service_running());
   }
 
   return SettingsPage::eventFilter(object, event);
@@ -187,8 +208,10 @@ bool TidalSettingsPage::eventFilter(QObject *object, QEvent *event) {
 
 void TidalSettingsPage::LogoutClicked() {
 
-  service_->ClearSession();
-  ui_->button_login->setEnabled(true);
+  if (const SharedPtr<TidalService> tidal_service = service<TidalService>()) {
+    tidal_service->ClearSession();
+  }
+  ui_->button_login->setEnabled(service_running());
   ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedOut);
 
 }
@@ -197,7 +220,7 @@ void TidalSettingsPage::LoginSuccess() {
 
   if (!isVisible()) return;
   ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedIn);
-  ui_->button_login->setEnabled(true);
+  ui_->button_login->setEnabled(service_running());
 
 }
 
@@ -205,6 +228,6 @@ void TidalSettingsPage::LoginFailure(const QString &failure_reason) {
 
   if (!isVisible()) return;
   QMessageBox::warning(this, tr("Authentication failed"), failure_reason);
-  ui_->button_login->setEnabled(true);
+  ui_->button_login->setEnabled(service_running());
 
 }

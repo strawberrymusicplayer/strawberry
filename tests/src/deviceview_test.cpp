@@ -58,9 +58,9 @@ TEST(DeviceViewTest, SongsAreGroupedByTheirStorage) {
   const SharedPtr<MusicStorage> storage2 = make_shared<TestStorage>();
 
   DeviceView::StorageSongsList list;
-  DeviceView::AddStorageSongs(&list, storage1, SongList() << MakeSong(u"First"_s));
-  DeviceView::AddStorageSongs(&list, storage2, SongList() << MakeSong(u"Second"_s));
-  DeviceView::AddStorageSongs(&list, storage1, SongList() << MakeSong(u"Third"_s));
+  DeviceView::AddStorageSongs(list, storage1, SongList() << MakeSong(u"First"_s));
+  DeviceView::AddStorageSongs(list, storage2, SongList() << MakeSong(u"Second"_s));
+  DeviceView::AddStorageSongs(list, storage1, SongList() << MakeSong(u"Third"_s));
 
   ASSERT_EQ(2, list.count());
   EXPECT_EQ(storage1, list[0].storage);
@@ -76,7 +76,7 @@ TEST(DeviceViewTest, SongsAreGroupedByTheirStorage) {
 TEST(DeviceViewTest, SongsWithoutStorageAreIgnored) {
 
   DeviceView::StorageSongsList list;
-  DeviceView::AddStorageSongs(&list, SharedPtr<MusicStorage>(), SongList() << MakeSong(u"First"_s));
+  DeviceView::AddStorageSongs(list, SharedPtr<MusicStorage>(), SongList() << MakeSong(u"First"_s));
 
   EXPECT_TRUE(list.isEmpty());
 

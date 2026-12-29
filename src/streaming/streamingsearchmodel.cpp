@@ -53,11 +53,11 @@ bool HasAlbumIcon(const CollectionModel::GroupBy group_by) {
 
 }
 
-void GatherResults(const QStandardItem *parent, StreamingSearchModel::ResultList *results) {
+void GatherResults(const QStandardItem *parent, StreamingSearchModel::ResultList &results) {
 
   const QVariant result = parent->data(StreamingSearchModel::Role_Result);
   if (result.isValid()) {
-    results->append(result.value<StreamingSearchModel::Result>());
+    results.append(result.value<StreamingSearchModel::Result>());
   }
 
   for (int i = 0; i < parent->rowCount(); ++i) {
@@ -87,7 +87,7 @@ void StreamingSearchModel::AddResults(const ResultList &results) {
   for (const Result &result : results) {
     // Find (or create) the container nodes for this result.
     QStringList key;
-    QStandardItem *parent = BuildContainers(result.metadata_, invisibleRootItem(), &key);
+    QStandardItem *parent = BuildContainers(result.metadata_, invisibleRootItem(), key);
 
     QStandardItem *item = new QStandardItem;
     item->setText(result.metadata_.TitleWithCompilationArtist());
@@ -97,7 +97,7 @@ void StreamingSearchModel::AddResults(const ResultList &results) {
 
 }
 
-QStandardItem *StreamingSearchModel::BuildContainers(const Song &song, QStandardItem *parent, QStringList *key, const int level) {
+QStandardItem *StreamingSearchModel::BuildContainers(const Song &song, QStandardItem *parent, QStringList &key, const int level) {
 
   if (level >= 3) {
     return parent;
@@ -126,9 +126,9 @@ QStandardItem *StreamingSearchModel::BuildContainers(const Song &song, QStandard
   }
 
   // The key is based on the plain display text so that per-song differences in the (optional) qualifier suffix below can't split one album into multiple containers.
-  key->append(is_album_container ? display_text + song.album_id() : display_text);
+  key.append(is_album_container ? display_text + song.album_id() : display_text);
 
-  QStandardItem *container = containers_.value(*key);
+  QStandardItem *container = containers_.value(key);
   if (!container) {
     if (is_album_container) {
       display_text += AlbumQualifierSuffix(song);
@@ -150,7 +150,7 @@ QStandardItem *StreamingSearchModel::BuildContainers(const Song &song, QStandard
     }
 
     parent->appendRow(container);
-    containers_.insert(*key, container);
+    containers_.insert(key, container);
   }
 
   // Create the container for the next level.
@@ -185,7 +185,7 @@ void StreamingSearchModel::Clear() {
 StreamingSearchModel::ResultList StreamingSearchModel::AllResults() const {
 
   ResultList results;
-  GatherResults(invisibleRootItem(), &results);
+  GatherResults(invisibleRootItem(), results);
   return results;
 
 }

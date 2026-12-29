@@ -40,6 +40,7 @@
 #include <QColor>
 #include <QTest>
 
+#include "constants/timeconstants.h"
 #include "core/song.h"
 #include "core/winsystemmediatransportcontrols.h"
 
@@ -86,6 +87,40 @@ class FakeDisplayUpdater : public Microsoft::WRL::RuntimeClass<ISystemMediaTrans
     }
     return count;
   }
+};
+
+// Media transport controls which record the position of the timeline.
+class FakeMediaTransportControls : public Microsoft::WRL::RuntimeClass<ISystemMediaTransportControls2> {
+  InspectableClass(L"Strawberry.Tests.FakeMediaTransportControls", BaseTrust)
+
+ public:
+  HRESULT STDMETHODCALLTYPE get_AutoRepeatMode(MediaPlaybackAutoRepeatMode *value) override { *value = MediaPlaybackAutoRepeatMode_None; return S_OK; }
+  HRESULT STDMETHODCALLTYPE put_AutoRepeatMode(MediaPlaybackAutoRepeatMode) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE get_ShuffleEnabled(boolean *value) override { *value = false; return S_OK; }
+  HRESULT STDMETHODCALLTYPE put_ShuffleEnabled(boolean) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE get_PlaybackRate(DOUBLE *value) override { *value = 1.0; return S_OK; }
+  HRESULT STDMETHODCALLTYPE put_PlaybackRate(DOUBLE) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE UpdateTimelineProperties(ISystemMediaTransportControlsTimelineProperties *properties) override {
+    TimeSpan position{};
+    TimeSpan end_time{};
+    properties->get_Position(&position);
+    properties->get_EndTime(&end_time);
+    positions << position.Duration;
+    end_times << end_time.Duration;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE add_PlaybackPositionChangeRequested(ITypedEventHandler<SystemMediaTransportControls*, PlaybackPositionChangeRequestedEventArgs*>*, EventRegistrationToken*) override { return E_NOTIMPL; }
+  HRESULT STDMETHODCALLTYPE remove_PlaybackPositionChangeRequested(EventRegistrationToken) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE add_PlaybackRateChangeRequested(ITypedEventHandler<SystemMediaTransportControls*, PlaybackRateChangeRequestedEventArgs*>*, EventRegistrationToken*) override { return E_NOTIMPL; }
+  HRESULT STDMETHODCALLTYPE remove_PlaybackRateChangeRequested(EventRegistrationToken) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE add_ShuffleEnabledChangeRequested(ITypedEventHandler<SystemMediaTransportControls*, ShuffleEnabledChangeRequestedEventArgs*>*, EventRegistrationToken*) override { return E_NOTIMPL; }
+  HRESULT STDMETHODCALLTYPE remove_ShuffleEnabledChangeRequested(EventRegistrationToken) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE add_AutoRepeatModeChangeRequested(ITypedEventHandler<SystemMediaTransportControls*, AutoRepeatModeChangeRequestedEventArgs*>*, EventRegistrationToken*) override { return E_NOTIMPL; }
+  HRESULT STDMETHODCALLTYPE remove_AutoRepeatModeChangeRequested(EventRegistrationToken) override { return S_OK; }
+
+  // In units of 100 nanoseconds.
+  QList<INT64> positions;
+  QList<INT64> end_times;
 };
 
 QImage CreateImage(const int size, const QColor &color) {
@@ -163,6 +198,10 @@ class WinSystemMediaTransportControlsTest : public ::testing::Test {
   }
 
   static void SetThumbnail(WinSystemMediaTransportControls *smtc, const QImage &image) { smtc->SetThumbnail(image); }
+  static void SetMediaTransportControls(WinSystemMediaTransportControls *smtc, ISystemMediaTransportControls2 *smtc2) {
+    smtc2->AddRef();
+    smtc->smtc2_ = smtc2;
+  }
   static void ClearThumbnail(WinSystemMediaTransportControls *smtc) { smtc->ClearThumbnail(); }
 
   bool WaitForThumbnailsSet(const qsizetype count) {
@@ -240,6 +279,25 @@ TEST_F(WinSystemMediaTransportControlsTest, ThumbnailOfPreviousSongIsNotShown) {
   QTest::qWait(100);
   ASSERT_EQ(1, updater_->ThumbnailsSet());
   EXPECT_EQ(JpegSize(new_image), ThumbnailSize(updater_->thumbnails.last().Get()));
+
+}
+
+// Regression test: the position was only updated by the timer while playing, so it was not updated when seeking while paused.
+TEST_F(WinSystemMediaTransportControlsTest, SeekedUpdatesPositionWhenNotPlaying) {
+
+  Song song(Song::Source::Collection);
+  song.set_length_nanosec(200 * kNsecPerSec);
+  smtc_->CurrentSongChanged(song);
+
+  const ComPtr<FakeMediaTransportControls> controls = Microsoft::WRL::Make<FakeMediaTransportControls>();
+  ASSERT_TRUE(controls);
+  SetMediaTransportControls(smtc_, controls.Get());
+
+  smtc_->Seeked(90 * kUsecPerSec);
+
+  ASSERT_EQ(1, controls->positions.size());
+  EXPECT_EQ(90 * kNsecPerSec / 100, controls->positions.last());
+  EXPECT_EQ(200 * kNsecPerSec / 100, controls->end_times.last());
 
 }
 

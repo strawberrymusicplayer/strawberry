@@ -46,11 +46,7 @@ void PlaylistUndoCommandSortItems::undo() {
 
   PlaylistUndoCommandReOrderItems::undo();
 
-  playlist_->is_sorted_ = old_is_sorted_;
-  playlist_->sort_column_ = old_column_;
-  playlist_->sort_order_ = old_sort_order_;
-
-  Q_EMIT playlist_->SortStateChanged(old_is_sorted_, old_column_, old_sort_order_);
+  playlist_->SetSortState(old_is_sorted_, old_column_, old_sort_order_);
 
 }
 
@@ -58,10 +54,6 @@ void PlaylistUndoCommandSortItems::redo() {
 
   PlaylistUndoCommandReOrderItems::redo();
 
-  playlist_->is_sorted_ = new_is_sorted_;
-  playlist_->sort_column_ = new_column_;
-  playlist_->sort_order_ = new_sort_order_;
-
-  Q_EMIT playlist_->SortStateChanged(new_is_sorted_, new_column_, new_sort_order_);
+  playlist_->SetSortState(new_is_sorted_, new_column_, new_sort_order_);
 
 }

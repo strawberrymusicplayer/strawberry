@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,9 +23,12 @@
 #include <QList>
 #include <QUrl>
 
+class QWidget;
+
 namespace Utilities {
 
-void OpenInFileBrowser(const QList<QUrl> &urls);
+// Opens the directories of the files in the file browser, the parent is the window for the dialogs asking about many directories.
+void OpenInFileBrowser(const QList<QUrl> &urls, QWidget *parent = nullptr);
 
 }  // namespace Utilities
 

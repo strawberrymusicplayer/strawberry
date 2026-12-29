@@ -35,8 +35,8 @@
       <translation>Это ответвление плеера Clementine, созданное в 2018 году специально для коллекционеров музыки и ценителей качественного звука.</translation>
     </message>
     <message>
-      <source>Strawberry is free software released under GPL. The source code is available on %1</source>
-      <translation>Strawberry — бесплатное программное обеспечение, выпущенное под лицензией GPL. Исходный код доступен на %1</translation>
+      <source>Strawberry is free software released under GPL. The source code is available on %1.</source>
+      <translation>Strawberry — бесплатное программное обеспечение, выпущенное под лицензией GPL. Исходный код доступен на %1.</translation>
     </message>
     <message>
       <source>You should have received a copy of the GNU General Public License along with this program.  If not, see %1</source>

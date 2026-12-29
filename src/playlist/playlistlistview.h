@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2013, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -26,6 +26,7 @@
 
 #include <QBasicTimer>
 #include <QObject>
+#include <QPersistentModelIndex>
 #include <QWidget>
 #include <QString>
 
@@ -63,6 +64,7 @@ class PlaylistListView : public AutoExpandingTreeView {
 
  private:
   QBasicTimer drag_hover_timer_;
+  QPersistentModelIndex drag_hover_index_;
 };
 
 #endif  // PLAYLISTLISTVIEW_H

@@ -23,6 +23,9 @@
 #ifndef FILTERPARSER_H
 #define FILTERPARSER_H
 
+#include <optional>
+
+#include <QtGlobal>
 #include <QString>
 
 class FilterTree;
@@ -38,7 +41,7 @@ class FilterTree;
 //     sterm     ::= col ':' sstring | sstring
 //     sstring   ::= prefix? string
 //     string    ::= [^:-()" ]+ | '"' [^"]+ '"'
-//     prefix    ::= '=' | '<' | '>' | '<=' | '>='
+//     prefix    ::= '=' | '==' | '!=' | '<>' | '<' | '>' | '<=' | '>='
 //     col       ::= "title" | "artist" | ...
 class FilterParser {
  public:
@@ -57,6 +60,8 @@ class FilterParser {
   bool checkAnd();
   // Check if iter is at the start of 'OR'
   bool checkOr(const bool step_over = true);
+  // Returns true if the iterator is at an 'OR' operator, which is followed by a space, '-', a parenthesis or the end of the filter.
+  bool isOrOperator(const QString::const_iterator iter) const;
 
   FilterTree *parseOrGroup();
   FilterTree *parseAndGroup();
@@ -65,13 +70,15 @@ class FilterParser {
 
   FilterTree *createSearchTermTreeNode(const QString &column, const QString &prefix, const QString &value) const;
 
-  static qint64 ParseTime(const QString &time_str);
-  static float ParseRating(const QString &rating_str);
+  static std::optional<qint64> ParseTime(const QString &time_str);
+  static std::optional<float> ParseRating(const QString &rating_str);
 
   const QString filter_string_;
   QString::const_iterator iter_;
   QString::const_iterator end_;
   QString buf_;
+  // The number of parentheses the parser is in, a closing parenthesis without an opening parenthesis is ignored.
+  int parenthesis_depth_;
 };
 
 #endif  // FILTERPARSER_H

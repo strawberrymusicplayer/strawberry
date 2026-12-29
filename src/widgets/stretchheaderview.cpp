@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -50,6 +50,7 @@ StretchHeaderView::StretchHeaderView(const Qt::Orientation orientation, QWidget 
   setTextElideMode(Qt::ElideRight);
 
   QObject::connect(this, &StretchHeaderView::sectionResized, this, &StretchHeaderView::SectionResized);
+  QObject::connect(this, &StretchHeaderView::sectionCountChanged, this, &StretchHeaderView::SectionCountChanged);
 
 }
 
@@ -118,9 +119,11 @@ bool StretchHeaderView::RestoreState(const QByteArray &state) {
   if (state.isEmpty()) return false;
 
   int magic_number = 0;
+  bool stretch_enabled = false;
   QList<int> visual_indices;
   QList<int> column_pixel_widths;
   QList<int> columns_visible;
+  QList<ColumnWidthType> column_widths;
   int sort_indicator_order = Qt::AscendingOrder;
   int sort_indicator_section = 0;
 
@@ -133,13 +136,20 @@ bool StretchHeaderView::RestoreState(const QByteArray &state) {
     return false;
   }
 
-  s >> stretch_enabled_;
+  s >> stretch_enabled;
   s >> visual_indices;
   s >> column_pixel_widths;
   s >> columns_visible;
-  s >> column_widths_;
+  s >> column_widths;
   s >> sort_indicator_order;
   s >> sort_indicator_section;
+
+  if (s.status() != QDataStream::Ok || columns_visible.isEmpty()) {
+    return false;
+  }
+
+  stretch_enabled_ = stretch_enabled;
+  column_widths_ = column_widths;
 
   for (int i = 0; i < count(); ++i) {
     if (i < visual_indices.count()) {
@@ -197,9 +207,11 @@ void StretchHeaderView::SetStretchEnabled(const bool enabled) {
 
   if (enabled) {
     // Initialize the list of widths from the current state of the widget
+    // The widths are normalised below, so when the header has no width, like when the playlist is collapsed, the section sizes are used as they are.
+    const ColumnWidthType header_width = std::max(1, width());
     column_widths_.resize(count());
     for (int i = 0; i < count(); ++i) {
-      column_widths_[i] = static_cast<ColumnWidthType>(sectionSize(i)) / width();
+      column_widths_[i] = static_cast<ColumnWidthType>(sectionSize(i)) / header_width;
     }
 
     // Stretch the columns to fill the widget
@@ -212,6 +224,8 @@ void StretchHeaderView::SetStretchEnabled(const bool enabled) {
 }
 
 void StretchHeaderView::SetColumnWidth(const int logical_index, const ColumnWidthType width) {
+
+  if (logical_index < 0 || logical_index >= column_widths_.count()) return;
 
   column_widths_[logical_index] = width;
 
@@ -244,7 +258,7 @@ void StretchHeaderView::NormaliseWidths(const QList<int> &sections) {
     }
   }
 
-  if (total_sum != 0.0 && !qFuzzyCompare(total_sum, 1.0)) {
+  if (total_sum != 0.0 && selected_sum != 0.0 && !qFuzzyCompare(total_sum, 1.0)) {
     const ColumnWidthType mult = (selected_sum + (1.0 - total_sum)) / selected_sum;
     for (int i = 0; i < column_widths_.count(); ++i) {
       if (sections.isEmpty() || sections.contains(i)) {
@@ -272,6 +286,8 @@ void StretchHeaderView::ResizeSections(const QList<int> &sections) {
 }
 
 void StretchHeaderView::ShowSection(const int logical_index) {
+
+  if (logical_index < 0 || logical_index >= count()) return;
 
   showSection(logical_index);
 
@@ -301,6 +317,8 @@ void StretchHeaderView::ShowSection(const int logical_index) {
 }
 
 void StretchHeaderView::HideSection(const int logical_index) {
+
+  if (logical_index < 0 || logical_index >= count()) return;
 
   // Would this hide the last section?
   bool all_hidden = true;
@@ -335,6 +353,20 @@ void StretchHeaderView::SetSectionHidden(const int logical_index, const bool hid
 
 }
 
+void StretchHeaderView::SectionCountChanged(const int old_count, const int new_count) {
+
+  Q_UNUSED(old_count)
+
+  // There is a proportional width for each section, new sections get no width until stretch is enabled again or the section is shown.
+  column_widths_.resize(new_count);
+
+  if (stretch_enabled_) {
+    NormaliseWidths();
+    ResizeSections();
+  }
+
+}
+
 void StretchHeaderView::SectionResized(const int logical_index, const int old_size, const int new_size) {
 
   if (!stretch_enabled_) {
@@ -351,7 +383,7 @@ void StretchHeaderView::SectionResized(const int logical_index, const int old_si
   }
 
   bool resized = false;
-  if (new_size >= minimumSectionSize()) {
+  if (new_size >= minimumSectionSize() && width() > 0) {
     // Find the visible section to the right of the section that's being resized
     const int visual_index = visualIndex(logical_index);
     int right_section_logical_index = -1;

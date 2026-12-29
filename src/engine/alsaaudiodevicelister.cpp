@@ -112,6 +112,7 @@ EngineDeviceList AlsaAudioDeviceLister::MakeDevices(const QString &description, 
   device.iconname = device.GuessIconName();
 
   EngineDeviceList devices;
+  devices.reserve(2);
   for (const QString &plugin : {u"hw"_s, u"plughw"_s}) {
     device.values = QVariantList() << QStringLiteral("%1:%2,%3").arg(plugin, card_id).arg(device_number) << QStringLiteral("%1:%2,%3").arg(plugin).arg(card).arg(device_number);
     devices << device;

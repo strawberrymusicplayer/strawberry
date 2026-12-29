@@ -61,9 +61,18 @@ class GlobalShortcutsSettingsPage : public SettingsPage {
     GlobalShortcutsManager::Shortcut s;
     QKeySequence key;
     QTreeWidgetItem *item = nullptr;
+    // The shortcut was changed here and not saved yet.
+    bool edited = false;
   };
 
   void SetShortcut(const QString &id, const QKeySequence &key);
+  bool UseKGlobalAccel() const;
+  static bool KeysConflict(const QKeySequence &key_sequence1, const QKeySequence &key_sequence2, const bool use_kglobalaccel);
+  bool KeyOfEditedShortcut(const QString &id, const QKeySequence &key, const bool use_kglobalaccel) const;
+  void UpdateUneditedShortcuts();
+  void RemoveKeyFromEditedShortcuts(const QKeySequence &key);
+  void EditShortcut(const QString &id, const QKeySequence &key);
+  void ResetShortcut(const QString &id);
   void UpdateShortcutOptions();
 
   void X11Warning();

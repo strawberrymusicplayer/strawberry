@@ -49,15 +49,16 @@ OSDBase::OSDBase(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent)
     : QObject(parent),
       tray_icon_(tray_icon),
       pretty_popup_(new OSDPretty(OSDPretty::Mode::Popup)),
-      timeout_msec_(5000),
-      type_(OSDSettings::Type::Native),
-      show_on_volume_change_(false),
-      show_art_(true),
-      show_on_play_mode_change_(true),
-      show_on_pause_(true),
-      show_on_resume_(false),
-      show_on_stream_title_change_(true),
-      use_custom_text_(false),
+      timeout_msec_(OSDSettings::kDefaultTimeout),
+      configured_type_(OSDSettings::kDefaultType),
+      type_(OSDSettings::kDefaultType),
+      show_on_volume_change_(OSDSettings::kDefaultShowOnVolumeChange),
+      show_art_(OSDSettings::kDefaultShowArt),
+      show_on_play_mode_change_(OSDSettings::kDefaultShowOnPlayModeChange),
+      show_on_pause_(OSDSettings::kDefaultShowOnPausePlayback),
+      show_on_resume_(OSDSettings::kDefaultShowOnResumePlayback),
+      show_on_stream_title_change_(OSDSettings::kDefaultShowOnStreamTitleChange),
+      use_custom_text_(OSDSettings::kDefaultCustomTextEnabled),
       force_show_next_(false),
       ignore_next_stopped_(false),
       playing_(false) {}
@@ -70,7 +71,7 @@ void OSDBase::ReloadSettings() {
 
   Settings s;
   s.beginGroup(OSDSettings::kSettingsGroup);
-  type_ = static_cast<OSDSettings::Type>(s.value(OSDSettings::kType, static_cast<int>(OSDSettings::kDefaultType)).toInt());
+  configured_type_ = static_cast<OSDSettings::Type>(s.value(OSDSettings::kType, static_cast<int>(OSDSettings::kDefaultType)).toInt());
   timeout_msec_ = s.value(OSDSettings::kTimeout, OSDSettings::kDefaultTimeout).toInt();
   show_on_volume_change_ = s.value(OSDSettings::kShowOnVolumeChange, OSDSettings::kDefaultShowOnVolumeChange).toBool();
   show_art_ = s.value(OSDSettings::kShowArt, OSDSettings::kDefaultShowArt).toBool();
@@ -83,12 +84,14 @@ void OSDBase::ReloadSettings() {
   custom_text2_ = s.value(OSDSettings::kCustomText2).toString();
   s.endGroup();
 
-  if (!IsTypeSupported(type_)) {
-    type_ = GetSupportedType();
-  }
+  UpdateType();
 
   ReloadPrettyOSDSettings();
 
+}
+
+void OSDBase::UpdateType() {
+  type_ = IsTypeSupported(configured_type_) ? configured_type_ : GetSupportedType();
 }
 
 OSDSettings::Type OSDBase::GetSupportedType() const {
@@ -116,7 +119,6 @@ bool OSDBase::IsTypeSupported(const OSDSettings::Type type) const {
       return SupportsTrayPopups();
     case OSDSettings::Type::Pretty:
       return SupportsOSDPretty();
-      break;
     case OSDSettings::Type::Disabled:
       return true;
   }
@@ -135,8 +137,11 @@ void OSDBase::ReloadPrettyOSDSettings() {
 
 void OSDBase::ReshowCurrentSong() {
 
+  // The pretty OSD is shown for this message also when notifications are disabled.
+  // The flag is only used for this message, it's not used by the other types of notifications, so it would otherwise still be set for a later message.
   force_show_next_ = true;
   ShowPlaying(last_song_, last_image_uri_, last_image_);
+  force_show_next_ = false;
 
 }
 
@@ -165,18 +170,14 @@ void OSDBase::ShowPlaying(const Song &song, const QUrl &cover_url, const QImage 
   // Don't change tray icon details if it's a preview
   if (!preview && tray_icon_) tray_icon_->SetNowPlaying(song, cover_url);
 
-  QStringList message_parts;
-  QString summary;
-  bool html_escaped = false;
+  const QString summary = SongSummary(song);
+  QString message;
   if (use_custom_text_) {
-    summary = ReplaceMessage(MessageType::Summary, custom_text1_, song);
-    message_parts << ReplaceMessage(MessageType::Message, custom_text2_, song);
+    // The custom text is escaped when the variables are replaced.
+    message = ReplaceMessage(MessageType::Message, custom_text2_, song);
   }
   else {
-    summary = song.PrettyTitle();
-    if (!song.artist().isEmpty()) {
-      summary = QStringLiteral("%1 - %2").arg(song.artist(), summary);
-    }
+    QStringList message_parts;
     if (!song.album().isEmpty()) {
       message_parts << song.album();
     }
@@ -186,19 +187,8 @@ void OSDBase::ShowPlaying(const Song &song, const QUrl &cover_url, const QImage 
     if (song.track() > 0) {
       message_parts << tr("track %1").arg(song.track());
     }
-    if (ShownType() == OSDSettings::Type::Pretty) {
-      summary = summary.toHtmlEscaped();
-      html_escaped = true;
-    }
-#if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
-    else if (ShownType() == OSDSettings::Type::Native) {
-      html_escaped = true;
-    }
-#endif
+    message = EscapeMessage(message_parts.join(", "_L1));
   }
-
-  QString message = message_parts.join(", "_L1);
-  if (html_escaped) message = message.toHtmlEscaped();
 
   if (show_art_) {
     ShowMessage(summary, message, u"notification-audio-play"_s, image);
@@ -222,25 +212,13 @@ void OSDBase::SongChanged(const Song &song) {
 void OSDBase::Paused() {
 
   if (show_on_pause_) {
-    QString summary;
-    if (use_custom_text_) {
-      summary = ReplaceMessage(MessageType::Summary, custom_text1_, last_song_);
+    const QString summary = SongSummary(last_song_);
+    const QString message = EscapeMessage(tr("Paused"));
+    if (show_art_ && !last_image_.isNull()) {
+      ShowMessage(summary, message, QString(), last_image_);
     }
     else {
-      summary = last_song_.PrettyTitle();
-      if (!last_song_.artist().isEmpty()) {
-        summary.prepend(" - "_L1);
-        summary.prepend(last_song_.artist());
-      }
-      if (ShownType() == OSDSettings::Type::Pretty) {
-        summary = summary.toHtmlEscaped();
-      }
-    }
-    if (show_art_) {
-      ShowMessage(summary, tr("Paused"), QString(), last_image_);
-    }
-    else {
-      ShowMessage(summary, tr("Paused"));
+      ShowMessage(summary, message);
     }
   }
 
@@ -256,37 +234,25 @@ void OSDBase::Resumed() {
 
 void OSDBase::Stopped() {
 
+  // The flag is also cleared when playback was already stopped, like after an error, otherwise it would hide the notification when playback is stopped the next time.
+  const bool ignore_stopped = ignore_next_stopped_;
+  ignore_next_stopped_ = false;
+
   if (!playing_) return;
 
   playing_ = false;
   song_playing_ = Song();
 
   if (tray_icon_) tray_icon_->ClearNowPlaying();
-  if (ignore_next_stopped_) {
-    ignore_next_stopped_ = false;
-    return;
-  }
+  if (ignore_stopped) return;
 
-  QString summary;
-  if (use_custom_text_) {
-    summary = ReplaceMessage(MessageType::Summary, custom_text1_, last_song_);
+  const QString summary = SongSummary(last_song_);
+  const QString message = EscapeMessage(tr("Stopped"));
+  if (show_art_ && !last_image_.isNull()) {
+    ShowMessage(summary, message, QString(), last_image_);
   }
   else {
-    summary = last_song_.PrettyTitle();
-    if (!last_song_.artist().isEmpty()) {
-      summary.prepend(" - "_L1);
-      summary.prepend(last_song_.artist());
-    }
-    if (ShownType() == OSDSettings::Type::Pretty) {
-      summary = summary.toHtmlEscaped();
-    }
-  }
-
-  if (show_art_) {
-    ShowMessage(summary, tr("Stopped"), QString(), last_image_);
-  }
-  else {
-    ShowMessage(summary, tr("Stopped"));
+    ShowMessage(summary, message);
   }
 
   last_song_ = Song();
@@ -312,17 +278,7 @@ void OSDBase::VolumeChanged(const uint value) {
 
   if (!show_on_volume_change_) return;
 
-  QString message = tr("Volume %1%").arg(value);
-  if (ShownType() == OSDSettings::Type::Pretty) {
-    message = message.toHtmlEscaped();
-  }
-#if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
-  else if (ShownType() == OSDSettings::Type::Native) {
-    message = message.toHtmlEscaped();
-  }
-#endif
-
-  ShowMessage(QCoreApplication::applicationName(), message);
+  ShowMessage(QCoreApplication::applicationName(), EscapeMessage(tr("Volume %1%").arg(value)));
 
 }
 
@@ -330,58 +286,41 @@ void OSDBase::MuteChanged(const bool mute) {
 
   if (!show_on_volume_change_) return;
 
-  QString message = mute ? tr("Muted") : tr("Unmuted");
-  if (ShownType() == OSDSettings::Type::Pretty) {
-    message = message.toHtmlEscaped();
-  }
-#if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
-  else if (ShownType() == OSDSettings::Type::Native) {
-    message = message.toHtmlEscaped();
-  }
-#endif
-
-  ShowMessage(QCoreApplication::applicationName(), message);
+  ShowMessage(QCoreApplication::applicationName(), EscapeMessage(mute ? tr("Muted") : tr("Unmuted")));
 
 }
 
 void OSDBase::ShowMessage(const QString &summary, const QString &message, const QString &icon, const QImage &image) {
 
-  if (pretty_popup_->toggle_mode()) {
-    pretty_popup_->ShowMessage(summary, message, image);
-  }
-  else {
-    switch (type_) {
-      case OSDSettings::Type::Native:
-#ifdef Q_OS_WIN32
-        Q_UNUSED(icon)
-        [[fallthrough]];
-#else
-        if (image.isNull()) {
-          ShowMessageNative(summary, message, icon, QImage());
-        }
-        else {
-          ShowMessageNative(summary, message, QString(), image);
-        }
-        break;
-#endif
-      case OSDSettings::Type::TrayPopup:
-#ifdef Q_OS_MACOS
-        [[fallthrough]];
-#else
-        if (tray_icon_) tray_icon_->ShowPopup(summary, message, timeout_msec_);
-        break;
-#endif
-      case OSDSettings::Type::Disabled:
-        if (!force_show_next_) break;
-        force_show_next_ = false;
-        [[fallthrough]];
-      case OSDSettings::Type::Pretty:
-        pretty_popup_->ShowMessage(summary, message, image);
-        break;
+  // When notifications are disabled, only the notification forced with ReshowCurrentSong() is shown.
+  if (type_ == OSDSettings::Type::Disabled && !pretty_popup_->toggle_mode() && !force_show_next_) return;
 
-      default:
-        break;
-    }
+  switch (ShownType()) {
+    case OSDSettings::Type::Native:
+#ifdef Q_OS_WIN32
+      Q_UNUSED(icon)
+      [[fallthrough]];
+#else
+      if (image.isNull()) {
+        ShowMessageNative(summary, message, icon, QImage());
+      }
+      else {
+        ShowMessageNative(summary, message, QString(), image);
+      }
+      break;
+#endif
+    case OSDSettings::Type::TrayPopup:
+#ifdef Q_OS_MACOS
+      break;
+#else
+      if (tray_icon_) tray_icon_->ShowPopup(summary, message, timeout_msec_);
+      break;
+#endif
+    case OSDSettings::Type::Disabled:
+      break;
+    case OSDSettings::Type::Pretty:
+      pretty_popup_->ShowMessage(summary, message, image);
+      break;
   }
 
 }
@@ -439,12 +378,13 @@ QString OSDBase::ReplaceMessage(const MessageType type, const QString &message, 
       switch (type) {
         case MessageType::Summary:{
           html_escaped = false;
-          newline = ""_L1;
+          newline = " "_L1;
           break;
         }
         case MessageType::Message:{
-          html_escaped = true;
-          newline = "<br />"_L1;
+          // The message is plain text when the notification server doesn't support markup.
+          html_escaped = NativeNotificationsSupportMarkup();
+          newline = html_escaped ? "<br />"_L1 : "\n"_L1;
           break;
         }
       }
@@ -459,7 +399,7 @@ QString OSDBase::ReplaceMessage(const MessageType type, const QString &message, 
     case OSDSettings::Type::TrayPopup:
       qLog(Debug) << "New line not supported by this notification type.";
       html_escaped = false;
-      newline = ""_L1;
+      newline = " "_L1;
       break;
     case OSDSettings::Type::Disabled:  // When notifications are disabled, we force the PrettyOSD
     case OSDSettings::Type::Pretty:
@@ -468,7 +408,7 @@ QString OSDBase::ReplaceMessage(const MessageType type, const QString &message, 
       break;
   }
 
-  return Utilities::ReplaceMessage(message, song, newline, html_escaped);
+  return song.ReplaceMessage(message, newline, html_escaped ? Song::HtmlEscape::Yes : Song::HtmlEscape::No);
 
 }
 
@@ -486,18 +426,64 @@ void OSDBase::ShowPreview(const OSDSettings::Type type, const QString &line1, co
 
 OSDSettings::Type OSDBase::ShownType() const {
 
-  // The pretty OSD is shown in toggle mode, and when notifications are disabled and the notification is forced, see ShowMessage().
-  if (pretty_popup_->toggle_mode() || type_ == OSDSettings::Type::Disabled) {
+  // The pretty OSD is shown in toggle mode, which is only set when it's supported.
+  if (pretty_popup_->toggle_mode()) {
     return OSDSettings::Type::Pretty;
+  }
+
+  // When notifications are disabled and the notification is forced, it's shown with the pretty OSD, or with another type of notification where the pretty OSD is not supported, see ShowMessage().
+  if (type_ == OSDSettings::Type::Disabled) {
+    return SupportsOSDPretty() ? OSDSettings::Type::Pretty : GetSupportedType();
   }
 
   return type_;
 
 }
 
-void OSDBase::SetPrettyOSDToggleMode(const bool toggle) {
-  pretty_popup_->set_toggle_mode(toggle);
+QString OSDBase::SongSummary(const Song &song) {
+
+  // The custom text is escaped when the variables are replaced.
+  if (use_custom_text_) {
+    return ReplaceMessage(MessageType::Summary, custom_text1_, song);
+  }
+
+  QString summary = song.PrettyTitle();
+  if (!song.artist().isEmpty()) {
+    summary = QStringLiteral("%1 - %2").arg(song.artist(), summary);
+  }
+
+  // The summary of D-Bus notifications is plain text, only the message can have markup.
+  if (ShownType() == OSDSettings::Type::Pretty) {
+    summary = summary.toHtmlEscaped();
+  }
+
+  return summary;
+
 }
+
+QString OSDBase::EscapeMessage(const QString &message) const {
+
+  const OSDSettings::Type shown_type = ShownType();
+  const bool html = shown_type == OSDSettings::Type::Pretty || (shown_type == OSDSettings::Type::Native && NativeNotificationsSupportMarkup());
+
+  return html ? message.toHtmlEscaped() : message;
+
+}
+
+void OSDBase::SetPrettyOSDToggleMode(const bool toggle) {
+
+  // The pretty OSD can't be shown where it's not supported, then the song is shown with the configured type of notification instead.
+  if (toggle && !SupportsOSDPretty()) {
+    qLog(Debug) << "The pretty OSD is not supported, it can't be toggled.";
+    pretty_popup_->set_toggle_mode(false);
+    return;
+  }
+
+  pretty_popup_->set_toggle_mode(toggle);
+
+}
+
+bool OSDBase::NativeNotificationsSupportMarkup() const { return false; }
 
 bool OSDBase::SupportsNativeNotifications() const {
 
@@ -513,7 +499,7 @@ bool OSDBase::SupportsTrayPopups() const {
   return tray_icon_->IsSystemTrayAvailable();
 }
 
-bool OSDBase::SupportsOSDPretty() {
+bool OSDBase::SupportsOSDPretty() const {
 
   // Wayland compositors don't let windows position themselves, there the OSD is shown as a layer shell surface, which not all compositors support.
   if (QGuiApplication::platformName().startsWith("wayland"_L1)) {

@@ -54,7 +54,13 @@ void SetEnv(const char *key, const QString &value) {
   const QString env = QStringLiteral("%1=%2").arg(QLatin1String(key), value);
   _wputenv(reinterpret_cast<const wchar_t*>(env.utf16()));
 #else
-  setenv(key, value.toLocal8Bit().constData(), 1);
+  // qputenv() and qunsetenv() lock the mutex Qt uses for reading the environment.
+  if (value.isEmpty()) {
+    qunsetenv(key);
+  }
+  else {
+    qputenv(key, value.toLocal8Bit());
+  }
 #endif
 
 }
@@ -112,7 +118,7 @@ bool IsWSL() {
   // The Windows Subsystem for Linux exposes the Windows kernel version, which contains "microsoft" / "WSL".
   QFile osrelease(u"/proc/sys/kernel/osrelease"_s);
   if (osrelease.open(QIODevice::ReadOnly | QIODevice::Text)) {
-    const QString contents = QString::fromLatin1(osrelease.readAll()).toLower();
+    const QString contents = QString::fromLatin1(osrelease.readAll());
     osrelease.close();
     if (contents.contains("microsoft"_L1, Qt::CaseInsensitive) || contents.contains("wsl"_L1, Qt::CaseInsensitive)) {
       return true;

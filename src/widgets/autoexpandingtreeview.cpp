@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2025, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,6 +21,7 @@
 
 #include <QWidget>
 #include <QMimeData>
+#include <QMetaMethod>
 #include <QTreeView>
 #include <QAbstractItemModel>
 #include <QAbstractItemView>
@@ -29,14 +30,9 @@
 #include "autoexpandingtreeview.h"
 #include "core/mimedata.h"
 
-namespace {
-constexpr int kRowsToShow = 50;
-}
-
 AutoExpandingTreeView::AutoExpandingTreeView(QWidget *parent)
     : QTreeView(parent),
       auto_open_(false),
-      expand_on_reset_(false),
       add_on_double_click_(true),
       ignore_next_click_(false) {
 
@@ -46,48 +42,6 @@ AutoExpandingTreeView::AutoExpandingTreeView(QWidget *parent)
   QObject::connect(this, &AutoExpandingTreeView::expanded, this, &AutoExpandingTreeView::ItemExpanded);
   QObject::connect(this, &AutoExpandingTreeView::clicked, this, &AutoExpandingTreeView::ItemClicked);
   QObject::connect(this, &AutoExpandingTreeView::doubleClicked, this, &AutoExpandingTreeView::ItemDoubleClicked);
-
-}
-
-void AutoExpandingTreeView::reset() {
-  QTreeView::reset();
-
-  // Expand nodes in the tree until we have about 50 rows visible in the view
-  if (auto_open_ && expand_on_reset_) {
-    RecursivelyExpandSlot(rootIndex());
-  }
-}
-
-void AutoExpandingTreeView::RecursivelyExpandSlot(const QModelIndex &idx) {
-  int rows = model()->rowCount(idx);
-  RecursivelyExpand(idx, &rows);
-}
-
-bool AutoExpandingTreeView::RecursivelyExpand(const QModelIndex &idx, int *count) {
-
-  if (!CanRecursivelyExpand(idx)) {
-    return true;
-  }
-
-  if (model()->canFetchMore(idx)) {
-    model()->fetchMore(idx);
-  }
-
-  int children = model()->rowCount(idx);
-  if (*count + children > kRowsToShow) {
-    return false;
-  }
-
-  expand(idx);
-  *count += children;
-
-  for (int i = 0; i < children; ++i) {
-    if (!RecursivelyExpand(model()->index(i, 0, idx), count)) {
-      return false;
-    }
-  }
-
-  return true;
 
 }
 
@@ -109,9 +63,8 @@ void AutoExpandingTreeView::ItemClicked(const QModelIndex &idx) {
 
 void AutoExpandingTreeView::ItemDoubleClicked(const QModelIndex &idx) {
 
-  ignore_next_click_ = true;
-
-  if (add_on_double_click_) {
+  // The release of a double-click is not a click, except while the view is animating (see mouseDoubleClickEvent()), and the Enter key emits doubleClicked without a release, so the next click is not ignored.
+  if (add_on_double_click_ && IsAddToPlaylistConnected()) {
     QMimeData *q_mimedata = model()->mimeData(QModelIndexList() << idx);
     if (MimeData *mimedata = qobject_cast<MimeData*>(q_mimedata)) {
       mimedata->from_doubleclick_ = true;
@@ -123,14 +76,13 @@ void AutoExpandingTreeView::ItemDoubleClicked(const QModelIndex &idx) {
 
 void AutoExpandingTreeView::mousePressEvent(QMouseEvent *event) {
 
-  if (event->modifiers() != Qt::NoModifier) {
-    ignore_next_click_ = true;
-  }
+  // A click with a modifier selects the item without expanding it, it's decided on each press, so it's not left set when the release is on another item.
+  ignore_next_click_ = event->modifiers() != Qt::NoModifier;
 
   QTreeView::mousePressEvent(event);
 
   // enqueue to playlist with middleClick
-  if (event->button() == Qt::MiddleButton) {
+  if (event->button() == Qt::MiddleButton && IsAddToPlaylistConnected()) {
     QMimeData *q_mimedata = model()->mimeData(selectedIndexes());
     if (MimeData *mimedata = qobject_cast<MimeData*>(q_mimedata)) {
       mimedata->enqueue_now_ = true;
@@ -138,6 +90,10 @@ void AutoExpandingTreeView::mousePressEvent(QMouseEvent *event) {
     Q_EMIT AddToPlaylistSignal(q_mimedata);
   }
 
+}
+
+bool AutoExpandingTreeView::IsAddToPlaylistConnected() const {
+  return isSignalConnected(QMetaMethod::fromSignal(&AutoExpandingTreeView::AddToPlaylistSignal));
 }
 
 void AutoExpandingTreeView::mouseDoubleClickEvent(QMouseEvent *event) {
@@ -149,7 +105,9 @@ void AutoExpandingTreeView::mouseDoubleClickEvent(QMouseEvent *event) {
 
   // If the p_state was the "AnimatingState", then the base class's
   // "mouseDoubleClickEvent" method just did nothing, hence the "doubleClicked" signal is not emitted. So let's do it ourselves.
+  // The base class didn't mark the release as the release of a double-click either, with styles which expand items on the release (macOS) it's a click, which is ignored to keep the item expanded by the first click.
   if (idx.isValid() && p_state == AnimatingState) {
+    ignore_next_click_ = true;
     Q_EMIT doubleClicked(idx);
   }
 

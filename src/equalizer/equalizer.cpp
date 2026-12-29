@@ -22,6 +22,7 @@
 #include "config.h"
 
 #include <algorithm>
+#include <iterator>
 
 #include <QtGlobal>
 #include <QWidget>
@@ -30,6 +31,7 @@
 #include <QList>
 #include <QVariant>
 #include <QString>
+#include <QStringList>
 #include <QFrame>
 #include <QKeySequence>
 #include <QLayout>
@@ -43,6 +45,8 @@
 #include <QComboBox>
 #include <QBoxLayout>
 #include <QSettings>
+#include <QTimer>
+#include <QCoreApplication>
 
 #include "core/iconloader.h"
 #include "core/settings.h"
@@ -63,15 +67,62 @@ constexpr char kEnableStereoBalancer[] = "enable_stereo_balancer";
 constexpr char kStereoBalance[] = "stereo_balance";
 constexpr char kCustom[] = "custom";
 constexpr char kCurrentParams[] = "current_params";
-const char *kGainText[] = { "60", "170", "310", "600", "1k", "3k", "6k", "12k", "14k", "16k" };
+constexpr int kSaveDelayMs = 500;
+
+struct BuiltInPreset {
+  const char *name;
+  int gain[EqualizerConstants::kBandCount];
+};
+
+constexpr BuiltInPreset kBuiltInPresets[] = {
+  { QT_TRANSLATE_NOOP("Equalizer", "Custom"),             { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Classical"),          { 0, 0, 0, 0, 0, 0, -40, -40, -40, -50 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Club"),               { 0, 0, 20, 30, 30, 30, 20, 0, 0, 0 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Dance"),              { 50, 35, 10, 0, 0, -30, -40, -40, 0, 0 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Full Bass"),          { 70, 70, 70, 40, 20, -45, -50, -55, -55, -55 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Full Treble"),        { -50, -50, -50, -25, 15, 55, 80, 80, 80, 85 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Full Bass + Treble"), { 35, 30, 0, -40, -25, 10, 45, 55, 60, 60 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Laptop/Headphones"),  { 25, 50, 25, -20, 0, -30, -40, -40, 0, 0 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Large Hall"),         { 50, 50, 30, 30, 0, -25, -25, -25, 0, 0 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Live"),               { -25, 0, 20, 25, 30, 30, 20, 15, 15, 10 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Party"),              { 35, 35, 0, 0, 0, 0, 0, 0, 35, 35 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Pop"),                { -10, 25, 35, 40, 25, -5, -15, -15, -10, -10 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Reggae"),             { 0, 0, -5, -30, 0, -35, -35, 0, 0, 0 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Rock"),               { 40, 25, -30, -40, -20, 20, 45, 55, 55, 55 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Soft"),               { 25, 10, -5, -15, -5, 20, 45, 50, 55, 60 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Ska"),                { -15, -25, -25, -5, 20, 30, 45, 50, 55, 50 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Soft Rock"),          { 20, 20, 10, -5, -25, -30, -20, -5, 15, 45 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Techno"),             { 40, 30, 0, -30, -25, 0, 40, 50, 50, 45 } },
+  { QT_TRANSLATE_NOOP("Equalizer", "Zero"),               { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 } },
+};
+
+bool IsBuiltInPreset(const QString &name) {
+
+  return std::any_of(std::begin(kBuiltInPresets), std::end(kBuiltInPresets), [&name](const BuiltInPreset &preset) { return name == QLatin1String(preset.name); });
+
+}
+
+QString BandLabel(const int frequency) {
+  return frequency < 1000 ? QString::number(frequency) : u"%1k"_s.arg(frequency / 1000);
+}
+
 }  // namespace
 
 Equalizer::Equalizer(QWidget *parent)
     : QDialog(parent),
       ui_(new Ui_Equalizer),
-      loading_(false) {
+      loading_(false),
+      save_timer_(new QTimer(this)),
+      save_pending_(false),
+      save_current_params_pending_(false) {
 
   ui_->setupUi(this);
+
+  save_timer_->setSingleShot(true);
+  save_timer_->setInterval(kSaveDelayMs);
+  QObject::connect(save_timer_, &QTimer::timeout, this, &Equalizer::SavePending);
+  QObject::connect(qApp, &QCoreApplication::aboutToQuit, this, &Equalizer::SavePending);
+  QObject::connect(this, &QDialog::finished, this, &Equalizer::SavePending);
 
   // Icons
   ui_->preset_del->setIcon(IconLoader::Load(u"list-remove"_s));
@@ -84,7 +135,7 @@ Equalizer::Equalizer(QWidget *parent)
   line->setFrameShadow(QFrame::Sunken);
   ui_->slider_container->layout()->addWidget(line);
 
-  for (int i = 0; i < kBands; ++i) gain_[i] = AddSlider(QString::fromLatin1(kGainText[i]));
+  for (int i = 0; i < kBands; ++i) gain_[i] = AddSlider(BandLabel(EqualizerConstants::kBandFrequencies[i]));
 
   // Must be done before the signals are connected
   ReloadSettings();
@@ -104,6 +155,7 @@ Equalizer::Equalizer(QWidget *parent)
 }
 
 Equalizer::~Equalizer() {
+  SavePending();
   delete ui_;
 }
 
@@ -132,16 +184,14 @@ void Equalizer::ReloadSettings() {
   if (count == 0) LoadDefaultPresets();
 
   const QString selected_preset = s.value(kSelectedPreset, QLatin1String(kCustom)).toString();
-  const QString selected_preset_display_name = tr(qUtf8Printable(selected_preset));
-  const int selected_index = ui_->preset->findText(selected_preset_display_name);
+  const int selected_index = ui_->preset->findData(selected_preset);
   if (selected_index != -1) ui_->preset->setCurrentIndex(selected_index);
 
   ui_->enable_equalizer->setChecked(s.value(kEnabled, false).toBool());
   ui_->slider_container->setEnabled(ui_->enable_equalizer->isChecked());
 
   ui_->enable_stereo_balancer->setChecked(s.value(kEnableStereoBalancer, false).toBool());
-  ui_->slider_label_layout->setEnabled(ui_->enable_stereo_balancer->isChecked());
-  ui_->stereo_balance_slider->setEnabled(ui_->enable_stereo_balancer->isChecked());
+  SetStereoBalancerControlsEnabled(ui_->enable_stereo_balancer->isChecked());
 
   ui_->stereo_balance_slider->setValue(s.value(kStereoBalance, 0).toInt());
 
@@ -158,35 +208,49 @@ void Equalizer::ReloadSettings() {
 
 void Equalizer::LoadDefaultPresets() {
 
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Custom")),             Params(0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Classical")),          Params(0, 0, 0, 0, 0, 0, -40, -40, -40, -50));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Club")),               Params(0, 0, 20, 30, 30, 30, 20, 0, 0, 0));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Dance")),              Params(50, 35, 10, 0, 0, -30, -40, -40, 0, 0));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Full Bass")),          Params(70, 70, 70, 40, 20, -45, -50, -55, -55, -55));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Full Treble")),        Params(-50, -50, -50, -25, 15, 55, 80, 80, 80, 85));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Full Bass + Treble")), Params(35, 30, 0, -40, -25, 10, 45, 55, 60, 60));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Laptop/Headphones")),  Params(25, 50, 25, -20, 0, -30, -40, -40, 0, 0));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Large Hall")),         Params(50, 50, 30, 30, 0, -25, -25, -25, 0, 0));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Live")),               Params(-25, 0, 20, 25, 30, 30, 20, 15, 15, 10));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Party")),              Params(35, 35, 0, 0, 0, 0, 0, 0, 35, 35));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Pop")),                Params(-10, 25, 35, 40, 25, -5, -15, -15, -10, -10));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Reggae")),             Params(0, 0, -5, -30, 0, -35, -35, 0, 0, 0));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Rock")),               Params(40, 25, -30, -40, -20, 20, 45, 55, 55, 55));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Soft")),               Params(25, 10, -5, -15, -5, 20, 45, 50, 55, 60));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Ska")),                Params(-15, -25, -25, -5, 20, 30, 45, 50, 55, 50));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Soft Rock")),          Params(20, 20, 10, -5, -25, -30, -20, -5, 15, 45));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Techno")),             Params(40, 30, 0, -30, -25, 0, 40, 50, 50, 45));
-  AddPreset(QStringLiteral(QT_TRANSLATE_NOOP("Equalizer", "Zero")),               Params(0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+  for (const BuiltInPreset &preset : kBuiltInPresets) {
+    Params params;
+    for (int i = 0; i < kBands; ++i) params.gain[i] = preset.gain[i];
+    AddPreset(QString::fromLatin1(preset.name), params);
+  }
 
 }
 
 void Equalizer::AddPreset(const QString &name, const Params &params) {
 
-  QString name_displayed = tr(qUtf8Printable(name));
   presets_[name] = params;
 
-  if (ui_->preset->findText(name_displayed) == -1) {
-    ui_->preset->addItem(name_displayed, QVariant(name));
+  if (ui_->preset->findData(name) == -1) {
+    ui_->preset->addItem(PresetDisplayName(name), QVariant(name));
+    UpdatePresetDisplayNames();
+  }
+
+}
+
+QString Equalizer::PresetEnteredName(const QString &name) {
+  return IsBuiltInPreset(name) ? tr(qUtf8Printable(name)) : name;
+}
+
+QString Equalizer::PresetDisplayName(const QString &name) const {
+
+  if (IsBuiltInPreset(name)) return tr(qUtf8Printable(name));
+
+  // A preset added by the user, which has the name a built-in preset is shown with in the translation, is shown with a suffix so they can be told apart.
+  for (const BuiltInPreset &preset : kBuiltInPresets) {
+    const QString built_in_name = QString::fromLatin1(preset.name);
+    if (presets_.contains(built_in_name) && tr(preset.name) == name) {
+      return tr("%1 (user preset)").arg(name);
+    }
+  }
+
+  return name;
+
+}
+
+void Equalizer::UpdatePresetDisplayNames() {
+
+  for (int i = 0; i < ui_->preset->count(); ++i) {
+    ui_->preset->setItemText(i, PresetDisplayName(ui_->preset->itemData(i).toString()));
   }
 
 }
@@ -223,22 +287,36 @@ void Equalizer::SavePreset() {
   QString name = SaveCurrentPreset();
   if (!name.isEmpty()) {
     last_preset_ = name;
-    ui_->preset->setCurrentIndex(ui_->preset->findText(tr(qUtf8Printable(name))));
+    ui_->preset->setCurrentIndex(ui_->preset->findData(name));
   }
 
 }
 
 QString Equalizer::SaveCurrentPreset() {
 
-  QString name = QInputDialog::getText(this, tr("Save preset"), tr("Name"), QLineEdit::Normal, tr(qUtf8Printable(last_preset_)));
-  if (name.isEmpty()) {
-    return QString();
-  }
+  QString name_suggested = PresetEnteredName(last_preset_);
+  QString name;
+  while (true) {
+    const QString name_entered = QInputDialog::getText(this, tr("Save preset"), tr("Name"), QLineEdit::Normal, name_suggested);
+    if (name_entered.isEmpty()) {
+      return QString();
+    }
 
-  // The built-in presets are stored under their untranslated name and shown with the translated name, so a name which is shown for a preset saves that preset.
-  const int index = ui_->preset->findText(name);
-  if (index != -1) {
-    name = ui_->preset->itemData(index).toString();
+    // The built-in presets are stored under their untranslated name and shown with the translated name, so a name which is shown for a preset saves that preset.
+    // The name of the changed preset saves that preset, also when a built-in preset is shown with the same name.
+    if (name_entered == PresetEnteredName(last_preset_)) {
+      name = last_preset_;
+    }
+    else {
+      const int index = ui_->preset->findText(name_entered);
+      name = index == -1 ? name_entered : ui_->preset->itemData(index).toString();
+    }
+
+    // Saving over another preset than the one which was changed asks first, if not, the name is asked for again.
+    if (name == last_preset_ || !presets_.contains(name)) break;
+    const QMessageBox::StandardButton button = QMessageBox::question(this, tr("Save preset"), tr("A preset named \"%1\" already exists. Do you want to replace it?").arg(name_entered), QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (button == QMessageBox::Yes) break;
+    name_suggested = name_entered;
   }
 
   AddPreset(name, current_params());
@@ -258,6 +336,7 @@ void Equalizer::DelPreset() {
 
   presets_.remove(name);
   ui_->preset->removeItem(ui_->preset->currentIndex());
+  UpdatePresetDisplayNames();
   Save();
 
 }
@@ -307,7 +386,7 @@ Equalizer::Params Equalizer::current_params() const {
 }
 
 float Equalizer::stereo_balance() const {
-  return qBound(-1.0F, static_cast<float>(ui_->stereo_balance_slider->value()) / 100.0F, 1.0F);
+  return std::clamp(static_cast<float>(ui_->stereo_balance_slider->value()) / 100.0F, -1.0F, 1.0F);
 }
 
 void Equalizer::StereoBalancerEnabledChangedSlot(const bool enabled) {
@@ -316,9 +395,18 @@ void Equalizer::StereoBalancerEnabledChangedSlot(const bool enabled) {
     ui_->stereo_balance_slider->setValue(0);
     Q_EMIT StereoBalanceChanged(stereo_balance());
   }
-  ui_->stereo_balance_slider->setEnabled(enabled);
+  SetStereoBalancerControlsEnabled(enabled);
   Q_EMIT StereoBalancerEnabledChanged(enabled);
   Save();
+
+}
+
+void Equalizer::SetStereoBalancerControlsEnabled(const bool enabled) {
+
+  ui_->label_left->setEnabled(enabled);
+  ui_->label_balance->setEnabled(enabled);
+  ui_->label_right->setEnabled(enabled);
+  ui_->stereo_balance_slider->setEnabled(enabled);
 
 }
 
@@ -327,7 +415,8 @@ void Equalizer::StereoBalanceSliderChanged(const int value) {
   Q_UNUSED(value)
 
   Q_EMIT StereoBalanceChanged(stereo_balance());
-  Save();
+  save_pending_ = true;
+  SaveLater();
 
 }
 
@@ -345,11 +434,33 @@ void Equalizer::EqualizerParametersChangedSlot() {
   Q_EMIT EqualizerParametersChanged(preamp_value(), gain_values());
 
   // The current values are saved also when they are not saved to the preset, since quitting doesn't ask to save the preset.
-  SaveCurrentParams();
+  save_current_params_pending_ = true;
+  SaveLater();
 
 }
 
-void Equalizer::SaveCurrentParams() const {
+void Equalizer::SaveLater() {
+
+  save_timer_->start();
+
+}
+
+void Equalizer::SavePending() {
+
+  save_timer_->stop();
+
+  if (save_pending_) {
+    Save();
+  }
+  if (save_current_params_pending_) {
+    SaveCurrentParams();
+  }
+
+}
+
+void Equalizer::SaveCurrentParams() {
+
+  save_current_params_pending_ = false;
 
   Settings s;
   s.beginGroup(kSettingsGroup);
@@ -369,15 +480,27 @@ void Equalizer::SetParams(const Params &params) {
 
 void Equalizer::Save() {
 
+  save_pending_ = false;
+
   Settings s;
   s.beginGroup(kSettingsGroup);
 
-  s.beginWriteArray(kPresets, static_cast<int>(presets_.count()));
-  int i = 0;
-  for (auto it = presets_.cbegin(); it != presets_.cend(); ++it) {
-    s.setArrayIndex(i++);
-    s.setValue(kName, it.key());
-    s.setValue(kParams, QVariant::fromValue(it.value()));
+  QStringList names;
+  names.reserve(presets_.size());
+  for (int i = 0; i < ui_->preset->count(); ++i) {
+    const QString name = ui_->preset->itemData(i).toString();
+    if (presets_.contains(name) && !names.contains(name)) names << name;
+  }
+  const QStringList preset_names = presets_.keys();
+  for (const QString &name : preset_names) {
+    if (!names.contains(name)) names << name;
+  }
+
+  s.beginWriteArray(kPresets, static_cast<int>(names.size()));
+  for (int i = 0; i < names.size(); ++i) {
+    s.setArrayIndex(i);
+    s.setValue(kName, names.at(i));
+    s.setValue(kParams, QVariant::fromValue(presets_.value(names.at(i))));
   }
   s.endArray();
 

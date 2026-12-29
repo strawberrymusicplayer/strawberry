@@ -95,9 +95,11 @@ class CollectionFilterWidget : public QWidget {
   void FocusOnFilter(QKeyEvent *e);
 
  Q_SIGNALS:
+  void FilterModeChanged(const CollectionFilterOptions::FilterMode filter_mode);
   void UpPressed();
   void DownPressed();
   void ReturnPressed();
+  void SavedGroupingsChanged();
 
  protected:
   void keyReleaseEvent(QKeyEvent *e) override;
@@ -109,6 +111,7 @@ class CollectionFilterWidget : public QWidget {
   void ShowGroupingManager();
 
   void FilterTextChanged(const QString &text);
+  void SearchFieldReturnPressed();
   void FilterDelayTimeout();
 
  private:

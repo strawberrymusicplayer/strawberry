@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -47,7 +47,7 @@ ConnectedDevice::ConnectedDevice(const QUrl &url,
                                  DeviceManager *device_manager,
                                  const SharedPtr<TaskManager> task_manager,
                                  const SharedPtr<Database> database,
-                                 const SharedPtr<TagReaderClient> tagreader_client,
+                                 const SharedPtr<TaggerClient> tagger_client,
                                  const SharedPtr<AlbumCoverLoader> albumcover_loader,
                                  const int database_id,
                                  const bool first_time,
@@ -55,6 +55,7 @@ ConnectedDevice::ConnectedDevice(const QUrl &url,
     : QObject(parent),
       url_(url),
       first_time_(first_time),
+      connected_(false),
       lister_(lister),
       unique_id_(unique_id),
       database_id_(database_id),
@@ -63,7 +64,7 @@ ConnectedDevice::ConnectedDevice(const QUrl &url,
       collection_model_(nullptr),
       song_count_(0) {
 
-  Q_UNUSED(tagreader_client)
+  Q_UNUSED(tagger_client)
 
   qLog(Info) << "Connected" << url << unique_id << first_time;
 
@@ -85,6 +86,15 @@ ConnectedDevice::ConnectedDevice(const QUrl &url,
 
   // Create the model
   collection_model_ = new CollectionModel(collection_backend_, albumcover_loader, this);
+
+}
+
+ConnectedDevice::~ConnectedDevice() {
+
+  // The device's tables can be removed from the database when the device was deleted, like when it was forgotten, so the songs which are loaded are loaded first, otherwise they would be loaded from the tables which were removed.
+  if (collection_model_) {
+    collection_model_->WaitForLoadingSongs();
+  }
 
 }
 
@@ -133,10 +143,10 @@ void ConnectedDevice::BackendCloseFinished() {
 
 void ConnectedDevice::Eject() {
 
-  DeviceInfo *info = device_manager_->FindDeviceById(unique_id_);
-  if (!info) return;
+  DeviceInfo *device_info = device_manager_->FindDeviceById(unique_id_);
+  if (!device_info) return;
 
-  QModelIndex idx = device_manager_->ItemToIndex(info);
+  const QModelIndex idx = device_manager_->ItemToIndex(device_info);
   if (!idx.isValid()) return;
 
   device_manager_->UnmountAsync(idx);
@@ -161,10 +171,10 @@ bool ConnectedDevice::FinishDelete(bool success, QString &error_text) {
 
 MusicStorage::TranscodeMode ConnectedDevice::GetTranscodeMode() const {
 
-  DeviceInfo *info = device_manager_->FindDeviceById(unique_id_);
-  if (!info) return MusicStorage::TranscodeMode();
+  DeviceInfo *device_info = device_manager_->FindDeviceById(unique_id_);
+  if (!device_info) return MusicStorage::TranscodeMode();
 
-  QModelIndex idx = device_manager_->ItemToIndex(info);
+  const QModelIndex idx = device_manager_->ItemToIndex(device_info);
   if (!idx.isValid()) return MusicStorage::TranscodeMode();
 
   return static_cast<MusicStorage::TranscodeMode>(idx.data(DeviceManager::Role_TranscodeMode).toInt());
@@ -173,13 +183,30 @@ MusicStorage::TranscodeMode ConnectedDevice::GetTranscodeMode() const {
 
 Song::FileType ConnectedDevice::GetTranscodeFormat() const {
 
-  DeviceInfo *info = device_manager_->FindDeviceById(unique_id_);
-  if (!info) return Song::FileType::Unknown;
+  DeviceInfo *device_info = device_manager_->FindDeviceById(unique_id_);
+  if (!device_info) return Song::FileType::Unknown;
 
-  QModelIndex idx = device_manager_->ItemToIndex(info);
+  const QModelIndex idx = device_manager_->ItemToIndex(device_info);
   if (!idx.isValid()) return Song::FileType::Unknown;
 
   return static_cast<Song::FileType>(idx.data(DeviceManager::Role_TranscodeFormat).toInt());
+
+}
+
+MusicStorage::AlbumCoverOptions ConnectedDevice::GetAlbumCoverOptions() const {
+
+  DeviceInfo *device_info = device_manager_->FindDeviceById(unique_id_);
+  if (!device_info) return AlbumCoverOptions();
+
+  const QModelIndex idx = device_manager_->ItemToIndex(device_info);
+  if (!idx.isValid()) return AlbumCoverOptions();
+
+  AlbumCoverOptions albumcover_options;
+  albumcover_options.copy = idx.data(DeviceManager::Role_AlbumCoverCopy).toBool();
+  albumcover_options.type = static_cast<AlbumCoverType>(idx.data(DeviceManager::Role_AlbumCoverType).toInt());
+  albumcover_options.max_size = idx.data(DeviceManager::Role_AlbumCoverMaxSize).toInt();
+
+  return albumcover_options;
 
 }
 

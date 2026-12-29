@@ -31,7 +31,9 @@
 #include <QList>
 #include <QHash>
 #include <QMap>
+#include <QMutex>
 #include <QString>
+#include <QUrl>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -40,7 +42,7 @@ class QThread;
 class Thread;
 class Database;
 class TaskManager;
-class TagReaderClient;
+class TaggerClient;
 class CollectionBackend;
 class CollectionModel;
 class CollectionWatcher;
@@ -52,7 +54,7 @@ class CollectionManager : public QObject {
  public:
   explicit CollectionManager(const SharedPtr<Database> database,
                              const SharedPtr<TaskManager> task_manager,
-                             const SharedPtr<TagReaderClient> tagreader_client,
+                             const SharedPtr<TaggerClient> tagger_client,
                              const SharedPtr<AlbumCoverLoader> albumcover_loader,
                              QObject *parent = nullptr);
 
@@ -76,13 +78,17 @@ class CollectionManager : public QObject {
 
  private:
   void SyncPlaycountAndRatingToFiles();
+  void DeferPlaycountAndRatingSave(const Song &song, const bool save_playcount, const bool save_rating);
   void SavePendingSongSaves();
   static Song CurrentLyricsToSave(const SharedPtr<CollectionBackend> &backend, const Song &song);
   void SaveLyricsToFile(const Song &song);
   void LyricsSaveFinished();
   void SavePendingSongSavesAndExit();
+  void BackendChangesReceived();
   void ExitBackendAndWatcher();
   void CheckExitFinished();
+  void SetCurrentSongUrl(const QUrl &url);
+  QUrl CurrentSongUrl() const;
   static bool IsCurrentSongSaveDeferred(const Song &song, const QUrl &current_song_url);
   static bool CanSaveToFile(const Song &song);
 
@@ -123,7 +129,7 @@ class CollectionManager : public QObject {
   };
 
   const SharedPtr<TaskManager> task_manager_;
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
 
   SharedPtr<CollectionBackend> backend_;
   CollectionModel *model_;
@@ -142,6 +148,7 @@ class CollectionManager : public QObject {
   bool save_lyrics_to_files_;
 
   QUrl current_song_url_;
+  mutable QMutex mutex_current_song_url_;
 
   QMap<QUrl, SharedPtr<PendingSongSave>> pending_song_saves_;
 
@@ -154,7 +161,7 @@ class CollectionManager : public QObject {
   // Lyrics being saved to the files, the storage type is updated in the backend when they are saved, so the backend exits after them.
   int lyrics_saves_running_;
   bool exiting_;
-  bool pending_song_saves_saved_;
+  bool exit_backend_after_lyrics_saves_;
   bool backend_exiting_;
 };
 

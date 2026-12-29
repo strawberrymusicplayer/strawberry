@@ -26,6 +26,7 @@
 #include <utility>
 
 #include <QObject>
+#include <QMetaObject>
 #include <QCoreApplication>
 #include <QTimer>
 #include <QList>
@@ -156,8 +157,9 @@ void AlbumCoverFetcherSearch::TerminateSearch() {
 void AlbumCoverFetcherSearch::Start(SharedPtr<CoverProviders> cover_providers) {
 
   // Ignore Radio Paradise "commercial" break.
+  // The search is ended from the event loop, like when there are no providers.
   if (request_.artist.compare("commercial-free"_L1, Qt::CaseInsensitive) == 0 && request_.title.compare("listener-supported"_L1, Qt::CaseInsensitive) == 0) {
-    TerminateSearch();
+    QMetaObject::invokeMethod(this, &AlbumCoverFetcherSearch::TerminateSearch, Qt::QueuedConnection);
     return;
   }
 
@@ -194,9 +196,10 @@ void AlbumCoverFetcherSearch::Start(SharedPtr<CoverProviders> cover_providers) {
     }
   }
 
-  // End this search before it even began if there are no providers...
+  // End this search before it even began if there are no providers.
+  // It's ended from the event loop, since the search is started when the request is added, and the caller has to get the request ID before the result is emitted.
   if (pending_requests_.isEmpty()) {
-    TerminateSearch();
+    QMetaObject::invokeMethod(this, &AlbumCoverFetcherSearch::TerminateSearch, Qt::QueuedConnection);
   }
 
 }
@@ -370,11 +373,8 @@ void AlbumCoverFetcherSearch::ProviderCoverFetchFinished(QNetworkReply *reply) {
     qLog(Error) << "Error requesting" << reply->url() << "received HTTP code" << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
   }
   else {
-    QString mimetype = reply->header(QNetworkRequest::ContentTypeHeader).toString();
-    if (mimetype.contains(u';')) {
-      mimetype = mimetype.left(mimetype.indexOf(u';'));
-    }
-    if (ImageUtils::SupportedImageMimeTypes().contains(mimetype, Qt::CaseInsensitive) || ImageUtils::SupportedImageFormats().contains(mimetype, Qt::CaseInsensitive)) {
+    const QString mimetype = Utilities::MimeTypeFromContentType(reply->header(QNetworkRequest::ContentTypeHeader).toString());
+    if (ImageUtils::IsSupportedImageType(mimetype)) {
       QByteArray image_data = reply->readAll();
       QString mime_type = Utilities::MimeTypeFromData(image_data);
       QImage image;

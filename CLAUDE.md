@@ -49,7 +49,7 @@ Smart-pointer aliases live in `src/includes/`: `SharedPtr<T>` (= `std::shared_pt
 
 ### Threading
 
-`Application::MoveToNewThread()` / `MoveToThread()` push QObjects onto dedicated `QThread`s; a GLib main loop runs in its own GThread for GStreamer. Many subsystems (database, tagreader, collection watcher) live off the main thread and communicate via signals/slots. Be careful with object thread affinity and cross-thread signal connections — this is an active area for bugs.
+`Application::MoveToNewThread()` / `MoveToThread()` push QObjects onto dedicated `QThread`s; a GLib main loop runs in its own GThread for GStreamer. Many subsystems (database, tagger, collection watcher) live off the main thread and communicate via signals/slots. Be careful with object thread affinity and cross-thread signal connections — this is an active area for bugs.
 
 ### Audio engine
 
@@ -60,7 +60,7 @@ Smart-pointer aliases live in `src/includes/`: `SharedPtr<T>` (= `std::shared_pt
 - `core/` — Application, Player, Database (SQLite), TaskManager, network, file/storage utilities, MainWindow.
 - `collection/` — music library: backend (SQLite-backed), model, watcher, directory scanning.
 - `playlist/`, `queue/`, `playlistparsers/`, `smartplaylists/` — playlist management and persistence.
-- `tagreader/` — tag reading/writing (TagLib), runs in a separate process/thread via a request/reply protocol.
+- `tagger/` — tag reading/writing (TagLib), runs in a separate process/thread via a request/reply protocol.
 - `covermanager/`, `lyrics/` — provider frameworks fetching art/lyrics from many web services (one file per provider).
 - `streaming/`, `subsonic/`, `tidal/`, `qobuz/`, `spotify/`, `radios/` — streaming service integrations sharing a common `streaming` base.
 - `scrobbler/` — Last.fm / ListenBrainz / Subsonic scrobbling.

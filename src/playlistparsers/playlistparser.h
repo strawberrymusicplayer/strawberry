@@ -36,7 +36,7 @@
 #include "constants/playlistsettings.h"
 
 class QIODevice;
-class TagReaderClient;
+class TaggerClient;
 class CollectionBackendInterface;
 class ParserBase;
 
@@ -44,7 +44,7 @@ class PlaylistParser : public QObject {
   Q_OBJECT
 
  public:
-  explicit PlaylistParser(const SharedPtr<TagReaderClient> tagreader_client, const SharedPtr<CollectionBackendInterface> collection_backend = nullptr, QObject *parent = nullptr);
+  explicit PlaylistParser(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend = nullptr, QObject *parent = nullptr);
 
   enum class Type {
     Load,
@@ -68,6 +68,9 @@ class PlaylistParser : public QObject {
   ParserBase *ParserForMagic(const QByteArray &data, const QString &mime_type = QString()) const;
   ParserBase *ParserForExtension(const Type type, const QString &suffix) const;
   ParserBase *ParserForMimeType(const Type type, const QString &mime) const;
+
+  // Stops all the parsers, see ParserBase::Stop().
+  void Stop();
 
   SongList LoadFromFile(const QString &filename) const;
   SongList LoadFromDevice(QIODevice *device, const QString &path_hint = QString(), const QDir &dir_hint = QDir()) const;

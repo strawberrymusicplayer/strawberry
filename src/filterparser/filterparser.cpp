@@ -20,10 +20,15 @@
  *
  */
 
-#include <QString>
-#include <QMap>
+#include <optional>
 
-#include "core/song.h"
+#include <QtGlobal>
+#include <QtNumeric>
+#include <QString>
+#include <QStringList>
+#include <QMap>
+#include <QObject>
+
 #include "filterparser.h"
 #include "filtertreenop.h"
 #include "filtertreeand.h"
@@ -55,6 +60,8 @@ const QMap<QString, FilterOperator> &GetFilterOperatorsMap() {
     filter_operators_map.insert(u"="_s, FilterOperator::Eq);
     filter_operators_map.insert(u"=="_s, FilterOperator::Eq);
     filter_operators_map.insert(u"!="_s, FilterOperator::Ne);
+    // A '!' by itself is not equal too, like it's typed to leave out a value, otherwise it would have no operator, which is equal for the number columns.
+    filter_operators_map.insert(u"!"_s, FilterOperator::Ne);
     filter_operators_map.insert(u"<>"_s, FilterOperator::Ne);
     filter_operators_map.insert(u">"_s, FilterOperator::Gt);
     filter_operators_map.insert(u">="_s, FilterOperator::Ge);
@@ -98,8 +105,11 @@ const QMap<QString, FilterColumn> &GetFilterColumnsMap() {
     filter_columns_map.insert(u"filename"_s, FilterColumn::Filename);
     filter_columns_map.insert(u"url"_s, FilterColumn::URL);
     filter_columns_map.insert(u"track"_s, FilterColumn::Track);
+    filter_columns_map.insert(u"disc"_s, FilterColumn::Disc);
     filter_columns_map.insert(u"year"_s, FilterColumn::Year);
     filter_columns_map.insert(u"originalyear"_s, FilterColumn::OriginalYear);
+    filter_columns_map.insert(u"filetype"_s, FilterColumn::FileType);
+    filter_columns_map.insert(u"compilation"_s, FilterColumn::Compilation);
     filter_columns_map.insert(u"samplerate"_s, FilterColumn::Samplerate);
     filter_columns_map.insert(u"bitdepth"_s, FilterColumn::Bitdepth);
     filter_columns_map.insert(u"bitrate"_s, FilterColumn::Bitrate);
@@ -136,8 +146,11 @@ const QMap<FilterColumn, ColumnType> &GetColumnTypesMap() {
     column_types_map.insert(FilterColumn::Filename, ColumnType::Text);
     column_types_map.insert(FilterColumn::URL, ColumnType::Text);
     column_types_map.insert(FilterColumn::Track, ColumnType::Int);
+    column_types_map.insert(FilterColumn::Disc, ColumnType::Int);
     column_types_map.insert(FilterColumn::Year, ColumnType::Int);
     column_types_map.insert(FilterColumn::OriginalYear, ColumnType::Int);
+    column_types_map.insert(FilterColumn::FileType, ColumnType::Text);
+    column_types_map.insert(FilterColumn::Compilation, ColumnType::Int);
     column_types_map.insert(FilterColumn::Samplerate, ColumnType::Int);
     column_types_map.insert(FilterColumn::Bitdepth, ColumnType::Int);
     column_types_map.insert(FilterColumn::Bitrate, ColumnType::Int);
@@ -154,12 +167,13 @@ const QMap<FilterColumn, ColumnType> &GetColumnTypesMap() {
 
 }  // namespace
 
-FilterParser::FilterParser(const QString &filter_string) : filter_string_(filter_string), iter_{}, end_{} {}
+FilterParser::FilterParser(const QString &filter_string) : filter_string_(filter_string), iter_{}, end_{}, parenthesis_depth_(0) {}
 
 FilterTree *FilterParser::parse() {
 
   // Reset all parse state so the parser produces the same result if parse() is called more than once on the same instance.
   buf_.clear();
+  parenthesis_depth_ = 0;
   iter_ = filter_string_.constBegin();
   end_ = filter_string_.constEnd();
 
@@ -180,12 +194,29 @@ FilterTree *FilterParser::parseOrGroup() {
   advance();
   if (iter_ == end_) return new FilterTreeNop;
 
+  // An empty search term, like after an OR while typing, would match all songs, so it's left out, unless all the search terms are empty.
   FilterTreeOr *group = new FilterTreeOr;
-  group->add(parseAndGroup());
-  advance();
-  while (checkOr()) {
-    group->add(parseAndGroup());
+  bool group_empty = true;
+  bool more_terms = true;
+  while (more_terms) {
+    FilterTree *child = parseAndGroup();
+    if (child->type() == FilterTree::FilterType::Nop) {
+      delete child;
+    }
+    else {
+      group->add(child);
+      group_empty = false;
+    }
     advance();
+    more_terms = checkOr();
+    // Consecutive ORs have empty search terms between them, which are left out too, like in "foo OR OR bar" while typing.
+    while (more_terms && checkOr()) {
+    }
+  }
+
+  if (group_empty) {
+    delete group;
+    return new FilterTreeNop;
   }
 
   return group;
@@ -198,15 +229,33 @@ FilterTree *FilterParser::parseAndGroup() {
   if (iter_ == end_) return new FilterTreeNop;
 
   FilterTreeAnd *group = new FilterTreeAnd();
+  bool group_empty = true;
   do {
-    group->add(parseSearchExpression());
+    FilterTree *child = parseSearchExpression();
+    if (child->type() == FilterTree::FilterType::Nop) {
+      delete child;
+    }
+    else {
+      group->add(child);
+      group_empty = false;
+    }
     advance();
-    if (iter_ != end_ && *iter_ == u')') break;
+    if (iter_ != end_ && *iter_ == u')') {
+      // A closing parenthesis ends the group in parentheses, without an opening parenthesis it's ignored, like if it wasn't there.
+      if (parenthesis_depth_ > 0) break;
+      ++iter_;
+      advance();
+    }
     if (checkOr(false)) {
       break;
     }
     checkAnd();  // If there's no 'AND', we'll add the term anyway...
   } while (iter_ != end_);
+
+  if (group_empty) {
+    delete group;
+    return new FilterTreeNop;
+  }
 
   return group;
 
@@ -238,6 +287,16 @@ bool FilterParser::checkAnd() {
 
 }
 
+bool FilterParser::isOrOperator(const QString::const_iterator iter) const {
+
+  if (iter == end_ || *iter != u'O' || iter + 1 == end_ || *(iter + 1) != u'R') return false;
+
+  // An OR at the end of the filter or of a group in parentheses is also the operator, like while typing "foo OR bar".
+  const QString::const_iterator after = iter + 2;
+  return after == end_ || after->isSpace() || *after == u'-' || *after == u'(' || *after == u')';
+
+}
+
 bool FilterParser::checkOr(const bool step_over) {
 
   if (!buf_.isEmpty()) {
@@ -249,28 +308,17 @@ bool FilterParser::checkOr(const bool step_over) {
       return true;
     }
   }
-  else {
-    QString::const_iterator or_iter = iter_;
-    if (or_iter != end_) {
-      if (*or_iter == u'O') {
-        ++or_iter;
-        if (or_iter != end_ && *or_iter == u'R') {
-          ++or_iter;
-          if (or_iter != end_ && (or_iter->isSpace() || *or_iter == u'-' || *or_iter == u'(')) {
-            iter_ = or_iter;
-            if (step_over) {
-              buf_.clear();
-              advance();
-            }
-            else {
-              buf_ += u'O';
-              buf_ += u'R';
-            }
-            return true;
-          }
-        }
-      }
+  else if (isOrOperator(iter_)) {
+    iter_ += 2;
+    if (step_over) {
+      buf_.clear();
+      advance();
     }
+    else {
+      buf_ += u'O';
+      buf_ += u'R';
+    }
+    return true;
   }
 
   return false;
@@ -284,7 +332,9 @@ FilterTree *FilterParser::parseSearchExpression() {
   if (*iter_ == u'(') {
     ++iter_;
     advance();
+    ++parenthesis_depth_;
     FilterTree *tree = parseOrGroup();
+    --parenthesis_depth_;
     advance();
     if (iter_ != end_) {
       if (*iter_ == u')') {
@@ -295,6 +345,14 @@ FilterTree *FilterParser::parseSearchExpression() {
   }
   else if (*iter_ == u'-') {
     ++iter_;
+    advance();
+    // A closing parenthesis without an opening parenthesis is ignored, like if it wasn't there, so the '-' still leaves out the search term after it.
+    while (parenthesis_depth_ == 0 && iter_ != end_ && *iter_ == u')') {
+      ++iter_;
+      advance();
+    }
+    // An OR after a '-' is the operator, not the search term to leave out, so the '-' is an empty search term, like while typing "-live OR foo".
+    if (checkOr(false)) return new FilterTreeNop;
     FilterTree *tree = parseSearchExpression();
     if (tree->type() != FilterTree::FilterType::Nop) return new FilterTreeNot(tree);
     return tree;
@@ -313,15 +371,23 @@ FilterTree *FilterParser::parseSearchTerm() {
 
   bool in_quotes = false;
   bool previous_char_operator = false;
+  bool space_after_operator = false;
 
   buf_.reserve(32);
 
   for (; iter_ != end_; ++iter_) {
     if (previous_char_operator) {
       if (iter_->isSpace()) {
+        space_after_operator = true;
         continue;
       }
+      // A closing parenthesis without an opening parenthesis is ignored, like if it wasn't there, so the value after it is still compared, like in "year:=)2011".
+      if (*iter_ == u')' && parenthesis_depth_ == 0) continue;
       previous_char_operator = false;
+      // An OR after the operator and a space is the operator, the comparison has no value, like in "year:== OR foo".
+      if (space_after_operator && isOrOperator(iter_)) break;
+      // The space was after this operator, not after the next one, like in "title: =OR".
+      space_after_operator = false;
     }
     if (in_quotes) {
       if (*iter_ == u'\\' && iter_ + 1 != end_ && (*(iter_ + 1) == u'"' || *(iter_ + 1) == u'\\')) {
@@ -357,7 +423,7 @@ FilterTree *FilterParser::parseSearchTerm() {
           prefix += *iter_;
           previous_char_operator = true;
         }
-        else if (prefix.size() == 1 && prefix[0] != u'=' && *iter_ == u'=') {
+        else if (prefix.size() == 1 && GetFilterOperatorsMap().contains(prefix + *iter_)) {
           prefix += *iter_;
           previous_char_operator = true;
         }
@@ -380,15 +446,17 @@ FilterTree *FilterParser::parseSearchTerm() {
 
 FilterTree *FilterParser::createSearchTermTreeNode(const QString &column, const QString &prefix, const QString &value) const {
 
-  if (value.isEmpty() && prefix != u'=') {
+  const FilterColumn filter_column = column.isEmpty() ? FilterColumn::Unknown : GetFilterColumnsMap().value(column, FilterColumn::Unknown);
+
+  // An empty value is only searched for with the equal operator in a text column, like "title:=" for songs without a title.
+  // A number column has no empty value, so the comparison is ignored, like "year:=", "length:=" and "rating:=", otherwise they would match songs with a length of 0 or without a rating.
+  if (value.isEmpty() && (GetFilterOperatorsMap().value(prefix, FilterOperator::None) != FilterOperator::Eq || GetColumnTypesMap().value(filter_column, ColumnType::Unknown) != ColumnType::Text)) {
     return new FilterTreeNop;
   }
 
-  FilterColumn filter_column = FilterColumn::Unknown;
   FilterParserSearchTermComparator *cmp = nullptr;
 
   if (!column.isEmpty()) {
-    filter_column = GetFilterColumnsMap().value(column, FilterColumn::Unknown);
     const ColumnType column_type = GetColumnTypesMap().value(filter_column, ColumnType::Unknown);
     const FilterOperator filter_operator = GetFilterOperatorsMap().value(prefix, FilterOperator::None);
     switch (column_type) {
@@ -461,14 +529,19 @@ FilterTree *FilterParser::createSearchTermTreeNode(const QString &column, const 
         break;
       }
       case ColumnType::Int64:{
-        qint64 number = 0;
+        // The length is compared in whole seconds.
+        // A value which is not a number or a time is not compared, like for the other number columns, so it's searched for as text.
+        std::optional<qint64> parsed_number;
         if (filter_column == FilterColumn::Length) {
-          // The length is compared in whole seconds.
-          number = ParseTime(value);
+          parsed_number = ParseTime(value);
         }
         else {
-          number = value.toLongLong();
+          bool ok = false;
+          const qint64 number = value.toLongLong(&ok);
+          if (ok) parsed_number = number;
         }
+        if (!parsed_number) break;
+        const qint64 number = *parsed_number;
         switch (filter_operator) {
           case FilterOperator::None:
           case FilterOperator::Eq:
@@ -493,7 +566,10 @@ FilterTree *FilterParser::createSearchTermTreeNode(const QString &column, const 
         break;
       }
       case ColumnType::Float:{
-        const float rating = ParseRating(value);
+        // A rating which is not a number of stars or a float is not compared, like for the other number columns, so it's searched for as text.
+        const std::optional<float> parsed_rating = ParseRating(value);
+        if (!parsed_rating) break;
+        const float rating = *parsed_rating;
         switch (filter_operator) {
           case FilterOperator::None:
           case FilterOperator::Eq:
@@ -526,61 +602,70 @@ FilterTree *FilterParser::createSearchTermTreeNode(const QString &column, const 
     return new FilterTreeColumnTerm(filter_column, cmp);
   }
 
+  // An empty value which is not compared with a column, like "year:==", would match all songs.
+  if (value.isEmpty()) {
+    return new FilterTreeNop;
+  }
+
   return new FilterTreeTerm(new FilterParserTextContainsComparator(value));
 
 }
 
-// Try and parse the string as '[[h:]m:]s' (ignoring all spaces),
-// and return the number of seconds if it parses correctly.
-// If not, the original string is returned.
-// The 'h', 'm' and 's' components can have any length (including 0).
+// Parses the string as '[[h:]m:]s', ignoring all spaces, and returns the number of seconds, or nothing if it's not a time or the number of seconds is too large.
+// The 'h', 'm' and 's' components can have any length, including 0.
 // A few examples:
-//  "::"       is parsed to "0"
-//  "1::"      is parsed to "3600"
-//  "3:45"     is parsed to "225"
-//  "1:165"    is parsed to "225"
-//  "225"      is parsed to "225" (srsly! ^.^)
-//  "2:3:4:5"  is parsed to "2:3:4:5"
-//  "25m"      is parsed to "25m"
+//  "::"       is parsed to 0
+//  "1::"      is parsed to 3600
+//  "3:45"     is parsed to 225
+//  "1:165"    is parsed to 225
+//  "225"      is parsed to 225
+//  "2:3:4:5"  is not a time
+//  "25m"      is not a time
 
-qint64 FilterParser::ParseTime(const QString &time_str) {
+std::optional<qint64> FilterParser::ParseTime(const QString &time_str) {
 
   qint64 seconds = 0;
   qint64 accum = 0;
-  qint64 colon_count = 0;
+  int colon_count = 0;
   for (const QChar &c : time_str) {
     if (c.isDigit()) {
-      accum = accum * 10LL + static_cast<qint64>(c.digitValue());
-    }
-    else if (c == u':') {
-      seconds = seconds * 60LL + accum;
-      accum = 0LL;
-      ++colon_count;
-      if (colon_count > 2) {
-        return 0LL;
+      if (qMulOverflow(accum, 10LL, &accum) || qAddOverflow(accum, static_cast<qint64>(c.digitValue()), &accum)) {
+        return std::nullopt;
       }
     }
+    else if (c == u':') {
+      ++colon_count;
+      if (colon_count > 2) {
+        return std::nullopt;
+      }
+      if (qMulOverflow(seconds, 60LL, &seconds) || qAddOverflow(seconds, accum, &seconds)) {
+        return std::nullopt;
+      }
+      accum = 0LL;
+    }
     else if (!c.isSpace()) {
-      return 0LL;
+      return std::nullopt;
     }
   }
-  seconds = seconds * 60LL + accum;
+  if (qMulOverflow(seconds, 60LL, &seconds) || qAddOverflow(seconds, accum, &seconds)) {
+    return std::nullopt;
+  }
 
   return seconds;
 
 }
 
 // Parses a rating search term to float.
-//  If the rating is a number from 0-5, map it to 0-1
+//  If the rating is a number of stars from 0-5, which can be half stars like 4.5, map it to 0-1
 //  To use float values directly, the search term can be prefixed with "f" (rating:>f0.2)
-//  If search string is 0, or by default, uses -1
-// @param rating_str: Rating search 0-5, or "f0.2"
-// @return float: rating from 0-1 or -1 if not rated.
+//  A rating of 0 is -1, which is the rating of songs which are not rated.
+// @param rating_str: Rating search 0-5, like "4" or "4.5", or "f0.2"
+// @return float: rating from 0-1 or -1 if not rated, or nothing if it's not a rating.
 
-float FilterParser::ParseRating(const QString &rating_str) {
+std::optional<float> FilterParser::ParseRating(const QString &rating_str) {
 
   if (rating_str.isEmpty()) {
-    return -1;
+    return std::nullopt;
   }
 
   float rating = -1.0F;
@@ -588,7 +673,7 @@ float FilterParser::ParseRating(const QString &rating_str) {
   // Check if the search is a float
   if (rating_str.contains(u'f', Qt::CaseInsensitive)) {
     if (rating_str.count(u'f', Qt::CaseInsensitive) > 1) {
-      return rating;
+      return std::nullopt;
     }
     QString rating_float_str = rating_str;
     if (rating_str.at(0) == u'f' || rating_str.at(0) == u'F') {
@@ -599,17 +684,19 @@ float FilterParser::ParseRating(const QString &rating_str) {
     }
     bool ok = false;
     const float rating_input = rating_float_str.toFloat(&ok);
-    if (ok) {
-      rating = rating_input;
+    if (!ok) {
+      return std::nullopt;
     }
+    rating = rating_input;
   }
   else {
     bool ok = false;
-    const int rating_input = rating_str.toInt(&ok);
-    // Is valid int from 0-5: convert to float
-    if (ok && rating_input >= 0 && rating_input <= 5) {
-      rating = static_cast<float>(rating_input) / 5.0F;
+    const float rating_input = rating_str.toFloat(&ok);
+    // Only a number of stars from 0-5, which can be half stars like 4.5, is a rating: convert to 0-1
+    if (!ok || rating_input < 0 || rating_input > 5) {
+      return std::nullopt;
     }
+    rating = rating_input / 5.0F;
   }
 
   // Songs with zero rating have -1 in the DB
@@ -651,7 +738,7 @@ QString FilterParser::ToolTip() {
          QObject::tr("rating") +
          "</span>"_L1 +
          ":>="_L1 +
-         "<span style=\"font-weight:italic;\">4</span>"_L1 +
+         "<span style=\"font-style:italic;\">4</span>"_L1 +
          "</p><p>"_L1 +
 
          QObject::tr("Multiple search terms can also be combined with \"%1\" (default) and \"%2\", as well as grouped with parentheses.")
@@ -660,7 +747,7 @@ QString FilterParser::ToolTip() {
          "</p><p><span style=\"font-weight:600;\">"_L1 +
          QObject::tr("Available fields") +
          ": "_L1 + "</span><span style=\"font-style:italic;\">"_L1 +
-         Song::kSearchColumns.join(", "_L1) +
+         GetFilterColumnsMap().keys().join(", "_L1) +
          "</span>."_L1 +
          "</p></body></html>"_L1;
 

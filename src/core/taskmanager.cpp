@@ -90,25 +90,11 @@ void TaskManager::SetTaskProgress(const int id, const quint64 progress, const qu
     QMutexLocker l(&mutex_);
     if (!tasks_.contains(id)) return;
 
-    Task t = tasks_.value(id);
-    t.progress = progress;
-    if (max > 0) t.progress_max = max;
-    tasks_[id] = t;
-  }
-
-  Q_EMIT TasksChanged();
-}
-
-void TaskManager::IncreaseTaskProgress(const int id, const quint64 progress, const quint64 max) {
-
-  {
-    QMutexLocker l(&mutex_);
-    if (!tasks_.contains(id)) return;
-
-    Task t = tasks_.value(id);
-    t.progress += progress;
-    if (max > 0) t.progress_max = max;
-    tasks_[id] = t;
+    Task &task = tasks_[id];
+    const int old_percentage = task.percentage();
+    task.progress = progress;
+    if (max > 0) task.progress_max = max;
+    if (task.percentage() == old_percentage) return;
   }
 
   Q_EMIT TasksChanged();

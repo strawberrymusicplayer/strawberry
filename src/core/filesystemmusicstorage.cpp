@@ -24,6 +24,9 @@
 #include <QtGlobal>
 
 #include <optional>
+#include <utility>
+#include <filesystem>
+#include <system_error>
 #include <cstdio>
 #include <cerrno>
 
@@ -44,8 +47,10 @@
 #include <QIODevice>
 #include <QString>
 #include <QStringList>
+#include <QList>
 #include <QStorageInfo>
 #include <QTemporaryFile>
+#include <QImageReader>
 
 #include "core/logging.h"
 #include "utilities/fileutils.h"
@@ -57,16 +62,12 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace {
 
-bool FilesHaveSameContents(const QString &filename1, const QString &filename2) {
-
-  if (QFileInfo(filename1).size() != QFileInfo(filename2).size()) return false;
-
-  QFile file1(filename1);
-  QFile file2(filename2);
-  if (!file1.open(QIODevice::ReadOnly) || !file2.open(QIODevice::ReadOnly)) return false;
-
-  return file1.readAll() == file2.readAll();
-
+std::filesystem::path FilesystemPath(const QString &filename) {
+#ifdef Q_OS_WIN
+  return std::filesystem::path(Utilities::LongNativePath(filename).toStdWString());
+#else
+  return std::filesystem::path(QFile::encodeName(filename).toStdString());
+#endif
 }
 
 // Renames the file, without copying it when it can't be renamed, like QFile::rename() does, which writes to the destination directly.
@@ -79,7 +80,9 @@ bool RenameFile(const QString &source, const QString &destination) {
 
   // An existing destination is not replaced, also one created by another process at the same time, so the renames are atomic, and fail when the destination exists.
 #ifdef Q_OS_WIN
-  return ::MoveFileExW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(source).utf16()), reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(destination).utf16()), 0) != 0;
+  const QString source_path = Utilities::LongNativePath(source);
+  const QString destination_path = Utilities::LongNativePath(destination);
+  return ::MoveFileExW(reinterpret_cast<const wchar_t*>(source_path.utf16()), reinterpret_cast<const wchar_t*>(destination_path.utf16()), 0) != 0;
 #else
   const QByteArray source_path = QFile::encodeName(source);
   const QByteArray destination_path = QFile::encodeName(destination);
@@ -115,48 +118,169 @@ bool RenameFile(const QString &source, const QString &destination) {
 
 }
 
-// Copies the file to a temporary file in the destination directory, which is renamed to the destination when it's complete, so an interrupted copy doesn't leave a partial file at the destination.
-// QFile::copy() copies to the destination directly on Windows.
-// The temporary file is renamed with RenameFile(), which doesn't replace an existing file, also one created while copying, then the copy fails, and the temporary file is removed.
-bool CopyFileStaged(const QString &source, const QString &destination) {
+// Returns a filename in the directory of the destination which isn't used, for renaming a file to.
+// It's the name of a temporary file, which is removed again, RenameFile() doesn't replace a file created with the name in the meantime.
+QString UnusedTemporaryFilename(const QString &destination) {
+
+  QTemporaryFile temporary_file(QFileInfo(destination).absolutePath() + u"/.strawberry-XXXXXX"_s);
+
+  return temporary_file.open() ? temporary_file.fileName() : QString();
+
+}
+
+// Renames the file to another name of the same directory entry, which changes the case of the name, when the filesystem keeps the case of the new name.
+// QFile::rename() fails for names which Qt doesn't find to only differ in case, and RenameFile() fails since the destination exists.
+// When the file can't be renamed to the destination, or back to the source, the temporary name it has is set in left_filename, otherwise it's empty.
+bool RenameToSameEntry(const QString &source, const QString &destination, QString &left_filename) {
+
+  left_filename.clear();
+
+#ifdef Q_OS_UNIX
+  // rename() does nothing when both names are the same file, like on case-insensitive filesystems on Linux and BSD, so the name would keep its case.
+  // The file is renamed to a temporary name first, then to the destination, like QFile::rename() does on Linux, the destination name is not used after the first rename.
+  const QString temporary_filename = UnusedTemporaryFilename(destination);
+  if (temporary_filename.isEmpty() || !RenameFile(source, temporary_filename)) return false;
+  if (RenameFile(temporary_filename, destination)) return true;
+  if (!RenameFile(temporary_filename, source)) {
+    // errno is read first, since logging can change it.
+    const int error = errno;
+    qLog(Error) << "Could not rename" << temporary_filename << "back to" << source << qt_error_string(error);
+    left_filename = temporary_filename;
+  }
+  return false;
+#else
+  return QFile::rename(source, destination);
+#endif
+
+}
+
+// Renames the file to the destination, and replaces an existing file there in one step, so the destination is the old or the new file, also when it's interrupted.
+bool RenameFileReplacing(const QString &source, const QString &destination) {
+
+#ifdef Q_OS_WIN
+  const QString source_path = Utilities::LongNativePath(source);
+  const QString destination_path = Utilities::LongNativePath(destination);
+  return ::MoveFileExW(reinterpret_cast<const wchar_t*>(source_path.utf16()), reinterpret_cast<const wchar_t*>(destination_path.utf16()), MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+  return ::rename(QFile::encodeName(source).constData(), QFile::encodeName(destination).constData()) == 0;
+#endif
+
+}
+
+// Copies the file to a hidden temporary file in the directory of the destination, and returns the name of the temporary file, or an empty string when the copy fails.
+// With require_image, the copy also fails when it's not an image, the copy is checked, since the source can change after it was checked.
+QString StageFileCopy(const QString &source, const QString &destination, const bool require_image = false) {
 
   QFile source_file(source);
-  if (!source_file.open(QIODevice::ReadOnly)) return false;
+  if (!source_file.open(QIODevice::ReadOnly)) return QString();
 
   // QTemporaryFile::rename() renames without checking the destination when the filesystem doesn't support links.
-  // QTemporaryFile keeps the file open until it's destroyed, also after close(), and on Windows an open file can't be renamed, so it's destroyed before renaming, and the temporary file is removed here when the copy fails.
+  // QTemporaryFile keeps the file open until it's destroyed, also after close(), and on Windows an open file can't be renamed, so it's destroyed before renaming, and the temporary file is removed by the caller when renaming fails.
   QString temporary_filename;
   {
     // The destination filename can be as long as the filesystem allows, so the temporary file has a short name, it's hidden in case it's left when copying is interrupted.
     QTemporaryFile destination_file(QFileInfo(destination).absolutePath() + u"/.strawberry-XXXXXX"_s);
-    if (!destination_file.open()) return false;
+    if (!destination_file.open()) return QString();
 
     // Getting the filename creates the temporary file in the directory if it's unnamed.
     temporary_filename = destination_file.fileName();
     if (temporary_filename.isEmpty()) {
       destination_file.remove();
-      return false;
+      return QString();
     }
 
     // The copy is also written to the storage before it's renamed, so a deferred write error, for example on a network filesystem, fails the copy, and the original is not removed when moving.
     if (!Utilities::CopyFileContents(&source_file, &destination_file)) {
       destination_file.remove();
-      return false;
+      return QString();
     }
 
     // The temporary file is only kept when the copy is complete, it's removed by the destructor otherwise, also when remove() above fails because flushing the file failed again.
     destination_file.setAutoRemove(false);
 
-    // The permissions are set before the copy is renamed, so it doesn't have other permissions at the destination.
+    // The permissions are set before the copy is renamed, so it doesn't have other permissions at the destination, they're read from the open source file, so they're not lost or mixed with those of another file when it's removed or replaced while copying.
     // Some filesystems, like FAT, exFAT and CIFS, can't set them, then the copy has the permissions of the filesystem, like QFile::copy() does.
-    if (!destination_file.setPermissions(source_file.permissions())) {
+    const std::optional<QFileDevice::Permissions> permissions = Utilities::FilePermissions(source_file);
+    if (!permissions.has_value()) {
+      qLog(Warning) << "Could not read the permissions of" << source;
+    }
+    else if (!destination_file.setPermissions(permissions.value())) {
       qLog(Warning) << "Could not set the permissions of" << destination << destination_file.errorString();
     }
   }
 
+  if (require_image && QImageReader(temporary_filename).read().isNull()) {
+    qLog(Error) << source << "is not an image";
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
+    return QString();
+  }
+
+  return temporary_filename;
+
+}
+
+// Copies the file to a temporary file in the destination directory, which is renamed to the destination when it's complete, so an interrupted copy doesn't leave a partial file at the destination.
+// QFile::copy() copies to the destination directly on Windows.
+// The temporary file is renamed with RenameFile(), which doesn't replace an existing file, also one created while copying, then the copy fails, and the temporary file is removed.
+bool CopyFileStaged(const QString &source, const QString &destination, const bool require_image = false) {
+
+  const QString temporary_filename = StageFileCopy(source, destination, require_image);
+  if (temporary_filename.isEmpty()) return false;
+
   if (!RenameFile(temporary_filename, destination)) {
-    QFile::remove(temporary_filename);
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
     return false;
+  }
+
+  return true;
+
+}
+
+// Replaces the existing destination with a copy of the source.
+// The existing destination is kept until the copy is complete, then it's replaced by the copy in one step.
+// When the filesystem doesn't support that, it's renamed to a backup, which is renamed back when the copy can't be renamed to the destination.
+bool ReplaceFileStaged(const QString &source, const QString &destination, const bool require_image = false) {
+
+  // Only a file is replaced, a directory would be renamed to the backup, and not removed.
+  if (!QFileInfo(destination).isFile()) return false;
+
+  const QString temporary_filename = StageFileCopy(source, destination, require_image);
+  if (temporary_filename.isEmpty()) return false;
+
+  // The copy replaces the destination in one step where the filesystem supports it, so the destination is the old or the new file, also when it's interrupted.
+  if (RenameFileReplacing(temporary_filename, destination)) return true;
+
+  // Otherwise the destination is renamed to a backup first, which is only done for a file, the destination can have been replaced by a directory in the meantime.
+  if (!QFileInfo(destination).isFile()) {
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
+    return false;
+  }
+
+  const QString backup_filename = UnusedTemporaryFilename(destination);
+  if (backup_filename.isEmpty() || !RenameFile(destination, backup_filename)) {
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
+    return false;
+  }
+
+  // The destination can have been replaced by a directory again after it was checked, which is renamed back, it could not be removed as the backup.
+  if (!QFileInfo(backup_filename).isFile()) {
+    if (!RenameFile(backup_filename, destination)) {
+      qLog(Error) << "Could not restore" << destination << "from" << backup_filename;
+    }
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
+    return false;
+  }
+
+  if (!RenameFile(temporary_filename, destination)) {
+    if (!RenameFile(backup_filename, destination)) {
+      qLog(Error) << "Could not restore" << destination << "from" << backup_filename;
+    }
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
+    return false;
+  }
+
+  if (!Utilities::RemoveFileAlsoReadOnly(backup_filename)) {
+    qLog(Warning) << "Could not remove" << backup_filename;
   }
 
   return true;
@@ -183,18 +307,106 @@ bool CanRename(const QString &source_path, const QString &destination_path) {
 
 // The filesystem of the source is the one of its directory, a link is renamed, not replaced with a copy of the file it links to.
 // When the file can't be renamed, it's copied.
-bool MoveSongFile(const QString &source, const QString &destination) {
+// Moves the file to the existing destination with a copy, when it can't be renamed to it.
+// The destination which is replaced is kept as a backup until the source is removed, and renamed back when the copy fails or the source can't be removed, for example when the directory of the source is read-only.
+// So the destination is not lost when the file can't be moved.
+// song_installed is set when the song is at the destination although moving it failed, since the source could not be removed, and the copy could not be removed again either.
+bool MoveSongFileReplacingStaged(const QString &source, const QString &destination, bool &song_installed) {
 
-  if (CanRename(QFileInfo(source).absolutePath(), QFileInfo(destination).absolutePath()) && RenameFile(source, destination)) {
-    return true;
+  // Only a file is replaced, a directory would be renamed to the backup, and not removed.
+  if (!QFileInfo(destination).isFile()) return false;
+
+  const QString temporary_filename = StageFileCopy(source, destination);
+  if (temporary_filename.isEmpty()) return false;
+
+  const QString backup_filename = UnusedTemporaryFilename(destination);
+  if (backup_filename.isEmpty() || !RenameFile(destination, backup_filename)) {
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
+    return false;
+  }
+
+  // The destination can have been replaced by a directory while the song was copied, which is renamed back, it could not be removed as the backup.
+  if (!QFileInfo(backup_filename).isFile()) {
+    if (!RenameFile(backup_filename, destination)) {
+      qLog(Error) << "Could not restore" << destination << "from" << backup_filename;
+    }
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
+    return false;
+  }
+
+  if (!RenameFile(temporary_filename, destination)) {
+    if (!RenameFile(backup_filename, destination)) {
+      qLog(Error) << "Could not restore" << destination << "from" << backup_filename;
+    }
+    Utilities::RemoveFileAlsoReadOnly(temporary_filename);
+    return false;
+  }
+
+  if (!QFile::remove(source)) {
+    // The backup is kept when it can't be renamed back, so the destination which was replaced is not lost.
+    if (!Utilities::RemoveFileAlsoReadOnly(destination)) {
+      song_installed = true;
+      qLog(Error) << "Could not remove" << destination << "to restore it from" << backup_filename;
+    }
+    else if (!RenameFile(backup_filename, destination)) {
+      qLog(Error) << "Could not restore" << destination << "from" << backup_filename;
+    }
+    return false;
+  }
+
+  if (!Utilities::RemoveFileAlsoReadOnly(backup_filename)) {
+    qLog(Warning) << "Could not remove" << backup_filename;
+  }
+
+  return true;
+
+}
+
+// With replace, the existing destination is replaced, it's kept until the file is renamed, or until it's copied and the source is removed, so it's not lost when the file can't be moved, for example when the storage is full.
+// song_installed is set when the song is at the destination, also when moving it failed because the source could not be removed, and the copy could not be removed again either.
+bool MoveSongFile(const QString &source, const QString &destination, const bool replace, bool &song_installed) {
+
+  song_installed = false;
+
+  if (CanRename(QFileInfo(source).absolutePath(), QFileInfo(destination).absolutePath())) {
+    if (replace) {
+      // Renaming does nothing when the source and the destination are hard links to the same file on Unix, then the source is still there, and it's removed, the destination is the file.
+      // It's found before renaming, a file which exists at the source afterwards can be another file, created in the meantime.
+      bool same_file = false;
+#ifdef Q_OS_UNIX
+      struct stat source_stat {};
+      struct stat destination_stat {};
+      same_file = ::lstat(QFile::encodeName(source).constData(), &source_stat) == 0 && ::lstat(QFile::encodeName(destination).constData(), &destination_stat) == 0 && source_stat.st_dev == destination_stat.st_dev && source_stat.st_ino == destination_stat.st_ino;
+#endif
+      if (RenameFileReplacing(source, destination)) {
+        song_installed = true;
+        return !same_file || QFile::remove(source);
+      }
+    }
+    else if (RenameFile(source, destination)) {
+      song_installed = true;
+      return true;
+    }
+  }
+
+  if (replace) {
+    const bool success = MoveSongFileReplacingStaged(source, destination, song_installed);
+    if (success) song_installed = true;
+    return success;
   }
 
   if (!CopyFileStaged(source, destination)) return false;
 
   if (!QFile::remove(source)) {
-    QFile::remove(destination);
+    // The copy has the permissions of the source, which can be read-only, then it can't be removed on Windows without making it writable.
+    if (!Utilities::RemoveFileAlsoReadOnly(destination)) {
+      song_installed = true;
+      qLog(Error) << "Could not remove" << destination << "after" << source << "could not be removed";
+    }
     return false;
   }
+
+  song_installed = true;
 
   return true;
 
@@ -218,8 +430,29 @@ bool FilesystemMusicStorage::CopyToStorage(const CopyJob &job, QString &error_te
     cover_dest = QFileInfo(root_ + QLatin1Char('/') + job.cover_dest_);
   }
 
-  // Don't do anything if the destination is the same as the source
-  if (src == dest) return true;
+  // Don't do anything if the destination is the source
+  if (QDir::cleanPath(src.absoluteFilePath()) == QDir::cleanPath(dest.absoluteFilePath())) return true;
+
+  // When only the case of the path changes on a case-insensitive filesystem, the destination is the source, so it's not removed for overwriting.
+  // The file is renamed when moving, which changes the case, there's nothing to copy when copying, but the cover is still copied.
+  const Utilities::FileIdentity dest_identity = Utilities::CompareFiles(src.absoluteFilePath(), dest.absoluteFilePath());
+  if (dest_identity == Utilities::FileIdentity::Unknown) {
+    error_text = QObject::tr("Could not find whether %1 is the same file as %2.").arg(dest.absoluteFilePath(), src.absoluteFilePath());
+    qLog(Error) << error_text;
+    return false;
+  }
+  const bool dest_is_src = dest_identity == Utilities::FileIdentity::Same;
+
+  // This must be checked before comparing the files, since QFileInfo finds that two files are the same when neither of them exists, then the song would be reported as copied.
+  if (!src.exists()) {
+    error_text = QObject::tr("File %1 does not exist.").arg(src.absoluteFilePath());
+    qLog(Error) << error_text;
+    return false;
+  }
+
+  // Don't do anything if the destination is the source through another path, like a link to it.
+  // Since Qt 6.13, QFileInfo also finds that paths which only differ in case are the same file on case-insensitive filesystems, these are the same entry, which is handled below.
+  if (src == dest && !dest_is_src) return true;
 
   // The destination is made from the tags, so make sure it doesn't point outside the root directory.
   const QString root_path = QDir::cleanPath(QDir(root_).absolutePath());
@@ -241,29 +474,131 @@ bool FilesystemMusicStorage::CopyToStorage(const CopyJob &job, QString &error_te
   }
 
   // The cover is not copied when it's already the cover in the destination directory, otherwise overwriting would remove it.
-  if (!cover_src.filePath().isEmpty() && cover_src == cover_dest) {
-    cover_src = QFileInfo();
-    cover_dest = QFileInfo();
+  // The original cover is also compared, when the cover source is a scaled copy of it, the scaled copy would replace the original cover.
+  if (!cover_src.filePath().isEmpty()) {
+    QList<QFileInfo> cover_sources = QList<QFileInfo>() << cover_src;
+    const QFileInfo cover_original(job.cover_original());
+    if (cover_original != cover_src && cover_original.exists()) cover_sources << cover_original;
+    for (const QFileInfo &cover_source : std::as_const(cover_sources)) {
+      const Utilities::FileIdentity cover_dest_identity = cover_source == cover_dest ? Utilities::FileIdentity::Same : Utilities::CompareFiles(cover_source.absoluteFilePath(), cover_dest.absoluteFilePath());
+      if (cover_dest_identity == Utilities::FileIdentity::Unknown) {
+        error_text = QObject::tr("Could not find whether %1 is the same file as %2.").arg(cover_dest.absoluteFilePath(), cover_source.absoluteFilePath());
+        qLog(Error) << error_text;
+        return false;
+      }
+      if (cover_dest_identity == Utilities::FileIdentity::Same) {
+        // A required cover is the only cover of the song, so the cover at the destination must still be the cover the song was prepared for, and an image.
+        // It can be replaced by another cover after the song was prepared, for example a cover larger than the maximum size.
+        if (job.cover_required_ && (!Utilities::FilesHaveSameContents(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath()) || QImageReader(cover_dest.absoluteFilePath()).read().isNull())) {
+          error_text = QObject::tr("Album cover %1 is not the album cover of %2 anymore.").arg(cover_dest.absoluteFilePath(), original.absoluteFilePath());
+          qLog(Error) << error_text;
+          return false;
+        }
+        cover_src = QFileInfo();
+        cover_dest = QFileInfo();
+        break;
+      }
+    }
   }
 
-  // Remove the destination file if it exists, and we want to overwrite
-  if (job.overwrite_) {
-    if (dest.exists()) QFile::remove(dest.absoluteFilePath());
-    if (!cover_dest.filePath().isEmpty() && cover_dest.exists()) QFile::remove(cover_dest.absoluteFilePath());
+  // When the embedded cover was removed from the song for the cover file, the song would have no cover without it.
+  // The cover is copied before the song, and before an existing song is removed for overwriting it, so the song is not copied, and the original is not removed when moving, when copying the cover fails.
+  bool cover_copied = false;
+  // A copy of the cover which was replaced, and whether the cover was created, so it's restored or removed again when the song can't be copied, since other songs can use the cover.
+  QString cover_backup_filename;
+  bool cover_created = false;
+  // The target of the cover which was replaced when it was a symbolic link, so it's restored as the link, the copy of its contents would restore it as a regular file, which changes to the target of the link don't reach.
+  std::optional<std::filesystem::path> cover_link_target;
+  // When overwriting, a cover at the destination which already has the contents of the cover is used as it is.
+  // It's not copied again, since the copies need space, so they can fail when the storage is nearly full, also when the song only needs to be renamed.
+  // A required cover is only used when it's an image, otherwise copying it fails below.
+  if (job.overwrite_ && !cover_src.filePath().isEmpty() && cover_dest.isFile() && Utilities::FilesHaveSameContents(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath()) && (!job.cover_required_ || !QImageReader(cover_dest.absoluteFilePath()).read().isNull())) {
+    cover_copied = true;
   }
+  if (!cover_copied && job.cover_required_ && !cover_src.filePath().isEmpty()) {
+    if (cover_dest.exists() && !job.overwrite_) {
+      // The existing cover, for example copied with another song of the album, is used, but only when it's an image.
+      // The image is decoded, since a damaged image can have a valid header.
+      if (!cover_dest.isFile() || QImageReader(cover_dest.absoluteFilePath()).read().isNull()) {
+        error_text = QObject::tr("Album cover %1 exists, but it's not an image, and not allowed to overwrite.").arg(cover_dest.absoluteFilePath());
+        qLog(Error) << error_text;
+        return false;
+      }
+      // It must still be the cover of the song, it can be replaced by another cover, for example a larger one, after the song was prepared for it.
+      if (!Utilities::FilesHaveSameContents(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath())) {
+        error_text = QObject::tr("Album cover %1 exists, but it's another cover, and not allowed to overwrite.").arg(cover_dest.absoluteFilePath());
+        qLog(Error) << error_text;
+        return false;
+      }
+    }
+    else {
+      // The cover which is overwritten is kept until the new cover is copied, so it's not lost when copying fails.
+      // The song has no other cover, so the copy must be an image.
+      const bool cover_dest_exists = cover_dest.exists();
+      if (cover_dest_exists && cover_dest.isFile()) {
+        cover_backup_filename = StageFileCopy(cover_dest.absoluteFilePath(), cover_dest.absoluteFilePath());
+        if (cover_backup_filename.isEmpty()) {
+          error_text = QObject::tr("Could not make a copy of album cover %1.").arg(cover_dest.absoluteFilePath());
+          qLog(Error) << error_text;
+          return false;
+        }
+        if (cover_dest.isSymbolicLink()) {
+          std::error_code error_code;
+          const std::filesystem::path link_target = std::filesystem::read_symlink(FilesystemPath(cover_dest.absoluteFilePath()), error_code);
+          if (!error_code) cover_link_target = link_target;
+        }
+      }
+      const bool cover_copy_success = cover_dest_exists ? ReplaceFileStaged(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath(), true) : CopyFileStaged(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath(), true);
+      if (!cover_copy_success) {
+        if (!cover_backup_filename.isEmpty()) Utilities::RemoveFileAlsoReadOnly(cover_backup_filename);
+        error_text = QObject::tr("Could not copy album cover %1 to %2.").arg(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath());
+        qLog(Error) << error_text;
+        return false;
+      }
+      cover_copied = true;
+      cover_created = !cover_dest_exists;
+    }
+  }
+
+  // The destination song which is overwritten is not removed first, it's replaced by the song when the song is renamed or the copy is complete.
+  // Otherwise it would be lost when the song can't be copied, for example when the storage is full, which the copies of the cover make more likely.
+  const bool replace_dest = job.overwrite_ && dest.exists() && !dest_is_src;
 
   // Copy or move
   bool result = true;
+  // Whether the song is at the destination, also when removing the original fails afterwards.
+  bool song_installed = false;
+  // Copies a cover which is not required, after the song is at the destination, so the destination cover is left as it is when the song can't be copied.
+  // When overwriting, the existing cover is kept until the copy is complete, so it's not lost when copying fails either.
+  const auto copy_optional_cover = [&job, &cover_src, &cover_dest, &cover_copied, &song_installed]() {
+    if (cover_copied || !song_installed || cover_src.filePath().isEmpty() || cover_dest.filePath().isEmpty()) return false;
+    if (cover_dest.exists()) return job.overwrite_ && ReplaceFileStaged(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath());
+    return CopyFileStaged(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath());
+  };
   if (job.remove_original_) {
-    if (dest.exists() && !job.overwrite_) {
+    if (dest.exists() && !dest_is_src && !job.overwrite_) {
       result = false;
       error_text = QObject::tr("Destination file %1 exists, but not allowed to overwrite.").arg(dest.absoluteFilePath());
       qLog(Error) << error_text;
     }
     else {
-      result = MoveSongFile(src.absoluteFilePath(), dest.absoluteFilePath());
+      // The song can be left with a temporary name when renaming it to change the case fails, the error has the name, so the song can be found.
+      QString left_filename;
+      if (dest_is_src) {
+        result = RenameToSameEntry(src.absoluteFilePath(), dest.absoluteFilePath(), left_filename);
+        song_installed = result;
+      }
+      else {
+        // The song can be at the destination when moving it fails, then the cover copied for it is kept.
+        result = MoveSongFile(src.absoluteFilePath(), dest.absoluteFilePath(), replace_dest, song_installed);
+      }
       if (!result) {
-        error_text = QObject::tr("Could not move file %1 to %2.").arg(src.absoluteFilePath(), dest.absoluteFilePath());
+        if (left_filename.isEmpty()) {
+          error_text = QObject::tr("Could not move file %1 to %2.").arg(src.absoluteFilePath(), dest.absoluteFilePath());
+        }
+        else {
+          error_text = QObject::tr("Could not move file %1 to %2, the file is left as %3.").arg(src.absoluteFilePath(), dest.absoluteFilePath(), left_filename);
+        }
         qLog(Error) << error_text;
       }
     }
@@ -274,16 +609,36 @@ bool FilesystemMusicStorage::CopyToStorage(const CopyJob &job, QString &error_te
       qLog(Error) << error_text;
     }
     // The cover is copied, not moved, since it's shared with the other songs of the album, or it's the cover in the cache.
-    bool cover_copied = false;
-    if ((!cover_dest.exists() || job.overwrite_) && !cover_src.filePath().isEmpty() && !cover_dest.filePath().isEmpty()) {
-      cover_copied = CopyFileStaged(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath());
+    if (copy_optional_cover()) {
+      cover_copied = true;
     }
     // Remove the cover when it was next to the song and the song was the last file in that directory, so the directory can be removed.
     // Only when the cover is in the destination, either copied now, or by a previous song of the album, but not when the destination has another cover with the same filename.
-    if (result && !cover_src.filePath().isEmpty() && cover_src.absolutePath() == original.absolutePath() && (cover_copied || FilesHaveSameContents(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath()))) {
-      const QStringList remaining_entries = QDir(original.absolutePath()).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
-      if (remaining_entries == QStringList() << cover_src.fileName()) {
-        QFile::remove(cover_src.absoluteFilePath());
+    // The cover which is removed is the original cover, also when a scaled copy of it was copied, or when it was embedded in the song instead.
+    // The covers are only read when the cover would be removed otherwise, the other songs of an album are not the last file in the directory.
+    if (result && !job.cover_original().isEmpty()) {
+      const QFileInfo cover_original(job.cover_original());
+      if (cover_original.absolutePath() == original.absolutePath()) {
+        const QStringList remaining_entries = QDir(original.absolutePath()).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+        if (remaining_entries == QStringList() << cover_original.fileName()) {
+          bool remove_cover = false;
+          if (job.cover_embedded_) {
+            // An embedded cover file is only removed when it still has the contents which were embedded.
+            remove_cover = !job.cover_embedded_hash_.isEmpty() && Utilities::FileSha1(cover_original.absoluteFilePath()) == job.cover_embedded_hash_;
+          }
+          else if (!cover_src.filePath().isEmpty()) {
+            // A cover which was copied as a file is only removed when the destination still has the cover which was copied, the scaled copy, or the cover itself when it was copied as it is.
+            // Either can be replaced by another cover after the cover was copied, a required cover is copied before the song is moved.
+            remove_cover = Utilities::FilesHaveSameContents(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath());
+          }
+          // The original of a cover which was copied from a copy of it, like a scaled copy, is only removed when it still has the contents the copy was made from.
+          if (remove_cover && !job.cover_original_hash_.isEmpty()) {
+            remove_cover = Utilities::FileSha1(cover_original.absoluteFilePath()) == job.cover_original_hash_;
+          }
+          if (remove_cover) {
+            QFile::remove(cover_original.absoluteFilePath());
+          }
+        }
       }
     }
     // Remove the directories which are empty now, up to the collection or device directory of the original.
@@ -298,22 +653,69 @@ bool FilesystemMusicStorage::CopyToStorage(const CopyJob &job, QString &error_te
     }
   }
   else {
-    if (dest.exists() && !job.overwrite_) {
-      result = false;
-      error_text = QObject::tr("Destination file %1 exists, but not allowed to overwrite").arg(dest.absoluteFilePath());
-      qLog(Error) << error_text;
-    }
-    else {
-      result = CopyFileStaged(src.absoluteFilePath(), dest.absoluteFilePath());
-      if (!result) {
-        error_text = QObject::tr("Could not copy file %1 to %2.").arg(src.absoluteFilePath(), dest.absoluteFilePath());
+    // There's nothing to copy when only the case changes, since the destination is the song itself.
+    song_installed = dest_is_src;
+    if (!dest_is_src) {
+      if (dest.exists() && !job.overwrite_) {
+        result = false;
+        error_text = QObject::tr("Destination file %1 exists, but not allowed to overwrite").arg(dest.absoluteFilePath());
         qLog(Error) << error_text;
       }
+      else {
+        result = replace_dest ? ReplaceFileStaged(src.absoluteFilePath(), dest.absoluteFilePath()) : CopyFileStaged(src.absoluteFilePath(), dest.absoluteFilePath());
+        song_installed = result;
+        if (!result) {
+          error_text = QObject::tr("Could not copy file %1 to %2.").arg(src.absoluteFilePath(), dest.absoluteFilePath());
+          qLog(Error) << error_text;
+        }
+      }
     }
-    if ((!cover_dest.exists() || job.overwrite_) && !cover_src.filePath().isEmpty() && !cover_dest.filePath().isEmpty()) {
-      CopyFileStaged(cover_src.absoluteFilePath(), cover_dest.absoluteFilePath());
+    copy_optional_cover();
+  }
+
+  // The song is reported when it's at the destination, also when an error is returned because the original could not be removed.
+  if (song_installed && job.song_installed_) job.song_installed_();
+
+  // The cover which was replaced for the song is restored when the song couldn't be copied, and a cover created for it is removed.
+  if (!song_installed) {
+    // The link is created with a temporary name in the directory of the cover, so a relative target is the same file, and renamed to the cover, which replaces the new cover in one step.
+    // When the link can't be restored, the cover is restored from the copy of its contents.
+    bool cover_link_restored = false;
+    if (cover_link_target.has_value() && !cover_backup_filename.isEmpty()) {
+      const std::filesystem::path link_path = FilesystemPath(cover_backup_filename + u"-link"_s);
+      std::error_code error_code;
+      std::filesystem::create_symlink(cover_link_target.value(), link_path, error_code);
+      if (!error_code) {
+        std::filesystem::rename(link_path, FilesystemPath(cover_dest.absoluteFilePath()), error_code);
+        if (error_code) {
+          std::error_code remove_error_code;
+          std::filesystem::remove(link_path, remove_error_code);
+        }
+        else {
+          cover_link_restored = true;
+        }
+      }
+      if (!cover_link_restored) {
+        qLog(Warning) << "Could not restore album cover" << cover_dest.absoluteFilePath() << "as a link, restoring it as a file";
+      }
+    }
+    if (!cover_link_restored && !cover_backup_filename.isEmpty()) {
+      // The copy of the cover is renamed to the cover, it's not copied again, since that could fail too when the song could not be copied because the storage is full.
+      // It's only copied when the filesystem can't replace the cover by renaming, and it's kept when the cover can't be restored.
+      if (RenameFileReplacing(cover_backup_filename, cover_dest.absoluteFilePath())) {
+        cover_backup_filename.clear();
+      }
+      else if (!ReplaceFileStaged(cover_backup_filename, cover_dest.absoluteFilePath())) {
+        qLog(Error) << "Could not restore album cover" << cover_dest.absoluteFilePath() << "from" << cover_backup_filename;
+        cover_backup_filename.clear();
+      }
+    }
+    // The cover has the permissions of the cover it's a copy of, which can be read-only.
+    if (cover_created && !Utilities::RemoveFileAlsoReadOnly(cover_dest.absoluteFilePath())) {
+      qLog(Error) << "Could not remove album cover" << cover_dest.absoluteFilePath();
     }
   }
+  if (!cover_backup_filename.isEmpty()) Utilities::RemoveFileAlsoReadOnly(cover_backup_filename);
 
   return result;
 
@@ -335,16 +737,18 @@ bool FilesystemMusicStorage::DeleteFromStorage(const DeleteJob &job) {
     qLog(Warning) << "Moving file to trash failed for" << path << ", falling back to direct deletion";
   }
 
+  // Read-only files are deleted too, like the files in a directory, otherwise on Windows they couldn't be deleted.
+  QString error;
   bool success = false;
   if (fileInfo.isDir()) {
-    success = Utilities::RemoveRecursive(path);
+    success = Utilities::RemoveRecursive(path, error);
   }
   else {
-    success = QFile::remove(path);
+    success = Utilities::RemoveFileAlsoReadOnly(path, error);
   }
 
   if (!success) {
-    qLog(Error) << "Failed to delete file" << path;
+    qLog(Error) << "Failed to delete file" << path << error;
   }
 
   return success;

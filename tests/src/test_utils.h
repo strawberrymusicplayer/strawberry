@@ -25,6 +25,9 @@
 
 #include <QMetaType>
 #include <QModelIndex>
+#include <QObject>
+#include <QList>
+#include <QUrl>
 #include <QFile>
 
 class QNetworkRequest;
@@ -70,6 +73,15 @@ class TemporaryResource : public QFile {
   ~TemporaryResource() override;
 };
 
+// A temporary file with the given data, which is removed when the object is destroyed, the file is not kept open like with TemporaryResource.
+class TemporaryDataFile : public QFile {
+  Q_OBJECT
+
+ public:
+  explicit TemporaryDataFile(const QString &extension, const QByteArray &data, QObject *parent = nullptr);
+  ~TemporaryDataFile() override;
+};
+
 class TestQObject : public QObject {
   Q_OBJECT
 
@@ -88,6 +100,22 @@ class TestQObject : public QObject {
 
  private:
   int invoked_;
+};
+
+// Records the URLs opened with QDesktopServices::openUrl() when set with QDesktopServices::setUrlHandler().
+class TestUrlHandler : public QObject {
+  Q_OBJECT
+
+ public:
+  explicit TestUrlHandler(QObject *parent = nullptr);
+
+  QList<QUrl> urls() const { return urls_; }
+
+ public Q_SLOTS:
+  void OpenUrl(const QUrl &url);
+
+ private:
+  QList<QUrl> urls_;
 };
 
 #endif  // TEST_UTILS_H

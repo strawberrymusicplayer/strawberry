@@ -19,6 +19,7 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <utility>
 
 #include <QObject>
@@ -47,6 +48,7 @@
 #include "utilities/strutils.h"
 #include "utilities/coverutils.h"
 #include "utilities/imageutils.h"
+#include "utilities/mimeutils.h"
 #include "constants/timeconstants.h"
 #include "plexservice.h"
 #include "plexurlhandler.h"
@@ -338,7 +340,7 @@ void PlexRequest::ParseSong(const QJsonObject &object_metadata) {
   song.set_valid(true);
 
   // Only raise the incremental sync watermark for songs that were actually added, otherwise a song failing validation would be skipped by all future incremental syncs.
-  newest_updated_at_ = qMax(newest_updated_at_, qMax(created, updated));
+  newest_updated_at_ = std::max(newest_updated_at_, std::max(created, updated));
 
   songs_.insert(song.song_id(), song);
   rejected_song_ids_.remove(song.song_id());
@@ -577,11 +579,8 @@ void PlexRequest::AlbumCoverReceived(QNetworkReply *reply, const AlbumCoverReque
     return;
   }
 
-  QString mimetype = reply->header(QNetworkRequest::ContentTypeHeader).toString();
-  if (mimetype.contains(u';')) {
-    mimetype = mimetype.left(mimetype.indexOf(u';'));
-  }
-  if (!ImageUtils::SupportedImageMimeTypes().contains(mimetype, Qt::CaseInsensitive) && !ImageUtils::SupportedImageFormats().contains(mimetype, Qt::CaseInsensitive)) {
+  const QString mimetype = Utilities::MimeTypeFromContentType(reply->header(QNetworkRequest::ContentTypeHeader).toString());
+  if (!ImageUtils::IsSupportedImageType(mimetype)) {
     qLog(Warning) << "Plex: Unsupported mimetype for image reader" << mimetype << "for" << Utilities::UrlForLog(request.url);
     album_covers_requests_sent_.remove(request.image_id);
     return;

@@ -45,18 +45,32 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace {
 constexpr char kApiUrl[] = "https://lrclib.net/api/get";
+// LrcLib only accepts a duration from 1 to 3600 seconds.
+constexpr qint64 kMinDuration = 1;
+constexpr qint64 kMaxDuration = 3600;
 }  // namespace
 
 LrcLibLyricsProvider::LrcLibLyricsProvider(const SharedPtr<NetworkAccessManager> network, QObject *parent) : JsonLyricsProvider(u"LrcLib"_s, true, false, true, network, parent) {}
 
-void LrcLibLyricsProvider::StartSearch(const int id, const LyricsSearchRequest &request) {
+QUrlQuery LrcLibLyricsProvider::SearchQuery(const LyricsSearchRequest &request) {
 
-  const QUrl url(QString::fromUtf8(kApiUrl));
   QUrlQuery url_query;
   url_query.addQueryItem(u"track_name"_s, QString::fromLatin1(QUrl::toPercentEncoding(request.title)));
   url_query.addQueryItem(u"artist_name"_s, QString::fromLatin1(QUrl::toPercentEncoding(request.artist)));
   url_query.addQueryItem(u"album_name"_s, QString::fromLatin1(QUrl::toPercentEncoding(request.album)));
-  url_query.addQueryItem(u"duration"_s, QString::number(request.duration));
+  // LrcLib only returns lyrics for a track with the duration within 2 seconds of the given duration, so it's left out when it's not known, like for radio streams, then the lyrics are found without it.
+  if (request.duration >= kMinDuration && request.duration <= kMaxDuration) {
+    url_query.addQueryItem(u"duration"_s, QString::number(request.duration));
+  }
+
+  return url_query;
+
+}
+
+void LrcLibLyricsProvider::StartSearch(const int id, const LyricsSearchRequest &request) {
+
+  const QUrl url(QString::fromUtf8(kApiUrl));
+  const QUrlQuery url_query = SearchQuery(request);
   QNetworkReply *reply = CreateGetRequest(url, url_query);
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, id, request]() { HandleSearchReply(reply, id, request); });
 

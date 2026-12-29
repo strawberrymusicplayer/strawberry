@@ -28,7 +28,7 @@
 #include <QTimer>
 
 #include "includes/shared_ptr.h"
-#include "utilities/cryptutils.h"
+#include "utilities/credentialsutils.h"
 #include "core/logging.h"
 #include "core/settings.h"
 #include "core/database.h"
@@ -172,8 +172,8 @@ TidalService::TidalService(const SharedPtr<TaskManager> task_manager,
   QObject::connect(favorite_request_, &TidalFavoriteRequest::AlbumsAdded, &*albums_collection_backend_, &CollectionBackend::AddOrUpdateSongs);
   QObject::connect(favorite_request_, &TidalFavoriteRequest::SongsAdded, &*songs_collection_backend_, &CollectionBackend::AddOrUpdateSongs);
 
-  QObject::connect(favorite_request_, &TidalFavoriteRequest::ArtistsRemoved, &*artists_collection_backend_, &CollectionBackend::DeleteSongs);
-  QObject::connect(favorite_request_, &TidalFavoriteRequest::AlbumsRemoved, &*albums_collection_backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(favorite_request_, &TidalFavoriteRequest::ArtistsRemoved, &*artists_collection_backend_, &CollectionBackend::DeleteSongsOfArtists);
+  QObject::connect(favorite_request_, &TidalFavoriteRequest::AlbumsRemoved, &*albums_collection_backend_, &CollectionBackend::DeleteSongsOfAlbums);
   QObject::connect(favorite_request_, &TidalFavoriteRequest::SongsRemoved, &*songs_collection_backend_, &CollectionBackend::DeleteSongs);
 
   TidalService::ReloadSettings();
@@ -251,6 +251,14 @@ CollectionFilter *TidalService::songs_collection_filter_model() {
 }
 
 void TidalService::Exit() {
+
+  // The login and token requests would save the session to the settings, which a new service for the same settings uses.
+  oauth_->Stop();
+
+  // Changing the favorites can still finish, the collection backends are not used anymore.
+  QObject::disconnect(favorite_request_, nullptr, &*artists_collection_backend_, nullptr);
+  QObject::disconnect(favorite_request_, nullptr, &*albums_collection_backend_, nullptr);
+  QObject::disconnect(favorite_request_, nullptr, &*songs_collection_backend_, nullptr);
 
   wait_for_exit_ << &*artists_collection_backend_ << &*albums_collection_backend_ << &*songs_collection_backend_;
 
@@ -524,7 +532,17 @@ void TidalService::StartSearch() {
 
 }
 
-void TidalService::CancelSearch() {}
+void TidalService::CancelSearch() {
+
+  timer_search_delay_->stop();
+
+  if (search_request_) {
+    QObject::disconnect(&*search_request_, nullptr, this, nullptr);
+    QObject::disconnect(this, nullptr, &*search_request_, nullptr);
+    search_request_.reset();
+  }
+
+}
 
 void TidalService::SendSearch() {
 

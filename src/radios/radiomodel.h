@@ -76,7 +76,7 @@ class RadioModel : public SimpleTreeModel<RadioItem> {
  private:
   bool IsPlayable(const QModelIndex &idx) const;
   bool CompareItems(const RadioItem *a, const RadioItem *b) const;
-  void GetChildSongs(RadioItem *item, QList<QUrl> *urls, SongList *songs) const;
+  void GetChildSongs(RadioItem *item, QList<QUrl> &urls, SongList &songs) const;
   SongList GetChildSongs(const QModelIndexList &indexes) const;
   SongList GetChildSongs(const QModelIndex &idx) const;
   QString ChannelIconPixmapCacheKey(const QModelIndex &idx) const;

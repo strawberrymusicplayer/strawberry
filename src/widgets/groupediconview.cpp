@@ -18,6 +18,7 @@
  *
  */
 
+#include <algorithm>
 #include <utility>
 
 #include <QWidget>
@@ -118,6 +119,8 @@ void GroupedIconView::set_header_text(const QString &value) {
 
   header_text_ = value;
 
+  viewport()->update();
+
   Q_EMIT HeaderTextChanged(header_text_);
 
 }
@@ -128,6 +131,11 @@ void GroupedIconView::setModel(QAbstractItemModel *model) {
   proxy_model_->sort(0);
 
   QListView::setModel(proxy_model_);
+
+  // The positions are updated right after rows are removed, not only by the delayed layout of the list view, so the items are not drawn or found at the positions of the rows before them until then.
+  // It's connected after the list view connected to the model, so the list view already removed the rows.
+  QObject::connect(proxy_model_, &MultiSortFilterProxy::rowsRemoved, this, &GroupedIconView::LayoutItems, Qt::UniqueConnection);
+
   LayoutItems();
 
 }
@@ -227,7 +235,6 @@ void GroupedIconView::LayoutItems() {
       // Add the group header.
       Header header;
       header.y = next_position.y() + max_row_height + header_indent_;
-      header.first_row = i;
       header.text = group;
 
       if (!last_group.isNull()) {
@@ -269,7 +276,7 @@ void GroupedIconView::LayoutItems() {
 
     // Update next index
     next_position.setX(this_position.x() + size.width());
-    max_row_height = qMax(max_row_height, size.height());
+    max_row_height = std::max(max_row_height, size.height());
   }
 
   verticalScrollBar()->setRange(0, next_position.y() + max_row_height - viewport()->height());
@@ -336,10 +343,10 @@ void GroupedIconView::paintEvent(QPaintEvent *e) {
     option.rect = visualRect(*it);
 
     if (flow() == TopToBottom) {
-      option.rect.setWidth(qMin(maxSize, option.rect.width()));
+      option.rect.setWidth(std::min(maxSize, option.rect.width()));
     }
     else {
-      option.rect.setHeight(qMin(maxSize, option.rect.height()));
+      option.rect.setHeight(std::min(maxSize, option.rect.height()));
     }
 
     option.state = opt_state;
@@ -377,7 +384,7 @@ void GroupedIconView::paintEvent(QPaintEvent *e) {
                header_rect.translated(-horizontalOffset(), -verticalOffset()),
                font(),
                palette(),
-               model()->index(header.first_row, 0).data(Role_Group).toString());
+               header_text_.arg(header.text));
   }
 
 }
@@ -452,7 +459,7 @@ QModelIndex GroupedIconView::moveCursor(CursorAction action, const Qt::KeyboardM
     case MoveEnd:   ret = model()->rowCount() - 1; break;
   }
 
-  return model()->index(qBound(0, ret, model()->rowCount() - 1), 0);
+  return model()->index(std::clamp(ret, 0, model()->rowCount() - 1), 0);
 
 }
 

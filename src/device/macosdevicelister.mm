@@ -43,6 +43,7 @@
 #include <QScopeGuard>
 
 #include "macosdevicelister.h"
+#include "scopedioobject.h"
 #include "includes/scoped_cftyperef.h"
 #include "includes/scoped_nsobject.h"
 #include "core/logging.h"
@@ -73,24 +74,6 @@ using namespace Qt::Literals::StringLiterals;
 #define kUSBProductString "USB Product Name"
 #endif
 
-// io_object_t, io_service_t, io_iterator_t etc. are all typedef'd to unsigned int,
-// hence the lack of templating here.
-class ScopedIOObject {
- public:
-  explicit ScopedIOObject(io_object_t object = 0) : object_(object) {}
-
-  ~ScopedIOObject() {
-    if (object_) IOObjectRelease(object_);
-  }
-
-  io_object_t get() const { return object_; }
-
- private:
-  io_object_t object_;
-
-  Q_DISABLE_COPY(ScopedIOObject);
-};
-
 // Helpful MTP & USB links:
 // Apple USB device interface guide:
 // http://developer.apple.com/mac/library/documentation/DeviceDrivers/Conceptual/USBBook/USBDeviceInterfaces/USBDevInterfaces.html
@@ -120,6 +103,7 @@ size_t qHash(const MacOsDeviceLister::MTPDevice &mtp_device) {
 MacOsDeviceLister::MacOsDeviceLister(QObject *parent) : DeviceLister(parent) {}
 
 MacOsDeviceLister::~MacOsDeviceLister() {
+
   if (loop_session_) {
     CFRelease(loop_session_);
   }
@@ -127,6 +111,7 @@ MacOsDeviceLister::~MacOsDeviceLister() {
   if (run_loop) {
     CFRelease(run_loop);
   }
+
 }
 
 bool MacOsDeviceLister::Init() {
@@ -261,6 +246,7 @@ namespace {
 
 // Caller is responsible for calling CFRelease().
 CFTypeRef GetUSBRegistryEntry(io_object_t device, CFStringRef key) {
+
   io_iterator_t it;
   if (IORegistryEntryGetParentIterator(device, kIOServicePlane, &it) == KERN_SUCCESS) {
     io_object_t next;
@@ -284,7 +270,9 @@ CFTypeRef GetUSBRegistryEntry(io_object_t device, CFStringRef key) {
   }
 
   IOObjectRelease(it);
+
   return nullptr;
+
 }
 
 QString GetUSBRegistryEntryString(io_object_t device, CFStringRef key) {
@@ -852,7 +840,8 @@ QList<QUrl> MacOsDeviceLister::MakeDeviceUrls(const QString &serial) {
 #ifdef HAVE_MTP
   if (IsMTPSerial(serial)) {
     const MTPDevice mtp_device = MTPDeviceForSerial(serial);
-    const QString str = QString::asprintf("gphoto2://usb-%d-%d/", mtp_device.bus, mtp_device.address);
+    // The URL scheme is the one MtpDevice handles, with the gphoto2 scheme DeviceManager didn't find a device class for it, and took it as built without libmtp.
+    const QString str = QString::asprintf("mtp://usb-%d-%d/", mtp_device.bus, mtp_device.address);
     QUrlQuery url_query;
     url_query.addQueryItem(u"vendor"_s, mtp_device.vendor);
     url_query.addQueryItem(u"vendor_id"_s, QString::number(mtp_device.vendor_id));

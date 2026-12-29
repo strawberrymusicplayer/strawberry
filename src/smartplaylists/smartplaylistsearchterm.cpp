@@ -28,6 +28,7 @@
 #include <QVariant>
 #include <QString>
 #include <QUrl>
+#include <QDir>
 #include <QStringList>
 
 #include "core/song.h"
@@ -133,6 +134,7 @@ QString SmartPlaylistSearchTerm::ToSql(QVariantList &bound_values) const {
           return negate ? u"1 = 1"_s : u"0 = 1"_s;
         }
         QStringList placeholders;
+        placeholders.reserve(filetypes.count());
         for (const int filetype : filetypes) {
           bound_values.append(filetype);
           placeholders << u"?"_s;
@@ -166,7 +168,8 @@ QString SmartPlaylistSearchTerm::ToSql(QVariantList &bound_values) const {
       value = QString::fromUtf8(QUrl::fromLocalFile(value_.toString()).toEncoded());
     }
     else {
-      value = QString::fromUtf8(QUrl(value_.toString()).toEncoded());
+      // Other parts of a path are encoded like the path of the stored URLs, with the same separators, a # or ? is a part of the path, not the start of a fragment or a query.
+      value = QString::fromLatin1(QUrl::toPercentEncoding(QDir::fromNativeSeparators(value_.toString()), "/!$&'()*+,;=:@"));
     }
   }
   else if (type == Type::Number) {

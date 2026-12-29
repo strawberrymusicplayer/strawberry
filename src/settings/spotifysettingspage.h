@@ -26,19 +26,20 @@
 #include <QString>
 
 #include "includes/shared_ptr.h"
-#include "settings/settingspage.h"
+#include "settings/streamingsettingspage.h"
 
 class QEvent;
 class QShowEvent;
-class SpotifyService;
+class StreamingService;
+class StreamingServices;
 class SettingsDialog;
 class Ui_SpotifySettingsPage;
 
-class SpotifySettingsPage : public SettingsPage {
+class SpotifySettingsPage : public StreamingSettingsPage {
   Q_OBJECT
 
  public:
-  explicit SpotifySettingsPage(SettingsDialog *dialog, const SharedPtr<SpotifyService> service, QWidget *parent = nullptr);
+  explicit SpotifySettingsPage(SettingsDialog *dialog, const SharedPtr<StreamingServices> streaming_services, QWidget *parent = nullptr);
   ~SpotifySettingsPage() override;
 
   void Load() override;
@@ -48,9 +49,8 @@ class SpotifySettingsPage : public SettingsPage {
 
  protected:
   void showEvent(QShowEvent *e) override;
-
- Q_SIGNALS:
-  void Authorize();
+  void ConnectService(StreamingService *service) override;
+  void ServiceChanged() override;
 
  private Q_SLOTS:
   void LoginClicked();
@@ -59,8 +59,10 @@ class SpotifySettingsPage : public SettingsPage {
   void LoginFailure(const QString &failure_reason);
 
  private:
+  void UpdateLoginState();
+
+ private:
   Ui_SpotifySettingsPage *ui_;
-  const SharedPtr<SpotifyService> service_;
 };
 
 #endif  // SPOTIFYSETTINGSPAGE_H

@@ -24,41 +24,36 @@
 
 #include "analyzerbase.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cmath>
-#include <algorithm>
 
 #include <QWidget>
-#include <QList>
 #include <QPainter>
+#include <QColor>
 #include <QPalette>
 #include <QBasicTimer>
 #include <QShowEvent>
 #include <QHideEvent>
 #include <QTimerEvent>
 #include <QEvent>
+#include <QResizeEvent>
+#include <QPixmap>
+#include <QRectF>
+#include <QSize>
 
 #include "engine/enginebase.h"
-
-// INSTRUCTIONS Base2D
-// 1. do anything that depends on height() in init(), Base2D will call it before you are shown
-// 2. otherwise you can use the constructor to initialize things
-// 3. reimplement analyze(), and paint to canvas(), Base2D will update the widget when you return control to it
-// 4. if you want to manipulate the scope, reimplement transform()
-// 5. for convenience <vector> <qpixmap.h> <qwdiget.h> are pre-included
-//
-// TODO:
-// Make an INSTRUCTIONS file
-// can't mod scope in analyze you have to use transform for 2D use setErasePixmap Qt function insetead of m_background
 
 AnalyzerBase::AnalyzerBase(QWidget *parent, const uint scope_size)
     : QWidget(parent),
       fht_(new FHT(scope_size)),
       engine_(nullptr),
       lastscope_(512),
+      paused_scope_(lastscope_),
       new_frame_(false),
       is_playing_(false),
-      timeout_(40) {
+      timeout_(40),
+      pixmap_device_pixel_ratio_(0.0) {
 
   setAttribute(Qt::WA_OpaquePaintEvent, true);
 
@@ -88,24 +83,13 @@ void AnalyzerBase::ChangeTimeout(const int timeout) {
 
 }
 
-void AnalyzerBase::transform(Scope &scope) {
-
-  QList<float> aux(fht_->size());
-  if (static_cast<quint64>(aux.size()) >= scope.size()) {
-    std::copy(scope.begin(), scope.end(), aux.begin());
-  }
-  else {
-    std::copy(scope.begin(), scope.begin() + aux.size(), aux.begin());
-  }
-
-  fht_->logSpectrum(scope.data(), aux.data());
-  fht_->scale(scope.data(), 1.0F / 20);
-
-  scope.resize(static_cast<size_t>(fht_->size() / 2));  // second half of values are rubbish
-
-}
-
 void AnalyzerBase::paintEvent(QPaintEvent *e) {
+
+  if (devicePixelRatioF() != pixmap_device_pixel_ratio_) {
+    pixmap_device_pixel_ratio_ = devicePixelRatioF();
+    QResizeEvent resize_event(size(), size());
+    resizeEvent(&resize_event);
+  }
 
   QPainter p(this);
   p.fillRect(e->rect(), palette().color(QPalette::Window));
@@ -129,13 +113,16 @@ void AnalyzerBase::paintEvent(QPaintEvent *e) {
       transform(lastscope_);
       analyze(p, lastscope_, new_frame_);
 
+      // The scope can be resized by transform(), like to the bands shown by the analyzer, so it's kept as it was analyzed, before it's resized back for the next samples.
+      // Otherwise the analyzer would be given the samples together with the bands while paused, and show the bands squeezed together.
+      paused_scope_ = lastscope_;
       lastscope_.resize(static_cast<size_t>(fht_->size()));
 
       break;
     }
     case EngineBase::State::Paused:
       is_playing_ = false;
-      analyze(p, lastscope_, new_frame_);
+      analyze(p, paused_scope_, new_frame_);
       break;
 
     default:
@@ -144,51 +131,6 @@ void AnalyzerBase::paintEvent(QPaintEvent *e) {
   }
 
   new_frame_ = false;
-
-}
-
-int AnalyzerBase::resizeExponent(int exp) {
-
-  if (exp < 3) {
-    exp = 3;
-  }
-  else if (exp > 9) {
-    exp = 9;
-  }
-
-  if (exp != fht_->sizeExp()) {
-    delete fht_;
-    fht_ = nullptr;
-    fht_ = new FHT(static_cast<uint>(exp));
-  }
-  return exp;
-
-}
-
-int AnalyzerBase::resizeForBands(const int bands) {
-
-  int exp = 0;
-  if (bands <= 8) {
-    exp = 4;
-  }
-  else if (bands <= 16) {
-    exp = 5;
-  }
-  else if (bands <= 32) {
-    exp = 6;
-  }
-  else if (bands <= 64) {
-    exp = 7;
-  }
-  else if (bands <= 128) {
-    exp = 8;
-  }
-  else {
-    exp = 9;
-  }
-
-  resizeExponent(exp);
-  return fht_->size() / 2;
 
 }
 
@@ -243,15 +185,38 @@ void AnalyzerBase::interpolate(const Scope &in_scope, Scope &out_scope) {
 
 }
 
-void AnalyzerBase::initSin(Scope &v, const uint size) {
+QPixmap AnalyzerBase::CreatePixmap(const QSize &size) {
 
-  double step = (M_PI * 2) / size;
-  double radian = 0;
+  const qreal device_pixel_ratio = devicePixelRatioF();
+  pixmap_device_pixel_ratio_ = device_pixel_ratio;
 
-  for (uint i = 0; i < size; i++) {
-    v.push_back(static_cast<float>(sin(radian)));
-    radian += step;
-  }
+  QPixmap pixmap(size * device_pixel_ratio);
+  pixmap.setDevicePixelRatio(device_pixel_ratio);
+
+  return pixmap;
+
+}
+
+QRectF AnalyzerBase::PixmapRect(const QPixmap &pixmap, const qreal source_x, const qreal source_y, const qreal source_width, const qreal source_height) {
+
+  const qreal device_pixel_ratio = pixmap.devicePixelRatio();
+
+  return QRectF(source_x * device_pixel_ratio, source_y * device_pixel_ratio, source_width > 0 ? source_width * device_pixel_ratio : source_width, source_height > 0 ? source_height * device_pixel_ratio : source_height);
+
+}
+
+void AnalyzerBase::DrawPixelOutline(QPainter &p, const int x, const int y, const int outline_width, const int outline_height, const QColor &color) {
+
+  p.fillRect(x, y, outline_width + 1, 1, color);
+  p.fillRect(x, y + outline_height, outline_width + 1, 1, color);
+  p.fillRect(x, y, 1, outline_height + 1, color);
+  p.fillRect(x + outline_width, y, 1, outline_height + 1, color);
+
+}
+
+void AnalyzerBase::DrawPixelLine(QPainter &p, const int x1, const int x2, const int y, const QColor &color) {
+
+  p.fillRect(std::min(x1, x2), y, qAbs(x2 - x1) + 1, 1, color);
 
 }
 

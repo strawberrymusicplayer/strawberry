@@ -66,7 +66,7 @@ class RadioBrowserSearchView : public QWidget {
   void CountriesLoaded(const QList<QPair<QString, QString>> &countries);
   void AddSelectedToPlaylist();
   void ItemDoubleClicked(const QModelIndex &index);
-  void ShowContextMenu(const QPoint &pos);
+  void ShowContextMenu(const QPoint pos);
 
  private:
   void DoSearch();
@@ -81,6 +81,7 @@ class RadioBrowserSearchView : public QWidget {
 
   QString default_country_;
   int current_offset_;
+  int requested_offset_;
   int search_limit_;
   bool hide_broken_;
   bool has_more_;

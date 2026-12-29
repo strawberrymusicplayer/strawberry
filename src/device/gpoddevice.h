@@ -47,7 +47,7 @@ class DeviceLister;
 class DeviceManager;
 class TaskManager;
 class Database;
-class TagReaderClient;
+class TaggerClient;
 class AlbumCoverLoader;
 
 class GPodDevice : public ConnectedDevice, public virtual MusicStorage {
@@ -60,7 +60,7 @@ class GPodDevice : public ConnectedDevice, public virtual MusicStorage {
                          DeviceManager *device_manager,
                          const SharedPtr<TaskManager> task_manager,
                          const SharedPtr<Database> database,
-                         const SharedPtr<TagReaderClient> tagreader_client,
+                         const SharedPtr<TaggerClient> tagger_client,
                          const SharedPtr<AlbumCoverLoader> albumcover_loader,
                          const int database_id,
                          const bool first_time,
@@ -76,9 +76,10 @@ class GPodDevice : public ConnectedDevice, public virtual MusicStorage {
 
   static QStringList url_schemes() { return QStringList() << QStringLiteral("ipod"); }
 
-  bool GetSupportedFiletypes(QList<Song::FileType> *ret) override;
+  bool GetSupportedFiletypes(QList<Song::FileType> &filetypes) override;
+  bool UsesAlbumCoverFiles() const override { return true; }
 
-  bool StartCopy(QList<Song::FileType> *supported_filetypes) override;
+  bool StartCopy(QList<Song::FileType> &supported_filetypes) override;
   bool CopyToStorage(const CopyJob &job, QString &error_text) override;
   bool FinishCopy(bool success, QString &error_text) override;
 

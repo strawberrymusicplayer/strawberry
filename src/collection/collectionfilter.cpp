@@ -80,7 +80,13 @@ bool CollectionFilter::filterAcceptsRow(const int source_row, const QModelIndex 
 
   if (!item->metadata.is_valid() || !AcceptsSong(item->metadata, duplicate_song_ids_)) return false;
 
-  return filter_string_.isEmpty() || (filter_tree_ && filter_tree_->accept(item->metadata));
+  return FilterStringAccepts(item->metadata);
+
+}
+
+bool CollectionFilter::FilterStringAccepts(const Song &song) const {
+
+  return filter_string_.isEmpty() || (filter_tree_ && filter_tree_->accept(song));
 
 }
 
@@ -98,10 +104,10 @@ bool CollectionFilter::AcceptsSong(const Song &song, const QSet<int> &duplicate_
 
 }
 
-void CollectionFilter::CalculateFilterData(QSet<int> *duplicate_song_ids, QSet<QString> *divider_keys) const {
+void CollectionFilter::CalculateFilterData(QSet<int> &duplicate_song_ids, QSet<QString> &divider_keys) const {
 
-  duplicate_song_ids->clear();
-  divider_keys->clear();
+  duplicate_song_ids.clear();
+  divider_keys.clear();
 
   CollectionModel *model = qobject_cast<CollectionModel*>(sourceModel());
   if (!model || !HasSongFilter()) return;
@@ -119,20 +125,20 @@ void CollectionFilter::CalculateFilterData(QSet<int> *duplicate_song_ids, QSet<Q
     for (const QList<int> &song_ids : std::as_const(song_ids_by_key)) {
       if (song_ids.count() < 2) continue;
       for (const int song_id : song_ids) {
-        duplicate_song_ids->insert(song_id);
+        duplicate_song_ids.insert(song_id);
       }
     }
   }
 
   // A divider is shown when one of the top level items below it has a song that is shown.
   for (const CollectionItem *node : song_nodes) {
-    if (!AcceptsSong(node->metadata, *duplicate_song_ids)) continue;
+    if (!AcceptsSong(node->metadata, duplicate_song_ids)) continue;
     const CollectionItem *top_level_item = node;
     while (top_level_item->parent && top_level_item->parent->parent) {
       top_level_item = top_level_item->parent;
     }
     if (!top_level_item->divider_key.isEmpty()) {
-      divider_keys->insert(top_level_item->divider_key);
+      divider_keys.insert(top_level_item->divider_key);
     }
   }
 
@@ -162,7 +168,7 @@ void CollectionFilter::SetFilterMode(const CollectionFilterOptions::FilterMode f
 
   BeginRowsFilterChange();
   filter_options_.set_filter_mode(filter_mode);
-  CalculateFilterData(&duplicate_song_ids_, &visible_divider_keys_);
+  CalculateFilterData(duplicate_song_ids_, visible_divider_keys_);
   EndRowsFilterChange();
 
 }
@@ -173,7 +179,7 @@ void CollectionFilter::SetFilterMaxAge(const int filter_max_age) {
 
   BeginRowsFilterChange();
   filter_options_.set_max_age(filter_max_age);
-  CalculateFilterData(&duplicate_song_ids_, &visible_divider_keys_);
+  CalculateFilterData(duplicate_song_ids_, visible_divider_keys_);
   EndRowsFilterChange();
 
   ScheduleMaxAgeUpdate();
@@ -237,7 +243,7 @@ void CollectionFilter::MaxAgeUpdate() {
   if (songs_changed) {
     BeginRowsFilterChange();
     filter_options_.set_max_age_cutoff(new_cutoff);
-    CalculateFilterData(&duplicate_song_ids_, &visible_divider_keys_);
+    CalculateFilterData(duplicate_song_ids_, visible_divider_keys_);
     EndRowsFilterChange();
   }
   else {
@@ -254,7 +260,7 @@ void CollectionFilter::SetFilterMinRating(const float filter_min_rating) {
 
   BeginRowsFilterChange();
   filter_options_.set_min_rating(filter_min_rating);
-  CalculateFilterData(&duplicate_song_ids_, &visible_divider_keys_);
+  CalculateFilterData(duplicate_song_ids_, visible_divider_keys_);
   EndRowsFilterChange();
 
 }
@@ -268,7 +274,7 @@ void CollectionFilter::SongsChanged() {
 
   QSet<int> duplicate_song_ids;
   QSet<QString> divider_keys;
-  CalculateFilterData(&duplicate_song_ids, &divider_keys);
+  CalculateFilterData(duplicate_song_ids, divider_keys);
   if (duplicate_song_ids == duplicate_song_ids_ && divider_keys == visible_divider_keys_) return;
 
   BeginRowsFilterChange();
@@ -280,6 +286,8 @@ void CollectionFilter::SongsChanged() {
 
 void CollectionFilter::SetFilterString(const QString &filter_string) {
 
+  BeginRowsFilterChange();
+
   filter_string_ = filter_string;
 
   if (filter_string.isEmpty()) {
@@ -290,7 +298,7 @@ void CollectionFilter::SetFilterString(const QString &filter_string) {
     filter_tree_.reset(p.parse());
   }
 
-  setFilterFixedString(filter_string);
+  EndRowsFilterChange();
 
 }
 
@@ -342,7 +350,7 @@ void CollectionFilter::GetChildSongs(CollectionItem *item, QSet<int> &song_ids, 
   switch (item->type) {
     case CollectionItem::Type::Container:{
       QList<CollectionItem*> children = item->children;
-      std::sort(children.begin(), children.end(), std::bind(&CollectionModel::CompareItems, collection_model, std::placeholders::_1, std::placeholders::_2));
+      std::stable_sort(children.begin(), children.end(), std::bind(&CollectionModel::CompareItems, collection_model, std::placeholders::_1, std::placeholders::_2));
       for (CollectionItem *child : children) {
         GetChildSongs(child, song_ids, urls, songs);
       }

@@ -1,0 +1,325 @@
+/*
+ * Strawberry Music Player
+ * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ *
+ * Strawberry is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Strawberry is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Strawberry.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#include "config.h"
+
+#include "gtest_include.h"
+
+#include <QWidget>
+#include <QAction>
+#include <QCoreApplication>
+#include <QEvent>
+#include <QKeySequence>
+#include <QVBoxLayout>
+#include <QTreeView>
+#include <QHeaderView>
+#include <QToolButton>
+#include <QModelIndex>
+#include <QModelIndexList>
+#include <QItemSelectionModel>
+#include <QList>
+#include <QSignalSpy>
+#include <QMetaObject>
+#include <QString>
+#include <QUrl>
+#include <QTest>
+
+#include "core/song.h"
+#include "playlist/playlist.h"
+#include "queue/queue.h"
+#include "queue/queueview.h"
+
+using namespace Qt::Literals::StringLiterals;
+
+namespace {
+
+Song MakeSong(const QString &title) {
+
+  Song song;
+  song.Init(title, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl::fromLocalFile(u"/music/"_s + title + u".flac"_s));
+  return song;
+
+}
+
+// Regression test: the delete key was a shortcut of the remove button for the whole window, so with songs selected in the queue, pressing it in the playlist removed those songs from the queue instead of removing the songs selected in the playlist.
+TEST(QueueViewTest, DeleteKeyOnlyRemovesFromQueueWhenQueueHasFocus) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"First"_s) << MakeSong(u"Second"_s));
+  playlist.queue()->ToggleTracks(QModelIndexList() << playlist.index(0, 0) << playlist.index(1, 0));
+  ASSERT_EQ(2, playlist.queue()->rowCount());
+
+  // The window has the queue and another view, like the playlist.
+  QWidget window;
+  QVBoxLayout *layout = new QVBoxLayout(&window);
+  QueueView *queue_view = new QueueView(&window);
+  QTreeView *other_view = new QTreeView(&window);
+  layout->addWidget(queue_view);
+  layout->addWidget(other_view);
+  QMetaObject::invokeMethod(queue_view, "CurrentPlaylistChanged", Qt::DirectConnection, Q_ARG(Playlist*, &playlist));
+  window.show();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&window));
+
+  QTreeView *queue_list = queue_view->findChild<QTreeView*>(u"list"_s);
+  ASSERT_TRUE(queue_list);
+  queue_list->selectAll();
+  ASSERT_TRUE(queue_view->findChild<QToolButton*>(u"remove"_s)->isEnabled());
+
+  other_view->setFocus();
+  ASSERT_TRUE(QTest::qWaitFor([other_view]() { return other_view->hasFocus(); }));
+  QTest::keyClick(other_view, Qt::Key_Delete);
+  EXPECT_EQ(2, playlist.queue()->rowCount());
+
+  queue_list->setFocus();
+  ASSERT_TRUE(QTest::qWaitFor([queue_list]() { return queue_list->hasFocus(); }));
+  QTest::keyClick(queue_list, Qt::Key_Delete);
+  EXPECT_EQ(0, playlist.queue()->rowCount());
+
+}
+
+// Regression test: the shortcuts of the move buttons were swapped, so Ctrl+Up moved the selected song down, and Ctrl+Down moved it up.
+TEST(QueueViewTest, MoveShortcutsMoveInDirectionOfArrow) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"First"_s) << MakeSong(u"Second"_s) << MakeSong(u"Third"_s));
+  playlist.queue()->ToggleTracks(QModelIndexList() << playlist.index(0, 0) << playlist.index(1, 0) << playlist.index(2, 0));
+  ASSERT_EQ(3, playlist.queue()->rowCount());
+
+  QueueView queue_view;
+  QMetaObject::invokeMethod(&queue_view, "CurrentPlaylistChanged", Qt::DirectConnection, Q_ARG(Playlist*, &playlist));
+  queue_view.show();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&queue_view));
+
+  QTreeView *queue_list = queue_view.findChild<QTreeView*>(u"list"_s);
+  ASSERT_TRUE(queue_list);
+  queue_list->setFocus();
+  ASSERT_TRUE(QTest::qWaitFor([queue_list]() { return queue_list->hasFocus(); }));
+  queue_list->setCurrentIndex(playlist.queue()->index(1, 0));
+
+  // The second song in the playlist is the one which is moved.
+  const auto position = [&playlist]() { return playlist.queue()->PositionOf(playlist.index(1, 0)); };
+  ASSERT_EQ(1, position());
+  // The shortcut of a button shows the button as pressed for a moment before it's clicked.
+  const auto wait_for_move = [position](const int old_position) { return QTest::qWaitFor([position, old_position]() { return position() != old_position; }, 5000); };
+
+  QTest::keyClick(queue_list, Qt::Key_Up, Qt::ControlModifier);
+  EXPECT_TRUE(wait_for_move(1));
+  EXPECT_EQ(0, position());
+
+  QTest::keyClick(queue_list, Qt::Key_Down, Qt::ControlModifier);
+  EXPECT_TRUE(wait_for_move(0));
+  EXPECT_EQ(1, position());
+
+  QTest::keyClick(queue_list, Qt::Key_Down, Qt::ControlModifier);
+  EXPECT_TRUE(wait_for_move(1));
+  EXPECT_EQ(2, position());
+
+}
+
+// Regression test: the selected songs were moved one at a time, each time updating the whole queue, which was slow with many songs.
+TEST(QueueViewTest, SelectedSongsAreMovedTogether) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  QModelIndexList indexes;
+  for (const QString &title : {u"A"_s, u"B"_s, u"C"_s, u"D"_s, u"E"_s, u"F"_s, u"G"_s}) songs << MakeSong(title);
+  playlist.InsertSongs(songs);
+  for (int row = 0; row < playlist.rowCount(); ++row) indexes << playlist.index(row, 0);
+  Queue *queue = playlist.queue();
+  queue->ToggleTracks(indexes);
+  ASSERT_EQ(7, queue->rowCount());
+
+  QueueView queue_view;
+  QMetaObject::invokeMethod(&queue_view, "CurrentPlaylistChanged", Qt::DirectConnection, Q_ARG(Playlist*, &playlist));
+  QTreeView *queue_list = queue_view.findChild<QTreeView*>(u"list"_s);
+  QToolButton *move_up = queue_view.findChild<QToolButton*>(u"move_up"_s);
+  QToolButton *move_down = queue_view.findChild<QToolButton*>(u"move_down"_s);
+  ASSERT_TRUE(queue_list && move_up && move_down);
+
+  const auto titles = [&playlist, queue]() {
+    QString ret;
+    for (int row = 0; row < queue->rowCount(); ++row) ret += playlist.item_at(queue->mapToSource(queue->index(row, 0)).row())->EffectiveMetadata().title();
+    return ret;
+  };
+  const auto selected_titles = [&playlist, queue, queue_list]() {
+    QString ret;
+    for (int row = 0; row < queue->rowCount(); ++row) {
+      const QModelIndex idx = queue->index(row, 0);
+      if (queue_list->selectionModel()->isSelected(idx)) ret += playlist.item_at(queue->mapToSource(idx).row())->EffectiveMetadata().title();
+    }
+    return ret;
+  };
+
+  // Songs which are next to each other, and one on its own.
+  for (const int row : {2, 3, 5}) queue_list->selectionModel()->select(queue->index(row, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+  ASSERT_EQ(u"CDF"_s, selected_titles());
+  QSignalSpy spy(queue, &Queue::layoutChanged);
+
+  move_up->click();
+  EXPECT_EQ(u"ACDBFEG"_s, titles());
+  EXPECT_EQ(u"CDF"_s, selected_titles());
+  EXPECT_EQ(1, spy.count());
+
+  move_up->click();
+  EXPECT_EQ(u"CDAFBEG"_s, titles());
+  EXPECT_EQ(2, spy.count());
+  // The first song can't be moved further up.
+  EXPECT_FALSE(move_up->isEnabled());
+
+  spy.clear();
+  move_down->click();
+  EXPECT_EQ(u"ACDBFEG"_s, titles());
+  EXPECT_EQ(u"CDF"_s, selected_titles());
+  EXPECT_EQ(1, spy.count());
+  move_down->click();
+  EXPECT_EQ(u"ABCDEFG"_s, titles());
+  move_down->click();
+  EXPECT_EQ(u"ABECDGF"_s, titles());
+  EXPECT_EQ(u"CDF"_s, selected_titles());
+  EXPECT_EQ(3, spy.count());
+  // The last song can't be moved further down.
+  EXPECT_FALSE(move_down->isEnabled());
+
+}
+
+// Regression test: the clear button had the same shortcut as the action to clear the playlist, so with songs in the queue, the shortcut was ambiguous and did nothing.
+TEST(QueueViewTest, ClearPlaylistShortcutWorksWithSongsInQueue) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"First"_s) << MakeSong(u"Second"_s));
+  playlist.queue()->ToggleTracks(QModelIndexList() << playlist.index(0, 0) << playlist.index(1, 0));
+  ASSERT_EQ(2, playlist.queue()->rowCount());
+
+  QWidget window;
+  QVBoxLayout *layout = new QVBoxLayout(&window);
+  QueueView *queue_view = new QueueView(&window);
+  QTreeView *other_view = new QTreeView(&window);
+  layout->addWidget(queue_view);
+  layout->addWidget(other_view);
+  // The same shortcut as the action in the main window.
+  QAction *clear_playlist = new QAction(&window);
+  clear_playlist->setShortcut(QKeySequence(u"Ctrl+K"_s));
+  window.addAction(clear_playlist);
+  int triggered = 0;
+  QObject::connect(clear_playlist, &QAction::triggered, &window, [&triggered]() { ++triggered; });
+  QMetaObject::invokeMethod(queue_view, "CurrentPlaylistChanged", Qt::DirectConnection, Q_ARG(Playlist*, &playlist));
+  window.show();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&window));
+
+  QTreeView *queue_list = queue_view->findChild<QTreeView*>(u"list"_s);
+  ASSERT_TRUE(queue_list);
+  // The clear button is only enabled when the queue is updated after the playlist was set.
+  queue_list->selectAll();
+  ASSERT_TRUE(queue_view->findChild<QToolButton*>(u"clear"_s)->isEnabled());
+
+  other_view->setFocus();
+  ASSERT_TRUE(QTest::qWaitFor([other_view]() { return other_view->hasFocus(); }));
+  QTest::keyClick(other_view, Qt::Key_K, Qt::ControlModifier);
+  EXPECT_EQ(1, triggered);
+
+  queue_list->setFocus();
+  ASSERT_TRUE(QTest::qWaitFor([queue_list]() { return queue_list->hasFocus(); }));
+  QTest::keyClick(queue_list, Qt::Key_K, Qt::ControlModifier);
+  EXPECT_EQ(2, triggered);
+
+  EXPECT_EQ(2, playlist.queue()->rowCount());
+
+}
+
+// Regression test: each time another playlist was shown, the selection models for the queue of the previous playlist were kept, and still followed all changes of that queue.
+TEST(QueueViewTest, SwitchingPlaylistDeletesOldSelectionModels) {
+
+  Playlist first_playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  Playlist second_playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 2);
+  for (Playlist *playlist : {&first_playlist, &second_playlist}) {
+    playlist->InsertSongs(SongList() << MakeSong(u"First"_s) << MakeSong(u"Second"_s));
+    playlist->queue()->ToggleTracks(QModelIndexList() << playlist->index(0, 0) << playlist->index(1, 0));
+    ASSERT_EQ(2, playlist->queue()->rowCount());
+  }
+
+  QueueView queue_view;
+  QTreeView *queue_list = queue_view.findChild<QTreeView*>(u"list"_s);
+  ASSERT_TRUE(queue_list);
+  QToolButton *remove_button = queue_view.findChild<QToolButton*>(u"remove"_s);
+  ASSERT_TRUE(remove_button);
+
+  for (int i = 0; i < 3; ++i) {
+    for (Playlist *playlist : {&first_playlist, &second_playlist}) {
+      // The same playlist can be set again, which keeps the selection model.
+      for (int j = 0; j < 2; ++j) {
+        QMetaObject::invokeMethod(&queue_view, "CurrentPlaylistChanged", Qt::DirectConnection, Q_ARG(Playlist*, playlist));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        EXPECT_EQ(QList<QItemSelectionModel*>() << queue_list->selectionModel(), queue_list->findChildren<QItemSelectionModel*>());
+        EXPECT_EQ(queue_list->selectionModel(), queue_list->header()->selectionModel());
+        EXPECT_EQ(playlist->queue(), queue_list->selectionModel()->model());
+      }
+
+      // The buttons still follow the selection.
+      queue_list->setCurrentIndex(playlist->queue()->index(1, 0));
+      queue_list->clearSelection();
+      EXPECT_FALSE(remove_button->isEnabled());
+      queue_list->selectAll();
+      EXPECT_TRUE(remove_button->isEnabled());
+    }
+  }
+
+}
+
+// Regression test: the buttons were not updated when another playlist was shown, so the queue couldn't be cleared with the button when the queue of the previous playlist was empty.
+TEST(QueueViewTest, ButtonsAreUpdatedWhenSwitchingPlaylist) {
+
+  Playlist empty_playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 2);
+  playlist.InsertSongs(SongList() << MakeSong(u"First"_s) << MakeSong(u"Second"_s) << MakeSong(u"Third"_s));
+  playlist.queue()->ToggleTracks(QModelIndexList() << playlist.index(0, 0) << playlist.index(1, 0) << playlist.index(2, 0));
+  ASSERT_EQ(3, playlist.queue()->rowCount());
+
+  QueueView queue_view;
+  QTreeView *queue_list = queue_view.findChild<QTreeView*>(u"list"_s);
+  ASSERT_TRUE(queue_list);
+  const auto show_playlist = [&queue_view](Playlist *new_playlist) {
+    QMetaObject::invokeMethod(&queue_view, "CurrentPlaylistChanged", Qt::DirectConnection, Q_ARG(Playlist*, new_playlist));
+  };
+  const auto is_enabled = [&queue_view](const QString &name) {
+    const QToolButton *button = queue_view.findChild<QToolButton*>(name);
+    return button && button->isEnabled();
+  };
+
+  show_playlist(&empty_playlist);
+  EXPECT_FALSE(is_enabled(u"clear"_s));
+
+  show_playlist(&playlist);
+  EXPECT_TRUE(is_enabled(u"clear"_s));
+  EXPECT_FALSE(is_enabled(u"remove"_s));
+
+  queue_list->setCurrentIndex(playlist.queue()->index(1, 0));
+  EXPECT_TRUE(is_enabled(u"remove"_s));
+  EXPECT_TRUE(is_enabled(u"move_up"_s));
+  EXPECT_TRUE(is_enabled(u"move_down"_s));
+
+  show_playlist(&empty_playlist);
+  EXPECT_FALSE(is_enabled(u"clear"_s));
+  EXPECT_FALSE(is_enabled(u"remove"_s));
+  EXPECT_FALSE(is_enabled(u"move_up"_s));
+  EXPECT_FALSE(is_enabled(u"move_down"_s));
+
+}
+
+}  // namespace

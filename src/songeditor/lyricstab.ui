@@ -139,7 +139,7 @@
   <customwidget>
    <class>TextEdit</class>
    <extends>QTextEdit</extends>
-   <header>widgets/lineedit.h</header>
+   <header>widgets/textedit.h</header>
   </customwidget>
  </customwidgets>
  <tabstops>

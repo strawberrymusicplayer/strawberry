@@ -20,7 +20,9 @@
  */
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <limits>
 
 #include <QObject>
 #include <QIODevice>
@@ -36,7 +38,6 @@
 #include <QStringList>
 #include <QStringDecoder>
 #include <QUrl>
-#include <QRegularExpression>
 #include <QSettings>
 
 #include "includes/shared_ptr.h"
@@ -57,8 +58,8 @@ namespace {
 constexpr char kCueTrackTag[] = "#EXTSTRAWBERRYTRACK:";
 }  // namespace
 
-M3UParser::M3UParser(const SharedPtr<TagReaderClient> tagreader_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
-    : ParserBase(tagreader_client, collection_backend, parent) {}
+M3UParser::M3UParser(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
+    : ParserBase(tagger_client, collection_backend, parent) {}
 
 ParserBase::LoadResult M3UParser::Load(QIODevice *device, const QString &playlist_path, const QDir &dir, const bool collection_lookup) const {
 
@@ -84,11 +85,10 @@ ParserBase::LoadResult M3UParser::Load(QIODevice *device, const QString &playlis
 QString M3UParser::DecodeLocation(const QString &location, const QDir &dir) {
 
   // URLs are decoded when they are loaded.
-  static const QRegularExpression regex_url_schema(u"^[a-z]{2,}:"_s, QRegularExpression::CaseInsensitiveOption);
-  if (!location.contains(u'%') || location.contains(regex_url_schema)) return location;
+  if (!location.contains(u'%') || HasUrlScheme(location)) return location;
 
   const QString decoded_location = QUrl::fromPercentEncoding(location.toUtf8());
-  if (decoded_location == location || QFileInfo::exists(dir.absoluteFilePath(location)) || !QFileInfo::exists(dir.absoluteFilePath(decoded_location))) {
+  if (decoded_location == location || QFileInfo::exists(AbsoluteFilename(location, dir)) || !QFileInfo::exists(AbsoluteFilename(decoded_location, dir))) {
     return location;
   }
 
@@ -96,12 +96,11 @@ QString M3UParser::DecodeLocation(const QString &location, const QDir &dir) {
 
 }
 
-bool M3UParser::IsNestedPlaylistReference(const QString &line) {
+bool M3UParser::IsNestedPlaylistReference(const QString &line, const QDir &dir) {
 
   // A URL scheme (http, https, file, and so on) marks a stream or remote entry that LoadSong handles as a track, so only local paths are expanded as nested playlists.
   // Reuse the same scheme detection LoadSong applies so the two stay in agreement.
-  static const QRegularExpression regex_url_schema(u"^[a-z]{2,}:"_s, QRegularExpression::CaseInsensitiveOption);
-  if (line.contains(regex_url_schema)) {
+  if (IsUrl(line, dir)) {
     return false;
   }
 
@@ -135,22 +134,23 @@ void M3UParser::ParsePlaylistData(QIODevice *device, const QDir &dir, QSet<QStri
       if (type == M3UType::EXTENDED && line.startsWith(QLatin1String(kCueTrackTag))) {
         current_metadata.track = line.mid(static_cast<qsizetype>(strlen(kCueTrackTag))).toInt();
       }
-      else if (type == M3UType::EXTENDED && line.startsWith("#EXT"_L1)) {
-        if (!ParseMetadata(line, &current_metadata)) {
+      // Only #EXTINF has the length, artist and title, the other tags, like #EXTBYT with the size of the file, are not the length.
+      else if (type == M3UType::EXTENDED && line.startsWith("#EXTINF:"_L1)) {
+        if (!ParseMetadata(line, current_metadata)) {
           qLog(Warning) << "Failed to parse metadata: " << line;
         }
       }
     }
     else if (!line.isEmpty()) {
-      const QString location = DecodeLocation(line, dir);
-      if (IsNestedPlaylistReference(location)) {
+      const QString location = DecodeLocation(ResolveLocation(line), dir);
+      if (IsNestedPlaylistReference(location, dir)) {
         // Nested playlist reference — expand recursively instead of treating as a track.
         // Discard any preceding #EXTINF because metadata describes tracks, not playlists.
         current_metadata = Metadata();
         LoadNested(location, dir, ancestors, expanded, depth, collection_lookup, ret);
       }
       else {
-        Song song = LoadSong(location, 0, current_metadata.track, dir, collection_lookup);
+        Song song = LoadSongOrMissingFile(location, current_metadata.track, dir, collection_lookup);
         // The collection has the metadata of the song, like with the other playlist formats.
         if (song.source() != Song::Source::Collection) {
           if (!current_metadata.title.isEmpty()) {
@@ -163,7 +163,8 @@ void M3UParser::ParsePlaylistData(QIODevice *device, const QDir &dir, QSet<QStri
             song.set_length_nanosec(current_metadata.length);
           }
         }
-        ret << song;
+        // A URL which can't be handled has no URL in the song.
+        if (!song.url().isEmpty()) ret << song;
 
         current_metadata = Metadata();
       }
@@ -186,10 +187,7 @@ void M3UParser::LoadNested(const QString &filename, const QDir &dir, QSet<QStrin
   }
 
   // Resolve the reference path against the current directory.
-  QString abs_path = QDir::cleanPath(filename);
-  if (!QDir::isAbsolutePath(abs_path)) {
-    abs_path = dir.absoluteFilePath(abs_path);
-  }
+  const QString abs_path = AbsoluteFilename(QDir::cleanPath(filename), dir);
 
   // Identify the file by its canonical path when it resolves on disk, otherwise by the cleaned absolute path.
   const QString key = QFileInfo(abs_path).canonicalFilePath();
@@ -249,35 +247,52 @@ QString M3UParser::ExtInfTrackInfo(const QString &artist, const QString &title) 
 
 }
 
-bool M3UParser::ParseMetadata(const QString &line, M3UParser::Metadata *metadata) {
+bool M3UParser::ParseMetadata(const QString &line, M3UParser::Metadata &metadata) {
 
   // Extended info, eg.
   // #EXTINF:123,Sample Artist - Sample title
-  QString info = line.section(u':', 1);
-  QString l = info.section(u',', 0, 0);
+  // The length can have decimals, like in HLS playlists, and can be followed by attributes, like in IPTV playlists, e.g. #EXTINF:-1 tvg-logo="logo.png" group-title="Pop, Rock",Station
+  // The track info is after the first comma which is not in the quoted value of an attribute.
+  const QString info = line.section(u':', 1);
+  qsizetype comma = -1;
+  bool quoted = false;
+  for (qsizetype i = 0; i < info.size(); ++i) {
+    if (info[i] == u'"') {
+      quoted = !quoted;
+    }
+    else if (info[i] == u',' && !quoted) {
+      comma = i;
+      break;
+    }
+  }
+  const QString duration_and_attributes = comma >= 0 ? info.left(comma) : info;
+
   bool ok = false;
-  int length = l.toInt(&ok);
+  const double length = duration_and_attributes.section(u' ', 0, 0, QString::SectionSkipEmpty).toDouble(&ok);
   if (!ok) {
     return false;
   }
-  metadata->length = length * kNsecPerSec;
+  // A stream has the length -1, a length which doesn't fit in nanoseconds is not used either.
+  if (std::isfinite(length) && length > 0 && length < static_cast<double>(std::numeric_limits<qint64>::max() / kNsecPerSec)) {
+    metadata.length = static_cast<qint64>(std::llround(length * static_cast<double>(kNsecPerSec)));
+  }
 
   // Split at the first " - " only, the title can contain " - " too, e.g. "Artist - Title - Remastered".
-  const QString track_info = info.section(u',', 1);
+  const QString track_info = comma >= 0 ? info.mid(comma + 1) : QString();
   const qsizetype separator = track_info.indexOf(u" - "_s);
   if (separator >= 0) {
-    metadata->artist = track_info.left(separator).trimmed();
-    metadata->title = track_info.mid(separator + 3).trimmed();
+    metadata.artist = track_info.left(separator).trimmed();
+    metadata.title = track_info.mid(separator + 3).trimmed();
     return true;
   }
 
   // The line is trimmed, so "Artist - " without a title is "Artist -", and " - " without an artist and a title is " -".
   if (track_info.endsWith(" -"_L1)) {
-    metadata->artist = track_info.chopped(2).trimmed();
+    metadata.artist = track_info.chopped(2).trimmed();
     return true;
   }
 
-  metadata->title = track_info;
+  metadata.title = track_info;
   return true;
 
 }
@@ -330,7 +345,8 @@ void M3UParser::Save(const QString &playlist_name, const SongList &songs, QIODev
       continue;
     }
     if (write_metadata || (song.is_stream() && !song.is_radio())) {
-      const QString meta = QStringLiteral("#EXTINF:%1,%2\n").arg(song.length_nanosec() / kNsecPerSec).arg(ExtInfTrackInfo(song.artist(), song.title()));
+      // A line break would end the line, the rest of the title would be read as the location of the song.
+      const QString meta = QStringLiteral("#EXTINF:%1,%2\n").arg(song.length_nanosec() / kNsecPerSec).arg(ExtInfTrackInfo(WithoutLineBreaks(song.artist()), WithoutLineBreaks(song.title())));
       // The metadata replaces the song's metadata when loading, so skip metadata that would be loaded changed, because Latin-1 can't represent it, or it's read back as UTF-8.
       if (utf8 || (IsLatin1(meta) && !Latin1IsReadAsUtf8(meta))) {
         device->write(encode(meta));
@@ -343,7 +359,8 @@ void M3UParser::Save(const QString &playlist_name, const SongList &songs, QIODev
     }
     QString location = URLOrFilename(song.url(), dir, path_type);
     // Latin-1 can't represent every character, and Latin-1 that is also valid UTF-8 is read back as UTF-8, so percent encode those locations, so they can still be found.
-    if (!utf8 && (!IsLatin1(location) || Latin1IsReadAsUtf8(location))) {
+    // A file name can also have a line break, which would end the line, so percent encode it, so it's on one line.
+    if (HasLineBreak(location) || (!utf8 && (!IsLatin1(location) || Latin1IsReadAsUtf8(location)))) {
       if (song.url().isLocalFile() && !QDir::isAbsolutePath(location)) {
         // Keep a relative path relative, as a relative URL, it's decoded by DecodeLocation() when loading.
         // DecodeLocation() prefers a file named like the encoded location, so then use the URL of the file.

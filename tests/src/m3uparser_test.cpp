@@ -38,10 +38,11 @@
 #include <QUrl>
 
 #include "core/song.h"
+#include "constants/timeconstants.h"
 #include "includes/shared_ptr.h"
 #include "playlistparsers/m3uparser.h"
 #include "playlistparsers/parserbase.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -61,23 +62,23 @@ bool WriteFile(const QString &path, const QString &content) {
 class M3UParserTest : public ::testing::Test {
  protected:
   ~M3UParserTest() override {
-    tagreader_client_thread_->exit();
-    tagreader_client_thread_->wait(5000);
-    tagreader_client_->deleteLater();
-    tagreader_client_thread_->deleteLater();
+    tagger_client_thread_->exit();
+    tagger_client_thread_->wait(5000);
+    tagger_client_->deleteLater();
+    tagger_client_thread_->deleteLater();
   }
 
   void SetUp() override {
-    tagreader_client_ = new TagReaderClient();
-    tagreader_client_thread_ = new QThread();
-    tagreader_client_->moveToThread(tagreader_client_thread_);
-    tagreader_client_thread_->start();
+    tagger_client_ = new TaggerClient();
+    tagger_client_thread_ = new QThread();
+    tagger_client_->moveToThread(tagger_client_thread_);
+    tagger_client_thread_->start();
   }
 
-  // Constructs a parser with the test TagReaderClient and no collection backend.
-  // The shared_ptr uses a no-op deleter because tagreader_client_ lifetime is managed by the fixture (deleteLater in the destructor).
+  // Constructs a parser with the test TaggerClient and no collection backend.
+  // The shared_ptr uses a no-op deleter because tagger_client_ lifetime is managed by the fixture (deleteLater in the destructor).
   M3UParser MakeParser() const {
-    return M3UParser(SharedPtr<TagReaderClient>(tagreader_client_, [](TagReaderClient *) {}), nullptr);
+    return M3UParser(SharedPtr<TaggerClient>(tagger_client_, [](TaggerClient *) {}), nullptr);
   }
 
   // Loads a parent playlist file via M3UParser::Load, mirroring the real SongLoader call site.
@@ -87,8 +88,8 @@ class M3UParserTest : public ::testing::Test {
     return parser.Load(&file, playlist_path, QFileInfo(playlist_path).dir(), /*collection_lookup=*/false);
   }
 
-  QThread *tagreader_client_thread_ = nullptr;
-  TagReaderClient *tagreader_client_ = nullptr;
+  QThread *tagger_client_thread_ = nullptr;
+  TaggerClient *tagger_client_ = nullptr;
 };
 
 // M3UParser returns all resolved audio tracks from every referenced child playlist.
@@ -741,6 +742,155 @@ TEST_F(M3UParserTest, FileNameWithHashInsideIsNotChanged) {
   const QByteArray data = SaveSingleFile(parser, tmp.filePath(u"playlist.m3u8"_s), tmp.filePath(u"track #1.mp3"_s), PlaylistSettings::PathType::Relative);
 
   EXPECT_TRUE(data.contains("\ntrack #1.mp3\n"));
+
+}
+
+// Regression test: a line break in the artist or the title ended the #EXTINF line, so the rest was read as the location of a song, and the song was saved with a wrong title.
+TEST_F(M3UParserTest, LineBreakInMetadataIsSavedOnOneLine) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+  M3UParser parser = MakeParser();
+
+  const QString playlist_path = tmp.filePath(u"playlist.m3u8"_s);
+  SaveStreamSong(parser, playlist_path, u"First\nArtist"_s, u"First\r\nSecond\rThird"_s);
+  const ParserBase::LoadResult result = Load(parser, playlist_path);
+  ASSERT_EQ(result.songs.size(), 1);
+  EXPECT_EQ(result.songs[0].url(), QUrl(u"https://example.com/stream/1"_s));
+  EXPECT_EQ(result.songs[0].artist(), u"First Artist"_s);
+  EXPECT_EQ(result.songs[0].title(), u"First Second Third"_s);
+
+}
+
+#ifndef Q_OS_WIN32
+// Regression test: a file name with a line break was saved on two lines, so the song couldn't be found, the URL is percent encoded instead.
+TEST_F(M3UParserTest, FileNameWithLineBreakIsSavedOnOneLine) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+  const QString song_path = tmp.filePath(u"First\nSecond.mp3"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, song_path));
+  ASSERT_TRUE(QFile::setPermissions(song_path, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+  M3UParser parser = MakeParser();
+
+  for (const PlaylistSettings::PathType path_type : {PlaylistSettings::PathType::Absolute, PlaylistSettings::PathType::Relative}) {
+    const QString playlist_path = tmp.filePath(u"playlist.m3u8"_s);
+    SaveSingleFile(parser, playlist_path, song_path, path_type);
+    const ParserBase::LoadResult result = Load(parser, playlist_path);
+    ASSERT_EQ(result.songs.size(), 1);
+    EXPECT_EQ(result.songs[0].url(), QUrl::fromLocalFile(song_path));
+  }
+
+}
+
+// A relative file name with a line break is kept relative, so the playlist still works when the directory is moved.
+TEST_F(M3UParserTest, RelativeFileNameWithLineBreakIsKeptRelative) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+  ASSERT_TRUE(QDir(tmp.path()).mkdir(u"before"_s));
+  const QString song_path = tmp.filePath(u"before/First\nSecond.mp3"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, song_path));
+  ASSERT_TRUE(QFile::setPermissions(song_path, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+  M3UParser parser = MakeParser();
+
+  for (const QString &playlist_name : {u"playlist.m3u"_s, u"playlist.m3u8"_s}) {
+    SaveSingleFile(parser, tmp.filePath(u"before/"_s + playlist_name), song_path, PlaylistSettings::PathType::Relative);
+  }
+  ASSERT_TRUE(QDir(tmp.path()).rename(u"before"_s, u"after"_s));
+
+  for (const QString &playlist_name : {u"playlist.m3u"_s, u"playlist.m3u8"_s}) {
+    const ParserBase::LoadResult result = Load(parser, tmp.filePath(u"after/"_s + playlist_name));
+    ASSERT_EQ(result.songs.size(), 1);
+    EXPECT_EQ(result.songs[0].url(), QUrl::fromLocalFile(tmp.filePath(u"after/First\nSecond.mp3"_s)));
+  }
+
+}
+#endif
+
+// Regression test: the length of #EXTINF was read as a whole number, so a length with decimals, like in HLS playlists, lost the artist, the title and the length.
+TEST_F(M3UParserTest, ExtInfWithDecimalLengthIsLoaded) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+  M3UParser parser = MakeParser();
+
+  const QString playlist_path = tmp.filePath(u"playlist.m3u8"_s);
+  ASSERT_TRUE(WriteFile(playlist_path, u"#EXTM3U\n#EXTINF:215.5,Artist - Title\nhttps://example.com/stream/1\n"_s));
+  const ParserBase::LoadResult result = Load(parser, playlist_path);
+  ASSERT_EQ(result.songs.size(), 1);
+  EXPECT_EQ(result.songs[0].artist(), u"Artist"_s);
+  EXPECT_EQ(result.songs[0].title(), u"Title"_s);
+  EXPECT_EQ(result.songs[0].length_nanosec(), 215500000000LL);
+
+}
+
+// Regression test: attributes after the length of #EXTINF, like in IPTV playlists, made the length invalid, so the station lost its name, and a comma in the value of an attribute would have split the line there.
+TEST_F(M3UParserTest, ExtInfWithAttributesIsLoaded) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+  M3UParser parser = MakeParser();
+
+  const QString playlist_path = tmp.filePath(u"playlist.m3u8"_s);
+  ASSERT_TRUE(WriteFile(playlist_path, u"#EXTM3U\n#EXTINF:-1 tvg-logo=\"https://example.com/logo.png\" group-title=\"Pop, Rock\",Station Name\nhttps://example.com/stream/1\n"_s));
+  const ParserBase::LoadResult result = Load(parser, playlist_path);
+  ASSERT_EQ(result.songs.size(), 1);
+  EXPECT_EQ(result.songs[0].artist(), QString());
+  EXPECT_EQ(result.songs[0].title(), u"Station Name"_s);
+  EXPECT_LE(result.songs[0].length_nanosec(), 0);
+
+}
+
+// Regression test: the other #EXT tags were read like #EXTINF, so the size of the file in #EXTBYT replaced the length of the song.
+TEST_F(M3UParserTest, OtherExtTagIsNotLength) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+  M3UParser parser = MakeParser();
+
+  const QString playlist_path = tmp.filePath(u"playlist.m3u8"_s);
+  ASSERT_TRUE(WriteFile(playlist_path, u"#EXTM3U\n#EXTINF:200,Artist - Title\n#EXTBYT:12345\nhttps://example.com/stream/1\n"_s));
+  const ParserBase::LoadResult result = Load(parser, playlist_path);
+  ASSERT_EQ(result.songs.size(), 1);
+  EXPECT_EQ(result.songs[0].artist(), u"Artist"_s);
+  EXPECT_EQ(result.songs[0].title(), u"Title"_s);
+  EXPECT_EQ(result.songs[0].length_nanosec(), 200000000000LL);
+
+}
+
+// Regression test: a file which doesn't exist was returned as a song without a URL, so it could never be played, also not when the file was back.
+TEST_F(M3UParserTest, MissingFilesKeepTheirPath) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+
+  TemporaryResource leaf(u":/audio/strawberry.mp3"_s);
+  ASSERT_TRUE(QFile::exists(leaf.fileName()));
+
+  const QString missing = tmp.filePath(u"missing.flac"_s);
+  const QUrl missing_url = QUrl::fromLocalFile(tmp.filePath(u"missing url.flac"_s));
+  const QString playlist = tmp.filePath(u"playlist.m3u"_s);
+  ASSERT_TRUE(WriteFile(playlist, u"#EXTM3U\n#EXTINF:180,Artist - First\n%1\nrelative.flac\nunknownscheme:something\n%2\n%3\n"_s.arg(missing, QString::fromLatin1(missing_url.toEncoded()), leaf.fileName())));
+
+  M3UParser parser = MakeParser();
+  const ParserBase::LoadResult result = Load(parser, playlist);
+  // The URL with the unknown scheme is not a file, so it's skipped.
+  ASSERT_EQ(result.songs.size(), 4);
+  EXPECT_EQ(result.songs[0].url(), QUrl::fromLocalFile(missing));
+  EXPECT_EQ(result.songs[0].title(), u"First"_s);
+  EXPECT_EQ(result.songs[0].length_nanosec(), 180 * kNsecPerSec);
+  EXPECT_EQ(result.songs[1].url(), QUrl::fromLocalFile(tmp.filePath(u"relative.flac"_s)));
+  EXPECT_EQ(result.songs[1].title(), u"relative.flac"_s);
+  EXPECT_EQ(result.songs[2].url(), missing_url);
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_TRUE(result.songs[i].is_valid());
+    EXPECT_EQ(result.songs[i].source(), Song::Source::LocalFile);
+    // The tags are read when the file is back.
+    EXPECT_FALSE(result.songs[i].init_from_file());
+  }
+  EXPECT_EQ(result.songs[3].url(), QUrl::fromLocalFile(leaf.fileName()));
+  EXPECT_TRUE(result.songs[3].init_from_file());
 
 }
 

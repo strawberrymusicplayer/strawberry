@@ -34,7 +34,8 @@ namespace {
 TEST(LetrasLyricsProviderTest, PageTrackNameIsDecoded) {
 
   EXPECT_EQ(u"Águas de Março (part. Tom Jobim)"_s, LetrasLyricsProvider::PageTrackName(u"window.__pageArgs={\"album_name\":\"Águas De Março\",\"track_name\":\"Águas de Março (part. Tom Jobim)\",\"url\":\"aguas-de-marco-part-tom-jobim\"}"_s));
-  EXPECT_EQ(u"Café \"Live\" / Mix"_s, LetrasLyricsProvider::PageTrackName(uR"({"track_name":"Café \"Live\" \/ Mix","url":"cafe"})"_s));
+  const QString escaped_page = uR"({"track_name":"Café \"Live\" \/ Mix","url":"cafe"})"_s;
+  EXPECT_EQ(u"Café \"Live\" / Mix"_s, LetrasLyricsProvider::PageTrackName(escaped_page));
   EXPECT_TRUE(LetrasLyricsProvider::PageTrackName(u"<html></html>"_s).isNull());
 
 }

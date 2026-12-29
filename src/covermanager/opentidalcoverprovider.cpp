@@ -35,7 +35,7 @@
 #include <QScopeGuard>
 
 #include "includes/shared_ptr.h"
-#include "utilities/cryptutils.h"
+#include "utilities/credentialsutils.h"
 #include "core/networkaccessmanager.h"
 #include "core/logging.h"
 #include "core/oauthenticator.h"
@@ -140,6 +140,8 @@ void OpenTidalCoverProvider::ReloadSettings() {
   oauth_->set_client_secret(client_secret_);
   if (api_credentials_changed) {
     oauth_->ClearSession();
+    // Clearing the session also stops a login without reporting that it finished, the searches log in with the new credentials.
+    login_in_progress_ = false;
   }
   api_credentials_initialized_ = true;
 
@@ -154,7 +156,7 @@ bool OpenTidalCoverProvider::StartSearch(const QString &artist, const QString &a
     return false;
   }
 
-  if (!oauth_->authenticated() && !login_in_progress_ && (last_login_attempt_.isValid() && (QDateTime::currentSecsSinceEpoch() - last_login_attempt_.toSecsSinceEpoch()) < 120)) {
+  if (!oauth_->authenticated() && !login_in_progress_ && !LoginAllowed()) {
     return false;
   }
 
@@ -229,9 +231,16 @@ void OpenTidalCoverProvider::FlushRequests() {
 
 }
 
+bool OpenTidalCoverProvider::LoginAllowed() const {
+
+  // Wait before trying again when logging in failed.
+  return !last_login_attempt_.isValid() || QDateTime::currentSecsSinceEpoch() - last_login_attempt_.toSecsSinceEpoch() >= 120;
+
+}
+
 void OpenTidalCoverProvider::LoginCheck() {
 
-  if (!oauth_->authenticated() && !login_in_progress_ && (!last_login_attempt_.isValid() || QDateTime::currentSecsSinceEpoch() - last_login_attempt_.toSecsSinceEpoch() > 120)) {
+  if (!oauth_->authenticated() && !login_in_progress_ && LoginAllowed()) {
     Login();
   }
 
@@ -326,11 +335,26 @@ JsonBaseRequest::JsonObjectResult OpenTidalCoverProvider::ParseJsonObject(QNetwo
     }
   }
 
-  if (reply->error() == QNetworkReply::AuthenticationRequiredError || clear_session) {
+  // Several requests can be rejected with the same access token, only the first one clears the session, otherwise the next ones would stop the login it started, or clear the new access token.
+  if ((reply->error() == QNetworkReply::AuthenticationRequiredError || clear_session) && reply->request().rawHeader("Authorization") == oauth_->authorization_header()) {
     oauth_->ClearSession();
   }
 
   return result;
+
+}
+
+bool OpenTidalCoverProvider::RetryWithNewAccessToken(const QNetworkReply *reply, bool &retried) const {
+
+  // The access token is cleared when a request is rejected, so the request was sent with the current one when it failed for another reason.
+  if (retried || reply->request().rawHeader("Authorization") == oauth_->authorization_header()) return false;
+
+  // The request would wait in the queue when logging in failed.
+  if (!oauth_->authenticated() && !login_in_progress_ && !LoginAllowed()) return false;
+
+  retried = true;
+
+  return true;
 
 }
 
@@ -386,7 +410,7 @@ void OpenTidalCoverProvider::HandleSearchReply(QNetworkReply *reply, SearchReque
   if (!json_object_result.success()) {
     Error(json_object_result.error_message);
     // Try again after logging in, the search is not finished then.
-    if (login_in_progress_) {
+    if (RetryWithNewAccessToken(reply, search_request->retried)) {
       search_finished.dismiss();
       search_requests_queue_.prepend(make_shared<QueuedSearchRequest>(search_request));
       if (!timer_flush_requests_->isActive()) {
@@ -478,7 +502,7 @@ void OpenTidalCoverProvider::HandleAlbumCoverReply(QNetworkReply *reply, SearchR
   if (!json_object_result.success()) {
     Error(json_object_result.error_message);
     // Try again after logging in, keep the request in the search, so the search is not finished before it.
-    if (login_in_progress_) {
+    if (RetryWithNewAccessToken(reply, albumcover_request->retried)) {
       search_finished.dismiss();
       albumcover_requests_queue_.prepend(make_shared<QueuedAlbumCoverRequest>(search_request, albumcover_request));
       if (!timer_flush_requests_->isActive()) {
@@ -567,7 +591,7 @@ void OpenTidalCoverProvider::HandleArtworkReply(QNetworkReply *reply, SearchRequ
   if (!json_object_result.success()) {
     Error(json_object_result.error_message);
     // Try again after logging in, keep the request in the album cover request, so the search is not finished before it.
-    if (login_in_progress_) {
+    if (RetryWithNewAccessToken(reply, artwork_request->retried)) {
       search_finished.dismiss();
       artwork_requests_queue_.prepend(make_shared<QueuedArtworkRequest>(search_request, albumcover_request, artwork_request));
       if (!timer_flush_requests_->isActive()) {

@@ -57,29 +57,32 @@ class OpenTidalCoverProvider : public JsonCoverProvider {
  private:
   class ArtworkRequest {
    public:
-    explicit ArtworkRequest(const QString &_artwork_id) : artwork_id(_artwork_id) {}
+    explicit ArtworkRequest(const QString &_artwork_id) : artwork_id(_artwork_id), retried(false) {}
     QString artwork_id;
+    bool retried;
   };
   using ArtworkRequestPtr = SharedPtr<ArtworkRequest>;
 
   class AlbumCoverRequest {
    public:
-    explicit AlbumCoverRequest(const QString &_album_id, const QString &_album_title) : album_id(_album_id), album_title(_album_title) {}
+    explicit AlbumCoverRequest(const QString &_album_id, const QString &_album_title) : album_id(_album_id), album_title(_album_title), retried(false) {}
     QString album_id;
     QString album_title;
     QList<ArtworkRequestPtr> artwork_requests;
+    bool retried;
   };
   using AlbumCoverRequestPtr = SharedPtr<AlbumCoverRequest>;
 
   class SearchRequest {
    public:
-    explicit SearchRequest(const int _id, const QString &_artist, const QString &_album, const QString &_title) : id(_id), artist(_artist), album(_album), title(_title), finished(false) {}
+    explicit SearchRequest(const int _id, const QString &_artist, const QString &_album, const QString &_title) : id(_id), artist(_artist), album(_album), title(_title), retried(false), finished(false) {}
     int id;
     QString artist;
     QString album;
     QString title;
     QList<AlbumCoverRequestPtr> albumcover_requests;
     CoverProviderSearchResults results;
+    bool retried;
     bool finished;
   };
   using SearchRequestPtr = SharedPtr<SearchRequest>;
@@ -109,9 +112,12 @@ class OpenTidalCoverProvider : public JsonCoverProvider {
   using QueuedArtworkRequestPtr = SharedPtr<QueuedArtworkRequest>;
 
  private:
+  bool LoginAllowed() const;
   void LoginCheck();
   void Login();
   JsonObjectResult ParseJsonObject(QNetworkReply *reply);
+  // Returns true if a failed request should be sent again with a new access token, retried is set so it's only done once for each request.
+  bool RetryWithNewAccessToken(const QNetworkReply *reply, bool &retried) const;
   void SendSearchRequest(SearchRequestPtr request);
   void AddAlbumCoverRequest(SearchRequestPtr search_request, const QString &album_id, const QString &album_title);
   void SendAlbumCoverRequest(SearchRequestPtr search_request, AlbumCoverRequestPtr albumcover_request);

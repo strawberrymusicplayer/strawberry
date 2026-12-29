@@ -120,6 +120,10 @@ class JellyfinService : public StreamingService {
   // The URL of a resource path on the server, the server URL can have a path.
   static QUrl ServerUrl(const QUrl &server_url, const QString &ressource_path);
 
+  // Saves the server and user of the stored favorites in the settings, when they're not saved yet.
+  // Called before the server and user are changed in the settings, since favorites from before they were saved would otherwise be kept when they're changed while Jellyfin is disabled.
+  static void SaveFavoritesAccount();
+
   // The server accepted the access token, it's checked again before playing when it was not used for a while.
   void TokenValidated();
   bool TokenNeedsValidation() const;
@@ -286,6 +290,7 @@ class JellyfinService : public StreamingService {
   QUrl server_url_;
   QString username_;
   QString password_;
+  QString password_backend_;  // The credentials backend which was selected when the password was read.
   mutable QString device_id_;
   QString failed_password_;  // The password of the last failed login, setting it again doesn't allow automatic logins again.
   QString access_token_;
@@ -298,6 +303,7 @@ class JellyfinService : public StreamingService {
   bool enabled_;
 
   QList<QObject*> wait_for_exit_;
+  bool exited_;
 
   QList<QNetworkReply*> replies_;
 

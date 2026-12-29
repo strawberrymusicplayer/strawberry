@@ -25,10 +25,12 @@
 #include "boomanalyzer.h"
 
 #include <cmath>
+#include <algorithm>
 
 #include <QWidget>
 #include <QPixmap>
 #include <QPainter>
+#include <QPointF>
 #include <QPalette>
 #include <QColor>
 
@@ -74,24 +76,26 @@ void BoomAnalyzer::resizeEvent(QResizeEvent *e) {
   const int HEIGHT = height() - 2;
   const double h = 1.2 / HEIGHT;
 
-  bands_ = qMin(static_cast<int>(static_cast<double>(width() + 1) / (kColumnWidth + 1)) + 1, kMaxBandCount);
+  bands_ = std::min(static_cast<int>(static_cast<double>(width() + 1) / (kColumnWidth + 1)) + 1, kMaxBandCount);
   scope_.resize(static_cast<size_t>(bands_));
 
   F_ = static_cast<double>(HEIGHT) / (log10(256) * 1.1 /*<- max. amplitude*/);
 
-  barPixmap_ = QPixmap(kColumnWidth - 2, HEIGHT);
-  canvas_ = QPixmap(size());
+  barPixmap_ = CreatePixmap(kColumnWidth - 2, HEIGHT);
+  canvas_ = CreatePixmap(size());
   canvas_.fill(palette().color(QPalette::Window));
 
   QPainter p(&barPixmap_);
   for (int y = 0; y < HEIGHT; ++y) {
     const double F = static_cast<double>(y) * h;
 
-    p.setPen(QColor(qMax(0, 255 - static_cast<int>(229.0 * F)),
-                    qMax(0, 255 - static_cast<int>(229.0 * F)),
-                    qMax(0, 255 - static_cast<int>(191.0 * F))));
-    p.drawLine(0, y, kColumnWidth - 2, y);
+    // A rectangle covers the row exactly, a line with a pen is centered on the edge of the row on high DPI screens, so it covers half of two rows.
+    p.fillRect(0, y, kColumnWidth - 2, 1, QColor(std::max(0, 255 - static_cast<int>(229.0 * F)), std::max(0, 255 - static_cast<int>(229.0 * F)), std::max(0, 255 - static_cast<int>(191.0 * F))));
   }
+  p.end();
+
+  // The bars are drawn on the new canvas, so the analyzer keeps showing them while paused.
+  DrawCanvas();
 
 }
 
@@ -118,46 +122,46 @@ void BoomAnalyzer::analyze(QPainter &p, const Scope &scope, const bool new_frame
     return;
   }
 
-  const uint MAX_HEIGHT = static_cast<uint>(height() - 1);
-
   interpolate(scope, scope_);
-
-  for (size_t i = 0; i < static_cast<size_t>(bands_); ++i) {
-    double h = log10(scope_[i] * 256.0) * F_;
-
-    h = std::min(h, static_cast<double>(MAX_HEIGHT));
-
-    if (h > bar_height_[i]) {
-      bar_height_[i] = h;
-
-      if (h > peak_height_[i]) {
-        peak_height_[i] = h;
-        peak_speed_[i] = 0.01;
-      }
-      else {
-        goto peak_handling;
-      }
-    }
-    else {
-      if (bar_height_[i] > 0.0) {
-        bar_height_[i] -= K_barHeight_;  // 1.4
-        bar_height_[i] = std::max(0.0, bar_height_[i]);
-      }
-
-      peak_handling:
-
-      if (peak_height_[i] > 0.0) {
-        peak_height_[i] -= peak_speed_[i];
-        peak_speed_[i] *= F_peakSpeed_;  // 1.12
-
-        peak_height_[i] = std::max(bar_height_[i], peak_height_[i]);
-        peak_height_[i] = std::max(0.0, peak_height_[i]);
-      }
-    }
-  }
+  UpdateHeights();
 
   DrawCanvas();
   p.drawPixmap(0, 0, canvas_);
+
+}
+
+double BoomAnalyzer::BarHeight(const float value) const {
+
+  const uint max_height = static_cast<uint>(height() - 1);
+  return std::min(log10(value * 256.0) * F_, static_cast<double>(max_height));
+
+}
+
+void BoomAnalyzer::UpdateHeights() {
+
+  for (size_t i = 0; i < static_cast<size_t>(bands_); ++i) {
+    const double h = BarHeight(scope_[i]);
+
+    if (h > bar_height_[i]) {
+      bar_height_[i] = h;
+      // A new peak is kept at the top of the bar, and starts to fall slowly with the next frame.
+      if (h > peak_height_[i]) {
+        peak_height_[i] = h;
+        peak_speed_[i] = 0.01;
+        continue;
+      }
+    }
+    else if (bar_height_[i] > 0.0) {
+      bar_height_[i] = std::max(0.0, bar_height_[i] - K_barHeight_);
+    }
+
+    // The peak falls faster and faster, but not below the bar.
+    if (peak_height_[i] > 0.0) {
+      peak_height_[i] -= peak_speed_[i];
+      peak_speed_[i] *= F_peakSpeed_;
+      peak_height_[i] = std::max(0.0, std::max(bar_height_[i], peak_height_[i]));
+    }
+  }
 
 }
 
@@ -171,15 +175,13 @@ void BoomAnalyzer::DrawCanvas() {
   int x = 0;
   for (size_t i = 0; i < static_cast<size_t>(bands_); ++i, x += kColumnWidth + 1) {
     int y = height() - static_cast<int>(bar_height_[i]);
-    canvas_painter.drawPixmap(x + 1, y, barPixmap_, 0, y, -1, -1);
-    canvas_painter.setPen(palette().color(QPalette::Active, QPalette::Highlight));
+    canvas_painter.drawPixmap(QPointF(x + 1, y), barPixmap_, PixmapRect(barPixmap_, 0, y, -1, -1));
     if (bar_height_[i] > 0) {
-      canvas_painter.drawRect(x, y, kColumnWidth - 1, height() - y - 1);
+      DrawPixelOutline(canvas_painter, x, y, kColumnWidth - 1, height() - y - 1, palette().color(QPalette::Active, QPalette::Highlight));
     }
 
     y = height() - static_cast<int>(peak_height_[i]);
-    canvas_painter.setPen(palette().color(QPalette::Midlight));
-    canvas_painter.drawLine(x, y, x + kColumnWidth - 1, y);
+    DrawPixelLine(canvas_painter, x, x + kColumnWidth - 1, y, palette().color(QPalette::Midlight));
   }
 
 }

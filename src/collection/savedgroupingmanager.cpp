@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2015, Nick Lanham <nick@afternight.org>
- * Copyright 2019-2022, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -83,6 +83,43 @@ QString SavedGroupingManager::GetSavedGroupingsSettingsGroup(const QString &sett
   }
 
   return QLatin1String(kSavedGroupingsSettingsGroup) + QLatin1Char('_') + settings_group;
+
+}
+
+QString SavedGroupingManager::SettingsKey(const QString &name) {
+
+  QString key = QString::fromLatin1(QUrl::toPercentEncoding(name));
+
+  // The groupings are saved next to the version, so a grouping called "version" would replace it, and then all the groupings would be removed as an old format.
+  // The first character is also percent-encoded then, which is decoded to the same name.
+  // The keys of the settings are only case-insensitive on Windows, the keys of the other names are kept, so the groupings saved before are still found.
+#ifdef Q_OS_WIN
+  constexpr Qt::CaseSensitivity case_sensitivity = Qt::CaseInsensitive;
+#else
+  constexpr Qt::CaseSensitivity case_sensitivity = Qt::CaseSensitive;
+#endif
+  if (key.compare(QLatin1String(kVersion), case_sensitivity) == 0) {
+    key = QString::fromLatin1(QUrl::toPercentEncoding(key.left(1), QByteArray(), key.left(1).toLatin1())) + key.mid(1);
+  }
+
+  return key;
+
+}
+
+void SavedGroupingManager::SaveGrouping(QSettings &s, const QString &name, const QByteArray &grouping) {
+
+  // A grouping with the same name can be saved with another key, like "Version", which was saved with its first character percent-encoded on all platforms before.
+  // The other key is removed first, it can be the same key on Windows, where the keys are case-insensitive.
+  const QString key = SettingsKey(name);
+  const QStringList keys = s.childKeys();
+  for (const QString &saved_key : keys) {
+    if (saved_key != key && saved_key != QLatin1String(kVersion) && QUrl::fromPercentEncoding(saved_key.toUtf8()) == name) {
+      s.remove(saved_key);
+    }
+  }
+
+  s.setValue(kVersion, u"1"_s);
+  s.setValue(key, grouping);
 
 }
 

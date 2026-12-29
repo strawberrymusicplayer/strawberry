@@ -21,6 +21,7 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <utility>
 #include <functional>
 #include <memory>
@@ -32,6 +33,8 @@
 #include <QThread>
 #include <QtConcurrentRun>
 #include <QAbstractItemModel>
+#include <QPersistentModelIndex>
+#include <QPointer>
 #include <QDir>
 #include <QList>
 #include <QVariant>
@@ -77,6 +80,9 @@
 #ifdef Q_OS_MACOS
 #  include "macosdevicelister.h"
 #endif
+#ifdef Q_OS_WIN32
+#  include "win32devicelister.h"
+#endif
 #ifdef HAVE_GPOD
 #  include "gpoddevice.h"
 #endif
@@ -89,13 +95,13 @@ const int DeviceManager::kDeviceIconOverlaySize = 16;
 
 DeviceManager::DeviceManager(const SharedPtr<TaskManager> task_manager,
                              const SharedPtr<Database> database,
-                             const SharedPtr<TagReaderClient> tagreader_client,
+                             const SharedPtr<TaggerClient> tagger_client,
                              const SharedPtr<AlbumCoverLoader> albumcover_loader,
                              QObject *parent)
     : SimpleTreeModel<DeviceInfo>(new DeviceInfo(this), parent),
       task_manager_(task_manager),
       database_(database),
-      tagreader_client_(tagreader_client),
+      tagger_client_(tagger_client),
       albumcover_loader_(albumcover_loader),
       not_connected_overlay_(IconLoader::Load(u"edit-delete"_s)) {
 
@@ -131,6 +137,9 @@ DeviceManager::DeviceManager(const SharedPtr<TaskManager> task_manager,
 #ifdef Q_OS_MACOS
   AddLister(new MacOsDeviceLister);
 #endif
+#ifdef Q_OS_WIN32
+  AddLister(new Win32DeviceLister);
+#endif
 
 #ifdef HAVE_AUDIOCD
   AddDeviceClass<CDDADevice>();
@@ -159,6 +168,9 @@ DeviceManager::~DeviceManager() {
   }
   listers_.clear();
 
+  // A device which failed to connect, and was not deleted yet, is removed from the database when it's deleted, that's done now, while the members used for it still exist.
+  failed_devices_.clear();
+
   delete root_;
   root_ = nullptr;
 
@@ -183,6 +195,18 @@ void DeviceManager::CloseDevices() {
     if (wait_for_exit_.contains(&*failed_device)) continue;
     wait_for_exit_ << &*failed_device;
     QObject::connect(&*failed_device, &ConnectedDevice::destroyed, this, &DeviceManager::DeviceDestroyed);
+  }
+  // Devices which are unmounted when they are no longer used are already closed, wait until they are deleted, so the listers are closed after the unmount was requested.
+  for (const PendingUnmount &pending_unmount : std::as_const(pending_unmounts_)) {
+    if (!pending_unmount.connected_device || wait_for_exit_.contains(pending_unmount.connected_device.data())) continue;
+    wait_for_exit_ << pending_unmount.connected_device.data();
+    QObject::connect(pending_unmount.connected_device.data(), &ConnectedDevice::destroyed, this, &DeviceManager::DeviceDestroyed);
+  }
+  // Devices which were forgotten while they were still used are removed from the database when they are deleted, wait until then, otherwise they would be remembered after a restart.
+  for (ConnectedDevice *forgotten_device : std::as_const(forgotten_devices_in_use_)) {
+    if (wait_for_exit_.contains(forgotten_device)) continue;
+    wait_for_exit_ << forgotten_device;
+    QObject::connect(forgotten_device, &ConnectedDevice::destroyed, this, &DeviceManager::DeviceDestroyed);
   }
   if (wait_for_exit_.isEmpty()) CloseListers();
 
@@ -237,6 +261,9 @@ void DeviceManager::DeviceDestroyed() {
   ConnectedDevice *connected_device = static_cast<ConnectedDevice*>(sender());
   if (!wait_for_exit_.contains(connected_device) || !backend_) return;
 
+  // The unmount of a device which was closed to unmount it, after exiting started, is requested before the listers are closed, otherwise it is requested on a lister which was already closed.
+  FinishPendingUnmount(connected_device);
+
   wait_for_exit_.removeAll(connected_device);
   if (wait_for_exit_.isEmpty()) CloseListers();
 
@@ -267,6 +294,7 @@ void DeviceManager::AddDevicesFromDB(const DeviceDatabaseBackend::DeviceList &de
       device_info->friendly_name_ = device.friendly_name_;
       device_info->transcode_mode_ = device.transcode_mode_;
       device_info->transcode_format_ = device.transcode_format_;
+      device_info->albumcover_options_ = device.albumcover_options_;
       device_info->icon_name_ = device.icon_name_;
       device_info->InitIcon();
       const QModelIndex idx = ItemToIndex(device_info);
@@ -352,7 +380,10 @@ QVariant DeviceManager::data(const QModelIndex &idx, int role) const {
 
     case MusicStorage::Role_Storage:
       if (!device_info->device_ && device_info->database_id_ != -1) {
-        const_cast<DeviceManager*>(this)->Connect(device_info);
+        // Connect() can show a warning, while the device can be removed from the model, so the device it returns is used.
+        const SharedPtr<ConnectedDevice> connected_device = const_cast<DeviceManager*>(this)->Connect(device_info);
+        if (!connected_device) return QVariant();
+        return QVariant::fromValue<SharedPtr<MusicStorage>>(connected_device);
       }
       if (!device_info->device_) return QVariant();
       return QVariant::fromValue<SharedPtr<MusicStorage>>(device_info->device_);
@@ -360,15 +391,22 @@ QVariant DeviceManager::data(const QModelIndex &idx, int role) const {
     case MusicStorage::Role_StorageForceConnect:
       if (!device_info->BestBackend()) return QVariant();
       if (!device_info->device_) {
-        if (device_info->database_id_ == -1 && !device_info->BestBackend()->lister_->DeviceNeedsMount(device_info->BestBackend()->unique_id_)) {
+        // A device which is not attached has no lister, Connect() doesn't connect it.
+        if (device_info->database_id_ == -1 && device_info->BestBackend()->lister_ && !device_info->BestBackend()->lister_->DeviceNeedsMount(device_info->BestBackend()->unique_id_)) {
           if (device_info->BestBackend()->lister_->AskForScan(device_info->BestBackend()->unique_id_)) {
+            // The device can be removed from the model, which deletes it, while the dialog is open.
+            const QPersistentModelIndex persistent_idx(idx);
             ScopedPtr<QMessageBox> dialog(new QMessageBox(QMessageBox::Information, tr("Connect device"), tr("This is the first time you have connected this device.  Strawberry will now scan the device to find music files - this may take some time."), QMessageBox::Cancel));
             QPushButton *pushbutton = dialog->addButton(tr("Connect device"), QMessageBox::AcceptRole);
             dialog->exec();
             if (dialog->clickedButton() != pushbutton) return QVariant();
+            if (!persistent_idx.isValid()) return QVariant();
           }
         }
-        const_cast<DeviceManager*>(this)->Connect(device_info);
+        // Connect() can show a warning, while the device can be removed from the model, so the device it returns is used.
+        const SharedPtr<ConnectedDevice> connected_device = const_cast<DeviceManager*>(this)->Connect(device_info);
+        if (!connected_device) return QVariant();
+        return QVariant::fromValue<SharedPtr<MusicStorage>>(connected_device);
       }
       if (!device_info->device_) return QVariant();
       return QVariant::fromValue<SharedPtr<MusicStorage>>(device_info->device_);
@@ -388,6 +426,15 @@ QVariant DeviceManager::data(const QModelIndex &idx, int role) const {
 
     case Role_TranscodeFormat:
       return static_cast<int>(device_info->transcode_format_);
+
+    case Role_AlbumCoverCopy:
+      return device_info->albumcover_options_.copy;
+
+    case Role_AlbumCoverType:
+      return static_cast<int>(device_info->albumcover_options_.type);
+
+    case Role_AlbumCoverMaxSize:
+      return device_info->albumcover_options_.max_size;
 
     case Role_SongCount:
       if (!device_info->device_) return QVariant();
@@ -516,6 +563,16 @@ void DeviceManager::PhysicalDeviceRemoved(const QString &id) {
 
   qLog(Info) << "Device removed:" << id;
 
+  // A device which is unmounted when it is no longer used is not attached any more, so when it is attached again, that is not unmounted.
+  for (QHash<ConnectedDevice*, PendingUnmount>::iterator it = pending_unmounts_.begin(); it != pending_unmounts_.end();) {
+    if (it->lister == lister && it->unique_id == id) {
+      it = pending_unmounts_.erase(it);
+    }
+    else {
+      ++it;
+    }
+  }
+
   DeviceInfo *device_info = FindDeviceById(id);
   if (!device_info) return;
 
@@ -548,7 +605,8 @@ void DeviceManager::PhysicalDeviceRemoved(const QString &id) {
       }
     }
 
-    if (device_info->backends_.isEmpty()) {
+    // The other backends can be without a lister, like backends of a device which was forgotten, which were not attached, then the device is not attached any more either.
+    if (std::none_of(device_info->backends_.cbegin(), device_info->backends_.cend(), [](const DeviceInfo::Backend &backend) { return backend.lister_ != nullptr; })) {
       beginRemoveRows(ItemToIndex(root_), idx.row(), idx.row());
       root_->Delete(device_info->row);
       endRemoveRows();
@@ -560,12 +618,22 @@ void DeviceManager::PhysicalDeviceRemoved(const QString &id) {
 void DeviceManager::PhysicalDeviceChanged(const QString &id) {
 
   DeviceLister *lister = qobject_cast<DeviceLister*>(sender());
-  Q_UNUSED(lister);
+  if (!lister) return;
 
   DeviceInfo *device_info = FindDeviceById(id);
   if (!device_info) return;
 
-  // TODO
+  // Refresh the name, capacity and icon if they come from this lister, but keep them for devices saved in the database, the user can change the name and icon of those.
+  const DeviceInfo::Backend *backend = device_info->BestBackend();
+  if (device_info->database_id_ == -1 && backend && backend->lister_ == lister && backend->unique_id_ == id) {
+    device_info->friendly_name_ = lister->MakeFriendlyName(id);
+    device_info->size_ = lister->DeviceCapacity(id);
+    device_info->LoadIcon(lister->DeviceIcons(id), device_info->friendly_name_);
+  }
+
+  // Free space is read from the lister, so this also updates it for saved devices.
+  const QModelIndex idx = ItemToIndex(device_info);
+  if (idx.isValid()) Q_EMIT dataChanged(idx, idx);
 
 }
 
@@ -590,6 +658,11 @@ SharedPtr<ConnectedDevice> DeviceManager::Connect(DeviceInfo *device_info) {
     return device_info->device_;
   }
 
+  if (UnmountPending(device_info)) {  // Still used after it was closed to unmount it
+    qLog(Info) << "Not connecting" << device_info->friendly_name_ << "it is unmounted when it is no longer used";
+    return SharedPtr<ConnectedDevice>();
+  }
+
   if (!device_info->BestBackend() || !device_info->BestBackend()->lister_) {  // Not physically connected
     return SharedPtr<ConnectedDevice>();
   }
@@ -599,19 +672,13 @@ SharedPtr<ConnectedDevice> DeviceManager::Connect(DeviceInfo *device_info) {
     return SharedPtr<ConnectedDevice>();
   }
 
-  const bool first_time = device_info->database_id_ == -1;
-  if (first_time) {
-    // We haven't stored this device in the database before
-    device_info->database_id_ = backend_->AddDevice(device_info->SaveToDb());
-    // Without the database row and the device's tables, the device's songs can't be stored, the error is reported by the database.
-    if (device_info->database_id_ == -1) {
-      return SharedPtr<ConnectedDevice>();
-    }
-  }
-
   // Get the device URLs
   const QList<QUrl> urls = device_info->BestBackend()->lister_->MakeDeviceUrls(device_info->BestBackend()->unique_id_);
   if (urls.isEmpty()) return SharedPtr<ConnectedDevice>();
+
+  // The device can be removed from the model, which deletes it, while a warning is shown.
+  const QPersistentModelIndex persistent_idx = ItemToIndex(device_info);
+  bool warning_shown = false;
 
   // Take the first URL that we have a handler for
   QUrl device_url;
@@ -627,6 +694,7 @@ SharedPtr<ConnectedDevice> DeviceManager::Connect(DeviceInfo *device_info) {
     // If we get here it means that this URL scheme wasn't supported.
     // If it was "ipod" or "mtp" then the user compiled out support and the device won't work properly.
     if (url.scheme() == "mtp"_L1 || url.scheme() == "gphoto2"_L1) {
+      warning_shown = true;
       if (QMessageBox::critical(nullptr, tr("This device will not work properly"),
           tr("This is an MTP device, but you compiled Strawberry without libmtp support.") + u"  "_s +
           tr("If you continue, this device will work slowly and songs copied to it may not work."),
@@ -635,6 +703,7 @@ SharedPtr<ConnectedDevice> DeviceManager::Connect(DeviceInfo *device_info) {
     }
 
     if (url.scheme() == "ipod"_L1) {
+      warning_shown = true;
       if (QMessageBox::critical(nullptr, tr("This device will not work properly"),
           tr("This is an iPod, but you compiled Strawberry without libgpod support.") + "  "_L1 +
           tr("If you continue, this device will work slowly and songs copied to it may not work."),
@@ -655,6 +724,25 @@ SharedPtr<ConnectedDevice> DeviceManager::Connect(DeviceInfo *device_info) {
     return SharedPtr<ConnectedDevice>();
   }
 
+  if (warning_shown) {
+    if (!persistent_idx.isValid()) return SharedPtr<ConnectedDevice>();
+    // The device can also have been connected or disconnected meanwhile.
+    if (device_info->device_) return device_info->device_;
+    if (!device_info->BestBackend() || !device_info->BestBackend()->lister_) return SharedPtr<ConnectedDevice>();
+    // Or closed to unmount it, while it is still used.
+    if (UnmountPending(device_info)) return SharedPtr<ConnectedDevice>();
+  }
+
+  // The device is stored in the database when it's connected the first time, only after it's known that it can be connected, otherwise a device which was not connected would be remembered.
+  const bool first_time = device_info->database_id_ == -1;
+  if (first_time) {
+    device_info->database_id_ = backend_->AddDevice(device_info->SaveToDb());
+    // Without the database row and the device's tables, the device's songs can't be stored, the error is reported by the database.
+    if (device_info->database_id_ == -1) {
+      return SharedPtr<ConnectedDevice>();
+    }
+  }
+
   QMetaObject meta_object = device_classes_.value(device_url.scheme());
   QObject *instance = meta_object.newInstance(
       Q_ARG(QUrl, device_url),
@@ -663,7 +751,7 @@ SharedPtr<ConnectedDevice> DeviceManager::Connect(DeviceInfo *device_info) {
       Q_ARG(DeviceManager*, this),
       Q_ARG(SharedPtr<TaskManager>, task_manager_),
       Q_ARG(SharedPtr<Database>, database_),
-      Q_ARG(SharedPtr<TagReaderClient>, tagreader_client_),
+      Q_ARG(SharedPtr<TaggerClient>, tagger_client_),
       Q_ARG(SharedPtr<AlbumCoverLoader>, albumcover_loader_),
       Q_ARG(int, device_info->database_id_),
       Q_ARG(bool, first_time));
@@ -672,13 +760,21 @@ SharedPtr<ConnectedDevice> DeviceManager::Connect(DeviceInfo *device_info) {
   if (!connected_device) {
     qLog(Warning) << "Could not create device for" << device_url.toString();
     delete instance;
+    if (first_time) {
+      backend_->RemoveDevice(device_info->database_id_);
+      device_info->database_id_ = -1;
+    }
     return nullptr;
   }
 
   bool result = connected_device->Init();
   if (!result) {
     qLog(Warning) << "Could not connect to device" << device_url.toString();
-    CloseFailedDevice(connected_device);
+    // A device connected the first time is removed from the database again, after the device was closed, since its collection backend can still use the device's tables until then.
+    CloseFailedDevice(connected_device, first_time ? device_info->database_id_ : -1);
+    if (first_time) {
+      device_info->database_id_ = -1;
+    }
     return SharedPtr<ConnectedDevice>();
   }
   device_info->device_ = connected_device;
@@ -700,16 +796,24 @@ SharedPtr<ConnectedDevice> DeviceManager::Connect(DeviceInfo *device_info) {
 
 }
 
-void DeviceManager::CloseFailedDevice(SharedPtr<ConnectedDevice> connected_device) {
+void DeviceManager::CloseFailedDevice(SharedPtr<ConnectedDevice> connected_device, const int remove_database_id) {
 
   // The collection backend of the device lives in the database thread, and can have queued queries, like counting the songs.
   // Close the device, which moves the backend back to this thread after the queued queries, and keep the device until then, instead of deleting it while a query can still use the backend.
   failed_devices_ << connected_device;
   ConnectedDevice *failed_device = &*connected_device;
+  // The device's tables are removed when the device was deleted, after its songs which are still loaded in the thread pool were loaded, like it's done for a forgotten device.
+  if (remove_database_id != -1) {
+    forgotten_devices_in_use_.insert(failed_device);
+    QObject::connect(failed_device, &QObject::destroyed, this, [this, failed_device, remove_database_id]() {
+      forgotten_devices_in_use_.remove(failed_device);
+      backend_->RemoveDevice(remove_database_id);
+    });
+  }
   QObject::connect(failed_device, &ConnectedDevice::DeviceCloseFinished, this, [this, failed_device]() {
     // Delete the device after it finished emitting the signal.
     QMetaObject::invokeMethod(this, [this, failed_device]() {
-      failed_devices_.removeIf([failed_device](const SharedPtr<ConnectedDevice> &device) { return &*device == failed_device; });
+      failed_devices_.removeIf([failed_device](const SharedPtr<ConnectedDevice> device) { return &*device == failed_device; });
     }, Qt::QueuedConnection);
   });
   connected_device->Close();
@@ -725,9 +829,11 @@ void DeviceManager::DeviceConnectFinished(const QString &id, const bool success)
   if (!idx.isValid()) return;
 
   if (success) {
+    if (device_info->device_) device_info->device_->set_connected();
     Q_EMIT DeviceConnected(idx);
   }
   else {
+    // A device connected the first time, which can also fail after it was created, like MTP devices and iPods, is removed from the database again when it was closed, see DeviceCloseFinished().
     device_info->device_->Close();
   }
 
@@ -738,26 +844,76 @@ void DeviceManager::DeviceCloseFinished(const QString &id) {
   DeviceInfo *device_info = FindDeviceById(id);
   if (!device_info) return;
 
-  device_info->device_.reset();
+  // The device can still be used, like for copying or deleting files, it is kept until then.
+  SharedPtr<ConnectedDevice> connected_device = std::move(device_info->device_);
 
   // Unmounting and forgetting only apply to this close, the device info is kept while the device is still attached or remembered, so a later close must not unmount or forget the device again.
   const bool unmount = device_info->unmount_;
-  const bool forget = device_info->forget_;
+  // A device connected the first time which didn't finish connecting, because connecting failed, or it was closed while connecting, like when it was unplugged while the songs of an MTP device or iPod were loaded, is not remembered.
+  const bool forget = device_info->forget_ || (connected_device && connected_device->first_time() && !connected_device->connected());
   device_info->unmount_ = false;
   device_info->forget_ = false;
 
-  QModelIndex idx = ItemToIndex(device_info);
+  const QModelIndex idx = ItemToIndex(device_info);
   if (!idx.isValid()) return;
 
-  Q_EMIT DeviceDisconnected(idx);
-  Q_EMIT dataChanged(idx, idx);
-
+  // The unmount is pending before the device is reported as disconnected, otherwise it can be connected again while it is reported, and that is unmounted when the old device is no longer used.
   if (unmount && device_info->BestBackend() && device_info->BestBackend()->lister_) {
-    device_info->BestBackend()->lister_->UnmountDeviceAsync(device_info->BestBackend()->unique_id_);
+    DeviceLister *lister = device_info->BestBackend()->lister_;
+    const QString unique_id = device_info->BestBackend()->unique_id_;
+    // Files can still be copied to the device or deleted from it, so it is unmounted when the device was deleted, which is right away when it is not used any more, otherwise it is unmounted in the middle of copying.
+    if (connected_device) {
+      // Until then, the device is not connected again, and removing it again doesn't unmount it right away, otherwise the device is unmounted while it is still used.
+      ConnectedDevice *pending_device = &*connected_device;
+      pending_unmounts_.insert(pending_device, PendingUnmount{connected_device.get(), lister, unique_id});
+      QObject::connect(pending_device, &QObject::destroyed, this, [this, pending_device]() { FinishPendingUnmount(pending_device); });
+    }
+    else {
+      lister->UnmountDeviceAsync(unique_id);
+    }
   }
 
+  // The device is removed from the database before it's reported as disconnected, otherwise it can be connected again while it's reported, and the new device would use the database entry which is removed.
   if (forget) {
-    RemoveFromDB(device_info, idx);
+    RemoveFromDB(device_info, connected_device);
+  }
+
+  // The device can be connected again while it's reported, and removed while a warning is shown for it then, the device info is deleted when it's not remembered, so it's found again with the index.
+  const QPersistentModelIndex persistent_idx(idx);
+
+  Q_EMIT DeviceDisconnected(idx);
+  if (!persistent_idx.isValid()) return;
+
+  Q_EMIT dataChanged(persistent_idx, persistent_idx);
+  if (!persistent_idx.isValid()) return;
+
+  device_info = IndexToItem(persistent_idx);
+  if (!device_info) return;
+
+  // When the device was connected again while it was reported, it was added to the database again, and it's kept.
+  if (forget && device_info->database_id_ == -1 && !device_info->device_) {
+    RemoveForgottenDevice(device_info, persistent_idx);
+  }
+
+}
+
+bool DeviceManager::UnmountPending(const DeviceInfo *device_info) const {
+
+  return std::any_of(pending_unmounts_.cbegin(), pending_unmounts_.cend(), [device_info](const PendingUnmount &pending_unmount) {
+    return std::any_of(device_info->backends_.cbegin(), device_info->backends_.cend(), [&pending_unmount](const DeviceInfo::Backend &backend) {
+      return backend.unique_id_ == pending_unmount.unique_id;
+    });
+  });
+
+}
+
+void DeviceManager::FinishPendingUnmount(ConnectedDevice *connected_device) {
+
+  // The pointer is only used as a key, the device is deleted.
+  // The device was removed while it was used, then the unmount is not pending any more, and a device attached after that is not unmounted.
+  const PendingUnmount pending_unmount = pending_unmounts_.take(connected_device);
+  if (pending_unmount.lister) {
+    pending_unmount.lister->UnmountDeviceAsync(pending_unmount.unique_id);
   }
 
 }
@@ -828,15 +984,35 @@ void DeviceManager::Forget(const QModelIndex &idx) {
     Disconnect(device_info, idx);
   }
   else {
-    RemoveFromDB(device_info, idx);
+    RemoveFromDB(device_info);
+    RemoveForgottenDevice(device_info, idx);
   }
 
 }
 
-void DeviceManager::RemoveFromDB(DeviceInfo *device_info, const QModelIndex &idx) {
+void DeviceManager::RemoveFromDB(DeviceInfo *device_info, const SharedPtr<ConnectedDevice> connected_device) {
 
-  backend_->RemoveDevice(device_info->database_id_);
+  const int database_id = device_info->database_id_;
   device_info->database_id_ = -1;
+  if (database_id == -1) return;
+
+  // The device can still be used, like for copying files to it, then its songs are still written to its tables, so they're removed when the device was deleted, which is right away when it's not used any more.
+  // The device info doesn't have the database entry any more, so a device connected again gets a new one.
+  if (connected_device) {
+    ConnectedDevice *forgotten_device = &*connected_device;
+    forgotten_devices_in_use_.insert(forgotten_device);
+    QObject::connect(forgotten_device, &QObject::destroyed, this, [this, forgotten_device, database_id]() {
+      forgotten_devices_in_use_.remove(forgotten_device);
+      backend_->RemoveDevice(database_id);
+    });
+  }
+  else {
+    backend_->RemoveDevice(database_id);
+  }
+
+}
+
+void DeviceManager::RemoveForgottenDevice(DeviceInfo *device_info, const QModelIndex &idx) {
 
   if (!device_info->BestBackend() || !device_info->BestBackend()->lister_) {  // It's not attached any more so remove it from the list
     beginRemoveRows(ItemToIndex(root_), idx.row(), idx.row());
@@ -853,7 +1029,7 @@ void DeviceManager::RemoveFromDB(DeviceInfo *device_info, const QModelIndex &idx
 
 }
 
-void DeviceManager::SetDeviceOptions(const QModelIndex &idx, const QString &friendly_name, const QString &icon_name, const MusicStorage::TranscodeMode mode, const Song::FileType format) {
+void DeviceManager::SetDeviceOptions(const QModelIndex &idx, const QString &friendly_name, const QString &icon_name, const MusicStorage::TranscodeMode mode, const Song::FileType format, const MusicStorage::AlbumCoverOptions &albumcover_options) {
 
   if (!idx.isValid()) return;
 
@@ -864,11 +1040,12 @@ void DeviceManager::SetDeviceOptions(const QModelIndex &idx, const QString &frie
   device_info->LoadIcon(QVariantList() << icon_name, friendly_name);
   device_info->transcode_mode_ = mode;
   device_info->transcode_format_ = format;
+  device_info->albumcover_options_ = albumcover_options;
 
   Q_EMIT dataChanged(idx, idx);
 
   if (device_info->database_id_ != -1) {
-    backend_->SetDeviceOptions(device_info->database_id_, friendly_name, icon_name, mode, format);
+    backend_->SetDeviceOptions(device_info->database_id_, friendly_name, icon_name, mode, format, albumcover_options);
   }
 
 }
@@ -904,12 +1081,7 @@ void DeviceManager::TasksChanged() {
 
     DeviceInfo *device_info = IndexToItem(idx);
     if (!device_info) continue;
-    if (task.progress_max) {
-      device_info->task_percentage_ = static_cast<int>(static_cast<float>(task.progress) / static_cast<float>(task.progress_max) * 100);
-    }
-    else {
-      device_info->task_percentage_ = 0;
-    }
+    device_info->task_percentage_ = std::max(task.percentage(), 0);
 
     Q_EMIT dataChanged(idx, idx);
     finished_tasks.removeAll(idx);
@@ -946,11 +1118,14 @@ void DeviceManager::Unmount(const QModelIndex &idx) {
   DeviceInfo *device_info = IndexToItem(idx);
   if (!device_info) return;
 
-  if (device_info->database_id_ != -1 && !device_info->device_) return;
-
+  // A saved device which is attached but not connected is unmounted by its lister too.
   if (device_info->device_) {
     device_info->unmount_ = true;
     Disconnect(device_info, idx);
+  }
+  // The device is already unmounted when it is no longer used.
+  else if (UnmountPending(device_info)) {
+    return;
   }
   else if (device_info->BestBackend() && device_info->BestBackend()->lister_) {
     device_info->BestBackend()->lister_->UnmountDeviceAsync(device_info->BestBackend()->unique_id_);

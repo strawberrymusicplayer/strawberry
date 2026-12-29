@@ -30,6 +30,7 @@
 #include <QWidget>
 #include <QPixmap>
 #include <QPainter>
+#include <QPointF>
 #include <QPalette>
 #include <QColor>
 
@@ -73,14 +74,14 @@ void BlockAnalyzer::resizeEvent(QResizeEvent *e) {
 
   QWidget::resizeEvent(e);
 
-  background_ = QPixmap(size());
-  canvas_ = QPixmap(size());
+  background_ = CreatePixmap(size());
+  canvas_ = CreatePixmap(size());
 
   const int oldRows = rows_;
 
   // all is explained in analyze()..
   // +1 to counter -1 in maxSizes, trust me we need this!
-  columns_ = qMin(static_cast<int>(static_cast<double>(width() + 1) / (kWidth + 1)) + 1, kMaxColumns);
+  columns_ = std::min(static_cast<int>(static_cast<double>(width() + 1) / (kWidth + 1)) + 1, kMaxColumns);
   rows_ = static_cast<int>(static_cast<double>(height() + 1) / (kHeight + 1));
 
   // this is the y-offset for drawing from the top of the widget
@@ -88,10 +89,11 @@ void BlockAnalyzer::resizeEvent(QResizeEvent *e) {
 
   scope_.resize(static_cast<size_t>(columns_));
 
-  if (rows_ != oldRows) {
-    barpixmap_ = QPixmap(kWidth, rows_ * (kHeight + 1));
+  if (rows_ != oldRows || barpixmap_.devicePixelRatio() != canvas_.devicePixelRatio()) {
+    barpixmap_ = CreatePixmap(kWidth, rows_ * (kHeight + 1));
+    topbarpixmap_ = CreatePixmap(kWidth, kHeight);
 
-    std::fill(fade_bars_.begin(), fade_bars_.end(), QPixmap(kWidth, rows_ * (kHeight + 1)));
+    std::fill(fade_bars_.begin(), fade_bars_.end(), CreatePixmap(kWidth, rows_ * (kHeight + 1)));
 
     yscale_.resize(rows_ + 1);
 
@@ -108,6 +110,12 @@ void BlockAnalyzer::resizeEvent(QResizeEvent *e) {
   }
 
   drawBackground();
+
+  // The new canvas isn't initialized, and it's drawn when the analyzer is painted before the next frame, like right after the resize, so it shows the background until then.
+  if (!canvas_.isNull()) {
+    QPainter canvas_painter(&canvas_);
+    canvas_painter.drawPixmap(0, 0, background_);
+  }
 
 }
 
@@ -191,16 +199,17 @@ void BlockAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame) {
       --fade_intensity_[x];
       const int offset = fade_intensity_.value(x);
       const int y2 = y_ + (fade_pos_.value(x) * (kHeight + 1));
-      canvas_painter.drawPixmap(static_cast<int>(x) * (kWidth + 1), y2, fade_bars_[offset], 0, 0, kWidth, height() - y2);
+      canvas_painter.drawPixmap(QPointF(static_cast<qreal>(x) * (kWidth + 1), y2), fade_bars_[offset], PixmapRect(fade_bars_[offset], 0, 0, kWidth, height() - y2));
     }
 
     if (fade_intensity_.at(x) == 0) fade_pos_[x] = rows_;
 
     // REMEMBER: y is a number from 0 to rows_, 0 means all blocks are glowing, rows_ means none are
-    canvas_painter.drawPixmap(static_cast<int>(x) * (kWidth + 1), static_cast<int>(y) * (kHeight + 1) + y_, *bar(), 0, static_cast<int>(y) * (kHeight + 1), bar()->width(), bar()->height());
+    canvas_painter.drawPixmap(QPointF(static_cast<qreal>(x) * (kWidth + 1), static_cast<qreal>(y) * (kHeight + 1) + y_), *bar(), PixmapRect(*bar(), 0, static_cast<qreal>(y) * (kHeight + 1), -1, -1));
   }
 
-  for (int x = 0; x < store_.size(); ++x) {
+  // Only the columns which fit in the widget are drawn, store_ has room for the maximum number of columns.
+  for (int x = 0; x < columns_; ++x) {
     canvas_painter.drawPixmap(x * (kWidth + 1), static_cast<int>(store_[x]) * (kHeight + 1) + y_, topbarpixmap_);
   }
 
@@ -243,8 +252,7 @@ static inline void adjustToLimits(const int b, int &f, int &amount) {
  * It won't modify the hue of fg unless absolutely necessary
  * @return the adjusted form of fg
  */
-QColor ensureContrast(const QColor &bg, const QColor &fg, int amount = 150);
-QColor ensureContrast(const QColor &bg, const QColor &fg, int amount) {
+QColor BlockAnalyzer::EnsureContrast(const QColor &bg, const QColor &fg, int amount) {
 
   class OutputOnExit {
    public:
@@ -316,8 +324,10 @@ QColor ensureContrast(const QColor &bg, const QColor &fg, int amount) {
     if (amount > 0) adjustToLimits(bs, fs, amount);
 
     // see if we need to adjust the hue
-    if (amount > 0)
-      fh += amount;  // cycles around;
+    // QColor::fromHsv() returns an invalid color, which is black, for a hue of 360 or more, so the hue is wrapped around.
+    if (amount > 0) {
+      fh = (fh + amount) % 360;
+    }
 
     return QColor::fromHsv(fh, fs, fv);
   }
@@ -342,11 +352,22 @@ QColor ensureContrast(const QColor &bg, const QColor &fg, int amount) {
 
 }
 
+QColor BlockAnalyzer::FadeBarColor(const QColor &window_color) {
+
+  int h = 0, s = 0, v = 0;
+  window_color.darker(150).getHsv(&h, &s, &v);
+
+  // QColor::fromHsv() returns an invalid color, which is black, for a hue of 360 or more, so the hue is wrapped around.
+  // A color without a hue, like gray, has the hue -1 and no saturation, so it stays gray.
+  return QColor::fromHsv((h + 120) % 360, s, v);
+
+}
+
 void BlockAnalyzer::paletteChange() {
 
   // The pixmaps are kept when the window is activated or deactivated, so the colors of the active window are used.
   const QColor bg = palette().color(QPalette::Active, QPalette::Window);
-  const QColor fg = ensureContrast(bg, palette().color(QPalette::Active, QPalette::Highlight));
+  const QColor fg = EnsureContrast(bg, palette().color(QPalette::Active, QPalette::Highlight));
 
   topbarpixmap_.fill(fg);
 
@@ -366,11 +387,7 @@ void BlockAnalyzer::paletteChange() {
   {
     const QColor bg2 = palette().color(QPalette::Active, QPalette::Window).darker(112);
 
-    // make a complimentary fadebar colour
-    // TODO dark is not always correct, dumbo!
-    int h = 0, s = 0, v = 0;
-    palette().color(QPalette::Active, QPalette::Window).darker(150).getHsv(&h, &s, &v);
-    const QColor fg2(QColor::fromHsv(h + 120, s, v));
+    const QColor fg2 = FadeBarColor(palette().color(QPalette::Active, QPalette::Window));
 
     const double dr2 = fg2.red() - bg2.red();
     const double dg2 = fg2.green() - bg2.green();

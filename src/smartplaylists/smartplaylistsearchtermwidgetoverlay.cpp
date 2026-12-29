@@ -18,6 +18,8 @@
  *
  */
 
+#include <algorithm>
+
 #include <QString>
 #include <QImage>
 #include <QPixmap>
@@ -26,6 +28,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 
+#include "includes/qt_blurimage.h"
 #include "core/iconloader.h"
 #include "smartplaylistsearchterm.h"
 #include "smartplaylistsearchtermwidget.h"
@@ -35,9 +38,6 @@ using namespace Qt::Literals::StringLiterals;
 
 const int SmartPlaylistSearchTermWidgetOverlay::kSpacing = 6;
 const int SmartPlaylistSearchTermWidgetOverlay::kIconSize = 22;
-
-// Exported by QtGui
-void qt_blurImage(QPainter *p, QImage &blurImage, qreal radius, bool quality, bool alphaOnly, int transposed = 0);
 
 SmartPlaylistSearchTermWidgetOverlay::SmartPlaylistSearchTermWidgetOverlay(SmartPlaylistSearchTermWidget *parent)
     : QWidget(parent),
@@ -103,7 +103,7 @@ void SmartPlaylistSearchTermWidgetOverlay::paintEvent(QPaintEvent *e) {
 
   // Geometry
 
-  const QSize contents_size(kIconSize + kSpacing + fontMetrics().horizontalAdvance(text_), qMax(kIconSize, fontMetrics().height()));
+  const QSize contents_size(kIconSize + kSpacing + fontMetrics().horizontalAdvance(text_), std::max(kIconSize, fontMetrics().height()));
 
   const QRect contents(QPoint((width() - contents_size.width()) / 2, (height() - contents_size.height()) / 2), contents_size);
   const QRect icon(contents.topLeft(), QSize(kIconSize, kIconSize));

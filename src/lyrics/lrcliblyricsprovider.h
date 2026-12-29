@@ -23,6 +23,7 @@
 #include "config.h"
 
 #include <QString>
+#include <QUrlQuery>
 
 #include "jsonlyricsprovider.h"
 #include "lyricssearchrequest.h"
@@ -36,6 +37,9 @@ class LrcLibLyricsProvider : public JsonLyricsProvider {
 
  public:
   explicit LrcLibLyricsProvider(const SharedPtr<NetworkAccessManager> network, QObject *parent = nullptr);
+
+  // Returns the query of the request for the lyrics of the track.
+  static QUrlQuery SearchQuery(const LyricsSearchRequest &request);
 
  private:
   JsonObjectResult ParseJsonObject(QNetworkReply *reply);

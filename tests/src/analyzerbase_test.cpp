@@ -1,0 +1,498 @@
+/*
+ * Strawberry Music Player
+ * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ *
+ * Strawberry is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Strawberry is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Strawberry.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#include "config.h"
+
+#include "gtest_include.h"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+#include <vector>
+
+#include <QColor>
+#include <QImage>
+#include <QList>
+#include <QPainter>
+#include <QPalette>
+#include <QString>
+#include <QTest>
+
+#include "includes/shared_ptr.h"
+#include "engine/enginebase.h"
+#include "analyzer/blockanalyzer.h"
+#include "analyzer/boomanalyzer.h"
+#include "analyzer/waverubberanalyzer.h"
+#include "analyzer/turbineanalyzer.h"
+#include "analyzer/sonogramanalyzer.h"
+#include "analyzer/rainbowanalyzer.h"
+
+#include "devicepixels.h"
+
+using std::make_shared;
+
+namespace {
+
+class TestEngine : public EngineBase {
+ public:
+  void SetState(const State state) { state_ = state; }
+
+  // Sets interleaved stereo samples with a few frequencies, so the spectrum has values in all bands.
+  void SetSamples() {
+
+    scope_.resize(4096);
+    for (size_t i = 0; i < scope_.size() / 2; ++i) {
+      const double t = static_cast<double>(i);
+      const double sample = (std::sin(t * 0.05) + std::sin(t * 0.4) + std::sin(t * 1.3) + std::sin(t * 2.5)) * 6000.0;
+      scope_[i * 2] = static_cast<int16_t>(sample);
+      scope_[(i * 2) + 1] = static_cast<int16_t>(sample);
+    }
+
+  }
+
+  bool Init() override { return true; }
+  State state() const override { return state_; }
+  bool Play(const bool pause, const quint64 offset_nanosec) override {
+    Q_UNUSED(pause)
+    Q_UNUSED(offset_nanosec)
+    return true;
+  }
+  void Stop(const bool stop_after = false) override { Q_UNUSED(stop_after) }
+  void Pause() override {}
+  void Unpause() override {}
+  void Seek(const quint64 offset_nanosec) override { Q_UNUSED(offset_nanosec) }
+  void SetVolumeSW(const uint percent) override { Q_UNUSED(percent) }
+  void SetMuteSW(const bool mute) override { Q_UNUSED(mute) }
+  qint64 position_nanosec() const override { return 0; }
+  qint64 length_nanosec() const override { return 0; }
+  OutputDetailsList GetOutputsList() const override { return OutputDetailsList(); }
+  bool ValidOutput(const QString &output) override {
+    Q_UNUSED(output)
+    return true;
+  }
+  QString DefaultOutput() const override { return QString(); }
+  bool CustomDeviceSupport(const QString &output) const override {
+    Q_UNUSED(output)
+    return false;
+  }
+  bool ALSADeviceSupport(const QString &output) const override {
+    Q_UNUSED(output)
+    return false;
+  }
+  bool ExclusiveModeSupport(const QString &output) const override {
+    Q_UNUSED(output)
+    return false;
+  }
+  bool FadingSupport(const QString &output) const override {
+    Q_UNUSED(output)
+    return false;
+  }
+
+ private:
+  State state_ = State::Empty;
+};
+
+// Keeps the scope the analyzer was given to show.
+template <typename Analyzer>
+class ScopeRecordingAnalyzer : public Analyzer {
+ public:
+  ScopeRecordingAnalyzer() : Analyzer(nullptr) {}
+
+  // Paints a new frame.
+  void PaintFrame() {
+
+    Analyzer::new_frame_ = true;
+    Analyzer::repaint();
+
+  }
+
+  std::vector<float> analyzed_scope;
+
+ protected:
+  void analyze(QPainter &p, const std::vector<float> &scope, const bool new_frame) override {
+
+    analyzed_scope = scope;
+    Analyzer::analyze(p, scope, new_frame);
+
+  }
+};
+
+// Regression test: the analyzer was given the samples together with the spectrum while paused, so the spectrum was squeezed to the left.
+template <typename Analyzer>
+void CheckPausedShowsLastSpectrum() {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  engine->SetSamples();
+
+  ScopeRecordingAnalyzer<Analyzer> analyzer;
+  analyzer.set_engine(engine);
+  analyzer.resize(400, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  engine->SetState(EngineBase::State::Playing);
+  analyzer.PaintFrame();
+  const std::vector<float> playing_scope = analyzer.analyzed_scope;
+  ASSERT_FALSE(playing_scope.empty());
+
+  engine->SetState(EngineBase::State::Paused);
+  analyzer.PaintFrame();
+  EXPECT_EQ(playing_scope, analyzer.analyzed_scope);
+
+  // Also when paused again later.
+  analyzer.PaintFrame();
+  EXPECT_EQ(playing_scope, analyzer.analyzed_scope);
+
+}
+
+// Paused before playing, there's nothing to show.
+template <typename Analyzer>
+void CheckPausedBeforePlayingShowsNothing() {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  engine->SetState(EngineBase::State::Paused);
+
+  ScopeRecordingAnalyzer<Analyzer> analyzer;
+  analyzer.set_engine(engine);
+  analyzer.resize(400, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  analyzer.PaintFrame();
+  ASSERT_FALSE(analyzer.analyzed_scope.empty());
+  for (const float value : analyzer.analyzed_scope) {
+    EXPECT_EQ(0.0F, value);
+  }
+
+}
+
+}  // namespace
+
+TEST(AnalyzerBaseTest, BlockAnalyzerPausedShowsLastSpectrum) {
+  CheckPausedShowsLastSpectrum<BlockAnalyzer>();
+}
+
+TEST(AnalyzerBaseTest, BoomAnalyzerPausedShowsLastSpectrum) {
+  CheckPausedShowsLastSpectrum<BoomAnalyzer>();
+}
+
+TEST(AnalyzerBaseTest, BlockAnalyzerPausedBeforePlayingShowsNothing) {
+  CheckPausedBeforePlayingShowsNothing<BlockAnalyzer>();
+}
+
+// Regression test: the canvas was filled with another color when the analyzer was resized than for the frames, so while paused, the analyzer showed the wrong background color.
+TEST(AnalyzerBaseTest, WaveRubberAnalyzerResizedWhilePausedHasWindowColor) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  engine->SetState(EngineBase::State::Paused);
+
+  WaveRubberAnalyzer analyzer(nullptr);
+  QPalette palette = analyzer.palette();
+  palette.setColor(QPalette::Window, QColor(0x20, 0x20, 0x40));
+  palette.setColor(QPalette::AlternateBase, QColor(0xe0, 0xe0, 0xe0));
+  analyzer.setPalette(palette);
+  analyzer.set_engine(engine);
+  analyzer.resize(200, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  analyzer.resize(300, 100);
+  const QImage image = analyzer.grab().toImage();
+
+  ASSERT_EQ(300, image.width());
+  EXPECT_EQ(palette.color(QPalette::Window).rgb(), image.pixelColor(image.width() - 1, image.height() - 1).rgb());
+
+}
+
+// Regression test: the new canvas wasn't initialized when the analyzer was resized, and it was drawn when the analyzer was painted before the next frame, so it flashed black, and kept showing it while paused until the next frame.
+TEST(AnalyzerBaseTest, BlockAnalyzerResizedShowsBackground) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  engine->SetState(EngineBase::State::Paused);
+
+  BlockAnalyzer analyzer(nullptr);
+  QPalette palette = analyzer.palette();
+  palette.setColor(QPalette::Window, QColor(0x80, 0xa0, 0xc0));
+  analyzer.setPalette(palette);
+  analyzer.set_engine(engine);
+  analyzer.resize(200, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  // The analyzer is painted right after the resize, before the next frame.
+  analyzer.resize(300, 100);
+  const QImage image = analyzer.grab().toImage();
+
+  ASSERT_EQ(300, static_cast<int>(image.width() / image.devicePixelRatio()));
+  const QRgb window_color = palette.color(QPalette::Window).rgb();
+  const QRgb block_color = palette.color(QPalette::Window).darker(112).rgb();
+  int background_pixels = 0;
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); ++x) {
+      const QRgb pixel = image.pixel(x, y);
+      if (pixel == window_color || pixel == block_color) ++background_pixels;
+    }
+  }
+  EXPECT_EQ(image.width() * image.height(), background_pixels);
+
+}
+
+// The tests below are also run with QT_SCALE_FACTOR=2, to test drawing on high DPI screens, where the pixmaps of the analyzers have device pixels.
+namespace {
+
+// Returns the color of all device pixels of the device independent pixel, or an invalid color when they don't have the same color.
+QColor PixelColor(const QImage &image, const qreal device_pixel_ratio, const int x, const int y) {
+
+  const int device_x = static_cast<int>(x * device_pixel_ratio);
+  const int device_y = static_cast<int>(y * device_pixel_ratio);
+  const int size = std::max(1, static_cast<int>(device_pixel_ratio));
+  const QColor color = image.pixelColor(device_x, device_y);
+  for (int pixel_y = device_y; pixel_y < device_y + size; ++pixel_y) {
+    for (int pixel_x = device_x; pixel_x < device_x + size; ++pixel_x) {
+      if (image.pixelColor(pixel_x, pixel_y) != color) return QColor();
+    }
+  }
+
+  return color;
+
+}
+
+// Shows the analyzer, and draws a frame with the samples of the engine.
+template <typename Analyzer>
+void ShowAndDrawFrame(ScopeRecordingAnalyzer<Analyzer> &analyzer, SharedPtr<TestEngine> engine) {
+
+  engine->SetSamples();
+  engine->SetState(EngineBase::State::Playing);
+  analyzer.set_engine(engine);
+  analyzer.resize(200, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+  analyzer.PaintFrame();
+
+}
+
+// Draws the bars with the heights.
+template <typename Analyzer>
+class BarsAnalyzer : public Analyzer {
+ public:
+  BarsAnalyzer() : Analyzer(nullptr) {}
+
+  static int ColumnWidth() { return Analyzer::kColumnWidth; }
+  static void DrawPixelOutline(QPainter &p, const int x, const int y, const int outline_width, const int outline_height, const QColor &color) { Analyzer::DrawPixelOutline(p, x, y, outline_width, outline_height, color); }
+  static void DrawPixelLine(QPainter &p, const int x1, const int x2, const int y, const QColor &color) { Analyzer::DrawPixelLine(p, x1, x2, y, color); }
+
+  void DrawBars(const QList<double> &bar_heights) {
+
+    for (qsizetype i = 0; i < bar_heights.size(); ++i) {
+      Analyzer::bar_height_[static_cast<size_t>(i)] = bar_heights[i];
+      Analyzer::peak_height_[static_cast<size_t>(i)] = 0;
+    }
+    Analyzer::DrawCanvas();
+
+  }
+};
+
+// Returns the colors of the column from the first to the last row.
+template <typename Analyzer>
+QList<QColor> ColumnColors(const QImage &image, const qreal device_pixel_ratio, const int column, const int first_row, const int last_row) {
+
+  QList<QColor> colors;
+  const int x = column * (BarsAnalyzer<Analyzer>::ColumnWidth() + 1) + 2;
+  for (int y = first_row; y <= last_row; ++y) {
+    colors << PixelColor(image, device_pixel_ratio, x, y);
+  }
+
+  return colors;
+
+}
+
+// Draws two bars with different heights, the part of the bar pixmap is taken from the same rows, so the rows where both have a bar have the same colors.
+template <typename Analyzer>
+void CheckBarsHaveSameColorsInRows(const QList<double> &bar_heights, const int first_row, const int last_row) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  engine->SetState(EngineBase::State::Paused);
+
+  BarsAnalyzer<Analyzer> analyzer;
+  analyzer.set_engine(engine);
+  analyzer.resize(200, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  analyzer.DrawBars(bar_heights);
+  const QImage image = analyzer.grab().toImage();
+  const qreal device_pixel_ratio = analyzer.devicePixelRatioF();
+
+  const QList<QColor> first_column_colors = ColumnColors<Analyzer>(image, device_pixel_ratio, 0, first_row, last_row);
+  const QList<QColor> second_column_colors = ColumnColors<Analyzer>(image, device_pixel_ratio, 1, first_row, last_row);
+  for (const QColor &color : first_column_colors) {
+    EXPECT_TRUE(color.isValid());
+    EXPECT_NE(analyzer.palette().color(QPalette::Window), color);
+  }
+  EXPECT_EQ(first_column_colors, second_column_colors);
+
+}
+
+}  // namespace
+
+// Regression test: the pixmaps had device independent pixels, so the analyzers were scaled up and blurry on high DPI screens.
+TEST(AnalyzerBaseTest, WaveRubberAnalyzerIsDrawnWithDevicePixels) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  ScopeRecordingAnalyzer<WaveRubberAnalyzer> analyzer;
+  ShowAndDrawFrame(analyzer, engine);
+  const int device_pixel_ratio = WholeDevicePixelRatio(analyzer);
+  if (device_pixel_ratio == 0) GTEST_SKIP() << "Needs a whole device pixel ratio above 1, like with QT_SCALE_FACTOR=2.";
+
+  EXPECT_TRUE(HasDetailWithinPixels(analyzer.grab().toImage(), device_pixel_ratio));
+
+}
+
+TEST(AnalyzerBaseTest, RainbowAnalyzerIsDrawnWithDevicePixels) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  ScopeRecordingAnalyzer<NyanCatAnalyzer> analyzer;
+  ShowAndDrawFrame(analyzer, engine);
+  const int device_pixel_ratio = WholeDevicePixelRatio(analyzer);
+  if (device_pixel_ratio == 0) GTEST_SKIP() << "Needs a whole device pixel ratio above 1, like with QT_SCALE_FACTOR=2.";
+
+  EXPECT_TRUE(HasDetailWithinPixels(analyzer.grab().toImage(), device_pixel_ratio));
+
+}
+
+// The parts of the pixmaps are taken with the source rectangle in device pixels.
+TEST(AnalyzerBaseTest, BoomAnalyzerBarsAreDrawnWithDevicePixels) {
+  // The height is 80, so the bars end at row 78, the first bar starts at row 60, the second at row 20.
+  CheckBarsHaveSameColorsInRows<BoomAnalyzer>({ 20, 60 }, 62, 76);
+}
+
+TEST(AnalyzerBaseTest, TurbineAnalyzerBarsAreDrawnWithDevicePixels) {
+  // The upper half of the bars ends at row 40, the first bar starts at row 30, the second at row 10.
+  CheckBarsHaveSameColorsInRows<TurbineAnalyzer>({ 10, 30 }, 32, 38);
+}
+
+TEST(AnalyzerBaseTest, BlockAnalyzerBarsAreDrawnWithDevicePixels) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  ScopeRecordingAnalyzer<BlockAnalyzer> analyzer;
+  ShowAndDrawFrame(analyzer, engine);
+  const QImage image = analyzer.grab().toImage();
+  const qreal device_pixel_ratio = analyzer.devicePixelRatioF();
+
+  // With the height 80, there are 27 rows of blocks which are 2 pixels high with 1 pixel between them, the last row starts at pixel 78.
+  // Each bar is taken from the rows of the bar pixmap where it's drawn, so the last row of blocks has the same color for all bars, also when they have different heights.
+  const QColor background_block_color = analyzer.palette().color(QPalette::Window).darker(112);
+  QList<QColor> bar_colors;
+  for (int column = 0; column < 40; ++column) {
+    const QColor color = PixelColor(image, device_pixel_ratio, (column * 5) + 1, 78);
+    EXPECT_TRUE(color.isValid());
+    if (color != background_block_color && color != analyzer.palette().color(QPalette::Window)) {
+      bar_colors << color;
+    }
+  }
+  ASSERT_GE(bar_colors.size(), 2);
+  for (const QColor &color : std::as_const(bar_colors)) {
+    EXPECT_EQ(bar_colors.first(), color);
+  }
+
+}
+
+TEST(AnalyzerBaseTest, SonogramAnalyzerScrollsWithDevicePixels) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  ScopeRecordingAnalyzer<SonogramAnalyzer> analyzer;
+  ShowAndDrawFrame(analyzer, engine);
+  const qreal device_pixel_ratio = analyzer.devicePixelRatioF();
+  const QImage first_image = analyzer.grab().toImage();
+
+  // The next frame moves the last column one pixel to the left.
+  analyzer.PaintFrame();
+  const QImage second_image = analyzer.grab().toImage();
+
+  int colored_rows = 0;
+  for (int y = 1; y < analyzer.height(); ++y) {
+    const QColor last_column_color = PixelColor(first_image, device_pixel_ratio, analyzer.width() - 1, y);
+    EXPECT_TRUE(last_column_color.isValid());
+    EXPECT_EQ(last_column_color, PixelColor(second_image, device_pixel_ratio, analyzer.width() - 2, y));
+    if (last_column_color != analyzer.palette().color(QPalette::Window)) ++colored_rows;
+  }
+  EXPECT_GT(colored_rows, 0);
+
+}
+
+// The new column has a row for each value of the spectrum, from the bottom, the top row has the window color.
+TEST(AnalyzerBaseTest, SonogramAnalyzerColumnShowsSpectrumWithDevicePixels) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  ScopeRecordingAnalyzer<SonogramAnalyzer> analyzer;
+  ShowAndDrawFrame(analyzer, engine);
+  const qreal device_pixel_ratio = analyzer.devicePixelRatioF();
+  const QImage image = analyzer.grab().toImage();
+  const std::vector<float> &spectrum = analyzer.analyzed_scope;
+  const QColor window_color = analyzer.palette().color(QPalette::Window);
+  ASSERT_FALSE(spectrum.empty());
+
+  EXPECT_EQ(window_color, PixelColor(image, device_pixel_ratio, analyzer.width() - 1, 0));
+
+  int colored_rows = 0;
+  for (int y = analyzer.height() - 1; y > 0; --y) {
+    const size_t i = static_cast<size_t>(analyzer.height() - 1 - y);
+    QColor expected_color = window_color;
+    if (i < spectrum.size()) {
+      const float value = spectrum[i];
+      if (value >= 1.0F) {
+        expected_color = Qt::red;
+      }
+      else if (value >= 0.05F) {
+        expected_color = QColor::fromHsv(95 - static_cast<int>(value * 90.0), 255, 255);
+      }
+      else if (value >= 0.005F) {
+        expected_color = QColor::fromHsv(95, 255, 255 - static_cast<int>(value * 4000.0));
+      }
+    }
+    if (expected_color != window_color) ++colored_rows;
+    EXPECT_EQ(expected_color.rgb(), PixelColor(image, device_pixel_ratio, analyzer.width() - 1, y).rgb()) << "Row " << y;
+  }
+  EXPECT_GT(colored_rows, 0);
+
+}
+
+// The outline and line are drawn with rectangles, which cover the same pixels as a pen of width 1 without scaling.
+TEST(AnalyzerBaseTest, PixelOutlineAndLineCoverSamePixelsAsPen) {
+
+  QImage pen_image(20, 20, QImage::Format_RGB32);
+  pen_image.fill(Qt::black);
+  {
+    QPainter p(&pen_image);
+    p.setPen(Qt::white);
+    p.drawRect(2, 3, 5, 9);
+    p.drawLine(1, 15, 12, 15);
+  }
+
+  QImage pixel_image(20, 20, QImage::Format_RGB32);
+  pixel_image.fill(Qt::black);
+  {
+    QPainter p(&pixel_image);
+    BarsAnalyzer<BoomAnalyzer>::DrawPixelOutline(p, 2, 3, 5, 9, Qt::white);
+    BarsAnalyzer<BoomAnalyzer>::DrawPixelLine(p, 1, 12, 15, Qt::white);
+  }
+
+  EXPECT_EQ(pen_image, pixel_image);
+
+}

@@ -21,10 +21,20 @@
 
 #include "gtest_include.h"
 
+#include <QCoreApplication>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QElapsedTimer>
 #include <QIcon>
+#include <QList>
+#include <QMimeData>
 #include <QPixmap>
+#include <QPoint>
+#include <QPointF>
 #include <QSize>
 #include <QString>
+#include <QTest>
+#include <QUrl>
 
 #include "core/settings.h"
 #include "constants/playlistsettings.h"
@@ -147,6 +157,51 @@ TEST_F(PlaylistTabBarTest, ClosingCurrentTabSelectsTabLeftOfIt) {
   Q_EMIT tab_bar_.tabCloseRequested(2);
 
   ASSERT_EQ(2, tab_bar_.count());
+  EXPECT_EQ(2, CurrentId());
+
+}
+
+// Regression test: the time before a hovered tab is selected when dragging wasn't started again for the next tab, so a tab which was only just reached was selected.
+TEST_F(PlaylistTabBarTest, DraggingToNextTabStartsHoverTimeAgain) {
+
+  tab_bar_.resize(tab_bar_.sizeHint());
+  tab_bar_.show();
+  tab_bar_.setCurrentIndex(0);
+  ASSERT_EQ(1, CurrentId());
+
+  QMimeData mimedata;
+  mimedata.setUrls(QList<QUrl>() << QUrl(u"https://example.com/song"_s));
+  const auto tab_center = [this](const int index) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+    return QPointF(tab_bar_.tabRect(index).center());
+#else
+    return tab_bar_.tabRect(index).center();
+#endif
+  };
+  const auto drag_move = [this, &mimedata, tab_center](const int index) {
+    QDragMoveEvent event(tab_center(index), Qt::CopyAction, &mimedata, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&tab_bar_, &event);
+  };
+  QDragEnterEvent drag_enter_event(tab_center(1), Qt::CopyAction, &mimedata, Qt::LeftButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(&tab_bar_, &drag_enter_event);
+  ASSERT_TRUE(drag_enter_event.isAccepted());
+
+  // No events are handled while sleeping, so the tab can't be selected before moving to the next tab.
+  drag_move(1);
+  QTest::qSleep(300);
+  drag_move(2);
+  QElapsedTimer hover_time;
+  hover_time.start();
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return CurrentId() != 1; }, 5000));
+  EXPECT_EQ(3, CurrentId());
+  // The timer can be up to 5% early.
+  EXPECT_GE(hover_time.elapsed(), 450);
+
+  // Moving within the tab doesn't start the time again, so the tab is selected right away when the time has passed.
+  drag_move(1);
+  QTest::qSleep(600);
+  drag_move(1);
+  QCoreApplication::processEvents();
   EXPECT_EQ(2, CurrentId());
 
 }

@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2018, Vikram Ambrose <ambroseworks@gmail.com>
- * Copyright 2018-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -32,7 +32,7 @@
 #include <QColor>
 #include <QPen>
 
-#include "core/stylehelper.h"
+#include "utilities/styleutils.h"
 #include "fancytabbar.h"
 #include "fancytabwidget.h"
 #include "fancytabdata.h"
@@ -71,22 +71,6 @@ QSize FancyTabBar::sizeHint() const {
   size.setHeight(h);
 
   return size;
-
-}
-
-int FancyTabBar::width() const {
-
-  FancyTabWidget *tabWidget = qobject_cast<FancyTabWidget*>(parentWidget());
-  if (tabWidget && (tabWidget->mode() == FancyTabWidget::Mode::LargeSidebar || tabWidget->mode() == FancyTabWidget::Mode::SmallSidebar)) {
-    int w = 0;
-    for (int i = 0; i < count(); ++i) {
-      if (tabSizeHint(i).width() > w) w = tabSizeHint(i).width();
-    }
-    return w;
-  }
-  else {
-    return QTabBar::width();
-  }
 
 }
 
@@ -146,12 +130,12 @@ void FancyTabBar::leaveEvent(QEvent *event) {
 
 void FancyTabBar::mouseMoveEvent(QMouseEvent *event) {
 
-  QPoint pos = event->pos();
-
-  mouseHoverTabIndex = tabAt(pos);
-  if (mouseHoverTabIndex > -1) {
+  const int hover_tab_index = tabAt(event->pos());
+  if (hover_tab_index != mouseHoverTabIndex) {
+    mouseHoverTabIndex = hover_tab_index;
     update();
   }
+
   QTabBar::mouseMoveEvent(event);
 
 }
@@ -262,7 +246,7 @@ void FancyTabBar::paintEvent(QPaintEvent *pe) {
 
       // Text foreground color
       p.translate(0, -1);
-      p.setPen(selected ? QColor(60, 60, 60) : StyleHelper::panelTextColor());
+      p.setPen(selected ? QColor(60, 60, 60) : Utilities::StylePanelTextColor());
       p.drawText(tabrectText, textFlags, TabText(index));
 
 

@@ -41,7 +41,7 @@ class DeviceLister;
 class DeviceManager;
 class TaskManager;
 class Database;
-class TagReaderClient;
+class TaggerClient;
 class AlbumCoverLoader;
 class MtpLoader;
 class MtpConnection;
@@ -57,7 +57,7 @@ class MtpDevice : public ConnectedDevice {
                         DeviceManager *device_manager,
                         const SharedPtr<TaskManager> task_manager,
                         const SharedPtr<Database> database,
-                        const SharedPtr<TagReaderClient> tagreader_client,
+                        const SharedPtr<TaggerClient> tagger_client,
                         const SharedPtr<AlbumCoverLoader> albumcover_loader,
                         const int database_id,
                         const bool first_time,
@@ -72,11 +72,11 @@ class MtpDevice : public ConnectedDevice {
   void Close() override;
   bool IsLoading() override { return loader_; }
 
-  bool GetSupportedFiletypes(QList<Song::FileType> *ret) override;
+  bool GetSupportedFiletypes(QList<Song::FileType> &filetypes) override;
   int GetFreeSpace();
   int GetCapacity();
 
-  bool StartCopy(QList<Song::FileType> *supported_types) override;
+  bool StartCopy(QList<Song::FileType> &supported_filetypes) override;
   bool CopyToStorage(const CopyJob &job, QString &error_text) override;
   bool FinishCopy(const bool success, QString &error_text) override;
 
@@ -89,7 +89,8 @@ class MtpDevice : public ConnectedDevice {
   void LoaderError(const QString &message);
 
  private:
-  bool GetSupportedFiletypes(QList<Song::FileType> *ret, LIBMTP_mtpdevice_struct *device);
+  bool Start();
+  bool GetSupportedFiletypes(QList<Song::FileType> &filetypes, LIBMTP_mtpdevice_struct *device);
   int GetFreeSpace(LIBMTP_mtpdevice_struct *device);
   int GetCapacity(LIBMTP_mtpdevice_struct *device);
 

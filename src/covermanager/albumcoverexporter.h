@@ -36,13 +36,13 @@
 class QThreadPool;
 class Song;
 class CoverExportRunnable;
-class TagReaderClient;
+class TaggerClient;
 
 class AlbumCoverExporter : public QObject {
   Q_OBJECT
 
  public:
-  explicit AlbumCoverExporter(const SharedPtr<TagReaderClient> tagreader_client, QObject *parent = nullptr);
+  explicit AlbumCoverExporter(const SharedPtr<TaggerClient> tagger_client, QObject *parent = nullptr);
 
   void SetDialogResult(const AlbumCoverExport::DialogResult &dialog_result);
   void SetCoverTypes(const AlbumCoverLoaderOptions::Types &cover_types);
@@ -61,7 +61,7 @@ class AlbumCoverExporter : public QObject {
   void CoverSkipped(const int export_id);
   void CoverFinished();
 
-  const SharedPtr<TagReaderClient> tagreader_client_;
+  const SharedPtr<TaggerClient> tagger_client_;
 
   AlbumCoverLoaderOptions::Types cover_types_;
   AlbumCoverExport::DialogResult dialog_result_;

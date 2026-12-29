@@ -37,7 +37,7 @@ class RadioItem : public SimpleTreeItem<RadioItem> {
   };
 
   explicit RadioItem(SimpleTreeModel<RadioItem> *_model) : SimpleTreeItem<RadioItem>(_model), type(Type::Root), source(Song::Source::Unknown) {}
-  explicit RadioItem(const Type _type, RadioItem *_parent = nullptr) : SimpleTreeItem<RadioItem>(_parent), type(_type), source(Song::Source::Unknown) {}
+  explicit RadioItem(const Type _type, RadioItem *_parent = nullptr) : SimpleTreeItem<RadioItem>(this, _parent), type(_type), source(Song::Source::Unknown) {}
 
   Type type;
   Song::Source source;

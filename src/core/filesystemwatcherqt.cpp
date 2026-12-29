@@ -19,8 +19,11 @@
 
 #include "config.h"
 
+#include <QFile>
 #include <QFileSystemWatcher>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 
 #include "core/logging.h"
 #include "filesystemwatcherqt.h"
@@ -33,9 +36,18 @@ FileSystemWatcherQt::FileSystemWatcherQt(QObject *parent) : FileSystemWatcherInt
 
 void FileSystemWatcherQt::AddPaths(const QStringList &paths) {
 
-  const QStringList paths_added = watcher_->addPaths(paths);
-  if (paths_added.isEmpty()) {
-    qLog(Error) << "Failed to add watch for paths" << paths;
+  // QFileSystemWatcher fails to add paths which are already watched.
+  const QStringList watched_paths = watcher_->directories();
+  const QSet<QString> watched_paths_set(watched_paths.constBegin(), watched_paths.constEnd());
+  QStringList paths_to_add;
+  for (const QString &path : paths) {
+    if (!watched_paths_set.contains(path)) paths_to_add << path;
+  }
+  if (paths_to_add.isEmpty()) return;
+
+  const QStringList paths_failed = watcher_->addPaths(paths_to_add);
+  if (!paths_failed.isEmpty()) {
+    qLog(Error) << "Failed to add watch for paths" << paths_failed;
   }
 
 }
@@ -58,10 +70,29 @@ void FileSystemWatcherQt::RemovePath(const QString &path) {
 
 void FileSystemWatcherQt::RemovePaths(const QStringList &paths) {
 
-  const QStringList paths_removed = watcher_->removePaths(paths);
-  if (paths_removed.isEmpty()) {
-    qLog(Error) << "Failed to remove watch for paths" << paths;
+  // Directories which don't exist anymore can't be removed, their watches are already gone.
+  QStringList paths_failed = watcher_->removePaths(paths);
+  paths_failed.removeIf([](const QString &path) { return !QFile::exists(path); });
+  if (!paths_failed.isEmpty()) {
+    qLog(Error) << "Failed to remove watch for paths" << paths_failed;
   }
+
+}
+
+void FileSystemWatcherQt::RenewPaths(const QStringList &paths) {
+
+  // QFileSystemWatcher has removed the watches of directories which were deleted already, removing them again would fail.
+  const QStringList watched_paths = watcher_->directories();
+  const QSet<QString> watched_paths_set(watched_paths.constBegin(), watched_paths.constEnd());
+  QStringList paths_to_remove;
+  for (const QString &path : paths) {
+    if (watched_paths_set.contains(path)) paths_to_remove << path;
+  }
+  if (!paths_to_remove.isEmpty()) {
+    watcher_->removePaths(paths_to_remove);
+  }
+
+  AddPaths(paths);
 
 }
 

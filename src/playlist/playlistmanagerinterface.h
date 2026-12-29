@@ -78,7 +78,7 @@ class PlaylistManagerInterface : public QObject {
   virtual void PlaySmartPlaylist(PlaylistGeneratorPtr generator, const bool as_new, const bool clear) = 0;
 
  public Q_SLOTS:
-  virtual void New(const QString &name, const SongList &songs = SongList(), const QString &special_type = QString()) = 0;
+  virtual bool New(const QString &name, const SongList &songs = SongList(), const QString &special_type = QString()) = 0;
   virtual void Load(const QString &filename) = 0;
   virtual void Save(const int id, const QString &playlist_name, const QString &filename, const PlaylistSettings::PathType path_type) = 0;
   virtual void Rename(const int id, const QString &new_name) = 0;
@@ -118,7 +118,7 @@ class PlaylistManagerInterface : public QObject {
   void PlaylistClosed(const int id);
   void PlaylistRenamed(const int id, const QString &new_name);
   void PlaylistFavorited(const int id, const bool favorite);
-  void CurrentChanged(Playlist *new_playlist, const int scroll_position = 0);
+  void CurrentChanged(Playlist *new_playlist, const int scroll_position = -1);
   void ActiveChanged(Playlist *new_playlist);
   void QueueChanged(Playlist *playlist);
 
@@ -128,10 +128,11 @@ class PlaylistManagerInterface : public QObject {
   // Forwarded from individual playlists
   void CurrentSongChanged(const Song &song);
   void CurrentSongMetadataChanged(const Song &song);
+  void CurrentItemReplaced(PlaylistItemPtr old_item, PlaylistItemPtr new_item);
 
   // Signals that one of manager's playlists has changed (new items, new ordering etc.) - the argument shows which.
   void PlaylistChanged(Playlist *playlist);
-  void EditingFinished(const int playlist_id, const QModelIndex idx);
+  void EditingFinished(const int playlist_id, const QModelIndex idx, const QVariant &value);
   void PlayRequested(const QModelIndex idx, const Playlist::AutoScroll autoscroll);
 
   void PlaylistItemsAdded(const int playlist_id, const QList<QUuid> &track_ids, const QUuid after_track_id);

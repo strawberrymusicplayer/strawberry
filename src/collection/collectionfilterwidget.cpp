@@ -85,7 +85,7 @@ CollectionFilterWidget::CollectionFilterWidget(QWidget *parent)
 
   ui_->search_field->setToolTip(FilterParser::ToolTip());
 
-  QObject::connect(ui_->search_field, &SearchField::returnPressed, this, &CollectionFilterWidget::ReturnPressed);
+  QObject::connect(ui_->search_field, &SearchField::returnPressed, this, &CollectionFilterWidget::SearchFieldReturnPressed);
   QObject::connect(timer_filter_delay_, &QTimer::timeout, this, &CollectionFilterWidget::FilterDelayTimeout);
 
   timer_filter_delay_->setInterval(kFilterDelay);
@@ -358,7 +358,10 @@ QActionGroup *CollectionFilterWidget::CreateGroupByActions(const QString &saved_
   sep2->setSeparator(true);
   ret->addAction(sep2);
 
-  ret->addAction(CreateGroupByAction(tr("Advanced grouping..."), parent, CollectionModel::Grouping()));
+  // The advanced grouping has no grouping, a saved grouping can have none as the first level.
+  QAction *action_advanced = new QAction(tr("Advanced grouping..."), parent);
+  action_advanced->setCheckable(true);
+  ret->addAction(action_advanced);
 
   return ret;
 
@@ -368,10 +371,7 @@ QAction *CollectionFilterWidget::CreateGroupByAction(const QString &text, QObjec
 
   QAction *ret = new QAction(text, parent);
   ret->setCheckable(true);
-
-  if (grouping.first != CollectionModel::GroupBy::None) {
-    ret->setProperty("group_by", QVariant::fromValue(grouping));
-  }
+  ret->setProperty("group_by", QVariant::fromValue(grouping));
 
   return ret;
 
@@ -396,11 +396,11 @@ void CollectionFilterWidget::SaveGroupBy() {
   QByteArray buffer;
   QDataStream datastream(&buffer, QIODevice::WriteOnly);
   datastream << model_->GetGroupBy();
-  s.setValue(SavedGroupingManager::kVersion, u"1"_s);
-  s.setValue(QUrl::toPercentEncoding(name), buffer);
+  SavedGroupingManager::SaveGrouping(s, name, buffer);
   s.endGroup();
 
   UpdateGroupByActions();
+  Q_EMIT SavedGroupingsChanged();
 
 }
 
@@ -409,6 +409,7 @@ void CollectionFilterWidget::ShowGroupingManager() {
   if (!groupings_manager_) {
     groupings_manager_ = new SavedGroupingManager(saved_groupings_settings_group_, this);
     QObject::connect(groupings_manager_, &SavedGroupingManager::UpdateGroupByActions, this, &CollectionFilterWidget::UpdateGroupByActions);
+    QObject::connect(groupings_manager_, &SavedGroupingManager::UpdateGroupByActions, this, &CollectionFilterWidget::SavedGroupingsChanged);
   }
 
   groupings_manager_->UpdateModel();
@@ -505,7 +506,15 @@ void CollectionFilterWidget::SetFilterMode(CollectionFilterOptions::FilterMode f
 }
 
 void CollectionFilterWidget::ShowInCollection(const QString &search) {
+
+  // The search field is disabled while only the duplicates or the untagged songs are shown, then the search would be applied to them, and it couldn't be changed or cleared, so all songs are shown again.
+  if (!ui_->search_field->isEnabled()) {
+    SetFilterMode(CollectionFilterOptions::FilterMode::All);
+    Q_EMIT FilterModeChanged(CollectionFilterOptions::FilterMode::All);
+  }
+
   ui_->search_field->setText(search);
+
 }
 
 void CollectionFilterWidget::SetAgeFilterEnabled(bool enabled) {
@@ -568,6 +577,18 @@ void CollectionFilterWidget::FilterTextChanged(const QString &text) {
     timer_filter_delay_->stop();
     FilterDelayTimeout();
   }
+
+}
+
+void CollectionFilterWidget::SearchFieldReturnPressed() {
+
+  // A delayed filter is applied first, so the songs which are added are the songs matching the text in the search field, not the songs of the unfiltered collection.
+  if (timer_filter_delay_->isActive()) {
+    timer_filter_delay_->stop();
+    FilterDelayTimeout();
+  }
+
+  Q_EMIT ReturnPressed();
 
 }
 

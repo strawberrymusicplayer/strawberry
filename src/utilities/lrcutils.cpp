@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <utility>
 
+#include <QChar>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -39,9 +40,9 @@ using namespace Qt::Literals::StringLiterals;
 
 std::optional<LRCLines> ParseLRC(const QString &lrc) {
 
-  // LRC lines can have multiple leading timestamps, e.g. "[00:12.34][01:23.45]Chorus line".
+  // LRC lines can have multiple leading timestamps, which can be separated by whitespace, e.g. "[00:12.34] [01:23.45] Chorus line".
   // Blank lines and LRC metadata tags such as "[ar:Artist]" are skipped, any other line without a timestamp makes the LRC invalid.
-  static const QRegularExpression regex_timestamp(u"^\\[(\\d+):(\\d{1,2})(?:[.:](\\d{1,3}))?\\]"_s);
+  static const QRegularExpression regex_timestamp(u"^\\[(\\d+):(\\d{1,2})(?:[.:](\\d{1,3}))?\\]\\s*"_s);
   static const QRegularExpression regex_offset(u"^\\[offset:\\s*([+-]?\\d+)\\s*\\]$"_s, QRegularExpression::CaseInsensitiveOption);
   static const QRegularExpression regex_metadata(u"^\\[[A-Za-z#]+:[^\\]]*\\]$"_s);
 
@@ -59,7 +60,12 @@ std::optional<LRCLines> ParseLRC(const QString &lrc) {
   static const QRegularExpression regex_line_break(u"\\r\\n|\\n|\\r"_s);
   const QStringList lines = lrc.split(regex_line_break);
   for (const QString &line : lines) {
-    QString text = line;
+    // Whitespace and a byte order mark before the timestamps are skipped, for example indented lines, or a byte order mark that was not removed when the file was decoded.
+    qsizetype text_start = 0;
+    while (text_start < line.size() && (line.at(text_start).isSpace() || line.at(text_start) == QChar(QChar::ByteOrderMark))) {
+      ++text_start;
+    }
+    QString text = line.mid(text_start);
     QList<qint64> times;
     QRegularExpressionMatch match = regex_timestamp.match(text);
     while (match.hasMatch()) {
@@ -99,6 +105,7 @@ std::optional<LRCLines> ParseLRC(const QString &lrc) {
       if (regex_metadata.match(trimmed).hasMatch()) continue;
       return std::nullopt;
     }
+    text = text.trimmed();
     text_size += text.size() * times.size();
     if (text_size > max_text_size) {
       return std::nullopt;

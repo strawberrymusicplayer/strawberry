@@ -63,6 +63,9 @@ class TrackSliderSlider : public QSlider {
   void RangeChanged(const int range_minimum, const int range_maximum);
 
  private:
+  QString DeltaTimeText() const;
+
+ private:
   // Units are eighths of a degree
   static const int WHEEL_ROTATION_TO_SEEK = 120;
 

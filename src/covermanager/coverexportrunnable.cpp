@@ -33,16 +33,17 @@
 
 #include "core/logging.h"
 #include "core/song.h"
-#include "tagreader/tagreaderclient.h"
+#include "utilities/fileutils.h"
+#include "tagger/taggerclient.h"
 #include "albumcoverloaderoptions.h"
 #include "albumcoverexport.h"
 #include "coverexportrunnable.h"
 
 using namespace Qt::Literals::StringLiterals;
 
-CoverExportRunnable::CoverExportRunnable(const SharedPtr<TagReaderClient> tagreader_client, const AlbumCoverExport::DialogResult &dialog_result, const AlbumCoverLoaderOptions::Types &cover_types, const Song &song, QObject *parent)
+CoverExportRunnable::CoverExportRunnable(const SharedPtr<TaggerClient> tagger_client, const AlbumCoverExport::DialogResult &dialog_result, const AlbumCoverLoaderOptions::Types &cover_types, const Song &song, QObject *parent)
     : QObject(parent),
-      tagreader_client_(tagreader_client),
+      tagger_client_(tagger_client),
       dialog_result_(dialog_result),
       cover_types_(cover_types),
       song_(song) {}
@@ -83,7 +84,7 @@ void CoverExportRunnable::ProcessAndExportCover() {
         break;
       case AlbumCoverLoaderOptions::Type::Embedded:
         if (song_.art_embedded() && dialog_result_.export_embedded_) {
-          const TagReaderResult result = tagreader_client_->LoadCoverImageBlocking(song_.url().toLocalFile(), image);
+          const TaggerResult result = tagger_client_->LoadCoverImageBlocking(song_.url().toLocalFile(), image);
           if (result.success() && !image.isNull()) {
             extension = "jpg"_L1;
           }
@@ -167,7 +168,7 @@ void CoverExportRunnable::ExportCover() {
         break;
       case AlbumCoverLoaderOptions::Type::Embedded:
         if (song_.art_embedded() && dialog_result_.export_embedded_) {
-          const TagReaderResult result = tagreader_client_->LoadCoverImageBlocking(song_.url().toLocalFile(), image);
+          const TaggerResult result = tagger_client_->LoadCoverImageBlocking(song_.url().toLocalFile(), image);
           if (result.success() && !image.isNull()) {
             embedded_cover = true;
             extension = "jpg"_L1;
@@ -269,20 +270,7 @@ bool CoverExportRunnable::CopyCoverFile(const QString &source_filename, const QS
 
   // Copy in chunks, so the whole cover is not kept in memory while the decoded image is too.
   // Returning before commit() discards the new file, so the existing file is only replaced when the whole cover is copied.
-  constexpr qint64 kChunkSize = 64 * 1024;
-  while (true) {
-    const QByteArray chunk = source_file.read(kChunkSize);
-    if (chunk.isEmpty()) break;
-    // A short write is a failure too.
-    if (destination_file.write(chunk) != chunk.size()) {
-      qLog(Error) << "Failed to write to" << destination_filename << ":" << destination_file.errorString();
-      return false;
-    }
-  }
-
-  // read() returns an empty chunk on errors too, so check the source, since replacing the existing file with a partial cover would lose it.
-  if (source_file.error() != QFileDevice::NoError) {
-    qLog(Error) << "Failed to read from" << source_filename << ":" << source_file.errorString();
+  if (!Utilities::CopyFileData(&source_file, &destination_file)) {
     return false;
   }
 

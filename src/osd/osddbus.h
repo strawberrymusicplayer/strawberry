@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -24,6 +24,8 @@
 
 #include "config.h"
 
+#include <optional>
+
 #include <QtGlobal>
 #include <QObject>
 #include <QString>
@@ -38,6 +40,8 @@
 
 class OrgFreedesktopNotificationsInterface;
 class QDBusPendingCallWatcher;
+class QDBusServiceWatcher;
+class QDBusError;
 
 class SystemTrayIcon;
 
@@ -48,23 +52,40 @@ class OSDDBus : public OSDBase {
   explicit OSDDBus(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent = nullptr);
   ~OSDDBus() override;
 
-  static const char *kSettingsGroup;
-
   bool SupportsNativeNotifications() const override;
   bool SupportsTrayPopups() const override;
+  bool NativeNotificationsSupportMarkup() const override;
 
  private:
   void Init();
+  void RequestServerInformation();
   void ShowMessageNative(const QString &summary, const QString &message, const QString &icon = QString(), const QImage &image = QImage()) override;
+  struct Notification {
+    QString summary;
+    QString message;
+    QString icon;
+    QImage image;
+  };
+  void SendNotification(const Notification &notification);
+  void SetServerAvailable(const bool available);
+  static bool IsServerUnavailableError(const QDBusError &error);
 
  private Q_SLOTS:
+  void GetServerInformationFinished(QDBusPendingCallWatcher *watcher);
+  void GetCapabilitiesFinished(QDBusPendingCallWatcher *watcher);
   void CallFinished(QDBusPendingCallWatcher *watcher);
+  void ServiceRegistered();
 
  private:
   ScopedPtr<OrgFreedesktopNotificationsInterface> interface_;
+  QDBusServiceWatcher *service_watcher_;
+  bool server_available_;
+  bool body_markup_;
   QVersionNumber version_;
   uint notification_id_;
   QDateTime last_notification_time_;
+  bool notification_pending_;
+  std::optional<Notification> queued_notification_;
 };
 
 QDBusArgument &operator<<(QDBusArgument &arg, const QImage &image);

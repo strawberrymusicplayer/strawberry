@@ -1,7 +1,7 @@
 /*
  * Strawberry Music Player
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -54,11 +54,8 @@ bool ParseUntilElementCI(QXmlStreamReader *reader, const QString &name) {
 
   while (!reader->atEnd()) {
     QXmlStreamReader::TokenType type = reader->readNext();
-    if (type == QXmlStreamReader::StartElement) {
-      QString element = reader->name().toString().toLower();
-      if (element == name) {
-        return true;
-      }
+    if (type == QXmlStreamReader::StartElement && reader->name().compare(name, Qt::CaseInsensitive) == 0) {
+      return true;
     }
   }
 

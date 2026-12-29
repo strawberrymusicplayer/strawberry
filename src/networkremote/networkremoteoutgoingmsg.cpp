@@ -21,7 +21,7 @@
 #include <QProtobufSerializer>
 #include <QHeaderView>
 #include "playlist/playlistview.h"
-#include "playlist/playlistdelegates.h"
+#include "playlist/playlistdelegatebase.h"
 #include "networkremoteoutgoingmsg.h"
 #include "networkremotesettings.h"
 #include "core/application.h"

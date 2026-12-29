@@ -60,12 +60,14 @@ class DeviceProperties : public QDialog {
   void UpdateHardwareInfo();
   void AddHardwareInfo(const int row, const QString &key, const QString &value);
   void LoadTranscodeMode();
+  void LoadAlbumCoverOptions();
   void UpdateFormats();
 
  private Q_SLOTS:
   void ModelChanged();
   void OpenDevice();
   void UpdateFormatsFinished();
+  void AlbumCoverCopyToggled(const bool checked);
 
  private:
   Ui_DeviceProperties *ui_;

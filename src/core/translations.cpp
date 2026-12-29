@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2019-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -24,6 +24,9 @@
 #include <QCoreApplication>
 #include <QTranslator>
 #include <QString>
+#include <QStringList>
+#include <QDir>
+#include <QLocale>
 
 #include "translations.h"
 #include "core/logging.h"
@@ -55,5 +58,63 @@ bool Translations::LoadTranslation(const QString &prefix, const QString &path, c
   translations_ << t;
 
   return true;
+
+}
+
+QStringList Translations::AvailableLanguages(const QStringList &paths) {
+
+  static const QString kPrefix = u"strawberry_"_s;
+  static const QString kSuffix = u".qm"_s;
+
+  QStringList languages;
+  for (const QString &path : paths) {
+    const QStringList filenames = QDir(path).entryList(QStringList() << kPrefix + u'*' + kSuffix, QDir::Files);
+    for (const QString &filename : filenames) {
+      languages << filename.mid(kPrefix.length(), filename.length() - kPrefix.length() - kSuffix.length());
+    }
+  }
+  languages.removeDuplicates();
+  languages.sort();
+
+  return languages;
+
+}
+
+QString Translations::FindLanguage(const QStringList &languages, const QStringList &available_languages) {
+
+  for (const QString &language : languages) {
+
+    const QString code = QString(language).replace(u'-', u'_');
+    if (code.isEmpty()) continue;
+
+    for (const QString &available_language : available_languages) {
+      if (available_language.compare(code, Qt::CaseInsensitive) == 0) return available_language;
+    }
+
+    // QLocale fills in the likely script and territory, so the scripts of Chinese are matched, and a language without a region gets its main region.
+    const QLocale locale(code);
+    if (locale.language() == QLocale::C || locale.language() == QLocale::AnyLanguage) continue;
+
+    // Of the other regions, the main region of the language is preferred, like fr_FR for fr_CA.
+    const QLocale::Territory main_territory = QLocale(locale.language(), locale.script(), QLocale::AnyTerritory).territory();
+    QString main_territory_language;
+    QString other_territory_language;
+    for (const QString &available_language : available_languages) {
+      const QLocale available_locale(available_language);
+      if (available_locale.language() != locale.language() || available_locale.script() != locale.script()) continue;
+      if (available_locale.territory() == locale.territory()) return available_language;
+      if (available_locale.territory() == main_territory) {
+        main_territory_language = available_language;
+      }
+      else if (other_territory_language.isEmpty()) {
+        other_territory_language = available_language;
+      }
+    }
+    if (!main_territory_language.isEmpty()) return main_territory_language;
+    if (!other_territory_language.isEmpty()) return other_territory_language;
+
+  }
+
+  return QString();
 
 }

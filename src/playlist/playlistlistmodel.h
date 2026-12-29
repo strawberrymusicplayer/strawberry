@@ -62,6 +62,9 @@ class PlaylistListModel : public QStandardItemModel {
   // all the parent folders.  The path includes this item if it is a folder.
   static QString ItemPath(const QStandardItem *item);
 
+  // Returns the name to use for a folder with the name entered by the user, or an empty string if it can't be used.
+  static QString FolderName(const QString &name);
+
   // Finds the playlist with the given ID, returns 0 if it doesn't exist.
   QStandardItem *PlaylistById(const int id) const;
 
@@ -92,6 +95,7 @@ class PlaylistListModel : public QStandardItemModel {
  private:
   void AddRowMappings(const QModelIndex &begin, const QModelIndex &end);
   void AddRowItem(QStandardItem *item);
+  void RemoveRowItem(const QStandardItem *item);
   void UpdatePathsRecursive(const QModelIndex &parent);
 
  private:

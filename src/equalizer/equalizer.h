@@ -32,7 +32,10 @@
 #include <QDataStream>
 #include <QString>
 
+#include "constants/equalizerconstants.h"
+
 class QWidget;
+class QTimer;
 
 class EqualizerSlider;
 class Ui_Equalizer;
@@ -44,7 +47,7 @@ class Equalizer : public QDialog {
   explicit Equalizer(QWidget *parent = nullptr);
   ~Equalizer() override;
 
-  static constexpr int kBands = 10;
+  static constexpr int kBands = EqualizerConstants::kBandCount;
 
   struct Params {
     Params();
@@ -72,6 +75,8 @@ class Equalizer : public QDialog {
 
  public Q_SLOTS:
   void reject() override;
+  // Saves the changes which are saved after a delay now.
+  void SavePending();
 
  private Q_SLOTS:
   void StereoBalancerEnabledChangedSlot(const bool enabled);
@@ -88,15 +93,24 @@ class Equalizer : public QDialog {
   EqualizerSlider *AddSlider(const QString &label);
   void LoadDefaultPresets();
   void AddPreset(const QString &name, const Params &params);
+  static QString PresetEnteredName(const QString &name);
+  QString PresetDisplayName(const QString &name) const;
+  void UpdatePresetDisplayNames();
   void LoadPreset(const QString &name);
   void ReloadSettings();
   void SetParams(const Params &params);
-  void SaveCurrentParams() const;
+  void SaveCurrentParams();
+  void SaveLater();
   QString SaveCurrentPreset();
+  void SetStereoBalancerControlsEnabled(const bool enabled);
 
  private:
   Ui_Equalizer *ui_;
   bool loading_;
+
+  QTimer *save_timer_;
+  bool save_pending_;
+  bool save_current_params_pending_;
 
   QString last_preset_;
 

@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS schema_version (
 
 DELETE FROM schema_version;
 
-INSERT INTO schema_version (version) VALUES (30);
+INSERT INTO schema_version (version) VALUES (33);
 
 CREATE TABLE IF NOT EXISTS directories (
   path TEXT NOT NULL,
@@ -1483,7 +1483,10 @@ CREATE TABLE IF NOT EXISTS playlists (
 
   dynamic_playlist_type INTEGER,
   dynamic_playlist_backend TEXT,
-  dynamic_playlist_data BLOB
+  dynamic_playlist_data BLOB,
+
+  sort_column INTEGER NOT NULL DEFAULT -1,
+  sort_order INTEGER NOT NULL DEFAULT 0
 
 );
 
@@ -1597,7 +1600,10 @@ CREATE TABLE IF NOT EXISTS devices (
   icon TEXT,
   schema_version INTEGER NOT NULL DEFAULT 0,
   transcode_mode NOT NULL DEFAULT 3,
-  transcode_format NOT NULL DEFAULT 5
+  transcode_format NOT NULL DEFAULT 5,
+  albumcover_copy INTEGER NOT NULL DEFAULT 1,
+  albumcover_type INTEGER NOT NULL DEFAULT 0,
+  albumcover_max_size INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS radio_channels (
@@ -1630,5 +1636,7 @@ CREATE INDEX IF NOT EXISTS idx_titlesort ON songs (titlesort);
 CREATE INDEX IF NOT EXISTS idx_composersort ON songs (composersort);
 
 CREATE INDEX IF NOT EXISTS idx_performersort ON songs (performersort);
+
+CREATE INDEX IF NOT EXISTS idx_playlist_items_playlist_uuid ON playlist_items (playlist, uuid);
 
 CREATE VIEW IF NOT EXISTS duplicated_songs as select artist dup_artist, album dup_album, title dup_title from songs as inner_songs where artist != '' and album != '' and title != '' and unavailable = 0 group by artist, album , title having count(*) > 1;

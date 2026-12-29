@@ -22,7 +22,11 @@
 
 #include <QList>
 #include <QMap>
+#include <QMutex>
+#include <QString>
+#include <QStringList>
 
+#include "includes/shared_ptr.h"
 #include "filesystemwatcherinterface.h"
 
 class FileSystemWatcherWinThread;
@@ -48,9 +52,34 @@ class FileSystemWatcherWin : public FileSystemWatcherInterface {
   void ThreadFinished();
 
  private:
+  // A volume with watched directories, with a notification for when it's ejected.
+  // An open change notification handle prevents the volume from being ejected, so the handles of its directories are closed when Windows asks for it.
+  struct Volume;
+  using VolumePtr = SharedPtr<Volume>;
+
+  // Returns the volume of the path, which is registered for notifications when it's a new one, or null when the path isn't on a local volume.
+  VolumePtr GetVolume(const QString &native_path);
+  // Closes the handles of the directories on the volume, which are kept so they can be watched again, called from the thread of the notification.
+  void ReleaseVolume(Volume *volume);
+  // Watches the directories on the volume again, when it's not ejected after all.
+  void RestoreVolume(const QString &volume_name);
+  // Unregisters the notification for a volume which is gone.
+  void RemoveVolume(const QString &volume_name);
+  // Stops watching the paths, the mutex must be locked.
+  void RemoveKeys(const QStringList &keys);
+  // Discards the thread if it doesn't watch anything, the mutex must be locked.
+  void RemoveThreadIfEmpty(FileSystemWatcherWinThread *thread);
+
+  // Only used from the thread of this object.
+  QMap<QString, VolumePtr> volumes_;
+
+  // Protects everything below, and the state of the volumes, since the device notifications are received in other threads.
+  // It's not locked while registering or unregistering a notification, unregistering waits for the notifications in progress, which lock it.
+  QMutex mutex_;
   QList<FileSystemWatcherWinThread*> threads_;
   QMap<QString, FileSystemWatcherWinThread*> thread_from_path_;
   QMap<QString, QString> original_path_from_key_;
+  QMap<QString, VolumePtr> volume_from_key_;
 };
 
 #endif  // FILESYSTEMWATCHERWIN_H

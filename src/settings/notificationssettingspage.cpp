@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -190,7 +190,8 @@ void NotificationsSettingsPage::Load() {
 
   // Pretty OSD
   pretty_popup_->ReloadSettings();
-  ui_->notifications_opacity->setValue(static_cast<int>(pretty_popup_->background_opacity() * 100));
+  // Round to the nearest percent, since the opacity is not exact, for example 0.29 * 100 is slightly below 29, so truncating it would lower the saved opacity every time the settings are loaded.
+  ui_->notifications_opacity->setValue(qRound(pretty_popup_->background_opacity() * 100));
 
   QRgb color = pretty_popup_->background_color();
   if (color == OSDPrettySettings::kPresetBlue) {

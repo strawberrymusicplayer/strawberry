@@ -268,6 +268,8 @@ class CollectionBackend : public CollectionBackendInterface {
   void UpdateMTimesOnly(const SongList &songs);
   void DeleteSongs(const SongList &songs);
   void DeleteSongsByUrls(const QList<QUrl> &url);
+  void DeleteSongsOfAlbums(const SongList &songs);
+  void DeleteSongsOfArtists(const SongList &songs);
   void MarkSongsUnavailable(const SongList &songs, const bool unavailable = true);
   void AddOrUpdateSubdirs(const CollectionSubdirectoryList &subdirs);
   void DeleteSubdirs(const CollectionSubdirectoryList &subdirs);
@@ -277,7 +279,7 @@ class CollectionBackend : public CollectionBackendInterface {
   void UpdateManualAlbumArt(const QString &effective_albumartist, const QString &album, const QUrl &art_manual);
   void UnsetAlbumArt(const QString &effective_albumartist, const QString &album);
   void ClearAlbumArt(const QString &effective_albumartist, const QString &album, const bool art_unset);
-  void ForceCompilation(const QString &album, const QStringList &artists, const bool on);
+  void ForceCompilation(const QString &album, const QStringList &artists, const QStringList &directories, const bool on);
   void IncrementPlayCount(const int id);
   void IncrementSkipCount(const int id, const float progress);
   void ResetPlayStatistics(const int id, const bool save_tags = false);
@@ -308,6 +310,7 @@ class CollectionBackend : public CollectionBackendInterface {
   void SongsDeleted(const SongList &songs);
   void SongsChanged(const SongList &songs);
   void SongsStatisticsChanged(const SongList &songs, const bool save_tags = false);
+  void AlbumArtChanged(const SongList &songs);
 
   void DatabaseReset();
 
@@ -344,6 +347,7 @@ class CollectionBackend : public CollectionBackendInterface {
 
   Song GetSongBySongId(const QString &song_id, QSqlDatabase &db);
   SongList GetSongsBySongId(const QStringList &song_ids, QSqlDatabase &db);
+  SongList GetSongsByColumnValues(const QString &column, const QStringList &values);
 
  private:
   SharedPtr<Database> db_;

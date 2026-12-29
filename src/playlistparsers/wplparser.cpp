@@ -39,8 +39,8 @@ using namespace Qt::Literals::StringLiterals;
 
 class CollectionBackendInterface;
 
-WplParser::WplParser(const SharedPtr<TagReaderClient> tagreader_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
-    : XMLParser(tagreader_client, collection_backend, parent) {}
+WplParser::WplParser(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
+    : XMLParser(tagger_client, collection_backend, parent) {}
 
 bool WplParser::TryMagic(const QByteArray &data) const {
   return data.contains("<?wpl") || data.contains("<smil>");
@@ -57,14 +57,14 @@ ParserBase::LoadResult WplParser::Load(QIODevice *device, const QString &playlis
 
   SongList songs;
   while (!reader.atEnd() && Utilities::ParseUntilElement(&reader, u"seq"_s)) {
-    ParseSeq(dir, &reader, &songs, collection_lookup);
+    ParseSeq(dir, &reader, songs, collection_lookup);
   }
 
   return songs;
 
 }
 
-void WplParser::ParseSeq(const QDir &dir, QXmlStreamReader *reader, SongList *songs, const bool collection_lookup) const {
+void WplParser::ParseSeq(const QDir &dir, QXmlStreamReader *reader, SongList &songs, const bool collection_lookup) const {
 
   while (!reader->atEnd()) {
     QXmlStreamReader::TokenType type = reader->readNext();
@@ -76,7 +76,7 @@ void WplParser::ParseSeq(const QDir &dir, QXmlStreamReader *reader, SongList *so
           if (!src.isEmpty()) {
             Song song = LoadSong(src, 0, reader->attributes().value("trackNum"_L1).toInt(), dir, collection_lookup);
             if (song.is_valid()) {
-              songs->append(song);
+              songs.append(song);
             }
           }
         }

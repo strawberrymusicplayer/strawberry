@@ -92,4 +92,41 @@ TEST(GlobalShortcutsManagerTest, SavedTogglePlayPauseIsLoadedAsMediaPlay) {
 
 }
 
+// KGlobalAccel takes a key sequence which is a part of another key sequence as the same shortcut.
+TEST(GlobalShortcutsManagerTest, KeySequencesConflict) {
+
+  const QKeySequence ctrl_k(Qt::ControlModifier | Qt::Key_K);
+  EXPECT_TRUE(GlobalShortcutsManager::KeySequencesConflict(ctrl_k, ctrl_k));
+  EXPECT_TRUE(GlobalShortcutsManager::KeySequencesConflict(ctrl_k, QKeySequence(Qt::ControlModifier | Qt::Key_K, Qt::ControlModifier | Qt::Key_C)));
+  EXPECT_TRUE(GlobalShortcutsManager::KeySequencesConflict(QKeySequence(Qt::ControlModifier | Qt::Key_X, Qt::ControlModifier | Qt::Key_K), ctrl_k));
+  EXPECT_FALSE(GlobalShortcutsManager::KeySequencesConflict(ctrl_k, QKeySequence(Qt::ControlModifier | Qt::Key_C)));
+  EXPECT_FALSE(GlobalShortcutsManager::KeySequencesConflict(QKeySequence(Qt::ControlModifier | Qt::Key_K, Qt::ControlModifier | Qt::Key_C), QKeySequence(Qt::ControlModifier | Qt::Key_K, Qt::ControlModifier | Qt::Key_X)));
+  EXPECT_FALSE(GlobalShortcutsManager::KeySequencesConflict(QKeySequence(), ctrl_k));
+
+}
+
+// Regression test: KGlobalAccel takes Backtab as Shift+Tab, so a key with Backtab was not released from another shortcut which had the same key with Shift+Tab, and KGlobalAccel didn't set it.
+TEST(GlobalShortcutsManagerTest, KeySequencesConflictTakesBacktabAsShiftTab) {
+
+  const QKeySequence shift_tab(Qt::ShiftModifier | Qt::Key_Tab);
+  EXPECT_TRUE(GlobalShortcutsManager::KeySequencesConflict(QKeySequence(Qt::ShiftModifier | Qt::Key_Backtab), shift_tab));
+  EXPECT_TRUE(GlobalShortcutsManager::KeySequencesConflict(QKeySequence(Qt::Key_Backtab), shift_tab));
+  EXPECT_TRUE(GlobalShortcutsManager::KeySequencesConflict(QKeySequence(Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_Backtab), QKeySequence(Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_Tab)));
+  EXPECT_FALSE(GlobalShortcutsManager::KeySequencesConflict(QKeySequence(Qt::Key_Backtab), QKeySequence(Qt::Key_Tab)));
+
+}
+
+// Regression test: without KGlobalAccel, a shortcut with Shift+Backtab was not taken as the same key as a shortcut with Shift+Tab, Qt triggers the shortcut with Shift+Tab for Shift+Backtab, so the key was not removed from the other shortcut.
+TEST(GlobalShortcutsManagerTest, FirstKeysConflictTakesShiftBacktabAsShiftTab) {
+
+  const QKeySequence shift_tab(Qt::ShiftModifier | Qt::Key_Tab);
+  EXPECT_TRUE(GlobalShortcutsManager::FirstKeysConflict(QKeySequence(Qt::ShiftModifier | Qt::Key_Backtab), shift_tab));
+  EXPECT_TRUE(GlobalShortcutsManager::FirstKeysConflict(shift_tab, QKeySequence(QKeyCombination(Qt::ShiftModifier, Qt::Key_Backtab), QKeyCombination(Qt::Key_A))));
+  EXPECT_TRUE(GlobalShortcutsManager::FirstKeysConflict(QKeySequence(Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_Backtab), QKeySequence(Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_Tab)));
+  // Qt doesn't try Backtab without Shift as Shift+Tab.
+  EXPECT_FALSE(GlobalShortcutsManager::FirstKeysConflict(QKeySequence(Qt::Key_Backtab), shift_tab));
+  EXPECT_FALSE(GlobalShortcutsManager::FirstKeysConflict(QKeySequence(Qt::ShiftModifier | Qt::Key_Backtab), QKeySequence(Qt::Key_Tab)));
+
+}
+
 }  // namespace

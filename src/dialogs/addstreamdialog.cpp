@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2020-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -38,6 +38,14 @@ AddStreamDialog::AddStreamDialog(QWidget *parent) : QDialog(parent), ui_(new Ui_
 
 AddStreamDialog::~AddStreamDialog() { delete ui_; }
 
+QUrl AddStreamDialog::url() const {
+  return QUrl(ui_->url->text().trimmed());
+}
+
+void AddStreamDialog::set_url(const QUrl &url) {
+  ui_->url->setText(url.toString());
+}
+
 void AddStreamDialog::showEvent(QShowEvent *e) {
 
   if (!e->spontaneous()) {
@@ -51,7 +59,9 @@ void AddStreamDialog::showEvent(QShowEvent *e) {
 
 void AddStreamDialog::TextChanged(const QString &text) {
 
-  QUrl url(text);
-  ui_->button_box->button(QDialogButtonBox::Ok)->setEnabled(url.isValid() && !url.scheme().isEmpty() && !url.host().isEmpty());
+  Q_UNUSED(text)
+
+  const QUrl stream_url = url();
+  ui_->button_box->button(QDialogButtonBox::Ok)->setEnabled(stream_url.isValid() && !stream_url.scheme().isEmpty() && !stream_url.host().isEmpty());
 
 }

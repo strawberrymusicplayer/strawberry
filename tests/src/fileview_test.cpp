@@ -20,6 +20,15 @@
 #include "gtest_include.h"
 
 #include <QString>
+#include <QFile>
+#include <QDir>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QAbstractItemModel>
+#include <QFileSystemModel>
+#include <QLineEdit>
+#include <QToolButton>
+#include <QListView>
 
 #include "fileview/fileview.h"
 
@@ -28,6 +37,8 @@ using namespace Qt::Literals::StringLiterals;
 // clazy:excludeall=non-pod-global-static
 
 namespace {
+
+constexpr int kTimeout = 10000;
 
 TEST(FileViewTest, PathIsInsideRoot) {
 
@@ -58,6 +69,88 @@ TEST(FileViewTest, PathIsInsideRootWindowsPaths) {
   EXPECT_TRUE(FileView::PathIsInsideRoot(u"C:\\Users\\user\\Music\\Artist"_s, u"C:\\Users\\user\\Music"_s));
   EXPECT_TRUE(FileView::PathIsInsideRoot(u"c:/users/user/music/Artist"_s, u"C:/Users/user/Music"_s));
 #endif
+
+}
+
+// Regression test: going back selected the file selected before with a model index which was kept, the file system model frees its item when the file is deleted, so the index pointed to freed memory.
+TEST(FileViewTest, BackAfterSelectedFileWasDeleted) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString dir_parent = QDir::cleanPath(temp_dir.path());
+  const QString dir_album = dir_parent + u"/album"_s;
+  ASSERT_TRUE(QDir().mkpath(dir_album));
+  const QString filename = dir_album + u"/song.mp3"_s;
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+
+  FileView fileview;
+  fileview.show();
+  QLineEdit *lineedit_path = fileview.findChild<QLineEdit*>(u"path"_s);
+  QToolButton *button_back = fileview.findChild<QToolButton*>(u"back"_s);
+  QListView *list = fileview.findChild<QListView*>(u"list"_s);
+  ASSERT_NE(nullptr, lineedit_path);
+  ASSERT_NE(nullptr, button_back);
+  ASSERT_NE(nullptr, list);
+  QFileSystemModel *model = qobject_cast<QFileSystemModel*>(list->model());
+  ASSERT_NE(nullptr, model);
+
+  // The file is selected in the album directory, then the parent directory and the album directory are opened again, the first step back keeps the selected file.
+  fileview.SetPath(dir_album);
+  ASSERT_TRUE(QTest::qWaitFor([model, &filename]() { return model->index(filename).isValid(); }, kTimeout));
+  list->setCurrentIndex(model->index(filename));
+  lineedit_path->setText(dir_parent);
+  lineedit_path->setText(dir_album);
+  ASSERT_EQ(QDir::toNativeSeparators(dir_album), lineedit_path->text());
+
+  bool removed = false;
+  QObject::connect(model, &QAbstractItemModel::rowsRemoved, &fileview, [&removed]() { removed = true; });
+  ASSERT_TRUE(QFile::remove(filename));
+  ASSERT_TRUE(QTest::qWaitFor([&removed]() { return removed; }, kTimeout));
+
+  button_back->click();
+  ASSERT_EQ(QDir::toNativeSeparators(dir_parent), lineedit_path->text());
+  button_back->click();
+  EXPECT_EQ(QDir::toNativeSeparators(dir_album), lineedit_path->text());
+  EXPECT_FALSE(list->currentIndex().isValid());
+
+}
+
+TEST(FileViewTest, BackSelectsFileSelectedBefore) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString dir_parent = QDir::cleanPath(temp_dir.path());
+  const QString dir_album = dir_parent + u"/album"_s;
+  ASSERT_TRUE(QDir().mkpath(dir_album));
+  const QString filename = dir_album + u"/song.mp3"_s;
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+
+  FileView fileview;
+  fileview.show();
+  QLineEdit *lineedit_path = fileview.findChild<QLineEdit*>(u"path"_s);
+  QToolButton *button_back = fileview.findChild<QToolButton*>(u"back"_s);
+  QListView *list = fileview.findChild<QListView*>(u"list"_s);
+  ASSERT_NE(nullptr, lineedit_path);
+  ASSERT_NE(nullptr, button_back);
+  ASSERT_NE(nullptr, list);
+  QFileSystemModel *model = qobject_cast<QFileSystemModel*>(list->model());
+  ASSERT_NE(nullptr, model);
+
+  fileview.SetPath(dir_album);
+  ASSERT_TRUE(QTest::qWaitFor([model, &filename]() { return model->index(filename).isValid(); }, kTimeout));
+  list->setCurrentIndex(model->index(filename));
+  lineedit_path->setText(dir_parent);
+  ASSERT_EQ(QDir::toNativeSeparators(dir_parent), lineedit_path->text());
+
+  button_back->click();
+  EXPECT_EQ(QDir::toNativeSeparators(dir_album), lineedit_path->text());
+  EXPECT_EQ(filename, model->filePath(list->currentIndex()));
 
 }
 

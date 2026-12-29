@@ -26,7 +26,9 @@
 #include <QtConcurrentRun>
 #include <QtAlgorithms>
 #include <QList>
+#include <QSet>
 #include <QUrl>
+#include <QUuid>
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
@@ -38,13 +40,13 @@
 #include "songloaderinserter.h"
 
 SongLoaderInserter::SongLoaderInserter(const SharedPtr<TaskManager> task_manager,
-                                       const SharedPtr<TagReaderClient> tagreader_client,
+                                       const SharedPtr<TaggerClient> tagger_client,
                                        const SharedPtr<UrlHandlers> url_handlers,
                                        const SharedPtr<CollectionBackendInterface> collection_backend,
                                        QObject *parent)
     : QObject(parent),
       task_manager_(task_manager),
-      tagreader_client_(tagreader_client),
+      tagger_client_(tagger_client),
       url_handlers_(url_handlers),
       collection_backend_(collection_backend),
       destination_(nullptr),
@@ -52,11 +54,15 @@ SongLoaderInserter::SongLoaderInserter(const SharedPtr<TaskManager> task_manager
       play_now_(true),
       enqueue_(false),
       enqueue_next_(false),
-      signal_(false) {}
+      signal_(false),
+      new_playlist_(false),
+      cancelled_(false),
+      load_metadata_first_(false),
+      destination_released_(false) {}
 
 SongLoaderInserter::~SongLoaderInserter() { qDeleteAll(pending_); }
 
-void SongLoaderInserter::Load(Playlist *destination, const int row, const bool play_now, const bool enqueue, const bool enqueue_next, const QList<QUrl> &urls, const bool signal) {
+void SongLoaderInserter::Load(Playlist *destination, const int row, const bool play_now, const bool enqueue, const bool enqueue_next, const QList<QUrl> &urls, const bool signal, const bool new_playlist) {
 
   destination_ = destination;
   row_ = row;
@@ -64,37 +70,44 @@ void SongLoaderInserter::Load(Playlist *destination, const int row, const bool p
   enqueue_ = enqueue;
   enqueue_next_ = enqueue_next;
   signal_ = signal;
+  new_playlist_ = new_playlist;
+  load_metadata_first_ = destination->insert_uses_metadata();
 
   QObject::connect(destination, &Playlist::destroyed, this, &SongLoaderInserter::ReleaseDestination);
-  QObject::connect(destination, &Playlist::PendingInsertsCancelled, this, &SongLoaderInserter::ReleaseDestination);
+  QObject::connect(destination, &Playlist::PendingInsertsCancelled, this, &SongLoaderInserter::CancelInserts);
   QObject::connect(this, &SongLoaderInserter::PreloadFinished, this, &SongLoaderInserter::InsertSongs);
   QObject::connect(this, &SongLoaderInserter::EffectiveLoadFinished, this, &SongLoaderInserter::UpdateItems);
 
-  for (const QUrl &url : urls) {
-    SongLoader *loader = new SongLoader(url_handlers_, collection_backend_, tagreader_client_, this);
+  loaded_songs_.resize(urls.count());
+
+  for (qsizetype i = 0; i < urls.count(); ++i) {
+    const QUrl &url = urls.at(i);
+    SongLoader *loader = new SongLoader(url_handlers_, collection_backend_, tagger_client_, this);
 
     const SongLoader::Result result = loader->Load(url);
 
     if (result == SongLoader::Result::BlockingLoadRequired) {
       pending_.append(loader);
+      pending_positions_.append(i);
       continue;
     }
 
     if (result == SongLoader::Result::Success) {
-      songs_ << loader->songs();
+      loaded_songs_[i] = loader->songs();
       playlist_name_ = loader->playlist_name();
     }
-    
+
     // Always check for errors, even on success (e.g., playlist parsed but some songs failed to load)
     const QStringList errors = loader->errors();
     for (const QString &error : errors) {
       Q_EMIT Error(error);
     }
-    
+
     delete loader;
   }
 
   if (pending_.isEmpty()) {
+    CollectLoadedSongs();
     InsertSongs();
     deleteLater();
   }
@@ -118,9 +131,9 @@ void SongLoaderInserter::LoadAudioCD(Playlist *destination, const int row, const
 
   // The tracks are inserted and updated later, so stop using the playlist if it is closed while the audio CD is loading.
   QObject::connect(destination, &Playlist::destroyed, this, &SongLoaderInserter::ReleaseDestination);
-  QObject::connect(destination, &Playlist::PendingInsertsCancelled, this, &SongLoaderInserter::ReleaseDestination);
+  QObject::connect(destination, &Playlist::PendingInsertsCancelled, this, &SongLoaderInserter::CancelInserts);
 
-  SongLoader *loader = new SongLoader(url_handlers_, collection_backend_, tagreader_client_, this);
+  SongLoader *loader = new SongLoader(url_handlers_, collection_backend_, tagger_client_, this);
   QObject::connect(loader, &SongLoader::AudioCDTracksLoaded, this, &SongLoaderInserter::AudioCDTracksLoadedSlot);
   QObject::connect(loader, &SongLoader::AudioCDTracksUpdated, this, &SongLoaderInserter::AudioCDTracksUpdatedSlot);
   QObject::connect(loader, &SongLoader::AudioCDLoadingFinished, this, &SongLoaderInserter::AudioCDLoadingFinishedSlot);
@@ -146,7 +159,44 @@ void SongLoaderInserter::LoadAudioCD(Playlist *destination, const int row, const
 
 }
 
-void SongLoaderInserter::ReleaseDestination() { destination_ = nullptr; }
+void SongLoaderInserter::LoadMetadata(Playlist *destination, const SongList &songs, const QSet<QUuid> &uuids) {
+
+  destination_ = destination;
+  songs_ = songs;
+  inserted_uuids_ = uuids;
+
+  QObject::connect(destination, &Playlist::destroyed, this, &SongLoaderInserter::ReleaseDestination);
+  QObject::connect(this, &SongLoaderInserter::EffectiveLoadFinished, this, &SongLoaderInserter::UpdateItems);
+  QObject::connect(destination, &Playlist::FileTasksCancelled, this, &SongLoaderInserter::ReleaseDestination);
+
+  SongLoader *loader = new SongLoader(url_handlers_, collection_backend_, tagger_client_, this);
+  // The files can be on a slow or unreachable network share, so they are read in the file threads of the playlists.
+  (void)QtConcurrent::run(Playlist::FileThreadPool(), &SongLoaderInserter::AsyncLoadMetadata, this, loader);
+
+}
+
+void SongLoaderInserter::ReleaseDestination() {
+
+  destination_ = nullptr;
+  destination_released_ = true;
+
+  // The songs are not used anymore, so stop loading them, otherwise exiting waits for all of them.
+  for (SongLoader *loader : std::as_const(pending_)) {
+    loader->Stop();
+  }
+
+}
+
+void SongLoaderInserter::CancelInserts() {
+
+  cancelled_ = true;
+
+  // The items which are already inserted are still updated, since removing them can be undone.
+  if (inserted_uuids_.isEmpty()) {
+    ReleaseDestination();
+  }
+
+}
 
 void SongLoaderInserter::AudioCDTracksLoadedSlot() {
 
@@ -169,9 +219,9 @@ void SongLoaderInserter::AudioCDTracksLoadedSlot() {
 void SongLoaderInserter::AudioCDTracksUpdatedSlot() {
 
   SongLoader *loader = qobject_cast<SongLoader*>(sender());
-  if (!loader || loader->songs().isEmpty() || !destination_) return;
+  if (!loader || loader->songs().isEmpty()) return;
 
-  destination_->UpdateItems(loader->songs());
+  UpdateItems(loader->songs());
 
 }
 
@@ -186,17 +236,27 @@ void SongLoaderInserter::AudioCDLoadingFinishedSlot(const bool success) {
 void SongLoaderInserter::InsertSongs() {
 
   // Insert songs (that haven't been completely loaded) to allow user to see and play them while not loaded completely
-  if (destination_) {
-    destination_->InsertSongsOrCollectionItems(songs_, playlist_name_, row_, play_now_, enqueue_, enqueue_next_, signal_);
+  if (destination_ && !cancelled_) {
+    const QList<QUuid> uuids = destination_->InsertSongsOrCollectionItems(songs_, new_playlist_ ? playlist_name_ : QString(), row_, play_now_, enqueue_, enqueue_next_, signal_);
+    inserted_uuids_ = QSet<QUuid>(uuids.begin(), uuids.end());
   }
+
+}
+
+void SongLoaderInserter::CollectLoadedSongs() {
+
+  for (const SongList &songs : std::as_const(loaded_songs_)) {
+    songs_ << songs;
+  }
+  loaded_songs_.clear();
 
 }
 
 void SongLoaderInserter::UpdateItems(const SongList &songs) {
 
-  // Not after the load was cancelled, a song with the same URL in the new items would get the metadata from this load.
-  if (destination_) {
-    destination_->UpdateItems(songs);
+  // Only the items from this load are updated, otherwise another item with the same URL in the playlist would get the metadata instead.
+  if (destination_ && !inserted_uuids_.isEmpty()) {
+    destination_->UpdateItems(songs, inserted_uuids_);
   }
 
 }
@@ -208,10 +268,12 @@ void SongLoaderInserter::AsyncLoad() {
   int async_load_id = task_manager_->StartTask(tr("Loading tracks"));
   task_manager_->SetTaskProgress(async_load_id, static_cast<quint64>(async_progress), static_cast<quint64>(pending_.count()));
   bool first_loaded = false;
-  int first_loaded_index = -1;
+  int metadata_loaded_index = -1;
   for (int i = 0; i < pending_.count(); ++i) {
+    if (destination_released_) break;
     SongLoader *loader = pending_.value(i);
     const SongLoader::Result result = loader->LoadFilenamesBlocking();
+    if (destination_released_) break;
     task_manager_->SetTaskProgress(async_load_id, static_cast<quint64>(++async_progress));
 
     // Always check for errors, even on success (e.g., playlist parsed but some songs failed to load)
@@ -224,18 +286,25 @@ void SongLoaderInserter::AsyncLoad() {
       continue;
     }
 
-    if (!first_loaded) {
+    if (!first_loaded && !loader->songs().isEmpty()) {
       // Load everything from the first song.
       // It'll start playing as soon as we emit PreloadFinished, so it needs to have the duration set to show properly in the UI.
-      loader->LoadMetadataBlocking();
+      // The other songs, like the rest of a folder, are loaded after they are inserted, unless inserting them uses the metadata.
+      if (load_metadata_first_) {
+        loader->LoadMetadataBlocking();
+        metadata_loaded_index = i;
+      }
+      else {
+        loader->LoadFirstMetadataBlocking();
+      }
       first_loaded = true;
-      first_loaded_index = i;
     }
 
-    songs_ << loader->songs();
+    loaded_songs_[pending_positions_.value(i)] = loader->songs();
     playlist_name_ = loader->playlist_name();
 
   }
+  CollectLoadedSongs();
   task_manager_->SetTaskFinished(async_load_id);
   Q_EMIT PreloadFinished();
 
@@ -245,9 +314,9 @@ void SongLoaderInserter::AsyncLoad() {
   task_manager_->SetTaskProgress(async_load_id, static_cast<quint64>(async_progress), static_cast<quint64>(songs_.count()));
   SongList songs;
   for (int i = 0; i < pending_.count(); ++i) {
+    if (destination_released_) break;
     SongLoader *loader = pending_.value(i);
-    if (i != first_loaded_index) {
-      // We already did this earlier for the first successfully-loaded song.
+    if (i != metadata_loaded_index) {
       loader->LoadMetadataBlocking();
     }
     songs << loader->songs();
@@ -265,6 +334,37 @@ void SongLoaderInserter::AsyncLoad() {
 
   // This runs in a concurrent thread, the signals above are queued to the thread of this object, so deleteLater() is queued after them.
   // Calling it from here could delete this object before the queued signals are handled, when deferred deletes are processed first, then the songs would not be inserted.
+  QMetaObject::invokeMethod(this, &SongLoaderInserter::deleteLater, Qt::QueuedConnection);
+
+}
+
+void SongLoaderInserter::AsyncLoadMetadata(SongLoader *loader) {
+
+  const int async_load_id = task_manager_->StartTask(tr("Loading tracks info"));
+  SongList loaded_songs;
+  quint64 async_progress = 0;
+  for (const Song &song : std::as_const(songs_)) {
+    if (destination_released_) break;
+    Song loaded_song = song;
+    loader->EffectiveSongLoad(loaded_song);
+    // The items of files which don't exist are not updated, otherwise the playlist would be saved each time it's restored.
+    if (loaded_song.is_linked_collection_song() || loaded_song.mtime() > 0) {
+      loaded_songs << loaded_song;
+    }
+    task_manager_->SetTaskProgress(async_load_id, ++async_progress, static_cast<quint64>(songs_.count()));
+  }
+  task_manager_->SetTaskFinished(async_load_id);
+
+  // The song loader queries the collection in this concurrent thread, so close the unique DB connection.
+  if (collection_backend_) {
+    collection_backend_->Close();
+  }
+
+  if (!loaded_songs.isEmpty()) {
+    Q_EMIT EffectiveLoadFinished(loaded_songs);
+  }
+
+  // Queued after the signal above, see AsyncLoad().
   QMetaObject::invokeMethod(this, &SongLoaderInserter::deleteLater, Qt::QueuedConnection);
 
 }

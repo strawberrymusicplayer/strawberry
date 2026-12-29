@@ -21,8 +21,12 @@
 
 #include "config.h"
 
+#include <utility>
+
 #include <QApplication>
+#include <QCoreApplication>
 #include <QHash>
+#include <QList>
 #include <QString>
 #include <QUrl>
 #include <QIcon>
@@ -39,6 +43,31 @@
 #include "core/iconloader.h"
 
 using namespace Qt::Literals::StringLiterals;
+
+namespace {
+
+// Returns the text of the action for the dock menu, which has no mnemonics, so the '&' marking the mnemonic is removed, and "&&" is a literal '&'.
+QString MenuItemText(const QAction *action) {
+
+  const QString text = action->text();
+  QString menu_item_text;
+  menu_item_text.reserve(text.size());
+  for (qsizetype i = 0; i < text.size(); ++i) {
+    if (text.at(i) == u'&') {
+      if (i + 1 < text.size() && text.at(i + 1) == u'&') {
+        menu_item_text += u'&';
+        ++i;
+      }
+      continue;
+    }
+    menu_item_text += text.at(i);
+  }
+
+  return menu_item_text;
+
+}
+
+}  // namespace
 
 @interface Target :NSObject {
   QAction *action_;
@@ -73,9 +102,9 @@ class MacSystemTrayIconPrivate {
   MacSystemTrayIconPrivate() {
     dock_menu_ = [[NSMenu alloc] initWithTitle:@"DockMenu"];
 
-    QString title = QT_TR_NOOP(u"Now Playing"_s);
-    NSString *t = [[NSString alloc] initWithUTF8String:title.toUtf8().constData()];
-    now_playing_ = [[NSMenuItem alloc] initWithTitle:t action:nullptr keyEquivalent:@""];
+    // This file is not built with automatic reference counting, so the objects which are allocated are released in the destructor, and the strings from toNSString() are autoreleased.
+    const QString title = QCoreApplication::translate("SystemTrayIcon", "Now Playing");
+    now_playing_ = [[NSMenuItem alloc] initWithTitle:title.toNSString() action:nullptr keyEquivalent:@""];
     now_playing_artist_ = [[NSMenuItem alloc] initWithTitle:@"Nothing to see here" action:nullptr keyEquivalent:@""];
     now_playing_title_ = [[NSMenuItem alloc] initWithTitle:@"Nothing to see here" action:nullptr keyEquivalent:@""];
 
@@ -90,13 +119,24 @@ class MacSystemTrayIconPrivate {
     ClearNowPlaying();
   }
 
+  ~MacSystemTrayIconPrivate() {
+    // The application delegate does not retain the dock menu, so it's removed from it before it's released.
+    [reinterpret_cast<AppDelegate*>([NSApp delegate]) setDockMenu:nil];
+    [now_playing_ release];
+    [now_playing_artist_ release];
+    [now_playing_title_ release];
+    [dock_menu_ release];
+    // The menu items do not retain their targets, so they are released after the menu.
+    for (Target *target : std::as_const(targets_)) {
+      [target release];
+    }
+  }
+
   void AddMenuItem(QAction *action) {
-    // Strip accelarators from name.
-    QString text = action->text().remove(u'&');
-    NSString *title = [[NSString alloc] initWithUTF8String: text.toUtf8().constData()];
     // Create an object that can receive user clicks and pass them on to the QAction.
     Target *target = [[Target alloc] initWithQAction:action];
-    NSMenuItem *item = [[[NSMenuItem alloc] initWithTitle:title action:@selector(clicked) keyEquivalent:@""] autorelease];
+    targets_ << target;
+    NSMenuItem *item = [[[NSMenuItem alloc] initWithTitle:MenuItemText(action).toNSString() action:@selector(clicked) keyEquivalent:@""] autorelease];
     [item setEnabled:action->isEnabled()];
     [item setTarget:target];
     [dock_menu_ addItem:item];
@@ -105,8 +145,8 @@ class MacSystemTrayIconPrivate {
 
   void ActionChanged(QAction *action) {
     NSMenuItem *item = actions_[action];
-    NSString *title = [[NSString alloc] initWithUTF8String: action->text().toUtf8().constData()];
-    [item setTitle:title];
+    // The text is changed like when the item was added, the action is also changed when it's enabled, disabled or checked.
+    [item setTitle:MenuItemText(action).toNSString()];
   }
 
   void AddSeparator() {
@@ -116,8 +156,8 @@ class MacSystemTrayIconPrivate {
 
   void ShowNowPlaying(const QString &artist, const QString &title) {
     ClearNowPlaying();  // Makes sure the order is consistent.
-    [now_playing_artist_ setTitle: [[NSString alloc] initWithUTF8String: artist.toUtf8().constData()]];
-    [now_playing_title_ setTitle: [[NSString alloc] initWithUTF8String: title.toUtf8().constData()]];
+    [now_playing_artist_ setTitle:artist.toNSString()];
+    [now_playing_title_ setTitle:title.toNSString()];
     title.isEmpty() ? HideItem(now_playing_title_) : ShowItem(now_playing_title_);
     artist.isEmpty() ? HideItem(now_playing_artist_) : ShowItem(now_playing_artist_);
     artist.isEmpty() && title.isEmpty() ? HideItem(now_playing_) : ShowItem(now_playing_);
@@ -144,6 +184,7 @@ class MacSystemTrayIconPrivate {
   }
 
   QHash<QAction*, NSMenuItem*> actions_;
+  QList<Target*> targets_;
 
   NSMenu *dock_menu_;
   NSMenuItem *now_playing_;
@@ -159,7 +200,6 @@ SystemTrayIcon::SystemTrayIcon(QObject *parent)
       grey_icon_(QPixmap(u":/pictures/strawberry-grey.png"_s).scaled(128, 128, Qt::KeepAspectRatio, Qt::SmoothTransformation)),
       playing_icon_(u":/pictures/tiny-play.png"_s),
       paused_icon_(u":/pictures/tiny-pause.png"_s),
-      device_pixel_ratio_(1.0),
       trayicon_progress_(false),
       song_progress_(0) {
 
@@ -168,12 +208,6 @@ SystemTrayIcon::SystemTrayIcon(QObject *parent)
 }
 
 SystemTrayIcon::~SystemTrayIcon() {}
-
-void SystemTrayIcon::SetDevicePixelRatioF(const qreal device_pixel_ratio) {
-
-  device_pixel_ratio_ = device_pixel_ratio;
-
-}
 
 void SystemTrayIcon::SetTrayiconProgress(const bool enabled) {
 
@@ -251,6 +285,7 @@ void SystemTrayIcon::ClearNowPlaying() {
   p_->ClearNowPlaying();
 }
 
-void SystemTrayIcon::SetNowPlaying(const Song &song, const QUrl&) {
+void SystemTrayIcon::SetNowPlaying(const Song &song, const QUrl &url) {
+  Q_UNUSED(url)
   p_->ShowNowPlaying(song.artist(), song.PrettyTitle());
 }

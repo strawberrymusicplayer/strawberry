@@ -26,12 +26,13 @@
 #include <QStringList>
 #include <QUrl>
 #include <QMetaObject>
-
-#include "core/song.h"
+#include <QSize>
+#include <QLocale>
 
 namespace Utilities {
 
-QString PrettySize(const quint64 bytes);
+// Returns the size with the unit, the number is formatted with the locale.
+QString PrettySize(const quint64 bytes, const QLocale &locale = QLocale());
 QString PrettySize(const QSize size);
 
 // Get the path without the filename extension
@@ -48,19 +49,17 @@ const char *EnumToString(const QMetaObject &meta, const char *name, int value);
 QStringList Prepend(const QString &text, const QStringList &list);
 QStringList Updateify(const QStringList &list);
 
-QString ReplaceMessage(const QString &message, const Song &song, const QString &newline, const bool html_escaped = false);
-QString ReplaceVariable(const QString &variable, const Song &song, const QString &newline, const bool html_escaped = false);
-
+// Returns the plain text strings as HTML, escaped, with a line break after each.
 QString StringListToHTML(const QStringList &string_list);
 
-// A URL without its user info and query, which can contain credentials, for example an access token in a stream URL.
+// A URL without its user info, query and fragment, which can contain credentials, for example an access token in a stream URL, or in the fragment of an OAuth redirect.
 QString UrlForLog(const QUrl &url);
 QString UrlForLog(const QByteArray &url);
 
-// Text with the URLs in it without their user info and query, for example an error message from GStreamer.
+// Text with the URLs in it without their user info, query and fragment, for example an error message from GStreamer.
 QString RedactUrls(const QString &text);
 
-// Text with the given URL in it without its user info and query, also when the query has spaces, for example the error string of a network reply, then also with other URLs redacted.
+// Text with the given URL in it without its user info, query and fragment, also when the query has spaces, for example the error string of a network reply, then also with other URLs redacted.
 QString RedactUrls(const QString &text, const QUrl &url);
 
 }  // namespace Utilities

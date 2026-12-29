@@ -37,6 +37,7 @@
 #include "includes/shared_ptr.h"
 #include "core/song.h"
 
+class QEvent;
 class QMenu;
 class QTimeLine;
 class QTimer;
@@ -57,6 +58,7 @@ class ContextAlbum : public QWidget {
   void SetImage(const QImage &image = QImage());
 
  protected:
+  bool event(QEvent *e) override;
   QSize sizeHint() const override;
   bool hasHeightForWidth() const override;
   int heightForWidth(const int widget_width) const override;
@@ -110,6 +112,8 @@ class ContextAlbum : public QWidget {
   ScopedPtr<QMovie> spinner_animation_;
   int desired_height_;
   Song song_playing_;
+
+  friend class ContextAlbumTest;
 };
 
 #endif  // CONTEXTALBUM_H

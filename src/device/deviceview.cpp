@@ -190,7 +190,6 @@ DeviceView::DeviceView(QWidget *parent)
       delete_action_(nullptr) {
 
   setItemDelegate(new DeviceItemDelegate(this));
-  SetExpandOnReset(false);
   setAttribute(Qt::WA_MacShowFocusRect, false);
   setHeaderHidden(true);
   setAllColumnsShowFocus(true);
@@ -202,12 +201,12 @@ DeviceView::DeviceView(QWidget *parent)
 DeviceView::~DeviceView() = default;
 
 void DeviceView::Init(const SharedPtr<TaskManager> task_manager,
-                      const SharedPtr<TagReaderClient> tagreader_client,
+                      const SharedPtr<TaggerClient> tagger_client,
                       const SharedPtr<DeviceManager> device_manager,
                       CollectionDirectoryModel *collection_directory_model) {
 
   task_manager_ = task_manager;
-  tagreader_client_ = tagreader_client;
+  tagger_client_ = tagger_client;
   device_manager_ = device_manager;
 
   QObject::connect(&*device_manager_, &DeviceManager::DeviceConnected, this, &DeviceView::DeviceConnected);
@@ -223,11 +222,9 @@ void DeviceView::Init(const SharedPtr<TaskManager> task_manager,
   merged_model_->setSourceModel(sort_model_);
   setModel(merged_model_);
 
-  QObject::connect(merged_model_, &MergedProxyModel::SubModelReset, this, &AutoExpandingTreeView::RecursivelyExpandSlot);
-
   properties_dialog_->Init(device_manager_);
 
-  organize_dialog_ = make_unique<OrganizeDialog>(task_manager, tagreader_client, nullptr, this);
+  organize_dialog_ = make_unique<OrganizeDialog>(task_manager, tagger_client, nullptr, this);
   organize_dialog_->SetCollectionDirectoryModel(collection_directory_model);
   organize_dialog_->SetDestinationModel(collection_directory_model);
 
@@ -416,24 +413,24 @@ DeviceView::StorageSongsList DeviceView::GetSelectedSongsByStorage() const {
     const QModelIndex device_index = FindParentDevice(merged_index);
     if (!device_index.isValid()) continue;
 
-    AddStorageSongs(&storage_songs_list, device_index.data(MusicStorage::Role_Storage).value<SharedPtr<MusicStorage>>(), collection->GetChildSongs(collection_index));
+    AddStorageSongs(storage_songs_list, device_index.data(MusicStorage::Role_Storage).value<SharedPtr<MusicStorage>>(), collection->GetChildSongs(collection_index));
   }
   return storage_songs_list;
 
 }
 
-void DeviceView::AddStorageSongs(StorageSongsList *storage_songs_list, const SharedPtr<MusicStorage> &storage, const SongList &songs) {
+void DeviceView::AddStorageSongs(StorageSongsList &storage_songs_list, const SharedPtr<MusicStorage> &storage, const SongList &songs) {
 
   if (!storage || songs.isEmpty()) return;
 
-  for (StorageSongs &storage_songs : *storage_songs_list) {
+  for (StorageSongs &storage_songs : storage_songs_list) {
     if (storage_songs.storage == storage) {
       storage_songs.songs << songs;
       return;
     }
   }
 
-  storage_songs_list->append(StorageSongs{storage, songs});
+  storage_songs_list.append(StorageSongs{storage, songs});
 
 }
 
@@ -502,8 +499,12 @@ void DeviceView::Organize() {
   organize_dialog_->SetSourceRoots(source_roots);
 
   organize_dialog_->SetCopy(true);
-  organize_dialog_->SetFilenames(filenames);
-  organize_dialog_->show();
+  if (organize_dialog_->SetFilenames(filenames)) {
+    organize_dialog_->show();
+  }
+  else {
+    organize_dialog_->ShowNoSongsWarning();
+  }
 
 }
 
@@ -520,9 +521,4 @@ void DeviceView::DeleteFinished(const SongList &songs_with_errors, const QString
   dialog->setAttribute(Qt::WA_DeleteOnClose);
   dialog->Show(OrganizeErrorDialog::OperationType::Delete, songs_with_errors, log);
 
-}
-
-bool DeviceView::CanRecursivelyExpand(const QModelIndex &idx) const {
-  // Never expand devices
-  return idx.parent().isValid();
 }

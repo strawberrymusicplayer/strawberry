@@ -110,4 +110,6 @@ CREATE INDEX idx_device_%deviceid_songs_album ON device_%deviceid_songs (album);
 
 CREATE INDEX idx_device_%deviceid_songs_comp_artist ON device_%deviceid_songs (compilation_effective, artist);
 
-UPDATE devices SET schema_version=6 WHERE ROWID=%deviceid;
+CREATE INDEX idx_device_%deviceid_songs_url_beginning_cue_path ON device_%deviceid_songs (url, beginning, IFNULL(cue_path, ''));
+
+UPDATE devices SET schema_version=7 WHERE ROWID=%deviceid;

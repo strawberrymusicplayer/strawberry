@@ -26,6 +26,7 @@
 #include <gst/gst.h>
 
 #include <QCoreApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -34,6 +35,8 @@
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
+#include <QThread>
+#include <QThreadPool>
 #include <QUrl>
 #include <QVariantMap>
 
@@ -49,7 +52,8 @@
 #include "device/devicelister.h"
 #include "device/devicemanager.h"
 #include "device/deviceproperties.h"
-#include "tagreader/tagreaderclient.h"
+#include "tagger/taggerclient.h"
+#include "transcoder/transcoder.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -101,6 +105,10 @@ class TestDevice : public ConnectedDevice {
  public:
   using ConnectedDevice::ConnectedDevice;
 
+  ~TestDevice() override {
+    if (deleted_in_thread) *deleted_in_thread = QThread::currentThread();
+  }
+
   bool Init() override { return true; }
   bool CopyToStorage(const CopyJob &job, QString &error_text) override {
     Q_UNUSED(job)
@@ -111,13 +119,20 @@ class TestDevice : public ConnectedDevice {
     Q_UNUSED(job)
     return true;
   }
-  bool GetSupportedFiletypes(QList<Song::FileType> *ret) override {
+  bool GetSupportedFiletypes(QList<Song::FileType> &filetypes) override {
     ++format_requests;
-    *ret << Song::FileType::FLAC << Song::FileType::MPEG;
+    while (block_formats && block_formats->load()) {
+      QThread::msleep(10);
+    }
+    filetypes << Song::FileType::FLAC << Song::FileType::MPEG;
     return true;
   }
 
   std::atomic<int> format_requests = 0;
+  // Loading the formats waits while this is set, like for a device which takes long to reply.
+  std::atomic<bool> *block_formats = nullptr;
+  // Set to the thread the device is deleted in.
+  std::atomic<QThread*> *deleted_in_thread = nullptr;
 };
 
 class DevicePropertiesTest : public ::testing::Test {
@@ -129,8 +144,8 @@ class DevicePropertiesTest : public ::testing::Test {
 
     task_manager_ = make_shared<TaskManager>();
     database_ = make_shared<Database>(nullptr, nullptr, temp_dir_.filePath(u"strawberry.db"_s));
-    tagreader_client_ = make_shared<TagReaderClient>();
-    albumcover_loader_ = make_shared<AlbumCoverLoader>(tagreader_client_);
+    tagger_client_ = make_shared<TaggerClient>();
+    albumcover_loader_ = make_shared<AlbumCoverLoader>(tagger_client_);
 
     DeviceDatabaseBackend backend;
     backend.Init(database_);
@@ -140,7 +155,7 @@ class DevicePropertiesTest : public ::testing::Test {
     const int database_id = backend.AddDevice(device);
     ASSERT_NE(-1, database_id);
 
-    device_manager_ = make_shared<DeviceManager>(task_manager_, database_, tagreader_client_, albumcover_loader_);
+    device_manager_ = make_shared<DeviceManager>(task_manager_, database_, tagger_client_, albumcover_loader_);
     ASSERT_TRUE(WaitFor([this]() { return device_manager_->rowCount(QModelIndex()) > 0; }));
     index_ = device_manager_->index(0, 0, QModelIndex());
 
@@ -149,7 +164,9 @@ class DevicePropertiesTest : public ::testing::Test {
     info->transcode_mode_ = MusicStorage::TranscodeMode::Transcode_Always;
     info->transcode_format_ = Song::FileType::FLAC;
     info->backends_ << DeviceInfo::Backend(&lister_, u"test"_s);
-    device_ = make_shared<TestDevice>(QUrl(u"test:device"_s), &lister_, u"test"_s, &*device_manager_, task_manager_, database_, tagreader_client_, albumcover_loader_, database_id, false);
+    device_ = make_shared<TestDevice>(QUrl(u"test:device"_s), &lister_, u"test"_s, &*device_manager_, task_manager_, database_, tagger_client_, albumcover_loader_, database_id, false);
+    device_->block_formats = &block_formats_;
+    device_->deleted_in_thread = &device_deleted_in_thread_;
     info->device_ = device_;
 
     dialog_ = std::make_unique<DeviceProperties>();
@@ -158,6 +175,10 @@ class DevicePropertiesTest : public ::testing::Test {
   }
 
   void TearDown() override {
+    // Loading the formats is not left waiting when a test failed, and it's finished, so the device is not deleted after this test.
+    block_formats_ = false;
+    QThreadPool::globalInstance()->waitForDone();
+    QCoreApplication::processEvents();
     dialog_.reset();
     DeviceInfo *info = device_manager_->GetDevice(index_);
     info->device_.reset();
@@ -195,13 +216,16 @@ class DevicePropertiesTest : public ::testing::Test {
   QTemporaryDir temp_dir_;
   SharedPtr<TaskManager> task_manager_;
   SharedPtr<Database> database_;
-  SharedPtr<TagReaderClient> tagreader_client_;
+  SharedPtr<TaggerClient> tagger_client_;
   SharedPtr<AlbumCoverLoader> albumcover_loader_;
   SharedPtr<DeviceManager> device_manager_;
   QPersistentModelIndex index_;
   TestLister lister_;
   SharedPtr<TestDevice> device_;
   std::unique_ptr<DeviceProperties> dialog_;
+  // Kept here, not in the test, so they outlive the device also when a test failed.
+  std::atomic<bool> block_formats_ = false;
+  std::atomic<QThread*> device_deleted_in_thread_ = nullptr;
 };
 
 // Regression test: every change of the device in the model set the saved choices again, and replaced the page with the choices with the loading page.
@@ -246,6 +270,83 @@ TEST_F(DevicePropertiesTest, OpeningDialogLoadsSavedChoices) {
   EXPECT_TRUE(RadioButton(u"transcode_all"_s)->isChecked());
   ASSERT_TRUE(WaitFor([this]() { return device_->format_requests.load() == 2 && FormatsLoaded(); }));
   EXPECT_EQ(saved_format, FormatComboBox()->currentText());
+
+}
+
+TEST_F(DevicePropertiesTest, AlbumCoverOptionsAreLoadedAndSaved) {
+
+  DeviceInfo *info = device_manager_->GetDevice(index_);
+  info->albumcover_options_.copy = true;
+  info->albumcover_options_.type = MusicStorage::AlbumCoverType::Embedded;
+  info->albumcover_options_.max_size = 500;
+
+  dialog_->ShowDevice(index_);
+
+  QCheckBox *copy = dialog_->findChild<QCheckBox*>(u"albumcover_copy"_s);
+  QComboBox *type = dialog_->findChild<QComboBox*>(u"albumcover_type"_s);
+  QComboBox *max_size = dialog_->findChild<QComboBox*>(u"albumcover_max_size"_s);
+  ASSERT_TRUE(copy && type && max_size);
+  EXPECT_TRUE(copy->isChecked());
+  EXPECT_EQ(static_cast<int>(MusicStorage::AlbumCoverType::Embedded), type->currentData().toInt());
+  EXPECT_EQ(500, max_size->currentData().toInt());
+  EXPECT_TRUE(type->isEnabled());
+
+  // The type and size don't apply when the album covers are not copied.
+  copy->setChecked(false);
+  EXPECT_FALSE(type->isEnabled());
+  EXPECT_FALSE(max_size->isEnabled());
+  type->setCurrentIndex(type->findData(static_cast<int>(MusicStorage::AlbumCoverType::AlbumDirectory)));
+  max_size->setCurrentIndex(max_size->findData(1000));
+
+  dialog_->accept();
+
+  EXPECT_FALSE(index_.data(DeviceManager::Role_AlbumCoverCopy).toBool());
+  EXPECT_EQ(static_cast<int>(MusicStorage::AlbumCoverType::AlbumDirectory), index_.data(DeviceManager::Role_AlbumCoverType).toInt());
+  EXPECT_EQ(1000, index_.data(DeviceManager::Role_AlbumCoverMaxSize).toInt());
+
+}
+
+// Regression test: when the device was closed while its formats were loaded, the thread-pool thread loading them had the last reference to the device, so the device was deleted in that thread instead of its own.
+TEST_F(DevicePropertiesTest, DeviceClosedWhileLoadingFormatsIsDeletedInItsThread) {
+
+  TestDevice *device = &*device_;
+  block_formats_ = true;
+
+  dialog_->ShowDevice(index_);
+  ASSERT_TRUE(WaitFor([device]() { return device->format_requests.load() == 1; }));
+
+  // The device is closed, so loading the formats has the last reference.
+  device_manager_->GetDevice(index_)->device_.reset();
+  device_.reset();
+  ASSERT_EQ(nullptr, device_deleted_in_thread_.load());
+  block_formats_ = false;
+
+  ASSERT_TRUE(WaitFor([this]() { return device_deleted_in_thread_.load() != nullptr; }));
+  EXPECT_EQ(QThread::currentThread(), device_deleted_in_thread_.load());
+
+}
+
+// Regression test: the format was saved from the format list also when the formats of the device were not loaded, like when the device is not connected, so the saved format was replaced with the first format in the list or the format of the device shown before.
+TEST_F(DevicePropertiesTest, FormatIsKeptWhenFormatsAreNotLoaded) {
+
+  // The formats are being loaded.
+  TestDevice *device = &*device_;
+  block_formats_ = true;
+  dialog_->ShowDevice(index_);
+  ASSERT_TRUE(WaitFor([device]() { return device->format_requests.load() == 1; }));
+  ASSERT_FALSE(FormatsLoaded());
+  // The format list isn't set for the device yet, it has the first format.
+  ASSERT_NE(Transcoder::PresetForFileType(Song::FileType::FLAC).name_, FormatComboBox()->currentText());
+  dialog_->accept();
+  EXPECT_EQ(static_cast<int>(Song::FileType::FLAC), index_.data(DeviceManager::Role_TranscodeFormat).toInt());
+
+  // The device is not connected.
+  block_formats_ = false;
+  device_manager_->GetDevice(index_)->device_.reset();
+  dialog_->ShowDevice(index_);
+  ASSERT_EQ(u"formats_page_not_connected"_s, FormatsStack()->currentWidget()->objectName());
+  dialog_->accept();
+  EXPECT_EQ(static_cast<int>(Song::FileType::FLAC), index_.data(DeviceManager::Role_TranscodeFormat).toInt());
 
 }
 

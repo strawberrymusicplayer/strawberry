@@ -549,10 +549,20 @@ void CollectionTreeView::SearchForThis() {
     case CollectionItem::Type::Container:{
       CollectionItem *item = collection_model_->IndexToItem(idx);
       if (!item) return;
+      if (item->parent && item->parent->compilation_artist_node_ == item) {
+        search = u"compilation:1"_s;
+        break;
+      }
       const CollectionModel::GroupBy group_by = collection_model_->GetGroupBy()[item->container_level];
       while (!item->children.isEmpty()) {
         item = item->children.constFirst();
       }
+
+      // The container is searched with the equal operator, which also finds the songs without the tag for an unknown container, the default operator ignores an empty value, and would find other containers which contain the text.
+      // Returns a QString, the string builder of the concatenation would refer to the temporary strings, which are destroyed when the lambda returns.
+      const auto text_search = [](const QString &column, const QString &text) -> QString {
+        return column + u":="_s + FilterParser::QuoteValue(text);
+      };
 
       // Songs without a year are grouped together with songs with year 0 or less, so search for those instead of the year itself.
       const auto year_search = [](const QString &column, const int year) {
@@ -561,22 +571,25 @@ void CollectionTreeView::SearchForThis() {
 
       switch (group_by) {
         case CollectionModel::GroupBy::AlbumArtist:
-          search = u"albumartist:"_s + FilterParser::QuoteValue(item->metadata.effective_albumartist());
+          search = text_search(u"albumartist"_s, item->metadata.effective_albumartist());
           break;
         case CollectionModel::GroupBy::Artist:
-          search = u"artist:"_s + FilterParser::QuoteValue(item->metadata.artist());
+          search = text_search(u"artist"_s, item->metadata.artist());
           break;
         case CollectionModel::GroupBy::Album:
         case CollectionModel::GroupBy::AlbumDisc:
-          search = u"album:"_s + FilterParser::QuoteValue(item->metadata.album());
+          search = text_search(u"album"_s, item->metadata.album());
           break;
         case CollectionModel::GroupBy::YearAlbum:
         case CollectionModel::GroupBy::YearAlbumDisc:
-          search = year_search(u"year"_s, item->metadata.year()) + u" album:"_s + FilterParser::QuoteValue(item->metadata.album());
+          search = year_search(u"year"_s, item->metadata.year()) + u' ' + text_search(u"album"_s, item->metadata.album());
           break;
         case CollectionModel::GroupBy::OriginalYearAlbum:
         case CollectionModel::GroupBy::OriginalYearAlbumDisc:
-          search = year_search(u"originalyear"_s, item->metadata.effective_originalyear()) + u" album:"_s + FilterParser::QuoteValue(item->metadata.album());
+          search = year_search(u"originalyear"_s, item->metadata.effective_originalyear()) + u' ' + text_search(u"album"_s, item->metadata.album());
+          break;
+        case CollectionModel::GroupBy::Disc:
+          search = item->metadata.disc() > 1 ? QStringLiteral("disc:%1").arg(item->metadata.disc()) : u"disc:<=1"_s;
           break;
         case CollectionModel::GroupBy::Year:
           search = year_search(u"year"_s, item->metadata.year());
@@ -585,16 +598,29 @@ void CollectionTreeView::SearchForThis() {
           search = year_search(u"originalyear"_s, item->metadata.effective_originalyear());
           break;
         case CollectionModel::GroupBy::Genre:
-          search = u"genre:"_s + FilterParser::QuoteValue(item->metadata.genre());
+          search = text_search(u"genre"_s, item->metadata.genre());
           break;
         case CollectionModel::GroupBy::Composer:
-          search = u"composer:"_s + FilterParser::QuoteValue(item->metadata.composer());
+          search = text_search(u"composer"_s, item->metadata.composer());
           break;
         case CollectionModel::GroupBy::Performer:
-          search = u"performer:"_s + FilterParser::QuoteValue(item->metadata.performer());
+          search = text_search(u"performer"_s, item->metadata.performer());
           break;
         case CollectionModel::GroupBy::Grouping:
-          search = u"grouping:"_s + FilterParser::QuoteValue(item->metadata.grouping());
+          search = text_search(u"grouping"_s, item->metadata.grouping());
+          break;
+        case CollectionModel::GroupBy::FileType:
+          search = text_search(u"filetype"_s, item->metadata.TextForFiletype());
+          break;
+        case CollectionModel::GroupBy::Format:
+          search = text_search(u"filetype"_s, item->metadata.TextForFiletype());
+          if (item->metadata.samplerate() > 0) {
+            search += QStringLiteral(" samplerate:%1").arg(item->metadata.samplerate());
+            search += item->metadata.bitdepth() > 0 ? QStringLiteral(" bitdepth:%1").arg(item->metadata.bitdepth()) : u" bitdepth:<=0"_s;
+          }
+          else {
+            search += u" samplerate:<=0"_s;
+          }
           break;
         case CollectionModel::GroupBy::Samplerate:
           search = QStringLiteral("samplerate:%1").arg(item->metadata.samplerate());

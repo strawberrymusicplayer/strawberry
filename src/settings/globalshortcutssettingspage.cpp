@@ -140,9 +140,9 @@ void GlobalShortcutsSettingsPage::Load() {
     ItemClicked(ui_->list->topLevelItem(0));
   }
 
-  const QList<Shortcut> shortcuts = shortcuts_.values();
-  for (const Shortcut &shortcut : shortcuts) {
-    SetShortcut(shortcut.s.id, shortcut.s.action->shortcut());
+  const QStringList shortcut_ids = shortcuts_.keys();
+  for (const QString &id : shortcut_ids) {
+    ResetShortcut(id);
   }
   // The shortcuts changed before the dialog was cancelled are restored.
   UpdateShortcutOptions();
@@ -181,11 +181,24 @@ void GlobalShortcutsSettingsPage::Save() {
   s.beginGroup(kSettingsGroup);
 
   const QList<Shortcut> shortcuts = shortcuts_.values();
+  // KGlobalAccel can also have stopped since the settings were loaded, then the shortcuts are registered with the other backends.
+  const bool use_kglobalaccel = UseKGlobalAccel();
+  QStringList edited_ids;
   for (const Shortcut &shortcut : shortcuts) {
-    shortcut.s.action->setShortcut(shortcut.key);
-    shortcut.s.shortcut->setKeys(GlobalShortcutsManager::ApplicationKeySequences(shortcut.key));
-    s.setValue(shortcut.s.id, shortcut.key.toString());
+    // A shortcut not changed here keeps its key with KGlobalAccel, also when the key is not shown because a shortcut changed here has the same key, then only that key is released from it, its other keys in the KDE settings are kept.
+    // Otherwise the key is removed from the shortcut when a shortcut changed here has the same key with the rule of the other backends, so two shortcuts don't have the same key, also when it was not shown with the rule of KGlobalAccel.
+    QKeySequence key = shortcut.edited ? shortcut.key : shortcut.s.action->shortcut();
+    if (!shortcut.edited && !use_kglobalaccel && KeyOfEditedShortcut(shortcut.s.id, key, false)) {
+      key = QKeySequence();
+    }
+    shortcut.s.action->setShortcut(key);
+    shortcut.s.shortcut->setKeys(GlobalShortcutsManager::ApplicationKeySequences(key));
+    s.setValue(shortcut.s.id, key.toString());
+    if (shortcut.edited) edited_ids << shortcut.s.id;
   }
+
+  // The shortcuts changed here are set, also when the key is the same as the registered key, like when None is clicked for a shortcut without a key, but a key was set in the KDE settings since.
+  global_shortcuts_manager_->MarkShortcutsChanged(edited_ids);
 
 #ifdef HAVE_KGLOBALACCEL_GLOBALSHORTCUTS
   s.setValue(kUseKGlobalAccel, ui_->checkbox_kglobalaccel->isChecked());
@@ -198,6 +211,12 @@ void GlobalShortcutsSettingsPage::Save() {
   s.endGroup();
 
   global_shortcuts_manager_->ReloadSettings();
+
+  // Registering the shortcuts can change them, like to the shortcuts changed in the KDE settings, so the shortcuts are shown as they are now, otherwise saving again would set the shortcuts shown before.
+  for (const Shortcut &shortcut : shortcuts) {
+    ResetShortcut(shortcut.s.id);
+  }
+  UpdateShortcutOptions();
 
 }
 
@@ -216,6 +235,52 @@ void GlobalShortcutsSettingsPage::ShortcutOptionsChanged() {
   else {
     ui_->widget_warning->hide();
   }
+
+  // Which keys are the same depends on the backend.
+  // A key not shown for the selected shortcut can be shown again, so its options are updated too.
+  UpdateUneditedShortcuts();
+  UpdateShortcutOptions();
+
+}
+
+bool GlobalShortcutsSettingsPage::UseKGlobalAccel() const {
+
+#ifdef HAVE_KGLOBALACCEL_GLOBALSHORTCUTS
+  return ui_->widget_kglobalaccel->isVisibleTo(this) && ui_->checkbox_kglobalaccel->isChecked() && GlobalShortcutsManager::IsKGlobalAccelAvailable();
+#else
+  return false;
+#endif
+
+}
+
+bool GlobalShortcutsSettingsPage::KeysConflict(const QKeySequence &key_sequence1, const QKeySequence &key_sequence2, const bool use_kglobalaccel) {
+
+  // KGlobalAccel takes a key sequence which is a part of another key sequence as the same shortcut, the other backends only use the first key of a key sequence.
+  return use_kglobalaccel ? GlobalShortcutsManager::KeySequencesConflict(key_sequence1, key_sequence2) : GlobalShortcutsManager::FirstKeysConflict(key_sequence1, key_sequence2);
+
+}
+
+bool GlobalShortcutsSettingsPage::KeyOfEditedShortcut(const QString &id, const QKeySequence &key, const bool use_kglobalaccel) const {
+
+  for (const Shortcut &shortcut : shortcuts_) {
+    if (shortcut.s.id != id && shortcut.edited && KeysConflict(shortcut.key, key, use_kglobalaccel)) return true;
+  }
+
+  return false;
+
+}
+
+void GlobalShortcutsSettingsPage::EditShortcut(const QString &id, const QKeySequence &key) {
+
+  SetShortcut(id, key);
+  shortcuts_[id].edited = true;
+
+}
+
+void GlobalShortcutsSettingsPage::ResetShortcut(const QString &id) {
+
+  SetShortcut(id, shortcuts_.value(id).s.action->shortcut());
+  shortcuts_[id].edited = false;
 
 }
 
@@ -261,14 +326,18 @@ void GlobalShortcutsSettingsPage::UpdateShortcutOptions() {
 
 void GlobalShortcutsSettingsPage::NoneClicked() {
 
-  SetShortcut(current_id_, QKeySequence());
+  EditShortcut(current_id_, QKeySequence());
+  UpdateUneditedShortcuts();
   set_changed();
 
 }
 
 void GlobalShortcutsSettingsPage::DefaultClicked() {
 
-  SetShortcut(current_id_, shortcuts_.value(current_id_).s.default_key);
+  const QKeySequence default_key = shortcuts_.value(current_id_).s.default_key;
+  RemoveKeyFromEditedShortcuts(default_key);
+  EditShortcut(current_id_, default_key);
+  UpdateUneditedShortcuts();
   set_changed();
 
 }
@@ -279,22 +348,25 @@ void GlobalShortcutsSettingsPage::ChangeClicked() {
   QKeySequence key = grabber_->GetKey(shortcuts_.value(current_id_).s.action->text());
   global_shortcuts_manager_->Register();
 
+  // Registering the shortcuts again can change them, like to the shortcuts changed in the KDE settings, so the shortcuts not changed here are shown as they are now.
+  UpdateUneditedShortcuts();
+
+  if (!key.isEmpty()) {
+    RemoveKeyFromEditedShortcuts(key);
+
+    ui_->radio_custom->setChecked(true);
+    EditShortcut(current_id_, key);
+
+    set_changed();
+  }
+
+  // The keys are compared with the key from the key grabber.
+  UpdateUneditedShortcuts();
+
   if (key.isEmpty()) {
     // The custom radio button is checked when it's clicked, the shortcut isn't changed.
     UpdateShortcutOptions();
-    return;
   }
-
-  // Check if this key sequence is used by any other actions
-  const QStringList ids = shortcuts_.keys();
-  for (const QString &id : ids) {
-    if (shortcuts_[id].key == key) SetShortcut(id, QKeySequence());
-  }
-
-  ui_->radio_custom->setChecked(true);
-  SetShortcut(current_id_, key);
-
-  set_changed();
 
 }
 
@@ -302,5 +374,44 @@ void GlobalShortcutsSettingsPage::X11Warning() {
 
   ui_->label_warn_text->setText(tr("Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel."));
   ui_->widget_warning->show();
+
+}
+
+void GlobalShortcutsSettingsPage::UpdateUneditedShortcuts() {
+
+  // The shortcuts not changed here are shown with the keys they have, this also shows the keys not shown below the last time again.
+  const QStringList shortcut_ids = shortcuts_.keys();
+  for (const QString &id : shortcut_ids) {
+    if (!shortcuts_.value(id).edited) {
+      ResetShortcut(id);
+    }
+  }
+
+  // A key set in the KDE settings can be the same as a key changed here which isn't saved yet, or a part of it, or the other way around, the key changed here is kept, like when it's taken from another shortcut with the key grabber, otherwise KGlobalAccel would not set it.
+  // The key is only not shown, it's not taken as changed here, so it's shown again when the shortcut changed here gets another key, and when saving, only this key is released from the shortcut.
+  const bool use_kglobalaccel = UseKGlobalAccel();
+  for (const QString &id : shortcut_ids) {
+    const QKeySequence key_from_kde = shortcuts_.value(id).key;
+    if (shortcuts_.value(id).edited || key_from_kde.isEmpty()) continue;
+    if (KeyOfEditedShortcut(id, key_from_kde, use_kglobalaccel)) {
+      SetShortcut(id, QKeySequence());
+    }
+  }
+
+}
+
+void GlobalShortcutsSettingsPage::RemoveKeyFromEditedShortcuts(const QKeySequence &key) {
+
+  if (key.isEmpty()) return;
+
+  // The key is removed from the other shortcuts changed here, also a key sequence which the backend takes as the same shortcut, like one which starts with the key.
+  // A shortcut not changed here is not changed, the key is only not shown for it, see UpdateUneditedShortcuts(), so when saving, only this key is released from it, its other keys in the KDE settings are kept.
+  const bool use_kglobalaccel = UseKGlobalAccel();
+  const QStringList shortcut_ids = shortcuts_.keys();
+  for (const QString &id : shortcut_ids) {
+    if (id != current_id_ && shortcuts_.value(id).edited && KeysConflict(shortcuts_.value(id).key, key, use_kglobalaccel)) {
+      EditShortcut(id, QKeySequence());
+    }
+  }
 
 }

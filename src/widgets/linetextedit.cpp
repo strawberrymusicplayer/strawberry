@@ -18,6 +18,8 @@
 
  */
 
+#include <algorithm>
+
 #include <QtGlobal>
 #include <QWidget>
 #include <QSize>
@@ -46,7 +48,7 @@ QSize LineTextEdit::sizeHint() const {
   QFontMetrics fm(font());
 
   static const int kMargin = 5;
-  int h = 2 * kMargin + qMax(fm.height(), 14);
+  int h = 2 * kMargin + std::max(fm.height(), 14);
   int w = 2 * kMargin + fm.horizontalAdvance(u"W"_s) * 15;
 
   return QSize(w, h);

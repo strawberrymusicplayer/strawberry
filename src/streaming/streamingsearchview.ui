@@ -258,6 +258,9 @@
                 <property name="text">
                  <string>Enter search terms above to find music</string>
                 </property>
+                <property name="textFormat">
+                 <enum>Qt::RichText</enum>
+                </property>
                 <property name="alignment">
                  <set>Qt::AlignCenter</set>
                 </property>

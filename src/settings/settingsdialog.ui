@@ -57,7 +57,11 @@
    <item>
     <layout class="QVBoxLayout" name="layout">
      <item>
-      <widget class="QLabel" name="title"/>
+      <widget class="QLabel" name="title">
+       <property name="textFormat">
+        <enum>Qt::RichText</enum>
+       </property>
+      </widget>
      </item>
      <item>
       <widget class="Line" name="line_2">

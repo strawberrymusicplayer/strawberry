@@ -51,6 +51,7 @@
 
 #include <QApplication>
 #include <QCoreApplication>
+#include <QChar>
 #include <QWidget>
 #include <QDir>
 #include <QEvent>
@@ -410,31 +411,35 @@ static int MapFunctionKey(int keycode) {
 QKeySequence KeySequenceFromNSEvent(NSEvent *event) {
 
   NSString *str = [event charactersIgnoringModifiers];
-  NSString *upper = [str uppercaseString];
-  const char *chars = [upper UTF8String];
+  if ([str length] == 0) {
+    return QKeySequence();
+  }
+
   NSUInteger modifiers = [event modifierFlags];
+  const QChar c([str characterAtIndex:0]);
   int key = 0;
-  unsigned char c = chars[0];
-  switch (c) {
+  switch (c.unicode()) {
     case 0x1b: key = Qt::Key_Escape; break;
-    case 0x09: key = Qt::Key_Tab; break;
-    case 0x0d: key = Qt::Key_Return; break;
-    case 0x08: key = Qt::Key_Backspace; break;
-    case 0x03: key = Qt::Key_Enter; break;
+    case NSTabCharacter: key = Qt::Key_Tab; break;
+    case NSBackTabCharacter: key = Qt::Key_Backtab; break;
+    case NSCarriageReturnCharacter: key = Qt::Key_Return; break;
+    case NSNewlineCharacter: key = Qt::Key_Return; break;
+    case NSBackspaceCharacter: key = Qt::Key_Backspace; break;
+    // The Backspace key sends the delete character.
+    case NSDeleteCharacter: key = Qt::Key_Backspace; break;
+    case NSEnterCharacter: key = Qt::Key_Enter; break;
   }
 
   if (key == 0) {
-    if (c >= 0x20 && c <= 0x7e) {  // ASCII from space to ~
-      key = c;
+    // Function keys, like F1 to F35, the arrow keys, Home and End, are sent as characters from the Unicode private use area, like NSF1FunctionKey, not as their virtual key code.
+    if (c.category() == QChar::Other_PrivateUse) {
+      key = MapFunctionKey(c.unicode());
     }
-    else if ([str length] > 0) {
-      // Function keys, like F1 to F35, the arrow keys, Home and End, are sent as characters from the Unicode private use area, like NSF1FunctionKey, not as their virtual key code.
-      key = MapFunctionKey([str characterAtIndex:0]);
-      if (key == 0) {
-        return QKeySequence();
-      }
+    // The key code of other keys is the upper case character, like Qt does, also for letters like Ä, and QChar::toUpper() keeps ß, which has no single upper case character.
+    else if (!c.isNull() && c.category() != QChar::Other_Control && !c.isSurrogate()) {
+      key = c.toUpper().unicode();
     }
-    else {
+    if (key == 0) {
       return QKeySequence();
     }
   }

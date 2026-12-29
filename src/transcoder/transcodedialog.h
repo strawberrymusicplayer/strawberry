@@ -38,6 +38,7 @@ class QPushButton;
 class QTimerEvent;
 class QShowEvent;
 class QCloseEvent;
+class QTreeWidgetItem;
 class Transcoder;
 class Ui_TranscodeDialog;
 class Ui_TranscodeLogDialog;
@@ -53,6 +54,8 @@ class TranscodeDialog : public QDialog {
   void SetFilenames(const QStringList &filenames);
   void SetImportFilenames(const QStringList &filenames, const QString &import_dir);
 
+  static QStringList AudioFilesInDirectory(const QString &path);
+
   // The output paths used by the files which are transcoded.
   struct UsedFilePaths {
     // The keys from FilePathKey().
@@ -61,7 +64,11 @@ class TranscodeDialog : public QDialog {
     QHash<QString, int> next_numbers;
   };
 
+  // The numbers added to a file path to make it unique are below this.
+  static constexpr int kMaxFilePathNumber = 1000000;
+
   // Returns the file path, or the file path with a number added when the file exists or the path is used by another output file, and adds the returned path to the used paths.
+  // Returns an empty string when all the numbers are used, then the file can't be transcoded without overwriting another file.
   static QString UniqueFilePath(const QString &filepath, UsedFilePaths &used_filepaths);
   // Returns a key which is the same for paths to the same file, also when they are written differently.
   static QString FilePathKey(const QString &filepath);
@@ -74,6 +81,8 @@ class TranscodeDialog : public QDialog {
   void timerEvent(QTimerEvent *e) override;
 
  private:
+  // Returns the items of the files in the list, by filename.
+  QHash<QString, QTreeWidgetItem*> ListedFiles() const;
   void LoadGeometry();
   void SaveGeometry();
   void SetWorking(bool working);
@@ -115,6 +124,8 @@ class TranscodeDialog : public QDialog {
   int queued_;
   int finished_success_;
   int finished_failed_;
+  // The files which weren't transcoded since no unique output file path was found, they are shown when all the jobs are complete.
+  QStringList files_without_output_filepath_;
 };
 
 #endif  // TRANSCODEDIALOG_H

@@ -21,6 +21,8 @@
 
 #include "config.h"
 
+#include <algorithm>
+
 #include <QWidget>
 #include <QAbstractItemModel>
 #include <QList>
@@ -165,8 +167,8 @@ void PlaylistTabBar::mouseDoubleClickEvent(QMouseEvent *e) {
 
   int index = tabAt(e->pos());
 
-  // Discard a double click with the middle button
-  if (e->button() != Qt::MiddleButton) {
+  // Pressing another button twice quickly, like the back or forward button, is a double click too.
+  if (e->button() == Qt::LeftButton) {
     if (index == -1) {
       action_new_->activate(QAction::Trigger);
     }
@@ -192,7 +194,7 @@ void PlaylistTabBar::RenameSlot() {
   const QString old_name = manager_->GetPlaylistName(playlist_id);
   const QString new_name = QInputDialog::getText(this, tr("Rename playlist"), tr("Enter a new name for this playlist"), QLineEdit::Normal, old_name);
 
-  if (new_name.isEmpty() || new_name == old_name) return;
+  if (new_name.trimmed().isEmpty() || new_name == old_name) return;
 
   Q_EMIT Rename(playlist_id, new_name);
 
@@ -203,7 +205,11 @@ void PlaylistTabBar::RenameInline() {
   // The editor was already hidden, or the change was discarded.
   if (rename_playlist_id_ == -1) return;
 
-  Q_EMIT Rename(rename_playlist_id_, rename_editor_->text());
+  // Keep the old name when the new name is empty, like when renaming from the menu.
+  const QString new_name = rename_editor_->text();
+  if (!new_name.trimmed().isEmpty() && new_name != manager_->GetPlaylistName(rename_playlist_id_)) {
+    Q_EMIT Rename(rename_playlist_id_, new_name);
+  }
   HideEditor();
 
 }
@@ -243,7 +249,13 @@ void PlaylistTabBar::CloseSlot() {
 
   const bool ask_for_delete = s.value(PlaylistSettings::kWarnClosePlaylist, PlaylistSettings::kDefaultWarnClosePlaylist).toBool();
 
-  if (ask_for_delete && !manager_->IsPlaylistFavorite(playlist_id) && !manager_->playlist(playlist_id)->GetAllSongs().empty()) {
+  // A playlist which is restoring, or which could not be restored, doesn't have its songs.
+  const auto has_songs = [this, playlist_id]() {
+    const Playlist *playlist = manager_->playlist(playlist_id);
+    return playlist->rowCount() > 0 || playlist->has_unrestored_items();
+  };
+
+  if (ask_for_delete && !manager_->IsPlaylistFavorite(playlist_id) && has_songs()) {
     QMessageBox confirmation_box;
     confirmation_box.setWindowIcon(QIcon(u":/icons/64x64/strawberry.png"_s));
     confirmation_box.setWindowTitle(tr("Remove playlist"));
@@ -297,8 +309,9 @@ void PlaylistTabBar::CloseSlot() {
   Q_EMIT Close(playlist_id);
 
   // Select the nearest tab when the current tab was closed, closing another tab keeps the current tab.
-  if (closing_current_tab && count() < tab_count && menu_index_ > 0) {
-    setCurrentIndex(menu_index_ - 1);
+  // When the first tab was closed, the nearest tab is the new first tab.
+  if (closing_current_tab && count() < tab_count) {
+    setCurrentIndex(std::max(menu_index_ - 1, 0));
   }
 
   // Update playlist tab order/visibility
@@ -446,13 +459,16 @@ void PlaylistTabBar::dragEnterEvent(QDragEnterEvent *e) {
 
 void PlaylistTabBar::dragMoveEvent(QDragMoveEvent *e) {
 
-  drag_hover_tab_ = tabAt(e->position().toPoint());
+  const int hover_tab = tabAt(e->position().toPoint());
+  const bool hover_tab_changed = hover_tab != drag_hover_tab_;
+  drag_hover_tab_ = hover_tab;
 
   if (drag_hover_tab_ != -1) {
     e->setDropAction(Qt::CopyAction);
     e->accept(tabRect(drag_hover_tab_));
 
-    if (!drag_hover_timer_.isActive()) {
+    // Each tab has to be hovered for the whole time before it's selected, not only the time left from the tab before it.
+    if (hover_tab_changed || !drag_hover_timer_.isActive()) {
       drag_hover_timer_.start(kDragHoverTimeout, this);
     }
   }
@@ -479,13 +495,15 @@ void PlaylistTabBar::timerEvent(QTimerEvent *e) {
 
 void PlaylistTabBar::dropEvent(QDropEvent *e) {
 
-  if (drag_hover_tab_ == -1) {
+  // There is no drag leave event after a drop, and the drop can open a new playlist, so don't go back to the hovered tab.
+  drag_hover_timer_.stop();
+
+  const bool new_playlist = drag_hover_tab_ == -1;
+  if (new_playlist) {
     const MimeData *mime_data = qobject_cast<const MimeData*>(e->mimeData());
-    if (mime_data && !mime_data->name_for_new_playlist_.isEmpty()) {
-      manager_->New(mime_data->name_for_new_playlist_);
-    }
-    else {
-      manager_->New(tr("Playlist"));
+    if (!manager_->New(mime_data && !mime_data->name_for_new_playlist_.isEmpty() ? mime_data->name_for_new_playlist_ : tr("Playlist"))) {
+      // Don't add to the current playlist instead.
+      return;
     }
     setCurrentIndex(count() - 1);
   }
@@ -493,7 +511,15 @@ void PlaylistTabBar::dropEvent(QDropEvent *e) {
     setCurrentIndex(drag_hover_tab_);
   }
 
-  manager_->current()->dropMimeData(e->mimeData(), e->proposedAction(), -1, 0, QModelIndex());
+  Playlist *playlist = manager_->current();
+  if (playlist->IsDraggedFromThisPlaylist(e->mimeData())) return;
+
+  if (new_playlist) {
+    playlist->DropMimeDataInNewPlaylist(e->mimeData(), e->proposedAction());
+  }
+  else {
+    playlist->dropMimeData(e->mimeData(), e->proposedAction(), -1, 0, QModelIndex());
+  }
 
 }
 

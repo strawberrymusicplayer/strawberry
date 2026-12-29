@@ -21,6 +21,7 @@
 
 #include <atomic>
 
+#include <QCoreApplication>
 #include <QObject>
 #include <QThread>
 #include <QString>
@@ -31,6 +32,7 @@
 #include <QTemporaryDir>
 #include <QEventLoop>
 #include <QTimer>
+#include <QTest>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -100,6 +102,73 @@ TEST(DeleteFilesTest, DeletesItselfAndThreadWhenFinished) {
     EXPECT_FALSE(QFileInfo::exists(filename));
 
   }
+
+}
+
+// Takes some time to delete each file, and counts the deleted files.
+class SlowMusicStorage : public FilesystemMusicStorage {
+ public:
+  explicit SlowMusicStorage(const QString &root) : FilesystemMusicStorage(Song::Source::Collection, root) {}
+
+  bool DeleteFromStorage(const DeleteJob &job) override {
+
+    Q_UNUSED(job)
+
+    QThread::msleep(10);
+    ++deleted;
+    return true;
+
+  }
+
+  bool FinishDelete(const bool success, QString &error_text) override {
+
+    Q_UNUSED(success)
+    Q_UNUSED(error_text)
+
+    finished = true;
+    return true;
+
+  }
+
+  std::atomic<int> deleted = 0;
+  std::atomic<bool> finished = false;
+};
+
+// Regression test: the thread was still deleting files while the application was destroyed, and deleting from a device wasn't finished, which writes the database of an iPod.
+TEST(DeleteFilesTest, StopsAndFinishesWhenQuitting) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  constexpr int kFiles = 200;
+  QStringList filenames;
+  for (int i = 0; i < kFiles; ++i) {
+    filenames << temp_dir.filePath(u"%1.flac"_s.arg(i));
+  }
+
+  SharedPtr<TaskManager> task_manager = make_shared<TaskManager>();
+  SharedPtr<SlowMusicStorage> storage = make_shared<SlowMusicStorage>(temp_dir.path());
+
+  DeleteFiles *delete_files = new DeleteFiles(task_manager, storage, false);
+  bool delete_files_deleted = false;
+  QObject::connect(delete_files, &QObject::destroyed, QCoreApplication::instance(), [&delete_files_deleted]() { delete_files_deleted = true; });
+  delete_files->Start(filenames);
+
+  QTimer timer;
+  QObject::connect(&timer, &QTimer::timeout, &timer, [&storage]() {
+    if (storage->deleted > 0) QCoreApplication::quit();
+  });
+  timer.start(1);
+  QCoreApplication::exec();
+  timer.stop();
+
+  EXPECT_TRUE(storage->finished);
+  EXPECT_GT(storage->deleted, 0);
+  EXPECT_LT(storage->deleted, kFiles);
+  EXPECT_TRUE(task_manager->GetTasks().isEmpty());
+
+  // Nothing is left running for the other tests.
+  ASSERT_TRUE(QTest::qWaitFor([&delete_files_deleted]() { return delete_files_deleted; }, 10000));
 
 }
 

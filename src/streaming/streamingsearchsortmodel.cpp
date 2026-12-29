@@ -70,19 +70,19 @@ StreamingSearchModel::ResultList StreamingSearchSortModel::GetChildResults(const
   StreamingSearchModel::ResultList results;
   QSet<QModelIndex> visited;
   for (const QModelIndex &proxy_index : proxy_indexes) {
-    GetChildResults(proxy_index, &results, &visited);
+    GetChildResults(proxy_index, results, visited);
   }
 
   return results;
 
 }
 
-void StreamingSearchSortModel::GetChildResults(const QModelIndex &proxy_index, StreamingSearchModel::ResultList *results, QSet<QModelIndex> *visited) const {
+void StreamingSearchSortModel::GetChildResults(const QModelIndex &proxy_index, StreamingSearchModel::ResultList &results, QSet<QModelIndex> &visited) const {
 
-  if (!proxy_index.isValid() || visited->contains(proxy_index)) {
+  if (!proxy_index.isValid() || visited.contains(proxy_index)) {
     return;
   }
-  visited->insert(proxy_index);
+  visited.insert(proxy_index);
 
   const int child_count = rowCount(proxy_index);
   if (child_count > 0) {
@@ -95,7 +95,7 @@ void StreamingSearchSortModel::GetChildResults(const QModelIndex &proxy_index, S
     // A song, add its result.
     const QVariant result = proxy_index.data(StreamingSearchModel::Role_Result);
     if (result.isValid()) {
-      results->append(result.value<StreamingSearchModel::Result>());
+      results.append(result.value<StreamingSearchModel::Result>());
     }
   }
 

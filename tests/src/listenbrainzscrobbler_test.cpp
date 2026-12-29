@@ -17,6 +17,7 @@
  *
  */
 
+#include <algorithm>
 #include <cstring>
 #include <memory>
 
@@ -86,7 +87,7 @@ class ControlledNetworkReply : public QNetworkReply {
 
  protected:
   qint64 readData(char *data, const qint64 maxlen) override {
-    const qint64 len = qMin(maxlen, data_.size() - pos_);
+    const qint64 len = std::min(maxlen, data_.size() - pos_);
     if (len <= 0) return -1;
     memcpy(data, data_.constData() + pos_, static_cast<size_t>(len));
     pos_ += len;

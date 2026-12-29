@@ -37,6 +37,7 @@ class FileSystemWatcherQt : public FileSystemWatcherInterface {
   void AddPath(const QString &path) override;
   void RemovePath(const QString &path) override;
   void Clear() override;
+  void RenewPaths(const QStringList &paths) override;
 
  private:
   QFileSystemWatcher *watcher_;

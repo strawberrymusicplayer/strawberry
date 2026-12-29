@@ -865,14 +865,17 @@ void Transcoder::SetElementPropertiesFromSettings(const QString &name, const QSt
     Q_EMIT LogLine(QStringLiteral("Setting %1 property: %2 = %3").arg(name, QString::fromUtf8(property->name), value.toString()));
 
     switch (property->value_type) {
+      // GLib doesn't set a value outside the range of the property, so it's clamped to the range, like the MP3 quality, which the options allow up to 10, while lamemp3enc allows up to 9.999.
       case G_TYPE_FLOAT:{
-        const double g_value = static_cast<gfloat>(value.toFloat());
+        const GParamSpecFloat *property_float = G_PARAM_SPEC_FLOAT(property);
+        const double g_value = static_cast<gfloat>(std::clamp(value.toFloat(), property_float->minimum, property_float->maximum));
         qLog(Debug) << "Setting" << property->name << "float" << "to" << g_value;
         g_object_set(object, property->name, g_value, nullptr);
         break;
       }
       case G_TYPE_DOUBLE:{
-        const double g_value = static_cast<gdouble>(value.toDouble());
+        const GParamSpecDouble *property_double = G_PARAM_SPEC_DOUBLE(property);
+        const double g_value = static_cast<gdouble>(std::clamp(value.toDouble(), property_double->minimum, property_double->maximum));
         qLog(Debug) << "Setting" << property->name << "(double)" << "to" << g_value;
         g_object_set(object, property->name, g_value, nullptr);
         break;

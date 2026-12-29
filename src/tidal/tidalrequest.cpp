@@ -44,6 +44,7 @@
 #include "core/song.h"
 #include "constants/timeconstants.h"
 #include "utilities/imageutils.h"
+#include "utilities/mimeutils.h"
 #include "utilities/coverutils.h"
 #include "tidalservice.h"
 #include "tidalurlhandler.h"
@@ -66,14 +67,16 @@ constexpr int kFlushRequestsDelay = 200;
 // The audioQuality value can't be used, it's LOSSLESS for hi-res albums and LOW for Dolby Atmos only albums.
 QString AudioQualityLabel(const QJsonObject &json_obj) {
 
-  QStringList tags;
   const QJsonArray array_tags = json_obj["mediaMetadata"_L1].toObject()["tags"_L1].toArray();
+  QStringList tags;
+  tags.reserve(array_tags.count());
   for (const QJsonValue &value_tag : array_tags) {
     tags << value_tag.toString();
   }
 
-  QStringList audio_modes;
   const QJsonArray array_audio_modes = json_obj["audioModes"_L1].toArray();
+  QStringList audio_modes;
+  audio_modes.reserve(array_audio_modes.count());
   for (const QJsonValue &value_audio_mode : array_audio_modes) {
     audio_modes << value_audio_mode.toString();
   }
@@ -367,9 +370,22 @@ void TidalRequest::ArtistsSearch() {
 
 }
 
+int TidalRequest::SearchRequestLimit(const int search_limit, const int offset) {
+
+  if (search_limit <= 0) return 0;
+  if (offset >= search_limit) return -1;
+
+  return search_limit - offset;
+
+}
+
 void TidalRequest::AddArtistsSearchRequest(const int offset) {
 
-  AddArtistsRequest(offset, service_->artistssearchlimit());
+  // The next pages are only requested for the rest of the search limit, the service can return less than requested in a page.
+  const int limit = SearchRequestLimit(service_->artistssearchlimit(), offset);
+  if (limit < 0) return;
+
+  AddArtistsRequest(offset, limit);
 
 }
 
@@ -383,7 +399,10 @@ void TidalRequest::AlbumsSearch() {
 
 void TidalRequest::AddAlbumsSearchRequest(const int offset) {
 
-  AddAlbumsRequest(offset, service_->albumssearchlimit());
+  const int limit = SearchRequestLimit(service_->albumssearchlimit(), offset);
+  if (limit < 0) return;
+
+  AddAlbumsRequest(offset, limit);
 
 }
 
@@ -397,7 +416,10 @@ void TidalRequest::SongsSearch() {
 
 void TidalRequest::AddSongsSearchRequest(const int offset) {
 
-  AddSongsRequest(offset, service_->songssearchlimit());
+  const int limit = SearchRequestLimit(service_->songssearchlimit(), offset);
+  if (limit < 0) return;
+
+  AddSongsRequest(offset, limit);
 
 }
 
@@ -1278,11 +1300,8 @@ void TidalRequest::AlbumCoverReceived(QNetworkReply *reply, const QString &album
     return;
   }
 
-  QString mimetype = reply->header(QNetworkRequest::ContentTypeHeader).toString();
-  if (mimetype.contains(u';')) {
-    mimetype = mimetype.left(mimetype.indexOf(u';'));
-  }
-  if (!ImageUtils::SupportedImageMimeTypes().contains(mimetype, Qt::CaseInsensitive) && !ImageUtils::SupportedImageFormats().contains(mimetype, Qt::CaseInsensitive)) {
+  const QString mimetype = Utilities::MimeTypeFromContentType(reply->header(QNetworkRequest::ContentTypeHeader).toString());
+  if (!ImageUtils::IsSupportedImageType(mimetype)) {
     Warn(QStringLiteral("Unsupported mimetype for image reader %1 for %2").arg(mimetype, url.toString()));
     if (album_covers_requests_sent_.contains(album_id)) album_covers_requests_sent_.remove(album_id);
     return;

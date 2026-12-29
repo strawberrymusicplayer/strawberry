@@ -35,15 +35,12 @@
  */
 class FHT {
   const int num_;
-  const int exp2_;
 
   QList<float> buf_vector_;
   QList<float> tab_vector_;
-  QList<int> log_vector_;
 
   float *buf_();
   float *tab_();
-  int *log_();
 
   /**
    * Create a table of "cas" (cosine and sine) values.
@@ -66,44 +63,13 @@ class FHT {
   explicit FHT(uint n);
 
   ~FHT();
-  int sizeExp() const;
   int size() const;
   void scale(float *p, float d) const;
-
-  /**
-   * Exponentially Weighted Moving Average (EWMA) filter.
-   * @param d is the filtered data.
-   * @param s is fresh input.
-   * @param w is the weighting factor.
-   */
-  void ewma(float *d, float *s, float w) const;
-
-  /**
-   * Logarithmic audio spectrum. Maps semi-logarithmic spectrum
-   * to logarithmic frequency scale, interpolates missing values.
-   * A logarithmic index map is calculated at the first run only.
-   * @param p is the input array.
-   * @param out is the spectrum.
-   */
-  void logSpectrum(float *out, float *p);
-
-  /**
-   * Semi-logarithmic audio spectrum.
-   */
-  void semiLogSpectrum(float *p);
 
   /**
    * Fourier spectrum.
    */
   void spectrum(float *p);
-
-  /**
-   * Calculates a mathematically correct FFT power spectrum.
-   * If further scaling is applied later, use power2 instead
-   * and factor the 0.5 in the final scaling factor.
-   * @see FHT::power2()
-   */
-  void power(float *p);
 
   /**
    * Calculates an FFT power spectrum with doubled values as a

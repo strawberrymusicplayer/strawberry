@@ -19,6 +19,8 @@
  *
  */
 
+#include <utility>
+
 #include "gtest_include.h"
 
 #include "test_utils.h"
@@ -28,6 +30,7 @@
 #include "core/song.h"
 #include "organize/organizeformat.h"
 
+#include <QList>
 #include <QUrl>
 
 using namespace Qt::Literals::StringLiterals;
@@ -243,5 +246,78 @@ TEST_F(OrganizeFormatTest, FallbackFilenameIsFiltered) {
   song_.set_title(u"?"_s);
 
   EXPECT_EQ(u"artist/album/badname.flac"_s, format_.GetFilenameForSong(song_).filename);
+
+}
+
+// Regression test: characters in tag values which are replaced with a slash must not add directories.
+TEST_F(OrganizeFormatTest, ReplacedNonAsciiCharactersDontAddDirectories) {
+
+  format_.set_replace_spaces(false);
+  format_.set_format(u"%artist/%title"_s);
+  song_.set_artist(u"AC⁄DC"_s);
+  song_.set_title(u"8½ ／ ＼"_s);
+
+  format_.set_remove_non_fat(true);
+  EXPECT_EQ(u"ACDC/8 12"_s, format_.GetFilenameForSong(song_).filename);
+
+  format_.set_remove_non_fat(false);
+  format_.set_remove_non_ascii(true);
+  EXPECT_EQ(u"ACDC/8 12"_s, format_.GetFilenameForSong(song_).filename);
+
+  format_.set_allow_ascii_ext(true);
+  EXPECT_EQ(u"ACDC/8½"_s, format_.GetFilenameForSong(song_).filename);
+
+}
+
+// Regression test: a tag value which is empty after replacing the non ASCII characters must be handled like before, an empty directory is skipped, and the original filename is used for an empty title.
+TEST_F(OrganizeFormatTest, TagEmptyAfterReplacingNonAsciiCharacters) {
+
+  format_.set_replace_spaces(false);
+  format_.set_remove_non_ascii(true);
+  format_.set_allow_ascii_ext(true);
+  format_.set_format(u"%artist/%title"_s);
+  song_.set_url(QUrl::fromLocalFile(u"/music/original.flac"_s));
+  song_.set_basefilename(u"original.flac"_s);
+
+  song_.set_artist(u"中"_s);
+  song_.set_title(u"title"_s);
+  OrganizeFormat::GetFilenameForSongResult result = format_.GetFilenameForSong(song_);
+  EXPECT_EQ(u"title.flac"_s, result.filename);
+  EXPECT_TRUE(result.unique_filename);
+
+  song_.set_artist(u"artist"_s);
+  song_.set_title(u"中"_s);
+  result = format_.GetFilenameForSong(song_);
+  EXPECT_EQ(u"artist/original.flac"_s, result.filename);
+  EXPECT_TRUE(result.unique_filename);
+
+}
+
+// Regression test: a tag value with only characters which are replaced with a slash was empty, so an empty directory made the whole path invalid instead of being skipped, and an empty title didn't make the filename unique.
+TEST_F(OrganizeFormatTest, TagWithOnlyCharactersReplacedWithSlash) {
+
+  format_.set_replace_spaces(false);
+  format_.set_format(u"%artist/%title"_s);
+  song_.set_url(QUrl::fromLocalFile(u"/music/original.flac"_s));
+  song_.set_basefilename(u"original.flac"_s);
+
+  const QList<std::pair<bool, bool>> options = QList<std::pair<bool, bool>>() << std::make_pair(true, false) << std::make_pair(false, false) << std::make_pair(false, true);
+  for (const std::pair<bool, bool> &option : options) {
+    format_.set_remove_non_fat(option.first);
+    format_.set_remove_non_ascii(!option.first);
+    format_.set_allow_ascii_ext(option.second);
+
+    song_.set_artist(u"／"_s);
+    song_.set_title(u"title"_s);
+    OrganizeFormat::GetFilenameForSongResult result = format_.GetFilenameForSong(song_);
+    EXPECT_EQ(u"title.flac"_s, result.filename);
+    EXPECT_TRUE(result.unique_filename);
+
+    song_.set_artist(u"artist"_s);
+    song_.set_title(u"／"_s);
+    result = format_.GetFilenameForSong(song_);
+    EXPECT_EQ(u"artist/original.flac"_s, result.filename);
+    EXPECT_TRUE(result.unique_filename);
+  }
 
 }

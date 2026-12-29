@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This code was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -52,7 +52,6 @@ constexpr char kData[] = "data";
 }  // namespace
 
 const char *SmartPlaylistsModel::kSettingsGroup = "SerializedSmartPlaylists";
-const char *SmartPlaylistsModel::kSmartPlaylistsMimeType = "application/x-strawberry-smart-playlist-generator";
 const int SmartPlaylistsModel::kSmartPlaylistsVersion = 1;
 
 SmartPlaylistsModel::SmartPlaylistsModel(SharedPtr<CollectionBackend> collection_backend, QObject *parent)
@@ -226,6 +225,36 @@ void SmartPlaylistsModel::DeleteGenerator(const QModelIndex &idx) {
   // Remove the item from the tree
   root_->DeleteNotify(idx.row());
 
+  SaveGenerators();
+
+}
+
+bool SmartPlaylistsModel::MoveGenerator(const int source_row, const int destination_row) {
+
+  const int count = static_cast<int>(root_->children.count());
+  if (source_row < 0 || source_row >= count || destination_row < 0 || destination_row > count) return false;
+
+  // Moving the smart playlist before itself or before the one below it doesn't change the order.
+  if (destination_row == source_row || destination_row == source_row + 1) return true;
+
+  if (!beginMoveRows(QModelIndex(), source_row, source_row, QModelIndex(), destination_row)) return false;
+
+  // The destination row is the row before the move, the smart playlists below the moved one are one row higher after it's taken out.
+  root_->children.move(source_row, destination_row > source_row ? destination_row - 1 : destination_row);
+  for (int i = 0; i < count; ++i) {
+    root_->children[i]->row = i;
+  }
+
+  endMoveRows();
+
+  SaveGenerators();
+
+  return true;
+
+}
+
+void SmartPlaylistsModel::SaveGenerators() {
+
   Settings s;
   s.beginGroup(kSettingsGroup);
 
@@ -330,8 +359,17 @@ QVariant SmartPlaylistsModel::data(const QModelIndex &idx, const int role) const
 
 }
 
+Qt::ItemFlags SmartPlaylistsModel::flags(const QModelIndex &idx) const {
+
+  // Smart playlists are dropped between the smart playlists to change the order, not on them.
+  if (!idx.isValid()) return Qt::ItemIsDropEnabled;
+
+  return Qt::ItemIsSelectable | Qt::ItemIsEnabled | Qt::ItemIsDragEnabled;
+
+}
+
 QStringList SmartPlaylistsModel::mimeTypes() const {
-  return QStringList() << u"text/uri-list"_s;
+  return QStringList() << QLatin1String(PlaylistGeneratorMimeData::kMimeType);
 }
 
 QMimeData *SmartPlaylistsModel::mimeData(const QModelIndexList &indexes) const {
@@ -342,8 +380,39 @@ QMimeData *SmartPlaylistsModel::mimeData(const QModelIndexList &indexes) const {
   if (!generator) return nullptr;
 
   PlaylistGeneratorMimeData *mimedata = new PlaylistGeneratorMimeData(generator);
-  mimedata->setData(QLatin1String(kSmartPlaylistsMimeType), QByteArray());
+  // The row is used to move the smart playlist when it's dropped in the list of smart playlists.
+  mimedata->setData(QLatin1String(PlaylistGeneratorMimeData::kMimeType), QByteArray::number(indexes.first().row()));
   mimedata->name_for_new_playlist_ = data(indexes.first()).toString();
   return mimedata;
+
+}
+
+bool SmartPlaylistsModel::canDropMimeData(const QMimeData *data, const Qt::DropAction action, const int row, const int column, const QModelIndex &parent) const {
+
+  Q_UNUSED(row)
+  Q_UNUSED(column)
+  Q_UNUSED(parent)
+
+  // Only smart playlists dragged from this model are dropped, the row of a smart playlist from another instance is a different smart playlist.
+  const PlaylistGeneratorMimeData *generator_mimedata = qobject_cast<const PlaylistGeneratorMimeData*>(data);
+  return generator_mimedata && action == Qt::CopyAction && generator_mimedata->hasFormat(QLatin1String(PlaylistGeneratorMimeData::kMimeType));
+
+}
+
+bool SmartPlaylistsModel::dropMimeData(const QMimeData *data, const Qt::DropAction action, const int row, const int column, const QModelIndex &parent) {
+
+  if (!canDropMimeData(data, action, row, column, parent)) return false;
+
+  bool ok = false;
+  const int source_row = data->data(QLatin1String(PlaylistGeneratorMimeData::kMimeType)).toInt(&ok);
+  if (!ok) return false;
+
+  // A smart playlist dropped below the last one, or on a smart playlist, has no row, then it's moved to the end, or before the smart playlist it's dropped on.
+  int destination_row = row;
+  if (destination_row < 0) {
+    destination_row = parent.isValid() ? parent.row() : static_cast<int>(root_->children.count());
+  }
+
+  return MoveGenerator(source_row, destination_row);
 
 }

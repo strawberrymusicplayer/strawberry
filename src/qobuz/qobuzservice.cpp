@@ -92,6 +92,7 @@ QobuzService::QobuzService(const SharedPtr<TaskManager> task_manager,
       timer_search_delay_(new QTimer(this)),
       favorite_request_(new QobuzFavoriteRequest(this, network_, this)),
       local_redirect_server_(nullptr),
+      exited_(false),
       format_(0),
       search_delay_(1500),
       artistssearchlimit_(1),
@@ -147,8 +148,8 @@ QobuzService::QobuzService(const SharedPtr<TaskManager> task_manager,
   QObject::connect(favorite_request_, &QobuzFavoriteRequest::AlbumsAdded, &*albums_collection_backend_, &CollectionBackend::AddOrUpdateSongs);
   QObject::connect(favorite_request_, &QobuzFavoriteRequest::SongsAdded, &*songs_collection_backend_, &CollectionBackend::AddOrUpdateSongs);
 
-  QObject::connect(favorite_request_, &QobuzFavoriteRequest::ArtistsRemoved, &*artists_collection_backend_, &CollectionBackend::DeleteSongs);
-  QObject::connect(favorite_request_, &QobuzFavoriteRequest::AlbumsRemoved, &*albums_collection_backend_, &CollectionBackend::DeleteSongs);
+  QObject::connect(favorite_request_, &QobuzFavoriteRequest::ArtistsRemoved, &*artists_collection_backend_, &CollectionBackend::DeleteSongsOfArtists);
+  QObject::connect(favorite_request_, &QobuzFavoriteRequest::AlbumsRemoved, &*albums_collection_backend_, &CollectionBackend::DeleteSongsOfAlbums);
   QObject::connect(favorite_request_, &QobuzFavoriteRequest::SongsRemoved, &*songs_collection_backend_, &CollectionBackend::DeleteSongs);
 
   QobuzService::ReloadSettings();
@@ -212,6 +213,27 @@ CollectionFilter *QobuzService::songs_collection_filter_model() {
 }
 
 void QobuzService::Exit() {
+
+  // The service can be kept by its songs in the playlists, a request rejected later clears the session, the settings are used by the service which replaces it.
+  exited_ = true;
+
+  // The login would save the session to the settings, which a new service for the same settings uses.
+  if (local_redirect_server_) {
+    local_redirect_server_->close();
+    local_redirect_server_->deleteLater();
+    local_redirect_server_ = nullptr;
+  }
+  while (!replies_.isEmpty()) {
+    QNetworkReply *reply = replies_.takeFirst();
+    QObject::disconnect(reply, nullptr, this, nullptr);
+    reply->abort();
+    reply->deleteLater();
+  }
+
+  // Changing the favorites can still finish, the collection backends are not used anymore.
+  QObject::disconnect(favorite_request_, nullptr, &*artists_collection_backend_, nullptr);
+  QObject::disconnect(favorite_request_, nullptr, &*albums_collection_backend_, nullptr);
+  QObject::disconnect(favorite_request_, nullptr, &*songs_collection_backend_, nullptr);
 
   wait_for_exit_ << &*artists_collection_backend_ << &*albums_collection_backend_ << &*songs_collection_backend_;
 
@@ -364,6 +386,9 @@ void QobuzService::OAuthRedirectReceived() {
   QNetworkRequest network_request(callback_url);
   network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
   network_request.setRawHeader("X-App-Id", app_id_.toUtf8());
+  // The reply has the user's token, the network access manager would save it in the disk cache, since the request has no authorization header.
+  network_request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+  network_request.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
 
   QNetworkReply *reply = network_->get(network_request);
   replies_ << reply;
@@ -478,6 +503,8 @@ void QobuzService::ClearSession() {
 
   user_auth_token_.clear();
   user_id_ = -1;
+
+  if (exited_) return;
 
   Settings s;
   s.beginGroup(QobuzSettings::kSettingsGroup);
@@ -672,7 +699,17 @@ void QobuzService::StartSearch() {
 
 }
 
-void QobuzService::CancelSearch() {}
+void QobuzService::CancelSearch() {
+
+  timer_search_delay_->stop();
+
+  if (search_request_) {
+    QObject::disconnect(&*search_request_, nullptr, this, nullptr);
+    QObject::disconnect(this, nullptr, &*search_request_, nullptr);
+    search_request_.reset();
+  }
+
+}
 
 void QobuzService::SendSearch() {
 
