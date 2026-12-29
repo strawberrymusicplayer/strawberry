@@ -29,6 +29,7 @@
 #include <QString>
 
 #include "core/mimedata.h"
+#include "utilities/modelutils.h"
 #include "collection/collectionmodel.h"
 #include "streamingsearchmodel.h"
 #include "streamingsearchsortmodel.h"
@@ -69,7 +70,8 @@ StreamingSearchModel::ResultList StreamingSearchSortModel::GetChildResults(const
 
   StreamingSearchModel::ResultList results;
   QSet<QModelIndex> visited;
-  for (const QModelIndex &proxy_index : proxy_indexes) {
+  const QModelIndexList sorted_proxy_indexes = Utilities::IndexesInTreeOrder(proxy_indexes);
+  for (const QModelIndex &proxy_index : sorted_proxy_indexes) {
     GetChildResults(proxy_index, results, visited);
   }
 

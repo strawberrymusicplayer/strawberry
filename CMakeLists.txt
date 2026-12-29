@@ -566,6 +566,7 @@ set(SOURCES
   src/utilities/imageutils.cpp
   src/utilities/macaddrutils.cpp
   src/utilities/mimeutils.cpp
+  src/utilities/modelutils.cpp
   src/utilities/randutils.cpp
   src/utilities/threadutils.cpp
   src/utilities/timeutils.cpp

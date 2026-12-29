@@ -21,11 +21,19 @@
 
 #include <QList>
 #include <QString>
+#include <QStringList>
+#include <QUrl>
 #include <QApplication>
 #include <QWidget>
 #include <QAction>
 #include <QComboBox>
+#include <QMimeData>
+#include <QTreeView>
+#include <QAbstractItemView>
+#include <QItemSelectionModel>
+#include <QModelIndex>
 
+#include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
 #include "core/settings.h"
 #include "collection/collectionmodel.h"
@@ -34,6 +42,9 @@
 #include "tagger/taggerclient.h"
 #include "streaming/streamingservice.h"
 #include "streaming/streamingsearchview.h"
+#include "streaming/streamingsearchmodel.h"
+#include "streaming/streamingsearchsortmodel.h"
+#include "streaming/streamsongmimedata.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -132,6 +143,68 @@ TEST(StreamingSearchViewTest, AdvancedGroupingDialogShowsCurrentGrouping) {
   dialog->reject();
 
   Settings().remove(QLatin1String(kSettingsGroup));
+
+}
+
+// Regression test: the songs were in the order of the selection, where the items below an expanded artist are before the other artists, so they were added to the playlist in another order than shown.
+TEST(StreamingSearchSortModelTest, SelectedSongsAreInTreeOrder) {
+
+  StreamingSearchModel model(make_shared<FakeStreamingService>());
+  model.SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::Artist, CollectionModel::GroupBy::Album), false);
+  StreamingSearchSortModel sort_model;
+  sort_model.setSourceModel(&model);
+  sort_model.setDynamicSortFilter(true);
+  sort_model.sort(0);
+
+  StreamingSearchModel::ResultList results;
+  const QStringList artists = QStringList() << u"Aa"_s << u"Ab"_s << u"Ac"_s;
+  for (const QString &artist : artists) {
+    for (int i = 1; i <= 2; ++i) {
+      StreamingSearchModel::Result result;
+      result.metadata_.Init(u"Title"_s, artist, artist + u" album "_s + QString::number(i), 123);
+      result.metadata_.set_url(QUrl(u"tidal:"_s + artist + QString::number(i)));
+      results << result;
+    }
+  }
+  model.AddResults(results);
+  ASSERT_EQ(3, sort_model.rowCount());
+
+  QTreeView view;
+  view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+  view.setModel(&sort_model);
+
+  const auto selected_albums = [&view, &sort_model]() {
+    QStringList albums;
+    const StreamingSearchModel::ResultList selected_results = sort_model.GetChildResults(view.selectionModel()->selectedRows());
+    for (const StreamingSearchModel::Result &result : selected_results) albums << result.metadata_.album();
+    return albums;
+  };
+  const auto mime_data_albums = [&view, &sort_model]() {
+    QStringList albums;
+    const ScopedPtr<QMimeData> mimedata(sort_model.mimeData(view.selectionModel()->selectedIndexes()));
+    if (const StreamSongMimeData *song_mimedata = qobject_cast<const StreamSongMimeData*>(&*mimedata)) {
+      for (const Song &song : song_mimedata->songs) albums << song.album();
+    }
+    return albums;
+  };
+
+  // An artist and one of its albums are expanded.
+  const QModelIndex expanded_artist = sort_model.index(1, 0);
+  view.expand(expanded_artist);
+  view.expand(sort_model.index(1, 0, expanded_artist));
+  view.selectAll();
+  const QStringList all_albums = QStringList() << u"Aa album 1"_s << u"Aa album 2"_s << u"Ab album 1"_s << u"Ab album 2"_s << u"Ac album 1"_s << u"Ac album 2"_s;
+  EXPECT_EQ(all_albums, selected_albums());
+  EXPECT_EQ(all_albums, mime_data_albums());
+
+  // Items selected one by one, an album and other artists.
+  view.clearSelection();
+  view.selectionModel()->select(sort_model.index(2, 0), QItemSelectionModel::Select);
+  view.selectionModel()->select(sort_model.index(1, 0, expanded_artist), QItemSelectionModel::Select);
+  view.selectionModel()->select(sort_model.index(0, 0), QItemSelectionModel::Select);
+  const QStringList some_albums = QStringList() << u"Aa album 1"_s << u"Aa album 2"_s << u"Ab album 2"_s << u"Ac album 1"_s << u"Ac album 2"_s;
+  EXPECT_EQ(some_albums, selected_albums());
+  EXPECT_EQ(some_albums, mime_data_albums());
 
 }
 

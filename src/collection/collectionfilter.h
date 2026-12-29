@@ -64,7 +64,6 @@ class CollectionFilter : public QSortFilterProxyModel {
   QMimeData *mimeData(const QModelIndexList &indexes) const override;
 
  private:
-  static QModelIndexList IndexesInTreeOrder(const QModelIndexList &indexes);
   void GetChildSongs(CollectionItem *item, QSet<int> &song_ids, QList<QUrl> &urls, SongList &songs) const;
   bool HasSongFilter() const;
   bool AcceptsSong(const Song &song, const QSet<int> &duplicate_song_ids) const;
