@@ -273,6 +273,7 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   static SongList LoadSongsFromSql(const SharedPtr<CollectionBackend> backend);
 
   static QString EscapedContainerKey(const QString &key);
+  static char32_t FirstCodePoint(const QString &text);
   static QString DividerKey(const GroupBy group_by, const Song &song, const QString &sort_text);
   static QString DividerDisplayText(const GroupBy group_by, const QString &key);
 

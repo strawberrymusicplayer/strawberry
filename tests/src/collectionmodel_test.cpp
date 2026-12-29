@@ -1305,6 +1305,33 @@ TEST_F(CollectionModelTest, SelectedSongsAreInTreeOrder) {
 
 }
 
+// Regression test: the divider only had the first half of a character which is two QChars, which can't be shown, and different characters could be under the same divider.
+TEST_F(CollectionModelTest, DividersOfCharactersOutsideBasicMultilingualPlane) {
+
+  // CJK characters with the same first half.
+  AddSong(u"Title"_s, u"\U00020BB7\u91CE"_s, u"Album"_s, 123);
+  AddSong(u"Title"_s, u"\U00020BB8\u91CE"_s, u"Album"_s, 123);
+  // A CJK compatibility character which is decomposed to another character outside the basic multilingual plane.
+  AddSong(u"Title"_s, u"\U0002F803\u91CE"_s, u"Album"_s, 123);
+  // Mathematical letters and digits are under the divider of the normal letter and digits, like the letters with accents.
+  AddSong(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  AddSong(u"Title"_s, u"\U0001D4D0rt"_s, u"Album"_s, 123);
+  AddSong(u"Title"_s, u"\U0001D7CF23"_s, u"Album"_s, 123);
+  AddSong(u"Title"_s, u"\u00C9lan"_s, u"Album"_s, 123);
+
+  QStringList dividers;
+  for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+    const QModelIndex idx = collection_filter_->index(row, 0, QModelIndex());
+    if (idx.data(CollectionModel::Role_IsDivider).toBool()) dividers << idx.data().toString();
+  }
+  dividers.sort();
+
+  QStringList expected_dividers = QStringList() << u"0-9"_s << u"A"_s << u"E"_s << u"\U00020122"_s << u"\U00020BB7"_s << u"\U00020BB8"_s;
+  expected_dividers.sort();
+  EXPECT_EQ(expected_dividers, dividers);
+
+}
+
 // Regression test: changing a filter reloaded the songs, which collapsed the view.
 TEST_F(CollectionModelTest, FilterChangesDoNotResetModel) {
 

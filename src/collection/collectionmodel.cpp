@@ -1826,6 +1826,19 @@ QString CollectionModel::ContainerKey(const GroupBy group_by, const Song &song, 
 
 }
 
+// Characters outside the basic multilingual plane, like some Chinese characters, are two QChars.
+char32_t CollectionModel::FirstCodePoint(const QString &text) {
+
+  if (text.isEmpty()) return 0;
+
+  if (text.length() > 1 && text[0].isHighSurrogate() && text[1].isLowSurrogate()) {
+    return QChar::surrogateToUcs4(text[0], text[1]);
+  }
+
+  return text[0].unicode();
+
+}
+
 QString CollectionModel::DividerKey(const GroupBy group_by, const Song &song, const QString &sort_text) {
 
   // Items which are to be grouped under the same divider must produce the same divider key.
@@ -1845,14 +1858,14 @@ QString CollectionModel::DividerKey(const GroupBy group_by, const Song &song, co
     case GroupBy::Genre:
     case GroupBy::Format:
     case GroupBy::FileType: {
-      QChar c = sort_text[0];
-      if (c.isDigit()) return u"0"_s;
-      if (c == u' ') return QString();
-      if (c.decompositionTag() != QChar::NoDecomposition) {
-        QString decomposition = c.decomposition();
-        return QChar(decomposition[0]);
+      char32_t c = FirstCodePoint(sort_text);
+      if (QChar::isDigit(c)) return u"0"_s;
+      if (c == U' ') return QString();
+      if (QChar::decompositionTag(c) != QChar::NoDecomposition) {
+        // Letters like the mathematical letters have no lowercase, but they can be decomposed to an uppercase letter.
+        c = QChar::toLower(FirstCodePoint(QChar::decomposition(c)));
       }
-      return c;
+      return QString::fromUcs4(&c, 1);
     }
     case GroupBy::Year:
     case GroupBy::OriginalYear:
