@@ -704,6 +704,33 @@ TEST_F(SongEditorTest, CompleteLyricsOnlyForMissingLyrics) {
 
 }
 
+// Regression test: the dates of a stream, which has none, were shown as 1970.
+TEST_F(SongEditorTest, TagEditorShowsUnknownDates) {
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, -1);
+  song.set_url(QUrl(u"http://radio.example.com/stream"_s));
+  song.set_mtime(0);
+  song.set_ctime(0);
+  ASSERT_TRUE(song.IsEditable());
+
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  ASSERT_TRUE(editor.SetSongs(SongList() << song));
+  ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 1; }));
+
+  const QLabel *mtime = editor.findChild<QLabel*>(u"mtime"_s);
+  const QLabel *ctime = editor.findChild<QLabel*>(u"ctime"_s);
+  ASSERT_NE(nullptr, mtime);
+  ASSERT_NE(nullptr, ctime);
+  EXPECT_EQ(u"Unknown"_s, mtime->text());
+  EXPECT_EQ(u"Unknown"_s, ctime->text());
+
+  // The tag completers load their models from the collection backend in the background, wait for them before the backend is deleted.
+  QThreadPool::globalInstance()->waitForDone();
+
+}
+
 // Regression test: making the tag editor wider made the change art button wider and moved the summary to the right of the cover.
 TEST_F(SongEditorTest, TagEditorCoverAreaKeepsSizeWhenWider) {
 

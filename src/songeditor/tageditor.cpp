@@ -25,7 +25,6 @@
 #include <utility>
 #include <functional>
 #include <iterator>
-#include <limits>
 #include <memory>
 #include <optional>
 
@@ -565,7 +564,7 @@ void TagEditor::SetText(QLabel *label, const int value, const QString &suffix, c
 
 void TagEditor::SetDate(QLabel *label, const qint64 time) {
 
-  if (time == std::numeric_limits<qint64>::max()) {  // -1
+  if (time <= 0) {
     label->setText(QObject::tr("Unknown"));
   }
   else {
