@@ -129,8 +129,8 @@ class CollectionTreeView : public AutoExpandingTreeView {
   // A container saved to find it again after the model is reset.
   struct SavedContainer {
     SavedContainer() : container_type(0) {}
-    SavedContainer(const QString &_sort_text, const int _container_type) : sort_text(_sort_text), container_type(_container_type) {}
-    QString sort_text;
+    SavedContainer(const QString &_container_key, const int _container_type) : container_key(_container_key), container_type(_container_type) {}
+    QString container_key;
     // The CollectionModel::GroupBy of the container, None for a divider.
     int container_type;
   };

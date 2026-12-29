@@ -1254,6 +1254,59 @@ TEST_F(CollectionModelTest, SelectedSongsExcludeSongsHiddenByFilter) {
 
 }
 
+// Regression test: the current container was found again by its sort text after a reload, which has no punctuation, so it was lost for "!!!", and "AC/DC" was selected instead of "ACDC".
+TEST_F(CollectionModelTest, CurrentContainerIsRestoredAfterReload) {
+
+  UseDatabaseFile();
+  backend_->AddDirectory(u"/tmp"_s);
+  const QStringList artists = QStringList() << u"!!!"_s << u"???"_s << u"AC/DC"_s << u"ACDC"_s << u"Beta"_s;
+  SongList songs;
+  for (const QString &artist : artists) {
+    songs << MakeSongForDirectory(u"Title"_s, artist, u"Album"_s, QString::number(songs.count()));
+  }
+  backend_->AddOrUpdateSongs(songs);
+  Drain();
+
+  TestCollectionTreeView view(&*model_);
+  QObject::connect(&*model_, &CollectionModel::modelAboutToBeReset, &view, &CollectionTreeView::SaveFocus);
+  QObject::connect(&*model_, &CollectionModel::modelReset, &view, &CollectionTreeView::RestoreFocus);
+
+  const auto artist_index = [this](const QString &artist) {
+    for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+      const QModelIndex idx = collection_filter_->index(row, 0, QModelIndex());
+      if (idx.data().toString() == artist) return idx;
+    }
+    return QModelIndex();
+  };
+  const auto reload = [this]() {
+    QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+    model_->Reset();
+    EXPECT_TRUE(WaitForResets(&spy_reset, 2));
+    Drain();
+  };
+
+  for (const QString &artist : artists) {
+    ASSERT_TRUE(artist_index(artist).isValid());
+    view.setCurrentIndex(artist_index(artist));
+    reload();
+    EXPECT_EQ(artist, view.currentIndex().data().toString());
+
+    // The album of the artist, the albums of all artists have the same name.
+    view.setCurrentIndex(collection_filter_->index(0, 0, artist_index(artist)));
+    ASSERT_TRUE(view.currentIndex().isValid());
+    reload();
+    EXPECT_EQ(u"Album"_s, view.currentIndex().data().toString());
+    EXPECT_EQ(artist, view.currentIndex().parent().data().toString());
+  }
+
+  // A divider.
+  ASSERT_TRUE(artist_index(u"B"_s).isValid());
+  view.setCurrentIndex(artist_index(u"B"_s));
+  reload();
+  EXPECT_EQ(u"B"_s, view.currentIndex().data().toString());
+
+}
+
 // Regression test: the songs were in the order of the selection, where the items below an expanded artist are before the other artists, so they were added to the playlist in another order than in the tree.
 TEST_F(CollectionModelTest, SelectedSongsAreInTreeOrder) {
 
