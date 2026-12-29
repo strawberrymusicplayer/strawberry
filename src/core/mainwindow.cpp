@@ -407,7 +407,8 @@ MainWindow::MainWindow(Application *app,
       exit_count_(0),
       exit_started_(false),
       playlists_loaded_(false),
-      delete_files_(false) {
+      delete_files_(false),
+      metadata_request_active_(false) {
 
   qLog(Debug) << "Starting";
 
@@ -3978,7 +3979,7 @@ void MainWindow::FetchStreamingMetadata() {
   }
 
   // Start processing the queue if it's not already running
-  if (!metadata_queue_.isEmpty() && !metadata_queue_timer_->isActive()) {
+  if (!metadata_queue_.isEmpty() && !metadata_request_active_ && !metadata_queue_timer_->isActive()) {
     ProcessMetadataQueue();
   }
 
@@ -4025,20 +4026,15 @@ void MainWindow::ProcessMetadataQueue() {
           }
         }
         request->deleteLater();
-        // Process next item in queue
-        if (!metadata_queue_.isEmpty()) {
-          metadata_queue_timer_->start();
-        }
+        MetadataRequestFinished();
       });
       QObject::connect(request, &QobuzMetadataRequest::MetadataFailure, this, [this, request, qobuz_service](const QString &failed_track_id, const QString &error) {
         Q_UNUSED(failed_track_id);
         qLog(Error) << "Failed to fetch Qobuz metadata:" << error;
         request->deleteLater();
-        // Process next item in queue
-        if (!metadata_queue_.isEmpty()) {
-          metadata_queue_timer_->start();
-        }
+        MetadataRequestFinished();
       });
+      metadata_request_active_ = true;
       request->FetchTrackMetadata(metadata_queue_entry.track_id);
       return;
     }
@@ -4078,20 +4074,15 @@ void MainWindow::ProcessMetadataQueue() {
           }
         }
         request->deleteLater();
-        // Process next item in queue
-        if (!metadata_queue_.isEmpty()) {
-          metadata_queue_timer_->start();
-        }
+        MetadataRequestFinished();
       });
       QObject::connect(request, &SpotifyMetadataRequest::MetadataFailure, this, [this, request, spotify_service](const QString &failed_track_id, const QString &error) {
         Q_UNUSED(failed_track_id);
         qLog(Error) << "Failed to fetch Spotify metadata:" << error;
         request->deleteLater();
-        // Process next item in queue
-        if (!metadata_queue_.isEmpty()) {
-          metadata_queue_timer_->start();
-        }
+        MetadataRequestFinished();
       });
+      metadata_request_active_ = true;
       request->FetchTrackMetadata(metadata_queue_entry.track_id);
       return;
     }
@@ -4102,5 +4093,13 @@ void MainWindow::ProcessMetadataQueue() {
   if (!metadata_queue_.isEmpty()) {
     metadata_queue_timer_->start();
   }
+
+}
+
+// The timer is also started when the queue is empty, so songs added right after the last request are not requested too early.
+void MainWindow::MetadataRequestFinished() {
+
+  metadata_request_active_ = false;
+  metadata_queue_timer_->start();
 
 }

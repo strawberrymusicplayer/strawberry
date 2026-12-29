@@ -341,6 +341,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   void SetToggleScrobblingIcon(const bool value);
 
   void ResizeWindow(const QString &window_size);
+  void MetadataRequestFinished();
 
   bool IsActivePlaylistCurrentRow(const int row) const;
   bool CanFetchStreamingMetadata(const Song::Source source) const;
@@ -475,6 +476,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
     QPersistentModelIndex persistent_index;
   };
   QList<MetadataQueueEntry> metadata_queue_;
+  bool metadata_request_active_;
 };
 
 #endif  // MAINWINDOW_H
