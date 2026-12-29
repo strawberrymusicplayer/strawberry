@@ -202,7 +202,6 @@ class CollectionBackend : public CollectionBackendInterface {
   Song GetSongById(const int id) override;
   SongList GetSongsById(const QList<int> &ids);
   SongList GetSongsById(const QStringList &ids);
-  SongList GetSongsByForeignId(const QStringList &ids, const QString &table, const QString &column);
 
   SongList GetSongsByUrl(const QUrl &url, const bool unavailable = false) override;
   Song GetSongByUrl(const QUrl &url, qint64 beginning = 0) override;
@@ -246,7 +245,6 @@ class CollectionBackend : public CollectionBackendInterface {
   void UpdateSongLyricsStorageTypeAsync(const int id, const bool synced_lyrics, const QString &expected_lyrics, const Song::StorageType expected_storage_type, const Song::StorageType storage_type);
 
   void DeleteSongsAsync(const SongList &songs);
-  void DeleteSongsByUrlsAsync(const QList<QUrl> &url);
 
  public Q_SLOTS:
   void Exit();
@@ -266,7 +264,6 @@ class CollectionBackend : public CollectionBackendInterface {
   void UpdateMTimesOnly(const SongList &songs);
   void DeleteSongs(const SongList &songs);
   void DeleteMissingSongs(const SongList &songs);
-  void DeleteSongsByUrls(const QList<QUrl> &url);
   void DeleteSongsOfAlbums(const SongList &songs);
   void DeleteSongsOfArtists(const SongList &songs);
   void MarkSongsUnavailable(const SongList &songs, const bool unavailable = true);

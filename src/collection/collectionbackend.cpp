@@ -1293,24 +1293,6 @@ void CollectionBackend::DeleteSongsInternal(const SongList &songs, const bool on
 
 }
 
-void CollectionBackend::DeleteSongsByUrlsAsync(const QList<QUrl> &urls) {
-  QMetaObject::invokeMethod(this, [this, urls]() { DeleteSongsByUrls(urls); }, Qt::QueuedConnection);
-}
-
-void CollectionBackend::DeleteSongsByUrls(const QList<QUrl> &urls) {
-
-  SongList songs;
-  songs.reserve(urls.count());
-  for (const QUrl &url : urls) {
-    songs << GetSongsByUrl(url);
-  }
-
-  if (!songs.isEmpty()) {
-    DeleteSongs(songs);
-  }
-
-}
-
 void CollectionBackend::DeleteSongsOfAlbums(const SongList &songs) {
 
   QStringList album_ids;
@@ -1595,48 +1577,6 @@ SongList CollectionBackend::GetSongsById(const QStringList &ids) {
   QSqlDatabase db(db_->Connect());
 
   return GetSongsById(ids, db);
-
-}
-
-SongList CollectionBackend::GetSongsByForeignId(const QStringList &ids, const QString &table, const QString &column) {
-
-  QMutexLocker l(db_->Mutex());
-  QSqlDatabase db(db_->Connect());
-
-  // Bind each id as a positional parameter so the (possibly untrusted) foreign ids can't break out of the SQL.
-  QStringList placeholders;
-  placeholders.reserve(ids.count());
-  for (int i = 0; i < ids.count(); ++i) {
-    placeholders << u"?"_s;
-  }
-  const QString in = placeholders.join(u',');
-
-  SqlQuery q(db);
-  q.prepare(QStringLiteral("SELECT %3.ROWID, %2, %3.%4 FROM %3, %1 WHERE %3.%4 IN (%5) AND %1.ROWID = %3.ROWID AND unavailable = 0").arg(songs_table_, Song::kColumnSpec, table, column, in));
-  for (const QString &id : ids) {
-    q.addBindValue(id);
-  }
-  if (!q.Exec()) {
-    db_->ReportErrors(q);
-    return SongList();
-  }
-
-  QList<Song> ret(ids.count());
-  while (q.next()) {
-    const QString foreign_id = q.value(static_cast<int>(Song::kColumns.count()) + 1).toString();
-    const qint64 index = ids.indexOf(foreign_id);
-    if (index == -1) continue;
-    ret[index].InitFromQuery(q, true);
-  }
-
-  // Drop any placeholder entries for ids that had no match, returning only valid songs.
-  SongList songs;
-  songs.reserve(ret.count());
-  for (const Song &song : std::as_const(ret)) {
-    if (song.is_valid()) songs << song;
-  }
-
-  return songs;
 
 }
 
