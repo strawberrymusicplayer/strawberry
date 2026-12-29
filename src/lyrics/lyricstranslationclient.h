@@ -94,6 +94,8 @@ class LyricsTranslationClient : public HttpBaseRequest {
   quint64 Translate(const LyricsTranslationStorage::Lyrics &lyrics);
   // See LyricsTranslationStorage::SetPlayingFile().
   void SetPlayingFile(const QString &filename) { storage_->SetPlayingFile(filename); }
+  // See LyricsTranslationStorage::SetFileInUseCallback().
+  void SetFileInUseCallback(const LyricsTranslationStorage::FileInUseCallback &file_in_use) { storage_->SetFileInUseCallback(file_in_use); }
   void Cancel();
 
   // Whether the line has anything to translate, lines can be empty or only have symbols, like a note.

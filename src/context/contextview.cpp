@@ -317,6 +317,9 @@ void ContextView::Init(CollectionView *collectionview, AlbumCoverChoiceControlle
   widget_album_->Init(album_cover_choice_controller_);
   lyrics_fetcher_ = new LyricsFetcher(lyrics_providers, this);
   lyrics_translation_client_ = new LyricsTranslationClient(network, tagger_client, this);
+  if (player_) {
+    lyrics_translation_client_->SetFileInUseCallback([player](const QString &filename) { return player->engine()->IsFileInUse(filename); });
+  }
 
   QObject::connect(collectionview_, &CollectionView::TotalSongCountUpdated_, this, &ContextView::UpdateNoSong);
   QObject::connect(collectionview_, &CollectionView::TotalArtistCountUpdated_, this, &ContextView::UpdateNoSong);

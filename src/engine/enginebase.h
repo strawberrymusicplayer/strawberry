@@ -107,6 +107,9 @@ class EngineBase : public QObject {
 
   QUrl media_url() const { return media_url_; }
 
+  // Whether the file is still open for playback, a file can be used after the next one started, for example while it's fading out.
+  virtual bool IsFileInUse(const QString &filename) const { Q_UNUSED(filename) return false; }
+
   virtual qint64 position_nanosec() const = 0;
   virtual qint64 length_nanosec() const = 0;
 

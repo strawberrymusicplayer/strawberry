@@ -417,7 +417,16 @@ TEST_F(LyricsTranslationTest, SavedInTags) {
     ASSERT_TRUE(tagger_client->LoadSongLyricsTranslationBlocking(filename, text).success());
     EXPECT_TRUE(text.isEmpty());
 
+    // The file can still be fading out when it's not the playing file anymore, only tested for one file since it's tried again later.
+    bool in_use = name == files.first();
+    client.SetFileInUseCallback([&in_use](const QString &) { return in_use; });
     client.SetPlayingFile(QString());
+    if (in_use) {
+      QTest::qWait(20);
+      ASSERT_TRUE(tagger_client->LoadSongLyricsTranslationBlocking(filename, text).success());
+      EXPECT_TRUE(text.isEmpty());
+      in_use = false;
+    }
     EXPECT_TRUE(QTest::qWaitFor([&tagger_client, &filename, &text]() { (void)tagger_client->LoadSongLyricsTranslationBlocking(filename, text); return !text.isEmpty(); }));
 
     // It's read from the tags without the cache.

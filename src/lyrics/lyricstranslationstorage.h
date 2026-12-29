@@ -34,6 +34,7 @@
 
 #include "includes/shared_ptr.h"
 
+class QTimer;
 class TaggerClient;
 
 // Saves the translations of lyrics in the cache, in the tags of the song files or in LRC files next to the song files.
@@ -94,6 +95,9 @@ class LyricsTranslationStorage : public QObject {
 
   // The tags of a file are not written while it's playing, they are written when another file is playing or playback is stopped.
   void SetPlayingFile(const QString &filename);
+  // Returns whether the file is still used for playback after another file started playing, for example while it's fading out.
+  using FileInUseCallback = std::function<bool(const QString &filename)>;
+  void SetFileInUseCallback(const FileInUseCallback &file_in_use) { file_in_use_ = file_in_use; }
 
  private:
   static bool IsOurText(const QString &text);
@@ -113,6 +117,9 @@ class LyricsTranslationStorage : public QObject {
   QString playing_filename_;
   // The translations to write to the tags by filename.
   QHash<QString, QString> pending_tags_;
+  FileInUseCallback file_in_use_;
+  // Tries again to write the tags of files which were still in use.
+  QTimer *timer_pending_tags_;
 };
 
 #endif  // LYRICSTRANSLATIONSTORAGE_H

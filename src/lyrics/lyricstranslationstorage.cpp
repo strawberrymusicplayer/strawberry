@@ -37,6 +37,7 @@
 #include <QSaveFile>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
@@ -60,6 +61,7 @@ constexpr char kHeaderSourceLanguage[] = "translationsourcelanguage";
 constexpr qsizetype kHeaderLines = 5;
 
 constexpr qint64 kMaxFileSize = 1024 * 1024;
+constexpr int kPendingTagsIntervalMs = 1000;
 
 QString HeaderLine(const char *key, const QString &value) {
   return u'[' + QLatin1String(key) + u':' + value + u']';
@@ -75,7 +77,14 @@ LyricsTranslationStorage::LyricsTranslationStorage(const SharedPtr<TaggerClient>
     : QObject(parent),
       tagger_client_(tagger_client),
       type_(Type::Cache),
-      max_cache_size_(static_cast<qint64>(LyricsSettings::kDefaultTranslationCacheSize) * 1024 * 1024) {}
+      max_cache_size_(static_cast<qint64>(LyricsSettings::kDefaultTranslationCacheSize) * 1024 * 1024),
+      timer_pending_tags_(new QTimer(this)) {
+
+  timer_pending_tags_->setSingleShot(true);
+  timer_pending_tags_->setInterval(kPendingTagsIntervalMs);
+  QObject::connect(timer_pending_tags_, &QTimer::timeout, this, &LyricsTranslationStorage::SavePendingTags);
+
+}
 
 QString LyricsTranslationStorage::Lyrics::Hash() const {
 
@@ -340,6 +349,11 @@ void LyricsTranslationStorage::SavePendingTags() {
 
   for (QHash<QString, QString>::iterator it = pending_tags_.begin(); it != pending_tags_.end();) {
     if (it.key() == playing_filename_) {
+      ++it;
+      continue;
+    }
+    if (file_in_use_ && file_in_use_(it.key())) {
+      timer_pending_tags_->start();
       ++it;
       continue;
     }
