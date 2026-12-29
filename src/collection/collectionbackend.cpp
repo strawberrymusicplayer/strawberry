@@ -1328,7 +1328,15 @@ void CollectionBackend::MarkSongsUnavailable(const SongList &songs, const bool u
       return;
     }
     if (query.numRowsAffected() > 0) {
-      changed_songs << song;
+      if (unavailable) {
+        changed_songs << song;
+      }
+      else {
+        // The song was read when the scan started, it can have been changed since, for example the play count, so the receivers should get it as it is now.
+        const Song available_song = GetSongById(song.id(), db);
+        if (!available_song.is_valid()) return;
+        changed_songs << available_song;
+      }
     }
   }
   if (!transaction.Commit()) return;
@@ -1339,10 +1347,6 @@ void CollectionBackend::MarkSongsUnavailable(const SongList &songs, const bool u
     Q_EMIT SongsDeleted(changed_songs);
   }
   else {
-    // The songs were given as they were when unavailable, the receivers should get them as they are now.
-    for (Song &song : changed_songs) {
-      song.set_unavailable(false);
-    }
     Q_EMIT SongsAdded(changed_songs);
   }
 

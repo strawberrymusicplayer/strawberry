@@ -1151,6 +1151,35 @@ TEST_F(SingleSong, MarkSongsUnavailableUpdatesLastSeen) {
 
 }
 
+// Regression test: the songs which were made available again were reported as the scan read them, so changes made during the scan, like the play count, were not shown.
+TEST_F(SingleSong, MarkSongsAvailableReportsCurrentSongs) {
+
+  AddDummySong();
+  if (HasFatalFailure()) return;
+
+  backend_->MarkSongsUnavailable(SongList() << backend_->GetSongById(1));
+  const Song scanned_song = backend_->GetSongById(1);
+  ASSERT_TRUE(scanned_song.is_valid());
+  ASSERT_TRUE(scanned_song.unavailable());
+  ASSERT_EQ(0U, scanned_song.playcount());
+
+  // The song is played and rated after the scan read it.
+  backend_->IncrementPlayCount(1);
+  backend_->UpdateSongRating(1, 0.8F);
+
+  QSignalSpy spy(&*backend_, &CollectionBackend::SongsAdded);
+  backend_->MarkSongsUnavailable(SongList() << scanned_song, false);
+
+  ASSERT_EQ(1, spy.count());
+  const SongList songs = spy.at(0).at(0).value<SongList>();
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(1, songs.at(0).id());
+  EXPECT_FALSE(songs.at(0).unavailable());
+  EXPECT_EQ(1U, songs.at(0).playcount());
+  EXPECT_FLOAT_EQ(0.8F, songs.at(0).rating());
+
+}
+
 // Regression test: a song moved to the path of another song, like when a file is overwritten by organizing, couldn't be updated, the URL is unique, so the song kept the old path, and its statistics were lost.
 TEST_F(CollectionBackendTest, SongMovedToPathOfOtherSongReplacesIt) {
 
