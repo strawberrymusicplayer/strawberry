@@ -73,6 +73,10 @@ class NotificationsSettingsPage : public SettingsPage {
   void DiscordRPCChanged();
 
  private:
+  // Selects the background which is used by the preview.
+  void UpdateBgPreset();
+
+ private:
   Ui_NotificationsSettingsPage *ui_;
   OSDBase *osd_;
   OSDPretty *pretty_popup_;

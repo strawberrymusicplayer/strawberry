@@ -31,6 +31,8 @@
 #include <QComboBox>
 #include <QApplication>
 #include <QColor>
+#include <QDialog>
+#include <QTimer>
 #include <QWidget>
 
 #include "includes/shared_ptr.h"
@@ -134,6 +136,37 @@ TEST_F(NotificationsSettingsPageTest, AlbumCoverBackgroundIsSaved) {
   EXPECT_TRUE(s.value(OSDPrettySettings::kBackgroundAlbumCoverColor).toBool());
   // The color for when there is no album cover is kept.
   EXPECT_EQ(OSDPrettySettings::kPresetBlue, static_cast<QRgb>(s.value(OSDPrettySettings::kBackgroundColor).toInt()));
+
+}
+
+// Closing the color dialog without choosing a color keeps the background.
+TEST_F(NotificationsSettingsPageTest, CanceledColorKeepsAlbumCoverBackground) {
+
+  {
+    Settings s;
+    s.beginGroup(OSDPrettySettings::kSettingsGroup);
+    s.setValue(OSDPrettySettings::kBackgroundAlbumCoverColor, true);
+    s.endGroup();
+  }
+  NotificationsSettingsPage page(nullptr, &osd_);
+  page.Load();
+  QComboBox *combobox = page.findChild<QComboBox*>(u"notifications_bg_preset"_s);
+  combobox->setCurrentIndex(2);
+  bool rejected = false;
+  QTimer::singleShot(100, &page, [&rejected]() {
+    if (QDialog *dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+      rejected = true;
+      dialog->reject();
+    }
+  });
+  ASSERT_TRUE(QMetaObject::invokeMethod(&page, "ChooseBgColor"));
+  EXPECT_TRUE(rejected);
+  EXPECT_EQ(3, combobox->currentIndex());
+  page.Save();
+
+  Settings s;
+  s.beginGroup(OSDPrettySettings::kSettingsGroup);
+  EXPECT_TRUE(s.value(OSDPrettySettings::kBackgroundAlbumCoverColor).toBool());
 
 }
 
