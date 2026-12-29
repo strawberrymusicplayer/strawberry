@@ -1527,6 +1527,11 @@ void MainWindow::PlaylistsLoaded() {
     CommandlineOptionsReceived(options);
   }
 
+  const QStringList pending_filenames = std::exchange(pending_filenames_, QStringList());
+  for (const QString &filename : pending_filenames) {
+    LoadUrl(filename);
+  }
+
   app_->player()->PlaylistsLoaded();
 
 }
@@ -2975,8 +2980,16 @@ void MainWindow::Activate() {
 bool MainWindow::LoadUrl(const QString &url) {
 
   if (QFile::exists(url)) {
+    if (!playlists_loaded_) {
+      // Like the command-line options, files opened at startup are added when the playlists are loaded, before the saved playback is resumed.
+      pending_filenames_ << url;
+      return true;
+    }
     MimeData *mimedata = new MimeData;
     mimedata->setUrls(QList<QUrl>() << QUrl::fromLocalFile(url));
+    // The file is inserted and played asynchronously, after the saved playback would be resumed.
+    ApplyPlayBehaviour(menu_playmode_, mimedata);
+    if (mimedata->play_now_) app_->player()->SkipResumePlayback();
     AddToPlaylist(mimedata);
     return true;
   }

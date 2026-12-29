@@ -468,6 +468,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   bool playlists_loaded_;
   bool delete_files_;
   QList<CommandlineOptions> pending_options_;
+  QStringList pending_filenames_;
 
   class MetadataQueueEntry {
    public:
