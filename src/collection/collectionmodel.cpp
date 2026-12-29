@@ -1860,8 +1860,15 @@ QString CollectionModel::DividerKey(const GroupBy group_by, const Song &song, co
       if (QChar::isDigit(c)) return u"0"_s;
       if (c == U' ') return QString();
       if (QChar::decompositionTag(c) != QChar::NoDecomposition) {
-        // Letters like the mathematical letters have no lowercase, but they can be decomposed to an uppercase letter.
-        c = QChar::toLower(FirstCodePoint(QChar::decomposition(c)));
+        // The decomposition can start with a space or a parenthesis, like for some Arabic characters and numbers in parentheses, so use the first letter or number, or the character itself if there is none.
+        const QList<uint> decomposition = QChar::decomposition(c).toUcs4();
+        const QList<uint>::const_iterator it = std::find_if(decomposition.cbegin(), decomposition.cend(), [](const uint i) { return QChar::isLetterOrNumber(i); });
+        if (it != decomposition.cend()) {
+          // Letters like the mathematical letters have no lowercase, but they can be decomposed to an uppercase letter.
+          c = QChar::toLower(static_cast<char32_t>(*it));
+        }
+        // Numbers like superscripts aren't digits, but they can be decomposed to one.
+        if (QChar::isDigit(c)) return u"0"_s;
       }
       return QString::fromUcs4(&c, 1);
     }

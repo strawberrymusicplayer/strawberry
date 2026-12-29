@@ -1594,6 +1594,36 @@ TEST_F(CollectionModelTest, DividersOfCharactersOutsideBasicMultilingualPlane) {
 
 }
 
+// Regression test: a number like a superscript, which is only a digit when it's decomposed, had its own divider, and the divider was blank or a parenthesis when the decomposition of the character starts with one.
+TEST_F(CollectionModelTest, DividersOfDecomposedCharacters) {
+
+  const auto divider = [this](const QString &artist) {
+    AddSong(u"Title"_s, artist, u"Album"_s, 123);
+    Drain();
+    // The artist is after its divider.
+    for (int row = 1; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+      if (collection_filter_->index(row, 0, QModelIndex()).data().toString() != artist) continue;
+      for (int divider_row = row - 1; divider_row >= 0; --divider_row) {
+        const QModelIndex idx = collection_filter_->index(divider_row, 0, QModelIndex());
+        if (idx.data(CollectionModel::Role_IsDivider).toBool()) return idx.data().toString();
+      }
+    }
+    return QString();
+  };
+
+  // Superscript two, circled one, one half, and one and an ideograph in parentheses.
+  EXPECT_EQ(u"0-9"_s, divider(u"\u00B2nd"_s));
+  EXPECT_EQ(u"0-9"_s, divider(u"\u2460st"_s));
+  EXPECT_EQ(u"0-9"_s, divider(u"\u00BD Life"_s));
+  EXPECT_EQ(u"0-9"_s, divider(u"\u2474st"_s));
+  EXPECT_EQ(u"\u4E00"_s, divider(u"\u3220 Artist"_s));
+  // The isolated form of an Arabic vowel sign is decomposed to a space and the vowel sign.
+  EXPECT_EQ(u"\uFE70"_s, divider(u"\uFE70 Artist"_s));
+  // A roman numeral is decomposed to a letter.
+  EXPECT_EQ(u"I"_s, divider(u"\u2163 Artist"_s));
+
+}
+
 // Regression test: changing a filter reloaded the songs, which collapsed the view.
 TEST_F(CollectionModelTest, FilterChangesDoNotResetModel) {
 
