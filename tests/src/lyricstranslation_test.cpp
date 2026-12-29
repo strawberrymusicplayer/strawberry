@@ -387,7 +387,13 @@ TEST_F(LyricsTranslationTest, SavedInTags) {
   const QScopeGuard stop_thread([&thread]() { thread.quit(); thread.wait(); });
 
   QTemporaryDir dir;
-  const QStringList files = QDir(u":/audio"_s).entryList(QStringList() << u"strawberry.*"_s);
+  QStringList files = QDir(u":/audio"_s).entryList(QStringList() << u"strawberry.*"_s);
+#ifndef HAVE_TAGLIB_DSFFILE
+  files.removeAll(u"strawberry.dsf"_s);
+#endif
+#ifndef HAVE_TAGLIB_DSDIFFFILE
+  files.removeAll(u"strawberry.dff"_s);
+#endif
   ASSERT_GE(files.size(), 10);
   for (const QString &name : files) {
     SCOPED_TRACE(name.toStdString());
