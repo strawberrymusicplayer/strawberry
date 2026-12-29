@@ -139,10 +139,10 @@ class TestEngine : public EngineBase {
   void Unpause() override {
     if (current_state == State::Paused) current_state = State::Playing;
   }
-  void Seek(const quint64 offset_nanosec) override { Q_UNUSED(offset_nanosec) }
+  void Seek(const quint64 offset_nanosec) override { seeked_offsets_nanosec << offset_nanosec; }
   void SetVolumeSW(const uint percent) override { Q_UNUSED(percent) }
   void SetMuteSW(const bool mute) override { Q_UNUSED(mute) }
-  qint64 position_nanosec() const override { return 1'000'000'000LL; }
+  qint64 position_nanosec() const override { return current_position_nanosec; }
   qint64 length_nanosec() const override { return 10'000'000'000LL; }
   OutputDetailsList GetOutputsList() const override { return OutputDetailsList(); }
   bool ValidOutput(const QString &output) override {
@@ -168,6 +168,8 @@ class TestEngine : public EngineBase {
   }
 
   State current_state = State::Playing;
+  qint64 current_position_nanosec = 1'000'000'000LL;
+  QList<quint64> seeked_offsets_nanosec;
   bool played_paused = false;
   quint64 played_offset_nanosec = 0;
   QList<QUrl> played_urls;
@@ -517,6 +519,59 @@ TEST_F(PlayerTest, CurrentTrackIsNotLoadingAfterStop) {
 
   player_->Stop();
   EXPECT_FALSE(player_->is_current_track_loading());
+
+}
+
+// Regression test: seeking while the next track was loading seeked the previous track, and changed the scrobble point of the next track.
+TEST_F(PlayerTest, SeekingWhileLoadingDoesNotSeekPreviousTrack) {
+
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  const qint64 scrobble_point = playlist_manager_->active()->scrobble_point_nanosec();
+  QSignalSpy spy_seeked(&*player_, &Player::Seeked);
+
+  player_->SeekTo(8);
+  player_->SeekToNanosec(8'000'000'000ULL);
+  player_->SeekForward();
+  player_->SeekBackward();
+  EXPECT_TRUE(engine->seeked_offsets_nanosec.isEmpty());
+  EXPECT_EQ(scrobble_point, playlist_manager_->active()->scrobble_point_nanosec());
+  EXPECT_EQ(0, spy_seeked.count());
+
+  // The track starts from its own offset, and can be seeked when it's loaded.
+  SecondTrackLoaded();
+  EXPECT_EQ(kSecondTrackOffset, engine->played_offset_nanosec);
+  player_->SeekTo(8);
+  EXPECT_EQ(QList<quint64>() << 8'000'000'000ULL, engine->seeked_offsets_nanosec);
+  EXPECT_EQ(1, spy_seeked.count());
+
+}
+
+// Regression test: the position of the previous track was used to restart the track or play the previous track, so the previous track was seeked to the start when it had played for a while.
+TEST_F(PlayerTest, RestartOrPreviousWhileLoadingPlaysPreviousTrack) {
+
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  engine->current_position_nanosec = 9'000'000'000LL;
+
+  player_->RestartOrPrevious();
+  EXPECT_TRUE(engine->seeked_offsets_nanosec.isEmpty());
+  EXPECT_EQ(0, playlist_manager_->active()->current_row());
+
+}
+
+TEST_F(PlayerTest, RestartOrPreviousWhileLoadingExpiredStreamUrlRestartsTrack) {
+
+  const SharedPtr<TestEngine> engine = PlayTrackFollowedBySameTrack();
+  engine->current_position_nanosec = 9'000'000'000LL;
+  engine->current_state = EngineBase::State::Paused;
+  EngineStateChanged(EngineBase::State::Paused);
+  UnPauseWithExpiredStreamUrl();
+  ASSERT_TRUE(player_->is_current_track_loading());
+
+  player_->RestartOrPrevious();
+  EXPECT_EQ(0, playlist_manager_->active()->current_row());
+  LoadSucceeded(QUrl(u"test:same"_s), QUrl(u"https://example.com/2"_s));
+  EXPECT_EQ(QUrl(u"https://example.com/2"_s), engine->played_urls.constLast());
+  EXPECT_EQ(0ULL, engine->played_offset_nanosec);
 
 }
 

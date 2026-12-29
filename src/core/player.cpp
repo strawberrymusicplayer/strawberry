@@ -809,7 +809,10 @@ void Player::RestartOrPrevious() {
   pause_time_ = QDateTime();
   play_offset_nanosec_ = 0;
 
-  if (engine_->position_nanosec() < 8 * kNsecPerSec) {
+  // While the URL of another track is loading, it's the position of the track before it, and the track which is loading hasn't started yet.
+  // The playing track can also be loading again because its stream URL can be expired, then it starts from the beginning when it's loaded.
+  const bool other_track_loading = is_current_track_loading() && current_item_ && engine_->media_url() != current_item_->OriginalUrl();
+  if (other_track_loading || engine_->position_nanosec() < 8 * kNsecPerSec) {
     Previous();
     return;
   }
@@ -1113,6 +1116,9 @@ void Player::SeekTo(const quint64 seconds) {
 }
 
 void Player::SeekToNanosec(const quint64 nanosec) {
+
+  // While the URL of the current track is loading, the engine still has the previous track, seeking it would change the scrobble point of the current track.
+  if (is_current_track_loading()) return;
 
   const qint64 length_nanosec = engine_->length_nanosec();
 
