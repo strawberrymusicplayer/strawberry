@@ -22,6 +22,7 @@
 #include "config.h"
 
 #include <memory>
+#include <utility>
 
 #include <QtGlobal>
 #include <QObject>
@@ -135,6 +136,7 @@ void CollectionManager::Init() {
   QObject::connect(&*backend_, &CollectionBackend::SongsRatingChanged, this, &CollectionManager::SongsRatingChanged);
   QObject::connect(&*backend_, &CollectionBackend::SongsStatisticsChanged, this, &CollectionManager::SongsPlaycountChanged);
   QObject::connect(&*backend_, &CollectionBackend::SongsLyricsChanged, this, &CollectionManager::SongsLyricsChanged);
+  QObject::connect(&*backend_, &CollectionBackend::SongsMoved, this, &CollectionManager::SongsMoved);
 
   QObject::connect(watcher_, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
   QObject::connect(watcher_, &CollectionWatcher::SongsMTimeUpdated, &*backend_, &CollectionBackend::UpdateMTimesOnly);
@@ -491,6 +493,23 @@ void CollectionManager::SongsLyricsChanged(const SongList &songs, const bool sav
       SaveLyricsToFile(song_to_save);
     }
 
+  }
+
+}
+
+// The playing song keeps playing when its file is moved, so the deferred saves are for the file at the new path, and new saves for it must still be deferred.
+void CollectionManager::SongsMoved(const QMap<QUrl, QUrl> &new_urls) {
+
+  const QUrl current_song_url = CurrentSongUrl();
+  if (new_urls.contains(current_song_url)) {
+    SetCurrentSongUrl(new_urls.value(current_song_url));
+  }
+
+  const QMap<QUrl, SharedPtr<PendingSongSave>> pending_song_saves = std::exchange(pending_song_saves_, QMap<QUrl, SharedPtr<PendingSongSave>>());
+  for (QMap<QUrl, SharedPtr<PendingSongSave>>::const_iterator it = pending_song_saves.constBegin(); it != pending_song_saves.constEnd(); ++it) {
+    const QUrl url = new_urls.value(it.key(), it.key());
+    it.value()->song.set_url(url);
+    pending_song_saves_.insert(url, it.value());
   }
 
 }

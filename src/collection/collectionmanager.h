@@ -113,6 +113,7 @@ class CollectionManager : public QObject {
   void SongsPlaycountChanged(const SongList &songs, const bool save_tags = false);
   void SongsRatingChanged(const SongList &songs, const bool save_tags = false);
   void SongsLyricsChanged(const SongList &songs, const bool save_lyrics_tags, const bool save_synced_lyrics_tags);
+  void SongsMoved(const QMap<QUrl, QUrl> &new_urls);
 
  Q_SIGNALS:
   void Error(const QString &error);

@@ -533,6 +533,78 @@ TEST_F(CollectionManagerTest, SyncDefersPlayingSong) {
 
 }
 
+// Regression test: when the playing song was moved, the deferred saves were lost, since they were saved to the old path, and new saves were not deferred.
+TEST_F(CollectionManagerTest, SavesOfPlayingSongAreDeferredWhenItsMoved) {
+
+  SharedPtr<CollectionBackend> backend = collection_manager_->backend();
+  ASSERT_TRUE(QDir().mkpath(temp_dir_.filePath(u"collection"_s)));
+  backend->AddDirectory(temp_dir_.filePath(u"collection"_s));
+  // Read with the tagger client, which waits until the file is written, on Windows a file can't be opened while it's written.
+  const auto file_song = [this](const QString &filename) {
+    Song song;
+    EXPECT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
+    return song;
+  };
+
+  // Moved by organizing, or by another application, then the collection watcher finds the file at the new path.
+  for (const bool organized : {true, false}) {
+    SCOPED_TRACE(organized);
+    const QString name = organized ? u"organized"_s : u"scanned"_s;
+    const QString old_filename = temp_dir_.filePath(name + u"-old.mp3"_s);
+    const QString new_filename = temp_dir_.filePath(name + u"-new.mp3"_s);
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, old_filename));
+    ASSERT_TRUE(QFile::setPermissions(old_filename, QFile::ReadOwner | QFile::WriteOwner));
+    Song song(Song::Source::Collection);
+    song.set_url(QUrl::fromLocalFile(old_filename));
+    song.set_title(name);
+    song.set_filetype(Song::FileType::MPEG);
+    song.set_directory_id(1);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    backend->AddOrUpdateSongs(SongList() << song);
+    const SongList collection_songs = backend->GetSongsByUrl(song.url());
+    ASSERT_EQ(1, collection_songs.count());
+    song = collection_songs.first();
+
+    collection_manager_->CurrentSongChanged(song);
+    backend->UpdateSongRating(song.id(), 0.8F, true);
+    ASSERT_TRUE(QMetaObject::invokeMethod(&*backend, "UpdateSongLyrics", Qt::DirectConnection, Q_ARG(int, song.id()), Q_ARG(bool, false), Q_ARG(QString, u"Lyrics"_s), Q_ARG(int, static_cast<int>(Song::StorageType::Database)), Q_ARG(bool, false), Q_ARG(bool, true)));
+
+    ASSERT_TRUE(QFile::rename(old_filename, new_filename));
+    if (organized) {
+      backend->SongPathChanged(song, QFileInfo(new_filename), 1);
+    }
+    else {
+      Song scanned_song = song;
+      scanned_song.set_url(QUrl::fromLocalFile(new_filename));
+      backend->AddOrUpdateScannedSongs(SongList() << scanned_song, SongList() << song);
+    }
+    ASSERT_EQ(QUrl::fromLocalFile(new_filename), backend->GetSongById(song.id()).url());
+
+    // The song is still playing, so this is deferred too.
+    song = backend->GetSongById(song.id());
+    song.set_playcount(7);
+    ASSERT_TRUE(QMetaObject::invokeMethod(collection_manager_, "SongsPlaycountChanged", Qt::DirectConnection, Q_ARG(SongList, SongList() << song), Q_ARG(bool, true)));
+    QThreadPool::globalInstance()->waitForDone();
+    QCoreApplication::processEvents();
+    const Song playing_song = file_song(new_filename);
+    EXPECT_EQ(0U, playing_song.playcount());
+    EXPECT_FLOAT_EQ(-1.0F, playing_song.rating());
+    EXPECT_NE(u"Lyrics"_s, playing_song.lyrics());
+
+    collection_manager_->Stopped();
+    EXPECT_TRUE(QTest::qWaitFor([&file_song, &new_filename]() { return file_song(new_filename).lyrics() == u"Lyrics"_s; }, 10000));
+    const Song stopped_song = file_song(new_filename);
+    EXPECT_EQ(7U, stopped_song.playcount());
+    EXPECT_FLOAT_EQ(0.8F, stopped_song.rating());
+    EXPECT_FALSE(QFile::exists(old_filename));
+  }
+
+  ASSERT_TRUE(Exit());
+
+}
+
 // The lyrics of a CUE track are only saved to the database, not to the media file, which is shared by all the tracks of the CUE sheet.
 TEST_F(CollectionManagerTest, LyricsOfCueTrackAreNotSavedToFile) {
 

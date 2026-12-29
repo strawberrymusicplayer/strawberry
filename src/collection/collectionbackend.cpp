@@ -588,6 +588,11 @@ void CollectionBackend::SongPathChanged(const Song &song, const QFileInfo &new_f
   // The song was taken when the organize job was set up, which can be long ago, the song in the collection can have been changed since then, like when it was played or analyzed while the files were moved.
   // So only the path of the song in the collection is changed, the lock is held until it's updated.
   QMutexLocker l(db_->Mutex());
+  // The file is moved already, also if the song isn't in the collection anymore.
+  const QUrl new_url = QUrl::fromLocalFile(QDir::cleanPath(new_file.filePath()));
+  if (new_url != song.url()) {
+    Q_EMIT SongsMoved(QMap<QUrl, QUrl>{{song.url(), new_url}});
+  }
   Song updated_song = song;
   if (song.id() != -1) {
     updated_song = GetSongById(song.id());
@@ -596,7 +601,7 @@ void CollectionBackend::SongPathChanged(const Song &song, const QFileInfo &new_f
     updated_song.set_unavailable(false);
   }
   updated_song.set_source(source_);
-  updated_song.set_url(QUrl::fromLocalFile(QDir::cleanPath(new_file.filePath())));
+  updated_song.set_url(new_url);
   updated_song.set_basefilename(new_file.fileName());
   updated_song.InitArtManual();
   if (updated_song.is_linked_collection_song() && new_collection_directory_id) {
@@ -746,6 +751,7 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
   SongList added_songs;
   SongList changed_songs;
   SongList deleted_songs;
+  QMap<QUrl, QUrl> moved_songs_urls;
 
   // Prepare the queries once, and only bind the values for each song.
   SqlQuery q_check_dir(db);
@@ -848,6 +854,7 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
     if (song.id() != -1) {  // This song exists in the DB.
 
       Song updated_song = song;
+      QUrl current_url = song.url();
 
       QHash<int, Song>::const_iterator previous_song_it = previous_songs.constFind(song.id());
       if (previous_song_it == previous_songs.constEnd()) {
@@ -883,6 +890,7 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
           qLog(Debug) << "Not updating song" << song.id() << "from" << previous_song_it.value().url() << "since it was moved to" << current_song.url() << "during the scan";
           continue;
         }
+        current_url = current_song.url();
         updated_song.MergeUserSetDataChangedSince(previous_song_it.value(), current_song);
         KeepCompilationDetected(updated_song, current_song);
       }
@@ -899,6 +907,9 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
       }
 
       changed_songs << updated_song;
+      if (current_url != updated_song.url()) {
+        moved_songs_urls.insert(current_url, updated_song.url());
+      }
 
       continue;
 
@@ -986,6 +997,7 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
 
   if (!transaction.Commit()) return;
 
+  if (!moved_songs_urls.isEmpty()) Q_EMIT SongsMoved(moved_songs_urls);
   if (!deleted_songs.isEmpty()) Q_EMIT SongsDeleted(deleted_songs);
   if (!added_songs.isEmpty()) Q_EMIT SongsAdded(added_songs);
   if (!changed_songs.isEmpty()) Q_EMIT SongsChanged(changed_songs);

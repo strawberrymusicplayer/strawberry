@@ -32,6 +32,7 @@
 #include <QFileInfo>
 #include <QList>
 #include <QHash>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -315,6 +316,7 @@ class CollectionBackend : public CollectionBackendInterface {
   void TotalAlbumCountUpdated(const int count);
   void SongsRatingChanged(const SongList &songs, const bool save_tags);
   void SongsLyricsChanged(const SongList &songs, const bool save_lyrics_tags, const bool save_synced_lyrics_tags);
+  void SongsMoved(const QMap<QUrl, QUrl> &new_urls);
 
   void ExitFinished();
 
