@@ -175,6 +175,9 @@ static void MessageHandler(QtMsgType type, const QMessageLogContext &message_log
     case QtWarningMsg:
       level = Level_Warning;
       break;
+    case QtInfoMsg:
+      level = Level_Info;
+      break;
     case QtDebugMsg:
     default:
       level = Level_Debug;

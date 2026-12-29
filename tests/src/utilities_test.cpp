@@ -445,6 +445,28 @@ TEST(UtilitiesTest, QtMessagesDoNotLeaveBuffersForTheEventLoop) {
 
 }
 
+// Regression test: info messages from Qt were logged as debug messages, so they were hidden when only debug messages should be.
+TEST(UtilitiesTest, QtInfoMessagesAreLoggedAsInfo) {
+
+  testing::internal::CaptureStdout();
+  qInfo("info message");
+  qWarning("warning message");
+  std::string output = testing::internal::GetCapturedStdout();
+  EXPECT_NE(std::string::npos, output.find(" INFO ")) << output;
+  EXPECT_NE(std::string::npos, output.find("info message")) << output;
+  EXPECT_NE(std::string::npos, output.find(" WARN ")) << output;
+  EXPECT_EQ(std::string::npos, output.find(" DEBUG ")) << output;
+
+  // Without debug messages, the info messages are still logged.
+  logging::SetLevels(u"*:%1"_s.arg(static_cast<int>(logging::Level_Info)));
+  testing::internal::CaptureStdout();
+  qInfo("info message");
+  output = testing::internal::GetCapturedStdout();
+  logging::SetLevels(u"*:%1"_s.arg(static_cast<int>(logging::Level_Debug)));
+  EXPECT_NE(std::string::npos, output.find("info message")) << output;
+
+}
+
 // Regression test: each write changed the position of the device, which is shared by all threads for the filtered messages.
 TEST(UtilitiesTest, WritingToNullDeviceDoesNotChangeIt) {
 
