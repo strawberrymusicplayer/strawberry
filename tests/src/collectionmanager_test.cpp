@@ -497,9 +497,10 @@ TEST_F(CollectionManagerTest, SyncDefersPlayingSong) {
   ASSERT_EQ(2, backend->GetAllSongs().count());
   const QString playing_filename = songs[0].url().toLocalFile();
   const QString other_filename = songs[1].url().toLocalFile();
-  const auto file_song = [](const QString &filename) {
+  // Read with the tagger client, which waits until the file is written, on Windows a file can't be opened while it's written.
+  const auto file_song = [this](const QString &filename) {
     Song song;
-    EXPECT_TRUE(TaggerTagLib().ReadFile(filename, song).success());
+    EXPECT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
     return song;
   };
 
