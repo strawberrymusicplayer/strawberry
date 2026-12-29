@@ -1647,7 +1647,7 @@ void MainWindow::SendNowPlaying() {
 
 void MainWindow::UpdateLoveEnabled(const Song &song) {
 
-  const bool can_love = app_->scrobbler()->enabled() && song.is_metadata_good();
+  const bool can_love = app_->scrobbler()->CanScrobble(song);
   ui_->action_love->setEnabled(can_love);
   ui_->button_love->setEnabled(can_love);
   systemtrayicon_->LoveStateChanged(can_love);

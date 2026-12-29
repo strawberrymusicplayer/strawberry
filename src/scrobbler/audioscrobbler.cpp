@@ -143,10 +143,15 @@ void AudioScrobbler::ToggleOffline() {
 
 }
 
+// The services only know the song now playing when it can be scrobbled, so love can only be sent for these songs.
+bool AudioScrobbler::CanScrobble(const Song &song) const {
+  return settings_->enabled() && settings_->sources().contains(song.source()) && song.is_metadata_good();
+}
+
 void AudioScrobbler::UpdateNowPlaying(const Song &song) {
 
   // The services still need to know that the previous song is no longer playing, also while scrobbling is switched off, otherwise love is sent for that song.
-  if (!settings_->enabled() || !settings_->sources().contains(song.source()) || !song.is_metadata_good()) {
+  if (!CanScrobble(song)) {
     ClearPlaying();
     if (!settings_->enabled()) song_playing_while_off_ = song;
     return;

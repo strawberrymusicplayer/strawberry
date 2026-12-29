@@ -22,6 +22,7 @@
 #include <QByteArray>
 #include <QSignalSpy>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
@@ -187,6 +188,33 @@ TEST_F(AudioScrobblerTest, SwitchingOnAfterStoppingDoesNotUpdateNowPlaying) {
 
   EXPECT_FALSE(service_->song_playing.is_valid());
   EXPECT_EQ(0, service_->now_playing_updates);
+
+}
+
+// Regression test: love was enabled for songs from sources which are not scrobbled, but the services don't know these songs, so nothing was sent.
+TEST_F(AudioScrobblerTest, CanOnlyScrobbleSongsKnownByServices) {
+
+  Settings s;
+  s.beginGroup(ScrobblerSettings::kSettingsGroup);
+  s.setValue(ScrobblerSettings::kSources, QStringList() << Song::TextForSource(Song::Source::LocalFile));
+  s.endGroup();
+  scrobbler_.ReloadSettings();
+
+  Song song = MakeSong(u"Artist"_s, u"First"_s);
+  song.set_source(Song::Source::LocalFile);
+  EXPECT_TRUE(scrobbler_.CanScrobble(song));
+  scrobbler_.UpdateNowPlaying(song);
+  EXPECT_TRUE(service_->song_playing.is_valid());
+
+  // The source is not scrobbled.
+  const Song collection_song = MakeSong(u"Artist"_s, u"Second"_s);
+  EXPECT_FALSE(scrobbler_.CanScrobble(collection_song));
+  scrobbler_.UpdateNowPlaying(collection_song);
+  EXPECT_FALSE(service_->song_playing.is_valid());
+
+  EXPECT_FALSE(scrobbler_.CanScrobble(Song()));
+  scrobbler_.ToggleScrobbling();
+  EXPECT_FALSE(scrobbler_.CanScrobble(song));
 
 }
 
