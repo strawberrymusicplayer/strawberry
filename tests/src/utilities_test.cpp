@@ -467,6 +467,18 @@ TEST(UtilitiesTest, QtInfoMessagesAreLoggedAsInfo) {
 
 }
 
+// Regression test: messages from Qt were converted to the local 8-bit encoding, but read as UTF-8, so other characters than ASCII were lost on Windows, where it's the ANSI code page.
+TEST(UtilitiesTest, QtMessagesKeepNonAsciiCharacters) {
+
+  const QString filename = u"Bl\u00e5b\u00e6r \u97f3\u697d.flac"_s;
+
+  testing::internal::CaptureStdout();
+  qWarning("Could not open %s", qUtf8Printable(filename));
+  const std::string output = testing::internal::GetCapturedStdout();
+  EXPECT_NE(std::string::npos, output.find(filename.toStdString())) << output;
+
+}
+
 // Regression test: each write changed the position of the device, which is shared by all threads for the filtered messages.
 TEST(UtilitiesTest, WritingToNullDeviceDoesNotChangeIt) {
 
