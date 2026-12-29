@@ -44,8 +44,6 @@ class CommandlineOptions {
  public:
   explicit CommandlineOptions(int argc = 0, char **argv = nullptr);
 
-  // Don't change the values or order, these get serialised and sent to
-  // possibly a different version of Strawberry
   enum class UrlListAction {
     Append = 0,
     Load = 1,
@@ -98,7 +96,6 @@ class CommandlineOptions {
   void Load(const QByteArray &serialized);
 
  private:
-  // These are "invalid" characters to pass to getopt_long for options that shouldn't have a short (single character) option.
   enum LongOptions : int {
     VolumeUp = 256,
     VolumeDown,
@@ -135,7 +132,6 @@ class CommandlineOptions {
   UrlListAction url_list_action_;
   PlayerAction player_action_;
 
-  // Don't change the type of these.
   int set_volume_;
   int volume_modifier_;
   int seek_to_;
