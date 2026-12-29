@@ -243,7 +243,8 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   void AddSongsInternal(const SongList &songs);
   void UpdateSongsInternal(const SongList &songs);
   void RemoveSongsInternal(const SongList &songs);
-  void RemoveSongNodes(const SongList &songs, QSet<CollectionItem*> &containers_from_songs);
+  QList<CollectionItem*> TakeSongNodes(const SongList &songs, QSet<CollectionItem*> &containers_from_songs);
+  void RemoveSongNodes(const QList<CollectionItem*> &song_nodes, QSet<CollectionItem*> &containers_from_songs);
   void RemoveSiblingNodes(CollectionItem *parent, QList<CollectionItem*> nodes);
   void DispatchUpdate(const CollectionModelUpdate &update);
 

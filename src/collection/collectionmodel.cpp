@@ -668,12 +668,15 @@ void CollectionModel::AddReAddOrUpdateSongsInternal(const SongList &songs) {
 
   // Apply the derived changes now instead of re-queuing them.
   // Re-queuing appended them to the back of updates_, so when this ran inside a bulk transaction the surrounding layout-change transaction wrapped no tree mutation at all (an empty relayout) and the real work landed in a *second* transaction one tick later — wasting a relayout.
-  // It also let those changes fall behind a queued Reset and be lost. Removing first keeps re-added songs (same id, new container) from being skipped.
+  // It also let those changes fall behind a queued Reset and be lost.
+  // The old nodes of re-added songs (same id, new container) are taken first, so the songs aren't skipped, but only removed after the songs are added again.
+  // Otherwise a container with only these songs, like an artist whose only album was renamed, would be removed and created again, and the view would collapse it and lose the selection.
   // The sort texts of the containers are updated after the songs are added again, a song with a changed container key is often added to the same container, it still has the sort text of the container.
   QSet<CollectionItem*> containers_from_songs;
-  RemoveSongNodes(songs_removed, containers_from_songs);
-  UpdateSongsInternal(songs_updated);
+  const QList<CollectionItem*> nodes_removed = TakeSongNodes(songs_removed, containers_from_songs);
   AddSongsInternal(songs_added);
+  RemoveSongNodes(nodes_removed, containers_from_songs);
+  UpdateSongsInternal(songs_updated);
   UpdateContainerSortTextsFromSongs(containers_from_songs);
 
 }
@@ -903,27 +906,23 @@ void CollectionModel::UpdateContainerSortTextFromSongs(CollectionItem *container
 void CollectionModel::RemoveSongsInternal(const SongList &songs) {
 
   QSet<CollectionItem*> containers_from_songs;
-  RemoveSongNodes(songs, containers_from_songs);
+  const QList<CollectionItem*> song_nodes = TakeSongNodes(songs, containers_from_songs);
+  RemoveSongNodes(song_nodes, containers_from_songs);
   UpdateContainerSortTextsFromSongs(containers_from_songs);
 
 }
 
-void CollectionModel::RemoveSongNodes(const SongList &songs, QSet<CollectionItem*> &containers_from_songs) {
+// The nodes are still in the tree until RemoveSongNodes() is called with them.
+QList<CollectionItem*> CollectionModel::TakeSongNodes(const SongList &songs, QSet<CollectionItem*> &containers_from_songs) {
 
-  if (loading_) return;
+  if (loading_) return QList<CollectionItem*>();
 
-  // Group song nodes to remove by their parent.
-  // Removing siblings one row at a time forces QSortFilterProxyModel to re-evaluate filterAcceptsRow on every endRemoveRows,
-  // which dominates the cost when a collection filter is active and a streaming service emits a large metadata batch.
-  // RemoveSiblingNodes() collapses contiguous rows under each parent into a single beginRemoveRows/endRemoveRows pair so the proxy refreshes once.
-  QHash<CollectionItem*, QList<CollectionItem*>> nodes_by_parent;
-  QSet<CollectionItem*> parents;
+  QList<CollectionItem*> song_nodes;
   for (const Song &song : songs) {
     if (!song_nodes_.contains(song.id())) continue;
     filter_update_pending_ = true;
     CollectionItem *node = song_nodes_.take(song.id());
-    nodes_by_parent[node->parent] << node;
-    if (node->parent != root_) parents << node->parent;
+    song_nodes << node;
     // The sort text and the album thumbnail of a container are from the song it was created for, or the last song which changed it, when that song is removed they're from one of the other songs.
     const QString album_icon_cache_key = AlbumIconPixmapCacheKey(backend_->source(), node->metadata);
     for (CollectionItem *container = node->parent; container != root_; container = container->parent) {
@@ -933,6 +932,23 @@ void CollectionModel::RemoveSongNodes(const SongList &songs, QSet<CollectionItem
         containers_from_songs << container;
       }
     }
+  }
+
+  return song_nodes;
+
+}
+
+void CollectionModel::RemoveSongNodes(const QList<CollectionItem*> &song_nodes, QSet<CollectionItem*> &containers_from_songs) {
+
+  // Group song nodes to remove by their parent.
+  // Removing siblings one row at a time forces QSortFilterProxyModel to re-evaluate filterAcceptsRow on every endRemoveRows,
+  // which dominates the cost when a collection filter is active and a streaming service emits a large metadata batch.
+  // RemoveSiblingNodes() collapses contiguous rows under each parent into a single beginRemoveRows/endRemoveRows pair so the proxy refreshes once.
+  QHash<CollectionItem*, QList<CollectionItem*>> nodes_by_parent;
+  QSet<CollectionItem*> parents;
+  for (CollectionItem *node : song_nodes) {
+    nodes_by_parent[node->parent] << node;
+    if (node->parent != root_) parents << node->parent;
   }
 
   for (auto it = nodes_by_parent.cbegin(); it != nodes_by_parent.cend(); ++it) {

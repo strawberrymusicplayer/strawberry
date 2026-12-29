@@ -665,6 +665,67 @@ TEST_F(CollectionModelTest, ContainerIsNotMovedWhenSongWithItsSortTextIsMovedToO
 
 }
 
+// Regression test: when the only album of an artist was changed, the song was removed before it was added again, so the artist was removed and created again, it was collapsed and lost the selection.
+TEST_F(CollectionModelTest, ContainerIsKeptInViewWhenItsOnlyAlbumChanges) {
+
+  AddSong(u"Title 1"_s, u"Artist"_s, u"Album"_s, 123);
+  Song compilation_song;
+  compilation_song.Init(u"Title 2"_s, u"Other"_s, u"Compilation"_s, 123);
+  compilation_song.set_compilation(true);
+  AddSong(compilation_song);
+  Drain();
+
+  const auto top_level_index = [this](const QString &text) {
+    for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+      const QModelIndex idx = collection_filter_->index(row, 0, QModelIndex());
+      if (idx.data().toString() == text) return idx;
+    }
+    return QModelIndex();
+  };
+
+  // With a filter, the containers are only shown while one of their songs is.
+  const QStringList filter_strings = QStringList() << QString() << u"title"_s;
+  for (const QString &filter_string : filter_strings) {
+    collection_filter_->SetFilterString(filter_string);
+    const QStringList containers = QStringList() << u"Artist"_s << u"Various artists"_s;
+    for (const QString &container : containers) {
+      SCOPED_TRACE(QString(container + u" / "_s + filter_string).toStdString());
+      QTreeView view;
+      view.setModel(collection_filter_);
+      const QPersistentModelIndex container_index = top_level_index(container);
+      ASSERT_TRUE(container_index.isValid());
+      view.expand(container_index);
+      view.setCurrentIndex(container_index);
+      ASSERT_TRUE(view.isExpanded(container_index));
+
+      Song changed_song;
+      const QList<CollectionItem*> song_nodes = model_->song_nodes();
+      for (const CollectionItem *node : song_nodes) {
+        if (node->metadata.is_compilation() == (container == u"Various artists"_s)) changed_song = node->metadata;
+      }
+      ASSERT_TRUE(changed_song.is_valid());
+      const QString new_album = changed_song.album() + u" (Remaster)"_s;
+      changed_song.set_album(new_album);
+      model_->AddReAddOrUpdate(SongList() << changed_song);
+      Drain();
+
+      ASSERT_TRUE(container_index.isValid());
+      EXPECT_TRUE(view.isExpanded(container_index));
+      EXPECT_EQ(QModelIndex(container_index), view.currentIndex());
+      EXPECT_TRUE(view.selectionModel()->isSelected(container_index));
+
+      // The old album is removed.
+      ASSERT_EQ(1, collection_filter_->rowCount(container_index));
+      const QModelIndex album_index = collection_filter_->index(0, 0, container_index);
+      EXPECT_EQ(new_album, album_index.data().toString());
+      EXPECT_EQ(1, collection_filter_->rowCount(album_index));
+      EXPECT_EQ(2, model_->song_nodes().count());
+      EXPECT_EQ(2, model_->container_nodes(1).count());
+    }
+  }
+
+}
+
 // Regression test: the keys of the levels of a container were joined with a dash, so artist "A-B" with album "C" and artist "A" with album "B-C" were in the same album container, and so were the albums of an artist called "Various artists" and the compilations.
 TEST_F(CollectionModelTest, ContainersWithDashesInNamesAreSeparate) {
 
