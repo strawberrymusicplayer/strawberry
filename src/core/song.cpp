@@ -1179,18 +1179,14 @@ bool Song::IsOnSameDisc(const Song &other) const {
   return std::max(0, disc()) == std::max(0, other.disc());
 }
 
-namespace {
-
 // Songs without tags have an empty title, and songs which are still loading have the filename as title, so these can be equal for different songs.
-bool HasSimilarMetadata(const Song &song) {
+bool Song::HasSimilarMetadata(const Song &song) {
 
   if (!song.fingerprint().isEmpty() || !song.acoustid_fingerprint().isEmpty()) return true;
 
   return !song.title().isEmpty() && (song.title() != song.basefilename() || !song.artist().isEmpty() || !song.album().isEmpty());
 
 }
-
-}  // namespace
 
 bool Song::IsSimilar(const Song &other) const {
 
@@ -2374,7 +2370,7 @@ size_t HashSimilar(const Song &song) {
   // Should compare the same fields as function IsSimilar
   // The case insensitive compare in IsSimilar is the same as comparing the case folded strings, the lowercase strings can be different, like for the Greek final sigma.
   const size_t hash = qHash(song.title().toCaseFolded()) ^ qHash(song.artist().toCaseFolded()) ^ qHash(song.album().toCaseFolded()) ^ qHash(song.fingerprint()) ^ qHash(song.acoustid_fingerprint());
-  return HasSimilarMetadata(song) ? hash : hash ^ qHash(song.url()) ^ qHash(song.beginning_nanosec());
+  return Song::HasSimilarMetadata(song) ? hash : hash ^ qHash(song.url()) ^ qHash(song.beginning_nanosec());
 
 }
 

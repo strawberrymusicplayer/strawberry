@@ -489,6 +489,7 @@ class Song {
 
   bool IsOnSameAlbum(const Song &other) const;
   bool IsOnSameDisc(const Song &other) const;
+  static bool HasSimilarMetadata(const Song &song);
   bool IsSimilar(const Song &other) const;
 
   static Source SourceFromURL(const QUrl &url);
