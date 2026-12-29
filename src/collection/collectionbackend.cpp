@@ -2072,39 +2072,6 @@ CollectionBackend::AlbumList CollectionBackend::GetAlbums(const QString &artist,
 
 }
 
-CollectionBackend::Album CollectionBackend::GetAlbumArt(const QString &effective_albumartist, const QString &album) {
-
-  QMutexLocker l(db_->Mutex());
-  QSqlDatabase db(db_->Connect());
-
-  Album ret;
-  ret.album = album;
-  ret.album_artist = effective_albumartist;
-
-  CollectionQuery query(db, songs_table_);
-  query.SetColumnSpec(u"url, art_embedded, art_automatic, art_manual, art_unset"_s);
-  if (!effective_albumartist.isEmpty()) {
-    query.AddWhere(u"effective_albumartist"_s, effective_albumartist);
-  }
-  query.AddWhere(u"album"_s, album);
-
-  if (!query.Exec()) {
-    ReportErrors(query);
-    return ret;
-  }
-
-  if (query.Next()) {
-    ret.urls << QUrl::fromEncoded(query.Value(0).toByteArray());
-    ret.art_embedded = query.Value(1).toInt() == 1;
-    ret.art_automatic = QUrl::fromEncoded(query.Value(2).toByteArray());
-    ret.art_manual = QUrl::fromEncoded(query.Value(3).toByteArray());
-    ret.art_unset = query.Value(4).toInt() == 1;
-  }
-
-  return ret;
-
-}
-
 QString CollectionBackend::AlbumWhereClause(const QString &effective_albumartist) {
 
   // Albums without an album artist are compilations or albums without an artist, they are listed like that by GetAlbums(), so the cover manager updates them without an album artist.

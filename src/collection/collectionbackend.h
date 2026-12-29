@@ -123,8 +123,6 @@ class CollectionBackendInterface : public QObject {
   virtual void UnsetAlbumArtAsync(const QString &effective_albumartist, const QString &album) = 0;
   virtual void ClearAlbumArtAsync(const QString &effective_albumartist, const QString &album, const bool art_unset) = 0;
 
-  virtual Album GetAlbumArt(const QString &effective_albumartist, const QString &album) = 0;
-
   virtual Song GetSongById(const int id) = 0;
 
   virtual SongList GetSongsByFingerprint(const QString &fingerprint) = 0;
@@ -200,8 +198,6 @@ class CollectionBackend : public CollectionBackendInterface {
   void UpdateManualAlbumArtAsync(const QString &effective_albumartist, const QString &album, const QUrl &art_manual) override;
   void UnsetAlbumArtAsync(const QString &effective_albumartist, const QString &album) override;
   void ClearAlbumArtAsync(const QString &effective_albumartist, const QString &album, const bool art_unset) override;
-
-  Album GetAlbumArt(const QString &effective_albumartist, const QString &album) override;
 
   Song GetSongById(const int id) override;
   SongList GetSongsById(const QList<int> &ids);

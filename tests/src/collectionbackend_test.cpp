@@ -281,8 +281,6 @@ TEST_F(CollectionBackendTest, SubdirsForExistingDirectoryAreAdded) {
 
 }
 
-TEST_F(CollectionBackendTest, GetAlbumArtNonExistent) {}
-
 // A song which can't be added is skipped, the other songs of the batch are still added.
 TEST_F(CollectionBackendTest, AddOrUpdateSongsSkipsFailedSong) {
 
@@ -916,17 +914,6 @@ TEST_F(SingleSong, GetAlbumsByArtist) {
   ASSERT_EQ(1, albums.size());
   EXPECT_EQ(song_.album(), albums[0].album);
   EXPECT_EQ(song_.artist(), albums[0].album_artist);
-
-}
-
-TEST_F(SingleSong, GetAlbumArt) {
-
-  AddDummySong();
-  if (HasFatalFailure()) return;
-
-  CollectionBackend::Album album = backend_->GetAlbumArt(u"Artist"_s, u"Album"_s);
-  EXPECT_EQ(song_.album(), album.album);
-  EXPECT_EQ(song_.effective_albumartist(), album.album_artist);
 
 }
 
