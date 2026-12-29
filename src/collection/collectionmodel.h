@@ -294,7 +294,7 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   void UpdateAlbumIconCacheKeyFromSongs(CollectionItem *container, QList<CollectionItem*> &changed_containers);
   void RemoveUnusedDividers(const QSet<QString> &divider_keys);
   void ClearAlbumIcons(const QList<CollectionItem*> &album_parents, const QSet<QString> &song_cache_keys);
-  static qint64 MaximumCacheSize(Settings *s, const char *size_id, const char *size_unit_id, const qint64 cache_size_default);
+  static qint64 MaximumCacheSize(const Settings &s, const char *size_id, const char *size_unit_id, const qint64 cache_size_default);
 
  private Q_SLOTS:
   void ResetInternal();
