@@ -244,25 +244,7 @@ const QStringList Song::kRejectedExtensions = QStringList() << u"tmp"_s
                                                             << u"lrc"_s;
 
 namespace {
-
 constexpr double kEbur128AnalysisFailedLoudnessRange = -1.0;
-
-// Unknown values are treated as no lyrics stored.
-Song::StorageType StorageTypeFromInt(const int value) {
-
-  switch (value) {
-    case static_cast<int>(Song::StorageType::Database):
-      return Song::StorageType::Database;
-    case static_cast<int>(Song::StorageType::Tag):
-      return Song::StorageType::Tag;
-    case static_cast<int>(Song::StorageType::File):
-      return Song::StorageType::File;
-    default:
-      return Song::StorageType::None;
-  }
-
-}
-
 }  // namespace
 
 struct Song::Private : public QSharedData {
@@ -1625,6 +1607,22 @@ QString Song::ImageCacheDir(const Source source) {
   }
 
   return QString();
+
+}
+
+// Unknown values are treated as no lyrics stored.
+Song::StorageType Song::StorageTypeFromInt(const int value) {
+
+  switch (value) {
+    case static_cast<int>(StorageType::Database):
+      return StorageType::Database;
+    case static_cast<int>(StorageType::Tag):
+      return StorageType::Tag;
+    case static_cast<int>(StorageType::File):
+      return StorageType::File;
+    default:
+      return StorageType::None;
+  }
 
 }
 

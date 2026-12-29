@@ -516,6 +516,8 @@ class Song {
   static bool IsLinkedCollectionSource(const Source source);
   static QString ImageCacheDir(const Source source);
 
+  static StorageType StorageTypeFromInt(const int value);
+
   void Init(const QString &title, const QString &artist, const QString &album, const qint64 length_nanosec);
   void Init(const QString &title, const QString &artist, const QString &album, const qint64 beginning, const qint64 end);
   void InitFromQuery(const QSqlRecord &r, const bool reliable_metadata, const int col = 0);
