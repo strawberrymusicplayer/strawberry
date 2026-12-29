@@ -693,6 +693,11 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
     }
   }
 
+  // Also when the directory is unchanged, since that's compared with when it was last scanned, not with when it was watched.
+  if (path_found && monitor_ && subdir.directory_id != -1) {
+    UpdateWatchForKnownDirectory(dir, path);
+  }
+
   if (!force_noincremental && IsDirectoryUnchanged(t, path, subdir.mtime, path_found_mtime)) {
     // The directory hasn't changed since last time
     t.AddToProgress(files_count);
@@ -1924,6 +1929,22 @@ void CollectionWatcher::RemoveWatches(const CollectionDirectory &dir, const Coll
 
   if (!paths.isEmpty()) {
     fs_watcher_->RemovePaths(paths);
+  }
+
+}
+
+// A directory which didn't exist when the collection directory was added is not watched, and the watch of a directory which was replaced is for the old one, for example when a drive is mounted after Strawberry was started.
+void CollectionWatcher::UpdateWatchForKnownDirectory(const CollectionDirectory &dir, const QString &path) {
+
+  if (!watched_paths_.contains(path)) {
+    AddWatch(dir, path);
+    return;
+  }
+
+  const QByteArray directory_key = Utilities::DirectoryKey(path);
+  if (directory_key != watched_paths_.value(path)) {
+    fs_watcher_->RenewPaths(QStringList() << path);
+    watched_paths_.insert(path, directory_key);
   }
 
 }

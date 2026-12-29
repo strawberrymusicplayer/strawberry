@@ -1827,6 +1827,96 @@ TEST_F(CollectionWatcherTest, ChangesInNewDirectoryDuringScanAreFound) {
 
 }
 
+// Regression test: a collection directory which didn't exist on startup, like when the drive is mounted later, was not watched after a scan found it.
+TEST_F(CollectionWatcherTest, CollectionDirectoryMissingOnStartupIsWatchedAfterScan) {
+
+  for (const bool scan_on_startup : {true, false}) {
+    SCOPED_TRACE(scan_on_startup);
+
+    // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+    QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+    ASSERT_TRUE(temp_dir.isValid());
+    const QString collection_path = temp_dir.filePath(u"Collection"_s);
+    const QString unmounted_path = temp_dir.filePath(u"Unmounted"_s);
+    const QString album_path = collection_path + u"/Album"_s;
+    ASSERT_TRUE(QDir().mkpath(album_path));
+
+    database_ = make_shared<MemoryDatabase>(nullptr);
+    backend_ = make_shared<CollectionBackend>();
+    backend_->Init(database_, task_manager_, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+    backend_->AddDirectory(collection_path);
+    ScanDirectoryToCollection(collection_path);
+    ASSERT_EQ(2, backend_->SubdirsInDirectory(1).count());
+    ASSERT_TRUE(QDir().rename(collection_path, unmounted_path));
+
+    const ScopedCollectionSetting startup_scan(CollectionSettings::kStartupScan, scan_on_startup);
+    CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+    QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+    QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+    QObject::connect(&watcher, &CollectionWatcher::SubdirsMTimeUpdated, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+    QObject::connect(&watcher, &CollectionWatcher::SubdirsDeleted, &*backend_, &CollectionBackend::DeleteSubdirs);
+    CollectionDirectory dir;
+    dir.id = 1;
+    dir.path = collection_path;
+    watcher.AddDirectory(dir, backend_->SubdirsInDirectory(1));
+
+    ASSERT_TRUE(QDir().rename(unmounted_path, collection_path));
+    watcher.IncrementalScanAsync();
+    QCoreApplication::processEvents();
+
+    // Songs are added to the album and in a new album, which are only found when both the album and the collection directory are watched.
+    const QString new_album_path = collection_path + u"/New album"_s;
+    ASSERT_TRUE(QDir().mkdir(new_album_path));
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, album_path + u"/01.mp3"_s));
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, new_album_path + u"/01.mp3"_s));
+    QElapsedTimer timer;
+    timer.start();
+    while (backend_->GetAllSongs().count() < 2 && timer.elapsed() < 10000) {
+      QEventLoop loop;
+      QTimer::singleShot(100, &loop, &QEventLoop::quit);
+      loop.exec();
+    }
+    EXPECT_EQ(2, backend_->GetAllSongs().count());
+  }
+
+}
+
+// Regression test: when a drive is mounted over an existing directory, the file system watcher doesn't notice it, and the directory which was there before was still watched.
+TEST_F(CollectionWatcherTest, ReplacedCollectionDirectoryIsWatchedAfterScan) {
+
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString collection_path = temp_dir.filePath(u"Collection"_s);
+  ASSERT_TRUE(QDir().mkpath(collection_path));
+
+  backend_->AddDirectory(collection_path);
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  // Doesn't notice that the directory is replaced, like when a drive is mounted.
+  RecordingFileSystemWatcher recording_fs_watcher;
+  FileSystemWatcherInterface *previous_fs_watcher = CollectionWatcherTestAccess::SetFileSystemWatcher(watcher, &recording_fs_watcher);
+  CollectionDirectory dir;
+  dir.id = 1;
+  dir.path = collection_path;
+  watcher.AddDirectory(dir, CollectionSubdirectoryList());
+  EXPECT_EQ(QStringList() << collection_path, recording_fs_watcher.added_paths);
+
+  // The same directory is not watched again.
+  watcher.IncrementalScanAsync();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(QStringList() << collection_path, recording_fs_watcher.added_paths);
+  EXPECT_TRUE(recording_fs_watcher.renewed_paths.isEmpty());
+
+  ASSERT_TRUE(QDir().rename(collection_path, temp_dir.filePath(u"Old"_s)));
+  ASSERT_TRUE(QDir().mkdir(collection_path));
+  watcher.IncrementalScanAsync();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(QStringList() << collection_path, recording_fs_watcher.renewed_paths);
+
+  CollectionWatcherTestAccess::SetFileSystemWatcher(watcher, previous_fs_watcher);
+
+}
+
 // The directories of a stopped scan are not stored, so they must not be watched either, otherwise a change in one of them would store only that directory.
 TEST_F(CollectionWatcherTest, StoppedScanOfNewDirectoryRemovesWatches) {
 

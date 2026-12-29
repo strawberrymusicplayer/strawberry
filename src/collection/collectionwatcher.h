@@ -234,6 +234,7 @@ class CollectionWatcher : public QObject {
   static qint64 ArtAutomaticMtime(const QUrl &art_automatic, QHash<QString, qint64> &art_automatic_mtimes);
   void AddWatch(const CollectionDirectory &dir, const QString &path);
   void RemoveWatches(const CollectionDirectory &dir, const CollectionSubdirectoryList &subdirs);
+  void UpdateWatchForKnownDirectory(const CollectionDirectory &dir, const QString &path);
   void AddWatchForNewDirectory(const CollectionDirectory &dir, const QString &path, ScanTransaction &t);
   void RevertWatches(const CollectionDirectory &dir, const ScanTransaction &t);
   bool TakeWatchedPath(const CollectionDirectory &dir, const QString &path);
