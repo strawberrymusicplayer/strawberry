@@ -808,6 +808,11 @@ void OAuthenticator::AccessTokenRequestFailed(const bool refresh_token, const QS
     return;
   }
 
+  // The timer was stopped for the new login, the previous session is kept when the login fails, so it still needs to be refreshed.
+  if (!refresh_token && !clear_session) {
+    StartRefreshLoginTimer();
+  }
+
   Q_EMIT AuthenticationFinished(false, error, clear_session);
 
 }

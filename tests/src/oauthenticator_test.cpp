@@ -87,6 +87,14 @@ class TokenServer {
 
   }
 
+  void ReplyServerError() {
+
+    if (!socket_ || socket_->state() != QAbstractSocket::ConnectedState) return;
+    socket_->write("HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    socket_->flush();
+
+  }
+
  private:
   QTcpServer server_;
   QTcpSocket *socket_;
@@ -241,6 +249,38 @@ TEST_F(OAuthenticatorTest, UserIsKeptWhenAccessTokenIsRefreshed) {
   EXPECT_TRUE(oauth_->country_code().isEmpty());
   EXPECT_TRUE(saved_value(u"user_id"_s).isEmpty());
   EXPECT_TRUE(saved_value(u"country_code"_s).isEmpty());
+
+}
+
+// Regression test: the timer refreshing the access token was stopped by a new login, and not started again when the login failed, so the session which was kept was not refreshed.
+TEST_F(OAuthenticatorTest, SessionIsRefreshedAfterFailedLogin) {
+
+  {
+    Settings s;
+    s.beginGroup(QLatin1String(kSettingsGroup));
+    s.setValue(u"token_type"_s, u"Bearer"_s);
+    s.setValue(u"access_token"_s, u"old_access_token"_s);
+    s.setValue(u"refresh_token"_s, u"old_refresh_token"_s);
+    s.setValue(u"expires_in"_s, 3600);
+    // Expired, so it's refreshed a second after the timer is started.
+    s.setValue(u"login_time"_s, QDateTime::currentSecsSinceEpoch() - 3600);
+    s.endGroup();
+  }
+  oauth_->LoadSession();
+
+  QSignalSpy spy_finished(&*oauth_, &OAuthenticator::AuthenticationFinished);
+  oauth_->Authenticate();
+  ASSERT_TRUE(token_server_.WaitForRequest());
+  token_server_.ReplyServerError();
+  ASSERT_TRUE(spy_finished.wait(5000));
+  EXPECT_FALSE(spy_finished.first().value(0).toBool());
+  EXPECT_EQ(u"old_access_token"_s, oauth_->access_token());
+
+  ASSERT_TRUE(token_server_.WaitForRequest());
+  token_server_.Reply();
+  ASSERT_TRUE(spy_finished.wait(5000));
+  EXPECT_TRUE(spy_finished.last().value(0).toBool());
+  EXPECT_EQ(u"access_token"_s, oauth_->access_token());
 
 }
 
