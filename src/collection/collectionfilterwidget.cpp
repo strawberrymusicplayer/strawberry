@@ -439,6 +439,9 @@ void CollectionFilterWidget::FocusOnFilter(QKeyEvent *event) {
 void CollectionFilterWidget::GroupByClicked(QAction *action) {
 
   if (action->property("group_by").isNull()) {
+    if (model_) {
+      CheckCurrentGrouping(model_->GetGroupBy());
+    }
     group_by_dialog_->show();
     return;
   }

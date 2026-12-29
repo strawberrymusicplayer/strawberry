@@ -184,4 +184,68 @@ TEST(CollectionFilterWidgetTest, CancelledAdvancedGroupingIsNotKept) {
 
 }
 
+// Regression test: clicking the advanced grouping checked it in the menu, and it stayed checked when the dialog was cancelled, although the grouping was not changed.
+TEST(CollectionFilterWidgetTest, AdvancedGroupingIsOnlyCheckedWhenUsed) {
+
+  const QString settings_group = u"CollectionFilterWidgetAdvancedGroupingTest"_s;
+  Settings().remove(settings_group);
+
+  SharedPtr<MemoryDatabase> database = make_shared<MemoryDatabase>(nullptr);
+  SharedPtr<CollectionBackend> backend = make_shared<CollectionBackend>();
+  backend->Init(database, nullptr, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+  CollectionModel model(backend, nullptr);
+
+  CollectionFilterWidget filter_widget;
+  filter_widget.SetSettingsGroup(settings_group);
+  filter_widget.Init(&model, model.filter());
+
+  GroupByDialog *dialog = filter_widget.findChild<GroupByDialog*>();
+  ASSERT_NE(nullptr, dialog);
+  QComboBox *combobox_third = dialog->findChild<QComboBox*>(u"combobox_third"_s);
+  ASSERT_NE(nullptr, combobox_third);
+
+  QAction *action_current = nullptr;
+  QAction *action_advanced = nullptr;
+  const QList<QAction*> actions = filter_widget.findChildren<QAction*>();
+  for (QAction *action : actions) {
+    if (action->text() == u"Advanced grouping..."_s) {
+      action_advanced = action;
+    }
+    else if (!action->property("group_by").isNull() && action->property("group_by").value<CollectionModel::Grouping>() == model.GetGroupBy()) {
+      action_current = action;
+    }
+  }
+  ASSERT_NE(nullptr, action_current);
+  ASSERT_NE(nullptr, action_advanced);
+  ASSERT_TRUE(action_current->isChecked());
+
+  // Cancelled, and closed with the window button.
+  action_advanced->trigger();
+  EXPECT_TRUE(dialog->isVisible());
+  dialog->reject();
+  EXPECT_TRUE(action_current->isChecked());
+  EXPECT_FALSE(action_advanced->isChecked());
+
+  action_advanced->trigger();
+  EXPECT_TRUE(dialog->isVisible());
+  dialog->close();
+  EXPECT_TRUE(action_current->isChecked());
+  EXPECT_FALSE(action_advanced->isChecked());
+
+  // Accepted with a grouping which isn't in the menu.
+  action_advanced->trigger();
+  combobox_third->setCurrentIndex(combobox_third->count() - 1);
+  dialog->accept();
+  EXPECT_FALSE(action_current->isChecked());
+  EXPECT_TRUE(action_advanced->isChecked());
+
+  // It stays checked when the dialog is cancelled while an advanced grouping is used.
+  action_advanced->trigger();
+  dialog->reject();
+  EXPECT_TRUE(action_advanced->isChecked());
+
+  Settings().remove(settings_group);
+
+}
+
 }  // namespace

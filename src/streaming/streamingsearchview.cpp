@@ -694,6 +694,7 @@ void StreamingSearchView::Configure() {
 void StreamingSearchView::GroupByClicked(QAction *action) {
 
   if (action->property("group_by").isNull()) {
+    CheckCurrentGrouping(front_model_->group_by());
     if (!group_by_dialog_) {
       group_by_dialog_ = make_unique<GroupByDialog>();
       QObject::connect(&*group_by_dialog_, &GroupByDialog::Accepted, this, &StreamingSearchView::SetGroupBy);
