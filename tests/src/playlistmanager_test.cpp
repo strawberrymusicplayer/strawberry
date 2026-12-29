@@ -2574,7 +2574,11 @@ TEST_F(PlaylistManagerTest, PlaylistsPanelOnlySavesAndCopiesPlaylists) {
 
   // Opens the context menu and returns the names of the actions shown, except the separators.
   const auto menu_actions = [&container]() {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
+    QContextMenuEvent event(QPoint(5, 5), container.mapToGlobal(QPoint(5, 5)));
+#else
     QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(5, 5), container.mapToGlobal(QPoint(5, 5)));
+#endif
     QCoreApplication::sendEvent(&container, &event);
     QStringList texts;
     QWidget *menu = QApplication::activePopupWidget();
@@ -2893,7 +2897,11 @@ TEST_F(PlaylistManagerTest, ContextMenuDoesNotCancelRenamingTab) {
     editor->selectAll();
     QApplication::clipboard()->setText(name);
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
+    QContextMenuEvent event(editor->rect().center(), editor->mapToGlobal(editor->rect().center()));
+#else
     QContextMenuEvent event(QContextMenuEvent::Mouse, editor->rect().center(), editor->mapToGlobal(editor->rect().center()));
+#endif
     QCoreApplication::sendEvent(editor, &event);
     QMenu *menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
     ASSERT_NE(nullptr, menu);
@@ -3823,6 +3831,51 @@ TEST_F(PlaylistManagerTest, DeletedPlaylistStopsLoadingFiles) {
     EXPECT_TRUE(task_manager_->GetTasks().isEmpty());
     if (!delete_playlist) delete playlist;
   }
+
+}
+
+// Regression test: nothing happened when a file which isn't a song or a playlist was added, without telling why.
+TEST_F(PlaylistManagerTest, AddingOnlyUnsupportedFilesIsAnError) {
+
+  WaitForOpenPlaylistsRestored();
+
+  const QString text_filename = temp_dir_.filePath(u"notes.txt"_s);
+  const QString cover_filename = temp_dir_.filePath(u"cover.jpg"_s);
+  for (const QString &filename : {text_filename, cover_filename}) {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    ASSERT_EQ(4, file.write("text"));
+  }
+  const QString directory = temp_dir_.filePath(u"empty"_s);
+  ASSERT_TRUE(QDir().mkpath(directory));
+  const QString missing_filename = temp_dir_.filePath(u"missing.mp3"_s);
+
+  Playlist playlist(task_manager_, make_shared<UrlHandlers>(), playlist_backend_, collection_backend_, tagger_client_, 100);
+  const auto load = [this, &playlist](const QStringList &filenames, const QList<QUrl> &other_urls = QList<QUrl>()) {
+    QList<QUrl> urls = other_urls;
+    for (const QString &filename : filenames) urls << QUrl::fromLocalFile(filename);
+    QStringList errors;
+    QPointer<SongLoaderInserter> inserter = new SongLoaderInserter(task_manager_, tagger_client_, make_shared<UrlHandlers>(), collection_backend_);
+    QObject::connect(inserter, &SongLoaderInserter::Error, &playlist, [&errors](const QString &error) { errors << error; });
+    inserter->Load(&playlist, -1, false, false, false, urls);
+    EXPECT_TRUE(QTest::qWaitFor([&inserter]() { return inserter.isNull(); }, 10000));
+    return errors;
+  };
+
+  const QStringList text_errors = load(QStringList() << text_filename);
+  ASSERT_EQ(1, text_errors.count());
+  EXPECT_TRUE(text_errors.constFirst().contains(u"notes.txt"_s));
+  EXPECT_EQ(1, load(QStringList() << directory).count());
+  // There is one error for all of the files.
+  EXPECT_EQ(1, load(QStringList() << text_filename << cover_filename).count());
+  // The missing file is already an error.
+  EXPECT_EQ(1, load(QStringList() << text_filename << missing_filename).count());
+  EXPECT_EQ(QStringList(), load(QStringList()));
+  EXPECT_EQ(0, playlist.rowCount());
+
+  // The other files are skipped without an error when there are songs.
+  EXPECT_EQ(QStringList(), load(QStringList() << cover_filename, QList<QUrl>() << QUrl(u"tidal:1"_s)));
+  EXPECT_EQ(1, playlist.rowCount());
 
 }
 

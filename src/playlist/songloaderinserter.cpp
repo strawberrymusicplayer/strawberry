@@ -25,8 +25,11 @@
 
 #include <QtConcurrentRun>
 #include <QtAlgorithms>
+#include <QDir>
 #include <QList>
 #include <QSet>
+#include <QString>
+#include <QStringList>
 #include <QUrl>
 #include <QUuid>
 
@@ -36,6 +39,7 @@
 #include "core/taskmanager.h"
 #include "core/songloader.h"
 #include "collection/collectionbackend.h"
+#include "utilities/strutils.h"
 #include "playlist.h"
 #include "songloaderinserter.h"
 
@@ -58,6 +62,7 @@ SongLoaderInserter::SongLoaderInserter(const SharedPtr<TaskManager> task_manager
       new_playlist_(false),
       cancelled_(false),
       load_metadata_first_(false),
+      errors_reported_(false),
       destination_released_(false) {}
 
 SongLoaderInserter::~SongLoaderInserter() { qDeleteAll(pending_); }
@@ -73,6 +78,7 @@ void SongLoaderInserter::Load(Playlist *destination, const int row, const bool p
   signal_ = signal;
   new_playlist_ = new_playlist;
   load_metadata_first_ = destination->insert_uses_metadata();
+  urls_ = urls;
 
   QObject::connect(destination, &Playlist::destroyed, this, &SongLoaderInserter::ReleaseDestination);
   QObject::connect(destination, &Playlist::PendingInsertsCancelled, this, &SongLoaderInserter::CancelInserts);
@@ -99,16 +105,14 @@ void SongLoaderInserter::Load(Playlist *destination, const int row, const bool p
     }
 
     // Always check for errors, even on success (e.g., playlist parsed but some songs failed to load)
-    const QStringList errors = loader->errors();
-    for (const QString &error : errors) {
-      Q_EMIT Error(error);
-    }
+    ReportErrors(loader->errors());
 
     delete loader;
   }
 
   if (pending_.isEmpty()) {
     CollectLoadedSongs();
+    ReportNoSongs();
     InsertSongs();
     deleteLater();
   }
@@ -254,6 +258,32 @@ void SongLoaderInserter::CollectLoadedSongs() {
 
 }
 
+void SongLoaderInserter::ReportErrors(const QStringList &errors) {
+
+  for (const QString &error : errors) {
+    Q_EMIT Error(error);
+  }
+
+  if (!errors.isEmpty()) errors_reported_ = true;
+
+}
+
+// Files which are not songs or playlists are skipped without an error, since they can be added together with songs, like the cover and the log file of an album.
+// It's only an error when there are no songs at all, otherwise nothing would happen without telling why.
+void SongLoaderInserter::ReportNoSongs() {
+
+  if (!songs_.isEmpty() || errors_reported_ || destination_released_ || cancelled_ || urls_.isEmpty()) return;
+
+  if (urls_.count() == 1) {
+    const QUrl url = urls_.constFirst();
+    Q_EMIT Error(tr("No songs were found in %1.").arg(url.isLocalFile() ? QDir::toNativeSeparators(url.toLocalFile()) : Utilities::UrlForLog(url)));
+  }
+  else {
+    Q_EMIT Error(tr("No songs were found in the added files."));
+  }
+
+}
+
 void SongLoaderInserter::UpdateItems(const SongList &songs) {
 
   // Only the items from this load are updated, otherwise another item with the same URL in the playlist would get the metadata instead.
@@ -279,10 +309,7 @@ void SongLoaderInserter::AsyncLoad() {
     task_manager_->SetTaskProgress(async_load_id, static_cast<quint64>(++async_progress));
 
     // Always check for errors, even on success (e.g., playlist parsed but some songs failed to load)
-    const QStringList errors = loader->errors();
-    for (const QString &error : errors) {
-      Q_EMIT Error(error);
-    }
+    ReportErrors(loader->errors());
 
     if (result == SongLoader::Result::Error) {
       continue;
@@ -307,6 +334,7 @@ void SongLoaderInserter::AsyncLoad() {
 
   }
   CollectLoadedSongs();
+  ReportNoSongs();
   task_manager_->SetTaskFinished(async_load_id);
   Q_EMIT PreloadFinished();
 

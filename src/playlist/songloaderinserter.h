@@ -30,6 +30,7 @@
 #include <QList>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 #include <QUuid>
 
@@ -78,6 +79,8 @@ class SongLoaderInserter : public QObject {
   void AsyncLoad();
   void AsyncLoadMetadata(SongLoader *loader);
   void CollectLoadedSongs();
+  void ReportErrors(const QStringList &errors);
+  void ReportNoSongs();
 
  private:
   const SharedPtr<TaskManager> task_manager_;
@@ -92,10 +95,12 @@ class SongLoaderInserter : public QObject {
   bool enqueue_next_;
   bool signal_;
   bool new_playlist_;
-  bool cancelled_;
+  std::atomic<bool> cancelled_;
   bool load_metadata_first_;
+  bool errors_reported_;
   std::atomic<bool> destination_released_;
 
+  QList<QUrl> urls_;
   SongList songs_;
   QString playlist_name_;
   QSet<QUuid> inserted_uuids_;
