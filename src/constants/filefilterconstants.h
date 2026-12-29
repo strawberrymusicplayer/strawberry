@@ -25,11 +25,11 @@
 constexpr char kAllFilesFilterSpec[] = QT_TRANSLATE_NOOP("FileFilter", "All Files (*)");
 
 constexpr char kAudioFileFilter[] =
-    "*.wav *.flac *.wv *.ogg *.oga *.opus *.spx *.ape *.mpc "
+    "*.wav *.wave *.flac *.wv *.wavpack *.ogg *.oga *.opus *.spx *.speex *.ape *.mpc *.mp+ *.mpp "
     "*.mp2 *.mp3 *.m4a *.mp4 *.aac *.asf *.wma "
-    "*.aif *.aiff *.mka *.tta *.dsf *.dsd *.webm "
+    "*.aif *.aiff *.aifc *.mka *.tta *.dsf *.dsd *.dff *.webm "
     "*.ac3 *.dts "
-    "*.mod *.s3m *.xm *.it "
+    "*.mod *.module *.nst *.wow *.s3m *.xm *.it "
     "*.spc *.vgm "
     "*.tak";
 

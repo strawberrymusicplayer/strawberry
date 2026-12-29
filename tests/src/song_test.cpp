@@ -24,11 +24,13 @@
 #include <QList>
 #include <QPair>
 #include <QString>
+#include <QStringList>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QUrl>
 
+#include "constants/filefilterconstants.h"
 #include "core/song.h"
 #include "core/enginemetadata.h"
 #include "utilities/coverutils.h"
@@ -84,6 +86,20 @@ TEST(SongTest, FiletypeByExtension) {
 
   for (const QPair<QString, Song::FileType> &extension : extensions) {
     EXPECT_EQ(extension.second, Song::FiletypeByExtension(extension.first)) << extension.first.toStdString();
+  }
+
+}
+
+// Regression test: files with some of the extensions, like "dff" for DSDIFF files, were not shown in the file view, and not imported by the transcoder.
+TEST(SongTest, AudioFileFilterHasAllExtensions) {
+
+  const QStringList filters = QString::fromLatin1(kAudioFileFilter).split(u' ', Qt::SkipEmptyParts);
+
+  for (int i = static_cast<int>(Song::FileType::Unknown); i <= static_cast<int>(Song::FileType::Stream); ++i) {
+    const QStringList extensions = Song::ExtensionsForFiletype(static_cast<Song::FileType>(i));
+    for (const QString &extension : extensions) {
+      EXPECT_TRUE(filters.contains(u"*."_s + extension)) << extension.toStdString();
+    }
   }
 
 }
