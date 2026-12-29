@@ -102,7 +102,7 @@ class AlbumCoverChoiceController : public QWidget {
   AlbumCoverImageResult LoadImageFromFile(Song &song);
   QUrl LoadCoverFromFile(Song &song);
 
-  void SaveCoverToFileManual(const Song &song, const AlbumCoverImageResult &result);
+  void SaveCoverToFileManual(const Song &song, const AlbumCoverImageResult result);  // clazy:exclude=function-args-by-ref
 
   bool SaveCoverToChosenFile(const QString &filename, const AlbumCoverImageResult &result);
 

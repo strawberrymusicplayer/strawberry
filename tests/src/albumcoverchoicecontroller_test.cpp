@@ -51,6 +51,10 @@
 #include <QScopeGuard>
 #include <QApplication>
 #include <QMessageBox>
+#include <QFileDialog>
+#include <QLineEdit>
+#include <QMetaObject>
+#include <QList>
 #include <QAbstractButton>
 #include <QBuffer>
 #include <QImageReader>
@@ -1228,6 +1232,49 @@ TEST_F(AlbumCoverChoiceControllerTest, SaveCoverUsesLastExtension) {
   EXPECT_TRUE(controller.SaveCoverToChosenFile(chosen_file, JpegCoverResult(Qt::blue)));
   EXPECT_EQ("png", ImageFormat(chosen_file));
   EXPECT_FALSE(QFile::exists(temp_dir.filePath(u"cover.v2.jpg"_s)));
+
+}
+
+// Regression test: the cover was passed by reference, so when the song changed while the file dialog was open, the cover of the new song was saved, and when playback was stopped, no cover was saved.
+TEST_F(AlbumCoverChoiceControllerTest, SaveCoverKeepsCoverWhileFileDialogIsOpen) {
+
+  // The native file dialog can't be accepted from here.
+  const bool dont_use_native_dialogs = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+  QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+  const auto restore_attribute = qScopeGuard([dont_use_native_dialogs]() { QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, dont_use_native_dialogs); });
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  Song song(Song::Source::Collection);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 1'000'000'000LL);
+  song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"song.flac"_s)));
+
+  const AlbumCoverImageResult first_cover = JpegCoverResult(Qt::red);
+  const QList<AlbumCoverImageResult> next_covers = QList<AlbumCoverImageResult>() << JpegCoverResult(Qt::blue) << AlbumCoverImageResult();
+  for (int i = 0; i < next_covers.count(); ++i) {
+    AlbumCoverImageResult cover = first_cover;
+    const QString filename = temp_dir.filePath(u"saved%1.jpg"_s.arg(i));
+
+    // Replaces the cover while the file dialog is open, and then accepts the dialog.
+    QTimer timer;
+    timer.setInterval(10);
+    QObject::connect(&timer, &QTimer::timeout, &timer, [&timer, &cover, &next_covers, &filename, i]() {
+      QFileDialog *file_dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+      if (!file_dialog) return;
+      // QFileDialog::selectFile() doesn't change the filename while its field has focus.
+      QLineEdit *filename_edit = file_dialog->findChild<QLineEdit*>();
+      if (!filename_edit) return;
+      timer.stop();
+      cover = next_covers.at(i);
+      filename_edit->setText(filename);
+      QMetaObject::invokeMethod(file_dialog, "accept");
+    });
+    timer.start();
+
+    AlbumCoverChoiceController controller;
+    controller.SaveCoverToFileManual(song, cover);
+    EXPECT_EQ(first_cover.image_data, ReadFile(filename)) << i;
+  }
 
 }
 

@@ -256,7 +256,8 @@ QUrl AlbumCoverChoiceController::LoadCoverFromFile(Song &song) {
 
 // Shows a dialog that allows user to save the given image on disk.
 // The image is supposed to be the cover of the given song's album.
-void AlbumCoverChoiceController::SaveCoverToFileManual(const Song &song, const AlbumCoverImageResult &result) {
+// The cover is copied, since the caller's cover can be replaced while the dialog is open, like when the next song starts, then that cover would be saved instead.
+void AlbumCoverChoiceController::SaveCoverToFileManual(const Song &song, const AlbumCoverImageResult result) {  // clazy:exclude=function-args-by-ref
 
   const QString initial_file_name = QLatin1Char('/') + CoverUtils::AlbumCoverFilename(song.effective_albumartist(), song.effective_album().isEmpty() ? tr("unknown") : song.effective_album(), u"jpg"_s);
 
