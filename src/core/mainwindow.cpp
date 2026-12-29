@@ -3503,8 +3503,8 @@ void MainWindow::PlaylistCurrentChanged(const QModelIndex &proxy_current) {
 
   const QModelIndex source_current = app_->playlist_manager()->current()->filter()->mapToSource(proxy_current);
 
-  // If the user moves the current index using the keyboard and then presses
-  // F2, we don't want that editing the last column that was right clicked on.
+  // An edited value is set for all the selected songs when the edited index is the one which was right-clicked, see PlaylistEditFinished().
+  // When the current index was changed since, the edit wasn't started from the menu, so only the edited song is changed.
   if (playlist_menu_index_ != source_current) playlist_menu_index_ = QPersistentModelIndex();
 
 }
