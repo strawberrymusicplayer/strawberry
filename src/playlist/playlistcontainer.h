@@ -83,7 +83,6 @@ class PlaylistContainer : public QWidget {
   void LastTabCloseRequested();
 
  protected:
-  // QWidget
   void resizeEvent(QResizeEvent *e) override;
 
  private Q_SLOTS:

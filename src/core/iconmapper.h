@@ -36,7 +36,6 @@ struct IconProperties {
   bool allow_system_icon;
 };
 
-// Returns the alternative system icon names and sizes for the icon, or default properties when the icon is not mapped.
 IconProperties GetIconProperties(const QString &name);
 
 }  // namespace IconMapper

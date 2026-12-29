@@ -105,6 +105,8 @@ EngineDeviceList AlsaAudioDeviceLister::ListDevices() {
 
 }
 
+// Returns the "hw" and "plughw" devices for a PCM device of a card.
+// The value which is saved is named by the card ID, which doesn't change when cards are added or removed, the value with the card number selects the same device.
 EngineDeviceList AlsaAudioDeviceLister::MakeDevices(const QString &description, const int card, const QString &card_id, const int device_number) {
 
   EngineDevice device;

@@ -308,6 +308,7 @@ void AlbumCoverManager::closeEvent(QCloseEvent *e) {
 
 }
 
+// Stops fetching covers and closes the window without asking, the application is exiting.
 void AlbumCoverManager::Exit() {
 
   exiting_ = true;
@@ -364,6 +365,7 @@ void AlbumCoverManager::CancelRequests() {
 
 }
 
+// Aborts fetching and exporting covers, the thumbnails are still loaded, since whether the albums have covers is only known when they are loaded.
 void AlbumCoverManager::AbortRequests() {
 
   cover_exporter_->Cancel();
@@ -514,6 +516,7 @@ void AlbumCoverManager::LoadAlbumCoverAsync(AlbumItem *album_item) {
 
 }
 
+// Cancels loading the thumbnail of the album, a thumbnail which was loaded before the cover was changed would show the old cover.
 void AlbumCoverManager::CancelAlbumCoverLoading(AlbumItem *album_item) {
 
   cover_loading_pending_.removeAll(album_item);
@@ -730,10 +733,12 @@ bool AlbumCoverManager::eventFilter(QObject *obj, QEvent *e) {
 
 }
 
+// Returns the selected element in form of a Song ready to be used by AlbumCoverChoiceController or invalid song if there's nothing or multiple elements selected.
 Song AlbumCoverManager::GetSingleSelectionAsSong() {
   return context_menu_items_.size() != 1 ? Song() : AlbumItemAsSong(context_menu_items_.value(0));
 }
 
+// Returns the first of the selected elements in form of a Song ready to be used by AlbumCoverChoiceController or invalid song if there's nothing selected.
 Song AlbumCoverManager::GetFirstSelectedAsSong() {
   return context_menu_items_.isEmpty() ? Song() : AlbumItemAsSong(context_menu_items_.value(0));
 }
@@ -1203,6 +1208,7 @@ void AlbumCoverManager::UpdateExportStatus(const int exported, const int skipped
 
 }
 
+// Until the thumbnail is loaded, the album is checked for a cover instead of the thumbnail.
 bool AlbumCoverManager::ItemHasCover(const AlbumItem &album_item) const {
 
   // The thumbnails are loaded in the background, until then the items show no cover, then albums with covers would be handled as albums without covers, like when fetching the missing covers, which replaces the covers.
@@ -1245,6 +1251,7 @@ quint64 AlbumCoverManager::AddCoverSave(AlbumItem *album_item, const bool art_em
 
 }
 
+// Saves the cover in the files of the album, the collection is updated when the cover is saved, also when the album is no longer listed.
 void AlbumCoverManager::SaveEmbeddedCoverToFiles(AlbumItem *album_item, const SaveTagCoverData &save_tag_cover_data, const bool art_embedded) {
 
   const quint64 id = AddCoverSave(album_item, art_embedded);

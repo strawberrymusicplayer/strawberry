@@ -214,6 +214,7 @@ QString JellyfinRequest::IncludeItemTypes() const {
 
 }
 
+// The catalog of the streaming view the results are for, none for searches.
 int JellyfinRequest::Catalog() const {
 
   switch (query_type_) {

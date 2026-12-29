@@ -33,7 +33,6 @@
 
 class SmartPlaylistSearchTerm {
  public:
-  // These values are persisted, so add to the end of the enum only
   enum class Field {
     AlbumArtist = 0,
     Artist,
@@ -73,34 +72,25 @@ class SmartPlaylistSearchTerm {
     FieldCount
   };
 
-  // These values are persisted, so add to the end of the enum only
   enum class Operator {
-    // For text
     Contains = 0,
     NotContains = 1,
     StartsWith = 2,
     EndsWith = 3,
 
-    // For numbers
     GreaterThan = 4,
     LessThan = 5,
 
-    // For everything
     Equals = 6,
     NotEquals = 9,
 
-    // For numeric dates (e.g. in the last X days)
     NumericDate = 7,
-    // For relative dates
     RelativeDate = 8,
 
-    // For numeric dates (e.g. not in the last X days)
     NumericDateNot = 10,
 
     Empty = 11,
     NotEmpty = 12,
-
-    // Next value = 13
   };
   using OperatorList = QList<Operator>;
 
@@ -113,7 +103,6 @@ class SmartPlaylistSearchTerm {
     Invalid
   };
 
-  // These values are persisted, so add to the end of the enum only
   enum class DateType {
     Hour = 0,
     Day,
@@ -129,7 +118,6 @@ class SmartPlaylistSearchTerm {
   Operator operator_;
   QVariant value_;
   DateType datetype_;
-  // For relative dates, we need a second parameter, might be useful somewhere else
   QVariant second_value_;
 
   QString ToSql(QVariantList &bound_values) const;

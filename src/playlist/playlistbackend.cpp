@@ -164,6 +164,7 @@ PlaylistBackend::PlaylistList PlaylistBackend::GetPlaylists(const GetPlaylistsFl
 
 }
 
+// An error reading the playlist can't be told from a playlist without items, or one which doesn't exist, by the result, so success is set to false on errors.
 PlaylistBackend::Playlist PlaylistBackend::GetPlaylist(const int id, bool *success) {
 
   if (success) *success = false;
@@ -219,6 +220,7 @@ QString PlaylistBackend::PlaylistItemsQuery() {
 
 }
 
+// Reads the items, and the CUE sheets of the CUE tracks, see ReadPlaylistItems() and RestoreCueData().
 PlaylistItemPtrList PlaylistBackend::GetPlaylistItems(const int playlist_id, bool *success) {
 
   PlaylistItemPtrList playlist_items = ReadPlaylistItems(playlist_id, success);
@@ -228,6 +230,7 @@ PlaylistItemPtrList PlaylistBackend::GetPlaylistItems(const int playlist_id, boo
 
 }
 
+// Reads the items from the database only, without reading the CUE sheets, which can be on a slow or unreachable network share.
 PlaylistItemPtrList PlaylistBackend::ReadPlaylistItems(const int playlist_id, bool *success) {
 
   PlaylistItemPtrList playlist_items;
@@ -263,6 +266,7 @@ PlaylistItemPtrList PlaylistBackend::ReadPlaylistItems(const int playlist_id, bo
 
 }
 
+// Closes the database connection of the current thread when it's a concurrent thread, since the connection is unique to the thread.
 void PlaylistBackend::CloseInConcurrentThread() {
 
   // The original thread is the main thread, the application instance can't be used here, since it can be destroyed while a thread is still running.
@@ -272,6 +276,8 @@ void PlaylistBackend::CloseInConcurrentThread() {
 
 }
 
+// Reads the items like ReadPlaylistItems(), after the saves which are queued before it, and before a removal which is queued after it.
+// The future has no result if the items could not be read, or if the backend exits before they are read.
 QFuture<PlaylistItemPtrList> PlaylistBackend::ReadPlaylistItemsAsync(const int playlist_id) {
 
   SharedPtr<QPromise<PlaylistItemPtrList>> promise = make_shared<QPromise<PlaylistItemPtrList>>();
@@ -294,6 +300,7 @@ SongList PlaylistBackend::GetPlaylistSongs(const int playlist_id, bool *success)
 
 }
 
+// The songs of the items, without the collection songs which were deleted from the collection.
 SongList PlaylistBackend::SongsFromItems(const PlaylistItemPtrList &playlist_items) {
 
   SongList songs;
@@ -327,6 +334,8 @@ bool PlaylistBackend::HasCueData(const PlaylistItemPtrList &playlist_items) {
 
 }
 
+// Applies the metadata of the CUE sheets to the CUE tracks.
+// When is_canceled returns true, it stops before the next item, then the items after it are not restored.
 void PlaylistBackend::RestoreCueData(PlaylistItemPtrList &playlist_items, const std::function<bool()> &is_canceled) {
 
   if (!HasCueData(playlist_items)) return;
@@ -600,12 +609,14 @@ int PlaylistBackend::CreatePlaylist(const QString &name, const QString &special_
 
 }
 
+// Removes the playlist after the saves which are queued before it, so a queued save of the playlist doesn't run after it's removed.
 void PlaylistBackend::RemovePlaylistAsync(const int id) {
 
   QMetaObject::invokeMethod(this, [this, id]() { RemovePlaylist(id); }, Qt::QueuedConnection);
 
 }
 
+// Emits PlaylistSaved() after the saves which are queued before it are done.
 void PlaylistBackend::NotifyPlaylistSavedAsync(const int id, const quint64 sequence) {
 
   QMetaObject::invokeMethod(this, [this, id, sequence]() { Q_EMIT PlaylistSaved(id, sequence); }, Qt::QueuedConnection);
@@ -674,6 +685,7 @@ void PlaylistBackend::FavoritePlaylist(const int id, const bool is_favorite) {
 
 }
 
+// Saves the order of the open playlists, and marks the closed playlists as closed, other playlists are not changed.
 void PlaylistBackend::SetPlaylistOrder(const QList<int> &ids, const QList<int> &closed_ids) {
 
   QMutexLocker l(database_->Mutex());

@@ -42,16 +42,6 @@
 class DeviceLister;
 class ConnectedDevice;
 
-// Devices can be in three different states:
-//  1) Remembered in the database but not physically connected at the moment.
-//     database_id valid, lister null, device null
-//  2) Physically connected but the user hasn't "connected" it to Strawberry
-//     yet.
-//     database_id == -1, lister valid, device null
-//  3) Physically connected and connected to Strawberry
-//     database_id valid, lister valid, device valid
-// Devices in all states will have a unique_id.
-
 class DeviceInfo : public SimpleTreeItem<DeviceInfo> {
 
  public:
@@ -82,31 +72,26 @@ class DeviceInfo : public SimpleTreeItem<DeviceInfo> {
         unmount_(false),
         forget_(false) {}
 
-  // A device can be discovered in different ways (udisks2, gio, etc.)
-  // Sometimes the same device is discovered more than once.  In this case the device will have multiple "backends".
   struct Backend {
     explicit Backend(DeviceLister *lister = nullptr, const QString &id = QString())
         : lister_(lister),
           unique_id_(id) {}
 
-    DeviceLister *lister_;  // nullptr if not physically connected
+    DeviceLister *lister_;
     QString unique_id_;
   };
 
-  // Serialising to the database
   void InitFromDb(const DeviceDatabaseBackend::Device &dev);
   DeviceDatabaseBackend::Device SaveToDb() const;
 
   void InitIcon();
-  // Tries to load a good icon for the device.  Sets icon_name_ and icon_.
   void LoadIcon(const QVariantList &icons, const QString &name_hint);
 
-  // Gets the best backend available (the one with the highest priority)
   const Backend *BestBackend() const;
 
   Type type_;
-  int database_id_;  // -1 if not remembered in the database
-  SharedPtr<ConnectedDevice> device_;  // nullptr if not connected
+  int database_id_;
+  SharedPtr<ConnectedDevice> device_;
   QList<Backend> backends_;
 
   QString friendly_name_;

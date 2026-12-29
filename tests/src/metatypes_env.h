@@ -36,7 +36,6 @@ class MetatypesEnvironment : public ::testing::Environment {
  public:
   MetatypesEnvironment() = default;
   void SetUp() override {
-    // The same types as the application, with Qt 6.4, the types used with QMetaObject::invokeMethod() and Q_ARG() in a queued call need to be registered, otherwise the call fails.
     RegisterMetaTypes();
     qRegisterMetaType<CollectionDirectory>("CollectionDirectory");
     qRegisterMetaType<CollectionDirectoryList>("CollectionDirectoryList");

@@ -296,6 +296,7 @@ bool Database::UpdateMainSchema(QSqlDatabase *db, QString &error) {
 
 }
 
+// The error when the database could not be opened, created or updated when it was constructed, or an empty string.
 QString Database::startup_error() {
 
   QMutexLocker l(&connect_mutex_);
@@ -303,6 +304,7 @@ QString Database::startup_error() {
 
 }
 
+// Only called from Connect(), which holds connect_mutex_.
 void Database::SetStartupError(const QSqlDatabase &db, const QString &error) {
 
   qLog(Error) << "Database" << db.databaseName() << error;

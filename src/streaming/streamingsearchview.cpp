@@ -509,6 +509,7 @@ void StreamingSearchView::SearchSongsAvailable(const int service_id, const SongM
 
 }
 
+// Returns the results for the songs that are not shown yet, and remembers them as shown.
 StreamingSearchModel::ResultList StreamingSearchView::NewResults(const SongMap &songs) {
 
   StreamingSearchModel::ResultList results;
@@ -548,6 +549,7 @@ void StreamingSearchView::SearchError(const int id, const QString &error) {
 
 }
 
+// Whether the service's search ID belongs to the search that is shown.
 bool StreamingSearchView::IsCurrentSearch(const int service_id) const {
 
   const QMap<int, int>::const_iterator it = pending_searches_.constFind(service_id);

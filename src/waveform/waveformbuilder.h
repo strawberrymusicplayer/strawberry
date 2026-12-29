@@ -25,16 +25,6 @@
 #include <QtGlobal>
 #include <QByteArray>
 
-// Pure transform that reduces decoded mono int16 PCM, streamed in incrementally, to a fixed kWaveformBaseCount per-bucket min/max peak envelope, serialized as a versioned little-endian blob.
-//
-// Reduction is streaming: samples are accumulated into a bounded set of working min/max buckets so peak memory does not grow with track length.
-// When the cap is reached adjacent buckets are merged.
-//
-// The serialized layout is:
-//   magic "SWVF" (4 bytes), version (quint8), count (quint32),
-//   per-track peak (float32), then count pairs of (qint8 min, qint8 max).
-// The header is little-endian with single-precision floats.
-// Amplitudes are stored raw (un-normalized); normalization is applied at render time using the per-track peak.
 class WaveformBuilder {
  public:
   explicit WaveformBuilder();
@@ -45,19 +35,13 @@ class WaveformBuilder {
   static const int kWaveformHeaderBytes;
   static const qint64 kWaveformBlobBytes;
 
-  // Appends count int16 samples, folding them into the bounded working buckets and updating the running per-track peak.
   void AddSamples(const qint16 *samples, const qsizetype count);
 
-  // Reduces the working buckets into count min/max pairs and returns the versioned blob.
-  // Returns an empty QByteArray when no samples were buffered or when count is not positive.
   QByteArray Finish(const int count);
 
-  // Validates a serialized blob: checks the magic, a known version and that it declares exactly kWaveformBaseCount buckets with a matching body length.
-  // Returns true only for a blob that can be safely deserialized by the consumer.
   static bool IsValidBlob(const QByteArray &data);
 
  private:
-  // Halves the working resolution by merging adjacent (min, max) bucket pairs.
   void FoldBuckets();
 
  private:

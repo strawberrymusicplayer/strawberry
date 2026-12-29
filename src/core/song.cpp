@@ -696,6 +696,7 @@ void Song::set_mood(const TagLib::String &v) { d->mood_ = TagLibStringToQString(
 void Song::set_initial_key(const TagLib::String &v) { d->initial_key_ = TagLibStringToQString(v); }
 
 const QUrl &Song::effective_url() const { return !d->stream_url_.isEmpty() && d->stream_url_.isValid() ? d->stream_url_ : d->url_; }
+// The URL to show or share, the stream URL of a streaming service can expire and contain credentials.
 QUrl Song::display_url() const { return d->source_ == Source::Subsonic || d->source_ == Source::Plex || d->source_ == Source::Jellyfin ? d->url_ : effective_url(); }
 const QString &Song::effective_titlesort() const { return d->titlesort_.isEmpty() ? d->title_ : d->titlesort_; }
 const QString &Song::effective_albumartist() const { return d->albumartist_.isEmpty() ? d->artist_ : d->albumartist_; }
@@ -1523,6 +1524,7 @@ Song::FileType Song::FiletypeByDescription(const QString &text) {
 
 }
 
+// The file extensions which FiletypeByExtension() recognises as the file type.
 QStringList Song::ExtensionsForFiletype(const FileType filetype) {
 
   switch (filetype) {
@@ -2179,6 +2181,8 @@ void Song::ToXesam(QVariantMap &map) const {
 }
 #endif
 
+// Returns true if only minor fields changed, and false if a major field (title, artist or album) was updated from the engine metadata.
+// Note the inverted polarity: true does NOT mean "merged successfully".
 bool Song::MergeFromEngineMetadata(const EngineMetadata &engine_metadata) {
 
   d->valid_ = true;
@@ -2236,6 +2240,8 @@ bool Song::MergeFromEngineMetadata(const EngineMetadata &engine_metadata) {
 
 }
 
+// Copies important statistics from the other song to this one, overwriting any data that already exists.
+// Useful when you want updated tags from disk but you want to keep user stats.
 void Song::MergeUserSetData(const Song &other, const bool merge_playcount, const bool merge_rating) {
 
   if (merge_playcount && other.playcount() > 0) {
@@ -2255,6 +2261,8 @@ void Song::MergeUserSetData(const Song &other, const bool merge_playcount, const
 
 }
 
+// Copies the user set data which was changed in current_song since previous_song from current_song to this one.
+// Useful when this song was made from previous_song, and the song was changed to current_song in the meantime, so those changes are not reverted.
 void Song::MergeUserSetDataChangedSince(const Song &previous_song, const Song &current_song) {
 
   // The play statistics are changed independently, for example a skip only changes the skip count, so each one is copied when it was changed.
@@ -2298,6 +2306,7 @@ void Song::MergeUserSetDataChangedSince(const Song &previous_song, const Song &c
 
 }
 
+// Returns the song with the fields which were edited in the edit tag dialog, the other fields are kept, since they can be the metadata of what is playing on a stream now, or changed while the dialog was open.
 Song Song::SongWithEditedFields(const Song &original_song, const Song &edited_song, Song song) {
 
   if (edited_song.title() != original_song.title()) song.set_title(edited_song.title());
@@ -2339,6 +2348,8 @@ Song Song::SongWithEditedFields(const Song &original_song, const Song &edited_so
 
 }
 
+// Two songs that are on the same album will have the same AlbumKey.
+// It is more efficient to use IsOnSameAlbum, but this function can be used when you need to hash the key to do fast lookups.
 QString Song::AlbumKey() const {
   return QStringLiteral("%1|%2|%3").arg(is_compilation() ? u"_compilation"_s : effective_albumartist(), has_cue() ? cue_path() : ""_L1, effective_album());
 }
@@ -2362,6 +2373,7 @@ size_t qHash(const Song &song) {
   return qHash(song.url().toString()) ^ qHash(song.beginning_nanosec());
 }
 
+// Hash function using field checked in IsSimilar function
 size_t HashSimilar(const Song &song) {
 
   // Should compare the same fields as function IsSimilar
@@ -2415,6 +2427,7 @@ QString Song::TitleRemoveMisc(const QString &title) {
 
 }
 
+// Returns the message with the variables, like %title%, replaced with the values of the song, and %newline% with the newline.
 QString Song::ReplaceMessage(const QString &message, const QString &newline, const HtmlEscape html_escape) const {
 
   static const QRegularExpression variable_replacer(u"[%][a-z]+[%]"_s);

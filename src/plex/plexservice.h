@@ -73,7 +73,7 @@ class PlexService : public StreamingService {
 
   struct Server {
     QString name;
-    QUrl url;  // Best-guess/display URL only; the actual connection used is chosen from "connections" by testing reachability.
+    QUrl url;
     QString access_token;
     bool owned = false;
     QString machine_identifier;
@@ -90,7 +90,6 @@ class PlexService : public StreamingService {
   QUrl server_url() const { return server_url_; }
   QString server_machine_identifier() const { return server_machine_identifier_; }
   QString token() const { return token_; }
-  // Token to use against the configured server: shared (non-owned) servers require their own access token.
   QString server_token() const { return server_token_.isEmpty() ? token_ : server_token_; }
   QString client_id() const { return client_id_; }
   bool verify_certificate() const { return verify_certificate_; }
@@ -116,11 +115,9 @@ class PlexService : public StreamingService {
 
  private:
   void CheckServerOfSongs(const QString &server_id);
-  // Returns whether songs are saved, also when the sync state was not saved.
   bool HasSongs() const;
 
  public:
-  // Returns the machine identifier of the server, or the URL of a server added manually, which doesn't have one.
   static QString ServerId(const QString &server_machine_identifier, const QUrl &server_url);
 
  Q_SIGNALS:
@@ -141,7 +138,6 @@ class PlexService : public StreamingService {
   void AuthenticationError(const QString &error);
   void PingError(const QString &error);
 
-  // Reachability-based selection among all of a server's advertised connections (see plexservice.cpp for rationale).
   static ConnectionList OrderConnectionCandidates(const ConnectionList &connections, const bool owned);
   static bool HostLikelyReachableOnLan(const QString &host);
   void BeginConnectionSelection(const Server &server);
@@ -168,7 +164,6 @@ class PlexService : public StreamingService {
   qint64 last_update_;
   qint64 last_full_sync_;
   QStringList rejected_song_ids_;
-  // The server of the songs request, see ServerId().
   QString songs_request_server_;
 
   QTimer timer_pin_poll_;

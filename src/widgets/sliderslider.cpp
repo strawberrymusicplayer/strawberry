@@ -60,6 +60,7 @@ void SliderSlider::setValue(int new_value) {
 
 }
 
+// The value is flipped for vertical sliders.
 int SliderSlider::adjustValue(int v) const {
   int mp = (minimum() + maximum()) / 2;
   return orientation() == Qt::Vertical ? mp - (v - mp) : v;

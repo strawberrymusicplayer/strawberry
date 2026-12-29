@@ -50,18 +50,13 @@ class PlaylistItem {
   static SharedPtr<PlaylistItem> NewFromSource(const Song::Source source, const QUuid &uuid = QUuid());
   static SharedPtr<PlaylistItem> NewFromSong(const Song &song, bool signal = false);
 
-  // Creates a new item with the same metadata and a new UUID, for inserting into another playlist, or again into the same playlist.
-  // Items must not be shared between playlists or rows, since the playlist keys them by UUID and pointer.
-  // Like restoring the item from the database, playlist specific state such as stream metadata, colors and skipping is not copied.
   SharedPtr<PlaylistItem> Copy() const;
 
   enum class Option {
     Default = 0x00,
 
-    // Disables the "pause" action.
     PauseDisabled = 0x01,
 
-    // Disables the seek slider.
     SeekDisabled = 0x04,
   };
   Q_DECLARE_FLAGS(Options, Option)
@@ -94,30 +89,23 @@ class PlaylistItem {
 
   virtual bool InitFromQuery(const SqlRow &query) = 0;
 
-  // Must be called on the thread that owns this item; see PlaylistItemSaveData.
   PlaylistItemSaveData CreateSaveData() const;
 
-  // Identifies the most recent edit made to this item through the playlist (e.g. inline tag editing).
-  // A caller starting an asynchronous write/reload round trip should capture the value returned by BumpSaveGeneration() and compare it against save_generation() once the round trip completes: a mismatch means a newer edit has since superseded it, so the (now stale) result must not be applied.
   quint64 save_generation() const { return save_generation_; }
   quint64 BumpSaveGeneration() { return ++save_generation_; }
 
-  // Background colors.
   void SetBackgroundColor(const short priority, const QColor &color);
   bool HasBackgroundColor(const short priority) const;
   void RemoveBackgroundColor(const short priority);
   QColor GetCurrentBackgroundColor() const;
   bool HasCurrentBackgroundColor() const;
 
-  // Foreground colors.
   void SetForegroundColor(const short priority, const QColor &color);
   bool HasForegroundColor(const short priority) const;
   void RemoveForegroundColor(const short priority);
   QColor GetCurrentForegroundColor() const;
   bool HasCurrentForegroundColor() const;
 
-  // Convenience function to find out whether this item is from the local collection, as opposed to a device, a file on disk, or a stream.
-  // Remember that even if this returns true, the collection item might be invalid, so you might want to check that its id is not equal to -1 before actually using it.
   virtual bool IsLocalCollectionItem() const { return false; }
   void SetShouldSkip(const bool should_skip);
   bool GetShouldSkip() const;

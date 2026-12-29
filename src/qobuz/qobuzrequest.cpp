@@ -346,6 +346,7 @@ void QobuzRequest::ArtistsSearch() {
 
 }
 
+// Returns the limit for the page of the search at the offset, 0 for no limit, or -1 when the search limit is reached.
 int QobuzRequest::SearchRequestLimit(const int search_limit, const int offset) {
 
   if (search_limit <= 0) return 0;

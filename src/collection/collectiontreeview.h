@@ -48,24 +48,18 @@ class QPaintEvent;
 class CollectionModel;
 class CollectionFilterWidget;
 
-// Tree view for a CollectionModel, shared by the collection view and the streaming collection views.
-// It handles the playlist actions, the empty collection text, keyboard search and keeping the focus when the model is reset.
 class CollectionTreeView : public AutoExpandingTreeView {
   Q_OBJECT
 
  public:
-  // A total song count of -1 means the count is not known yet, so the collection is not shown as empty until it is received.
   explicit CollectionTreeView(QWidget *parent = nullptr, const int total_song_count = 0);
 
-  // Returns Songs currently selected in the collection view.
-  // Please note that the selection is recursive meaning that if for example an album is selected this will return all of it's songs.
   SongList GetSelectedSongs() const;
 
   void SetFilterWidget(CollectionFilterWidget *filter_widget);
 
   int TotalSongs() const { return total_song_count_; }
 
-  // QTreeView
   void keyboardSearch(const QString &search) override;
   void scrollTo(const QModelIndex &idx, ScrollHint hint = EnsureVisible) override;
 
@@ -84,23 +78,17 @@ class CollectionTreeView : public AutoExpandingTreeView {
   CollectionFilterWidget *filter_widget() const { return filter_widget_; }
   QSortFilterProxyModel *filter_model() const;
 
-  // The source model index of the item the context menu was opened on.
   const QPersistentModelIndex &context_menu_index() const { return context_menu_index_; }
 
-  // The texts shown when the collection is empty, and what to do when it is clicked.
   virtual QString EmptyTitleText() const = 0;
   virtual QString EmptyText() const = 0;
   virtual void EmptyClicked() = 0;
 
-  // Called once when the context menu is created, to add actions after the playlist actions.
   virtual void AddContextMenuActions(QMenu *menu) { Q_UNUSED(menu) }
-  // Called before the context menu is shown, to enable or disable the added actions.
   virtual void UpdateContextMenuActions(const bool has_selection) { Q_UNUSED(has_selection) }
 
-  // QAbstractItemView
   void currentChanged(const QModelIndex &current, const QModelIndex &previous) override;
 
-  // QWidget
   void paintEvent(QPaintEvent *event) override;
   void keyPressEvent(QKeyEvent *e) override;
   void mouseReleaseEvent(QMouseEvent *e) override;
@@ -118,20 +106,16 @@ class CollectionTreeView : public AutoExpandingTreeView {
 
  private:
   QMimeData *SelectedMimeData() const;
-  // Whether the collection model only shows the loading indicator, between the two resets of reloading it.
   bool IsLoading() const;
-  // Whether the saved containers are on the same levels with the current grouping.
   bool SavedPathMatchesGrouping() const;
   bool RestoreSongFocus();
   bool RestoreLevelFocus(const QModelIndex &parent = QModelIndex(), const qsizetype level = 0);
 
  private:
-  // A container saved to find it again after the model is reset.
   struct SavedContainer {
     SavedContainer() : container_type(0) {}
     SavedContainer(const QString &_container_key, const int _container_type) : container_key(_container_key), container_type(_container_type) {}
     QString container_key;
-    // The CollectionModel::GroupBy of the container, None for a divider.
     int container_type;
   };
 
@@ -153,13 +137,10 @@ class CollectionTreeView : public AutoExpandingTreeView {
 
   bool is_in_keyboard_search_;
 
-  // The current item saved before the model is reset, to select it again after.
   Song last_selected_song_;
   SavedContainer last_selected_container_;
   bool last_selected_container_expanded_;
-  // The containers above the current item, from the top level down.
   QList<SavedContainer> last_selected_path_;
-  // After a reset, the songs are added to the model later, so restoring is retried as they are added, until it succeeds or the user selects another item.
   bool restore_focus_pending_;
   bool restoring_focus_;
   QTimer *timer_restore_focus_;

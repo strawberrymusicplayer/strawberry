@@ -119,6 +119,8 @@ constexpr int kIgnoreBufferingNearEndSeconds = 5;
 
 std::atomic<int> GstEnginePipeline::sId{1};
 
+// Separate shared thread pool for manufactured-EOS pad sends (see ErrorMessageReceived()).
+// These can block for as long as the current track takes to finish draining, so they must not share the per-pipeline state-change thread pool with gst_element_set_state() calls, which are expected to complete quickly and whose timely completion drives playback control (pause/stop/seek); sharing would let a long-blocked pad send starve state changes.
 QThreadPool *GstEnginePipeline::shared_pad_send_threadpool() {
 
   // C++11 guarantees thread-safe initialization of static local variables
@@ -319,6 +321,7 @@ GstEnginePipeline::~GstEnginePipeline() {
 
 }
 
+// The setters must be called before InitFromUrl().
 void GstEnginePipeline::set_output_device(const QString &output, const QVariant &device) {
 
   output_ = output;
@@ -589,6 +592,7 @@ bool GstEnginePipeline::Finish() {
 
 }
 
+// Creates the pipeline, returns false on error
 bool GstEnginePipeline::InitFromUrl(const QUrl &media_url, const QUrl &stream_url, const QByteArray &gst_url, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec, const double ebur128_loudness_normalizing_gain_db, QString &error) {
 
   raw_stream_metadata_ = EngineMetadata();
@@ -2495,6 +2499,7 @@ void GstEnginePipeline::FinishBuffering() {
 
 }
 
+// Returns this pipeline's state. May return GST_STATE_NULL if the state check timed out. The timeout value is a reasonable default.
 GstState GstEnginePipeline::state() const {
 
   // Return the cached state observed from GST_MESSAGE_STATE_CHANGED instead of calling the blocking gst_element_get_state(),
@@ -2506,6 +2511,7 @@ GstState GstEnginePipeline::state() const {
 
 }
 
+// Please note that this method (unlike GstEngine's.length()) is multiple-section media unaware.
 qint64 GstEnginePipeline::length() const {
 
   gint64 value = 0;
@@ -2515,6 +2521,7 @@ qint64 GstEnginePipeline::length() const {
 
 }
 
+// Please note that this method (unlike GstEngine's.position()) is multiple-section media unaware.
 qint64 GstEnginePipeline::position() const {
 
   if (pipeline_active_.load()) {
@@ -2550,6 +2557,7 @@ bool GstEnginePipeline::StateChangeInProgress() {
 
 }
 
+// A pause for buffering doesn't replace the request to play after a seek, buffering can finish and leave the request to the seek before the pause is applied.
 void GstEnginePipeline::SetStateAsync(const GstState state, const bool buffering_pause) {
 
   // Count the request as in progress before it is queued (this may run on a GStreamer streaming thread) so it stays visible until SetStateAsyncSlot() hands it off to a pending future.
@@ -2566,6 +2574,7 @@ void GstEnginePipeline::SetStateAsync(const GstState state, const bool buffering
 
 }
 
+// Handles a request queued by SetStateAsync(). Not a slot: SetStateAsync() posts it as a functor, so the call is checked at compile time instead of resolved by name at runtime.
 void GstEnginePipeline::SetStateAsyncSlot(const GstState state, const quint64 state_request_generation, const bool buffering_pause) {
 
   int queued_after = 0;
@@ -2678,6 +2687,7 @@ QFuture<GstStateChangeReturn> GstEnginePipeline::SetState(const GstState state) 
 
 }
 
+// Applies a state without counting as a newer request, so it does not invalidate async requests queued in the meantime (see SetState() and SetStateAsyncSlot()).
 QFuture<GstStateChangeReturn> GstEnginePipeline::ApplyState(const GstState requested_state, const bool buffering_pause) {
 
   // PLAYING is only applied after the pipeline prerolled, playback is then started like after the warm-up, which waits for buffering, and doesn't wait without the warm-up.
@@ -2836,6 +2846,7 @@ QFuture<GstStateChangeReturn> GstEnginePipeline::Play(const bool pause, const qu
 
 }
 
+// Playback is started, but waits for the pipeline to preroll, the seek to the offset or the audio device warm-up before going to PLAYING.
 bool GstEnginePipeline::play_pending() const {
 
   // The audio device warm-up starts playback when it elapses, or when buffering finished after it elapsed, so playback is pending while waiting for it, also when buffering.
@@ -2848,6 +2859,7 @@ bool GstEnginePipeline::play_pending() const {
 
 }
 
+// Paused while the pipeline is reset for a seek, the state is READY until it prerolled again, unpausing starts playback after the reset.
 bool GstEnginePipeline::paused_during_seek_reset() const {
 
   // A pause before or during the reset is the newest request, and playback is not pending, otherwise the pipeline is reported as playing.
@@ -2951,6 +2963,7 @@ void GstEnginePipeline::DeviceWarmupElapsed(const quint64 device_warmup_generati
 
 }
 
+// When the expected track changes are given, the seek is only applied when the pipeline is still at that track.
 bool GstEnginePipeline::Seek(const qint64 nanosec, const int expected_track_changes) {
 
   // This is the seek which starts playback after the warm-up, or a newer one.
@@ -3091,6 +3104,7 @@ void GstEnginePipeline::SeekIfNotReplaced(const qint64 nanosec, const int expect
 
 }
 
+// The pending seek is stored and taken with the track changes it's for, so it's not applied to another track when it's retried.
 void GstEnginePipeline::SetPendingSeek(const qint64 nanosec, const int expected_track_changes) {
 
   QMutexLocker l(&mutex_pending_seek_);
@@ -3101,6 +3115,7 @@ void GstEnginePipeline::SetPendingSeek(const qint64 nanosec, const int expected_
 
 }
 
+// Sets the pending seek, and requests the next uri to be reset when that is not requested yet, returns true when it is requested now.
 bool GstEnginePipeline::SetPendingSeekForNextUriReset(const qint64 nanosec, const int expected_track_changes) {
 
   // The seek and the request to reset the next uri are set together, so the pad callback, which can run on a streaming thread, doesn't take the seek in between, otherwise the reset finds no seek.
@@ -3115,6 +3130,7 @@ bool GstEnginePipeline::SetPendingSeekForNextUriReset(const qint64 nanosec, cons
 
 }
 
+// The seek is not taken while it waits for the next uri to be reset when keep_for_next_uri_reset is set.
 qint64 GstEnginePipeline::TakePendingSeek(int &expected_track_changes, int &seek_generation, const bool keep_for_next_uri_reset) {
 
   // The generation is taken with the seek, so a newer request to seek, which can be made on another thread right after this, replaces this seek.
@@ -3522,6 +3538,7 @@ void GstEnginePipeline::FaderTimelineFinished() {
 
 }
 
+// Arms the timeout for the fade identified by fader_generation. Both are taken from the same critical section by the caller, so the interval always belongs to the fade the generation names.
 void GstEnginePipeline::StartFaderTimeout(const quint64 fader_generation, const qint64 interval_msec) {
 
   // A single-shot timer per schedule rather than one shared timer that is restarted, so the generation this timeout was armed for travels with the timeout itself.
@@ -3532,6 +3549,7 @@ void GstEnginePipeline::StartFaderTimeout(const quint64 fader_generation, const 
 
 }
 
+// Runs when a fade takes longer than expected. Not a slot: it is scheduled as a functor so each timeout carries the generation of the fade it was armed for (see StartFaderTimeout()).
 void GstEnginePipeline::FaderTimelineTimeout(const quint64 fader_generation) {
 
   SharedPtr<QTimeLine> fader;
@@ -3566,6 +3584,7 @@ void GstEnginePipeline::FaderTimelineTimeout(const quint64 fader_generation) {
 
 }
 
+// Clears the fading state on behalf of the fade identified by fader_generation, and does nothing if that fade has since been replaced.
 void GstEnginePipeline::ClearFaderState(const quint64 fader_generation) {
 
   bool use_fudge_timer = false;
@@ -3592,6 +3611,7 @@ void GstEnginePipeline::ClearFaderState(const quint64 fader_generation) {
 
 }
 
+// Runs once the fudge delay after a fade has elapsed, and emits FaderFinished() unless the fade it was armed for has since been replaced or torn down. Scheduled as a functor for the same reason as FaderTimelineTimeout().
 void GstEnginePipeline::FaderFudgeFinished(const quint64 fader_generation) {
 
   {
@@ -3609,6 +3629,7 @@ void GstEnginePipeline::FaderFudgeFinished(const quint64 fader_generation) {
 
 }
 
+// If this is set then it will be loaded automatically when playback finishes for gapless playback
 bool GstEnginePipeline::HasNextUrl() const {
 
   QMutexLocker l(&mutex_next_url_);
@@ -3675,6 +3696,7 @@ void GstEnginePipeline::SetSourceDevice(const QString &device) {
 
 }
 
+// GstBufferConsumers get fed audio data.  Thread-safe.
 void GstEnginePipeline::AddBufferConsumer(GstBufferConsumer *consumer) {
   QMutexLocker l(&mutex_buffer_consumers_);
   buffer_consumers_ << consumer;

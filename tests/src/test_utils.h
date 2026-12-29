@@ -63,8 +63,6 @@ void PrintTo(const ::QUrl &url, std::ostream &os);
 
 Q_DECLARE_METATYPE(QModelIndex)
 
-// A temporary copy of a resource file, which is removed when the object is destroyed.
-// The file is not kept open, QTemporaryFile keeps its file open until it's destroyed, also after close(), and on Windows a file which is open can't be opened for writing or renamed elsewhere.
 class TemporaryResource : public QFile {
   Q_OBJECT
 
@@ -73,7 +71,6 @@ class TemporaryResource : public QFile {
   ~TemporaryResource() override;
 };
 
-// A temporary file with the given data, which is removed when the object is destroyed, the file is not kept open like with TemporaryResource.
 class TemporaryDataFile : public QFile {
   Q_OBJECT
 
@@ -102,7 +99,6 @@ class TestQObject : public QObject {
   int invoked_;
 };
 
-// Records the URLs opened with QDesktopServices::openUrl() when set with QDesktopServices::setUrlHandler().
 class TestUrlHandler : public QObject {
   Q_OBJECT
 

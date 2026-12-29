@@ -54,7 +54,6 @@ class GPodLoader : public QObject {
 
   void Abort() { abort_ = true; }
 
-  // Takes ownership of the loaded database, the loader frees it when it's deleted without it being taken.
   Itdb_iTunesDB *TakeDatabase();
 
  public Q_SLOTS:
@@ -76,7 +75,6 @@ class GPodLoader : public QObject {
   Song::FileType type_;
   SharedPtr<TaskManager> task_manager_;
   SharedPtr<CollectionBackend> backend_;
-  // Set by the device in its own thread while loading in the loader thread.
   std::atomic<bool> abort_;
   Itdb_iTunesDB *db_;
 };

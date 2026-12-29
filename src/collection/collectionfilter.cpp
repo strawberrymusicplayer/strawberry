@@ -187,6 +187,7 @@ void CollectionFilter::SetFilterMaxAge(const int filter_max_age) {
 
 }
 
+// Starts the timer for when the next shown song becomes older than the age filter.
 void CollectionFilter::ScheduleMaxAgeUpdate() {
 
   timer_max_age_->stop();
@@ -217,6 +218,7 @@ void CollectionFilter::ScheduleMaxAgeUpdate() {
 
 }
 
+// Moves the age cutoff to the current time, and hides the songs which became older than the age, or shows songs again when the system clock was set back.
 void CollectionFilter::MaxAgeUpdate() {
 
   if (filter_options_.max_age() == -1) return;
@@ -266,6 +268,7 @@ void CollectionFilter::SetFilterMinRating(const float filter_min_rating) {
 
 }
 
+// Updates what depends on all the songs, like which songs are duplicates, when songs were added or removed, or data used by the filters was changed.
 void CollectionFilter::SongsChanged() {
 
   if (!HasSongFilter()) return;
@@ -328,6 +331,7 @@ QMimeData *CollectionFilter::mimeData(const QModelIndexList &indexes) const {
 
 }
 
+// Returns the songs below the indexes of this model which are not hidden by the filter.
 SongList CollectionFilter::GetChildSongs(const QModelIndexList &indexes) const {
 
   CollectionModel *collection_model = qobject_cast<CollectionModel*>(sourceModel());

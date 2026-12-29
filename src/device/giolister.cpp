@@ -575,6 +575,7 @@ void GioLister::DeviceInfo::ReadDriveInfo(GDrive *drive) {
 
 }
 
+// You MUST hold the mutex while calling this function
 QString GioLister::FindUniqueIdByMount(GMount *mount) const {
 
   for (const DeviceInfo &device_info : devices_) {

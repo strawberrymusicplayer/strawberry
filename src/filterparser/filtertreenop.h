@@ -26,7 +26,6 @@
 
 #include "core/song.h"
 
-// Trivial filter that accepts *anything*
 class FilterTreeNop : public FilterTree {
  public:
   explicit FilterTreeNop();

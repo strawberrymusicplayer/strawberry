@@ -21,7 +21,6 @@
 #ifndef SCOPEDFLAG_H
 #define SCOPEDFLAG_H
 
-// Sets a bool for the duration of a scope and clears it on the way out, even on early return.
 class ScopedFlag {
  public:
   explicit ScopedFlag(bool &flag);

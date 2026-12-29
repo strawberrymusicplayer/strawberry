@@ -58,6 +58,7 @@ QByteArray CoverUtils::Sha1CoverHashWithoutSeparator(const QString &artist, cons
 
 }
 
+// Returns a filename of the artist and album, without path separators, and with only characters which are valid on FAT file systems.
 QString CoverUtils::AlbumCoverFilename(const QString &artist, const QString &album, const QString &extension) {
 
   static const QRegularExpression regex_invalid_fat_characters(QLatin1String(kInvalidFatCharactersRegex), QRegularExpression::CaseInsensitiveOption);
@@ -136,6 +137,7 @@ QString CoverUtils::CoverFilePath(const CoverOptions &options, const Song::Sourc
 
 }
 
+// Returns the ID unchanged if it is safe to use in a filename, otherwise a hash of it, for IDs from streaming servers.
 QString CoverUtils::FilenameFromId(const QString &id) {
 
   if (id.isEmpty()) return id;
@@ -215,6 +217,7 @@ QString CoverUtils::CoverFilenameFromSource(const Song::Source source, const QUr
 
 }
 
+// Returns the cover pattern with the variables replaced, CoverFilePath() makes a filename of it, and adds the extension.
 QString CoverUtils::CoverFilenameFromVariable(const CoverOptions &options, const QString &artist, QString album) {
 
   album = Song::AlbumRemoveDisc(album);

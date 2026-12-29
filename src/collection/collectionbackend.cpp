@@ -728,6 +728,8 @@ void CollectionBackend::AddOrUpdateSongs(const SongList &songs) {
 
 }
 
+// Like AddOrUpdateSongs(), for songs read by a scan, previous_songs are the songs in the collection which the updated songs were made from.
+// The user set data changed in the collection since then, for example the play count while the song was played during the scan, is kept.
 void CollectionBackend::AddOrUpdateScannedSongs(const SongList &songs, const SongList &previous_songs) {
 
   QHash<int, Song> previous_songs_by_id;
@@ -739,6 +741,7 @@ void CollectionBackend::AddOrUpdateScannedSongs(const SongList &songs, const Son
 
 }
 
+// previous_songs are the songs which updated songs were made from, by song ID, the user set data changed in the database since then is kept.
 void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QHash<int, Song> &previous_songs) {
 
   QMutexLocker l(db_->Mutex());
@@ -1113,6 +1116,7 @@ void CollectionBackend::UpdateSongsBySongIDAsync(const SongMap &new_songs, const
   QMetaObject::invokeMethod(this, "UpdateSongsBySongID", Qt::QueuedConnection, Q_ARG(SongMap, new_songs), Q_ARG(bool, delete_missing_songs));
 }
 
+// Adds and updates the songs by song ID, and deletes the songs not in new_songs, unless delete_missing_songs is false, which is used when some of the songs could not be fetched.
 void CollectionBackend::UpdateSongsBySongID(const SongMap &new_songs, const bool delete_missing_songs) {
 
   QMutexLocker l(db_->Mutex());
@@ -2620,6 +2624,8 @@ void CollectionBackend::UpdateSongsLyricsAsync(const SongList &lyrics_songs, con
   QMetaObject::invokeMethod(this, "UpdateSongsLyrics", Qt::QueuedConnection, Q_ARG(SongList, lyrics_songs), Q_ARG(SongList, synced_lyrics_songs));
 }
 
+// Updates only the lyrics and their storage type of lyrics_songs, and only the synchronized lyrics, their storage type and the LRC file mtime of synced_lyrics_songs.
+// Other changes to the songs since they were loaded, including the other lyrics, are kept.
 void CollectionBackend::UpdateSongsLyrics(const SongList &lyrics_songs, const SongList &synced_lyrics_songs) {
 
   QMutexLocker l(db_->Mutex());
@@ -2668,6 +2674,8 @@ void CollectionBackend::UpdateSongsLyrics(const SongList &lyrics_songs, const So
 
 }
 
+// Sets the lyrics, or the synchronized lyrics when synced_lyrics is true, and where they are stored, empty lyrics clear them.
+// With only_if_empty, the lyrics are only set if the song has none and they were not cleared, so lyrics found automatically do not replace lyrics added or cleared in the meantime.
 void CollectionBackend::UpdateSongLyrics(const int id, const bool synced_lyrics, const QString &lyrics, const int storage_type, const bool only_if_empty, const bool save_tags) {
 
   if (id == -1) return;
@@ -2707,6 +2715,7 @@ void CollectionBackend::UpdateSongLyricsAsync(const int id, const bool synced_ly
   QMetaObject::invokeMethod(this, "UpdateSongLyrics", Qt::QueuedConnection, Q_ARG(int, id), Q_ARG(bool, synced_lyrics), Q_ARG(QString, lyrics), Q_ARG(int, static_cast<int>(storage_type)), Q_ARG(bool, only_if_empty), Q_ARG(bool, save_tags));
 }
 
+// Sets where the lyrics, or the synchronized lyrics when synced_lyrics is true, are stored, only if they are still the expected lyrics stored as expected.
 void CollectionBackend::UpdateSongLyricsStorageType(const int id, const bool synced_lyrics, const QString &expected_lyrics, const int expected_storage_type, const int storage_type) {
 
   if (id == -1) return;

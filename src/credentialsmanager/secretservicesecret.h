@@ -26,7 +26,6 @@
 #include <QDBusArgument>
 #include <QDBusObjectPath>
 
-// Secret struct (oayays) from the Secret Service API.
 struct SecretServiceSecret {
   QDBusObjectPath session;
   QByteArray parameters;

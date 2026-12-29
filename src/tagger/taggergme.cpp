@@ -299,6 +299,7 @@ TaggerResult GME::VGM::Read(const QFileInfo &fileinfo, Song &song) {
 
 }
 
+// Takes two QByteArrays, which are expected to be 4 bytes long, and returns false on error.
 bool GME::VGM::GetPlaybackLength(const QByteArray &sample_count_bytes, const QByteArray &loop_count_bytes, quint64 &out_length) {
 
   if (sample_count_bytes.size() != 4) return false;

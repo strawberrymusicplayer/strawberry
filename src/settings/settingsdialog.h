@@ -127,7 +127,6 @@ class SettingsDialog : public QDialog {
     SettingsPage *page_;
   };
 
-  // QDialog
   void accept() override;
   void reject() override;
 

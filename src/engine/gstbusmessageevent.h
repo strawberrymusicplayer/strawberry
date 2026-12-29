@@ -27,9 +27,6 @@
 #include <QtGlobal>
 #include <QEvent>
 
-// Carries a GstMessage from the GLib thread to the pipeline's own thread when the bus watch does not already run there (Windows/macOS).
-// The message is reference-counted for the lifetime of the event, so it stays valid until handled and is released even if Qt discards the event during teardown.
-// The generation identifies the bus-watch session the message was posted under, so the receiver can drop messages left over from a torn-down or replaced watch.
 class GstBusMessageEvent : public QEvent {
  public:
   static QEvent::Type EventType();

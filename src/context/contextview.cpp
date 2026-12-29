@@ -942,6 +942,7 @@ void ContextView::SeekToSyncedLyricsLine(const qsizetype line) {
 
 }
 
+// Disables seeking to a line from the lyrics menu which is open, the line was for the song or the lyrics which were shown when the menu was opened.
 void ContextView::DisableSeekToLine() {
 
   // The line number is only valid for the lyrics which were shown, the same line number in the lyrics of the next song would seek in that song.

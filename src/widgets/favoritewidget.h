@@ -37,7 +37,6 @@ class FavoriteWidget : public QWidget {
  public:
   explicit FavoriteWidget(const int tab_index, const bool favorite = false, QWidget *parent = nullptr);
 
-  // Change the value if different from the current one and then update display and emit FavoriteStateChanged signal
   bool IsFavorite() const { return favorite_; }
   void SetFavorite(const bool favorite);
 
@@ -51,7 +50,6 @@ class FavoriteWidget : public QWidget {
   void mouseDoubleClickEvent(QMouseEvent *e) override;
 
  private:
-  // The playlist's id this widget belongs to
   int tab_index_;
   bool favorite_;
   QIcon on_;

@@ -29,7 +29,6 @@
 #include <QPaintDevice>
 #include <QPaintEngine>
 
-// A paint engine which keeps the pixmaps drawn with it, and draws nothing else.
 class PixmapRecordingPaintEngine : public QPaintEngine {
  public:
   PixmapRecordingPaintEngine() : QPaintEngine(QPaintEngine::AllFeatures) {}
@@ -71,7 +70,6 @@ class PixmapRecordingPaintEngine : public QPaintEngine {
   QList<QPixmap> pixmaps_;
 };
 
-// A paint device for rendering a widget, to see which pixmaps the widget draws.
 class PixmapRecordingPaintDevice : public QPaintDevice {
  public:
   explicit PixmapRecordingPaintDevice(const QSize size) : size_(size) {}

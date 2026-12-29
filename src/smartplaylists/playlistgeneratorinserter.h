@@ -47,7 +47,6 @@ class PlaylistGeneratorInserter : public QObject {
 
   void Load(Playlist *destination, const int row, const bool play_now, const bool enqueue, const bool enqueue_next, PlaylistGeneratorPtr generator, const int dynamic_count = 0);
 
-  // The generated items are not inserted, the generation itself can't be stopped.
   void Cancel() { cancelled_ = true; }
 
  private:
@@ -55,7 +54,6 @@ class PlaylistGeneratorInserter : public QObject {
 
  Q_SIGNALS:
   void Error(const QString &message);
-  // Emitted when the items are generated, before they are inserted.
   void Generated(const bool empty);
   void PlayRequested(const QModelIndex idx, const Playlist::AutoScroll autoscroll);
 

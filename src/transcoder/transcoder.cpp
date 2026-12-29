@@ -98,6 +98,7 @@ struct SuitableElement {
 
 };
 
+// Returns the name of the element used for the caps, the element with the highest rank, or an empty string if there is none.
 QString Transcoder::BestElementForMimeType(const GstElementFactoryListType element_type, const QString &mime_type, int *best_rank) {
 
   if (mime_type.isEmpty()) return QString();
@@ -323,6 +324,9 @@ Song::FileType Transcoder::PickBestFormat(const QList<Song::FileType> &supported
 
 }
 
+// Returns an output filename in the cache directory of this transcoder, which is not an existing file, or the output of a queued or running job.
+// Only this transcoder uses the directory, so the outputs of other transcoders are never used either.
+// Returns an empty filename when the directory couldn't be created.
 QString Transcoder::GetFile(const QString &input, const TranscoderPreset &preset) {
 
   const QString cache_directory = CacheDirectory();
@@ -375,6 +379,7 @@ QString Transcoder::CacheDirectory() {
 
 }
 
+// Returns the absolute resolved directory of the output.
 QString Transcoder::OutputDirectory(const QString &output) {
 
   // The directory is resolved, since the same output can be written differently, as a relative path, or through symbolic links.
@@ -388,12 +393,14 @@ QString Transcoder::OutputDirectory(const QString &output) {
 
 }
 
+// Returns the key for comparing outputs, the same output written differently gets the same key.
 QString Transcoder::OutputKey(const QString &output) {
 
   return OutputKey(OutputDirectory(output), QFileInfo(output).fileName());
 
 }
 
+// Returns the key for comparing outputs for a filename in a directory from OutputDirectory().
 QString Transcoder::OutputKey(const QString &output_directory, const QString &filename) {
 
   // The paths are normalized and compared case-insensitively, since the output can be on a normalization-insensitive or case-insensitive filesystem.
@@ -401,6 +408,7 @@ QString Transcoder::OutputKey(const QString &output_directory, const QString &fi
 
 }
 
+// Returns the absolute directory with the symbolic links resolved, and the redundant "." and ".." components removed, also when it doesn't exist yet.
 QString Transcoder::ResolvedDirectory(const QString &path) {
 
   // The directory is resolved, since the same directory can be written with redundant "." or ".." components, or through symbolic links.
@@ -770,6 +778,7 @@ void Transcoder::Cancel() {
 
 }
 
+// Removes the output file of a job which failed or was canceled, the pipeline must be stopped, so the file is closed.
 void Transcoder::RemovePartialOutput(const QString &output, const bool output_existed) {
 
   // An output file which existed before might not have been written, when the job failed before the file was opened.

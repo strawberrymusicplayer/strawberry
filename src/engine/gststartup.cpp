@@ -52,6 +52,7 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace GstStartup {
 
+// Initializes GStreamer, call SetEnvironment() first.
 bool Initialize(QString &error) {
 
   // gst_init() exits the application when GStreamer can't be initialized, without a message the user can see.
@@ -97,6 +98,7 @@ bool Initialize(QString &error) {
 
 }
 
+// Sets the environment for GStreamer, GIO and libsoup, call it before QApplication is constructed, while no other threads are running, since they can read the environment while it's changed.
 void SetEnvironment() {
 
 #ifdef USE_BUNDLE
@@ -194,6 +196,7 @@ void SetHTTPEnvironment() {
 
 }
 
+// Initializes GStreamer and writes the fingerprint of the file to the standard output, for the --create-fingerprint commandline option, call SetEnvironment() first.
 bool CreateFingerprint(const QString &filename) {
 
 #ifdef HAVE_CHROMAPRINT

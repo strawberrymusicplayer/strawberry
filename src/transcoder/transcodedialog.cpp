@@ -421,6 +421,7 @@ QStringList TranscodeDialog::AudioFilesInDirectory(const QString &path) {
 
 }
 
+// Returns the items of the files in the list, by filename.
 QHash<QString, QTreeWidgetItem*> TranscodeDialog::ListedFiles() const {
 
   QHash<QString, QTreeWidgetItem*> items;
@@ -574,6 +575,7 @@ QString TranscodeDialog::GetOutputFileName(const QString &input_filepath, const 
 
 }
 
+// Returns the file path with the extension of the file name replaced, or added when the file name has no extension.
 QString TranscodeDialog::ReplaceExtension(const QString &filepath, const QString &extension) {
 
   // Only a dot in the file name starts the extension, not a dot in a directory name, and a file name starting with a dot, like a hidden file, has no extension.
@@ -585,6 +587,8 @@ QString TranscodeDialog::ReplaceExtension(const QString &filepath, const QString
 
 }
 
+// Returns the file path, or the file path with a number added when the file exists or the path is used by another output file, and adds the returned path to the used paths.
+// Returns an empty string when all the numbers are used, then the file can't be transcoded without overwriting another file.
 QString TranscodeDialog::UniqueFilePath(const QString &filepath, UsedFilePaths &used_filepaths) {
 
   // The directory is only resolved once, since all the paths which are tried are in the same directory.
@@ -627,6 +631,7 @@ QString TranscodeDialog::UniqueFilePath(const QString &filepath, UsedFilePaths &
 
 }
 
+// Returns a key which is the same for paths to the same file, also when they are written differently.
 QString TranscodeDialog::FilePathKey(const QString &filepath) {
 
   // The same keys as the transcoder, so the outputs are compared the same way.

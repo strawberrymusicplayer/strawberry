@@ -36,7 +36,6 @@
 class NetworkAccessManager;
 class AcoustidClient;
 
-// High level interface to Fingerprinter, AcoustidClient and MusicBrainzClient
 class TagFetcher : public QObject {
   Q_OBJECT
 

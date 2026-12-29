@@ -164,6 +164,8 @@ void PlaylistManager::PlaylistLoadingFinished(Playlist *playlist) {
 
 }
 
+// Saves the changes of the playlists waiting to be saved, before the playlist backend exits.
+// Playlists still being restored are saved when they are restored, PendingPlaylistsSaved() is emitted when all playlists are saved, and the playlists being saved to files are written.
 void PlaylistManager::SavePendingPlaylistsAsync() {
 
   for (const Data &data : std::as_const(playlists_)) {
@@ -189,6 +191,7 @@ void PlaylistManager::SavePendingPlaylistsAsync() {
 
 }
 
+// Makes exiting wait until the playlist is restored and its pending changes are saved, or until it's deleted.
 void PlaylistManager::WaitForRestoreAndSave(Playlist *playlist) {
 
   playlists_restoring_ << playlist;
@@ -225,6 +228,7 @@ void PlaylistManager::FileSaveFinished() {
 
 }
 
+// Saves the changes made while waiting, and emits PendingPlaylistsSaved() when exiting and nothing is left to wait for.
 void PlaylistManager::CheckPendingPlaylistsSaved() {
 
   if (!saving_pending_playlists_ || !playlists_restoring_.isEmpty() || pending_file_saves_ > 0) return;
@@ -288,6 +292,7 @@ QItemSelection PlaylistManager::selection(const int id) const {
 
 }
 
+// The index which was current in the view when the playlist was shown the last time, or an invalid index.
 QModelIndex PlaylistManager::view_index(const int id) const {
   QMap<int, Data>::const_iterator it = playlists_.find(id);
   if (it == playlists_.constEnd()) return QModelIndex();
@@ -319,6 +324,7 @@ Playlist *PlaylistManager::AddPlaylist(const int id, const QString &name, const 
 
 }
 
+// Connects the playlist to the playlist manager, and adds it to the open playlists.
 void PlaylistManager::RegisterPlaylist(Playlist *playlist, const int id, const QString &name, const bool favorite) {
 
   playlist->set_auto_sort(auto_sort_);
@@ -407,6 +413,8 @@ void PlaylistManager::Save(const int id, const QString &playlist_name, const QSt
 
 }
 
+// Calls the function with all the songs of the playlist, also when it's closed, still restoring, or could not be restored, then the saved songs are read from the database first.
+// The function is called directly when the playlist is restored, and with success set to false when the songs could not be read.
 void PlaylistManager::LoadSongs(const int id, const std::function<void(const bool success, const SongList &songs)> &finished) {
 
   Playlist *playlist = nullptr;
@@ -519,6 +527,7 @@ void PlaylistManager::SaveWithUI(const int id, const QString &playlist_name) {
 
 }
 
+// Shows the file dialog for saving a playlist, and returns the file name, or an empty string if it was cancelled.
 QString PlaylistManager::GetSaveFileName(const QString &filename, const QString &filters, QString &selected_filter) const {
 
   QFileDialog dialog(nullptr, tr("Save playlist", "Title of the playlist save dialog."));
@@ -595,6 +604,7 @@ bool PlaylistManager::Close(const int id) {
 
 }
 
+// Closes the playlist, and removes it when delete_playlist is true or it's not a favorite, otherwise its pending changes are saved.
 bool PlaylistManager::ClosePlaylist(const int id, const bool delete_playlist) {
 
   // Won't allow removing the last playlist
@@ -632,6 +642,7 @@ bool PlaylistManager::ClosePlaylist(const int id, const bool delete_playlist) {
 
 }
 
+// Disconnects the connections made by RegisterPlaylist(), the other connections, like saving the pending changes when exiting, are kept.
 void PlaylistManager::UnregisterPlaylist(Playlist *playlist) {
 
   QObject::disconnect(playlist, &Playlist::CurrentSongChanged, this, &PlaylistManager::CurrentSongChanged);
@@ -653,6 +664,7 @@ void PlaylistManager::UnregisterPlaylist(Playlist *playlist) {
 
 }
 
+// Keeps a closed favorite playlist until its pending changes are saved, after it's restored when it's still restoring.
 void PlaylistManager::KeepClosedPlaylistUntilSaved(const int id, Playlist *playlist) {
 
   // The playlist isn't used until it's opened again, also not when its restore finishes.
@@ -723,6 +735,7 @@ void PlaylistManager::ClosedPlaylistSaved(const int id, const quint64 sequence) 
 
 }
 
+// Deletes the kept closed playlist without saving it, when it's removed.
 void PlaylistManager::DeleteClosedPlaylist(const int id) {
 
   if (!closed_playlists_.contains(id)) return;
@@ -815,6 +828,8 @@ void PlaylistManager::SetActiveToCurrent() {
 
 }
 
+// Makes the playlist of the index active, the index is either from the playlist or from its filter.
+// Returns the row in the playlist, or -1 when the index is not from an open playlist, then the active playlist is not changed.
 int PlaylistManager::SetActiveToPlaylistOfIndex(const QModelIndex &idx) {
 
   if (!idx.isValid()) return -1;
@@ -983,6 +998,7 @@ void PlaylistManager::InsertSongs(const int id, const SongList &songs, const int
 
 }
 
+// Removes items with given indices from the playlist. This operation is not undoable.
 void PlaylistManager::RemoveItemsWithoutUndo(const int id, const QList<int> &indices) {
 
   Q_ASSERT(playlists_.contains(id));
@@ -1032,6 +1048,7 @@ void PlaylistManager::Open(const int id) {
 
 }
 
+// Makes a playlist current if it's open already, or opens it and makes it current if it is hidden.
 void PlaylistManager::SetCurrentOrOpen(const int id) {
 
   Open(id);
@@ -1073,10 +1090,12 @@ void PlaylistManager::NewDynamicPlaylist(const QString &name, PlaylistGeneratorP
 
 }
 
+// Rate current song using 0.0 - 1.0 scale.
 void PlaylistManager::RateCurrentSong(const float rating) {
   active()->RateSong(active()->current_index(), rating);
 }
 
+// Rate current song using 0 - 5 scale.
 void PlaylistManager::RateCurrentSong2(const int rating) {
   RateCurrentSong(static_cast<float>(rating) / 5.0F);
 }

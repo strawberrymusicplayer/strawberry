@@ -130,6 +130,7 @@ void BoomAnalyzer::analyze(QPainter &p, const Scope &scope, const bool new_frame
 
 }
 
+// The height of a bar for a value of the spectrum.
 double BoomAnalyzer::BarHeight(const float value) const {
 
   const uint max_height = static_cast<uint>(height() - 1);
@@ -137,6 +138,7 @@ double BoomAnalyzer::BarHeight(const float value) const {
 
 }
 
+// Moves the bars and peaks to the heights of the spectrum, which is interpolated to the bands, the bars fall slowly and the peaks fall faster and faster.
 void BoomAnalyzer::UpdateHeights() {
 
   for (size_t i = 0; i < static_cast<size_t>(bands_); ++i) {
@@ -165,6 +167,7 @@ void BoomAnalyzer::UpdateHeights() {
 
 }
 
+// Draws the bars and peaks with their current heights on the canvas.
 void BoomAnalyzer::DrawCanvas() {
 
   if (canvas_.isNull()) return;

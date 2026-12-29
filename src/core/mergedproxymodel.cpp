@@ -139,6 +139,7 @@ void MergedProxyModel::DeleteAllMappings() {
   p_->DeleteAllMappings();
 }
 
+// Make another model appear as a child of the given item in the source model.
 void MergedProxyModel::AddSubModel(const QModelIndex &source_parent, QAbstractItemModel *submodel) {
 
   QList<QMetaObject::Connection> &connections = submodel_connections_[submodel];
@@ -374,6 +375,9 @@ QModelIndex MergedProxyModel::mapToSource(const QModelIndex &proxy_index) const 
 
 }
 
+// QAbstractProxyModel
+// Note that these implementations of map{To,From}Source will not always give you an index in sourceModel(),
+// you might get an index in one of the child models instead.
 QModelIndex MergedProxyModel::mapFromSource(const QModelIndex &source_index) const {
 
   if (!source_index.isValid()) return QModelIndex();
@@ -570,6 +574,8 @@ bool MergedProxyModel::dropMimeData(const QMimeData *data, Qt::DropAction action
 
 }
 
+// Find the item in the source model that is the parent of the model containing proxy_index.
+// If proxy_index is in the source model, then this just returns mapToSource(proxy_index).
 QModelIndex MergedProxyModel::FindSourceParent(const QModelIndex &proxy_index) const {
 
   if (!proxy_index.isValid()) return QModelIndex();

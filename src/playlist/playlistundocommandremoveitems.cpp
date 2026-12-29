@@ -41,6 +41,7 @@ QList<int> ConsecutiveRows(const int pos, const int count) {
 
 PlaylistUndoCommandRemoveItems::PlaylistUndoCommandRemoveItems(Playlist *playlist, const int pos, const int count) : PlaylistUndoCommandRemoveItems(playlist, ConsecutiveRows(pos, count)) {}
 
+// The rows are in ascending order, they don't need to be consecutive.
 PlaylistUndoCommandRemoveItems::PlaylistUndoCommandRemoveItems(Playlist *playlist, const QList<int> &rows) : PlaylistUndoCommandBase(playlist), rows_(rows) {
 
   setText(QObject::tr("remove %n songs", "", static_cast<int>(rows.count())));
@@ -59,6 +60,7 @@ void PlaylistUndoCommandRemoveItems::undo() {
 
 }
 
+// Items can be removed while they are loading, replaces the old items with the new (completely loaded) items.
 void PlaylistUndoCommandRemoveItems::ReplaceItems(const QHash<const PlaylistItem*, PlaylistItemPtr> &replacements) {
 
   for (PlaylistItemPtr &item : items_) {

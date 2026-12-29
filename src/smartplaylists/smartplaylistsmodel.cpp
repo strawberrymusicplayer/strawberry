@@ -229,6 +229,7 @@ void SmartPlaylistsModel::DeleteGenerator(const QModelIndex &idx) {
 
 }
 
+// Moves the smart playlist in source_row before the smart playlist in destination_row, or to the end when destination_row is the number of smart playlists.
 bool SmartPlaylistsModel::MoveGenerator(const int source_row, const int destination_row) {
 
   const int count = static_cast<int>(root_->children.count());
@@ -253,6 +254,7 @@ bool SmartPlaylistsModel::MoveGenerator(const int source_row, const int destinat
 
 }
 
+// Writes all the smart playlists to the settings in the order of the model.
 void SmartPlaylistsModel::SaveGenerators() {
 
   Settings s;

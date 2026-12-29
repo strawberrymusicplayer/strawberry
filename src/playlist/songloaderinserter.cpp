@@ -62,6 +62,7 @@ SongLoaderInserter::SongLoaderInserter(const SharedPtr<TaskManager> task_manager
 
 SongLoaderInserter::~SongLoaderInserter() { qDeleteAll(pending_); }
 
+// If new_playlist is set, the playlist is renamed to the name in the playlist file, the name of an existing playlist is not changed.
 void SongLoaderInserter::Load(Playlist *destination, const int row, const bool play_now, const bool enqueue, const bool enqueue_next, const QList<QUrl> &urls, const bool signal, const bool new_playlist) {
 
   destination_ = destination;
@@ -159,6 +160,7 @@ void SongLoaderInserter::LoadAudioCD(Playlist *destination, const int row, const
 
 }
 
+// Loads the metadata of songs which are already in the playlist, and updates the items with the UUIDs.
 void SongLoaderInserter::LoadMetadata(Playlist *destination, const SongList &songs, const QSet<QUuid> &uuids) {
 
   destination_ = destination;

@@ -32,15 +32,12 @@
 class QLineEdit;
 class CollectionBackend;
 
-// Completes the values of a tag in the line edit with the values in the collection.
-// The values are read in another thread, the completer is set on the line edit when they are read.
 class TagCompleter : public QCompleter {
   Q_OBJECT
 
  public:
   explicit TagCompleter(SharedPtr<CollectionBackend> backend, const Playlist::Column column, QLineEdit *editor);
 
-  // Returns the values of the tag in the collection.
   static QStringList Values(SharedPtr<CollectionBackend> backend, const Playlist::Column column);
 
  private:

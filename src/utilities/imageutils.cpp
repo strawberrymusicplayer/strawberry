@@ -74,6 +74,7 @@ const QStringList &ImageUtils::SupportedImageFormats() {
 
 }
 
+// Returns true when the image reader supports the MIME type, or the format name, like "jpeg", the case doesn't matter.
 bool ImageUtils::IsSupportedImageType(const QString &type) {
 
   return SupportedImageMimeTypes().contains(type, Qt::CaseInsensitive) || SupportedImageFormats().contains(type, Qt::CaseInsensitive);

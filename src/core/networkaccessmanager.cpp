@@ -125,6 +125,7 @@ void NetworkAccessManager::ReplyDone(QObject *reply) {
 
 }
 
+// Qt 6.5.10, 6.8.5, 6.9.2 and later cancel the saving of a reply in the cache when the reply is deleted.
 bool NetworkAccessManager::QtCancelsSavingOfDeletedReply(const QVersionNumber &qt_version) {
 
   if (qt_version >= QVersionNumber(6, 10, 0)) return true;

@@ -29,10 +29,6 @@ class CollectionFilterOptions {
  public:
   explicit CollectionFilterOptions();
 
-  // Filter mode:
-  // - all songs
-  // - duplicated songs; by duplicated we mean those songs for which the (artist, album, title) tuple is found more than once in the collection, CollectionFilter finds these since it depends on the other songs
-  // - untagged songs; by untagged we mean those for which at least one of the (artist, album, title) tags is empty
   enum class FilterMode {
     All,
     Duplicates,
@@ -48,8 +44,6 @@ class CollectionFilterOptions {
     filter_mode_ = filter_mode;
     filter_text_.clear();
   }
-  // The songs are compared to a cutoff time, so the same songs match each time they're checked.
-  // Setting the age sets the cutoff from the current time, CollectionFilter moves it forward when songs become older than the age.
   void set_max_age(const int max_age);
   qint64 max_age_cutoff() const { return max_age_cutoff_; }
   void set_max_age_cutoff(const qint64 max_age_cutoff) { max_age_cutoff_ = max_age_cutoff; }

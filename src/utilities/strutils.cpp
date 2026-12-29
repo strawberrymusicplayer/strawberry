@@ -41,6 +41,7 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace Utilities {
 
+// Returns the size with the unit, the number is formatted with the locale.
 QString PrettySize(const quint64 bytes, const QLocale &locale) {
 
   if (bytes < 1000) {
@@ -75,6 +76,8 @@ QString FiddleFileExtension(const QString &filename, const QString &new_extensio
   return PathWithoutFilenameExtension(filename) + QLatin1Char('.') + new_extension;
 }
 
+// Shortcut for getting a Qt-aware enum value as a string.
+// Pass in the QMetaObject of the class that owns the enum, the string name of the enum and a valid value from that enum.
 const char *EnumToString(const QMetaObject &meta, const char *name, const int value) {
 
   int index = meta.indexOfEnumerator(name);
@@ -102,6 +105,7 @@ QStringList Updateify(const QStringList &list) {
 
 }
 
+// Replaces some HTML entities with their normal characters.
 QString DecodeHtmlEntities(const QString &text) {
 
   // Decode in one pass over the text, so the result of decoding an entity is not decoded again, e.g. "&amp;lt;" must become "&lt;", and "&#38;amp;" must become "&amp;".
@@ -127,6 +131,7 @@ QString DecodeHtmlEntities(const QString &text) {
 
 }
 
+// Returns the plain text strings as HTML, escaped, with a line break after each.
 QString StringListToHTML(const QStringList &string_list) {
 
   QString html;
@@ -138,6 +143,7 @@ QString StringListToHTML(const QStringList &string_list) {
 
 }
 
+// A URL without its user info, query and fragment, which can contain credentials, for example an access token in a stream URL, or in the fragment of an OAuth redirect.
 QString UrlForLog(const QUrl &url) {
 
   return url.adjusted(QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment).toString();
@@ -153,6 +159,7 @@ QString UrlForLog(const QByteArray &url) {
 
 }
 
+// Text with the URLs in it without their user info, query and fragment, for example an error message from GStreamer.
 QString RedactUrls(const QString &text) {
 
   // A URL ends at whitespace or quotes, or where another URL follows after a separator.
@@ -202,6 +209,7 @@ QString RedactUrls(const QString &text) {
 
 }
 
+// Text with the given URL in it without its user info, query and fragment, also when the query has spaces, for example the error string of a network reply, then also with other URLs redacted.
 QString RedactUrls(const QString &text, const QUrl &url) {
 
   QString result = text;

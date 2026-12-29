@@ -532,6 +532,7 @@ void CollectionFilterWidget::ShowInCollection(const QString &search) {
 
 }
 
+// Adds a tool button between the search field and the options button, with the same style and icon size as the options button.
 void CollectionFilterWidget::AddButton(QToolButton *button) {
 
   button->setAutoRaise(true);

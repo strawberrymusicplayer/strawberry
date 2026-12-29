@@ -60,6 +60,7 @@ void JellyfinFavoriteRequest::SendChanges(const JellyfinFavoriteChangeList &chan
 
 }
 
+// Abort the requests, for example when the server changed.
 void JellyfinFavoriteRequest::Clear() {
 
   AbortNetworkReplies();

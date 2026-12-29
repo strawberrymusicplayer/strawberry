@@ -114,6 +114,8 @@ QByteArray StretchHeaderView::SaveState() const {
 
 }
 
+// Serialises the proportional and actual column widths.
+// Use these instead of QHeaderView::restoreState and QHeaderView::saveState to persist the proportional values directly and avoid floating point errors over time.
 bool StretchHeaderView::RestoreState(const QByteArray &state) {
 
   if (state.isEmpty()) return false;
@@ -197,6 +199,8 @@ QByteArray StretchHeaderView::ResetState() {
 
 }
 
+// Changes the stretch mode.
+// Enabling stretch mode will initialize the proportional column widths from the current state of the header.
 void StretchHeaderView::ToggleStretchEnabled() {
   SetStretchEnabled(!is_stretch_enabled());
 }
@@ -223,6 +227,8 @@ void StretchHeaderView::SetStretchEnabled(const bool enabled) {
 
 }
 
+// Sets the width of the given column and resizes other columns appropriately.
+// width is the proportion of the entire width from 0.0 to 1.0.
 void StretchHeaderView::SetColumnWidth(const int logical_index, const ColumnWidthType width) {
 
   if (logical_index < 0 || logical_index >= column_widths_.count()) return;
@@ -242,6 +248,7 @@ void StretchHeaderView::SetColumnWidth(const int logical_index, const ColumnWidt
 
 }
 
+// Scales column_widths_ values so the total is 1.0.
 void StretchHeaderView::NormaliseWidths(const QList<int> &sections) {
 
   if (!stretch_enabled_) return;
@@ -269,6 +276,7 @@ void StretchHeaderView::NormaliseWidths(const QList<int> &sections) {
 
 }
 
+// Resizes the actual columns to make them match the proportional values in column_widths_.
 void StretchHeaderView::ResizeSections(const QList<int> &sections) {
 
   if (!stretch_enabled_) return;
@@ -285,6 +293,7 @@ void StretchHeaderView::ResizeSections(const QList<int> &sections) {
 
 }
 
+// Shows a section and resizes all other sections to make room.
 void StretchHeaderView::ShowSection(const int logical_index) {
 
   if (logical_index < 0 || logical_index >= count()) return;
@@ -316,6 +325,7 @@ void StretchHeaderView::ShowSection(const int logical_index) {
 
 }
 
+// Hides a section and resizes all other sections to fill the gap.  Does nothing if you try to hide the last section.
 void StretchHeaderView::HideSection(const int logical_index) {
 
   if (logical_index < 0 || logical_index >= count()) return;

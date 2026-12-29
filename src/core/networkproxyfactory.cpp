@@ -88,6 +88,7 @@ NetworkProxyFactory *NetworkProxyFactory::Instance() {
 
 }
 
+// Thread-safe.
 void NetworkProxyFactory::ReloadSettings() {
 
   QMutexLocker l(&mutex_);
@@ -148,6 +149,8 @@ QList<QNetworkProxy> NetworkProxyFactory::queryProxy(const QNetworkProxyQuery &q
 
 }
 
+// Returns the proxy for a proxy URL from the environment, like http_proxy, or NoProxy if it's not a supported proxy URL.
+// URLs without a scheme are HTTP proxies, and URLs without a port use 8080 for HTTP proxies and 1080 for SOCKS proxies.
 QNetworkProxy NetworkProxyFactory::ProxyFromUrl(const QString &url_str) {
 
   const QString url_trimmed = url_str.trimmed();
@@ -180,6 +183,7 @@ QNetworkProxy NetworkProxyFactory::ProxyFromUrl(const QString &url_str) {
 
 }
 
+// Returns the proxy for the first supported proxy URL, skipping empty and unsupported URLs, or NoProxy if there is none.
 QNetworkProxy NetworkProxyFactory::ProxyFromUrls(const QStringList &urls) {
 
   for (const QString &url_str : urls) {
@@ -192,12 +196,14 @@ QNetworkProxy NetworkProxyFactory::ProxyFromUrls(const QStringList &urls) {
 
 }
 
+// Returns the scheme of the query in lower case, like "https", or an empty string if it's not known.
 QString NetworkProxyFactory::QueryScheme(const QNetworkProxyQuery &query) {
 
   return query.protocolTag().isEmpty() ? query.url().scheme().toLower() : query.protocolTag().toLower();
 
 }
 
+// Returns the port the query connects to, the default port for the scheme if the URL has no port, or -1 if it's not known.
 int NetworkProxyFactory::QueryPort(const QNetworkProxyQuery &query) {
 
   if (query.peerPort() != -1) return query.peerPort();
@@ -210,6 +216,9 @@ int NetworkProxyFactory::QueryPort(const QNetworkProxyQuery &query) {
 
 }
 
+// Returns true when the host should be connected to directly according to the no_proxy environment variable.
+// The entries are separated by commas, they can be * for all hosts, a domain name, which also matches subdomains, an IP address or a CIDR range, optionally with a port.
+// An entry with a port only matches that port, port is -1 when it's not known, then entries with a port don't match.
 bool NetworkProxyFactory::HostMatchesNoProxy(const QString &host, const int port, const QString &no_proxy) {
 
   if (host.isEmpty() || no_proxy.isEmpty()) return false;

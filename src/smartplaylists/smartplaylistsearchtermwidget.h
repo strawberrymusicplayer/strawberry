@@ -83,7 +83,6 @@ class SmartPlaylistSearchTermWidget : public QWidget {
 
   Ui_SmartPlaylistSearchTermWidget *ui_;
   SharedPtr<CollectionBackend> collection_backend_;
-  // The completer of the value of the current field, it's replaced when the field changes.
   QPointer<TagCompleter> tag_completer_;
 
   SmartPlaylistSearchTermWidgetOverlay *overlay_;

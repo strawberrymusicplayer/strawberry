@@ -191,6 +191,7 @@ FileSystemWatcherWin::~FileSystemWatcherWin() {
 
 }
 
+// Returns the volume of the path, which is registered for notifications when it's a new one, or null when the path isn't on a local volume.
 FileSystemWatcherWin::VolumePtr FileSystemWatcherWin::GetVolume(const QString &native_path) {
 
   const QString volume_name = VolumeName(native_path);
@@ -227,6 +228,7 @@ FileSystemWatcherWin::VolumePtr FileSystemWatcherWin::GetVolume(const QString &n
 
 }
 
+// Closes the handles of the directories on the volume, which are kept so they can be watched again, called from the thread of the notification.
 void FileSystemWatcherWin::ReleaseVolume(Volume *volume) {
 
   QMutexLocker locker(&mutex_);
@@ -249,6 +251,7 @@ void FileSystemWatcherWin::ReleaseVolume(Volume *volume) {
 
 }
 
+// Watches the directories on the volume again, when it's not ejected after all.
 void FileSystemWatcherWin::RestoreVolume(const QString &volume_name) {
 
   const VolumePtr volume = volumes_.value(volume_name);
@@ -268,6 +271,7 @@ void FileSystemWatcherWin::RestoreVolume(const QString &volume_name) {
 
 }
 
+// Unregisters the notification for a volume which is gone.
 void FileSystemWatcherWin::RemoveVolume(const QString &volume_name) {
 
   const VolumePtr volume = volumes_.take(volume_name);
@@ -380,6 +384,7 @@ void FileSystemWatcherWin::RemovePath(const QString &path) {
 
 }
 
+// Stops watching the paths, the mutex must be locked.
 void FileSystemWatcherWin::RemoveKeys(const QStringList &keys) {
 
   for (const QString &key : keys) {
@@ -400,6 +405,7 @@ void FileSystemWatcherWin::RemoveKeys(const QStringList &keys) {
 
 }
 
+// Discards the thread if it doesn't watch anything, the mutex must be locked.
 void FileSystemWatcherWin::RemoveThreadIfEmpty(FileSystemWatcherWinThread *thread) {
 
   if (!thread->IsEmpty()) return;
@@ -427,6 +433,7 @@ void FileSystemWatcherWin::Clear() {
 
 }
 
+// A worker dropped a single watch (directory removed); forget the path so it can be re-added.
 void FileSystemWatcherWin::WatchDropped(const QString &path) {
 
   FileSystemWatcherWinThread *thread = qobject_cast<FileSystemWatcherWinThread*>(sender());
@@ -462,6 +469,8 @@ void FileSystemWatcherWin::WatchDropped(const QString &path) {
 
 }
 
+// A worker thread terminated (e.g. an unrecoverable wait failure):
+// Forget all its watches and discard the thread, so its paths can be re-added and its slot isn't picked for new watches.
 void FileSystemWatcherWin::ThreadFinished() {
 
   FileSystemWatcherWinThread *thread = qobject_cast<FileSystemWatcherWinThread*>(sender());

@@ -66,6 +66,7 @@ bool StreamingSearchSortModel::lessThan(const QModelIndex &left, const QModelInd
 
 }
 
+// Returns the results of the given indexes and the songs in them, in the order they are shown.
 StreamingSearchModel::ResultList StreamingSearchSortModel::GetChildResults(const QModelIndexList &proxy_indexes) const {
 
   StreamingSearchModel::ResultList results;

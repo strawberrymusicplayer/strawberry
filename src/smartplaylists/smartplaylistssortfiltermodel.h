@@ -27,8 +27,6 @@
 
 class QModelIndex;
 
-// Sorts the smart playlists alphabetically for the language, ignoring case.
-// QSortFilterProxyModel ignores the sort case sensitivity when sorting locale aware in older Qt versions, so the collator is used instead.
 class SmartPlaylistsSortFilterModel : public QSortFilterProxyModel {
   Q_OBJECT
 

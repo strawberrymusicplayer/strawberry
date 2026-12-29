@@ -105,7 +105,6 @@ class CollectionManager : public QObject {
   void CurrentSongChanged(const Song &song);
   void Stopped();
 
-  // Saves lyrics found automatically for a collection song, to the tags if enabled in the settings, otherwise to the database only.
   void SaveLyrics(const Song &song, const QString &lyrics, const QString &synced_lyrics);
 
  private Q_SLOTS:
@@ -138,7 +137,6 @@ class CollectionManager : public QObject {
   Thread *watcher_thread_;
   QThread *original_thread_;
 
-  // DB schema versions which should trigger a full collection rescan (each of those with a short reason why).
   QHash<int, QString> full_rescan_revisions_;
 
   QList<QObject*> wait_for_exit_;
@@ -152,13 +150,10 @@ class CollectionManager : public QObject {
 
   QMap<QUrl, SharedPtr<PendingSongSave>> pending_song_saves_;
 
-  // The sync runs in a concurrent thread using this object, so it is aborted and waited for when exiting.
   QFuture<void> sync_playcount_and_rating_future_;
   std::atomic<bool> abort_sync_playcount_and_rating_;
-  // A sync was requested while one was running, which might have read the songs before they changed.
   bool sync_playcount_and_rating_pending_;
 
-  // Lyrics being saved to the files, the storage type is updated in the backend when they are saved, so the backend exits after them.
   int lyrics_saves_running_;
   bool exiting_;
   bool exit_backend_after_lyrics_saves_;

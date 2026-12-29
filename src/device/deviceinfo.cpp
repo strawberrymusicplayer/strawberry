@@ -77,6 +77,7 @@ DeviceDatabaseBackend::Device DeviceInfo::SaveToDb() const {
 
 }
 
+// Gets the best backend available (the one with the highest priority)
 const DeviceInfo::Backend *DeviceInfo::BestBackend() const {
 
   int best_priority = -1;
@@ -106,6 +107,7 @@ void DeviceInfo::InitIcon() {
 
 }
 
+// Tries to load a good icon for the device.  Sets icon_name_ and icon_.
 void DeviceInfo::LoadIcon(const QVariantList &icons, const QString &name_hint) {
 
   icon_name_ = "device"_L1;

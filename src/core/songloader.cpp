@@ -171,6 +171,7 @@ QStringList SongLoader::errors() const {
   return errors_;
 }
 
+// If Success is returned the songs are fully loaded. If BlockingLoadRequired is returned LoadFilenamesBlocking() needs to be called next.
 SongLoader::Result SongLoader::Load(const QUrl &url) {
 
   if (url.isEmpty()) return Result::Error;
@@ -194,6 +195,8 @@ SongLoader::Result SongLoader::Load(const QUrl &url) {
 
 }
 
+// Makes a blocking load in another thread return as soon as possible, the songs are then incomplete and should not be used.
+// This doesn't need the event loop of the thread of this object, so it also works when exiting.
 void SongLoader::Stop() {
 
   stopped_ = true;
@@ -206,6 +209,8 @@ void SongLoader::Stop() {
 
 }
 
+// Loads the files with only filenames. When finished, songs() contains a complete list of all Song objects, but without metadata.
+// This method is blocking, do not call it from the UI thread.
 SongLoader::Result SongLoader::LoadFilenamesBlocking() {
 
   if (stopped_) return Result::Error;
@@ -229,6 +234,9 @@ bool SongLoader::IsMediaFile(const QString &filename) const {
 
 }
 
+// Loads the tracks of the CUE sheet of the media file to songs, the relative filenames in the CUE sheet are in the directory of the media file.
+// Without the collection lookup, the tracks are not replaced by the tracks in the collection, and the metadata of each media file is only read once.
+// Without reporting errors, a CUE sheet which can't be read and missing media files in it are not added to the errors.
 SongLoader::Result SongLoader::LoadCueSheet(const QString &media_filename, const QString &cue_filename, SongList &songs, const bool collection_lookup, const bool report_errors) {
 
   // It's a CUE - create virtual tracks
@@ -401,6 +409,8 @@ SongLoader::Result SongLoader::LoadLocalAsync(const QString &filename) {
 
 }
 
+// Completely load songs previously loaded with LoadFilenamesBlocking().
+// When finished, the Song objects in songs() contain metadata now. This method is blocking, do not call it from the UI thread.
 void SongLoader::LoadMetadataBlocking() {
 
   for (int i = 0; i < songs_.size() && !stopped_; i++) {
@@ -409,6 +419,7 @@ void SongLoader::LoadMetadataBlocking() {
 
 }
 
+// Only loads the metadata of the first song.
 void SongLoader::LoadFirstMetadataBlocking() {
 
   if (!songs_.isEmpty() && !stopped_) {
@@ -417,6 +428,7 @@ void SongLoader::LoadFirstMetadataBlocking() {
 
 }
 
+// Completely loads a song which only has the filename, from the collection or the file. This method is blocking, do not call it from the UI thread.
 void SongLoader::EffectiveSongLoad(Song &song) {
 
   if (!song.url().isLocalFile()) return;

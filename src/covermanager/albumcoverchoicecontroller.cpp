@@ -168,6 +168,13 @@ void AlbumCoverChoiceController::ReloadSettings() {
 
 }
 
+// Returns QAction* for every operation implemented by this controller.
+// The list contains QAction* for:
+// 1. loading cover from file
+// 2. loading cover from URL
+// 3. searching for cover using last.fm
+// 4. unsetting the cover manually
+// 5. showing the cover in original size
 QList<QAction*> AlbumCoverChoiceController::GetAllActions() {
 
   return QList<QAction*>() << show_cover_
@@ -183,6 +190,8 @@ QList<QAction*> AlbumCoverChoiceController::GetAllActions() {
 
 }
 
+// Lets the user choose a cover from disk. If no cover will be chosen or the chosen cover will not be a proper image, this returns an empty string.
+// Otherwise, the path to the chosen cover will be returned.
 AlbumCoverImageResult AlbumCoverChoiceController::LoadImageFromFile(Song &song) {
 
   if (!song.url().isValid() || !song.url().isLocalFile()) {
@@ -242,6 +251,8 @@ QUrl AlbumCoverChoiceController::LoadCoverFromFile(Song &song) {
 
 }
 
+// Shows a dialog that allows user to save the given image on disk.
+// The image is supposed to be the cover of the given song's album.
 void AlbumCoverChoiceController::SaveCoverToFileManual(const Song &song, const AlbumCoverImageResult &result) {
 
   const QString initial_file_name = QLatin1Char('/') + CoverUtils::AlbumCoverFilename(song.effective_albumartist(), song.effective_album().isEmpty() ? tr("unknown") : song.effective_album(), u"jpg"_s);
@@ -254,6 +265,10 @@ void AlbumCoverChoiceController::SaveCoverToFileManual(const Song &song, const A
 
 }
 
+// Saves the cover to the file chosen in the file dialog, which asked before overwriting it.
+// Without a file extension, ".jpg" is added, and the user is asked before overwriting that file, since the file dialog didn't ask about it.
+// With a file extension of an image format which can't be written, the cover is saved as JPEG to the chosen file, so a file the user wasn't asked about isn't overwritten.
+// Returns false when the cover wasn't saved.
 bool AlbumCoverChoiceController::SaveCoverToChosenFile(const QString &filename, const AlbumCoverImageResult &result) {
 
   QString save_filename = filename;
@@ -319,6 +334,8 @@ QString AlbumCoverChoiceController::GetInitialPathForFileDialog(const Song &song
 
 }
 
+// Downloads the cover from an URL given by user.
+// This returns the downloaded image or null image if something went wrong for example when user cancelled the dialog.
 void AlbumCoverChoiceController::LoadCoverFromURL(Song &song) {
 
   if (!song.url().isValid() || !song.url().isLocalFile() || song.effective_albumartist().isEmpty() || song.album().isEmpty()) return;
@@ -338,6 +355,8 @@ AlbumCoverImageResult AlbumCoverChoiceController::LoadImageFromURL() {
 
 }
 
+// Lets the user choose a cover among all that have been found on last.fm.
+// Returns the chosen cover or null cover if user didn't choose anything.
 void AlbumCoverChoiceController::SearchForCover(Song &song) {
 
   if (!song.url().isValid() || !song.url().isLocalFile() || song.effective_albumartist().isEmpty() || song.album().isEmpty()) return;
@@ -378,6 +397,9 @@ void AlbumCoverChoiceController::ClearCover(Song &song) {
 
 }
 
+// Physically deletes associated album covers from disk.
+// The cover files outside the album cover cache directory are only deleted when they are in the confirmed files from ConfirmDeleteCover(), and unchanged since.
+// When a cover file changed, nothing of the cover is deleted, and false is returned.
 bool AlbumCoverChoiceController::DeleteCover(Song &song, const bool unset, const ConfirmedCoverFiles &confirmed_files) {
 
   if (!song.url().isValid() || !song.url().isLocalFile() || song.effective_albumartist().isEmpty() || song.album().isEmpty()) return false;
@@ -434,6 +456,7 @@ bool AlbumCoverChoiceController::IsInCoverCache(const Song::Source source, const
 
 }
 
+// Returns the cover files which DeleteCover() deletes for the songs outside the album cover cache directory, like the album directory, since these can be the user's own images.
 QStringList AlbumCoverChoiceController::CoverFilesOutsideCache(const SongList &songs) {
 
   QStringList filenames;
@@ -450,6 +473,7 @@ QStringList AlbumCoverChoiceController::CoverFilesOutsideCache(const SongList &s
 
 }
 
+// Returns true when the cover file is in the album cover cache directory, or the user confirmed deleting it and it's unchanged since.
 bool AlbumCoverChoiceController::CanDeleteCoverFile(const Song::Source source, const QString &filename, const ConfirmedCoverFiles &confirmed_files) {
 
   // The cache is checked first, since checking the confirmed files reads the file.
@@ -481,6 +505,8 @@ bool AlbumCoverChoiceController::DeleteCoverFile(const Song::Source source, cons
 
 }
 
+// Returns true when all of the cover files of the songs can be deleted, shows an error when a cover file changed since the user confirmed deleting it.
+// Songs can share a cover file, so the covers of all songs are checked before deleting any of them, then none of them are deleted when one of the files changed.
 bool AlbumCoverChoiceController::CanDeleteCovers(const SongList &songs, const ConfirmedCoverFiles &confirmed_files) {
 
   QList<std::pair<Song, ConfirmedCoverFiles>> songs_confirmed_files;
@@ -493,6 +519,8 @@ bool AlbumCoverChoiceController::CanDeleteCovers(const SongList &songs, const Co
 
 }
 
+// The same for songs with the cover files the user confirmed deleting for each of them, like the songs of the tag editor, where the cover of each song can be deleted separately.
+// Each cover file is only read once, also when many songs share it.
 bool AlbumCoverChoiceController::CanDeleteCovers(const QList<std::pair<Song, ConfirmedCoverFiles>> &songs) {
 
   // A cover file which changed since the user confirmed deleting it is another cover, like a cover saved to the same file while the user was asked.
@@ -519,6 +547,8 @@ bool AlbumCoverChoiceController::CanDeleteCovers(const QList<std::pair<Song, Con
 
 }
 
+// Asks the user to confirm deleting the cover files of the songs outside the album cover cache directory.
+// Returns the files the user confirmed deleting, which can be none, or nothing when the user canceled.
 std::optional<ConfirmedCoverFiles> AlbumCoverChoiceController::ConfirmDeleteCover(const SongList &songs) {
 
   const QStringList filenames = CoverFilesOutsideCache(songs);
@@ -687,6 +717,7 @@ void AlbumCoverChoiceController::AlbumCoverFetched(const quint64 id, const Album
 
 }
 
+// Saves the chosen cover as manual cover path of this song in collection.
 void AlbumCoverChoiceController::SaveArtEmbeddedToSong(Song &song, const bool art_embedded, const QList<QUrl> &urls) {
 
   if (!song.is_valid()) return;
@@ -956,6 +987,7 @@ bool AlbumCoverChoiceController::CanAcceptDrag(const QDragEnterEvent *e) {
 
 }
 
+// Saves the cover that the user picked through a drag and drop operation.
 void AlbumCoverChoiceController::SaveCover(Song &song, const QDropEvent *e) {
 
   const QList<QUrl> urls = e->mimeData()->urls();
@@ -984,6 +1016,7 @@ void AlbumCoverChoiceController::SaveCover(Song &song, const QDropEvent *e) {
 
 }
 
+// Saves the given image in album directory or cache as a cover for 'album artist' - 'album'. The method returns path of the image.
 QUrl AlbumCoverChoiceController::SaveCoverAutomatic(Song &song, const AlbumCoverImageResult &result) {
 
   QUrl cover_url;

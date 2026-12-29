@@ -36,7 +36,6 @@
 class QNetworkReply;
 class NetworkAccessManager;
 
-// Adds and removes favorite artists, albums and songs, which the catalogs show.
 class JellyfinFavoriteRequest : public JellyfinBaseRequest {
   Q_OBJECT
 
@@ -45,13 +44,10 @@ class JellyfinFavoriteRequest : public JellyfinBaseRequest {
 
   void SendChanges(const JellyfinFavoriteChangeList &changes);
 
-  // Abort the requests, for example when the server changed.
   void Clear();
 
  Q_SIGNALS:
-  // All requests for the catalog finished, the error is empty when they succeeded.
   void FavoritesChanged(const int catalog, const QString &error);
-  // The server rejected the access token, the changes can be sent again after logging in.
   void FavoritesUnauthorized(const QString &access_token, const JellyfinFavoriteChangeList &changes);
 
  private:
@@ -61,7 +57,7 @@ class JellyfinFavoriteRequest : public JellyfinBaseRequest {
   QHash<int, int> requests_active_;
   QHash<int, QStringList> errors_;
   QSet<QString> items_in_flight_;
-  JellyfinFavoriteChangeList waiting_changes_;  // Changes of an item with a change in flight, sent in order when it finished.
+  JellyfinFavoriteChangeList waiting_changes_;
   QString unauthorized_access_token_;
   JellyfinFavoriteChangeList unauthorized_changes_;
 };

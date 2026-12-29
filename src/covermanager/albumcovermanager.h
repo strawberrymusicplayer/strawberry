@@ -98,7 +98,6 @@ class AlbumCoverManager : public QMainWindow {
   void Reset();
   void Init();
 
-  // Stops fetching covers and closes the window without asking, the application is exiting.
   void Exit();
 
   void EnableCoversButtons();
@@ -112,7 +111,6 @@ class AlbumCoverManager : public QMainWindow {
   void showEvent(QShowEvent *e) override;
   void closeEvent(QCloseEvent *e) override;
 
-  // For the album view context menu events
   bool eventFilter(QObject *obj, QEvent *e) override;
 
  private:
@@ -147,9 +145,7 @@ class AlbumCoverManager : public QMainWindow {
 
   QString InitialPathForOpenCoverDialog(const QString &path_automatic, const QString &first_file_name) const;
 
-  // Returns the selected element in form of a Song ready to be used by AlbumCoverChoiceController or invalid song if there's nothing or multiple elements selected.
   Song GetSingleSelectionAsSong();
-  // Returns the first of the selected elements in form of a Song ready to be used by AlbumCoverChoiceController or invalid song if there's nothing selected.
   Song GetFirstSelectedAsSong();
 
   Song AlbumItemAsSong(QListWidgetItem *list_widget_item) { return AlbumItemAsSong(static_cast<AlbumItem*>(list_widget_item)); }
@@ -157,7 +153,6 @@ class AlbumCoverManager : public QMainWindow {
 
   void QueueAlbumCoverLoad(AlbumItem *album_item);
   void LoadAlbumCoverAsync(AlbumItem *album_item);
-  // Cancels loading the thumbnail of the album, a thumbnail which was loaded before the cover was changed would show the old cover.
   void CancelAlbumCoverLoading(AlbumItem *album_item);
 
   void StartFetching();
@@ -170,7 +165,6 @@ class AlbumCoverManager : public QMainWindow {
   SongList GetSongsInAlbums(const QModelIndexList &indexes) const;
   SongMimeData *GetMimeDataForAlbums(const QModelIndexList &indexes) const;
 
-  // Until the thumbnail is loaded, the album is checked for a cover instead of the thumbnail.
   bool ItemHasCover(const AlbumItem &album_item) const;
   bool SaveEmbeddedCover(const AlbumItem *album_item) const;
 
@@ -187,10 +181,8 @@ class AlbumCoverManager : public QMainWindow {
   void ExportCovers();
   void AlbumCoverFetched(const quint64 id, const AlbumCoverImageResult &result, const CoverSearchStatistics &statistics);
   void CancelRequests();
-  // Aborts fetching and exporting covers, the thumbnails are still loaded, since whether the albums have covers is only known when they are loaded.
   void AbortRequests();
 
-  // On the context menu
   void FetchSingleCover();
 
   void LoadCoverFromFile();
@@ -202,7 +194,6 @@ class AlbumCoverManager : public QMainWindow {
   void DeleteCover();
   void ShowCover();
 
-  // For adding albums to the playlist
   void AlbumDoubleClicked(const QModelIndex &idx);
   void AddSelectedToPlaylist();
   void LoadSelectedToPlaylist();
@@ -210,7 +201,6 @@ class AlbumCoverManager : public QMainWindow {
   void UpdateCoverInList(AlbumItem *album_item, const QUrl &cover);
   void UpdateExportStatus(const int exported, const int skipped, const int max);
 
-  // Saves the cover in the files of the album, the collection is updated when the cover is saved, also when the album is no longer listed.
   void SaveEmbeddedCoverToFiles(AlbumItem *album_item, const SaveTagCoverData &save_tag_cover_data, const bool art_embedded);
   quint64 AddCoverSave(AlbumItem *album_item, const bool art_embedded);
   void SaveEmbeddedCoverFinished(TaggerReplyPtr reply, const quint64 id, const QUrl &url);
@@ -256,9 +246,7 @@ class AlbumCoverManager : public QMainWindow {
   int jobs_;
   bool exiting_;
 
-  // A cover being saved in the files of an album.
   struct CoverSave {
-    // The album item is cleared when the albums are cleared, the song of the album is kept to update the collection.
     AlbumItem *album_item = nullptr;
     Song song;
     bool art_embedded = false;

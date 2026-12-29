@@ -41,6 +41,8 @@ CollectionQuery::CollectionQuery(const QSqlDatabase &db, const QString &songs_ta
     : SqlQuery(db),
       songs_table_(songs_table) {}
 
+// Adds a fragment of WHERE clause. When executed, this Query will connect all the fragments with AND operator.
+// Please note that IN operator expects a QStringList as value.
 void CollectionQuery::AddWhere(const QString &column, const QVariant &value, const QString &op) {
 
   // Ignore 'literal' for IN

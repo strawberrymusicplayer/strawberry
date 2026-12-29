@@ -130,6 +130,8 @@ void OAuthenticator::AbortReplies() {
 
 }
 
+// Stops the login and the token requests for good, for when the service exits, since a new service for the same settings can be logged in since.
+// Afterwards no requests are sent and the settings are not changed, also not when the session is cleared, but the session saved in the settings is kept.
 void OAuthenticator::Stop() {
 
   stopped_ = true;
@@ -331,6 +333,8 @@ void OAuthenticator::ScheduleRefreshRetry() {
 
 }
 
+// Requests a new access token with the refresh token, for when the server rejected the access token.
+// Returns false if there is no refresh token, so the session can't be refreshed.
 bool OAuthenticator::RefreshAccessToken() {
 
   if (stopped_ || client_id_.isEmpty() || refresh_token_.isEmpty()) return false;

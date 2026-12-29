@@ -42,7 +42,6 @@ class ErrorDialog : public QDialog {
  public Q_SLOTS:
   void ShowDialog();
   void ShowMessage(const QString &message);
-  // Clears the messages when the dialog is closed, this is also called when it is closed with Escape, which does not send a close event.
   void done(const int r) override;
 
  private:

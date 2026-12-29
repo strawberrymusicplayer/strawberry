@@ -25,11 +25,8 @@
 
 namespace Utilities {
 
-// Returns the cdda URL of a CD device, the device is the path of the URL.
-// Windows devices, like \\.\D: from libcdio, would be the host of the URL, which can't contain them, so the drive is put in the path as /D:.
 QUrl CDDAUrlFromDevice(const QString &device);
 
-// Returns the CD device from the path of a cdda URL, the path of a track URL without the track number.
 QString CDDADeviceFromUrlPath(const QString &path);
 
 }  // namespace Utilities

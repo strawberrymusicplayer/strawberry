@@ -162,6 +162,7 @@ QString PlaylistParser::default_filter() const {
   return FilterForExtension(default_parser_, default_extension());
 }
 
+// Returns the save filter for the file extension, or an empty string if no parser can save it.
 QString PlaylistParser::save_filter(const QString &extension) const {
 
   ParserBase *parser = ParserForExtension(Type::Save, extension);
@@ -179,6 +180,7 @@ QString PlaylistParser::save_filter(const QString &extension) const {
 
 }
 
+// Returns the file extension of the save filter, or an empty string if it's not a save filter.
 QString PlaylistParser::save_extension(const QString &filter) const {
 
   for (ParserBase *parser : parsers_) {
@@ -228,6 +230,7 @@ ParserBase *PlaylistParser::ParserForMagic(const QByteArray &data, const QString
 
 }
 
+// Stops all the parsers, see ParserBase::Stop().
 void PlaylistParser::Stop() {
 
   for (ParserBase *parser : std::as_const(parsers_)) {

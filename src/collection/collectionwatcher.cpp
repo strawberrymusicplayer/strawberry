@@ -358,6 +358,7 @@ void CollectionWatcher::ScanTransaction::AddToProgressMax(const quint64 n) {
 
 }
 
+// Logs the deleted, added, changed and restored songs which are committed.
 void CollectionWatcher::ScanTransaction::LogChanges() const {
 
   // CUE songs share the media file, so the track is logged too.
@@ -390,6 +391,7 @@ void CollectionWatcher::ScanTransaction::LogChanges() const {
 
 }
 
+// Emits the signals for new & deleted songs etc and clears the lists. This causes the new stuff to be updated on UI.
 void CollectionWatcher::ScanTransaction::CommitNewOrUpdatedSongs() {
 
   if (!deleted_subdirs.isEmpty()) {
@@ -1154,6 +1156,8 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
 
 }
 
+// Returns true when the link is to the directory it's in, or a directory above it, which contains the link again, so it would be scanned again and again.
+// The directories above the link are compared with links resolved, also when the link is reached through other links.
 bool CollectionWatcher::IsLinkToParentDirectory(const QFileInfo &fileinfo) {
 
   // Junctions on Windows are links to directories too, but they're not symbolic links.
@@ -1200,6 +1204,7 @@ bool CollectionWatcher::IsLinkToParentDirectory(const QFileInfo &fileinfo) {
 
 }
 
+// Returns true when the path is in a link to a directory above it, or is that link, only the links below the collection directory are checked.
 bool CollectionWatcher::IsInsideLinkToParentDirectory(const QString &root_path, const QString &path) {
 
   // Only the links below the collection directory are checked, the collection directory itself can be a link to a directory above it.
@@ -1262,6 +1267,7 @@ const QStringList &CollectionWatcher::CollectionDirectoryPaths() const {
 
 }
 
+// Returns the key for the media files and CUE sheets in the maps, files which only differ in Unicode normalization form are different files.
 QString CollectionWatcher::PathKey(const QString &filename) {
 
   // Not normalized, so files which only differ in Unicode normalization form are different, the media filenames from the CUE sheets are resolved to the names on disk with OnDiskFilename().
@@ -1269,6 +1275,9 @@ QString CollectionWatcher::PathKey(const QString &filename) {
 
 }
 
+// Returns the CUE sheets of a directory by the media files they have songs for, without loading the songs.
+// A CUE sheet can have songs for several media files, and it's not necessarily named after them.
+// CUE sheets which can't be read are added to unreadable_cue_sheets, the songs from them are kept until they can be read.
 QHash<QString, QString> CollectionWatcher::FindCueSheets(const QStringList &cue_files, const QString &path, QSet<QString> &unreadable_cue_sheets, QHash<QString, QSet<QString>> &directory_entries) const {
 
   QHash<QString, QString> cue_sheets;
@@ -1320,6 +1329,8 @@ const QSet<QString> &CollectionWatcher::DirectoryEntries(const QString &path, QH
 
 }
 
+// Returns the filename with the names of the file and its directories on disk, when it exists with another case or Unicode normalization form, otherwise the filename.
+// The entries of the directories are cached in directory_entries.
 QString CollectionWatcher::OnDiskFilename(const QString &filename, QHash<QString, QSet<QString>> &directory_entries) {
 
   // When the file doesn't exist with this name, it's either missing, or a different file on a case-sensitive filesystem.
@@ -1329,6 +1340,7 @@ QString CollectionWatcher::OnDiskFilename(const QString &filename, QHash<QString
 
 }
 
+// Returns the path with every component resolved to the name on disk, for OnDiskFilename().
 QString CollectionWatcher::OnDiskPath(const QString &path, QHash<QString, QSet<QString>> &directory_entries) {
 
   // Every component of the path is resolved, also the directories, for example an absolute path in a CUE sheet with a directory in another Unicode normalization form.
@@ -1373,6 +1385,7 @@ bool CollectionWatcher::IsSpelledAsOnDisk(const QString &dir_path, const QString
 
 }
 
+// Returns the filename on disk with the spelling of the directory being scanned, when it's in that directory.
 QString CollectionWatcher::ScanPath(const QString &filename_on_disk, const QString &path, QHash<QString, QSet<QString>> &directory_entries) {
 
   // The directory being scanned can be spelled differently than on disk, for example a collection directory added with another case on a case-insensitive filesystem.
@@ -1388,6 +1401,9 @@ QString CollectionWatcher::ScanPath(const QString &filename_on_disk, const QStri
 
 }
 
+// Returns the priority of the CUE sheet for the media file, lower is preferred.
+// A CUE sheet named after the media file with its extension, then in another case on case-insensitive filesystems, then the same without the extension, then other CUE sheets.
+// The entries of the directories are cached in directory_entries.
 int CollectionWatcher::CueSheetPriority(const QString &media_file, const QString &cue_filename, QHash<QString, QSet<QString>> &directory_entries) {
 
   // Like CueParser::FindCueFilename(), "track.flac.cue" is preferred over "track.cue", but the CUE sheets are compared directly, so a CUE sheet with an uppercase suffix, which is found on case-sensitive filesystems, is also preferred.
@@ -1419,6 +1435,8 @@ int CollectionWatcher::CueSheetPriority(const QString &media_file, const QString
 
 }
 
+// Loads the songs of the CUE sheet for the media file, the songs of each CUE sheet are only loaded once in a scan, and only when a media file needs them.
+// Returns false when the CUE sheet can't be read.
 bool CollectionWatcher::LoadCueSongs(const QString &file, const QString &cue_file, const QString &path, QHash<QString, QMap<QString, SongList>> &loaded_cue_sheets, QSet<QString> &unreadable_cue_sheets, QHash<QString, QSet<QString>> &directory_entries, SongList &songs) const {
 
   const QString cue_key = PathKey(cue_file);
@@ -1456,6 +1474,7 @@ bool CollectionWatcher::LoadCueSongs(const QString &file, const QString &cue_fil
 
 }
 
+// Updates the sections of a cue associated and altered (according to mtime) media file during a scan.
 void CollectionWatcher::UpdateCueAssociatedSongs(const QString &fingerprint,
                                                  const SongList &cue_songs,
                                                  const QUrl &art_automatic,
@@ -1502,6 +1521,7 @@ void CollectionWatcher::UpdateCueAssociatedSongs(const QString &fingerprint,
 
 }
 
+// Updates the songs of the media file in the collection with the CUE songs of the CUE sheet, and retires the songs which are not used anymore.
 void CollectionWatcher::UpdateCueSongs(const QString &fingerprint, const SongList &cue_songs, const QUrl &art_automatic, const QString &cue_file, const SongList &matching_songs, QHash<QString, qint64> &art_automatic_mtimes, ScanTransaction &t) const {
 
   // The songs to update with the CUE songs, by their position, only CUE songs, the song for the whole media file is never used for a CUE song, so new CUE songs are added as new songs.
@@ -1556,6 +1576,7 @@ void CollectionWatcher::UpdateCueSongs(const QString &fingerprint, const SongLis
 
 }
 
+// Marks the CUE songs of a media file unavailable while its CUE sheet can't be read, and adds or updates a song for the whole media file.
 void CollectionWatcher::UseMediaFileWhileCueSheetUnreadable(const QString &file, const QFileInfo &fileinfo, const SongList &cue_songs_in_db, const SongList &file_songs_in_db, const QUrl &art_automatic, const QString &lrc_file, QHash<QString, qint64> &art_automatic_mtimes, ScanTransaction &t) {
 
   // Mark the CUE songs unavailable, they are restored when the CUE sheet can be read again.
@@ -1622,6 +1643,7 @@ void CollectionWatcher::UseMediaFileWhileCueSheetUnreadable(const QString &file,
 
 }
 
+// Updates a single non-cue associated and altered (according to mtime) song during a scan.
 bool CollectionWatcher::UpdateNonCueAssociatedSong(const QString &file,
                                                    const QString &fingerprint,
                                                    const SongList &matching_songs,
@@ -1674,6 +1696,8 @@ bool CollectionWatcher::UpdateNonCueAssociatedSong(const QString &file,
 
 }
 
+// Scans a single media file that's present on the disk but not yet in the collection.
+// It may result in a multiple files added to the collection when the media file has many sections (like a CUE related media file).
 SongList CollectionWatcher::ScanNewFile(const QString &file, const QString &fingerprint, const SongList &cue_songs, const QString &lrc_file) const {
 
   SongList songs;
@@ -2101,6 +2125,7 @@ QHash<QString, SongList> CollectionWatcher::SongsByPath(const SongList &songs) {
 
 }
 
+// The songs with the exact path, otherwise the songs found by the path in NFC, but not songs of another file on disk whose name only differs in Unicode normalization form.
 bool CollectionWatcher::FindSongsByPath(const QHash<QString, SongList> &songs_by_path, const QString &path, const QSet<QString> &files_on_disk, SongList &songs_out) {
 
   // The songs with the exact path are used when there are any.
@@ -2124,6 +2149,8 @@ bool CollectionWatcher::FindSongsByPath(const QHash<QString, SongList> &songs_by
 
 }
 
+// The songs with the fingerprint whose media file doesn't exist anymore, and which were not already matched with another media file in this scan.
+// When there are songs of a media file with the same name, only those are used, so identical media files which are moved together keep their own songs.
 bool CollectionWatcher::FindSongsByFingerprint(const QString &file, const QString &fingerprint, const ScanTransaction &t, SongList &songs_out) const {
 
   const QString name = QFileInfo(file).fileName();
@@ -2387,6 +2414,7 @@ QString CollectionWatcher::PickBestArt(const QStringList &art_automatic_list) {
 
 }
 
+// Returns the modification time of the cover file, art_automatic_mtimes has the times which were already read while scanning the directory, since the songs of a directory usually have the same cover.
 qint64 CollectionWatcher::ArtAutomaticMtime(const QUrl &art_automatic, QHash<QString, qint64> &art_automatic_mtimes) {
 
   if (!art_automatic.isLocalFile()) return 0;

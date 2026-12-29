@@ -34,9 +34,6 @@
 
 #include "dialogs/deleteconfirmationdialog.h"
 
-// Answers each delete confirmation dialog shown while it exists with the buttons in order, the last button answers the rest, and keeps the files the dialogs listed.
-// The dialog is modal and shown with exec(), so it's answered from a timer which runs in the event loop of the dialog.
-// The function is called before answering, like something which happens while the dialog is open.
 class DeleteConfirmationAnswer {
  public:
   explicit DeleteConfirmationAnswer(const QDialogButtonBox::StandardButton button, const std::function<void()> &while_shown = std::function<void()>()) : DeleteConfirmationAnswer(QList<QDialogButtonBox::StandardButton>() << button, while_shown) {}

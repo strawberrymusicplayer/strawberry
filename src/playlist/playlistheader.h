@@ -43,7 +43,6 @@ class PlaylistHeader : public StretchHeaderView {
  public:
   explicit PlaylistHeader(Qt::Orientation orientation, PlaylistView *view, QWidget *parent = nullptr);
 
-  // QWidget
   void contextMenuEvent(QContextMenuEvent *e) override;
   void enterEvent(QEnterEvent *e) override;
 

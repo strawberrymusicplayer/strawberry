@@ -82,19 +82,16 @@ class GioLister : public DeviceLister {
     void ReadVolumeInfo(GVolume *volume);
     void ReadMountInfo(GMount *mount);
 
-    // Only available if it's a physical drive
     ScopedGObject<GVolume> volume_ptr;
     QString volume_name;
     QString volume_unix_device;
     QString volume_root_uri;
     QString volume_uuid;
 
-    // Only available if it's a physical drive
     ScopedGObject<GDrive> drive_ptr;
     QString drive_name;
     bool drive_removable;
 
-    // Only available if it's mounted
     ScopedGObject<GMount> mount_ptr;
     QString mount_path;
     QString mount_uri;
@@ -128,7 +125,6 @@ class GioLister : public DeviceLister {
   static void MountEjectFinished(GObject *object, GAsyncResult *result, gpointer instance);
   static void MountUnmountFinished(GObject *object, GAsyncResult *result, gpointer instance);
 
-  // You MUST hold the mutex while calling this function
   QString FindUniqueIdByMount(GMount *mount) const;
   QString FindUniqueIdByVolume(GVolume *volume) const;
 

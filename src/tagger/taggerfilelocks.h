@@ -30,10 +30,6 @@
 
 #include "includes/shared_ptr.h"
 
-// Read/write locks of files, so a file is not read while it's written, or written by two threads at once, while other files can be read and written at the same time.
-// The lock of a file is only kept while it's used.
-// A file is locked by its path, and by its identity when it exists, so the same file given as other paths, also as hard links, uses the same lock.
-// The path is also locked, since the file can be replaced while it's written, for example on GVFS, then the file at the path has another identity.
 class TaggerFileLocks {
  public:
   TaggerFileLocks() = default;
@@ -43,7 +39,6 @@ class TaggerFileLocks {
     Write,
   };
 
-  // Locks the file while it exists.
   class Locker {
    public:
     explicit Locker(TaggerFileLocks *file_locks, const QString &filename, const Mode mode);
@@ -60,13 +55,11 @@ class TaggerFileLocks {
     QList<SharedPtr<QReadWriteLock>> locks_;
   };
 
-  // Returns the number of locks, of the paths and identities of the files.
   qsizetype count() const;
 
  private:
   Q_DISABLE_COPY_MOVE(TaggerFileLocks)
 
-  // Returns the keys of the locks of the file, sorted, so they're always locked in the same order, which can't deadlock.
   static QStringList Keys(const QString &filename);
 
   struct FileLock {

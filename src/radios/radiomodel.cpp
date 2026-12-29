@@ -147,6 +147,7 @@ QMimeData *RadioModel::mimeData(const QModelIndexList &indexes) const {
 
 }
 
+// Replaces the channels, only the services with changed channels are updated, so the rest of the tree is left as it is.
 void RadioModel::SetChannels(const RadioChannelList &channels) {
 
   QMap<Song::Source, RadioChannelList> source_channels;

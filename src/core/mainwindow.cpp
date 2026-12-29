@@ -1268,6 +1268,7 @@ void MainWindow::ReloadAllSettings() {
 
 }
 
+// Returns the streaming services which are supported, with their tab and whether they're enabled.
 QList<MainWindow::StreamingServiceTab> MainWindow::StreamingServiceTabs() const {
 
   Settings s;
@@ -1313,6 +1314,8 @@ QList<MainWindow::StreamingServiceTab> MainWindow::StreamingServiceTabs() const 
 
 }
 
+// Adds the streaming services and their tabs which are enabled, and removes the ones which are disabled.
+// At startup the tabs are added before the order of the tabs is loaded, later they're added at the end.
 void MainWindow::ReloadStreamingServices(const bool startup) {
 
   const QList<StreamingServiceTab> tabs = StreamingServiceTabs();
@@ -2406,6 +2409,7 @@ void MainWindow::RescanSongs() {
 
 }
 
+// Gets the selected songs in the current playlist which can be edited, returns false when there are none.
 bool MainWindow::GetSelectedPlaylistSongs(SongList &songs, PlaylistItemPtrList &items) const {
 
   const QModelIndexList proxy_indexes = ui_->playlist->view()->selectionModel()->selectedRows();
@@ -2501,6 +2505,7 @@ void MainWindow::LyricsEditorAccepted() {
 
 }
 
+// Updates the playlist items of the songs saved by the tag editor or the lyrics editor.
 void MainWindow::UpdateEditedPlaylistItems(SongEditor *song_editor, Playlist *playlist) {
 
   const PlaylistItemPtrList items = song_editor->playlist_items();

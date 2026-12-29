@@ -25,7 +25,6 @@
 #include <taglib/taglib.h>
 #include <taglib/tiostream.h>
 
-// The types of the lengths and offsets of TagLib::IOStream, which are different in TagLib 1 and 2.
 #if TAGLIB_MAJOR_VERSION >= 2
 using TagLibLengthType = size_t;
 using TagLibUOffsetType = TagLib::offset_t;

@@ -139,14 +139,12 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   bool nativeEvent(const QByteArray &eventType, void *message, qintptr *result) override;
 #endif
 
-  // PlatformInterface
   void Activate() override;
   bool LoadUrl(const QString &url) override;
 
  Q_SIGNALS:
   void AlbumCoverReady(const Song &song, const QImage &image);
   void SearchCoverInProgress();
-  // Signals that stop playing after track was toggled.
   void StopAfterToggled(const bool stop);
 
   void AuthorizationUrlReceived(const QUrl &url);
@@ -251,9 +249,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   SettingsDialog *CreateSettingsDialog();
   TagEditor *CreateTagEditor();
   LyricsEditor *CreateLyricsEditor();
-  // Gets the selected songs in the current playlist which can be edited, returns false when there are none.
   bool GetSelectedPlaylistSongs(SongList &songs, PlaylistItemPtrList &items) const;
-  // Updates the playlist items of the songs saved by the tag editor or the lyrics editor.
   void UpdateEditedPlaylistItems(SongEditor *song_editor, Playlist *playlist);
   void OpenSettingsDialog();
 
@@ -323,10 +319,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
 
   void SaveSettings();
 
-  // Returns the streaming services which are supported, with their tab and whether they're enabled.
   QList<StreamingServiceTab> StreamingServiceTabs() const;
-  // Adds the streaming services and their tabs which are enabled, and removes the ones which are disabled.
-  // At startup the tabs are added before the order of the tabs is loaded, later they're added at the end.
   void ReloadStreamingServices(const bool startup = false);
   void AddStreamingService(const StreamingServiceTab &tab, const bool startup);
   void RemoveStreamingService(const Song::Source source);
@@ -374,11 +367,9 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   Lazy<Console> console_;
   Lazy<TagEditor> tag_editor_;
   QPointer<Playlist> tag_editor_playlist_;
-  // The playlist of the songs set while the dialog was loading or saving the previous songs.
   QPointer<Playlist> tag_editor_pending_playlist_;
   Lazy<LyricsEditor> lyrics_editor_;
   QPointer<Playlist> lyrics_editor_playlist_;
-  // The playlist of the songs set while the lyrics editor was loading or saving the previous songs.
   QPointer<Playlist> lyrics_editor_pending_playlist_;
   AlbumCoverChoiceController *album_cover_choice_controller_;
 
@@ -407,7 +398,6 @@ class MainWindow : public QMainWindow, public PlatformInterface {
 
   SmartPlaylistsViewContainer *smartplaylists_view_;
 
-  // The views of the streaming services which are enabled, a StreamingLibraryView or a StreamingFavoritesView.
   QMap<Song::Source, QWidget*> streaming_views_;
 
   RadioViewContainer *radio_view_;
@@ -436,9 +426,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   QAction *playlist_rescan_songs_;
   QAction *playlist_fetch_metadata_;
 
-  // Persistent, so it follows the row when rows change while the menu is open, like when a dynamic playlist removes the history.
   QPersistentModelIndex playlist_menu_index_;
-  // Kept apart from the index, since the column of the index is lost when the row is removed while the menu is open, and it's set every time the menu is opened.
   int playlist_menu_column_;
 
   QTimer *track_position_timer_;

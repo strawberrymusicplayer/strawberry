@@ -58,15 +58,12 @@ class PlayerInterface : public QObject {
 
   virtual void PlaylistsLoaded() = 0;
 
-  // Manual track change to the specified track
   virtual void PlayAt(const int index, const bool pause, const quint64 offset_nanosec, EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll, const bool reshuffle, const bool force_inform = false) = 0;
 
-  // If there's currently a song playing, pause it, otherwise play the track that was playing last, or the first one on the playlist
   virtual void PlayPause(const quint64 offset_nanosec = 0, const Playlist::AutoScroll autoscroll = Playlist::AutoScroll::Always) = 0;
   virtual void PlayPauseHelper() = 0;
   virtual void RestartOrPrevious() = 0;
 
-  // Skips this track.  Might load more of the current radio station.
   virtual void Next() = 0;
   virtual void Previous() = 0;
   virtual void PlayPlaylist(const QString &playlist_name) = 0;
@@ -76,9 +73,7 @@ class PlayerInterface : public QObject {
   virtual void VolumeUp() = 0;
   virtual void VolumeDown() = 0;
   virtual void SeekTo(const quint64 seconds) = 0;
-  // Moves the position of the currently playing song five seconds forward.
   virtual void SeekForward() = 0;
-  // Moves the position of the currently playing song five seconds backwards.
   virtual void SeekBackward() = 0;
 
   virtual void CurrentMetadataChanged(const Song &metadata) = 0;
@@ -94,7 +89,6 @@ class PlayerInterface : public QObject {
  Q_SIGNALS:
   void Playing();
   void Paused();
-  // Emitted only when playback is manually resumed
   void Resumed();
   void Stopped();
   void Error(const QString &message = QString());
@@ -102,14 +96,10 @@ class PlayerInterface : public QObject {
   void VolumeChanged(const uint volume);
   void MuteChanged(const bool mute);
   void TrackSkipped(PlaylistItemPtr old_track);
-  // Emitted when there's a manual change to the current's track position.
   void Seeked(const qint64 microseconds);
 
-  // Emitted when Player has processed a request to play another song.
-  // This contains the URL of the song and a flag saying whether it was able to play the song.
   void SongChangeRequestProcessed(const QUrl &url, const bool valid);
 
-  // The toggle parameter is true when user requests to toggle visibility for Pretty OSD
   void ForceShowOSD(const Song &song, const bool toggle);
 };
 

@@ -694,6 +694,7 @@ void GstEngine::SetStereoBalancerEnabled(const bool enabled) {
 
 }
 
+// Set Stereo balance, range -1.0f..1.0f
 void GstEngine::SetStereoBalance(const float value) {
 
   stereo_balance_ = value;
@@ -708,6 +709,7 @@ void GstEngine::SetEqualizerEnabled(const bool enabled) {
 
 }
 
+// Set equalizer preamp and gains, range -100..100. Gains are 10 values.
 void GstEngine::SetEqualizerParameters(const int preamp, const QList<int> &band_gains) {
 
   equalizer_preamp_ = preamp;

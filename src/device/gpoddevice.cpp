@@ -171,6 +171,7 @@ void GPodDevice::LoaderError(const QString &message) {
   Q_EMIT Error(message);
 }
 
+// Called with db_mutex_ locked, which is released while waiting.
 void GPodDevice::WaitForDatabase() {
 
   db_wait_cond_.wait(&db_mutex_);

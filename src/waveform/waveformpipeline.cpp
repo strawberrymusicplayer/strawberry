@@ -58,6 +58,8 @@ WaveformPipeline::WaveformPipeline(const QUrl &url, QObject *parent)
       error_received_(false),
       finished_(false) {}
 
+// Calls the callback once in the thread of the context object when the pipeline finished, also when it finished already.
+// Connecting to Finished directly misses the signal when the pipeline finished before connecting.
 void WaveformPipeline::NotifyFinished(QObject *context, const std::function<void()> &callback) {
 
   // The callback is only called once, it can be called both by the signal and below when the pipeline finished while connecting.
@@ -334,6 +336,8 @@ void WaveformPipeline::Finish(const bool success) {
 
 }
 
+// Tears down the GStreamer pipeline synchronously.
+// Must be invoked on the worker thread (where the pipeline lives), e.g. via a BlockingQueuedConnection from WaveformLoader's destructor, so an in-flight decode is stopped on its own thread instead of being abandoned or torn down on the GUI thread.
 void WaveformPipeline::Shutdown() {
 
   Q_ASSERT(QThread::currentThread() == thread());

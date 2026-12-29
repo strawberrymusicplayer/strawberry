@@ -26,6 +26,8 @@
 
 CollectionFilterOptions::CollectionFilterOptions() : filter_mode_(FilterMode::All), max_age_(-1), max_age_cutoff_(0), min_rating_(-1.0F) {}
 
+// The songs are compared to a cutoff time, so the same songs match each time they're checked.
+// Setting the age sets the cutoff from the current time, CollectionFilter moves it forward when songs become older than the age.
 void CollectionFilterOptions::set_max_age(const int max_age) {
 
   max_age_ = max_age;

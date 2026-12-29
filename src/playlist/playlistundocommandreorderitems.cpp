@@ -27,6 +27,7 @@ void PlaylistUndoCommandReOrderItems::undo() { playlist_->ReOrderWithoutUndo(old
 
 void PlaylistUndoCommandReOrderItems::redo() { playlist_->ReOrderWithoutUndo(new_items_); }
 
+// Replaces the old items with the new items in the stored item orders, so undo and redo keep items that were replaced after the command was pushed.
 void PlaylistUndoCommandReOrderItems::ReplaceItems(const QHash<const PlaylistItem*, PlaylistItemPtr> &replacements) {
 
   for (PlaylistItemPtrList *items : {&old_items_, &new_items_}) {

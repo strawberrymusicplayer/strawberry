@@ -59,6 +59,7 @@ void StreamingServices::AddService(StreamingServicePtr service) {
 
 }
 
+// Removes the service, it's released when it has exited, since its collection backends are in the database thread.
 void StreamingServices::RemoveService(const Song::Source source) {
 
   const StreamingServicePtr service = services_.take(source);

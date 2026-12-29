@@ -63,12 +63,10 @@ class StreamingSearchModel : public QStandardItemModel {
   void SetGroupBy(const CollectionModel::Grouping grouping, const bool regroup_now);
   CollectionModel::Grouping group_by() const { return group_by_; }
 
-  // Rebuilds the containers for the results already shown, e.g. after a display setting changes.
   void ReloadResults();
 
   void Clear();
 
-  // Creates a SongMimeData with one Song for each Result.
   MimeData *LoadTracks(const ResultList &results) const;
 
  public Q_SLOTS:
@@ -86,7 +84,6 @@ class StreamingSearchModel : public QStandardItemModel {
   QIcon album_icon_;
   QPixmap no_cover_icon_;
   CollectionModel::Grouping group_by_;
-  // The containers by the keys of the containers above them and their own key.
   QHash<QStringList, QStandardItem*> containers_;
 };
 

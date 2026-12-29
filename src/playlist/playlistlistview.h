@@ -52,7 +52,6 @@ class PlaylistListView : public AutoExpandingTreeView {
   void ItemMimeDataDroppedSignal(const QModelIndex &proxy_idx, const QMimeData *q_mimedata);
 
  protected:
-  // QWidget
   void paintEvent(QPaintEvent *event) override;
   void selectionChanged(const QItemSelection &selected, const QItemSelection &deselected) override;
 

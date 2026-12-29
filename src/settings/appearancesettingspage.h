@@ -75,17 +75,11 @@ class AppearanceSettingsPage : public SettingsPage {
   void SetStyle(const QString &new_style, const bool apply);
   bool ApplyStyle(const QString &current_style, const QString &new_style);
 
-  // Set the widget's background to new_color
   static void UpdateColorSelectorColor(QWidget *color_selector, const QColor &new_color);
-  // Create a color selector button for each palette role in the custom colors layout.
   void CreateColorSelectors();
-  // Refresh all custom color selector buttons from current_colors_.
   void UpdateColorSelectorsColors() const;
-  // Open a color dialog for the given palette role and apply the result.
   void SelectColor(const QPalette::ColorRole role);
-  // Apply current_colors_ to the application palette (live preview).
   void ApplyCustomColors();
-  // Human-readable label for a palette color role.
   static QString ColorRoleLabel(const QPalette::ColorRole role);
 
   ScopedPtr<Ui_AppearanceSettingsPage> ui_;

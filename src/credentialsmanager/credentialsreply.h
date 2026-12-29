@@ -26,15 +26,12 @@
 
 #include "credentialsresult.h"
 
-// Reply for an asynchronous credentials manager request.
-// Finished is emitted in the thread the reply was created in, after the request is finished.
 class CredentialsReply : public QObject {
   Q_OBJECT
 
  public:
   explicit CredentialsReply(const QString &service, QObject *parent = nullptr);
 
-  // Creates a reply which is deleted with deleteLater() in its own thread when the last reference is released.
   static QSharedPointer<CredentialsReply> Create(const QString &service);
 
   QString service() const { return service_; }
@@ -44,7 +41,6 @@ class CredentialsReply : public QObject {
   QString password() const { return result_.password; }
   QString error() const { return result_.error; }
 
-  // Can be called from any thread, the result is set and Finished is emitted in the thread of this reply.
   void Finish(const CredentialsResult &credentials_result);
 
  Q_SIGNALS:

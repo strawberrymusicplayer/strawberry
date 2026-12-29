@@ -46,18 +46,14 @@ class StreamingCollectionViewContainer : public QWidget {
   explicit StreamingCollectionViewContainer(QWidget *parent = nullptr);
   ~StreamingCollectionViewContainer() override;
 
-  // Sets up the view and the filter for the collection model.
   void Init(CollectionModel *collection_model, CollectionFilter *collection_filter, const QString &settings_group, const QString &settings_prefix, const bool favorite);
 
   void ReloadSettings() const;
   bool SearchFieldHasFocus() const;
   void FocusSearchField();
 
-  // Shows the progress of retrieving the collection.
   void ShowProgress();
-  // Shows the collection after retrieving it, or after aborting.
   void ShowCollection();
-  // Shows an error from retrieving the collection.
   void ShowError(const QString &error);
 
   StreamingCollectionView *view() const { return ui_->view; }

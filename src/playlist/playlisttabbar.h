@@ -57,14 +57,11 @@ class PlaylistTabBar : public QTabBar {
   void SetActions(QAction *new_playlist, QAction *load_playlist);
   void SetManager(SharedPtr<PlaylistManager> manager);
 
-  // We use IDs to refer to tabs so the tabs can be moved around (and their indexes change).
   int index_of(const int id) const;
   int current_id() const;
   int id_of(int index) const;
 
-  // Utility functions that use IDs rather than indexes
   void set_current_id(const int id);
-  // Sets the icon of the active playlist, and removes the icon from the other tabs, a null icon removes all the icons.
   void SetActiveIcon(const int id, const QIcon &icon);
   void set_text_by_id(const int id, const QString &text);
 
@@ -101,9 +98,7 @@ class PlaylistTabBar : public QTabBar {
   void StarSlot();
   void CloseSlot();
   void CloseFromTabIndex(const int index);
-  // Used when playlist's favorite flag isn't changed from the favorite widget (e.g. from the playlistlistcontainer): will update the favorite widget
   void PlaylistFavoritedSlot(const int id, const bool favorite);
-  // Used to signal that the playlist manager is done starting up
   void PlaylistManagerInitialized();
   void TabMoved();
   void SaveSlot();
@@ -125,9 +120,7 @@ class PlaylistTabBar : public QTabBar {
   bool suppress_current_changed_;
   bool initialized_;
 
-  // Editor for inline renaming
   RenameTabLineEdit *rename_editor_;
-  // The playlist being renamed inline, kept by id since tabs can be closed or moved while the editor is open.
   int rename_playlist_id_;
 };
 

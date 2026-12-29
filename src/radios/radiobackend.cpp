@@ -93,6 +93,7 @@ void RadioBackend::GetChannels() {
 
 }
 
+// Replaces the stored channels of the source, then sends all the stored channels with NewChannels().
 void RadioBackend::ReplaceChannelsAsync(const Song::Source source, const RadioChannelList &channels) {
   QMetaObject::invokeMethod(this, [this, source, channels]() { ReplaceChannels(source, channels); }, Qt::QueuedConnection);
 }

@@ -30,8 +30,6 @@
 struct _GCancellable;
 struct CredentialsBackendLibSecretGuard;
 
-// Stores passwords in the Secret Service (GNOME Keyring, KeePassXC, etc.) using the asynchronous libsecret API.
-// libsecret calls the callbacks in the thread iterating the default GLib main context, the results are passed back to the thread of this object.
 class CredentialsBackendLibSecret : public CredentialsBackendInterface {
   Q_OBJECT
 

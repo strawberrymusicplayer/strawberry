@@ -68,7 +68,6 @@ class JellyfinBaseRequest : public JsonBaseRequest {
 
   QUrl CreateUrl(const QString &ressource_path) const;
 
-  // Keep the base class overloads visible, they are hidden by the overloads below otherwise.
   using HttpBaseRequest::CreateGetRequest;
   using HttpBaseRequest::CreatePostRequest;
 

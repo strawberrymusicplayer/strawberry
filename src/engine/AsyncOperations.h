@@ -11,8 +11,6 @@
 #pragma warning(push)
 #pragma warning(disable : 4100)
 
-// eg. TOperation   = IAsyncOperationWithProgress<UINT32, UINT32>
-// eg. THandler     = IAsyncOperationWithProgressCompletedHandler<UINT, UINT>
 template<typename TOperation, typename THandler>
 class AsyncEventDelegate
     : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::RuntimeClassType::Delegate>, THandler, Microsoft::WRL::FtmBase> {
@@ -32,7 +30,6 @@ class AsyncEventDelegate
     _In_ AsyncStatus status) {
     HRESULT hr = S_OK;
 
-    // if we completed successfully, then there is no need for getting hresult
     if (status != AsyncStatus::Completed) {
       Microsoft::WRL::ComPtr<TOperation> spOperation(pOperation);
       Microsoft::WRL::ComPtr<IAsyncInfo> spAsyncInfo;

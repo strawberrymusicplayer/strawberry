@@ -50,18 +50,16 @@ using GstStrawberryFastSpectrumOutputCallback = std::function<void(double *magni
 struct GstStrawberryFastSpectrum {
   GstAudioFilter parent;
 
-  // Properties
-  guint64 interval;            // How many nanoseconds between emits
-  guint64 frames_per_interval; // How many frames per interval
+  guint64 interval;
+  guint64 frames_per_interval;
   guint64 frames_todo;
-  guint bands;                 // Number of spectrum bands
-  gboolean multi_channel;      // Send separate channel results
+  guint bands;
+  gboolean multi_channel;
 
-  guint64 num_frames;          // Frame count (1 sample per channel) since last emit
-  guint64 num_fft;             // Number of FFTs since last emit
-  GstClockTime message_ts;     // Starttime for next message
+  guint64 num_frames;
+  guint64 num_fft;
+  GstClockTime message_ts;
 
-  // <private>
   bool channel_data_initialized;
   double *input_ring_buffer;
   double *fft_input;

@@ -29,16 +29,13 @@
 namespace Utilities {
 
 struct LRCLine {
-  uint time;  // Absolute time in milliseconds.
+  uint time;
   QString text;
 };
 using LRCLines = QList<LRCLine>;
 
-// Parses LRC into lines sorted by time, with lines that have multiple timestamps expanded and the offset tag applied.
-// Returns an empty list for empty input, and std::nullopt if the LRC is invalid.
 std::optional<LRCLines> ParseLRC(const QString &lrc);
 
-// Returns the filename of the LRC file next to the media file, the existing one if there is one, otherwise the one to create.
 QString LRCFilename(const QString &media_filename);
 
 }  // namespace Utilities

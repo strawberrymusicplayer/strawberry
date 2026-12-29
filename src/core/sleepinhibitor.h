@@ -34,9 +34,6 @@ class QTimer;
 class QDBusPendingCallWatcher;
 class QDBusServiceWatcher;
 
-// Prevents the system from suspending while playing, so playback is not stopped by the automatic sleep on idle.
-// The inhibitor is requested through the XDG desktop portal, falling back to org.freedesktop.PowerManagement and then systemd-logind.
-// Only sleep is inhibited, the screen can still be turned off and locked.
 class SleepInhibitor : public QObject {
   Q_OBJECT
 

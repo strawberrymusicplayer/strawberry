@@ -27,7 +27,6 @@ class QWidget;
 
 namespace Utilities {
 
-// Opens the directories of the files in the file browser, the parent is the window for the dialogs asking about many directories.
 void OpenInFileBrowser(const QList<QUrl> &urls, QWidget *parent = nullptr);
 
 }  // namespace Utilities

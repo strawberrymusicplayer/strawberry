@@ -92,6 +92,7 @@ QString MaybeDecryptApiCredential(const QString &value) {
 
 }
 
+// Returns the API credential decrypted with the key from the passphrase, or an empty string when it can't be decrypted, like with another key than the one it was encrypted with.
 QString DecryptApiCredential(const QString &value, const QByteArray &passphrase) {
 
   if (!value.startsWith(QLatin1String(kEncryptedApiCredentialPrefix))) {

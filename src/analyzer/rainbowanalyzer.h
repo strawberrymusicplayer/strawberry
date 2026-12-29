@@ -72,7 +72,6 @@ class RainbowAnalyzer : public AnalyzerBase {
   static const int kFrameCount[];
   static const int kSleepingHeight[];
 
-  // The index into the arrays with the sizes and pictures for the type.
   static int Index(const RainbowType _rainbowtype) { return static_cast<int>(_rainbowtype); }
 
   inline QRect SourceRect(const RainbowType _rainbowtype) const {
@@ -92,34 +91,23 @@ class RainbowAnalyzer : public AnalyzerBase {
   }
 
  private:
-  // "constants" that get initialized in the constructor
   float band_scale_[kRainbowBands]{};
   QPen colors_[kRainbowBands];
 
-  // Rainbow Nyancat & Dash
   QPixmap cat_dash_[2];
 
-  // For the cat or dash animation, only running while the analyzer is shown.
   QBasicTimer frame_timer_;
   int frame_;
 
-  // The y positions of each point on the rainbow.
   float history_[kHistorySize * kRainbowBands]{};
 
-  // A cache of the last frame's rainbow,
-  // so it can be used in the next frame.
   QPixmap buffer_[2];
   int current_buffer_;
 
-  // Geometry information that's updated on resize:
-  // The width of the widget minus the space for the cat
   int available_rainbow_width_;
 
-  // X spacing between each point in the polyline.
   int px_per_frame_;
 
-  // Amount the buffer_ is shifted to the left (off the edge of the widget)
-  // to make the rainbow extend from 0 to available_rainbow_width_.
   int x_offset_;
 
   QBrush background_brush_;

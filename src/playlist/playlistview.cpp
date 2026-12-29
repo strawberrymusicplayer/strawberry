@@ -708,6 +708,7 @@ void PlaylistView::drawRow(QPainter *painter, const QStyleOptionViewItem &option
 
 }
 
+// Returns the column of the current cell when it's in the row and the playlist has focus, otherwise -1.
 int PlaylistView::FocusColumn(const QModelIndex &idx) const {
 
   const QModelIndex current = currentIndex();
@@ -1083,6 +1084,7 @@ void PlaylistView::leaveEvent(QEvent *e) {
 
 }
 
+// Returns whether the button is the back or forward button, which skip to the previous or next song.
 bool PlaylistView::IsSkipButton(const Qt::MouseButton button) const {
 
   // The smart playlist search preview has no edit triggers, and doesn't control the player.
@@ -1837,6 +1839,8 @@ void PlaylistView::AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResu
 
 }
 
+// Save image as the background_image_ after applying some modifications (opacity, ...).
+// Should be used instead of modifying background_image_ directly
 void PlaylistView::set_background_image(const QImage &image) {
 
   // Save previous image, for fading.

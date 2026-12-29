@@ -36,14 +36,11 @@ class Windows7ThumbBar : public QObject {
   Q_OBJECT
 
  public:
-  // Creates a list of buttons in the taskbar icon for this window.
   explicit Windows7ThumbBar(QWidget *widget = nullptr);
   ~Windows7ThumbBar() override;
 
-  // You must call this in the parent widget's constructor before returning to the event loop.  If an action is nullptr it becomes a spacer.
   void SetActions(const QList<QAction*> &actions);
 
-  // Call this from the parent's winEvent() function.
   void HandleWinEvent(MSG *msg);
 
  private:

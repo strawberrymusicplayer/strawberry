@@ -20,7 +20,6 @@
 #ifndef LYRICSSEARCHTYPE_H
 #define LYRICSSEARCHTYPE_H
 
-// What to search for in the lyrics tabs of the song editors.
 enum class LyricsSearchType {
   Lyrics = 0,
   SyncedLyrics = 1,

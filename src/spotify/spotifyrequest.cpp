@@ -371,6 +371,7 @@ void SpotifyRequest::ArtistsSearch() {
 
 }
 
+// Returns the limit for the page of the search at the offset, 0 for no limit, or -1 when the search limit is reached.
 int SpotifyRequest::SearchRequestLimit(const int search_limit, const int offset) {
 
   if (search_limit <= 0) return 0;
@@ -558,6 +559,7 @@ void SpotifyRequest::ArtistsReplyReceived(QNetworkReply *reply, const int limit_
 
 }
 
+// Returns the cursor for the next page of followed artists, which are paged with a cursor instead of an offset, or an empty string when it's the last page.
 QString SpotifyRequest::NextArtistsCursor(const QJsonObject &object_artists) {
 
   // The next URL is null on the last page.

@@ -423,6 +423,7 @@ void CollectionManager::SongsRatingChanged(const SongList &songs, const bool sav
 
 }
 
+// Saves lyrics found automatically for a collection song, to the tags if enabled in the settings, otherwise to the database only.
 void CollectionManager::SaveLyrics(const Song &song, const QString &lyrics, const QString &synced_lyrics) {
 
   if (!song.is_local_collection_song() || song.id() == -1 || (lyrics.isEmpty() && synced_lyrics.isEmpty())) return;

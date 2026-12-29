@@ -45,15 +45,10 @@ class MoodbarLoader : public QObject {
   ~MoodbarLoader() override;
 
   enum class LoadStatus {
-    // The URL isn't a local file or the moodbar plugin was not available -
-    // moodbar data can never be loaded.
     CannotLoad,
 
-    // Moodbar data was loaded and returned.
     Loaded,
 
-    // Moodbar data will be loaded in the background, a MoodbarPipeline
-    // was returned that you can connect to the Finished() signal on.
     WillLoadAsync
   };
 
@@ -71,9 +66,7 @@ class MoodbarLoader : public QObject {
 
   LoadResult Load(const QUrl &url, const bool has_cue);
 
-  // Saves the moodbar data of the file in the cache, the saving is cancelled when the data isn't written.
   static bool SaveToCache(QAbstractNetworkCache *cache, const QString &filename, const QByteArray &data);
-  // Saves the moodbar data in the mood file, which is replaced when all the data is written.
   static bool SaveMoodFile(const QString &mood_filename, const QByteArray &data);
 
  private:

@@ -96,6 +96,7 @@ QNetworkReply *PlexBaseRequest::CreateGetRequest(const QString &ressource_path, 
 
 }
 
+// Requests an image from the server, the token is sent in a header, so it's not part of the URL.
 QNetworkReply *PlexBaseRequest::CreateImageRequest(const QUrl &url) const {
 
   QNetworkRequest network_request = CreateNetworkRequest(url);

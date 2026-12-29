@@ -46,6 +46,7 @@ void PlaylistFilter::sort(int column, Qt::SortOrder order) {
   sourceModel()->sort(column, order);
 }
 
+// Public so Playlist::NextVirtualIndex and friends can get at it.
 bool PlaylistFilter::filterAcceptsRow(const int source_row, const QModelIndex &source_parent) const {
 
   Playlist *playlist = qobject_cast<Playlist*>(sourceModel());

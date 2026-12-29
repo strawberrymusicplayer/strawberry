@@ -277,6 +277,7 @@ void Player::PlaylistsLoaded() {
 
 }
 
+// Returns false when the playlist of the saved playback isn't open anymore.
 bool Player::ResumePlayback() {
 
   qLog(Debug) << "Resuming playback";
@@ -468,6 +469,7 @@ void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
 
 void Player::Next() { NextInternal(EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Always); }
 
+// Called regularly with the position while playing.
 void Player::TrackPositionChanged(const int position) {
 
   // The engine plays the previous track while the current track is still loading, only count the current track.
@@ -507,6 +509,7 @@ void Player::NextInternal(const EngineBase::TrackChangeFlags change, const Playl
 
 }
 
+// Play the next item on the playlist - disregarding radio stations like last.fm that might have more tracks.
 void Player::NextItem(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll) {
 
   pause_time_ = QDateTime();
@@ -558,6 +561,7 @@ void Player::NextItem(const EngineBase::TrackChangeFlags change, const Playlist:
 
 }
 
+// Plays the next track if NextItem() is waiting for items of a dynamic playlist.
 void Player::DynamicItemsGenerated() {
 
   if (!next_item_playlist_) return;
@@ -633,6 +637,7 @@ void Player::PlayPlaylistInternal(const EngineBase::TrackChangeFlags change, con
 
 }
 
+// Returns true if we were supposed to stop after this track.
 bool Player::HandleStopAfter(const Playlist::AutoScroll autoscroll) {
 
   // When stopped there is nothing to stop after, so Next plays the next track.
@@ -722,6 +727,7 @@ void Player::PlayPause(const quint64 offset_nanosec, const Playlist::AutoScroll 
 
 }
 
+// Returns the state of the current track, also while its URL is loading, when the engine still has the state of the previous track.
 EngineBase::State Player::PlaybackState() const {
 
   if (current_track_loading_url_.isEmpty()) return engine_->state();
@@ -736,6 +742,7 @@ EngineBase::State Player::PlaybackState() const {
 
 }
 
+// Pauses or continues while the URL of the current track is loading, so the track starts paused or playing when it's loaded.
 void Player::PauseLoadingTrack() {
 
   // HandleLoadResult() uses this when the URL finished loading.

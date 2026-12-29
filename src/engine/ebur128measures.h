@@ -23,8 +23,8 @@
 #include <optional>
 
 struct EBUR128Measures {
-  std::optional<double> loudness_lufs;  // Global integrated loudness
-  std::optional<double> range_lu;       // Loudness Range
+  std::optional<double> loudness_lufs;
+  std::optional<double> range_lu;
 };
 
 #endif  // EBUR128MEASURES_H

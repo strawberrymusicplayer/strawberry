@@ -54,10 +54,8 @@ class SettingsPage : public QWidget {
 
   void Init(QWidget *ui_widget);
 
-  // Return false to grey out the page's item in the list.
   virtual bool IsEnabled() const { return true; }
 
-  // Return true when the page needs to be saved for changes which are not made in its widgets, for example a setting on another page which it depends on, the pages are saved in order.
   virtual bool IsChanged() const { return false; }
 
   virtual void Load() = 0;
@@ -66,7 +64,6 @@ class SettingsPage : public QWidget {
   void Reject();
   void Apply();
 
-  // The dialog that this page belongs to.
   SettingsDialog *dialog() const { return dialog_; }
 
   bool exiting() const;

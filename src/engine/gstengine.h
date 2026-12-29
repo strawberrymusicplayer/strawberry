@@ -95,16 +95,12 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
  public Q_SLOTS:
   void ReloadSettings() override;
 
-  // Set whether stereo balancer is enabled
   void SetStereoBalancerEnabled(const bool enabled) override;
 
-  // Set Stereo balance, range -1.0f..1.0f
   void SetStereoBalance(const float value) override;
 
-  // Set whether equalizer is enabled
   void SetEqualizerEnabled(const bool enabled) override;
 
-  // Set equalizer preamp and gains, range -100..100. Gains are 10 values.
   void SetEqualizerParameters(const int preamp, const QList<int> &band_gains) override;
 
   void AddBufferConsumer(GstBufferConsumer *consumer);
@@ -181,11 +177,9 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   int equalizer_preamp_;
   QList<int> equalizer_gains_;
 
-  // Hack to stop seeks happening too often
   QTimer *seek_timer_;
   bool waiting_to_seek_;
   quint64 seek_pos_;
-  // The pipeline and its track the waiting seek is for, it's not applied to another pipeline or track.
   int seek_pipeline_id_;
   int seek_track_changes_;
 
@@ -205,9 +199,7 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   bool delayed_state_pause_;
   quint64 delayed_state_offset_nanosec_;
 
-  // Counts the requests to play, so the completion of an older request, which can finish after a newer one, is not reported.
   int play_request_id_;
-  // Counts the pauses and unpauses, so the completion of an older request to play, which finished after one, doesn't report its state over it.
   int pause_request_id_;
 };
 

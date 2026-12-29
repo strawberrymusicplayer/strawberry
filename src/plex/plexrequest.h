@@ -50,14 +50,9 @@ class PlexRequest : public PlexBaseRequest {
 
   void GetLibrarySections();
 
-  // The cover URLs and the cache filenames, these don't need a request, so they can be tested.
-  // Returns the image ID from the thumb path of a Plex cover URL, which is used in the cache filename, or an empty string if it's not a Plex cover URL.
   static QString CoverImageId(const QUrl &cover_url);
-  // Returns the cover URL for the thumb path on the server, without a query, so it never includes an access token.
   static QUrl CoverUrl(const QUrl &server_url, const QString &thumb);
-  // Updates a saved cover URL to the current server, for a cover which was not downloaded, or a downloaded cover which is not in the cache anymore.
   static QUrl CoverUrlForServer(const QUrl &cover_url, const QUrl &server_url);
-  // Returns the cache directory for the covers of the server, each server has its own directory, since different servers can have the same thumb paths.
   static QString CoverCacheDir(const QString &server_machine_identifier, const QUrl &server_url);
 
   qint64 newest_updated_at() const { return newest_updated_at_; }
@@ -114,7 +109,7 @@ class PlexRequest : public PlexBaseRequest {
   int album_covers_received_;
 
   SongMap songs_;
-  QSet<QString> rejected_song_ids_;  // Songs the server counts, but which could not be parsed.
+  QSet<QString> rejected_song_ids_;
   QStringList errors_;
   QList<QNetworkReply*> replies_;
 };

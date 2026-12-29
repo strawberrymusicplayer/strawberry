@@ -49,23 +49,18 @@ class CollectionQuery : public SqlQuery {
   QStringList where_clauses() const { return where_clauses_; }
   QVariantList bound_values() const { return bound_values_; }
 
-  // Sets contents of SELECT clause on the query (list of columns to get).
   void SetColumnSpec(const QString &column_spec) { column_spec_ = column_spec; }
 
-  // Sets an ORDER BY clause on the query.
   void SetOrderBy(const QString &order_by) { order_by_ = order_by; }
 
   void SetWhereClauses(const QStringList &where_clauses) { where_clauses_ = where_clauses; }
 
-  // Adds a fragment of WHERE clause. When executed, this Query will connect all the fragments with AND operator.
-  // Please note that IN operator expects a QStringList as value.
   void AddWhere(const QString &column, const QVariant &value, const QString &op = QStringLiteral("="));
 
   void SetBoundValues(const QVariantList &bound_values) { bound_values_ = bound_values; }
   void AddCompilationRequirement(const bool compilation);
   void AddAlbumRequirement(const QString &effective_albumartist, const QString &album);
 
-  // Matches the songs of albums without an album artist, these are compilations or albums without an artist, they are listed like that by CollectionBackend::GetAlbums().
   static constexpr char kNoAlbumArtistWhereClause[] = "(compilation_effective = 1 OR effective_albumartist = '')";
 
  private:

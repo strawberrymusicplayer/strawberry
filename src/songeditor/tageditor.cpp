@@ -860,6 +860,7 @@ void TagEditor::ShowCover() {
 
 }
 
+// Returns the rows of the selected songs, and the songs of the album when the selected songs are from one album, since the cover is for the album.
 QList<int> TagEditor::CoverUpdateRows() const {
 
   QList<int> rows;
@@ -926,6 +927,7 @@ void TagEditor::UpdateCover(const QList<int> &rows, const UpdateCoverAction cove
 
 }
 
+// Restores the cover of the song when saving the new cover failed, or a cover file to delete changed, the cover is not changed.
 void TagEditor::RestoreOriginalCover(Data &tag_data) {
 
   // UpdateCover() changed the cover when it was chosen, also a cover cleared or unset before choosing the new cover, so all of the cover is restored.
@@ -1344,6 +1346,8 @@ void TagEditor::SongSaveTagsComplete(TaggerReplyPtr reply, const QString &filena
 
 }
 
+// Updates the cover of the saved song, then the collection is updated when all songs are saved.
+// The cover action only changes the cover of the song when the cover was saved to the tags, otherwise the cover was already set on the song when saving.
 void TagEditor::SongSaveTagsFinished(const bool success, const QString &error, const QString &filename, Song song, const UpdateCoverAction cover_action, const bool cover_saved_to_tags, const Song &song_lyrics_not_in_tags) {
 
   if (success) {

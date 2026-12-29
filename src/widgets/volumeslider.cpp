@@ -159,6 +159,7 @@ void VolumeSlider::paintEvent(QPaintEvent *e) {
 
 }
 
+// The start and the end of the volume track in the widget, the artwork is scaled to the widget width.
 int VolumeSlider::trackLeft() const {
 
   return qRound(static_cast<double>(kArtworkTrackLeft * width()) / kArtworkWidth);

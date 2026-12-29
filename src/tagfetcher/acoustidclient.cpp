@@ -83,6 +83,7 @@ QString ApiKey() {
 
 }  // namespace
 
+// Was an API key compiled in (i.e. was ACOUSTID_API_KEY defined)? Used by AcoustidSettingsPage to decide whether to show the "use custom API key" checkbox.
 bool AcoustidClient::HasCompiledApiKey() {
 #ifdef ACOUSTID_API_KEY
   return true;
@@ -109,8 +110,12 @@ AcoustidClient::~AcoustidClient() {
 
 }
 
+// Network requests will be aborted after this interval.
 void AcoustidClient::SetTimeout(const int msec) { timeouts_->SetTimeout(msec); }
 
+// Starts a request and returns immediately.  Finished() will be emitted later with the same ID.
+// AcoustID allows 3 requests per second, so the requests are queued and sent one at a time with a delay.
+// Returns false (and sets error) without starting anything if no AcoustID API key is configured.
 bool AcoustidClient::Start(const int id, const QString &fingerprint, const int duration_msec, QString &error) {
 
   const QString api_key = ApiKey();
@@ -168,6 +173,7 @@ void AcoustidClient::FlushRequests() {
 
 }
 
+// Cancels the request with the given ID.  Finished() will never be emitted for that ID.  Does nothing if there is no request with the given ID.
 void AcoustidClient::Cancel(const int id) {
 
   pending_requests_.removeIf([id](const PendingRequest &pending_request) { return pending_request.id == id; });
@@ -181,6 +187,7 @@ void AcoustidClient::Cancel(const int id) {
 
 }
 
+// Cancels all requests.  Finished() will never be emitted for any pending requests.
 void AcoustidClient::CancelAll() {
 
   // The timer is kept active, so a new request is still sent after the delay.

@@ -64,6 +64,9 @@ using std::make_shared;
 
 StyleSheetLoader::StyleSheetLoader(QObject *parent) : QObject(parent) {}
 
+// Sets the given stylesheet on the given widget.
+// If the stylesheet contains strings like %palette-[role], these get replaced with actual palette colours.
+// The stylesheet is reloaded when the widget's palette changes.
 void StyleSheetLoader::SetStyleSheet(QWidget *widget, const QString &filename) {
 
   // Load the file

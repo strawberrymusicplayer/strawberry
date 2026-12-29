@@ -692,6 +692,7 @@ void Mpris2::Play() {
 
 }
 
+// Returns the position in nanoseconds to seek to for a seek by the offset in microseconds from a D-Bus client, limited to the start and the end of the song.
 quint64 Mpris2::SeekPositionNanosec(const qint64 position_nanosec, const qint64 length_nanosec, const qint64 offset_usec) {
 
   // The offset is added in microseconds and limited to the length before it's converted to nanoseconds, since a large offset from a D-Bus client would overflow.

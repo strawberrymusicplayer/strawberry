@@ -344,6 +344,7 @@ JsonBaseRequest::JsonObjectResult OpenTidalCoverProvider::ParseJsonObject(QNetwo
 
 }
 
+// Returns true if a failed request should be sent again with a new access token, retried is set so it's only done once for each request.
 bool OpenTidalCoverProvider::RetryWithNewAccessToken(const QNetworkReply *reply, bool &retried) const {
 
   // The access token is cleared when a request is rejected, so the request was sent with the current one when it failed for another reason.

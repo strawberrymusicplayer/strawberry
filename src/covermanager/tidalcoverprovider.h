@@ -55,7 +55,6 @@ class TidalCoverProvider : public JsonCoverProvider {
  private:
   JsonObjectResult ParseJsonObject(QNetworkReply *reply);
   void Error(const QString &error, const QVariant &debug = QVariant()) override;
-  // The service is only created while it's enabled, so it's looked up each time it's used.
   TidalServicePtr service() const;
 
  private:

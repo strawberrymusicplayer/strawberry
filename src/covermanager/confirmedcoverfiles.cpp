@@ -37,12 +37,15 @@ ConfirmedCoverFiles::ConfirmedCoverFiles(const QStringList &filenames) {
 
 }
 
+// Returns true when the user confirmed deleting the file, and the file is unchanged since.
+// A file which can't be read is not handled as unchanged.
 bool ConfirmedCoverFiles::contains(const QString &filename) const {
 
   return files_.contains(filename) && contains(filename, ContentHash(filename));
 
 }
 
+// The same with the hash of the content of the file from ContentHash(), so a file shared by many songs is only read once.
 bool ConfirmedCoverFiles::contains(const QString &filename, const QByteArray &content_hash) const {
 
   const QMap<QString, QByteArray>::const_iterator it = files_.constFind(filename);
@@ -50,6 +53,7 @@ bool ConfirmedCoverFiles::contains(const QString &filename, const QByteArray &co
 
 }
 
+// Returns an empty hash when the file can't be read.
 QByteArray ConfirmedCoverFiles::ContentHash(const QString &filename) {
 
   QFile file(filename);

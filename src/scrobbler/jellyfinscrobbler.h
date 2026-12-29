@@ -96,12 +96,12 @@ class JellyfinScrobbler : public ScrobblerService {
   const SharedPtr<Player> player_;
   bool enabled_;
   Song song_playing_;
-  QString current_song_id_;  // The Jellyfin song that is current in the playlist, empty for other songs.
-  bool new_play_;  // The current song started while reporting was active, UpdateNowPlaying() makes its playback start pending.
-  bool start_pending_;  // Playback start of song_playing_ is reported when the engine plays it.
-  bool playback_reported_;  // Playback start of song_playing_ was reported, and stop was not reported yet.
+  QString current_song_id_;
+  bool new_play_;
+  bool start_pending_;
+  bool playback_reported_;
   bool paused_;
-  qint64 position_nanosec_;  // Playback position of the playing track when position_timer_ was started.
+  qint64 position_nanosec_;
   QElapsedTimer position_timer_;
   QTimer timer_playback_progress_;
   QTimer timer_resync_position_;

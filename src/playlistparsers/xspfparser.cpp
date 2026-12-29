@@ -85,6 +85,7 @@ ParserBase::LoadResult XSPFParser::Load(QIODevice *device, const QString &playli
 
 }
 
+// Locations are URIs, a URL with a scheme, or a relative path which is percent encoded.
 QString XSPFParser::EncodeLocation(const QUrl &url, const QDir &dir, const PlaylistSettings::PathType path_type) {
 
   if (!url.isLocalFile()) return QString::fromLatin1(url.toEncoded());

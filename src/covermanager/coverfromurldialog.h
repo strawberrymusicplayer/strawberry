@@ -37,7 +37,6 @@ class QNetworkReply;
 class NetworkAccessManager;
 class Ui_CoverFromURLDialog;
 
-// Controller for a dialog which fetches covers from the given URL.
 class CoverFromURLDialog : public QDialog {
   Q_OBJECT
 
@@ -45,7 +44,6 @@ class CoverFromURLDialog : public QDialog {
   explicit CoverFromURLDialog(SharedPtr<NetworkAccessManager> network, QWidget *parent = nullptr);
   ~CoverFromURLDialog() override;
 
-  // Opens the dialog. This returns an image found at the URL chosen by user or null image if the dialog got rejected.
   AlbumCoverImageResult Exec();
 
  public Q_SLOTS:

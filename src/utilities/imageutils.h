@@ -31,14 +31,12 @@
 class ImageUtils {
 
  public:
-  // Whether a scaled image which isn't square is padded with transparency to the square size.
   enum class Padding {
     None,
     Pad,
   };
 
   static const QStringList &SupportedImageFormats();
-  // Returns true when the image reader supports the MIME type, or the format name, like "jpeg", the case doesn't matter.
   static bool IsSupportedImageType(const QString &type);
   static QByteArray SaveImageToJpegData(const QImage &image);
   static QByteArray FileToJpegData(const QString &filename);

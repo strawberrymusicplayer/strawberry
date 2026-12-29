@@ -38,8 +38,6 @@
 
 class WaveformBuilder;
 
-// Decodes a single local music file to native-rate mono S16LE PCM via a GStreamer appsink pre-pass on a worker thread, feeding each decoded buffer to a WaveformBuilder.
-// On EOS the builder produces a versioned min/max envelope blob, exposed via data(); Finished(true) is emitted on success.
 class WaveformPipeline : public QObject {
   Q_OBJECT
 
@@ -50,14 +48,10 @@ class WaveformPipeline : public QObject {
   bool success() const { return success_; }
   const QByteArray &data() const { return data_; }
 
-  // Calls the callback once in the thread of the context object when the pipeline finished, also when it finished already.
-  // Connecting to Finished directly misses the signal when the pipeline finished before connecting.
   void NotifyFinished(QObject *context, const std::function<void()> &callback);
 
   Q_INVOKABLE void Start();
 
-  // Tears down the GStreamer pipeline synchronously.
-  // Must be invoked on the worker thread (where the pipeline lives), e.g. via a BlockingQueuedConnection from WaveformLoader's destructor, so an in-flight decode is stopped on its own thread instead of being abandoned or torn down on the GUI thread.
   Q_INVOKABLE void Shutdown();
 
  Q_SIGNALS:

@@ -26,7 +26,6 @@
 namespace Utilities {
 
 QString MimeTypeFromData(const QByteArray &data);
-// Returns the MIME type of a Content-Type header, without the parameters, like "; charset=utf-8", and with the name of the MIME type instead of an alias, also "image/jpeg" for the non-standard "image/jpg".
 QString MimeTypeFromContentType(const QString &content_type);
 
 }  //  namespace Utilities

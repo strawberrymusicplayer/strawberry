@@ -162,6 +162,7 @@ void CollectionModel::Reset() {
   ScheduleReset();
 }
 
+// Waits until the songs which are loaded are loaded, like before the tables are removed.
 void CollectionModel::WaitForLoadingSongs() {
 
   // The songs are loaded in the thread pool, the task has the backend, so it also loads the songs after the model was deleted.
@@ -221,6 +222,7 @@ void CollectionModel::ResetInternal() {
 
 }
 
+// Returns the index of the song with the given ID, or an invalid index if it isn't in the model.
 QModelIndex CollectionModel::IndexOfSong(const int song_id) const {
 
   const QMap<int, CollectionItem*>::const_iterator it = song_nodes_.constFind(song_id);
@@ -1200,6 +1202,7 @@ void CollectionModel::LoadSongsFromSqlAsync() {
 
 }
 
+// Runs in a thread pool, so it doesn't use the model, which can be deleted while the songs are loaded.
 SongList CollectionModel::LoadSongsFromSql(const SharedPtr<CollectionBackend> backend) {
 
   SongList songs;

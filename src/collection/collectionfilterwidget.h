@@ -70,7 +70,6 @@ class CollectionFilterWidget : public QWidget {
 
   QMenu *menu() const { return collection_menu_; }
   void AddMenuAction(QAction *action);
-  // Adds a tool button between the search field and the options button, with the same style and icon size as the options button.
   void AddButton(QToolButton *button);
 
   void SetSettingsGroup(const QString &group);

@@ -54,12 +54,11 @@ class JellyfinScrobbleRequest;
 class JellyfinFavoriteRequest;
 class JellyfinUrlHandler;
 
-// A favorite artist, album or song to add or remove.
 struct JellyfinFavoriteChange {
   int catalog;
   QString item_id;
   bool add;
-  bool retry;  // Sent again after logging in, because the access token was rejected.
+  bool retry;
 };
 using JellyfinFavoriteChangeList = QList<JellyfinFavoriteChange>;
 
@@ -81,9 +80,8 @@ class JellyfinService : public StreamingService {
 
   static const Song::Source kSource;
 
-  // The favorite artists, albums and songs catalogs shown by the streaming view.
   enum CatalogType {
-    CatalogNone = 0,  // For example a search.
+    CatalogNone = 0,
     CatalogArtists = 1,
     CatalogAlbums = 2,
     CatalogSongs = 4,
@@ -96,7 +94,6 @@ class JellyfinService : public StreamingService {
 
   SharedPtr<CredentialsManager> credentials_manager() const { return credentials_manager_; }
 
-  // Starts a login if needed and allowed, returns true if a login is in flight and AuthFinished will be emitted.
   bool EnsureLogin();
 
   QUrl server_url() const { return server_url_; }
@@ -113,29 +110,21 @@ class JellyfinService : public StreamingService {
 
   QString CreateAuthorizationHeader(const bool with_token = false) const;
 
-  // Requests use QNetworkRequest::UserVerifiedRedirectPolicy, this only follows redirects to the same server.
   static void HandleRedirects(QNetworkReply *reply);
   static QString RedirectRefusedError(QNetworkReply *reply);
 
-  // The URL of a resource path on the server, the server URL can have a path.
   static QUrl ServerUrl(const QUrl &server_url, const QString &ressource_path);
 
-  // Saves the server and user of the stored favorites in the settings, when they're not saved yet.
-  // Called before the server and user are changed in the settings, since favorites from before they were saved would otherwise be kept when they're changed while Jellyfin is disabled.
   static void SaveFavoritesAccount();
 
-  // The server accepted the access token, it's checked again before playing when it was not used for a while.
   void TokenValidated();
   bool TokenNeedsValidation() const;
-  // Check the access token before the next song plays, for example after playing a song failed.
   void TokenNeedsCheck() { token_validated_timer_.invalidate(); }
-  // Checks that the server still accepts the access token and logs in again if not, TokenValidationFinished or AuthFinished is emitted.
   void ValidateToken();
 
   void Reauthenticate(const QString &rejected_access_token = QString());
   bool Unauthorized(const QString &rejected_access_token, const int catalog);
 
-  // The settings page saved a new password, read it again on the next settings reload.
   void PasswordSaved() { password_saved_ = true; }
 
   SharedPtr<CollectionBackend> artists_collection_backend() override;
@@ -166,10 +155,8 @@ class JellyfinService : public StreamingService {
 
  Q_SIGNALS:
   void ScrobbleError(const QString &error);
-  // A login finished, successful or not, named differently from StreamingService::LoginFinished(), which has another meaning.
   void AuthFinished();
   void TokenValidationFinished();
-  // Playback reports were dropped, for example when the server changed, the scrobbler stops reporting the playing song.
   void PlaybackReportsCleared();
 
  private Q_SLOTS:
@@ -203,14 +190,13 @@ class JellyfinService : public StreamingService {
   void SendPendingFavoriteChanges();
 
  private:
-  // True while the password is being read from the credentials manager, logins wait until it's loaded.
   bool password_loading() const { return static_cast<bool>(read_password_reply_); }
 
   struct AuthReply {
     AuthReply() : credentials_rejected(false), network_error(false) {}
     QString error;
     bool credentials_rejected;
-    bool network_error;  // The server could not be reached or had an error, this doesn't count towards the server's lockout of the account.
+    bool network_error;
     QString access_token;
     QString user_id;
   };
@@ -245,8 +231,6 @@ class JellyfinService : public StreamingService {
   void EmitTestResult(const QString &error);
   void FlushPendingScrobbles();
 
-  // A playback report that arrived while the service was not yet authenticated.
-  // It is buffered and sent once a login completes.
   struct PendingScrobbleRequest {
     enum class Type : int {
       Start,
@@ -278,7 +262,7 @@ class JellyfinService : public StreamingService {
   JellyfinRequestPtr search_request_;
   SharedPtr<JellyfinScrobbleRequest> scrobble_request_;
   JellyfinFavoriteRequest *favorite_request_;
-  JellyfinFavoriteChangeList pending_favorite_changes_;  // Changes waiting for a login.
+  JellyfinFavoriteChangeList pending_favorite_changes_;
 
   QTimer *timer_search_delay_;
   int pending_search_id_;
@@ -290,12 +274,12 @@ class JellyfinService : public StreamingService {
   QUrl server_url_;
   QString username_;
   QString password_;
-  QString password_backend_;  // The credentials backend which was selected when the password was read.
+  QString password_backend_;
   mutable QString device_id_;
-  QString failed_password_;  // The password of the last failed login, setting it again doesn't allow automatic logins again.
+  QString failed_password_;
   QString access_token_;
   QString user_id_;
-  QUrl authenticated_server_url_;  // Normalized server URL and username the access token belongs to.
+  QUrl authenticated_server_url_;
   QString authenticated_username_;
   bool http2_;
   bool verify_certificate_;
@@ -308,28 +292,28 @@ class JellyfinService : public StreamingService {
   QList<QNetworkReply*> replies_;
 
   bool login_in_flight_;
-  QUrl login_server_url_;  // Server URL and credentials of the login in flight.
+  QUrl login_server_url_;
   QString login_username_;
   QString login_password_;
-  bool login_test_pending_;  // A settings test is waiting for the login in flight.
-  bool login_queued_;  // The configured server or credentials changed while a login was in flight.
+  bool login_test_pending_;
+  bool login_queued_;
   bool login_queued_test_;
-  QNetworkReply *test_login_reply_;  // A settings test of another server or other credentials.
-  bool login_rejected_;  // The configured credentials were rejected, don't log in automatically until they change.
-  QElapsedTimer token_validated_timer_;  // Started when the server accepted the access token.
+  QNetworkReply *test_login_reply_;
+  bool login_rejected_;
+  QElapsedTimer token_validated_timer_;
   QNetworkReply *token_validation_reply_;
-  QElapsedTimer login_failed_timer_;  // Started on a failed login, automatic logins wait a while after a failure.
-  int catalog_401_logins_;  // Logins after catalog or search 401s without a successful load in between.
+  QElapsedTimer login_failed_timer_;
+  int catalog_401_logins_;
   bool password_saved_;
 
   CredentialsReplyPtr read_password_reply_;
-  bool login_after_password_load_;  // A login was requested while the password was being read.
+  bool login_after_password_load_;
   bool login_after_password_load_test_;
   QQueue<PendingScrobbleRequest> pending_scrobble_requests_;
 
   bool reauthenticating_;
-  int pending_catalogs_;  // The catalogs to load when the login in progress finished.
-  bool search_after_login_;  // A search is waiting for a login to finish.
+  int pending_catalogs_;
+  bool search_after_login_;
 };
 
 using JellyfinServicePtr = SharedPtr<JellyfinService>;

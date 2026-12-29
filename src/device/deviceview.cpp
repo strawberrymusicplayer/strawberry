@@ -444,6 +444,7 @@ DeviceView::StorageSongsList DeviceView::GetSelectedSongsByStorage() const {
 
 }
 
+// Adds the songs to the songs of the storage in the list, there's one entry for each storage.
 void DeviceView::AddStorageSongs(StorageSongsList &storage_songs_list, const SharedPtr<MusicStorage> &storage, const SongList &songs) {
 
   if (!storage || songs.isEmpty()) return;

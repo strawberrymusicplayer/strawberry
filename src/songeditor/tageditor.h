@@ -59,7 +59,6 @@ class TrackSelectionDialog;
 class TagFetcher;
 #endif
 
-// Edits the tags, the cover, the lyrics and the synchronized lyrics of songs.
 class TagEditor : public SongEditor {
   Q_OBJECT
 
@@ -80,7 +79,6 @@ class TagEditor : public SongEditor {
   bool eventFilter(QObject *o, QEvent *e) override;
   void showEvent(QShowEvent *e) override;
 
-  // SongEditor
   QString SettingsGroup() const override;
   void Save() override;
   void UpdateSelection(const QModelIndexList &indexes) override;
@@ -108,11 +106,9 @@ class TagEditor : public SongEditor {
 
  private:
   Song *GetFirstSelected();
-  // Returns the rows of the selected songs, and the songs of the album when the selected songs are from one album, since the cover is for the album.
   QList<int> CoverUpdateRows() const;
   void UpdateCover(const UpdateCoverAction cover_action, const AlbumCoverImageResult &cover_result = AlbumCoverImageResult());
   void UpdateCover(const QList<int> &rows, const UpdateCoverAction cover_action, const AlbumCoverImageResult &cover_result = AlbumCoverImageResult());
-  // Restores the cover of the song when saving the new cover failed, or a cover file to delete changed, the cover is not changed.
   static void RestoreOriginalCover(Data &tag_data);
   static bool IsSameCoverResult(const AlbumCoverImageResult &cover_result1, const AlbumCoverImageResult &cover_result2);
 
@@ -122,8 +118,6 @@ class TagEditor : public SongEditor {
   QString GetArtSummary(const Song &song, const AlbumCoverLoaderResult::Type cover_type);
   QString GetArtSummary(const UpdateCoverAction cover_action);
 
-  // Updates the cover of the saved song, then the collection is updated when all songs are saved.
-  // The cover action only changes the cover of the song when the cover was saved to the tags, otherwise the cover was already set on the song when saving.
   void SongSaveTagsFinished(const bool success, const QString &error, const QString &filename, Song song, const UpdateCoverAction cover_action, const bool cover_saved_to_tags, const Song &song_lyrics_not_in_tags);
 
   static void SetText(QLabel *label, const int value, const QString &suffix, const QString &def = QString());

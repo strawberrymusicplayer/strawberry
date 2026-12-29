@@ -39,8 +39,10 @@ QueueRowsMimeData::QueueRowsMimeData(Queue *queue, const QModelIndexList &indexe
 
 }
 
+// The queue the rows were dragged from, null if it was deleted during the drag.
 Queue *QueueRowsMimeData::queue() const { return queue_; }
 
+// The rows of the dragged items now, rows which were removed during the drag are left out.
 QList<int> QueueRowsMimeData::rows() const {
 
   QList<int> rows;

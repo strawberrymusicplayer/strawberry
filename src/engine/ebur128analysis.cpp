@@ -555,6 +555,10 @@ std::optional<EBUR128Measures> EBUR128AnalysisImpl::Compute(const Song &song) {
 
 }  // namespace
 
+// Performs an EBU R 128 analysis on the given song.
+// Returns `std::nullopt` if the analysis fails.
+//
+// This method is blocking, so you want to call it in another thread.
 std::optional<EBUR128Measures> EBUR128Analysis::Compute(const Song &song) {
 
   Q_ASSERT(QThread::currentThread() != qApp->thread());

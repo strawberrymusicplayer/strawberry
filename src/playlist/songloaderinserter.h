@@ -56,10 +56,8 @@ class SongLoaderInserter : public QObject {
 
   ~SongLoaderInserter() override;
 
-  // If new_playlist is set, the playlist is renamed to the name in the playlist file, the name of an existing playlist is not changed.
   void Load(Playlist *destination, const int row, const bool play_now, const bool enqueue, const bool enqueue_next, const QList<QUrl> &urls, const bool signal = false, const bool new_playlist = false);
   void LoadAudioCD(Playlist *destination, const int row, const bool play_now, const bool enqueue, const bool enqueue_next);
-  // Loads the metadata of songs which are already in the playlist, and updates the items with the UUIDs.
   void LoadMetadata(Playlist *destination, const SongList &songs, const QSet<QUuid> &uuids);
 
  Q_SIGNALS:
@@ -95,9 +93,7 @@ class SongLoaderInserter : public QObject {
   bool signal_;
   bool new_playlist_;
   bool cancelled_;
-  // Set when the metadata has to be loaded before the songs are inserted.
   bool load_metadata_first_;
-  // Set when the playlist is deleted, also when exiting, so the thread loading the songs stops.
   std::atomic<bool> destination_released_;
 
   SongList songs_;

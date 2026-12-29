@@ -43,17 +43,13 @@ class JellyfinScrobbleRequest : public JellyfinBaseRequest {
   void CreatePlaybackProgressRequest(const QString &song_id, const qint64 position_nanosec, const bool paused);
   void CreatePlaybackStoppedRequest(const QString &song_id, const qint64 position_nanosec);
 
-  // Logging in succeeded, send the playback reports that were waiting for it.
   void LoginSucceeded();
 
-  // Re-authenticating after a 401 failed, drop the playback reports waiting for it.
   void AuthenticationFailed(const QString &error);
 
-  // Drop all playback reports, for example when Jellyfin was disabled or the server changed.
   void Clear();
 
  Q_SIGNALS:
-  // A playback report failed permanently.
   void ScrobbleError(const QString &error);
 
  private:
@@ -75,8 +71,8 @@ class JellyfinScrobbleRequest : public JellyfinBaseRequest {
 
   QQueue<Request> scrobble_requests_queue_;
   int scrobble_requests_active_;
-  int retries_after_401_;  // Logins after 401s without a successful playback report in between.
-  bool waiting_for_login_;  // A 401 was received, requests are held until logging in finished.
+  int retries_after_401_;
+  bool waiting_for_login_;
 };
 
 #endif  // JELLYFINSCROBBLEREQUEST_H

@@ -86,12 +86,10 @@ class CollectionBackendInterface : public QObject {
 
   virtual SharedPtr<Database> db() const = 0;
 
-  // Closes the database connection of the calling thread, which must be done after querying from a concurrent thread.
   virtual void Close() = 0;
 
   virtual void GetAllSongsAsync(const int id = 0) = 0;
 
-  // Get a list of directories in the collection.  Emits DirectoriesDiscovered.
   virtual void LoadDirectoriesAsync() = 0;
 
   virtual void UpdateTotalSongCountAsync() = 0;
@@ -128,10 +126,7 @@ class CollectionBackendInterface : public QObject {
 
   virtual SongList GetSongsByFingerprint(const QString &fingerprint) = 0;
 
-  // Returns all sections of a song with the given filename. If there's just one section the resulting list will have it's size equal to 1.
   virtual SongList GetSongsByUrl(const QUrl &url, const bool unavailable = false) = 0;
-  // Returns a section of a song with the given filename and beginning. If the section is not present in collection, returns invalid song.
-  // Using default beginning value is suitable when searching for single-section songs.
   virtual Song GetSongByUrl(const QUrl &url, const qint64 beginning = 0) = 0;
   virtual Song GetSongByUrlAndTrack(const QUrl &url, const int track) = 0;
 
@@ -165,7 +160,6 @@ class CollectionBackend : public CollectionBackendInterface {
 
   void GetAllSongsAsync(const int id = 0) override;
 
-  // Get a list of directories in the collection.  Emits DirectoriesDiscovered.
   void LoadDirectoriesAsync() override;
 
   void UpdateTotalSongCountAsync() override;
@@ -230,19 +224,13 @@ class CollectionBackend : public CollectionBackendInterface {
 
   void AddOrUpdateSongsAsync(const SongList &songs);
   void UpdateEditedSongsAsync(const SongList &songs, const SongList &previous_songs);
-  // Adds and updates the songs by song ID, and deletes the songs not in new_songs, unless delete_missing_songs is false, which is used when some of the songs could not be fetched.
   void UpdateSongsBySongIDAsync(const SongMap &new_songs, const bool delete_missing_songs = true);
 
   void UpdateSongRatingAsync(const int id, const float rating, const bool save_tags = false);
   void UpdateSongsRatingAsync(const QList<int> &ids, const float rating, const bool save_tags = false);
 
-  // Sets the lyrics, or the synchronized lyrics when synced_lyrics is true, and where they are stored, empty lyrics clear them.
-  // With only_if_empty, the lyrics are only set if the song has none and they were not cleared, so lyrics found automatically do not replace lyrics added or cleared in the meantime.
   void UpdateSongLyricsAsync(const int id, const bool synced_lyrics, const QString &lyrics, const Song::StorageType storage_type, const bool only_if_empty, const bool save_tags = false);
-  // Updates only the lyrics and their storage type of lyrics_songs, and only the synchronized lyrics, their storage type and the LRC file mtime of synced_lyrics_songs.
-  // Other changes to the songs since they were loaded, including the other lyrics, are kept.
   void UpdateSongsLyricsAsync(const SongList &lyrics_songs, const SongList &synced_lyrics_songs);
-  // Sets where the lyrics, or the synchronized lyrics when synced_lyrics is true, are stored, only if they are still the expected lyrics stored as expected.
   void UpdateSongLyricsStorageTypeAsync(const int id, const bool synced_lyrics, const QString &expected_lyrics, const Song::StorageType expected_storage_type, const Song::StorageType storage_type);
 
   void DeleteSongsAsync(const SongList &songs);
@@ -257,8 +245,6 @@ class CollectionBackend : public CollectionBackendInterface {
   void AddDirectory(const QString &path);
   void RemoveDirectory(const CollectionDirectory &dir);
   void AddOrUpdateSongs(const SongList &songs);
-  // Like AddOrUpdateSongs(), for songs read by a scan, previous_songs are the songs in the collection which the updated songs were made from.
-  // The user set data changed in the collection since then, for example the play count while the song was played during the scan, is kept.
   void AddOrUpdateScannedSongs(const SongList &songs, const SongList &previous_songs);
   void UpdateEditedSongs(const SongList &songs, const SongList &previous_songs);
   void UpdateSongsBySongID(const SongMap &new_songs, const bool delete_missing_songs = true);
@@ -324,7 +310,6 @@ class CollectionBackend : public CollectionBackendInterface {
 
  private:
   struct CompilationInfo {
-    // Each URL once, CUE sheet songs share the URL of the file.
     QList<QUrl> urls_compilation_detected;
     QList<QUrl> urls_not_compilation_detected;
     QStringList artists;
@@ -337,7 +322,6 @@ class CollectionBackend : public CollectionBackendInterface {
   AlbumList GetAlbums(const QString &artist, const bool compilation_required);
   CollectionSubdirectoryList SubdirsInDirectory(const int id, QSqlDatabase &db);
 
-  // previous_songs are the songs which updated songs were made from, by song ID, the user set data changed in the database since then is kept.
   void AddOrUpdateSongsInternal(const SongList &songs, const QHash<int, Song> &previous_songs);
   static void KeepChangesWhileEdited(Song &edited_song, const Song &previous_song, const Song &current_song);
   static void KeepCompilationDetected(Song &scanned_song, const Song &current_song);

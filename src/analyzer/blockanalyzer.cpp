@@ -352,6 +352,7 @@ QColor BlockAnalyzer::EnsureContrast(const QColor &bg, const QColor &fg, int amo
 
 }
 
+// The color the fade bars fade to, a darker color with the hue opposite of the window color.
 QColor BlockAnalyzer::FadeBarColor(const QColor &window_color) {
 
   int h = 0, s = 0, v = 0;

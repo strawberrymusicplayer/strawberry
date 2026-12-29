@@ -46,6 +46,7 @@ constexpr int kIconSize = 16;
 constexpr int kMaxButtonCount = 7;
 }  // namespace
 
+// Creates a list of buttons in the taskbar icon for this window.
 Windows7ThumbBar::Windows7ThumbBar(QWidget *widget)
     : QObject(widget),
       widget_(widget),
@@ -68,6 +69,7 @@ Windows7ThumbBar::~Windows7ThumbBar() {
 
 }
 
+// You must call this in the parent widget's constructor before returning to the event loop.  If an action is nullptr it becomes a spacer.
 void Windows7ThumbBar::SetActions(const QList<QAction*> &actions) {
 
   // The taskbar supports a limited number of buttons, and the buttons are set up in arrays of that size.
@@ -132,6 +134,7 @@ void Windows7ThumbBar::SetupButton(const QAction *action, THUMBBUTTON *button) {
 
 }
 
+// Call this from the parent's winEvent() function.
 void Windows7ThumbBar::HandleWinEvent(MSG *msg) {
 
   if (button_created_message_id_ == 0) {

@@ -52,6 +52,7 @@ constexpr qint64 kMaxDuration = 3600;
 
 LrcLibLyricsProvider::LrcLibLyricsProvider(const SharedPtr<NetworkAccessManager> network, QObject *parent) : JsonLyricsProvider(u"LrcLib"_s, true, false, true, network, parent) {}
 
+// Returns the query of the request for the lyrics of the track.
 QUrlQuery LrcLibLyricsProvider::SearchQuery(const LyricsSearchRequest &request) {
 
   QUrlQuery url_query;

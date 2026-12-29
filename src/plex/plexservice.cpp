@@ -550,6 +550,7 @@ bool PlexService::HostLikelyReachableOnLan(const QString &host) {
 
 }
 
+// Reachability-based selection among all of a server's advertised connections.
 PlexService::ConnectionList PlexService::OrderConnectionCandidates(const ConnectionList &connections, const bool owned) {
 
   struct ScoredConnection {
@@ -932,12 +933,14 @@ void PlexService::CheckServerOfSongs(const QString &server_id) {
 
 }
 
+// Returns whether songs are saved, also when the sync state was not saved.
 bool PlexService::HasSongs() const {
 
   return !collection_backend_->ExecuteQuery(u"SELECT %1 FROM %2 LIMIT 1"_s.arg(Song::kRowIdColumnSpec, collection_backend_->songs_table())).isEmpty();
 
 }
 
+// Returns the machine identifier of the server, or the URL of a server added manually, which doesn't have one.
 QString PlexService::ServerId(const QString &server_machine_identifier, const QUrl &server_url) {
 
   if (!server_machine_identifier.isEmpty()) return server_machine_identifier;

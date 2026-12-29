@@ -69,6 +69,8 @@ void WaveformController::CurrentSongChanged(const Song &song) {
 
 }
 
+// Driven by the seekbar toggle (WaveformProxyStyle::WaveformShow).
+// Enabling while a local song is playing triggers a load for that song; disabling clears the seekbar and stops further generation.
 void WaveformController::SetEnabled(const bool enabled) {
 
   if (enabled == enabled_) return;
@@ -80,6 +82,8 @@ void WaveformController::SetEnabled(const bool enabled) {
 
 }
 
+// Reconciles an enabled-state transition with the currently playing song.
+// Called by both SetEnabled() and ReloadSettings() so the "generate vs clear vs no-op" decision lives in exactly one place (WR-06).
 void WaveformController::ApplyEnabledTransition(const bool was_enabled) {
 
   if (enabled_ && !was_enabled) {

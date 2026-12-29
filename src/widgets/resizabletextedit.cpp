@@ -73,6 +73,7 @@ void ResizableTextEdit::Clear() {
 
 }
 
+// The text gets the default format, not the format at the cursor.
 void ResizableTextEdit::SetPlainText(const QString &text) {
 
   text_ = text;

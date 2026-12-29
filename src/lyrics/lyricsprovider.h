@@ -39,7 +39,6 @@ class LyricsProvider : public HttpBaseRequest {
   Q_OBJECT
 
  public:
-  // synced_lyrics is whether the provider can return synchronized lyrics, only those providers are used when searching for synchronized lyrics.
   explicit LyricsProvider(const QString &name, const bool enabled, const bool authentication_required, const bool synced_lyrics, const SharedPtr<NetworkAccessManager> network, QObject *parent);
 
   QString name() const { return name_; }

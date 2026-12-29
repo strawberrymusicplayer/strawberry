@@ -25,16 +25,11 @@
 
 #include "shared_ptr.h"
 
-// Helper for lazy initialization of objects.
-// Usage:
-//    Lazy<Foo> my_lazy_object([]() { return new Foo; });
-
 template<typename T>
 class Lazy {
  public:
   explicit Lazy(std::function<T*()> init) : init_(init) {}
 
-  // Convenience constructor that will lazily default construct the object.
   Lazy() : init_([]() { return new T; }) {}
 
   T *get() const {
@@ -54,10 +49,8 @@ class Lazy {
 
   T *operator->() const { return get(); }
 
-  // Returns true if the object is initialized.
   explicit operator bool() const { return ptr_ != nullptr; }
 
-  // Deletes the underlying object and will re-run the initialization function if the object is requested again.
   void reset() { ptr_.reset(); }
 
  private:

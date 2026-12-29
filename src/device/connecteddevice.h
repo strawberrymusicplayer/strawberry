@@ -78,9 +78,7 @@ class ConnectedDevice : public QObject, public virtual MusicStorage, public enab
   CollectionModel *collection_model() const { return collection_model_; }
   QUrl url() const { return url_; }
   qint64 song_count() const { return song_count_; }
-  // The device is connected the first time, it was added to the database for this connection.
   bool first_time() const { return first_time_; }
-  // The device finished connecting, like loading the songs of MTP devices and iPods.
   bool connected() const { return connected_; }
   void set_connected() { connected_ = true; }
 

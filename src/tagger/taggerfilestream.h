@@ -32,9 +32,6 @@
 
 #include "taglibstreamtypes.h"
 
-// A TagLib stream for a local file, which records when reading or writing the file failed.
-// TagLib::FileStream doesn't check the writes, and TagLib returns success when saving even when writing the file failed, like when the disk is full, so the file is left damaged without an error.
-// The file is unbuffered, so a write which fails is reported right away, not later when the buffer is flushed.
 class TaggerFileStream : public TagLib::IOStream {
  public:
   explicit TaggerFileStream(const QString &filename, const bool open_read_only);
@@ -53,11 +50,9 @@ class TaggerFileStream : public TagLib::IOStream {
   TagLibOffsetType length() override;
   void truncate(const TagLibOffsetType length) override;
 
-  // Whether reading or writing the file failed.
   bool has_error() const { return has_error_; }
   const QString &error_string() const { return error_string_; }
 
-  // Closes the file, returns false when reading, writing or closing the file failed.
   bool Close();
 
  private:

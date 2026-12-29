@@ -76,6 +76,7 @@ LyricsTab::~LyricsTab() {
   delete ui_;
 }
 
+// The field ID of the lyrics editor, it's also its object name.
 QString LyricsTab::field_id() const {
   return synced_ ? u"synced_lyrics"_s : u"lyrics"_s;
 }
@@ -83,6 +84,7 @@ QString LyricsTab::field_id() const {
 TextEdit *LyricsTab::lyrics() const { return ui_->lyrics; }
 QLabel *LyricsTab::label() const { return ui_->label_lyrics; }
 QComboBox *LyricsTab::storage() const { return ui_->storage; }
+// What to search for, it's the same in the lyrics and synchronized lyrics tabs.
 QComboBox *LyricsTab::search_type() const { return ui_->search_type; }
 QPushButton *LyricsTab::fetch_button() const { return ui_->fetch; }
 QPushButton *LyricsTab::search_button() const { return ui_->search; }

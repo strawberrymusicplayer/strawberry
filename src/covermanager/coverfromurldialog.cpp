@@ -73,6 +73,7 @@ void CoverFromURLDialog::AbortReply() {
 
 }
 
+// Opens the dialog. This returns an image found at the URL chosen by user or null image if the dialog got rejected.
 AlbumCoverImageResult CoverFromURLDialog::Exec() {
 
   // reset state

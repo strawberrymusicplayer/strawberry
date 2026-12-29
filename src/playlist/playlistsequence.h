@@ -102,7 +102,6 @@ class PlaylistSequence : public QWidget {
   RepeatMode repeat_mode_;
   ShuffleMode shuffle_mode_;
 
-  // Variables to maintain the time to play the song
   int half_playing_time_s_;
   int percent_interest_song_;
 };

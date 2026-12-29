@@ -47,9 +47,6 @@ class CoverProviders;
 class NetworkAccessManager;
 class NetworkTimeouts;
 
-// This class encapsulates a single search for covers initiated by an AlbumCoverFetcher.
-// The search engages all of the known cover providers.
-// AlbumCoverFetcherSearch signals search results to an interested AlbumCoverFetcher when all of the providers have done their part.
 class AlbumCoverFetcherSearch : public QObject {
   Q_OBJECT
 
@@ -59,7 +56,6 @@ class AlbumCoverFetcherSearch : public QObject {
 
   void Start(SharedPtr<CoverProviders> cover_providers);
 
-  // Cancels all pending requests.  No Finished signals will be emitted, and it is the caller's responsibility to delete the AlbumCoverFetcherSearch.
   void Cancel();
 
   CoverSearchStatistics statistics() const { return statistics_; }
@@ -67,10 +63,8 @@ class AlbumCoverFetcherSearch : public QObject {
   static bool CoverProviderSearchResultCompareNumber(const CoverProviderSearchResult &a, const CoverProviderSearchResult &b);
 
  Q_SIGNALS:
-  // It's the end of search (when there was no fetch-me-a-cover request).
   void SearchFinished(quint64, const CoverProviderSearchResults &results);
 
-  // It's the end of search and we've fetched a cover.
   void AlbumCoverFetched(const quint64 id, const AlbumCoverImageResult &result);
 
  private Q_SLOTS:
@@ -93,10 +87,8 @@ class AlbumCoverFetcherSearch : public QObject {
  private:
   CoverSearchStatistics statistics_;
 
-  // Search request encapsulated by this AlbumCoverFetcherSearch.
   CoverSearchRequest request_;
 
-  // Complete results (from all of the available providers).
   CoverProviderSearchResults results_;
 
   QMap<int, CoverProvider*> pending_requests_;
@@ -104,7 +96,6 @@ class AlbumCoverFetcherSearch : public QObject {
   QTimer *timer_search_timeout_;
   NetworkTimeouts *image_load_timeout_;
 
-  // QMap is sorted by key (score).
   struct CandidateImage {
     CandidateImage(const CoverProviderSearchResult &_result, const AlbumCoverImageResult &_album_cover) : result(_result), album_cover(_album_cover) {}
     CoverProviderSearchResult result;

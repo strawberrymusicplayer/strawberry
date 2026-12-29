@@ -71,7 +71,6 @@ class LocalRedirectServer : public QTcpServer {
   QUrl url_;
   QString state_;
   QUrl request_url_;
-  // The request received so far on each connection, a request can arrive in several parts, and other connections than the redirect must not end it.
   QHash<QTcpSocket*, QByteArray> requests_;
   bool success_;
   QString error_;

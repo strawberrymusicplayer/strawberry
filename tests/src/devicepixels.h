@@ -24,9 +24,6 @@
 #include <QImage>
 #include <QRgb>
 
-// Helpers for tests which are also run with QT_SCALE_FACTOR=2, to test drawing on high DPI screens, where pixmaps should have device pixels.
-
-// Returns the device pixel ratio when it's a whole number above 1, otherwise 0.
 inline int WholeDevicePixelRatio(const QWidget &widget) {
 
   const qreal device_pixel_ratio = widget.devicePixelRatioF();
@@ -35,7 +32,6 @@ inline int WholeDevicePixelRatio(const QWidget &widget) {
 
 }
 
-// Returns true when a square of device pixels for one device independent pixel has pixels with different colors, which isn't the case when a pixmap without device pixels is scaled up.
 inline bool HasDetailWithinPixels(const QImage &image, const int device_pixel_ratio) {
 
   for (int y = 0; y + device_pixel_ratio <= image.height(); y += device_pixel_ratio) {

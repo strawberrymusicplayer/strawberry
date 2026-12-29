@@ -32,6 +32,8 @@
 SongPlaylistItem::SongPlaylistItem(const Song::Source source, const QUuid &uuid) : PlaylistItem(source, uuid) {}
 SongPlaylistItem::SongPlaylistItem(const Song &song, const bool signal) : PlaylistItem(song.source(), QUuid(), signal), song_(song) {}
 
+// Restores a stream- or file-related playlist item using query row.
+// If it's a file related playlist item, this will restore its CUE attributes (if any) but won't parse the CUE!
 bool SongPlaylistItem::InitFromQuery(const SqlRow &query) {
 
   song_.InitFromQuery(query, false, static_cast<int>(Song::kRowIdColumns.count()));

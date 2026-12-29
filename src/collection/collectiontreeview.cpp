@@ -56,6 +56,7 @@
 
 using namespace Qt::Literals::StringLiterals;
 
+// A total song count of -1 means the count is not known yet, so the collection is not shown as empty until it is received.
 CollectionTreeView::CollectionTreeView(QWidget *parent, const int total_song_count)
     : AutoExpandingTreeView(parent),
       collection_model_(nullptr),
@@ -120,6 +121,7 @@ QSortFilterProxyModel *CollectionTreeView::filter_model() const {
 
 }
 
+// Whether the collection model only shows the loading indicator, between the two resets of reloading it.
 bool CollectionTreeView::IsLoading() const {
 
   if (!collection_model_ || collection_model_->rowCount(QModelIndex()) != 1) return false;
@@ -407,6 +409,7 @@ void CollectionTreeView::TryRestoreFocus() {
 
 }
 
+// Whether the saved containers are on the same levels with the current grouping.
 bool CollectionTreeView::SavedPathMatchesGrouping() const {
 
   const CollectionModel::Grouping grouping = collection_model_->GetGroupBy();
@@ -664,6 +667,8 @@ void CollectionTreeView::scrollTo(const QModelIndex &idx, ScrollHint hint) {
 
 }
 
+// Returns Songs currently selected in the collection view.
+// Please note that the selection is recursive meaning that if for example an album is selected this will return all of it's songs.
 SongList CollectionTreeView::GetSelectedSongs() const {
 
   if (!filter_model() || !collection_model_ || !selectionModel()) return SongList();

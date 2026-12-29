@@ -24,7 +24,6 @@
 
 #include "credentialsblockingbackendinterface.h"
 
-// Stores passwords as generic credentials in Windows Credential Manager.
 class CredentialsBackendWinCred : public CredentialsBlockingBackendInterface {
  public:
   explicit CredentialsBackendWinCred() = default;

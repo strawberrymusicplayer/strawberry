@@ -357,6 +357,7 @@ int PlaylistTabBar::current_id() const {
   return tabData(currentIndex()).toInt();
 }
 
+// The tabs are referred to by IDs, so they can be moved around (and their indexes change).
 int PlaylistTabBar::index_of(const int id) const {
 
   for (int i = 0; i < count(); ++i) {
@@ -380,6 +381,7 @@ int PlaylistTabBar::id_of(const int index) const {
 
 }
 
+// Sets the icon of the active playlist, and removes the icon from the other tabs, a null icon removes all the icons.
 void PlaylistTabBar::SetActiveIcon(const int id, const QIcon &icon) {
 
   // Setting the icon of a tab to or from no icon lays out all the tabs again, so only the tabs with an icon are changed, setting it for every tab made playing and pausing slow with many playlists.
@@ -548,6 +550,7 @@ bool PlaylistTabBar::event(QEvent *e) {
 
 }
 
+// Used when playlist's favorite flag isn't changed from the favorite widget (e.g. from the playlistlistcontainer): will update the favorite widget
 void PlaylistTabBar::PlaylistFavoritedSlot(const int id, const bool favorite) {
 
   const int index = index_of(id);

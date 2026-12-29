@@ -96,6 +96,8 @@ LyricsSearchDialog::~LyricsSearchDialog() {
   delete ui_;
 }
 
+// Searches for lyrics for the song and shows the dialog, returns the chosen lyrics, or nothing when the dialog was cancelled.
+// Only the lyrics with the type searched for are shown, with both the lyrics with lyrics or synchronized lyrics.
 std::optional<LyricsSearchResult> LyricsSearchDialog::Exec(const Song &song, const LyricsSearchType search_type) {
 
   search_type_ = search_type;

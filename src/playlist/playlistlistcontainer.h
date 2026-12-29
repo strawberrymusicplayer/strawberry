@@ -73,23 +73,18 @@ class PlaylistListContainer : public QWidget {
   void contextMenuEvent(QContextMenuEvent *e) override;
 
  public Q_SLOTS:
-  // From the Player
   void ActivePlaying();
   void ActivePaused();
   void ActiveStopped();
 
  private Q_SLOTS:
-  // From the UI
   void NewFolderClicked();
   void ItemDoubleClicked(const QModelIndex &proxy_idx);
   void ItemMimeDataDropped(const QModelIndex &proxy_idx, const QMimeData *q_mimedata);
 
-  // From the model
   void PlaylistPathChanged(const int id, const QString &new_path);
 
-  // From the PlaylistManager
   void PlaylistRenamed(const int id, const QString &new_name);
-  // Add playlist if favorite == true
   void AddPlaylist(const int id, const QString &name, const bool favorite);
   void RemovePlaylist(const int id);
   void PlaylistFavoriteStateChanged(const int id, const bool favorite);

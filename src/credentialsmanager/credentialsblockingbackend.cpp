@@ -44,6 +44,7 @@ struct CredentialsBlockingBackend::CallsState {
   QThreadPool *thread_pool = nullptr;
 };
 
+// Takes ownership of the backend.
 CredentialsBlockingBackend::CredentialsBlockingBackend(CredentialsBlockingBackendInterface *backend, QObject *parent)
     : CredentialsBackendInterface(parent),
       backend_(backend),
@@ -92,6 +93,7 @@ bool CredentialsBlockingBackend::secure() const {
   return backend_->secure();
 }
 
+// Runs the task in the thread pool, and calls the callback with its result in the thread of this object.
 template<typename T>
 void CredentialsBlockingBackend::Run(const std::function<T()> &task, const std::function<void(const T&)> &callback) {
 

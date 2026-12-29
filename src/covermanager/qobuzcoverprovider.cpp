@@ -55,6 +55,7 @@ QobuzCoverProvider::QobuzCoverProvider(const SharedPtr<StreamingServices> stream
     : JsonCoverProvider(u"Qobuz"_s, true, true, 2.0, true, true, network, parent),
       streaming_services_(streaming_services) {}
 
+// The service is only created while it's enabled, so it's looked up each time it's used.
 QobuzServicePtr QobuzCoverProvider::service() const {
 
   return streaming_services_ ? streaming_services_->Service<QobuzService>() : QobuzServicePtr();

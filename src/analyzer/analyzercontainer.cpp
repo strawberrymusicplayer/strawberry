@@ -142,6 +142,7 @@ void AnalyzerContainer::DisableAnalyzer() {
 
 }
 
+// Returns false when the analyzer couldn't be created, the current analyzer is kept then.
 bool AnalyzerContainer::ChangeAnalyzer(const int id) {
 
   QObject *instance = analyzer_types_.at(id)->newInstance(Q_ARG(QWidget*, this));

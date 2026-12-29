@@ -75,7 +75,6 @@ class Equalizer : public QDialog {
 
  public Q_SLOTS:
   void reject() override;
-  // Saves the changes which are saved after a delay now.
   void SavePending();
 
  private Q_SLOTS:

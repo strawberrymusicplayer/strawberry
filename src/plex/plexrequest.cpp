@@ -411,6 +411,7 @@ qsizetype ThumbIndex(const QString &path) {
 
 }  // namespace
 
+// Returns the image ID from the thumb path of a Plex cover URL, which is used in the cache filename, or an empty string if it's not a Plex cover URL.
 QString PlexRequest::CoverImageId(const QUrl &cover_url) {
 
   if (!cover_url.isValid() || cover_url.isLocalFile()) return QString();
@@ -447,6 +448,7 @@ QUrl ServerUrlWithoutQuery(const QUrl &server_url) {
 
 }  // namespace
 
+// Returns the cover URL for the thumb path on the server, without a query, so it never includes an access token.
 QUrl PlexRequest::CoverUrl(const QUrl &server_url, const QString &thumb) {
 
   QUrl cover_url = ServerUrlWithoutQuery(server_url);
@@ -455,6 +457,7 @@ QUrl PlexRequest::CoverUrl(const QUrl &server_url, const QString &thumb) {
 
 }
 
+// Updates a saved cover URL to the current server, for a cover which was not downloaded, or a downloaded cover which is not in the cache anymore.
 QUrl PlexRequest::CoverUrlForServer(const QUrl &cover_url, const QUrl &server_url) {
 
   if (cover_url.isLocalFile()) {
@@ -479,6 +482,7 @@ QUrl PlexRequest::CoverUrlForServer(const QUrl &cover_url, const QUrl &server_ur
 
 }
 
+// Returns the cache directory for the covers of the server, each server has its own directory, since different servers can have the same thumb paths.
 QString PlexRequest::CoverCacheDir(const QString &server_machine_identifier, const QUrl &server_url) {
 
   // A server selected in the settings is identified by its machine identifier, a manually configured server only by its address.
