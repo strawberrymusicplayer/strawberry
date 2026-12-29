@@ -2914,14 +2914,16 @@ void MainWindow::CommandlineOptionsReceived(const CommandlineOptions &options) {
   }
 
   // Seek to the start instead of wrapping around when the position is negative.
-  if (options.seek_to() != -1) {
+  if (options.play_track_at() != -1) {
+    // The position is for the track to play, not the track which is playing now.
+    app_->player()->PlayTrackFromPosition(options.play_track_at(), static_cast<quint64>(std::max(0, options.seek_to() != -1 ? options.seek_to() : options.seek_by())));
+  }
+  else if (options.seek_to() != -1) {
     app_->player()->SeekTo(static_cast<quint64>(std::max(0, options.seek_to())));
   }
   else if (options.seek_by() != 0) {
     app_->player()->SeekTo(static_cast<quint64>(std::max<qint64>(0, app_->player()->engine()->position_nanosec() / kNsecPerSec + options.seek_by())));
   }
-
-  if (options.play_track_at() != -1) app_->player()->PlayAt(options.play_track_at(), false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Maybe, true);
 
   if (options.show_osd()) app_->player()->ShowOSD();
 

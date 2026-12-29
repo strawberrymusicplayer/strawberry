@@ -1101,6 +1101,29 @@ void Player::CurrentMetadataChanged(const Song &metadata) {
 
 }
 
+// The position is passed when playing the track, since the engine still has the previous track when the new track is loaded asynchronously, so it can't be seeked yet.
+void Player::PlayTrackFromPosition(const int index, const quint64 seconds) {
+
+  Playlist *playlist = playlist_manager_->active();
+  if (!playlist->has_item_at(index)) {
+    qLog(Debug) << "Not playing index" << index << "which is not in the playlist";
+    return;
+  }
+
+  // Like when seeking, a track without a length can't be seeked, and the position is limited to the length before converting it to nanoseconds.
+  const PlaylistItemPtr item = playlist->item_at(index);
+  const qint64 length_nanosec = std::max<qint64>(0, item->EffectiveMetadata().length_nanosec());
+  const quint64 offset_nanosec = seconds > static_cast<quint64>(length_nanosec / kNsecPerSec) ? static_cast<quint64>(length_nanosec) : seconds * kNsecPerSec;
+
+  PlayAt(index, false, offset_nanosec, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Maybe, true);
+
+  // The skipped part doesn't count as played, unless another track is played because this one failed.
+  if (offset_nanosec > 0 && current_item_ == item) {
+    playlist->UpdateScrobblePoint(static_cast<qint64>(offset_nanosec), length_nanosec);
+  }
+
+}
+
 void Player::SeekTo(const quint64 seconds) {
 
   const qint64 length_nanosec = engine_->length_nanosec();

@@ -20,6 +20,7 @@
 #include "config.h"
 
 #include <atomic>
+#include <limits>
 #include <optional>
 #include <memory>
 
@@ -543,6 +544,62 @@ TEST_F(PlayerTest, SeekingWhileLoadingDoesNotSeekPreviousTrack) {
   player_->SeekTo(8);
   EXPECT_EQ(QList<quint64>() << 8'000'000'000ULL, engine->seeked_offsets_nanosec);
   EXPECT_EQ(1, spy_seeked.count());
+
+}
+
+// Regression test: the position on the command line was used to seek the previous track, so the track to play was played from the start.
+TEST_F(PlayerTest, TrackIsPlayedFromPosition) {
+
+  const SharedPtr<TestEngine> engine = UseTestEngine();
+  Playlist *playlist = playlist_manager_->active();
+  Song song(Song::Source::Stream);
+  song.Init(u"third"_s, u"Artist"_s, u"Album"_s, 200'000'000'000LL);
+  song.set_url(QUrl(u"test:third"_s));
+  playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(song));
+  PlayTrackLoadingAsynchronously(0);
+  LoadSucceeded(QUrl(u"test:first"_s), QUrl(u"https://example.com/first"_s));
+
+  const auto play_third_track = [this](const quint64 seconds) {
+    player_->PlayTrackFromPosition(2, seconds);
+    LoadSucceeded(QUrl(u"test:third"_s), QUrl(u"https://example.com/third"_s));
+  };
+
+  play_third_track(60);
+  EXPECT_EQ(2, playlist->current_row());
+  EXPECT_EQ(QUrl(u"https://example.com/third"_s), engine->played_urls.constLast());
+  EXPECT_EQ(60'000'000'000ULL, engine->played_offset_nanosec);
+  EXPECT_EQ(160'000'000'000LL, playlist->scrobble_point_nanosec());
+
+  play_third_track(0);
+  EXPECT_EQ(0ULL, engine->played_offset_nanosec);
+  EXPECT_EQ(100'000'000'000LL, playlist->scrobble_point_nanosec());
+
+  // Is limited to the length.
+  play_third_track(std::numeric_limits<quint64>::max());
+  EXPECT_EQ(200'000'000'000ULL, engine->played_offset_nanosec);
+
+  // A track which is not in the playlist doesn't change or seek the current track.
+  const qsizetype played_count = engine->played_urls.count();
+  player_->PlayTrackFromPosition(3, 60);
+  EXPECT_EQ(2, playlist->current_row());
+  EXPECT_EQ(played_count, engine->played_urls.count());
+  EXPECT_TRUE(engine->seeked_offsets_nanosec.isEmpty());
+
+}
+
+TEST_F(PlayerTest, TrackWithoutLengthIsPlayedFromStart) {
+
+  const SharedPtr<TestEngine> engine = UseTestEngine();
+  Song song(Song::Source::Stream);
+  song.Init(u"third"_s, u"Artist"_s, u"Album"_s, -1);
+  song.set_url(QUrl(u"test:third"_s));
+  playlist_manager_->active()->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(song));
+  url_handler_.load_asynchronously = true;
+
+  player_->PlayTrackFromPosition(2, 60);
+  LoadSucceeded(QUrl(u"test:third"_s), QUrl(u"https://example.com/third"_s));
+  EXPECT_EQ(QUrl(u"https://example.com/third"_s), engine->played_urls.constLast());
+  EXPECT_EQ(0ULL, engine->played_offset_nanosec);
 
 }
 
