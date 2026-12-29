@@ -385,7 +385,6 @@ MainWindow::MainWindow(Application *app,
       playlist_skip_(nullptr),
       playlist_edit_lyrics_(nullptr),
       playlist_add_to_another_menu_(nullptr),
-      playlistitem_actions_separator_(nullptr),
       playlist_rescan_songs_(nullptr),
       playlist_fetch_metadata_(nullptr),
       playlist_menu_column_(-1),
@@ -831,7 +830,6 @@ MainWindow::MainWindow(Application *app,
   playlist_copy_to_device_ = playlist_menu_->addAction(IconLoader::Load(u"device"_s), tr("Copy to device..."), this, &MainWindow::PlaylistCopyToDevice);
   playlist_delete_ = playlist_menu_->addAction(IconLoader::Load(u"edit-delete"_s), tr("Delete from disk..."), this, &MainWindow::PlaylistDelete);
   playlist_menu_->addSeparator();
-  playlistitem_actions_separator_ = playlist_menu_->addSeparator();
   playlist_menu_->addAction(ui_->action_clear_playlist);
   playlist_menu_->addAction(ui_->action_shuffle);
   playlist_menu_->addAction(ui_->action_remove_duplicates);
@@ -2313,16 +2311,6 @@ void MainWindow::ShowPlaylistContextMenu(const QPoint global_pos, const QModelIn
     playlist_copy_to_device_->setVisible(local_songs > 0);
 
     playlist_delete_->setVisible(delete_files_ && local_songs > 0);
-
-    // Remove old item actions, if any.
-    for (QAction *action : std::as_const(playlistitem_actions_)) {
-      playlist_menu_->removeAction(action);
-    }
-
-    // Get the new item actions, and add them
-    playlistitem_actions_ = item->actions();
-    playlistitem_actions_separator_->setVisible(!playlistitem_actions_.isEmpty());
-    playlist_menu_->insertActions(playlistitem_actions_separator_, playlistitem_actions_);
   }
 
   // If it isn't the first time we right click, we need to remove the menu previously created.

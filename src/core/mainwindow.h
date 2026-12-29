@@ -432,8 +432,6 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   QAction *playlist_skip_;
   QAction *playlist_edit_lyrics_;
   QMenu *playlist_add_to_another_menu_;
-  QList<QAction*> playlistitem_actions_;
-  QAction *playlistitem_actions_separator_;
   QAction *playlist_rescan_songs_;
   QAction *playlist_fetch_metadata_;
 

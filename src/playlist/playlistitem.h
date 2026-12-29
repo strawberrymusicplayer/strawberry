@@ -39,8 +39,6 @@
 #include "core/song.h"
 #include "playlistitemsavedata.h"
 
-class QAction;
-
 class SqlQuery;
 class SqlRow;
 
@@ -76,7 +74,6 @@ class PlaylistItem {
 
   virtual Song::Source source() const { return source_; }
   virtual Options options() const { return Option::Default; }
-  virtual QList<QAction*> actions() { return QList<QAction*>(); }
 
   virtual Song OriginalMetadata() const = 0;
   virtual QUrl OriginalUrl() const = 0;
