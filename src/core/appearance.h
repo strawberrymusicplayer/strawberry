@@ -47,7 +47,7 @@ class Appearance : public QObject {
 
   // A suitable set of colors for a dark theme, keyed by palette role (covers all of ColorRoles()).
   static const QMap<QPalette::ColorRole, QColor> &DarkColors();
-  
+
   // The default style, captured before any user theme is applied so it can be restored later.
   const QString &default_style() const { return default_style_; }
   void set_default_style(const QString &style) { default_style_ = style; }
