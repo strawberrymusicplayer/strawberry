@@ -102,7 +102,7 @@ class CollectionBackendInterface : public QObject {
   virtual SongList SongsWithMissingLoudnessCharacteristics(const int id) = 0;
   virtual CollectionSubdirectoryList SubdirsInDirectory(const int id) = 0;
   virtual CollectionDirectoryList GetAllDirectories() = 0;
-  virtual void ChangeDirPath(const int id, const QString &old_path, const QString &new_path) = 0;
+  virtual bool ChangeDirPath(const int id, const QString &old_path, const QString &new_path) = 0;
 
   virtual SongList GetAllSongs() = 0;
 
@@ -178,7 +178,7 @@ class CollectionBackend : public CollectionBackendInterface {
   SongList SongsWithMissingLoudnessCharacteristics(const int id) override;
   CollectionSubdirectoryList SubdirsInDirectory(const int id) override;
   CollectionDirectoryList GetAllDirectories() override;
-  void ChangeDirPath(const int id, const QString &old_path, const QString &new_path) override;
+  bool ChangeDirPath(const int id, const QString &old_path, const QString &new_path) override;
 
   SongList GetAllSongs() override;
 

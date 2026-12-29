@@ -200,11 +200,12 @@ void CollectionBackend::LoadDirectories() {
 
 }
 
-void CollectionBackend::ChangeDirPath(const int id, const QString &old_path, const QString &new_path) {
+bool CollectionBackend::ChangeDirPath(const int id, const QString &old_path, const QString &new_path) {
 
   QMutexLocker l(db_->Mutex());
   QSqlDatabase db(db_->Connect());
   ScopedTransaction t(&db);
+  if (!t.started()) return false;
 
   // Do the dirs table
   {
@@ -214,7 +215,7 @@ void CollectionBackend::ChangeDirPath(const int id, const QString &old_path, con
     q.BindValue(u":id"_s, id);
     if (!q.Exec()) {
       db_->ReportErrors(q);
-      return;
+      return false;
     }
   }
 
@@ -236,7 +237,7 @@ void CollectionBackend::ChangeDirPath(const int id, const QString &old_path, con
     q.BindValue(u":id"_s, id);
     if (!q.Exec()) {
       db_->ReportErrors(q);
-      return;
+      return false;
     }
   }
 
@@ -248,7 +249,7 @@ void CollectionBackend::ChangeDirPath(const int id, const QString &old_path, con
     q.BindValue(u":id"_s, id);
     if (!q.Exec()) {
       db_->ReportErrors(q);
-      return;
+      return false;
     }
   }
 
@@ -270,11 +271,11 @@ void CollectionBackend::ChangeDirPath(const int id, const QString &old_path, con
     q.BindValue(u":id"_s, id);
     if (!q.Exec()) {
       db_->ReportErrors(q);
-      return;
+      return false;
     }
   }
 
-  t.Commit();
+  return t.Commit();
 
 }
 

@@ -116,7 +116,11 @@ void ConnectedDevice::InitBackendDirectory(const QString &mount_point, const boo
       if (dir.path != mount_point) {
         // The directory is different, commence the munging.
         qLog(Info) << "Changing path from" << dir.path << "to" << mount_point;
-        collection_backend_->ChangeDirPath(dir.id, dir.path, mount_point);
+        if (!collection_backend_->ChangeDirPath(dir.id, dir.path, mount_point)) {
+          // The directory still has the old path, which doesn't exist anymore, so the watcher would delete all the songs if it was loaded.
+          qLog(Error) << "Could not change path from" << dir.path << "to" << mount_point << "for device" << unique_id_;
+          return;
+        }
       }
     }
 

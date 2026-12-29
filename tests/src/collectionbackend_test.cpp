@@ -2376,7 +2376,7 @@ TEST_F(ChangeDirPath, RewritesSongPaths) {
   }
 
   // Move the directory to a new mount point.
-  backend_->ChangeDirPath(1, u"/mnt/music"_s, u"/mnt/newmusic"_s);
+  EXPECT_TRUE(backend_->ChangeDirPath(1, u"/mnt/music"_s, u"/mnt/newmusic"_s));
 
   // The song's url must be rewritten to the new path. If ChangeDirPath's UPDATE fails the transaction rolls back and the url stays unchanged - which is what this test guards against.
   {
@@ -2430,6 +2430,26 @@ TEST_F(ChangeDirPath, RewritesCueSheetAndCoverPaths) {
   EXPECT_EQ(u"/mnt/newmusic/album/album.cue"_s, songs[0].cue_path());
   EXPECT_EQ(QUrl::fromLocalFile(u"/mnt/newmusic/album/manual.jpg"_s), songs[0].art_manual());
   EXPECT_EQ(QUrl::fromLocalFile(u"/mnt/newmusic/album/cover.jpg"_s), songs[0].art_automatic());
+
+}
+
+// Regression test: a failed commit was not reported, so the device was scanned with the old path.
+TEST_F(ChangeDirPath, ReturnsFalseWhenCommitFails) {
+
+  Song song = MakeDummySong(1);
+  song.set_url(QUrl::fromLocalFile(u"/mnt/music/album/song.flac"_s));
+  backend_->AddOrUpdateSongs(SongList() << song);
+  ASSERT_NO_FATAL_FAILURE(FailCommitOnChangedSong(database_));
+
+  EXPECT_FALSE(backend_->ChangeDirPath(1, u"/mnt/music"_s, u"/mnt/newmusic"_s));
+
+  // Nothing is changed.
+  const CollectionDirectoryList dirs = backend_->GetAllDirectories();
+  ASSERT_EQ(1, dirs.count());
+  EXPECT_EQ(u"/mnt/music"_s, dirs.constFirst().path);
+  const SongList songs = backend_->FindSongsInDirectory(1);
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(song.url(), songs.constFirst().url());
 
 }
 

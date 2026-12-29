@@ -40,7 +40,7 @@ class MockCollectionBackend : public CollectionBackendInterface {
   MOCK_METHOD1(FindSongsInDirectory, SongList(int));
   MOCK_METHOD1(SubdirsInDirectory, SubdirectoryList(int));
   MOCK_METHOD0(GetAllDirectories, DirectoryList());
-  MOCK_METHOD3(ChangeDirPath, void(int, const QString&, const QString&));
+  MOCK_METHOD3(ChangeDirPath, bool(int, const QString&, const QString&));
 
   MOCK_METHOD1(GetAllArtists, QStringList(const QueryOptions&));
   MOCK_METHOD1(GetAllArtistsWithAlbums, QStringList(const QueryOptions&));
