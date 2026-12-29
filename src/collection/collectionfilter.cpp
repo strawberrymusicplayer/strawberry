@@ -302,6 +302,32 @@ void CollectionFilter::SetFilterString(const QString &filter_string) {
 
 }
 
+// The selected indexes are in the order they were selected, and when an expanded item is in the selection, the items below it are before the items above it.
+QModelIndexList CollectionFilter::IndexesInTreeOrder(const QModelIndexList &indexes) {
+
+  // The rows from the top level down to each index, an item is sorted before the items below it.
+  QList<std::pair<QList<int>, QModelIndex>> indexes_with_rows;
+  indexes_with_rows.reserve(indexes.count());
+  for (const QModelIndex &idx : indexes) {
+    QList<int> rows;
+    for (QModelIndex item_index = idx; item_index.isValid(); item_index = item_index.parent()) {
+      rows.prepend(item_index.row());
+    }
+    indexes_with_rows << std::make_pair(rows, idx);
+  }
+
+  std::stable_sort(indexes_with_rows.begin(), indexes_with_rows.end(), [](const std::pair<QList<int>, QModelIndex> &a, const std::pair<QList<int>, QModelIndex> &b) { return a.first < b.first; });
+
+  QModelIndexList sorted_indexes;
+  sorted_indexes.reserve(indexes.count());
+  for (const std::pair<QList<int>, QModelIndex> &index_with_rows : std::as_const(indexes_with_rows)) {
+    sorted_indexes << index_with_rows.second;
+  }
+
+  return sorted_indexes;
+
+}
+
 QMimeData *CollectionFilter::mimeData(const QModelIndexList &indexes) const {
 
   if (indexes.isEmpty()) return nullptr;
@@ -313,7 +339,8 @@ QMimeData *CollectionFilter::mimeData(const QModelIndexList &indexes) const {
 
   QSet<int> song_ids;
   QList<QUrl> urls;
-  for (const QModelIndex &idx : indexes) {
+  const QModelIndexList sorted_indexes = IndexesInTreeOrder(indexes);
+  for (const QModelIndex &idx : sorted_indexes) {
     const QModelIndex source_index = mapToSource(idx);
     CollectionItem *item = collection_model->IndexToItem(source_index);
     GetChildSongs(item, song_ids, urls, data->songs);
@@ -334,7 +361,8 @@ SongList CollectionFilter::GetChildSongs(const QModelIndexList &indexes) const {
   QSet<int> song_ids;
   QList<QUrl> urls;
   SongList songs;
-  for (const QModelIndex &idx : indexes) {
+  const QModelIndexList sorted_indexes = IndexesInTreeOrder(indexes);
+  for (const QModelIndex &idx : sorted_indexes) {
     GetChildSongs(collection_model->IndexToItem(mapToSource(idx)), song_ids, urls, songs);
   }
 

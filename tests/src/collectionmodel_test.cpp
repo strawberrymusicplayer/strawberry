@@ -47,6 +47,7 @@
 #include <QCoreApplication>
 #include <QPersistentModelIndex>
 #include <QItemSelectionModel>
+#include <QMimeData>
 #include <QScrollBar>
 #include <QTranslator>
 #include <QTreeView>
@@ -60,6 +61,7 @@
 #include "core/logging.h"
 #include "core/database.h"
 #include "core/memorydatabase.h"
+#include "core/songmimedata.h"
 #include "collection/collectionmanager.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmodel.h"
@@ -1249,6 +1251,57 @@ TEST_F(CollectionModelTest, SelectedSongsExcludeSongsHiddenByFilter) {
   ASSERT_TRUE(artist_index().isValid());
   view.selectionModel()->select(artist_index(), QItemSelectionModel::ClearAndSelect);
   EXPECT_EQ(2, view.GetSelectedSongs().count());
+
+}
+
+// Regression test: the songs were in the order of the selection, where the items below an expanded artist are before the other artists, so they were added to the playlist in another order than in the tree.
+TEST_F(CollectionModelTest, SelectedSongsAreInTreeOrder) {
+
+  const QStringList artists = QStringList() << u"Aa"_s << u"Ab"_s << u"Ac"_s;
+  for (const QString &artist : artists) {
+    AddSong(u"First"_s, artist, artist + u" album 1"_s, 123);
+    AddSong(u"Second"_s, artist, artist + u" album 2"_s, 123);
+  }
+
+  TestCollectionTreeView view(&*model_);
+
+  const auto artist_index = [this](const QString &artist) {
+    for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+      const QModelIndex idx = collection_filter_->index(row, 0, QModelIndex());
+      if (idx.data().toString() == artist) return idx;
+    }
+    return QModelIndex();
+  };
+  const auto albums = [](const SongList &songs) {
+    QStringList song_albums;
+    for (const Song &song : songs) song_albums << song.album();
+    return song_albums;
+  };
+  const auto mime_data_albums = [&view, &albums]() {
+    const ScopedPtr<QMimeData> mimedata(view.model()->mimeData(view.selectionModel()->selectedIndexes()));
+    const SongMimeData *song_mimedata = qobject_cast<const SongMimeData*>(&*mimedata);
+    return song_mimedata ? albums(song_mimedata->songs) : QStringList();
+  };
+
+  const QStringList all_albums = QStringList() << u"Aa album 1"_s << u"Aa album 2"_s << u"Ab album 1"_s << u"Ab album 2"_s << u"Ac album 1"_s << u"Ac album 2"_s;
+
+  // An artist and one of its albums are expanded.
+  const QModelIndex expanded_artist = artist_index(u"Ab"_s);
+  ASSERT_TRUE(expanded_artist.isValid());
+  view.expand(expanded_artist);
+  view.expand(collection_filter_->index(1, 0, expanded_artist));
+  view.selectAll();
+  EXPECT_EQ(all_albums, albums(view.GetSelectedSongs()));
+  EXPECT_EQ(all_albums, mime_data_albums());
+
+  // Items selected one by one, an album and other artists.
+  view.selectionModel()->clearSelection();
+  view.selectionModel()->select(artist_index(u"Ac"_s), QItemSelectionModel::Select);
+  view.selectionModel()->select(collection_filter_->index(1, 0, expanded_artist), QItemSelectionModel::Select);
+  view.selectionModel()->select(artist_index(u"Aa"_s), QItemSelectionModel::Select);
+  const QStringList selected_albums = QStringList() << u"Aa album 1"_s << u"Aa album 2"_s << u"Ab album 2"_s << u"Ac album 1"_s << u"Ac album 2"_s;
+  EXPECT_EQ(selected_albums, albums(view.GetSelectedSongs()));
+  EXPECT_EQ(selected_albums, mime_data_albums());
 
 }
 
