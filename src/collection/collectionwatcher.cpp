@@ -336,6 +336,9 @@ CollectionWatcher::ScanTransaction::~ScanTransaction() {
   if (!watcher_->stop_or_abort_requested()) {
     CommitNewOrUpdatedSongs();
   }
+  else if (!watcher_->abort_requested() && watcher_->watched_dirs_.contains(dir_id_)) {
+    watcher_->RevertWatches(watcher_->watched_dirs_[dir_id_], *this);
+  }
 
   watcher_->task_manager_->SetTaskFinished(task_id_);
 
@@ -454,14 +457,6 @@ void CollectionWatcher::ScanTransaction::CommitNewOrUpdatedSongs() {
     watcher_->RemoveWatches(watcher_->watched_dirs_[dir_id_], deleted_subdirs);
   }
   deleted_subdirs.clear();
-
-  if (watcher_->monitor_) {
-    for (const CollectionSubdirectory &subdir : std::as_const(new_subdirs)) {
-      if (watcher_->watched_dirs_.contains(dir_id_)) {
-        watcher_->AddWatch(watcher_->watched_dirs_[dir_id_], subdir.path);
-      }
-    }
-  }
   new_subdirs.clear();
 
   if (incremental_ || ignores_mtime_) {
@@ -728,6 +723,11 @@ void CollectionWatcher::ScanSubdirectory(const CollectionDirectory &dir, const Q
     if ((!path_exists || !QFile::exists(prev_subdir.path) || IsInsideLinkToParentDirectory(dir.path, prev_subdir.path) || IsInsideLinkToCollectionDirectory(dir.path, prev_subdir.path) || !IsSpelledAsOnDisk(dir.path, prev_subdir.path, t.directory_entries_)) && prev_subdir.path != path) {
       ScanSubdirectory(dir, prev_subdir.path, prev_subdir, 0, t, true);
     }
+  }
+
+  // A new directory is watched before its files are listed, so files which are added or changed while it's scanned, like when they're still being copied, are found by another scan after this one.
+  if (path_exists && monitor_ && subdir.directory_id == -1) {
+    AddWatchForNewDirectory(dir, path, t);
   }
 
   // First we "quickly" get a list of the files in the directory that we think might be music.  While we're here, we also look for new subdirectories and possible album artwork.
@@ -1927,6 +1927,39 @@ void CollectionWatcher::RemoveWatches(const CollectionDirectory &dir, const Coll
 
 }
 
+// The watches of the removed directories are removed first, a directory renamed to another case can be the same directory for the file system watcher, then removing its old name last would remove the new watch.
+void CollectionWatcher::AddWatchForNewDirectory(const CollectionDirectory &dir, const QString &path, ScanTransaction &t) {
+
+  if (t.removed_watches_count < t.deleted_subdirs.count()) {
+    RemoveWatches(dir, t.deleted_subdirs.mid(t.removed_watches_count));
+    t.removed_watches_count = t.deleted_subdirs.count();
+  }
+
+  if (!subdir_mapping_.contains(path)) {
+    CollectionSubdirectory added_watch;
+    added_watch.directory_id = t.dir_id();
+    added_watch.path = path;
+    t.added_watches << added_watch;
+  }
+  AddWatch(dir, path);
+
+}
+
+// The new directories of a stopped scan are not stored, so they're not watched either, otherwise a change in one of them would store only that directory, and then the collection directory would not be scanned fully on the next startup.
+// The removed directories are still stored, so they're mapped again.
+void CollectionWatcher::RevertWatches(const CollectionDirectory &dir, const ScanTransaction &t) {
+
+  RemoveWatches(dir, t.added_watches);
+
+  for (qsizetype i = 0; i < t.removed_watches_count; ++i) {
+    const QString path = t.deleted_subdirs.at(i).path;
+    if (subdir_mapping_.contains(path)) continue;
+    AddWatch(dir, path);
+    subdir_mapping_.insert(path, dir);
+  }
+
+}
+
 bool CollectionWatcher::TakeWatchedPath(const CollectionDirectory &dir, const QString &path) {
 
   // Only the paths which were added are removed, the file system watcher of Qt on macOS resolves the links of a path when removing it, so removing a directory in a link to a directory above it, which was not added, removed the watch of the directory it is.
@@ -2253,7 +2286,9 @@ void CollectionWatcher::RescanPathsNow() {
       subdir.directory_id = dir_id;
       subdir.mtime = 0;
       subdir.path = path;
-      ScanSubdirectory(subdir_mapping_[path], path, subdir, subdir_files_count[path], transaction);
+      // A copy, the scan adds the new directories to the mapping.
+      const CollectionDirectory dir = subdir_mapping_.value(path);
+      ScanSubdirectory(dir, path, subdir, subdir_files_count[path], transaction);
     }
   }
 

@@ -150,6 +150,8 @@ class CollectionWatcher : public QObject {
     CollectionSubdirectoryList new_subdirs;
     CollectionSubdirectoryList touched_subdirs;
     CollectionSubdirectoryList deleted_subdirs;
+    CollectionSubdirectoryList added_watches;
+    qsizetype removed_watches_count = 0;
 
     // The entries of the directories, for resolving paths to the names on disk, shared by the whole scan so each directory is only listed once.
     QHash<QString, QSet<QString>> directory_entries_;
@@ -232,6 +234,8 @@ class CollectionWatcher : public QObject {
   static qint64 ArtAutomaticMtime(const QUrl &art_automatic, QHash<QString, qint64> &art_automatic_mtimes);
   void AddWatch(const CollectionDirectory &dir, const QString &path);
   void RemoveWatches(const CollectionDirectory &dir, const CollectionSubdirectoryList &subdirs);
+  void AddWatchForNewDirectory(const CollectionDirectory &dir, const QString &path, ScanTransaction &t);
+  void RevertWatches(const CollectionDirectory &dir, const ScanTransaction &t);
   bool TakeWatchedPath(const CollectionDirectory &dir, const QString &path);
   void RestoreWatches(const QStringList &changed_paths = QStringList());
   static quint64 GetMtimeForPath(const QString &path);
