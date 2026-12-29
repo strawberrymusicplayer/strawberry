@@ -340,6 +340,8 @@ class MainWindow : public QMainWindow, public PlatformInterface {
 
   void SetToggleScrobblingIcon(const bool value);
 
+  void ResizeWindow(const QString &window_size);
+
   bool IsActivePlaylistCurrentRow(const int row) const;
   bool CanFetchStreamingMetadata(const Song::Source source) const;
   QModelIndex PlaylistMenuIndex() const;

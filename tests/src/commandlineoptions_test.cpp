@@ -32,6 +32,8 @@
 
 #include <QByteArray>
 #include <QByteArrayList>
+#include <QList>
+#include <QString>
 #include <QUrl>
 
 #include "core/commandlineoptions.h"
@@ -44,7 +46,7 @@ using namespace Qt::Literals::StringLiterals;
 namespace {
 
 // Parses the arguments like main() does, with the program name as the first argument.
-CommandlineOptions::ParseResult Parse(const QByteArrayList &arguments, CommandlineOptions::PlayerAction *player_action = nullptr, int *volume_modifier = nullptr, int *play_track_at = nullptr) {
+CommandlineOptions::ParseResult Parse(const QByteArrayList &arguments, CommandlineOptions::PlayerAction *player_action = nullptr, int *volume_modifier = nullptr, int *play_track_at = nullptr, QByteArray *serialized = nullptr) {
 
   QByteArrayList all_arguments = QByteArrayList() << QByteArrayLiteral("strawberry") << arguments;
   std::vector<char*> argv;
@@ -67,6 +69,7 @@ CommandlineOptions::ParseResult Parse(const QByteArrayList &arguments, Commandli
   if (player_action) *player_action = options.player_action();
   if (volume_modifier) *volume_modifier = options.volume_modifier();
   if (play_track_at) *play_track_at = options.play_track_at();
+  if (serialized) *serialized = options.Serialize();
 
   return result;
 
@@ -97,6 +100,31 @@ TEST(CommandlineOptionsTest, PlayerOptionsRun) {
   EXPECT_EQ(CommandlineOptions::ParseResult::Run, Parse(QByteArrayList() << QByteArrayLiteral("--play"), &player_action));
   EXPECT_EQ(CommandlineOptions::PlayerAction::Play, player_action);
   EXPECT_EQ(CommandlineOptions::ParseResult::Run, Parse(QByteArrayList()));
+
+}
+
+// Regression test: resizing the window was a player action, so it replaced another player action, like playing.
+TEST(CommandlineOptionsTest, ResizingTheWindowKeepsThePlayerAction) {
+
+  const QList<QByteArrayList> all_arguments = QList<QByteArrayList>() << (QByteArrayList() << QByteArrayLiteral("--play") << QByteArrayLiteral("-w") << QByteArrayLiteral("800x600"))
+                                                                      << (QByteArrayList() << QByteArrayLiteral("-w") << QByteArrayLiteral("800x600") << QByteArrayLiteral("--play"));
+  for (const QByteArrayList &arguments : all_arguments) {
+    QByteArray serialized;
+    EXPECT_EQ(CommandlineOptions::ParseResult::Run, Parse(arguments, nullptr, nullptr, nullptr, &serialized));
+    // The options are sent to the running instance like this.
+    CommandlineOptions options;
+    options.Load(serialized);
+    EXPECT_EQ(CommandlineOptions::PlayerAction::Play, options.player_action());
+    EXPECT_EQ(u"800x600"_s, options.window_size());
+  }
+
+  // The options are not empty with only the window size, otherwise the running instance would only show the window.
+  QByteArray serialized;
+  EXPECT_EQ(CommandlineOptions::ParseResult::Run, Parse(QByteArrayList() << QByteArrayLiteral("--resize-window") << QByteArrayLiteral("800x600"), nullptr, nullptr, nullptr, &serialized));
+  CommandlineOptions options;
+  options.Load(serialized);
+  EXPECT_EQ(CommandlineOptions::PlayerAction::None, options.player_action());
+  EXPECT_FALSE(options.is_empty());
 
 }
 

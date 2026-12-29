@@ -60,8 +60,7 @@ class CommandlineOptions {
     Next = 6,
     RestartOrPrevious = 7,
     StopAfterCurrent = 8,
-    PlayPlaylist = 9,
-    ResizeWindow = 10
+    PlayPlaylist = 9
   };
 
   enum class ParseResult {

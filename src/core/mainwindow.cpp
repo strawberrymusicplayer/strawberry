@@ -2881,42 +2881,13 @@ void MainWindow::CommandlineOptionsReceived(const CommandlineOptions &options) {
       app_->player()->RestartOrPrevious();
       break;
 
-    case CommandlineOptions::PlayerAction::ResizeWindow:{
-      if (options.window_size().contains(u'x') && options.window_size().length() >= 4) {
-        QString str_w = options.window_size().left(options.window_size().indexOf(u'x'));
-        QString str_h = options.window_size().right(options.window_size().length() - options.window_size().indexOf(u'x') - 1);
-        bool w_ok = false;
-        bool h_ok = false;
-        int w = str_w.toInt(&w_ok);
-        int h = str_h.toInt(&h_ok);
-        if (w_ok && h_ok) {
-          QSize window_size(w, h);
-          if (window_size.isValid()) {
-            QScreen *screen = this->screen();
-            if (screen) {
-              const QRect sr = screen->availableGeometry();
-              window_size = window_size.boundedTo(sr.size());
-              if (window_size.width() >= sr.width() && window_size.height() >= sr.height()) {
-                resize(window_size);
-                showMaximized();
-              }
-              else {
-                showNormal();
-                resize(window_size);
-                const QRect wr({}, size().boundedTo(sr.size()));
-                resize(wr.size());
-                move(sr.center() - wr.center());
-              }
-            }
-          }
-        }
-      }
-      break;
-    }
-
     case CommandlineOptions::PlayerAction::None:
       break;
 
+  }
+
+  if (!options.window_size().isEmpty()) {
+    ResizeWindow(options.window_size());
   }
 
   if (!options.urls().empty()) {
@@ -2978,6 +2949,39 @@ void MainWindow::CommandlineOptionsReceived(const CommandlineOptions &options) {
   if (options.show_osd()) app_->player()->ShowOSD();
 
   if (options.toggle_pretty_osd()) app_->player()->TogglePrettyOSD();
+
+}
+
+void MainWindow::ResizeWindow(const QString &window_size) {
+
+  if (!window_size.contains(u'x') || window_size.length() < 4) return;
+
+  const qsizetype separator = window_size.indexOf(u'x');
+  bool width_ok = false;
+  bool height_ok = false;
+  const int width = window_size.left(separator).toInt(&width_ok);
+  const int height = window_size.mid(separator + 1).toInt(&height_ok);
+  if (!width_ok || !height_ok) return;
+
+  QSize new_size(width, height);
+  if (!new_size.isValid()) return;
+
+  const QScreen *screen = this->screen();
+  if (!screen) return;
+
+  const QRect sr = screen->availableGeometry();
+  new_size = new_size.boundedTo(sr.size());
+  if (new_size.width() >= sr.width() && new_size.height() >= sr.height()) {
+    resize(new_size);
+    showMaximized();
+  }
+  else {
+    showNormal();
+    resize(new_size);
+    const QRect wr({}, size().boundedTo(sr.size()));
+    resize(wr.size());
+    move(sr.center() - wr.center());
+  }
 
 }
 
