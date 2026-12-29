@@ -25,9 +25,17 @@
 #include <QEvent>
 #include <QTimerEvent>
 #include <QSet>
+#include <QString>
+#include <QImage>
+#include <QPainter>
+#include <QRect>
+#include <QPoint>
 #include <QTest>
 
-#include "analyzer/rainbowanalyzer.h"
+#include "analyzer/rainbowdashanalyzer.h"
+#include "analyzer/nyancatanalyzer.h"
+
+using namespace Qt::Literals::StringLiterals;
 
 namespace {
 
@@ -77,6 +85,49 @@ void CheckTimersOnlyRunWhileShown() {
 
 }
 
+template <typename Analyzer>
+class DrawableAnalyzer : public Analyzer {
+ public:
+  DrawableAnalyzer() : Analyzer(nullptr) {}
+  using typename Analyzer::Scope;
+  using Analyzer::analyze;
+};
+
+// Draws the analyzer while not playing, and checks that the sleeping picture, which is source_rect in the image file, is drawn at the right side.
+template <typename Analyzer>
+void CheckSleepingPictureIsDrawn(const QString &filename, const QRect &source_rect) {
+
+  const QImage picture = QImage(filename).copy(source_rect).convertToFormat(QImage::Format_ARGB32);
+  ASSERT_FALSE(picture.isNull());
+
+  DrawableAnalyzer<Analyzer> analyzer;
+  analyzer.resize(200, 40);
+  // Sends the resize event.
+  analyzer.grab();
+
+  QImage image(analyzer.size(), QImage::Format_ARGB32);
+  image.fill(Qt::black);
+  {
+    QPainter painter(&image);
+    analyzer.analyze(painter, typename DrawableAnalyzer<Analyzer>::Scope(512), true);
+  }
+
+  const QPoint position(image.width() - picture.width(), (image.height() - picture.height()) / 2);
+  int opaque_pixels = 0;
+  int different_pixels = 0;
+  for (int y = 0; y < picture.height(); ++y) {
+    for (int x = 0; x < picture.width(); ++x) {
+      // The rainbow and the background are seen through the other pixels.
+      if (qAlpha(picture.pixel(x, y)) != 255) continue;
+      ++opaque_pixels;
+      if (image.pixel(position + QPoint(x, y)) != picture.pixel(x, y)) ++different_pixels;
+    }
+  }
+  EXPECT_GT(opaque_pixels, 100);
+  EXPECT_EQ(0, different_pixels);
+
+}
+
 }  // namespace
 
 TEST(RainbowAnalyzerTest, NyanCatTimersOnlyRunWhileShown) {
@@ -85,4 +136,12 @@ TEST(RainbowAnalyzerTest, NyanCatTimersOnlyRunWhileShown) {
 
 TEST(RainbowAnalyzerTest, RainbowDashTimersOnlyRunWhileShown) {
   CheckTimersOnlyRunWhileShown<RainbowDashAnalyzer>();
+}
+
+TEST(RainbowAnalyzerTest, NyanCatPictureIsDrawn) {
+  CheckSleepingPictureIsDrawn<NyanCatAnalyzer>(u":/pictures/nyancat.png"_s, QRect(0, 126, 34, 24));
+}
+
+TEST(RainbowAnalyzerTest, RainbowDashPictureIsDrawn) {
+  CheckSleepingPictureIsDrawn<RainbowDashAnalyzer>(u":/pictures/rainbowdash.png"_s, QRect(0, 528, 53, 33));
 }

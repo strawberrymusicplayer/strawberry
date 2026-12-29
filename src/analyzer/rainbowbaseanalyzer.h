@@ -8,6 +8,7 @@
    Copyright 2014, Krzysztof Sobiecki <sobkas@gmail.com>
    Copyright 2014-2015, Mark Furneaux <mark@furneaux.ca>
    Copyright 2015, Arun Narayanankutty <n.arun.lifescience@gmail.com>
+   Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
 
    Strawberry is free software: you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -23,8 +24,8 @@
    along with Strawberry.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef RAINBOWANALYZER_H
-#define RAINBOWANALYZER_H
+#ifndef RAINBOWBASEANALYZER_H
+#define RAINBOWBASEANALYZER_H
 
 #include "analyzerbase.h"
 
@@ -43,18 +44,21 @@ class QResizeEvent;
 class QShowEvent;
 class QHideEvent;
 
-class RainbowAnalyzer : public AnalyzerBase {
+class RainbowBaseAnalyzer : public AnalyzerBase {
   Q_OBJECT
 
  public:
-  enum class RainbowType : int {
-    Nyancat = 0,
-    Dash = 1,
-  };
-
-  explicit RainbowAnalyzer(const RainbowType rbtype, QWidget *parent);
+  explicit RainbowBaseAnalyzer(QWidget *parent);
 
  protected:
+  virtual const QPixmap &pixmap() const = 0;
+  virtual int picture_width() const = 0;
+  virtual int picture_height() const = 0;
+  virtual int sleeping_height() const = 0;
+  virtual int frame_count() const = 0;
+  virtual int rainbow_height() const = 0;
+  virtual int rainbow_overlap() const = 0;
+
   void transform(Scope &s) override;
   void analyze(QPainter &p, const Scope &s, const bool new_frame) override;
 
@@ -66,35 +70,26 @@ class RainbowAnalyzer : public AnalyzerBase {
  private:
   static const int kRainbowBands = 6;
   static const int kHistorySize = 128;
-  RainbowType rainbowtype_;
-  static const int kHeight[];
-  static const int kWidth[];
-  static const int kFrameCount[];
-  static const int kSleepingHeight[];
 
-  static int Index(const RainbowType _rainbowtype) { return static_cast<int>(_rainbowtype); }
-
-  inline QRect SourceRect(const RainbowType _rainbowtype) const {
-    return QRect(0, kHeight[Index(_rainbowtype)] * frame_, kWidth[Index(_rainbowtype)], kHeight[Index(_rainbowtype)]);
+  inline QRect SourceRect() const {
+    return QRect(0, picture_height() * frame_, picture_width(), picture_height());
   }
 
-  inline QRect SleepingSourceRect(const RainbowType _rainbowtype) const {
-    return QRect(0, kHeight[Index(_rainbowtype)] * kFrameCount[Index(_rainbowtype)], kWidth[Index(_rainbowtype)], kSleepingHeight[Index(_rainbowtype)]);
+  inline QRect SleepingSourceRect() const {
+    return QRect(0, picture_height() * frame_count(), picture_width(), sleeping_height());
   }
 
-  inline QRect DestRect(const RainbowType _rainbowtype) const {
-    return QRect(width() - kWidth[Index(_rainbowtype)], (height() - kHeight[Index(_rainbowtype)]) / 2, kWidth[Index(_rainbowtype)], kHeight[Index(_rainbowtype)]);
+  inline QRect DestRect() const {
+    return QRect(width() - picture_width(), (height() - picture_height()) / 2, picture_width(), picture_height());
   }
 
-  inline QRect SleepingDestRect(const RainbowType _rainbowtype) const {
-    return QRect(width() - kWidth[Index(_rainbowtype)], (height() - kSleepingHeight[Index(_rainbowtype)]) / 2, kWidth[Index(_rainbowtype)], kSleepingHeight[Index(_rainbowtype)]);
+  inline QRect SleepingDestRect() const {
+    return QRect(width() - picture_width(), (height() - sleeping_height()) / 2, picture_width(), sleeping_height());
   }
 
  private:
   float band_scale_[kRainbowBands]{};
   QPen colors_[kRainbowBands];
-
-  QPixmap cat_dash_[2];
 
   QBasicTimer frame_timer_;
   int frame_;
@@ -113,22 +108,4 @@ class RainbowAnalyzer : public AnalyzerBase {
   QBrush background_brush_;
 };
 
-class NyanCatAnalyzer : public RainbowAnalyzer {
-  Q_OBJECT
-
- public:
-  Q_INVOKABLE explicit NyanCatAnalyzer(QWidget *parent);
-
-  static const char *kName;
-};
-
-class RainbowDashAnalyzer : public RainbowAnalyzer {
-  Q_OBJECT
-
- public:
-  Q_INVOKABLE explicit RainbowDashAnalyzer(QWidget *parent);
-
-  static const char *kName;
-};
-
-#endif  // RAINBOWANALYZER_H
+#endif  // RAINBOWBASEANALYZER_H

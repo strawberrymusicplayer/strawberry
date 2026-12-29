@@ -42,7 +42,8 @@
 #include "turbineanalyzer.h"
 #include "sonogramanalyzer.h"
 #include "waverubberanalyzer.h"
-#include "rainbowanalyzer.h"
+#include "rainbowdashanalyzer.h"
+#include "nyancatanalyzer.h"
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"

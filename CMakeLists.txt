@@ -671,7 +671,9 @@ set(SOURCES
   src/analyzer/turbineanalyzer.cpp
   src/analyzer/sonogramanalyzer.cpp
   src/analyzer/waverubberanalyzer.cpp
-  src/analyzer/rainbowanalyzer.cpp
+  src/analyzer/rainbowbaseanalyzer.cpp
+  src/analyzer/rainbowdashanalyzer.cpp
+  src/analyzer/nyancatanalyzer.cpp
 
   src/equalizer/equalizer.cpp
   src/equalizer/equalizerslider.cpp
@@ -1025,7 +1027,9 @@ set(HEADERS
   src/analyzer/turbineanalyzer.h
   src/analyzer/sonogramanalyzer.h
   src/analyzer/waverubberanalyzer.h
-  src/analyzer/rainbowanalyzer.h
+  src/analyzer/rainbowbaseanalyzer.h
+  src/analyzer/rainbowdashanalyzer.h
+  src/analyzer/nyancatanalyzer.h
 
   src/equalizer/equalizer.h
   src/equalizer/equalizerslider.h
