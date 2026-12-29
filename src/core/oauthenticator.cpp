@@ -22,6 +22,7 @@
 #include <algorithm>
 
 #include <QObject>
+#include <QVariant>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -730,7 +731,8 @@ void OAuthenticator::AccessTokenRequestFinished(QNetworkReply *reply, const bool
   }
 
   if (json_object.contains("expires_in"_L1)) {
-    expires_in_ = json_object["expires_in"_L1].toInt();
+    // It should be a number, but some servers send it as a string.
+    expires_in_ = json_object["expires_in"_L1].toVariant().toLongLong();
   }
   else {
     expires_in_ = 0;

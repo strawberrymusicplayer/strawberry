@@ -78,10 +78,10 @@ class TokenServer {
 
   }
 
-  void Reply(const QByteArray &user = QByteArray()) {
+  void Reply(const QByteArray &user = QByteArray(), const QByteArray &expires_in = QByteArrayLiteral("3600")) {
 
     if (!socket_ || socket_->state() != QAbstractSocket::ConnectedState) return;
-    const QByteArray body = R"({"token_type":"Bearer","access_token":"access_token","refresh_token":"refresh_token","expires_in":3600)" + (user.isEmpty() ? QByteArray() : R"(,"user":)" + user) + "}";
+    const QByteArray body = R"({"token_type":"Bearer","access_token":"access_token","refresh_token":"refresh_token","expires_in":)" + expires_in + (user.isEmpty() ? QByteArray() : R"(,"user":)" + user) + "}";
     socket_->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
     socket_->flush();
 
@@ -297,6 +297,35 @@ TEST_F(OAuthenticatorTest, LargeUserIdIsRead) {
   // It's also loaded from the settings.
   oauth_->LoadSession();
   EXPECT_EQ(2147483648ULL, oauth_->user_id());
+
+}
+
+// Regression test: the time until the access token expires was read as 0 when it was sent as a string, so the access token was not refreshed before it expired.
+TEST_F(OAuthenticatorTest, ExpiresInIsReadFromNumberAndString) {
+
+  QSignalSpy spy_finished(&*oauth_, &OAuthenticator::AuthenticationFinished);
+
+  const auto login = [this, &spy_finished](const QByteArray &expires_in) {
+    spy_finished.clear();
+    oauth_->Authenticate();
+    ASSERT_TRUE(token_server_.WaitForRequest());
+    token_server_.Reply(QByteArray(), expires_in);
+    ASSERT_TRUE(spy_finished.wait(5000));
+    EXPECT_TRUE(spy_finished.first().value(0).toBool());
+  };
+
+  login(QByteArrayLiteral("7200"));
+  EXPECT_EQ(7200, oauth_->expires_in());
+
+  login(QByteArrayLiteral("\"1800\""));
+  EXPECT_EQ(1800, oauth_->expires_in());
+
+  // It's also saved to the settings.
+  oauth_->LoadSession();
+  EXPECT_EQ(1800, oauth_->expires_in());
+
+  login(QByteArrayLiteral("\"unknown\""));
+  EXPECT_EQ(0, oauth_->expires_in());
 
 }
 
