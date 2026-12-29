@@ -611,6 +611,25 @@ TEST_F(ContextViewTranslationTest, SongChangedWhileTranslating) {
 
 }
 
+// The translation is saved for each song, also when the next song has the same lyrics.
+TEST_F(ContextViewTranslationTest, NextSongHasSameLyrics) {
+
+  SetContextSetting(ContextSettings::kSyncedLyrics, true);
+  SetStorage(LyricsSettings::kTranslationStorageLrc);
+  network_->replies_ << qMakePair(200, QByteArray(R"([["Привет","en"]])"));
+  CreateView();
+  QTemporaryDir dir;
+  for (const QString &name : {u"First"_s, u"Second"_s}) {
+    Song song = SongWithLyrics(QString(), u"[00:00.00]Hello"_s);
+    song.set_url(QUrl::fromLocalFile(dir.filePath(name + u".flac"_s)));
+    context_view_->SongChanged(song);
+    EXPECT_TRUE(QTest::qWaitFor([&dir, &name]() { return QFile::exists(dir.filePath(name + u".ru.lrc"_s)); }));
+    EXPECT_TRUE(QTest::qWaitFor([this]() { return LyricsText() == u"Hello\nПривет"_s; }));
+  }
+  EXPECT_EQ(1, network_->requests_.size());
+
+}
+
 TEST_F(ContextViewTranslationTest, NotTranslatedWhileHiddenAndErrorIsShown) {
 
   CreateView();

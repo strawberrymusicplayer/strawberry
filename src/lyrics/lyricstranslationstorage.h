@@ -59,6 +59,7 @@ class LyricsTranslationStorage : public QObject {
     // The song file, empty when the translation can't be saved to the song or next to it.
     QString filename;
     QString Hash() const;
+    bool operator==(const Lyrics &other) const = default;
   };
 
   struct Translation {

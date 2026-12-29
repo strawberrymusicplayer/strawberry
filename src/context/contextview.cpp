@@ -589,6 +589,8 @@ void ContextView::SongChanged(const Song &song) {
   else {
     CancelLyricsClick();
     DisableSeekToLine();
+    // Show the lyrics of another song again even if they are the same, so they are also translated for this song.
+    if (song.url() != song_playing_.url()) synced_lyrics_shown_.clear();
     song_prev_ = song_playing_;
     song_playing_ = song;
     widget_album_->set_song_playing(song_playing_);
@@ -996,10 +998,24 @@ void ContextView::SetLyricsLines(const QStringList &lines) {
 void ContextView::ClearTranslation() {
 
   lyrics_translation_client_->Cancel();
-  translation_source_lines_.clear();
+  translation_source_ = LyricsTranslationStorage::Lyrics();
   translated_lines_.clear();
   translation_error_.clear();
   translation_id_.reset();
+
+}
+
+LyricsTranslationStorage::Lyrics ContextView::LyricsToTranslate() const {
+
+  LyricsTranslationStorage::Lyrics lyrics;
+  lyrics.lines = lyrics_lines_;
+  // Only set for synchronized lyrics.
+  lyrics.times.reserve(synced_lyrics_lines_.size());
+  for (const Utilities::LRCLine &lrc_line : synced_lyrics_lines_) lyrics.times << lrc_line.time;
+  // CUE tracks share one media file, so the translation can't be saved to it.
+  if (song_playing_.url().isLocalFile() && !song_playing_.has_cue()) lyrics.filename = song_playing_.url().toLocalFile();
+
+  return lyrics;
 
 }
 
@@ -1007,11 +1023,13 @@ void ContextView::TranslateLyrics() {
 
   if (!lyrics_translation_client_) return;
 
-  if (lyrics_lines_ != translation_source_lines_) ClearTranslation();
+  // The next song can have the same lines, but its translation is saved separately.
+  const LyricsTranslationStorage::Lyrics lyrics = LyricsToTranslate();
+  if (lyrics != translation_source_) ClearTranslation();
 
   if (lyrics_lines_.isEmpty() || !lyrics_translation_client_->config().enabled || translation_shown_ || translation_id_) return;
 
-  if (!translation_source_lines_.isEmpty()) {
+  if (!translation_source_.lines.isEmpty()) {
     ShowTranslation();
     return;
   }
@@ -1019,14 +1037,7 @@ void ContextView::TranslateLyrics() {
   // Only translate the lyrics when they are seen, translating is limited by the services. showEvent() translates them when the view is shown.
   if (!isVisible()) return;
 
-  translation_source_lines_ = lyrics_lines_;
-  LyricsTranslationStorage::Lyrics lyrics;
-  lyrics.lines = lyrics_lines_;
-  // Only set for synchronized lyrics.
-  lyrics.times.reserve(synced_lyrics_lines_.size());
-  for (const Utilities::LRCLine &lrc_line : std::as_const(synced_lyrics_lines_)) lyrics.times << lrc_line.time;
-  // CUE tracks share one media file, so the translation can't be saved to it.
-  if (song_playing_.url().isLocalFile() && !song_playing_.has_cue()) lyrics.filename = song_playing_.url().toLocalFile();
+  translation_source_ = lyrics;
   translation_id_ = lyrics_translation_client_->Translate(lyrics);
 
 }
