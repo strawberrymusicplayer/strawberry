@@ -215,7 +215,6 @@ const QStringList Song::kAcceptedExtensions = QStringList() << u"wav"_s
                                                             << u"mp4"_s
                                                             << u"aac"_s
                                                             << u"asf"_s
-                                                            << u"asx"_s
                                                             << u"wma"_s
                                                             << u"aif"_s
                                                             << u"aiff"_s

@@ -317,6 +317,40 @@ SharedPtr<CollectionBackend> EmptyCollectionBackend() {
 
 }
 
+// Regression test: an ASX playlist in a directory was loaded as a song, other playlists were not.
+TEST(SongLoaderTest, DirectoryWithPlaylistsLoadsOnlyMediaFiles) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.flac"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, filename));
+  const QString asx_filename = temp_dir.filePath(u"radio.asx"_s);
+  {
+    QFile file(asx_filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("<asx version=\"3.0\"><entry><ref href=\"http://example.com/stream\"/></entry></asx>\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+  {
+    QFile file(temp_dir.filePath(u"radio.m3u"_s));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("#EXTM3U\nhttp://example.com/stream\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+
+  const SongList songs = LoadWithTagger(EmptyCollectionBackend(), QUrl::fromLocalFile(temp_dir.path()));
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(QUrl::fromLocalFile(filename), songs.first().url());
+
+  // The playlist itself can still be opened.
+  const SongList playlist_songs = LoadWithTagger(EmptyCollectionBackend(), QUrl::fromLocalFile(asx_filename));
+  ASSERT_EQ(1, playlist_songs.count());
+  EXPECT_EQ(QUrl(u"http://example.com/stream"_s), playlist_songs.first().url());
+
+}
+
 // A file with an empty CUE sheet in a directory is loaded as one track.
 TEST(SongLoaderTest, DirectoryWithEmptyCueSheetLoadsFile) {
 
