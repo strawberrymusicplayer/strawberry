@@ -562,6 +562,51 @@ TEST_F(CollectionBackendTest, UpdateSongsBySongIDKeepsMissingSongs) {
 
 }
 
+// Regression test: refreshing the songs of a streaming service cleared the cover set by the user, the service doesn't have it, so the songs also looked changed.
+TEST_F(CollectionBackendTest, UpdateSongsBySongIDKeepsManualCover) {
+
+  Song song(Song::Source::Subsonic);
+  song.set_song_id(u"song"_s);
+  song.set_title(u"Title"_s);
+  song.set_artist(u"Artist"_s);
+  song.set_album(u"Album"_s);
+  song.set_url(QUrl(u"subsonic:song"_s));
+  song.set_directory_id(0);
+  song.set_art_automatic(QUrl(u"https://localhost/cover"_s));
+  SongMap songs;
+  songs.insert(song.song_id(), song);
+  backend_->UpdateSongsBySongID(songs);
+  ASSERT_EQ(1, backend_->GetAllSongs().count());
+  const int id = backend_->GetAllSongs().constFirst().id();
+
+  const QUrl cover_url = QUrl::fromLocalFile(u"/tmp/cover.jpg"_s);
+  backend_->UpdateManualAlbumArt(song.effective_albumartist(), song.album(), cover_url);
+  ASSERT_EQ(cover_url, backend_->GetSongById(id).art_manual());
+
+  // Nothing changed on the server.
+  QSignalSpy changed_spy(&*backend_, &CollectionBackend::SongsChanged);
+  backend_->UpdateSongsBySongID(songs);
+  EXPECT_EQ(0, changed_spy.count());
+  EXPECT_EQ(cover_url, backend_->GetSongById(id).art_manual());
+
+  // The song and its cover were changed on the server.
+  song.set_title(u"New title"_s);
+  song.set_art_automatic(QUrl(u"https://localhost/newcover"_s));
+  songs.insert(song.song_id(), song);
+  changed_spy.clear();
+  backend_->UpdateSongsBySongID(songs);
+  ASSERT_EQ(1, changed_spy.count());
+  const SongList changed_songs = changed_spy.at(0).at(0).value<SongList>();
+  ASSERT_EQ(1, changed_songs.count());
+  EXPECT_EQ(id, changed_songs.at(0).id());
+  EXPECT_EQ(cover_url, changed_songs.at(0).art_manual());
+  const Song stored_song = backend_->GetSongById(id);
+  EXPECT_EQ(u"New title"_s, stored_song.title());
+  EXPECT_EQ(song.art_automatic(), stored_song.art_automatic());
+  EXPECT_EQ(cover_url, stored_song.art_manual());
+
+}
+
 // Regression test: songs of a streaming service were not updated when only their URL or file information changed, for example when their file type was recognized by a newer version.
 TEST_F(CollectionBackendTest, UpdateSongsBySongIDUpdatesFileInformation) {
 

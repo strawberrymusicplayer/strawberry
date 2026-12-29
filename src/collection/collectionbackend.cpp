@@ -1091,12 +1091,17 @@ void CollectionBackend::UpdateSongsBySongID(const SongMap &new_songs, const bool
 
       const Song &old_song = old_song_it.value();
 
-      if (!new_song.IsAllMetadataEqual(old_song) || !new_song.IsFingerprintEqual(old_song) || !new_song.IsStoredFileInfoEqual(old_song)) {  // Update existing song.
+      // The service doesn't have what the user set, like the manual cover, so it's kept, otherwise it's cleared, and the song looks changed each time.
+      Song updated_song(new_song);
+      updated_song.set_id(old_song.id());
+      updated_song.MergeUserSetData(old_song, true, true);
+
+      if (!updated_song.IsAllMetadataEqual(old_song) || !updated_song.IsFingerprintEqual(old_song) || !updated_song.IsStoredFileInfoEqual(old_song)) {  // Update existing song.
 
         {
           SqlQuery q(db);
           q.prepare(QStringLiteral("UPDATE %1 SET %2 WHERE ROWID = :id").arg(songs_table_, Song::kUpdateSpec));
-          new_song.BindToQuery(&q);
+          updated_song.BindToQuery(&q);
           q.BindValue(u":id"_s, old_song.id());
           if (!q.Exec()) {
             db_->ReportErrors(q);
@@ -1104,9 +1109,7 @@ void CollectionBackend::UpdateSongsBySongID(const SongMap &new_songs, const bool
           }
         }
 
-        Song new_song_copy(new_song);
-        new_song_copy.set_id(old_song.id());
-        changed_songs << new_song_copy;
+        changed_songs << updated_song;
 
       }
 
