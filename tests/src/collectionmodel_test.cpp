@@ -1358,6 +1358,44 @@ TEST_F(CollectionModelTest, SelectedSongsAreInTreeOrder) {
 
 }
 
+// Regression test: the URL of a song was added again for each selected container above it, so other programs got the same file several times.
+TEST_F(CollectionModelTest, MimeDataHasUrlOfEachSongOnce) {
+
+  for (const QString &title : {u"First"_s, u"Second"_s}) {
+    Song song(Song::Source::Collection);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl::fromLocalFile(u"/tmp/"_s + title + u".flac"_s));
+    AddSong(song);
+  }
+
+  TestCollectionTreeView view(&*model_);
+
+  // The artist, the album and the songs are selected.
+  view.expandAll();
+  view.selectAll();
+  const QModelIndexList indexes = view.selectionModel()->selectedIndexes();
+  QModelIndexList source_indexes;
+  for (const QModelIndex &idx : indexes) {
+    source_indexes << collection_filter_->mapToSource(idx);
+  }
+
+  const QList<QUrl> urls = QList<QUrl>() << QUrl::fromLocalFile(u"/tmp/First.flac"_s) << QUrl::fromLocalFile(u"/tmp/Second.flac"_s);
+  const auto sorted_urls = [](const QMimeData *mimedata) {
+    QList<QUrl> mimedata_urls = mimedata->urls();
+    std::sort(mimedata_urls.begin(), mimedata_urls.end());
+    return mimedata_urls;
+  };
+
+  const ScopedPtr<QMimeData> filter_mimedata(view.model()->mimeData(indexes));
+  ASSERT_TRUE(filter_mimedata);
+  EXPECT_EQ(urls, sorted_urls(&*filter_mimedata));
+
+  const ScopedPtr<QMimeData> model_mimedata(model_->mimeData(source_indexes));
+  ASSERT_TRUE(model_mimedata);
+  EXPECT_EQ(urls, sorted_urls(&*model_mimedata));
+
+}
+
 // Regression test: the divider only had the first half of a character which is two QChars, which can't be shown, and different characters could be under the same divider.
 TEST_F(CollectionModelTest, DividersOfCharactersOutsideBasicMultilingualPlane) {
 

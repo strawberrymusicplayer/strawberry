@@ -1997,8 +1997,8 @@ void CollectionModel::GetChildSongs(CollectionItem *item, SongList &songs, QSet<
     }
 
     case CollectionItem::Type::Song:
-      urls << item->metadata.url();
       if (!song_ids.contains(item->metadata.id())) {
+        urls << item->metadata.url();
         songs << item->metadata;
         song_ids << item->metadata.id();
       }

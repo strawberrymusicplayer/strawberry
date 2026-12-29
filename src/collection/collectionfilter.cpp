@@ -362,9 +362,9 @@ void CollectionFilter::GetChildSongs(CollectionItem *item, QSet<int> &song_ids, 
     case CollectionItem::Type::Song:{
       const QModelIndex idx = collection_model->ItemToIndex(item);
       if (filterAcceptsRow(idx.row(), idx.parent())) {
-        urls << item->metadata.url();
         if (!song_ids.contains(item->metadata.id())) {
           song_ids.insert(item->metadata.id());
+          urls << item->metadata.url();
           songs << item->metadata;
         }
       }
