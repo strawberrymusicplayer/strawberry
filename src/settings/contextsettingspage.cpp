@@ -366,7 +366,8 @@ void ContextSettingsPage::UpdateLyricsStyle(const LyricsStyle &style) {
   font.setUnderline(style.checkbox_underline->isChecked());
   style.preview->setFont(font);
   QPalette preview_palette = palette();
-  if (!system_color && style.color.isValid()) preview_palette.setColor(QPalette::WindowText, style.color);
+  // The lyrics have the text color, not the color of the text of a label.
+  preview_palette.setColor(QPalette::WindowText, color);
   style.preview->setPalette(preview_palette);
 
 }
