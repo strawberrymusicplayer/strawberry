@@ -390,10 +390,6 @@ bool CommandlineOptions::is_empty() const {
          urls_.isEmpty();
 }
 
-bool CommandlineOptions::contains_play_options() const {
-  return player_action_ != PlayerAction::None || play_track_at_ != -1 || !urls_.isEmpty();
-}
-
 QByteArray CommandlineOptions::Serialize() const {
 
   QBuffer buf;
