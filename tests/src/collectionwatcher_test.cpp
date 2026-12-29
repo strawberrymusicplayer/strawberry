@@ -2945,6 +2945,80 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowScanStoppedIsDoneAgain) {
 
 }
 
+// Regression test: when a rescan was stopped, the changed paths were thrown away, so a file which was changed without changing the modification time of its directory was only updated by a full scan.
+TEST_F(CollectionWatcherTest, ChangedPathsOfStoppedRescanAreScannedByIncrementalScan) {
+
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+  // The changes are only the ones given here.
+  RecordingFileSystemWatcher recording_fs_watcher;
+  FileSystemWatcherInterface *previous_fs_watcher = CollectionWatcherTestAccess::SetFileSystemWatcher(watcher, &recording_fs_watcher);
+  QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsMTimeUpdated, &*backend_, &CollectionBackend::UpdateMTimesOnly);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsMTimeUpdated, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+
+  // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  const QStringList collection_paths = QStringList() << temp_dir.filePath(u"Collection 1"_s) << temp_dir.filePath(u"Collection 2"_s);
+  for (const QString &collection_path : collection_paths) {
+    ASSERT_TRUE(QDir().mkdir(collection_path));
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, collection_path + u"/01.mp3"_s));
+    MakeReadable(collection_path + u"/01.mp3"_s);
+    backend_->AddDirectory(collection_path);
+  }
+  const CollectionDirectoryList dirs = backend_->GetAllDirectories();
+  ASSERT_EQ(2, dirs.count());
+  for (const CollectionDirectory &dir : dirs) {
+    watcher.AddDirectory(dir, CollectionSubdirectoryList());
+  }
+  ASSERT_EQ(2, backend_->GetAllSongs().count());
+
+  const auto updated_songs = [this]() {
+    int count = 0;
+    const SongList songs = backend_->GetAllSongs();
+    for (const Song &song : songs) {
+      if (song.mtime() == QFileInfo(song.url().toLocalFile()).lastModified().toSecsSinceEpoch()) ++count;
+    }
+    return count;
+  };
+
+  for (const QString &collection_path : collection_paths) {
+    SetModificationTime(collection_path + u"/01.mp3"_s, QDateTime::currentDateTime().addSecs(3600));
+    if (HasFatalFailure()) return;
+  }
+  ASSERT_EQ(0, updated_songs());
+
+  // Like the user stopping the scan while the second collection directory is scanned.
+  int scans_started = 0;
+  QMetaObject::Connection stop_connection = QObject::connect(&watcher, &CollectionWatcher::ScanStarted, &watcher, [&watcher, &scans_started]() {
+    if (++scans_started == 2) watcher.Stop();
+  }, Qt::DirectConnection);
+  QSignalSpy spy_compilations(&watcher, &CollectionWatcher::CompilationsNeedUpdating);
+  for (const QString &collection_path : collection_paths) {
+    ASSERT_TRUE(QMetaObject::invokeMethod(&watcher, "DirectoryChanged", Q_ARG(QString, collection_path)));
+  }
+  ASSERT_TRUE(spy_compilations.wait(10000));
+  QObject::disconnect(stop_connection);
+  ASSERT_EQ(2, scans_started);
+  EXPECT_EQ(1, updated_songs());
+
+  // Only the stopped collection directory is rescanned, then both are scanned by the incremental scan.
+  QSignalSpy spy_scan_started(&watcher, &CollectionWatcher::ScanStarted);
+  watcher.IncrementalScanAsync();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(2, updated_songs());
+  EXPECT_EQ(3, spy_scan_started.count());
+
+  // Nothing is left to rescan.
+  watcher.IncrementalScanAsync();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(5, spy_scan_started.count());
+
+  CollectionWatcherTestAccess::SetFileSystemWatcher(watcher, previous_fs_watcher);
+
+}
+
 // Regression test: a watched directory which was deleted and created again before the changes were scanned was not watched anymore, so files added to it later were not found.
 TEST_F(CollectionWatcherTest, DirectoryRecreatedBeforeRescanIsWatched) {
 

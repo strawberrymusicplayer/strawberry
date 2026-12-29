@@ -2038,7 +2038,6 @@ void CollectionWatcher::RescanLinksToRemovedDirectory(const CollectionDirectory 
   for (QHash<QString, CollectionDirectory>::const_iterator it = subdir_mapping_.constBegin(); it != subdir_mapping_.constEnd(); ++it) {
     if (stop_or_abort_requested()) return;
     const QString &path = it.key();
-    if (rescan_queue_.value(it.value().id).contains(path)) continue;
     QDirIterator dir_iterator(path, QDir::Dirs | QDir::NoDotAndDotDot);
     while (dir_iterator.hasNext()) {
       const QString entry_path = dir_iterator.next();
@@ -2046,7 +2045,7 @@ void CollectionWatcher::RescanLinksToRemovedDirectory(const CollectionDirectory 
       const QString canonical_path = dir_iterator.fileInfo().canonicalFilePath();
       if (canonical_path.isEmpty() || !is_in_removed_directory(canonical_path)) continue;
       qLog(Debug) << "Rescanning" << path << "with" << entry_path << "which links to the removed collection directory" << removed_dir.path;
-      rescan_queue_[it.value().id] << path;
+      if (!rescan_queue_[it.value().id].contains(path)) rescan_queue_[it.value().id] << path;
       queued = true;
       break;
     }
@@ -2074,13 +2073,13 @@ void CollectionWatcher::RescanLinksToAddedDirectory(const CollectionDirectory &a
   for (QHash<QString, CollectionDirectory>::const_iterator it = subdir_mapping_.constBegin(); it != subdir_mapping_.constEnd(); ++it) {
     if (stop_or_abort_requested()) return;
     const QString &path = it.key();
-    if (it.value().id == added_dir.id || rescan_queue_.value(it.value().id).contains(path)) continue;
+    if (it.value().id == added_dir.id) continue;
     const bool in_link = std::any_of(link_paths.begin(), link_paths.end(), [&path](const QString &link_path) {
       return Utilities::PathInDirectory(path, link_path);
     });
     if (!in_link || !IsInsideLinkToCollectionDirectory(it.value().path, path)) continue;
     qLog(Debug) << "Rescanning" << path << "which is in a link to the added collection directory" << added_dir.path;
-    rescan_queue_[it.value().id] << path;
+    if (!rescan_queue_[it.value().id].contains(path)) rescan_queue_[it.value().id] << path;
     queued = true;
   }
 
@@ -2288,33 +2287,39 @@ void CollectionWatcher::RescanPathsNow() {
   for (const int dir_id : dir_ids) {
 
     if (stop_or_abort_requested()) break;
-    ScanTransaction transaction(this, dir_id, false, false);
 
-    const QStringList paths = rescan_queue_.value(dir_id);
+    {
+      ScanTransaction transaction(this, dir_id, false, false);
 
-    QMap<QString, quint64> subdir_files_count;
-    for (const QString &path : paths) {
-      const quint64 files_count = FilesCountForPath(transaction, path);
-      subdir_files_count[path] = files_count;
-      transaction.AddToProgressMax(files_count);
-    }
+      const QStringList paths = rescan_queue_.value(dir_id);
 
-    for (const QString &path : paths) {
-      if (stop_or_abort_requested()) break;
-      if (!subdir_mapping_.contains(path)) {
-        continue;
+      QMap<QString, quint64> subdir_files_count;
+      for (const QString &path : paths) {
+        const quint64 files_count = FilesCountForPath(transaction, path);
+        subdir_files_count[path] = files_count;
+        transaction.AddToProgressMax(files_count);
       }
-      CollectionSubdirectory subdir;
-      subdir.directory_id = dir_id;
-      subdir.mtime = 0;
-      subdir.path = path;
-      // A copy, the scan adds the new directories to the mapping.
-      const CollectionDirectory dir = subdir_mapping_.value(path);
-      ScanSubdirectory(dir, path, subdir, subdir_files_count[path], transaction);
-    }
-  }
 
-  rescan_queue_.clear();
+      for (const QString &path : paths) {
+        if (stop_or_abort_requested()) break;
+        if (!subdir_mapping_.contains(path)) {
+          continue;
+        }
+        CollectionSubdirectory subdir;
+        subdir.directory_id = dir_id;
+        subdir.mtime = 0;
+        subdir.path = path;
+        // A copy, the scan adds the new directories to the mapping.
+        const CollectionDirectory dir = subdir_mapping_.value(path);
+        ScanSubdirectory(dir, path, subdir, subdir_files_count[path], transaction);
+      }
+    }
+
+    // The changed paths of a stopped scan are kept for the next rescan or incremental scan, the songs of a file which was changed without changing the modification time of its directory would not be updated otherwise.
+    if (stop_or_abort_requested()) break;
+    rescan_queue_.remove(dir_id);
+
+  }
 
   Q_EMIT CompilationsNeedUpdating();
 
@@ -2486,6 +2491,13 @@ void CollectionWatcher::IncrementalScanNow() {
   if (rescan_paused_) {
     incremental_scan_pending_ = true;
     return;
+  }
+
+  // The changed paths kept when a rescan was stopped, the incremental scan skips directories with an unchanged modification time.
+  if (!rescan_queue_.isEmpty()) {
+    rescan_timer_->stop();
+    RescanPathsNow();
+    if (stop_or_abort_requested()) return;
   }
 
   PerformScan(true, false);
