@@ -664,7 +664,7 @@ SongLoader::Result SongLoader::LoadRemote() {
 
   // It's not a local file so we have to fetch it to see what it is.
   // We use gstreamer to do this since it handles funky URLs for us (http://, ssh://, etc) and also has typefinder plugins.
-  // First we wait for typefinder to tell us what it is.  If it's not text/plain or text/uri-list assume it's a song and return success.
+  // First we wait for typefinder to tell us what it is.  If it's not text/plain, text/uri-list or application/xml assume it's a song and return success.
   // Otherwise wait to get 512 bytes of data and do magic on it - if the magic fails then we don't know what it is so return failure.
   // If the magic succeeds then we know for sure it's a playlist - so read the rest of the file, parse the playlist and return success.
 
@@ -762,7 +762,8 @@ void SongLoader::TypeFound(GstElement *typefind, const uint probability, GstCaps
   // Check the mimetype
   instance->mime_type_ = QString::fromUtf8(gst_structure_get_name(gst_caps_get_structure(caps, 0)));
   qLog(Debug) << "Mime type is" << instance->mime_type_;
-  if (instance->mime_type_ == u"text/plain"_s || instance->mime_type_ == u"text/uri-list"_s) {
+  // Playlists in XML formats, like XSPF, are only found to be XML when they start with an XML declaration, otherwise they are found to be text.
+  if (instance->mime_type_ == u"text/plain"_s || instance->mime_type_ == u"text/uri-list"_s || instance->mime_type_ == u"application/xml"_s) {
     // Yeah it might be a playlist, let's get some data and have a better look
     instance->ChangeState(State::WaitingForType, State::WaitingForMagic);
     return;
