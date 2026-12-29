@@ -20,6 +20,8 @@
 
 #include "config.h"
 
+#include <utility>
+
 #include "gtest_include.h"
 
 #include <QString>
@@ -27,11 +29,15 @@
 #include <QList>
 #include <QSlider>
 #include <QComboBox>
+#include <QApplication>
+#include <QColor>
+#include <QWidget>
 
 #include "includes/shared_ptr.h"
 #include "core/settings.h"
 #include "constants/notificationssettings.h"
 #include "osd/osdbase.h"
+#include "osd/osdpretty.h"
 #include "settings/notificationssettingspage.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -128,6 +134,25 @@ TEST_F(NotificationsSettingsPageTest, AlbumCoverBackgroundIsSaved) {
   EXPECT_TRUE(s.value(OSDPrettySettings::kBackgroundAlbumCoverColor).toBool());
   // The color for when there is no album cover is kept.
   EXPECT_EQ(OSDPrettySettings::kPresetBlue, static_cast<QRgb>(s.value(OSDPrettySettings::kBackgroundColor).toInt()));
+
+}
+
+// The preview has the color of the song which is playing now, also when it changes while the settings are open.
+TEST_F(NotificationsSettingsPageTest, PreviewFollowsAlbumCoverColor) {
+
+  NotificationsSettingsPage page(nullptr, &osd_);
+  page.Load();
+  const QWidgetList widgets = QApplication::topLevelWidgets();
+  QList<OSDPretty*> popups;
+  for (QWidget *widget : widgets) {
+    if (OSDPretty *popup = qobject_cast<OSDPretty*>(widget)) popups << popup;
+  }
+  // The preview and the popup of the OSD itself.
+  ASSERT_EQ(2, popups.count());
+  for (const QColor &color : {QColor(Qt::red), QColor()}) {
+    osd_.SetAlbumCoverColor(color);
+    for (const OSDPretty *popup : std::as_const(popups)) EXPECT_EQ(color, popup->album_cover_color());
+  }
 
 }
 

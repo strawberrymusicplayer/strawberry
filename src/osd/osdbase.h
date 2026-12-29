@@ -79,6 +79,9 @@ class OSDBase : public QObject {
   void AlbumCoverLoaded(const Song &song, const QUrl &cover_url, const QImage &image);
   void SetAlbumCoverColor(const QColor &color);
 
+ Q_SIGNALS:
+  void AlbumCoverColorChanged(const QColor &color);
+
  protected:
   void UpdateType();
 
