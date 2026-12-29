@@ -497,13 +497,13 @@ bool CollectionWatcher::ScanTransaction::HasSongsWithMissingFingerprint(const QS
   if (cached_songs_missing_fingerprint_dirty_) {
     const SongList songs = watcher_->backend_->SongsWithMissingFingerprint(dir_id_);
     for (const Song &song : songs) {
-      const QString p = song.url().toLocalFile().section(u'/', 0, -2);
+      const QString p = song.url().toLocalFile().normalized(QString::NormalizationForm_C).section(u'/', 0, -2);
       cached_songs_missing_fingerprint_.insert(p, song);
     }
     cached_songs_missing_fingerprint_dirty_ = false;
   }
 
-  return cached_songs_missing_fingerprint_.contains(path);
+  return cached_songs_missing_fingerprint_.contains(path.normalized(QString::NormalizationForm_C));
 
 }
 
@@ -512,13 +512,13 @@ bool CollectionWatcher::ScanTransaction::HasSongsWithMissingLoudnessCharacterist
   if (cached_songs_missing_loudness_characteristics_dirty_) {
     const SongList songs = watcher_->backend_->SongsWithMissingLoudnessCharacteristics(dir_id_);
     for (const Song &song : songs) {
-      const QString p = song.url().toLocalFile().section(u'/', 0, -2);
+      const QString p = song.url().toLocalFile().normalized(QString::NormalizationForm_C).section(u'/', 0, -2);
       cached_songs_missing_loudness_characteristics_.insert(p, song);
     }
     cached_songs_missing_loudness_characteristics_dirty_ = false;
   }
 
-  return cached_songs_missing_loudness_characteristics_.contains(path);
+  return cached_songs_missing_loudness_characteristics_.contains(path.normalized(QString::NormalizationForm_C));
 
 }
 
@@ -2602,6 +2602,7 @@ void CollectionWatcher::RescanSongsAsync(const SongList &songs) {
 }
 
 // The directories of the songs in the same collection directory are scanned in one transaction, since each transaction reads all the songs of the collection directory.
+// The paths are compared in the same Unicode normalization form, it can be different for the songs and the directories in the database.
 void CollectionWatcher::RescanSongs(const SongList &songs) {
 
   if (rescan_paused_) {
@@ -2615,7 +2616,7 @@ void CollectionWatcher::RescanSongs(const SongList &songs) {
   QMap<int, QSet<QString>> song_paths;
   for (const Song &song : songs) {
     if (!watched_dirs_.contains(song.directory_id())) continue;
-    song_paths[song.directory_id()].insert(song.url().toLocalFile().section(u'/', 0, -2));
+    song_paths[song.directory_id()].insert(song.url().toLocalFile().normalized(QString::NormalizationForm_C).section(u'/', 0, -2));
   }
 
   for (QMap<int, QSet<QString>>::const_iterator it = song_paths.constBegin(); it != song_paths.constEnd(); ++it) {
@@ -2626,7 +2627,7 @@ void CollectionWatcher::RescanSongs(const SongList &songs) {
     ScanTransaction transaction(this, dir.id, false, true);
 
     CollectionSubdirectoryList subdirs = transaction.GetAllSubdirs();
-    subdirs.removeIf([&it](const CollectionSubdirectory &subdir) { return !it.value().contains(subdir.path); });
+    subdirs.removeIf([&it](const CollectionSubdirectory &subdir) { return !it.value().contains(subdir.path.normalized(QString::NormalizationForm_C)); });
 
     QMap<QString, quint64> subdir_files_count;
     const quint64 files_count = FilesCountForSubdirs(transaction, subdirs, subdir_files_count);

@@ -92,6 +92,10 @@ class CollectionWatcherTestAccess {
   static void IncrementalScanCheck(CollectionWatcher &watcher) { watcher.IncrementalScanCheck(); }
   static qint64 LastScanTime(const CollectionWatcher &watcher) { return watcher.last_scan_time_; }
   static void SetLastScanTime(CollectionWatcher &watcher, const qint64 last_scan_time) { watcher.last_scan_time_ = last_scan_time; }
+  static bool IsDirectoryUnchanged(CollectionWatcher &watcher, const int directory_id, const QString &path) {
+    CollectionWatcher::ScanTransaction transaction(&watcher, directory_id, true, false);
+    return watcher.IsDirectoryUnchanged(transaction, path, 1, 1);
+  }
   static qint64 PeriodicScanInterval(const CollectionWatcher &watcher) { return watcher.periodic_scan_timer_->interval(); }
 };
 
@@ -3180,6 +3184,70 @@ TEST_F(CollectionWatcherTest, RescanSongsUsesOneScanForEachCollectionDirectory) 
   }
   added_files.sort();
   EXPECT_EQ(QStringList() << u"First/A/02.mp3"_s << u"First/B/02.mp3"_s << u"Second/A/02.mp3"_s << u"Second/B/02.mp3"_s, added_files);
+
+}
+
+// Regression test: the directories of songs with the path in another Unicode normalization form in the collection than the directory were not scanned when rescanning the songs, or on startup when the fingerprint or the loudness characteristics were missing.
+TEST_F(CollectionWatcherTest, DirectoryOfSongInOtherNormalizationFormIsScanned) {
+
+  // Only the requested scan finds the added files, not the file system watcher.
+  const ScopedCollectionSetting monitor_disabled(CollectionSettings::kMonitor, false);
+
+  const QString composed_name = u"Caf\u00e9"_s;
+  const QString decomposed_name = composed_name.normalized(QString::NormalizationForm_D);
+  const QList<QStringList> names = QList<QStringList>() << (QStringList() << composed_name << decomposed_name) << (QStringList() << decomposed_name << composed_name);
+  int directory_id = 0;
+  for (const QStringList &directory_and_song_name : names) {
+    ++directory_id;
+    // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+    QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+    ASSERT_TRUE(temp_dir.isValid());
+    const QString directory_path = temp_dir.filePath(directory_and_song_name.at(0));
+    ASSERT_TRUE(QDir(temp_dir.path()).mkdir(directory_and_song_name.at(0)));
+    ASSERT_TRUE(QDir(temp_dir.path()).mkdir(u"Other"_s));
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, directory_path + u"/01.mp3"_s));
+    MakeReadable(directory_path + u"/01.mp3"_s);
+    backend_->AddDirectory(temp_dir.path());
+
+    CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+    QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+    QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+    CollectionDirectory dir;
+    dir.id = directory_id;
+    dir.path = temp_dir.path();
+    watcher.AddDirectory(dir, CollectionSubdirectoryList());
+    SongList songs = backend_->FindSongsInDirectory(directory_id);
+    ASSERT_EQ(1, songs.count());
+
+    songs.first().set_url(QUrl::fromLocalFile(temp_dir.filePath(directory_and_song_name.at(1)) + u"/01.mp3"_s));
+    backend_->AddOrUpdateSongs(songs);
+
+#ifdef HAVE_SONGTRACKING
+    {
+      const ScopedCollectionSetting song_tracking(CollectionSettings::kSongTracking, true);
+      CollectionWatcher incremental_watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+      EXPECT_FALSE(CollectionWatcherTestAccess::IsDirectoryUnchanged(incremental_watcher, directory_id, directory_path));
+      EXPECT_TRUE(CollectionWatcherTestAccess::IsDirectoryUnchanged(incremental_watcher, directory_id, temp_dir.filePath(u"Other"_s)));
+    }
+#endif
+#ifdef HAVE_EBUR128
+    {
+      const ScopedCollectionSetting loudness_analysis(CollectionSettings::kSongENUR128LoudnessAnalysis, true);
+      CollectionWatcher incremental_watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+      EXPECT_FALSE(CollectionWatcherTestAccess::IsDirectoryUnchanged(incremental_watcher, directory_id, directory_path));
+      EXPECT_TRUE(CollectionWatcherTestAccess::IsDirectoryUnchanged(incremental_watcher, directory_id, temp_dir.filePath(u"Other"_s)));
+    }
+#endif
+
+    // The added file is found when the song is rescanned, and the song is kept.
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, directory_path + u"/02.mp3"_s));
+    MakeReadable(directory_path + u"/02.mp3"_s);
+    watcher.RescanSongsAsync(songs);
+    QCoreApplication::processEvents();
+    const SongList rescanned_songs = backend_->FindSongsInDirectory(directory_id);
+    EXPECT_EQ(2, rescanned_songs.count());
+    EXPECT_TRUE(backend_->GetSongById(songs.first().id()).is_valid());
+  }
 
 }
 
