@@ -84,6 +84,10 @@ ContextSettingsPage::ContextSettingsPage(SettingsDialog *dialog, QWidget *parent
   checkboxes_[QLatin1String(kTranslatedLyricsAlbumCoverColor)] = ui_->checkbox_translated_lyrics_album_cover_color;
   checkboxes_[QLatin1String(kTranslatedLyricsSystemColor)] = ui_->checkbox_translated_lyrics_system_color;
 
+  for (QHash<QString, QCheckBox*>::const_iterator it = checkboxes_.cbegin(); it != checkboxes_.cend(); ++it) {
+    checkboxes_default_.insert(it.key(), it.value()->isChecked());
+  }
+
   synced_lyrics_style_ = LyricsStyle{ui_->checkbox_synced_lyrics_custom_font, ui_->label_synced_lyrics_font, ui_->font_synced_lyrics, ui_->label_synced_lyrics_font_size, ui_->font_size_synced_lyrics, ui_->checkbox_synced_lyrics_bold, ui_->checkbox_synced_lyrics_italic, ui_->checkbox_synced_lyrics_underline, ui_->checkbox_synced_lyrics_system_color, ui_->label_synced_lyrics_color, ui_->select_synced_lyrics_color, ui_->preview_synced_lyrics, kSyncedLyricsFont, kSyncedLyricsFontSize, kSyncedLyricsColor, QColor()};
   translated_lyrics_style_ = LyricsStyle{ui_->checkbox_translated_lyrics_custom_font, ui_->label_translated_lyrics_font, ui_->font_translated_lyrics, ui_->label_translated_lyrics_font_size, ui_->font_size_translated_lyrics, ui_->checkbox_translated_lyrics_bold, ui_->checkbox_translated_lyrics_italic, ui_->checkbox_translated_lyrics_underline, ui_->checkbox_translated_lyrics_system_color, ui_->label_translated_lyrics_color, ui_->select_translated_lyrics_color, ui_->preview_translated_lyrics, kTranslatedLyricsFont, kTranslatedLyricsFontSize, kTranslatedLyricsColor, QColor()};
   current_translated_lyrics_style_ = LyricsStyle{ui_->checkbox_current_translated_lyrics_custom_font, ui_->label_current_translated_lyrics_font, ui_->font_current_translated_lyrics, ui_->label_current_translated_lyrics_font_size, ui_->font_size_current_translated_lyrics, ui_->checkbox_current_translated_lyrics_bold, ui_->checkbox_current_translated_lyrics_italic, ui_->checkbox_current_translated_lyrics_underline, ui_->checkbox_current_translated_lyrics_system_color, ui_->label_current_translated_lyrics_color, ui_->select_current_translated_lyrics_color, ui_->preview_current_translated_lyrics, kCurrentTranslatedLyricsFont, kCurrentTranslatedLyricsFontSize, kCurrentTranslatedLyricsColor, QColor()};
@@ -191,7 +195,7 @@ void ContextSettingsPage::Load() {
 
   const QStringList checkbox_keys = checkboxes_.keys();
   for (const QString &i : checkbox_keys) {
-    checkboxes_.value(i)->setChecked(s.value(i, checkboxes_.value(i)->isChecked()).toBool());
+    checkboxes_.value(i)->setChecked(s.value(i, checkboxes_default_.value(i)).toBool());
   }
   ui_->checkbox_synced_lyrics->setEnabled(ui_->checkbox_song_lyrics->isChecked());
 

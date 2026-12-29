@@ -22,6 +22,7 @@
 #include "gtest_include.h"
 
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <QCheckBox>
 
@@ -73,6 +74,23 @@ TEST_F(ContextSettingsPageTest, ClickToSeekIsOffByDefaultAndSaved) {
   ContextSettingsPage page(nullptr);
   page.Load();
   EXPECT_TRUE(CheckBox(&page, u"checkbox_synced_lyrics_click_to_seek"_s)->isChecked());
+
+}
+
+// The settings page is loaded again when the settings are opened after clicking Cancel, then changes which were not saved are gone.
+TEST_F(ContextSettingsPageTest, CanceledChangesAreNotKept) {
+
+  ContextSettingsPage page(nullptr);
+  page.Load();
+  const QStringList names = QStringList() << u"checkbox_synced_lyrics_album_cover_color"_s << u"checkbox_synced_lyrics_bold"_s;
+  for (const QString &name : names) {
+    QCheckBox *checkbox = CheckBox(&page, name);
+    ASSERT_NE(nullptr, checkbox);
+    const bool checked = checkbox->isChecked();
+    checkbox->setChecked(!checked);
+    page.Load();
+    EXPECT_EQ(checked, checkbox->isChecked());
+  }
 
 }
 

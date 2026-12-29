@@ -94,6 +94,8 @@ class ContextSettingsPage : public SettingsPage {
  private:
   Ui_ContextSettingsPage *ui_;
   QHash<QString, QCheckBox*> checkboxes_;
+  // Whether the checkboxes are checked when the settings are not saved yet.
+  QHash<QString, bool> checkboxes_default_;
   LyricsStyle synced_lyrics_style_;
   LyricsStyle translated_lyrics_style_;
   LyricsStyle current_translated_lyrics_style_;
