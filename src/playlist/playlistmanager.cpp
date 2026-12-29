@@ -35,6 +35,8 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QList>
+#include <QModelIndex>
+#include <QPersistentModelIndex>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -1182,5 +1184,25 @@ void PlaylistManager::SaveAllPlaylists() {
     if (!playlists_.contains(playlist_file.id)) continue;
     Save(playlist_file.id, playlist_file.name, playlist_file.filepath, path_type);
   }
+
+}
+
+// Returns the rows of the playlist for the rows of the filter, which stay valid when the filter changes.
+QList<QPersistentModelIndex> PlaylistManager::SourceIndexes(Playlist *playlist, const QModelIndexList &proxy_indexes) {
+
+  QList<QPersistentModelIndex> source_indexes;
+  source_indexes.reserve(proxy_indexes.count());
+  for (const QModelIndex &proxy_index : proxy_indexes) {
+    source_indexes << QPersistentModelIndex(playlist->filter()->mapToSource(proxy_index));
+  }
+  return source_indexes;
+
+}
+
+// Returns the playlist the index belongs to, which is not necessarily the current playlist when a reply arrives, or nullptr when the row or the playlist was removed.
+Playlist *PlaylistManager::PlaylistOfIndex(const QPersistentModelIndex &idx) {
+
+  if (!idx.isValid()) return nullptr;
+  return qobject_cast<Playlist*>(const_cast<QAbstractItemModel*>(idx.model()));
 
 }

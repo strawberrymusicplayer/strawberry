@@ -269,25 +269,6 @@ using namespace Qt::Literals::StringLiterals;
 namespace {
 const int kTrackSliderUpdateTimeMs = 200;
 const int kTrackPositionUpdateTimeMs = 1000;
-
-// Returns the rows of the playlist for the rows of the filter, which stay valid when the filter changes.
-QList<QPersistentModelIndex> SourceIndexes(Playlist *playlist, const QModelIndexList &proxy_indexes) {
-
-  QList<QPersistentModelIndex> source_indexes;
-  source_indexes.reserve(proxy_indexes.count());
-  for (const QModelIndex &proxy_index : proxy_indexes) {
-    source_indexes << QPersistentModelIndex(playlist->filter()->mapToSource(proxy_index));
-  }
-  return source_indexes;
-
-}
-
-// Returns the playlist the index belongs to, which is not necessarily the current playlist when a reply arrives, or nullptr when the row or the playlist was removed.
-Playlist *PlaylistOfIndex(const QPersistentModelIndex &idx) {
-  if (!idx.isValid()) return nullptr;
-  return qobject_cast<Playlist*>(const_cast<QAbstractItemModel*>(idx.model()));
-}
-
 }  // namespace
 
 MainWindow::MainWindow(Application *app,
@@ -2608,7 +2589,7 @@ void MainWindow::RenumberTracks() {
 
   // The edited songs are updated right away, which can remove them from the filter, so the rows are mapped before.
   Playlist *playlist = app_->playlist_manager()->current();
-  const QList<QPersistentModelIndex> source_indexes = SourceIndexes(playlist, indexes);
+  const QList<QPersistentModelIndex> source_indexes = PlaylistManager::SourceIndexes(playlist, indexes);
   for (const QPersistentModelIndex &source_index : source_indexes) {
     if (!source_index.isValid()) continue;
     PlaylistItemPtr item = playlist->item_at(source_index.row());
@@ -2629,7 +2610,7 @@ void MainWindow::SelectionSetValue() {
 
   // The edited songs are updated right away, which can remove them from the filter, so the rows are mapped before.
   Playlist *playlist = app_->playlist_manager()->current();
-  const QList<QPersistentModelIndex> source_indexes = SourceIndexes(playlist, ui_->playlist->view()->selectionModel()->selectedRows());
+  const QList<QPersistentModelIndex> source_indexes = PlaylistManager::SourceIndexes(playlist, ui_->playlist->view()->selectionModel()->selectedRows());
 
   // The display role shows comments on one line.
   SetColumnValue(playlist, source_indexes, static_cast<Playlist::Column>(menu_index.column()), menu_index.data(Qt::EditRole));
@@ -4002,7 +3983,7 @@ void MainWindow::ProcessMetadataQueue() {
       QobuzMetadataRequest *request = new QobuzMetadataRequest(&*qobuz_service, qobuz_service->network(), this);
       QObject::connect(request, &QobuzMetadataRequest::MetadataReceived, this, [this, metadata_queue_entry, request, qobuz_service](const QString &received_track_id, const Song &fetched_song) {
         Q_UNUSED(received_track_id);
-        Playlist *playlist = PlaylistOfIndex(metadata_queue_entry.persistent_index);
+        Playlist *playlist = PlaylistManager::PlaylistOfIndex(metadata_queue_entry.persistent_index);
         if (playlist && fetched_song.is_valid()) {
           PlaylistItemPtr playlist_item = playlist->item_at(metadata_queue_entry.persistent_index.row());
           if (playlist_item) {
@@ -4050,7 +4031,7 @@ void MainWindow::ProcessMetadataQueue() {
       SpotifyMetadataRequest *request = new SpotifyMetadataRequest(&*spotify_service, app_->network(), this);
       QObject::connect(request, &SpotifyMetadataRequest::MetadataReceived, this, [this, metadata_queue_entry, request, spotify_service](const QString &received_track_id, const Song &fetched_song) {
         Q_UNUSED(received_track_id);
-        Playlist *playlist = PlaylistOfIndex(metadata_queue_entry.persistent_index);
+        Playlist *playlist = PlaylistManager::PlaylistOfIndex(metadata_queue_entry.persistent_index);
         if (playlist && fetched_song.is_valid()) {
           PlaylistItemPtr playlist_item = playlist->item_at(metadata_queue_entry.persistent_index.row());
           if (playlist_item) {

@@ -111,6 +111,9 @@ class PlaylistManager : public PlaylistManagerInterface {
   // The function is called directly when the playlist is restored, and with success set to false when the songs could not be read.
   void LoadSongs(const int id, const std::function<void(const bool success, const SongList &songs)> &finished);
 
+  static QList<QPersistentModelIndex> SourceIndexes(Playlist *playlist, const QModelIndexList &proxy_indexes);
+  static Playlist *PlaylistOfIndex(const QPersistentModelIndex &idx);
+
  public Q_SLOTS:
   bool New(const QString &name, const SongList &songs = SongList(), const QString &special_type = QString()) override;
   void Load(const QString &filename) override;
