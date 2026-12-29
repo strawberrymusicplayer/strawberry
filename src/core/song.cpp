@@ -1442,6 +1442,7 @@ QString Song::ShareURL() const {
   switch (source()) {
     case Song::Source::Stream:
     case Song::Source::SomaFM:
+    case Song::Source::RadioParadise:
     case Song::Source::RadioBrowser:  return Utilities::UrlForLog(url());
     case Song::Source::Tidal:   return "https://tidal.com/track/%1"_L1.arg(song_id());
     case Song::Source::Qobuz:   return "https://open.qobuz.com/track/%1"_L1.arg(song_id());
