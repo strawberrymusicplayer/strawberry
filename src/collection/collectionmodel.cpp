@@ -1630,7 +1630,7 @@ QString CollectionModel::SortText(const GroupBy group_by, const Song &song, cons
     case GroupBy::FileType:
       return song.TextForFiletype();
     case GroupBy::Format:
-      return PrettyFormat(song);
+      return SortTextForFormat(song);
     case GroupBy::Samplerate:
       return SortTextForAudioProperty(song.samplerate()) + QLatin1Char(' ');
     case GroupBy::Bitdepth:
@@ -1691,6 +1691,16 @@ QString CollectionModel::SortTextForAudioProperty(const int value) {
 
   // Sample rates have up to 7 digits and bitrates more than 3, the sort texts are compared as text, so they're padded to the 10 digits an int can have.
   return QStringLiteral("%1").arg(std::max(0, value), 10, 10, QLatin1Char('0'));
+
+}
+
+QString CollectionModel::SortTextForFormat(const Song &song) {
+
+  // The bitdepth is only shown together with the samplerate, songs with the same text must have the same sort text.
+  const int samplerate = std::max(0, song.samplerate());
+  const int bitdepth = samplerate == 0 ? 0 : song.bitdepth();
+
+  return song.TextForFiletype() + QLatin1Char(' ') + SortTextForAudioProperty(samplerate) + QLatin1Char(' ') + SortTextForAudioProperty(bitdepth);
 
 }
 

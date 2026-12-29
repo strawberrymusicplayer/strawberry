@@ -420,6 +420,44 @@ TEST_F(CollectionModelTest, SamplerateAndBitrateHeadersAreSortedByNumber) {
 
 }
 
+// Regression test: formats were sorted by the text shown, so 192 kHz was sorted before 44.1 kHz, and 8 kHz after 48 kHz.
+TEST_F(CollectionModelTest, FormatHeadersAreSortedByNumber) {
+
+  // The songs are loaded again in another thread when the grouping is changed.
+  UseDatabaseFile();
+
+  const auto add_song = [this](const Song::FileType filetype, const int samplerate, const int bitdepth) {
+    Song song;
+    song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+    song.set_filetype(filetype);
+    song.set_samplerate(samplerate);
+    song.set_bitdepth(bitdepth);
+    AddSong(song);
+  };
+  add_song(Song::FileType::WavPack, 8000, 16);
+  add_song(Song::FileType::FLAC, 192000, 24);
+  add_song(Song::FileType::FLAC, 48000, 24);
+  add_song(Song::FileType::FLAC, 44100, 24);
+  add_song(Song::FileType::FLAC, 44100, 8);
+  add_song(Song::FileType::FLAC, 44100, 16);
+  add_song(Song::FileType::FLAC, 44100, -1);
+  add_song(Song::FileType::FLAC, 8000, 16);
+  // The bitdepth isn't shown without a samplerate, so these are in the same container.
+  add_song(Song::FileType::FLAC, -1, 24);
+  add_song(Song::FileType::FLAC, -1, 16);
+
+  QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+  model_->SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::Format));
+  WaitForResets(&spy_reset, 1);
+  Drain();
+  QStringList texts;
+  for (int row = 0; row < collection_filter_->rowCount(QModelIndex()); ++row) {
+    texts << collection_filter_->index(row, 0, QModelIndex()).data().toString();
+  }
+  EXPECT_EQ(QStringList() << u"F"_s << u"FLAC"_s << u"FLAC (8/16)"_s << u"FLAC (44.1)"_s << u"FLAC (44.1/8)"_s << u"FLAC (44.1/16)"_s << u"FLAC (44.1/24)"_s << u"FLAC (48/24)"_s << u"FLAC (192/24)"_s << u"W"_s << u"WavPack (8/16)"_s, texts);
+
+}
+
 // Regression test: the sort text and the divider of a container were only set when it was created, an artist kept its place when the sort tag of its songs was changed.
 TEST_F(CollectionModelTest, ContainerIsSortedAgainWhenSortTagChanges) {
 
