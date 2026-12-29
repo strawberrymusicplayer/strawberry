@@ -37,6 +37,8 @@
 #include <QIcon>
 #include <QSignalSpy>
 #include <QSortFilterProxyModel>
+#include <QSqlDatabase>
+#include <QCoreApplication>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -174,6 +176,33 @@ QModelIndex ServiceIndex(const QAbstractItemModel &model, const Song::Source sou
     if (idx.data(RadioModel::Role_Source).value<Song::Source>() == source) return idx;
   }
   return QModelIndex();
+
+}
+
+// Regression test: when the transaction couldn't be started, the stored channels were replaced one by one outside of it.
+TEST(RadioBackendTest, ChannelsAreNotReplacedWithoutTransaction) {
+
+  SharedPtr<MemoryDatabase> database = make_shared<MemoryDatabase>(nullptr);
+  RadioBackend backend(database);
+  QSignalSpy spy(&backend, &RadioBackend::NewChannels);
+
+  backend.ReplaceChannelsAsync(Song::Source::SomaFM, RadioChannelList() << MakeChannel(Song::Source::SomaFM, u"Old"_s));
+  QCoreApplication::processEvents();
+  ASSERT_EQ(1, spy.count());
+  ASSERT_EQ(QStringList() << u"Old"_s, ChannelNames(spy.last()));
+
+  // A transaction which is already open on the same connection makes starting another one fail.
+  QSqlDatabase db = database->Connect();
+  ASSERT_TRUE(db.transaction());
+  backend.ReplaceChannelsAsync(Song::Source::SomaFM, RadioChannelList() << MakeChannel(Song::Source::SomaFM, u"New"_s));
+  QCoreApplication::processEvents();
+  ASSERT_TRUE(db.commit());
+
+  spy.clear();
+  backend.GetChannelsAsync();
+  QCoreApplication::processEvents();
+  ASSERT_EQ(1, spy.count());
+  EXPECT_EQ(QStringList() << u"Old"_s, ChannelNames(spy.last()));
 
 }
 

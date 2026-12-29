@@ -131,6 +131,30 @@ TEST_F(DeviceDatabaseBackendTest, AddDeviceWithoutTransactionAddsNothing) {
 
 }
 
+// Regression test: when the transaction couldn't be started, the device row and its tables were removed one by one outside of it.
+TEST_F(DeviceDatabaseBackendTest, RemoveDeviceWithoutTransactionRemovesNothing) {
+
+  const int id = backend_->AddDevice(device_);
+  ASSERT_NE(-1, id);
+  const QStringList tables = DeviceTables();
+  ASSERT_FALSE(tables.isEmpty());
+
+  // A transaction which is already open on the same connection makes starting another one fail.
+  QSqlDatabase db = database_->Connect();
+  ASSERT_TRUE(db.transaction());
+  backend_->RemoveDevice(id);
+  ASSERT_TRUE(db.commit());
+
+  EXPECT_EQ(1, DeviceCount());
+  EXPECT_EQ(tables, DeviceTables());
+
+  // It can be removed when the transaction can be started.
+  backend_->RemoveDevice(id);
+  EXPECT_EQ(0, DeviceCount());
+  EXPECT_TRUE(DeviceTables().isEmpty()) << DeviceTables().join(u' ').toStdString();
+
+}
+
 TEST_F(DeviceDatabaseBackendTest, AlbumCoverOptionsAreSaved) {
 
   device_.albumcover_options_.copy = false;

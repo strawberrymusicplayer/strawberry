@@ -189,6 +189,7 @@ void DeviceDatabaseBackend::RemoveDevice(const int id) {
   QSqlDatabase db(db_->Connect());
 
   ScopedTransaction t(&db);
+  if (!t.started()) return;
 
   // Remove the device from the devices table
   {
