@@ -279,6 +279,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   void ScrobbleButtonVisibilityChanged(const bool value);
   void LoveButtonVisibilityChanged(const bool value);
   void SendNowPlaying();
+  void UpdateLoveEnabled(const Song &song);
   void Love();
 
   void ExitFinished();

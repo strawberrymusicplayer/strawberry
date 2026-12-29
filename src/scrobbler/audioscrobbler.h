@@ -85,10 +85,15 @@ class AudioScrobbler : public QObject {
 
  Q_SIGNALS:
   void ErrorMessage(const QString &error);
+  void SwitchedOnWhilePlaying(const Song &song);
+
+ private:
+  void UpdateNowPlayingWhenSwitchedOn();
 
  private:
   SharedPtr<ScrobblerSettingsService> settings_;
   QMap<QString, SharedPtr<ScrobblerService>> services_;
+  Song song_playing_while_off_;
 
   Q_DISABLE_COPY(AudioScrobbler)
 };

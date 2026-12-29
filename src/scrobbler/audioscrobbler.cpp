@@ -97,6 +97,8 @@ void AudioScrobbler::ReloadSettings() {
     service->ReloadSettings();
   }
 
+  UpdateNowPlayingWhenSwitchedOn();
+
 }
 
 void AudioScrobbler::ToggleScrobbling() {
@@ -109,6 +111,22 @@ void AudioScrobbler::ToggleScrobbling() {
   else {
     Stop();
   }
+
+  UpdateNowPlayingWhenSwitchedOn();
+
+}
+
+// The services aren't told about a song which started while scrobbling was switched off, so tell them when it's switched on while the song is playing.
+// A song which started before scrobbling was switched off is still known by the services.
+void AudioScrobbler::UpdateNowPlayingWhenSwitchedOn() {
+
+  if (!settings_->enabled() || !song_playing_while_off_.is_valid()) return;
+
+  const Song song = song_playing_while_off_;
+  song_playing_while_off_ = Song();
+  UpdateNowPlaying(song);
+
+  Q_EMIT SwitchedOnWhilePlaying(song);
 
 }
 
@@ -130,6 +148,7 @@ void AudioScrobbler::UpdateNowPlaying(const Song &song) {
   // The services still need to know that the previous song is no longer playing, also while scrobbling is switched off, otherwise love is sent for that song.
   if (!settings_->enabled() || !settings_->sources().contains(song.source()) || !song.is_metadata_good()) {
     ClearPlaying();
+    if (!settings_->enabled()) song_playing_while_off_ = song;
     return;
   }
 
@@ -144,6 +163,8 @@ void AudioScrobbler::UpdateNowPlaying(const Song &song) {
 }
 
 void AudioScrobbler::ClearPlaying() {
+
+  song_playing_while_off_ = Song();
 
   const QList<ScrobblerServicePtr> services = GetAll();
   for (ScrobblerServicePtr service : services) {

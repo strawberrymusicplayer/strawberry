@@ -20,6 +20,7 @@
 #include "gtest_include.h"
 
 #include <QByteArray>
+#include <QSignalSpy>
 #include <QString>
 #include <QUrl>
 
@@ -45,7 +46,10 @@ class TestScrobblerService : public ScrobblerService {
   bool use_authorization_header() const override { return false; }
   QByteArray authorization_header() const override { return QByteArray(); }
   bool enabled() const override { return true; }
-  void UpdateNowPlaying(const Song &song) override { song_playing = song; }
+  void UpdateNowPlaying(const Song &song) override {
+    song_playing = song;
+    ++now_playing_updates;
+  }
   void ClearPlaying() override { song_playing = Song(); }
   void Scrobble(const Song &song) override { Q_UNUSED(song) }
   void Start(const bool initial) override { Q_UNUSED(initial) }
@@ -53,6 +57,7 @@ class TestScrobblerService : public ScrobblerService {
   void WriteCache() override {}
 
   Song song_playing;
+  int now_playing_updates = 0;
 };
 
 Song MakeSong(const QString &artist, const QString &title) {
@@ -119,12 +124,69 @@ TEST_F(AudioScrobblerTest, SongWhileSwitchedOffClearsPreviousSong) {
 // The song can still be scrobbled when scrobbling is switched on again while it's playing.
 TEST_F(AudioScrobblerTest, SwitchingOffAndOnKeepsCurrentSong) {
 
+  QSignalSpy spy(&scrobbler_, &AudioScrobbler::SwitchedOnWhilePlaying);
+
   scrobbler_.UpdateNowPlaying(MakeSong(u"Artist"_s, u"First"_s));
   scrobbler_.ToggleScrobbling();
   scrobbler_.ToggleScrobbling();
   ASSERT_TRUE(scrobbler_.enabled());
 
   EXPECT_EQ(u"First"_s, service_->song_playing.title());
+  // Updating it again would restart the time of the song.
+  EXPECT_EQ(1, service_->now_playing_updates);
+  EXPECT_EQ(0, spy.count());
+
+}
+
+// Regression test: a song which was playing when scrobbling was switched on wasn't sent as now playing, and it couldn't be loved or scrobbled.
+TEST_F(AudioScrobblerTest, SwitchingOnUpdatesNowPlaying) {
+
+  QSignalSpy spy(&scrobbler_, &AudioScrobbler::SwitchedOnWhilePlaying);
+
+  scrobbler_.ToggleScrobbling();
+  ASSERT_FALSE(scrobbler_.enabled());
+  scrobbler_.UpdateNowPlaying(MakeSong(u"Artist"_s, u"First"_s));
+  scrobbler_.UpdateNowPlaying(MakeSong(u"Artist"_s, u"Second"_s));
+  EXPECT_EQ(0, service_->now_playing_updates);
+
+  scrobbler_.ToggleScrobbling();
+  ASSERT_TRUE(scrobbler_.enabled());
+  EXPECT_EQ(u"Second"_s, service_->song_playing.title());
+  EXPECT_EQ(1, service_->now_playing_updates);
+  ASSERT_EQ(1, spy.count());
+  EXPECT_EQ(u"Second"_s, spy.first().value(0).value<Song>().title());
+
+}
+
+TEST_F(AudioScrobblerTest, SwitchingOnInSettingsUpdatesNowPlaying) {
+
+  scrobbler_.ToggleScrobbling();
+  ASSERT_FALSE(scrobbler_.enabled());
+  scrobbler_.UpdateNowPlaying(MakeSong(u"Artist"_s, u"First"_s));
+
+  Settings s;
+  s.beginGroup(ScrobblerSettings::kSettingsGroup);
+  s.setValue(ScrobblerSettings::kEnabled, true);
+  s.endGroup();
+  scrobbler_.ReloadSettings();
+  EXPECT_EQ(u"First"_s, service_->song_playing.title());
+
+  // Saving other settings doesn't update it again.
+  scrobbler_.ReloadSettings();
+  EXPECT_EQ(1, service_->now_playing_updates);
+
+}
+
+TEST_F(AudioScrobblerTest, SwitchingOnAfterStoppingDoesNotUpdateNowPlaying) {
+
+  scrobbler_.ToggleScrobbling();
+  scrobbler_.UpdateNowPlaying(MakeSong(u"Artist"_s, u"First"_s));
+  scrobbler_.ClearPlaying();
+  scrobbler_.ToggleScrobbling();
+  ASSERT_TRUE(scrobbler_.enabled());
+
+  EXPECT_FALSE(service_->song_playing.is_valid());
+  EXPECT_EQ(0, service_->now_playing_updates);
 
 }
 
