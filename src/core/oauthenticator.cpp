@@ -749,7 +749,7 @@ void OAuthenticator::AccessTokenRequestFinished(QNetworkReply *reply, const bool
     const QJsonObject object_user = json_object["user"_L1].toObject();
     if (object_user.contains("countryCode"_L1) && object_user.contains("userId"_L1)) {
       country_code_ = object_user["countryCode"_L1].toString();
-      user_id_ = static_cast<quint64>(object_user["userId"_L1].toInt());
+      user_id_ = static_cast<quint64>(object_user["userId"_L1].toInteger());
     }
   }
 

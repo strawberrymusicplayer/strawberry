@@ -244,6 +244,22 @@ TEST_F(OAuthenticatorTest, UserIsKeptWhenAccessTokenIsRefreshed) {
 
 }
 
+// Regression test: a user ID which doesn't fit in an int was read as 0.
+TEST_F(OAuthenticatorTest, LargeUserIdIsRead) {
+
+  QSignalSpy spy_finished(&*oauth_, &OAuthenticator::AuthenticationFinished);
+  oauth_->Authenticate();
+  ASSERT_TRUE(token_server_.WaitForRequest());
+  token_server_.Reply(R"({"userId":2147483648,"countryCode":"NO"})");
+  ASSERT_TRUE(spy_finished.wait(5000));
+  EXPECT_EQ(2147483648ULL, oauth_->user_id());
+
+  // It's also loaded from the settings.
+  oauth_->LoadSession();
+  EXPECT_EQ(2147483648ULL, oauth_->user_id());
+
+}
+
 // Regression test: the service of a removed streaming service could save its token to the settings, which the new service for the same settings uses.
 TEST_F(OAuthenticatorTest, TokenIsNotSavedAfterStop) {
 
