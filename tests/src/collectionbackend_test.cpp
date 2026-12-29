@@ -397,6 +397,74 @@ TEST_F(CollectionBackendTest, RemoveDirectoryIsNotReportedWhenCommitFails) {
 
 }
 
+// Regression test: the songs were deleted before the directory in a transaction of their own, so they were lost when the directory could not be removed.
+TEST_F(CollectionBackendTest, RemoveDirectoryKeepsSongsWhenDirectoryIsNotRemoved) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+  backend_->AddDirectory(u"/other"_s);
+  const CollectionDirectoryList dirs = backend_->GetAllDirectories();
+  ASSERT_EQ(2, dirs.count());
+  ASSERT_EQ(u"/tmp"_s, dirs.at(0).path);
+  Song other_song = MakeDummySong(dirs.at(1).id);
+  other_song.set_url(QUrl::fromLocalFile(u"/other/song.flac"_s));
+  backend_->AddOrUpdateSongs(SongList() << MakeDummySong(dirs.at(0).id) << other_song);
+  ASSERT_EQ(2, backend_->GetAllSongs().count());
+
+  QSqlDatabase db(database_->Connect());
+  {
+    QSqlQuery q(db);
+    ASSERT_TRUE(q.exec(QStringLiteral("CREATE TRIGGER reject_delete_directory BEFORE DELETE ON %1 BEGIN SELECT RAISE(ABORT, 'Rejected'); END").arg(QLatin1String(CollectionManager::kDirsTable))));
+  }
+
+  QSignalSpy songs_spy(&*backend_, &CollectionBackend::SongsDeleted);
+  QSignalSpy directory_spy(&*backend_, &CollectionBackend::DirectoryDeleted);
+  backend_->RemoveDirectory(dirs.at(0));
+
+  EXPECT_EQ(0, songs_spy.count());
+  EXPECT_EQ(0, directory_spy.count());
+  EXPECT_EQ(2, backend_->GetAllDirectories().count());
+  EXPECT_EQ(2, backend_->GetAllSongs().count());
+
+  // When the directory can be removed, only its songs are deleted.
+  {
+    QSqlQuery q(db);
+    ASSERT_TRUE(q.exec(u"DROP TRIGGER reject_delete_directory"_s));
+  }
+  songs_spy.clear();
+  directory_spy.clear();
+  backend_->RemoveDirectory(dirs.at(0));
+
+  ASSERT_EQ(1, songs_spy.count());
+  EXPECT_EQ(1, songs_spy.at(0).at(0).value<SongList>().count());
+  EXPECT_EQ(1, directory_spy.count());
+  EXPECT_EQ(1, backend_->GetAllDirectories().count());
+  const SongList songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(other_song.url(), songs.constFirst().url());
+
+}
+
+// Regression test: the directory was removed when its songs could not be deleted, so the songs were kept without a directory.
+TEST_F(CollectionBackendTest, RemoveDirectoryKeepsDirectoryWhenSongsAreNotDeleted) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+  const CollectionDirectoryList dirs = backend_->GetAllDirectories();
+  ASSERT_EQ(1, dirs.count());
+  backend_->AddOrUpdateSongs(SongList() << MakeDummySong(dirs.constFirst().id));
+  ASSERT_EQ(1, backend_->GetAllSongs().count());
+  ASSERT_NO_FATAL_FAILURE(FailCommitOnChangedSong(database_));
+
+  QSignalSpy songs_spy(&*backend_, &CollectionBackend::SongsDeleted);
+  QSignalSpy directory_spy(&*backend_, &CollectionBackend::DirectoryDeleted);
+  backend_->RemoveDirectory(dirs.constFirst());
+
+  EXPECT_EQ(0, songs_spy.count());
+  EXPECT_EQ(0, directory_spy.count());
+  EXPECT_EQ(1, backend_->GetAllDirectories().count());
+  EXPECT_EQ(1, backend_->GetAllSongs().count());
+
+}
+
 TEST_F(CollectionBackendTest, MarkSongsUnavailableIsNotReportedWhenCommitFails) {
 
   backend_->AddDirectory(u"/tmp"_s);

@@ -457,11 +457,26 @@ void CollectionBackend::RemoveDirectory(const CollectionDirectory &dir) {
     }
   }
 
-  // Remove songs first
-  DeleteSongs(FindSongsInDirectory(dir.id));
-
+  // The songs are deleted in the same transaction as the directory, otherwise the songs are lost when the directory can't be removed, or kept without a directory when the songs can't be deleted.
   ScopedTransaction transaction(&db);
   if (!transaction.started()) return;
+
+  // Remove songs first
+  const SongList songs = FindSongsInDirectory(dir.id);
+  {
+    SqlQuery q(db);
+    q.prepare(QStringLiteral("DELETE FROM %1 WHERE directory_id = :id").arg(songs_table_));
+    q.BindValue(u":id"_s, dir.id);
+    if (!q.Exec()) {
+      db_->ReportErrors(q);
+      return;
+    }
+    // The songs could not be read, so they can't be reported as deleted.
+    if (q.numRowsAffected() != songs.count()) {
+      qLog(Error) << "Could not remove collection directory" << dir.path << "since its songs could not be read";
+      return;
+    }
+  }
 
   // Delete the subdirs that were in this directory
   {
@@ -487,7 +502,14 @@ void CollectionBackend::RemoveDirectory(const CollectionDirectory &dir) {
 
   if (!transaction.Commit()) return;
 
+  if (!songs.isEmpty()) Q_EMIT SongsDeleted(songs);
   Q_EMIT DirectoryDeleted(dir);
+
+  if (!songs.isEmpty()) {
+    UpdateTotalSongCountAsync();
+    UpdateTotalArtistCountAsync();
+    UpdateTotalAlbumCountAsync();
+  }
 
 }
 
