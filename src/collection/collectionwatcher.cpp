@@ -148,6 +148,8 @@ CollectionWatcher::CollectionWatcher(const Song::Source source,
       periodic_scan_timer_(new QTimer(this)),
       rescan_paused_(false),
       overflow_scan_pending_(false),
+      incremental_scan_pending_(false),
+      full_scan_pending_(false),
       cue_parser_(new CueParser(tagger_client, backend, this)),
       last_scan_time_(0) {
 
@@ -600,10 +602,28 @@ void CollectionWatcher::AddDirectory(const CollectionDirectory &dir, const Colle
     }
   }
 
-  CancelStop();
-
   watched_dirs_[dir.id] = dir;
   collection_directory_paths_read_ = false;
+
+  if (monitor_) {
+    for (const CollectionSubdirectory &subdir : subdirs) {
+      AddWatch(dir, subdir.path);
+    }
+  }
+
+  if (rescan_paused_) {
+    qLog(Debug) << "Scanning" << dir.path << "when the rescan is resumed";
+    pending_directory_scans_.insert(dir.id, subdirs);
+    return;
+  }
+
+  ScanAddedDirectory(dir, subdirs);
+
+}
+
+void CollectionWatcher::ScanAddedDirectory(const CollectionDirectory &dir, const CollectionSubdirectoryList &subdirs) {
+
+  CancelStop();
 
   if (subdirs.isEmpty()) {
     // This is a new directory that we've never seen before. Scan it fully.
@@ -617,26 +637,19 @@ void CollectionWatcher::AddDirectory(const CollectionDirectory &dir, const Colle
     }
     RescanLinksToAddedDirectory(dir);
   }
-  else {
-    if (monitor_) {
-      for (const CollectionSubdirectory &subdir : subdirs) {
-        AddWatch(dir, subdir.path);
-      }
+  else if (scan_on_startup_) {
+    // We can do an incremental scan - looking at the mtimes of each subdirectory and only rescan if the directory has changed.
+    ScanTransaction transaction(this, dir.id, true, false);
+    QMap<QString, quint64> subdir_files_count;
+    const quint64 files_count = FilesCountForSubdirs(transaction, subdirs, subdir_files_count);
+    transaction.SetKnownSubdirs(subdirs);
+    transaction.AddToProgressMax(files_count);
+    for (const CollectionSubdirectory &subdir : subdirs) {
+      if (stop_or_abort_requested()) break;
+      ScanSubdirectory(dir, subdir.path, subdir, subdir_files_count[subdir.path], transaction);
     }
-    if (scan_on_startup_) {
-      // We can do an incremental scan - looking at the mtimes of each subdirectory and only rescan if the directory has changed.
-      ScanTransaction transaction(this, dir.id, true, false);
-      QMap<QString, quint64> subdir_files_count;
-      const quint64 files_count = FilesCountForSubdirs(transaction, subdirs, subdir_files_count);
-      transaction.SetKnownSubdirs(subdirs);
-      transaction.AddToProgressMax(files_count);
-      for (const CollectionSubdirectory &subdir : subdirs) {
-        if (stop_or_abort_requested()) break;
-        ScanSubdirectory(dir, subdir.path, subdir, subdir_files_count[subdir.path], transaction);
-      }
-      if (!stop_or_abort_requested()) {
-        last_scan_time_ = QDateTime::currentSecsSinceEpoch();
-      }
+    if (!stop_or_abort_requested()) {
+      last_scan_time_ = QDateTime::currentSecsSinceEpoch();
     }
   }
 
@@ -1930,6 +1943,7 @@ void CollectionWatcher::RemoveDirectory(const CollectionDirectory &dir) {
   CancelStop();
 
   rescan_queue_.remove(dir.id);
+  pending_directory_scans_.remove(dir.id);
   watched_dirs_.remove(dir.id);
   collection_directory_paths_read_ = false;
 
@@ -2350,14 +2364,40 @@ void CollectionWatcher::SetRescanPausedAsync(bool pause) {
 
 }
 
+// All scans wait while the rescan is paused, like while files are organized or deleted, otherwise a scan could delete the song of a file which was moved, before the collection has its new path, and add it again without its play count.
 void CollectionWatcher::SetRescanPaused(bool pause) {
 
   rescan_paused_ = pause;
   if (rescan_paused_) {
     rescan_timer_->stop();
+    return;
   }
-  else if (!rescan_queue_.isEmpty() || overflow_scan_pending_) {
+
+  // The links of the collection directories are resolved again, they could have changed since the directories were added.
+  collection_directory_paths_read_ = false;
+
+  const QMap<int, CollectionSubdirectoryList> directory_scans = std::exchange(pending_directory_scans_, QMap<int, CollectionSubdirectoryList>());
+  for (QMap<int, CollectionSubdirectoryList>::const_iterator it = directory_scans.constBegin(); it != directory_scans.constEnd(); ++it) {
+    if (abort_requested()) return;
+    ScanAddedDirectory(watched_dirs_.value(it.key()), it.value());
+  }
+
+  if (!rescan_queue_.isEmpty() || overflow_scan_pending_) {
     RescanPathsNow();
+  }
+
+  // The full scan also finds what the incremental scan does.
+  const bool incremental_scan = std::exchange(incremental_scan_pending_, false);
+  if (std::exchange(full_scan_pending_, false)) {
+    FullScanNow();
+  }
+  else if (incremental_scan) {
+    IncrementalScanNow();
+  }
+
+  const SongList rescan_songs = std::exchange(pending_rescan_songs_, SongList());
+  if (!rescan_songs.isEmpty()) {
+    RescanSongs(rescan_songs);
   }
 
 }
@@ -2384,9 +2424,27 @@ void CollectionWatcher::IncrementalScanCheck() {
 
 }
 
-void CollectionWatcher::IncrementalScanNow() { PerformScan(true, false); }
+void CollectionWatcher::IncrementalScanNow() {
 
-void CollectionWatcher::FullScanNow() { PerformScan(false, true); }
+  if (rescan_paused_) {
+    incremental_scan_pending_ = true;
+    return;
+  }
+
+  PerformScan(true, false);
+
+}
+
+void CollectionWatcher::FullScanNow() {
+
+  if (rescan_paused_) {
+    full_scan_pending_ = true;
+    return;
+  }
+
+  PerformScan(false, true);
+
+}
 
 void CollectionWatcher::PerformScan(const bool incremental, const bool ignore_mtimes) {
 
@@ -2544,6 +2602,11 @@ void CollectionWatcher::RescanSongsAsync(const SongList &songs) {
 }
 
 void CollectionWatcher::RescanSongs(const SongList &songs) {
+
+  if (rescan_paused_) {
+    pending_rescan_songs_ << songs;
+    return;
+  }
 
   CancelStop();
   collection_directory_paths_read_ = false;

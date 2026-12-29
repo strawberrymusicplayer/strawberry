@@ -237,6 +237,7 @@ class CollectionWatcher : public QObject {
   static quint64 GetMtimeForPath(const QString &path);
   static QString ReadSyncedLyricsFromLrc(const QString &lrc_file);
   static void SetLyricsFromStorage(Song &song, const Song &matching_song, const QString &lrc_file);
+  void ScanAddedDirectory(const CollectionDirectory &dir, const CollectionSubdirectoryList &subdirs);
   void PerformScan(const bool incremental, const bool ignore_mtimes);
 
   // Returns the CUE sheets of a directory by the media files they have songs for, without loading the songs.
@@ -336,6 +337,10 @@ class CollectionWatcher : public QObject {
   bool rescan_paused_;
   // Set when the file system watcher lost changes, all directories are scanned after rescanning the changed paths.
   bool overflow_scan_pending_;
+  bool incremental_scan_pending_;
+  bool full_scan_pending_;
+  QMap<int, CollectionSubdirectoryList> pending_directory_scans_;
+  SongList pending_rescan_songs_;
 
   CueParser *cue_parser_;
 

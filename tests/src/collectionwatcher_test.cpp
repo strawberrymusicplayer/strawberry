@@ -3049,6 +3049,121 @@ TEST_F(CollectionWatcherTest, ChangedPathsWaitForPausedRescan) {
 
 }
 
+// Regression test: only the changed paths waited while the rescan was paused, like while files are organized, the other scans deleted the song of a file which was moved, before the collection had its new path, and its play count was lost.
+TEST_F(CollectionWatcherTest, ScansWaitForPausedRescan) {
+
+  enum class Scan { Incremental, Periodic, Full, RescanSongs };
+
+  // Unavailable songs are deleted.
+  const ScopedCollectionSetting mark_songs_unavailable(CollectionSettings::kMarkSongsUnavailable, false);
+  // Only the requested scans find the moved file, not the file system watcher.
+  const ScopedCollectionSetting monitor_disabled(CollectionSettings::kMonitor, false);
+
+  for (const Scan scan : {Scan::Incremental, Scan::Periodic, Scan::Full, Scan::RescanSongs}) {
+
+    SCOPED_TRACE(static_cast<int>(scan));
+
+    // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+    QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+    ASSERT_TRUE(temp_dir.isValid());
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, temp_dir.filePath(u"01.mp3"_s)));
+    MakeReadable(temp_dir.filePath(u"01.mp3"_s));
+
+    backend_->AddDirectory(temp_dir.path());
+    const CollectionDirectory dir = backend_->GetAllDirectories().constLast();
+    CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+    QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+    QObject::connect(&watcher, &CollectionWatcher::SongsDeleted, &*backend_, &CollectionBackend::DeleteMissingSongs);
+    QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+    QObject::connect(&watcher, &CollectionWatcher::SubdirsMTimeUpdated, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+    watcher.AddDirectory(dir, CollectionSubdirectoryList());
+    ASSERT_EQ(1, backend_->FindSongsInDirectory(dir.id).count());
+    const Song song = backend_->FindSongsInDirectory(dir.id).constFirst();
+    backend_->IncrementPlayCount(song.id());
+
+    // The modification times are in seconds, the collection directory needs a new one to be scanned again.
+    QThread::sleep(1);
+    watcher.SetRescanPaused(true);
+    ASSERT_TRUE(QDir(temp_dir.path()).mkdir(u"New"_s));
+    ASSERT_TRUE(QFile::rename(temp_dir.filePath(u"01.mp3"_s), temp_dir.filePath(u"New/01.mp3"_s)));
+
+    QSignalSpy spy_scan_started(&watcher, &CollectionWatcher::ScanStarted);
+    switch (scan) {
+      case Scan::Incremental:
+        watcher.IncrementalScanAsync();
+        break;
+      case Scan::Periodic:
+        CollectionWatcherTestAccess::SetLastScanTime(watcher, 0);
+        CollectionWatcherTestAccess::IncrementalScanCheck(watcher);
+        break;
+      case Scan::Full:
+        watcher.FullScanAsync();
+        break;
+      case Scan::RescanSongs:
+        watcher.RescanSongsAsync(SongList() << song);
+        break;
+    }
+    QCoreApplication::processEvents();
+    EXPECT_EQ(0, spy_scan_started.count());
+
+    // The collection gets the new path after the scan was requested.
+    backend_->SongPathChanged(song, QFileInfo(temp_dir.filePath(u"New/01.mp3"_s)), dir.id);
+
+    // The scan is done once when the rescan is resumed.
+    watcher.SetRescanPaused(false);
+    EXPECT_EQ(1, spy_scan_started.count());
+    watcher.SetRescanPaused(false);
+    EXPECT_EQ(1, spy_scan_started.count());
+
+    const SongList songs = backend_->FindSongsInDirectory(dir.id);
+    ASSERT_EQ(1, songs.count());
+    EXPECT_EQ(song.id(), songs.constFirst().id());
+    EXPECT_EQ(QUrl::fromLocalFile(temp_dir.filePath(u"New/01.mp3"_s)), songs.constFirst().url());
+    EXPECT_EQ(1, songs.constFirst().playcount());
+
+  }
+
+}
+
+// Regression test: a directory added while the rescan was paused, like while files are organized, was scanned right away.
+TEST_F(CollectionWatcherTest, AddedDirectoriesWaitForPausedRescan) {
+
+  // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  const QStringList names = QStringList() << u"First"_s << u"Removed"_s;
+  for (const QString &name : names) {
+    ASSERT_TRUE(QDir(temp_dir.path()).mkdir(name));
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, temp_dir.filePath(name + u"/01.mp3"_s)));
+    MakeReadable(temp_dir.filePath(name + u"/01.mp3"_s));
+    backend_->AddDirectory(temp_dir.filePath(name));
+  }
+  const CollectionDirectoryList dirs = backend_->GetAllDirectories();
+  ASSERT_EQ(2, dirs.count());
+
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+  QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  QSignalSpy spy_scan_started(&watcher, &CollectionWatcher::ScanStarted);
+
+  watcher.SetRescanPaused(true);
+  for (const CollectionDirectory &dir : dirs) {
+    watcher.AddDirectory(dir, CollectionSubdirectoryList());
+  }
+  EXPECT_EQ(0, spy_scan_started.count());
+  EXPECT_EQ(0, backend_->GetAllSongs().count());
+
+  // A directory which is removed again before the rescan is resumed is not scanned.
+  watcher.RemoveDirectory(dirs.at(1));
+
+  watcher.SetRescanPaused(false);
+  EXPECT_EQ(1, spy_scan_started.count());
+  const SongList songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(dirs.at(0).id, songs.constFirst().directory_id());
+
+}
+
 // A song which the scan for the overflow marks unavailable was last seen when the scan started, so it's not expired right away because it was last seen long ago.
 TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowScanUpdatesLastSeen) {
 
