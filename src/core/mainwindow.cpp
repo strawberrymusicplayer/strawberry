@@ -867,7 +867,7 @@ MainWindow::MainWindow(Application *app,
   QObject::connect(globalshortcuts_manager_, &GlobalShortcutsManager::ShowOSD, &*app_->player(), &Player::ShowOSD);
   QObject::connect(globalshortcuts_manager_, &GlobalShortcutsManager::TogglePrettyOSD, &*app_->player(), &Player::TogglePrettyOSD);
   QObject::connect(globalshortcuts_manager_, &GlobalShortcutsManager::ToggleScrobbling, &*app_->scrobbler(), &AudioScrobbler::ToggleScrobbling);
-  QObject::connect(globalshortcuts_manager_, &GlobalShortcutsManager::Love, &*app_->scrobbler(), &AudioScrobbler::Love);
+  QObject::connect(globalshortcuts_manager_, &GlobalShortcutsManager::Love, ui_->action_love, &QAction::trigger);
 #endif
 
   // Fancy tabs
@@ -1633,10 +1633,10 @@ void MainWindow::SendNowPlaying() {
   // Send now playing to scrobble services
   Playlist *playlist = app_->playlist_manager()->active();
   bool can_love = false;
-  if (app_->scrobbler()->enabled() && playlist && playlist->current_item()) {
+  if (playlist && playlist->current_item()) {
     const Song song = playlist->current_item()->EffectiveMetadata();
     app_->scrobbler()->UpdateNowPlaying(song);
-    can_love = song.is_metadata_good();
+    can_love = app_->scrobbler()->enabled() && song.is_metadata_good();
   }
   ui_->action_love->setEnabled(can_love);
   ui_->button_love->setEnabled(can_love);

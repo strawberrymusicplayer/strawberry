@@ -127,8 +127,8 @@ void AudioScrobbler::ToggleOffline() {
 
 void AudioScrobbler::UpdateNowPlaying(const Song &song) {
 
-  // The services still need to know that the previous song is no longer playing, otherwise love is sent for that song.
-  if (!settings_->sources().contains(song.source()) || !song.is_metadata_good()) {
+  // The services still need to know that the previous song is no longer playing, also while scrobbling is switched off, otherwise love is sent for that song.
+  if (!settings_->enabled() || !settings_->sources().contains(song.source()) || !song.is_metadata_good()) {
     ClearPlaying();
     return;
   }

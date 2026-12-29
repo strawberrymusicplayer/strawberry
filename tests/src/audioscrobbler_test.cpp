@@ -24,7 +24,9 @@
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
+#include "core/settings.h"
 #include "core/song.h"
+#include "constants/scrobblersettings.h"
 #include "scrobbler/audioscrobbler.h"
 #include "scrobbler/scrobblerservice.h"
 
@@ -63,6 +65,12 @@ Song MakeSong(const QString &artist, const QString &title) {
 class AudioScrobblerTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    Settings s;
+    s.remove(QLatin1String(ScrobblerSettings::kSettingsGroup));
+    s.beginGroup(ScrobblerSettings::kSettingsGroup);
+    s.setValue(ScrobblerSettings::kEnabled, true);
+    s.endGroup();
+    scrobbler_.ReloadSettings();
     service_ = make_shared<TestScrobblerService>(scrobbler_.settings());
     scrobbler_.AddService(service_);
   }
@@ -88,6 +96,35 @@ TEST_F(AudioScrobblerTest, SongWithoutGoodMetadataClearsPreviousSong) {
   scrobbler_.UpdateNowPlaying(MakeSong(QString(), u"Second"_s));
 
   EXPECT_FALSE(service_->song_playing.is_valid());
+
+}
+
+// Regression test: a song played while scrobbling was switched off left the previous song as now playing, so love was sent for the previous song.
+TEST_F(AudioScrobblerTest, SongWhileSwitchedOffClearsPreviousSong) {
+
+  scrobbler_.UpdateNowPlaying(MakeSong(u"Artist"_s, u"First"_s));
+  scrobbler_.ToggleScrobbling();
+  ASSERT_FALSE(scrobbler_.enabled());
+
+  scrobbler_.UpdateNowPlaying(MakeSong(u"Artist"_s, u"Second"_s));
+  EXPECT_FALSE(service_->song_playing.is_valid());
+
+  scrobbler_.ToggleScrobbling();
+  ASSERT_TRUE(scrobbler_.enabled());
+  scrobbler_.UpdateNowPlaying(MakeSong(u"Artist"_s, u"Third"_s));
+  EXPECT_EQ(u"Third"_s, service_->song_playing.title());
+
+}
+
+// The song can still be scrobbled when scrobbling is switched on again while it's playing.
+TEST_F(AudioScrobblerTest, SwitchingOffAndOnKeepsCurrentSong) {
+
+  scrobbler_.UpdateNowPlaying(MakeSong(u"Artist"_s, u"First"_s));
+  scrobbler_.ToggleScrobbling();
+  scrobbler_.ToggleScrobbling();
+  ASSERT_TRUE(scrobbler_.enabled());
+
+  EXPECT_EQ(u"First"_s, service_->song_playing.title());
 
 }
 
