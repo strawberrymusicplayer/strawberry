@@ -1934,6 +1934,52 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowFindsNewDirectory) {
 
 }
 
+// Regression test: with the settings to overwrite the play count and rating, a changed file without them cleared the play count and rating in the collection.
+TEST_F(CollectionWatcherTest, OverwritePlayCountAndRatingOnlyWhenFileHasThem) {
+
+  // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mp3"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
+  MakeReadable(filename);
+
+  const ScopedCollectionSetting overwrite_playcount(CollectionSettings::kOverwritePlaycount, true);
+  const ScopedCollectionSetting overwrite_rating(CollectionSettings::kOverwriteRating, true);
+
+  backend_->AddDirectory(temp_dir.path());
+  ScanDirectoryToCollection(temp_dir.path());
+  ASSERT_EQ(1, backend_->GetAllSongs().count());
+  const int song_id = backend_->GetAllSongs().first().id();
+  backend_->IncrementPlayCount(song_id);
+  backend_->UpdateSongRating(song_id, 0.8F);
+
+  // Changed without a play count and rating.
+  SetModificationTime(filename, QDateTime::currentDateTime().addSecs(10));
+  if (HasFatalFailure()) return;
+  EXPECT_EQ(1, ScanDirectoryToCollection(temp_dir.path()).touched);
+  EXPECT_EQ(1U, backend_->GetSongById(song_id).playcount());
+  EXPECT_FLOAT_EQ(0.8F, backend_->GetSongById(song_id).rating());
+
+  // Only the play count.
+  ASSERT_TRUE(tagger_client_->SaveSongPlaycountBlocking(filename, 7).success());
+  SetModificationTime(filename, QDateTime::currentDateTime().addSecs(20));
+  if (HasFatalFailure()) return;
+  EXPECT_EQ(1, ScanDirectoryToCollection(temp_dir.path()).new_or_updated);
+  EXPECT_EQ(7U, backend_->GetSongById(song_id).playcount());
+  EXPECT_FLOAT_EQ(0.8F, backend_->GetSongById(song_id).rating());
+
+  // Both, also when the play count is lower than in the collection.
+  ASSERT_TRUE(tagger_client_->SaveSongPlaycountBlocking(filename, 3).success());
+  ASSERT_TRUE(tagger_client_->SaveSongRatingBlocking(filename, 0.4F).success());
+  SetModificationTime(filename, QDateTime::currentDateTime().addSecs(30));
+  if (HasFatalFailure()) return;
+  EXPECT_EQ(1, ScanDirectoryToCollection(temp_dir.path()).new_or_updated);
+  EXPECT_EQ(3U, backend_->GetSongById(song_id).playcount());
+  EXPECT_FLOAT_EQ(0.4F, backend_->GetSongById(song_id).rating());
+
+}
+
 // Regression test: a song which organize moved during the scan got the old path back when the scan was finished, then the next scan added the moved file as a new song, without the play count and rating.
 TEST_F(CollectionWatcherTest, SongMovedDuringScanKeepsPlayCountAndRating) {
 

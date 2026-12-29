@@ -1656,7 +1656,8 @@ bool CollectionWatcher::UpdateNonCueAssociatedSong(const QString &file,
     song_on_disk.set_art_automatic_mtime(ArtAutomaticMtime(art_automatic, art_automatic_mtimes));
     SetLyricsFromStorage(song_on_disk, matching_song, lrc_file);
     if (matching_song.is_valid()) {
-      song_on_disk.MergeUserSetData(matching_song, !overwrite_playcount_, !overwrite_rating_);
+      // A file without a play count or rating has nothing to overwrite the one in the collection with.
+      song_on_disk.MergeUserSetData(matching_song, !overwrite_playcount_ || song_on_disk.playcount() == 0, !overwrite_rating_ || song_on_disk.rating() <= 0.0F);
       AddChangedSong(matching_song, song_on_disk, t);
     }
     else {
