@@ -3796,6 +3796,20 @@ bool Playlist::MinorMetadataChange(const Song &old_metadata, const Song &new_met
 
 }
 
+// Returns if two collection songs with the same ID are the same song.
+// The ID of a removed song can be used again for a new song in another collection directory, while a song moved to another collection directory keeps its ID, and has the same metadata.
+bool Playlist::IsSameCollectionSong(const Song &old_song, const Song &new_song) {
+
+  if (new_song.directory_id() == old_song.directory_id()) return true;
+
+  return new_song.title() == old_song.title() &&
+         new_song.artist() == old_song.artist() &&
+         new_song.album() == old_song.album() &&
+         new_song.beginning_nanosec() == old_song.beginning_nanosec() &&
+         new_song.length_nanosec() == old_song.length_nanosec();
+
+}
+
 bool Playlist::UpdateItemMetadata(PlaylistItemPtr item, const Song &new_metadata, const bool stream_metadata_update) {
 
   // The rows are looked up in item_rows_, this is called for every changed collection song, and scanning the whole playlist for each would be slow for large playlists.
@@ -3909,9 +3923,9 @@ void Playlist::UpdateCollectionItem(const PlaylistItemPtr &item, const QHash<int
 
   if (!Song::IsLinkedCollectionSource(item->source())) return;
 
-  const Song old_song = item->EffectiveMetadata();
+  const Song old_song = item->OriginalMetadata();
   const QHash<int, Song>::const_iterator it = songs_by_id.constFind(old_song.id());
-  if (it == songs_by_id.constEnd() || it->directory_id() != old_song.directory_id()) return;
+  if (it == songs_by_id.constEnd() || !IsSameCollectionSong(old_song, *it)) return;
 
   item->SetOriginalMetadata(*it);
   if (item->HasStreamMetadata()) {

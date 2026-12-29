@@ -939,7 +939,7 @@ void PlaylistManager::UpdateCollectionSongs(const SongList &songs) {
       const PlaylistItemPtrList items = playlist->collection_items(song.source(), song.id());
       for (int i = 0; i < items.count(); ++i) {
         PlaylistItemPtr item = items.at(i);
-        if (item->EffectiveMetadata().directory_id() != song.directory_id()) continue;
+        if (!Playlist::IsSameCollectionSong(item->OriginalMetadata(), song)) continue;
         playlist->UpdateItemMetadata(item, song, false);
       }
     }
