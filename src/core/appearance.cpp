@@ -199,6 +199,7 @@ QMap<QPalette::ColorRole, QColor> Appearance::AlbumCoverColors(const QPalette &p
 
   constexpr float kTextContrast = 7.0F;
   constexpr float kLinkContrast = 4.5F;
+  constexpr float kHighlightedTextContrast = 4.5F;
   constexpr float kLowContrast = 3.0F;
 
   QMap<QPalette::ColorRole, QColor> colors;
@@ -221,7 +222,7 @@ QMap<QPalette::ColorRole, QColor> Appearance::AlbumCoverColors(const QPalette &p
 
   const QColor highlight_color = Utilities::ColorWithContrast(color, colors.value(QPalette::Base), kLowContrast);
   colors.insert(QPalette::Highlight, highlight_color);
-  colors.insert(QPalette::HighlightedText, Utilities::ColorContrast(highlight_color, Qt::white) >= kLowContrast ? QColor(Qt::white) : QColor(Qt::black));
+  colors.insert(QPalette::HighlightedText, Utilities::ColorContrast(highlight_color, Qt::white) >= kHighlightedTextContrast ? QColor(Qt::white) : QColor(Qt::black));
 #if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
   colors.insert(QPalette::Accent, highlight_color);
 #endif

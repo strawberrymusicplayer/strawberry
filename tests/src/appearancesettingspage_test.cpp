@@ -271,7 +271,7 @@ TEST_F(AppearanceSettingsPageTest, AlbumCoverColorsAreReadable) {
       EXPECT_GE(Utilities::ColorContrast(colors.value(QPalette::Text), colors.value(QPalette::AlternateBase)), 4.5F);
       EXPECT_GE(Utilities::ColorContrast(colors.value(QPalette::ButtonText), colors.value(QPalette::Button)), 6.8F);
       EXPECT_GE(Utilities::ColorContrast(colors.value(QPalette::ToolTipText), colors.value(QPalette::ToolTipBase)), 6.8F);
-      EXPECT_GE(Utilities::ColorContrast(colors.value(QPalette::HighlightedText), colors.value(QPalette::Highlight)), 2.9F);
+      EXPECT_GE(Utilities::ColorContrast(colors.value(QPalette::HighlightedText), colors.value(QPalette::Highlight)), 4.4F);
       EXPECT_GE(Utilities::ColorContrast(colors.value(QPalette::Highlight), colors.value(QPalette::Base)), 2.9F);
     }
   }
