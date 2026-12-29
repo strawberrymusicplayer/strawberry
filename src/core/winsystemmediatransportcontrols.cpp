@@ -260,7 +260,9 @@ void WinSystemMediaTransportControls::CurrentSongChanged(const Song &song) {
   current_song_url_ = song.url();
   current_duration_nanosec_ = song.length_nanosec();
   UpdateMetadata(song);
-  UpdateTimeline();
+
+  // The song is changed before the player starts loading or playing it, so the position is updated after that.
+  QMetaObject::invokeMethod(this, &WinSystemMediaTransportControls::UpdateTimeline, Qt::QueuedConnection);
 
 }
 
@@ -288,11 +290,18 @@ void WinSystemMediaTransportControls::Seeked(const qint64 microseconds) {
 
 }
 
+// While the URL of the current song is loading, the engine still has the previous song, unless the song is loaded again because its stream URL can be expired.
+bool WinSystemMediaTransportControls::EngineHasCurrentSong() const {
+
+  return !player_->is_current_track_loading() || player_->engine()->media_url() == current_song_url_;
+
+}
+
 void WinSystemMediaTransportControls::UpdateTimeline() {
 
   if (!smtc2_) return;
 
-  SetTimelinePosition(player_->engine()->position_nanosec());
+  SetTimelinePosition(EngineHasCurrentSong() ? player_->engine()->position_nanosec() : 0);
 
 }
 
@@ -318,7 +327,10 @@ void WinSystemMediaTransportControls::SetTimelinePosition(const qint64 position_
   }
   insp->Release();
 
-  const qint64 dur_ns = current_duration_nanosec_ > 0 ? current_duration_nanosec_ : player_->engine()->length_nanosec();
+  qint64 dur_ns = current_duration_nanosec_;
+  if (dur_ns <= 0) {
+    dur_ns = EngineHasCurrentSong() ? player_->engine()->length_nanosec() : 0;
+  }
 
   ABI::Windows::Foundation::TimeSpan zero_ts = {};
   ABI::Windows::Foundation::TimeSpan pos_ts = { position_nanosec / 100 };

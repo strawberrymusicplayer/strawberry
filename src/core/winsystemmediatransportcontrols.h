@@ -62,6 +62,7 @@ class WinSystemMediaTransportControls : public QObject {
  private:
   void UpdatePlaybackStatus(EngineBase::State state);
   void UpdateMetadata(const Song &song);
+  bool EngineHasCurrentSong() const;
   void UpdateTimeline();
   void SetTimelinePosition(const qint64 position_nanosec);
   void SetThumbnail(const QImage &image);
