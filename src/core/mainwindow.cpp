@@ -3859,6 +3859,10 @@ void MainWindow::PlaylistDelete() {
     if (app_->player()->GetState() == EngineBase::State::Playing && playlist == app_->playlist_manager()->active() && playlist->rowCount() == removed_count) {
       app_->player()->Stop();
     }
+    // A paused song is stopped, playing the next song would start playback again.
+    else if (app_->player()->GetState() == EngineBase::State::Paused && is_current_item) {
+      app_->player()->Stop();
+    }
 
     // The shown and the hidden rows are undone as one step.
     if (removed_count > 0) playlist->BeginRemoveItemsUndoStep(removed_count);
