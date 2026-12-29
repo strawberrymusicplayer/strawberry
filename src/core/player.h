@@ -73,6 +73,7 @@ class Player : public PlayerInterface {
 
   bool PreviousWouldRestartTrack() const;
   bool is_current_track_loading() const { return !current_track_loading_url_.isEmpty(); }
+  qint64 PositionNanosec() const;
 
   void SetAnalyzer(AnalyzerContainer *analyzer) { analyzer_ = analyzer; }
   void SetEqualizer(SharedPtr<Equalizer> equalizer) { equalizer_ = equalizer; }

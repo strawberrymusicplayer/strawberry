@@ -236,9 +236,8 @@ void Player::SavePlaybackStatus() {
   const int last_played_row = active_playlist->last_played_row();
   const bool playing_last_played = current_item_ && last_played_row != -1 && active_playlist->item_at(last_played_row)->uuid() == current_item_->uuid();
 
-  // While the URL of the current track is loading, the engine still has the state and position of the previous track, or nothing when playback is resumed at startup, so the offset the current track will start from is saved.
+  // While the URL of the current track is loading, the engine still has the state of the previous track, or nothing when playback is resumed at startup.
   const EngineBase::State playback_state = is_current_track_loading() ? PlaybackState() : GetState();
-  const qint64 position_nanosec = is_current_track_loading() ? static_cast<qint64>(play_offset_nanosec_) : engine_->position_nanosec();
 
   Settings s;
 
@@ -246,7 +245,7 @@ void Player::SavePlaybackStatus() {
   if (playing_last_played && (playback_state == EngineBase::State::Playing || playback_state == EngineBase::State::Paused)) {
     s.setValue(kPlaybackState, static_cast<int>(playback_state));
     s.setValue(kPlaybackPlaylist, active_playlist->id());
-    s.setValue(kPlaybackPosition, position_nanosec / kNsecPerSec);
+    s.setValue(kPlaybackPosition, PositionNanosec() / kNsecPerSec);
   }
   else {
     s.setValue(kPlaybackState, static_cast<int>(EngineBase::State::Empty));
@@ -744,6 +743,11 @@ EngineBase::State Player::PlaybackState() const {
   // The previous track can have ended already, then the engine doesn't play anything, so it's the state which was reported last.
   return last_state_ == EngineBase::State::Playing && pause_ ? EngineBase::State::Paused : last_state_;
 
+}
+
+// Returns the position of the current track, also while its URL is loading, when the engine still has the position of the previous track, then it's the offset the track is going to start from.
+qint64 Player::PositionNanosec() const {
+  return is_current_track_loading() ? static_cast<qint64>(play_offset_nanosec_) : engine_->position_nanosec();
 }
 
 // Pauses or continues while the URL of the current track is loading, so the track starts paused or playing when it's loaded.

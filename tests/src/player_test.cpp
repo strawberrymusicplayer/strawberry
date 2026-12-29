@@ -535,6 +535,40 @@ TEST_F(PlayerTest, CurrentTrackIsNotLoadingAfterStop) {
 
 }
 
+// Regression test: the position of the previous track was returned to MPRIS clients for the current track while it was loading.
+TEST_F(PlayerTest, PositionIsOffsetOfTrackWhichIsLoading) {
+
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  if (HasFatalFailure()) return;
+  engine->current_position_nanosec = 9'000'000'000LL;
+  EXPECT_EQ(static_cast<qint64>(kSecondTrackOffset), player_->PositionNanosec());
+
+  // The track doesn't progress while it's paused before it's loaded.
+  player_->Pause();
+  EngineStateChanged(EngineBase::State::Paused);
+  EXPECT_EQ(static_cast<qint64>(kSecondTrackOffset), player_->PositionNanosec());
+
+  // The engine has the track when it's loaded.
+  SecondTrackLoaded();
+  engine->current_position_nanosec = 6'000'000'000LL;
+  EXPECT_EQ(6'000'000'000LL, player_->PositionNanosec());
+
+}
+
+TEST_F(PlayerTest, PositionIsKeptWhileLoadingExpiredStreamUrl) {
+
+  const SharedPtr<TestEngine> engine = PlayTrackFollowedBySameTrack();
+  if (HasFatalFailure()) return;
+  engine->current_position_nanosec = 9'000'000'000LL;
+  engine->current_state = EngineBase::State::Paused;
+  EngineStateChanged(EngineBase::State::Paused);
+
+  UnPauseWithExpiredStreamUrl();
+  ASSERT_TRUE(player_->is_current_track_loading());
+  EXPECT_EQ(9'000'000'000LL, player_->PositionNanosec());
+
+}
+
 // Regression test: seeking while the next track was loading seeked the previous track, and changed the scrobble point of the next track.
 TEST_F(PlayerTest, SeekingWhileLoadingDoesNotSeekPreviousTrack) {
 

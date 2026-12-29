@@ -587,7 +587,7 @@ void Mpris2::SetVolume(const double volume) {
 }
 
 qint64 Mpris2::Position() const {
-  return player_->engine()->position_nanosec() / kNsecPerUsec;
+  return player_->PositionNanosec() / kNsecPerUsec;
 }
 
 double Mpris2::MaximumRate() const { return 1.0; }
