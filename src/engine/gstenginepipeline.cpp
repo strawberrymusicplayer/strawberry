@@ -2009,7 +2009,7 @@ void GstEnginePipeline::ElementMessageReceived(GstMessage *msg) {
   if (gst_structure_has_name(structure, "missing-plugin")) {
     gchar *description = gst_missing_plugin_message_get_description(msg);
     gchar *detail = gst_missing_plugin_message_get_installer_detail(msg);
-    const QString message = QLatin1String("Missing GStreamer plugin for %1 (%2)").arg(QString::fromLocal8Bit(description)).arg(QString::fromLocal8Bit(detail));
+    const QString message = QLatin1String("Missing GStreamer plugin for %1 (%2)").arg(QString::fromUtf8(description)).arg(QString::fromUtf8(detail));
     g_free(description);
     g_free(detail);
     Q_EMIT Error(id(), static_cast<int>(GST_LIBRARY_ERROR), GST_CORE_ERROR_MISSING_PLUGIN, message, QString());
@@ -2030,10 +2030,10 @@ void GstEnginePipeline::ErrorMessageReceived(GstMessage *msg) {
     domain = error->domain;
     code = error->code;
     // Messages can contain the stream URL, with credentials in its query for streaming services.
-    message = Utilities::RedactUrls(QString::fromLocal8Bit(error->message));
+    message = Utilities::RedactUrls(QString::fromUtf8(error->message));
     g_error_free(error);
   }
-  QString debugstr = Utilities::RedactUrls(QString::fromLocal8Bit(debugs));
+  QString debugstr = Utilities::RedactUrls(QString::fromUtf8(debugs));
   g_free(debugs);
 
   if (pipeline_active_.load() && next_uri_set_.load() && (domain == GST_CORE_ERROR || domain == GST_RESOURCE_ERROR || domain == GST_STREAM_ERROR)) {

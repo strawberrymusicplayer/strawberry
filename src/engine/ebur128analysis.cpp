@@ -521,7 +521,7 @@ std::optional<EBUR128Measures> EBUR128AnalysisImpl::Compute(const Song &song) {
       gchar *debugs = nullptr;
       gst_message_parse_error(msg, &error, &debugs);
       if (error) {
-        QString message = QString::fromLocal8Bit(error->message);
+        QString message = QString::fromUtf8(error->message);
         g_error_free(error);
         qLog(Debug) << "Error processing " << song.url() << ":" << message;
       }

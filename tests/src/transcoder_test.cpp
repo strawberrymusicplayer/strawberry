@@ -101,6 +101,8 @@ class TranscoderTest {
     return peer;
   }
 
+  static void ReportError(const SharedPtr<Transcoder::JobState> &state, GstMessage *msg) { state->ReportError(msg); }
+
   static int RunningJobs(const Transcoder &transcoder) {
     return static_cast<int>(transcoder.current_jobs_.count());
   }
@@ -155,6 +157,27 @@ TEST(TranscoderTest, OnlyAudioPadIsLinked) {
   gst_object_unref(sinkpad);
   gst_object_unref(audio_pad);
   gst_object_unref(video_pad);
+
+}
+
+// Regression test: the error messages from GStreamer are UTF-8, but were read as the local 8-bit encoding, so other characters than ASCII were garbled on Windows, where it's the ANSI code page.
+TEST(TranscoderTest, ErrorMessageKeepsNonAsciiCharacters) {
+
+  InitializeGStreamer();
+
+  Transcoder transcoder;
+  QSignalSpy spy(&transcoder, &Transcoder::LogLine);
+  const auto state = TranscoderTest::AddJobWithConverter(transcoder);
+
+  const QString error_message = u"Could not open file \"Bl\u00e5b\u00e6r \u97f3\u697d.flac\" for writing."_s;
+  GError *error = g_error_new_literal(GST_RESOURCE_ERROR, GST_RESOURCE_ERROR_OPEN_WRITE, error_message.toUtf8().constData());
+  GstMessage *msg = gst_message_new_error(GST_OBJECT(state->convert_element_), error, nullptr);
+  g_error_free(error);
+  TranscoderTest::ReportError(state, msg);
+  gst_message_unref(msg);
+
+  ASSERT_EQ(1, spy.count());
+  EXPECT_TRUE(spy.at(0).at(0).toString().contains(error_message)) << spy.at(0).at(0).toString().toStdString();
 
 }
 

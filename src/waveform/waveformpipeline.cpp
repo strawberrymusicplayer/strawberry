@@ -199,7 +199,7 @@ void WaveformPipeline::ReportError(GstMessage *msg) {
   gst_message_parse_error(msg, &error, &debugs);
   QString message;
   if (error) {
-    message = QString::fromLocal8Bit(error->message);
+    message = QString::fromUtf8(error->message);
     g_error_free(error);
   }
   g_free(debugs);

@@ -264,7 +264,7 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
       gchar *debugs = nullptr;
       gst_message_parse_error(msg, &error, &debugs);
       if (error) {
-        const QString message = QString::fromLocal8Bit(error->message);
+        const QString message = QString::fromUtf8(error->message);
         g_error_free(error);
         qLog(Debug) << "Error processing" << url_ << ":" << message;
         set_error(QStringLiteral("GStreamer decode error: %1").arg(message));
@@ -279,7 +279,7 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
       gchar *debugs = nullptr;
       gst_message_parse_warning(msg, &warning, &debugs);
       if (warning) {
-        const QString message = QString::fromLocal8Bit(warning->message);
+        const QString message = QString::fromUtf8(warning->message);
         g_error_free(warning);
         qLog(Warning) << "Chromaprinter warning for" << url_ << ":" << message;
         SetLastErrorIfEmpty(QStringLiteral("GStreamer warning: %1").arg(message));
