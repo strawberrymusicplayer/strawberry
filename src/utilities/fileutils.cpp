@@ -55,6 +55,8 @@
 #include <QLatin1String>
 #include <QRegularExpression>
 #include <QObject>
+#include <QThread>
+#include <QDeadlineTimer>
 
 #include "constants/filenameconstants.h"
 #include "core/logging.h"
@@ -179,6 +181,29 @@ QString LongNativePath(const QString &path) {
   if (absolute_path.startsWith(QLatin1String("\\\\"))) return QLatin1String("\\\\?\\UNC\\") + absolute_path.mid(2);
 
   return QLatin1String("\\\\?\\") + absolute_path;
+
+}
+
+// On Windows, a file can't be deleted or moved to the trash while it's open, also not when it's open in Strawberry itself.
+// The engine closes the file of a stopped song a while after playback was stopped, since the song can be faded out first.
+// Returns false when the file is still open when the deadline expires, or when the thread is interrupted.
+bool WaitUntilFileCanBeDeleted(const QString &filename, const QDeadlineTimer &deadline) {
+
+  constexpr unsigned long kRetryIntervalMsec = 50;
+
+  const QString long_native_path = LongNativePath(filename);
+  Q_FOREVER {
+    // Opening the file with delete access fails the same way as deleting it, without changing the file, a link is opened itself, not the file it links to.
+    const HANDLE handle = ::CreateFileW(reinterpret_cast<const wchar_t*>(long_native_path.utf16()), DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle != INVALID_HANDLE_VALUE) {
+      ::CloseHandle(handle);
+      return true;
+    }
+    // Waiting doesn't help for other errors, deleting the file gives the reason.
+    if (::GetLastError() != ERROR_SHARING_VIOLATION) return true;
+    if (deadline.hasExpired() || QThread::currentThread()->isInterruptionRequested()) return false;
+    QThread::msleep(kRetryIntervalMsec);
+  }
 
 }
 

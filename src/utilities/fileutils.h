@@ -27,6 +27,7 @@
 #include <QByteArray>
 #include <QString>
 #include <QFileDevice>
+#include <QDeadlineTimer>
 
 class QIODevice;
 class QFile;
@@ -36,6 +37,7 @@ namespace Utilities {
 
 #ifdef Q_OS_WIN32
 QString LongNativePath(const QString &path);
+bool WaitUntilFileCanBeDeleted(const QString &filename, const QDeadlineTimer &deadline);
 #endif
 
 QByteArray ReadDataFromFile(const QString &filename);

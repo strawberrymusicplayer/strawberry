@@ -726,6 +726,14 @@ bool FilesystemMusicStorage::DeleteFromStorage(const DeleteJob &job) {
   const QString path = job.metadata_.url().toLocalFile();
   const QFileInfo fileInfo(path);
 
+#ifdef Q_OS_WIN
+  // This is done before the file is moved to the trash, otherwise the file would be deleted permanently when it's closed after moving it failed.
+  if (!fileInfo.isDir() && !Utilities::WaitUntilFileCanBeDeleted(path, job.wait_deadline_)) {
+    qLog(Error) << "Failed to delete file" << path << "because it's in use";
+    return false;
+  }
+#endif
+
 #if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
   if (job.use_trash_ && QFile::supportsMoveToTrash()) {
 #else

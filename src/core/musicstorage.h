@@ -35,6 +35,7 @@
 #include <QString>
 #include <QList>
 #include <QImage>
+#include <QDeadlineTimer>
 
 #include "includes/shared_ptr.h"
 #include "song.h"
@@ -101,6 +102,7 @@ class MusicStorage {
     DeleteJob() : use_trash_(false) {}
     Song metadata_;
     bool use_trash_;
+    QDeadlineTimer wait_deadline_;
   };
 
   virtual Song::Source source() const = 0;

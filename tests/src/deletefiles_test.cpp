@@ -19,8 +19,15 @@
 
 #include "gtest_include.h"
 
+#include <QtGlobal>
+
 #include <algorithm>
 #include <atomic>
+
+#ifdef Q_OS_WIN
+#  include <fcntl.h>
+#  include <io.h>
+#endif
 
 #include <QCoreApplication>
 #include <QObject>
@@ -220,5 +227,44 @@ TEST(DeleteFilesTest, StackDoesNotGrowWithNumberOfFiles) {
   EXPECT_LT(storage->highest_address - storage->lowest_address, 16384U);
 
 }
+
+#ifdef Q_OS_WIN
+// Regression test: on Windows, the file of the song playing could not be deleted, since the engine closes it a while after playback was stopped.
+TEST(DeleteFilesTest, WaitsForOpenFile) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  const QString filename = temp_dir.filePath(u"song.flac"_s);
+  QFile file(filename);
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  file.close();
+
+  SharedPtr<TaskManager> task_manager = make_shared<TaskManager>();
+  SharedPtr<MusicStorage> storage = make_shared<FilesystemMusicStorage>(Song::Source::Collection, temp_dir.path());
+
+  // Opened the same way as GStreamer does it, the file can't be deleted while it's open.
+  const int fd = _wopen(reinterpret_cast<const wchar_t*>(filename.utf16()), _O_RDONLY | _O_BINARY);
+  ASSERT_NE(-1, fd);
+  EXPECT_FALSE(QFile::remove(filename));
+
+  DeleteFiles *delete_files = new DeleteFiles(task_manager, storage, false);
+  bool delete_files_deleted = false;
+  SongList songs_with_errors;
+  QObject::connect(delete_files, &DeleteFiles::Finished, QCoreApplication::instance(), [&songs_with_errors](const SongList &songs) { songs_with_errors = songs; });
+  QObject::connect(delete_files, &QObject::destroyed, QCoreApplication::instance(), [&delete_files_deleted]() { delete_files_deleted = true; });
+  delete_files->Start(QStringList() << filename);
+
+  QTest::qWait(500);
+  EXPECT_FALSE(delete_files_deleted);
+  EXPECT_TRUE(QFileInfo::exists(filename));
+  _close(fd);
+
+  ASSERT_TRUE(QTest::qWaitFor([&delete_files_deleted]() { return delete_files_deleted; }, 10000));
+  EXPECT_TRUE(songs_with_errors.isEmpty());
+  EXPECT_FALSE(QFileInfo::exists(filename));
+
+}
+#endif
 
 }  // namespace
