@@ -1422,6 +1422,37 @@ TEST_F(PlayerTest, DoesNotResumePlaybackOverRequestedEmptyPlaylist) {
 
 }
 
+// Regression test: requesting an empty playlist, like with --play-playlist, made it active, but the song of the previous playlist kept playing.
+TEST_F(PlayerTest, PlayingEmptyPlaylistStops) {
+
+  const int first_id = playlist_manager_->current_id();
+  playlist_manager_->New(u"Empty"_s);
+  const int empty_id = playlist_manager_->current_id();
+
+  for (const bool loading : {false, true}) {
+    SCOPED_TRACE(loading);
+    const SharedPtr<TestEngine> engine = UseTestEngine();
+    playlist_manager_->SetActivePlaylist(first_id);
+    PlayTrackLoadingAsynchronously(0);
+    if (!loading) {
+      LoadSucceeded(QUrl(u"test:first"_s), QUrl(u"https://example.com/first"_s));
+      ASSERT_EQ(1, engine->played_urls.count());
+    }
+
+    player_->PlayPlaylist(u"Empty"_s);
+    EXPECT_EQ(empty_id, playlist_manager_->active_id());
+    EXPECT_EQ(empty_id, playlist_manager_->current_id());
+    EXPECT_FALSE(player_->GetCurrentItem());
+
+    // A track which was still loading is not played when it's loaded.
+    if (loading) {
+      LoadSucceeded(QUrl(u"test:first"_s), QUrl(u"https://example.com/first"_s));
+      EXPECT_TRUE(engine->played_urls.isEmpty());
+    }
+  }
+
+}
+
 // A requested playlist which doesn't exist doesn't prevent resuming.
 TEST_F(PlayerTest, ResumesPlaybackWhenRequestedPlaylistIsNotFound) {
 

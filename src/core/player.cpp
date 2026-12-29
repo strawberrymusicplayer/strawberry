@@ -634,7 +634,10 @@ void Player::PlayPlaylistInternal(const EngineBase::TrackChangeFlags change, con
 
   playlist_manager_->SetActivePlaylist(playlist->id());
   playlist_manager_->SetCurrentPlaylist(playlist->id());
-  if (playlist->rowCount() == 0) return;
+  if (playlist->rowCount() == 0) {
+    Stop();
+    return;
+  }
 
   PlayActivePlaylist(change, autoscroll);
 
