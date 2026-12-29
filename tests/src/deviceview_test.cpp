@@ -19,11 +19,29 @@
 
 #include "gtest_include.h"
 
+#include <QAbstractItemView>
+#include <QItemSelectionModel>
+#include <QMimeData>
+#include <QModelIndex>
+#include <QStandardItem>
+#include <QStandardItemModel>
 #include <QString>
+#include <QStringList>
+#include <QTest>
+#include <QTreeView>
+#include <QUrl>
 
 #include "includes/shared_ptr.h"
+#include "includes/scoped_ptr.h"
+#include "core/memorydatabase.h"
+#include "core/mergedproxymodel.h"
 #include "core/musicstorage.h"
 #include "core/song.h"
+#include "core/songmimedata.h"
+#include "core/treesortfilterproxymodel.h"
+#include "collection/collectionbackend.h"
+#include "collection/collectionmanager.h"
+#include "collection/collectionmodel.h"
 #include "device/deviceview.h"
 
 using std::make_shared;
@@ -70,6 +88,92 @@ TEST(DeviceViewTest, SongsAreGroupedByTheirStorage) {
   EXPECT_EQ(storage2, list[1].storage);
   ASSERT_EQ(1, list[1].songs.count());
   EXPECT_EQ(u"Second"_s, list[1].songs[0].title());
+
+}
+
+// Regression test: the selected songs were in the order they were selected, and a song was included again for each selected container above it.
+TEST(DeviceViewTest, SelectedSongsAreInTreeOrderAndIncludedOnce) {
+
+  const SharedPtr<MemoryDatabase> database = make_shared<MemoryDatabase>(nullptr);
+  const SharedPtr<CollectionBackend> backend = make_shared<CollectionBackend>();
+  backend->Init(database, nullptr, Song::Source::Device, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+  CollectionModel collection_model(backend, nullptr);
+  backend->AddDirectory(u"/tmp"_s);
+  SongList songs;
+  const QStringList artists = QStringList() << u"Ac"_s << u"Aa"_s << u"Ab"_s;
+  for (const QString &artist : artists) {
+    for (int i = 2; i > 0; --i) {
+      Song song(Song::Source::Device);
+      song.Init(artist + QString::number(i), artist, u"Album %1"_s.arg(i), 123);
+      song.set_url(QUrl::fromLocalFile(u"/tmp/"_s + song.title()));
+      song.set_directory_id(1);
+      song.set_mtime(1);
+      song.set_ctime(1);
+      song.set_filesize(1);
+      songs << song;
+    }
+  }
+  backend->AddOrUpdateSongs(songs);
+  ASSERT_TRUE(QTest::qWaitFor([&collection_model]() { return collection_model.song_nodes().count() == 6; }, 10000));
+
+  TreeSortFilterProxyModel sort_model;
+  sort_model.setSourceModel(&collection_model);
+  sort_model.setSortRole(CollectionModel::Role_SortText);
+  sort_model.setSortLocaleAware(true);
+  sort_model.sort(0);
+
+  QStandardItemModel device_model;
+  device_model.appendRow(new QStandardItem(u"Device"_s));
+  MergedProxyModel merged_model;
+  merged_model.setSourceModel(&device_model);
+  merged_model.AddSubModel(device_model.index(0, 0), &sort_model);
+
+  QTreeView view;
+  view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+  view.setModel(&merged_model);
+  const QModelIndex device_index = merged_model.index(0, 0, QModelIndex());
+  view.expand(device_index);
+
+  const auto artist_index = [&merged_model, &device_index](const QString &artist) {
+    for (int row = 0; row < merged_model.rowCount(device_index); ++row) {
+      const QModelIndex idx = merged_model.index(row, 0, device_index);
+      if (idx.data().toString() == artist) return idx;
+    }
+    return QModelIndex();
+  };
+  const auto titles = [](const SongList &song_list) {
+    QStringList song_titles;
+    for (const Song &song : song_list) song_titles << song.title();
+    return song_titles;
+  };
+  const auto selected_titles = [&view, &merged_model, &device_model, &titles]() {
+    const DeviceView::DeviceSongsList device_songs_list = DeviceView::GetDeviceSongs(&merged_model, view.selectionModel()->selectedRows());
+    if (device_songs_list.count() != 1) return QStringList();
+    EXPECT_EQ(device_model.index(0, 0), device_songs_list.first().device_index);
+    return titles(device_songs_list.first().songs);
+  };
+  const auto mime_data_titles = [&view, &merged_model, &titles]() {
+    const ScopedPtr<QMimeData> mimedata(merged_model.mimeData(view.selectionModel()->selectedIndexes()));
+    const SongMimeData *song_mimedata = qobject_cast<const SongMimeData*>(&*mimedata);
+    return song_mimedata ? titles(song_mimedata->songs) : QStringList();
+  };
+
+  // An album and other artists, selected from the last to the first.
+  const QModelIndex expanded_artist = artist_index(u"Ab"_s);
+  ASSERT_TRUE(expanded_artist.isValid());
+  view.expand(expanded_artist);
+  ASSERT_EQ(2, merged_model.rowCount(expanded_artist));
+  view.selectionModel()->select(artist_index(u"Ac"_s), QItemSelectionModel::Select);
+  view.selectionModel()->select(merged_model.index(1, 0, expanded_artist), QItemSelectionModel::Select);
+  view.selectionModel()->select(artist_index(u"Aa"_s), QItemSelectionModel::Select);
+  const QStringList some_titles = QStringList() << u"Aa1"_s << u"Aa2"_s << u"Ab2"_s << u"Ac1"_s << u"Ac2"_s;
+  EXPECT_EQ(some_titles, selected_titles());
+  EXPECT_EQ(some_titles, mime_data_titles());
+
+  view.selectionModel()->select(expanded_artist, QItemSelectionModel::Select);
+  const QStringList all_titles = QStringList() << u"Aa1"_s << u"Aa2"_s << u"Ab1"_s << u"Ab2"_s << u"Ac1"_s << u"Ac2"_s;
+  EXPECT_EQ(all_titles, selected_titles());
+  EXPECT_EQ(all_titles, mime_data_titles());
 
 }
 

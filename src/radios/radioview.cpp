@@ -30,6 +30,7 @@
 
 #include "core/mimedata.h"
 #include "core/iconloader.h"
+#include "utilities/modelutils.h"
 #include "radiomodel.h"
 #include "radioitem.h"
 #include "radioview.h"
@@ -168,7 +169,7 @@ void RadioView::OpenInNewPlaylist() {
 
 void RadioView::Homepage() {
 
-  const QModelIndexList selected_indexes = selectedIndexes();
+  const QModelIndexList selected_indexes = Utilities::IndexesInTreeOrder(selectedIndexes());
   if (selected_indexes.isEmpty()) return;
 
   QList<QUrl> urls;
@@ -187,7 +188,7 @@ void RadioView::Homepage() {
 
 void RadioView::Donate() {
 
-  const QModelIndexList selected_indexes = selectedIndexes();
+  const QModelIndexList selected_indexes = Utilities::IndexesInTreeOrder(selectedIndexes());
   if (selected_indexes.isEmpty()) return;
 
   QList<QUrl> urls;

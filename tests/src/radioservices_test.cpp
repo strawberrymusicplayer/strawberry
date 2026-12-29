@@ -34,6 +34,8 @@
 #include <QPersistentModelIndex>
 #include <QPixmapCache>
 #include <QTreeView>
+#include <QItemSelectionModel>
+#include <QModelIndex>
 #include <QIcon>
 #include <QSignalSpy>
 #include <QSortFilterProxyModel>
@@ -266,6 +268,56 @@ TEST(RadioServicesTest, RefreshKeepsTreeExpanded) {
 
   radio_services.RemoveService(&somafm);
   radio_services.RemoveService(&radioparadise);
+
+}
+
+// Regression test: the selected channels were added to the playlist in the order they were selected, and the channels of a service in another order than they are shown in.
+TEST(RadioServicesTest, SelectedChannelsAreInTreeOrder) {
+
+  SharedPtr<TaskManager> task_manager = make_shared<TaskManager>();
+  SharedPtr<NetworkAccessManager> network = make_shared<NetworkAccessManager>();
+  SharedPtr<MemoryDatabase> database = make_shared<MemoryDatabase>(task_manager);
+  RadioServices radio_services(task_manager, network, database, nullptr);
+
+  QSortFilterProxyModel *model = radio_services.sort_model();
+  RadioModel *radio_model = qobject_cast<RadioModel*>(model->sourceModel());
+  ASSERT_TRUE(radio_model);
+
+  // Not in the order they are shown.
+  RadioChannelList channels;
+  const QStringList channel_names = QStringList() << u"Three"_s << u"One"_s << u"\u00e9toile"_s;
+  for (const QString &channel_name : channel_names) {
+    channels << MakeChannel(Song::Source::SomaFM, channel_name, u"https://radio.example/"_s + QString::number(channels.count()));
+  }
+  radio_model->SetChannels(channels);
+
+  QItemSelectionModel selection_model(model);
+
+  const auto urls = [&selection_model, model]() {
+    const std::unique_ptr<QMimeData> mimedata(model->mimeData(selection_model.selectedIndexes()));
+    return mimedata ? mimedata->urls() : QList<QUrl>();
+  };
+  const auto channel_url = [model](const QModelIndex &idx) {
+    const std::unique_ptr<QMimeData> mimedata(model->mimeData(QModelIndexList() << idx));
+    return mimedata ? mimedata->urls().value(0) : QUrl();
+  };
+
+  const QModelIndex service = ServiceIndex(*model, Song::Source::SomaFM);
+  ASSERT_EQ(3, model->rowCount(service));
+  QList<QUrl> shown_urls;
+  for (int row = 0; row < 3; ++row) {
+    shown_urls << channel_url(model->index(row, 0, service));
+  }
+
+  // The channels selected from the last to the first.
+  for (int row = 2; row >= 0; --row) {
+    selection_model.select(model->index(row, 0, service), QItemSelectionModel::Select);
+  }
+  EXPECT_EQ(shown_urls, urls());
+
+  // The whole service.
+  selection_model.select(service, QItemSelectionModel::ClearAndSelect);
+  EXPECT_EQ(shown_urls, urls());
 
 }
 

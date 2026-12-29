@@ -244,9 +244,12 @@ bool RadioModel::CompareItems(const RadioItem *a, const RadioItem *b) const {
   QVariant left(data(a, RadioModel::Role_SortText));
   QVariant right(data(b, RadioModel::Role_SortText));
 
-  if (left.metaType().id() == QMetaType::Int)
+  if (left.metaType().id() == QMetaType::Int) {
     return left.toInt() < right.toInt();
-  else return left.toString() < right.toString();
+  }
+
+  // Locale-aware like the sort model, so the channels are in the same order as in the radio view.
+  return QString::localeAwareCompare(left.toString(), right.toString()) < 0;
 
 }
 
@@ -255,7 +258,7 @@ void RadioModel::GetChildSongs(RadioItem *item, QList<QUrl> &urls, SongList &son
   switch (item->type) {
     case RadioItem::Type::Service:{
       QList<RadioItem*> children = item->children;
-      std::sort(children.begin(), children.end(), std::bind(&RadioModel::CompareItems, this, std::placeholders::_1, std::placeholders::_2));
+      std::stable_sort(children.begin(), children.end(), std::bind(&RadioModel::CompareItems, this, std::placeholders::_1, std::placeholders::_2));
       for (RadioItem *child : children) {
         GetChildSongs(child, urls, songs);
       }

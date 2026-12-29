@@ -32,6 +32,8 @@
 
 #include "core/iconloader.h"
 #include "core/settings.h"
+#include "core/treesortfilterproxymodel.h"
+#include "utilities/modelutils.h"
 #include "constants/radiobrowsersettings.h"
 #include "widgets/stretchheaderview.h"
 #include "radiobrowserservice.h"
@@ -48,7 +50,7 @@ RadioBrowserSearchView::RadioBrowserSearchView(QWidget *parent)
       ui_(new Ui_RadioBrowserSearchView),
       service_(nullptr),
       model_(new RadioBrowserSearchModel(this)),
-      sort_model_(new QSortFilterProxyModel(this)),
+      sort_model_(new TreeSortFilterProxyModel(this)),
       search_timer_(new QTimer(this)),
       context_menu_(nullptr),
       action_add_to_playlist_(nullptr),
@@ -280,7 +282,7 @@ void RadioBrowserSearchView::ItemDoubleClicked(const QModelIndex &index) {
 
 void RadioBrowserSearchView::AddSelectedToPlaylist() {
 
-  const QModelIndexList selected = ui_->results->selectionModel()->selectedRows(static_cast<int>(RadioBrowserSearchModel::Column::Name));
+  const QModelIndexList selected = Utilities::IndexesInTreeOrder(ui_->results->selectionModel()->selectedRows(static_cast<int>(RadioBrowserSearchModel::Column::Name)));
   if (selected.isEmpty()) return;
 
   RadioMimeData *mimedata = new RadioMimeData;

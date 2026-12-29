@@ -556,6 +556,7 @@ set(SOURCES
   src/core/jsonbaserequest.cpp
   src/core/oauthenticator.cpp
   src/core/appearance.cpp
+  src/core/treesortfilterproxymodel.cpp
 
   src/utilities/strutils.cpp
   src/utilities/envutils.cpp
@@ -999,6 +1000,7 @@ set(HEADERS
   src/core/jsonbaserequest.h
   src/core/oauthenticator.h
   src/core/appearance.h
+  src/core/treesortfilterproxymodel.h
 
   src/credentialsmanager/credentialsmanager.h
   src/credentialsmanager/credentialsreply.h
