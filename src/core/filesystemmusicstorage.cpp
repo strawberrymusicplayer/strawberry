@@ -305,8 +305,6 @@ bool CanRename(const QString &source_path, const QString &destination_path) {
 
 }
 
-// The filesystem of the source is the one of its directory, a link is renamed, not replaced with a copy of the file it links to.
-// When the file can't be renamed, it's copied.
 // Moves the file to the existing destination with a copy, when it can't be renamed to it.
 // The destination which is replaced is kept as a backup until the source is removed, and renamed back when the copy fails or the source can't be removed, for example when the directory of the source is read-only.
 // So the destination is not lost when the file can't be moved.
@@ -362,6 +360,8 @@ bool MoveSongFileReplacingStaged(const QString &source, const QString &destinati
 
 }
 
+// The filesystem of the source is the one of its directory, a link is renamed, not replaced with a copy of the file it links to.
+// When the file can't be renamed, it's copied.
 // With replace, the existing destination is replaced, it's kept until the file is renamed, or until it's copied and the source is removed, so it's not lost when the file can't be moved, for example when the storage is full.
 // song_installed is set when the song is at the destination, also when moving it failed because the source could not be removed, and the copy could not be removed again either.
 bool MoveSongFile(const QString &source, const QString &destination, const bool replace, bool &song_installed) {
