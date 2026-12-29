@@ -110,6 +110,8 @@ void PlaylistItem::SetStreamMetadata(const Song &song) {
   stream_song_ = song;
 }
 
+// Replaces the metadata of what is playing, for when the original metadata was updated.
+// The song of a streaming service only has the stream URL and the file type when they were loaded for playing, so they are kept like the audio properties when they are not in the new metadata.
 void PlaylistItem::UpdateStreamMetadata(const Song &song) {
 
   if (!stream_song_.is_valid()) return;
@@ -117,10 +119,18 @@ void PlaylistItem::UpdateStreamMetadata(const Song &song) {
   const Song old_stream_song = stream_song_;
   stream_song_ = song;
 
-  // Keep samplerate, bitdepth and bitrate from the old metadata if it's not present in the new.
   if (stream_song_.samplerate() <= 0 && old_stream_song.samplerate() > 0) stream_song_.set_samplerate(old_stream_song.samplerate());
   if (stream_song_.bitdepth() <= 0 && old_stream_song.bitdepth() > 0) stream_song_.set_bitdepth(old_stream_song.bitdepth());
   if (stream_song_.bitrate() <= 0 && old_stream_song.bitrate() > 0) stream_song_.set_bitrate(old_stream_song.bitrate());
+
+  if ((stream_song_.filetype() == Song::FileType::Unknown || stream_song_.filetype() == Song::FileType::Stream) && old_stream_song.filetype() != Song::FileType::Unknown) {
+    stream_song_.set_filetype(old_stream_song.filetype());
+  }
+
+  // The stream URL is for the URL it was loaded for.
+  if (stream_song_.stream_url().isEmpty() && stream_song_.url() == old_stream_song.url()) {
+    stream_song_.set_stream_url(old_stream_song.stream_url());
+  }
 
 }
 
