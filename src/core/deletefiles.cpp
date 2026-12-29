@@ -141,6 +141,7 @@ void DeleteFiles::ProcessSomeFiles() {
     }
   }
 
-  QMetaObject::invokeMethod(this, &DeleteFiles::ProcessSomeFiles);
+  // Queued, otherwise it's called directly, and each batch uses more of the stack, which overflows with a large number of files.
+  QMetaObject::invokeMethod(this, &DeleteFiles::ProcessSomeFiles, Qt::QueuedConnection);
 
 }

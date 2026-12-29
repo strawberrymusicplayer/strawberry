@@ -19,6 +19,7 @@
 
 #include "gtest_include.h"
 
+#include <algorithm>
 #include <atomic>
 
 #include <QCoreApplication>
@@ -169,6 +170,54 @@ TEST(DeleteFilesTest, StopsAndFinishesWhenQuitting) {
 
   // Nothing is left running for the other tests.
   ASSERT_TRUE(QTest::qWaitFor([&delete_files_deleted]() { return delete_files_deleted; }, 10000));
+
+}
+
+// Doesn't delete anything, and saves how much the stack grew between the files.
+class StackMusicStorage : public FilesystemMusicStorage {
+ public:
+  explicit StackMusicStorage(const QString &root) : FilesystemMusicStorage(Song::Source::Collection, root) {}
+
+  bool DeleteFromStorage(const DeleteJob &job) override {
+
+    Q_UNUSED(job)
+
+    const char local = 0;
+    const quintptr address = reinterpret_cast<quintptr>(&local);
+    lowest_address = deleted == 0 ? address : std::min(lowest_address, address);
+    highest_address = std::max(highest_address, address);
+    ++deleted;
+    return true;
+
+  }
+
+  int deleted = 0;
+  quintptr lowest_address = 0;
+  quintptr highest_address = 0;
+};
+
+// Regression test: each batch of files was deleted by a call from the previous batch, so the stack overflowed with a large number of files.
+TEST(DeleteFilesTest, StackDoesNotGrowWithNumberOfFiles) {
+
+  constexpr int kFiles = 10000;
+  SongList songs;
+  songs.reserve(kFiles);
+  for (int i = 0; i < kFiles; ++i) {
+    songs << Song(Song::Source::Collection);
+  }
+
+  SharedPtr<TaskManager> task_manager = make_shared<TaskManager>();
+  SharedPtr<StackMusicStorage> storage = make_shared<StackMusicStorage>(QString());
+
+  DeleteFiles *delete_files = new DeleteFiles(task_manager, storage, false);
+  bool delete_files_deleted = false;
+  QObject::connect(delete_files, &QObject::destroyed, QCoreApplication::instance(), [&delete_files_deleted]() { delete_files_deleted = true; });
+  delete_files->Start(songs);
+  ASSERT_TRUE(QTest::qWaitFor([&delete_files_deleted]() { return delete_files_deleted; }, 10000));
+
+  EXPECT_EQ(kFiles, storage->deleted);
+  // The first batch is called from another function than the others, so there is a small difference.
+  EXPECT_LT(storage->highest_address - storage->lowest_address, 16384U);
 
 }
 
