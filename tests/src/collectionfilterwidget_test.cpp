@@ -21,6 +21,7 @@
 
 #include <gtest/gtest.h>
 
+#include <QApplication>
 #include <QObject>
 #include <QByteArray>
 #include <QDataStream>
@@ -32,8 +33,10 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QInputDialog>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QTimer>
 
 #include "includes/shared_ptr.h"
 #include "core/settings.h"
@@ -245,6 +248,120 @@ TEST(CollectionFilterWidgetTest, AdvancedGroupingIsOnlyCheckedWhenUsed) {
   EXPECT_TRUE(action_advanced->isChecked());
 
   Settings().remove(settings_group);
+
+}
+
+// Regression test: the setting for separating albums by the grouping tag was not saved with a grouping, so using it kept the current setting.
+TEST(CollectionFilterWidgetTest, SavedGroupingHasSeparateAlbumsByGrouping) {
+
+  const QString settings_group = u"CollectionFilterWidgetSavedGroupingTest"_s;
+  const QString saved_groupings_settings_group = SavedGroupingManager::GetSavedGroupingsSettingsGroup(settings_group);
+  Settings().remove(settings_group);
+  Settings().remove(saved_groupings_settings_group);
+
+  SharedPtr<MemoryDatabase> database = make_shared<MemoryDatabase>(nullptr);
+  SharedPtr<CollectionBackend> backend = make_shared<CollectionBackend>();
+  backend->Init(database, nullptr, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+  CollectionModel model(backend, nullptr);
+
+  // The same levels as one of the predefined groupings.
+  const CollectionModel::Grouping grouping(CollectionModel::GroupBy::AlbumArtist, CollectionModel::GroupBy::Album);
+  const CollectionModel::Grouping old_grouping(CollectionModel::GroupBy::Composer, CollectionModel::GroupBy::Album);
+
+  // A grouping saved by an older version, without the setting.
+  {
+    Settings s;
+    s.beginGroup(saved_groupings_settings_group);
+    QByteArray buffer;
+    QDataStream datastream(&buffer, QIODevice::WriteOnly);
+    datastream << old_grouping;
+    SavedGroupingManager::SaveGrouping(s, u"Old"_s, buffer);
+    s.endGroup();
+  }
+
+  CollectionFilterWidget filter_widget;
+  filter_widget.SetSettingsGroup(settings_group);
+  filter_widget.Init(&model, model.filter());
+
+  // The actions are created again when a grouping is saved.
+  const auto find_action = [&filter_widget](const QString &text) {
+    const QList<QAction*> actions = filter_widget.findChildren<QAction*>();
+    for (QAction *action : actions) {
+      if (action->text() == text) return action;
+    }
+    return static_cast<QAction*>(nullptr);
+  };
+
+  QAction *action_save = filter_widget.findChild<QAction*>(u"save_grouping"_s);
+  ASSERT_NE(nullptr, action_save);
+
+  // Enters the name in the dialog.
+  const auto save_grouping = [action_save](const QString &name) {
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, &timer, [&timer, name]() {
+      QInputDialog *dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+      if (!dialog) return;
+      timer.stop();
+      dialog->setTextValue(name);
+      dialog->accept();
+    });
+    timer.start(10);
+    action_save->trigger();
+  };
+
+  model.SetGroupBy(grouping, true);
+  save_grouping(u"Separate"_s);
+  model.SetGroupBy(grouping, false);
+  save_grouping(u"Together"_s);
+
+  QAction *action_separate = find_action(u"Separate"_s);
+  QAction *action_together = find_action(u"Together"_s);
+  QAction *action_old = find_action(u"Old"_s);
+  QAction *action_predefined = find_action(u"Group by Album artist/Album"_s);
+  ASSERT_NE(nullptr, action_separate);
+  ASSERT_NE(nullptr, action_together);
+  ASSERT_NE(nullptr, action_old);
+  ASSERT_NE(nullptr, action_predefined);
+  EXPECT_TRUE(action_together->isChecked());
+
+  action_separate->trigger();
+  EXPECT_EQ(grouping, model.GetGroupBy());
+  EXPECT_TRUE(model.separate_albums_by_grouping());
+  EXPECT_TRUE(action_separate->isChecked());
+
+  // The groupings without the setting keep the current setting.
+  action_old->trigger();
+  EXPECT_EQ(old_grouping, model.GetGroupBy());
+  EXPECT_TRUE(model.separate_albums_by_grouping());
+  EXPECT_TRUE(action_old->isChecked());
+  action_predefined->trigger();
+  EXPECT_EQ(grouping, model.GetGroupBy());
+  EXPECT_TRUE(model.separate_albums_by_grouping());
+  EXPECT_TRUE(action_predefined->isChecked());
+
+  action_together->trigger();
+  EXPECT_EQ(grouping, model.GetGroupBy());
+  EXPECT_FALSE(model.separate_albums_by_grouping());
+  EXPECT_TRUE(action_together->isChecked());
+
+  // The setting is changed in the advanced grouping dialog.
+  model.SetGroupBy(grouping, true);
+  EXPECT_TRUE(action_separate->isChecked());
+
+  // Older versions only read the levels.
+  {
+    Settings s;
+    s.beginGroup(saved_groupings_settings_group);
+    const QByteArray buffer = s.value(SavedGroupingManager::SettingsKey(u"Separate"_s)).toByteArray();
+    s.endGroup();
+    QDataStream datastream(buffer);
+    CollectionModel::Grouping saved_grouping;
+    datastream >> saved_grouping;
+    EXPECT_EQ(grouping, saved_grouping);
+  }
+
+  Settings().remove(settings_group);
+  Settings().remove(saved_groupings_settings_group);
 
 }
 

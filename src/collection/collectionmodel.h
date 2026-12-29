@@ -162,6 +162,7 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   void SetIconDiskCacheDirectory(const QString &directory) { icon_disk_cache_->setCacheDirectory(directory); }
 
   const CollectionModel::Grouping GetGroupBy() const { return options_current_.group_by; }
+  bool separate_albums_by_grouping() const { return options_current_.separate_albums_by_grouping; }
   void SetGroupBy(const CollectionModel::Grouping g, const std::optional<bool> separate_albums_by_grouping = std::optional<bool>());
 
   static bool IsArtistGroupBy(const GroupBy group_by) {
