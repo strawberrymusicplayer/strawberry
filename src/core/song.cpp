@@ -1435,13 +1435,14 @@ QIcon Song::IconForFiletype(const FileType filetype) {
 // Get a URL usable for sharing this song with another user.
 // This is only applicable when streaming from a streaming service, since we can't link to local content.
 // Returns a web URL which points to the current streaming track or live stream, or an empty string if that is not applicable.
+// The URL of a live stream is returned without its user info, query and fragment, since it's sent to ListenBrainz, and they can contain credentials.
 
 QString Song::ShareURL() const {
 
   switch (source()) {
     case Song::Source::Stream:
     case Song::Source::SomaFM:
-    case Song::Source::RadioBrowser:  return url().toString();
+    case Song::Source::RadioBrowser:  return Utilities::UrlForLog(url());
     case Song::Source::Tidal:   return "https://tidal.com/track/%1"_L1.arg(song_id());
     case Song::Source::Qobuz:   return "https://open.qobuz.com/track/%1"_L1.arg(song_id());
     case Song::Source::Spotify: return "https://open.spotify.com/track/%1"_L1.arg(song_id());

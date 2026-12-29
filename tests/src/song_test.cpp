@@ -311,4 +311,20 @@ TEST(SongTest, EngineMetadataWithTitleClearsPreviousRadioSong) {
 
 }
 
+// Regression test: the share URL of a stream contained its credentials, and it's sent to ListenBrainz.
+TEST(SongTest, ShareURLIsWithoutCredentials) {
+
+  const QList<Song::Source> sources = QList<Song::Source>() << Song::Source::Stream << Song::Source::SomaFM << Song::Source::RadioBrowser;
+  for (const Song::Source source : sources) {
+    Song song(source);
+    song.set_url(QUrl(u"http://user:secret@radio.example.com:8000/stream.mp3?token=abc#fragment"_s));
+    EXPECT_EQ(u"http://radio.example.com:8000/stream.mp3"_s, song.ShareURL());
+  }
+
+  Song song(Song::Source::Tidal);
+  song.set_song_id(u"123"_s);
+  EXPECT_EQ(u"https://tidal.com/track/123"_s, song.ShareURL());
+
+}
+
 }  // namespace
