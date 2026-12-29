@@ -61,6 +61,17 @@ void HttpBaseRequest::AbortNetworkReplies() {
 
 }
 
+// Adds the credentials to the request. Qt also sends the header to the server a request is redirected to, so with credentials only redirects to the same server are followed.
+void HttpBaseRequest::SetAuthorization(QNetworkRequest &network_request) const {
+
+  const bool send_credentials = use_authorization_header() && authenticated();
+  if (send_credentials) {
+    network_request.setRawHeader("Authorization", authorization_header());
+  }
+  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, send_credentials ? QNetworkRequest::SameOriginRedirectPolicy : QNetworkRequest::NoLessSafeRedirectPolicy);
+
+}
+
 QNetworkReply *HttpBaseRequest::CreateGetRequest(const QUrl &url, const bool fake_user_agent_header) {
 
   return CreateGetRequest(url, QUrlQuery(), fake_user_agent_header);
@@ -92,18 +103,32 @@ QNetworkReply *HttpBaseRequest::CreateGetRequest(const QUrl &url, const QUrlQuer
   }
 
   QNetworkRequest network_request(request_url);
-  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-  if (use_authorization_header() && authenticated()) {
-    network_request.setRawHeader("Authorization", authorization_header());
-  }
+  SetAuthorization(network_request);
   if (fake_user_agent_header) {
     network_request.setHeader(QNetworkRequest::UserAgentHeader, QLatin1String(kFakeUserAgent));
   }
+
+  // qLog(Debug) << service_name() << "Sending get request" << request_url;
+
+  return SendGetRequest(network_request);
+
+}
+
+// For URLs which are not on the server of the service, like album covers, so the credentials are not sent to another server.
+QNetworkReply *HttpBaseRequest::CreateGetRequestWithoutCredentials(const QUrl &url) {
+
+  QNetworkRequest network_request(url);
+  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+
+  return SendGetRequest(network_request);
+
+}
+
+QNetworkReply *HttpBaseRequest::SendGetRequest(const QNetworkRequest &network_request) {
+
   QNetworkReply *reply = network_->get(network_request);
   QObject::connect(reply, &QNetworkReply::sslErrors, this, &HttpBaseRequest::HandleSSLErrors);
   replies_ << reply;
-
-  // qLog(Debug) << service_name() << "Sending get request" << request_url;
 
   return reply;
 
@@ -112,11 +137,8 @@ QNetworkReply *HttpBaseRequest::CreateGetRequest(const QUrl &url, const QUrlQuer
 QNetworkReply *HttpBaseRequest::CreatePostRequest(const QUrl &url, const QByteArray &content_type_header, const QByteArray &data) {
 
   QNetworkRequest network_request(url);
-  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
   network_request.setHeader(QNetworkRequest::ContentTypeHeader, content_type_header);
-  if (use_authorization_header() && authenticated()) {
-    network_request.setRawHeader("Authorization", authorization_header());
-  }
+  SetAuthorization(network_request);
   QNetworkReply *reply = network_->post(network_request, data);
   QObject::connect(reply, &QNetworkReply::sslErrors, this, &HttpBaseRequest::HandleSSLErrors);
   replies_ << reply;

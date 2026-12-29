@@ -1317,7 +1317,7 @@ void SpotifyRequest::FlushAlbumCoverRequests() {
 
   while (!album_cover_requests_queue_.isEmpty() && album_covers_requests_active_ < kMaxConcurrentAlbumCoverRequests) {
     const AlbumCoverRequest request = album_cover_requests_queue_.dequeue();
-    QNetworkReply *reply = CreateGetRequest(request.url);
+    QNetworkReply *reply = CreateGetRequestWithoutCredentials(request.url);
     // Certificate errors for album covers are only warnings, they don't mean that songs are missing.
     QObject::disconnect(reply, &QNetworkReply::sslErrors, this, &HttpBaseRequest::HandleSSLErrors);
     QObject::connect(reply, &QNetworkReply::sslErrors, this, [this](const QList<QSslError> &ssl_errors) {
