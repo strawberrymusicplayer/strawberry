@@ -265,7 +265,6 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
 
   void CreateDividerItem(const QString &divider_key, const QString &display_text, CollectionItem *parent);
   CollectionItem *CreateContainerItem(const GroupBy group_by, const int container_level, const QString &container_key, const Song &song, CollectionItem *parent);
-  void CreateSongItem(const Song &song, CollectionItem *parent);
   void SetSongItemData(CollectionItem *item, const Song &song) const;
   CollectionItem *CreateCompilationArtistNode(CollectionItem *parent);
 

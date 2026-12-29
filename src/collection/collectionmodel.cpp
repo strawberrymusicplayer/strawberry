@@ -1169,18 +1169,6 @@ void CollectionModel::CreateDividerItem(const QString &divider_key, const QStrin
 
 }
 
-void CollectionModel::CreateSongItem(const Song &song, CollectionItem *parent) {
-
-  if (!bulk_mode_) beginInsertRows(ItemToIndex(parent), static_cast<int>(parent->children.count()), static_cast<int>(parent->children.count()));
-
-  CollectionItem *item = new CollectionItem(CollectionItem::Type::Song, parent);
-  SetSongItemData(item, song);
-  song_nodes_.insert(song.id(), item);
-
-  if (!bulk_mode_) endInsertRows();
-
-}
-
 void CollectionModel::SetSongItemData(CollectionItem *item, const Song &song) const {
 
   item->display_text = song.TitleWithCompilationArtist();
