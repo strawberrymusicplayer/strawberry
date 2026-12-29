@@ -2902,6 +2902,40 @@ TEST_F(CollectionBackendTest, UpdateEmbeddedAlbumArtByUrlsUpdatesEachSongOnce) {
 
 }
 
+// Regression test: the directory and the album were joined without a separator, so an album with a slash in the name was the same as an album in a subdirectory, and both were detected as a compilation when the artists were different.
+TEST_F(CollectionBackendTest, CompilationsNeedUpdatingSeparatesDirectoryAndAlbum) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+
+  const auto make_song = [](const QString &filename, const QString &artist, const QString &album) {
+    Song song = MakeDummySong(1);
+    song.set_title(filename);
+    song.set_artist(artist);
+    song.set_album(album);
+    song.set_url(QUrl::fromLocalFile(filename));
+    return song;
+  };
+
+  SongList songs;
+  songs << make_song(u"/tmp/slash.flac"_s, u"First"_s, u"AC/DC"_s);
+  songs << make_song(u"/tmp/AC/subdirectory.flac"_s, u"Second"_s, u"DC"_s);
+  // Songs of different artists in the same directory with the same album are still a compilation.
+  songs << make_song(u"/tmp/compilation/1.flac"_s, u"First"_s, u"A/B"_s);
+  songs << make_song(u"/tmp/compilation/2.flac"_s, u"Second"_s, u"A/B"_s);
+  backend_->AddOrUpdateSongs(songs);
+  backend_->CompilationsNeedUpdating();
+
+  QStringList compilation_titles;
+  const SongList all_songs = backend_->GetAllSongs();
+  ASSERT_EQ(4, all_songs.count());
+  for (const Song &song : all_songs) {
+    if (song.compilation_detected()) compilation_titles << song.title();
+  }
+  compilation_titles.sort();
+  EXPECT_EQ(QStringList() << u"/tmp/compilation/1.flac"_s << u"/tmp/compilation/2.flac"_s, compilation_titles);
+
+}
+
 TEST_F(CollectionBackendTest, CompilationsNeedUpdatingSharedUrl) {
 
   backend_->AddDirectory(u"/tmp"_s);

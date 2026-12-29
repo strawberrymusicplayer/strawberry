@@ -1904,7 +1904,8 @@ void CollectionBackend::CompilationsNeedUpdating() {
     return;
   }
 
-  QMap<QString, CompilationInfo> compilation_info;
+  // By the directory and the album.
+  QMap<std::pair<QString, QString>, CompilationInfo> compilation_info;
   while (q.next()) {
     QString artist = q.value(0).toString();
     QString album = q.value(1).toString();
@@ -1917,7 +1918,7 @@ void CollectionBackend::CompilationsNeedUpdating() {
     // Find the directory the song is in
     QString directory = url.toString(QUrl::PreferLocalFile | QUrl::RemoveFilename);
 
-    CompilationInfo &info = compilation_info[directory + album];
+    CompilationInfo &info = compilation_info[std::make_pair(directory, album)];
     QList<QUrl> &urls = compilation_detected ? info.urls_compilation_detected : info.urls_not_compilation_detected;
     if (!urls.contains(url)) {
       urls << url;
@@ -1933,7 +1934,7 @@ void CollectionBackend::CompilationsNeedUpdating() {
   ScopedTransaction transaction(&db);
   if (!transaction.started()) return;
 
-  QMap<QString, CompilationInfo>::const_iterator it = compilation_info.constBegin();
+  QMap<std::pair<QString, QString>, CompilationInfo>::const_iterator it = compilation_info.constBegin();
   for (; it != compilation_info.constEnd(); ++it) {
     const CompilationInfo &info = it.value();
 
