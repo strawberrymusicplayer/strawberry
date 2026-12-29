@@ -236,13 +236,17 @@ void Player::SavePlaybackStatus() {
   const int last_played_row = active_playlist->last_played_row();
   const bool playing_last_played = current_item_ && last_played_row != -1 && active_playlist->item_at(last_played_row)->uuid() == current_item_->uuid();
 
+  // While the URL of the current track is loading, the engine still has the state and position of the previous track, or nothing when playback is resumed at startup, so the offset the current track will start from is saved.
+  const EngineBase::State playback_state = is_current_track_loading() ? PlaybackState() : GetState();
+  const qint64 position_nanosec = is_current_track_loading() ? static_cast<qint64>(play_offset_nanosec_) : engine_->position_nanosec();
+
   Settings s;
 
   s.beginGroup(kSettingsGroup);
-  if (playing_last_played && (GetState() == EngineBase::State::Playing || GetState() == EngineBase::State::Paused)) {
-    s.setValue(kPlaybackState, static_cast<int>(GetState()));
+  if (playing_last_played && (playback_state == EngineBase::State::Playing || playback_state == EngineBase::State::Paused)) {
+    s.setValue(kPlaybackState, static_cast<int>(playback_state));
     s.setValue(kPlaybackPlaylist, active_playlist->id());
-    s.setValue(kPlaybackPosition, engine_->position_nanosec() / kNsecPerSec);
+    s.setValue(kPlaybackPosition, position_nanosec / kNsecPerSec);
   }
   else {
     s.setValue(kPlaybackState, static_cast<int>(EngineBase::State::Empty));

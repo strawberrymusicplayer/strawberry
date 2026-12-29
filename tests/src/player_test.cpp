@@ -380,6 +380,18 @@ class PlayerTest : public ::testing::Test {
 
   static constexpr quint64 kResumedPositionSec = 180;
 
+  // Expects the playback status which is saved when exiting now.
+  void ExpectSavedPlaybackStatus(const EngineBase::State state, const int playlist_id, const quint64 position_sec) {
+    player_->SavePlaybackStatus();
+    Settings s;
+    s.beginGroup("Player");
+    EXPECT_EQ(state, static_cast<EngineBase::State>(s.value("playback_state").toInt()));
+    EXPECT_EQ(playlist_id, s.value("playback_playlist").toInt());
+    EXPECT_EQ(position_sec, s.value("playback_position").toULongLong());
+    s.endGroup();
+    RemoveResumeSettings();
+  }
+
   // Resumes the playback saved when exiting, the track is still loading.
   SharedPtr<TestEngine> ResumePlaybackLoadingAsynchronously(const EngineBase::State state) {
     // Nothing is played at startup.
@@ -1601,6 +1613,36 @@ TEST_F(PlayerTest, SavesPlaybackStatusOnlyForLastPlayedSong) {
   player_->SavePlaybackStatus();
   EXPECT_EQ(EngineBase::State::Empty, saved_state());
   EXPECT_EQ(-1, saved_playlist());
+
+}
+
+// Regression test: the position of the previous track was saved for the current track when exiting while the current track was loading.
+TEST_F(PlayerTest, SavesOffsetOfTrackWhichIsLoading) {
+
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  if (HasFatalFailure()) return;
+  const int id = playlist_manager_->active_id();
+  constexpr quint64 kSecondTrackOffsetSec = kSecondTrackOffset / 1'000'000'000ULL;
+  engine->current_position_nanosec = 150'000'000'000LL;
+  ExpectSavedPlaybackStatus(EngineBase::State::Playing, id, kSecondTrackOffsetSec);
+
+  // The position of the engine is saved when the track is loaded.
+  SecondTrackLoaded();
+  engine->current_position_nanosec = 20'000'000'000LL;
+  ExpectSavedPlaybackStatus(EngineBase::State::Playing, id, 20);
+
+}
+
+// Regression test: the saved playback was lost when exiting again while the resumed track was still loading.
+TEST_F(PlayerTest, SavesResumedTrackWhichIsLoading) {
+
+  const int id = playlist_manager_->current_id();
+  for (const EngineBase::State state : {EngineBase::State::Playing, EngineBase::State::Paused}) {
+    ResumePlaybackLoadingAsynchronously(state);
+    ExpectSavedPlaybackStatus(state, id, kResumedPositionSec);
+    player_->Stop();
+    ExpectSavedPlaybackStatus(EngineBase::State::Empty, -1, 0);
+  }
 
 }
 
