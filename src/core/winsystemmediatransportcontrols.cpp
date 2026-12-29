@@ -388,7 +388,7 @@ void WinSystemMediaTransportControls::UpdateMetadata(const Song &song) {
   if (SUCCEEDED(updater->get_MusicProperties(&music_props)) && music_props) {
 
     HSTRING h = nullptr;
-    if (SUCCEEDED(CreateHString(song.title(), &h))) {
+    if (SUCCEEDED(CreateHString(song.PrettyTitle(), &h))) {
       music_props->put_Title(h);
       WindowsDeleteString(h);
       h = nullptr;
