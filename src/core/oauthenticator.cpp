@@ -516,7 +516,7 @@ void OAuthenticator::AuthorizationUrlReceived(const QUrl &request_url, const QUr
   }
 
   if (url_query.hasQueryItem(u"error"_s)) {
-    Q_EMIT AuthenticationFinished(false, url_query.queryItemValue(u"error"_s));
+    Q_EMIT AuthenticationFinished(false, url_query.queryItemValue(u"error"_s, QUrl::FullyDecoded));
     return;
   }
 
@@ -544,7 +544,8 @@ void OAuthenticator::AuthorizationUrlReceived(const QUrl &request_url, const QUr
   used_state_ = state_;
   state_.clear();
 
-  RequestAccessToken(url_query.queryItemValue(u"code"_s), redirect_url);
+  // The code is encoded again for the request, so it must be fully decoded, otherwise characters like / and + are encoded twice.
+  RequestAccessToken(url_query.queryItemValue(u"code"_s, QUrl::FullyDecoded), redirect_url);
 
 }
 

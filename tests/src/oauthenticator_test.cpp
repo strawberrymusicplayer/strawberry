@@ -27,6 +27,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QByteArray>
+#include <QByteArrayList>
 #include <QDateTime>
 #include <QString>
 #include <QStringList>
@@ -70,7 +71,7 @@ class TokenServer {
       }
       // The request is read, so it's not seen again by the next call.
       if (socket_ && socket_->bytesAvailable() > 0) {
-        socket_->readAll();
+        request_ = socket_->readAll();
         return true;
       }
       QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
@@ -89,6 +90,7 @@ class TokenServer {
   }
 
   QTcpSocket *socket() const { return socket_; }
+  const QByteArray &request() const { return request_; }
 
   static void ReplyInvalidGrant(QTcpSocket *socket) {
 
@@ -110,6 +112,7 @@ class TokenServer {
  private:
   QTcpServer server_;
   QTcpSocket *socket_;
+  QByteArray request_;
 };
 
 // Opens the path on the local redirect server like the web browser does, and returns the reply.
@@ -572,5 +575,43 @@ TEST_F(OAuthenticatorTest, RedirectWithoutTheStateDoesNotEndTheLogin) {
   EXPECT_TRUE(SendRedirect(port, "/?error=access_denied&state=" + state.toLatin1()).startsWith("HTTP/1.0 200"));
   ASSERT_EQ(1, spy_finished.count());
   EXPECT_FALSE(spy_finished.first().value(0).toBool());
+
+}
+
+// Regression test: the code was not fully decoded, and then encoded again, so the token request had another code than the redirect.
+TEST_F(OAuthenticatorTest, CodeIsNotEncodedTwice) {
+
+  TestUrlHandler url_handler;
+  QDesktopServices::setUrlHandler(u"strawberrytest"_s, &url_handler, "OpenUrl");
+  oauth_->set_type(OAuthenticator::Type::Authorization_Code);
+  oauth_->set_authorize_url(QUrl(u"strawberrytest://authorize"_s));
+  oauth_->set_redirect_url(QUrl(u"http://localhost"_s));
+  oauth_->set_use_local_redirect_server(true);
+  oauth_->set_port_type(OAuthenticator::PortType::SetToRedirectURL);
+
+  const QByteArrayList codes = QByteArrayList() << "abc-_.123" << "a%2Fb" << "a%2Bb" << "a%25b" << "a%3Db" << "a%26b";
+  for (const QByteArray &code : codes) {
+    oauth_->Authenticate();
+    ASSERT_FALSE(url_handler.urls().isEmpty());
+    const QUrlQuery url_query(url_handler.urls().last());
+    const QByteArray state = url_query.queryItemValue(u"state"_s).toLatin1();
+    const quint16 port = static_cast<quint16>(QUrl(url_query.queryItemValue(u"redirect_uri"_s, QUrl::FullyDecoded)).port(0));
+
+    ASSERT_TRUE(SendRedirect(port, "/?code=" + code + "&state=" + state).startsWith("HTTP/1.0 200"));
+    ASSERT_TRUE(token_server_.WaitForRequest());
+    // The headers and the body can arrive separately.
+    QByteArray request = token_server_.request();
+    if (!request.contains("code=")) {
+      ASSERT_TRUE(token_server_.WaitForRequest());
+      request = token_server_.request();
+    }
+    const QByteArray expected_code = "code=" + code + "&";
+    EXPECT_TRUE(request.contains(expected_code)) << code.constData() << " " << request.constData();
+    QSignalSpy spy_finished(&*oauth_, &OAuthenticator::AuthenticationFinished);
+    token_server_.Reply();
+    ASSERT_TRUE(spy_finished.count() == 1 || spy_finished.wait(5000));
+  }
+
+  QDesktopServices::unsetUrlHandler(u"strawberrytest"_s);
 
 }
