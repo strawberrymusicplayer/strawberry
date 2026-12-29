@@ -635,6 +635,54 @@ TEST_F(CollectionModelTest, ContainersWithDashesInNamesAreSeparate) {
 
 }
 
+// Regression test: the album artist, the album, the album ID and the grouping were joined with a dash in the key of an album container, so when grouping by album, "Best" by "Jay-Z" and "Z-Best" by "Jay" were shown as one album.
+TEST_F(CollectionModelTest, AlbumsWithDashesInNamesAreSeparate) {
+
+  UseDatabaseFile();
+
+  const auto add_song = [this](const QString &artist, const QString &album, const QString &album_id, const QString &grouping) {
+    Song song;
+    song.Init(u"Title"_s, artist, album, 123);
+    song.set_album_id(album_id);
+    song.set_grouping(grouping);
+    song.set_year(2000);
+    song.set_disc(1);
+    song.set_mtime(0);
+    song.set_ctime(0);
+    AddSong(song);
+  };
+
+  add_song(u"Jay-Z"_s, u"Best"_s, QString(), QString());
+  add_song(u"Jay"_s, u"Z-Best"_s, QString(), QString());
+  // The album artist has the year, for the groupings with the year between the album artist and the album.
+  add_song(u"X-2000"_s, u"Y"_s, QString(), QString());
+  add_song(u"X"_s, u"2000-Y"_s, QString(), QString());
+  // The album ID and the grouping.
+  add_song(u"Artist"_s, u"Album-1"_s, QString(), QString());
+  add_song(u"Artist"_s, u"Album"_s, u"1"_s, QString());
+  add_song(u"Artist"_s, u"Album"_s, QString(), u"1"_s);
+  // Two songs of the same album are still in the same container.
+  add_song(u"Same-Artist"_s, u"Same-Album"_s, u"1-2"_s, u"3-4"_s);
+  add_song(u"Same-Artist"_s, u"Same-Album"_s, u"1-2"_s, u"3-4"_s);
+
+  const QList<CollectionModel::GroupBy> group_bys = QList<CollectionModel::GroupBy>() << CollectionModel::GroupBy::Album
+                                                                                      << CollectionModel::GroupBy::AlbumDisc
+                                                                                      << CollectionModel::GroupBy::YearAlbum
+                                                                                      << CollectionModel::GroupBy::YearAlbumDisc
+                                                                                      << CollectionModel::GroupBy::OriginalYearAlbum
+                                                                                      << CollectionModel::GroupBy::OriginalYearAlbumDisc;
+  for (const CollectionModel::GroupBy group_by : group_bys) {
+    QSignalSpy spy_reset(&*model_, &CollectionModel::modelReset);
+    model_->SetGroupBy(CollectionModel::Grouping(group_by), true);
+    // The model is reset when it starts loading the songs, and again when they're loaded.
+    ASSERT_TRUE(WaitForResets(&spy_reset, 2));
+    Drain();
+    ASSERT_EQ(9, model_->song_nodes().count());
+    EXPECT_EQ(8, model_->container_nodes(0).count()) << static_cast<int>(group_by);
+  }
+
+}
+
 // Regression test: the title of a song which became a compilation by being set or detected as one, not by its tag, was shown with the artist, but the view wasn't informed.
 TEST_F(CollectionModelTest, SongTitleIsUpdatedWhenItBecomesCompilation) {
 

@@ -1726,6 +1726,7 @@ QString CollectionModel::EscapedContainerKey(const QString &key) {
 QString CollectionModel::ContainerKey(const GroupBy group_by, const Song &song, bool &has_unique_album_identifier) const {
 
   QString key;
+  QStringList album_key_parts;
 
   switch (group_by) {
     case GroupBy::AlbumArtist:
@@ -1737,37 +1738,22 @@ QString CollectionModel::ContainerKey(const GroupBy group_by, const Song &song, 
       has_unique_album_identifier = true;
       break;
     case GroupBy::Album:
-      key = TextOrUnknown(song.album());
-      if (!song.album_id().isEmpty()) key.append(QLatin1Char('-') + song.album_id());
-      if (options_active_.separate_albums_by_grouping && !song.grouping().isEmpty()) key.append(QLatin1Char('-') + song.grouping());
+      album_key_parts << TextOrUnknown(song.album());
       break;
     case GroupBy::AlbumDisc:
-      key = TextOrUnknown(song.album());
-      key.append(QLatin1Char('-') + SortTextForNumber(song.disc()));
-      if (!song.album_id().isEmpty()) key.append(QLatin1Char('-') + song.album_id());
-      if (options_active_.separate_albums_by_grouping && !song.grouping().isEmpty()) key.append(QLatin1Char('-') + song.grouping());
+      album_key_parts << TextOrUnknown(song.album()) << SortTextForNumber(song.disc());
       break;
     case GroupBy::YearAlbum:
-      key = SortTextForYear(song.year()) + QLatin1Char('-') + TextOrUnknown(song.album());
-      if (!song.album_id().isEmpty()) key.append(QLatin1Char('-') + song.album_id());
-      if (options_active_.separate_albums_by_grouping && !song.grouping().isEmpty()) key.append(QLatin1Char('-') + song.grouping());
+      album_key_parts << SortTextForYear(song.year()) << TextOrUnknown(song.album());
       break;
     case GroupBy::YearAlbumDisc:
-      key = SortTextForYear(song.year()) + QLatin1Char('-') + TextOrUnknown(song.album());
-      key.append(QLatin1Char('-') + SortTextForNumber(song.disc()));
-      if (!song.album_id().isEmpty()) key.append(QLatin1Char('-') + song.album_id());
-      if (options_active_.separate_albums_by_grouping && !song.grouping().isEmpty()) key.append(QLatin1Char('-') + song.grouping());
+      album_key_parts << SortTextForYear(song.year()) << TextOrUnknown(song.album()) << SortTextForNumber(song.disc());
       break;
     case GroupBy::OriginalYearAlbum:
-      key = SortTextForYear(song.effective_originalyear()) + QLatin1Char('-') + TextOrUnknown(song.album());
-      if (!song.album_id().isEmpty()) key.append(QLatin1Char('-') + song.album_id());
-      if (options_active_.separate_albums_by_grouping && !song.grouping().isEmpty()) key.append(QLatin1Char('-') + song.grouping());
+      album_key_parts << SortTextForYear(song.effective_originalyear()) << TextOrUnknown(song.album());
       break;
     case GroupBy::OriginalYearAlbumDisc:
-      key = SortTextForYear(song.effective_originalyear()) + QLatin1Char('-') + TextOrUnknown(song.album());
-      key.append(QLatin1Char('-') + SortTextForNumber(song.disc()));
-      if (!song.album_id().isEmpty()) key.append(QLatin1Char('-') + song.album_id());
-      if (options_active_.separate_albums_by_grouping && !song.grouping().isEmpty()) key.append(QLatin1Char('-') + song.grouping());
+      album_key_parts << SortTextForYear(song.effective_originalyear()) << TextOrUnknown(song.album()) << SortTextForNumber(song.disc());
       break;
     case GroupBy::Disc:
       key = PrettyDisc(song.disc());
@@ -1815,11 +1801,17 @@ QString CollectionModel::ContainerKey(const GroupBy group_by, const Song &song, 
       break;
   }
 
-  // Make sure we distinguish albums by different artists if the parent group by is not including artist.
-  if (IsAlbumGroupBy(group_by) && !has_unique_album_identifier && !song.is_compilation() && !song.effective_albumartist().isEmpty()) {
-    key.prepend(u'-');
-    key.prepend(TextOrUnknown(song.effective_albumartist()));
-    has_unique_album_identifier = true;
+  if (IsAlbumGroupBy(group_by)) {
+    album_key_parts << song.album_id() << (options_active_.separate_albums_by_grouping ? song.grouping() : QString());
+    // Make sure we distinguish albums by different artists if the parent group by is not including artist.
+    if (!has_unique_album_identifier && !song.is_compilation() && !song.effective_albumartist().isEmpty()) {
+      album_key_parts.prepend(song.effective_albumartist());
+      has_unique_album_identifier = true;
+    }
+    for (QString &album_key_part : album_key_parts) {
+      album_key_part = EscapedContainerKey(album_key_part);
+    }
+    key = album_key_parts.join(u'-');
   }
 
   return key;
