@@ -454,7 +454,7 @@ void LyricsTranslationClient::Finish(const QString &error) {
     translation.service = ServiceId();
     translation.language = config_.language;
     // The language is decided for all the lyrics, the detected language of a single short line is often wrong.
-    translation.source_language = MainLanguage(texts_, translations_);
+    translation.source_language = MainLanguage(lyrics_.lines, texts_, translations_);
     translation.lines.reserve(lyrics_.lines.size());
     for (const QString &line : std::as_const(lyrics_.lines)) {
       const QString text = line.trimmed();
@@ -476,14 +476,21 @@ void LyricsTranslationClient::Finish(const QString &error) {
 
 }
 
-QString LyricsTranslationClient::MainLanguage(const QStringList &texts, const Translations &translations) {
+QString LyricsTranslationClient::MainLanguage(const QStringList &lines, const QStringList &texts, const Translations &translations) {
 
+  QHash<QString, QString> languages;
+  for (qsizetype i = 0; i < std::min(texts.size(), translations.size()); ++i) {
+    languages.insert(texts.at(i), translations.at(i).source_language);
+  }
+
+  // Repeated lines, like a chorus, count each time.
   QHash<QString, qsizetype> characters;
   QString main_language;
-  for (qsizetype i = 0; i < std::min(texts.size(), translations.size()); ++i) {
-    const QString &source_language = translations.at(i).source_language;
+  for (const QString &line : lines) {
+    const QString text = line.trimmed();
+    const QString source_language = languages.value(text);
     if (source_language.isEmpty()) continue;
-    characters[source_language] += texts.at(i).size();
+    characters[source_language] += text.size();
     if (main_language.isEmpty() || characters.value(source_language) > characters.value(main_language)) main_language = source_language;
   }
 

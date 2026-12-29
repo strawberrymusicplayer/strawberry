@@ -701,6 +701,16 @@ TEST_F(LyricsTranslationTest, LyricsInIgnoredLanguagesAreNotTranslated) {
 
 }
 
+// Repeated lines count each time for the language of the lyrics.
+TEST_F(LyricsTranslationTest, MainLanguageCountsRepeatedLines) {
+
+  const LyricsTranslationClient::Translations translations = {{QString(), u"es"_s}, {QString(), u"en"_s}};
+  const QStringList texts = {u"Hola mundo"_s, u"Hello world forever"_s};
+  EXPECT_EQ(u"en"_s, LyricsTranslationClient::MainLanguage(texts, texts, translations));
+  EXPECT_EQ(u"es"_s, LyricsTranslationClient::MainLanguage(QStringList() << texts << u" Hola mundo"_s << u"Hola mundo"_s, texts, translations));
+
+}
+
 TEST_F(ContextViewTranslationTest, ScrollsToCurrentLine) {
 
   {

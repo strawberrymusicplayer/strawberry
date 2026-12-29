@@ -105,8 +105,8 @@ class LyricsTranslationClient : public HttpBaseRequest {
     QString source_language;
   };
   using Translations = QList<Translation>;
-  // Returns the language of most of the text.
-  static QString MainLanguage(const QStringList &texts, const Translations &translations);
+  // Returns the language of most of the lines, the texts are the different lines which were translated.
+  static QString MainLanguage(const QStringList &lines, const QStringList &texts, const Translations &translations);
   // Returns the translations of a reply, or std::nullopt if the reply is invalid or does not have the expected number of translations.
   static std::optional<Translations> ParseGoogleReply(const QByteArray &data, const qsizetype count);
   static std::optional<Translations> ParseDeepLReply(const QByteArray &data, const qsizetype count, const QString &deepl_code);
