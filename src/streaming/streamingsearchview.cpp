@@ -700,6 +700,12 @@ void StreamingSearchView::GroupByClicked(QAction *action) {
       QObject::connect(&*group_by_dialog_, &GroupByDialog::Accepted, this, &StreamingSearchView::SetGroupBy);
     }
 
+    // The dialog can already be open, then the choices made in it are kept.
+    // The search doesn't separate albums by grouping.
+    if (!group_by_dialog_->isVisible()) {
+      group_by_dialog_->CollectionGroupingChanged(front_model_->group_by(), false);
+    }
+
     group_by_dialog_->show();
     return;
   }
