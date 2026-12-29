@@ -2493,8 +2493,8 @@ void CollectionWatcher::IncrementalScanNow() {
     return;
   }
 
-  // The changed paths kept when a rescan was stopped, the incremental scan skips directories with an unchanged modification time.
-  if (!rescan_queue_.isEmpty()) {
+  // The changed paths or the scan for the overflow kept when a rescan was stopped, the incremental scan skips directories with an unchanged modification time.
+  if (!rescan_queue_.isEmpty() || overflow_scan_pending_) {
     rescan_timer_->stop();
     RescanPathsNow();
     if (stop_or_abort_requested()) return;
@@ -2511,7 +2511,16 @@ void CollectionWatcher::FullScanNow() {
     return;
   }
 
+  // The full scan also finds the changes which were lost when the file system watcher overflowed, so the scan for the overflow isn't done after it, unless the full scan is stopped.
+  if (overflow_scan_pending_) {
+    RestoreWatches();
+  }
+
   PerformScan(false, true);
+
+  if (!stop_or_abort_requested()) {
+    overflow_scan_pending_ = false;
+  }
 
 }
 

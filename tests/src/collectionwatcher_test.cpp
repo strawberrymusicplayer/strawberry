@@ -93,6 +93,7 @@ class CollectionWatcherTestAccess {
   static void ScanAllFileSystems(CollectionWatcher &watcher) { watcher.rejected_filesystems_.clear(); }
   static void IncrementalScanCheck(CollectionWatcher &watcher) { watcher.IncrementalScanCheck(); }
   static qint64 LastScanTime(const CollectionWatcher &watcher) { return watcher.last_scan_time_; }
+  static bool OverflowScanPending(const CollectionWatcher &watcher) { return watcher.overflow_scan_pending_; }
   static void SetLastScanTime(CollectionWatcher &watcher, const qint64 last_scan_time) { watcher.last_scan_time_ = last_scan_time; }
   static bool IsDirectoryUnchanged(CollectionWatcher &watcher, const int directory_id, const QString &path) {
     CollectionWatcher::ScanTransaction transaction(&watcher, directory_id, true, false);
@@ -2942,6 +2943,123 @@ TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowScanStoppedIsDoneAgain) {
   // Resuming the rescan does the scan for the overflow again.
   watcher.SetRescanPaused(false);
   EXPECT_EQ(2, backend_->GetAllSongs().count());
+
+}
+
+// Regression test: when the scan for the overflow was stopped, an incremental scan didn't do it again, so a file which was changed without changing the modification time of its directory was not updated.
+TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowScanStoppedIsDoneByIncrementalScan) {
+
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+  // The changes are only the ones given here.
+  RecordingFileSystemWatcher recording_fs_watcher;
+  FileSystemWatcherInterface *previous_fs_watcher = CollectionWatcherTestAccess::SetFileSystemWatcher(watcher, &recording_fs_watcher);
+  QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsMTimeUpdated, &*backend_, &CollectionBackend::UpdateMTimesOnly);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsMTimeUpdated, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+
+  // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString file = temp_dir.filePath(u"01.mp3"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, file));
+  MakeReadable(file);
+  backend_->AddDirectory(temp_dir.path());
+  const CollectionDirectoryList dirs = backend_->GetAllDirectories();
+  ASSERT_EQ(1, dirs.count());
+  watcher.AddDirectory(dirs.first(), CollectionSubdirectoryList());
+  ASSERT_EQ(1, backend_->GetAllSongs().count());
+
+  // The file is changed without changing the modification time of its directory.
+  const QDateTime file_mtime = QDateTime::currentDateTime().addSecs(3600);
+  SetModificationTime(file, file_mtime);
+  if (HasFatalFailure()) return;
+
+  // Like the user stopping the scan for the overflow, there are no changed paths, so it's the only scan.
+  QMetaObject::Connection stop_connection = QObject::connect(&watcher, &CollectionWatcher::ScanStarted, &watcher, &CollectionWatcher::Stop, Qt::DirectConnection);
+  QSignalSpy spy_scan_started(&watcher, &CollectionWatcher::ScanStarted);
+  QSignalSpy spy_compilations(&watcher, &CollectionWatcher::CompilationsNeedUpdating);
+  ASSERT_TRUE(QMetaObject::invokeMethod(&watcher, "FileSystemWatcherOverflow"));
+  ASSERT_TRUE(spy_compilations.wait(10000));
+  QObject::disconnect(stop_connection);
+  ASSERT_EQ(1, spy_scan_started.count());
+  ASSERT_NE(file_mtime.toSecsSinceEpoch(), backend_->GetAllSongs().constFirst().mtime());
+
+  // The scan for the overflow is done before the incremental scan.
+  watcher.IncrementalScanAsync();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(file_mtime.toSecsSinceEpoch(), backend_->GetAllSongs().constFirst().mtime());
+  EXPECT_EQ(3, spy_scan_started.count());
+
+  // It's not done again.
+  watcher.IncrementalScanAsync();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(4, spy_scan_started.count());
+
+  CollectionWatcherTestAccess::SetFileSystemWatcher(watcher, previous_fs_watcher);
+
+}
+
+// Regression test: when the scan for the overflow was stopped, it was still done after a full scan, which already found the changes.
+TEST_F(CollectionWatcherTest, FileSystemWatcherOverflowScanStoppedIsNotDoneAfterFullScan) {
+
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+  // The changes are only the ones given here.
+  RecordingFileSystemWatcher recording_fs_watcher;
+  FileSystemWatcherInterface *previous_fs_watcher = CollectionWatcherTestAccess::SetFileSystemWatcher(watcher, &recording_fs_watcher);
+  QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SongsMTimeUpdated, &*backend_, &CollectionBackend::UpdateMTimesOnly);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsMTimeUpdated, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+
+  // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString file = temp_dir.filePath(u"01.mp3"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, file));
+  MakeReadable(file);
+  backend_->AddDirectory(temp_dir.path());
+  const CollectionDirectoryList dirs = backend_->GetAllDirectories();
+  ASSERT_EQ(1, dirs.count());
+  watcher.AddDirectory(dirs.first(), CollectionSubdirectoryList());
+  ASSERT_EQ(1, backend_->GetAllSongs().count());
+
+  // The file is changed without changing the modification time of its directory.
+  const QDateTime file_mtime = QDateTime::currentDateTime().addSecs(3600);
+  SetModificationTime(file, file_mtime);
+  if (HasFatalFailure()) return;
+
+  // Like the user stopping the scan for the overflow, there are no changed paths, so it's the only scan.
+  QMetaObject::Connection stop_connection = QObject::connect(&watcher, &CollectionWatcher::ScanStarted, &watcher, &CollectionWatcher::Stop, Qt::DirectConnection);
+  QSignalSpy spy_scan_started(&watcher, &CollectionWatcher::ScanStarted);
+  QSignalSpy spy_compilations(&watcher, &CollectionWatcher::CompilationsNeedUpdating);
+  ASSERT_TRUE(QMetaObject::invokeMethod(&watcher, "FileSystemWatcherOverflow"));
+  ASSERT_TRUE(spy_compilations.wait(10000));
+  QObject::disconnect(stop_connection);
+  ASSERT_EQ(1, spy_scan_started.count());
+  ASSERT_NE(file_mtime.toSecsSinceEpoch(), backend_->GetAllSongs().constFirst().mtime());
+
+  // A stopped full scan didn't scan all directories, so the scan for the overflow is still done by the next scan.
+  stop_connection = QObject::connect(&watcher, &CollectionWatcher::ScanStarted, &watcher, &CollectionWatcher::Stop, Qt::DirectConnection);
+  watcher.FullScanAsync();
+  QCoreApplication::processEvents();
+  QObject::disconnect(stop_connection);
+  ASSERT_EQ(2, spy_scan_started.count());
+  EXPECT_TRUE(CollectionWatcherTestAccess::OverflowScanPending(watcher));
+
+  watcher.FullScanAsync();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(file_mtime.toSecsSinceEpoch(), backend_->GetAllSongs().constFirst().mtime());
+  EXPECT_EQ(3, spy_scan_started.count());
+  EXPECT_FALSE(CollectionWatcherTestAccess::OverflowScanPending(watcher));
+
+  // Only the changed path is scanned.
+  spy_compilations.clear();
+  ASSERT_TRUE(QMetaObject::invokeMethod(&watcher, "DirectoryChanged", Q_ARG(QString, temp_dir.path())));
+  ASSERT_TRUE(spy_compilations.wait(10000));
+  EXPECT_EQ(4, spy_scan_started.count());
+
+  CollectionWatcherTestAccess::SetFileSystemWatcher(watcher, previous_fs_watcher);
 
 }
 
