@@ -2601,6 +2601,7 @@ void CollectionWatcher::RescanSongsAsync(const SongList &songs) {
 
 }
 
+// The directories of the songs in the same collection directory are scanned in one transaction, since each transaction reads all the songs of the collection directory.
 void CollectionWatcher::RescanSongs(const SongList &songs) {
 
   if (rescan_paused_) {
@@ -2611,23 +2612,32 @@ void CollectionWatcher::RescanSongs(const SongList &songs) {
   CancelStop();
   collection_directory_paths_read_ = false;
 
-  QStringList scanned_paths;
+  QMap<int, QSet<QString>> song_paths;
   for (const Song &song : songs) {
-    if (stop_or_abort_requested()) break;
     if (!watched_dirs_.contains(song.directory_id())) continue;
-    const CollectionDirectory dir = watched_dirs_.value(song.directory_id());
-    const QString song_path = song.url().toLocalFile().section(u'/', 0, -2);
-    if (scanned_paths.contains(song_path)) continue;
-    ScanTransaction transaction(this, song.directory_id(), false, true);
-    const CollectionSubdirectoryList subdirs = transaction.GetAllSubdirs();
-    for (const CollectionSubdirectory &subdir : subdirs) {
+    song_paths[song.directory_id()].insert(song.url().toLocalFile().section(u'/', 0, -2));
+  }
+
+  for (QMap<int, QSet<QString>>::const_iterator it = song_paths.constBegin(); it != song_paths.constEnd(); ++it) {
+
+    if (stop_or_abort_requested()) break;
+
+    const CollectionDirectory dir = watched_dirs_.value(it.key());
+    ScanTransaction transaction(this, dir.id, false, true);
+
+    CollectionSubdirectoryList subdirs = transaction.GetAllSubdirs();
+    subdirs.removeIf([&it](const CollectionSubdirectory &subdir) { return !it.value().contains(subdir.path); });
+
+    QMap<QString, quint64> subdir_files_count;
+    const quint64 files_count = FilesCountForSubdirs(transaction, subdirs, subdir_files_count);
+    transaction.AddToProgressMax(files_count);
+
+    for (const CollectionSubdirectory &subdir : std::as_const(subdirs)) {
       if (stop_or_abort_requested()) break;
-      if (subdir.path != song_path) continue;
-      qLog(Debug) << "Rescan for directory ID" << song.directory_id() << "directory" << subdir.path;
-      const quint64 files_count = FilesCountForPath(transaction, subdir.path);
-      ScanSubdirectory(dir, song_path, subdir, files_count, transaction);
-      scanned_paths << subdir.path;
+      qLog(Debug) << "Rescan for directory ID" << dir.id << "directory" << subdir.path;
+      ScanSubdirectory(dir, subdir.path, subdir, subdir_files_count[subdir.path], transaction);
     }
+
   }
 
   Q_EMIT CompilationsNeedUpdating();

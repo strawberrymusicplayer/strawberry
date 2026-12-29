@@ -3125,6 +3125,64 @@ TEST_F(CollectionWatcherTest, ScansWaitForPausedRescan) {
 
 }
 
+// Regression test: rescanning songs used a transaction for each directory of the songs, each of them read all the songs of the collection directory, so rescanning several albums of a large collection took minutes.
+TEST_F(CollectionWatcherTest, RescanSongsUsesOneScanForEachCollectionDirectory) {
+
+  // Only the requested scan finds the added files, not the file system watcher.
+  const ScopedCollectionSetting monitor_disabled(CollectionSettings::kMonitor, false);
+
+  // Not in the temporary directory, which is often a tmpfs, which the collection watcher ignores.
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  const QStringList album_paths = QStringList() << u"First/A"_s << u"First/B"_s << u"First/NotSelected"_s << u"Second/A"_s << u"Second/B"_s;
+  for (const QString &album_path : album_paths) {
+    ASSERT_TRUE(QDir(temp_dir.path()).mkpath(album_path));
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, temp_dir.filePath(album_path + u"/01.mp3"_s)));
+    MakeReadable(temp_dir.filePath(album_path + u"/01.mp3"_s));
+  }
+  backend_->AddDirectory(temp_dir.filePath(u"First"_s));
+  backend_->AddDirectory(temp_dir.filePath(u"Second"_s));
+  const CollectionDirectoryList dirs = backend_->GetAllDirectories();
+  ASSERT_EQ(2, dirs.count());
+
+  CollectionWatcher watcher(Song::Source::Collection, task_manager_, tagger_client_, backend_);
+  QObject::connect(&watcher, &CollectionWatcher::NewOrUpdatedSongs, &*backend_, &CollectionBackend::AddOrUpdateScannedSongs);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsDiscovered, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  QObject::connect(&watcher, &CollectionWatcher::SubdirsMTimeUpdated, &*backend_, &CollectionBackend::AddOrUpdateSubdirs);
+  SongList selected_songs;
+  for (const CollectionDirectory &dir : dirs) {
+    watcher.AddDirectory(dir, CollectionSubdirectoryList());
+    const SongList songs = backend_->FindSongsInDirectory(dir.id);
+    for (const Song &song : songs) {
+      if (!song.url().toLocalFile().contains(u"NotSelected"_s)) selected_songs << song;
+    }
+  }
+  ASSERT_EQ(4, selected_songs.count());
+
+  for (const QString &album_path : album_paths) {
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, temp_dir.filePath(album_path + u"/02.mp3"_s)));
+    MakeReadable(temp_dir.filePath(album_path + u"/02.mp3"_s));
+  }
+
+  QSignalSpy spy_scan_started(&watcher, &CollectionWatcher::ScanStarted);
+  watcher.RescanSongsAsync(selected_songs);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(2, spy_scan_started.count());
+
+  // The added files are found in the directories of the selected songs, but not in the other directory.
+  QStringList added_files;
+  for (const CollectionDirectory &dir : dirs) {
+    const SongList songs = backend_->FindSongsInDirectory(dir.id);
+    for (const Song &song : songs) {
+      const QString filename = song.url().toLocalFile();
+      if (filename.endsWith(u"02.mp3"_s)) added_files << QDir(temp_dir.path()).relativeFilePath(filename);
+    }
+  }
+  added_files.sort();
+  EXPECT_EQ(QStringList() << u"First/A/02.mp3"_s << u"First/B/02.mp3"_s << u"Second/A/02.mp3"_s << u"Second/B/02.mp3"_s, added_files);
+
+}
+
 // Regression test: a directory added while the rescan was paused, like while files are organized, was scanned right away.
 TEST_F(CollectionWatcherTest, AddedDirectoriesWaitForPausedRescan) {
 
