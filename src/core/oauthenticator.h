@@ -142,6 +142,7 @@ class OAuthenticator : public QObject {
   QString country_code_;
   quint64 user_id_;
 
+  bool login_in_progress_;
   bool refresh_in_progress_;
   bool stopped_;
   qint64 refresh_retry_interval_;

@@ -29,6 +29,7 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 #include <QHostAddress>
 #include <QTcpServer>
@@ -87,6 +88,17 @@ class TokenServer {
 
   }
 
+  QTcpSocket *socket() const { return socket_; }
+
+  static void ReplyInvalidGrant(QTcpSocket *socket) {
+
+    if (!socket || socket->state() != QAbstractSocket::ConnectedState) return;
+    const QByteArray body = R"({"error":"invalid_grant"})";
+    socket->write("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+    socket->flush();
+
+  }
+
   void ReplyServerError() {
 
     if (!socket_ || socket_->state() != QAbstractSocket::ConnectedState) return;
@@ -140,6 +152,20 @@ class OAuthenticatorTest : public ::testing::Test {
     oauth_.reset();
     Settings s;
     s.remove(QLatin1String(kSettingsGroup));
+
+  }
+
+  void LoadSession(const QString &refresh_token) {
+
+    Settings s;
+    s.beginGroup(QLatin1String(kSettingsGroup));
+    s.setValue(u"token_type"_s, u"Bearer"_s);
+    s.setValue(u"access_token"_s, u"old_access_token"_s);
+    s.setValue(u"refresh_token"_s, refresh_token);
+    s.setValue(u"expires_in"_s, 3600);
+    s.setValue(u"login_time"_s, QDateTime::currentSecsSinceEpoch());
+    s.endGroup();
+    oauth_->LoadSession();
 
   }
 
@@ -281,6 +307,60 @@ TEST_F(OAuthenticatorTest, SessionIsRefreshedAfterFailedLogin) {
   ASSERT_TRUE(spy_finished.wait(5000));
   EXPECT_TRUE(spy_finished.last().value(0).toBool());
   EXPECT_EQ(u"access_token"_s, oauth_->access_token());
+
+}
+
+// Regression test: when a refresh which was already sent was rejected while logging in, the session was cleared, which aborted the login.
+TEST_F(OAuthenticatorTest, LoginAbortsRefresh) {
+
+  LoadSession(u"old_refresh_token"_s);
+  QSignalSpy spy_finished(&*oauth_, &OAuthenticator::AuthenticationFinished);
+
+  ASSERT_TRUE(oauth_->RefreshAccessToken());
+  ASSERT_TRUE(token_server_.WaitForRequest());
+  QTcpSocket *refresh_socket = token_server_.socket();
+
+  oauth_->Authenticate();
+  ASSERT_TRUE(token_server_.WaitForRequest());
+  ASSERT_NE(refresh_socket, token_server_.socket());
+
+  TokenServer::ReplyInvalidGrant(refresh_socket);
+  EXPECT_FALSE(spy_finished.wait(500));
+
+  token_server_.Reply();
+  ASSERT_TRUE(spy_finished.wait(5000));
+  EXPECT_EQ(1, spy_finished.count());
+  EXPECT_TRUE(spy_finished.first().value(0).toBool());
+  EXPECT_EQ(u"access_token"_s, oauth_->access_token());
+  EXPECT_EQ(u"access_token"_s, SavedAccessToken());
+
+}
+
+// Regression test: when the access token was rejected while logging in, the session was refreshed at the same time, or without a refresh token, the services cleared the session, which aborted the login.
+TEST_F(OAuthenticatorTest, SessionIsNotRefreshedWhileLoggingIn) {
+
+  const QStringList refresh_tokens = QStringList() << u"old_refresh_token"_s << QString();
+  for (const QString &refresh_token : refresh_tokens) {
+    LoadSession(refresh_token);
+    QSignalSpy spy_finished(&*oauth_, &OAuthenticator::AuthenticationFinished);
+
+    oauth_->Authenticate();
+    ASSERT_TRUE(token_server_.WaitForRequest());
+
+    EXPECT_TRUE(oauth_->RefreshAccessToken());
+    EXPECT_FALSE(token_server_.WaitForRequest(500));
+
+    token_server_.Reply();
+    ASSERT_TRUE(spy_finished.wait(5000));
+    EXPECT_TRUE(spy_finished.first().value(0).toBool());
+    EXPECT_EQ(u"access_token"_s, oauth_->access_token());
+
+    // The new session can be refreshed.
+    EXPECT_TRUE(oauth_->RefreshAccessToken());
+    ASSERT_TRUE(token_server_.WaitForRequest());
+    token_server_.Reply();
+    ASSERT_TRUE(spy_finished.wait(5000));
+  }
 
 }
 

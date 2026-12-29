@@ -102,6 +102,7 @@ OAuthenticator::OAuthenticator(const SharedPtr<NetworkAccessManager> network, QO
       expires_in_(0LL),
       login_time_(0LL),
       user_id_(0),
+      login_in_progress_(false),
       refresh_in_progress_(false),
       stopped_(false),
       refresh_retry_interval_(0LL) {
@@ -126,6 +127,7 @@ void OAuthenticator::AbortReplies() {
     reply->deleteLater();
   }
 
+  login_in_progress_ = false;
   refresh_in_progress_ = false;
 
 }
@@ -335,7 +337,10 @@ void OAuthenticator::ScheduleRefreshRetry() {
 
 // Requests a new access token with the refresh token, for when the server rejected the access token.
 // Returns false if there is no refresh token, so the session can't be refreshed.
+// Returns true without refreshing while a login is in progress, which replaces the session, or refreshes it when the login fails, otherwise the caller would clear the session, which aborts the login.
 bool OAuthenticator::RefreshAccessToken() {
+
+  if (login_in_progress_) return true;
 
   if (stopped_ || client_id_.isEmpty() || refresh_token_.isEmpty()) return false;
 
@@ -567,6 +572,8 @@ QNetworkReply *OAuthenticator::CreateAccessTokenRequest(const ParamList &params,
 
 }
 
+// Requests the access token for a new login, which replaces the session.
+// A refresh of the previous session is aborted, otherwise its reply could abort the login by clearing the session, or replace the new session.
 void OAuthenticator::RequestAccessToken(const QString &code, const QUrl &redirect_url) {
 
   if (timer_refresh_login_->isActive()) {
@@ -574,6 +581,9 @@ void OAuthenticator::RequestAccessToken(const QString &code, const QUrl &redirec
   }
 
   if (stopped_) return;
+
+  AbortReplies();
+  login_in_progress_ = true;
 
   ParamList params = ParamList() << Param(u"grant_type"_s, GrantType());
 
@@ -646,6 +656,9 @@ void OAuthenticator::AccessTokenRequestFinished(QNetworkReply *reply, const bool
 
   if (refresh_token) {
     refresh_in_progress_ = false;
+  }
+  else {
+    login_in_progress_ = false;
   }
 
   if (reply->error() != QNetworkReply::NoError && reply->error() < 200) {
