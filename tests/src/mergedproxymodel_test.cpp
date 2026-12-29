@@ -30,6 +30,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <QMimeData>
 #include <QStandardItemModel>
 #include <QSignalSpy>
 #include <QStringListModel>
@@ -432,5 +433,71 @@ TEST_F(MergedProxyModelTest, SubModelResetRowsHiddenUntilInserted) {
   EXPECT_EQ(0, rows_before_insert);
   ASSERT_EQ(2, merged_.rowCount(one_p));
   EXPECT_EQ(u"three"_s, merged_.index(0, 0, one_p).data());
+
+}
+
+namespace {
+
+// Saves where the data was dropped.
+class DropModel : public QStandardItemModel {
+ public:
+  bool dropMimeData(const QMimeData *data, Qt::DropAction action, int row, int column, const QModelIndex &parent) override {
+
+    Q_UNUSED(data)
+    Q_UNUSED(action)
+    Q_UNUSED(column)
+
+    ++drops;
+    drop_row = row;
+    drop_parent = parent;
+    return true;
+
+  }
+
+  int drops = 0;
+  int drop_row = -1;
+  QModelIndex drop_parent;
+};
+
+}  // namespace
+
+// Regression test: the source model got the index of the merged model, also when the data was dropped on an item of a submodel.
+TEST(MergedProxyModelDropTest, DropsAreMappedToTheModelOfTheItem) {
+
+  DropModel source;
+  source.appendRow(new QStandardItem(u"one"_s));
+  DropModel submodel;
+  submodel.appendRow(new QStandardItem(u"two"_s));
+  MergedProxyModel merged;
+  merged.setSourceModel(&source);
+  merged.AddSubModel(source.index(0, 0), &submodel);
+
+  const QModelIndex one_i = merged.index(0, 0, QModelIndex());
+  const QModelIndex two_i = merged.index(0, 0, one_i);
+  const QMimeData data;
+
+  // On an item of the source model.
+  EXPECT_TRUE(merged.dropMimeData(&data, Qt::CopyAction, -1, -1, one_i));
+  EXPECT_EQ(1, source.drops);
+  EXPECT_EQ(0, submodel.drops);
+  EXPECT_TRUE(source.drop_parent == source.index(0, 0));
+
+  // On an item of the submodel.
+  EXPECT_TRUE(merged.dropMimeData(&data, Qt::CopyAction, -1, -1, two_i));
+  EXPECT_EQ(1, source.drops);
+  EXPECT_EQ(1, submodel.drops);
+  EXPECT_TRUE(submodel.drop_parent == submodel.index(0, 0));
+
+  // After the row of the submodel.
+  EXPECT_TRUE(merged.dropMimeData(&data, Qt::CopyAction, 1, 0, one_i));
+  EXPECT_EQ(1, source.drops);
+  EXPECT_EQ(2, submodel.drops);
+  EXPECT_EQ(1, submodel.drop_row);
+  EXPECT_FALSE(submodel.drop_parent.isValid());
+
+  // Not on an item.
+  EXPECT_FALSE(merged.dropMimeData(&data, Qt::CopyAction, -1, -1, QModelIndex()));
+  EXPECT_EQ(1, source.drops);
+  EXPECT_EQ(2, submodel.drops);
 
 }

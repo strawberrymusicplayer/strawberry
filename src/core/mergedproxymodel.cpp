@@ -564,13 +564,21 @@ QMimeData *MergedProxyModel::mimeData(const QModelIndexList &indexes) const {
 
 }
 
+// Drops on an item go to the model of the item, and drops between the rows of a submodel go to the submodel.
 bool MergedProxyModel::dropMimeData(const QMimeData *data, Qt::DropAction action, const int row, const int column, const QModelIndex &parent) {
 
-  if (!parent.isValid()) {
-    return false;
+  const QModelIndex source_parent = mapToSource(parent);
+  if (!source_parent.isValid()) return false;
+
+  if (row != -1) {
+    QAbstractItemModel *submodel = merge_points_.key(source_parent);
+    if (submodel) return submodel->dropMimeData(data, action, row, column, QModelIndex());
   }
 
-  return sourceModel()->dropMimeData(data, action, row, column, parent);
+  QAbstractItemModel *model = GetModel(source_parent);
+  if (!model) return false;
+
+  return model->dropMimeData(data, action, row, column, source_parent);
 
 }
 
