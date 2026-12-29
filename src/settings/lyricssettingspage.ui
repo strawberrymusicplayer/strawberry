@@ -346,6 +346,9 @@
       </item>
       <item>
        <widget class="QLabel" name="label_translation_ignored_languages">
+        <property name="toolTip">
+         <string>The language is detected by the translation service, so the lyrics are still sent to it once.</string>
+        </property>
         <property name="text">
          <string>Do not translate lyrics in these languages</string>
         </property>
@@ -359,6 +362,9 @@
       </item>
       <item>
        <widget class="QListWidget" name="translation_ignored_languages">
+        <property name="toolTip">
+         <string>The language is detected by the translation service, so the lyrics are still sent to it once.</string>
+        </property>
         <property name="minimumSize">
          <size>
           <width>0</width>

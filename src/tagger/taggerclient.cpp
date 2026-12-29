@@ -295,7 +295,10 @@ void TaggerClient::ProcessRequest(TaggerRequestPtr request) {
     result = SaveSongRatingBlocking(save_rating_request->filename, save_rating_request->rating);
   }
   else if (TaggerSaveLyricsRequestPtr save_lyrics_request = dynamic_pointer_cast<TaggerSaveLyricsRequest>(request)) {
-    if (save_lyrics_request->translation) {
+    if (save_lyrics_request->can_save && !save_lyrics_request->can_save()) {
+      result = TaggerResult::ErrorCode::Canceled;
+    }
+    else if (save_lyrics_request->translation) {
       result = SaveSongLyricsTranslationBlocking(save_lyrics_request->filename, save_lyrics_request->lyrics);
     }
     else if (save_lyrics_request->synced) {
@@ -663,7 +666,7 @@ TaggerResult TaggerClient::SaveSongLyricsTranslationBlocking(const QString &file
 
 }
 
-TaggerReplyPtr TaggerClient::SaveSongLyricsTranslationAsync(const QString &filename, const QString &translation) {
+TaggerReplyPtr TaggerClient::SaveSongLyricsTranslationAsync(const QString &filename, const QString &translation, const std::function<bool()> &can_save) {
 
   Q_ASSERT(exited_ || QThread::currentThread() != thread());
 
@@ -674,6 +677,7 @@ TaggerReplyPtr TaggerClient::SaveSongLyricsTranslationAsync(const QString &filen
   request->filename = filename;
   request->lyrics = translation;
   request->translation = true;
+  request->can_save = can_save;
 
   EnqueueRequest(request);
 

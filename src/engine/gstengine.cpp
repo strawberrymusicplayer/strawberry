@@ -1371,6 +1371,20 @@ bool GstEngine::OldExclusivePipelineActive() const {
 
 }
 
+bool GstEngine::IsFileInUse(const QString &filename) const {
+
+  const auto uses_file = [&filename](const GstEnginePipelinePtr &pipeline) {
+    QMutexLocker l(pipeline->mutex_url());
+    const QUrl media_url = pipeline->media_url();
+    return media_url.isLocalFile() && media_url.toLocalFile() == filename;
+  };
+
+  return (current_pipeline_ && uses_file(current_pipeline_)) ||
+         std::any_of(fadeout_pipelines_.cbegin(), fadeout_pipelines_.cend(), uses_file) ||
+         std::any_of(old_pipelines_.cbegin(), old_pipelines_.cend(), uses_file);
+
+}
+
 bool GstEngine::AnyExclusivePipelineActive() const {
 
   return (current_pipeline_ && current_pipeline_->exclusive_mode()) || OldExclusivePipelineActive();

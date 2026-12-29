@@ -29,11 +29,13 @@
 #include <QObject>
 #include <QHash>
 #include <QList>
+#include <QMutex>
 #include <QString>
 #include <QStringList>
 
 #include "includes/shared_ptr.h"
 
+class QTimer;
 class TaggerClient;
 
 // Saves the translations of lyrics in the cache, in the tags of the song files or in LRC files next to the song files.
@@ -59,6 +61,7 @@ class LyricsTranslationStorage : public QObject {
     // The song file, empty when the translation can't be saved to the song or next to it.
     QString filename;
     QString Hash() const;
+    bool operator==(const Lyrics &other) const = default;
   };
 
   struct Translation {
@@ -93,6 +96,9 @@ class LyricsTranslationStorage : public QObject {
 
   // The tags of a file are not written while it's playing, they are written when another file is playing or playback is stopped.
   void SetPlayingFile(const QString &filename);
+  // Returns whether the file is still used for playback after another file started playing, for example while it's fading out.
+  using FileInUseCallback = std::function<bool(const QString &filename)>;
+  void SetFileInUseCallback(const FileInUseCallback &file_in_use) { file_in_use_ = file_in_use; }
 
  private:
   static bool IsOurText(const QString &text);
@@ -106,12 +112,23 @@ class LyricsTranslationStorage : public QObject {
   void SavePendingTags();
 
  private:
+  // Used by the tagger thread to check whether a file can still be written when it's the turn of its request.
+  struct WriteState {
+    QMutex mutex;
+    QString playing_filename;
+    bool save_tags = false;
+  };
+
   const SharedPtr<TaggerClient> tagger_client_;
+  const SharedPtr<WriteState> write_state_;
   Type type_;
   qint64 max_cache_size_;
   QString playing_filename_;
   // The translations to write to the tags by filename.
   QHash<QString, QString> pending_tags_;
+  FileInUseCallback file_in_use_;
+  // Tries again to write the tags of files which were still in use.
+  QTimer *timer_pending_tags_;
 };
 
 #endif  // LYRICSTRANSLATIONSTORAGE_H

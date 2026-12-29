@@ -295,7 +295,6 @@ ContextView::ContextView(QWidget *parent)
   QObject::connect(timer_synced_lyrics_, &QTimer::timeout, this, &ContextView::UpdateSyncedLyricsPosition);
 
   timer_scroll_->setSingleShot(true);
-  timer_scroll_->setInterval(kScrollDelayMs);
   QObject::connect(timer_scroll_, &QTimer::timeout, this, &ContextView::ScrollToSyncedLyricsLine);
   animation_scroll_ = new QPropertyAnimation(scrollarea_->verticalScrollBar(), "value", this);
   animation_scroll_->setDuration(kScrollDurationMs);
@@ -305,6 +304,8 @@ ContextView::ContextView(QWidget *parent)
     timer_scroll_->stop();
     animation_scroll_->stop();
     elapsed_manual_scroll_.start();
+    // Scroll back to the line after the pause even if it's still the same line, but let the user read while playback is paused.
+    if (!player_ || player_->GetState() == EngineBase::State::Playing) ScheduleScrollToSyncedLyricsLine(kManualScrollPauseMs);
   });
 
 }
@@ -318,6 +319,9 @@ void ContextView::Init(CollectionView *collectionview, AlbumCoverChoiceControlle
   widget_album_->Init(album_cover_choice_controller_);
   lyrics_fetcher_ = new LyricsFetcher(lyrics_providers, this);
   lyrics_translation_client_ = new LyricsTranslationClient(network, tagger_client, this);
+  if (player_) {
+    lyrics_translation_client_->SetFileInUseCallback([player](const QString &filename) { return player->engine()->IsFileInUse(filename); });
+  }
 
   QObject::connect(collectionview_, &CollectionView::TotalSongCountUpdated_, this, &ContextView::UpdateNoSong);
   QObject::connect(collectionview_, &CollectionView::TotalArtistCountUpdated_, this, &ContextView::UpdateNoSong);
@@ -585,6 +589,8 @@ void ContextView::SongChanged(const Song &song) {
   else {
     CancelLyricsClick();
     DisableSeekToLine();
+    // Show the lyrics of another song again even if they are the same, so they are also translated for this song.
+    if (song.url() != song_playing_.url()) synced_lyrics_shown_.clear();
     song_prev_ = song_playing_;
     song_playing_ = song;
     widget_album_->set_song_playing(song_playing_);
@@ -1051,10 +1057,24 @@ void ContextView::SetLyricsLines(const QStringList &lines) {
 void ContextView::ClearTranslation() {
 
   lyrics_translation_client_->Cancel();
-  translation_source_lines_.clear();
+  translation_source_ = LyricsTranslationStorage::Lyrics();
   translated_lines_.clear();
   translation_error_.clear();
   translation_id_.reset();
+
+}
+
+LyricsTranslationStorage::Lyrics ContextView::LyricsToTranslate() const {
+
+  LyricsTranslationStorage::Lyrics lyrics;
+  lyrics.lines = lyrics_lines_;
+  // Only set for synchronized lyrics.
+  lyrics.times.reserve(synced_lyrics_lines_.size());
+  for (const Utilities::LRCLine &lrc_line : synced_lyrics_lines_) lyrics.times << lrc_line.time;
+  // CUE tracks share one media file, so the translation can't be saved to it.
+  if (song_playing_.url().isLocalFile() && !song_playing_.has_cue()) lyrics.filename = song_playing_.url().toLocalFile();
+
+  return lyrics;
 
 }
 
@@ -1062,11 +1082,13 @@ void ContextView::TranslateLyrics() {
 
   if (!lyrics_translation_client_) return;
 
-  if (lyrics_lines_ != translation_source_lines_) ClearTranslation();
+  // The next song can have the same lines, but its translation is saved separately.
+  const LyricsTranslationStorage::Lyrics lyrics = LyricsToTranslate();
+  if (lyrics != translation_source_) ClearTranslation();
 
   if (lyrics_lines_.isEmpty() || !lyrics_translation_client_->config().enabled || translation_shown_ || translation_id_) return;
 
-  if (!translation_source_lines_.isEmpty()) {
+  if (!translation_source_.lines.isEmpty()) {
     ShowTranslation();
     return;
   }
@@ -1074,14 +1096,7 @@ void ContextView::TranslateLyrics() {
   // Only translate the lyrics when they are seen, translating is limited by the services. showEvent() translates them when the view is shown.
   if (!isVisible()) return;
 
-  translation_source_lines_ = lyrics_lines_;
-  LyricsTranslationStorage::Lyrics lyrics;
-  lyrics.lines = lyrics_lines_;
-  // Only set for synchronized lyrics.
-  lyrics.times.reserve(synced_lyrics_lines_.size());
-  for (const Utilities::LRCLine &lrc_line : std::as_const(synced_lyrics_lines_)) lyrics.times << lrc_line.time;
-  // CUE tracks share one media file, so the translation can't be saved to it.
-  if (song_playing_.url().isLocalFile() && !song_playing_.has_cue()) lyrics.filename = song_playing_.url().toLocalFile();
+  translation_source_ = lyrics;
   translation_id_ = lyrics_translation_client_->Translate(lyrics);
 
 }
@@ -1328,7 +1343,13 @@ void ContextView::SetSyncedLyricsLineFormat(const qsizetype line, const bool act
 
 void ContextView::ScheduleScrollToSyncedLyricsLine() {
 
-  if (synced_lyrics_scroll_ && !synced_lyrics_lines_.isEmpty() && isVisible()) timer_scroll_->start();
+  ScheduleScrollToSyncedLyricsLine(kScrollDelayMs);
+
+}
+
+void ContextView::ScheduleScrollToSyncedLyricsLine(const int delay_msec) {
+
+  if (synced_lyrics_scroll_ && !synced_lyrics_lines_.isEmpty() && isVisible()) timer_scroll_->start(delay_msec);
 
 }
 
@@ -1336,9 +1357,15 @@ void ContextView::ScrollToSyncedLyricsLine() {
 
   if (synced_lyrics_lines_.isEmpty() || !isVisible()) return;
 
-  // Don't scroll while the user is reading other lines, selecting text or clicking a line.
-  if (elapsed_manual_scroll_.isValid() && !elapsed_manual_scroll_.hasExpired(kManualScrollPauseMs)) return;
-  if (QApplication::mouseButtons() != Qt::NoButton) return;
+  // Don't scroll while the user is reading other lines, selecting text or clicking a line, try again later.
+  if (elapsed_manual_scroll_.isValid() && elapsed_manual_scroll_.elapsed() < kManualScrollPauseMs) {
+    ScheduleScrollToSyncedLyricsLine(static_cast<int>(kManualScrollPauseMs - elapsed_manual_scroll_.elapsed()));
+    return;
+  }
+  if (QApplication::mouseButtons() != Qt::NoButton) {
+    ScheduleScrollToSyncedLyricsLine();
+    return;
+  }
 
   // Before the first line, the top is shown with the title and the album cover.
   int value = 0;

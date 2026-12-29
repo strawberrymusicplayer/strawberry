@@ -68,7 +68,7 @@ LyricsTranslationClient::LyricsTranslationClient(const SharedPtr<NetworkAccessMa
       storage_(new LyricsTranslationStorage(tagger_client, this)),
       translations_cache_(kMaxCachedTranslations) {
 
-  storage_->SetType(config_.storage, static_cast<qint64>(config_.cache_size) * 1024 * 1024);
+  UpdateStorage();
 
 }
 
@@ -240,9 +240,16 @@ bool LyricsTranslationClient::ReloadSettings() {
   Cancel();
   config_ = config;
   translations_cache_.clear();
-  storage_->SetType(config_.storage, static_cast<qint64>(config_.cache_size) * 1024 * 1024);
+  UpdateStorage();
 
   return true;
+
+}
+
+void LyricsTranslationClient::UpdateStorage() {
+
+  // Without the translation nothing is saved, so tags which are not written yet are dropped.
+  storage_->SetType(config_.enabled ? config_.storage : LyricsTranslationStorage::Type::None, static_cast<qint64>(config_.cache_size) * 1024 * 1024);
 
 }
 
@@ -295,19 +302,19 @@ quint64 LyricsTranslationClient::Translate(const LyricsTranslationStorage::Lyric
     return id_;
   }
 
-  if (const LyricsTranslationStorage::Translation *translation = translations_cache_.object(lyrics_.Hash())) {
-    EmitFinishedLater(TranslatedLines(*translation), QString());
-    return id_;
-  }
-
-  storage_->Load(lyrics_, ServiceId(), config_.language, [this, id = id_](const std::optional<LyricsTranslationStorage::Translation> &translation, const bool saved) {
+  storage_->Load(lyrics_, ServiceId(), config_.language, [this, id = id_](const std::optional<LyricsTranslationStorage::Translation> &saved_translation, const bool saved) {
     if (!active_ || id != id_) return;
+    std::optional<LyricsTranslationStorage::Translation> translation = saved_translation;
+    if (!translation) {
+      // Another song can have the same lyrics, then the translation is reused, but it still needs to be saved for this song.
+      if (const LyricsTranslationStorage::Translation *cached_translation = translations_cache_.object(lyrics_.Hash())) translation = *cached_translation;
+    }
     if (!translation) {
       StartRequests();
       return;
     }
     // The translation is moved to where it should be when the setting was changed, so the song is not translated again.
-    if (!saved && !IsIgnored(*translation)) storage_->Save(lyrics_, *translation, false);
+    if (!saved_translation || (!saved && !IsIgnored(*translation))) storage_->Save(lyrics_, *translation, IsIgnored(*translation));
     translations_cache_.insert(lyrics_.Hash(), new LyricsTranslationStorage::Translation(*translation));
     EmitFinishedLater(TranslatedLines(*translation), QString());
   });
@@ -454,7 +461,7 @@ void LyricsTranslationClient::Finish(const QString &error) {
     translation.service = ServiceId();
     translation.language = config_.language;
     // The language is decided for all the lyrics, the detected language of a single short line is often wrong.
-    translation.source_language = MainLanguage(texts_, translations_);
+    translation.source_language = MainLanguage(lyrics_.lines, texts_, translations_);
     translation.lines.reserve(lyrics_.lines.size());
     for (const QString &line : std::as_const(lyrics_.lines)) {
       const QString text = line.trimmed();
@@ -476,14 +483,21 @@ void LyricsTranslationClient::Finish(const QString &error) {
 
 }
 
-QString LyricsTranslationClient::MainLanguage(const QStringList &texts, const Translations &translations) {
+QString LyricsTranslationClient::MainLanguage(const QStringList &lines, const QStringList &texts, const Translations &translations) {
 
+  QHash<QString, QString> languages;
+  for (qsizetype i = 0; i < std::min(texts.size(), translations.size()); ++i) {
+    languages.insert(texts.at(i), translations.at(i).source_language);
+  }
+
+  // Repeated lines, like a chorus, count each time.
   QHash<QString, qsizetype> characters;
   QString main_language;
-  for (qsizetype i = 0; i < std::min(texts.size(), translations.size()); ++i) {
-    const QString &source_language = translations.at(i).source_language;
+  for (const QString &line : lines) {
+    const QString text = line.trimmed();
+    const QString source_language = languages.value(text);
     if (source_language.isEmpty()) continue;
-    characters[source_language] += texts.at(i).size();
+    characters[source_language] += text.size();
     if (main_language.isEmpty() || characters.value(source_language) > characters.value(main_language)) main_language = source_language;
   }
 

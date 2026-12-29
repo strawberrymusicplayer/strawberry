@@ -41,6 +41,7 @@
 #include "includes/shared_ptr.h"
 #include "core/song.h"
 #include "lyrics/lyricssearchresult.h"
+#include "lyrics/lyricstranslationstorage.h"
 #include "utilities/lrcutils.h"
 #include "contextalbum.h"
 
@@ -116,6 +117,7 @@ class ContextView : public QWidget {
   void UpdateFonts();
   // Sets the lines which are shown and can be translated, and shows or starts the translation.
   void SetLyricsLines(const QStringList &lines);
+  LyricsTranslationStorage::Lyrics LyricsToTranslate() const;
   void TranslateLyrics();
   void ClearTranslation();
   void ShowTranslation();
@@ -140,6 +142,7 @@ class ContextView : public QWidget {
   void UpdateLyricsFormats();
   // Scrolls after the layout is updated for the changed lines.
   void ScheduleScrollToSyncedLyricsLine();
+  void ScheduleScrollToSyncedLyricsLine(const int delay_msec);
   void ScrollToSyncedLyricsLine();
   struct LyricsClick {
     QPoint position;
@@ -259,8 +262,8 @@ class ContextView : public QWidget {
   qint64 synced_lyrics_offset_msec_;
   // The lines in the lyrics text, one for each block from the first block.
   QStringList lyrics_lines_;
-  // The lines the translation below is for.
-  QStringList translation_source_lines_;
+  // The lyrics the translation below is for.
+  LyricsTranslationStorage::Lyrics translation_source_;
   QStringList translated_lines_;
   QString translation_error_;
   std::optional<quint64> translation_id_;
