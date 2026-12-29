@@ -116,6 +116,7 @@ class LyricsTranslationStorage : public QObject {
   struct WriteState {
     QMutex mutex;
     QString playing_filename;
+    bool save_tags = false;
   };
 
   const SharedPtr<TaggerClient> tagger_client_;

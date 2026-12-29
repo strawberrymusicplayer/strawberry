@@ -221,6 +221,8 @@ void LyricsTranslationStorage::SetType(const Type type, const qint64 max_cache_s
   max_cache_size_ = max_cache_size;
   // Tags which are not written yet are not wanted anymore, they are still in the cache.
   if (type_ != Type::Tags) pending_tags_.clear();
+  QMutexLocker l(&write_state_->mutex);
+  write_state_->save_tags = type_ == Type::Tags;
 
 }
 
@@ -364,10 +366,10 @@ void LyricsTranslationStorage::SavePendingTags() {
       ++it;
       continue;
     }
-    // The file can be played again while the request is waiting for other files.
+    // The file can be played again, or the setting changed, while the request is waiting for other files.
     const auto can_save = [write_state = write_state_, filename = it.key()]() {
       QMutexLocker l(&write_state->mutex);
-      return write_state->playing_filename != filename;
+      return write_state->save_tags && write_state->playing_filename != filename;
     };
     const TaggerReplyPtr reply = tagger_client_->SaveSongLyricsTranslationAsync(it.key(), it.value(), can_save);
     QObject::connect(&*reply, &TaggerReply::Finished, this, [this, text = it.value()](const QString &filename, const TaggerResult &result) {

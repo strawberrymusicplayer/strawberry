@@ -129,6 +129,7 @@ class LyricsTranslationClient : public HttpBaseRequest {
   // The service as saved in the settings and with the translations.
   QString ServiceId() const;
   bool IsIgnored(const LyricsTranslationStorage::Translation &translation) const;
+  void UpdateStorage();
   void StartRequests();
   void SendNextRequest();
   void HandleReply(QNetworkReply *reply, const qsizetype count);

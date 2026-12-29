@@ -68,7 +68,7 @@ LyricsTranslationClient::LyricsTranslationClient(const SharedPtr<NetworkAccessMa
       storage_(new LyricsTranslationStorage(tagger_client, this)),
       translations_cache_(kMaxCachedTranslations) {
 
-  storage_->SetType(config_.storage, static_cast<qint64>(config_.cache_size) * 1024 * 1024);
+  UpdateStorage();
 
 }
 
@@ -240,9 +240,16 @@ bool LyricsTranslationClient::ReloadSettings() {
   Cancel();
   config_ = config;
   translations_cache_.clear();
-  storage_->SetType(config_.storage, static_cast<qint64>(config_.cache_size) * 1024 * 1024);
+  UpdateStorage();
 
   return true;
+
+}
+
+void LyricsTranslationClient::UpdateStorage() {
+
+  // Without the translation nothing is saved, so tags which are not written yet are dropped.
+  storage_->SetType(config_.enabled ? config_.storage : LyricsTranslationStorage::Type::None, static_cast<qint64>(config_.cache_size) * 1024 * 1024);
 
 }
 
