@@ -1195,13 +1195,19 @@ void CollectionBackend::UpdateMTimesOnly(const SongList &songs) {
   QMutexLocker l(db_->Mutex());
   QSqlDatabase db(db_->Connect());
 
+  // Only the songs which still have the URL the scan found are changed, a song which was moved during the scan has another file.
   SqlQuery q(db);
-  q.prepare(QStringLiteral("UPDATE %1 SET mtime = :mtime WHERE ROWID = :id").arg(songs_table_));
+  q.prepare(QStringLiteral("UPDATE %1 SET mtime = :mtime WHERE ROWID = :id AND url IN (:url1, :url2, :url3, :url4)").arg(songs_table_));
 
   ScopedTransaction transaction(&db);
+  if (!transaction.started()) return;
   for (const Song &song : songs) {
     q.BindValue(u":mtime"_s, song.mtime());
     q.BindValue(u":id"_s, song.id());
+    q.BindValue(u":url1"_s, song.url().toString());
+    q.BindValue(u":url2"_s, song.url().toString(QUrl::FullyEncoded));
+    q.BindValue(u":url3"_s, song.url().toEncoded(QUrl::FullyDecoded));
+    q.BindValue(u":url4"_s, song.url().toEncoded(QUrl::FullyEncoded));
     if (!q.Exec()) {
       db_->ReportErrors(q);
       return;

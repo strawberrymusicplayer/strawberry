@@ -2526,6 +2526,39 @@ TEST_F(CollectionBackendTest, ChangeDirPathWithNonBmpCharacters) {
 
 }
 
+// Regression test: a song which was moved during a scan got the modification time of the file the scan found at its old path.
+TEST_F(CollectionBackendTest, UpdateMTimesOnlyKeepsMTimeOfMovedSong) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+  Song moved_song = MakeDummySong(1);
+  moved_song.set_url(QUrl::fromLocalFile(u"/tmp/old/song.flac"_s));
+  // The URL is stored percent-encoded.
+  Song other_song = MakeDummySong(1);
+  other_song.set_url(QUrl::fromLocalFile(u"/tmp/\u00C6 & # 100%/song.flac"_s));
+  backend_->AddOrUpdateSongs(SongList() << moved_song << other_song);
+
+  // The songs as the scan found them.
+  SongList scanned_songs = backend_->GetAllSongs();
+  ASSERT_EQ(2, scanned_songs.count());
+  for (Song &song : scanned_songs) {
+    ASSERT_EQ(1, song.mtime());
+    song.set_mtime(2);
+  }
+
+  const int moved_song_index = scanned_songs.at(0).url() == moved_song.url() ? 0 : 1;
+  const int moved_song_id = scanned_songs.at(moved_song_index).id();
+  const int other_song_id = scanned_songs.at(1 - moved_song_index).id();
+  const QUrl new_url = QUrl::fromLocalFile(u"/tmp/new/song.flac"_s);
+  backend_->SongPathChanged(backend_->GetSongById(moved_song_id), QFileInfo(new_url.toLocalFile()), 1);
+
+  backend_->UpdateMTimesOnly(scanned_songs);
+
+  EXPECT_EQ(new_url, backend_->GetSongById(moved_song_id).url());
+  EXPECT_EQ(1, backend_->GetSongById(moved_song_id).mtime());
+  EXPECT_EQ(2, backend_->GetSongById(other_song_id).mtime());
+
+}
+
 // Songs in several directories are added and updated in one call, songs in a directory that doesn't exist and songs with an ID that doesn't exist are skipped.
 TEST_F(CollectionBackendTest, AddOrUpdateSongsInSeveralDirectories) {
 
