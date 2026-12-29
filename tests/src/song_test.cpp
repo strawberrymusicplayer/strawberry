@@ -104,6 +104,28 @@ TEST(SongTest, AudioFileFilterHasAllExtensions) {
 
 }
 
+// Regression test: other domains which end with the domain of a service, like "mytidal.com", had the source of the service.
+TEST(SongTest, SourceFromURL) {
+
+  const QList<QPair<QString, Song::Source>> domains = QList<QPair<QString, Song::Source>>() << qMakePair(u"tidal.com"_s, Song::Source::Tidal)
+                                                                                            << qMakePair(u"spotify.com"_s, Song::Source::Spotify)
+                                                                                            << qMakePair(u"qobuz.com"_s, Song::Source::Qobuz)
+                                                                                            << qMakePair(u"somafm.com"_s, Song::Source::SomaFM)
+                                                                                            << qMakePair(u"radioparadise.com"_s, Song::Source::RadioParadise);
+
+  for (const QPair<QString, Song::Source> &domain : domains) {
+    EXPECT_EQ(domain.second, Song::SourceFromURL(QUrl(u"https://%1/stream"_s.arg(domain.first)))) << domain.first.toStdString();
+    EXPECT_EQ(domain.second, Song::SourceFromURL(QUrl(u"http://ice1.%1:8000/stream"_s.arg(domain.first)))) << domain.first.toStdString();
+    EXPECT_EQ(Song::Source::Stream, Song::SourceFromURL(QUrl(u"https://my%1/stream"_s.arg(domain.first)))) << domain.first.toStdString();
+    EXPECT_EQ(Song::Source::Stream, Song::SourceFromURL(QUrl(u"https://www.my-%1/stream"_s.arg(domain.first)))) << domain.first.toStdString();
+    EXPECT_EQ(Song::Source::Stream, Song::SourceFromURL(QUrl(u"https://%1.example.com/stream"_s.arg(domain.first)))) << domain.first.toStdString();
+  }
+
+  EXPECT_EQ(Song::Source::Stream, Song::SourceFromURL(QUrl(u"https://example.com/tidal.com"_s)));
+  EXPECT_EQ(Song::Source::Stream, Song::SourceFromURL(QUrl(u"https://com/stream"_s)));
+
+}
+
 TEST(SongTest, ReplaceVariable) {
 
   Song song;

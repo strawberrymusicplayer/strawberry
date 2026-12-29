@@ -1206,6 +1206,11 @@ bool Song::IsSimilar(const Song &other) const {
 
 Song::Source Song::SourceFromURL(const QUrl &url) {
 
+  // The host is the domain or a subdomain of it, not another domain which ends with the same text.
+  const auto is_domain = [host = url.host()](const QLatin1String domain) {
+    return host.endsWith(domain, Qt::CaseInsensitive) && (host.length() == domain.size() || host.at(host.length() - domain.size() - 1) == u'.');
+  };
+
   if (url.isLocalFile()) return Source::LocalFile;
   if (url.scheme() == u"cdda"_s) return Source::CDDA;
   if (url.scheme() == u"subsonic"_s) return Source::Subsonic;
@@ -1215,11 +1220,11 @@ Song::Source Song::SourceFromURL(const QUrl &url) {
   if (url.scheme() == u"qobuz"_s) return Source::Qobuz;
   if (url.scheme() == u"jellyfin"_s) return Source::Jellyfin;
   if (url.scheme() == u"http"_s || url.scheme() == u"https"_s || url.scheme() == u"rtsp"_s) {
-    if (url.host().endsWith("tidal.com"_L1, Qt::CaseInsensitive)) { return Source::Tidal; }
-    if (url.host().endsWith("spotify.com"_L1, Qt::CaseInsensitive)) { return Source::Spotify; }
-    if (url.host().endsWith("qobuz.com"_L1, Qt::CaseInsensitive)) { return Source::Qobuz; }
-    if (url.host().endsWith("somafm.com"_L1, Qt::CaseInsensitive)) { return Source::SomaFM; }
-    if (url.host().endsWith("radioparadise.com"_L1, Qt::CaseInsensitive)) { return Source::RadioParadise; }
+    if (is_domain("tidal.com"_L1)) return Source::Tidal;
+    if (is_domain("spotify.com"_L1)) return Source::Spotify;
+    if (is_domain("qobuz.com"_L1)) return Source::Qobuz;
+    if (is_domain("somafm.com"_L1)) return Source::SomaFM;
+    if (is_domain("radioparadise.com"_L1)) return Source::RadioParadise;
     return Source::Stream;
   }
   else return Source::Unknown;
