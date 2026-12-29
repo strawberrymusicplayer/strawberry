@@ -178,6 +178,8 @@ TEST(ImageUtilsTest, ColorWithContrastKeepsHue) {
   }
   // A color which is already readable is not changed.
   EXPECT_EQ(QColor(Qt::darkBlue), Utilities::ColorWithContrast(QColor(Qt::darkBlue), Qt::white, 4.5F));
+  // No color has this contrast to a medium gray, black has more than white.
+  EXPECT_EQ(QColor(Qt::black), Utilities::ColorWithContrast(QColor(Qt::black), QColor(128, 128, 128), 7.0F));
 
 }
 

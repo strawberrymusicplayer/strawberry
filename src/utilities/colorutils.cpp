@@ -106,7 +106,8 @@ QColor ColorWithContrast(const QColor &color, const QColor &other_color, const f
     }
   }
 
-  return IsColorDark(other_color) ? QColor(Qt::white) : QColor(Qt::black);
+  // The contrast can't be reached with any color, so use the color with the most contrast.
+  return ColorContrast(Qt::white, other_color) > ColorContrast(Qt::black, other_color) ? QColor(Qt::white) : QColor(Qt::black);
 
 }
 
