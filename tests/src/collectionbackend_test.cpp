@@ -675,6 +675,47 @@ TEST_F(CollectionBackendTest, UpdateSongsBySongIDKeepsManualCover) {
 
 }
 
+// Regression test: adding a song of a streaming service to the favorites again cleared its manual cover.
+TEST_F(CollectionBackendTest, AddOrUpdateSongsWithSongIDKeepsManualCover) {
+
+  Song song(Song::Source::Tidal);
+  song.set_song_id(u"song"_s);
+  song.set_title(u"Title"_s);
+  song.set_artist(u"Artist"_s);
+  song.set_album(u"Album"_s);
+  song.set_url(QUrl(u"tidal:song"_s));
+  song.set_directory_id(0);
+  song.set_art_automatic(QUrl(u"https://localhost/cover"_s));
+
+  CollectionBackend backend;
+  backend.Init(database_, nullptr, Song::Source::Tidal, u"tidal_songs"_s);
+  backend.AddOrUpdateSongs(SongList() << song);
+  ASSERT_EQ(1, backend.GetAllSongs().count());
+  const int id = backend.GetAllSongs().constFirst().id();
+
+  const QUrl cover_url = QUrl::fromLocalFile(u"/tmp/cover.jpg"_s);
+  backend.UpdateManualAlbumArt(song.effective_albumartist(), song.album(), cover_url);
+  ASSERT_EQ(cover_url, backend.GetSongById(id).art_manual());
+
+  // The song from the search has no manual cover, and its title was changed on the server.
+  song.set_title(u"New title"_s);
+  QSignalSpy added_spy(&backend, &CollectionBackend::SongsAdded);
+  QSignalSpy changed_spy(&backend, &CollectionBackend::SongsChanged);
+  backend.AddOrUpdateSongs(SongList() << song);
+  EXPECT_EQ(0, added_spy.count());
+  ASSERT_EQ(1, changed_spy.count());
+  const SongList changed_songs = changed_spy.at(0).at(0).value<SongList>();
+  ASSERT_EQ(1, changed_songs.count());
+  EXPECT_EQ(id, changed_songs.at(0).id());
+  EXPECT_EQ(cover_url, changed_songs.at(0).art_manual());
+  ASSERT_EQ(1, backend.GetAllSongs().count());
+  const Song stored_song = backend.GetSongById(id);
+  EXPECT_EQ(u"New title"_s, stored_song.title());
+  EXPECT_EQ(song.art_automatic(), stored_song.art_automatic());
+  EXPECT_EQ(cover_url, stored_song.art_manual());
+
+}
+
 // Regression test: songs of a streaming service were not updated when only their URL or file information changed, for example when their file type was recognized by a newer version.
 TEST_F(CollectionBackendTest, UpdateSongsBySongIDUpdatesFileInformation) {
 

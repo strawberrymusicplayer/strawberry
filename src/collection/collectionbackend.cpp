@@ -905,8 +905,10 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
 
       if (old_song.is_valid() && old_song.id() != -1) {
 
+        // The service doesn't have what the user set, like the manual cover, so it's kept.
         Song new_song = song;
         new_song.set_id(old_song.id());
+        new_song.MergeUserSetData(old_song, true, true);
 
         // Update
         if (!update_song(new_song)) {
