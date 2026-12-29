@@ -27,6 +27,7 @@
 #include <QTemporaryDir>
 #include <QSqlDatabase>
 #include <QSqlError>
+#include <QSqlQuery>
 #include <QSignalSpy>
 
 #include "includes/shared_ptr.h"
@@ -142,16 +143,46 @@ TEST_F(DeviceDatabaseBackendTest, RemoveDeviceWithoutTransactionRemovesNothing) 
   // A transaction which is already open on the same connection makes starting another one fail.
   QSqlDatabase db = database_->Connect();
   ASSERT_TRUE(db.transaction());
+  QSignalSpy spy_error(&*database_, &Database::Error);
   backend_->RemoveDevice(id);
   ASSERT_TRUE(db.commit());
 
   EXPECT_EQ(1, DeviceCount());
   EXPECT_EQ(tables, DeviceTables());
+  // The user is told about it.
+  EXPECT_EQ(1, spy_error.count());
 
   // It can be removed when the transaction can be started.
   backend_->RemoveDevice(id);
   EXPECT_EQ(0, DeviceCount());
   EXPECT_TRUE(DeviceTables().isEmpty()) << DeviceTables().join(u' ').toStdString();
+  EXPECT_EQ(1, spy_error.count());
+
+}
+
+// Regression test: when removing a device couldn't be saved, it was only logged.
+TEST_F(DeviceDatabaseBackendTest, RemoveDeviceReportsFailedCommit) {
+
+  const int id = backend_->AddDevice(device_);
+  ASSERT_NE(-1, id);
+  const QStringList tables = DeviceTables();
+
+  // The foreign key is only checked by the commit, which fails.
+  {
+    QSqlDatabase db = database_->Connect();
+    QSqlQuery q(db);
+    ASSERT_TRUE(q.exec(u"PRAGMA foreign_keys = ON"_s));
+    ASSERT_TRUE(q.exec(u"CREATE TABLE commit_parent (id INTEGER PRIMARY KEY)"_s));
+    ASSERT_TRUE(q.exec(u"CREATE TABLE commit_child (parent_id INTEGER REFERENCES commit_parent (id) DEFERRABLE INITIALLY DEFERRED)"_s));
+    ASSERT_TRUE(q.exec(u"CREATE TRIGGER fail_commit AFTER DELETE ON devices BEGIN INSERT INTO commit_child (parent_id) VALUES (1); END"_s));
+  }
+
+  QSignalSpy spy_error(&*database_, &Database::Error);
+  backend_->RemoveDevice(id);
+
+  EXPECT_EQ(1, spy_error.count());
+  EXPECT_EQ(1, DeviceCount());
+  EXPECT_EQ(tables, DeviceTables());
 
 }
 

@@ -189,7 +189,10 @@ void DeviceDatabaseBackend::RemoveDevice(const int id) {
   QSqlDatabase db(db_->Connect());
 
   ScopedTransaction t(&db);
-  if (!t.started()) return;
+  if (!t.started()) {
+    db_->ReportError(tr("Could not remove the device from the database, the transaction could not be started: %1").arg(t.error()));
+    return;
+  }
 
   // Remove the device from the devices table
   {
@@ -239,7 +242,9 @@ void DeviceDatabaseBackend::RemoveDevice(const int id) {
     }
   }
 
-  t.Commit();
+  if (!t.Commit()) {
+    db_->ReportError(tr("Could not remove the device from the database, the changes could not be saved: %1").arg(t.error()));
+  }
 
 }
 
