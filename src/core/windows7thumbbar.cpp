@@ -27,6 +27,7 @@
 #include <QObject>
 #include <QWidget>
 #include <QList>
+#include <QString>
 #include <QSize>
 #include <QIcon>
 #include <QPixmap>
@@ -115,9 +116,11 @@ void Windows7ThumbBar::SetupButton(const QAction *action, THUMBBUTTON *button) {
     const QPixmap pixmap = action->icon().pixmap(QSize(kIconSize, kIconSize), widget_->devicePixelRatioF());
     button->hIcon = pixmap.isNull() ? nullptr : pixmap.toImage().toHICON();
     button->dwFlags = action->isEnabled() ? THBF_ENABLED : THBF_DISABLED;
-    // szTip holds 260 wchar_t - clamp so a long action text can't overflow the fixed buffer.
-    const int n = std::min<qsizetype>(action->text().length(), 259);
-    action->text().left(n).toWCharArray(button->szTip);
+    // szTip holds 260 wchar_t - clamp so a long tooltip can't overflow the fixed buffer.
+    // The text can have an "&" for the shortcut key, which the tooltip doesn't have.
+    const QString tooltip = action->toolTip();
+    const int n = std::min<qsizetype>(tooltip.length(), 259);
+    tooltip.left(n).toWCharArray(button->szTip);
     button->szTip[n] = L'\0';
 
     if (!action->isVisible()) {
