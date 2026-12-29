@@ -626,6 +626,7 @@ void CollectionBackend::AddOrUpdateSubdirs(const CollectionSubdirectoryList &sub
   QHash<int, QString> directory_paths;
 
   ScopedTransaction transaction(&db);
+  if (!transaction.started()) return;
   for (const CollectionSubdirectory &subdir : subdirs) {
 
     // A scan can finish after the directory is removed, then the subdirectories would be added for a directory which doesn't exist.
@@ -676,6 +677,7 @@ void CollectionBackend::DeleteSubdirs(const CollectionSubdirectoryList &subdirs)
   q.prepare(QStringLiteral("DELETE FROM %1 WHERE directory_id = :id AND path = :path").arg(subdirs_table_));
 
   ScopedTransaction transaction(&db);
+  if (!transaction.started()) return;
   for (const CollectionSubdirectory &subdir : subdirs) {
     q.BindValue(u":id"_s, subdir.directory_id);
     q.BindValue(u":path"_s, subdir.path);
@@ -739,6 +741,7 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
 
   CollectionTask task(task_manager_, tr("Updating %1 database.").arg(Song::TextForSource(source_)));
   ScopedTransaction transaction(&db);
+  if (!transaction.started()) return;
 
   SongList added_songs;
   SongList changed_songs;
@@ -2175,6 +2178,7 @@ void CollectionBackend::UpdateEmbeddedAlbumArtByUrls(const QList<QUrl> &urls, co
     }
 
     ScopedTransaction transaction(&db);
+    if (!transaction.started()) return;
     for (const Song &song : std::as_const(songs)) {
       q.BindValue(u":id"_s, song.id());
       if (!q.Exec()) {
@@ -2445,6 +2449,7 @@ void CollectionBackend::DeleteAll() {
     QMutexLocker l(db_->Mutex());
     QSqlDatabase db(db_->Connect());
     ScopedTransaction t(&db);
+    if (!t.started()) return;
 
     {
       SqlQuery q(db);
@@ -2658,6 +2663,7 @@ void CollectionBackend::UpdateSongsLyrics(const SongList &lyrics_songs, const So
   // Only update the columns of the changed lyrics, so other changes to the songs since they were loaded, like the playcount or the other lyrics, are not overwritten.
   // One transaction for all songs, instead of one for each song.
   ScopedTransaction transaction(&db);
+  if (!transaction.started()) return;
 
   QStringList song_ids;
   for (const bool synced : {false, true}) {

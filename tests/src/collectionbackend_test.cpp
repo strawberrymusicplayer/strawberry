@@ -598,6 +598,77 @@ TEST_F(CollectionBackendTest, DeleteSongsIsNotReportedWithoutTransaction) {
 
 }
 
+// Regression test: the changes were still made when the transaction could not be started, without telling the views about them.
+TEST_F(CollectionBackendTest, NothingIsChangedWithoutTransaction) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+  Song song = MakeDummySong(1);
+  song.set_title(u"Title"_s);
+  song.set_url(QUrl::fromLocalFile(u"/tmp/song.flac"_s));
+  backend_->AddOrUpdateSongs(SongList() << song);
+  const CollectionSubdirectory subdir = Subdir(1, u"/tmp/album"_s);
+  backend_->AddOrUpdateSubdirs(CollectionSubdirectoryList() << subdir);
+  ASSERT_EQ(1, backend_->GetAllSongs().count());
+  ASSERT_EQ(1, backend_->SubdirsInDirectory(1).count());
+
+  Song changed_song = backend_->GetAllSongs().constFirst();
+  changed_song.set_title(u"Changed"_s);
+  changed_song.set_lyrics(u"Lyrics"_s);
+  Song new_song = MakeDummySong(1);
+  new_song.set_url(QUrl::fromLocalFile(u"/tmp/new.flac"_s));
+
+  QSignalSpy spy_added(&*backend_, &CollectionBackend::SongsAdded);
+  QSignalSpy spy_changed(&*backend_, &CollectionBackend::SongsChanged);
+  QSignalSpy spy_reset(&*backend_, &CollectionBackend::DatabaseReset);
+
+  // Another transaction can't be started while this one is open.
+  // It's committed, so changes made without a transaction would be kept.
+  QSqlDatabase db(database_->Connect());
+  const auto call_without_transaction = [this, &db](const std::function<void()> &function) {
+    ASSERT_TRUE(db.transaction());
+    function();
+    ASSERT_TRUE(db.commit());
+    const SongList songs = backend_->GetAllSongs();
+    ASSERT_EQ(1, songs.count());
+    EXPECT_EQ(u"Title"_s, songs.constFirst().title());
+    EXPECT_TRUE(songs.constFirst().lyrics().isEmpty());
+    EXPECT_FALSE(songs.constFirst().art_embedded());
+    const CollectionSubdirectoryList subdirs = backend_->SubdirsInDirectory(1);
+    ASSERT_EQ(1, subdirs.count());
+    EXPECT_EQ(u"/tmp/album"_s, subdirs.constFirst().path);
+  };
+
+  {
+    SCOPED_TRACE("AddOrUpdateSubdirs");
+    call_without_transaction([this]() { backend_->AddOrUpdateSubdirs(CollectionSubdirectoryList() << Subdir(1, u"/tmp/new"_s)); });
+  }
+  {
+    SCOPED_TRACE("UpdateEmbeddedAlbumArtByUrls");
+    call_without_transaction([this, &song]() { backend_->UpdateEmbeddedAlbumArtByUrls(QList<QUrl>() << song.url(), true); });
+  }
+  {
+    SCOPED_TRACE("UpdateSongsLyrics");
+    call_without_transaction([this, &changed_song]() { backend_->UpdateSongsLyrics(SongList() << changed_song, SongList()); });
+  }
+  {
+    SCOPED_TRACE("AddOrUpdateSongs");
+    call_without_transaction([this, &changed_song, &new_song]() { backend_->AddOrUpdateSongs(SongList() << changed_song << new_song); });
+  }
+  {
+    SCOPED_TRACE("DeleteSubdirs");
+    call_without_transaction([this, &subdir]() { backend_->DeleteSubdirs(CollectionSubdirectoryList() << subdir); });
+  }
+  {
+    SCOPED_TRACE("DeleteAll");
+    call_without_transaction([this]() { backend_->DeleteAll(); });
+  }
+
+  EXPECT_EQ(0, spy_added.count());
+  EXPECT_EQ(0, spy_changed.count());
+  EXPECT_EQ(0, spy_reset.count());
+
+}
+
 // Test adding a single song to the database, then getting various information back about it.
 // Regression test: when some of the songs of a streaming service could not be fetched, the songs missing from the results were deleted.
 TEST_F(CollectionBackendTest, UpdateSongsBySongIDKeepsMissingSongs) {
