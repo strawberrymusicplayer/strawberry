@@ -2404,6 +2404,60 @@ TEST_F(CollectionModelTest, AlbumThumbnailIsFromRemainingDiscWhenDiscIsRemoved) 
 
 }
 
+// Regression test: with the size of the pixmap cache set to 0, a thumbnail couldn't be cached, so it was loaded again each time it was drawn, and never shown.
+TEST_F(CollectionModelTest, ThumbnailIsShownWithCacheSizeZero) {
+
+  ASSERT_TRUE(temp_dir_.isValid());
+  const QString cover_filename = temp_dir_.path() + u"/cover.png"_s;
+  QImage cover(100, 100, QImage::Format_ARGB32);
+  cover.fill(Qt::red);
+  ASSERT_TRUE(cover.save(cover_filename));
+
+  const int previous_cache_limit = QPixmapCache::cacheLimit();
+  const auto restore_settings = qScopeGuard([previous_cache_limit]() {
+    Settings s;
+    s.beginGroup(CollectionSettings::kSettingsGroup);
+    s.remove(CollectionSettings::kSettingsCacheSize);
+    s.endGroup();
+    QPixmapCache::setCacheLimit(previous_cache_limit);
+  });
+  {
+    Settings s;
+    s.beginGroup(CollectionSettings::kSettingsGroup);
+    s.setValue(CollectionSettings::kSettingsCacheSize, 0);
+    s.endGroup();
+  }
+
+  QPixmapCache::clear();
+  const SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>());
+  model_ = make_unique<CollectionModel>(backend_, albumcover_loader);
+  collection_filter_ = model_->filter();
+  EXPECT_EQ(CollectionSettings::kSettingsCacheSizeMinimumKB, QPixmapCache::cacheLimit());
+  model_->SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::Album));
+
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_mtime(0);
+  song.set_ctime(0);
+  song.set_art_manual(QUrl::fromLocalFile(cover_filename));
+  AddSong(song);
+  ASSERT_EQ(1, model_->container_nodes(0).count());
+  const QPersistentModelIndex album_index = model_->ItemToIndex(model_->container_nodes(0).first());
+
+  // Get the thumbnail again when the model informs of it, like a view does.
+  QSignalSpy spy_loaded(&*albumcover_loader, &AlbumCoverLoader::AlbumCoverLoaded);
+  QObject::connect(&*model_, &CollectionModel::dataChanged, &*model_, [&album_index]() { album_index.data(Qt::DecorationRole); });
+  album_index.data(Qt::DecorationRole);
+  ASSERT_TRUE(spy_loaded.wait(10000));
+  spy_loaded.wait(500);
+
+  EXPECT_EQ(1, spy_loaded.count());
+  const QImage image = album_index.data(Qt::DecorationRole).value<QPixmap>().toImage();
+  ASSERT_FALSE(image.isNull());
+  EXPECT_EQ(QColor(Qt::red), image.pixelColor(image.width() / 2, image.height() / 2));
+
+}
+
 // Regression test: the pixmap cache, which is shared with the other models and views, was cleared every time a model was created or the settings were reloaded without the disk cache.
 TEST_F(CollectionModelTest, PixmapCacheOfOthersIsKeptWhenSettingsAreReloaded) {
 

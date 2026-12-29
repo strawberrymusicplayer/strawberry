@@ -242,7 +242,8 @@ void CollectionModel::ReloadSettings() {
   const bool use_sort_tags = settings.value(CollectionSettings::kUseSortTags, CollectionSettings::kDefaultUseSortTags).toBool();
 
   use_disk_cache_ = settings.value(CollectionSettings::kSettingsDiskCacheEnable, CollectionSettings::kDefaultSettingsDiskCacheEnable).toBool();
-  QPixmapCache::setCacheLimit(static_cast<int>(MaximumCacheSize(&settings, CollectionSettings::kSettingsCacheSize, CollectionSettings::kSettingsCacheSizeUnit, CollectionSettings::kSettingsCacheSizeDefault) / 1024));
+  const qint64 cache_size_kb = MaximumCacheSize(&settings, CollectionSettings::kSettingsCacheSize, CollectionSettings::kSettingsCacheSizeUnit, CollectionSettings::kSettingsCacheSizeDefault) / 1024;
+  QPixmapCache::setCacheLimit(static_cast<int>(std::max<qint64>(cache_size_kb, CollectionSettings::kSettingsCacheSizeMinimumKB)));
   if (icon_disk_cache_) {
     icon_disk_cache_->setMaximumCacheSize(MaximumCacheSize(&settings, CollectionSettings::kSettingsDiskCacheSize, CollectionSettings::kSettingsDiskCacheSizeUnit, CollectionSettings::kSettingsDiskCacheSizeDefault));
   }
