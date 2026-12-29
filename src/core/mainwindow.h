@@ -238,7 +238,6 @@ class MainWindow : public QMainWindow, public PlatformInterface {
 
   void PlayingWidgetPositionChanged(const bool above_status_bar);
 
-
   void ShowCoverManager();
   void ShowEqualizer();
 
