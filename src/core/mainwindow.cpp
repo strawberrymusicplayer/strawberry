@@ -2173,7 +2173,7 @@ void MainWindow::ShowPlaylistContextMenu(const QPoint global_pos, const QModelIn
   int in_skipped = 0;
   int not_in_skipped = 0;
   int local_songs = 0;
-  int streaming_songs = 0;
+  int fetchable_songs = 0;
 
   for (const QModelIndex &idx : selection) {
 
@@ -2187,8 +2187,8 @@ void MainWindow::ShowPlaylistContextMenu(const QPoint global_pos, const QModelIn
       ++local_songs;
     }
 
-    if (item->EffectiveMetadata().is_stream_service()) {
-      ++streaming_songs;
+    if (CanFetchStreamingMetadata(item->EffectiveMetadata().source())) {
+      ++fetchable_songs;
     }
 
     if (item->EffectiveMetadata().has_cue()) {
@@ -2219,8 +2219,8 @@ void MainWindow::ShowPlaylistContextMenu(const QPoint global_pos, const QModelIn
   playlist_rescan_songs_->setEnabled(local_songs > 0 && editable > 0);
   playlist_rescan_songs_->setVisible(local_songs > 0 && editable > 0);
 
-  playlist_fetch_metadata_->setEnabled(streaming_songs > 0);
-  playlist_fetch_metadata_->setVisible(streaming_songs > 0);
+  playlist_fetch_metadata_->setEnabled(fetchable_songs > 0);
+  playlist_fetch_metadata_->setVisible(fetchable_songs > 0);
 
   ui_->action_add_files_to_transcoder->setEnabled(local_songs > 0 && editable > 0);
   ui_->action_add_files_to_transcoder->setVisible(local_songs > 0 && editable > 0);
@@ -3919,6 +3919,24 @@ void MainWindow::FocusSearchField() {
 
 }
 
+bool MainWindow::CanFetchStreamingMetadata(const Song::Source source) const {
+
+  switch (source) {
+#ifdef HAVE_QOBUZ
+    case Song::Source::Qobuz:
+#endif
+#ifdef HAVE_SPOTIFY
+    case Song::Source::Spotify:
+#endif
+#if defined(HAVE_QOBUZ) || defined(HAVE_SPOTIFY)
+      return app_->streaming_services()->ServiceBySource(source) != nullptr;
+#endif
+    default:
+      return false;
+  }
+
+}
+
 void MainWindow::FetchStreamingMetadata() {
 
   const QModelIndexList proxy_indexes = ui_->playlist->view()->selectionModel()->selectedRows();
@@ -3929,6 +3947,7 @@ void MainWindow::FetchStreamingMetadata() {
     if (!item) continue;
 
     const Song &song = item->EffectiveMetadata();
+    if (!CanFetchStreamingMetadata(song.source())) continue;
     const QPersistentModelIndex persistent_index = QPersistentModelIndex(source_index);
     QString track_id;
 

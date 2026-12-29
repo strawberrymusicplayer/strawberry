@@ -341,6 +341,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   void SetToggleScrobblingIcon(const bool value);
 
   bool IsActivePlaylistCurrentRow(const int row) const;
+  bool CanFetchStreamingMetadata(const Song::Source source) const;
   QModelIndex PlaylistMenuIndex() const;
 
   static void SetColumnValue(Playlist *playlist, const QList<QPersistentModelIndex> &source_indexes, const Playlist::Column column, const QVariant &value, const int edited_row = -1);
