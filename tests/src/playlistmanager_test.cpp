@@ -2896,7 +2896,10 @@ TEST_F(PlaylistManagerTest, ContextMenuDoesNotCancelRenamingTab) {
     QCoreApplication::sendEvent(editor, &event);
     QMenu *menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
     ASSERT_NE(nullptr, menu);
-    QAction *action_paste = menu->findChild<QAction*>(u"edit-paste"_s);
+    // Found by the text, which can have the shortcut after it, the object name is only set since Qt 6.8.
+    const QList<QAction*> actions = menu->actions();
+    const QList<QAction*>::const_iterator it = std::find_if(actions.cbegin(), actions.cend(), [](const QAction *action) { return action->text().startsWith(QLineEdit::tr("&Paste")); });
+    QAction *action_paste = it == actions.cend() ? nullptr : *it;
     if (action_paste) action_paste->trigger();
     menu->close();
     ASSERT_NE(nullptr, action_paste);
