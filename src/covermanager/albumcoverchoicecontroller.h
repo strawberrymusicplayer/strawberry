@@ -120,7 +120,9 @@ class AlbumCoverChoiceController : public QWidget {
 
   static QStringList CoverFilesOutsideCache(const SongList &songs);
 
-  std::optional<ConfirmedCoverFiles> ConfirmDeleteCover(const SongList &songs);
+  QStringList CoverFilesOfOtherDiscs(const SongList &songs) const;
+
+  std::optional<ConfirmedCoverFiles> ConfirmDeleteCover(const SongList &songs, const SongList &other_deleted_songs = SongList());
 
   bool CanDeleteCovers(const SongList &songs, const ConfirmedCoverFiles &confirmed_files);
 
@@ -150,7 +152,7 @@ class AlbumCoverChoiceController : public QWidget {
 
   void SaveCoverEmbeddedToCollectionSongs(const Song &song, const AlbumCoverImageResult &result);
   void SaveCoverEmbeddedToCollectionSongs(const Song &song, const QString &cover_filename, const QByteArray &image_data = QByteArray(), const QString &mime_type = QString());
-  void SaveCoverEmbeddedToCollectionSongs(const QString &effective_albumartist, const QString &effective_album, const QString &cover_filename, const QByteArray &image_data = QByteArray(), const QString &mime_type = QString());
+  void SaveCoverEmbeddedToCollectionSongs(const QString &effective_albumartist, const QString &effective_album, const int disc, const QString &cover_filename, const QByteArray &image_data = QByteArray(), const QString &mime_type = QString());
   void SaveCoverEmbeddedToSong(const Song &song, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type = QString());
 
   static bool CanAcceptDrag(const QDragEnterEvent *e);

@@ -808,6 +808,7 @@ TEST_F(AlbumCoverChoiceControllerTest, ConfirmDeleteCoverAsksForFilesOutsideCach
   cache_song.set_art_manual(QUrl::fromLocalFile(cache_cover));
 
   AlbumCoverChoiceController controller;
+  controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader_, make_shared<CurrentAlbumCoverLoader>(albumcover_loader_), make_shared<CoverProviders>(), make_shared<StreamingServices>());
 
   {
     DeleteConfirmationAnswer answer(QDialogButtonBox::Cancel);
@@ -874,6 +875,65 @@ TEST_F(AlbumCoverChoiceControllerTest, DeleteCoverOnlyDeletesConfirmedFilesOutsi
   database_->Close();
 
   QStandardPaths::setTestModeEnabled(false);
+
+}
+
+// The discs of an album can share a cover file, it's kept when the cover is deleted for one disc, and deleted when the covers of all the discs using it are deleted.
+TEST_F(AlbumCoverChoiceControllerTest, DeleteCoverKeepsFileOfOtherDisc) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString album_cover = temp_dir.filePath(u"cover.jpg"_s);
+
+  collection_backend_->AddDirectory(temp_dir.path());
+  SongList songs;
+  for (int disc = 1; disc <= 2; ++disc) {
+    Song song(Song::Source::Collection);
+    song.Init(u"Title %1"_s.arg(disc), u"Artist"_s, u"Album"_s, 1'000'000'000LL);
+    song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"%1.flac"_s.arg(disc))));
+    song.set_directory_id(1);
+    song.set_disc(disc);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    song.set_art_manual(QUrl::fromLocalFile(album_cover));
+    song.set_valid(true);
+    songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(songs);
+  songs = collection_backend_->GetAlbumSongs(u"Artist"_s, u"Album"_s);
+  ASSERT_EQ(2, songs.count());
+
+  AlbumCoverChoiceController controller;
+  controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader_, make_shared<CurrentAlbumCoverLoader>(albumcover_loader_), make_shared<CoverProviders>(), make_shared<StreamingServices>());
+
+  // The covers of both discs are deleted, either at once, or the other disc is already being deleted.
+  for (const bool at_once : {true, false}) {
+    ASSERT_TRUE(CreateImage(Qt::red).save(album_cover, "JPG"));
+    DeleteConfirmationAnswer answer(QDialogButtonBox::Yes);
+    const std::optional<ConfirmedCoverFiles> confirmed_files = at_once ? controller.ConfirmDeleteCover(songs) : controller.ConfirmDeleteCover(SongList() << songs.at(1), SongList() << songs.at(0));
+    ASSERT_TRUE(confirmed_files.has_value());
+    EXPECT_EQ(1, answer.shown());
+    Song song = songs.at(1);
+    EXPECT_TRUE(controller.DeleteCover(song, true, *confirmed_files));
+    EXPECT_FALSE(QFile::exists(album_cover));
+    QCoreApplication::processEvents();
+    collection_backend_->UpdateManualAlbumArt(u"Artist"_s, u"Album"_s, 2, QUrl::fromLocalFile(album_cover));
+  }
+
+  // The user is not asked about the file, since it's not deleted.
+  ASSERT_TRUE(CreateImage(Qt::red).save(album_cover, "JPG"));
+  DeleteConfirmationAnswer answer(QDialogButtonBox::Yes);
+  const std::optional<ConfirmedCoverFiles> confirmed_files = controller.ConfirmDeleteCover(SongList() << songs.at(0));
+  ASSERT_TRUE(confirmed_files.has_value());
+  EXPECT_EQ(0, answer.shown());
+  Song song = songs.at(0);
+  EXPECT_TRUE(controller.DeleteCover(song, true, *confirmed_files));
+  QCoreApplication::processEvents();
+  EXPECT_TRUE(QFile::exists(album_cover));
+  EXPECT_TRUE(collection_backend_->GetSongById(songs.at(0).id()).art_unset());
+  EXPECT_FALSE(collection_backend_->GetSongById(songs.at(1).id()).art_unset());
+  EXPECT_EQ(QUrl::fromLocalFile(album_cover), collection_backend_->GetSongById(songs.at(1).id()).art_manual());
 
 }
 

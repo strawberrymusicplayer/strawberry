@@ -2348,7 +2348,7 @@ TEST_F(CollectionModelTest, ThumbnailIsLoadedAgainWhenCoverIsSavedToSameFile) {
 
   cover.fill(Qt::blue);
   ASSERT_TRUE(cover.save(cover_filename));
-  backend_->UpdateManualAlbumArt(song.effective_albumartist(), song.album(), QUrl::fromLocalFile(cover_filename));
+  backend_->UpdateManualAlbumArt(song.effective_albumartist(), song.album(), song.disc(), QUrl::fromLocalFile(cover_filename));
   Drain();
 
   EXPECT_EQ(QColor(Qt::blue), thumbnail_color());
@@ -2417,7 +2417,7 @@ TEST_F(CollectionModelTest, ThumbnailIsLoadedAgainInOtherGroupingWhenCoverChange
   ASSERT_EQ(QColor(Qt::red), thumbnail_color());
   cover.fill(Qt::blue);
   ASSERT_TRUE(cover.save(cover_filename));
-  backend_->UpdateManualAlbumArt(song.effective_albumartist(), song.album(), QUrl::fromLocalFile(cover_filename));
+  backend_->UpdateManualAlbumArt(song.effective_albumartist(), song.album(), song.disc(), QUrl::fromLocalFile(cover_filename));
   Drain();
   ASSERT_EQ(QColor(Qt::blue), thumbnail_color());
 
@@ -2799,7 +2799,9 @@ TEST_F(CollectionModelTest, ThumbnailsOfCompilationWithoutAlbumArtistAreLoadedAg
   ASSERT_EQ(QList<QColor>() << QColor(Qt::red), thumbnail_colors());
   cover.fill(Qt::blue);
   ASSERT_TRUE(cover.save(cover_filename));
-  backend_->UpdateManualAlbumArt(QString(), u"Compilation cover album"_s, QUrl::fromLocalFile(cover_filename));
+  for (const int disc : {1, 2}) {
+    backend_->UpdateManualAlbumArt(QString(), u"Compilation cover album"_s, disc, QUrl::fromLocalFile(cover_filename));
+  }
   Drain();
   ASSERT_EQ(QList<QColor>() << QColor(Qt::blue), thumbnail_colors());
 

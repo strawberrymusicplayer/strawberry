@@ -21,6 +21,8 @@
 
 #include <memory>
 #include <functional>
+#include <algorithm>
+#include <utility>
 #include <optional>
 
 #include "gtest_include.h"
@@ -774,7 +776,7 @@ TEST_F(CollectionBackendTest, UpdateSongsBySongIDKeepsManualCover) {
   const int id = backend_->GetAllSongs().constFirst().id();
 
   const QUrl cover_url = QUrl::fromLocalFile(u"/tmp/cover.jpg"_s);
-  backend_->UpdateManualAlbumArt(song.effective_albumartist(), song.album(), cover_url);
+  backend_->UpdateManualAlbumArt(song.effective_albumartist(), song.album(), song.disc(), cover_url);
   ASSERT_EQ(cover_url, backend_->GetSongById(id).art_manual());
 
   // Nothing changed on the server.
@@ -820,7 +822,7 @@ TEST_F(CollectionBackendTest, AddOrUpdateSongsWithSongIDKeepsManualCover) {
   const int id = backend.GetAllSongs().constFirst().id();
 
   const QUrl cover_url = QUrl::fromLocalFile(u"/tmp/cover.jpg"_s);
-  backend.UpdateManualAlbumArt(song.effective_albumartist(), song.album(), cover_url);
+  backend.UpdateManualAlbumArt(song.effective_albumartist(), song.album(), song.disc(), cover_url);
   ASSERT_EQ(cover_url, backend.GetSongById(id).art_manual());
 
   // The song from the search has no manual cover, and its title was changed on the server.
@@ -1092,14 +1094,14 @@ TEST_F(SingleSong, UpdateEmbeddedAlbumArtKeepsArtUnset) {
   AddDummySong();
   if (HasFatalFailure()) return;
 
-  backend_->UnsetAlbumArt(song_.effective_albumartist(), song_.album());
-  backend_->UpdateEmbeddedAlbumArt(song_.effective_albumartist(), song_.album(), false);
+  backend_->UnsetAlbumArt(song_.effective_albumartist(), song_.album(), song_.disc());
+  backend_->UpdateEmbeddedAlbumArt(song_.effective_albumartist(), song_.album(), song_.disc(), false);
   Song song = backend_->GetSongById(1);
   EXPECT_FALSE(song.art_embedded());
   EXPECT_TRUE(song.art_unset());
 
   // Embedding a cover sets the cover again.
-  backend_->UpdateEmbeddedAlbumArt(song_.effective_albumartist(), song_.album(), true);
+  backend_->UpdateEmbeddedAlbumArt(song_.effective_albumartist(), song_.album(), song_.disc(), true);
   song = backend_->GetSongById(1);
   EXPECT_TRUE(song.art_embedded());
   EXPECT_FALSE(song.art_unset());
@@ -2758,7 +2760,7 @@ TEST_F(CollectionBackendTest, AlbumArtOfAlbumsWithoutAlbumArtist) {
 
   const QUrl cover_url = QUrl::fromLocalFile(u"/tmp/cover.jpg"_s);
   QSignalSpy changed_spy(&*backend_, &CollectionBackend::SongsChanged);
-  backend_->UpdateManualAlbumArt(QString(), u"Album"_s, cover_url);
+  backend_->UpdateManualAlbumArt(QString(), u"Album"_s, -1, cover_url);
   ASSERT_EQ(1, changed_spy.count());
   EXPECT_EQ(2, changed_spy.first().first().value<SongList>().count());
 
@@ -2767,24 +2769,79 @@ TEST_F(CollectionBackendTest, AlbumArtOfAlbumsWithoutAlbumArtist) {
   EXPECT_EQ(cover_url, backend_->GetSongById(2).art_manual());
   EXPECT_TRUE(backend_->GetSongById(3).art_manual().isEmpty());
 
-  backend_->UpdateEmbeddedAlbumArt(QString(), u"Album"_s, true);
+  backend_->UpdateEmbeddedAlbumArt(QString(), u"Album"_s, -1, true);
   EXPECT_TRUE(backend_->GetSongById(1).art_embedded());
   EXPECT_TRUE(backend_->GetSongById(2).art_embedded());
   EXPECT_FALSE(backend_->GetSongById(3).art_embedded());
 
-  backend_->UnsetAlbumArt(QString(), u"Album"_s);
+  backend_->UnsetAlbumArt(QString(), u"Album"_s, -1);
   EXPECT_TRUE(backend_->GetSongById(1).art_unset());
   EXPECT_TRUE(backend_->GetSongById(2).art_unset());
   EXPECT_FALSE(backend_->GetSongById(3).art_unset());
 
-  backend_->ClearAlbumArt(QString(), u"Album"_s, false);
+  backend_->ClearAlbumArt(QString(), u"Album"_s, -1, false);
   EXPECT_FALSE(backend_->GetSongById(1).art_unset());
   EXPECT_FALSE(backend_->GetSongById(2).art_unset());
 
   // An album without an artist is listed without an album artist too.
-  backend_->UpdateManualAlbumArt(QString(), u"No Artist"_s, cover_url);
+  backend_->UpdateManualAlbumArt(QString(), u"No Artist"_s, -1, cover_url);
   EXPECT_EQ(cover_url, backend_->GetSongById(4).art_manual());
   EXPECT_TRUE(backend_->GetSongById(3).art_manual().isEmpty());
+
+}
+
+// The discs of an album are listed separately in the cover manager, and the cover is only updated for the disc, songs without a disc number have their own cover.
+TEST_F(CollectionBackendTest, AlbumArtIsUpdatedForDisc) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+
+  const QList<int> discs = QList<int>() << -1 << 1 << 2 << 10;
+  SongList songs;
+  for (const int disc : discs) {
+    Song song = MakeDummySong(1);
+    song.set_title(QStringLiteral("Title %1").arg(disc));
+    song.set_artist(u"Artist"_s);
+    song.set_album(u"Album"_s);
+    song.set_disc(disc);
+    song.set_url(QUrl::fromLocalFile(QStringLiteral("/tmp/%1.flac").arg(disc)));
+    songs << song;
+  }
+  backend_->AddOrUpdateSongs(songs);
+
+  const CollectionBackend::AlbumList albums = backend_->GetAllAlbums();
+  ASSERT_EQ(discs.count(), albums.count());
+  for (qsizetype i = 0; i < discs.count(); ++i) {
+    EXPECT_EQ(discs.at(i), albums.at(i).disc);
+    EXPECT_EQ(1, albums.at(i).urls.count());
+    const SongList disc_songs = backend_->GetAlbumDiscSongs(u"Artist"_s, u"Album"_s, discs.at(i));
+    ASSERT_EQ(1, disc_songs.count());
+    EXPECT_EQ(discs.at(i), disc_songs.first().disc());
+  }
+  EXPECT_EQ(discs.count(), backend_->GetAlbumSongs(u"Artist"_s, u"Album"_s).count());
+
+  const QUrl cover_url = QUrl::fromLocalFile(u"/tmp/cover.jpg"_s);
+  for (int i = 0; i < discs.count(); ++i) {
+    // The disc number 0 is the same as no disc number.
+    const int disc = std::max(0, discs.at(i));
+    QSignalSpy changed_spy(&*backend_, &CollectionBackend::SongsChanged);
+    backend_->UpdateManualAlbumArt(u"Artist"_s, u"Album"_s, disc, cover_url);
+    backend_->UpdateEmbeddedAlbumArt(u"Artist"_s, u"Album"_s, disc, true);
+    for (int j = 0; j < discs.count(); ++j) {
+      const Song song = backend_->GetSongById(j + 1);
+      EXPECT_EQ(i == j, song.art_manual() == cover_url) << i << " " << j;
+      EXPECT_EQ(i == j, song.art_embedded()) << i << " " << j;
+    }
+    backend_->UnsetAlbumArt(u"Artist"_s, u"Album"_s, disc);
+    for (int j = 0; j < discs.count(); ++j) {
+      EXPECT_EQ(i == j, backend_->GetSongById(j + 1).art_unset()) << i << " " << j;
+    }
+    backend_->ClearAlbumArt(u"Artist"_s, u"Album"_s, disc, false);
+    EXPECT_FALSE(backend_->GetSongById(i + 1).art_unset());
+    ASSERT_EQ(4, changed_spy.count());
+    for (const QList<QVariant> &arguments : std::as_const(changed_spy)) {
+      EXPECT_EQ(1, arguments.first().value<SongList>().count());
+    }
+  }
 
 }
 
@@ -2836,7 +2893,7 @@ TEST_F(CollectionBackendTest, UpdateEmbeddedAlbumArtByUrlsOnlyUpdatesThoseSongs)
   EXPECT_FALSE(backend_->GetSongById(2).art_unset());
 
   // Removing the embedded cover keeps art_unset.
-  backend_->UnsetAlbumArt(QString(), u"Album"_s);
+  backend_->UnsetAlbumArt(QString(), u"Album"_s, -1);
   backend_->UpdateEmbeddedAlbumArtByUrls(QList<QUrl>() << QUrl::fromLocalFile(u"/tmp/1.flac"_s), false);
   EXPECT_FALSE(backend_->GetSongById(1).art_embedded());
   EXPECT_TRUE(backend_->GetSongById(1).art_unset());
@@ -3141,14 +3198,14 @@ TEST_F(CollectionBackendTest, SongsAddedWithoutAlbumAreChanged) {
   }
 
   const QUrl cover_url = QUrl::fromLocalFile(u"/tmp/cover.png"_s);
-  backend_->UpdateManualAlbumArt(added_song.effective_albumartist(), added_song.album(), cover_url);
+  backend_->UpdateManualAlbumArt(added_song.effective_albumartist(), added_song.album(), added_song.disc(), cover_url);
   EXPECT_EQ(cover_url, backend_->GetSongById(song_id).art_manual());
-  backend_->UpdateEmbeddedAlbumArt(added_song.effective_albumartist(), added_song.album(), true);
+  backend_->UpdateEmbeddedAlbumArt(added_song.effective_albumartist(), added_song.album(), added_song.disc(), true);
   EXPECT_TRUE(backend_->GetSongById(song_id).art_embedded());
-  backend_->ClearAlbumArt(added_song.effective_albumartist(), added_song.album(), false);
+  backend_->ClearAlbumArt(added_song.effective_albumartist(), added_song.album(), added_song.disc(), false);
   EXPECT_TRUE(backend_->GetSongById(song_id).art_manual().isEmpty());
   EXPECT_FALSE(backend_->GetSongById(song_id).art_embedded());
-  backend_->UnsetAlbumArt(added_song.effective_albumartist(), added_song.album());
+  backend_->UnsetAlbumArt(added_song.effective_albumartist(), added_song.album(), added_song.disc());
   EXPECT_TRUE(backend_->GetSongById(song_id).art_unset());
 
   // The song with an album is not changed.

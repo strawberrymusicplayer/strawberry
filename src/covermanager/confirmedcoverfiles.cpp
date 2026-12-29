@@ -29,7 +29,8 @@
 
 #include "confirmedcoverfiles.h"
 
-ConfirmedCoverFiles::ConfirmedCoverFiles(const QStringList &filenames) {
+// The shared files are the cover files also used by other discs of the album, which are kept when the cover is deleted.
+ConfirmedCoverFiles::ConfirmedCoverFiles(const QStringList &filenames, const QStringList &shared_filenames) : shared_files_(shared_filenames) {
 
   for (const QString &filename : filenames) {
     files_.insert(filename, ContentHash(filename));

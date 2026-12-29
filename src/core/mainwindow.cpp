@@ -3666,8 +3666,8 @@ void MainWindow::DeleteCover() {
     confirmed_files = album_cover_choice_controller_->ConfirmDeleteCover(SongList() << song);
     if (!confirmed_files) return;
     // The current song can change while the user is asked, then the cover of the song the user was asked about is deleted.
-    // When the cover of the album changed, like when a fetched cover was saved, the user is asked again about the new cover.
-    if (!song_.IsOnSameAlbum(song) || song_.IsArtEqual(song)) break;
+    // When the cover of the disc changed, like when a fetched cover was saved, the user is asked again about the new cover.
+    if (!song_.IsOnSameAlbum(song) || !song_.IsOnSameDisc(song) || song_.IsArtEqual(song)) break;
     song = song_;
   }
   album_cover_choice_controller_->DeleteCover(song, true, *confirmed_files);

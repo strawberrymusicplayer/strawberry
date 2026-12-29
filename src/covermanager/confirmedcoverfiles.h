@@ -28,17 +28,20 @@
 class ConfirmedCoverFiles {
  public:
   ConfirmedCoverFiles() = default;
-  explicit ConfirmedCoverFiles(const QStringList &filenames);
+  explicit ConfirmedCoverFiles(const QStringList &filenames, const QStringList &shared_filenames = QStringList());
 
   bool contains(const QString &filename) const;
 
   bool contains(const QString &filename, const QByteArray &content_hash) const;
+
+  bool is_shared(const QString &filename) const { return shared_files_.contains(filename); }
 
   static QByteArray ContentHash(const QString &filename);
 
  private:
 
   QMap<QString, QByteArray> files_;
+  QStringList shared_files_;
 };
 
 #endif  // CONFIRMEDCOVERFILES_H

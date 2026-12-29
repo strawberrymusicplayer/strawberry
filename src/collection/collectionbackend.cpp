@@ -1503,9 +1503,28 @@ SongList CollectionBackend::GetAlbumSongs(const QString &effective_albumartist, 
   QSqlDatabase db(db_->Connect());
   QMutexLocker l(db_->Mutex());
 
-  // The album is matched like when the album art is updated, the songs of compilations are included, so the cover can be saved to them too.
+  // The album is matched like when the album art is updated, the songs of compilations are included, but the songs of all discs.
   CollectionQuery query(db, songs_table_);
   query.AddAlbumRequirement(effective_albumartist, album);
+
+  SongList songs;
+  if (!ExecCollectionQuery(&query, songs)) {
+    ReportErrors(query);
+  }
+
+  return songs;
+
+}
+
+// The songs of the album with the disc number, or without a disc number, matched like when the album art is updated.
+SongList CollectionBackend::GetAlbumDiscSongs(const QString &effective_albumartist, const QString &album, const int disc) {
+
+  QSqlDatabase db(db_->Connect());
+  QMutexLocker l(db_->Mutex());
+
+  CollectionQuery query(db, songs_table_);
+  query.AddAlbumRequirement(effective_albumartist, album);
+  query.AddDiscRequirement(disc);
 
   SongList songs;
   if (!ExecCollectionQuery(&query, songs)) {
@@ -1972,7 +1991,7 @@ CollectionBackend::AlbumList CollectionBackend::GetAlbums(const QString &artist,
   QSqlDatabase db(db_->Connect());
 
   CollectionQuery query(db, songs_table_);
-  query.SetColumnSpec(u"url, filetype, cue_path, effective_albumartist, album, compilation_effective, art_embedded, art_automatic, art_manual, art_unset"_s);
+  query.SetColumnSpec(u"url, filetype, cue_path, effective_albumartist, album, compilation_effective, art_embedded, art_automatic, art_manual, art_unset, disc"_s);
   query.SetOrderBy(u"effective_albumartist, album, url"_s);
 
   if (compilation_required) {
@@ -2026,9 +2045,12 @@ CollectionBackend::AlbumList CollectionBackend::GetAlbums(const QString &artist,
     }
 
     album_info.art_unset = query.Value(9).toBool();
+    album_info.disc = query.Value(10).toInt();
 
     // Songs from CUE sheets are listed as a separate album, the cover can't be embedded in them like for the songs in their own files, and the album only has the CUE sheet of its first song.
-    const QStringList key = QStringList() << album_info.album_artist << album_info.album << filetype << (album_info.cue_path.isEmpty() ? QString() : u"cue"_s);
+    // The discs of an album are listed separately, since each disc has its own cover, the disc number is padded, so the discs are sorted by number.
+    const QString disc = QString::number(std::max(0, album_info.disc)).rightJustified(10, u'0');
+    const QStringList key = QStringList() << album_info.album_artist << album_info.album << disc << filetype << (album_info.cue_path.isEmpty() ? QString() : u"cue"_s);
 
     if (albums.contains(key)) {
       albums[key].urls.append(url);
@@ -2044,24 +2066,25 @@ CollectionBackend::AlbumList CollectionBackend::GetAlbums(const QString &artist,
 
 }
 
-QString CollectionBackend::AlbumWhereClause(const QString &effective_albumartist) {
+QString CollectionBackend::AlbumWhereClause(const QString &effective_albumartist, const int disc) {
 
   // Albums without an album artist are compilations or albums without an artist, they are listed like that by GetAlbums(), so the cover manager updates them without an album artist.
   if (effective_albumartist.isEmpty()) {
-    return QLatin1String(CollectionQuery::kNoAlbumArtistWhereClause) + " AND album = :album"_L1;
+    return QLatin1String(CollectionQuery::kNoAlbumArtistWhereClause) + " AND album = :album AND "_L1 + CollectionQuery::DiscWhereClause(disc);
   }
 
-  return u"effective_albumartist = :effective_albumartist AND album = :album"_s;
+  return "effective_albumartist = :effective_albumartist AND album = :album AND "_L1 + CollectionQuery::DiscWhereClause(disc);
 
 }
 
-SongList CollectionBackend::GetAlbumSongsForArtUpdate(const QSqlDatabase &db, const QString &effective_albumartist, const QString &album) {
+SongList CollectionBackend::GetAlbumSongsForArtUpdate(const QSqlDatabase &db, const QString &effective_albumartist, const QString &album, const int disc) {
 
   SongList songs;
 
   CollectionQuery q(db, songs_table_);
   q.SetColumnSpec(Song::kRowIdColumnSpec);
   q.AddAlbumRequirement(effective_albumartist, album);
+  q.AddDiscRequirement(disc);
   if (!q.Exec()) {
     ReportErrors(q);
     return songs;
@@ -2076,13 +2099,13 @@ SongList CollectionBackend::GetAlbumSongsForArtUpdate(const QSqlDatabase &db, co
 
 }
 
-void CollectionBackend::UpdateEmbeddedAlbumArtAsync(const QString &effective_albumartist, const QString &album, const bool art_embedded) {
+void CollectionBackend::UpdateEmbeddedAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc, const bool art_embedded) {
 
-  QMetaObject::invokeMethod(this, "UpdateEmbeddedAlbumArt", Qt::QueuedConnection, Q_ARG(QString, effective_albumartist), Q_ARG(QString, album), Q_ARG(bool, art_embedded));
+  QMetaObject::invokeMethod(this, "UpdateEmbeddedAlbumArt", Qt::QueuedConnection, Q_ARG(QString, effective_albumartist), Q_ARG(QString, album), Q_ARG(int, disc), Q_ARG(bool, art_embedded));
 
 }
 
-void CollectionBackend::UpdateEmbeddedAlbumArt(const QString &effective_albumartist, const QString &album, const bool art_embedded) {
+void CollectionBackend::UpdateEmbeddedAlbumArt(const QString &effective_albumartist, const QString &album, const int disc, const bool art_embedded) {
 
   QMutexLocker l(db_->Mutex());
   QSqlDatabase db(db_->Connect());
@@ -2091,10 +2114,10 @@ void CollectionBackend::UpdateEmbeddedAlbumArt(const QString &effective_albumart
     SqlQuery q(db);
     // Removing the embedded cover keeps art_unset, since deleting and unsetting a cover removes the embedded cover after the cover is unset.
     if (art_embedded) {
-      q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = :art_embedded, art_unset = 0 WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist)));
+      q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = :art_embedded, art_unset = 0 WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist, disc)));
     }
     else {
-      q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = :art_embedded WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist)));
+      q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = :art_embedded WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist, disc)));
     }
     q.BindValue(u":art_embedded"_s, art_embedded ? 1 : 0);
     if (!effective_albumartist.isEmpty()) q.BindValue(u":effective_albumartist"_s, effective_albumartist);
@@ -2105,7 +2128,7 @@ void CollectionBackend::UpdateEmbeddedAlbumArt(const QString &effective_albumart
     }
   }
 
-  const SongList songs = GetAlbumSongsForArtUpdate(db, effective_albumartist, album);
+  const SongList songs = GetAlbumSongsForArtUpdate(db, effective_albumartist, album, disc);
   if (!songs.isEmpty()) {
     Q_EMIT AlbumArtChanged(songs);
     Q_EMIT SongsChanged(songs);
@@ -2171,20 +2194,20 @@ void CollectionBackend::UpdateEmbeddedAlbumArtByUrls(const QList<QUrl> &urls, co
 
 }
 
-void CollectionBackend::UpdateManualAlbumArtAsync(const QString &effective_albumartist, const QString &album, const QUrl &art_manual) {
+void CollectionBackend::UpdateManualAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc, const QUrl &art_manual) {
 
-  QMetaObject::invokeMethod(this, "UpdateManualAlbumArt", Qt::QueuedConnection, Q_ARG(QString, effective_albumartist), Q_ARG(QString, album), Q_ARG(QUrl, art_manual));
+  QMetaObject::invokeMethod(this, "UpdateManualAlbumArt", Qt::QueuedConnection, Q_ARG(QString, effective_albumartist), Q_ARG(QString, album), Q_ARG(int, disc), Q_ARG(QUrl, art_manual));
 
 }
 
-void CollectionBackend::UpdateManualAlbumArt(const QString &effective_albumartist, const QString &album, const QUrl &art_manual) {
+void CollectionBackend::UpdateManualAlbumArt(const QString &effective_albumartist, const QString &album, const int disc, const QUrl &art_manual) {
 
   QMutexLocker l(db_->Mutex());
   QSqlDatabase db(db_->Connect());
 
   {
     SqlQuery q(db);
-    q.prepare(QStringLiteral("UPDATE %1 SET art_manual = :art_manual, art_unset = 0 WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist)));
+    q.prepare(QStringLiteral("UPDATE %1 SET art_manual = :art_manual, art_unset = 0 WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist, disc)));
     q.BindValue(u":art_manual"_s, art_manual.isValid() ? art_manual.toString(QUrl::FullyEncoded) : ""_L1);
     if (!effective_albumartist.isEmpty()) q.BindValue(u":effective_albumartist"_s, effective_albumartist);
     q.BindStringValue(u":album"_s, album);
@@ -2194,7 +2217,7 @@ void CollectionBackend::UpdateManualAlbumArt(const QString &effective_albumartis
     }
   }
 
-  const SongList songs = GetAlbumSongsForArtUpdate(db, effective_albumartist, album);
+  const SongList songs = GetAlbumSongsForArtUpdate(db, effective_albumartist, album, disc);
   if (!songs.isEmpty()) {
     Q_EMIT AlbumArtChanged(songs);
     Q_EMIT SongsChanged(songs);
@@ -2202,20 +2225,20 @@ void CollectionBackend::UpdateManualAlbumArt(const QString &effective_albumartis
 
 }
 
-void CollectionBackend::UnsetAlbumArtAsync(const QString &effective_albumartist, const QString &album) {
+void CollectionBackend::UnsetAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc) {
 
-  QMetaObject::invokeMethod(this, "UnsetAlbumArt", Qt::QueuedConnection, Q_ARG(QString, effective_albumartist), Q_ARG(QString, album));
+  QMetaObject::invokeMethod(this, "UnsetAlbumArt", Qt::QueuedConnection, Q_ARG(QString, effective_albumartist), Q_ARG(QString, album), Q_ARG(int, disc));
 
 }
 
-void CollectionBackend::UnsetAlbumArt(const QString &effective_albumartist, const QString &album) {
+void CollectionBackend::UnsetAlbumArt(const QString &effective_albumartist, const QString &album, const int disc) {
 
   QMutexLocker l(db_->Mutex());
   QSqlDatabase db(db_->Connect());
 
   {
     SqlQuery q(db);
-    q.prepare(QStringLiteral("UPDATE %1 SET art_unset = 1, art_manual = '', art_automatic = '', art_embedded = 0 WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist)));
+    q.prepare(QStringLiteral("UPDATE %1 SET art_unset = 1, art_manual = '', art_automatic = '', art_embedded = 0 WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist, disc)));
     if (!effective_albumartist.isEmpty()) q.BindValue(u":effective_albumartist"_s, effective_albumartist);
     q.BindStringValue(u":album"_s, album);
     if (!q.Exec()) {
@@ -2224,27 +2247,27 @@ void CollectionBackend::UnsetAlbumArt(const QString &effective_albumartist, cons
     }
   }
 
-  const SongList songs = GetAlbumSongsForArtUpdate(db, effective_albumartist, album);
+  const SongList songs = GetAlbumSongsForArtUpdate(db, effective_albumartist, album, disc);
   if (!songs.isEmpty()) {
     Q_EMIT SongsChanged(songs);
   }
 
 }
 
-void CollectionBackend::ClearAlbumArtAsync(const QString &effective_albumartist, const QString &album, const bool unset) {
+void CollectionBackend::ClearAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc, const bool unset) {
 
-  QMetaObject::invokeMethod(this, "ClearAlbumArt", Qt::QueuedConnection, Q_ARG(QString, effective_albumartist), Q_ARG(QString, album), Q_ARG(bool, unset));
+  QMetaObject::invokeMethod(this, "ClearAlbumArt", Qt::QueuedConnection, Q_ARG(QString, effective_albumartist), Q_ARG(QString, album), Q_ARG(int, disc), Q_ARG(bool, unset));
 
 }
 
-void CollectionBackend::ClearAlbumArt(const QString &effective_albumartist, const QString &album, const bool art_unset) {
+void CollectionBackend::ClearAlbumArt(const QString &effective_albumartist, const QString &album, const int disc, const bool art_unset) {
 
   QMutexLocker l(db_->Mutex());
   QSqlDatabase db(db_->Connect());
 
   {
     SqlQuery q(db);
-    q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = 0, art_automatic = '', art_manual = '', art_unset = :art_unset WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist)));
+    q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = 0, art_automatic = '', art_manual = '', art_unset = :art_unset WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist, disc)));
     q.BindValue(u":art_unset"_s, art_unset ? 1 : 0);
     if (!effective_albumartist.isEmpty()) q.BindValue(u":effective_albumartist"_s, effective_albumartist);
     q.BindStringValue(u":album"_s, album);
@@ -2254,7 +2277,7 @@ void CollectionBackend::ClearAlbumArt(const QString &effective_albumartist, cons
     }
   }
 
-  const SongList songs = GetAlbumSongsForArtUpdate(db, effective_albumartist, album);
+  const SongList songs = GetAlbumSongsForArtUpdate(db, effective_albumartist, album, disc);
   if (!songs.isEmpty()) {
     Q_EMIT SongsChanged(songs);
   }

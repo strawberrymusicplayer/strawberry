@@ -1175,6 +1175,10 @@ bool Song::IsOnSameAlbum(const Song &other) const {
 
 }
 
+bool Song::IsOnSameDisc(const Song &other) const {
+  return std::max(0, disc()) == std::max(0, other.disc());
+}
+
 namespace {
 
 // Songs without tags have an empty title, and songs which are still loading have the filename as title, so these can be equal for different songs.

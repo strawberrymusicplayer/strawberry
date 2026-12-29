@@ -21,6 +21,7 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <utility>
 #include <memory>
 #include <optional>
@@ -39,6 +40,7 @@
 #include <QFileInfo>
 #include <QMimeData>
 #include <QSet>
+#include <QMap>
 #include <QHash>
 #include <QList>
 #include <QVariant>
@@ -61,6 +63,7 @@
 
 #include "constants/filefilterconstants.h"
 #include "constants/coverssettings.h"
+#include "utilities/fileutils.h"
 #include "utilities/strutils.h"
 #include "utilities/mimeutils.h"
 #include "utilities/coveroptions.h"
@@ -473,6 +476,37 @@ QStringList AlbumCoverChoiceController::CoverFilesOutsideCache(const SongList &s
 
 }
 
+// Returns the cover files of the songs which are also used by other discs of the album, the discs can share a cover file, like a cover file in the album directory.
+QStringList AlbumCoverChoiceController::CoverFilesOfOtherDiscs(const SongList &songs) const {
+
+  // The songs are grouped by album first, so a cover file shared only by the given discs is not returned.
+  QMap<std::pair<QString, QString>, QSet<int>> albums;
+  QSet<QUrl> cover_urls;
+  for (const Song &song : songs) {
+    if (song.source() != Song::Source::Collection) continue;
+    albums[std::make_pair(song.effective_albumartist(), song.album())].insert(std::max(0, song.disc()));
+    for (const QUrl &url : {song.art_automatic(), song.art_manual()}) {
+      if (url.isValid() && url.isLocalFile()) cover_urls << url;
+    }
+  }
+  if (cover_urls.isEmpty()) return QStringList();
+
+  QStringList filenames;
+  for (auto it = albums.constBegin(); it != albums.constEnd(); ++it) {
+    const SongList album_songs = collection_backend_->GetAlbumSongs(it.key().first, it.key().second);
+    for (const Song &album_song : album_songs) {
+      if (it.value().contains(std::max(0, album_song.disc()))) continue;
+      for (const QUrl &url : {album_song.art_automatic(), album_song.art_manual()}) {
+        if (!cover_urls.contains(url) || filenames.contains(url.toLocalFile())) continue;
+        filenames << url.toLocalFile();
+      }
+    }
+  }
+
+  return filenames;
+
+}
+
 // Returns true when the cover file is in the album cover cache directory, or the user confirmed deleting it and it's unchanged since.
 bool AlbumCoverChoiceController::CanDeleteCoverFile(const Song::Source source, const QString &filename, const ConfirmedCoverFiles &confirmed_files) {
 
@@ -486,6 +520,9 @@ bool AlbumCoverChoiceController::DeleteCoverFile(const Song::Source source, cons
   if (!url.isValid() || !url.isLocalFile()) return true;
 
   const QString filename = url.toLocalFile();
+  // The file is kept for the other discs using it, only the cover of this disc is cleared.
+  if (confirmed_files.is_shared(filename)) return true;
+
   QFile file(filename);
   if (!file.exists()) return true;
 
@@ -531,7 +568,7 @@ bool AlbumCoverChoiceController::CanDeleteCovers(const QList<std::pair<Song, Con
     for (const QUrl &url : {song.art_automatic(), song.art_manual()}) {
       if (!url.isValid() || !url.isLocalFile()) continue;
       const QString filename = url.toLocalFile();
-      if (!QFile::exists(filename) || IsInCoverCache(song.source(), filename)) continue;
+      if (song_confirmed_files.second.is_shared(filename) || !QFile::exists(filename) || IsInCoverCache(song.source(), filename)) continue;
       if (!content_hashes.contains(filename)) {
         content_hashes.insert(filename, ConfirmedCoverFiles::ContentHash(filename));
       }
@@ -548,12 +585,15 @@ bool AlbumCoverChoiceController::CanDeleteCovers(const QList<std::pair<Song, Con
 }
 
 // Asks the user to confirm deleting the cover files of the songs outside the album cover cache directory.
+// Cover files also used by other discs of the album are not deleted, unless the covers of those discs are deleted too, with these songs or the other songs.
 // Returns the files the user confirmed deleting, which can be none, or nothing when the user canceled.
-std::optional<ConfirmedCoverFiles> AlbumCoverChoiceController::ConfirmDeleteCover(const SongList &songs) {
+std::optional<ConfirmedCoverFiles> AlbumCoverChoiceController::ConfirmDeleteCover(const SongList &songs, const SongList &other_deleted_songs) {
 
-  const QStringList filenames = CoverFilesOutsideCache(songs);
+  const QStringList shared_filenames = CoverFilesOfOtherDiscs(songs + other_deleted_songs);
+  QStringList filenames = CoverFilesOutsideCache(songs);
+  filenames.removeIf([&shared_filenames](const QString &filename) { return shared_filenames.contains(filename); });
   // The files are recorded before asking, so a file changed while the user is asked is not deleted.
-  const ConfirmedCoverFiles confirmed_files(filenames);
+  const ConfirmedCoverFiles confirmed_files(filenames, shared_filenames);
   if (!filenames.isEmpty() && DeleteConfirmationDialog::warning(filenames, this) != QDialogButtonBox::Yes) {
     return std::nullopt;
   }
@@ -688,15 +728,15 @@ void AlbumCoverChoiceController::AlbumCoverFetched(const quint64 id, const Album
 
   if (result.is_valid()) {
     // The cover is saved once for each destination, and set for the other songs with the same destination, songs of the album in another directory get their own cover file when the cover is saved in the album directory.
-    // The cover of collection songs is embedded in all files of the album at once, the cover of other songs is embedded in each file.
+    // The cover of collection songs is embedded in all files of the disc at once, the cover of other songs is embedded in each file.
     QMap<QString, QUrl> cover_urls;
     QSet<QUrl> embedded_urls;
-    bool collection_embedded = false;
+    QSet<int> collection_embedded_discs;
     for (Song &song : songs) {
       if (get_save_album_cover_type() == CoverOptions::CoverType::Embedded && song.save_embedded_cover_supported()) {
-        if (song.source() == Song::Source::Collection ? collection_embedded : embedded_urls.contains(song.url())) continue;
+        if (song.source() == Song::Source::Collection ? collection_embedded_discs.contains(std::max(0, song.disc())) : embedded_urls.contains(song.url())) continue;
         if (song.source() == Song::Source::Collection) {
-          collection_embedded = true;
+          collection_embedded_discs.insert(std::max(0, song.disc()));
         }
         else {
           embedded_urls.insert(song.url());
@@ -731,7 +771,7 @@ void AlbumCoverChoiceController::SaveArtEmbeddedToSong(Song &song, const bool ar
   if (song.source() == Song::Source::Collection) {
     // With the URLs of the files the cover was saved to, only the songs in those files are updated, instead of all the songs of the album.
     if (urls.isEmpty()) {
-      collection_backend_->UpdateEmbeddedAlbumArtAsync(song.effective_albumartist(), song.album(), art_embedded);
+      collection_backend_->UpdateEmbeddedAlbumArtAsync(song.effective_albumartist(), song.album(), song.disc(), art_embedded);
     }
     else {
       collection_backend_->UpdateEmbeddedAlbumArtByUrlsAsync(urls, art_embedded);
@@ -756,7 +796,7 @@ void AlbumCoverChoiceController::SaveArtManualToSong(Song &song, const QUrl &art
   // Update the backends.
   switch (song.source()) {
     case Song::Source::Collection:
-      collection_backend_->UpdateManualAlbumArtAsync(song.effective_albumartist(), song.album(), art_manual);
+      collection_backend_->UpdateManualAlbumArtAsync(song.effective_albumartist(), song.album(), song.disc(), art_manual);
       break;
     case Song::Source::LocalFile:
     case Song::Source::CDDA:
@@ -776,13 +816,13 @@ void AlbumCoverChoiceController::SaveArtManualToSong(Song &song, const QUrl &art
       StreamingServicePtr service = streaming_services_->ServiceBySource(song.source());
       if (!service) break;
       if (service->artists_collection_backend()) {
-        service->artists_collection_backend()->UpdateManualAlbumArtAsync(song.effective_albumartist(), song.album(), art_manual);
+        service->artists_collection_backend()->UpdateManualAlbumArtAsync(song.effective_albumartist(), song.album(), song.disc(), art_manual);
       }
       if (service->albums_collection_backend()) {
-        service->albums_collection_backend()->UpdateManualAlbumArtAsync(song.effective_albumartist(), song.album(), art_manual);
+        service->albums_collection_backend()->UpdateManualAlbumArtAsync(song.effective_albumartist(), song.album(), song.disc(), art_manual);
       }
       if (service->songs_collection_backend()) {
-        service->songs_collection_backend()->UpdateManualAlbumArtAsync(song.effective_albumartist(), song.album(), art_manual);
+        service->songs_collection_backend()->UpdateManualAlbumArtAsync(song.effective_albumartist(), song.album(), song.disc(), art_manual);
       }
       break;
   }
@@ -803,7 +843,7 @@ void AlbumCoverChoiceController::ClearAlbumCoverForSong(Song &song) {
   song.clear_art_manual();
 
   if (song.source() == Song::Source::Collection) {
-    collection_backend_->ClearAlbumArtAsync(song.effective_albumartist(), song.album(), false);
+    collection_backend_->ClearAlbumArtAsync(song.effective_albumartist(), song.album(), song.disc(), false);
   }
 
   LoadCurrentAlbumCover(song);
@@ -820,7 +860,7 @@ void AlbumCoverChoiceController::UnsetAlbumCoverForSong(Song &song) {
   song.clear_art_automatic();
 
   if (song.source() == Song::Source::Collection) {
-    collection_backend_->UnsetAlbumArtAsync(song.effective_albumartist(), song.album());
+    collection_backend_->UnsetAlbumArtAsync(song.effective_albumartist(), song.album(), song.disc());
   }
 
   LoadCurrentAlbumCover(song);
@@ -836,8 +876,8 @@ void AlbumCoverChoiceController::LoadCurrentAlbumCover(const Song &song) {
     return;
   }
 
-  // The cover is changed for the whole album in the collection, so also reload it when another song from the album is the current song, like when the cover is changed from the album cover manager.
-  if (song.source() == Song::Source::Collection && current_song.is_valid() && current_song.source() == song.source() && current_song.effective_albumartist() == song.effective_albumartist() && current_song.album() == song.album()) {
+  // The cover is changed for the whole disc in the collection, so also reload it when another song from the disc is the current song, like when the cover is changed from the album cover manager.
+  if (song.source() == Song::Source::Collection && current_song.is_valid() && current_song.source() == song.source() && current_song.effective_albumartist() == song.effective_albumartist() && current_song.album() == song.album() && current_song.IsOnSameDisc(song)) {
     Song album_song = current_song;
     album_song.set_art_unset(song.art_unset());
     album_song.set_art_embedded(song.art_embedded());
@@ -884,6 +924,10 @@ QUrl AlbumCoverChoiceController::SaveCoverToFileAutomatic(const Song::Source sou
   // Don't overwrite when saving in album dir if the filename is set to pattern unless "force_overwrite" is set.
   if (source == Song::Source::Collection && !cover_options_.cover_overwrite && !force_overwrite && get_save_album_cover_type() == CoverOptions::CoverType::Album && cover_options_.cover_filename == CoverOptions::CoverFilename::Pattern && file.exists()) {
     while (file.exists()) {
+      // The same cover is already saved, like for another disc in the same directory.
+      if (!result.image_data.isEmpty() && Utilities::ReadDataFromFile(file.fileName()) == result.image_data) {
+        return QUrl::fromLocalFile(file.fileName());
+      }
       QFileInfo fileinfo(file.fileName());
       file.setFileName(fileinfo.path() + "/0"_L1 + fileinfo.fileName());
     }
@@ -935,7 +979,7 @@ void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const Song &
 void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const Song &song, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type) {
 
   if (song.source() == Song::Source::Collection) {
-    SaveCoverEmbeddedToCollectionSongs(song.effective_albumartist(), song.effective_album(), cover_filename, image_data, mime_type);
+    SaveCoverEmbeddedToCollectionSongs(song.effective_albumartist(), song.effective_album(), song.disc(), cover_filename, image_data, mime_type);
   }
   else {
     SaveCoverEmbeddedToSong(song, cover_filename, image_data, mime_type);
@@ -943,10 +987,10 @@ void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const Song &
 
 }
 
-void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const QString &effective_albumartist, const QString &effective_album, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type) {
+void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const QString &effective_albumartist, const QString &effective_album, const int disc, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type) {
 
-  QFuture<SongList> future = QtConcurrent::run([collection_backend = collection_backend_, effective_albumartist, effective_album]() {
-    const SongList songs = collection_backend->GetAlbumSongs(effective_albumartist, effective_album);
+  QFuture<SongList> future = QtConcurrent::run([collection_backend = collection_backend_, effective_albumartist, effective_album, disc]() {
+    const SongList songs = collection_backend->GetAlbumDiscSongs(effective_albumartist, effective_album, disc);
     // This is done in a concurrent thread so close the unique DB connection.
     collection_backend->Close();
     return songs;

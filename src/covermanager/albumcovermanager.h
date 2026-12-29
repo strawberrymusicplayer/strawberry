@@ -123,6 +123,7 @@ class AlbumCoverManager : public QMainWindow {
   enum Role {
     Role_AlbumArtist = Qt::UserRole + 1,
     Role_Album,
+    Role_Disc,
     Role_ArtEmbedded,
     Role_ArtAutomatic,
     Role_ArtManual,
@@ -160,7 +161,7 @@ class AlbumCoverManager : public QMainWindow {
   bool ShouldHide(const AlbumItem &album_item, const QString &filter, const HideCovers hide_covers) const;
   void SaveAndSetCover(AlbumItem *album_item, const AlbumCoverImageResult &result);
 
-  void SaveImageToAlbums(Song &song, const AlbumCoverImageResult &result);
+  void SaveImageToAlbums(const AlbumCoverImageResult &result);
 
   SongList GetSongsInAlbums(const QModelIndexList &indexes) const;
   SongMimeData *GetMimeDataForAlbums(const QModelIndexList &indexes) const;

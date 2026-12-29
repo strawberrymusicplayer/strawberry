@@ -55,10 +55,11 @@ class CollectionBackendInterface : public QObject {
   explicit CollectionBackendInterface(QObject *parent = nullptr) : QObject(parent) {}
 
   struct Album {
-    Album() : art_embedded(false), art_unset(false), filetype(Song::FileType::Unknown) {}
-    Album(const QString &_album_artist, const QString &_album, const bool _art_embedded, const QUrl &_art_automatic, const QUrl &_art_manual, const bool _art_unset, const QList<QUrl> &_urls, const Song::FileType _filetype, const QString &_cue_path)
+    Album() : disc(-1), art_embedded(false), art_unset(false), filetype(Song::FileType::Unknown) {}
+    Album(const QString &_album_artist, const QString &_album, const int _disc, const bool _art_embedded, const QUrl &_art_automatic, const QUrl &_art_manual, const bool _art_unset, const QList<QUrl> &_urls, const Song::FileType _filetype, const QString &_cue_path)
         : album_artist(_album_artist),
           album(_album),
+          disc(_disc),
           art_embedded(_art_embedded),
           art_automatic(_art_automatic),
           art_manual(_art_manual),
@@ -69,6 +70,7 @@ class CollectionBackendInterface : public QObject {
 
     QString album_artist;
     QString album;
+    int disc;
 
     bool art_embedded;
     QUrl art_automatic;
@@ -109,6 +111,7 @@ class CollectionBackendInterface : public QObject {
   virtual QStringList GetAllArtistsWithAlbums() = 0;
   virtual SongList GetArtistSongs(const QString &effective_albumartist) = 0;
   virtual SongList GetAlbumSongs(const QString &effective_albumartist, const QString &album) = 0;
+  virtual SongList GetAlbumDiscSongs(const QString &effective_albumartist, const QString &album, const int disc) = 0;
   virtual SongList GetSongsByAlbum(const QString &album) = 0;
 
   virtual SongList GetCompilationSongs(const QString &album) = 0;
@@ -117,10 +120,10 @@ class CollectionBackendInterface : public QObject {
   virtual AlbumList GetAlbumsByArtist(const QString &artist) = 0;
   virtual AlbumList GetCompilationAlbums() = 0;
 
-  virtual void UpdateEmbeddedAlbumArtAsync(const QString &effective_albumartist, const QString &album, const bool art_embedded) = 0;
-  virtual void UpdateManualAlbumArtAsync(const QString &effective_albumartist, const QString &album, const QUrl &art_manual) = 0;
-  virtual void UnsetAlbumArtAsync(const QString &effective_albumartist, const QString &album) = 0;
-  virtual void ClearAlbumArtAsync(const QString &effective_albumartist, const QString &album, const bool art_unset) = 0;
+  virtual void UpdateEmbeddedAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc, const bool art_embedded) = 0;
+  virtual void UpdateManualAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc, const QUrl &art_manual) = 0;
+  virtual void UnsetAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc) = 0;
+  virtual void ClearAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc, const bool art_unset) = 0;
 
   virtual Song GetSongById(const int id) = 0;
 
@@ -180,6 +183,7 @@ class CollectionBackend : public CollectionBackendInterface {
   QStringList GetAllArtistsWithAlbums() override;
   SongList GetArtistSongs(const QString &effective_albumartist) override;
   SongList GetAlbumSongs(const QString &effective_albumartist, const QString &album) override;
+  SongList GetAlbumDiscSongs(const QString &effective_albumartist, const QString &album, const int disc) override;
   SongList GetSongsByAlbum(const QString &album) override;
 
   SongList GetCompilationSongs(const QString &album) override;
@@ -188,11 +192,11 @@ class CollectionBackend : public CollectionBackendInterface {
   AlbumList GetCompilationAlbums() override;
   AlbumList GetAlbumsByArtist(const QString &artist) override;
 
-  void UpdateEmbeddedAlbumArtAsync(const QString &effective_albumartist, const QString &album, const bool art_embedded) override;
+  void UpdateEmbeddedAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc, const bool art_embedded) override;
   void UpdateEmbeddedAlbumArtByUrlsAsync(const QList<QUrl> &urls, const bool art_embedded);
-  void UpdateManualAlbumArtAsync(const QString &effective_albumartist, const QString &album, const QUrl &art_manual) override;
-  void UnsetAlbumArtAsync(const QString &effective_albumartist, const QString &album) override;
-  void ClearAlbumArtAsync(const QString &effective_albumartist, const QString &album, const bool art_unset) override;
+  void UpdateManualAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc, const QUrl &art_manual) override;
+  void UnsetAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc) override;
+  void ClearAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc, const bool art_unset) override;
 
   Song GetSongById(const int id) override;
   SongList GetSongsById(const QList<int> &ids);
@@ -257,11 +261,11 @@ class CollectionBackend : public CollectionBackendInterface {
   void AddOrUpdateSubdirs(const CollectionSubdirectoryList &subdirs);
   void DeleteSubdirs(const CollectionSubdirectoryList &subdirs);
   void CompilationsNeedUpdating();
-  void UpdateEmbeddedAlbumArt(const QString &effective_albumartist, const QString &album, const bool art_embedded);
+  void UpdateEmbeddedAlbumArt(const QString &effective_albumartist, const QString &album, const int disc, const bool art_embedded);
   void UpdateEmbeddedAlbumArtByUrls(const QList<QUrl> &urls, const bool art_embedded);
-  void UpdateManualAlbumArt(const QString &effective_albumartist, const QString &album, const QUrl &art_manual);
-  void UnsetAlbumArt(const QString &effective_albumartist, const QString &album);
-  void ClearAlbumArt(const QString &effective_albumartist, const QString &album, const bool art_unset);
+  void UpdateManualAlbumArt(const QString &effective_albumartist, const QString &album, const int disc, const QUrl &art_manual);
+  void UnsetAlbumArt(const QString &effective_albumartist, const QString &album, const int disc);
+  void ClearAlbumArt(const QString &effective_albumartist, const QString &album, const int disc, const bool art_unset);
   void ForceCompilation(const QString &album, const QStringList &artists, const QStringList &directories, const bool on);
   void IncrementPlayCount(const int id);
   void IncrementSkipCount(const int id, const float progress);
@@ -316,8 +320,8 @@ class CollectionBackend : public CollectionBackendInterface {
   };
 
   bool UpdateCompilations(const QSqlDatabase &db, SongList &changed_songs, const QUrl &url, const bool compilation_detected);
-  static QString AlbumWhereClause(const QString &effective_albumartist);
-  SongList GetAlbumSongsForArtUpdate(const QSqlDatabase &db, const QString &effective_albumartist, const QString &album);
+  static QString AlbumWhereClause(const QString &effective_albumartist, const int disc);
+  SongList GetAlbumSongsForArtUpdate(const QSqlDatabase &db, const QString &effective_albumartist, const QString &album, const int disc);
   AlbumList GetAlbums(const QString &artist, const QString &album_artist, const bool compilation_required = false);
   AlbumList GetAlbums(const QString &artist, const bool compilation_required);
   CollectionSubdirectoryList SubdirsInDirectory(const int id, QSqlDatabase &db);

@@ -92,6 +92,19 @@ void CollectionQuery::AddAlbumRequirement(const QString &effective_albumartist, 
 
 }
 
+void CollectionQuery::AddDiscRequirement(const int disc) {
+
+  where_clauses_ << DiscWhereClause(disc);
+
+}
+
+// Songs without a disc number have their own cover, like the songs of each disc.
+QString CollectionQuery::DiscWhereClause(const int disc) {
+
+  return disc > 0 ? QStringLiteral("disc = %1").arg(disc) : u"disc <= 0"_s;
+
+}
+
 bool CollectionQuery::Exec() {
 
   QString sql = QStringLiteral("SELECT %1 FROM %2").arg(column_spec_, songs_table_);

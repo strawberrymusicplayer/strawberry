@@ -1299,7 +1299,7 @@ TEST_F(SongEditorTest, TagEditorDeletesEmbeddedCoverOfOtherSongsOfAlbum) {
 
 }
 
-// A new cover is set for all the discs of the album, in the cache each disc has its own cover file, in the album directory with a filename from the pattern it's only saved once.
+// A new cover is only set for the disc of the selected song, discs with different covers get their own cover files, in the album directory with a filename from the pattern the same cover is only saved once.
 TEST_F(SongEditorTest, TagEditorSavesCoverForDiscs) {
 
   // The cover files are saved in the image cache, which is only redirected for the tests on Linux and BSD, keep them out of the users own cache on Windows and macOS.
@@ -1309,7 +1309,13 @@ TEST_F(SongEditorTest, TagEditorSavesCoverForDiscs) {
     Settings().remove(QLatin1String(CoversSettings::kSettingsGroup));
   });
 
-  for (const CoverOptions::CoverType cover_type : {CoverOptions::CoverType::Cache, CoverOptions::CoverType::Album}) {
+  struct TestCase {
+    CoverOptions::CoverType cover_type;
+    bool different_covers;
+  };
+  const QList<TestCase> test_cases = { { CoverOptions::CoverType::Cache, true }, { CoverOptions::CoverType::Album, true }, { CoverOptions::CoverType::Album, false } };
+  for (const TestCase &test_case : test_cases) {
+    const CoverOptions::CoverType cover_type = test_case.cover_type;
     {
       Settings s;
       s.beginGroup(CoversSettings::kSettingsGroup);
@@ -1352,9 +1358,15 @@ TEST_F(SongEditorTest, TagEditorSavesCoverForDiscs) {
       disc->setValue(discs.at(i));
       ASSERT_EQ(discs.at(i), editor.songs().value(i).disc());
     }
-    QImage cover(37, 23, QImage::Format_RGB32);
-    cover.fill(Qt::blue);
-    ASSERT_NO_FATAL_FAILURE(DropImageOnCover(&editor, cover));
+    const auto cover_size = [&discs, &test_case](const int i) { return QSize(test_case.different_covers ? 30 + discs.at(i) : 30, 20); };
+    // Setting the cover for the first song also sets it for the other song of the first disc.
+    for (const int i : {0, 2}) {
+      song_list->clearSelection();
+      song_list->item(i)->setSelected(true);
+      QImage cover(cover_size(i), QImage::Format_RGB32);
+      cover.fill(Qt::blue);
+      ASSERT_NO_FATAL_FAILURE(DropImageOnCover(&editor, cover));
+    }
     checkbox_embedded_cover->setChecked(false);
 
     QSignalSpy spy_accepted(&editor, &QDialog::accepted);
@@ -1364,10 +1376,10 @@ TEST_F(SongEditorTest, TagEditorSavesCoverForDiscs) {
     const SongList saved_songs = editor.songs();
     ASSERT_EQ(discs.count(), saved_songs.count());
     EXPECT_EQ(saved_songs.at(0).art_manual(), saved_songs.at(1).art_manual());
-    for (const Song &song : saved_songs) {
+    for (int i = 0; i < discs.count(); ++i) {
       QImage saved_cover;
-      EXPECT_TRUE(saved_cover.load(song.art_manual().toLocalFile())) << song.art_manual().toString().toStdString();
-      EXPECT_EQ(cover.size(), saved_cover.size());
+      EXPECT_TRUE(saved_cover.load(saved_songs.at(i).art_manual().toLocalFile())) << i;
+      EXPECT_EQ(cover_size(i), saved_cover.size()) << i;
     }
 
     const QStringList album_covers = QDir(temp_dir.path()).entryList(QStringList() << u"*.jpg"_s, QDir::Files);
@@ -1379,8 +1391,8 @@ TEST_F(SongEditorTest, TagEditorSavesCoverForDiscs) {
       }
     }
     else {
-      EXPECT_EQ(saved_songs.at(0).art_manual(), saved_songs.at(2).art_manual());
-      EXPECT_EQ(1, album_covers.count()) << album_covers.join(u", "_s).toStdString();
+      EXPECT_EQ(test_case.different_covers, saved_songs.at(0).art_manual() != saved_songs.at(2).art_manual());
+      EXPECT_EQ(test_case.different_covers ? 2 : 1, album_covers.count()) << album_covers.join(u", "_s).toStdString();
     }
     QThreadPool::globalInstance()->waitForDone();
   }

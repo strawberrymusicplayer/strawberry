@@ -60,6 +60,9 @@ class CollectionQuery : public SqlQuery {
   void SetBoundValues(const QVariantList &bound_values) { bound_values_ = bound_values; }
   void AddCompilationRequirement(const bool compilation);
   void AddAlbumRequirement(const QString &effective_albumartist, const QString &album);
+  void AddDiscRequirement(const int disc);
+
+  static QString DiscWhereClause(const int disc);
 
   static constexpr char kNoAlbumArtistWhereClause[] = "(compilation_effective = 1 OR effective_albumartist = '')";
 
