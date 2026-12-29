@@ -884,6 +884,7 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
           continue;
         }
         updated_song.MergeUserSetDataChangedSince(previous_song_it.value(), current_song);
+        KeepCompilationDetected(updated_song, current_song);
       }
 
       if (!delete_songs_with_url(updated_song)) {
@@ -953,6 +954,7 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
         new_song.set_id(existing_song.id());
         // Don't lose user data: a missed match means the incoming song carries freshly-read (zeroed) statistics.
         new_song.MergeUserSetData(existing_song, true, true);
+        KeepCompilationDetected(new_song, existing_song);
         if (!update_song(new_song)) {
           if (!transaction.active()) return;
           continue;
@@ -991,6 +993,16 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
   UpdateTotalSongCountAsync();
   UpdateTotalArtistCountAsync();
   UpdateTotalAlbumCountAsync();
+
+}
+
+// Whether the song is in a compilation isn't read from the file, it's detected by CompilationsNeedUpdating() when the whole scan is finished, until then the song would be shown outside of the compilation.
+// It's not kept when the album was changed or removed, songs without an album are ignored by CompilationsNeedUpdating(), so it would never be cleared.
+void CollectionBackend::KeepCompilationDetected(Song &scanned_song, const Song &current_song) {
+
+  if (current_song.compilation_detected() && !scanned_song.album().isEmpty() && scanned_song.album() == current_song.album()) {
+    scanned_song.set_compilation_detected(true);
+  }
 
 }
 

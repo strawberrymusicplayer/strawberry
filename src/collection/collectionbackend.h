@@ -341,6 +341,7 @@ class CollectionBackend : public CollectionBackendInterface {
   // previous_songs are the songs which updated songs were made from, by song ID, the user set data changed in the database since then is kept.
   void AddOrUpdateSongsInternal(const SongList &songs, const QHash<int, Song> &previous_songs);
   static void KeepChangesWhileEdited(Song &edited_song, const Song &previous_song, const Song &current_song);
+  static void KeepCompilationDetected(Song &scanned_song, const Song &current_song);
   void DeleteSongsInternal(const SongList &songs, const bool only_with_same_url);
 
   Song GetSongById(const int id, QSqlDatabase &db);

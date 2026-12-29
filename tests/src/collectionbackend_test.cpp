@@ -541,6 +541,63 @@ TEST_F(CollectionBackendTest, CompilationsNeedUpdatingIsNotReportedWhenCommitFai
 
 }
 
+// Regression test: a song changed by a scan was not in the detected compilation anymore until the compilations were updated, which is only done after all directories are scanned.
+TEST_F(CollectionBackendTest, ScannedSongsStayInDetectedCompilation) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+  backend_->AddOrUpdateSongs(MakeCompilationSongs());
+  backend_->CompilationsNeedUpdating();
+  const SongList previous_songs = backend_->GetAllSongs();
+  ASSERT_EQ(3, previous_songs.count());
+
+  // The songs read from the files don't have it set.
+  SongList scanned_songs;
+  for (const Song &previous_song : previous_songs) {
+    ASSERT_TRUE(previous_song.compilation_detected());
+    Song scanned_song(previous_song);
+    scanned_song.set_genre(u"New genre"_s);
+    scanned_song.set_compilation_detected(false);
+    scanned_songs << scanned_song;
+  }
+
+  {
+    QSignalSpy spy(&*backend_, &CollectionBackend::SongsChanged);
+    backend_->AddOrUpdateScannedSongs(scanned_songs, previous_songs);
+    ASSERT_EQ(1, spy.count());
+    const SongList changed_songs = spy.at(0).at(0).value<SongList>();
+    ASSERT_EQ(3, changed_songs.count());
+    for (const Song &song : changed_songs) {
+      EXPECT_EQ(u"New genre"_s, song.genre());
+      EXPECT_TRUE(song.is_compilation());
+      EXPECT_TRUE(backend_->GetSongById(song.id()).compilation_detected());
+    }
+
+    // The compilation is the same, so nothing is changed when the scan is finished.
+    backend_->CompilationsNeedUpdating();
+    EXPECT_EQ(1, spy.count());
+  }
+
+  // A scanned song which wasn't matched to the song in the collection by the scan.
+  Song unmatched_song(scanned_songs.at(0));
+  unmatched_song.set_id(-1);
+  backend_->AddOrUpdateSongs(SongList() << unmatched_song);
+  ASSERT_EQ(3, backend_->GetAllSongs().count());
+  EXPECT_TRUE(backend_->GetSongById(scanned_songs.at(0).id()).compilation_detected());
+
+  // Songs with another album or without an album are not in the compilation anymore.
+  scanned_songs[0].set_album(u"Another album"_s);
+  scanned_songs[1].set_album(QString());
+  backend_->AddOrUpdateScannedSongs(scanned_songs, previous_songs);
+  EXPECT_FALSE(backend_->GetSongById(scanned_songs.at(0).id()).compilation_detected());
+  EXPECT_FALSE(backend_->GetSongById(scanned_songs.at(1).id()).compilation_detected());
+  EXPECT_TRUE(backend_->GetSongById(scanned_songs.at(2).id()).compilation_detected());
+
+  // Only one artist is left.
+  backend_->CompilationsNeedUpdating();
+  EXPECT_FALSE(backend_->GetSongById(scanned_songs.at(2).id()).compilation_detected());
+
+}
+
 // Only the songs which were updated are reported, none when the failure ended the whole transaction.
 TEST_F(CollectionBackendTest, CompilationsNeedUpdatingOnlyReportsUpdatedSongs) {
 
