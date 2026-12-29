@@ -4022,31 +4022,7 @@ void MainWindow::ProcessMetadataQueue() {
       QobuzMetadataRequest *request = new QobuzMetadataRequest(&*qobuz_service, qobuz_service->network(), this);
       QObject::connect(request, &QobuzMetadataRequest::MetadataReceived, this, [this, metadata_queue_entry, request, qobuz_service](const QString &received_track_id, const Song &fetched_song) {
         Q_UNUSED(received_track_id);
-        Playlist *playlist = PlaylistManager::PlaylistOfIndex(metadata_queue_entry.persistent_index);
-        if (playlist && fetched_song.is_valid()) {
-          PlaylistItemPtr playlist_item = playlist->item_at(metadata_queue_entry.persistent_index.row());
-          if (playlist_item) {
-            const Song old_song = playlist_item->OriginalMetadata();
-            Song updated_song = old_song;
-            // Update all metadata fields from the fetched song
-            if (!fetched_song.title().isEmpty()) updated_song.set_title(fetched_song.title());
-            if (!fetched_song.artist().isEmpty()) updated_song.set_artist(fetched_song.artist());
-            if (!fetched_song.album().isEmpty()) updated_song.set_album(fetched_song.album());
-            if (!fetched_song.albumartist().isEmpty()) updated_song.set_albumartist(fetched_song.albumartist());
-            if (!fetched_song.genre().isEmpty()) updated_song.set_genre(fetched_song.genre());
-            if (!fetched_song.composer().isEmpty()) updated_song.set_composer(fetched_song.composer());
-            if (!fetched_song.performer().isEmpty()) updated_song.set_performer(fetched_song.performer());
-            if (!fetched_song.comment().isEmpty()) updated_song.set_comment(fetched_song.comment());
-            if (fetched_song.track() > 0) updated_song.set_track(fetched_song.track());
-            if (fetched_song.disc() > 0) updated_song.set_disc(fetched_song.disc());
-            if (fetched_song.year() > 0) updated_song.set_year(fetched_song.year());
-            if (fetched_song.length_nanosec() > 0) updated_song.set_length_nanosec(fetched_song.length_nanosec());
-            if (fetched_song.art_automatic().isValid()) updated_song.set_art_automatic(fetched_song.art_automatic());
-            if (playlist->UpdateItemMetadata(metadata_queue_entry.persistent_index.row(), playlist_item, updated_song, false)) {
-              playlist->ScheduleSaveItem(playlist_item);
-            }
-          }
-        }
+        UpdateFetchedMetadata(metadata_queue_entry.persistent_index, fetched_song);
         request->deleteLater();
         MetadataRequestFinished();
       });
@@ -4070,31 +4046,7 @@ void MainWindow::ProcessMetadataQueue() {
       SpotifyMetadataRequest *request = new SpotifyMetadataRequest(&*spotify_service, app_->network(), this);
       QObject::connect(request, &SpotifyMetadataRequest::MetadataReceived, this, [this, metadata_queue_entry, request, spotify_service](const QString &received_track_id, const Song &fetched_song) {
         Q_UNUSED(received_track_id);
-        Playlist *playlist = PlaylistManager::PlaylistOfIndex(metadata_queue_entry.persistent_index);
-        if (playlist && fetched_song.is_valid()) {
-          PlaylistItemPtr playlist_item = playlist->item_at(metadata_queue_entry.persistent_index.row());
-          if (playlist_item) {
-            const Song old_song = playlist_item->OriginalMetadata();
-            Song updated_song = old_song;
-            // Update all metadata fields from the fetched song
-            if (!fetched_song.title().isEmpty()) updated_song.set_title(fetched_song.title());
-            if (!fetched_song.artist().isEmpty()) updated_song.set_artist(fetched_song.artist());
-            if (!fetched_song.album().isEmpty()) updated_song.set_album(fetched_song.album());
-            if (!fetched_song.albumartist().isEmpty()) updated_song.set_albumartist(fetched_song.albumartist());
-            if (!fetched_song.genre().isEmpty()) updated_song.set_genre(fetched_song.genre());
-            if (!fetched_song.composer().isEmpty()) updated_song.set_composer(fetched_song.composer());
-            if (!fetched_song.performer().isEmpty()) updated_song.set_performer(fetched_song.performer());
-            if (!fetched_song.comment().isEmpty()) updated_song.set_comment(fetched_song.comment());
-            if (fetched_song.track() > 0) updated_song.set_track(fetched_song.track());
-            if (fetched_song.disc() > 0) updated_song.set_disc(fetched_song.disc());
-            if (fetched_song.year() > 0) updated_song.set_year(fetched_song.year());
-            if (fetched_song.length_nanosec() > 0) updated_song.set_length_nanosec(fetched_song.length_nanosec());
-            if (fetched_song.art_automatic().isValid()) updated_song.set_art_automatic(fetched_song.art_automatic());
-            if (playlist->UpdateItemMetadata(metadata_queue_entry.persistent_index.row(), playlist_item, updated_song, false)) {
-              playlist->ScheduleSaveItem(playlist_item);
-            }
-          }
-        }
+        UpdateFetchedMetadata(metadata_queue_entry.persistent_index, fetched_song);
         request->deleteLater();
         MetadataRequestFinished();
       });
@@ -4114,6 +4066,36 @@ void MainWindow::ProcessMetadataQueue() {
   // If we get here, the source wasn't handled - try the next item
   if (!metadata_queue_.isEmpty()) {
     metadata_queue_timer_->start();
+  }
+
+}
+
+// Updates the song at the index with the metadata fetched from the streaming service, the metadata the service doesn't have is kept.
+void MainWindow::UpdateFetchedMetadata(const QPersistentModelIndex &index, const Song &fetched_song) {
+
+  Playlist *playlist = PlaylistManager::PlaylistOfIndex(index);
+  if (!playlist || !fetched_song.is_valid()) return;
+
+  PlaylistItemPtr playlist_item = playlist->item_at(index.row());
+  if (!playlist_item) return;
+
+  Song updated_song = playlist_item->OriginalMetadata();
+  if (!fetched_song.title().isEmpty()) updated_song.set_title(fetched_song.title());
+  if (!fetched_song.artist().isEmpty()) updated_song.set_artist(fetched_song.artist());
+  if (!fetched_song.album().isEmpty()) updated_song.set_album(fetched_song.album());
+  if (!fetched_song.albumartist().isEmpty()) updated_song.set_albumartist(fetched_song.albumartist());
+  if (!fetched_song.genre().isEmpty()) updated_song.set_genre(fetched_song.genre());
+  if (!fetched_song.composer().isEmpty()) updated_song.set_composer(fetched_song.composer());
+  if (!fetched_song.performer().isEmpty()) updated_song.set_performer(fetched_song.performer());
+  if (!fetched_song.comment().isEmpty()) updated_song.set_comment(fetched_song.comment());
+  if (fetched_song.track() > 0) updated_song.set_track(fetched_song.track());
+  if (fetched_song.disc() > 0) updated_song.set_disc(fetched_song.disc());
+  if (fetched_song.year() > 0) updated_song.set_year(fetched_song.year());
+  if (fetched_song.length_nanosec() > 0) updated_song.set_length_nanosec(fetched_song.length_nanosec());
+  if (fetched_song.art_automatic().isValid()) updated_song.set_art_automatic(fetched_song.art_automatic());
+
+  if (playlist->UpdateItemMetadata(index.row(), playlist_item, updated_song, false)) {
+    playlist->ScheduleSaveItem(playlist_item);
   }
 
 }

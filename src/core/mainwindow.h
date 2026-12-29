@@ -342,6 +342,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   QModelIndex PlaylistMenuIndex() const;
 
   static void SetColumnValue(Playlist *playlist, const QList<QPersistentModelIndex> &source_indexes, const Playlist::Column column, const QVariant &value, const int edited_row = -1);
+  static void UpdateFetchedMetadata(const QPersistentModelIndex &index, const Song &fetched_song);
 
 #ifdef HAVE_DBUS
   void UpdateTaskbarProgress(const bool visible, const double progress = 0);
