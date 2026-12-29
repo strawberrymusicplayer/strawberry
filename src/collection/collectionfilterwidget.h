@@ -64,11 +64,8 @@ class CollectionFilterWidget : public QWidget {
 
   static QActionGroup *CreateGroupByActions(const QString &saved_groupings_settings_group, QObject *parent);
 
-  void SetFilterHint(const QString &hint);
   void SetApplyFilterToCollection(bool filter_applies_to_model) { filter_applies_to_model_ = filter_applies_to_model; }
   void SetDelayBehaviour(DelayBehaviour behaviour) { delay_behaviour_ = behaviour; }
-  void SetAgeFilterEnabled(bool enabled);
-  void SetGroupByEnabled(bool enabled);
   void ShowInCollection(const QString &search);
 
   QMenu *menu() const { return collection_menu_; }

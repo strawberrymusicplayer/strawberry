@@ -509,10 +509,6 @@ void CollectionFilterWidget::CheckCurrentGrouping() {
 
 }
 
-void CollectionFilterWidget::SetFilterHint(const QString &hint) {
-  ui_->search_field->setPlaceholderText(hint);
-}
-
 void CollectionFilterWidget::SetFilterMode(CollectionFilterOptions::FilterMode filter_mode) {
 
   ui_->search_field->clear();
@@ -534,14 +530,6 @@ void CollectionFilterWidget::ShowInCollection(const QString &search) {
 
   ui_->search_field->setText(search);
 
-}
-
-void CollectionFilterWidget::SetAgeFilterEnabled(bool enabled) {
-  filter_age_menu_->setEnabled(enabled);
-}
-
-void CollectionFilterWidget::SetGroupByEnabled(bool enabled) {
-  group_by_menu_->setEnabled(enabled);
 }
 
 void CollectionFilterWidget::AddButton(QToolButton *button) {
