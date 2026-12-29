@@ -693,6 +693,44 @@ TEST_F(AlbumCoverChoiceControllerTest, DeletingAlbumCoverUnsetsCurrentAlbumSong)
 
 }
 
+// Regression test: after the disc number of the current song was edited, changing the cover of the new disc didn't change the current cover, and changing the cover of the old disc did.
+TEST_F(AlbumCoverChoiceControllerTest, UnsettingCoverUsesEditedDiscOfCurrentSong) {
+
+  SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader = make_shared<CurrentAlbumCoverLoader>(albumcover_loader_);
+  AlbumCoverChoiceController controller;
+  controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader_, current_albumcover_loader, make_shared<CoverProviders>(), make_shared<StreamingServices>());
+
+  SongList songs;
+  for (int disc = 1; disc <= 2; ++disc) {
+    Song song(Song::Source::Collection);
+    song.Init(u"Title %1"_s.arg(disc), u"Artist"_s, u"Album"_s, 1'000'000'000LL);
+    song.set_url(QUrl::fromLocalFile(u"/music/%1.flac"_s.arg(disc)));
+    song.set_disc(disc);
+    songs << song;
+  }
+
+  // The current song is moved from the first to the second disc, the cover set for it before is kept.
+  const QUrl art_manual = QUrl::fromLocalFile(u"/music/cover.jpg"_s);
+  Song current_song = songs.at(0);
+  current_song.set_url(QUrl::fromLocalFile(u"/music/current.flac"_s));
+  Song current_song_with_art = current_song;
+  current_song_with_art.set_art_manual(art_manual);
+  current_albumcover_loader->LoadAlbumCover(current_song_with_art);
+  current_song.set_disc(2);
+  current_albumcover_loader->SongMetadataChanged(current_song);
+  EXPECT_EQ(2, current_albumcover_loader->last_song().disc());
+  EXPECT_EQ(art_manual, current_albumcover_loader->last_song().art_manual());
+
+  Song first_disc_song = songs.at(0);
+  controller.UnsetCover(first_disc_song);
+  EXPECT_FALSE(current_albumcover_loader->last_song().art_unset());
+
+  Song second_disc_song = songs.at(1);
+  controller.UnsetCover(second_disc_song);
+  EXPECT_TRUE(current_albumcover_loader->last_song().art_unset());
+
+}
+
 // Creates the directory of the file and saves an image to the file, returns false when it couldn't be saved.
 bool SaveImageFile(const QString &filename) {
 

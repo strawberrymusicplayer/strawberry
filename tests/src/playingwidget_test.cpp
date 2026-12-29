@@ -62,6 +62,8 @@ class PlayingWidgetTest : public ::testing::Test {
   qint64 CoverKey() const { return playing_widget_.pixmap_cover_.cacheKey(); }
   int CoverWidth() const { return playing_widget_.pixmap_cover_.width(); }
   int DesiredHeight() const { return playing_widget_.desired_height_; }
+  // The song which a dropped cover is saved for.
+  const Song &CoverSong() const { return playing_widget_.song_; }
   void UpdateHeight() { playing_widget_.UpdateHeight(); }
   void UpdateDetailsText() { playing_widget_.UpdateDetailsText(); }
 
@@ -230,5 +232,29 @@ TEST_F(PlayingWidgetTest, NewCoverScaled) {
   playing_widget_.SongChanged(second_song);
   playing_widget_.AlbumCoverLoaded(second_song, Cover(Qt::blue));
   EXPECT_NE(cover_key, CoverKey());
+
+}
+
+// Regression test: a cover dropped on the widget was saved for the old disc after the disc number of the playing song was edited.
+TEST_F(PlayingWidgetTest, EditedDiscUsedForDroppedCover) {
+
+  Song song = SongWithUrl(u"file:///song.flac"_s);
+  song.set_disc(1);
+  playing_widget_.SongChanged(song);
+  // The cover was loaded with newer art than the song in the playlist has.
+  Song cover_song = song;
+  cover_song.set_art_manual(QUrl(u"file:///cover.jpg"_s));
+  playing_widget_.AlbumCoverLoaded(cover_song, Cover(Qt::red));
+
+  song.set_disc(2);
+  playing_widget_.SongMetadataChanged(song);
+  EXPECT_EQ(2, CoverSong().disc());
+  EXPECT_EQ(cover_song.art_manual(), CoverSong().art_manual());
+
+  // Another song doesn't change it.
+  Song other_song = SongWithUrl(u"file:///other.flac"_s);
+  other_song.set_disc(3);
+  playing_widget_.SongMetadataChanged(other_song);
+  EXPECT_EQ(2, CoverSong().disc());
 
 }

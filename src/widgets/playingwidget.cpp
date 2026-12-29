@@ -289,6 +289,16 @@ void PlayingWidget::SongChanged(const Song &song) {
 
 }
 
+// Covers dropped here are saved for the disc of the song, so it needs the new disc number when it was edited.
+void PlayingWidget::SongMetadataChanged(const Song &song) {
+
+  if (!playing_ || song != song_playing_) return;
+
+  song_playing_.set_disc(song.disc());
+  song_.set_disc(song.disc());
+
+}
+
 void PlayingWidget::AlbumCoverLoaded(const Song &song, const QImage &image) {
 
   if (!playing_ || song != song_playing_ || image == image_current_) return;
