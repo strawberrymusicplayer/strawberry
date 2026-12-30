@@ -1108,6 +1108,9 @@ void OSDPretty::set_foreground_color(const QRgb color) {
   ui_->summary->setPalette(p);
   ui_->message->setPalette(p);
 
+  // The color of the album cover depends on the color of the text.
+  if (isVisible()) update();
+
 }
 
 // Popup duration in milliseconds.  Only used in Mode::Popup.
