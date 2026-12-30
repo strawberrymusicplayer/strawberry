@@ -213,6 +213,15 @@ void OSDBase::SongChanged(const Song &song) {
   song_playing_ = song;
 }
 
+// The song is shown again when playback is paused or resumed, so it needs the new value when the tag was edited.
+void OSDBase::SongMetadataChanged(const Song &song) {
+
+  if (song != last_song_) return;
+
+  last_song_.set_explicit(song.is_explicit());
+
+}
+
 void OSDBase::Paused() {
 
   if (show_on_pause_) {
