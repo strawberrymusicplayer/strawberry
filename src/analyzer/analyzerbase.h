@@ -116,6 +116,7 @@ class AnalyzerBase : public QWidget {
   void EngineStateChanged(const EngineBase::State state);
 
  private:
+  double demo_position_;
   qreal pixmap_device_pixel_ratio_;
   bool shown_;
   EngineBase::State engine_state_;

@@ -600,6 +600,39 @@ TEST(AnalyzerBaseTest, WaveRubberAnalyzerWaveKeptWhenPaletteChanges) {
   CheckPictureKeptWhenPaletteChanges<WaveRubberAnalyzer>();
 }
 
+// Regression test: the animation when stopped moved one step each time the analyzer was painted, so it was faster with a higher framerate, and when it was painted between the frames.
+TEST(AnalyzerBaseTest, StoppedAnimationTimeIsSameWithAllFramerates) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  for (const int framerate : { 20, 25, 30, 60 }) {
+    SCOPED_TRACE(framerate);
+    ScopeRecordingAnalyzer<BlockAnalyzer> analyzer;
+    analyzer.set_engine(engine);
+    analyzer.ChangeTimeout(1000 / framerate);
+    analyzer.resize(200, 80);
+    analyzer.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+    // The times in ms when the first wave starts and ends, and when the second wave starts.
+    QList<int> times;
+    bool wave_shown = false;
+    for (int time = 0; time < 100000 && times.count() < 3; time += analyzer.timeout()) {
+      analyzer.PaintFrame();
+      const bool wave = *std::max_element(analyzer.analyzed_scope.cbegin(), analyzer.analyzed_scope.cend()) > 0.0F;
+      if (wave != wave_shown) {
+        wave_shown = wave;
+        times << time;
+      }
+      analyzer.repaint();
+    }
+    ASSERT_EQ(3, times.count());
+    EXPECT_NEAR(32000, times.at(0), 200);
+    EXPECT_NEAR(8000, times.at(1) - times.at(0), 200);
+    EXPECT_NEAR(40000, times.at(2) - times.at(0), 200);
+  }
+
+}
+
 // Regression test: the wave started in the middle instead of at the first sample, so there was a line from the middle to the first sample at the left edge.
 TEST(AnalyzerBaseTest, WaveRubberAnalyzerWaveStartsAtFirstSample) {
 

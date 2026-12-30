@@ -48,6 +48,8 @@
 
 namespace {
 constexpr int kDefaultTimeout = 40;
+constexpr double kDemoWaveEnd = 200.0;
+constexpr double kDemoEnd = 1000.0;
 }  // namespace
 
 AnalyzerBase::AnalyzerBase(QWidget *parent, const uint scope_size)
@@ -59,6 +61,7 @@ AnalyzerBase::AnalyzerBase(QWidget *parent, const uint scope_size)
       new_frame_(false),
       is_playing_(false),
       timeout_(kDefaultTimeout),
+      demo_position_(kDemoWaveEnd),
       pixmap_device_pixel_ratio_(0.0),
       shown_(false),
       engine_state_(EngineBase::State::Empty),
@@ -241,17 +244,20 @@ void AnalyzerBase::paintEvent(QPaintEvent *e) {
 
 }
 
+// Shows a wave which rises when stopped, then nothing for a while before the next one, at the same speed with all framerates.
 void AnalyzerBase::demo(QPainter &p) {
 
-  static int t = 201;  // FIXME make static to namespace perhaps
-
-  if (t > 999) {
-    t = 1;  // 0 = wasted calculations
+  if (new_frame_) {
+    demo_position_ += FrameStep();
+    if (demo_position_ >= kDemoEnd) {
+      demo_position_ = 0.0;
+    }
   }
-  if (t < 201) {
+
+  if (demo_position_ < kDemoWaveEnd) {
     Scope s(32);
 
-    const double dt = static_cast<double>(t) / 200;
+    const double dt = demo_position_ / kDemoWaveEnd;
     for (uint i = 0; i < s.size(); ++i) {
       s[i] = static_cast<float>(dt * (sin(M_PI + (i * M_PI) / static_cast<double>(s.size())) + 1.0));
     }
@@ -261,8 +267,6 @@ void AnalyzerBase::demo(QPainter &p) {
   else {
     analyze(p, Scope(32, 0), new_frame_);
   }
-
-  ++t;
 
 }
 
