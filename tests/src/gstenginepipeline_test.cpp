@@ -109,6 +109,23 @@ class GstEnginePipelineTest {
     return gst_element_get_start_time(pipeline.pipeline_);
   }
 
+  // Removes a uridecodebin which is READY from playbin, like playbin does, and returns the state it has after that.
+  static GstState RemoveSource(GstEnginePipeline &pipeline, const bool reset) {
+    GstElement *uridecodebin = gst_element_factory_make("uridecodebin", nullptr);
+    if (!uridecodebin) return GST_STATE_VOID_PENDING;
+    gst_object_ref_sink(uridecodebin);
+    gst_element_set_state(uridecodebin, GST_STATE_READY);
+    gst_bin_add(GST_BIN(pipeline.pipeline_), uridecodebin);
+    pipeline.next_uri_need_reset_ = reset;
+    gst_bin_remove(GST_BIN(pipeline.pipeline_), uridecodebin);
+    pipeline.next_uri_need_reset_ = false;
+    GstState state = GST_STATE_VOID_PENDING;
+    gst_element_get_state(uridecodebin, &state, nullptr, GST_SECOND);
+    gst_element_set_state(uridecodebin, GST_STATE_NULL);
+    gst_object_unref(uridecodebin);
+    return state;
+  }
+
   static void StartPlaybackAfterWarmup(GstEnginePipeline &pipeline) {
     pipeline.StartPlaybackAfterWarmup();
   }
@@ -2132,5 +2149,23 @@ TEST(GstEnginePipelineTest, StartTimeIsKeptWhenPausedBeforePlayingAfterSeek) {
     // The start time is updated when it's paused after it was playing.
     EXPECT_GE(GstEnginePipelineTest::PlayAndPause(pipeline, 200), 200 * GST_MSECOND);
   }
+
+}
+
+TEST(GstEnginePipelineTest, SourceIsOnlyStoppedWhenNextUriIsReset) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  pipeline.set_playbin3_enabled(false);
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+
+  EXPECT_EQ(GST_STATE_READY, GstEnginePipelineTest::RemoveSource(pipeline, false));
+  EXPECT_EQ(GST_STATE_NULL, GstEnginePipelineTest::RemoveSource(pipeline, true));
 
 }

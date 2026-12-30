@@ -524,6 +524,11 @@ void GstEnginePipeline::DisconnectCallbacks() {
       about_to_finish_cb_id_.reset();
     }
 
+    if (source_removed_cb_id_.has_value()) {
+      g_signal_handler_disconnect(G_OBJECT(pipeline_), source_removed_cb_id_.value());
+      source_removed_cb_id_.reset();
+    }
+
     {
       // volume_, notify_volume_cb_id_ and notify_mute_cb_id_ are mutated together under mutex_volume_.
       QMutexLocker locker(&mutex_volume_);
@@ -627,6 +632,9 @@ bool GstEnginePipeline::InitFromUrl(const QUrl &media_url, const QUrl &stream_ur
 
   notify_source_cb_id_ = CHECKED_GCONNECT(G_OBJECT(pipeline_), "source-setup", &SourceSetupCallback, this);
   about_to_finish_cb_id_ = CHECKED_GCONNECT(G_OBJECT(pipeline_), "about-to-finish", &AboutToFinishCallback, this);
+  if (!UsesPlaybin3()) {
+    source_removed_cb_id_ = CHECKED_GCONNECT(G_OBJECT(pipeline_), "element-removed", &SourceRemovedCallback, this);
+  }
 
   if (!InitAudioBin(error)) return false;
 
@@ -1274,6 +1282,25 @@ void GstEnginePipeline::ElementRemovedCallback(GstBin *bin, GstBin *sub_bin, Gst
   if (to_disconnect && mute_cb_id.has_value()) {
     qLog(Debug) << "Disconnecting mute notify on" << to_disconnect;
     g_signal_handler_disconnect(G_OBJECT(to_disconnect), mute_cb_id.value());
+  }
+
+}
+
+// playbin removes the uridecodebin when going to READY for the reset of the next uri, and uses it again for the current track.
+// When the next track failed while the state was changing, the uridecodebin can still have the source for it, and starts reading that before it's replaced, so the error for the next track is then handled as an error for the current track.
+// Setting the uridecodebin to NULL removes the source.
+void GstEnginePipeline::SourceRemovedCallback(GstBin *bin, GstElement *element, gpointer self) {
+
+  Q_UNUSED(bin)
+
+  GstEnginePipeline *instance = reinterpret_cast<GstEnginePipeline*>(self);
+
+  // Not when switching to the next track while playing, this is then called from the streaming thread of the uridecodebin.
+  if (!instance->next_uri_need_reset_.load() || GST_STATE(element) != GST_STATE_READY) return;
+
+  GstElementFactory *factory = gst_element_get_factory(element);
+  if (factory && g_strcmp0(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory)), "uridecodebin") == 0) {
+    gst_element_set_state(element, GST_STATE_NULL);
   }
 
 }
