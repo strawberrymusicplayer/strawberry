@@ -36,6 +36,7 @@ class WaveRubberAnalyzer : public AnalyzerBase {
   void analyze(QPainter &p, const Scope &s, const bool new_frame) override;
   void transform(Scope &scope) override;
   void demo(QPainter &p) override;
+  int IdleFrames(const EngineBase::State state) const override;
 
  private:
   QPixmap canvas_;

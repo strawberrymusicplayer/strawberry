@@ -57,6 +57,7 @@ class BlockAnalyzer : public AnalyzerBase {
   void resizeEvent(QResizeEvent *e) override;
   void paletteChange() override;
   void framerateChanged() override;
+  int IdleFrames(const EngineBase::State state) const override;
 
   void drawBackground();
   void determineStep();

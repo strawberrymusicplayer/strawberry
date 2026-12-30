@@ -39,8 +39,6 @@
 #include <QPoint>
 #include <QSize>
 #include <QTimerEvent>
-#include <QShowEvent>
-#include <QHideEvent>
 
 #include "fht.h"
 #include "analyzerbase.h"
@@ -73,16 +71,23 @@ RainbowBaseAnalyzer::RainbowBaseAnalyzer(QWidget *parent)
 
 void RainbowBaseAnalyzer::transform(Scope &s) { fht_->spectrum(s.data()); }
 
-void RainbowBaseAnalyzer::showEvent(QShowEvent *e) {
+int RainbowBaseAnalyzer::IdleFrames(const EngineBase::State state) const {
+  Q_UNUSED(state)
+  return 1;
+}
 
-  AnalyzerBase::showEvent(e);
-  frame_timer_.start(kFrameIntervalMs, this);
+void RainbowBaseAnalyzer::StartTimers() {
+
+  AnalyzerBase::StartTimers();
+  if (!frame_timer_.isActive()) {
+    frame_timer_.start(kFrameIntervalMs, this);
+  }
 
 }
 
-void RainbowBaseAnalyzer::hideEvent(QHideEvent *e) {
+void RainbowBaseAnalyzer::StopTimers() {
 
-  AnalyzerBase::hideEvent(e);
+  AnalyzerBase::StopTimers();
   frame_timer_.stop();
 
 }

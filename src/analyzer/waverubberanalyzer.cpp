@@ -94,3 +94,8 @@ void WaveRubberAnalyzer::transform(Scope &scope) {
 void WaveRubberAnalyzer::demo(QPainter &p) {
   analyze(p, Scope(static_cast<size_t>(fht_->size()), 0), new_frame_);
 }
+
+int WaveRubberAnalyzer::IdleFrames(const EngineBase::State state) const {
+  Q_UNUSED(state)
+  return 1;
+}

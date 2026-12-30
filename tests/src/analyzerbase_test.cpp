@@ -24,10 +24,12 @@
 #include <algorithm>
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <utility>
 #include <vector>
 
 #include <QColor>
+#include <QCoreApplication>
 #include <QImage>
 #include <QList>
 #include <QPainter>
@@ -145,6 +147,11 @@ class ScopeRecordingAnalyzer : public Analyzer {
 
   }
 
+  using Analyzer::IdleFrames;
+
+  bool IsTimerActive() const { return Analyzer::timer_.isActive(); }
+  bool WaitForTimerStopped() const { return QTest::qWaitFor([this]() { return !IsTimerActive(); }, 2000); }
+
   std::vector<float> analyzed_scope;
 
  protected:
@@ -230,6 +237,67 @@ QImage ResizeAndBack(QWidget &widget, const int count) {
 
 }
 
+// Regression test: the timer continued to draw new frames when paused and stopped, although nothing changed.
+// Draws the frames until the analyzer is idle, checks that nothing changes after that, and that the timer is stopped until playback continues.
+template <typename Analyzer>
+void CheckTimerIsStoppedWhenIdle(const EngineBase::State state) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  ScopeRecordingAnalyzer<Analyzer> analyzer;
+  analyzer.set_engine(engine);
+  analyzer.resize(400, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  // The bars are still falling when it's paused, since the last frame is silent.
+  engine->SetSamples();
+  engine->SetState(EngineBase::State::Playing);
+  Q_EMIT engine->StateChanged(EngineBase::State::Playing);
+  for (int i = 0; i < 10; ++i) {
+    analyzer.PaintFrame();
+  }
+  engine->SetTone(0.0);
+  analyzer.PaintFrame();
+  EXPECT_TRUE(analyzer.IsTimerActive());
+
+  engine->SetState(state);
+  Q_EMIT engine->StateChanged(state);
+  const int idle_frames = analyzer.IdleFrames(state);
+  ASSERT_GT(idle_frames, 0);
+  for (int i = 0; i < idle_frames; ++i) {
+    EXPECT_TRUE(analyzer.IsTimerActive());
+    analyzer.PaintFrame();
+  }
+  const QImage image = analyzer.grab().toImage();
+  EXPECT_TRUE(analyzer.WaitForTimerStopped());
+  for (int i = 0; i < 200; ++i) {
+    analyzer.PaintFrame();
+  }
+  EXPECT_EQ(image, analyzer.grab().toImage());
+
+  // A new frame is drawn when it's resized.
+  analyzer.resize(410, 80);
+  QCoreApplication::sendPostedEvents();
+  EXPECT_TRUE(analyzer.IsTimerActive());
+  for (int i = 0; i < analyzer.IdleFrames(state); ++i) {
+    analyzer.PaintFrame();
+  }
+  EXPECT_TRUE(analyzer.WaitForTimerStopped());
+
+  // The engine can report that it's playing before its state is playing, the timer isn't stopped again then.
+  Q_EMIT engine->StateChanged(EngineBase::State::Playing);
+  EXPECT_TRUE(analyzer.IsTimerActive());
+  for (int i = 0; i < analyzer.IdleFrames(state); ++i) {
+    analyzer.PaintFrame();
+  }
+  QTest::qWait(100);
+  EXPECT_TRUE(analyzer.IsTimerActive());
+  engine->SetState(EngineBase::State::Playing);
+  const int scope_count = engine->scope_count;
+  EXPECT_TRUE(QTest::qWaitFor([&engine, scope_count]() { return engine->scope_count > scope_count; }, 2000));
+
+}
+
 // Paused before playing, there's nothing to show.
 template <typename Analyzer>
 void CheckPausedBeforePlayingShowsNothing() {
@@ -294,6 +362,50 @@ TEST(AnalyzerBaseTest, NyanCatAnalyzerRainbowKeptWhenResized) {
   analyzer.PaintFrame();
   engine->SetState(EngineBase::State::Paused);
   EXPECT_NE(image, ResizeAndBack(analyzer, 1));
+
+}
+
+TEST(AnalyzerBaseTest, TimerIsStoppedWhenPaused) {
+
+  CheckTimerIsStoppedWhenIdle<BlockAnalyzer>(EngineBase::State::Paused);
+  CheckTimerIsStoppedWhenIdle<BoomAnalyzer>(EngineBase::State::Paused);
+  CheckTimerIsStoppedWhenIdle<TurbineAnalyzer>(EngineBase::State::Paused);
+  CheckTimerIsStoppedWhenIdle<SonogramAnalyzer>(EngineBase::State::Paused);
+  CheckTimerIsStoppedWhenIdle<WaveRubberAnalyzer>(EngineBase::State::Paused);
+  CheckTimerIsStoppedWhenIdle<NyanCatAnalyzer>(EngineBase::State::Paused);
+
+}
+
+TEST(AnalyzerBaseTest, TimerIsStoppedWhenStopped) {
+
+  CheckTimerIsStoppedWhenIdle<SonogramAnalyzer>(EngineBase::State::Empty);
+  CheckTimerIsStoppedWhenIdle<WaveRubberAnalyzer>(EngineBase::State::Empty);
+  CheckTimerIsStoppedWhenIdle<NyanCatAnalyzer>(EngineBase::State::Empty);
+
+}
+
+// The block, boom and turbine analyzers show an animation when stopped.
+TEST(AnalyzerBaseTest, TimerIsNotStoppedDuringAnimationWhenStopped) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  ScopeRecordingAnalyzer<BlockAnalyzer> block_analyzer;
+  ScopeRecordingAnalyzer<BoomAnalyzer> boom_analyzer;
+  ScopeRecordingAnalyzer<TurbineAnalyzer> turbine_analyzer;
+  for (AnalyzerBase *analyzer : std::initializer_list<AnalyzerBase*>{ &block_analyzer, &boom_analyzer, &turbine_analyzer }) {
+    analyzer->set_engine(engine);
+    analyzer->resize(400, 80);
+    analyzer->show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(analyzer));
+  }
+  for (int i = 0; i < 1000; ++i) {
+    block_analyzer.PaintFrame();
+    boom_analyzer.PaintFrame();
+    turbine_analyzer.PaintFrame();
+  }
+  QTest::qWait(100);
+  EXPECT_TRUE(block_analyzer.IsTimerActive());
+  EXPECT_TRUE(boom_analyzer.IsTimerActive());
+  EXPECT_TRUE(turbine_analyzer.IsTimerActive());
 
 }
 

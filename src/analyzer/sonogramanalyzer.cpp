@@ -115,3 +115,8 @@ void SonogramAnalyzer::transform(Scope &scope) {
 void SonogramAnalyzer::demo(QPainter &p) {
   analyze(p, Scope(static_cast<size_t>(fht_->size()), 0), new_frame_);
 }
+
+// The sonogram is moved out of the canvas when stopped, by at least one device pixel for each frame.
+int SonogramAnalyzer::IdleFrames(const EngineBase::State state) const {
+  return state == EngineBase::State::Paused ? 1 : canvas_.width();
+}

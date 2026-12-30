@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cmath>
 
+#include <QObject>
 #include <QWidget>
 #include <QPainter>
 #include <QColor>
@@ -58,7 +59,10 @@ AnalyzerBase::AnalyzerBase(QWidget *parent, const uint scope_size)
       new_frame_(false),
       is_playing_(false),
       timeout_(kDefaultTimeout),
-      pixmap_device_pixel_ratio_(0.0) {
+      pixmap_device_pixel_ratio_(0.0),
+      engine_state_(EngineBase::State::Empty),
+      idle_state_(EngineBase::State::Empty),
+      idle_frames_(0) {
 
   setAttribute(Qt::WA_OpaquePaintEvent, true);
 
@@ -68,14 +72,91 @@ AnalyzerBase::~AnalyzerBase() {
   delete fht_;
 }
 
+void AnalyzerBase::set_engine(SharedPtr<EngineBase> engine) {
+
+  if (engine_) {
+    QObject::disconnect(&*engine_, nullptr, this, nullptr);
+  }
+
+  engine_ = engine;
+
+  if (engine_) {
+    engine_state_ = engine_->state();
+    QObject::connect(&*engine_, &EngineBase::StateChanged, this, &AnalyzerBase::EngineStateChanged);
+  }
+
+  RestartTimers();
+
+}
+
+void AnalyzerBase::EngineStateChanged(const EngineBase::State state) {
+
+  engine_state_ = state;
+  RestartTimers();
+
+}
+
+bool AnalyzerBase::event(QEvent *e) {
+
+  const bool result = QWidget::event(e);
+
+  // The analyzer draws on a new canvas with the next frame.
+  if (e->type() == QEvent::Resize) {
+    RestartTimers();
+  }
+
+  return result;
+
+}
+
 void AnalyzerBase::showEvent(QShowEvent *e) {
   Q_UNUSED(e)
-  timer_.start(timeout(), this);
+  RestartTimers();
 }
 
 void AnalyzerBase::hideEvent(QHideEvent *e) {
   Q_UNUSED(e)
+  StopTimers();
+}
+
+void AnalyzerBase::StartTimers() {
+
+  if (!timer_.isActive()) {
+    timer_.start(timeout_, this);
+  }
+
+}
+
+void AnalyzerBase::StopTimers() {
   timer_.stop();
+}
+
+// Starts to draw new frames again, until the analyzer is idle.
+void AnalyzerBase::RestartTimers() {
+
+  idle_frames_ = 0;
+  if (isVisible()) {
+    StartTimers();
+  }
+
+}
+
+// The number of frames until the analyzer doesn't change anymore when paused or stopped, or -1 when it always changes, like for demo().
+int AnalyzerBase::IdleFrames(const EngineBase::State state) const {
+  return state == EngineBase::State::Paused ? 1 : -1;
+}
+
+// The engine can report that it's playing before its state is playing, so both are checked, otherwise the timers would be stopped again before playback started.
+bool AnalyzerBase::IsIdle() const {
+
+  if (!engine_ || engine_state_ == EngineBase::State::Playing) return false;
+
+  const EngineBase::State state = engine_->state();
+  if (state == EngineBase::State::Playing || state != idle_state_) return false;
+
+  const int idle_frames = IdleFrames(state);
+  return idle_frames >= 0 && idle_frames_ >= idle_frames;
+
 }
 
 void AnalyzerBase::ChangeTimeout(const int timeout) {
@@ -94,6 +175,7 @@ void AnalyzerBase::paintEvent(QPaintEvent *e) {
     pixmap_device_pixel_ratio_ = devicePixelRatioF();
     QResizeEvent resize_event(size(), size());
     resizeEvent(&resize_event);
+    RestartTimers();
   }
 
   QPainter p(this);
@@ -101,7 +183,16 @@ void AnalyzerBase::paintEvent(QPaintEvent *e) {
 
   if (!engine_) return;
 
-  switch (engine_->state()) {
+  const EngineBase::State state = engine_->state();
+  if (state != idle_state_) {
+    idle_state_ = state;
+    idle_frames_ = 0;
+  }
+  if (new_frame_) {
+    ++idle_frames_;
+  }
+
+  switch (state) {
     case EngineBase::State::Playing:{
       is_playing_ = true;
 
@@ -249,6 +340,7 @@ void AnalyzerBase::changeEvent(QEvent *e) {
   if (e->type() == QEvent::PaletteChange) {
     paletteChange();
     update();
+    RestartTimers();
   }
 
   QWidget::changeEvent(e);
@@ -259,6 +351,12 @@ void AnalyzerBase::timerEvent(QTimerEvent *e) {
 
   QWidget::timerEvent(e);
   if (e->timerId() != timer_.timerId()) {
+    return;
+  }
+
+  // Nothing changes when paused or stopped, the timers are started again when the state changes.
+  if (IsIdle()) {
+    StopTimers();
     return;
   }
 

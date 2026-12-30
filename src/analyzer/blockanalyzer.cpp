@@ -136,6 +136,16 @@ void BlockAnalyzer::framerateChanged() {
   determineStep();
 }
 
+// The bars fall to the last spectrum while paused, and a fade bar can start to fade until the bars have fallen.
+int BlockAnalyzer::IdleFrames(const EngineBase::State state) const {
+
+  if (state != EngineBase::State::Paused) return -1;
+  if (rows_ <= 0) return 1;
+
+  return static_cast<int>(std::ceil(rows_ / step_) + std::ceil(kFadeSize / FrameStep())) + 2;
+
+}
+
 void BlockAnalyzer::transform(Scope &s) {
 
   for (uint x = 0; x < s.size(); ++x) s[x] *= 2;
