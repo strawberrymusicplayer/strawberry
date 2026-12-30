@@ -76,6 +76,7 @@ using namespace Qt::Literals::StringLiterals;
 // Declared at file scope so that GstEnginePipeline's "friend class GstEnginePipelineTest;" resolves to this class.
 class GstEnginePipelineTest {
  public:
+  static GstClockTime BufferRunningTime(GstPad *pad, const GstClockTime timestamp) { return GstEnginePipeline::BufferRunningTime(pad, timestamp); }
   // Waits until the GStreamer pipeline itself is in the state, without processing the bus messages, so the cached state in the GstEnginePipeline is not updated.
   static bool WaitForPipelineState(GstEnginePipeline &pipeline, const GstState state, const int timeout_msec = 10000) {
     QElapsedTimer timer;
@@ -676,9 +677,10 @@ void ProcessEventsFor(const int duration_msec) {
 // Keeps the samples and the format of the last buffer, which the analyzer would get.
 class TestBufferConsumer : public GstBufferConsumer {
  public:
-  void ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format) override {
+  void ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format, const quint64 running_time) override {
 
     Q_UNUSED(pipeline_id)
+    Q_UNUSED(running_time)
 
     format_ = format;
     samples_.clear();
@@ -698,10 +700,11 @@ class TestBufferConsumer : public GstBufferConsumer {
 
 class PeakBufferConsumer : public GstBufferConsumer {
  public:
-  void ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format) override {
+  void ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format, const quint64 running_time) override {
 
     Q_UNUSED(pipeline_id)
     Q_UNUSED(format)
+    Q_UNUSED(running_time)
 
     GstMapInfo map_info;
     if (gst_buffer_map(buffer, &map_info, GST_MAP_READ)) {
@@ -2537,6 +2540,30 @@ TEST(GstEnginePipelineTest, SurroundAnalyzerBufferIsMixedToStereo) {
 
   EXPECT_EQ(u"S16LE"_s, consumer.format_);
   EXPECT_EQ(QList<int16_t>({ 100, 100, 20, 20 }), consumer.samples_);
+
+}
+
+// The analyzer uses the running time to show the audio when it's heard.
+TEST(GstEnginePipelineTest, AnalyzerBufferHasRunningTime) {
+
+  InitializeGStreamer();
+
+  // Like after a seek to 2 seconds, in a stream which already played for 5 seconds.
+  GstPad *pad = gst_pad_new("src", GST_PAD_SRC);
+  ASSERT_TRUE(gst_pad_set_active(pad, true));
+  EXPECT_EQ(GST_CLOCK_TIME_NONE, GstEnginePipelineTest::BufferRunningTime(pad, 3 * GST_SECOND));
+  GstSegment segment;
+  gst_segment_init(&segment, GST_FORMAT_TIME);
+  segment.start = 2 * GST_SECOND;
+  segment.base = 5 * GST_SECOND;
+  gst_pad_push_event(pad, gst_event_new_stream_start("test"));
+  gst_pad_push_event(pad, gst_event_new_segment(&segment));
+
+  EXPECT_EQ(6 * GST_SECOND, GstEnginePipelineTest::BufferRunningTime(pad, 3 * GST_SECOND));
+  EXPECT_EQ(GST_CLOCK_TIME_NONE, GstEnginePipelineTest::BufferRunningTime(pad, GST_CLOCK_TIME_NONE));
+
+  gst_pad_set_active(pad, false);
+  gst_object_unref(pad);
 
 }
 

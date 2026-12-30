@@ -148,6 +148,7 @@ class GstEnginePipeline : public QObject {
   double ebur128_loudness_normalizing_gain_db() const { return ebur128_loudness_normalizing_gain_db_.load(); }
 
   GstState state() const;
+  GstClockTime RunningTime() const;
   qint64 length() const;
   qint64 position() const;
 
@@ -271,6 +272,7 @@ class GstEnginePipeline : public QObject {
   bool IsFaderVolumeChanging() const;
   void UpdateFadeoutEnd(GstPad *pad, const GstClockTime timestamp);
   bool IsFadeoutPlayed() const;
+  static GstClockTime BufferRunningTime(GstPad *pad, const GstClockTime timestamp);
   void ApplyFaderVolume(const qint64 duration_nanosec);
   void FaderTimelineStateChanged(const QTimeLine::State state);
   void FaderTimelineFinished();

@@ -1942,6 +1942,9 @@ GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProb
     end_time = static_cast<qint64>(timestamp + duration);
   }
 
+  // The converted buffers don't have a timestamp.
+  const GstClockTime running_time = BufferRunningTime(pad, timestamp);
+
   // The conversions below and the analyzer read interleaved samples.
   GstBuffer *interleaved_buf = nullptr;
   if (!interleaved && channels > 0 && rate > 0) {
@@ -2065,7 +2068,7 @@ GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProb
 
   for (GstBufferConsumer *consumer : std::as_const(consumers)) {
     gst_buffer_ref(buf);
-    consumer->ConsumeBuffer(buf, instance->id(), analyzer_format);
+    consumer->ConsumeBuffer(buf, instance->id(), analyzer_format, running_time);
   }
 
   if (buf16) {
@@ -3048,6 +3051,27 @@ GstState GstEnginePipeline::state() const {
   if (!pipeline_) return GST_STATE_NULL;
 
   return current_state_.load();
+
+}
+
+// The running time of the audio which is heard now, the clock is the clock of the audio device, so audio which is still in the buffer of the device has a later running time.
+// The clock can continue while paused, then it's the running time playback was paused at.
+GstClockTime GstEnginePipeline::RunningTime() const {
+
+  if (!pipeline_) return GST_CLOCK_TIME_NONE;
+
+  if (GST_STATE(pipeline_) != GST_STATE_PLAYING) {
+    return gst_element_get_start_time(pipeline_);
+  }
+
+  GstClock *clock = gst_element_get_clock(pipeline_);
+  if (!clock) return GST_CLOCK_TIME_NONE;
+  const GstClockTime clock_time = gst_clock_get_time(clock);
+  gst_object_unref(clock);
+  const GstClockTime base_time = gst_element_get_base_time(pipeline_);
+  if (!GST_CLOCK_TIME_IS_VALID(clock_time) || !GST_CLOCK_TIME_IS_VALID(base_time)) return GST_CLOCK_TIME_NONE;
+
+  return clock_time > base_time ? clock_time - base_time : 0;
 
 }
 
@@ -4224,12 +4248,22 @@ void GstEnginePipeline::UpdateFadeoutEnd(GstPad *pad, const GstClockTime timesta
 
   if (GST_CLOCK_TIME_IS_VALID(fadeout_end_running_time_.load())) return;
 
+  fadeout_end_running_time_ = BufferRunningTime(pad, timestamp);
+
+}
+
+GstClockTime GstEnginePipeline::BufferRunningTime(GstPad *pad, const GstClockTime timestamp) {
+
+  if (!GST_CLOCK_TIME_IS_VALID(timestamp)) return GST_CLOCK_TIME_NONE;
+
   GstEvent *event = gst_pad_get_sticky_event(pad, GST_EVENT_SEGMENT, 0);
-  if (!event) return;
+  if (!event) return GST_CLOCK_TIME_NONE;
   const GstSegment *segment = nullptr;
   gst_event_parse_segment(event, &segment);
-  fadeout_end_running_time_ = gst_segment_to_running_time(segment, GST_FORMAT_TIME, timestamp);
+  const GstClockTime running_time = gst_segment_to_running_time(segment, GST_FORMAT_TIME, timestamp);
   gst_event_unref(event);
+
+  return running_time;
 
 }
 
@@ -4250,12 +4284,9 @@ bool GstEnginePipeline::IsFadeoutPlayed() const {
     return true;
   }
 
-  GstClock *clock = gst_element_get_clock(pipeline_);
-  if (!clock) return true;
-  const GstClockTime clock_time = gst_clock_get_time(clock);
-  gst_object_unref(clock);
+  const GstClockTime running_time = RunningTime();
 
-  return clock_time >= gst_element_get_base_time(pipeline_) + fadeout_end_running_time;
+  return !GST_CLOCK_TIME_IS_VALID(running_time) || running_time >= fadeout_end_running_time;
 
 }
 

@@ -92,7 +92,7 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   bool ExclusiveModeSupport(const QString &output) const override;
   bool FadingSupport(const QString &output) const override;
 
-  void ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format) override;
+  void ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format, const quint64 running_time) override;
 
  public Q_SLOTS:
   void ReloadSettings() override;
@@ -116,7 +116,7 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   void PipelineAboutToFinish(const int pipeline_id);
   void HandlePipelineError(const int pipeline_id, const int domain, const int error_code, const QString &message, const QString &debugstr);
   void NewMetaData(const int pipeline_id, const EngineMetadata &engine_metadata);
-  void AddBufferToScope(GstBuffer *buf, const int pipeline_id, const QString &format);
+  void AddBufferToScope(GstBuffer *buf, const int pipeline_id, const QString &format, const quint64 running_time);
   void FadeoutFinished(const int pipeline_id);
   void FadeoutPauseFinished();
   void SeekNow();
@@ -129,6 +129,13 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   void PipelineFinished(const int pipeline_id);
 
  private:
+  struct ScopeBuffer {
+    GstBuffer *buffer;
+    int pipeline_id;
+    QString format;
+    GstClockTime running_time;
+  };
+
   static constexpr qint64 kTimerIntervalNanosec = 1'000'000'000LL;
 
   GstUrl FixupUrl(const QUrl &url);
@@ -150,6 +157,9 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
 
   void FinishPipeline(GstEnginePipelinePtr pipeline);
 
+  static bool IsScopeBufferDue(const ScopeBuffer &scope_buffer, const GstClockTime running_time);
+  void RemovePlayedScopeBuffers(const GstClockTime running_time);
+  void ClearScopeBuffers();
   void UpdateScope(int chunk_length);
 
   void DiscoverStream(const QUrl &media_url, const GstUrl &gst_url);
@@ -180,6 +190,7 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
 
   QList<GstBufferConsumer*> buffer_consumers_;
 
+  QList<ScopeBuffer> scope_buffers_;
   GstBuffer *latest_buffer_;
 
   bool stereo_balancer_enabled_;

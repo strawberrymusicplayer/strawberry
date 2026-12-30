@@ -80,6 +80,22 @@ class GstEngineTest {
     engine.have_new_buffer_ = true;
   }
 
+  // Adds a buffer with one sample value, like when it was received from the current pipeline.
+  static void AddScopeBuffer(GstEngine &engine, const int16_t sample, const GstClockTime running_time, const GstClockTime duration) {
+    AddScopeBuffer(engine, QList<int16_t>(EngineBase::kScopeSize, sample), running_time, duration);
+  }
+  static void AddScopeBuffer(GstEngine &engine, const QList<int16_t> &samples, const GstClockTime running_time, const GstClockTime duration) {
+    const gsize size = static_cast<gsize>(samples.size()) * sizeof(int16_t);
+    GstBuffer *buffer = gst_buffer_new_allocate(nullptr, size, nullptr);
+    gst_buffer_fill(buffer, 0, samples.constData(), size);
+    GST_BUFFER_DURATION(buffer) = duration;
+    engine.AddBufferToScope(buffer, engine.current_pipeline_->id(), u"S16LE"_s, running_time);
+  }
+  static void ClearScopeBuffers(GstEngine &engine) { engine.ClearScopeBuffers(); }
+  static qsizetype ScopeBuffers(const GstEngine &engine) { return engine.scope_buffers_.count(); }
+  // The pipeline is not playing, so this is the running time it's paused at.
+  static void SetRunningTime(GstEngine &engine, const GstClockTime running_time) { gst_element_set_start_time(engine.current_pipeline_->pipeline_, running_time); }
+
   static void SetPlaybin3Enabled(GstEngine &engine, const bool enabled) { engine.playbin3_enabled_ = enabled; }
   // Blocks about-to-finish, playbin, which is used before GStreamer 1.24.11, emits it again after each seek, since the short track is read to the end, and then the position is stored as the last known position and buffering near the end of the track is ignored.
   static void BlockAboutToFinish(GstEngine &engine) {
@@ -1325,6 +1341,91 @@ TEST_F(GstEngineFadingTest, TrackAfterFailedTrackIsFadedIn) {
     GstEngineTest::FinishFadeouts(*engine_);
     ASSERT_TRUE(WaitFor([this]() { return GstEngineTest::OldPipelines(*engine_) == 0; }));
   }
+
+}
+
+// Regression test: the analyzer got the audio when it was sent to the audio device, before the buffer of the device was played, so it was ahead of the audio by the length of that buffer.
+TEST_F(GstEngineFadingTest, ScopeIsTheAudioHeardNow) {
+
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(GstEngineTest::WaitForPreroll(*engine_));
+  QCoreApplication::processEvents();
+  GstEngineTest::ClearScopeBuffers(*engine_);
+
+  constexpr int kChunkLengthMsec = 40;
+  constexpr GstClockTime kDuration = 40 * GST_MSECOND;
+  GstEngineTest::SetRunningTime(*engine_, GST_SECOND);
+  for (int16_t i = 0; i < 5; ++i) {
+    GstEngineTest::AddScopeBuffer(*engine_, static_cast<int16_t>(i + 1), GST_SECOND + (static_cast<GstClockTime>(i) * kDuration), kDuration);
+  }
+
+  EXPECT_EQ(1, engine_->scope(kChunkLengthMsec).front());
+
+  // The second buffer is not heard yet.
+  GstEngineTest::SetRunningTime(*engine_, GST_SECOND + kDuration - 1);
+  EXPECT_EQ(1, engine_->scope(kChunkLengthMsec).front());
+
+  GstEngineTest::SetRunningTime(*engine_, GST_SECOND + kDuration);
+  EXPECT_EQ(2, engine_->scope(kChunkLengthMsec).front());
+
+  // The third buffer was already played.
+  GstEngineTest::SetRunningTime(*engine_, GST_SECOND + (3 * kDuration));
+  EXPECT_EQ(4, engine_->scope(kChunkLengthMsec).front());
+
+  // The running time starts again after a seek, and the fifth buffer is not played.
+  GstEngineTest::AddScopeBuffer(*engine_, 6, 0, kDuration);
+  EXPECT_EQ(1, GstEngineTest::ScopeBuffers(*engine_));
+  GstEngineTest::SetRunningTime(*engine_, 0);
+  EXPECT_EQ(6, engine_->scope(kChunkLengthMsec).front());
+
+}
+
+// The analyzer can start in the middle of a long buffer, like when it's shown while playing.
+TEST_F(GstEngineFadingTest, ScopeStartsInTheMiddleOfBuffer) {
+
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(GstEngineTest::WaitForPreroll(*engine_));
+  QCoreApplication::processEvents();
+  GstEngineTest::ClearScopeBuffers(*engine_);
+
+  // 400 ms with 100 samples per ms, each sample is the chunk of 40 ms it's in.
+  constexpr int kChunkLengthMsec = 40;
+  QList<int16_t> samples;
+  for (int i = 0; i < 40000; ++i) {
+    samples << static_cast<int16_t>(i / 4000);
+  }
+  GstEngineTest::SetRunningTime(*engine_, GST_SECOND + (210 * GST_MSECOND));
+  GstEngineTest::AddScopeBuffer(*engine_, samples, GST_SECOND, 400 * GST_MSECOND);
+
+  EXPECT_EQ(5, engine_->scope(kChunkLengthMsec).front());
+  EXPECT_EQ(6, engine_->scope(kChunkLengthMsec).front());
+
+}
+
+// The scope is not used while the analyzer is hidden.
+TEST_F(GstEngineFadingTest, ScopeBuffersAreLimitedWithoutAnalyzer) {
+
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(GstEngineTest::WaitForPreroll(*engine_));
+  QCoreApplication::processEvents();
+  GstEngineTest::ClearScopeBuffers(*engine_);
+
+  // 200 ms is waiting in the buffer of the audio device.
+  constexpr GstClockTime kDuration = 40 * GST_MSECOND;
+  for (int i = 0; i < 500; ++i) {
+    const GstClockTime running_time = static_cast<GstClockTime>(i) * kDuration;
+    GstEngineTest::SetRunningTime(*engine_, running_time > 200 * GST_MSECOND ? running_time - (200 * GST_MSECOND) : 0);
+    GstEngineTest::AddScopeBuffer(*engine_, 1, running_time, kDuration);
+    ASSERT_LE(GstEngineTest::ScopeBuffers(*engine_), 6);
+  }
+
+  // Also when the clock doesn't advance.
+  GstEngineTest::ClearScopeBuffers(*engine_);
+  GstEngineTest::SetRunningTime(*engine_, 0);
+  for (int i = 0; i < 500; ++i) {
+    GstEngineTest::AddScopeBuffer(*engine_, 1, static_cast<GstClockTime>(i) * kDuration, kDuration);
+  }
+  EXPECT_EQ(126, GstEngineTest::ScopeBuffers(*engine_));
 
 }
 

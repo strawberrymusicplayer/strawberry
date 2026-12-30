@@ -89,6 +89,7 @@ constexpr char kWASAPI2Sink[] = "wasapi2sink";
 constexpr int kDiscoveryTimeoutS = 10;
 constexpr qint64 kPreloadGapNanosec = 8000 * kNsecPerMsec;     // 8s
 constexpr qint64 kSeekDelayNanosec = 100 * kNsecPerMsec;       // 100msec
+constexpr GstClockTime kMaxScopeBuffersNanosec = 5 * kNsecPerSec;
 }  // namespace
 
 #ifdef __clang__
@@ -138,6 +139,8 @@ GstEngine::GstEngine(SharedPtr<TaskManager> task_manager, QObject *parent)
 GstEngine::~GstEngine() {
 
   current_pipeline_.reset();
+
+  ClearScopeBuffers();
 
   if (latest_buffer_) {
     gst_buffer_unref(latest_buffer_);
@@ -616,7 +619,30 @@ qint64 GstEngine::length_nanosec() const {
 
 }
 
+// The buffers are received before the audio device plays them, so a buffer is used when it's heard.
 const EngineBase::Scope &GstEngine::scope(const int chunk_length) {
+
+  if (!scope_buffers_.isEmpty() && (!current_pipeline_ || current_pipeline_->id() != scope_buffers_.constFirst().pipeline_id)) {
+    ClearScopeBuffers();
+  }
+
+  GstClockTime played_nanosec = 0;
+  if (!scope_buffers_.isEmpty()) {
+    const GstClockTime running_time = current_pipeline_->RunningTime();
+    RemovePlayedScopeBuffers(running_time);
+    if (IsScopeBufferDue(scope_buffers_.constFirst(), running_time)) {
+      const ScopeBuffer scope_buffer = scope_buffers_.takeFirst();
+      if (latest_buffer_) {
+        gst_buffer_unref(latest_buffer_);
+      }
+      latest_buffer_ = scope_buffer.buffer;
+      buffer_format_ = scope_buffer.format;
+      have_new_buffer_ = true;
+      if (GST_CLOCK_TIME_IS_VALID(running_time) && GST_CLOCK_TIME_IS_VALID(scope_buffer.running_time)) {
+        played_nanosec = running_time - scope_buffer.running_time;
+      }
+    }
+  }
 
   // The new buffer could have a different size
   if (have_new_buffer_) {
@@ -629,7 +655,8 @@ const EngineBase::Scope &GstEngine::scope(const int chunk_length) {
       scope_chunks_ = 1;
     }
 
-    scope_chunk_ = 0;
+    // Start with the part of the buffer which is heard now.
+    scope_chunk_ = static_cast<int>(std::min(played_nanosec / static_cast<GstClockTime>(std::max(chunk_length, 1) * kNsecPerMsec), static_cast<GstClockTime>(scope_chunks_ - 1)));
     have_new_buffer_ = false;
   }
 
@@ -726,10 +753,10 @@ void GstEngine::ReloadSettings() {
 
 }
 
-void GstEngine::ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format) {
+void GstEngine::ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format, const quint64 running_time) {
 
   // Schedule this to run in the GUI thread.  The buffer gets added to the queue and unreffed by UpdateScope.
-  if (!QMetaObject::invokeMethod(this, "AddBufferToScope", Q_ARG(GstBuffer*, buffer), Q_ARG(int, pipeline_id), Q_ARG(QString, format))) {
+  if (!QMetaObject::invokeMethod(this, "AddBufferToScope", Q_ARG(GstBuffer*, buffer), Q_ARG(int, pipeline_id), Q_ARG(QString, format), Q_ARG(quint64, running_time))) {
     qLog(Warning) << "Failed to invoke AddBufferToScope on GstEngine";
     gst_buffer_unref(buffer);
   }
@@ -943,20 +970,50 @@ void GstEngine::NewMetaData(const int pipeline_id, const EngineMetadata &engine_
 
 }
 
-void GstEngine::AddBufferToScope(GstBuffer *buf, const int pipeline_id, const QString &format) {
+void GstEngine::AddBufferToScope(GstBuffer *buf, const int pipeline_id, const QString &format, const quint64 running_time) {
 
   if (!current_pipeline_ || current_pipeline_->id() != pipeline_id) {
     gst_buffer_unref(buf);
     return;
   }
 
-  if (latest_buffer_) {
-    gst_buffer_unref(latest_buffer_);
+  // The running time starts again after a seek, the buffers from before it are not played.
+  if (!scope_buffers_.isEmpty() && (scope_buffers_.constLast().pipeline_id != pipeline_id || running_time <= scope_buffers_.constLast().running_time)) {
+    ClearScopeBuffers();
   }
 
-  buffer_format_ = format;
-  latest_buffer_ = buf;
-  have_new_buffer_ = true;
+  scope_buffers_.append(ScopeBuffer{buf, pipeline_id, format, running_time});
+
+  // The scope is not used while the analyzer is hidden, so the buffers are also removed here.
+  RemovePlayedScopeBuffers(current_pipeline_->RunningTime());
+  while (scope_buffers_.count() > 1 && scope_buffers_.constLast().running_time - scope_buffers_.constFirst().running_time > kMaxScopeBuffersNanosec) {
+    gst_buffer_unref(scope_buffers_.takeFirst().buffer);
+  }
+
+}
+
+// Without a running time it's not known when the buffer is heard, then it's used right away.
+bool GstEngine::IsScopeBufferDue(const ScopeBuffer &scope_buffer, const GstClockTime running_time) {
+
+  return !GST_CLOCK_TIME_IS_VALID(running_time) || !GST_CLOCK_TIME_IS_VALID(scope_buffer.running_time) || scope_buffer.running_time <= running_time;
+
+}
+
+// Keeps the buffer which is heard now, and the buffers after it.
+void GstEngine::RemovePlayedScopeBuffers(const GstClockTime running_time) {
+
+  while (scope_buffers_.count() > 1 && IsScopeBufferDue(scope_buffers_.at(1), running_time)) {
+    gst_buffer_unref(scope_buffers_.takeFirst().buffer);
+  }
+
+}
+
+void GstEngine::ClearScopeBuffers() {
+
+  for (const ScopeBuffer &scope_buffer : std::as_const(scope_buffers_)) {
+    gst_buffer_unref(scope_buffer.buffer);
+  }
+  scope_buffers_.clear();
 
 }
 
