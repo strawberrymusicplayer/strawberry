@@ -22,9 +22,11 @@
 #include <gst/gst.h>
 #include <gst/pbutils/pbutils.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <thread>
 #include <initializer_list>
@@ -429,6 +431,29 @@ class TestBufferConsumer : public GstBufferConsumer {
 
   QString format_;
   QList<int16_t> samples_;
+};
+
+class PeakBufferConsumer : public GstBufferConsumer {
+ public:
+  void ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format) override {
+
+    Q_UNUSED(pipeline_id)
+    Q_UNUSED(format)
+
+    GstMapInfo map_info;
+    if (gst_buffer_map(buffer, &map_info, GST_MAP_READ)) {
+      for (gsize i = 0; i + sizeof(int16_t) <= map_info.size; i += sizeof(int16_t)) {
+        int16_t sample = 0;
+        memcpy(&sample, map_info.data + i, sizeof(int16_t));
+        peak_ = std::max(peak_.load(), std::abs(static_cast<int>(sample)));
+      }
+      gst_buffer_unmap(buffer, &map_info);
+    }
+    gst_buffer_unref(buffer);
+
+  }
+
+  std::atomic<int> peak_ = 0;
 };
 
 TEST(GstEnginePipelineTest, PartialTagUpdatesPreserveMetadataAndExplicitTagsWin) {
@@ -2461,5 +2486,39 @@ TEST(GstEnginePipelineTest, LastSectionIsPlayedToEndOfStream) {
   GstEnginePipelineTest::SetNextUrlAfterSection(pipeline, next_url, 0, end_offset_nanosec, end_offset_nanosec + 2 * kNsecPerSec);
   GstEnginePipelineTest::ProbeBufferUntil(pipeline, length_nanosec);
   EXPECT_EQ(3, track_ended);
+
+}
+
+// Regression test: the position in an MP3 file was estimated from the bitrate, so playback started in the loud part, which is before the offset.
+TEST(GstEnginePipelineTest, SeeksToPositionInMp3WithVariableBitrate) {
+
+  InitializeGStreamer();
+
+  const TemporaryDataFile file(u"mp3"_s, CreateVariableBitrateMp3());
+  const QUrl url = QUrl::fromLocalFile(file.fileName());
+
+  // The loud part is from 64.8 to 97.2 seconds.
+  for (const qint64 offset_sec : { 70, 110 }) {
+    PeakBufferConsumer consumer;
+    GstEnginePipeline pipeline;
+    pipeline.set_output_device(u"fakesink"_s, QVariant());
+    pipeline.set_device_warmup_duration_ms(0, 0);
+    pipeline.AddBufferConsumer(&consumer);
+    QString error;
+    ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+    bool track_ended = false;
+    QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&track_ended]() { track_ended = true; });
+
+    pipeline.Play(false, static_cast<quint64>(offset_sec) * GST_SECOND);
+    ASSERT_TRUE(WaitFor([&track_ended]() { return track_ended; }));
+
+    EXPECT_GT(consumer.peak_.load(), 0);
+    if (offset_sec == 70) {
+      EXPECT_GT(consumer.peak_.load(), 8000);
+    }
+    else {
+      EXPECT_LT(consumer.peak_.load(), 2000);
+    }
+  }
 
 }

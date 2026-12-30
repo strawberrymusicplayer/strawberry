@@ -109,6 +109,21 @@ TemporaryDataFile::~TemporaryDataFile() {
   remove();
 }
 
+// An MP3 file without a header with the length, which is quiet, except from 64.8 to 97.2 seconds, where the bitrate is 8 times higher.
+QByteArray CreateVariableBitrateMp3() {
+
+  QFile quiet_file(u":/audio/quiet_8kbps.mp3"_s);
+  QFile loud_file(u":/audio/loud_64kbps.mp3"_s);
+  if (!quiet_file.open(QIODevice::ReadOnly) || !loud_file.open(QIODevice::ReadOnly)) return QByteArray();
+
+  // Each file is 1.08 seconds.
+  const QByteArray quiet = quiet_file.readAll().repeated(60);
+  const QByteArray loud = loud_file.readAll().repeated(30);
+
+  return quiet + loud + quiet;
+
+}
+
 TestQObject::TestQObject(QObject *parent)
     : QObject(parent),
       invoked_(0) {

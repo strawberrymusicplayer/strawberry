@@ -661,6 +661,7 @@ set(SOURCES
   src/engine/gstengine.cpp
   src/engine/streammetadataparser.cpp
   src/engine/gstenginepipeline.cpp
+  src/engine/gstseekutils.cpp
   src/engine/gstbusmessageevent.cpp
 
   src/analyzer/fht.cpp

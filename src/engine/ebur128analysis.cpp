@@ -47,6 +47,7 @@
 #include "core/logging.h"
 #include "core/signalchecker.h"
 #include "engine/gstpadutils.h"
+#include "engine/gstseekutils.h"
 #include "engine/gstthreadtaskpool.h"
 
 #include "ebur128analysis.h"
@@ -370,7 +371,7 @@ void EBUR128AnalysisImpl::SeekToBeginning(GstElement *pipeline, const qint64 beg
 
   for (int i = 0; i < kTimeoutSecs / kSeekIntervalSecs; ++i) {
     const GstStateChangeReturn state_change = gst_element_get_state(pipeline, nullptr, nullptr, kSeekIntervalSecs * GST_SECOND);
-    const bool seek_accepted = gst_element_seek(pipeline, 1.0, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH, GST_SEEK_TYPE_SET, beginning_nanosec * GST_NSECOND, GST_SEEK_TYPE_NONE, 0);
+    const bool seek_accepted = gst_element_seek(pipeline, 1.0, GST_FORMAT_TIME, GstSeekFlagsForPipeline(pipeline), GST_SEEK_TYPE_SET, beginning_nanosec * GST_NSECOND, GST_SEEK_TYPE_NONE, 0);
     if (seek_accepted || state_change != GST_STATE_CHANGE_ASYNC) return;
   }
 

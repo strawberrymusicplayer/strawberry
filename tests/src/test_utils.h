@@ -23,6 +23,7 @@
 
 #include <iostream>
 
+#include <QByteArray>
 #include <QMetaType>
 #include <QModelIndex>
 #include <QObject>
@@ -78,6 +79,8 @@ class TemporaryDataFile : public QFile {
   explicit TemporaryDataFile(const QString &extension, const QByteArray &data, QObject *parent = nullptr);
   ~TemporaryDataFile() override;
 };
+
+QByteArray CreateVariableBitrateMp3();
 
 class TestQObject : public QObject {
   Q_OBJECT

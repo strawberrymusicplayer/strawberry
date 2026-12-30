@@ -78,6 +78,7 @@
 #include "gstenginepipeline.h"
 #include "gstbusmessageevent.h"
 #include "gstbufferconsumer.h"
+#include "gstseekutils.h"
 #include "streammetadataparser.h"
 
 #ifdef Q_OS_MACOS
@@ -3246,7 +3247,7 @@ bool GstEnginePipeline::Seek(const qint64 nanosec, const int expected_track_chan
 
   // The base time changes when the pipeline is playing after the seek, see SetPipelineState().
   const GstClockTime base_time = gst_element_get_base_time(pipeline_);
-  const bool success = gst_element_seek_simple(pipeline_, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH, nanosec);
+  const bool success = gst_element_seek_simple(pipeline_, GST_FORMAT_TIME, GstSeekFlagsForPipeline(pipeline_), nanosec);
   if (success) {
     seek_base_time_ = base_time;
   }

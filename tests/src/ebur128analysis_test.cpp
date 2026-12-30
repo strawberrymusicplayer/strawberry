@@ -202,6 +202,24 @@ TEST(EBUR128AnalysisTest, Musepack) {
 
 }
 
+// Regression test: the section was looked for by the bitrate, so the loud part was analyzed instead.
+TEST(EBUR128AnalysisTest, SectionOfMp3WithVariableBitrate) {
+
+  InitializeGStreamer();
+
+  const TemporaryDataFile file(u"mp3"_s, CreateVariableBitrateMp3());
+
+  const std::optional<double> loud_loudness = Loudness(file.fileName(), 0, -1);
+  const std::optional<double> quiet_loudness = Loudness(file.fileName(), 0, 50000);
+  ASSERT_TRUE(loud_loudness.has_value());
+  ASSERT_TRUE(quiet_loudness.has_value());
+  ASSERT_LT(*quiet_loudness, *loud_loudness - 20.0);
+
+  ExpectLoudness(*quiet_loudness, Loudness(file.fileName(), 110000, 130000), 0.5);
+  ExpectLoudness(*loud_loudness, Loudness(file.fileName(), 70000, 90000), 0.5);
+
+}
+
 // Regression test: loading an AIFF file sometimes stopped without an error, and the analysis then waited for 60 seconds before the seek, which starts it again.
 TEST(EBUR128AnalysisTest, SeeksWhenLoadingStops) {
 
