@@ -141,6 +141,7 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
 
   void StartTimers(const qint64 interval_nanosec = kTimerIntervalNanosec);
   void StopTimers();
+  qint64 CrossfadeDurationNanosec() const;
   void CheckAutoCrossfade(const qint64 remaining_nanosec);
 
   GstEnginePipelinePtr CreatePipeline();

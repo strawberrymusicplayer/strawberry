@@ -23,6 +23,7 @@
 #include <limits>
 #include <memory>
 #include <thread>
+#include <utility>
 
 #include "gtest_include.h"
 
@@ -150,6 +151,7 @@ class GstEngineTest {
     return engine.current_pipeline_->fader_volume_.load();
   }
   static bool FadingIn(const GstEngine &engine) { return engine.current_pipeline_->fader_ && engine.current_pipeline_->fader_->direction() == QTimeLine::Forward; }
+  static int FadingInDurationMsec(const GstEngine &engine) { return engine.current_pipeline_->fader_->duration(); }
   static void SetFadeoutPauseDuration(GstEngine &engine, const qint64 nanosec) { engine.fadeout_pause_duration_nanosec_ = nanosec; }
   // Moves the fader to the time, like when it was running until then.
   static void SetFaderTime(const GstEngine &engine, const int msec) { engine.current_pipeline_->fader_->setCurrentTime(msec); }
@@ -1216,7 +1218,7 @@ TEST_F(GstEngineFadingTest, AutoCrossfadeIsNotDueWhilePaused) {
   QObject::connect(GstEngineTest::Pipeline(*engine_), &GstEnginePipeline::AboutToFinish, &*engine_, [&pipeline_about_to_finish]() { ++pipeline_about_to_finish; });
 
   // The track is short, so it's completely read when the pipeline is paused.
-  ASSERT_TRUE(engine_->Play(true, 1000 * kNsecPerMsec));
+  ASSERT_TRUE(engine_->Play(true, 1300 * kNsecPerMsec));
   ASSERT_TRUE(WaitForPipeline([this, &pipeline_about_to_finish]() { return engine_->state() == EngineBase::State::Paused && pipeline_about_to_finish > 0; }));
   ProcessEventsFor(200);
   EXPECT_EQ(EngineBase::State::Paused, engine_->state());
@@ -1264,6 +1266,32 @@ TEST_F(GstEngineFadingTest, AutoCrossfadeIsDueWhenRestOfTrackIsFade) {
   GstEngineTest::CheckAutoCrossfade(*engine_, kFadeNanosec + 5 * kNsecPerSec);
   GstEngineTest::CheckAutoCrossfade(*engine_, kFadeNanosec);
   EXPECT_EQ(2, auto_crossfade_due);
+
+}
+
+// Regression test: with automatic crossfading, a track shorter than about twice the fade was faded out before it reached full volume.
+TEST_F(GstEngineFadingTest, CrossfadeIsShorterForShortTrack) {
+
+  constexpr qint64 kFadeNanosec = 2 * kNsecPerSec;
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  GstEngineTest::SetFadeoutDuration(*engine_, kFadeNanosec);
+  int auto_crossfade_due = 0;
+  QObject::connect(&*engine_, &EngineBase::AutoCrossfadeDue, &*engine_, [&auto_crossfade_due]() { ++auto_crossfade_due; });
+  ASSERT_TRUE(Load());
+
+  // The fade is at most a third of the track, the length is not known when it's 0.
+  const QList<std::pair<qint64, qint64>> tracks{{3 * kNsecPerSec, kNsecPerSec}, {60 * kNsecPerSec, kFadeNanosec}, {0, kFadeNanosec}};
+  for (const auto &[length_nanosec, expected_fade_nanosec] : tracks) {
+    SCOPED_TRACE(length_nanosec);
+    ASSERT_TRUE(engine_->Load(url_, url_, EngineBase::TrackChangeType::Auto, false, 0, length_nanosec, std::nullopt));
+    ASSERT_TRUE(GstEngineTest::FadingIn(*engine_));
+    EXPECT_EQ(expected_fade_nanosec / kNsecPerMsec, GstEngineTest::FadingInDurationMsec(*engine_));
+    auto_crossfade_due = 0;
+    GstEngineTest::CheckAutoCrossfade(*engine_, expected_fade_nanosec + 100 * kNsecPerMsec);
+    EXPECT_EQ(0, auto_crossfade_due);
+    GstEngineTest::CheckAutoCrossfade(*engine_, expected_fade_nanosec);
+    EXPECT_EQ(1, auto_crossfade_due);
+  }
 
 }
 

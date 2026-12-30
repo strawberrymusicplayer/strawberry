@@ -302,7 +302,7 @@ bool GstEngine::Load(const QUrl &media_url, const QUrl &stream_url, const Engine
 
   // Maybe fade in this track
   if (crossfade && (!old_pipeline || !old_pipeline->exclusive_mode()) && !AnyExclusivePipelineActive()) {
-    current_pipeline_->StartFader(fadeout_duration_nanosec_, QTimeLine::Forward, QEasingCurve::Linear, true);
+    current_pipeline_->StartFader(CrossfadeDurationNanosec(), QTimeLine::Forward, QEasingCurve::Linear, true);
   }
 
   // Setting up stream discoverer
@@ -821,6 +821,14 @@ void GstEngine::timerEvent(QTimerEvent *e) {
 
 }
 
+// A short track is faded in and out for at most a third of its length each, otherwise it's faded out before it reached full volume.
+qint64 GstEngine::CrossfadeDurationNanosec() const {
+
+  const qint64 current_length = length_nanosec();
+  return current_length > 0 ? std::min(fadeout_duration_nanosec_, current_length / 3) : fadeout_duration_nanosec_;
+
+}
+
 // The next track is started when the rest of the current track is as long as the fade, so it's faded out when it ends.
 // The timer is too coarse for that, so it's restarted with the time which is left until then, a seek in the meantime is handled when it elapsed.
 void GstEngine::CheckAutoCrossfade(const qint64 remaining_nanosec) {
@@ -828,7 +836,7 @@ void GstEngine::CheckAutoCrossfade(const qint64 remaining_nanosec) {
   // Without fading the track would only be cut off, so it's played to the end.
   if (!autocrossfade_enabled_ || !current_pipeline_ || !current_pipeline_->fading_enabled() || current_pipeline_->exclusive_mode()) return;
 
-  const qint64 crossfade_nanosec = remaining_nanosec - fadeout_duration_nanosec_;
+  const qint64 crossfade_nanosec = remaining_nanosec - CrossfadeDurationNanosec();
   if (crossfade_nanosec > 0) {
     // Seeked back after it was due, but no track was started, like when there was no next track.
     auto_crossfade_due_emitted_ = false;
