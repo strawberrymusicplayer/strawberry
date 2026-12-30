@@ -120,7 +120,7 @@ void BoomBaseAnalyzer::analyze(QPainter &p, const Scope &scope, const bool new_f
 
 }
 
-// Moves the bars and peaks to the heights of the spectrum, which is interpolated to the bands, the bars fall slowly and the peaks fall faster and faster.
+// Moves the bars and peaks to the heights of the spectrum, which is interpolated to the bands, the bars fall slowly, but not below the spectrum, and the peaks fall faster and faster.
 void BoomBaseAnalyzer::UpdateHeights() {
 
   const double frame_step = FrameStep();
@@ -139,7 +139,7 @@ void BoomBaseAnalyzer::UpdateHeights() {
       }
     }
     else if (bar_height_[i] > 0.0) {
-      bar_height_[i] = std::max(0.0, bar_height_[i] - (kBarFallSpeed * frame_step));
+      bar_height_[i] = std::max({ 0.0, h, bar_height_[i] - (kBarFallSpeed * frame_step) });
     }
 
     // The peak falls faster and faster, but not below the bar.

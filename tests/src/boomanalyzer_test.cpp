@@ -182,6 +182,45 @@ void CheckBarsRiseAndFall() {
 
 }
 
+// Regression test: a bar fell below the spectrum and went up again with the next frame, so the bars flickered when the level didn't change.
+template <typename Analyzer>
+void CheckBarIsSteadyWithSameLevel() {
+
+  TestAnalyzer<Analyzer> analyzer;
+  analyzer.resize(200, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  const double height = analyzer.BarHeight(0.5F);
+  ASSERT_GT(height, 10.0);
+  for (int frame = 0; frame < 5; ++frame) {
+    analyzer.UpdateHeights(0.5F);
+    EXPECT_DOUBLE_EQ(height, analyzer.FirstBarHeight());
+    EXPECT_DOUBLE_EQ(height, analyzer.FirstPeakHeight());
+  }
+
+  // A bar which falls stops at the spectrum.
+  const double lower_height = height - (analyzer.BarFallSpeed() * 1.5);
+  float low_value = 0.0F;
+  float high_value = 0.5F;
+  for (int i = 0; i < 100; ++i) {
+    const float value = (low_value + high_value) / 2.0F;
+    if (analyzer.BarHeight(value) < lower_height) {
+      low_value = value;
+    }
+    else {
+      high_value = value;
+    }
+  }
+  analyzer.UpdateHeights(high_value);
+  EXPECT_DOUBLE_EQ(height - analyzer.BarFallSpeed(), analyzer.FirstBarHeight());
+  for (int frame = 0; frame < 5; ++frame) {
+    analyzer.UpdateHeights(high_value);
+    EXPECT_DOUBLE_EQ(analyzer.BarHeight(high_value), analyzer.FirstBarHeight());
+  }
+
+}
+
 // Regression test: the bars and peaks fell the same distance for each frame, so they fell three times as fast with 60 fps as with 20 fps.
 template <typename Analyzer>
 void CheckFallTimeIsSameWithAllFramerates() {
@@ -224,6 +263,14 @@ TEST(BoomAnalyzerTest, BarsRiseAndFall) {
 
 TEST(TurbineAnalyzerTest, BarsRiseAndFall) {
   CheckBarsRiseAndFall<TurbineAnalyzer>();
+}
+
+TEST(BoomAnalyzerTest, BarIsSteadyWithSameLevel) {
+  CheckBarIsSteadyWithSameLevel<BoomAnalyzer>();
+}
+
+TEST(TurbineAnalyzerTest, BarIsSteadyWithSameLevel) {
+  CheckBarIsSteadyWithSameLevel<TurbineAnalyzer>();
 }
 
 TEST(BoomAnalyzerTest, FallTimeIsSameWithAllFramerates) {
