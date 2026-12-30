@@ -147,9 +147,7 @@ class GstEngineTest {
   static bool HasFadedOutToPause(const GstEngine &engine) { return engine.has_faded_out_to_pause_; }
   // The volume of the fader, and whether it's fading in.
   static double FaderVolume(const GstEngine &engine) {
-    gdouble volume = -1.0;
-    g_object_get(G_OBJECT(engine.current_pipeline_->volume_fading_), "volume", &volume, nullptr);
-    return volume;
+    return engine.current_pipeline_->fader_volume_.load();
   }
   static bool FadingIn(const GstEngine &engine) { return engine.current_pipeline_->fader_ && engine.current_pipeline_->fader_->direction() == QTimeLine::Forward; }
   static void SetFadeoutPauseDuration(GstEngine &engine, const qint64 nanosec) { engine.fadeout_pause_duration_nanosec_ = nanosec; }

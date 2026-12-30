@@ -62,6 +62,7 @@
 #include <QThread>
 #include <QTimeLine>
 #include <QEasingCurve>
+#include <QtEndian>
 
 #include "constants/timeconstants.h"
 #include "gststartup_test_utils.h"
@@ -143,9 +144,7 @@ class GstEnginePipelineTest {
   }
 
   static double FaderVolume(const GstEnginePipeline &pipeline) {
-    gdouble volume = -1.0;
-    g_object_get(G_OBJECT(pipeline.volume_fading_), "volume", &volume, nullptr);
-    return volume;
+    return pipeline.fader_volume_.load();
   }
 
   static double EqualizerPreampVolume(const GstEnginePipeline &pipeline) {
@@ -539,6 +538,45 @@ class GstEnginePipelineTest {
     GstPad *pad = gst_element_get_static_pad(pipeline.audiosink_, "sink");
     ASSERT_TRUE(pad);
     gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, &SinkLevelsProbeCallback, &sink_levels, nullptr);
+    gst_object_unref(pad);
+  }
+
+  struct SinkSteps {
+    double level = -1.0;
+    double min_level = 1.0;
+    double max_step = 0.0;
+    quint64 frames = 0;
+  };
+
+  // Records the differences between the samples, of the first channel.
+  static GstPadProbeReturn SinkStepsProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data) {
+    SinkSteps *sink_steps = static_cast<SinkSteps*>(data);
+    GstAudioInfo audio_info;
+    gst_audio_info_init(&audio_info);
+    GstCaps *caps = gst_pad_get_current_caps(pad);
+    const bool audio_info_valid = caps && gst_audio_info_from_caps(&audio_info, caps);
+    if (caps) gst_caps_unref(caps);
+    GstMapInfo map_info;
+    if (!audio_info_valid || GST_AUDIO_INFO_FORMAT(&audio_info) != GST_AUDIO_FORMAT_S16LE || !gst_buffer_map(gst_pad_probe_info_get_buffer(info), &map_info, GST_MAP_READ)) return GST_PAD_PROBE_OK;
+    const gsize bytes_per_frame = static_cast<gsize>(GST_AUDIO_INFO_BPF(&audio_info));
+    for (gsize pos = 0; pos + bytes_per_frame <= map_info.size; pos += bytes_per_frame) {
+      const double level = static_cast<double>(qFromLittleEndian<qint16>(map_info.data + pos)) / 32768.0;
+      if (sink_steps->frames > 0) {
+        sink_steps->max_step = std::max(sink_steps->max_step, std::abs(level - sink_steps->level));
+      }
+      sink_steps->level = level;
+      sink_steps->min_level = std::min(sink_steps->min_level, level);
+      ++sink_steps->frames;
+    }
+    gst_buffer_unmap(gst_pad_probe_info_get_buffer(info), &map_info);
+    return GST_PAD_PROBE_OK;
+  }
+
+  // The steps are written from the streaming thread, so they are read after playback finished.
+  static void WatchFaderSteps(GstEnginePipeline &pipeline, SinkSteps &sink_steps) {
+    GstPad *pad = gst_element_get_static_pad(pipeline.volume_fading_, "src");
+    ASSERT_TRUE(pad);
+    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, &SinkStepsProbeCallback, &sink_steps, nullptr);
     gst_object_unref(pad);
   }
 
@@ -2958,6 +2996,66 @@ TEST(GstEnginePipelineTest, LoudnessNormalizingGainChangesWithTheTrack) {
       EXPECT_DOUBLE_EQ(kNextGain, pipeline.ebur128_loudness_normalizing_gain_db());
     }
   }
+
+}
+
+// Regression test: the volume was only changed once for each buffer, so a short fade, like when pausing, only had a few large steps.
+TEST(GstEnginePipelineTest, ShortFadeIsSmooth) {
+
+  InitializeGStreamer();
+
+  constexpr quint32 kRate = 44100;
+  constexpr quint32 kFrames = kRate * 3;
+  constexpr double kLevel = 8000.0 / 32768.0;
+
+  // Three seconds with the same level.
+  QTemporaryFile file;
+  ASSERT_TRUE(file.open());
+  QDataStream stream(&file);
+  stream.setByteOrder(QDataStream::LittleEndian);
+  constexpr quint32 kDataSize = kFrames * 2;
+  stream.writeRawData("RIFF", 4);
+  stream << static_cast<quint32>(36 + kDataSize);
+  stream.writeRawData("WAVEfmt ", 8);
+  stream << static_cast<quint32>(16) << static_cast<quint16>(1) << static_cast<quint16>(1) << kRate << static_cast<quint32>(kRate * 2) << static_cast<quint16>(2) << static_cast<quint16>(16);
+  stream.writeRawData("data", 4);
+  stream << kDataSize;
+  for (quint32 i = 0; i < kFrames; ++i) {
+    stream << static_cast<qint16>(8000);
+  }
+  file.close();
+  const QUrl url = QUrl::fromLocalFile(file.fileName());
+
+  GstEnginePipelineTest::SinkSteps sink_steps;
+  GstEnginePipelineTest::SinkTimestamps timestamps;
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  pipeline.set_device_warmup_duration_ms(0, 0);
+  pipeline.set_fading_enabled(true);
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  GstEnginePipelineTest::SyncAudioSink(pipeline);
+  GstEnginePipelineTest::WatchFaderSteps(pipeline, sink_steps);
+  GstEnginePipelineTest::WatchSinkTimestamps(pipeline, timestamps);
+  int faded = 0;
+  QObject::connect(&pipeline, &GstEnginePipeline::FaderFinished, &pipeline, [&faded]() { ++faded; });
+  bool finished = false;
+  QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&finished]() { finished = true; });
+
+  pipeline.Play(false, 0);
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.position() > 300 * kNsecPerMsec; }));
+  GstEnginePipelineTest::StartFader(pipeline, 250, QTimeLine::Direction::Backward);
+  ASSERT_TRUE(WaitFor([&faded]() { return faded == 1; }));
+  GstEnginePipelineTest::StartFader(pipeline, 250, QTimeLine::Direction::Forward);
+  ASSERT_TRUE(WaitFor([&finished]() { return finished; }));
+
+  // Each step is at most 4 % of the volume.
+  EXPECT_LT(sink_steps.max_step, kLevel * 0.05);
+  EXPECT_NEAR(0.0, sink_steps.min_level, 0.001);
+  EXPECT_NEAR(kLevel, sink_steps.level, 0.001);
+  // Nothing is lost when the buffers are split.
+  EXPECT_EQ(static_cast<quint64>(kFrames), sink_steps.frames);
+  EXPECT_LT(timestamps.max_difference, 5 * GST_MSECOND);
 
 }
 

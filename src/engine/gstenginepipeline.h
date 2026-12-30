@@ -193,6 +193,7 @@ class GstEnginePipeline : public QObject {
   static GstPadProbeReturn ReplayGainProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstPadProbeReturn DropEosProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data);
   static GstPadProbeReturn LoudnessNormalizationProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
+  static GstPadProbeReturn FaderProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstPadProbeReturn SectionEndProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstPadProbeReturn BufferProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static void ElementAddedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self);
@@ -265,6 +266,9 @@ class GstEnginePipeline : public QObject {
   void SetStateFinishedSlot(const GstState state, const GstStateChangeReturn state_change_return);
   void FinishFaderImmediately(const QTimeLine::Direction direction, const bool use_fudge_timer);
   void SetFaderVolume(const qreal volume);
+  void ResetFaderVolume(const qreal volume);
+  bool IsFaderVolumeChanging() const;
+  void ApplyFaderVolume(const qint64 duration_nanosec);
   void FaderTimelineStateChanged(const QTimeLine::State state);
   void FaderTimelineFinished();
 
@@ -416,6 +420,10 @@ class GstEnginePipeline : public QObject {
   SharedPtr<QTimeLine> fader_;
   quint64 fader_generation_;
   qint64 fader_timeout_interval_msec_;
+  std::atomic<double> fader_volume_;
+  std::atomic<qint64> fader_duration_nanosec_;
+  std::atomic<double> fader_start_volume_;
+  double applied_fader_volume_;
   mutable QMutex mutex_fader_;
 
   GstElement *pipeline_;
@@ -437,6 +445,7 @@ class GstEnginePipeline : public QObject {
   std::optional<gulong> stream_start_probe_cb_id_;
   std::optional<gulong> replaygain_probe_cb_id_;
   std::optional<gulong> loudness_normalization_probe_cb_id_;
+  std::optional<gulong> fader_probe_cb_id_;
   std::optional<gulong> buffer_probe_cb_id_;
   std::optional<gulong> section_end_probe_cb_id_;
   std::optional<gulong> element_added_cb_id_;

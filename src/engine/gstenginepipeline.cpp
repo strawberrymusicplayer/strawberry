@@ -110,6 +110,8 @@ constexpr int GST_PLAY_FLAG_SOFT_VOLUME = 0x00000010;
 constexpr int kGstStateTimeoutNanosecs = 10000000;
 constexpr std::chrono::milliseconds kFaderFudgeMsec = 2000ms;
 constexpr std::chrono::milliseconds kFaderTimeoutMsec = 3000ms;
+constexpr int kFaderUpdateIntervalMsec = 10;
+constexpr quint64 kFaderBufferDurationMsec = 5;
 
 // The maximum of the "volume" property of the volume element.
 constexpr double kMaxVolume = 10.0;
@@ -232,6 +234,10 @@ GstEnginePipeline::GstEnginePipeline(QObject *parent)
       fader_use_fudge_timer_(false),
       fader_generation_(0),
       fader_timeout_interval_msec_(0),
+      fader_volume_(1.0),
+      fader_duration_nanosec_(0),
+      fader_start_volume_(-1.0),
+      applied_fader_volume_(1.0),
       pipeline_(nullptr),
       audiobin_(nullptr),
       audiosink_(nullptr),
@@ -588,6 +594,15 @@ void GstEnginePipeline::DisconnectCallbacks() {
       loudness_normalization_probe_cb_id_.reset();
     }
 
+    if (fader_probe_cb_id_.has_value()) {
+      GstPad *pad = gst_element_get_static_pad(volume_fading_, "sink");
+      if (pad) {
+        gst_pad_remove_probe(pad, fader_probe_cb_id_.value());
+        gst_object_unref(pad);
+      }
+      fader_probe_cb_id_.reset();
+    }
+
     if (buffer_probe_cb_id_.has_value()) {
       GstPad *pad = gst_element_get_static_pad(bufferprobe_, "src");
       if (pad) {
@@ -899,7 +914,12 @@ bool GstEnginePipeline::InitAudioBin(QString &error) {
       fader = fader_;
     }
     if (fader) {
-      SetFaderVolume(fader->currentValue());
+      ResetFaderVolume(fader->currentValue());
+    }
+    GstPad *pad = gst_element_get_static_pad(volume_fading_, "sink");
+    if (pad) {
+      fader_probe_cb_id_ = gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, &FaderProbeCallback, this, nullptr);
+      gst_object_unref(pad);
     }
   }
 
@@ -4009,6 +4029,7 @@ void GstEnginePipeline::StartFader(const qint64 duration_nanosec, const QTimeLin
   QObject::connect(&*fader, &QTimeLine::finished, this, &GstEnginePipeline::FaderTimelineFinished);
   fader->setDirection(direction);
   fader->setEasingCurve(shape);
+  fader->setUpdateInterval(kFaderUpdateIntervalMsec);
   fader->setCurrentTime(static_cast<int>(start_time));
 
   const qint64 interval_msec = (std::chrono::milliseconds(duration_msec) + kFaderTimeoutMsec).count();
@@ -4032,7 +4053,13 @@ void GstEnginePipeline::StartFader(const qint64 duration_nanosec, const QTimeLin
 
   StartFaderTimeout(fader_generation, interval_msec);
 
-  SetFaderVolume(fader->currentValue());
+  fader_duration_nanosec_ = duration_nanosec;
+  if (old_fader) {
+    SetFaderVolume(fader->currentValue());
+  }
+  else {
+    ResetFaderVolume(fader->currentValue());
+  }
 
   qLog(Debug) << "Pipeline" << id() << "with state" << GstStateText(state()) << "set to fade from" << fader->currentValue() << "time" << start_time << "direction" << (direction == QTimeLine::Direction::Forward ? "forward" : "backward");
 
@@ -4058,7 +4085,7 @@ void GstEnginePipeline::FinishFaderImmediately(const QTimeLine::Direction direct
 
   qLog(Debug) << "Pipeline" << id() << "fading" << (direction == QTimeLine::Direction::Forward ? "in" : "out") << "immediately";
 
-  SetFaderVolume(direction == QTimeLine::Direction::Forward ? 1.0 : 0.0);
+  ResetFaderVolume(direction == QTimeLine::Direction::Forward ? 1.0 : 0.0);
 
   ClearFaderState(fader_generation);
 
@@ -4066,9 +4093,92 @@ void GstEnginePipeline::FinishFaderImmediately(const QTimeLine::Direction direct
 
 void GstEnginePipeline::SetFaderVolume(const qreal volume) {
 
-  if (volume_fading_) {
-    g_object_set(G_OBJECT(volume_fading_), "volume", volume, nullptr);
+  fader_volume_ = volume;
+
+}
+
+// Starts from the volume right away, for a fade which doesn't continue from another one.
+void GstEnginePipeline::ResetFaderVolume(const qreal volume) {
+
+  fader_volume_ = volume;
+  fader_start_volume_ = volume;
+
+}
+
+// The volume element uses the same volume for a whole buffer, which can be longer than 100 ms, so a short fade would only have a few steps.
+// Buffers are split into short parts while fading, each part comes back here, where the volume for it is set.
+GstPadProbeReturn GstEnginePipeline::FaderProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self) {
+
+  GstEnginePipeline *instance = reinterpret_cast<GstEnginePipeline*>(self);
+
+  GstBuffer *buffer = gst_pad_probe_info_get_buffer(info);
+  if (!buffer || !instance->IsFaderVolumeChanging()) return GST_PAD_PROBE_OK;
+
+  GstAudioInfo audio_info;
+  gst_audio_info_init(&audio_info);
+  GstCaps *caps = gst_pad_get_current_caps(pad);
+  const bool audio_info_valid = caps && gst_audio_info_from_caps(&audio_info, caps);
+  if (caps) gst_caps_unref(caps);
+  if (!audio_info_valid) return GST_PAD_PROBE_OK;
+
+  const guint64 rate = static_cast<guint64>(GST_AUDIO_INFO_RATE(&audio_info));
+  const gsize frames = gst_buffer_get_size(buffer) / static_cast<gsize>(GST_AUDIO_INFO_BPF(&audio_info));
+  const gsize max_frames = std::max(static_cast<gsize>(rate * kFaderBufferDurationMsec / 1000), static_cast<gsize>(1));
+  if (frames <= max_frames) {
+    instance->ApplyFaderVolume(static_cast<qint64>(gst_util_uint64_scale(frames, GST_SECOND, rate)));
+    return GST_PAD_PROBE_OK;
   }
+
+  const GstClockTime timestamp = GST_BUFFER_PTS(buffer);
+  GstFlowReturn flow_return = GST_FLOW_OK;
+  gsize pos = 0;
+  while (pos < frames && flow_return == GST_FLOW_OK) {
+    // The rest of the buffer is not split when the fade finished.
+    const gsize part_frames = instance->IsFaderVolumeChanging() ? std::min(max_frames, frames - pos) : frames - pos;
+    GstBuffer *part = gst_buffer_make_writable(gst_audio_buffer_truncate(gst_buffer_ref(buffer), GST_AUDIO_INFO_BPF(&audio_info), pos, part_frames));
+    const GstClockTime part_start = gst_util_uint64_scale(pos, GST_SECOND, rate);
+    if (GST_CLOCK_TIME_IS_VALID(timestamp)) {
+      GST_BUFFER_PTS(part) = timestamp + part_start;
+    }
+    GST_BUFFER_DURATION(part) = gst_util_uint64_scale(pos + part_frames, GST_SECOND, rate) - part_start;
+    if (pos > 0) {
+      GST_BUFFER_FLAG_UNSET(part, GST_BUFFER_FLAG_DISCONT);
+      GST_BUFFER_FLAG_UNSET(part, GST_BUFFER_FLAG_RESYNC);
+    }
+    flow_return = gst_pad_chain(pad, part);
+    pos += part_frames;
+  }
+
+  gst_buffer_unref(buffer);
+  GST_PAD_PROBE_INFO_FLOW_RETURN(info) = flow_return;
+
+  return GST_PAD_PROBE_HANDLED;
+
+}
+
+bool GstEnginePipeline::IsFaderVolumeChanging() const {
+
+  return fader_active_.load() || fader_start_volume_.load() >= 0.0 || applied_fader_volume_ != fader_volume_.load();
+
+}
+
+// A lot of audio can be processed at once, like when the buffer of the audio device is filled after a pause, so the volume changes at most twice as fast as the fade, otherwise it would jump after that.
+void GstEnginePipeline::ApplyFaderVolume(const qint64 duration_nanosec) {
+
+  const double start_volume = fader_start_volume_.exchange(-1.0);
+  if (start_volume >= 0.0) {
+    applied_fader_volume_ = start_volume;
+  }
+
+  double volume = fader_volume_.load();
+  const qint64 fader_duration_nanosec = fader_duration_nanosec_.load();
+  if (fader_duration_nanosec > 0) {
+    const double max_change = 2.0 * static_cast<double>(duration_nanosec) / static_cast<double>(fader_duration_nanosec);
+    volume = std::clamp(volume, applied_fader_volume_ - max_change, applied_fader_volume_ + max_change);
+  }
+
+  applied_fader_volume_ = volume;
+  g_object_set(G_OBJECT(volume_fading_), "volume", volume, nullptr);
 
 }
 
@@ -4169,7 +4279,7 @@ void GstEnginePipeline::FaderTimelineTimeout(const quint64 fader_generation) {
 
   if (volume_fading_ && fader) {
     qLog(Debug) << "Pipeline" << id() << "setting volume" << (fader->direction() == QTimeLine::Direction::Forward ? 1.0 : 0.0);
-    g_object_set(G_OBJECT(volume_fading_), "volume", fader->direction() == QTimeLine::Direction::Forward ? 1.0 : 0.0, nullptr);
+    SetFaderVolume(fader->direction() == QTimeLine::Direction::Forward ? 1.0 : 0.0);
   }
 
   qLog(Debug) << "Pipeline" << id() << "finished fading";
