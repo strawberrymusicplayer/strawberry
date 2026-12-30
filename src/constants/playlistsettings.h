@@ -36,6 +36,7 @@ enum class PathType {
 constexpr char kAlternatingRowColors[] = "alternating_row_colors";
 constexpr char kShowBars[] = "show_bars";
 constexpr char kGlowEffect[] = "glow_effect";
+constexpr char kShowExplicit[] = "show_explicit";
 constexpr char kWarnClosePlaylist[] = "warn_close_playlist";
 constexpr char kContinueOnError[] = "continue_on_error";
 constexpr char kGreyoutSongsStartup[] = "greyout_songs_startup";
@@ -73,6 +74,7 @@ constexpr bool kDefaultGlowEffect = false;
 #else
 constexpr bool kDefaultGlowEffect = true;
 #endif
+constexpr bool kDefaultShowExplicit = false;
 constexpr bool kDefaultWarnClosePlaylist = true;
 constexpr bool kDefaultContinueOnError = false;
 constexpr bool kDefaultGreyoutSongsStartup = false;

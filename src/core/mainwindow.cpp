@@ -125,6 +125,7 @@
 #include "organize/organizedialog.h"
 #include "widgets/fancytabwidget.h"
 #include "widgets/playingwidget.h"
+#include "widgets/expliciticon.h"
 #include "widgets/volumeslider.h"
 #include "widgets/multiloadingindicator.h"
 #include "widgets/trackslider.h"
@@ -1208,6 +1209,8 @@ void MainWindow::ReloadSettings() {
   s.endGroup();
 
   osd_->ReloadSettings();
+  ui_->widget_playing->ReloadSettings();
+  if (song_playing_.is_valid()) UpdateWindowTitle();
 
   s.beginGroup(MainWindowSettings::kSettingsGroup);
   album_cover_choice_controller_->search_cover_auto_action()->setChecked(s.value(MainWindowSettings::kSearchForCoverAuto, MainWindowSettings::kDefaultSearchForCoverAuto).toBool());
@@ -1668,13 +1671,22 @@ void MainWindow::MuteChanged(const bool mute) {
 
 }
 
+void MainWindow::UpdateWindowTitle() {
+
+  QString title = song_playing_.PrettyTitle();
+  if (song_playing_.is_explicit() && ExplicitIcon::IsEnabled()) title = ExplicitIcon::ReplaceMarkerWithText(ExplicitIcon::Marker() + title);
+  if (!song_playing_.artist().isEmpty()) title = song_playing_.artist() + u" - "_s + title;
+  setWindowTitle(title);
+
+}
+
 void MainWindow::SongChanged(const Song &song) {
 
   qLog(Debug) << "Song changed to" << song.artist() << song.album() << song.PrettyTitle();
 
   song_playing_ = song;
   song_ = song;
-  setWindowTitle(song.PrettyTitleWithArtist());
+  UpdateWindowTitle();
   systemtrayicon_->SetProgress(0);
 
 #ifdef HAVE_DBUS

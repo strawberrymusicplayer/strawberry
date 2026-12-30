@@ -93,6 +93,23 @@ TEST_F(PlaylistSettingsPageTest, GlowCheckboxShowsSettingWithBarsOff) {
 
 }
 
+// The icon for explicit songs is off by default, and is saved.
+TEST_F(PlaylistSettingsPageTest, ExplicitIconIsOffByDefault) {
+
+  PlaylistSettingsPage page(nullptr);
+  page.Load();
+  QCheckBox *checkbox_show_explicit = page.findChild<QCheckBox*>(u"checkbox_show_explicit"_s);
+  ASSERT_NE(nullptr, checkbox_show_explicit);
+  EXPECT_FALSE(checkbox_show_explicit->isChecked());
+
+  checkbox_show_explicit->setChecked(true);
+  page.Save();
+  checkbox_show_explicit->setChecked(false);
+  page.Load();
+  EXPECT_TRUE(checkbox_show_explicit->isChecked());
+
+}
+
 // Turning the glow effect off with the bars on is saved.
 TEST_F(PlaylistSettingsPageTest, SavingWithBarsOnSavesGlow) {
 

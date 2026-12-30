@@ -42,6 +42,7 @@
 #endif
 #include "utilities/strutils.h"
 #include "constants/notificationssettings.h"
+#include "widgets/expliciticon.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -59,6 +60,7 @@ OSDBase::OSDBase(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent)
       show_on_resume_(OSDSettings::kDefaultShowOnResumePlayback),
       show_on_stream_title_change_(OSDSettings::kDefaultShowOnStreamTitleChange),
       use_custom_text_(OSDSettings::kDefaultCustomTextEnabled),
+      show_explicit_(false),
       force_show_next_(false),
       ignore_next_stopped_(false),
       playing_(false) {}
@@ -83,6 +85,8 @@ void OSDBase::ReloadSettings() {
   custom_text1_ = s.value(OSDSettings::kCustomText1).toString();
   custom_text2_ = s.value(OSDSettings::kCustomText2).toString();
   s.endGroup();
+
+  show_explicit_ = ExplicitIcon::IsEnabled();
 
   UpdateType();
 
@@ -302,10 +306,10 @@ void OSDBase::ShowMessage(const QString &summary, const QString &message, const 
       [[fallthrough]];
 #else
       if (image.isNull()) {
-        ShowMessageNative(summary, message, icon, QImage());
+        ShowMessageNative(ExplicitIcon::ReplaceMarkerWithText(summary), ExplicitIcon::ReplaceMarkerWithText(message), icon, QImage());
       }
       else {
-        ShowMessageNative(summary, message, QString(), image);
+        ShowMessageNative(ExplicitIcon::ReplaceMarkerWithText(summary), ExplicitIcon::ReplaceMarkerWithText(message), QString(), image);
       }
       break;
 #endif
@@ -313,7 +317,7 @@ void OSDBase::ShowMessage(const QString &summary, const QString &message, const 
 #ifdef Q_OS_MACOS
       break;
 #else
-      if (tray_icon_) tray_icon_->ShowPopup(summary, message, timeout_msec_);
+      if (tray_icon_) tray_icon_->ShowPopup(ExplicitIcon::ReplaceMarkerWithText(summary), ExplicitIcon::ReplaceMarkerWithText(message), timeout_msec_);
       break;
 #endif
     case OSDSettings::Type::Disabled:
@@ -408,7 +412,7 @@ QString OSDBase::ReplaceMessage(const MessageType type, const QString &message, 
       break;
   }
 
-  return song.ReplaceMessage(message, newline, html_escaped ? Song::HtmlEscape::Yes : Song::HtmlEscape::No);
+  return song.ReplaceMessage(show_explicit_ && song.is_explicit() ? ExplicitIcon::MarkTitleVariable(message) : message, newline, html_escaped ? Song::HtmlEscape::Yes : Song::HtmlEscape::No);
 
 }
 
@@ -449,7 +453,9 @@ QString OSDBase::SongSummary(const Song &song) {
     return ReplaceMessage(MessageType::Summary, custom_text1_, song);
   }
 
+  // The marker is replaced with the icon when the message is shown.
   QString summary = song.PrettyTitle();
+  if (show_explicit_ && song.is_explicit()) summary.prepend(ExplicitIcon::Marker());
   if (!song.artist().isEmpty()) {
     summary = QStringLiteral("%1 - %2").arg(song.artist(), summary);
   }

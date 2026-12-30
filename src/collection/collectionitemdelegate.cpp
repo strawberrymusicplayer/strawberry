@@ -44,10 +44,21 @@
 #include <QWhatsThis>
 #include <QtEvents>
 
+#include "widgets/expliciticon.h"
 #include "collectionitemdelegate.h"
 #include "collectionmodel.h"
 
-CollectionItemDelegate::CollectionItemDelegate(QObject *parent) : QStyledItemDelegate(parent) {}
+CollectionItemDelegate::CollectionItemDelegate(QObject *parent) : QStyledItemDelegate(parent), show_explicit_(false) {}
+
+void CollectionItemDelegate::initStyleOption(QStyleOptionViewItem *option, const QModelIndex &idx) const {
+
+  QStyledItemDelegate::initStyleOption(option, idx);
+
+  if (show_explicit_ && idx.data(CollectionModel::Role_IsExplicit).toBool()) {
+    ExplicitIcon::InitStyleOption(option);
+  }
+
+}
 
 void CollectionItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt, const QModelIndex &idx) const {
 

@@ -63,6 +63,7 @@ void PlaylistSettingsPage::Load() {
   ui_->checkbox_glowcurrenttrack->setEnabled(ui_->checkbox_barscurrenttrack->isChecked());
   ui_->checkbox_glowcurrenttrack->setChecked(s.value(kGlowEffect, kDefaultGlowEffect).toBool());
 
+  ui_->checkbox_show_explicit->setChecked(s.value(kShowExplicit, kDefaultShowExplicit).toBool());
   ui_->checkbox_warncloseplaylist->setChecked(s.value(kWarnClosePlaylist, kDefaultWarnClosePlaylist).toBool());
   ui_->checkbox_continueonerror->setChecked(s.value(kContinueOnError, kDefaultContinueOnError).toBool());
   ui_->checkbox_greyout_songs_startup->setChecked(s.value(kGreyoutSongsStartup, kDefaultGreyoutSongsStartup).toBool());
@@ -124,6 +125,7 @@ void PlaylistSettingsPage::Save() {
   s.setValue(kAlternatingRowColors, ui_->checkbox_alternating_row_colors->isChecked());
   s.setValue(kShowBars, ui_->checkbox_barscurrenttrack->isChecked());
   s.setValue(kGlowEffect, ui_->checkbox_glowcurrenttrack->isChecked());
+  s.setValue(kShowExplicit, ui_->checkbox_show_explicit->isChecked());
   s.setValue(kWarnClosePlaylist, ui_->checkbox_warncloseplaylist->isChecked());
   s.setValue(kContinueOnError, ui_->checkbox_continueonerror->isChecked());
   s.setValue(kGreyoutSongsStartup, ui_->checkbox_greyout_songs_startup->isChecked());

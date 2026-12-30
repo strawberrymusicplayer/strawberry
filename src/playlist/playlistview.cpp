@@ -136,6 +136,7 @@ PlaylistView::PlaylistView(QWidget *parent)
       bars_enabled_(true),
       glow_enabled_(true),
       select_track_(false),
+      show_explicit_(PlaylistSettings::kDefaultShowExplicit),
       currently_glowing_(false),
       glow_intensity_step_(0),
       inhibit_autoscroll_timer_(new QTimer(this)),
@@ -156,6 +157,7 @@ PlaylistView::PlaylistView(QWidget *parent)
       committing_edit_(false),
       inserting_playlist_rows_(false),
       dynamic_controls_(new DynamicPlaylistControls(this)),
+      title_delegate_(nullptr),
       rating_delegate_(nullptr) {
 
   setHeader(header_);
@@ -236,7 +238,9 @@ void PlaylistView::SetItemDelegates() {
 
   setItemDelegate(new PlaylistDelegateBase(this));
 
-  setItemDelegateForColumn(static_cast<int>(Playlist::Column::Title), new TextItemDelegate(this));
+  title_delegate_ = new TextItemDelegate(this);
+  title_delegate_->set_show_explicit(show_explicit_);
+  setItemDelegateForColumn(static_cast<int>(Playlist::Column::Title), title_delegate_);
   setItemDelegateForColumn(static_cast<int>(Playlist::Column::TitleSort), new TagCompletionItemDelegate(this, collection_backend_, Playlist::Column::TitleSort));
   setItemDelegateForColumn(static_cast<int>(Playlist::Column::Album), new TagCompletionItemDelegate(this, collection_backend_, Playlist::Column::Album));
   setItemDelegateForColumn(static_cast<int>(Playlist::Column::AlbumSort), new TagCompletionItemDelegate(this, collection_backend_, Playlist::Column::AlbumSort));
@@ -1511,6 +1515,7 @@ void PlaylistView::ReloadSettings() {
   glow_enabled_ = bars_enabled_ && s.value(PlaylistSettings::kGlowEffect, glow_effect).toBool();
   bool editmetadatainline = s.value(PlaylistSettings::kEditMetadataInline, PlaylistSettings::kDefaultEditMetadataInline).toBool();
   select_track_ = s.value(PlaylistSettings::kSelectTrack, PlaylistSettings::kDefaultSelectTrack).toBool();
+  const bool show_explicit = s.value(PlaylistSettings::kShowExplicit, PlaylistSettings::kDefaultShowExplicit).toBool();
   setAlternatingRowColors(s.value(PlaylistSettings::kAlternatingRowColors, PlaylistSettings::kDefaultAlternatingRowColors).toBool());
   s.endGroup();
 
@@ -1531,6 +1536,13 @@ void PlaylistView::ReloadSettings() {
   }
   playlist_playing_song_color_ = playlist_playing_song_color;
   s.endGroup();
+
+  if (show_explicit != show_explicit_) {
+    show_explicit_ = show_explicit;
+    if (title_delegate_) title_delegate_->set_show_explicit(show_explicit_);
+    InvalidateCachedCurrentPixmap();
+    viewport()->update();
+  }
 
   if (glow_enabled_) {
     if (currently_glowing_ && isVisible()) StartGlowing();

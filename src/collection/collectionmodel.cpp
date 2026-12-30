@@ -362,6 +362,9 @@ QVariant CollectionModel::data(CollectionItem *item, const int role) const {
       return false;
     }
 
+    case Role_IsExplicit:
+      return item->type == CollectionItem::Type::Song && item->metadata.is_explicit();
+
     case Role_SortText:
       return item->SortText();
     default:
@@ -1722,7 +1725,8 @@ bool CollectionModel::IsSongTitleDataChanged(const Song &song1, const Song &song
          song1.track() != song2.track() ||
          song1.disc() != song2.disc() ||
          song1.titlesort() != song2.titlesort() ||
-         song1.TitleWithCompilationArtist() != song2.TitleWithCompilationArtist();
+         song1.TitleWithCompilationArtist() != song2.TitleWithCompilationArtist() ||
+         song1.is_explicit() != song2.is_explicit();
 
 }
 

@@ -36,6 +36,13 @@
     </widget>
    </item>
    <item>
+    <widget class="QCheckBox" name="checkbox_show_explicit">
+     <property name="text">
+      <string>Show an icon next to the title of songs marked as explicit</string>
+     </property>
+    </widget>
+   </item>
+   <item>
     <widget class="QCheckBox" name="checkbox_warncloseplaylist">
      <property name="text">
       <string>Warn me when closing a playlist tab</string>

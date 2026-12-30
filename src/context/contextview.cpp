@@ -73,6 +73,7 @@
 #include "utilities/timeutils.h"
 #include "utilities/lrcutils.h"
 #include "widgets/resizabletextedit.h"
+#include "widgets/expliciticon.h"
 #include "collection/collectionview.h"
 #include "covermanager/albumcoverchoicecontroller.h"
 #include "lyrics/lyricsfetcher.h"
@@ -150,7 +151,8 @@ ContextView::ContextView(QWidget *parent)
       synced_lyrics_bold_(ContextSettings::kDefaultSyncedLyricsBold),
       synced_lyrics_italic_(ContextSettings::kDefaultSyncedLyricsItalic),
       synced_lyrics_line_(-1),
-      synced_lyrics_offset_msec_(0) {
+      synced_lyrics_offset_msec_(0),
+      show_explicit_(false) {
 
   setLayout(layout_container_);
 
@@ -481,6 +483,8 @@ void ContextView::ReloadSettings() {
                             ? QColor() : s.value(ContextSettings::kSyncedLyricsColor).value<QColor>();
   s.endGroup();
 
+  show_explicit_ = ExplicitIcon::IsEnabled();
+
   UpdateFonts();
   // Refresh the current line even when playback is paused or its timestamp has not changed.
   SetSyncedLyricsLineFormat(synced_lyrics_line_, true);
@@ -658,10 +662,31 @@ void ContextView::UpdateFonts() {
 
 }
 
+void ContextView::changeEvent(QEvent *e) {
+
+  QWidget::changeEvent(e);
+
+  // The explicit icon has the color of the text.
+  if (e->type() == QEvent::PaletteChange && show_explicit_ && song_playing_.is_valid() && song_playing_.is_explicit()) {
+    textedit_top_->SetText(TopText(song_playing_));
+  }
+
+}
+
+QString ContextView::TopText(const Song &song) const {
+
+  const QString title_fmt = show_explicit_ && song.is_explicit() ? ExplicitIcon::MarkTitleVariable(title_fmt_) : title_fmt_;
+  const QString summary_fmt = show_explicit_ && song.is_explicit() && title_fmt == title_fmt_ ? ExplicitIcon::MarkTitleVariable(summary_fmt_) : summary_fmt_;
+  const QString text = QStringLiteral("<b>%1</b><br />%2").arg(song.ReplaceMessage(title_fmt, u"<br />"_s, Song::HtmlEscape::Yes), song.ReplaceMessage(summary_fmt, u"<br />"_s, Song::HtmlEscape::Yes));
+
+  return ExplicitIcon::ReplaceMarkerWithImage(text, font_headline_, textedit_top_->palette().color(QPalette::Text), devicePixelRatioF());
+
+}
+
 void ContextView::SetSong() {
 
   textedit_top_->setFont(font_headline_);
-  textedit_top_->SetText(QStringLiteral("<b>%1</b><br />%2").arg(song_playing_.ReplaceMessage(title_fmt_, u"<br />"_s, Song::HtmlEscape::Yes), song_playing_.ReplaceMessage(summary_fmt_, u"<br />"_s, Song::HtmlEscape::Yes)));
+  textedit_top_->SetText(TopText(song_playing_));
 
   label_stop_summary_->clear();
 
@@ -704,7 +729,7 @@ void ContextView::SetSong() {
 
 void ContextView::UpdateSong(const Song &song) {
 
-  const QString top_text = QStringLiteral("<b>%1</b><br />%2").arg(song.ReplaceMessage(title_fmt_, u"<br />"_s, Song::HtmlEscape::Yes), song.ReplaceMessage(summary_fmt_, u"<br />"_s, Song::HtmlEscape::Yes));
+  const QString top_text = TopText(song);
   if (top_text != textedit_top_->Text()) {
     textedit_top_->SetText(top_text);
   }

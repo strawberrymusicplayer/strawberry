@@ -167,6 +167,7 @@ class Playlist : public QAbstractListModel {
     Role_StopAfter,
     Role_QueuePosition,
     Role_CanSetRating,
+    Role_IsExplicit,
   };
 
   enum class AutoScroll {

@@ -69,6 +69,7 @@
 #  include <LayerShellQt/Window>
 #endif
 
+#include "widgets/expliciticon.h"
 #include "osdpretty.h"
 #include "ui_osdpretty.h"
 
@@ -673,8 +674,8 @@ void OSDPretty::SetMessage(const QString &summary, const QString &message, const
   image_ = image;
   UpdateIcon();
 
-  ui_->summary->setText(summary);
-  ui_->message->setText(message);
+  ui_->summary->setText(ExplicitIcon::ReplaceMarkerWithImage(summary, ui_->summary->font(), foreground_color_, devicePixelRatioF()));
+  ui_->message->setText(ExplicitIcon::ReplaceMarkerWithImage(message, ui_->message->font(), foreground_color_, devicePixelRatioF()));
 
   if (isVisible()) Reposition();
 

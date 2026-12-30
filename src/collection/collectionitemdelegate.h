@@ -40,8 +40,16 @@ class CollectionItemDelegate : public QStyledItemDelegate {
   explicit CollectionItemDelegate(QObject *parent);
   void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &idx) const override;
 
+  void set_show_explicit(const bool show_explicit) { show_explicit_ = show_explicit; }
+
  public Q_SLOTS:
   bool helpEvent(QHelpEvent *event, QAbstractItemView *view, const QStyleOptionViewItem &option, const QModelIndex &idx) override;
+
+ protected:
+  void initStyleOption(QStyleOptionViewItem *option, const QModelIndex &idx) const override;
+
+ private:
+  bool show_explicit_;
 };
 
 #endif  // COLLECTIONITEMDELEGATE_H

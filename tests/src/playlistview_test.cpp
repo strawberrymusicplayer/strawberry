@@ -100,6 +100,7 @@
 #include "playlist/playlistheader.h"
 #include "playlist/playlistview.h"
 #include "playlist/ratingitemdelegate.h"
+#include "playlist/textitemdelegate.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -412,6 +413,40 @@ TEST_F(PlaylistViewTest, PlayingRowIsPaintedAgainWhenMoodbarStyleChanges) {
 }
 
 #endif  // HAVE_MOODBAR
+
+// The explicit icon is shown before the title of songs marked as explicit when it's enabled, without changing the row height.
+TEST_F(PlaylistViewTest, ExplicitIconIsShownBeforeTitle) {
+
+  Song song_explicit = MakeEditableSong(u"Explicit"_s);
+  song_explicit.set_explicit(true);
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << song_explicit << MakeEditableSong(u"Clean"_s));
+
+  PlaylistView view;
+  TextItemDelegate *delegate = new TextItemDelegate(&view);
+  view.setItemDelegateForColumn(static_cast<int>(Playlist::Column::Title), delegate);
+  ShowView(&playlist, &view);
+  if (HasFatalFailure()) return;
+  view.selectionModel()->clear();
+
+  const QModelIndex index_explicit = view.model()->index(0, static_cast<int>(Playlist::Column::Title));
+  const QModelIndex index_clean = view.model()->index(1, static_cast<int>(Playlist::Column::Title));
+  const auto cell = [&view](const QModelIndex &idx) { return view.viewport()->grab(view.visualRect(idx)).toImage(); };
+
+  const QImage explicit_disabled = cell(index_explicit);
+  const QImage clean_disabled = cell(index_clean);
+  QStyleOptionViewItem option;
+  option.initFrom(&view);
+  const QSize size_disabled = delegate->sizeHint(option, index_explicit);
+
+  delegate->set_show_explicit(true);
+  EXPECT_NE(explicit_disabled, cell(index_explicit));
+  EXPECT_EQ(clean_disabled, cell(index_clean));
+  const QSize size_enabled = delegate->sizeHint(option, index_explicit);
+  EXPECT_GT(size_enabled.width(), size_disabled.width());
+  EXPECT_EQ(size_disabled.height(), size_enabled.height());
+
+}
 
 // Regression test: the current track bar was created when the palette changed, also when the row height wasn't known yet, so the bar was created without pixmaps.
 // When the bar was disabled, the row height was set when the current row was drawn without the bar, so when the bar was enabled, it was drawn with the empty pixmaps.

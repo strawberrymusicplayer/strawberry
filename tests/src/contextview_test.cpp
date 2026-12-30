@@ -54,6 +54,9 @@
 #include "lyrics/lyricsfetcher.h"
 #include "lyrics/lyricssearchresult.h"
 #include "constants/contextsettings.h"
+#include "constants/playlistsettings.h"
+#include "widgets/expliciticon.h"
+#include "widgets/resizabletextedit.h"
 #include "context/contextview.h"
 #include "context/contextalbum.h"
 
@@ -119,6 +122,48 @@ QString StoppedSummary(const ContextView &context_view) {
     if (label->text().contains("<br />"_L1)) return label->text();
   }
   return QString();
+
+}
+
+// The explicit icon is shown before the title of songs marked as explicit, only when it's enabled.
+TEST_F(ContextViewTest, ExplicitIconIsShownWhenEnabled) {
+
+  const auto restore_settings = qScopeGuard([]() { Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup)); });
+  const auto has_icon = [this]() {
+    const QList<ResizableTextEdit*> textedits = context_view_.findChildren<ResizableTextEdit*>();
+    return std::any_of(textedits.begin(), textedits.end(), [](ResizableTextEdit *textedit) { return textedit->toHtml().contains("<img "_L1); });
+  };
+  const auto set_enabled = [this](const bool enabled) {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kShowExplicit, enabled);
+    s.endGroup();
+    context_view_.ReloadSettings();
+  };
+
+  Song song = SongWithUrl(u"file:///explicit.flac"_s);
+  song.set_title(u"Title"_s);
+  song.set_explicit(true);
+  context_view_.ReloadSettings();
+  context_view_.SongChanged(song);
+  EXPECT_FALSE(has_icon());
+
+  set_enabled(true);
+  EXPECT_TRUE(has_icon());
+
+  song.set_url(QUrl(u"file:///clean.flac"_s));
+  song.set_explicit(false);
+  context_view_.SongChanged(song);
+  EXPECT_FALSE(has_icon());
+
+}
+
+TEST(ExplicitIconTest, MarkerIsPlacedBeforeTitle) {
+
+  EXPECT_EQ(u"%artist% - "_s + ExplicitIcon::Marker() + u"%title%"_s, ExplicitIcon::MarkTitleVariable(u"%artist% - %title%"_s));
+  EXPECT_EQ(u"%album%"_s, ExplicitIcon::MarkTitleVariable(u"%album%"_s));
+  EXPECT_EQ(u"🅴 Title"_s, ExplicitIcon::ReplaceMarkerWithText(ExplicitIcon::Marker() + u"Title"_s));
+  EXPECT_EQ(u"Title"_s, ExplicitIcon::ReplaceMarkerWithText(u"Title"_s));
 
 }
 

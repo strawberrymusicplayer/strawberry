@@ -202,6 +202,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
   void StopAfterCurrent();
 
   void SongChanged(const Song &song);
+  void UpdateWindowTitle();
   void SongMetadataChanged(const Song &song);
   void MuteChanged(const bool mute);
 

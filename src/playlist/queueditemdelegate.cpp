@@ -35,6 +35,7 @@
 #include <QFontMetrics>
 #include <QRect>
 
+#include "widgets/expliciticon.h"
 #include "playlist.h"
 #include "queueditemdelegate.h"
 
@@ -52,7 +53,18 @@ constexpr float kQueueOpacityLowerBound = 0.4F;
 
 QueuedItemDelegate::QueuedItemDelegate(QObject *parent, const int indicator_column)
     : QStyledItemDelegate(parent),
-      indicator_column_(indicator_column) {}
+      indicator_column_(indicator_column),
+      show_explicit_(false) {}
+
+void QueuedItemDelegate::initStyleOption(QStyleOptionViewItem *option, const QModelIndex &idx) const {
+
+  QStyledItemDelegate::initStyleOption(option, idx);
+
+  if (show_explicit_ && idx.column() == indicator_column_ && idx.data(Playlist::Role_IsExplicit).toBool()) {
+    ExplicitIcon::InitStyleOption(option);
+  }
+
+}
 
 void QueuedItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &idx) const {
 

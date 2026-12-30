@@ -189,6 +189,9 @@ QVariant Queue::data(const QModelIndex &proxy_index, int role) const {
     case Playlist::Role_QueuePosition:
       return proxy_index.row();
 
+    case Playlist::Role_IsExplicit:
+      return source_index.data(Playlist::Role_IsExplicit);
+
     case Qt::DisplayRole:{
       const QString artist = source_index.sibling(source_index.row(), static_cast<int>(Playlist::Column::Artist)).data().toString();
       const QString title = source_index.sibling(source_index.row(), static_cast<int>(Playlist::Column::Title)).data().toString();

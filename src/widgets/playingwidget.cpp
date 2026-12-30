@@ -23,6 +23,7 @@
 #include <memory>
 
 #include <QtGlobal>
+#include <QApplication>
 #include <QWidget>
 #include <QList>
 #include <QByteArray>
@@ -33,6 +34,8 @@
 #include <QMenu>
 #include <QMovie>
 #include <QPainter>
+#include <QPalette>
+#include <QFont>
 #include <QTextDocument>
 #include <QTimeLine>
 #include <QAction>
@@ -43,6 +46,7 @@
 #include "core/settings.h"
 #include "utilities/imageutils.h"
 #include "covermanager/albumcoverchoicecontroller.h"
+#include "expliciticon.h"
 #include "playingwidget.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -82,6 +86,7 @@ PlayingWidget::PlayingWidget(QWidget *parent)
       total_height_(0),
       desired_height_(0),
       fit_width_(false),
+      show_explicit_(false),
       timeline_show_hide_(new QTimeLine(500, this)),
       timeline_fade_(new QTimeLine(1000, this)),
       details_(new QTextDocument(this)),
@@ -152,6 +157,27 @@ void PlayingWidget::Init(AlbumCoverChoiceController *album_cover_choice_controll
   QObject::connect(above_statusbar_action_, &QAction::toggled, this, &PlayingWidget::ShowAboveStatusBar);
 
   QObject::connect(album_cover_choice_controller_, &AlbumCoverChoiceController::AutomaticCoverSearchDone, this, &PlayingWidget::AutomaticCoverSearchDone);
+
+}
+
+void PlayingWidget::ReloadSettings() {
+
+  const bool show_explicit = ExplicitIcon::IsEnabled();
+  if (show_explicit == show_explicit_) return;
+
+  show_explicit_ = show_explicit;
+  if (playing_ && song_.is_explicit()) UpdateDetailsText();
+
+}
+
+void PlayingWidget::changeEvent(QEvent *e) {
+
+  QWidget::changeEvent(e);
+
+  // The explicit icon has the color of the text.
+  if (e->type() == QEvent::PaletteChange && show_explicit_ && playing_ && song_.is_explicit()) {
+    UpdateDetailsText();
+  }
 
 }
 
@@ -279,7 +305,7 @@ void PlayingWidget::Stopped() {
 
 void PlayingWidget::SongChanged(const Song &song) {
 
-  bool changed = (song.artist() != song_playing_.artist() || song.album() != song_playing_.album() || song.title() != song_playing_.title());
+  bool changed = (song.artist() != song_playing_.artist() || song.album() != song_playing_.album() || song.title() != song_playing_.title() || song.is_explicit() != song_playing_.is_explicit());
 
   playing_ = true;
   song_playing_ = song;
@@ -437,10 +463,15 @@ void PlayingWidget::UpdateDetailsText() {
       break;
   }
 
-  html += QStringLiteral("%1<br/>%2<br/>%3").arg(song_.PrettyTitle().toHtmlEscaped(), song_.artist().toHtmlEscaped(), song_.album().toHtmlEscaped());
+  html += QStringLiteral("%1<br/>%2<br/>%3").arg((show_explicit_ && song_.is_explicit() ? ExplicitIcon::Marker() : QString()) + song_.PrettyTitle().toHtmlEscaped(), song_.artist().toHtmlEscaped(), song_.album().toHtmlEscaped());
   html += "</p>"_L1;
 
-  details_->setHtml(html);
+  // The font of the text is the bold default font of the document, one step smaller.
+  QFont font = details_->defaultFont();
+  font.setBold(true);
+  if (font.pointSizeF() > 0) font.setPointSizeF(font.pointSizeF() * 5.0 / 6.0);
+
+  details_->setHtml(ExplicitIcon::ReplaceMarkerWithImage(html, font, QApplication::palette().color(QPalette::Text), devicePixelRatioF()));
 
   // if something spans multiple lines the height needs to change
   if (mode_ == Mode::LargeSongDetails) UpdateHeight();
