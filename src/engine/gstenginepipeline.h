@@ -124,6 +124,7 @@ class GstEnginePipeline : public QObject {
   void SetEBUR128LoudnessNormalizingGain_dB(const double ebur128_loudness_normalizing_gain_db);
 
   bool HasNextUrl() const;
+  void RemoveNextUrl(const QByteArray &gst_url);
   void RemoveNextUrlWithVideo(const QByteArray &gst_url);
   bool IsAtSection(const QUrl &stream_url, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec) const;
   bool NextUrlContinuesCurrentUrl() const;
@@ -218,6 +219,7 @@ class GstEnginePipeline : public QObject {
   void WaitForNextStreamWhenQueueIsEmpty();
   bool QueueIsEmpty() const;
   bool AudioSinkIsPlaying() const;
+  bool AudioBinIsStopped() const;
   void StartBuffering();
   void FinishBuffering();
   void StreamStatusMessageReceived(GstMessage *msg);

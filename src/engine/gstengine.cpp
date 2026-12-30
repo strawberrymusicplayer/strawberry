@@ -1423,13 +1423,25 @@ void GstEngine::StreamDiscovered(GstDiscoverer *discoverer, GstDiscovererInfo *i
   }
 
   GstDiscovererResult result = gst_discoverer_info_get_result(info);
+  GList *audio_streams = gst_discoverer_info_get_audio_streams(info);
+
+  // playbin stops the current track when the next URL has no audio.
+  // Not when discovery failed for another reason, like a timeout, it's not known if there is audio then.
+  if (!audio_streams && (result == GST_DISCOVERER_OK || result == GST_DISCOVERER_MISSING_PLUGINS)) {
+    QMetaObject::invokeMethod(instance, [instance, discovered_url]() {
+      if (instance->current_pipeline_) {
+        instance->current_pipeline_->RemoveNextUrl(discovered_url);
+      }
+    }, Qt::AutoConnection);
+  }
+
   if (result != GST_DISCOVERER_OK) {
+    gst_discoverer_stream_info_list_free(audio_streams);
     const QString error_message = GSTdiscovererErrorMessage(result);
     qLog(Error) << QStringLiteral("Stream discovery for %1 failed: %2").arg(Utilities::UrlForLog(discovered_url), error_message);
     return;
   }
 
-  GList *audio_streams = gst_discoverer_info_get_audio_streams(info);
   if (!audio_streams) {
     qLog(Error) << "Could not detect an audio stream in" << Utilities::UrlForLog(discovered_url);
     return;

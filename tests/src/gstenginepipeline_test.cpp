@@ -280,6 +280,12 @@ class GstEnginePipelineTest {
     gst_element_set_state(pipeline.audiosink_, state);
     pipeline.target_state_ = state;
   }
+  // Stops the audio bin while the pipeline is still active, like playbin does when the next uri has no audio.
+  static void StopAudioBin(GstEnginePipeline &pipeline) {
+    gst_element_set_locked_state(pipeline.audiobin_, TRUE);
+    gst_element_set_state(pipeline.audiobin_, GST_STATE_NULL);
+  }
+  static void SetTargetState(GstEnginePipeline &pipeline, const GstState state) { pipeline.target_state_ = state; }
   static GstElement *AudioQueue(GstEnginePipeline &pipeline) { return pipeline.audioqueue_; }
 
   static void SetPipelineActive(GstEnginePipeline &pipeline, const bool pipeline_active) {
@@ -1408,6 +1414,70 @@ TEST(GstEnginePipelineTest, CurrentTrackEndsWhenNextStreamHasVideo) {
 
   gst_object_unref(audioqueue_pad);
   gst_object_unref(audiobin_pad);
+
+}
+
+// Regression test: with playbin, playback stopped before the end of the current track when the next track has no audio, and it never continued.
+TEST(GstEnginePipelineTest, NextUrlWithoutAudioIsNotSet) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+  const QUrl next_url(u"file:///next.mkv"_s);
+
+  for (const bool playbin3 : {false, true}) {
+    SCOPED_TRACE(playbin3);
+    GstEnginePipeline pipeline;
+    pipeline.set_playbin3_enabled(playbin3);
+    pipeline.set_output_device(u"fakesink"_s, QVariant());
+    QString error;
+    ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+
+    pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 0);
+    pipeline.RemoveNextUrl(url.toEncoded());
+    EXPECT_TRUE(pipeline.HasNextUrl());
+
+    pipeline.RemoveNextUrl(next_url.toEncoded());
+    EXPECT_FALSE(pipeline.HasNextUrl());
+  }
+
+}
+
+// Regression test: like NextUrlWithoutAudioIsNotSet, but the next URL was already set when it was known that it has no audio.
+TEST(GstEnginePipelineTest, CurrentTrackEndsWhenAudioBinIsStopped) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+  const QUrl next_url(u"file:///next.mkv"_s);
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  pipeline.SetState(GST_STATE_PAUSED);
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PAUSED; }));
+
+  int track_ended = 0;
+  QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&track_ended](const int, const bool has_next_track) {
+    EXPECT_FALSE(has_next_track);
+    ++track_ended;
+  });
+
+  GstEnginePipelineTest::SetNextUrlsAndMarkSet(pipeline, next_url, next_url);
+  GstEnginePipelineTest::StopAudioBin(pipeline);
+  GstEnginePipelineTest::DispatchResourceError(pipeline, GstEnginePipelineTest::Pipeline(pipeline));
+
+  // Not while paused.
+  QTest::qWait(200);
+  EXPECT_EQ(0, track_ended);
+
+  GstEnginePipelineTest::SetTargetState(pipeline, GST_STATE_PLAYING);
+  EXPECT_TRUE(WaitFor([&track_ended]() { return track_ended > 0; }));
+  QTest::qWait(200);
+  EXPECT_EQ(1, track_ended);
 
 }
 

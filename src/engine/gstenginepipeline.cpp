@@ -2086,7 +2086,15 @@ void GstEnginePipeline::SendEosWhenQueueIsEmpty() {
   // A seek reverts the next uri, so the current track is played again, and it's not ended.
   if (!audioqueue_ || finish_requested_.load() || !EndingTrackBeforeNextUrl()) return;
 
-  if (!QueueIsEmpty()) {
+  // The EOS doesn't arrive when the audio bin is stopped, so the track is ended here, but not while paused.
+  const bool audiobin_stopped = AudioBinIsStopped();
+  if (audiobin_stopped && target_state_.load() == GST_STATE_PLAYING) {
+    qLog(Debug) << "Pipeline" << id() << "stopped the audio output, ending the current track";
+    Q_EMIT EndOfStreamReached(id(), false);
+    return;
+  }
+
+  if (audiobin_stopped || !QueueIsEmpty()) {
     QTimer::singleShot(kQueueEmptyCheckIntervalMsec, this, &GstEnginePipeline::SendEosWhenQueueIsEmpty);
     return;
   }
@@ -2663,6 +2671,13 @@ bool GstEnginePipeline::QueueIsEmpty() const {
 bool GstEnginePipeline::AudioSinkIsPlaying() const {
 
   return audiosink_ && GST_STATE(audiosink_) == GST_STATE_PLAYING && target_state_.load() == GST_STATE_PLAYING;
+
+}
+
+// playbin stops the audio bin when the next uri has no audio, although the current track is still playing.
+bool GstEnginePipeline::AudioBinIsStopped() const {
+
+  return audiobin_ && GST_STATE(pipeline_) >= GST_STATE_PAUSED && GST_STATE(audiobin_) < GST_STATE_PAUSED;
 
 }
 
@@ -3960,20 +3975,26 @@ bool GstEnginePipeline::HasNextUrl() const {
 
 }
 
-// playbin3 also requests an output for the video when video is turned off.
-// When the video comes after a song, that blocks the end of the song until the video arrives, but the video waits for the end of the song, so playback stops.
-// The next URL is removed when it's not set yet, then the current track ends normally, and the video is played with a new pipeline.
-void GstEnginePipeline::RemoveNextUrlWithVideo(const QByteArray &gst_url) {
-
-  if (!UsesPlaybin3()) return;
+// The next URL is removed when it's not set yet, then the current track ends normally, and the next track is played with a new pipeline.
+void GstEnginePipeline::RemoveNextUrl(const QByteArray &gst_url) {
 
   QMutexLocker l(&mutex_next_url_);
   if (next_uri_set_.load() || next_gst_url_.isEmpty() || next_gst_url_ != gst_url) return;
 
-  qLog(Debug) << "Next URL" << Utilities::UrlForLog(next_gst_url_) << "has video, playing it with a new pipeline";
+  qLog(Debug) << "Removing next URL" << Utilities::UrlForLog(next_gst_url_) << "playing it with a new pipeline";
   next_media_url_.clear();
   next_stream_url_.clear();
   next_gst_url_.clear();
+
+}
+
+// playbin3 also requests an output for the video when video is turned off.
+// When the video comes after a song, that blocks the end of the song until the video arrives, but the video waits for the end of the song, so playback stops.
+void GstEnginePipeline::RemoveNextUrlWithVideo(const QByteArray &gst_url) {
+
+  if (UsesPlaybin3()) {
+    RemoveNextUrl(gst_url);
+  }
 
 }
 
