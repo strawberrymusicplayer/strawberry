@@ -165,6 +165,12 @@ class TaggerTagLib : public TaggerBase {
   void SetRating(TagLib::MP4::Tag *tag, const float rating) const;
   void SetRating(TagLib::ASF::Tag *tag, const float rating) const;
 
+  void SetExplicit(TagLib::Ogg::XiphComment *vorbis_comment, const bool is_explicit) const;
+  void SetExplicit(TagLib::APE::Tag *tag, const bool is_explicit) const;
+  void SetExplicit(TagLib::ID3v2::Tag *tag, const bool is_explicit) const;
+  void SetExplicit(TagLib::MP4::Tag *tag, const bool is_explicit) const;
+  void SetExplicit(TagLib::ASF::Tag *tag, const bool is_explicit) const;
+
   void SetLyrics(TagLib::Ogg::XiphComment *vorbis_comment, const QString &lyrics) const;
   void SetLyrics(TagLib::APE::Tag *tag, const QString &lyrics) const;
   void SetLyrics(TagLib::MP4::Tag *tag, const QString &lyrics) const;

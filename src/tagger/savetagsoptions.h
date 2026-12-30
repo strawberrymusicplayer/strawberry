@@ -27,7 +27,8 @@ enum class SaveTagsOption {
   Tags = 1,
   Playcount = 2,
   Rating = 4,
-  Cover = 8
+  Cover = 8,
+  Explicit = 16
 };
 Q_DECLARE_FLAGS(SaveTagsOptions, SaveTagsOption)
 

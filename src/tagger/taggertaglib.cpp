@@ -153,6 +153,8 @@ constexpr char kID3v2_Popularimeter[] = "POPM";
 constexpr char kID3v2_BPM[] = "TBPM";
 constexpr char kID3v2_Mood[] = "TMOO";
 constexpr char kID3v2_Initial_Key[] = "TKEY";
+constexpr char kID3v2_ITunesAdvisory[] = "ITUNESADVISORY";
+constexpr char kID3v2_Explicit[] = "EXPLICIT";
 constexpr char kID3v2_AcoustId[] = "Acoustid Id";
 constexpr char kID3v2_AcoustId_Fingerprint[] = "Acoustid Fingerprint";
 constexpr char kID3v2_MusicBrainz_AlbumArtistId[] = "MusicBrainz Album Artist Id";
@@ -193,6 +195,8 @@ constexpr char kVorbisComment_SyncedLyrics[] = "SYNCEDLYRICS";
 constexpr char kVorbisComment_BPM[] = "BPM";
 constexpr char kVorbisComment_Mood[] = "MOOD";
 constexpr char kVorbisComment_Initial_Key[] = "INITIALKEY";
+constexpr char kVorbisComment_ITunesAdvisory[] = "ITUNESADVISORY";
+constexpr char kVorbisComment_Explicit[] = "EXPLICIT";
 constexpr char kVorbisComment_AcoustId[] = "ACOUSTID_ID";
 constexpr char kVorbisComment_AcoustId_Fingerprint[] = "ACOUSTID_FINGERPRINT";
 constexpr char kVorbisComment_MusicBrainz_AlbumArtistId[] = "MUSICBRAINZ_ALBUMARTISTID";
@@ -219,6 +223,8 @@ constexpr char kMP4_OriginalYear[] = "----:com.apple.iTunes:ORIGINAL YEAR";
 constexpr char kMP4_FMPS_Playcount[] = "----:com.apple.iTunes:FMPS_Playcount";
 constexpr char kMP4_FMPS_Rating[] = "----:com.apple.iTunes:FMPS_Rating";
 constexpr char kMP4_BPM[] = "tmpo";
+constexpr char kMP4_Rating[] = "rtng";
+constexpr char kMP4_ITunesAdvisory[] = "----:com.apple.iTunes:ITUNESADVISORY";
 constexpr char kMP4_AcoustId[] = "----:com.apple.iTunes:Acoustid Id";
 constexpr char kMP4_AcoustId_Fingerprint[] = "----:com.apple.iTunes:Acoustid Fingerprint";
 constexpr char kMP4_MusicBrainz_AlbumArtistId[] = "----:com.apple.iTunes:MusicBrainz Album Artist Id";
@@ -245,6 +251,8 @@ constexpr char kAPE_FMPS_Rating[] = "FMPS_RATING";
 constexpr char kAPE_Lyrics[] = "LYRICS";
 constexpr char kAPE_SyncedLyrics[] = "SYNCEDLYRICS";
 constexpr char kAPE_BPM[] = "BPM";
+constexpr char kAPE_ITunesAdvisory[] = "ITUNESADVISORY";
+constexpr char kAPE_Explicit[] = "EXPLICIT";
 constexpr char kAPE_AcoustId[] = "ACOUSTID_ID";
 constexpr char kAPE_AcoustId_Fingerprint[] = "ACOUSTID_FINGERPRINT";
 constexpr char kAPE_MusicBrainz_AlbumArtistId[] = "MUSICBRAINZ_ALBUMARTISTID";
@@ -266,6 +274,7 @@ constexpr char kASF_OriginalDate[] = "WM/OriginalReleaseTime";
 constexpr char kASF_OriginalYear[] = "WM/OriginalReleaseYear";
 constexpr char kASF_FMPS_Playcount[] = "FMPS/Playcount";
 constexpr char kASF_FMPS_Rating[] = "FMPS/Rating";
+constexpr char kASF_ITunesAdvisory[] = "ITUNESADVISORY";
 constexpr char kASF_AcoustId[] = "Acoustid/Id";
 constexpr char kASF_AcoustId_Fingerprint[] = "Acoustid/Fingerprint";
 constexpr char kASF_MusicBrainz_AlbumArtistId[] = "MusicBrainz/Album Artist Id";
@@ -278,6 +287,16 @@ constexpr char kASF_MusicBrainz_TrackId[] = "MusicBrainz/Release Track Id";
 constexpr char kASF_MusicBrainz_DiscId[] = "MusicBrainz/Disc Id";
 constexpr char kASF_MusicBrainz_ReleaseGroupId[] = "MusicBrainz/Release Group Id";
 constexpr char kASF_MusicBrainz_WorkId[] = "MusicBrainz/Work Id";
+
+// Returns true if the value of an advisory or explicit tag means explicit.
+// The advisory is 1 for explicit, 2 for clean and 0 for none, 4 is explicit in files from older versions of iTunes, and some programs write a boolean instead.
+bool IsExplicitTagValue(const TagLib::String &value) {
+
+  const QString text = TaggerTagLib::TagLibStringToQString(value).trimmed().toLower();
+
+  return text == "1"_L1 || text == "4"_L1 || text == "true"_L1 || text == "yes"_L1 || text == "explicit"_L1;
+
+}
 
 }  // namespace
 
@@ -306,6 +325,7 @@ void TaggerTagLib::ClearTags(Song &song) {
   song.set_bpm(-1);
   song.set_mood(QString());
   song.set_initial_key(QString());
+  song.set_explicit(false);
   song.set_art_embedded(false);
   song.set_id3v2_version(0);
 
@@ -1178,6 +1198,10 @@ void TaggerTagLib::ParseID3v2Tags(TagLib::ID3v2::Tag *tag, QString &disc, QStrin
       if (TagLib::ID3v2::UserTextIdentificationFrame *frame = dynamic_cast<TagLib::ID3v2::UserTextIdentificationFrame*>(map[kID3v2_UserDefinedTextInformationFrame][i])) {
         const TagLib::StringList frame_field_list = frame->fieldList();
         if (frame_field_list.size() < 2) continue;
+        const TagLib::String description = frame->description().upper();
+        if ((description == kID3v2_ITunesAdvisory || description == kID3v2_Explicit) && IsExplicitTagValue(frame_field_list.back())) {
+          song.set_explicit(true);
+        }
         if (frame->description() == kID3v2_AcoustId) {
           song.set_acoustid_id(frame_field_list.back());
         }
@@ -1282,6 +1306,10 @@ void TaggerTagLib::ParseVorbisComments(const TagLib::Ogg::FieldListMap &map, QSt
   if (map.contains(kVorbisComment_Mood)) song.set_mood(map[kVorbisComment_Mood].front());
   if (map.contains(kVorbisComment_Initial_Key)) song.set_initial_key(map[kVorbisComment_Initial_Key].front());
 
+  if ((map.contains(kVorbisComment_ITunesAdvisory) && IsExplicitTagValue(map[kVorbisComment_ITunesAdvisory].front())) || (map.contains(kVorbisComment_Explicit) && IsExplicitTagValue(map[kVorbisComment_Explicit].front()))) {
+    song.set_explicit(true);
+  }
+
   if (map.contains(kVorbisComment_AcoustId)) song.set_acoustid_id(map[kVorbisComment_AcoustId].front());
   if (map.contains(kVorbisComment_AcoustId_Fingerprint)) song.set_acoustid_fingerprint(map[kVorbisComment_AcoustId_Fingerprint].front());
 
@@ -1355,6 +1383,10 @@ void TaggerTagLib::ParseAPETags(const TagLib::APE::ItemListMap &map, QString &di
 
   if (map.contains(kAPE_BPM)) {
     song.set_bpm(TagLibStringToQString(map[kAPE_BPM].toString()).toFloat());
+  }
+
+  if ((map.contains(kAPE_ITunesAdvisory) && IsExplicitTagValue(map[kAPE_ITunesAdvisory].toString())) || (map.contains(kAPE_Explicit) && IsExplicitTagValue(map[kAPE_Explicit].toString()))) {
+    song.set_explicit(true);
   }
 
   if (map.contains(kAPE_AcoustId)) song.set_acoustid_id(map[kAPE_AcoustId].toString());
@@ -1441,6 +1473,15 @@ void TaggerTagLib::ParseMP4Tags(TagLib::MP4::Tag *tag, QString &disc, QString &c
     }
   }
 
+  // The rating is a byte item, 1 is explicit, 4 is explicit in files from older versions of iTunes, and 2 is clean.
+  if (tag->contains(kMP4_Rating)) {
+    const int rating = tag->item(kMP4_Rating).toByte();
+    song.set_explicit(rating == 1 || rating == 4);
+  }
+  else if (tag->contains(kMP4_ITunesAdvisory)) {
+    song.set_explicit(IsExplicitTagValue(tag->item(kMP4_ITunesAdvisory).toStringList().toString()));
+  }
+
   if (tag->contains(kMP4_AcoustId)) {
     song.set_acoustid_id(tag->item(kMP4_AcoustId).toStringList().toString());
   }
@@ -1493,6 +1534,7 @@ void TaggerTagLib::ParseASFTags(TagLib::ASF::Tag *tag, QString &disc, QString &c
   if (const std::optional<TagLib::String> lyrics = ASFAttribute(attributes_map, kASF_Lyrics); lyrics && !lyrics->isEmpty()) {
     SetLyricsFromTag(song, TagLibStringToQString(*lyrics));
   }
+  if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_ITunesAdvisory)) song.set_explicit(IsExplicitTagValue(*value));
   if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_AcoustId)) song.set_acoustid_id(*value);
   if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_AcoustId_Fingerprint)) song.set_acoustid_fingerprint(*value);
   if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_MusicBrainz_AlbumArtistId)) song.set_musicbrainz_album_artist_id(*value);
@@ -1558,6 +1600,7 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
   const bool save_playcount = save_tags_options.testFlag(SaveTagsOption::Playcount);
   const bool save_rating = save_tags_options.testFlag(SaveTagsOption::Rating);
   const bool save_cover = save_tags_options.testFlag(SaveTagsOption::Cover);
+  const bool save_explicit = save_tags_options.testFlag(SaveTagsOption::Explicit);
 
   QStringList save_tags_options_list;
   if (save_tags) {
@@ -1572,12 +1615,15 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
   if (save_cover) {
     save_tags_options_list << u"embedded cover"_s;
   }
+  if (save_explicit) {
+    save_tags_options_list << u"explicit"_s;
+  }
 
   qLog(Debug) << "Saving" << save_tags_options_list.join(", "_L1) << "to" << filename;
 
   // When only the play count and the rating are saved, like when they are saved to all the files in the collection, the file is only written when they are different, so the files are not changed when they already have them.
   // The file is read, not opened for writing, so files on GVFS mounts are not copied.
-  if ((save_playcount || save_rating) && !save_tags && !save_cover) {
+  if ((save_playcount || save_rating) && !save_tags && !save_cover && !save_explicit) {
     Song file_song;
     if (ReadFile(filename, file_song).success() && (!save_playcount || file_song.playcount() == song.playcount()) && (!save_rating || IsSameRating(file_song.rating(), song.rating()))) {
       qLog(Debug) << "The file" << filename << "already has the play count and rating";
@@ -1649,6 +1695,9 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       if (save_rating) {
         SetRating(vorbis_comment, song.rating());
       }
+      if (save_explicit) {
+        SetExplicit(vorbis_comment, song.is_explicit());
+      }
       if (save_cover) {
         SetEmbeddedCover(file_flac, vorbis_comment, cover.data, cover.mimetype);
       }
@@ -1667,6 +1716,9 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       if (save_rating) {
         SetRating(tag, song.rating());
       }
+      if (save_explicit) {
+        SetExplicit(tag, song.is_explicit());
+      }
     }
   }
 
@@ -1681,6 +1733,9 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       }
       if (save_rating) {
         SetRating(tag, song.rating());
+      }
+      if (save_explicit) {
+        SetExplicit(tag, song.is_explicit());
       }
     }
   }
@@ -1697,6 +1752,9 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       if (save_rating) {
         SetRating(tag, song.rating());
       }
+      if (save_explicit) {
+        SetExplicit(tag, song.is_explicit());
+      }
     }
   }
 
@@ -1711,6 +1769,9 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       }
       if (save_rating) {
         SetRating(tag, song.rating());
+      }
+      if (save_explicit) {
+        SetExplicit(tag, song.is_explicit());
       }
       if (save_cover) {
         SetEmbeddedCover(tag, cover.data, cover.mimetype);
@@ -1750,6 +1811,9 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       if (save_rating) {
         SetRating(tag, song.rating());
       }
+      if (save_explicit) {
+        SetExplicit(tag, song.is_explicit());
+      }
       if (save_cover) {
         SetEmbeddedCover(file_mp4, tag, cover.data, cover.mimetype);
       }
@@ -1767,6 +1831,9 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       }
       if (save_rating) {
         SetRating(tag, song.rating());
+      }
+      if (save_explicit) {
+        SetExplicit(tag, song.is_explicit());
       }
       if (save_cover) {
         SetEmbeddedCover(tag, cover.data, cover.mimetype);
@@ -1786,6 +1853,9 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       if (save_rating) {
         SetRating(tag, song.rating());
       }
+      if (save_explicit) {
+        SetExplicit(tag, song.is_explicit());
+      }
       if (save_cover) {
         SetEmbeddedCover(tag, cover.data, cover.mimetype);
       }
@@ -1801,6 +1871,9 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
     }
     if (save_rating) {
       SetRating(file_id3v2_tag, song.rating());
+    }
+    if (save_explicit) {
+      SetExplicit(file_id3v2_tag, song.is_explicit());
     }
     if (save_cover) {
       SetEmbeddedCover(file_id3v2_tag, cover.data, cover.mimetype);
@@ -1819,6 +1892,9 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       if (save_rating) {
         SetRating(tag, song.rating());
       }
+      if (save_explicit) {
+        SetExplicit(tag, song.is_explicit());
+      }
     }
   }
 
@@ -1835,6 +1911,9 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
         }
         if (save_rating) {
           SetRating(vorbis_comment, song.rating());
+        }
+        if (save_explicit) {
+          SetExplicit(vorbis_comment, song.is_explicit());
         }
         if (save_cover) {
           SetEmbeddedCover(vorbis_comment, cover.data, cover.mimetype);
@@ -2833,6 +2912,85 @@ void TaggerTagLib::SetRating(TagLib::ASF::Tag *tag, const float rating) const {
   else {
     tag->removeItem(kASF_FMPS_Rating);
   }
+
+}
+
+// Sets or removes the advisory, which is only written when it was changed, so files which are marked as clean, or which were not read since the advisory is supported, keep it when other tags are saved.
+// A separate explicit tag, which some programs write, is updated with the advisory, since the song is explicit when either of them is.
+void TaggerTagLib::SetExplicit(TagLib::Ogg::XiphComment *vorbis_comment, const bool is_explicit) const {
+
+  if (is_explicit) {
+    vorbis_comment->addField(kVorbisComment_ITunesAdvisory, "1", true);
+    if (vorbis_comment->contains(kVorbisComment_Explicit)) {
+      vorbis_comment->addField(kVorbisComment_Explicit, "1", true);
+    }
+  }
+  else {
+    vorbis_comment->removeFields(kVorbisComment_ITunesAdvisory);
+    vorbis_comment->removeFields(kVorbisComment_Explicit);
+  }
+
+}
+
+void TaggerTagLib::SetExplicit(TagLib::APE::Tag *tag, const bool is_explicit) const {
+
+  if (is_explicit) {
+    tag->addValue(kAPE_ITunesAdvisory, "1", true);
+    if (tag->itemListMap().contains(kAPE_Explicit)) {
+      tag->addValue(kAPE_Explicit, "1", true);
+    }
+  }
+  else {
+    tag->removeItem(kAPE_ITunesAdvisory);
+    tag->removeItem(kAPE_Explicit);
+  }
+
+}
+
+void TaggerTagLib::SetExplicit(TagLib::ID3v2::Tag *tag, const bool is_explicit) const {
+
+  // The descriptions are read case insensitive, so they are also removed case insensitive.
+  bool has_explicit = false;
+  const TagLib::ID3v2::FrameList frames = tag->frameList(kID3v2_UserDefinedTextInformationFrame);
+  for (TagLib::ID3v2::Frame *frame : frames) {
+    const TagLib::ID3v2::UserTextIdentificationFrame *user_text_frame = dynamic_cast<const TagLib::ID3v2::UserTextIdentificationFrame*>(frame);
+    if (!user_text_frame) continue;
+    const TagLib::String description = user_text_frame->description().upper();
+    if (description == kID3v2_Explicit) {
+      has_explicit = true;
+    }
+    if (description == kID3v2_ITunesAdvisory || description == kID3v2_Explicit) {
+      tag->removeFrame(frame);
+    }
+  }
+
+  if (is_explicit) {
+    SetUserTextFrame(QLatin1String(kID3v2_ITunesAdvisory), u"1"_s, tag);
+    if (has_explicit) {
+      SetUserTextFrame(QLatin1String(kID3v2_Explicit), u"1"_s, tag);
+    }
+  }
+
+}
+
+void TaggerTagLib::SetExplicit(TagLib::MP4::Tag *tag, const bool is_explicit) const {
+
+  if (is_explicit) {
+    tag->setItem(kMP4_Rating, TagLib::MP4::Item(static_cast<unsigned char>(1)));
+    if (tag->contains(kMP4_ITunesAdvisory)) {
+      SetMP4TextItem(tag, kMP4_ITunesAdvisory, u"1"_s);
+    }
+  }
+  else {
+    tag->removeItem(kMP4_Rating);
+    tag->removeItem(kMP4_ITunesAdvisory);
+  }
+
+}
+
+void TaggerTagLib::SetExplicit(TagLib::ASF::Tag *tag, const bool is_explicit) const {
+
+  SetAsfAttribute(tag, kASF_ITunesAdvisory, is_explicit ? u"1"_s : QString());
 
 }
 

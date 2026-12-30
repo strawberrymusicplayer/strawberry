@@ -100,6 +100,8 @@ CREATE TABLE device_%deviceid_songs (
   mood TEXT,
   initial_key TEXT,
 
+  explicit INTEGER NOT NULL DEFAULT 0,
+
   lyrics_storage_type INTEGER NOT NULL DEFAULT 0,
   synced_lyrics_storage_type INTEGER NOT NULL DEFAULT 0,
   lrc_mtime INTEGER NOT NULL DEFAULT 0

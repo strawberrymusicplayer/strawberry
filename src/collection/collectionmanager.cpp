@@ -91,6 +91,7 @@ CollectionManager::CollectionManager(const SharedPtr<Database> database,
   full_rescan_revisions_[21] = tr("Support for sort tags artist, album, album artist, title, composer and performer");
   full_rescan_revisions_[26] = tr("Support for synchronized lyrics");
   full_rescan_revisions_[27] = tr("Support for synchronized lyrics from LRC files");
+  full_rescan_revisions_[34] = tr("Support for songs marked as explicit");
 
   ReloadSettings();
 

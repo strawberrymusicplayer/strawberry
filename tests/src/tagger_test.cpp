@@ -165,9 +165,9 @@ class TaggerTest : public ::testing::Test {
 
   }
 
-  TaggerResult WriteSongToFile(const Song &song, const QString &filename) const {
+  TaggerResult WriteSongToFile(const Song &song, const QString &filename, const SaveTagsOptions save_tags_options = SaveTagsOption::Tags) const {
 
-    TaggerReplyPtr reply = tagger_client_->WriteFileAsync(filename, song, SaveTagsOption::Tags, SaveTagCoverData());
+    TaggerReplyPtr reply = tagger_client_->WriteFileAsync(filename, song, save_tags_options, SaveTagCoverData());
 
     QEventLoop loop;
     QObject::connect(&*reply, &TaggerReply::Finished, &loop, &QEventLoop::quit);
@@ -4293,6 +4293,128 @@ TEST_F(TaggerTest, TestID3v2FilesZeroPlaycountIsRemoved) {
       EXPECT_EQ(0U, song_read.playcount());
       EXPECT_EQ(0.6F, song_read.rating());
     }
+  }
+
+}
+
+TEST_F(TaggerTest, TestMP3AudioFileReadExplicit) {
+
+  const auto is_explicit = [this](const char *description, const char *value) {
+    TemporaryResource r(u":/audio/strawberry.mp3"_s);
+    {
+      TagLib::MPEG::File file(TagLibFileName(r.fileName()).data());
+      TagLib::ID3v2::UserTextIdentificationFrame *frame = new TagLib::ID3v2::UserTextIdentificationFrame(TagLib::String::UTF8);
+      frame->setDescription(description);
+      frame->setText(value);
+      file.ID3v2Tag(true)->addFrame(frame);
+      EXPECT_TRUE(file.save());
+    }
+    return ReadSongFromFile(r.fileName()).is_explicit();
+  };
+
+  EXPECT_TRUE(is_explicit("ITUNESADVISORY", "1"));
+  EXPECT_TRUE(is_explicit("ITUNESADVISORY", "4"));
+  EXPECT_TRUE(is_explicit("ITUNESADVISORY", "True"));
+  EXPECT_TRUE(is_explicit("iTunesAdvisory", "1"));
+  EXPECT_FALSE(is_explicit("ITUNESADVISORY", "0"));
+  EXPECT_FALSE(is_explicit("ITUNESADVISORY", "2"));
+  EXPECT_FALSE(is_explicit("ITUNESADVISORY", "False"));
+  EXPECT_FALSE(is_explicit("COMMENT", "1"));
+
+}
+
+TEST_F(TaggerTest, TestFLACAudioFileReadExplicit) {
+
+  const auto is_explicit = [this](const char *key, const char *value) {
+    TemporaryResource r(u":/audio/strawberry.flac"_s);
+    {
+      TagLib::FLAC::File file(TagLibFileName(r.fileName()).data());
+      file.xiphComment(true)->addField(key, value);
+      EXPECT_TRUE(file.save());
+    }
+    return ReadSongFromFile(r.fileName()).is_explicit();
+  };
+
+  EXPECT_TRUE(is_explicit("ITUNESADVISORY", "1"));
+  EXPECT_TRUE(is_explicit("explicit", "True"));
+  EXPECT_FALSE(is_explicit("ITUNESADVISORY", "2"));
+  EXPECT_FALSE(is_explicit("explicit", "False"));
+
+}
+
+TEST_F(TaggerTest, TestMP4AudioFileReadExplicit) {
+
+  const auto is_explicit = [this](const unsigned char rating) {
+    TemporaryResource r(u":/audio/strawberry.m4a"_s);
+    {
+      TagLib::MP4::File file(TagLibFileName(r.fileName()).data());
+      file.tag()->setItem("rtng", TagLib::MP4::Item(rating));
+      EXPECT_TRUE(file.save());
+    }
+    return ReadSongFromFile(r.fileName()).is_explicit();
+  };
+
+  EXPECT_TRUE(is_explicit(1));
+  EXPECT_TRUE(is_explicit(4));
+  EXPECT_FALSE(is_explicit(0));
+  EXPECT_FALSE(is_explicit(2));
+
+}
+
+// The explicit tag is written when it was changed, and other formats of it in the file are updated or removed with it.
+TEST_F(TaggerTest, SaveExplicit) {
+
+  for (const QString &resource : {u":/audio/strawberry.mp3"_s, u":/audio/strawberry.flac"_s, u":/audio/strawberry.oga"_s, u":/audio/strawberry.opus"_s, u":/audio/strawberry.m4a"_s, u":/audio/strawberry.wv"_s, u":/audio/strawberry.wav"_s, u":/audio/strawberry.aif"_s, u":/audio/strawberry.asf"_s}) {
+    SCOPED_TRACE(resource.toStdString());
+    TemporaryResource r(resource);
+
+    Song song = ReadSongFromFile(r.fileName());
+    EXPECT_FALSE(song.is_explicit());
+
+    song.set_explicit(true);
+    WriteSongToFile(song, r.fileName(), SaveTagsOptions(SaveTagsOption::Tags) | SaveTagsOption::Explicit);
+    EXPECT_TRUE(ReadSongFromFile(r.fileName()).is_explicit());
+
+    // Saving other tags doesn't change it, even when the song was read before explicit was supported.
+    song.set_explicit(false);
+    song.set_title(u"New title"_s);
+    WriteSongToFile(song, r.fileName(), SaveTagsOption::Tags);
+    EXPECT_EQ(u"New title"_s, ReadSongFromFile(r.fileName()).title());
+    EXPECT_TRUE(ReadSongFromFile(r.fileName()).is_explicit());
+
+    WriteSongToFile(song, r.fileName(), SaveTagsOptions(SaveTagsOption::Tags) | SaveTagsOption::Explicit);
+    EXPECT_FALSE(ReadSongFromFile(r.fileName()).is_explicit());
+  }
+
+}
+
+TEST_F(TaggerTest, SaveExplicitUpdatesOtherExplicitTags) {
+
+  TemporaryResource mp3(u":/audio/strawberry.mp3"_s);
+  {
+    TagLib::MPEG::File file(TagLibFileName(mp3.fileName()).data());
+    for (const char *description : {"iTunesAdvisory", "explicit"}) {
+      TagLib::ID3v2::UserTextIdentificationFrame *frame = new TagLib::ID3v2::UserTextIdentificationFrame(TagLib::String::UTF8);
+      frame->setDescription(description);
+      frame->setText("True");
+      file.ID3v2Tag(true)->addFrame(frame);
+    }
+    ASSERT_TRUE(file.save());
+  }
+  TemporaryResource flac(u":/audio/strawberry.flac"_s);
+  {
+    TagLib::FLAC::File file(TagLibFileName(flac.fileName()).data());
+    file.xiphComment(true)->addField("EXPLICIT", "True");
+    ASSERT_TRUE(file.save());
+  }
+
+  for (const QString &filename : {mp3.fileName(), flac.fileName()}) {
+    SCOPED_TRACE(filename.toStdString());
+    Song song = ReadSongFromFile(filename);
+    ASSERT_TRUE(song.is_explicit());
+    song.set_explicit(false);
+    WriteSongToFile(song, filename, SaveTagsOptions(SaveTagsOption::Tags) | SaveTagsOption::Explicit);
+    EXPECT_FALSE(ReadSongFromFile(filename).is_explicit());
   }
 
 }

@@ -1013,6 +1013,15 @@ TEST_F(SingleSong, GetSongWithNoAlbum) {
 
 }
 
+TEST_F(SingleSong, ExplicitIsSaved) {
+
+  song_.set_explicit(true);
+  AddDummySong();
+  if (HasFatalFailure()) return;
+  EXPECT_TRUE(backend_->GetSongById(1).is_explicit());
+
+}
+
 TEST_F(SingleSong, GetAllArtists) {
 
   AddDummySong();
