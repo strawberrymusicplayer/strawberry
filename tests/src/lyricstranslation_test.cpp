@@ -829,7 +829,33 @@ TEST_F(ContextViewTranslationTest, ScrollsToCurrentLine) {
   // After the pause it scrolls back, also when the line did not change.
   EXPECT_TRUE(QTest::qWaitFor([&centered]() { return centered(32); }, 8000));
 
+  // Let the scrolling finish, it's stopped when the lyrics change.
+  QTest::qWait(600);
+
+  // The current line is scrolled to again when the view is shown again, also when the line did not change.
+  // Without a player the position is 0 when the view is shown.
+  context_view_->Seeked(500000);
+  QTest::qWait(600);
+  const int first_line_value = scrollbar->value();
+  scrollbar->setValue(scrollbar->maximum());
+  ASSERT_NE(first_line_value, scrollbar->value());
+  context_view_->hide();
+  context_view_->show();
+  EXPECT_TRUE(QTest::qWaitFor([scrollbar, first_line_value]() { return scrollbar->value() == first_line_value; }));
+
+  // Scrolling is stopped when the lyrics change to plain lyrics.
+  scrollbar->setValue(scrollbar->minimum());
+  context_view_->Seeked(50500000);
+  ASSERT_TRUE(QTest::qWaitFor([scrollbar]() { return scrollbar->value() > scrollbar->minimum(); }));
+  Song plain_song = SongWithLyrics(u"Hello\n"_s.repeated(60), QString());
+  plain_song.set_url(QUrl(u"file:///plain.flac"_s));
+  context_view_->SongChanged(plain_song);
+  const int value = scrollbar->value();
+  QTest::qWait(600);
+  EXPECT_LE(scrollbar->value(), value);
+
   // Without the option it does not scroll.
+  scrollbar->setValue(scrollbar->minimum());
   SetContextSetting(ContextSettings::kSyncedLyricsScroll, false);
   context_view_->ReloadSettings();
   context_view_->SongChanged(SongWithLyrics(QString(), synced_lyrics + u"[01:10.00]Hello"_s));
