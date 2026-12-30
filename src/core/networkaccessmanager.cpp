@@ -39,7 +39,7 @@
 #include <QLibraryInfo>
 #include <QVersionNumber>
 
-#include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "utilities/useragent.h"
 #include "logging.h"
 #include "networkaccessmanager.h"

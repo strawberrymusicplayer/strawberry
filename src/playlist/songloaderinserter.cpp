@@ -39,7 +39,7 @@
 #include "core/taskmanager.h"
 #include "core/songloader.h"
 #include "collection/collectionbackend.h"
-#include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "playlist.h"
 #include "songloaderinserter.h"
 

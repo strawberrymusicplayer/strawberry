@@ -46,7 +46,7 @@
 #include "core/song.h"
 #include "core/settings.h"
 #include "core/urlhandlers.h"
-#include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmodel.h"
 #include "qobuzservice.h"

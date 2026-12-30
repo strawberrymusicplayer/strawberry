@@ -42,7 +42,7 @@
 #include "engine/gstpadutils.h"
 #include "engine/gstiopriority.h"
 #include "engine/gstthreadtaskpool.h"
-#include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "utilities/threadutils.h"
 #include "moodbar/moodbarbuilder.h"
 #ifdef HAVE_GSTFASTSPECTRUM

@@ -73,7 +73,7 @@
 #include "utilities/useragent.h"
 #include "core/logging.h"
 #include "core/signalchecker.h"
-#include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "gstengine.h"
 #include "gstenginepipeline.h"
 #include "gstbusmessageevent.h"

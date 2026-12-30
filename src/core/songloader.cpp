@@ -47,7 +47,7 @@
 #include <QSignalBlocker>
 
 #include "includes/shared_ptr.h"
-#include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "core/logging.h"
 #include "core/settings.h"
 #include "core/signalchecker.h"

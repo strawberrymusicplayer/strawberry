@@ -17,18 +17,26 @@
  *
  */
 
-#ifndef CDDAUTILS_H
-#define CDDAUTILS_H
+#ifndef URLUTILS_H
+#define URLUTILS_H
 
+#include <QByteArray>
 #include <QString>
 #include <QUrl>
 
 namespace Utilities {
 
-QUrl CDDAUrlFromDevice(const QString &device);
+QString UrlForLog(const QUrl &url);
+QString UrlForLog(const QByteArray &url);
 
+QByteArray UrlForGStreamer(const QUrl &url);
+
+QString RedactUrls(const QString &text);
+QString RedactUrls(const QString &text, const QUrl &url);
+
+QUrl CDDAUrlFromDevice(const QString &device);
 QString CDDADeviceFromUrlPath(const QString &path);
 
 }  // namespace Utilities
 
-#endif  // CDDAUTILS_H
+#endif  // URLUTILS_H

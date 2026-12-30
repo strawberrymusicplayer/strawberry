@@ -52,7 +52,7 @@
 #if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
 #  include "core/sleepinhibitor.h"
 #endif
-#include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 
 #include "engine/enginebase.h"
 #include "engine/gstengine.h"

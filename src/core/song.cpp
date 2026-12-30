@@ -61,6 +61,7 @@
 #include "core/iconloader.h"
 #include "core/enginemetadata.h"
 #include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "utilities/timeutils.h"
 #include "utilities/coverutils.h"
 #include "constants/timeconstants.h"

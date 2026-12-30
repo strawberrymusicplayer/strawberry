@@ -40,7 +40,7 @@
 #include "core/song.h"
 #include "core/logging.h"
 #include "core/standardpaths.h"
-#include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 
 #include "scrobblercache.h"
 #include "scrobblercacheitem.h"

@@ -559,6 +559,7 @@ set(SOURCES
   src/core/treesortfilterproxymodel.cpp
 
   src/utilities/strutils.cpp
+  src/utilities/urlutils.cpp
   src/utilities/envutils.cpp
   src/utilities/colorutils.cpp
   src/utilities/credentialsutils.cpp
@@ -572,7 +573,6 @@ set(SOURCES
   src/utilities/threadutils.cpp
   src/utilities/timeutils.cpp
   src/utilities/lrcutils.cpp
-  src/utilities/cddautils.cpp
   src/utilities/transliterate.cpp
   src/utilities/xmlutils.cpp
   src/utilities/filemanagerutils.cpp

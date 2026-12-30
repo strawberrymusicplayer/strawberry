@@ -46,7 +46,7 @@
 #include "constants/timeconstants.h"
 #include "utilities/imageutils.h"
 #include "utilities/mimeutils.h"
-#include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "utilities/coverutils.h"
 #include "qobuzservice.h"
 #include "qobuzurlhandler.h"

@@ -37,7 +37,7 @@
 
 #include "cddalister.h"
 #include "core/logging.h"
-#include "utilities/cddautils.h"
+#include "utilities/urlutils.h"
 
 using namespace Qt::Literals::StringLiterals;
 

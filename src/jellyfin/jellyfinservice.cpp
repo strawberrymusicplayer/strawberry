@@ -47,7 +47,7 @@
 #include "core/urlhandlers.h"
 #include "credentialsmanager/credentialsmanager.h"
 #include "utilities/randutils.h"
-#include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmodel.h"
 #include "jellyfinservice.h"

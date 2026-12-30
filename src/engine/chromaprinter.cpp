@@ -41,7 +41,7 @@
 #include "chromaprinter.h"
 #include "core/logging.h"
 #include "core/signalchecker.h"
-#include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "engine/gstthreadtaskpool.h"
 
 using namespace Qt::Literals::StringLiterals;

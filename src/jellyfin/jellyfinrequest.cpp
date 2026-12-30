@@ -48,6 +48,7 @@
 #include "utilities/imageutils.h"
 #include "utilities/mimeutils.h"
 #include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "jellyfinservice.h"
 #include "jellyfinbaserequest.h"
 #include "jellyfinrequest.h"

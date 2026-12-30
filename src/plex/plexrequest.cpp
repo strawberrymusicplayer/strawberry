@@ -46,6 +46,7 @@
 #include "core/logging.h"
 #include "core/song.h"
 #include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "utilities/coverutils.h"
 #include "utilities/imageutils.h"
 #include "utilities/mimeutils.h"
