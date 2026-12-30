@@ -193,6 +193,7 @@ GstEnginePipeline::GstEnginePipeline(QObject *parent)
       rg_fallbackgain_(0.0),
       rg_compression_(true),
       ebur128_loudness_normalization_(false),
+      ebur128_compression_(true),
 #ifdef HAVE_SPOTIFY
       spotify_bitrate_(SpotifySettings::kDefaultBitrate),
 #endif
@@ -247,6 +248,7 @@ GstEnginePipeline::GstEnginePipeline(QObject *parent)
       volume_fading_(nullptr),
       rgvolume_(nullptr),
       volume_ebur128_(nullptr),
+      limiter_ebur128_(nullptr),
       audiopanorama_(nullptr),
       equalizer_(nullptr),
       equalizer_preamp_(nullptr),
@@ -389,9 +391,10 @@ void GstEnginePipeline::set_replaygain(const bool enabled, const int mode, const
 
 }
 
-void GstEnginePipeline::set_ebur128_loudness_normalization(const bool enabled) {
+void GstEnginePipeline::set_ebur128_loudness_normalization(const bool enabled, const bool compression) {
 
   ebur128_loudness_normalization_ = enabled;
+  ebur128_compression_ = compression;
 
 }
 
@@ -1006,6 +1009,12 @@ bool GstEnginePipeline::InitAudioBin(QString &error) {
     if (!volume_ebur128_) {
       return false;
     }
+    if (ebur128_compression_) {
+      limiter_ebur128_ = CreateElement(u"rglimiter"_s, u"ebur128_limiter"_s, audiobin_, error);
+      if (!limiter_ebur128_) {
+        return false;
+      }
+    }
 
     UpdateEBUR128LoudnessNormalizingGaindB(ebur128_loudness_normalizing_gain_db_.load());
 
@@ -1102,6 +1111,14 @@ bool GstEnginePipeline::InitAudioBin(QString &error) {
       return false;
     }
     element_link = volume_ebur128_;
+
+    if (limiter_ebur128_) {
+      if (!gst_element_link(element_link, limiter_ebur128_)) {
+        error = "Failed to link EBU R 128 limiter element."_L1;
+        return false;
+      }
+      element_link = limiter_ebur128_;
+    }
   }
 
   // Link equalizer elements if enabled.
@@ -3960,6 +3977,7 @@ void GstEnginePipeline::SetEBUR128LoudnessNormalizingGain_dB(const double ebur12
 }
 
 // A volume which is out of range is refused by the element, which then keeps the volume of the previous track, so it's limited to the maximum of the "volume" property.
+// The limiter also changes peaks which don't clip, so it's only used for tracks which are made louder.
 void GstEnginePipeline::UpdateEBUR128LoudnessNormalizingGaindB(const double ebur128_loudness_normalizing_gain_db) {
 
   if (volume_ebur128_) {
@@ -3972,6 +3990,10 @@ void GstEnginePipeline::UpdateEBUR128LoudnessNormalizingGaindB(const double ebur
     else {
       g_object_set(G_OBJECT(volume_ebur128_), "volume", std::min(volume, kMaxVolume), nullptr);
     }
+  }
+
+  if (limiter_ebur128_) {
+    g_object_set(G_OBJECT(limiter_ebur128_), "enabled", static_cast<gboolean>(ebur128_loudness_normalizing_gain_db > 0.0), nullptr);
   }
 
 }

@@ -498,6 +498,8 @@ class GstEnginePipelineTest {
     std::atomic<quint64> loud_frames = 0;
     std::atomic<quint64> quiet_frames = 0;
     std::atomic<quint64> loud_frames_after_quiet_frames = 0;
+    std::atomic<double> min_level = 100.0;
+    std::atomic<double> max_level = 0.0;
   };
 
   static constexpr double kLoudLevel = 0.1;
@@ -522,6 +524,8 @@ class GstEnginePipelineTest {
         memcpy(&sample, map_info.data + pos, sizeof(sample));
         level = static_cast<double>(sample);
       }
+      sink_levels->min_level = std::min(sink_levels->min_level.load(), level);
+      sink_levels->max_level = std::max(sink_levels->max_level.load(), level);
       if (level > kLoudLevel) {
         ++sink_levels->loud_frames;
         if (sink_levels->quiet_frames > 0) ++sink_levels->loud_frames_after_quiet_frames;
@@ -2970,7 +2974,7 @@ TEST(GstEnginePipelineTest, LoudnessNormalizingGainChangesWithTheTrack) {
       pipeline.set_output_device(u"fakesink"_s, QVariant());
       pipeline.set_playbin3_enabled(playbin3);
       pipeline.set_device_warmup_duration_ms(0, 0);
-      pipeline.set_ebur128_loudness_normalization(true);
+      pipeline.set_ebur128_loudness_normalization(true, true);
       QString error;
       ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, section_end_nanosec, 0.0, error)) << error.toStdString();
       GstEnginePipelineTest::SyncAudioSink(pipeline);
@@ -2994,6 +2998,72 @@ TEST(GstEnginePipelineTest, LoudnessNormalizingGainChangesWithTheTrack) {
       EXPECT_NEAR(static_cast<double>(next_frames), static_cast<double>(sink_levels.quiet_frames), 2.0);
       EXPECT_EQ(0U, sink_levels.loud_frames_after_quiet_frames);
       EXPECT_DOUBLE_EQ(kNextGain, pipeline.ebur128_loudness_normalizing_gain_db());
+    }
+  }
+
+}
+
+// Regression test: tracks which are made louder by the loudness normalization were clipped.
+TEST(GstEnginePipelineTest, LoudnessNormalizationDoesNotClip) {
+
+  InitializeGStreamer();
+
+  constexpr quint32 kRate = 44100;
+  constexpr double kLevel = 29491.0 / 32768.0;
+  constexpr double kGain = 6.0;
+
+  // One second with the same level.
+  QTemporaryFile file;
+  ASSERT_TRUE(file.open());
+  QDataStream stream(&file);
+  stream.setByteOrder(QDataStream::LittleEndian);
+  constexpr quint32 kDataSize = kRate * 2;
+  stream.writeRawData("RIFF", 4);
+  stream << static_cast<quint32>(36 + kDataSize);
+  stream.writeRawData("WAVEfmt ", 8);
+  stream << static_cast<quint32>(16) << static_cast<quint16>(1) << static_cast<quint16>(1) << kRate << static_cast<quint32>(kRate * 2) << static_cast<quint16>(2) << static_cast<quint16>(16);
+  stream.writeRawData("data", 4);
+  stream << kDataSize;
+  for (quint32 i = 0; i < kRate; ++i) {
+    stream << static_cast<qint16>(29491);
+  }
+  file.close();
+  const QUrl url = QUrl::fromLocalFile(file.fileName());
+
+  for (const bool playbin3 : {false, true}) {
+    for (const bool compression : {false, true}) {
+      SCOPED_TRACE(QStringLiteral("playbin3: %1 compression: %2").arg(playbin3).arg(compression).toStdString());
+      GstEnginePipelineTest::SinkLevels sink_levels;
+      GstEnginePipeline pipeline;
+      pipeline.set_output_device(u"fakesink"_s, QVariant());
+      pipeline.set_playbin3_enabled(playbin3);
+      pipeline.set_device_warmup_duration_ms(0, 0);
+      pipeline.set_ebur128_loudness_normalization(true, compression);
+      QString error;
+      ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, kGain, error)) << error.toStdString();
+      GstEnginePipelineTest::SyncAudioSink(pipeline);
+      GstEnginePipelineTest::WatchSinkLevels(pipeline, sink_levels);
+      bool finished = false;
+      QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&finished](const int pipeline_id, const bool has_next_track) {
+        Q_UNUSED(pipeline_id)
+        if (!has_next_track) finished = true;
+      });
+
+      // The peaks of the next track are not changed, since it's not made louder.
+      pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0, 0.0);
+      GstEnginePipelineTest::SetNextUrlWhenAboutToFinishAtStart(pipeline);
+      pipeline.Play(false, 0);
+      ASSERT_TRUE(WaitFor([&finished]() { return finished; }));
+
+      EXPECT_NEAR(static_cast<double>(kRate * 2), static_cast<double>(sink_levels.loud_frames), 2.0);
+      EXPECT_NEAR(kLevel, sink_levels.min_level, 0.0001);
+      if (compression) {
+        EXPECT_GT(sink_levels.max_level, 0.95);
+        EXPECT_LE(sink_levels.max_level, 1.0);
+      }
+      else {
+        EXPECT_NEAR(kLevel * std::pow(10.0, kGain / 20.0), sink_levels.max_level, 0.001);
+      }
     }
   }
 

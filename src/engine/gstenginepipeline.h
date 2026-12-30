@@ -81,7 +81,7 @@ class GstEnginePipeline : public QObject {
   void set_stereo_balancer_enabled(const bool enabled);
   void set_equalizer_enabled(const bool enabled);
   void set_replaygain(const bool enabled, const int mode, const double preamp, const double fallbackgain, const bool compression);
-  void set_ebur128_loudness_normalization(const bool enabled);
+  void set_ebur128_loudness_normalization(const bool enabled, const bool compression);
   void set_buffer_duration_nanosec(const quint64 duration_nanosec);
   void set_buffer_low_watermark(const double value);
   void set_buffer_high_watermark(const double value);
@@ -337,6 +337,7 @@ class GstEnginePipeline : public QObject {
   bool rg_compression_;
 
   bool ebur128_loudness_normalization_;
+  bool ebur128_compression_;
 
 #ifdef HAVE_SPOTIFY
   QString spotify_access_token_;
@@ -436,6 +437,7 @@ class GstEnginePipeline : public QObject {
   GstElement *volume_fading_;
   GstElement *rgvolume_;
   GstElement *volume_ebur128_;
+  GstElement *limiter_ebur128_;
   GstElement *audiopanorama_;
   GstElement *equalizer_;
   GstElement *equalizer_preamp_;

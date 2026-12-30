@@ -198,6 +198,7 @@ class EngineBase : public QObject {
 
   bool ebur128_loudness_normalization_;
   double ebur128_target_level_lufs_;
+  bool ebur128_compression_;
 
   quint64 buffer_duration_nanosec_;
   double buffer_low_watermark_;

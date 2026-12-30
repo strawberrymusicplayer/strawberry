@@ -61,6 +61,7 @@ EngineBase::EngineBase(QObject *parent)
       rg_compression_(true),
       ebur128_loudness_normalization_(false),
       ebur128_target_level_lufs_(-23.0),
+      ebur128_compression_(true),
       buffer_duration_nanosec_(BackendSettings::kDefaultBufferDuration * kNsecPerMsec),
       buffer_low_watermark_(BackendSettings::kDefaultBufferLowWatermark),
       buffer_high_watermark_(BackendSettings::kDefaultBufferHighWatermark),
@@ -206,6 +207,7 @@ void EngineBase::ReloadSettings() {
 
   ebur128_loudness_normalization_ = s.value(BackendSettings::kEBUR128LoudnessNormalization, BackendSettings::kDefaultEBUR128LoudnessNormalization).toBool();
   ebur128_target_level_lufs_ = s.value(BackendSettings::kEBUR128TargetLevelLUFS, BackendSettings::kDefaultEBUR128TargetLevelLUFS).toDouble();
+  ebur128_compression_ = s.value(BackendSettings::kEBUR128Compression, BackendSettings::kDefaultEBUR128Compression).toBool();
 
   fadeout_enabled_ = s.value(BackendSettings::kFadeoutEnabled, BackendSettings::kDefaultFadeoutEnabled).toBool();
   crossfade_enabled_ = s.value(BackendSettings::kCrossfadeEnabled, BackendSettings::kDefaultCrossfadeEnabled).toBool();
