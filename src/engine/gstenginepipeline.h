@@ -211,6 +211,9 @@ class GstEnginePipeline : public QObject {
   void StreamCollectionMessageReceived(GstMessage *msg);
   void BufferingMessageReceived(GstMessage *msg);
   void WaitForNextStream();
+  void WaitForNextStreamWhenQueueIsEmpty();
+  bool QueueIsEmpty() const;
+  bool AudioSinkIsPlaying() const;
   void StartBuffering();
   void FinishBuffering();
   void StreamStatusMessageReceived(GstMessage *msg);

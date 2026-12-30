@@ -209,6 +209,12 @@ class GstEnginePipelineTest {
   static GstElement *Pipeline(GstEnginePipeline &pipeline) { return pipeline.pipeline_; }
   static GstElement *AudioSink(GstEnginePipeline &pipeline) { return pipeline.audiosink_; }
   static GstElement *AudioBin(GstEnginePipeline &pipeline) { return pipeline.audiobin_; }
+  // Sets the state of the audio sink without the rest of the pipeline, the sink doesn't wait for audio.
+  static void SetAudioSinkState(GstEnginePipeline &pipeline, const GstState state) {
+    g_object_set(G_OBJECT(pipeline.audiosink_), "async", FALSE, nullptr);
+    gst_element_set_state(pipeline.audiosink_, state);
+    pipeline.target_state_ = state;
+  }
   static GstElement *AudioQueue(GstEnginePipeline &pipeline) { return pipeline.audioqueue_; }
 
   static void SetPipelineActive(GstEnginePipeline &pipeline, const bool pipeline_active) {
@@ -1112,6 +1118,42 @@ TEST(GstEnginePipelineTest, LateNextStreamIsBufferedAfterCurrentTrack) {
   GstEnginePipelineTest::DispatchBuffering(pipeline, 100);
   EXPECT_EQ(1, buffering_started);
   EXPECT_EQ(1, buffering_finished);
+
+}
+
+// Regression test: like LateNextStreamIsBufferedAfterCurrentTrack, but playbin doesn't send the message that the queue is empty before the next stream started.
+TEST(GstEnginePipelineTest, LateNextStreamIsBufferedWithoutMessage) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  pipeline.set_playbin3_enabled(false);
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  int buffering_started = 0;
+  int buffering_finished = 0;
+  QObject::connect(&pipeline, &GstEnginePipeline::BufferingStarted, &pipeline, [&buffering_started]() { ++buffering_started; });
+  QObject::connect(&pipeline, &GstEnginePipeline::BufferingFinished, &pipeline, [&buffering_finished]() { ++buffering_finished; });
+
+  // The queue is empty, but playback is paused.
+  GstEnginePipelineTest::SetNextUrlWhenAboutToFinish(pipeline, url);
+  GstEnginePipelineTest::SetAudioSinkState(pipeline, GST_STATE_PAUSED);
+  QTest::qWait(300);
+  EXPECT_EQ(0, buffering_started);
+
+  GstEnginePipelineTest::SetAudioSinkState(pipeline, GST_STATE_PLAYING);
+  EXPECT_TRUE(WaitFor([&buffering_started]() { return buffering_started == 1; }));
+
+  GstEnginePipelineTest::DispatchStreamStart(pipeline);
+  GstEnginePipelineTest::DispatchBuffering(pipeline, 100);
+  EXPECT_EQ(1, buffering_started);
+  EXPECT_EQ(1, buffering_finished);
+
+  GstEnginePipelineTest::SetAudioSinkState(pipeline, GST_STATE_NULL);
 
 }
 

@@ -2015,9 +2015,7 @@ void GstEnginePipeline::SendEosWhenQueueIsEmpty() {
   // A seek reverts the next uri, so the current track is played again, and it's not ended.
   if (!audioqueue_ || finish_requested_.load() || !EndingTrackBeforeNextUrl()) return;
 
-  guint queued_bytes = 0;
-  g_object_get(G_OBJECT(audioqueue_), "current-level-bytes", &queued_bytes, nullptr);
-  if (queued_bytes > 0) {
+  if (!QueueIsEmpty()) {
     QTimer::singleShot(kQueueEmptyCheckIntervalMsec, this, &GstEnginePipeline::SendEosWhenQueueIsEmpty);
     return;
   }
@@ -2541,10 +2539,46 @@ void GstEnginePipeline::WaitForNextStream() {
   const int remaining_msec = static_cast<int>(std::clamp((length() - position()) / kNsecPerMsec, static_cast<qint64>(0), static_cast<qint64>(kMaxNextStreamWaitDelayMsec)));
   const quint64 next_stream_wait_generation = next_stream_wait_generation_;
   QTimer::singleShot(remaining_msec, Qt::PreciseTimer, this, [this, next_stream_wait_generation]() {
-    if (next_stream_wait_generation == next_stream_wait_generation_ && gapless_transition_.load() && !buffering_.load()) {
-      StartBuffering();
+    if (next_stream_wait_generation != next_stream_wait_generation_ || !gapless_transition_.load() || buffering_.load()) return;
+    // The next stream can have arrived, or playback was paused, without a message from playbin.
+    if (!UsesPlaybin3() && (!QueueIsEmpty() || !AudioSinkIsPlaying())) {
+      WaitForNextStreamWhenQueueIsEmpty();
+      return;
     }
+    StartBuffering();
   });
+
+}
+
+// playbin holds back the messages from the queue until the next stream started, so the queue is checked here instead.
+// Not while paused, the sink then keeps the last audio of the current track, so the next stream can't start, and playbin never sends the message that buffering finished.
+// Without a low watermark, the queue doesn't send that message.
+void GstEnginePipeline::WaitForNextStreamWhenQueueIsEmpty() {
+
+  if (!audioqueue_ || finish_requested_.load() || !gapless_transition_.load() || buffering_.load() || buffer_low_watermark_ <= 0.0) return;
+
+  if (QueueIsEmpty() && AudioSinkIsPlaying()) {
+    WaitForNextStream();
+    return;
+  }
+
+  QTimer::singleShot(kQueueEmptyCheckIntervalMsec, this, &GstEnginePipeline::WaitForNextStreamWhenQueueIsEmpty);
+
+}
+
+bool GstEnginePipeline::QueueIsEmpty() const {
+
+  guint queued_bytes = 0;
+  g_object_get(G_OBJECT(audioqueue_), "current-level-bytes", &queued_bytes, nullptr);
+
+  return queued_bytes == 0;
+
+}
+
+// The state of the pipeline can't be used, when playback is resumed while playbin waits for the next stream, that stays paused until the next stream arrives.
+bool GstEnginePipeline::AudioSinkIsPlaying() const {
+
+  return audiosink_ && GST_STATE(audiosink_) == GST_STATE_PLAYING && target_state_.load() == GST_STATE_PLAYING;
 
 }
 
@@ -3837,6 +3871,11 @@ void GstEnginePipeline::SetNextUrl() {
   qLog(Debug) << "Setting next URL to" << Utilities::UrlForLog(next_gst_url);
   g_object_set(G_OBJECT(pipeline_), "uri", next_gst_url.constData(), nullptr);
   about_to_finish_ = false;
+
+  // This can be called from a streaming thread.
+  if (!UsesPlaybin3()) {
+    QMetaObject::invokeMethod(this, &GstEnginePipeline::WaitForNextStreamWhenQueueIsEmpty, Qt::QueuedConnection);
+  }
 
 }
 
