@@ -557,7 +557,8 @@ QNetworkReply *OAuthenticator::CreateAccessTokenRequest(const ParamList &params,
   }
 
   QNetworkRequest network_request(access_token_url_);
-  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+  // The request has credentials, don't send them to another server.
+  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
   network_request.setHeader(QNetworkRequest::ContentTypeHeader, u"application/x-www-form-urlencoded"_s);
   if (type_ == Type::Client_Credentials && !client_id_.isEmpty() && !client_secret_.isEmpty()) {
     const QString authorization_header = client_id_ + u':' + client_secret_;
@@ -566,6 +567,7 @@ QNetworkReply *OAuthenticator::CreateAccessTokenRequest(const ParamList &params,
 
   QNetworkReply *reply = network_->post(network_request, url_query.toString(QUrl::FullyEncoded).toUtf8());
   replies_ << reply;
+  NetworkAccessManager::HandleRedirects(reply);
   QObject::connect(reply, &QNetworkReply::sslErrors, this, &OAuthenticator::HandleSSLErrors);
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, refresh_token]() { AccessTokenRequestFinished(reply, refresh_token); });
 
@@ -663,8 +665,7 @@ void OAuthenticator::AccessTokenRequestFinished(QNetworkReply *reply, const bool
   }
 
   if (reply->error() != QNetworkReply::NoError && reply->error() < 200) {
-    const QString error_message = QStringLiteral("%1 (%2)").arg(reply->errorString(), QString::number(reply->error()));
-    AccessTokenRequestFailed(refresh_token, error_message);
+    AccessTokenRequestFailed(refresh_token, NetworkAccessManager::NetworkErrorString(reply));
     return;
   }
 

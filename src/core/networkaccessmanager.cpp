@@ -39,13 +39,17 @@
 #include <QLibraryInfo>
 #include <QVersionNumber>
 
+#include "utilities/strutils.h"
 #include "utilities/useragent.h"
+#include "logging.h"
 #include "networkaccessmanager.h"
 #include "threadsafenetworkdiskcache.h"
 
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
+
+constexpr char kRedirectRefusedProperty[] = "redirect_refused";
 
 // The headers the services are authenticated with.
 constexpr const char *kCredentialHeaders[] = { "Authorization", "X-Emby-Authorization", "X-Emby-Token", "X-Plex-Token", "X-User-Auth-Token" };
@@ -241,5 +245,36 @@ bool NetworkAccessManager::IsRedirectToSameServer(const QUrl &url, const QUrl &r
 
   const int default_port = url.scheme() == "https"_L1 ? 443 : 80;
   return redirect_url.scheme() == url.scheme() && redirect_url.port(default_port) == url.port(default_port);
+
+}
+
+// For replies to requests which use QNetworkRequest::UserVerifiedRedirectPolicy, only redirects to the same server are followed, others are aborted.
+void NetworkAccessManager::HandleRedirects(QNetworkReply *reply) {
+
+  QObject::connect(reply, &QNetworkReply::redirected, reply, [reply](const QUrl &redirect_url) {
+    // Compare with the URL of the request, reply->url() is already the redirect URL here, the request URL is not changed by redirects.
+    const QUrl url = reply->request().url();
+    if (IsRedirectToSameServer(url, redirect_url)) {
+      Q_EMIT reply->redirectAllowed();
+    }
+    else {
+      qLog(Error) << "Not following redirect from" << Utilities::UrlForLog(url) << "to another server" << Utilities::UrlForLog(redirect_url);
+      // The request fails with an operation canceled error, keep the reason to report it.
+      reply->setProperty(kRedirectRefusedProperty, redirect_url.host());
+      reply->abort();
+    }
+  });
+
+}
+
+// Returns the error of the reply, or the reason when a redirect was not followed by HandleRedirects().
+QString NetworkAccessManager::NetworkErrorString(const QNetworkReply *reply) {
+
+  const QVariant host = reply->property(kRedirectRefusedProperty);
+  if (host.isValid()) {
+    return tr("The server redirected to another server %1, which is not followed, since the credentials would be sent to it.").arg(host.toString());
+  }
+
+  return QStringLiteral("%1 (%2)").arg(reply->errorString(), QString::number(reply->error()));
 
 }

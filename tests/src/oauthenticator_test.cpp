@@ -44,6 +44,7 @@
 #include "core/networkaccessmanager.h"
 #include "core/oauthenticator.h"
 #include "test_utils.h"
+#include "redirectingserver.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
@@ -613,5 +614,43 @@ TEST_F(OAuthenticatorTest, CodeIsNotEncodedTwice) {
   }
 
   QDesktopServices::unsetUrlHandler(u"strawberrytest"_s);
+
+}
+
+// Regression test: the client secret in the Authorization header was sent to another server when the token server redirected to it.
+TEST_F(OAuthenticatorTest, TokenRequestIsNotRedirectedToOtherServer) {
+
+  RedirectingServer server;
+  RedirectingServer other_server;
+  ASSERT_TRUE(server.Listen());
+  ASSERT_TRUE(other_server.Listen());
+  server.set_redirect_url(other_server.Url(u"/target"_s));
+  oauth_->set_access_token_url(server.Url(u"/token"_s));
+
+  QSignalSpy spy_finished(&*oauth_, &OAuthenticator::AuthenticationFinished);
+  oauth_->Authenticate();
+  ASSERT_TRUE(spy_finished.wait(5000));
+
+  EXPECT_FALSE(spy_finished.first().value(0).toBool());
+  EXPECT_TRUE(spy_finished.first().value(1).toString().contains(u"127.0.0.1"_s));
+  EXPECT_EQ(1, server.requests().count());
+  EXPECT_TRUE(other_server.requests().isEmpty());
+
+}
+
+TEST_F(OAuthenticatorTest, TokenRequestIsRedirectedToSameServer) {
+
+  RedirectingServer server;
+  ASSERT_TRUE(server.Listen());
+  server.set_redirect_url(server.Url(u"/target"_s));
+  server.set_reply(R"({"token_type":"Bearer","access_token":"access_token","expires_in":3600})");
+  oauth_->set_access_token_url(server.Url(u"/token"_s));
+
+  QSignalSpy spy_finished(&*oauth_, &OAuthenticator::AuthenticationFinished);
+  oauth_->Authenticate();
+  ASSERT_TRUE(spy_finished.wait(5000));
+
+  EXPECT_TRUE(spy_finished.first().value(0).toBool());
+  EXPECT_EQ(2, server.requests().count());
 
 }
