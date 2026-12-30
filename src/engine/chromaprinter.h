@@ -51,7 +51,6 @@ class Chromaprinter {
   QString CreateFingerprintInternal(const bool legacy);
 
   static GstElement *CreateElement(const QString &factory_name, GstElement *bin = nullptr);
-  static bool IsNotLinkedError(GstMessage *msg);
   static void NewPadCallback(GstElement *element, GstPad *pad, gpointer data);
   static GstFlowReturn NewBufferCallback(GstAppSink *app_sink, gpointer self);
 

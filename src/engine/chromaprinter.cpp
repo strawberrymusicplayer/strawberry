@@ -42,6 +42,7 @@
 #include "core/logging.h"
 #include "core/signalchecker.h"
 #include "utilities/urlutils.h"
+#include "engine/gstpadutils.h"
 #include "engine/gstthreadtaskpool.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -128,15 +129,6 @@ GstElement *Chromaprinter::CreateElement(const QString &factory_name, GstElement
   }
 
   return element;
-
-}
-
-bool Chromaprinter::IsNotLinkedError(GstMessage *msg) {
-
-  const GstStructure *details = nullptr;
-  gst_message_parse_error_details(msg, &details);
-  gint flow_return = GST_FLOW_OK;
-  return details && gst_structure_get_int(details, "flow-return", &flow_return) && flow_return == GST_FLOW_NOT_LINKED;
 
 }
 
@@ -299,7 +291,7 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
       continue;
     }
 
-    if (restarts < kMaxRestarts && decoded_bytes == 0 && (msg->type == GST_MESSAGE_EOS || (msg->type == GST_MESSAGE_ERROR && IsNotLinkedError(msg)))) {
+    if (restarts < kMaxRestarts && decoded_bytes == 0 && (msg->type == GST_MESSAGE_EOS || (msg->type == GST_MESSAGE_ERROR && GstMessageIsNotLinkedError(msg)))) {
       gst_message_unref(msg);
       ++restarts;
       qLog(Debug) << "Chromaprinter: No audio was decoded, starting again for" << url_;

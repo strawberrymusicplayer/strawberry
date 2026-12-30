@@ -33,6 +33,7 @@
 #include <QObject>
 #include <QCoreApplication>
 #include <QThread>
+#include <QTimer>
 #include <QString>
 #include <QUrl>
 
@@ -54,7 +55,9 @@ using std::make_shared;
 
 namespace {
 constexpr int kBands = 128;
-}
+constexpr int kSeekIntervalMsec = 2000;
+constexpr int kMaxRestarts = 3;
+}  // namespace
 
 MoodbarPipeline::MoodbarPipeline(const QUrl &url, QObject *parent)
     : QObject(parent),
@@ -64,7 +67,15 @@ MoodbarPipeline::MoodbarPipeline(const QUrl &url, QObject *parent)
       success_(false),
       running_(false),
       error_received_(false),
-      finished_(false) {}
+      finished_(false),
+      has_audio_(false),
+      restarts_(0),
+      seek_timer_(new QTimer(this)) {
+
+  seek_timer_->setInterval(kSeekIntervalMsec);
+  QObject::connect(seek_timer_, &QTimer::timeout, this, &MoodbarPipeline::SeekToStart);
+
+}
 
 // Calls the callback once in the thread of the context object when the pipeline finished, also when it finished already.
 // Connecting to Finished directly misses the signal when the pipeline finished before connecting.
@@ -165,7 +176,10 @@ void MoodbarPipeline::Start() {
   // This callback runs on a GStreamer streaming thread.
   // Skip processing once the pipeline has been stopped: the worker thread may already be tearing down builder_ in Finish(), and touching it here would be a data race / use-after-free.
   fastspectrum->output_callback = [this](double *magnitudes, const int size) {
-    if (running_ && builder_) builder_->AddFrame(magnitudes, size);
+    if (running_ && builder_) {
+      has_audio_ = true;
+      builder_->AddFrame(magnitudes, size);
+    }
   };
 #else
   GObjectClass *spectrum_class = G_OBJECT_GET_CLASS(spectrum);
@@ -188,6 +202,32 @@ void MoodbarPipeline::Start() {
   // Start playing
   running_ = true;
   gst_element_set_state(pipeline_, GST_STATE_PLAYING);
+  seek_timer_->start();
+
+}
+
+// Loading an AIFF file sometimes stops when the parser starts before decodebin has linked it, usually decodebin hides that error, so the pipeline never finishes.
+// When there is no audio after a while, a seek to the start starts the parser again, it's not accepted before the audio is linked, so it's tried until it is.
+void MoodbarPipeline::SeekToStart() {
+
+  if (!pipeline_ || !running_ || has_audio_ || gst_element_seek_simple(pipeline_, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH, 0)) {
+    seek_timer_->stop();
+  }
+
+}
+
+// Starts the pipeline again when the error was not hidden, or when the file ended without any audio, a seek doesn't always help then.
+void MoodbarPipeline::Restart() {
+
+  if (!pipeline_) return;
+
+  qLog(Debug) << "No audio was decoded, starting again for" << url_;
+
+  gst_element_set_state(pipeline_, GST_STATE_NULL);
+  error_received_ = false;
+  running_ = true;
+  gst_element_set_state(pipeline_, GST_STATE_PLAYING);
+  seek_timer_->start();
 
 }
 
@@ -271,6 +311,14 @@ GstBusSyncReply MoodbarPipeline::BusCallbackSync(GstBus *bus, GstMessage *messag
 
   if (!instance->running_) return GST_BUS_PASS;
 
+  if (!instance->has_audio_ && instance->restarts_ < kMaxRestarts && (GST_MESSAGE_TYPE(message) == GST_MESSAGE_EOS || GstMessageIsNotLinkedError(message))) {
+    if (instance->running_.exchange(false)) {
+      ++instance->restarts_;
+      QMetaObject::invokeMethod(instance, "Restart", Qt::QueuedConnection);
+    }
+    return GST_BUS_PASS;
+  }
+
   switch (GST_MESSAGE_TYPE(message)) {
     case GST_MESSAGE_EOS:
       instance->Stop(true);
@@ -294,6 +342,7 @@ GstBusSyncReply MoodbarPipeline::BusCallbackSync(GstBus *bus, GstMessage *messag
             const GValue *v = gst_value_list_get_value(magnitudes_val, i);
             mags[i] = std::pow(10.0, static_cast<double>(g_value_get_float(v)) / 10.0);
           }
+          instance->has_audio_ = true;
           instance->builder_->AddFrame(mags, static_cast<int>(count));
         }
       }
@@ -356,6 +405,7 @@ void MoodbarPipeline::Shutdown() {
 void MoodbarPipeline::Cleanup() {
 
   running_ = false;
+  seek_timer_->stop();
 
   if (pipeline_) {
     GstBus *bus = gst_pipeline_get_bus(GST_PIPELINE(pipeline_));

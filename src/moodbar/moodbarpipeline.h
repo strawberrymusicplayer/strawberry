@@ -37,6 +37,7 @@
 
 #include "includes/scoped_ptr.h"
 
+class QTimer;
 class MoodbarBuilder;
 
 class MoodbarPipeline : public QObject {
@@ -63,6 +64,8 @@ class MoodbarPipeline : public QObject {
   void ReportError(GstMessage *msg);
   void Stop(const bool success);
   Q_INVOKABLE void Finish(const bool success);
+  Q_INVOKABLE void Restart();
+  void SeekToStart();
   void Cleanup();
 
   static void NewPadCallback(GstElement *element, GstPad *pad, gpointer self);
@@ -79,6 +82,9 @@ class MoodbarPipeline : public QObject {
   std::atomic<bool> running_;
   std::atomic<bool> error_received_;
   std::atomic<bool> finished_;
+  std::atomic<bool> has_audio_;
+  std::atomic<int> restarts_;
+  QTimer *seek_timer_;
   QByteArray data_;
 };
 

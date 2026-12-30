@@ -55,4 +55,15 @@ inline bool GstUnlinkSinkPad(GstPad *sinkpad) {
 
 }
 
+inline bool GstMessageIsNotLinkedError(GstMessage *message) {
+
+  if (GST_MESSAGE_TYPE(message) != GST_MESSAGE_ERROR) return false;
+
+  const GstStructure *details = nullptr;
+  gst_message_parse_error_details(message, &details);
+  gint flow_return = GST_FLOW_OK;
+  return details && gst_structure_get_int(details, "flow-return", &flow_return) && flow_return == GST_FLOW_NOT_LINKED;
+
+}
+
 #endif  // GSTPADUTILS_H
