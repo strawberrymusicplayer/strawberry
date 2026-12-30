@@ -611,7 +611,7 @@ class GstEngineFadingTest : public ::testing::Test {
 
   }
 
-  // Stopping the discoverer while it's discovering can deadlock in GStreamer, so wait for it before the engine is deleted.
+  // The discoverer is only stopped while it's discovering in the test for that.
   void TearDown() override {
     WaitFor([this]() { return !discovering_; });
     // The pipeline is set to NULL when it is deleted, which deadlocks in playbin3 while it prerolls.
@@ -745,6 +745,53 @@ TEST_F(GstEngineFadingTest, DiscovererUsesNetworkSettings) {
     g_free(proxy_user);
     g_free(proxy_pass);
   }
+
+}
+
+namespace {
+
+struct StreamingThread {
+  static void SourceSetup(GstDiscoverer *discoverer, GstElement *source, gpointer self) {
+    Q_UNUSED(discoverer)
+    GstObject *decodebin = gst_element_get_parent(source);
+    g_signal_connect(G_OBJECT(decodebin), "pad-added", G_CALLBACK(PadAdded), self);
+    gst_object_unref(decodebin);
+  }
+
+  static void PadAdded(GstElement *element, GstPad *pad, gpointer self) {
+    Q_UNUSED(element)
+    Q_UNUSED(pad)
+    StreamingThread *instance = static_cast<StreamingThread*>(self);
+    instance->pad_added.release();
+    instance->engine_deleted.acquire();
+    QThread::msleep(100);
+  }
+
+  QSemaphore pad_added;
+  QSemaphore engine_deleted;
+};
+
+}  // namespace
+
+// Regression test: deleting the engine while a stream was being discovered deadlocked in gst_discoverer_stop(), so Strawberry didn't quit.
+TEST_F(GstEngineFadingTest, EngineIsDeletedWhileDiscovering) {
+
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(WaitFor([this]() { return !discovering_; }));
+  ASSERT_NE(nullptr, GstEngineTest::Discoverer(*engine_));
+
+  // Keeps the streaming thread of the discoverer in the pad added signal until the engine is being deleted.
+  StreamingThread streaming_thread;
+  g_signal_connect(G_OBJECT(GstEngineTest::Discoverer(*engine_)), "source-setup", G_CALLBACK(StreamingThread::SourceSetup), &streaming_thread);
+
+  ASSERT_TRUE(Load());
+  const bool pad_added = WaitFor([&streaming_thread]() { return streaming_thread.pad_added.available() > 0; });
+  EXPECT_TRUE(pad_added);
+  EXPECT_TRUE(GstEngineTest::WaitForPreroll(*engine_));
+
+  streaming_thread.engine_deleted.release();
+  engine_.reset();
+  discovering_ = false;
 
 }
 

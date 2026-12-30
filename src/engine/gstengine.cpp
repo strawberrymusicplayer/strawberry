@@ -119,6 +119,7 @@ GstEngine::GstEngine(SharedPtr<TaskManager> task_manager, QObject *parent)
       discovery_finished_cb_id_(-1),
       discovery_discovered_cb_id_(-1),
       discovery_source_setup_cb_id_(-1),
+      discovery_decodebin_(nullptr),
       discovery_strict_ssl_enabled_(false),
       discovery_proxy_authentication_(false),
       delayed_state_(State::Empty),
@@ -156,9 +157,7 @@ GstEngine::~GstEngine() {
       g_signal_handler_disconnect(G_OBJECT(discoverer_), static_cast<gulong>(discovery_source_setup_cb_id_));
     }
 
-    gst_discoverer_stop(discoverer_);
-    g_object_unref(discoverer_);
-    discoverer_ = nullptr;
+    StopDiscoverer();
 
   }
 
@@ -1290,6 +1289,36 @@ void GstEngine::DiscoverStream(const QUrl &media_url, const GstUrl &gst_url) {
 
 }
 
+// gst_discoverer_stop() holds the lock of the discoverer while it stops its pipeline.
+// That waits for the thread reading the stream, which waits for the same lock when it adds or removes a pad, so it deadlocks when a stream is being discovered.
+// The pipeline is stopped here first, without the lock.
+// The state of the element which adds the pads is locked, so it's not started again when the discoverer continues with the next stream in the meantime.
+// It's stopped after the rest of the pipeline, since it can be waiting for a full queue behind it, which is emptied when the pipeline is stopped.
+void GstEngine::StopDiscoverer() {
+
+  GstElement *decodebin = nullptr;
+  {
+    QMutexLocker locker(&mutex_discovery_source_);
+    std::swap(decodebin, discovery_decodebin_);
+  }
+
+  if (decodebin) {
+    gst_element_set_locked_state(decodebin, TRUE);
+    GstObject *pipeline = gst_element_get_parent(decodebin);
+    if (pipeline) {
+      gst_element_set_state(GST_ELEMENT(pipeline), GST_STATE_READY);
+      gst_object_unref(pipeline);
+    }
+    gst_element_set_state(decodebin, GST_STATE_NULL);
+    gst_object_unref(decodebin);
+  }
+
+  gst_discoverer_stop(discoverer_);
+  g_object_unref(discoverer_);
+  discoverer_ = nullptr;
+
+}
+
 void GstEngine::DiscovererSourceSetup(GstDiscoverer *discoverer, GstElement *source, gpointer self) {
 
   Q_UNUSED(discoverer)
@@ -1297,6 +1326,15 @@ void GstEngine::DiscovererSourceSetup(GstDiscoverer *discoverer, GstElement *sou
   GstEngine *instance = reinterpret_cast<GstEngine*>(self);
 
   QMutexLocker locker(&instance->mutex_discovery_source_);
+
+  // The discoverer uses the same element for all streams, it's needed to stop the discoverer.
+  if (!instance->discovery_decodebin_) {
+    GstObject *parent = gst_element_get_parent(source);
+    if (parent) {
+      instance->discovery_decodebin_ = GST_ELEMENT(parent);
+    }
+  }
+
   GstEnginePipeline::SetSourceProperties(source, instance->discovery_source_device_, instance->discovery_strict_ssl_enabled_, instance->discovery_proxy_address_, instance->discovery_proxy_authentication_, instance->discovery_proxy_user_, instance->discovery_proxy_pass_);
 
 }
