@@ -170,11 +170,19 @@ static void gst_strawberry_fastspectrum_free_channel_data(GstStrawberryFastSpect
 
 }
 
+// The audio and the magnitudes collected before a discontinuity are cleared too, otherwise they are part of the first output after it.
 static void gst_strawberry_fastspectrum_flush(GstStrawberryFastSpectrum *fastspectrum) {
 
   fastspectrum->num_frames = 0;
   fastspectrum->num_fft = 0;
   fastspectrum->accumulated_error = 0;
+
+  if (fastspectrum->channel_data_initialized) {
+    const guint bands = fastspectrum->bands;
+    const guint nfft = 2 * bands - 2;
+    memset(fastspectrum->input_ring_buffer, 0, nfft * sizeof(double));
+    memset(fastspectrum->spect_magnitude, 0, bands * sizeof(double));
+  }
 
 }
 
