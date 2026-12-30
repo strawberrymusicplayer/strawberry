@@ -3974,6 +3974,55 @@ TEST_F(GstEngineSeekTest, UnpausedWhileBufferingPlaysWhenBufferingFinished) {
 
 }
 
+// Regression test: starting the next track with the same URL, like another section of the same file, was ignored while buffering, so playback continued without seeking to the section, and the track was not reported as started.
+TEST_F(GstEngineSeekTest, PlaySectionOfSameUrlWhileBufferingSeeksToSection) {
+
+  ASSERT_TRUE(Load());
+  GstEngineTest::PlayFromOffset(*engine_, kSecondSeekNanosec, true);
+  ASSERT_TRUE(WaitForPipeline([this]() { return GstEngineTest::PipelineState(*engine_) == GST_STATE_PAUSED && GstEngineTest::LastKnownPosition(*engine_) == kSecondSeekNanosec && !GstEngineTest::Buffering(*engine_); }));
+
+  // Buffering starts while playing.
+  GstEngineTest::SetTargetState(*engine_, GST_STATE_PLAYING);
+  GstEngineTest::BufferingMessage(*engine_, 0);
+  ASSERT_TRUE(GstEngineTest::Buffering(*engine_));
+
+  int valid_song_requested = 0;
+  QObject::connect(&*engine_, &EngineBase::ValidSongRequested, &*engine_, [&valid_song_requested]() { ++valid_song_requested; });
+  EngineBase *engine = &*engine_;
+  EXPECT_TRUE(engine->Play(url_, url_, false, EngineBase::TrackChangeType::Auto, false, kFirstSeekNanosec, 0, 0, std::nullopt));
+  EXPECT_EQ(kFirstSeekNanosec, GstEngineTest::LastKnownPosition(*engine_));
+  EXPECT_EQ(1, valid_song_requested);
+  EXPECT_EQ(EngineBase::State::Playing, engine_->state());
+  // Playback waits for buffering.
+  EXPECT_EQ(GST_STATE_PAUSED, GstEngineTest::TargetState(*engine_));
+
+  GstEngineTest::BufferingFinished(*engine_);
+  EXPECT_TRUE(WaitFor([this]() { return PlaybackStarted(); }));
+
+}
+
+// Starting the next track with the same URL from the beginning while buffering doesn't change playback, the pipeline already plays it.
+TEST_F(GstEngineSeekTest, PlaySameUrlWhileBufferingPlaysWhenBufferingFinished) {
+
+  ASSERT_TRUE(Load());
+  GstEngineTest::PlayFromOffset(*engine_, kSecondSeekNanosec, true);
+  ASSERT_TRUE(WaitForPipeline([this]() { return GstEngineTest::PipelineState(*engine_) == GST_STATE_PAUSED && GstEngineTest::LastKnownPosition(*engine_) == kSecondSeekNanosec && !GstEngineTest::Buffering(*engine_); }));
+
+  GstEngineTest::SetTargetState(*engine_, GST_STATE_PLAYING);
+  GstEngineTest::BufferingMessage(*engine_, 0);
+  ASSERT_TRUE(GstEngineTest::Buffering(*engine_));
+
+  EngineBase *engine = &*engine_;
+  EXPECT_TRUE(engine->Play(url_, url_, false, EngineBase::TrackChangeType::Auto, false, 0, 0, 0, std::nullopt));
+  EXPECT_EQ(kSecondSeekNanosec, GstEngineTest::LastKnownPosition(*engine_));
+  EXPECT_EQ(EngineBase::State::Playing, engine_->state());
+  EXPECT_EQ(GST_STATE_PAUSED, GstEngineTest::TargetState(*engine_));
+
+  GstEngineTest::BufferingFinished(*engine_);
+  EXPECT_TRUE(WaitFor([this]() { return PlaybackStarted(); }));
+
+}
+
 // Regression test: the buffer probe moved on to the next section of a multipart file while a seek for the current section was being submitted.
 TEST_F(GstEngineSeekTest, SectionChangeWaitsForSeek) {
 

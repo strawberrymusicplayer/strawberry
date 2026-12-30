@@ -318,13 +318,16 @@ bool GstEngine::Load(const QUrl &media_url, const QUrl &stream_url, const Engine
 
 bool GstEngine::Play(const bool pause, const quint64 offset_nanosec) {
 
-  if (!current_pipeline_ || current_pipeline_->is_buffering()) {
+  if (!current_pipeline_) {
     return false;
   }
 
+  // The pipeline is kept when the next track has the same URL, like for another section of the same file, it can be buffering then, and playback continues when buffering finished.
+  const bool playing = current_pipeline_->state() == GST_STATE_PLAYING || (current_pipeline_->is_buffering() && current_pipeline_->play_pending());
+
   // While the pipeline is reset for a seek, the state can still be PLAYING from before the reset, so the request is applied by the pipeline after the reset, otherwise the state from before the seek is restored over it, like over a request to start paused.
   // Also an offset, like the start of a CUE section of the next track, the seek of the engine can wait for the seek delay, and the pipeline then resumes playback before the offset.
-  if (current_pipeline_->state() == GstState::GST_STATE_PLAYING && !current_pipeline_->seek_reset_pending()) {
+  if (playing && !current_pipeline_->seek_reset_pending()) {
     if (offset_nanosec != 0 || beginning_offset_nanosec_ != 0) {
       // The completion of an older request to play is replaced by this.
       ++play_request_id_;
