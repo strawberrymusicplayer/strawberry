@@ -44,6 +44,7 @@
 
 #include "includes/shared_ptr.h"
 #include "engine/enginebase.h"
+#include "analyzer/fht.h"
 #include "analyzer/blockanalyzer.h"
 #include "analyzer/boomanalyzer.h"
 #include "analyzer/waverubberanalyzer.h"
@@ -862,6 +863,63 @@ TEST(AnalyzerBaseTest, SonogramAnalyzerShowsAllFrequencies) {
       EXPECT_TRUE(shown);
     }
   }
+
+}
+
+// The level of a tone is the same as without a window.
+TEST(AnalyzerBaseTest, SpectrumShowsLevelOfTone) {
+
+  constexpr int kSamples = 512;
+  FHT fht(9);
+  ASSERT_EQ(kSamples, fht.size());
+
+  // A tone which matches one of the frequencies, and one between two.
+  for (const double tone : { 40.0, 40.5 }) {
+    SCOPED_TRACE(tone);
+    std::vector<float> samples(kSamples);
+    for (size_t i = 0; i < samples.size(); ++i) {
+      samples[i] = static_cast<float>(std::sin(2.0 * M_PI * tone * static_cast<double>(i) / kSamples));
+    }
+    fht.spectrum(samples.data());
+    const float highest = *std::max_element(samples.cbegin(), samples.cbegin() + (kSamples / 2));
+    EXPECT_NEAR(highest, samples[40], 1.0);
+    if (tone == 40.0) {
+      EXPECT_NEAR(kSamples / 2.0, highest, 0.1);
+    }
+    else {
+      EXPECT_GT(highest, kSamples / 2.0 * 0.8);
+      EXPECT_LT(highest, kSamples / 2.0);
+    }
+    // The frequencies which are not next to the tone are at least 40 dB lower.
+    for (int i = 0; i < kSamples / 2; ++i) {
+      if (std::abs(i - tone) > 4.0) {
+        ASSERT_LT(samples[static_cast<size_t>(i)], highest * 0.01) << "Frequency " << i;
+      }
+    }
+  }
+
+}
+
+// Regression test: the samples were cut off without a window, so a tone between two of the frequencies was shown in many rows.
+TEST(AnalyzerBaseTest, SonogramAnalyzerToneIsNotSpread) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  engine->SetTone(40.5 / 256.0, 16000.0);
+  engine->SetState(EngineBase::State::Playing);
+  ScopeRecordingAnalyzer<SonogramAnalyzer> analyzer;
+  analyzer.set_engine(engine);
+  analyzer.resize(200, 257);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+  analyzer.PaintFrame();
+
+  const QImage image = analyzer.grab().toImage();
+  int colored_rows = 0;
+  for (int y = 0; y < analyzer.height(); ++y) {
+    if (PixelColor(image, analyzer.devicePixelRatioF(), analyzer.width() - 1, y) != analyzer.palette().color(QPalette::Window)) ++colored_rows;
+  }
+  EXPECT_GE(colored_rows, 2);
+  EXPECT_LE(colored_rows, 12);
 
 }
 

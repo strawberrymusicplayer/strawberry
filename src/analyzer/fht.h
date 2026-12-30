@@ -31,11 +31,13 @@ class FHT {
 
   QList<float> buf_vector_;
   QList<float> tab_vector_;
+  QList<float> window_vector_;
 
   float *buf_();
   float *tab_();
 
   void makeCasTable();
+  void makeWindow();
 
   void _transform(float *p, int n, int k);
 
