@@ -53,6 +53,7 @@ void SonogramAnalyzer::paletteChange() {
   canvas_.fill(palette().color(QPalette::Window));
 }
 
+// The whole spectrum is shown from the bottom to the top, with the highest value of the frequencies which share a row, so a single tone is also shown.
 void SonogramAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame) {
 
   if (!new_frame || engine_->state() == EngineBase::State::Paused) {
@@ -70,26 +71,28 @@ void SonogramAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame
   QImage column(1, height(), QImage::Format_RGB32);
   column.fill(window_color);
 
-  Scope::const_iterator it = s.begin(), end = s.end();
+  const size_t rows = static_cast<size_t>(std::max(0, height() - 1));
 
-  for (int y = height() - 1; y > 0; --y) {
+  for (size_t row = 0; row < rows; ++row) {
+    const size_t first = row * s.size() / rows;
+    const size_t last = std::max(first + 1, (row + 1) * s.size() / rows);
+    const float value = *std::max_element(s.begin() + static_cast<Scope::difference_type>(first), s.begin() + static_cast<Scope::difference_type>(last));
+
     QColor c;
-    if (it >= end || *it < .005) {
+    if (value < .005) {
       c = window_color;
     }
-    else if (*it < .05) {
-      c.setHsv(95, 255, 255 - static_cast<int>(*it * 4000.0));
+    else if (value < .05) {
+      c.setHsv(95, 255, 255 - static_cast<int>(value * 4000.0));
     }
-    else if (*it < 1.0) {
-      c.setHsv(95 - static_cast<int>(*it * 90.0), 255, 255);
+    else if (value < 1.0) {
+      c.setHsv(95 - static_cast<int>(value * 90.0), 255, 255);
     }
     else {
       c = Qt::red;
     }
 
-    reinterpret_cast<QRgb*>(column.scanLine(y))[0] = c.rgb();
-
-    if (it < end) ++it;
+    reinterpret_cast<QRgb*>(column.scanLine(height() - 1 - static_cast<int>(row)))[0] = c.rgb();
   }
 
   QPainter canvas_painter(&canvas_);

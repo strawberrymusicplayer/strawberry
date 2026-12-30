@@ -22,6 +22,7 @@
 #include "gtest_include.h"
 
 #include <algorithm>
+#include <algorithm>
 #include <cmath>
 #include <utility>
 #include <vector>
@@ -62,6 +63,18 @@ class TestEngine : public EngineBase {
       const double sample = (std::sin(t * 0.05) + std::sin(t * 0.4) + std::sin(t * 1.3) + std::sin(t * 2.5)) * 6000.0;
       scope_[i * 2] = static_cast<int16_t>(sample);
       scope_[(i * 2) + 1] = static_cast<int16_t>(sample);
+    }
+
+  }
+
+  // Sets interleaved stereo samples with one tone, with the frequency as a part of the highest frequency.
+  void SetTone(const double frequency) {
+
+    scope_.resize(4096);
+    for (size_t i = 0; i < scope_.size() / 2; ++i) {
+      const int16_t sample = static_cast<int16_t>(std::sin(static_cast<double>(i) * M_PI * frequency) * 3000.0);
+      scope_[i * 2] = sample;
+      scope_[(i * 2) + 1] = sample;
     }
 
   }
@@ -436,7 +449,38 @@ TEST(AnalyzerBaseTest, SonogramAnalyzerScrollsWithDevicePixels) {
 
 }
 
-// The new column has a row for each value of the spectrum, from the bottom, the top row has the window color.
+// Regression test: each row showed one value of the spectrum from the lowest frequency, so high frequencies were only shown when the analyzer was at least 257 pixels high.
+TEST(AnalyzerBaseTest, SonogramAnalyzerShowsAllFrequencies) {
+
+  for (const int height : { 36, 80, 257, 400 }) {
+    for (const double frequency : { 0.1, 0.5, 0.9 }) {
+      SCOPED_TRACE(testing::Message() << "Height " << height << " frequency " << frequency);
+
+      SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+      engine->SetTone(frequency);
+      engine->SetState(EngineBase::State::Playing);
+      ScopeRecordingAnalyzer<SonogramAnalyzer> analyzer;
+      analyzer.set_engine(engine);
+      analyzer.resize(200, height);
+      analyzer.show();
+      ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+      analyzer.PaintFrame();
+
+      const QImage image = analyzer.grab().toImage();
+      const qreal device_pixel_ratio = analyzer.devicePixelRatioF();
+      const int tone_y = height - 1 - static_cast<int>(frequency * (height - 1));
+      // The tone can be at the edge between two rows.
+      bool shown = false;
+      for (int y = tone_y - 1; y <= tone_y + 1; ++y) {
+        if (PixelColor(image, device_pixel_ratio, analyzer.width() - 1, y) != analyzer.palette().color(QPalette::Window)) shown = true;
+      }
+      EXPECT_TRUE(shown);
+    }
+  }
+
+}
+
+// The new column shows the whole spectrum from the bottom, each row has the highest value of its frequencies, the top row has the window color.
 TEST(AnalyzerBaseTest, SonogramAnalyzerColumnShowsSpectrumWithDevicePixels) {
 
   SharedPtr<TestEngine> engine = make_shared<TestEngine>();
@@ -452,19 +496,22 @@ TEST(AnalyzerBaseTest, SonogramAnalyzerColumnShowsSpectrumWithDevicePixels) {
 
   int colored_rows = 0;
   for (int y = analyzer.height() - 1; y > 0; --y) {
-    const size_t i = static_cast<size_t>(analyzer.height() - 1 - y);
+    // The values which are shown in this row.
+    const size_t row = static_cast<size_t>(analyzer.height() - 1 - y);
+    const size_t rows = static_cast<size_t>(analyzer.height() - 1);
+    float value = 0.0F;
+    for (size_t i = row * spectrum.size() / rows; i < (row + 1) * spectrum.size() / rows; ++i) {
+      value = std::max(value, spectrum[i]);
+    }
     QColor expected_color = window_color;
-    if (i < spectrum.size()) {
-      const float value = spectrum[i];
-      if (value >= 1.0F) {
-        expected_color = Qt::red;
-      }
-      else if (value >= 0.05F) {
-        expected_color = QColor::fromHsv(95 - static_cast<int>(value * 90.0), 255, 255);
-      }
-      else if (value >= 0.005F) {
-        expected_color = QColor::fromHsv(95, 255, 255 - static_cast<int>(value * 4000.0));
-      }
+    if (value >= 1.0F) {
+      expected_color = Qt::red;
+    }
+    else if (value >= 0.05F) {
+      expected_color = QColor::fromHsv(95 - static_cast<int>(value * 90.0), 255, 255);
+    }
+    else if (value >= 0.005F) {
+      expected_color = QColor::fromHsv(95, 255, 255 - static_cast<int>(value * 4000.0));
     }
     if (expected_color != window_color) ++colored_rows;
     EXPECT_EQ(expected_color.rgb(), PixelColor(image, device_pixel_ratio, analyzer.width() - 1, y).rgb()) << "Row " << y;
