@@ -23,6 +23,7 @@
  */
 
 #include <algorithm>
+#include <cmath>
 
 #include <QtGlobal>
 #include <QPainter>
@@ -34,6 +35,12 @@
 #include "engine/enginebase.h"
 
 #include "sonogramanalyzer.h"
+
+namespace {
+constexpr float kMinValue = 0.005F;
+constexpr float kMaxValue = 50.0F;
+constexpr int kMinValueHue = 95;
+}  // namespace
 
 const char *SonogramAnalyzer::kName = QT_TRANSLATE_NOOP("AnalyzerContainer", "Sonogram");
 
@@ -51,6 +58,18 @@ void SonogramAnalyzer::resizeEvent(QResizeEvent *e) {
 
 void SonogramAnalyzer::paletteChange() {
   canvas_.fill(palette().color(QPalette::Window));
+}
+
+// The color goes from green to red with the level in dB, over 40 dB, since the values are the power of the frequencies, which is far higher for loud sounds.
+// The highest value is about 10 dB below a tone with the highest level.
+QColor SonogramAnalyzer::LevelColor(const float value, const QColor &window_color) {
+
+  if (!(value >= kMinValue)) return window_color;
+
+  const float level = std::min(1.0F, std::log10(value / kMinValue) / std::log10(kMaxValue / kMinValue));
+
+  return QColor::fromHsv(kMinValueHue - static_cast<int>(level * static_cast<float>(kMinValueHue)), 255, 255);
+
 }
 
 // The whole spectrum is shown from the bottom to the top, with the highest value of the frequencies which share a row, so a single tone is also shown.
@@ -78,21 +97,7 @@ void SonogramAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame
     const size_t last = std::max(first + 1, (row + 1) * s.size() / rows);
     const float value = *std::max_element(s.begin() + static_cast<Scope::difference_type>(first), s.begin() + static_cast<Scope::difference_type>(last));
 
-    QColor c;
-    if (value < .005) {
-      c = window_color;
-    }
-    else if (value < .05) {
-      c.setHsv(95, 255, 255 - static_cast<int>(value * 4000.0));
-    }
-    else if (value < 1.0) {
-      c.setHsv(95 - static_cast<int>(value * 90.0), 255, 255);
-    }
-    else {
-      c = Qt::red;
-    }
-
-    reinterpret_cast<QRgb*>(column.scanLine(height() - 1 - static_cast<int>(row)))[0] = c.rgb();
+    reinterpret_cast<QRgb*>(column.scanLine(height() - 1 - static_cast<int>(row)))[0] = LevelColor(value, window_color).rgb();
   }
 
   QPainter canvas_painter(&canvas_);

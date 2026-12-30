@@ -724,6 +724,42 @@ TEST(AnalyzerBaseTest, SonogramAnalyzerShowsAllFrequencies) {
 
 }
 
+// Regression test: a tone was red from 5 % of the highest level, so louder tones all had the same color, and low levels were darker with a higher level.
+TEST(AnalyzerBaseTest, SonogramAnalyzerColorShowsLevel) {
+
+  int previous_hue = 360;
+  for (const double level : { 0.004, 0.01, 0.03, 0.1, 0.25, 0.5, 1.0 }) {
+    SCOPED_TRACE(level);
+    SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+    // The frequency is one of the values of the spectrum.
+    engine->SetTone(64.0 / 256.0, level * 32767.0);
+    engine->SetState(EngineBase::State::Playing);
+    ScopeRecordingAnalyzer<SonogramAnalyzer> analyzer;
+    analyzer.set_engine(engine);
+    analyzer.resize(200, 257);
+    analyzer.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+    analyzer.PaintFrame();
+
+    const QImage image = analyzer.grab().toImage();
+    const QColor color = PixelColor(image, analyzer.devicePixelRatioF(), analyzer.width() - 1, 256 - 64);
+    ASSERT_NE(analyzer.palette().color(QPalette::Window), color);
+    EXPECT_EQ(255, color.value());
+    if (level > 0.4) {
+      EXPECT_EQ(0, color.hue());
+    }
+    else {
+      EXPECT_LT(color.hue(), previous_hue);
+      EXPECT_GT(color.hue(), 0);
+    }
+    previous_hue = color.hue();
+  }
+
+  // Silence has the window color.
+  EXPECT_EQ(QColor(Qt::blue), SonogramAnalyzer::LevelColor(0.0F, Qt::blue));
+
+}
+
 // The new column shows the whole spectrum from the bottom, each row has the highest value of its frequencies, the top row has the window color.
 TEST(AnalyzerBaseTest, SonogramAnalyzerColumnShowsSpectrumWithDevicePixels) {
 
@@ -747,16 +783,7 @@ TEST(AnalyzerBaseTest, SonogramAnalyzerColumnShowsSpectrumWithDevicePixels) {
     for (size_t i = row * spectrum.size() / rows; i < (row + 1) * spectrum.size() / rows; ++i) {
       value = std::max(value, spectrum[i]);
     }
-    QColor expected_color = window_color;
-    if (value >= 1.0F) {
-      expected_color = Qt::red;
-    }
-    else if (value >= 0.05F) {
-      expected_color = QColor::fromHsv(95 - static_cast<int>(value * 90.0), 255, 255);
-    }
-    else if (value >= 0.005F) {
-      expected_color = QColor::fromHsv(95, 255, 255 - static_cast<int>(value * 4000.0));
-    }
+    const QColor expected_color = SonogramAnalyzer::LevelColor(value, window_color);
     if (expected_color != window_color) ++colored_rows;
     EXPECT_EQ(expected_color.rgb(), PixelColor(image, device_pixel_ratio, analyzer.width() - 1, y).rgb()) << "Row " << y;
   }

@@ -27,6 +27,7 @@
 
 #include <QPixmap>
 #include <QPainter>
+#include <QColor>
 
 #include "analyzerbase.h"
 
@@ -37,6 +38,8 @@ class SonogramAnalyzer : public AnalyzerBase {
   Q_INVOKABLE explicit SonogramAnalyzer(QWidget *parent);
 
   static const char *kName;
+
+  static QColor LevelColor(const float value, const QColor &window_color);
 
  protected:
   void resizeEvent(QResizeEvent *e) override;
