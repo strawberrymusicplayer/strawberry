@@ -443,14 +443,15 @@ std::optional<EBUR128Measures> EBUR128AnalysisImpl::Compute(const Song &song) {
     return std::nullopt;
   }
 
-  GstStaticCaps static_caps = GST_STATIC_CAPS("audio/x-raw,"
-                                              "format = (string) { S16LE, S32LE, F32LE, F64LE },"
-                                              "layout = (string) interleaved");
-
-  GstCaps *caps = gst_static_caps_get(&static_caps);
+  GstCaps *caps = gst_caps_from_string("audio/x-raw, format = (string) { S16LE, S32LE, F32LE, F64LE }, layout = (string) interleaved");
+  if (!caps) {
+    qLog(Error) << "Failed to create caps for EBU R 128 analysis.";
+    gst_object_unref(pipeline);
+    return std::nullopt;
+  }
   // Place a queue before the sink. It really does matter for performance.
   const bool convert_to_queue_linked = gst_element_link_filtered(convert, queue, caps);
-  if (caps) gst_caps_unref(caps);
+  gst_caps_unref(caps);
   if (!convert_to_queue_linked) {
     qLog(Error) << "Failed to link audioconvert to queue2 with filter.";
     gst_object_unref(pipeline);
