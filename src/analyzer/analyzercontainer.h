@@ -26,7 +26,6 @@
 #include <QWidget>
 #include <QList>
 #include <QString>
-#include <QPoint>
 #include <QMenu>
 #include <QAction>
 #include <QActionGroup>
@@ -34,7 +33,6 @@
 #include "includes/shared_ptr.h"
 #include "engine/enginebase.h"
 
-class QTimer;
 class QMouseEvent;
 class QWheelEvent;
 
@@ -59,7 +57,6 @@ class AnalyzerContainer : public QWidget {
   bool ChangeAnalyzer(const int id);
   void ChangeFramerate(int new_framerate);
   void DisableAnalyzer();
-  void ShowPopupMenu();
 
  private:
   void Load();
@@ -80,10 +77,6 @@ class AnalyzerContainer : public QWidget {
   QList<int> framerate_list_;
   QList<QAction*> actions_;
   QAction *disable_action_;
-
-  QTimer *double_click_timer_;
-  QPoint last_click_pos_;
-  bool ignore_next_click_;
 
   AnalyzerBase *current_analyzer_;
   SharedPtr<EngineBase> engine_;

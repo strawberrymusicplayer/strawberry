@@ -61,7 +61,7 @@ class TestAnalyzer : public Analyzer {
   double BarHeight(const float value) const { return Analyzer::BarHeight(value); }
   double FirstBarHeight() const { return Analyzer::bar_height_[0]; }
   double FirstPeakHeight() const { return Analyzer::peak_height_[0]; }
-  double BarFallSpeed() const { return Analyzer::K_barHeight_; }
+  double BarFallSpeed() const { return Analyzer::kBarFallSpeed; }
 };
 
 // Returns true when the image has a pixel which isn't the color.

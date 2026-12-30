@@ -46,10 +46,6 @@ class BoomBaseAnalyzer : public AnalyzerBase {
   void transform(Scope &s) override;
   void analyze(QPainter &p, const Scope &scope, const bool new_frame) override;
 
- public Q_SLOTS:
-  void changeK_barHeight(const int new_value);
-  void changeF_peakSpeed(const int new_value);
-
  protected:
   void resizeEvent(QResizeEvent *e) override;
   void paletteChange() override;
@@ -63,11 +59,13 @@ class BoomBaseAnalyzer : public AnalyzerBase {
   static const int kColumnWidth;
   static const int kMaxBandCount;
   static const int kMinBandCount;
+  static const double kBarFallSpeed;
+  static const double kPeakAcceleration;
 
   int bands_;
   Scope scope_;
 
-  double K_barHeight_, F_peakSpeed_, F_;
+  double F_;
 
   std::vector<double> bar_height_;
   std::vector<double> peak_height_;

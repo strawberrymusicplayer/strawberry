@@ -41,13 +41,13 @@
 const int BoomBaseAnalyzer::kColumnWidth = 4;
 const int BoomBaseAnalyzer::kMaxBandCount = 256;
 const int BoomBaseAnalyzer::kMinBandCount = 32;
+const double BoomBaseAnalyzer::kBarFallSpeed = 1.271;
+const double BoomBaseAnalyzer::kPeakAcceleration = 1.103;
 
 BoomBaseAnalyzer::BoomBaseAnalyzer(QWidget *parent)
     : AnalyzerBase(parent, 9),
       bands_(0),
       scope_(kMinBandCount),
-      K_barHeight_(1.271),
-      F_peakSpeed_(1.103),
       F_(1.0),
       bar_height_(kMaxBandCount, 0),
       peak_height_(kMaxBandCount, 0),
@@ -57,14 +57,6 @@ BoomBaseAnalyzer::BoomBaseAnalyzer(QWidget *parent)
   setMinimumWidth(kMinBandCount * (kColumnWidth + 1) - 1);
   setMaximumWidth(kMaxBandCount * (kColumnWidth + 1) - 1);
 
-}
-
-void BoomBaseAnalyzer::changeK_barHeight(const int new_value) {
-  K_barHeight_ = static_cast<double>(new_value) / 1000;
-}
-
-void BoomBaseAnalyzer::changeF_peakSpeed(const int new_value) {
-  F_peakSpeed_ = static_cast<double>(new_value) / 1000;
 }
 
 void BoomBaseAnalyzer::resizeEvent(QResizeEvent *e) {
@@ -132,7 +124,7 @@ void BoomBaseAnalyzer::analyze(QPainter &p, const Scope &scope, const bool new_f
 void BoomBaseAnalyzer::UpdateHeights() {
 
   const double frame_step = FrameStep();
-  const double peak_acceleration = std::pow(F_peakSpeed_, frame_step);
+  const double peak_acceleration = std::pow(kPeakAcceleration, frame_step);
 
   for (size_t i = 0; i < static_cast<size_t>(bands_); ++i) {
     const double h = BarHeight(scope_[i]);
@@ -147,7 +139,7 @@ void BoomBaseAnalyzer::UpdateHeights() {
       }
     }
     else if (bar_height_[i] > 0.0) {
-      bar_height_[i] = std::max(0.0, bar_height_[i] - (K_barHeight_ * frame_step));
+      bar_height_[i] = std::max(0.0, bar_height_[i] - (kBarFallSpeed * frame_step));
     }
 
     // The peak falls faster and faster, but not below the bar.

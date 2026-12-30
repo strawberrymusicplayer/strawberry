@@ -20,13 +20,10 @@
 
 #include "config.h"
 
-#include <chrono>
-
 #include <QObject>
 #include <QWidget>
 #include <QVariant>
 #include <QString>
-#include <QTimer>
 #include <QBoxLayout>
 #include <QLayout>
 #include <QMenu>
@@ -51,7 +48,6 @@
 #include "core/settings.h"
 #include "engine/enginebase.h"
 
-using namespace std::chrono_literals;
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
@@ -71,8 +67,6 @@ AnalyzerContainer::AnalyzerContainer(QWidget *parent)
       context_menu_framerate_(new QMenu(tr("Framerate"), this)),
       group_(new QActionGroup(this)),
       group_framerate_(new QActionGroup(this)),
-      double_click_timer_(new QTimer(this)),
-      ignore_next_click_(false),
       current_analyzer_(nullptr),
       engine_(nullptr) {
 
@@ -106,10 +100,6 @@ AnalyzerContainer::AnalyzerContainer(QWidget *parent)
 
   context_menu_->addSeparator();
 
-  double_click_timer_->setSingleShot(true);
-  double_click_timer_->setInterval(250ms);
-  QObject::connect(double_click_timer_, &QTimer::timeout, this, &AnalyzerContainer::ShowPopupMenu);
-
   Load();
 
 }
@@ -120,10 +110,6 @@ void AnalyzerContainer::mouseReleaseEvent(QMouseEvent *e) {
     context_menu_->popup(e->globalPosition().toPoint());
   }
 
-}
-
-void AnalyzerContainer::ShowPopupMenu() {
-  context_menu_->popup(last_click_pos_);
 }
 
 void AnalyzerContainer::wheelEvent(QWheelEvent *e) {
