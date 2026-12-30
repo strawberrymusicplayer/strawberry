@@ -27,10 +27,10 @@ namespace PlaylistSettings {
 constexpr char kSettingsGroup[] = "Playlist";
 
 enum class PathType {
-  Automatic = 0,  // Automatically select path type
-  Absolute,       // Always use absolute paths
-  Relative,       // Always use relative paths
-  Ask_User        // Only used in preferences: to ask user which of the previous values he wants to use.
+  Automatic = 0,
+  Absolute,
+  Relative,
+  Ask_User
 };
 
 constexpr char kAlternatingRowColors[] = "alternating_row_colors";

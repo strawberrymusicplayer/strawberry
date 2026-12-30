@@ -57,6 +57,7 @@ int TaskManager::StartTask(const QString &name) {
 
 }
 
+// TaskManager is thread-safe.
 QList<TaskManager::Task> TaskManager::GetTasks() {
 
   QList<TaskManager::Task> ret;
@@ -135,6 +136,7 @@ quint64 TaskManager::GetTaskProgress(int id) {
 
 }
 
+// Returns true while a task which blocks collection scans is running.
 bool TaskManager::BlocksCollectionScans() {
 
   QMutexLocker l(&mutex_);

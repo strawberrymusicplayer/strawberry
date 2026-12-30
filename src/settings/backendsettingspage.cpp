@@ -732,6 +732,7 @@ void BackendSettingsPage::AddDevice(QComboBox *combobox, const EngineDevice &dev
 
 }
 
+// Returns the index of the item for the device, which is one of the values of the device of the item, or -1.
 int BackendSettingsPage::FindDevice(const QComboBox *combobox, const QVariant &device, const bool visible_only) {
 
   // The "Automatically select" and "Custom" items have no device, and are not a device.

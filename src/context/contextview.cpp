@@ -384,13 +384,27 @@ void ContextView::ActionEditLyrics() {
 
 }
 
+// The song playing has the file type from the engine, which can be a type without tags, like ALAC for an MP4 file, so the original metadata of its playlist item is used when it's still the current item, like when the lyrics are edited.
+bool ContextView::IsPlayingSongEditable() const {
+
+  if (!song_playing_.is_valid()) return false;
+
+  const PlaylistItemPtr item = player_ ? player_->GetCurrentItem() : PlaylistItemPtr();
+  if (item && item->OriginalMetadata().url() == song_playing_.url() && item->OriginalMetadata().beginning_nanosec() == song_playing_.beginning_nanosec()) {
+    return item->OriginalMetadata().IsEditable();
+  }
+
+  return song_playing_.IsEditable();
+
+}
+
 void ContextView::contextMenuEvent(QContextMenuEvent *e) {
 
   if (menu_options_ && widget_stacked_->currentWidget() == widget_stop_) {
     menu_options_->popup(mapToGlobal(e->pos()));
   }
   // The lyrics of the playing song can be edited when the song can be edited.
-  else if (menu_playing_ && song_playing_.is_valid() && song_playing_.IsEditable()) {
+  else if (menu_playing_ && IsPlayingSongEditable()) {
     menu_playing_->popup(mapToGlobal(e->pos()));
   }
   else {
@@ -423,7 +437,7 @@ void ContextView::LyricsContextMenu(const QPoint pos) {
     });
   }
 
-  if (action_edit_lyrics_ && song_playing_.is_valid() && song_playing_.IsEditable()) {
+  if (action_edit_lyrics_ && IsPlayingSongEditable()) {
     menu->addSeparator();
     menu->addAction(action_edit_lyrics_);
   }
@@ -1159,6 +1173,7 @@ void ContextView::SeekToSyncedLyricsLine(const qsizetype line) {
 
 }
 
+// Disables seeking to a line from the lyrics menu which is open, the line was for the song or the lyrics which were shown when the menu was opened.
 void ContextView::DisableSeekToLine() {
 
   // The line number is only valid for the lyrics which were shown, the same line number in the lyrics of the next song would seek in that song.

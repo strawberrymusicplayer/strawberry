@@ -81,12 +81,8 @@ class OAuthenticator : public QObject {
   void LoadSession();
   void ExternalAuthorizationUrlReceived(const QUrl &request_url);
 
-  // Stops the login and the token requests for good, for when the service exits, since a new service for the same settings can be logged in since.
-  // Afterwards no requests are sent and the settings are not changed, also not when the session is cleared, but the session saved in the settings is kept.
   void Stop();
 
-  // Requests a new access token with the refresh token, for when the server rejected the access token.
-  // Returns false if there is no refresh token, so the session can't be refreshed.
   bool RefreshAccessToken();
 
  private:
@@ -146,6 +142,7 @@ class OAuthenticator : public QObject {
   QString country_code_;
   quint64 user_id_;
 
+  bool login_in_progress_;
   bool refresh_in_progress_;
   bool stopped_;
   qint64 refresh_retry_interval_;

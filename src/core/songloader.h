@@ -79,21 +79,12 @@ class SongLoader : public QObject {
   int timeout() const { return timeout_; }
   void set_timeout(int msec) { timeout_ = msec; }
 
-  // If Success is returned the songs are fully loaded. If BlockingLoadRequired is returned LoadFilenamesBlocking() needs to be called next.
   Result Load(const QUrl &url);
-  // Loads the files with only filenames. When finished, songs() contains a complete list of all Song objects, but without metadata.
-  // This method is blocking, do not call it from the UI thread.
   SongLoader::Result LoadFilenamesBlocking();
-  // Completely load songs previously loaded with LoadFilenamesBlocking().
-  // When finished, the Song objects in songs() contain metadata now. This method is blocking, do not call it from the UI thread.
   void LoadMetadataBlocking();
-  // Only loads the metadata of the first song.
   void LoadFirstMetadataBlocking();
-  // Completely loads a song which only has the filename, from the collection or the file. This method is blocking, do not call it from the UI thread.
   void EffectiveSongLoad(Song &song);
   Result LoadAudioCD();
-  // Makes a blocking load in another thread return as soon as possible, the songs are then incomplete and should not be used.
-  // This doesn't need the event loop of the thread of this object, so it also works when exiting.
   void Stop();
 
   QStringList errors() const;
@@ -130,9 +121,6 @@ class SongLoader : public QObject {
   SongList CollectionSongs(const QString &filename) const;
   SongLoader::Result LoadLocalAsync(const QString &filename);
   bool IsMediaFile(const QString &filename) const;
-  // Loads the tracks of the CUE sheet of the media file to songs, the relative filenames in the CUE sheet are in the directory of the media file.
-  // Without the collection lookup, the tracks are not replaced by the tracks in the collection, and the metadata of each media file is only read once.
-  // Without reporting errors, a CUE sheet which can't be read and missing media files in it are not added to the errors.
   Result LoadCueSheet(const QString &media_filename, const QString &cue_filename, SongList &songs, const bool collection_lookup, const bool report_errors);
   void LoadLocalDirectory(const QString &filename);
   void LoadPlaylist(ParserBase *parser, const QString &filename);
@@ -141,7 +129,6 @@ class SongLoader : public QObject {
 
   Result LoadRemote();
 
-  // GStreamer callbacks
   static void TypeFound(GstElement *typefind, const uint probability, GstCaps *caps, void *self);
   static GstPadProbeReturn DataReady(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstBusSyncReply BusCallbackSync(GstBus *bus, GstMessage *msg, gpointer self);
@@ -172,12 +159,10 @@ class SongLoader : public QObject {
   PlaylistParser *playlist_parser_;
   CueParser *cue_parser_;
 
-  // For async loads
   std::function<Result()> preload_func_;
   QString mime_type_;
   QByteArray buffer_;
   ParserBase *parser_;
-  // Changed from the GStreamer streaming thread and from the thread of this object.
   std::atomic<State> state_;
   int timeout_;
 
@@ -188,7 +173,6 @@ class SongLoader : public QObject {
   std::atomic<bool> stopped_;
 
   QThreadPool thread_pool_;
-  // The errors are added from the thread loading the songs, which can be a concurrent thread, and from the thread of this object.
   mutable QMutex mutex_errors_;
   QStringList errors_;
 

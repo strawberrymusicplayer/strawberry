@@ -27,7 +27,9 @@
 #include <sqlite3.h>
 
 #include <QObject>
+#include <QCoreApplication>
 #include <QThread>
+#include <QThreadPool>
 #include <QMutex>
 #include <QIODevice>
 #include <QDir>
@@ -73,6 +75,18 @@ std::filesystem::path FilesystemPath(const QString &filename) {
 #endif
 }
 
+// The database can't be used without the application instance, but Qt only waits for the threads of the global thread pool after the instance is cleared.
+// Wait for them before that, so queries which are still running in these threads when exiting are finished first.
+void WaitForGlobalThreadPoolBeforeApplicationIsDestroyed() {
+
+  static const bool added = []() {
+    qAddPostRoutine([]() { QThreadPool::globalInstance()->waitForDone(); });
+    return true;
+  }();
+  Q_UNUSED(added)
+
+}
+
 }  // namespace
 
 int Database::sNextConnectionId = 1;
@@ -88,6 +102,8 @@ Database::Database(SharedPtr<TaskManager> task_manager, QObject *parent, const Q
   setObjectName(QLatin1String(QObject::metaObject()->className()));
 
   original_thread_ = thread();
+
+  WaitForGlobalThreadPoolBeforeApplicationIsDestroyed();
 
   {
     QMutexLocker l(&sNextConnectionIdMutex);
@@ -280,6 +296,7 @@ bool Database::UpdateMainSchema(QSqlDatabase *db, QString &error) {
 
 }
 
+// The error when the database could not be opened, created or updated when it was constructed, or an empty string.
 QString Database::startup_error() {
 
   QMutexLocker l(&connect_mutex_);
@@ -287,6 +304,7 @@ QString Database::startup_error() {
 
 }
 
+// Only called from Connect(), which holds connect_mutex_.
 void Database::SetStartupError(const QSqlDatabase &db, const QString &error) {
 
   qLog(Error) << "Database" << db.databaseName() << error;

@@ -21,6 +21,8 @@
 
 #include "gtest_include.h"
 
+#include <memory>
+
 #include <QObject>
 #include <QByteArray>
 #include <QString>
@@ -34,11 +36,13 @@
 #include <QThread>
 #include <QMetaObject>
 #include <QCoreApplication>
+#include <QSignalSpy>
 
 #include <taglib/tbytevector.h>
 #include <taglib/tiostream.h>
 
 #include "tagger/streamtagreader.h"
+#include "redirectingserver.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -186,6 +190,30 @@ void TestReadBlocks(const ServerMode mode) {
 
 }
 
+struct ReadResult {
+  QByteArray data;
+  bool has_error = false;
+  QString error_string;
+};
+
+// Reads the start of the stream in another thread, since the servers are in this thread, which has to process their events.
+ReadResult ReadInThread(const QUrl &url, const QByteArray &file_data, const QString &access_token) {
+
+  ReadResult result;
+  std::unique_ptr<QThread> thread(QThread::create([&url, &file_data, &access_token, &result]() {
+    StreamTagReader reader(url, u"file.mp3"_s, static_cast<quint64>(file_data.size()), access_token.isEmpty() ? QString() : u"Bearer"_s, access_token);
+    result.data = ToQByteArray(reader.readBlock(1024));
+    result.has_error = reader.has_error();
+    result.error_string = reader.error_string();
+  }));
+  QSignalSpy spy_finished(&*thread, &QThread::finished);
+  thread->start();
+  EXPECT_TRUE(spy_finished.count() == 1 || spy_finished.wait(10000));
+  thread->wait();
+  return result;
+
+}
+
 }  // namespace
 
 TEST(StreamTagReaderTest, ReadsRequestedRanges) {
@@ -272,5 +300,57 @@ TEST(StreamTagReaderTest, ShortRangeIsError) {
 
   EXPECT_EQ(file_data.left(1014), ToQByteArray(reader.readBlock(1024)));
   EXPECT_TRUE(reader.has_error());
+
+}
+
+// Regression test: the access token was sent to another server when the server redirected to it.
+TEST(StreamTagReaderTest, AccessTokenIsNotSentToOtherServer) {
+
+  const QByteArray file_data = TestFileData();
+  RedirectingServer server;
+  RedirectingServer other_server;
+  ASSERT_TRUE(server.Listen());
+  ASSERT_TRUE(other_server.Listen());
+  server.set_redirect_url(other_server.Url(u"/target"_s));
+  other_server.set_reply(file_data);
+
+  const ReadResult result = ReadInThread(server.Url(u"/file.mp3"_s), file_data, u"secret"_s);
+  EXPECT_TRUE(result.data.isEmpty());
+  EXPECT_TRUE(result.has_error);
+  EXPECT_TRUE(result.error_string.contains(u"127.0.0.1"_s));
+  EXPECT_EQ(1, server.requests().count());
+  EXPECT_TRUE(other_server.requests().isEmpty());
+
+}
+
+TEST(StreamTagReaderTest, RedirectToSameServerIsFollowedWithAccessToken) {
+
+  const QByteArray file_data = TestFileData();
+  RedirectingServer server;
+  ASSERT_TRUE(server.Listen());
+  server.set_redirect_url(server.Url(u"/target"_s));
+  server.set_reply(file_data);
+
+  const ReadResult result = ReadInThread(server.Url(u"/file.mp3"_s), file_data, u"secret"_s);
+  EXPECT_FALSE(result.has_error);
+  EXPECT_EQ(file_data.left(1024), result.data);
+  EXPECT_EQ(2, server.requests().count());
+
+}
+
+TEST(StreamTagReaderTest, RedirectToOtherServerIsFollowedWithoutAccessToken) {
+
+  const QByteArray file_data = TestFileData();
+  RedirectingServer server;
+  RedirectingServer other_server;
+  ASSERT_TRUE(server.Listen());
+  ASSERT_TRUE(other_server.Listen());
+  server.set_redirect_url(other_server.Url(u"/target"_s));
+  other_server.set_reply(file_data);
+
+  const ReadResult result = ReadInThread(server.Url(u"/file.mp3"_s), file_data, QString());
+  EXPECT_FALSE(result.has_error);
+  EXPECT_EQ(file_data.left(1024), result.data);
+  EXPECT_EQ(1, other_server.requests().count());
 
 }

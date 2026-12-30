@@ -53,7 +53,6 @@ class SpotifyRequest : public SpotifyBaseRequest {
   void Process();
   void Search(const int query_id, const QString &search_text);
 
-  // Returns the cursor for the next page of followed artists, which are paged with a cursor instead of an offset, or an empty string when it's the last page.
   static QString NextArtistsCursor(const QJsonObject &object_artists);
 
  private:
@@ -72,7 +71,6 @@ class SpotifyRequest : public SpotifyBaseRequest {
     Request() : offset(0), limit(0) {}
     int offset;
     int limit;
-    // The cursor for the next page of followed artists.
     QString after;
   };
   struct ArtistAlbumsRequest {
@@ -97,8 +95,6 @@ class SpotifyRequest : public SpotifyBaseRequest {
 
  Q_SIGNALS:
   void Results(int id, SongMap songs, QString error);
-  // Songs received so far, emitted while the request continues, so they can be shown before it has finished.
-  // The songs emitted with Results can differ, for example by pointing to a downloaded album cover.
   void SongsAvailable(const int id, const SongMap &songs);
   void UpdateStatus(int id, QString text);
   void ProgressSetMaximum(int id, int max);
@@ -135,7 +131,6 @@ class SpotifyRequest : public SpotifyBaseRequest {
   void SongsSearch();
 
   void AddArtistsRequest(const int offset = 0, const int limit = 0, const QString &after = QString());
-  // Returns the limit for the page of the search at the offset, 0 for no limit, or -1 when the search limit is reached.
   static int SearchRequestLimit(const int search_limit, const int offset);
   void AddArtistsSearchRequest(const int offset = 0);
   void FlushArtistsRequests();

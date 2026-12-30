@@ -91,6 +91,8 @@ void SqlQuery::BindNotNullIntValue(const QString &placeholder, const int value) 
 
 }
 
+// Returns the query with the bound values, for error messages.
+// It's created when it's needed, not for each query, since that takes longer than inserting a row.
 QString SqlQuery::LastQuery() const {
 
   // The placeholders are replaced by their whole name in one pass, since a placeholder can be the start of another, like :title and :titlesort, and a value can contain the name of a placeholder.

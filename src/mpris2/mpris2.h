@@ -56,7 +56,7 @@ Q_DECLARE_METATYPE(TrackMetadata)
 struct MprisPlaylist {
   QDBusObjectPath id;
   QString name;
-  QString icon;  // Uri
+  QString icon;
 };
 using MprisPlaylistList = QList<MprisPlaylist>;
 Q_DECLARE_METATYPE(MprisPlaylist)
@@ -92,13 +92,9 @@ class Mpris2 : public QObject {
                   const SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader,
                   QObject *parent = nullptr);
 
-  // Returns the position in nanoseconds to seek to for a seek by the offset in microseconds from a D-Bus client, limited to the start and the end of the song.
   static quint64 SeekPositionNanosec(const qint64 position_nanosec, const qint64 length_nanosec, const qint64 offset_usec);
   static bool CanSeek(const EngineBase::State state, const bool seek_enabled, const qint64 length_nanosec);
 
-  // These properties are exposed over D-Bus, where change notification is done through the org.freedesktop.DBus.Properties.PropertiesChanged signal emitted by EmitNotification, so the dynamic properties have no Qt NOTIFY signal.
-
-  // org.mpris.MediaPlayer2 MPRIS 2.0 Root interface
   Q_PROPERTY(bool CanQuit READ CanQuit CONSTANT)
   Q_PROPERTY(bool CanRaise READ CanRaise CONSTANT)
   Q_PROPERTY(bool HasTrackList READ HasTrackList CONSTANT)
@@ -107,11 +103,9 @@ class Mpris2 : public QObject {
   Q_PROPERTY(QStringList SupportedUriSchemes READ SupportedUriSchemes CONSTANT)
   Q_PROPERTY(QStringList SupportedMimeTypes READ SupportedMimeTypes CONSTANT)
 
-  // org.mpris.MediaPlayer2 MPRIS 2.2 Root interface
   Q_PROPERTY(bool CanSetFullscreen READ CanSetFullscreen CONSTANT)
   Q_PROPERTY(bool Fullscreen READ Fullscreen WRITE SetFullscreen)  // clazy:exclude=qproperty-without-notify
 
-  // org.mpris.MediaPlayer2.Player MPRIS 2.0 Player interface
   Q_PROPERTY(QString PlaybackStatus READ PlaybackStatus)  // clazy:exclude=qproperty-without-notify
   Q_PROPERTY(QString LoopStatus READ LoopStatus WRITE SetLoopStatus)  // clazy:exclude=qproperty-without-notify
   Q_PROPERTY(double Rate READ Rate WRITE SetRate)  // clazy:exclude=qproperty-without-notify
@@ -128,19 +122,15 @@ class Mpris2 : public QObject {
   Q_PROPERTY(bool CanSeek READ CanSeek)  // clazy:exclude=qproperty-without-notify
   Q_PROPERTY(bool CanControl READ CanControl CONSTANT)
 
-  // org.mpris.MediaPlayer2.TrackList MPRIS 2.0 Player interface
   Q_PROPERTY(Track_Ids Tracks READ Tracks)  // clazy:exclude=qproperty-without-notify
   Q_PROPERTY(bool CanEditTracks READ CanEditTracks)  // clazy:exclude=qproperty-without-notify
 
-  // org.mpris.MediaPlayer2.Playlists MPRIS 2.1 Playlists interface
   Q_PROPERTY(quint32 PlaylistCount READ PlaylistCount)  // clazy:exclude=qproperty-without-notify
   Q_PROPERTY(QStringList Orderings READ Orderings CONSTANT)
   Q_PROPERTY(MaybePlaylist ActivePlaylist READ ActivePlaylist)  // clazy:exclude=qproperty-without-notify
 
-  // strawberry specific additional property to extend MPRIS Player interface
   Q_PROPERTY(double Rating READ Rating WRITE SetRating)  // clazy:exclude=qproperty-without-notify
 
-  // Root Properties
   bool CanQuit() const;
   bool CanRaise() const;
   bool HasTrackList() const;
@@ -149,16 +139,13 @@ class Mpris2 : public QObject {
   QStringList SupportedUriSchemes() const;
   QStringList SupportedMimeTypes() const;
 
-  // Root Properties added in MPRIS 2.2
   bool CanSetFullscreen() const { return false; }
   bool Fullscreen() const { return false; }
   void SetFullscreen(bool value) { Q_UNUSED(value) }
 
-  // Methods
   void Raise();
   void Quit();
 
-  // Player Properties
   QString PlaybackStatus() const;
   QString LoopStatus() const;
   void SetLoopStatus(const QString &value);
@@ -181,7 +168,6 @@ class Mpris2 : public QObject {
   bool CanSeek() const;
   bool CanControl() const;
 
-  // Methods
   void Next();
   void Previous();
   void Pause();
@@ -192,34 +178,27 @@ class Mpris2 : public QObject {
   void SetPosition(const QDBusObjectPath &trackId, qint64 offset);
   void OpenUri(const QString &uri);
 
-  // TrackList Properties
   Track_Ids Tracks() const;
   bool CanEditTracks() const;
 
-  // Methods
   TrackMetadata GetTracksMetadata(const Track_Ids &tracks) const;
   void AddTrack(const QString &uri, const QDBusObjectPath &afterTrack, bool setAsCurrent);
   void RemoveTrack(const QDBusObjectPath &trackId);
   void GoTo(const QDBusObjectPath &trackId);
 
-  // Playlist Properties
   quint32 PlaylistCount() const;
   QStringList Orderings() const;
   QDBusObjectPath MakePlaylistPath(const int id) const;
   MaybePlaylist ActivePlaylist() const;
 
-  // Methods
   void ActivatePlaylist(const QDBusObjectPath &mpris2_playlist_id);
   MprisPlaylistList GetPlaylists(quint32 index, quint32 max_count, const QString &order, bool reverse_order);
 
-  // To emit the track list changed signal
   void EmitTrackListReplaced();
 
  Q_SIGNALS:
-  // Player
   void Seeked(const qint64 position);
 
-  // TrackList
   void TrackListReplaced(const Track_Ids &tracks, const QDBusObjectPath &current_track);
   void TrackAdded(const QVariantMap &metadata, const QDBusObjectPath &after_track);
   void TrackRemoved(const QDBusObjectPath &track_id);
@@ -228,7 +207,6 @@ class Mpris2 : public QObject {
   void RaiseMainWindow();
   void ExitApplication();
 
-  // Playlist
   void PlaylistChanged(const MprisPlaylist &playlist);
 
  private Q_SLOTS:
@@ -280,7 +258,6 @@ class Mpris2 : public QObject {
 
   QString desktopfilepath_;
   QVariantMap last_metadata_;
-  // The active playlist last notified, the playlist manager emits ActiveChanged also when the active playlist did not change.
   int active_playlist_id_;
   bool active_playlist_notification_pending_;
   bool capabilities_notification_pending_;

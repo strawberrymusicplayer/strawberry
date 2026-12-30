@@ -60,6 +60,7 @@ GPodLoader::~GPodLoader() {
 
 }
 
+// Takes ownership of the loaded database, the loader frees it when it's deleted without it being taken.
 Itdb_iTunesDB *GPodLoader::TakeDatabase() {
 
   Itdb_iTunesDB *db = db_;

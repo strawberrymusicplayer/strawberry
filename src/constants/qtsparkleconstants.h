@@ -24,8 +24,6 @@
 
 #ifdef HAVE_QTSPARKLE
 
-// The URL of the QtSparkle update feed for the platform and architecture Strawberry is built for.
-
 #  if defined(__APPLE__)
 #    if defined(__x86_64__)
 constexpr char QTSPARKLE_URL[] = "https://www.strawberrymusicplayer.org/sparkle-macos-x86_64";

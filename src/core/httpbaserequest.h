@@ -27,6 +27,7 @@
 #include <QString>
 #include <QUrl>
 #include <QUrlQuery>
+#include <QNetworkRequest>
 #include <QNetworkReply>
 #include <QSslError>
 #include <QJsonDocument>
@@ -87,6 +88,7 @@ class HttpBaseRequest : public QObject {
   virtual QNetworkReply *CreateGetRequest(const QUrl &url, const bool fake_user_agent_header);
   virtual QNetworkReply *CreateGetRequest(const QUrl &url, const ParamList &params = ParamList(), const bool fake_user_agent_header = false);
   virtual QNetworkReply *CreateGetRequest(const QUrl &url, const QUrlQuery &url_query, const bool fake_user_agent_header = false);
+  QNetworkReply *CreateGetRequestWithoutCredentials(const QUrl &url);
   virtual QNetworkReply *CreatePostRequest(const QUrl &url, const QByteArray &content_type_header, const QByteArray &data);
   virtual QNetworkReply *CreatePostRequest(const QUrl &url, const QUrlQuery &url_query);
   virtual QNetworkReply *CreatePostRequest(const QUrl &url, const ParamList &params);
@@ -104,6 +106,10 @@ class HttpBaseRequest : public QObject {
  protected:
   const SharedPtr<NetworkAccessManager> network_;
   QList<QNetworkReply*> replies_;
+
+ private:
+  void SetAuthorization(QNetworkRequest &network_request) const;
+  QNetworkReply *SendGetRequest(const QNetworkRequest &network_request);
 };
 
 #endif  // HTTPBASEREQUEST_H

@@ -120,11 +120,10 @@ void PlaylistHeader::contextMenuEvent(QContextMenuEvent *e) {
     if      (alignment & Qt::AlignLeft)    action_align_left_->setChecked(true);
     else if (alignment & Qt::AlignHCenter) action_align_center_->setChecked(true);
     else if (alignment & Qt::AlignRight)   action_align_right_->setChecked(true);
-
-    // Show rating lock action only for ratings section
-    action_rating_lock_->setVisible(menu_section_ == static_cast<int>(Playlist::Column::Rating));
-
   }
+
+  // Show rating lock action only for ratings section
+  action_rating_lock_->setVisible(menu_section_ == static_cast<int>(Playlist::Column::Rating));
 
   // Ascending/descending act on the section that was clicked, so they are only available when one was; clearing applies to the playlist as a whole.
   const bool has_section = menu_section_ != -1;

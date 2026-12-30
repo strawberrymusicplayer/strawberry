@@ -53,8 +53,6 @@ class JellyfinRequest : public JellyfinBaseRequest {
 
  Q_SIGNALS:
   void Results(const int id, const SongMap &songs = SongMap(), const QString &error = QString());
-  // Songs received so far, emitted while the request continues, so they can be shown before it has finished.
-  // The songs emitted with Results can differ, for example by pointing to a downloaded album cover.
   void SongsAvailable(const int id, const SongMap &songs);
   void UpdateStatus(const int id, const QString &text);
   void UpdateProgress(const int id, const int max);
@@ -70,7 +68,6 @@ class JellyfinRequest : public JellyfinBaseRequest {
     return query_type_ == Type::SearchArtists || query_type_ == Type::SearchAlbums || query_type_ == Type::SearchSongs;
   }
 
-  // Artists and albums are expanded into their tracks, since only songs can be played.
   bool IsParentQuery() const {
     return query_type_ == Type::FavouriteArtists || query_type_ == Type::FavouriteAlbums || query_type_ == Type::SearchArtists || query_type_ == Type::SearchAlbums;
   }
@@ -79,7 +76,6 @@ class JellyfinRequest : public JellyfinBaseRequest {
     return query_type_ == Type::FavouriteArtists || query_type_ == Type::SearchArtists;
   }
 
-  // The catalog of the streaming view the results are for, none for searches.
   int Catalog() const;
 
   void StartRequests();
@@ -150,7 +146,7 @@ class JellyfinRequest : public JellyfinBaseRequest {
   int album_covers_received_;
 
   SongMap songs_;
-  QHash<QString, QString> parent_names_;  // The names of the artists and albums the songs were loaded for, by ID.
+  QHash<QString, QString> parent_names_;
 };
 
 #endif  // JELLYFINREQUEST_H

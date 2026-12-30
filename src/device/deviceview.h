@@ -80,7 +80,14 @@ class DeviceView : public AutoExpandingTreeView {
   };
   using StorageSongsList = QList<StorageSongs>;
 
-  // Adds the songs to the songs of the storage in the list, there's one entry for each storage.
+  struct DeviceSongs {
+    QModelIndex device_index;
+    SongList songs;
+  };
+  using DeviceSongsList = QList<DeviceSongs>;
+
+  static DeviceSongsList GetDeviceSongs(const MergedProxyModel *merged_model, const QModelIndexList &merged_indexes);
+
   static void AddStorageSongs(StorageSongsList &storage_songs_list, const SharedPtr<MusicStorage> &storage, const SongList &songs);
 
   void Init(const SharedPtr<TaskManager> task_manager,
@@ -93,13 +100,11 @@ class DeviceView : public AutoExpandingTreeView {
   void mouseDoubleClickEvent(QMouseEvent *e) override;
 
  private Q_SLOTS:
-  // Device menu actions
   void Connect();
   void Unmount();
   void Forget();
   void Properties();
 
-  // Collection menu actions
   void Load();
   void AddToPlaylist();
   void OpenInNewPlaylist();

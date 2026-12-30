@@ -21,8 +21,12 @@
 
 #include "gtest_include.h"
 
+#include <QByteArray>
 #include <QString>
 #include <QDir>
+#include <QFile>
+#include <QIODevice>
+#include <QUrl>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 
@@ -129,6 +133,34 @@ TEST_F(ScrobblerCacheTest, FailedWriteIsRetriedOnDestruction) {
 
   ScrobblerCache cache(cache_filename_, nullptr);
   EXPECT_EQ(1, cache.Count());
+
+}
+
+// Regression test: the share URL of a stream was saved with its credentials, and sent to ListenBrainz.
+TEST_F(ScrobblerCacheTest, CredentialsAreRemovedFromSavedShareUrl) {
+
+  {
+    ScrobblerCache cache(cache_filename_, nullptr);
+    Song song = TestSong();
+    song.set_source(Song::Source::Stream);
+    song.set_url(QUrl(u"http://radio.example.com/stream"_s));
+    cache.Add(song, 1700000000);
+  }
+
+  // Add the credentials to the saved URL, like it was saved by earlier versions.
+  QFile file(cache_dir_->filePath(u"scrobblercache.json"_s));
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  QByteArray data = file.readAll();
+  file.close();
+  ASSERT_TRUE(data.contains("http://radio.example.com/stream"));
+  data.replace("http://radio.example.com/stream", "http://user:secret@radio.example.com/stream?token=abc");
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  ASSERT_EQ(data.size(), file.write(data));
+  file.close();
+
+  ScrobblerCache cache(cache_filename_, nullptr);
+  ASSERT_EQ(1, cache.Count());
+  EXPECT_EQ(u"http://radio.example.com/stream"_s, cache.List().first()->metadata.share_url);
 
 }
 

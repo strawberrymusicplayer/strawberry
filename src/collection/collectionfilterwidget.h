@@ -64,16 +64,12 @@ class CollectionFilterWidget : public QWidget {
 
   static QActionGroup *CreateGroupByActions(const QString &saved_groupings_settings_group, QObject *parent);
 
-  void SetFilterHint(const QString &hint);
   void SetApplyFilterToCollection(bool filter_applies_to_model) { filter_applies_to_model_ = filter_applies_to_model; }
   void SetDelayBehaviour(DelayBehaviour behaviour) { delay_behaviour_ = behaviour; }
-  void SetAgeFilterEnabled(bool enabled);
-  void SetGroupByEnabled(bool enabled);
   void ShowInCollection(const QString &search);
 
   QMenu *menu() const { return collection_menu_; }
   void AddMenuAction(QAction *action);
-  // Adds a tool button between the search field and the options button, with the same style and icon size as the options button.
   void AddButton(QToolButton *button);
 
   void SetSettingsGroup(const QString &group);
@@ -116,7 +112,7 @@ class CollectionFilterWidget : public QWidget {
 
  private:
   static QAction *CreateGroupByAction(const QString &text, QObject *parent, const CollectionModel::Grouping grouping);
-  void CheckCurrentGrouping(const CollectionModel::Grouping g);
+  void CheckCurrentGrouping();
 
  private:
   Ui_CollectionFilterWidget *ui_;

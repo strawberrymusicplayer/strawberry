@@ -171,6 +171,7 @@ AlbumCoverImageResult AlbumCoverSearcher::Exec(const QString &artist, const QStr
 
 }
 
+// Cancels loading the images of the results.
 void AlbumCoverSearcher::CancelCoverLoadingTasks() {
 
   // The loader would otherwise still load the images of the previous results, which are not shown anymore.

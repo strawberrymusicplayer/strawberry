@@ -24,8 +24,6 @@
 #include <QByteArray>
 #include <QString>
 
-// Restores an environment variable as it was when this was created, when it goes out of scope, so also when a test assertion fails.
-// The variable is removed again if it was not set.
 class EnvironmentVariableRestorer {
  public:
   explicit EnvironmentVariableRestorer(const char *name);
@@ -37,7 +35,6 @@ class EnvironmentVariableRestorer {
   const QByteArray name_;
   const bool was_set_;
 #ifdef Q_OS_WIN32
-  // The value is kept as a wide character string, since the ANSI code page can't represent all characters.
   const QString value_;
 #else
   const QByteArray value_;

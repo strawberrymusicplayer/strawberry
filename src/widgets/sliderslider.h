@@ -34,14 +34,12 @@ class SliderSlider : public QSlider {
  public:
   explicit SliderSlider(const Qt::Orientation orientation, QWidget *parent, const int max = 0);
 
-  // WARNING non-virtual - and thus only really intended for internal use this is a major flaw in the class presently, however it suits our current needs fine
   int value() const { return adjustValue(QSlider::value()); }
 
   virtual void SetValue(const uint new_value);
   virtual void setValue(int new_value);
 
  Q_SIGNALS:
-  // We emit this when the user has specifically changed the slider so connect to it if valueChanged() is too generic Qt also emits valueChanged(int)
   void SliderReleased(const int);
 
  protected:
@@ -54,7 +52,6 @@ class SliderSlider : public QSlider {
   bool sliding_;
   bool wheeling_;
 
-  /// we flip the value for vertical sliders
   int adjustValue(int v) const;
 
  private:

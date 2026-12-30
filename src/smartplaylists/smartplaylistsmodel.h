@@ -66,7 +66,6 @@ class SmartPlaylistsModel : public SimpleTreeModel<SmartPlaylistsItem> {
   void AddGenerator(PlaylistGeneratorPtr gen);
   void UpdateGenerator(const QModelIndex &idx, PlaylistGeneratorPtr gen);
   void DeleteGenerator(const QModelIndex &idx);
-  // Moves the smart playlist in source_row before the smart playlist in destination_row, or to the end when destination_row is the number of smart playlists.
   bool MoveGenerator(const int source_row, const int destination_row);
   void RestoreDefaults();
 
@@ -86,7 +85,6 @@ class SmartPlaylistsModel : public SimpleTreeModel<SmartPlaylistsItem> {
   static void SaveGenerator(Settings *s, const int i, PlaylistGeneratorPtr generator);
   void ItemFromSmartPlaylist(const Settings &s, const bool notify);
   void WriteDefaultsToSettings(Settings *s, const int start_version, const int start_index);
-  // Writes all the smart playlists to the settings in the order of the model.
   void SaveGenerators();
 
  private:

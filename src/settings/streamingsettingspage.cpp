@@ -43,6 +43,7 @@ StreamingSettingsPage::StreamingSettingsPage(SettingsDialog *dialog, const Share
 
 }
 
+// Returns the service, or nullptr when it's not running.
 SharedPtr<StreamingService> StreamingSettingsPage::streaming_service() const {
 
   return streaming_services_ ? streaming_services_->ServiceBySource(source_) : SharedPtr<StreamingService>();
@@ -55,6 +56,7 @@ bool StreamingSettingsPage::service_running() const {
 
 }
 
+// Returns true when the object is the service which is running, a queued signal can still be received from a service which was removed after it was emitted.
 bool StreamingSettingsPage::IsRunningService(const QObject *object) const {
 
   const SharedPtr<StreamingService> service = streaming_service();
@@ -62,6 +64,7 @@ bool StreamingSettingsPage::IsRunningService(const QObject *object) const {
 
 }
 
+// Sets the widgets which use the service, and connects the service if it's running, called by the subclass after its widgets are set up.
 void StreamingSettingsPage::InitStreamingService(const QList<QWidget*> &service_widgets) {
 
   for (QWidget *widget : service_widgets) {
@@ -83,6 +86,7 @@ void StreamingSettingsPage::InitStreamingService(const QList<QWidget*> &service_
 
 }
 
+// Enables the widgets which use the service when it's running, for the subclass when it enabled them itself.
 void StreamingSettingsPage::UpdateServiceWidgets() {
 
   const bool running = service_running();

@@ -169,7 +169,7 @@ void SpotifyFavoriteRequest::AddFavoritesRequest(const FavoriteType type, const 
     url.setQuery(url_query);
   }
   QNetworkRequest network_request(url);
-  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
   network_request.setHeader(QNetworkRequest::ContentTypeHeader, u"application/x-www-form-urlencoded"_s);
   if (service_->authenticated()) {
     network_request.setRawHeader("Authorization", service_->authorization_header());
@@ -267,7 +267,7 @@ void SpotifyFavoriteRequest::RemoveFavoritesRequest(const FavoriteType type, con
   url_query.addQueryItem(u"ids"_s, ids_list);
   url.setQuery(url_query);
   QNetworkRequest network_request(url);
-  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
   network_request.setHeader(QNetworkRequest::ContentTypeHeader, u"application/x-www-form-urlencoded"_s);
   if (service_->authenticated()) {
     network_request.setRawHeader("Authorization", service_->authorization_header());

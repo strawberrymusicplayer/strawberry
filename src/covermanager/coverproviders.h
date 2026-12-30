@@ -34,8 +34,6 @@
 
 class CoverProvider;
 
-// This is a repository for cover providers.
-// Providers are automatically unregistered from the repository when they are deleted.  The class is thread safe.
 class CoverProviders : public QObject {
   Q_OBJECT
 
@@ -50,7 +48,6 @@ class CoverProviders : public QObject {
 
   CoverProvider *ProviderByName(const QString &name) const;
 
-  // Lets a cover provider register itself in the repository.
   void AddProvider(CoverProvider *provider);
   void RemoveProvider(CoverProvider *provider);
 

@@ -78,13 +78,11 @@ class RadioBrowserService : public RadioService {
   void AbortSearches();
 
   QList<QNetworkReply*> replies_;
-  // Search replies with their task ID, so a new search can abort the previous ones.
   QHash<QNetworkReply*, int> search_replies_;
   QList<int> pending_search_tasks_;
   QUrl server_url_;
   bool server_discovered_;
 
-  // Pending search to execute after server discovery
   struct PendingSearch {
     QString query;
     QString country;

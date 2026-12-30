@@ -5,6 +5,7 @@
    Copyright 2005, Mark Kretschmann <markey@web.de>
    Copyright 2009-2010, David Sansome <davidsansome@gmail.com>
    Copyright 2010, 2014, John Maguire <john.maguire@gmail.com>
+   Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
 
    Strawberry is free software: you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -352,6 +353,7 @@ QColor BlockAnalyzer::EnsureContrast(const QColor &bg, const QColor &fg, int amo
 
 }
 
+// The color the fade bars fade to, a darker color with the hue opposite of the window color.
 QColor BlockAnalyzer::FadeBarColor(const QColor &window_color) {
 
   int h = 0, s = 0, v = 0;

@@ -45,7 +45,6 @@ constexpr char kSystemThemeIcons[] = "system_icons";
 constexpr char kDarkMode[] = "dark_mode";
 constexpr char kUseCustomColorSet[] = "use_custom_color_set";
 
-// Per-QPalette-role custom colors (the "central roles" from https://doc.qt.io/qt-6/qpalette.html).
 constexpr char kColorWindow[] = "color_window";
 constexpr char kColorWindowText[] = "color_window_text";
 constexpr char kColorBase[] = "color_base";

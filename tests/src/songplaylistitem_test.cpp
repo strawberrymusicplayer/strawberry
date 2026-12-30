@@ -86,5 +86,58 @@ TEST_P(SongPlaylistItemTest, Url) {
   EXPECT_EQ(expected, item_->OriginalUrl());
 }
 
+// Regression test: when the metadata of a playing song was fetched from the streaming service, the stream URL and the file type which were loaded for playing were lost.
+TEST(PlaylistItemTest, UpdateStreamMetadataKeepsStreamUrlAndFiletype) {
+
+  Song song(Song::Source::Qobuz);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl(u"qobuz:123"_s));
+  song.set_filetype(Song::FileType::Stream);
+  const PlaylistItemPtr item = PlaylistItem::NewFromSong(song);
+
+  Song playing_song = song;
+  playing_song.set_stream_url(QUrl(u"https://example.com/stream"_s));
+  playing_song.set_filetype(Song::FileType::FLAC);
+  playing_song.set_samplerate(96000);
+  item->SetStreamMetadata(playing_song);
+
+  song.set_title(u"New title"_s);
+  item->SetOriginalMetadata(song);
+  item->UpdateStreamMetadata(song);
+
+  EXPECT_EQ(u"New title"_s, item->EffectiveMetadata().title());
+  EXPECT_EQ(Song::FileType::FLAC, item->EffectiveMetadata().filetype());
+  EXPECT_EQ(96000, item->EffectiveMetadata().samplerate());
+  EXPECT_EQ(QUrl(u"https://example.com/stream"_s), item->EffectiveUrl());
+
+  // The original metadata, which is saved in the playlist, doesn't get them.
+  EXPECT_EQ(Song::FileType::Stream, item->OriginalMetadata().filetype());
+  EXPECT_TRUE(item->OriginalMetadata().stream_url().isEmpty());
+
+}
+
+TEST(PlaylistItemTest, UpdateStreamMetadataUsesNewStreamUrlAndFiletype) {
+
+  Song song(Song::Source::Qobuz);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl(u"qobuz:123"_s));
+  song.set_filetype(Song::FileType::FLAC);
+  song.set_stream_url(QUrl(u"https://example.com/stream"_s));
+  const PlaylistItemPtr item = PlaylistItem::NewFromSong(song);
+  item->SetStreamMetadata(song);
+
+  song.set_filetype(Song::FileType::MPEG);
+  song.set_stream_url(QUrl(u"https://example.com/new"_s));
+  item->UpdateStreamMetadata(song);
+  EXPECT_EQ(Song::FileType::MPEG, item->EffectiveMetadata().filetype());
+  EXPECT_EQ(QUrl(u"https://example.com/new"_s), item->EffectiveUrl());
+
+  // The stream URL is not kept for another URL.
+  song.set_url(QUrl(u"qobuz:456"_s));
+  song.set_stream_url(QUrl());
+  item->UpdateStreamMetadata(song);
+  EXPECT_EQ(QUrl(u"qobuz:456"_s), item->EffectiveUrl());
+
+}
 
 }  // namespace

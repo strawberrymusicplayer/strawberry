@@ -44,7 +44,6 @@ class LineEdit : public QLineEdit, public ExtendedEditor {
  public:
   explicit LineEdit(QWidget *parent = nullptr);
 
-  // ExtendedEditor
   void set_enabled(bool enabled) override { QLineEdit::setEnabled(enabled); }
   void set_font(const QFont &font) override { QLineEdit::setFont(font); }
 

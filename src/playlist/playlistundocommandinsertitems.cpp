@@ -44,6 +44,8 @@ void PlaylistUndoCommandInsertItems::undo() {
 
 }
 
+// When load is async, items have already been pushed, so we need to update them.
+// Replaces the old items with the new (completely loaded) items, matched by the item itself, not the URL, which items such as the tracks of a CUE sheet share.
 void PlaylistUndoCommandInsertItems::ReplaceItems(const QHash<const PlaylistItem*, PlaylistItemPtr> &replacements) {
 
   for (PlaylistItemPtr &item : items_) {

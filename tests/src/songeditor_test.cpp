@@ -53,6 +53,8 @@
 #include <QDialogButtonBox>
 
 #include "includes/shared_ptr.h"
+#include "constants/coverssettings.h"
+#include "core/settings.h"
 #include "core/song.h"
 #include "utilities/imageutils.h"
 #include "tagger/taggerclient.h"
@@ -62,6 +64,7 @@
 #include "lyrics/lyricssearchrequest.h"
 #include "lyrics/lyricssearchresult.h"
 #include "widgets/lineedit.h"
+#include "widgets/spinbox.h"
 #include "widgets/textedit.h"
 #include "core/memorydatabase.h"
 #include "core/taskmanager.h"
@@ -701,6 +704,33 @@ TEST_F(SongEditorTest, CompleteLyricsOnlyForMissingLyrics) {
 
 }
 
+// Regression test: the dates of a stream, which has none, were shown as 1970.
+TEST_F(SongEditorTest, TagEditorShowsUnknownDates) {
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, -1);
+  song.set_url(QUrl(u"http://radio.example.com/stream"_s));
+  song.set_mtime(0);
+  song.set_ctime(0);
+  ASSERT_TRUE(song.IsEditable());
+
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  ASSERT_TRUE(editor.SetSongs(SongList() << song));
+  ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 1; }));
+
+  const QLabel *mtime = editor.findChild<QLabel*>(u"mtime"_s);
+  const QLabel *ctime = editor.findChild<QLabel*>(u"ctime"_s);
+  ASSERT_NE(nullptr, mtime);
+  ASSERT_NE(nullptr, ctime);
+  EXPECT_EQ(u"Unknown"_s, mtime->text());
+  EXPECT_EQ(u"Unknown"_s, ctime->text());
+
+  // The tag completers load their models from the collection backend in the background, wait for them before the backend is deleted.
+  QThreadPool::globalInstance()->waitForDone();
+
+}
+
 // Regression test: making the tag editor wider made the change art button wider and moved the summary to the right of the cover.
 TEST_F(SongEditorTest, TagEditorCoverAreaKeepsSizeWhenWider) {
 
@@ -784,6 +814,56 @@ TEST_F(SongEditorTest, LyricsEditorKeepsCollectionChangesWhenSavingLyrics) {
   EXPECT_EQ(1, collection_songs.first().playcount());
   // Only the lyrics were saved, not the synchronized lyrics.
   EXPECT_EQ(u"[00:01.00]Other synced lyrics"_s, collection_songs.first().synced_lyrics());
+
+}
+
+// Regression test: saving in the tag editor saved the whole song as it was when the dialog was opened to the collection, so the playcount and rating from when the dialog was open were lost.
+TEST_F(SongEditorTest, TagEditorKeepsCollectionChangesWhenSavingTags) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  Song song = CreateSong(temp_dir);
+  ASSERT_TRUE(song.IsEditable());
+
+  // Add the song to the collection.
+  collection_backend_->AddDirectory(temp_dir.path());
+  song.set_source(Song::Source::Collection);
+  song.set_directory_id(1);
+  collection_backend_->AddOrUpdateSongs(SongList() << song);
+  const SongList collection_songs = collection_backend_->GetAllSongs();
+  ASSERT_EQ(1, collection_songs.count());
+  song = collection_songs.first();
+  ASSERT_EQ(0U, song.playcount());
+
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  ASSERT_TRUE(editor.SetSongs(SongList() << song));
+  ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 1; }));
+
+  // The song is played and rated while the editor is open.
+  collection_backend_->IncrementPlayCount(song.id());
+  collection_backend_->UpdateSongRating(song.id(), 0.8F);
+
+  LineEdit *title = editor.findChild<LineEdit*>(u"title"_s);
+  ASSERT_NE(nullptr, title);
+  title->setText(u"New title"_s);
+
+  QSignalSpy spy_accepted(&editor, &QDialog::accepted);
+  QSignalSpy spy_error(&editor, &SongEditor::Error);
+  QSignalSpy spy_songs_changed(&*collection_backend_, &CollectionBackend::SongsChanged);
+  editor.accept();
+  ASSERT_TRUE(WaitFor([&spy_accepted]() { return spy_accepted.count() > 0; }));
+  ASSERT_TRUE(WaitFor([&spy_songs_changed]() { return spy_songs_changed.count() > 0; }));
+  EXPECT_EQ(0, spy_error.count());
+
+  const Song saved_song = collection_backend_->GetSongById(song.id());
+  EXPECT_EQ(u"New title"_s, saved_song.title());
+  EXPECT_EQ(1U, saved_song.playcount());
+  EXPECT_GT(saved_song.lastplayed(), 0);
+  EXPECT_FLOAT_EQ(0.8F, saved_song.rating());
+
+  // The tag completers load their models from the collection backend in the background, wait for them before the backend is deleted.
+  QThreadPool::globalInstance()->waitForDone();
 
 }
 
@@ -1246,6 +1326,106 @@ TEST_F(SongEditorTest, TagEditorDeletesEmbeddedCoverOfOtherSongsOfAlbum) {
 
 }
 
+// A new cover is only set for the disc of the selected song, discs with different covers get their own cover files, in the album directory with a filename from the pattern the same cover is only saved once.
+TEST_F(SongEditorTest, TagEditorSavesCoverForDiscs) {
+
+  // The cover files are saved in the image cache, which is only redirected for the tests on Linux and BSD, keep them out of the users own cache on Windows and macOS.
+  QStandardPaths::setTestModeEnabled(true);
+  const auto restore_settings = qScopeGuard([]() {
+    QStandardPaths::setTestModeEnabled(false);
+    Settings().remove(QLatin1String(CoversSettings::kSettingsGroup));
+  });
+
+  struct TestCase {
+    CoverOptions::CoverType cover_type;
+    bool different_covers;
+  };
+  const QList<TestCase> test_cases = { { CoverOptions::CoverType::Cache, true }, { CoverOptions::CoverType::Album, true }, { CoverOptions::CoverType::Album, false } };
+  for (const TestCase &test_case : test_cases) {
+    const CoverOptions::CoverType cover_type = test_case.cover_type;
+    {
+      Settings s;
+      s.beginGroup(CoversSettings::kSettingsGroup);
+      s.setValue(CoversSettings::kSaveType, static_cast<int>(cover_type));
+      s.setValue(CoversSettings::kSaveFilename, static_cast<int>(CoverOptions::CoverFilename::Pattern));
+      s.setValue(CoversSettings::kSaveOverwrite, false);
+      s.endGroup();
+    }
+
+    QTemporaryDir temp_dir;
+    ASSERT_TRUE(temp_dir.isValid());
+    // Two songs of the first disc, and one song of the second disc.
+    const QList<int> discs = QList<int>() << 1 << 1 << 2;
+    SongList songs;
+    for (int i = 0; i < discs.count(); ++i) {
+      Song song = CreateSong(temp_dir, u"%1.mp3"_s.arg(i));
+      ASSERT_TRUE(song.IsEditable());
+      song.set_source(Song::Source::Collection);
+      songs << song;
+    }
+
+    SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+    TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+    ASSERT_TRUE(editor.SetSongs(songs));
+    ASSERT_TRUE(WaitFor([&editor, &songs]() { return editor.songs().count() == songs.count(); }));
+    QListWidget *song_list = nullptr;
+    const QList<QListWidget*> song_lists = editor.findChildren<QListWidget*>(u"song_list"_s);
+    for (QListWidget *list : song_lists) {
+      if (list->window() == &editor) song_list = list;
+    }
+    ASSERT_NE(nullptr, song_list);
+    SpinBox *disc = editor.findChild<SpinBox*>(u"disc"_s);
+    ASSERT_NE(nullptr, disc);
+    QCheckBox *checkbox_embedded_cover = editor.findChild<QCheckBox*>(u"checkbox_embedded_cover"_s);
+    ASSERT_NE(nullptr, checkbox_embedded_cover);
+
+    for (int i = 0; i < discs.count(); ++i) {
+      song_list->clearSelection();
+      song_list->item(i)->setSelected(true);
+      disc->setValue(discs.at(i));
+      ASSERT_EQ(discs.at(i), editor.songs().value(i).disc());
+    }
+    const auto cover_size = [&discs, &test_case](const int i) { return QSize(test_case.different_covers ? 30 + discs.at(i) : 30, 20); };
+    // Setting the cover for the first song also sets it for the other song of the first disc.
+    for (const int i : {0, 2}) {
+      song_list->clearSelection();
+      song_list->item(i)->setSelected(true);
+      QImage cover(cover_size(i), QImage::Format_RGB32);
+      cover.fill(Qt::blue);
+      ASSERT_NO_FATAL_FAILURE(DropImageOnCover(&editor, cover));
+    }
+    checkbox_embedded_cover->setChecked(false);
+
+    QSignalSpy spy_accepted(&editor, &QDialog::accepted);
+    editor.accept();
+    ASSERT_TRUE(WaitFor([&spy_accepted]() { return spy_accepted.count() > 0; }));
+
+    const SongList saved_songs = editor.songs();
+    ASSERT_EQ(discs.count(), saved_songs.count());
+    EXPECT_EQ(saved_songs.at(0).art_manual(), saved_songs.at(1).art_manual());
+    for (int i = 0; i < discs.count(); ++i) {
+      QImage saved_cover;
+      EXPECT_TRUE(saved_cover.load(saved_songs.at(i).art_manual().toLocalFile())) << i;
+      EXPECT_EQ(cover_size(i), saved_cover.size()) << i;
+    }
+
+    const QStringList album_covers = QDir(temp_dir.path()).entryList(QStringList() << u"*.jpg"_s, QDir::Files);
+    if (cover_type == CoverOptions::CoverType::Cache) {
+      EXPECT_NE(saved_songs.at(0).art_manual(), saved_songs.at(2).art_manual());
+      EXPECT_TRUE(album_covers.isEmpty()) << album_covers.join(u", "_s).toStdString();
+      for (const Song &song : saved_songs) {
+        QFile::remove(song.art_manual().toLocalFile());
+      }
+    }
+    else {
+      EXPECT_EQ(test_case.different_covers, saved_songs.at(0).art_manual() != saved_songs.at(2).art_manual());
+      EXPECT_EQ(test_case.different_covers ? 2 : 1, album_covers.count()) << album_covers.join(u", "_s).toStdString();
+    }
+    QThreadPool::globalInstance()->waitForDone();
+  }
+
+}
+
 // Regression test: a new cover saved for one album could be saved to the cover file which was deleted for another album, and then the new cover was deleted.
 TEST_F(SongEditorTest, TagEditorKeepsNewCoverSavedToDeletedCoverFile) {
 
@@ -1266,7 +1446,7 @@ TEST_F(SongEditorTest, TagEditorKeepsNewCoverSavedToDeletedCoverFile) {
   // The new cover of the first song is saved to the same file as the cover of the second song, the covers are saved in the album cover cache by default.
   CoverOptions cover_options;
   cover_options.cover_type = CoverOptions::CoverType::Cache;
-  const QString cover_filename = CoverUtils::CoverFilePath(cover_options, new_cover_song.source(), new_cover_song.effective_albumartist(), new_cover_song.album(), QString(), QString(), QUrl(), u"jpg"_s);
+  const QString cover_filename = CoverUtils::CoverFilePath(cover_options, new_cover_song.source(), new_cover_song.effective_albumartist(), new_cover_song.album(), new_cover_song.disc(), QString(), QString(), QUrl(), u"jpg"_s);
   QImage image(8, 8, QImage::Format_RGB32);
   image.fill(Qt::red);
   ASSERT_TRUE(image.save(cover_filename, "JPG"));

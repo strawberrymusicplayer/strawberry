@@ -18,6 +18,8 @@
  */
 
 #include <atomic>
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <thread>
 
@@ -42,6 +44,7 @@
 #include <QThreadPool>
 #include <QTimer>
 #include <QString>
+#include <QTimeLine>
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
@@ -89,6 +92,40 @@ class GstEngineTest {
 
   static void SetFadeoutDuration(GstEngine &engine, const qint64 nanosec) { engine.fadeout_duration_nanosec_ = nanosec; }
   static qsizetype FadingOutPipelines(const GstEngine &engine) { return engine.fadeout_pipelines_.count(); }
+  static double FadingOutBalance(const GstEngine &engine) {
+    gfloat panorama = -2.0F;
+    g_object_get(G_OBJECT(engine.fadeout_pipelines_.first()->audiopanorama_), "panorama", &panorama, nullptr);
+    return static_cast<double>(panorama);
+  }
+  static double FadingOutEqualizerPreamp(const GstEngine &engine) {
+    gdouble volume = -1.0;
+    g_object_get(G_OBJECT(engine.fadeout_pipelines_.first()->equalizer_preamp_), "volume", &volume, nullptr);
+    return volume;
+  }
+  static double FadingOutEqualizerGain(const GstEngine &engine, const guint band) {
+    gdouble gain = -100.0;
+    GObject *object = gst_child_proxy_get_child_by_index(GST_CHILD_PROXY(engine.fadeout_pipelines_.first()->equalizer_), band);
+    if (!object) return gain;
+    g_object_get(object, "gain", &gain, nullptr);
+    g_object_unref(object);
+    return gain;
+  }
+  static void SetLoudnessNormalization(GstEngine &engine, const double target_level_lufs) {
+    engine.ebur128_loudness_normalization_ = true;
+    engine.ebur128_target_level_lufs_ = target_level_lufs;
+  }
+  // The volume of the element for the loudness normalization.
+  static double LoudnessNormalizingVolume(const GstEngine &engine) {
+    gdouble volume = -1.0;
+    g_object_get(G_OBJECT(engine.current_pipeline_->volume_ebur128_), "volume", &volume, nullptr);
+    return volume;
+  }
+  // Like with GStreamer before 1.24, where the volume element has no "volume-full-range" property.
+  static void DisableVolumeFullRange(GstEngine &engine) { engine.current_pipeline_->volume_full_range_support_ = false; }
+  static void SetFadeoutPauseEnabled(GstEngine &engine, const bool enabled) { engine.fadeout_pause_enabled_ = enabled; }
+  // The volume in percent and mute of the pipeline which is fading out.
+  static uint FadingOutVolume(const GstEngine &engine) { return engine.fadeout_pipelines_.first()->volume_percent_.load(); }
+  static bool FadingOutMuted(const GstEngine &engine) { return engine.fadeout_pipelines_.first()->muted_.load(); }
   static qsizetype OldPipelines(const GstEngine &engine) { return engine.old_pipelines_.count(); }
   // Finishes the fade outs like when the faders finished.
   static void FinishFadeouts(GstEngine &engine) {
@@ -100,8 +137,25 @@ class GstEngineTest {
   static bool FadingOutToPause(const GstEngine &engine) { return engine.fadeout_pause_pipeline_ != nullptr; }
   // Whether the pipeline is faded in when it's unpaused.
   static bool HasFadedOutToPause(const GstEngine &engine) { return engine.has_faded_out_to_pause_; }
+  // The volume of the fader, and whether it's fading in.
+  static double FaderVolume(const GstEngine &engine) {
+    gdouble volume = -1.0;
+    g_object_get(G_OBJECT(engine.current_pipeline_->volume_fading_), "volume", &volume, nullptr);
+    return volume;
+  }
+  static bool FadingIn(const GstEngine &engine) { return engine.current_pipeline_->fader_ && engine.current_pipeline_->fader_->direction() == QTimeLine::Forward; }
+  static void SetFadeoutPauseDuration(GstEngine &engine, const qint64 nanosec) { engine.fadeout_pause_duration_nanosec_ = nanosec; }
+  // Moves the fader to the time, like when it was running until then.
+  static void SetFaderTime(const GstEngine &engine, const int msec) { engine.current_pipeline_->fader_->setCurrentTime(msec); }
   // Finishes the fade out to pause like when the fader finished.
   static void FinishFadeoutPause(GstEngine &engine) { engine.FadeoutPauseFinished(); }
+  static void SetNetworkSettings(GstEngine &engine, const bool strict_ssl_enabled, const QString &proxy_address, const QString &proxy_user, const QString &proxy_pass) {
+    engine.strict_ssl_enabled_ = strict_ssl_enabled;
+    engine.proxy_address_ = proxy_address;
+    engine.proxy_authentication_ = !proxy_user.isEmpty();
+    engine.proxy_user_ = proxy_user;
+    engine.proxy_pass_ = proxy_pass;
+  }
   static GstDiscoverer *Discoverer(const GstEngine &engine) { return engine.discoverer_; }
   // Sets the state like a state changed message does, the test file would finish playing before it could be paused.
   static void SetPipelinePlaying(GstEngine &engine) { engine.current_pipeline_->current_state_ = GST_STATE_PLAYING; }
@@ -502,6 +556,7 @@ class GstEngineTest {
   // The pipeline is finished and removed when the track played to the end.
   static int QueuedSeeks(const GstEngine &engine) { return engine.current_pipeline_->queued_seeks_.load(); }
   static bool PendingStateFromBuffering(const GstEngine &engine) { return engine.current_pipeline_->pending_state_from_buffering_.load(); }
+  static void PipelineError(GstEngine &engine, const int domain, const int error_code) { engine.HandlePipelineError(engine.current_pipeline_->id(), domain, error_code, u"Error"_s, QString()); }
   static bool HasPipeline(const GstEngine &engine) { return engine.current_pipeline_ != nullptr; }
   static GstEnginePipelinePtr CurrentPipeline(const GstEngine &engine) { return engine.current_pipeline_; }
 
@@ -575,7 +630,7 @@ class GstEngineFadingTest : public ::testing::Test {
 
   }
 
-  // Stopping the discoverer while it's discovering can deadlock in GStreamer, so wait for it before the engine is deleted.
+  // The discoverer is only stopped while it's discovering in the test for that.
   void TearDown() override {
     WaitFor([this]() { return !discovering_; });
     // The pipeline is set to NULL when it is deleted, which deadlocks in playbin3 while it prerolls.
@@ -679,6 +734,154 @@ TEST_F(GstEngineFadingTest, AboutToFinishOfReplacedPipelineIsIgnored) {
 }
 
 // Fading out needs the pipeline to be built while fading was enabled.
+// Regression test: the stream discoverer ignored the proxy and strict SSL settings, so it connected directly, and failed for servers which can be played.
+TEST_F(GstEngineFadingTest, DiscovererUsesNetworkSettings) {
+
+  GstElement *source = gst_element_factory_make("souphttpsrc", nullptr);
+  if (!source) {
+    GTEST_SKIP() << "souphttpsrc is not available";
+  }
+  gst_object_ref_sink(source);
+  const auto cleanup = qScopeGuard([source]() { gst_object_unref(source); });
+
+  for (const bool strict_ssl_enabled : {false, true}) {
+    GstEngineTest::SetNetworkSettings(*engine_, strict_ssl_enabled, u"127.0.0.1:3128"_s, u"user"_s, u"pass"_s);
+    ASSERT_TRUE(Load());
+    ASSERT_NE(nullptr, GstEngineTest::Discoverer(*engine_));
+
+    g_signal_emit_by_name(GstEngineTest::Discoverer(*engine_), "source-setup", source);
+
+    gboolean strict_ssl = FALSE;
+    gchar *proxy = nullptr;
+    gchar *proxy_user = nullptr;
+    gchar *proxy_pass = nullptr;
+    g_object_get(source, "ssl-strict", &strict_ssl, "proxy", &proxy, "proxy-id", &proxy_user, "proxy-pw", &proxy_pass, nullptr);
+    EXPECT_EQ(strict_ssl_enabled, strict_ssl == TRUE);
+    EXPECT_TRUE(QByteArray(proxy).contains("127.0.0.1:3128")) << QByteArray(proxy).toStdString();
+    EXPECT_STREQ("user", proxy_user);
+    EXPECT_STREQ("pass", proxy_pass);
+    g_free(proxy);
+    g_free(proxy_user);
+    g_free(proxy_pass);
+  }
+
+}
+
+namespace {
+
+struct StreamingThread {
+  static void SourceSetup(GstDiscoverer *discoverer, GstElement *source, gpointer self) {
+    Q_UNUSED(discoverer)
+    GstObject *decodebin = gst_element_get_parent(source);
+    g_signal_connect(G_OBJECT(decodebin), "pad-added", G_CALLBACK(PadAdded), self);
+    gst_object_unref(decodebin);
+  }
+
+  static void PadAdded(GstElement *element, GstPad *pad, gpointer self) {
+    Q_UNUSED(element)
+    Q_UNUSED(pad)
+    StreamingThread *instance = static_cast<StreamingThread*>(self);
+    instance->pad_added.release();
+    instance->engine_deleted.acquire();
+    QThread::msleep(100);
+  }
+
+  QSemaphore pad_added;
+  QSemaphore engine_deleted;
+};
+
+}  // namespace
+
+// Regression test: deleting the engine while a stream was being discovered deadlocked in gst_discoverer_stop(), so Strawberry didn't quit.
+TEST_F(GstEngineFadingTest, EngineIsDeletedWhileDiscovering) {
+
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(WaitFor([this]() { return !discovering_; }));
+  ASSERT_NE(nullptr, GstEngineTest::Discoverer(*engine_));
+
+  // Keeps the streaming thread of the discoverer in the pad added signal until the engine is being deleted.
+  StreamingThread streaming_thread;
+  g_signal_connect(G_OBJECT(GstEngineTest::Discoverer(*engine_)), "source-setup", G_CALLBACK(StreamingThread::SourceSetup), &streaming_thread);
+
+  ASSERT_TRUE(Load());
+  const bool pad_added = WaitFor([&streaming_thread]() { return streaming_thread.pad_added.available() > 0; });
+  EXPECT_TRUE(pad_added);
+  EXPECT_TRUE(GstEngineTest::WaitForPreroll(*engine_));
+
+  streaming_thread.engine_deleted.release();
+  engine_.reset();
+  discovering_ = false;
+
+}
+
+// Regression test: the stream discoverer always used the default CD device, also when the CD is in another one.
+TEST_F(GstEngineFadingTest, DiscovererUsesCDDevice) {
+
+  GstElement *source = gst_element_factory_make("cdiocddasrc", nullptr);
+  if (!source) {
+    source = gst_element_factory_make("cdparanoiasrc", nullptr);
+  }
+  if (!source) {
+    GTEST_SKIP() << "There is no CD source available";
+  }
+  gst_object_ref_sink(source);
+  const auto cleanup = qScopeGuard([source]() { gst_object_unref(source); });
+
+  url_ = QUrl(u"cdda:///dev/strawberry-test/1"_s);
+  ASSERT_TRUE(Load());
+  ASSERT_NE(nullptr, GstEngineTest::Discoverer(*engine_));
+
+  g_signal_emit_by_name(GstEngineTest::Discoverer(*engine_), "source-setup", source);
+
+  gchar *device = nullptr;
+  g_object_get(source, "device", &device, nullptr);
+  EXPECT_STREQ("/dev/strawberry-test", device);
+  g_free(device);
+
+}
+
+// Regression test: a missing plugin always stopped playback, also when it's set to continue with the next song on errors.
+TEST_F(GstEngineFadingTest, MissingPluginIsAnErrorForTheSong) {
+
+  int invalid_songs = 0;
+  int fatal_errors = 0;
+  QObject::connect(&*engine_, &EngineBase::InvalidSongRequested, &*engine_, [&invalid_songs]() { ++invalid_songs; });
+  QObject::connect(&*engine_, &EngineBase::FatalError, &*engine_, [&fatal_errors]() { ++fatal_errors; });
+
+  ASSERT_TRUE(Load());
+  GstEngineTest::PipelineError(*engine_, static_cast<int>(GST_CORE_ERROR), GST_CORE_ERROR_MISSING_PLUGIN);
+  EXPECT_EQ(1, invalid_songs);
+  EXPECT_EQ(0, fatal_errors);
+
+  ASSERT_TRUE(Load());
+  GstEngineTest::PipelineError(*engine_, static_cast<int>(GST_CORE_ERROR), GST_CORE_ERROR_STATE_CHANGE);
+  EXPECT_EQ(1, invalid_songs);
+  EXPECT_EQ(1, fatal_errors);
+
+}
+
+// Regression test: an infinite loudness, or a gain above the maximum volume, was refused by the volume element, which kept the gain of the previous track after a gapless transition.
+TEST_F(GstEngineFadingTest, LoudnessNormalizationDoesNotKeepGainOfPreviousTrack) {
+
+  GstEngineTest::SetLoudnessNormalization(*engine_, -23.0);
+  ASSERT_TRUE(engine_->Load(url_, url_, EngineBase::TrackChangeType::Manual, false, 0, 0, -3.0));
+  EXPECT_NEAR(0.1, GstEngineTest::LoudnessNormalizingVolume(*engine_), 0.0001);
+
+  // The pipeline already has the URL, like after a gapless transition.
+  for (const double loudness_lufs : {-std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()}) {
+    ASSERT_TRUE(engine_->Load(url_, url_, EngineBase::TrackChangeType::Auto, false, 0, 0, -3.0));
+    ASSERT_TRUE(engine_->Load(url_, url_, EngineBase::TrackChangeType::Auto, false, 0, 0, loudness_lufs));
+    EXPECT_NEAR(1.0, GstEngineTest::LoudnessNormalizingVolume(*engine_), 0.0001);
+  }
+
+  GstEngineTest::DisableVolumeFullRange(*engine_);
+  ASSERT_TRUE(engine_->Load(url_, url_, EngineBase::TrackChangeType::Auto, false, 0, 0, -3.0));
+  EXPECT_NEAR(0.1, GstEngineTest::LoudnessNormalizingVolume(*engine_), 0.0001);
+  ASSERT_TRUE(engine_->Load(url_, url_, EngineBase::TrackChangeType::Auto, false, 0, 0, -63.0));
+  EXPECT_NEAR(10.0, GstEngineTest::LoudnessNormalizingVolume(*engine_), 0.0001);
+
+}
+
 TEST_F(GstEngineFadingTest, StopFadesOutPipelineWithFadingElement) {
 
   GstEngineTest::SetFadingEnabled(*engine_, true);
@@ -714,6 +917,90 @@ TEST_F(GstEngineFadingTest, CrossfadeFadesOutPipelineWithFadingElement) {
 }
 
 // Regression test: when Strawberry was quit during a crossfade, it exited while the previous track was still fading out, since the engine reported that all pipelines were finished when the current pipeline was finished.
+// Regression test: the volume and mute were only set for the current track, the previous track was still heard while it faded out.
+TEST_F(GstEngineFadingTest, VolumeAndMuteAreSetForPipelineFadingOut) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  GstEngineTest::SetFadeoutDuration(*engine_, 60 * kNsecPerSec);
+  engine_->SetVolume(80);
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(Load());
+  ASSERT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
+  EXPECT_EQ(80, GstEngineTest::FadingOutVolume(*engine_));
+  EXPECT_FALSE(GstEngineTest::FadingOutMuted(*engine_));
+
+  engine_->SetVolume(30);
+  EXPECT_EQ(30, GstEngineTest::FadingOutVolume(*engine_));
+
+  engine_->SetMute(true);
+  EXPECT_TRUE(GstEngineTest::FadingOutMuted(*engine_));
+
+  engine_->SetMute(false);
+  EXPECT_FALSE(GstEngineTest::FadingOutMuted(*engine_));
+
+}
+
+// Regression test: the equalizer and balance were only set for the current track, the previous track was still heard with the old settings while it faded out.
+TEST_F(GstEngineFadingTest, EqualizerAndBalanceAreSetForPipelineFadingOut) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  GstEngineTest::SetFadeoutDuration(*engine_, 60 * kNsecPerSec);
+  engine_->SetStereoBalancerEnabled(true);
+  engine_->SetEqualizerEnabled(true);
+  engine_->SetEqualizerParameters(0, QList<int>(10, 0));
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(Load());
+  ASSERT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
+  EXPECT_DOUBLE_EQ(0.0, GstEngineTest::FadingOutBalance(*engine_));
+  EXPECT_DOUBLE_EQ(1.0, GstEngineTest::FadingOutEqualizerPreamp(*engine_));
+  EXPECT_DOUBLE_EQ(0.0, GstEngineTest::FadingOutEqualizerGain(*engine_, 3));
+
+  engine_->SetStereoBalance(-0.5F);
+  EXPECT_DOUBLE_EQ(-0.5, GstEngineTest::FadingOutBalance(*engine_));
+
+  // -100 is -24 dB, and 100 is +12 dB.
+  engine_->SetEqualizerParameters(-100, QList<int>(10, 100));
+  EXPECT_NEAR(std::pow(10.0, -24.0 / 20.0), GstEngineTest::FadingOutEqualizerPreamp(*engine_), 1e-6);
+  EXPECT_NEAR(12.0, GstEngineTest::FadingOutEqualizerGain(*engine_, 3), 1e-6);
+
+  engine_->SetEqualizerEnabled(false);
+  EXPECT_DOUBLE_EQ(1.0, GstEngineTest::FadingOutEqualizerPreamp(*engine_));
+  EXPECT_DOUBLE_EQ(0.0, GstEngineTest::FadingOutEqualizerGain(*engine_, 3));
+
+  engine_->SetStereoBalancerEnabled(false);
+  EXPECT_DOUBLE_EQ(0.0, GstEngineTest::FadingOutBalance(*engine_));
+
+}
+
+// Regression test: the previous track was still playing while it faded out when playback was paused.
+TEST_F(GstEngineFadingTest, PauseStopsPipelineFadingOut) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  GstEngineTest::SetFadeoutDuration(*engine_, 60 * kNsecPerSec);
+
+  for (const bool fadeout_pause : {false, true}) {
+    GstEngineTest::SetFadeoutPauseEnabled(*engine_, fadeout_pause);
+    ASSERT_TRUE(Load());
+    ASSERT_TRUE(Load());
+    ASSERT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
+
+    GstEngineTest::SetPipelinePlaying(*engine_);
+    engine_->Pause();
+    if (fadeout_pause) {
+      // Both are fading out.
+      EXPECT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
+      GstEngineTest::FinishFadeoutPause(*engine_);
+    }
+    EXPECT_EQ(0, GstEngineTest::FadingOutPipelines(*engine_));
+    EXPECT_TRUE(GstEngineTest::HasPipeline(*engine_));
+    EXPECT_TRUE(WaitFor([this]() { return GstEngineTest::OldPipelines(*engine_) == 0; }));
+
+    engine_->Stop(true);
+    EXPECT_EQ(0, GstEngineTest::FadingOutPipelines(*engine_));
+  }
+
+}
+
 TEST_F(GstEngineFadingTest, FinishedIsEmittedAfterCrossfadeFadeOut) {
 
   GstEngineTest::SetFadingEnabled(*engine_, true);
@@ -842,6 +1129,48 @@ TEST_F(GstEngineFadingTest, UnpauseAfterFadeOutToPauseFadesIn) {
   engine_->Unpause();
 
   EXPECT_FALSE(GstEngineTest::HasFadedOutToPause(*engine_));
+
+}
+
+// Regression test: resuming while the track faded out to pause was ignored, and the track was paused when it had faded out.
+TEST_F(GstEngineFadingTest, UnpauseDuringFadeOutToPauseFadesInAgain) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  GstEngineTest::SetFadeoutPauseDuration(*engine_, 10 * kNsecPerSec);
+  ASSERT_TRUE(Load());
+  GstEngineTest::SetPipelinePlaying(*engine_);
+
+  QList<EngineBase::State> states;
+  QObject::connect(&*engine_, &EngineBase::StateChanged, &*engine_, [&states](const EngineBase::State state) { states << state; });
+
+  // The state is paused right away, so the play and pause buttons and the media keys resume the track.
+  engine_->Pause();
+  ASSERT_TRUE(GstEngineTest::FadingOutToPause(*engine_));
+  EXPECT_EQ(EngineBase::State::Paused, engine_->state());
+
+  // Pausing again changes nothing.
+  engine_->Pause();
+  EXPECT_TRUE(GstEngineTest::FadingOutToPause(*engine_));
+
+  GstEngineTest::SetFaderTime(*engine_, 6000);
+  EXPECT_NEAR(0.6, GstEngineTest::FaderVolume(*engine_), 0.05);
+
+  engine_->Unpause();
+  EXPECT_FALSE(GstEngineTest::FadingOutToPause(*engine_));
+  EXPECT_FALSE(GstEngineTest::HasFadedOutToPause(*engine_));
+  EXPECT_TRUE(GstEngineTest::FadingIn(*engine_));
+  EXPECT_NEAR(0.6, GstEngineTest::FaderVolume(*engine_), 0.05);
+  EXPECT_EQ(EngineBase::State::Playing, engine_->state());
+
+  // It can be paused again while it fades in.
+  engine_->Pause();
+  EXPECT_TRUE(GstEngineTest::FadingOutToPause(*engine_));
+  EXPECT_FALSE(GstEngineTest::FadingIn(*engine_));
+  GstEngineTest::FinishFadeoutPause(*engine_);
+  EXPECT_FALSE(GstEngineTest::FadingOutToPause(*engine_));
+  EXPECT_TRUE(GstEngineTest::HasFadedOutToPause(*engine_));
+
+  EXPECT_EQ(QList<EngineBase::State>() << EngineBase::State::Paused << EngineBase::State::Playing << EngineBase::State::Paused, states);
 
 }
 

@@ -100,13 +100,16 @@ TagLib::ByteVector StreamTagReader::readBlock(const TagLibLengthType length) {
     return cached;
   }
 
+  // Without a token redirects to other servers are followed, since file servers commonly redirect downloads.
+  const bool has_token = !token_type_.isEmpty() && !access_token_.isEmpty();
+
   QNetworkRequest network_request(url_);
-  if (!token_type_.isEmpty() && !access_token_.isEmpty()) {
+  if (has_token) {
     network_request.setRawHeader("Authorization", token_type_.toUtf8() + " " + access_token_.toUtf8());
   }
   network_request.setRawHeader("Range", QStringLiteral("bytes=%1-%2").arg(start).arg(end).toUtf8());
   network_request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
-  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, has_token ? QNetworkRequest::UserVerifiedRedirectPolicy : QNetworkRequest::NoLessSafeRedirectPolicy);
 
   ++num_requests_;
 
@@ -116,13 +119,16 @@ TagLib::ByteVector StreamTagReader::readBlock(const TagLibLengthType length) {
   int http_status_code = 0;
   QByteArray content_range;
   QByteArray data;
-  QMetaObject::invokeMethod(network_, [this, &network_request, &error, &error_string, &http_status_code, &content_range, &data]() {
+  QMetaObject::invokeMethod(network_, [this, has_token, &network_request, &error, &error_string, &http_status_code, &content_range, &data]() {
     QNetworkReply *reply = network_->get(network_request);
+    if (has_token) {
+      NetworkAccessManager::HandleRedirects(reply);
+    }
     QEventLoop event_loop;
     QObject::connect(reply, &QNetworkReply::finished, &event_loop, &QEventLoop::quit);
     event_loop.exec();
     error = reply->error();
-    error_string = reply->errorString();
+    error_string = NetworkAccessManager::NetworkErrorString(reply);
     const QVariant http_status_code_attribute = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
     http_status_code = http_status_code_attribute.isValid() ? http_status_code_attribute.toInt() : 0;
     content_range = reply->rawHeader("Content-Range");

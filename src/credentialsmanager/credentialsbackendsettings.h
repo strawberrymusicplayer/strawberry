@@ -24,8 +24,6 @@
 
 #include "credentialsblockingbackendinterface.h"
 
-// Fallback backend storing passwords base64 encoded in the settings file.
-// This is not secure, and is only used when no system keyring is available.
 class CredentialsBackendSettings : public CredentialsBlockingBackendInterface {
  public:
   explicit CredentialsBackendSettings() = default;

@@ -35,29 +35,25 @@
 
 using namespace Qt::Literals::StringLiterals;
 
-QByteArray CoverUtils::Sha1CoverHash(const QString &artist, const QString &album) {
+QByteArray CoverUtils::Sha1CoverHash(const QString &artist, const QString &album, const int disc) {
 
-  // The artist and album are separated, otherwise artist "AB" with album "C" had the same hash as artist "A" with album "BC".
+  // The artist, album and disc are separated, otherwise artist "AB" with album "C" had the same hash as artist "A" with album "BC".
   // The separator is a null character, which can't be in the tags.
   QCryptographicHash hash(QCryptographicHash::Sha1);
   hash.addData(artist.toLower().toUtf8());
   hash.addData(QByteArrayView("\0", 1));
   hash.addData(album.toLower().toUtf8());
+  // The discs of an album can have different covers.
+  if (disc > 0) {
+    hash.addData(QByteArrayView("\0", 1));
+    hash.addData(QByteArray::number(disc));
+  }
 
   return hash.result();
 
 }
 
-QByteArray CoverUtils::Sha1CoverHashWithoutSeparator(const QString &artist, const QString &album) {
-
-  QCryptographicHash hash(QCryptographicHash::Sha1);
-  hash.addData(artist.toLower().toUtf8());
-  hash.addData(album.toLower().toUtf8());
-
-  return hash.result();
-
-}
-
+// Returns a filename of the artist and album, without path separators, and with only characters which are valid on FAT file systems.
 QString CoverUtils::AlbumCoverFilename(const QString &artist, const QString &album, const QString &extension) {
 
   static const QRegularExpression regex_invalid_fat_characters(QLatin1String(kInvalidFatCharactersRegex), QRegularExpression::CaseInsensitiveOption);
@@ -79,7 +75,7 @@ QString CoverUtils::AlbumCoverFilename(const QString &artist, const QString &alb
 
 }
 
-QString CoverUtils::CoverFilePath(const CoverOptions &options, const Song::Source source, const QString &artist, const QString &album, const QString &album_id, const QString &album_dir, const QUrl &cover_url, const QString &extension) {
+QString CoverUtils::CoverFilePath(const CoverOptions &options, const Song::Source source, const QString &artist, const QString &album, const int disc, const QString &album_id, const QString &album_dir, const QUrl &cover_url, const QString &extension) {
 
   QString path;
   if (source == Song::Source::Collection && options.cover_type == CoverOptions::CoverType::Album && !album_dir.isEmpty()) {
@@ -127,7 +123,7 @@ QString CoverUtils::CoverFilePath(const CoverOptions &options, const Song::Sourc
   }
 
   if (filename.isEmpty()) {
-    filename = CoverFilenameFromSource(source, cover_url, artist, album, album_id, extension);
+    filename = CoverFilenameFromSource(source, cover_url, artist, album, disc, album_id, extension);
   }
 
   QString filepath(path + QLatin1Char('/') + filename);
@@ -136,6 +132,7 @@ QString CoverUtils::CoverFilePath(const CoverOptions &options, const Song::Sourc
 
 }
 
+// Returns the ID unchanged if it is safe to use in a filename, otherwise a hash of it, for IDs from streaming servers.
 QString CoverUtils::FilenameFromId(const QString &id) {
 
   if (id.isEmpty()) return id;
@@ -156,7 +153,7 @@ QString CoverUtils::FilenameFromId(const QString &id) {
 
 }
 
-QString CoverUtils::CoverFilenameFromSource(const Song::Source source, const QUrl &cover_url, const QString &artist, const QString &album, const QString &album_id_in, const QString &extension) {
+QString CoverUtils::CoverFilenameFromSource(const Song::Source source, const QUrl &cover_url, const QString &artist, const QString &album, const int disc, const QString &album_id_in, const QString &extension) {
 
   // The album ID and the cover URL come from the server.
   const QString album_id = FilenameFromId(album_id_in);
@@ -202,7 +199,7 @@ QString CoverUtils::CoverFilenameFromSource(const Song::Source source, const QUr
     case Song::Source::RadioParadise:
     case Song::Source::RadioBrowser:
     case Song::Source::Unknown:
-      filename = QString::fromLatin1(Sha1CoverHash(artist, album).toHex());
+      filename = QString::fromLatin1(Sha1CoverHash(artist, album, disc).toHex());
       break;
   }
 
@@ -215,6 +212,7 @@ QString CoverUtils::CoverFilenameFromSource(const Song::Source source, const QUr
 
 }
 
+// Returns the cover pattern with the variables replaced, CoverFilePath() makes a filename of it, and adds the extension.
 QString CoverUtils::CoverFilenameFromVariable(const CoverOptions &options, const QString &artist, QString album) {
 
   album = Song::AlbumRemoveDisc(album);

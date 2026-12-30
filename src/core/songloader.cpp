@@ -47,7 +47,7 @@
 #include <QSignalBlocker>
 
 #include "includes/shared_ptr.h"
-#include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "core/logging.h"
 #include "core/settings.h"
 #include "core/signalchecker.h"
@@ -171,6 +171,7 @@ QStringList SongLoader::errors() const {
   return errors_;
 }
 
+// If Success is returned the songs are fully loaded. If BlockingLoadRequired is returned LoadFilenamesBlocking() needs to be called next.
 SongLoader::Result SongLoader::Load(const QUrl &url) {
 
   if (url.isEmpty()) return Result::Error;
@@ -194,6 +195,8 @@ SongLoader::Result SongLoader::Load(const QUrl &url) {
 
 }
 
+// Makes a blocking load in another thread return as soon as possible, the songs are then incomplete and should not be used.
+// This doesn't need the event loop of the thread of this object, so it also works when exiting.
 void SongLoader::Stop() {
 
   stopped_ = true;
@@ -206,6 +209,8 @@ void SongLoader::Stop() {
 
 }
 
+// Loads the files with only filenames. When finished, songs() contains a complete list of all Song objects, but without metadata.
+// This method is blocking, do not call it from the UI thread.
 SongLoader::Result SongLoader::LoadFilenamesBlocking() {
 
   if (stopped_) return Result::Error;
@@ -229,6 +234,9 @@ bool SongLoader::IsMediaFile(const QString &filename) const {
 
 }
 
+// Loads the tracks of the CUE sheet of the media file to songs, the relative filenames in the CUE sheet are in the directory of the media file.
+// Without the collection lookup, the tracks are not replaced by the tracks in the collection, and the metadata of each media file is only read once.
+// Without reporting errors, a CUE sheet which can't be read and missing media files in it are not added to the errors.
 SongLoader::Result SongLoader::LoadCueSheet(const QString &media_filename, const QString &cue_filename, SongList &songs, const bool collection_lookup, const bool report_errors) {
 
   // It's a CUE - create virtual tracks
@@ -401,6 +409,8 @@ SongLoader::Result SongLoader::LoadLocalAsync(const QString &filename) {
 
 }
 
+// Completely load songs previously loaded with LoadFilenamesBlocking().
+// When finished, the Song objects in songs() contain metadata now. This method is blocking, do not call it from the UI thread.
 void SongLoader::LoadMetadataBlocking() {
 
   for (int i = 0; i < songs_.size() && !stopped_; i++) {
@@ -409,6 +419,7 @@ void SongLoader::LoadMetadataBlocking() {
 
 }
 
+// Only loads the metadata of the first song.
 void SongLoader::LoadFirstMetadataBlocking() {
 
   if (!songs_.isEmpty() && !stopped_) {
@@ -417,6 +428,7 @@ void SongLoader::LoadFirstMetadataBlocking() {
 
 }
 
+// Completely loads a song which only has the filename, from the collection or the file. This method is blocking, do not call it from the UI thread.
 void SongLoader::EffectiveSongLoad(Song &song) {
 
   if (!song.url().isLocalFile()) return;
@@ -664,7 +676,7 @@ SongLoader::Result SongLoader::LoadRemote() {
 
   // It's not a local file so we have to fetch it to see what it is.
   // We use gstreamer to do this since it handles funky URLs for us (http://, ssh://, etc) and also has typefinder plugins.
-  // First we wait for typefinder to tell us what it is.  If it's not text/plain or text/uri-list assume it's a song and return success.
+  // First we wait for typefinder to tell us what it is.  If it's not text/plain, text/uri-list or application/xml assume it's a song and return success.
   // Otherwise wait to get 512 bytes of data and do magic on it - if the magic fails then we don't know what it is so return failure.
   // If the magic succeeds then we know for sure it's a playlist - so read the rest of the file, parse the playlist and return success.
 
@@ -762,7 +774,8 @@ void SongLoader::TypeFound(GstElement *typefind, const uint probability, GstCaps
   // Check the mimetype
   instance->mime_type_ = QString::fromUtf8(gst_structure_get_name(gst_caps_get_structure(caps, 0)));
   qLog(Debug) << "Mime type is" << instance->mime_type_;
-  if (instance->mime_type_ == u"text/plain"_s || instance->mime_type_ == u"text/uri-list"_s) {
+  // Playlists in XML formats, like XSPF, are only found to be XML when they start with an XML declaration, otherwise they are found to be text.
+  if (instance->mime_type_ == u"text/plain"_s || instance->mime_type_ == u"text/uri-list"_s || instance->mime_type_ == u"application/xml"_s) {
     // Yeah it might be a playlist, let's get some data and have a better look
     instance->ChangeState(State::WaitingForType, State::WaitingForMagic);
     return;

@@ -63,6 +63,7 @@ QColor DimmedTextColor(const QColor &text_color, const QColor &background_color)
 
 }  // namespace
 
+// The "central roles" from https://doc.qt.io/qt-6/qpalette.html, in the order shown in the settings page.
 const QList<Appearance::ColorRole> &Appearance::ColorRoles() {
 
   static const QList<ColorRole> color_roles = {
@@ -83,6 +84,7 @@ const QList<Appearance::ColorRole> &Appearance::ColorRoles() {
 
 }
 
+// A suitable set of colors for a dark theme, keyed by palette role (covers all of ColorRoles()).
 const QMap<QPalette::ColorRole, QColor> &Appearance::DarkColors() {
 
   static const QMap<QPalette::ColorRole, QColor> dark_colors = {
@@ -127,6 +129,7 @@ void Appearance::LoadCustomPaletteColors() {
 
 }
 
+// Applies the given per-role colors on top of the current application palette.
 void Appearance::SetCustomPaletteColors(const QMap<QPalette::ColorRole, QColor> &colors) {
 
   Q_ASSERT(QThread::currentThread() == qApp->thread());

@@ -261,6 +261,7 @@ FilterTree *FilterParser::parseAndGroup() {
 
 }
 
+// Check if iter is at the start of 'AND' if so, step over it and return true if not, return false and leave iter where it was
 bool FilterParser::checkAnd() {
 
   QString::const_iterator and_iter = iter_;
@@ -287,6 +288,7 @@ bool FilterParser::checkAnd() {
 
 }
 
+// Returns true if the iterator is at an 'OR' operator, which is followed by a space, '-', a parenthesis or the end of the filter.
 bool FilterParser::isOrOperator(const QString::const_iterator iter) const {
 
   if (iter == end_ || *iter != u'O' || iter + 1 == end_ || *(iter + 1) != u'R') return false;
@@ -297,6 +299,7 @@ bool FilterParser::isOrOperator(const QString::const_iterator iter) const {
 
 }
 
+// Check if iter is at the start of 'OR'
 bool FilterParser::checkOr(const bool step_over) {
 
   if (!buf_.isEmpty()) {
@@ -708,6 +711,7 @@ std::optional<float> FilterParser::ParseRating(const QString &rating_str) {
 
 }
 
+// Returns the value in quotes, with backslashes and quotes escaped, for use as a quoted value in a filter.
 QString FilterParser::QuoteValue(const QString &value) {
 
   QString escaped_value = value;

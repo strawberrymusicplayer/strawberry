@@ -424,6 +424,7 @@ void OSDBase::ShowPreview(const OSDSettings::Type type, const QString &line1, co
 
 }
 
+// Returns the type of notification the next message is shown with, which is used to escape the message for it.
 OSDSettings::Type OSDBase::ShownType() const {
 
   // The pretty OSD is shown in toggle mode, which is only set when it's supported.
@@ -440,6 +441,7 @@ OSDSettings::Type OSDBase::ShownType() const {
 
 }
 
+// Returns the summary for the song, the custom text or "artist - title", escaped for the type of notification it's shown with.
 QString OSDBase::SongSummary(const Song &song) {
 
   // The custom text is escaped when the variables are replaced.
@@ -461,6 +463,7 @@ QString OSDBase::SongSummary(const Song &song) {
 
 }
 
+// Returns the message escaped for the type of notification it's shown with, the message is shown as HTML by the pretty OSD and by D-Bus notifications.
 QString OSDBase::EscapeMessage(const QString &message) const {
 
   const OSDSettings::Type shown_type = ShownType();

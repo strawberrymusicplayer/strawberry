@@ -35,9 +35,6 @@ class QThread;
 class QByteArray;
 class QNetworkDiskCache;
 
-// Async orchestrator for track waveform data.
-// Owns a worker QThread (idle I/O priority) that runs WaveformPipeline decodes, caps in-flight requests at idealThreadCount/2, dedupes in-flight requests by URL, and persists generated blobs to a QNetworkDiskCache at CacheLocation/waveform keyed by the percent-encoded source path.
-// Replaying a track returns the cached blob synchronously instead of re-decoding.
 class WaveformLoader : public QObject {
   Q_OBJECT
 
@@ -46,13 +43,10 @@ class WaveformLoader : public QObject {
   ~WaveformLoader() override;
 
   enum class LoadStatus {
-    // The URL isn't a local file - waveform data can never be loaded.
     CannotLoad,
 
-    // Waveform data was loaded and returned.
     Loaded,
 
-    // Waveform data will be loaded in the background, a WaveformPipeline was returned that you can connect to the Finished() signal on.
     WillLoadAsync
   };
 

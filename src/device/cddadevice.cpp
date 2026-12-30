@@ -36,7 +36,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "utilities/cddautils.h"
+#include "utilities/urlutils.h"
 #include "collection/collectionmodel.h"
 #include "cddasongloader.h"
 #include "connecteddevice.h"

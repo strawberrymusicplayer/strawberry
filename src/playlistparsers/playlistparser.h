@@ -60,16 +60,13 @@ class PlaylistParser : public QObject {
 
   QString default_extension() const;
   QString default_filter() const;
-  // Returns the save filter for the file extension, or an empty string if no parser can save it.
   QString save_filter(const QString &extension) const;
-  // Returns the file extension of the save filter, or an empty string if it's not a save filter.
   QString save_extension(const QString &filter) const;
 
   ParserBase *ParserForMagic(const QByteArray &data, const QString &mime_type = QString()) const;
   ParserBase *ParserForExtension(const Type type, const QString &suffix) const;
   ParserBase *ParserForMimeType(const Type type, const QString &mime) const;
 
-  // Stops all the parsers, see ParserBase::Stop().
   void Stop();
 
   SongList LoadFromFile(const QString &filename) const;

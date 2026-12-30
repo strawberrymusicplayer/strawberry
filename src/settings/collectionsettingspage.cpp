@@ -322,10 +322,10 @@ void CollectionSettingsPage::CacheSizeUnitChanged(int index) {
 
   switch (cache_size_unit) {
     case CacheSizeUnit::MB:
-      ui_->spinbox_cache_size->setMaximum(std::numeric_limits<int>::max() / 1024);
+      ui_->spinbox_cache_size->setRange(kSettingsCacheSizeMinimumKB / 1024, std::numeric_limits<int>::max() / 1024);
       break;
     default:
-      ui_->spinbox_cache_size->setMaximum(std::numeric_limits<int>::max());
+      ui_->spinbox_cache_size->setRange(kSettingsCacheSizeMinimumKB, std::numeric_limits<int>::max());
       break;
   }
 

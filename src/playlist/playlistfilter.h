@@ -37,11 +37,8 @@ class PlaylistFilter : public QSortFilterProxyModel {
   explicit PlaylistFilter(QObject *parent = nullptr);
   ~PlaylistFilter() override;
 
-  // QAbstractItemModel
   void sort(const int column, const Qt::SortOrder order = Qt::AscendingOrder) override;
 
-  // QSortFilterProxyModel
-  // public so Playlist::NextVirtualIndex and friends can get at it
   bool filterAcceptsRow(const int source_row, const QModelIndex &source_parent) const override;
 
   void SetFilterString(const QString &filter_string);

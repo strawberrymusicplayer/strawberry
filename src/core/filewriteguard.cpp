@@ -112,6 +112,8 @@ GFilePtr FollowPath(GFilePtr directory, const QByteArray &path, int &links) {
 
 #ifdef HAVE_GIO
 
+// GVFS mounts show a link as the file it points to, only GIO can tell that it's a link.
+// Returns an empty string if the link can't be resolved.
 QString FileWriteGuard::ResolveLinkWithGIO(const QString &filename) {
 
   const GFilePtr file(g_file_new_for_path(QFile::encodeName(filename).constData()));
@@ -133,6 +135,7 @@ QString FileWriteGuard::ResolveLinkWithGIO(const QString &filename) {
 
 #endif  // HAVE_GIO
 
+// Returns the file a link points to, or the filename if it's not a link.
 QString FileWriteGuard::ResolveLink(const QString &filename) {
 
   // Empty when the file doesn't exist.
@@ -154,6 +157,7 @@ FileWriteGuard::FileWriteGuard(const QString &filename)
       working_filename_(filename),
       active_(filename_.isEmpty() || Utilities::FilenameOnGVFS(filename_)) {}
 
+// Prepares the working file (copies the original to a local temporary file when needed). Returns false on failure.
 bool FileWriteGuard::Init() {
 
   if (!active_) return true;
@@ -184,6 +188,7 @@ bool FileWriteGuard::Init() {
 
 }
 
+// Copies the edited temporary file back over the original. Only call after the TagLib stream has been closed so all data is flushed. A no-op for ordinary files.
 bool FileWriteGuard::Commit() {
 
   if (!active_) return true;

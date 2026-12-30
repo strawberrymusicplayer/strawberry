@@ -74,6 +74,7 @@ void LoginStateWidget::SetAccountTypeVisible(const bool visible) {
   ui_->account_type->setVisible(visible);
 }
 
+// Changes the "You are logged in/out" label, shows/hides any QGroupBoxes added with AddCredentialGroup.
 void LoginStateWidget::SetLoggedIn(const State state, const QString &account_name) {
 
   State last_state = state_;
@@ -118,16 +119,20 @@ void LoginStateWidget::FocusLastCredentialField() {
 
 }
 
+// Hides the "You are logged in/out" label completely.
 void LoginStateWidget::HideLoggedInState() {
   ui_->signed_in->hide();
   ui_->signed_out->hide();
 }
 
+// Installs an event handler on the field so that pressing enter will emit
+// LoginClicked() instead of doing the default action (closing the dialog).
 void LoginStateWidget::AddCredentialField(QWidget *widget) {
   widget->installEventFilter(this);
   credential_fields_ << widget;
 }
 
+// This widget (usually a QGroupBox) will be hidden when SetLoggedIn(true) is called.
 void LoginStateWidget::AddCredentialGroup(QWidget *widget) {
   credential_groups_ << widget;
 }

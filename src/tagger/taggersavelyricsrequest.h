@@ -34,9 +34,9 @@ class TaggerSaveLyricsRequest : public TaggerRequest {
   explicit TaggerSaveLyricsRequest(const QString &_filename);
   static SharedPtr<TaggerSaveLyricsRequest> Create(const QString &filename) { return make_shared<TaggerSaveLyricsRequest>(filename); }
   QString lyrics;
-  bool synced;  // Whether the lyrics are synchronized lyrics in LRC format.
-  bool translation;  // Whether the lyrics are the translation, which has its own tag.
-  std::function<bool()> can_save;  // Called in the tagger thread before writing the file, which is not written if it returns false.
+  bool synced;
+  bool translation;
+  std::function<bool()> can_save;
 };
 
 using TaggerSaveLyricsRequestPtr = SharedPtr<TaggerSaveLyricsRequest>;

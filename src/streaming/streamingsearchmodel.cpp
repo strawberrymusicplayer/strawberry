@@ -201,6 +201,7 @@ void StreamingSearchModel::SetGroupBy(const CollectionModel::Grouping grouping, 
 
 }
 
+// Rebuilds the containers for the results already shown, e.g. after a display setting changes.
 void StreamingSearchModel::ReloadResults() {
 
   // Reset the model and add the results again, so the containers are built with the current settings.
@@ -210,6 +211,7 @@ void StreamingSearchModel::ReloadResults() {
 
 }
 
+// Creates a SongMimeData with one Song for each Result.
 MimeData *StreamingSearchModel::LoadTracks(const ResultList &results) const {
 
   if (results.isEmpty()) {

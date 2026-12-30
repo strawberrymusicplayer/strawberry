@@ -55,18 +55,22 @@ QString ColorToRgba(const QColor &c) {
 
 }
 
+// Returns true if the color is dark, based on its relative luminance.
 bool IsColorDark(const QColor &color) {
 
   return RelativeLuminance(color) < kDarkRelativeLuminance;
 
 }
 
+// Returns true if the palette is dark, meaning the text has a higher relative luminance than the background.
 bool IsPaletteDark(const QPalette &palette, const QPalette::ColorRole background_role, const QPalette::ColorRole text_role) {
 
   return RelativeLuminance(palette.color(text_role)) > RelativeLuminance(palette.color(background_role));
 
 }
 
+// Returns the difference between two colors, from 0 for the same color to 1 for black and white.
+// For grays this is the lightness difference, but it also includes differences in hue and saturation.
 float ColorDifference(const QColor &color1, const QColor &color2) {
 
   const float red = color1.redF() - color2.redF();

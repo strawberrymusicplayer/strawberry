@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2020-2025, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -55,6 +55,7 @@ QobuzCoverProvider::QobuzCoverProvider(const SharedPtr<StreamingServices> stream
     : JsonCoverProvider(u"Qobuz"_s, true, true, 2.0, true, true, network, parent),
       streaming_services_(streaming_services) {}
 
+// The service is only created while it's enabled, so it's looked up each time it's used.
 QobuzServicePtr QobuzCoverProvider::service() const {
 
   return streaming_services_ ? streaming_services_->Service<QobuzService>() : QobuzServicePtr();
@@ -111,7 +112,7 @@ bool QobuzCoverProvider::StartSearch(const QString &artist, const QString &album
   url.setQuery(url_query);
 
   QNetworkRequest network_request(url);
-  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
   network_request.setHeader(QNetworkRequest::ContentTypeHeader, u"application/x-www-form-urlencoded"_s);
   network_request.setRawHeader("X-App-Id", qobuz_service->app_id().toUtf8());
   network_request.setRawHeader("X-User-Auth-Token", qobuz_service->user_auth_token().toUtf8());

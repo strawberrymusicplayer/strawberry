@@ -36,7 +36,6 @@ class ResizableTextEdit : public QTextEdit {
   QString Text() const { return text_; }
   void setText(const QString &text) { SetText(text); }
   void SetText(const QString &text);
-  // The text gets the default format, not the format at the cursor.
   void SetPlainText(const QString &text);
   void Clear();
 

@@ -52,35 +52,22 @@ class PlaylistListModel : public QStandardItemModel {
 
   bool dropMimeData(const QMimeData *data, Qt::DropAction action, int row, int column, const QModelIndex &parent) override;
 
-  // These icons will be used for newly created playlists and folders.
-  // The caller will need to set these icons on existing items if there are any.
   void SetIcons(const QIcon &playlist_icon, const QIcon &folder_icon);
   const QIcon &playlist_icon() const { return playlist_icon_; }
   const QIcon &folder_icon() const { return folder_icon_; }
 
-  // Walks from the given item to the root, returning the / separated path of
-  // all the parent folders.  The path includes this item if it is a folder.
   static QString ItemPath(const QStandardItem *item);
 
-  // Returns the name to use for a folder with the name entered by the user, or an empty string if it can't be used.
   static QString FolderName(const QString &name);
 
-  // Finds the playlist with the given ID, returns 0 if it doesn't exist.
   QStandardItem *PlaylistById(const int id) const;
 
-  // Finds the folder with the given path, creating it (and its parents) if they
-  // do not exist.  Returns invisibleRootItem() if path is empty.
   QStandardItem *FolderByPath(const QString &path);
 
-  // Returns a new folder item with the given name.  The item isn't added to
-  // the model yet.
   QStandardItem *NewFolder(const QString &name) const;
 
-  // Returns a new playlist item with the given name and ID.  The item isn't
-  // added to the model yet.
   QStandardItem *NewPlaylist(const QString &name, const int id) const;
 
-  // QStandardItemModel
   bool setData(const QModelIndex &idx, const QVariant &value, int role) override;
 
  Q_SIGNALS:

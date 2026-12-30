@@ -47,7 +47,7 @@
 #include "core/song.h"
 #include "core/settings.h"
 #include "core/urlhandlers.h"
-#include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "credentialsmanager/credentialsmanager.h"
 #include "utilities/randutils.h"
 #include "collection/collectionbackend.h"

@@ -29,12 +29,14 @@ CredentialsReply::CredentialsReply(const QString &service, QObject *parent)
       service_(service),
       finished_(false) {}
 
+// Creates a reply which is deleted with deleteLater() in its own thread when the last reference is released.
 QSharedPointer<CredentialsReply> CredentialsReply::Create(const QString &service) {
 
   return QSharedPointer<CredentialsReply>(new CredentialsReply(service), &QObject::deleteLater);
 
 }
 
+// Can be called from any thread, the result is set and Finished is emitted in the thread of this reply.
 void CredentialsReply::Finish(const CredentialsResult &credentials_result) {
 
   QMetaObject::invokeMethod(this, [this, credentials_result]() {

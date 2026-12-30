@@ -27,6 +27,7 @@
 #include <QObject>
 #include <QWidget>
 #include <QList>
+#include <QString>
 #include <QSize>
 #include <QIcon>
 #include <QPixmap>
@@ -46,6 +47,7 @@ constexpr int kIconSize = 16;
 constexpr int kMaxButtonCount = 7;
 }  // namespace
 
+// Creates a list of buttons in the taskbar icon for this window.
 Windows7ThumbBar::Windows7ThumbBar(QWidget *widget)
     : QObject(widget),
       widget_(widget),
@@ -68,6 +70,7 @@ Windows7ThumbBar::~Windows7ThumbBar() {
 
 }
 
+// You must call this in the parent widget's constructor before returning to the event loop.  If an action is nullptr it becomes a spacer.
 void Windows7ThumbBar::SetActions(const QList<QAction*> &actions) {
 
   // The taskbar supports a limited number of buttons, and the buttons are set up in arrays of that size.
@@ -113,9 +116,11 @@ void Windows7ThumbBar::SetupButton(const QAction *action, THUMBBUTTON *button) {
     const QPixmap pixmap = action->icon().pixmap(QSize(kIconSize, kIconSize), widget_->devicePixelRatioF());
     button->hIcon = pixmap.isNull() ? nullptr : pixmap.toImage().toHICON();
     button->dwFlags = action->isEnabled() ? THBF_ENABLED : THBF_DISABLED;
-    // szTip holds 260 wchar_t - clamp so a long action text can't overflow the fixed buffer.
-    const int n = std::min<qsizetype>(action->text().length(), 259);
-    action->text().left(n).toWCharArray(button->szTip);
+    // szTip holds 260 wchar_t - clamp so a long tooltip can't overflow the fixed buffer.
+    // The text can have an "&" for the shortcut key, which the tooltip doesn't have.
+    const QString tooltip = action->toolTip();
+    const int n = std::min<qsizetype>(tooltip.length(), 259);
+    tooltip.left(n).toWCharArray(button->szTip);
     button->szTip[n] = L'\0';
 
     if (!action->isVisible()) {
@@ -132,6 +137,7 @@ void Windows7ThumbBar::SetupButton(const QAction *action, THUMBBUTTON *button) {
 
 }
 
+// Call this from the parent's winEvent() function.
 void Windows7ThumbBar::HandleWinEvent(MSG *msg) {
 
   if (button_created_message_id_ == 0) {

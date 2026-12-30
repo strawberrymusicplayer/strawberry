@@ -39,8 +39,6 @@ class LyricsFetcherSearch : public QObject {
   Q_OBJECT
 
  public:
-  // With search, all providers are searched and all results are emitted with SearchFinished, otherwise the best lyrics are emitted with LyricsFetched.
-  // With synced, only the providers with synchronized lyrics are searched, and only lyrics with synchronized lyrics are used.
   explicit LyricsFetcherSearch(const quint64 id, const LyricsSearchRequest &request, const bool search, const bool synced, QObject *parent);
 
   void Start(SharedPtr<LyricsProviders> lyrics_providers);
@@ -59,7 +57,6 @@ class LyricsFetcherSearch : public QObject {
   void CancelRequests();
   void FinishSearch();
   static bool ProviderCompareOrder(LyricsProvider *a, LyricsProvider *b);
-  // Returns true if a provider before the given provider in the order of the providers hasn't replied yet.
   bool ProviderBeforePending(const QString &provider_name) const;
   bool LyricsSearchResultBetter(const LyricsSearchResult &a, const LyricsSearchResult &b) const;
 

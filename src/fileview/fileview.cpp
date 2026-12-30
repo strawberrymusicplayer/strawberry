@@ -505,6 +505,7 @@ void FileView::RemoveRootButtonClicked() {
 
 }
 
+// Returns true when the path is the root or inside it, the paths are compared without resolving them, and case-insensitively on Windows.
 bool FileView::PathIsInsideRoot(const QString &path, const QString &root) {
 
   // QDir::cleanPath() uses '/' as separator on all platforms, also on Windows.

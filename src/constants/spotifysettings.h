@@ -22,7 +22,6 @@
 
 namespace SpotifySettings {
 
-// Bitrate in kbit/s, the values are also the nicks of the GStreamer Spotify plugin's bitrate property.
 enum class Bitrate {
   Bitrate96 = 96,
   Bitrate160 = 160,
@@ -49,7 +48,6 @@ constexpr char kLoginTime[] = "login_time";
 constexpr char kUseCustomApiCredentials[] = "use_custom_api_credentials";
 constexpr char kClientId[] = "client_id";
 constexpr char kClientSecret[] = "client_secret";
-// A hash of the client ID and secret the session belongs to.
 constexpr char kSessionApiCredentialsHash[] = "session_api_credentials_hash";
 
 constexpr bool kDefaultEnabled = false;
@@ -62,8 +60,6 @@ constexpr bool kDefaultDownloadAlbumCovers = true;
 constexpr bool kDefaultRemoveRemastered = true;
 constexpr Bitrate kDefaultBitrate = Bitrate::Bitrate320;
 
-// The GStreamer Spotify plugin needs librespot 0.8 to play tracks, which is in version 0.14.4 and newer.
-// Older versions fail with "track is not available" for every track.
 constexpr int kMinimumGstPluginVersionMajor = 0;
 constexpr int kMinimumGstPluginVersionMinor = 14;
 constexpr int kMinimumGstPluginVersionMicro = 4;

@@ -146,6 +146,7 @@ QIODevice *ThreadSafeNetworkDiskCache::prepare(const QNetworkCacheMetaData &meta
 
 }
 
+// Called with sMutex locked.
 bool ThreadSafeNetworkDiskCache::IsInserting(const QUrl &url) {
 
   const QHash<QUrl, Saving>::iterator it = sInserting.find(url);
@@ -170,6 +171,7 @@ void ThreadSafeNetworkDiskCache::CancelSaving(const QUrl &url) {
 
 }
 
+// The URL the cache uses for the URL of a reply, QNetworkCacheMetaData removes the password and the fragment.
 QUrl ThreadSafeNetworkDiskCache::CacheUrl(const QUrl &url) {
 
   QNetworkCacheMetaData metadata;
@@ -209,6 +211,8 @@ void ThreadSafeNetworkDiskCache::updateMetaData(const QNetworkCacheMetaData &met
   sCache->updateMetaData(metaData);
 }
 
+// Deletes the devices of the savings of the replies of the network access manager using this cache, for the URLs none of the replies in reply_urls has.
+// It's called when a reply is deleted or has finished with an error, with the URLs of the replies which can still use their saving.
 void ThreadSafeNetworkDiskCache::CancelUnusedSavings(const QList<QUrl> &reply_urls) {
 
   QMutexLocker l(&sMutex);

@@ -29,10 +29,6 @@
 
 #include "core/song.h"
 
-// Everything PlaylistBackend needs to write one row of a playlist.
-// PlaylistBackend runs in the database thread while the playlist model keeps mutating its items on its own thread (inline tag edits, collection updates, stream metadata),
-// so PlaylistItem::CreateSaveData() captures the values up front instead of letting the database thread read the items later.
-// Song is copy on write with an atomic reference count, so a copy taken on the playlist's thread can safely be read from the database thread.
 class PlaylistItemSaveData {
  public:
   explicit PlaylistItemSaveData();

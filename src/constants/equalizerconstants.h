@@ -20,15 +20,12 @@
 #ifndef EQUALIZERCONSTANTS_H
 #define EQUALIZERCONSTANTS_H
 
-// The bands of the equalizer, which are shown by the equalizer and applied by the engine.
 namespace EqualizerConstants {
 
 constexpr int kBandCount = 10;
 
-// The center frequency of each band in Hz.
 constexpr int kBandFrequencies[kBandCount] = { 60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000 };
 
-// The sliders of the bands and the preamp go from -100 to 100, which is -24 dB to +12 dB.
 constexpr double GainToDecibels(const int gain) {
 
   return gain < 0 ? static_cast<double>(gain) * 0.24 : static_cast<double>(gain) * 0.12;

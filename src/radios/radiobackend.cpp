@@ -93,6 +93,7 @@ void RadioBackend::GetChannels() {
 
 }
 
+// Replaces the stored channels of the source, then sends all the stored channels with NewChannels().
 void RadioBackend::ReplaceChannelsAsync(const Song::Source source, const RadioChannelList &channels) {
   QMetaObject::invokeMethod(this, [this, source, channels]() { ReplaceChannels(source, channels); }, Qt::QueuedConnection);
 }
@@ -104,6 +105,7 @@ void RadioBackend::ReplaceChannels(const Song::Source source, const RadioChannel
     QSqlDatabase db(db_->Connect());
     // The channels are replaced in one transaction, so the old channels are kept when the new channels can't be stored.
     ScopedTransaction t(&db);
+    if (!t.started()) return;
 
     SqlQuery q_delete(db);
     q_delete.prepare(u"DELETE FROM radio_channels WHERE source = :source"_s);

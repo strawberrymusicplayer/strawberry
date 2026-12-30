@@ -30,19 +30,6 @@
 
 class FilterTree;
 
-// A utility class to parse search filter strings into a decision tree
-// that can decide whether a song matches the filter.
-//
-// Here's a grammar describing the filters we expect:
-//   　expr      ::= or-group
-//     or-group  ::= and-group ('OR' and-group)*
-//     and-group ::= sexpr ('AND' sexpr)*
-//     sexpr     ::= sterm | '-' sexpr | '(' or-group ')'
-//     sterm     ::= col ':' sstring | sstring
-//     sstring   ::= prefix? string
-//     string    ::= [^:-()" ]+ | '"' [^"]+ '"'
-//     prefix    ::= '=' | '==' | '!=' | '<>' | '<' | '>' | '<=' | '>='
-//     col       ::= "title" | "artist" | ...
 class FilterParser {
  public:
   explicit FilterParser(const QString &filter_string);
@@ -51,16 +38,12 @@ class FilterParser {
 
   static QString ToolTip();
 
-  // Returns the value in quotes, with backslashes and quotes escaped, for use as a quoted value in a filter.
   static QString QuoteValue(const QString &value);
 
  protected:
   void advance();
-  // Check if iter is at the start of 'AND' if so, step over it and return true if not, return false and leave iter where it was
   bool checkAnd();
-  // Check if iter is at the start of 'OR'
   bool checkOr(const bool step_over = true);
-  // Returns true if the iterator is at an 'OR' operator, which is followed by a space, '-', a parenthesis or the end of the filter.
   bool isOrOperator(const QString::const_iterator iter) const;
 
   FilterTree *parseOrGroup();
@@ -77,7 +60,6 @@ class FilterParser {
   QString::const_iterator iter_;
   QString::const_iterator end_;
   QString buf_;
-  // The number of parentheses the parser is in, a closing parenthesis without an opening parenthesis is ignored.
   int parenthesis_depth_;
 };
 

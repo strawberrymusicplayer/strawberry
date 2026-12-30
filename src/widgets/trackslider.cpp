@@ -267,6 +267,8 @@ void TrackSlider::SetSeekbarMode(const SeekbarMode seekbar_mode) {
 
 }
 
+// Re-resolves the active seekbar mode from the proxy styles' (already refreshed) show state.
+// Call after the moodbar/waveform proxy styles reload their settings so a change made from either Preferences page — not just the context menu — keeps the two visualizations mutually exclusive and the active QStyle / seekbar_mode_ consistent.
 void TrackSlider::ReloadSettings() {
 
   // The seekbar mode is changed through the right-click menu (which persists it live), so re-applying the persisted value here keeps the slider consistent after a settings change elsewhere.

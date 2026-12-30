@@ -96,8 +96,6 @@ class TidalRequest : public TidalBaseRequest {
   void LoginSuccess();
   void LoginFailure(const QString &failure_reason);
   void Results(const int id, const SongMap &songs = SongMap(), const QString &error = QString());
-  // Songs received so far, emitted while the request continues, so they can be shown before it has finished.
-  // The songs emitted with Results can differ, for example by pointing to a downloaded album cover.
   void SongsAvailable(const int id, const SongMap &songs);
   void UpdateStatus(const int id, const QString &text);
   void UpdateProgress(const int id, const int max);
@@ -132,7 +130,6 @@ class TidalRequest : public TidalBaseRequest {
   void SongsSearch();
 
   void AddArtistsRequest(const int offset = 0, const int limit = 0);
-  // Returns the limit for the page of the search at the offset, 0 for no limit, or -1 when the search limit is reached.
   static int SearchRequestLimit(const int search_limit, const int offset);
   void AddArtistsSearchRequest(const int offset = 0);
   void FlushArtistsRequests();

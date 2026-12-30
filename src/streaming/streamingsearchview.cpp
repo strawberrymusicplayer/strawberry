@@ -509,6 +509,7 @@ void StreamingSearchView::SearchSongsAvailable(const int service_id, const SongM
 
 }
 
+// Returns the results for the songs that are not shown yet, and remembers them as shown.
 StreamingSearchModel::ResultList StreamingSearchView::NewResults(const SongMap &songs) {
 
   StreamingSearchModel::ResultList results;
@@ -548,6 +549,7 @@ void StreamingSearchView::SearchError(const int id, const QString &error) {
 
 }
 
+// Whether the service's search ID belongs to the search that is shown.
 bool StreamingSearchView::IsCurrentSearch(const int service_id) const {
 
   const QMap<int, int>::const_iterator it = pending_searches_.constFind(service_id);
@@ -694,9 +696,16 @@ void StreamingSearchView::Configure() {
 void StreamingSearchView::GroupByClicked(QAction *action) {
 
   if (action->property("group_by").isNull()) {
+    CheckCurrentGrouping(front_model_->group_by());
     if (!group_by_dialog_) {
       group_by_dialog_ = make_unique<GroupByDialog>();
       QObject::connect(&*group_by_dialog_, &GroupByDialog::Accepted, this, &StreamingSearchView::SetGroupBy);
+    }
+
+    // The dialog can already be open, then the choices made in it are kept.
+    // The search doesn't separate albums by grouping.
+    if (!group_by_dialog_->isVisible()) {
+      group_by_dialog_->CollectionGroupingChanged(front_model_->group_by(), false);
     }
 
     group_by_dialog_->show();

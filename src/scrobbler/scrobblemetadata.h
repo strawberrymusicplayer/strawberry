@@ -35,16 +35,16 @@ class ScrobbleMetadata {
   QString albumartist;
   int track;
   QString grouping;
-  QString musicbrainz_album_artist_id;     // artist_mbids
-  QString musicbrainz_artist_id;           // artist_mbids
-  QString musicbrainz_original_artist_id;  // artist_mbids
-  QString musicbrainz_album_id;            // release_mbid
-  QString musicbrainz_original_album_id;   // release_mbid
-  QString musicbrainz_recording_id;        // recording_mbid
-  QString musicbrainz_track_id;            // track_mbid
+  QString musicbrainz_album_artist_id;
+  QString musicbrainz_artist_id;
+  QString musicbrainz_original_artist_id;
+  QString musicbrainz_album_id;
+  QString musicbrainz_original_album_id;
+  QString musicbrainz_recording_id;
+  QString musicbrainz_track_id;
   QString musicbrainz_disc_id;
-  QString musicbrainz_release_group_id;    // release_group_mbid
-  QString musicbrainz_work_id;             // work_mbids
+  QString musicbrainz_release_group_id;
+  QString musicbrainz_work_id;
   QString music_service;
   QString music_service_name;
   QString share_url;

@@ -116,7 +116,6 @@ class OpenTidalCoverProvider : public JsonCoverProvider {
   void LoginCheck();
   void Login();
   JsonObjectResult ParseJsonObject(QNetworkReply *reply);
-  // Returns true if a failed request should be sent again with a new access token, retried is set so it's only done once for each request.
   bool RetryWithNewAccessToken(const QNetworkReply *reply, bool &retried) const;
   void SendSearchRequest(SearchRequestPtr request);
   void AddAlbumCoverRequest(SearchRequestPtr search_request, const QString &album_id, const QString &album_title);

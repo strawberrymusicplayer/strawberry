@@ -29,14 +29,12 @@
 class PlaylistUndoCommandRemoveItems : public PlaylistUndoCommandBase {
  public:
   explicit PlaylistUndoCommandRemoveItems(Playlist *playlist, const int pos, const int count);
-  // The rows are in ascending order, they don't need to be consecutive.
   explicit PlaylistUndoCommandRemoveItems(Playlist *playlist, const QList<int> &rows);
 
   int id() const override { return static_cast<int>(PlaylistUndoCommandBase::Type::RemoveItems); }
 
   void undo() override;
   void redo() override;
-  // Items can be removed while they are loading, replaces the old items with the new (completely loaded) items.
   void ReplaceItems(const QHash<const PlaylistItem*, PlaylistItemPtr> &replacements);
   PlaylistItemPtrList items() const { return items_; }
 

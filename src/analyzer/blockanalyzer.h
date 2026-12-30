@@ -5,6 +5,7 @@
    Copyright 2005, Mark Kretschmann <markey@web.de>
    Copyright 2009-2010, David Sansome <davidsansome@gmail.com>
    Copyright 2010, 2014, John Maguire <john.maguire@gmail.com>
+   Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
 
    Strawberry is free software: you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -46,10 +47,8 @@ class BlockAnalyzer : public AnalyzerBase {
 
   static const char *kName;
 
-  // The color the fade bars fade to, a darker color with the hue opposite of the window color.
   static QColor FadeBarColor(const QColor &window_color);
 
-  // The foreground color adjusted so it contrasts with the background color.
   static QColor EnsureContrast(const QColor &bg, const QColor &fg, int amount = 150);
 
  protected:
@@ -65,21 +64,21 @@ class BlockAnalyzer : public AnalyzerBase {
  private:
   QPixmap *bar() { return &barpixmap_; }
 
-  int columns_, rows_;  // number of rows and columns of blocks
-  int y_;               // y-offset from top of widget
+  int columns_, rows_;
+  int y_;
   QPixmap barpixmap_;
   QPixmap topbarpixmap_;
   QPixmap background_;
   QPixmap canvas_;
-  Scope scope_;  // so we don't create a vector every frame
-  QList<double> store_;  // current bar heights
+  Scope scope_;
+  QList<double> store_;
   QList<double> yscale_;
 
   QList<QPixmap> fade_bars_;
   QList<int> fade_pos_;
   QList<int> fade_intensity_;
 
-  double step_;  // rows to fall per frame
+  double step_;
 };
 
 #endif  // BLOCKANALYZER_H

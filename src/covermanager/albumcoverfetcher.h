@@ -46,71 +46,52 @@ class NetworkAccessManager;
 class CoverProviders;
 class AlbumCoverFetcherSearch;
 
-// This class represents a single search-for-cover request. It identifies and describes the request.
 struct CoverSearchRequest {
   explicit CoverSearchRequest() : id(0), search(false), batch(false) {}
 
-  // An unique (for one AlbumCoverFetcher) request identifier
   quint64 id;
 
-  // A search query
   QString artist;
   QString album;
   QString title;
 
-  // Is this only a search request or should we also fetch the first cover that's found?
   bool search;
 
-  // Is the request part of a batch (fetching all missing covers)
   bool batch;
 };
 
-// This structure represents a single result of some album's cover search request.
 struct CoverProviderSearchResult {
   explicit CoverProviderSearchResult() : score_provider(0.0), score_match(0.0), score_quality(0.0), number(0), compilation(false) {}
 
-  // Used for grouping in the user interface.
   QString provider;
 
-  // Artist and album returned by the provider
   QString artist;
   QString album;
 
-  // Artist credited to the release itself, when the provider supplies it.
   QString album_artist;
 
-  // An URL of a cover image
   QUrl image_url;
 
-  // Image size
   QSize image_size;
 
-  // Score for this provider
   float score_provider;
 
-  // Score for match
   float score_match;
 
-  // Score for image quality
   float score_quality;
 
-  // The result number
   int number;
 
-  // Set when the provider identified the release as a compilation.
   bool compilation;
 
-  // Total score for this result
   float score() const { return score_provider + score_match + score_quality; }
 
 };
 Q_DECLARE_METATYPE(CoverProviderSearchResult)
 
-// This is a complete result of a single search request (a list of results, each describing one image, actually).
 using CoverProviderSearchResults = QList<CoverProviderSearchResult>;
 Q_DECLARE_METATYPE(CoverProviderSearchResults)
 
-// This class searches for album covers for a given query or artist/album and returns URLs. It's NOT thread-safe.
 class AlbumCoverFetcher : public QObject {
   Q_OBJECT
 

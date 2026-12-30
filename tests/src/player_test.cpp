@@ -19,7 +19,9 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <atomic>
+#include <limits>
 #include <optional>
 #include <memory>
 
@@ -28,12 +30,16 @@
 #include <gst/gst.h>
 
 #include <QAbstractItemView>
+#include <QAction>
+#include <QApplication>
 #include <QAtomicInt>
 #include <QByteArray>
+#include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QEvent>
 #include <QHeaderView>
 #include <QImage>
+#include <QInputDevice>
 #include <QItemSelection>
 #include <QItemSelectionModel>
 #include <QList>
@@ -48,16 +54,21 @@
 #include <QString>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextEdit>
 #include <QThread>
 #include <QUndoStack>
 #include <QUrl>
 #include <QUuid>
+#include <QWidget>
+#include <QWindow>
 #include <QDateTime>
 #include <QtEvents>
 
 #include "includes/shared_ptr.h"
 #include "constants/timeconstants.h"
 #include "core/database.h"
+#include "core/enginemetadata.h"
+#include "core/networkaccessmanager.h"
 #include "core/player.h"
 #include "core/settings.h"
 #include "core/song.h"
@@ -67,11 +78,15 @@
 #include "engine/enginebase.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
+#include "collection/collectionview.h"
 #include "constants/backendsettings.h"
 #include "constants/behavioursettings.h"
 #include "constants/playlistsettings.h"
+#include "context/contextview.h"
+#include "covermanager/albumcoverchoicecontroller.h"
 #include "covermanager/albumcoverloader.h"
 #include "covermanager/currentalbumcoverloader.h"
+#include "lyrics/lyricsproviders.h"
 #include "playlist/playlist.h"
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistcontainer.h"
@@ -138,11 +153,11 @@ class TestEngine : public EngineBase {
   void Unpause() override {
     if (current_state == State::Paused) current_state = State::Playing;
   }
-  void Seek(const quint64 offset_nanosec) override { Q_UNUSED(offset_nanosec) }
+  void Seek(const quint64 offset_nanosec) override { seeked_offsets_nanosec << offset_nanosec; }
   void SetVolumeSW(const uint percent) override { Q_UNUSED(percent) }
   void SetMuteSW(const bool mute) override { Q_UNUSED(mute) }
-  qint64 position_nanosec() const override { return 1'000'000'000LL; }
-  qint64 length_nanosec() const override { return 10'000'000'000LL; }
+  qint64 position_nanosec() const override { return current_position_nanosec; }
+  qint64 length_nanosec() const override { return current_length_nanosec; }
   OutputDetailsList GetOutputsList() const override { return OutputDetailsList(); }
   bool ValidOutput(const QString &output) override {
     Q_UNUSED(output)
@@ -167,6 +182,9 @@ class TestEngine : public EngineBase {
   }
 
   State current_state = State::Playing;
+  qint64 current_position_nanosec = 1'000'000'000LL;
+  qint64 current_length_nanosec = 10'000'000'000LL;
+  QList<quint64> seeked_offsets_nanosec;
   bool played_paused = false;
   quint64 played_offset_nanosec = 0;
   QList<QUrl> played_urls;
@@ -271,6 +289,10 @@ class PlayerTest : public ::testing::Test {
     player_->EngineStateChanged(state);
   }
 
+  void EngineMetadataReceived(const EngineMetadata &engine_metadata) {
+    player_->EngineMetadataReceived(engine_metadata);
+  }
+
   // Enables auto crossfade, also between tracks of the same album, and starts playing the first track, which is treated as loaded without starting it in the engine.
   void PlayFirstTrackWithAutoCrossfade() {
     Settings s;
@@ -344,9 +366,11 @@ class PlayerTest : public ::testing::Test {
 
   // Continues playing after it was paused for so long that the stream URL can be expired.
   void UnPauseWithExpiredStreamUrl() {
-    player_->pause_time_ = QDateTime::currentDateTime().addSecs(-60);
+    SetPausedWithExpiredStreamUrl();
     player_->UnPause();
   }
+
+  void SetPausedWithExpiredStreamUrl() { player_->pause_time_ = QDateTime::currentDateTime().addSecs(-60); }
 
   bool PlaysPaused() const { return player_->pause_; }
 
@@ -375,6 +399,18 @@ class PlayerTest : public ::testing::Test {
   }
 
   static constexpr quint64 kResumedPositionSec = 180;
+
+  // Expects the playback status which is saved when exiting now.
+  void ExpectSavedPlaybackStatus(const EngineBase::State state, const int playlist_id, const quint64 position_sec) {
+    player_->SavePlaybackStatus();
+    Settings s;
+    s.beginGroup("Player");
+    EXPECT_EQ(state, static_cast<EngineBase::State>(s.value("playback_state").toInt()));
+    EXPECT_EQ(playlist_id, s.value("playback_playlist").toInt());
+    EXPECT_EQ(position_sec, s.value("playback_position").toULongLong());
+    s.endGroup();
+    RemoveResumeSettings();
+  }
 
   // Resumes the playback saved when exiting, the track is still loading.
   SharedPtr<TestEngine> ResumePlaybackLoadingAsynchronously(const EngineBase::State state) {
@@ -490,6 +526,288 @@ TEST_F(PlayerTest, EndOfPreviousTrackDoesNotSkipLoadingTrack) {
   EXPECT_EQ(1, playlist_manager_->active()->current_row());
   EXPECT_TRUE(player_->GetCurrentItem());
   EXPECT_TRUE(url_handler_.started_urls.isEmpty());
+
+}
+
+// The main window doesn't use the position of the engine while the current track is loading, since it's the position of the previous track, otherwise the current track is scrobbled before it's played.
+TEST_F(PlayerTest, CurrentTrackIsLoadingUntilEnginePlaysIt) {
+
+  EXPECT_FALSE(player_->is_current_track_loading());
+
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  EXPECT_EQ(QUrl(u"test:second"_s), player_->GetCurrentItem()->OriginalUrl());
+  EXPECT_EQ(QUrl(u"test:first"_s), engine->media_url());
+  EXPECT_TRUE(player_->is_current_track_loading());
+
+  SecondTrackLoaded();
+  EXPECT_EQ(QUrl(u"test:second"_s), engine->media_url());
+  EXPECT_FALSE(player_->is_current_track_loading());
+
+}
+
+// Regression test: the engine reports ALAC for an MP4 file with ALAC, which was not a type with tags, so the song couldn't be edited while it was playing.
+TEST_F(PlayerTest, SongIsEditableWhilePlayingALAC) {
+
+  UseTestEngine();
+  Song song(Song::Source::LocalFile);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl::fromLocalFile(temp_dir_.filePath(u"alac.m4a"_s)));
+  song.set_filetype(Song::FileType::MP4);
+  Playlist *playlist = playlist_manager_->active();
+  playlist->Clear();
+  playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(song));
+  player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, true);
+  ASSERT_TRUE(player_->GetCurrentItem());
+  const QModelIndex title_index = playlist->index(0, static_cast<int>(Playlist::Column::Title));
+  EXPECT_TRUE(playlist->flags(title_index).testFlag(Qt::ItemIsEditable));
+
+  EngineMetadata engine_metadata;
+  engine_metadata.type = EngineMetadata::Type::Current;
+  engine_metadata.media_url = song.url();
+  engine_metadata.filetype = Song::FileType::ALAC;
+  EngineMetadataReceived(engine_metadata);
+  // The type of what is playing is still shown.
+  ASSERT_EQ(Song::FileType::ALAC, player_->GetCurrentItem()->EffectiveMetadata().filetype());
+  EXPECT_TRUE(playlist->flags(title_index).testFlag(Qt::ItemIsEditable));
+
+  // The lyrics can be edited from the menu of the context and the menu of the lyrics.
+  CollectionView collection_view;
+  AlbumCoverChoiceController album_cover_choice_controller;
+  ContextView context_view;
+  context_view.Init(&collection_view, &album_cover_choice_controller, player_, make_shared<LyricsProviders>(), SharedPtr<NetworkAccessManager>(), tagger_client_);
+  context_view.SongChanged(player_->GetCurrentItem()->EffectiveMetadata());
+  const auto popup_has_edit_lyrics = []() {
+    QWidget *popup = QApplication::activePopupWidget();
+    if (!popup) return false;
+    const QList<QAction*> actions = popup->actions();
+    const bool has_edit_lyrics = std::any_of(actions.constBegin(), actions.constEnd(), [](const QAction *action) { return action->text().startsWith(u"Edit lyrics"_s); });
+    popup->close();
+    return has_edit_lyrics;
+  };
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
+  QContextMenuEvent context_menu_event(QPoint(1, 1), QPoint(1, 1), Qt::NoModifier, QInputDevice::primaryKeyboard());
+#else
+  QContextMenuEvent context_menu_event(QContextMenuEvent::Keyboard, QPoint(1, 1), QPoint(1, 1));
+#endif
+  QCoreApplication::sendEvent(&context_view, &context_menu_event);
+  EXPECT_TRUE(popup_has_edit_lyrics());
+
+  int lyrics_menus = 0;
+  const QList<QTextEdit*> textedits = context_view.findChildren<QTextEdit*>();
+  for (QTextEdit *textedit : textedits) {
+    if (textedit->contextMenuPolicy() != Qt::CustomContextMenu) continue;
+    ++lyrics_menus;
+    Q_EMIT textedit->customContextMenuRequested(QPoint(1, 1));
+    EXPECT_TRUE(popup_has_edit_lyrics());
+  }
+  EXPECT_EQ(1, lyrics_menus);
+
+}
+
+TEST_F(PlayerTest, CurrentTrackIsNotLoadingAfterStop) {
+
+  PlayFirstTrackAndLoadSecondTrack();
+  ASSERT_TRUE(player_->is_current_track_loading());
+
+  player_->Stop();
+  EXPECT_FALSE(player_->is_current_track_loading());
+
+}
+
+// Regression test: the position of the previous track was returned to MPRIS clients for the current track while it was loading.
+TEST_F(PlayerTest, PositionIsOffsetOfTrackWhichIsLoading) {
+
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  if (HasFatalFailure()) return;
+  engine->current_position_nanosec = 9'000'000'000LL;
+  EXPECT_EQ(static_cast<qint64>(kSecondTrackOffset), player_->PositionNanosec());
+
+  // The track doesn't progress while it's paused before it's loaded.
+  player_->Pause();
+  EngineStateChanged(EngineBase::State::Paused);
+  EXPECT_EQ(static_cast<qint64>(kSecondTrackOffset), player_->PositionNanosec());
+
+  // The engine has the track when it's loaded.
+  SecondTrackLoaded();
+  engine->current_position_nanosec = 6'000'000'000LL;
+  EXPECT_EQ(6'000'000'000LL, player_->PositionNanosec());
+
+}
+
+TEST_F(PlayerTest, PositionIsKeptWhileLoadingExpiredStreamUrl) {
+
+  const SharedPtr<TestEngine> engine = PlayTrackFollowedBySameTrack();
+  if (HasFatalFailure()) return;
+  engine->current_position_nanosec = 9'000'000'000LL;
+  engine->current_state = EngineBase::State::Paused;
+  EngineStateChanged(EngineBase::State::Paused);
+
+  UnPauseWithExpiredStreamUrl();
+  ASSERT_TRUE(player_->is_current_track_loading());
+  EXPECT_EQ(9'000'000'000LL, player_->PositionNanosec());
+
+}
+
+// Regression test: seeking while the next track was loading seeked the previous track, and changed the scrobble point of the next track.
+TEST_F(PlayerTest, SeekingWhileLoadingDoesNotSeekPreviousTrack) {
+
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  const qint64 scrobble_point = playlist_manager_->active()->scrobble_point_nanosec();
+  QSignalSpy spy_seeked(&*player_, &Player::Seeked);
+
+  player_->SeekTo(8);
+  player_->SeekToNanosec(8'000'000'000ULL);
+  player_->SeekForward();
+  player_->SeekBackward();
+  EXPECT_TRUE(engine->seeked_offsets_nanosec.isEmpty());
+  EXPECT_EQ(scrobble_point, playlist_manager_->active()->scrobble_point_nanosec());
+  EXPECT_EQ(0, spy_seeked.count());
+
+  // The track starts from its own offset, and can be seeked when it's loaded.
+  SecondTrackLoaded();
+  EXPECT_EQ(kSecondTrackOffset, engine->played_offset_nanosec);
+  player_->SeekTo(8);
+  EXPECT_EQ(QList<quint64>() << 8'000'000'000ULL, engine->seeked_offsets_nanosec);
+  EXPECT_EQ(1, spy_seeked.count());
+
+}
+
+// Regression test: the position on the command line was used to seek the previous track, so the track to play was played from the start.
+TEST_F(PlayerTest, TrackIsPlayedFromPosition) {
+
+  const SharedPtr<TestEngine> engine = UseTestEngine();
+  Playlist *playlist = playlist_manager_->active();
+  Song song(Song::Source::Stream);
+  song.Init(u"third"_s, u"Artist"_s, u"Album"_s, 200'000'000'000LL);
+  song.set_url(QUrl(u"test:third"_s));
+  playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(song));
+  PlayTrackLoadingAsynchronously(0);
+  LoadSucceeded(QUrl(u"test:first"_s), QUrl(u"https://example.com/first"_s));
+
+  const auto play_third_track = [this](const quint64 seconds) {
+    player_->PlayTrackFromPosition(2, seconds);
+    LoadSucceeded(QUrl(u"test:third"_s), QUrl(u"https://example.com/third"_s));
+  };
+
+  play_third_track(60);
+  EXPECT_EQ(2, playlist->current_row());
+  EXPECT_EQ(QUrl(u"https://example.com/third"_s), engine->played_urls.constLast());
+  EXPECT_EQ(60'000'000'000ULL, engine->played_offset_nanosec);
+  EXPECT_EQ(160'000'000'000LL, playlist->scrobble_point_nanosec());
+
+  play_third_track(0);
+  EXPECT_EQ(0ULL, engine->played_offset_nanosec);
+  EXPECT_EQ(100'000'000'000LL, playlist->scrobble_point_nanosec());
+
+  // Is limited to the length.
+  play_third_track(std::numeric_limits<quint64>::max());
+  EXPECT_EQ(200'000'000'000ULL, engine->played_offset_nanosec);
+
+  // A track which is not in the playlist doesn't change or seek the current track.
+  const qsizetype played_count = engine->played_urls.count();
+  player_->PlayTrackFromPosition(3, 60);
+  EXPECT_EQ(2, playlist->current_row());
+  EXPECT_EQ(played_count, engine->played_urls.count());
+  EXPECT_TRUE(engine->seeked_offsets_nanosec.isEmpty());
+
+}
+
+TEST_F(PlayerTest, TrackWithoutLengthIsPlayedFromStart) {
+
+  const SharedPtr<TestEngine> engine = UseTestEngine();
+  Song song(Song::Source::Stream);
+  song.Init(u"third"_s, u"Artist"_s, u"Album"_s, -1);
+  song.set_url(QUrl(u"test:third"_s));
+  playlist_manager_->active()->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(song));
+  url_handler_.load_asynchronously = true;
+
+  player_->PlayTrackFromPosition(2, 60);
+  LoadSucceeded(QUrl(u"test:third"_s), QUrl(u"https://example.com/third"_s));
+  EXPECT_EQ(QUrl(u"https://example.com/third"_s), engine->played_urls.constLast());
+  EXPECT_EQ(0ULL, engine->played_offset_nanosec);
+
+}
+
+// Regression test: the position of the previous track was used to restart the track or play the previous track, so the previous track was seeked to the start when it had played for a while.
+TEST_F(PlayerTest, RestartOrPreviousWhileLoadingPlaysPreviousTrack) {
+
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  engine->current_position_nanosec = 9'000'000'000LL;
+
+  player_->RestartOrPrevious();
+  EXPECT_TRUE(engine->seeked_offsets_nanosec.isEmpty());
+  EXPECT_EQ(0, playlist_manager_->active()->current_row());
+
+}
+
+TEST_F(PlayerTest, RestartOrPreviousRestartsTrackWithLength) {
+
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  SecondTrackLoaded();
+  engine->current_position_nanosec = 9'000'000'000LL;
+
+  player_->RestartOrPrevious();
+  EXPECT_EQ(QList<quint64>() << 0, engine->seeked_offsets_nanosec);
+  EXPECT_EQ(1, playlist_manager_->active()->current_row());
+
+}
+
+// Regression test: nothing happened for a track without a length, like radio, after it had played for a while, since it can't be seeked.
+TEST_F(PlayerTest, RestartOrPreviousPlaysPreviousTrackWithoutLength) {
+
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  SecondTrackLoaded();
+  engine->current_position_nanosec = 9'000'000'000LL;
+  engine->current_length_nanosec = 0;
+
+  player_->RestartOrPrevious();
+  EXPECT_TRUE(engine->seeked_offsets_nanosec.isEmpty());
+  EXPECT_EQ(0, playlist_manager_->active()->current_row());
+  LoadSucceeded(QUrl(u"test:first"_s), QUrl(u"https://example.com/first"_s));
+  EXPECT_EQ(QUrl(u"https://example.com/first"_s), engine->played_urls.constLast());
+
+}
+
+TEST_F(PlayerTest, RestartOrPreviousWhileLoadingExpiredStreamUrlRestartsTrack) {
+
+  const SharedPtr<TestEngine> engine = PlayTrackFollowedBySameTrack();
+  engine->current_position_nanosec = 9'000'000'000LL;
+  engine->current_state = EngineBase::State::Paused;
+  EngineStateChanged(EngineBase::State::Paused);
+  UnPauseWithExpiredStreamUrl();
+  ASSERT_TRUE(player_->is_current_track_loading());
+
+  player_->RestartOrPrevious();
+  EXPECT_EQ(0, playlist_manager_->active()->current_row());
+  LoadSucceeded(QUrl(u"test:same"_s), QUrl(u"https://example.com/2"_s));
+  EXPECT_EQ(QUrl(u"https://example.com/2"_s), engine->played_urls.constLast());
+  EXPECT_EQ(0ULL, engine->played_offset_nanosec);
+
+}
+
+// Regression test: restarting a paused track cleared the time it was paused, so the stream URL, which can be expired, was not requested again when it was resumed.
+TEST_F(PlayerTest, RestartOrPreviousWhilePausedRequestsExpiredStreamUrl) {
+
+  const SharedPtr<TestEngine> engine = PlayTrackFollowedBySameTrack();
+  engine->current_length_nanosec = 200 * kNsecPerSec;
+  engine->current_position_nanosec = 60 * kNsecPerSec;
+  engine->Pause();
+  SetPausedWithExpiredStreamUrl();
+  url_handler_.started_urls.clear();
+
+  player_->RestartOrPrevious();
+  EXPECT_EQ(EngineBase::State::Paused, engine->state());
+  EXPECT_EQ(QList<quint64>() << 0, engine->seeked_offsets_nanosec);
+  engine->current_position_nanosec = 0;
+
+  player_->PlayPause(0, Playlist::AutoScroll::Never);
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"test:same"_s), url_handler_.started_urls);
+
+  LoadSucceeded(QUrl(u"test:same"_s), QUrl(u"https://example.com/2"_s));
+  EXPECT_EQ(QUrl(u"https://example.com/2"_s), engine->played_urls.constLast());
+  EXPECT_EQ(0ULL, engine->played_offset_nanosec);
+  EXPECT_FALSE(engine->played_paused);
 
 }
 
@@ -929,12 +1247,12 @@ TEST_F(PlayerTest, PreviousInDynamicPlaylistPlaysPreviousTrack) {
   ASSERT_EQ(3, playlist->current_row());
   ASSERT_EQ(2, playlist->previous_row());
 
-  // The previous track is also in the history, so it's moved after the history when it's played.
+  // The previous track is played with Previous, so it's not moved, the history ends at it.
   player_->Previous();
 
   EXPECT_EQ(previous_item, player_->GetCurrentItem());
   EXPECT_EQ(previous_item, playlist->current_item());
-  EXPECT_EQ(3, playlist->current_row());
+  EXPECT_EQ(2, playlist->current_row());
 
 }
 
@@ -1237,6 +1555,37 @@ TEST_F(PlayerTest, DoesNotResumePlaybackOverRequestedEmptyPlaylist) {
 
 }
 
+// Regression test: requesting an empty playlist, like with --play-playlist, made it active, but the song of the previous playlist kept playing.
+TEST_F(PlayerTest, PlayingEmptyPlaylistStops) {
+
+  const int first_id = playlist_manager_->current_id();
+  playlist_manager_->New(u"Empty"_s);
+  const int empty_id = playlist_manager_->current_id();
+
+  for (const bool loading : {false, true}) {
+    SCOPED_TRACE(loading);
+    const SharedPtr<TestEngine> engine = UseTestEngine();
+    playlist_manager_->SetActivePlaylist(first_id);
+    PlayTrackLoadingAsynchronously(0);
+    if (!loading) {
+      LoadSucceeded(QUrl(u"test:first"_s), QUrl(u"https://example.com/first"_s));
+      ASSERT_EQ(1, engine->played_urls.count());
+    }
+
+    player_->PlayPlaylist(u"Empty"_s);
+    EXPECT_EQ(empty_id, playlist_manager_->active_id());
+    EXPECT_EQ(empty_id, playlist_manager_->current_id());
+    EXPECT_FALSE(player_->GetCurrentItem());
+
+    // A track which was still loading is not played when it's loaded.
+    if (loading) {
+      LoadSucceeded(QUrl(u"test:first"_s), QUrl(u"https://example.com/first"_s));
+      EXPECT_TRUE(engine->played_urls.isEmpty());
+    }
+  }
+
+}
+
 // A requested playlist which doesn't exist doesn't prevent resuming.
 TEST_F(PlayerTest, ResumesPlaybackWhenRequestedPlaylistIsNotFound) {
 
@@ -1330,6 +1679,31 @@ TEST_F(PlayerTest, PlayRequestPlaysCurrentPlaylistWhenResumedPlaylistIsClosed) {
 
   EXPECT_EQ(current_id, playlist_manager_->current_id());
   EXPECT_EQ(QList<QUrl>() << QUrl(u"test:first"_s), url_handler_.started_urls);
+
+}
+
+// Regression test: the track was seeked to the start when play was requested while it was already playing.
+TEST_F(PlayerTest, PlayWhilePlayingDoesNotRestartTrack) {
+
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  SecondTrackLoaded();
+  player_->PlaylistsLoaded();
+  engine->current_position_nanosec = 5'000'000'000LL;
+  const qsizetype played_count = engine->played_urls.count();
+  const qint64 scrobble_point = playlist_manager_->active()->scrobble_point_nanosec();
+  ASSERT_EQ(EngineBase::State::Playing, engine->state());
+
+  player_->Play();
+  EXPECT_TRUE(engine->seeked_offsets_nanosec.isEmpty());
+  EXPECT_EQ(EngineBase::State::Playing, engine->state());
+  EXPECT_EQ(scrobble_point, playlist_manager_->active()->scrobble_point_nanosec());
+
+  // A paused track continues from its position.
+  engine->Pause();
+  player_->Play();
+  EXPECT_EQ(EngineBase::State::Playing, engine->state());
+  EXPECT_TRUE(engine->seeked_offsets_nanosec.isEmpty());
+  EXPECT_EQ(played_count, engine->played_urls.count());
 
 }
 
@@ -1462,6 +1836,36 @@ TEST_F(PlayerTest, SavesPlaybackStatusOnlyForLastPlayedSong) {
   player_->SavePlaybackStatus();
   EXPECT_EQ(EngineBase::State::Empty, saved_state());
   EXPECT_EQ(-1, saved_playlist());
+
+}
+
+// Regression test: the position of the previous track was saved for the current track when exiting while the current track was loading.
+TEST_F(PlayerTest, SavesOffsetOfTrackWhichIsLoading) {
+
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  if (HasFatalFailure()) return;
+  const int id = playlist_manager_->active_id();
+  constexpr quint64 kSecondTrackOffsetSec = kSecondTrackOffset / 1'000'000'000ULL;
+  engine->current_position_nanosec = 150'000'000'000LL;
+  ExpectSavedPlaybackStatus(EngineBase::State::Playing, id, kSecondTrackOffsetSec);
+
+  // The position of the engine is saved when the track is loaded.
+  SecondTrackLoaded();
+  engine->current_position_nanosec = 20'000'000'000LL;
+  ExpectSavedPlaybackStatus(EngineBase::State::Playing, id, 20);
+
+}
+
+// Regression test: the saved playback was lost when exiting again while the resumed track was still loading.
+TEST_F(PlayerTest, SavesResumedTrackWhichIsLoading) {
+
+  const int id = playlist_manager_->current_id();
+  for (const EngineBase::State state : {EngineBase::State::Playing, EngineBase::State::Paused}) {
+    ResumePlaybackLoadingAsynchronously(state);
+    ExpectSavedPlaybackStatus(state, id, kResumedPositionSec);
+    player_->Stop();
+    ExpectSavedPlaybackStatus(EngineBase::State::Empty, -1, 0);
+  }
 
 }
 
@@ -1833,6 +2237,89 @@ TEST_F(PlayerRatingHoverTest, HoveringRatingOnlyUsesVisibleRows) {
   EXPECT_EQ(selected, RatingImage(view, 105));
 
   EXPECT_EQ(0, view.selected_indexes_count);
+
+}
+
+// Counts the skips instead of changing the song.
+class SkipCountingPlayer : public Player {
+ public:
+  using Player::Player;
+  void Next() override { ++next_count; }
+  void Previous() override { ++previous_count; }
+
+  int next_count = 0;
+  int previous_count = 0;
+};
+
+// Counts the drags instead of starting them.
+class DragCountingPlaylistView : public PlaylistView {
+ public:
+  void startDrag(const Qt::DropActions drop_actions) override {
+    Q_UNUSED(drop_actions)
+    ++drag_count;
+  }
+
+  int drag_count = 0;
+};
+
+// Regression test: the back and forward mouse buttons were also handled as clicks on the song under the mouse, so it was selected, and pressing a button twice quickly was a double click, which plays the song.
+TEST_F(PlayerRatingHoverTest, BackAndForwardButtonsOnlySkipSongs) {
+
+  const SharedPtr<SkipCountingPlayer> player = make_shared<SkipCountingPlayer>(task_manager_, url_handlers_, playlist_manager_);
+  player_ = player;
+  DragCountingPlaylistView view;
+  ShowRatings(view, 4);
+  if (HasFatalFailure()) return;
+  view.setDragEnabled(true);
+  // Clicking the rating would rate the song.
+  constexpr int kTitleColumn = static_cast<int>(Playlist::Column::Title);
+  view.header()->setSectionHidden(kTitleColumn, false);
+  view.header()->setSectionHidden(kRatingColumn, true);
+
+  // The events are sent to the window, so double clicks are made from the presses like for a real mouse.
+  const auto position = [&view](const int row) { return view.viewport()->mapTo(&view, view.visualRect(view.model()->index(row, kTitleColumn)).center()); };
+  const auto selected_rows = [&view]() {
+    QList<int> rows;
+    const QModelIndexList indexes = view.selectionModel()->selectedRows(kTitleColumn);
+    for (const QModelIndex &idx : indexes) rows << idx.row();
+    return rows;
+  };
+  QWindow *window = view.windowHandle();
+  QSignalSpy double_clicked_spy(&view, &PlaylistView::doubleClicked);
+
+  QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, position(0));
+  ASSERT_EQ(QList<int>() << 0, selected_rows());
+
+  QTest::mouseClick(window, Qt::ForwardButton, Qt::NoModifier, position(2));
+  EXPECT_EQ(1, player->next_count);
+  EXPECT_EQ(QList<int>() << 0, selected_rows());
+  QTest::mouseClick(window, Qt::BackButton, Qt::NoModifier, position(2));
+  EXPECT_EQ(1, player->previous_count);
+  EXPECT_EQ(QList<int>() << 0, selected_rows());
+
+  // Pressing the button twice quickly skips twice.
+  QTest::mouseDClick(window, Qt::ForwardButton, Qt::NoModifier, position(2));
+  EXPECT_EQ(3, player->next_count);
+  QTest::mouseDClick(window, Qt::BackButton, Qt::NoModifier, position(2));
+  EXPECT_EQ(3, player->previous_count);
+  EXPECT_EQ(0, double_clicked_spy.count());
+  EXPECT_EQ(QList<int>() << 0, selected_rows());
+
+  // Moving the mouse with the button pressed doesn't drag the selected song.
+  QTest::mousePress(window, Qt::ForwardButton, Qt::NoModifier, position(1));
+  QTest::mouseMove(window, position(3));
+  QTest::mouseMove(window, position(2));
+  QTest::mouseRelease(window, Qt::ForwardButton, Qt::NoModifier, position(2));
+  EXPECT_EQ(4, player->next_count);
+  EXPECT_EQ(0, view.drag_count);
+  EXPECT_EQ(QList<int>() << 0, selected_rows());
+
+  // The left button still works.
+  QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, position(1));
+  EXPECT_EQ(1, double_clicked_spy.count());
+  EXPECT_EQ(QList<int>() << 1, selected_rows());
+  EXPECT_EQ(4, player->next_count);
+  EXPECT_EQ(3, player->previous_count);
 
 }
 

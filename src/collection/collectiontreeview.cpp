@@ -56,6 +56,7 @@
 
 using namespace Qt::Literals::StringLiterals;
 
+// A total song count of -1 means the count is not known yet, so the collection is not shown as empty until it is received.
 CollectionTreeView::CollectionTreeView(QWidget *parent, const int total_song_count)
     : AutoExpandingTreeView(parent),
       collection_model_(nullptr),
@@ -120,6 +121,7 @@ QSortFilterProxyModel *CollectionTreeView::filter_model() const {
 
 }
 
+// Whether the collection model only shows the loading indicator, between the two resets of reloading it.
 bool CollectionTreeView::IsLoading() const {
 
   if (!collection_model_ || collection_model_->rowCount(QModelIndex()) != 1) return false;
@@ -315,6 +317,7 @@ void CollectionTreeView::OpenInNewPlaylist() {
 
 }
 
+// The containers are found again by their keys, the sort texts have no punctuation, so different containers can have the same sort text, like "AC/DC" and "ACDC", and it's empty for a name like "!!!".
 void CollectionTreeView::SaveFocus() {
 
   if (!filter_model() || !collection_model_) return;
@@ -344,7 +347,7 @@ void CollectionTreeView::SaveFocus() {
 
     case CollectionItem::Type::Container:
     case CollectionItem::Type::Divider:{
-      last_selected_container_ = SavedContainer(model()->data(current, CollectionModel::Role_SortText).toString(), model()->data(current, CollectionModel::Role_ContainerType).toInt());
+      last_selected_container_ = SavedContainer(model()->data(current, CollectionModel::Role_ContainerKey).toString(), model()->data(current, CollectionModel::Role_ContainerType).toInt());
       last_selected_container_expanded_ = isExpanded(current);
       break;
     }
@@ -355,14 +358,14 @@ void CollectionTreeView::SaveFocus() {
 
   // Save the containers above the current item, from the top level down.
   for (QModelIndex parent = model()->parent(current); parent.isValid(); parent = model()->parent(parent)) {
-    last_selected_path_.prepend(SavedContainer(model()->data(parent, CollectionModel::Role_SortText).toString(), model()->data(parent, CollectionModel::Role_ContainerType).toInt()));
+    last_selected_path_.prepend(SavedContainer(model()->data(parent, CollectionModel::Role_ContainerKey).toString(), model()->data(parent, CollectionModel::Role_ContainerType).toInt()));
   }
 
 }
 
 void CollectionTreeView::RestoreFocus() {
 
-  if (last_selected_container_.sort_text.isEmpty() && last_selected_song_.url().isEmpty()) {
+  if (last_selected_container_.container_key.isEmpty() && last_selected_song_.url().isEmpty()) {
     restore_focus_pending_ = false;
     return;
   }
@@ -406,6 +409,7 @@ void CollectionTreeView::TryRestoreFocus() {
 
 }
 
+// Whether the saved containers are on the same levels with the current grouping.
 bool CollectionTreeView::SavedPathMatchesGrouping() const {
 
   const CollectionModel::Grouping grouping = collection_model_->GetGroupBy();
@@ -494,18 +498,17 @@ bool CollectionTreeView::RestoreLevelFocus(const QModelIndex &parent, const qsiz
 
       case CollectionItem::Type::Container:
       case CollectionItem::Type::Divider:{
-        const QString text = model()->data(current, CollectionModel::Role_SortText).toString();
+        const QString container_key = model()->data(current, CollectionModel::Role_ContainerKey).toString();
         const int container_type = model()->data(current, CollectionModel::Role_ContainerType).toInt();
         if (at_current_level) {
-          if (!last_selected_container_.sort_text.isEmpty() && last_selected_container_.sort_text == text && last_selected_container_.container_type == container_type) {
+          if (!last_selected_container_.container_key.isEmpty() && last_selected_container_.container_key == container_key && last_selected_container_.container_type == container_type) {
             setExpanded(current, last_selected_container_expanded_);
             setCurrentIndex(current);
             return true;
           }
         }
-        else if (last_selected_path_.at(level).sort_text == text && last_selected_path_.at(level).container_type == container_type) {
+        else if (last_selected_path_.at(level).container_key == container_key && last_selected_path_.at(level).container_type == container_type) {
           expand(current);
-          // Several containers can have the same text (happens with "unknown" all the time), so if the item is not found below this one, try the next.
           if (RestoreLevelFocus(current, level + 1)) {
             return true;
           }
@@ -664,6 +667,8 @@ void CollectionTreeView::scrollTo(const QModelIndex &idx, ScrollHint hint) {
 
 }
 
+// Returns Songs currently selected in the collection view.
+// Please note that the selection is recursive meaning that if for example an album is selected this will return all of it's songs.
 SongList CollectionTreeView::GetSelectedSongs() const {
 
   if (!filter_model() || !collection_model_ || !selectionModel()) return SongList();

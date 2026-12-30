@@ -442,6 +442,8 @@ bool Organize::ShouldSkipFile(const QString &filename) const {
 
 }
 
+// Returns the innermost of the collection or device directories containing the file, empty directories left by moving it are removed up to that directory.
+// Returns an empty string when none of them contain the file.
 QString Organize::OriginalRoot(const QStringList &roots, const QString &filename) {
 
   // Use the innermost directory containing the file, in case a collection directory is inside another one.
@@ -461,6 +463,7 @@ QString Organize::OriginalRoot(const QStringList &roots, const QString &filename
 
 }
 
+// Returns OriginalRoot() of the file, which is only found once for the songs in the same directory.
 QString Organize::OriginalRootOfMovedSong(const QString &filename) {
 
   // OriginalRoot() uses the directory of the file, so the root is the same for all the files in the directory.
@@ -474,6 +477,7 @@ QString Organize::OriginalRootOfMovedSong(const QString &filename) {
 
 }
 
+// The current files of the songs in the destination are reserved, so other songs don't get their filename, which would overwrite them before they are organized.
 Organize::UniqueFilenames::UniqueFilenames(const QString &root, const SongList &songs) {
 
   if (!root.isEmpty()) {
@@ -491,6 +495,7 @@ Organize::UniqueFilenames::UniqueFilenames(const QString &root, const SongList &
 
 }
 
+// The filenames are compared case-insensitively and in the same Unicode normalization form, since they are the same files on filesystems which don't distinguish them.
 QString Organize::UniqueFilenames::Key(const QString &filename) {
 
   return filename.normalized(QString::NormalizationForm_C).toCaseFolded();
@@ -508,6 +513,7 @@ QString Organize::UniqueFilenames::RootRelativeKey(const QString &source_filenam
 
 }
 
+// Releases the reservation of the current file of a song, when it was moved, so other songs can use its filename.
 void Organize::UniqueFilenames::Release(const QString &source_filename) {
 
   const QString source_key = RootRelativeKey(source_filename);
@@ -534,6 +540,8 @@ bool Organize::UniqueFilenames::IsAvailable(const QString &filename, const QStri
 
 }
 
+// Returns the filename, or the filename with a number added when it's used by another song, like "foo(2).mp3".
+// The song can keep its own current file, source_filename.
 QString Organize::UniqueFilenames::Make(const QString &filename, const QString &source_filename) {
 
   const QString source_key = RootRelativeKey(source_filename);

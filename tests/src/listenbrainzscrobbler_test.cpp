@@ -32,6 +32,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPointer>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QString>
 #include <QTest>
@@ -298,6 +299,52 @@ TEST_F(ListenBrainzScrobblerTest, RejectedUserTokenKeepsLove) {
   scrobbler_->ReloadSettings();
   ASSERT_TRUE(network_->WaitForRequests(5));
   EXPECT_TRUE(IsRequest(4, u"/recording-feedback"_s));
+
+}
+
+// Love can be sent again after the missing recording ID was added.
+TEST_F(ListenBrainzScrobblerTest, LoveIsRetriedWithNewRecordingId) {
+
+  Song song = MakeSong();
+  QSignalSpy spy(&*scrobbler_, &ListenBrainzScrobbler::LoveFailed);
+  scrobbler_->UpdateNowPlaying(song);
+  ASSERT_TRUE(network_->WaitForRequests(1));
+  network_->FinishReply(0, 200, QByteArray(kOkReply));
+
+  scrobbler_->Love();
+  EXPECT_EQ(1, spy.count());
+
+  song.set_musicbrainz_recording_id(u"recording_mbid"_s);
+  scrobbler_->UpdateNowPlayingMetadata(song);
+  scrobbler_->Love();
+  ASSERT_TRUE(network_->WaitForRequests(2));
+  EXPECT_TRUE(IsRequest(1, u"/recording-feedback"_s));
+  network_->FinishReply(1, 200, QByteArray(kOkReply));
+  QCoreApplication::processEvents();
+  EXPECT_EQ(1, spy.count());
+
+}
+
+// Temporary errors are retried, and only reported when it gives up.
+TEST_F(ListenBrainzScrobblerTest, LoveFailsAfterLastAttempt) {
+
+  Song song = MakeSong();
+  song.set_musicbrainz_recording_id(u"recording_mbid"_s);
+  QSignalSpy spy(&*scrobbler_, &ListenBrainzScrobbler::LoveFailed);
+  scrobbler_->UpdateNowPlaying(song);
+  ASSERT_TRUE(network_->WaitForRequests(1));
+  network_->FinishReply(0, 200, QByteArray(kOkReply));
+
+  scrobbler_->Love();
+  for (qsizetype i = 1; i <= 3; ++i) {
+    ASSERT_TRUE(network_->WaitForRequests(i + 1));
+    ASSERT_TRUE(IsRequest(i, u"/recording-feedback"_s));
+    EXPECT_EQ(0, spy.count());
+    network_->FinishReply(i, 500, QByteArray());
+    QCoreApplication::processEvents();
+  }
+  ASSERT_EQ(1, spy.count());
+  EXPECT_EQ(song.url(), spy.first().value(0).value<Song>().url());
 
 }
 

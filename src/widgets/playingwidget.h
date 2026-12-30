@@ -72,6 +72,7 @@ class PlayingWidget : public QWidget {
  public Q_SLOTS:
   void Stopped();
   void SongChanged(const Song &song);
+  void SongMetadataChanged(const Song &song);
   void SearchCoverInProgress();
   void AlbumCoverLoaded(const Song &song, const QImage &image);
 

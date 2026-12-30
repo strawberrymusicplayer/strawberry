@@ -56,6 +56,8 @@ DeviceLister::~DeviceLister() {
 
 }
 
+// Stops the thread started by Start() and waits for it to finish. Safe to call more than once, and does nothing if the thread was never started.
+// Call this before destroying the lister: once the destructor has started, the derived part of the object is gone while its thread may still be delivering events to it.
 void DeviceLister::StopThread() {
 
   if (!thread_) return;
@@ -72,6 +74,7 @@ void DeviceLister::StopThread() {
 
 }
 
+// Tries to start the thread and initialize the engine.  This object will be moved to the new thread.
 void DeviceLister::Start() {
 
   // Name the object after the concrete lister, which is only known once construction has finished (metaObject() resolves to DeviceLister while the base constructor runs).
@@ -90,6 +93,7 @@ void DeviceLister::Start() {
 
 void DeviceLister::ThreadStarted() { Init(); }
 
+// Ensure the device is mounted.  This should run asynchronously and emit DeviceMounted when it's done.
 int DeviceLister::MountDeviceAsync(const QString &id) {
 
   const int request_id = next_mount_request_id_++;
@@ -98,6 +102,7 @@ int DeviceLister::MountDeviceAsync(const QString &id) {
 
 }
 
+// Do whatever needs to be done to safely remove the device.
 void DeviceLister::UnmountDeviceAsync(const QString &id) {
   QMetaObject::invokeMethod(this, "UnmountDevice", Qt::QueuedConnection, Q_ARG(QString, id));
 }

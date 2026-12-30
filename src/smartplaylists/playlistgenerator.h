@@ -51,34 +51,22 @@ class PlaylistGenerator : public QObject, public enable_shared_from_this<Playlis
     Query = 1
   };
 
-  // Creates a new PlaylistGenerator of the given type
   static SharedPtr<PlaylistGenerator> Create(const Type type = Type::Query);
 
-  // Should be called before Load on a new PlaylistGenerator
   void set_collection_backend(SharedPtr<CollectionBackend> collection_backend) { collection_backend_ = collection_backend; }
   void set_name(const QString &name) { name_ = name; }
   SharedPtr<CollectionBackend> collection() const { return collection_backend_; }
   QString name() const { return name_; }
 
-  // Name of the subclass
   virtual Type type() const = 0;
 
-  // Serializes the PlaylistGenerator's settings
-  // Called on UI-thread.
   virtual void Load(const QByteArray &data) = 0;
-  // Called on UI-thread.
   virtual QByteArray Save() const = 0;
 
-  // Creates and returns a playlist
-  // Called from non-UI thread.
   virtual PlaylistItemPtrList Generate() = 0;
 
-  // If the generator can be used as a dynamic playlist then GenerateMore should return the next tracks in the sequence.
-  // The subclass should remember the last GetDynamicHistory() + GetDynamicFuture() tracks,
-  // and ensure that the tracks returned from this method are not in that set.
   virtual bool is_dynamic() const { return false; }
   virtual void set_dynamic(const bool dynamic) { Q_UNUSED(dynamic); }
-  // Called from non-UI thread.
   virtual PlaylistItemPtrList GenerateMore(int count) {
     Q_UNUSED(count);
     return PlaylistItemPtrList();

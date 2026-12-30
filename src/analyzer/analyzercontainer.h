@@ -2,6 +2,7 @@
    Strawberry Music Player
    This file was part of Clementine.
    Copyright 2010, David Sansome <me@davidsansome.com>
+   Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
 
    Strawberry is free software: you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -55,7 +56,6 @@ class AnalyzerContainer : public QWidget {
   void wheelEvent(QWheelEvent *e) override;
 
  private Q_SLOTS:
-  // Returns false when the analyzer couldn't be created, the current analyzer is kept then.
   bool ChangeAnalyzer(const int id);
   void ChangeFramerate(int new_framerate);
   void DisableAnalyzer();
@@ -70,7 +70,7 @@ class AnalyzerContainer : public QWidget {
   void AddFramerate(const QString &name, const int framerate);
 
  private:
-  int current_framerate_;  // fps
+  int current_framerate_;
   QMenu *context_menu_;
   QMenu *context_menu_framerate_;
   QActionGroup *group_;

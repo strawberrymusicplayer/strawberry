@@ -105,7 +105,6 @@ class MusicBrainzClient : public JsonBaseRequest {
 
  private Q_SLOTS:
   void FlushRequests();
-  // ID identifies the track, and request_number means it's the 'request_number'th request for this track
   void MbIdRequestFinished(QNetworkReply *reply, const int id, const int request_number, const QString &mbid);
   void DiscIdRequestFinished(const QString &disc_id, QNetworkReply *reply);
 
@@ -199,7 +198,6 @@ class MusicBrainzClient : public JsonBaseRequest {
   QMultiMap<QString, QNetworkReply*> discid_requests_;
 
   QMap<int, QList<PendingResults>> pending_results_;
-  // The errors of the requests for an ID, only reported when none of the requests had results.
   QMap<int, QStringList> pending_errors_;
   QTimer *timer_flush_requests_;
 };

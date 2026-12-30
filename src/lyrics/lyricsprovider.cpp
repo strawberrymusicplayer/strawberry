@@ -25,6 +25,7 @@
 #include "core/networkaccessmanager.h"
 #include "lyricsprovider.h"
 
+// synced_lyrics is whether the provider can return synchronized lyrics, only those providers are used when searching for synchronized lyrics.
 LyricsProvider::LyricsProvider(const QString &name, const bool enabled, const bool authentication_required, const bool synced_lyrics, const SharedPtr<NetworkAccessManager> network, QObject *parent)
     : HttpBaseRequest(network, parent), network_(network), name_(name), enabled_(enabled), order_(0), authentication_required_(authentication_required), synced_lyrics_(synced_lyrics) {}
 

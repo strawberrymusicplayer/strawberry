@@ -556,8 +556,10 @@ set(SOURCES
   src/core/jsonbaserequest.cpp
   src/core/oauthenticator.cpp
   src/core/appearance.cpp
+  src/core/treesortfilterproxymodel.cpp
 
   src/utilities/strutils.cpp
+  src/utilities/urlutils.cpp
   src/utilities/envutils.cpp
   src/utilities/colorutils.cpp
   src/utilities/credentialsutils.cpp
@@ -566,11 +568,11 @@ set(SOURCES
   src/utilities/imageutils.cpp
   src/utilities/macaddrutils.cpp
   src/utilities/mimeutils.cpp
+  src/utilities/modelutils.cpp
   src/utilities/randutils.cpp
   src/utilities/threadutils.cpp
   src/utilities/timeutils.cpp
   src/utilities/lrcutils.cpp
-  src/utilities/cddautils.cpp
   src/utilities/transliterate.cpp
   src/utilities/xmlutils.cpp
   src/utilities/filemanagerutils.cpp
@@ -659,17 +661,21 @@ set(SOURCES
   src/engine/gstengine.cpp
   src/engine/streammetadataparser.cpp
   src/engine/gstenginepipeline.cpp
+  src/engine/gstseekutils.cpp
   src/engine/gstbusmessageevent.cpp
 
   src/analyzer/fht.cpp
   src/analyzer/analyzerbase.cpp
   src/analyzer/analyzercontainer.cpp
   src/analyzer/blockanalyzer.cpp
+  src/analyzer/boombaseanalyzer.cpp
   src/analyzer/boomanalyzer.cpp
   src/analyzer/turbineanalyzer.cpp
   src/analyzer/sonogramanalyzer.cpp
   src/analyzer/waverubberanalyzer.cpp
-  src/analyzer/rainbowanalyzer.cpp
+  src/analyzer/rainbowbaseanalyzer.cpp
+  src/analyzer/rainbowdashanalyzer.cpp
+  src/analyzer/nyancatanalyzer.cpp
 
   src/equalizer/equalizer.cpp
   src/equalizer/equalizerslider.cpp
@@ -1000,6 +1006,7 @@ set(HEADERS
   src/core/jsonbaserequest.h
   src/core/oauthenticator.h
   src/core/appearance.h
+  src/core/treesortfilterproxymodel.h
 
   src/credentialsmanager/credentialsmanager.h
   src/credentialsmanager/credentialsreply.h
@@ -1020,11 +1027,14 @@ set(HEADERS
   src/analyzer/analyzerbase.h
   src/analyzer/analyzercontainer.h
   src/analyzer/blockanalyzer.h
+  src/analyzer/boombaseanalyzer.h
   src/analyzer/boomanalyzer.h
   src/analyzer/turbineanalyzer.h
   src/analyzer/sonogramanalyzer.h
   src/analyzer/waverubberanalyzer.h
-  src/analyzer/rainbowanalyzer.h
+  src/analyzer/rainbowbaseanalyzer.h
+  src/analyzer/rainbowdashanalyzer.h
+  src/analyzer/nyancatanalyzer.h
 
   src/equalizer/equalizer.h
   src/equalizer/equalizerslider.h

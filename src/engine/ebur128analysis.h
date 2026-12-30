@@ -30,12 +30,8 @@
 
 class EBUR128Analysis {
  public:
-  ~EBUR128Analysis() = delete;  // Do not construct variables of this class.
+  ~EBUR128Analysis() = delete;
 
-  // Performs an EBU R 128 analysis on the given song.
-  // Returns `std::nullopt` if the analysis fails.
-  //
-  // This method is blocking, so you want to call it in another thread.
   static std::optional<EBUR128Measures> Compute(const Song &song);
 };
 

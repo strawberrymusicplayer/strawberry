@@ -43,6 +43,8 @@ constexpr int kGoodLyricsLength = 60;
 constexpr float kHighScore = 2.5;
 }  // namespace
 
+// With search, all providers are searched and all results are emitted with SearchFinished, otherwise the best lyrics are emitted with LyricsFetched.
+// With synced, only the providers with synchronized lyrics are searched, and only lyrics with synchronized lyrics are used.
 LyricsFetcherSearch::LyricsFetcherSearch(const quint64 id, const LyricsSearchRequest &request, const bool search, const bool synced, QObject *parent)
     : QObject(parent),
       id_(id),
@@ -226,6 +228,7 @@ bool LyricsFetcherSearch::ProviderCompareOrder(LyricsProvider *a, LyricsProvider
   return a->order() < b->order();
 }
 
+// Returns true if a provider before the given provider in the order of the providers hasn't replied yet.
 bool LyricsFetcherSearch::ProviderBeforePending(const QString &provider_name) const {
 
   // The order of the providers when the search started, the same as for sorting the lyrics, since the order can be changed in the settings during the search.

@@ -35,7 +35,6 @@ class CollectionBackend;
 class LyricsProviders;
 class Ui_LyricsEditor;
 
-// Edits only the lyrics and synchronized lyrics of songs, nothing else is loaded or saved.
 class LyricsEditor : public SongEditor {
   Q_OBJECT
 
@@ -48,7 +47,6 @@ class LyricsEditor : public SongEditor {
   ~LyricsEditor() override;
 
  protected:
-  // SongEditor
   QString SettingsGroup() const override;
   void Save() override;
 

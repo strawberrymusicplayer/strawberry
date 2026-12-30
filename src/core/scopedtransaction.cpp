@@ -53,6 +53,8 @@ ScopedTransaction::~ScopedTransaction() {
 
 }
 
+// Returns true if the transaction is still open.
+// SQLite rolls back the whole transaction for some errors, like when the disk is full, instead of only the failed statement.
 bool ScopedTransaction::active() const {
 
   if (!pending_) return false;
@@ -66,6 +68,7 @@ bool ScopedTransaction::active() const {
 
 }
 
+// Returns false if the transaction was not started here, or could not be committed, in which case it is rolled back.
 bool ScopedTransaction::Commit() {
 
   if (!started_) {

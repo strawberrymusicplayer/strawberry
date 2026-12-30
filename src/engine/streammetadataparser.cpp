@@ -34,6 +34,10 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace StreamMetadataParser {
 
+// Parses the stream metadata in place.
+// A title which is a JSON object replaces the title with the nonempty "title" or "name" value, and fills the empty artist and album from "artist" and "album".
+// Valid JSON arrays and objects without a usable title or name are left unchanged.
+// Other titles, including malformed JSON, are split into artist, title and album on " - " or "~" when the artist and album are empty.
 void Parse(EngineMetadata &metadata) {
 
   const QString trimmed_title = metadata.title.trimmed();

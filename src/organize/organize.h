@@ -84,25 +84,17 @@ class Organize : public QObject {
 
   void Start();
 
-  // Returns the innermost of the collection or device directories containing the file, empty directories left by moving it are removed up to that directory.
-  // Returns an empty string when none of them contain the file.
   static QString OriginalRoot(const QStringList &roots, const QString &filename);
 
-  // Makes the destination filenames of the organized songs unique, so they don't overwrite each other.
   class UniqueFilenames {
    public:
-    // The current files of the songs in the destination are reserved, so other songs don't get their filename, which would overwrite them before they are organized.
     explicit UniqueFilenames(const QString &root = QString(), const SongList &songs = SongList());
 
-    // Returns the filename, or the filename with a number added when it's used by another song, like "foo(2).mp3".
-    // The song can keep its own current file, source_filename.
     QString Make(const QString &filename, const QString &source_filename = QString());
 
-    // Releases the reservation of the current file of a song, when it was moved, so other songs can use its filename.
     void Release(const QString &source_filename);
 
    private:
-    // The filenames are compared case-insensitively and in the same Unicode normalization form, since they are the same files on filesystems which don't distinguish them.
     static QString Key(const QString &filename);
     bool IsAvailable(const QString &filename, const QString &key, const QString &source_filename, const QString &source_key) const;
     QString RootRelativeKey(const QString &source_filename) const;
@@ -148,7 +140,6 @@ class Organize : public QObject {
     NewSongInfo song_info_;
     float transcode_progress_;
     QString transcoded_filename_;
-    // A temporary copy of the file, which has the embedded album cover changed for the destination.
     QString albumcover_filename_;
     QString new_extension_;
     Song::FileType new_filetype_;
@@ -159,7 +150,6 @@ class Organize : public QObject {
   void ReserveAlbumCoverDestination(const QString &cover_filename);
   bool AlbumCoverDestinationIsUsed(const QString &cover_filename) const;
   bool ExistingAlbumCoverIsOther(const MusicStorage::CopyJob &job) const;
-  // Returns OriginalRoot() of the file, which is only found once for the songs in the same directory.
   QString OriginalRootOfMovedSong(const QString &filename);
   bool DestinationIsOriginal(const MusicStorage::CopyJob &job) const;
 
@@ -170,12 +160,10 @@ class Organize : public QObject {
   Transcoder *transcoder_;
   QTimer *process_files_timer_;
   const SharedPtr<MusicStorage> destination_;
-  // Read when created, they come from the device model, which can't be used from the thread the songs are organized in.
   const MusicStorage::TranscodeMode transcode_mode_;
   const Song::FileType transcode_format_;
   const MusicStorage::AlbumCoverOptions albumcover_options_;
   QList<Song::FileType> supported_filetypes_;
-  // The destination filenames used so far, the extension of transcoded files is only known when they are copied.
   UniqueFilenames unique_filenames_;
 
   const OrganizeFormat format_;
@@ -183,9 +171,7 @@ class Organize : public QObject {
   const bool overwrite_;
   const bool albumcover_;
   const bool eject_after_;
-  // The collection and device directories of the songs and the root of the destination, empty directories left by moving songs are only removed inside these.
   QStringList original_roots_;
-  // The original root of each directory of the moved songs, the songs of an album are usually in the same directory.
   QHash<QString, QString> original_root_by_directory_;
   quint64 task_count_;
   const QString playlist_;
@@ -195,18 +181,12 @@ class Organize : public QObject {
   QMap<QString, Task> tasks_transcoding_;
   int tasks_complete_;
 
-  // The album covers and files changed for the destination are written to this directory, it's removed with its files when organizing is done.
   ScopedPtr<QTemporaryDir> albumcover_temp_dir_;
-  // The album cover files for the destination, by the cover file or the embedded cover data they are made from.
   QHash<QString, QString> albumcover_files_;
-  // The album cover files written to the temporary directory, by their keys, oldest first, their total size, and how many were written.
-  // The oldest are removed when they use more space than allowed, so the temporary directory doesn't fill up when many albums are organized.
   QStringList albumcover_temp_keys_;
   qint64 albumcover_temp_size_;
   int albumcover_temp_count_;
-  // The album cover files at the destination which songs organized in this run use, they're not replaced by the covers of other albums.
   QSet<QString> albumcover_destinations_;
-  // The same album cover files by the key of their directory, since only covers in the same directory can be the same file through another path, the covers in directories without a key have an empty key.
   QMultiHash<QByteArray, QString> albumcover_destinations_by_directory_;
 
   bool started_;
@@ -217,7 +197,6 @@ class Organize : public QObject {
 
   QStringList files_with_errors_;
   QStringList log_;
-  // The audio files of the skipped CUE sheet tracks, they are reported once for each file.
   QSet<QString> cue_files_skipped_;
 };
 

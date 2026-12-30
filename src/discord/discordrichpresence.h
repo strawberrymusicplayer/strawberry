@@ -80,7 +80,6 @@ class DiscordRichPresence : public QObject {
   };
   Activity activity_;
   QTimer *timer_resync_position_;
-  // Seeking to the beginning also changes the song right after it was seeked, that change is not taken as the song restarted.
   bool seeked_to_beginning_;
   DiscordRPC *discord_rpc_;
   int status_display_type_;

@@ -15,5 +15,8 @@
       <file>audio/strawberry.dsf</file>
       <file>audio/strawberry.dff</file>
       <file>audio/strawberry.tta</file>
+      <file>audio/loudness.mpc</file>
+      <file>audio/quiet_8kbps.mp3</file>
+      <file>audio/loud_64kbps.mp3</file>
     </qresource>
 </RCC>

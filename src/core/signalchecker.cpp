@@ -28,6 +28,7 @@
 
 #include "signalchecker.h"
 
+// Do not call this directly, use CHECKED_GCONNECT instead.
 gulong CheckedGConnect(gpointer source, const char *signal, GCallback callback, gpointer data, const int callback_param_count) {
 
   guint signal_id = 0;

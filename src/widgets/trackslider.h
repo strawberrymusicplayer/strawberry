@@ -58,10 +58,8 @@ class TrackSlider : public QWidget {
 
   using SeekbarMode = SeekbarSettings::Mode;
 
-  // QWidget
   QSize sizeHint() const override;
 
-  // QObject
   bool event(QEvent *e) override;
   bool eventFilter(QObject *object, QEvent *event) override;
   void contextMenuEvent(QContextMenuEvent *e) override;
@@ -76,8 +74,6 @@ class TrackSlider : public QWidget {
 
   void SetSeekbarMode(const SeekbarMode seekbar_mode);
 
-  // Re-resolves the active seekbar mode from the proxy styles' (already refreshed) show state.
-  // Call after the moodbar/waveform proxy styles reload their settings so a change made from either Preferences page — not just the context menu — keeps the two visualizations mutually exclusive and the active QStyle / seekbar_mode_ consistent.
   void ReloadSettings();
 
  public Q_SLOTS:
@@ -118,7 +114,6 @@ class TrackSlider : public QWidget {
 
   SeekbarMode seekbar_mode_;
 #if defined(HAVE_MOODBAR) || defined(HAVE_WAVEFORM)
-  // Unified seekbar right-click menu, built in the constructor.
   QMenu *seekbar_menu_;
   QActionGroup *seekbar_mode_group_;
   QAction *normal_action_;
@@ -134,7 +129,7 @@ class TrackSlider : public QWidget {
 
   bool setting_value_;
   bool show_remaining_time_;
-  int slider_maximum_value_;  // We cache it to avoid unnecessary updates
+  int slider_maximum_value_;
 };
 
 #endif  // TRACKSLIDER_H

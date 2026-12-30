@@ -62,7 +62,6 @@ class MusicbrainzCoverProvider : public JsonCoverProvider {
  private:
   QTimer *timer_flush_requests_;
   QQueue<SearchRequest> queue_search_requests_;
-  // The searches which are not finished or canceled.
   QSet<int> searches_;
 };
 

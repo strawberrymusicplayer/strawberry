@@ -89,6 +89,7 @@ void WaveformProxyStyle::ReloadSettings() {
 
 }
 
+// An empty byte array means there's no waveform, so just show a normal slider.
 void WaveformProxyStyle::SetWaveformData(const QByteArray &data) {
 
   data_ = data;
@@ -102,6 +103,8 @@ void WaveformProxyStyle::SetWaveformData(const QByteArray &data) {
 
 }
 
+// If the waveform is disabled then a normal slider will always be shown.
+// Emits WaveformShow when the state changes so TrackSlider can enforce mutual exclusivity against the moodbar, keeping the same mainwindow:954 connection.
 void WaveformProxyStyle::SetShowWaveform(const bool show) {
 
   if (show == show_) return;

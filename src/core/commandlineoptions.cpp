@@ -349,7 +349,6 @@ CommandlineOptions::ParseResult CommandlineOptions::Parse() {
 
       case 'w':
         window_size_ = OptArgToString(option_argument);
-        player_action_ = PlayerAction::ResizeWindow;
         break;
 
       case LongOptions::CreateFingerPrint:
@@ -387,11 +386,8 @@ bool CommandlineOptions::is_empty() const {
          play_track_at_ == -1 &&
          !show_osd_ &&
          !toggle_pretty_osd_ &&
+         window_size_.isEmpty() &&
          urls_.isEmpty();
-}
-
-bool CommandlineOptions::contains_play_options() const {
-  return player_action_ != PlayerAction::None || play_track_at_ != -1 || !urls_.isEmpty();
 }
 
 QByteArray CommandlineOptions::Serialize() const {

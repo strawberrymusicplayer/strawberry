@@ -22,6 +22,7 @@
 #include <algorithm>
 
 #include <QObject>
+#include <QVariant>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -101,6 +102,7 @@ OAuthenticator::OAuthenticator(const SharedPtr<NetworkAccessManager> network, QO
       expires_in_(0LL),
       login_time_(0LL),
       user_id_(0),
+      login_in_progress_(false),
       refresh_in_progress_(false),
       stopped_(false),
       refresh_retry_interval_(0LL) {
@@ -125,10 +127,13 @@ void OAuthenticator::AbortReplies() {
     reply->deleteLater();
   }
 
+  login_in_progress_ = false;
   refresh_in_progress_ = false;
 
 }
 
+// Stops the login and the token requests for good, for when the service exits, since a new service for the same settings can be logged in since.
+// Afterwards no requests are sent and the settings are not changed, also not when the session is cleared, but the session saved in the settings is kept.
 void OAuthenticator::Stop() {
 
   stopped_ = true;
@@ -330,7 +335,12 @@ void OAuthenticator::ScheduleRefreshRetry() {
 
 }
 
+// Requests a new access token with the refresh token, for when the server rejected the access token.
+// Returns false if there is no refresh token, so the session can't be refreshed.
+// Returns true without refreshing while a login is in progress, which replaces the session, or refreshes it when the login fails, otherwise the caller would clear the session, which aborts the login.
 bool OAuthenticator::RefreshAccessToken() {
+
+  if (login_in_progress_) return true;
 
   if (stopped_ || client_id_.isEmpty() || refresh_token_.isEmpty()) return false;
 
@@ -506,7 +516,7 @@ void OAuthenticator::AuthorizationUrlReceived(const QUrl &request_url, const QUr
   }
 
   if (url_query.hasQueryItem(u"error"_s)) {
-    Q_EMIT AuthenticationFinished(false, url_query.queryItemValue(u"error"_s));
+    Q_EMIT AuthenticationFinished(false, url_query.queryItemValue(u"error"_s, QUrl::FullyDecoded));
     return;
   }
 
@@ -534,7 +544,8 @@ void OAuthenticator::AuthorizationUrlReceived(const QUrl &request_url, const QUr
   used_state_ = state_;
   state_.clear();
 
-  RequestAccessToken(url_query.queryItemValue(u"code"_s), redirect_url);
+  // The code is encoded again for the request, so it must be fully decoded, otherwise characters like / and + are encoded twice.
+  RequestAccessToken(url_query.queryItemValue(u"code"_s, QUrl::FullyDecoded), redirect_url);
 
 }
 
@@ -546,7 +557,8 @@ QNetworkReply *OAuthenticator::CreateAccessTokenRequest(const ParamList &params,
   }
 
   QNetworkRequest network_request(access_token_url_);
-  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+  // The request has credentials, don't send them to another server.
+  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
   network_request.setHeader(QNetworkRequest::ContentTypeHeader, u"application/x-www-form-urlencoded"_s);
   if (type_ == Type::Client_Credentials && !client_id_.isEmpty() && !client_secret_.isEmpty()) {
     const QString authorization_header = client_id_ + u':' + client_secret_;
@@ -555,6 +567,7 @@ QNetworkReply *OAuthenticator::CreateAccessTokenRequest(const ParamList &params,
 
   QNetworkReply *reply = network_->post(network_request, url_query.toString(QUrl::FullyEncoded).toUtf8());
   replies_ << reply;
+  NetworkAccessManager::HandleRedirects(reply);
   QObject::connect(reply, &QNetworkReply::sslErrors, this, &OAuthenticator::HandleSSLErrors);
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, refresh_token]() { AccessTokenRequestFinished(reply, refresh_token); });
 
@@ -562,6 +575,8 @@ QNetworkReply *OAuthenticator::CreateAccessTokenRequest(const ParamList &params,
 
 }
 
+// Requests the access token for a new login, which replaces the session.
+// A refresh of the previous session is aborted, otherwise its reply could abort the login by clearing the session, or replace the new session.
 void OAuthenticator::RequestAccessToken(const QString &code, const QUrl &redirect_url) {
 
   if (timer_refresh_login_->isActive()) {
@@ -569,6 +584,9 @@ void OAuthenticator::RequestAccessToken(const QString &code, const QUrl &redirec
   }
 
   if (stopped_) return;
+
+  AbortReplies();
+  login_in_progress_ = true;
 
   ParamList params = ParamList() << Param(u"grant_type"_s, GrantType());
 
@@ -642,10 +660,12 @@ void OAuthenticator::AccessTokenRequestFinished(QNetworkReply *reply, const bool
   if (refresh_token) {
     refresh_in_progress_ = false;
   }
+  else {
+    login_in_progress_ = false;
+  }
 
   if (reply->error() != QNetworkReply::NoError && reply->error() < 200) {
-    const QString error_message = QStringLiteral("%1 (%2)").arg(reply->errorString(), QString::number(reply->error()));
-    AccessTokenRequestFailed(refresh_token, error_message);
+    AccessTokenRequestFailed(refresh_token, NetworkAccessManager::NetworkErrorString(reply));
     return;
   }
 
@@ -730,22 +750,27 @@ void OAuthenticator::AccessTokenRequestFinished(QNetworkReply *reply, const bool
   }
 
   if (json_object.contains("expires_in"_L1)) {
-    expires_in_ = json_object["expires_in"_L1].toInt();
+    // It should be a number, but some servers send it as a string.
+    expires_in_ = json_object["expires_in"_L1].toVariant().toLongLong();
   }
   else {
     expires_in_ = 0;
   }
 
   login_time_ = QDateTime::currentSecsSinceEpoch();
-  country_code_.clear();
-  user_id_ = 0;
   refresh_retry_interval_ = 0;
+
+  // Refreshing doesn't change the user, and the reply can be without it, like the refresh token.
+  if (!refresh_token) {
+    country_code_.clear();
+    user_id_ = 0;
+  }
 
   if (json_object.contains("user"_L1) && json_object["user"_L1].isObject()) {
     const QJsonObject object_user = json_object["user"_L1].toObject();
     if (object_user.contains("countryCode"_L1) && object_user.contains("userId"_L1)) {
       country_code_ = object_user["countryCode"_L1].toString();
-      user_id_ = static_cast<quint64>(object_user["userId"_L1].toInt());
+      user_id_ = static_cast<quint64>(object_user["userId"_L1].toInteger());
     }
   }
 
@@ -802,6 +827,11 @@ void OAuthenticator::AccessTokenRequestFailed(const bool refresh_token, const QS
     qLog(Error) << settings_group_ << "Refreshing login failed:" << error;
     ScheduleRefreshRetry();
     return;
+  }
+
+  // The timer was stopped for the new login, the previous session is kept when the login fails, so it still needs to be refreshed.
+  if (!refresh_token && !clear_session) {
+    StartRefreshLoginTimer();
   }
 
   Q_EMIT AuthenticationFinished(false, error, clear_session);

@@ -84,7 +84,7 @@ const int CollectionModel::kPrettyCoverSize = 32;
 
 namespace {
 constexpr char kPixmapDiskCacheDir[] = "pixmapcache";
-constexpr char kVariousArtists[] = QT_TR_NOOP("Various artists");
+constexpr char kVariousArtists[] = "Various artists";
 }  // namespace
 
 CollectionModel::CollectionModel(const SharedPtr<CollectionBackend> backend, const SharedPtr<AlbumCoverLoader> albumcover_loader, QObject *parent)
@@ -162,6 +162,7 @@ void CollectionModel::Reset() {
   ScheduleReset();
 }
 
+// Waits until the songs which are loaded are loaded, like before the tables are removed.
 void CollectionModel::WaitForLoadingSongs() {
 
   // The songs are loaded in the thread pool, the task has the backend, so it also loads the songs after the model was deleted.
@@ -221,6 +222,7 @@ void CollectionModel::ResetInternal() {
 
 }
 
+// Returns the index of the song with the given ID, or an invalid index if it isn't in the model.
 QModelIndex CollectionModel::IndexOfSong(const int song_id) const {
 
   const QMap<int, CollectionItem*>::const_iterator it = song_nodes_.constFind(song_id);
@@ -242,9 +244,10 @@ void CollectionModel::ReloadSettings() {
   const bool use_sort_tags = settings.value(CollectionSettings::kUseSortTags, CollectionSettings::kDefaultUseSortTags).toBool();
 
   use_disk_cache_ = settings.value(CollectionSettings::kSettingsDiskCacheEnable, CollectionSettings::kDefaultSettingsDiskCacheEnable).toBool();
-  QPixmapCache::setCacheLimit(static_cast<int>(MaximumCacheSize(&settings, CollectionSettings::kSettingsCacheSize, CollectionSettings::kSettingsCacheSizeUnit, CollectionSettings::kSettingsCacheSizeDefault) / 1024));
+  const qint64 cache_size_kb = MaximumCacheSize(settings, CollectionSettings::kSettingsCacheSize, CollectionSettings::kSettingsCacheSizeUnit, CollectionSettings::kSettingsCacheSizeDefault) / 1024;
+  QPixmapCache::setCacheLimit(static_cast<int>(std::max<qint64>(cache_size_kb, CollectionSettings::kSettingsCacheSizeMinimumKB)));
   if (icon_disk_cache_) {
-    icon_disk_cache_->setMaximumCacheSize(MaximumCacheSize(&settings, CollectionSettings::kSettingsDiskCacheSize, CollectionSettings::kSettingsDiskCacheSizeUnit, CollectionSettings::kSettingsDiskCacheSizeDefault));
+    icon_disk_cache_->setMaximumCacheSize(MaximumCacheSize(settings, CollectionSettings::kSettingsDiskCacheSize, CollectionSettings::kSettingsDiskCacheSizeUnit, CollectionSettings::kSettingsDiskCacheSizeDefault));
   }
 
   settings.endGroup();
@@ -447,12 +450,6 @@ void CollectionModel::ScheduleReset() {
   if (!updates_.isEmpty() && updates_.constLast().type == CollectionModelUpdate::Type::Reset) return;
 
   ScheduleUpdate(CollectionModelUpdate::Type::Reset);
-
-}
-
-void CollectionModel::ScheduleAddSongs(const SongList &songs) {
-
-  ScheduleUpdate(CollectionModelUpdate::Type::Add, songs);
 
 }
 
@@ -667,12 +664,15 @@ void CollectionModel::AddReAddOrUpdateSongsInternal(const SongList &songs) {
 
   // Apply the derived changes now instead of re-queuing them.
   // Re-queuing appended them to the back of updates_, so when this ran inside a bulk transaction the surrounding layout-change transaction wrapped no tree mutation at all (an empty relayout) and the real work landed in a *second* transaction one tick later — wasting a relayout.
-  // It also let those changes fall behind a queued Reset and be lost. Removing first keeps re-added songs (same id, new container) from being skipped.
+  // It also let those changes fall behind a queued Reset and be lost.
+  // The old nodes of re-added songs (same id, new container) are taken first, so the songs aren't skipped, but only removed after the songs are added again.
+  // Otherwise a container with only these songs, like an artist whose only album was renamed, would be removed and created again, and the view would collapse it and lose the selection.
   // The sort texts of the containers are updated after the songs are added again, a song with a changed container key is often added to the same container, it still has the sort text of the container.
   QSet<CollectionItem*> containers_from_songs;
-  RemoveSongNodes(songs_removed, containers_from_songs);
-  UpdateSongsInternal(songs_updated);
+  const QList<CollectionItem*> nodes_removed = TakeSongNodes(songs_removed, containers_from_songs);
   AddSongsInternal(songs_added);
+  RemoveSongNodes(nodes_removed, containers_from_songs);
+  UpdateSongsInternal(songs_updated);
   UpdateContainerSortTextsFromSongs(containers_from_songs);
 
 }
@@ -902,27 +902,23 @@ void CollectionModel::UpdateContainerSortTextFromSongs(CollectionItem *container
 void CollectionModel::RemoveSongsInternal(const SongList &songs) {
 
   QSet<CollectionItem*> containers_from_songs;
-  RemoveSongNodes(songs, containers_from_songs);
+  const QList<CollectionItem*> song_nodes = TakeSongNodes(songs, containers_from_songs);
+  RemoveSongNodes(song_nodes, containers_from_songs);
   UpdateContainerSortTextsFromSongs(containers_from_songs);
 
 }
 
-void CollectionModel::RemoveSongNodes(const SongList &songs, QSet<CollectionItem*> &containers_from_songs) {
+// The nodes are still in the tree until RemoveSongNodes() is called with them.
+QList<CollectionItem*> CollectionModel::TakeSongNodes(const SongList &songs, QSet<CollectionItem*> &containers_from_songs) {
 
-  if (loading_) return;
+  if (loading_) return QList<CollectionItem*>();
 
-  // Group song nodes to remove by their parent.
-  // Removing siblings one row at a time forces QSortFilterProxyModel to re-evaluate filterAcceptsRow on every endRemoveRows,
-  // which dominates the cost when a collection filter is active and a streaming service emits a large metadata batch.
-  // RemoveSiblingNodes() collapses contiguous rows under each parent into a single beginRemoveRows/endRemoveRows pair so the proxy refreshes once.
-  QHash<CollectionItem*, QList<CollectionItem*>> nodes_by_parent;
-  QSet<CollectionItem*> parents;
+  QList<CollectionItem*> song_nodes;
   for (const Song &song : songs) {
     if (!song_nodes_.contains(song.id())) continue;
     filter_update_pending_ = true;
     CollectionItem *node = song_nodes_.take(song.id());
-    nodes_by_parent[node->parent] << node;
-    if (node->parent != root_) parents << node->parent;
+    song_nodes << node;
     // The sort text and the album thumbnail of a container are from the song it was created for, or the last song which changed it, when that song is removed they're from one of the other songs.
     const QString album_icon_cache_key = AlbumIconPixmapCacheKey(backend_->source(), node->metadata);
     for (CollectionItem *container = node->parent; container != root_; container = container->parent) {
@@ -932,6 +928,23 @@ void CollectionModel::RemoveSongNodes(const SongList &songs, QSet<CollectionItem
         containers_from_songs << container;
       }
     }
+  }
+
+  return song_nodes;
+
+}
+
+void CollectionModel::RemoveSongNodes(const QList<CollectionItem*> &song_nodes, QSet<CollectionItem*> &containers_from_songs) {
+
+  // Group song nodes to remove by their parent.
+  // Removing siblings one row at a time forces QSortFilterProxyModel to re-evaluate filterAcceptsRow on every endRemoveRows,
+  // which dominates the cost when a collection filter is active and a streaming service emits a large metadata batch.
+  // RemoveSiblingNodes() collapses contiguous rows under each parent into a single beginRemoveRows/endRemoveRows pair so the proxy refreshes once.
+  QHash<CollectionItem*, QList<CollectionItem*>> nodes_by_parent;
+  QSet<CollectionItem*> parents;
+  for (CollectionItem *node : song_nodes) {
+    nodes_by_parent[node->parent] << node;
+    if (node->parent != root_) parents << node->parent;
   }
 
   for (auto it = nodes_by_parent.cbegin(); it != nodes_by_parent.cend(); ++it) {
@@ -1152,22 +1165,10 @@ void CollectionModel::CreateDividerItem(const QString &divider_key, const QStrin
 
 }
 
-void CollectionModel::CreateSongItem(const Song &song, CollectionItem *parent) {
-
-  if (!bulk_mode_) beginInsertRows(ItemToIndex(parent), static_cast<int>(parent->children.count()), static_cast<int>(parent->children.count()));
-
-  CollectionItem *item = new CollectionItem(CollectionItem::Type::Song, parent);
-  SetSongItemData(item, song);
-  song_nodes_.insert(song.id(), item);
-
-  if (!bulk_mode_) endInsertRows();
-
-}
-
 void CollectionModel::SetSongItemData(CollectionItem *item, const Song &song) const {
 
   item->display_text = song.TitleWithCompilationArtist();
-  item->sort_text = HasParentAlbumGroupBy(item->parent) ? SortTextForSong(song) : SortText(song.title());
+  item->sort_text = HasParentAlbumGroupBy(item->parent) ? SortTextForSong(song) : SortText(options_active_.use_sort_tags ? song.effective_titlesort() : song.title());
   item->metadata = song;
 
 }
@@ -1182,7 +1183,7 @@ CollectionItem *CollectionModel::CreateCompilationArtistNode(CollectionItem *par
   parent->compilation_artist_node_->compilation_artist_node_ = nullptr;
   if (parent != root_ && !parent->container_key.isEmpty()) parent->compilation_artist_node_->container_key.append(parent->container_key + u'-');
   parent->compilation_artist_node_->container_key.append(u'\\' + QLatin1String(kVariousArtists));
-  parent->compilation_artist_node_->display_text = QLatin1String(kVariousArtists);
+  parent->compilation_artist_node_->display_text = tr("Various artists");
   parent->compilation_artist_node_->sort_text = " various"_L1;
   parent->compilation_artist_node_->container_level = parent->container_level + 1;
 
@@ -1201,6 +1202,7 @@ void CollectionModel::LoadSongsFromSqlAsync() {
 
 }
 
+// Runs in a thread pool, so it doesn't use the model, which can be deleted while the songs are loaded.
 SongList CollectionModel::LoadSongsFromSql(const SharedPtr<CollectionBackend> backend) {
 
   SongList songs;
@@ -1625,7 +1627,7 @@ QString CollectionModel::SortText(const GroupBy group_by, const Song &song, cons
     case GroupBy::FileType:
       return song.TextForFiletype();
     case GroupBy::Format:
-      return PrettyFormat(song);
+      return SortTextForFormat(song);
     case GroupBy::Samplerate:
       return SortTextForAudioProperty(song.samplerate()) + QLatin1Char(' ');
     case GroupBy::Bitdepth:
@@ -1689,6 +1691,16 @@ QString CollectionModel::SortTextForAudioProperty(const int value) {
 
 }
 
+QString CollectionModel::SortTextForFormat(const Song &song) {
+
+  // The bitdepth is only shown together with the samplerate, songs with the same text must have the same sort text.
+  const int samplerate = std::max(0, song.samplerate());
+  const int bitdepth = samplerate == 0 ? 0 : song.bitdepth();
+
+  return song.TextForFiletype() + QLatin1Char(' ') + SortTextForAudioProperty(samplerate) + QLatin1Char(' ') + SortTextForAudioProperty(bitdepth);
+
+}
+
 QString CollectionModel::SkipArticles(QString name) {
 
   for (const QString &i : Song::kArticles) {
@@ -1709,6 +1721,7 @@ bool CollectionModel::IsSongTitleDataChanged(const Song &song1, const Song &song
   return song1.url() != song2.url() ||
          song1.track() != song2.track() ||
          song1.disc() != song2.disc() ||
+         song1.titlesort() != song2.titlesort() ||
          song1.TitleWithCompilationArtist() != song2.TitleWithCompilationArtist();
 
 }
@@ -1726,6 +1739,7 @@ QString CollectionModel::EscapedContainerKey(const QString &key) {
 QString CollectionModel::ContainerKey(const GroupBy group_by, const Song &song, bool &has_unique_album_identifier) const {
 
   QString key;
+  QStringList album_key_parts;
 
   switch (group_by) {
     case GroupBy::AlbumArtist:
@@ -1737,37 +1751,22 @@ QString CollectionModel::ContainerKey(const GroupBy group_by, const Song &song, 
       has_unique_album_identifier = true;
       break;
     case GroupBy::Album:
-      key = TextOrUnknown(song.album());
-      if (!song.album_id().isEmpty()) key.append(QLatin1Char('-') + song.album_id());
-      if (options_active_.separate_albums_by_grouping && !song.grouping().isEmpty()) key.append(QLatin1Char('-') + song.grouping());
+      album_key_parts << TextOrUnknown(song.album());
       break;
     case GroupBy::AlbumDisc:
-      key = TextOrUnknown(song.album());
-      key.append(QLatin1Char('-') + SortTextForNumber(song.disc()));
-      if (!song.album_id().isEmpty()) key.append(QLatin1Char('-') + song.album_id());
-      if (options_active_.separate_albums_by_grouping && !song.grouping().isEmpty()) key.append(QLatin1Char('-') + song.grouping());
+      album_key_parts << TextOrUnknown(song.album()) << SortTextForNumber(song.disc());
       break;
     case GroupBy::YearAlbum:
-      key = SortTextForYear(song.year()) + QLatin1Char('-') + TextOrUnknown(song.album());
-      if (!song.album_id().isEmpty()) key.append(QLatin1Char('-') + song.album_id());
-      if (options_active_.separate_albums_by_grouping && !song.grouping().isEmpty()) key.append(QLatin1Char('-') + song.grouping());
+      album_key_parts << SortTextForYear(song.year()) << TextOrUnknown(song.album());
       break;
     case GroupBy::YearAlbumDisc:
-      key = SortTextForYear(song.year()) + QLatin1Char('-') + TextOrUnknown(song.album());
-      key.append(QLatin1Char('-') + SortTextForNumber(song.disc()));
-      if (!song.album_id().isEmpty()) key.append(QLatin1Char('-') + song.album_id());
-      if (options_active_.separate_albums_by_grouping && !song.grouping().isEmpty()) key.append(QLatin1Char('-') + song.grouping());
+      album_key_parts << SortTextForYear(song.year()) << TextOrUnknown(song.album()) << SortTextForNumber(song.disc());
       break;
     case GroupBy::OriginalYearAlbum:
-      key = SortTextForYear(song.effective_originalyear()) + QLatin1Char('-') + TextOrUnknown(song.album());
-      if (!song.album_id().isEmpty()) key.append(QLatin1Char('-') + song.album_id());
-      if (options_active_.separate_albums_by_grouping && !song.grouping().isEmpty()) key.append(QLatin1Char('-') + song.grouping());
+      album_key_parts << SortTextForYear(song.effective_originalyear()) << TextOrUnknown(song.album());
       break;
     case GroupBy::OriginalYearAlbumDisc:
-      key = SortTextForYear(song.effective_originalyear()) + QLatin1Char('-') + TextOrUnknown(song.album());
-      key.append(QLatin1Char('-') + SortTextForNumber(song.disc()));
-      if (!song.album_id().isEmpty()) key.append(QLatin1Char('-') + song.album_id());
-      if (options_active_.separate_albums_by_grouping && !song.grouping().isEmpty()) key.append(QLatin1Char('-') + song.grouping());
+      album_key_parts << SortTextForYear(song.effective_originalyear()) << TextOrUnknown(song.album()) << SortTextForNumber(song.disc());
       break;
     case GroupBy::Disc:
       key = PrettyDisc(song.disc());
@@ -1815,14 +1814,33 @@ QString CollectionModel::ContainerKey(const GroupBy group_by, const Song &song, 
       break;
   }
 
-  // Make sure we distinguish albums by different artists if the parent group by is not including artist.
-  if (IsAlbumGroupBy(group_by) && !has_unique_album_identifier && !song.is_compilation() && !song.effective_albumartist().isEmpty()) {
-    key.prepend(u'-');
-    key.prepend(TextOrUnknown(song.effective_albumartist()));
-    has_unique_album_identifier = true;
+  if (IsAlbumGroupBy(group_by)) {
+    album_key_parts << song.album_id() << (options_active_.separate_albums_by_grouping ? song.grouping() : QString());
+    // Make sure we distinguish albums by different artists if the parent group by is not including artist.
+    if (!has_unique_album_identifier && !song.is_compilation() && !song.effective_albumartist().isEmpty()) {
+      album_key_parts.prepend(song.effective_albumartist());
+      has_unique_album_identifier = true;
+    }
+    for (QString &album_key_part : album_key_parts) {
+      album_key_part = EscapedContainerKey(album_key_part);
+    }
+    key = album_key_parts.join(u'-');
   }
 
   return key;
+
+}
+
+// Characters outside the basic multilingual plane, like some Chinese characters, are two QChars.
+char32_t CollectionModel::FirstCodePoint(const QString &text) {
+
+  if (text.isEmpty()) return 0;
+
+  if (text.length() > 1 && text[0].isHighSurrogate() && text[1].isLowSurrogate()) {
+    return QChar::surrogateToUcs4(text[0], text[1]);
+  }
+
+  return text[0].unicode();
 
 }
 
@@ -1845,14 +1863,21 @@ QString CollectionModel::DividerKey(const GroupBy group_by, const Song &song, co
     case GroupBy::Genre:
     case GroupBy::Format:
     case GroupBy::FileType: {
-      QChar c = sort_text[0];
-      if (c.isDigit()) return u"0"_s;
-      if (c == u' ') return QString();
-      if (c.decompositionTag() != QChar::NoDecomposition) {
-        QString decomposition = c.decomposition();
-        return QChar(decomposition[0]);
+      char32_t c = FirstCodePoint(sort_text);
+      if (QChar::isDigit(c)) return u"0"_s;
+      if (c == U' ') return QString();
+      if (QChar::decompositionTag(c) != QChar::NoDecomposition) {
+        // The decomposition can start with a space or a parenthesis, like for some Arabic characters and numbers in parentheses, so use the first letter or number, or the character itself if there is none.
+        const QList<uint> decomposition = QChar::decomposition(c).toUcs4();
+        const QList<uint>::const_iterator it = std::find_if(decomposition.cbegin(), decomposition.cend(), [](const uint i) { return QChar::isLetterOrNumber(i); });
+        if (it != decomposition.cend()) {
+          // Letters like the mathematical letters have no lowercase, but they can be decomposed to an uppercase letter.
+          c = QChar::toLower(static_cast<char32_t>(*it));
+        }
+        // Numbers like superscripts aren't digits, but they can be decomposed to one.
+        if (QChar::isDigit(c)) return u"0"_s;
       }
-      return c;
+      return QString::fromUcs4(&c, 1);
     }
     case GroupBy::Year:
     case GroupBy::OriginalYear:
@@ -1956,10 +1981,10 @@ bool CollectionModel::HasParentAlbumGroupBy(CollectionItem *item) const {
 
 }
 
-qint64 CollectionModel::MaximumCacheSize(Settings *s, const char *size_id, const char *size_unit_id, const qint64 cache_size_default) {
+qint64 CollectionModel::MaximumCacheSize(const Settings &s, const char *size_id, const char *size_unit_id, const qint64 cache_size_default) {
 
-  qint64 size = s->value(size_id, cache_size_default).toInt();
-  int unit = s->value(size_unit_id, static_cast<int>(CollectionSettings::kDefaultSettingsCacheSizeUnit)).toInt() + 1;
+  qint64 size = s.value(size_id, cache_size_default).toInt();
+  int unit = s.value(size_unit_id, static_cast<int>(CollectionSettings::kDefaultSettingsCacheSizeUnit)).toInt() + 1;
 
   do {
     size *= 1024;
@@ -1984,8 +2009,8 @@ void CollectionModel::GetChildSongs(CollectionItem *item, SongList &songs, QSet<
     }
 
     case CollectionItem::Type::Song:
-      urls << item->metadata.url();
       if (!song_ids.contains(item->metadata.id())) {
+        urls << item->metadata.url();
         songs << item->metadata;
         song_ids << item->metadata.id();
       }

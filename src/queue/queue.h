@@ -42,7 +42,6 @@ class Queue : public QAbstractProxyModel {
  public:
   explicit Queue(Playlist *playlist, QObject *parent = nullptr);
 
-  // Query the queue
   bool is_empty() const;
   int PositionOf(const QModelIndex &source_index) const;
   bool ContainsSourceRow(const int source_row) const;
@@ -50,7 +49,6 @@ class Queue : public QAbstractProxyModel {
   int ItemCount() const;
   quint64 GetTotalLength() const;
 
-  // Modify the queue
   int TakeNext();
   void ToggleTracks(const QModelIndexList &source_indexes);
   void InsertFirst(const QModelIndexList &source_indexes);
@@ -60,12 +58,10 @@ class Queue : public QAbstractProxyModel {
   void MoveDown(const QList<int> &proxy_rows);
   void Remove(QList<int> &proxy_rows);
 
-  // QAbstractProxyModel
   void setSourceModel(QAbstractItemModel *source_model) override;
   QModelIndex mapFromSource(const QModelIndex &source_index) const override;
   QModelIndex mapToSource(const QModelIndex &proxy_index) const override;
 
-  // QAbstractItemModel
   QModelIndex index(int row, int column, const QModelIndex &parent = QModelIndex()) const override;
   QModelIndex parent(const QModelIndex &child) const override;
   int rowCount(const QModelIndex &parent = QModelIndex()) const override;

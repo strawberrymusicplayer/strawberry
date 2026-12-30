@@ -28,10 +28,8 @@
 #include <glib.h>
 #include <glib-object.h>
 
-// Do not call this directly, use CHECKED_GCONNECT instead.
 gulong CheckedGConnect(gpointer source, const char *signal, GCallback callback, gpointer data, const int callback_param_count);
 
-// Returns the number of parameters of the callback function.
 template<typename R, typename... Args>
 constexpr int FunctionArity(R (*callback)(Args...)) {
   Q_UNUSED(callback)

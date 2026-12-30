@@ -36,6 +36,7 @@
 #include <QDrag>
 #include <QEvent>
 #include <QHeaderView>
+#include <QInputDevice>
 #include <QLineEdit>
 #include <QSpinBox>
 #include <QModelIndex>
@@ -107,6 +108,18 @@ using std::make_shared;
 #endif
 
 namespace {
+
+void OpenHeaderContextMenu(PlaylistHeader *header, const QPoint &pos) {
+
+  // The constructor with the reason is deprecated since Qt 6.13, where the constructor without it was added.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
+  QContextMenuEvent event(pos, pos);
+#else
+  QContextMenuEvent event(QContextMenuEvent::Mouse, pos, pos);
+#endif
+  header->contextMenuEvent(&event);
+
+}
 
 class PlaylistViewTest : public ::testing::Test {
  protected:
@@ -731,6 +744,56 @@ TEST_F(PlaylistViewTest, SongChangeDoesNotEndEditing) {
 
 }
 
+// Regression test: when the playing track is selected automatically, the playlist was scrolled to it also just after the user scrolled, and this was handled as a scroll by the user, so the playlist didn't follow the playing track afterwards.
+TEST_F(PlaylistViewTest, SelectingPlayingTrackDoesNotScrollWhileBrowsing) {
+
+  Settings s;
+  s.beginGroup(PlaylistSettings::kSettingsGroup);
+  s.setValue(PlaylistSettings::kSelectTrack, true);
+  s.endGroup();
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 200; ++i) songs << MakeSong(QString::number(i));
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  // This is connected through the playlist manager in the application.
+  QObject::connect(&playlist, &Playlist::CurrentSongChanged, &view, [&view](const Song &song) {
+    QMetaObject::invokeMethod(&view, "SongChanged", Qt::DirectConnection, Q_ARG(Song, song));
+  });
+  const auto row_position = [&view](const int row) { return view.visualRect(view.model()->index(row, static_cast<int>(Playlist::Column::Title))).center().y(); };
+  const auto is_centered = [&view, row_position](const int row) { return std::abs(row_position(row) - view.viewport()->height() / 2) < view.viewport()->height() / 4; };
+
+  // The user didn't scroll, so each playing track is shown in the middle, not at the edge.
+  playlist.set_current_row(50, Playlist::AutoScroll::Maybe);
+  EXPECT_EQ(50, view.currentIndex().row());
+  EXPECT_TRUE(is_centered(50)) << row_position(50);
+  playlist.set_current_row(100, Playlist::AutoScroll::Maybe);
+  EXPECT_EQ(100, view.currentIndex().row());
+  EXPECT_TRUE(is_centered(100)) << row_position(100);
+
+  // The user scrolls, the next track is selected, but the playlist stays where it is.
+  view.verticalScrollBar()->setValue(10);
+  playlist.set_current_row(150, Playlist::AutoScroll::Maybe);
+  EXPECT_EQ(150, view.currentIndex().row());
+  EXPECT_TRUE(view.selectionModel()->isRowSelected(150, QModelIndex()));
+  EXPECT_EQ(10, view.verticalScrollBar()->value());
+
+  // The user skips to a track.
+  playlist.set_current_row(151, Playlist::AutoScroll::Always);
+  EXPECT_EQ(151, view.currentIndex().row());
+  EXPECT_TRUE(is_centered(151)) << row_position(151);
+
+  // The keyboard still scrolls to the current row.
+  view.verticalScrollBar()->setValue(10);
+  view.setCurrentIndex(view.model()->index(150, 0));
+  EXPECT_TRUE(view.viewport()->rect().contains(0, row_position(150)));
+
+}
+
 // Regression test: when the playing track is selected automatically, it was also selected again when only its metadata changed, like the title of a stream, so the selection was lost.
 TEST_F(PlaylistViewTest, MetadataChangeDoesNotSelectPlayingTrackAgain) {
 
@@ -1093,8 +1156,7 @@ TEST_F(PlaylistViewTest, ColumnHiddenFromMenuStaysHiddenInOtherPlaylist) {
 
   const auto hide_from_menu = [header](const int column) {
     const QPoint position(header->sectionViewportPosition(column) + header->sectionSize(column) / 2, 1);
-    QContextMenuEvent event(QContextMenuEvent::Mouse, position, position);
-    header->contextMenuEvent(&event);
+    OpenHeaderContextMenu(header, position);
     if (QWidget *menu = QApplication::activePopupWidget()) menu->close();
     QMetaObject::invokeMethod(header, "HideCurrent", Qt::DirectConnection);
   };
@@ -1119,6 +1181,49 @@ TEST_F(PlaylistViewTest, ColumnHiddenFromMenuStaysHiddenInOtherPlaylist) {
 
 }
 
+// Regression test: "Lock rating" wasn't updated when the header menu was opened outside the columns, so it was shown the first time, and after opening the menu on the rating column.
+TEST_F(PlaylistViewTest, HeaderMenuOnlyHasLockRatingForRatingColumn) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  TestPlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  PlaylistHeader *header = view.findChild<PlaylistHeader*>();
+  ASSERT_NE(nullptr, header);
+  const int title_column = static_cast<int>(Playlist::Column::Title);
+  const int rating_column = static_cast<int>(Playlist::Column::Rating);
+  header->SetStretchEnabled(false);
+  for (int i = 0; i < header->count(); ++i) {
+    header->setSectionHidden(i, i != title_column && i != rating_column);
+  }
+  header->resizeSection(title_column, 90);
+  header->resizeSection(rating_column, 90);
+
+  const auto has_lock_rating = [header](const int x) {
+    OpenHeaderContextMenu(header, QPoint(x, 1));
+    QWidget *menu = QApplication::activePopupWidget();
+    EXPECT_NE(nullptr, menu);
+    if (!menu) return false;
+    bool visible = false;
+    const QList<QAction*> actions = menu->actions();
+    for (const QAction *action : actions) {
+      if (action->text() == "&Lock rating"_L1) visible = action->isVisible();
+    }
+    menu->close();
+    return visible;
+  };
+  const auto column_x = [header](const int column) { return header->sectionViewportPosition(column) + header->sectionSize(column) / 2; };
+  const int outside_x = header->length() + 10;
+  ASSERT_EQ(-1, header->logicalIndexAt(outside_x));
+
+  EXPECT_FALSE(has_lock_rating(outside_x));
+  EXPECT_TRUE(has_lock_rating(column_x(rating_column)));
+  EXPECT_FALSE(has_lock_rating(outside_x));
+  EXPECT_FALSE(has_lock_rating(column_x(title_column)));
+
+}
+
 // Regression test: without moodbar support, the mood column was missing in the header menu, instead of the moodbar column, which is always empty then.
 TEST_F(PlaylistViewTest, HeaderMenuHasMoodColumn) {
 
@@ -1129,8 +1234,7 @@ TEST_F(PlaylistViewTest, HeaderMenuHasMoodColumn) {
 
   PlaylistHeader *header = view.findChild<PlaylistHeader*>();
   ASSERT_NE(nullptr, header);
-  QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(1, 1), QPoint(1, 1));
-  header->contextMenuEvent(&event);
+  OpenHeaderContextMenu(header, QPoint(1, 1));
   QWidget *menu = QApplication::activePopupWidget();
   ASSERT_NE(nullptr, menu);
   QStringList titles;
@@ -1183,6 +1287,273 @@ TEST_F(PlaylistViewTest, JumpToCurrentlyPlayingTrackShowsRowBelowLastVisibleRow)
   view.JumpToCurrentlyPlayingTrack();
   EXPECT_GT(view.verticalScrollBar()->value(), 0);
   EXPECT_TRUE(row_is_shown(row));
+
+}
+
+// Regression test: scrolling to songs added at the end of the playlist was handled as a scroll by the user, so the playlist didn't follow the playing song afterwards.
+TEST_F(PlaylistViewTest, PlayingSongIsFollowedAfterAddingSongs) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 200; ++i) songs << MakeSong(QString::number(i));
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  const auto row_is_shown = [&view](const int row) { return view.viewport()->rect().intersects(view.visualRect(view.model()->index(row, static_cast<int>(Playlist::Column::Title)))); };
+
+  playlist.set_current_row(50, Playlist::AutoScroll::Maybe);
+  ASSERT_TRUE(row_is_shown(50));
+
+  // The added songs are shown, until the next song is played.
+  playlist.InsertSongs(songs);
+  EXPECT_TRUE(row_is_shown(200));
+  EXPECT_FALSE(row_is_shown(50));
+  playlist.set_current_row(51, Playlist::AutoScroll::Maybe);
+  EXPECT_TRUE(row_is_shown(51));
+
+  // The playlist is still not scrolled to the next song just after the user scrolled, also when songs were added.
+  view.verticalScrollBar()->setValue(100);
+  playlist.InsertSongs(songs);
+  ASSERT_TRUE(row_is_shown(400));
+  playlist.set_current_row(52, Playlist::AutoScroll::Maybe);
+  EXPECT_TRUE(row_is_shown(400));
+  EXPECT_FALSE(row_is_shown(52));
+
+}
+
+// Regression test: when the view was enlarged, or songs were removed, while the playlist was scrolled to the end, it was handled as a scroll by the user, so the playlist didn't follow the playing song afterwards.
+TEST_F(PlaylistViewTest, PlayingSongIsFollowedAfterScrollRangeChange) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 200; ++i) songs << MakeSong(QString::number(i));
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  const auto row_is_shown = [&view](const int row) { return view.viewport()->rect().intersects(view.visualRect(view.model()->index(row, static_cast<int>(Playlist::Column::Title)))); };
+  // Scrolls to the end of the playlist without the user.
+  const auto play_last_song = [&playlist, &view]() {
+    playlist.set_current_row(playlist.rowCount() - 1, Playlist::AutoScroll::Always);
+    return view.verticalScrollBar()->value() > 0 && view.verticalScrollBar()->value() == view.verticalScrollBar()->maximum();
+  };
+
+  for (const QAbstractItemView::ScrollMode scroll_mode : {QAbstractItemView::ScrollPerItem, QAbstractItemView::ScrollPerPixel}) {
+    view.setVerticalScrollMode(scroll_mode);
+    view.resize(300, 300);
+    QCoreApplication::processEvents();
+
+    // The view is enlarged.
+    ASSERT_TRUE(play_last_song());
+    int scroll_position = view.verticalScrollBar()->value();
+    view.resize(300, 600);
+    QCoreApplication::processEvents();
+    ASSERT_LT(view.verticalScrollBar()->value(), scroll_position);
+    ASSERT_FALSE(row_is_shown(50));
+    playlist.set_current_row(50, Playlist::AutoScroll::Maybe);
+    EXPECT_TRUE(row_is_shown(50));
+
+    // Songs are removed.
+    ASSERT_TRUE(play_last_song());
+    scroll_position = view.verticalScrollBar()->value();
+    playlist.removeRows(100, 10);
+    QCoreApplication::processEvents();
+    ASSERT_LT(view.verticalScrollBar()->value(), scroll_position);
+    ASSERT_FALSE(row_is_shown(51));
+    playlist.set_current_row(51, Playlist::AutoScroll::Maybe);
+    EXPECT_TRUE(row_is_shown(51));
+  }
+
+  // The playlist is still not scrolled to the next song just after the user scrolled, also when the view was enlarged.
+  view.resize(300, 300);
+  QCoreApplication::processEvents();
+  view.verticalScrollBar()->setValue(view.verticalScrollBar()->maximum());
+  view.resize(300, 600);
+  QCoreApplication::processEvents();
+  playlist.set_current_row(52, Playlist::AutoScroll::Maybe);
+  EXPECT_FALSE(row_is_shown(52));
+
+}
+
+// Regression test: when the song which is the current index was removed, the view scrolled to the song next to it, and it was handled as a scroll by the user, so the playlist didn't follow the playing song afterwards.
+TEST_F(PlaylistViewTest, PlayingSongIsFollowedAfterRemovingCurrentIndex) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 200; ++i) songs << MakeSong(QString::number(i));
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  const auto row_is_shown = [&view](const int row) { return view.viewport()->rect().intersects(view.visualRect(view.model()->index(row, static_cast<int>(Playlist::Column::Title)))); };
+  // Selects a song without scrolling to it, the view shows the playing song.
+  const auto select_row = [&playlist, &view, &row_is_shown](const int row) {
+    view.setAutoScroll(false);
+    view.selectionModel()->setCurrentIndex(view.model()->index(row, static_cast<int>(Playlist::Column::Title)), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    view.setAutoScroll(true);
+    playlist.set_current_row(150, Playlist::AutoScroll::Always);
+    return row_is_shown(150) && !row_is_shown(row);
+  };
+
+  for (const QAbstractItemView::ScrollMode scroll_mode : {QAbstractItemView::ScrollPerItem, QAbstractItemView::ScrollPerPixel}) {
+    view.setVerticalScrollMode(scroll_mode);
+    QCoreApplication::processEvents();
+
+    // A song next to the removed song becomes the current index, which one depends on the row and the selection mode, the playlist uses extended selection.
+    for (const std::pair<int, QAbstractItemView::SelectionMode> &test : {std::make_pair(10, QAbstractItemView::ExtendedSelection), std::make_pair(0, QAbstractItemView::ExtendedSelection), std::make_pair(10, QAbstractItemView::SingleSelection)}) {
+      const int row = test.first;
+      SCOPED_TRACE(testing::Message() << "row " << row << " selection mode " << static_cast<int>(test.second));
+      view.setSelectionMode(test.second);
+      ASSERT_TRUE(select_row(row));
+      const int scroll_position = view.verticalScrollBar()->value();
+      playlist.removeRows(row, 1);
+      QCoreApplication::processEvents();
+      ASSERT_TRUE(view.currentIndex().isValid());
+      EXPECT_FALSE(row_is_shown(view.currentIndex().row()));
+      EXPECT_EQ(scroll_position, view.verticalScrollBar()->value());
+      EXPECT_TRUE(view.hasAutoScroll());
+      ASSERT_FALSE(row_is_shown(50));
+      playlist.set_current_row(50, Playlist::AutoScroll::Maybe);
+      EXPECT_TRUE(row_is_shown(50));
+    }
+
+    // When the user removes the selected song, the view shows the song which is selected instead, and still follows the playing song.
+    view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+    ASSERT_TRUE(select_row(10));
+    view.RemoveSelected();
+    QCoreApplication::processEvents();
+    ASSERT_EQ(10, view.currentIndex().row());
+    EXPECT_TRUE(row_is_shown(10));
+    ASSERT_FALSE(row_is_shown(50));
+    playlist.set_current_row(50, Playlist::AutoScroll::Maybe);
+    EXPECT_TRUE(row_is_shown(50));
+  }
+
+  // The playlist is still not scrolled to the next song just after the user scrolled.
+  ASSERT_TRUE(select_row(10));
+  view.verticalScrollBar()->setValue(view.verticalScrollBar()->maximum());
+  playlist.removeRows(10, 1);
+  QCoreApplication::processEvents();
+  playlist.set_current_row(50, Playlist::AutoScroll::Maybe);
+  EXPECT_FALSE(row_is_shown(50));
+
+}
+
+// Regression test: adding songs at the end of the playlist also scrolled sideways to the title, and didn't scroll to the songs when the title was hidden and the view scrolls per pixel.
+TEST_F(PlaylistViewTest, AddingSongsDoesNotScrollSideways) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 200; ++i) songs << MakeSong(QString::number(i));
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  const auto row_is_at_top = [&view](const int row) {
+    const QRect rect = view.visualRect(view.model()->index(row, static_cast<int>(Playlist::Column::Artist)));
+    return rect.height() > 0 && rect.top() == 0;
+  };
+
+  // The columns are wider than the view, and the title is scrolled out of view.
+  PlaylistHeader *header = qobject_cast<PlaylistHeader*>(view.header());
+  ASSERT_TRUE(header);
+  header->SetStretchEnabled(false);
+  constexpr int kTitleColumn = static_cast<int>(Playlist::Column::Title);
+  header->resizeSection(static_cast<int>(Playlist::Column::Album), view.viewport()->width() * 2);
+  const int horizontal_position = view.horizontalScrollBar()->maximum();
+  view.horizontalScrollBar()->setValue(horizontal_position);
+  ASSERT_GT(horizontal_position, 0);
+  ASSERT_FALSE(view.visualRect(view.model()->index(0, kTitleColumn)).intersects(view.viewport()->rect()));
+
+  playlist.InsertSongs(songs);
+  EXPECT_TRUE(row_is_at_top(200));
+  EXPECT_EQ(horizontal_position, view.horizontalScrollBar()->value());
+
+  // The title is hidden.
+  view.setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+  header->HideSection(kTitleColumn);
+  ASSERT_TRUE(header->isSectionHidden(kTitleColumn));
+  const int horizontal_position_title_hidden = view.horizontalScrollBar()->value();
+  playlist.InsertSongs(songs);
+  EXPECT_TRUE(row_is_at_top(400));
+  EXPECT_EQ(horizontal_position_title_hidden, view.horizontalScrollBar()->value());
+
+}
+
+// Regression test: jumping to the playing or last played song also scrolled sideways to the title, and also when the row was already shown, if the title was scrolled out of view or hidden.
+TEST_F(PlaylistViewTest, JumpingToSongDoesNotScrollSideways) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  Playlist other_playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 2);
+  SongList songs;
+  for (int i = 0; i < 200; ++i) songs << MakeSong(QString::number(i));
+  playlist.InsertSongs(songs);
+  other_playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  const auto row_is_shown = [&view](const int row) {
+    const QRect rect = view.visualRect(view.model()->index(row, static_cast<int>(Playlist::Column::Artist)));
+    return rect.height() > 0 && rect.top() >= 0 && rect.bottom() < view.viewport()->height();
+  };
+
+  // The columns are wider than the view, and the title is scrolled out of view.
+  PlaylistHeader *header = qobject_cast<PlaylistHeader*>(view.header());
+  ASSERT_TRUE(header);
+  header->SetStretchEnabled(false);
+  constexpr int kTitleColumn = static_cast<int>(Playlist::Column::Title);
+  header->resizeSection(static_cast<int>(Playlist::Column::Album), view.viewport()->width() * 2);
+  const int horizontal_position = view.horizontalScrollBar()->maximum();
+  view.horizontalScrollBar()->setValue(horizontal_position);
+  ASSERT_GT(horizontal_position, 0);
+  ASSERT_FALSE(view.visualRect(view.model()->index(0, kTitleColumn)).intersects(view.viewport()->rect()));
+  ASSERT_TRUE(row_is_shown(3));
+
+  // The row is already shown.
+  playlist.set_current_row(3, Playlist::AutoScroll::Never);
+  view.JumpToCurrentlyPlayingTrack();
+  EXPECT_EQ(0, view.verticalScrollBar()->value());
+  EXPECT_EQ(horizontal_position, view.horizontalScrollBar()->value());
+
+  // The row is not shown.
+  playlist.set_current_row(100, Playlist::AutoScroll::Never);
+  view.JumpToCurrentlyPlayingTrack();
+  EXPECT_TRUE(row_is_shown(100));
+  EXPECT_EQ(horizontal_position, view.horizontalScrollBar()->value());
+
+  // The last played song of the other playlist is shown when switching to it.
+  other_playlist.set_current_row(150, Playlist::AutoScroll::Never);
+  other_playlist.set_current_row(-1);
+  ASSERT_EQ(150, other_playlist.last_played_row());
+  view.setModel(other_playlist.filter());
+  view.SetPlaylist(&other_playlist);
+  EXPECT_EQ(150, view.currentIndex().row());
+  EXPECT_TRUE(row_is_shown(150));
+  EXPECT_EQ(horizontal_position, view.horizontalScrollBar()->value());
+
+  // The title is hidden, the rows are scrolled by row or by pixel.
+  header->HideSection(kTitleColumn);
+  for (const QAbstractItemView::ScrollMode scroll_mode : {QAbstractItemView::ScrollPerItem, QAbstractItemView::ScrollPerPixel}) {
+    view.setVerticalScrollMode(scroll_mode);
+    view.scrollToTop();
+    other_playlist.set_current_row(2, Playlist::AutoScroll::Never);
+    view.JumpToCurrentlyPlayingTrack();
+    EXPECT_EQ(0, view.verticalScrollBar()->value());
+    other_playlist.set_current_row(100, Playlist::AutoScroll::Never);
+    view.JumpToCurrentlyPlayingTrack();
+    EXPECT_TRUE(row_is_shown(100));
+    const int vertical_position = view.verticalScrollBar()->value();
+    other_playlist.set_current_row(101, Playlist::AutoScroll::Never);
+    ASSERT_TRUE(row_is_shown(101));
+    view.JumpToCurrentlyPlayingTrack();
+    EXPECT_EQ(vertical_position, view.verticalScrollBar()->value());
+  }
 
 }
 
@@ -1309,6 +1680,34 @@ TEST_F(PlaylistViewTest, GlowStartsAgainWhenEnabled) {
 
 }
 
+// Regression test: when a restore finished, the last played song was selected, which replaced a selection made while the playlist was restored.
+TEST_F(PlaylistViewTest, SelectionMadeWhileRestoringIsKept) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"One"_s) << MakeSong(u"Two"_s) << MakeSong(u"Three"_s));
+  playlist.set_current_row(2);
+  ASSERT_EQ(2, playlist.last_played_row());
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+
+  // A song is selected while the playlist is restored.
+  view.setCurrentIndex(view.model()->index(0, 0));
+  ASSERT_TRUE(view.selectionModel()->isRowSelected(0, QModelIndex()));
+  Q_EMIT playlist.RestoreFinished();
+  EXPECT_EQ(0, view.currentIndex().row());
+  EXPECT_TRUE(view.selectionModel()->isRowSelected(0, QModelIndex()));
+  EXPECT_FALSE(view.selectionModel()->isRowSelected(2, QModelIndex()));
+
+  // Without a selection, the last played song is selected.
+  view.clearSelection();
+  Q_EMIT playlist.RestoreFinished();
+  EXPECT_EQ(2, view.currentIndex().row());
+  EXPECT_TRUE(view.selectionModel()->isRowSelected(2, QModelIndex()));
+
+}
+
 // Regression test: clicking the rating of a selected song with Ctrl or Shift to change the selection also rated all the selected songs.
 TEST_F(PlaylistViewTest, ClickingRatingWithCtrlOrShiftDoesNotRateSongs) {
 
@@ -1319,7 +1718,7 @@ TEST_F(PlaylistViewTest, ClickingRatingWithCtrlOrShiftDoesNotRateSongs) {
   const CollectionDirectoryList directories = collection_backend->GetAllDirectories();
   ASSERT_EQ(1, directories.count());
   SongList songs;
-  for (const QString &title : {u"One"_s, u"Two"_s}) {
+  for (const QString &title : {u"One"_s, u"Two"_s, u"Three"_s, u"Four"_s}) {
     Song song;
     song.Init(title, u"Artist"_s, u"Album"_s, 123);
     song.set_directory_id(directories.constFirst().id);
@@ -1383,7 +1782,31 @@ TEST_F(PlaylistViewTest, ClickingRatingWithCtrlOrShiftDoesNotRateSongs) {
 
   // A click without them rates the selected songs.
   click_last_star(Qt::NoModifier);
-  EXPECT_EQ(QList<float>({1.0F, 1.0F}), ratings());
+  EXPECT_EQ(QList<float>({1.0F, 1.0F, 1.0F, 1.0F}), ratings());
+
+  // Only the selected songs are rated, also when the selection has more than one range.
+  // Left of the stars is no rating.
+  const auto click_no_stars = [&view](const QModelIndex &idx) {
+    const QRect rect = view.visualRect(idx);
+    const QPointF pos(rect.left() + 1, rect.center().y());
+    QMouseEvent press_event(QEvent::MouseButtonPress, pos, view.viewport()->mapToGlobal(pos), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(view.viewport(), &press_event);
+    QMouseEvent release_event(QEvent::MouseButtonRelease, pos, view.viewport()->mapToGlobal(pos), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(view.viewport(), &release_event);
+    QTest::qWait(100);
+  };
+  view.clearSelection();
+  view.selectionModel()->select(view.model()->index(0, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+  view.selectionModel()->select(view.model()->index(2, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+  ASSERT_EQ(2, view.selectionModel()->selection().count());
+  click_no_stars(view.model()->index(2, rating_column));
+  EXPECT_EQ(QList<float>({0.0F, 1.0F, 0.0F, 1.0F}), ratings());
+
+  // Clicking a song which is not selected only rates that song.
+  view.clearSelection();
+  view.selectionModel()->select(view.model()->index(0, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+  click_no_stars(view.model()->index(1, rating_column));
+  EXPECT_EQ(QList<float>({0.0F, 0.0F, 0.0F, 1.0F}), ratings());
 
 }
 
@@ -1440,6 +1863,21 @@ TEST_F(PlaylistViewTest, RatingIsNotShownWhileCtrlOrShiftIsHeld) {
     EXPECT_FALSE(rating_delegate->is_mouse_over());
   }
 
+  // Ctrl or Shift can be pressed while another widget has the keyboard focus, then clicking with them stops showing the rating, and doesn't set it.
+  const float rating = playlist.item_at(0)->EffectiveMetadata().rating();
+  for (const Qt::KeyboardModifiers modifiers : {Qt::KeyboardModifiers(Qt::ControlModifier), Qt::KeyboardModifiers(Qt::ShiftModifier)}) {
+    SCOPED_TRACE(static_cast<int>(modifiers));
+    move_mouse(Qt::NoModifier);
+    ASSERT_TRUE(rating_delegate->is_mouse_over());
+    const QPointF pos(rect.center());
+    QMouseEvent press_event(QEvent::MouseButtonPress, pos, view.viewport()->mapToGlobal(pos), Qt::LeftButton, Qt::LeftButton, modifiers);
+    QCoreApplication::sendEvent(view.viewport(), &press_event);
+    QMouseEvent release_event(QEvent::MouseButtonRelease, pos, view.viewport()->mapToGlobal(pos), Qt::LeftButton, Qt::NoButton, modifiers);
+    QCoreApplication::sendEvent(view.viewport(), &release_event);
+    EXPECT_FALSE(rating_delegate->is_mouse_over());
+    EXPECT_FLOAT_EQ(rating, playlist.item_at(0)->EffectiveMetadata().rating());
+  }
+
 }
 
 // Regression test: the context menu opened with the keyboard was shown at the current index, which has no rectangle when its column is hidden, so the menu was shown at the top left of the playlist.
@@ -1463,7 +1901,12 @@ TEST_F(PlaylistViewTest, KeyboardContextMenuIsShownAtRowWhenColumnIsHidden) {
   const QPoint event_pos(5, 5);
   const auto open_menu = [&view, &spy, &event_pos]() {
     spy.clear();
+    // The constructor with the reason is deprecated since Qt 6.13, where the reason is taken from the device.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
+    QContextMenuEvent event(event_pos, view.viewport()->mapToGlobal(event_pos), Qt::NoModifier, QInputDevice::primaryKeyboard());
+#else
     QContextMenuEvent event(QContextMenuEvent::Keyboard, event_pos, view.viewport()->mapToGlobal(event_pos));
+#endif
     QCoreApplication::sendEvent(view.viewport(), &event);
     return spy.count() == 1 ? view.viewport()->mapFromGlobal(spy.constFirst().constFirst().toPoint()) : QPoint(-1, -1);
   };
@@ -1529,6 +1972,89 @@ TEST_F(PlaylistViewTest, TypingJumpsToSongWhenFilterIsHidden) {
   QTest::keyClick(&view, Qt::Key_C);
   EXPECT_EQ(1, spy.count());
   EXPECT_EQ(2, view.currentIndex().row());
+
+}
+
+// Regression test: only keys from ! to Z without modifiers were typed in the filter, so capital letters, letters which are not in A to Z, and digits from the keypad jumped to a song instead, and were not in the filter.
+TEST_F(PlaylistViewTest, TypedTextIsSentToFilter) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (const QString &title : {u"Apple"_s, u"Banana"_s}) {
+    Song song(Song::Source::Stream);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl(u"https://example.com/"_s + title));
+    songs << song;
+  }
+  playlist.InsertSongs(songs);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+  const int title_column = static_cast<int>(Playlist::Column::Title);
+  view.setCurrentIndex(view.model()->index(1, title_column));
+  QSignalSpy spy(&view, &PlaylistView::FocusOnFilterSignal);
+
+  const auto press_key = [&view](const int key, const Qt::KeyboardModifiers modifiers, const QString &text) {
+    QKeyEvent event(QEvent::KeyPress, key, modifiers, text);
+    QCoreApplication::sendEvent(&view, &event);
+  };
+
+  press_key(Qt::Key_A, Qt::ShiftModifier, u"A"_s);
+  press_key(Qt::Key_Adiaeresis, Qt::NoModifier, u"ä"_s);
+  press_key(Qt::Key_5, Qt::KeypadModifier, u"5"_s);
+  press_key(Qt::Key_ParenLeft, Qt::ShiftModifier, u"("_s);
+  EXPECT_EQ(4, spy.count());
+  // The current song is not changed by searching for it.
+  EXPECT_EQ(1, view.currentIndex().row());
+
+  // Shortcuts and keys without text are not typed in the filter.
+  press_key(Qt::Key_A, Qt::ControlModifier, u"\u0001"_s);
+#ifndef Q_OS_MACOS
+  press_key(Qt::Key_A, Qt::AltModifier, u"a"_s);
+#endif
+  press_key(Qt::Key_Tab, Qt::NoModifier, u"\t"_s);
+  press_key(Qt::Key_Shift, Qt::ShiftModifier, QString());
+  EXPECT_EQ(4, spy.count());
+
+}
+
+// Regression test: characters typed with AltGr on Windows, which is reported as Ctrl and Alt, or with Option on macOS, which is reported as Alt, and characters which are two UTF-16 code units, were not typed in the filter.
+TEST_F(PlaylistViewTest, TextTypedWithAltGrIsSentToFilter) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  PlaylistView view;
+  ShowView(&playlist, &view);
+  if (::testing::Test::HasFatalFailure()) return;
+
+  QStringList typed;
+  QObject::connect(&view, &PlaylistView::FocusOnFilterSignal, &view, [&typed](QKeyEvent *event) { typed << event->text(); });
+
+  const auto press_key = [&view](const int key, const Qt::KeyboardModifiers modifiers, const QString &text) {
+    QKeyEvent event(QEvent::KeyPress, key, modifiers, text);
+    QCoreApplication::sendEvent(&view, &event);
+  };
+
+#ifdef Q_OS_MACOS
+  const Qt::KeyboardModifiers altgr = Qt::AltModifier;
+#else
+  const Qt::KeyboardModifiers altgr = Qt::ControlModifier | Qt::AltModifier;
+#endif
+  const QString emoji = QString::fromUtf8("\xF0\x9F\x8E\xB5");
+  press_key(Qt::Key_A, altgr, u"ą"_s);
+  press_key(Qt::Key_A, altgr | Qt::ShiftModifier, u"Ą"_s);
+  press_key(Qt::Key_At, altgr, u"@"_s);
+  press_key(Qt::Key_unknown, Qt::NoModifier, emoji);
+  const QStringList expected = QStringList() << u"ą"_s << u"Ą"_s << u"@"_s << emoji;
+  EXPECT_EQ(expected, typed);
+
+  // Shortcuts, and half a character, are not typed in the filter.
+  press_key(Qt::Key_A, altgr, u"\u0001"_s);
+  press_key(Qt::Key_1, Qt::ControlModifier, u"1"_s);
+  press_key(Qt::Key_1, Qt::ControlModifier | Qt::ShiftModifier, u"1"_s);
+  press_key(Qt::Key_1, Qt::MetaModifier, u"1"_s);
+  press_key(Qt::Key_1, altgr | Qt::MetaModifier, u"1"_s);
+  press_key(Qt::Key_unknown, Qt::NoModifier, emoji.left(1));
+  EXPECT_EQ(expected, typed);
 
 }
 

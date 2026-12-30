@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -45,6 +45,7 @@ class GroupByDialog : public QDialog {
  public Q_SLOTS:
   void CollectionGroupingChanged(const CollectionModel::Grouping g, const bool separate_albums_by_grouping);
   void accept() override;
+  void reject() override;
 
  Q_SIGNALS:
   void Accepted(const CollectionModel::Grouping g, const bool separate_albums_by_grouping);
@@ -53,7 +54,12 @@ class GroupByDialog : public QDialog {
   void Reset();
 
  private:
+  CollectionModel::Grouping SelectedGrouping() const;
+
+ private:
   ScopedPtr<Ui_GroupByDialog> ui_;
+  CollectionModel::Grouping grouping_;
+  bool separate_albums_by_grouping_;
 };
 
 #endif  // GROUPBYDIALOG_H

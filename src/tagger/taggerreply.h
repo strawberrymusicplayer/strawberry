@@ -34,7 +34,6 @@ class TaggerReply : public QObject, public QEnableSharedFromThis<TaggerReply> {
   explicit TaggerReply(const QString &filename, QObject *parent = nullptr);
   virtual ~TaggerReply() override;
 
-  // The reply is deleted with deleteLater(), since the last reference can be released in the tagger thread, and the reply belongs to the thread which created it.
   template<typename T>
   static QSharedPointer<T> Create(const QString &filename) {
     return QSharedPointer<T>(new T(filename), &QObject::deleteLater);
@@ -68,7 +67,6 @@ class TaggerReply : public QObject, public QEnableSharedFromThis<TaggerReply> {
   TaggerResult result_;
 
  private:
-  // Keeps the reply until it has emitted Finished.
   QSharedPointer<TaggerReply> self_;
 };
 

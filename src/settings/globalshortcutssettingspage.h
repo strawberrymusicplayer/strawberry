@@ -61,7 +61,6 @@ class GlobalShortcutsSettingsPage : public SettingsPage {
     GlobalShortcutsManager::Shortcut s;
     QKeySequence key;
     QTreeWidgetItem *item = nullptr;
-    // The shortcut was changed here and not saved yet.
     bool edited = false;
   };
 

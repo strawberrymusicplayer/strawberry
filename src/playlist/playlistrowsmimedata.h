@@ -31,18 +31,14 @@
 
 class Playlist;
 
-// The rows dragged from a playlist.
-// The rows can change during the drag, like when a dynamic playlist removes the history when the track changes, so the dragged rows are followed.
 class PlaylistRowsMimeData : public QMimeData {
   Q_OBJECT
 
  public:
   explicit PlaylistRowsMimeData(Playlist *playlist, const QModelIndexList &indexes, QObject *parent = nullptr);
 
-  // The playlist the rows were dragged from, null if it was closed during the drag.
   Playlist *playlist() const;
 
-  // The rows of the dragged items now, rows which were removed during the drag are left out.
   QList<int> rows() const;
 
  private:

@@ -35,9 +35,6 @@
 #    define qLog(level) logging::CreateLogger##level(__LINE__, __PRETTY_FUNCTION__, nullptr)
 #  endif  // _MSC_VER
 
-// This macro specifies a separate category for message filtering.
-// The default qLog will use the class name extracted from the function name for this purpose.
-// The category is also printed in the message along with the class name.
 #  ifdef _MSC_VER
 #    define qLogCat(level, category) logging::CreateLogger##level(__LINE__, __FUNCSIG__, category)
 #  else
@@ -48,14 +45,12 @@
 
 namespace logging {
 
-// Filtered messages are written to this from all threads at the same time.
 class NullDevice : public QIODevice {
   Q_OBJECT
 
  public:
   explicit NullDevice(QObject *parent = nullptr) : QIODevice(parent) {}
 
-  // QIODevice doesn't keep a position for sequential devices, so writing doesn't change the device.
   bool isSequential() const override { return true; }
 
  protected:

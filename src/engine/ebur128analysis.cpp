@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
 #include <optional>
 #include <atomic>
 #include <tuple>
@@ -46,6 +47,7 @@
 #include "core/logging.h"
 #include "core/signalchecker.h"
 #include "engine/gstpadutils.h"
+#include "engine/gstseekutils.h"
 #include "engine/gstthreadtaskpool.h"
 
 #include "ebur128analysis.h"
@@ -56,6 +58,7 @@ using std::unique_ptr;
 namespace {
 
 constexpr int kTimeoutSecs = 60;
+constexpr int kSeekIntervalSecs = 2;
 
 struct ebur128_state_deleter {
   void operator()(ebur128_state *p) const { ebur128_destroy(&p); };
@@ -195,6 +198,7 @@ class EBUR128State {
   explicit EBUR128State(const FrameFormat &_dsc);
   const FrameFormat dsc;
 
+  int BytesPerFrame() const;
   void AddFrames(const char *data, size_t size);
 
   static std::optional<EBUR128Measures> Finalize(EBUR128State &&state);
@@ -214,11 +218,17 @@ class EBUR128AnalysisImpl {
 
   std::optional<EBUR128State> state;
 
+  // The end of the section in the file, or zero or less to analyze to the end of the file.
+  qint64 end_nanosec_ = 0;
+  bool end_reached_ = false;
+
   // Monotonic time of the last buffer, set in the streaming thread, so the analysis only times out when decoding stops making progress, not when a long song takes long to decode.
   std::atomic<gint64> last_buffer_time_usec_{0};
 
+  static void SeekToBeginning(GstElement *pipeline, const qint64 beginning_nanosec);
   static void NewPadCallback(GstElement *elt, GstPad *pad, gpointer data);
   static GstFlowReturn NewBufferCallback(GstAppSink *app_sink, gpointer self);
+  size_t SizeBeforeEnd(GstSample *sample, const size_t size) const;
 };
 
 FrameFormat::FrameFormat(GstCaps *caps) : channels(0), channel_mask(0), samplerate(0) {
@@ -279,9 +289,7 @@ EBUR128State::EBUR128State(const FrameFormat &_dsc) : dsc(_dsc) {
 
 }
 
-void EBUR128State::AddFrames(const char *data, size_t size) {
-
-  Q_ASSERT(st);
+int EBUR128State::BytesPerFrame() const {
 
   int bytes_per_sample = -1;
   switch (dsc.format) {
@@ -299,7 +307,15 @@ void EBUR128State::AddFrames(const char *data, size_t size) {
       break;
   }
 
-  int bytes_per_frame = dsc.channels * bytes_per_sample;
+  return dsc.channels * bytes_per_sample;
+
+}
+
+void EBUR128State::AddFrames(const char *data, size_t size) {
+
+  Q_ASSERT(st);
+
+  const int bytes_per_frame = BytesPerFrame();
   Q_ASSERT(size % bytes_per_frame == 0);
   size_t num_frames = size / bytes_per_frame;
 
@@ -322,6 +338,7 @@ void EBUR128State::AddFrames(const char *data, size_t size) {
 
 }
 
+// The loudness is negative infinity when nothing is louder than -70 LUFS, or when the song is shorter than 400 ms, then there is nothing to normalize.
 std::optional<EBUR128Measures> EBUR128State::Finalize(EBUR128State &&state) {
 
   ebur128_state *ebur128 = &*state.st;
@@ -338,7 +355,25 @@ std::optional<EBUR128Measures> EBUR128State::Finalize(EBUR128State &&state) {
   Q_ASSERT(ebur_error == EBUR128_SUCCESS);
   result.range_lu = out;
 
+  if (!std::isfinite(*result.loudness_lufs) || !std::isfinite(*result.range_lu)) {
+    return std::nullopt;
+  }
+
   return result;
+
+}
+
+// Waits until the pipeline is paused, and seeks to the beginning of the song.
+// Loading an AIFF file sometimes stops when the parser starts before decodebin has linked it, decodebin hides that error, so the pipeline is never paused.
+// The seek starts the parser again, so it's also tried while waiting, it's not accepted before the audio is linked.
+// The seek has no stop position, since the FFmpeg decoders for Musepack and Monkey's Audio can fail with it, NewBufferCallback() ends the analysis instead.
+void EBUR128AnalysisImpl::SeekToBeginning(GstElement *pipeline, const qint64 beginning_nanosec) {
+
+  for (int i = 0; i < kTimeoutSecs / kSeekIntervalSecs; ++i) {
+    const GstStateChangeReturn state_change = gst_element_get_state(pipeline, nullptr, nullptr, kSeekIntervalSecs * GST_SECOND);
+    const bool seek_accepted = gst_element_seek(pipeline, 1.0, GST_FORMAT_TIME, GstSeekFlagsForPipeline(pipeline), GST_SEEK_TYPE_SET, beginning_nanosec * GST_NSECOND, GST_SEEK_TYPE_NONE, 0);
+    if (seek_accepted || state_change != GST_STATE_CHANGE_ASYNC) return;
+  }
 
 }
 
@@ -364,12 +399,34 @@ void EBUR128AnalysisImpl::NewPadCallback(GstElement *elt, GstPad *pad, gpointer 
 
 }
 
+// Returns how much of the buffer is before the end of the section.
+size_t EBUR128AnalysisImpl::SizeBeforeEnd(GstSample *sample, const size_t size) const {
+
+  const GstClockTime timestamp = GST_BUFFER_PTS(gst_sample_get_buffer(sample));
+  if (end_nanosec_ <= 0 || !GST_CLOCK_TIME_IS_VALID(timestamp)) return size;
+
+  const GstClockTime position = gst_segment_to_stream_time(gst_sample_get_segment(sample), GST_FORMAT_TIME, timestamp);
+  if (!GST_CLOCK_TIME_IS_VALID(position)) return size;
+
+  const GstClockTime end = static_cast<GstClockTime>(end_nanosec_);
+  if (position >= end) return 0;
+
+  const guint64 frames = gst_util_uint64_scale_round(end - position, static_cast<guint64>(state->dsc.samplerate), GST_SECOND);
+  return static_cast<size_t>(std::min(static_cast<guint64>(size), frames * static_cast<guint64>(state->BytesPerFrame())));
+
+}
+
+// Adds the audio before the end of the section, and posts an application message when the end is reached, which ends the analysis.
+// GST_FLOW_EOS is not returned, since the decoder is then drained, where the FFmpeg decoders for Musepack and Monkey's Audio can fail.
 GstFlowReturn EBUR128AnalysisImpl::NewBufferCallback(GstAppSink *app_sink, gpointer self) {
 
   EBUR128AnalysisImpl *me = reinterpret_cast<EBUR128AnalysisImpl*>(self);
 
   unique_ptr<GstSample, GstSampleDeleter> sample(gst_app_sink_pull_sample(app_sink));
   if (!sample) return GST_FLOW_ERROR;
+
+  // The rest of the file is ignored until the pipeline is stopped.
+  if (me->end_reached_) return GST_FLOW_OK;
 
   const FrameFormat dsc(gst_sample_get_caps(&*sample));
   if (!me->state) {
@@ -386,9 +443,17 @@ GstFlowReturn EBUR128AnalysisImpl::NewBufferCallback(GstAppSink *app_sink, gpoin
   if (buffer) {
     GstMapInfo map;
     if (gst_buffer_map(buffer, &map, GST_MAP_READ)) {
-      me->state->AddFrames(reinterpret_cast<const char*>(map.data), static_cast<size_t>(map.size));
+      const size_t size = me->SizeBeforeEnd(&*sample, map.size);
+      if (size > 0) {
+        me->state->AddFrames(reinterpret_cast<const char*>(map.data), size);
+      }
+      me->end_reached_ = size < map.size;
       gst_buffer_unmap(buffer, &map);
     }
+  }
+
+  if (me->end_reached_) {
+    gst_element_post_message(GST_ELEMENT(app_sink), gst_message_new_application(GST_OBJECT(app_sink), gst_structure_new_empty("end-reached")));
   }
 
   return GST_FLOW_OK;
@@ -430,6 +495,7 @@ std::optional<EBUR128Measures> EBUR128AnalysisImpl::Compute(const Song &song) {
   }
 
   impl.convert_element_ = convert;
+  impl.end_nanosec_ = song.end_nanosec();
 
   // Connect the elements
   if (!gst_element_link_many(src, decode, nullptr)) {
@@ -438,14 +504,15 @@ std::optional<EBUR128Measures> EBUR128AnalysisImpl::Compute(const Song &song) {
     return std::nullopt;
   }
 
-  GstStaticCaps static_caps = GST_STATIC_CAPS("audio/x-raw,"
-                                              "format = (string) { S16LE, S32LE, F32LE, F64LE },"
-                                              "layout = (string) interleaved");
-
-  GstCaps *caps = gst_static_caps_get(&static_caps);
+  GstCaps *caps = gst_caps_from_string("audio/x-raw, format = (string) { S16LE, S32LE, F32LE, F64LE }, layout = (string) interleaved");
+  if (!caps) {
+    qLog(Error) << "Failed to create caps for EBU R 128 analysis.";
+    gst_object_unref(pipeline);
+    return std::nullopt;
+  }
   // Place a queue before the sink. It really does matter for performance.
   const bool convert_to_queue_linked = gst_element_link_filtered(convert, queue, caps);
-  if (caps) gst_caps_unref(caps);
+  gst_caps_unref(caps);
   if (!convert_to_queue_linked) {
     qLog(Error) << "Failed to link audioconvert to queue2 with filter.";
     gst_object_unref(pipeline);
@@ -487,9 +554,7 @@ std::optional<EBUR128Measures> EBUR128AnalysisImpl::Compute(const Song &song) {
 
   // Play only the specified song!
   gst_element_set_state(pipeline, GST_STATE_PAUSED);
-  // wait for state change before seeking
-  gst_element_get_state(pipeline, nullptr, nullptr, kTimeoutSecs * GST_SECOND);
-  gst_element_seek(pipeline, 1.0, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH, GST_SEEK_TYPE_SET, song.beginning_nanosec() * GST_NSECOND, GST_SEEK_TYPE_SET, song.end_nanosec() * GST_NSECOND);
+  SeekToBeginning(pipeline, song.beginning_nanosec());
 
   QElapsedTimer time;
   time.start();
@@ -498,14 +563,14 @@ std::optional<EBUR128Measures> EBUR128AnalysisImpl::Compute(const Song &song) {
   impl.last_buffer_time_usec_ = g_get_monotonic_time();
   gst_element_set_state(pipeline, GST_STATE_PLAYING);
 
-  // Wait until EOS or error, as long as decoding makes progress, so long songs on slow storage are still analyzed.
+  // Wait until EOS, the end of the section or error, as long as decoding makes progress, so long songs on slow storage are still analyzed.
   bool hadError = false;
   GstMessage *msg = nullptr;
   while (true) {
     // Only wait for what remains of the timeout since the last buffer, so it times out the same time after the last buffer, however the buffers arrived.
     const gint64 remaining_usec = (kTimeoutSecs * G_USEC_PER_SEC) - (g_get_monotonic_time() - impl.last_buffer_time_usec_);
     if (remaining_usec <= 0) break;
-    msg = gst_bus_timed_pop_filtered(bus, static_cast<GstClockTime>(remaining_usec) * GST_USECOND, static_cast<GstMessageType>(GST_MESSAGE_EOS | GST_MESSAGE_ERROR));
+    msg = gst_bus_timed_pop_filtered(bus, static_cast<GstClockTime>(remaining_usec) * GST_USECOND, static_cast<GstMessageType>(GST_MESSAGE_EOS | GST_MESSAGE_ERROR | GST_MESSAGE_APPLICATION));
     if (msg) break;
   }
   if (!msg) {
@@ -521,7 +586,7 @@ std::optional<EBUR128Measures> EBUR128AnalysisImpl::Compute(const Song &song) {
       gchar *debugs = nullptr;
       gst_message_parse_error(msg, &error, &debugs);
       if (error) {
-        QString message = QString::fromLocal8Bit(error->message);
+        QString message = QString::fromUtf8(error->message);
         g_error_free(error);
         qLog(Debug) << "Error processing " << song.url() << ":" << message;
       }
@@ -540,6 +605,10 @@ std::optional<EBUR128Measures> EBUR128AnalysisImpl::Compute(const Song &song) {
     // Generate loudness characteristics from sampled data.
     result = EBUR128State::Finalize(std::move(impl.state.value()));
 
+    if (!result) {
+      qLog(Debug) << "The loudness of" << song.url() << "can't be measured, it's too short or too quiet";
+    }
+
     const qint64 finalize_time = time.elapsed();
 
     qLog(Debug) << "Decode time:" << decode_time << "Finalization time:" << finalize_time;
@@ -555,6 +624,10 @@ std::optional<EBUR128Measures> EBUR128AnalysisImpl::Compute(const Song &song) {
 
 }  // namespace
 
+// Performs an EBU R 128 analysis on the given song.
+// Returns `std::nullopt` if the analysis fails.
+//
+// This method is blocking, so you want to call it in another thread.
 std::optional<EBUR128Measures> EBUR128Analysis::Compute(const Song &song) {
 
   Q_ASSERT(QThread::currentThread() != qApp->thread());

@@ -41,6 +41,8 @@
 #include "chromaprinter.h"
 #include "core/logging.h"
 #include "core/signalchecker.h"
+#include "utilities/urlutils.h"
+#include "engine/gstpadutils.h"
 #include "engine/gstthreadtaskpool.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -51,6 +53,8 @@ using u_int32_t = unsigned int;
 
 namespace {
 constexpr int kTimeoutSecs = 30;
+constexpr int kSeekIntervalSecs = 2;
+constexpr int kMaxRestarts = 3;
 constexpr int kMinimumEncodedFingerprintLength = 16;
 constexpr int kMaxPcmSeconds = 120;
 
@@ -58,7 +62,7 @@ constexpr int kMaxPcmSeconds = 120;
 constexpr int kLegacyDecodeRate = 11025;
 constexpr int kLegacyDecodeChannels = 1;
 constexpr int kLegacyPlayLengthSecs = 30;
-constexpr int kLegacyTimeoutSecs = 10;
+constexpr int kLegacyStalledTimeoutSecs = 10;
 }  // namespace
 
 Chromaprinter::Chromaprinter(const QUrl &url)
@@ -69,6 +73,8 @@ Chromaprinter::Chromaprinter(const QUrl &url)
       max_pcm_bytes_(0),
       pcm_format_missing_(false),
       pcm_limit_reached_(false),
+      timeout_ms_(kTimeoutSecs * 1000),
+      legacy_stalled_timeout_ms_(kLegacyStalledTimeoutSecs * 1000),
       convert_element_(nullptr) {}
 
 Chromaprinter::Chromaprinter(const QString &filename)
@@ -79,6 +85,8 @@ Chromaprinter::Chromaprinter(const QString &filename)
       max_pcm_bytes_(0),
       pcm_format_missing_(false),
       pcm_limit_reached_(false),
+      timeout_ms_(kTimeoutSecs * 1000),
+      legacy_stalled_timeout_ms_(kLegacyStalledTimeoutSecs * 1000),
       convert_element_(nullptr) {}
 
 QString Chromaprinter::LastError() const {
@@ -86,6 +94,7 @@ QString Chromaprinter::LastError() const {
   return last_error_;
 }
 
+// last_error_ is written from NewPadCallback/NewBufferCallback on the GStreamer streaming thread and read/written from the calling thread's bus-polling loop, so every access goes through these, each locking mutex_last_error_.
 void Chromaprinter::ClearLastError() {
   const QMutexLocker locker(&mutex_last_error_);
   last_error_.clear();
@@ -96,6 +105,7 @@ void Chromaprinter::SetLastError(const QString &error) {
   last_error_ = error;
 }
 
+// Preserves first-error-wins: only stores error if last_error_ is currently empty.
 void Chromaprinter::SetLastErrorIfEmpty(const QString &error) {
   const QMutexLocker locker(&mutex_last_error_);
   if (last_error_.isEmpty()) {
@@ -106,17 +116,6 @@ void Chromaprinter::SetLastErrorIfEmpty(const QString &error) {
 QString Chromaprinter::TrimmedLastError() const {
   const QMutexLocker locker(&mutex_last_error_);
   return last_error_.trimmed();
-}
-
-QByteArray Chromaprinter::ToGstUrl(const QUrl &url) {
-
-  if (url.isLocalFile() && !url.host().isEmpty()) {
-    const QString str = "file:////"_L1 + url.host() + url.path();
-    return str.toUtf8();
-  }
-
-  return url.toEncoded();
-
 }
 
 GstElement *Chromaprinter::CreateElement(const QString &factory_name, GstElement *bin) {
@@ -133,6 +132,12 @@ GstElement *Chromaprinter::CreateElement(const QString &factory_name, GstElement
 
 }
 
+// Shared by CreateFingerprint()/CreateFullFingerprint(). legacy switches the caps filter, adds the fixed-rate resample stage, limits the decode to the first 30 seconds, and also stops when no audio was decoded for a while.
+// The legacy fingerprint is saved and compared, so it's not created from only a part of the audio when the decode timed out.
+// Loading an AIFF file sometimes stops when the parser starts before decodebin has linked it.
+// Usually decodebin hides that error, so when the pipeline isn't paused after a while, a seek to the start starts the parser again, it's not accepted before the audio is linked.
+// When there is an error, or the file ended without any audio, the seek doesn't always help, so the pipeline is started again instead.
+// The file is loaded with the pipeline paused, since no audio is collected before it's playing, otherwise the start of the song could be collected both before and after the seek.
 QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
 
   Q_ASSERT(qobject_cast<QApplication*>(QCoreApplication::instance()) == nullptr || QThread::currentThread() != qApp->thread());
@@ -216,7 +221,7 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
   g_object_set(G_OBJECT(sink), "emit-signals", TRUE, nullptr);
 
   // Use URI-based decodebin for more robust demux/decoder selection.
-  const QByteArray gst_url = ToGstUrl(url_);
+  const QByteArray gst_url = Utilities::UrlForGStreamer(url_);
   g_object_set(G_OBJECT(decode), "uri", gst_url.constData(), nullptr);
 
   // Allow queueing of decoded audio to avoid starving appsink callback.
@@ -239,29 +244,68 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
 
   CHECKED_GCONNECT(decode, "pad-added", &NewPadCallback, this);
 
-  const int timeout_secs = legacy ? kLegacyTimeoutSecs : kTimeoutSecs;
-
   QElapsedTimer time;
   time.start();
 
   // Decode straight through from the start and stop once max PCM seconds has been collected (NewBufferCallback returns GST_FLOW_EOS), rather than asking for a bounded segment with a flushing seek.
   // A flushing seek with a stop position makes the GstBaseParse based parsers (flacparse, mpegaudioparse, opusparse) reset their frame state and convert the stop time to a byte offset.
-  gst_element_set_state(pipeline, GST_STATE_PLAYING);
+  bool loading = false;
+  bool seek_accepted = false;
+  QElapsedTimer seek_timer;
+  const auto start_pipeline = [pipeline, &loading, &seek_accepted, &seek_timer]() {
+    loading = gst_element_set_state(pipeline, GST_STATE_PAUSED) == GST_STATE_CHANGE_ASYNC;
+    if (!loading) {
+      gst_element_set_state(pipeline, GST_STATE_PLAYING);
+    }
+    seek_accepted = false;
+    seek_timer.start();
+  };
+  start_pipeline();
+  int restarts = 0;
 
   bool finished = false;
   QElapsedTimer bus_timer;
   bus_timer.start();
 
-  while (!finished && bus_timer.elapsed() < timeout_secs * 1000) {
-    GstMessage *msg = gst_bus_timed_pop_filtered(bus, 200 * GST_MSECOND, static_cast<GstMessageType>(GST_MESSAGE_EOS | GST_MESSAGE_ERROR | GST_MESSAGE_WARNING));
-    if (!msg) continue;
+  // Restarted when audio was decoded, so a slow file isn't stopped while it's still being read.
+  QElapsedTimer stalled_timer;
+  stalled_timer.start();
+  qint64 decoded_bytes = 0;
+
+  while (!finished && bus_timer.elapsed() < timeout_ms_ && (!legacy || stalled_timer.elapsed() < legacy_stalled_timeout_ms_)) {
+    GstMessage *msg = gst_bus_timed_pop_filtered(bus, 200 * GST_MSECOND, static_cast<GstMessageType>(GST_MESSAGE_EOS | GST_MESSAGE_ERROR | GST_MESSAGE_WARNING | GST_MESSAGE_ASYNC_DONE));
+
+    {
+      const QMutexLocker locker(&mutex_state_);
+      if (buffer_.size() > decoded_bytes) {
+        decoded_bytes = buffer_.size();
+        stalled_timer.restart();
+      }
+    }
+
+    if (!msg) {
+      if (loading && !seek_accepted && seek_timer.elapsed() >= kSeekIntervalSecs * 1000) {
+        seek_accepted = gst_element_seek_simple(pipeline, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH, 0);
+        seek_timer.restart();
+      }
+      continue;
+    }
+
+    if (restarts < kMaxRestarts && decoded_bytes == 0 && (msg->type == GST_MESSAGE_EOS || (msg->type == GST_MESSAGE_ERROR && GstMessageIsNotLinkedError(msg)))) {
+      gst_message_unref(msg);
+      ++restarts;
+      qLog(Debug) << "Chromaprinter: No audio was decoded, starting again for" << url_;
+      gst_element_set_state(pipeline, GST_STATE_NULL);
+      start_pipeline();
+      continue;
+    }
 
     if (msg->type == GST_MESSAGE_ERROR) {
       GError *error = nullptr;
       gchar *debugs = nullptr;
       gst_message_parse_error(msg, &error, &debugs);
       if (error) {
-        const QString message = QString::fromLocal8Bit(error->message);
+        const QString message = QString::fromUtf8(error->message);
         g_error_free(error);
         qLog(Debug) << "Error processing" << url_ << ":" << message;
         set_error(QStringLiteral("GStreamer decode error: %1").arg(message));
@@ -276,7 +320,7 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
       gchar *debugs = nullptr;
       gst_message_parse_warning(msg, &warning, &debugs);
       if (warning) {
-        const QString message = QString::fromLocal8Bit(warning->message);
+        const QString message = QString::fromUtf8(warning->message);
         g_error_free(warning);
         qLog(Warning) << "Chromaprinter warning for" << url_ << ":" << message;
         SetLastErrorIfEmpty(QStringLiteral("GStreamer warning: %1").arg(message));
@@ -288,12 +332,16 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
     else if (msg->type == GST_MESSAGE_EOS) {
       finished = true;
     }
+    else if (msg->type == GST_MESSAGE_ASYNC_DONE && loading) {
+      loading = false;
+      gst_element_set_state(pipeline, GST_STATE_PLAYING);
+    }
 
     gst_message_unref(msg);
   }
 
   if (!finished) {
-    qLog(Warning) << "Chromaprinter: Timed out waiting for EOS/error after" << timeout_secs << "seconds for" << url_;
+    qLog(Warning) << "Chromaprinter: Timed out waiting for EOS/error after" << bus_timer.elapsed() / 1000 << "seconds for" << url_;
   }
 
   // Stop the pipeline before closing/reading buffer_ to avoid concurrent writes from streaming threads.
@@ -311,6 +359,13 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
   if (pcm_format_missing_) {
     teardown_pipeline();
     set_error(u"Decoded samples arrived without a sample rate and channel count"_s);
+    return QString();
+  }
+
+  // All the audio which is needed can be decoded without the EOS message arriving in time.
+  if (legacy && !finished && !pcm_limit_reached_) {
+    teardown_pipeline();
+    set_error(u"Timed out while decoding"_s);
     return QString();
   }
 
@@ -411,10 +466,17 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
 
 }
 
+// Creates a fingerprint from the song using the same fixed 11025Hz mono, first-30-seconds algorithm the decode pipeline used before it was hardened.
+// This method is blocking, so you want to call it in another thread.
+// Returns an empty string if no fingerprint could be created.
+// Song tracking in CollectionWatcher matches moved/renamed files by comparing this fingerprint against values already stored in the collection database, so this must keep producing output identical to what existing libraries were fingerprinted with, independently of any future changes to CreateFullFingerprint().
 QString Chromaprinter::CreateFingerprint() {
   return CreateFingerprintInternal(true);
 }
 
+// Creates a fingerprint using the hardened decode pipeline: native sample rate/channels and up to 120 seconds of audio.
+// This method is blocking, so you want to call it in another thread.
+// Returns an empty string if no fingerprint could be created.
 QString Chromaprinter::CreateFullFingerprint() {
   return CreateFingerprintInternal(false);
 }

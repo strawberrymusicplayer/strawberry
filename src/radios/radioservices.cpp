@@ -26,6 +26,7 @@
 #include "core/logging.h"
 #include "core/database.h"
 #include "core/networkaccessmanager.h"
+#include "core/treesortfilterproxymodel.h"
 #include "radioservices.h"
 #include "radiobackend.h"
 #include "radiomodel.h"
@@ -46,7 +47,7 @@ RadioServices::RadioServices(const SharedPtr<TaskManager> task_manager,
       network_(network),
       backend_(nullptr),
       model_(new RadioModel(albumcover_loader, this)),
-      sort_model_(new QSortFilterProxyModel(this)),
+      sort_model_(new TreeSortFilterProxyModel(this)),
       channels_refresh_(false) {
 
   backend_ = make_shared<RadioBackend>(database);

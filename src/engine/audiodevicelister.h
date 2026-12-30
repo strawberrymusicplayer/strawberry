@@ -28,19 +28,15 @@
 
 #include "enginedevice.h"
 
-// Finds audio output devices
 class AudioDeviceLister {
  public:
   virtual ~AudioDeviceLister() {}
 
   QString name() const { return name_; }
   const QStringList &outputs() const { return outputs_; }
-  void add_output(const QString &output) { outputs_.append(output); }
 
-  // Does any necessary setup, returning false if this AudioDeviceLister cannot be used.
   virtual bool Initialize() = 0;
 
-  // Returns a list of available devices.
   virtual EngineDeviceList ListDevices() = 0;
 
  protected:

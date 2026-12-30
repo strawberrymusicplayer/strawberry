@@ -52,7 +52,7 @@
 #if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
 #  include "core/sleepinhibitor.h"
 #endif
-#include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 
 #include "engine/enginebase.h"
 #include "engine/gstengine.h"
@@ -236,13 +236,16 @@ void Player::SavePlaybackStatus() {
   const int last_played_row = active_playlist->last_played_row();
   const bool playing_last_played = current_item_ && last_played_row != -1 && active_playlist->item_at(last_played_row)->uuid() == current_item_->uuid();
 
+  // While the URL of the current track is loading, the engine still has the state of the previous track, or nothing when playback is resumed at startup.
+  const EngineBase::State playback_state = is_current_track_loading() ? PlaybackState() : GetState();
+
   Settings s;
 
   s.beginGroup(kSettingsGroup);
-  if (playing_last_played && (GetState() == EngineBase::State::Playing || GetState() == EngineBase::State::Paused)) {
-    s.setValue(kPlaybackState, static_cast<int>(GetState()));
+  if (playing_last_played && (playback_state == EngineBase::State::Playing || playback_state == EngineBase::State::Paused)) {
+    s.setValue(kPlaybackState, static_cast<int>(playback_state));
     s.setValue(kPlaybackPlaylist, active_playlist->id());
-    s.setValue(kPlaybackPosition, engine_->position_nanosec() / kNsecPerSec);
+    s.setValue(kPlaybackPosition, PositionNanosec() / kNsecPerSec);
   }
   else {
     s.setValue(kPlaybackState, static_cast<int>(EngineBase::State::Empty));
@@ -277,6 +280,7 @@ void Player::PlaylistsLoaded() {
 
 }
 
+// Returns false when the playlist of the saved playback isn't open anymore.
 bool Player::ResumePlayback() {
 
   qLog(Debug) << "Resuming playback";
@@ -468,6 +472,7 @@ void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
 
 void Player::Next() { NextInternal(EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Always); }
 
+// Called regularly with the position while playing.
 void Player::TrackPositionChanged(const int position) {
 
   // The engine plays the previous track while the current track is still loading, only count the current track.
@@ -507,6 +512,7 @@ void Player::NextInternal(const EngineBase::TrackChangeFlags change, const Playl
 
 }
 
+// Play the next item on the playlist - disregarding radio stations like last.fm that might have more tracks.
 void Player::NextItem(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll) {
 
   pause_time_ = QDateTime();
@@ -558,6 +564,7 @@ void Player::NextItem(const EngineBase::TrackChangeFlags change, const Playlist:
 
 }
 
+// Plays the next track if NextItem() is waiting for items of a dynamic playlist.
 void Player::DynamicItemsGenerated() {
 
   if (!next_item_playlist_) return;
@@ -627,12 +634,16 @@ void Player::PlayPlaylistInternal(const EngineBase::TrackChangeFlags change, con
 
   playlist_manager_->SetActivePlaylist(playlist->id());
   playlist_manager_->SetCurrentPlaylist(playlist->id());
-  if (playlist->rowCount() == 0) return;
+  if (playlist->rowCount() == 0) {
+    Stop();
+    return;
+  }
 
   PlayActivePlaylist(change, autoscroll);
 
 }
 
+// Returns true if we were supposed to stop after this track.
 bool Player::HandleStopAfter(const Playlist::AutoScroll autoscroll) {
 
   // When stopped there is nothing to stop after, so Next plays the next track.
@@ -722,6 +733,7 @@ void Player::PlayPause(const quint64 offset_nanosec, const Playlist::AutoScroll 
 
 }
 
+// Returns the state of the current track, also while its URL is loading, when the engine still has the state of the previous track.
 EngineBase::State Player::PlaybackState() const {
 
   if (current_track_loading_url_.isEmpty()) return engine_->state();
@@ -736,6 +748,12 @@ EngineBase::State Player::PlaybackState() const {
 
 }
 
+// Returns the position of the current track, also while its URL is loading, when the engine still has the position of the previous track, then it's the offset the track is going to start from.
+qint64 Player::PositionNanosec() const {
+  return is_current_track_loading() ? static_cast<qint64>(play_offset_nanosec_) : engine_->position_nanosec();
+}
+
+// Pauses or continues while the URL of the current track is loading, so the track starts paused or playing when it's loaded.
 void Player::PauseLoadingTrack() {
 
   // HandleLoadResult() uses this when the URL finished loading.
@@ -804,12 +822,17 @@ void Player::UnPause() {
 
 }
 
+// A track without a length, like radio, can't be seeked to the start, so the previous track is played instead of doing nothing.
+// A paused track stays paused when it's restarted, so the time it was paused is kept, UnPause() uses it to find out if the stream URL can be expired.
 void Player::RestartOrPrevious() {
 
-  pause_time_ = QDateTime();
   play_offset_nanosec_ = 0;
 
-  if (engine_->position_nanosec() < 8 * kNsecPerSec) {
+  // While the URL of another track is loading, it's the position of the track before it, and the track which is loading hasn't started yet.
+  // The playing track can also be loading again because its stream URL can be expired, then it starts from the beginning when it's loaded.
+  const bool other_track_loading = is_current_track_loading() && current_item_ && engine_->media_url() != current_item_->OriginalUrl();
+  const bool can_restart = is_current_track_loading() || engine_->length_nanosec() > 0;
+  if (other_track_loading || !can_restart || engine_->position_nanosec() < 8 * kNsecPerSec) {
     Previous();
     return;
   }
@@ -1098,6 +1121,29 @@ void Player::CurrentMetadataChanged(const Song &metadata) {
 
 }
 
+// The position is passed when playing the track, since the engine still has the previous track when the new track is loaded asynchronously, so it can't be seeked yet.
+void Player::PlayTrackFromPosition(const int index, const quint64 seconds) {
+
+  Playlist *playlist = playlist_manager_->active();
+  if (!playlist->has_item_at(index)) {
+    qLog(Debug) << "Not playing index" << index << "which is not in the playlist";
+    return;
+  }
+
+  // Like when seeking, a track without a length can't be seeked, and the position is limited to the length before converting it to nanoseconds.
+  const PlaylistItemPtr item = playlist->item_at(index);
+  const qint64 length_nanosec = std::max<qint64>(0, item->EffectiveMetadata().length_nanosec());
+  const quint64 offset_nanosec = seconds > static_cast<quint64>(length_nanosec / kNsecPerSec) ? static_cast<quint64>(length_nanosec) : seconds * kNsecPerSec;
+
+  PlayAt(index, false, offset_nanosec, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Maybe, true);
+
+  // The skipped part doesn't count as played, unless another track is played because this one failed.
+  if (offset_nanosec > 0 && current_item_ == item) {
+    playlist->UpdateScrobblePoint(static_cast<qint64>(offset_nanosec), length_nanosec);
+  }
+
+}
+
 void Player::SeekTo(const quint64 seconds) {
 
   const qint64 length_nanosec = engine_->length_nanosec();
@@ -1113,6 +1159,9 @@ void Player::SeekTo(const quint64 seconds) {
 }
 
 void Player::SeekToNanosec(const quint64 nanosec) {
+
+  // While the URL of the current track is loading, the engine still has the previous track, seeking it would change the scrobble point of the current track.
+  if (is_current_track_loading()) return;
 
   const qint64 length_nanosec = engine_->length_nanosec();
 
@@ -1211,6 +1260,7 @@ void Player::Pause() {
 
 }
 
+// Does nothing when a track is already playing, since a media key, headset or desktop control can send play then too.
 void Player::Play(const quint64 offset_nanosec) {
 
   if (!playlists_loaded_) {
@@ -1220,8 +1270,6 @@ void Player::Play(const quint64 offset_nanosec) {
 
   switch (PlaybackState()) {
     case EngineBase::State::Playing:
-      // The engine still plays the previous track while the current track is loading.
-      if (current_track_loading_url_.isEmpty()) SeekToNanosec(offset_nanosec);
       break;
     case EngineBase::State::Paused:
       UnPause();

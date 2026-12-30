@@ -183,10 +183,13 @@ OrganizeDialog::~OrganizeDialog() {
 
 }
 
+// Empty directories left by moving songs are only removed inside the collection directories, the source roots, and the destination.
+// The collection directories are used for every source, so songs moved from the collection to a device are also cleaned up.
 void OrganizeDialog::SetCollectionDirectoryModel(CollectionDirectoryModel *collection_directory_model) {
   collection_directory_model_ = collection_directory_model;
 }
 
+// The device directories of the songs, when they are not in the collection.
 void OrganizeDialog::SetSourceRoots(const QStringList &source_roots) {
   source_roots_ = source_roots;
 }
@@ -378,6 +381,8 @@ void OrganizeDialog::SaveSettings() {
 
 }
 
+// SetSongs(), SetUrls() and SetFilenames() return true if any songs were actually added to the dialog.
+// SetSongs() returns immediately, SetUrls() and SetFilenames() load the songs in the background, they return false when there are no files, otherwise true, and when none of the files could be loaded, the dialog is closed when it's shown, and a warning is shown.
 bool OrganizeDialog::SetSongs(const SongList &songs) {
 
   ++songs_generation_;
@@ -511,6 +516,7 @@ void OrganizeDialog::InsertTag(const QString &tag) {
   ui_->naming->insertPlainText(QLatin1Char('%') + tag);
 }
 
+// root is the destination directory, to keep the current files of the songs in it from being overwritten by other songs.
 Organize::NewSongInfoList OrganizeDialog::ComputeNewSongsFilenames(const SongList &songs, const OrganizeFormat &format, const QString &extension, const QString &root) {
 
   // Check if we will have multiple files with the same name.

@@ -51,10 +51,8 @@ class BehaviourSettingsPage : public SettingsPage {
  private:
   Ui_BehaviourSettingsPage *ui_;
   QMap<QString, QString> language_map_;
-  // The credentials backend selected in the settings, and in Auto mode the backend which stored passwords before.
   CredentialsManager::BackendType credentials_backend_;
   CredentialsManager::BackendType credentials_auto_backend_;
-  // The index of the credentials backend shown when the settings were loaded, the backend is only saved when another is selected.
   int credentials_backend_index_;
 };
 

@@ -39,7 +39,6 @@
 
 class QTimer;
 
-// Lists removable mass storage volumes (USB flash drives, USB hard drives, memory cards) that have a drive letter.
 class Win32DeviceLister : public DeviceLister {
   Q_OBJECT
 
@@ -76,8 +75,8 @@ class Win32DeviceLister : public DeviceLister {
     bool IsSameDevice(const DeviceData &other) const;
 
     QString unique_id;
-    QString root_path;    // E:/
-    QString volume_name;  // \\?\Volume{GUID}\ (Volume GUID path)
+    QString root_path;
+    QString volume_name;
     QString label;
     QString filesystem;
     quint32 volume_serial;
@@ -87,13 +86,13 @@ class Win32DeviceLister : public DeviceLister {
     bool removable_drive;
     quint64 capacity;
     quint64 free_space;
-    quint64 free_space_updates;  // Incremented by UpdateDeviceFreeSpace(), so a rescan can tell whether it was updated while scanning.
+    quint64 free_space_updates;
   };
 
   enum class ReadResult {
-    Unsuitable,  // Not a removable volume.
-    UnknownBus,  // A fixed drive where the bus type couldn't be read, so it's unknown whether it's a removable drive, such as a USB hard drive.
-    NotReady,    // A removable drive, but the volume can't be read, such as an empty card reader or a locked BitLocker volume.
+    Unsuitable,
+    UnknownBus,
+    NotReady,
     Ready
   };
 

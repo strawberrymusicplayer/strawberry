@@ -22,6 +22,8 @@
 FileSystemWatcherInterface::FileSystemWatcherInterface(QObject *parent)
     : QObject(parent) {}
 
+// Watches the paths again, also when they're watched already, since the directory at a path can have been moved away and replaced, then the watch is still for the directory which was moved.
+// Removes the watches and adds them again, unless the file system watcher does this itself when a path is added again.
 void FileSystemWatcherInterface::RenewPaths(const QStringList &paths) {
 
   RemovePaths(paths);

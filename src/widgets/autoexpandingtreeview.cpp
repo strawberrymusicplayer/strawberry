@@ -129,6 +129,8 @@ void AutoExpandingTreeView::keyPressEvent(QKeyEvent *e) {
         setCurrentIndex(idx.parent());
         setFocus();
         e->accept();
+        // QTreeView would also collapse the parent, which is the current item now.
+        return;
       }
       break;
     }

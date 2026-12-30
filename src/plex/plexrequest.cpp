@@ -46,6 +46,7 @@
 #include "core/logging.h"
 #include "core/song.h"
 #include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "utilities/coverutils.h"
 #include "utilities/imageutils.h"
 #include "utilities/mimeutils.h"
@@ -411,6 +412,7 @@ qsizetype ThumbIndex(const QString &path) {
 
 }  // namespace
 
+// Returns the image ID from the thumb path of a Plex cover URL, which is used in the cache filename, or an empty string if it's not a Plex cover URL.
 QString PlexRequest::CoverImageId(const QUrl &cover_url) {
 
   if (!cover_url.isValid() || cover_url.isLocalFile()) return QString();
@@ -447,6 +449,7 @@ QUrl ServerUrlWithoutQuery(const QUrl &server_url) {
 
 }  // namespace
 
+// Returns the cover URL for the thumb path on the server, without a query, so it never includes an access token.
 QUrl PlexRequest::CoverUrl(const QUrl &server_url, const QString &thumb) {
 
   QUrl cover_url = ServerUrlWithoutQuery(server_url);
@@ -455,6 +458,7 @@ QUrl PlexRequest::CoverUrl(const QUrl &server_url, const QString &thumb) {
 
 }
 
+// Updates a saved cover URL to the current server, for a cover which was not downloaded, or a downloaded cover which is not in the cache anymore.
 QUrl PlexRequest::CoverUrlForServer(const QUrl &cover_url, const QUrl &server_url) {
 
   if (cover_url.isLocalFile()) {
@@ -479,6 +483,7 @@ QUrl PlexRequest::CoverUrlForServer(const QUrl &cover_url, const QUrl &server_ur
 
 }
 
+// Returns the cache directory for the covers of the server, each server has its own directory, since different servers can have the same thumb paths.
 QString PlexRequest::CoverCacheDir(const QString &server_machine_identifier, const QUrl &server_url) {
 
   // A server selected in the settings is identified by its machine identifier, a manually configured server only by its address.
@@ -508,7 +513,7 @@ void PlexRequest::AddAlbumCoverRequest(const Song &song) {
   AlbumCoverRequest request;
   request.image_id = image_id;
   request.url = cover_url;
-  request.filename = cover_path + QLatin1Char('/') + CoverUtils::CoverFilenameFromSource(Song::Source::Plex, cover_url, song.effective_albumartist(), song.album(), image_id, u"jpg"_s);
+  request.filename = cover_path + QLatin1Char('/') + CoverUtils::CoverFilenameFromSource(Song::Source::Plex, cover_url, song.effective_albumartist(), song.album(), song.disc(), image_id, u"jpg"_s);
 
   // The cover is already in the cache, so reuse it instead of downloading it on every sync.
   if (QFile::exists(request.filename)) {
@@ -567,7 +572,7 @@ void PlexRequest::AlbumCoverReceived(QNetworkReply *reply, const AlbumCoverReque
   // The songs keep the cover URL, so the cover is downloaded again on the next sync.
 
   if (reply->error() != QNetworkReply::NoError) {
-    qLog(Warning) << "Plex:" << reply->errorString() << reply->error() << "for" << Utilities::UrlForLog(request.url);
+    qLog(Warning) << "Plex:" << PlexService::NetworkErrorString(reply) << "for" << Utilities::UrlForLog(request.url);
     album_covers_requests_sent_.remove(request.image_id);
     return;
   }

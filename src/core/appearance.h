@@ -36,29 +36,23 @@ class Appearance : public QObject {
  public:
   explicit Appearance(QObject *parent = nullptr);
 
-  // A configurable QPalette color role and the settings key its custom color is stored under.
   struct ColorRole {
     QPalette::ColorRole role;
     QString settings_key;
   };
 
-  // The "central roles" from https://doc.qt.io/qt-6/qpalette.html, in the order shown in the settings page.
   static const QList<ColorRole> &ColorRoles();
 
-  // A suitable set of colors for a dark theme, keyed by palette role (covers all of ColorRoles()).
   static const QMap<QPalette::ColorRole, QColor> &DarkColors();
-  
-  // The default style, captured before any user theme is applied so it can be restored later.
+
   const QString &default_style() const { return default_style_; }
   void set_default_style(const QString &style) { default_style_ = style; }
 
-  // The system's default palette, captured before any user theme is applied so it can be restored later.
   const QPalette &system_palette() const { return system_palette_; }
   void set_system_palette(const QPalette &palette) { system_palette_ = palette; }
 
   void LoadCustomPaletteColors();
 
-  // Applies the given per-role colors on top of the current application palette.
   static void SetCustomPaletteColors(const QMap<QPalette::ColorRole, QColor> &colors);
 
  private:

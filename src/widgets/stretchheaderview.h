@@ -45,45 +45,32 @@ class StretchHeaderView : public QHeaderView {
 
   bool is_stretch_enabled() const { return stretch_enabled_; }
 
-  // Serialises the proportional and actual column widths.
-  // Use these instead of QHeaderView::restoreState and QHeaderView::saveState to persist the proportional values directly and avoid floating point errors over time.
   bool RestoreState(const QByteArray &state);
   QByteArray SaveState() const;
   QByteArray ResetState();
 
-  // Shows a section and resizes all other sections to make room.
   void ShowSection(const int logical_index);
 
-  // Hides a section and resizes all other sections to fill the gap.  Does nothing if you try to hide the last section.
   void HideSection(const int logical_index);
 
-  // Calls either HideSection or ShowSection.
   void SetSectionHidden(const int logical_index, const bool hidden);
 
-  // Sets the width of the given column and resizes other columns appropriately.
-  // width is the proportion of the entire width from 0.0 to 1.0.
   void SetColumnWidth(const int logical_index, const ColumnWidthType width);
 
  public Q_SLOTS:
-  // Changes the stretch mode.
-  // Enabling stretch mode will initialize the proportional column widths from the current state of the header.
   void ToggleStretchEnabled();
   void SetStretchEnabled(const bool enabled);
 
  Q_SIGNALS:
-  // Emitted when the stretch mode is changed.
   void StretchEnabledChanged(const bool enabled);
 
  protected:
-  // QWidget
   void mouseMoveEvent(QMouseEvent *e) override;
   void resizeEvent(QResizeEvent *e) override;
 
  private:
-  // Scales column_widths_ values so the total is 1.0.
   void NormaliseWidths(const QList<int> &sections = QList<int>());
 
-  // Resizes the actual columns to make them match the proportional values in column_widths_.
   void ResizeSections(const QList<int> &sections = QList<int>());
 
  private Q_SLOTS:

@@ -54,8 +54,6 @@ EngineBase::EngineBase(QObject *parent)
       end_offset_nanosec_(0),
       ebur128_loudness_normalizing_gain_db_(0.0),
       scope_(kScopeSize),
-      buffering_(false),
-      equalizer_enabled_(false),
       rg_enabled_(false),
       rg_mode_(0),
       rg_preamp_(0.0),
@@ -109,7 +107,7 @@ bool EngineBase::Load(const QUrl &media_url, const QUrl &stream_url, const Track
   end_offset_nanosec_ = end_offset_nanosec;
 
   ebur128_loudness_normalizing_gain_db_ = 0.0;
-  if (ebur128_loudness_normalization_ && ebur128_integrated_loudness_lufs) {
+  if (ebur128_loudness_normalization_ && ebur128_integrated_loudness_lufs && std::isfinite(*ebur128_integrated_loudness_lufs)) {
     auto computeGain_dB = [](double source_dB, double target_dB) {
       // Let's suppose the `source_dB` is -12 dB, while `target_dB` is -23 dB.
       // In that case, we'd need to apply -11 dB of gain, which is computed as:
@@ -126,6 +124,8 @@ bool EngineBase::Load(const QUrl &media_url, const QUrl &stream_url, const Track
 
 }
 
+// Plays a media stream represented with the URL 'u' from the given 'beginning' to the given 'end' (usually from 0 to a song's length).
+// Both markers should be passed in nanoseconds. 'end' can be negative, indicating that the real length of 'u' stream is unknown.
 bool EngineBase::Play(const QUrl &media_url, const QUrl &stream_url, const bool pause, const TrackChangeFlags flags, const bool force_stop_at_end, const quint64 beginning_offset_nanosec, const qint64 end_offset_nanosec, const quint64 offset_nanosec, const std::optional<double> ebur128_integrated_loudness_lufs) {
 
   if (!Load(media_url, stream_url, flags, force_stop_at_end, beginning_offset_nanosec, end_offset_nanosec, ebur128_integrated_loudness_lufs)) {

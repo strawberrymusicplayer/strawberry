@@ -28,8 +28,6 @@
 
 class QTimer;
 
-// Shows a org.freedesktop.Secret.Prompt and waits asynchronously for its Completed signal.
-// Finished is emitted once, and the object deletes itself afterwards.
 class SecretServicePromptWaiter : public QObject {
   Q_OBJECT
 

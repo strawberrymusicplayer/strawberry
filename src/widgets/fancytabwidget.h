@@ -70,7 +70,6 @@ class FancyTabWidget : public QTabWidget {
 
   bool EnableTab(QWidget *widget_view);
   bool DisableTab(QWidget *widget_view);
-  // Removes the tab added with AddTab(), the widget is not deleted, it's without a parent after this.
   bool RemoveTab(QWidget *widget_view);
 
   void AddBottomWidget(QWidget *widget_view);

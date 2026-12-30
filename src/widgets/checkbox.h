@@ -42,7 +42,6 @@ class CheckBox : public QCheckBox, public ExtendedEditor {
  public:
   explicit CheckBox(QWidget *parent = nullptr);
 
-  // ExtendedEditor
   void set_enabled(bool enabled) override { QCheckBox::setEnabled(enabled); }
   void set_font(const QFont &font) override { QCheckBox::setFont(font); }
 

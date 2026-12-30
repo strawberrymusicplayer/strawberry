@@ -41,6 +41,8 @@ PlaylistListModel::PlaylistListModel(QObject *parent) : QStandardItemModel(paren
 
 }
 
+// Sets the icons used for newly created playlists and folders.
+// The caller will need to set these icons on existing items if there are any.
 void PlaylistListModel::SetIcons(const QIcon &playlist_icon, const QIcon &folder_icon) {
   playlist_icon_ = playlist_icon;
   folder_icon_ = folder_icon;
@@ -56,6 +58,8 @@ bool PlaylistListModel::dropMimeData(const QMimeData *data, Qt::DropAction actio
 
 }
 
+// Walks from the given item to the root, returning the / separated path of
+// all the parent folders.  The path includes this item if it is a folder.
 QString PlaylistListModel::ItemPath(const QStandardItem *item) {
 
   QStringList components;
@@ -72,6 +76,7 @@ QString PlaylistListModel::ItemPath(const QStandardItem *item) {
 
 }
 
+// Returns the name to use for a folder with the name entered by the user, or an empty string if it can't be used.
 QString PlaylistListModel::FolderName(const QString &name) {
 
   // The folders are saved as a path separated by "/", where empty names are skipped.
@@ -161,10 +166,13 @@ void PlaylistListModel::RemoveRowItem(const QStandardItem *item) {
 
 }
 
+// Finds the playlist with the given ID, returns 0 if it doesn't exist.
 QStandardItem *PlaylistListModel::PlaylistById(const int id) const {
   return playlists_by_id_[id];
 }
 
+// Finds the folder with the given path, creating it (and its parents) if they
+// do not exist.  Returns invisibleRootItem() if path is empty.
 QStandardItem *PlaylistListModel::FolderByPath(const QString &path) {
 
   if (path.isEmpty()) {
@@ -204,6 +212,8 @@ QStandardItem *PlaylistListModel::FolderByPath(const QString &path) {
 
 }
 
+// Returns a new folder item with the given name.  The item isn't added to
+// the model yet.
 QStandardItem *PlaylistListModel::NewFolder(const QString &name) const {
 
   QStandardItem *ret = new QStandardItem;
@@ -215,6 +225,8 @@ QStandardItem *PlaylistListModel::NewFolder(const QString &name) const {
 
 }
 
+// Returns a new playlist item with the given name and ID.  The item isn't
+// added to the model yet.
 QStandardItem *PlaylistListModel::NewPlaylist(const QString &name, const int id) const {
 
   QStandardItem *ret = new QStandardItem;

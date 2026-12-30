@@ -32,11 +32,6 @@
 
 #include "test_utils.h"
 
-// Usage:
-// Create a MockNetworkAccessManager.
-// Call ExpectGet() with appropriate expectations and the data you want back.
-// This will return a MockNetworkReply*. When you are ready for the reply to arrive, call MockNetworkReply::Done().
-
 class MockNetworkReply : public QNetworkReply {
   Q_OBJECT
 
@@ -44,11 +39,9 @@ class MockNetworkReply : public QNetworkReply {
   MockNetworkReply(QObject *parent = nullptr);
   explicit MockNetworkReply(const QByteArray &data, QObject *parent = nullptr);
 
-  // Use these to set expectations.
   void SetData(const QByteArray &data);
   virtual void setAttribute(QNetworkRequest::Attribute code, const QVariant &value);
 
-  // Call this when you are ready for the finished() signal.
   void Done();
 
  protected:
@@ -65,10 +58,10 @@ class MockNetworkAccessManager : public QNetworkAccessManager {
   Q_OBJECT
  public:
   MockNetworkReply* ExpectGet(
-      const QString& contains,  // A string that should be present in the URL.
-      const QMap<QString, QString>& params,  // Required URL parameters.
-      int status,  // Returned HTTP status code.
-      const QByteArray &ret_data);  // Returned data.
+      const QString& contains,
+      const QMap<QString, QString>& params,
+      int status,
+      const QByteArray &ret_data);
  protected:
   MOCK_METHOD3(createRequest, QNetworkReply*(Operation, const QNetworkRequest&, QIODevice*));  // clazy:exclude=function-args-by-value
 };

@@ -24,8 +24,6 @@
 
 class CredentialsBackendLibSecret;
 
-// Shared between the backend and pending libsecret calls, which can finish in another thread after the backend is deleted.
-// The backend destructor clears the backend pointer with the mutex locked, so the backend is valid while the mutex is locked and the pointer is set.
 struct CredentialsBackendLibSecretGuard {
   QMutex mutex;
   CredentialsBackendLibSecret *backend = nullptr;

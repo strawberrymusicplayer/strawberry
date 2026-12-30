@@ -49,15 +49,11 @@ class MergedProxyModel : public QAbstractProxyModel {
   explicit MergedProxyModel(QObject *parent = nullptr);
   ~MergedProxyModel() override;
 
-  // Make another model appear as a child of the given item in the source model.
   void AddSubModel(const QModelIndex &source_parent, QAbstractItemModel *submodel);
   void RemoveSubModel(const QModelIndex &source_parent);
 
-  // Find the item in the source model that is the parent of the model containing proxy_index.
-  // If proxy_index is in the source model, then this just returns mapToSource(proxy_index).
   QModelIndex FindSourceParent(const QModelIndex &proxy_index) const;
 
-  // QAbstractItemModel
   QModelIndex index(const int row, const int column, const QModelIndex &parent) const override;
   QModelIndex parent(const QModelIndex &child) const override;
   int rowCount(const QModelIndex &parent) const override;
@@ -73,14 +69,10 @@ class MergedProxyModel : public QAbstractProxyModel {
   bool canFetchMore(const QModelIndex &parent) const override;
   void fetchMore(const QModelIndex &parent) override;
 
-  // QAbstractProxyModel
-  // Note that these implementations of map{To,From}Source will not always give you an index in sourceModel(),
-  // you might get an index in one of the child models instead.
   QModelIndex mapFromSource(const QModelIndex &source_index) const override;
   QModelIndex mapToSource(const QModelIndex &proxy_index) const override;
   void setSourceModel(QAbstractItemModel *source_model) override;
 
-  // Convenience functions that call map{To,From}Source multiple times.
   QModelIndexList mapFromSource(const QModelIndexList &source_indexes) const;
   QModelIndexList mapToSource(const QModelIndexList &proxy_indexes) const;
 
@@ -106,10 +98,8 @@ class MergedProxyModel : public QAbstractProxyModel {
   void ForgetSubModel(QAbstractItemModel *submodel, const bool destroyed);
 
   QHash<QAbstractItemModel*, QPersistentModelIndex> merge_points_;
-  // Submodels between modelAboutToBeReset and modelReset, their rows are already removed from the proxy, so they have no rows here until the reset is done.
   QSet<const QAbstractItemModel*> resetting_submodels_;
 
-  // Kept per submodel, since the submodel can be deleted before it is removed, and must not be dereferenced then.
   QHash<QAbstractItemModel*, QList<QMetaObject::Connection>> submodel_connections_;
   QHash<QAbstractItemModel*, int> submodel_row_counts_;
 

@@ -28,7 +28,6 @@ class IOStream;
 class FileRef;
 }  // namespace TagLib
 
-// Creates the TagLib streams and file references used by the tagger.
 class FileRefFactory {
  public:
   FileRefFactory();

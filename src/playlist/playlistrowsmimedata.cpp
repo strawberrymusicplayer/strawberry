@@ -39,6 +39,7 @@ PlaylistRowsMimeData::PlaylistRowsMimeData(Playlist *playlist, const QModelIndex
 
 }
 
+// The playlist the rows were dragged from, null if it was closed during the drag.
 Playlist *PlaylistRowsMimeData::playlist() const {
 
   // A closed favorite playlist still exists until it's saved.
@@ -46,6 +47,7 @@ Playlist *PlaylistRowsMimeData::playlist() const {
 
 }
 
+// The rows of the dragged items now, rows which were removed during the drag are left out.
 QList<int> PlaylistRowsMimeData::rows() const {
 
   QList<int> rows;

@@ -33,9 +33,6 @@
 
 #  include <qpa/qplatformnativeinterface.h>
 
-// Helpers for tests which add and remove screens of the offscreen platform, the test needs to link Qt::GuiPrivate.
-
-// Returns the screen configuration of the offscreen platform.
 inline QJsonObject OffscreenConfiguration() {
 
   QPlatformNativeInterface *native_interface = QGuiApplication::platformNativeInterface();
@@ -45,27 +42,22 @@ inline QJsonObject OffscreenConfiguration() {
 
 }
 
-// Sets the screen configuration of the offscreen platform, screens are added and removed by their name.
 inline void SetOffscreenConfiguration(const QJsonObject &configuration) {
 
   QPlatformNativeInterface *native_interface = QGuiApplication::platformNativeInterface();
   using SetConfiguration = void (*)(const QJsonObject&, QPlatformNativeInterface*);
   SetConfiguration set_configuration = reinterpret_cast<SetConfiguration>(native_interface->nativeResourceForIntegration("setConfiguration"));
   set_configuration(configuration, native_interface);
-  // The screens are added and removed with window system events.
   QCoreApplication::processEvents();
 
 }
 
-// Returns whether a window moved to another screen of the offscreen platform is moved to that screen with the geometry of that screen.
-// Before Qt 6.11.2 and Qt 6.12.0, the offscreen platform did not send a screen change when a window was moved to another screen, see QTBUG-145444.
 inline bool OffscreenMovesWindowsBetweenScreens() {
 
   return QLibraryInfo::version() >= QVersionNumber(6, 11, 2);
 
 }
 
-// The offscreen windows don't use the device pixel ratio of the screen, the scale factor is applied by Qt from the logical DPI of the screen instead.
 inline QJsonObject OffscreenScreen(const QString &name, const int x, const int scale_factor = 1) {
 
   return QJsonObject { { QStringLiteral("name"), name }, { QStringLiteral("x"), x }, { QStringLiteral("y"), 0 }, { QStringLiteral("width"), 800 }, { QStringLiteral("height"), 800 }, { QStringLiteral("logicalDpi"), 96 * scale_factor }, { QStringLiteral("logicalBaseDpi"), 96 }, { QStringLiteral("dpr"), 1.0 } };

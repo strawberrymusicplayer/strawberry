@@ -79,7 +79,6 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
     LastRole
   };
 
-  // These values get saved in Settings - don't change them
   enum class GroupBy {
     None = 0,
     AlbumArtist = 1,
@@ -147,7 +146,6 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
 
   void Init();
   void Reset();
-  // Waits until the songs which are loaded are loaded, like before the tables are removed.
   void WaitForLoadingSongs();
 
   void ReloadSettings();
@@ -162,6 +160,7 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   void SetIconDiskCacheDirectory(const QString &directory) { icon_disk_cache_->setCacheDirectory(directory); }
 
   const CollectionModel::Grouping GetGroupBy() const { return options_current_.group_by; }
+  bool separate_albums_by_grouping() const { return options_current_.separate_albums_by_grouping; }
   void SetGroupBy(const CollectionModel::Grouping g, const std::optional<bool> separate_albums_by_grouping = std::optional<bool>());
 
   static bool IsArtistGroupBy(const GroupBy group_by) {
@@ -174,16 +173,13 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   const QMap<QString, CollectionItem*> &container_nodes(const int i) const { return container_nodes_[i]; }
   QList<CollectionItem*> song_nodes() const { return song_nodes_.values(); }
 
-  // Returns the index of the song with the given ID, or an invalid index if it isn't in the model.
   QModelIndex IndexOfSong(const int song_id) const;
 
-  // QAbstractItemModel
   QVariant data(const QModelIndex &idx, const int role = Qt::DisplayRole) const override;
   Qt::ItemFlags flags(const QModelIndex &idx) const override;
   QStringList mimeTypes() const override;
   QMimeData *mimeData(const QModelIndexList &indexes) const override;
 
-  // Utility functions for manipulating text
   static QString DisplayText(const GroupBy group_by, const Song &song);
   static QString TextOrUnknown(const QString &text);
   static QString PrettyYearAlbum(const int year, const QString &album);
@@ -198,11 +194,11 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   static QString SortTextForSong(const Song &song);
   static QString SortTextForYear(const int year);
   static QString SortTextForAudioProperty(const int value);
+  static QString SortTextForFormat(const Song &song);
   static QString SkipArticles(QString name);
   static bool IsSongTitleDataChanged(const Song &song1, const Song &song2);
   QString ContainerKey(const GroupBy group_by, const Song &song, bool &has_unique_album_identifier) const;
 
-  // Get information about the collection
   void GetChildSongs(CollectionItem *item, SongList &songs, QSet<int> &song_ids, QList<QUrl> &urls) const;
   SongList GetChildSongs(const QList<CollectionItem*> items) const;
   SongList GetChildSongs(CollectionItem *item) const;
@@ -235,26 +231,22 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   QVariant data(CollectionItem *item, const int role) const;
 
   void ScheduleUpdate(const CollectionModelUpdate::Type type, const SongList &songs = SongList());
-  void ScheduleAddSongs(const SongList &songs);
   void ScheduleRemoveSongs(const SongList &songs);
 
   void AddReAddOrUpdateSongsInternal(const SongList &songs);
   void AddSongsInternal(const SongList &songs);
   void UpdateSongsInternal(const SongList &songs);
   void RemoveSongsInternal(const SongList &songs);
-  void RemoveSongNodes(const SongList &songs, QSet<CollectionItem*> &containers_from_songs);
+  QList<CollectionItem*> TakeSongNodes(const SongList &songs, QSet<CollectionItem*> &containers_from_songs);
+  void RemoveSongNodes(const QList<CollectionItem*> &song_nodes, QSet<CollectionItem*> &containers_from_songs);
   void RemoveSiblingNodes(CollectionItem *parent, QList<CollectionItem*> nodes);
   void DispatchUpdate(const CollectionModelUpdate &update);
 
-  // Identity of the item behind a persistent index, captured before a bulk update mutates the tree and resolved against the rebuilt node maps afterwards.
-  // Identity- rather than pointer-based on purpose: a node that is deleted and re-created within the same drain (a re-added song, a rebuilt container) still resolves to its successor,
-  // and a recycled heap address cannot alias an unrelated new item.
-  // For compilation-artist nodes, which live on their parent instead of in container_nodes_, container_level and container_key identify the parent.
   struct ItemIdentity {
     CollectionItem::Type type = CollectionItem::Type::Root;
-    int song_id = -1;                 // Type::Song
-    int container_level = -1;         // Type::Container
-    QString container_key;            // Type::Container and Type::Divider
+    int song_id = -1;
+    int container_level = -1;
+    QString container_key;
     bool compilation_artist = false;
     bool compilation_artist_parent_is_root = false;
   };
@@ -263,19 +255,17 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
 
   void CreateDividerItem(const QString &divider_key, const QString &display_text, CollectionItem *parent);
   CollectionItem *CreateContainerItem(const GroupBy group_by, const int container_level, const QString &container_key, const Song &song, CollectionItem *parent);
-  void CreateSongItem(const Song &song, CollectionItem *parent);
   void SetSongItemData(CollectionItem *item, const Song &song) const;
   CollectionItem *CreateCompilationArtistNode(CollectionItem *parent);
 
   void LoadSongsFromSqlAsync();
-  // Runs in a thread pool, so it doesn't use the model, which can be deleted while the songs are loaded.
   static SongList LoadSongsFromSql(const SharedPtr<CollectionBackend> backend);
 
   static QString EscapedContainerKey(const QString &key);
+  static char32_t FirstCodePoint(const QString &text);
   static QString DividerKey(const GroupBy group_by, const Song &song, const QString &sort_text);
   static QString DividerDisplayText(const GroupBy group_by, const QString &key);
 
-  // Helpers
   static bool IsCompilationArtistNode(const CollectionItem *node) { return node == node->parent->compilation_artist_node_; }
   static QUrl AlbumIconPixmapDiskCacheKey(const QString &cache_key);
   QVariant AlbumIcon(CollectionItem *item);
@@ -292,7 +282,7 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   void UpdateAlbumIconCacheKeyFromSongs(CollectionItem *container, QList<CollectionItem*> &changed_containers);
   void RemoveUnusedDividers(const QSet<QString> &divider_keys);
   void ClearAlbumIcons(const QList<CollectionItem*> &album_parents, const QSet<QString> &song_cache_keys);
-  static qint64 MaximumCacheSize(Settings *s, const char *size_id, const char *size_unit_id, const qint64 cache_size_default);
+  static qint64 MaximumCacheSize(const Settings &s, const char *size_id, const char *size_unit_id, const qint64 cache_size_default);
 
  private Q_SLOTS:
   void ResetInternal();
@@ -301,7 +291,6 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
   void LoadSongsFromSqlAsyncFinished();
   void AlbumCoverLoaded(const quint64 id, const AlbumCoverLoaderResult &result);
 
-  // From CollectionBackend
   void TotalSongCountUpdatedSlot(const int count);
   void TotalArtistCountUpdatedSlot(const int count);
   void TotalAlbumCountUpdatedSlot(const int count);
@@ -333,24 +322,19 @@ class CollectionModel : public SimpleTreeModel<CollectionItem> {
 
   QQueue<CollectionModelUpdate> updates_;
 
-  // Keyed on database ID
   QMap<int, CollectionItem*> song_nodes_;
 
-  // Keyed on whatever the key is for that level - artist, album, year, etc.
   QMap<QString, CollectionItem*> container_nodes_[3];
 
-  // Keyed on a letter, a year, a century, etc.
   QMap<QString, CollectionItem*> divider_nodes_;
 
   QSet<QString> pixmap_cache_keys_;
 
-  // A thumbnail being loaded, it's stale and not cached when the cover changed while it was loaded.
   struct PendingArt {
     QString cache_key;
     bool stale = false;
   };
   QMap<quint64, PendingArt> pending_art_;
-  // The album containers waiting for each thumbnail being loaded, containers can share a thumbnail, like the discs of an album.
   QHash<QString, QList<CollectionItem*>> pending_cache_keys_;
 
   QNetworkDiskCache *icon_disk_cache_;

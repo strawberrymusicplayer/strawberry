@@ -35,6 +35,7 @@
 #include <QFileInfo>
 #include <QDateTime>
 #include <QThreadPool>
+#include <QTest>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -466,6 +467,141 @@ TEST_F(CollectionManagerTest, SyncOnlyWritesFilesWithChangedPlaycountAndRating) 
   QThreadPool::globalInstance()->waitForDone();
   EXPECT_FALSE(modified(unplayed_filename));
   EXPECT_FALSE(modified(played_filename));
+
+}
+
+// Saving the play counts and ratings of all songs doesn't write to the playing MP3 file, which can interrupt playback, it's saved when it's no longer playing, or when exiting.
+TEST_F(CollectionManagerTest, SyncDefersPlayingSong) {
+
+  SharedPtr<CollectionBackend> backend = collection_manager_->backend();
+  ASSERT_TRUE(QDir().mkpath(temp_dir_.filePath(u"collection"_s)));
+  backend->AddDirectory(temp_dir_.filePath(u"collection"_s));
+  SongList songs;
+  for (const QString &name : {u"playing.mp3"_s, u"other.mp3"_s}) {
+    const QString filename = temp_dir_.filePath(name);
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
+    ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner));
+    Song song(Song::Source::Collection);
+    song.set_url(QUrl::fromLocalFile(filename));
+    song.set_title(name);
+    song.set_filetype(Song::FileType::MPEG);
+    song.set_directory_id(1);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    song.set_playcount(5);
+    song.set_rating(0.6F);
+    songs << song;
+  }
+  backend->AddOrUpdateSongs(songs);
+  ASSERT_EQ(2, backend->GetAllSongs().count());
+  const QString playing_filename = songs[0].url().toLocalFile();
+  const QString other_filename = songs[1].url().toLocalFile();
+  // Read with the tagger client, which waits until the file is written, on Windows a file can't be opened while it's written.
+  const auto file_song = [this](const QString &filename) {
+    Song song;
+    EXPECT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
+    return song;
+  };
+
+  collection_manager_->CurrentSongChanged(songs[0]);
+  collection_manager_->SyncPlaycountAndRatingToFilesAsync();
+  QThreadPool::globalInstance()->waitForDone();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(5U, file_song(other_filename).playcount());
+  EXPECT_FLOAT_EQ(0.6F, file_song(other_filename).rating());
+  EXPECT_EQ(0U, file_song(playing_filename).playcount());
+  EXPECT_FLOAT_EQ(-1.0F, file_song(playing_filename).rating());
+
+  // Saved when the next song is playing.
+  collection_manager_->CurrentSongChanged(songs[1]);
+  EXPECT_TRUE(QTest::qWaitFor([&file_song, &playing_filename]() { return file_song(playing_filename).playcount() == 5U; }, 10000));
+  EXPECT_FLOAT_EQ(0.6F, file_song(playing_filename).rating());
+
+  // The deferred song is also saved when exiting before the collection received it.
+  songs = backend->GetAllSongs();
+  for (Song &song : songs) {
+    song.set_playcount(8);
+  }
+  backend->AddOrUpdateSongs(songs);
+  collection_manager_->SyncPlaycountAndRatingToFilesAsync();
+  QThreadPool::globalInstance()->waitForDone();
+  EXPECT_EQ(5U, file_song(other_filename).playcount());
+  ASSERT_TRUE(Exit());
+  EXPECT_EQ(8U, file_song(playing_filename).playcount());
+  EXPECT_EQ(8U, file_song(other_filename).playcount());
+
+}
+
+// Regression test: when the playing song was moved, the deferred saves were lost, since they were saved to the old path, and new saves were not deferred.
+TEST_F(CollectionManagerTest, SavesOfPlayingSongAreDeferredWhenItsMoved) {
+
+  SharedPtr<CollectionBackend> backend = collection_manager_->backend();
+  ASSERT_TRUE(QDir().mkpath(temp_dir_.filePath(u"collection"_s)));
+  backend->AddDirectory(temp_dir_.filePath(u"collection"_s));
+  // Read with the tagger client, which waits until the file is written, on Windows a file can't be opened while it's written.
+  const auto file_song = [this](const QString &filename) {
+    Song song;
+    EXPECT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
+    return song;
+  };
+
+  // Moved by organizing, or by another application, then the collection watcher finds the file at the new path.
+  for (const bool organized : {true, false}) {
+    SCOPED_TRACE(organized);
+    const QString name = organized ? u"organized"_s : u"scanned"_s;
+    const QString old_filename = temp_dir_.filePath(name + u"-old.mp3"_s);
+    const QString new_filename = temp_dir_.filePath(name + u"-new.mp3"_s);
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, old_filename));
+    ASSERT_TRUE(QFile::setPermissions(old_filename, QFile::ReadOwner | QFile::WriteOwner));
+    Song song(Song::Source::Collection);
+    song.set_url(QUrl::fromLocalFile(old_filename));
+    song.set_title(name);
+    song.set_filetype(Song::FileType::MPEG);
+    song.set_directory_id(1);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    backend->AddOrUpdateSongs(SongList() << song);
+    const SongList collection_songs = backend->GetSongsByUrl(song.url());
+    ASSERT_EQ(1, collection_songs.count());
+    song = collection_songs.first();
+
+    collection_manager_->CurrentSongChanged(song);
+    backend->UpdateSongRating(song.id(), 0.8F, true);
+    ASSERT_TRUE(QMetaObject::invokeMethod(&*backend, "UpdateSongLyrics", Qt::DirectConnection, Q_ARG(int, song.id()), Q_ARG(bool, false), Q_ARG(QString, u"Lyrics"_s), Q_ARG(int, static_cast<int>(Song::StorageType::Database)), Q_ARG(bool, false), Q_ARG(bool, true)));
+
+    ASSERT_TRUE(QFile::rename(old_filename, new_filename));
+    if (organized) {
+      backend->SongPathChanged(song, QFileInfo(new_filename), 1);
+    }
+    else {
+      Song scanned_song = song;
+      scanned_song.set_url(QUrl::fromLocalFile(new_filename));
+      backend->AddOrUpdateScannedSongs(SongList() << scanned_song, SongList() << song);
+    }
+    ASSERT_EQ(QUrl::fromLocalFile(new_filename), backend->GetSongById(song.id()).url());
+
+    // The song is still playing, so this is deferred too.
+    song = backend->GetSongById(song.id());
+    song.set_playcount(7);
+    ASSERT_TRUE(QMetaObject::invokeMethod(collection_manager_, "SongsPlaycountChanged", Qt::DirectConnection, Q_ARG(SongList, SongList() << song), Q_ARG(bool, true)));
+    QThreadPool::globalInstance()->waitForDone();
+    QCoreApplication::processEvents();
+    const Song playing_song = file_song(new_filename);
+    EXPECT_EQ(0U, playing_song.playcount());
+    EXPECT_FLOAT_EQ(-1.0F, playing_song.rating());
+    EXPECT_NE(u"Lyrics"_s, playing_song.lyrics());
+
+    collection_manager_->Stopped();
+    EXPECT_TRUE(QTest::qWaitFor([&file_song, &new_filename]() { return file_song(new_filename).lyrics() == u"Lyrics"_s; }, 10000));
+    const Song stopped_song = file_song(new_filename);
+    EXPECT_EQ(7U, stopped_song.playcount());
+    EXPECT_FLOAT_EQ(0.8F, stopped_song.rating());
+    EXPECT_FALSE(QFile::exists(old_filename));
+  }
+
+  ASSERT_TRUE(Exit());
 
 }
 

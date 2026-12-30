@@ -76,7 +76,7 @@ class DeviceProperties : public QDialog {
   QPersistentModelIndex index_;
 
   bool updating_formats_;
-  QPointer<ConnectedDevice> formats_device_;  // The device the formats are loaded for, the formats are not changed by a scan or copy.
+  QPointer<ConnectedDevice> formats_device_;
   QList<Song::FileType> supported_formats_;
 };
 

@@ -22,26 +22,11 @@
 #include "playlist.h"
 #include "playlistundocommandmoveitems.h"
 
-namespace {
-
-// Returns true if the rows are dropped where they already are.
-bool RowsStayInPlace(const QList<int> &source_rows, const int pos, const int count) {
-
-  const int first = source_rows.first();
-  const int last = source_rows.last();
-  if (last - first + 1 != static_cast<int>(source_rows.count())) return false;
-
-  return pos < 0 ? last == count - 1 : pos >= first && pos <= last + 1;
-
-}
-
-}  // namespace
-
 PlaylistUndoCommandMoveItems::PlaylistUndoCommandMoveItems(Playlist *playlist, const QList<int> &source_rows, const int pos)
     : PlaylistUndoCommandBase(playlist),
       source_rows_(source_rows),
       pos_(pos),
-      clear_sort_state_(playlist->is_sorted() && !RowsStayInPlace(source_rows, pos, playlist->rowCount())),
+      clear_sort_state_(playlist->is_sorted()),
       old_column_(playlist->sort_column()),
       old_sort_order_(playlist->sort_order()) {
 

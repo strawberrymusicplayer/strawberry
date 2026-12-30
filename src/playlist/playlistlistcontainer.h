@@ -32,6 +32,7 @@
 
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
+#include "core/song.h"
 
 class QStandardItem;
 class QSortFilterProxyModel;
@@ -72,30 +73,25 @@ class PlaylistListContainer : public QWidget {
   void contextMenuEvent(QContextMenuEvent *e) override;
 
  public Q_SLOTS:
-  // From the Player
   void ActivePlaying();
   void ActivePaused();
   void ActiveStopped();
 
  private Q_SLOTS:
-  // From the UI
   void NewFolderClicked();
   void ItemDoubleClicked(const QModelIndex &proxy_idx);
   void ItemMimeDataDropped(const QModelIndex &proxy_idx, const QMimeData *q_mimedata);
 
-  // From the model
   void PlaylistPathChanged(const int id, const QString &new_path);
 
-  // From the PlaylistManager
   void PlaylistRenamed(const int id, const QString &new_name);
-  // Add playlist if favorite == true
   void AddPlaylist(const int id, const QString &name, const bool favorite);
   void RemovePlaylist(const int id);
   void PlaylistFavoriteStateChanged(const int id, const bool favorite);
   void CurrentChanged(Playlist *new_playlist);
   void ActiveChanged(Playlist *new_playlist);
 
-  void ItemsSelectedChanged(const bool selected);
+  void UpdateActions();
 
   void SavePlaylist();
   void Delete();
@@ -110,6 +106,10 @@ class PlaylistListContainer : public QWidget {
 
   void UpdateActiveIcon(int id, const QIcon &icon);
   void SetActiveIcon(const QIcon &icon);
+
+#ifndef Q_OS_WIN32
+  void CopySongsToDevice(const QString &playlist_name, const SongList &songs);
+#endif
 
   SharedPtr<TaskManager> task_manager_;
   SharedPtr<TaggerClient> tagger_client_;

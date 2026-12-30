@@ -81,7 +81,6 @@ class StreamTagReader : public TagLib::IOStream {
   const QString token_type_;
   const QString access_token_;
 
-  // The requests are made in their own thread, so the events of the tagger thread are not processed while waiting for a reply, which would make the tagger client re-entrant.
   ScopedPtr<QThread> network_thread_;
   NetworkAccessManager *network_;
 

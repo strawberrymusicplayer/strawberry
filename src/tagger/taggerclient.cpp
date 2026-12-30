@@ -68,6 +68,7 @@ TaggerClient::TaggerClient(QObject *parent)
 
 }
 
+// Stops processing the requests reading files when the application starts exiting, the requests writing to files are still processed until the tagger exits.
 void TaggerClient::AbortReads() {
 
   abort_ = true;
@@ -443,6 +444,9 @@ TaggerReplyPtr TaggerClient::WriteFileAsync(const QString &filename, const Song 
 
 }
 
+// Reads the tags from the file, changes them with update_song, and writes them, so only the changed tags are written, the other tags are kept as they are in the file.
+// update_song is called in the tagger thread, it returns false when the tags can't be changed, then the file is not written.
+// The file is read when the request is processed, after the requests enqueued before, and the request is processed when exiting like the other writes.
 TaggerReplyPtr TaggerClient::UpdateFileAsync(const QString &filename, const std::function<bool(Song &song)> &update_song) {
 
   Q_ASSERT(exited_ || QThread::currentThread() != thread());

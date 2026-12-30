@@ -22,7 +22,7 @@
 #ifndef FILESYSTEMDEVICE_H
 #define FILESYSTEMDEVICE_H
 
-#ifdef _MSC_VER  // FIXME
+#ifdef _MSC_VER
 #  pragma warning(push)
 #  pragma warning(disable : 4250)
 #endif

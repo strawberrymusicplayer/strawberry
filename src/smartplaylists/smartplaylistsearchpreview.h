@@ -79,7 +79,6 @@ class SmartPlaylistSearchPreview : public QWidget {
   SharedPtr<CollectionBackend> collection_backend_;
   Playlist *model_;
 
-  // The search to run when the search running finishes, or when the widget is shown, it can be an invalid search, like when the last term was removed.
   SmartPlaylistSearch pending_search_;
   bool search_pending_;
   SmartPlaylistSearch last_search_;

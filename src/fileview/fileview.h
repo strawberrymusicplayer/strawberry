@@ -59,7 +59,6 @@ class FileView : public QWidget {
 
   void SetPath(const QString &path);
 
-  // Returns true when the path is the root or inside it, the paths are compared without resolving them, and case-insensitively on Windows.
   static bool PathIsInsideRoot(const QString &path, const QString &root);
   void SetTaskManager(SharedPtr<TaskManager> task_manager);
 
@@ -114,7 +113,6 @@ class FileView : public QWidget {
       State() : scroll_pos(-1) {}
 
       QString path;
-      // The path of the selected item, a model index of the file system model points to an item which is freed when the file or directory is removed.
       QString selected_path;
       int scroll_pos;
     };
