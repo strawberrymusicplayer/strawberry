@@ -1260,6 +1260,7 @@ void Player::Pause() {
 
 }
 
+// Does nothing when a track is already playing, since a media key, headset or desktop control can send play then too.
 void Player::Play(const quint64 offset_nanosec) {
 
   if (!playlists_loaded_) {
@@ -1269,8 +1270,6 @@ void Player::Play(const quint64 offset_nanosec) {
 
   switch (PlaybackState()) {
     case EngineBase::State::Playing:
-      // The engine still plays the previous track while the current track is loading.
-      if (current_track_loading_url_.isEmpty()) SeekToNanosec(offset_nanosec);
       break;
     case EngineBase::State::Paused:
       UnPause();

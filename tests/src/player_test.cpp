@@ -1605,6 +1605,31 @@ TEST_F(PlayerTest, PlayRequestPlaysCurrentPlaylistWhenResumedPlaylistIsClosed) {
 
 }
 
+// Regression test: the track was seeked to the start when play was requested while it was already playing.
+TEST_F(PlayerTest, PlayWhilePlayingDoesNotRestartTrack) {
+
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  SecondTrackLoaded();
+  player_->PlaylistsLoaded();
+  engine->current_position_nanosec = 5'000'000'000LL;
+  const qsizetype played_count = engine->played_urls.count();
+  const qint64 scrobble_point = playlist_manager_->active()->scrobble_point_nanosec();
+  ASSERT_EQ(EngineBase::State::Playing, engine->state());
+
+  player_->Play();
+  EXPECT_TRUE(engine->seeked_offsets_nanosec.isEmpty());
+  EXPECT_EQ(EngineBase::State::Playing, engine->state());
+  EXPECT_EQ(scrobble_point, playlist_manager_->active()->scrobble_point_nanosec());
+
+  // A paused track continues from its position.
+  engine->Pause();
+  player_->Play();
+  EXPECT_EQ(EngineBase::State::Playing, engine->state());
+  EXPECT_TRUE(engine->seeked_offsets_nanosec.isEmpty());
+  EXPECT_EQ(played_count, engine->played_urls.count());
+
+}
+
 // Regression test: restarting the current track didn't emit Seeked, the MPRIS track ID is the same, so the MPRIS clients kept counting from the previous position.
 TEST_F(PlayerTest, RestartingTrackEmitsSeeked) {
 
