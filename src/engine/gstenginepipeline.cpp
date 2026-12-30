@@ -3977,6 +3977,14 @@ void GstEnginePipeline::RemoveNextUrlWithVideo(const QByteArray &gst_url) {
 
 }
 
+// The next track can be another section of the same file than the one the pipeline moved on to, when the playlist or queue changed after it was prepared.
+bool GstEnginePipeline::IsAtSection(const QUrl &stream_url, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec) const {
+
+  QMutexLocker l(&mutex_url_);
+  return stream_url_ == stream_url && beginning_offset_nanosec_.load() == beginning_offset_nanosec && end_offset_nanosec_.load() == end_offset_nanosec;
+
+}
+
 // Returns true when the next track is the next section of the same file, like in a CUE sheet, so playback continues without changing the stream.
 bool GstEnginePipeline::NextUrlContinuesCurrentUrl() const {
 

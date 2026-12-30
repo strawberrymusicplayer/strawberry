@@ -588,6 +588,12 @@ class GstEngineTest {
   static bool NextUrlNeedsReset(const GstEngine &engine) { return engine.current_pipeline_->next_uri_need_reset_.load(); }
   static GstState TargetState(const GstEngine &engine) { return engine.current_pipeline_->target_state_.load(); }
 
+  // Sets the section of the file which the pipeline plays, like after it moved on to the next section.
+  static void SetSection(GstEngine &engine, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec) {
+    engine.current_pipeline_->beginning_offset_nanosec_ = beginning_offset_nanosec;
+    engine.current_pipeline_->end_offset_nanosec_ = end_offset_nanosec;
+  }
+
   static void LockSeekSection(GstEngine &engine) { engine.current_pipeline_->mutex_seek_section_.lock(); }
   static void UnlockSeekSection(GstEngine &engine) { engine.current_pipeline_->mutex_seek_section_.unlock(); }
 
@@ -4145,6 +4151,7 @@ TEST_F(GstEngineSeekTest, PlaySectionOfSameUrlWhileBufferingSeeksToSection) {
   int valid_song_requested = 0;
   QObject::connect(&*engine_, &EngineBase::ValidSongRequested, &*engine_, [&valid_song_requested]() { ++valid_song_requested; });
   EngineBase *engine = &*engine_;
+  GstEngineTest::SetSection(*engine_, kFirstSeekNanosec, 0);
   EXPECT_TRUE(engine->Play(url_, url_, false, EngineBase::TrackChangeType::Auto, false, kFirstSeekNanosec, 0, 0, std::nullopt));
   EXPECT_EQ(kFirstSeekNanosec, GstEngineTest::LastKnownPosition(*engine_));
   EXPECT_EQ(1, valid_song_requested);
@@ -4194,6 +4201,29 @@ TEST_F(GstEngineSeekTest, SectionChangeWaitsForSeek) {
   // The next buffer after the seek changes it.
   GstEngineTest::ProbeBufferAfterSectionEnd(*engine_, url_, kFirstSeekNanosec);
   EXPECT_EQ(track_changes + 1, GstEngineTest::TrackChanges(*engine_));
+
+}
+
+// Regression test: when the next track was changed to another section of the same file after the next section was prepared, the prepared section was played instead, since the seek to the other section was ignored.
+TEST_F(GstEngineSeekTest, PlayOtherSectionThanPreparedUsesNewPipeline) {
+
+  struct Section {
+    qint64 beginning_offset_nanosec;
+    qint64 end_offset_nanosec;
+    bool prepared;
+  };
+  const QList<Section> sections = QList<Section>() << Section{kFirstSeekNanosec, 0, true} << Section{kSecondSeekNanosec, 0, false} << Section{0, kFirstSeekNanosec, false} << Section{kFirstSeekNanosec, kFirstSeekNanosec + 100 * kNsecPerMsec, false};
+  for (const Section &section : sections) {
+    SCOPED_TRACE(section.beginning_offset_nanosec);
+    SCOPED_TRACE(section.end_offset_nanosec);
+    ASSERT_TRUE(Load());
+    const int pipeline_id = GstEngineTest::Pipeline(*engine_)->id();
+    GstEngineTest::ProbeBufferAfterSectionEnd(*engine_, url_, kFirstSeekNanosec);
+
+    ASSERT_TRUE(engine_->Load(url_, url_, EngineBase::TrackChangeType::Auto, section.end_offset_nanosec > 0, static_cast<quint64>(section.beginning_offset_nanosec), section.end_offset_nanosec, std::nullopt));
+    EXPECT_EQ(section.prepared, GstEngineTest::Pipeline(*engine_)->id() == pipeline_id);
+    EXPECT_TRUE(GstEngineTest::Pipeline(*engine_)->IsAtSection(url_, section.beginning_offset_nanosec, section.end_offset_nanosec));
+  }
 
 }
 
