@@ -124,7 +124,7 @@ class GstEnginePipeline : public QObject {
 
   bool HasNextUrl() const;
   void RemoveNextUrlWithVideo(const QByteArray &gst_url);
-  bool HasMatchingNextUrl() const;
+  bool NextUrlContinuesCurrentUrl() const;
   void PrepareNextUrl(const QUrl &media_url, const QUrl &stream_url, const QByteArray &gst_url, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec);
 
   void SetSourceDevice(const QString &device);

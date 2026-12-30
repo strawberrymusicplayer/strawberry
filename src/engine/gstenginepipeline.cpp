@@ -1737,7 +1737,7 @@ GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProb
   // Calculate the end time of this buffer so we can stop playback if it's after the end time of this song.
   const qint64 end_offset = instance->end_offset_nanosec_.load();
   if (end_offset > 0 && end_time > end_offset) {
-    if (instance->HasMatchingNextUrl() && instance->next_beginning_offset_nanosec_.load() == end_offset) {
+    if (instance->NextUrlContinuesCurrentUrl()) {
       // A seek which is being submitted is for the current section, the next buffer is checked again after it.
       std::unique_lock<QMutex> seek_section_lock(instance->mutex_seek_section_, std::try_to_lock);
       if (!seek_section_lock.owns_lock()) {
@@ -3872,11 +3872,13 @@ void GstEnginePipeline::RemoveNextUrlWithVideo(const QByteArray &gst_url) {
 
 }
 
-bool GstEnginePipeline::HasMatchingNextUrl() const {
+// Returns true when the next track is the next section of the same file, like in a CUE sheet, so playback continues without changing the stream.
+bool GstEnginePipeline::NextUrlContinuesCurrentUrl() const {
 
   QMutexLocker mutex_locker_url(&mutex_url_);
   QMutexLocker mutex_locker_next_url(&mutex_next_url_);
-  return next_stream_url_.isValid() && next_stream_url_ == stream_url_;
+  const qint64 end_offset_nanosec = end_offset_nanosec_.load();
+  return next_stream_url_.isValid() && next_stream_url_ == stream_url_ && end_offset_nanosec > 0 && next_beginning_offset_nanosec_.load() == end_offset_nanosec;
 
 }
 
@@ -3887,19 +3889,25 @@ void GstEnginePipeline::PrepareNextUrl(const QUrl &media_url, const QUrl &stream
     next_media_url_ = media_url;
     next_stream_url_ = stream_url;
     next_gst_url_ = gst_url;
+    next_beginning_offset_nanosec_ = beginning_offset_nanosec;
+    next_end_offset_nanosec_ = end_offset_nanosec;
   }
-
-  next_beginning_offset_nanosec_ = beginning_offset_nanosec;
-  next_end_offset_nanosec_ = end_offset_nanosec;
 
   SetNextUrl();
 
 }
 
 // Self-guarding: returns immediately unless we're inside an about-to-finish window with a valid next URL queued, and atomically claims the next-URI slot via compare_exchange so concurrent callers can't double-set.
+// The stream can be about to finish before the last section of the file starts, when that is short, the uri is then not set, otherwise the file is played again from the start after the last section.
+// The stream is completely read then, so a next URL which is prepared during the last section is not set either, GStreamer could ignore it, it's played with a new pipeline when the last section ended.
 void GstEnginePipeline::SetNextUrl() {
 
   if (!about_to_finish_.load() || !HasNextUrl()) return;
+
+  if (NextUrlContinuesCurrentUrl()) {
+    about_to_finish_ = false;
+    return;
+  }
 
   bool expected = false;
   if (!next_uri_set_.compare_exchange_strong(expected, true)) return;

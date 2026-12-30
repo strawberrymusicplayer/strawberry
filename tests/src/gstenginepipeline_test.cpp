@@ -2169,3 +2169,37 @@ TEST(GstEnginePipelineTest, SourceIsOnlyStoppedWhenNextUriIsReset) {
   EXPECT_EQ(GST_STATE_NULL, GstEnginePipelineTest::RemoveSource(pipeline, true));
 
 }
+
+// Regression test: when the last section of a file with a CUE sheet was short, the file was set as the next uri before that section started, and was played again from the start after it.
+TEST(GstEnginePipelineTest, NextSectionOfSameFileIsNotSetAsNextUri) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+  const QByteArray gst_url = url.toEncoded();
+  const qint64 end_offset_nanosec = 5 * kNsecPerSec;
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, gst_url, 0, end_offset_nanosec, 0.0, error)) << error.toStdString();
+  GstEnginePipelineTest::SetAboutToFinish(pipeline);
+
+  // The next section continues where the current section ends.
+  pipeline.PrepareNextUrl(url, url, gst_url, end_offset_nanosec, 8 * kNsecPerSec);
+  EXPECT_TRUE(pipeline.NextUrlContinuesCurrentUrl());
+  EXPECT_FALSE(GstEnginePipelineTest::NextUriSet(pipeline));
+
+  // The stream was already completely read, so another file is not set either.
+  const QUrl next_url(u"file:///next.wav"_s);
+  pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 0);
+  EXPECT_FALSE(GstEnginePipelineTest::NextUriSet(pipeline));
+
+  // Another section of the same file doesn't continue the current section.
+  GstEnginePipelineTest::SetAboutToFinish(pipeline);
+  pipeline.PrepareNextUrl(url, url, gst_url, 2 * kNsecPerSec, 3 * kNsecPerSec);
+  EXPECT_FALSE(pipeline.NextUrlContinuesCurrentUrl());
+  EXPECT_TRUE(GstEnginePipelineTest::NextUriSet(pipeline));
+
+}
