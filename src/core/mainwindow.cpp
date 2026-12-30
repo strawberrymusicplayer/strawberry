@@ -2209,7 +2209,7 @@ void MainWindow::ShowPlaylistContextMenu(const QPoint global_pos, const QModelIn
     if (item->EffectiveMetadata().has_cue()) {
       cue_selected = true;
     }
-    else if (item->EffectiveMetadata().IsEditable()) {
+    else if (item->OriginalMetadata().IsEditable()) {
       ++editable;
     }
 

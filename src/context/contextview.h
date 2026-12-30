@@ -114,6 +114,7 @@ class ContextView : public QWidget {
   void UpdateLyricsCursor(const QPoint position);
   void SeekToSyncedLyricsLine(const qsizetype line);
   void DisableSeekToLine();
+  bool IsPlayingSongEditable() const;
 
  Q_SIGNALS:
   void AlbumEnabledChanged();
