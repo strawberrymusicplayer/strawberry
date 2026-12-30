@@ -266,7 +266,17 @@ void AnalyzerBase::demo(QPainter &p) {
 
 }
 
+// With fewer values than the input, each value is the highest of the values it covers, otherwise some values would be skipped, and a single tone wouldn't be shown.
 void AnalyzerBase::interpolate(const Scope &in_scope, Scope &out_scope) {
+
+  if (out_scope.size() < in_scope.size()) {
+    for (size_t i = 0; i < out_scope.size(); ++i) {
+      const size_t first = i * in_scope.size() / out_scope.size();
+      const size_t last = (i + 1) * in_scope.size() / out_scope.size();
+      out_scope[i] = *std::max_element(in_scope.begin() + static_cast<Scope::difference_type>(first), in_scope.begin() + static_cast<Scope::difference_type>(last));
+    }
+    return;
+  }
 
   double pos = 0.0;
   const double step = static_cast<double>(in_scope.size()) / static_cast<double>(out_scope.size());

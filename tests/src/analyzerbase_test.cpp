@@ -151,6 +151,7 @@ class ScopeRecordingAnalyzer : public Analyzer {
   }
 
   using Analyzer::IdleFrames;
+  using Analyzer::interpolate;
 
   bool IsTimerActive() const { return Analyzer::timer_.isActive(); }
   bool WaitForTimerStopped() const { return QTest::qWaitFor([this]() { return !IsTimerActive(); }, 2000); }
@@ -443,6 +444,34 @@ TEST(AnalyzerBaseTest, TimerIsNotStoppedDuringAnimationWhenStopped) {
 
 TEST(AnalyzerBaseTest, BlockAnalyzerPausedBeforePlayingShowsNothing) {
   CheckPausedBeforePlayingShowsNothing<BlockAnalyzer>();
+}
+
+// Regression test: values were skipped with fewer columns than values, so a narrow analyzer didn't show some tones.
+TEST(AnalyzerBaseTest, InterpolateShowsAllValuesWithFewerColumns) {
+
+  ScopeRecordingAnalyzer<BlockAnalyzer> analyzer;
+  constexpr size_t kValues = 128;
+  for (const size_t columns : { 32, 33, 65, 97, 127, 128 }) {
+    for (size_t i = 0; i < kValues; ++i) {
+      SCOPED_TRACE(testing::Message() << "Columns " << columns << " value " << i);
+      std::vector<float> in_scope(kValues, 0.1F);
+      in_scope[i] = 1.0F;
+      std::vector<float> out_scope(columns);
+      analyzer.interpolate(in_scope, out_scope);
+      // Only the column which covers the value is high.
+      const std::vector<float>::const_iterator highest = std::max_element(out_scope.cbegin(), out_scope.cend());
+      ASSERT_FLOAT_EQ(1.0F, *highest);
+      ASSERT_EQ(1, std::count(out_scope.cbegin(), out_scope.cend(), 1.0F));
+      const double column = static_cast<double>(highest - out_scope.cbegin());
+      ASSERT_NEAR(static_cast<double>(i * columns) / kValues, column, 1.0);
+    }
+  }
+
+  // With more columns, the values between are interpolated.
+  std::vector<float> out_scope(4);
+  analyzer.interpolate({ 0.0F, 1.0F }, out_scope);
+  EXPECT_EQ(std::vector<float>({ 0.0F, 0.5F, 1.0F, 1.0F }), out_scope);
+
 }
 
 // Regression test: the canvas was filled with another color when the analyzer was resized than for the frames, so while paused, the analyzer showed the wrong background color.
