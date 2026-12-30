@@ -962,12 +962,12 @@ void GstEngine::FinishFadeouts() {
 
 }
 
+// The tracks which are still fading out are not stopped here, the end of their fade can still be in the buffer of the audio device, they are removed when their fade finished.
 void GstEngine::FadeoutPauseFinished() {
 
   if (!fadeout_pause_pipeline_) return;
 
   fadeout_pause_pipeline_->SetState(GST_STATE_PAUSED);
-  FinishFadeouts();
   has_faded_out_to_pause_ = true;
   fadeout_pause_pipeline_ = GstEnginePipelinePtr();
 
@@ -1102,6 +1102,7 @@ void GstEngine::StartFadeout(GstEnginePipelinePtr pipeline) {
 
 }
 
+// The tracks which are still fading out, like the previous track of a crossfade, are faded out as fast as the current track, unless their fade is already faster.
 void GstEngine::StartFadeoutPause() {
 
   if (!current_pipeline_ || fadeout_pipelines_.contains(current_pipeline_->id())) return;
@@ -1109,6 +1110,17 @@ void GstEngine::StartFadeoutPause() {
   fadeout_pause_pipeline_ = current_pipeline_;
   QObject::connect(&*fadeout_pause_pipeline_, &GstEnginePipeline::FaderFinished, this, &GstEngine::FadeoutPauseFinished);
   fadeout_pause_pipeline_->StartFader(fadeout_pause_duration_nanosec_, QTimeLine::Backward, QEasingCurve::Linear, false);
+
+  for (const GstEnginePipelinePtr &pipeline : std::as_const(fadeout_pipelines_)) {
+    // Already silent, a new fade would start from full volume.
+    if (!pipeline->fader_active()) continue;
+    qint64 duration_nanosec = std::min(fadeout_pause_duration_nanosec_, fadeout_duration_nanosec_);
+    const qint64 remaining_nanosec = pipeline->remaining_nanosec();
+    if (remaining_nanosec > 0) {
+      duration_nanosec = std::min(duration_nanosec, remaining_nanosec);
+    }
+    pipeline->StartFader(duration_nanosec, QTimeLine::Backward, QEasingCurve::Linear, true);
+  }
 
 }
 

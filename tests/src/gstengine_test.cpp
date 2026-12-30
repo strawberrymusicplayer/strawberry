@@ -153,6 +153,12 @@ class GstEngineTest {
   static void SetFadeoutPauseDuration(GstEngine &engine, const qint64 nanosec) { engine.fadeout_pause_duration_nanosec_ = nanosec; }
   // Moves the fader to the time, like when it was running until then.
   static void SetFaderTime(const GstEngine &engine, const int msec) { engine.current_pipeline_->fader_->setCurrentTime(msec); }
+  // The fader of the pipeline which is fading out.
+  static double FadingOutFaderVolume(const GstEngine &engine) { return engine.fadeout_pipelines_.first()->fader_volume_.load(); }
+  static int FadingOutFaderDuration(const GstEngine &engine) { return engine.fadeout_pipelines_.first()->fader_->duration(); }
+  static void SetFadingOutFaderTime(const GstEngine &engine, const int msec) { engine.fadeout_pipelines_.first()->fader_->setCurrentTime(msec); }
+  static bool FadingOutFaderActive(const GstEngine &engine) { return engine.fadeout_pipelines_.first()->fader_active(); }
+  static void FinishFadingOutFader(const GstEngine &engine) { engine.fadeout_pipelines_.first()->FinishFaderImmediately(QTimeLine::Backward, true); }
   // Finishes the fade out to pause like when the fader finished.
   static void FinishFadeoutPause(GstEngine &engine) { engine.FadeoutPauseFinished(); }
   static void SetNetworkSettings(GstEngine &engine, const bool strict_ssl_enabled, const QString &proxy_address, const QString &proxy_user, const QString &proxy_pass) {
@@ -1031,6 +1037,7 @@ TEST_F(GstEngineFadingTest, PauseStopsPipelineFadingOut) {
       // Both are fading out.
       EXPECT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
       GstEngineTest::FinishFadeoutPause(*engine_);
+      GstEngineTest::FinishFadeouts(*engine_);
     }
     EXPECT_EQ(0, GstEngineTest::FadingOutPipelines(*engine_));
     EXPECT_TRUE(GstEngineTest::HasPipeline(*engine_));
@@ -1039,6 +1046,58 @@ TEST_F(GstEngineFadingTest, PauseStopsPipelineFadingOut) {
     engine_->Stop(true);
     EXPECT_EQ(0, GstEngineTest::FadingOutPipelines(*engine_));
   }
+
+}
+
+// Regression test: when pausing with a fade during a crossfade, the previous track was not faded out with the current track, it was cut off at a high volume.
+TEST_F(GstEngineFadingTest, PauseFadesOutPipelineFadingOut) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  GstEngineTest::SetFadeoutPauseEnabled(*engine_, true);
+  GstEngineTest::SetFadeoutPauseDuration(*engine_, 100 * kNsecPerMsec);
+
+  // The fade of the previous track is only made shorter.
+  for (const int fadeout_duration_msec : {60000, 40}) {
+    SCOPED_TRACE(fadeout_duration_msec);
+    GstEngineTest::SetFadeoutDuration(*engine_, fadeout_duration_msec * kNsecPerMsec);
+    ASSERT_TRUE(Load());
+    ASSERT_TRUE(Load());
+    ASSERT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
+    GstEngineTest::SetFadingOutFaderTime(*engine_, GstEngineTest::FadingOutFaderDuration(*engine_) * 3 / 4);
+
+    GstEngineTest::SetPipelinePlaying(*engine_);
+    engine_->Pause();
+    ASSERT_TRUE(GstEngineTest::FadingOutToPause(*engine_));
+    EXPECT_EQ(std::min(fadeout_duration_msec, 100), GstEngineTest::FadingOutFaderDuration(*engine_));
+    EXPECT_NEAR(0.75, GstEngineTest::FadingOutFaderVolume(*engine_), 0.02);
+
+    // It's not cut off when the current track is paused, it's removed when its own fade finished.
+    GstEngineTest::FinishFadeoutPause(*engine_);
+    EXPECT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
+    EXPECT_TRUE(WaitFor([this]() { return GstEngineTest::FadingOutPipelines(*engine_) == 0; }));
+
+    engine_->Stop(true);
+  }
+
+}
+
+// A previous track which already faded out must not be heard again when pausing.
+TEST_F(GstEngineFadingTest, PauseDoesNotFadeOutSilentPipelineAgain) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  GstEngineTest::SetFadeoutPauseEnabled(*engine_, true);
+  GstEngineTest::SetFadeoutDuration(*engine_, 60 * kNsecPerSec);
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(Load());
+  ASSERT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
+  GstEngineTest::FinishFadingOutFader(*engine_);
+  ASSERT_FALSE(GstEngineTest::FadingOutFaderActive(*engine_));
+
+  GstEngineTest::SetPipelinePlaying(*engine_);
+  engine_->Pause();
+  ASSERT_TRUE(GstEngineTest::FadingOutToPause(*engine_));
+  EXPECT_FALSE(GstEngineTest::FadingOutFaderActive(*engine_));
+  EXPECT_DOUBLE_EQ(0.0, GstEngineTest::FadingOutFaderVolume(*engine_));
 
 }
 

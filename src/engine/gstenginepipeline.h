@@ -92,6 +92,7 @@ class GstEnginePipeline : public QObject {
   void set_strict_ssl_enabled(const bool enabled);
   void set_fading_enabled(const bool enabled);
   bool fading_enabled() const { return fading_enabled_; }
+  bool fader_active() const { return fader_active_.load(); }
 #ifdef HAVE_SPOTIFY
   void set_spotify_access_token(const QString &spotify_access_token);
   void set_spotify_bitrate(const SpotifySettings::Bitrate spotify_bitrate);
