@@ -351,6 +351,35 @@ TEST(UtilitiesTest, PathInDirectory) {
 
 }
 
+// Regression test: the path of a file on a network share was not encoded, so files with % or # in the path could not be opened.
+TEST(UtilitiesTest, UrlForGStreamer) {
+
+  // The hostname is part of the path for files on a network share.
+  for (const QString &path : {u"/music/song.flac"_s, u"/music/50% off.flac"_s, u"/music/100%25.flac"_s, u"/music/a #1.flac"_s, u"/music/what?.flac"_s, u"/music/bl\u00e5b\u00e6r.flac"_s}) {
+    QUrl url;
+    url.setScheme(u"file"_s);
+    url.setHost(u"server"_s);
+    url.setPath(path, QUrl::DecodedMode);
+    const QByteArray gst_url = Utilities::UrlForGStreamer(url);
+    EXPECT_TRUE(gst_url.startsWith("file:////server/music/")) << gst_url.toStdString();
+    EXPECT_EQ(u"//server"_s + path, QUrl::fromEncoded(gst_url).path(QUrl::FullyDecoded)) << gst_url.toStdString();
+#ifndef Q_OS_WIN32
+    // This is how GStreamer gets the filename.
+    gchar *filename = g_filename_from_uri(gst_url.constData(), nullptr, nullptr);
+    ASSERT_NE(nullptr, filename) << gst_url.toStdString();
+    EXPECT_EQ(u"//server"_s + path, QString::fromUtf8(filename));
+    g_free(filename);
+#endif
+  }
+
+  // Other URLs are not changed.
+  const QUrl local_url = QUrl::fromLocalFile(u"/music/50% #1.flac"_s);
+  EXPECT_EQ(local_url.toEncoded(), Utilities::UrlForGStreamer(local_url));
+  const QUrl stream_url(u"https://example.test/a%20b?c=%23"_s);
+  EXPECT_EQ(stream_url.toEncoded(), Utilities::UrlForGStreamer(stream_url));
+
+}
+
 TEST(UtilitiesTest, PathWithoutFilenameExtension) {
 
   ASSERT_EQ(Utilities::PathWithoutFilenameExtension(u"/home/jonas/test/filename.txt"_s), u"/home/jonas/test/filename"_s);

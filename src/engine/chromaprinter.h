@@ -48,7 +48,6 @@ class Chromaprinter {
  private:
   QString CreateFingerprintInternal(const bool legacy);
 
-  static QByteArray ToGstUrl(const QUrl &url);
   static GstElement *CreateElement(const QString &factory_name, GstElement *bin = nullptr);
   static void NewPadCallback(GstElement *element, GstPad *pad, gpointer data);
   static GstFlowReturn NewBufferCallback(GstAppSink *app_sink, gpointer self);

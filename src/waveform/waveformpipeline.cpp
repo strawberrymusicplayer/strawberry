@@ -41,10 +41,10 @@
 #include "engine/gstpadutils.h"
 #include "engine/gstiopriority.h"
 #include "engine/gstthreadtaskpool.h"
+#include "utilities/strutils.h"
 #include "utilities/threadutils.h"
 #include "waveform/waveformbuilder.h"
 
-using namespace Qt::Literals::StringLiterals;
 using std::make_unique;
 using std::make_shared;
 
@@ -99,17 +99,6 @@ GstElement *WaveformPipeline::CreateElement(const QByteArray &factory_name) {
   }
 
   return element;
-
-}
-
-QByteArray WaveformPipeline::ToGstUrl(const QUrl &url) {
-
-  if (url.isLocalFile() && !url.host().isEmpty()) {
-    QString str = "file:////"_L1 + url.host() + url.path();
-    return str.toUtf8();
-  }
-
-  return url.toEncoded();
 
 }
 
@@ -174,7 +163,7 @@ void WaveformPipeline::Start() {
   g_object_set(G_OBJECT(appsink), "sync", FALSE, nullptr);
 
   // Set properties.
-  QByteArray gst_url = ToGstUrl(url_);
+  QByteArray gst_url = Utilities::UrlForGStreamer(url_);
   g_object_set(decodebin, "uri", gst_url.constData(), nullptr);
 
   // Connect signals.

@@ -48,6 +48,7 @@ QString StringListToHTML(const QStringList &string_list);
 
 QString UrlForLog(const QUrl &url);
 QString UrlForLog(const QByteArray &url);
+QByteArray UrlForGStreamer(const QUrl &url);
 
 QString RedactUrls(const QString &text);
 

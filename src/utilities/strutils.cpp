@@ -159,6 +159,19 @@ QString UrlForLog(const QByteArray &url) {
 
 }
 
+// A file on a network share is a file:// URL with a hostname, QUrl::fromLocalFile() creates it for a \\host\share\file path on Windows.
+// GStreamer needs the hostname as part of the path instead.
+// The path must stay encoded, otherwise files with % or # in the path can't be opened.
+QByteArray UrlForGStreamer(const QUrl &url) {
+
+  if (url.isLocalFile() && !url.host().isEmpty()) {
+    return "file:////" + QUrl::toPercentEncoding(url.host()) + url.path(QUrl::FullyEncoded).toUtf8();
+  }
+
+  return url.toEncoded();
+
+}
+
 // Text with the URLs in it without their user info, query and fragment, for example an error message from GStreamer.
 QString RedactUrls(const QString &text) {
 

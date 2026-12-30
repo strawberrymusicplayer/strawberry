@@ -60,7 +60,6 @@ class WaveformPipeline : public QObject {
  private:
   GstElement *CreateElement(const QByteArray &factory_name);
 
-  QByteArray ToGstUrl(const QUrl &url);
   void ReportError(GstMessage *msg);
   void Stop(const bool success);
   Q_INVOKABLE void Finish(const bool success);

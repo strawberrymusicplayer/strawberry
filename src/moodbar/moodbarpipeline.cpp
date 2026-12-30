@@ -42,13 +42,13 @@
 #include "engine/gstpadutils.h"
 #include "engine/gstiopriority.h"
 #include "engine/gstthreadtaskpool.h"
+#include "utilities/strutils.h"
 #include "utilities/threadutils.h"
 #include "moodbar/moodbarbuilder.h"
 #ifdef HAVE_GSTFASTSPECTRUM
 #  include "engine/gstfastspectrum.h"
 #endif
 
-using namespace Qt::Literals::StringLiterals;
 using std::make_unique;
 using std::make_shared;
 
@@ -110,17 +110,6 @@ GstElement *MoodbarPipeline::CreateElement(const QByteArray &factory_name) {
 
 }
 
-QByteArray MoodbarPipeline::ToGstUrl(const QUrl &url) {
-
-  if (url.isLocalFile() && !url.host().isEmpty()) {
-    QString str = "file:////"_L1 + url.host() + url.path();
-    return str.toUtf8();
-  }
-
-  return url.toEncoded();
-
-}
-
 void MoodbarPipeline::Start() {
 
   Q_ASSERT(QThread::currentThread() == thread());
@@ -167,7 +156,7 @@ void MoodbarPipeline::Start() {
 
   // Set properties
 
-  QByteArray gst_url = ToGstUrl(url_);
+  QByteArray gst_url = Utilities::UrlForGStreamer(url_);
   g_object_set(decodebin, "uri", gst_url.constData(), nullptr);
   g_object_set(spectrum, "bands", kBands, nullptr);
 

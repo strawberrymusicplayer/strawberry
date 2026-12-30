@@ -951,14 +951,7 @@ GstUrl GstEngine::FixupUrl(const QUrl &url) {
 
   GstUrl gst_url;
 
-  // It's a file:// url with a hostname set.
-  // QUrl::fromLocalFile does this when given a \\host\share\file path on Windows.
-  // Munge it back into a path that gstreamer will recognise.
-  if (url.isLocalFile() && !url.host().isEmpty()) {
-    QString str = "file:////"_L1 + url.host() + url.path();
-    gst_url.url = str.toUtf8();
-  }
-  else if (url.scheme() == "cdda"_L1) {
+  if (url.scheme() == "cdda"_L1) {
     QString str;
     if (url.path().isEmpty()) {
       str = url.toString();
@@ -975,7 +968,7 @@ GstUrl GstEngine::FixupUrl(const QUrl &url) {
     gst_url.url = str.toUtf8();
   }
   else {
-    gst_url.url = url.toEncoded();
+    gst_url.url = Utilities::UrlForGStreamer(url);
   }
 
   return gst_url;

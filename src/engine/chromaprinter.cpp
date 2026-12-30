@@ -41,6 +41,7 @@
 #include "chromaprinter.h"
 #include "core/logging.h"
 #include "core/signalchecker.h"
+#include "utilities/strutils.h"
 #include "engine/gstthreadtaskpool.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -108,17 +109,6 @@ void Chromaprinter::SetLastErrorIfEmpty(const QString &error) {
 QString Chromaprinter::TrimmedLastError() const {
   const QMutexLocker locker(&mutex_last_error_);
   return last_error_.trimmed();
-}
-
-QByteArray Chromaprinter::ToGstUrl(const QUrl &url) {
-
-  if (url.isLocalFile() && !url.host().isEmpty()) {
-    const QString str = "file:////"_L1 + url.host() + url.path();
-    return str.toUtf8();
-  }
-
-  return url.toEncoded();
-
 }
 
 GstElement *Chromaprinter::CreateElement(const QString &factory_name, GstElement *bin) {
@@ -219,7 +209,7 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
   g_object_set(G_OBJECT(sink), "emit-signals", TRUE, nullptr);
 
   // Use URI-based decodebin for more robust demux/decoder selection.
-  const QByteArray gst_url = ToGstUrl(url_);
+  const QByteArray gst_url = Utilities::UrlForGStreamer(url_);
   g_object_set(G_OBJECT(decode), "uri", gst_url.constData(), nullptr);
 
   // Allow queueing of decoded audio to avoid starving appsink callback.
