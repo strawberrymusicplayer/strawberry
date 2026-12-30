@@ -339,6 +339,8 @@ void ContextView::showEvent(QShowEvent *e) {
   // The active line was not updated while hidden.
   if (!synced_lyrics_lines_.isEmpty()) {
     UpdateSyncedLyricsPosition();
+    // Scrolling was stopped when the view was hidden, and the active line can still be the same.
+    if (!player_ || player_->GetState() == EngineBase::State::Playing) ScheduleScrollToSyncedLyricsLine();
   }
 
   // The lyrics are not translated while hidden.
@@ -515,6 +517,7 @@ void ContextView::ReloadSettings() {
   font_normal_.setFamily(s.value(ContextSettings::kFontNormal, default_font).toString());
   // The default font can have a pixel size instead of a point size, then the point size is not positive either.
   if (font_size_normal > 0) font_normal_.setPointSizeF(font_size_normal);
+  const bool synced_lyrics_scroll = synced_lyrics_scroll_;
   synced_lyrics_scroll_ = s.value(ContextSettings::kSyncedLyricsScroll, ContextSettings::kDefaultSyncedLyricsScroll).toBool();
   synced_lyrics_format_ = LyricsStyleFormat(s, {ContextSettings::kSyncedLyricsCustomFont, ContextSettings::kSyncedLyricsFont, ContextSettings::kSyncedLyricsFontSize, ContextSettings::kSyncedLyricsBold, ContextSettings::kSyncedLyricsItalic, ContextSettings::kSyncedLyricsUnderline, ContextSettings::kSyncedLyricsSystemColor, ContextSettings::kSyncedLyricsColor, ContextSettings::kDefaultSyncedLyricsBold, ContextSettings::kDefaultSyncedLyricsItalic}, font_normal_);
   translated_lyrics_format_ = LyricsStyleFormat(s, {ContextSettings::kTranslatedLyricsCustomFont, ContextSettings::kTranslatedLyricsFont, ContextSettings::kTranslatedLyricsFontSize, ContextSettings::kTranslatedLyricsBold, ContextSettings::kTranslatedLyricsItalic, ContextSettings::kTranslatedLyricsUnderline, ContextSettings::kTranslatedLyricsSystemColor, ContextSettings::kTranslatedLyricsColor, ContextSettings::kDefaultTranslatedLyricsBold, ContextSettings::kDefaultTranslatedLyricsItalic}, font_normal_);
@@ -532,6 +535,8 @@ void ContextView::ReloadSettings() {
   UpdateFonts();
   // Refresh the current line even when playback is paused or its timestamp has not changed.
   SetSyncedLyricsLineFormat(synced_lyrics_line_, true);
+  // The active line can still be the same when scrolling was turned on.
+  if (synced_lyrics_scroll_ && !synced_lyrics_scroll && (!player_ || player_->GetState() == EngineBase::State::Playing)) ScheduleScrollToSyncedLyricsLine();
 
   if (widget_stacked_->currentWidget() == widget_stop_) {
     NoSong();
