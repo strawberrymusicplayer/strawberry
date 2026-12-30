@@ -251,6 +251,7 @@ class GstEngineTest {
   static int DeviceWarmupDuration(const GstEngine &engine) { return engine.current_pipeline_->device_warmup_duration_ms_; }
   // Queues the pending seek like when a pad is added.
   static void QueuePendingSeek(GstEngine &engine) { engine.current_pipeline_->QueuePendingSeek(); }
+  static bool PlayHeld(const GstEngine &engine) { return engine.current_pipeline_->play_held_.load(); }
   static bool DeviceWarmupPending(const GstEngine &engine) { return engine.current_pipeline_->device_warmup_pending_.load(); }
 
   // Sets the next URL like gapless playback does, before the next stream starts.
@@ -1932,6 +1933,27 @@ TEST_F(GstEngineSeekTest, PipelineAfterPlayingPipelineSkipsDeviceWarmup) {
   GstEngineTest::SetPipelinePlaying(*engine_);
   ASSERT_TRUE(Load());
   EXPECT_EQ(0, GstEngineTest::DeviceWarmupDuration(*engine_));
+
+}
+
+// Regression test: unpausing a track which was paused before it started playing, while the pipeline was reset for a seek, started the warm-up right away, the reset replaced it, and playback never started.
+TEST_F(GstEngineSeekTest, UnpauseHeldPlaybackDuringSeekResetPlays) {
+
+  for (const int device_warmup_ms : {0, 200}) {
+    SCOPED_TRACE(device_warmup_ms);
+    ASSERT_TRUE(Load());
+    GstEngineTest::BlockAboutToFinish(*engine_);
+    GstEngineTest::SetDeviceWarmup(*engine_, device_warmup_ms);
+    ASSERT_TRUE(engine_->Play(false, 0));
+    engine_->Pause();
+    ASSERT_TRUE(WaitForPipeline([this]() { return GstEngineTest::PipelineState(*engine_) == GST_STATE_PAUSED && GstEngineTest::PlayHeld(*engine_); }));
+
+    GstEngineTest::SetNextUrl(*engine_, url_);
+    ASSERT_TRUE(GstEngineTest::PipelineSeek(*engine_, kFirstSeekNanosec, GstEngineTest::TrackChanges(*engine_)));
+    engine_->Unpause();
+    EXPECT_EQ(EngineBase::State::Playing, engine_->state());
+    EXPECT_TRUE(WaitFor([this]() { return PlaybackStarted(); }));
+  }
 
 }
 

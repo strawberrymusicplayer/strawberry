@@ -3168,7 +3168,8 @@ void GstEnginePipeline::UnpauseBeforePlaying() {
   if (play_held_.exchange(false)) {
     // The pipeline reached PLAYING before the pause requested in PauseBeforePlaying() is applied, so the state is not updated yet, request PLAYING after the pause, the state changes are applied in order.
     // The audio device was playing, so it does not need to warm up.
-    if (state() == GST_STATE_PLAYING) {
+    // Also while the pipeline is reset for a seek, SetState() starts playback after the reset then, a warm-up started now is replaced by the reset, and playback never starts.
+    if (state() == GST_STATE_PLAYING || next_uri_need_reset_.load() || next_uri_reset_.load() || seek_reset_preroll_pending_.load()) {
       SetState(GST_STATE_PLAYING);
     }
     // Playback was held while paused, so start it now, the audio device has been idle while paused, so wait for the warm-up again.
