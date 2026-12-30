@@ -1395,18 +1395,9 @@ void GstEngine::UpdateScope(const int chunk_length) {
   }
   source += byte_offset / sizeof(sample_type);
 
-  size_t bytes = 0;
-
-  // Make sure we don't go beyond the end of the buffer
-  if (scope_chunk_ == scope_chunks_ - 1) {
-    bytes = std::min(static_cast<EngineBase::Scope::size_type>(map.size - byte_offset), scope_.size() * sizeof(sample_type));
-  }
-  else {
-    bytes = std::min(static_cast<EngineBase::Scope::size_type>(chunk_size), scope_.size() * sizeof(sample_type));
-  }
-
-  // Never read past the remaining mapped bytes regardless of the chunk arithmetic above.
-  bytes = std::min(bytes, static_cast<size_t>(map.size - byte_offset));
+  // The scope is filled also when it's longer than the chunk, like with a low sample rate, but never read past the end of the buffer.
+  const size_t scope_bytes = scope_.size() * sizeof(sample_type);
+  size_t bytes = std::min(static_cast<size_t>(map.size - byte_offset), scope_bytes);
 
   scope_chunk_++;
 
@@ -1417,8 +1408,7 @@ void GstEngine::UpdateScope(const int chunk_length) {
     memset(dest, 0, bytes);
   }
 
-  // A short chunk, like the last chunk of a buffer, doesn't fill the scope, so it continues with the buffers after it.
-  const size_t scope_bytes = scope_.size() * sizeof(sample_type);
+  // The end of a buffer doesn't always fill the scope, so it continues with the buffers after it.
   if (byte_offset + bytes == map.size && buffer_format_.startsWith("S16LE"_L1)) {
     for (const ScopeBuffer &scope_buffer : std::as_const(scope_buffers_)) {
       GstMapInfo next_map;

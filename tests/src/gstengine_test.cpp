@@ -1402,6 +1402,51 @@ TEST_F(GstEngineFadingTest, ScopeStartsInTheMiddleOfBuffer) {
 
 }
 
+// Regression test: only the samples of one frame of the analyzer were used, so with a low sample rate, the rest of the scope was silent.
+TEST_F(GstEngineFadingTest, ScopeIsFilledWithLowSampleRate) {
+
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(GstEngineTest::WaitForPreroll(*engine_));
+  QCoreApplication::processEvents();
+
+  for (const int sample_rate : { 8000, 11025, 22050, 44100 }) {
+    for (const int chunk_length_msec : { 16, 40 }) {
+      SCOPED_TRACE(testing::Message() << "Sample rate " << sample_rate << " chunk length " << chunk_length_msec);
+      GstEngineTest::ClearScopeBuffers(*engine_);
+      GstEngineTest::SetRunningTime(*engine_, GST_SECOND);
+
+      // Two buffers of 200 ms with two channels, each sample is its position, starting with 1.
+      const int buffer_samples = sample_rate / 5 * 2;
+      for (int buffer = 0; buffer < 2; ++buffer) {
+        QList<int16_t> samples;
+        for (int i = 0; i < buffer_samples; ++i) {
+          samples << static_cast<int16_t>((buffer * buffer_samples) + i + 1);
+        }
+        GstEngineTest::AddScopeBuffer(*engine_, samples, GST_SECOND + (static_cast<GstClockTime>(buffer) * 200 * GST_MSECOND), 200 * GST_MSECOND);
+      }
+
+      // Each chunk starts after the length of a chunk, and has all the samples from there, also when it continues in the next buffer.
+      int previous_first_sample = 0;
+      for (int chunk = 0; chunk < 200 / chunk_length_msec; ++chunk) {
+        const EngineBase::Scope scope = engine_->scope(chunk_length_msec);
+        ASSERT_EQ(static_cast<size_t>(EngineBase::kScopeSize), scope.size());
+        const int first_sample = scope.front();
+        if (chunk == 0) {
+          ASSERT_EQ(1, first_sample);
+        }
+        else {
+          ASSERT_NEAR(sample_rate * 2 * chunk_length_msec / 1000, first_sample - previous_first_sample, chunk_length_msec);
+        }
+        previous_first_sample = first_sample;
+        for (size_t i = 0; i < scope.size(); ++i) {
+          ASSERT_EQ(static_cast<int16_t>(first_sample + static_cast<int>(i)), scope[i]) << "Chunk " << chunk << " sample " << i;
+        }
+      }
+    }
+  }
+
+}
+
 // Regression test: the rest of the scope was silent when a buffer was shorter than the scope, like with a high sample rate, where the buffers have fewer samples after the sample rate is reduced.
 TEST_F(GstEngineFadingTest, ScopeContinuesWithNextBuffers) {
 
