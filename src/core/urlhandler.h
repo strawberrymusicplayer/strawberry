@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -40,11 +40,8 @@ class UrlHandler : public QObject {
   struct LoadResult {
     enum class Type {
       NoMoreTracks,
-
       WillLoadAsynchronously,
-
       TrackAvailable,
-
       Error,
     };
 
@@ -52,19 +49,12 @@ class UrlHandler : public QObject {
     explicit LoadResult(const QUrl &media_url, const Type type, const QString &error);
 
     QUrl media_url_;
-
     Type type_;
-
     QUrl stream_url_;
-
     Song::FileType filetype_;
-
     int samplerate_;
-
     int bit_depth_;
-
     qint64 length_nanosec_;
-
     QString error_;
   };
 
