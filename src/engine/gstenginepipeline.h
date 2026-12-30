@@ -348,9 +348,6 @@ class GstEnginePipeline : public QObject {
   QList<GstBufferConsumer*> buffer_consumers_;
   QMutex mutex_buffer_consumers_;
 
-  std::atomic<qint64> segment_start_;
-  std::atomic<bool> segment_start_received_;
-
   std::atomic<qint64> beginning_offset_nanosec_;
   std::atomic<qint64> end_offset_nanosec_;
 

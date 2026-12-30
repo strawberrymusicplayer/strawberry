@@ -54,7 +54,6 @@ EngineBase::EngineBase(QObject *parent)
       end_offset_nanosec_(0),
       ebur128_loudness_normalizing_gain_db_(0.0),
       scope_(kScopeSize),
-      buffering_(false),
       rg_enabled_(false),
       rg_mode_(0),
       rg_preamp_(0.0),

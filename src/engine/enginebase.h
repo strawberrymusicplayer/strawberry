@@ -182,7 +182,6 @@ class EngineBase : public QObject {
   QUrl stream_url_;
   double ebur128_loudness_normalizing_gain_db_;
   Scope scope_;
-  bool buffering_;
 
   QString output_;
   QVariant device_;

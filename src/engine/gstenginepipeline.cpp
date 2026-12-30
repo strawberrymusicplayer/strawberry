@@ -195,8 +195,6 @@ GstEnginePipeline::GstEnginePipeline(QObject *parent)
       raw_stream_album_received_(false),
       raw_stream_split_title_(false),
       ebur128_loudness_normalizing_gain_db_(0.0),
-      segment_start_(0),
-      segment_start_received_(false),
       beginning_offset_nanosec_(-1),
       end_offset_nanosec_(-1),
       next_beginning_offset_nanosec_(-1),
@@ -1198,21 +1196,6 @@ GstPadProbeReturn GstEnginePipeline::UpstreamEventsProbeCallback(GstPad *pad, Gs
 
   qLog(Debug) << instance->id() << "event" << GST_EVENT_TYPE_NAME(e);
 
-  switch (GST_EVENT_TYPE(e)) {
-    case GST_EVENT_SEGMENT:
-      if (!instance->segment_start_received_.load()) {
-        // The segment start time is used to calculate the proper offset of data buffers from the start of the stream
-        const GstSegment *segment = nullptr;
-        gst_event_parse_segment(e, &segment);
-        instance->segment_start_ = static_cast<qint64>(segment->start);
-        instance->segment_start_received_ = true;
-      }
-      break;
-
-    default:
-      break;
-  }
-
   return GST_PAD_PROBE_OK;
 
 }
@@ -1626,12 +1609,8 @@ GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProb
   qint64 end_time = -1;
   const GstClockTime timestamp = GST_BUFFER_TIMESTAMP(buf);
   if (GST_CLOCK_TIME_IS_VALID(timestamp)) {
-    const quint64 segment_start = static_cast<quint64>(instance->segment_start_.load());
-    if (timestamp >= segment_start) {
-      const quint64 start_time = timestamp - segment_start;
-      const quint64 duration = GST_CLOCK_TIME_IS_VALID(GST_BUFFER_DURATION(buf)) ? GST_BUFFER_DURATION(buf) : 0;
-      end_time = static_cast<qint64>(start_time + duration);
-    }
+    const quint64 duration = GST_CLOCK_TIME_IS_VALID(GST_BUFFER_DURATION(buf)) ? GST_BUFFER_DURATION(buf) : 0;
+    end_time = static_cast<qint64>(timestamp + duration);
   }
 
   if (channels <= 0 || rate <= 0) {
