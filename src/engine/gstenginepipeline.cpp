@@ -1995,6 +1995,12 @@ bool GstEnginePipeline::EndTrackBeforeNextUrl() {
   // The next track can't be played, so there is no transition to it.
   gapless_transition_ = false;
 
+  // When playback is paused and resumed, playbin tries to load the next uri again, so it never gets back to PLAYING, and doesn't send the EOS message when the current track finished.
+  // The EOS of the audio sink is forwarded in any state, see ElementMessageReceived().
+  if (!UsesPlaybin3()) {
+    g_object_set(G_OBJECT(pipeline_), "message-forward", TRUE, nullptr);
+  }
+
   // No more audio arrives which fills the queue, and it doesn't run empty while paused for buffering.
   FinishBuffering();
 
@@ -2045,6 +2051,19 @@ bool GstEnginePipeline::EndingTrackBeforeNextUrl() const {
 void GstEnginePipeline::ElementMessageReceived(GstMessage *msg) {
 
   const GstStructure *structure = gst_message_get_structure(msg);
+
+  // The normal EOS message can follow this, the engine ignores that because the pipeline is finished.
+  if (gst_structure_has_name(structure, "GstBinForwarded")) {
+    GstMessage *forwarded_msg = nullptr;
+    gst_structure_get(structure, "message", GST_TYPE_MESSAGE, &forwarded_msg, nullptr);
+    if (!forwarded_msg) return;
+    const bool eos = GST_MESSAGE_TYPE(forwarded_msg) == GST_MESSAGE_EOS;
+    gst_message_unref(forwarded_msg);
+    if (eos && EndingTrackBeforeNextUrl()) {
+      Q_EMIT EndOfStreamReached(id(), false);
+    }
+    return;
+  }
 
   if (gst_structure_has_name(structure, "missing-plugin")) {
     gchar *description = gst_missing_plugin_message_get_description(msg);

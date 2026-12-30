@@ -184,6 +184,15 @@ class GstEnginePipelineTest {
     gst_message_unref(message);
   }
 
+  // Dispatches the EOS message of the audio sink like when the pipeline forwards it.
+  static void DispatchForwardedEos(GstEnginePipeline &pipeline) {
+    GstMessage *eos_message = gst_message_new_eos(GST_OBJECT(pipeline.audiosink_));
+    GstMessage *message = gst_message_new_element(GST_OBJECT(pipeline.pipeline_), gst_structure_new("GstBinForwarded", "message", GST_TYPE_MESSAGE, eos_message, nullptr));
+    pipeline.HandleBusMessage(message);
+    gst_message_unref(message);
+    gst_message_unref(eos_message);
+  }
+
   // Sets the next URL like when the current track is about to finish while it's playing.
   static void SetNextUrlWhenAboutToFinish(GstEnginePipeline &pipeline, const QUrl &url) {
     pipeline.current_state_ = GST_STATE_PLAYING;
@@ -1118,6 +1127,43 @@ TEST(GstEnginePipelineTest, LateNextStreamIsBufferedAfterCurrentTrack) {
   GstEnginePipelineTest::DispatchBuffering(pipeline, 100);
   EXPECT_EQ(1, buffering_started);
   EXPECT_EQ(1, buffering_finished);
+
+}
+
+// Regression test: with playbin, playback got stuck at the end of the current track when it was paused and resumed after the next track failed.
+TEST(GstEnginePipelineTest, CurrentTrackEndsWithoutEosMessageWhenNextTrackFailed) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  pipeline.set_playbin3_enabled(false);
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  int track_ended = 0;
+  QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&track_ended](const int pipeline_id, const bool has_next_track) {
+    Q_UNUSED(pipeline_id)
+    if (!has_next_track) ++track_ended;
+  });
+
+  // The next track didn't fail, so it's played after the current track.
+  GstEnginePipelineTest::SetNextUrlsAndMarkSet(pipeline, url, url);
+  GstEnginePipelineTest::DispatchForwardedEos(pipeline);
+  EXPECT_EQ(0, track_ended);
+
+  GstEnginePipelineTest::SetPipelineActive(pipeline, true);
+  GstEnginePipelineTest::DispatchResourceError(pipeline, GstEnginePipelineTest::Pipeline(pipeline));
+  gboolean message_forward = FALSE;
+  g_object_get(G_OBJECT(GstEnginePipelineTest::Pipeline(pipeline)), "message-forward", &message_forward, nullptr);
+  EXPECT_TRUE(message_forward);
+  EXPECT_EQ(0, track_ended);
+  GstEnginePipelineTest::DispatchForwardedEos(pipeline);
+  EXPECT_EQ(1, track_ended);
+
+  GstEnginePipelineTest::SetPipelineActive(pipeline, false);
 
 }
 
