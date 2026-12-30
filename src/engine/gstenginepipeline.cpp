@@ -2052,6 +2052,11 @@ bool GstEnginePipeline::IsMissingDecoderForOtherThanAudio(const GstStructure *st
 
 }
 
+// The next track only reaches the audio bin after its stream started, so while the next uri is set, an error from an element in the audio bin, like when the audio device is disconnected, is for the current track.
+bool GstEnginePipeline::IsFromAudioBin(GstMessage *msg) const {
+  return audiobin_ && GST_MESSAGE_SRC(msg) && gst_object_has_as_ancestor(GST_MESSAGE_SRC(msg), GST_OBJECT(audiobin_));
+}
+
 void GstEnginePipeline::ErrorMessageReceived(GstMessage *msg) {
 
   GError *error = nullptr;
@@ -2071,7 +2076,7 @@ void GstEnginePipeline::ErrorMessageReceived(GstMessage *msg) {
   QString debugstr = Utilities::RedactUrls(QString::fromUtf8(debugs));
   g_free(debugs);
 
-  if (pipeline_active_.load() && next_uri_set_.load() && (domain == GST_CORE_ERROR || domain == GST_RESOURCE_ERROR || domain == GST_STREAM_ERROR)) {
+  if (pipeline_active_.load() && next_uri_set_.load() && !IsFromAudioBin(msg) && (domain == GST_CORE_ERROR || domain == GST_RESOURCE_ERROR || domain == GST_STREAM_ERROR)) {
     if (EndTrackBeforeNextUrl()) {
       qLog(Info) << "Ignoring error" << domain << code << message << debugstr << "when loading next track";
     }

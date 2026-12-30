@@ -167,6 +167,17 @@ class GstEnginePipelineTest {
     g_error_free(error);
   }
 
+  // Dispatches a resource error from the element.
+  static void DispatchResourceError(GstEnginePipeline &pipeline, GstElement *element) {
+    GError *error = g_error_new_literal(GST_RESOURCE_ERROR, GST_RESOURCE_ERROR_WRITE, "Resource error.");
+    GstMessage *message = gst_message_new_error(GST_OBJECT(element), error, nullptr);
+    pipeline.HandleBusMessage(message);
+    gst_message_unref(message);
+    g_error_free(error);
+  }
+
+  static GstElement *Pipeline(GstEnginePipeline &pipeline) { return pipeline.pipeline_; }
+  static GstElement *AudioSink(GstEnginePipeline &pipeline) { return pipeline.audiosink_; }
   static GstElement *AudioBin(GstEnginePipeline &pipeline) { return pipeline.audiobin_; }
   static GstElement *AudioQueue(GstEnginePipeline &pipeline) { return pipeline.audioqueue_; }
 
@@ -935,6 +946,34 @@ TEST(GstEnginePipelineTest, MissingPluginForNextTrackIsIgnored) {
   GstEnginePipelineTest::DispatchStreamStart(pipeline);
   GstEnginePipelineTest::DispatchMissingDecoder(pipeline, "audio/x-opus");
   EXPECT_EQ(2, errors);
+
+}
+
+// Regression test: an error from the audio device was ignored when the next track was already set, so playback stopped without an error, but was still shown as playing.
+TEST(GstEnginePipelineTest, AudioDeviceErrorIsNotIgnoredWhenNextTrackIsSet) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+  const QUrl next_url(u"https://example.test/next"_s);
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  GstEnginePipelineTest::SetPipelineActive(pipeline, true);
+  GstEnginePipelineTest::SetNextUrlsAndMarkSet(pipeline, next_url, next_url);
+  int errors = 0;
+  QObject::connect(&pipeline, &GstEnginePipeline::Error, &pipeline, [&errors]() { ++errors; });
+
+  // The next track can't be loaded, the current track is still playing.
+  GstEnginePipelineTest::DispatchResourceError(pipeline, GstEnginePipelineTest::Pipeline(pipeline));
+  EXPECT_EQ(0, errors);
+
+  // The current track can't be played any more, also when the next track already failed.
+  GstEnginePipelineTest::DispatchResourceError(pipeline, GstEnginePipelineTest::AudioSink(pipeline));
+  EXPECT_EQ(1, errors);
 
 }
 

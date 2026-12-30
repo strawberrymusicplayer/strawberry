@@ -200,6 +200,7 @@ class GstEnginePipeline : public QObject {
   void TagMessageReceived(GstMessage *msg);
   bool EndTrackBeforeNextUrl();
   static bool IsMissingDecoderForOtherThanAudio(const GstStructure *structure);
+  bool IsFromAudioBin(GstMessage *msg) const;
   void ErrorMessageReceived(GstMessage *msg);
   void ElementMessageReceived(GstMessage *msg);
   void StateChangedMessageReceived(GstMessage *msg);
