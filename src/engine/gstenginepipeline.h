@@ -182,6 +182,7 @@ class GstEnginePipeline : public QObject {
   void SetNextUrl();
 
   static GstPadProbeReturn UpstreamEventsProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
+  static GstPadProbeReturn StreamStartProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstPadProbeReturn BufferProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstPadProbeReturn PadProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static void ElementAddedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self);
@@ -198,6 +199,7 @@ class GstEnginePipeline : public QObject {
 
   void HandleBusMessage(GstMessage *msg);
   void TagMessageReceived(GstMessage *msg);
+  bool EndTrackBeforeNextUrl();
   void ErrorMessageReceived(GstMessage *msg);
   void ElementMessageReceived(GstMessage *msg);
   void StateChangedMessageReceived(GstMessage *msg);
@@ -401,6 +403,7 @@ class GstEnginePipeline : public QObject {
   GstElement *bufferprobe_;
 
   std::optional<gulong> upstream_events_probe_cb_id_;
+  std::optional<gulong> stream_start_probe_cb_id_;
   std::optional<gulong> buffer_probe_cb_id_;
   std::optional<gulong> pad_probe_cb_id_;
   std::optional<gulong> element_added_cb_id_;

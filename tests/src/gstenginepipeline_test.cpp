@@ -20,6 +20,7 @@
 #include "config.h"
 
 #include <gst/gst.h>
+#include <gst/pbutils/pbutils.h>
 
 #include <atomic>
 #include <cmath>
@@ -143,6 +144,25 @@ class GstEnginePipelineTest {
     GstMessage *message = gst_message_new_stream_start(nullptr);
     pipeline.HandleBusMessage(message);
     gst_message_unref(message);
+  }
+
+  // Dispatches the message GStreamer sends when there is no decoder for the caps.
+  static void DispatchMissingDecoder(GstEnginePipeline &pipeline, const char *media_type) {
+    GstElement *element = gst_bin_new(nullptr);
+    gst_object_ref_sink(element);
+    GstCaps *caps = gst_caps_new_empty_simple(media_type);
+    GstMessage *message = gst_missing_decoder_message_new(element, caps);
+    pipeline.HandleBusMessage(message);
+    gst_message_unref(message);
+    gst_caps_unref(caps);
+    gst_object_unref(element);
+  }
+
+  static GstElement *AudioBin(GstEnginePipeline &pipeline) { return pipeline.audiobin_; }
+  static GstElement *AudioQueue(GstEnginePipeline &pipeline) { return pipeline.audioqueue_; }
+
+  static void SetPipelineActive(GstEnginePipeline &pipeline, const bool pipeline_active) {
+    pipeline.pipeline_active_ = pipeline_active;
   }
 
   // Sets the current URLs reported with metadata while holding the pipeline's URL mutex.
@@ -878,6 +898,76 @@ TEST(GstEnginePipelineTest, StreamStartResetsMetadataOnOrdinaryAndGaplessPaths) 
   EXPECT_EQ(EngineMetadata::Type::Current, gapless_metadata[1].type);
   EXPECT_EQ(next_media_url, gapless_metadata[1].media_url);
   EXPECT_EQ(next_stream_url, gapless_metadata[1].stream_url);
+
+}
+
+// Regression test: a missing plugin for the next track stopped the track which was still playing.
+TEST(GstEnginePipelineTest, MissingPluginForNextTrackIsIgnored) {
+
+  InitializeGStreamer();
+
+  const QUrl next_url(u"https://example.test/next"_s);
+
+  GstEnginePipeline pipeline;
+  GstEnginePipelineTest::SetPipelineActive(pipeline, true);
+  int errors = 0;
+  QObject::connect(&pipeline, &GstEnginePipeline::Error, &pipeline, [&errors]() { ++errors; });
+
+  // The plugin is missing for the current track.
+  GstEnginePipelineTest::DispatchMissingDecoder(pipeline, "audio/x-opus");
+  EXPECT_EQ(1, errors);
+
+  // The plugin is missing for the next track, the current track is still playing.
+  GstEnginePipelineTest::SetNextUrlsAndMarkSet(pipeline, next_url, next_url);
+  GstEnginePipelineTest::DispatchMissingDecoder(pipeline, "audio/x-opus");
+  EXPECT_EQ(1, errors);
+
+  // The next track started, so it's the current track now.
+  GstEnginePipelineTest::DispatchStreamStart(pipeline);
+  GstEnginePipelineTest::DispatchMissingDecoder(pipeline, "audio/x-opus");
+  EXPECT_EQ(2, errors);
+
+}
+
+// Regression test: playbin3 can start the stream of the next track also when its plugin is missing, which removed the EOS for the current track, so playback never ended.
+TEST(GstEnginePipelineTest, NextStreamDoesNotStartWhenPluginIsMissing) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+  const QUrl next_url(u"https://example.test/next"_s);
+
+  for (const bool plugin_missing : {false, true}) {
+    GstEnginePipeline pipeline;
+    pipeline.set_output_device(u"fakesink"_s, QVariant());
+    QString error;
+    ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+    GstEnginePipelineTest::SetPipelineActive(pipeline, true);
+
+    GstPad *audiobin_pad = gst_element_get_static_pad(GstEnginePipelineTest::AudioBin(pipeline), "sink");
+    GstPad *audioqueue_pad = gst_element_get_static_pad(GstEnginePipelineTest::AudioQueue(pipeline), "sink");
+    ASSERT_TRUE(audiobin_pad && audioqueue_pad);
+    gst_pad_set_active(audioqueue_pad, TRUE);
+    gst_pad_set_active(audiobin_pad, TRUE);
+
+    // The current track starts.
+    EXPECT_TRUE(gst_pad_send_event(audiobin_pad, gst_event_new_stream_start("current")));
+    EXPECT_FALSE(GST_PAD_IS_EOS(audioqueue_pad));
+
+    GstEnginePipelineTest::SetNextUrlsAndMarkSet(pipeline, next_url, next_url);
+    if (plugin_missing) {
+      GstEnginePipelineTest::DispatchMissingDecoder(pipeline, "audio/x-opus");
+      EXPECT_TRUE(WaitFor([audioqueue_pad]() { return GST_PAD_IS_EOS(audioqueue_pad); }));
+    }
+
+    // The next track starts.
+    gst_pad_send_event(audiobin_pad, gst_event_new_stream_start("next"));
+    EXPECT_EQ(plugin_missing, GST_PAD_IS_EOS(audioqueue_pad));
+
+    gst_object_unref(audioqueue_pad);
+    gst_object_unref(audiobin_pad);
+  }
 
 }
 
