@@ -139,6 +139,7 @@ class ContextView : public QWidget {
   void LoadLyricsFormats(const Settings &s);
   // Updates the shown lyrics when the color of the album cover or the background it needs to be readable on was changed.
   void UpdateLyricsFormats();
+  void StopScrolling();
   // Scrolls after the layout is updated for the changed lines.
   void ScheduleScrollToSyncedLyricsLine();
   void ScheduleScrollToSyncedLyricsLine(const int delay_msec);

@@ -340,6 +340,8 @@ void ContextView::showEvent(QShowEvent *e) {
   // The active line was not updated while hidden.
   if (!synced_lyrics_lines_.isEmpty()) {
     UpdateSyncedLyricsPosition();
+    // Scrolling was stopped when the view was hidden, and the active line can still be the same.
+    if (!player_ || player_->GetState() == EngineBase::State::Playing) ScheduleScrollToSyncedLyricsLine();
   }
 
   // The lyrics are not translated while hidden.
@@ -350,8 +352,7 @@ void ContextView::showEvent(QShowEvent *e) {
 void ContextView::hideEvent(QHideEvent *e) {
 
   timer_synced_lyrics_->stop();
-  timer_scroll_->stop();
-  animation_scroll_->stop();
+  StopScrolling();
 
   QWidget::hideEvent(e);
 
@@ -517,6 +518,7 @@ void ContextView::ReloadSettings() {
   font_normal_.setFamily(s.value(ContextSettings::kFontNormal, default_font).toString());
   // The default font can have a pixel size instead of a point size, then the point size is not positive either.
   if (font_size_normal > 0) font_normal_.setPointSizeF(font_size_normal);
+  const bool synced_lyrics_scroll = synced_lyrics_scroll_;
   synced_lyrics_scroll_ = s.value(ContextSettings::kSyncedLyricsScroll, ContextSettings::kDefaultSyncedLyricsScroll).toBool();
   LoadLyricsFormats(s);
   s.endGroup();
@@ -529,6 +531,8 @@ void ContextView::ReloadSettings() {
   UpdateFonts();
   // Refresh the current line even when playback is paused or its timestamp has not changed.
   SetSyncedLyricsLineFormat(synced_lyrics_line_, true);
+  // The active line can still be the same when scrolling was turned on.
+  if (synced_lyrics_scroll_ && !synced_lyrics_scroll && (!player_ || player_->GetState() == EngineBase::State::Playing)) ScheduleScrollToSyncedLyricsLine();
 
   if (widget_stacked_->currentWidget() == widget_stop_) {
     NoSong();
@@ -575,6 +579,7 @@ void ContextView::Stopped() {
   synced_lyrics_lines_.clear();
   synced_lyrics_line_ = -1;
   timer_synced_lyrics_->stop();
+  StopScrolling();
   lyrics_lines_.clear();
   ClearTranslation();
   lyrics_translation_client_->SetPlayingFile(QString());
@@ -835,6 +840,7 @@ void ContextView::SetLyricsText() {
     synced_lyrics_line_ = -1;
     synced_lyrics_shown_.clear();
     timer_synced_lyrics_->stop();
+    StopScrolling();
     textedit_play_lyrics_->Clear();
     textedit_play_lyrics_->hide();
     SetLyricsLines(QStringList());
@@ -871,6 +877,7 @@ void ContextView::SetLyricsText() {
     if (synced_lyrics_shown != synced_lyrics_shown_ || textedit_play_lyrics_->isHidden()) {
       synced_lyrics_shown_ = synced_lyrics_shown;
       synced_lyrics_lines_ = *lrc_lines;
+      StopScrolling();
       synced_lyrics_line_ = -1;
       SetSyncedLyricsText(synced_lyrics_provider);
       textedit_play_lyrics_->show();
@@ -887,6 +894,7 @@ void ContextView::SetLyricsText() {
   synced_lyrics_line_ = -1;
   synced_lyrics_shown_.clear();
   timer_synced_lyrics_->stop();
+  StopScrolling();
 
   QString text;
   QString provider_text;
@@ -1353,6 +1361,14 @@ void ContextView::SetSyncedLyricsLineFormat(const qsizetype line, const bool act
 
   // Font styles can change the line wrapping.
   textedit_play_lyrics_->updateGeometry();
+
+}
+
+// Stops scrolling to a line of lyrics which are no longer shown.
+void ContextView::StopScrolling() {
+
+  timer_scroll_->stop();
+  animation_scroll_->stop();
 
 }
 
