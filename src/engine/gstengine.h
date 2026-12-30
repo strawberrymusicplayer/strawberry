@@ -62,6 +62,7 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   static const char *kAutoSink;
   static const char *kALSASink;
   static const char *kASIOSink;
+  static const char *kOSXAudioSink;
 
   bool Init() override;
   State state() const override;

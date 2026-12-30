@@ -196,6 +196,21 @@ TEST_F(BackendSettingsPageTest, FindsDeviceWithNonStringValue) {
 
 }
 
+// On macOS the UID of the device is saved, a device ID saved before the UID was used still selects the device.
+TEST_F(BackendSettingsPageTest, FindsDeviceWithSavedDeviceID) {
+
+  EngineDevice device;
+  device.description = u"Speakers"_s;
+  device.values << u"BuiltInSpeakerDevice"_s << 42U;
+  AddDevice(device);
+
+  const int index = FindDevice(static_cast<qint64>(42));
+  ASSERT_NE(-1, index);
+  EXPECT_EQ(QVariant(u"BuiltInSpeakerDevice"_s), combobox_.itemData(index));
+  EXPECT_EQ(index, FindDevice(u"BuiltInSpeakerDevice"_s));
+
+}
+
 // The "hw" items are hidden when the "plughw" plugin is selected.
 TEST_F(BackendSettingsPageTest, FindsOnlyVisibleDevices) {
 

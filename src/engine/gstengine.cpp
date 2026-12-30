@@ -72,6 +72,7 @@ using namespace Qt::Literals::StringLiterals;
 const char *GstEngine::kAutoSink = "autoaudiosink";
 const char *GstEngine::kALSASink = "alsasink";
 const char *GstEngine::kASIOSink = "asiosink";
+const char *GstEngine::kOSXAudioSink = "osxaudiosink";
 
 namespace {
 constexpr char kOpenALSASink[] = "openalsink";
@@ -83,7 +84,6 @@ constexpr char kA2DPSink[] = "a2dpsink";
 constexpr char kAVDTPSink[] = "avdtpsink";
 constexpr char InterAudiosink[] = "interaudiosink";
 constexpr char kDirectSoundSink[] = "directsoundsink";
-constexpr char kOSXAudioSink[] = "osxaudiosink";
 constexpr char kWASAPISink[] = "wasapisink";
 constexpr char kWASAPI2Sink[] = "wasapi2sink";
 constexpr int kDiscoveryTimeoutS = 10;

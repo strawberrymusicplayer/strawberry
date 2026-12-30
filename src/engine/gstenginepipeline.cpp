@@ -81,6 +81,10 @@
 #include "gstpadutils.h"
 #include "streammetadataparser.h"
 
+#ifdef Q_OS_MACOS
+#  include "macosaudiodevicelister.h"
+#endif
+
 #ifdef HAVE_SPOTIFY
 #  include "constants/spotifysettings.h"
 #endif
@@ -690,6 +694,20 @@ bool GstEnginePipeline::InitAudioBin(QString &error) {
       switch (device_.metaType().id()) {
         case QMetaType::QString:{
           const QString device = device_.toString();
+#ifdef Q_OS_MACOS
+          // The UID of the device is saved, but the sink needs the current ID, its "unique-id" property can only be set with GStreamer 1.28 or later.
+          if (!device.isEmpty() && output_ == QLatin1String(GstEngine::kOSXAudioSink)) {
+            const std::optional<int> device_id = MacOsAudioDeviceLister::DeviceIDFromUID(device);
+            if (!device_id) {
+              qLog(Error) << "Audio device" << device << "is not available";
+              error = u"The selected audio device is not available."_s;
+              return false;
+            }
+            qLog(Debug) << "Setting device" << device << "with ID" << *device_id << "for" << output_;
+            g_object_set(G_OBJECT(audiosink_), "device", *device_id, nullptr);
+            break;
+          }
+#endif
           if (!device.isEmpty()) {
             qLog(Debug) << "Setting device" << device << "for" << output_;
             g_object_set(G_OBJECT(audiosink_), "device", device.toUtf8().constData(), nullptr);
