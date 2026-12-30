@@ -82,7 +82,8 @@ EngineBase::EngineBase(QObject *parent)
 #ifdef HAVE_SPOTIFY
       spotify_bitrate_(SpotifySettings::kDefaultBitrate),
 #endif
-      about_to_end_emitted_(false) {}
+      about_to_end_emitted_(false),
+      auto_crossfade_due_emitted_(false) {}
 
 EngineBase::~EngineBase() = default;
 
@@ -119,6 +120,7 @@ bool EngineBase::Load(const QUrl &media_url, const QUrl &stream_url, const Track
   }
 
   about_to_end_emitted_ = false;
+  auto_crossfade_due_emitted_ = false;
 
   return true;
 
@@ -276,6 +278,18 @@ void EngineBase::EmitAboutToFinish() {
   about_to_end_emitted_ = true;
 
   Q_EMIT TrackAboutToEnd();
+
+}
+
+void EngineBase::EmitAutoCrossfadeDue() {
+
+  if (auto_crossfade_due_emitted_) {
+    return;
+  }
+
+  auto_crossfade_due_emitted_ = true;
+
+  Q_EMIT AutoCrossfadeDue();
 
 }
 

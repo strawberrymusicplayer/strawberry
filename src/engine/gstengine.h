@@ -129,6 +129,8 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   void PipelineFinished(const int pipeline_id);
 
  private:
+  static constexpr qint64 kTimerIntervalNanosec = 1'000'000'000LL;
+
   GstUrl FixupUrl(const QUrl &url);
 
   void StartFadeout(GstEnginePipelinePtr pipeline);
@@ -136,8 +138,9 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   void StartFadeoutPause();
   void StopFadeoutPause();
 
-  void StartTimers();
+  void StartTimers(const qint64 interval_nanosec = kTimerIntervalNanosec);
   void StopTimers();
+  void CheckAutoCrossfade(const qint64 remaining_nanosec);
 
   GstEnginePipelinePtr CreatePipeline();
   GstEnginePipelinePtr CreatePipeline(const QUrl &media_url, const QUrl &stream_url, const QByteArray &gst_url, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec, const double ebur128_loudness_normalizing_gain_db);

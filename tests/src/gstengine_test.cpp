@@ -28,6 +28,7 @@
 #include <gst/gst.h>
 #include <gst/pbutils/pbutils.h>
 
+#include <QAbstractEventDispatcher>
 #include <QFile>
 #include <QCoreApplication>
 #include <QDebug>
@@ -92,6 +93,8 @@ class GstEngineTest {
 
   static void SetAutoCrossfadeEnabled(GstEngine &engine, const bool enabled) { engine.autocrossfade_enabled_ = enabled; }
   static void StartTimers(GstEngine &engine) { engine.StartTimers(); }
+  static void CheckAutoCrossfade(GstEngine &engine, const qint64 remaining_nanosec) { engine.CheckAutoCrossfade(remaining_nanosec); }
+  static int TimerRemainingMsec(const GstEngine &engine) { return QAbstractEventDispatcher::instance()->remainingTime(engine.timer_id_); }
   static GstEnginePipeline *Pipeline(const GstEngine &engine) { return &*engine.current_pipeline_; }
   static void SetFadeoutDuration(GstEngine &engine, const qint64 nanosec) { engine.fadeout_duration_nanosec_ = nanosec; }
   static qsizetype FadingOutPipelines(const GstEngine &engine) { return engine.fadeout_pipelines_.count(); }
@@ -1066,12 +1069,12 @@ TEST_F(GstEngineFadingTest, PauseDoesNotFadeOutPipelineWithoutFadingElement) {
 
 }
 
-// Regression test: with automatic crossfading, a track which is paused near the end was reported as about to end, since it was completely read, so the player started the next track while paused.
-TEST_F(GstEngineFadingTest, PausedTrackIsNotAboutToEndWithAutoCrossfade) {
+// Regression test: with automatic crossfading, the player started the next track for a track which is paused near the end, since it was completely read.
+TEST_F(GstEngineFadingTest, AutoCrossfadeIsNotDueWhilePaused) {
 
   GstEngineTest::SetAutoCrossfadeEnabled(*engine_, true);
-  int track_about_to_end = 0;
-  QObject::connect(&*engine_, &EngineBase::TrackAboutToEnd, &*engine_, [&track_about_to_end]() { ++track_about_to_end; });
+  int auto_crossfade_due = 0;
+  QObject::connect(&*engine_, &EngineBase::AutoCrossfadeDue, &*engine_, [&auto_crossfade_due]() { ++auto_crossfade_due; });
 
   ASSERT_TRUE(Load());
   int pipeline_about_to_finish = 0;
@@ -1082,18 +1085,55 @@ TEST_F(GstEngineFadingTest, PausedTrackIsNotAboutToEndWithAutoCrossfade) {
   ASSERT_TRUE(WaitForPipeline([this, &pipeline_about_to_finish]() { return engine_->state() == EngineBase::State::Paused && pipeline_about_to_finish > 0; }));
   ProcessEventsFor(200);
   EXPECT_EQ(EngineBase::State::Paused, engine_->state());
-  EXPECT_EQ(0, track_about_to_end);
+  EXPECT_EQ(0, auto_crossfade_due);
 
-  // It's still reported by the timer, which is started when playback is resumed.
+  // It's due when the timer is started, like when playback is resumed, the rest of the track is shorter than the fade.
   // Playback isn't resumed here, since the fake output isn't synchronized, so the short track would end before the timer.
   GstEngineTest::StartTimers(*engine_);
-  EXPECT_TRUE(WaitFor([&track_about_to_end]() { return track_about_to_end > 0; }));
-  EXPECT_EQ(1, track_about_to_end);
+  EXPECT_TRUE(WaitFor([&auto_crossfade_due]() { return auto_crossfade_due > 0; }));
+  EXPECT_EQ(1, auto_crossfade_due);
 
 }
 
-// Without automatic crossfading, the next track is preloaded when the track is completely read, also while paused.
-TEST_F(GstEngineFadingTest, PausedTrackIsAboutToEndWithoutAutoCrossfade) {
+// Regression test: with automatic crossfading, the next track was started seconds before the current track had to fade out, so the end of the track was never heard.
+TEST_F(GstEngineFadingTest, AutoCrossfadeIsDueWhenRestOfTrackIsFade) {
+
+  constexpr qint64 kFadeNanosec = 2 * kNsecPerSec;
+  GstEngineTest::SetAutoCrossfadeEnabled(*engine_, true);
+  GstEngineTest::SetFadeoutDuration(*engine_, kFadeNanosec);
+  int auto_crossfade_due = 0;
+  QObject::connect(&*engine_, &EngineBase::AutoCrossfadeDue, &*engine_, [&auto_crossfade_due]() { ++auto_crossfade_due; });
+  ASSERT_TRUE(Load());
+
+  GstEngineTest::CheckAutoCrossfade(*engine_, kFadeNanosec + 5 * kNsecPerSec);
+  EXPECT_EQ(0, auto_crossfade_due);
+  EXPECT_GT(GstEngineTest::TimerRemainingMsec(*engine_), 500);
+
+  // The timer elapses when it's due.
+  GstEngineTest::CheckAutoCrossfade(*engine_, kFadeNanosec + 200 * kNsecPerMsec);
+  EXPECT_EQ(0, auto_crossfade_due);
+  EXPECT_LE(GstEngineTest::TimerRemainingMsec(*engine_), 200);
+
+  GstEngineTest::CheckAutoCrossfade(*engine_, kFadeNanosec);
+  EXPECT_EQ(1, auto_crossfade_due);
+  GstEngineTest::CheckAutoCrossfade(*engine_, kFadeNanosec - kNsecPerSec);
+  EXPECT_EQ(1, auto_crossfade_due);
+
+  // It's due again after seeking back.
+  GstEngineTest::CheckAutoCrossfade(*engine_, kFadeNanosec + 5 * kNsecPerSec);
+  GstEngineTest::CheckAutoCrossfade(*engine_, kFadeNanosec);
+  EXPECT_EQ(2, auto_crossfade_due);
+
+  // Not without automatic crossfading.
+  GstEngineTest::SetAutoCrossfadeEnabled(*engine_, false);
+  GstEngineTest::CheckAutoCrossfade(*engine_, kFadeNanosec + 5 * kNsecPerSec);
+  GstEngineTest::CheckAutoCrossfade(*engine_, kFadeNanosec);
+  EXPECT_EQ(2, auto_crossfade_due);
+
+}
+
+// The next track is preloaded when the track is completely read, also while paused.
+TEST_F(GstEngineFadingTest, PausedTrackIsAboutToEnd) {
 
   int track_about_to_end = 0;
   QObject::connect(&*engine_, &EngineBase::TrackAboutToEnd, &*engine_, [&track_about_to_end]() { ++track_about_to_end; });

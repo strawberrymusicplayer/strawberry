@@ -123,6 +123,7 @@ class EngineBase : public QObject {
   void UpdateVolume(const uint volume);
   void UpdateMute(const bool mute);
   void EmitAboutToFinish();
+  void EmitAutoCrossfadeDue();
   void UpdateSpotifyAccessToken(const QString &spotify_access_token);
 
  public:
@@ -146,6 +147,7 @@ class EngineBase : public QObject {
 
  Q_SIGNALS:
   void TrackAboutToEnd();
+  void AutoCrossfadeDue();
 
   void TrackEnded();
 
@@ -228,6 +230,7 @@ class EngineBase : public QObject {
 #endif
 
   bool about_to_end_emitted_;
+  bool auto_crossfade_due_emitted_;
 
   Q_DISABLE_COPY(EngineBase)
 };

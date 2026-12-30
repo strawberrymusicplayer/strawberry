@@ -279,6 +279,10 @@ class PlayerTest : public ::testing::Test {
     ASSERT_TRUE(QMetaObject::invokeMethod(&*player_, "TrackAboutToEnd", Qt::DirectConnection));
   }
 
+  void AutoCrossfadeDue() {
+    ASSERT_TRUE(QMetaObject::invokeMethod(&*player_, "AutoCrossfadeDue", Qt::DirectConnection));
+  }
+
   void TrackEnded() {
     ASSERT_TRUE(QMetaObject::invokeMethod(&*player_, "TrackEnded", Qt::DirectConnection));
   }
@@ -1504,16 +1508,45 @@ TEST_F(PlayerTest, DoesNotPreloadNextTrackWhenStoppingAfterCurrent) {
 
 }
 
-// With auto crossfade, the next track starts when the current track is about to end.
-TEST_F(PlayerTest, AutoCrossfadeStartsNextTrack) {
+// Regression test: with auto crossfade, the next track started when the current track was about to end, seconds before it had to fade out, now only its URL is loaded then.
+TEST_F(PlayerTest, AutoCrossfadeStartsNextTrackWhenDue) {
 
   const auto cleanup = qScopeGuard([]() { RemoveCrossfadeSettings(); });
+  const SharedPtr<TestEngine> engine = UseTestEngine();
   PlayFirstTrackWithAutoCrossfade();
 
   TrackAboutToEnd();
-
-  EXPECT_EQ(1, playlist_manager_->active()->current_row());
+  EXPECT_EQ(0, playlist_manager_->active()->current_row());
   EXPECT_EQ(QList<QUrl>() << QUrl(u"test:second"_s), url_handler_.started_urls);
+  SecondTrackLoaded();
+  EXPECT_EQ(0, playlist_manager_->active()->current_row());
+  EXPECT_TRUE(engine->preloaded_urls.isEmpty());
+
+  AutoCrossfadeDue();
+  EXPECT_EQ(1, playlist_manager_->active()->current_row());
+  EXPECT_EQ(QUrl(u"https://example.com/second"_s), engine->played_urls.value(engine->played_urls.count() - 1));
+  EXPECT_EQ(1, url_handler_.started_urls.count());
+
+}
+
+// Tracks of the same album are not crossfaded by default, so the next track is preloaded for playing without a gap.
+TEST_F(PlayerTest, AutoCrossfadeKeepsPlayingWhenNextTrackIsOnSameAlbum) {
+
+  const auto cleanup = qScopeGuard([]() { RemoveCrossfadeSettings(); });
+  const SharedPtr<TestEngine> engine = UseTestEngine();
+  PlayFirstTrackWithAutoCrossfade();
+  Settings s;
+  s.beginGroup(BackendSettings::kSettingsGroup);
+  s.setValue(BackendSettings::kNoCrossfadeSameAlbum, true);
+  s.endGroup();
+  player_->engine()->ReloadSettings();
+
+  TrackAboutToEnd();
+  SecondTrackLoaded();
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"https://example.com/second"_s), engine->preloaded_urls);
+
+  AutoCrossfadeDue();
+  EXPECT_EQ(0, playlist_manager_->active()->current_row());
 
 }
 
@@ -1526,6 +1559,7 @@ TEST_F(PlayerTest, AutoCrossfadeKeepsPlayingUntilTrackEndedWhenStoppingAfterCurr
   Playlist *playlist = playlist_manager_->active();
 
   TrackAboutToEnd();
+  AutoCrossfadeDue();
 
   EXPECT_TRUE(player_->GetCurrentItem());
   EXPECT_EQ(0, playlist->current_row());

@@ -87,7 +87,6 @@ constexpr char kDirectSoundSink[] = "directsoundsink";
 constexpr char kWASAPISink[] = "wasapisink";
 constexpr char kWASAPI2Sink[] = "wasapi2sink";
 constexpr int kDiscoveryTimeoutS = 10;
-constexpr qint64 kTimerIntervalNanosec = 1000 * kNsecPerMsec;  // 1s
 constexpr qint64 kPreloadGapNanosec = 8000 * kNsecPerMsec;     // 8s
 constexpr qint64 kSeekDelayNanosec = 100 * kNsecPerMsec;       // 100msec
 }  // namespace
@@ -795,39 +794,64 @@ void GstEngine::RemoveBufferConsumer(GstBufferConsumer *consumer) {
 
 void GstEngine::timerEvent(QTimerEvent *e) {
 
-  if (e->timerId() != timer_id_) return;
+  if (e->timerId() != timer_id_ || !current_pipeline_) return;
 
-  if (current_pipeline_ && !about_to_end_emitted_) {
-    const qint64 current_length = length_nanosec();
-    // Only if we know the length of the current stream...
-    if (current_length > 0) {
-      const qint64 current_position = position_nanosec();
-      const qint64 remaining = current_length - current_position;
-      const qint64 fudge = kTimerIntervalNanosec + 100 * kNsecPerMsec;  // Mmm fudge
-      const qint64 gap = static_cast<qint64>(buffer_duration_nanosec_) + (autocrossfade_enabled_ ? fadeout_duration_nanosec_ : kPreloadGapNanosec);
-      // Emit TrackAboutToEnd when we're a few seconds away from finishing
-      if (remaining < gap + fudge) {
-        qLog(Debug) << "Stream from URL" << Utilities::UrlForLog(media_url_) << "about to end in" << remaining / kNsecPerSec << "seconds. Fudge:" << fudge / kNsecPerMsec << "+" << "Gap:" << gap / kNsecPerMsec;
-        EmitAboutToFinish();
-      }
+  // Only if we know the length of the current stream...
+  const qint64 current_length = length_nanosec();
+  if (current_length <= 0) return;
+
+  const qint64 remaining = current_length - position_nanosec();
+
+  if (!about_to_end_emitted_) {
+    const qint64 fudge = kTimerIntervalNanosec + 100 * kNsecPerMsec;  // Mmm fudge
+    const qint64 gap = static_cast<qint64>(buffer_duration_nanosec_) + kPreloadGapNanosec;
+    // Emit TrackAboutToEnd when we're a few seconds away from finishing
+    if (remaining < gap + fudge) {
+      qLog(Debug) << "Stream from URL" << Utilities::UrlForLog(media_url_) << "about to end in" << remaining / kNsecPerSec << "seconds. Fudge:" << fudge / kNsecPerMsec << "+" << "Gap:" << gap / kNsecPerMsec;
+      EmitAboutToFinish();
     }
   }
 
+  CheckAutoCrossfade(remaining);
+
 }
 
-// The pipeline is about to finish when the track is completely read, which can also happen while paused, like after a seek near the end, or when starting paused there.
-// With automatic crossfading the next track is started then, so it's not reported while paused, the timer reports it after playback is resumed.
+// The next track is started when the rest of the current track is as long as the fade, so it's faded out when it ends.
+// The timer is too coarse for that, so it's restarted with the time which is left until then, a seek in the meantime is handled when it elapsed.
+void GstEngine::CheckAutoCrossfade(const qint64 remaining_nanosec) {
+
+  // Without fading the track would only be cut off, so it's played to the end.
+  if (!autocrossfade_enabled_ || !current_pipeline_ || !current_pipeline_->fading_enabled() || current_pipeline_->exclusive_mode()) return;
+
+  const qint64 crossfade_nanosec = remaining_nanosec - fadeout_duration_nanosec_;
+  if (crossfade_nanosec > 0) {
+    // Seeked back after it was due, but no track was started, like when there was no next track.
+    auto_crossfade_due_emitted_ = false;
+    // The position doesn't change while buffering, so the timer is not restarted too often.
+    StartTimers(std::clamp(crossfade_nanosec, 10 * kNsecPerMsec, kTimerIntervalNanosec));
+    return;
+  }
+
+  if (auto_crossfade_due_emitted_) return;
+
+  StartTimers();
+  EmitAutoCrossfadeDue();
+
+}
+
+// The pipeline is about to finish when the track is completely read, which is before it's played, and can also happen while paused, like after a seek near the end, or when starting paused there.
+// So the crossfade is only due here when the length is not known, and the timer can't be used for it.
 void GstEngine::PipelineAboutToFinish(const int pipeline_id) {
 
   if (!current_pipeline_ || current_pipeline_->id() != pipeline_id) {
     return;
   }
 
-  if (autocrossfade_enabled_ && state() == State::Paused) {
-    return;
-  }
-
   EmitAboutToFinish();
+
+  if (length_nanosec() <= 0 && state() == State::Playing) {
+    CheckAutoCrossfade(0);
+  }
 
 }
 
@@ -1098,10 +1122,11 @@ void GstEngine::StopFadeoutPause() {
 
 }
 
-void GstEngine::StartTimers() {
+void GstEngine::StartTimers(const qint64 interval_nanosec) {
 
   StopTimers();
-  timer_id_ = startTimer(kTimerIntervalNanosec / kNsecPerMsec);
+  // Rounded up, so it doesn't elapse too early.
+  timer_id_ = startTimer(static_cast<int>((interval_nanosec + kNsecPerMsec - 1) / kNsecPerMsec), interval_nanosec < kTimerIntervalNanosec ? Qt::PreciseTimer : Qt::CoarseTimer);
 
 }
 

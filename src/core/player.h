@@ -130,11 +130,13 @@ class Player : public PlayerInterface {
   void EngineStateChanged(const EngineBase::State);
   void EngineMetadataReceived(const EngineMetadata &engine_metadata);
   void TrackAboutToEnd();
+  void AutoCrossfadeDue();
   void TrackEnded();
   void NextItem(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll, const bool pause = false);
   void PreviousItem(const EngineBase::TrackChangeFlags change);
 
   void NextInternal(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll, const bool pause = false);
+  bool AutoCrossfadesTo(const PlaylistItemPtr &next_item) const;
   void PlayActivePlaylist(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll);
   void PlayPlaylistInternal(const EngineBase::TrackChangeFlags, const Playlist::AutoScroll autoscroll, const QString &playlist_name);
 
