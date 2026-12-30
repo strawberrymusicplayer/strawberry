@@ -51,6 +51,7 @@
 #include <QList>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QThread>
 #include <QTimeLine>
 #include <QEasingCurve>
 
@@ -77,6 +78,35 @@ class GstEnginePipelineTest {
       }
     }
     return false;
+  }
+
+  // Seeks while playing, pauses when the pipeline is about to go back to PLAYING, and returns the start time.
+  static GstClockTime PauseBeforePlayingAfterSeek(GstEnginePipeline &pipeline, const qint64 nanosec) {
+    // The pipeline can't go back to PLAYING while this is locked.
+    GST_STATE_LOCK(pipeline.pipeline_);
+    EXPECT_TRUE(pipeline.Seek(nanosec));
+    GstState next_state = GST_STATE_VOID_PENDING;
+    QElapsedTimer timer;
+    timer.start();
+    while (next_state != GST_STATE_PLAYING && timer.elapsed() < 10000) {
+      QThread::msleep(1);
+      GST_OBJECT_LOCK(pipeline.pipeline_);
+      next_state = GST_STATE_NEXT(pipeline.pipeline_);
+      GST_OBJECT_UNLOCK(pipeline.pipeline_);
+    }
+    EXPECT_EQ(GST_STATE_PLAYING, next_state);
+    pipeline.SetPipelineState(GST_STATE_PAUSED);
+    GST_STATE_UNLOCK(pipeline.pipeline_);
+    return gst_element_get_start_time(pipeline.pipeline_);
+  }
+
+  // Plays for the duration, pauses, and returns the start time.
+  static GstClockTime PlayAndPause(GstEnginePipeline &pipeline, const unsigned long duration_msec) {
+    pipeline.SetPipelineState(GST_STATE_PLAYING);
+    EXPECT_TRUE(WaitForPipelineState(pipeline, GST_STATE_PLAYING));
+    QThread::msleep(duration_msec);
+    pipeline.SetPipelineState(GST_STATE_PAUSED);
+    return gst_element_get_start_time(pipeline.pipeline_);
   }
 
   static void StartPlaybackAfterWarmup(GstEnginePipeline &pipeline) {
@@ -2076,5 +2106,31 @@ TEST(GstEnginePipelineTest, StereoAnalyzerBufferIsUnchanged) {
 
   EXPECT_EQ(u"S16LE"_s, consumer.format_);
   EXPECT_EQ(QList<int16_t>({ 1, 2, 3, 4 }), consumer.samples_);
+
+}
+
+TEST(GstEnginePipelineTest, StartTimeIsKeptWhenPausedBeforePlayingAfterSeek) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  for (const bool playbin3 : {true, false}) {
+    GstEnginePipeline pipeline;
+    pipeline.set_output_device(u"fakesink"_s, QVariant());
+    pipeline.set_playbin3_enabled(playbin3);
+    QString error;
+    ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+    GstEnginePipelineTest::SyncAudioSink(pipeline);
+    pipeline.SetState(GST_STATE_PLAYING);
+    ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PLAYING; }));
+    QThread::msleep(300);
+
+    EXPECT_LT(GstEnginePipelineTest::PauseBeforePlayingAfterSeek(pipeline, 0), 100 * GST_MSECOND);
+
+    // The start time is updated when it's paused after it was playing.
+    EXPECT_GE(GstEnginePipelineTest::PlayAndPause(pipeline, 200), 200 * GST_MSECOND);
+  }
 
 }

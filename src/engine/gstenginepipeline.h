@@ -244,6 +244,7 @@ class GstEnginePipeline : public QObject {
   void ApplyPendingStateAfterSeek();
   void ApplyPendingStateAfterSkippedSeek();
   void SetStateAsyncSlot(const GstState state, const quint64 state_request_generation, const bool buffering_pause);
+  GstStateChangeReturn SetPipelineState(const GstState state);
 
  private Q_SLOTS:
   void SetStateFinishedSlot(const GstState state, const GstStateChangeReturn state_change_return);
@@ -379,6 +380,7 @@ class GstEnginePipeline : public QObject {
   std::atomic<bool> seek_reset_preroll_pending_;
 
   mutable std::atomic<gint64> last_known_position_ns_;
+  std::atomic<GstClockTime> seek_base_time_;
 
   std::atomic<bool> next_uri_set_;
   std::atomic<bool> next_uri_need_reset_;

@@ -214,6 +214,7 @@ GstEnginePipeline::GstEnginePipeline(QObject *parent)
       pending_seek_ready_previous_state_(GST_STATE_NULL),
       seek_reset_preroll_pending_(false),
       last_known_position_ns_(0),
+      seek_base_time_(GST_CLOCK_TIME_NONE),
       next_uri_set_(false),
       next_uri_need_reset_(false),
       next_uri_reset_(false),
@@ -2902,7 +2903,7 @@ QFuture<GstStateChangeReturn> GstEnginePipeline::ApplyState(const GstState reque
     watcher->deleteLater();
     SetStateFinishedSlot(state, state_change_return);
   });
-  QFuture<GstStateChangeReturn> future = QtConcurrent::run(&state_threadpool_, &gst_element_set_state, pipeline_, state);
+  QFuture<GstStateChangeReturn> future = QtConcurrent::run(&state_threadpool_, [this, state]() { return SetPipelineState(state); });
   watcher->setFuture(future);
 
   // Track this future so the destructor can wait for it and so it counts as a state change in progress.
@@ -2912,6 +2913,30 @@ QFuture<GstStateChangeReturn> GstEnginePipeline::ApplyState(const GstState reque
   }
 
   return future;
+
+}
+
+// Runs in the state threadpool.
+// After a seek the running time starts from 0, and the pipeline goes back to PLAYING from a GStreamer thread when it prerolled.
+// When it's paused right before that, like for buffering, GStreamer handles it as if it was playing, and calculates the start time with the base time from before the seek.
+// The audio sink then drops audio for as long as the pipeline was playing before the seek, so keep the start time when the pipeline wasn't playing since the seek.
+GstStateChangeReturn GstEnginePipeline::SetPipelineState(const GstState state) {
+
+  if (state != GST_STATE_PAUSED) {
+    return gst_element_set_state(pipeline_, state);
+  }
+
+  // The pipeline can't go to PLAYING from the GStreamer thread while this is locked.
+  GST_STATE_LOCK(pipeline_);
+  const GstClockTime start_time = gst_element_get_start_time(pipeline_);
+  const GstStateChangeReturn state_change_return = gst_element_set_state(pipeline_, state);
+  if (gst_element_get_base_time(pipeline_) == seek_base_time_.load() && gst_element_get_start_time(pipeline_) != start_time) {
+    qLog(Debug) << "Pipeline" << id() << "was paused before it was playing after the seek, keeping start time";
+    gst_element_set_start_time(pipeline_, start_time);
+  }
+  GST_STATE_UNLOCK(pipeline_);
+
+  return state_change_return;
 
 }
 
@@ -3206,7 +3231,12 @@ bool GstEnginePipeline::Seek(const qint64 nanosec, const int expected_track_chan
 
   qLog(Debug) << "Seeking to" << nanosec;
 
+  // The base time changes when the pipeline is playing after the seek, see SetPipelineState().
+  const GstClockTime base_time = gst_element_get_base_time(pipeline_);
   const bool success = gst_element_seek_simple(pipeline_, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH, nanosec);
+  if (success) {
+    seek_base_time_ = base_time;
+  }
   seek_section_locker.unlock();
 
   if (success) {
