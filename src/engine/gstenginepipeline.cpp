@@ -3141,6 +3141,14 @@ bool GstEnginePipeline::paused_during_seek_reset() const {
 
 }
 
+// Paused, but the state is still PLAYING until GStreamer reports that the pipeline is paused.
+bool GstEnginePipeline::pause_pending() const {
+
+  // Not a pause for buffering, a seek or the audio device warm-up, playback is pending then.
+  return state() == GST_STATE_PLAYING && target_state_.load() == GST_STATE_PAUSED && !play_pending();
+
+}
+
 void GstEnginePipeline::PauseBeforePlaying() {
 
   paused_before_playing_ = true;

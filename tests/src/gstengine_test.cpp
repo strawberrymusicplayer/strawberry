@@ -1189,6 +1189,58 @@ TEST_F(GstEngineFadingTest, UnpauseAfterFadeOutToPauseFadesIn) {
 
 }
 
+// Regression test: the engine still reported playing after a pause until the pipeline was paused, so resuming right after pausing was ignored, or paused it again.
+TEST_F(GstEngineFadingTest, UnpauseBeforePipelineIsPausedResumes) {
+
+  for (const bool fade : {false, true}) {
+    SCOPED_TRACE(fade);
+    GstEngineTest::SetFadingEnabled(*engine_, fade);
+    ASSERT_TRUE(Load());
+    GstEngineTest::SetPipelinePlaying(*engine_);
+    GstEngineTest::SetTargetState(*engine_, GST_STATE_PLAYING);
+    ASSERT_EQ(EngineBase::State::Playing, engine_->state());
+
+    engine_->Pause();
+    if (fade) {
+      GstEngineTest::FinishFadeoutPause(*engine_);
+    }
+
+    // The state changed message for the pause is not handled yet.
+    ASSERT_EQ(GST_STATE_PLAYING, GstEngineTest::PipelineState(*engine_));
+    ASSERT_EQ(GST_STATE_PAUSED, GstEngineTest::TargetState(*engine_));
+    EXPECT_EQ(EngineBase::State::Paused, engine_->state());
+
+    // Pausing again changes nothing, it doesn't fade out again.
+    QList<EngineBase::State> states;
+    const QMetaObject::Connection connection = QObject::connect(&*engine_, &EngineBase::StateChanged, &*engine_, [&states](const EngineBase::State state) { states << state; });
+    engine_->Pause();
+    EXPECT_FALSE(GstEngineTest::FadingOutToPause(*engine_));
+    EXPECT_TRUE(states.isEmpty());
+
+    engine_->Unpause();
+    EXPECT_EQ(EngineBase::State::Playing, engine_->state());
+    EXPECT_EQ(QList<EngineBase::State>() << EngineBase::State::Playing, states);
+    EXPECT_FALSE(GstEngineTest::HasFadedOutToPause(*engine_));
+    QObject::disconnect(connection);
+  }
+
+}
+
+// Regression test: starting a track with the same URL right after a pause was ignored, since the pipeline was not paused yet.
+TEST_F(GstEngineFadingTest, PlayBeforePipelineIsPausedStartsPlayback) {
+
+  ASSERT_TRUE(Load());
+  GstEngineTest::SetPipelinePlaying(*engine_);
+  GstEngineTest::SetTargetState(*engine_, GST_STATE_PLAYING);
+  engine_->Pause();
+  ASSERT_EQ(GST_STATE_PLAYING, GstEngineTest::PipelineState(*engine_));
+
+  ASSERT_TRUE(engine_->Play(false, 0));
+  EXPECT_EQ(EngineBase::State::Playing, engine_->state());
+  EXPECT_TRUE(GstEngineTest::PlayPending(*engine_) || GstEngineTest::TargetState(*engine_) == GST_STATE_PLAYING);
+
+}
+
 // Regression test: resuming while the track faded out to pause was ignored, and the track was paused when it had faded out.
 TEST_F(GstEngineFadingTest, UnpauseDuringFadeOutToPauseFadesInAgain) {
 

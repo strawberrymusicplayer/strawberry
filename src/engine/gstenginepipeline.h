@@ -114,6 +114,7 @@ class GstEnginePipeline : public QObject {
   void PauseBeforePlaying();
   void UnpauseBeforePlaying();
   bool paused_during_seek_reset() const;
+  bool pause_pending() const;
   bool seek_reset_pending() const { return seek_reset_preroll_pending_.load(); }
 
   void SetVolume(const uint volume_percent);

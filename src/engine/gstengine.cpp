@@ -196,6 +196,11 @@ EngineBase::State GstEngine::state() const {
     return State::Paused;
   }
 
+  // Paused, but the pipeline is not paused yet, so unpausing resumes it.
+  if (current_pipeline_ && current_pipeline_->pause_pending()) {
+    return State::Paused;
+  }
+
   return actual_state();
 
 }
@@ -323,7 +328,8 @@ bool GstEngine::Play(const bool pause, const quint64 offset_nanosec) {
   }
 
   // The pipeline is kept when the next track has the same URL, like for another section of the same file, it can be buffering then, and playback continues when buffering finished.
-  const bool playing = current_pipeline_->state() == GST_STATE_PLAYING || (current_pipeline_->is_buffering() && current_pipeline_->play_pending());
+  // Not when it was paused, but the pipeline is not paused yet, playback is then started like when it's paused.
+  const bool playing = (current_pipeline_->state() == GST_STATE_PLAYING && !current_pipeline_->pause_pending()) || (current_pipeline_->is_buffering() && current_pipeline_->play_pending());
 
   // While the pipeline is reset for a seek, the state can still be PLAYING from before the reset, so the request is applied by the pipeline after the reset, otherwise the state from before the seek is restored over it, like over a request to start paused.
   // Also an offset, like the start of a CUE section of the next track, the seek of the engine can wait for the seek delay, and the pipeline then resumes playback before the offset.
@@ -460,7 +466,8 @@ void GstEngine::Pause() {
     return;
   }
 
-  if (current_pipeline_->state() == GST_STATE_PLAYING) {
+  // Not when it was already paused, but the pipeline is not paused yet, otherwise it's faded out again.
+  if (current_pipeline_->state() == GST_STATE_PLAYING && !current_pipeline_->pause_pending()) {
     ++pause_request_id_;
     // Buffering already pauses the pipeline, so there is nothing to fade out.
     if (fadeout_pause_enabled_ && current_pipeline_->fading_enabled() && !current_pipeline_->is_buffering() && !AnyExclusivePipelineActive()) {
@@ -510,7 +517,8 @@ void GstEngine::Unpause() {
   }
 
   // Also when paused during a seek reset, the pipeline then starts playback after the reset.
-  if (current_pipeline_->state() == GST_STATE_PAUSED || current_pipeline_->paused_during_seek_reset()) {
+  // Also when the pipeline is not paused yet, the state changes are applied in order.
+  if (current_pipeline_->state() == GST_STATE_PAUSED || current_pipeline_->paused_during_seek_reset() || current_pipeline_->pause_pending()) {
 
     // Check if we faded out last time. If yes, fade in no matter what the settings say.
     // If we pause with fadeout, deactivate fadeout and resume playback, the player would be muted if not faded in.
