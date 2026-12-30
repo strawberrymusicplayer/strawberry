@@ -20,6 +20,7 @@
 #include "config.h"
 
 #include <gst/gst.h>
+#include <gst/audio/audio.h>
 #include <gst/pbutils/pbutils.h>
 
 #include <algorithm>
@@ -293,29 +294,55 @@ class GstEnginePipelineTest {
     pipeline.stream_url_ = stream_url;
   }
 
-  // Passes an S16LE buffer with the interleaved samples to the buffer probe, the pad has the number of channels in its caps.
-  static void ProbeInt16Buffer(GstEnginePipeline &pipeline, const int channels, const QList<int16_t> &samples) {
+  // Passes the buffer to the buffer probe, the pad has the format, layout and number of channels in its caps.
+  static void ProbeAudioBuffer(GstEnginePipeline &pipeline, const char *format, const char *layout, const int channels, GstBuffer *buffer) {
     GstPad *pad = gst_pad_new("src", GST_PAD_SRC);
     gst_pad_set_active(pad, TRUE);
     GstEvent *stream_start_event = gst_event_new_stream_start("test");
     gst_pad_store_sticky_event(pad, stream_start_event);
     gst_event_unref(stream_start_event);
-    GstCaps *caps = gst_caps_new_simple("audio/x-raw", "format", G_TYPE_STRING, "S16LE", "layout", G_TYPE_STRING, "interleaved", "channels", G_TYPE_INT, channels, "rate", G_TYPE_INT, 44100, nullptr);
+    GstCaps *caps = gst_caps_new_simple("audio/x-raw", "format", G_TYPE_STRING, format, "layout", G_TYPE_STRING, layout, "channels", G_TYPE_INT, channels, "rate", G_TYPE_INT, 44100, nullptr);
     GstEvent *caps_event = gst_event_new_caps(caps);
     gst_caps_unref(caps);
     gst_pad_store_sticky_event(pad, caps_event);
     gst_event_unref(caps_event);
 
-    const gsize size = static_cast<gsize>(samples.size()) * sizeof(int16_t);
-    GstBuffer *buffer = gst_buffer_new_allocate(nullptr, size, nullptr);
-    gst_buffer_fill(buffer, 0, samples.constData(), size);
     GstPadProbeInfo info {};
     info.type = GST_PAD_PROBE_TYPE_BUFFER;
     info.data = buffer;
     GstEnginePipeline::BufferProbeCallback(pad, &info, &pipeline);
-    gst_buffer_unref(buffer);
     gst_pad_set_active(pad, FALSE);
     gst_object_unref(pad);
+  }
+
+  // Passes an S16LE buffer with the interleaved samples to the buffer probe.
+  static void ProbeInt16Buffer(GstEnginePipeline &pipeline, const int channels, const QList<int16_t> &samples) {
+    const gsize size = static_cast<gsize>(samples.size()) * sizeof(int16_t);
+    GstBuffer *buffer = gst_buffer_new_allocate(nullptr, size, nullptr);
+    gst_buffer_fill(buffer, 0, samples.constData(), size);
+    ProbeAudioBuffer(pipeline, "S16LE", "interleaved", channels, buffer);
+    gst_buffer_unref(buffer);
+  }
+
+  // Passes a buffer to the buffer probe, which has all the samples of the first channel, then the samples of the second channel and so on, with a gap after each channel.
+  template <typename SampleType>
+  static void ProbeNonInterleavedBuffer(GstEnginePipeline &pipeline, const GstAudioFormat format, const QList<QList<SampleType>> &channels) {
+    const int frames = static_cast<int>(channels.first().size());
+    const gsize channel_size = static_cast<gsize>(frames) * sizeof(SampleType);
+    const gsize channel_distance = channel_size + 16;
+    GstBuffer *buffer = gst_buffer_new_allocate(nullptr, channel_distance * static_cast<gsize>(channels.size()), nullptr);
+    gst_buffer_memset(buffer, 0, 0x11, channel_distance * static_cast<gsize>(channels.size()));
+    QList<gsize> offsets;
+    for (const QList<SampleType> &samples : channels) {
+      offsets << static_cast<gsize>(offsets.size()) * channel_distance;
+      gst_buffer_fill(buffer, offsets.last(), samples.constData(), channel_size);
+    }
+    GstAudioInfo audio_info;
+    gst_audio_info_set_format(&audio_info, format, 44100, static_cast<gint>(channels.size()), nullptr);
+    audio_info.layout = GST_AUDIO_LAYOUT_NON_INTERLEAVED;
+    gst_buffer_add_audio_meta(buffer, &audio_info, static_cast<gsize>(frames), offsets.data());
+    ProbeAudioBuffer(pipeline, gst_audio_format_to_string(format), "non-interleaved", static_cast<int>(channels.size()), buffer);
+    gst_buffer_unref(buffer);
   }
 
   static bool UsesPlaybin3(const GstEnginePipeline &pipeline) {
@@ -2189,6 +2216,31 @@ TEST(GstEnginePipelineTest, StereoAnalyzerBufferIsUnchanged) {
 
   EXPECT_EQ(u"S16LE"_s, consumer.format_);
   EXPECT_EQ(QList<int16_t>({ 1, 2, 3, 4 }), consumer.samples_);
+
+}
+
+// Regression test: the channels of a non-interleaved buffer, like for M4A when volume control is off, were read one after the other, so the analyzer showed the wrong frequencies.
+TEST(GstEnginePipelineTest, NonInterleavedAnalyzerBufferIsInterleaved) {
+
+  InitializeGStreamer();
+
+  TestBufferConsumer consumer;
+  GstEnginePipeline pipeline;
+  pipeline.AddBufferConsumer(&consumer);
+
+  GstEnginePipelineTest::ProbeNonInterleavedBuffer<int16_t>(pipeline, GST_AUDIO_FORMAT_S16LE, { { 1, 2, 3 }, { -1, -2, -3 } });
+  EXPECT_EQ(u"S16LE"_s, consumer.format_);
+  EXPECT_EQ(QList<int16_t>({ 1, -1, 2, -2, 3, -3 }), consumer.samples_);
+
+  GstEnginePipelineTest::ProbeNonInterleavedBuffer<float>(pipeline, GST_AUDIO_FORMAT_F32LE, { { 0.5F, 0.25F }, { -0.5F, -0.25F } });
+  EXPECT_EQ(u"S16LE"_s, consumer.format_);
+  EXPECT_EQ(QList<int16_t>({ 16384, -16384, 8192, -8192 }), consumer.samples_);
+
+  GstEnginePipelineTest::ProbeNonInterleavedBuffer<int16_t>(pipeline, GST_AUDIO_FORMAT_S16LE, { { 7, 8 } });
+  EXPECT_EQ(QList<int16_t>({ 7, 7, 8, 8 }), consumer.samples_);
+
+  GstEnginePipelineTest::ProbeNonInterleavedBuffer<int16_t>(pipeline, GST_AUDIO_FORMAT_S16LE, { { 300, 30 }, { 0, 30 }, { 0, -30 } });
+  EXPECT_EQ(QList<int16_t>({ 100, 100, 10, 10 }), consumer.samples_);
 
 }
 

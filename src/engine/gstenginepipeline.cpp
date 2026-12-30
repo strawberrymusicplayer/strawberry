@@ -1520,6 +1520,42 @@ GstBuffer *ConvertSamplesToInt16(GstBuffer *buf, const int channels, const int r
 
 }
 
+// Returns a new buffer with the samples of the channels interleaved, or nullptr if the buffer could not be mapped or is empty.
+// The channels are not always right after each other in the buffer, so their positions are read from the audio meta, which all non-interleaved buffers have.
+GstBuffer *InterleaveSamples(GstBuffer *buf) {
+
+  const GstAudioMeta *audio_meta = gst_buffer_get_audio_meta(buf);
+  if (!audio_meta || audio_meta->info.layout != GST_AUDIO_LAYOUT_NON_INTERLEAVED || audio_meta->samples == 0) {
+    return nullptr;
+  }
+
+  GstAudioBuffer audio_buffer;
+  if (!gst_audio_buffer_map(&audio_buffer, &audio_meta->info, buf, GST_MAP_READ)) {
+    return nullptr;
+  }
+
+  const gsize frames = GST_AUDIO_BUFFER_N_SAMPLES(&audio_buffer);
+  const gsize channels = static_cast<gsize>(GST_AUDIO_BUFFER_CHANNELS(&audio_buffer));
+  const gsize sample_size = static_cast<gsize>(GST_AUDIO_BUFFER_BPS(&audio_buffer));
+  const gsize size = frames * channels * sample_size;
+  guint8 *d = static_cast<guint8*>(g_malloc(size));
+  for (gsize channel = 0; channel < channels; ++channel) {
+    const guint8 *plane = static_cast<const guint8*>(audio_buffer.planes[channel]);
+    for (gsize frame = 0; frame < frames; ++frame) {
+      memcpy(d + (((frame * channels) + channel) * sample_size), plane + (frame * sample_size), sample_size);
+    }
+  }
+  const int rate = GST_AUDIO_BUFFER_RATE(&audio_buffer);
+
+  gst_audio_buffer_unmap(&audio_buffer);
+
+  GstBuffer *interleaved_buffer = gst_buffer_new_wrapped(d, size);
+  GST_BUFFER_DURATION(interleaved_buffer) = GST_FRAMES_TO_CLOCK_TIME(static_cast<guint64>(frames), static_cast<guint64>(rate));
+
+  return interleaved_buffer;
+
+}
+
 // Mixes int16 samples with any number of channels down to interleaved stereo, which is what the analyzer reads, by using the average of all channels for both channels.
 // Returns a new buffer with matching duration, or nullptr if the buffer could not be mapped, is empty, or is too large for the int-based sizes.
 GstBuffer *MixInt16ToStereo(GstBuffer *buf, const int channels, const int rate) {
@@ -1588,6 +1624,7 @@ GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProb
   GstEnginePipeline *instance = reinterpret_cast<GstEnginePipeline*>(self);
 
   QString format;
+  bool interleaved = true;
   int channels = 1;
   int rate = 0;
 
@@ -1596,6 +1633,7 @@ GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProb
     GstStructure *structure = gst_caps_get_structure(caps, 0);
     if (structure) {
       format = QString::fromUtf8(gst_structure_get_string(structure, "format"));
+      interleaved = qstrcmp(gst_structure_get_string(structure, "layout"), "non-interleaved") != 0;
       gst_structure_get_int(structure, "channels", &channels);
       gst_structure_get_int(structure, "rate", &rate);
     }
@@ -1617,6 +1655,15 @@ GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProb
   if (GST_CLOCK_TIME_IS_VALID(timestamp)) {
     const quint64 duration = GST_CLOCK_TIME_IS_VALID(GST_BUFFER_DURATION(buf)) ? GST_BUFFER_DURATION(buf) : 0;
     end_time = static_cast<qint64>(timestamp + duration);
+  }
+
+  // The conversions below and the analyzer read interleaved samples.
+  GstBuffer *interleaved_buf = nullptr;
+  if (!interleaved && channels > 0 && rate > 0) {
+    interleaved_buf = InterleaveSamples(buf);
+    if (interleaved_buf) {
+      buf = interleaved_buf;
+    }
   }
 
   if (channels <= 0 || rate <= 0) {
@@ -1715,7 +1762,7 @@ GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProb
   }
 
   QList<GstBufferConsumer*> consumers;
-  {
+  if (interleaved || interleaved_buf) {
     QMutexLocker l(&instance->mutex_buffer_consumers_);
     consumers = instance->buffer_consumers_;
   }
@@ -1738,6 +1785,9 @@ GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProb
 
   if (buf16) {
     gst_buffer_unref(buf16);
+  }
+  if (interleaved_buf) {
+    gst_buffer_unref(interleaved_buf);
   }
 
   // Calculate the end time of this buffer so we can stop playback if it's after the end time of this song.
