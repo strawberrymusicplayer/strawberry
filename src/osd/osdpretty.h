@@ -120,6 +120,7 @@ class OSDPretty : public QWidget {
   void Reposition();
   void UpdateMaximumSize();
   void UpdateIcon();
+  void UpdateText();
   void SetOpacity(const qreal opacity);
 #ifdef HAVE_LAYERSHELLQT
   void InitLayerShell();
@@ -163,6 +164,8 @@ class OSDPretty : public QWidget {
   QPixmap background_;
 
   QImage image_;
+  QString summary_;
+  QString message_;
 
   QPoint original_window_pos_;
   QPoint drag_start_pos_;
