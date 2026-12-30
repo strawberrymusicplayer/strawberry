@@ -378,8 +378,8 @@ class GstEnginePipelineTest {
     pipeline.next_uri_set_ = true;
   }
 
-  // Passes a buffer which ends at the time to the buffer probe.
-  static void ProbeBufferUntil(GstEnginePipeline &pipeline, const qint64 end_nanosec) {
+  // Passes a buffer which ends at the time to the section end probe, returns true when the stream is held, since the track is ended.
+  static bool SectionEndsWithBufferUntil(GstEnginePipeline &pipeline, const qint64 end_nanosec) {
     GstPad *pad = gst_pad_new("src", GST_PAD_SRC);
     GstBuffer *buffer = gst_buffer_new();
     GST_BUFFER_TIMESTAMP(buffer) = static_cast<GstClockTime>(end_nanosec) - 10 * GST_MSECOND;
@@ -387,8 +387,59 @@ class GstEnginePipelineTest {
     GstPadProbeInfo info {};
     info.type = GST_PAD_PROBE_TYPE_BUFFER;
     info.data = buffer;
-    GstEnginePipeline::BufferProbeCallback(pad, &info, &pipeline);
+    const GstPadProbeReturn result = GstEnginePipeline::SectionEndProbeCallback(pad, &info, &pipeline);
     gst_buffer_unref(buffer);
+    gst_object_unref(pad);
+    return result == GST_PAD_PROBE_OK;
+  }
+
+  // What the audio sink received since the start or the last seek.
+  struct SinkStream {
+    std::atomic<quint64> frames = 0;
+    std::atomic<bool> eos = false;
+  };
+
+  static GstPadProbeReturn SinkStreamProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data) {
+    SinkStream *sink_stream = static_cast<SinkStream*>(data);
+    if (info->type & GST_PAD_PROBE_TYPE_BUFFER) {
+      GstBuffer *buffer = gst_pad_probe_info_get_buffer(info);
+      GstAudioInfo audio_info;
+      gst_audio_info_init(&audio_info);
+      GstCaps *caps = gst_pad_get_current_caps(pad);
+      if (caps && gst_audio_info_from_caps(&audio_info, caps)) {
+        sink_stream->frames += gst_buffer_get_size(buffer) / static_cast<gsize>(GST_AUDIO_INFO_BPF(&audio_info));
+      }
+      if (caps) gst_caps_unref(caps);
+    }
+    else {
+      GstEvent *event = gst_pad_probe_info_get_event(info);
+      if (GST_EVENT_TYPE(event) == GST_EVENT_FLUSH_STOP) {
+        sink_stream->frames = 0;
+        sink_stream->eos = false;
+      }
+      else if (GST_EVENT_TYPE(event) == GST_EVENT_EOS) {
+        sink_stream->eos = true;
+      }
+    }
+    return GST_PAD_PROBE_OK;
+  }
+
+  static quint64 SinkRate(GstEnginePipeline &pipeline) {
+    GstPad *pad = gst_element_get_static_pad(pipeline.audiosink_, "sink");
+    if (!pad) return 0;
+    GstAudioInfo audio_info;
+    gst_audio_info_init(&audio_info);
+    GstCaps *caps = gst_pad_get_current_caps(pad);
+    const bool valid = caps && gst_audio_info_from_caps(&audio_info, caps);
+    if (caps) gst_caps_unref(caps);
+    gst_object_unref(pad);
+    return valid ? static_cast<quint64>(GST_AUDIO_INFO_RATE(&audio_info)) : 0;
+  }
+
+  static void WatchSinkStream(GstEnginePipeline &pipeline, SinkStream &sink_stream) {
+    GstPad *pad = gst_element_get_static_pad(pipeline.audiosink_, "sink");
+    ASSERT_TRUE(pad);
+    gst_pad_add_probe(pad, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_EVENT_FLUSH), &SinkStreamProbeCallback, &sink_stream, nullptr);
     gst_object_unref(pad);
   }
 
@@ -2619,31 +2670,67 @@ TEST(GstEnginePipelineTest, LastSectionIsPlayedToEndOfStream) {
   pipeline.set_output_device(u"fakesink"_s, QVariant());
   QString error;
   ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, end_offset_nanosec, 0.0, error)) << error.toStdString();
-  int track_ended = 0;
-  QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&track_ended](const int pipeline_id, const bool has_next_track) {
-    Q_UNUSED(pipeline_id)
-    EXPECT_FALSE(has_next_track);
-    ++track_ended;
-  });
 
   // The next song isn't set, so the section ends at its end.
-  GstEnginePipelineTest::ProbeBufferUntil(pipeline, length_nanosec);
-  EXPECT_EQ(1, track_ended);
+  EXPECT_TRUE(GstEnginePipelineTest::SectionEndsWithBufferUntil(pipeline, length_nanosec));
 
   // The next song starts when the stream ended.
   GstEnginePipelineTest::SetNextUrlAfterSection(pipeline, next_url, 0, end_offset_nanosec, length_nanosec);
-  GstEnginePipelineTest::ProbeBufferUntil(pipeline, length_nanosec);
-  EXPECT_EQ(1, track_ended);
+  EXPECT_FALSE(GstEnginePipelineTest::SectionEndsWithBufferUntil(pipeline, length_nanosec));
 
   // The next song starts later in its file.
   GstEnginePipelineTest::SetNextUrlAfterSection(pipeline, next_url, 5 * kNsecPerSec, end_offset_nanosec, length_nanosec);
-  GstEnginePipelineTest::ProbeBufferUntil(pipeline, length_nanosec);
-  EXPECT_EQ(2, track_ended);
+  EXPECT_TRUE(GstEnginePipelineTest::SectionEndsWithBufferUntil(pipeline, length_nanosec));
 
   // There is another section after the current section.
   GstEnginePipelineTest::SetNextUrlAfterSection(pipeline, next_url, 0, end_offset_nanosec, end_offset_nanosec + 2 * kNsecPerSec);
-  GstEnginePipelineTest::ProbeBufferUntil(pipeline, length_nanosec);
-  EXPECT_EQ(3, track_ended);
+  EXPECT_TRUE(GstEnginePipelineTest::SectionEndsWithBufferUntil(pipeline, length_nanosec));
+
+}
+
+// Regression test: the end of a CUE section was cut off when the next song wasn't the next section of the same file, the track was ended when the last audio was still in the pipeline and the audio device.
+TEST(GstEnginePipelineTest, SectionIsPlayedToItsEnd) {
+
+  InitializeGStreamer();
+
+  // The end of the section is inside a buffer.
+  constexpr qint64 kEndOffsetMsec = 437;
+  constexpr qint64 kSeekMsec = 200;
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  for (const bool playbin3 : {false, true}) {
+    SCOPED_TRACE(playbin3);
+    GstEnginePipelineTest::SinkStream sink_stream;
+    GstEnginePipeline pipeline;
+    pipeline.set_output_device(u"fakesink"_s, QVariant());
+    pipeline.set_playbin3_enabled(playbin3);
+    pipeline.set_device_warmup_duration_ms(0, 0);
+    QString error;
+    ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, kEndOffsetMsec * kNsecPerMsec, 0.0, error)) << error.toStdString();
+    GstEnginePipelineTest::SyncAudioSink(pipeline);
+    GstEnginePipelineTest::WatchSinkStream(pipeline, sink_stream);
+    int track_ended = 0;
+    QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&track_ended, &sink_stream](const int pipeline_id, const bool has_next_track) {
+      Q_UNUSED(pipeline_id)
+      EXPECT_FALSE(has_next_track);
+      EXPECT_TRUE(sink_stream.eos);
+      ++track_ended;
+    });
+
+    pipeline.Play(false, 0);
+    ASSERT_TRUE(WaitFor([&track_ended]() { return track_ended > 0; }));
+    const quint64 rate = GstEnginePipelineTest::SinkRate(pipeline);
+    ASSERT_GT(rate, 0U);
+    EXPECT_NEAR(static_cast<double>(kEndOffsetMsec) / 1000.0, static_cast<double>(sink_stream.frames) / static_cast<double>(rate), 0.001);
+
+    // Seeking back continues the stream, which was held at the end of the section.
+    ProcessEventsFor(100);
+    track_ended = 0;
+    EXPECT_TRUE(pipeline.Seek(kSeekMsec * kNsecPerMsec));
+    ASSERT_TRUE(WaitFor([&track_ended]() { return track_ended > 0; }));
+    EXPECT_NEAR(static_cast<double>(kEndOffsetMsec - kSeekMsec) / 1000.0, static_cast<double>(sink_stream.frames) / static_cast<double>(rate), 0.001);
+  }
 
 }
 

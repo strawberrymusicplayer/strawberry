@@ -190,6 +190,7 @@ class GstEnginePipeline : public QObject {
 
   static GstPadProbeReturn UpstreamEventsProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstPadProbeReturn StreamStartProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
+  static GstPadProbeReturn SectionEndProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstPadProbeReturn BufferProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static void ElementAddedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self);
   static void ElementRemovedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self);
@@ -392,6 +393,7 @@ class GstEnginePipeline : public QObject {
   std::atomic<bool> next_uri_reset_;
 
   std::atomic<bool> next_uri_eos_manufactured_;
+  std::atomic<bool> section_ended_;
 
   mutable QMutex mutex_volume_;
   std::atomic<bool> volume_set_;
@@ -425,6 +427,7 @@ class GstEnginePipeline : public QObject {
   std::optional<gulong> upstream_events_probe_cb_id_;
   std::optional<gulong> stream_start_probe_cb_id_;
   std::optional<gulong> buffer_probe_cb_id_;
+  std::optional<gulong> section_end_probe_cb_id_;
   std::optional<gulong> element_added_cb_id_;
   std::optional<gulong> element_removed_cb_id_;
   std::optional<gulong> notify_source_cb_id_;

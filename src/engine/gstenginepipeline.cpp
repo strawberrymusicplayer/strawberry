@@ -219,6 +219,7 @@ GstEnginePipeline::GstEnginePipeline(QObject *parent)
       next_uri_need_reset_(false),
       next_uri_reset_(false),
       next_uri_eos_manufactured_(false),
+      section_ended_(false),
       volume_set_(false),
       volume_internal_(-1.0),
       volume_percent_(100),
@@ -565,9 +566,13 @@ void GstEnginePipeline::DisconnectCallbacks() {
       GstPad *pad = gst_element_get_static_pad(bufferprobe_, "src");
       if (pad) {
         gst_pad_remove_probe(pad, buffer_probe_cb_id_.value());
+        if (section_end_probe_cb_id_.has_value()) {
+          gst_pad_remove_probe(pad, section_end_probe_cb_id_.value());
+        }
         gst_object_unref(pad);
       }
       buffer_probe_cb_id_.reset();
+      section_end_probe_cb_id_.reset();
     }
 
     {
@@ -1117,6 +1122,7 @@ bool GstEnginePipeline::InitAudioBin(QString &error) {
     GstPad *pad = gst_element_get_static_pad(bufferprobe_, "src");
     if (pad) {
       buffer_probe_cb_id_ = gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, BufferProbeCallback, this, nullptr);
+      section_end_probe_cb_id_ = gst_pad_add_probe(pad, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BLOCK | GST_PAD_PROBE_TYPE_BUFFER), SectionEndProbeCallback, this, nullptr);
       gst_object_unref(pad);
     }
   }
@@ -1619,6 +1625,56 @@ GstPadProbeReturn GstEnginePipeline::StreamStartProbeCallback(GstPad *pad, GstPa
 
 }
 
+// Ends the track at the end of the current section, when playback doesn't continue in the same stream.
+// The audio before the end is still in the elements and the audio device after this, so an EOS is sent after it, and the track is ended when the EOS message is received, otherwise the end of the track is cut off.
+// This is a blocking probe, returning GST_PAD_PROBE_OK holds the stream here until a seek or until the pipeline is stopped, otherwise the rest of the file is read as fast as possible.
+GstPadProbeReturn GstEnginePipeline::SectionEndProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self) {
+
+  GstEnginePipeline *instance = reinterpret_cast<GstEnginePipeline*>(self);
+
+  GstBuffer *buffer = gst_pad_probe_info_get_buffer(info);
+  if (!buffer) return GST_PAD_PROBE_PASS;
+
+  const qint64 end_offset_nanosec = instance->end_offset_nanosec_.load();
+  const GstClockTime timestamp = GST_BUFFER_PTS(buffer);
+  const GstClockTime duration = GST_BUFFER_DURATION_IS_VALID(buffer) ? GST_BUFFER_DURATION(buffer) : 0;
+  if (end_offset_nanosec <= 0 ||
+      !GST_CLOCK_TIME_IS_VALID(timestamp) ||
+      timestamp + duration <= static_cast<GstClockTime>(end_offset_nanosec) ||
+      instance->NextUrlContinuesCurrentUrl() ||
+      instance->NextUrlFollowsEndOfStream()) {
+    instance->section_ended_ = false;
+    return GST_PAD_PROBE_PASS;
+  }
+
+  // Play the part of the buffer which is before the end.
+  if (timestamp < static_cast<GstClockTime>(end_offset_nanosec)) {
+    GstAudioInfo audio_info;
+    gst_audio_info_init(&audio_info);
+    GstCaps *caps = gst_pad_get_current_caps(pad);
+    const bool audio_info_valid = caps && gst_audio_info_from_caps(&audio_info, caps);
+    if (caps) gst_caps_unref(caps);
+    if (audio_info_valid) {
+      GstSegment segment;
+      gst_segment_init(&segment, GST_FORMAT_TIME);
+      segment.stop = static_cast<guint64>(end_offset_nanosec);
+      GstBuffer *clipped_buffer = gst_audio_buffer_clip(gst_buffer_ref(buffer), &segment, GST_AUDIO_INFO_RATE(&audio_info), GST_AUDIO_INFO_BPF(&audio_info));
+      if (clipped_buffer && gst_pad_push(pad, clipped_buffer) != GST_FLOW_OK) {
+        // Stopped, seeking or failed, pushing the buffer gives the same result to the queue.
+        return GST_PAD_PROBE_PASS;
+      }
+    }
+  }
+
+  qLog(Debug) << "Pipeline" << instance->id() << "reached the end of the section";
+
+  instance->section_ended_ = true;
+  gst_pad_push_event(pad, gst_event_new_eos());
+
+  return GST_PAD_PROBE_OK;
+
+}
+
 GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self) {
 
   GstEnginePipeline *instance = reinterpret_cast<GstEnginePipeline*>(self);
@@ -1790,42 +1846,36 @@ GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProb
     gst_buffer_unref(interleaved_buf);
   }
 
-  // Calculate the end time of this buffer so we can stop playback if it's after the end time of this song.
+  // Continue with the next section when the end of this buffer is after the end of this song, SectionEndProbeCallback() ends the track when there is no next section.
   const qint64 end_offset = instance->end_offset_nanosec_.load();
-  if (end_offset > 0 && end_time > end_offset) {
-    if (instance->NextUrlContinuesCurrentUrl()) {
-      // A seek which is being submitted is for the current section, the next buffer is checked again after it.
-      std::unique_lock<QMutex> seek_section_lock(instance->mutex_seek_section_, std::try_to_lock);
-      if (!seek_section_lock.owns_lock()) {
-        return GST_PAD_PROBE_OK;
-      }
-
-      // The "next" song is actually the next segment of this file - so cheat and keep on playing, but just tell the Engine we've moved on.
-      // Promote next URL+offset to current under both locks so observers see a consistent (URL, offset) pair.
-      {
-        QMutexLocker lock_url(&instance->mutex_url_);
-        QMutexLocker lock_next_url(&instance->mutex_next_url_);
-        instance->beginning_offset_nanosec_.store(instance->next_beginning_offset_nanosec_.load());
-        instance->end_offset_nanosec_.store(instance->next_end_offset_nanosec_.load());
-        instance->next_media_url_.clear();
-        instance->next_stream_url_.clear();
-        instance->next_gst_url_.clear();
-        instance->next_beginning_offset_nanosec_.store(0);
-        instance->next_end_offset_nanosec_.store(0);
-        ++instance->track_changes_;
-      }
-
-      // The stream continues, so there is no stream start which ends the transition.
-      instance->gapless_transition_ = false;
-
-      // GstEngine will try to seek to the start of the new section, but we're already there so ignore it.
-      instance->ignore_next_seek_ = true;
-      Q_EMIT instance->EndOfStreamReached(instance->id(), true);
+  if (end_offset > 0 && end_time > end_offset && instance->NextUrlContinuesCurrentUrl()) {
+    // A seek which is being submitted is for the current section, the next buffer is checked again after it.
+    std::unique_lock<QMutex> seek_section_lock(instance->mutex_seek_section_, std::try_to_lock);
+    if (!seek_section_lock.owns_lock()) {
+      return GST_PAD_PROBE_OK;
     }
-    else if (!instance->NextUrlFollowsEndOfStream()) {
-      // There's no next song
-      Q_EMIT instance->EndOfStreamReached(instance->id(), false);
+
+    // The "next" song is actually the next segment of this file - so cheat and keep on playing, but just tell the Engine we've moved on.
+    // Promote next URL+offset to current under both locks so observers see a consistent (URL, offset) pair.
+    {
+      QMutexLocker lock_url(&instance->mutex_url_);
+      QMutexLocker lock_next_url(&instance->mutex_next_url_);
+      instance->beginning_offset_nanosec_.store(instance->next_beginning_offset_nanosec_.load());
+      instance->end_offset_nanosec_.store(instance->next_end_offset_nanosec_.load());
+      instance->next_media_url_.clear();
+      instance->next_stream_url_.clear();
+      instance->next_gst_url_.clear();
+      instance->next_beginning_offset_nanosec_.store(0);
+      instance->next_end_offset_nanosec_.store(0);
+      ++instance->track_changes_;
     }
+
+    // The stream continues, so there is no stream start which ends the transition.
+    instance->gapless_transition_ = false;
+
+    // GstEngine will try to seek to the start of the new section, but we're already there so ignore it.
+    instance->ignore_next_seek_ = true;
+    Q_EMIT instance->EndOfStreamReached(instance->id(), true);
   }
 
   return GST_PAD_PROBE_OK;
@@ -2132,7 +2182,7 @@ void GstEnginePipeline::ElementMessageReceived(GstMessage *msg) {
     if (!forwarded_msg) return;
     const bool eos = GST_MESSAGE_TYPE(forwarded_msg) == GST_MESSAGE_EOS;
     gst_message_unref(forwarded_msg);
-    if (eos && EndingTrackBeforeNextUrl()) {
+    if (eos && (EndingTrackBeforeNextUrl() || section_ended_.load())) {
       Q_EMIT EndOfStreamReached(id(), false);
     }
     return;
@@ -2578,8 +2628,8 @@ void GstEnginePipeline::BufferingMessageReceived(GstMessage *msg) {
   int percent = 0;
   gst_message_parse_buffering(msg, &percent);
 
-  // The queue runs empty before the track is ended, pausing would stop that.
-  if (percent < 100 && EndingTrackBeforeNextUrl()) {
+  // The queue runs empty before the track is ended, or it's not read anymore after the end of the section, pausing would stop that.
+  if (percent < 100 && (EndingTrackBeforeNextUrl() || section_ended_.load())) {
     return;
   }
 
