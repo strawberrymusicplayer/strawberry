@@ -65,6 +65,8 @@ class GstEnginePipeline : public QObject {
   explicit GstEnginePipeline(QObject *parent = nullptr);
   ~GstEnginePipeline() override;
 
+  static void SetSourceProperties(GstElement *source, const QString &source_device, const bool strict_ssl_enabled, const QString &proxy_address, const bool proxy_authentication, const QString &proxy_user, const QString &proxy_pass);
+
   bool event(QEvent *e) override;
 
   int id() const { return id_.load(); }

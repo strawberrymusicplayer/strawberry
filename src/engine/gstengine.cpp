@@ -119,6 +119,9 @@ GstEngine::GstEngine(SharedPtr<TaskManager> task_manager, QObject *parent)
       scope_chunks_(0),
       discovery_finished_cb_id_(-1),
       discovery_discovered_cb_id_(-1),
+      discovery_source_setup_cb_id_(-1),
+      discovery_strict_ssl_enabled_(false),
+      discovery_proxy_authentication_(false),
       delayed_state_(State::Empty),
       delayed_state_pause_(false),
       delayed_state_offset_nanosec_(0),
@@ -149,6 +152,9 @@ GstEngine::~GstEngine() {
     }
     if (discovery_finished_cb_id_ != -1) {
       g_signal_handler_disconnect(G_OBJECT(discoverer_), static_cast<gulong>(discovery_finished_cb_id_));
+    }
+    if (discovery_source_setup_cb_id_ != -1) {
+      g_signal_handler_disconnect(G_OBJECT(discoverer_), static_cast<gulong>(discovery_source_setup_cb_id_));
     }
 
     gst_discoverer_stop(discoverer_);
@@ -220,12 +226,7 @@ void GstEngine::StartPreloading(const QUrl &media_url, const QUrl &stream_url, c
       current_pipeline_->SetSourceDevice(gst_url.source_device);
     }
     current_pipeline_->PrepareNextUrl(media_url, stream_url, gst_url.url, beginning_offset_nanosec, force_stop_at_end ? end_offset_nanosec : 0);
-    // Add request to discover the stream
-    if (discoverer_ && media_url.scheme() != u"spotify"_s) {
-      if (!gst_discoverer_discover_uri_async(discoverer_, gst_url.url.constData())) {
-        qLog(Error) << "Failed to start stream discovery for" << Utilities::UrlForLog(gst_url.url);
-      }
-    }
+    DiscoverStream(media_url, gst_url);
   }
 
 }
@@ -301,16 +302,12 @@ bool GstEngine::Load(const QUrl &media_url, const QUrl &stream_url, const Engine
     if (discoverer_) {
       discovery_discovered_cb_id_ = static_cast<int>(CHECKED_GCONNECT(G_OBJECT(discoverer_), "discovered", &StreamDiscovered, this));
       discovery_finished_cb_id_ = static_cast<int>(CHECKED_GCONNECT(G_OBJECT(discoverer_), "finished", &StreamDiscoveryFinished, this));
+      discovery_source_setup_cb_id_ = static_cast<int>(CHECKED_GCONNECT(G_OBJECT(discoverer_), "source-setup", &DiscovererSourceSetup, this));
       gst_discoverer_start(discoverer_);
     }
   }
 
-  // Add request to discover the stream
-  if (discoverer_ && media_url.scheme() != u"spotify"_s) {
-    if (!gst_discoverer_discover_uri_async(discoverer_, gst_url.url.constData())) {
-      qLog(Error) << "Failed to start stream discovery for" << Utilities::UrlForLog(gst_url.url);
-    }
-  }
+  DiscoverStream(media_url, gst_url);
 
   return true;
 
@@ -1232,6 +1229,41 @@ void GstEngine::UpdateScope(const int chunk_length) {
     latest_buffer_ = nullptr;
     buffer_format_.clear();
   }
+
+}
+
+// The settings are copied for DiscovererSourceSetup(), which is not always called from the thread of the engine.
+void GstEngine::DiscoverStream(const QUrl &media_url, const GstUrl &gst_url) {
+
+  if (!discoverer_ || media_url.scheme() == u"spotify"_s) return;
+
+  {
+    QMutexLocker locker(&mutex_discovery_source_);
+    // A CD track can still be waiting to be discovered, so the device is kept for other streams.
+    if (gst_url.url.startsWith("cdda:")) {
+      discovery_source_device_ = gst_url.source_device;
+    }
+    discovery_strict_ssl_enabled_ = strict_ssl_enabled_;
+    discovery_proxy_address_ = proxy_address_;
+    discovery_proxy_authentication_ = proxy_authentication_;
+    discovery_proxy_user_ = proxy_user_;
+    discovery_proxy_pass_ = proxy_pass_;
+  }
+
+  if (!gst_discoverer_discover_uri_async(discoverer_, gst_url.url.constData())) {
+    qLog(Error) << "Failed to start stream discovery for" << Utilities::UrlForLog(gst_url.url);
+  }
+
+}
+
+void GstEngine::DiscovererSourceSetup(GstDiscoverer *discoverer, GstElement *source, gpointer self) {
+
+  Q_UNUSED(discoverer)
+
+  GstEngine *instance = reinterpret_cast<GstEngine*>(self);
+
+  QMutexLocker locker(&instance->mutex_discovery_source_);
+  GstEnginePipeline::SetSourceProperties(source, instance->discovery_source_device_, instance->discovery_strict_ssl_enabled_, instance->discovery_proxy_address_, instance->discovery_proxy_authentication_, instance->discovery_proxy_user_, instance->discovery_proxy_pass_);
 
 }
 

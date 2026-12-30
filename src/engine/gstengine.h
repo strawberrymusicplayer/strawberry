@@ -36,6 +36,7 @@
 #include <QByteArray>
 #include <QList>
 #include <QMap>
+#include <QMutex>
 #include <QString>
 #include <QUrl>
 
@@ -143,6 +144,8 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
 
   void UpdateScope(int chunk_length);
 
+  void DiscoverStream(const QUrl &media_url, const GstUrl &gst_url);
+  static void DiscovererSourceSetup(GstDiscoverer *discoverer, GstElement *source, gpointer self);
   static void StreamDiscovered(GstDiscoverer *discoverer, GstDiscovererInfo *info, GError *error, gpointer self);
   void StreamDiscoveredMetadata(const QByteArray &discovered_url, EngineMetadata engine_metadata);
   static void StreamDiscoveryFinished(GstDiscoverer *discoverer, gpointer self);
@@ -194,6 +197,15 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
 
   int discovery_finished_cb_id_;
   int discovery_discovered_cb_id_;
+  int discovery_source_setup_cb_id_;
+
+  QMutex mutex_discovery_source_;
+  QString discovery_source_device_;
+  bool discovery_strict_ssl_enabled_;
+  QString discovery_proxy_address_;
+  bool discovery_proxy_authentication_;
+  QString discovery_proxy_user_;
+  QString discovery_proxy_pass_;
 
   State delayed_state_;
   bool delayed_state_pause_;

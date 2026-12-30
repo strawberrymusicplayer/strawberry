@@ -1285,22 +1285,14 @@ void GstEnginePipeline::PauseDecodebin3(GstElement *playbin) {
 
 }
 
-void GstEnginePipeline::SourceSetupCallback(GstElement *playbin, GstElement *source, gpointer self) {
+// Also used by GstEngine for the stream discoverer, so the stream is opened in the same way as for playback.
+void GstEnginePipeline::SetSourceProperties(GstElement *source, const QString &source_device, const bool strict_ssl_enabled, const QString &proxy_address, const bool proxy_authentication, const QString &proxy_user, const QString &proxy_pass) {
 
-  GstEnginePipeline *instance = reinterpret_cast<GstEnginePipeline*>(self);
-
-  qLog(Debug) << "Pipeline" << instance->id() << "source-setup, source element is" << G_OBJECT_TYPE_NAME(source);
-
-  PauseDecodebin3(playbin);
-
-  {
-    QMutexLocker l(&instance->mutex_source_device_);
-    if (g_object_class_find_property(G_OBJECT_GET_CLASS(source), "device") && !instance->source_device().isEmpty()) {
-      // Gstreamer is not able to handle device in URL (referring to Gstreamer documentation, this might be added in the future).
-      // Despite that, for now we include device inside URL: we decompose it during Init and set device here, when this callback is called.
-      qLog(Debug) << "Setting device";
-      g_object_set(source, "device", instance->source_device().toLocal8Bit().constData(), nullptr);
-    }
+  if (!source_device.isEmpty() && g_object_class_find_property(G_OBJECT_GET_CLASS(source), "device")) {
+    // Gstreamer is not able to handle device in URL (referring to Gstreamer documentation, this might be added in the future).
+    // Despite that, for now we include device inside URL: we decompose it during Init and set device here, when this callback is called.
+    qLog(Debug) << "Setting device";
+    g_object_set(source, "device", source_device.toLocal8Bit().constData(), nullptr);
   }
 
   if (g_object_class_find_property(G_OBJECT_GET_CLASS(source), "user-agent")) {
@@ -1310,8 +1302,8 @@ void GstEnginePipeline::SourceSetupCallback(GstElement *playbin, GstElement *sou
   }
 
   if (g_object_class_find_property(G_OBJECT_GET_CLASS(source), "ssl-strict")) {
-    qLog(Debug) << "Turning" << (instance->strict_ssl_enabled_.load() ? "on" : "off") << "strict SSL";
-    g_object_set(source, "ssl-strict", instance->strict_ssl_enabled_.load() ? TRUE : FALSE, nullptr);
+    qLog(Debug) << "Turning" << (strict_ssl_enabled ? "on" : "off") << "strict SSL";
+    g_object_set(source, "ssl-strict", strict_ssl_enabled ? TRUE : FALSE, nullptr);
   }
 
   if (g_object_class_find_property(G_OBJECT_GET_CLASS(source), "automatic-redirect")) {
@@ -1319,20 +1311,33 @@ void GstEnginePipeline::SourceSetupCallback(GstElement *playbin, GstElement *sou
     g_object_set(source, "automatic-redirect", TRUE, nullptr);
   }
 
-  {
-    QMutexLocker l(&instance->mutex_proxy_);
-    if (!instance->proxy_address_.isEmpty() && g_object_class_find_property(G_OBJECT_GET_CLASS(source), "proxy")) {
-      qLog(Debug) << "Setting proxy to" << instance->proxy_address_;
-      g_object_set(source, "proxy", instance->proxy_address_.toUtf8().constData(), nullptr);
-      if (instance->proxy_authentication_ &&
-          g_object_class_find_property(G_OBJECT_GET_CLASS(source), "proxy-id") &&
-          g_object_class_find_property(G_OBJECT_GET_CLASS(source), "proxy-pw") &&
-          !instance->proxy_user_.isEmpty() &&
-          !instance->proxy_pass_.isEmpty())
-      {
-        g_object_set(source, "proxy-id", instance->proxy_user_.toUtf8().constData(), "proxy-pw", instance->proxy_pass_.toUtf8().constData(), nullptr);
-      }
+  if (!proxy_address.isEmpty() && g_object_class_find_property(G_OBJECT_GET_CLASS(source), "proxy")) {
+    qLog(Debug) << "Setting proxy to" << proxy_address;
+    g_object_set(source, "proxy", proxy_address.toUtf8().constData(), nullptr);
+    if (proxy_authentication &&
+        g_object_class_find_property(G_OBJECT_GET_CLASS(source), "proxy-id") &&
+        g_object_class_find_property(G_OBJECT_GET_CLASS(source), "proxy-pw") &&
+        !proxy_user.isEmpty() &&
+        !proxy_pass.isEmpty())
+    {
+      g_object_set(source, "proxy-id", proxy_user.toUtf8().constData(), "proxy-pw", proxy_pass.toUtf8().constData(), nullptr);
     }
+  }
+
+}
+
+void GstEnginePipeline::SourceSetupCallback(GstElement *playbin, GstElement *source, gpointer self) {
+
+  GstEnginePipeline *instance = reinterpret_cast<GstEnginePipeline*>(self);
+
+  qLog(Debug) << "Pipeline" << instance->id() << "source-setup, source element is" << G_OBJECT_TYPE_NAME(source);
+
+  PauseDecodebin3(playbin);
+
+  {
+    QMutexLocker locker_source_device(&instance->mutex_source_device_);
+    QMutexLocker locker_proxy(&instance->mutex_proxy_);
+    SetSourceProperties(source, instance->source_device_, instance->strict_ssl_enabled_.load(), instance->proxy_address_, instance->proxy_authentication_, instance->proxy_user_, instance->proxy_pass_);
   }
 
 #ifdef HAVE_SPOTIFY

@@ -102,6 +102,13 @@ class GstEngineTest {
   static bool HasFadedOutToPause(const GstEngine &engine) { return engine.has_faded_out_to_pause_; }
   // Finishes the fade out to pause like when the fader finished.
   static void FinishFadeoutPause(GstEngine &engine) { engine.FadeoutPauseFinished(); }
+  static void SetNetworkSettings(GstEngine &engine, const bool strict_ssl_enabled, const QString &proxy_address, const QString &proxy_user, const QString &proxy_pass) {
+    engine.strict_ssl_enabled_ = strict_ssl_enabled;
+    engine.proxy_address_ = proxy_address;
+    engine.proxy_authentication_ = !proxy_user.isEmpty();
+    engine.proxy_user_ = proxy_user;
+    engine.proxy_pass_ = proxy_pass;
+  }
   static GstDiscoverer *Discoverer(const GstEngine &engine) { return engine.discoverer_; }
   // Sets the state like a state changed message does, the test file would finish playing before it could be paused.
   static void SetPipelinePlaying(GstEngine &engine) { engine.current_pipeline_->current_state_ = GST_STATE_PLAYING; }
@@ -680,6 +687,65 @@ TEST_F(GstEngineFadingTest, AboutToFinishOfReplacedPipelineIsIgnored) {
 }
 
 // Fading out needs the pipeline to be built while fading was enabled.
+// Regression test: the stream discoverer ignored the proxy and strict SSL settings, so it connected directly, and failed for servers which can be played.
+TEST_F(GstEngineFadingTest, DiscovererUsesNetworkSettings) {
+
+  GstElement *source = gst_element_factory_make("souphttpsrc", nullptr);
+  if (!source) {
+    GTEST_SKIP() << "souphttpsrc is not available";
+  }
+  gst_object_ref_sink(source);
+  const auto cleanup = qScopeGuard([source]() { gst_object_unref(source); });
+
+  for (const bool strict_ssl_enabled : {false, true}) {
+    GstEngineTest::SetNetworkSettings(*engine_, strict_ssl_enabled, u"127.0.0.1:3128"_s, u"user"_s, u"pass"_s);
+    ASSERT_TRUE(Load());
+    ASSERT_NE(nullptr, GstEngineTest::Discoverer(*engine_));
+
+    g_signal_emit_by_name(GstEngineTest::Discoverer(*engine_), "source-setup", source);
+
+    gboolean strict_ssl = FALSE;
+    gchar *proxy = nullptr;
+    gchar *proxy_user = nullptr;
+    gchar *proxy_pass = nullptr;
+    g_object_get(source, "ssl-strict", &strict_ssl, "proxy", &proxy, "proxy-id", &proxy_user, "proxy-pw", &proxy_pass, nullptr);
+    EXPECT_EQ(strict_ssl_enabled, strict_ssl == TRUE);
+    EXPECT_TRUE(QByteArray(proxy).contains("127.0.0.1:3128")) << QByteArray(proxy).toStdString();
+    EXPECT_STREQ("user", proxy_user);
+    EXPECT_STREQ("pass", proxy_pass);
+    g_free(proxy);
+    g_free(proxy_user);
+    g_free(proxy_pass);
+  }
+
+}
+
+// Regression test: the stream discoverer always used the default CD device, also when the CD is in another one.
+TEST_F(GstEngineFadingTest, DiscovererUsesCDDevice) {
+
+  GstElement *source = gst_element_factory_make("cdiocddasrc", nullptr);
+  if (!source) {
+    source = gst_element_factory_make("cdparanoiasrc", nullptr);
+  }
+  if (!source) {
+    GTEST_SKIP() << "There is no CD source available";
+  }
+  gst_object_ref_sink(source);
+  const auto cleanup = qScopeGuard([source]() { gst_object_unref(source); });
+
+  url_ = QUrl(u"cdda:///dev/strawberry-test/1"_s);
+  ASSERT_TRUE(Load());
+  ASSERT_NE(nullptr, GstEngineTest::Discoverer(*engine_));
+
+  g_signal_emit_by_name(GstEngineTest::Discoverer(*engine_), "source-setup", source);
+
+  gchar *device = nullptr;
+  g_object_get(source, "device", &device, nullptr);
+  EXPECT_STREQ("/dev/strawberry-test", device);
+  g_free(device);
+
+}
+
 // Regression test: a missing plugin always stopped playback, also when it's set to continue with the next song on errors.
 TEST_F(GstEngineFadingTest, MissingPluginIsAnErrorForTheSong) {
 
