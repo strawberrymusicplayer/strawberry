@@ -116,6 +116,7 @@ GstEngine::GstEngine(SharedPtr<TaskManager> task_manager, QObject *parent)
       scope_chunk_(0),
       have_new_buffer_(false),
       scope_chunks_(0),
+      scope_pipeline_id_(-1),
       discovery_finished_cb_id_(-1),
       discovery_discovered_cb_id_(-1),
       discovery_source_setup_cb_id_(-1),
@@ -620,9 +621,22 @@ qint64 GstEngine::length_nanosec() const {
 }
 
 // The buffers are received before the audio device plays them, so a buffer is used when it's heard.
+// The scope is silent until the first buffer of a new pipeline is heard, otherwise the end of the previous track would be shown until then.
 const EngineBase::Scope &GstEngine::scope(const int chunk_length) {
 
-  if (!scope_buffers_.isEmpty() && (!current_pipeline_ || current_pipeline_->id() != scope_buffers_.constFirst().pipeline_id)) {
+  const int pipeline_id = current_pipeline_ ? current_pipeline_->id() : -1;
+  if (pipeline_id != scope_pipeline_id_) {
+    scope_pipeline_id_ = pipeline_id;
+    if (latest_buffer_) {
+      gst_buffer_unref(latest_buffer_);
+      latest_buffer_ = nullptr;
+    }
+    buffer_format_.clear();
+    have_new_buffer_ = false;
+    std::fill(scope_.begin(), scope_.end(), static_cast<Scope::value_type>(0));
+  }
+
+  if (!scope_buffers_.isEmpty() && pipeline_id != scope_buffers_.constFirst().pipeline_id) {
     ClearScopeBuffers();
   }
 

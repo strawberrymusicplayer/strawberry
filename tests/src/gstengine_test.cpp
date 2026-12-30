@@ -1479,6 +1479,48 @@ TEST_F(GstEngineFadingTest, ScopeContinuesWithNextBuffers) {
 
 }
 
+// Regression test: the scope kept the samples of the previous track until the first audio of the next track was heard, so the analyzer showed the end of the previous track.
+TEST_F(GstEngineFadingTest, ScopeIsSilentUntilNextTrackIsHeard) {
+
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(GstEngineTest::WaitForPreroll(*engine_));
+  QCoreApplication::processEvents();
+  GstEngineTest::ClearScopeBuffers(*engine_);
+
+  // The buffer has more chunks which are not used yet.
+  constexpr int kChunkLengthMsec = 40;
+  constexpr GstClockTime kDuration = 400 * GST_MSECOND;
+  const QList<int16_t> samples(40000, 1);
+  GstEngineTest::SetRunningTime(*engine_, GST_SECOND);
+  GstEngineTest::AddScopeBuffer(*engine_, samples, GST_SECOND, kDuration);
+  EXPECT_EQ(1, engine_->scope(kChunkLengthMsec).front());
+
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(GstEngineTest::WaitForPreroll(*engine_));
+  QCoreApplication::processEvents();
+  GstEngineTest::ClearScopeBuffers(*engine_);
+
+  // The first buffer of the next track is waiting in the buffer of the audio device.
+  GstEngineTest::SetRunningTime(*engine_, 0);
+  GstEngineTest::AddScopeBuffer(*engine_, QList<int16_t>(40000, 2), 200 * GST_MSECOND, kDuration);
+  for (int i = 0; i < 3; ++i) {
+    const EngineBase::Scope scope = engine_->scope(kChunkLengthMsec);
+    ASSERT_EQ(static_cast<size_t>(EngineBase::kScopeSize), scope.size());
+    EXPECT_EQ(scope.size(), static_cast<size_t>(std::count(scope.cbegin(), scope.cend(), 0)));
+  }
+  EXPECT_EQ(1, GstEngineTest::ScopeBuffers(*engine_));
+
+  GstEngineTest::SetRunningTime(*engine_, 200 * GST_MSECOND);
+  EXPECT_EQ(2, engine_->scope(kChunkLengthMsec).front());
+
+  // The scope is kept between two buffers of the same track.
+  GstEngineTest::SetRunningTime(*engine_, 610 * GST_MSECOND);
+  for (int i = 0; i < 20; ++i) {
+    EXPECT_EQ(2, engine_->scope(kChunkLengthMsec).front());
+  }
+
+}
+
 // The scope is not used while the analyzer is hidden.
 TEST_F(GstEngineFadingTest, ScopeBuffersAreLimitedWithoutAnalyzer) {
 

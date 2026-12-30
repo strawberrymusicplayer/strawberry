@@ -213,6 +213,7 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   int scope_chunk_;
   bool have_new_buffer_;
   int scope_chunks_;
+  int scope_pipeline_id_;
   QString buffer_format_;
 
   int discovery_finished_cb_id_;
