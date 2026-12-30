@@ -65,6 +65,7 @@ StreamingCollectionViewContainer::StreamingCollectionViewContainer(QWidget *pare
 
 StreamingCollectionViewContainer::~StreamingCollectionViewContainer() { delete ui_; }
 
+// Sets up the view and the filter for the collection model.
 void StreamingCollectionViewContainer::Init(CollectionModel *collection_model, CollectionFilter *collection_filter, const QString &settings_group, const QString &settings_prefix, const bool favorite) {
 
   ui_->stacked->setCurrentWidget(ui_->streamingcollection_page);
@@ -97,6 +98,7 @@ void StreamingCollectionViewContainer::FocusSearchField() {
   ui_->filter_widget->FocusSearchField();
 }
 
+// Shows the progress of retrieving the collection.
 void StreamingCollectionViewContainer::ShowProgress() {
 
   ui_->status->clear();
@@ -107,6 +109,7 @@ void StreamingCollectionViewContainer::ShowProgress() {
 
 }
 
+// Shows the collection after retrieving it, or after aborting.
 void StreamingCollectionViewContainer::ShowCollection() {
 
   ui_->progressbar->setValue(0);
@@ -115,6 +118,7 @@ void StreamingCollectionViewContainer::ShowCollection() {
 
 }
 
+// Shows an error from retrieving the collection.
 void StreamingCollectionViewContainer::ShowError(const QString &error) {
 
   ui_->status->setText(error);

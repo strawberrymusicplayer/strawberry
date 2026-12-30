@@ -28,10 +28,8 @@ class PlatformInterface {
   explicit PlatformInterface();
   virtual ~PlatformInterface();
 
-  // Called when the application should show itself.
   virtual void Activate() = 0;
   virtual bool LoadUrl(const QString &url) = 0;
-  // Called when the application should shut down and quit, like with the quit action.
   virtual void Exit() = 0;
 
  private:

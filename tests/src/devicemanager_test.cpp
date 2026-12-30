@@ -44,6 +44,8 @@
 #include <QSemaphore>
 #include <QThreadPool>
 #include <QSignalSpy>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QString>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -59,6 +61,7 @@
 #include "core/taskmanager.h"
 #include "covermanager/albumcoverloader.h"
 #include "collection/collectionbackend.h"
+#include "collection/collectiondirectory.h"
 #include "collection/collectionmodel.h"
 #include "device/connecteddevice.h"
 #include "device/devicedatabasebackend.h"
@@ -158,6 +161,7 @@ class EventsLister : public TestLister {
 class TestDevice : public ConnectedDevice {
  public:
   using ConnectedDevice::ConnectedDevice;
+  using ConnectedDevice::InitBackendDirectory;
 
   bool Init() override { return true; }
   bool CopyToStorage(const CopyJob &job, QString &error_text) override {
@@ -962,6 +966,46 @@ TEST_F(DeviceManagerTest, FailedDeviceIsRemovedFromDatabaseWhenDeviceManagerIsDe
   device_manager_.reset();
 
   EXPECT_EQ(1, DevicesInDatabase());
+
+}
+
+// Regression test: when the path of a device mounted at another path could not be changed, the directory was loaded with the old path, which doesn't exist anymore, so the watcher deleted all the songs.
+TEST_F(DeviceManagerTest, DirectoryIsNotLoadedWhenPathCouldNotBeChanged) {
+
+  const SharedPtr<TestDevice> device = ConnectTestDevice();
+  ASSERT_TRUE(device);
+  device->InitBackendDirectory(u"/mnt/old"_s, true);
+  ASSERT_EQ(1, device->backend()->GetAllDirectories().count());
+
+  // Changing the directory violates a deferred foreign key, which is only checked by the commit.
+  {
+    QSqlDatabase db(database_->Connect());
+    QSqlQuery q(db);
+    ASSERT_TRUE(q.exec(u"PRAGMA foreign_keys = ON"_s));
+    ASSERT_TRUE(q.exec(u"CREATE TABLE commit_parent (id INTEGER PRIMARY KEY)"_s));
+    ASSERT_TRUE(q.exec(u"CREATE TABLE commit_child (parent_id INTEGER REFERENCES commit_parent(id) DEFERRABLE INITIALLY DEFERRED)"_s));
+    ASSERT_TRUE(q.exec(u"CREATE TRIGGER fail_commit AFTER UPDATE ON device_1_directories BEGIN INSERT INTO commit_child (parent_id) VALUES (1); END"_s));
+  }
+
+  // The watcher scans the directories which are added.
+  QSignalSpy spy(&*device->backend(), &CollectionBackend::DirectoryAdded);
+  device->InitBackendDirectory(u"/mnt/new"_s, false);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(0, spy.count());
+  ASSERT_EQ(1, device->backend()->GetAllDirectories().count());
+  EXPECT_EQ(u"/mnt/old"_s, device->backend()->GetAllDirectories().constFirst().path);
+
+  // The path is changed the next time the device is connected.
+  {
+    QSqlDatabase db(database_->Connect());
+    QSqlQuery q(db);
+    ASSERT_TRUE(q.exec(u"DROP TRIGGER fail_commit"_s));
+  }
+  spy.clear();
+  device->InitBackendDirectory(u"/mnt/new"_s, false);
+  ASSERT_TRUE(WaitFor([&spy]() { return spy.count() > 0; }));
+  EXPECT_EQ(1, spy.count());
+  EXPECT_EQ(u"/mnt/new"_s, spy.constFirst().constFirst().value<CollectionDirectory>().path);
 
 }
 

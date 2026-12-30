@@ -31,7 +31,6 @@
 class QWidget;
 class Ui_AlbumCoverExport;
 
-// Controller for the "Export covers" dialog.
 class AlbumCoverExport : public QDialog {
   Q_OBJECT
 

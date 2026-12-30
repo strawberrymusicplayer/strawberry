@@ -245,6 +245,7 @@ void TaggerFileStream::truncate(const TagLibOffsetType length) {
 
 }
 
+// Closes the file, returns false when reading, writing or closing the file failed.
 bool TaggerFileStream::Close() {
 
   if (file_.isOpen()) {

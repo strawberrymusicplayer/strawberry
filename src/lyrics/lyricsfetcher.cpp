@@ -63,6 +63,7 @@ LyricsSearchRequest LyricsFetcher::CreateSearchRequest(const QString &effective_
 
 }
 
+// Returns the best lyrics from the providers with LyricsFetched, with synced only the best lyrics with synchronized lyrics.
 quint64 LyricsFetcher::Search(const QString &effective_albumartist, const QString &artist, const QString &album, const QString &title, const qint64 duration, const bool synced) {
 
   Request request;
@@ -76,6 +77,7 @@ quint64 LyricsFetcher::Search(const QString &effective_albumartist, const QStrin
 
 }
 
+// Searches all providers and returns all lyrics found with SearchFinished, for choosing the lyrics, with synced only the providers with synchronized lyrics.
 quint64 LyricsFetcher::SearchForLyrics(const QString &effective_albumartist, const QString &artist, const QString &album, const QString &title, const qint64 duration, const bool synced) {
 
   Request request;

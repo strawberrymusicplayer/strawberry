@@ -51,6 +51,7 @@ constexpr char kSettingsDiskCacheEnable[] = "disk_cache_enable";
 constexpr char kSettingsDiskCacheSize[] = "disk_cache_size";
 constexpr char kSettingsDiskCacheSizeUnit[] = "disk_cache_size_unit";
 constexpr int kSettingsCacheSizeDefault = 160;
+constexpr int kSettingsCacheSizeMinimumKB = 10240;
 constexpr int kSettingsDiskCacheSizeDefault = 360;
 constexpr char kSavePlayCounts[] = "save_playcounts";
 constexpr char kSaveRatings[] = "save_ratings";

@@ -61,6 +61,7 @@ bool Translations::LoadTranslation(const QString &prefix, const QString &path, c
 
 }
 
+// Returns the languages of the Strawberry translations in the paths, like de_DE for strawberry_de_DE.qm.
 QStringList Translations::AvailableLanguages(const QStringList &paths) {
 
   static const QString kPrefix = u"strawberry_"_s;
@@ -80,6 +81,8 @@ QStringList Translations::AvailableLanguages(const QStringList &paths) {
 
 }
 
+// Returns the available language for the first of the languages that has one, or an empty string.
+// The translations have a region, so a language in another region, or without a region, uses the same language in another region, like de_DE for de_AT.
 QString Translations::FindLanguage(const QStringList &languages, const QStringList &available_languages) {
 
   for (const QString &language : languages) {

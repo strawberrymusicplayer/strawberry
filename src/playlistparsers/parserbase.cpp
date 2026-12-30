@@ -39,6 +39,7 @@ using namespace Qt::Literals::StringLiterals;
 ParserBase::ParserBase(const SharedPtr<TaggerClient> tagger_client, const SharedPtr<CollectionBackendInterface> collection_backend, QObject *parent)
     : QObject(parent), tagger_client_(tagger_client), collection_backend_(collection_backend), stopped_(false) {}
 
+// Returns the URL of a relative location in a playlist which was downloaded, other locations are returned as they are.
 QString ParserBase::ResolveLocation(const QString &location) const {
 
   if (base_url_.isEmpty() || location.isEmpty() || HasUrlScheme(location)) return location;
@@ -63,6 +64,7 @@ QString ParserBase::ResolveLocation(const QString &location) const {
 
 }
 
+// Whether the location starts like a URL, which a relative path like "Tron: Legacy/01.flac" does too.
 bool ParserBase::HasUrlScheme(const QString &location) {
 
   static const QRegularExpression regex_url_schema(u"^[a-z]{2,}:"_s, QRegularExpression::CaseInsensitiveOption);
@@ -70,6 +72,7 @@ bool ParserBase::HasUrlScheme(const QString &location) {
 
 }
 
+// Whether the location is a URL, and not a relative path to an existing file which starts like a URL.
 bool ParserBase::IsUrl(const QString &location, const QDir &dir) {
 
   if (!HasUrlScheme(location)) return false;
@@ -78,6 +81,8 @@ bool ParserBase::IsUrl(const QString &location, const QDir &dir) {
 
 }
 
+// Returns the absolute path of a file in a playlist in the directory.
+// On Windows, a path without a drive is on the same drive or network share as the playlist.
 QString ParserBase::AbsoluteFilename(const QString &filename, const QDir &dir) {
 
 #ifdef Q_OS_WIN
@@ -101,6 +106,7 @@ QString ParserBase::AbsoluteFilename(const QString &filename, const QDir &dir) {
 
 }
 
+// Returns the absolute path of a local file, or an empty string if it's a URL of something else.
 QString ParserBase::LocalFilename(const QString &filename_or_url, const QDir &dir) {
 
   QString filename = filename_or_url;
@@ -194,6 +200,9 @@ void ParserBase::LoadSong(const QString &location, const qint64 beginning, const
 
 }
 
+// Loads a song.  If filename_or_url is a URL (with a scheme other than "file") then it is set on the song and the song marked as a stream.
+// Also sets the song's metadata by searching in the Collection, or loading from the file as a fallback.
+// This function should always be used when loading a playlist.
 Song ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning, const int track, const QDir &dir, const bool collection_lookup) const {
 
   Song song(Song::Source::LocalFile);
@@ -203,6 +212,7 @@ Song ParserBase::LoadSong(const QString &filename_or_url, const qint64 beginning
 
 }
 
+// Like LoadSong(), but a local file which doesn't exist is returned as a song with its path and filename, as it's inserted before the tags are loaded, so it can be played when the file is back.
 Song ParserBase::LoadSongOrMissingFile(const QString &location, const int track, const QDir &dir, const bool collection_lookup) const {
 
   const QString filename_or_url = ResolveLocation(location);
@@ -216,6 +226,7 @@ Song ParserBase::LoadSongOrMissingFile(const QString &location, const int track,
 
 }
 
+// Playlists with an entry per line can't have line breaks in a value, they're read as the end of the line.
 bool ParserBase::HasLineBreak(const QString &text) {
 
   return text.contains(u'\n') || text.contains(u'\r');
@@ -235,6 +246,8 @@ QString ParserBase::WithoutLineBreaks(const QString &text) {
 
 }
 
+// If the URL is a file:// URL then returns its path, absolute or relative to the directory depending on the path_type option.
+// Otherwise, returns the URL as is. This function should always be used when saving a playlist.
 QString ParserBase::URLOrFilename(const QUrl &url, const QDir &dir, const PlaylistSettings::PathType path_type) {
 
   if (!url.isLocalFile()) return url.toString();

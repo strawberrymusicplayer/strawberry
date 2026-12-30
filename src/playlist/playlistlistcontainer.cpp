@@ -25,6 +25,7 @@
 #include <memory>
 
 #include <QObject>
+#include <QPointer>
 #include <QWidget>
 #include <QStandardItemModel>
 #include <QAbstractItemModel>
@@ -109,13 +110,15 @@ PlaylistListContainer::PlaylistListContainer(QWidget *parent)
   proxy_->sort(0);
   ui_->tree->setModel(proxy_);
 
-  QObject::connect(ui_->tree, &PlaylistListView::ItemsSelectedChanged, this, &PlaylistListContainer::ItemsSelectedChanged);
+  QObject::connect(ui_->tree, &PlaylistListView::ItemsSelectedChanged, this, &PlaylistListContainer::UpdateActions);
+  QObject::connect(ui_->tree->selectionModel(), &QItemSelectionModel::currentChanged, this, &PlaylistListContainer::UpdateActions);
   QObject::connect(ui_->tree, &PlaylistListView::doubleClicked, this, &PlaylistListContainer::ItemDoubleClicked);
   QObject::connect(ui_->tree, &PlaylistListView::ItemMimeDataDroppedSignal, this, &PlaylistListContainer::ItemMimeDataDropped);
 
   model_->invisibleRootItem()->setData(PlaylistListModel::Type_Folder, PlaylistListModel::Role_Type);
 
   ReloadSettings();
+  UpdateActions();
 
 }
 
@@ -186,9 +189,6 @@ void PlaylistListContainer::showEvent(QShowEvent *e) {
     UpdateActiveIcon(active_playlist_id_, active_icon_);
 
   }
-
-  ui_->remove->setEnabled(ui_->tree->ItemsSelected());
-  ui_->save_playlist->setEnabled(ui_->tree->ItemsSelected());
 
   QWidget::showEvent(e);
 
@@ -351,9 +351,20 @@ void PlaylistListContainer::PlaylistPathChanged(const int id, const QString &new
 
 }
 
-void PlaylistListContainer::ItemsSelectedChanged(const bool selected) {
-  ui_->remove->setEnabled(selected);
-  ui_->save_playlist->setEnabled(selected);
+void PlaylistListContainer::UpdateActions() {
+
+  // Folders can be deleted, but only a playlist can be saved or copied, that's done for the current item.
+  const bool items_selected = ui_->tree->ItemsSelected();
+  const QModelIndex idx = ui_->tree->currentIndex();
+  const bool playlist_selected = items_selected && idx.isValid() && idx.data(PlaylistListModel::Role_Type).toInt() == PlaylistListModel::Type_Playlist;
+
+  // The buttons are disabled when their action is not visible.
+  action_remove_->setVisible(items_selected);
+  action_save_playlist_->setVisible(playlist_selected);
+#ifndef Q_OS_WIN32
+  action_copy_to_device_->setVisible(playlist_selected);
+#endif
+
 }
 
 void PlaylistListContainer::ItemDoubleClicked(const QModelIndex &proxy_idx) {
@@ -407,32 +418,38 @@ void PlaylistListContainer::CopyToDevice() {
       return;
     }
 
-    Playlist *playlist = playlist_manager_->playlist(playlist_id);
-    if (!playlist) {
-      return;
-    }
-
     QStandardItem *item = model_->PlaylistById(playlist_id);
-    QString playlist_name = item ? item->text() : tr("Playlist");
+    const QString playlist_name = item ? item->text() : tr("Playlist");
 
-    // Reuse the organize dialog, but set the detail about the playlist name
-    if (!organize_dialog_) {
-      organize_dialog_ = make_unique<OrganizeDialog>(task_manager_, tagger_client_, nullptr, this);
-      organize_dialog_->SetCollectionDirectoryModel(collection_directory_model_);
-    }
-    organize_dialog_->SetDestinationModel(device_manager_->connected_devices_model(), true);
-    organize_dialog_->SetCopy(true);
-    organize_dialog_->SetPlaylist(playlist_name);
-    if (organize_dialog_->SetSongs(playlist->GetAllSongs())) {
-      organize_dialog_->show();
-    }
-    else {
-      organize_dialog_->ShowNoSongsWarning();
-    }
+    // The saved songs have to be read first when the playlist is restoring, or could not be restored.
+    playlist_manager_->LoadSongs(playlist_id, [container = QPointer<PlaylistListContainer>(this), playlist_name](const bool success, const SongList &songs) {
+      if (container && success) container->CopySongsToDevice(playlist_name, songs);
+    });
   }
 #endif
 
 }
+
+#ifndef Q_OS_WIN32
+void PlaylistListContainer::CopySongsToDevice(const QString &playlist_name, const SongList &songs) {
+
+  // Reuse the organize dialog, but set the detail about the playlist name
+  if (!organize_dialog_) {
+    organize_dialog_ = make_unique<OrganizeDialog>(task_manager_, tagger_client_, nullptr, this);
+    organize_dialog_->SetCollectionDirectoryModel(collection_directory_model_);
+  }
+  organize_dialog_->SetDestinationModel(device_manager_->connected_devices_model(), true);
+  organize_dialog_->SetCopy(true);
+  organize_dialog_->SetPlaylist(playlist_name);
+  if (organize_dialog_->SetSongs(songs)) {
+    organize_dialog_->show();
+  }
+  else {
+    organize_dialog_->ShowNoSongsWarning();
+  }
+
+}
+#endif
 
 void PlaylistListContainer::Delete() {
 
@@ -516,12 +533,6 @@ void PlaylistListContainer::contextMenuEvent(QContextMenuEvent *e) {
     menu_->addAction(action_copy_to_device_);
 #endif
   }
-
-  action_remove_->setVisible(ui_->tree->ItemsSelected());
-  action_save_playlist_->setVisible(ui_->tree->ItemsSelected());
-#ifndef Q_OS_WIN32
-  action_copy_to_device_->setVisible(ui_->tree->ItemsSelected());
-#endif
 
   menu_->popup(e->globalPos());
 

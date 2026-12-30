@@ -139,6 +139,7 @@ void MergedProxyModel::DeleteAllMappings() {
   p_->DeleteAllMappings();
 }
 
+// Make another model appear as a child of the given item in the source model.
 void MergedProxyModel::AddSubModel(const QModelIndex &source_parent, QAbstractItemModel *submodel) {
 
   QList<QMetaObject::Connection> &connections = submodel_connections_[submodel];
@@ -374,6 +375,9 @@ QModelIndex MergedProxyModel::mapToSource(const QModelIndex &proxy_index) const 
 
 }
 
+// QAbstractProxyModel
+// Note that these implementations of map{To,From}Source will not always give you an index in sourceModel(),
+// you might get an index in one of the child models instead.
 QModelIndex MergedProxyModel::mapFromSource(const QModelIndex &source_index) const {
 
   if (!source_index.isValid()) return QModelIndex();
@@ -560,16 +564,26 @@ QMimeData *MergedProxyModel::mimeData(const QModelIndexList &indexes) const {
 
 }
 
+// Drops on an item go to the model of the item, and drops between the rows of a submodel go to the submodel.
 bool MergedProxyModel::dropMimeData(const QMimeData *data, Qt::DropAction action, const int row, const int column, const QModelIndex &parent) {
 
-  if (!parent.isValid()) {
-    return false;
+  const QModelIndex source_parent = mapToSource(parent);
+  if (!source_parent.isValid()) return false;
+
+  if (row != -1) {
+    QAbstractItemModel *submodel = merge_points_.key(source_parent);
+    if (submodel) return submodel->dropMimeData(data, action, row, column, QModelIndex());
   }
 
-  return sourceModel()->dropMimeData(data, action, row, column, parent);
+  QAbstractItemModel *model = GetModel(source_parent);
+  if (!model) return false;
+
+  return model->dropMimeData(data, action, row, column, source_parent);
 
 }
 
+// Find the item in the source model that is the parent of the model containing proxy_index.
+// If proxy_index is in the source model, then this just returns mapToSource(proxy_index).
 QModelIndex MergedProxyModel::FindSourceParent(const QModelIndex &proxy_index) const {
 
   if (!proxy_index.isValid()) return QModelIndex();

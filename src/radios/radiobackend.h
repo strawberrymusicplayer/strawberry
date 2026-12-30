@@ -39,7 +39,6 @@ class RadioBackend : public QObject {
   void ExitAsync();
 
   void GetChannelsAsync();
-  // Replaces the stored channels of the source, then sends all the stored channels with NewChannels().
   void ReplaceChannelsAsync(const Song::Source source, const RadioChannelList &channels);
 
  private Q_SLOTS:
@@ -47,7 +46,6 @@ class RadioBackend : public QObject {
   void ReplaceChannels(const Song::Source source, const RadioChannelList &channels);
 
  Q_SIGNALS:
-  // All the stored channels.
   void NewChannels(const RadioChannelList &channels);
   void ExitFinished();
 

@@ -31,17 +31,14 @@
 
 class Queue;
 
-// The rows dragged from a queue, they are kept as persistent indexes since the queue can change during the drag.
 class QueueRowsMimeData : public QMimeData {
   Q_OBJECT
 
  public:
   explicit QueueRowsMimeData(Queue *queue, const QModelIndexList &indexes, QObject *parent = nullptr);
 
-  // The queue the rows were dragged from, null if it was deleted during the drag.
   Queue *queue() const;
 
-  // The rows of the dragged items now, rows which were removed during the drag are left out.
   QList<int> rows() const;
 
  private:

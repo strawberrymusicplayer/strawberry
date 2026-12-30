@@ -243,6 +243,24 @@ TEST_F(AutoExpandingTreeViewExpandTest, DoubleClickWhileAnimatingKeepsItemExpand
 
 }
 
+// Regression test: the left arrow key on a song selected the artist, and also collapsed it.
+TEST_F(AutoExpandingTreeViewExpandTest, LeftKeySelectsParentBeforeCollapsingIt) {
+
+  const QModelIndex artist_index = model_.index(0, 0);
+  const QModelIndex song_index = model_.index(0, 0, artist_index);
+  ASSERT_TRUE(view_.isExpanded(artist_index));
+  view_.setCurrentIndex(song_index);
+
+  QTest::keyClick(&view_, Qt::Key_Left);
+  EXPECT_EQ(artist_index, view_.currentIndex());
+  EXPECT_TRUE(view_.isExpanded(artist_index));
+
+  QTest::keyClick(&view_, Qt::Key_Left);
+  EXPECT_EQ(artist_index, view_.currentIndex());
+  EXPECT_FALSE(view_.isExpanded(artist_index));
+
+}
+
 TEST_F(AutoExpandingTreeViewExpandTest, ClickWithModifierDoesNotExpand) {
 
   const QModelIndex artist_index = model_.index(1, 0);

@@ -38,7 +38,6 @@ constexpr char kMono[] = "mono";
 namespace FaacSettings {
 constexpr char kRateControl[] = "rate-control";
 constexpr char kBitrate[] = "bitrate";
-// The values of the faac rate-control property, the bitrate is only used with ABR, and the quality only with VBR.
 constexpr int kRateControlVBR = 1;
 constexpr int kRateControlABR = 2;
 constexpr int kDefaultBitrate = 320000;

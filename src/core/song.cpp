@@ -61,6 +61,7 @@
 #include "core/iconloader.h"
 #include "core/enginemetadata.h"
 #include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "utilities/timeutils.h"
 #include "utilities/coverutils.h"
 #include "constants/timeconstants.h"
@@ -215,7 +216,6 @@ const QStringList Song::kAcceptedExtensions = QStringList() << u"wav"_s
                                                             << u"mp4"_s
                                                             << u"aac"_s
                                                             << u"asf"_s
-                                                            << u"asx"_s
                                                             << u"wma"_s
                                                             << u"aif"_s
                                                             << u"aiff"_s
@@ -245,23 +245,7 @@ const QStringList Song::kRejectedExtensions = QStringList() << u"tmp"_s
                                                             << u"lrc"_s;
 
 namespace {
-
-// Unknown values are treated as no lyrics stored.
-Song::StorageType StorageTypeFromInt(const int value) {
-
-  switch (value) {
-    case static_cast<int>(Song::StorageType::Database):
-      return Song::StorageType::Database;
-    case static_cast<int>(Song::StorageType::Tag):
-      return Song::StorageType::Tag;
-    case static_cast<int>(Song::StorageType::File):
-      return Song::StorageType::File;
-    default:
-      return Song::StorageType::None;
-  }
-
-}
-
+constexpr double kEbur128AnalysisFailedLoudnessRange = -1.0;
 }  // namespace
 
 struct Song::Private : public QSharedData {
@@ -360,6 +344,7 @@ struct Song::Private : public QSharedData {
 
   std::optional<double> ebur128_integrated_loudness_lufs_;
   std::optional<double> ebur128_loudness_range_lu_;
+  bool ebur128_analysis_failed_;
 
   int id3v2_version_;  // ID3v2 tag version (3 or 4), 0 if not applicable or unknown
 
@@ -418,6 +403,8 @@ Song::Private::Private(const Source source)
       lyrics_storage_type_(StorageType::None),
       synced_lyrics_storage_type_(StorageType::None),
       lrc_mtime_(0),
+
+      ebur128_analysis_failed_(false),
 
       id3v2_version_(0),
 
@@ -536,6 +523,7 @@ const QString &Song::musicbrainz_work_id() const { return d->musicbrainz_work_id
 
 std::optional<double> Song::ebur128_integrated_loudness_lufs() const { return d->ebur128_integrated_loudness_lufs_; }
 std::optional<double> Song::ebur128_loudness_range_lu() const { return d->ebur128_loudness_range_lu_; }
+bool Song::ebur128_analysis_failed() const { return d->ebur128_analysis_failed_; }
 
 int Song::id3v2_version() const { return d->id3v2_version_; }
 
@@ -645,6 +633,7 @@ void Song::set_musicbrainz_work_id(const QString &v) { d->musicbrainz_work_id_ =
 
 void Song::set_ebur128_integrated_loudness_lufs(const std::optional<double> v) { d->ebur128_integrated_loudness_lufs_ = v; }
 void Song::set_ebur128_loudness_range_lu(const std::optional<double> v) { d->ebur128_loudness_range_lu_ = v; }
+void Song::set_ebur128_analysis_failed(const bool v) { d->ebur128_analysis_failed_ = v; }
 
 void Song::set_id3v2_version(const int v) { d->id3v2_version_ = v; }
 
@@ -690,6 +679,7 @@ void Song::set_mood(const TagLib::String &v) { d->mood_ = TagLibStringToQString(
 void Song::set_initial_key(const TagLib::String &v) { d->initial_key_ = TagLibStringToQString(v); }
 
 const QUrl &Song::effective_url() const { return !d->stream_url_.isEmpty() && d->stream_url_.isValid() ? d->stream_url_ : d->url_; }
+// The URL to show or share, the stream URL of a streaming service can expire and contain credentials.
 QUrl Song::display_url() const { return d->source_ == Source::Subsonic || d->source_ == Source::Plex || d->source_ == Source::Jellyfin ? d->url_ : effective_url(); }
 const QString &Song::effective_titlesort() const { return d->titlesort_.isEmpty() ? d->title_ : d->titlesort_; }
 const QString &Song::effective_albumartist() const { return d->albumartist_.isEmpty() ? d->artist_ : d->albumartist_; }
@@ -876,6 +866,7 @@ bool Song::save_embedded_cover_supported(const FileType filetype) {
          filetype == FileType::OggOpus ||
          filetype == FileType::MPEG ||
          filetype == FileType::MP4 ||
+         filetype == FileType::ALAC ||
          filetype == FileType::WAV ||
          filetype == FileType::AIFF;
 
@@ -1013,6 +1004,19 @@ bool Song::IsFileInfoEqual(const Song &other) const {
 
 }
 
+bool Song::IsStoredFileInfoEqual(const Song &stored_song) const {
+
+  // Unset values are stored as 0, so they are equal to 0, otherwise the songs of services which don't set them would be updated each time.
+  const auto is_equal = [](const qint64 value, const qint64 stored_value) { return std::max<qint64>(0, value) == std::max<qint64>(0, stored_value); };
+
+  return d->url_.toString(QUrl::FullyEncoded) == stored_song.d->url_.toString(QUrl::FullyEncoded) &&
+         d->filetype_ == stored_song.d->filetype_ &&
+         is_equal(d->filesize_, stored_song.d->filesize_) &&
+         is_equal(d->mtime_, stored_song.d->mtime_) &&
+         is_equal(d->ctime_, stored_song.d->ctime_);
+
+}
+
 bool Song::IsMetadataEqual(const Song &other) const {
 
   return d->title_ == other.d->title_ &&
@@ -1095,7 +1099,8 @@ bool Song::IsMusicBrainzEqual(const Song &other) const {
 bool Song::IsEBUR128Equal(const Song &other) const {
 
   return d->ebur128_integrated_loudness_lufs_ == other.d->ebur128_integrated_loudness_lufs_ &&
-         d->ebur128_loudness_range_lu_ == other.d->ebur128_loudness_range_lu_;
+         d->ebur128_loudness_range_lu_ == other.d->ebur128_loudness_range_lu_ &&
+         d->ebur128_analysis_failed_ == other.d->ebur128_analysis_failed_;
 
 }
 
@@ -1172,18 +1177,18 @@ bool Song::IsOnSameAlbum(const Song &other) const {
 
 }
 
-namespace {
+bool Song::IsOnSameDisc(const Song &other) const {
+  return std::max(0, disc()) == std::max(0, other.disc());
+}
 
 // Songs without tags have an empty title, and songs which are still loading have the filename as title, so these can be equal for different songs.
-bool HasSimilarMetadata(const Song &song) {
+bool Song::HasSimilarMetadata(const Song &song) {
 
   if (!song.fingerprint().isEmpty() || !song.acoustid_fingerprint().isEmpty()) return true;
 
   return !song.title().isEmpty() && (song.title() != song.basefilename() || !song.artist().isEmpty() || !song.album().isEmpty());
 
 }
-
-}  // namespace
 
 bool Song::IsSimilar(const Song &other) const {
 
@@ -1203,6 +1208,11 @@ bool Song::IsSimilar(const Song &other) const {
 
 Song::Source Song::SourceFromURL(const QUrl &url) {
 
+  // The host is the domain or a subdomain of it, not another domain which ends with the same text.
+  const auto is_domain = [host = url.host()](const QLatin1String domain) {
+    return host.endsWith(domain, Qt::CaseInsensitive) && (host.length() == domain.size() || host.at(host.length() - domain.size() - 1) == u'.');
+  };
+
   if (url.isLocalFile()) return Source::LocalFile;
   if (url.scheme() == u"cdda"_s) return Source::CDDA;
   if (url.scheme() == u"subsonic"_s) return Source::Subsonic;
@@ -1212,11 +1222,11 @@ Song::Source Song::SourceFromURL(const QUrl &url) {
   if (url.scheme() == u"qobuz"_s) return Source::Qobuz;
   if (url.scheme() == u"jellyfin"_s) return Source::Jellyfin;
   if (url.scheme() == u"http"_s || url.scheme() == u"https"_s || url.scheme() == u"rtsp"_s) {
-    if (url.host().endsWith("tidal.com"_L1, Qt::CaseInsensitive)) { return Source::Tidal; }
-    if (url.host().endsWith("spotify.com"_L1, Qt::CaseInsensitive)) { return Source::Spotify; }
-    if (url.host().endsWith("qobuz.com"_L1, Qt::CaseInsensitive)) { return Source::Qobuz; }
-    if (url.host().endsWith("somafm.com"_L1, Qt::CaseInsensitive)) { return Source::SomaFM; }
-    if (url.host().endsWith("radioparadise.com"_L1, Qt::CaseInsensitive)) { return Source::RadioParadise; }
+    if (is_domain("tidal.com"_L1)) return Source::Tidal;
+    if (is_domain("spotify.com"_L1)) return Source::Spotify;
+    if (is_domain("qobuz.com"_L1)) return Source::Qobuz;
+    if (is_domain("somafm.com"_L1)) return Source::SomaFM;
+    if (is_domain("radioparadise.com"_L1)) return Source::RadioParadise;
     return Source::Stream;
   }
   else return Source::Unknown;
@@ -1432,13 +1442,15 @@ QIcon Song::IconForFiletype(const FileType filetype) {
 // Get a URL usable for sharing this song with another user.
 // This is only applicable when streaming from a streaming service, since we can't link to local content.
 // Returns a web URL which points to the current streaming track or live stream, or an empty string if that is not applicable.
+// The URL of a live stream is returned without its user info, query and fragment, since it's sent to ListenBrainz, and they can contain credentials.
 
 QString Song::ShareURL() const {
 
   switch (source()) {
     case Song::Source::Stream:
     case Song::Source::SomaFM:
-    case Song::Source::RadioBrowser:  return url().toString();
+    case Song::Source::RadioParadise:
+    case Song::Source::RadioBrowser:  return Utilities::UrlForLog(url());
     case Song::Source::Tidal:   return "https://tidal.com/track/%1"_L1.arg(song_id());
     case Song::Source::Qobuz:   return "https://open.qobuz.com/track/%1"_L1.arg(song_id());
     case Song::Source::Spotify: return "https://open.spotify.com/track/%1"_L1.arg(song_id());
@@ -1503,6 +1515,7 @@ Song::FileType Song::FiletypeByDescription(const QString &text) {
 
 }
 
+// The file extensions which FiletypeByExtension() recognises as the file type.
 QStringList Song::ExtensionsForFiletype(const FileType filetype) {
 
   switch (filetype) {
@@ -1606,6 +1619,22 @@ QString Song::ImageCacheDir(const Source source) {
 
 }
 
+// Unknown values are treated as no lyrics stored.
+Song::StorageType Song::StorageTypeFromInt(const int value) {
+
+  switch (value) {
+    case static_cast<int>(StorageType::Database):
+      return StorageType::Database;
+    case static_cast<int>(StorageType::Tag):
+      return StorageType::Tag;
+    case static_cast<int>(StorageType::File):
+      return StorageType::File;
+    default:
+      return StorageType::None;
+  }
+
+}
+
 void Song::Init(const QString &title, const QString &artist, const QString &album, const qint64 length_nanosec) {
 
   d->valid_ = true;
@@ -1668,10 +1697,23 @@ void Song::InitFromQuery(const QSqlRecord &r, const bool reliable_metadata, cons
   d->samplerate_ = SqlHelper::ValueToInt(r, ColumnIndex(u"samplerate"_s) + col);
   d->bitdepth_ = SqlHelper::ValueToInt(r, ColumnIndex(u"bitdepth"_s) + col);
   if (!r.value(ColumnIndex(u"ebur128_integrated_loudness_lufs"_s) + col).isNull()) {
-    d->ebur128_integrated_loudness_lufs_ = r.value(ColumnIndex(u"ebur128_integrated_loudness_lufs"_s) + col).toDouble();
+    const double ebur128_integrated_loudness_lufs = r.value(ColumnIndex(u"ebur128_integrated_loudness_lufs"_s) + col).toDouble();
+    // Songs which were too short or too quiet to be measured were stored with an infinite loudness.
+    if (std::isfinite(ebur128_integrated_loudness_lufs)) {
+      d->ebur128_integrated_loudness_lufs_ = ebur128_integrated_loudness_lufs;
+    }
+    else {
+      d->ebur128_analysis_failed_ = true;
+    }
   }
   if (!r.value(ColumnIndex(u"ebur128_loudness_range_lu"_s) + col).isNull()) {
-    d->ebur128_loudness_range_lu_ = r.value(ColumnIndex(u"ebur128_loudness_range_lu"_s) + col).toDouble();
+    const double ebur128_loudness_range_lu = r.value(ColumnIndex(u"ebur128_loudness_range_lu"_s) + col).toDouble();
+    if (ebur128_loudness_range_lu < 0.0) {
+      d->ebur128_analysis_failed_ = true;
+    }
+    else if (!d->ebur128_analysis_failed_) {
+      d->ebur128_loudness_range_lu_ = ebur128_loudness_range_lu;
+    }
   }
   d->source_ = static_cast<Source>(r.value(ColumnIndex(u"source"_s) + col).isNull() ? 0 : r.value(ColumnIndex(u"source"_s) + col).toInt());
   d->directory_id_ = SqlHelper::ValueToInt(r, ColumnIndex(u"directory_id"_s) + col);
@@ -1766,16 +1808,9 @@ void Song::InitArtManual() {
     }();
     const int source = static_cast<int>(d->source_);
     const QString image_cache_dir = source >= 0 && source < kSourceCount ? image_cache_dirs[static_cast<size_t>(source)] : ImageCacheDir(d->source_);
-    const QString path = image_cache_dir + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHash(effective_albumartist(), effective_album()).toHex()) + u".jpg"_s;
+    const QString path = image_cache_dir + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHash(effective_albumartist(), effective_album(), disc()).toHex()) + u".jpg"_s;
     if (QFile::exists(path)) {
       d->art_manual_ = QUrl::fromLocalFile(path);
-    }
-    else {
-      // The covers saved before have the hash without a separator between the artist and album as filename.
-      const QString path_without_separator = image_cache_dir + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHashWithoutSeparator(effective_albumartist(), effective_album()).toHex()) + u".jpg"_s;
-      if (QFile::exists(path_without_separator)) {
-        d->art_manual_ = QUrl::fromLocalFile(path_without_separator);
-      }
     }
   }
 
@@ -1858,7 +1893,7 @@ void Song::InitFromItdb(Itdb_Track *track, const QString &prefix) {
       QString cover_path = ImageCacheDir(Source::Device);
       QDir dir(cover_path);
       if (!dir.exists()) dir.mkpath(cover_path);
-      QString cover_file = cover_path + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHash(effective_albumartist(), effective_album()).toHex()) + u".jpg"_s;
+      QString cover_file = cover_path + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHash(effective_albumartist(), effective_album(), disc()).toHex()) + u".jpg"_s;
       GError *error = nullptr;
       if (dir.exists() && gdk_pixbuf_save(pixbuf, cover_file.toUtf8().constData(), "jpeg", &error, nullptr)) {
         d->art_manual_ = QUrl::fromLocalFile(cover_file);
@@ -2120,7 +2155,7 @@ void Song::BindToQuery(SqlQuery *query) const {
   query->BindStringValue(u":musicbrainz_work_id"_s, d->musicbrainz_work_id_);
 
   query->BindDoubleOrNullValue(u":ebur128_integrated_loudness_lufs"_s, d->ebur128_integrated_loudness_lufs_);
-  query->BindDoubleOrNullValue(u":ebur128_loudness_range_lu"_s, d->ebur128_loudness_range_lu_);
+  query->BindDoubleOrNullValue(u":ebur128_loudness_range_lu"_s, d->ebur128_analysis_failed_ ? std::optional<double>(kEbur128AnalysisFailedLoudnessRange) : d->ebur128_loudness_range_lu_);
 
 }
 
@@ -2153,6 +2188,8 @@ void Song::ToXesam(QVariantMap &map) const {
 }
 #endif
 
+// Returns true if only minor fields changed, and false if a major field (title, artist or album) was updated from the engine metadata.
+// Note the inverted polarity: true does NOT mean "merged successfully".
 bool Song::MergeFromEngineMetadata(const EngineMetadata &engine_metadata) {
 
   d->valid_ = true;
@@ -2210,6 +2247,8 @@ bool Song::MergeFromEngineMetadata(const EngineMetadata &engine_metadata) {
 
 }
 
+// Copies important statistics from the other song to this one, overwriting any data that already exists.
+// Useful when you want updated tags from disk but you want to keep user stats.
 void Song::MergeUserSetData(const Song &other, const bool merge_playcount, const bool merge_rating) {
 
   if (merge_playcount && other.playcount() > 0) {
@@ -2229,6 +2268,8 @@ void Song::MergeUserSetData(const Song &other, const bool merge_playcount, const
 
 }
 
+// Copies the user set data which was changed in current_song since previous_song from current_song to this one.
+// Useful when this song was made from previous_song, and the song was changed to current_song in the meantime, so those changes are not reverted.
 void Song::MergeUserSetDataChangedSince(const Song &previous_song, const Song &current_song) {
 
   // The play statistics are changed independently, for example a skip only changes the skip count, so each one is copied when it was changed.
@@ -2272,6 +2313,7 @@ void Song::MergeUserSetDataChangedSince(const Song &previous_song, const Song &c
 
 }
 
+// Returns the song with the fields which were edited in the edit tag dialog, the other fields are kept, since they can be the metadata of what is playing on a stream now, or changed while the dialog was open.
 Song Song::SongWithEditedFields(const Song &original_song, const Song &edited_song, Song song) {
 
   if (edited_song.title() != original_song.title()) song.set_title(edited_song.title());
@@ -2313,6 +2355,8 @@ Song Song::SongWithEditedFields(const Song &original_song, const Song &edited_so
 
 }
 
+// Two songs that are on the same album will have the same AlbumKey.
+// It is more efficient to use IsOnSameAlbum, but this function can be used when you need to hash the key to do fast lookups.
 QString Song::AlbumKey() const {
   return QStringLiteral("%1|%2|%3").arg(is_compilation() ? u"_compilation"_s : effective_albumartist(), has_cue() ? cue_path() : ""_L1, effective_album());
 }
@@ -2336,12 +2380,13 @@ size_t qHash(const Song &song) {
   return qHash(song.url().toString()) ^ qHash(song.beginning_nanosec());
 }
 
+// Hash function using field checked in IsSimilar function
 size_t HashSimilar(const Song &song) {
 
   // Should compare the same fields as function IsSimilar
   // The case insensitive compare in IsSimilar is the same as comparing the case folded strings, the lowercase strings can be different, like for the Greek final sigma.
   const size_t hash = qHash(song.title().toCaseFolded()) ^ qHash(song.artist().toCaseFolded()) ^ qHash(song.album().toCaseFolded()) ^ qHash(song.fingerprint()) ^ qHash(song.acoustid_fingerprint());
-  return HasSimilarMetadata(song) ? hash : hash ^ qHash(song.url()) ^ qHash(song.beginning_nanosec());
+  return Song::HasSimilarMetadata(song) ? hash : hash ^ qHash(song.url()) ^ qHash(song.beginning_nanosec());
 
 }
 
@@ -2389,6 +2434,7 @@ QString Song::TitleRemoveMisc(const QString &title) {
 
 }
 
+// Returns the message with the variables, like %title%, replaced with the values of the song, and %newline% with the newline.
 QString Song::ReplaceMessage(const QString &message, const QString &newline, const HtmlEscape html_escape) const {
 
   static const QRegularExpression variable_replacer(u"[%][a-z]+[%]"_s);

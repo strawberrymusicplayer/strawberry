@@ -26,6 +26,7 @@
 
 #include <QObject>
 #include <QStringList>
+#include <QDeadlineTimer>
 
 #include "includes/shared_ptr.h"
 #include "song.h"
@@ -60,6 +61,7 @@ class DeleteFiles : public QObject {
   bool use_trash_;
 
   bool started_;
+  QDeadlineTimer wait_deadline_;
 
   int task_id_;
   int progress_;

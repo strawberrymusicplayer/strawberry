@@ -82,6 +82,8 @@ ParserBase::LoadResult M3UParser::Load(QIODevice *device, const QString &playlis
 
 }
 
+// Returns the percent decoded location if the location was saved percent encoded, because the playlist's encoding can't represent it.
+// A file name can contain a percent sign as well, so it's only decoded when the file is found that way, and not without decoding.
 QString M3UParser::DecodeLocation(const QString &location, const QDir &dir) {
 
   // URLs are decoded when they are loaded.
@@ -96,6 +98,8 @@ QString M3UParser::DecodeLocation(const QString &location, const QDir &dir) {
 
 }
 
+// Returns true when a playlist entry is a local (non-URL) reference to another .m3u/.m3u8 file, which must be expanded rather than loaded as a track.
+// Remote or stream URLs (those carrying a URL scheme, such as an HLS http .m3u8) are left for LoadSong to turn into a stream, matching its own URL-scheme detection.
 bool M3UParser::IsNestedPlaylistReference(const QString &line, const QDir &dir) {
 
   // A URL scheme (http, https, file, and so on) marks a stream or remote entry that LoadSong handles as a track, so only local paths are expanded as nested playlists.
@@ -109,6 +113,9 @@ bool M3UParser::IsNestedPlaylistReference(const QString &line, const QDir &dir) 
 
 }
 
+// Parses playlist data read from device, appending resolved tracks to ret.
+// Local nested .m3u/.m3u8 references are expanded via LoadNested while every other entry loads as a track.
+// Shared by the top-level Load and each nested descent so entry detection lives in one place.
 void M3UParser::ParsePlaylistData(QIODevice *device, const QDir &dir, QSet<QString> &ancestors, QHash<QString, SongList> &expanded, const int depth, const bool collection_lookup, SongList &ret) const {
 
   M3UType type = M3UType::STANDARD;
@@ -179,6 +186,9 @@ void M3UParser::ParsePlaylistData(QIODevice *device, const QDir &dir, QSet<QStri
 
 }
 
+// Expands a single nested .m3u/.m3u8 reference into ret.
+// ancestors holds the canonical paths currently on the recursion path and detects true cycles, while expanded memoizes each file's parsed tracks keyed by remaining depth budget so a repeated or diamond reference is not parsed again.
+// Recursion depth is bounded by kMaxNestingDepth.
 void M3UParser::LoadNested(const QString &filename, const QDir &dir, QSet<QString> &ancestors, QHash<QString, SongList> &expanded, const int depth, const bool collection_lookup, SongList &ret) const {
 
   if (depth >= kMaxNestingDepth) {
@@ -232,6 +242,7 @@ void M3UParser::LoadNested(const QString &filename, const QDir &dir, QSet<QStrin
 
 }
 
+// The track info of #EXTINF, which ParseMetadata() reads back as the same artist and title.
 QString M3UParser::ExtInfTrackInfo(const QString &artist, const QString &title) {
 
   if (!artist.isEmpty()) {

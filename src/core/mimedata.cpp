@@ -38,6 +38,8 @@ MimeData::MimeData(const bool clear, const bool play_now, const bool enqueue, co
 
 }
 
+// Returns a pretty name for a playlist containing songs described by this MimeData object.
+// By pretty name we mean the value of 'name_for_new_playlist_' or generic "Playlist" string if the 'name_for_new_playlist_' attribute is empty.
 QString MimeData::get_name_for_new_playlist() const {
   return name_for_new_playlist_.isEmpty() ? tr("Playlist") : name_for_new_playlist_;
 }

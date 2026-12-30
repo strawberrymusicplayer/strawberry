@@ -22,6 +22,7 @@
 
 #include <cstdlib>
 #include <memory>
+#include <optional>
 
 #include <AvailabilityMacros.h>
 #include <CoreAudio/AudioHardware.h>
@@ -70,6 +71,34 @@ PropertyPtr<T> GetProperty(const AudioDeviceID &device_id, const AudioObjectProp
 }  // namespace
 
 
+// Returns the current device ID for the UID, or nothing if the device is not connected.
+std::optional<int> MacOsAudioDeviceLister::DeviceIDFromUID(const QString &uid) {
+
+  const AudioObjectPropertyAddress address = {
+    kAudioHardwarePropertyTranslateUIDToDevice,
+    kAudioObjectPropertyScopeGlobal,
+#if defined(MAC_OS_VERSION_12_0) && (MAC_OS_X_VERSION_MIN_REQUIRED >= MAC_OS_VERSION_12_0)
+    kAudioObjectPropertyElementMain
+#else
+    kAudioObjectPropertyElementMaster
+#endif
+  };
+
+  const ScopedCFTypeRef<CFStringRef> scoped_uid(uid.toCFString());
+  const CFStringRef cf_uid = scoped_uid.get();
+  AudioDeviceID id = kAudioObjectUnknown;
+  UInt32 size_bytes = sizeof(id);
+  const OSStatus status = AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, sizeof(cf_uid), &cf_uid, &size_bytes, &id);
+  if (status != kAudioHardwareNoError) {
+    qLog(Warning) << "Failed to get the audio device ID for" << uid << status;
+    return std::nullopt;
+  }
+  if (id == kAudioObjectUnknown) return std::nullopt;
+
+  return static_cast<int>(id);
+
+}
+
 MacOsAudioDeviceLister::MacOsAudioDeviceLister() : AudioDeviceLister(u"osxaudio"_s, { u"osxaudio"_s, u"osx"_s, u"osxaudiosink"_s }) {}
 
 EngineDeviceList MacOsAudioDeviceLister::ListDevices() {
@@ -112,9 +141,19 @@ EngineDeviceList MacOsAudioDeviceLister::ListDevices() {
     }
 
     EngineDevice device;
+    // The device ID can be another one after the device is reconnected or the computer is restarted, so the UID is saved, the ID is for the settings from before the UID was used.
+    AudioObjectPropertyAddress uid_address = address;
+    uid_address.mSelector = kAudioDevicePropertyDeviceUID;
+    uid_address.mScope = kAudioObjectPropertyScopeGlobal;
+    auto device_uid = GetProperty<CFStringRef>(id, uid_address);
+    if (device_uid) {
+      ScopedCFTypeRef<CFStringRef> scoped_device_uid(*device_uid.get());
+      const QString uid = QString::fromCFString(scoped_device_uid.get());
+      if (!uid.isEmpty()) device.values << uid;
+    }
     device.values << id;
     device.description = QString::fromCFString(*device_name);
-    if (device.description.isEmpty()) device.description = "Unknown device "_L1 + device.value().toString();
+    if (device.description.isEmpty()) device.description = "Unknown device "_L1 + QString::number(id);
     device.iconname = device.GuessIconName();
     device_list.append(device);
   }

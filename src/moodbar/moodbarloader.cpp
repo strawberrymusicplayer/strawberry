@@ -203,6 +203,7 @@ MoodbarLoader::LoadResult MoodbarLoader::Load(const QUrl &url, const bool has_cu
 
 }
 
+// Saves the moodbar data of the file in the cache, the saving is cancelled when the data isn't written.
 bool MoodbarLoader::SaveToCache(QAbstractNetworkCache *cache, const QString &filename, const QByteArray &data) {
 
   if (data.isEmpty()) return false;
@@ -229,6 +230,7 @@ bool MoodbarLoader::SaveToCache(QAbstractNetworkCache *cache, const QString &fil
 
 }
 
+// Saves the moodbar data in the mood file, which is replaced when all the data is written.
 bool MoodbarLoader::SaveMoodFile(const QString &mood_filename, const QByteArray &data) {
 
   // The mood file is written to a temporary file which replaces it when all the data is written, so a mood file which is partially written is never loaded.

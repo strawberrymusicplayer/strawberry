@@ -190,6 +190,7 @@ QKeyCombination KGlobalAccelKey(const QKeyCombination key_combination) {
 
 }  // namespace
 
+// Returns whether KGlobalAccel takes the key sequences as the same, it takes Backtab as Shift+Tab, like KeySequencesConflict().
 bool GlobalShortcutsManager::KeySequencesEqual(const QKeySequence &key_sequence1, const QKeySequence &key_sequence2) {
 
   if (key_sequence1.count() != key_sequence2.count()) return false;
@@ -202,6 +203,8 @@ bool GlobalShortcutsManager::KeySequencesEqual(const QKeySequence &key_sequence1
 
 }
 
+// Returns whether KGlobalAccel takes the key sequences as the same shortcut, like the KDE settings, which don't set a key sequence which another action has, or which is a part of a key sequence of another action, or the other way around, like Ctrl+K and Ctrl+K, Ctrl+C.
+// KGlobalAccel also takes Backtab as Shift+Tab, Qt triggers both when Shift+Tab is pressed.
 bool GlobalShortcutsManager::KeySequencesConflict(const QKeySequence &key_sequence1, const QKeySequence &key_sequence2) {
 
   const QKeySequence &shorter = key_sequence1.count() <= key_sequence2.count() ? key_sequence1 : key_sequence2;
@@ -223,6 +226,8 @@ bool GlobalShortcutsManager::KeySequencesConflict(const QKeySequence &key_sequen
 
 }
 
+// Returns whether the key sequences start with the same key, the other backends only use the first key of a key sequence.
+// Shift+Backtab is taken as Shift+Tab, Qt triggers a shortcut with Shift+Tab for it.
 bool GlobalShortcutsManager::FirstKeysConflict(const QKeySequence &key_sequence1, const QKeySequence &key_sequence2) {
 
   if (key_sequence1.isEmpty() || key_sequence2.isEmpty()) return false;
@@ -239,6 +244,7 @@ bool GlobalShortcutsManager::FirstKeysConflict(const QKeySequence &key_sequence1
 
 }
 
+// Qt reports the play/pause media key as Key_MediaTogglePlayPause on Windows, it's replaced with Key_MediaPlay, the key of the default Play/Pause shortcut, so the same key is always the same key sequence.
 QKeySequence GlobalShortcutsManager::NormalizeKeySequence(const QKeySequence &key_sequence) {
 
   QList<QKeyCombination> key_combinations;
@@ -268,6 +274,7 @@ QKeySequence GlobalShortcutsManager::NormalizeKeySequence(const QKeySequence &ke
 
 }
 
+// Returns the key sequences for the application wide shortcut of a normalized key sequence, with Key_MediaPlay it's also Key_MediaTogglePlayPause, so the play/pause key is caught in Strawberry windows on Windows.
 QList<QKeySequence> GlobalShortcutsManager::ApplicationKeySequences(const QKeySequence &key_sequence) {
 
   QList<QKeySequence> key_sequences = QList<QKeySequence>() << key_sequence;
@@ -338,6 +345,7 @@ bool GlobalShortcutsManager::Register() {
 
 }
 
+// Loads the IDs of the shortcuts changed in the settings which KGlobalAccel didn't set yet, and of the shortcuts KGlobalAccel set, but whose key was not released from the other shortcuts yet, they're taken as changed when KGlobalAccel is not used.
 void GlobalShortcutsManager::LoadKGlobalAccelPendingShortcutIds() {
 
   changed_shortcut_ids_.clear();
@@ -417,6 +425,7 @@ void GlobalShortcutsManager::Unregister() {
 
 }
 
+// The shortcuts were changed in the settings, also when the key is the same as before, so they're set, instead of loaded from the system.
 void GlobalShortcutsManager::MarkShortcutsChanged(const QStringList &ids) {
 
   // The shortcuts changed last are last, they keep the key when another changed shortcut has it too.

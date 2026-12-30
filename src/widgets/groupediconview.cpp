@@ -404,6 +404,7 @@ void GroupedIconView::setSelection(const QRect &rect, QItemSelectionModel::Selec
 
 }
 
+// Returns the items that are wholly or partially inside the rect.
 QList<QModelIndex> GroupedIconView::IntersectingItems(const QRect rect) const {
 
   QList<QModelIndex> ret;
@@ -463,6 +464,7 @@ QModelIndex GroupedIconView::moveCursor(CursorAction action, const Qt::KeyboardM
 
 }
 
+// Returns the index of the item above (d=-1) or below (d=+1) the given item.
 int GroupedIconView::IndexAboveOrBelow(int index, const int d) const {
 
   if (index < 0 || index >= visual_rects_.count()) return index;

@@ -53,26 +53,18 @@ class MoodbarProxyStyle : public QProxyStyle {
 
   MoodbarSettings::Style moodbar_style() const { return moodbar_style_; }
 
-  // Whether the moodbar would paint (enabled and shown).
-  // Lets TrackSlider pick the active seekbar renderer and reflect the current mode.
   bool is_showing() const { return show_; }
 
-  // Sets the active moodbar color scheme and persists the choice to QSettings.
-  // Called by TrackSlider's seekbar context menu.
   void SetStyle(const MoodbarSettings::Style style);
 
-  // QProxyStyle
   void drawComplexControl(ComplexControl control, const QStyleOptionComplex *option, QPainter *painter, const QWidget *widget) const override;
   QRect subControlRect(ComplexControl cc, const QStyleOptionComplex *opt, SubControl sc, const QWidget *widget) const override;
 
-  // QObject
   bool eventFilter(QObject *object, QEvent *event) override;
 
  public Q_SLOTS:
-  // An empty byte array means there's no moodbar, so just show a normal slider.
   void SetMoodbarData(const QByteArray &data);
 
-  // If the moodbar is disabled then a normal slider will always be shown.
   void SetShowMoodbar(const bool show);
 
   // The color of the album cover of the playing song, invalid when there is none.
@@ -81,7 +73,6 @@ class MoodbarProxyStyle : public QProxyStyle {
  Q_SIGNALS:
   void StyleChanged();
 
-  // Emitted by SetShowMoodbar when the show state changes, so the controller can start or stop generating the current song's moodbar for the seekbar.
   void MoodbarShow(const bool show);
 
  private:

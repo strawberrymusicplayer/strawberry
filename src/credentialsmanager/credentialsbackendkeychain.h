@@ -24,7 +24,6 @@
 
 #include "credentialsblockingbackendinterface.h"
 
-// Stores passwords as generic passwords in the macOS Keychain.
 class CredentialsBackendKeychain : public CredentialsBlockingBackendInterface {
  public:
   explicit CredentialsBackendKeychain() = default;

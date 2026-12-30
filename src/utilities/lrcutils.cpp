@@ -38,6 +38,8 @@ namespace Utilities {
 
 using namespace Qt::Literals::StringLiterals;
 
+// Parses LRC into lines sorted by time, with lines that have multiple timestamps expanded and the offset tag applied.
+// Returns an empty list for empty input, and std::nullopt if the LRC is invalid.
 std::optional<LRCLines> ParseLRC(const QString &lrc) {
 
   // LRC lines can have multiple leading timestamps, which can be separated by whitespace, e.g. "[00:12.34] [01:23.45] Chorus line".
@@ -140,6 +142,7 @@ std::optional<LRCLines> ParseLRC(const QString &lrc) {
 
 }
 
+// Returns the filename of the LRC file next to the media file, the existing one if there is one, otherwise the one to create.
 QString LRCFilename(const QString &media_filename) {
 
   // The collection watcher matches the extension case insensitively, so look for an existing file with the extension in any case, otherwise a second file could be created next to it.

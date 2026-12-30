@@ -27,7 +27,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "jellyfinservice.h"
 #include "jellyfinbaserequest.h"
 #include "jellyfinscrobblerequest.h"
@@ -72,6 +72,7 @@ void JellyfinScrobbleRequest::AddRequest(const Request &request) {
 
 }
 
+// Logging in succeeded, send the playback reports that were waiting for it.
 void JellyfinScrobbleRequest::LoginSucceeded() {
 
   waiting_for_login_ = false;
@@ -171,6 +172,7 @@ void JellyfinScrobbleRequest::ScrobbleReplyReceived(QNetworkReply *reply, const 
 
 }
 
+// Drop all playback reports, for example when Jellyfin was disabled or the server changed.
 void JellyfinScrobbleRequest::Clear() {
 
   AbortNetworkReplies();
@@ -181,6 +183,7 @@ void JellyfinScrobbleRequest::Clear() {
 
 }
 
+// Re-authenticating after a 401 failed, drop the playback reports waiting for it.
 void JellyfinScrobbleRequest::AuthenticationFailed(const QString &error) {
 
   // Only relevant while waiting for a login after a 401, all queued reports would fail with the same access token.

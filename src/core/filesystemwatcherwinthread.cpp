@@ -57,6 +57,7 @@ FileSystemWatcherWinThread::~FileSystemWatcherWinThread() {
 
 }
 
+// Called with the mutex of the owning FileSystemWatcherWin locked, from its thread, or from the thread of a device notification.
 bool FileSystemWatcherWinThread::AddPath(const QString &path, HANDLE handle) {
 
   QMutexLocker locker(&mutex_);
@@ -107,6 +108,7 @@ bool FileSystemWatcherWinThread::IsEmpty() {
 
 }
 
+// Waits until the worker has closed the handles of the removed paths.
 void FileSystemWatcherWinThread::WaitForClosedHandles() {
 
   QMutexLocker locker(&mutex_);

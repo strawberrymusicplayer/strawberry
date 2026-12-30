@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -75,6 +75,16 @@ void CurrentAlbumCoverLoader::LoadAlbumCover(const Song &song) {
 
   last_song_ = song;
   id_ = albumcover_loader_->LoadImageAsync(options_, last_song_);
+
+}
+
+// The cover is for a disc, so the song needs the new disc number when it was edited, otherwise the cover is changed for the old disc.
+// The cover is not loaded again, since that would show the song notification again, and the art is kept, since it can be newer than the art in the playlist.
+void CurrentAlbumCoverLoader::SongMetadataChanged(const Song &song) {
+
+  if (song != last_song_) return;
+
+  last_song_.set_disc(song.disc());
 
 }
 

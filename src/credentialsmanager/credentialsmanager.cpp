@@ -116,6 +116,7 @@ CredentialsManager::BackendType CredentialsManager::BackendFromString(const QStr
 
 }
 
+// Returns the translated name of the backend for the settings.
 QString CredentialsManager::BackendDisplayName(const BackendType backend) {
 
   switch (backend) {
@@ -139,6 +140,9 @@ QString CredentialsManager::BackendDisplayName(const BackendType backend) {
 
 }
 
+// Saves the backend selected in the settings.
+// The remembered backend is not changed, it's the backend which stored or returned passwords, also while another backend was selected, so it's used when Auto is selected later.
+// The next request uses the new backend, ReloadSettings() reinitializes the backend before that.
 void CredentialsManager::SaveBackend(const BackendType backend_type) {
 
   // The remembered backend is not changed, it's the backend which stored or returned passwords, also with a selected backend, so it's used first when Auto is selected.
@@ -150,6 +154,8 @@ void CredentialsManager::SaveBackend(const BackendType backend_type) {
 
 }
 
+// Identifies the backend selected in the settings.
+// The settings pages compare it to save a password again when the backend was changed after they read it, since it's not in the new backend.
 QString CredentialsManager::BackendSelection() {
 
   Settings s;
@@ -162,6 +168,7 @@ QString CredentialsManager::BackendSelection() {
 
 }
 
+// Returns the backends compiled in for this platform, excluding Auto.
 QList<CredentialsManager::BackendType> CredentialsManager::SupportedBackends() {
 
   QList<BackendType> backend_types;
@@ -187,6 +194,7 @@ QList<CredentialsManager::BackendType> CredentialsManager::SupportedBackends() {
 
 }
 
+// Returns the automatically detected backends in order of preference.
 QList<CredentialsManager::BackendType> CredentialsManager::AutoBackendTypes() const {
 
   QList<BackendType> backend_types = SupportedBackends();
@@ -247,12 +255,14 @@ ScopedPtr<CredentialsBackendInterface> CredentialsManager::CreateBackend(const B
 
 }
 
+// Re-reads the selected backend from the settings, the backend is initialized again before the next request.
 void CredentialsManager::ReloadSettings() {
 
   QMetaObject::invokeMethod(this, &CredentialsManager::StartNextRequest, Qt::QueuedConnection);
 
 }
 
+// Loads the settings, and returns whether the selected backend was changed since the backend was initialized, the backend of the running request is not used anymore then.
 bool CredentialsManager::BackendChanged() {
 
   // The settings can be changed before the reload queued by ReloadSettings() runs, so they're read again.
@@ -261,12 +271,14 @@ bool CredentialsManager::BackendChanged() {
 
 }
 
+// Loads the settings, and returns whether another backend than the backend of the running request was selected, it's still used when for example Auto was selected and it's the remembered backend.
 bool CredentialsManager::OtherBackendSelected() {
 
   return BackendChanged() && preferred_backend_type() != current_backend_type_;
 
 }
 
+// Uses the backend selected in the settings, the backend is initialized again before the next request when it was changed.
 void CredentialsManager::LoadSettings() {
 
   // The settings are read in the thread of this object, since the remembered backend is saved by FinishRequest() in it.
@@ -284,6 +296,7 @@ void CredentialsManager::LoadSettings() {
 
 }
 
+// Finishes with Success and the password, NotFound if no password is stored for the service, or Error.
 CredentialsReplyPtr CredentialsManager::ReadPasswordAsync(const QString &service) {
 
   CredentialsReplyPtr reply = CredentialsReply::Create(service);
@@ -293,6 +306,8 @@ CredentialsReplyPtr CredentialsManager::ReadPasswordAsync(const QString &service
 
 }
 
+// Stores the password for the service, replacing any existing password.
+// Saving an empty password deletes the stored password.
 CredentialsReplyPtr CredentialsManager::SavePasswordAsync(const QString &service, const QString &password) {
 
   if (password.isEmpty()) {
@@ -306,6 +321,7 @@ CredentialsReplyPtr CredentialsManager::SavePasswordAsync(const QString &service
 
 }
 
+// Deletes the password for the service, finishes with Success if the password is deleted or did not exist.
 CredentialsReplyPtr CredentialsManager::DeletePasswordAsync(const QString &service) {
 
   CredentialsReplyPtr reply = CredentialsReply::Create(service);
@@ -365,6 +381,7 @@ void CredentialsManager::StartNextRequest() {
 
 }
 
+// Checks whether the remembered backend which was not available is available now, and uses it then.
 void CredentialsManager::CheckRememberedBackend(const Request &request) {
 
   // The type of the backend is passed on, since the remembered backend can be changed in the settings while it's checked.
@@ -476,6 +493,7 @@ void CredentialsManager::RequestFinished(const Request &request, const Credentia
 
 }
 
+// Finishes the request, password_in_backend is true when the password is stored in the current backend.
 void CredentialsManager::FinishRequest(const Request &request, const CredentialsResult &credentials_result, const bool password_in_backend) {
 
   // In Auto mode, a different backend can be detected on the next start, for example when the desktop is not detected, then the stored passwords would look missing.
@@ -499,6 +517,7 @@ void CredentialsManager::FinishRequest(const Request &request, const Credentials
 
 }
 
+// Saves the current backend as the backend which stores the passwords, returns false when it couldn't be written to the settings file.
 bool CredentialsManager::RememberCurrentBackend() {
 
   if (current_backend_type_ == auto_backend_type_ && !auto_backend_unsaved_) return true;
@@ -520,12 +539,14 @@ bool CredentialsManager::RememberCurrentBackend() {
 
 }
 
+// The error of a save which stored the password, but the backend which stores it couldn't be remembered, so the save is tried again.
 CredentialsResult CredentialsManager::RememberBackendError() {
 
   return CredentialsResult::Error(u"Failed to write the credentials backend to the settings file."_s);
 
 }
 
+// Reads a password not found in a secure backend in Auto mode from the settings file, and moves it to the secure backend.
 void CredentialsManager::MovePasswordFromSettings(const Request &request) {
 
   other_backend_ = CreateBackend(BackendType::Settings);
@@ -618,6 +639,7 @@ void CredentialsManager::SettingsPasswordDeleted(const Request &request, const C
 
 }
 
+// Deletes a password read from a secure backend from the settings file, when moving it from there failed before.
 void CredentialsManager::DeleteMovedPasswordFromSettings(const Request &request, const CredentialsResult &credentials_result) {
 
   other_backend_ = CreateBackend(BackendType::Settings);
@@ -642,6 +664,7 @@ void CredentialsManager::MovedSettingsPasswordRead(const Request &request, const
 
 }
 
+// Deletes a password saved or deleted in a secure backend from the settings file.
 void CredentialsManager::DeletePasswordFromSettings(const Request &request, const CredentialsResult &credentials_result) {
 
   // The settings file is not changed by a save when the selected backend was changed while the request was running, the backend of the request is not used anymore, and the settings file can be used by the backend selected since.

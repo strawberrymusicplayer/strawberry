@@ -32,8 +32,6 @@ class QPushButton;
 class TextEdit;
 class Ui_LyricsTab;
 
-// The tab for editing the lyrics or the synchronized lyrics of songs, used by the tag editor and the lyrics editor.
-// The editors handle the songs, this is only the widgets.
 class LyricsTab : public QWidget {
   Q_OBJECT
 
@@ -42,20 +40,17 @@ class LyricsTab : public QWidget {
   ~LyricsTab() override;
 
   bool synced() const { return synced_; }
-  // The field ID of the lyrics editor, it's also its object name.
   QString field_id() const;
 
   TextEdit *lyrics() const;
   QLabel *label() const;
   QComboBox *storage() const;
-  // What to search for, it's the same in the lyrics and synchronized lyrics tabs.
   QComboBox *search_type() const;
   QPushButton *fetch_button() const;
   QPushButton *search_button() const;
   QLabel *status() const;
 
  Q_SIGNALS:
-  // Completing the lyrics automatically, searching for lyrics, the storage or what to search for was changed by the user.
   void FetchLyrics();
   void SearchLyrics();
   void StorageChanged(const int index);

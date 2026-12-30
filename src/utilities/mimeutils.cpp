@@ -35,6 +35,7 @@ QString MimeTypeFromData(const QByteArray &data) {
 
 }
 
+// Returns the MIME type of a Content-Type header, without the parameters, like "; charset=utf-8", and with the name of the MIME type instead of an alias, also "image/jpeg" for the non-standard "image/jpg".
 QString MimeTypeFromContentType(const QString &content_type) {
 
   // The MIME type is compared with the lists of supported MIME types, which have the names, so spaces around it and aliases would not be found.

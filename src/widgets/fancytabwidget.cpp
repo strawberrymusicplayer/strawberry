@@ -287,6 +287,7 @@ bool FancyTabWidget::DisableTab(QWidget *widget_view) {
 
 }
 
+// Removes the tab added with AddTab(), the widget is not deleted, it's without a parent after this.
 bool FancyTabWidget::RemoveTab(QWidget *widget_view) {
 
   if (!tabs_.contains(widget_view)) return false;

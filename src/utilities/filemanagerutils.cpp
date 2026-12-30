@@ -281,6 +281,7 @@ void ShowFileInExplorer(const QString &path, const QString &filename) {
 
 }  // namespace
 
+// Opens the directories of the files in the file browser, the parent is the window for the dialogs asking about many directories.
 void OpenInFileBrowser(const QList<QUrl> &urls, QWidget *parent) {
 
   QMap<QString, QUrl> dirs;

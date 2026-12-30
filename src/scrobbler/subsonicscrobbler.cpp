@@ -161,6 +161,7 @@ void SubsonicScrobbler::SendScrobbles() {
 
 }
 
+// Sends the scrobble to the Subsonic server, virtual for the tests.
 void SubsonicScrobbler::SendScrobble(const QString &song_id, const QDateTime &time) {
 
   // The scrobbles can't be sent while Subsonic is disabled.

@@ -43,6 +43,9 @@ constexpr float kInt8FullScale = 127.0F;
 constexpr float kWaveformCurveExponent = 0.65F;
 }  // namespace
 
+// Renders the SWVF blob to a pixmap of size, drawing every bar in bar_color.
+// palette supplies only the Window background fill.
+// Returns a null QPixmap when size is zero/negative or the blob is invalid.
 QPixmap WaveformRenderer::RenderToPixmap(const QByteArray &data, const QSize size, const QPalette &palette, const QColor &bar_color) {
 
   // Zero-size groove: nothing to render (guards QPixmap allocation and div-by-W).

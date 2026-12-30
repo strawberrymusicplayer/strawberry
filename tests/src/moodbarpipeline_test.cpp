@@ -31,6 +31,7 @@
 #include <QSignalSpy>
 
 #include "gststartup_test_utils.h"
+#include "gststall_test_utils.h"
 #include "moodbar/moodbarpipeline.h"
 
 #include "test_utils.h"
@@ -74,6 +75,43 @@ TEST(MoodbarPipelineTest, NotifyFinishedCallsBackOnce) {
 
   EXPECT_EQ(1, calls_before);
   EXPECT_EQ(1, calls_after);
+
+}
+
+// Regression test: loading an AIFF file sometimes stopped, usually without an error, so the pipeline never finished.
+TEST(MoodbarPipelineTest, FinishesWhenLoadingStops) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  ASSERT_TRUE(QFile::exists(res.fileName()));
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  const auto create_data = [&url]() {
+    MoodbarPipeline pipeline(url);
+    QSignalSpy spy(&pipeline, &MoodbarPipeline::Finished);
+    QThread worker_thread;
+    pipeline.moveToThread(&worker_thread);
+    worker_thread.start();
+    QMetaObject::invokeMethod(&pipeline, &MoodbarPipeline::Start, Qt::QueuedConnection);
+    const bool finished = spy.wait(10000);
+    QMetaObject::invokeMethod(&pipeline, &MoodbarPipeline::Shutdown, Qt::BlockingQueuedConnection);
+    worker_thread.quit();
+    worker_thread.wait();
+    EXPECT_TRUE(finished);
+    EXPECT_TRUE(pipeline.success());
+    return pipeline.data();
+  };
+
+  const QByteArray expected_data = create_data();
+  ASSERT_FALSE(expected_data.isEmpty());
+
+  // The audio is dropped until the pipeline is flushed by a seek, or started again when the file ends.
+  for (const bool drop_eos : { true, false }) {
+    const WavParserStaller staller(drop_eos);
+    EXPECT_EQ(expected_data, create_data());
+    EXPECT_EQ(1, staller.stalled());
+  }
 
 }
 

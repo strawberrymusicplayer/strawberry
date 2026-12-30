@@ -39,6 +39,8 @@
 
 namespace {
 constexpr int kBatchSize = 50;
+// Longer than the longest fadeout, the file of a stopped song is open until it's faded out.
+constexpr qint64 kWaitForOpenFilesMsec = 15000;
 }
 
 DeleteFiles::DeleteFiles(SharedPtr<TaskManager> task_manager, SharedPtr<MusicStorage> storage, const bool use_trash, QObject *parent)
@@ -99,6 +101,8 @@ void DeleteFiles::ProcessSomeFiles() {
 
   if (!started_) {
     storage_->StartDelete();
+    // The time is shared by all files, so files open in another program are not waited for one by one.
+    wait_deadline_.setRemainingTime(kWaitForOpenFilesMsec);
     started_ = true;
   }
 
@@ -135,12 +139,14 @@ void DeleteFiles::ProcessSomeFiles() {
     MusicStorage::DeleteJob job;
     job.metadata_ = song;
     job.use_trash_ = use_trash_;
+    job.wait_deadline_ = wait_deadline_;
 
     if (!storage_->DeleteFromStorage(job)) {
       songs_with_errors_ << song;
     }
   }
 
-  QMetaObject::invokeMethod(this, &DeleteFiles::ProcessSomeFiles);
+  // Queued, otherwise it's called directly, and each batch uses more of the stack, which overflows with a large number of files.
+  QMetaObject::invokeMethod(this, &DeleteFiles::ProcessSomeFiles, Qt::QueuedConnection);
 
 }

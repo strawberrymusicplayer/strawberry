@@ -14,13 +14,11 @@ class PlatformInterface;
 
 - (id) initWithHandler: (PlatformInterface*)handler;
 
-// NSApplicationDelegate
 - (BOOL) applicationShouldHandleReopen: (NSApplication*)app hasVisibleWindows:(BOOL)flag;
 - (NSMenu*) applicationDockMenu: (NSApplication*)sender;
 - (void)applicationDidFinishLaunching:(NSNotification*)aNotification;
 - (NSApplicationTerminateReply) applicationShouldTerminate:(NSApplication*)sender;
 
-// UNUserNotificationCenterDelegate
 - (void) userNotificationCenter: (UNUserNotificationCenter*)center
     willPresentNotification: (UNNotification*)notification
     withCompletionHandler: (void (^)(UNNotificationPresentationOptions options))completionHandler;

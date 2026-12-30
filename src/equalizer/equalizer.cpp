@@ -445,6 +445,7 @@ void Equalizer::SaveLater() {
 
 }
 
+// Saves the changes which are saved after a delay now.
 void Equalizer::SavePending() {
 
   save_timer_->stop();

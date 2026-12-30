@@ -29,17 +29,12 @@
 
 class QMutex;
 
-// The device a reply saves a URL with, which writes to the device of QNetworkDiskCache.
-// QNetworkDiskCache deletes its device when the saving is cancelled with remove(), which the replies also call when they don't save the URL, for example when a POST invalidates the URL, or when a reply fails.
-// So the reply saving the URL could still be writing to it, this device is kept until the reply is done, and only stops writing to the cache.
-// It's not closed, the reply would start saving again with the rest of the data then.
 class ThreadSafeNetworkDiskCacheDevice : public QIODevice {
   Q_OBJECT
 
  public:
   explicit ThreadSafeNetworkDiskCacheDevice(QIODevice *cache_device, QMutex *mutex, QObject *parent = nullptr);
 
-  // Called with the mutex locked, QNetworkDiskCache deletes the device in another thread.
   QIODevice *cache_device() const { return cache_device_; }
 
   bool isSequential() const override { return true; }

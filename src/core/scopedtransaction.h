@@ -29,24 +29,17 @@
 
 class QSqlDatabase;
 
-// Opens a transaction on a database.
-// Rolls back the transaction if the object goes out of scope before Commit() is called.
 class ScopedTransaction {
  public:
   explicit ScopedTransaction(QSqlDatabase *db);
   ~ScopedTransaction();
 
-  // Returns false if the transaction could not be started, so the changes would not be made in a transaction.
   bool started() const { return started_; }
 
-  // Returns false if the transaction was not started here, or could not be committed, in which case it is rolled back.
   bool Commit();
 
-  // Returns true if the transaction is still open.
-  // SQLite rolls back the whole transaction for some errors, like when the disk is full, instead of only the failed statement.
   bool active() const;
 
-  // The error when the transaction could not be started or committed, saved before it's rolled back, so the rollback doesn't replace it.
   QString error() const { return error_; }
 
  private:

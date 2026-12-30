@@ -26,7 +26,6 @@
 
 class QObject;
 
-// Improve QThread by adding a SetIoPriority function
 class Thread : public QThread {
   Q_OBJECT
 

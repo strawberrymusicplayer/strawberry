@@ -23,8 +23,6 @@
 #include <glib.h>
 #include <gst/gst.h>
 
-// Returns true when the pad has audio caps.
-// Decodebin and uridecodebin can add pads for video, for example cover art, and subtitles, which should not be linked to the audio converter.
 inline bool GstPadIsAudio(GstPad *pad) {
 
   GstCaps *caps = gst_pad_get_current_caps(pad);
@@ -45,8 +43,6 @@ inline bool GstPadIsAudio(GstPad *pad) {
 
 }
 
-// Unlinks the sink pad from the source pad it is linked to.
-// gst_pad_unlink() takes the source pad first, and it takes a reference to the peer, since another thread can unlink it at the same time.
 inline bool GstUnlinkSinkPad(GstPad *sinkpad) {
 
   GstPad *srcpad = gst_pad_get_peer(sinkpad);
@@ -56,6 +52,17 @@ inline bool GstUnlinkSinkPad(GstPad *sinkpad) {
   gst_object_unref(srcpad);
 
   return success;
+
+}
+
+inline bool GstMessageIsNotLinkedError(GstMessage *message) {
+
+  if (GST_MESSAGE_TYPE(message) != GST_MESSAGE_ERROR) return false;
+
+  const GstStructure *details = nullptr;
+  gst_message_parse_error_details(message, &details);
+  gint flow_return = GST_FLOW_OK;
+  return details && gst_structure_get_int(details, "flow-return", &flow_return) && flow_return == GST_FLOW_NOT_LINKED;
 
 }
 

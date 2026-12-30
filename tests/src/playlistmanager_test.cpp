@@ -26,8 +26,11 @@
 #include <gst/gst.h>
 
 #include <QAbstractItemView>
+#include <QAction>
 #include <QApplication>
 #include <QByteArray>
+#include <QClipboard>
+#include <QColor>
 #include <QCoreApplication>
 #include <QDataStream>
 #include <QDialog>
@@ -44,11 +47,16 @@
 #include <QItemSelection>
 #include <QItemSelectionModel>
 #include <QKeySequence>
+#include <QLabel>
 #include <QList>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMimeData>
 #include <QModelIndex>
+#include <QMouseEvent>
 #include <QMutexLocker>
+#include <QPalette>
+#include <QPushButton>
 #include <QPoint>
 #include <QPointF>
 #include <QPointer>
@@ -66,6 +74,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
+#include <QToolButton>
 #include <QThreadPool>
 #include <QTimer>
 #include <QUndoStack>
@@ -81,13 +90,21 @@
 #include "core/mimedata.h"
 #include "core/settings.h"
 #include "core/song.h"
+#include "core/stylesheetloader.h"
 #include "core/taskmanager.h"
 #include "core/urlhandlers.h"
 #include "constants/playlistsettings.h"
 #include "collection/collectionbackend.h"
+#include "collection/collectiondirectory.h"
 #include "collection/collectionmanager.h"
 #include "covermanager/albumcoverloader.h"
 #include "covermanager/currentalbumcoverloader.h"
+#include "dialogs/saveplaylistsdialog.h"
+#ifndef Q_OS_WIN32
+#  include "device/devicemanager.h"
+#  include "organize/organizedialog.h"
+#endif
+#include "playlist/dynamicplaylistcontrols.h"
 #include "playlist/playlist.h"
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistcontainer.h"
@@ -95,6 +112,7 @@
 #include "playlist/playlistitem.h"
 #include "playlist/playlistlistcontainer.h"
 #include "playlist/playlistlistmodel.h"
+#include "playlist/playlistlistview.h"
 #include "playlist/playlistmanager.h"
 #include "smartplaylists/playlistgenerator.h"
 #include "smartplaylists/playlistgeneratormimedata.h"
@@ -535,6 +553,49 @@ TEST_F(PlaylistManagerTest, CloseRestoringFavoritePlaylistWhileExitingSavesIt) {
   ASSERT_TRUE(spy.wait(5000));
   QCoreApplication::processEvents();
   EXPECT_EQ(1, playlist_backend_->GetPlaylistItems(id).count());
+
+}
+
+// Regression test: changes made while exiting waited for a playlist to be restored were lost when the wait ended before the save timer ran out.
+TEST_F(PlaylistManagerTest, ChangesMadeWhileExitingAreSaved) {
+
+  WaitForOpenPlaylistsRestored();
+  Playlist *restored_playlist = playlist_manager_->current();
+  const int restored_id = restored_playlist->id();
+  const int restoring_id = AddRestoringFavoritePlaylistWithItem();
+
+  QSignalSpy spy(&*playlist_manager_, &PlaylistManager::PendingPlaylistsSaved);
+  playlist_manager_->SavePendingPlaylistsAsync();
+  ASSERT_EQ(0, spy.count());
+
+  // A restored playlist, and a new playlist which is restored after the one waited for.
+  restored_playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Restored"_s));
+  ASSERT_TRUE(restored_playlist->has_pending_save());
+  ASSERT_TRUE(playlist_manager_->New(u"New"_s));
+  const int new_id = playlist_manager_->current_id();
+  playlist_manager_->current()->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"New"_s));
+
+  ASSERT_TRUE(spy.wait(5000));
+  // The saves are queued before the playlist backend exits.
+  QCoreApplication::processEvents();
+  EXPECT_EQ(1, spy.count());
+  EXPECT_EQ(QStringList() << u"Restored"_s, SavedTitles(restored_id));
+  EXPECT_EQ(QStringList() << u"Added"_s, SavedTitles(restoring_id));
+  EXPECT_EQ(QStringList() << u"New"_s, SavedTitles(new_id));
+
+}
+
+// The playlists are not used anymore when the playlist manager is deleted while exiting waits for a playlist.
+TEST_F(PlaylistManagerTest, DeletingPlaylistManagerWhileExitingDoesNotSavePlaylists) {
+
+  WaitForOpenPlaylistsRestored();
+  AddRestoringFavoritePlaylistWithItem();
+
+  int saved_count = 0;
+  QObject::connect(&*playlist_manager_, &PlaylistManager::PendingPlaylistsSaved, &playlist_container_, [&saved_count]() { ++saved_count; });
+  playlist_manager_->SavePendingPlaylistsAsync();
+  playlist_manager_.reset();
+  EXPECT_EQ(0, saved_count);
 
 }
 
@@ -1148,6 +1209,242 @@ TEST_F(PlaylistManagerTest, SaveClosedRestoringFavoritePlaylistWritesAllItems) {
 
 }
 
+// Regression test: saving a playlist which isn't loaded to a file read its CUE sheets in the database thread, so saving the playlists and exiting waited for CUE sheets on an unreachable share.
+TEST_F(PlaylistManagerTest, SavePlaylistReadsCueSheetsInFileThreads) {
+
+  WaitForOpenPlaylistsRestored();
+
+  const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
+  {
+    QFile cue_file(cue_path);
+    ASSERT_TRUE(cue_file.open(QIODevice::WriteOnly));
+    cue_file.write("FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"CUE title\"\n    INDEX 01 00:00:00\n");
+  }
+  // The tracks of a CUE sheet without its audio file are skipped.
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, temp_dir_.filePath(u"album.flac"_s)));
+  Song cue_song(Song::Source::LocalFile);
+  cue_song.Init(u"Saved title"_s, u"Artist"_s, u"Album"_s, 0, 180'000'000'000LL);
+  cue_song.set_url(QUrl::fromLocalFile(temp_dir_.filePath(u"album.flac"_s)));
+  cue_song.set_cue_path(cue_path);
+  cue_song.set_filetype(Song::FileType::FLAC);
+  cue_song.set_valid(true);
+  const int id = playlist_backend_->CreatePlaylist(u"CUE"_s, QString());
+  ASSERT_NE(-1, id);
+  playlist_backend_->SavePlaylist(id, PlaylistItemSaveDataList() << PlaylistItem::NewFromSong(cue_song)->CreateSaveData(), -1, nullptr);
+
+  // Keep the file threads busy, like reading files on an unreachable share.
+  QThreadPool *thread_pool = Playlist::FileThreadPool();
+  const SharedPtr<QSemaphore> semaphore = make_shared<QSemaphore>();
+  const SharedPtr<QSemaphore> started = make_shared<QSemaphore>();
+  const int thread_count = thread_pool->maxThreadCount();
+  for (int i = 0; i < thread_count; ++i) {
+    thread_pool->start([semaphore, started]() {
+      started->release();
+      semaphore->acquire();
+    });
+  }
+  QScopeGuard release_threads([semaphore, thread_count]() { semaphore->release(thread_count); });
+  ASSERT_TRUE(started->tryAcquire(thread_count, 5000));
+
+  const QString filename = temp_dir_.filePath(u"saved.m3u"_s);
+  playlist_manager_->Save(id, u"Saved"_s, filename, PlaylistSettings::PathType::Absolute);
+
+  // The items are read in the database thread, the CUE sheet waits for the file threads.
+  QSignalSpy spy(&*playlist_backend_, &PlaylistBackend::PlaylistSaved);
+  playlist_backend_->NotifyPlaylistSavedAsync(id, 1);
+  ASSERT_TRUE(spy.wait(5000));
+  QCoreApplication::processEvents();
+  EXPECT_FALSE(QFile::exists(filename));
+
+  release_threads.dismiss();
+  semaphore->release(thread_count);
+  ASSERT_TRUE(QTest::qWaitFor([&filename]() { return QFile::exists(filename); }, 5000));
+
+  QFile file(filename);
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  const QString data = QString::fromUtf8(file.readAll());
+  EXPECT_TRUE(data.contains("CUE title"_L1)) << data.toStdString();
+  EXPECT_FALSE(data.contains("Saved title"_L1)) << data.toStdString();
+
+}
+
+// Regression test: exiting didn't wait for a playlist being saved to a file while its CUE sheets were read, so the file was never written.
+TEST_F(PlaylistManagerTest, ExitingWaitsForPlaylistBeingSavedToFile) {
+
+  WaitForOpenPlaylistsRestored();
+
+  const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
+  {
+    QFile cue_file(cue_path);
+    ASSERT_TRUE(cue_file.open(QIODevice::WriteOnly));
+    cue_file.write("FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"CUE title\"\n    INDEX 01 00:00:00\n");
+  }
+  // The tracks of a CUE sheet without its audio file are skipped.
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, temp_dir_.filePath(u"album.flac"_s)));
+  Song cue_song(Song::Source::LocalFile);
+  cue_song.Init(u"Saved title"_s, u"Artist"_s, u"Album"_s, 0, 180'000'000'000LL);
+  cue_song.set_url(QUrl::fromLocalFile(temp_dir_.filePath(u"album.flac"_s)));
+  cue_song.set_cue_path(cue_path);
+  cue_song.set_filetype(Song::FileType::FLAC);
+  cue_song.set_valid(true);
+  const int id = playlist_backend_->CreatePlaylist(u"CUE"_s, QString());
+  ASSERT_NE(-1, id);
+  playlist_backend_->SavePlaylist(id, PlaylistItemSaveDataList() << PlaylistItem::NewFromSong(cue_song)->CreateSaveData(), -1, nullptr);
+
+  // Keep the file threads busy, like reading files on an unreachable share.
+  QThreadPool *thread_pool = Playlist::FileThreadPool();
+  const SharedPtr<QSemaphore> semaphore = make_shared<QSemaphore>();
+  const SharedPtr<QSemaphore> started = make_shared<QSemaphore>();
+  const int thread_count = thread_pool->maxThreadCount();
+  for (int i = 0; i < thread_count; ++i) {
+    thread_pool->start([semaphore, started]() {
+      started->release();
+      semaphore->acquire();
+    });
+  }
+  QScopeGuard release_threads([semaphore, thread_count]() { semaphore->release(thread_count); });
+  ASSERT_TRUE(started->tryAcquire(thread_count, 5000));
+
+  const QString filename = temp_dir_.filePath(u"saved.m3u"_s);
+  playlist_manager_->Save(id, u"Saved"_s, filename, PlaylistSettings::PathType::Absolute);
+
+  // The items are read in the database thread, the CUE sheet waits for the file threads.
+  QSignalSpy spy(&*playlist_backend_, &PlaylistBackend::PlaylistSaved);
+  playlist_backend_->NotifyPlaylistSavedAsync(id, 1);
+  ASSERT_TRUE(spy.wait(5000));
+  QCoreApplication::processEvents();
+
+  QSignalSpy pending_saved_spy(&*playlist_manager_, &PlaylistManager::PendingPlaylistsSaved);
+  bool file_exists_when_saved = false;
+  QObject::connect(&*playlist_manager_, &PlaylistManager::PendingPlaylistsSaved, &*playlist_manager_, [&filename, &file_exists_when_saved]() { file_exists_when_saved = QFile::exists(filename); });
+  playlist_manager_->SavePendingPlaylistsAsync();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(0, pending_saved_spy.count());
+  EXPECT_FALSE(QFile::exists(filename));
+
+  release_threads.dismiss();
+  semaphore->release(thread_count);
+  ASSERT_TRUE(QTest::qWaitFor([&pending_saved_spy]() { return pending_saved_spy.count() > 0; }, 5000));
+  EXPECT_EQ(1, pending_saved_spy.count());
+  EXPECT_TRUE(file_exists_when_saved);
+
+}
+
+// Exiting waits for reading the songs from the database too, also when that fails and nothing is written, and saving a file before exiting isn't reported as exiting.
+TEST_F(PlaylistManagerTest, ExitingFinishesWhenPlaylistBeingSavedToFileCannotBeRead) {
+
+  WaitForOpenPlaylistsRestored();
+  const int id = playlist_backend_->CreatePlaylist(u"Closed"_s, QString());
+  ASSERT_NE(-1, id);
+  playlist_backend_->SavePlaylist(id, PlaylistItemSaveDataList() << MakeStreamItem(u"Added"_s)->CreateSaveData(), -1, nullptr);
+
+  QSignalSpy spy(&*playlist_manager_, &PlaylistManager::PendingPlaylistsSaved);
+  const QString filename = temp_dir_.filePath(u"saved.m3u"_s);
+  playlist_manager_->Save(id, u"Saved"_s, filename, PlaylistSettings::PathType::Absolute);
+  ASSERT_TRUE(QTest::qWaitFor([&filename]() { return QFile::exists(filename); }, 5000));
+  EXPECT_EQ(0, spy.count());
+
+  SetPlaylistItemsReadable(false);
+  const QString unread_filename = temp_dir_.filePath(u"unread.m3u"_s);
+  playlist_manager_->Save(id, u"Saved"_s, unread_filename, PlaylistSettings::PathType::Absolute);
+  playlist_manager_->SavePendingPlaylistsAsync();
+  EXPECT_EQ(0, spy.count());
+  ASSERT_TRUE(QTest::qWaitFor([&spy]() { return spy.count() > 0; }, 5000));
+  EXPECT_EQ(1, spy.count());
+  EXPECT_FALSE(QFile::exists(unread_filename));
+  SetPlaylistItemsReadable(true);
+
+}
+
+// Regression test: exiting waited for the CUE sheets of all the playlists being restored, also when there was nothing to save, which can take long on an unreachable share.
+TEST_F(PlaylistManagerTest, ExitingOnlyWaitsForCueSheetsWhenPlaylistHasChanges) {
+
+  WaitForOpenPlaylistsRestored();
+
+  const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
+  {
+    QFile cue_file(cue_path);
+    ASSERT_TRUE(cue_file.open(QIODevice::WriteOnly));
+    cue_file.write("FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"CUE title\"\n    INDEX 01 00:00:00\n");
+  }
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, temp_dir_.filePath(u"album.flac"_s)));
+  Song cue_song(Song::Source::LocalFile);
+  cue_song.Init(u"Saved title"_s, u"Artist"_s, u"Album"_s, 0, 180'000'000'000LL);
+  cue_song.set_url(QUrl::fromLocalFile(temp_dir_.filePath(u"album.flac"_s)));
+  cue_song.set_cue_path(cue_path);
+  cue_song.set_filetype(Song::FileType::FLAC);
+  cue_song.set_valid(true);
+
+  for (const bool cue_step_started : {false, true}) {
+    for (const bool changed : {false, true}) {
+      SCOPED_TRACE(testing::Message() << "CUE step started: " << cue_step_started << ", changed: " << changed);
+
+      const int id = playlist_backend_->CreatePlaylist(u"CUE"_s, QString());
+      ASSERT_NE(-1, id);
+      playlist_backend_->SavePlaylist(id, PlaylistItemSaveDataList() << PlaylistItem::NewFromSong(cue_song)->CreateSaveData(), -1, nullptr);
+
+      // Keep the file threads busy, like reading files on an unreachable share.
+      QThreadPool *thread_pool = Playlist::FileThreadPool();
+      const SharedPtr<QSemaphore> semaphore = make_shared<QSemaphore>();
+      const SharedPtr<QSemaphore> started = make_shared<QSemaphore>();
+      const int thread_count = thread_pool->maxThreadCount();
+      for (int i = 0; i < thread_count; ++i) {
+        thread_pool->start([semaphore, started]() {
+          started->release();
+          semaphore->acquire();
+        });
+      }
+      QScopeGuard release_threads([semaphore, thread_count]() { semaphore->release(thread_count); });
+      ASSERT_TRUE(started->tryAcquire(thread_count, 5000));
+
+      playlist_manager_->Open(id);
+      Playlist *playlist = playlist_manager_->playlist(id);
+      ASSERT_NE(nullptr, playlist);
+      if (cue_step_started) {
+        // The items are read in the global thread pool, then the CUE step waits for a file thread.
+        QThreadPool::globalInstance()->waitForDone();
+        QCoreApplication::processEvents();
+      }
+      ASSERT_TRUE(playlist->is_restoring());
+      if (changed) {
+        playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added"_s));
+      }
+
+      QSignalSpy spy(&*playlist_manager_, &PlaylistManager::PendingPlaylistsSaved);
+      playlist_manager_->SavePendingPlaylistsAsync();
+      if (changed) {
+        QTest::qWait(200);
+        EXPECT_EQ(0, spy.count());
+      }
+      else {
+        EXPECT_TRUE(QTest::qWaitFor([&spy]() { return spy.count() > 0; }, 5000));
+        // The saved items are not in the playlist, a change made now restores them before it's saved, so they are not replaced.
+        EXPECT_TRUE(playlist->has_unrestored_items());
+        EXPECT_EQ(0, playlist->rowCount());
+      }
+
+      release_threads.dismiss();
+      semaphore->release(thread_count);
+      EXPECT_TRUE(QTest::qWaitFor([&spy]() { return spy.count() > 0; }, 5000));
+      EXPECT_EQ(1, spy.count());
+      ASSERT_TRUE(thread_pool->waitForDone(5000));
+      // The save is queued before the playlist backend exits.
+      QCoreApplication::processEvents();
+      EXPECT_EQ(changed ? QStringList({u"CUE title"_s, u"Added"_s}) : QStringList(u"CUE title"_s), SavedTitles(id));
+
+      if (!changed) {
+        playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added later"_s));
+        playlist->SavePending();
+        WaitForRestoreFinished(playlist);
+        playlist->SavePending();
+        QCoreApplication::processEvents();
+        EXPECT_EQ(QStringList({u"CUE title"_s, u"Added later"_s}), SavedTitles(id));
+      }
+    }
+  }
+
+}
+
 // Shows the playlist in the view like PlaylistContainer::SetViewModel() does when the current playlist changes.
 void ShowPlaylist(PlaylistView *view, Playlist *playlist) {
   playlist->IgnoreSorting(true);
@@ -1574,6 +1871,44 @@ TEST_F(PlaylistManagerTest, KeysInSearchFieldApplyDelayedFilter) {
 
 }
 
+// Regression test: the "No matches found" label and the dynamic playlist controls kept the colors of the old palette when the system theme changed.
+TEST_F(PlaylistManagerTest, PlaylistColorsFollowPalette) {
+
+  // The playlist is in a window with a style sheet like in the application, since Qt changes the palette of widgets with a style sheet in another way.
+  QWidget window;
+  PlaylistContainer *container = new PlaylistContainer(&window);
+  StyleSheetLoader stylesheet_loader;
+  stylesheet_loader.SetStyleSheet(&window, u":/style/strawberry.css"_s);
+  ASSERT_FALSE(window.styleSheet().isEmpty());
+  window.ensurePolished();
+
+  const QList<QLabel*> labels = container->view()->findChildren<QLabel*>(Qt::FindDirectChildrenOnly);
+  ASSERT_EQ(1, labels.count());
+  const QLabel *label = labels.first();
+  const DynamicPlaylistControls *controls = container->view()->findChild<DynamicPlaylistControls*>();
+  ASSERT_TRUE(controls);
+
+  const QPalette original_palette = QApplication::palette();
+  const QScopeGuard restore_palette = qScopeGuard([&original_palette]() { QApplication::setPalette(original_palette); });
+
+  // Changed twice, also when the colors were already changed once.
+  for (const QColor &window_color : {QColor(30, 30, 30), QColor(240, 240, 240)}) {
+    QPalette palette(window_color);
+    const QColor disabled_text_color = window_color.lightness() < 128 ? QColor(110, 111, 112) : QColor(150, 151, 152);
+    palette.setColor(QPalette::Disabled, QPalette::Text, disabled_text_color);
+    palette.setColor(QPalette::AlternateBase, window_color);
+    QApplication::setPalette(palette);
+    QCoreApplication::processEvents();
+
+    // The label is drawn with this color.
+    EXPECT_EQ(disabled_text_color, label->palette().color(label->foregroundRole())) << label->palette().color(label->foregroundRole()).name().toStdString();
+
+    const QColor background = window_color.lighter(80);
+    EXPECT_TRUE(controls->styleSheet().contains(u"rgba(%1, %2, %3, 50%)"_s.arg(background.red()).arg(background.green()).arg(background.blue()))) << controls->styleSheet().toStdString();
+  }
+
+}
+
 // Regression test: return in the search field did nothing when the filter had no matches before, since there was no current song anymore.
 TEST_F(PlaylistManagerTest, ReturnInSearchFieldPlaysFirstMatchAfterNoMatches) {
 
@@ -1846,6 +2181,84 @@ TEST_F(PlaylistManagerTest, SavingPlaylistUsesNameWithAmpersand) {
 
 }
 
+// Regression test: saving all playlists replaced existing files without asking.
+TEST_F(PlaylistManagerTest, SavingAllPlaylistsAsksBeforeReplacingFiles) {
+
+  const QScopeGuard remove_settings = qScopeGuard([]() { Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup)); });
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kLastSaveAllPath, temp_dir_.path());
+    s.setValue(PlaylistSettings::kLastSaveAllExtension, u"m3u"_s);
+    s.setValue(PlaylistSettings::kPathType, static_cast<int>(PlaylistSettings::PathType::Absolute));
+    s.endGroup();
+  }
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl(u"https://example.com/song"_s));
+  playlist_manager_->New(u"First"_s, SongList() << song);
+  playlist_manager_->New(u"Second"_s, SongList() << song);
+  WaitForOpenPlaylistsRestored();
+
+  const auto write_file = [this](const QString &filename) {
+    QFile file(temp_dir_.filePath(filename));
+    return file.open(QIODevice::WriteOnly) && file.write("old") == 3;
+  };
+  const auto read_file = [this](const QString &filename) {
+    QFile file(temp_dir_.filePath(filename));
+    return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+  };
+
+  // Accepts the dialog, and answers the question, if there is one.
+  QMessageBox::StandardButton answer = QMessageBox::No;
+  QStringList questions;
+  QStringList details;
+  QTimer timer;
+  QObject::connect(&timer, &QTimer::timeout, &timer, [&answer, &questions, &details]() {
+    QWidget *widget = QApplication::activeModalWidget();
+    if (SavePlaylistsDialog *dialog = qobject_cast<SavePlaylistsDialog*>(widget)) {
+      static_cast<QDialog*>(dialog)->accept();
+    }
+    else if (QMessageBox *message_box = qobject_cast<QMessageBox*>(widget)) {
+      questions << message_box->text();
+      details << message_box->detailedText();
+      message_box->button(answer)->click();
+    }
+  });
+  timer.start(10);
+
+  // Nothing is saved when the answer is no, also not the playlist without a file.
+  ASSERT_TRUE(write_file(u"First.m3u"_s));
+  playlist_manager_->SaveAllPlaylists();
+  ASSERT_EQ(1, questions.count());
+  EXPECT_TRUE(questions.constFirst().contains("First.m3u"_L1));
+  EXPECT_EQ(u"old"_s, read_file(u"First.m3u"_s));
+  EXPECT_FALSE(QFile::exists(temp_dir_.filePath(u"Second.m3u"_s)));
+
+  // It only asks once for all the files.
+  ASSERT_TRUE(write_file(u"Second.m3u"_s));
+  questions.clear();
+  details.clear();
+  answer = QMessageBox::Yes;
+  playlist_manager_->SaveAllPlaylists();
+  ASSERT_EQ(1, questions.count());
+  EXPECT_EQ(u"First.m3u\nSecond.m3u"_s, details.constFirst());
+  EXPECT_TRUE(read_file(u"First.m3u"_s).contains("https://example.com/song"_L1));
+  EXPECT_TRUE(read_file(u"Second.m3u"_s).contains("https://example.com/song"_L1));
+
+  // There is no question without existing files.
+  const QStringList filenames = QDir(temp_dir_.path()).entryList(QStringList() << u"*.m3u"_s, QDir::Files);
+  for (const QString &filename : filenames) {
+    ASSERT_TRUE(QFile::remove(temp_dir_.filePath(filename)));
+  }
+  questions.clear();
+  playlist_manager_->SaveAllPlaylists();
+  EXPECT_TRUE(questions.isEmpty());
+  EXPECT_TRUE(read_file(u"First.m3u"_s).contains("https://example.com/song"_L1));
+
+}
+
 class PlaylistScrollPositionTest : public PlaylistManagerTest {
  protected:
   void SetContainerManager() {
@@ -1899,6 +2312,43 @@ TEST_F(PlaylistScrollPositionTest, TopIsKeptWhenSwitchingPlaylist) {
   playlist_manager_->SetCurrentPlaylist(first_id);
   QCoreApplication::processEvents();
   EXPECT_EQ(0, ScrollBar()->value());
+
+}
+
+// Regression test: restoring the scroll position when switching playlists counted as a scroll by the user, so the view didn't follow the playing song for 30 seconds.
+TEST_F(PlaylistScrollPositionTest, PlayingSongIsFollowedAfterSwitchingPlaylist) {
+
+  ShowContainer();
+  if (HasFatalFailure()) return;
+  const int first_id = AddPlaylist(u"First"_s);
+  const int second_id = AddPlaylist(u"Second"_s);
+
+  playlist_manager_->SetCurrentPlaylist(first_id);
+  Playlist *playlist = playlist_manager_->playlist(first_id);
+  playlist->set_current_row(150);
+  QCoreApplication::processEvents();
+  ScrollBar()->setValue(20);
+  // The user scrolled more than 30 seconds ago.
+  ASSERT_TRUE(QMetaObject::invokeMethod(playlist_container_.view(), "InhibitAutoscrollTimeout", Qt::DirectConnection));
+
+  playlist_manager_->SetCurrentPlaylist(second_id);
+  QCoreApplication::processEvents();
+  playlist_manager_->SetCurrentPlaylist(first_id);
+  QCoreApplication::processEvents();
+  ASSERT_EQ(20, ScrollBar()->value());
+  ASSERT_FALSE(RowIsVisible(151));
+  playlist->set_current_row(151, Playlist::AutoScroll::Maybe);
+  EXPECT_TRUE(RowIsVisible(151));
+
+  // The view doesn't follow the playing song right after the user scrolled, also when switching playlists.
+  ScrollBar()->setValue(20);
+  playlist_manager_->SetCurrentPlaylist(second_id);
+  QCoreApplication::processEvents();
+  playlist_manager_->SetCurrentPlaylist(first_id);
+  QCoreApplication::processEvents();
+  playlist->set_current_row(152, Playlist::AutoScroll::Maybe);
+  EXPECT_FALSE(RowIsVisible(152));
+  EXPECT_EQ(20, ScrollBar()->value());
 
 }
 
@@ -2017,6 +2467,175 @@ TEST_F(PlaylistScrollPositionTest, FirstShownPlaylistWithoutLastPlayedStartsAtTo
   playlist_manager_->SetCurrentPlaylist(second_id);
   QCoreApplication::processEvents();
   EXPECT_EQ(second_position, ScrollBar()->value());
+
+}
+
+#ifndef Q_OS_WIN32
+// Regression test: copying a playlist to a device from the Playlists panel only copied the songs added since the start when the playlist was still restoring, or could not be restored, or told that there were no songs.
+TEST_F(PlaylistManagerTest, CopyToDeviceHasSavedSongsOfUnrestoredPlaylist) {
+
+  const auto make_local_item = [this](const QString &title) {
+    Song song(Song::Source::LocalFile);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(CreateLocalFile(title + u".flac"_s));
+    song.set_filetype(Song::FileType::FLAC);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(4);
+    return PlaylistItem::NewFromSong(song);
+  };
+
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->New(u"Second"_s);
+  const int id = playlist_manager_->current_id();
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->Favorite(id, true);
+  playlist_manager_->current()->InsertItems(PlaylistItemPtrList() << make_local_item(u"Saved"_s));
+  playlist_manager_->current()->SavePending();
+  ASSERT_EQ(1, WaitForSavedItems(id).count());
+
+  const SharedPtr<DeviceManager> device_manager = make_shared<DeviceManager>(task_manager_, database_, tagger_client_, make_shared<AlbumCoverLoader>(tagger_client_));
+
+  enum class State { Restored, Restoring, RestoreFailed };
+  for (const State state : {State::Restored, State::Restoring, State::RestoreFailed}) {
+    SCOPED_TRACE(static_cast<int>(state));
+
+    if (state == State::RestoreFailed) {
+      RestartWithFailedRestore();
+      SetPlaylistItemsReadable(true);
+    }
+    else {
+      RestartPlaylistManager();
+      if (state == State::Restored) WaitForOpenPlaylistsRestored();
+    }
+    Playlist *playlist = playlist_manager_->playlist(id);
+    ASSERT_NE(nullptr, playlist);
+    ASSERT_EQ(state != State::Restored, playlist->has_unrestored_items());
+
+    PlaylistListContainer container;
+    container.Init(task_manager_, tagger_client_, SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }), playlist_backend_, device_manager, nullptr);
+    playlist_manager_->SetCurrentPlaylist(id);
+
+    // Songs added since then are after the saved songs.
+    if (state == State::RestoreFailed) {
+      playlist->InsertItems(PlaylistItemPtrList() << MakeStreamItem(u"Added"_s));
+    }
+    QStringList titles;
+    bool finished = false;
+    playlist_manager_->LoadSongs(id, [&titles, &finished](const bool success, const SongList &songs) {
+      EXPECT_TRUE(success);
+      for (const Song &song : songs) titles << song.title();
+      finished = true;
+    });
+    EXPECT_EQ(state == State::Restored, finished);
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(&container, "CopyToDevice", Qt::DirectConnection));
+    const auto dialog_is_shown = []() {
+      const QWidgetList widgets = QApplication::topLevelWidgets();
+      return std::any_of(widgets.begin(), widgets.end(), [](const QWidget *widget) { return qobject_cast<const OrganizeDialog*>(widget) && widget->isVisible(); });
+    };
+    EXPECT_TRUE(QTest::qWaitFor([&container, dialog_is_shown]() { return dialog_is_shown() || container.findChild<QMessageBox*>(); }, 5000));
+    EXPECT_TRUE(dialog_is_shown());
+    EXPECT_EQ(nullptr, container.findChild<QMessageBox*>());
+
+    ASSERT_TRUE(QTest::qWaitFor([&finished]() { return finished; }, 5000));
+    EXPECT_EQ(state == State::RestoreFailed ? QStringList() << u"Saved"_s << u"Added"_s : QStringList() << u"Saved"_s, titles);
+    WaitForOpenPlaylistsRestored();
+  }
+
+}
+#endif
+
+// Regression test: saving and copying to a device were offered for a folder in the Playlists panel, but did nothing.
+TEST_F(PlaylistManagerTest, PlaylistsPanelOnlySavesAndCopiesPlaylists) {
+
+  WaitForOpenPlaylistsRestored();
+  playlist_manager_->New(u"Songs"_s);
+  const int id = playlist_manager_->current_id();
+  playlist_manager_->Favorite(id, true);
+  WaitForOpenPlaylistsRestored();
+
+  PlaylistListContainer container;
+  container.Init(task_manager_, tagger_client_, SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }), playlist_backend_, nullptr, nullptr);
+  PlaylistListModel *model = container.findChild<PlaylistListModel*>();
+  ASSERT_NE(nullptr, model);
+  PlaylistListView *tree = container.findChild<PlaylistListView*>();
+  ASSERT_NE(nullptr, tree);
+  const QToolButton *button_remove = container.findChild<QToolButton*>(u"remove"_s);
+  ASSERT_NE(nullptr, button_remove);
+  const QToolButton *button_save = container.findChild<QToolButton*>(u"save_playlist"_s);
+  ASSERT_NE(nullptr, button_save);
+  model->FolderByPath(u"Folder"_s);
+  const auto find_index = [tree](const QString &text) { return tree->model()->match(tree->model()->index(0, 0), Qt::DisplayRole, text, 1, Qt::MatchExactly).value(0); };
+  const QModelIndex playlist_index = find_index(u"Songs"_s);
+  const QModelIndex folder_index = find_index(u"Folder"_s);
+  ASSERT_TRUE(playlist_index.isValid());
+  ASSERT_TRUE(folder_index.isValid());
+
+  // Opens the context menu and returns the names of the actions shown, except the separators.
+  const auto menu_actions = [&container]() {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
+    QContextMenuEvent event(QPoint(5, 5), container.mapToGlobal(QPoint(5, 5)));
+#else
+    QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(5, 5), container.mapToGlobal(QPoint(5, 5)));
+#endif
+    QCoreApplication::sendEvent(&container, &event);
+    QStringList texts;
+    QWidget *menu = QApplication::activePopupWidget();
+    if (!menu) return texts;
+    const QList<QAction*> actions = menu->actions();
+    for (const QAction *action : actions) {
+      if (action->isVisible() && !action->isSeparator()) texts << action->text();
+    }
+    menu->close();
+    return texts;
+  };
+  const auto check = [&](const bool remove, const bool save) {
+    QStringList texts = QStringList() << u"New folder"_s;
+    if (remove) texts << u"Delete"_s;
+    if (save) {
+      texts << u"Save playlist"_s;
+#ifndef Q_OS_WIN32
+      texts << u"Copy to device..."_s;
+#endif
+    }
+    EXPECT_EQ(remove, button_remove->isEnabled());
+    EXPECT_EQ(save, button_save->isEnabled());
+    EXPECT_EQ(texts, menu_actions());
+    // Opening the menu doesn't change the buttons.
+    EXPECT_EQ(remove, button_remove->isEnabled());
+    EXPECT_EQ(save, button_save->isEnabled());
+  };
+
+  container.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&container));
+
+  QItemSelectionModel *selection_model = tree->selectionModel();
+  {
+    SCOPED_TRACE("folder");
+    selection_model->setCurrentIndex(folder_index, QItemSelectionModel::ClearAndSelect);
+    check(true, false);
+  }
+  {
+    SCOPED_TRACE("playlist");
+    selection_model->setCurrentIndex(playlist_index, QItemSelectionModel::ClearAndSelect);
+    check(true, true);
+  }
+  {
+    SCOPED_TRACE("nothing");
+    selection_model->clearSelection();
+    check(false, false);
+  }
+  {
+    SCOPED_TRACE("playlist after nothing");
+    selection_model->setCurrentIndex(playlist_index, QItemSelectionModel::ClearAndSelect);
+    check(true, true);
+  }
+  {
+    SCOPED_TRACE("folder after playlist");
+    selection_model->setCurrentIndex(folder_index, QItemSelectionModel::ClearAndSelect);
+    check(true, false);
+  }
 
 }
 
@@ -2196,6 +2815,121 @@ TEST_F(PlaylistManagerTest, RenamingTabToEmptyNameKeepsName) {
   EXPECT_EQ(1, spy_renamed.count());
   EXPECT_EQ(u"New name"_s, playlist_manager_->GetPlaylistName(id));
   EXPECT_EQ(u"New name"_s, tab_bar->tabText(tab_bar->index_of(id)));
+
+}
+
+// Regression test: pressing the back or forward mouse button twice quickly renamed the tab, or created a new playlist when it was outside the tabs.
+TEST_F(PlaylistManagerTest, OnlyLeftDoubleClickRenamesTabOrCreatesPlaylist) {
+
+  WaitForOpenPlaylistsRestored();
+  playlist_container_.SetManager(SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }));
+  playlist_manager_->New(u"One"_s);
+  playlist_manager_->New(u"Two"_s);
+  const int id = playlist_manager_->current_id();
+  WaitForOpenPlaylistsRestored();
+
+  PlaylistTabBar *tab_bar = playlist_container_.findChild<PlaylistTabBar*>();
+  ASSERT_NE(nullptr, tab_bar);
+  RenameTabLineEdit *editor = tab_bar->findChild<RenameTabLineEdit*>();
+  ASSERT_NE(nullptr, editor);
+  QAction action_new;
+  QAction action_load;
+  tab_bar->SetActions(&action_new, &action_load);
+  QSignalSpy spy_new(&action_new, &QAction::triggered);
+
+  playlist_container_.resize(1000, 400);
+  playlist_container_.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&playlist_container_));
+  const QPoint tab_pos = tab_bar->tabRect(tab_bar->index_of(id)).center();
+  const QPoint empty_pos(tab_bar->width() - 5, tab_pos.y());
+  ASSERT_EQ(-1, tab_bar->tabAt(empty_pos));
+
+  for (const Qt::MouseButton button : {Qt::BackButton, Qt::ForwardButton, Qt::RightButton, Qt::MiddleButton}) {
+    SCOPED_TRACE(static_cast<int>(button));
+    // Only the double click is sent, since releasing the middle button closes the tab.
+    for (const QPoint pos : {tab_pos, empty_pos}) {
+      QMouseEvent event(QEvent::MouseButtonDblClick, pos, tab_bar->mapToGlobal(pos), button, button, Qt::NoModifier);
+      QCoreApplication::sendEvent(tab_bar, &event);
+    }
+    EXPECT_TRUE(editor->isHidden());
+    EXPECT_EQ(0, spy_new.count());
+  }
+
+  QTest::mouseDClick(tab_bar, Qt::LeftButton, Qt::NoModifier, empty_pos);
+  EXPECT_TRUE(editor->isHidden());
+  EXPECT_EQ(1, spy_new.count());
+
+  QTest::mouseDClick(tab_bar, Qt::LeftButton, Qt::NoModifier, tab_pos);
+  EXPECT_FALSE(editor->isHidden());
+  EXPECT_EQ(1, spy_new.count());
+
+  // The editor uses the playlist manager when it's closed, which is deleted before the tab bar here.
+  QTest::keyClick(editor, Qt::Key_Escape);
+  EXPECT_TRUE(editor->isHidden());
+
+}
+
+// Regression test: opening the context menu of the editor canceled the renaming, so the name could not be pasted from the menu.
+TEST_F(PlaylistManagerTest, ContextMenuDoesNotCancelRenamingTab) {
+
+  WaitForOpenPlaylistsRestored();
+  playlist_container_.SetManager(SharedPtr<PlaylistManager>(playlist_manager_.get(), [](PlaylistManager *manager) { Q_UNUSED(manager) }));
+  playlist_manager_->New(u"Old name"_s);
+  const int id = playlist_manager_->current_id();
+  WaitForOpenPlaylistsRestored();
+
+  playlist_container_.resize(600, 400);
+  playlist_container_.show();
+  playlist_container_.activateWindow();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&playlist_container_));
+
+  PlaylistTabBar *tab_bar = playlist_container_.findChild<PlaylistTabBar*>();
+  ASSERT_NE(nullptr, tab_bar);
+  RenameTabLineEdit *editor = tab_bar->findChild<RenameTabLineEdit*>();
+  ASSERT_NE(nullptr, editor);
+
+  const auto paste_from_menu = [tab_bar, editor, id](const QString &name) {
+    QTest::mouseDClick(tab_bar, Qt::LeftButton, Qt::NoModifier, tab_bar->tabRect(tab_bar->index_of(id)).center());
+    ASSERT_TRUE(editor->hasFocus());
+    // Type something first, so the editor has a change it could finish.
+    editor->selectAll();
+    QTest::keyClicks(editor, u"Typed"_s);
+    editor->selectAll();
+    QApplication::clipboard()->setText(name);
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
+    QContextMenuEvent event(editor->rect().center(), editor->mapToGlobal(editor->rect().center()));
+#else
+    QContextMenuEvent event(QContextMenuEvent::Mouse, editor->rect().center(), editor->mapToGlobal(editor->rect().center()));
+#endif
+    QCoreApplication::sendEvent(editor, &event);
+    QMenu *menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+    ASSERT_NE(nullptr, menu);
+    // Found by the text, which can have the shortcut after it, the object name is only set since Qt 6.8.
+    const QList<QAction*> actions = menu->actions();
+    const QList<QAction*>::const_iterator it = std::find_if(actions.cbegin(), actions.cend(), [](const QAction *action) { return action->text().startsWith(QLineEdit::tr("&Paste")); });
+    QAction *action_paste = it == actions.cend() ? nullptr : *it;
+    if (action_paste) action_paste->trigger();
+    menu->close();
+    ASSERT_NE(nullptr, action_paste);
+    ASSERT_FALSE(editor->isHidden());
+    EXPECT_TRUE(editor->hasFocus());
+    EXPECT_EQ(name, editor->text());
+    EXPECT_EQ(u"Old name"_s, tab_bar->tabText(tab_bar->index_of(id)));
+  };
+
+  // Moving the focus to another widget still discards the new name.
+  paste_from_menu(u"Discarded name"_s);
+  if (HasFatalFailure()) return;
+  playlist_container_.view()->setFocus();
+  EXPECT_TRUE(editor->isHidden());
+  EXPECT_EQ(u"Old name"_s, playlist_manager_->GetPlaylistName(id));
+
+  paste_from_menu(u"Pasted name"_s);
+  if (HasFatalFailure()) return;
+  QTest::keyClick(editor, Qt::Key_Return);
+  EXPECT_TRUE(editor->isHidden());
+  EXPECT_EQ(u"Pasted name"_s, playlist_manager_->GetPlaylistName(id));
 
 }
 
@@ -2473,6 +3207,118 @@ TEST_F(PlaylistManagerTest, SongsChangedWhileRestoringAreUpdated) {
   collection_backend_->AddOrUpdateSongs(SongList() << changed_song);
   EXPECT_EQ(1, playlist->collection_items(Song::Source::Collection, changed_song.id()).count());
   EXPECT_EQ(u"Changed later"_s, playlist->collection_items(Song::Source::Collection, changed_song.id()).value(0)->EffectiveMetadata().title());
+
+}
+
+// Regression test: a song moved to another collection directory kept its old path in the playlists, since only the songs with the same directory ID were updated.
+TEST_F(PlaylistManagerTest, SongsMovedToOtherCollectionDirectoryAreUpdated) {
+
+  WaitForOpenPlaylistsRestored();
+  ASSERT_TRUE(QDir().mkpath(temp_dir_.filePath(u"old"_s)));
+  ASSERT_TRUE(QDir().mkpath(temp_dir_.filePath(u"new"_s)));
+  collection_backend_->AddDirectory(temp_dir_.filePath(u"old"_s));
+  collection_backend_->AddDirectory(temp_dir_.filePath(u"new"_s));
+  const CollectionDirectoryList directories = collection_backend_->GetAllDirectories();
+  ASSERT_EQ(2, directories.count());
+  const int old_directory_id = directories.at(0).id;
+  const int new_directory_id = directories.at(1).id;
+
+  const auto old_url = [this](const QString &title) { return QUrl::fromLocalFile(temp_dir_.filePath(u"old/"_s + title + u".mp3"_s)); };
+  const auto new_url = [this](const QString &title) { return QUrl::fromLocalFile(temp_dir_.filePath(u"new/"_s + title + u".mp3"_s)); };
+  SongList songs;
+  for (const QString &title : {u"In playlist"_s, u"Removed"_s, u"Restoring"_s}) {
+    Song song(Song::Source::Collection);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_directory_id(old_directory_id);
+    song.set_url(old_url(title));
+    song.set_filetype(Song::FileType::MPEG);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(songs);
+  for (Song &song : songs) {
+    const SongList collection_songs = collection_backend_->GetSongsByUrl(song.url());
+    ASSERT_EQ(1, collection_songs.count());
+    song = collection_songs.first();
+  }
+  const auto move_song = [this, &new_url, new_directory_id](const Song &song) {
+    collection_backend_->SongPathChanged(song, QFileInfo(new_url(song.title()).toLocalFile()), new_directory_id);
+    QCoreApplication::processEvents();
+  };
+  const auto playlist_song = [](Playlist *playlist, const Song &song) {
+    const PlaylistItemPtrList items = playlist->collection_items(Song::Source::Collection, song.id());
+    return items.isEmpty() ? Song() : items.first()->EffectiveMetadata();
+  };
+
+  const int id = playlist_manager_->current_id();
+  Playlist *playlist = playlist_manager_->current();
+  PlaylistItemPtrList items;
+  for (const Song &song : std::as_const(songs)) items << PlaylistItem::NewFromSong(song);
+  playlist->InsertItems(items);
+
+  move_song(songs.at(0));
+  EXPECT_EQ(new_url(songs.at(0).title()), playlist_song(playlist, songs.at(0)).url());
+  EXPECT_EQ(new_directory_id, playlist_song(playlist, songs.at(0)).directory_id());
+
+  // Removed from the playlist when it's moved, and put back when the removal is undone.
+  ASSERT_TRUE(playlist->removeRows(1, 1));
+  move_song(songs.at(1));
+  playlist->undo_stack()->undo();
+  EXPECT_EQ(new_url(songs.at(1).title()), playlist_song(playlist, songs.at(1)).url());
+
+  // Moved after the items are read from the database, before they are inserted.
+  playlist->SavePending();
+  ASSERT_EQ(3, WaitForSavedItems(id).count());
+  RestartPlaylistManager();
+  playlist = playlist_manager_->playlist(id);
+  ASSERT_NE(nullptr, playlist);
+  ASSERT_TRUE(QThreadPool::globalInstance()->waitForDone(10000));
+  ASSERT_TRUE(playlist->is_restoring());
+  move_song(songs.at(2));
+  WaitForRestoreFinished(playlist);
+  ASSERT_EQ(3, playlist->rowCount(QModelIndex()));
+  EXPECT_EQ(new_url(songs.at(2).title()), playlist_song(playlist, songs.at(2)).url());
+
+}
+
+// The ID of a song removed with its collection directory is used again for a new song, which must not replace the removed song in the playlist.
+TEST_F(PlaylistManagerTest, NewSongWithIDOfRemovedSongDoesNotReplaceIt) {
+
+  WaitForOpenPlaylistsRestored();
+  collection_backend_->AddDirectory(temp_dir_.filePath(u"removed"_s));
+  collection_backend_->AddDirectory(temp_dir_.filePath(u"other"_s));
+  const CollectionDirectoryList directories = collection_backend_->GetAllDirectories();
+  ASSERT_EQ(2, directories.count());
+
+  const auto add_song = [this](const CollectionDirectory &directory, const QString &title) {
+    Song song(Song::Source::Collection);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_directory_id(directory.id);
+    song.set_url(QUrl::fromLocalFile(directory.path + u'/' + title + u".mp3"_s));
+    song.set_filetype(Song::FileType::MPEG);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    collection_backend_->AddOrUpdateSongs(SongList() << song);
+    return collection_backend_->GetSongsByUrl(song.url()).value(0);
+  };
+
+  const Song removed_song = add_song(directories.at(0), u"Removed"_s);
+  Playlist *playlist = playlist_manager_->current();
+  playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(removed_song));
+  collection_backend_->RemoveDirectory(directories.at(0));
+
+  Song new_song = add_song(directories.at(1), u"New"_s);
+  ASSERT_EQ(removed_song.id(), new_song.id());
+  new_song.set_genre(u"Genre"_s);
+  collection_backend_->AddOrUpdateSongs(SongList() << new_song);
+  QCoreApplication::processEvents();
+
+  ASSERT_EQ(1, playlist->rowCount(QModelIndex()));
+  EXPECT_EQ(u"Removed"_s, playlist->item_at(0)->EffectiveMetadata().title());
+  EXPECT_EQ(removed_song.url(), playlist->item_at(0)->EffectiveMetadata().url());
 
 }
 
@@ -2882,6 +3728,50 @@ TEST_F(PlaylistMissingMetadataTest, MissingMetadataIsLoadedWhileGlobalThreadPool
 
 }
 
+// Regression test: when exiting, the file checks and tag loads waiting for the file threads were still done, so exiting waited for all of them when the threads were busy with files on an unreachable share.
+TEST_F(PlaylistMissingMetadataTest, ExitingSkipsFileTasksWhichHaveNotStarted) {
+
+  WaitForOpenPlaylistsRestored();
+  Playlist *playlist = playlist_manager_->current();
+
+  // Keep the file threads busy, like reading files on an unreachable share.
+  QThreadPool *thread_pool = Playlist::FileThreadPool();
+  const SharedPtr<QSemaphore> semaphore = make_shared<QSemaphore>();
+  const SharedPtr<QSemaphore> started = make_shared<QSemaphore>();
+  const int thread_count = thread_pool->maxThreadCount();
+  for (int i = 0; i < thread_count; ++i) {
+    thread_pool->start([semaphore, started]() {
+      started->release();
+      semaphore->acquire();
+    });
+  }
+  QScopeGuard release_threads([semaphore, thread_count]() { semaphore->release(thread_count); });
+  ASSERT_TRUE(started->tryAcquire(thread_count, 5000));
+
+  // The tags of the songs are loaded, and the missing file is removed, when the file threads are free.
+  playlist->InsertItemCopies(PlaylistItemPtrList() << MakeUnloadedItem(u"first.flac"_s) << MakeUnloadedItem(u"missing.flac"_s, false));
+  ASSERT_EQ(2, playlist->rowCount(QModelIndex()));
+  playlist->RemoveUnavailableSongs();
+
+  QSignalSpy spy(&*playlist_manager_, &PlaylistManager::PendingPlaylistsSaved);
+  playlist_manager_->SavePendingPlaylistsAsync();
+  ASSERT_EQ(1, spy.count());
+
+  release_threads.dismiss();
+  semaphore->release(thread_count);
+  ASSERT_TRUE(thread_pool->waitForDone(10000));
+  QCoreApplication::processEvents();
+  EXPECT_FALSE(IsLoaded(playlist->item_at(0)));
+  EXPECT_EQ(2, playlist->rowCount(QModelIndex()));
+
+  // No new file checks are started after that.
+  playlist->RemoveUnavailableSongs();
+  ASSERT_TRUE(thread_pool->waitForDone(10000));
+  QCoreApplication::processEvents();
+  EXPECT_EQ(2, playlist->rowCount(QModelIndex()));
+
+}
+
 // Regression test: a song edited in the playlist was only saved after the file was written and read again, so the edit was lost in the playlist when it was closed before that.
 TEST_F(PlaylistMissingMetadataTest, EditIsSavedWhenPlaylistIsClosed) {
 
@@ -2941,6 +3831,51 @@ TEST_F(PlaylistManagerTest, DeletedPlaylistStopsLoadingFiles) {
     EXPECT_TRUE(task_manager_->GetTasks().isEmpty());
     if (!delete_playlist) delete playlist;
   }
+
+}
+
+// Regression test: nothing happened when a file which isn't a song or a playlist was added, without telling why.
+TEST_F(PlaylistManagerTest, AddingOnlyUnsupportedFilesIsAnError) {
+
+  WaitForOpenPlaylistsRestored();
+
+  const QString text_filename = temp_dir_.filePath(u"notes.txt"_s);
+  const QString cover_filename = temp_dir_.filePath(u"cover.jpg"_s);
+  for (const QString &filename : {text_filename, cover_filename}) {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    ASSERT_EQ(4, file.write("text"));
+  }
+  const QString directory = temp_dir_.filePath(u"empty"_s);
+  ASSERT_TRUE(QDir().mkpath(directory));
+  const QString missing_filename = temp_dir_.filePath(u"missing.mp3"_s);
+
+  Playlist playlist(task_manager_, make_shared<UrlHandlers>(), playlist_backend_, collection_backend_, tagger_client_, 100);
+  const auto load = [this, &playlist](const QStringList &filenames, const QList<QUrl> &other_urls = QList<QUrl>()) {
+    QList<QUrl> urls = other_urls;
+    for (const QString &filename : filenames) urls << QUrl::fromLocalFile(filename);
+    QStringList errors;
+    QPointer<SongLoaderInserter> inserter = new SongLoaderInserter(task_manager_, tagger_client_, make_shared<UrlHandlers>(), collection_backend_);
+    QObject::connect(inserter, &SongLoaderInserter::Error, &playlist, [&errors](const QString &error) { errors << error; });
+    inserter->Load(&playlist, -1, false, false, false, urls);
+    EXPECT_TRUE(QTest::qWaitFor([&inserter]() { return inserter.isNull(); }, 10000));
+    return errors;
+  };
+
+  const QStringList text_errors = load(QStringList() << text_filename);
+  ASSERT_EQ(1, text_errors.count());
+  EXPECT_TRUE(text_errors.constFirst().contains(u"notes.txt"_s));
+  EXPECT_EQ(1, load(QStringList() << directory).count());
+  // There is one error for all of the files.
+  EXPECT_EQ(1, load(QStringList() << text_filename << cover_filename).count());
+  // The missing file is already an error.
+  EXPECT_EQ(1, load(QStringList() << text_filename << missing_filename).count());
+  EXPECT_EQ(QStringList(), load(QStringList()));
+  EXPECT_EQ(0, playlist.rowCount());
+
+  // The other files are skipped without an error when there are songs.
+  EXPECT_EQ(QStringList(), load(QStringList() << cover_filename, QList<QUrl>() << QUrl(u"tidal:1"_s)));
+  EXPECT_EQ(1, playlist.rowCount());
 
 }
 
@@ -3210,6 +4145,43 @@ TEST_F(PlaylistManagerTest, SavingPlaylistWithFailedRestoreToFile) {
   const QString data = QString::fromUtf8(file.readAll());
   EXPECT_TRUE(data.contains("http://example.com/Saved"_L1)) << data.toStdString();
   EXPECT_TRUE(data.contains("http://example.com/Added"_L1)) << data.toStdString();
+
+}
+
+// Regression test: saving a playlist to a file while a radio station was playing saved the title and artist of the song it was playing as the name of the station.
+TEST_F(PlaylistManagerTest, SavingPlaylistToFileKeepsNameOfPlayingRadioStation) {
+
+  WaitForOpenPlaylistsRestored();
+
+  Song station(Song::Source::Stream);
+  station.set_title(u"Station"_s);
+  station.set_url(QUrl(u"http://example.com/radio"_s));
+  station.set_valid(true);
+  Playlist *playlist = playlist_manager_->current();
+  playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(station));
+  playlist->set_current_row(0);
+
+  // Like Player::EngineMetadataReceived() does when the station starts playing a song.
+  Song playing_song = playlist->current_item_metadata();
+  playing_song.set_title(u"Current title"_s);
+  playing_song.set_artist(u"Current artist"_s);
+  playlist->UpdateItemMetadata(0, playlist->current_item(), playing_song, true);
+  ASSERT_EQ(u"Current title"_s, playlist->current_item_metadata().title());
+
+  for (const QString &extension : {u"m3u8"_s, u"xspf"_s}) {
+    SCOPED_TRACE(extension.toStdString());
+    const QString filename = temp_dir_.filePath(u"saved."_s + extension);
+    playlist_manager_->Save(playlist->id(), u"Saved"_s, filename, PlaylistSettings::PathType::Absolute);
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    const QString data = QString::fromUtf8(file.readAll());
+    EXPECT_TRUE(data.contains("http://example.com/radio"_L1)) << data.toStdString();
+    EXPECT_TRUE(data.contains("Station"_L1)) << data.toStdString();
+    EXPECT_FALSE(data.contains("Current"_L1)) << data.toStdString();
+  }
+
+  // The song it's playing is still shown.
+  EXPECT_EQ(u"Current title"_s, playlist->current_item_metadata().title());
 
 }
 

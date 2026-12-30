@@ -454,6 +454,7 @@ void AlbumCoverFetcherSearch::SendBestImage() {
 
 }
 
+// Cancels all pending requests.  No Finished signals will be emitted, and it is the caller's responsibility to delete the AlbumCoverFetcherSearch.
 void AlbumCoverFetcherSearch::Cancel() {
 
   cancel_requested_ = true;

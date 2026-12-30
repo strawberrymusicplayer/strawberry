@@ -38,6 +38,7 @@
 
 using namespace Qt::Literals::StringLiterals;
 
+// Returns the values of the tag in the collection.
 QStringList TagCompleter::Values(SharedPtr<CollectionBackend> backend, const Playlist::Column column) {
 
   QStringList values;

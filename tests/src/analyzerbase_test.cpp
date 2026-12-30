@@ -41,7 +41,7 @@
 #include "analyzer/waverubberanalyzer.h"
 #include "analyzer/turbineanalyzer.h"
 #include "analyzer/sonogramanalyzer.h"
-#include "analyzer/rainbowanalyzer.h"
+#include "analyzer/nyancatanalyzer.h"
 
 #include "devicepixels.h"
 

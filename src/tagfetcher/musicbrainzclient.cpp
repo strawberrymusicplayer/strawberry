@@ -219,6 +219,7 @@ void MusicBrainzClient::SendMbIdRequest(const MbIdRequest &request) {
 
 }
 
+// ID identifies the track, and request_number means it's the 'request_number'th request for this track
 void MusicBrainzClient::MbIdRequestFinished(QNetworkReply *reply, const int id, const int request_number, const QString &mbid) {
 
   if (replies_.contains(reply)) {

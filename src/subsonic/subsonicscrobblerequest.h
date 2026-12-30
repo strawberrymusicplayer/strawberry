@@ -54,11 +54,8 @@ class SubsonicScrobbleRequest : public SubsonicBaseRequest {
  private:
   struct Request {
     explicit Request() : submission(false), time_ms(0) {}
-    // subsonic song id
     QString song_id;
-    // submission: true=Submission, false=NowPlaying
     bool submission;
-    // song start time
     qint64 time_ms;
   };
 

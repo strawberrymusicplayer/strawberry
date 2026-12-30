@@ -358,4 +358,22 @@ TEST_F(NetworkAccessManagerTest, OtherReachabilityDoesNotCloseConnections) {
 
 }
 
+TEST(NetworkAccessManagerRedirectTest, IsRedirectToSameServer) {
+
+  const QUrl http_url(u"http://server.example.com/path"_s);
+  const QUrl https_url(u"https://server.example.com/path"_s);
+
+  EXPECT_TRUE(NetworkAccessManager::IsRedirectToSameServer(http_url, QUrl(u"http://SERVER.example.com:80/other"_s)));
+  EXPECT_TRUE(NetworkAccessManager::IsRedirectToSameServer(https_url, QUrl(u"https://server.example.com:443/other"_s)));
+  // The port can be another one when switching to HTTPS.
+  EXPECT_TRUE(NetworkAccessManager::IsRedirectToSameServer(http_url, https_url));
+  EXPECT_TRUE(NetworkAccessManager::IsRedirectToSameServer(http_url, QUrl(u"https://server.example.com:8443/path"_s)));
+
+  EXPECT_FALSE(NetworkAccessManager::IsRedirectToSameServer(https_url, http_url));
+  EXPECT_FALSE(NetworkAccessManager::IsRedirectToSameServer(http_url, QUrl(u"http://server.example.com:8080/path"_s)));
+  EXPECT_FALSE(NetworkAccessManager::IsRedirectToSameServer(https_url, QUrl(u"https://other.example.com/path"_s)));
+  EXPECT_FALSE(NetworkAccessManager::IsRedirectToSameServer(http_url, QUrl(u"https://other.example.com/path"_s)));
+
+}
+
 }  // namespace

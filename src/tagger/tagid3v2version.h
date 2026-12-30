@@ -21,7 +21,7 @@
 #define TAGID3V2VERSION_H
 
 enum class TagID3v2Version {
-  Default = 0,  // Use existing version or library default
+  Default = 0,
   V3 = 3,
   V4 = 4
 };

@@ -31,6 +31,7 @@
 #include <QIODevice>
 #include <QTextStream>
 #include <QTimer>
+#include <QUrl>
 #include <QJsonDocument>
 #include <QJsonValue>
 #include <QJsonObject>
@@ -39,6 +40,7 @@
 #include "core/song.h"
 #include "core/logging.h"
 #include "core/standardpaths.h"
+#include "utilities/urlutils.h"
 
 #include "scrobblercache.h"
 #include "scrobblercacheitem.h"
@@ -190,7 +192,8 @@ void ScrobblerCache::ReadCache() {
       metadata.music_service_name = json_obj_track["music_service_name"_L1].toString();
     }
     if (json_obj_track.contains("share_url"_L1)) {
-      metadata.share_url = json_obj_track["share_url"_L1].toString();
+      // The share URLs saved by earlier versions can contain credentials.
+      metadata.share_url = Utilities::UrlForLog(QUrl(json_obj_track["share_url"_L1].toString()));
     }
     if (json_obj_track.contains("spotify_id"_L1)) {
       metadata.spotify_id = json_obj_track["spotify_id"_L1].toString();

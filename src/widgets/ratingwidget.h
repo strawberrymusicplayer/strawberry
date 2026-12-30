@@ -45,9 +45,7 @@ class RatingWidget : public QWidget {
   void set_rating(const float rating);
 
  Q_SIGNALS:
-  // Emitted only when the user changes the rating through the widget, not on programmatic set_rating() calls.
   void RatingChanged(const float rating);
-  // Property NOTIFY signal, emitted on any rating change including set_rating().
   void RatingValueChanged(const float rating);
 
  protected:

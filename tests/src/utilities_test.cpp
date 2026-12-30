@@ -70,6 +70,7 @@
 #include "utilities/envutils.h"
 #include "utilities/xmlutils.h"
 #include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "utilities/timeutils.h"
 #include "utilities/lrcutils.h"
 #include "utilities/randutils.h"
@@ -80,7 +81,6 @@
 #include "utilities/fileutils.h"
 #include "utilities/credentialsutils.h"
 #include "utilities/threadutils.h"
-#include "utilities/cddautils.h"
 #include "includes/sqlhelper.h"
 #include "core/logging.h"
 #include "core/temporaryfile.h"
@@ -339,6 +339,47 @@ TEST(UtilitiesTest, DecodeHtmlEntities) {
 
 }
 
+TEST(UtilitiesTest, PathInDirectory) {
+
+  EXPECT_TRUE(Utilities::PathInDirectory(u"/music"_s, u"/music"_s));
+  EXPECT_TRUE(Utilities::PathInDirectory(u"/music/album"_s, u"/music"_s));
+  EXPECT_FALSE(Utilities::PathInDirectory(u"/music2/album"_s, u"/music"_s));
+  EXPECT_FALSE(Utilities::PathInDirectory(u"/"_s, u"/music"_s));
+  // The root directory, and the root of a drive on Windows, end with a separator.
+  EXPECT_TRUE(Utilities::PathInDirectory(u"/music"_s, u"/"_s));
+  EXPECT_TRUE(Utilities::PathInDirectory(u"E:/music"_s, u"E:/"_s));
+
+}
+
+// Regression test: the path of a file on a network share was not encoded, so files with % or # in the path could not be opened.
+TEST(UtilitiesTest, UrlForGStreamer) {
+
+  // The hostname is part of the path for files on a network share.
+  for (const QString &path : {u"/music/song.flac"_s, u"/music/50% off.flac"_s, u"/music/100%25.flac"_s, u"/music/a #1.flac"_s, u"/music/what?.flac"_s, u"/music/bl\u00e5b\u00e6r.flac"_s}) {
+    QUrl url;
+    url.setScheme(u"file"_s);
+    url.setHost(u"server"_s);
+    url.setPath(path, QUrl::DecodedMode);
+    const QByteArray gst_url = Utilities::UrlForGStreamer(url);
+    EXPECT_TRUE(gst_url.startsWith("file:////server/music/")) << gst_url.toStdString();
+    EXPECT_EQ(u"//server"_s + path, QUrl::fromEncoded(gst_url).path(QUrl::FullyDecoded)) << gst_url.toStdString();
+#ifndef Q_OS_WIN32
+    // This is how GStreamer gets the filename.
+    gchar *filename = g_filename_from_uri(gst_url.constData(), nullptr, nullptr);
+    ASSERT_NE(nullptr, filename) << gst_url.toStdString();
+    EXPECT_EQ(u"//server"_s + path, QString::fromUtf8(filename));
+    g_free(filename);
+#endif
+  }
+
+  // Other URLs are not changed.
+  const QUrl local_url = QUrl::fromLocalFile(u"/music/50% #1.flac"_s);
+  EXPECT_EQ(local_url.toEncoded(), Utilities::UrlForGStreamer(local_url));
+  const QUrl stream_url(u"https://example.test/a%20b?c=%23"_s);
+  EXPECT_EQ(stream_url.toEncoded(), Utilities::UrlForGStreamer(stream_url));
+
+}
+
 TEST(UtilitiesTest, PathWithoutFilenameExtension) {
 
   ASSERT_EQ(Utilities::PathWithoutFilenameExtension(u"/home/jonas/test/filename.txt"_s), u"/home/jonas/test/filename"_s);
@@ -430,6 +471,40 @@ TEST(UtilitiesTest, QtMessagesDoNotLeaveBuffersForTheEventLoop) {
   EXPECT_EQ(0, counter.count);
   EXPECT_NE(std::string::npos, output.find("first line")) << output;
   EXPECT_NE(std::string::npos, output.find("second line")) << output;
+
+}
+
+// Regression test: info messages from Qt were logged as debug messages, so they were hidden when only debug messages should be.
+TEST(UtilitiesTest, QtInfoMessagesAreLoggedAsInfo) {
+
+  testing::internal::CaptureStdout();
+  qInfo("info message");
+  qWarning("warning message");
+  std::string output = testing::internal::GetCapturedStdout();
+  EXPECT_NE(std::string::npos, output.find(" INFO ")) << output;
+  EXPECT_NE(std::string::npos, output.find("info message")) << output;
+  EXPECT_NE(std::string::npos, output.find(" WARN ")) << output;
+  EXPECT_EQ(std::string::npos, output.find(" DEBUG ")) << output;
+
+  // Without debug messages, the info messages are still logged.
+  logging::SetLevels(u"*:%1"_s.arg(static_cast<int>(logging::Level_Info)));
+  testing::internal::CaptureStdout();
+  qInfo("info message");
+  output = testing::internal::GetCapturedStdout();
+  logging::SetLevels(u"*:%1"_s.arg(static_cast<int>(logging::Level_Debug)));
+  EXPECT_NE(std::string::npos, output.find("info message")) << output;
+
+}
+
+// Regression test: messages from Qt were converted to the local 8-bit encoding, but read as UTF-8, so other characters than ASCII were lost on Windows, where it's the ANSI code page.
+TEST(UtilitiesTest, QtMessagesKeepNonAsciiCharacters) {
+
+  const QString filename = u"Bl\u00e5b\u00e6r \u97f3\u697d.flac"_s;
+
+  testing::internal::CaptureStdout();
+  qWarning("Could not open %s", qUtf8Printable(filename));
+  const std::string output = testing::internal::GetCapturedStdout();
+  EXPECT_NE(std::string::npos, output.find(filename.toStdString())) << output;
 
 }
 
@@ -929,17 +1004,17 @@ TEST(UtilitiesTest, CoverFilenameFromId) {
   EXPECT_NE(hashed_filename, CoverUtils::FilenameFromId(hash_as_id));
   EXPECT_NE(hashed_filename, CoverUtils::FilenameFromId(hashed_filename));
 
-  const QString subsonic_filename = CoverUtils::CoverFilenameFromSource(Song::Source::Subsonic, QUrl(), u"Artist"_s, u"Album"_s, u"../../x"_s, u"jpg"_s);
+  const QString subsonic_filename = CoverUtils::CoverFilenameFromSource(Song::Source::Subsonic, QUrl(), u"Artist"_s, u"Album"_s, -1, u"../../x"_s, u"jpg"_s);
   EXPECT_FALSE(subsonic_filename.contains(u'/'));
   EXPECT_TRUE(subsonic_filename.endsWith(u".jpg"_s));
 
-  EXPECT_EQ(u"12345-1280x1280.jpg"_s, CoverUtils::CoverFilenameFromSource(Song::Source::Tidal, QUrl(u"https://resources.tidal.com/images/a/b/c/1280x1280.jpg"_s), u"Artist"_s, u"Album"_s, u"12345"_s, QString()));
-  const QString tidal_filename = CoverUtils::CoverFilenameFromSource(Song::Source::Tidal, QUrl(u"https://example.com/images/..%5C..%5Cx"_s), u"Artist"_s, u"Album"_s, u"12345"_s, u"jpg"_s);
+  EXPECT_EQ(u"12345-1280x1280.jpg"_s, CoverUtils::CoverFilenameFromSource(Song::Source::Tidal, QUrl(u"https://resources.tidal.com/images/a/b/c/1280x1280.jpg"_s), u"Artist"_s, u"Album"_s, -1, u"12345"_s, QString()));
+  const QString tidal_filename = CoverUtils::CoverFilenameFromSource(Song::Source::Tidal, QUrl(u"https://example.com/images/..%5C..%5Cx"_s), u"Artist"_s, u"Album"_s, -1, u"12345"_s, u"jpg"_s);
   EXPECT_FALSE(tidal_filename.contains(u'\\'));
   EXPECT_FALSE(tidal_filename.contains(u'/'));
 
   const QString long_id(256, u'a');
-  const QString jellyfin_filename = CoverUtils::CoverFilenameFromSource(Song::Source::Jellyfin, QUrl(u"https://example.com/Items/"_s + long_id + u"/Images/"_s + long_id + u"?tag="_s + long_id), u"Artist"_s, u"Album"_s, long_id, u"jpg"_s);
+  const QString jellyfin_filename = CoverUtils::CoverFilenameFromSource(Song::Source::Jellyfin, QUrl(u"https://example.com/Items/"_s + long_id + u"/Images/"_s + long_id + u"?tag="_s + long_id), u"Artist"_s, u"Album"_s, -1, long_id, u"jpg"_s);
   EXPECT_LT(jellyfin_filename.length(), 255);
 
 }
@@ -947,12 +1022,22 @@ TEST(UtilitiesTest, CoverFilenameFromId) {
 // Regression test: the artist and album were hashed without a separator, so artist "AB" with album "C" had the same cover file as artist "A" with album "BC".
 TEST(UtilitiesTest, Sha1CoverHashSeparatesArtistAndAlbum) {
 
-  EXPECT_NE(CoverUtils::Sha1CoverHash(u"AB"_s, u"C"_s), CoverUtils::Sha1CoverHash(u"A"_s, u"BC"_s));
+  EXPECT_NE(CoverUtils::Sha1CoverHash(u"AB"_s, u"C"_s, -1), CoverUtils::Sha1CoverHash(u"A"_s, u"BC"_s, -1));
   // The case doesn't matter.
-  EXPECT_EQ(CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s), CoverUtils::Sha1CoverHash(u"ARTIST"_s, u"album"_s));
-  EXPECT_EQ(QByteArray::fromHex("f1a9e0e9b1deb673780ac739d7bdef81a28c6f12"), CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s));
-  // The hash used before is kept for finding the covers saved before.
-  EXPECT_EQ(QByteArray::fromHex("6f1c1ff8a7b2ed18beb1fd613f43576c95cfea6c"), CoverUtils::Sha1CoverHashWithoutSeparator(u"Artist"_s, u"Album"_s));
+  EXPECT_EQ(CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, -1), CoverUtils::Sha1CoverHash(u"ARTIST"_s, u"album"_s, -1));
+  EXPECT_EQ(QByteArray::fromHex("f1a9e0e9b1deb673780ac739d7bdef81a28c6f12"), CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, -1));
+
+}
+
+TEST(UtilitiesTest, Sha1CoverHashUsesDisc) {
+
+  const QByteArray hash_without_disc = CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, -1);
+  EXPECT_EQ(hash_without_disc, CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, 0));
+  EXPECT_NE(hash_without_disc, CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, 1));
+  EXPECT_NE(CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, 1), CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, 2));
+  // The disc is separated from the album.
+  EXPECT_NE(CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album1"_s, -1), CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, 1));
+  EXPECT_NE(CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album1"_s, 2), CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, 12));
 
 }
 
@@ -976,8 +1061,8 @@ TEST(UtilitiesTest, CoverFilePathIsEmptyWhenDirectoryCantBeCreated) {
   options.cover_pattern = u"%albumartist-%album"_s;
   options.cover_lowercase = true;
 
-  EXPECT_TRUE(CoverUtils::CoverFilePath(options, Song::Source::Collection, u"Artist"_s, u"Album"_s, QString(), filename + u"/album"_s, QUrl(), u"jpg"_s).isEmpty());
-  EXPECT_EQ(temp_dir.filePath(u"album/artist-album.jpg"_s), CoverUtils::CoverFilePath(options, Song::Source::Collection, u"Artist"_s, u"Album"_s, QString(), temp_dir.filePath(u"album"_s), QUrl(), u"jpg"_s));
+  EXPECT_TRUE(CoverUtils::CoverFilePath(options, Song::Source::Collection, u"Artist"_s, u"Album"_s, -1, QString(), filename + u"/album"_s, QUrl(), u"jpg"_s).isEmpty());
+  EXPECT_EQ(temp_dir.filePath(u"album/artist-album.jpg"_s), CoverUtils::CoverFilePath(options, Song::Source::Collection, u"Artist"_s, u"Album"_s, -1, QString(), temp_dir.filePath(u"album"_s), QUrl(), u"jpg"_s));
 
 }
 
@@ -993,8 +1078,8 @@ TEST(UtilitiesTest, CoverFilePathDoesNotReplaceVariablesInTags) {
   options.cover_pattern = u"%albumartist_%album_%artist"_s;
   options.cover_lowercase = false;
 
-  EXPECT_EQ(temp_dir.filePath(u"%album_Title_%album.jpg"_s), CoverUtils::CoverFilePath(options, Song::Source::Collection, u"%album"_s, u"Title"_s, QString(), temp_dir.path(), QUrl(), u"jpg"_s));
-  EXPECT_EQ(temp_dir.filePath(u"Artist_%artist_Artist.jpg"_s), CoverUtils::CoverFilePath(options, Song::Source::Collection, u"Artist"_s, u"%artist"_s, QString(), temp_dir.path(), QUrl(), u"jpg"_s));
+  EXPECT_EQ(temp_dir.filePath(u"%album_Title_%album.jpg"_s), CoverUtils::CoverFilePath(options, Song::Source::Collection, u"%album"_s, u"Title"_s, -1, QString(), temp_dir.path(), QUrl(), u"jpg"_s));
+  EXPECT_EQ(temp_dir.filePath(u"Artist_%artist_Artist.jpg"_s), CoverUtils::CoverFilePath(options, Song::Source::Collection, u"Artist"_s, u"%artist"_s, -1, QString(), temp_dir.path(), QUrl(), u"jpg"_s));
 
 }
 
@@ -1012,7 +1097,7 @@ TEST(UtilitiesTest, CoverFilePathFromPatternIsNotHiddenOrReserved) {
 
   const auto cover_filename = [&options, &temp_dir](const QString &pattern, const QString &artist, const QString &album) {
     options.cover_pattern = pattern;
-    return QFileInfo(CoverUtils::CoverFilePath(options, Song::Source::Collection, artist, album, QString(), temp_dir.path(), QUrl(), u"jpg"_s)).fileName();
+    return QFileInfo(CoverUtils::CoverFilePath(options, Song::Source::Collection, artist, album, -1, QString(), temp_dir.path(), QUrl(), u"jpg"_s)).fileName();
   };
 
   EXPECT_EQ(u"And You Will Know Us by the Trail of Dead-Album.jpg"_s, cover_filename(u"%albumartist-%album"_s, u"...And You Will Know Us by the Trail of Dead"_s, u"Album"_s));
@@ -1020,7 +1105,7 @@ TEST(UtilitiesTest, CoverFilePathFromPatternIsNotHiddenOrReserved) {
 
   // Names reserved on Windows, also in lowercase or with a dot, give the filename from the source instead.
   for (const QString &album : {u"Con"_s, u"aux"_s, u"COM1"_s, u"Nul.Live"_s}) {
-    EXPECT_EQ(CoverUtils::CoverFilenameFromSource(Song::Source::Collection, QUrl(), u"Artist"_s, album, QString(), u"jpg"_s), cover_filename(u"%album"_s, u"Artist"_s, album)) << album.toStdString();
+    EXPECT_EQ(CoverUtils::CoverFilenameFromSource(Song::Source::Collection, QUrl(), u"Artist"_s, album, -1, QString(), u"jpg"_s), cover_filename(u"%album"_s, u"Artist"_s, album)) << album.toStdString();
   }
   EXPECT_EQ(u"Console.jpg"_s, cover_filename(u"%album"_s, u"Artist"_s, u"Console"_s));
 
@@ -1039,7 +1124,7 @@ TEST(UtilitiesTest, CoverFilePathFromPatternTransliteratesNames) {
   options.cover_replace_spaces = true;
 
   const auto cover_filename = [&options, &temp_dir](const QString &artist, const QString &album) {
-    return QFileInfo(CoverUtils::CoverFilePath(options, Song::Source::Collection, artist, album, QString(), temp_dir.path(), QUrl(), u"jpg"_s)).fileName();
+    return QFileInfo(CoverUtils::CoverFilePath(options, Song::Source::Collection, artist, album, -1, QString(), temp_dir.path(), QUrl(), u"jpg"_s)).fileName();
   };
 
   // ASCII names are kept as they are.
@@ -1053,10 +1138,10 @@ TEST(UtilitiesTest, CoverFilePathFromPatternTransliteratesNames) {
   EXPECT_NE(cover_filename(u"スピッツ"_s, u"インディゴ地平線"_s), japanese_filename);
 
   // When nothing but the separator is left, the filename from the source is used, so it's not the same for other albums, and it's not a hidden file.
-  const QString hash_filename = QString::fromLatin1(CoverUtils::Sha1CoverHash(u"🎵"_s, u"🎶"_s).toHex()) + u".jpg"_s;
+  const QString hash_filename = QString::fromLatin1(CoverUtils::Sha1CoverHash(u"🎵"_s, u"🎶"_s, -1).toHex()) + u".jpg"_s;
   EXPECT_EQ(hash_filename, cover_filename(u"🎵"_s, u"🎶"_s));
   options.cover_pattern = u"%album"_s;
-  EXPECT_EQ(QString::fromLatin1(CoverUtils::Sha1CoverHash(u"Artist"_s, u"🎶"_s).toHex()) + u".jpg"_s, cover_filename(u"Artist"_s, u"🎶"_s));
+  EXPECT_EQ(QString::fromLatin1(CoverUtils::Sha1CoverHash(u"Artist"_s, u"🎶"_s, -1).toHex()) + u".jpg"_s, cover_filename(u"Artist"_s, u"🎶"_s));
 
 }
 

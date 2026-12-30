@@ -337,6 +337,7 @@ void SetApplicationHandler(PlatformInterface *handler) {
   [NSApp SetApplicationHandler:handler];
 }
 
+// Lets macOS terminate the application if it is waiting for the shutdown to finish before logging out, restarting or shutting down, returns false if it isn't.
 bool ReplyToApplicationShouldTerminate() {
 
   if (!terminate_reply_pending) return false;

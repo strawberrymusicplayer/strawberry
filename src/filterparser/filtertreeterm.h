@@ -30,7 +30,6 @@
 
 class FilterParserSearchTermComparator;
 
-// Filter that applies a SearchTermComparator to all fields
 class FilterTreeTerm : public FilterTree {
  public:
   explicit FilterTreeTerm(FilterParserSearchTermComparator *comparator);

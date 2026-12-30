@@ -144,6 +144,7 @@ void LetrasLyricsProvider::HandleLyricsReply(QNetworkReply *reply, const int id,
 
 }
 
+// Returns the title of the track of the page, which can be a different track than requested, or a null string when the page doesn't have it.
 QString LetrasLyricsProvider::PageTrackName(const QString &content) {
 
   // The value is a JSON string, which can have escapes like \" and \/, so it's decoded as JSON.
@@ -188,6 +189,8 @@ bool RemoveTrailingQualifier(QString &title) {
 
 }  // namespace
 
+// Returns true when the title of the track of the page is the requested title, Letras can append qualifiers in brackets like " (feat. ...)" or " (Live)" to it.
+// The titles are compared like in the URL, without accents and punctuation, so a title written with different accents or punctuation, or a different Unicode normalization, still matches.
 bool LetrasLyricsProvider::TitleMatches(const QString &requested_title, const QString &page_title) {
 
   const QString requested_slug = StringFixup(requested_title);

@@ -43,17 +43,12 @@ class DeviceLister : public QObject {
   explicit DeviceLister(QObject *parent = nullptr);
   ~DeviceLister() override;
 
-  // Tries to start the thread and initialize the engine.  This object will be moved to the new thread.
-  void Start();
-  // Stops the thread started by Start() and waits for it to finish. Safe to call more than once, and does nothing if the thread was never started.
-  // Call this before destroying the lister: once the destructor has started, the derived part of the object is gone while its thread may still be delivering events to it.
+  virtual void Start();
   void StopThread();
   virtual void ExitAsync();
 
-  // If two listers know about the same device, then the metadata will get taken from the one with the highest priority.
   virtual int priority() const { return 100; }
 
-  // Query information about the devices that are available.  Must be thread-safe.
   virtual QStringList DeviceUniqueIDs() = 0;
   virtual QVariantList DeviceIcons(const QString &id) = 0;
   virtual QString DeviceManufacturer(const QString &id) = 0;
@@ -63,16 +58,13 @@ class DeviceLister : public QObject {
   virtual QVariantMap DeviceHardwareInfo(const QString &id) = 0;
   virtual bool DeviceNeedsMount(const QString &id) { Q_UNUSED(id); return false; }
 
-  // When connecting to a device for the first time, do we want an user's confirmation for scanning it? (by default yes)
   virtual bool AskForScan(const QString &id) const { Q_UNUSED(id); return true; }
 
   virtual QString MakeFriendlyName(const QString &id) = 0;
   virtual QList<QUrl> MakeDeviceUrls(const QString &id) = 0;
 
-  // Ensure the device is mounted.  This should run asynchronously and emit DeviceMounted when it's done.
   virtual int MountDeviceAsync(const QString &id);
 
-  // Do whatever needs to be done to safely remove the device.
   virtual void UnmountDeviceAsync(const QString &id);
 
   virtual bool CopyMusic() { return true; }

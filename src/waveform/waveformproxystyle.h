@@ -38,48 +38,30 @@ class QTimeLine;
 class QWidget;
 class QEvent;
 
-// A QProxyStyle that intercepts QSlider groove painting to draw a whole-track amplitude waveform, a played/unplayed color split and a playhead cursor line.
-//
-// Built unconditionally (no compile gate): the waveform has no FFTW3 dependency.
-// All rendering is driven by WaveformRenderer::RenderToPixmap; this class owns the lazy pixmap cache and the fade state machine.
-// The right-click seekbar menu is owned by TrackSlider, which calls SetShowWaveform directly.
-// Mutual exclusivity with the moodbar is coordinated by TrackSlider via the WaveformShow signal, so this class never references MoodbarProxyStyle.
 class WaveformProxyStyle : public QProxyStyle {
   Q_OBJECT
 
  public:
   explicit WaveformProxyStyle(QSlider *slider, QObject *parent = nullptr);
 
-  // Margin inset applied to the groove rect when the waveform is active.
-  // Public so tests can assert the groove geometry against the symbol, not a literal.
   static constexpr int kWaveformMarginSize = 3;
 
   void ReloadSettings();
 
-  // Whether the waveform would paint.
-  // Lets TrackSlider pick the active seekbar renderer and reflect the current mode.
   bool is_showing() const { return show_; }
 
-  // QProxyStyle
   void drawComplexControl(ComplexControl control, const QStyleOptionComplex *option, QPainter *painter, const QWidget *widget) const override;
   QRect subControlRect(ComplexControl cc, const QStyleOptionComplex *opt, SubControl sc, const QWidget *widget) const override;
 
-  // QObject
   bool eventFilter(QObject *object, QEvent *event) override;
 
  public Q_SLOTS:
-  // The color of the album cover of the playing song, invalid when there is none.
   void SetAlbumCoverColor(const QColor &color);
-
-  // An empty byte array means there's no waveform, so just show a normal slider.
   void SetWaveformData(const QByteArray &data);
 
-  // If the waveform is disabled then a normal slider will always be shown.
-  // Emits WaveformShow when the state changes so TrackSlider can enforce mutual exclusivity against the moodbar, keeping the same mainwindow:954 connection.
   void SetShowWaveform(const bool show);
 
  Q_SIGNALS:
-  // Emitted by SetShowWaveform when the show state changes, so TrackSlider can enforce mutual exclusivity against the moodbar via mainwindow:954.
   void WaveformShow(const bool show);
 
  private:
@@ -115,8 +97,6 @@ class WaveformProxyStyle : public QProxyStyle {
   QPixmap fade_target_;
 
   bool waveform_pixmap_dirty_;
-  // Two position-independent bar pixmaps composited around the live split: the unplayed pixmap (Highlight) and the played pixmap (Highlight at reduced alpha).
-  // Both are rendered at the device-pixel-ratio size.
   QPixmap waveform_pixmap_unplayed_;
   QPixmap waveform_pixmap_played_;
 };

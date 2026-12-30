@@ -34,9 +34,13 @@
 #include <QPersistentModelIndex>
 #include <QPixmapCache>
 #include <QTreeView>
+#include <QItemSelectionModel>
+#include <QModelIndex>
 #include <QIcon>
 #include <QSignalSpy>
 #include <QSortFilterProxyModel>
+#include <QSqlDatabase>
+#include <QCoreApplication>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -177,6 +181,33 @@ QModelIndex ServiceIndex(const QAbstractItemModel &model, const Song::Source sou
 
 }
 
+// Regression test: when the transaction couldn't be started, the stored channels were replaced one by one outside of it.
+TEST(RadioBackendTest, ChannelsAreNotReplacedWithoutTransaction) {
+
+  SharedPtr<MemoryDatabase> database = make_shared<MemoryDatabase>(nullptr);
+  RadioBackend backend(database);
+  QSignalSpy spy(&backend, &RadioBackend::NewChannels);
+
+  backend.ReplaceChannelsAsync(Song::Source::SomaFM, RadioChannelList() << MakeChannel(Song::Source::SomaFM, u"Old"_s));
+  QCoreApplication::processEvents();
+  ASSERT_EQ(1, spy.count());
+  ASSERT_EQ(QStringList() << u"Old"_s, ChannelNames(spy.last()));
+
+  // A transaction which is already open on the same connection makes starting another one fail.
+  QSqlDatabase db = database->Connect();
+  ASSERT_TRUE(db.transaction());
+  backend.ReplaceChannelsAsync(Song::Source::SomaFM, RadioChannelList() << MakeChannel(Song::Source::SomaFM, u"New"_s));
+  QCoreApplication::processEvents();
+  ASSERT_TRUE(db.commit());
+
+  spy.clear();
+  backend.GetChannelsAsync();
+  QCoreApplication::processEvents();
+  ASSERT_EQ(1, spy.count());
+  EXPECT_EQ(QStringList() << u"Old"_s, ChannelNames(spy.last()));
+
+}
+
 // Regression test: the model was reset when a service was refreshed, which collapsed the whole tree, and it happened once for every service.
 TEST(RadioServicesTest, RefreshKeepsTreeExpanded) {
 
@@ -237,6 +268,56 @@ TEST(RadioServicesTest, RefreshKeepsTreeExpanded) {
 
   radio_services.RemoveService(&somafm);
   radio_services.RemoveService(&radioparadise);
+
+}
+
+// Regression test: the selected channels were added to the playlist in the order they were selected, and the channels of a service in another order than they are shown in.
+TEST(RadioServicesTest, SelectedChannelsAreInTreeOrder) {
+
+  SharedPtr<TaskManager> task_manager = make_shared<TaskManager>();
+  SharedPtr<NetworkAccessManager> network = make_shared<NetworkAccessManager>();
+  SharedPtr<MemoryDatabase> database = make_shared<MemoryDatabase>(task_manager);
+  RadioServices radio_services(task_manager, network, database, nullptr);
+
+  QSortFilterProxyModel *model = radio_services.sort_model();
+  RadioModel *radio_model = qobject_cast<RadioModel*>(model->sourceModel());
+  ASSERT_TRUE(radio_model);
+
+  // Not in the order they are shown.
+  RadioChannelList channels;
+  const QStringList channel_names = QStringList() << u"Three"_s << u"One"_s << u"\u00e9toile"_s;
+  for (const QString &channel_name : channel_names) {
+    channels << MakeChannel(Song::Source::SomaFM, channel_name, u"https://radio.example/"_s + QString::number(channels.count()));
+  }
+  radio_model->SetChannels(channels);
+
+  QItemSelectionModel selection_model(model);
+
+  const auto urls = [&selection_model, model]() {
+    const std::unique_ptr<QMimeData> mimedata(model->mimeData(selection_model.selectedIndexes()));
+    return mimedata ? mimedata->urls() : QList<QUrl>();
+  };
+  const auto channel_url = [model](const QModelIndex &idx) {
+    const std::unique_ptr<QMimeData> mimedata(model->mimeData(QModelIndexList() << idx));
+    return mimedata ? mimedata->urls().value(0) : QUrl();
+  };
+
+  const QModelIndex service = ServiceIndex(*model, Song::Source::SomaFM);
+  ASSERT_EQ(3, model->rowCount(service));
+  QList<QUrl> shown_urls;
+  for (int row = 0; row < 3; ++row) {
+    shown_urls << channel_url(model->index(row, 0, service));
+  }
+
+  // The channels selected from the last to the first.
+  for (int row = 2; row >= 0; --row) {
+    selection_model.select(model->index(row, 0, service), QItemSelectionModel::Select);
+  }
+  EXPECT_EQ(shown_urls, urls());
+
+  // The whole service.
+  selection_model.select(service, QItemSelectionModel::ClearAndSelect);
+  EXPECT_EQ(shown_urls, urls());
 
 }
 

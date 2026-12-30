@@ -47,7 +47,7 @@
 #include "core/urlhandlers.h"
 #include "credentialsmanager/credentialsmanager.h"
 #include "utilities/randutils.h"
-#include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmodel.h"
 #include "jellyfinservice.h"
@@ -275,6 +275,8 @@ void JellyfinService::ExitReceived() {
 
 }
 
+// Saves the server and user of the stored favorites in the settings, when they're not saved yet.
+// Called before the server and user are changed in the settings, since favorites from before they were saved would otherwise be kept when they're changed while Jellyfin is disabled.
 void JellyfinService::SaveFavoritesAccount() {
 
   Settings s;
@@ -627,18 +629,14 @@ void JellyfinService::EmitCatalogResults(const int catalogs, const SongMap &song
 
 }
 
+// Requests use QNetworkRequest::UserVerifiedRedirectPolicy, this only follows redirects to the same server.
 void JellyfinService::HandleRedirects(QNetworkReply *reply) {
 
   QObject::connect(reply, &QNetworkReply::redirected, reply, [reply](const QUrl &redirect_url) {
     // Only follow redirects to the same server, since the authorization headers and the password in the login would be sent to the new location too.
-    // Also allow switching from HTTP to HTTPS on the same server, which a reverse proxy commonly does.
     // Compare with the URL of the request, reply->url() is already the redirect URL here, the request URL is not changed by redirects.
     const QUrl url = reply->request().url();
-    const bool same_host = redirect_url.host().compare(url.host(), Qt::CaseInsensitive) == 0;
-    const int default_port = url.scheme() == "https"_L1 ? 443 : 80;
-    const bool same_origin = same_host && redirect_url.scheme() == url.scheme() && redirect_url.port(default_port) == url.port(default_port);
-    const bool https_upgrade = same_host && url.scheme() == "http"_L1 && redirect_url.scheme() == "https"_L1;
-    if (same_origin || https_upgrade) {
+    if (NetworkAccessManager::IsRedirectToSameServer(url, redirect_url)) {
       Q_EMIT reply->redirectAllowed();
     }
     else {
@@ -695,6 +693,7 @@ QString JellyfinService::CreateAuthorizationHeader(const QString &access_token, 
 
 }
 
+// The server accepted the access token, it's checked again before playing when it was not used for a while.
 void JellyfinService::TokenValidated() {
 
   token_validated_timer_.start();
@@ -707,6 +706,7 @@ bool JellyfinService::TokenNeedsValidation() const {
 
 }
 
+// Checks that the server still accepts the access token and logs in again if not, TokenValidationFinished or AuthFinished is emitted.
 void JellyfinService::ValidateToken() {
 
   // The check in progress finishes within the transfer timeout, also when Jellyfin was disabled meanwhile, the URLs waiting for it fail then.
@@ -802,6 +802,7 @@ bool JellyfinService::AutomaticLoginAllowed() const {
 
 }
 
+// Starts a login if needed and allowed, returns true if a login is in flight and AuthFinished will be emitted.
 bool JellyfinService::EnsureLogin() {
 
   // A login in flight, or waiting for the password read, is checked against the automatic login block when it's sent.
@@ -874,6 +875,7 @@ bool JellyfinService::Unauthorized(const QString &rejected_access_token, const i
 
 }
 
+// The URL of a resource path on the server, the server URL can have a path.
 QUrl JellyfinService::ServerUrl(const QUrl &server_url, const QString &ressource_path) {
 
   QUrl url(server_url);

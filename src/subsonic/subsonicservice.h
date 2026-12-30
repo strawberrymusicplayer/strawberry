@@ -88,7 +88,6 @@ class SubsonicService : public StreamingService {
   bool use_album_id_for_album_covers() const { return use_album_id_for_album_covers_; }
   SubsonicSettings::AuthMethod auth_method() const { return auth_method_; }
 
-  // True while the password is being read from the credentials manager, requests are held until PasswordLoaded is emitted.
   bool password_loading() const { return static_cast<bool>(read_password_reply_); }
 
   SharedPtr<CollectionBackend> collection_backend() const;

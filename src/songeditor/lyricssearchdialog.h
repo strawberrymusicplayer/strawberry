@@ -40,7 +40,6 @@ class Ui_LyricsSearchDialog;
 class LyricsProviders;
 class LyricsFetcher;
 
-// Searches all lyrics providers for a song, and lets the user choose which lyrics to use.
 class LyricsSearchDialog : public QDialog {
   Q_OBJECT
 
@@ -48,8 +47,6 @@ class LyricsSearchDialog : public QDialog {
   explicit LyricsSearchDialog(const SharedPtr<LyricsProviders> lyrics_providers, QWidget *parent = nullptr);
   ~LyricsSearchDialog() override;
 
-  // Searches for lyrics for the song and shows the dialog, returns the chosen lyrics, or nothing when the dialog was cancelled.
-  // Only the lyrics with the type searched for are shown, with both the lyrics with lyrics or synchronized lyrics.
   std::optional<LyricsSearchResult> Exec(const Song &song, const LyricsSearchType search_type);
 
  private Q_SLOTS:
@@ -63,7 +60,6 @@ class LyricsSearchDialog : public QDialog {
   Ui_LyricsSearchDialog *ui_;
   LyricsFetcher *lyrics_fetcher_;
   quint64 id_;
-  // The search uses the album artist and the length of the song, they can't be edited in the dialog.
   QString albumartist_;
   qint64 duration_;
   LyricsSearchType search_type_;

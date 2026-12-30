@@ -37,11 +37,7 @@
 
 G_BEGIN_DECLS
 
-#define GST_TYPE_STRAWBERRY_FASTSPECTRUM            (gst_strawberry_fastspectrum_get_type())
-#define GST_STRAWBERRY_FASTSPECTRUM(obj)            (G_TYPE_CHECK_INSTANCE_CAST((obj), GST_TYPE_FASTSPECTRUM, GstStrawberryFastSpectrum))
-#define GST_IS_STRAWBERRY_FASTSPECTRUM(obj)         (G_TYPE_CHECK_INSTANCE_TYPE((obj), GST_TYPE_FASTSPECTRUM))
-#define GST_STRAWBERRY_FASTSPECTRUM_CLASS(klass)    (G_TYPE_CHECK_CLASS_CAST((klass), GST_TYPE_FASTSPECTRUM, GstStrawberryFastSpectrumClass))
-#define GST_IS_STRAWBERRY_FASTSPECTRUM_CLASS(klass) (G_TYPE_CHECK_CLASS_TYPE((klass), GST_TYPE_FASTSPECTRUM))
+#define GST_TYPE_STRAWBERRY_FASTSPECTRUM (gst_strawberry_fastspectrum_get_type())
 
 using GstStrawberryFastSpectrumInputData = void (*)(const guint8 *in, double *out, guint64 len, double max_value, guint op, guint nfft);
 
@@ -50,18 +46,15 @@ using GstStrawberryFastSpectrumOutputCallback = std::function<void(double *magni
 struct GstStrawberryFastSpectrum {
   GstAudioFilter parent;
 
-  // Properties
-  guint64 interval;            // How many nanoseconds between emits
-  guint64 frames_per_interval; // How many frames per interval
+  guint64 interval;
+  guint64 frames_per_interval;
   guint64 frames_todo;
-  guint bands;                 // Number of spectrum bands
-  gboolean multi_channel;      // Send separate channel results
+  guint bands;
 
-  guint64 num_frames;          // Frame count (1 sample per channel) since last emit
-  guint64 num_fft;             // Number of FFTs since last emit
-  GstClockTime message_ts;     // Starttime for next message
+  guint64 num_frames;
+  guint64 num_fft;
+  GstClockTime message_ts;
 
-  // <private>
   bool channel_data_initialized;
   double *input_ring_buffer;
   double *fft_input;

@@ -26,16 +26,8 @@
 #include <QPalette>
 #include <QColor>
 
-// Stateless utility that converts a cached SWVF blob into a seekbar pixmap: mirrored per-pixel min/max amplitude bars around a center line with a gentle perceptual curve.
-// The result is position-independent — it carries no played/unplayed split and no cursor line.
-// The caller (WaveformProxyStyle) owns the playhead position by rendering two pixmaps in different colors and compositing them around the live split.
-//
-// The renderer receives an already device-pixel-ratio-scaled size from the caller; HiDPI scaling is the caller's (WaveformProxyStyle) responsibility.
 class WaveformRenderer {
  public:
-  // Renders the SWVF blob to a pixmap of size, drawing every bar in bar_color.
-  // palette supplies only the Window background fill.
-  // Returns a null QPixmap when size is zero/negative or the blob is invalid.
   static QPixmap RenderToPixmap(const QByteArray &data, const QSize size, const QPalette &palette, const QColor &bar_color);
 
  private:

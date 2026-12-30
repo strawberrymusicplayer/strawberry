@@ -47,7 +47,6 @@ class FileViewTreeModel : public SimpleTreeModel<FileViewTreeItem> {
     RoleCount
   };
 
-  // QAbstractItemModel
   Qt::ItemFlags flags(const QModelIndex &idx) const override;
   QVariant data(const QModelIndex &idx, const int role) const override;
   bool hasChildren(const QModelIndex &parent) const override;

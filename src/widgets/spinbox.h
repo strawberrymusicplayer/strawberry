@@ -42,10 +42,8 @@ class SpinBox : public QSpinBox, public ExtendedEditor {
  public:
   explicit SpinBox(QWidget *parent = nullptr);
 
-  // QSpinBox
   QString textFromValue(int val) const override;
 
-  // ExtendedEditor
   void set_enabled(bool enabled) override { QSpinBox::setEnabled(enabled); }
   void set_font(const QFont &font) override { QSpinBox::setFont(font); }
 

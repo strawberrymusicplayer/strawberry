@@ -1012,6 +1012,7 @@ void DeviceManager::RemoveFromDB(DeviceInfo *device_info, const SharedPtr<Connec
 
 }
 
+// Removes a device which was removed from the database from the list when it's not attached, otherwise sets the name and icon back to the ones from the lister.
 void DeviceManager::RemoveForgottenDevice(DeviceInfo *device_info, const QModelIndex &idx) {
 
   if (!device_info->BestBackend() || !device_info->BestBackend()->lister_) {  // It's not attached any more so remove it from the list

@@ -55,7 +55,6 @@ class DeviceManager;
 class CoverProviders;
 class AlbumCoverLoader;
 class CurrentAlbumCoverLoader;
-class CoverProviders;
 class LyricsProviders;
 class StreamingService;
 class StreamingServices;

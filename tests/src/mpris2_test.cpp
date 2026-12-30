@@ -24,10 +24,17 @@
 #include "gtest_include.h"
 
 #include <QtGlobal>
+#include <QList>
+#include <QVariantMap>
+#include <QString>
+#include <QDateTime>
 
 #include "constants/timeconstants.h"
+#include "core/song.h"
 #include "engine/enginebase.h"
 #include "mpris2/mpris2.h"
+
+using namespace Qt::Literals::StringLiterals;
 
 namespace {
 
@@ -75,6 +82,29 @@ TEST(Mpris2Test, CanSeekInSongsWithLength) {
 
   // Seeking can be disabled for the playlist item.
   EXPECT_FALSE(Mpris2::CanSeek(EngineBase::State::Playing, false, kLengthNanosec));
+
+}
+
+// Regression test: a song without a creation date, like the songs of Tidal and radio streams, was reported as created in 1970.
+TEST(Mpris2Test, UnknownDatesAreNotInMetadata) {
+
+  const QList<qint64> unknown_dates = QList<qint64>() << -1 << 0;
+  for (const qint64 unknown_date : unknown_dates) {
+    Song song(Song::Source::Tidal);
+    song.set_ctime(unknown_date);
+    song.set_lastplayed(unknown_date);
+    QVariantMap metadata;
+    song.ToXesam(metadata);
+    EXPECT_FALSE(metadata.contains(u"xesam:contentCreated"_s));
+    EXPECT_FALSE(metadata.contains(u"xesam:lastUsed"_s));
+  }
+
+  constexpr qint64 kDate = 1700000000;
+  Song song(Song::Source::Collection);
+  song.set_ctime(kDate);
+  QVariantMap metadata;
+  song.ToXesam(metadata);
+  EXPECT_EQ(QDateTime::fromSecsSinceEpoch(kDate).toString(Qt::ISODate), metadata.value(u"xesam:contentCreated"_s).toString());
 
 }
 

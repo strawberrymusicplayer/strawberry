@@ -42,7 +42,6 @@ class TextEdit : public QPlainTextEdit, public ExtendedEditor {
  public:
   explicit TextEdit(QWidget *parent = nullptr);
 
-  // ExtendedEditor
   void set_enabled(bool enabled) override { QPlainTextEdit::setEnabled(enabled); }
   void set_font(const QFont &font) override { QPlainTextEdit::setFont(font); }
 

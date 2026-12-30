@@ -23,6 +23,10 @@
 
 #include "config.h"
 
+#include <optional>
+
+#include <QString>
+
 #include "audiodevicelister.h"
 #include "enginedevice.h"
 
@@ -32,6 +36,8 @@ class MacOsAudioDeviceLister : public AudioDeviceLister {
 
   virtual bool Initialize() { return true; }
   virtual EngineDeviceList ListDevices();
+
+  static std::optional<int> DeviceIDFromUID(const QString &uid);
 };
 
 #endif  // MACOSAUDIODEVICELISTER_H

@@ -31,7 +31,6 @@ class QWidget;
 class QToolButton;
 class QPaintDevice;
 
-// The hint/clear/reset properties on the editor classes derived from ExtendedEditor are Designer and stylesheet setup properties whose setters live in the non-QObject ExtendedEditor base, so they cannot have NOTIFY signals and are excluded from the clazy qproperty-without-notify check.
 class ExtendedEditor : public LineEditInterface {
 
  public:

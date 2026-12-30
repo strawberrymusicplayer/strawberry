@@ -97,6 +97,8 @@ QString ApiCredentialsHash(const QString &client_id, const QString &client_secre
 
 }  // namespace
 
+// Saves the hash of the API credentials in the settings as the credentials the session belongs to, when it's not saved yet.
+// Called before the API credentials are changed in the settings, since a session from before the hash was saved would otherwise be kept when they're changed while Spotify is disabled.
 void SpotifyService::SaveSessionApiCredentialsHash() {
 
   Settings s;

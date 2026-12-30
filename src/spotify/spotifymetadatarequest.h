@@ -52,7 +52,7 @@ class SpotifyMetadataRequest : public SpotifyBaseRequest {
 
  private:
   void Error(const QString &error_message, const QVariant &debug_output = QVariant()) override;
-  QMap<QString, Song> pending_songs_;  // track_id -> partial Song (waiting for artist genre)
+  QMap<QString, Song> pending_songs_;
 };
 
 #endif  // SPOTIFYMETADATAREQUEST_H

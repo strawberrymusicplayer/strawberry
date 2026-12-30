@@ -5,6 +5,7 @@
    Copyright 2009-2012, David Sansome <me@davidsansome.com>
    Copyright 2010, 2012, 2014, John Maguire <john.maguire@gmail.com>
    Copyright 2017, Santiago Gil
+   Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
 
    Strawberry is free software: you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -79,16 +80,11 @@ class AnalyzerBase : public QWidget {
   virtual void analyze(QPainter &p, const Scope &s, const bool new_frame) = 0;
   virtual void demo(QPainter &p);
 
-  // Returns a pixmap with the size in device independent pixels and the device pixel ratio of the widget, so what's drawn on it is sharp on high DPI screens.
   QPixmap CreatePixmap(const QSize &size);
   QPixmap CreatePixmap(const int pixmap_width, const int pixmap_height) { return CreatePixmap(QSize(pixmap_width, pixmap_height)); }
 
-  // The source rectangle of QPainter::drawPixmap() is in the pixels of the pixmap, not in device independent pixels, so it's scaled with the device pixel ratio of the pixmap.
-  // A width or height of 0 or below means the rest of the pixmap, like for QPainter::drawPixmap(), and is kept.
   static QRectF PixmapRect(const QPixmap &pixmap, const qreal source_x, const qreal source_y, const qreal source_width, const qreal source_height);
 
-  // Draw the outline of a rectangle and a horizontal line with the same pixels as QPainter::drawRect() and QPainter::drawLine() with a pen of width 1 without scaling, from x to x + outline_width and from y to y + outline_height.
-  // A pen is centered on the edges of the pixels on high DPI screens, so it covers half of two pixels, the rectangles which are filled cover the pixels exactly.
   static void DrawPixelOutline(QPainter &p, const int x, const int y, const int outline_width, const int outline_height, const QColor &color);
   static void DrawPixelLine(QPainter &p, const int x1, const int x2, const int y, const QColor &color);
 
@@ -106,7 +102,6 @@ class AnalyzerBase : public QWidget {
   int timeout_;
 
  private:
-  // The device pixel ratio of the pixmaps, they're made again when the widget gets another one, like when the window is moved to a screen with another scale factor.
   qreal pixmap_device_pixel_ratio_;
 };
 

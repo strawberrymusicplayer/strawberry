@@ -54,7 +54,6 @@ class PlexBaseRequest : public QObject {
 
   QUrl CreateUrl(const QString &ressource_path, const ParamList &params_provided) const;
   QNetworkReply *CreateGetRequest(const QString &ressource_path, const ParamList &params_provided) const;
-  // Requests an image from the server, the token is sent in a header, so it's not part of the URL.
   QNetworkReply *CreateImageRequest(const QUrl &url) const;
   JsonObjectResult ParseJsonObject(QNetworkReply *reply);
 
@@ -75,7 +74,6 @@ class PlexBaseRequest : public QObject {
 
   PlexService *service_;
   SharedPtr<NetworkAccessManager> network_;
-  // The server and its token when the request was created, the server can be changed in the settings while the request is running, the token must not be sent to another server.
   const QUrl server_url_;
   const QString server_machine_identifier_;
   const QString token_;

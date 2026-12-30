@@ -54,7 +54,6 @@ class RatingItemDelegate : public PlaylistDelegateBase {
  private:
   RatingPainter painter_;
 
-  // A persistent index, since rows can be inserted, removed or moved while the mouse is over the rating, which would make a plain index point to another row.
   QPersistentModelIndex mouse_over_index_;
   QPoint mouse_over_pos_;
 };

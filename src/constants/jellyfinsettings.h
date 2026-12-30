@@ -26,9 +26,8 @@ constexpr char kSettingsGroup[] = "Jellyfin";
 
 constexpr char kEnabled[] = "enabled";
 constexpr char kUrl[] = "url";
-constexpr char kHttpUrlAccepted[] = "http_url_accepted";  // The HTTP server URL the user accepted sending the credentials unencrypted to.
+constexpr char kHttpUrlAccepted[] = "http_url_accepted";
 constexpr char kUsername[] = "username";
-// The server and username the stored favorites belong to.
 constexpr char kFavoritesUrl[] = "favorites_url";
 constexpr char kFavoritesUsername[] = "favorites_username";
 constexpr char kCredentialsService[] = "jellyfin";

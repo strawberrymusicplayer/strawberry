@@ -17,21 +17,16 @@
  *
  */
 
-#ifndef CDDAUTILS_H
-#define CDDAUTILS_H
+#include <QWidget>
+#include <QPixmap>
 
-#include <QString>
-#include <QUrl>
+#include "rainbowbaseanalyzer.h"
+#include "nyancatanalyzer.h"
 
-namespace Utilities {
+using namespace Qt::Literals::StringLiterals;
 
-// Returns the cdda URL of a CD device, the device is the path of the URL.
-// Windows devices, like \\.\D: from libcdio, would be the host of the URL, which can't contain them, so the drive is put in the path as /D:.
-QUrl CDDAUrlFromDevice(const QString &device);
+const char *NyanCatAnalyzer::kName = "Nyanalyzer Cat";
 
-// Returns the CD device from the path of a cdda URL, the path of a track URL without the track number.
-QString CDDADeviceFromUrlPath(const QString &path);
-
-}  // namespace Utilities
-
-#endif  // CDDAUTILS_H
+NyanCatAnalyzer::NyanCatAnalyzer(QWidget *parent)
+    : RainbowBaseAnalyzer(parent),
+      pixmap_(u":/pictures/nyancat.png"_s) {}

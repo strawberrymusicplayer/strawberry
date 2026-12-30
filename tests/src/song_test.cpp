@@ -24,11 +24,13 @@
 #include <QList>
 #include <QPair>
 #include <QString>
+#include <QStringList>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QUrl>
 
+#include "constants/filefilterconstants.h"
 #include "core/song.h"
 #include "core/enginemetadata.h"
 #include "utilities/coverutils.h"
@@ -85,6 +87,42 @@ TEST(SongTest, FiletypeByExtension) {
   for (const QPair<QString, Song::FileType> &extension : extensions) {
     EXPECT_EQ(extension.second, Song::FiletypeByExtension(extension.first)) << extension.first.toStdString();
   }
+
+}
+
+// Regression test: files with some of the extensions, like "dff" for DSDIFF files, were not shown in the file view, and not imported by the transcoder.
+TEST(SongTest, AudioFileFilterHasAllExtensions) {
+
+  const QStringList filters = QString::fromLatin1(kAudioFileFilter).split(u' ', Qt::SkipEmptyParts);
+
+  for (int i = static_cast<int>(Song::FileType::Unknown); i <= static_cast<int>(Song::FileType::Stream); ++i) {
+    const QStringList extensions = Song::ExtensionsForFiletype(static_cast<Song::FileType>(i));
+    for (const QString &extension : extensions) {
+      EXPECT_TRUE(filters.contains(u"*."_s + extension)) << extension.toStdString();
+    }
+  }
+
+}
+
+// Regression test: other domains which end with the domain of a service, like "mytidal.com", had the source of the service.
+TEST(SongTest, SourceFromURL) {
+
+  const QList<QPair<QString, Song::Source>> domains = QList<QPair<QString, Song::Source>>() << qMakePair(u"tidal.com"_s, Song::Source::Tidal)
+                                                                                            << qMakePair(u"spotify.com"_s, Song::Source::Spotify)
+                                                                                            << qMakePair(u"qobuz.com"_s, Song::Source::Qobuz)
+                                                                                            << qMakePair(u"somafm.com"_s, Song::Source::SomaFM)
+                                                                                            << qMakePair(u"radioparadise.com"_s, Song::Source::RadioParadise);
+
+  for (const QPair<QString, Song::Source> &domain : domains) {
+    EXPECT_EQ(domain.second, Song::SourceFromURL(QUrl(u"https://%1/stream"_s.arg(domain.first)))) << domain.first.toStdString();
+    EXPECT_EQ(domain.second, Song::SourceFromURL(QUrl(u"http://ice1.%1:8000/stream"_s.arg(domain.first)))) << domain.first.toStdString();
+    EXPECT_EQ(Song::Source::Stream, Song::SourceFromURL(QUrl(u"https://my%1/stream"_s.arg(domain.first)))) << domain.first.toStdString();
+    EXPECT_EQ(Song::Source::Stream, Song::SourceFromURL(QUrl(u"https://www.my-%1/stream"_s.arg(domain.first)))) << domain.first.toStdString();
+    EXPECT_EQ(Song::Source::Stream, Song::SourceFromURL(QUrl(u"https://%1.example.com/stream"_s.arg(domain.first)))) << domain.first.toStdString();
+  }
+
+  EXPECT_EQ(Song::Source::Stream, Song::SourceFromURL(QUrl(u"https://example.com/tidal.com"_s)));
+  EXPECT_EQ(Song::Source::Stream, Song::SourceFromURL(QUrl(u"https://com/stream"_s)));
 
 }
 
@@ -196,39 +234,40 @@ TEST(SongTest, ReplaceMessage) {
 
 }
 
-// The covers in the cache saved before with the hash without a separator between the artist and album are still found, the covers saved with the hash with the separator are used first.
-TEST(SongTest, InitArtManualFindsCoverWithHashWithoutSeparator) {
+// The cover in the cache is found for the disc it was saved for.
+TEST(SongTest, InitArtManualFindsCoverOfDisc) {
 
   const QString image_cache_dir = Song::ImageCacheDir(Song::Source::LocalFile);
   ASSERT_TRUE(QDir().mkpath(image_cache_dir));
-  const QString cover_path = image_cache_dir + u"/"_s + QString::fromLatin1(CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s).toHex()) + u".jpg"_s;
-  const QString cover_path_without_separator = image_cache_dir + u"/"_s + QString::fromLatin1(CoverUtils::Sha1CoverHashWithoutSeparator(u"Artist"_s, u"Album"_s).toHex()) + u".jpg"_s;
-  ASSERT_NE(cover_path, cover_path_without_separator);
 
-  const auto art_manual = []() {
+  const auto cover_path = [&image_cache_dir](const int disc) -> QString {
+    return image_cache_dir + u"/"_s + QString::fromLatin1(CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, disc).toHex()) + u".jpg"_s;
+  };
+
+  const auto art_manual = [](const int disc) {
     Song song;
     song.set_albumartist(u"Artist"_s);
     song.set_album(u"Album"_s);
+    song.set_disc(disc);
     song.InitFromFilePartial(u"/music/song.mp3"_s, QFileInfo(u"/music/song.mp3"_s));
     return song.art_manual();
   };
 
-  EXPECT_TRUE(art_manual().isEmpty());
+  for (const int disc : {-1, 1, 2}) {
+    EXPECT_TRUE(art_manual(disc).isEmpty()) << disc;
+  }
 
-  {
-    QFile file(cover_path_without_separator);
+  for (const int disc : {-1, 1}) {
+    QFile file(cover_path(disc));
     ASSERT_TRUE(file.open(QIODevice::WriteOnly));
   }
-  EXPECT_EQ(QUrl::fromLocalFile(cover_path_without_separator), art_manual());
+  EXPECT_EQ(QUrl::fromLocalFile(cover_path(-1)), art_manual(-1));
+  EXPECT_EQ(QUrl::fromLocalFile(cover_path(1)), art_manual(1));
+  EXPECT_TRUE(art_manual(2).isEmpty());
 
-  {
-    QFile file(cover_path);
-    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  for (const int disc : {-1, 1}) {
+    QFile::remove(cover_path(disc));
   }
-  EXPECT_EQ(QUrl::fromLocalFile(cover_path), art_manual());
-
-  QFile::remove(cover_path);
-  QFile::remove(cover_path_without_separator);
 
 }
 
@@ -307,6 +346,22 @@ TEST(SongTest, EngineMetadataWithTitleClearsPreviousRadioSong) {
   EXPECT_EQ(u"New title"_s, song.title());
   EXPECT_TRUE(song.artist().isEmpty());
   EXPECT_TRUE(song.album().isEmpty());
+
+}
+
+// Regression test: the share URL of a stream contained its credentials, and it's sent to ListenBrainz.
+TEST(SongTest, ShareURLIsWithoutCredentials) {
+
+  const QList<Song::Source> sources = QList<Song::Source>() << Song::Source::Stream << Song::Source::SomaFM << Song::Source::RadioParadise << Song::Source::RadioBrowser;
+  for (const Song::Source source : sources) {
+    Song song(source);
+    song.set_url(QUrl(u"http://user:secret@radio.example.com:8000/stream.mp3?token=abc#fragment"_s));
+    EXPECT_EQ(u"http://radio.example.com:8000/stream.mp3"_s, song.ShareURL());
+  }
+
+  Song song(Song::Source::Tidal);
+  song.set_song_id(u"123"_s);
+  EXPECT_EQ(u"https://tidal.com/track/123"_s, song.ShareURL());
 
 }
 

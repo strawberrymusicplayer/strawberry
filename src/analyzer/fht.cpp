@@ -5,6 +5,7 @@
    Copyright 2010, 2014, John Maguire <john.maguire@gmail.com>
    Copyright 2014, Krzysztof Sobiecki <sobkas@gmail.com>
    Copyright 2017, Santiago Gil
+   Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
 
    Strawberry is free software: you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -28,6 +29,8 @@
 #include <QList>
 #include <QtMath>
 
+// Prepares the transform for data sets with 2^n numbers, where n should be at least 3.
+// Values of more than 3 need a trigonometry table, see makeCasTable().
 FHT::FHT(uint n) : num_((n < 3) ? 0 : 1 << n) {
 
   if (n > 3) {
@@ -45,6 +48,8 @@ int FHT::size() const { return num_; }
 float *FHT::buf_() { return buf_vector_.data(); }
 float *FHT::tab_() { return tab_vector_.data(); }
 
+// Creates a table of "cas" (cosine and sine) values.
+// It's only done in the constructor, which saves calculating the same values over and over while transforming.
 void FHT::makeCasTable() {
 
   float *costab = tab_();
@@ -65,6 +70,7 @@ void FHT::scale(float *p, float d) const {
   for (int i = 0; i < (num_ / 2); i++) *p++ *= d;
 }
 
+// Fourier spectrum.
 void FHT::spectrum(float *p) {
 
   power2(p);
@@ -74,6 +80,9 @@ void FHT::spectrum(float *p) {
 
 }
 
+// Calculates an FFT power spectrum with doubled values as a result, the values need to be multiplied by 0.5 to be exact.
+// Note that there are only 2^(n-1) power values for a data set of 2^n input values.
+// This is the fastest transform.
 void FHT::power2(float *p) {
 
   _transform(p, num_, 0);
@@ -101,6 +110,7 @@ void FHT::transform(float *p) {
 
 }
 
+// Discrete Hartley transform of data sets with 8 values.
 void FHT::transform8(float *p) {
 
   float a = 0.0, b = 0.0, c = 0.0, d = 0.0, e = 0.0, f = 0.0, g = 0.0, h = 0.0, b_f2 = 0.0, d_h2 = 0.0;
@@ -130,6 +140,7 @@ void FHT::transform8(float *p) {
 
 }
 
+// Recursive in-place Hartley transform, for internal use only.
 void FHT::_transform(float *p, int n, int k) {
 
   // n <= 8 also covers the degenerate num_ == 0 case (constructed with n < 3), which would otherwise recurse infinitely and divide by zero below.

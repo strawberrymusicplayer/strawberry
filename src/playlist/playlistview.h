@@ -100,14 +100,12 @@ class PlaylistView : public QTreeView {
 
   void SetItemDelegates();
   void SetPlaylist(Playlist *playlist);
+  void RestoreScrollPosition(const int scroll_position);
   void RemoveSelected();
 
   void set_filter_shown(const bool filter_shown) { filter_shown_ = filter_shown; }
 
-  // True while an edit is written to the playlist.
   bool is_committing_edit() const { return committing_edit_; }
-  // The rows of the playlist which were selected when the edit being written was finished.
-  // The edit can remove the edited row from the filter, or change the playing song, which changes the selection before the playlist tells that the editing finished.
   QList<QPersistentModelIndex> edited_selection() const { return edited_selection_; }
 
   void SetReadOnlySettings(const bool read_only) { read_only_settings_ = read_only; }
@@ -118,7 +116,6 @@ class PlaylistView : public QTreeView {
 
   void ResetHeaderState();
 
-  // QTreeView
   void setModel(QAbstractItemModel *model) override;
 
  public Q_SLOTS:
@@ -142,7 +139,6 @@ class PlaylistView : public QTreeView {
   void ColumnAlignmentChanged(const ColumnAlignmentMap alignment);
 
  protected:
-  // QWidget
   void keyPressEvent(QKeyEvent *event) override;
   void contextMenuEvent(QContextMenuEvent *e) override;
   void hideEvent(QHideEvent *event) override;
@@ -150,6 +146,8 @@ class PlaylistView : public QTreeView {
   void timerEvent(QTimerEvent *event) override;
   void mouseMoveEvent(QMouseEvent *event) override;
   void mousePressEvent(QMouseEvent *event) override;
+  void mouseReleaseEvent(QMouseEvent *event) override;
+  void mouseDoubleClickEvent(QMouseEvent *event) override;
   void leaveEvent(QEvent *e) override;
   void paintEvent(QPaintEvent *event) override;
   void dragMoveEvent(QDragMoveEvent *event) override;
@@ -161,15 +159,14 @@ class PlaylistView : public QTreeView {
   void resizeEvent(QResizeEvent *event) override;
   void changeEvent(QEvent *event) override;
 
-  // QTreeView
   void drawTree(QPainter *painter, const QRegion &region) const;
   void drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &idx) const override;
 
-  // QAbstractScrollArea
   void scrollContentsBy(const int dx, const int dy) override;
 
-  // QAbstractItemView
+  void updateGeometries() override;
   void rowsInserted(const QModelIndex &parent, const int start, const int end) override;
+  void rowsAboutToBeRemoved(const QModelIndex &parent, const int start, const int end) override;
   void commitData(QWidget *editor) override;
   void closeEditor(QWidget *editor, const QAbstractItemDelegate::EndEditHint hint) override;
   void startDrag(const Qt::DropActions drop_actions) override;
@@ -179,6 +176,7 @@ class PlaylistView : public QTreeView {
   void SetHeaderState();
   void HeaderSectionResized(const int logical_index, const int old_size, const int new_size);
   void InhibitAutoscrollTimeout();
+  void RowsRemoved();
   void MaybeAutoscroll(const Playlist::AutoScroll autoscroll);
   void PlaylistDestroyed();
   void StretchChanged(const bool stretch);
@@ -186,6 +184,7 @@ class PlaylistView : public QTreeView {
   void StopGlowing();
   void StartGlowing();
   void JumpToLastPlayedTrack();
+  void PlaylistRestoreFinished();
   void CopyCurrentSongToClipboard() const;
   void Playing();
   void Stopped();
@@ -206,7 +205,6 @@ class PlaylistView : public QTreeView {
   void ResetBarPixmaps();
   QList<QPixmap> LoadBarPixmap(const QString &filename, const bool keep_aspect_ratio);
   void LoadTinyPlayPausePixmaps(const int desired_size);
-  // Returns the column of the current cell when it's in the row and the playlist has focus, otherwise -1.
   int FocusColumn(const QModelIndex &idx) const;
   void UpdateCachedCurrentRowPixmap(QStyleOptionViewItem option, const QModelIndex &idx);
 
@@ -214,8 +212,6 @@ class PlaylistView : public QTreeView {
     background_image_type_ = bg;
     Q_EMIT BackgroundPropertyChanged();  // clazy:exclude=incorrect-emit
   }
-  // Save image as the background_image_ after applying some modifications (opacity, ...).
-  // Should be used instead of modifying background_image_ directly
   void set_background_image(const QImage &image);
 
   void GlowIntensityChanged();
@@ -225,6 +221,10 @@ class PlaylistView : public QTreeView {
   QModelIndex NextEditableIndex(const QModelIndex &current);
   QModelIndex PrevEditableIndex(const QModelIndex &current);
   int FirstShownColumn() const;
+  void ScrollToRow(const QModelIndex &idx, const QAbstractItemView::ScrollHint hint);
+  static bool IsFilterKey(const QKeyEvent *event);
+  bool IsSkipButton(const Qt::MouseButton button) const;
+  void SkipSong(const QMouseEvent *event);
 
   void RepositionDynamicControls();
 
@@ -263,12 +263,10 @@ class PlaylistView : public QTreeView {
   QImage current_song_cover_art_;
   QPixmap cached_scaled_background_image_;
 
-  // For fading when image change
   QPixmap previous_background_image_;
   qreal previous_background_image_opacity_;
   QTimeLine *fade_animation_;
 
-  // To know if we should redraw the background or not
   bool force_background_redraw_;
   int last_height_;
   int last_width_;
@@ -291,8 +289,9 @@ class PlaylistView : public QTreeView {
   QTimer *inhibit_autoscroll_timer_;
   bool inhibit_autoscroll_;
   bool currently_autoscrolling_;
+  bool auto_scroll_before_removal_;
 
-  int row_height_;  // Used to invalidate the currenttrack_bar pixmaps
+  int row_height_;
   QList<QPixmap> currenttrack_bar_left_;
   QList<QPixmap> currenttrack_bar_mid_;
   QList<QPixmap> currenttrack_bar_right_;
@@ -303,7 +302,6 @@ class PlaylistView : public QTreeView {
   QPixmap cached_current_row_;
   QRect cached_current_row_rect_;
   int cached_current_row_row_;
-  // The state and the focus column the cached row was drawn with.
   QStyle::State cached_current_row_state_;
   int cached_current_row_focus_column_;
 

@@ -128,6 +128,7 @@ qint64 MockNetworkReply::writeData(const char*, qint64) {
 
 }
 
+// Call this when you are ready for the finished() signal.
 void MockNetworkReply::Done() {
 
   setOpenMode(QIODevice::ReadOnly);

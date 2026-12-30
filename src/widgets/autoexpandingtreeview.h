@@ -51,10 +51,8 @@ class AutoExpandingTreeView : public QTreeView {
   void FocusOnFilterSignal(QKeyEvent *event);
 
  protected:
-  // QAbstractItemView
   void currentChanged(const QModelIndex &current_index, const QModelIndex &previous_index) override;
 
-  // QWidget
   void mousePressEvent(QMouseEvent *event) override;
   void mouseDoubleClickEvent(QMouseEvent *event) override;
   void keyPressEvent(QKeyEvent *event) override;

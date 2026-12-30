@@ -48,6 +48,8 @@ class GioLister : public DeviceLister {
   explicit GioLister(QObject *parent = nullptr) : DeviceLister(parent) {}
   ~GioLister() override;
 
+  void Start() override;
+
   int priority() const override { return 50; }
 
   QStringList DeviceUniqueIDs() override;
@@ -81,21 +83,20 @@ class GioLister : public DeviceLister {
     void ReadDriveInfo(GDrive *drive);
     void ReadVolumeInfo(GVolume *volume);
     void ReadMountInfo(GMount *mount);
+    void ReadFilesystemInfo();
 
-    // Only available if it's a physical drive
     ScopedGObject<GVolume> volume_ptr;
     QString volume_name;
     QString volume_unix_device;
     QString volume_root_uri;
     QString volume_uuid;
 
-    // Only available if it's a physical drive
     ScopedGObject<GDrive> drive_ptr;
     QString drive_name;
     bool drive_removable;
 
-    // Only available if it's mounted
     ScopedGObject<GMount> mount_ptr;
+    ScopedGObject<GFile> mount_root_ptr;
     QString mount_path;
     QString mount_uri;
     QString mount_name;
@@ -116,6 +117,12 @@ class GioLister : public DeviceLister {
   void MountChanged(GMount *mount);
   void MountRemoved(GMount *mount);
 
+  static bool IsHandledByOtherLister(const DeviceInfo &device_info);
+  void AddVolume(DeviceInfo device_info);
+  void AddMount(DeviceInfo device_info);
+  void ChangeMount(DeviceInfo device_info);
+  void RemoveDevice(const QString &id);
+
   static void VolumeAddedCallback(GVolumeMonitor *volume_monitor, GVolume *volume, gpointer instance);
   static void VolumeRemovedCallback(GVolumeMonitor *volume_monitor, GVolume *volume, gpointer instance);
 
@@ -128,7 +135,6 @@ class GioLister : public DeviceLister {
   static void MountEjectFinished(GObject *object, GAsyncResult *result, gpointer instance);
   static void MountUnmountFinished(GObject *object, GAsyncResult *result, gpointer instance);
 
-  // You MUST hold the mutex while calling this function
   QString FindUniqueIdByMount(GMount *mount) const;
   QString FindUniqueIdByVolume(GVolume *volume) const;
 

@@ -70,25 +70,17 @@ class Transcoder : public QObject {
   static TranscoderPreset PresetForFileType(const Song::FileType filetype);
   static QList<TranscoderPreset> GetAllPresets();
   static Song::FileType PickBestFormat(const QList<Song::FileType> &supported);
-  // Returns the name of the element used for the caps, the element with the highest rank, or an empty string if there is none.
   static QString BestElementForMimeType(const GstElementFactoryListType element_type, const QString &mime_type, int *best_rank = nullptr);
 
   int max_threads() const { return max_threads_; }
   void set_max_threads(int count) { max_threads_ = count; }
 
-  // Returns an output filename in the cache directory of this transcoder, which is not an existing file, or the output of a queued or running job.
-  // Only this transcoder uses the directory, so the outputs of other transcoders are never used either.
-  // Returns an empty filename when the directory couldn't be created.
   QString GetFile(const QString &input, const TranscoderPreset &preset);
   void AddJob(const QString &input, const TranscoderPreset &preset, const QString &output);
 
-  // Returns the absolute directory with the symbolic links resolved, and the redundant "." and ".." components removed, also when it doesn't exist yet.
   static QString ResolvedDirectory(const QString &path);
-  // Returns the absolute resolved directory of the output.
   static QString OutputDirectory(const QString &output);
-  // Returns the key for comparing outputs, the same output written differently gets the same key.
   static QString OutputKey(const QString &output);
-  // Returns the key for comparing outputs for a filename in a directory from OutputDirectory().
   static QString OutputKey(const QString &output_directory, const QString &filename);
 
   QMap<QString, float> GetProgress() const;
@@ -107,16 +99,13 @@ class Transcoder : public QObject {
   bool event(QEvent *e) override;
 
  private:
-  // The description of a file to transcode - lives in the main thread.
   struct Job {
     QString input;
     QString output;
-    // The key from OutputKey() when the job was added, the same key is released, also if the resolved output directory changed.
     QString output_key;
     TranscoderPreset preset;
   };
 
-  // State held by a job and shared across gstreamer callbacks - lives in the job's thread.
   struct JobState {
     enum class Result {
       None,
@@ -142,22 +131,18 @@ class Transcoder : public QObject {
     Transcoder *parent_;
     GstElement *pipeline_;
     GstElement *convert_element_;
-    // The output file existed before the job started, then it's not removed when the job fails, since it might not have been written.
     bool output_existed_;
-    // The result of the job, set when the finished event is posted, it's one atomic value, so the result is never seen as posted before the success is set.
     std::atomic<Result> result_;
 
    private:
     Q_DISABLE_COPY(JobState)
   };
 
-  // Event passed from a GStreamer callback to the Transcoder when a job finishes.
   struct JobFinishedEvent : public QEvent {
     explicit JobFinishedEvent(const quint64 job_id, const bool success);
 
     static int sEventType;
 
-    // The job is identified by its ID, not by a pointer to its state, since the state can be freed before the event is handled, and a new state can be allocated at the same address.
     quint64 job_id_;
     bool success_;
 
@@ -178,7 +163,6 @@ class Transcoder : public QObject {
   QString CacheDirectory();
   void ReserveOutput(const QString &output_key);
   void ReleaseOutput(const QString &output_key);
-  // Removes the output file of a job which failed or was canceled, the pipeline must be stopped, so the file is closed.
   static void RemovePartialOutput(const QString &output, const bool output_existed);
 
   GstElement *CreateElement(const QString &factory_name, GstElement *bin = nullptr, const QString &name = QString());
@@ -195,14 +179,11 @@ class Transcoder : public QObject {
 
   int max_threads_;
   quint64 next_job_id_;
-  // The directory for the output files when no output is given, it's declared before the jobs, so it's removed after the jobs are stopped.
   ScopedPtr<QTemporaryDir> cache_dir_;
   QList<Job> queued_jobs_;
   JobStateList current_jobs_;
   QString settings_postfix_;
-  // The number of queued and running jobs for each output, by OutputKey().
   QHash<QString, int> used_outputs_;
-  // The next number to try for each output, so all the numbers are not tried again for each file with the same name.
   QHash<QString, int> next_output_numbers_;
 };
 

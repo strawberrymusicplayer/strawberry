@@ -57,6 +57,7 @@ WaveformBuilder::WaveformBuilder()
       current_max_(0),
       peak_(0.0F) {}
 
+// Appends count int16 samples, folding them into the bounded working buckets and updating the running per-track peak.
 void WaveformBuilder::AddSamples(const qint16 *samples, const qsizetype count) {
 
   if (!samples || count <= 0) return;
@@ -94,6 +95,7 @@ void WaveformBuilder::AddSamples(const qint16 *samples, const qsizetype count) {
 
 }
 
+// Halves the working resolution by merging adjacent (min, max) bucket pairs.
 void WaveformBuilder::FoldBuckets() {
 
   // Merge adjacent (min, max) pairs, keeping the extremes, so the working set shrinks by half while each surviving bucket now covers twice as many samples.
@@ -119,6 +121,8 @@ void WaveformBuilder::FoldBuckets() {
 
 }
 
+// Reduces the working buckets into count min/max pairs and returns the versioned blob.
+// Returns an empty QByteArray when no samples were buffered or when count is not positive.
 QByteArray WaveformBuilder::Finish(const int count) {
 
   // A non-positive count would divide by zero in the bucketing below.
@@ -175,6 +179,8 @@ QByteArray WaveformBuilder::Finish(const int count) {
 
 }
 
+// Validates a serialized blob: checks the magic, a known version and that it declares exactly kWaveformBaseCount buckets with a matching body length.
+// Returns true only for a blob that can be safely deserialized by the consumer.
 bool WaveformBuilder::IsValidBlob(const QByteArray &data) {
 
   if (data.size() < kWaveformHeaderBytes) return false;

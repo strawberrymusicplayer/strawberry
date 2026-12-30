@@ -62,6 +62,7 @@ class WinSystemMediaTransportControls : public QObject {
  private:
   void UpdatePlaybackStatus(EngineBase::State state);
   void UpdateMetadata(const Song &song);
+  bool EngineHasCurrentSong() const;
   void UpdateTimeline();
   void SetTimelinePosition(const qint64 position_nanosec);
   void SetThumbnail(const QImage &image);
@@ -71,27 +72,24 @@ class WinSystemMediaTransportControls : public QObject {
   SharedPtr<Player> player_;
 
   bool ro_initialized_;
-  void *smtc_;           // ABI::Windows::Media::ISystemMediaTransportControls*
-  void *smtc2_;          // ABI::Windows::Media::ISystemMediaTransportControls2*
-  void *updater_;        // ABI::Windows::Media::ISystemMediaTransportControlsDisplayUpdater*
-  void *button_handler_; // IUnknown* (WRL handler, kept alive for unregistration)
+  void *smtc_;
+  void *smtc2_;
+  void *updater_;
+  void *button_handler_;
   qint64 button_pressed_token_;
 
   EngineBase::State state_;
   QUrl current_song_url_;
   qint64 current_duration_nanosec_;
   QTimer *timeline_timer_;
-  // Increased for each new thumbnail, so a thumbnail which finishes storing after a newer one was set or cleared is ignored.
   quint64 thumbnail_id_;
 
-  // Shared with the button handler and the thumbnail store completion handlers, which run on other threads.
-  // The destructor closes it, a handler only queues a call to this object while it holds the mutex and it's open, so this object isn't destroyed while it's queued.
   struct HandlerGate {
     QMutex mutex;
     bool open = true;
   };
   SharedPtr<HandlerGate> handler_gate_;
-  void *thumbnail_store_operation_;  // __FIAsyncOperation_1_UINT32_t*, kept until the next thumbnail
+  void *thumbnail_store_operation_;
 };
 
 #endif  // WINSYSTEMMEDIATRANSPORTCONTROLS_H

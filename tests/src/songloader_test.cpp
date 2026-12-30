@@ -317,6 +317,40 @@ SharedPtr<CollectionBackend> EmptyCollectionBackend() {
 
 }
 
+// Regression test: an ASX playlist in a directory was loaded as a song, other playlists were not.
+TEST(SongLoaderTest, DirectoryWithPlaylistsLoadsOnlyMediaFiles) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.flac"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, filename));
+  const QString asx_filename = temp_dir.filePath(u"radio.asx"_s);
+  {
+    QFile file(asx_filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("<asx version=\"3.0\"><entry><ref href=\"http://example.com/stream\"/></entry></asx>\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+  {
+    QFile file(temp_dir.filePath(u"radio.m3u"_s));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    const QByteArray data("#EXTM3U\nhttp://example.com/stream\n");
+    ASSERT_EQ(data.size(), file.write(data));
+    file.close();
+  }
+
+  const SongList songs = LoadWithTagger(EmptyCollectionBackend(), QUrl::fromLocalFile(temp_dir.path()));
+  ASSERT_EQ(1, songs.count());
+  EXPECT_EQ(QUrl::fromLocalFile(filename), songs.first().url());
+
+  // The playlist itself can still be opened.
+  const SongList playlist_songs = LoadWithTagger(EmptyCollectionBackend(), QUrl::fromLocalFile(asx_filename));
+  ASSERT_EQ(1, playlist_songs.count());
+  EXPECT_EQ(QUrl(u"http://example.com/stream"_s), playlist_songs.first().url());
+
+}
+
 // A file with an empty CUE sheet in a directory is loaded as one track.
 TEST(SongLoaderTest, DirectoryWithEmptyCueSheetLoadsFile) {
 
@@ -842,6 +876,25 @@ class FakeHttpServer : public QTcpServer {
       // With a Latin-1 title, so it isn't recognised as UTF-8 text.
       data = "[playlist]\nFile1=http://example.com/stream.mp3\nTitle1=Caf\xe9\nNumberOfEntries=1\n";
     }
+    else if (path.startsWith("/xml/playlist.xspf")) {
+      data = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<playlist version=\"1\" xmlns=\"http://xspf.org/ns/0/\">\n<trackList>\n<track><location>http://example.com/stream.mp3</location><title>Title</title></track>\n</trackList>\n</playlist>\n";
+    }
+    else if (path.startsWith("/xml/large.xspf")) {
+      data = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<playlist version=\"1\" xmlns=\"http://xspf.org/ns/0/\">\n<trackList>\n";
+      for (int i = 1; i <= kLargePlaylistEntries; ++i) {
+        data += "<track><location>http://example.com/" + QByteArray(64, 'a') + QByteArray::number(i) + ".mp3</location></track>\n";
+      }
+      data += "</trackList>\n</playlist>\n";
+    }
+    else if (path.startsWith("/xml/playlist.asx")) {
+      data = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<asx version=\"3.0\">\n<entry><title>Title</title><ref href=\"http://example.com/stream.mp3\"/></entry>\n</asx>\n";
+    }
+    else if (path.startsWith("/xml/playlist.wpl")) {
+      data = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<smil>\n<body><seq><media src=\"http://example.com/stream.mp3\"/></seq></body>\n</smil>\n";
+    }
+    else if (path.startsWith("/xml/other")) {
+      data = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<note><to>Someone</to><body>This is not a playlist.</body></note>\n";
+    }
     else if (path.startsWith("/audio")) {
       QFile file(u":/audio/strawberry.flac"_s);
       if (file.open(QIODevice::ReadOnly)) data = file.readAll();
@@ -1005,6 +1058,44 @@ TEST_F(SongLoaderRemoteTest, LargePlaylistWithUnknownTypeIsError) {
   EXPECT_TRUE(songs.isEmpty()) << songs.count();
   ASSERT_EQ(1, errors.count()) << errors.join(u'\n').toStdString();
   EXPECT_TRUE(errors.first().contains(u"type is unknown"_s)) << errors.first().toStdString();
+
+}
+
+// Regression test: a playlist starting with an XML declaration was added as a stream with the URL of the playlist, since GStreamer finds it to be XML, not text.
+TEST_F(SongLoaderRemoteTest, XmlPlaylistIsLoaded) {
+
+  const QStringList paths = QStringList() << u"/xml/playlist.xspf"_s << u"/xml/playlist.asx"_s << u"/xml/playlist.wpl"_s;
+  for (const QString &path : paths) {
+    QStringList errors;
+    SongList songs;
+    EXPECT_EQ(SongLoader::Result::Success, Load(server_.Url(path), errors, &songs)) << path.toStdString();
+    EXPECT_TRUE(errors.isEmpty()) << errors.join(u'\n').toStdString();
+    ASSERT_EQ(1, songs.count()) << path.toStdString();
+    EXPECT_EQ(QUrl(u"http://example.com/stream.mp3"_s), songs.first().url()) << path.toStdString();
+  }
+
+}
+
+// All the data is received before the playlist is parsed.
+TEST_F(SongLoaderRemoteTest, LargeXmlPlaylistIsLoaded) {
+
+  QStringList errors;
+  SongList songs;
+  EXPECT_EQ(SongLoader::Result::Success, Load(server_.Url(u"/xml/large.xspf"_s), errors, &songs));
+  EXPECT_TRUE(errors.isEmpty()) << errors.join(u'\n').toStdString();
+  EXPECT_EQ(kLargePlaylistEntries, songs.count());
+
+}
+
+// Like other text which is not a playlist, it can't be played.
+TEST_F(SongLoaderRemoteTest, XmlWhichIsNotPlaylistIsError) {
+
+  QStringList errors;
+  SongList songs;
+  EXPECT_EQ(SongLoader::Result::Error, Load(server_.Url(u"/xml/other"_s), errors, &songs));
+  EXPECT_TRUE(songs.isEmpty()) << songs.count();
+  ASSERT_EQ(1, errors.count()) << errors.join(u'\n').toStdString();
+  EXPECT_TRUE(errors.first().contains(u"not a recognised playlist"_s)) << errors.first().toStdString();
 
 }
 

@@ -70,14 +70,9 @@ class OrganizeDialog : public QDialog {
 
   void SetDestinationModel(QAbstractItemModel *model, const bool devices = false);
 
-  // Empty directories left by moving songs are only removed inside the collection directories, the source roots, and the destination.
-  // The collection directories are used for every source, so songs moved from the collection to a device are also cleaned up.
   void SetCollectionDirectoryModel(CollectionDirectoryModel *collection_directory_model);
-  // The device directories of the songs, when they are not in the collection.
   void SetSourceRoots(const QStringList &source_roots);
 
-  // These functions return true if any songs were actually added to the dialog.
-  // SetSongs returns immediately, SetUrls and SetFilenames load the songs in the background, they return false when there are no files, otherwise true, and when none of the files could be loaded, the dialog is closed when it's shown, and a warning is shown.
   bool SetSongs(const SongList &songs);
   bool SetUrls(const QList<QUrl> &urls);
   bool SetFilenames(const QStringList &filenames);
@@ -86,7 +81,6 @@ class OrganizeDialog : public QDialog {
 
   void SetCopy(const bool copy);
 
-  // root is the destination directory, to keep the current files of the songs in it from being overwritten by other songs.
   static Organize::NewSongInfoList ComputeNewSongsFilenames(const SongList &songs, const OrganizeFormat &format, const QString &extension = QString(), const QString &root = QString());
 
   void SetPlaylist(const QString &playlist);
@@ -132,11 +126,8 @@ class OrganizeDialog : public QDialog {
 
   OrganizeFormat format_;
 
-  // Loading the songs in the background, they're stopped and waited for when this is deleted, since they use this.
-  // The finished ones are removed, so the songs they loaded are not kept.
   QList<QFuture<SongList>> songs_futures_;
   std::atomic<bool> stop_loading_songs_;
-  // Changed when songs are set, so the songs loaded for files set before are not used.
   quint64 songs_generation_;
   bool loading_songs_;
   SongList songs_;

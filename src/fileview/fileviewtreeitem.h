@@ -29,19 +29,19 @@
 class FileViewTreeItem : public SimpleTreeItem<FileViewTreeItem> {
  public:
   enum class Type {
-    Root,          // Hidden root
-    VirtualRoot,   // User-configured root paths
-    Directory,     // File system directory
-    File           // File system file
+    Root,
+    VirtualRoot,
+    Directory,
+    File
   };
 
   explicit FileViewTreeItem(SimpleTreeModel<FileViewTreeItem> *_model) : SimpleTreeItem<FileViewTreeItem>(_model), type(Type::Root), lazy_loaded(false) {}
   explicit FileViewTreeItem(const Type _type, FileViewTreeItem *_parent = nullptr) : SimpleTreeItem<FileViewTreeItem>(this, _parent), type(_type), lazy_loaded(false) {}
 
   Type type;
-  QString file_path;        // Absolute file system path
-  QFileInfo file_info;      // Cached file info
-  bool lazy_loaded;         // Whether children have been loaded
+  QString file_path;
+  QFileInfo file_info;
+  bool lazy_loaded;
 
  private:
   Q_DISABLE_COPY(FileViewTreeItem)

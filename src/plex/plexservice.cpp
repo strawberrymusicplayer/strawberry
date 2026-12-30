@@ -29,6 +29,7 @@
 #include <QList>
 #include <QString>
 #include <QDateTime>
+#include <QVariant>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QUuid>
@@ -52,6 +53,7 @@
 #include "core/settings.h"
 #include "core/networkaccessmanager.h"
 #include "core/urlhandlers.h"
+#include "utilities/urlutils.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmodel.h"
 #include "plexservice.h"
@@ -69,6 +71,7 @@ namespace {
 constexpr char kSongsTable[] = "plex_songs";
 constexpr char kPlexTvUrl[] = "https://plex.tv";
 constexpr char kClientProduct[] = "Strawberry";
+constexpr char kRedirectRefusedProperty[] = "plex_redirect_refused";
 constexpr int kPinPollIntervalMsec = 2000;
 constexpr int kPinMaxPolls = 150;  // 5 minutes
 constexpr int kConnectionTestTimeoutMsec = 3000;  // Keep this short: we may need to try several candidates in sequence.
@@ -231,10 +234,40 @@ void PlexService::ReloadSettings() {
 
 }
 
+// Requests use QNetworkRequest::UserVerifiedRedirectPolicy, this only follows redirects to the same server, since the X-Plex-Token header would be sent to the new location too.
+void PlexService::HandleRedirects(QNetworkReply *reply) {
+
+  QObject::connect(reply, &QNetworkReply::redirected, reply, [reply](const QUrl &redirect_url) {
+    // Compare with the URL of the request, reply->url() is already the redirect URL here, the request URL is not changed by redirects.
+    const QUrl url = reply->request().url();
+    if (NetworkAccessManager::IsRedirectToSameServer(url, redirect_url)) {
+      Q_EMIT reply->redirectAllowed();
+    }
+    else {
+      qLog(Error) << "Plex:" << "Not following redirect from" << Utilities::UrlForLog(url) << "to another server" << Utilities::UrlForLog(redirect_url);
+      // The request fails with an operation canceled error, keep the reason to report it.
+      reply->setProperty(kRedirectRefusedProperty, redirect_url.host());
+      reply->abort();
+    }
+  });
+
+}
+
+QString PlexService::NetworkErrorString(const QNetworkReply *reply) {
+
+  const QVariant host = reply->property(kRedirectRefusedProperty);
+  if (host.isValid()) {
+    return tr("The server redirected to another server %1, which is not followed, since the credentials would be sent to it.").arg(host.toString());
+  }
+
+  return QStringLiteral("%1 (%2)").arg(reply->errorString(), QString::number(reply->error()));
+
+}
+
 QNetworkRequest PlexService::CreatePlexTvRequest(const QUrl &url) const {
 
   QNetworkRequest network_request(url);
-  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
   network_request.setTransferTimeout(QNetworkRequest::DefaultTransferTimeoutConstant);
   network_request.setRawHeader("Accept", "application/json");
   network_request.setRawHeader("X-Plex-Product", kClientProduct);
@@ -265,6 +298,7 @@ void PlexService::Authenticate() {
   QNetworkRequest network_request = CreatePlexTvRequest(url);
   network_request.setHeader(QNetworkRequest::ContentTypeHeader, u"application/x-www-form-urlencoded"_s);
   QNetworkReply *reply = network_->post(network_request, QByteArray());
+  HandleRedirects(reply);
   replies_ << reply;
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply]() { HandlePinReply(reply); });
 
@@ -303,7 +337,7 @@ void PlexService::HandlePinReply(QNetworkReply *reply) {
   reply->deleteLater();
 
   if (reply->error() != QNetworkReply::NoError) {
-    AuthenticationError(QStringLiteral("%1 (%2)").arg(reply->errorString(), QString::number(reply->error())));
+    AuthenticationError(NetworkErrorString(reply));
     return;
   }
 
@@ -350,6 +384,7 @@ void PlexService::PollPin() {
 
   const QUrl url(QLatin1String(kPlexTvUrl) + "/api/v2/pins/"_L1 + QString::number(pin_id_));
   QNetworkReply *reply = network_->get(CreatePlexTvRequest(url));
+  HandleRedirects(reply);
   replies_ << reply;
   pin_poll_reply_ = reply;
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply]() { HandlePollPinReply(reply); });
@@ -368,7 +403,7 @@ void PlexService::HandlePollPinReply(QNetworkReply *reply) {
 
   if (reply->error() != QNetworkReply::NoError) {
     CancelAuthentication();
-    AuthenticationError(QStringLiteral("%1 (%2)").arg(reply->errorString(), QString::number(reply->error())));
+    AuthenticationError(NetworkErrorString(reply));
     return;
   }
 
@@ -421,6 +456,7 @@ void PlexService::GetServers() {
   url.setQuery(url_query);
 
   QNetworkReply *reply = network_->get(CreatePlexTvRequest(url));
+  HandleRedirects(reply);
   replies_ << reply;
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply]() { HandleResourcesReply(reply); });
 
@@ -437,7 +473,7 @@ void PlexService::HandleResourcesReply(QNetworkReply *reply) {
   if (token_.isEmpty()) return;
 
   if (reply->error() != QNetworkReply::NoError) {
-    qLog(Error) << "Plex: Could not retrieve servers:" << reply->errorString();
+    qLog(Error) << "Plex: Could not retrieve servers:" << NetworkErrorString(reply);
     return;
   }
 
@@ -550,6 +586,7 @@ bool PlexService::HostLikelyReachableOnLan(const QString &host) {
 
 }
 
+// Reachability-based selection among all of a server's advertised connections.
 PlexService::ConnectionList PlexService::OrderConnectionCandidates(const ConnectionList &connections, const bool owned) {
 
   struct ScoredConnection {
@@ -666,7 +703,7 @@ void PlexService::TryNextConnectionCandidate() {
   identity_url.setPath(identity_url.path() + "/identity"_L1);
 
   QNetworkRequest network_request(identity_url);
-  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
   network_request.setTransferTimeout(kConnectionTestTimeoutMsec);
   network_request.setRawHeader("Accept", "application/json");
   network_request.setRawHeader("X-Plex-Client-Identifier", client_id_.toUtf8());
@@ -684,6 +721,7 @@ void PlexService::TryNextConnectionCandidate() {
   qLog(Debug) << "Plex: Trying connection" << identity_url.toString();
 
   QNetworkReply *reply = network_->get(network_request);
+  HandleRedirects(reply);
   replies_ << reply;
   connection_test_reply_ = reply;
   const QUrl candidate_uri = candidate.uri;
@@ -714,7 +752,7 @@ void PlexService::HandleConnectionTestReply(QNetworkReply *reply, const QUrl &ca
     }
   }
   else {
-    qLog(Debug) << "Plex: Connection" << candidate_uri.toString() << "is not reachable:" << reply->errorString();
+    qLog(Debug) << "Plex: Connection" << candidate_uri.toString() << "is not reachable:" << NetworkErrorString(reply);
   }
 
   if (!reachable) {
@@ -759,7 +797,7 @@ void PlexService::SendPingWithSettings(const QUrl &url, const QString &token) {
   ping_url.setPath(ping_url.path() + "/identity"_L1);
 
   QNetworkRequest network_request(ping_url);
-  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
   network_request.setTransferTimeout(QNetworkRequest::DefaultTransferTimeoutConstant);
   network_request.setRawHeader("Accept", "application/json");
   network_request.setRawHeader("X-Plex-Client-Identifier", client_id_.toUtf8());
@@ -772,6 +810,7 @@ void PlexService::SendPingWithSettings(const QUrl &url, const QString &token) {
   }
 
   QNetworkReply *reply = network_->get(network_request);
+  HandleRedirects(reply);
   replies_ << reply;
   QObject::connect(reply, &QNetworkReply::sslErrors, this, &PlexService::HandleSSLErrors);
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply]() { HandlePingReply(reply); });
@@ -794,7 +833,7 @@ void PlexService::HandlePingReply(QNetworkReply *reply) {
   reply->deleteLater();
 
   if (reply->error() != QNetworkReply::NoError) {
-    PingError(QStringLiteral("%1 (%2)").arg(reply->errorString(), QString::number(reply->error())));
+    PingError(NetworkErrorString(reply));
     return;
   }
 
@@ -932,12 +971,14 @@ void PlexService::CheckServerOfSongs(const QString &server_id) {
 
 }
 
+// Returns whether songs are saved, also when the sync state was not saved.
 bool PlexService::HasSongs() const {
 
   return !collection_backend_->ExecuteQuery(u"SELECT %1 FROM %2 LIMIT 1"_s.arg(Song::kRowIdColumnSpec, collection_backend_->songs_table())).isEmpty();
 
 }
 
+// Returns the machine identifier of the server, or the URL of a server added manually, which doesn't have one.
 QString PlexService::ServerId(const QString &server_machine_identifier, const QUrl &server_url) {
 
   if (!server_machine_identifier.isEmpty()) return server_machine_identifier;

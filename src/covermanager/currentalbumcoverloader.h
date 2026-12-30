@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -53,6 +53,7 @@ class CurrentAlbumCoverLoader : public QObject {
  public Q_SLOTS:
   void ReloadSettings();
   void LoadAlbumCover(const Song &song);
+  void SongMetadataChanged(const Song &song);
 
  Q_SIGNALS:
   void AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResult &result);

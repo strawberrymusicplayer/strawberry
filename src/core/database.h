@@ -62,7 +62,6 @@ class Database : public QObject {
 
   int startup_schema_version() const { return startup_schema_version_; }
 
-  // The error when the database could not be opened, created or updated when it was constructed, or an empty string.
   QString startup_error();
   int current_schema_version() const { return kSchemaVersion; }
 
@@ -79,7 +78,6 @@ class Database : public QObject {
  private:
   static int SchemaVersion(QSqlDatabase *db);
   bool UpdateMainSchema(QSqlDatabase *db, QString &error);
-  // Only called from Connect(), which holds connect_mutex_.
   void SetStartupError(const QSqlDatabase &db, const QString &error);
 
   bool ExecSchemaCommandsFromFile(QSqlDatabase &db, const QString &filename, const int schema_version, QString &error, const bool in_transaction = false);
@@ -98,19 +96,15 @@ class Database : public QObject {
   QMutex connect_mutex_;
   QRecursiveMutex mutex_;
 
-  // This ID makes the QSqlDatabase name unique to the object as well as the thread
   int connection_id_;
 
   static QMutex sNextConnectionIdMutex;
   static int sNextConnectionId;
 
-  // Used by tests
   QString injected_database_name_;
 
-  // This is the schema version of Strawberry's DB from the app's last run.
   int startup_schema_version_;
 
-  // Protected by connect_mutex_.
   QString startup_error_;
 
   QThread *original_thread_;

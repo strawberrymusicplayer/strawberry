@@ -20,6 +20,7 @@
 #include "config.h"
 
 #include <atomic>
+#include <cstdlib>
 #include <functional>
 #include <thread>
 
@@ -27,6 +28,8 @@
 
 #include <QtGlobal>
 #include <QByteArray>
+#include <QCoreApplication>
+#include <QDeadlineTimer>
 #include <QFile>
 #include <QList>
 #include <QSignalSpy>
@@ -34,6 +37,7 @@
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QThreadPool>
 #include <QUrl>
 #include <QUuid>
 #include <QSqlDatabase>
@@ -51,6 +55,7 @@
 #include "core/taskmanager.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
+#include "playlist/playlist.h"
 #include "playlist/playlistbackend.h"
 #include "playlist/playlistitem.h"
 #include "playlist/songplaylistitem.h"
@@ -149,6 +154,70 @@ TEST_F(PlaylistBackendTest, RestoresCueData) {
 }
 
 // Regression test: the restored item was replaced with a new item, which got a new ID, so the whole playlist was saved again every time it was loaded, and the play statistics, the rating and the cover set by the user were lost.
+// Regression test: the CUE step of a restore read all the CUE sheets also when it was cancelled while running, like when the playlist was deleted.
+TEST_F(PlaylistBackendTest, CancelledCueRestoreStopsAtNextItem) {
+
+  const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
+  const QString audio_path = temp_dir_.filePath(u"album.flac"_s);
+  {
+    QFile cue_file(cue_path);
+    ASSERT_TRUE(cue_file.open(QIODevice::WriteOnly));
+    cue_file.write("FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"CUE title\"\n    INDEX 01 00:00:00\n");
+  }
+  const int playlist_id = SaveCueSongPlaylist(cue_path, audio_path);
+  ASSERT_NE(-1, playlist_id);
+  const PlaylistItemPtr item = playlist_backend_->ReadPlaylistItems(playlist_id).value(0);
+  ASSERT_TRUE(item);
+
+  PlaylistItemPtrList items;
+  for (int i = 0; i < 3; ++i) {
+    items << PlaylistItem::NewFromSong(item->OriginalMetadata());
+  }
+
+  // It's cancelled after the first item is restored.
+  int checks = 0;
+  playlist_backend_->RestoreCueData(items, [&checks]() { return ++checks > 1; });
+  EXPECT_EQ(2, checks);
+  EXPECT_EQ(u"CUE title"_s, items.value(0)->EffectiveMetadata().title());
+  EXPECT_EQ(u"Saved title"_s, items.value(1)->EffectiveMetadata().title());
+  EXPECT_EQ(u"Saved title"_s, items.value(2)->EffectiveMetadata().title());
+
+}
+
+// Regression test: a CUE sheet which couldn't be read was tried again for each of its tracks, which can take long on an unreachable network share.
+TEST_F(PlaylistBackendTest, MissingCueSheetIsOnlyTriedOnce) {
+
+  const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
+  const int playlist_id = SaveCueSongPlaylist(cue_path, temp_dir_.filePath(u"album.flac"_s));
+  ASSERT_NE(-1, playlist_id);
+  const PlaylistItemPtr item = playlist_backend_->ReadPlaylistItems(playlist_id).value(0);
+  ASSERT_TRUE(item);
+
+  PlaylistItemPtrList items;
+  for (int i = 0; i < 2; ++i) {
+    items << PlaylistItem::NewFromSong(item->OriginalMetadata());
+  }
+
+  // The CUE sheet is created after the first item, so it would be used for the second item if it was tried again.
+  int checks = 0;
+  playlist_backend_->RestoreCueData(items, [&checks, &cue_path]() {
+    if (++checks == 2) {
+      QFile cue_file(cue_path);
+      EXPECT_TRUE(cue_file.open(QIODevice::WriteOnly));
+      cue_file.write("FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"CUE title\"\n    INDEX 01 00:00:00\n");
+    }
+    return false;
+  });
+  EXPECT_EQ(2, checks);
+  EXPECT_EQ(u"Saved title"_s, items.value(0)->EffectiveMetadata().title());
+  EXPECT_EQ(u"Saved title"_s, items.value(1)->EffectiveMetadata().title());
+
+  // It's read when the playlist is restored the next time.
+  playlist_backend_->RestoreCueData(items);
+  EXPECT_EQ(u"CUE title"_s, items.value(0)->EffectiveMetadata().title());
+
+}
+
 TEST_F(PlaylistBackendTest, RestoredCueItemKeepsIdAndUserSetData) {
 
   const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
@@ -183,6 +252,78 @@ TEST_F(PlaylistBackendTest, RestoredCueItemKeepsIdAndUserSetData) {
   EXPECT_EQ(1'700'000'000, song.lastplayed());
   EXPECT_FLOAT_EQ(0.8F, song.rating());
   EXPECT_EQ(user_set_data.art_manual(), song.art_manual());
+
+}
+
+// Regression test: a track of a CUE sheet added as a file got the song from the collection when its folder was added to the collection later, so it was shown as a collection song which couldn't be rated.
+TEST_F(PlaylistBackendTest, RestoredCueItemStaysFileWhenInCollection) {
+
+  const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
+  const QString audio_path = temp_dir_.filePath(u"album.flac"_s);
+  {
+    QFile cue_file(cue_path);
+    ASSERT_TRUE(cue_file.open(QIODevice::WriteOnly));
+    cue_file.write("FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"CUE title\"\n    INDEX 01 00:00:00\n");
+  }
+  const int playlist_id = SaveCueSongPlaylist(cue_path, audio_path);
+  ASSERT_NE(-1, playlist_id);
+
+  collection_backend_->AddDirectory(temp_dir_.path());
+  Song collection_song(Song::Source::Collection);
+  collection_song.Init(u"CUE title"_s, u"Artist"_s, u"Album"_s, 0, 180'000'000'000LL);
+  collection_song.set_url(QUrl::fromLocalFile(audio_path));
+  collection_song.set_cue_path(cue_path);
+  collection_song.set_directory_id(1);
+  collection_song.set_filetype(Song::FileType::FLAC);
+  collection_song.set_mtime(1);
+  collection_song.set_ctime(1);
+  collection_song.set_filesize(1);
+  collection_song.set_valid(true);
+  collection_backend_->AddOrUpdateSongs(SongList() << collection_song);
+  ASSERT_TRUE(collection_backend_->GetSongByUrl(QUrl::fromLocalFile(audio_path), 0).is_valid());
+
+  const PlaylistItemPtrList items = playlist_backend_->GetPlaylistItems(playlist_id);
+  ASSERT_EQ(1, items.count());
+  const PlaylistItemPtr item = items.first();
+  EXPECT_EQ(Song::Source::LocalFile, item->source());
+  const Song song = item->EffectiveMetadata();
+  EXPECT_EQ(u"CUE title"_s, song.title());
+  EXPECT_EQ(cue_path, song.cue_path());
+  EXPECT_EQ(Song::Source::LocalFile, song.source());
+  EXPECT_EQ(-1, song.id());
+
+}
+
+// Regression test: a track of a CUE sheet which was saved with the song from the collection got its row in the saved playlist as collection ID when the CUE sheet was missing, so a copy of it was another song in the collection.
+TEST_F(PlaylistBackendTest, SavedCueItemWithCollectionSongIsRestoredAsFile) {
+
+  // The CUE sheet doesn't exist.
+  const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
+
+  const PlaylistItemPtr item = PlaylistItem::NewFromSource(Song::Source::LocalFile);
+  Song collection_song(Song::Source::Collection);
+  collection_song.Init(u"Saved title"_s, u"Artist"_s, u"Album"_s, 0, 180'000'000'000LL);
+  collection_song.set_id(10);
+  collection_song.set_directory_id(1);
+  collection_song.set_url(QUrl::fromLocalFile(temp_dir_.filePath(u"album.flac"_s)));
+  collection_song.set_cue_path(cue_path);
+  collection_song.set_filetype(Song::FileType::FLAC);
+  collection_song.set_valid(true);
+  item->SetOriginalMetadata(collection_song);
+
+  const int playlist_id = playlist_backend_->CreatePlaylist(u"CUE"_s, QString());
+  ASSERT_NE(-1, playlist_id);
+  playlist_backend_->SavePlaylist(playlist_id, PlaylistItemSaveDataList() << item->CreateSaveData(), -1, nullptr);
+
+  const PlaylistItemPtrList items = playlist_backend_->GetPlaylistItems(playlist_id);
+  ASSERT_EQ(1, items.count());
+  const Song song = items.first()->EffectiveMetadata();
+  EXPECT_EQ(u"Saved title"_s, song.title());
+  EXPECT_EQ(cue_path, song.cue_path());
+  EXPECT_EQ(Song::Source::LocalFile, song.source());
+  EXPECT_EQ(-1, song.id());
+  EXPECT_EQ(-1, song.directory_id());
+  EXPECT_EQ(Song::Source::LocalFile, items.first()->Copy()->source());
 
 }
 
@@ -391,6 +532,71 @@ QStringList SavedUuids(const QSqlDatabase &db, const int playlist_id) {
   return uuids;
 
 }
+
+#ifdef GTEST_HAS_DEATH_TEST
+
+// Destroys the application while a thread of the thread pool restores the CUE data of the items, and exits with 0 when the first item then has the title.
+[[noreturn]] void DestroyApplicationWhileRestoringCueData(QThreadPool *thread_pool, const SharedPtr<PlaylistBackend> playlist_backend, PlaylistItemPtrList items, const QString &title) {
+
+  std::atomic<bool> started = false;
+  std::atomic<bool> restored = false;
+  thread_pool->start([playlist_backend, &items, &started, &restored]() {
+    started = true;
+    // Like reading a CUE sheet on a slow share, it's done after the application instance is cleared, unless destroying the application waits for this thread before that.
+    const QDeadlineTimer deadline(500);
+    while (QCoreApplication::instance() && !deadline.hasExpired()) QThread::msleep(1);
+    playlist_backend->RestoreCueData(items);
+    restored = true;
+  });
+  while (!started) QThread::msleep(1);
+
+  // It's on the stack of main(), which isn't returned to.
+  QCoreApplication::instance()->~QCoreApplication();
+  // Destroying the application doesn't wait for the threads of other thread pools.
+  const QDeadlineTimer deadline(5000);
+  while (!restored && !deadline.hasExpired()) QThread::msleep(1);
+  std::_Exit(restored && items.first()->EffectiveMetadata().title() == title ? 0 : 1);
+
+}
+
+// Regression test: a CUE step still running when the application was destroyed crashed, like the step of a playlist which was cleared or deleted just before exiting.
+TEST_F(PlaylistBackendTest, CueDataIsRestoredBeforeApplicationIsDestroyed) {
+
+  // The threads of this process don't exist in a forked process, so the test is run again in a new process.
+  testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  const QString cue_path = temp_dir_.filePath(u"album.cue"_s);
+  {
+    QFile cue_file(cue_path);
+    ASSERT_TRUE(cue_file.open(QIODevice::WriteOnly));
+    cue_file.write("FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"CUE title\"\n    INDEX 01 00:00:00\n");
+  }
+  const int playlist_id = SaveCueSongPlaylist(cue_path, temp_dir_.filePath(u"album.flac"_s));
+  ASSERT_NE(-1, playlist_id);
+  const PlaylistItemPtrList items = playlist_backend_->ReadPlaylistItems(playlist_id);
+  ASSERT_EQ(1, items.count());
+
+  EXPECT_EXIT(DestroyApplicationWhileRestoringCueData(Playlist::FileThreadPool(), playlist_backend_, items, u"CUE title"_s), testing::ExitedWithCode(0), "");
+
+}
+
+// The threads of other thread pools are not waited for before the application instance is cleared.
+TEST_F(PlaylistBackendTest, ConnectionIsClosedAfterApplicationInstanceIsCleared) {
+
+  testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  // The CUE sheet doesn't exist, so the saved title is kept.
+  const int playlist_id = SaveCueSongPlaylist(temp_dir_.filePath(u"missing.cue"_s), temp_dir_.filePath(u"album.flac"_s));
+  ASSERT_NE(-1, playlist_id);
+  const PlaylistItemPtrList items = playlist_backend_->ReadPlaylistItems(playlist_id);
+  ASSERT_EQ(1, items.count());
+
+  QThreadPool thread_pool;
+  EXPECT_EXIT(DestroyApplicationWhileRestoringCueData(&thread_pool, playlist_backend_, items, u"Saved title"_s), testing::ExitedWithCode(0), "");
+
+}
+
+#endif  // GTEST_HAS_DEATH_TEST
 
 // Regression test: when the changes of a playlist could not be committed, like when the disk is full, they were rolled back without an error.
 TEST_F(PlaylistBackendTest, FailedCommitIsReported) {

@@ -96,7 +96,6 @@ class GPodDevice : public ConnectedDevice, public virtual MusicStorage {
   void AddTrackToModel(Itdb_Track *track, const QString &prefix);
   Itdb_Track *FindTrackInITunesDb(const QString &path, const QString &relative_to = QString()) const;
   void RemoveTrackFromITunesDb(Itdb_Track *track);
-  // Called with db_mutex_ locked, which is released while waiting.
   virtual void WaitForDatabase();
 
  private:
@@ -117,8 +116,6 @@ class GPodDevice : public ConnectedDevice, public virtual MusicStorage {
   QMutex db_busy_;
   SongList songs_to_add_;
   SongList songs_to_remove_;
-  // The originals of moved files, removed when the tracks are written to the database.
-  // A set, since the same file can be copied more than once, and it can only be removed once.
   QSet<QString> files_to_remove_;
   QList<SharedPtr<TemporaryFile>> cover_files_;
 };

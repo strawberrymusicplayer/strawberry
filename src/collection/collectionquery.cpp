@@ -41,6 +41,8 @@ CollectionQuery::CollectionQuery(const QSqlDatabase &db, const QString &songs_ta
     : SqlQuery(db),
       songs_table_(songs_table) {}
 
+// Adds a fragment of WHERE clause. When executed, this Query will connect all the fragments with AND operator.
+// Please note that IN operator expects a QStringList as value.
 void CollectionQuery::AddWhere(const QString &column, const QVariant &value, const QString &op) {
 
   // Ignore 'literal' for IN
@@ -87,6 +89,19 @@ void CollectionQuery::AddAlbumRequirement(const QString &effective_albumartist, 
     AddWhere(u"effective_albumartist"_s, effective_albumartist);
   }
   AddWhere(u"album"_s, album);
+
+}
+
+void CollectionQuery::AddDiscRequirement(const int disc) {
+
+  where_clauses_ << DiscWhereClause(disc);
+
+}
+
+// Songs without a disc number have their own cover, like the songs of each disc.
+QString CollectionQuery::DiscWhereClause(const int disc) {
+
+  return disc > 0 ? QStringLiteral("disc = %1").arg(disc) : u"disc <= 0"_s;
 
 }
 

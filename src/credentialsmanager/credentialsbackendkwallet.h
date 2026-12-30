@@ -29,7 +29,6 @@
 #include "credentialsbackendinterface.h"
 #include "credentialsdbusutils.h"
 
-// Stores passwords in KWallet using the org.kde.KWallet D-Bus interface of kwalletd6 (or kwalletd5), all calls are asynchronous.
 class CredentialsBackendKWallet : public CredentialsBackendInterface {
   Q_OBJECT
 

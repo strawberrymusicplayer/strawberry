@@ -36,14 +36,12 @@ class SmartPlaylistSearch {
  public:
   using TermList = QList<SmartPlaylistSearchTerm>;
 
-  // These values are persisted, so add to the end of the enum only
   enum class SearchType {
     And = 0,
     Or,
     All
   };
 
-  // These values are persisted, so add to the end of the enum only
   enum class SortType {
     Random = 0,
     FieldAsc,
@@ -63,7 +61,6 @@ class SmartPlaylistSearch {
   SmartPlaylistSearchTerm::Field sort_field_;
   int limit_;
 
-  // Not persisted, used to alter the behaviour of the query
   QList<int> id_not_in_;
   int first_item_;
 

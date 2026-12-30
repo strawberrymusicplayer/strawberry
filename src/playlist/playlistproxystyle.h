@@ -32,11 +32,6 @@
 
 class QPainter;
 
-// This proxy style works around a bug/feature introduced in Qt 4.7's QGtkStyle
-// that uses Gtk to paint row backgrounds, ignoring any custom brush or palette the caller set in the QStyleOption.
-// That breaks our currently playing track animation, which relies on the background painted by Qt to be transparent.
-// This proxy style uses QCommonStyle to paint the affected elements.
-
 class PlaylistProxyStyle : public QProxyStyle {
   Q_OBJECT
 

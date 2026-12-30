@@ -103,6 +103,7 @@ void TaggerFileLocks::Locker::Unlock() {
 
 }
 
+// Returns the number of locks, of the paths and identities of the files.
 qsizetype TaggerFileLocks::count() const {
 
   QMutexLocker l(&mutex_);
@@ -110,6 +111,7 @@ qsizetype TaggerFileLocks::count() const {
 
 }
 
+// Returns the keys of the locks of the file, sorted, so they're always locked in the same order, which can't deadlock.
 QStringList TaggerFileLocks::Keys(const QString &filename) {
 
   QStringList keys;

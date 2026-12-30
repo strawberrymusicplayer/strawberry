@@ -90,6 +90,7 @@ void ErrorDialog::ShowMessage(const QString &message) {
 
 }
 
+// Clears the messages when the dialog is closed, this is also called when it is closed with Escape, which does not send a close event.
 void ErrorDialog::done(const int r) {
 
   current_messages_.clear();

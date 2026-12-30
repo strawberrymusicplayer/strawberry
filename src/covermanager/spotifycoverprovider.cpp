@@ -48,6 +48,7 @@ SpotifyCoverProvider::SpotifyCoverProvider(const SharedPtr<StreamingServices> st
     : JsonCoverProvider(u"Spotify"_s, true, true, 2.5, true, true, network, parent),
       streaming_services_(streaming_services) {}
 
+// The service is only created while it's enabled, so it's looked up each time it's used.
 SpotifyServicePtr SpotifyCoverProvider::service() const {
 
   return streaming_services_ ? streaming_services_->Service<SpotifyService>() : SpotifyServicePtr();

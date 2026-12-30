@@ -26,8 +26,6 @@
 
 #include <IOKit/IOKitLib.h>
 
-// Releases an IOKit object when it goes out of scope.
-// io_object_t, io_service_t, io_iterator_t etc. are all typedef'd to unsigned int, hence the lack of templating here.
 class ScopedIOObject {
  public:
   explicit ScopedIOObject(io_object_t object = 0);

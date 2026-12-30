@@ -26,14 +26,9 @@
 
 namespace Utilities {
 
-// Reads all children of the current element,
-// and returns with the stream reader either on the EndElement for the current element, or the end of the file - whichever came first.
 void ConsumeCurrentElement(QXmlStreamReader *reader);
 
-// Advances the stream reader until it finds an element with the given name.
-// Returns false if the end of the document was reached before finding a matching element.
 bool ParseUntilElement(QXmlStreamReader *reader, const QString &name);
-// Like ParseUntilElement(), but the case of the names doesn't matter, neither in the document nor in the given name.
 bool ParseUntilElementCI(QXmlStreamReader *reader, const QString &name);
 
 }  // namespace Utilities

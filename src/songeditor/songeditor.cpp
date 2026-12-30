@@ -133,6 +133,7 @@ SongEditor::~SongEditor() {
 
 }
 
+// Called by the subclasses after setting up their UI, the lyrics and synchronized lyrics tabs are added to the tab widget, and the fields are found in it.
 void SongEditor::InitSongEditor(QListWidget *song_list, QTabWidget *tab_widget, QDialogButtonBox *button_box, BusyIndicator *loading_indicator) {
 
   song_list_ = song_list;
@@ -400,6 +401,7 @@ void SongEditor::SelectionChanged() {
 
 }
 
+// Updates the lyrics storage and writes the LRC file for saving the song, returns whether the lyrics and synchronized lyrics were changed.
 void SongEditor::PrepareLyricsForSave(Data &tag_data, bool &lyrics_changed, bool &synced_lyrics_changed) {
 
   // The database is only preselected for lyrics not stored anywhere, if none were entered they are still not stored anywhere.
@@ -430,6 +432,7 @@ void SongEditor::PrepareLyricsForSave(Data &tag_data, bool &lyrics_changed, bool
 
 }
 
+// A song was saved to the file, it's updated in the collection when all songs are saved.
 void SongEditor::SongSaveFinished(const bool success, const QString &error, const QString &filename, const Song &song, const Song &song_lyrics_not_in_tags) {
 
   --save_tag_pending_;
@@ -513,6 +516,7 @@ void SongEditor::Data::set_value(const QString &id, const QVariant &value) {
 
 }
 
+// Returns the playlist items of the songs in the dialog, in the same order as songs(), songs which could not be loaded are not in the dialog.
 PlaylistItemPtrList SongEditor::playlist_items() const {
 
   if (playlist_items_.isEmpty()) return PlaylistItemPtrList();
@@ -527,6 +531,7 @@ PlaylistItemPtrList SongEditor::playlist_items() const {
 
 }
 
+// Returns the songs as they were loaded into the dialog, in the same order as songs(), to find out which fields were edited.
 SongList SongEditor::original_songs() const {
 
   SongList result;
@@ -551,6 +556,7 @@ SongList SongEditor::songs() const {
 
 }
 
+// Called by QtConcurrentRun
 QList<SongEditor::Data> SongEditor::LoadData(const SongList &songs) const {
 
   QList<Data> ret;
@@ -594,6 +600,8 @@ QList<SongEditor::Data> SongEditor::LoadData(const SongList &songs) const {
 
 }
 
+// Returns false when the songs are not set yet, since the dialog is still loading or saving the previous songs.
+// They are set when it's finished then, and PendingSongsSet is emitted.
 bool SongEditor::SetSongs(const SongList &s, const PlaylistItemPtrList &items) {
 
   // Show the loading indicator
@@ -613,6 +621,10 @@ bool SongEditor::SetSongs(const SongList &s, const PlaylistItemPtrList &items) {
   playlist_items_ = items;
   song_list_->clear();
   collection_songs_.clear();
+  previous_collection_songs_.clear();
+  for (const Song &song : s) {
+    if (song.is_local_collection_song()) previous_collection_songs_.insert(song.id(), song);
+  }
   collection_lyrics_songs_.clear();
   collection_synced_lyrics_songs_.clear();
 
@@ -844,7 +856,7 @@ void SongEditor::SaveDataFinished() {
   saved_collection_songs.insert(collection_synced_lyrics_songs_);
 
   if (!collection_songs_.isEmpty()) {
-    collection_backend_->AddOrUpdateSongsAsync(collection_songs_.values());
+    collection_backend_->UpdateEditedSongsAsync(collection_songs_.values(), previous_collection_songs_.values());
     collection_songs_.clear();
   }
 
@@ -908,6 +920,7 @@ void SongEditor::ClearPendingSongs() {
 
 }
 
+// Completes the missing lyrics, synchronized lyrics or both automatically for the selected songs.
 void SongEditor::FetchLyrics() {
 
   const QModelIndexList indexes = SelectedIndexes();
@@ -958,6 +971,7 @@ void SongEditor::UpdateLyrics(const quint64 id, const LyricsSearchResult &result
 
 }
 
+// Shows the progress or the result of completing the lyrics automatically, in both lyrics tabs.
 void SongEditor::UpdateLyricsFetchStatus() {
 
   if (lyrics_requests_count_ == 0) {
@@ -997,6 +1011,7 @@ void SongEditor::CancelFetchLyrics() {
 
 }
 
+// Removes the requests for completing the lyrics automatically for the song, so they don't replace the chosen lyrics.
 void SongEditor::CancelFetchLyricsForSong(const int row, const bool synced) {
 
   bool fetch_cancelled = false;
@@ -1021,6 +1036,7 @@ void SongEditor::CancelFetchLyricsForSong(const int row, const bool synced) {
 
 }
 
+// Lets the user choose the lyrics, synchronized lyrics or both from a search for the selected song.
 void SongEditor::SearchLyrics() {
 
   const QModelIndexList indexes = SelectedIndexes();
@@ -1077,6 +1093,7 @@ void SongEditor::SetLyricsSearchType(const int index) {
 
 }
 
+// Enables the search controls of both lyrics tabs for the selected songs and what to search for.
 void SongEditor::UpdateLyricsSearchControls(const QModelIndexList &indexes) {
 
   // The lyrics are only searched for when they can be saved for at least one of the songs, choosing the lyrics from a search is only for a single song.
@@ -1096,6 +1113,7 @@ void SongEditor::UpdateLyricsSearchControls(const QModelIndexList &indexes) {
 
 }
 
+// Sets the value of the field for the song in the row, and updates the field when the song is selected.
 void SongEditor::SetFieldValue(const int row, const QString &id, const QString &value) {
 
   if (row < 0 || row >= data_.count()) return;
@@ -1155,6 +1173,7 @@ void SongEditor::StorageComboBoxChanged(QComboBox *combobox, const int index, co
 
 }
 
+// Returns true when the lyrics or synchronized lyrics of the song can be saved anywhere.
 bool SongEditor::LyricsStorageAvailable(const Song &song, const bool synced) {
 
   if (synced) {
@@ -1273,6 +1292,7 @@ bool SongEditor::SaveSyncedLyricsToLrcFile(Song &song) {
 
 }
 
+// Saves only the lyrics of the song, the other fields are saved as they were loaded.
 void SongEditor::SaveLyricsData(const int row, const bool lyrics_changed, const bool synced_lyrics_changed) {
 
   if (!lyrics_changed && !synced_lyrics_changed) return;
@@ -1305,6 +1325,8 @@ void SongEditor::SaveLyricsData(const int row, const bool lyrics_changed, const 
 
 }
 
+// Writes only the lyrics and synchronized lyrics tags, first the lyrics, then the synchronized lyrics.
+// With lyrics_tag_written, the lyrics tag was already written before the synchronized lyrics tag.
 void SongEditor::SaveLyricsTags(const int row, const QString &filename, const Song &song, const bool lyrics_changed, const bool synced_lyrics_changed, const bool write_lyrics_tag, const bool write_synced_lyrics_tag, const bool lyrics_tag_written) {
 
   // Only the lyrics tags are written, first the lyrics, then the synchronized lyrics, the song is finished when both are written or one of them failed.
@@ -1346,6 +1368,7 @@ void SongEditor::SaveLyricsTagsFinished(const int row, const bool success, const
 
 }
 
+// Reverts the lyrics of the song which could not be saved, so the songs only have the lyrics which were saved when the editor is accepted.
 void SongEditor::RevertLyrics(const int row, const bool lyrics, const bool synced_lyrics) {
 
   if (row < 0 || row >= data_.count()) return;
@@ -1363,6 +1386,7 @@ void SongEditor::RevertLyrics(const int row, const bool lyrics, const bool synce
 
 }
 
+// Updates only the changed lyrics of the song in the collection when all songs are saved.
 void SongEditor::AddCollectionLyricsSong(const Song &song, const bool lyrics_changed, const bool synced_lyrics_changed) {
 
   if (!song.is_local_collection_song()) return;

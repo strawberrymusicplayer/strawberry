@@ -101,14 +101,12 @@ class Udisks2Lister : public DeviceLister {
     QString dbus_path;
     QString friendly_name;
 
-    // Device
     QString serial;
     QString vendor;
     QString model;
     quint64 capacity;
     QString dbus_drive_path;
 
-    // Partition
     QString label;
     QString uuid;
     quint64 free_space;

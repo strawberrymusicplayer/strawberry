@@ -31,7 +31,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "utilities/strutils.h"
+#include "utilities/urlutils.h"
 #include "jellyfinservice.h"
 #include "jellyfinbaserequest.h"
 #include "jellyfinfavoriterequest.h"
@@ -60,6 +60,7 @@ void JellyfinFavoriteRequest::SendChanges(const JellyfinFavoriteChangeList &chan
 
 }
 
+// Abort the requests, for example when the server changed.
 void JellyfinFavoriteRequest::Clear() {
 
   AbortNetworkReplies();

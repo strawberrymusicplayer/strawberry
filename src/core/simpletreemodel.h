@@ -33,7 +33,6 @@ class SimpleTreeModel : public QAbstractItemModel {
   explicit SimpleTreeModel(T *root = nullptr, QObject *parent = nullptr);
   ~SimpleTreeModel() override = default;
 
-  // QAbstractItemModel
   int columnCount(const QModelIndex &parent) const override;
   QModelIndex index(const int row, const int column, const QModelIndex &parent = QModelIndex()) const override;
   QModelIndex parent(const QModelIndex &idx) const override;
@@ -43,7 +42,6 @@ class SimpleTreeModel : public QAbstractItemModel {
   T *IndexToItem(const QModelIndex &idx) const;
   QModelIndex ItemToIndex(T *item) const;
 
-  // Called by items
   void BeginInsert(T *parent, const int start, const int end);
   void EndInsert();
   void BeginDelete(T *parent, const int start, const int end);
@@ -79,7 +77,6 @@ int SimpleTreeModel<T>::columnCount(const QModelIndex &parent) const {
 template<typename T>
 QModelIndex SimpleTreeModel<T>::index(const int row, const int column, const QModelIndex &parent) const {
 
-  // The model has one column, only the first column has children.
   if (column != 0 || parent.column() > 0) return QModelIndex();
 
   T *parent_item = IndexToItem(parent);

@@ -153,6 +153,13 @@ class AlbumCoverManagerTest : public ::testing::Test {
     cover_manager_->AlbumCoverLoaded(id, AlbumCoverLoaderResult(true, AlbumCoverLoaderResult::Type::Manual, AlbumCoverImageResult(), image));
   }
 
+  // Lists the albums of all artists.
+  void ShowAllArtists() {
+    cover_manager_->Reset();
+    cover_manager_->ArtistChanged(cover_manager_->all_artists_);
+  }
+  SongList SongsInAlbum(const QModelIndex &idx) const { return cover_manager_->GetSongsInAlbum(idx); }
+
   void SetContextMenuItems(const QList<QListWidgetItem*> &items) { cover_manager_->context_menu_items_ = items; }
 
   // Starts saving an embedded cover to the files of the album, without saving it in the files.
@@ -172,8 +179,7 @@ class AlbumCoverManagerTest : public ::testing::Test {
   }
   void SetSaveEmbeddedCover() { cover_manager_->album_cover_choice_controller_->set_save_embedded_cover_override(true); }
   void SaveImageToAlbums(const AlbumCoverImageResult &result) {
-    Song song = cover_manager_->GetFirstSelectedAsSong();
-    cover_manager_->SaveImageToAlbums(song, result);
+    cover_manager_->SaveImageToAlbums(result);
   }
   bool CoverIsBeingEmbedded(AlbumItem *album_item) const {
     for (const AlbumCoverManager::CoverSave &cover_save : std::as_const(cover_manager_->cover_saves_)) {
@@ -966,6 +972,59 @@ TEST_F(AlbumCoverManagerTest, DeleteCoverKeepsSharedCoverFileWhenCoverFileChange
   EXPECT_EQ(QUrl::fromLocalFile(changed_cover_filename), changed_album_item->data(kRoleArtAutomatic).toUrl());
   EXPECT_EQ(QUrl::fromLocalFile(shared_cover_filename), changed_album_item->data(kRoleArtManual).toUrl());
   EXPECT_EQ(QUrl::fromLocalFile(shared_cover_filename), unchanged_album_item->data(kRoleArtManual).toUrl());
+
+}
+
+// The discs of an album are listed separately, and a new cover is only set for the selected disc.
+TEST_F(AlbumCoverManagerTest, CoverIsSetForDisc) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  collection_backend_->AddDirectory(temp_dir.path());
+  SongList songs;
+  for (const int disc : {1, 2}) {
+    Song song(Song::Source::Collection);
+    song.Init(u"Title %1"_s.arg(disc), u"Artist"_s, u"Album"_s, 1'000'000'000LL);
+    song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"%1.flac"_s.arg(disc))));
+    song.set_directory_id(1);
+    song.set_disc(disc);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    song.set_valid(true);
+    songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(songs);
+
+  ShowAllArtists();
+  QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+  ASSERT_EQ(2, albums->count());
+  EXPECT_EQ(u"Artist - Album - (Disc 1)"_s, albums->item(0)->text());
+  EXPECT_EQ(u"Artist - Album - (Disc 2)"_s, albums->item(1)->text());
+  for (int i = 0; i < albums->count(); ++i) {
+    const SongList album_songs = SongsInAlbum(albums->model()->index(i, 0));
+    ASSERT_EQ(1, album_songs.count());
+    EXPECT_EQ(i + 1, album_songs.first().disc());
+  }
+
+  SetContextMenuItems(QList<QListWidgetItem*>() << albums->item(1));
+  SaveImageToAlbums(JpegCover());
+  QCoreApplication::processEvents();
+  const QUrl cover_url = collection_backend_->GetSongById(2).art_manual();
+  EXPECT_TRUE(QFile::exists(cover_url.toLocalFile()));
+  EXPECT_TRUE(collection_backend_->GetSongById(1).art_manual().isEmpty());
+
+  // Setting the cover for both discs saves it to a file for each disc, so changing one of them later doesn't change the other.
+  SetContextMenuItems(QList<QListWidgetItem*>() << albums->item(0) << albums->item(1));
+  SaveImageToAlbums(JpegCover());
+  QCoreApplication::processEvents();
+  const QUrl first_cover_url = collection_backend_->GetSongById(1).art_manual();
+  EXPECT_TRUE(QFile::exists(first_cover_url.toLocalFile()));
+  EXPECT_EQ(cover_url, collection_backend_->GetSongById(2).art_manual());
+  EXPECT_NE(cover_url, first_cover_url);
+
+  QFile::remove(cover_url.toLocalFile());
+  QFile::remove(first_cover_url.toLocalFile());
 
 }
 

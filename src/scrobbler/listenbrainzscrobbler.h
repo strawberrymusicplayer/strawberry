@@ -71,6 +71,8 @@ class ListenBrainzScrobbler : public ScrobblerService {
   void ClearPlaying() override;
   void Scrobble(const Song &song) override;
   void Love() override;
+  bool love_supported() const override { return true; }
+  void UpdateNowPlayingMetadata(const Song &song) override;
   void Start(const bool initial = false) override;
   void Stop() override;
 
@@ -81,10 +83,10 @@ class ListenBrainzScrobbler : public ScrobblerService {
   void WriteCache() override { cache_->WriteCache(); }
 
  private:
-  // A love waiting to be sent, along with the number of times sending it has already failed.
   struct LoveRequest {
-    explicit LoveRequest(const QString &_recording_mbid) : recording_mbid(_recording_mbid), attempts(0) {}
+    explicit LoveRequest(const QString &_recording_mbid, const Song &_song) : recording_mbid(_recording_mbid), song(_song), attempts(0) {}
     QString recording_mbid;
+    Song song;
     int attempts;
   };
 
@@ -120,7 +122,6 @@ class ListenBrainzScrobbler : public ScrobblerService {
   QString client_secret_;
   bool api_credentials_initialized_;
   QString user_token_;
-  // The server rejected the user token, nothing is sent until the settings are reloaded, for example after the user token was changed.
   bool user_token_rejected_;
   bool submitted_;
   Song song_playing_;
