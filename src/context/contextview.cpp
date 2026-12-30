@@ -163,6 +163,8 @@ ContextView::ContextView(QWidget *parent)
   layout_container_->setContentsMargins(0, 0, 0, 0);
   layout_container_->addWidget(scrollarea_);
 
+  textedit_top_->installEventFilter(this);
+
   scrollarea_->setObjectName(u"context-scrollarea"_s);
   scrollarea_->setWidgetResizable(true);
   scrollarea_->setWidget(widget_scrollarea_);
@@ -662,17 +664,6 @@ void ContextView::UpdateFonts() {
 
 }
 
-void ContextView::changeEvent(QEvent *e) {
-
-  QWidget::changeEvent(e);
-
-  // The explicit icon has the color of the text.
-  if (e->type() == QEvent::PaletteChange && show_explicit_ && song_playing_.is_valid() && song_playing_.is_explicit()) {
-    textedit_top_->SetText(TopText(song_playing_));
-  }
-
-}
-
 QString ContextView::TopText(const Song &song) const {
 
   const QString title_fmt = show_explicit_ && song.is_explicit() ? ExplicitIcon::MarkTitleVariable(title_fmt_) : title_fmt_;
@@ -996,6 +987,11 @@ void ContextView::CancelLyricsClick() {
 }
 
 bool ContextView::eventFilter(QObject *watched, QEvent *event) {
+
+  // The explicit icon has the color of the text, which only has the new palette after the palette of this widget changed.
+  if (watched == textedit_top_ && event->type() == QEvent::PaletteChange && show_explicit_ && song_playing_.is_valid() && song_playing_.is_explicit()) {
+    textedit_top_->SetText(TopText(song_playing_));
+  }
 
   if (watched != textedit_play_lyrics_->viewport()) return QWidget::eventFilter(watched, event);
   // QTextEdit changes its viewport cursor during mouse handling; retain the lyric hover cursor.

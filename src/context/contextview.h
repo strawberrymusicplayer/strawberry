@@ -81,7 +81,6 @@ class ContextView : public QWidget {
   void dragEnterEvent(QDragEnterEvent *e) override;
   void dropEvent(QDropEvent *e) override;
   void contextMenuEvent(QContextMenuEvent *e) override;
-  void changeEvent(QEvent *e) override;
 
  private:
   void AddActions();
