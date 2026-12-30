@@ -74,7 +74,6 @@ struct GstStrawberryFastSpectrum {
 
 struct GstStrawberryFastSpectrumClass {
   GstAudioFilterClass parent_class;
-  GMutex fftw_lock;
 };
 
 GType gst_strawberry_fastspectrum_get_type(void);
