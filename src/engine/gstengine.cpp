@@ -1312,6 +1312,17 @@ void GstEngine::StreamDiscovered(GstDiscoverer *discoverer, GstDiscovererInfo *i
 
   const QByteArray discovered_url = gst_discoverer_info_get_uri(info);
 
+  // Also when discovery failed, like when the decoder for the video is missing.
+  GList *video_streams = gst_discoverer_info_get_video_streams(info);
+  if (video_streams) {
+    gst_discoverer_stream_info_list_free(video_streams);
+    QMetaObject::invokeMethod(instance, [instance, discovered_url]() {
+      if (instance->current_pipeline_) {
+        instance->current_pipeline_->RemoveNextUrlWithVideo(discovered_url);
+      }
+    }, Qt::AutoConnection);
+  }
+
   GstDiscovererResult result = gst_discoverer_info_get_result(info);
   if (result != GST_DISCOVERER_OK) {
     const QString error_message = GSTdiscovererErrorMessage(result);

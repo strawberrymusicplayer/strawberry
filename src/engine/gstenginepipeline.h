@@ -123,6 +123,7 @@ class GstEnginePipeline : public QObject {
   void SetEBUR128LoudnessNormalizingGain_dB(const double ebur128_loudness_normalizing_gain_db);
 
   bool HasNextUrl() const;
+  void RemoveNextUrlWithVideo(const QByteArray &gst_url);
   bool HasMatchingNextUrl() const;
   void PrepareNextUrl(const QUrl &media_url, const QUrl &stream_url, const QByteArray &gst_url, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec);
 
@@ -196,6 +197,7 @@ class GstEnginePipeline : public QObject {
   static gboolean BusWatchCallback(GstBus *bus, GstMessage *msg, gpointer self);
   static void TaskEnterCallback(GstTask *task, GThread *thread, gpointer self);
 
+  bool UsesPlaybin3() const { return playbin3_support_ && playbin3_enabled_; }
   void HandleBusMessage(GstMessage *msg);
   void TagMessageReceived(GstMessage *msg);
   bool EndTrackBeforeNextUrl();
@@ -206,6 +208,7 @@ class GstEnginePipeline : public QObject {
   void ErrorMessageReceived(GstMessage *msg);
   void ElementMessageReceived(GstMessage *msg);
   void StateChangedMessageReceived(GstMessage *msg);
+  void StreamCollectionMessageReceived(GstMessage *msg);
   void BufferingMessageReceived(GstMessage *msg);
   void WaitForNextStream();
   void StartBuffering();

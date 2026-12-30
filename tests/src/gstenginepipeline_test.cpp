@@ -191,6 +191,21 @@ class GstEnginePipelineTest {
     pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0);
   }
 
+  // Dispatches the message playbin3 sends when the streams of a file are known.
+  static void DispatchStreamCollection(GstEnginePipeline &pipeline, const GstStreamType stream_types) {
+    GstStreamCollection *collection = gst_stream_collection_new(nullptr);
+    for (const GstStreamType stream_type : {GST_STREAM_TYPE_VIDEO, GST_STREAM_TYPE_AUDIO}) {
+      if (stream_types & stream_type) {
+        gst_stream_collection_add_stream(collection, gst_stream_new(nullptr, nullptr, stream_type, GST_STREAM_FLAG_NONE));
+      }
+    }
+    GstMessage *message = gst_message_new_stream_collection(nullptr, collection);
+    pipeline.HandleBusMessage(message);
+    gst_message_unref(message);
+    gst_object_unref(collection);
+  }
+
+  static bool NextUriSet(const GstEnginePipeline &pipeline) { return pipeline.next_uri_set_.load(); }
   static GstElement *Pipeline(GstEnginePipeline &pipeline) { return pipeline.pipeline_; }
   static GstElement *AudioSink(GstEnginePipeline &pipeline) { return pipeline.audiosink_; }
   static GstElement *AudioBin(GstEnginePipeline &pipeline) { return pipeline.audiobin_; }
@@ -1097,6 +1112,74 @@ TEST(GstEnginePipelineTest, LateNextStreamIsBufferedAfterCurrentTrack) {
   GstEnginePipelineTest::DispatchBuffering(pipeline, 100);
   EXPECT_EQ(1, buffering_started);
   EXPECT_EQ(1, buffering_finished);
+
+}
+
+// Regression test: with playbin3, playback stopped before the end of the current track when the next track has video.
+TEST(GstEnginePipelineTest, NextUrlWithVideoIsNotSet) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+  const QUrl next_url(u"file:///next.mkv"_s);
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  if (!GstEnginePipelineTest::UsesPlaybin3(pipeline)) GTEST_SKIP() << "playbin3 is not used";
+
+  // The next URL is prepared, but the current track is not about to finish.
+  pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 0);
+  EXPECT_TRUE(pipeline.HasNextUrl());
+
+  // Another file, like the current track, has video.
+  pipeline.RemoveNextUrlWithVideo(url.toEncoded());
+  EXPECT_TRUE(pipeline.HasNextUrl());
+
+  pipeline.RemoveNextUrlWithVideo(next_url.toEncoded());
+  EXPECT_FALSE(pipeline.HasNextUrl());
+  GstEnginePipelineTest::SetNextUrlWhenAboutToFinish(pipeline, QUrl());
+  EXPECT_FALSE(GstEnginePipelineTest::NextUriSet(pipeline));
+
+}
+
+// Regression test: like NextUrlWithVideoIsNotSet, but the next URL was already set when it was known that it has video.
+TEST(GstEnginePipelineTest, CurrentTrackEndsWhenNextStreamHasVideo) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+  const QUrl next_url(u"file:///next.mkv"_s);
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  if (!GstEnginePipelineTest::UsesPlaybin3(pipeline)) GTEST_SKIP() << "playbin3 is not used";
+
+  GstPad *audiobin_pad = gst_element_get_static_pad(GstEnginePipelineTest::AudioBin(pipeline), "sink");
+  GstPad *audioqueue_pad = gst_element_get_static_pad(GstEnginePipelineTest::AudioQueue(pipeline), "sink");
+  ASSERT_TRUE(audiobin_pad && audioqueue_pad);
+  gst_pad_set_active(audioqueue_pad, TRUE);
+  gst_pad_set_active(audiobin_pad, TRUE);
+  EXPECT_TRUE(gst_pad_send_event(audiobin_pad, gst_event_new_stream_start("current")));
+
+  // The streams of the current track.
+  GstEnginePipelineTest::DispatchStreamCollection(pipeline, static_cast<GstStreamType>(GST_STREAM_TYPE_VIDEO | GST_STREAM_TYPE_AUDIO));
+  // The next track has no video.
+  GstEnginePipelineTest::SetNextUrlsAndMarkSet(pipeline, next_url, next_url);
+  GstEnginePipelineTest::DispatchStreamCollection(pipeline, GST_STREAM_TYPE_AUDIO);
+  QTest::qWait(100);
+  EXPECT_FALSE(GST_PAD_IS_EOS(audioqueue_pad));
+
+  GstEnginePipelineTest::DispatchStreamCollection(pipeline, static_cast<GstStreamType>(GST_STREAM_TYPE_VIDEO | GST_STREAM_TYPE_AUDIO));
+  EXPECT_TRUE(WaitFor([audioqueue_pad]() { return GST_PAD_IS_EOS(audioqueue_pad); }));
+
+  gst_object_unref(audioqueue_pad);
+  gst_object_unref(audiobin_pad);
 
 }
 

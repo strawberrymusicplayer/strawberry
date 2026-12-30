@@ -619,7 +619,7 @@ bool GstEnginePipeline::InitFromUrl(const QUrl &media_url, const QUrl &stream_ur
 
   ebur128_loudness_normalizing_gain_db_ = ebur128_loudness_normalizing_gain_db;
 
-  const QString playbin_name = playbin3_support_ && playbin3_enabled_ ? u"playbin3"_s : u"playbin"_s;
+  const QString playbin_name = UsesPlaybin3() ? u"playbin3"_s : u"playbin"_s;
   qLog(Debug) << "Using" << playbin_name << "for pipeline";
   pipeline_ = CreateElement(playbin_name, u"pipeline"_s, nullptr, error);
   if (!pipeline_) return false;
@@ -1869,6 +1869,10 @@ void GstEnginePipeline::HandleBusMessage(GstMessage *msg) {
       BufferingMessageReceived(msg);
       break;
 
+    case GST_MESSAGE_STREAM_COLLECTION:
+      StreamCollectionMessageReceived(msg);
+      break;
+
     case GST_MESSAGE_STREAM_START:
       StreamStartMessageReceived();
       break;
@@ -1973,7 +1977,7 @@ void GstEnginePipeline::TaskEnterCallback(GstTask *task, GThread *thread, gpoint
 
 }
 
-// Ends the current track when it finished playing, instead of continuing with the next uri, which is not playable, or is missing a plugin.
+// Ends the current track when it finished playing, instead of continuing with the next uri, which is not playable, is missing a plugin, or has video.
 // Returns false when that was already done for the next uri.
 // A track is still playing, so errors for the next uri are ignored so it can play until the end.
 // But there is no message sent to the bus when the current track finishes, we have to add an EOS ourself.
@@ -2250,6 +2254,30 @@ guint GstEnginePipeline::ParseUIntTag(GstTagList *list, const char *tag) {
   guint ret = 0;
   if (success && data) ret = data;
   return ret;
+
+}
+
+// The next URL was set before it was known that it has video, see RemoveNextUrlWithVideo(), so the current track is ended when the rest of it was played, and the video is played with a new pipeline.
+void GstEnginePipeline::StreamCollectionMessageReceived(GstMessage *msg) {
+
+  if (!UsesPlaybin3() || !next_uri_set_.load() || next_uri_need_reset_.load()) return;
+
+  GstStreamCollection *collection = nullptr;
+  gst_message_parse_stream_collection(msg, &collection);
+  if (!collection) return;
+
+  bool has_video = false;
+  for (guint i = 0; i < gst_stream_collection_get_size(collection); ++i) {
+    if (gst_stream_get_stream_type(gst_stream_collection_get_stream(collection, i)) & GST_STREAM_TYPE_VIDEO) {
+      has_video = true;
+      break;
+    }
+  }
+  gst_object_unref(collection);
+
+  if (has_video && EndTrackBeforeNextUrl()) {
+    qLog(Debug) << "Next stream has video, playing it with a new pipeline";
+  }
 
 }
 
@@ -3736,6 +3764,23 @@ bool GstEnginePipeline::HasNextUrl() const {
 
 }
 
+// playbin3 also requests an output for the video when video is turned off.
+// When the video comes after a song, that blocks the end of the song until the video arrives, but the video waits for the end of the song, so playback stops.
+// The next URL is removed when it's not set yet, then the current track ends normally, and the video is played with a new pipeline.
+void GstEnginePipeline::RemoveNextUrlWithVideo(const QByteArray &gst_url) {
+
+  if (!UsesPlaybin3()) return;
+
+  QMutexLocker l(&mutex_next_url_);
+  if (next_uri_set_.load() || next_gst_url_.isEmpty() || next_gst_url_ != gst_url) return;
+
+  qLog(Debug) << "Next URL" << Utilities::UrlForLog(next_gst_url_) << "has video, playing it with a new pipeline";
+  next_media_url_.clear();
+  next_stream_url_.clear();
+  next_gst_url_.clear();
+
+}
+
 bool GstEnginePipeline::HasMatchingNextUrl() const {
 
   QMutexLocker mutex_locker_url(&mutex_url_);
@@ -3778,6 +3823,11 @@ void GstEnginePipeline::SetNextUrl() {
   {
     QMutexLocker l(&mutex_next_url_);
     next_gst_url = next_gst_url_;
+  }
+  // The next URL was removed after it was checked above.
+  if (next_gst_url.isEmpty()) {
+    next_uri_set_ = false;
+    return;
   }
   // The transition happens when the current stream ends, so keep ignoring volume and mute changes until the next stream started.
   // This is set before the next URL, since the stream start or an error for it can clear it as soon as it is set, which setting this after would undo.
