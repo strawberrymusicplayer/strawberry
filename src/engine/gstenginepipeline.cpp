@@ -4112,6 +4112,7 @@ void GstEnginePipeline::PrepareNextUrl(const QUrl &media_url, const QUrl &stream
 // Self-guarding: returns immediately unless we're inside an about-to-finish window with a valid next URL queued, and atomically claims the next-URI slot via compare_exchange so concurrent callers can't double-set.
 // The stream can be about to finish before the last section of the file starts, when that is short, the uri is then not set, otherwise the file is played again from the start after the last section.
 // The stream is completely read then, so a next URL which is prepared during the last section is not set either, GStreamer could ignore it, it's played with a new pipeline when the last section ended.
+// A next URL which starts later in its file is not set either, it can't be gapless, since the engine seeks when it started, and the seek drops the end of the current track, which is still in the buffer of the audio device, it's also played with a new pipeline.
 void GstEnginePipeline::SetNextUrl() {
 
   if (!about_to_finish_.load() || !HasNextUrl()) return;
@@ -4120,6 +4121,8 @@ void GstEnginePipeline::SetNextUrl() {
     about_to_finish_ = false;
     return;
   }
+
+  if (next_beginning_offset_nanosec_.load() > 0) return;
 
   bool expected = false;
   if (!next_uri_set_.compare_exchange_strong(expected, true)) return;

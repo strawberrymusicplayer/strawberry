@@ -2621,10 +2621,39 @@ TEST(GstEnginePipelineTest, NextSectionOfSameFileIsNotSetAsNextUri) {
   EXPECT_FALSE(GstEnginePipelineTest::NextUriSet(pipeline));
 
   // Another section of the same file doesn't continue the current section.
-  pipeline.PrepareNextUrl(url, url, gst_url, 2 * kNsecPerSec, 3 * kNsecPerSec);
+  pipeline.PrepareNextUrl(url, url, gst_url, 0, 3 * kNsecPerSec);
   GstEnginePipelineTest::AboutToFinish(pipeline);
   EXPECT_FALSE(pipeline.NextUrlContinuesCurrentUrl());
   EXPECT_TRUE(GstEnginePipelineTest::NextUriSet(pipeline));
+
+}
+
+// Regression test: the end of the current track was cut off when the next track started later in its file, like a CUE section, the next URI was set, and the seek to the start of the section dropped the audio which was still in the buffer of the audio device.
+TEST(GstEnginePipelineTest, NextUrlWithOffsetIsNotSetAsNextUri) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+  const QUrl next_url(u"file:///next.wav"_s);
+
+  for (const bool playbin3 : {true, false}) {
+    SCOPED_TRACE(playbin3);
+    GstEnginePipeline pipeline;
+    pipeline.set_output_device(u"fakesink"_s, QVariant());
+    pipeline.set_playbin3_enabled(playbin3);
+    QString error;
+    ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+
+    pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 3 * kNsecPerSec, 8 * kNsecPerSec);
+    GstEnginePipelineTest::AboutToFinish(pipeline);
+    EXPECT_FALSE(GstEnginePipelineTest::NextUriSet(pipeline));
+
+    // The next track changed to the start of a file.
+    pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 3 * kNsecPerSec);
+    GstEnginePipelineTest::AboutToFinish(pipeline);
+    EXPECT_TRUE(GstEnginePipelineTest::NextUriSet(pipeline));
+  }
 
 }
 
