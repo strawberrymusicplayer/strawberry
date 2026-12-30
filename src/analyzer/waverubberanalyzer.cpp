@@ -58,11 +58,12 @@ void WaveRubberAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_fra
   // Get pointer to amplitude data
   const float *amplitude_data = s.data();
 
-  const int mid_y = height() / 4;
+  // The highest level reaches the top and bottom rows.
+  const float mid_y = static_cast<float>(height() - 1) / 2.0F;
   const size_t num_samples = static_cast<size_t>(s.size());
 
   const float x_scale = static_cast<float>(width()) / static_cast<float>(num_samples);
-  float prev_y = static_cast<float>(mid_y);
+  int prev_y = static_cast<int>(mid_y);
 
   // Draw the waveform
   for (size_t i = 0; i < num_samples; ++i) {
@@ -75,10 +76,10 @@ void WaveRubberAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_fra
     canvas_painter.setPen(blended_color);
 
     const int x = static_cast<int>(static_cast<float>(i) * x_scale);
-    const int y = static_cast<int>(static_cast<float>(mid_y) - (s[i] * static_cast<float>(mid_y)));
+    const int y = static_cast<int>(mid_y - (s[i] * mid_y));
 
-    canvas_painter.drawLine(x, static_cast<int>(prev_y + static_cast<float>(mid_y)), static_cast<int>(static_cast<float>(x) + x_scale), static_cast<int>(static_cast<float>(y + mid_y)));  // Draw
-    prev_y = static_cast<float>(y);
+    canvas_painter.drawLine(x, prev_y, static_cast<int>(static_cast<float>(x) + x_scale), y);  // Draw
+    prev_y = y;
   }
 
   canvas_painter.end();

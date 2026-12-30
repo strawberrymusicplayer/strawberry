@@ -34,6 +34,7 @@
 #include <QList>
 #include <QPainter>
 #include <QPalette>
+#include <QRgb>
 #include <QSize>
 #include <QString>
 #include <QTest>
@@ -72,11 +73,11 @@ class TestEngine : public EngineBase {
   }
 
   // Sets interleaved stereo samples with one tone, with the frequency as a part of the highest frequency.
-  void SetTone(const double frequency) {
+  void SetTone(const double frequency, const double amplitude = 3000.0) {
 
     scope_.resize(4096);
     for (size_t i = 0; i < scope_.size() / 2; ++i) {
-      const int16_t sample = static_cast<int16_t>(std::sin(static_cast<double>(i) * M_PI * frequency) * 3000.0);
+      const int16_t sample = static_cast<int16_t>(std::sin(static_cast<double>(i) * M_PI * frequency) * amplitude);
       scope_[i * 2] = sample;
       scope_[(i * 2) + 1] = sample;
     }
@@ -434,6 +435,45 @@ TEST(AnalyzerBaseTest, WaveRubberAnalyzerResizedWhilePausedHasWindowColor) {
 
   ASSERT_EQ(300, image.width());
   EXPECT_EQ(palette.color(QPalette::Window).rgb(), image.pixelColor(image.width() - 1, image.height() - 1).rgb());
+
+}
+
+// Regression test: the wave only used half of the height with the highest level.
+TEST(AnalyzerBaseTest, WaveRubberAnalyzerUsesWholeHeight) {
+
+  for (const int height : { 36, 81 }) {
+    SCOPED_TRACE(height);
+    SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+    engine->SetTone(0.02, 32767.0);
+    engine->SetState(EngineBase::State::Playing);
+    ScopeRecordingAnalyzer<WaveRubberAnalyzer> analyzer;
+    analyzer.set_engine(engine);
+    analyzer.resize(400, height);
+    analyzer.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+    analyzer.PaintFrame();
+
+    const QImage image = analyzer.grab().toImage();
+    const QRgb window_color = analyzer.palette().color(QPalette::Window).rgb();
+    int top = -1;
+    int bottom = -1;
+    for (int y = 0; y < image.height(); ++y) {
+      for (int x = 0; x < image.width(); ++x) {
+        if (image.pixel(x, y) != window_color) {
+          if (top == -1) top = y;
+          bottom = y;
+        }
+      }
+    }
+    EXPECT_LE(top, analyzer.devicePixelRatioF() * 2);
+    EXPECT_GE(bottom, image.height() - 1 - (analyzer.devicePixelRatioF() * 2));
+
+    // Silence is a line in the middle.
+    engine->SetTone(0.0);
+    analyzer.PaintFrame();
+    const QImage silent_image = analyzer.grab().toImage();
+    EXPECT_NE(window_color, silent_image.pixel(silent_image.width() / 2, static_cast<int>(((height - 1) / 2) * analyzer.devicePixelRatioF())));
+  }
 
 }
 
