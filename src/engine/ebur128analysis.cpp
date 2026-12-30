@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
 #include <optional>
 #include <atomic>
 #include <tuple>
@@ -195,6 +196,7 @@ class EBUR128State {
   explicit EBUR128State(const FrameFormat &_dsc);
   const FrameFormat dsc;
 
+  int BytesPerFrame() const;
   void AddFrames(const char *data, size_t size);
 
   static std::optional<EBUR128Measures> Finalize(EBUR128State &&state);
@@ -214,11 +216,16 @@ class EBUR128AnalysisImpl {
 
   std::optional<EBUR128State> state;
 
+  // The end of the section in the file, or zero or less to analyze to the end of the file.
+  qint64 end_nanosec_ = 0;
+  bool end_reached_ = false;
+
   // Monotonic time of the last buffer, set in the streaming thread, so the analysis only times out when decoding stops making progress, not when a long song takes long to decode.
   std::atomic<gint64> last_buffer_time_usec_{0};
 
   static void NewPadCallback(GstElement *elt, GstPad *pad, gpointer data);
   static GstFlowReturn NewBufferCallback(GstAppSink *app_sink, gpointer self);
+  size_t SizeBeforeEnd(GstSample *sample, const size_t size) const;
 };
 
 FrameFormat::FrameFormat(GstCaps *caps) : channels(0), channel_mask(0), samplerate(0) {
@@ -279,9 +286,7 @@ EBUR128State::EBUR128State(const FrameFormat &_dsc) : dsc(_dsc) {
 
 }
 
-void EBUR128State::AddFrames(const char *data, size_t size) {
-
-  Q_ASSERT(st);
+int EBUR128State::BytesPerFrame() const {
 
   int bytes_per_sample = -1;
   switch (dsc.format) {
@@ -299,7 +304,15 @@ void EBUR128State::AddFrames(const char *data, size_t size) {
       break;
   }
 
-  int bytes_per_frame = dsc.channels * bytes_per_sample;
+  return dsc.channels * bytes_per_sample;
+
+}
+
+void EBUR128State::AddFrames(const char *data, size_t size) {
+
+  Q_ASSERT(st);
+
+  const int bytes_per_frame = BytesPerFrame();
   Q_ASSERT(size % bytes_per_frame == 0);
   size_t num_frames = size / bytes_per_frame;
 
@@ -369,12 +382,34 @@ void EBUR128AnalysisImpl::NewPadCallback(GstElement *elt, GstPad *pad, gpointer 
 
 }
 
+// Returns how much of the buffer is before the end of the section.
+size_t EBUR128AnalysisImpl::SizeBeforeEnd(GstSample *sample, const size_t size) const {
+
+  const GstClockTime timestamp = GST_BUFFER_PTS(gst_sample_get_buffer(sample));
+  if (end_nanosec_ <= 0 || !GST_CLOCK_TIME_IS_VALID(timestamp)) return size;
+
+  const GstClockTime position = gst_segment_to_stream_time(gst_sample_get_segment(sample), GST_FORMAT_TIME, timestamp);
+  if (!GST_CLOCK_TIME_IS_VALID(position)) return size;
+
+  const GstClockTime end = static_cast<GstClockTime>(end_nanosec_);
+  if (position >= end) return 0;
+
+  const guint64 frames = gst_util_uint64_scale_round(end - position, static_cast<guint64>(state->dsc.samplerate), GST_SECOND);
+  return static_cast<size_t>(std::min(static_cast<guint64>(size), frames * static_cast<guint64>(state->BytesPerFrame())));
+
+}
+
+// Adds the audio before the end of the section, and posts an application message when the end is reached, which ends the analysis.
+// GST_FLOW_EOS is not returned, since the decoder is then drained, where the FFmpeg decoders for Musepack and Monkey's Audio can fail.
 GstFlowReturn EBUR128AnalysisImpl::NewBufferCallback(GstAppSink *app_sink, gpointer self) {
 
   EBUR128AnalysisImpl *me = reinterpret_cast<EBUR128AnalysisImpl*>(self);
 
   unique_ptr<GstSample, GstSampleDeleter> sample(gst_app_sink_pull_sample(app_sink));
   if (!sample) return GST_FLOW_ERROR;
+
+  // The rest of the file is ignored until the pipeline is stopped.
+  if (me->end_reached_) return GST_FLOW_OK;
 
   const FrameFormat dsc(gst_sample_get_caps(&*sample));
   if (!me->state) {
@@ -391,9 +426,17 @@ GstFlowReturn EBUR128AnalysisImpl::NewBufferCallback(GstAppSink *app_sink, gpoin
   if (buffer) {
     GstMapInfo map;
     if (gst_buffer_map(buffer, &map, GST_MAP_READ)) {
-      me->state->AddFrames(reinterpret_cast<const char*>(map.data), static_cast<size_t>(map.size));
+      const size_t size = me->SizeBeforeEnd(&*sample, map.size);
+      if (size > 0) {
+        me->state->AddFrames(reinterpret_cast<const char*>(map.data), size);
+      }
+      me->end_reached_ = size < map.size;
       gst_buffer_unmap(buffer, &map);
     }
+  }
+
+  if (me->end_reached_) {
+    gst_element_post_message(GST_ELEMENT(app_sink), gst_message_new_application(GST_OBJECT(app_sink), gst_structure_new_empty("end-reached")));
   }
 
   return GST_FLOW_OK;
@@ -435,6 +478,7 @@ std::optional<EBUR128Measures> EBUR128AnalysisImpl::Compute(const Song &song) {
   }
 
   impl.convert_element_ = convert;
+  impl.end_nanosec_ = song.end_nanosec();
 
   // Connect the elements
   if (!gst_element_link_many(src, decode, nullptr)) {
@@ -495,7 +539,8 @@ std::optional<EBUR128Measures> EBUR128AnalysisImpl::Compute(const Song &song) {
   gst_element_set_state(pipeline, GST_STATE_PAUSED);
   // wait for state change before seeking
   gst_element_get_state(pipeline, nullptr, nullptr, kTimeoutSecs * GST_SECOND);
-  gst_element_seek(pipeline, 1.0, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH, GST_SEEK_TYPE_SET, song.beginning_nanosec() * GST_NSECOND, GST_SEEK_TYPE_SET, song.end_nanosec() * GST_NSECOND);
+  // The seek has no stop position, since the FFmpeg decoders for Musepack and Monkey's Audio can fail with it, NewBufferCallback() ends the analysis instead.
+  gst_element_seek(pipeline, 1.0, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH, GST_SEEK_TYPE_SET, song.beginning_nanosec() * GST_NSECOND, GST_SEEK_TYPE_NONE, 0);
 
   QElapsedTimer time;
   time.start();
@@ -504,14 +549,14 @@ std::optional<EBUR128Measures> EBUR128AnalysisImpl::Compute(const Song &song) {
   impl.last_buffer_time_usec_ = g_get_monotonic_time();
   gst_element_set_state(pipeline, GST_STATE_PLAYING);
 
-  // Wait until EOS or error, as long as decoding makes progress, so long songs on slow storage are still analyzed.
+  // Wait until EOS, the end of the section or error, as long as decoding makes progress, so long songs on slow storage are still analyzed.
   bool hadError = false;
   GstMessage *msg = nullptr;
   while (true) {
     // Only wait for what remains of the timeout since the last buffer, so it times out the same time after the last buffer, however the buffers arrived.
     const gint64 remaining_usec = (kTimeoutSecs * G_USEC_PER_SEC) - (g_get_monotonic_time() - impl.last_buffer_time_usec_);
     if (remaining_usec <= 0) break;
-    msg = gst_bus_timed_pop_filtered(bus, static_cast<GstClockTime>(remaining_usec) * GST_USECOND, static_cast<GstMessageType>(GST_MESSAGE_EOS | GST_MESSAGE_ERROR));
+    msg = gst_bus_timed_pop_filtered(bus, static_cast<GstClockTime>(remaining_usec) * GST_USECOND, static_cast<GstMessageType>(GST_MESSAGE_EOS | GST_MESSAGE_ERROR | GST_MESSAGE_APPLICATION));
     if (msg) break;
   }
   if (!msg) {

@@ -15,5 +15,6 @@
       <file>audio/strawberry.dsf</file>
       <file>audio/strawberry.dff</file>
       <file>audio/strawberry.tta</file>
+      <file>audio/loudness.mpc</file>
     </qresource>
 </RCC>
