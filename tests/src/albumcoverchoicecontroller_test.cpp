@@ -324,6 +324,52 @@ TEST_F(AlbumCoverChoiceControllerTest, AutomaticSearchForSameAlbumSavesCoverInEa
 
 }
 
+// Regression test: the engine reports ALAC for an MP4 file with ALAC while it's playing, which was not a type covers can be embedded in, so the cover was saved in the cache, and deleting the cover left the embedded cover in the file.
+TEST_F(AlbumCoverChoiceControllerTest, CoverIsEmbeddedInPlayingALACSong) {
+
+  {
+    Settings s;
+    s.beginGroup(CoversSettings::kSettingsGroup);
+    s.setValue(CoversSettings::kSaveType, static_cast<int>(CoverOptions::CoverType::Embedded));
+    s.endGroup();
+  }
+  const QScopeGuard remove_settings([]() {
+    Settings s;
+    s.remove(QLatin1String(CoversSettings::kSettingsGroup));
+  });
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.m4a"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.m4a"_s, filename));
+  ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+
+  Song song(Song::Source::LocalFile);
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
+  ASSERT_EQ(Song::FileType::MP4, song.filetype());
+  song.set_artist(u"Artist"_s);
+  song.set_album(u"Album"_s);
+  song.set_filetype(Song::FileType::ALAC);
+
+  AlbumCoverChoiceController controller;
+  controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader_, make_shared<CurrentAlbumCoverLoader>(albumcover_loader_), make_shared<CoverProviders>(), make_shared<StreamingServices>());
+  controller.ReloadSettings();
+  QSignalSpy spy_embedded_cover_saved(&controller, &AlbumCoverChoiceController::EmbeddedCoverSaved);
+
+  // There is no cover file when the cover is embedded.
+  EXPECT_TRUE(controller.SaveCoverAutomatic(song, AlbumCoverImageResult(CreateImage(Qt::blue))).isEmpty());
+  ASSERT_TRUE(WaitFor([&spy_embedded_cover_saved]() { return spy_embedded_cover_saved.count() == 1; }));
+  EXPECT_TRUE(spy_embedded_cover_saved.first().at(1).toBool());
+  EXPECT_TRUE(HasEmbeddedCoverColor(filename, Qt::blue));
+
+  song.set_art_embedded(true);
+  ASSERT_TRUE(controller.DeleteCover(song, true));
+  ASSERT_TRUE(WaitFor([&spy_embedded_cover_saved]() { return spy_embedded_cover_saved.count() == 2; }));
+  EXPECT_TRUE(spy_embedded_cover_saved.last().at(1).toBool());
+  EXPECT_FALSE(HasEmbeddedCoverColor(filename, Qt::blue));
+
+}
+
 // Regression test: a cover result with only an image, like an image dropped on the cover, was saved as empty cover data, which removed the embedded cover instead of replacing it.
 TEST_F(AlbumCoverChoiceControllerTest, EmbeddingImageOnlyResultReplacesCover) {
 

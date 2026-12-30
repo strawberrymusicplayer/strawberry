@@ -865,6 +865,7 @@ bool Song::save_embedded_cover_supported(const FileType filetype) {
          filetype == FileType::OggOpus ||
          filetype == FileType::MPEG ||
          filetype == FileType::MP4 ||
+         filetype == FileType::ALAC ||
          filetype == FileType::WAV ||
          filetype == FileType::AIFF;
 
