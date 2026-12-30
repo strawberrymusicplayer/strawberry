@@ -89,6 +89,10 @@ class GstEngineTest {
 
   static void SetFadeoutDuration(GstEngine &engine, const qint64 nanosec) { engine.fadeout_duration_nanosec_ = nanosec; }
   static qsizetype FadingOutPipelines(const GstEngine &engine) { return engine.fadeout_pipelines_.count(); }
+  static void SetFadeoutPauseEnabled(GstEngine &engine, const bool enabled) { engine.fadeout_pause_enabled_ = enabled; }
+  // The volume in percent and mute of the pipeline which is fading out.
+  static uint FadingOutVolume(const GstEngine &engine) { return engine.fadeout_pipelines_.first()->volume_percent_.load(); }
+  static bool FadingOutMuted(const GstEngine &engine) { return engine.fadeout_pipelines_.first()->muted_.load(); }
   static qsizetype OldPipelines(const GstEngine &engine) { return engine.old_pipelines_.count(); }
   // Finishes the fade outs like when the faders finished.
   static void FinishFadeouts(GstEngine &engine) {
@@ -801,6 +805,58 @@ TEST_F(GstEngineFadingTest, CrossfadeFadesOutPipelineWithFadingElement) {
 }
 
 // Regression test: when Strawberry was quit during a crossfade, it exited while the previous track was still fading out, since the engine reported that all pipelines were finished when the current pipeline was finished.
+// Regression test: the volume and mute were only set for the current track, the previous track was still heard while it faded out.
+TEST_F(GstEngineFadingTest, VolumeAndMuteAreSetForPipelineFadingOut) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  GstEngineTest::SetFadeoutDuration(*engine_, 60 * kNsecPerSec);
+  engine_->SetVolume(80);
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(Load());
+  ASSERT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
+  EXPECT_EQ(80, GstEngineTest::FadingOutVolume(*engine_));
+  EXPECT_FALSE(GstEngineTest::FadingOutMuted(*engine_));
+
+  engine_->SetVolume(30);
+  EXPECT_EQ(30, GstEngineTest::FadingOutVolume(*engine_));
+
+  engine_->SetMute(true);
+  EXPECT_TRUE(GstEngineTest::FadingOutMuted(*engine_));
+
+  engine_->SetMute(false);
+  EXPECT_FALSE(GstEngineTest::FadingOutMuted(*engine_));
+
+}
+
+// Regression test: the previous track was still playing while it faded out when playback was paused.
+TEST_F(GstEngineFadingTest, PauseStopsPipelineFadingOut) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  GstEngineTest::SetFadeoutDuration(*engine_, 60 * kNsecPerSec);
+
+  for (const bool fadeout_pause : {false, true}) {
+    GstEngineTest::SetFadeoutPauseEnabled(*engine_, fadeout_pause);
+    ASSERT_TRUE(Load());
+    ASSERT_TRUE(Load());
+    ASSERT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
+
+    GstEngineTest::SetPipelinePlaying(*engine_);
+    engine_->Pause();
+    if (fadeout_pause) {
+      // Both are fading out.
+      EXPECT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
+      GstEngineTest::FinishFadeoutPause(*engine_);
+    }
+    EXPECT_EQ(0, GstEngineTest::FadingOutPipelines(*engine_));
+    EXPECT_TRUE(GstEngineTest::HasPipeline(*engine_));
+    EXPECT_TRUE(WaitFor([this]() { return GstEngineTest::OldPipelines(*engine_) == 0; }));
+
+    engine_->Stop(true);
+    EXPECT_EQ(0, GstEngineTest::FadingOutPipelines(*engine_));
+  }
+
+}
+
 TEST_F(GstEngineFadingTest, FinishedIsEmittedAfterCrossfadeFadeOut) {
 
   GstEngineTest::SetFadingEnabled(*engine_, true);

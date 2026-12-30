@@ -445,6 +445,7 @@ void GstEngine::Pause() {
   // Playback is waiting for the pipeline to preroll or the audio device to warm up, so hold it, otherwise it starts playing when it is ready.
   if (current_pipeline_->state() != GST_STATE_PLAYING && current_pipeline_->play_pending()) {
     current_pipeline_->PauseBeforePlaying();
+    FinishFadeouts();
     ++pause_request_id_;
     Q_EMIT StateChanged(State::Paused);
     StopTimers();
@@ -458,6 +459,7 @@ void GstEngine::Pause() {
     }
     else {
       current_pipeline_->SetState(GST_STATE_PAUSED);
+      FinishFadeouts();
       Q_EMIT StateChanged(State::Paused);
       StopTimers();
     }
@@ -531,11 +533,25 @@ void GstEngine::Seek(const quint64 offset_nanosec) {
 }
 
 void GstEngine::SetVolumeSW(const uint volume) {
+
   if (current_pipeline_) current_pipeline_->SetVolume(volume);
+
+  // The previous track is still heard while it fades out.
+  for (const GstEnginePipelinePtr &pipeline : std::as_const(fadeout_pipelines_)) {
+    pipeline->SetVolume(volume);
+  }
+
 }
 
 void GstEngine::SetMuteSW(const bool mute) {
+
   if (current_pipeline_) current_pipeline_->SetMute(mute);
+
+  // The previous track is still heard while it fades out.
+  for (const GstEnginePipelinePtr &pipeline : std::as_const(fadeout_pipelines_)) {
+    pipeline->SetMute(mute);
+  }
+
 }
 
 qint64 GstEngine::position_nanosec() const {
@@ -860,11 +876,23 @@ void GstEngine::FadeoutFinished(const int pipeline_id) {
 
 }
 
+// Stops the tracks which are still fading out, they are not resumed when playback is.
+void GstEngine::FinishFadeouts() {
+
+  const QList<GstEnginePipelinePtr> pipelines = fadeout_pipelines_.values();
+  fadeout_pipelines_.clear();
+  for (const GstEnginePipelinePtr &pipeline : pipelines) {
+    FinishPipeline(pipeline);
+  }
+
+}
+
 void GstEngine::FadeoutPauseFinished() {
 
   if (!fadeout_pause_pipeline_) return;
 
   fadeout_pause_pipeline_->SetState(GST_STATE_PAUSED);
+  FinishFadeouts();
   Q_EMIT StateChanged(State::Paused);
   StopTimers();
   has_faded_out_to_pause_ = true;

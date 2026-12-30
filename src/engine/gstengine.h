@@ -131,6 +131,7 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   GstUrl FixupUrl(const QUrl &url);
 
   void StartFadeout(GstEnginePipelinePtr pipeline);
+  void FinishFadeouts();
   void StartFadeoutPause();
   void StopFadeoutPause();
 
