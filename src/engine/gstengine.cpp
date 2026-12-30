@@ -807,9 +807,15 @@ void GstEngine::timerEvent(QTimerEvent *e) {
 
 }
 
+// The pipeline is about to finish when the track is completely read, which can also happen while paused, like after a seek near the end, or when starting paused there.
+// With automatic crossfading the next track is started then, so it's not reported while paused, the timer reports it after playback is resumed.
 void GstEngine::PipelineAboutToFinish(const int pipeline_id) {
 
   if (!current_pipeline_ || current_pipeline_->id() != pipeline_id) {
+    return;
+  }
+
+  if (autocrossfade_enabled_ && state() == State::Paused) {
     return;
   }
 

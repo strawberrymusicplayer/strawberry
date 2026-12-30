@@ -90,6 +90,9 @@ class GstEngineTest {
     engine.fadeout_pause_enabled_ = enabled;
   }
 
+  static void SetAutoCrossfadeEnabled(GstEngine &engine, const bool enabled) { engine.autocrossfade_enabled_ = enabled; }
+  static void StartTimers(GstEngine &engine) { engine.StartTimers(); }
+  static GstEnginePipeline *Pipeline(const GstEngine &engine) { return &*engine.current_pipeline_; }
   static void SetFadeoutDuration(GstEngine &engine, const qint64 nanosec) { engine.fadeout_duration_nanosec_ = nanosec; }
   static qsizetype FadingOutPipelines(const GstEngine &engine) { return engine.fadeout_pipelines_.count(); }
   static double FadingOutBalance(const GstEngine &engine) {
@@ -1060,6 +1063,45 @@ TEST_F(GstEngineFadingTest, PauseDoesNotFadeOutPipelineWithoutFadingElement) {
   engine_->Pause();
 
   EXPECT_FALSE(GstEngineTest::FadingOutToPause(*engine_));
+
+}
+
+// Regression test: with automatic crossfading, a track which is paused near the end was reported as about to end, since it was completely read, so the player started the next track while paused.
+TEST_F(GstEngineFadingTest, PausedTrackIsNotAboutToEndWithAutoCrossfade) {
+
+  GstEngineTest::SetAutoCrossfadeEnabled(*engine_, true);
+  int track_about_to_end = 0;
+  QObject::connect(&*engine_, &EngineBase::TrackAboutToEnd, &*engine_, [&track_about_to_end]() { ++track_about_to_end; });
+
+  ASSERT_TRUE(Load());
+  int pipeline_about_to_finish = 0;
+  QObject::connect(GstEngineTest::Pipeline(*engine_), &GstEnginePipeline::AboutToFinish, &*engine_, [&pipeline_about_to_finish]() { ++pipeline_about_to_finish; });
+
+  // The track is short, so it's completely read when the pipeline is paused.
+  ASSERT_TRUE(engine_->Play(true, 1000 * kNsecPerMsec));
+  ASSERT_TRUE(WaitForPipeline([this, &pipeline_about_to_finish]() { return engine_->state() == EngineBase::State::Paused && pipeline_about_to_finish > 0; }));
+  ProcessEventsFor(200);
+  EXPECT_EQ(EngineBase::State::Paused, engine_->state());
+  EXPECT_EQ(0, track_about_to_end);
+
+  // It's still reported by the timer, which is started when playback is resumed.
+  // Playback isn't resumed here, since the fake output isn't synchronized, so the short track would end before the timer.
+  GstEngineTest::StartTimers(*engine_);
+  EXPECT_TRUE(WaitFor([&track_about_to_end]() { return track_about_to_end > 0; }));
+  EXPECT_EQ(1, track_about_to_end);
+
+}
+
+// Without automatic crossfading, the next track is preloaded when the track is completely read, also while paused.
+TEST_F(GstEngineFadingTest, PausedTrackIsAboutToEndWithoutAutoCrossfade) {
+
+  int track_about_to_end = 0;
+  QObject::connect(&*engine_, &EngineBase::TrackAboutToEnd, &*engine_, [&track_about_to_end]() { ++track_about_to_end; });
+
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(engine_->Play(true, 1000 * kNsecPerMsec));
+  EXPECT_TRUE(WaitForPipeline([&track_about_to_end]() { return track_about_to_end > 0; }));
+  EXPECT_EQ(EngineBase::State::Paused, engine_->state());
 
 }
 
