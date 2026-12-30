@@ -39,5 +39,8 @@ class WaveRubberAnalyzer : public AnalyzerBase {
   int IdleFrames(const EngineBase::State state) const override;
 
  private:
+  void DrawCanvas(const Scope &s);
+
+ private:
   QPixmap canvas_;
 };

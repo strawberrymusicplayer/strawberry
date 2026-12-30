@@ -498,6 +498,41 @@ TEST(AnalyzerBaseTest, WaveRubberAnalyzerResizedWhilePausedHasWindowColor) {
 
 }
 
+// Regression test: the wave was removed when the analyzer was resized while paused.
+TEST(AnalyzerBaseTest, WaveRubberAnalyzerWaveKeptWhenResizedWhilePaused) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  engine->SetSamples();
+  ScopeRecordingAnalyzer<WaveRubberAnalyzer> analyzer;
+  analyzer.set_engine(engine);
+  analyzer.resize(300, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  engine->SetState(EngineBase::State::Playing);
+  analyzer.PaintFrame();
+  const QImage image = analyzer.grab().toImage();
+  engine->SetState(EngineBase::State::Paused);
+  analyzer.PaintFrame();
+
+  analyzer.resize(200, 60);
+  analyzer.PaintFrame();
+  EXPECT_NE(image, analyzer.grab().toImage());
+  analyzer.resize(300, 80);
+  analyzer.PaintFrame();
+  EXPECT_EQ(image, analyzer.grab().toImage());
+
+  // The wave of the last track isn't shown again when it's resized after playback was stopped.
+  engine->SetState(EngineBase::State::Empty);
+  analyzer.PaintFrame();
+  const QImage stopped_image = analyzer.grab().toImage();
+  EXPECT_NE(image, stopped_image);
+  analyzer.resize(200, 60);
+  analyzer.resize(300, 80);
+  EXPECT_EQ(stopped_image, analyzer.grab().toImage());
+
+}
+
 // Regression test: the wave only used half of the height with the highest level.
 TEST(AnalyzerBaseTest, WaveRubberAnalyzerUsesWholeHeight) {
 
@@ -750,6 +785,52 @@ TEST(AnalyzerBaseTest, SonogramAnalyzerScrollsWithDevicePixels) {
     if (last_column_color != analyzer.palette().color(QPalette::Window)) ++colored_rows;
   }
   EXPECT_GT(colored_rows, 0);
+
+}
+
+// Regression test: the sonogram was removed when the analyzer was resized.
+TEST(AnalyzerBaseTest, SonogramAnalyzerKeptWhenResized) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  ScopeRecordingAnalyzer<SonogramAnalyzer> analyzer;
+  analyzer.set_engine(engine);
+  analyzer.resize(200, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  // Fill the sonogram with different tones.
+  engine->SetState(EngineBase::State::Playing);
+  for (int i = 0; i < 200; ++i) {
+    engine->SetTone(0.1 + ((i % 8) / 10.0));
+    analyzer.PaintFrame();
+  }
+  engine->SetState(EngineBase::State::Paused);
+  const QImage image = analyzer.grab().toImage();
+  const int device_pixel_ratio = static_cast<int>(analyzer.devicePixelRatioF());
+  const QRgb window_color = analyzer.palette().color(QPalette::Window).rgb();
+
+  // The newest columns are kept at the right side, and the new part at the left side is empty.
+  analyzer.resize(250, 80);
+  const QImage wider_image = analyzer.grab().toImage();
+  EXPECT_EQ(image, wider_image.copy(50 * device_pixel_ratio, 0, image.width(), image.height()));
+  for (int y = 0; y < wider_image.height(); ++y) {
+    ASSERT_EQ(window_color, wider_image.pixel((50 * device_pixel_ratio) - 1, y));
+  }
+
+  analyzer.resize(120, 80);
+  const QImage narrower_image = analyzer.grab().toImage();
+  EXPECT_EQ(image.copy(80 * device_pixel_ratio, 0, 120 * device_pixel_ratio, image.height()), narrower_image);
+
+  // It's scaled to the new height.
+  analyzer.resize(120, 160);
+  const QImage higher_image = analyzer.grab().toImage();
+  int different_pixels = 0;
+  for (int y = 0; y < narrower_image.height(); ++y) {
+    for (int x = 0; x < narrower_image.width(); ++x) {
+      if (narrower_image.pixel(x, y) != higher_image.pixel(x, y * 2)) ++different_pixels;
+    }
+  }
+  EXPECT_EQ(0, different_pixels);
 
 }
 

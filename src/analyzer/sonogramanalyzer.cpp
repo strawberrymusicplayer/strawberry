@@ -47,12 +47,21 @@ const char *SonogramAnalyzer::kName = QT_TRANSLATE_NOOP("AnalyzerContainer", "So
 SonogramAnalyzer::SonogramAnalyzer(QWidget *parent)
     : AnalyzerBase(parent, 9) {}
 
+// The sonogram is kept, with the newest column at the right side, and scaled to the new height.
 void SonogramAnalyzer::resizeEvent(QResizeEvent *e) {
 
   Q_UNUSED(e)
 
+  const QPixmap previous_canvas = canvas_;
+
   canvas_ = CreatePixmap(size());
   canvas_.fill(palette().color(QPalette::Window));
+
+  if (canvas_.isNull() || previous_canvas.isNull()) return;
+
+  const qreal previous_width = previous_canvas.deviceIndependentSize().width();
+  QPainter canvas_painter(&canvas_);
+  canvas_painter.drawPixmap(QRectF(width() - previous_width, 0, previous_width, height()), previous_canvas, QRectF(previous_canvas.rect()));
 
 }
 

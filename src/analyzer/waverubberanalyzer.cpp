@@ -28,13 +28,15 @@ const char *WaveRubberAnalyzer::kName = QT_TRANSLATE_NOOP("AnalyzerContainer", "
 WaveRubberAnalyzer::WaveRubberAnalyzer(QWidget *parent)
     : AnalyzerBase(parent, 9) {}
 
+// The wave is drawn on the new canvas, so the analyzer keeps showing it while paused.
 void WaveRubberAnalyzer::resizeEvent(QResizeEvent *e) {
 
   Q_UNUSED(e)
 
-  // The same background color as for the frames, the analyzer shows the canvas while paused.
   canvas_ = CreatePixmap(size());
-  canvas_.fill(palette().color(QPalette::Window));
+
+  const bool has_wave = engine_ && (engine_->state() == EngineBase::State::Playing || engine_->state() == EngineBase::State::Paused);
+  DrawCanvas(has_wave ? analyzed_scope_ : Scope(static_cast<size_t>(fht_->size()), 0));
 
 }
 
@@ -45,10 +47,18 @@ void WaveRubberAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_fra
     return;
   }
 
+  DrawCanvas(s);
+  p.drawPixmap(0, 0, canvas_);
+
+}
+
+void WaveRubberAnalyzer::DrawCanvas(const Scope &s) {
+
   // Clear the canvas, it's only allocated again when the size changed, not for every frame.
   if (canvas_.deviceIndependentSize().toSize() != size()) {
     canvas_ = CreatePixmap(size());
   }
+  if (canvas_.isNull()) return;
   canvas_.fill(palette().color(QPalette::Window));
 
   QPainter canvas_painter(&canvas_);
@@ -81,9 +91,6 @@ void WaveRubberAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_fra
     canvas_painter.drawLine(x, prev_y, static_cast<int>(static_cast<float>(x) + x_scale), y);  // Draw
     prev_y = y;
   }
-
-  canvas_painter.end();
-  p.drawPixmap(0, 0, canvas_);
 
 }
 
