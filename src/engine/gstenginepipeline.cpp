@@ -3885,6 +3885,9 @@ bool GstEnginePipeline::NextUrlContinuesCurrentUrl() const {
 
 }
 
+// When the current stream is already about to finish, playbin3 still starts the next stream when the uri is set.
+// playbin only checks for a next uri when the about-to-finish callback returns, so there the uri is only set in the callback, otherwise playback is paused at the end of the current track to wait for a stream which never starts.
+// The next URL is then played with a new pipeline when the current track ended.
 void GstEnginePipeline::PrepareNextUrl(const QUrl &media_url, const QUrl &stream_url, const QByteArray &gst_url, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec) {
 
   {
@@ -3896,7 +3899,9 @@ void GstEnginePipeline::PrepareNextUrl(const QUrl &media_url, const QUrl &stream
     next_end_offset_nanosec_ = end_offset_nanosec;
   }
 
-  SetNextUrl();
+  if (UsesPlaybin3()) {
+    SetNextUrl();
+  }
 
 }
 

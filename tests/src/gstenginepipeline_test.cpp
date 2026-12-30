@@ -240,11 +240,17 @@ class GstEnginePipelineTest {
     gst_message_unref(eos_message);
   }
 
+  // Sets the prepared next URL, like the about-to-finish callback does.
+  static void AboutToFinish(GstEnginePipeline &pipeline) {
+    pipeline.about_to_finish_ = true;
+    pipeline.SetNextUrl();
+  }
+
   // Sets the next URL like when the current track is about to finish while it's playing.
   static void SetNextUrlWhenAboutToFinish(GstEnginePipeline &pipeline, const QUrl &url) {
     pipeline.current_state_ = GST_STATE_PLAYING;
-    pipeline.about_to_finish_ = true;
     pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0);
+    AboutToFinish(pipeline);
   }
 
   // Dispatches the message playbin3 sends when the streams of a file are known.
@@ -2337,10 +2343,10 @@ TEST(GstEnginePipelineTest, NextSectionOfSameFileIsNotSetAsNextUri) {
   pipeline.set_output_device(u"fakesink"_s, QVariant());
   QString error;
   ASSERT_TRUE(pipeline.InitFromUrl(url, url, gst_url, 0, end_offset_nanosec, 0.0, error)) << error.toStdString();
-  GstEnginePipelineTest::SetAboutToFinish(pipeline);
 
   // The next section continues where the current section ends.
   pipeline.PrepareNextUrl(url, url, gst_url, end_offset_nanosec, 8 * kNsecPerSec);
+  GstEnginePipelineTest::AboutToFinish(pipeline);
   EXPECT_TRUE(pipeline.NextUrlContinuesCurrentUrl());
   EXPECT_FALSE(GstEnginePipelineTest::NextUriSet(pipeline));
 
@@ -2350,9 +2356,36 @@ TEST(GstEnginePipelineTest, NextSectionOfSameFileIsNotSetAsNextUri) {
   EXPECT_FALSE(GstEnginePipelineTest::NextUriSet(pipeline));
 
   // Another section of the same file doesn't continue the current section.
-  GstEnginePipelineTest::SetAboutToFinish(pipeline);
   pipeline.PrepareNextUrl(url, url, gst_url, 2 * kNsecPerSec, 3 * kNsecPerSec);
+  GstEnginePipelineTest::AboutToFinish(pipeline);
   EXPECT_FALSE(pipeline.NextUrlContinuesCurrentUrl());
   EXPECT_TRUE(GstEnginePipelineTest::NextUriSet(pipeline));
+
+}
+
+// Regression test: with playbin, playback stopped at the end of the current track when the next URL was prepared after the track was about to finish.
+TEST(GstEnginePipelineTest, NextUriIsNotSetAfterAboutToFinishWithPlaybin) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  for (const bool playbin3 : {true, false}) {
+    GstEnginePipeline pipeline;
+    pipeline.set_output_device(u"fakesink"_s, QVariant());
+    pipeline.set_playbin3_enabled(playbin3);
+    QString error;
+    ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+
+    // The callback already returned, playbin3 still starts the next stream then.
+    GstEnginePipelineTest::SetAboutToFinish(pipeline);
+    pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0);
+    EXPECT_EQ(GstEnginePipelineTest::UsesPlaybin3(pipeline), GstEnginePipelineTest::NextUriSet(pipeline));
+
+    // The current track can be about to finish again after seeking back, the prepared URL is set then.
+    GstEnginePipelineTest::AboutToFinish(pipeline);
+    EXPECT_TRUE(GstEnginePipelineTest::NextUriSet(pipeline));
+  }
 
 }
