@@ -424,6 +424,52 @@ class GstEnginePipelineTest {
     return GST_PAD_PROBE_OK;
   }
 
+  static void RepeatUriCallback(GstElement *playbin, gpointer data) {
+    std::atomic<bool> *repeated = static_cast<std::atomic<bool>*>(data);
+    if (repeated->exchange(true)) return;
+    gchar *uri = nullptr;
+    g_object_get(G_OBJECT(playbin), "current-uri", &uri, nullptr);
+    g_object_set(G_OBJECT(playbin), "uri", uri, nullptr);
+    g_free(uri);
+  }
+
+  // Plays the same URI again after the current stream.
+  static void RepeatUriOnce(GstEnginePipeline &pipeline, std::atomic<bool> &repeated) {
+    g_signal_connect(G_OBJECT(pipeline.pipeline_), "about-to-finish", G_CALLBACK(&RepeatUriCallback), &repeated);
+  }
+
+  // The timestamps of the audio which the audio sink received.
+  struct SinkTimestamps {
+    std::atomic<int> streams = 0;
+    std::atomic<quint64> end = 0;
+    std::atomic<quint64> max_difference = 0;
+  };
+
+  // Keeps the largest difference between the end of a buffer and the start of the next buffer in the same stream.
+  static GstPadProbeReturn SinkTimestampsProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data) {
+    Q_UNUSED(pad)
+    SinkTimestamps *timestamps = static_cast<SinkTimestamps*>(data);
+    if (info->type & GST_PAD_PROBE_TYPE_BUFFER) {
+      const GstBuffer *buffer = gst_pad_probe_info_get_buffer(info);
+      const quint64 start = GST_BUFFER_PTS(buffer);
+      const quint64 end = timestamps->end;
+      timestamps->max_difference = std::max(timestamps->max_difference.load(), start > end ? start - end : end - start);
+      timestamps->end = start + GST_BUFFER_DURATION(buffer);
+    }
+    else if (GST_EVENT_TYPE(gst_pad_probe_info_get_event(info)) == GST_EVENT_STREAM_START) {
+      ++timestamps->streams;
+      timestamps->end = 0;
+    }
+    return GST_PAD_PROBE_OK;
+  }
+
+  static void WatchSinkTimestamps(GstEnginePipeline &pipeline, SinkTimestamps &timestamps) {
+    GstPad *pad = gst_element_get_static_pad(pipeline.audiosink_, "sink");
+    ASSERT_TRUE(pad);
+    gst_pad_add_probe(pad, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM), &SinkTimestampsProbeCallback, &timestamps, nullptr);
+    gst_object_unref(pad);
+  }
+
   static quint64 SinkRate(GstEnginePipeline &pipeline) {
     GstPad *pad = gst_element_get_static_pad(pipeline.audiosink_, "sink");
     if (!pad) return 0;
@@ -2760,6 +2806,42 @@ TEST(GstEnginePipelineTest, SectionIsPlayedToItsEnd) {
     ASSERT_TRUE(WaitFor([&track_ended]() { return track_ended > 0; }));
     EXPECT_NEAR(static_cast<double>(kEndOffsetMsec - kSeekMsec) / 1000.0, static_cast<double>(sink_stream.frames) / static_cast<double>(rate), 0.001);
   }
+
+}
+
+// Regression test: with playbin3, audio was missing in a FLAC file which was played twice in a row, like when repeating a track, the decoder handled the headers of the file as audio the second time, so the timestamps were wrong.
+TEST(GstEnginePipelineTest, SameFlacFileIsPlayedTwiceWithoutWrongTimestamps) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.flac"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  GstEnginePipelineTest::SinkTimestamps timestamps;
+  std::atomic<bool> repeated = false;
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  pipeline.set_playbin3_enabled(true);
+  pipeline.set_device_warmup_duration_ms(0, 0);
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  if (!GstEnginePipelineTest::UsesPlaybin3(pipeline)) {
+    GTEST_SKIP() << "Only playbin3 uses the same decoder for the next track";
+  }
+  GstEnginePipelineTest::SyncAudioSink(pipeline);
+  GstEnginePipelineTest::WatchSinkTimestamps(pipeline, timestamps);
+  bool finished = false;
+  QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&finished](const int pipeline_id, const bool has_next_track) {
+    Q_UNUSED(pipeline_id)
+    if (!has_next_track) finished = true;
+  });
+
+  // The file is short, so it's about to finish at the start, which the pipeline ignores, so the URI is set here.
+  GstEnginePipelineTest::RepeatUriOnce(pipeline, repeated);
+  pipeline.Play(false, 0);
+  ASSERT_TRUE(WaitFor([&finished]() { return finished; }));
+  EXPECT_EQ(2, timestamps.streams);
+  EXPECT_LT(timestamps.max_difference, 5 * GST_MSECOND);
 
 }
 

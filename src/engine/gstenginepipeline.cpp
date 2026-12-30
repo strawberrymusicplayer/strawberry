@@ -531,6 +531,11 @@ void GstEnginePipeline::DisconnectCallbacks() {
       source_removed_cb_id_.reset();
     }
 
+    if (decoder_added_cb_id_.has_value()) {
+      g_signal_handler_disconnect(G_OBJECT(pipeline_), decoder_added_cb_id_.value());
+      decoder_added_cb_id_.reset();
+    }
+
     {
       // volume_, notify_volume_cb_id_ and notify_mute_cb_id_ are mutated together under mutex_volume_.
       QMutexLocker locker(&mutex_volume_);
@@ -638,7 +643,10 @@ bool GstEnginePipeline::InitFromUrl(const QUrl &media_url, const QUrl &stream_ur
 
   notify_source_cb_id_ = CHECKED_GCONNECT(G_OBJECT(pipeline_), "source-setup", &SourceSetupCallback, this);
   about_to_finish_cb_id_ = CHECKED_GCONNECT(G_OBJECT(pipeline_), "about-to-finish", &AboutToFinishCallback, this);
-  if (!UsesPlaybin3()) {
+  if (UsesPlaybin3()) {
+    decoder_added_cb_id_ = CHECKED_GCONNECT(G_OBJECT(pipeline_), "deep-element-added", &DecoderAddedCallback, this);
+  }
+  else {
     source_removed_cb_id_ = CHECKED_GCONNECT(G_OBJECT(pipeline_), "element-removed", &SourceRemovedCallback, this);
   }
 
@@ -1294,6 +1302,37 @@ void GstEnginePipeline::SourceRemovedCallback(GstBin *bin, GstElement *element, 
   if (factory && g_strcmp0(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory)), "uridecodebin") == 0) {
     gst_element_set_state(element, GST_STATE_NULL);
   }
+
+}
+
+// playbin3 uses the same decoder for the next track.
+// flacdec only skips the headers at the start of the stream after the caps changed, and the caps don't change when the same file is played again, like when repeating a track.
+// It then handles the headers as audio, so the timestamps are wrong, and the audio sink drops audio to correct that.
+// The headers are also in the caps, so flacdec doesn't need them in the stream.
+void GstEnginePipeline::DecoderAddedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self) {
+
+  Q_UNUSED(bin)
+  Q_UNUSED(sub_bin)
+  Q_UNUSED(self)
+
+  GstElementFactory *factory = gst_element_get_factory(element);
+  if (!factory || g_strcmp0(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory)), "flacdec") != 0) return;
+
+  GstPad *pad = gst_element_get_static_pad(element, "sink");
+  if (pad) {
+    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, &FlacHeaderProbeCallback, nullptr, nullptr);
+    gst_object_unref(pad);
+  }
+
+}
+
+GstPadProbeReturn GstEnginePipeline::FlacHeaderProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data) {
+
+  Q_UNUSED(pad)
+  Q_UNUSED(data)
+
+  GstBuffer *buffer = gst_pad_probe_info_get_buffer(info);
+  return buffer && GST_BUFFER_FLAG_IS_SET(buffer, GST_BUFFER_FLAG_HEADER) ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
 
 }
 
