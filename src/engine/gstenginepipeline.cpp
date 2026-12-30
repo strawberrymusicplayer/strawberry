@@ -2790,6 +2790,17 @@ qint64 GstEnginePipeline::position() const {
 
 }
 
+// The time until the end of the track or section, or 0 when it's not known.
+// With the next uri set, the length can be for the next stream.
+qint64 GstEnginePipeline::remaining_nanosec() const {
+
+  const qint64 end_offset_nanosec = end_offset_nanosec_.load();
+  const qint64 end_nanosec = end_offset_nanosec > 0 ? end_offset_nanosec : next_uri_set_.load() ? about_to_finish_length_nanosec_.load() : length();
+
+  return std::max(static_cast<qint64>(0), end_nanosec - position());
+
+}
+
 bool GstEnginePipeline::IsStateNull() const {
 
   if (!pipeline_) return true;

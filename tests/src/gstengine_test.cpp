@@ -17,6 +17,7 @@
  *
  */
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <limits>
@@ -98,6 +99,7 @@ class GstEngineTest {
   static GstEnginePipeline *Pipeline(const GstEngine &engine) { return &*engine.current_pipeline_; }
   static void SetFadeoutDuration(GstEngine &engine, const qint64 nanosec) { engine.fadeout_duration_nanosec_ = nanosec; }
   static qsizetype FadingOutPipelines(const GstEngine &engine) { return engine.fadeout_pipelines_.count(); }
+  static int FadingOutDurationMsec(const GstEngine &engine) { return engine.fadeout_pipelines_.first()->fader_->duration(); }
   static double FadingOutBalance(const GstEngine &engine) {
     gfloat panorama = -2.0F;
     g_object_get(G_OBJECT(engine.fadeout_pipelines_.first()->audiopanorama_), "panorama", &panorama, nullptr);
@@ -926,6 +928,34 @@ TEST_F(GstEngineFadingTest, CrossfadeFadesOutPipelineWithFadingElement) {
   ASSERT_TRUE(Load());
 
   EXPECT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
+
+}
+
+// Regression test: the fade out was longer than the rest of the track, so the track ended before it was faded out.
+TEST_F(GstEngineFadingTest, FadeoutIsNotLongerThanRestOfTrack) {
+
+  constexpr qint64 kPositionNanosec = 1000 * kNsecPerMsec;
+  constexpr qint64 kSectionEndNanosec = 1200 * kNsecPerMsec;
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+
+  // The end of the section is 0 for a track which is the whole file.
+  for (const qint64 section_end_nanosec : {static_cast<qint64>(0), kSectionEndNanosec}) {
+    for (const int fade_msec : {100, 60000}) {
+      SCOPED_TRACE(section_end_nanosec);
+      SCOPED_TRACE(fade_msec);
+      GstEngineTest::SetFadeoutDuration(*engine_, fade_msec * kNsecPerMsec);
+      ASSERT_TRUE(Load());
+      ASSERT_TRUE(engine_->Play(true, kPositionNanosec));
+      ASSERT_TRUE(WaitForPipeline([this]() { return GstEngineTest::PipelineState(*engine_) == GST_STATE_PAUSED && GstEngineTest::Pipeline(*engine_)->position() == kPositionNanosec; }));
+      GstEngineTest::SetSection(*engine_, 0, section_end_nanosec);
+      const qint64 end_nanosec = section_end_nanosec > 0 ? section_end_nanosec : GstEngineTest::Pipeline(*engine_)->length();
+      ASSERT_GT(end_nanosec, kPositionNanosec);
+      engine_->Stop();
+      ASSERT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
+      EXPECT_EQ(std::min(static_cast<qint64>(fade_msec), (end_nanosec - kPositionNanosec) / kNsecPerMsec), GstEngineTest::FadingOutDurationMsec(*engine_));
+      GstEngineTest::FinishFadeouts(*engine_);
+    }
+  }
 
 }
 

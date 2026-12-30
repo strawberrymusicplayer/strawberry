@@ -123,6 +123,7 @@ class GstEnginePipeline : public QObject {
   void SetEqualizerParams(const int preamp, const QList<int> &band_gains);
   void SetEBUR128LoudnessNormalizingGain_dB(const double ebur128_loudness_normalizing_gain_db);
 
+  qint64 remaining_nanosec() const;
   bool HasNextUrl() const;
   void RemoveNextUrl(const QByteArray &gst_url);
   void RemoveNextUrlWithVideo(const QByteArray &gst_url);

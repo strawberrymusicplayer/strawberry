@@ -1094,7 +1094,10 @@ void GstEngine::StartFadeout(GstEnginePipelinePtr pipeline) {
   fadeout_pipelines_.insert(pipeline->id(), pipeline);
   pipeline->RemoveAllBufferConsumers();
 
-  pipeline->StartFader(fadeout_duration_nanosec_, QTimeLine::Backward, QEasingCurve::Linear, true);
+  // The fade is not longer than the rest of the track, otherwise the track ends before it's faded out.
+  const qint64 remaining_nanosec = pipeline->remaining_nanosec();
+  const qint64 duration_nanosec = remaining_nanosec > 0 ? std::min(fadeout_duration_nanosec_, remaining_nanosec) : fadeout_duration_nanosec_;
+  pipeline->StartFader(duration_nanosec, QTimeLine::Backward, QEasingCurve::Linear, true);
   QObject::connect(&*pipeline, &GstEnginePipeline::FaderFinished, this, &GstEngine::FadeoutFinished);
 
 }
