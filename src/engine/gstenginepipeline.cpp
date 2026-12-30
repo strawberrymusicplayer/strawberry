@@ -34,6 +34,7 @@
 #include <glib-object.h>
 #include <gst/gst.h>
 #include <gst/audio/audio.h>
+#include <gst/audio/gstaudiodecoder.h>
 
 #ifdef Q_OS_UNIX
 #  include <pthread.h>
@@ -238,6 +239,7 @@ GstEnginePipeline::GstEnginePipeline(QObject *parent)
       volume_(nullptr),
       volume_sw_(nullptr),
       volume_fading_(nullptr),
+      rgvolume_(nullptr),
       volume_ebur128_(nullptr),
       audiopanorama_(nullptr),
       equalizer_(nullptr),
@@ -566,6 +568,15 @@ void GstEnginePipeline::DisconnectCallbacks() {
         gst_object_unref(pad);
       }
       stream_start_probe_cb_id_.reset();
+    }
+
+    if (replaygain_probe_cb_id_.has_value()) {
+      GstPad *pad = gst_element_get_static_pad(rgvolume_, "sink");
+      if (pad) {
+        gst_pad_remove_probe(pad, replaygain_probe_cb_id_.value());
+        gst_object_unref(pad);
+      }
+      replaygain_probe_cb_id_.reset();
     }
 
     if (loudness_normalization_probe_cb_id_.has_value()) {
@@ -940,12 +951,11 @@ bool GstEnginePipeline::InitAudioBin(QString &error) {
   bufferprobe_ = audioqueueconverter;
 
   // Create the replaygain elements if it's enabled.
-  GstElement *rgvolume = nullptr;
   GstElement *rglimiter = nullptr;
   GstElement *rgconverter = nullptr;
   if (rg_enabled_) {
-    rgvolume = CreateElement(u"rgvolume"_s, u"rgvolume"_s, audiobin_, error);
-    if (!rgvolume) {
+    rgvolume_ = CreateElement(u"rgvolume"_s, u"rgvolume"_s, audiobin_, error);
+    if (!rgvolume_) {
       return false;
     }
     rglimiter = CreateElement(u"rglimiter"_s, u"rglimiter"_s, audiobin_, error);
@@ -958,10 +968,16 @@ bool GstEnginePipeline::InitAudioBin(QString &error) {
     }
     eventprobe_ = rgconverter;
     // Set replaygain settings
-    g_object_set(G_OBJECT(rgvolume), "album-mode", rg_mode_, nullptr);
-    g_object_set(G_OBJECT(rgvolume), "pre-amp", rg_preamp_, nullptr);
-    g_object_set(G_OBJECT(rgvolume), "fallback-gain", rg_fallbackgain_, nullptr);
+    g_object_set(G_OBJECT(rgvolume_), "album-mode", rg_mode_, nullptr);
+    g_object_set(G_OBJECT(rgvolume_), "pre-amp", rg_preamp_, nullptr);
+    g_object_set(G_OBJECT(rgvolume_), "fallback-gain", rg_fallbackgain_, nullptr);
     g_object_set(G_OBJECT(rglimiter), "enabled", static_cast<int>(rg_compression_), nullptr);
+
+    GstPad *pad = gst_element_get_static_pad(rgvolume_, "sink");
+    if (pad) {
+      replaygain_probe_cb_id_ = gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, &ReplayGainProbeCallback, this, nullptr);
+      gst_object_unref(pad);
+    }
   }
 
   // Create the EBU R 128 loudness normalization volume element if enabled.
@@ -1044,8 +1060,8 @@ bool GstEnginePipeline::InitAudioBin(QString &error) {
   GstElement *element_link = audioqueueresampler;  // The next element to link from.
 
   // Link replaygain elements if enabled.
-  if (rg_enabled_ && rgvolume && rglimiter && rgconverter) {
-    if (!gst_element_link_many(element_link, rgvolume, rglimiter, rgconverter, nullptr)) {
+  if (rg_enabled_ && rgvolume_ && rglimiter && rgconverter) {
+    if (!gst_element_link_many(element_link, rgvolume_, rglimiter, rgconverter, nullptr)) {
       error = "Failed to link replaygain volume, limiter and converter elements."_L1;
       return false;
     }
@@ -1321,10 +1337,7 @@ void GstEnginePipeline::SourceRemovedCallback(GstBin *bin, GstElement *element, 
 
 }
 
-// playbin3 uses the same decoder for the next track.
-// flacdec only skips the headers at the start of the stream after the caps changed, and the caps don't change when the same file is played again, like when repeating a track.
-// It then handles the headers as audio, so the timestamps are wrong, and the audio sink drops audio to correct that.
-// The headers are also in the caps, so flacdec doesn't need them in the stream.
+// playbin3 uses the same decoder for the next track, see FlacHeaderProbeCallback() and DecoderTagsProbeCallback().
 void GstEnginePipeline::DecoderAddedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self) {
 
   Q_UNUSED(bin)
@@ -1332,16 +1345,29 @@ void GstEnginePipeline::DecoderAddedCallback(GstBin *bin, GstBin *sub_bin, GstEl
   Q_UNUSED(self)
 
   GstElementFactory *factory = gst_element_get_factory(element);
-  if (!factory || g_strcmp0(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory)), "flacdec") != 0) return;
+  if (!factory) return;
+
+  const gchar *name = gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory));
+  const bool is_flacdec = g_strcmp0(name, "flacdec") == 0;
+  const bool is_vorbisdec = g_strcmp0(name, "vorbisdec") == 0;
+  if (!is_flacdec && !is_vorbisdec) return;
 
   GstPad *pad = gst_element_get_static_pad(element, "sink");
   if (pad) {
-    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, &FlacHeaderProbeCallback, nullptr, nullptr);
+    if (is_flacdec) {
+      gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, &FlacHeaderProbeCallback, nullptr, nullptr);
+    }
+    else {
+      gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, &DecoderTagsProbeCallback, nullptr, nullptr);
+    }
     gst_object_unref(pad);
   }
 
 }
 
+// flacdec only skips the headers at the start of the stream after the caps changed, and the caps don't change when the same file is played again, like when repeating a track.
+// It then handles the headers as audio, so the timestamps are wrong, and the audio sink drops audio to correct that.
+// The headers are also in the caps, so flacdec doesn't need them in the stream.
 GstPadProbeReturn GstEnginePipeline::FlacHeaderProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data) {
 
   Q_UNUSED(pad)
@@ -1349,6 +1375,24 @@ GstPadProbeReturn GstEnginePipeline::FlacHeaderProbeCallback(GstPad *pad, GstPad
 
   GstBuffer *buffer = gst_pad_probe_info_get_buffer(info);
   return buffer && GST_BUFFER_FLAG_IS_SET(buffer, GST_BUFFER_FLAG_HEADER) ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
+
+}
+
+// vorbisdec reads the tags from the headers in the stream, and sends them again for the next track until it has read its headers.
+// The ReplayGain of the current track would then be used for a next track without ReplayGain tags.
+GstPadProbeReturn GstEnginePipeline::DecoderTagsProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data) {
+
+  Q_UNUSED(data)
+
+  if (GST_EVENT_TYPE(gst_pad_probe_info_get_event(info)) == GST_EVENT_STREAM_START) {
+    GstElement *element = gst_pad_get_parent_element(pad);
+    if (element) {
+      gst_audio_decoder_merge_tags(GST_AUDIO_DECODER(element), nullptr, GST_TAG_MERGE_REPLACE);
+      gst_object_unref(element);
+    }
+  }
+
+  return GST_PAD_PROBE_OK;
 
 }
 
@@ -1677,6 +1721,35 @@ GstPadProbeReturn GstEnginePipeline::StreamStartProbeCallback(GstPad *pad, GstPa
   }
 
   return GST_PAD_PROBE_OK;
+
+}
+
+// rgvolume keeps the ReplayGain tags of the current track until there are new ones, so a next track without tags would be played with the gain of the current track.
+// It only forgets them on EOS, so an EOS is sent to it before the stream of the next track, and the EOS is dropped after it, so the other elements continue.
+GstPadProbeReturn GstEnginePipeline::ReplayGainProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self) {
+
+  GstEnginePipeline *instance = reinterpret_cast<GstEnginePipeline*>(self);
+
+  if (GST_EVENT_TYPE(gst_pad_probe_info_get_event(info)) != GST_EVENT_STREAM_START || !instance->next_uri_set_.load()) return GST_PAD_PROBE_OK;
+
+  GstPad *src_pad = gst_element_get_static_pad(instance->rgvolume_, "src");
+  if (src_pad) {
+    const gulong drop_eos_probe_cb_id = gst_pad_add_probe(src_pad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, &DropEosProbeCallback, nullptr, nullptr);
+    gst_pad_send_event(pad, gst_event_new_eos());
+    gst_pad_remove_probe(src_pad, drop_eos_probe_cb_id);
+    gst_object_unref(src_pad);
+  }
+
+  return GST_PAD_PROBE_OK;
+
+}
+
+GstPadProbeReturn GstEnginePipeline::DropEosProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data) {
+
+  Q_UNUSED(pad)
+  Q_UNUSED(data)
+
+  return GST_EVENT_TYPE(gst_pad_probe_info_get_event(info)) == GST_EVENT_EOS ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
 
 }
 

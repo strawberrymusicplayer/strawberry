@@ -190,12 +190,15 @@ class GstEnginePipeline : public QObject {
 
   static GstPadProbeReturn UpstreamEventsProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstPadProbeReturn StreamStartProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
+  static GstPadProbeReturn ReplayGainProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
+  static GstPadProbeReturn DropEosProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data);
   static GstPadProbeReturn LoudnessNormalizationProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstPadProbeReturn SectionEndProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstPadProbeReturn BufferProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static void ElementAddedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self);
   static void ElementRemovedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self);
   static void DecoderAddedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self);
+  static GstPadProbeReturn DecoderTagsProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data);
   static GstPadProbeReturn FlacHeaderProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data);
   static void SourceRemovedCallback(GstBin *bin, GstElement *element, gpointer self);
   static void SourceSetupCallback(GstElement *playbin, GstElement *source, gpointer self);
@@ -422,6 +425,7 @@ class GstEnginePipeline : public QObject {
   GstElement *volume_;
   GstElement *volume_sw_;
   GstElement *volume_fading_;
+  GstElement *rgvolume_;
   GstElement *volume_ebur128_;
   GstElement *audiopanorama_;
   GstElement *equalizer_;
@@ -431,6 +435,7 @@ class GstEnginePipeline : public QObject {
 
   std::optional<gulong> upstream_events_probe_cb_id_;
   std::optional<gulong> stream_start_probe_cb_id_;
+  std::optional<gulong> replaygain_probe_cb_id_;
   std::optional<gulong> loudness_normalization_probe_cb_id_;
   std::optional<gulong> buffer_probe_cb_id_;
   std::optional<gulong> section_end_probe_cb_id_;

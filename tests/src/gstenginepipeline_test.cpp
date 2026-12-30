@@ -23,6 +23,9 @@
 #include <gst/audio/audio.h>
 #include <gst/pbutils/pbutils.h>
 
+#include <taglib/fileref.h>
+#include <taglib/tpropertymap.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -539,13 +542,36 @@ class GstEnginePipelineTest {
     gst_object_unref(pad);
   }
 
+  static GstPadProbeReturn ReplayGainResultProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data) {
+    Q_UNUSED(info)
+    QList<double> *gains = static_cast<QList<double>*>(data);
+    GstElement *element = gst_pad_get_parent_element(pad);
+    gdouble gain = 0.0;
+    g_object_get(G_OBJECT(element), "result-gain", &gain, nullptr);
+    gst_object_unref(element);
+    if (gains->isEmpty() || !qFuzzyCompare(gains->constLast(), gain)) *gains << gain;
+    return GST_PAD_PROBE_OK;
+  }
+
+  // Adds the gain for each buffer which is played with another ReplayGain than the last one, the list is written from the streaming thread, so it's read after playback finished.
+  static void WatchReplayGain(GstEnginePipeline &pipeline, QList<double> &gains) {
+    GstPad *pad = gst_element_get_static_pad(pipeline.rgvolume_, "src");
+    ASSERT_TRUE(pad);
+    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, &ReplayGainResultProbeCallback, &gains, nullptr);
+    gst_object_unref(pad);
+  }
+
   static void SetNextUrlCallback(GstElement *playbin, gpointer data) {
     Q_UNUSED(playbin)
     GstEnginePipeline *pipeline = static_cast<GstEnginePipeline*>(data);
-    if (pipeline->HasNextUrl()) AboutToFinish(*pipeline);
+    if (!pipeline->HasNextUrl()) return;
+    for (int i = 0; i < 400 && pipeline->position() == 0; ++i) {
+      QThread::msleep(5);
+    }
+    AboutToFinish(*pipeline);
   }
 
-  // Short files are about to finish at the start, which the pipeline ignores, so the next URL is set here.
+  // Short files are about to finish at the start, which the pipeline ignores, so the next URL is set here when playback started.
   static void SetNextUrlWhenAboutToFinishAtStart(GstEnginePipeline &pipeline) {
     g_signal_connect(G_OBJECT(pipeline.pipeline_), "about-to-finish", G_CALLBACK(&SetNextUrlCallback), &pipeline);
   }
@@ -2930,6 +2956,68 @@ TEST(GstEnginePipelineTest, LoudnessNormalizingGainChangesWithTheTrack) {
       EXPECT_NEAR(static_cast<double>(next_frames), static_cast<double>(sink_levels.quiet_frames), 2.0);
       EXPECT_EQ(0U, sink_levels.loud_frames_after_quiet_frames);
       EXPECT_DOUBLE_EQ(kNextGain, pipeline.ebur128_loudness_normalizing_gain_db());
+    }
+  }
+
+}
+
+// Regression test: a track without ReplayGain tags was played with the gain of the previous track when it was played gapless.
+TEST(GstEnginePipelineTest, ReplayGainOfPreviousTrackIsNotUsed) {
+
+  InitializeGStreamer();
+
+  constexpr double kFallbackGain = -6.0;
+  const auto set_replaygain = [](const QString &filename, const TagLib::PropertyMap &properties) {
+    TagLib::FileRef fileref(QFile::encodeName(filename).constData());
+    if (fileref.isNull()) return false;
+    fileref.file()->setProperties(properties);
+    return fileref.save();
+  };
+
+  for (const QString &resource : {u":/audio/strawberry.flac"_s, u":/audio/strawberry.ogg"_s}) {
+    TemporaryResource res(resource);
+    TemporaryResource res_track_gain(resource);
+    TemporaryResource res_album_gain(resource);
+    TagLib::PropertyMap properties;
+    properties["REPLAYGAIN_TRACK_GAIN"] = TagLib::StringList("-3.00 dB");
+    ASSERT_TRUE(set_replaygain(res_track_gain.fileName(), properties));
+    properties["REPLAYGAIN_ALBUM_GAIN"] = TagLib::StringList("-12.00 dB");
+    ASSERT_TRUE(set_replaygain(res_album_gain.fileName(), properties));
+    const QUrl url = QUrl::fromLocalFile(res.fileName());
+    const QUrl url_track_gain = QUrl::fromLocalFile(res_track_gain.fileName());
+    const QUrl url_album_gain = QUrl::fromLocalFile(res_album_gain.fileName());
+
+    for (const bool playbin3 : {false, true}) {
+      for (const bool next_has_track_gain : {false, true}) {
+        SCOPED_TRACE(QStringLiteral("%1 playbin3: %2 next has track gain: %3").arg(resource).arg(playbin3).arg(next_has_track_gain).toStdString());
+        const QUrl next_url = next_has_track_gain ? url_track_gain : url;
+        QList<double> gains;
+        GstEnginePipeline pipeline;
+        pipeline.set_output_device(u"fakesink"_s, QVariant());
+        pipeline.set_playbin3_enabled(playbin3);
+        pipeline.set_device_warmup_duration_ms(0, 0);
+        pipeline.set_replaygain(true, 1, 0.0, kFallbackGain, true);
+        QString error;
+        ASSERT_TRUE(pipeline.InitFromUrl(url_album_gain, url_album_gain, url_album_gain.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+        GstEnginePipelineTest::SyncAudioSink(pipeline);
+        GstEnginePipelineTest::WatchReplayGain(pipeline, gains);
+        int next_tracks = 0;
+        bool finished = false;
+        QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&next_tracks, &finished](const int pipeline_id, const bool has_next_track) {
+          Q_UNUSED(pipeline_id)
+          if (has_next_track) ++next_tracks;
+          else finished = true;
+        });
+
+        pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 0, 0.0);
+        GstEnginePipelineTest::SetNextUrlWhenAboutToFinishAtStart(pipeline);
+        pipeline.Play(false, 0);
+        ASSERT_TRUE(WaitFor([&finished]() { return finished; }));
+        EXPECT_EQ(1, next_tracks);
+        ASSERT_EQ(2, gains.count());
+        EXPECT_NEAR(-12.0, gains.at(0), 0.001);
+        EXPECT_NEAR(next_has_track_gain ? -3.0 : kFallbackGain, gains.at(1), 0.001);
+      }
     }
   }
 
