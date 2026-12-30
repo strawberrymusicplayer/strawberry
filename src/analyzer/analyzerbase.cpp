@@ -60,6 +60,7 @@ AnalyzerBase::AnalyzerBase(QWidget *parent, const uint scope_size)
       is_playing_(false),
       timeout_(kDefaultTimeout),
       pixmap_device_pixel_ratio_(0.0),
+      shown_(false),
       engine_state_(EngineBase::State::Empty),
       idle_state_(EngineBase::State::Empty),
       idle_frames_(0) {
@@ -111,11 +112,13 @@ bool AnalyzerBase::event(QEvent *e) {
 
 void AnalyzerBase::showEvent(QShowEvent *e) {
   Q_UNUSED(e)
+  shown_ = true;
   RestartTimers();
 }
 
 void AnalyzerBase::hideEvent(QHideEvent *e) {
   Q_UNUSED(e)
+  shown_ = false;
   StopTimers();
 }
 
@@ -132,10 +135,11 @@ void AnalyzerBase::StopTimers() {
 }
 
 // Starts to draw new frames again, until the analyzer is idle.
+// Not while the window is minimized, the analyzer gets a hide event then, but isVisible() is still true.
 void AnalyzerBase::RestartTimers() {
 
   idle_frames_ = 0;
-  if (isVisible()) {
+  if (shown_) {
     StartTimers();
   }
 

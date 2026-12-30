@@ -117,6 +117,7 @@ class AnalyzerBase : public QWidget {
 
  private:
   qreal pixmap_device_pixel_ratio_;
+  bool shown_;
   EngineBase::State engine_state_;
   EngineBase::State idle_state_;
   int idle_frames_;

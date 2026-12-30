@@ -30,11 +30,13 @@
 
 #include <QColor>
 #include <QCoreApplication>
+#include <QHideEvent>
 #include <QImage>
 #include <QList>
 #include <QPainter>
 #include <QPalette>
 #include <QRgb>
+#include <QShowEvent>
 #include <QSize>
 #include <QString>
 #include <QTest>
@@ -382,6 +384,35 @@ TEST(AnalyzerBaseTest, TimerIsStoppedWhenStopped) {
   CheckTimerIsStoppedWhenIdle<SonogramAnalyzer>(EngineBase::State::Empty);
   CheckTimerIsStoppedWhenIdle<WaveRubberAnalyzer>(EngineBase::State::Empty);
   CheckTimerIsStoppedWhenIdle<NyanCatAnalyzer>(EngineBase::State::Empty);
+
+}
+
+// Regression test: the timer was started again when the state of the engine changed while the window was minimized, like for the next song.
+TEST(AnalyzerBaseTest, TimerIsNotStartedWhileMinimized) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  engine->SetState(EngineBase::State::Playing);
+  ScopeRecordingAnalyzer<BlockAnalyzer> analyzer;
+  analyzer.set_engine(engine);
+  analyzer.resize(400, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+  EXPECT_TRUE(analyzer.IsTimerActive());
+
+  // Qt sends a hide event when the window is minimized, but the widget is still visible.
+  QHideEvent hide_event;
+  QCoreApplication::sendEvent(&analyzer, &hide_event);
+  ASSERT_TRUE(analyzer.isVisible());
+  EXPECT_FALSE(analyzer.IsTimerActive());
+
+  Q_EMIT engine->StateChanged(EngineBase::State::Playing);
+  EXPECT_FALSE(analyzer.IsTimerActive());
+  analyzer.set_engine(engine);
+  EXPECT_FALSE(analyzer.IsTimerActive());
+
+  QShowEvent show_event;
+  QCoreApplication::sendEvent(&analyzer, &show_event);
+  EXPECT_TRUE(analyzer.IsTimerActive());
 
 }
 
