@@ -133,6 +133,7 @@ class ContextView : public QWidget {
     bool default_italic;
   };
   static QTextCharFormat LyricsStyleFormat(const Settings &s, const LyricsStyleSettings &style, const QFont &default_font);
+  void StopScrolling();
   // Scrolls after the layout is updated for the changed lines.
   void ScheduleScrollToSyncedLyricsLine();
   void ScheduleScrollToSyncedLyricsLine(const int delay_msec);
