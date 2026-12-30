@@ -2767,3 +2767,128 @@ TEST(GstEnginePipelineTest, SeeksToPositionInMp3WithVariableBitrate) {
   }
 
 }
+
+#ifndef Q_OS_WIN32
+
+namespace {
+
+struct TestVolumeSinkValues {
+  double volume = 1.0;
+  gboolean mute = FALSE;
+};
+
+GQuark TestVolumeSinkQuark() {
+  return g_quark_from_static_string("strawberry-test-volume-sink");
+}
+
+void TestVolumeSinkDeleteValues(gpointer data) {
+  delete static_cast<TestVolumeSinkValues*>(data);
+}
+
+void TestVolumeSinkInit(GTypeInstance *instance, gpointer sink_class) {
+
+  Q_UNUSED(sink_class)
+
+  g_object_set_qdata_full(reinterpret_cast<GObject*>(instance), TestVolumeSinkQuark(), new TestVolumeSinkValues, TestVolumeSinkDeleteValues);
+
+}
+
+void TestVolumeSinkSetProperty(GObject *object, const guint property_id, const GValue *value, GParamSpec *param_spec) {
+
+  Q_UNUSED(param_spec)
+
+  TestVolumeSinkValues *values = static_cast<TestVolumeSinkValues*>(g_object_get_qdata(object, TestVolumeSinkQuark()));
+  if (property_id == 1) {
+    values->volume = g_value_get_double(value);
+  }
+  else {
+    values->mute = g_value_get_boolean(value);
+  }
+
+}
+
+void TestVolumeSinkGetProperty(GObject *object, const guint property_id, GValue *value, GParamSpec *param_spec) {
+
+  Q_UNUSED(param_spec)
+
+  const TestVolumeSinkValues *values = static_cast<TestVolumeSinkValues*>(g_object_get_qdata(object, TestVolumeSinkQuark()));
+  if (property_id == 1) {
+    g_value_set_double(value, values->volume);
+  }
+  else {
+    g_value_set_boolean(value, values->mute);
+  }
+
+}
+
+void TestVolumeSinkClassInit(gpointer sink_class, gpointer data) {
+
+  Q_UNUSED(data)
+
+  GObjectClass *object_class = G_OBJECT_CLASS(sink_class);
+  object_class->set_property = TestVolumeSinkSetProperty;
+  object_class->get_property = TestVolumeSinkGetProperty;
+  g_object_class_install_property(object_class, 1, g_param_spec_double("volume", nullptr, nullptr, 0.0, 10.0, 1.0, G_PARAM_READWRITE));
+  g_object_class_install_property(object_class, 2, g_param_spec_boolean("mute", nullptr, nullptr, FALSE, G_PARAM_READWRITE));
+
+}
+
+// Registers a fakesink which has its own volume, like pulsesink.
+bool RegisterTestVolumeSink() {
+
+  static const bool registered = []() {
+    GstElement *fakesink = gst_element_factory_make("fakesink", nullptr);
+    if (!fakesink) return false;
+    const GType fakesink_type = G_OBJECT_TYPE(fakesink);
+    gst_object_unref(fakesink);
+    GTypeQuery type_query;
+    g_type_query(fakesink_type, &type_query);
+    const GType type = g_type_register_static_simple(fakesink_type, "TestVolumeSink", type_query.class_size, TestVolumeSinkClassInit, type_query.instance_size, TestVolumeSinkInit, static_cast<GTypeFlags>(0));
+    return static_cast<bool>(gst_element_register(nullptr, "testvolumesink", GST_RANK_NONE, type));
+  }();
+  return registered;
+
+}
+
+}  // namespace
+
+// Regression test: the volume was still set on an output which has its own volume, like PulseAudio, when the volume control was turned off, so the sound was reduced without a way to change it.
+TEST(GstEnginePipelineTest, VolumeOfOutputIsOnlySetWithVolumeControl) {
+
+  InitializeGStreamer();
+  ASSERT_TRUE(RegisterTestVolumeSink());
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  for (const bool volume_enabled : {false, true}) {
+    SCOPED_TRACE(volume_enabled);
+    GstEnginePipeline pipeline;
+    pipeline.set_output_device(u"testvolumesink"_s, QVariant());
+    pipeline.set_volume_enabled(volume_enabled);
+    pipeline.set_volume_exponential(false);
+    QString error;
+    ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+    pipeline.SetVolume(40);
+    pipeline.SetMute(true);
+
+    double volume = 0.0;
+    gboolean mute = FALSE;
+    g_object_get(G_OBJECT(GstEnginePipelineTest::AudioSink(pipeline)), "volume", &volume, "mute", &mute, nullptr);
+    EXPECT_DOUBLE_EQ(volume_enabled ? 0.4 : 1.0, volume);
+    EXPECT_EQ(volume_enabled, static_cast<bool>(mute));
+
+    // The volume of the output is only followed with the volume control.
+    int volume_changed = 0;
+    QObject::connect(&pipeline, &GstEnginePipeline::VolumeChanged, &pipeline, [&volume_changed]() { ++volume_changed; });
+    pipeline.Play(true, 0);
+    ASSERT_TRUE(GstEnginePipelineTest::WaitForPipelineState(pipeline, GST_STATE_PAUSED));
+    ProcessEventsFor(100);
+    pipeline.SetVolume(40);
+    g_object_set(G_OBJECT(GstEnginePipelineTest::AudioSink(pipeline)), "volume", 0.7, nullptr);
+    EXPECT_EQ(volume_enabled ? 1 : 0, volume_changed);
+  }
+
+}
+
+#endif  // Q_OS_WIN32

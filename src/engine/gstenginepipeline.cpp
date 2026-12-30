@@ -818,7 +818,7 @@ bool GstEnginePipeline::InitAudioBin(QString &error) {
   }
 
 #ifndef Q_OS_WIN32
-  if (g_object_class_find_property(G_OBJECT_GET_CLASS(audiosink_), "volume")) {
+  if (volume_enabled_ && g_object_class_find_property(G_OBJECT_GET_CLASS(audiosink_), "volume")) {
     qLog(Debug) << output_ << "has volume, enabling volume synchronization.";
     SetupVolume(audiosink_);
   }
