@@ -1351,6 +1351,7 @@ void GstEnginePipeline::SetSourceProperties(GstElement *source, const QString &s
 
 }
 
+// The source can be for the next URL while the current track is still playing, so what is set for it depends on the URI of the source, not on the current URL.
 void GstEnginePipeline::SourceSetupCallback(GstElement *playbin, GstElement *source, gpointer self) {
 
   GstEnginePipeline *instance = reinterpret_cast<GstEnginePipeline*>(self);
@@ -1366,9 +1367,11 @@ void GstEnginePipeline::SourceSetupCallback(GstElement *playbin, GstElement *sou
   }
 
 #ifdef HAVE_SPOTIFY
-  {
-    QMutexLocker mutex_locker_url(&instance->mutex_url_);
-    if (instance->media_url_.scheme() == u"spotify"_s) {
+  if (GST_IS_URI_HANDLER(source)) {
+    gchar *source_uri = gst_uri_handler_get_uri(GST_URI_HANDLER(source));
+    const bool spotify_source = source_uri && gst_uri_has_protocol(source_uri, "spotify");
+    g_free(source_uri);
+    if (spotify_source) {
       if (g_object_class_find_property(G_OBJECT_GET_CLASS(source), "bitrate")) {
         // Set the bitrate enum by its nick, which is the bitrate in kbit/s ("96", "160" or "320").
         gst_util_set_object_arg(G_OBJECT(source), "bitrate", QByteArray::number(static_cast<int>(instance->spotify_bitrate_.load())).constData());
@@ -2378,7 +2381,7 @@ void GstEnginePipeline::StateChangedMessageReceived(GstMessage *msg) {
     next_uri_set_ = false;
     // There is no transition to the next stream now.
     gapless_transition_ = false;
-    // The uri is set without holding the lock for it, setting it can set up the source right away, like when a state change is in progress, and the source setup takes the lock too.
+    // The uri is set without holding the lock for it, setting it can set up the source right away, like when a state change is in progress, and callbacks which run then can take the lock too.
     QByteArray gst_url;
     {
       QMutexLocker l(&mutex_url_);
@@ -3917,7 +3920,7 @@ void GstEnginePipeline::SetNextUrl() {
 
   // Set the next uri. When the current song ends it will be played automatically and a STREAM_START message is send to the bus.
   // When the next uri is not playable an error message is send when the pipeline goes to PLAY (or PAUSE) state or immediately if it is currently in PLAY state.
-  // The uri is set without holding the lock for it, playbin3 sets up the source of the next uri right away when the current stream is about to finish, and the source setup takes the lock for the current URL, which is taken before the lock for the next URL elsewhere.
+  // The uri is set without holding the lock for it, playbin3 sets up the source of the next uri right away when the current stream is about to finish, and callbacks which run then can take the lock for the current URL, which is taken before the lock for the next URL elsewhere.
   QByteArray next_gst_url;
   {
     QMutexLocker l(&mutex_next_url_);

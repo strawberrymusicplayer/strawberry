@@ -325,6 +325,10 @@ class GstEnginePipelineTest {
     g_object_set(G_OBJECT(pipeline.audiosink_), "sync", TRUE, nullptr);
   }
 
+  static void SetupSource(GstEnginePipeline &pipeline, GstElement *source) {
+    GstEnginePipeline::SourceSetupCallback(pipeline.pipeline_, source, &pipeline);
+  }
+
   static QMutex *MutexNextUrl(GstEnginePipeline &pipeline) {
     return &pipeline.mutex_next_url_;
   }
@@ -1984,7 +1988,7 @@ void NextUrlSourceSetupCallback(GstElement *playbin, GstElement *source, gpointe
 
 }
 
-// Regression test: the next URI was set while holding the next URL lock, playbin3 sets up the source of the next URI right away when the current stream is about to finish, and the source setup takes the URL lock, which is taken before the next URL lock elsewhere, so the locks were taken in the opposite order, which could deadlock.
+// Regression test: the next URI was set while holding the next URL lock, playbin3 sets up the source of the next URI right away when the current stream is about to finish, and the source setup took the URL lock, which is taken before the next URL lock elsewhere, so the locks were taken in the opposite order, which could deadlock.
 TEST(GstEnginePipelineTest, NextUrlIsSetWithoutHoldingNextUrlLock) {
 
   InitializeGStreamer();
@@ -2169,6 +2173,155 @@ TEST(GstEnginePipelineTest, SourceIsOnlyStoppedWhenNextUriIsReset) {
   EXPECT_EQ(GST_STATE_NULL, GstEnginePipelineTest::RemoveSource(pipeline, true));
 
 }
+
+#ifdef HAVE_SPOTIFY
+
+namespace {
+
+// A source with the properties of the Spotify source, which can have any URI.
+struct TestUriSource {
+  GstElement element;
+  gchar *uri;
+  gchar *access_token;
+  gchar *bitrate;
+};
+
+struct TestUriSourceClass {
+  GstElementClass element_class;
+};
+
+GstURIType TestUriSourceUriType(const GType type) {
+
+  Q_UNUSED(type)
+
+  return GST_URI_SRC;
+
+}
+
+const gchar *const *TestUriSourceProtocols(const GType type) {
+
+  Q_UNUSED(type)
+
+  static const gchar *const protocols[] = {"spotify", "file", nullptr};
+  return protocols;
+
+}
+
+gchar *TestUriSourceUri(GstURIHandler *handler) {
+  return g_strdup(reinterpret_cast<TestUriSource*>(handler)->uri);
+}
+
+gboolean TestUriSourceSetUri(GstURIHandler *handler, const gchar *uri, GError **error) {
+
+  Q_UNUSED(error)
+
+  TestUriSource *source = reinterpret_cast<TestUriSource*>(handler);
+  g_free(source->uri);
+  source->uri = g_strdup(uri);
+
+  return TRUE;
+
+}
+
+void TestUriSourceUriHandlerInit(gpointer iface, gpointer data) {
+
+  Q_UNUSED(data)
+
+  GstURIHandlerInterface *uri_handler = static_cast<GstURIHandlerInterface*>(iface);
+  uri_handler->get_type = TestUriSourceUriType;
+  uri_handler->get_protocols = TestUriSourceProtocols;
+  uri_handler->get_uri = TestUriSourceUri;
+  uri_handler->set_uri = TestUriSourceSetUri;
+
+}
+
+void TestUriSourceSetProperty(GObject *object, const guint property_id, const GValue *value, GParamSpec *param_spec) {
+
+  Q_UNUSED(param_spec)
+
+  TestUriSource *source = reinterpret_cast<TestUriSource*>(object);
+  gchar **property = property_id == 1 ? &source->access_token : &source->bitrate;
+  g_free(*property);
+  *property = g_value_dup_string(value);
+
+}
+
+void TestUriSourceFinalize(GObject *object) {
+
+  TestUriSource *source = reinterpret_cast<TestUriSource*>(object);
+  g_free(source->uri);
+  g_free(source->access_token);
+  g_free(source->bitrate);
+
+  G_OBJECT_CLASS(g_type_class_peek(GST_TYPE_ELEMENT))->finalize(object);
+
+}
+
+void TestUriSourceClassInit(gpointer source_class, gpointer data) {
+
+  Q_UNUSED(data)
+
+  GObjectClass *object_class = G_OBJECT_CLASS(source_class);
+  object_class->set_property = TestUriSourceSetProperty;
+  object_class->finalize = TestUriSourceFinalize;
+  g_object_class_install_property(object_class, 1, g_param_spec_string("access-token", nullptr, nullptr, nullptr, G_PARAM_WRITABLE));
+  g_object_class_install_property(object_class, 2, g_param_spec_string("bitrate", nullptr, nullptr, nullptr, G_PARAM_WRITABLE));
+
+}
+
+// The members are zero when the source is created.
+GType TestUriSourceType() {
+
+  static const GType type = []() {
+    const GType source_type = g_type_register_static_simple(GST_TYPE_ELEMENT, "TestUriSource", sizeof(TestUriSourceClass), TestUriSourceClassInit, sizeof(TestUriSource), nullptr, static_cast<GTypeFlags>(0));
+    const GInterfaceInfo uri_handler_info = {TestUriSourceUriHandlerInit, nullptr, nullptr};
+    g_type_add_interface_static(source_type, GST_TYPE_URI_HANDLER, &uri_handler_info);
+    return source_type;
+  }();
+  return type;
+
+}
+
+}  // namespace
+
+// Regression test: the source of a preloaded Spotify song got no access token when the current song was not from Spotify, so the song failed to preload.
+TEST(GstEnginePipelineTest, SpotifyAccessTokenIsSetForSourceOfNextUrl) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+  const QUrl spotify_url(u"spotify:track:test"_s);
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  pipeline.set_spotify_access_token(u"token"_s);
+  pipeline.set_spotify_bitrate(SpotifySettings::Bitrate::Bitrate320);
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+
+  // The next song is from Spotify, the current song isn't.
+  TestUriSource *spotify_source = static_cast<TestUriSource*>(g_object_new(TestUriSourceType(), nullptr));
+  gst_object_ref_sink(spotify_source);
+  ASSERT_TRUE(gst_uri_handler_set_uri(GST_URI_HANDLER(spotify_source), "spotify:track:test", nullptr));
+  GstEnginePipelineTest::SetupSource(pipeline, GST_ELEMENT(spotify_source));
+  EXPECT_STREQ("token", spotify_source->access_token);
+  EXPECT_STREQ("320", spotify_source->bitrate);
+  gst_object_unref(spotify_source);
+
+  // The current song is from Spotify, the next song isn't.
+  GstEnginePipelineTest::SetCurrentUrls(pipeline, spotify_url, spotify_url);
+  TestUriSource *file_source = static_cast<TestUriSource*>(g_object_new(TestUriSourceType(), nullptr));
+  gst_object_ref_sink(file_source);
+  ASSERT_TRUE(gst_uri_handler_set_uri(GST_URI_HANDLER(file_source), "file:///next.wav", nullptr));
+  GstEnginePipelineTest::SetupSource(pipeline, GST_ELEMENT(file_source));
+  EXPECT_EQ(nullptr, file_source->access_token);
+  EXPECT_EQ(nullptr, file_source->bitrate);
+  gst_object_unref(file_source);
+
+}
+
+#endif  // HAVE_SPOTIFY
 
 // Regression test: when the last section of a file with a CUE sheet was short, the file was set as the next uri before that section started, and was played again from the start after it.
 TEST(GstEnginePipelineTest, NextSectionOfSameFileIsNotSetAsNextUri) {
