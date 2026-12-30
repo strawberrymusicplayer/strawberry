@@ -32,8 +32,10 @@
 #include <QList>
 #include <QPainter>
 #include <QPalette>
+#include <QSize>
 #include <QString>
 #include <QTest>
+#include <QWidget>
 
 #include "includes/shared_ptr.h"
 #include "engine/enginebase.h"
@@ -213,6 +215,21 @@ void CheckScopeIsOnlyUsedForNewFrames() {
 
 }
 
+// Resizes the analyzer and back, and returns what it shows, the whole rainbow is drawn again each time.
+QImage ResizeAndBack(QWidget &widget, const int count) {
+
+  const QSize size = widget.size();
+  for (int i = 0; i < count; ++i) {
+    widget.resize(size.width(), size.height() + 1);
+    widget.repaint();
+    widget.resize(size);
+    widget.repaint();
+  }
+
+  return widget.grab().toImage();
+
+}
+
 // Paused before playing, there's nothing to show.
 template <typename Analyzer>
 void CheckPausedBeforePlayingShowsNothing() {
@@ -250,6 +267,34 @@ TEST(AnalyzerBaseTest, BlockAnalyzerScopeIsOnlyUsedForNewFrames) {
 
 TEST(AnalyzerBaseTest, NyanCatAnalyzerScopeIsOnlyUsedForNewFrames) {
   CheckScopeIsOnlyUsedForNewFrames<NyanCatAnalyzer>();
+}
+
+// Regression test: each time the analyzer was resized, the rainbow moved and the last frame was added again, so while paused, the rainbow was replaced with straight lines.
+TEST(AnalyzerBaseTest, NyanCatAnalyzerRainbowKeptWhenResized) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  ScopeRecordingAnalyzer<NyanCatAnalyzer> analyzer;
+  analyzer.set_engine(engine);
+  analyzer.resize(400, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  engine->SetState(EngineBase::State::Playing);
+  for (int i = 0; i < 130; ++i) {
+    engine->SetTone((i % 10) / 10.0);
+    analyzer.PaintFrame();
+  }
+
+  engine->SetState(EngineBase::State::Paused);
+  const QImage image = ResizeAndBack(analyzer, 1);
+  EXPECT_EQ(image, ResizeAndBack(analyzer, 20));
+
+  // The rainbow still moves with a new frame.
+  engine->SetState(EngineBase::State::Playing);
+  analyzer.PaintFrame();
+  engine->SetState(EngineBase::State::Paused);
+  EXPECT_NE(image, ResizeAndBack(analyzer, 1));
+
 }
 
 TEST(AnalyzerBaseTest, BlockAnalyzerPausedBeforePlayingShowsNothing) {
