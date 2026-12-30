@@ -34,7 +34,6 @@ class AudioDeviceLister {
 
   QString name() const { return name_; }
   const QStringList &outputs() const { return outputs_; }
-  void add_output(const QString &output) { outputs_.append(output); }
 
   virtual bool Initialize() = 0;
 

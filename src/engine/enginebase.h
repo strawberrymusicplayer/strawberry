@@ -127,15 +127,12 @@ class EngineBase : public QObject {
 
  public:
   bool volume_control() const { return volume_control_; }
-  bool volume_exponential() const { return volume_exponential_; }
   inline uint volume() const { return volume_; }
   inline bool is_muted() const { return muted_; }
 
   bool is_fadeout_enabled() const { return fadeout_enabled_; }
-  bool is_crossfade_enabled() const { return crossfade_enabled_; }
   bool is_autocrossfade_enabled() const { return autocrossfade_enabled_; }
   bool crossfade_same_album() const { return crossfade_same_album_; }
-  bool IsEqualizerEnabled() const { return equalizer_enabled_; }
 
   static const int kScopeSize = 1024;
 
@@ -152,7 +149,6 @@ class EngineBase : public QObject {
 
   void TrackEnded();
 
-  void StatusText(const QString &text);
   void Error(const QString &text);
 
   void FatalError();
@@ -187,7 +183,6 @@ class EngineBase : public QObject {
   double ebur128_loudness_normalizing_gain_db_;
   Scope scope_;
   bool buffering_;
-  bool equalizer_enabled_;
 
   QString output_;
   QVariant device_;

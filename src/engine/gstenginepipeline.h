@@ -143,7 +143,6 @@ class GstEnginePipeline : public QObject {
   GstState state() const;
   qint64 length() const;
   qint64 position() const;
-  qint64 segment_start() const { return segment_start_.load(); }
 
   bool is_buffering() const { return buffering_.load(); }
 
@@ -186,10 +185,8 @@ class GstEnginePipeline : public QObject {
   static GstPadProbeReturn UpstreamEventsProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstPadProbeReturn StreamStartProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstPadProbeReturn BufferProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
-  static GstPadProbeReturn PadProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static void ElementAddedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self);
   static void ElementRemovedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self);
-  static void PadAddedCallback(GstElement *element, GstPad *pad, gpointer self);
   static void SourceSetupCallback(GstElement *playbin, GstElement *source, gpointer self);
   static void PauseDecodebin3(GstElement *playbin);
   static void NotifyVolumeCallback(GstElement *element, GParamSpec *param_spec, gpointer self);
@@ -339,7 +336,6 @@ class GstEnginePipeline : public QObject {
 
   std::atomic<qint64> segment_start_;
   std::atomic<bool> segment_start_received_;
-  GstSegment last_playbin_segment_{};
 
   std::atomic<qint64> beginning_offset_nanosec_;
   std::atomic<qint64> end_offset_nanosec_;
@@ -410,10 +406,8 @@ class GstEnginePipeline : public QObject {
   std::optional<gulong> upstream_events_probe_cb_id_;
   std::optional<gulong> stream_start_probe_cb_id_;
   std::optional<gulong> buffer_probe_cb_id_;
-  std::optional<gulong> pad_probe_cb_id_;
   std::optional<gulong> element_added_cb_id_;
   std::optional<gulong> element_removed_cb_id_;
-  std::optional<gulong> pad_added_cb_id_;
   std::optional<gulong> notify_source_cb_id_;
   std::optional<gulong> about_to_finish_cb_id_;
   std::optional<gulong> notify_volume_cb_id_;
