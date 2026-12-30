@@ -43,6 +43,7 @@
 #include <QThreadPool>
 #include <QTimer>
 #include <QString>
+#include <QTimeLine>
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
@@ -117,6 +118,16 @@ class GstEngineTest {
   static bool FadingOutToPause(const GstEngine &engine) { return engine.fadeout_pause_pipeline_ != nullptr; }
   // Whether the pipeline is faded in when it's unpaused.
   static bool HasFadedOutToPause(const GstEngine &engine) { return engine.has_faded_out_to_pause_; }
+  // The volume of the fader, and whether it's fading in.
+  static double FaderVolume(const GstEngine &engine) {
+    gdouble volume = -1.0;
+    g_object_get(G_OBJECT(engine.current_pipeline_->volume_fading_), "volume", &volume, nullptr);
+    return volume;
+  }
+  static bool FadingIn(const GstEngine &engine) { return engine.current_pipeline_->fader_ && engine.current_pipeline_->fader_->direction() == QTimeLine::Forward; }
+  static void SetFadeoutPauseDuration(GstEngine &engine, const qint64 nanosec) { engine.fadeout_pause_duration_nanosec_ = nanosec; }
+  // Moves the fader to the time, like when it was running until then.
+  static void SetFaderTime(const GstEngine &engine, const int msec) { engine.current_pipeline_->fader_->setCurrentTime(msec); }
   // Finishes the fade out to pause like when the fader finished.
   static void FinishFadeoutPause(GstEngine &engine) { engine.FadeoutPauseFinished(); }
   static void SetNetworkSettings(GstEngine &engine, const bool strict_ssl_enabled, const QString &proxy_address, const QString &proxy_user, const QString &proxy_pass) {
@@ -1020,6 +1031,48 @@ TEST_F(GstEngineFadingTest, UnpauseAfterFadeOutToPauseFadesIn) {
   engine_->Unpause();
 
   EXPECT_FALSE(GstEngineTest::HasFadedOutToPause(*engine_));
+
+}
+
+// Regression test: resuming while the track faded out to pause was ignored, and the track was paused when it had faded out.
+TEST_F(GstEngineFadingTest, UnpauseDuringFadeOutToPauseFadesInAgain) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  GstEngineTest::SetFadeoutPauseDuration(*engine_, 10 * kNsecPerSec);
+  ASSERT_TRUE(Load());
+  GstEngineTest::SetPipelinePlaying(*engine_);
+
+  QList<EngineBase::State> states;
+  QObject::connect(&*engine_, &EngineBase::StateChanged, &*engine_, [&states](const EngineBase::State state) { states << state; });
+
+  // The state is paused right away, so the play and pause buttons and the media keys resume the track.
+  engine_->Pause();
+  ASSERT_TRUE(GstEngineTest::FadingOutToPause(*engine_));
+  EXPECT_EQ(EngineBase::State::Paused, engine_->state());
+
+  // Pausing again changes nothing.
+  engine_->Pause();
+  EXPECT_TRUE(GstEngineTest::FadingOutToPause(*engine_));
+
+  GstEngineTest::SetFaderTime(*engine_, 6000);
+  EXPECT_NEAR(0.6, GstEngineTest::FaderVolume(*engine_), 0.05);
+
+  engine_->Unpause();
+  EXPECT_FALSE(GstEngineTest::FadingOutToPause(*engine_));
+  EXPECT_FALSE(GstEngineTest::HasFadedOutToPause(*engine_));
+  EXPECT_TRUE(GstEngineTest::FadingIn(*engine_));
+  EXPECT_NEAR(0.6, GstEngineTest::FaderVolume(*engine_), 0.05);
+  EXPECT_EQ(EngineBase::State::Playing, engine_->state());
+
+  // It can be paused again while it fades in.
+  engine_->Pause();
+  EXPECT_TRUE(GstEngineTest::FadingOutToPause(*engine_));
+  EXPECT_FALSE(GstEngineTest::FadingIn(*engine_));
+  GstEngineTest::FinishFadeoutPause(*engine_);
+  EXPECT_FALSE(GstEngineTest::FadingOutToPause(*engine_));
+  EXPECT_TRUE(GstEngineTest::HasFadedOutToPause(*engine_));
+
+  EXPECT_EQ(QList<EngineBase::State>() << EngineBase::State::Paused << EngineBase::State::Playing << EngineBase::State::Paused, states);
 
 }
 

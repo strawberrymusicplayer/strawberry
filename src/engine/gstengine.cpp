@@ -182,6 +182,11 @@ EngineBase::State GstEngine::state() const {
     return State::Paused;
   }
 
+  // The track is still playing while it fades out to pause, but it was already paused, so unpausing resumes it.
+  if (current_pipeline_ && current_pipeline_ == fadeout_pause_pipeline_) {
+    return State::Paused;
+  }
+
   // Report playback that is waiting for the pipeline to preroll or the audio device to warm up as playing, so pausing pauses it, instead of unpausing it.
   if (current_pipeline_ && current_pipeline_->state() != GST_STATE_PLAYING && current_pipeline_->play_pending()) {
     return State::Playing;
@@ -460,9 +465,9 @@ void GstEngine::Pause() {
     else {
       current_pipeline_->SetState(GST_STATE_PAUSED);
       FinishFadeouts();
-      Q_EMIT StateChanged(State::Paused);
-      StopTimers();
     }
+    Q_EMIT StateChanged(State::Paused);
+    StopTimers();
   }
 
 }
@@ -477,6 +482,17 @@ void GstEngine::Unpause() {
     delayed_state_pause_ = false;
     ++pause_request_id_;
     Q_EMIT StateChanged(State::Playing);
+    return;
+  }
+
+  // Still fading out to pause, so fade in again from the current volume.
+  if (current_pipeline_ == fadeout_pause_pipeline_) {
+    StopFadeoutPause();
+    has_faded_out_to_pause_ = false;
+    current_pipeline_->StartFader(fadeout_pause_duration_nanosec_, QTimeLine::Forward, QEasingCurve::Linear, false);
+    ++pause_request_id_;
+    Q_EMIT StateChanged(State::Playing);
+    StartTimers();
     return;
   }
 
@@ -893,8 +909,6 @@ void GstEngine::FadeoutPauseFinished() {
 
   fadeout_pause_pipeline_->SetState(GST_STATE_PAUSED);
   FinishFadeouts();
-  Q_EMIT StateChanged(State::Paused);
-  StopTimers();
   has_faded_out_to_pause_ = true;
   fadeout_pause_pipeline_ = GstEnginePipelinePtr();
 
@@ -935,8 +949,8 @@ void GstEngine::PlayDone(const GstStateChangeReturn state_change_return, const b
 
   // A pause or unpause after the request to play already reported the state, and started or stopped the timers.
   if (report_state) {
-    // Paused before the pipeline finished starting, so playback is held until unpaused.
-    const bool paused = pause || current_pipeline_->paused_before_playing();
+    // Paused before the pipeline finished starting, so playback is held until unpaused, or still fading out to pause.
+    const bool paused = pause || current_pipeline_->paused_before_playing() || current_pipeline_ == fadeout_pause_pipeline_;
 
     if (!paused) {
       StartTimers();
