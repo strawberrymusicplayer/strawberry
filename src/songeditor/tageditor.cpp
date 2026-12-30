@@ -1069,6 +1069,10 @@ void TagEditor::Save() {
     const bool save_lyrics_tags = lyrics_changed && ref.current_.lyrics_storage_type() == Song::StorageType::Tag;
     const bool save_synced_lyrics_tags = synced_lyrics_changed && ref.current_.synced_lyrics_storage_type() == Song::StorageType::Tag;
 
+    // The explicit tag is written separately, so the other tags are not written again when only it was changed.
+    song_without_lyrics.set_explicit(ref.original_.is_explicit());
+    const bool save_explicit = ref.current_.is_explicit() != ref.original_.is_explicit();
+
     const bool save_tags = !song_without_lyrics.IsMetadataEqual(ref.original_) || save_lyrics_tags || save_synced_lyrics_tags;
     const bool save_rating = !ref.current_.IsRatingEqual(ref.original_);
     const bool save_playcount = ref.current_.playcount() == 0 && ref.current_.skipcount() == 0 && ref.current_.lastplayed() == -1 && !ref.current_.IsPlayStatisticsEqual(ref.original_);
@@ -1147,7 +1151,7 @@ void TagEditor::Save() {
       }
     }
 
-    if (save_tags || save_playcount || save_rating || save_embedded_cover) {
+    if (save_tags || save_explicit || save_playcount || save_rating || save_embedded_cover) {
       // For streaming tracks, skip tag writing since there's no local file.
       // The metadata will be applied directly to the playlist item in MainWindow::TagEditorAccepted.
       if (ref.current_.is_stream()) {
@@ -1200,7 +1204,7 @@ void TagEditor::Save() {
       if (save_tags) {
         save_tags_options |= TaggerClient::SaveOption::Tags;
       }
-      if (ref.current_.is_explicit() != ref.original_.is_explicit()) {
+      if (save_explicit) {
         save_tags_options |= TaggerClient::SaveOption::Explicit;
       }
       if (save_playcount) {
@@ -1249,7 +1253,7 @@ void TagEditor::Save() {
     }
 
     // Lyrics stored in the database or in an LRC file still need the collection to be updated when nothing was written to the tags.
-    if (!(save_tags || save_playcount || save_rating || save_embedded_cover) && (lyrics_changed || synced_lyrics_changed) && ref.current_.is_local_collection_song()) {
+    if (!(save_tags || save_explicit || save_playcount || save_rating || save_embedded_cover) && (lyrics_changed || synced_lyrics_changed) && ref.current_.is_local_collection_song()) {
       collection_songs_.insert(ref.current_.id(), ref.current_);
     }
 
