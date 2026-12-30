@@ -54,7 +54,7 @@ AnalyzerBase::AnalyzerBase(QWidget *parent, const uint scope_size)
       fht_(new FHT(scope_size)),
       engine_(nullptr),
       lastscope_(512),
-      paused_scope_(lastscope_),
+      analyzed_scope_(lastscope_),
       new_frame_(false),
       is_playing_(false),
       timeout_(kDefaultTimeout),
@@ -103,6 +103,14 @@ void AnalyzerBase::paintEvent(QPaintEvent *e) {
 
   switch (engine_->state()) {
     case EngineBase::State::Playing:{
+      is_playing_ = true;
+
+      // The widget is also painted between the frames, like when the window is resized, then the scope isn't used, since it continues with the next samples each time.
+      if (!new_frame_) {
+        analyze(p, analyzed_scope_, new_frame_);
+        break;
+      }
+
       const EngineBase::Scope &thescope = engine_->scope(timeout_);
       size_t i = 0;
 
@@ -114,20 +122,19 @@ void AnalyzerBase::paintEvent(QPaintEvent *e) {
         i += 2;
       }
 
-      is_playing_ = true;
       transform(lastscope_);
       analyze(p, lastscope_, new_frame_);
 
       // The scope can be resized by transform(), like to the bands shown by the analyzer, so it's kept as it was analyzed, before it's resized back for the next samples.
       // Otherwise the analyzer would be given the samples together with the bands while paused, and show the bands squeezed together.
-      paused_scope_ = lastscope_;
+      analyzed_scope_ = lastscope_;
       lastscope_.resize(static_cast<size_t>(fht_->size()));
 
       break;
     }
     case EngineBase::State::Paused:
       is_playing_ = false;
-      analyze(p, paused_scope_, new_frame_);
+      analyze(p, analyzed_scope_, new_frame_);
       break;
 
     default:

@@ -79,6 +79,14 @@ class TestEngine : public EngineBase {
 
   }
 
+  const Scope &scope(const int chunk_length) override {
+    Q_UNUSED(chunk_length)
+    ++scope_count;
+    return scope_;
+  }
+
+  int scope_count = 0;
+
   bool Init() override { return true; }
   State state() const override { return state_; }
   bool Play(const bool pause, const quint64 offset_nanosec) override {
@@ -174,6 +182,37 @@ void CheckPausedShowsLastSpectrum() {
 
 }
 
+// Regression test: the scope was also used when the analyzer was painted between the frames, like when the window is resized, which skipped samples, since the scope continues with the next samples each time.
+template <typename Analyzer>
+void CheckScopeIsOnlyUsedForNewFrames() {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  engine->SetSamples();
+
+  ScopeRecordingAnalyzer<Analyzer> analyzer;
+  analyzer.set_engine(engine);
+  analyzer.resize(400, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  engine->SetState(EngineBase::State::Playing);
+  analyzer.PaintFrame();
+  EXPECT_EQ(1, engine->scope_count);
+  const std::vector<float> frame_scope = analyzer.analyzed_scope;
+
+  for (int i = 0; i < 5; ++i) {
+    analyzer.repaint();
+  }
+  EXPECT_EQ(1, engine->scope_count);
+  // The analyzer is still given the scope of the last frame.
+  EXPECT_EQ(frame_scope, analyzer.analyzed_scope);
+
+  analyzer.PaintFrame();
+  EXPECT_EQ(2, engine->scope_count);
+  EXPECT_EQ(frame_scope, analyzer.analyzed_scope);
+
+}
+
 // Paused before playing, there's nothing to show.
 template <typename Analyzer>
 void CheckPausedBeforePlayingShowsNothing() {
@@ -203,6 +242,14 @@ TEST(AnalyzerBaseTest, BlockAnalyzerPausedShowsLastSpectrum) {
 
 TEST(AnalyzerBaseTest, BoomAnalyzerPausedShowsLastSpectrum) {
   CheckPausedShowsLastSpectrum<BoomAnalyzer>();
+}
+
+TEST(AnalyzerBaseTest, BlockAnalyzerScopeIsOnlyUsedForNewFrames) {
+  CheckScopeIsOnlyUsedForNewFrames<BlockAnalyzer>();
+}
+
+TEST(AnalyzerBaseTest, NyanCatAnalyzerScopeIsOnlyUsedForNewFrames) {
+  CheckScopeIsOnlyUsedForNewFrames<NyanCatAnalyzer>();
 }
 
 TEST(AnalyzerBaseTest, BlockAnalyzerPausedBeforePlayingShowsNothing) {
