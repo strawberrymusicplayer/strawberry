@@ -118,6 +118,7 @@ constexpr int kEqBandCount = EqualizerConstants::kBandCount;
 constexpr int kIgnoreBufferingNearEndSeconds = 5;
 constexpr int kMaxNextStreamWaitDelayMsec = 1000;
 constexpr int kQueueEmptyCheckIntervalMsec = 50;
+constexpr int kSectionEndToleranceMsec = 100;
 
 }  // namespace
 
@@ -242,6 +243,7 @@ GstEnginePipeline::GstEnginePipeline(QObject *parent)
       bufferprobe_(nullptr),
       logged_unsupported_analyzer_format_(false),
       about_to_finish_(false),
+      about_to_finish_length_nanosec_(0),
       gapless_transition_(false),
       finish_requested_(false),
       finished_(false),
@@ -1769,7 +1771,7 @@ GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProb
       instance->ignore_next_seek_ = true;
       Q_EMIT instance->EndOfStreamReached(instance->id(), true);
     }
-    else {
+    else if (!instance->NextUrlFollowsEndOfStream()) {
       // There's no next song
       Q_EMIT instance->EndOfStreamReached(instance->id(), false);
     }
@@ -1803,6 +1805,8 @@ void GstEnginePipeline::AboutToFinishCallback(GstPlayBin *playbin, gpointer self
     return;
   }
 
+  // With the next uri set, the length can be for the next stream.
+  instance->about_to_finish_length_nanosec_ = instance->length();
   instance->about_to_finish_ = true;
 
   // SetNextUrl is self-guarding: it CASes next_uri_set_ false→true so only one of any concurrent about-to-finish / PrepareNextUrl callers wins.
@@ -3882,6 +3886,18 @@ bool GstEnginePipeline::NextUrlContinuesCurrentUrl() const {
   QMutexLocker mutex_locker_next_url(&mutex_next_url_);
   const qint64 end_offset_nanosec = end_offset_nanosec_.load();
   return next_stream_url_.isValid() && next_stream_url_ == stream_url_ && end_offset_nanosec > 0 && next_beginning_offset_nanosec_.load() == end_offset_nanosec;
+
+}
+
+// Returns true when the current section ends at the end of the stream, and the next uri is set, so the stream is played to the end, and the next stream starts without a gap.
+// The end of the last section is the length of the file, which is rounded to milliseconds, so the stream can be a little longer.
+// Not when the next track starts later in its file, otherwise the start of the file is played before seeking.
+bool GstEnginePipeline::NextUrlFollowsEndOfStream() const {
+
+  if (!next_uri_set_.load() || EndingTrackBeforeNextUrl() || next_beginning_offset_nanosec_.load() > 0) return false;
+
+  const qint64 stream_length_nanosec = about_to_finish_length_nanosec_.load();
+  return stream_length_nanosec > 0 && stream_length_nanosec - end_offset_nanosec_.load() <= kSectionEndToleranceMsec * kNsecPerMsec;
 
 }
 

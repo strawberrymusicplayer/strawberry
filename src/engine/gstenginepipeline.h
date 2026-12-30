@@ -125,6 +125,7 @@ class GstEnginePipeline : public QObject {
   bool HasNextUrl() const;
   void RemoveNextUrlWithVideo(const QByteArray &gst_url);
   bool NextUrlContinuesCurrentUrl() const;
+  bool NextUrlFollowsEndOfStream() const;
   void PrepareNextUrl(const QUrl &media_url, const QUrl &stream_url, const QByteArray &gst_url, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec);
 
   void SetSourceDevice(const QString &device);
@@ -428,6 +429,7 @@ class GstEnginePipeline : public QObject {
 
   bool logged_unsupported_analyzer_format_;
   std::atomic<bool> about_to_finish_;
+  std::atomic<qint64> about_to_finish_length_nanosec_;
   std::atomic<bool> gapless_transition_;
   std::atomic<bool> finish_requested_;
   std::atomic<bool> finished_;

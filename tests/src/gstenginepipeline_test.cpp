@@ -335,6 +335,28 @@ class GstEnginePipelineTest {
     GstEnginePipeline::SourceSetupCallback(pipeline.pipeline_, source, &pipeline);
   }
 
+  // Sets the next URL like when the current section is the last one which is played from the file, which has the length.
+  static void SetNextUrlAfterSection(GstEnginePipeline &pipeline, const QUrl &url, const qint64 next_beginning_offset_nanosec, const qint64 end_offset_nanosec, const qint64 length_nanosec) {
+    pipeline.end_offset_nanosec_ = end_offset_nanosec;
+    pipeline.about_to_finish_length_nanosec_ = length_nanosec;
+    pipeline.PrepareNextUrl(url, url, url.toEncoded(), next_beginning_offset_nanosec, 0);
+    pipeline.next_uri_set_ = true;
+  }
+
+  // Passes a buffer which ends at the time to the buffer probe.
+  static void ProbeBufferUntil(GstEnginePipeline &pipeline, const qint64 end_nanosec) {
+    GstPad *pad = gst_pad_new("src", GST_PAD_SRC);
+    GstBuffer *buffer = gst_buffer_new();
+    GST_BUFFER_TIMESTAMP(buffer) = static_cast<GstClockTime>(end_nanosec) - 10 * GST_MSECOND;
+    GST_BUFFER_DURATION(buffer) = 10 * GST_MSECOND;
+    GstPadProbeInfo info {};
+    info.type = GST_PAD_PROBE_TYPE_BUFFER;
+    info.data = buffer;
+    GstEnginePipeline::BufferProbeCallback(pad, &info, &pipeline);
+    gst_buffer_unref(buffer);
+    gst_object_unref(pad);
+  }
+
   static QMutex *MutexNextUrl(GstEnginePipeline &pipeline) {
     return &pipeline.mutex_next_url_;
   }
@@ -2387,5 +2409,48 @@ TEST(GstEnginePipelineTest, NextUriIsNotSetAfterAboutToFinishWithPlaybin) {
     GstEnginePipelineTest::AboutToFinish(pipeline);
     EXPECT_TRUE(GstEnginePipelineTest::NextUriSet(pipeline));
   }
+
+}
+
+// Regression test: the change from the last section of a file to the next song wasn't gapless when the file was a fraction of a millisecond longer than the end of the section, which is rounded to milliseconds.
+TEST(GstEnginePipelineTest, LastSectionIsPlayedToEndOfStream) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+  const QUrl next_url(u"file:///next.wav"_s);
+  const qint64 end_offset_nanosec = 20 * kNsecPerSec;
+  const qint64 length_nanosec = end_offset_nanosec + 400000;
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, end_offset_nanosec, 0.0, error)) << error.toStdString();
+  int track_ended = 0;
+  QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&track_ended](const int pipeline_id, const bool has_next_track) {
+    Q_UNUSED(pipeline_id)
+    EXPECT_FALSE(has_next_track);
+    ++track_ended;
+  });
+
+  // The next song isn't set, so the section ends at its end.
+  GstEnginePipelineTest::ProbeBufferUntil(pipeline, length_nanosec);
+  EXPECT_EQ(1, track_ended);
+
+  // The next song starts when the stream ended.
+  GstEnginePipelineTest::SetNextUrlAfterSection(pipeline, next_url, 0, end_offset_nanosec, length_nanosec);
+  GstEnginePipelineTest::ProbeBufferUntil(pipeline, length_nanosec);
+  EXPECT_EQ(1, track_ended);
+
+  // The next song starts later in its file.
+  GstEnginePipelineTest::SetNextUrlAfterSection(pipeline, next_url, 5 * kNsecPerSec, end_offset_nanosec, length_nanosec);
+  GstEnginePipelineTest::ProbeBufferUntil(pipeline, length_nanosec);
+  EXPECT_EQ(2, track_ended);
+
+  // There is another section after the current section.
+  GstEnginePipelineTest::SetNextUrlAfterSection(pipeline, next_url, 0, end_offset_nanosec, end_offset_nanosec + 2 * kNsecPerSec);
+  GstEnginePipelineTest::ProbeBufferUntil(pipeline, length_nanosec);
+  EXPECT_EQ(3, track_ended);
 
 }
