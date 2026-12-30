@@ -3688,6 +3688,12 @@ void GstEnginePipeline::StartFader(const qint64 duration_nanosec, const QTimeLin
 
   const qint64 duration_msec = duration_nanosec / kNsecPerMsec;
 
+  // QTimeLine doesn't support a duration of 0, it keeps its default duration of a second then.
+  if (duration_msec <= 0) {
+    FinishFaderImmediately(direction, use_fudge_timer);
+    return;
+  }
+
   // If there's already another fader then start from the same time that one was already at.
   // That fader can also be one which is not running yet, like the fade-in of a track which is not playing yet when Next is pressed again, its volume is already applied, so starting from the beginning of this fade would make the track audible.
   qint64 start_time = direction == QTimeLine::Direction::Forward ? 0 : duration_msec;
@@ -3761,6 +3767,28 @@ void GstEnginePipeline::StartFader(const qint64 duration_nanosec, const QTimeLin
   if (pipeline_active_.load()) {
     fader->resume();
   }
+
+}
+
+// Applies the final volume without fading, it's still reported as finished, since the pipeline is paused or removed then.
+void GstEnginePipeline::FinishFaderImmediately(const QTimeLine::Direction direction, const bool use_fudge_timer) {
+
+  quint64 fader_generation = 0;
+  SharedPtr<QTimeLine> previous_fader;
+  {
+    // The reference to the outgoing timeline is dropped after the lock is released, for the same reason as in StartFader().
+    QMutexLocker l(&mutex_fader_);
+    previous_fader = fader_;
+    fader_.reset();
+    fader_use_fudge_timer_ = use_fudge_timer;
+    fader_generation = ++fader_generation_;
+  }
+
+  qLog(Debug) << "Pipeline" << id() << "fading" << (direction == QTimeLine::Direction::Forward ? "in" : "out") << "immediately";
+
+  SetFaderVolume(direction == QTimeLine::Direction::Forward ? 1.0 : 0.0);
+
+  ClearFaderState(fader_generation);
 
 }
 

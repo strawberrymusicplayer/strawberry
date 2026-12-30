@@ -251,6 +251,7 @@ class GstEnginePipeline : public QObject {
 
  private Q_SLOTS:
   void SetStateFinishedSlot(const GstState state, const GstStateChangeReturn state_change_return);
+  void FinishFaderImmediately(const QTimeLine::Direction direction, const bool use_fudge_timer);
   void SetFaderVolume(const qreal volume);
   void FaderTimelineStateChanged(const QTimeLine::State state);
   void FaderTimelineFinished();

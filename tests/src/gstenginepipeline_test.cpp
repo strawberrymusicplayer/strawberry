@@ -2034,6 +2034,42 @@ TEST(GstEnginePipelineTest, FaderContinuesFromFaderNotRunningYet) {
 
 }
 
+// Regression test: a fade duration of 0 is not supported by QTimeLine, which kept its default duration, so the track was faded in for a second.
+TEST(GstEnginePipelineTest, FadeWithoutDurationIsAppliedImmediately) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  ASSERT_TRUE(QFile::exists(res.fileName()));
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  pipeline.set_fading_enabled(true);
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  int finished = 0;
+  QObject::connect(&pipeline, &GstEnginePipeline::FaderFinished, &pipeline, [&finished]() { ++finished; });
+
+  GstEnginePipelineTest::StartFader(pipeline, 0, QTimeLine::Direction::Backward);
+  EXPECT_DOUBLE_EQ(0.0, GstEnginePipelineTest::FaderVolume(pipeline));
+  // It's still reported, the pipeline is paused or removed then.
+  EXPECT_EQ(0, finished);
+  EXPECT_TRUE(WaitFor([&finished]() { return finished > 0; }));
+
+  GstEnginePipelineTest::StartFader(pipeline, 0, QTimeLine::Direction::Forward);
+  EXPECT_DOUBLE_EQ(1.0, GstEnginePipelineTest::FaderVolume(pipeline));
+
+  // It replaces a fade which is not finished, that isn't reported anymore.
+  GstEnginePipelineTest::StartFader(pipeline, 2000, QTimeLine::Direction::Backward);
+  GstEnginePipelineTest::StartFader(pipeline, 0, QTimeLine::Direction::Backward);
+  EXPECT_DOUBLE_EQ(0.0, GstEnginePipelineTest::FaderVolume(pipeline));
+  QTest::qWait(600);
+  EXPECT_EQ(2, finished);
+  EXPECT_DOUBLE_EQ(0.0, GstEnginePipelineTest::FaderVolume(pipeline));
+
+}
+
 // The source-setup handler of the test, it tries to lock the next URL lock while the source of the next URI is set up.
 struct NextUrlSourceSetup {
   QMutex *mutex_next_url = nullptr;
