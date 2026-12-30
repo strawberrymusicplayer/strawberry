@@ -110,6 +110,8 @@ constexpr int GST_PLAY_FLAG_SOFT_VOLUME = 0x00000010;
 constexpr int kGstStateTimeoutNanosecs = 10000000;
 constexpr std::chrono::milliseconds kFaderFudgeMsec = 2000ms;
 constexpr std::chrono::milliseconds kFaderTimeoutMsec = 3000ms;
+constexpr qint64 kFadeoutPlayedMaxWaitMsec = 2000;
+constexpr qint64 kFadeoutPlayedIntervalMsec = 10;
 constexpr int kFaderUpdateIntervalMsec = 10;
 constexpr quint64 kFaderBufferDurationMsec = 5;
 
@@ -239,6 +241,7 @@ GstEnginePipeline::GstEnginePipeline(QObject *parent)
       fader_duration_nanosec_(0),
       fader_start_volume_(-1.0),
       applied_fader_volume_(1.0),
+      fadeout_end_running_time_(GST_CLOCK_TIME_NONE),
       pipeline_(nullptr),
       audiobin_(nullptr),
       audiosink_(nullptr),
@@ -3627,6 +3630,10 @@ bool GstEnginePipeline::Seek(const qint64 nanosec, const int expected_track_chan
   const bool success = gst_element_seek_simple(pipeline_, GST_FORMAT_TIME, GstSeekFlagsForPipeline(pipeline_), nanosec);
   if (success) {
     seek_base_time_ = base_time;
+    // The audio in the buffer of the audio device is dropped, and the running time starts from 0 again.
+    if (GST_CLOCK_TIME_IS_VALID(fadeout_end_running_time_.load())) {
+      fadeout_end_running_time_ = 0;
+    }
   }
   seek_section_locker.unlock();
 
@@ -4075,6 +4082,7 @@ void GstEnginePipeline::StartFader(const qint64 duration_nanosec, const QTimeLin
 
   StartFaderTimeout(fader_generation, interval_msec);
 
+  fadeout_end_running_time_ = GST_CLOCK_TIME_NONE;
   fader_duration_nanosec_ = duration_nanosec;
   if (old_fader) {
     SetFaderVolume(fader->currentValue());
@@ -4107,6 +4115,7 @@ void GstEnginePipeline::FinishFaderImmediately(const QTimeLine::Direction direct
 
   qLog(Debug) << "Pipeline" << id() << "fading" << (direction == QTimeLine::Direction::Forward ? "in" : "out") << "immediately";
 
+  fadeout_end_running_time_ = GST_CLOCK_TIME_NONE;
   ResetFaderVolume(direction == QTimeLine::Direction::Forward ? 1.0 : 0.0);
 
   ClearFaderState(fader_generation);
@@ -4148,6 +4157,7 @@ GstPadProbeReturn GstEnginePipeline::FaderProbeCallback(GstPad *pad, GstPadProbe
   const gsize max_frames = std::max(static_cast<gsize>(rate * kFaderBufferDurationMsec / 1000), static_cast<gsize>(1));
   if (frames <= max_frames) {
     instance->ApplyFaderVolume(static_cast<qint64>(gst_util_uint64_scale(frames, GST_SECOND, rate)));
+    instance->UpdateFadeoutEnd(pad, GST_BUFFER_PTS(buffer));
     return GST_PAD_PROBE_OK;
   }
 
@@ -4201,6 +4211,51 @@ void GstEnginePipeline::ApplyFaderVolume(const qint64 duration_nanosec) {
 
   applied_fader_volume_ = volume;
   g_object_set(G_OBJECT(volume_fading_), "volume", volume, nullptr);
+
+}
+
+// Stores when the first silent audio after a fade out is played.
+void GstEnginePipeline::UpdateFadeoutEnd(GstPad *pad, const GstClockTime timestamp) {
+
+  if (applied_fader_volume_ > 0.0) {
+    fadeout_end_running_time_ = GST_CLOCK_TIME_NONE;
+    return;
+  }
+
+  if (GST_CLOCK_TIME_IS_VALID(fadeout_end_running_time_.load())) return;
+
+  GstEvent *event = gst_pad_get_sticky_event(pad, GST_EVENT_SEGMENT, 0);
+  if (!event) return;
+  const GstSegment *segment = nullptr;
+  gst_event_parse_segment(event, &segment);
+  fadeout_end_running_time_ = gst_segment_to_running_time(segment, GST_FORMAT_TIME, timestamp);
+  gst_event_unref(event);
+
+}
+
+// Whether the fade out was played by the audio device, and is not only processed, the end of it can still be in the buffer of the audio device.
+// Also when it can't be played to the end, like when the track ends before it.
+bool GstEnginePipeline::IsFadeoutPlayed() const {
+
+  if (!volume_fading_ || fader_volume_.load() > 0.0 || state() != GST_STATE_PLAYING || buffering_.load()) return true;
+
+  const GstClockTime fadeout_end_running_time = fadeout_end_running_time_.load();
+  if (!GST_CLOCK_TIME_IS_VALID(fadeout_end_running_time)) {
+    GstPad *pad = gst_element_get_static_pad(volume_fading_, "sink");
+    if (!pad) return true;
+    GstEvent *event = gst_pad_get_sticky_event(pad, GST_EVENT_EOS, 0);
+    gst_object_unref(pad);
+    if (!event) return false;
+    gst_event_unref(event);
+    return true;
+  }
+
+  GstClock *clock = gst_element_get_clock(pipeline_);
+  if (!clock) return true;
+  const GstClockTime clock_time = gst_clock_get_time(clock);
+  gst_object_unref(clock);
+
+  return clock_time >= gst_element_get_base_time(pipeline_) + fadeout_end_running_time;
 
 }
 
@@ -4333,12 +4388,13 @@ void GstEnginePipeline::ClearFaderState(const quint64 fader_generation) {
 
   // Wait a little while longer before emitting the finished signal (and probably destroying the pipeline) to account for delays in the audio server/driver.
   // A single-shot timer per fudge delay, for the same reason as StartFaderTimeout(): a shared timer that is restarted cannot be cancelled reliably, because stopping it does not un-post a timeout that has already fired, and the pending timeout would then be handled as though it belonged to the schedule that replaced it.
-  QTimer::singleShot(use_fudge_timer ? kFaderFudgeMsec : 250ms, this, [this, fudge_generation]() { FaderFudgeFinished(fudge_generation); });
+  QTimer::singleShot(use_fudge_timer ? kFaderFudgeMsec : 250ms, this, [this, fudge_generation, use_fudge_timer]() { FaderFudgeFinished(fudge_generation, use_fudge_timer ? 0 : kFadeoutPlayedMaxWaitMsec); });
 
 }
 
 // Runs once the fudge delay after a fade has elapsed, and emits FaderFinished() unless the fade it was armed for has since been replaced or torn down. Scheduled as a functor for the same reason as FaderTimelineTimeout().
-void GstEnginePipeline::FaderFudgeFinished(const quint64 fader_generation) {
+// The pipeline can be paused when this is emitted, so it waits until the fade out was played, otherwise the end of it is cut off.
+void GstEnginePipeline::FaderFudgeFinished(const quint64 fader_generation, const qint64 max_wait_msec) {
 
   {
     QMutexLocker l(&mutex_fader_);
@@ -4347,6 +4403,11 @@ void GstEnginePipeline::FaderFudgeFinished(const quint64 fader_generation) {
       qLog(Debug) << "Pipeline" << id() << "ignoring fudge for superseded fade";
       return;
     }
+  }
+
+  if (max_wait_msec > 0 && !IsFadeoutPlayed()) {
+    QTimer::singleShot(std::chrono::milliseconds(kFadeoutPlayedIntervalMsec), Qt::PreciseTimer, this, [this, fader_generation, max_wait_msec]() { FaderFudgeFinished(fader_generation, max_wait_msec - kFadeoutPlayedIntervalMsec); });
+    return;
   }
 
   qLog(Debug) << "Pipeline" << id() << "fading fudge finished";

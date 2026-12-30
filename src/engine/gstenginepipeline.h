@@ -248,7 +248,7 @@ class GstEnginePipeline : public QObject {
   void ClearFaderState(const quint64 fader_generation);
   void StartFaderTimeout(const quint64 fader_generation, const qint64 interval_msec);
   void FaderTimelineTimeout(const quint64 fader_generation);
-  void FaderFudgeFinished(const quint64 fader_generation);
+  void FaderFudgeFinished(const quint64 fader_generation, const qint64 max_wait_msec);
 
   void ProcessPendingSeek(const GstState state);
   void SetPendingSeek(const qint64 nanosec, const int expected_track_changes);
@@ -269,6 +269,8 @@ class GstEnginePipeline : public QObject {
   void SetFaderVolume(const qreal volume);
   void ResetFaderVolume(const qreal volume);
   bool IsFaderVolumeChanging() const;
+  void UpdateFadeoutEnd(GstPad *pad, const GstClockTime timestamp);
+  bool IsFadeoutPlayed() const;
   void ApplyFaderVolume(const qint64 duration_nanosec);
   void FaderTimelineStateChanged(const QTimeLine::State state);
   void FaderTimelineFinished();
@@ -426,6 +428,7 @@ class GstEnginePipeline : public QObject {
   std::atomic<qint64> fader_duration_nanosec_;
   std::atomic<double> fader_start_volume_;
   double applied_fader_volume_;
+  std::atomic<GstClockTime> fadeout_end_running_time_;
   mutable QMutex mutex_fader_;
 
   GstElement *pipeline_;

@@ -370,6 +370,10 @@ class GstEnginePipelineTest {
     g_object_set(G_OBJECT(pipeline.audiosink_), "sync", TRUE, nullptr);
   }
 
+  static void SetSinkBufferTime(GstEnginePipeline &pipeline, const qint64 msec) {
+    g_object_set(G_OBJECT(pipeline.audiosink_), "buffer-time", static_cast<gint64>(msec * 1000), nullptr);
+  }
+
   static void SetupSource(GstEnginePipeline &pipeline, GstElement *source) {
     GstEnginePipeline::SourceSetupCallback(pipeline.pipeline_, source, &pipeline);
   }
@@ -3126,6 +3130,109 @@ TEST(GstEnginePipelineTest, ShortFadeIsSmooth) {
   // Nothing is lost when the buffers are split.
   EXPECT_EQ(static_cast<quint64>(kFrames), sink_steps.frames);
   EXPECT_LT(timestamps.max_difference, 5 * GST_MSECOND);
+
+}
+
+namespace {
+
+// The last sample which was played by the audio sink of the test.
+std::atomic<int> g_last_played_sample = 0;
+
+gboolean TestAudioSinkOpen(GstAudioSink *sink) {
+  Q_UNUSED(sink)
+  return TRUE;
+}
+
+gboolean TestAudioSinkPrepare(GstAudioSink *sink, GstAudioRingBufferSpec *spec) {
+  Q_UNUSED(sink)
+  Q_UNUSED(spec)
+  return TRUE;
+}
+
+// Plays the samples in real time.
+gint TestAudioSinkWrite(GstAudioSink *sink, gpointer data, guint length) {
+  Q_UNUSED(sink)
+  const guint frames = length / 2;
+  QThread::usleep(static_cast<unsigned long>(frames) * 1000000UL / 44100UL);
+  g_last_played_sample = std::abs(static_cast<int>(static_cast<const gint16*>(data)[frames - 1]));
+  return static_cast<gint>(length);
+}
+
+guint TestAudioSinkDelay(GstAudioSink *sink) {
+  Q_UNUSED(sink)
+  return 0;
+}
+
+void TestAudioSinkReset(GstAudioSink *sink) {
+  Q_UNUSED(sink)
+}
+
+void TestAudioSinkClassInit(gpointer klass, gpointer class_data) {
+  Q_UNUSED(class_data)
+  GstAudioSinkClass *audio_sink_class = GST_AUDIO_SINK_CLASS(klass);
+  audio_sink_class->open = TestAudioSinkOpen;
+  audio_sink_class->close = TestAudioSinkOpen;
+  audio_sink_class->prepare = TestAudioSinkPrepare;
+  audio_sink_class->unprepare = TestAudioSinkOpen;
+  audio_sink_class->write = TestAudioSinkWrite;
+  audio_sink_class->delay = TestAudioSinkDelay;
+  audio_sink_class->reset = TestAudioSinkReset;
+  GstElementClass *element_class = GST_ELEMENT_CLASS(klass);
+  gst_element_class_set_static_metadata(element_class, "Test audio sink", "Sink/Audio", "Plays the audio in real time", "Strawberry");
+  GstCaps *caps = gst_caps_from_string("audio/x-raw, format = (string) S16LE, layout = (string) interleaved, rate = (int) 44100, channels = (int) 1");
+  gst_element_class_add_pad_template(element_class, gst_pad_template_new("sink", GST_PAD_SINK, GST_PAD_ALWAYS, caps));
+  gst_caps_unref(caps);
+}
+
+}  // namespace
+
+// Regression test: a short fade out, like when pausing while the track is fading in, finished before it was played by the audio device, so the track was cut off instead.
+TEST(GstEnginePipelineTest, FadeoutIsPlayedBeforeItFinishes) {
+
+  InitializeGStreamer();
+
+  static const GType type = g_type_register_static_simple(GST_TYPE_AUDIO_SINK, "StrawberryTestAudioSink", sizeof(GstAudioSinkClass), TestAudioSinkClassInit, sizeof(GstAudioSink), nullptr, static_cast<GTypeFlags>(0));
+  ASSERT_TRUE(gst_element_register(nullptr, "strawberrytestaudiosink", GST_RANK_NONE, type));
+
+  constexpr quint32 kRate = 44100;
+  constexpr quint32 kFrames = kRate * 6;
+
+  // Six seconds with the same level.
+  QTemporaryFile file;
+  ASSERT_TRUE(file.open());
+  QDataStream stream(&file);
+  stream.setByteOrder(QDataStream::LittleEndian);
+  constexpr quint32 kDataSize = kFrames * 2;
+  stream.writeRawData("RIFF", 4);
+  stream << static_cast<quint32>(36 + kDataSize);
+  stream.writeRawData("WAVEfmt ", 8);
+  stream << static_cast<quint32>(16) << static_cast<quint16>(1) << static_cast<quint16>(1) << kRate << static_cast<quint32>(kRate * 2) << static_cast<quint16>(2) << static_cast<quint16>(16);
+  stream.writeRawData("data", 4);
+  stream << kDataSize;
+  for (quint32 i = 0; i < kFrames; ++i) {
+    stream << static_cast<qint16>(8000);
+  }
+  file.close();
+  const QUrl url = QUrl::fromLocalFile(file.fileName());
+
+  g_last_played_sample = 0;
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"strawberrytestaudiosink"_s, QVariant());
+  pipeline.set_device_warmup_duration_ms(0, 0);
+  pipeline.set_fading_enabled(true);
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  // More than the time which is always waited after a fade.
+  GstEnginePipelineTest::SetSinkBufferTime(pipeline, 1000);
+  bool faded = false;
+  QObject::connect(&pipeline, &GstEnginePipeline::FaderFinished, &pipeline, [&faded]() { faded = true; });
+
+  pipeline.Play(false, 0);
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.position() > kNsecPerSec; }));
+  EXPECT_NEAR(8000, g_last_played_sample, 10);
+  GstEnginePipelineTest::StartFader(pipeline, 30, QTimeLine::Direction::Backward);
+  ASSERT_TRUE(WaitFor([&faded]() { return faded; }));
+  EXPECT_LT(g_last_played_sample, 100);
 
 }
 
