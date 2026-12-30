@@ -193,8 +193,9 @@ void BlockAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame) {
     for (y = 0; y < rows_ && scope_[static_cast<quint64>(x)] < yscale_.at(y); ++y);
 
     // This is opposite to what you'd think, higher than y means the bar is lower than y (physically)
+    // The bar falls slowly, but not below the spectrum.
     if (static_cast<double>(y) > store_.at(x)) {
-      store_[x] += step_;
+      store_[x] = std::min(store_.at(x) + step_, static_cast<double>(y));
       y = static_cast<int>(store_.value(x));
     }
     else {

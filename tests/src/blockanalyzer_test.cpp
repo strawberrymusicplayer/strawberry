@@ -25,7 +25,10 @@
 
 #include <QColor>
 #include <QImage>
+#include <QList>
 #include <QPainter>
+#include <QPalette>
+#include <QSet>
 #include <QTest>
 
 #include "analyzer/blockanalyzer.h"
@@ -44,6 +47,19 @@ class TestBlockAnalyzer : public BlockAnalyzer {
     analyze(painter, std::vector<float>(128, value), true);
     painter.end();
     return image;
+
+  }
+
+  // The row of the top of the first bar, which has the color of the top bar.
+  int FirstBarRow(const QImage &image) const {
+
+    const QColor top_bar_color = EnsureContrast(palette().color(QPalette::Active, QPalette::Window), palette().color(QPalette::Active, QPalette::Highlight));
+    const int rows = (height() + 1) / 3;
+    for (int row = 0; row < rows; ++row) {
+      if (image.pixel(1, row * 3) == top_bar_color.rgb()) return row;
+    }
+
+    return rows;
 
   }
 
@@ -99,6 +115,37 @@ TEST(BlockAnalyzerTest, EnsureContrastKeepsColorWithEnoughContrast) {
   const QColor fg = QColor::fromHsv(200, 150, 250);
 
   EXPECT_EQ(fg, BlockAnalyzer::EnsureContrast(QColor::fromHsv(200, 150, 30), fg));
+
+}
+
+// Regression test: a bar moved more than one row for each frame with a low framerate, so it could fall one row below the spectrum, and went up again with the next frame.
+TEST(BlockAnalyzerTest, BarDoesNotFallBelowSpectrum) {
+
+  for (const int framerate : { 20, 25, 30, 60 }) {
+    TestBlockAnalyzer analyzer;
+    analyzer.ChangeTimeout(1000 / framerate);
+    analyzer.resize(200, 59);
+    analyzer.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+    analyzer.framerateChanged();
+
+    // The bar falls from the top to each of the rows.
+    QSet<int> spectrum_rows;
+    for (int i = 0; i < 100; ++i) {
+      SCOPED_TRACE(testing::Message() << "Framerate " << framerate << " value " << i);
+      const float value = static_cast<float>(i) / 100.0F;
+      ASSERT_EQ(0, analyzer.FirstBarRow(analyzer.DrawFrame(1.0F)));
+      QList<int> rows;
+      for (int frame = 0; frame < 40; ++frame) {
+        rows << analyzer.FirstBarRow(analyzer.DrawFrame(value));
+      }
+      for (int frame = 1; frame < rows.count(); ++frame) {
+        ASSERT_GE(rows.at(frame), rows.at(frame - 1)) << "Frame " << frame;
+      }
+      spectrum_rows << rows.last();
+    }
+    EXPECT_GT(spectrum_rows.count(), 15);
+  }
 
 }
 
