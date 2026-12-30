@@ -240,7 +240,7 @@ TEST(SongTest, InitArtManualFindsCoverOfDisc) {
   const QString image_cache_dir = Song::ImageCacheDir(Song::Source::LocalFile);
   ASSERT_TRUE(QDir().mkpath(image_cache_dir));
 
-  const auto cover_path = [&image_cache_dir](const int disc) {
+  const auto cover_path = [&image_cache_dir](const int disc) -> QString {
     return image_cache_dir + u"/"_s + QString::fromLatin1(CoverUtils::Sha1CoverHash(u"Artist"_s, u"Album"_s, disc).toHex()) + u".jpg"_s;
   };
 

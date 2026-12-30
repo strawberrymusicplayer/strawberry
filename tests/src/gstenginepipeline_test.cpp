@@ -1050,9 +1050,14 @@ TEST(GstEnginePipelineTest, MissingPluginForNextTrackIsIgnored) {
 
   InitializeGStreamer();
 
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
   const QUrl next_url(u"https://example.test/next"_s);
 
   GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
   GstEnginePipelineTest::SetPipelineActive(pipeline, true);
   int errors = 0;
   QObject::connect(&pipeline, &GstEnginePipeline::Error, &pipeline, [&errors]() { ++errors; });
@@ -1197,6 +1202,8 @@ TEST(GstEnginePipelineTest, LateNextStreamIsBufferedAfterCurrentTrack) {
   QObject::connect(&pipeline, &GstEnginePipeline::BufferingStarted, &pipeline, [&buffering_started]() { ++buffering_started; });
   QObject::connect(&pipeline, &GstEnginePipeline::BufferingFinished, &pipeline, [&buffering_finished]() { ++buffering_finished; });
 
+  // With playbin, playback is only paused for the next stream while the audio sink is playing.
+  GstEnginePipelineTest::SetAudioSinkState(pipeline, GST_STATE_PLAYING);
   GstEnginePipelineTest::SetNextUrlWhenAboutToFinish(pipeline, url);
   GstEnginePipelineTest::DispatchBuffering(pipeline, 0);
   EXPECT_TRUE(WaitFor([&buffering_started]() { return buffering_started == 1; }));
@@ -1206,6 +1213,8 @@ TEST(GstEnginePipelineTest, LateNextStreamIsBufferedAfterCurrentTrack) {
   GstEnginePipelineTest::DispatchBuffering(pipeline, 100);
   EXPECT_EQ(1, buffering_started);
   EXPECT_EQ(1, buffering_finished);
+
+  GstEnginePipelineTest::SetAudioSinkState(pipeline, GST_STATE_NULL);
 
 }
 
