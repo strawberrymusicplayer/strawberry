@@ -866,6 +866,48 @@ TEST_F(PlayerTest, TrackEndedChangesTrackAfterLoadFinished) {
 
 }
 
+// Regression test: when the track ended while it was fading out to pause, the next track started playing, although playback was paused.
+TEST_F(PlayerTest, NextTrackStartsPausedWhenTrackEndedWhilePaused) {
+
+  const SharedPtr<TestEngine> engine = UseTestEngine();
+
+  for (const bool paused : {true, false}) {
+    SCOPED_TRACE(paused);
+    PlayTrackLoadingAsynchronously(0);
+    LoadSucceeded(QUrl(u"test:first"_s), QUrl(u"https://example.com/first"_s));
+    EngineStateChanged(EngineBase::State::Playing);
+    if (paused) {
+      player_->Pause();
+      EngineStateChanged(EngineBase::State::Paused);
+    }
+
+    // The pipeline is removed when the track ended.
+    engine->current_state = EngineBase::State::Empty;
+    TrackEnded();
+    EXPECT_EQ(1, playlist_manager_->active()->current_row());
+    SecondTrackLoaded();
+    EXPECT_EQ(QUrl(u"https://example.com/second"_s), engine->played_urls.last());
+    EXPECT_EQ(paused, engine->played_paused);
+  }
+
+}
+
+// The next track can still be resumed while it's loading.
+TEST_F(PlayerTest, NextTrackPlaysWhenResumedWhileLoadingAfterTrackEndedWhilePaused) {
+
+  const SharedPtr<TestEngine> engine = UseTestEngine();
+  PlayTrackLoadingAsynchronously(0);
+  LoadSucceeded(QUrl(u"test:first"_s), QUrl(u"https://example.com/first"_s));
+  EngineStateChanged(EngineBase::State::Paused);
+  engine->current_state = EngineBase::State::Empty;
+  TrackEnded();
+
+  player_->PlayPause();
+  SecondTrackLoaded();
+  EXPECT_FALSE(engine->played_paused);
+
+}
+
 // Regression test: when the next track was the same track, the URL loaded for preloading it was taken as the URL for the current track, so the current track was played again from the start each time it was about to end, and the next track was never played.
 TEST_F(PlayerTest, PreloadsNextTrackWithSameUrl) {
 
@@ -1302,6 +1344,15 @@ TEST_F(PlayerTest, NextWaitsForTracksOfDynamicPlaylist) {
     EXPECT_EQ(4, playlist->dynamic_future_length());
   }
   EXPECT_EQ(0, spy_finished.count());
+
+  // The next track starts paused when the track ended while paused.
+  remove_upcoming();
+  if (HasFatalFailure()) return;
+  EngineStateChanged(EngineBase::State::Paused);
+  TrackEnded();
+  EXPECT_TRUE(QTest::qWaitFor([playlist]() { return playlist->current_row() != -1; }, 5000));
+  EXPECT_TRUE(PlaysPaused());
+  EngineStateChanged(EngineBase::State::Playing);
 
   // Stopping while waiting doesn't start the next track.
   remove_upcoming();

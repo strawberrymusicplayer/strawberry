@@ -111,7 +111,8 @@ Player::Player(const SharedPtr<TaskManager> task_manager, const SharedPtr<UrlHan
       play_end_sec_(0),
       playing_start_position_(-1),
       next_item_change_(EngineBase::TrackChangeType::First),
-      next_item_autoscroll_(Playlist::AutoScroll::Maybe) {
+      next_item_autoscroll_(Playlist::AutoScroll::Maybe),
+      next_item_pause_(false) {
 
   setObjectName(QLatin1String(QObject::metaObject()->className()));
 
@@ -380,7 +381,7 @@ void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
 
     case UrlHandler::LoadResult::Type::NoMoreTracks:
       qLog(Debug) << "URL handler for" << result.media_url_ << "said no more tracks" << is_current;
-      if (is_current) NextItem(stream_change_type_, autoscroll_);
+      if (is_current) NextItem(stream_change_type_, autoscroll_, pause_);
       break;
 
     case UrlHandler::LoadResult::Type::TrackAvailable:{
@@ -501,19 +502,19 @@ void Player::TrackPositionChanged(const int position) {
 
 }
 
-void Player::NextInternal(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll) {
+void Player::NextInternal(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll, const bool pause) {
 
   pause_time_ = QDateTime();
   play_offset_nanosec_ = 0;
 
   if (HandleStopAfter(autoscroll)) return;
 
-  NextItem(change, autoscroll);
+  NextItem(change, autoscroll, pause);
 
 }
 
 // Play the next item on the playlist - disregarding radio stations like last.fm that might have more tracks.
-void Player::NextItem(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll) {
+void Player::NextItem(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll, const bool pause) {
 
   pause_time_ = QDateTime();
   play_offset_nanosec_ = 0;
@@ -548,6 +549,7 @@ void Player::NextItem(const EngineBase::TrackChangeFlags change, const Playlist:
     next_item_playlist_ = active_playlist;
     next_item_change_ = change;
     next_item_autoscroll_ = autoscroll;
+    next_item_pause_ = pause;
     // The items are inserted right after the signal.
     QObject::connect(active_playlist, &Playlist::DynamicItemsGenerated, this, &Player::DynamicItemsGenerated, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
     return;
@@ -560,7 +562,7 @@ void Player::NextItem(const EngineBase::TrackChangeFlags change, const Playlist:
     return;
   }
 
-  PlayAt(i, false, 0, change, autoscroll, false, true);
+  PlayAt(i, pause, 0, change, autoscroll, false, true);
 
 }
 
@@ -574,7 +576,7 @@ void Player::DynamicItemsGenerated() {
   if (!is_active) return;
 
   // Stops if there is still no next track, or waits again if more items are generated.
-  NextItem(next_item_change_, next_item_autoscroll_);
+  NextItem(next_item_change_, next_item_autoscroll_, next_item_pause_);
 
 }
 
@@ -675,6 +677,7 @@ bool Player::HandleStopAfter(const Playlist::AutoScroll autoscroll) {
 
 }
 
+// The track can end while it fades out to pause, playback was already paused then, so the next track starts paused.
 void Player::TrackEnded() {
 
   // It's the previous track which ended, the current track starts when it's loaded.
@@ -689,7 +692,7 @@ void Player::TrackEnded() {
 
   if (HandleStopAfter(Playlist::AutoScroll::Maybe)) return;
 
-  NextInternal(EngineBase::TrackChangeType::Auto, Playlist::AutoScroll::Maybe);
+  NextInternal(EngineBase::TrackChangeType::Auto, Playlist::AutoScroll::Maybe, last_state_ == EngineBase::State::Paused);
 
 }
 

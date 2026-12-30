@@ -131,10 +131,10 @@ class Player : public PlayerInterface {
   void EngineMetadataReceived(const EngineMetadata &engine_metadata);
   void TrackAboutToEnd();
   void TrackEnded();
-  void NextItem(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll);
+  void NextItem(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll, const bool pause = false);
   void PreviousItem(const EngineBase::TrackChangeFlags change);
 
-  void NextInternal(const EngineBase::TrackChangeFlags, const Playlist::AutoScroll autoscroll);
+  void NextInternal(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll, const bool pause = false);
   void PlayActivePlaylist(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll);
   void PlayPlaylistInternal(const EngineBase::TrackChangeFlags, const Playlist::AutoScroll autoscroll, const QString &playlist_name);
 
@@ -205,6 +205,7 @@ class Player : public PlayerInterface {
   QPointer<Playlist> next_item_playlist_;
   EngineBase::TrackChangeFlags next_item_change_;
   Playlist::AutoScroll next_item_autoscroll_;
+  bool next_item_pause_;
 };
 
 #endif  // PLAYER_H
