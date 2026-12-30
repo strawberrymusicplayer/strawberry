@@ -41,6 +41,7 @@
 #include <QJsonArray>
 #include <QScopeGuard>
 #include <QEvent>
+#include <QPalette>
 #include <QTimeLine>
 #include <QTest>
 
@@ -155,6 +156,48 @@ TEST_F(ContextViewTest, ExplicitIconIsShownWhenEnabled) {
   song.set_explicit(false);
   context_view_.SongChanged(song);
   EXPECT_FALSE(has_icon());
+
+}
+
+// Regression test: the icon was created with the color of the text before the palette of the text changed.
+TEST_F(ContextViewTest, ExplicitIconHasColorOfTextAfterPaletteChange) {
+
+  const auto restore_settings = qScopeGuard([]() { Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup)); });
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kShowExplicit, true);
+    s.endGroup();
+  }
+
+  Song song = SongWithUrl(u"file:///explicit.flac"_s);
+  song.set_title(u"Title"_s);
+  song.set_explicit(true);
+  context_view_.ReloadSettings();
+  context_view_.SongChanged(song);
+
+  const auto icon = [this]() {
+    const QList<ResizableTextEdit*> textedits = context_view_.findChildren<ResizableTextEdit*>();
+    for (ResizableTextEdit *textedit : textedits) {
+      const QString html = textedit->toHtml();
+      const qsizetype start = html.indexOf("<img "_L1);
+      if (start != -1) return html.mid(start, html.indexOf(u'>', start) - start);
+    }
+    return QString();
+  };
+
+  const QString icon_before = icon();
+  EXPECT_FALSE(icon_before.isEmpty());
+
+  QPalette palette = context_view_.palette();
+  palette.setColor(QPalette::Text, Qt::red);
+  context_view_.setPalette(palette);
+  const QString icon_after = icon();
+  EXPECT_NE(icon_before, icon_after);
+
+  // Creates the icon again with the current color.
+  context_view_.ReloadSettings();
+  EXPECT_EQ(icon(), icon_after);
 
 }
 
