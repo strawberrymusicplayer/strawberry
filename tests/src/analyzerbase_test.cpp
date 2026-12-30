@@ -75,6 +75,9 @@ class TestEngine : public EngineBase {
 
   }
 
+  // Sets the same level for all samples.
+  void SetLevel(const int16_t level) { scope_.assign(4096, level); }
+
   // Sets interleaved stereo samples with one tone, with the frequency as a part of the highest frequency.
   void SetTone(const double frequency, const double amplitude = 3000.0) {
 
@@ -595,6 +598,36 @@ TEST(AnalyzerBaseTest, SonogramAnalyzerKeptWhenPaletteChanges) {
 
 TEST(AnalyzerBaseTest, WaveRubberAnalyzerWaveKeptWhenPaletteChanges) {
   CheckPictureKeptWhenPaletteChanges<WaveRubberAnalyzer>();
+}
+
+// Regression test: the wave started in the middle instead of at the first sample, so there was a line from the middle to the first sample at the left edge.
+TEST(AnalyzerBaseTest, WaveRubberAnalyzerWaveStartsAtFirstSample) {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  engine->SetState(EngineBase::State::Playing);
+  ScopeRecordingAnalyzer<WaveRubberAnalyzer> analyzer;
+  analyzer.set_engine(engine);
+  analyzer.resize(1024, 81);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+  const QRgb window_color = analyzer.palette().color(QPalette::Window).rgb();
+
+  for (const int level : { 30000, 0, -30000 }) {
+    SCOPED_TRACE(level);
+    engine->SetLevel(static_cast<int16_t>(level));
+    analyzer.PaintFrame();
+
+    // The wave is a flat line, also in the first column.
+    const QImage image = analyzer.grab().toImage();
+    const int device_pixel_ratio = static_cast<int>(analyzer.devicePixelRatioF());
+    const int line_y = static_cast<int>(40.0 - (level / 32768.0 * 40.0));
+    for (const int x : { 0, 1, 2, 500, 1000 }) {
+      for (int y = 0; y < analyzer.height(); ++y) {
+        EXPECT_EQ(y == line_y, image.pixel(x * device_pixel_ratio, y * device_pixel_ratio) != window_color) << "Column " << x << " row " << y;
+      }
+    }
+  }
+
 }
 
 // Regression test: the wave only used half of the height with the highest level.

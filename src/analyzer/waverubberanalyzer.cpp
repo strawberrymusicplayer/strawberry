@@ -87,7 +87,7 @@ void WaveRubberAnalyzer::DrawCanvas(const Scope &s) {
   const size_t num_samples = static_cast<size_t>(s.size());
 
   const float x_scale = static_cast<float>(width()) / static_cast<float>(num_samples);
-  int prev_y = static_cast<int>(mid_y);
+  int prev_y = 0;
 
   // Draw the waveform
   for (size_t i = 0; i < num_samples; ++i) {
@@ -101,6 +101,11 @@ void WaveRubberAnalyzer::DrawCanvas(const Scope &s) {
 
     const int x = static_cast<int>(static_cast<float>(i) * x_scale);
     const int y = static_cast<int>(mid_y - (s[i] * mid_y));
+
+    // The wave starts at the first sample, otherwise there would be a line from the middle to it.
+    if (i == 0) {
+      prev_y = y;
+    }
 
     canvas_painter.drawLine(x, prev_y, static_cast<int>(static_cast<float>(x) + x_scale), y);  // Draw
     prev_y = y;
