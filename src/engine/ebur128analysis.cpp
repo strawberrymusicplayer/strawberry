@@ -322,6 +322,7 @@ void EBUR128State::AddFrames(const char *data, size_t size) {
 
 }
 
+// The loudness is negative infinity when nothing is louder than -70 LUFS, or when the song is shorter than 400 ms, then there is nothing to normalize.
 std::optional<EBUR128Measures> EBUR128State::Finalize(EBUR128State &&state) {
 
   ebur128_state *ebur128 = &*state.st;
@@ -337,6 +338,10 @@ std::optional<EBUR128Measures> EBUR128State::Finalize(EBUR128State &&state) {
   ebur_error = ebur128_loudness_range(ebur128, &out);
   Q_ASSERT(ebur_error == EBUR128_SUCCESS);
   result.range_lu = out;
+
+  if (!std::isfinite(*result.loudness_lufs) || !std::isfinite(*result.range_lu)) {
+    return std::nullopt;
+  }
 
   return result;
 
@@ -539,6 +544,10 @@ std::optional<EBUR128Measures> EBUR128AnalysisImpl::Compute(const Song &song) {
   if (!hadError && impl.state) {
     // Generate loudness characteristics from sampled data.
     result = EBUR128State::Finalize(std::move(impl.state.value()));
+
+    if (!result) {
+      qLog(Debug) << "The loudness of" << song.url() << "can't be measured, it's too short or too quiet";
+    }
 
     const qint64 finalize_time = time.elapsed();
 

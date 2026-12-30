@@ -1697,14 +1697,21 @@ void Song::InitFromQuery(const QSqlRecord &r, const bool reliable_metadata, cons
   d->samplerate_ = SqlHelper::ValueToInt(r, ColumnIndex(u"samplerate"_s) + col);
   d->bitdepth_ = SqlHelper::ValueToInt(r, ColumnIndex(u"bitdepth"_s) + col);
   if (!r.value(ColumnIndex(u"ebur128_integrated_loudness_lufs"_s) + col).isNull()) {
-    d->ebur128_integrated_loudness_lufs_ = r.value(ColumnIndex(u"ebur128_integrated_loudness_lufs"_s) + col).toDouble();
+    const double ebur128_integrated_loudness_lufs = r.value(ColumnIndex(u"ebur128_integrated_loudness_lufs"_s) + col).toDouble();
+    // Songs which were too short or too quiet to be measured were stored with an infinite loudness.
+    if (std::isfinite(ebur128_integrated_loudness_lufs)) {
+      d->ebur128_integrated_loudness_lufs_ = ebur128_integrated_loudness_lufs;
+    }
+    else {
+      d->ebur128_analysis_failed_ = true;
+    }
   }
   if (!r.value(ColumnIndex(u"ebur128_loudness_range_lu"_s) + col).isNull()) {
     const double ebur128_loudness_range_lu = r.value(ColumnIndex(u"ebur128_loudness_range_lu"_s) + col).toDouble();
     if (ebur128_loudness_range_lu < 0.0) {
       d->ebur128_analysis_failed_ = true;
     }
-    else {
+    else if (!d->ebur128_analysis_failed_) {
       d->ebur128_loudness_range_lu_ = ebur128_loudness_range_lu;
     }
   }

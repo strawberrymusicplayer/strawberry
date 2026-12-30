@@ -18,6 +18,7 @@
  */
 
 #include <atomic>
+#include <limits>
 #include <memory>
 #include <thread>
 
@@ -89,6 +90,18 @@ class GstEngineTest {
 
   static void SetFadeoutDuration(GstEngine &engine, const qint64 nanosec) { engine.fadeout_duration_nanosec_ = nanosec; }
   static qsizetype FadingOutPipelines(const GstEngine &engine) { return engine.fadeout_pipelines_.count(); }
+  static void SetLoudnessNormalization(GstEngine &engine, const double target_level_lufs) {
+    engine.ebur128_loudness_normalization_ = true;
+    engine.ebur128_target_level_lufs_ = target_level_lufs;
+  }
+  // The volume of the element for the loudness normalization.
+  static double LoudnessNormalizingVolume(const GstEngine &engine) {
+    gdouble volume = -1.0;
+    g_object_get(G_OBJECT(engine.current_pipeline_->volume_ebur128_), "volume", &volume, nullptr);
+    return volume;
+  }
+  // Like with GStreamer before 1.24, where the volume element has no "volume-full-range" property.
+  static void DisableVolumeFullRange(GstEngine &engine) { engine.current_pipeline_->volume_full_range_support_ = false; }
   static void SetFadeoutPauseEnabled(GstEngine &engine, const bool enabled) { engine.fadeout_pause_enabled_ = enabled; }
   // The volume in percent and mute of the pipeline which is fading out.
   static uint FadingOutVolume(const GstEngine &engine) { return engine.fadeout_pipelines_.first()->volume_percent_.load(); }
@@ -767,6 +780,28 @@ TEST_F(GstEngineFadingTest, MissingPluginIsAnErrorForTheSong) {
   GstEngineTest::PipelineError(*engine_, static_cast<int>(GST_CORE_ERROR), GST_CORE_ERROR_STATE_CHANGE);
   EXPECT_EQ(1, invalid_songs);
   EXPECT_EQ(1, fatal_errors);
+
+}
+
+// Regression test: an infinite loudness, or a gain above the maximum volume, was refused by the volume element, which kept the gain of the previous track after a gapless transition.
+TEST_F(GstEngineFadingTest, LoudnessNormalizationDoesNotKeepGainOfPreviousTrack) {
+
+  GstEngineTest::SetLoudnessNormalization(*engine_, -23.0);
+  ASSERT_TRUE(engine_->Load(url_, url_, EngineBase::TrackChangeType::Manual, false, 0, 0, -3.0));
+  EXPECT_NEAR(0.1, GstEngineTest::LoudnessNormalizingVolume(*engine_), 0.0001);
+
+  // The pipeline already has the URL, like after a gapless transition.
+  for (const double loudness_lufs : {-std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()}) {
+    ASSERT_TRUE(engine_->Load(url_, url_, EngineBase::TrackChangeType::Auto, false, 0, 0, -3.0));
+    ASSERT_TRUE(engine_->Load(url_, url_, EngineBase::TrackChangeType::Auto, false, 0, 0, loudness_lufs));
+    EXPECT_NEAR(1.0, GstEngineTest::LoudnessNormalizingVolume(*engine_), 0.0001);
+  }
+
+  GstEngineTest::DisableVolumeFullRange(*engine_);
+  ASSERT_TRUE(engine_->Load(url_, url_, EngineBase::TrackChangeType::Auto, false, 0, 0, -3.0));
+  EXPECT_NEAR(0.1, GstEngineTest::LoudnessNormalizingVolume(*engine_), 0.0001);
+  ASSERT_TRUE(engine_->Load(url_, url_, EngineBase::TrackChangeType::Auto, false, 0, 0, -63.0));
+  EXPECT_NEAR(10.0, GstEngineTest::LoudnessNormalizingVolume(*engine_), 0.0001);
 
 }
 

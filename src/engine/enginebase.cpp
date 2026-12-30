@@ -109,7 +109,7 @@ bool EngineBase::Load(const QUrl &media_url, const QUrl &stream_url, const Track
   end_offset_nanosec_ = end_offset_nanosec;
 
   ebur128_loudness_normalizing_gain_db_ = 0.0;
-  if (ebur128_loudness_normalization_ && ebur128_integrated_loudness_lufs) {
+  if (ebur128_loudness_normalization_ && ebur128_integrated_loudness_lufs && std::isfinite(*ebur128_integrated_loudness_lufs)) {
     auto computeGain_dB = [](double source_dB, double target_dB) {
       // Let's suppose the `source_dB` is -12 dB, while `target_dB` is -23 dB.
       // In that case, we'd need to apply -11 dB of gain, which is computed as:

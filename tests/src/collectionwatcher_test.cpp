@@ -1748,6 +1748,47 @@ TEST_F(CollectionWatcherTest, FailedLoudnessAnalysisIsNotRepeated) {
   EXPECT_TRUE(backend_->SongsWithMissingLoudnessCharacteristics(1).isEmpty());
 
 }
+
+// Regression test: a silent song was stored with an infinite loudness.
+TEST_F(CollectionWatcherTest, SilentSongHasNoLoudness) {
+
+  QTemporaryDir temp_dir(QDir::current().filePath(u"collectionwatcher_test-XXXXXX"_s));
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"track.wav"_s);
+  WriteWavFile(filename, 1, 5);
+  if (HasFatalFailure()) return;
+  QByteArray data;
+  {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    data = file.readAll();
+  }
+  constexpr qsizetype kHeaderSize = 44;
+  ASSERT_GT(data.size(), kHeaderSize);
+  WriteFile(filename, data.left(kHeaderSize) + QByteArray(data.size() - kHeaderSize, '\0'));
+  if (HasFatalFailure()) return;
+  SetModificationTime(filename, QDateTime::currentDateTime().addSecs(-60));
+  if (HasFatalFailure()) return;
+
+  const ScopedCollectionSetting loudness_analysis(CollectionSettings::kSongENUR128LoudnessAnalysis, true);
+  UseDatabaseFile();
+  if (HasFatalFailure()) return;
+  backend_->AddDirectory(temp_dir.path());
+
+  ScanDirectoryToCollectionInThread(temp_dir.path());
+  const SongList songs = backend_->GetAllSongs();
+  ASSERT_EQ(1, songs.count());
+  EXPECT_TRUE(songs.first().ebur128_analysis_failed());
+  EXPECT_FALSE(songs.first().ebur128_integrated_loudness_lufs().has_value());
+  EXPECT_FALSE(songs.first().ebur128_loudness_range_lu().has_value());
+
+  // It's not analyzed again.
+  EXPECT_TRUE(backend_->SongsWithMissingLoudnessCharacteristics(1).isEmpty());
+  const ScanResult unchanged_scan = ScanDirectoryToCollectionInThread(temp_dir.path());
+  EXPECT_EQ(0, unchanged_scan.new_or_updated);
+  EXPECT_EQ(0, unchanged_scan.touched);
+
+}
 #endif  // HAVE_EBUR128
 
 // Regression test: a new directory was only watched when its scan was finished, so files added or changed after the directory was listed were missed, like when an album was still being copied.

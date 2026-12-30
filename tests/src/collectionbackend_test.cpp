@@ -19,6 +19,7 @@
  *
  */
 
+#include <limits>
 #include <memory>
 #include <functional>
 #include <algorithm>
@@ -1533,6 +1534,24 @@ TEST_F(CollectionBackendTest, SongPathChangedKeepsChangesMadeWhileMoving) {
   EXPECT_FLOAT_EQ(0.8F, moved_song.rating());
   EXPECT_EQ(u"fingerprint"_s, moved_song.fingerprint());
   EXPECT_EQ(std::optional<double>(-14.0), moved_song.ebur128_integrated_loudness_lufs());
+
+}
+
+// Regression test: songs which were too short or too quiet to be measured are stored with an infinite loudness in existing databases.
+TEST_F(CollectionBackendTest, InfiniteLoudnessIsReadAsFailedAnalysis) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+  Song song = MakeDummySong(1);
+  song.set_url(QUrl::fromLocalFile(u"/tmp/silent.flac"_s));
+  song.set_ebur128_integrated_loudness_lufs(-std::numeric_limits<double>::infinity());
+  song.set_ebur128_loudness_range_lu(0.0);
+  backend_->AddOrUpdateSongs(SongList() << song);
+
+  const Song silent_song = backend_->GetSongsByUrl(QUrl::fromLocalFile(u"/tmp/silent.flac"_s)).value(0);
+  ASSERT_TRUE(silent_song.is_valid());
+  EXPECT_FALSE(silent_song.ebur128_integrated_loudness_lufs().has_value());
+  EXPECT_FALSE(silent_song.ebur128_loudness_range_lu().has_value());
+  EXPECT_TRUE(silent_song.ebur128_analysis_failed());
 
 }
 

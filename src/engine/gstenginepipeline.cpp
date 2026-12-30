@@ -106,6 +106,9 @@ constexpr int kGstStateTimeoutNanosecs = 10000000;
 constexpr std::chrono::milliseconds kFaderFudgeMsec = 2000ms;
 constexpr std::chrono::milliseconds kFaderTimeoutMsec = 3000ms;
 
+// The maximum of the "volume" property of the volume element.
+constexpr double kMaxVolume = 10.0;
+
 constexpr int kEqBandCount = EqualizerConstants::kBandCount;
 
 // When within this many seconds of track end during gapless playback, ignore buffering messages
@@ -3463,12 +3466,19 @@ void GstEnginePipeline::SetEBUR128LoudnessNormalizingGain_dB(const double ebur12
 
 }
 
+// A volume which is out of range is refused by the element, which then keeps the volume of the previous track, so it's limited to the maximum of the "volume" property.
 void GstEnginePipeline::UpdateEBUR128LoudnessNormalizingGaindB() {
 
   if (volume_ebur128_) {
     auto dB_to_mult = [](const double gain_dB) { return std::pow(10., gain_dB / 20.); };
 
-    g_object_set(G_OBJECT(volume_ebur128_), volume_full_range_support_ ? "volume-full-range" : "volume", dB_to_mult(ebur128_loudness_normalizing_gain_db_), nullptr);
+    const double volume = dB_to_mult(ebur128_loudness_normalizing_gain_db_);
+    if (volume_full_range_support_) {
+      g_object_set(G_OBJECT(volume_ebur128_), "volume-full-range", volume, nullptr);
+    }
+    else {
+      g_object_set(G_OBJECT(volume_ebur128_), "volume", std::min(volume, kMaxVolume), nullptr);
+    }
   }
 
 }
