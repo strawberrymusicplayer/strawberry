@@ -23,6 +23,8 @@
 
 #include <utility>
 
+#include <optional>
+
 #include <QApplication>
 #include <QGuiApplication>
 #include <QWidget>
@@ -136,7 +138,7 @@ AppearanceSettingsPage::AppearanceSettingsPage(SettingsDialog *dialog, SharedPtr
 
 }
 
-AppearanceSettingsPage::~AppearanceSettingsPage() = default;
+AppearanceSettingsPage::~AppearanceSettingsPage() { appearance_->set_preview_album_cover_color_set(std::nullopt); }
 
 void AppearanceSettingsPage::Load() {
 
@@ -389,6 +391,7 @@ void AppearanceSettingsPage::Save() {
 
   appearance_->set_system_palette(system_palette_);
   appearance_->set_use_album_cover_color_set(use_album_cover_color_set);
+  appearance_->set_preview_album_cover_color_set(std::nullopt);
 
   // Cancel restores the look of the saved settings, these are the saved settings now, so clicking Cancel after Apply doesn't change the look back to how it was when the dialog was opened while keeping the settings.
   original_style_ = QApplication::style() ? QApplication::style()->objectName() : QString();
@@ -403,6 +406,8 @@ void AppearanceSettingsPage::Save() {
 }
 
 void AppearanceSettingsPage::Cancel() {
+
+  appearance_->set_preview_album_cover_color_set(std::nullopt);
 
   const QString current_style = QApplication::style() ? QApplication::style()->objectName() : QString();
   if (original_style_.compare(current_style, Qt::CaseInsensitive) != 0) {
@@ -581,6 +586,9 @@ void AppearanceSettingsPage::ApplyCustomColors() {
 }
 
 void AppearanceSettingsPage::ApplyColorSet() {
+
+  // The next album cover only changes the colors when the album cover colors are selected.
+  appearance_->set_preview_album_cover_color_set(ui_->use_album_cover_color_set->isChecked());
 
   if (ui_->use_custom_color_set->isChecked()) {
     ApplyCustomColors();

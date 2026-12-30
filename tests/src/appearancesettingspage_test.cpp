@@ -24,11 +24,13 @@
 #include "gtest_include.h"
 
 #include <QApplication>
+#include <QCoreApplication>
+#include <QGuiApplication>
+#include <QStyleHints>
 #include <QTest>
 #include <QWidget>
 #include <QListWidget>
 #include <QVBoxLayout>
-#include <QCoreApplication>
 #include <QString>
 #include <QList>
 #include <QMap>
@@ -329,6 +331,7 @@ TEST_F(AppearanceSettingsPageTest, AlbumCoverColorSet) {
   EXPECT_EQ(dark_window_color_, window_color());
   EXPECT_EQ(system_highlight_color, QApplication::palette().color(QPalette::Highlight));
   appearance_->SetAlbumCoverColor(Qt::red);
+  EXPECT_EQ(dark_window_color_, window_color());
   page.Apply();
   EXPECT_EQ(dark_window_color_, window_color());
   EXPECT_EQ(system_highlight_color, QApplication::palette().color(QPalette::Highlight));
@@ -336,6 +339,24 @@ TEST_F(AppearanceSettingsPageTest, AlbumCoverColorSet) {
   EXPECT_EQ(dark_window_color_, window_color());
 
 }
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+// Regression test: the colors of the album cover were still based on the previous system colors after changing between light and dark.
+TEST_F(AppearanceSettingsPageTest, ColorSchemeChangeUpdatesAlbumCoverColors) {
+
+  appearance_->set_use_album_cover_color_set(true);
+  appearance_->SetAlbumCoverColor(Qt::red);
+
+  QPalette dark_palette = appearance_->system_palette();
+  dark_palette.setColor(QPalette::Window, QColor(30, 30, 30));
+  appearance_->set_system_palette(dark_palette);
+  Q_EMIT QGuiApplication::styleHints()->colorSchemeChanged(Qt::ColorScheme::Dark);
+  QCoreApplication::processEvents();
+
+  EXPECT_EQ(Appearance::AlbumCoverColors(dark_palette, Qt::red).value(QPalette::Window), QApplication::palette().color(QPalette::Window));
+
+}
+#endif
 
 // Regression test: setting the same colors again, for example when opening the settings or clicking Cancel, left the lists and buttons with the system colors, while the window kept the colors of the album cover.
 TEST_F(AppearanceSettingsPageTest, SameColorsAgainUpdatesAllWidgets) {

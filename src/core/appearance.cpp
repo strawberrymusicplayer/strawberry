@@ -259,7 +259,7 @@ void Appearance::ApplyAlbumCoverColors(const QPalette &system_palette) const {
 // Qt only updates the colors which are not set by the application, so the album cover colors are created again from the new system colors.
 void Appearance::ColorSchemeChanged() {
 
-  if (use_album_cover_color_set_ && album_cover_color_.isValid()) {
+  if (preview_album_cover_color_set_.value_or(use_album_cover_color_set_) && album_cover_color_.isValid()) {
     ApplyAlbumCoverColors(system_palette_);
   }
 
@@ -270,7 +270,7 @@ void Appearance::SetAlbumCoverColor(const QColor &color) {
   if (color == album_cover_color_) return;
 
   album_cover_color_ = color;
-  if (use_album_cover_color_set_) {
+  if (preview_album_cover_color_set_.value_or(use_album_cover_color_set_)) {
     ApplyAlbumCoverColors(system_palette_);
   }
 
