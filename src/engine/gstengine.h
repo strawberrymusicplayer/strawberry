@@ -136,6 +136,7 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   void StartFadeout(GstEnginePipelinePtr pipeline);
   void FinishFadeouts();
   bool IsPausedWithoutFading() const;
+  bool IsFadingOut() const;
   void StartFadeoutPause();
   void StopFadeoutPause();
 

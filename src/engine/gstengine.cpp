@@ -261,6 +261,11 @@ bool GstEngine::Load(const QUrl &media_url, const QUrl &stream_url, const Engine
     crossfade = false;
   }
 
+  // There is no current track when it failed or was stopped, but an earlier track can still be fading out, so this track is faded in over it.
+  if (!current_pipeline_ && (crossfade_enabled_ || autocrossfade_enabled_) && IsFadingOut()) {
+    crossfade = true;
+  }
+
   GstEnginePipelinePtr pipeline = CreatePipeline(media_url, stream_url, gst_url.url, static_cast<qint64>(beginning_offset_nanosec), force_stop_at_end ? end_offset_nanosec : 0, ebur128_loudness_normalizing_gain_db_);
   if (!pipeline) return false;
 
@@ -1122,6 +1127,13 @@ void GstEngine::StartFadeout(GstEnginePipelinePtr pipeline) {
 bool GstEngine::IsPausedWithoutFading() const {
 
   return current_pipeline_ && current_pipeline_ != fadeout_pause_pipeline_ && state() == State::Paused;
+
+}
+
+// Not when only silent tracks are left, they are removed a while after their fade finished.
+bool GstEngine::IsFadingOut() const {
+
+  return std::any_of(fadeout_pipelines_.constBegin(), fadeout_pipelines_.constEnd(), [](const GstEnginePipelinePtr &pipeline) { return pipeline->fader_active(); });
 
 }
 

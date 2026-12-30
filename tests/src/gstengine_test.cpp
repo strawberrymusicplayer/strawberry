@@ -156,6 +156,11 @@ class GstEngineTest {
   // Moves the fader to the time, like when it was running until then.
   static void SetFaderTime(const GstEngine &engine, const int msec) { engine.current_pipeline_->fader_->setCurrentTime(msec); }
   // The fader of the pipeline which is fading out.
+  static int CurrentPipelineId(const GstEngine &engine) { return engine.current_pipeline_->id(); }
+  // Like when the file of the current track is missing.
+  static void FailCurrentPipeline(GstEngine &engine) {
+    engine.HandlePipelineError(CurrentPipelineId(engine), static_cast<int>(GST_RESOURCE_ERROR), static_cast<int>(GST_RESOURCE_ERROR_NOT_FOUND), u"Not found"_s, QString());
+  }
   static double FadingOutFaderVolume(const GstEngine &engine) { return engine.fadeout_pipelines_.first()->fader_volume_.load(); }
   static int FadingOutFaderDuration(const GstEngine &engine) { return engine.fadeout_pipelines_.first()->fader_->duration(); }
   static void SetFadingOutFaderTime(const GstEngine &engine, const int msec) { engine.fadeout_pipelines_.first()->fader_->setCurrentTime(msec); }
@@ -1291,6 +1296,34 @@ TEST_F(GstEngineFadingTest, CrossfadeIsShorterForShortTrack) {
     EXPECT_EQ(0, auto_crossfade_due);
     GstEngineTest::CheckAutoCrossfade(*engine_, expected_fade_nanosec);
     EXPECT_EQ(1, auto_crossfade_due);
+  }
+
+}
+
+// Regression test: when a track failed during a crossfade, like for a missing file, the track after it was not faded in, although the track before it was still fading out.
+TEST_F(GstEngineFadingTest, TrackAfterFailedTrackIsFadedIn) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  GstEngineTest::SetFadeoutDuration(*engine_, 60 * kNsecPerSec);
+
+  for (const bool silent : {false, true}) {
+    SCOPED_TRACE(silent);
+    ASSERT_TRUE(Load());
+    ASSERT_TRUE(Load());
+    ASSERT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
+    if (silent) {
+      GstEngineTest::FinishFadingOutFader(*engine_);
+    }
+    GstEngineTest::FailCurrentPipeline(*engine_);
+    ASSERT_FALSE(GstEngineTest::HasPipeline(*engine_));
+
+    ASSERT_TRUE(Load());
+    // Not when the track before it already faded out, there is nothing to crossfade with then.
+    EXPECT_EQ(!silent, GstEngineTest::FadingIn(*engine_));
+
+    engine_->Stop(true);
+    GstEngineTest::FinishFadeouts(*engine_);
+    ASSERT_TRUE(WaitFor([this]() { return GstEngineTest::OldPipelines(*engine_) == 0; }));
   }
 
 }
