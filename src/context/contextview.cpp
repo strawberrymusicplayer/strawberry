@@ -670,6 +670,8 @@ QString ContextView::TopText(const Song &song) const {
   const QString summary_fmt = show_explicit_ && song.is_explicit() && title_fmt == title_fmt_ ? ExplicitIcon::MarkTitleVariable(summary_fmt_) : summary_fmt_;
   const QString text = QStringLiteral("<b>%1</b><br />%2").arg(song.ReplaceMessage(title_fmt, u"<br />"_s, Song::HtmlEscape::Yes), song.ReplaceMessage(summary_fmt, u"<br />"_s, Song::HtmlEscape::Yes));
 
+  if (!show_explicit_ || !song.is_explicit()) return text;
+
   return ExplicitIcon::ReplaceMarkerWithImage(text, font_headline_, textedit_top_->palette().color(QPalette::Text), devicePixelRatioF());
 
 }

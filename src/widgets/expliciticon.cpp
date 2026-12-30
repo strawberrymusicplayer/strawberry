@@ -112,8 +112,8 @@ void InitStyleOption(QStyleOptionViewItem *option) {
 
 }
 
-// Marks where the icon is in a text, a private use character, which isn't changed when the text is escaped.
-QString Marker() { return QString(QChar(0xE000)); }
+// Marks where the icon is in a text, a character which Unicode reserves for internal use, so it's not in tags, and it isn't changed when the text is escaped.
+QString Marker() { return QString(QChar(0xFDD0)); }
 
 // Adds the marker before the title in a format with variables, a format without the title doesn't get the icon.
 QString MarkTitleVariable(const QString &format) {
