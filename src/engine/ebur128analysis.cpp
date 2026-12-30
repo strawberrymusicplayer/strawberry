@@ -57,6 +57,7 @@ using std::unique_ptr;
 namespace {
 
 constexpr int kTimeoutSecs = 60;
+constexpr int kSeekIntervalSecs = 2;
 
 struct ebur128_state_deleter {
   void operator()(ebur128_state *p) const { ebur128_destroy(&p); };
@@ -223,6 +224,7 @@ class EBUR128AnalysisImpl {
   // Monotonic time of the last buffer, set in the streaming thread, so the analysis only times out when decoding stops making progress, not when a long song takes long to decode.
   std::atomic<gint64> last_buffer_time_usec_{0};
 
+  static void SeekToBeginning(GstElement *pipeline, const qint64 beginning_nanosec);
   static void NewPadCallback(GstElement *elt, GstPad *pad, gpointer data);
   static GstFlowReturn NewBufferCallback(GstAppSink *app_sink, gpointer self);
   size_t SizeBeforeEnd(GstSample *sample, const size_t size) const;
@@ -357,6 +359,20 @@ std::optional<EBUR128Measures> EBUR128State::Finalize(EBUR128State &&state) {
   }
 
   return result;
+
+}
+
+// Waits until the pipeline is paused, and seeks to the beginning of the song.
+// Loading an AIFF file sometimes stops when the parser starts before decodebin has linked it, decodebin hides that error, so the pipeline is never paused.
+// The seek starts the parser again, so it's also tried while waiting, it's not accepted before the audio is linked.
+// The seek has no stop position, since the FFmpeg decoders for Musepack and Monkey's Audio can fail with it, NewBufferCallback() ends the analysis instead.
+void EBUR128AnalysisImpl::SeekToBeginning(GstElement *pipeline, const qint64 beginning_nanosec) {
+
+  for (int i = 0; i < kTimeoutSecs / kSeekIntervalSecs; ++i) {
+    const GstStateChangeReturn state_change = gst_element_get_state(pipeline, nullptr, nullptr, kSeekIntervalSecs * GST_SECOND);
+    const bool seek_accepted = gst_element_seek(pipeline, 1.0, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH, GST_SEEK_TYPE_SET, beginning_nanosec * GST_NSECOND, GST_SEEK_TYPE_NONE, 0);
+    if (seek_accepted || state_change != GST_STATE_CHANGE_ASYNC) return;
+  }
 
 }
 
@@ -537,10 +553,7 @@ std::optional<EBUR128Measures> EBUR128AnalysisImpl::Compute(const Song &song) {
 
   // Play only the specified song!
   gst_element_set_state(pipeline, GST_STATE_PAUSED);
-  // wait for state change before seeking
-  gst_element_get_state(pipeline, nullptr, nullptr, kTimeoutSecs * GST_SECOND);
-  // The seek has no stop position, since the FFmpeg decoders for Musepack and Monkey's Audio can fail with it, NewBufferCallback() ends the analysis instead.
-  gst_element_seek(pipeline, 1.0, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH, GST_SEEK_TYPE_SET, song.beginning_nanosec() * GST_NSECOND, GST_SEEK_TYPE_NONE, 0);
+  SeekToBeginning(pipeline, song.beginning_nanosec());
 
   QElapsedTimer time;
   time.start();
