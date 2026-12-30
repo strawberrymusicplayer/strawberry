@@ -28,6 +28,7 @@
 #include <QCoreApplication>
 #include <QImage>
 #include <QPalette>
+#include <QRgb>
 #include <QSize>
 #include <QTest>
 #include <QWidget>
@@ -295,6 +296,44 @@ TEST(TurbineAnalyzerTest, BarsHaveHalfTheHeight) {
   EXPECT_NEAR(boom_analyzer.BarHeight(0.5F) / 2.0, turbine_analyzer.BarHeight(0.5F), 0.0001);
   EXPECT_EQ(79.0, boom_analyzer.BarHeight(100.0F));
   EXPECT_EQ(39.0, turbine_analyzer.BarHeight(100.0F));
+
+}
+
+// Regression test: the lower half of the bars wasn't limited to the height of the bar, so the lower half of the analyzer was always filled, also when it was silent.
+TEST(TurbineAnalyzerTest, BarsGoUpAndDownFromTheMiddle) {
+
+  TestAnalyzer<TurbineAnalyzer> analyzer;
+  analyzer.resize(200, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  constexpr int kMiddle = 40;
+  for (const int bar_height : { 1, 5, 20, 39 }) {
+    SCOPED_TRACE(bar_height);
+    analyzer.SetFirstBar(bar_height, bar_height);
+    // The bars are drawn again when the palette changes, none of them have the color of the window.
+    QPalette palette = analyzer.palette();
+    palette.setColor(QPalette::Window, QColor(0, 0x80, bar_height));
+    analyzer.setPalette(palette);
+    const QRgb window_color = palette.color(QPalette::Window).rgb();
+
+    const QImage canvas = analyzer.Canvas();
+    const int device_pixel_ratio = canvas.height() / analyzer.height();
+    const auto pixel = [&canvas, device_pixel_ratio](const int x, const int y) { return canvas.pixel(x * device_pixel_ratio, y * device_pixel_ratio); };
+
+    // The second column of the first bar is inside of the outline, and the peak is drawn on the row below the bar.
+    for (int y = 0; y < analyzer.height(); ++y) {
+      EXPECT_EQ(y >= kMiddle - bar_height && y <= kMiddle + bar_height, pixel(1, y) != window_color) << "Row " << y;
+    }
+    // The upper half is mirrored, without the first and last row, which have the outline and the peak.
+    for (int i = 0; i < bar_height - 1; ++i) {
+      EXPECT_EQ(pixel(1, kMiddle - 1 - i), pixel(1, kMiddle + i)) << "Row " << i;
+    }
+    // The second bar is silent, and only has the peak in the middle.
+    for (int y = 0; y < analyzer.height(); ++y) {
+      EXPECT_EQ(y == kMiddle, pixel(6, y) != window_color) << "Row " << y;
+    }
+  }
 
 }
 

@@ -30,7 +30,9 @@
 
 #include <QPainter>
 #include <QColor>
+#include <QPixmap>
 #include <QPointF>
+#include <QTransform>
 
 #include "turbineanalyzer.h"
 
@@ -46,6 +48,7 @@ double TurbineAnalyzer::BarHeight(const float value) const {
 
 }
 
+// Draws the bars up and down from the middle, the lower half is the mirror image of the upper half.
 void TurbineAnalyzer::DrawCanvas() {
 
   if (canvas_.isNull()) return;
@@ -55,13 +58,16 @@ void TurbineAnalyzer::DrawCanvas() {
   canvas_.fill(palette().color(QPalette::Window));
   QPainter canvas_painter(&canvas_);
 
+  const QPixmap mirrored_bar_pixmap = barPixmap_.transformed(QTransform::fromScale(1, -1));
+  const qreal mirrored_bar_y = barPixmap_.deviceIndependentSize().height() - hd2;
+
   for (uint i = 0, x = 0, y = 0; i < static_cast<uint>(bands_); ++i, x += kColumnWidth + 1) {
     y = hd2 - static_cast<uint>(bar_height_[i]);
-    canvas_painter.drawPixmap(QPointF(x + 1, y), barPixmap_, PixmapRect(barPixmap_, 0, y, -1, -1));
-    canvas_painter.drawPixmap(QPointF(x + 1, hd2), barPixmap_, PixmapRect(barPixmap_, 0, static_cast<int>(bar_height_[i]), -1, -1));
-
-    if (bar_height_[i] > 0) {
-      DrawPixelOutline(canvas_painter, static_cast<int>(x), static_cast<int>(y), kColumnWidth - 1, static_cast<int>(bar_height_[i]) * 2 - 1, palette().color(QPalette::Active, QPalette::Highlight));
+    const int bar_height = static_cast<int>(bar_height_[i]);
+    if (bar_height > 0) {
+      canvas_painter.drawPixmap(QPointF(x + 1, y), barPixmap_, PixmapRect(barPixmap_, 0, y, -1, bar_height));
+      canvas_painter.drawPixmap(QPointF(x + 1, hd2), mirrored_bar_pixmap, PixmapRect(mirrored_bar_pixmap, 0, mirrored_bar_y, -1, bar_height));
+      DrawPixelOutline(canvas_painter, static_cast<int>(x), static_cast<int>(y), kColumnWidth - 1, bar_height * 2 - 1, palette().color(QPalette::Active, QPalette::Highlight));
     }
 
     const uint x2 = x + kColumnWidth - 1;
