@@ -32,13 +32,22 @@
 #include <QMap>
 #include <QPalette>
 #include <QColor>
+#include <QGuiApplication>
+#include <QStyleHints>
 
 #include "settings.h"
 #include "appearance.h"
 #include "constants/appearancesettings.h"
 #include "utilities/colorutils.h"
 
-Appearance::Appearance(QObject *parent) : QObject(parent), system_palette_(QApplication::palette()), use_album_cover_color_set_(false) {}
+Appearance::Appearance(QObject *parent) : QObject(parent), system_palette_(QApplication::palette()), use_album_cover_color_set_(false) {
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+  // Queued, so the system colors are updated first.
+  QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &Appearance::ColorSchemeChanged, Qt::QueuedConnection);
+#endif
+
+}
 
 namespace {
 
@@ -243,6 +252,15 @@ void Appearance::ApplyAlbumCoverColors(const QPalette &system_palette) const {
   }
   else {
     UpdateWidgetPalettes();
+  }
+
+}
+
+// Qt only updates the colors which are not set by the application, so the album cover colors are created again from the new system colors.
+void Appearance::ColorSchemeChanged() {
+
+  if (use_album_cover_color_set_ && album_cover_color_.isValid()) {
+    ApplyAlbumCoverColors(system_palette_);
   }
 
 }

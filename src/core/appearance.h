@@ -69,6 +69,8 @@ class Appearance : public QObject {
   void SetAlbumCoverColor(const QColor &color);
 
  private:
+  void ColorSchemeChanged();
+
   QString default_style_;
   QPalette system_palette_;
   bool use_album_cover_color_set_;
