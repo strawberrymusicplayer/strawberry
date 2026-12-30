@@ -42,6 +42,7 @@
 
 #include <QByteArray>
 #include <QString>
+#include <QTest>
 #include <QUrl>
 #include <QVariant>
 #include <QCoreApplication>
@@ -174,6 +175,20 @@ class GstEnginePipelineTest {
     pipeline.HandleBusMessage(message);
     gst_message_unref(message);
     g_error_free(error);
+  }
+
+  // Dispatches a message of the buffering queue with the percentage.
+  static void DispatchBuffering(GstEnginePipeline &pipeline, const int percent) {
+    GstMessage *message = gst_message_new_buffering(GST_OBJECT(pipeline.audioqueue_), percent);
+    pipeline.HandleBusMessage(message);
+    gst_message_unref(message);
+  }
+
+  // Sets the next URL like when the current track is about to finish while it's playing.
+  static void SetNextUrlWhenAboutToFinish(GstEnginePipeline &pipeline, const QUrl &url) {
+    pipeline.current_state_ = GST_STATE_PLAYING;
+    pipeline.about_to_finish_ = true;
+    pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0);
   }
 
   static GstElement *Pipeline(GstEnginePipeline &pipeline) { return pipeline.pipeline_; }
@@ -974,6 +989,68 @@ TEST(GstEnginePipelineTest, AudioDeviceErrorIsNotIgnoredWhenNextTrackIsSet) {
   // The current track can't be played any more, also when the next track already failed.
   GstEnginePipelineTest::DispatchResourceError(pipeline, GstEnginePipelineTest::AudioSink(pipeline));
   EXPECT_EQ(1, errors);
+
+}
+
+// Regression test: the current track was paused before its end until the next stream arrived, since the queue ran low while waiting for it.
+TEST(GstEnginePipelineTest, WaitingForNextStreamIsNotBuffering) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  int buffering_started = 0;
+  QObject::connect(&pipeline, &GstEnginePipeline::BufferingStarted, &pipeline, [&buffering_started]() { ++buffering_started; });
+
+  // The next stream didn't arrive yet, the current track plays to the end.
+  GstEnginePipelineTest::SetNextUrlWhenAboutToFinish(pipeline, url);
+  GstEnginePipelineTest::DispatchBuffering(pipeline, 10);
+  EXPECT_EQ(0, buffering_started);
+
+  // The queue is empty, but the next stream arrives before the remaining audio is played.
+  GstEnginePipelineTest::DispatchBuffering(pipeline, 0);
+  GstEnginePipelineTest::DispatchBuffering(pipeline, 1);
+  QTest::qWait(50);
+  EXPECT_EQ(0, buffering_started);
+
+  // The next stream started, but the queue is not filled.
+  GstEnginePipelineTest::DispatchStreamStart(pipeline);
+  GstEnginePipelineTest::DispatchBuffering(pipeline, 10);
+  EXPECT_EQ(1, buffering_started);
+
+}
+
+// The current track played to the end before the next stream arrived, the clock must not continue without audio, otherwise the start of the next track is skipped.
+TEST(GstEnginePipelineTest, LateNextStreamIsBufferedAfterCurrentTrack) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  int buffering_started = 0;
+  int buffering_finished = 0;
+  QObject::connect(&pipeline, &GstEnginePipeline::BufferingStarted, &pipeline, [&buffering_started]() { ++buffering_started; });
+  QObject::connect(&pipeline, &GstEnginePipeline::BufferingFinished, &pipeline, [&buffering_finished]() { ++buffering_finished; });
+
+  GstEnginePipelineTest::SetNextUrlWhenAboutToFinish(pipeline, url);
+  GstEnginePipelineTest::DispatchBuffering(pipeline, 0);
+  EXPECT_TRUE(WaitFor([&buffering_started]() { return buffering_started == 1; }));
+
+  GstEnginePipelineTest::DispatchBuffering(pipeline, 50);
+  EXPECT_EQ(0, buffering_finished);
+  GstEnginePipelineTest::DispatchBuffering(pipeline, 100);
+  EXPECT_EQ(1, buffering_started);
+  EXPECT_EQ(1, buffering_finished);
 
 }
 

@@ -116,6 +116,7 @@ constexpr int kEqBandCount = EqualizerConstants::kBandCount;
 
 // When within this many seconds of track end during gapless playback, ignore buffering messages
 constexpr int kIgnoreBufferingNearEndSeconds = 5;
+constexpr int kMaxNextStreamWaitDelayMsec = 1000;
 
 }  // namespace
 
@@ -168,6 +169,7 @@ GstEnginePipeline::GstEnginePipeline(QObject *parent)
       seek_generation_(0),
       queued_seeks_(0),
       buffering_generation_(0),
+      next_stream_wait_generation_(0),
       paused_before_playing_(false),
       play_held_(false),
       target_state_(GST_STATE_NULL),
@@ -2423,13 +2425,18 @@ void GstEnginePipeline::BufferingMessageReceived(GstMessage *msg) {
     return;
   }
 
-  // Buffering finished when the source for a newer state request was set up before this is replaced by this.
-  ++buffering_generation_;
-
   int percent = 0;
   gst_message_parse_buffering(msg, &percent);
 
-  const GstState current_state = state();
+  // The next stream arrived, or the wait for it starts again.
+  ++next_stream_wait_generation_;
+
+  // Buffering finished when the source for a newer state request was set up before this is replaced by this.
+  // Not while waiting for the next stream, the queue is not filled before it arrives, so buffering which started before the source for it was set up is still finished.
+  const bool waiting_for_next_stream = percent < 100 && gapless_transition_.load();
+  if (!waiting_for_next_stream) {
+    ++buffering_generation_;
+  }
 
   if (percent < 100 && !buffering_.load()) {
     // If we're near the end of the track and about-to-finish has been signaled, ignore buffering messages to prevent getting stuck in buffering state.
@@ -2444,26 +2451,55 @@ void GstEnginePipeline::BufferingMessageReceived(GstMessage *msg) {
       }
     }
 
-    qLog(Debug) << "Buffering started";
-    buffering_ = true;
-    Q_EMIT BufferingStarted();
-    // The state can still be PLAYING from an older transition when PAUSED was already requested, like by Play() waiting for a seek, the pipeline is then not paused again, otherwise that transition replaces the request to play after the seek or cancels the warm-up.
-    // Also when PLAYING is requested, but not applied yet, like after a seek reset, otherwise playback starts while buffering.
-    // Not when the pipeline was paused before a seek reset, the state can still be PLAYING when the pause was requested right before the seek, otherwise playback is resumed over the pause when buffering finished.
-    const bool paused_before_seek_reset = pending_seek_ready_previous_state_.load() == GST_STATE_PAUSED;
-    if ((current_state == GST_STATE_PLAYING && target_state_.load() != GST_STATE_PAUSED && !paused_before_seek_reset) || target_state_.load() == GST_STATE_PLAYING) {
-      SetStateAsync(GST_STATE_PAUSED, true);
-      if (pending_state_.load() == GST_STATE_NULL) {
-        pending_state_ = GST_STATE_PLAYING;
-        pending_state_from_buffering_ = true;
+    if (waiting_for_next_stream) {
+      if (percent == 0) {
+        WaitForNextStream();
       }
+      return;
     }
+
+    StartBuffering();
   }
   else if (percent == 100 && buffering_.load()) {
     FinishBuffering();
   }
   else if (buffering_.load()) {
     Q_EMIT BufferingProgress(percent);
+  }
+
+}
+
+// The current track is completely read when the next URL is set, so the queue runs low because it waits for the next stream, pausing then only delays the end of the current track until the next stream arrives.
+// When the queue is empty, only the audio which already left the queue remains, so playback is paused after that, otherwise the clock continues without audio, and the start of the next track is skipped when it arrives.
+void GstEnginePipeline::WaitForNextStream() {
+
+  const int remaining_msec = static_cast<int>(std::clamp((length() - position()) / kNsecPerMsec, static_cast<qint64>(0), static_cast<qint64>(kMaxNextStreamWaitDelayMsec)));
+  const quint64 next_stream_wait_generation = next_stream_wait_generation_;
+  QTimer::singleShot(remaining_msec, Qt::PreciseTimer, this, [this, next_stream_wait_generation]() {
+    if (next_stream_wait_generation == next_stream_wait_generation_ && gapless_transition_.load() && !buffering_.load()) {
+      StartBuffering();
+    }
+  });
+
+}
+
+void GstEnginePipeline::StartBuffering() {
+
+  const GstState current_state = state();
+
+  qLog(Debug) << "Buffering started";
+  buffering_ = true;
+  Q_EMIT BufferingStarted();
+  // The state can still be PLAYING from an older transition when PAUSED was already requested, like by Play() waiting for a seek, the pipeline is then not paused again, otherwise that transition replaces the request to play after the seek or cancels the warm-up.
+  // Also when PLAYING is requested, but not applied yet, like after a seek reset, otherwise playback starts while buffering.
+  // Not when the pipeline was paused before a seek reset, the state can still be PLAYING when the pause was requested right before the seek, otherwise playback is resumed over the pause when buffering finished.
+  const bool paused_before_seek_reset = pending_seek_ready_previous_state_.load() == GST_STATE_PAUSED;
+  if ((current_state == GST_STATE_PLAYING && target_state_.load() != GST_STATE_PAUSED && !paused_before_seek_reset) || target_state_.load() == GST_STATE_PLAYING) {
+    SetStateAsync(GST_STATE_PAUSED, true);
+    if (pending_state_.load() == GST_STATE_NULL) {
+      pending_state_ = GST_STATE_PLAYING;
+      pending_state_from_buffering_ = true;
+    }
   }
 
 }

@@ -205,6 +205,8 @@ class GstEnginePipeline : public QObject {
   void ElementMessageReceived(GstMessage *msg);
   void StateChangedMessageReceived(GstMessage *msg);
   void BufferingMessageReceived(GstMessage *msg);
+  void WaitForNextStream();
+  void StartBuffering();
   void FinishBuffering();
   void StreamStatusMessageReceived(GstMessage *msg);
   void StreamStartMessageReceived();
@@ -275,6 +277,7 @@ class GstEnginePipeline : public QObject {
   std::atomic<int> seek_generation_;
   std::atomic<int> queued_seeks_;
   std::atomic<quint64> buffering_generation_;
+  quint64 next_stream_wait_generation_;
   std::atomic<bool> paused_before_playing_;
   std::atomic<bool> play_held_;
   std::atomic<GstState> target_state_;
