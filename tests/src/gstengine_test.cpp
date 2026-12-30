@@ -954,6 +954,9 @@ TEST_F(GstEngineFadingTest, FadeoutIsNotLongerThanRestOfTrack) {
       GstEngineTest::SetSection(*engine_, 0, section_end_nanosec);
       const qint64 end_nanosec = section_end_nanosec > 0 ? section_end_nanosec : GstEngineTest::Pipeline(*engine_)->length();
       ASSERT_GT(end_nanosec, kPositionNanosec);
+      // It's only paused to keep the position, a paused track isn't faded out.
+      GstEngineTest::SetPipelinePlaying(*engine_);
+      GstEngineTest::SetTargetState(*engine_, GST_STATE_PLAYING);
       engine_->Stop();
       ASSERT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
       EXPECT_EQ(std::min(static_cast<qint64>(fade_msec), (end_nanosec - kPositionNanosec) / kNsecPerMsec), GstEngineTest::FadingOutDurationMsec(*engine_));
@@ -1077,6 +1080,44 @@ TEST_F(GstEngineFadingTest, PauseFadesOutPipelineFadingOut) {
     EXPECT_TRUE(WaitFor([this]() { return GstEngineTest::FadingOutPipelines(*engine_) == 0; }));
 
     engine_->Stop(true);
+  }
+
+}
+
+// Regression test: a paused track was faded out when stopping or changing track, although it's silent, so the audio device was kept open, and the next track was faded in from silence.
+TEST_F(GstEngineFadingTest, PausedTrackIsNotFadedOut) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  GstEngineTest::SetFadeoutDuration(*engine_, 60 * kNsecPerSec);
+
+  for (const bool stop : {false, true}) {
+    for (const bool fading_to_pause : {false, true}) {
+      SCOPED_TRACE(QStringLiteral("stop: %1 fading to pause: %2").arg(stop).arg(fading_to_pause).toStdString());
+      GstEngineTest::SetFadeoutPauseEnabled(*engine_, fading_to_pause);
+      ASSERT_TRUE(Load());
+      GstEngineTest::SetPipelinePlaying(*engine_);
+      engine_->Pause();
+      if (!fading_to_pause) {
+        GstEngineTest::SetPipelineState(*engine_, GST_STATE_PAUSED);
+      }
+      ASSERT_EQ(EngineBase::State::Paused, engine_->state());
+      ASSERT_EQ(fading_to_pause, GstEngineTest::FadingOutToPause(*engine_));
+
+      if (stop) {
+        engine_->Stop();
+      }
+      else {
+        ASSERT_TRUE(Load());
+        EXPECT_EQ(fading_to_pause, GstEngineTest::FadingIn(*engine_));
+      }
+
+      // It's still heard while it's fading out to pause.
+      EXPECT_EQ(fading_to_pause ? 1 : 0, GstEngineTest::FadingOutPipelines(*engine_));
+
+      engine_->Stop(true);
+      GstEngineTest::FinishFadeouts(*engine_);
+      ASSERT_TRUE(WaitFor([this]() { return GstEngineTest::OldPipelines(*engine_) == 0; }));
+    }
   }
 
 }

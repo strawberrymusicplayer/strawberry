@@ -256,6 +256,11 @@ bool GstEngine::Load(const QUrl &media_url, const QUrl &stream_url, const Engine
     return true;
   }
 
+  // A paused track is silent, so there is nothing to crossfade with.
+  if (IsPausedWithoutFading()) {
+    crossfade = false;
+  }
+
   GstEnginePipelinePtr pipeline = CreatePipeline(media_url, stream_url, gst_url.url, static_cast<qint64>(beginning_offset_nanosec), force_stop_at_end ? end_offset_nanosec : 0, ebur128_loudness_normalizing_gain_db_);
   if (!pipeline) return false;
 
@@ -385,6 +390,9 @@ bool GstEngine::Play(const bool pause, const quint64 offset_nanosec) {
 
 void GstEngine::Stop(const bool stop_after) {
 
+  // A paused track is silent, fading it out only keeps the audio device open.
+  const bool fadeout = fadeout_enabled_ && !stop_after && !IsPausedWithoutFading();
+
   StopTimers();
 
   delayed_state_ = State::Empty;
@@ -404,7 +412,7 @@ void GstEngine::Stop(const bool stop_after) {
   has_faded_out_to_pause_ = false;
 
   if (current_pipeline_) {
-    if (fadeout_enabled_ && !stop_after && current_pipeline_->fading_enabled() && !AnyExclusivePipelineActive()) {
+    if (fadeout && current_pipeline_->fading_enabled() && !AnyExclusivePipelineActive()) {
       GstEnginePipelinePtr old_pipeline = current_pipeline_;
       current_pipeline_ = GstEnginePipelinePtr();
       StartFadeout(old_pipeline);
@@ -1099,6 +1107,13 @@ void GstEngine::StartFadeout(GstEnginePipelinePtr pipeline) {
   const qint64 duration_nanosec = remaining_nanosec > 0 ? std::min(fadeout_duration_nanosec_, remaining_nanosec) : fadeout_duration_nanosec_;
   pipeline->StartFader(duration_nanosec, QTimeLine::Backward, QEasingCurve::Linear, true);
   QObject::connect(&*pipeline, &GstEnginePipeline::FaderFinished, this, &GstEngine::FadeoutFinished);
+
+}
+
+// Not while it's still fading out to pause, the track is still heard then.
+bool GstEngine::IsPausedWithoutFading() const {
+
+  return current_pipeline_ && current_pipeline_ != fadeout_pause_pipeline_ && state() == State::Paused;
 
 }
 
