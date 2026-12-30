@@ -1982,6 +1982,7 @@ void GstEnginePipeline::StreamStartMessageReceived() {
   }
 
   next_uri_reset_ = false;
+  missing_plugin_message_.clear();
   {
     QMutexLocker lock_url(&mutex_url_);
     QMutexLocker lock_next_url(&mutex_next_url_);
@@ -2065,6 +2066,8 @@ bool GstEnginePipeline::EndTrackBeforeNextUrl() {
 
 }
 
+// The audio can still be played when only the decoder for another stream is missing, like the video in a video file.
+// If nothing in the file can be played, an error follows, ErrorMessageReceived() then uses the message, since it says which plugin is missing.
 void GstEnginePipeline::ElementMessageReceived(GstMessage *msg) {
 
   const GstStructure *structure = gst_message_get_structure(msg);
@@ -2081,8 +2084,33 @@ void GstEnginePipeline::ElementMessageReceived(GstMessage *msg) {
       }
       return;
     }
-    Q_EMIT Error(id(), static_cast<int>(GST_LIBRARY_ERROR), GST_CORE_ERROR_MISSING_PLUGIN, message, QString());
+    if (IsMissingDecoderForOtherThanAudio(structure)) {
+      qLog(Warning) << message;
+      missing_plugin_message_ = message;
+      return;
+    }
+    Q_EMIT Error(id(), static_cast<int>(GST_CORE_ERROR), GST_CORE_ERROR_MISSING_PLUGIN, message, QString());
   }
+
+}
+
+bool GstEnginePipeline::IsMissingDecoderForOtherThanAudio(const GstStructure *structure) {
+
+  if (g_strcmp0(gst_structure_get_string(structure, "type"), "decoder") != 0) {
+    return false;
+  }
+
+  const GValue *value = gst_structure_get_value(structure, "detail");
+  if (!value || !GST_VALUE_HOLDS_CAPS(value)) {
+    return false;
+  }
+
+  const GstCaps *caps = gst_value_get_caps(value);
+  if (!caps || gst_caps_get_size(caps) == 0) {
+    return false;
+  }
+
+  return !g_str_has_prefix(gst_structure_get_name(gst_caps_get_structure(caps, 0)), "audio/");
 
 }
 
@@ -2114,6 +2142,10 @@ void GstEnginePipeline::ErrorMessageReceived(GstMessage *msg) {
 
   qLog(Error) << __FUNCTION__ << "ID:" << id() << "Domain:" << domain << "Code:" << code << "Error:" << message;
   qLog(Error) << __FUNCTION__ << "ID:" << id() << "Domain:" << domain << "Code:" << code << "Debug:" << debugstr;
+
+  if (domain == GST_CORE_ERROR && code == GST_CORE_ERROR_MISSING_PLUGIN && !missing_plugin_message_.isEmpty()) {
+    message = missing_plugin_message_;
+  }
 
 #ifdef HAVE_SPOTIFY
   // The Spotify plugin only reports "Resource not found." with "track is not available" in the debug message, which doesn't tell the user why.

@@ -811,6 +811,7 @@ void GstEngine::HandlePipelineError(const int pipeline_id, const int domain, con
           error_code == static_cast<int>(GST_RESOURCE_ERROR_OPEN_READ) ||
           error_code == static_cast<int>(GST_RESOURCE_ERROR_NOT_AUTHORIZED)
         ))
+        || (domain == static_cast<int>(GST_CORE_ERROR) && error_code == static_cast<int>(GST_CORE_ERROR_MISSING_PLUGIN))
         || (domain == static_cast<int>(GST_STREAM_ERROR))
         ) {
        Q_EMIT InvalidSongRequested(stream_url_);

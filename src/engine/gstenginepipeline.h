@@ -200,6 +200,7 @@ class GstEnginePipeline : public QObject {
   void HandleBusMessage(GstMessage *msg);
   void TagMessageReceived(GstMessage *msg);
   bool EndTrackBeforeNextUrl();
+  static bool IsMissingDecoderForOtherThanAudio(const GstStructure *structure);
   void ErrorMessageReceived(GstMessage *msg);
   void ElementMessageReceived(GstMessage *msg);
   void StateChangedMessageReceived(GstMessage *msg);
@@ -314,6 +315,8 @@ class GstEnginePipeline : public QObject {
   QUrl stream_url_;
   QByteArray gst_url_;
   mutable QMutex mutex_url_;
+
+  QString missing_plugin_message_;
 
   EngineMetadata raw_stream_metadata_;
   bool raw_stream_artist_received_;

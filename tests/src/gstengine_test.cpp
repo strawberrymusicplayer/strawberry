@@ -502,6 +502,7 @@ class GstEngineTest {
   // The pipeline is finished and removed when the track played to the end.
   static int QueuedSeeks(const GstEngine &engine) { return engine.current_pipeline_->queued_seeks_.load(); }
   static bool PendingStateFromBuffering(const GstEngine &engine) { return engine.current_pipeline_->pending_state_from_buffering_.load(); }
+  static void PipelineError(GstEngine &engine, const int domain, const int error_code) { engine.HandlePipelineError(engine.current_pipeline_->id(), domain, error_code, u"Error"_s, QString()); }
   static bool HasPipeline(const GstEngine &engine) { return engine.current_pipeline_ != nullptr; }
   static GstEnginePipelinePtr CurrentPipeline(const GstEngine &engine) { return engine.current_pipeline_; }
 
@@ -679,6 +680,26 @@ TEST_F(GstEngineFadingTest, AboutToFinishOfReplacedPipelineIsIgnored) {
 }
 
 // Fading out needs the pipeline to be built while fading was enabled.
+// Regression test: a missing plugin always stopped playback, also when it's set to continue with the next song on errors.
+TEST_F(GstEngineFadingTest, MissingPluginIsAnErrorForTheSong) {
+
+  int invalid_songs = 0;
+  int fatal_errors = 0;
+  QObject::connect(&*engine_, &EngineBase::InvalidSongRequested, &*engine_, [&invalid_songs]() { ++invalid_songs; });
+  QObject::connect(&*engine_, &EngineBase::FatalError, &*engine_, [&fatal_errors]() { ++fatal_errors; });
+
+  ASSERT_TRUE(Load());
+  GstEngineTest::PipelineError(*engine_, static_cast<int>(GST_CORE_ERROR), GST_CORE_ERROR_MISSING_PLUGIN);
+  EXPECT_EQ(1, invalid_songs);
+  EXPECT_EQ(0, fatal_errors);
+
+  ASSERT_TRUE(Load());
+  GstEngineTest::PipelineError(*engine_, static_cast<int>(GST_CORE_ERROR), GST_CORE_ERROR_STATE_CHANGE);
+  EXPECT_EQ(1, invalid_songs);
+  EXPECT_EQ(1, fatal_errors);
+
+}
+
 TEST_F(GstEngineFadingTest, StopFadesOutPipelineWithFadingElement) {
 
   GstEngineTest::SetFadingEnabled(*engine_, true);

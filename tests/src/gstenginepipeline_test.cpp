@@ -158,6 +158,15 @@ class GstEnginePipelineTest {
     gst_object_unref(element);
   }
 
+  // Dispatches the message GStreamer sends when nothing in the file can be played because a plugin is missing.
+  static void DispatchMissingPluginError(GstEnginePipeline &pipeline) {
+    GError *error = g_error_new_literal(GST_CORE_ERROR, GST_CORE_ERROR_MISSING_PLUGIN, "Your GStreamer installation is missing a plug-in.");
+    GstMessage *message = gst_message_new_error(nullptr, error, nullptr);
+    pipeline.HandleBusMessage(message);
+    gst_message_unref(message);
+    g_error_free(error);
+  }
+
   static GstElement *AudioBin(GstEnginePipeline &pipeline) { return pipeline.audiobin_; }
   static GstElement *AudioQueue(GstEnginePipeline &pipeline) { return pipeline.audioqueue_; }
 
@@ -926,6 +935,35 @@ TEST(GstEnginePipelineTest, MissingPluginForNextTrackIsIgnored) {
   GstEnginePipelineTest::DispatchStreamStart(pipeline);
   GstEnginePipelineTest::DispatchMissingDecoder(pipeline, "audio/x-opus");
   EXPECT_EQ(2, errors);
+
+}
+
+// Regression test: a video file was stopped when only the decoder for the video was missing, the audio can still be played.
+TEST(GstEnginePipelineTest, MissingVideoDecoderIsNotAnError) {
+
+  InitializeGStreamer();
+
+  GstEnginePipeline pipeline;
+  QStringList errors;
+  QObject::connect(&pipeline, &GstEnginePipeline::Error, &pipeline, [&errors](const int pipeline_id, const int domain, const int error_code, const QString &message) {
+    Q_UNUSED(pipeline_id)
+    EXPECT_EQ(static_cast<int>(GST_CORE_ERROR), domain);
+    EXPECT_EQ(static_cast<int>(GST_CORE_ERROR_MISSING_PLUGIN), error_code);
+    errors << message;
+  });
+
+  GstEnginePipelineTest::DispatchMissingDecoder(pipeline, "video/x-theora");
+  EXPECT_TRUE(errors.isEmpty());
+
+  // There is nothing else to play in the file, the error says which plugin is missing.
+  GstEnginePipelineTest::DispatchMissingPluginError(pipeline);
+  ASSERT_EQ(1, errors.count());
+  EXPECT_TRUE(errors.first().contains(u"video/x-theora"_s)) << errors.first().toStdString();
+
+  // The audio can't be played.
+  GstEnginePipelineTest::DispatchMissingDecoder(pipeline, "audio/x-opus");
+  ASSERT_EQ(2, errors.count());
+  EXPECT_TRUE(errors.last().contains(u"audio/x-opus"_s)) << errors.last().toStdString();
 
 }
 
