@@ -44,6 +44,8 @@
 
 #include "engine/chromaprinter.h"
 #include "gststartup_test_utils.h"
+#include "gststall_test_utils.h"
+#include "test_utils.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -205,6 +207,44 @@ TEST(ChromaprinterTest, NoFingerprintWhenFileIsTooSlow) {
   const Result result = CreateFingerprint(server.url(), 1500, 10000);
   EXPECT_EQ(QString(), result.fingerprint);
   EXPECT_EQ(u"Timed out while decoding"_s, result.error);
+
+}
+
+// Regression test: loading an AIFF file sometimes stopped without an error, so the song got no fingerprint.
+TEST(ChromaprinterTest, SeeksWhenLoadingStops) {
+
+  InitializeGStreamer();
+
+  const TemporaryDataFile file(u"wav"_s, CreateWav());
+  const QUrl url = QUrl::fromLocalFile(file.fileName());
+
+  const Result expected = CreateFingerprint(url, 30000, 10000);
+  ASSERT_FALSE(expected.fingerprint.isEmpty()) << expected.error.toStdString();
+
+  // The audio is dropped until the pipeline is flushed by a seek.
+  const WavParserStaller staller;
+  const Result result = CreateFingerprint(url, 30000, 10000);
+  EXPECT_EQ(1, staller.stalled());
+  EXPECT_EQ(expected.fingerprint, result.fingerprint) << result.error.toStdString();
+
+}
+
+// Regression test: loading an AIFF file sometimes ended without any audio, so the song got no fingerprint.
+TEST(ChromaprinterTest, StartsAgainWhenThereIsNoAudio) {
+
+  InitializeGStreamer();
+
+  const TemporaryDataFile file(u"wav"_s, CreateWav());
+  const QUrl url = QUrl::fromLocalFile(file.fileName());
+
+  const Result expected = CreateFingerprint(url, 30000, 10000);
+  ASSERT_FALSE(expected.fingerprint.isEmpty()) << expected.error.toStdString();
+
+  // The audio is dropped the first time the file is loaded, but not the end of the file.
+  const WavParserStaller staller(false);
+  const Result result = CreateFingerprint(url, 30000, 10000);
+  EXPECT_EQ(1, staller.stalled());
+  EXPECT_EQ(expected.fingerprint, result.fingerprint) << result.error.toStdString();
 
 }
 

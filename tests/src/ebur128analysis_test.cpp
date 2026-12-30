@@ -21,7 +21,6 @@
 
 #include <cmath>
 #include <cstdint>
-#include <atomic>
 #include <optional>
 
 #include <gst/gst.h>
@@ -41,6 +40,7 @@
 #include "core/song.h"
 #include "engine/ebur128analysis.h"
 #include "gststartup_test_utils.h"
+#include "gststall_test_utils.h"
 #include "test_utils.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -119,44 +119,6 @@ void ExpectLoudness(const double expected, const std::optional<double> &loudness
 
 }
 
-// Drops the audio until the pipeline is flushed by a seek.
-GstPadProbeReturn DropUntilFlushed(GstPad *pad, GstPadProbeInfo *info, gpointer data) {
-
-  Q_UNUSED(pad)
-  Q_UNUSED(data)
-
-  if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER) return GST_PAD_PROBE_DROP;
-
-  switch (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info))) {
-    case GST_EVENT_FLUSH_STOP:
-      return GST_PAD_PROBE_REMOVE;
-    case GST_EVENT_EOS:
-      return GST_PAD_PROBE_DROP;
-    default:
-      return GST_PAD_PROBE_OK;
-  }
-
-}
-
-gboolean StallWavParser(GSignalInvocationHint *hint, const guint n_param_values, const GValue *param_values, gpointer data) {
-
-  Q_UNUSED(hint)
-  Q_UNUSED(n_param_values)
-
-  GstElement *element = GST_ELEMENT(g_value_get_object(&param_values[1]));
-  GstElementFactory *factory = gst_element_get_factory(element);
-  if (factory && qstrcmp(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory)), "wavparse") == 0) {
-    if (GstPad *pad = gst_element_get_static_pad(element, "src")) {
-      gst_pad_add_probe(pad, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_EVENT_FLUSH), DropUntilFlushed, nullptr, nullptr);
-      gst_object_unref(pad);
-      ++*static_cast<std::atomic<int>*>(data);
-    }
-  }
-
-  return TRUE;
-
-}
-
 TEST(EBUR128AnalysisTest, OnlyTheSectionIsAnalyzed) {
 
   InitializeGStreamer();
@@ -227,18 +189,15 @@ TEST(EBUR128AnalysisTest, SeeksWhenLoadingStops) {
 
   const TemporaryDataFile file(u"wav"_s, CreateWav());
 
-  std::atomic<int> stalled = 0;
-  const guint signal_id = g_signal_lookup("element-added", GST_TYPE_BIN);
-  const gulong hook_id = g_signal_add_emission_hook(signal_id, 0, StallWavParser, &stalled, nullptr);
+  // The audio is dropped until the pipeline is flushed by a seek.
+  const WavParserStaller staller;
 
   QElapsedTimer timer;
   timer.start();
   const std::optional<double> loudness = Loudness(file.fileName(), 2000, 4000);
   const qint64 elapsed = timer.elapsed();
 
-  g_signal_remove_emission_hook(signal_id, hook_id);
-
-  EXPECT_EQ(1, stalled.load());
+  EXPECT_EQ(1, staller.stalled());
   ExpectLoudness(kLoudLoudness, loudness, 0.2);
   EXPECT_LT(elapsed, 30000);
 
