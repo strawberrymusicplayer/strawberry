@@ -32,6 +32,8 @@
 #endif
 
 #include <QtGlobal>
+#include <QCoreApplication>
+#include <QMetaObject>
 #include <QMutex>
 #include <QList>
 #include <QVariantList>
@@ -99,7 +101,10 @@ void GioLister::VolumeMountFinished(GObject *object, GAsyncResult *result, gpoin
   OperationFinished<GVolume>(std::bind(g_volume_mount_finish, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3), object, result);
 }
 
-bool GioLister::Init() {
+// The volume monitor can only be used in the main thread, that's where its signals are sent.
+// Created in another thread, GVfs updates the volumes and mounts in that thread, while they are read by the signal handlers in the main thread, which can crash.
+// So the volumes, drives and mounts are only used in the main thread, only the file system is read in the thread of the lister, since that can block.
+void GioLister::Start() {
 
   monitor_.reset_without_add(g_volume_monitor_get());
 
@@ -130,9 +135,11 @@ bool GioLister::Init() {
   signals_.append(CHECKED_GCONNECT(monitor_, "mount-changed", &MountChangedCallback, this));
   signals_.append(CHECKED_GCONNECT(monitor_, "mount-removed", &MountRemovedCallback, this));
 
-  return true;
+  DeviceLister::Start();
 
 }
+
+bool GioLister::Init() { return true; }
 
 GioLister::~GioLister() {
   for (gulong signal : std::as_const(signals_)) {
@@ -307,24 +314,38 @@ void GioLister::MountRemovedCallback(GVolumeMonitor *volume_monitor, GMount *mou
   static_cast<GioLister*>(instance)->MountRemoved(mount);
 }
 
+bool GioLister::IsHandledByOtherLister(const DeviceInfo &device_info) {
+
+  // Handled by iLister.
+  if (device_info.volume_root_uri.startsWith("afc://"_L1) || device_info.volume_root_uri.startsWith("gphoto2://"_L1)) return true;
+
+#ifdef HAVE_AUDIOCD
+  // Audio CD devices are already handled by CDDA lister
+  if (device_info.volume_root_uri.startsWith("cdda"_L1)) return true;
+#endif
+
+  return false;
+
+}
+
 void GioLister::VolumeAdded(GVolume *volume) {
 
   g_object_ref(volume);
 
   DeviceInfo device_info;
   device_info.ReadVolumeInfo(volume);
-  if (device_info.volume_root_uri.startsWith("afc://"_L1) || device_info.volume_root_uri.startsWith("gphoto2://"_L1)) {
-    // Handled by iLister.
-    return;
-  }
-#ifdef HAVE_AUDIOCD
-  if (device_info.volume_root_uri.startsWith("cdda"_L1)) {
-    // Audio CD devices are already handled by CDDA lister
-    return;
-  }
-#endif
+  if (IsHandledByOtherLister(device_info)) return;
   device_info.ReadDriveInfo(g_volume_get_drive(volume));
   device_info.ReadMountInfo(g_volume_get_mount(volume));
+  if (!device_info.is_suitable()) return;
+
+  QMetaObject::invokeMethod(this, [this, device_info]() { AddVolume(device_info); }, Qt::QueuedConnection);
+
+}
+
+void GioLister::AddVolume(DeviceInfo device_info) {
+
+  device_info.ReadFilesystemInfo();
   if (!device_info.is_suitable()) return;
 
   {
@@ -338,13 +359,24 @@ void GioLister::VolumeAdded(GVolume *volume) {
 
 void GioLister::VolumeRemoved(GVolume *volume) {
 
-  QString id;
+  ScopedGObject<GVolume> volume_ptr;
+  volume_ptr.reset(volume);
+
+  QMetaObject::invokeMethod(this, [this, volume_ptr]() {
+    QMutexLocker l(&mutex_);
+    const QString id = FindUniqueIdByVolume(volume_ptr);
+    l.unlock();
+    RemoveDevice(id);
+  }, Qt::QueuedConnection);
+
+}
+
+void GioLister::RemoveDevice(const QString &id) {
+
+  if (id.isNull()) return;
 
   {
     QMutexLocker l(&mutex_);
-    id = FindUniqueIdByVolume(volume);
-    if (id.isNull()) return;
-
     devices_.remove(id);
   }
 
@@ -359,17 +391,17 @@ void GioLister::MountAdded(GMount *mount) {
   DeviceInfo device_info;
   device_info.ReadMountInfo(mount);
   device_info.ReadVolumeInfo(g_mount_get_volume(mount));
-  if (device_info.volume_root_uri.startsWith("afc://"_L1) || device_info.volume_root_uri.startsWith("gphoto2://"_L1)) {
-    // Handled by iLister.
-    return;
-  }
-#ifdef HAVE_AUDIOCD
-  if (device_info.volume_root_uri.startsWith("cdda"_L1)) {
-    // Audio CD devices are already handled by CDDA lister
-    return;
-  }
-#endif
+  if (IsHandledByOtherLister(device_info)) return;
   device_info.ReadDriveInfo(g_mount_get_drive(mount));
+  if (!device_info.is_suitable()) return;
+
+  QMetaObject::invokeMethod(this, [this, device_info]() { AddMount(device_info); }, Qt::QueuedConnection);
+
+}
+
+void GioLister::AddMount(DeviceInfo device_info) {
+
+  device_info.ReadFilesystemInfo();
   if (!device_info.is_suitable()) return;
 
   QString old_id;
@@ -407,25 +439,37 @@ void GioLister::MountAdded(GMount *mount) {
 
 void GioLister::MountChanged(GMount *mount) {
 
+  g_object_ref(mount);
+
+  DeviceInfo device_info;
+  device_info.ReadMountInfo(mount);
+  device_info.ReadVolumeInfo(g_mount_get_volume(mount));
+  device_info.ReadDriveInfo(g_mount_get_drive(mount));
+
+  QMetaObject::invokeMethod(this, [this, device_info]() { ChangeMount(device_info); }, Qt::QueuedConnection);
+
+}
+
+void GioLister::ChangeMount(DeviceInfo device_info) {
+
   QString id;
   {
     QMutexLocker l(&mutex_);
-    id = FindUniqueIdByMount(mount);
+    id = FindUniqueIdByMount(device_info.mount_ptr);
     if (id.isNull()) return;
+  }
 
-    g_object_ref(mount);
+  device_info.ReadFilesystemInfo();
 
-    DeviceInfo new_device_info;
-    new_device_info.ReadMountInfo(mount);
-    new_device_info.ReadVolumeInfo(g_mount_get_volume(mount));
-    new_device_info.ReadDriveInfo(g_mount_get_drive(mount));
+  {
+    QMutexLocker l(&mutex_);
 
     // Ignore the change if the new info is useless
-    if (new_device_info.invalid_enclosing_mount || (devices_.value(id).filesystem_size != 0 && new_device_info.filesystem_size == 0) || (!devices_[id].filesystem_type.isEmpty() && new_device_info.filesystem_type.isEmpty())) {
+    if (device_info.invalid_enclosing_mount || (devices_.value(id).filesystem_size != 0 && device_info.filesystem_size == 0) || (!devices_[id].filesystem_type.isEmpty() && device_info.filesystem_type.isEmpty())) {
       return;
     }
 
-    devices_[id] = new_device_info;
+    devices_[id] = device_info;
   }
 
   Q_EMIT DeviceChanged(id);
@@ -434,16 +478,15 @@ void GioLister::MountChanged(GMount *mount) {
 
 void GioLister::MountRemoved(GMount *mount) {
 
-  QString id;
-  {
+  ScopedGObject<GMount> mount_ptr;
+  mount_ptr.reset(mount);
+
+  QMetaObject::invokeMethod(this, [this, mount_ptr]() {
     QMutexLocker l(&mutex_);
-    id = FindUniqueIdByMount(mount);
-    if (id.isNull()) return;
-
-    devices_.remove(id);
-  }
-
-  Q_EMIT DeviceRemoved(id);
+    const QString id = FindUniqueIdByMount(mount_ptr);
+    l.unlock();
+    RemoveDevice(id);
+  }, Qt::QueuedConnection);
 
 }
 
@@ -474,18 +517,24 @@ void GioLister::DeviceInfo::ReadMountInfo(GMount *mount) {
   }
   g_object_unref(icon);
 
-  ScopedGObject<GFile> root;
-  root.reset_without_add(g_mount_get_root(mount));
-
   // Get the mount path
-  mount_path = ConvertAndFree(g_file_get_path(root));
-  mount_uri = ConvertAndFree(g_file_get_uri(root));
+  mount_root_ptr.reset_without_add(g_mount_get_root(mount));
+  if (!mount_root_ptr) return;
+  mount_path = ConvertAndFree(g_file_get_path(mount_root_ptr));
+  mount_uri = ConvertAndFree(g_file_get_uri(mount_root_ptr));
+
+}
+
+// Reads what isn't already known by the mount, this can block.
+void GioLister::DeviceInfo::ReadFilesystemInfo() {
+
+  if (!mount_root_ptr) return;
 
   // Do a sanity check to make sure the root is actually this mount
   // when a device is unmounted GIO sends a changed signal before the removed signal,
   // and we end up reading information about the / filesystem by mistake.
   GError *error = nullptr;
-  GMount *actual_mount = g_file_find_enclosing_mount(root, nullptr, &error);
+  GMount *actual_mount = g_file_find_enclosing_mount(mount_root_ptr, nullptr, &error);
   if (error || !actual_mount) {
     g_error_free(error);
     invalid_enclosing_mount = true;
@@ -495,7 +544,7 @@ void GioLister::DeviceInfo::ReadMountInfo(GMount *mount) {
   }
 
 #ifdef HAVE_GIO_UNIX
-  gchar *root_path = g_file_get_path(root);
+  gchar *root_path = g_file_get_path(mount_root_ptr);
 #  ifdef GLIB_VERSION_2_84
   GUnixMountEntry *unix_mount = root_path ? g_unix_mount_entry_for(root_path, nullptr) : nullptr;
 #  else
@@ -519,7 +568,7 @@ void GioLister::DeviceInfo::ReadMountInfo(GMount *mount) {
 
   // Query the filesystem info for size, free space, and type
   error = nullptr;
-  GFileInfo *info = g_file_query_filesystem_info(root, G_FILE_ATTRIBUTE_FILESYSTEM_SIZE "," G_FILE_ATTRIBUTE_FILESYSTEM_FREE "," G_FILE_ATTRIBUTE_FILESYSTEM_TYPE, nullptr, &error);
+  GFileInfo *info = g_file_query_filesystem_info(mount_root_ptr, G_FILE_ATTRIBUTE_FILESYSTEM_SIZE "," G_FILE_ATTRIBUTE_FILESYSTEM_FREE "," G_FILE_ATTRIBUTE_FILESYSTEM_TYPE, nullptr, &error);
   if (error) {
     qLog(Warning) << error->message;
     g_error_free(error);
@@ -535,7 +584,7 @@ void GioLister::DeviceInfo::ReadMountInfo(GMount *mount) {
   // Only afc devices (that I know of) give reliably unique IDs
   if (filesystem_type == "afc"_L1) {
     error = nullptr;
-    info = g_file_query_info(root, G_FILE_ATTRIBUTE_ID_FILESYSTEM, G_FILE_QUERY_INFO_NONE, nullptr, &error);
+    info = g_file_query_info(mount_root_ptr, G_FILE_ATTRIBUTE_ID_FILESYSTEM, G_FILE_QUERY_INFO_NONE, nullptr, &error);
     if (error) {
       qLog(Warning) << error->message;
       g_error_free(error);
@@ -613,12 +662,10 @@ void GioLister::UpdateDeviceFreeSpace(const QString &id) {
 
   {
     QMutexLocker l(&mutex_);
-    if (!devices_.contains(id) || !devices_[id].mount_ptr || devices_.value(id).volume_root_uri.startsWith("mtp://"_L1)) return;
-
-    GFile *root = g_mount_get_root(devices_.value(id).mount_ptr);
+    if (!devices_.contains(id) || !devices_[id].mount_root_ptr || devices_.value(id).volume_root_uri.startsWith("mtp://"_L1)) return;
 
     GError *error = nullptr;
-    GFileInfo *file_info = g_file_query_filesystem_info(root, G_FILE_ATTRIBUTE_FILESYSTEM_FREE, nullptr, &error);
+    GFileInfo *file_info = g_file_query_filesystem_info(devices_.value(id).mount_root_ptr, G_FILE_ATTRIBUTE_FILESYSTEM_FREE, nullptr, &error);
     if (error) {
       qLog(Warning) << error->message;
       g_error_free(error);
@@ -627,8 +674,6 @@ void GioLister::UpdateDeviceFreeSpace(const QString &id) {
       devices_[id].filesystem_free = g_file_info_get_attribute_uint64(file_info, G_FILE_ATTRIBUTE_FILESYSTEM_FREE);
       g_object_unref(file_info);
     }
-
-    g_object_unref(root);
   }
 
   Q_EMIT DeviceChanged(id);
@@ -657,7 +702,10 @@ void GioLister::MountDevice(const QString &id, const int request_id) {
     return;
   }
 
-  g_volume_mount(device_info.volume_ptr, G_MOUNT_MOUNT_NONE, nullptr, nullptr, VolumeMountFinished, nullptr);
+  const ScopedGObject<GVolume> volume_ptr = device_info.volume_ptr;
+  QMetaObject::invokeMethod(qApp, [volume_ptr]() {
+    g_volume_mount(volume_ptr, G_MOUNT_MOUNT_NONE, nullptr, nullptr, VolumeMountFinished, nullptr);
+  }, Qt::QueuedConnection);
   Q_EMIT DeviceMounted(id, request_id, true);
 
 }
@@ -669,23 +717,20 @@ void GioLister::UnmountDevice(const QString &id) {
 
   const DeviceInfo device_info = devices_.value(id);
 
-  if (!device_info.mount_ptr) return;
+  if (!device_info.volume_ptr) return;
 
-  if (device_info.volume_ptr) {
-    if (g_volume_can_eject(device_info.volume_ptr)) {
-      g_volume_eject_with_operation(device_info.volume_ptr, G_MOUNT_UNMOUNT_NONE, nullptr, nullptr, reinterpret_cast<GAsyncReadyCallback>(VolumeEjectFinished), nullptr);
-      return;
+  const ScopedGObject<GVolume> volume_ptr = device_info.volume_ptr;
+  const ScopedGObject<GMount> mount_ptr = device_info.mount_ptr;
+  QMetaObject::invokeMethod(qApp, [volume_ptr, mount_ptr]() {
+    if (g_volume_can_eject(volume_ptr)) {
+      g_volume_eject_with_operation(volume_ptr, G_MOUNT_UNMOUNT_NONE, nullptr, nullptr, reinterpret_cast<GAsyncReadyCallback>(VolumeEjectFinished), nullptr);
     }
-  }
-  else {
-    return;
-  }
-
-  if (g_mount_can_eject(device_info.mount_ptr)) {
-    g_mount_eject_with_operation(device_info.mount_ptr, G_MOUNT_UNMOUNT_NONE, nullptr, nullptr, reinterpret_cast<GAsyncReadyCallback>(MountEjectFinished), nullptr);
-  }
-  else if (g_mount_can_unmount(device_info.mount_ptr)) {
-    g_mount_unmount_with_operation(device_info.mount_ptr, G_MOUNT_UNMOUNT_NONE, nullptr, nullptr, reinterpret_cast<GAsyncReadyCallback>(MountUnmountFinished), nullptr);
-  }
+    else if (g_mount_can_eject(mount_ptr)) {
+      g_mount_eject_with_operation(mount_ptr, G_MOUNT_UNMOUNT_NONE, nullptr, nullptr, reinterpret_cast<GAsyncReadyCallback>(MountEjectFinished), nullptr);
+    }
+    else if (g_mount_can_unmount(mount_ptr)) {
+      g_mount_unmount_with_operation(mount_ptr, G_MOUNT_UNMOUNT_NONE, nullptr, nullptr, reinterpret_cast<GAsyncReadyCallback>(MountUnmountFinished), nullptr);
+    }
+  }, Qt::QueuedConnection);
 
 }

@@ -48,6 +48,8 @@ class GioLister : public DeviceLister {
   explicit GioLister(QObject *parent = nullptr) : DeviceLister(parent) {}
   ~GioLister() override;
 
+  void Start() override;
+
   int priority() const override { return 50; }
 
   QStringList DeviceUniqueIDs() override;
@@ -81,6 +83,7 @@ class GioLister : public DeviceLister {
     void ReadDriveInfo(GDrive *drive);
     void ReadVolumeInfo(GVolume *volume);
     void ReadMountInfo(GMount *mount);
+    void ReadFilesystemInfo();
 
     ScopedGObject<GVolume> volume_ptr;
     QString volume_name;
@@ -93,6 +96,7 @@ class GioLister : public DeviceLister {
     bool drive_removable;
 
     ScopedGObject<GMount> mount_ptr;
+    ScopedGObject<GFile> mount_root_ptr;
     QString mount_path;
     QString mount_uri;
     QString mount_name;
@@ -112,6 +116,12 @@ class GioLister : public DeviceLister {
   void MountAdded(GMount *mount);
   void MountChanged(GMount *mount);
   void MountRemoved(GMount *mount);
+
+  static bool IsHandledByOtherLister(const DeviceInfo &device_info);
+  void AddVolume(DeviceInfo device_info);
+  void AddMount(DeviceInfo device_info);
+  void ChangeMount(DeviceInfo device_info);
+  void RemoveDevice(const QString &id);
 
   static void VolumeAddedCallback(GVolumeMonitor *volume_monitor, GVolume *volume, gpointer instance);
   static void VolumeRemovedCallback(GVolumeMonitor *volume_monitor, GVolume *volume, gpointer instance);

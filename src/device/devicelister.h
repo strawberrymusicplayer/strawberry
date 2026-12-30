@@ -43,7 +43,7 @@ class DeviceLister : public QObject {
   explicit DeviceLister(QObject *parent = nullptr);
   ~DeviceLister() override;
 
-  void Start();
+  virtual void Start();
   void StopThread();
   virtual void ExitAsync();
 

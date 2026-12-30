@@ -283,6 +283,10 @@ if(HAVE_ALSA)
   add_test_file(src/alsapcmaudiodevicelister_test.cpp false)
 endif()
 
+if(HAVE_GIO)
+  add_test_file(src/giolister_test.cpp false)
+endif()
+
 if(HAVE_MPRIS2)
   add_test_file(src/mpris2_test.cpp false)
   target_link_libraries(mpris2_test PRIVATE Qt${QT_VERSION_MAJOR}::DBus)
