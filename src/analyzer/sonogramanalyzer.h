@@ -51,6 +51,7 @@ class SonogramAnalyzer : public AnalyzerBase {
 
  private:
   QPixmap canvas_;
+  QColor window_color_;
 };
 
 #endif  // SONOGRAMANALYZER_H

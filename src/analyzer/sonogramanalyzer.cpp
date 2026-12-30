@@ -29,6 +29,9 @@
 #include <QPainter>
 #include <QColor>
 #include <QImage>
+#include <QPixmap>
+#include <QPalette>
+#include <QRgb>
 #include <QRectF>
 #include <QResizeEvent>
 
@@ -54,8 +57,12 @@ void SonogramAnalyzer::resizeEvent(QResizeEvent *e) {
 
   const QPixmap previous_canvas = canvas_;
 
+  if (!window_color_.isValid()) {
+    window_color_ = palette().color(QPalette::Window);
+  }
+
   canvas_ = CreatePixmap(size());
-  canvas_.fill(palette().color(QPalette::Window));
+  canvas_.fill(window_color_);
 
   if (canvas_.isNull() || previous_canvas.isNull()) return;
 
@@ -65,8 +72,23 @@ void SonogramAnalyzer::resizeEvent(QResizeEvent *e) {
 
 }
 
+// The sonogram is kept, only the color of the background is replaced, the colors of the levels don't depend on the palette.
 void SonogramAnalyzer::paletteChange() {
-  canvas_.fill(palette().color(QPalette::Window));
+
+  const QColor previous_window_color = window_color_;
+  window_color_ = palette().color(QPalette::Window);
+
+  if (canvas_.isNull() || window_color_ == previous_window_color) return;
+
+  const QRgb previous_rgb = previous_window_color.rgb();
+  const QRgb rgb = window_color_.rgb();
+  QImage image = canvas_.toImage().convertToFormat(QImage::Format_RGB32);
+  for (int y = 0; y < image.height(); ++y) {
+    QRgb *line = reinterpret_cast<QRgb*>(image.scanLine(y));
+    std::replace(line, line + image.width(), previous_rgb, rgb);
+  }
+  canvas_ = QPixmap::fromImage(image);
+
 }
 
 // The color goes from green to red with the level in dB, over 40 dB, since the values are the power of the frequencies, which is far higher for loud sounds.
@@ -95,9 +117,8 @@ void SonogramAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame
   canvas_.scroll(-column_device_width, 0, canvas_.rect());
 
   // The new column is drawn in an image with a pixel for each row, which is scaled to the device pixels when it's drawn on the canvas.
-  const QColor window_color = palette().color(QPalette::Window);
   QImage column(1, height(), QImage::Format_RGB32);
-  column.fill(window_color);
+  column.fill(window_color_);
 
   const size_t rows = static_cast<size_t>(std::max(0, height() - 1));
 
@@ -106,7 +127,7 @@ void SonogramAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame
     const size_t last = std::max(first + 1, (row + 1) * s.size() / rows);
     const float value = *std::max_element(s.begin() + static_cast<Scope::difference_type>(first), s.begin() + static_cast<Scope::difference_type>(last));
 
-    reinterpret_cast<QRgb*>(column.scanLine(height() - 1 - static_cast<int>(row)))[0] = LevelColor(value, window_color).rgb();
+    reinterpret_cast<QRgb*>(column.scanLine(height() - 1 - static_cast<int>(row)))[0] = LevelColor(value, window_color_).rgb();
   }
 
   QPainter canvas_painter(&canvas_);

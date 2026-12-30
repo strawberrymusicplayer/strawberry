@@ -534,6 +534,69 @@ TEST(AnalyzerBaseTest, WaveRubberAnalyzerWaveKeptWhenResizedWhilePaused) {
 
 }
 
+// Regression test: the sonogram was removed, and the wave kept the old background color, when the palette changed while paused.
+template <typename Analyzer>
+void CheckPictureKeptWhenPaletteChanges() {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  engine->SetSamples();
+  ScopeRecordingAnalyzer<Analyzer> analyzer;
+  analyzer.set_engine(engine);
+  analyzer.resize(200, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  engine->SetState(EngineBase::State::Playing);
+  for (int i = 0; i < 100; ++i) {
+    analyzer.PaintFrame();
+  }
+  engine->SetState(EngineBase::State::Paused);
+  analyzer.PaintFrame();
+
+  const QRgb window_color = analyzer.palette().color(QPalette::Window).rgb();
+  const QImage image = analyzer.grab().toImage();
+
+  QPalette palette = analyzer.palette();
+  palette.setColor(QPalette::Window, QColor(0x20, 0x20, 0x40));
+  analyzer.setPalette(palette);
+  analyzer.PaintFrame();
+  const QRgb new_window_color = palette.color(QPalette::Window).rgb();
+  const QImage new_image = analyzer.grab().toImage();
+  ASSERT_EQ(image.size(), new_image.size());
+
+  int colored_pixels = 0;
+  int different_pixels = 0;
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); ++x) {
+      const QRgb color = image.pixel(x, y);
+      if (color != window_color) ++colored_pixels;
+      if (new_image.pixel(x, y) != (color == window_color ? new_window_color : color)) ++different_pixels;
+    }
+  }
+  EXPECT_GT(colored_pixels, 100);
+  EXPECT_LT(colored_pixels, image.width() * image.height());
+  EXPECT_EQ(0, different_pixels);
+
+  // The next frames have the new background color too.
+  engine->SetState(EngineBase::State::Playing);
+  analyzer.PaintFrame();
+  const QImage next_image = analyzer.grab().toImage();
+  for (int y = 0; y < next_image.height(); ++y) {
+    for (int x = 0; x < next_image.width(); ++x) {
+      ASSERT_NE(window_color, next_image.pixel(x, y));
+    }
+  }
+
+}
+
+TEST(AnalyzerBaseTest, SonogramAnalyzerKeptWhenPaletteChanges) {
+  CheckPictureKeptWhenPaletteChanges<SonogramAnalyzer>();
+}
+
+TEST(AnalyzerBaseTest, WaveRubberAnalyzerWaveKeptWhenPaletteChanges) {
+  CheckPictureKeptWhenPaletteChanges<WaveRubberAnalyzer>();
+}
+
 // Regression test: the wave only used half of the height with the highest level.
 TEST(AnalyzerBaseTest, WaveRubberAnalyzerUsesWholeHeight) {
 

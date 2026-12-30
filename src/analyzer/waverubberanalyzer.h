@@ -33,6 +33,7 @@ class WaveRubberAnalyzer : public AnalyzerBase {
 
  protected:
   void resizeEvent(QResizeEvent *e) override;
+  void paletteChange() override;
   void analyze(QPainter &p, const Scope &s, const bool new_frame) override;
   void transform(Scope &scope) override;
   void demo(QPainter &p) override;
@@ -40,6 +41,7 @@ class WaveRubberAnalyzer : public AnalyzerBase {
 
  private:
   void DrawCanvas(const Scope &s);
+  void DrawCurrentWave();
 
  private:
   QPixmap canvas_;

@@ -34,6 +34,20 @@ void WaveRubberAnalyzer::resizeEvent(QResizeEvent *e) {
   Q_UNUSED(e)
 
   canvas_ = CreatePixmap(size());
+  DrawCurrentWave();
+
+}
+
+void WaveRubberAnalyzer::paletteChange() {
+
+  if (canvas_.isNull()) return;
+
+  DrawCurrentWave();
+
+}
+
+// Draws the last wave again, or a flat line when stopped.
+void WaveRubberAnalyzer::DrawCurrentWave() {
 
   const bool has_wave = engine_ && (engine_->state() == EngineBase::State::Playing || engine_->state() == EngineBase::State::Paused);
   DrawCanvas(has_wave ? analyzed_scope_ : Scope(static_cast<size_t>(fht_->size()), 0));
