@@ -49,6 +49,11 @@ void CheckBox::resizeEvent(QResizeEvent *e) {
   Resize();
 }
 
+// The partially checked state is only for different values, so clicking changes between checked and unchecked.
+void CheckBox::nextCheckState() {
+  QCheckBox::setCheckState(checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+}
+
 void CheckBox::Resize() {
 
   const QSize sz = widget_->sizeHint();

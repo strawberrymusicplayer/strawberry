@@ -391,6 +391,7 @@ void TagEditor::UpdateSelection(const QModelIndexList &indexes) {
   bool grouping_enabled = false;
   bool genre_enabled = false;
   bool compilation_enabled = false;
+  bool explicit_enabled = false;
   bool rating_enabled = false;
   bool comment_enabled = false;
   bool titlesort_enabled = false;
@@ -442,6 +443,9 @@ void TagEditor::UpdateSelection(const QModelIndexList &indexes) {
     }
     if (song.compilation_supported()) {
       compilation_enabled = true;
+    }
+    if (song.explicit_supported()) {
+      explicit_enabled = true;
     }
     if (song.rating_supported()) {
       rating_enabled = true;
@@ -533,6 +537,7 @@ void TagEditor::UpdateSelection(const QModelIndexList &indexes) {
   ui_->grouping->setEnabled(grouping_enabled);
   ui_->genre->setEnabled(genre_enabled);
   ui_->compilation->setEnabled(compilation_enabled);
+  ui_->explicit_content->setEnabled(explicit_enabled);
   ui_->rating->setEnabled(rating_enabled);
   ui_->comment->setEnabled(comment_enabled);
   ui_->titlesort->setEnabled(titlesort_enabled);
@@ -1194,6 +1199,9 @@ void TagEditor::Save() {
       TaggerClient::SaveOptions save_tags_options;
       if (save_tags) {
         save_tags_options |= TaggerClient::SaveOption::Tags;
+      }
+      if (ref.current_.is_explicit() != ref.original_.is_explicit()) {
+        save_tags_options |= TaggerClient::SaveOption::Explicit;
       }
       if (save_playcount) {
         save_tags_options |= TaggerClient::SaveOption::Playcount;

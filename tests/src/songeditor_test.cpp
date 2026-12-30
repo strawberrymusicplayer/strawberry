@@ -20,6 +20,7 @@
 #include "config.h"
 
 #include <memory>
+#include <functional>
 
 #include "gtest_include.h"
 #include "test_utils.h"
@@ -261,6 +262,73 @@ TEST_F(SongEditorTest, TagEditorSavesTagsAndLyrics) {
 
   // The tag completers load their models from the collection backend in the background, wait for them before the backend is deleted.
   QThreadPool::globalInstance()->waitForDone();
+
+}
+
+// The explicit checkbox is partially checked for songs with different values, which are kept until it's changed, and is saved to the files of all the songs.
+TEST_F(SongEditorTest, TagEditorSavesExplicit) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  Song explicit_song = CreateSong(temp_dir, u"explicit.mp3"_s);
+  const Song song = CreateSong(temp_dir, u"song.mp3"_s);
+  ASSERT_TRUE(explicit_song.IsEditable());
+  ASSERT_TRUE(song.IsEditable());
+  explicit_song.set_explicit(true);
+  ASSERT_TRUE(tagger_client_->WriteFileBlocking(explicit_song.url().toLocalFile(), explicit_song, SaveTagsOption::Explicit).success());
+
+  const auto is_explicit = [this](const Song &saved_song) {
+    Song file_song(Song::Source::LocalFile);
+    EXPECT_TRUE(tagger_client_->ReadFileBlocking(saved_song.url().toLocalFile(), file_song).success());
+    return file_song.is_explicit();
+  };
+
+  const auto edit = [&](const std::function<void(QCheckBox*, TagEditor&)> &change) {
+    SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+    TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+    ASSERT_TRUE(editor.SetSongs(SongList() << explicit_song << song));
+    ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 2; }));
+    QListWidget *song_list = editor.findChild<QListWidget*>(u"song_list"_s);
+    QCheckBox *checkbox = editor.findChild<QCheckBox*>(u"explicit_content"_s);
+    ASSERT_NE(nullptr, song_list);
+    ASSERT_NE(nullptr, checkbox);
+    song_list->selectAll();
+    EXPECT_TRUE(checkbox->isEnabled());
+    change(checkbox, editor);
+    QSignalSpy spy_accepted(&editor, &QDialog::accepted);
+    QSignalSpy spy_error(&editor, &SongEditor::Error);
+    editor.accept();
+    ASSERT_TRUE(WaitFor([&spy_accepted]() { return spy_accepted.count() > 0; }));
+    EXPECT_EQ(0, spy_error.count());
+    QThreadPool::globalInstance()->waitForDone();
+  };
+
+  edit([](QCheckBox *checkbox, TagEditor &editor) {
+    EXPECT_EQ(Qt::PartiallyChecked, checkbox->checkState());
+    editor.findChild<LineEdit*>(u"album"_s)->setText(u"New album"_s);
+  });
+  EXPECT_TRUE(is_explicit(explicit_song));
+  EXPECT_FALSE(is_explicit(song));
+
+  edit([](QCheckBox *checkbox, TagEditor &editor) {
+    Q_UNUSED(editor)
+    checkbox->click();
+    EXPECT_EQ(Qt::Checked, checkbox->checkState());
+    checkbox->click();
+    EXPECT_EQ(Qt::Unchecked, checkbox->checkState());
+    checkbox->click();
+    EXPECT_EQ(Qt::Checked, checkbox->checkState());
+  });
+  EXPECT_TRUE(is_explicit(explicit_song));
+  EXPECT_TRUE(is_explicit(song));
+
+  edit([](QCheckBox *checkbox, TagEditor &editor) {
+    Q_UNUSED(editor)
+    EXPECT_EQ(Qt::Checked, checkbox->checkState());
+    checkbox->click();
+  });
+  EXPECT_FALSE(is_explicit(explicit_song));
+  EXPECT_FALSE(is_explicit(song));
 
 }
 

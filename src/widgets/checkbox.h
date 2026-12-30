@@ -60,6 +60,7 @@ class CheckBox : public QCheckBox, public ExtendedEditor {
  protected:
   void paintEvent(QPaintEvent *e) override;
   void resizeEvent(QResizeEvent *e) override;
+  void nextCheckState() override;
 
  Q_SIGNALS:
   void Reset();
