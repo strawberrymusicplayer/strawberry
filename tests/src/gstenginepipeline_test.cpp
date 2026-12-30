@@ -306,13 +306,13 @@ class GstEnginePipelineTest {
   }
 
   // Passes the buffer to the buffer probe, the pad has the format, layout and number of channels in its caps.
-  static void ProbeAudioBuffer(GstEnginePipeline &pipeline, const char *format, const char *layout, const int channels, GstBuffer *buffer) {
+  static void ProbeAudioBuffer(GstEnginePipeline &pipeline, const char *format, const char *layout, const int channels, GstBuffer *buffer, const int rate = 44100) {
     GstPad *pad = gst_pad_new("src", GST_PAD_SRC);
     gst_pad_set_active(pad, TRUE);
     GstEvent *stream_start_event = gst_event_new_stream_start("test");
     gst_pad_store_sticky_event(pad, stream_start_event);
     gst_event_unref(stream_start_event);
-    GstCaps *caps = gst_caps_new_simple("audio/x-raw", "format", G_TYPE_STRING, format, "layout", G_TYPE_STRING, layout, "channels", G_TYPE_INT, channels, "rate", G_TYPE_INT, 44100, nullptr);
+    GstCaps *caps = gst_caps_new_simple("audio/x-raw", "format", G_TYPE_STRING, format, "layout", G_TYPE_STRING, layout, "channels", G_TYPE_INT, channels, "rate", G_TYPE_INT, rate, nullptr);
     GstEvent *caps_event = gst_event_new_caps(caps);
     gst_caps_unref(caps);
     gst_pad_store_sticky_event(pad, caps_event);
@@ -327,11 +327,11 @@ class GstEnginePipelineTest {
   }
 
   // Passes an S16LE buffer with the interleaved samples to the buffer probe.
-  static void ProbeInt16Buffer(GstEnginePipeline &pipeline, const int channels, const QList<int16_t> &samples) {
+  static void ProbeInt16Buffer(GstEnginePipeline &pipeline, const int channels, const QList<int16_t> &samples, const int rate = 44100) {
     const gsize size = static_cast<gsize>(samples.size()) * sizeof(int16_t);
     GstBuffer *buffer = gst_buffer_new_allocate(nullptr, size, nullptr);
     gst_buffer_fill(buffer, 0, samples.constData(), size);
-    ProbeAudioBuffer(pipeline, "S16LE", "interleaved", channels, buffer);
+    ProbeAudioBuffer(pipeline, "S16LE", "interleaved", channels, buffer, rate);
     gst_buffer_unref(buffer);
   }
 
@@ -2540,6 +2540,40 @@ TEST(GstEnginePipelineTest, SurroundAnalyzerBufferIsMixedToStereo) {
 
   EXPECT_EQ(u"S16LE"_s, consumer.format_);
   EXPECT_EQ(QList<int16_t>({ 100, 100, 20, 20 }), consumer.samples_);
+
+}
+
+// Regression test: the analyzer always uses the same number of samples, so with a high sample rate it showed frequencies far above what can be heard, and the others squeezed together.
+TEST(GstEnginePipelineTest, HighSampleRateAnalyzerBufferIsReduced) {
+
+  InitializeGStreamer();
+
+  TestBufferConsumer consumer;
+  GstEnginePipeline pipeline;
+  pipeline.AddBufferConsumer(&consumer);
+
+  const QList<int16_t> samples { 100, 300, 200, 400, -100, -100, -300, -300, 32767, 32767, 32767, 32767, -32768, -32768, -32768, -32768 };
+
+  for (const int rate : { 44100, 48000, 64000 }) {
+    SCOPED_TRACE(rate);
+    consumer.samples_.clear();
+    GstEnginePipelineTest::ProbeInt16Buffer(pipeline, 2, samples, rate);
+    EXPECT_EQ(samples, consumer.samples_);
+  }
+
+  for (const int rate : { 88200, 96000 }) {
+    SCOPED_TRACE(rate);
+    consumer.samples_.clear();
+    GstEnginePipelineTest::ProbeInt16Buffer(pipeline, 2, samples, rate);
+    EXPECT_EQ(QList<int16_t>({ 250, 250, -200, -200, 32767, 32767, -32768, -32768 }), consumer.samples_);
+  }
+
+  for (const int rate : { 176400, 192000 }) {
+    SCOPED_TRACE(rate);
+    consumer.samples_.clear();
+    GstEnginePipelineTest::ProbeInt16Buffer(pipeline, 2, samples, rate);
+    EXPECT_EQ(QList<int16_t>({ 25, 25, 0, 0 }), consumer.samples_);
+  }
 
 }
 

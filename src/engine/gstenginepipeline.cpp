@@ -125,6 +125,7 @@ constexpr int kIgnoreBufferingNearEndSeconds = 5;
 constexpr int kMaxNextStreamWaitDelayMsec = 1000;
 constexpr int kQueueEmptyCheckIntervalMsec = 50;
 constexpr int kSectionEndToleranceMsec = 100;
+constexpr int kAnalyzerSampleRate = 44100;
 
 }  // namespace
 
@@ -1702,10 +1703,11 @@ GstBuffer *InterleaveSamples(GstBuffer *buf) {
 }
 
 // Mixes int16 samples with any number of channels down to interleaved stereo, which is what the analyzer reads, by using the average of all channels for both channels.
+// The sample rate is divided by rate_divisor, by using the average of that many frames.
 // Returns a new buffer with matching duration, or nullptr if the buffer could not be mapped, is empty, or is too large for the int-based sizes.
-GstBuffer *MixInt16ToStereo(GstBuffer *buf, const int channels, const int rate) {
+GstBuffer *MixInt16ToStereo(GstBuffer *buf, const int channels, const int rate, const int rate_divisor) {
 
-  if (channels <= 0 || rate <= 0) {
+  if (channels <= 0 || rate <= 0 || rate_divisor <= 0) {
     return nullptr;
   }
 
@@ -1714,7 +1716,8 @@ GstBuffer *MixInt16ToStereo(GstBuffer *buf, const int channels, const int rate) 
     return nullptr;
   }
 
-  const gsize frames = (map_info.size / sizeof(int16_t)) / static_cast<gsize>(channels);
+  const gsize samples_per_frame = static_cast<gsize>(channels) * static_cast<gsize>(rate_divisor);
+  const gsize frames = (map_info.size / sizeof(int16_t)) / samples_per_frame;
   const gsize stereo_size = frames * 2 * sizeof(int16_t);
   if (frames == 0 || stereo_size > static_cast<gsize>(std::numeric_limits<int>::max())) {
     gst_buffer_unmap(buf, &map_info);
@@ -1723,14 +1726,14 @@ GstBuffer *MixInt16ToStereo(GstBuffer *buf, const int channels, const int rate) 
 
   int16_t *d = static_cast<int16_t*>(g_malloc(stereo_size));
   for (gsize frame = 0; frame < frames; ++frame) {
-    int sum = 0;
-    for (int channel = 0; channel < channels; ++channel) {
+    qint64 sum = 0;
+    for (gsize sample = 0; sample < samples_per_frame; ++sample) {
       // Read via memcpy rather than a typed reinterpret_cast: map_info.data is not guaranteed to be aligned to sizeof(int16_t).
       int16_t sample_value = 0;
-      memcpy(&sample_value, map_info.data + (((frame * static_cast<gsize>(channels)) + static_cast<gsize>(channel)) * sizeof(int16_t)), sizeof(int16_t));
+      memcpy(&sample_value, map_info.data + (((frame * samples_per_frame) + sample) * sizeof(int16_t)), sizeof(int16_t));
       sum += sample_value;
     }
-    const int16_t mixed_sample = static_cast<int16_t>(sum / channels);
+    const int16_t mixed_sample = static_cast<int16_t>(sum / static_cast<qint64>(samples_per_frame));
     d[frame * 2] = mixed_sample;
     d[(frame * 2) + 1] = mixed_sample;
   }
@@ -1738,7 +1741,7 @@ GstBuffer *MixInt16ToStereo(GstBuffer *buf, const int channels, const int rate) 
   gst_buffer_unmap(buf, &map_info);
 
   GstBuffer *stereo_buffer = gst_buffer_new_wrapped(d, stereo_size);
-  GST_BUFFER_DURATION(stereo_buffer) = GST_FRAMES_TO_CLOCK_TIME(static_cast<guint64>(frames), static_cast<guint64>(rate));
+  GST_BUFFER_DURATION(stereo_buffer) = GST_FRAMES_TO_CLOCK_TIME(static_cast<guint64>(frames) * static_cast<guint64>(rate_divisor), static_cast<guint64>(rate));
 
   return stereo_buffer;
 
@@ -2056,8 +2059,10 @@ GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProb
   }
 
   // The analyzer reads interleaved stereo, so mono and surround sound is mixed down to stereo, otherwise the samples of the other channels would be read as later samples.
-  if (!consumers.isEmpty() && channels > 0 && channels != 2 && rate > 0 && analyzer_format.startsWith("S16LE"_L1)) {
-    if (GstBuffer *stereo_buffer = MixInt16ToStereo(buf, channels, rate)) {
+  // The analyzer always uses the same number of samples, so a high sample rate is reduced to between 44.1 and 88.2 kHz, otherwise it would show frequencies far above what can be heard, and the others squeezed together.
+  const int rate_divisor = std::max(1, rate / kAnalyzerSampleRate);
+  if (!consumers.isEmpty() && channels > 0 && (channels != 2 || rate_divisor > 1) && rate > 0 && analyzer_format.startsWith("S16LE"_L1)) {
+    if (GstBuffer *stereo_buffer = MixInt16ToStereo(buf, channels, rate, rate_divisor)) {
       if (buf16) {
         gst_buffer_unref(buf16);
       }

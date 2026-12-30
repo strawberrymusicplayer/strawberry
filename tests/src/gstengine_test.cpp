@@ -1402,6 +1402,38 @@ TEST_F(GstEngineFadingTest, ScopeStartsInTheMiddleOfBuffer) {
 
 }
 
+// Regression test: the rest of the scope was silent when a buffer was shorter than the scope, like with a high sample rate, where the buffers have fewer samples after the sample rate is reduced.
+TEST_F(GstEngineFadingTest, ScopeContinuesWithNextBuffers) {
+
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(GstEngineTest::WaitForPreroll(*engine_));
+  QCoreApplication::processEvents();
+  GstEngineTest::ClearScopeBuffers(*engine_);
+
+  constexpr int kChunkLengthMsec = 40;
+  constexpr int kSamples = 400;
+  constexpr GstClockTime kDuration = 4 * GST_MSECOND;
+  GstEngineTest::SetRunningTime(*engine_, GST_SECOND);
+  for (int16_t i = 0; i < 4; ++i) {
+    GstEngineTest::AddScopeBuffer(*engine_, QList<int16_t>(kSamples, static_cast<int16_t>(i + 1)), GST_SECOND + (static_cast<GstClockTime>(i) * kDuration), kDuration);
+  }
+
+  const EngineBase::Scope scope = engine_->scope(kChunkLengthMsec);
+  ASSERT_EQ(static_cast<size_t>(EngineBase::kScopeSize), scope.size());
+  for (size_t i = 0; i < scope.size(); ++i) {
+    ASSERT_EQ(static_cast<int16_t>((i / kSamples) + 1), scope[i]) << "Sample " << i;
+  }
+
+  // The next buffers are still used when they are heard.
+  EXPECT_EQ(3, GstEngineTest::ScopeBuffers(*engine_));
+  GstEngineTest::SetRunningTime(*engine_, GST_SECOND + (3 * kDuration));
+  const EngineBase::Scope last_scope = engine_->scope(kChunkLengthMsec);
+  EXPECT_EQ(4, last_scope.front());
+  // There is no buffer after the last one.
+  EXPECT_EQ(0, last_scope.back());
+
+}
+
 // The scope is not used while the analyzer is hidden.
 TEST_F(GstEngineFadingTest, ScopeBuffersAreLimitedWithoutAnalyzer) {
 

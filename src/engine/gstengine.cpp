@@ -1417,8 +1417,20 @@ void GstEngine::UpdateScope(const int chunk_length) {
     memset(dest, 0, bytes);
   }
 
-  // A short chunk, like the last chunk of a buffer, doesn't fill the scope, so the rest is cleared, otherwise it would keep the samples of the previous chunk.
+  // A short chunk, like the last chunk of a buffer, doesn't fill the scope, so it continues with the buffers after it.
   const size_t scope_bytes = scope_.size() * sizeof(sample_type);
+  if (byte_offset + bytes == map.size && buffer_format_.startsWith("S16LE"_L1)) {
+    for (const ScopeBuffer &scope_buffer : std::as_const(scope_buffers_)) {
+      GstMapInfo next_map;
+      if (bytes >= scope_bytes || scope_buffer.format != buffer_format_ || !gst_buffer_map(scope_buffer.buffer, &next_map, GST_MAP_READ)) break;
+      const size_t next_bytes = std::min(static_cast<size_t>(next_map.size), scope_bytes - bytes);
+      memcpy(reinterpret_cast<unsigned char*>(dest) + bytes, next_map.data, next_bytes);
+      bytes += next_bytes;
+      gst_buffer_unmap(scope_buffer.buffer, &next_map);
+    }
+  }
+
+  // The rest is cleared, otherwise it would keep the samples of the previous chunk.
   if (bytes < scope_bytes) {
     memset(reinterpret_cast<unsigned char*>(dest) + bytes, 0, scope_bytes - bytes);
   }
