@@ -197,6 +197,7 @@ GstEnginePipeline::GstEnginePipeline(QObject *parent)
       raw_stream_album_received_(false),
       raw_stream_split_title_(false),
       ebur128_loudness_normalizing_gain_db_(0.0),
+      next_ebur128_loudness_normalizing_gain_db_(0.0),
       beginning_offset_nanosec_(-1),
       end_offset_nanosec_(-1),
       next_beginning_offset_nanosec_(-1),
@@ -565,6 +566,15 @@ void GstEnginePipeline::DisconnectCallbacks() {
         gst_object_unref(pad);
       }
       stream_start_probe_cb_id_.reset();
+    }
+
+    if (loudness_normalization_probe_cb_id_.has_value()) {
+      GstPad *pad = gst_element_get_static_pad(volume_ebur128_, "sink");
+      if (pad) {
+        gst_pad_remove_probe(pad, loudness_normalization_probe_cb_id_.value());
+        gst_object_unref(pad);
+      }
+      loudness_normalization_probe_cb_id_.reset();
     }
 
     if (buffer_probe_cb_id_.has_value()) {
@@ -961,7 +971,13 @@ bool GstEnginePipeline::InitAudioBin(QString &error) {
       return false;
     }
 
-    UpdateEBUR128LoudnessNormalizingGaindB();
+    UpdateEBUR128LoudnessNormalizingGaindB(ebur128_loudness_normalizing_gain_db_.load());
+
+    GstPad *pad = gst_element_get_static_pad(volume_ebur128_, "sink");
+    if (pad) {
+      loudness_normalization_probe_cb_id_ = gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, &LoudnessNormalizationProbeCallback, this, nullptr);
+      gst_object_unref(pad);
+    }
 
     eventprobe_ = volume_ebur128_;
   }
@@ -1664,6 +1680,21 @@ GstPadProbeReturn GstEnginePipeline::StreamStartProbeCallback(GstPad *pad, GstPa
 
 }
 
+// Sets the gain for the next track when its stream reaches the volume element, after the last audio of the current track, otherwise the start of the next track is played with the gain for the current track.
+GstPadProbeReturn GstEnginePipeline::LoudnessNormalizationProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self) {
+
+  Q_UNUSED(pad)
+
+  GstEnginePipeline *instance = reinterpret_cast<GstEnginePipeline*>(self);
+
+  if (GST_EVENT_TYPE(gst_pad_probe_info_get_event(info)) == GST_EVENT_STREAM_START && instance->next_uri_set_.load()) {
+    instance->UpdateEBUR128LoudnessNormalizingGaindB(instance->next_ebur128_loudness_normalizing_gain_db_.load());
+  }
+
+  return GST_PAD_PROBE_OK;
+
+}
+
 // Ends the track at the end of the current section, when playback doesn't continue in the same stream.
 // The audio before the end is still in the elements and the audio device after this, so an EOS is sent after it, and the track is ended when the EOS message is received, otherwise the end of the track is cut off.
 // This is a blocking probe, returning GST_PAD_PROBE_OK holds the stream here until a seek or until the pipeline is stopped, otherwise the rest of the file is read as fast as possible.
@@ -1714,9 +1745,55 @@ GstPadProbeReturn GstEnginePipeline::SectionEndProbeCallback(GstPad *pad, GstPad
 
 }
 
+// When playback continues with the next section inside the buffer, the part before it is pushed, and the buffer is replaced with the rest, so the gain for the loudness normalization is changed between them.
+// Returns false when the buffer can't be pushed, like when seeking or stopping.
+bool GstEnginePipeline::PushBufferUntilNextSection(GstPad *pad, GstPadProbeInfo *info) const {
+
+  GstBuffer *buffer = gst_pad_probe_info_get_buffer(info);
+  if (!buffer || !GST_BUFFER_PTS_IS_VALID(buffer) || !GST_BUFFER_DURATION_IS_VALID(buffer)) return true;
+
+  const qint64 end_offset_nanosec = end_offset_nanosec_.load();
+  if (end_offset_nanosec <= 0) return true;
+
+  const GstClockTime section_end = static_cast<GstClockTime>(end_offset_nanosec);
+  const GstClockTime buffer_start = GST_BUFFER_PTS(buffer);
+  const GstClockTime buffer_end = buffer_start + GST_BUFFER_DURATION(buffer);
+  if (buffer_start >= section_end || buffer_end <= section_end || !NextUrlContinuesCurrentUrl()) return true;
+
+  GstAudioInfo audio_info;
+  gst_audio_info_init(&audio_info);
+  GstCaps *caps = gst_pad_get_current_caps(pad);
+  const bool audio_info_valid = caps && gst_audio_info_from_caps(&audio_info, caps);
+  if (caps) gst_caps_unref(caps);
+  if (!audio_info_valid) return true;
+
+  const GstAudioMeta *audio_meta = gst_buffer_get_audio_meta(buffer);
+  const gsize frames = audio_meta ? audio_meta->samples : gst_buffer_get_size(buffer) / static_cast<gsize>(GST_AUDIO_INFO_BPF(&audio_info));
+  if (frames < 2) return true;
+  const gsize frames_before = std::min(static_cast<gsize>(gst_util_uint64_scale_round(section_end - buffer_start, static_cast<guint64>(GST_AUDIO_INFO_RATE(&audio_info)), GST_SECOND)), frames - 1);
+  if (frames_before == 0) return true;
+
+  GstBuffer *buffer_before = gst_audio_buffer_truncate(gst_buffer_ref(buffer), GST_AUDIO_INFO_BPF(&audio_info), 0, frames_before);
+  GST_BUFFER_DURATION(buffer_before) = section_end - buffer_start;
+  if (gst_pad_push(pad, buffer_before) != GST_FLOW_OK) return false;
+
+  GstBuffer *buffer_after = gst_audio_buffer_truncate(buffer, GST_AUDIO_INFO_BPF(&audio_info), frames_before, frames - frames_before);
+  GST_BUFFER_PTS(buffer_after) = section_end;
+  GST_BUFFER_DURATION(buffer_after) = buffer_end - section_end;
+  GST_BUFFER_FLAG_UNSET(buffer_after, GST_BUFFER_FLAG_DISCONT | GST_BUFFER_FLAG_RESYNC);
+  GST_PAD_PROBE_INFO_DATA(info) = buffer_after;
+
+  return true;
+
+}
+
 GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self) {
 
   GstEnginePipeline *instance = reinterpret_cast<GstEnginePipeline*>(self);
+
+  if (instance->volume_ebur128_ && !instance->PushBufferUntilNextSection(pad, info)) {
+    return GST_PAD_PROBE_OK;
+  }
 
   QString format;
   bool interleaved = true;
@@ -1901,6 +1978,7 @@ GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProb
       QMutexLocker lock_next_url(&instance->mutex_next_url_);
       instance->beginning_offset_nanosec_.store(instance->next_beginning_offset_nanosec_.load());
       instance->end_offset_nanosec_.store(instance->next_end_offset_nanosec_.load());
+      instance->ebur128_loudness_normalizing_gain_db_.store(instance->next_ebur128_loudness_normalizing_gain_db_.load());
       instance->next_media_url_.clear();
       instance->next_stream_url_.clear();
       instance->next_gst_url_.clear();
@@ -1908,6 +1986,8 @@ GstPadProbeReturn GstEnginePipeline::BufferProbeCallback(GstPad *pad, GstPadProb
       instance->next_end_offset_nanosec_.store(0);
       ++instance->track_changes_;
     }
+
+    instance->UpdateEBUR128LoudnessNormalizingGaindB(instance->ebur128_loudness_normalizing_gain_db_.load());
 
     // The stream continues, so there is no stream start which ends the transition.
     instance->gapless_transition_ = false;
@@ -2096,6 +2176,7 @@ void GstEnginePipeline::StreamStartMessageReceived() {
     next_gst_url_.clear();
     beginning_offset_nanosec_.store(next_beginning_offset_nanosec_.load());
     end_offset_nanosec_.store(next_end_offset_nanosec_.load());
+    ebur128_loudness_normalizing_gain_db_.store(next_ebur128_loudness_normalizing_gain_db_.load());
     next_beginning_offset_nanosec_.store(0);
     next_end_offset_nanosec_.store(0);
     ++track_changes_;
@@ -2540,6 +2621,8 @@ void GstEnginePipeline::StateChangedMessageReceived(GstMessage *msg) {
       gst_url = gst_url_;
     }
     g_object_set(G_OBJECT(pipeline_), "uri", gst_url.constData(), nullptr);
+    // The next stream can already have reached the volume element.
+    UpdateEBUR128LoudnessNormalizingGaindB(ebur128_loudness_normalizing_gain_db_.load());
     // The seek still waits for the reset, so the flag for it is set before the flag for requesting it is cleared, otherwise the pad callback can take the seek in between.
     next_uri_reset_ = true;
     next_uri_need_reset_ = false;
@@ -3779,17 +3862,17 @@ void GstEnginePipeline::UpdateEqualizer() {
 void GstEnginePipeline::SetEBUR128LoudnessNormalizingGain_dB(const double ebur128_loudness_normalizing_gain_db) {
 
   ebur128_loudness_normalizing_gain_db_ = ebur128_loudness_normalizing_gain_db;
-  UpdateEBUR128LoudnessNormalizingGaindB();
+  UpdateEBUR128LoudnessNormalizingGaindB(ebur128_loudness_normalizing_gain_db);
 
 }
 
 // A volume which is out of range is refused by the element, which then keeps the volume of the previous track, so it's limited to the maximum of the "volume" property.
-void GstEnginePipeline::UpdateEBUR128LoudnessNormalizingGaindB() {
+void GstEnginePipeline::UpdateEBUR128LoudnessNormalizingGaindB(const double ebur128_loudness_normalizing_gain_db) {
 
   if (volume_ebur128_) {
     auto dB_to_mult = [](const double gain_dB) { return std::pow(10., gain_dB / 20.); };
 
-    const double volume = dB_to_mult(ebur128_loudness_normalizing_gain_db_);
+    const double volume = dB_to_mult(ebur128_loudness_normalizing_gain_db);
     if (volume_full_range_support_) {
       g_object_set(G_OBJECT(volume_ebur128_), "volume-full-range", volume, nullptr);
     }
@@ -4131,7 +4214,7 @@ bool GstEnginePipeline::NextUrlFollowsEndOfStream() const {
 // When the current stream is already about to finish, playbin3 still starts the next stream when the uri is set.
 // playbin only checks for a next uri when the about-to-finish callback returns, so there the uri is only set in the callback, otherwise playback is paused at the end of the current track to wait for a stream which never starts.
 // The next URL is then played with a new pipeline when the current track ended.
-void GstEnginePipeline::PrepareNextUrl(const QUrl &media_url, const QUrl &stream_url, const QByteArray &gst_url, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec) {
+void GstEnginePipeline::PrepareNextUrl(const QUrl &media_url, const QUrl &stream_url, const QByteArray &gst_url, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec, const double ebur128_loudness_normalizing_gain_db) {
 
   {
     QMutexLocker l(&mutex_next_url_);
@@ -4140,6 +4223,7 @@ void GstEnginePipeline::PrepareNextUrl(const QUrl &media_url, const QUrl &stream
     next_gst_url_ = gst_url;
     next_beginning_offset_nanosec_ = beginning_offset_nanosec;
     next_end_offset_nanosec_ = end_offset_nanosec;
+    next_ebur128_loudness_normalizing_gain_db_ = ebur128_loudness_normalizing_gain_db;
   }
 
   if (UsesPlaybin3()) {

@@ -130,7 +130,7 @@ class GstEnginePipeline : public QObject {
   bool IsAtSection(const QUrl &stream_url, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec) const;
   bool NextUrlContinuesCurrentUrl() const;
   bool NextUrlFollowsEndOfStream() const;
-  void PrepareNextUrl(const QUrl &media_url, const QUrl &stream_url, const QByteArray &gst_url, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec);
+  void PrepareNextUrl(const QUrl &media_url, const QUrl &stream_url, const QByteArray &gst_url, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec, const double ebur128_loudness_normalizing_gain_db);
 
   void SetSourceDevice(const QString &device);
 
@@ -144,7 +144,7 @@ class GstEnginePipeline : public QObject {
   QUrl next_stream_url() const { return next_stream_url_; }
   QByteArray next_gst_url() const { return next_gst_url_; }
   QMutex *mutex_next_url() const { return &mutex_next_url_; }
-  double ebur128_loudness_normalizing_gain_db() const { return ebur128_loudness_normalizing_gain_db_; }
+  double ebur128_loudness_normalizing_gain_db() const { return ebur128_loudness_normalizing_gain_db_.load(); }
 
   GstState state() const;
   qint64 length() const;
@@ -190,6 +190,7 @@ class GstEnginePipeline : public QObject {
 
   static GstPadProbeReturn UpstreamEventsProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstPadProbeReturn StreamStartProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
+  static GstPadProbeReturn LoudnessNormalizationProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstPadProbeReturn SectionEndProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstPadProbeReturn BufferProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static void ElementAddedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self);
@@ -232,7 +233,8 @@ class GstEnginePipeline : public QObject {
   static QString ParseStrTag(GstTagList *list, const char *tag);
   static guint ParseUIntTag(GstTagList *list, const char *tag);
 
-  void UpdateEBUR128LoudnessNormalizingGaindB();
+  void UpdateEBUR128LoudnessNormalizingGaindB(const double ebur128_loudness_normalizing_gain_db);
+  bool PushBufferUntilNextSection(GstPad *pad, GstPadProbeInfo *info) const;
   void UpdateStereoBalance();
   void UpdateEqualizer();
 
@@ -353,7 +355,8 @@ class GstEnginePipeline : public QObject {
   QByteArray next_gst_url_;
   mutable QMutex mutex_next_url_;
 
-  double ebur128_loudness_normalizing_gain_db_;
+  std::atomic<double> ebur128_loudness_normalizing_gain_db_;
+  std::atomic<double> next_ebur128_loudness_normalizing_gain_db_;
 
   QList<GstBufferConsumer*> buffer_consumers_;
   QMutex mutex_buffer_consumers_;
@@ -428,6 +431,7 @@ class GstEnginePipeline : public QObject {
 
   std::optional<gulong> upstream_events_probe_cb_id_;
   std::optional<gulong> stream_start_probe_cb_id_;
+  std::optional<gulong> loudness_normalization_probe_cb_id_;
   std::optional<gulong> buffer_probe_cb_id_;
   std::optional<gulong> section_end_probe_cb_id_;
   std::optional<gulong> element_added_cb_id_;

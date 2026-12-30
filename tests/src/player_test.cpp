@@ -128,11 +128,12 @@ class TestEngine : public EngineBase {
  public:
   bool Init() override { return true; }
   State state() const override { return current_state; }
-  void StartPreloading(const QUrl &media_url, const QUrl &stream_url, const bool force_stop_at_end, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec) override {
+  void StartPreloading(const QUrl &media_url, const QUrl &stream_url, const bool force_stop_at_end, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec, const std::optional<double> ebur128_integrated_loudness_lufs) override {
     Q_UNUSED(media_url)
     Q_UNUSED(force_stop_at_end)
     Q_UNUSED(beginning_offset_nanosec)
     Q_UNUSED(end_offset_nanosec)
+    Q_UNUSED(ebur128_integrated_loudness_lufs)
     preloaded_urls << stream_url;
   }
   bool Load(const QUrl &media_url, const QUrl &stream_url, const TrackChangeFlags track_change_flags, const bool force_stop_at_end, const quint64 beginning_offset_nanosec, const qint64 end_offset_nanosec, const std::optional<double> ebur128_integrated_loudness_lufs) override {

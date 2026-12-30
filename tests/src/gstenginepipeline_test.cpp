@@ -49,11 +49,13 @@
 #include <QUrl>
 #include <QVariant>
 #include <QCoreApplication>
+#include <QDataStream>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QList>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QTemporaryFile>
 #include <QThread>
 #include <QTimeLine>
 #include <QEasingCurve>
@@ -252,7 +254,7 @@ class GstEnginePipelineTest {
   // Sets the next URL like when the current track is about to finish while it's playing.
   static void SetNextUrlWhenAboutToFinish(GstEnginePipeline &pipeline, const QUrl &url) {
     pipeline.current_state_ = GST_STATE_PLAYING;
-    pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0);
+    pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0, 0.0);
     AboutToFinish(pipeline);
   }
 
@@ -374,7 +376,7 @@ class GstEnginePipelineTest {
   static void SetNextUrlAfterSection(GstEnginePipeline &pipeline, const QUrl &url, const qint64 next_beginning_offset_nanosec, const qint64 end_offset_nanosec, const qint64 length_nanosec) {
     pipeline.end_offset_nanosec_ = end_offset_nanosec;
     pipeline.about_to_finish_length_nanosec_ = length_nanosec;
-    pipeline.PrepareNextUrl(url, url, url.toEncoded(), next_beginning_offset_nanosec, 0);
+    pipeline.PrepareNextUrl(url, url, url.toEncoded(), next_beginning_offset_nanosec, 0, 0.0);
     pipeline.next_uri_set_ = true;
   }
 
@@ -487,6 +489,65 @@ class GstEnginePipelineTest {
     ASSERT_TRUE(pad);
     gst_pad_add_probe(pad, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_EVENT_FLUSH), &SinkStreamProbeCallback, &sink_stream, nullptr);
     gst_object_unref(pad);
+  }
+
+  // The frames which the audio sink received, by whether they are louder than the limit.
+  struct SinkLevels {
+    std::atomic<quint64> loud_frames = 0;
+    std::atomic<quint64> quiet_frames = 0;
+    std::atomic<quint64> loud_frames_after_quiet_frames = 0;
+  };
+
+  static constexpr double kLoudLevel = 0.1;
+
+  static GstPadProbeReturn SinkLevelsProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data) {
+    SinkLevels *sink_levels = static_cast<SinkLevels*>(data);
+    GstAudioInfo audio_info;
+    gst_audio_info_init(&audio_info);
+    GstCaps *caps = gst_pad_get_current_caps(pad);
+    const bool audio_info_valid = caps && gst_audio_info_from_caps(&audio_info, caps);
+    if (caps) gst_caps_unref(caps);
+    GstMapInfo map_info;
+    if (!audio_info_valid || !gst_buffer_map(gst_pad_probe_info_get_buffer(info), &map_info, GST_MAP_READ)) return GST_PAD_PROBE_OK;
+    const gsize bytes_per_frame = static_cast<gsize>(GST_AUDIO_INFO_BPF(&audio_info));
+    for (gsize pos = 0; pos + bytes_per_frame <= map_info.size; pos += bytes_per_frame) {
+      double level = 0.0;
+      if (GST_AUDIO_INFO_FORMAT(&audio_info) == GST_AUDIO_FORMAT_F64LE) {
+        memcpy(&level, map_info.data + pos, sizeof(level));
+      }
+      else if (GST_AUDIO_INFO_FORMAT(&audio_info) == GST_AUDIO_FORMAT_F32LE) {
+        float sample = 0.0F;
+        memcpy(&sample, map_info.data + pos, sizeof(sample));
+        level = static_cast<double>(sample);
+      }
+      if (level > kLoudLevel) {
+        ++sink_levels->loud_frames;
+        if (sink_levels->quiet_frames > 0) ++sink_levels->loud_frames_after_quiet_frames;
+      }
+      else {
+        ++sink_levels->quiet_frames;
+      }
+    }
+    gst_buffer_unmap(gst_pad_probe_info_get_buffer(info), &map_info);
+    return GST_PAD_PROBE_OK;
+  }
+
+  static void WatchSinkLevels(GstEnginePipeline &pipeline, SinkLevels &sink_levels) {
+    GstPad *pad = gst_element_get_static_pad(pipeline.audiosink_, "sink");
+    ASSERT_TRUE(pad);
+    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, &SinkLevelsProbeCallback, &sink_levels, nullptr);
+    gst_object_unref(pad);
+  }
+
+  static void SetNextUrlCallback(GstElement *playbin, gpointer data) {
+    Q_UNUSED(playbin)
+    GstEnginePipeline *pipeline = static_cast<GstEnginePipeline*>(data);
+    if (pipeline->HasNextUrl()) AboutToFinish(*pipeline);
+  }
+
+  // Short files are about to finish at the start, which the pipeline ignores, so the next URL is set here.
+  static void SetNextUrlWhenAboutToFinishAtStart(GstEnginePipeline &pipeline) {
+    g_signal_connect(G_OBJECT(pipeline.pipeline_), "about-to-finish", G_CALLBACK(&SetNextUrlCallback), &pipeline);
   }
 
   static QMutex *MutexNextUrl(GstEnginePipeline &pipeline) {
@@ -1462,7 +1523,7 @@ TEST(GstEnginePipelineTest, NextUrlWithVideoIsNotSet) {
   if (!GstEnginePipelineTest::UsesPlaybin3(pipeline)) GTEST_SKIP() << "playbin3 is not used";
 
   // The next URL is prepared, but the current track is not about to finish.
-  pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 0);
+  pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 0, 0.0);
   EXPECT_TRUE(pipeline.HasNextUrl());
 
   // Another file, like the current track, has video.
@@ -1531,7 +1592,7 @@ TEST(GstEnginePipelineTest, NextUrlWithoutAudioIsNotSet) {
     QString error;
     ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
 
-    pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 0);
+    pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 0, 0.0);
     pipeline.RemoveNextUrl(url.toEncoded());
     EXPECT_TRUE(pipeline.HasNextUrl());
 
@@ -2322,7 +2383,7 @@ TEST(GstEnginePipelineTest, NextUrlIsSetWithoutHoldingNextUrlLock) {
   next_url_source_setup.setting_next_url_thread_id = std::this_thread::get_id();
   next_url_source_setup.setting_next_url = true;
   GstEnginePipelineTest::SetAboutToFinish(pipeline);
-  pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0);
+  pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0, 0.0);
   const int source_setups_while_setting_next_url = next_url_source_setup.source_setups_while_setting_next_url.load();
   next_url_source_setup.setting_next_url = false;
 
@@ -2656,18 +2717,18 @@ TEST(GstEnginePipelineTest, NextSectionOfSameFileIsNotSetAsNextUri) {
   ASSERT_TRUE(pipeline.InitFromUrl(url, url, gst_url, 0, end_offset_nanosec, 0.0, error)) << error.toStdString();
 
   // The next section continues where the current section ends.
-  pipeline.PrepareNextUrl(url, url, gst_url, end_offset_nanosec, 8 * kNsecPerSec);
+  pipeline.PrepareNextUrl(url, url, gst_url, end_offset_nanosec, 8 * kNsecPerSec, 0.0);
   GstEnginePipelineTest::AboutToFinish(pipeline);
   EXPECT_TRUE(pipeline.NextUrlContinuesCurrentUrl());
   EXPECT_FALSE(GstEnginePipelineTest::NextUriSet(pipeline));
 
   // The stream was already completely read, so another file is not set either.
   const QUrl next_url(u"file:///next.wav"_s);
-  pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 0);
+  pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 0, 0.0);
   EXPECT_FALSE(GstEnginePipelineTest::NextUriSet(pipeline));
 
   // Another section of the same file doesn't continue the current section.
-  pipeline.PrepareNextUrl(url, url, gst_url, 0, 3 * kNsecPerSec);
+  pipeline.PrepareNextUrl(url, url, gst_url, 0, 3 * kNsecPerSec, 0.0);
   GstEnginePipelineTest::AboutToFinish(pipeline);
   EXPECT_FALSE(pipeline.NextUrlContinuesCurrentUrl());
   EXPECT_TRUE(GstEnginePipelineTest::NextUriSet(pipeline));
@@ -2691,12 +2752,12 @@ TEST(GstEnginePipelineTest, NextUrlWithOffsetIsNotSetAsNextUri) {
     QString error;
     ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
 
-    pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 3 * kNsecPerSec, 8 * kNsecPerSec);
+    pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 3 * kNsecPerSec, 8 * kNsecPerSec, 0.0);
     GstEnginePipelineTest::AboutToFinish(pipeline);
     EXPECT_FALSE(GstEnginePipelineTest::NextUriSet(pipeline));
 
     // The next track changed to the start of a file.
-    pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 3 * kNsecPerSec);
+    pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 3 * kNsecPerSec, 0.0);
     GstEnginePipelineTest::AboutToFinish(pipeline);
     EXPECT_TRUE(GstEnginePipelineTest::NextUriSet(pipeline));
   }
@@ -2720,7 +2781,7 @@ TEST(GstEnginePipelineTest, NextUriIsNotSetAfterAboutToFinishWithPlaybin) {
 
     // The callback already returned, playbin3 still starts the next stream then.
     GstEnginePipelineTest::SetAboutToFinish(pipeline);
-    pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0);
+    pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0, 0.0);
     EXPECT_EQ(GstEnginePipelineTest::UsesPlaybin3(pipeline), GstEnginePipelineTest::NextUriSet(pipeline));
 
     // The current track can be about to finish again after seeking back, the prepared URL is set then.
@@ -2805,6 +2866,71 @@ TEST(GstEnginePipelineTest, SectionIsPlayedToItsEnd) {
     EXPECT_TRUE(pipeline.Seek(kSeekMsec * kNsecPerMsec));
     ASSERT_TRUE(WaitFor([&track_ended]() { return track_ended > 0; }));
     EXPECT_NEAR(static_cast<double>(kEndOffsetMsec - kSeekMsec) / 1000.0, static_cast<double>(sink_stream.frames) / static_cast<double>(rate), 0.001);
+  }
+
+}
+
+// Regression test: the start of the next track was played with the gain for the loudness normalization of the previous track, the gain was only changed after the next track started.
+TEST(GstEnginePipelineTest, LoudnessNormalizingGainChangesWithTheTrack) {
+
+  InitializeGStreamer();
+
+  constexpr quint32 kRate = 44100;
+  constexpr qint64 kSectionEndMsec = 437;
+  constexpr double kNextGain = -20.0;
+
+  // One second with the same level.
+  QTemporaryFile file;
+  ASSERT_TRUE(file.open());
+  QDataStream stream(&file);
+  stream.setByteOrder(QDataStream::LittleEndian);
+  constexpr quint32 kDataSize = kRate * 2;
+  stream.writeRawData("RIFF", 4);
+  stream << static_cast<quint32>(36 + kDataSize);
+  stream.writeRawData("WAVEfmt ", 8);
+  stream << static_cast<quint32>(16) << static_cast<quint16>(1) << static_cast<quint16>(1) << kRate << static_cast<quint32>(kRate * 2) << static_cast<quint16>(2) << static_cast<quint16>(16);
+  stream.writeRawData("data", 4);
+  stream << kDataSize;
+  for (quint32 i = 0; i < kRate; ++i) {
+    stream << static_cast<qint16>(8000);
+  }
+  file.close();
+  const QUrl url = QUrl::fromLocalFile(file.fileName());
+
+  for (const bool playbin3 : {false, true}) {
+    for (const bool section : {false, true}) {
+      SCOPED_TRACE(QStringLiteral("playbin3: %1 section: %2").arg(playbin3).arg(section).toStdString());
+      const qint64 section_end_nanosec = section ? kSectionEndMsec * kNsecPerMsec : 0;
+      GstEnginePipelineTest::SinkLevels sink_levels;
+      GstEnginePipeline pipeline;
+      pipeline.set_output_device(u"fakesink"_s, QVariant());
+      pipeline.set_playbin3_enabled(playbin3);
+      pipeline.set_device_warmup_duration_ms(0, 0);
+      pipeline.set_ebur128_loudness_normalization(true);
+      QString error;
+      ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, section_end_nanosec, 0.0, error)) << error.toStdString();
+      GstEnginePipelineTest::SyncAudioSink(pipeline);
+      GstEnginePipelineTest::WatchSinkLevels(pipeline, sink_levels);
+      bool finished = false;
+      QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&finished](const int pipeline_id, const bool has_next_track) {
+        Q_UNUSED(pipeline_id)
+        if (!has_next_track) finished = true;
+      });
+
+      pipeline.PrepareNextUrl(url, url, url.toEncoded(), section_end_nanosec, 0, kNextGain);
+      if (!section) {
+        GstEnginePipelineTest::SetNextUrlWhenAboutToFinishAtStart(pipeline);
+      }
+      pipeline.Play(false, 0);
+      ASSERT_TRUE(WaitFor([&finished]() { return finished; }));
+
+      const quint64 first_frames = section ? static_cast<quint64>(kSectionEndMsec) * kRate / 1000 : kRate;
+      const quint64 next_frames = section ? kRate - first_frames : kRate;
+      EXPECT_NEAR(static_cast<double>(first_frames), static_cast<double>(sink_levels.loud_frames), 2.0);
+      EXPECT_NEAR(static_cast<double>(next_frames), static_cast<double>(sink_levels.quiet_frames), 2.0);
+      EXPECT_EQ(0U, sink_levels.loud_frames_after_quiet_frames);
+      EXPECT_DOUBLE_EQ(kNextGain, pipeline.ebur128_loudness_normalizing_gain_db());
+    }
   }
 
 }

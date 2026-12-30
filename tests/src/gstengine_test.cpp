@@ -175,7 +175,7 @@ class GstEngineTest {
   // Moves the pipeline to the next track like gapless playback does, when the next stream starts.
   static void StartNextTrack(GstEngine &engine, const QUrl &url) {
     GstEnginePipelinePtr pipeline = engine.current_pipeline_;
-    pipeline->PrepareNextUrl(url, url, url.toEncoded(), 0, 0);
+    pipeline->PrepareNextUrl(url, url, url.toEncoded(), 0, 0, 0.0);
     pipeline->next_uri_set_ = true;
     pipeline->StreamStartMessageReceived();
   }
@@ -223,7 +223,7 @@ class GstEngineTest {
       ASSERT_TRUE(WaitForPreroll(engine));
     }
     GstEnginePipelinePtr pipeline = engine.current_pipeline_;
-    pipeline->PrepareNextUrl(url, url, url.toEncoded(), 0, 0);
+    pipeline->PrepareNextUrl(url, url, url.toEncoded(), 0, 0, 0.0);
     pipeline->next_uri_set_ = true;
     ASSERT_TRUE(pipeline->Seek(nanosec, pipeline->track_changes()));
     ASSERT_TRUE(pipeline->next_uri_need_reset_.load());
@@ -259,7 +259,7 @@ class GstEngineTest {
   // Sets the next URL like gapless playback does, before the next stream starts.
   static void SetNextUrl(GstEngine &engine, const QUrl &url) {
     GstEnginePipelinePtr pipeline = engine.current_pipeline_;
-    pipeline->PrepareNextUrl(url, url, url.toEncoded(), 0, 0);
+    pipeline->PrepareNextUrl(url, url, url.toEncoded(), 0, 0, 0.0);
     pipeline->next_uri_set_ = true;
   }
   static GstState SeekResetPreviousState(const GstEngine &engine) { return engine.current_pipeline_->pending_seek_ready_previous_state_.load(); }
@@ -603,7 +603,7 @@ class GstEngineTest {
   static void ProbeBufferAfterSectionEnd(GstEngine &engine, const QUrl &url, const qint64 section_end_nanosec) {
     GstEnginePipelinePtr pipeline = engine.current_pipeline_;
     pipeline->end_offset_nanosec_ = section_end_nanosec;
-    pipeline->PrepareNextUrl(url, url, url.toEncoded(), section_end_nanosec, 0);
+    pipeline->PrepareNextUrl(url, url, url.toEncoded(), section_end_nanosec, 0, 0.0);
     GstPad *pad = gst_pad_new("src", GST_PAD_SRC);
     GstBuffer *buffer = gst_buffer_new();
     GST_BUFFER_TIMESTAMP(buffer) = static_cast<GstClockTime>(section_end_nanosec);

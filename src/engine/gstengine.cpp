@@ -223,7 +223,7 @@ EngineBase::State GstEngine::actual_state() const {
 
 }
 
-void GstEngine::StartPreloading(const QUrl &media_url, const QUrl &stream_url, const bool force_stop_at_end, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec) {
+void GstEngine::StartPreloading(const QUrl &media_url, const QUrl &stream_url, const bool force_stop_at_end, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec, const std::optional<double> ebur128_integrated_loudness_lufs) {
 
   const GstUrl gst_url = FixupUrl(stream_url);
 
@@ -232,7 +232,7 @@ void GstEngine::StartPreloading(const QUrl &media_url, const QUrl &stream_url, c
     if (!gst_url.source_device.isEmpty()) {
       current_pipeline_->SetSourceDevice(gst_url.source_device);
     }
-    current_pipeline_->PrepareNextUrl(media_url, stream_url, gst_url.url, beginning_offset_nanosec, force_stop_at_end ? end_offset_nanosec : 0);
+    current_pipeline_->PrepareNextUrl(media_url, stream_url, gst_url.url, beginning_offset_nanosec, force_stop_at_end ? end_offset_nanosec : 0, EBUR128LoudnessNormalizingGain_dB(ebur128_integrated_loudness_lufs));
     DiscoverStream(media_url, gst_url);
   }
 

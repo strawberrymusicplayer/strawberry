@@ -455,7 +455,7 @@ void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
       }
       else if (is_next && !current_item->EffectiveMetadata().is_module_music() && !AutoCrossfadesTo(next_item)) {
         qLog(Debug) << "Preloading next song" << next_item->EffectiveMetadata().title() << Utilities::UrlForLog(result.stream_url_);
-        engine_->StartPreloading(next_item->OriginalUrl(), result.stream_url_, song.has_cue(), song.beginning_nanosec(), song.end_nanosec());
+        engine_->StartPreloading(next_item->OriginalUrl(), result.stream_url_, song.has_cue(), song.beginning_nanosec(), song.end_nanosec(), song.ebur128_integrated_loudness_lufs());
       }
 
       break;
@@ -1365,7 +1365,7 @@ void Player::TrackAboutToEnd() {
   // The next track is started with a new pipeline when crossfading, so only the URL is loaded in advance.
   if (AutoCrossfadesTo(next_item)) return;
 
-  engine_->StartPreloading(next_item->OriginalUrl(), url, next_item->EffectiveMetadata().has_cue(), next_item->effective_beginning_nanosec(), next_item->effective_end_nanosec());
+  engine_->StartPreloading(next_item->OriginalUrl(), url, next_item->EffectiveMetadata().has_cue(), next_item->effective_beginning_nanosec(), next_item->effective_end_nanosec(), next_item->EffectiveMetadata().ebur128_integrated_loudness_lufs());
 
 }
 
