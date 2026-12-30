@@ -4364,11 +4364,12 @@ TEST_F(TaggerTest, TestMP4AudioFileReadExplicit) {
 // The explicit tag is written when it was changed, and other formats of it in the file are updated or removed with it.
 TEST_F(TaggerTest, SaveExplicit) {
 
-  for (const QString &resource : {u":/audio/strawberry.mp3"_s, u":/audio/strawberry.flac"_s, u":/audio/strawberry.oga"_s, u":/audio/strawberry.opus"_s, u":/audio/strawberry.m4a"_s, u":/audio/strawberry.wv"_s, u":/audio/strawberry.wav"_s, u":/audio/strawberry.aif"_s, u":/audio/strawberry.asf"_s}) {
+  for (const QString &resource : {u":/audio/strawberry.mp3"_s, u":/audio/strawberry.flac"_s, u":/audio/strawberry.oga"_s, u":/audio/strawberry.opus"_s, u":/audio/strawberry.m4a"_s, u":/audio/strawberry.wv"_s, u":/audio/strawberry.wav"_s, u":/audio/strawberry.aif"_s, u":/audio/strawberry.asf"_s, u":/audio/strawberry.tta"_s}) {
     SCOPED_TRACE(resource.toStdString());
     TemporaryResource r(resource);
 
     Song song = ReadSongFromFile(r.fileName());
+    EXPECT_TRUE(song.explicit_supported());
     EXPECT_FALSE(song.is_explicit());
 
     song.set_explicit(true);

@@ -801,7 +801,13 @@ bool Song::compilation_supported() const {
 }
 
 bool Song::explicit_supported() const {
-  return additional_tags_supported() || d->filetype_ == FileType::ASF;
+
+  return additional_tags_supported() ||
+         d->filetype_ == FileType::ASF ||
+         d->filetype_ == FileType::TrueAudio ||
+         d->filetype_ == FileType::DSF ||
+         d->filetype_ == FileType::DSDIFF;
+
 }
 
 bool Song::rating_supported() const {
