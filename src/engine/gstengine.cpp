@@ -719,6 +719,11 @@ void GstEngine::SetStereoBalancerEnabled(const bool enabled) {
   stereo_balancer_enabled_ = enabled;
   if (current_pipeline_) current_pipeline_->set_stereo_balancer_enabled(enabled);
 
+  // The previous track is still heard while it fades out.
+  for (const GstEnginePipelinePtr &pipeline : std::as_const(fadeout_pipelines_)) {
+    pipeline->set_stereo_balancer_enabled(enabled);
+  }
+
 }
 
 // Set Stereo balance, range -1.0f..1.0f
@@ -727,12 +732,22 @@ void GstEngine::SetStereoBalance(const float value) {
   stereo_balance_ = value;
   if (current_pipeline_) current_pipeline_->SetStereoBalance(value);
 
+  // The previous track is still heard while it fades out.
+  for (const GstEnginePipelinePtr &pipeline : std::as_const(fadeout_pipelines_)) {
+    pipeline->SetStereoBalance(value);
+  }
+
 }
 
 void GstEngine::SetEqualizerEnabled(const bool enabled) {
 
   equalizer_enabled_ = enabled;
   if (current_pipeline_) current_pipeline_->set_equalizer_enabled(enabled);
+
+  // The previous track is still heard while it fades out.
+  for (const GstEnginePipelinePtr &pipeline : std::as_const(fadeout_pipelines_)) {
+    pipeline->set_equalizer_enabled(enabled);
+  }
 
 }
 
@@ -743,6 +758,11 @@ void GstEngine::SetEqualizerParameters(const int preamp, const QList<int> &band_
   equalizer_gains_ = band_gains;
 
   if (current_pipeline_) current_pipeline_->SetEqualizerParams(preamp, band_gains);
+
+  // The previous track is still heard while it fades out.
+  for (const GstEnginePipelinePtr &pipeline : std::as_const(fadeout_pipelines_)) {
+    pipeline->SetEqualizerParams(preamp, band_gains);
+  }
 
 }
 

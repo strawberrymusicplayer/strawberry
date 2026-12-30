@@ -18,6 +18,7 @@
  */
 
 #include <atomic>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <thread>
@@ -91,6 +92,24 @@ class GstEngineTest {
 
   static void SetFadeoutDuration(GstEngine &engine, const qint64 nanosec) { engine.fadeout_duration_nanosec_ = nanosec; }
   static qsizetype FadingOutPipelines(const GstEngine &engine) { return engine.fadeout_pipelines_.count(); }
+  static double FadingOutBalance(const GstEngine &engine) {
+    gfloat panorama = -2.0F;
+    g_object_get(G_OBJECT(engine.fadeout_pipelines_.first()->audiopanorama_), "panorama", &panorama, nullptr);
+    return static_cast<double>(panorama);
+  }
+  static double FadingOutEqualizerPreamp(const GstEngine &engine) {
+    gdouble volume = -1.0;
+    g_object_get(G_OBJECT(engine.fadeout_pipelines_.first()->equalizer_preamp_), "volume", &volume, nullptr);
+    return volume;
+  }
+  static double FadingOutEqualizerGain(const GstEngine &engine, const guint band) {
+    gdouble gain = -100.0;
+    GObject *object = gst_child_proxy_get_child_by_index(GST_CHILD_PROXY(engine.fadeout_pipelines_.first()->equalizer_), band);
+    if (!object) return gain;
+    g_object_get(object, "gain", &gain, nullptr);
+    g_object_unref(object);
+    return gain;
+  }
   static void SetLoudnessNormalization(GstEngine &engine, const double target_level_lufs) {
     engine.ebur128_loudness_normalization_ = true;
     engine.ebur128_target_level_lufs_ = target_level_lufs;
@@ -918,6 +937,38 @@ TEST_F(GstEngineFadingTest, VolumeAndMuteAreSetForPipelineFadingOut) {
 
   engine_->SetMute(false);
   EXPECT_FALSE(GstEngineTest::FadingOutMuted(*engine_));
+
+}
+
+// Regression test: the equalizer and balance were only set for the current track, the previous track was still heard with the old settings while it faded out.
+TEST_F(GstEngineFadingTest, EqualizerAndBalanceAreSetForPipelineFadingOut) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  GstEngineTest::SetFadeoutDuration(*engine_, 60 * kNsecPerSec);
+  engine_->SetStereoBalancerEnabled(true);
+  engine_->SetEqualizerEnabled(true);
+  engine_->SetEqualizerParameters(0, QList<int>(10, 0));
+  ASSERT_TRUE(Load());
+  ASSERT_TRUE(Load());
+  ASSERT_EQ(1, GstEngineTest::FadingOutPipelines(*engine_));
+  EXPECT_DOUBLE_EQ(0.0, GstEngineTest::FadingOutBalance(*engine_));
+  EXPECT_DOUBLE_EQ(1.0, GstEngineTest::FadingOutEqualizerPreamp(*engine_));
+  EXPECT_DOUBLE_EQ(0.0, GstEngineTest::FadingOutEqualizerGain(*engine_, 3));
+
+  engine_->SetStereoBalance(-0.5F);
+  EXPECT_DOUBLE_EQ(-0.5, GstEngineTest::FadingOutBalance(*engine_));
+
+  // -100 is -24 dB, and 100 is +12 dB.
+  engine_->SetEqualizerParameters(-100, QList<int>(10, 100));
+  EXPECT_NEAR(std::pow(10.0, -24.0 / 20.0), GstEngineTest::FadingOutEqualizerPreamp(*engine_), 1e-6);
+  EXPECT_NEAR(12.0, GstEngineTest::FadingOutEqualizerGain(*engine_, 3), 1e-6);
+
+  engine_->SetEqualizerEnabled(false);
+  EXPECT_DOUBLE_EQ(1.0, GstEngineTest::FadingOutEqualizerPreamp(*engine_));
+  EXPECT_DOUBLE_EQ(0.0, GstEngineTest::FadingOutEqualizerGain(*engine_, 3));
+
+  engine_->SetStereoBalancerEnabled(false);
+  EXPECT_DOUBLE_EQ(0.0, GstEngineTest::FadingOutBalance(*engine_));
 
 }
 
