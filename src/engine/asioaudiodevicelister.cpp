@@ -120,6 +120,7 @@ EngineDevice AsioAudioDeviceLister::GetDevice(HKEY reg_key, LPWSTR key_name) {
   if (!description.isEmpty()) {
     device.description = description;
   }
+  device.iconname = device.GuessIconName();
 
   return device;
 
