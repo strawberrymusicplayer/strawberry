@@ -1015,15 +1015,17 @@ bool GstEnginePipeline::InitAudioBin(QString &error) {
 
   // Link EBU R 128 loudness normalization volume element if enabled.
   if (ebur128_loudness_normalization_ && volume_ebur128_) {
-    GstStaticCaps static_raw_fp_audio_caps = GST_STATIC_CAPS(
-      "audio/x-raw,"
-      "format = (string) { F32LE, F64LE }");
-    GstCaps *raw_fp_audio_caps = gst_static_caps_get(&static_raw_fp_audio_caps);
-    if (!gst_element_link_filtered(element_link, volume_ebur128_, raw_fp_audio_caps)) {
+    GstCaps *caps = gst_caps_from_string("audio/x-raw, format = (string) { F32LE, F64LE }");
+    if (!caps) {
+      error = "Failed to create caps for EBU R 128 volume element."_L1;
+      return false;
+    }
+    const bool link_filtered_result = gst_element_link_filtered(element_link, volume_ebur128_, caps);
+    gst_caps_unref(caps);
+    if (!link_filtered_result) {
       error = "Failed to link EBU R 128 volume element."_L1;
       return false;
     }
-    gst_caps_unref(raw_fp_audio_caps);
     element_link = volume_ebur128_;
   }
 
