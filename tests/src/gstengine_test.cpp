@@ -1063,6 +1063,21 @@ TEST_F(GstEngineFadingTest, PauseDoesNotFadeOutPipelineWithoutFadingElement) {
 
 }
 
+// Buffering pauses the pipeline, so pausing while buffering doesn't fade out.
+TEST_F(GstEngineFadingTest, PauseWhileBufferingDoesNotFadeOut) {
+
+  GstEngineTest::SetFadingEnabled(*engine_, true);
+  ASSERT_TRUE(Load());
+  GstEngineTest::SetPipelinePlaying(*engine_);
+  GstEngineTest::SetBuffering(*engine_, true);
+
+  engine_->Pause();
+
+  EXPECT_FALSE(GstEngineTest::FadingOutToPause(*engine_));
+  EXPECT_EQ(GST_STATE_PAUSED, GstEngineTest::TargetState(*engine_));
+
+}
+
 // Regression test: the pipeline of the next track was faded in from silence when it was unpaused after a pause without fading, since the previous track was faded out to pause.
 TEST_F(GstEngineFadingTest, LoadAfterFadeOutToPauseDoesNotFadeInNextTrack) {
 
@@ -3881,6 +3896,80 @@ TEST_F(GstEngineSeekTest, ResumeAfterSeekResetWaitsForBuffering) {
   EXPECT_EQ(GST_STATE_NULL, GstEngineTest::PendingState(*engine_));
   EXPECT_EQ(GST_STATE_PLAYING, GstEngineTest::TargetState(*engine_));
   // The requested state is applied, the track is short, so when it plays, it can play to the end, and the pipeline is removed.
+  EXPECT_TRUE(WaitFor([this]() { return PlaybackStarted(); }));
+
+}
+
+// Regression test: pausing while buffering, like after a seek in a long MP3 file, was ignored, and the engine was reported as paused, so the play/pause button resumed playback instead.
+TEST_F(GstEngineSeekTest, PausedWhileBufferingStaysPausedWhenBufferingFinished) {
+
+  ASSERT_TRUE(Load());
+  GstEngineTest::PlayFromOffset(*engine_, kSecondSeekNanosec, true);
+  ASSERT_TRUE(WaitForPipeline([this]() { return GstEngineTest::PipelineState(*engine_) == GST_STATE_PAUSED && GstEngineTest::LastKnownPosition(*engine_) == kSecondSeekNanosec && !GstEngineTest::Buffering(*engine_); }));
+
+  // Buffering starts while playing.
+  GstEngineTest::SetTargetState(*engine_, GST_STATE_PLAYING);
+  GstEngineTest::BufferingMessage(*engine_, 0);
+  ASSERT_TRUE(GstEngineTest::Buffering(*engine_));
+  EXPECT_EQ(EngineBase::State::Playing, engine_->state());
+
+  engine_->Pause();
+  EXPECT_EQ(EngineBase::State::Paused, engine_->state());
+
+  GstEngineTest::BufferingFinished(*engine_);
+  ASSERT_FALSE(GstEngineTest::Buffering(*engine_));
+  ProcessEventsFor(200);
+  ASSERT_TRUE(GstEngineTest::HasPipeline(*engine_));
+  EXPECT_EQ(EngineBase::State::Paused, engine_->state());
+  EXPECT_EQ(GST_STATE_PAUSED, GstEngineTest::TargetState(*engine_));
+  EXPECT_EQ(GST_STATE_PAUSED, GstEngineTest::PipelineState(*engine_));
+
+  engine_->Unpause();
+  EXPECT_TRUE(WaitFor([this]() { return PlaybackStarted(); }));
+
+}
+
+// Pausing and unpausing while buffering keeps the request to play when buffering finished.
+TEST_F(GstEngineSeekTest, PausedAndUnpausedWhileBufferingPlaysWhenBufferingFinished) {
+
+  ASSERT_TRUE(Load());
+  GstEngineTest::PlayFromOffset(*engine_, kSecondSeekNanosec, true);
+  ASSERT_TRUE(WaitForPipeline([this]() { return GstEngineTest::PipelineState(*engine_) == GST_STATE_PAUSED && GstEngineTest::LastKnownPosition(*engine_) == kSecondSeekNanosec && !GstEngineTest::Buffering(*engine_); }));
+
+  GstEngineTest::SetTargetState(*engine_, GST_STATE_PLAYING);
+  GstEngineTest::BufferingMessage(*engine_, 0);
+  ASSERT_TRUE(GstEngineTest::Buffering(*engine_));
+
+  engine_->Pause();
+  EXPECT_EQ(EngineBase::State::Paused, engine_->state());
+  engine_->Unpause();
+  EXPECT_EQ(EngineBase::State::Playing, engine_->state());
+  // Playback waits for buffering.
+  EXPECT_EQ(GST_STATE_PAUSED, GstEngineTest::TargetState(*engine_));
+
+  GstEngineTest::BufferingFinished(*engine_);
+  EXPECT_TRUE(WaitFor([this]() { return PlaybackStarted(); }));
+
+}
+
+// Regression test: unpausing while buffering, like after a seek in a long MP3 file while paused, was ignored, so playback stayed paused.
+TEST_F(GstEngineSeekTest, UnpausedWhileBufferingPlaysWhenBufferingFinished) {
+
+  ASSERT_TRUE(Load());
+  GstEngineTest::PlayFromOffset(*engine_, kSecondSeekNanosec, true);
+  ASSERT_TRUE(WaitForPipeline([this]() { return GstEngineTest::PipelineState(*engine_) == GST_STATE_PAUSED && GstEngineTest::LastKnownPosition(*engine_) == kSecondSeekNanosec && !GstEngineTest::Buffering(*engine_); }));
+
+  // Buffering starts while paused.
+  GstEngineTest::BufferingMessage(*engine_, 0);
+  ASSERT_TRUE(GstEngineTest::Buffering(*engine_));
+  EXPECT_EQ(EngineBase::State::Paused, engine_->state());
+
+  engine_->Unpause();
+  EXPECT_EQ(EngineBase::State::Playing, engine_->state());
+  // Playback waits for buffering.
+  EXPECT_EQ(GST_STATE_PAUSED, GstEngineTest::TargetState(*engine_));
+
+  GstEngineTest::BufferingFinished(*engine_);
   EXPECT_TRUE(WaitFor([this]() { return PlaybackStarted(); }));
 
 }

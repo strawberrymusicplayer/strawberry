@@ -2895,6 +2895,16 @@ QFuture<GstStateChangeReturn> GstEnginePipeline::SetState(const GstState state) 
     return future;
   }
 
+  // Playing while buffering can run out of data, so a request to play while buffering, like unpausing, starts playback when buffering finished.
+  if (state == GST_STATE_PLAYING && buffering_.load()) {
+    qLog(Debug) << "Buffering, playing when buffering finished";
+    QFuture<GstStateChangeReturn> future = SetState(GST_STATE_PAUSED);
+    // Set after the pause, which replaces an older request to play when buffering finished.
+    pending_state_ = GST_STATE_PLAYING;
+    pending_state_from_buffering_ = true;
+    return future;
+  }
+
   // A pause replaces a request to play after the warm-up, like unpausing while the next uri is reset, otherwise the warm-up starts playback after the pause.
   // Play() requests the warm-up after this.
   // It also replaces playing from before the seek reset, otherwise the reset still counts as pending playback, and the pipeline is reported as playing.
@@ -3110,7 +3120,7 @@ QFuture<GstStateChangeReturn> GstEnginePipeline::Play(const bool pause, const qu
 
 }
 
-// Playback is started, but waits for the pipeline to preroll, the seek to the offset or the audio device warm-up before going to PLAYING.
+// Playback is started, but waits for the pipeline to preroll, the seek to the offset, the audio device warm-up or buffering before going to PLAYING.
 bool GstEnginePipeline::play_pending() const {
 
   // The audio device warm-up starts playback when it elapses, or when buffering finished after it elapsed, so playback is pending while waiting for it, also when buffering.
@@ -3119,7 +3129,7 @@ bool GstEnginePipeline::play_pending() const {
   // A seek reset of the next uri resumes playback when it finished.
   if ((next_uri_need_reset_.load() || next_uri_reset_.load()) && pending_seek_ready_previous_state_.load() == GST_STATE_PLAYING) return true;
 
-  return !buffering_.load() && (pending_state_.load() == GST_STATE_PLAYING || (target_state_.load() == GST_STATE_PLAYING && state() != GST_STATE_PLAYING));
+  return pending_state_.load() == GST_STATE_PLAYING || (target_state_.load() == GST_STATE_PLAYING && state() != GST_STATE_PLAYING);
 
 }
 

@@ -186,7 +186,7 @@ EngineBase::State GstEngine::state() const {
     return State::Paused;
   }
 
-  // Report playback that is waiting for the pipeline to preroll or the audio device to warm up as playing, so pausing pauses it, instead of unpausing it.
+  // Report playback that is waiting for the pipeline to preroll, the audio device to warm up or buffering to finish as playing, so pausing pauses it, instead of unpausing it.
   if (current_pipeline_ && current_pipeline_->state() != GST_STATE_PLAYING && current_pipeline_->play_pending()) {
     return State::Playing;
   }
@@ -417,9 +417,10 @@ void GstEngine::Stop(const bool stop_after) {
 
 }
 
+// Also while buffering, like after a seek, playback is then held when buffering finished.
 void GstEngine::Pause() {
 
-  if (!current_pipeline_ || current_pipeline_->is_buffering()) return;
+  if (!current_pipeline_) return;
 
   // Playback is waiting for an exclusive pipeline to finish, so start it paused instead, and keep the offset, also when it was already going to start paused.
   if (delayed_state_ == State::Playing || delayed_state_ == State::Paused) {
@@ -446,7 +447,7 @@ void GstEngine::Pause() {
     return;
   }
 
-  // Playback is waiting for the pipeline to preroll or the audio device to warm up, so hold it, otherwise it starts playing when it is ready.
+  // Playback is waiting for the pipeline to preroll, the audio device to warm up or buffering to finish, so hold it, otherwise it starts playing when it is ready.
   if (current_pipeline_->state() != GST_STATE_PLAYING && current_pipeline_->play_pending()) {
     current_pipeline_->PauseBeforePlaying();
     FinishFadeouts();
@@ -458,7 +459,8 @@ void GstEngine::Pause() {
 
   if (current_pipeline_->state() == GST_STATE_PLAYING) {
     ++pause_request_id_;
-    if (fadeout_pause_enabled_ && current_pipeline_->fading_enabled() && !AnyExclusivePipelineActive()) {
+    // Buffering already pauses the pipeline, so there is nothing to fade out.
+    if (fadeout_pause_enabled_ && current_pipeline_->fading_enabled() && !current_pipeline_->is_buffering() && !AnyExclusivePipelineActive()) {
       StartFadeoutPause();
     }
     else {
@@ -473,7 +475,7 @@ void GstEngine::Pause() {
 
 void GstEngine::Unpause() {
 
-  if (!current_pipeline_ || current_pipeline_->is_buffering()) return;
+  if (!current_pipeline_) return;
 
   // Playback is waiting for an exclusive pipeline to finish, so start it playing instead of paused.
   if (delayed_state_ == State::Paused) {
