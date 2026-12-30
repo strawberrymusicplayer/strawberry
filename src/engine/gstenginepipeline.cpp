@@ -117,6 +117,7 @@ constexpr int kEqBandCount = EqualizerConstants::kBandCount;
 // When within this many seconds of track end during gapless playback, ignore buffering messages
 constexpr int kIgnoreBufferingNearEndSeconds = 5;
 constexpr int kMaxNextStreamWaitDelayMsec = 1000;
+constexpr int kQueueEmptyCheckIntervalMsec = 50;
 
 }  // namespace
 
@@ -126,7 +127,7 @@ constexpr int kMaxNextStreamWaitDelayMsec = 1000;
 
 std::atomic<int> GstEnginePipeline::sId{1};
 
-// Separate shared thread pool for manufactured-EOS pad sends (see EndTrackBeforeNextUrl()).
+// Separate shared thread pool for manufactured-EOS pad sends (see SendEosWhenQueueIsEmpty()).
 // These can block for as long as the current track takes to finish draining, so they must not share the per-pipeline state-change thread pool with gst_element_set_state() calls, which are expected to complete quickly and whose timely completion drives playback control (pause/stop/seek); sharing would let a long-blocked pad send starve state changes.
 QThreadPool *GstEnginePipeline::shared_pad_send_threadpool() {
 
@@ -292,7 +293,7 @@ GstEnginePipeline::~GstEnginePipeline() {
       }
     }
 
-    // Setting the pipeline to NULL flushes it, which releases any pad still blocked in a serialized event (e.g. a manufactured-EOS gst_pad_send_event() call from EndTrackBeforeNextUrl(), still running on a worker thread).
+    // Setting the pipeline to NULL flushes it, which releases any pad still blocked in a serialized event (e.g. a manufactured-EOS gst_pad_send_event() call from SendEosWhenQueueIsEmpty(), still running on a worker thread).
     // This must happen with pipeline_ still referenced/valid but before we wait for those pad-send futures below, otherwise waitForFinished() could block forever: nothing else would ever unblock that pad.
     gst_element_set_state(pipeline_, GST_STATE_NULL);
 
@@ -1546,7 +1547,7 @@ GstBuffer *MixInt16ToStereo(GstBuffer *buf, const int channels, const int rate) 
 }  // namespace
 
 // playbin3 can start the stream for the next uri also when it can't be played.
-// That would remove the EOS sent by EndTrackBeforeNextUrl(), and playback would wait forever for audio which never comes, so the start of the stream is replaced with an EOS.
+// That would remove the EOS sent by SendEosWhenQueueIsEmpty(), and playback would wait forever for audio which never comes, so the start of the stream is replaced with an EOS.
 GstPadProbeReturn GstEnginePipeline::StreamStartProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self) {
 
   Q_UNUSED(pad)
@@ -1977,10 +1978,6 @@ void GstEnginePipeline::TaskEnterCallback(GstTask *task, GThread *thread, gpoint
 // A track is still playing, so errors for the next uri are ignored so it can play until the end.
 // But there is no message sent to the bus when the current track finishes, we have to add an EOS ourself.
 // Also for a missing plugin, playbin3 only sends an error after the message for it when none of the streams can be played.
-// gst_pad_send_event() is a serialized event: sending it to audiobin_'s entrance pad queues it behind whatever of the current track's audio is already buffered downstream of that point, so it only reaches the sink (and surfaces as a real GST_MESSAGE_EOS) once that buffered audio has actually finished playing, which is what makes the current track play out to its natural end instead of being cut short.
-// The call itself blocks the caller on that pad's stream lock for as long as that takes.
-// Doing this on the main thread would freeze the UI for the remainder of the track, or deadlock it outright if the sink is also stalled waiting on a state change that can only be observed on the main thread.
-// So it is dispatched on shared_pad_send_threadpool(), a pool kept separate from state_threadpool_ (used by SetState()) so a long-blocked pad send can never starve state-change requests.
 // Repeated messages can arrive for the same failed next-URI (e.g. from multiple internal elements), but only the first should manufacture an EOS; the guard is reset per next-URI cycle in SetNextUrl().
 bool GstEnginePipeline::EndTrackBeforeNextUrl() {
 
@@ -1991,6 +1988,34 @@ bool GstEnginePipeline::EndTrackBeforeNextUrl() {
 
   // The next track can't be played, so there is no transition to it.
   gapless_transition_ = false;
+
+  // No more audio arrives which fills the queue, and it doesn't run empty while paused for buffering.
+  FinishBuffering();
+
+  SendEosWhenQueueIsEmpty();
+
+  return true;
+
+}
+
+// The end of the current track can still be in the elements before the audio bin when the next uri fails, it's only let in when there is room in the queue, and everything which arrives after the EOS is dropped.
+// The current track is completely read then, so the queue only runs empty when all of it arrived, and the EOS is sent after that, otherwise the end of the track is cut off.
+// gst_pad_send_event() is a serialized event, so the EOS only reaches the sink (and surfaces as a real GST_MESSAGE_EOS) after the audio which is still downstream of the queue.
+// The call itself can block the caller on that pad's stream lock.
+// Doing this on the main thread could freeze the UI, or deadlock it outright if the sink is also stalled waiting on a state change that can only be observed on the main thread.
+// So it is dispatched on shared_pad_send_threadpool(), a pool kept separate from state_threadpool_ (used by SetState()) so a long-blocked pad send can never starve state-change requests.
+void GstEnginePipeline::SendEosWhenQueueIsEmpty() {
+
+  // A seek reverts the next uri, so the current track is played again, and it's not ended.
+  if (!audioqueue_ || finish_requested_.load() || !EndingTrackBeforeNextUrl()) return;
+
+  guint queued_bytes = 0;
+  g_object_get(G_OBJECT(audioqueue_), "current-level-bytes", &queued_bytes, nullptr);
+  if (queued_bytes > 0) {
+    QTimer::singleShot(kQueueEmptyCheckIntervalMsec, this, &GstEnginePipeline::SendEosWhenQueueIsEmpty);
+    return;
+  }
+
   GstPad *pad = gst_element_get_static_pad(audiobin_, "sink");
   if (pad) {
     QFuture<gboolean> future = QtConcurrent::run(shared_pad_send_threadpool(), [pad]() {
@@ -2002,7 +2027,12 @@ bool GstEnginePipeline::EndTrackBeforeNextUrl() {
     pending_pad_send_events_.append(future);
   }
 
-  return true;
+}
+
+// Returns true when the next uri failed, and the current track is ended when it finished playing.
+bool GstEnginePipeline::EndingTrackBeforeNextUrl() const {
+
+  return next_uri_set_.load() && next_uri_eos_manufactured_.load() && !next_uri_need_reset_.load();
 
 }
 
@@ -2427,6 +2457,11 @@ void GstEnginePipeline::BufferingMessageReceived(GstMessage *msg) {
 
   int percent = 0;
   gst_message_parse_buffering(msg, &percent);
+
+  // The queue runs empty before the track is ended, pausing would stop that.
+  if (percent < 100 && EndingTrackBeforeNextUrl()) {
+    return;
+  }
 
   // The next stream arrived, or the wait for it starts again.
   ++next_stream_wait_generation_;

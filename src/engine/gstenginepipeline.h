@@ -199,6 +199,8 @@ class GstEnginePipeline : public QObject {
   void HandleBusMessage(GstMessage *msg);
   void TagMessageReceived(GstMessage *msg);
   bool EndTrackBeforeNextUrl();
+  void SendEosWhenQueueIsEmpty();
+  bool EndingTrackBeforeNextUrl() const;
   static bool IsMissingDecoderForOtherThanAudio(const GstStructure *structure);
   bool IsFromAudioBin(GstMessage *msg) const;
   void ErrorMessageReceived(GstMessage *msg);

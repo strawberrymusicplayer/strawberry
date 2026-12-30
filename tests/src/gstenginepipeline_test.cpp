@@ -964,6 +964,52 @@ TEST(GstEnginePipelineTest, MissingPluginForNextTrackIsIgnored) {
 
 }
 
+// Regression test: the end of the current track was dropped when the next track failed, since the track was ended before all of it arrived in the queue.
+TEST(GstEnginePipelineTest, CurrentTrackIsNotCutOffWhenNextTrackFails) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+  const QUrl next_url(u"https://example.test/next"_s);
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  GstEnginePipelineTest::SetPipelineActive(pipeline, true);
+  int buffering_started = 0;
+  QObject::connect(&pipeline, &GstEnginePipeline::BufferingStarted, &pipeline, [&buffering_started]() { ++buffering_started; });
+
+  GstPad *audiobin_pad = gst_element_get_static_pad(GstEnginePipelineTest::AudioBin(pipeline), "sink");
+  GstPad *audioqueue_pad = gst_element_get_static_pad(GstEnginePipelineTest::AudioQueue(pipeline), "sink");
+  ASSERT_TRUE(audiobin_pad && audioqueue_pad);
+  gst_pad_set_active(audioqueue_pad, TRUE);
+  gst_pad_set_active(audiobin_pad, TRUE);
+
+  // The current track starts, and some of it is in the queue.
+  EXPECT_TRUE(gst_pad_send_event(audiobin_pad, gst_event_new_stream_start("current")));
+  GstSegment segment;
+  gst_segment_init(&segment, GST_FORMAT_TIME);
+  EXPECT_TRUE(gst_pad_send_event(audiobin_pad, gst_event_new_segment(&segment)));
+  EXPECT_EQ(GST_FLOW_OK, gst_pad_chain(audiobin_pad, gst_buffer_new_allocate(nullptr, 1024, nullptr)));
+
+  // The next track fails, the rest of the current track still arrives.
+  GstEnginePipelineTest::SetNextUrlsAndMarkSet(pipeline, next_url, next_url);
+  GstEnginePipelineTest::DispatchMissingDecoder(pipeline, "audio/x-opus");
+  QTest::qWait(200);
+  EXPECT_FALSE(GST_PAD_IS_EOS(audioqueue_pad));
+  EXPECT_EQ(GST_FLOW_OK, gst_pad_chain(audiobin_pad, gst_buffer_new_allocate(nullptr, 1024, nullptr)));
+
+  // Playback is not paused when the queue runs low, otherwise the track never ends.
+  GstEnginePipelineTest::DispatchBuffering(pipeline, 10);
+  EXPECT_EQ(0, buffering_started);
+
+  gst_object_unref(audioqueue_pad);
+  gst_object_unref(audiobin_pad);
+
+}
+
 // Regression test: an error from the audio device was ignored when the next track was already set, so playback stopped without an error, but was still shown as playing.
 TEST(GstEnginePipelineTest, AudioDeviceErrorIsNotIgnoredWhenNextTrackIsSet) {
 
