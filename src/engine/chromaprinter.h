@@ -35,6 +35,8 @@
 #include <QMutex>
 
 class Chromaprinter {
+  friend class ChromaprinterTest;
+
  public:
   explicit Chromaprinter(const QUrl &url);
   explicit Chromaprinter(const QString &filename);
@@ -68,6 +70,8 @@ class Chromaprinter {
   qint64 max_pcm_bytes_;
   bool pcm_format_missing_;
   bool pcm_limit_reached_;
+  int timeout_ms_;
+  int legacy_stalled_timeout_ms_;
 
   GstElement *convert_element_;
 

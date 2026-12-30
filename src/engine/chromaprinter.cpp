@@ -59,7 +59,7 @@ constexpr int kMaxPcmSeconds = 120;
 constexpr int kLegacyDecodeRate = 11025;
 constexpr int kLegacyDecodeChannels = 1;
 constexpr int kLegacyPlayLengthSecs = 30;
-constexpr int kLegacyTimeoutSecs = 10;
+constexpr int kLegacyStalledTimeoutSecs = 10;
 }  // namespace
 
 Chromaprinter::Chromaprinter(const QUrl &url)
@@ -70,6 +70,8 @@ Chromaprinter::Chromaprinter(const QUrl &url)
       max_pcm_bytes_(0),
       pcm_format_missing_(false),
       pcm_limit_reached_(false),
+      timeout_ms_(kTimeoutSecs * 1000),
+      legacy_stalled_timeout_ms_(kLegacyStalledTimeoutSecs * 1000),
       convert_element_(nullptr) {}
 
 Chromaprinter::Chromaprinter(const QString &filename)
@@ -80,6 +82,8 @@ Chromaprinter::Chromaprinter(const QString &filename)
       max_pcm_bytes_(0),
       pcm_format_missing_(false),
       pcm_limit_reached_(false),
+      timeout_ms_(kTimeoutSecs * 1000),
+      legacy_stalled_timeout_ms_(kLegacyStalledTimeoutSecs * 1000),
       convert_element_(nullptr) {}
 
 QString Chromaprinter::LastError() const {
@@ -125,7 +129,8 @@ GstElement *Chromaprinter::CreateElement(const QString &factory_name, GstElement
 
 }
 
-// Shared by CreateFingerprint()/CreateFullFingerprint(). legacy switches the caps filter, adds the fixed-rate resample stage, limits the decode to the first 30 seconds, and uses the shorter timeout.
+// Shared by CreateFingerprint()/CreateFullFingerprint(). legacy switches the caps filter, adds the fixed-rate resample stage, limits the decode to the first 30 seconds, and also stops when no audio was decoded for a while.
+// The legacy fingerprint is saved and compared, so it's not created from only a part of the audio when the decode timed out.
 QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
 
   Q_ASSERT(qobject_cast<QApplication*>(QCoreApplication::instance()) == nullptr || QThread::currentThread() != qApp->thread());
@@ -232,8 +237,6 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
 
   CHECKED_GCONNECT(decode, "pad-added", &NewPadCallback, this);
 
-  const int timeout_secs = legacy ? kLegacyTimeoutSecs : kTimeoutSecs;
-
   QElapsedTimer time;
   time.start();
 
@@ -245,8 +248,22 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
   QElapsedTimer bus_timer;
   bus_timer.start();
 
-  while (!finished && bus_timer.elapsed() < timeout_secs * 1000) {
+  // Restarted when audio was decoded, so a slow file isn't stopped while it's still being read.
+  QElapsedTimer stalled_timer;
+  stalled_timer.start();
+  qint64 decoded_bytes = 0;
+
+  while (!finished && bus_timer.elapsed() < timeout_ms_ && (!legacy || stalled_timer.elapsed() < legacy_stalled_timeout_ms_)) {
     GstMessage *msg = gst_bus_timed_pop_filtered(bus, 200 * GST_MSECOND, static_cast<GstMessageType>(GST_MESSAGE_EOS | GST_MESSAGE_ERROR | GST_MESSAGE_WARNING));
+
+    {
+      const QMutexLocker locker(&mutex_state_);
+      if (buffer_.size() > decoded_bytes) {
+        decoded_bytes = buffer_.size();
+        stalled_timer.restart();
+      }
+    }
+
     if (!msg) continue;
 
     if (msg->type == GST_MESSAGE_ERROR) {
@@ -286,7 +303,7 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
   }
 
   if (!finished) {
-    qLog(Warning) << "Chromaprinter: Timed out waiting for EOS/error after" << timeout_secs << "seconds for" << url_;
+    qLog(Warning) << "Chromaprinter: Timed out waiting for EOS/error after" << bus_timer.elapsed() / 1000 << "seconds for" << url_;
   }
 
   // Stop the pipeline before closing/reading buffer_ to avoid concurrent writes from streaming threads.
@@ -304,6 +321,13 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
   if (pcm_format_missing_) {
     teardown_pipeline();
     set_error(u"Decoded samples arrived without a sample rate and channel count"_s);
+    return QString();
+  }
+
+  // All the audio which is needed can be decoded without the EOS message arriving in time.
+  if (legacy && !finished && !pcm_limit_reached_) {
+    teardown_pipeline();
+    set_error(u"Timed out while decoding"_s);
     return QString();
   }
 
