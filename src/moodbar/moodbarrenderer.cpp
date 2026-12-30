@@ -115,8 +115,15 @@ QPalette MoodbarRenderer::PaletteForStyle(const MoodbarSettings::Style style, co
 
   if (style != MoodbarSettings::Style::AlbumCover || !album_cover_color.isValid()) return palette;
 
+  // The brightness of the moodbar is relative to the color, so with a very dark color all of it would be black.
+  constexpr int kMinimumValue = 100;
+  QColor highlight_color = album_cover_color;
+  if (highlight_color.value() < kMinimumValue) {
+    highlight_color.setHsv(highlight_color.hsvHue(), highlight_color.hsvSaturation(), kMinimumValue);
+  }
+
   QPalette album_cover_palette = palette;
-  album_cover_palette.setColor(QPalette::Active, QPalette::Highlight, album_cover_color);
+  album_cover_palette.setColor(QPalette::Active, QPalette::Highlight, highlight_color);
 
   return album_cover_palette;
 

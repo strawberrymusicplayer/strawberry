@@ -94,6 +94,11 @@ TEST(MoodbarRendererTest, AlbumCoverStyleUsesColorOfAlbumCover) {
   EXPECT_NE(system_colors, cover_colors);
   EXPECT_NEAR(QColor(20, 200, 40).hsvHue(), cover_colors.at(10).hsvHue(), 25);
 
+  // The moodbar is still visible with a black album cover.
+  const ColorVector black_cover_colors = MoodbarRenderer::Colors(data, style, MoodbarRenderer::PaletteForStyle(style, palette, Qt::black));
+  EXPECT_GT(black_cover_colors.at(190).value(), 0);
+  EXPECT_NE(black_cover_colors.at(110), black_cover_colors.at(190));
+
 }
 
 }  // namespace
