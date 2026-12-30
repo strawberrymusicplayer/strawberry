@@ -84,6 +84,13 @@ void BoomBaseAnalyzer::resizeEvent(QResizeEvent *e) {
   }
   p.end();
 
+  // The bars and peaks can be too high when the analyzer gets lower.
+  const double max_height = MaxBarHeight();
+  for (size_t i = 0; i < bar_height_.size(); ++i) {
+    bar_height_[i] = std::min(bar_height_[i], max_height);
+    peak_height_[i] = std::min(peak_height_[i], max_height);
+  }
+
   // The bars are drawn on the new canvas, so the analyzer keeps showing them while paused.
   DrawCanvas();
 

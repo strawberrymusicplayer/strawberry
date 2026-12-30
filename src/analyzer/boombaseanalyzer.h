@@ -51,6 +51,7 @@ class BoomBaseAnalyzer : public AnalyzerBase {
   void paletteChange() override;
 
   virtual double BarHeight(const float value) const = 0;
+  virtual int MaxBarHeight() const = 0;
 
   void UpdateHeights();
 

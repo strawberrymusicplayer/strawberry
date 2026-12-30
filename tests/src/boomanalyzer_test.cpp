@@ -299,6 +299,51 @@ TEST(TurbineAnalyzerTest, BarsHaveHalfTheHeight) {
 
 }
 
+// Regression test: the bars kept their height when the analyzer got lower, so they were too high for it, and the upper half of the turbine bars wasn't drawn.
+template <typename Analyzer>
+void CheckBarsAreLimitedWhenLower(const int max_height) {
+
+  TestAnalyzer<Analyzer> analyzer;
+  analyzer.resize(200, 100);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  const double height = analyzer.BarHeight(100.0F);
+  ASSERT_GT(height, max_height);
+  analyzer.SetFirstBar(height, height);
+  analyzer.resize(200, 50);
+  QCoreApplication::sendPostedEvents();
+  EXPECT_EQ(max_height, analyzer.FirstBarHeight());
+  EXPECT_EQ(max_height, analyzer.FirstPeakHeight());
+
+  // The outline in the first column covers all rows, except for the first row, and the upper half is filled in the second column.
+  const QImage canvas = analyzer.Canvas();
+  const int device_pixel_ratio = canvas.height() / analyzer.height();
+  const QRgb window_color = analyzer.palette().color(QPalette::Window).rgb();
+  for (int y = 0; y < analyzer.height(); ++y) {
+    EXPECT_EQ(y > 0, canvas.pixel(0, y * device_pixel_ratio) != window_color) << "Row " << y;
+    if (y < analyzer.height() / 2) {
+      EXPECT_EQ(y > 0, canvas.pixel(device_pixel_ratio, y * device_pixel_ratio) != window_color) << "Row " << y;
+    }
+  }
+
+  // A bar which isn't too high is kept.
+  analyzer.SetFirstBar(5.5, 8.5);
+  analyzer.resize(200, 40);
+  QCoreApplication::sendPostedEvents();
+  EXPECT_EQ(5.5, analyzer.FirstBarHeight());
+  EXPECT_EQ(8.5, analyzer.FirstPeakHeight());
+
+}
+
+TEST(BoomAnalyzerTest, BarsAreLimitedWhenLower) {
+  CheckBarsAreLimitedWhenLower<BoomAnalyzer>(49);
+}
+
+TEST(TurbineAnalyzerTest, BarsAreLimitedWhenLower) {
+  CheckBarsAreLimitedWhenLower<TurbineAnalyzer>(24);
+}
+
 // Regression test: the lower half of the bars wasn't limited to the height of the bar, so the lower half of the analyzer was always filled, also when it was silent.
 TEST(TurbineAnalyzerTest, BarsGoUpAndDownFromTheMiddle) {
 

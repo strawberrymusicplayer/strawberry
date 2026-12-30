@@ -41,9 +41,12 @@ BoomAnalyzer::BoomAnalyzer(QWidget *parent) : BoomBaseAnalyzer(parent) {}
 // The height of a bar for a value of the spectrum.
 double BoomAnalyzer::BarHeight(const float value) const {
 
-  const uint max_height = static_cast<uint>(height() - 1);
-  return std::min(log10(value * 256.0) * F_, static_cast<double>(max_height));
+  return std::min(log10(value * 256.0) * F_, static_cast<double>(MaxBarHeight()));
 
+}
+
+int BoomAnalyzer::MaxBarHeight() const {
+  return std::max(0, height() - 1);
 }
 
 // Draws the bars and peaks with their current heights on the canvas.
