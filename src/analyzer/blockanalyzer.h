@@ -76,7 +76,7 @@ class BlockAnalyzer : public AnalyzerBase {
 
   QList<QPixmap> fade_bars_;
   QList<int> fade_pos_;
-  QList<int> fade_intensity_;
+  QList<double> fade_intensity_;
 
   double step_;
 };

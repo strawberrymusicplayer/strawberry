@@ -90,6 +90,8 @@ class AnalyzerBase : public QWidget {
 
   void interpolate(const Scope &in_scope, Scope &out_scope);
 
+  double FrameStep() const;
+
  protected:
   QBasicTimer timer_;
   FHT *fht_;

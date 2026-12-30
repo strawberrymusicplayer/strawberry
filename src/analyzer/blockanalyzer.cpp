@@ -172,6 +172,8 @@ void BlockAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame) {
 
   interpolate(s, scope_);
 
+  const double fade_step = FrameStep();
+
   // Paint the background
   canvas_painter.drawPixmap(0, 0, background_);
 
@@ -197,13 +199,13 @@ void BlockAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame) {
     }
 
     if (fade_intensity_.at(x) > 0) {
-      --fade_intensity_[x];
-      const int offset = fade_intensity_.value(x);
+      fade_intensity_[x] = std::max(0.0, fade_intensity_.at(x) - fade_step);
+      const int offset = static_cast<int>(fade_intensity_.at(x));
       const int y2 = y_ + (fade_pos_.value(x) * (kHeight + 1));
       canvas_painter.drawPixmap(QPointF(static_cast<qreal>(x) * (kWidth + 1), y2), fade_bars_[offset], PixmapRect(fade_bars_[offset], 0, 0, kWidth, height() - y2));
     }
 
-    if (fade_intensity_.at(x) == 0) fade_pos_[x] = rows_;
+    if (fade_intensity_.at(x) <= 0) fade_pos_[x] = rows_;
 
     // REMEMBER: y is a number from 0 to rows_, 0 means all blocks are glowing, rows_ means none are
     canvas_painter.drawPixmap(QPointF(static_cast<qreal>(x) * (kWidth + 1), static_cast<qreal>(y) * (kHeight + 1) + y_), *bar(), PixmapRect(*bar(), 0, static_cast<qreal>(y) * (kHeight + 1), -1, -1));

@@ -45,6 +45,10 @@
 
 #include "engine/enginebase.h"
 
+namespace {
+constexpr int kDefaultTimeout = 40;
+}  // namespace
+
 AnalyzerBase::AnalyzerBase(QWidget *parent, const uint scope_size)
     : QWidget(parent),
       fht_(new FHT(scope_size)),
@@ -53,7 +57,7 @@ AnalyzerBase::AnalyzerBase(QWidget *parent, const uint scope_size)
       paused_scope_(lastscope_),
       new_frame_(false),
       is_playing_(false),
-      timeout_(40),
+      timeout_(kDefaultTimeout),
       pixmap_device_pixel_ratio_(0.0) {
 
   setAttribute(Qt::WA_OpaquePaintEvent, true);
@@ -183,6 +187,13 @@ void AnalyzerBase::interpolate(const Scope &in_scope, Scope &out_scope) {
 
     out_scope[i] = in_scope[indexLeft] * (1.0F - static_cast<float>(error)) + in_scope[indexRight] * static_cast<float>(error);
   }
+
+}
+
+// How far a movement which is 1 for each frame with the default framerate goes in a frame, so it takes the same time with all framerates.
+double AnalyzerBase::FrameStep() const {
+
+  return static_cast<double>(timeout_) / kDefaultTimeout;
 
 }
 

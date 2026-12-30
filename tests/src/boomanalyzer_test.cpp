@@ -182,6 +182,40 @@ void CheckBarsRiseAndFall() {
 
 }
 
+// Regression test: the bars and peaks fell the same distance for each frame, so they fell three times as fast with 60 fps as with 20 fps.
+template <typename Analyzer>
+void CheckFallTimeIsSameWithAllFramerates() {
+
+  constexpr double kDefaultTimeout = 40.0;
+  double default_bar_time = 0.0;
+  double default_peak_time = 0.0;
+  for (const int framerate : { 25, 20, 30, 60 }) {
+    SCOPED_TRACE(framerate);
+    TestAnalyzer<Analyzer> analyzer;
+    analyzer.ChangeTimeout(1000 / framerate);
+    analyzer.resize(200, 80);
+    analyzer.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+    analyzer.UpdateHeights(1.0F);
+    double bar_time = 0.0;
+    double peak_time = 0.0;
+    for (int frame = 1; frame < 1000 && analyzer.FirstPeakHeight() > 0.0; ++frame) {
+      analyzer.UpdateHeights(0.0F);
+      if (analyzer.FirstBarHeight() > 0.0) bar_time = frame * analyzer.timeout();
+      peak_time = frame * analyzer.timeout();
+    }
+    ASSERT_EQ(0.0, analyzer.FirstPeakHeight());
+    if (framerate == 25) {
+      default_bar_time = bar_time;
+      default_peak_time = peak_time;
+    }
+    EXPECT_NEAR(default_bar_time, bar_time, kDefaultTimeout * 2);
+    EXPECT_NEAR(default_peak_time, peak_time, kDefaultTimeout * 2);
+  }
+
+}
+
 }  // namespace
 
 TEST(BoomAnalyzerTest, BarsRiseAndFall) {
@@ -190,6 +224,14 @@ TEST(BoomAnalyzerTest, BarsRiseAndFall) {
 
 TEST(TurbineAnalyzerTest, BarsRiseAndFall) {
   CheckBarsRiseAndFall<TurbineAnalyzer>();
+}
+
+TEST(BoomAnalyzerTest, FallTimeIsSameWithAllFramerates) {
+  CheckFallTimeIsSameWithAllFramerates<BoomAnalyzer>();
+}
+
+TEST(TurbineAnalyzerTest, FallTimeIsSameWithAllFramerates) {
+  CheckFallTimeIsSameWithAllFramerates<TurbineAnalyzer>();
 }
 
 // The bars of the turbine analyzer go up and down from the middle, so they have half the height of the boom analyzer, up to half the height of the analyzer.

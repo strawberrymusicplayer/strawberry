@@ -21,9 +21,36 @@
 
 #include "gtest_include.h"
 
+#include <vector>
+
 #include <QColor>
+#include <QImage>
+#include <QPainter>
+#include <QTest>
 
 #include "analyzer/blockanalyzer.h"
+
+namespace {
+
+class TestBlockAnalyzer : public BlockAnalyzer {
+ public:
+  TestBlockAnalyzer() : BlockAnalyzer(nullptr) {}
+
+  // Draws a new frame for a spectrum with the value in all bands.
+  QImage DrawFrame(const float value) {
+
+    QImage image(size(), QImage::Format_RGB32);
+    QPainter painter(&image);
+    analyze(painter, std::vector<float>(128, value), true);
+    painter.end();
+    return image;
+
+  }
+
+  using BlockAnalyzer::framerateChanged;
+};
+
+}  // namespace
 
 // Regression test: QColor::fromHsv() doesn't wrap a hue of 360 or more around, it returns an invalid color, so with a window color with a hue of 240 or more, like blue, purple and magenta themes, the fade bars faded to black.
 TEST(BlockAnalyzerTest, FadeBarColorWrapsHueAround) {
@@ -72,5 +99,39 @@ TEST(BlockAnalyzerTest, EnsureContrastKeepsColorWithEnoughContrast) {
   const QColor fg = QColor::fromHsv(200, 150, 250);
 
   EXPECT_EQ(fg, BlockAnalyzer::EnsureContrast(QColor::fromHsv(200, 150, 30), fg));
+
+}
+
+// Regression test: the fade bars faded the same amount for each frame, so they faded three times as fast with 60 fps as with 20 fps.
+TEST(BlockAnalyzerTest, FadeTimeIsSameWithAllFramerates) {
+
+  int default_fade_time = 0;
+  for (const int framerate : { 25, 20, 30, 60 }) {
+    SCOPED_TRACE(framerate);
+    TestBlockAnalyzer analyzer;
+    analyzer.ChangeTimeout(1000 / framerate);
+    analyzer.resize(200, 59);
+    analyzer.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+    analyzer.framerateChanged();
+
+    // The bars start at the top, the first row has the color of the background when they have fallen and faded.
+    for (int frame = 0; frame < 400; ++frame) {
+      analyzer.DrawFrame(0.0F);
+    }
+    const QColor background_color = analyzer.DrawFrame(0.0F).pixelColor(1, 1);
+    analyzer.DrawFrame(1.0F);
+    int fade_time = 0;
+    for (int frame = 1; frame < 500; ++frame) {
+      if (analyzer.DrawFrame(0.0F).pixelColor(1, 1) != background_color) {
+        fade_time = frame * analyzer.timeout();
+      }
+    }
+    if (framerate == 25) {
+      default_fade_time = fade_time;
+      EXPECT_GT(default_fade_time, 1000);
+    }
+    EXPECT_NEAR(default_fade_time, fade_time, 100);
+  }
 
 }
