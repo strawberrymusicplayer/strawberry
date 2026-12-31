@@ -30,9 +30,12 @@
 #include <QCoreApplication>
 #include <QTimer>
 #include <QList>
+#include <QSet>
+#include <QChar>
 #include <QString>
 #include <QStringList>
 #include <QRegularExpression>
+#include <QRegularExpressionMatch>
 #include <QUrl>
 #include <QImage>
 #include <QImageReader>
@@ -68,6 +71,9 @@ constexpr float kScoreArtistMatch = 0.5;
 constexpr float kScoreAlbumMatch = 0.5;
 constexpr float kScoreMismatch = -1.5;
 constexpr float kScoreArtistMismatch = -1.0;
+
+// Penalty for another edition of the album, as large as the difference between the best and the worst provider, so that the album with the same name is preferred.
+constexpr float kScoreOtherEdition = -1.5;
 
 // Penalties for releases that are unlikely to be the album the song actually belongs to.
 // These have to be large enough to drop the result below kGoodScore on their own, since a large cover from a good provider scores well above it.
@@ -305,6 +311,10 @@ void AlbumCoverFetcherSearch::AllProvidersFinished() {
   if (!request_.album.isEmpty()) {
     results_.removeIf([this](const CoverProviderSearchResult &result) { return !IsSameAlbum(request_.album, result.album); });
     qLog(Debug) << results_.count() << "results match the album" << request_.album;
+    const QString comparable_request_album = ComparableAlbum(request_.album);
+    for (CoverProviderSearchResult &result : results_) {
+      if (ComparableAlbum(result.album) != comparable_request_album) result.score_match += kScoreOtherEdition;
+    }
   }
 
   // No results?
@@ -324,18 +334,51 @@ void AlbumCoverFetcherSearch::AllProvidersFinished() {
 
 }
 
-// Returns the name of the album without additions in brackets at the end, like "(Deluxe Edition)", and without case, accents, punctuation and spaces, since they differ between the providers.
-QString AlbumCoverFetcherSearch::ComparableAlbum(const QString &album) {
+// Returns true if the text only describes an edition of an album, like "Deluxe Edition" or "2009 Remaster", and not another album, like "Live" or "Blue Album".
+bool AlbumCoverFetcherSearch::IsEdition(const QString &text) {
 
-  static const QRegularExpression regex_brackets(u"\\s*(\\([^()]*\\)|\\[[^\\[\\]]*\\])\\s*$"_s);
+  static const QSet<QString> edition_words = {u"edition"_s, u"version"_s, u"deluxe"_s, u"expanded"_s, u"anniversary"_s, u"remaster"_s, u"remastered"_s, u"reissue"_s, u"bonus"_s, u"explicit"_s, u"clean"_s, u"mono"_s, u"stereo"_s, u"soundtrack"_s, u"ost"_s, u"picture"_s};
+  // Words which are only ignored together with one of the words above.
+  static const QSet<QString> additional_words = {u"super"_s, u"special"_s, u"limited"_s, u"collectors"_s, u"digital"_s, u"international"_s, u"japanese"_s, u"original"_s, u"motion"_s, u"movie"_s, u"film"_s, u"video"_s, u"game"_s, u"television"_s, u"tv"_s, u"music"_s, u"from"_s, u"track"_s, u"tracks"_s, u"with"_s, u"and"_s, u"the"_s};
+  static const QRegularExpression regex_separators(u"[^\\p{L}\\p{N}]+"_s);
+  static const QRegularExpression regex_year_or_ordinal(u"^([0-9]{4}|[0-9]+(st|nd|rd|th))$"_s);
+
+  const QStringList words = text.toCaseFolded().remove(u'\'').remove(QChar(0x2019)).split(regex_separators, Qt::SkipEmptyParts);
+  bool edition = false;
+  for (const QString &word : words) {
+    if (edition_words.contains(word)) {
+      edition = true;
+    }
+    else if (!additional_words.contains(word) && !regex_year_or_ordinal.match(word).hasMatch()) {
+      return false;
+    }
+  }
+
+  return edition;
+
+}
+
+// Returns the name of the album without the editions in brackets at the end, since they differ between the providers.
+QString AlbumCoverFetcherSearch::AlbumRemoveEdition(const QString &album) {
+
+  static const QRegularExpression regex_brackets(u"\\s*(?:\\(([^()]*)\\)|\\[([^\\[\\]]*)\\])\\s*$"_s);
 
   QString name = Song::AlbumRemoveDiscMisc(album).trimmed();
   Q_FOREVER {
-    const QString stripped_name = QString(name).remove(regex_brackets);
+    const QRegularExpressionMatch match = regex_brackets.match(name);
     // Keep an album with the whole name in brackets.
-    if (stripped_name.isEmpty() || stripped_name == name) break;
-    name = stripped_name;
+    if (!match.hasMatch() || match.capturedStart() == 0 || !IsEdition(match.captured(1) + match.captured(2))) break;
+    name = Song::AlbumRemoveDiscMisc(name.left(match.capturedStart())).trimmed();
   }
+
+  return name;
+
+}
+
+// Returns the name of the album without case, accents, punctuation and spaces, since they differ between the providers.
+QString AlbumCoverFetcherSearch::ComparableAlbum(const QString &album) {
+
+  const QString name = Song::AlbumRemoveDiscMisc(album).trimmed();
 
   QString comparable_name;
   comparable_name.reserve(name.length());
@@ -350,7 +393,7 @@ QString AlbumCoverFetcherSearch::ComparableAlbum(const QString &album) {
 }
 
 bool AlbumCoverFetcherSearch::IsSameAlbum(const QString &album1, const QString &album2) {
-  return ComparableAlbum(album1) == ComparableAlbum(album2);
+  return ComparableAlbum(AlbumRemoveEdition(album1)) == ComparableAlbum(AlbumRemoveEdition(album2));
 }
 
 void AlbumCoverFetcherSearch::FetchMoreImages() {

@@ -87,6 +87,8 @@ class AlbumCoverFetcherSearch : public QObject {
   void ProviderSearchResults(CoverProvider *provider, const CoverProviderSearchResults &results);
   void AllProvidersFinished();
 
+  static bool IsEdition(const QString &text);
+  static QString AlbumRemoveEdition(const QString &album);
   static QString ComparableAlbum(const QString &album);
   static bool IsSameAlbum(const QString &album1, const QString &album2);
   void FetchMoreImages();

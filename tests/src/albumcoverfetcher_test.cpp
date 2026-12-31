@@ -58,7 +58,7 @@ namespace {
 // Finds the same albums by the artist for each search, all with covers of the same size.
 class TestCoverProvider : public CoverProvider {
  public:
-  explicit TestCoverProvider(const QStringList &albums, const SharedPtr<NetworkAccessManager> network, QObject *parent) : CoverProvider(u"Test"_s, true, false, 2.5, true, true, network, parent), albums_(albums) {}
+  explicit TestCoverProvider(const QStringList &albums, const SharedPtr<NetworkAccessManager> network, QObject *parent, const QString &name = u"Test"_s, const float quality = 2.5) : CoverProvider(name, true, false, quality, true, true, network, parent), albums_(albums) {}
 
   bool StartSearch(const QString &artist, const QString &album, const QString &title, const int id) override {
     Q_UNUSED(album)
@@ -68,7 +68,7 @@ class TestCoverProvider : public CoverProvider {
       CoverProviderSearchResult result;
       result.artist = artist;
       result.album = result_album;
-      result.image_url = QUrl(QStringLiteral("https://localhost/%1.png").arg(results.count()));
+      result.image_url = QUrl(QStringLiteral("https://localhost/%1.png").arg(results.count()) + u"?provider="_s + name());
       result.image_size = QSize(640, 640);
       results << result;
     }
@@ -176,7 +176,7 @@ TEST(AlbumCoverFetcherTest, BestSearchResultIsUsedForCoversWithTheSameScore) {
     for (const QList<int> &finish_order : finish_orders) {
       SharedPtr<TestNetworkAccessManager> network = make_shared<TestNetworkAccessManager>();
       SharedPtr<CoverProviders> cover_providers = make_shared<CoverProviders>();
-      cover_providers->AddProvider(new TestCoverProvider(QStringList() << u"Album (Deluxe Edition)"_s << u"Album (Live)"_s << u"Album (Bonus Tracks)"_s, network, &*cover_providers));
+      cover_providers->AddProvider(new TestCoverProvider(QStringList() << u"Album (Deluxe Edition)"_s << u"Album (Special Edition)"_s << u"Album (Bonus Tracks)"_s, network, &*cover_providers));
       AlbumCoverFetcher fetcher(cover_providers, network);
 
       QList<QImage> images;
@@ -252,6 +252,17 @@ TEST(AlbumCoverFetcherTest, CoverOfAnotherAlbumIsNotFetched) {
                                                               << AlbumMatch{u"Homogénic, Vol. 1"_s, u"Homogenic Vol 1"_s, true}
                                                               << AlbumMatch{u"Rock & Roll"_s, u"Rock and Roll"_s, true}
                                                               << AlbumMatch{u"(One) Two"_s, u"Two"_s, false}
+                                                              // Only editions are ignored, other text in brackets can be another album.
+                                                              << AlbumMatch{u"Album"_s, u"Album (Live)"_s, false}
+                                                              << AlbumMatch{u"Album"_s, u"Album (Live Edition)"_s, false}
+                                                              << AlbumMatch{u"Album (Blue Album)"_s, u"Album (Green Album)"_s, false}
+                                                              << AlbumMatch{u"Album (Blue Album)"_s, u"Album (Blue Album) [Deluxe Edition]"_s, true}
+                                                              << AlbumMatch{u"Album"_s, u"Album (Someone's Version)"_s, false}
+                                                              << AlbumMatch{u"Album (1977)"_s, u"Album (1980)"_s, false}
+                                                              << AlbumMatch{u"Album"_s, u"Album (30th Anniversary Collector's Edition)"_s, true}
+                                                              << AlbumMatch{u"Album"_s, u"Album (Deluxe) (Disc 1)"_s, true}
+                                                              << AlbumMatch{u"Album"_s, u"Album (Original Motion Picture Soundtrack)"_s, true}
+                                                              << AlbumMatch{u"(Deluxe Edition)"_s, u"(Deluxe Edition)"_s, true}
                                                               << AlbumMatch{u"( )"_s, u"( )"_s, true}
                                                               << AlbumMatch{u"+"_s, u"-"_s, false}
                                                               << AlbumMatch{u"アルバム"_s, u"アルバム"_s, true}
@@ -288,6 +299,36 @@ TEST(AlbumCoverFetcherTest, CoverOfAnotherAlbumIsNotFetched) {
     fetcher.SearchForCovers(u"Artist"_s, album_match.album, u"Title"_s);
     ASSERT_TRUE(QTest::qWaitFor([&search_results]() { return search_results > 0; }, 5000));
     EXPECT_EQ(1, search_results);
+  }
+
+}
+
+// Regression test: the cover of another edition was used when it was from a better provider, also when another provider had exactly the album.
+TEST(AlbumCoverFetcherTest, ExactAlbumIsPreferredToOtherEdition) {
+
+  for (const QString &album : {u"Album"_s, u"Album (Deluxe Edition)"_s}) {
+    const QString other_album = album == u"Album"_s ? u"Album (Deluxe Edition)"_s : u"Album"_s;
+    SharedPtr<TestNetworkAccessManager> network = make_shared<TestNetworkAccessManager>();
+    SharedPtr<CoverProviders> cover_providers = make_shared<CoverProviders>();
+    cover_providers->AddProvider(new TestCoverProvider(QStringList() << other_album, network, &*cover_providers, u"Best"_s, 2.5));
+    cover_providers->AddProvider(new TestCoverProvider(QStringList() << album, network, &*cover_providers, u"Worst"_s, 1.0));
+    AlbumCoverFetcher fetcher(cover_providers, network);
+
+    QList<QImage> images;
+    QObject::connect(&fetcher, &AlbumCoverFetcher::AlbumCoverFetched, &fetcher, [&images](const quint64 request_id, const AlbumCoverImageResult &result, const CoverSearchStatistics &statistics) {
+      Q_UNUSED(request_id)
+      Q_UNUSED(statistics)
+      images << result.image;
+    });
+    fetcher.FetchAlbumCover(u"Artist"_s, album, QString(), true);
+    ASSERT_TRUE(QTest::qWaitFor([&network]() { return network->replies.count() == 2; }, 5000));
+    for (const QPointer<TestImageReply> &reply : std::as_const(network->replies)) {
+      if (reply) reply->Finish(reply->url().query().endsWith(u"Worst"_s) ? Qt::green : Qt::red);
+    }
+
+    ASSERT_EQ(1, images.count());
+    ASSERT_FALSE(images.first().isNull());
+    EXPECT_EQ(QColor(Qt::green).rgb(), images.first().pixel(0, 0)) << album.toStdString();
   }
 
 }
