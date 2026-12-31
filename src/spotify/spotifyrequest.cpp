@@ -1244,6 +1244,7 @@ void SpotifyRequest::ParseSong(Song &song, const QJsonObject &json_obj, const Ar
   song.set_length_nanosec(duration);
   song.set_art_automatic(cover_url);
   song.set_genre(genre);
+  song.set_explicit(json_obj["explicit"_L1].toBool());
   song.set_directory_id(0);
   song.set_filetype(Song::FileType::Stream);
   song.set_filesize(0);

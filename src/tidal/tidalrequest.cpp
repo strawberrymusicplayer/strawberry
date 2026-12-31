@@ -1172,6 +1172,7 @@ void TidalRequest::ParseSong(Song &song, const QJsonObject &json_obj, const Arti
   }
   song.set_comment(copyright);
   song.set_genre(genre);
+  song.set_explicit(json_obj["explicit"_L1].toBool());
   // Tracks from a song search only have the album ID and title, so use the quality of the track, which is normally the same as the album.
   song.set_album_quality(album.quality.isEmpty() ? AudioQualityLabel(json_obj) : album.quality);
   song.set_directory_id(0);

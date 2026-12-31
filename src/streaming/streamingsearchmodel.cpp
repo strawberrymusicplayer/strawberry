@@ -92,6 +92,7 @@ void StreamingSearchModel::AddResults(const ResultList &results) {
     QStandardItem *item = new QStandardItem;
     item->setText(result.metadata_.TitleWithCompilationArtist());
     item->setData(QVariant::fromValue(result), Role_Result);
+    item->setData(result.metadata_.is_explicit(), CollectionModel::Role_IsExplicit);
     parent->appendRow(item);
   }
 

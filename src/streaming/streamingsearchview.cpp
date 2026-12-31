@@ -68,10 +68,12 @@
 #include "core/mimedata.h"
 #include "collection/collectionfilterwidget.h"
 #include "collection/collectionmodel.h"
+#include "collection/collectionitemdelegate.h"
 #include "collection/groupbydialog.h"
 #include "collection/savedgroupingmanager.h"
 #include "covermanager/albumcoverloader.h"
 #include "covermanager/albumcoverloaderresult.h"
+#include "widgets/expliciticon.h"
 #include "streamingservice.h"
 #include "streamingsearchitemdelegate.h"
 #include "streamingsearchmodel.h"
@@ -262,6 +264,11 @@ void StreamingSearchView::ReloadSettings() {
 
   ui_->settings->setIconSize(QSize(iconsize, iconsize));
   ui_->search->setIconSize(iconsize);
+
+  if (CollectionItemDelegate *delegate = qobject_cast<CollectionItemDelegate*>(ui_->results->itemDelegate())) {
+    delegate->set_show_explicit(ExplicitIcon::IsEnabled());
+    ui_->results->viewport()->update();
+  }
 
 }
 
