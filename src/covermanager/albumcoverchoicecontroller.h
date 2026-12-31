@@ -157,6 +157,9 @@ class AlbumCoverChoiceController : public QWidget {
   void SaveCoverEmbeddedToCollectionSongs(const QString &effective_albumartist, const QString &effective_album, const int disc, const QString &cover_filename, const QByteArray &image_data = QByteArray(), const QString &mime_type = QString());
   void SaveCoverEmbeddedToSong(const Song &song, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type = QString());
 
+  quint64 NextCoverSaveId();
+  bool CoverRemovedSinceSave(const Song &song, const quint64 cover_save_id) const;
+
   static bool CanAcceptDrag(const QDragEnterEvent *e);
 
  public Q_SLOTS:
@@ -164,7 +167,7 @@ class AlbumCoverChoiceController : public QWidget {
 
  private Q_SLOTS:
   void AlbumCoverFetched(const quint64 id, const AlbumCoverImageResult &result, const CoverSearchStatistics &statistics);
-  void SaveEmbeddedCoverFinished(TaggerReplyPtr reply, Song song, const bool art_embedded);
+  void SaveEmbeddedCoverFinished(TaggerReplyPtr reply, Song song, const bool art_embedded, const quint64 cover_save_id);
 
  Q_SIGNALS:
   void Error(const QString &error);
@@ -178,6 +181,10 @@ class AlbumCoverChoiceController : public QWidget {
   void LoadCurrentAlbumCover(const Song &song);
   void ClearDeletedAlbumCover(Song &song, const QList<QUrl> &urls, const QList<QUrl> &art_urls);
   bool SaveCoverDataToFile(const QString &filename, const QByteArray &image_data);
+  void SaveCoverEmbeddedToSong(const Song &song, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type, const quint64 cover_save_id);
+  static QString FileCoverKey(const Song::Source source, const QUrl &url);
+  static QString AlbumCoverKey(const Song &song);
+  void CoverRemoved(const Song &song);
 
   static bool IsKnownImageExtension(const QString &suffix);
   static bool CanChangeAlbumCover(const Song &song);
@@ -214,6 +221,8 @@ class AlbumCoverChoiceController : public QWidget {
   QList<Song> cover_save_tasks_;
   QHash<Song, bool> cover_save_results_;
   QMutex mutex_cover_save_tasks_;
+  quint64 last_cover_save_id_;
+  QHash<QString, quint64> removed_covers_;
 
   CoverOptions cover_options_;
   bool save_embedded_cover_override_;

@@ -1934,4 +1934,80 @@ TEST_F(AlbumCoverChoiceControllerTest, UnsettingCoverUsesCompilationDetectedForC
 
 }
 
+// Regression test: unsetting or clearing the cover of the playing song while a cover was embedded was undone when the file was saved.
+TEST_F(AlbumCoverChoiceControllerTest, CoverRemovedWhileEmbeddingStaysRemoved) {
+
+  enum class Action {
+    Unset,
+    Clear,
+    EmbedTwiceAndUnset,
+    UnsetAndEmbedAgain
+  };
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  collection_backend_->AddDirectory(temp_dir.path());
+  const QByteArray blue_image_data = ImageUtils::SaveImageToJpegData(CreateImage(Qt::blue));
+  ASSERT_FALSE(blue_image_data.isEmpty());
+
+  for (const Song::Source source : {Song::Source::Collection, Song::Source::LocalFile}) {
+    for (const Action action : {Action::Unset, Action::Clear, Action::EmbedTwiceAndUnset, Action::UnsetAndEmbedAgain}) {
+      const QString name = u"%1-%2"_s.arg(static_cast<int>(source)).arg(static_cast<int>(action));
+      SCOPED_TRACE(name.toStdString());
+      const QString filename = temp_dir.filePath(name + u".mp3"_s);
+      ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
+      ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+      Song song(Song::Source::LocalFile);
+      ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
+      song.set_artist(u"Artist"_s);
+      song.set_album(u"Album "_s + name);
+      song.set_art_embedded(false);
+      if (source == Song::Source::Collection) {
+        song.set_source(source);
+        song.set_directory_id(1);
+        collection_backend_->AddOrUpdateSongs(SongList() << song);
+        song = collection_backend_->GetSongsByUrl(song.url()).value(0);
+        ASSERT_TRUE(song.is_valid());
+      }
+
+      SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader = make_shared<CurrentAlbumCoverLoader>(albumcover_loader_);
+      current_albumcover_loader->LoadAlbumCover(song);
+      AlbumCoverChoiceController controller;
+      controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader_, current_albumcover_loader, make_shared<CoverProviders>(), make_shared<StreamingServices>());
+      QSignalSpy spy_embedded_cover_saved(&controller, &AlbumCoverChoiceController::EmbeddedCoverSaved);
+
+      // The file is saved in another thread, and the result is received from the event loop, so the cover is removed before that.
+      const int saves = action == Action::EmbedTwiceAndUnset || action == Action::UnsetAndEmbedAgain ? 2 : 1;
+      controller.SaveCoverEmbeddedToSong(song, QString(), blue_image_data, u"image/jpeg"_s);
+      if (action == Action::EmbedTwiceAndUnset) {
+        controller.SaveCoverEmbeddedToSong(song, QString(), blue_image_data, u"image/jpeg"_s);
+      }
+      Song changed_song = song;
+      if (action == Action::Clear) {
+        controller.ClearCover(changed_song);
+      }
+      else {
+        controller.UnsetCover(changed_song);
+      }
+      if (action == Action::UnsetAndEmbedAgain) {
+        controller.SaveCoverEmbeddedToSong(song, QString(), blue_image_data, u"image/jpeg"_s);
+      }
+      ASSERT_TRUE(WaitFor([&spy_embedded_cover_saved, saves]() { return spy_embedded_cover_saved.count() == saves; }));
+      // The collection is updated from the event loop, in the order of the changes.
+      QCoreApplication::processEvents();
+
+      const bool embedded = action == Action::UnsetAndEmbedAgain;
+      const bool unset = action == Action::Unset || action == Action::EmbedTwiceAndUnset;
+      EXPECT_EQ(embedded, current_albumcover_loader->last_song().art_embedded());
+      EXPECT_EQ(unset, current_albumcover_loader->last_song().art_unset());
+      if (source == Song::Source::Collection) {
+        const Song collection_song = collection_backend_->GetSongsByUrl(song.url()).value(0);
+        EXPECT_EQ(embedded, collection_song.art_embedded());
+        EXPECT_EQ(unset, collection_song.art_unset());
+      }
+    }
+  }
+
+}
+
 }  // namespace

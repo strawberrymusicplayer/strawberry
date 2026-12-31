@@ -2588,4 +2588,60 @@ TEST_F(AlbumCoverManagerTest, CoverOfCompilationSongIsChangedForCompilation) {
 
 }
 
+// Regression test: unsetting or clearing the cover while a cover was embedded was undone when the files were saved.
+TEST_F(AlbumCoverManagerTest, CoverRemovedWhileEmbeddingStaysRemoved) {
+
+  enum class Action {
+    Unset,
+    Clear,
+    Delete,
+    UnsetAndEmbedAgain,
+    UnsetOther
+  };
+
+  collection_backend_->AddDirectory(u"/tmp"_s);
+  for (const Action action : {Action::Unset, Action::Clear, Action::Delete, Action::UnsetAndEmbedAgain, Action::UnsetOther}) {
+    SCOPED_TRACE(static_cast<int>(action));
+    const QString album = u"Removed album %1"_s.arg(static_cast<int>(action));
+    const QUrl url = QUrl::fromLocalFile(u"/tmp/removed%1.flac"_s.arg(static_cast<int>(action)));
+    AddCollectionSong(album, Song::FileType::FLAC, url);
+    AlbumItem *album_item = AddAlbum();
+    SetAlbum(album_item, album, Song::FileType::FLAC, url);
+    AlbumItem *other_album_item = AddAlbum();
+    SetAlbum(other_album_item, u"Other album"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/tmp/other.flac"_s));
+
+    quint64 id = StartEmbeddedCoverSave(album_item);
+    SetContextMenuItems(QList<QListWidgetItem*>() << (action == Action::UnsetOther ? other_album_item : album_item));
+    if (action == Action::Clear) {
+      ClearCover();
+    }
+    else if (action == Action::Delete) {
+      DeleteCover();
+    }
+    else {
+      UnsetCover();
+    }
+    if (action == Action::UnsetAndEmbedAgain) {
+      const quint64 new_id = StartEmbeddedCoverSave(album_item);
+      FinishEmbeddedCoverSave(id, url, true);
+      EXPECT_FALSE(album_item->data(kRoleArtEmbedded).toBool());
+      EXPECT_TRUE(album_item->data(kRoleArtUnset).toBool());
+      id = new_id;
+    }
+    FinishEmbeddedCoverSave(id, url, true);
+    // The collection is updated from the event loop, in the order of the changes.
+    QCoreApplication::processEvents();
+
+    const bool embedded = action == Action::UnsetAndEmbedAgain || action == Action::UnsetOther;
+    EXPECT_EQ(embedded, album_item->data(kRoleArtEmbedded).toBool());
+    EXPECT_EQ(action == Action::Unset, album_item->data(kRoleArtUnset).toBool());
+    const Song song = collection_backend_->GetSongsByUrl(url).value(0);
+    ASSERT_TRUE(song.is_valid());
+    EXPECT_EQ(embedded, song.art_embedded());
+    EXPECT_EQ(action == Action::Unset, song.art_unset());
+    EXPECT_FALSE(CoverIsBeingEmbedded(album_item));
+  }
+
+}
+
 }  // namespace

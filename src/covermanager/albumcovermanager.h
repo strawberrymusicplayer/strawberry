@@ -273,7 +273,6 @@ class AlbumCoverManager : public QMainWindow {
     QList<QUrl> saved_urls;
   };
   QHash<quint64, CoverSave> cover_saves_;
-  quint64 next_cover_save_id_;
 
   QListWidgetItem *all_artists_;
   QListWidgetItem *listed_artist_;

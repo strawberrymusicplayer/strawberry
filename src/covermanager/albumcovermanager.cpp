@@ -144,7 +144,6 @@ AlbumCoverManager::AlbumCoverManager(const SharedPtr<NetworkAccessManager> netwo
       abort_progress_(new QPushButton(this)),
       jobs_(0),
       exiting_(false),
-      next_cover_save_id_(0),
       all_artists_(nullptr),
       listed_artist_(nullptr),
       artist_change_pending_(false) {
@@ -1529,7 +1528,7 @@ bool AlbumCoverManager::ItemHasCover(const AlbumItem &album_item) const {
 
 quint64 AlbumCoverManager::AddCoverSave(AlbumItem *album_item, const bool art_embedded) {
 
-  const quint64 id = ++next_cover_save_id_;
+  const quint64 id = album_cover_choice_controller_->NextCoverSaveId();
   CoverSave &cover_save = cover_saves_[id];
   cover_save.album_item = album_item;
   cover_save.song = AlbumItemAsSong(album_item);
@@ -1578,6 +1577,9 @@ void AlbumCoverManager::SaveEmbeddedCoverFinished(TaggerReplyPtr reply, const qu
   if (!cover_save.pending_urls.isEmpty()) return;
   const CoverSave finished_cover_save = cover_saves_.take(id);
   if (finished_cover_save.saved_urls.isEmpty()) return;
+
+  // The user removed the cover while it was saved.
+  if (album_cover_choice_controller_->CoverRemovedSinceSave(finished_cover_save.song, id)) return;
 
   Song song = finished_cover_save.song;
   album_cover_choice_controller_->SaveArtEmbeddedToSong(song, finished_cover_save.art_embedded, finished_cover_save.saved_urls);
