@@ -30,6 +30,7 @@
 #include <QSize>
 #include <QString>
 #include <QImage>
+#include <QImageReader>
 #include <QImageWriter>
 
 #include "core/logging.h"
@@ -99,7 +100,7 @@ void CoverExportRunnable::ProcessAndExportCover() {
           const QString filename = song_.art_manual().toLocalFile();
           if (image.load(filename)) {
             cover_path = filename;
-            extension = filename.section(u'.', -1);
+            extension = CoverFileExtension(filename);
           }
         }
         break;
@@ -108,7 +109,7 @@ void CoverExportRunnable::ProcessAndExportCover() {
           const QString filename = song_.art_automatic().toLocalFile();
           if (image.load(filename)) {
             cover_path = filename;
-            extension = filename.section(u'.', -1);
+            extension = CoverFileExtension(filename);
           }
         }
         break;
@@ -201,7 +202,7 @@ void CoverExportRunnable::ExportCover() {
         if (dialog_result_.export_downloaded_ && song_.art_manual_is_valid()) {
           cover_path = song_.art_manual().toLocalFile();
           if (image.load(cover_path)) {
-            extension = cover_path.section(u'.', -1);
+            extension = CoverFileExtension(cover_path);
           }
         }
         break;
@@ -209,7 +210,7 @@ void CoverExportRunnable::ExportCover() {
         if (dialog_result_.export_downloaded_ && song_.art_automatic_is_valid()) {
           cover_path = song_.art_automatic().toLocalFile();
           if (image.load(cover_path)) {
-            extension = cover_path.section(u'.', -1);
+            extension = CoverFileExtension(cover_path);
           }
         }
         break;
@@ -269,6 +270,18 @@ bool CoverExportRunnable::LoadEmbeddedCover(QImage &image, QByteArray &jpeg_data
   }
 
   return true;
+
+}
+
+// A cover file can be chosen without a file extension, then the extension is taken from the image format of the file.
+QString CoverExportRunnable::CoverFileExtension(const QString &filename) {
+
+  const QString extension = QFileInfo(filename).suffix();
+  if (!extension.isEmpty()) return extension;
+
+  const QString format = QString::fromLatin1(QImageReader::imageFormat(filename)).toLower();
+
+  return format == "jpeg"_L1 ? u"jpg"_s : format;
 
 }
 

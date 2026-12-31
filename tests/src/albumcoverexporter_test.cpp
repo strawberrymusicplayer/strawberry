@@ -28,8 +28,11 @@
 #include <QVariant>
 #include <QByteArray>
 #include <QBuffer>
+#include <QDir>
 #include <QFile>
 #include <QString>
+#include <QStringList>
+#include <QSize>
 #include <QUrl>
 #include <QImage>
 #include <QImageReader>
@@ -333,6 +336,54 @@ TEST(AlbumCoverExporterTest, CoverFileIsExportedInProcessingModes) {
       EXPECT_TRUE(exported_image.loadFromData(exported_data, exported_format.toLatin1().constData()));
       if (resize) {
         EXPECT_EQ(QSize(32, 32), exported_image.size());
+      }
+    }
+  }
+
+}
+
+// Regression test: the extension was taken from the whole path, so a cover file without a file extension was exported to a path which doesn't exist, and skipped.
+TEST(AlbumCoverExporterTest, CoverFileWithoutExtensionIsExported) {
+
+  const QList<QByteArray> formats = QList<QByteArray>() << "jpg" << "png";
+  // The directory can have a dot too.
+  const QStringList cover_dirs = QStringList() << u"covers"_s << u"my.covers"_s;
+  for (const QByteArray &format : formats) {
+    for (const QString &cover_dir : cover_dirs) {
+      for (const bool resize : {false, true}) {
+        SCOPED_TRACE(format.toStdString() + " " + cover_dir.toStdString() + (resize ? " resized" : ""));
+
+        QTemporaryDir temp_dir;
+        ASSERT_TRUE(temp_dir.isValid());
+        ASSERT_TRUE(QDir(temp_dir.path()).mkdir(cover_dir));
+        const QString cover_filename = temp_dir.filePath(cover_dir + u"/front"_s);
+        QImage image(64, 64, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        ASSERT_TRUE(image.save(cover_filename, format.constData()));
+
+        Song song(Song::Source::Collection);
+        song.set_valid(true);
+        song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"song.flac"_s)));
+        song.set_art_manual(QUrl::fromLocalFile(cover_filename));
+
+        AlbumCoverExport::DialogResult dialog_result;
+        dialog_result.export_downloaded_ = true;
+        dialog_result.filename_ = u"exported"_s;
+        dialog_result.forcesize_ = resize;
+        dialog_result.width_ = 32;
+        dialog_result.height_ = 32;
+
+        AlbumCoverExporter exporter{SharedPtr<TaggerClient>()};
+        QSignalSpy spy(&exporter, &AlbumCoverExporter::AlbumCoversExportUpdate);
+        exporter.SetDialogResult(dialog_result);
+        exporter.SetCoverTypes(AlbumCoverLoaderOptions::Types() << AlbumCoverLoaderOptions::Type::Manual);
+        exporter.AddExportRequest(song);
+        exporter.StartExporting();
+        ASSERT_TRUE(QTest::qWaitFor([&spy]() { return spy.count() >= 1; }, 5000));
+        EXPECT_EQ("1/0/1", Updates(spy).toStdString());
+
+        const QImage exported_image(temp_dir.filePath(u"exported."_s + QString::fromLatin1(format)), format.constData());
+        EXPECT_EQ(resize ? QSize(32, 32) : QSize(64, 64), exported_image.size());
       }
     }
   }
