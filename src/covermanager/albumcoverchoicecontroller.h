@@ -173,6 +173,7 @@ class AlbumCoverChoiceController : public QWidget {
   static void UpdateManualArt(const SharedPtr<CollectionBackend> collection_backend, const Song &song, const QUrl &art_manual);
   static QString GetInitialPathForFileDialog(const Song &song, const QString &filename);
   void LoadCurrentAlbumCover(const Song &song);
+  bool SaveCoverDataToFile(const QString &filename, const QByteArray &image_data);
 
   static bool IsKnownImageExtension(const QString &suffix);
   static bool IsInCoverCache(const Song::Source source, const QString &filename);

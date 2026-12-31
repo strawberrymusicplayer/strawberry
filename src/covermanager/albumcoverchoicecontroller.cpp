@@ -37,6 +37,7 @@
 #include <QDir>
 #include <QFile>
 #include <QSaveFile>
+#include <QBuffer>
 #include <QFileInfo>
 #include <QMimeData>
 #include <QSet>
@@ -292,28 +293,39 @@ bool AlbumCoverChoiceController::SaveCoverToChosenFile(const QString &filename, 
   const QByteArray format = QImageWriter::supportedImageFormats().contains(suffix) ? suffix : QByteArray("jpg");
 
   if (result.is_jpeg() && (format == "jpg" || format == "jpeg")) {
-    QSaveFile file(save_filename);
-    if (!file.open(QIODevice::WriteOnly)) {
-      qLog(Error) << "Failed to open cover file" << save_filename << "for writing:" << file.errorString();
-      Q_EMIT Error(tr("Failed to open cover file %1 for writing: %2").arg(save_filename, file.errorString()));
-      return false;
-    }
-    // A short write is a failure too, QSaveFile discards the file if it is not committed, so an existing file is not left truncated.
-    if (file.write(result.image_data) != result.image_data.size() || !file.commit()) {
-      qLog(Error) << "Failed writing cover to file" << save_filename << file.errorString();
-      Q_EMIT Error(tr("Failed writing cover to file %1: %2").arg(save_filename, file.errorString()));
-      return false;
-    }
-    return true;
+    return SaveCoverDataToFile(save_filename, result.image_data);
   }
 
   QImage image = result.image;
   if (image.isNull() && !result.image_data.isEmpty()) {
     image.loadFromData(result.image_data);
   }
-  if (!image.save(save_filename, format.constData())) {
+  QByteArray image_data;
+  QBuffer buffer(&image_data);
+  if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, format.constData())) {
     qLog(Error) << "Failed writing cover to file" << save_filename;
     Q_EMIT Error(tr("Failed writing cover to file %1.").arg(save_filename));
+    return false;
+  }
+  buffer.close();
+
+  return SaveCoverDataToFile(save_filename, image_data);
+
+}
+
+// Shows an error and returns false when the cover wasn't saved, an existing file is only replaced when the whole cover is written.
+bool AlbumCoverChoiceController::SaveCoverDataToFile(const QString &filename, const QByteArray &image_data) {
+
+  QSaveFile file(filename);
+  if (!file.open(QIODevice::WriteOnly)) {
+    qLog(Error) << "Failed to open cover file" << filename << "for writing:" << file.errorString();
+    Q_EMIT Error(tr("Failed to open cover file %1 for writing: %2").arg(filename, file.errorString()));
+    return false;
+  }
+
+  if (file.write(image_data) != image_data.size() || !file.commit()) {
+    qLog(Error) << "Failed to write cover to file" << filename << file.errorString();
+    Q_EMIT Error(tr("Failed to write cover to file %1: %2").arg(filename, file.errorString()));
     return false;
   }
 
@@ -934,12 +946,23 @@ QUrl AlbumCoverChoiceController::SaveCoverToFileAutomatic(const Song::Source sou
   QString filepath = CoverUtils::CoverFilePath(cover_options_, source, artist, album, disc, album_id, album_dir, result.cover_url, u"jpg"_s);
   if (filepath.isEmpty()) return QUrl();
 
+  // The cover is always saved as JPEG.
+  QByteArray image_data = result.image_data;
+  if (!result.is_jpeg()) {
+    image_data = ImageUtils::SaveImageToJpegData(result.image.isNull() ? QImage::fromData(result.image_data) : result.image);
+    if (image_data.isEmpty()) {
+      qLog(Error) << "Failed writing cover to file" << filepath;
+      Q_EMIT Error(tr("Failed writing cover to file %1.").arg(filepath));
+      return QUrl();
+    }
+  }
+
   QFile file(filepath);
   // Don't overwrite when saving in album dir if the filename is set to pattern unless "force_overwrite" is set.
   if (source == Song::Source::Collection && !cover_options_.cover_overwrite && !force_overwrite && get_save_album_cover_type() == CoverOptions::CoverType::Album && cover_options_.cover_filename == CoverOptions::CoverFilename::Pattern && file.exists()) {
     while (file.exists()) {
       // The same cover is already saved, like for another disc in the same directory.
-      if (!result.image_data.isEmpty() && Utilities::ReadDataFromFile(file.fileName()) == result.image_data) {
+      if (Utilities::ReadDataFromFile(file.fileName()) == image_data) {
         return QUrl::fromLocalFile(file.fileName());
       }
       QFileInfo fileinfo(file.fileName());
@@ -948,28 +971,9 @@ QUrl AlbumCoverChoiceController::SaveCoverToFileAutomatic(const Song::Source sou
     filepath = file.fileName();
   }
 
-  if (!result.image_data.isEmpty() && result.is_jpeg()) {
-    QSaveFile save_file(filepath);
-    if (save_file.open(QIODevice::WriteOnly)) {
-      // A short write is a failure too, QSaveFile discards the file if it is not committed, so an existing cover is not left truncated.
-      if (save_file.write(result.image_data) == result.image_data.size() && save_file.commit()) {
-        return QUrl::fromLocalFile(filepath);
-      }
-      qLog(Error) << "Failed to write cover to file" << filepath << save_file.errorString();
-      Q_EMIT Error(tr("Failed to write cover to file %1: %2").arg(filepath, save_file.errorString()));
-    }
-    else {
-      qLog(Error) << "Failed to open cover file" << filepath << "for writing:" << save_file.errorString();
-      Q_EMIT Error(tr("Failed to open cover file %1 for writing: %2").arg(filepath, save_file.errorString()));
-    }
-  }
-  else {
-    if (result.image.save(filepath, "JPG")) {
-      return QUrl::fromLocalFile(filepath);
-    }
-  }
+  if (!SaveCoverDataToFile(filepath, image_data)) return QUrl();
 
-  return QUrl();
+  return QUrl::fromLocalFile(filepath);
 
 }
 

@@ -1342,6 +1342,78 @@ TEST_F(AlbumCoverChoiceControllerTest, SaveCoverKeepsChosenFileWithUnsupportedEx
 
 }
 
+// Regression test: no error was shown when saving a cover which isn't JPEG failed, and the cover was written directly to the file, so an existing cover was lost when it failed.
+TEST_F(AlbumCoverChoiceControllerTest, FailedSaveShowsErrorAndKeepsExistingFile) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  AlbumCoverImageResult png_result(CreateImage(Qt::blue));
+  {
+    QBuffer buffer(&png_result.image_data);
+    ASSERT_TRUE(buffer.open(QIODevice::WriteOnly));
+    ASSERT_TRUE(png_result.image.save(&buffer, "PNG"));
+  }
+  png_result.mime_type = u"image/png"_s;
+
+  AlbumCoverChoiceController controller;
+  QSignalSpy spy_error(&controller, &AlbumCoverChoiceController::Error);
+
+  // The covers can't be written, since a directory has the filename.
+  const QList<AlbumCoverImageResult> results = QList<AlbumCoverImageResult>() << png_result << JpegCoverResult(Qt::blue) << AlbumCoverImageResult(CreateImage(Qt::blue));
+  for (const AlbumCoverImageResult &result : results) {
+    const QString cover_path = controller.SaveCoverToFileAutomatic(Song::Source::Collection, u"Artist"_s, u"Album"_s, 1, QString(), temp_dir.path(), result).toLocalFile();
+    ASSERT_FALSE(cover_path.isEmpty());
+    EXPECT_EQ("jpeg", QImageReader::imageFormat(cover_path));
+    ASSERT_TRUE(QFile::remove(cover_path));
+    ASSERT_TRUE(QDir().mkpath(cover_path));
+    spy_error.clear();
+    EXPECT_TRUE(controller.SaveCoverToFileAutomatic(Song::Source::Collection, u"Artist"_s, u"Album"_s, 1, QString(), temp_dir.path(), result).isEmpty());
+    EXPECT_EQ(1, spy_error.count());
+    ASSERT_TRUE(QDir().rmdir(cover_path));
+  }
+
+  // An image which can't be encoded keeps the existing file.
+  const QString existing_file = temp_dir.filePath(u"cover.png"_s);
+  ASSERT_TRUE(SaveImageFile(existing_file));
+  const QByteArray existing_data = ReadFile(existing_file);
+  spy_error.clear();
+  EXPECT_FALSE(controller.SaveCoverToChosenFile(existing_file, AlbumCoverImageResult(QUrl(), QString(), "not an image")));
+  EXPECT_EQ(1, spy_error.count());
+  EXPECT_EQ(existing_data, ReadFile(existing_file));
+  EXPECT_TRUE(controller.SaveCoverToChosenFile(existing_file, png_result));
+  EXPECT_EQ("png", QImageReader::imageFormat(existing_file));
+
+}
+
+// Regression test: a cover which isn't JPEG was compared with the JPEG file it was saved to, so the same cover was saved again with another filename.
+TEST_F(AlbumCoverChoiceControllerTest, SameImageIsOnlySavedOnceInAlbumDirectory) {
+
+  {
+    Settings s;
+    s.beginGroup(CoversSettings::kSettingsGroup);
+    s.setValue(CoversSettings::kSaveType, static_cast<int>(CoverOptions::CoverType::Album));
+    s.setValue(CoversSettings::kSaveFilename, static_cast<int>(CoverOptions::CoverFilename::Pattern));
+    s.setValue(CoversSettings::kSaveOverwrite, false);
+    s.endGroup();
+  }
+  const auto restore_settings = qScopeGuard([]() { Settings().remove(QLatin1String(CoversSettings::kSettingsGroup)); });
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  AlbumCoverChoiceController controller;
+  const QUrl blue_url = controller.SaveCoverToFileAutomatic(Song::Source::Collection, u"Artist"_s, u"Album"_s, 1, QString(), temp_dir.path(), AlbumCoverImageResult(CreateImage(Qt::blue)));
+  ASSERT_FALSE(blue_url.isEmpty());
+  EXPECT_EQ(blue_url, controller.SaveCoverToFileAutomatic(Song::Source::Collection, u"Artist"_s, u"Album"_s, 2, QString(), temp_dir.path(), AlbumCoverImageResult(CreateImage(Qt::blue))));
+
+  // Another cover doesn't overwrite it.
+  const QUrl red_url = controller.SaveCoverToFileAutomatic(Song::Source::Collection, u"Artist"_s, u"Album"_s, 3, QString(), temp_dir.path(), AlbumCoverImageResult(CreateImage(Qt::red)));
+  EXPECT_FALSE(red_url.isEmpty());
+  EXPECT_NE(blue_url, red_url);
+
+}
+
 // The format is chosen by the last extension, a file name with more dots was taken as having an unsupported extension.
 TEST_F(AlbumCoverChoiceControllerTest, SaveCoverUsesLastExtension) {
 
