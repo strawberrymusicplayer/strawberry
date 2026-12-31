@@ -217,6 +217,9 @@ add_test(NAME boomanalyzer_test_scale_factor_1_25 COMMAND ${CMAKE_CURRENT_BINARY
 set_tests_properties(boomanalyzer_test_scale_factor_1_25 PROPERTIES ENVIRONMENT QT_SCALE_FACTOR=1.25)
 add_test_file(src/rainbowanalyzer_test.cpp true)
 add_test_file(src/blockanalyzer_test.cpp true)
+# The width of the columns is rounded to device pixels, so they are also tested with fractional scaling.
+add_test(NAME blockanalyzer_test_scale_factor_1_25 COMMAND ${CMAKE_CURRENT_BINARY_DIR}/blockanalyzer_test${CMAKE_EXECUTABLE_SUFFIX} --gtest_filter=*DevicePixels*)
+set_tests_properties(blockanalyzer_test_scale_factor_1_25 PROPERTIES ENVIRONMENT QT_SCALE_FACTOR=1.25)
 add_test_file(src/analyzercontainer_test.cpp true)
 add_test_file(src/transcodedialog_test.cpp true)
 add_test_file(src/trackslider_test.cpp true)

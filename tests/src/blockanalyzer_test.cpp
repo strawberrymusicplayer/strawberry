@@ -28,6 +28,7 @@
 #include <QList>
 #include <QPainter>
 #include <QPalette>
+#include <QRgb>
 #include <QSet>
 #include <QTest>
 
@@ -42,7 +43,8 @@ class TestBlockAnalyzer : public BlockAnalyzer {
   // Draws a new frame for a spectrum with the value in all bands.
   QImage DrawFrame(const float value) {
 
-    QImage image(size(), QImage::Format_RGB32);
+    QImage image(size() * devicePixelRatioF(), QImage::Format_RGB32);
+    image.setDevicePixelRatio(devicePixelRatioF());
     QPainter painter(&image);
     analyze(painter, std::vector<float>(128, value), true);
     painter.end();
@@ -115,6 +117,41 @@ TEST(BlockAnalyzerTest, EnsureContrastKeepsColorWithEnoughContrast) {
   const QColor fg = QColor::fromHsv(200, 150, 250);
 
   EXPECT_EQ(fg, BlockAnalyzer::EnsureContrast(QColor::fromHsv(200, 150, 30), fg));
+
+}
+
+// Regression test: the width of the bars was rounded up to device pixels with fractional scaling, so with wide columns, some bars covered the space to the next bar.
+TEST(BlockAnalyzerTest, BarsHaveSameWidthAsBackgroundWithDevicePixels) {
+
+  for (const int width : { 1279, 1500, 1920, 2300, 2560, 3000 }) {
+    TestBlockAnalyzer analyzer;
+    analyzer.SetScaling(true);
+    analyzer.resize(width, 59);
+    analyzer.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+    // Wait until the bars have fallen and faded, then there's only the background.
+    for (int frame = 0; frame < 400; ++frame) {
+      analyzer.DrawFrame(0.0F);
+    }
+    const QImage background_image = analyzer.DrawFrame(0.0F);
+    const QImage image = analyzer.DrawFrame(1.0F);
+    const QRgb window_color = analyzer.palette().color(QPalette::Window).rgb();
+
+    // A row of blocks in the middle.
+    const int y = static_cast<int>(31 * image.devicePixelRatio());
+    int spaces = 0;
+    for (int x = 0; x < image.width(); ++x) {
+      SCOPED_TRACE(testing::Message() << "Width " << width << " pixel " << x);
+      const bool space = background_image.pixel(x, y) == window_color;
+      ASSERT_EQ(space, image.pixel(x, y) == window_color);
+      if (!space) {
+        ASSERT_NE(background_image.pixel(x, y), image.pixel(x, y));
+      }
+      if (space && x > 0 && background_image.pixel(x - 1, y) != window_color) ++spaces;
+    }
+    EXPECT_GE(spaces, 213);
+  }
 
 }
 

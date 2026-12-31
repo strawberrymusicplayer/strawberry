@@ -31,7 +31,7 @@
 #include <QWidget>
 #include <QPixmap>
 #include <QPainter>
-#include <QPointF>
+#include <QRectF>
 #include <QPalette>
 #include <QColor>
 
@@ -228,21 +228,32 @@ void BlockAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame) {
       fade_intensity_[x] = std::max(0.0, fade_intensity_.at(x) - fade_step);
       const int offset = static_cast<int>(fade_intensity_.at(x));
       const int y2 = y_ + (fade_pos_.value(x) * (kHeight + 1));
-      canvas_painter.drawPixmap(QPointF(static_cast<qreal>(x) * (column_width_ + 1), y2), fade_bars_[offset], PixmapRect(fade_bars_[offset], 0, 0, column_width_, height() - y2));
+      DrawColumn(canvas_painter, fade_bars_[offset], static_cast<int>(x), y2, 0, (rows_ - fade_pos_.at(x)) * (kHeight + 1));
     }
 
     if (fade_intensity_.at(x) <= 0) fade_pos_[x] = rows_;
 
     // REMEMBER: y is a number from 0 to rows_, 0 means all blocks are glowing, rows_ means none are
-    canvas_painter.drawPixmap(QPointF(static_cast<qreal>(x) * (column_width_ + 1), static_cast<qreal>(y) * (kHeight + 1) + y_), *bar(), PixmapRect(*bar(), 0, static_cast<qreal>(y) * (kHeight + 1), -1, -1));
+    const int bar_y = static_cast<int>(y) * (kHeight + 1);
+    DrawColumn(canvas_painter, *bar(), static_cast<int>(x), bar_y + y_, bar_y, (rows_ * (kHeight + 1)) - bar_y);
   }
 
   // Only the columns which fit in the widget are drawn, store_ has room for the maximum number of columns.
   for (int x = 0; x < columns_; ++x) {
-    canvas_painter.drawPixmap(x * (column_width_ + 1), static_cast<int>(store_[x]) * (kHeight + 1) + y_, topbarpixmap_);
+    DrawColumn(canvas_painter, topbarpixmap_, x, static_cast<int>(store_[x]) * (kHeight + 1) + y_, 0, kHeight);
   }
 
   p.drawPixmap(0, 0, canvas_);
+
+}
+
+// Draws a part of a pixmap in a column.
+// The width of the pixmap is rounded to whole device pixels, so it's stretched to the same width as the background of the column, otherwise it could cover the space between the columns on screens with fractional scaling.
+void BlockAnalyzer::DrawColumn(QPainter &p, const QPixmap &pixmap, const int column, const int y, const int source_y, const int column_height) const {
+
+  if (column_height <= 0) return;
+
+  p.drawPixmap(QRectF(column * (column_width_ + 1), y, column_width_, column_height), pixmap, PixmapRect(pixmap, 0, source_y, -1, column_height));
 
 }
 
