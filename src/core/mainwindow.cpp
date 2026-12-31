@@ -1231,6 +1231,9 @@ void MainWindow::ReloadAllSettings() {
   app_->playlist_manager()->sequence()->ReloadSettings();
   app_->current_albumcover_loader()->ReloadSettingsAsync();
   album_cover_choice_controller_->ReloadSettings();
+  if (cover_manager_) {
+    cover_manager_->ReloadSettings();
+  }
   context_view_->ReloadSettings();
   file_view_->ReloadSettings();
   queue_view_->ReloadSettings();

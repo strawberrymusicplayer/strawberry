@@ -58,10 +58,13 @@
 #include <QMessageBox>
 #include <QTimer>
 #include <QApplication>
+#include <QScopeGuard>
 
 #include "test_utils.h"
 
 #include "includes/shared_ptr.h"
+#include "constants/coverssettings.h"
+#include "core/settings.h"
 #include "core/database.h"
 #include "core/memorydatabase.h"
 #include "core/songmimedata.h"
@@ -70,6 +73,7 @@
 #include "tagger/taggerclient.h"
 #include "tagger/taggerreply.h"
 #include "tagger/taggerresult.h"
+#include "utilities/coveroptions.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
 #include "covermanager/albumcoverloader.h"
@@ -78,6 +82,7 @@
 #include "covermanager/albumcoverimageresult.h"
 #include "covermanager/coversearchstatistics.h"
 #include "covermanager/currentalbumcoverloader.h"
+#include "covermanager/albumcoverchoicecontroller.h"
 #include "covermanager/albumcoversearcher.h"
 #include "covermanager/coverproviders.h"
 #include "covermanager/musicbrainzcoverprovider.h"
@@ -239,6 +244,10 @@ class AlbumCoverManagerTest : public ::testing::Test {
   }
 
   void ShowWindow() { cover_manager_->show(); }
+  void ReloadSettings() { cover_manager_->ReloadSettings(); }
+  CoverOptions::CoverType SaveCoverType() const { return cover_manager_->album_cover_choice_controller_->get_save_album_cover_type(); }
+  static bool ThumbnailIsLoaded(const AlbumItem *album_item) { return album_item->data(AlbumCoverManager::Role_CoverLoaded).toBool(); }
+  static void SetArtManual(AlbumItem *album_item, const QUrl &url) { album_item->setData(AlbumCoverManager::Role_ArtManual, url); }
   QAction *AddToPlaylistAction() const { return cover_manager_->findChild<QAction*>(u"action_add_to_playlist"_s); }
   QAction *LoadToPlaylistAction() const { return cover_manager_->findChild<QAction*>(u"action_load"_s); }
   // Triggers the action, and returns the titles of the songs added to the playlist.
@@ -586,6 +595,64 @@ TEST_F(AlbumCoverManagerTest, ExitWhileFetchingClosesWithoutAsking) {
   EXPECT_EQ(1, asked);
   EXPECT_FALSE(cover_manager_->isVisible());
   EXPECT_EQ(0, FetchingCovers());
+
+}
+
+// Regression test: the cover settings were only loaded when the window was shown, so settings changed while it was open were not used.
+TEST_F(AlbumCoverManagerTest, SettingsChangedWhileOpenAreUsed) {
+
+  const auto restore_settings = qScopeGuard([]() { Settings().remove(QLatin1String(CoversSettings::kSettingsGroup)); });
+  const auto save_settings = [](const CoverOptions::CoverType save_type, const QStringList &cover_types) {
+    Settings s;
+    s.beginGroup(CoversSettings::kSettingsGroup);
+    s.setValue(CoversSettings::kSaveType, static_cast<int>(save_type));
+    s.setValue(CoversSettings::kTypes, cover_types);
+    s.endGroup();
+  };
+
+  const QStringList all_cover_types = QStringList() << u"art_unset"_s << u"art_embedded"_s << u"art_manual"_s << u"art_automatic"_s;
+  const QStringList cover_types_without_manual = QStringList() << u"art_unset"_s << u"art_embedded"_s << u"art_automatic"_s;
+
+  save_settings(CoverOptions::CoverType::Cache, all_cover_types);
+  ShowWindow();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&*cover_manager_));
+  QCoreApplication::processEvents();
+  EXPECT_EQ(CoverOptions::CoverType::Cache, SaveCoverType());
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString cover_filename = temp_dir.filePath(u"cover.png"_s);
+  QImage image(16, 16, QImage::Format_RGB32);
+  image.fill(Qt::red);
+  ASSERT_TRUE(image.save(cover_filename, "PNG"));
+
+  AlbumItem *album_item = AddAlbum();
+  SetAlbum(album_item, u"Album 1"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/music/album1/song.flac"_s));
+  SetArtManual(album_item, QUrl::fromLocalFile(cover_filename));
+  StartThumbnailLoad(1000000, album_item);
+  ThumbnailLoaded(1000000);
+  ASSERT_TRUE(ThumbnailIsLoaded(album_item));
+  EXPECT_TRUE(ItemHasCover(album_item));
+
+  // The thumbnails are not loaded again when only the other settings changed.
+  save_settings(CoverOptions::CoverType::Album, all_cover_types);
+  ReloadSettings();
+  EXPECT_EQ(CoverOptions::CoverType::Album, SaveCoverType());
+  EXPECT_EQ(0, PendingThumbnailLoads());
+  EXPECT_TRUE(ThumbnailIsLoaded(album_item));
+
+  // The album has no cover without the manual cover, both before and after the thumbnail is loaded.
+  save_settings(CoverOptions::CoverType::Album, cover_types_without_manual);
+  ReloadSettings();
+  EXPECT_FALSE(ItemHasCover(album_item));
+  EXPECT_TRUE(QTest::qWaitFor([album_item]() { return ThumbnailIsLoaded(album_item); }, 5000));
+  EXPECT_FALSE(ItemHasCover(album_item));
+
+  save_settings(CoverOptions::CoverType::Album, all_cover_types);
+  ReloadSettings();
+  EXPECT_TRUE(ItemHasCover(album_item));
+  EXPECT_TRUE(QTest::qWaitFor([album_item]() { return ThumbnailIsLoaded(album_item); }, 5000));
+  EXPECT_TRUE(ItemHasCover(album_item));
 
 }
 

@@ -268,12 +268,33 @@ void AlbumCoverManager::Init() {
 
 }
 
+// The settings can be changed while the window is open.
+// Which cover is shown, and whether an album has a cover, depends on the cover types, so the thumbnails are loaded again when they changed.
+void AlbumCoverManager::ReloadSettings() {
+
+  album_cover_choice_controller_->ReloadSettings();
+
+  const AlbumCoverLoaderOptions::Types cover_types = AlbumCoverLoaderOptions::LoadTypes();
+  if (cover_types == cover_types_) return;
+  cover_types_ = cover_types;
+
+  for (int i = 0; i < ui_->albums->count(); ++i) {
+    AlbumItem *album_item = static_cast<AlbumItem*>(ui_->albums->item(i));
+    if (album_item->data(Role_ArtEmbedded).toBool() || !album_item->data(Role_ArtAutomatic).toUrl().isEmpty() || !album_item->data(Role_ArtManual).toUrl().isEmpty()) {
+      album_item->setData(Role_CoverLoaded, false);
+      QueueAlbumCoverLoad(album_item);
+    }
+  }
+
+  UpdateFilter();
+
+}
+
 void AlbumCoverManager::showEvent(QShowEvent *e) {
 
   if (!e->spontaneous()) {
     LoadGeometry();
-    cover_types_ = AlbumCoverLoaderOptions::LoadTypes();
-    album_cover_choice_controller_->ReloadSettings();
+    ReloadSettings();
     Reset();
   }
 
