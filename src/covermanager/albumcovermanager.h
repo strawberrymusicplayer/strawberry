@@ -32,6 +32,7 @@
 #include <QListWidgetItem>
 #include <QMap>
 #include <QHash>
+#include <QMultiHash>
 #include <QMultiMap>
 #include <QQueue>
 #include <QString>
@@ -166,6 +167,7 @@ class AlbumCoverManager : public QMainWindow {
   SongMimeData *GetMimeDataForAlbums(const QModelIndexList &indexes) const;
 
   bool ItemHasCover(const AlbumItem &album_item) const;
+  static QString AlbumKey(const AlbumItem *album_item);
   QList<AlbumItem*> ItemsOfSameAlbum(AlbumItem *album_item) const;
   bool SaveEmbeddedCover(const AlbumItem *album_item) const;
   void StopUsingEmbeddedCover(AlbumItem *album_item, Song &song);
@@ -225,6 +227,8 @@ class AlbumCoverManager : public QMainWindow {
   QAction *filter_all_;
   QAction *filter_with_covers_;
   QAction *filter_without_covers_;
+
+  QMultiHash<QString, AlbumItem*> album_items_;
 
   QQueue<AlbumItem*> cover_loading_pending_;
   QMap<quint64, AlbumItem*> cover_loading_tasks_;

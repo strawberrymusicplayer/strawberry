@@ -38,6 +38,7 @@
 #include <QSet>
 #include <QMap>
 #include <QVariant>
+#include <QChar>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -300,6 +301,7 @@ void AlbumCoverManager::closeEvent(QCloseEvent *e) {
   // The window is also closed when quitting, while a dialog for the albums of the context menu can still be answered, then nothing is done with the albums.
   context_menu_items_.clear();
   ui_->artists->clear();
+  album_items_.clear();
   ui_->albums->clear();
 
   QMainWindow::closeEvent(e);
@@ -418,6 +420,7 @@ void AlbumCoverManager::ArtistChanged(QListWidgetItem *current) {
 
   if (!current) return;
 
+  album_items_.clear();
   ui_->albums->clear();
   context_menu_items_.clear();
   CancelRequests();
@@ -458,6 +461,7 @@ void AlbumCoverManager::ArtistChanged(QListWidgetItem *current) {
     album_item->setData(Qt::TextAlignmentRole, QVariant(Qt::AlignTop | Qt::AlignHCenter));
     album_item->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled | Qt::ItemIsDragEnabled);
     album_item->urls = album_info.urls;
+    album_items_.insert(AlbumKey(album_item), album_item);
 
     if (album_info.album_artist.isEmpty()) {
       album_item->setToolTip(album_name);
@@ -812,22 +816,19 @@ void AlbumCoverManager::FetchSingleCover() {
 
 }
 
+// Returns the same key for all the items of a disc of an album, the parts are separated by a null character, which can't be in the tags.
+QString AlbumCoverManager::AlbumKey(const AlbumItem *album_item) {
+
+  return album_item->data(Role_AlbumArtist).toString() + QChar(u'\0') + album_item->data(Role_Album).toString() + QChar(u'\0') + QString::number(std::max(0, album_item->data(Role_Disc).toInt()));
+
+}
+
 // Returns all the items listed for the album, the album is listed once for each file type, and separately for CUE sheets, but the cover in the collection is changed for all of them.
 QList<AlbumItem*> AlbumCoverManager::ItemsOfSameAlbum(AlbumItem *album_item) const {
 
-  const Song song = AlbumItemAsSong(album_item);
-  if (song.album().isEmpty()) return QList<AlbumItem*>() << album_item;
+  const QList<AlbumItem*> album_items = album_items_.values(AlbumKey(album_item));
 
-  QList<AlbumItem*> album_items;
-  for (int i = 0; i < ui_->albums->count(); ++i) {
-    AlbumItem *other_album_item = static_cast<AlbumItem*>(ui_->albums->item(i));
-    const Song other_song = AlbumItemAsSong(other_album_item);
-    if (other_song.effective_albumartist() == song.effective_albumartist() && other_song.album() == song.album() && other_song.IsOnSameDisc(song)) {
-      album_items << other_album_item;
-    }
-  }
-
-  return album_items;
+  return album_items.isEmpty() ? QList<AlbumItem*>() << album_item : album_items;
 
 }
 

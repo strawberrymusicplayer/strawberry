@@ -1256,6 +1256,8 @@ TEST_F(AlbumCoverManagerTest, ChangedCoverIsShownForOtherFileType) {
   }
   collection_backend_->AddOrUpdateSongs(songs);
 
+  // The albums are listed twice, only the albums listed last are updated.
+  ShowAllArtists();
   ShowAllArtists();
   QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
   ASSERT_EQ(songs.count(), albums->count());
