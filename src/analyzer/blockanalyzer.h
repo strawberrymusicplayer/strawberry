@@ -61,7 +61,7 @@ class BlockAnalyzer : public AnalyzerBase {
   void framerateChanged() override;
   int IdleFrames(const EngineBase::State state) const override;
 
-  void DrawColumn(QPainter &p, const QPixmap &pixmap, const int column, const int y, const int source_y, const int column_height) const;
+  void DrawColumn(QPainter &p, const QPixmap &pixmap, const int column, const int y) const;
   void drawBackground();
   void determineStep();
 

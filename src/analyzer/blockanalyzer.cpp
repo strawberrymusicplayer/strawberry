@@ -86,6 +86,7 @@ void BlockAnalyzer::resizeEvent(QResizeEvent *e) {
 
   const int oldRows = rows_;
   const int old_column_width = column_width_;
+  const int old_y = y_;
 
   column_width_ = ScaledColumnWidth(width(), kWidth, kMaxColumns);
 
@@ -99,11 +100,13 @@ void BlockAnalyzer::resizeEvent(QResizeEvent *e) {
 
   scope_.resize(static_cast<size_t>(columns_));
 
-  if (rows_ != oldRows || column_width_ != old_column_width || barpixmap_.devicePixelRatio() != canvas_.devicePixelRatio()) {
-    barpixmap_ = CreatePixmap(column_width_, rows_ * (kHeight + 1));
+  // The rows of the pixmaps are at the same position as in the widget, so they are rounded to the same device pixels as the background on screens with fractional scaling.
+  if (rows_ != oldRows || y_ != old_y || column_width_ != old_column_width || barpixmap_.devicePixelRatio() != canvas_.devicePixelRatio()) {
+    const int pixmap_height = y_ + (rows_ * (kHeight + 1));
+    barpixmap_ = CreatePixmap(column_width_, pixmap_height);
     topbarpixmap_ = CreatePixmap(column_width_, kHeight);
 
-    std::fill(fade_bars_.begin(), fade_bars_.end(), CreatePixmap(column_width_, rows_ * (kHeight + 1)));
+    std::fill(fade_bars_.begin(), fade_bars_.end(), CreatePixmap(column_width_, pixmap_height));
 
     yscale_.resize(rows_ + 1);
 
@@ -228,32 +231,35 @@ void BlockAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame) {
       fade_intensity_[x] = std::max(0.0, fade_intensity_.at(x) - fade_step);
       const int offset = static_cast<int>(fade_intensity_.at(x));
       const int y2 = y_ + (fade_pos_.value(x) * (kHeight + 1));
-      DrawColumn(canvas_painter, fade_bars_[offset], static_cast<int>(x), y2, 0, (rows_ - fade_pos_.at(x)) * (kHeight + 1));
+      DrawColumn(canvas_painter, fade_bars_[offset], static_cast<int>(x), y2);
     }
 
     if (fade_intensity_.at(x) <= 0) fade_pos_[x] = rows_;
 
     // REMEMBER: y is a number from 0 to rows_, 0 means all blocks are glowing, rows_ means none are
-    const int bar_y = static_cast<int>(y) * (kHeight + 1);
-    DrawColumn(canvas_painter, *bar(), static_cast<int>(x), bar_y + y_, bar_y, (rows_ * (kHeight + 1)) - bar_y);
+    DrawColumn(canvas_painter, *bar(), static_cast<int>(x), y_ + (static_cast<int>(y) * (kHeight + 1)));
   }
 
   // Only the columns which fit in the widget are drawn, store_ has room for the maximum number of columns.
   for (int x = 0; x < columns_; ++x) {
-    DrawColumn(canvas_painter, topbarpixmap_, x, static_cast<int>(store_[x]) * (kHeight + 1) + y_, 0, kHeight);
+    canvas_painter.drawPixmap(QRectF(x * (column_width_ + 1), y_ + (static_cast<int>(store_[x]) * (kHeight + 1)), column_width_, kHeight), topbarpixmap_, QRectF(topbarpixmap_.rect()));
   }
 
   p.drawPixmap(0, 0, canvas_);
 
 }
 
-// Draws a part of a pixmap in a column.
+// Draws a pixmap in a column, from y to the last row.
 // The width of the pixmap is rounded to whole device pixels, so it's stretched to the same width as the background of the column, otherwise it could cover the space between the columns on screens with fractional scaling.
-void BlockAnalyzer::DrawColumn(QPainter &p, const QPixmap &pixmap, const int column, const int y, const int source_y, const int column_height) const {
+// It starts at a whole device pixel, so the rows are not moved.
+void BlockAnalyzer::DrawColumn(QPainter &p, const QPixmap &pixmap, const int column, const int y) const {
 
-  if (column_height <= 0) return;
+  const qreal device_pixel_ratio = pixmap.devicePixelRatio();
+  const int device_y = qRound(y * device_pixel_ratio);
+  const int device_height = pixmap.height() - device_y;
+  if (device_height <= 0) return;
 
-  p.drawPixmap(QRectF(column * (column_width_ + 1), y, column_width_, column_height), pixmap, PixmapRect(pixmap, 0, source_y, -1, column_height));
+  p.drawPixmap(QRectF(column * (column_width_ + 1), device_y / device_pixel_ratio, column_width_, device_height / device_pixel_ratio), pixmap, QRectF(0, device_y, pixmap.width(), device_height));
 
 }
 
@@ -422,7 +428,7 @@ void BlockAnalyzer::paletteChange() {
   QPainter p(bar());
   for (int y = 0; y < rows_; ++y) {
     // graduate the fg color
-    p.fillRect(0, y * (kHeight + 1), column_width_, kHeight, QColor(r + static_cast<int>(dr * y), g + static_cast<int>(dg * y), b + static_cast<int>(db * y)));
+    p.fillRect(0, y_ + (y * (kHeight + 1)), column_width_, kHeight, QColor(r + static_cast<int>(dr * y), g + static_cast<int>(dg * y), b + static_cast<int>(db * y)));
   }
 
   {
@@ -441,7 +447,7 @@ void BlockAnalyzer::paletteChange() {
       QPainter f(&fade_bars_[y]);
       for (int z = 0; z < rows_; ++z) {
         const double Y = 1.0 - (log10(kFadeSize - y) / log10(kFadeSize));
-        f.fillRect(0, z * (kHeight + 1), column_width_, kHeight, QColor(r2 + static_cast<int>(dr2 * Y), g2 + static_cast<int>(dg2 * Y), b2 + static_cast<int>(db2 * Y)));
+        f.fillRect(0, y_ + (z * (kHeight + 1)), column_width_, kHeight, QColor(r2 + static_cast<int>(dr2 * Y), g2 + static_cast<int>(dg2 * Y), b2 + static_cast<int>(db2 * Y)));
       }
     }
   }

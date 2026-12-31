@@ -155,6 +155,44 @@ TEST(BlockAnalyzerTest, BarsHaveSameWidthAsBackgroundWithDevicePixels) {
 
 }
 
+// Regression test: the rows of the bars and the background were rounded differently to device pixels with fractional scaling, so some rows of the bars were one pixel off.
+TEST(BlockAnalyzerTest, BarsHaveSameRowsAsBackgroundWithDevicePixels) {
+
+  for (const int height : { 36, 48, 59, 60, 61, 80 }) {
+    TestBlockAnalyzer analyzer;
+    analyzer.resize(200, height);
+    analyzer.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+    // Wait until the bars have fallen and faded, then there's only the background.
+    for (int frame = 0; frame < 400; ++frame) {
+      analyzer.DrawFrame(0.0F);
+    }
+    const QImage background_image = analyzer.DrawFrame(0.0F);
+    const QImage bar_image = analyzer.DrawFrame(1.0F);
+    // The bar has fallen a few rows, and the fade bar is shown above it.
+    QImage fade_image;
+    for (int frame = 0; frame < 6; ++frame) {
+      fade_image = analyzer.DrawFrame(0.0F);
+    }
+    const QRgb window_color = analyzer.palette().color(QPalette::Window).rgb();
+
+    int spaces = 0;
+    for (int y = 0; y < background_image.height(); ++y) {
+      SCOPED_TRACE(testing::Message() << "Height " << height << " pixel " << y);
+      const bool space = background_image.pixel(1, y) == window_color;
+      ASSERT_EQ(space, bar_image.pixel(1, y) == window_color);
+      ASSERT_EQ(space, fade_image.pixel(1, y) == window_color);
+      if (!space) {
+        ASSERT_NE(background_image.pixel(1, y), bar_image.pixel(1, y));
+      }
+      if (space && y > 0 && background_image.pixel(1, y - 1) != window_color) ++spaces;
+    }
+    EXPECT_GE(spaces, (height / 3) - 1);
+  }
+
+}
+
 // Regression test: a bar moved more than one row for each frame with a low framerate, so it could fall one row below the spectrum, and went up again with the next frame.
 TEST(BlockAnalyzerTest, BarDoesNotFallBelowSpectrum) {
 
