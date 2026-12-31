@@ -75,6 +75,18 @@ class TestEngine : public EngineBase {
 
   }
 
+  // Keeps only the first samples, the rest is removed or silent.
+  void KeepSamples(const size_t samples, const bool remove) {
+
+    if (remove) {
+      scope_.resize(samples);
+    }
+    else {
+      std::fill(scope_.begin() + static_cast<Scope::difference_type>(samples), scope_.end(), static_cast<Scope::value_type>(0));
+    }
+
+  }
+
   // Sets the same level for all samples.
   void SetLevel(const int16_t level) { scope_.assign(4096, level); }
 
@@ -231,6 +243,39 @@ void CheckScopeIsOnlyUsedForNewFrames() {
 
 }
 
+// Regression test: with fewer samples than the analyzer uses, the rest was the already transformed values of the last frame, which were transformed again for each frame until they were infinite.
+template <typename Analyzer>
+void CheckMissingSamplesAreSilent() {
+
+  SharedPtr<TestEngine> engine = make_shared<TestEngine>();
+  engine->SetSamples();
+  engine->SetState(EngineBase::State::Playing);
+
+  ScopeRecordingAnalyzer<Analyzer> analyzer;
+  analyzer.set_engine(engine);
+  analyzer.resize(400, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  for (const size_t samples : { static_cast<size_t>(1022), static_cast<size_t>(318), static_cast<size_t>(0) }) {
+    SCOPED_TRACE(testing::Message() << samples << " samples");
+    engine->SetSamples();
+    engine->KeepSamples(samples, false);
+    analyzer.PaintFrame();
+    const std::vector<float> silent_scope = analyzer.analyzed_scope;
+    ASSERT_FALSE(silent_scope.empty());
+
+    engine->SetSamples();
+    analyzer.PaintFrame();
+    engine->KeepSamples(samples, true);
+    for (int i = 0; i < 50; ++i) {
+      analyzer.PaintFrame();
+      ASSERT_EQ(silent_scope, analyzer.analyzed_scope) << "Frame " << i;
+    }
+  }
+
+}
+
 // Resizes the analyzer and back, and returns what it shows, the whole rainbow is drawn again each time.
 QImage ResizeAndBack(QWidget &widget, const int count) {
 
@@ -344,6 +389,14 @@ TEST(AnalyzerBaseTest, BlockAnalyzerScopeIsOnlyUsedForNewFrames) {
 
 TEST(AnalyzerBaseTest, NyanCatAnalyzerScopeIsOnlyUsedForNewFrames) {
   CheckScopeIsOnlyUsedForNewFrames<NyanCatAnalyzer>();
+}
+
+TEST(AnalyzerBaseTest, NyanCatAnalyzerMissingSamplesAreSilent) {
+  CheckMissingSamplesAreSilent<NyanCatAnalyzer>();
+}
+
+TEST(AnalyzerBaseTest, BlockAnalyzerMissingSamplesAreSilent) {
+  CheckMissingSamplesAreSilent<BlockAnalyzer>();
 }
 
 // Regression test: each time the analyzer was resized, the rainbow moved and the last frame was added again, so while paused, the rainbow was replaced with straight lines.

@@ -219,6 +219,10 @@ void AnalyzerBase::paintEvent(QPaintEvent *e) {
         lastscope_[x] = static_cast<float>(thescope[i] + thescope[i + 1]) / (2 * (1U << 15U));
         i += 2;
       }
+      // The rest is silent, otherwise it would be the already transformed values of the last frame, which would grow each time they are transformed again.
+      if (scope_frames < lastscope_.size()) {
+        std::fill(lastscope_.begin() + static_cast<Scope::difference_type>(scope_frames), lastscope_.end(), 0.0F);
+      }
 
       transform(lastscope_);
       analyze(p, lastscope_, new_frame_);
