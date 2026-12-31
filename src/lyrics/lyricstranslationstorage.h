@@ -30,6 +30,7 @@
 #include <QHash>
 #include <QList>
 #include <QMutex>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -115,7 +116,8 @@ class LyricsTranslationStorage : public QObject {
   // Used by the tagger thread to check whether a file can still be written when it's the turn of its request.
   struct WriteState {
     QMutex mutex;
-    QString playing_filename;
+    // The playing file, and the files played before which can still be fading out.
+    QSet<QString> used_filenames;
     bool save_tags = false;
   };
 
