@@ -206,4 +206,32 @@ TEST(AlbumCoverFetcherTest, BestSearchResultIsUsedForCoversWithTheSameScore) {
 
 }
 
+// Regression test: the disc, "Remastered" and "Explicit" were only removed from the album searched for, so a result with exactly the same album didn't match it, and got the same score as other albums by the artist.
+TEST(AlbumCoverFetcherTest, AlbumMatchesResultWithDiscOrRemastered) {
+
+  for (const QString &album : {u"Album"_s, u"Album (2009 Remaster)"_s, u"Album [Remastered]"_s, u"Album (Explicit)"_s, u"Album (Disc 1)"_s}) {
+    SharedPtr<NetworkAccessManager> network = make_shared<NetworkAccessManager>();
+    SharedPtr<CoverProviders> cover_providers = make_shared<CoverProviders>();
+    cover_providers->AddProvider(new TestCoverProvider(QStringList() << u"Another Album"_s << album << u"Album (Live)"_s, network, &*cover_providers));
+    AlbumCoverFetcher fetcher(cover_providers, network);
+
+    QList<CoverProviderSearchResults> searches;
+    QObject::connect(&fetcher, &AlbumCoverFetcher::SearchFinished, &fetcher, [&searches](const quint64 request_id, const CoverProviderSearchResults &results, const CoverSearchStatistics &statistics) {
+      Q_UNUSED(request_id)
+      Q_UNUSED(statistics)
+      searches << results;
+    });
+    fetcher.SearchForCovers(u"Artist"_s, album);
+    ASSERT_TRUE(QTest::qWaitFor([&searches]() { return !searches.isEmpty(); }, 5000));
+
+    const CoverProviderSearchResults results = searches.first();
+    ASSERT_EQ(3, results.count());
+    EXPECT_GT(results.at(1).score(), results.at(0).score()) << album.toStdString();
+    EXPECT_GT(results.at(1).score(), results.at(2).score()) << album.toStdString();
+    // The full name is still shown in the search dialog.
+    EXPECT_EQ(album, results.at(1).album);
+  }
+
+}
+
 }  // namespace

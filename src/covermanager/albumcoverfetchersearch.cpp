@@ -43,6 +43,7 @@
 #include "core/logging.h"
 #include "core/networkaccessmanager.h"
 #include "core/networktimeouts.h"
+#include "core/song.h"
 #include "utilities/imageutils.h"
 #include "utilities/mimeutils.h"
 #include "albumcoverfetcher.h"
@@ -224,7 +225,8 @@ void AlbumCoverFetcherSearch::ProviderSearchResults(CoverProvider *provider, con
     const QString &request_artist = request_.artist;
     const QString &request_album = request_.album;
     const QString &result_artist = results_copy[i].artist;
-    const QString &result_album = results_copy[i].album;
+    // The disc, "Remastered" and "Explicit" are removed from the album of the request, so they are ignored in the album of the result too.
+    const QString result_album = Song::AlbumRemoveDiscMisc(results_copy[i].album);
 
     if (result_artist.compare(request_artist, Qt::CaseInsensitive) == 0) {
       results_copy[i].score_match += kScoreArtistMatch;
