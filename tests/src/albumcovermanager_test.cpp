@@ -199,6 +199,27 @@ class AlbumCoverManagerTest : public ::testing::Test {
   }
   SongList SongsInAlbum(const QModelIndex &idx) const { return cover_manager_->GetSongsInAlbum(idx); }
 
+  // The titles of the songs of each listed album, sorted.
+  QString TitlesOfAlbums() const {
+    QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+    QStringList album_titles;
+    for (int i = 0; i < albums->count(); ++i) {
+      QStringList titles;
+      const SongList album_songs = SongsInAlbum(albums->model()->index(i, 0));
+      for (const Song &song : album_songs) {
+        titles << song.title();
+      }
+      album_titles << titles.join(u", "_s);
+    }
+    album_titles.sort();
+    return album_titles.join(u'|');
+  }
+  void SelectVariousArtists() {
+    cover_manager_->Reset();
+    QListWidget *artists = cover_manager_->findChild<QListWidget*>(u"artists"_s);
+    artists->setCurrentItem(artists->item(1));
+  }
+
   void SetContextMenuItems(const QList<QListWidgetItem*> &items) { cover_manager_->context_menu_items_ = items; }
 
   // Starts saving an embedded cover to the files of the album, without saving it in the files.
@@ -1283,18 +1304,73 @@ TEST_F(AlbumCoverManagerTest, SongsInAlbumWithoutArtist) {
   collection_backend_->AddOrUpdateSongs(songs);
 
   ShowAllArtists();
-  QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
-  QStringList album_titles;
-  for (int i = 0; i < albums->count(); ++i) {
-    QStringList titles;
-    const SongList album_songs = SongsInAlbum(albums->model()->index(i, 0));
-    for (const Song &song : album_songs) {
-      titles << song.title();
-    }
-    album_titles << titles.join(u", "_s);
+  EXPECT_EQ("Artist|Compilation 1, Compilation 2|No artist", TitlesOfAlbums().toStdString());
+
+}
+
+// Regression test: an album in several file types, or also with songs from a CUE sheet, is listed as several albums, but each of them had the songs of all of them, so the songs were added to the playlist several times.
+TEST_F(AlbumCoverManagerTest, SongsInAlbumWithSeveralFileTypes) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  collection_backend_->AddDirectory(temp_dir.path());
+
+  struct TestSong {
+    QString title;
+    Song::FileType filetype;
+    bool cue;
+  };
+  // The module file types are listed as one album.
+  const QList<TestSong> test_songs = QList<TestSong>() << TestSong{u"CUE"_s, Song::FileType::FLAC, true}
+                                                       << TestSong{u"FLAC 1"_s, Song::FileType::FLAC, false}
+                                                       << TestSong{u"FLAC 2"_s, Song::FileType::FLAC, false}
+                                                       << TestSong{u"MP3"_s, Song::FileType::MPEG, false}
+                                                       << TestSong{u"Module 1"_s, Song::FileType::MOD, false}
+                                                       << TestSong{u"Module 2"_s, Song::FileType::XM, false};
+  SongList songs;
+  for (const TestSong &test_song : test_songs) {
+    Song song(Song::Source::Collection);
+    song.Init(test_song.title, u"Artist"_s, u"Album"_s, 1'000'000'000LL);
+    song.set_url(QUrl::fromLocalFile(temp_dir.filePath(test_song.title)));
+    song.set_directory_id(1);
+    song.set_filetype(test_song.filetype);
+    if (test_song.cue) song.set_cue_path(temp_dir.filePath(u"album.cue"_s));
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    songs << song;
   }
-  album_titles.sort();
-  EXPECT_EQ("Artist|Compilation 1, Compilation 2|No artist", album_titles.join(u'|').toStdString());
+  collection_backend_->AddOrUpdateSongs(songs);
+
+  ShowAllArtists();
+  EXPECT_EQ("CUE|FLAC 1, FLAC 2|MP3|Module 1, Module 2", TitlesOfAlbums().toStdString());
+
+}
+
+// A compilation and an album without an artist with the same name are listed as one album, but only the compilation is listed for various artists.
+TEST_F(AlbumCoverManagerTest, SongsInCompilationOfVariousArtists) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  collection_backend_->AddDirectory(temp_dir.path());
+  SongList songs;
+  for (const bool compilation : {true, false}) {
+    Song song(Song::Source::Collection);
+    song.Init(compilation ? u"Compilation"_s : u"No artist"_s, compilation ? u"Artist"_s : QString(), u"Album"_s, 1'000'000'000LL);
+    song.set_url(QUrl::fromLocalFile(temp_dir.filePath(song.title())));
+    song.set_directory_id(1);
+    song.set_compilation(compilation);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(songs);
+
+  ShowAllArtists();
+  EXPECT_EQ("Compilation, No artist", TitlesOfAlbums().toStdString());
+  SelectVariousArtists();
+  EXPECT_EQ("Compilation", TitlesOfAlbums().toStdString());
 
 }
 

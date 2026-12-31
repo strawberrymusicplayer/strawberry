@@ -1049,7 +1049,8 @@ void AlbumCoverManager::DeleteCover() {
 
 }
 
-// Compilations and albums without an artist are both listed without an album artist, and can be listed as the same album.
+// Compilations and albums without an artist are both listed without an album artist, and can be listed as the same album, but only the compilations are listed for various artists.
+// The songs of the album in another file type, or from CUE sheets, are listed as another album.
 SongList AlbumCoverManager::GetSongsInAlbum(const QModelIndex &idx) const {
 
   SongList ret;
@@ -1064,14 +1065,20 @@ SongList AlbumCoverManager::GetSongsInAlbum(const QModelIndex &idx) const {
   if (!albumartist.isEmpty()) {
     q.AddCompilationRequirement(false);
   }
+  else if (ui_->artists->currentItem() && ui_->artists->currentItem()->type() == Various_Artists) {
+    q.AddCompilationRequirement(true);
+  }
   q.AddDiscRequirement(idx.data(Role_Disc).toInt());
   q.SetOrderBy(u"disc, track, title"_s);
 
   if (!q.Exec()) return ret;
 
+  const QString filetype = Song::TextForFiletype(static_cast<Song::FileType>(idx.data(Role_Filetype).toInt()));
+  const bool has_cue = !idx.data(Role_CuePath).toString().isEmpty();
   while (q.Next()) {
     Song song;
     song.InitFromQuery(q, true);
+    if (Song::TextForFiletype(song.filetype()) != filetype || song.cue_path().isEmpty() == has_cue) continue;
     ret << song;
   }
   return ret;
