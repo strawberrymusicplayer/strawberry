@@ -1061,6 +1061,88 @@ TEST_F(AlbumCoverManagerTest, DeleteCoverAsksBeforeDeletingCoverOutsideCache) {
 
 }
 
+// Regression test: deleting the cover of an album also removed the embedded cover of the album in another file type, which is listed as another album.
+// The cover file used by both albums is deleted for both, but the other album keeps its own cover file and embedded cover.
+TEST_F(AlbumCoverManagerTest, DeleteCoverKeepsEmbeddedCoverInOtherFileType) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QByteArray image_data = JpegCover().image_data;
+  ASSERT_FALSE(image_data.isEmpty());
+  const QString shared_cover_filename = temp_dir.filePath(u"shared.jpg"_s);
+  const QString mp3_cover_filename = temp_dir.filePath(u"mp3.jpg"_s);
+  for (const QString &filename : {shared_cover_filename, mp3_cover_filename}) {
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    ASSERT_EQ(image_data.size(), file.write(image_data));
+  }
+
+  collection_backend_->AddDirectory(temp_dir.path());
+  SongList songs;
+  // Two FLAC files and one MP3 file.
+  for (const QString &name : {u"1.flac"_s, u"2.flac"_s, u"1.mp3"_s}) {
+    const bool flac = name.endsWith(u"flac"_s);
+    const QString filename = temp_dir.filePath(name);
+    ASSERT_TRUE(QFile::copy(flac ? u":/audio/strawberry.flac"_s : u":/audio/strawberry.mp3"_s, filename));
+    ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner));
+    ASSERT_TRUE(tagger_client_->SaveCoverBlocking(filename, SaveTagCoverData(image_data, u"image/jpeg"_s)).success());
+    Song song(Song::Source::Collection);
+    song.Init(name, u"Artist"_s, u"Album"_s, 1'000'000'000LL);
+    song.set_url(QUrl::fromLocalFile(filename));
+    song.set_directory_id(1);
+    song.set_filetype(flac ? Song::FileType::FLAC : Song::FileType::MPEG);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    song.set_art_embedded(true);
+    song.set_art_automatic(QUrl::fromLocalFile(shared_cover_filename));
+    if (!flac) song.set_art_manual(QUrl::fromLocalFile(mp3_cover_filename));
+    songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(songs);
+
+  ShowAllArtists();
+  QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+  ASSERT_EQ(2, albums->count());
+  AlbumItem *flac_album_item = static_cast<AlbumItem*>(albums->item(0));
+  AlbumItem *mp3_album_item = static_cast<AlbumItem*>(albums->item(1));
+  if (flac_album_item->urls.count() != 2) std::swap(flac_album_item, mp3_album_item);
+
+  SetContextMenuItems(QList<QListWidgetItem*>() << flac_album_item);
+  {
+    DeleteConfirmationAnswer answer(QDialogButtonBox::Yes);
+    DeleteCover();
+    EXPECT_EQ(QStringList() << shared_cover_filename, answer.files());
+  }
+
+  const auto has_embedded_cover = [this](const Song &song) {
+    QByteArray embedded_cover_data;
+    return tagger_client_->LoadCoverDataBlocking(song.url().toLocalFile(), embedded_cover_data).success() && !embedded_cover_data.isEmpty();
+  };
+  EXPECT_TRUE(QTest::qWaitFor([&songs, &has_embedded_cover]() { return !has_embedded_cover(songs.at(0)) && !has_embedded_cover(songs.at(1)); }, 10000));
+  QTest::qWait(200);
+  EXPECT_TRUE(has_embedded_cover(songs.at(2)));
+  EXPECT_FALSE(QFile::exists(shared_cover_filename));
+  EXPECT_TRUE(QFile::exists(mp3_cover_filename));
+
+  for (const int id : {1, 2}) {
+    const Song song = collection_backend_->GetSongById(id);
+    EXPECT_FALSE(song.art_embedded());
+    EXPECT_TRUE(song.art_automatic().isEmpty());
+  }
+  const Song mp3_song = collection_backend_->GetSongById(3);
+  EXPECT_TRUE(mp3_song.art_embedded());
+  EXPECT_TRUE(mp3_song.art_automatic().isEmpty());
+  EXPECT_EQ(QUrl::fromLocalFile(mp3_cover_filename), mp3_song.art_manual());
+
+  EXPECT_FALSE(ItemHasCover(flac_album_item));
+  EXPECT_TRUE(ItemHasCover(mp3_album_item));
+  EXPECT_TRUE(mp3_album_item->data(kRoleArtEmbedded).toBool());
+  EXPECT_TRUE(mp3_album_item->data(kRoleArtAutomatic).toUrl().isEmpty());
+  EXPECT_EQ(QUrl::fromLocalFile(mp3_cover_filename), mp3_album_item->data(kRoleArtManual).toUrl());
+
+}
+
 // Regression test: compilations are listed without an album artist, and searching for a cover and deleting the cover did nothing for them.
 TEST_F(AlbumCoverManagerTest, SearchAndDeleteCoverOfCompilation) {
 

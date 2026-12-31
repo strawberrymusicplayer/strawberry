@@ -116,7 +116,7 @@ class AlbumCoverChoiceController : public QWidget {
 
   void ClearCover(Song &song);
 
-  bool DeleteCover(Song &song, const bool unset = false, const ConfirmedCoverFiles &confirmed_files = ConfirmedCoverFiles());
+  bool DeleteCover(Song &song, const bool unset = false, const ConfirmedCoverFiles &confirmed_files = ConfirmedCoverFiles(), const QList<QUrl> &urls = QList<QUrl>());
 
   static QStringList CoverFilesOutsideCache(const SongList &songs);
 
@@ -173,6 +173,7 @@ class AlbumCoverChoiceController : public QWidget {
   static void UpdateManualArt(const SharedPtr<CollectionBackend> collection_backend, const Song &song, const QUrl &art_manual);
   static QString GetInitialPathForFileDialog(const Song &song, const QString &filename);
   void LoadCurrentAlbumCover(const Song &song);
+  void ClearDeletedAlbumCover(Song &song, const QList<QUrl> &urls, const QList<QUrl> &art_urls);
   bool SaveCoverDataToFile(const QString &filename, const QByteArray &image_data);
 
   static bool IsKnownImageExtension(const QString &suffix);

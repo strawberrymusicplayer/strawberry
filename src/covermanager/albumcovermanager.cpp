@@ -1035,7 +1035,7 @@ void AlbumCoverManager::DeleteCover() {
     AlbumItem *album_item = static_cast<AlbumItem*>(list_widget_items.value(i));
     Song song = songs.at(i);
     // The album keeps the cover when a cover file changed since the user was asked, or deleting it failed.
-    if (!album_cover_choice_controller_->DeleteCover(song, false, *confirmed_files)) continue;
+    if (!album_cover_choice_controller_->DeleteCover(song, false, *confirmed_files, album_item->urls)) continue;
     // The thumbnail of the removed cover could still be loading.
     CancelAlbumCoverLoading(album_item);
     album_item->setData(Role_CoverLoaded, true);
@@ -1043,9 +1043,30 @@ void AlbumCoverManager::DeleteCover() {
     album_item->setData(Role_ArtEmbedded, false);
     album_item->setData(Role_ArtManual, QUrl());
     album_item->setData(Role_ArtAutomatic, QUrl());
+    ClearDeletedCoverFiles(songs.at(i));
   }
 
   UpdateFilter();
+
+}
+
+// The album in another file type is listed as another album, it keeps its embedded cover, but the cover files can be the same.
+void AlbumCoverManager::ClearDeletedCoverFiles(const Song &song) {
+
+  const QList<QUrl> art_urls = QList<QUrl>() << song.art_automatic() << song.art_manual();
+  for (int i = 0; i < ui_->albums->count(); ++i) {
+    AlbumItem *album_item = static_cast<AlbumItem*>(ui_->albums->item(i));
+    const Song album_song = AlbumItemAsSong(album_item);
+    if (album_song.effective_albumartist() != song.effective_albumartist() || album_song.album() != song.album() || !album_song.IsOnSameDisc(song)) continue;
+    bool cleared = false;
+    for (const int role : {Role_ArtAutomatic, Role_ArtManual}) {
+      const QUrl art_url = album_item->data(role).toUrl();
+      if (art_url.isEmpty() || !art_urls.contains(art_url)) continue;
+      album_item->setData(role, QUrl());
+      cleared = true;
+    }
+    if (cleared) LoadAlbumCoverAsync(album_item);
+  }
 
 }
 

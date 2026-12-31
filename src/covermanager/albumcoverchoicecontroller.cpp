@@ -422,16 +422,28 @@ void AlbumCoverChoiceController::ClearCover(Song &song) {
 // Physically deletes associated album covers from disk.
 // The cover files outside the album cover cache directory are only deleted when they are in the confirmed files from ConfirmDeleteCover(), and unchanged since.
 // When a cover file changed, nothing of the cover is deleted, and false is returned.
-bool AlbumCoverChoiceController::DeleteCover(Song &song, const bool unset, const ConfirmedCoverFiles &confirmed_files) {
+// With the URLs of the files of an album listed in the album cover manager, the embedded cover is only removed from those files, the other songs of the album, like copies in another file type, are listed as another album, and keep it.
+bool AlbumCoverChoiceController::DeleteCover(Song &song, const bool unset, const ConfirmedCoverFiles &confirmed_files, const QList<QUrl> &urls) {
 
   if (!CanChangeAlbumCover(song)) return false;
 
   if (!CanDeleteCovers(SongList() << song, confirmed_files)) return false;
 
   if (song.art_embedded() && song.save_embedded_cover_supported()) {
-    SaveCoverEmbeddedToCollectionSongs(song, AlbumCoverImageResult());
+    if (urls.isEmpty()) {
+      SaveCoverEmbeddedToCollectionSongs(song, AlbumCoverImageResult());
+    }
+    else {
+      const QSet<QUrl> unique_urls(urls.begin(), urls.end());
+      for (const QUrl &url : unique_urls) {
+        Song file_song = song;
+        file_song.set_url(url);
+        SaveCoverEmbeddedToSong(file_song, QString(), QByteArray());
+      }
+    }
   }
 
+  const QList<QUrl> art_urls = QList<QUrl>() << song.art_automatic() << song.art_manual();
   bool success = true;
 
   if (DeleteCoverFile(song.source(), song.art_automatic(), confirmed_files)) {
@@ -450,7 +462,8 @@ bool AlbumCoverChoiceController::DeleteCover(Song &song, const bool unset, const
 
   if (success) {
     if (unset) UnsetCover(song);
-    else ClearCover(song);
+    else if (urls.isEmpty()) ClearCover(song);
+    else ClearDeletedAlbumCover(song, urls, art_urls);
   }
 
   return success;
@@ -877,6 +890,25 @@ void AlbumCoverChoiceController::ClearAlbumCoverForSong(Song &song) {
   }
 
   LoadCurrentAlbumCover(song);
+
+}
+
+void AlbumCoverChoiceController::ClearDeletedAlbumCover(Song &song, const QList<QUrl> &urls, const QList<QUrl> &art_urls) {
+
+  song.set_art_unset(false);
+  song.set_art_embedded(false);
+  song.clear_art_automatic();
+  song.clear_art_manual();
+
+  collection_backend_->ClearDeletedAlbumArtAsync(song.effective_albumartist(), song.album(), song.disc(), urls, art_urls);
+
+  // The current song can be another song of the album, also in another file type, then it only loses the deleted cover files.
+  Song current_song = current_albumcover_loader_->last_song();
+  if (!current_song.is_valid() || current_song.source() != Song::Source::Collection) return;
+  if (!urls.contains(current_song.url()) && (current_song.album() != song.album() || !current_song.IsOnSameDisc(song))) return;
+  if (CollectionBackend::ClearDeletedArt(current_song, urls, art_urls)) {
+    current_albumcover_loader_->LoadAlbumCover(current_song);
+  }
 
 }
 

@@ -451,6 +451,42 @@ TEST_F(AlbumCoverChoiceControllerTest, CoverIsEmbeddedInPlayingALACSong) {
 
 }
 
+// Deleting the cover of the files of an album in one file type only removes the deleted cover file from the current song, when it's a song of the album in another file type.
+TEST_F(AlbumCoverChoiceControllerTest, DeletingCoverOfFilesKeepsEmbeddedCoverOfCurrentSong) {
+
+  SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader = make_shared<CurrentAlbumCoverLoader>(albumcover_loader_);
+  AlbumCoverChoiceController controller;
+  controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader_, current_albumcover_loader, make_shared<CoverProviders>(), make_shared<StreamingServices>());
+
+  // The cover file doesn't exist, so nothing is deleted.
+  const QUrl cover_url = QUrl::fromLocalFile(u"/music/cover.jpg"_s);
+  Song flac_song(Song::Source::Collection);
+  flac_song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 1'000'000'000LL);
+  flac_song.set_url(QUrl::fromLocalFile(u"/music/song.flac"_s));
+  flac_song.set_filetype(Song::FileType::FLAC);
+  flac_song.set_art_automatic(cover_url);
+  Song mp3_song = flac_song;
+  mp3_song.set_url(QUrl::fromLocalFile(u"/music/song.mp3"_s));
+  mp3_song.set_filetype(Song::FileType::MPEG);
+  mp3_song.set_art_embedded(true);
+
+  current_albumcover_loader->LoadAlbumCover(mp3_song);
+  Song song = flac_song;
+  ASSERT_TRUE(controller.DeleteCover(song, false, ConfirmedCoverFiles(), QList<QUrl>() << flac_song.url()));
+  EXPECT_TRUE(current_albumcover_loader->last_song().art_embedded());
+  EXPECT_TRUE(current_albumcover_loader->last_song().art_automatic().isEmpty());
+
+  // A song in the files loses all of the cover.
+  flac_song.set_art_embedded(true);
+  current_albumcover_loader->LoadAlbumCover(flac_song);
+  song = flac_song;
+  song.set_art_embedded(false);
+  ASSERT_TRUE(controller.DeleteCover(song, false, ConfirmedCoverFiles(), QList<QUrl>() << flac_song.url()));
+  EXPECT_FALSE(current_albumcover_loader->last_song().art_embedded());
+  EXPECT_TRUE(current_albumcover_loader->last_song().art_automatic().isEmpty());
+
+}
+
 // Regression test: a cover result with only an image, like an image dropped on the cover, was saved as empty cover data, which removed the embedded cover instead of replacing it.
 TEST_F(AlbumCoverChoiceControllerTest, EmbeddingImageOnlyResultReplacesCover) {
 

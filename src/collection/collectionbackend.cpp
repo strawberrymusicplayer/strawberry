@@ -2318,6 +2318,68 @@ void CollectionBackend::ClearAlbumArt(const QString &effective_albumartist, cons
 
 }
 
+void CollectionBackend::ClearDeletedAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc, const QList<QUrl> &urls, const QList<QUrl> &art_urls) {
+
+  QMetaObject::invokeMethod(this, [this, effective_albumartist, album, disc, urls, art_urls]() { ClearDeletedAlbumArt(effective_albumartist, album, disc, urls, art_urls); }, Qt::QueuedConnection);
+
+}
+
+// Clears the art of the songs in the files the cover was deleted for, and the deleted cover files of the other songs of the album, like copies of the album in another file type, which keep their embedded cover.
+void CollectionBackend::ClearDeletedAlbumArt(const QString &effective_albumartist, const QString &album, const int disc, const QList<QUrl> &urls, const QList<QUrl> &art_urls) {
+
+  QMutexLocker l(db_->Mutex());
+  QSqlDatabase db(db_->Connect());
+
+  SongList songs;
+  const SongList album_songs = GetAlbumSongsForArtUpdate(db, effective_albumartist, album, disc);
+  for (Song song : album_songs) {
+    if (ClearDeletedArt(song, urls, art_urls)) songs << song;
+  }
+  if (songs.isEmpty()) return;
+
+  {
+    SqlQuery q(db);
+    q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = :art_embedded, art_automatic = :art_automatic, art_manual = :art_manual, art_unset = :art_unset WHERE ROWID = :id").arg(songs_table_));
+
+    ScopedTransaction transaction(&db);
+    if (!transaction.started()) return;
+    for (const Song &song : std::as_const(songs)) {
+      q.BindBoolValue(u":art_embedded"_s, song.art_embedded());
+      q.BindUrlValue(u":art_automatic"_s, song.art_automatic());
+      q.BindUrlValue(u":art_manual"_s, song.art_manual());
+      q.BindBoolValue(u":art_unset"_s, song.art_unset());
+      q.BindValue(u":id"_s, song.id());
+      if (!q.Exec()) {
+        db_->ReportErrors(q);
+        return;
+      }
+    }
+    if (!transaction.Commit()) return;
+  }
+
+  Q_EMIT SongsChanged(songs);
+
+}
+
+// Returns false when nothing of the art of the song was deleted.
+bool CollectionBackend::ClearDeletedArt(Song &song, const QList<QUrl> &urls, const QList<QUrl> &art_urls) {
+
+  const bool clear_all = urls.contains(song.url());
+  const bool clear_art_automatic = !song.art_automatic().isEmpty() && (clear_all || art_urls.contains(song.art_automatic()));
+  const bool clear_art_manual = !song.art_manual().isEmpty() && (clear_all || art_urls.contains(song.art_manual()));
+  if (!clear_art_automatic && !clear_art_manual && !(clear_all && (song.art_embedded() || song.art_unset()))) return false;
+
+  if (clear_art_automatic) song.clear_art_automatic();
+  if (clear_art_manual) song.clear_art_manual();
+  if (clear_all) {
+    song.set_art_embedded(false);
+    song.set_art_unset(false);
+  }
+
+  return true;
+
+}
+
 void CollectionBackend::ForceCompilation(const QString &album, const QStringList &artists, const QStringList &directories, const bool on) {
 
   QMutexLocker l(db_->Mutex());

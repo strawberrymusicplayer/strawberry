@@ -193,6 +193,7 @@ class AlbumCoverManager : public QMainWindow {
   void UnsetCover();
   void ClearCover();
   void DeleteCover();
+  void ClearDeletedCoverFiles(const Song &song);
   void ShowCover();
 
   void AlbumDoubleClicked(const QModelIndex &idx);
