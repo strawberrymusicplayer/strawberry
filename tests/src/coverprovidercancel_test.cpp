@@ -547,6 +547,59 @@ TEST_F(OpenTidalCoverProviderCancelTest, AlbumCoverReplyAfterCancelAddsNoRequest
 
 }
 
+// Regression test: the results were only reported when the search finished, so they were lost when the search reached the time limit.
+TEST_F(OpenTidalCoverProviderCancelTest, ResultsAreReportedBeforeSearchIsFinished) {
+
+  QSignalSpy results_spy(&*provider_, &CoverProvider::SearchResults);
+  QSignalSpy finished_spy(&*provider_, &CoverProvider::SearchFinished);
+
+  ASSERT_TRUE(provider_->StartSearch(u"Artist"_s, u"Album"_s, QString(), 1));
+  ASSERT_TRUE(network_->WaitForRequests(1));
+  network_->FinishReply(0, R"({"included": [{"id": "100", "type": "albums", "attributes": {"title": "Album"}}, {"id": "101", "type": "albums", "attributes": {"title": "Other"}}]})");
+  ASSERT_TRUE(network_->WaitForRequests(2));
+  network_->FinishReply(1, R"({"data": [{"id": "200", "type": "artworks"}]})");
+  ASSERT_TRUE(network_->WaitForRequests(3));
+  network_->FinishReply(2, R"({"data": {"attributes": {"files": [{"href": "https://localhost/1.jpg", "meta": {"width": 1280, "height": 1280}}]}}})");
+
+  EXPECT_EQ(0, finished_spy.count());
+  ASSERT_EQ(1, results_spy.count());
+  EXPECT_EQ(1, results_spy.first().first().toInt());
+  const CoverProviderSearchResults results = results_spy.first().last().value<CoverProviderSearchResults>();
+  ASSERT_EQ(1, results.count());
+  EXPECT_EQ(u"Album"_s, results.first().album);
+
+  // The last album has no artwork, the results already reported are not reported again.
+  ASSERT_TRUE(network_->WaitForRequests(4));
+  network_->FinishReply(3, R"({"data": []})");
+  EXPECT_EQ(1, results_spy.count());
+  ASSERT_EQ(1, finished_spy.count());
+  EXPECT_TRUE(finished_spy.first().last().value<CoverProviderSearchResults>().isEmpty());
+
+}
+
+// Regression test: all the requests of a search were sent before the requests of the next search, so the last searches could reach the time limit before any cover was found.
+TEST_F(OpenTidalCoverProviderCancelTest, SearchesTakeTurns) {
+
+  ASSERT_TRUE(provider_->StartSearch(u"First Artist"_s, u"First Album"_s, QString(), 1));
+  ASSERT_TRUE(provider_->StartSearch(u"Second Artist"_s, u"Second Album"_s, QString(), 2));
+  ASSERT_TRUE(network_->WaitForRequests(2));
+  network_->FinishReply(0, R"({"included": [{"id": "100", "type": "albums"}, {"id": "101", "type": "albums"}, {"id": "102", "type": "albums"}]})");
+  network_->FinishReply(1, R"({"included": [{"id": "200", "type": "albums"}, {"id": "201", "type": "albums"}, {"id": "202", "type": "albums"}]})");
+  ASSERT_TRUE(network_->WaitForRequests(3));
+
+  // A new search is sent before the remaining albums of the other searches.
+  ASSERT_TRUE(provider_->StartSearch(u"Third Artist"_s, u"Third Album"_s, QString(), 3));
+  ASSERT_TRUE(network_->WaitForRequests(8));
+
+  QStringList requests;
+  const QStringList paths = network_->Paths();
+  for (const QString &path : paths) {
+    requests << (path.contains(u"/albums/"_s) ? path.section(u'/', -3, -3) : path.section(u'/', -1));
+  }
+  EXPECT_EQ(u"searchResults searchResults 100 searchResults 200 101 201 102"_s, requests.join(u' ')) << requests.join(u' ').toStdString();
+
+}
+
 // The artwork reply for a canceled search doesn't report the results.
 TEST_F(OpenTidalCoverProviderCancelTest, ArtworkReplyAfterCancelIsNotReported) {
 
@@ -571,6 +624,7 @@ TEST_F(OpenTidalCoverProviderCancelTest, ArtworkReplyAfterCancelIsNotReported) {
 // A search which is not canceled still requests the album covers and artwork, and reports its results when they're received.
 TEST_F(OpenTidalCoverProviderCancelTest, SearchWithoutCancelIsFinished) {
 
+  QSignalSpy results_spy(&*provider_, &CoverProvider::SearchResults);
   QSignalSpy spy(&*provider_, &CoverProvider::SearchFinished);
 
   ASSERT_TRUE(provider_->StartSearch(u"Artist"_s, u"Album"_s, QString(), 1));
@@ -585,7 +639,9 @@ TEST_F(OpenTidalCoverProviderCancelTest, SearchWithoutCancelIsFinished) {
   ASSERT_TRUE(QTest::qWaitFor([&spy]() { return !spy.isEmpty(); }, 5000));
   ASSERT_EQ(1, spy.count());
   EXPECT_EQ(1, spy.first().value(0).toInt());
-  EXPECT_EQ(1, spy.first().value(1).value<CoverProviderSearchResults>().count());
+  ASSERT_EQ(1, results_spy.count());
+  EXPECT_EQ(1, results_spy.first().value(0).toInt());
+  EXPECT_EQ(1, results_spy.first().value(1).value<CoverProviderSearchResults>().count());
 
 }
 
