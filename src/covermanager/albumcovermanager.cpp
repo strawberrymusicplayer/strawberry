@@ -717,7 +717,7 @@ bool AlbumCoverManager::eventFilter(QObject *obj, QEvent *e) {
     }
 
     album_cover_choice_controller_->show_cover_action()->setEnabled(some_with_covers && context_menu_items_.size() == 1);
-    album_cover_choice_controller_->cover_to_file_action()->setEnabled(some_with_covers);
+    album_cover_choice_controller_->cover_to_file_action()->setEnabled(some_with_covers && context_menu_items_.size() == 1);
     album_cover_choice_controller_->cover_from_file_action()->setEnabled(context_menu_items_.size() == 1);
     album_cover_choice_controller_->cover_from_url_action()->setEnabled(context_menu_items_.size() == 1);
     album_cover_choice_controller_->search_for_cover_action()->setEnabled(cover_providers_->HasAnyProviders());

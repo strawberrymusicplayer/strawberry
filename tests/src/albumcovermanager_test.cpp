@@ -137,8 +137,8 @@ class AlbumCoverManagerTest : public ::testing::Test {
   qsizetype PendingThumbnailLoads() const { return cover_manager_->cover_loading_pending_.count(); }
   qsizetype RunningThumbnailLoads() const { return cover_manager_->cover_loading_tasks_.count(); }
 
-  // Opens the context menu for the selected albums, returns true when the cover can be fetched from it.
-  bool CanFetchFromContextMenu() {
+  // Opens the context menu for the selected albums, returns true when the action is in the menu and enabled.
+  bool IsEnabledInContextMenu(const QAction *action) {
     QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
     QContextMenuEvent e(QPoint(0, 0), albums->mapToGlobal(QPoint(0, 0)));
@@ -146,10 +146,13 @@ class AlbumCoverManagerTest : public ::testing::Test {
     QContextMenuEvent e(QContextMenuEvent::Mouse, QPoint(0, 0), albums->mapToGlobal(QPoint(0, 0)));
 #endif
     QCoreApplication::sendEvent(albums, &e);
-    const bool can_fetch = cover_manager_->context_menu_->isVisible() && cover_manager_->context_menu_->actions().contains(FetchAction()) && FetchAction()->isEnabled();
+    const bool enabled = cover_manager_->context_menu_->isVisible() && cover_manager_->context_menu_->actions().contains(action) && action->isEnabled();
     cover_manager_->context_menu_->close();
-    return can_fetch;
+    return enabled;
   }
+  bool CanFetchFromContextMenu() { return IsEnabledInContextMenu(FetchAction()); }
+  bool CanShowCoverFromContextMenu() { return IsEnabledInContextMenu(cover_manager_->album_cover_choice_controller_->show_cover_action()); }
+  bool CanSaveCoverToFileFromContextMenu() { return IsEnabledInContextMenu(cover_manager_->album_cover_choice_controller_->cover_to_file_action()); }
   QAction *FetchAction() const { return cover_manager_->findChild<QAction*>(u"action_fetch"_s); }
   // The provider is only added, nothing is sent.
   void AddCoverProvider() { cover_manager_->cover_providers_->AddProvider(new MusicbrainzCoverProvider(make_shared<NetworkAccessManager>(), &*cover_manager_->cover_providers_)); }
@@ -527,6 +530,31 @@ TEST_F(AlbumCoverManagerTest, FetchFromContextMenu) {
   EXPECT_TRUE(CanFetchFromContextMenu());
   StartExport();
   EXPECT_FALSE(CanFetchFromContextMenu());
+
+}
+
+// Regression test: saving the cover to disk was enabled with several albums selected, but did nothing, since it only saves the cover of a single album.
+TEST_F(AlbumCoverManagerTest, SaveCoverToFileIsOnlyEnabledForSingleAlbum) {
+
+  AlbumItem *album_item1 = AddAlbum();
+  AlbumItem *album_item2 = AddAlbum();
+  AlbumItem *no_cover_album_item = AddAlbum();
+  for (AlbumItem *album_item : {album_item1, album_item2}) {
+    album_item->setData(kRoleArtManual, QUrl::fromLocalFile(u"/covers/manual.jpg"_s));
+  }
+
+  album_item1->setSelected(true);
+  EXPECT_TRUE(CanSaveCoverToFileFromContextMenu());
+  EXPECT_TRUE(CanShowCoverFromContextMenu());
+
+  album_item2->setSelected(true);
+  EXPECT_FALSE(CanSaveCoverToFileFromContextMenu());
+  EXPECT_FALSE(CanShowCoverFromContextMenu());
+
+  album_item1->setSelected(false);
+  album_item2->setSelected(false);
+  no_cover_album_item->setSelected(true);
+  EXPECT_FALSE(CanSaveCoverToFileFromContextMenu());
 
 }
 
