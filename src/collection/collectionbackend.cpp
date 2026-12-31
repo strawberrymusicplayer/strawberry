@@ -2113,8 +2113,9 @@ void CollectionBackend::UpdateEmbeddedAlbumArt(const QString &effective_albumart
   {
     SqlQuery q(db);
     // Removing the embedded cover keeps art_unset, since deleting and unsetting a cover removes the embedded cover after the cover is unset.
+    // A new embedded cover replaces the manual cover, which would otherwise still be shown.
     if (art_embedded) {
-      q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = :art_embedded, art_unset = 0 WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist, disc)));
+      q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = :art_embedded, art_manual = '', art_unset = 0 WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist, disc)));
     }
     else {
       q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = :art_embedded WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist, disc)));
@@ -2161,9 +2162,9 @@ void CollectionBackend::UpdateEmbeddedAlbumArtByUrls(const QList<QUrl> &urls, co
 
   {
     SqlQuery q(db);
-    // Removing the embedded cover keeps art_unset, like in UpdateEmbeddedAlbumArt().
+    // Removing the embedded cover keeps art_unset, and a new embedded cover replaces the manual cover, like in UpdateEmbeddedAlbumArt().
     if (art_embedded) {
-      q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = 1, art_unset = 0 WHERE ROWID = :id").arg(songs_table_));
+      q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = 1, art_manual = '', art_unset = 0 WHERE ROWID = :id").arg(songs_table_));
     }
     else {
       q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = 0 WHERE ROWID = :id").arg(songs_table_));
@@ -2185,6 +2186,7 @@ void CollectionBackend::UpdateEmbeddedAlbumArtByUrls(const QList<QUrl> &urls, co
   for (Song &song : songs) {
     song.set_art_embedded(art_embedded);
     if (art_embedded) {
+      song.clear_art_manual();
       song.set_art_unset(false);
     }
   }

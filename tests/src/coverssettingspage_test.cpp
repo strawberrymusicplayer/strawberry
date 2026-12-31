@@ -68,7 +68,7 @@ class CoversSettingsPageTest : public ::testing::Test {
 TEST_F(CoversSettingsPageTest, DefaultCoverTypesAreTheSameAfterSaving) {
 
   const AlbumCoverLoaderOptions::Types default_types = AlbumCoverLoaderOptions::LoadTypes();
-  EXPECT_EQ(AlbumCoverLoaderOptions::Types() << AlbumCoverLoaderOptions::Type::Unset << AlbumCoverLoaderOptions::Type::Manual << AlbumCoverLoaderOptions::Type::Automatic << AlbumCoverLoaderOptions::Type::Embedded, default_types);
+  EXPECT_EQ(AlbumCoverLoaderOptions::Types() << AlbumCoverLoaderOptions::Type::Unset << AlbumCoverLoaderOptions::Type::Manual << AlbumCoverLoaderOptions::Type::Embedded << AlbumCoverLoaderOptions::Type::Automatic, default_types);
 
   ASSERT_FALSE(HasSavedTypes());
   AcceptSettings();

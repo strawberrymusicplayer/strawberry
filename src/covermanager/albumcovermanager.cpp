@@ -1588,6 +1588,10 @@ void AlbumCoverManager::SaveEmbeddedCoverFinished(TaggerReplyPtr reply, const qu
   if (!album_item) return;
   album_item->setData(Role_ArtEmbedded, finished_cover_save.art_embedded);
   if (finished_cover_save.art_embedded) {
+    // The cover listed for the album is the cover of its first song, which keeps the manual cover when saving to its file failed.
+    if (finished_cover_save.saved_urls.contains(album_item->urls.constFirst())) {
+      album_item->setData(Role_ArtManual, QUrl());
+    }
     album_item->setData(Role_ArtUnset, false);
   }
   LoadAlbumCoverAsync(album_item);

@@ -34,8 +34,9 @@ AlbumCoverLoaderOptions::AlbumCoverLoaderOptions(const Options _options, const Q
       types(_types) {}
 
 // The cover types in the order they are used when the user has not changed it, a cover set by the user is used before a cover in the files.
+// An embedded cover is used before a cover file in the directory of the song, otherwise a new cover which is embedded would not be shown when the directory has a cover file.
 QStringList AlbumCoverLoaderOptions::DefaultTypes() {
-  return QStringList() << u"art_unset"_s << u"art_manual"_s << u"art_automatic"_s << u"art_embedded"_s;
+  return QStringList() << u"art_unset"_s << u"art_manual"_s << u"art_embedded"_s << u"art_automatic"_s;
 }
 
 AlbumCoverLoaderOptions::Types AlbumCoverLoaderOptions::LoadTypes() {

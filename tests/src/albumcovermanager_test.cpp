@@ -2644,4 +2644,24 @@ TEST_F(AlbumCoverManagerTest, CoverRemovedWhileEmbeddingStaysRemoved) {
 
 }
 
+// The cover listed for the album is the cover of its first song, so the manual cover is only replaced when the cover was saved to that file.
+TEST_F(AlbumCoverManagerTest, EmbeddedCoverReplacesManualCoverInList) {
+
+  const QUrl cover_url = QUrl::fromLocalFile(u"/covers/cover.jpg"_s);
+  const QList<QUrl> urls = QList<QUrl>() << QUrl::fromLocalFile(u"/tmp/1.flac"_s) << QUrl::fromLocalFile(u"/tmp/2.flac"_s);
+  for (const bool first_saved : {true, false}) {
+    SCOPED_TRACE(first_saved);
+    AlbumItem *album_item = AddAlbum();
+    SetAlbum(album_item, u"Album"_s, Song::FileType::FLAC, urls.first());
+    album_item->urls = urls;
+    SetArtManual(album_item, cover_url);
+
+    const quint64 id = StartEmbeddedCoverSave(album_item);
+    FinishEmbeddedCoverSave(id, urls.first(), first_saved);
+    FinishEmbeddedCoverSave(id, urls.last(), true);
+    EXPECT_EQ(first_saved ? QUrl() : cover_url, album_item->data(kRoleArtManual).toUrl());
+  }
+
+}
+
 }  // namespace

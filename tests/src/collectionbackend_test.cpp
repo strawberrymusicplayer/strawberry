@@ -2872,8 +2872,9 @@ TEST_F(CollectionBackendTest, AlbumArtIsUpdatedForDisc) {
     // The disc number 0 is the same as no disc number.
     const int disc = std::max(0, discs.at(i));
     QSignalSpy changed_spy(&*backend_, &CollectionBackend::SongsChanged);
-    backend_->UpdateManualAlbumArt(u"Artist"_s, u"Album"_s, disc, cover_url);
+    // A new embedded cover replaces the manual cover, so the manual cover is set last.
     backend_->UpdateEmbeddedAlbumArt(u"Artist"_s, u"Album"_s, disc, true);
+    backend_->UpdateManualAlbumArt(u"Artist"_s, u"Album"_s, disc, cover_url);
     for (int j = 0; j < discs.count(); ++j) {
       const Song song = backend_->GetSongById(j + 1);
       EXPECT_EQ(i == j, song.art_manual() == cover_url) << i << " " << j;
@@ -2945,6 +2946,46 @@ TEST_F(CollectionBackendTest, UpdateEmbeddedAlbumArtByUrlsOnlyUpdatesThoseSongs)
   backend_->UpdateEmbeddedAlbumArtByUrls(QList<QUrl>() << QUrl::fromLocalFile(u"/tmp/1.flac"_s), false);
   EXPECT_FALSE(backend_->GetSongById(1).art_embedded());
   EXPECT_TRUE(backend_->GetSongById(1).art_unset());
+
+}
+
+// Regression test: the manual cover was kept when another cover was embedded, so it was still shown instead of the new cover.
+TEST_F(CollectionBackendTest, NewEmbeddedCoverReplacesManualCover) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+
+  const QUrl cover_url = QUrl::fromLocalFile(u"/covers/cover.jpg"_s);
+  SongList songs;
+  for (int i = 1; i <= 2; ++i) {
+    Song song = MakeDummySong(1);
+    song.set_title(QStringLiteral("Title %1").arg(i));
+    song.set_artist(u"Artist"_s);
+    song.set_album(u"Album"_s);
+    song.set_art_manual(cover_url);
+    song.set_url(QUrl::fromLocalFile(QStringLiteral("/tmp/%1.mp3").arg(i)));
+    songs << song;
+  }
+  backend_->AddOrUpdateSongs(songs);
+
+  // Removing an embedded cover keeps the manual cover.
+  const QList<QUrl> urls = QList<QUrl>() << songs.first().url();
+  backend_->UpdateEmbeddedAlbumArtByUrls(urls, false);
+  backend_->UpdateEmbeddedAlbumArt(u"Artist"_s, u"Album"_s, -1, false);
+  EXPECT_EQ(cover_url, backend_->GetSongById(1).art_manual());
+  EXPECT_EQ(cover_url, backend_->GetSongById(2).art_manual());
+
+  // Only the songs in the files the cover was saved to are changed.
+  QSignalSpy changed_spy(&*backend_, &CollectionBackend::SongsChanged);
+  backend_->UpdateEmbeddedAlbumArtByUrls(urls, true);
+  ASSERT_EQ(1, changed_spy.count());
+  const SongList changed_songs = changed_spy.first().first().value<SongList>();
+  ASSERT_EQ(1, changed_songs.count());
+  EXPECT_TRUE(changed_songs.first().art_manual().isEmpty());
+  EXPECT_TRUE(backend_->GetSongById(1).art_manual().isEmpty());
+  EXPECT_EQ(cover_url, backend_->GetSongById(2).art_manual());
+
+  backend_->UpdateEmbeddedAlbumArt(u"Artist"_s, u"Album"_s, -1, true);
+  EXPECT_TRUE(backend_->GetSongById(2).art_manual().isEmpty());
 
 }
 

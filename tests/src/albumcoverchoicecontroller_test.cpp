@@ -92,6 +92,7 @@
 #include "core/settings.h"
 #include "constants/coverssettings.h"
 #include "utilities/coveroptions.h"
+#include "utilities/coverutils.h"
 #include "covermanager/albumcoverimageresult.h"
 #include "covermanager/albumcoverimageresult.h"
 #include "covermanager/confirmedcoverfiles.h"
@@ -2006,6 +2007,100 @@ TEST_F(AlbumCoverChoiceControllerTest, CoverRemovedWhileEmbeddingStaysRemoved) {
         EXPECT_EQ(unset, collection_song.art_unset());
       }
     }
+  }
+
+}
+
+// Regression test: when a new cover was embedded, the existing cover set by the user, or the cover file in the directory of the song, was still shown instead of the new cover.
+TEST_F(AlbumCoverChoiceControllerTest, NewEmbeddedCoverIsShown) {
+
+  enum class ExistingCover {
+    Manual,
+    ManualInCache,
+    Automatic,
+    ManualSavingFails
+  };
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  collection_backend_->AddDirectory(temp_dir.path());
+  const QByteArray blue_image_data = ImageUtils::SaveImageToJpegData(CreateImage(Qt::blue));
+  ASSERT_FALSE(blue_image_data.isEmpty());
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  const QString image_cache_dir = Song::ImageCacheDir(Song::Source::Collection);
+  ASSERT_TRUE(QDir().mkpath(image_cache_dir));
+
+  for (const ExistingCover existing_cover : {ExistingCover::Manual, ExistingCover::ManualInCache, ExistingCover::Automatic, ExistingCover::ManualSavingFails}) {
+    SCOPED_TRACE(static_cast<int>(existing_cover));
+    const QString name = u"existing%1"_s.arg(static_cast<int>(existing_cover));
+    const QString filename = temp_dir.filePath(name + u".mp3"_s);
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
+    ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+
+    QString cover_filename = temp_dir.filePath(name + u".jpg"_s);
+    if (existing_cover == ExistingCover::ManualInCache) {
+      cover_filename = image_cache_dir + u'/' + QString::fromLatin1(CoverUtils::Sha1CoverHash(u"Artist"_s, name, -1).toHex()) + u".jpg"_s;
+    }
+    ASSERT_TRUE(CreateImage(Qt::red).save(cover_filename, "JPG"));
+    const QScopeGuard remove_cover([&cover_filename]() { QFile::remove(cover_filename); });
+
+    Song song(Song::Source::LocalFile);
+    ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
+    song.set_source(Song::Source::Collection);
+    song.set_directory_id(1);
+    song.set_artist(u"Artist"_s);
+    song.set_albumartist(QString());
+    song.set_album(name);
+    song.set_disc(-1);
+    song.set_art_embedded(false);
+    if (existing_cover == ExistingCover::Automatic) {
+      song.set_art_automatic(QUrl::fromLocalFile(cover_filename));
+    }
+    else {
+      song.set_art_manual(QUrl::fromLocalFile(cover_filename));
+    }
+    collection_backend_->AddOrUpdateSongs(SongList() << song);
+    song = collection_backend_->GetSongsByUrl(song.url()).value(0);
+    ASSERT_TRUE(song.is_valid());
+
+    SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader = make_shared<CurrentAlbumCoverLoader>(albumcover_loader);
+    QColor shown_color;
+    QObject::connect(&*current_albumcover_loader, &CurrentAlbumCoverLoader::AlbumCoverLoaded, &*current_albumcover_loader, [&shown_color](const Song &loaded_song, const AlbumCoverLoaderResult &result) {
+      Q_UNUSED(loaded_song);
+      if (!result.album_cover.image.isNull()) shown_color = result.album_cover.image.pixelColor(result.album_cover.image.rect().center());
+    });
+    const auto is_red = [&shown_color]() { return shown_color.isValid() && shown_color.red() > 200 && shown_color.blue() < 50; };
+    const auto is_blue = [&shown_color]() { return shown_color.isValid() && shown_color.blue() > 200 && shown_color.red() < 50; };
+    current_albumcover_loader->LoadAlbumCover(song);
+    ASSERT_TRUE(WaitFor(is_red));
+
+    AlbumCoverChoiceController controller;
+    controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, current_albumcover_loader, make_shared<CoverProviders>(), make_shared<StreamingServices>());
+    QSignalSpy spy_embedded_cover_saved(&controller, &AlbumCoverChoiceController::EmbeddedCoverSaved);
+    if (existing_cover == ExistingCover::ManualSavingFails) {
+      controller.SaveCoverEmbeddedToSong(song, temp_dir.filePath(u"missing.jpg"_s), QByteArray());
+    }
+    else {
+      controller.SaveCoverEmbeddedToSong(song, QString(), blue_image_data, u"image/jpeg"_s);
+    }
+    ASSERT_TRUE(WaitFor([&spy_embedded_cover_saved]() { return spy_embedded_cover_saved.count() == 1; }));
+
+    if (existing_cover == ExistingCover::ManualSavingFails) {
+      EXPECT_FALSE(spy_embedded_cover_saved.first().at(1).toBool());
+      EXPECT_EQ(song.art_manual(), current_albumcover_loader->last_song().art_manual());
+      EXPECT_EQ(song.art_manual(), collection_backend_->GetSongsByUrl(song.url()).value(0).art_manual());
+      continue;
+    }
+
+    // The cover of the current song is loaded again.
+    EXPECT_TRUE(WaitFor(is_blue, 3000));
+
+    // The song is played again, it's read from the collection.
+    ASSERT_TRUE(WaitFor([this, &song]() { return collection_backend_->GetSongsByUrl(song.url()).value(0).art_embedded(); }));
+    shown_color = QColor();
+    current_albumcover_loader->LoadAlbumCover(collection_backend_->GetSongsByUrl(song.url()).value(0));
+    ASSERT_TRUE(WaitFor([&shown_color]() { return shown_color.isValid(); }));
+    EXPECT_TRUE(is_blue());
   }
 
 }

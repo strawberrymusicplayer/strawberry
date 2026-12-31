@@ -308,6 +308,28 @@ TEST(SongTest, InitArtManualFindsCoverOfCompilation) {
 
 }
 
+// The cover in the cache can have been replaced by the embedded cover.
+TEST(SongTest, InitArtManualKeepsEmbeddedCover) {
+
+  const QString image_cache_dir = Song::ImageCacheDir(Song::Source::LocalFile);
+  ASSERT_TRUE(QDir().mkpath(image_cache_dir));
+  QFile file(image_cache_dir + u"/"_s + QString::fromLatin1(CoverUtils::Sha1CoverHash(u"Artist"_s, u"Embedded Album"_s, -1).toHex()) + u".jpg"_s);
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  file.close();
+
+  for (const bool art_embedded : {false, true}) {
+    Song song(Song::Source::LocalFile);
+    song.set_artist(u"Artist"_s);
+    song.set_album(u"Embedded Album"_s);
+    song.set_art_embedded(art_embedded);
+    song.InitArtManual();
+    EXPECT_EQ(art_embedded ? QUrl() : QUrl::fromLocalFile(file.fileName()), song.art_manual());
+  }
+
+  EXPECT_TRUE(file.remove());
+
+}
+
 TEST(SongTest, ColumnIndexIsTheIndexInTheColumnList) {
 
   for (qsizetype i = 0; i < Song::kRowIdColumns.count(); ++i) {

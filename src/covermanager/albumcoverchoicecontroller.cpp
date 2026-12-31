@@ -849,7 +849,7 @@ void AlbumCoverChoiceController::AlbumCoverFetched(const quint64 id, const Album
 
 }
 
-// Saves the chosen cover as manual cover path of this song in collection.
+// Sets whether the song has an embedded cover, a new embedded cover replaces the manual cover of the song.
 void AlbumCoverChoiceController::SaveArtEmbeddedToSong(Song &song, const bool art_embedded, const QList<QUrl> &urls) {
 
   if (!song.is_valid()) return;
@@ -857,6 +857,7 @@ void AlbumCoverChoiceController::SaveArtEmbeddedToSong(Song &song, const bool ar
   song.set_art_embedded(art_embedded);
   // Removing the embedded cover when the cover is unset should not reset art_unset.
   if (art_embedded) {
+    song.clear_art_manual();
     song.set_art_unset(false);
   }
 
@@ -878,6 +879,7 @@ void AlbumCoverChoiceController::SaveArtEmbeddedToSong(Song &song, const bool ar
   if (!art_embedded && !current_song.art_embedded()) return;
   current_song.set_art_embedded(art_embedded);
   if (art_embedded) {
+    current_song.clear_art_manual();
     current_song.set_art_unset(false);
   }
   current_albumcover_loader_->LoadAlbumCover(current_song);
