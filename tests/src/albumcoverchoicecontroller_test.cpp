@@ -630,7 +630,7 @@ TEST_F(AlbumCoverChoiceControllerTest, EmbeddingCoverSavesToCompilationSongs) {
     song.set_directory_id(1);
     song.set_title(u"Title %1"_s.arg(i));
     song.set_artist(u"Artist %1"_s.arg(i));
-    song.set_albumartist(u"Various Artists"_s);
+    song.set_albumartist(QString());
     song.set_album(u"Compilation"_s);
     song.set_compilation(true);
     song.set_art_embedded(false);
@@ -1867,6 +1867,70 @@ TEST_F(AlbumCoverChoiceControllerTest, CoverIsSavedAsJpegWithHighQuality) {
   ASSERT_TRUE(WaitFor([this, &filename, &embedded_image]() { return tagger_client_->LoadCoverImageBlocking(filename, embedded_image).success() && !embedded_image.isNull(); }));
   ASSERT_EQ(image.size(), embedded_image.size());
   EXPECT_GT(qRed(embedded_image.pixel(32, 32)), 230);
+
+}
+
+// Regression test: the cover of a compilation was searched for once for each artist, and saved to the same file as the cover of an album by that artist with the same name.
+TEST_F(AlbumCoverChoiceControllerTest, CompilationSongsShareCover) {
+
+  AlbumCoverChoiceController controller;
+  controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader_, make_shared<CurrentAlbumCoverLoader>(albumcover_loader_), make_shared<CoverProviders>(), make_shared<StreamingServices>());
+
+  const auto create_song = [](const QString &artist, const QString &albumartist, const bool compilation) {
+    Song song(Song::Source::Collection);
+    song.Init(u"Title"_s, artist, u"Hits"_s, 1'000'000'000LL);
+    song.set_albumartist(albumartist);
+    song.set_compilation(compilation);
+    song.set_url(QUrl::fromLocalFile(u"/music/"_s + artist + (compilation ? u"-compilation.flac"_s : u".flac"_s)));
+    return song;
+  };
+  const Song first_song = create_song(u"First"_s, QString(), true);
+  const Song second_song = create_song(u"Second"_s, QString(), true);
+  const Song album_song = create_song(u"Second"_s, QString(), false);
+
+  EXPECT_EQ(controller.CoverFilePath(first_song, QUrl()), controller.CoverFilePath(second_song, QUrl()));
+  EXPECT_NE(controller.CoverFilePath(second_song, QUrl()), controller.CoverFilePath(album_song, QUrl()));
+  // The album artist is still used when the compilation has one.
+  EXPECT_EQ(controller.CoverFilePath(create_song(u"First"_s, u"Various Artists"_s, true), QUrl()), controller.CoverFilePath(create_song(u"Second"_s, u"Various Artists"_s, true), QUrl()));
+  EXPECT_NE(controller.CoverFilePath(first_song, QUrl()), controller.CoverFilePath(create_song(u"First"_s, u"Various Artists"_s, true), QUrl()));
+
+  const quint64 id = controller.SearchCoverAutomatically(first_song);
+  EXPECT_EQ(id, controller.SearchCoverAutomatically(second_song));
+  EXPECT_NE(id, controller.SearchCoverAutomatically(album_song));
+
+  // Songs without an album are not part of a compilation, songs with the same title have their own covers.
+  Song first_song_without_album = first_song;
+  first_song_without_album.set_album(QString());
+  Song second_song_without_album = second_song;
+  second_song_without_album.set_album(QString());
+  EXPECT_NE(controller.CoverFilePath(first_song_without_album, QUrl()), controller.CoverFilePath(second_song_without_album, QUrl()));
+  EXPECT_NE(controller.SearchCoverAutomatically(first_song_without_album), controller.SearchCoverAutomatically(second_song_without_album));
+
+}
+
+// The album is detected as a compilation after scanning, the current song can already be playing then.
+TEST_F(AlbumCoverChoiceControllerTest, UnsettingCoverUsesCompilationDetectedForCurrentSong) {
+
+  SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader = make_shared<CurrentAlbumCoverLoader>(albumcover_loader_);
+  AlbumCoverChoiceController controller;
+  controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader_, current_albumcover_loader, make_shared<CoverProviders>(), make_shared<StreamingServices>());
+
+  Song current_song(Song::Source::Collection);
+  current_song.Init(u"Title"_s, u"First"_s, u"Hits"_s, 1'000'000'000LL);
+  current_song.set_url(QUrl::fromLocalFile(u"/music/1.flac"_s));
+  current_albumcover_loader->LoadAlbumCover(current_song);
+
+  Song other_song = current_song;
+  other_song.set_artist(u"Second"_s);
+  other_song.set_url(QUrl::fromLocalFile(u"/music/2.flac"_s));
+  other_song.set_compilation_detected(true);
+  controller.UnsetCover(other_song);
+  EXPECT_FALSE(current_albumcover_loader->last_song().art_unset());
+
+  current_song.set_compilation_detected(true);
+  current_albumcover_loader->SongMetadataChanged(current_song);
+  controller.UnsetCover(other_song);
+  EXPECT_TRUE(current_albumcover_loader->last_song().art_unset());
 
 }
 

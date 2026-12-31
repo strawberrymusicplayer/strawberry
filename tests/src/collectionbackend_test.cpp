@@ -1069,7 +1069,7 @@ TEST_F(SingleSong, GetAlbumSongsIncludesCompilation) {
   AddDummySong();
   if (HasFatalFailure()) return;
 
-  const SongList songs = backend_->GetAlbumSongs(song_.effective_albumartist(), u"Album"_s);
+  const SongList songs = backend_->GetAlbumSongs(song_.collection_albumartist(), u"Album"_s);
   ASSERT_EQ(1, songs.size());
   EXPECT_TRUE(songs[0].is_compilation());
 
@@ -2806,6 +2806,35 @@ TEST_F(CollectionBackendTest, AlbumArtOfAlbumsWithoutAlbumArtist) {
   backend_->UpdateManualAlbumArt(QString(), u"No Artist"_s, -1, cover_url);
   EXPECT_EQ(cover_url, backend_->GetSongById(4).art_manual());
   EXPECT_TRUE(backend_->GetSongById(3).art_manual().isEmpty());
+
+}
+
+// Regression test: changing the cover of an album also changed it for the song of a compilation with the same name by the same artist.
+TEST_F(CollectionBackendTest, AlbumArtOfAlbumIsNotUpdatedForCompilation) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+
+  SongList songs;
+  for (int i = 1; i <= 2; ++i) {
+    Song song = MakeDummySong(1);
+    song.set_artist(u"Artist"_s);
+    song.set_album(u"Album"_s);
+    song.set_compilation(i == 2);
+    song.set_url(QUrl::fromLocalFile(QStringLiteral("/tmp/%1.flac").arg(i)));
+    songs << song;
+  }
+  backend_->AddOrUpdateSongs(songs);
+  EXPECT_EQ(1, backend_->GetAlbumSongs(u"Artist"_s, u"Album"_s).count());
+  EXPECT_EQ(1, backend_->GetAlbumDiscSongs(u"Artist"_s, u"Album"_s, -1).count());
+
+  const QUrl cover_url = QUrl::fromLocalFile(u"/tmp/cover.jpg"_s);
+  backend_->UpdateManualAlbumArt(u"Artist"_s, u"Album"_s, -1, cover_url);
+  EXPECT_EQ(cover_url, backend_->GetSongById(1).art_manual());
+  EXPECT_TRUE(backend_->GetSongById(2).art_manual().isEmpty());
+
+  backend_->UnsetAlbumArt(u"Artist"_s, u"Album"_s, -1);
+  EXPECT_TRUE(backend_->GetSongById(1).art_unset());
+  EXPECT_FALSE(backend_->GetSongById(2).art_unset());
 
 }
 

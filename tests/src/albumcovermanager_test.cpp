@@ -2524,4 +2524,61 @@ TEST_F(AlbumCoverManagerTest, OverwrittenCoverFileIsLoadedAgain) {
 
 }
 
+// Regression test: changing the cover of a song of a compilation without an album artist, like the current song, only changed the songs of the compilation with the same artist, and also another album by that artist with the same name.
+TEST_F(AlbumCoverManagerTest, CoverOfCompilationSongIsChangedForCompilation) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  collection_backend_->AddDirectory(temp_dir.path());
+  // Two songs of a compilation, and an album by the artist of the second song.
+  const QStringList artists = QStringList() << u"First Artist"_s << u"Second Artist"_s << u"Second Artist"_s;
+  SongList songs;
+  for (int i = 0; i < artists.count(); ++i) {
+    Song song(Song::Source::Collection);
+    song.Init(u"Title"_s, artists.at(i), u"Compilation Cover Hits"_s, 1'000'000'000LL);
+    song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"%1.flac"_s.arg(i))));
+    song.set_filetype(Song::FileType::FLAC);
+    song.set_directory_id(1);
+    song.set_compilation(i < 2);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(songs);
+  ShowAllArtists();
+  EXPECT_EQ(u"2"_s, AlbumsWithoutCover());
+
+  AlbumCoverChoiceController *controller = cover_manager_->findChild<AlbumCoverChoiceController*>();
+  ASSERT_NE(nullptr, controller);
+  const QUrl cover_url = QUrl::fromLocalFile(temp_dir.filePath(u"cover.png"_s));
+  const QUrl album_cover_url = QUrl::fromLocalFile(temp_dir.filePath(u"album.png"_s));
+
+  Song compilation_song = collection_backend_->GetSongById(2);
+  ASSERT_TRUE(compilation_song.is_compilation());
+  controller->SaveArtManualToSong(compilation_song, cover_url);
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return AlbumsWithoutCover() == u"1"_s; }));
+  EXPECT_EQ(cover_url, collection_backend_->GetSongById(1).art_manual());
+  EXPECT_EQ(cover_url, collection_backend_->GetSongById(2).art_manual());
+  EXPECT_TRUE(collection_backend_->GetSongById(3).art_manual().isEmpty());
+
+  Song album_song = collection_backend_->GetSongById(3);
+  controller->SaveArtManualToSong(album_song, album_cover_url);
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return AlbumsWithoutCover() == u"0"_s; }));
+  EXPECT_EQ(cover_url, collection_backend_->GetSongById(1).art_manual());
+  EXPECT_EQ(cover_url, collection_backend_->GetSongById(2).art_manual());
+  EXPECT_EQ(album_cover_url, collection_backend_->GetSongById(3).art_manual());
+
+  controller->UnsetAlbumCoverForSong(compilation_song);
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return collection_backend_->GetSongById(1).art_unset(); }));
+  EXPECT_TRUE(collection_backend_->GetSongById(2).art_unset());
+  EXPECT_FALSE(collection_backend_->GetSongById(3).art_unset());
+
+  controller->ClearAlbumCoverForSong(compilation_song);
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return !collection_backend_->GetSongById(1).art_unset(); }));
+  EXPECT_FALSE(collection_backend_->GetSongById(2).art_unset());
+  EXPECT_EQ(album_cover_url, collection_backend_->GetSongById(3).art_manual());
+
+}
+
 }  // namespace

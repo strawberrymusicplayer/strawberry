@@ -1731,4 +1731,62 @@ TEST_F(SongEditorTest, TagEditorEmbedsCoverFileDeletedForAnotherAlbum) {
 
 }
 
+// Regression test: a new cover for a song of a compilation was only set for the other songs of the compilation with the same artist, and also for another album by that artist with the same name.
+TEST_F(SongEditorTest, TagEditorSetsCoverForCompilation) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  // Two songs of a compilation, and an album by the artist of the first song.
+  const QStringList artists = QStringList() << u"First"_s << u"Second"_s << u"First"_s;
+  SongList songs;
+  for (int i = 0; i < artists.count(); ++i) {
+    Song song = CreateSong(temp_dir, u"%1.mp3"_s.arg(i));
+    ASSERT_TRUE(song.IsEditable());
+    song.set_source(Song::Source::Collection);
+    song.set_artist(artists.at(i));
+    song.set_albumartist(QString());
+    song.set_album(u"Hits"_s);
+    song.set_compilation(i < 2);
+    song.set_id(i + 1);
+    song.set_directory_id(1);
+    songs << song;
+    // The tags are read from the file again.
+    ASSERT_TRUE(tagger_client_->WriteFileBlocking(song.url().toLocalFile(), song, TaggerClient::SaveOption::Tags, SaveTagCoverData()).success());
+  }
+
+  SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+  TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+  ASSERT_TRUE(editor.SetSongs(songs));
+  ASSERT_TRUE(WaitFor([&editor, &songs]() { return editor.songs().count() == songs.count(); }));
+  QListWidget *song_list = nullptr;
+  const QList<QListWidget*> song_lists = editor.findChildren<QListWidget*>(u"song_list"_s);
+  for (QListWidget *list : song_lists) {
+    if (list->window() == &editor) song_list = list;
+  }
+  ASSERT_NE(nullptr, song_list);
+  QCheckBox *checkbox_embedded_cover = editor.findChild<QCheckBox*>(u"checkbox_embedded_cover"_s);
+  ASSERT_NE(nullptr, checkbox_embedded_cover);
+  ASSERT_TRUE(editor.songs().value(0).is_compilation());
+  ASSERT_FALSE(editor.songs().value(2).is_compilation());
+
+  song_list->clearSelection();
+  song_list->item(0)->setSelected(true);
+  QImage cover(30, 20, QImage::Format_RGB32);
+  cover.fill(Qt::blue);
+  ASSERT_NO_FATAL_FAILURE(DropImageOnCover(&editor, cover));
+  checkbox_embedded_cover->setChecked(true);
+
+  QSignalSpy spy_accepted(&editor, &QDialog::accepted);
+  editor.accept();
+  ASSERT_TRUE(WaitFor([&spy_accepted]() { return spy_accepted.count() > 0; }));
+
+  for (int i = 0; i < songs.count(); ++i) {
+    QImage embedded_cover;
+    const bool has_cover = tagger_client_->LoadCoverImageBlocking(songs.at(i).url().toLocalFile(), embedded_cover).success() && !embedded_cover.isNull();
+    EXPECT_EQ(i < 2, has_cover) << i;
+  }
+  QThreadPool::globalInstance()->waitForDone();
+
+}
+
 }  // namespace

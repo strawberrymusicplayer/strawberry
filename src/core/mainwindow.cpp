@@ -1706,8 +1706,8 @@ void MainWindow::SongMetadataChanged(const Song &song) {
 
   if (song != song_playing_) return;
 
-  song_playing_.set_disc(song.disc());
-  song_.set_disc(song.disc());
+  song_playing_.SetDiscAndCompilation(song);
+  song_.SetDiscAndCompilation(song);
 
 }
 

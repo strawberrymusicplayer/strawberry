@@ -691,6 +691,11 @@ const QString &Song::effective_composersort() const { return d->composersort_.is
 const QString &Song::effective_performersort() const { return d->performersort_.isEmpty() ? d->performer_ : d->performersort_; }
 int Song::effective_originalyear() const { return d->originalyear_ < 0 ? d->year_ : d->originalyear_; }
 const QString &Song::playlist_effective_albumartist() const { return is_compilation() ? d->albumartist_ : effective_albumartist(); }
+// The album artist the album is listed with in the collection, the songs of a compilation can have different artists, so compilations are listed without one.
+// Songs without an album are not part of a compilation.
+QString Song::collection_albumartist() const { return is_compilation() && !d->album_.isEmpty() ? QString() : effective_albumartist(); }
+// The album artist for searching for the cover and for the filename of the cover, the artist of the song is not used for compilations, since it's not the artist of the other songs.
+const QString &Song::cover_albumartist() const { return is_compilation() && !d->album_.isEmpty() ? d->albumartist_ : effective_albumartist(); }
 const QString &Song::playlist_effective_albumartistsort() const { return is_compilation() ? (!d->albumartistsort_.isEmpty() ? d->albumartistsort_ : d->albumartist_) : effective_albumartistsort(); }
 
 bool Song::is_metadata_good() const { return !d->url_.isEmpty() && !d->artist_.isEmpty() && !d->title_.isEmpty(); }
@@ -1179,6 +1184,17 @@ bool Song::IsOnSameAlbum(const Song &other) const {
 
 bool Song::IsOnSameDisc(const Song &other) const {
   return std::max(0, disc()) == std::max(0, other.disc());
+}
+
+// The cover is changed for the disc of the album, or of the compilation, so the current song needs these when they changed.
+void Song::SetDiscAndCompilation(const Song &other) {
+
+  set_disc(other.disc());
+  set_compilation(other.compilation());
+  set_compilation_detected(other.compilation_detected());
+  set_compilation_on(other.compilation_on());
+  set_compilation_off(other.compilation_off());
+
 }
 
 // Songs without tags have an empty title, and songs which are still loading have the filename as title, so these can be equal for different songs.
@@ -1795,6 +1811,7 @@ void Song::InitFromFilePartial(const QString &filename, const QFileInfo &fileinf
 
 }
 
+// The covers of compilations are saved without the artist of the song, but can also have been saved with it before.
 void Song::InitArtManual() {
 
   // If we don't have cover art, check if we have one in the cache
@@ -1808,9 +1825,14 @@ void Song::InitArtManual() {
     }();
     const int source = static_cast<int>(d->source_);
     const QString image_cache_dir = source >= 0 && source < kSourceCount ? image_cache_dirs[static_cast<size_t>(source)] : ImageCacheDir(d->source_);
-    const QString path = image_cache_dir + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHash(effective_albumartist(), effective_album(), disc()).toHex()) + u".jpg"_s;
-    if (QFile::exists(path)) {
-      d->art_manual_ = QUrl::fromLocalFile(path);
+    QStringList albumartists = QStringList() << cover_albumartist();
+    if (albumartists.first() != effective_albumartist()) albumartists << effective_albumartist();
+    for (const QString &albumartist : std::as_const(albumartists)) {
+      const QString path = image_cache_dir + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHash(albumartist, effective_album(), disc()).toHex()) + u".jpg"_s;
+      if (QFile::exists(path)) {
+        d->art_manual_ = QUrl::fromLocalFile(path);
+        break;
+      }
     }
   }
 

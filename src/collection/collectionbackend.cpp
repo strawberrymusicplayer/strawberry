@@ -2073,7 +2073,7 @@ QString CollectionBackend::AlbumWhereClause(const QString &effective_albumartist
     return QLatin1String(CollectionQuery::kNoAlbumArtistWhereClause) + " AND album = :album AND "_L1 + CollectionQuery::DiscWhereClause(disc);
   }
 
-  return "effective_albumartist = :effective_albumartist AND album = :album AND "_L1 + CollectionQuery::DiscWhereClause(disc);
+  return "effective_albumartist = :effective_albumartist AND "_L1 + QLatin1String(CollectionQuery::kNotCompilationWhereClause) + " AND album = :album AND "_L1 + CollectionQuery::DiscWhereClause(disc);
 
 }
 

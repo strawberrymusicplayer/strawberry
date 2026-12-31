@@ -406,7 +406,7 @@ void TagEditor::UpdateSelection(const QModelIndexList &indexes) {
         song.art_manual() != first_song.art_manual() ||
         song.art_embedded() != first_song.art_embedded() ||
         song.art_automatic() != first_song.art_automatic() ||
-        (song.art_embedded() && first_song.art_embedded() && (first_song.effective_albumartist() != song.effective_albumartist() || first_song.album() != song.album() || !first_song.IsOnSameDisc(song)))
+        (song.art_embedded() && first_song.art_embedded() && (first_song.collection_albumartist() != song.collection_albumartist() || first_song.album() != song.album() || !first_song.IsOnSameDisc(song)))
     ) {
       art_different = true;
     }
@@ -864,23 +864,23 @@ QList<int> TagEditor::CoverUpdateRows() const {
   const QModelIndexList indexes = ui_->song_list->selectionModel()->selectedIndexes();
   if (indexes.isEmpty()) return rows;
 
-  QString artist = data_.value(indexes.first().row()).current_.effective_albumartist();
-  QString album = data_.value(indexes.first().row()).current_.album();
   const Song first_song = data_.value(indexes.first().row()).current_;
+  const QString artist = first_song.collection_albumartist();
+  const QString album = first_song.album();
+  bool same_disc = !album.isEmpty() && !first_song.effective_albumartist().isEmpty();
 
   for (const QModelIndex &idx : indexes) {
     rows << idx.row();
-    if (artist != data_.value(idx.row()).current_.effective_albumartist() || album != data_.value(idx.row()).current_.album() || !first_song.IsOnSameDisc(data_.value(idx.row()).current_)) {
-      artist.clear();
-      album.clear();
+    if (artist != data_.value(idx.row()).current_.collection_albumartist() || album != data_.value(idx.row()).current_.album() || !first_song.IsOnSameDisc(data_.value(idx.row()).current_)) {
+      same_disc = false;
     }
   }
 
   // Now check if we have any other songs cached that share that artist, album and disc (and would therefore be changed as well)
   // The selected rows are included again, which changes nothing.
-  if (!artist.isEmpty() && !album.isEmpty()) {
+  if (same_disc) {
     for (int i = 0; i < data_.count(); ++i) {
-      if (data_[i].current_.effective_albumartist() == artist && data_[i].current_.album() == album && data_[i].current_.IsOnSameDisc(first_song)) {
+      if (data_[i].current_.collection_albumartist() == artist && data_[i].current_.album() == album && data_[i].current_.IsOnSameDisc(first_song)) {
         rows << i;
       }
     }

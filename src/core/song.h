@@ -406,6 +406,8 @@ class Song {
   int effective_originalyear() const;
   const QString &playlist_effective_albumartist() const;
   const QString &playlist_effective_albumartistsort() const;
+  QString collection_albumartist() const;
+  const QString &cover_albumartist() const;
 
   bool is_metadata_good() const;
   bool is_local_collection_song() const;
@@ -489,6 +491,7 @@ class Song {
 
   bool IsOnSameAlbum(const Song &other) const;
   bool IsOnSameDisc(const Song &other) const;
+  void SetDiscAndCompilation(const Song &other);
   static bool HasSimilarMetadata(const Song &song);
   bool IsSimilar(const Song &other) const;
 

@@ -65,6 +65,7 @@ class CollectionQuery : public SqlQuery {
   static QString DiscWhereClause(const int disc);
 
   static constexpr char kNoAlbumArtistWhereClause[] = "(compilation_effective = 1 OR effective_albumartist = '')";
+  static constexpr char kNotCompilationWhereClause[] = "+compilation_effective = 0";
 
  private:
 
