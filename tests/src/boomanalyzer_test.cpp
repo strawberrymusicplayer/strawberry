@@ -299,6 +299,35 @@ TEST(TurbineAnalyzerTest, BarsHaveHalfTheHeight) {
 
 }
 
+// Regression test: the picture of the bars was one row too low, so there was a gap between the bars and the outline at the bottom.
+TEST(BoomAnalyzerTest, BarsAreFilledDownToTheOutline) {
+
+  TestAnalyzer<BoomAnalyzer> analyzer;
+  analyzer.resize(200, 80);
+  analyzer.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+
+  for (const int bar_height : { 2, 5, 40, 79 }) {
+    SCOPED_TRACE(bar_height);
+    analyzer.SetFirstBar(bar_height, bar_height);
+    // The bars are drawn again when the palette changes, none of them have the color of the window.
+    QPalette palette = analyzer.palette();
+    palette.setColor(QPalette::Window, QColor(0, 0x80, bar_height));
+    analyzer.setPalette(palette);
+    const QRgb window_color = palette.color(QPalette::Window).rgb();
+
+    // The second and third column of the bar are inside of the outline.
+    const QImage canvas = analyzer.Canvas();
+    const int device_pixel_ratio = canvas.height() / analyzer.height();
+    for (int y = 0; y < canvas.height(); ++y) {
+      for (int x = device_pixel_ratio; x < 3 * device_pixel_ratio; ++x) {
+        EXPECT_EQ(y / device_pixel_ratio >= analyzer.height() - bar_height, canvas.pixel(x, y) != window_color) << "Row " << y << " column " << x;
+      }
+    }
+  }
+
+}
+
 // Regression test: the bars kept their height when the analyzer got lower, so they were too high for it, and the upper half of the turbine bars wasn't drawn.
 template <typename Analyzer>
 void CheckBarsAreLimitedWhenLower(const int max_height) {

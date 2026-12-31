@@ -71,12 +71,14 @@ void BoomBaseAnalyzer::resizeEvent(QResizeEvent *e) {
 
   F_ = static_cast<double>(HEIGHT) / (log10(256) * 1.1 /*<- max. amplitude*/);
 
-  barPixmap_ = CreatePixmap(kColumnWidth - 2, HEIGHT);
+  // The bars are filled down to the outline in the last row.
+  const int bar_pixmap_height = height() - 1;
+  barPixmap_ = CreatePixmap(kColumnWidth - 2, bar_pixmap_height);
   canvas_ = CreatePixmap(size());
   canvas_.fill(palette().color(QPalette::Window));
 
   QPainter p(&barPixmap_);
-  for (int y = 0; y < HEIGHT; ++y) {
+  for (int y = 0; y < bar_pixmap_height; ++y) {
     const double F = static_cast<double>(y) * h;
 
     // A rectangle covers the row exactly, a line with a pen is centered on the edge of the row on high DPI screens, so it covers half of two rows.
