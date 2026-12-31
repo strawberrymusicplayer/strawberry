@@ -161,6 +161,9 @@ class AlbumCoverManagerTest : public ::testing::Test {
   bool CanFetchFromContextMenu() { return IsEnabledInContextMenu(FetchAction()); }
   bool CanShowCoverFromContextMenu() { return IsEnabledInContextMenu(cover_manager_->album_cover_choice_controller_->show_cover_action()); }
   bool CanSaveCoverToFileFromContextMenu() { return IsEnabledInContextMenu(cover_manager_->album_cover_choice_controller_->cover_to_file_action()); }
+  bool CanUnsetCoverFromContextMenu() { return IsEnabledInContextMenu(cover_manager_->album_cover_choice_controller_->unset_cover_action()); }
+  bool CanClearCoverFromContextMenu() { return IsEnabledInContextMenu(cover_manager_->album_cover_choice_controller_->clear_cover_action()); }
+  bool CanDeleteCoverFromContextMenu() { return IsEnabledInContextMenu(cover_manager_->album_cover_choice_controller_->delete_cover_action()); }
   QAction *FetchAction() const { return cover_manager_->findChild<QAction*>(u"action_fetch"_s); }
   // The provider is only added, nothing is sent.
   void AddCoverProvider() { cover_manager_->cover_providers_->AddProvider(new MusicbrainzCoverProvider(make_shared<NetworkAccessManager>(), &*cover_manager_->cover_providers_)); }
@@ -595,6 +598,46 @@ TEST_F(AlbumCoverManagerTest, ExitWhileFetchingClosesWithoutAsking) {
   EXPECT_EQ(1, asked);
   EXPECT_FALSE(cover_manager_->isVisible());
   EXPECT_EQ(0, FetchingCovers());
+
+}
+
+// Regression test: a cover which couldn't be loaded, like a deleted cover file, couldn't be unset or cleared, since the album is shown without a cover.
+TEST_F(AlbumCoverManagerTest, CoverWhichCouldNotBeLoadedCanBeUnsetAndCleared) {
+
+  ShowWindow();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&*cover_manager_));
+  QCoreApplication::processEvents();
+
+  AlbumItem *album_item = AddAlbum();
+  SetAlbum(album_item, u"Album 1"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/music/album1/song.flac"_s));
+  SetCoverLoaded(album_item);
+  album_item->setSelected(true);
+
+  // An album without a cover can only be unset.
+  EXPECT_TRUE(CanUnsetCoverFromContextMenu());
+  EXPECT_FALSE(CanClearCoverFromContextMenu());
+  EXPECT_FALSE(CanDeleteCoverFromContextMenu());
+
+  SetArtManual(album_item, QUrl::fromLocalFile(u"/covers/deleted.jpg"_s));
+  ASSERT_FALSE(ItemHasCover(album_item));
+  EXPECT_TRUE(CanUnsetCoverFromContextMenu());
+  EXPECT_TRUE(CanClearCoverFromContextMenu());
+  EXPECT_FALSE(CanDeleteCoverFromContextMenu());
+
+  // An unset album can only be cleared.
+  UnsetCover();
+  EXPECT_TRUE(album_item->data(kRoleArtUnset).toBool());
+  EXPECT_TRUE(album_item->data(kRoleArtManual).toUrl().isEmpty());
+  EXPECT_FALSE(CanUnsetCoverFromContextMenu());
+  EXPECT_TRUE(CanClearCoverFromContextMenu());
+
+  album_item->setData(kRoleArtUnset, false);
+  SetArtManual(album_item, QUrl::fromLocalFile(u"/covers/deleted.jpg"_s));
+  ASSERT_TRUE(CanClearCoverFromContextMenu());
+  ClearCover();
+  EXPECT_FALSE(album_item->data(kRoleArtUnset).toBool());
+  EXPECT_TRUE(album_item->data(kRoleArtManual).toUrl().isEmpty());
+  EXPECT_FALSE(CanClearCoverFromContextMenu());
 
 }
 

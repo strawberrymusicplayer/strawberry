@@ -785,6 +785,7 @@ QModelIndexList AlbumCoverManager::SelectedAlbumIndexes() const {
 
 }
 
+// A cover which couldn't be loaded, like a cover file which was deleted, is shown as no cover, but it's still set for the album, so it can be unset and cleared.
 bool AlbumCoverManager::eventFilter(QObject *obj, QEvent *e) {
 
   if (obj == ui_->albums && e->type() == QEvent::ContextMenu) {
@@ -793,7 +794,8 @@ bool AlbumCoverManager::eventFilter(QObject *obj, QEvent *e) {
 
     bool some_with_covers = false;
     bool some_unset = false;
-    bool some_clear = false;
+    bool some_not_unset = false;
+    bool some_with_art = false;
 
     for (QListWidgetItem *list_widget_item : std::as_const(context_menu_items_)) {
       AlbumItem *album_item = static_cast<AlbumItem*>(list_widget_item);
@@ -801,8 +803,11 @@ bool AlbumCoverManager::eventFilter(QObject *obj, QEvent *e) {
       if (album_item->data(Role_ArtUnset).toBool()) {
         some_unset = true;
       }
-      else if (!album_item->data(Role_ArtEmbedded).toBool() && album_item->data(Role_ArtAutomatic).toUrl().isEmpty() && album_item->data(Role_ArtManual).toUrl().isEmpty()) {
-        some_clear = true;
+      else {
+        some_not_unset = true;
+      }
+      if (album_item->data(Role_ArtEmbedded).toBool() || !album_item->data(Role_ArtAutomatic).toUrl().isEmpty() || !album_item->data(Role_ArtManual).toUrl().isEmpty()) {
+        some_with_art = true;
       }
     }
 
@@ -813,8 +818,8 @@ bool AlbumCoverManager::eventFilter(QObject *obj, QEvent *e) {
     album_cover_choice_controller_->search_for_cover_action()->setEnabled(cover_providers_->HasAnyProviders());
     // The buttons are disabled while exporting too, more covers can be fetched while fetching covers, but not while exporting.
     ui_->action_fetch->setEnabled(cover_providers_->HasAnyProviders() && (ui_->export_covers->isEnabled() || !cover_fetching_tasks_.isEmpty()));
-    album_cover_choice_controller_->unset_cover_action()->setEnabled(some_with_covers || some_clear);
-    album_cover_choice_controller_->clear_cover_action()->setEnabled(some_with_covers || some_unset);
+    album_cover_choice_controller_->unset_cover_action()->setEnabled(some_with_covers || some_not_unset);
+    album_cover_choice_controller_->clear_cover_action()->setEnabled(some_with_covers || some_with_art || some_unset);
     album_cover_choice_controller_->delete_cover_action()->setEnabled(some_with_covers);
 
     QContextMenuEvent *context_menu_event = static_cast<QContextMenuEvent*>(e);
