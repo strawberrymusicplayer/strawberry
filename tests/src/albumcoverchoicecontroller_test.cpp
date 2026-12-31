@@ -1735,11 +1735,67 @@ TEST_F(AlbumCoverChoiceControllerTest, ShowWideOrTallCoverInDevicePixelsFitsOnSc
 
 }
 
+// Regression test: only the extension of a file dropped on the cover was checked, so a file which isn't an image replaced the cover of the album.
+TEST_F(AlbumCoverChoiceControllerTest, DroppedFileWhichIsNotAnImageKeepsCover) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QUrl cover_url = QUrl::fromLocalFile(temp_dir.filePath(u"cover.jpg"_s));
+  ASSERT_TRUE(SaveImageFile(cover_url.toLocalFile()));
+  const QString invalid_filename = temp_dir.filePath(u"invalid.jpg"_s);
+  {
+    QFile file(invalid_filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    ASSERT_GT(file.write("<html>Not an image</html>"), 0);
+  }
+  const QString empty_filename = temp_dir.filePath(u"empty.png"_s);
+  {
+    QFile file(empty_filename);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  }
+
+  Song song(Song::Source::Collection);
+  song.Init(u"Title"_s, u"Dropped Invalid File"_s, u"Album"_s, 1'000'000'000LL);
+  song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"song.flac"_s)));
+  song.set_filetype(Song::FileType::FLAC);
+  song.set_art_manual(cover_url);
+  song.set_directory_id(1);
+  song.set_mtime(1);
+  song.set_ctime(1);
+  song.set_filesize(1);
+  song.set_valid(true);
+  collection_backend_->AddDirectory(temp_dir.path());
+  collection_backend_->AddOrUpdateSongs(SongList() << song);
+  song = collection_backend_->GetSongByUrl(song.url());
+  ASSERT_TRUE(song.is_valid());
+
+  AlbumCoverChoiceController controller;
+  controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader_, make_shared<CurrentAlbumCoverLoader>(albumcover_loader_), make_shared<CoverProviders>(), make_shared<StreamingServices>());
+  QSignalSpy spy_error(&controller, &AlbumCoverChoiceController::Error);
+
+  for (const QString &filename : {invalid_filename, empty_filename, temp_dir.filePath(u"missing.jpg"_s)}) {
+    SCOPED_TRACE(filename.toStdString());
+    spy_error.clear();
+    QMimeData mime_data;
+    mime_data.setUrls(QList<QUrl>() << QUrl::fromLocalFile(filename));
+    const QDropEvent drop_event(QPointF(), Qt::CopyAction, &mime_data, Qt::LeftButton, Qt::NoModifier);
+    controller.SaveCover(song, &drop_event);
+    QCoreApplication::processEvents();
+    EXPECT_EQ(1, spy_error.count());
+    EXPECT_EQ(cover_url, song.art_manual());
+    EXPECT_EQ(cover_url, collection_backend_->GetSongByUrl(song.url()).art_manual());
+  }
+
+}
+
 // Regression test: WebP covers could be loaded from disk, but not dropped on the cover.
 // WebP needs an image format plugin, so it's only accepted when it can be read.
 TEST_F(AlbumCoverChoiceControllerTest, DroppedCoverFileIsAccepted) {
 
   const bool webp_supported = QImageReader::supportedImageFormats().contains("webp");
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
 
   const QList<std::pair<QString, bool>> files = QList<std::pair<QString, bool>>() << std::make_pair(u"cover.jpg"_s, true)
                                                                                   << std::make_pair(u"cover.webp"_s, webp_supported)
@@ -1747,7 +1803,11 @@ TEST_F(AlbumCoverChoiceControllerTest, DroppedCoverFileIsAccepted) {
                                                                                   << std::make_pair(u"song.flac"_s, false);
   for (const std::pair<QString, bool> &file : files) {
     SCOPED_TRACE(file.first.toStdString());
-    const QUrl url = QUrl::fromLocalFile(u"/covers/"_s + file.first);
+    const QString filename = temp_dir.filePath(file.first);
+    if (file.second) {
+      ASSERT_TRUE(CreateImage(Qt::red).save(filename, file.first.endsWith(".jpg"_L1) ? "JPEG" : "WEBP"));
+    }
+    const QUrl url = QUrl::fromLocalFile(filename);
     QMimeData mime_data;
     mime_data.setUrls(QList<QUrl>() << url);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)

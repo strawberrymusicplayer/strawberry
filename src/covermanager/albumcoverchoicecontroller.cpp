@@ -1157,6 +1157,7 @@ bool AlbumCoverChoiceController::CanAcceptDrag(const QDragEnterEvent *e) {
 }
 
 // Saves the cover that the user picked through a drag and drop operation.
+// A file which is not a valid image is not used, the existing cover is kept, and an error is shown.
 void AlbumCoverChoiceController::SaveCover(Song &song, const QDropEvent *e) {
 
   const QList<QUrl> urls = e->mimeData()->urls();
@@ -1166,6 +1167,7 @@ void AlbumCoverChoiceController::SaveCover(Song &song, const QDropEvent *e) {
     const QString suffix = QFileInfo(filename).suffix().toLower();
 
     if (IsKnownImageExtension(suffix)) {
+      if (LoadImageFromFile(filename).image.isNull()) return;
       if (get_save_album_cover_type() == CoverOptions::CoverType::Embedded && song.save_embedded_cover_supported()) {
         SaveCoverEmbeddedToCollectionSongs(song, filename);
       }
