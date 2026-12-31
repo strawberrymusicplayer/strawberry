@@ -49,6 +49,14 @@ class TestAnalyzer : public Analyzer {
     Analyzer::peak_height_[0] = peak_height;
   }
 
+  void SetAllBars(const double bar_height, const double peak_height) {
+    std::fill(Analyzer::bar_height_.begin(), Analyzer::bar_height_.end(), bar_height);
+    std::fill(Analyzer::peak_height_.begin(), Analyzer::peak_height_.end(), peak_height);
+  }
+
+  int Bars() const { return Analyzer::bands_; }
+  int ColumnWidth() const { return Analyzer::column_width_; }
+
   QImage Canvas() const { return Analyzer::canvas_.toImage(); }
 
   // Updates the heights for a spectrum with the value in all bands.
@@ -326,6 +334,59 @@ TEST(BoomAnalyzerTest, BarsAreFilledDownToTheOutline) {
     }
   }
 
+}
+
+// Regression test: the width of the bars was rounded down to device pixels with fractional scaling, so with wide columns, there was a gap between the bars and the outline.
+template <typename Analyzer>
+void CheckBarsAreFilledWithDevicePixels() {
+
+  for (const int width : { 1279, 1500, 1920, 2300, 2560, 3000 }) {
+    TestAnalyzer<Analyzer> analyzer;
+    analyzer.SetScaling(true);
+    analyzer.resize(width, 60);
+    analyzer.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&analyzer));
+    analyzer.SetAllBars(25, 26);
+    // The bars are drawn again when the palette changes.
+    QPalette palette = analyzer.palette();
+    palette.setColor(QPalette::Window, QColor(1, 254, 1));
+    palette.setColor(QPalette::Highlight, QColor(254, 1, 1));
+    analyzer.setPalette(palette);
+    const QRgb window_color = palette.color(QPalette::Window).rgb();
+    const QRgb outline_color = palette.color(QPalette::Highlight).rgb();
+
+    const QImage canvas = analyzer.Canvas();
+    const qreal device_pixel_ratio = canvas.devicePixelRatio();
+    const int y = static_cast<int>(48 * device_pixel_ratio);
+    // The last bar can be outside of the analyzer.
+    for (int bar = 0; bar < analyzer.Bars() - 1; ++bar) {
+      SCOPED_TRACE(testing::Message() << "Width " << width << " bar " << bar);
+      const int bar_start = qRound(bar * (analyzer.ColumnWidth() + 1) * device_pixel_ratio);
+      const int next_bar_start = std::min(canvas.width(), qRound((bar + 1) * (analyzer.ColumnWidth() + 1) * device_pixel_ratio));
+      int first_outline_x = -1;
+      int last_outline_x = -1;
+      for (int x = bar_start; x < next_bar_start; ++x) {
+        if (canvas.pixel(x, y) != outline_color) continue;
+        if (first_outline_x < 0) first_outline_x = x;
+        last_outline_x = x;
+      }
+      ASSERT_GE(first_outline_x, 0);
+      ASSERT_GT(last_outline_x, first_outline_x + 1);
+      // The background is only outside of the outline.
+      for (int x = bar_start; x < next_bar_start; ++x) {
+        ASSERT_EQ(x < first_outline_x || x > last_outline_x, canvas.pixel(x, y) == window_color) << "Pixel " << x;
+      }
+    }
+  }
+
+}
+
+TEST(BoomAnalyzerTest, BarsAreFilledWithDevicePixels) {
+  CheckBarsAreFilledWithDevicePixels<BoomAnalyzer>();
+}
+
+TEST(TurbineAnalyzerTest, BarsAreFilledWithDevicePixels) {
+  CheckBarsAreFilledWithDevicePixels<TurbineAnalyzer>();
 }
 
 // Regression test: the bars kept their height when the analyzer got lower, so they were too high for it, and the upper half of the turbine bars wasn't drawn.

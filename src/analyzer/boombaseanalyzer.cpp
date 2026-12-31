@@ -31,6 +31,7 @@
 #include <QWidget>
 #include <QPixmap>
 #include <QPainter>
+#include <QRectF>
 #include <QPalette>
 #include <QColor>
 
@@ -171,5 +172,15 @@ void BoomBaseAnalyzer::UpdateHeights() {
       peak_height_[i] = std::max(0.0, std::max(bar_height_[i], peak_height_[i]));
     }
   }
+
+}
+
+// Draws a part of the bar inside of the outline, which is drawn on top of it.
+// The width of the pixmap is rounded to whole device pixels, so it's stretched to end below the outline at both sides, otherwise there could be a gap between them on screens with fractional scaling.
+void BoomBaseAnalyzer::DrawBar(QPainter &p, const QPixmap &bar_pixmap, const int x, const int y, const qreal source_y, const int bar_height) const {
+
+  if (bar_height <= 0) return;
+
+  p.drawPixmap(QRectF(x + 0.5, y, column_width_ - 1, bar_height), bar_pixmap, PixmapRect(bar_pixmap, 0, source_y, -1, bar_height));
 
 }

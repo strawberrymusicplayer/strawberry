@@ -28,7 +28,6 @@
 
 #include <QWidget>
 #include <QPainter>
-#include <QPointF>
 #include <QPalette>
 
 #include "boombaseanalyzer.h"
@@ -60,7 +59,7 @@ void BoomAnalyzer::DrawCanvas() {
   int x = 0;
   for (size_t i = 0; i < static_cast<size_t>(bands_); ++i, x += column_width_ + 1) {
     int y = height() - static_cast<int>(bar_height_[i]);
-    canvas_painter.drawPixmap(QPointF(x + 1, y), barPixmap_, PixmapRect(barPixmap_, 0, y, -1, -1));
+    DrawBar(canvas_painter, barPixmap_, x, y, y, height() - y - 1);
     if (bar_height_[i] > 0) {
       DrawPixelOutline(canvas_painter, x, y, column_width_ - 1, height() - y - 1, palette().color(QPalette::Active, QPalette::Highlight));
     }

@@ -57,6 +57,8 @@ class BoomBaseAnalyzer : public AnalyzerBase {
 
   void UpdateHeights();
 
+  void DrawBar(QPainter &p, const QPixmap &bar_pixmap, const int x, const int y, const qreal source_y, const int bar_height) const;
+
   virtual void DrawCanvas() = 0;
 
   static const int kColumnWidth;

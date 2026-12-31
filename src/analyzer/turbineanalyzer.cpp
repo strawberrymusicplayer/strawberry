@@ -31,7 +31,6 @@
 #include <QPainter>
 #include <QColor>
 #include <QPixmap>
-#include <QPointF>
 #include <QTransform>
 
 #include "turbineanalyzer.h"
@@ -69,8 +68,8 @@ void TurbineAnalyzer::DrawCanvas() {
     const int bar_height = static_cast<int>(bar_height_[i]);
     const int y = hd2 - bar_height;
     if (bar_height > 0) {
-      canvas_painter.drawPixmap(QPointF(x + 1, y), barPixmap_, PixmapRect(barPixmap_, 0, y, -1, bar_height));
-      canvas_painter.drawPixmap(QPointF(x + 1, hd2), mirrored_bar_pixmap, PixmapRect(mirrored_bar_pixmap, 0, mirrored_bar_y, -1, bar_height));
+      DrawBar(canvas_painter, barPixmap_, x, y, y, bar_height);
+      DrawBar(canvas_painter, mirrored_bar_pixmap, x, hd2, mirrored_bar_y, bar_height);
       DrawPixelOutline(canvas_painter, x, y, column_width_ - 1, bar_height * 2 - 1, palette().color(QPalette::Active, QPalette::Highlight));
     }
 
