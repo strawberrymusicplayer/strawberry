@@ -36,6 +36,7 @@
 #include <QMutexLocker>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
@@ -346,15 +347,20 @@ void LyricsTranslationStorage::SetPlayingFile(const QString &filename) {
   if (filename == playing_filename_) return;
 
   playing_filename_ = filename;
-  {
+  if (!filename.isEmpty()) {
     QMutexLocker l(&write_state_->mutex);
-    write_state_->playing_filename = filename;
+    write_state_->used_filenames.insert(filename);
   }
   SavePendingTags();
 
 }
 
 void LyricsTranslationStorage::SavePendingTags() {
+
+  {
+    QMutexLocker l(&write_state_->mutex);
+    write_state_->used_filenames.removeIf([this](const QString &filename) { return filename != playing_filename_ && !(file_in_use_ && file_in_use_(filename)); });
+  }
 
   for (QHash<QString, QString>::iterator it = pending_tags_.begin(); it != pending_tags_.end();) {
     if (it.key() == playing_filename_) {
@@ -369,7 +375,7 @@ void LyricsTranslationStorage::SavePendingTags() {
     // The file can be played again, or the setting changed, while the request is waiting for other files.
     const auto can_save = [write_state = write_state_, filename = it.key()]() {
       QMutexLocker l(&write_state->mutex);
-      return write_state->save_tags && write_state->playing_filename != filename;
+      return write_state->save_tags && !write_state->used_filenames.contains(filename);
     };
     const TaggerReplyPtr reply = tagger_client_->SaveSongLyricsTranslationAsync(it.key(), it.value(), can_save);
     QObject::connect(&*reply, &TaggerReply::Finished, this, [this, text = it.value()](const QString &filename, const TaggerResult &result) {
