@@ -32,6 +32,7 @@
 #include <QFuture>
 #include <QFutureWatcher>
 #include <QScreen>
+#include <QSize>
 #include <QWidget>
 #include <QDialog>
 #include <QDir>
@@ -688,22 +689,20 @@ void AlbumCoverChoiceController::ShowCover(const Song &song, const QPixmap &pixm
   title_text += QLatin1String(" (") + QString::number(pixmap.width()) + QLatin1Char('x') + QString::number(pixmap.height()) + "px)"_L1;
 
   // If the cover is larger than the screen, resize the window 85% seems to be enough to account for title bar and taskbar etc.
-  QScreen *screen = this->screen();
-  QRect screenGeometry = screen->availableGeometry();
-  int desktop_height = screenGeometry.height();
-  int desktop_width = screenGeometry.width();
+  // The size of the cover is in device pixels, so the size of the screen is converted to device pixels too.
+  const QSize screen_size = screen()->availableGeometry().size();
 
   // Resize differently if monitor is in portrait mode
-  if (desktop_width < desktop_height) {
-    const int new_width = static_cast<int>(static_cast<double>(desktop_width) * 0.95);
-    if (new_width < pixmap.width()) {
-      label->setPixmap(pixmap.scaledToWidth(static_cast<int>(new_width * pixmap.devicePixelRatioF()), Qt::SmoothTransformation));
+  if (screen_size.width() < screen_size.height()) {
+    const int max_width = static_cast<int>(screen_size.width() * 0.95 * pixmap.devicePixelRatioF());
+    if (pixmap.width() > max_width) {
+      label->setPixmap(pixmap.scaledToWidth(max_width, Qt::SmoothTransformation));
     }
   }
   else {
-    const int new_height = static_cast<int>(static_cast<double>(desktop_height) * 0.85);
-    if (new_height < pixmap.height()) {
-      label->setPixmap(pixmap.scaledToHeight(static_cast<int>(new_height * pixmap.devicePixelRatioF()), Qt::SmoothTransformation));
+    const int max_height = static_cast<int>(screen_size.height() * 0.85 * pixmap.devicePixelRatioF());
+    if (pixmap.height() > max_height) {
+      label->setPixmap(pixmap.scaledToHeight(max_height, Qt::SmoothTransformation));
     }
   }
 

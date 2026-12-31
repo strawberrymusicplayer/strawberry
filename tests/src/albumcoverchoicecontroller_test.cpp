@@ -21,6 +21,7 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <memory>
 #include <functional>
 #include <optional>
@@ -53,6 +54,11 @@
 #include <QMessageBox>
 #include <QFileDialog>
 #include <QLineEdit>
+#include <QSize>
+#include <QPixmap>
+#include <QDialog>
+#include <QScreen>
+#include <QLabel>
 #include <QMetaObject>
 #include <QList>
 #include <QAbstractButton>
@@ -1467,6 +1473,34 @@ TEST_F(AlbumCoverChoiceControllerTest, SaveCoverKeepsCoverWhileFileDialogIsOpen)
     AlbumCoverChoiceController controller;
     controller.SaveCoverToFileManual(song, cover);
     EXPECT_EQ(first_cover.image_data, ReadFile(filename)) << i;
+  }
+
+}
+
+// Regression test: the size of the cover in device pixels was compared with the size of the screen in logical pixels, so with a scaled display, covers which fit on the screen were enlarged.
+TEST_F(AlbumCoverChoiceControllerTest, ShowCoverInDevicePixelsOnlyScalesDown) {
+
+  AlbumCoverChoiceController controller;
+  const qreal device_pixel_ratio = controller.devicePixelRatioF();
+  const QSize screen_size = controller.screen()->availableGeometry().size();
+  const bool portrait = screen_size.width() < screen_size.height();
+  const int max_size = static_cast<int>((portrait ? screen_size.width() * 0.95 : screen_size.height() * 0.85) * device_pixel_ratio);
+
+  for (const int size : {max_size / 4, max_size * 3 / 4, max_size, max_size * 3 / 2}) {
+    QImage image(size, size, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    controller.ShowCover(Song(), image);
+    const QList<QDialog*> dialogs = controller.findChildren<QDialog*>();
+    ASSERT_EQ(1, dialogs.count());
+    QDialog *dialog = dialogs.first();
+    const QLabel *label = dialog->findChild<QLabel*>();
+    ASSERT_NE(nullptr, label);
+    const QPixmap pixmap = label->pixmap();
+    EXPECT_EQ(QSize(std::min(size, max_size), std::min(size, max_size)), pixmap.size()) << size;
+    EXPECT_EQ(pixmap.size() / device_pixel_ratio, dialog->size()) << size;
+    // The title has the size of the cover, also when it's scaled down.
+    EXPECT_TRUE(dialog->windowTitle().contains(u"(%1x%1px)"_s.arg(size))) << dialog->windowTitle().toStdString();
+    delete dialog;
   }
 
 }
