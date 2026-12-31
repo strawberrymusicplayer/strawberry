@@ -170,6 +170,7 @@ class AlbumCoverChoiceController : public QWidget {
   void EmbeddedCoverSaved(const Song &song, const bool success);
 
  private:
+  static void UpdateManualArt(const SharedPtr<CollectionBackend> collection_backend, const Song &song, const QUrl &art_manual);
   static QString GetInitialPathForFileDialog(const Song &song, const QString &filename);
   void LoadCurrentAlbumCover(const Song &song);
 

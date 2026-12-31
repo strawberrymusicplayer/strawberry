@@ -2225,6 +2225,40 @@ void CollectionBackend::UpdateManualAlbumArt(const QString &effective_albumartis
 
 }
 
+void CollectionBackend::UpdateManualSongArtAsync(const QUrl &url, const qint64 beginning, const QUrl &art_manual) {
+
+  QMetaObject::invokeMethod(this, [this, url, beginning, art_manual]() { UpdateManualSongArt(url, beginning, art_manual); }, Qt::QueuedConnection);
+
+}
+
+// Only updates the song, for songs without an album, which would otherwise all be updated as one album.
+void CollectionBackend::UpdateManualSongArt(const QUrl &url, const qint64 beginning, const QUrl &art_manual) {
+
+  QMutexLocker l(db_->Mutex());
+  QSqlDatabase db(db_->Connect());
+
+  Song song = GetSongByUrl(url, beginning);
+  if (!song.is_valid()) return;
+
+  {
+    SqlQuery q(db);
+    q.prepare(QStringLiteral("UPDATE %1 SET art_manual = :art_manual, art_unset = 0 WHERE ROWID = :id").arg(songs_table_));
+    q.BindValue(u":art_manual"_s, art_manual.isValid() ? art_manual.toString(QUrl::FullyEncoded) : ""_L1);
+    q.BindValue(u":id"_s, song.id());
+    if (!q.Exec()) {
+      db_->ReportErrors(q);
+      return;
+    }
+  }
+
+  song.set_art_manual(art_manual);
+  song.set_art_unset(false);
+
+  Q_EMIT AlbumArtChanged(SongList() << song);
+  Q_EMIT SongsChanged(SongList() << song);
+
+}
+
 void CollectionBackend::UnsetAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc) {
 
   QMetaObject::invokeMethod(this, "UnsetAlbumArt", Qt::QueuedConnection, Q_ARG(QString, effective_albumartist), Q_ARG(QString, album), Q_ARG(int, disc));

@@ -228,6 +228,81 @@ TEST_F(AlbumCoverChoiceControllerTest, AutomaticSearchesForSongsWithoutAlbumAreS
 
 }
 
+// Regression test: the cover found for a collection song without an album was set for all songs without an album by the artist, or embedded in the files of the album with the title of the song as its name.
+TEST_F(AlbumCoverChoiceControllerTest, AutomaticSearchForSongWithoutAlbumOnlySavesCoverToSong) {
+
+  const auto restore_settings = qScopeGuard([]() { Settings().remove(QLatin1String(CoversSettings::kSettingsGroup)); });
+
+  for (const CoverOptions::CoverType cover_type : {CoverOptions::CoverType::Cache, CoverOptions::CoverType::Album, CoverOptions::CoverType::Embedded}) {
+    SCOPED_TRACE(static_cast<int>(cover_type));
+    {
+      Settings s;
+      s.beginGroup(CoversSettings::kSettingsGroup);
+      s.setValue(CoversSettings::kSaveType, static_cast<int>(cover_type));
+      s.endGroup();
+    }
+
+    QTemporaryDir temp_dir;
+    ASSERT_TRUE(temp_dir.isValid());
+
+    // The songs of an album are read in another thread, which has its own database with the in-memory database, so the database is in a file.
+    // The previous database is deleted before the new one is created, the in-memory database reports all open connections when it's deleted.
+    collection_backend_.reset();
+    database_.reset();
+    database_ = make_shared<Database>(task_manager_, nullptr, temp_dir.filePath(u"strawberry.db"_s));
+    const QScopeGuard close_database([this]() { database_->Close(); });
+    collection_backend_ = make_shared<CollectionBackend>();
+    collection_backend_->Init(database_, task_manager_, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+    collection_backend_->AddDirectory(temp_dir.path());
+
+    // The first song has the name of the album as its title.
+    // The name is different for each cover type, otherwise the cover already saved in the cache would be used for the song.
+    const QString name = u"Name %1"_s.arg(static_cast<int>(cover_type));
+    const QStringList titles = QStringList() << name << u"Other Title"_s << u"Album Track"_s;
+    SongList songs;
+    for (int i = 0; i < titles.count(); ++i) {
+      const QString filename = temp_dir.filePath(u"song%1.mp3"_s.arg(i));
+      ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
+      ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+      Song song(Song::Source::LocalFile);
+      ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
+      song.set_source(Song::Source::Collection);
+      song.set_directory_id(1);
+      song.set_title(titles.value(i));
+      song.set_artist(u"Artist"_s);
+      song.set_albumartist(QString());
+      song.set_album(i == 2 ? name : QString());
+      song.set_art_embedded(false);
+      songs << song;
+    }
+    collection_backend_->AddOrUpdateSongs(songs);
+    ASSERT_EQ(3, collection_backend_->GetAllSongs().count());
+
+    AlbumCoverChoiceController controller;
+    controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader_, make_shared<CurrentAlbumCoverLoader>(albumcover_loader_), make_shared<CoverProviders>(), make_shared<StreamingServices>());
+    AlbumCoverFetcher *cover_fetcher = controller.findChild<AlbumCoverFetcher*>();
+    ASSERT_NE(nullptr, cover_fetcher);
+    QSignalSpy spy_songs_changed(&*collection_backend_, &CollectionBackend::SongsChanged);
+
+    const quint64 id = controller.SearchCoverAutomatically(collection_backend_->GetSongByUrl(songs.at(0).url()));
+    Q_EMIT cover_fetcher->AlbumCoverFetched(id, AlbumCoverImageResult(QUrl(), u"image/jpeg"_s, ImageUtils::SaveImageToJpegData(CreateImage(Qt::red))), CoverSearchStatistics());
+    ASSERT_TRUE(WaitFor([&spy_songs_changed]() { return !spy_songs_changed.isEmpty(); }));
+
+    // Only the song is changed, the art of the changed song is what's stored for it.
+    ASSERT_EQ(1, spy_songs_changed.count());
+    const SongList changed_songs = spy_songs_changed.first().first().value<SongList>();
+    ASSERT_EQ(1, changed_songs.count());
+    EXPECT_EQ(songs.at(0).url(), changed_songs.first().url());
+    const bool embedded = cover_type == CoverOptions::CoverType::Embedded;
+    EXPECT_EQ(embedded, changed_songs.first().art_embedded());
+    EXPECT_EQ(embedded, changed_songs.first().art_manual().isEmpty());
+    for (int i = 0; i < songs.count(); ++i) {
+      EXPECT_EQ(embedded && i == 0, HasEmbeddedCoverColor(songs.at(i).url().toLocalFile(), Qt::red)) << i;
+    }
+  }
+
+}
+
 // The cover is embedded in each file of a shared search for songs which are not in the collection.
 TEST_F(AlbumCoverChoiceControllerTest, AutomaticSearchForSameAlbumEmbedsCoverInEachFile) {
 

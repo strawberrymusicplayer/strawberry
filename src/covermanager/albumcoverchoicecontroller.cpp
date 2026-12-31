@@ -729,14 +729,15 @@ void AlbumCoverChoiceController::AlbumCoverFetched(const quint64 id, const Album
 
   if (result.is_valid()) {
     // The cover is saved once for each destination, and set for the other songs with the same destination, songs of the album in another directory get their own cover file when the cover is saved in the album directory.
-    // The cover of collection songs is embedded in all files of the disc at once, the cover of other songs is embedded in each file.
+    // The cover of collection songs is embedded in all files of the disc at once, the cover of other songs, and of songs without an album, is embedded in each file.
     QMap<QString, QUrl> cover_urls;
     QSet<QUrl> embedded_urls;
     QSet<int> collection_embedded_discs;
     for (Song &song : songs) {
       if (get_save_album_cover_type() == CoverOptions::CoverType::Embedded && song.save_embedded_cover_supported()) {
-        if (song.source() == Song::Source::Collection ? collection_embedded_discs.contains(std::max(0, song.disc())) : embedded_urls.contains(song.url())) continue;
-        if (song.source() == Song::Source::Collection) {
+        const bool collection_album = song.source() == Song::Source::Collection && !song.album().isEmpty();
+        if (collection_album ? collection_embedded_discs.contains(std::max(0, song.disc())) : embedded_urls.contains(song.url())) continue;
+        if (collection_album) {
           collection_embedded_discs.insert(std::max(0, song.disc()));
         }
         else {
@@ -787,6 +788,18 @@ void AlbumCoverChoiceController::SaveArtEmbeddedToSong(Song &song, const bool ar
 
 }
 
+// Songs without an album are not songs of the same album, so only the song is updated then.
+void AlbumCoverChoiceController::UpdateManualArt(const SharedPtr<CollectionBackend> collection_backend, const Song &song, const QUrl &art_manual) {
+
+  if (song.album().isEmpty()) {
+    collection_backend->UpdateManualSongArtAsync(song.url(), song.beginning_nanosec(), art_manual);
+  }
+  else {
+    collection_backend->UpdateManualAlbumArtAsync(song.effective_albumartist(), song.album(), song.disc(), art_manual);
+  }
+
+}
+
 void AlbumCoverChoiceController::SaveArtManualToSong(Song &song, const QUrl &art_manual) {
 
   if (!song.is_valid()) return;
@@ -797,7 +810,7 @@ void AlbumCoverChoiceController::SaveArtManualToSong(Song &song, const QUrl &art
   // Update the backends.
   switch (song.source()) {
     case Song::Source::Collection:
-      collection_backend_->UpdateManualAlbumArtAsync(song.effective_albumartist(), song.album(), song.disc(), art_manual);
+      UpdateManualArt(collection_backend_, song, art_manual);
       break;
     case Song::Source::LocalFile:
     case Song::Source::CDDA:
@@ -817,13 +830,13 @@ void AlbumCoverChoiceController::SaveArtManualToSong(Song &song, const QUrl &art
       StreamingServicePtr service = streaming_services_->ServiceBySource(song.source());
       if (!service) break;
       if (service->artists_collection_backend()) {
-        service->artists_collection_backend()->UpdateManualAlbumArtAsync(song.effective_albumartist(), song.album(), song.disc(), art_manual);
+        UpdateManualArt(service->artists_collection_backend(), song, art_manual);
       }
       if (service->albums_collection_backend()) {
-        service->albums_collection_backend()->UpdateManualAlbumArtAsync(song.effective_albumartist(), song.album(), song.disc(), art_manual);
+        UpdateManualArt(service->albums_collection_backend(), song, art_manual);
       }
       if (service->songs_collection_backend()) {
-        service->songs_collection_backend()->UpdateManualAlbumArtAsync(song.effective_albumartist(), song.album(), song.disc(), art_manual);
+        UpdateManualArt(service->songs_collection_backend(), song, art_manual);
       }
       break;
   }
@@ -977,10 +990,11 @@ void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const Song &
 
 }
 
+// The cover is only embedded in the file of the song when it has no album, the title is not used as the album, since that can be the name of another album.
 void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const Song &song, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type) {
 
-  if (song.source() == Song::Source::Collection) {
-    SaveCoverEmbeddedToCollectionSongs(song.effective_albumartist(), song.effective_album(), song.disc(), cover_filename, image_data, mime_type);
+  if (song.source() == Song::Source::Collection && !song.album().isEmpty()) {
+    SaveCoverEmbeddedToCollectionSongs(song.effective_albumartist(), song.album(), song.disc(), cover_filename, image_data, mime_type);
   }
   else {
     SaveCoverEmbeddedToSong(song, cover_filename, image_data, mime_type);
