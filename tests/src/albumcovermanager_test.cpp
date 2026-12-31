@@ -202,6 +202,18 @@ class AlbumCoverManagerTest : public ::testing::Test {
   }
   SongList SongsInAlbum(const QModelIndex &idx) const { return cover_manager_->GetSongsInAlbum(idx); }
 
+  // The texts of the listed albums, sorted, the tooltip is added when it's different.
+  QString TextsOfAlbums() const {
+    QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+    QStringList texts;
+    for (int i = 0; i < albums->count(); ++i) {
+      const QListWidgetItem *item = albums->item(i);
+      texts << (item->toolTip() == item->text() ? item->text() : QString(item->text() + u" ("_s + item->toolTip() + u')'));
+    }
+    texts.sort();
+    return texts.join(u'|');
+  }
+
   // The titles of the songs of each listed album, sorted.
   QString TitlesOfAlbums() const {
     QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
@@ -217,10 +229,12 @@ class AlbumCoverManagerTest : public ::testing::Test {
     album_titles.sort();
     return album_titles.join(u'|');
   }
-  void SelectVariousArtists() {
+  void SelectVariousArtists() { SelectArtist(1); }
+  // Lists the albums of the artist in the row, the first two rows are all artists and various artists.
+  void SelectArtist(const int row) {
     cover_manager_->Reset();
     QListWidget *artists = cover_manager_->findChild<QListWidget*>(u"artists"_s);
-    artists->setCurrentItem(artists->item(1));
+    artists->setCurrentItem(artists->item(row));
   }
 
   void ShowWindow() { cover_manager_->show(); }
@@ -1552,6 +1566,13 @@ TEST_F(AlbumCoverManagerTest, SongsInAlbumWithoutArtist) {
 
   ShowAllArtists();
   EXPECT_EQ("Artist|Compilation 1, Compilation 2|No artist", TitlesOfAlbums().toStdString());
+
+  // Regression test: albums without an album artist were shown as " - Album".
+  EXPECT_EQ("Album 1|Album 2|Artist 1 - Album 2", TextsOfAlbums().toStdString());
+  SelectVariousArtists();
+  EXPECT_EQ("Album 2", TextsOfAlbums().toStdString());
+  SelectArtist(2);
+  EXPECT_EQ("Album 2 (Artist 1 - Album 2)", TextsOfAlbums().toStdString());
 
 }
 

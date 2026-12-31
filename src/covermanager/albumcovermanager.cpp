@@ -443,16 +443,10 @@ void AlbumCoverManager::ArtistChanged(QListWidgetItem *current) {
     if (album_info.album.isEmpty()) continue;
 
     const QString album_name = CollectionModel::PrettyAlbumDisc(album_info.album, album_info.disc);
-    QString display_text;
+    // Compilations and albums without an artist have no album artist.
+    const QString artist_album_name = album_info.album_artist.isEmpty() ? album_name : QString(album_info.album_artist + " - "_L1 + album_name);
 
-    if (current->type() == Specific_Artist) {
-      display_text = album_name;
-    }
-    else {
-      display_text = album_info.album_artist + " - "_L1 + album_name;
-    }
-
-    AlbumItem *album_item = new AlbumItem(icon_nocover_item_, display_text, ui_->albums);
+    AlbumItem *album_item = new AlbumItem(icon_nocover_item_, current->type() == Specific_Artist ? album_name : artist_album_name, ui_->albums);
     album_item->setData(Role_AlbumArtist, album_info.album_artist);
     album_item->setData(Role_Album, album_info.album);
     album_item->setData(Role_Disc, album_info.disc);
@@ -463,12 +457,7 @@ void AlbumCoverManager::ArtistChanged(QListWidgetItem *current) {
     album_item->urls = album_info.urls;
     album_items_.insert(AlbumKey(album_item), album_item);
 
-    if (album_info.album_artist.isEmpty()) {
-      album_item->setToolTip(album_name);
-    }
-    else {
-      album_item->setToolTip(album_info.album_artist + " - "_L1 + album_name);
-    }
+    album_item->setToolTip(artist_album_name);
 
     album_item->setData(Role_ArtEmbedded, album_info.art_embedded);
     album_item->setData(Role_ArtAutomatic, album_info.art_automatic);
