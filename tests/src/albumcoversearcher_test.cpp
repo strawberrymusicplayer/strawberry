@@ -24,6 +24,12 @@
 #include "gtest_include.h"
 
 #include <QList>
+#include <QMap>
+#include <QMetaType>
+#include <QVariant>
+#include <QByteArray>
+#include <QFile>
+#include <QSize>
 #include <QString>
 #include <QIcon>
 #include <QPushButton>
@@ -267,7 +273,7 @@ TEST_F(AlbumCoverSearcherTest, ThumbnailsAreCancelled) {
   });
   searcher.Exec(QString(), QString());
   EXPECT_FALSE(busy_shown);
-  // The results without an image can't be chosen, so they are not shown.
+  // The results are not kept when the dialog is closed.
   EXPECT_EQ(0, rows_shown);
 
   // The images of the results which are shown are loaded.
@@ -335,16 +341,71 @@ TEST_F(AlbumCoverSearcherTest, ChosenResultStillLoadingIsNotReplaced) {
   EXPECT_TRUE(loading_result.image.isNull());
   EXPECT_TRUE(loading_result.image_data.isEmpty());
 
-  // The loaded result is kept, and can be chosen when the dialog is opened again.
-  QTimer::singleShot(0, &searcher, [&searcher, covers, &result_row]() {
+  // The loaded result can be chosen with a new search.
+  QTimer::singleShot(0, &searcher, [this, &searcher, covers, &results, &result_row]() {
     const auto close_dialog = qScopeGuard([&searcher]() { searcher.accept(); });
-    ASSERT_EQ(1, covers->model()->rowCount());
-    const QModelIndex loaded_index = result_row(true);
-    ASSERT_TRUE(loaded_index.isValid());
-    covers->setCurrentIndex(loaded_index);
+    EXPECT_EQ(0, covers->model()->rowCount());
+    provider_->FinishSearch(provider_->started_ids_.last(), results);
+    ASSERT_TRUE(QTest::qWaitFor([&result_row]() { return result_row(true).isValid(); }, 5000));
+    covers->setCurrentIndex(result_row(true));
   });
-  const AlbumCoverImageResult loaded_result = searcher.Exec(QString(), QString());
+  const AlbumCoverImageResult loaded_result = searcher.Exec(u"Artist"_s, u"Album"_s);
   EXPECT_EQ(loaded_image.size(), loaded_result.image.size());
+
+}
+
+// Regression test: the decoded images of all the results were kept, also after the dialog was closed, which used several hundred megabytes of memory.
+TEST_F(AlbumCoverSearcherTest, DecodedImagesAreNotKept) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  CoverProviderSearchResults results;
+  QList<QByteArray> files;
+  const QList<QSize> sizes = QList<QSize>() << QSize(300, 200) << QSize(500, 500);
+  for (const QSize size : sizes) {
+    const QString filename = temp_dir.filePath(u"cover%1.png"_s.arg(size.width()));
+    QImage image(size, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    ASSERT_TRUE(image.save(filename, "PNG"));
+    QFile file(filename);
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    files << file.readAll();
+    CoverProviderSearchResult result;
+    result.artist = u"Artist"_s;
+    result.album = u"Album"_s;
+    result.image_url = QUrl::fromLocalFile(filename);
+    results << result;
+  }
+
+  AlbumCoverSearcher searcher(QIcon(), albumcover_loader_, nullptr);
+  searcher.Init(&*fetcher_);
+  QAbstractItemView *covers = searcher.findChild<QAbstractItemView*>(u"covers"_s);
+  ASSERT_NE(nullptr, covers);
+  QSignalSpy loaded_spy(&*albumcover_loader_, &AlbumCoverLoader::AlbumCoverLoaded);
+
+  for (int i = 0; i < sizes.count(); ++i) {
+    loaded_spy.clear();
+    QTimer::singleShot(0, &searcher, [this, &searcher, covers, &results, &loaded_spy, &sizes, i]() {
+      const auto close_dialog = qScopeGuard([&searcher]() { searcher.accept(); });
+      ASSERT_FALSE(provider_->started_ids_.isEmpty());
+      provider_->FinishSearch(provider_->started_ids_.last(), results);
+      ASSERT_TRUE(QTest::qWaitFor([&loaded_spy, &results]() { return loaded_spy.count() == results.count(); }, 5000));
+      ASSERT_EQ(results.count(), covers->model()->rowCount());
+      for (int row = 0; row < covers->model()->rowCount(); ++row) {
+        const QModelIndex idx = covers->model()->index(row, 0);
+        const QMap<int, QVariant> item_data = covers->model()->itemData(idx);
+        for (const QVariant &value : item_data) {
+          EXPECT_NE(static_cast<int>(QMetaType::QImage), value.typeId());
+        }
+        if (idx.data(AlbumCoverSearcher::Role_ImageSize).toSize() == sizes.at(i)) covers->setCurrentIndex(idx);
+      }
+    });
+    const AlbumCoverImageResult result = searcher.Exec(u"Artist"_s, u"Album"_s);
+    EXPECT_EQ(sizes.at(i), result.image.size());
+    EXPECT_EQ(files.at(i), result.image_data);
+    EXPECT_EQ("image/png", result.mime_type.toStdString());
+    EXPECT_EQ(0, covers->model()->rowCount());
+  }
 
 }
 

@@ -21,6 +21,8 @@
 
 #include "config.h"
 
+#include <utility>
+
 #include <QWidget>
 #include <QDialog>
 #include <QStandardItemModel>
@@ -166,8 +168,8 @@ AlbumCoverImageResult AlbumCoverSearcher::Exec(const QString &artist, const QStr
 
   if (exec() == QDialog::Rejected) return AlbumCoverImageResult();
 
-  // The result was taken when the dialog was closed.
-  return accepted_result_;
+  // The result was taken when the dialog was closed, it's not kept, since the dialog is reused.
+  return std::exchange(accepted_result_, AlbumCoverImageResult());
 
 }
 
@@ -222,22 +224,20 @@ void AlbumCoverSearcher::done(const int r) {
     AbortSearch();
   }
 
-  // The chosen cover is taken before the results still loading are removed, removing the current row makes another row current.
+  // The chosen cover is taken before the results are removed.
   accepted_result_ = AlbumCoverImageResult();
   if (r == QDialog::Accepted) {
     const QModelIndex selected = ui_->covers->currentIndex();
     if (selected.isValid() && selected.data(Role_ImageFetchFinished).toBool()) {
       accepted_result_.image_data = selected.data(Role_ImageData).toByteArray();
-      accepted_result_.image = selected.data(Role_Image).value<QImage>();
+      accepted_result_.image.loadFromData(accepted_result_.image_data);
       accepted_result_.mime_type = Utilities::MimeTypeFromData(accepted_result_.image_data);
     }
   }
 
-  // The images still loading are not used anymore, the results without an image are removed, since they can't be chosen, the dialog can be opened again without a new search.
-  for (QStandardItem *item : std::as_const(cover_loading_tasks_)) {
-    model_->removeRow(item->row());
-  }
+  // The dialog is reused, but always with a new search, so the results are not kept.
   CancelCoverLoadingTasks();
+  model_->clear();
   ui_->busy->hide();
 
   QDialog::done(r);
@@ -282,6 +282,7 @@ void AlbumCoverSearcher::SearchFinished(const quint64 id, const CoverProviderSea
 
 }
 
+// Only the data of the image is kept, since the decoded images of all the results use a lot of memory, the chosen image is decoded when the dialog is closed.
 void AlbumCoverSearcher::AlbumCoverLoaded(const quint64 id, const AlbumCoverLoaderResult &result) {
 
   if (!cover_loading_tasks_.contains(id)) return;
@@ -304,7 +305,6 @@ void AlbumCoverSearcher::AlbumCoverLoaded(const quint64 id, const AlbumCoverLoad
 
   item->setData(true, Role_ImageFetchFinished);
   item->setData(result.album_cover.image_data, Role_ImageData);
-  item->setData(result.album_cover.image, Role_Image);
   item->setData(result.album_cover.image.width() * result.album_cover.image.height(), Role_ImageDimensions);
   item->setData(result.album_cover.image.size(), Role_ImageSize);
   if (!icon.isNull()) item->setIcon(icon);
