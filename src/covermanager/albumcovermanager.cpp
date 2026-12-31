@@ -1049,6 +1049,7 @@ void AlbumCoverManager::DeleteCover() {
 
 }
 
+// Compilations and albums without an artist are both listed without an album artist, and can be listed as the same album.
 SongList AlbumCoverManager::GetSongsInAlbum(const QModelIndex &idx) const {
 
   SongList ret;
@@ -1058,16 +1059,13 @@ SongList AlbumCoverManager::GetSongsInAlbum(const QModelIndex &idx) const {
 
   CollectionQuery q(db, collection_backend_->songs_table());
   q.SetColumnSpec(Song::kRowIdColumnSpec);
-  q.AddWhere(u"album"_s, idx.data(Role_Album).toString());
+  const QString albumartist = idx.data(Role_AlbumArtist).toString();
+  q.AddAlbumRequirement(albumartist, idx.data(Role_Album).toString());
+  if (!albumartist.isEmpty()) {
+    q.AddCompilationRequirement(false);
+  }
   q.AddDiscRequirement(idx.data(Role_Disc).toInt());
   q.SetOrderBy(u"disc, track, title"_s);
-
-  QString albumartist = idx.data(Role_AlbumArtist).toString();
-  if (!albumartist.isEmpty()) {
-    q.AddWhere(u"effective_albumartist"_s, albumartist);
-  }
-
-  q.AddCompilationRequirement(albumartist.isEmpty());
 
   if (!q.Exec()) return ret;
 

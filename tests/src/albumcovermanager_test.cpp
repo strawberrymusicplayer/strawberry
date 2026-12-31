@@ -1250,6 +1250,54 @@ TEST_F(AlbumCoverManagerTest, DeleteCoverKeepsSharedCoverFileWhenCoverFileChange
 
 }
 
+// Regression test: no songs were found for albums without an artist, so adding them to the playlist did nothing.
+// Songs of a compilation and of an album with an artist are not mixed, also when the albums have the same name.
+TEST_F(AlbumCoverManagerTest, SongsInAlbumWithoutArtist) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  collection_backend_->AddDirectory(temp_dir.path());
+
+  struct TestSong {
+    QString title;
+    QString artist;
+    QString album;
+    bool compilation;
+  };
+  const QList<TestSong> test_songs = QList<TestSong>() << TestSong{u"No artist"_s, QString(), u"Album 1"_s, false}
+                                                       << TestSong{u"Compilation 1"_s, u"Artist 1"_s, u"Album 2"_s, true}
+                                                       << TestSong{u"Compilation 2"_s, u"Artist 2"_s, u"Album 2"_s, true}
+                                                       << TestSong{u"Artist"_s, u"Artist 1"_s, u"Album 2"_s, false};
+  SongList songs;
+  for (const TestSong &test_song : test_songs) {
+    Song song(Song::Source::Collection);
+    song.Init(test_song.title, test_song.artist, test_song.album, 1'000'000'000LL);
+    song.set_url(QUrl::fromLocalFile(temp_dir.filePath(test_song.title + u".flac"_s)));
+    song.set_directory_id(1);
+    song.set_compilation(test_song.compilation);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(songs);
+
+  ShowAllArtists();
+  QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+  QStringList album_titles;
+  for (int i = 0; i < albums->count(); ++i) {
+    QStringList titles;
+    const SongList album_songs = SongsInAlbum(albums->model()->index(i, 0));
+    for (const Song &song : album_songs) {
+      titles << song.title();
+    }
+    album_titles << titles.join(u", "_s);
+  }
+  album_titles.sort();
+  EXPECT_EQ("Artist|Compilation 1, Compilation 2|No artist", album_titles.join(u'|').toStdString());
+
+}
+
 // The discs of an album are listed separately, and a new cover is only set for the selected disc.
 TEST_F(AlbumCoverManagerTest, CoverIsSetForDisc) {
 
