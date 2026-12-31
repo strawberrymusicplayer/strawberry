@@ -638,13 +638,14 @@ bool AlbumCoverManager::ShouldHide(const AlbumItem &album_item, const QString &f
 
 }
 
+// Albums where the user has unset the cover should have no cover, so they are skipped, the cover can still be fetched from the context menu.
 void AlbumCoverManager::FetchAlbumCovers() {
 
   QList<AlbumItem*> album_items;
   for (int i = 0; i < ui_->albums->count(); ++i) {
     AlbumItem *album_item = static_cast<AlbumItem*>(ui_->albums->item(i));
     if (album_item->isHidden()) continue;
-    if (ItemHasCover(*album_item)) continue;
+    if (album_item->data(Role_ArtUnset).toBool() || ItemHasCover(*album_item)) continue;
     album_items << album_item;
   }
 

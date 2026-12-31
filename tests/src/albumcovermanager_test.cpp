@@ -598,6 +598,34 @@ TEST_F(AlbumCoverManagerTest, ExitWhileFetchingClosesWithoutAsking) {
 
 }
 
+// Regression test: fetching the missing covers also fetched covers for albums where the user had unset the cover.
+TEST_F(AlbumCoverManagerTest, MissingCoverIsNotFetchedForUnsetAlbum) {
+
+  AlbumItem *album_item = AddAlbum();
+  AlbumItem *unset_album_item = AddAlbum();
+  SetAlbum(album_item, u"Album 1"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/music/album1/song.flac"_s));
+  SetAlbum(unset_album_item, u"Album 2"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/music/album2/song.flac"_s));
+
+  SetContextMenuItems(QList<QListWidgetItem*>() << unset_album_item);
+  UnsetCover();
+  ASSERT_TRUE(unset_album_item->data(kRoleArtUnset).toBool());
+  FetchAlbumCovers();
+  EXPECT_EQ(1, FetchingCovers());
+  EXPECT_EQ(1, ProgressMaximum());
+
+  // The user can still fetch the cover of the album from the context menu.
+  FetchSingleCover();
+  EXPECT_EQ(2, FetchingCovers());
+  ClickAbort();
+
+  // The cover is missing again when it's cleared.
+  ClearCover();
+  ASSERT_FALSE(unset_album_item->data(kRoleArtUnset).toBool());
+  FetchAlbumCovers();
+  EXPECT_EQ(2, FetchingCovers());
+
+}
+
 // Regression test: the cover settings were only loaded when the window was shown, so settings changed while it was open were not used.
 TEST_F(AlbumCoverManagerTest, SettingsChangedWhileOpenAreUsed) {
 
