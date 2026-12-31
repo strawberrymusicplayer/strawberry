@@ -375,6 +375,36 @@ TEST_F(AlbumCoverManagerTest, ExportWithoutCoversKeepsButtonsEnabled) {
 
 }
 
+// Regression test: covers could be exported while fetching covers, then the one finishing first hid the progress and the abort button of the other.
+TEST_F(AlbumCoverManagerTest, ExportIsDisabledWhileFetching) {
+
+  AlbumItem *album_item = AddAlbum();
+  AddAlbum();
+
+  // The export is enabled again when all the covers are fetched.
+  FetchAlbumCovers();
+  ASSERT_EQ(2, FetchingCovers());
+  EXPECT_FALSE(ExportButton()->isEnabled());
+  FinishFetchingCoverNotFound();
+  EXPECT_FALSE(ExportButton()->isEnabled());
+  FinishFetchingCoverNotFound();
+  EXPECT_TRUE(ExportButton()->isEnabled());
+
+  // Or when fetching the covers is aborted.
+  FetchAlbumCovers();
+  EXPECT_FALSE(ExportButton()->isEnabled());
+  ClickAbort();
+  EXPECT_TRUE(ExportButton()->isEnabled());
+
+  // Also when fetching the cover of one album.
+  SetContextMenuItems(QList<QListWidgetItem*>() << album_item);
+  FetchSingleCover();
+  EXPECT_FALSE(ExportButton()->isEnabled());
+  FinishFetchingCoverNotFound();
+  EXPECT_TRUE(ExportButton()->isEnabled());
+
+}
+
 // Regression test: closing the window while fetching covers asks first, also when the application was exiting, and the windows are closed when the shutdown has finished, so when it was canceled, the application kept running without the database.
 TEST_F(AlbumCoverManagerTest, ExitWhileFetchingClosesWithoutAsking) {
 

@@ -412,6 +412,7 @@ void AlbumCoverManager::EnableCoversButtons() {
   ui_->export_covers->setEnabled(true);
 }
 
+// Covers are either fetched or exported, since both use the progress bar and the abort button.
 void AlbumCoverManager::DisableCoversButtons() {
   ui_->button_fetch->setEnabled(false);
   ui_->export_covers->setEnabled(false);
@@ -636,7 +637,7 @@ void AlbumCoverManager::FetchAlbumCovers() {
     jobs_++;
   }
 
-  if (!cover_fetching_tasks_.isEmpty()) ui_->button_fetch->setEnabled(false);
+  if (!cover_fetching_tasks_.isEmpty()) DisableCoversButtons();
 
   progress_bar_->setMaximum(jobs_);
   progress_bar_->show();
@@ -802,6 +803,7 @@ void AlbumCoverManager::FetchSingleCover() {
     jobs_++;
   }
 
+  if (!cover_fetching_tasks_.isEmpty()) DisableCoversButtons();
   progress_bar_->setMaximum(jobs_);
   progress_bar_->show();
   abort_progress_->show();
