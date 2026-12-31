@@ -20,12 +20,19 @@
 #include "config.h"
 
 #include "gtest_include.h"
+#include "test_utils.h"
+
+#include <memory>
 
 #include <QList>
 #include <QVariant>
+#include <QByteArray>
+#include <QBuffer>
+#include <QFile>
 #include <QString>
 #include <QUrl>
 #include <QImage>
+#include <QColor>
 #include <QTemporaryDir>
 #include <QSignalSpy>
 #include <QTest>
@@ -33,6 +40,7 @@
 #include "includes/shared_ptr.h"
 #include "core/song.h"
 #include "tagger/taggerclient.h"
+#include "tagger/savetagcoverdata.h"
 #include "covermanager/albumcoverexport.h"
 #include "covermanager/albumcoverexporter.h"
 #include "covermanager/albumcoverloaderoptions.h"
@@ -143,6 +151,74 @@ TEST(AlbumCoverExporterTest, ResizedCoverIsScaledSmoothly) {
     if (gray > 40 && gray < 215) ++gray_pixels;
   }
   EXPECT_GT(gray_pixels, 90);
+
+}
+
+// Regression test: embedded JPEG covers were encoded again with the default quality when exporting, also when they were not resized, so they lost quality.
+TEST(AlbumCoverExporterTest, EmbeddedJpegCoverIsExportedUnchanged) {
+
+  QImage image(64, 64, QImage::Format_RGB32);
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); ++x) {
+      image.setPixelColor(x, y, QColor((x * 37) % 256, (y * 53) % 256, (x * y) % 256));
+    }
+  }
+
+  const SharedPtr<TaggerClient> tagger_client = std::make_shared<TaggerClient>();
+
+  for (const bool jpeg : {true, false}) {
+    QByteArray image_data;
+    {
+      QBuffer buffer(&image_data);
+      ASSERT_TRUE(buffer.open(QIODevice::WriteOnly));
+      ASSERT_TRUE(image.save(&buffer, jpeg ? "JPG" : "PNG", jpeg ? 98 : -1));
+    }
+
+    for (const AlbumCoverExport::OverwriteMode overwrite_mode : {AlbumCoverExport::OverwriteMode::None, AlbumCoverExport::OverwriteMode::Smaller}) {
+      for (const bool resize : {false, true}) {
+        SCOPED_TRACE(QStringLiteral("jpeg %1 overwrite mode %2 resize %3").arg(jpeg).arg(static_cast<int>(overwrite_mode)).arg(resize).toStdString());
+
+        QTemporaryDir temp_dir;
+        ASSERT_TRUE(temp_dir.isValid());
+        const QString song_filename = temp_dir.filePath(u"song.flac"_s);
+        ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, song_filename));
+        ASSERT_TRUE(QFile::setPermissions(song_filename, QFile::ReadOwner | QFile::WriteOwner));
+        ASSERT_TRUE(tagger_client->SaveCoverBlocking(song_filename, SaveTagCoverData(image_data, jpeg ? u"image/jpeg"_s : u"image/png"_s)).success());
+
+        Song song(Song::Source::Collection);
+        song.set_valid(true);
+        song.set_url(QUrl::fromLocalFile(song_filename));
+        song.set_art_embedded(true);
+
+        AlbumCoverExport::DialogResult dialog_result;
+        dialog_result.export_embedded_ = true;
+        dialog_result.filename_ = u"exported"_s;
+        dialog_result.overwrite_ = overwrite_mode;
+        dialog_result.forcesize_ = resize;
+        dialog_result.width_ = 32;
+        dialog_result.height_ = 32;
+
+        AlbumCoverExporter exporter(tagger_client);
+        QSignalSpy spy(&exporter, &AlbumCoverExporter::AlbumCoversExportUpdate);
+        exporter.SetDialogResult(dialog_result);
+        exporter.SetCoverTypes(AlbumCoverLoaderOptions::Types() << AlbumCoverLoaderOptions::Type::Embedded);
+        exporter.AddExportRequest(song);
+        exporter.StartExporting();
+        ASSERT_TRUE(QTest::qWaitFor([&spy]() { return spy.count() >= 1; }, 5000));
+        EXPECT_EQ("1/0/1", Updates(spy).toStdString());
+
+        QFile file(temp_dir.filePath(u"exported.jpg"_s));
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+        const QByteArray exported_data = file.readAll();
+        EXPECT_EQ(jpeg && !resize, exported_data == image_data);
+
+        // The exported cover is always JPEG.
+        QImage exported_image;
+        ASSERT_TRUE(exported_image.loadFromData(exported_data, "JPG"));
+        EXPECT_EQ(resize ? QSize(32, 32) : image.size(), exported_image.size());
+      }
+    }
+  }
 
 }
 

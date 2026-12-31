@@ -34,6 +34,7 @@
 #include "core/logging.h"
 #include "core/song.h"
 #include "utilities/fileutils.h"
+#include "utilities/mimeutils.h"
 #include "tagger/taggerclient.h"
 #include "albumcoverloaderoptions.h"
 #include "albumcoverexport.h"
@@ -72,6 +73,7 @@ void CoverExportRunnable::run() {
 void CoverExportRunnable::ProcessAndExportCover() {
 
   QImage image;
+  QByteArray embedded_jpeg_data;
   QString extension;
 
   for (const AlbumCoverLoaderOptions::Type cover_type : std::as_const(cover_types_)) {
@@ -84,8 +86,7 @@ void CoverExportRunnable::ProcessAndExportCover() {
         break;
       case AlbumCoverLoaderOptions::Type::Embedded:
         if (song_.art_embedded() && dialog_result_.export_embedded_) {
-          const TaggerResult result = tagger_client_->LoadCoverImageBlocking(song_.url().toLocalFile(), image);
-          if (result.success() && !image.isNull()) {
+          if (LoadEmbeddedCover(image, embedded_jpeg_data)) {
             extension = "jpg"_L1;
           }
         }
@@ -118,6 +119,7 @@ void CoverExportRunnable::ProcessAndExportCover() {
   // Rescale if necessary
   if (dialog_result_.IsSizeForced()) {
     image = image.scaled(QSize(dialog_result_.width_, dialog_result_.height_), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    embedded_jpeg_data.clear();
   }
 
   QString cover_dir = song_.url().toLocalFile().section(u'/', 0, -2);
@@ -141,7 +143,7 @@ void CoverExportRunnable::ProcessAndExportCover() {
   }
 
   // The existing file is only replaced when the new one is written, so it's not lost if writing fails.
-  if (SaveImage(image, new_file)) {
+  if (embedded_jpeg_data.isEmpty() ? SaveImage(image, new_file) : SaveImageData(embedded_jpeg_data, new_file)) {
     EmitCoverExported();
   }
   else {
@@ -154,6 +156,7 @@ void CoverExportRunnable::ProcessAndExportCover() {
 void CoverExportRunnable::ExportCover() {
 
   QImage image;
+  QByteArray embedded_jpeg_data;
   QString extension;
   QString cover_path;
   bool embedded_cover = false;
@@ -168,8 +171,7 @@ void CoverExportRunnable::ExportCover() {
         break;
       case AlbumCoverLoaderOptions::Type::Embedded:
         if (song_.art_embedded() && dialog_result_.export_embedded_) {
-          const TaggerResult result = tagger_client_->LoadCoverImageBlocking(song_.url().toLocalFile(), image);
-          if (result.success() && !image.isNull()) {
+          if (LoadEmbeddedCover(image, embedded_jpeg_data)) {
             embedded_cover = true;
             extension = "jpg"_L1;
           }
@@ -218,7 +220,7 @@ void CoverExportRunnable::ExportCover() {
 
   // The existing file is only replaced when the new one is written, so it's not lost if writing fails.
   if (embedded_cover) {
-    if (!SaveImage(image, new_file)) {
+    if (!(embedded_jpeg_data.isEmpty() ? SaveImage(image, new_file) : SaveImageData(embedded_jpeg_data, new_file))) {
       EmitCoverSkipped();
       return;
     }
@@ -232,6 +234,38 @@ void CoverExportRunnable::ExportCover() {
   }
 
   EmitCoverExported();
+
+}
+
+// The original data is only returned for JPEG covers, which are exported unchanged when not resized, since encoding them again loses quality.
+bool CoverExportRunnable::LoadEmbeddedCover(QImage &image, QByteArray &jpeg_data) const {
+
+  QByteArray image_data;
+  const TaggerResult result = tagger_client_->LoadCoverDataBlocking(song_.url().toLocalFile(), image_data);
+  if (!result.success() || !image.loadFromData(image_data)) return false;
+
+  if (Utilities::MimeTypeFromData(image_data) == "image/jpeg"_L1) {
+    jpeg_data = image_data;
+  }
+
+  return true;
+
+}
+
+bool CoverExportRunnable::SaveImageData(const QByteArray &image_data, const QString &filename) {
+
+  QSaveFile file(filename);
+  if (!file.open(QIODevice::WriteOnly)) {
+    qLog(Error) << "Failed to open" << filename << "for writing:" << file.errorString();
+    return false;
+  }
+
+  if (file.write(image_data) != image_data.size() || !file.commit()) {
+    qLog(Error) << "Failed to save cover to" << filename << file.errorString();
+    return false;
+  }
+
+  return true;
 
 }
 
