@@ -32,6 +32,7 @@
 #include <QString>
 #include <QUrl>
 #include <QImage>
+#include <QImageReader>
 #include <QColor>
 #include <QTemporaryDir>
 #include <QSignalSpy>
@@ -216,6 +217,80 @@ TEST(AlbumCoverExporterTest, EmbeddedJpegCoverIsExportedUnchanged) {
         QImage exported_image;
         ASSERT_TRUE(exported_image.loadFromData(exported_data, "JPG"));
         EXPECT_EQ(resize ? QSize(32, 32) : image.size(), exported_image.size());
+      }
+    }
+  }
+
+}
+
+// Regression test: cover files were always encoded again when resizing or only overwriting smaller covers, so GIF covers were skipped, since GIF can't be written, and JPEG covers lost quality.
+// Resized GIF covers are exported as JPEG, covers which are not resized are exported unchanged.
+TEST(AlbumCoverExporterTest, CoverFileIsExportedInProcessingModes) {
+
+  QImage image(64, 64, QImage::Format_RGB32);
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); ++x) {
+      image.setPixelColor(x, y, QColor((x * 37) % 256, (y * 53) % 256, (x * y) % 256));
+    }
+  }
+
+  // A GIF image of 1x1 pixels.
+  const QByteArray gif_data = QByteArray::fromBase64("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7");
+
+  for (const QString &format : {u"gif"_s, u"jpg"_s, u"png"_s}) {
+    if (!QImageReader::supportedImageFormats().contains(format.toLatin1())) continue;
+
+    for (const bool resize : {false, true}) {
+      SCOPED_TRACE(QStringLiteral("%1 resize %2").arg(format).arg(resize).toStdString());
+
+      QTemporaryDir temp_dir;
+      ASSERT_TRUE(temp_dir.isValid());
+      const QString cover_filename = temp_dir.filePath(u"original."_s + format);
+      if (format == "gif"_L1) {
+        QFile file(cover_filename);
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        ASSERT_EQ(gif_data.size(), file.write(gif_data));
+      }
+      else {
+        ASSERT_TRUE(image.save(cover_filename, nullptr, format == "jpg"_L1 ? 98 : -1));
+      }
+
+      // The song also has an embedded cover, which is not exported, so it must not change the format of the exported cover.
+      Song song(Song::Source::Collection);
+      song.set_valid(true);
+      song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"song.flac"_s)));
+      song.set_art_embedded(true);
+      song.set_art_manual(QUrl::fromLocalFile(cover_filename));
+
+      AlbumCoverExport::DialogResult dialog_result;
+      dialog_result.export_downloaded_ = true;
+      dialog_result.filename_ = u"exported"_s;
+      dialog_result.overwrite_ = AlbumCoverExport::OverwriteMode::Smaller;
+      dialog_result.forcesize_ = resize;
+      dialog_result.width_ = 32;
+      dialog_result.height_ = 32;
+
+      AlbumCoverExporter exporter{SharedPtr<TaggerClient>()};
+      QSignalSpy spy(&exporter, &AlbumCoverExporter::AlbumCoversExportUpdate);
+      exporter.SetDialogResult(dialog_result);
+      exporter.SetCoverTypes(AlbumCoverLoaderOptions::Types() << AlbumCoverLoaderOptions::Type::Embedded << AlbumCoverLoaderOptions::Type::Manual);
+      exporter.AddExportRequest(song);
+      exporter.StartExporting();
+      ASSERT_TRUE(QTest::qWaitFor([&spy]() { return spy.count() >= 1; }, 5000));
+      EXPECT_EQ("1/0/1", Updates(spy).toStdString());
+
+      const QString exported_format = resize && format == "gif"_L1 ? u"jpg"_s : format;
+      QFile exported_file(temp_dir.filePath(u"exported."_s + exported_format));
+      QFile cover_file(cover_filename);
+      EXPECT_TRUE(exported_file.open(QIODevice::ReadOnly));
+      ASSERT_TRUE(cover_file.open(QIODevice::ReadOnly));
+      const QByteArray exported_data = exported_file.readAll();
+      EXPECT_EQ(!resize, exported_data == cover_file.readAll());
+
+      QImage exported_image;
+      EXPECT_TRUE(exported_image.loadFromData(exported_data, exported_format.toLatin1().constData()));
+      if (resize) {
+        EXPECT_EQ(QSize(32, 32), exported_image.size());
       }
     }
   }

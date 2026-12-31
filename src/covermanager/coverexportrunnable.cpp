@@ -30,6 +30,7 @@
 #include <QSize>
 #include <QString>
 #include <QImage>
+#include <QImageWriter>
 
 #include "core/logging.h"
 #include "core/song.h"
@@ -75,6 +76,7 @@ void CoverExportRunnable::ProcessAndExportCover() {
   QImage image;
   QByteArray embedded_jpeg_data;
   QString extension;
+  QString cover_path;
 
   for (const AlbumCoverLoaderOptions::Type cover_type : std::as_const(cover_types_)) {
     switch (cover_type) {
@@ -93,17 +95,19 @@ void CoverExportRunnable::ProcessAndExportCover() {
         break;
       case AlbumCoverLoaderOptions::Type::Manual:
         if (dialog_result_.export_downloaded_ && song_.art_manual_is_valid()) {
-          const QString cover_path = song_.art_manual().toLocalFile();
-          if (image.load(cover_path)) {
-            extension = cover_path.section(u'.', -1);
+          const QString filename = song_.art_manual().toLocalFile();
+          if (image.load(filename)) {
+            cover_path = filename;
+            extension = filename.section(u'.', -1);
           }
         }
         break;
       case AlbumCoverLoaderOptions::Type::Automatic:
         if (dialog_result_.export_downloaded_ && song_.art_automatic_is_valid()) {
-          const QString cover_path = song_.art_automatic().toLocalFile();
-          if (image.load(cover_path)) {
-            extension = cover_path.section(u'.', -1);
+          const QString filename = song_.art_automatic().toLocalFile();
+          if (image.load(filename)) {
+            cover_path = filename;
+            extension = filename.section(u'.', -1);
           }
         }
         break;
@@ -119,11 +123,14 @@ void CoverExportRunnable::ProcessAndExportCover() {
   // Rescale if necessary
   if (dialog_result_.IsSizeForced()) {
     image = image.scaled(QSize(dialog_result_.width_, dialog_result_.height_), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-    embedded_jpeg_data.clear();
+    // Some image formats can only be read, like GIF.
+    if (!QImageWriter::supportedImageFormats().contains(extension.toLower().toLatin1())) {
+      extension = "jpg"_L1;
+    }
   }
 
   QString cover_dir = song_.url().toLocalFile().section(u'/', 0, -2);
-  QString new_file = cover_dir + QLatin1Char('/') + dialog_result_.filename_ + QLatin1Char('.') + (song_.art_embedded() ? "jpg"_L1 : extension);
+  QString new_file = cover_dir + QLatin1Char('/') + dialog_result_.filename_ + QLatin1Char('.') + extension;
 
   // If the file exists, do not override!
   if (dialog_result_.overwrite_ == AlbumCoverExport::OverwriteMode::None && QFile::exists(new_file)) {
@@ -143,7 +150,19 @@ void CoverExportRunnable::ProcessAndExportCover() {
   }
 
   // The existing file is only replaced when the new one is written, so it's not lost if writing fails.
-  if (embedded_jpeg_data.isEmpty() ? SaveImage(image, new_file) : SaveImageData(embedded_jpeg_data, new_file)) {
+  // A cover which is not resized is exported unchanged, encoding it again can lose quality, or fail when the format can't be written.
+  bool success = false;
+  if (!dialog_result_.IsSizeForced() && !cover_path.isEmpty()) {
+    success = CopyCoverFile(cover_path, new_file);
+  }
+  else if (!dialog_result_.IsSizeForced() && !embedded_jpeg_data.isEmpty()) {
+    success = SaveImageData(embedded_jpeg_data, new_file);
+  }
+  else {
+    success = SaveImage(image, new_file);
+  }
+
+  if (success) {
     EmitCoverExported();
   }
   else {
