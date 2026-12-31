@@ -1292,7 +1292,7 @@ jobs:
         submodules: recursive
     - name: Build OpenBSD
       id: build-openbsd
-      uses: vmactions/openbsd-vm@v1.4.9
+      uses: vmactions/openbsd-vm@v1.5.0
       with:
         usesh: true
         mem: 4096
