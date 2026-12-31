@@ -167,6 +167,7 @@ class AlbumCoverManager : public QMainWindow {
 
   bool ItemHasCover(const AlbumItem &album_item) const;
   bool SaveEmbeddedCover(const AlbumItem *album_item) const;
+  void StopUsingEmbeddedCover(AlbumItem *album_item, Song &song);
 
  Q_SIGNALS:
   void Error(const QString &error);

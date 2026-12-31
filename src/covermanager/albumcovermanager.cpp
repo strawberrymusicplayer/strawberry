@@ -910,9 +910,19 @@ bool AlbumCoverManager::SaveEmbeddedCover(const AlbumItem *album_item) const {
 
 }
 
-void AlbumCoverManager::SaveImageToAlbums(const AlbumCoverImageResult &result) {
+// When covers are embedded, but the cover can't be embedded for this album, it's saved to a file for the album instead, like when saving a cover for a song from the player.
+// An embedded cover already in the files is shown before the cover file, and it can't be replaced, so it's no longer used, like when clearing the cover, without changing the files.
+// The album item only has the embedded cover state of its first file, so this is done for all the files, and only for the files of this album, a copy of the album in another file type is listed as another album, and its embedded cover is still used.
+void AlbumCoverManager::StopUsingEmbeddedCover(AlbumItem *album_item, Song &song) {
 
-  const bool save_embedded = album_cover_choice_controller_->get_save_album_cover_type() == CoverOptions::CoverType::Embedded;
+  if (album_cover_choice_controller_->get_save_album_cover_type() != CoverOptions::CoverType::Embedded) return;
+
+  album_item->setData(Role_ArtEmbedded, false);
+  album_cover_choice_controller_->SaveArtEmbeddedToSong(song, false, album_item->urls);
+
+}
+
+void AlbumCoverManager::SaveImageToAlbums(const AlbumCoverImageResult &result) {
 
   // The cover is saved once for each destination, so each album and disc has its own cover file in the cache, which is overwritten when the cover of that album and disc is changed.
   QMap<QString, QUrl> cover_urls;
@@ -935,13 +945,7 @@ void AlbumCoverManager::SaveImageToAlbums(const AlbumCoverImageResult &result) {
     }
     // Saving the cover failed, keep the existing cover instead of clearing it.
     if (album_cover_url.isEmpty()) continue;
-    // The cover can't be embedded for this album, it's saved to a file for the album instead, like when saving a cover for a song from the player.
-    if (save_embedded) {
-      // An embedded cover already in the files is shown before the cover file, and it can't be replaced, so it's no longer used, like when clearing the cover, without changing the files.
-      // The album item only has the embedded cover state of its first file, so this is done for all the files, and only for the files of this album, a copy of the album in another file type is listed as another album, and its embedded cover is still used.
-      album_item->setData(Role_ArtEmbedded, false);
-      album_cover_choice_controller_->SaveArtEmbeddedToSong(current_song, false, album_item->urls);
-    }
+    StopUsingEmbeddedCover(album_item, current_song);
     album_cover_choice_controller_->SaveArtManualToSong(current_song, album_cover_url);
     UpdateCoverInList(album_item, album_cover_url);
   }
@@ -1142,6 +1146,9 @@ void AlbumCoverManager::SaveAndSetCover(AlbumItem *album_item, const AlbumCoverI
     }
 
     if (cover_url.isEmpty()) return;
+
+    Song song = AlbumItemAsSong(album_item);
+    StopUsingEmbeddedCover(album_item, song);
 
     // Save the image in the database
     collection_backend_->UpdateManualAlbumArtAsync(albumartist, album, disc, cover_url);

@@ -170,6 +170,12 @@ class AlbumCoverManagerTest : public ::testing::Test {
     statistics.missing_images_ = 1;
     cover_manager_->AlbumCoverFetched(cover_manager_->cover_fetching_tasks_.firstKey(), AlbumCoverImageResult(), statistics);
   }
+  // Finishes fetching one of the covers with a cover.
+  void FinishFetchingCover(const AlbumCoverImageResult &result) {
+    CoverSearchStatistics statistics;
+    statistics.chosen_images_ = 1;
+    cover_manager_->AlbumCoverFetched(cover_manager_->cover_fetching_tasks_.firstKey(), result, statistics);
+  }
   int ProgressMaximum() const { return cover_manager_->progress_bar_->maximum(); }
   QString StatusText() const { return cover_manager_->statusBar()->currentMessage(); }
 
@@ -842,6 +848,55 @@ TEST_F(AlbumCoverManagerTest, CoverFileForAlbumOnlyChangesTheFilesOfTheAlbum) {
   QTest::qWait(500);
   EXPECT_FALSE(collection_backend_->GetSongById(1).art_embedded());
   EXPECT_FALSE(cue_album_item->data(kRoleArtEmbedded).toBool());
+
+  EXPECT_TRUE(QFile::remove(cover_url.toLocalFile()));
+
+}
+
+// Regression test: when a cover was fetched for an album which can't have embedded covers, the old embedded cover was still used, and shown instead of the fetched cover.
+TEST_F(AlbumCoverManagerTest, FetchedCoverIsUsedInsteadOfEmbeddedCover) {
+
+  collection_backend_->AddDirectory(u"/music"_s);
+  Song song(Song::Source::Collection);
+  song.set_directory_id(1);
+  song.set_mtime(1);
+  song.set_ctime(1);
+  song.set_filesize(1);
+  song.set_title(u"Title"_s);
+  song.set_artist(u"Artist"_s);
+  song.set_album(u"Album"_s);
+  song.set_url(QUrl::fromLocalFile(u"/music/cue.flac"_s));
+  song.set_cue_path(u"/music/cue.cue"_s);
+  song.set_art_embedded(true);
+  collection_backend_->AddOrUpdateSongs(SongList() << song);
+  ASSERT_TRUE(collection_backend_->GetSongById(1).art_embedded());
+
+  AlbumItem *cue_album_item = AddAlbum();
+  SetAlbum(cue_album_item, u"Album"_s, Song::FileType::FLAC, song.url());
+  cue_album_item->setData(kRoleCuePath, song.cue_path());
+  cue_album_item->setData(kRoleArtEmbedded, true);
+
+  // The cover files are saved in the image cache, which is only redirected for the tests on Linux and BSD, keep them out of the users own cache on Windows and macOS.
+  QStandardPaths::setTestModeEnabled(true);
+  const AlbumCoverImageResult result = JpegCover();
+  ASSERT_FALSE(result.image_data.isEmpty());
+
+  // Covers are not embedded, so the embedded cover is still used, like when choosing a cover.
+  SetContextMenuItems(QList<QListWidgetItem*>() << cue_album_item);
+  FetchSingleCover();
+  FinishFetchingCover(result);
+  EXPECT_TRUE(cue_album_item->data(kRoleArtEmbedded).toBool());
+
+  // Covers are embedded, but not for a CUE sheet album.
+  SetSaveEmbeddedCover();
+  FetchSingleCover();
+  FinishFetchingCover(result);
+  EXPECT_FALSE(CoverIsBeingEmbedded(cue_album_item));
+  EXPECT_FALSE(cue_album_item->data(kRoleArtEmbedded).toBool());
+  const QUrl cover_url = cue_album_item->data(kRoleArtManual).toUrl();
+  ASSERT_TRUE(cover_url.isLocalFile()) << cover_url.toString().toStdString();
+  EXPECT_TRUE(QTest::qWaitFor([this]() { return !collection_backend_->GetSongById(1).art_embedded(); }, 10000));
+  EXPECT_EQ(cover_url, collection_backend_->GetSongById(1).art_manual());
 
   EXPECT_TRUE(QFile::remove(cover_url.toLocalFile()));
 
