@@ -4552,6 +4552,31 @@ TEST_F(TaggerTest, TestCoverThatCannotBeLoadedKeepsExistingCover) {
 
 }
 
+// Regression test: the transparent parts of a cover converted to JPEG were black.
+TEST_F(TaggerTest, TestTransparentCoverIsConvertedWithWhiteBackground) {
+
+  TemporaryResource r(u":/audio/strawberry.flac"_s);
+
+  QImage image(32, 32, QImage::Format_ARGB32);
+  image.fill(Qt::transparent);
+  QByteArray image_data;
+  QBuffer buffer(&image_data);
+  ASSERT_TRUE(buffer.open(QIODevice::WriteOnly));
+  ASSERT_TRUE(image.save(&buffer, "PNG"));
+  buffer.close();
+
+  // Only JPEG and PNG covers are used as they are, covers of other types are converted.
+  TaggerTagLib tagger;
+  ASSERT_TRUE(tagger.SaveEmbeddedCover(r.fileName(), SaveTagCoverData(image_data, u"image/webp"_s)).success());
+
+  QByteArray saved_data;
+  ASSERT_TRUE(tagger.LoadEmbeddedCover(r.fileName(), saved_data).success());
+  const QImage saved_image = QImage::fromData(saved_data, "JPEG");
+  ASSERT_EQ(image.size(), saved_image.size());
+  EXPECT_GT(qGray(saved_image.pixel(16, 16)), 250);
+
+}
+
 TEST_F(TaggerTest, TestEmptyCoverRemovesCover) {
 
   TemporaryResource r(u":/audio/strawberry.flac"_s);

@@ -38,6 +38,7 @@ class ImageUtils {
 
   static const QStringList &SupportedImageFormats();
   static bool IsSupportedImageType(const QString &type);
+  static QImage RemoveTransparency(const QImage &image);
   static QByteArray SaveImageToJpegData(const QImage &image);
   static QByteArray FileToJpegData(const QString &filename);
   static QImage ScaleImage(const QImage &image, const QSize desired_size, const qreal device_pixel_ratio, const Padding padding);

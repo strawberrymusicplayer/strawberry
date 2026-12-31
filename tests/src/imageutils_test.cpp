@@ -88,6 +88,36 @@ TEST(ImageUtilsTest, SaveImageToJpegDataSavesJpeg) {
 
 }
 
+// Regression test: JPEG images can't be transparent, and the transparent parts of a cover were black, so a dark logo couldn't be seen.
+TEST(ImageUtilsTest, SaveImageToJpegDataUsesWhiteBackgroundForTransparentImage) {
+
+  // The left half is transparent, and the right half is half transparent black.
+  QImage image(64, 32, QImage::Format_ARGB32);
+  image.fill(Qt::transparent);
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 32; x < image.width(); ++x) {
+      image.setPixelColor(x, y, QColor(0, 0, 0, 128));
+    }
+  }
+  image.setDevicePixelRatio(2.0);
+
+  const QImage jpeg_image = QImage::fromData(ImageUtils::SaveImageToJpegData(image), "JPEG");
+  ASSERT_EQ(QSize(64, 32), jpeg_image.size());
+  EXPECT_GT(qGray(jpeg_image.pixel(8, 16)), 250);
+  EXPECT_NEAR(127, qGray(jpeg_image.pixel(56, 16)), 5);
+
+}
+
+TEST(ImageUtilsTest, RemoveTransparencyKeepsImageWithoutTransparency) {
+
+  QImage image(32, 32, QImage::Format_RGB32);
+  image.fill(Qt::blue);
+  const QImage opaque_image = ImageUtils::RemoveTransparency(image);
+  EXPECT_EQ(image.cacheKey(), opaque_image.cacheKey());
+  EXPECT_TRUE(ImageUtils::RemoveTransparency(QImage()).isNull());
+
+}
+
 // An image which can't be saved as JPEG gives no data.
 TEST(ImageUtilsTest, SaveImageToJpegDataGivesNoDataWhenSavingFails) {
 

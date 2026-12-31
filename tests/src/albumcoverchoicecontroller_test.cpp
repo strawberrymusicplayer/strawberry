@@ -69,6 +69,7 @@
 #include <QDropEvent>
 #include <QPoint>
 #include <QPointF>
+#include <QTest>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -81,6 +82,7 @@
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
 #include "covermanager/albumcoverloader.h"
+#include "covermanager/albumcoverloaderresult.h"
 #include "covermanager/currentalbumcoverloader.h"
 #include "covermanager/coverproviders.h"
 #include "covermanager/albumcoverchoicecontroller.h"
@@ -1442,6 +1444,70 @@ TEST_F(AlbumCoverChoiceControllerTest, SaveCoverAsksBeforeOverwritingFileWithAdd
     EXPECT_EQ(0, answer.shown());
   }
   EXPECT_EQ(result.image_data, ReadFile(temp_dir.filePath(u"new-cover.jpg"_s)));
+
+}
+
+// Regression test: the transparent parts of a cover saved as JPEG were black.
+TEST_F(AlbumCoverChoiceControllerTest, SaveTransparentCoverAsJpegUsesWhiteBackground) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  QImage image(32, 32, QImage::Format_ARGB32);
+  image.fill(Qt::transparent);
+
+  AlbumCoverChoiceController controller;
+  for (const QString &filename : {u"cover.jpg"_s, u"cover.jpeg"_s, u"cover.unsupported-format"_s}) {
+    const QString chosen_file = temp_dir.filePath(filename);
+    EXPECT_TRUE(controller.SaveCoverToChosenFile(chosen_file, AlbumCoverImageResult(image)));
+    const QImage saved_image(chosen_file, "JPEG");
+    ASSERT_EQ(image.size(), saved_image.size()) << filename.toStdString();
+    EXPECT_GT(qGray(saved_image.pixel(16, 16)), 250) << filename.toStdString();
+  }
+
+  // PNG images can be transparent.
+  const QString png_file = temp_dir.filePath(u"cover.png"_s);
+  EXPECT_TRUE(controller.SaveCoverToChosenFile(png_file, AlbumCoverImageResult(image)));
+  EXPECT_EQ(0, qAlpha(QImage(png_file).pixel(16, 16)));
+
+}
+
+// Regression test: the temporary JPEG files of the cover of the playing song, which are used by the desktop, were black where the cover is transparent.
+TEST_F(AlbumCoverChoiceControllerTest, TransparentCoverOfPlayingSongHasWhiteBackgroundInTemporaryFiles) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString cover_filename = temp_dir.filePath(u"cover.png"_s);
+  QImage image(200, 200, QImage::Format_ARGB32);
+  image.fill(Qt::transparent);
+  ASSERT_TRUE(image.save(cover_filename, "PNG"));
+
+  Song song(Song::Source::Collection);
+  song.set_valid(true);
+  song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"song.flac"_s)));
+  song.set_art_manual(QUrl::fromLocalFile(cover_filename));
+
+  CurrentAlbumCoverLoader current_albumcover_loader(albumcover_loader_);
+  current_albumcover_loader.ReloadSettings();
+  QUrl cover_url;
+  QUrl thumbnail_url;
+  QObject::connect(&current_albumcover_loader, &CurrentAlbumCoverLoader::AlbumCoverLoaded, &current_albumcover_loader, [&cover_url](const Song &loaded_song, const AlbumCoverLoaderResult &result) {
+    Q_UNUSED(loaded_song)
+    cover_url = result.temp_cover_url;
+  });
+  QObject::connect(&current_albumcover_loader, &CurrentAlbumCoverLoader::ThumbnailLoaded, &current_albumcover_loader, [&thumbnail_url](const Song &loaded_song, const QUrl &url, const QImage &thumbnail) {
+    Q_UNUSED(loaded_song)
+    Q_UNUSED(thumbnail)
+    thumbnail_url = url;
+  });
+  current_albumcover_loader.LoadAlbumCover(song);
+  ASSERT_TRUE(QTest::qWaitFor([&thumbnail_url]() { return !thumbnail_url.isEmpty(); }, 5000));
+
+  const QImage cover(cover_url.toLocalFile(), "JPEG");
+  ASSERT_EQ(QSize(200, 200), cover.size());
+  EXPECT_GT(qGray(cover.pixel(100, 100)), 250);
+  const QImage thumbnail(thumbnail_url.toLocalFile(), "JPEG");
+  ASSERT_EQ(QSize(120, 120), thumbnail.size());
+  EXPECT_GT(qGray(thumbnail.pixel(60, 60)), 250);
 
 }
 

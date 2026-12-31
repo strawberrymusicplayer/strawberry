@@ -35,6 +35,7 @@
 #include "core/logging.h"
 #include "core/song.h"
 #include "utilities/fileutils.h"
+#include "utilities/imageutils.h"
 #include "utilities/mimeutils.h"
 #include "tagger/taggerclient.h"
 #include "albumcoverloaderoptions.h"
@@ -298,7 +299,8 @@ bool CoverExportRunnable::SaveImage(const QImage &image, const QString &filename
 
   // QImage can't guess the format from the filename when saving to a device.
   const QByteArray format = QFileInfo(filename).suffix().toLower().toLatin1();
-  if (!image.save(&file, format.constData()) || !file.commit()) {
+  const bool jpeg = format == "jpg" || format == "jpeg";
+  if (!(jpeg ? ImageUtils::RemoveTransparency(image) : image).save(&file, format.constData()) || !file.commit()) {
     qLog(Error) << "Failed to save cover to" << filename << file.errorString();
     return false;
   }

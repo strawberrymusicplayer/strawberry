@@ -25,6 +25,7 @@
 #include <QBuffer>
 #include <QImage>
 #include <QImageReader>
+#include <QColorSpace>
 #include <QPainter>
 #include <QSize>
 
@@ -81,6 +82,25 @@ bool ImageUtils::IsSupportedImageType(const QString &type) {
 
 }
 
+// Returns the image on a white background if it can have transparent parts, JPEG images can't be transparent, and the transparent parts would be black when saving it.
+QImage ImageUtils::RemoveTransparency(const QImage &image) {
+
+  if (!image.hasAlphaChannel()) return image;
+
+  QImage opaque_image(image.size(), QImage::Format_RGB32);
+  if (opaque_image.isNull()) return image;
+  opaque_image.setDevicePixelRatio(image.devicePixelRatio());
+  opaque_image.setColorSpace(image.colorSpace());
+  opaque_image.fill(Qt::white);
+
+  QPainter p(&opaque_image);
+  p.drawImage(0, 0, image);
+  p.end();
+
+  return opaque_image;
+
+}
+
 QByteArray ImageUtils::SaveImageToJpegData(const QImage &image) {
 
   if (image.isNull()) return QByteArray();
@@ -90,7 +110,7 @@ QByteArray ImageUtils::SaveImageToJpegData(const QImage &image) {
   if (!buffer.open(QIODevice::WriteOnly)) return QByteArray();
 
   // The JPEG writer writes the data while encoding, so the start of the image can be written before it fails.
-  const bool success = image.save(&buffer, "JPEG");
+  const bool success = RemoveTransparency(image).save(&buffer, "JPEG");
   buffer.close();
   if (!success) {
     qLog(Error) << "Could not save image as JPEG";

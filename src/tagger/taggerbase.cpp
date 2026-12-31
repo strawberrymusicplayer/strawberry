@@ -26,11 +26,11 @@
 #include <QString>
 #include <QIODevice>
 #include <QFile>
-#include <QBuffer>
 #include <QImage>
 #include <QMimeDatabase>
 
 #include "core/logging.h"
+#include "utilities/imageutils.h"
 #include "taggerbase.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -111,13 +111,11 @@ TaggerResult TaggerBase::LoadAlbumCoverTagData(const QString &song_filename, con
       qLog(Error) << "Failed to load image from cover data for" << song_filename;
       return TaggerResult(TaggerResult::ErrorCode::CustomError, QObject::tr("Could not load cover image"));
     }
-    QByteArray jpeg_data;
-    QBuffer buffer(&jpeg_data);
-    if (!buffer.open(QIODevice::WriteOnly) || !cover_image.save(&buffer, "JPEG") || jpeg_data.isEmpty()) {
+    const QByteArray jpeg_data = ImageUtils::SaveImageToJpegData(cover_image);
+    if (jpeg_data.isEmpty()) {
       qLog(Error) << "Failed to convert cover to JPEG for" << song_filename;
       return TaggerResult(TaggerResult::ErrorCode::CustomError, QObject::tr("Could not convert cover image to JPEG"));
     }
-    buffer.close();
     cover = AlbumCoverTagData(jpeg_data, u"image/jpeg"_s);
   }
 

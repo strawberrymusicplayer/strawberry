@@ -155,6 +155,48 @@ TEST(AlbumCoverExporterTest, ResizedCoverIsScaledSmoothly) {
 
 }
 
+// Regression test: embedded covers are exported as JPEG, and the transparent parts were black.
+TEST(AlbumCoverExporterTest, TransparentEmbeddedCoverIsExportedWithWhiteBackground) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString song_filename = temp_dir.filePath(u"song.flac"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, song_filename));
+  ASSERT_TRUE(QFile::setPermissions(song_filename, QFile::ReadOwner | QFile::WriteOwner));
+
+  QImage image(32, 32, QImage::Format_ARGB32);
+  image.fill(Qt::transparent);
+  QByteArray image_data;
+  QBuffer buffer(&image_data);
+  ASSERT_TRUE(buffer.open(QIODevice::WriteOnly));
+  ASSERT_TRUE(image.save(&buffer, "PNG"));
+  buffer.close();
+  const SharedPtr<TaggerClient> tagger_client = std::make_shared<TaggerClient>();
+  ASSERT_TRUE(tagger_client->SaveCoverBlocking(song_filename, SaveTagCoverData(image_data, u"image/png"_s)).success());
+
+  Song song(Song::Source::Collection);
+  song.set_valid(true);
+  song.set_url(QUrl::fromLocalFile(song_filename));
+  song.set_art_embedded(true);
+
+  AlbumCoverExport::DialogResult dialog_result;
+  dialog_result.export_embedded_ = true;
+  dialog_result.filename_ = u"exported"_s;
+
+  AlbumCoverExporter exporter(tagger_client);
+  QSignalSpy spy(&exporter, &AlbumCoverExporter::AlbumCoversExportUpdate);
+  exporter.SetDialogResult(dialog_result);
+  exporter.SetCoverTypes(AlbumCoverLoaderOptions::Types() << AlbumCoverLoaderOptions::Type::Embedded);
+  exporter.AddExportRequest(song);
+  exporter.StartExporting();
+  ASSERT_TRUE(QTest::qWaitFor([&spy]() { return spy.count() >= 1; }, 5000));
+
+  const QImage exported_image(temp_dir.filePath(u"exported.jpg"_s));
+  ASSERT_EQ(image.size(), exported_image.size());
+  EXPECT_GT(qGray(exported_image.pixel(16, 16)), 250);
+
+}
+
 // Regression test: embedded JPEG covers were encoded again with the default quality when exporting, also when they were not resized, so they lost quality.
 TEST(AlbumCoverExporterTest, EmbeddedJpegCoverIsExportedUnchanged) {
 

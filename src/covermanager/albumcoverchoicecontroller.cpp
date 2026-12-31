@@ -337,6 +337,9 @@ bool AlbumCoverChoiceController::SaveCoverToChosenFile(const QString &filename, 
   if (image.isNull() && !result.image_data.isEmpty()) {
     image.loadFromData(result.image_data);
   }
+  if (format == "jpg" || format == "jpeg") {
+    image = ImageUtils::RemoveTransparency(image);
+  }
   QByteArray image_data;
   QBuffer buffer(&image_data);
   if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, format.constData())) {
