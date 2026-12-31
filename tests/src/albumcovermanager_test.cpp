@@ -59,6 +59,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QMessageBox>
+#include <QPointer>
 #include <QTimer>
 #include <QApplication>
 #include <QScopeGuard>
@@ -793,11 +794,14 @@ TEST_F(AlbumCoverManagerTest, DismissingCloseQuestionContinuesFetching) {
   for (const Answer answer : {Answer::Escape, Answer::Close, Answer::Abort}) {
     SCOPED_TRACE(static_cast<int>(answer));
 
+    // Each question is only answered once, on macOS Escape clicks the button after a delay, which starts again when Escape is pressed again.
     int asked = 0;
+    QPointer<QMessageBox> answered_message_box;
     QTimer answer_timer;
-    QObject::connect(&answer_timer, &QTimer::timeout, &answer_timer, [&asked, answer]() {
+    QObject::connect(&answer_timer, &QTimer::timeout, &answer_timer, [&asked, &answered_message_box, answer]() {
       QMessageBox *message_box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-      if (!message_box) return;
+      if (!message_box || message_box == answered_message_box) return;
+      answered_message_box = message_box;
       ++asked;
       switch (answer) {
         case Answer::Escape:
@@ -2334,12 +2338,15 @@ TEST_F(AlbumCoverManagerTest, SelectingArtistAsksBeforeStopping) {
   artists->setCurrentRow(0);
   SetAlbum(AddAlbum(), u"Album 1"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/music/album1/song.flac"_s));
 
+  // Each question is only answered once, on macOS Escape clicks the button after a delay, which starts again when Escape is pressed again.
   int asked = 0;
   bool abort = false;
+  QPointer<QMessageBox> answered_message_box;
   QTimer answer_timer;
-  QObject::connect(&answer_timer, &QTimer::timeout, &answer_timer, [&asked, &abort]() {
+  QObject::connect(&answer_timer, &QTimer::timeout, &answer_timer, [&asked, &abort, &answered_message_box]() {
     QMessageBox *message_box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-    if (!message_box) return;
+    if (!message_box || message_box == answered_message_box) return;
+    answered_message_box = message_box;
     ++asked;
     if (abort) {
       message_box->button(QMessageBox::Abort)->click();
