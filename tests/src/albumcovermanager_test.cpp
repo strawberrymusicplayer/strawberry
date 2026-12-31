@@ -656,6 +656,60 @@ TEST_F(AlbumCoverManagerTest, SettingsChangedWhileOpenAreUsed) {
 
 }
 
+// Regression test: pressing Escape or closing the question when closing the window while fetching covers was handled as abort, so fetching was stopped and the window was closed.
+TEST_F(AlbumCoverManagerTest, DismissingCloseQuestionContinuesFetching) {
+
+  enum class Answer {
+    Escape,
+    Close,
+    Abort
+  };
+
+  // The first artist is selected when the window gets the focus, which loads the albums again, so the albums are added after that.
+  ShowWindow();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&*cover_manager_));
+  QCoreApplication::processEvents();
+  SetAlbum(AddAlbum(), u"Album 1"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/music/album1/song.flac"_s));
+
+  for (const Answer answer : {Answer::Escape, Answer::Close, Answer::Abort}) {
+    SCOPED_TRACE(static_cast<int>(answer));
+
+    int asked = 0;
+    QTimer answer_timer;
+    QObject::connect(&answer_timer, &QTimer::timeout, &answer_timer, [&asked, answer]() {
+      QMessageBox *message_box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      if (!message_box) return;
+      ++asked;
+      switch (answer) {
+        case Answer::Escape:
+          QTest::keyClick(message_box, Qt::Key_Escape);
+          break;
+        case Answer::Close:
+          message_box->close();
+          break;
+        case Answer::Abort:
+          message_box->button(QMessageBox::Abort)->click();
+          break;
+      }
+    });
+    answer_timer.start(10);
+
+    // There are no cover providers, so fetching the cover can finish while the question is shown.
+    if (FetchingCovers() == 0) {
+      FetchAlbumCovers();
+    }
+    ASSERT_EQ(1, FetchingCovers());
+
+    const bool closed = cover_manager_->close();
+    EXPECT_EQ(1, asked);
+    EXPECT_EQ(answer == Answer::Abort, closed);
+    EXPECT_EQ(answer != Answer::Abort, cover_manager_->isVisible());
+  }
+
+  EXPECT_EQ(0, FetchingCovers());
+
+}
+
 // Fetching the cover of an album while fetching the missing covers adds it to the covers being fetched.
 TEST_F(AlbumCoverManagerTest, FetchingSingleCoverWhileFetchingAddsToCount) {
 

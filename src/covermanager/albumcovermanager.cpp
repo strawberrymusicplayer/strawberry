@@ -302,11 +302,13 @@ void AlbumCoverManager::showEvent(QShowEvent *e) {
 
 }
 
+// Pressing Escape or closing the question continues fetching covers, otherwise the abort button would be used, since it's the only button with the reject role.
 void AlbumCoverManager::closeEvent(QCloseEvent *e) {
 
   if (!exiting_ && !cover_fetching_tasks_.isEmpty()) {
     ScopedPtr<QMessageBox> message_box(new QMessageBox(QMessageBox::Question, tr("Really cancel?"), tr("Closing this window will stop searching for album covers."), QMessageBox::Abort, this));
-    message_box->addButton(tr("Don't stop!"), QMessageBox::AcceptRole);
+    QPushButton *button_continue = message_box->addButton(tr("Don't stop!"), QMessageBox::AcceptRole);
+    message_box->setEscapeButton(button_continue);
 
     if (message_box->exec() != QMessageBox::Abort) {
       e->ignore();
