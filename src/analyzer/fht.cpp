@@ -39,6 +39,8 @@ FHT::FHT(uint n) : num_((n < 3) ? 0 : 1 << n) {
     makeCasTable();
   }
 
+  makeWindow();
+
 }
 
 FHT::~FHT() = default;
@@ -66,6 +68,16 @@ void FHT::makeCasTable() {
 
 }
 
+// Creates a Hann window, scaled so it doesn't change the level of a tone.
+void FHT::makeWindow() {
+
+  window_vector_.resize(num_);
+  for (int i = 0; i < num_; ++i) {
+    window_vector_[i] = static_cast<float>(1.0 - cos(2.0 * M_PI * i / num_));
+  }
+
+}
+
 void FHT::scale(float *p, float d) const {
   for (int i = 0; i < (num_ / 2); i++) *p++ *= d;
 }
@@ -83,7 +95,12 @@ void FHT::spectrum(float *p) {
 // Calculates an FFT power spectrum with doubled values as a result, the values need to be multiplied by 0.5 to be exact.
 // Note that there are only 2^(n-1) power values for a data set of 2^n input values.
 // This is the fastest transform.
+// The samples are faded in and out with the window first, otherwise a tone which doesn't match one of the frequencies is spread over many of them, since the samples are cut off in the middle of a wave.
 void FHT::power2(float *p) {
+
+  for (int i = 0; i < num_; ++i) {
+    p[i] *= window_vector_.at(i);
+  }
 
   _transform(p, num_, 0);
 

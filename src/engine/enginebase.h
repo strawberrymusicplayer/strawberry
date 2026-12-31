@@ -84,7 +84,7 @@ class EngineBase : public QObject {
   virtual bool Init() = 0;
   virtual State state() const = 0;
   virtual State actual_state() const { return state(); }
-  virtual void StartPreloading(const QUrl &media_url, const QUrl &stream_url, const bool force_stop_at_end, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec);
+  virtual void StartPreloading(const QUrl &media_url, const QUrl &stream_url, const bool force_stop_at_end, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec, const std::optional<double> ebur128_integrated_loudness_lufs);
   virtual bool Load(const QUrl &media_url, const QUrl &stream_url, const TrackChangeFlags track_change_flags, const bool force_stop_at_end, const quint64 beginning_offset_nanosec, const qint64 end_offset_nanosec, const std::optional<double> ebur128_integrated_loudness_lufs);
   virtual bool Play(const bool pause, const quint64 offset_nanosec) = 0;
   virtual void Stop(const bool stop_after = false) = 0;
@@ -123,6 +123,7 @@ class EngineBase : public QObject {
   void UpdateVolume(const uint volume);
   void UpdateMute(const bool mute);
   void EmitAboutToFinish();
+  void EmitAutoCrossfadeDue();
   void UpdateSpotifyAccessToken(const QString &spotify_access_token);
 
  public:
@@ -146,6 +147,7 @@ class EngineBase : public QObject {
 
  Q_SIGNALS:
   void TrackAboutToEnd();
+  void AutoCrossfadeDue();
 
   void TrackEnded();
 
@@ -170,6 +172,8 @@ class EngineBase : public QObject {
 #endif
 
  protected:
+  double EBUR128LoudnessNormalizingGain_dB(const std::optional<double> ebur128_integrated_loudness_lufs) const;
+
   bool playbin3_enabled_;
   bool exclusive_mode_;
   bool volume_control_;
@@ -194,6 +198,7 @@ class EngineBase : public QObject {
 
   bool ebur128_loudness_normalization_;
   double ebur128_target_level_lufs_;
+  bool ebur128_compression_;
 
   quint64 buffer_duration_nanosec_;
   double buffer_low_watermark_;
@@ -228,6 +233,7 @@ class EngineBase : public QObject {
 #endif
 
   bool about_to_end_emitted_;
+  bool auto_crossfade_due_emitted_;
 
   Q_DISABLE_COPY(EngineBase)
 };

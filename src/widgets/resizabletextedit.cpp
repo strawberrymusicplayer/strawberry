@@ -47,12 +47,12 @@ void ResizableTextEdit::resizeEvent(QResizeEvent *e) {
 
 }
 
+// The text can be plain text or HTML, plain text gets the default format, not the format at the cursor.
 void ResizableTextEdit::SetText(const QString &text) {
 
   text_ = text;
-
+  ResetCharFormat();
   QTextEdit::setText(text);
-
   updateGeometry();
 
 }

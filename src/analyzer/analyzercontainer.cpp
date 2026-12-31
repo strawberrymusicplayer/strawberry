@@ -20,13 +20,10 @@
 
 #include "config.h"
 
-#include <chrono>
-
 #include <QObject>
 #include <QWidget>
 #include <QVariant>
 #include <QString>
-#include <QTimer>
 #include <QBoxLayout>
 #include <QLayout>
 #include <QMenu>
@@ -51,13 +48,13 @@
 #include "core/settings.h"
 #include "engine/enginebase.h"
 
-using namespace std::chrono_literals;
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
 constexpr char kSettingsGroup[] = "Analyzer";
 constexpr char kSettingsType[] = "type";
 constexpr char kSettingsFramerate[] = "framerate";
+constexpr char kSettingsScaling[] = "scaling";
 constexpr int kLowFramerate = 20;
 constexpr int kMediumFramerate = 25;
 constexpr int kHighFramerate = 30;
@@ -67,12 +64,11 @@ constexpr int kSuperHighFramerate = 60;
 AnalyzerContainer::AnalyzerContainer(QWidget *parent)
     : QWidget(parent),
       current_framerate_(kMediumFramerate),
+      scaling_(true),
       context_menu_(new QMenu(this)),
       context_menu_framerate_(new QMenu(tr("Framerate"), this)),
       group_(new QActionGroup(this)),
       group_framerate_(new QActionGroup(this)),
-      double_click_timer_(new QTimer(this)),
-      ignore_next_click_(false),
       current_analyzer_(nullptr),
       engine_(nullptr) {
 
@@ -87,6 +83,11 @@ AnalyzerContainer::AnalyzerContainer(QWidget *parent)
   AddFramerate(tr("Super high (%1 fps)").arg(kSuperHighFramerate), kSuperHighFramerate);
 
   context_menu_->addMenu(context_menu_framerate_);
+
+  scaling_action_ = context_menu_->addAction(tr("Scale"));
+  scaling_action_->setCheckable(true);
+  QObject::connect(scaling_action_, &QAction::triggered, this, &AnalyzerContainer::ScalingChanged);
+
   context_menu_->addSeparator();
 
   AddAnalyzerType<BlockAnalyzer>();
@@ -106,10 +107,6 @@ AnalyzerContainer::AnalyzerContainer(QWidget *parent)
 
   context_menu_->addSeparator();
 
-  double_click_timer_->setSingleShot(true);
-  double_click_timer_->setInterval(250ms);
-  QObject::connect(double_click_timer_, &QTimer::timeout, this, &AnalyzerContainer::ShowPopupMenu);
-
   Load();
 
 }
@@ -120,10 +117,6 @@ void AnalyzerContainer::mouseReleaseEvent(QMouseEvent *e) {
     context_menu_->popup(e->globalPosition().toPoint());
   }
 
-}
-
-void AnalyzerContainer::ShowPopupMenu() {
-  context_menu_->popup(last_click_pos_);
 }
 
 void AnalyzerContainer::wheelEvent(QWheelEvent *e) {
@@ -160,6 +153,7 @@ bool AnalyzerContainer::ChangeAnalyzer(const int id) {
   // Even if it is not supposed to happen, I don't want to get a dbz error
   current_framerate_ = current_framerate_ == 0 ? kMediumFramerate : current_framerate_;
   current_analyzer_->ChangeTimeout(1000 / current_framerate_);
+  current_analyzer_->SetScaling(scaling_);
 
   layout()->addWidget(current_analyzer_);
 
@@ -182,18 +176,32 @@ void AnalyzerContainer::ChangeFramerate(int new_framerate) {
 
 }
 
+// The other analyzers always fill the window.
+void AnalyzerContainer::ScalingChanged(const bool scaling) {
+
+  scaling_ = scaling;
+  if (current_analyzer_) {
+    current_analyzer_->SetScaling(scaling);
+  }
+  SaveScaling();
+
+}
+
 void AnalyzerContainer::Load() {
 
   Settings s;
   s.beginGroup(kSettingsGroup);
   QString type = s.value(kSettingsType, u"BlockAnalyzer"_s).toString();
   current_framerate_ = s.value(kSettingsFramerate, kMediumFramerate).toInt();
+  scaling_ = s.value(kSettingsScaling, true).toBool();
   s.endGroup();
 
   // A framerate which isn't in the menu, like from an edited or damaged settings file, gives a timer interval of 0 or below, so the analyzer was drawn all the time or never, and no framerate was checked in the menu.
   if (!framerate_list_.contains(current_framerate_)) {
     current_framerate_ = kMediumFramerate;
   }
+
+  scaling_action_->setChecked(scaling_);
 
   // Analyzer
   if (type.isEmpty()) {
@@ -234,6 +242,15 @@ void AnalyzerContainer::SaveFramerate() {
   Settings s;
   s.beginGroup(kSettingsGroup);
   s.setValue(kSettingsFramerate, current_framerate_);
+  s.endGroup();
+
+}
+
+void AnalyzerContainer::SaveScaling() {
+
+  Settings s;
+  s.beginGroup(kSettingsGroup);
+  s.setValue(kSettingsScaling, scaling_);
   s.endGroup();
 
 }

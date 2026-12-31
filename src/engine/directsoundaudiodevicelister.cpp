@@ -35,7 +35,9 @@
 #include "enginedevice.h"
 #include "core/logging.h"
 
-DirectSoundAudioDeviceLister::DirectSoundAudioDeviceLister() : AudioDeviceLister(QStringLiteral("directsound"), { QStringLiteral("directsound"), QStringLiteral("dsound"), QStringLiteral("directsoundsink"), QStringLiteral("directx"), QStringLiteral("directx2"), QStringLiteral("waveformsink") }) {}
+using namespace Qt::Literals::StringLiterals;
+
+DirectSoundAudioDeviceLister::DirectSoundAudioDeviceLister() : AudioDeviceLister(u"directsound"_s, { u"directsound"_s, u"dsound"_s, u"directsoundsink"_s, u"directx"_s, u"directx2"_s, u"waveformsink"_s }) {}
 
 EngineDeviceList DirectSoundAudioDeviceLister::ListDevices() {
   State state;

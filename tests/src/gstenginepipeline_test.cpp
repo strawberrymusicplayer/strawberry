@@ -23,6 +23,9 @@
 #include <gst/audio/audio.h>
 #include <gst/pbutils/pbutils.h>
 
+#include <taglib/fileref.h>
+#include <taglib/tpropertymap.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -49,14 +52,17 @@
 #include <QUrl>
 #include <QVariant>
 #include <QCoreApplication>
+#include <QDataStream>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QList>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QTemporaryFile>
 #include <QThread>
 #include <QTimeLine>
 #include <QEasingCurve>
+#include <QtEndian>
 
 #include "constants/timeconstants.h"
 #include "gststartup_test_utils.h"
@@ -70,6 +76,7 @@ using namespace Qt::Literals::StringLiterals;
 // Declared at file scope so that GstEnginePipeline's "friend class GstEnginePipelineTest;" resolves to this class.
 class GstEnginePipelineTest {
  public:
+  static GstClockTime BufferRunningTime(GstPad *pad, const GstClockTime timestamp) { return GstEnginePipeline::BufferRunningTime(pad, timestamp); }
   // Waits until the GStreamer pipeline itself is in the state, without processing the bus messages, so the cached state in the GstEnginePipeline is not updated.
   static bool WaitForPipelineState(GstEnginePipeline &pipeline, const GstState state, const int timeout_msec = 10000) {
     QElapsedTimer timer;
@@ -138,9 +145,7 @@ class GstEnginePipelineTest {
   }
 
   static double FaderVolume(const GstEnginePipeline &pipeline) {
-    gdouble volume = -1.0;
-    g_object_get(G_OBJECT(pipeline.volume_fading_), "volume", &volume, nullptr);
-    return volume;
+    return pipeline.fader_volume_.load();
   }
 
   static double EqualizerPreampVolume(const GstEnginePipeline &pipeline) {
@@ -252,7 +257,7 @@ class GstEnginePipelineTest {
   // Sets the next URL like when the current track is about to finish while it's playing.
   static void SetNextUrlWhenAboutToFinish(GstEnginePipeline &pipeline, const QUrl &url) {
     pipeline.current_state_ = GST_STATE_PLAYING;
-    pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0);
+    pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0, 0.0);
     AboutToFinish(pipeline);
   }
 
@@ -280,6 +285,12 @@ class GstEnginePipelineTest {
     gst_element_set_state(pipeline.audiosink_, state);
     pipeline.target_state_ = state;
   }
+  // Stops the audio bin while the pipeline is still active, like playbin does when the next uri has no audio.
+  static void StopAudioBin(GstEnginePipeline &pipeline) {
+    gst_element_set_locked_state(pipeline.audiobin_, TRUE);
+    gst_element_set_state(pipeline.audiobin_, GST_STATE_NULL);
+  }
+  static void SetTargetState(GstEnginePipeline &pipeline, const GstState state) { pipeline.target_state_ = state; }
   static GstElement *AudioQueue(GstEnginePipeline &pipeline) { return pipeline.audioqueue_; }
 
   static void SetPipelineActive(GstEnginePipeline &pipeline, const bool pipeline_active) {
@@ -295,13 +306,13 @@ class GstEnginePipelineTest {
   }
 
   // Passes the buffer to the buffer probe, the pad has the format, layout and number of channels in its caps.
-  static void ProbeAudioBuffer(GstEnginePipeline &pipeline, const char *format, const char *layout, const int channels, GstBuffer *buffer) {
+  static void ProbeAudioBuffer(GstEnginePipeline &pipeline, const char *format, const char *layout, const int channels, GstBuffer *buffer, const int rate = 44100) {
     GstPad *pad = gst_pad_new("src", GST_PAD_SRC);
     gst_pad_set_active(pad, TRUE);
     GstEvent *stream_start_event = gst_event_new_stream_start("test");
     gst_pad_store_sticky_event(pad, stream_start_event);
     gst_event_unref(stream_start_event);
-    GstCaps *caps = gst_caps_new_simple("audio/x-raw", "format", G_TYPE_STRING, format, "layout", G_TYPE_STRING, layout, "channels", G_TYPE_INT, channels, "rate", G_TYPE_INT, 44100, nullptr);
+    GstCaps *caps = gst_caps_new_simple("audio/x-raw", "format", G_TYPE_STRING, format, "layout", G_TYPE_STRING, layout, "channels", G_TYPE_INT, channels, "rate", G_TYPE_INT, rate, nullptr);
     GstEvent *caps_event = gst_event_new_caps(caps);
     gst_caps_unref(caps);
     gst_pad_store_sticky_event(pad, caps_event);
@@ -316,11 +327,11 @@ class GstEnginePipelineTest {
   }
 
   // Passes an S16LE buffer with the interleaved samples to the buffer probe.
-  static void ProbeInt16Buffer(GstEnginePipeline &pipeline, const int channels, const QList<int16_t> &samples) {
+  static void ProbeInt16Buffer(GstEnginePipeline &pipeline, const int channels, const QList<int16_t> &samples, const int rate = 44100) {
     const gsize size = static_cast<gsize>(samples.size()) * sizeof(int16_t);
     GstBuffer *buffer = gst_buffer_new_allocate(nullptr, size, nullptr);
     gst_buffer_fill(buffer, 0, samples.constData(), size);
-    ProbeAudioBuffer(pipeline, "S16LE", "interleaved", channels, buffer);
+    ProbeAudioBuffer(pipeline, "S16LE", "interleaved", channels, buffer, rate);
     gst_buffer_unref(buffer);
   }
 
@@ -360,6 +371,10 @@ class GstEnginePipelineTest {
     g_object_set(G_OBJECT(pipeline.audiosink_), "sync", TRUE, nullptr);
   }
 
+  static void SetSinkBufferTime(GstEnginePipeline &pipeline, const qint64 msec) {
+    g_object_set(G_OBJECT(pipeline.audiosink_), "buffer-time", static_cast<gint64>(msec * 1000), nullptr);
+  }
+
   static void SetupSource(GstEnginePipeline &pipeline, GstElement *source) {
     GstEnginePipeline::SourceSetupCallback(pipeline.pipeline_, source, &pipeline);
   }
@@ -368,12 +383,12 @@ class GstEnginePipelineTest {
   static void SetNextUrlAfterSection(GstEnginePipeline &pipeline, const QUrl &url, const qint64 next_beginning_offset_nanosec, const qint64 end_offset_nanosec, const qint64 length_nanosec) {
     pipeline.end_offset_nanosec_ = end_offset_nanosec;
     pipeline.about_to_finish_length_nanosec_ = length_nanosec;
-    pipeline.PrepareNextUrl(url, url, url.toEncoded(), next_beginning_offset_nanosec, 0);
+    pipeline.PrepareNextUrl(url, url, url.toEncoded(), next_beginning_offset_nanosec, 0, 0.0);
     pipeline.next_uri_set_ = true;
   }
 
-  // Passes a buffer which ends at the time to the buffer probe.
-  static void ProbeBufferUntil(GstEnginePipeline &pipeline, const qint64 end_nanosec) {
+  // Passes a buffer which ends at the time to the section end probe, returns true when the stream is held, since the track is ended.
+  static bool SectionEndsWithBufferUntil(GstEnginePipeline &pipeline, const qint64 end_nanosec) {
     GstPad *pad = gst_pad_new("src", GST_PAD_SRC);
     GstBuffer *buffer = gst_buffer_new();
     GST_BUFFER_TIMESTAMP(buffer) = static_cast<GstClockTime>(end_nanosec) - 10 * GST_MSECOND;
@@ -381,9 +396,231 @@ class GstEnginePipelineTest {
     GstPadProbeInfo info {};
     info.type = GST_PAD_PROBE_TYPE_BUFFER;
     info.data = buffer;
-    GstEnginePipeline::BufferProbeCallback(pad, &info, &pipeline);
+    const GstPadProbeReturn result = GstEnginePipeline::SectionEndProbeCallback(pad, &info, &pipeline);
     gst_buffer_unref(buffer);
     gst_object_unref(pad);
+    return result == GST_PAD_PROBE_OK;
+  }
+
+  // What the audio sink received since the start or the last seek.
+  struct SinkStream {
+    std::atomic<quint64> frames = 0;
+    std::atomic<bool> eos = false;
+  };
+
+  static GstPadProbeReturn SinkStreamProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data) {
+    SinkStream *sink_stream = static_cast<SinkStream*>(data);
+    if (info->type & GST_PAD_PROBE_TYPE_BUFFER) {
+      GstBuffer *buffer = gst_pad_probe_info_get_buffer(info);
+      GstAudioInfo audio_info;
+      gst_audio_info_init(&audio_info);
+      GstCaps *caps = gst_pad_get_current_caps(pad);
+      if (caps && gst_audio_info_from_caps(&audio_info, caps)) {
+        sink_stream->frames += gst_buffer_get_size(buffer) / static_cast<gsize>(GST_AUDIO_INFO_BPF(&audio_info));
+      }
+      if (caps) gst_caps_unref(caps);
+    }
+    else {
+      GstEvent *event = gst_pad_probe_info_get_event(info);
+      if (GST_EVENT_TYPE(event) == GST_EVENT_FLUSH_STOP) {
+        sink_stream->frames = 0;
+        sink_stream->eos = false;
+      }
+      else if (GST_EVENT_TYPE(event) == GST_EVENT_EOS) {
+        sink_stream->eos = true;
+      }
+    }
+    return GST_PAD_PROBE_OK;
+  }
+
+  static void RepeatUriCallback(GstElement *playbin, gpointer data) {
+    std::atomic<bool> *repeated = static_cast<std::atomic<bool>*>(data);
+    if (repeated->exchange(true)) return;
+    gchar *uri = nullptr;
+    g_object_get(G_OBJECT(playbin), "current-uri", &uri, nullptr);
+    g_object_set(G_OBJECT(playbin), "uri", uri, nullptr);
+    g_free(uri);
+  }
+
+  // Plays the same URI again after the current stream.
+  static void RepeatUriOnce(GstEnginePipeline &pipeline, std::atomic<bool> &repeated) {
+    g_signal_connect(G_OBJECT(pipeline.pipeline_), "about-to-finish", G_CALLBACK(&RepeatUriCallback), &repeated);
+  }
+
+  // The timestamps of the audio which the audio sink received.
+  struct SinkTimestamps {
+    std::atomic<int> streams = 0;
+    std::atomic<quint64> end = 0;
+    std::atomic<quint64> max_difference = 0;
+  };
+
+  // Keeps the largest difference between the end of a buffer and the start of the next buffer in the same stream.
+  static GstPadProbeReturn SinkTimestampsProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data) {
+    Q_UNUSED(pad)
+    SinkTimestamps *timestamps = static_cast<SinkTimestamps*>(data);
+    if (info->type & GST_PAD_PROBE_TYPE_BUFFER) {
+      const GstBuffer *buffer = gst_pad_probe_info_get_buffer(info);
+      const quint64 start = GST_BUFFER_PTS(buffer);
+      const quint64 end = timestamps->end;
+      timestamps->max_difference = std::max(timestamps->max_difference.load(), start > end ? start - end : end - start);
+      timestamps->end = start + GST_BUFFER_DURATION(buffer);
+    }
+    else if (GST_EVENT_TYPE(gst_pad_probe_info_get_event(info)) == GST_EVENT_STREAM_START) {
+      ++timestamps->streams;
+      timestamps->end = 0;
+    }
+    return GST_PAD_PROBE_OK;
+  }
+
+  static void WatchSinkTimestamps(GstEnginePipeline &pipeline, SinkTimestamps &timestamps) {
+    GstPad *pad = gst_element_get_static_pad(pipeline.audiosink_, "sink");
+    ASSERT_TRUE(pad);
+    gst_pad_add_probe(pad, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM), &SinkTimestampsProbeCallback, &timestamps, nullptr);
+    gst_object_unref(pad);
+  }
+
+  static quint64 SinkRate(GstEnginePipeline &pipeline) {
+    GstPad *pad = gst_element_get_static_pad(pipeline.audiosink_, "sink");
+    if (!pad) return 0;
+    GstAudioInfo audio_info;
+    gst_audio_info_init(&audio_info);
+    GstCaps *caps = gst_pad_get_current_caps(pad);
+    const bool valid = caps && gst_audio_info_from_caps(&audio_info, caps);
+    if (caps) gst_caps_unref(caps);
+    gst_object_unref(pad);
+    return valid ? static_cast<quint64>(GST_AUDIO_INFO_RATE(&audio_info)) : 0;
+  }
+
+  static void WatchSinkStream(GstEnginePipeline &pipeline, SinkStream &sink_stream) {
+    GstPad *pad = gst_element_get_static_pad(pipeline.audiosink_, "sink");
+    ASSERT_TRUE(pad);
+    gst_pad_add_probe(pad, static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_EVENT_FLUSH), &SinkStreamProbeCallback, &sink_stream, nullptr);
+    gst_object_unref(pad);
+  }
+
+  // The frames which the audio sink received, by whether they are louder than the limit.
+  struct SinkLevels {
+    std::atomic<quint64> loud_frames = 0;
+    std::atomic<quint64> quiet_frames = 0;
+    std::atomic<quint64> loud_frames_after_quiet_frames = 0;
+    std::atomic<double> min_level = 100.0;
+    std::atomic<double> max_level = 0.0;
+  };
+
+  static constexpr double kLoudLevel = 0.1;
+
+  static GstPadProbeReturn SinkLevelsProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data) {
+    SinkLevels *sink_levels = static_cast<SinkLevels*>(data);
+    GstAudioInfo audio_info;
+    gst_audio_info_init(&audio_info);
+    GstCaps *caps = gst_pad_get_current_caps(pad);
+    const bool audio_info_valid = caps && gst_audio_info_from_caps(&audio_info, caps);
+    if (caps) gst_caps_unref(caps);
+    GstMapInfo map_info;
+    if (!audio_info_valid || !gst_buffer_map(gst_pad_probe_info_get_buffer(info), &map_info, GST_MAP_READ)) return GST_PAD_PROBE_OK;
+    const gsize bytes_per_frame = static_cast<gsize>(GST_AUDIO_INFO_BPF(&audio_info));
+    for (gsize pos = 0; pos + bytes_per_frame <= map_info.size; pos += bytes_per_frame) {
+      double level = 0.0;
+      if (GST_AUDIO_INFO_FORMAT(&audio_info) == GST_AUDIO_FORMAT_F64LE) {
+        memcpy(&level, map_info.data + pos, sizeof(level));
+      }
+      else if (GST_AUDIO_INFO_FORMAT(&audio_info) == GST_AUDIO_FORMAT_F32LE) {
+        float sample = 0.0F;
+        memcpy(&sample, map_info.data + pos, sizeof(sample));
+        level = static_cast<double>(sample);
+      }
+      sink_levels->min_level = std::min(sink_levels->min_level.load(), level);
+      sink_levels->max_level = std::max(sink_levels->max_level.load(), level);
+      if (level > kLoudLevel) {
+        ++sink_levels->loud_frames;
+        if (sink_levels->quiet_frames > 0) ++sink_levels->loud_frames_after_quiet_frames;
+      }
+      else {
+        ++sink_levels->quiet_frames;
+      }
+    }
+    gst_buffer_unmap(gst_pad_probe_info_get_buffer(info), &map_info);
+    return GST_PAD_PROBE_OK;
+  }
+
+  static void WatchSinkLevels(GstEnginePipeline &pipeline, SinkLevels &sink_levels) {
+    GstPad *pad = gst_element_get_static_pad(pipeline.audiosink_, "sink");
+    ASSERT_TRUE(pad);
+    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, &SinkLevelsProbeCallback, &sink_levels, nullptr);
+    gst_object_unref(pad);
+  }
+
+  struct SinkSteps {
+    double level = -1.0;
+    double min_level = 1.0;
+    double max_step = 0.0;
+    quint64 frames = 0;
+  };
+
+  // Records the differences between the samples, of the first channel.
+  static GstPadProbeReturn SinkStepsProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data) {
+    SinkSteps *sink_steps = static_cast<SinkSteps*>(data);
+    GstAudioInfo audio_info;
+    gst_audio_info_init(&audio_info);
+    GstCaps *caps = gst_pad_get_current_caps(pad);
+    const bool audio_info_valid = caps && gst_audio_info_from_caps(&audio_info, caps);
+    if (caps) gst_caps_unref(caps);
+    GstMapInfo map_info;
+    if (!audio_info_valid || GST_AUDIO_INFO_FORMAT(&audio_info) != GST_AUDIO_FORMAT_S16LE || !gst_buffer_map(gst_pad_probe_info_get_buffer(info), &map_info, GST_MAP_READ)) return GST_PAD_PROBE_OK;
+    const gsize bytes_per_frame = static_cast<gsize>(GST_AUDIO_INFO_BPF(&audio_info));
+    for (gsize pos = 0; pos + bytes_per_frame <= map_info.size; pos += bytes_per_frame) {
+      const double level = static_cast<double>(qFromLittleEndian<qint16>(map_info.data + pos)) / 32768.0;
+      if (sink_steps->frames > 0) {
+        sink_steps->max_step = std::max(sink_steps->max_step, std::abs(level - sink_steps->level));
+      }
+      sink_steps->level = level;
+      sink_steps->min_level = std::min(sink_steps->min_level, level);
+      ++sink_steps->frames;
+    }
+    gst_buffer_unmap(gst_pad_probe_info_get_buffer(info), &map_info);
+    return GST_PAD_PROBE_OK;
+  }
+
+  // The steps are written from the streaming thread, so they are read after playback finished.
+  static void WatchFaderSteps(GstEnginePipeline &pipeline, SinkSteps &sink_steps) {
+    GstPad *pad = gst_element_get_static_pad(pipeline.volume_fading_, "src");
+    ASSERT_TRUE(pad);
+    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, &SinkStepsProbeCallback, &sink_steps, nullptr);
+    gst_object_unref(pad);
+  }
+
+  static GstPadProbeReturn ReplayGainResultProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data) {
+    Q_UNUSED(info)
+    QList<double> *gains = static_cast<QList<double>*>(data);
+    GstElement *element = gst_pad_get_parent_element(pad);
+    gdouble gain = 0.0;
+    g_object_get(G_OBJECT(element), "result-gain", &gain, nullptr);
+    gst_object_unref(element);
+    if (gains->isEmpty() || !qFuzzyCompare(gains->constLast(), gain)) *gains << gain;
+    return GST_PAD_PROBE_OK;
+  }
+
+  // Adds the gain for each buffer which is played with another ReplayGain than the last one, the list is written from the streaming thread, so it's read after playback finished.
+  static void WatchReplayGain(GstEnginePipeline &pipeline, QList<double> &gains) {
+    GstPad *pad = gst_element_get_static_pad(pipeline.rgvolume_, "src");
+    ASSERT_TRUE(pad);
+    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, &ReplayGainResultProbeCallback, &gains, nullptr);
+    gst_object_unref(pad);
+  }
+
+  static void SetNextUrlCallback(GstElement *playbin, gpointer data) {
+    Q_UNUSED(playbin)
+    GstEnginePipeline *pipeline = static_cast<GstEnginePipeline*>(data);
+    if (!pipeline->HasNextUrl()) return;
+    for (int i = 0; i < 400 && pipeline->position() == 0; ++i) {
+      QThread::msleep(5);
+    }
+    AboutToFinish(*pipeline);
+  }
+
+  // Short files are about to finish at the start, which the pipeline ignores, so the next URL is set here when playback started.
+  static void SetNextUrlWhenAboutToFinishAtStart(GstEnginePipeline &pipeline) {
+    g_signal_connect(G_OBJECT(pipeline.pipeline_), "about-to-finish", G_CALLBACK(&SetNextUrlCallback), &pipeline);
   }
 
   static QMutex *MutexNextUrl(GstEnginePipeline &pipeline) {
@@ -440,9 +677,10 @@ void ProcessEventsFor(const int duration_msec) {
 // Keeps the samples and the format of the last buffer, which the analyzer would get.
 class TestBufferConsumer : public GstBufferConsumer {
  public:
-  void ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format) override {
+  void ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format, const quint64 running_time) override {
 
     Q_UNUSED(pipeline_id)
+    Q_UNUSED(running_time)
 
     format_ = format;
     samples_.clear();
@@ -462,10 +700,11 @@ class TestBufferConsumer : public GstBufferConsumer {
 
 class PeakBufferConsumer : public GstBufferConsumer {
  public:
-  void ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format) override {
+  void ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format, const quint64 running_time) override {
 
     Q_UNUSED(pipeline_id)
     Q_UNUSED(format)
+    Q_UNUSED(running_time)
 
     GstMapInfo map_info;
     if (gst_buffer_map(buffer, &map_info, GST_MAP_READ)) {
@@ -1359,7 +1598,7 @@ TEST(GstEnginePipelineTest, NextUrlWithVideoIsNotSet) {
   if (!GstEnginePipelineTest::UsesPlaybin3(pipeline)) GTEST_SKIP() << "playbin3 is not used";
 
   // The next URL is prepared, but the current track is not about to finish.
-  pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 0);
+  pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 0, 0.0);
   EXPECT_TRUE(pipeline.HasNextUrl());
 
   // Another file, like the current track, has video.
@@ -1408,6 +1647,70 @@ TEST(GstEnginePipelineTest, CurrentTrackEndsWhenNextStreamHasVideo) {
 
   gst_object_unref(audioqueue_pad);
   gst_object_unref(audiobin_pad);
+
+}
+
+// Regression test: with playbin, playback stopped before the end of the current track when the next track has no audio, and it never continued.
+TEST(GstEnginePipelineTest, NextUrlWithoutAudioIsNotSet) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+  const QUrl next_url(u"file:///next.mkv"_s);
+
+  for (const bool playbin3 : {false, true}) {
+    SCOPED_TRACE(playbin3);
+    GstEnginePipeline pipeline;
+    pipeline.set_playbin3_enabled(playbin3);
+    pipeline.set_output_device(u"fakesink"_s, QVariant());
+    QString error;
+    ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+
+    pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 0, 0.0);
+    pipeline.RemoveNextUrl(url.toEncoded());
+    EXPECT_TRUE(pipeline.HasNextUrl());
+
+    pipeline.RemoveNextUrl(next_url.toEncoded());
+    EXPECT_FALSE(pipeline.HasNextUrl());
+  }
+
+}
+
+// Regression test: like NextUrlWithoutAudioIsNotSet, but the next URL was already set when it was known that it has no audio.
+TEST(GstEnginePipelineTest, CurrentTrackEndsWhenAudioBinIsStopped) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+  const QUrl next_url(u"file:///next.mkv"_s);
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  pipeline.SetState(GST_STATE_PAUSED);
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.state() == GST_STATE_PAUSED; }));
+
+  int track_ended = 0;
+  QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&track_ended](const int, const bool has_next_track) {
+    EXPECT_FALSE(has_next_track);
+    ++track_ended;
+  });
+
+  GstEnginePipelineTest::SetNextUrlsAndMarkSet(pipeline, next_url, next_url);
+  GstEnginePipelineTest::StopAudioBin(pipeline);
+  GstEnginePipelineTest::DispatchResourceError(pipeline, GstEnginePipelineTest::Pipeline(pipeline));
+
+  // Not while paused.
+  QTest::qWait(200);
+  EXPECT_EQ(0, track_ended);
+
+  GstEnginePipelineTest::SetTargetState(pipeline, GST_STATE_PLAYING);
+  EXPECT_TRUE(WaitFor([&track_ended]() { return track_ended > 0; }));
+  QTest::qWait(200);
+  EXPECT_EQ(1, track_ended);
 
 }
 
@@ -2034,6 +2337,42 @@ TEST(GstEnginePipelineTest, FaderContinuesFromFaderNotRunningYet) {
 
 }
 
+// Regression test: a fade duration of 0 is not supported by QTimeLine, which kept its default duration, so the track was faded in for a second.
+TEST(GstEnginePipelineTest, FadeWithoutDurationIsAppliedImmediately) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  ASSERT_TRUE(QFile::exists(res.fileName()));
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  pipeline.set_fading_enabled(true);
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  int finished = 0;
+  QObject::connect(&pipeline, &GstEnginePipeline::FaderFinished, &pipeline, [&finished]() { ++finished; });
+
+  GstEnginePipelineTest::StartFader(pipeline, 0, QTimeLine::Direction::Backward);
+  EXPECT_DOUBLE_EQ(0.0, GstEnginePipelineTest::FaderVolume(pipeline));
+  // It's still reported, the pipeline is paused or removed then.
+  EXPECT_EQ(0, finished);
+  EXPECT_TRUE(WaitFor([&finished]() { return finished > 0; }));
+
+  GstEnginePipelineTest::StartFader(pipeline, 0, QTimeLine::Direction::Forward);
+  EXPECT_DOUBLE_EQ(1.0, GstEnginePipelineTest::FaderVolume(pipeline));
+
+  // It replaces a fade which is not finished, that isn't reported anymore.
+  GstEnginePipelineTest::StartFader(pipeline, 2000, QTimeLine::Direction::Backward);
+  GstEnginePipelineTest::StartFader(pipeline, 0, QTimeLine::Direction::Backward);
+  EXPECT_DOUBLE_EQ(0.0, GstEnginePipelineTest::FaderVolume(pipeline));
+  QTest::qWait(600);
+  EXPECT_EQ(2, finished);
+  EXPECT_DOUBLE_EQ(0.0, GstEnginePipelineTest::FaderVolume(pipeline));
+
+}
+
 // The source-setup handler of the test, it tries to lock the next URL lock while the source of the next URI is set up.
 struct NextUrlSourceSetup {
   QMutex *mutex_next_url = nullptr;
@@ -2119,7 +2458,7 @@ TEST(GstEnginePipelineTest, NextUrlIsSetWithoutHoldingNextUrlLock) {
   next_url_source_setup.setting_next_url_thread_id = std::this_thread::get_id();
   next_url_source_setup.setting_next_url = true;
   GstEnginePipelineTest::SetAboutToFinish(pipeline);
-  pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0);
+  pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0, 0.0);
   const int source_setups_while_setting_next_url = next_url_source_setup.source_setups_while_setting_next_url.load();
   next_url_source_setup.setting_next_url = false;
 
@@ -2201,6 +2540,64 @@ TEST(GstEnginePipelineTest, SurroundAnalyzerBufferIsMixedToStereo) {
 
   EXPECT_EQ(u"S16LE"_s, consumer.format_);
   EXPECT_EQ(QList<int16_t>({ 100, 100, 20, 20 }), consumer.samples_);
+
+}
+
+// Regression test: the analyzer always uses the same number of samples, so with a high sample rate it showed frequencies far above what can be heard, and the others squeezed together.
+TEST(GstEnginePipelineTest, HighSampleRateAnalyzerBufferIsReduced) {
+
+  InitializeGStreamer();
+
+  TestBufferConsumer consumer;
+  GstEnginePipeline pipeline;
+  pipeline.AddBufferConsumer(&consumer);
+
+  const QList<int16_t> samples { 100, 300, 200, 400, -100, -100, -300, -300, 32767, 32767, 32767, 32767, -32768, -32768, -32768, -32768 };
+
+  for (const int rate : { 44100, 48000, 64000 }) {
+    SCOPED_TRACE(rate);
+    consumer.samples_.clear();
+    GstEnginePipelineTest::ProbeInt16Buffer(pipeline, 2, samples, rate);
+    EXPECT_EQ(samples, consumer.samples_);
+  }
+
+  for (const int rate : { 88200, 96000 }) {
+    SCOPED_TRACE(rate);
+    consumer.samples_.clear();
+    GstEnginePipelineTest::ProbeInt16Buffer(pipeline, 2, samples, rate);
+    EXPECT_EQ(QList<int16_t>({ 250, 250, -200, -200, 32767, 32767, -32768, -32768 }), consumer.samples_);
+  }
+
+  for (const int rate : { 176400, 192000 }) {
+    SCOPED_TRACE(rate);
+    consumer.samples_.clear();
+    GstEnginePipelineTest::ProbeInt16Buffer(pipeline, 2, samples, rate);
+    EXPECT_EQ(QList<int16_t>({ 25, 25, 0, 0 }), consumer.samples_);
+  }
+
+}
+
+// The analyzer uses the running time to show the audio when it's heard.
+TEST(GstEnginePipelineTest, AnalyzerBufferHasRunningTime) {
+
+  InitializeGStreamer();
+
+  // Like after a seek to 2 seconds, in a stream which already played for 5 seconds.
+  GstPad *pad = gst_pad_new("src", GST_PAD_SRC);
+  ASSERT_TRUE(gst_pad_set_active(pad, true));
+  EXPECT_EQ(GST_CLOCK_TIME_NONE, GstEnginePipelineTest::BufferRunningTime(pad, 3 * GST_SECOND));
+  GstSegment segment;
+  gst_segment_init(&segment, GST_FORMAT_TIME);
+  segment.start = 2 * GST_SECOND;
+  segment.base = 5 * GST_SECOND;
+  gst_pad_push_event(pad, gst_event_new_stream_start("test"));
+  gst_pad_push_event(pad, gst_event_new_segment(&segment));
+
+  EXPECT_EQ(6 * GST_SECOND, GstEnginePipelineTest::BufferRunningTime(pad, 3 * GST_SECOND));
+  EXPECT_EQ(GST_CLOCK_TIME_NONE, GstEnginePipelineTest::BufferRunningTime(pad, GST_CLOCK_TIME_NONE));
+
+  gst_pad_set_active(pad, false);
+  gst_object_unref(pad);
 
 }
 
@@ -2453,21 +2850,50 @@ TEST(GstEnginePipelineTest, NextSectionOfSameFileIsNotSetAsNextUri) {
   ASSERT_TRUE(pipeline.InitFromUrl(url, url, gst_url, 0, end_offset_nanosec, 0.0, error)) << error.toStdString();
 
   // The next section continues where the current section ends.
-  pipeline.PrepareNextUrl(url, url, gst_url, end_offset_nanosec, 8 * kNsecPerSec);
+  pipeline.PrepareNextUrl(url, url, gst_url, end_offset_nanosec, 8 * kNsecPerSec, 0.0);
   GstEnginePipelineTest::AboutToFinish(pipeline);
   EXPECT_TRUE(pipeline.NextUrlContinuesCurrentUrl());
   EXPECT_FALSE(GstEnginePipelineTest::NextUriSet(pipeline));
 
   // The stream was already completely read, so another file is not set either.
   const QUrl next_url(u"file:///next.wav"_s);
-  pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 0);
+  pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 0, 0.0);
   EXPECT_FALSE(GstEnginePipelineTest::NextUriSet(pipeline));
 
   // Another section of the same file doesn't continue the current section.
-  pipeline.PrepareNextUrl(url, url, gst_url, 2 * kNsecPerSec, 3 * kNsecPerSec);
+  pipeline.PrepareNextUrl(url, url, gst_url, 0, 3 * kNsecPerSec, 0.0);
   GstEnginePipelineTest::AboutToFinish(pipeline);
   EXPECT_FALSE(pipeline.NextUrlContinuesCurrentUrl());
   EXPECT_TRUE(GstEnginePipelineTest::NextUriSet(pipeline));
+
+}
+
+// Regression test: the end of the current track was cut off when the next track started later in its file, like a CUE section, the next URI was set, and the seek to the start of the section dropped the audio which was still in the buffer of the audio device.
+TEST(GstEnginePipelineTest, NextUrlWithOffsetIsNotSetAsNextUri) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+  const QUrl next_url(u"file:///next.wav"_s);
+
+  for (const bool playbin3 : {true, false}) {
+    SCOPED_TRACE(playbin3);
+    GstEnginePipeline pipeline;
+    pipeline.set_output_device(u"fakesink"_s, QVariant());
+    pipeline.set_playbin3_enabled(playbin3);
+    QString error;
+    ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+
+    pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 3 * kNsecPerSec, 8 * kNsecPerSec, 0.0);
+    GstEnginePipelineTest::AboutToFinish(pipeline);
+    EXPECT_FALSE(GstEnginePipelineTest::NextUriSet(pipeline));
+
+    // The next track changed to the start of a file.
+    pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 3 * kNsecPerSec, 0.0);
+    GstEnginePipelineTest::AboutToFinish(pipeline);
+    EXPECT_TRUE(GstEnginePipelineTest::NextUriSet(pipeline));
+  }
 
 }
 
@@ -2488,7 +2914,7 @@ TEST(GstEnginePipelineTest, NextUriIsNotSetAfterAboutToFinishWithPlaybin) {
 
     // The callback already returned, playbin3 still starts the next stream then.
     GstEnginePipelineTest::SetAboutToFinish(pipeline);
-    pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0);
+    pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0, 0.0);
     EXPECT_EQ(GstEnginePipelineTest::UsesPlaybin3(pipeline), GstEnginePipelineTest::NextUriSet(pipeline));
 
     // The current track can be about to finish again after seeking back, the prepared URL is set then.
@@ -2513,31 +2939,459 @@ TEST(GstEnginePipelineTest, LastSectionIsPlayedToEndOfStream) {
   pipeline.set_output_device(u"fakesink"_s, QVariant());
   QString error;
   ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, end_offset_nanosec, 0.0, error)) << error.toStdString();
-  int track_ended = 0;
-  QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&track_ended](const int pipeline_id, const bool has_next_track) {
-    Q_UNUSED(pipeline_id)
-    EXPECT_FALSE(has_next_track);
-    ++track_ended;
-  });
 
   // The next song isn't set, so the section ends at its end.
-  GstEnginePipelineTest::ProbeBufferUntil(pipeline, length_nanosec);
-  EXPECT_EQ(1, track_ended);
+  EXPECT_TRUE(GstEnginePipelineTest::SectionEndsWithBufferUntil(pipeline, length_nanosec));
 
   // The next song starts when the stream ended.
   GstEnginePipelineTest::SetNextUrlAfterSection(pipeline, next_url, 0, end_offset_nanosec, length_nanosec);
-  GstEnginePipelineTest::ProbeBufferUntil(pipeline, length_nanosec);
-  EXPECT_EQ(1, track_ended);
+  EXPECT_FALSE(GstEnginePipelineTest::SectionEndsWithBufferUntil(pipeline, length_nanosec));
 
   // The next song starts later in its file.
   GstEnginePipelineTest::SetNextUrlAfterSection(pipeline, next_url, 5 * kNsecPerSec, end_offset_nanosec, length_nanosec);
-  GstEnginePipelineTest::ProbeBufferUntil(pipeline, length_nanosec);
-  EXPECT_EQ(2, track_ended);
+  EXPECT_TRUE(GstEnginePipelineTest::SectionEndsWithBufferUntil(pipeline, length_nanosec));
 
   // There is another section after the current section.
   GstEnginePipelineTest::SetNextUrlAfterSection(pipeline, next_url, 0, end_offset_nanosec, end_offset_nanosec + 2 * kNsecPerSec);
-  GstEnginePipelineTest::ProbeBufferUntil(pipeline, length_nanosec);
-  EXPECT_EQ(3, track_ended);
+  EXPECT_TRUE(GstEnginePipelineTest::SectionEndsWithBufferUntil(pipeline, length_nanosec));
+
+}
+
+// Regression test: the end of a CUE section was cut off when the next song wasn't the next section of the same file, the track was ended when the last audio was still in the pipeline and the audio device.
+TEST(GstEnginePipelineTest, SectionIsPlayedToItsEnd) {
+
+  InitializeGStreamer();
+
+  // The end of the section is inside a buffer.
+  constexpr qint64 kEndOffsetMsec = 437;
+  constexpr qint64 kSeekMsec = 200;
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  for (const bool playbin3 : {false, true}) {
+    SCOPED_TRACE(playbin3);
+    GstEnginePipelineTest::SinkStream sink_stream;
+    GstEnginePipeline pipeline;
+    pipeline.set_output_device(u"fakesink"_s, QVariant());
+    pipeline.set_playbin3_enabled(playbin3);
+    pipeline.set_device_warmup_duration_ms(0, 0);
+    QString error;
+    ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, kEndOffsetMsec * kNsecPerMsec, 0.0, error)) << error.toStdString();
+    GstEnginePipelineTest::SyncAudioSink(pipeline);
+    GstEnginePipelineTest::WatchSinkStream(pipeline, sink_stream);
+    int track_ended = 0;
+    QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&track_ended, &sink_stream](const int pipeline_id, const bool has_next_track) {
+      Q_UNUSED(pipeline_id)
+      EXPECT_FALSE(has_next_track);
+      EXPECT_TRUE(sink_stream.eos);
+      ++track_ended;
+    });
+
+    pipeline.Play(false, 0);
+    ASSERT_TRUE(WaitFor([&track_ended]() { return track_ended > 0; }));
+    const quint64 rate = GstEnginePipelineTest::SinkRate(pipeline);
+    ASSERT_GT(rate, 0U);
+    EXPECT_NEAR(static_cast<double>(kEndOffsetMsec) / 1000.0, static_cast<double>(sink_stream.frames) / static_cast<double>(rate), 0.001);
+
+    // Seeking back continues the stream, which was held at the end of the section.
+    ProcessEventsFor(100);
+    track_ended = 0;
+    EXPECT_TRUE(pipeline.Seek(kSeekMsec * kNsecPerMsec));
+    ASSERT_TRUE(WaitFor([&track_ended]() { return track_ended > 0; }));
+    EXPECT_NEAR(static_cast<double>(kEndOffsetMsec - kSeekMsec) / 1000.0, static_cast<double>(sink_stream.frames) / static_cast<double>(rate), 0.001);
+  }
+
+}
+
+// Regression test: the start of the next track was played with the gain for the loudness normalization of the previous track, the gain was only changed after the next track started.
+TEST(GstEnginePipelineTest, LoudnessNormalizingGainChangesWithTheTrack) {
+
+  InitializeGStreamer();
+
+  constexpr quint32 kRate = 44100;
+  constexpr qint64 kSectionEndMsec = 437;
+  constexpr double kNextGain = -20.0;
+
+  // One second with the same level.
+  QTemporaryFile file;
+  ASSERT_TRUE(file.open());
+  QDataStream stream(&file);
+  stream.setByteOrder(QDataStream::LittleEndian);
+  constexpr quint32 kDataSize = kRate * 2;
+  stream.writeRawData("RIFF", 4);
+  stream << static_cast<quint32>(36 + kDataSize);
+  stream.writeRawData("WAVEfmt ", 8);
+  stream << static_cast<quint32>(16) << static_cast<quint16>(1) << static_cast<quint16>(1) << kRate << static_cast<quint32>(kRate * 2) << static_cast<quint16>(2) << static_cast<quint16>(16);
+  stream.writeRawData("data", 4);
+  stream << kDataSize;
+  for (quint32 i = 0; i < kRate; ++i) {
+    stream << static_cast<qint16>(8000);
+  }
+  file.close();
+  const QUrl url = QUrl::fromLocalFile(file.fileName());
+
+  for (const bool playbin3 : {false, true}) {
+    for (const bool section : {false, true}) {
+      SCOPED_TRACE(QStringLiteral("playbin3: %1 section: %2").arg(playbin3).arg(section).toStdString());
+      const qint64 section_end_nanosec = section ? kSectionEndMsec * kNsecPerMsec : 0;
+      GstEnginePipelineTest::SinkLevels sink_levels;
+      GstEnginePipeline pipeline;
+      pipeline.set_output_device(u"fakesink"_s, QVariant());
+      pipeline.set_playbin3_enabled(playbin3);
+      pipeline.set_device_warmup_duration_ms(0, 0);
+      pipeline.set_ebur128_loudness_normalization(true, true);
+      QString error;
+      ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, section_end_nanosec, 0.0, error)) << error.toStdString();
+      GstEnginePipelineTest::SyncAudioSink(pipeline);
+      GstEnginePipelineTest::WatchSinkLevels(pipeline, sink_levels);
+      bool finished = false;
+      QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&finished](const int pipeline_id, const bool has_next_track) {
+        Q_UNUSED(pipeline_id)
+        if (!has_next_track) finished = true;
+      });
+
+      pipeline.PrepareNextUrl(url, url, url.toEncoded(), section_end_nanosec, 0, kNextGain);
+      if (!section) {
+        GstEnginePipelineTest::SetNextUrlWhenAboutToFinishAtStart(pipeline);
+      }
+      pipeline.Play(false, 0);
+      ASSERT_TRUE(WaitFor([&finished]() { return finished; }));
+
+      const quint64 first_frames = section ? static_cast<quint64>(kSectionEndMsec) * kRate / 1000 : kRate;
+      const quint64 next_frames = section ? kRate - first_frames : kRate;
+      EXPECT_NEAR(static_cast<double>(first_frames), static_cast<double>(sink_levels.loud_frames), 2.0);
+      EXPECT_NEAR(static_cast<double>(next_frames), static_cast<double>(sink_levels.quiet_frames), 2.0);
+      EXPECT_EQ(0U, sink_levels.loud_frames_after_quiet_frames);
+      EXPECT_DOUBLE_EQ(kNextGain, pipeline.ebur128_loudness_normalizing_gain_db());
+    }
+  }
+
+}
+
+// Regression test: tracks which are made louder by the loudness normalization were clipped.
+TEST(GstEnginePipelineTest, LoudnessNormalizationDoesNotClip) {
+
+  InitializeGStreamer();
+
+  constexpr quint32 kRate = 44100;
+  constexpr double kLevel = 29491.0 / 32768.0;
+  constexpr double kGain = 6.0;
+
+  // One second with the same level.
+  QTemporaryFile file;
+  ASSERT_TRUE(file.open());
+  QDataStream stream(&file);
+  stream.setByteOrder(QDataStream::LittleEndian);
+  constexpr quint32 kDataSize = kRate * 2;
+  stream.writeRawData("RIFF", 4);
+  stream << static_cast<quint32>(36 + kDataSize);
+  stream.writeRawData("WAVEfmt ", 8);
+  stream << static_cast<quint32>(16) << static_cast<quint16>(1) << static_cast<quint16>(1) << kRate << static_cast<quint32>(kRate * 2) << static_cast<quint16>(2) << static_cast<quint16>(16);
+  stream.writeRawData("data", 4);
+  stream << kDataSize;
+  for (quint32 i = 0; i < kRate; ++i) {
+    stream << static_cast<qint16>(29491);
+  }
+  file.close();
+  const QUrl url = QUrl::fromLocalFile(file.fileName());
+
+  for (const bool playbin3 : {false, true}) {
+    for (const bool compression : {false, true}) {
+      SCOPED_TRACE(QStringLiteral("playbin3: %1 compression: %2").arg(playbin3).arg(compression).toStdString());
+      GstEnginePipelineTest::SinkLevels sink_levels;
+      GstEnginePipeline pipeline;
+      pipeline.set_output_device(u"fakesink"_s, QVariant());
+      pipeline.set_playbin3_enabled(playbin3);
+      pipeline.set_device_warmup_duration_ms(0, 0);
+      pipeline.set_ebur128_loudness_normalization(true, compression);
+      QString error;
+      ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, kGain, error)) << error.toStdString();
+      GstEnginePipelineTest::SyncAudioSink(pipeline);
+      GstEnginePipelineTest::WatchSinkLevels(pipeline, sink_levels);
+      bool finished = false;
+      QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&finished](const int pipeline_id, const bool has_next_track) {
+        Q_UNUSED(pipeline_id)
+        if (!has_next_track) finished = true;
+      });
+
+      // The peaks of the next track are not changed, since it's not made louder.
+      pipeline.PrepareNextUrl(url, url, url.toEncoded(), 0, 0, 0.0);
+      GstEnginePipelineTest::SetNextUrlWhenAboutToFinishAtStart(pipeline);
+      pipeline.Play(false, 0);
+      ASSERT_TRUE(WaitFor([&finished]() { return finished; }));
+
+      EXPECT_NEAR(static_cast<double>(kRate * 2), static_cast<double>(sink_levels.loud_frames), 2.0);
+      EXPECT_NEAR(kLevel, sink_levels.min_level, 0.0001);
+      if (compression) {
+        EXPECT_GT(sink_levels.max_level, 0.95);
+        EXPECT_LE(sink_levels.max_level, 1.0);
+      }
+      else {
+        EXPECT_NEAR(kLevel * std::pow(10.0, kGain / 20.0), sink_levels.max_level, 0.001);
+      }
+    }
+  }
+
+}
+
+// Regression test: the volume was only changed once for each buffer, so a short fade, like when pausing, only had a few large steps.
+TEST(GstEnginePipelineTest, ShortFadeIsSmooth) {
+
+  InitializeGStreamer();
+
+  constexpr quint32 kRate = 44100;
+  constexpr quint32 kFrames = kRate * 3;
+  constexpr double kLevel = 8000.0 / 32768.0;
+
+  // Three seconds with the same level.
+  QTemporaryFile file;
+  ASSERT_TRUE(file.open());
+  QDataStream stream(&file);
+  stream.setByteOrder(QDataStream::LittleEndian);
+  constexpr quint32 kDataSize = kFrames * 2;
+  stream.writeRawData("RIFF", 4);
+  stream << static_cast<quint32>(36 + kDataSize);
+  stream.writeRawData("WAVEfmt ", 8);
+  stream << static_cast<quint32>(16) << static_cast<quint16>(1) << static_cast<quint16>(1) << kRate << static_cast<quint32>(kRate * 2) << static_cast<quint16>(2) << static_cast<quint16>(16);
+  stream.writeRawData("data", 4);
+  stream << kDataSize;
+  for (quint32 i = 0; i < kFrames; ++i) {
+    stream << static_cast<qint16>(8000);
+  }
+  file.close();
+  const QUrl url = QUrl::fromLocalFile(file.fileName());
+
+  GstEnginePipelineTest::SinkSteps sink_steps;
+  GstEnginePipelineTest::SinkTimestamps timestamps;
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  pipeline.set_device_warmup_duration_ms(0, 0);
+  pipeline.set_fading_enabled(true);
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  GstEnginePipelineTest::SyncAudioSink(pipeline);
+  GstEnginePipelineTest::WatchFaderSteps(pipeline, sink_steps);
+  GstEnginePipelineTest::WatchSinkTimestamps(pipeline, timestamps);
+  int faded = 0;
+  QObject::connect(&pipeline, &GstEnginePipeline::FaderFinished, &pipeline, [&faded]() { ++faded; });
+  bool finished = false;
+  QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&finished]() { finished = true; });
+
+  pipeline.Play(false, 0);
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.position() > 300 * kNsecPerMsec; }));
+  GstEnginePipelineTest::StartFader(pipeline, 250, QTimeLine::Direction::Backward);
+  ASSERT_TRUE(WaitFor([&faded]() { return faded == 1; }));
+  GstEnginePipelineTest::StartFader(pipeline, 250, QTimeLine::Direction::Forward);
+  ASSERT_TRUE(WaitFor([&finished]() { return finished; }));
+
+  // Each step is at most 4 % of the volume.
+  EXPECT_LT(sink_steps.max_step, kLevel * 0.05);
+  EXPECT_NEAR(0.0, sink_steps.min_level, 0.001);
+  EXPECT_NEAR(kLevel, sink_steps.level, 0.001);
+  // Nothing is lost when the buffers are split.
+  EXPECT_EQ(static_cast<quint64>(kFrames), sink_steps.frames);
+  EXPECT_LT(timestamps.max_difference, 5 * GST_MSECOND);
+
+}
+
+namespace {
+
+// The last sample which was played by the audio sink of the test.
+std::atomic<int> g_last_played_sample = 0;
+
+gboolean TestAudioSinkOpen(GstAudioSink *sink) {
+  Q_UNUSED(sink)
+  return TRUE;
+}
+
+gboolean TestAudioSinkPrepare(GstAudioSink *sink, GstAudioRingBufferSpec *spec) {
+  Q_UNUSED(sink)
+  Q_UNUSED(spec)
+  return TRUE;
+}
+
+// Plays the samples in real time.
+gint TestAudioSinkWrite(GstAudioSink *sink, gpointer data, guint length) {
+  Q_UNUSED(sink)
+  const guint frames = length / 2;
+  QThread::usleep(static_cast<unsigned long>(frames) * 1000000UL / 44100UL);
+  g_last_played_sample = std::abs(static_cast<int>(static_cast<const gint16*>(data)[frames - 1]));
+  return static_cast<gint>(length);
+}
+
+guint TestAudioSinkDelay(GstAudioSink *sink) {
+  Q_UNUSED(sink)
+  return 0;
+}
+
+void TestAudioSinkReset(GstAudioSink *sink) {
+  Q_UNUSED(sink)
+}
+
+void TestAudioSinkClassInit(gpointer klass, gpointer class_data) {
+  Q_UNUSED(class_data)
+  GstAudioSinkClass *audio_sink_class = GST_AUDIO_SINK_CLASS(klass);
+  audio_sink_class->open = TestAudioSinkOpen;
+  audio_sink_class->close = TestAudioSinkOpen;
+  audio_sink_class->prepare = TestAudioSinkPrepare;
+  audio_sink_class->unprepare = TestAudioSinkOpen;
+  audio_sink_class->write = TestAudioSinkWrite;
+  audio_sink_class->delay = TestAudioSinkDelay;
+  audio_sink_class->reset = TestAudioSinkReset;
+  GstElementClass *element_class = GST_ELEMENT_CLASS(klass);
+  gst_element_class_set_static_metadata(element_class, "Test audio sink", "Sink/Audio", "Plays the audio in real time", "Strawberry");
+  GstCaps *caps = gst_caps_from_string("audio/x-raw, format = (string) S16LE, layout = (string) interleaved, rate = (int) 44100, channels = (int) 1");
+  gst_element_class_add_pad_template(element_class, gst_pad_template_new("sink", GST_PAD_SINK, GST_PAD_ALWAYS, caps));
+  gst_caps_unref(caps);
+}
+
+}  // namespace
+
+// Regression test: a short fade out, like when pausing while the track is fading in, finished before it was played by the audio device, so the track was cut off instead.
+TEST(GstEnginePipelineTest, FadeoutIsPlayedBeforeItFinishes) {
+
+  InitializeGStreamer();
+
+  static const GType type = g_type_register_static_simple(GST_TYPE_AUDIO_SINK, "StrawberryTestAudioSink", sizeof(GstAudioSinkClass), TestAudioSinkClassInit, sizeof(GstAudioSink), nullptr, static_cast<GTypeFlags>(0));
+  ASSERT_TRUE(gst_element_register(nullptr, "strawberrytestaudiosink", GST_RANK_NONE, type));
+
+  constexpr quint32 kRate = 44100;
+  constexpr quint32 kFrames = kRate * 6;
+
+  // Six seconds with the same level.
+  QTemporaryFile file;
+  ASSERT_TRUE(file.open());
+  QDataStream stream(&file);
+  stream.setByteOrder(QDataStream::LittleEndian);
+  constexpr quint32 kDataSize = kFrames * 2;
+  stream.writeRawData("RIFF", 4);
+  stream << static_cast<quint32>(36 + kDataSize);
+  stream.writeRawData("WAVEfmt ", 8);
+  stream << static_cast<quint32>(16) << static_cast<quint16>(1) << static_cast<quint16>(1) << kRate << static_cast<quint32>(kRate * 2) << static_cast<quint16>(2) << static_cast<quint16>(16);
+  stream.writeRawData("data", 4);
+  stream << kDataSize;
+  for (quint32 i = 0; i < kFrames; ++i) {
+    stream << static_cast<qint16>(8000);
+  }
+  file.close();
+  const QUrl url = QUrl::fromLocalFile(file.fileName());
+
+  g_last_played_sample = 0;
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"strawberrytestaudiosink"_s, QVariant());
+  pipeline.set_device_warmup_duration_ms(0, 0);
+  pipeline.set_fading_enabled(true);
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  // More than the time which is always waited after a fade.
+  GstEnginePipelineTest::SetSinkBufferTime(pipeline, 1000);
+  bool faded = false;
+  QObject::connect(&pipeline, &GstEnginePipeline::FaderFinished, &pipeline, [&faded]() { faded = true; });
+
+  pipeline.Play(false, 0);
+  ASSERT_TRUE(WaitFor([&pipeline]() { return pipeline.position() > kNsecPerSec; }));
+  EXPECT_NEAR(8000, g_last_played_sample, 10);
+  GstEnginePipelineTest::StartFader(pipeline, 30, QTimeLine::Direction::Backward);
+  ASSERT_TRUE(WaitFor([&faded]() { return faded; }));
+  EXPECT_LT(g_last_played_sample, 100);
+
+}
+
+// Regression test: a track without ReplayGain tags was played with the gain of the previous track when it was played gapless.
+TEST(GstEnginePipelineTest, ReplayGainOfPreviousTrackIsNotUsed) {
+
+  InitializeGStreamer();
+
+  constexpr double kFallbackGain = -6.0;
+  const auto set_replaygain = [](const QString &filename, const TagLib::PropertyMap &properties) {
+    TagLib::FileRef fileref(QFile::encodeName(filename).constData());
+    if (fileref.isNull()) return false;
+    fileref.file()->setProperties(properties);
+    return fileref.save();
+  };
+
+  for (const QString &resource : {u":/audio/strawberry.flac"_s, u":/audio/strawberry.ogg"_s}) {
+    TemporaryResource res(resource);
+    TemporaryResource res_track_gain(resource);
+    TemporaryResource res_album_gain(resource);
+    TagLib::PropertyMap properties;
+    properties["REPLAYGAIN_TRACK_GAIN"] = TagLib::StringList("-3.00 dB");
+    ASSERT_TRUE(set_replaygain(res_track_gain.fileName(), properties));
+    properties["REPLAYGAIN_ALBUM_GAIN"] = TagLib::StringList("-12.00 dB");
+    ASSERT_TRUE(set_replaygain(res_album_gain.fileName(), properties));
+    const QUrl url = QUrl::fromLocalFile(res.fileName());
+    const QUrl url_track_gain = QUrl::fromLocalFile(res_track_gain.fileName());
+    const QUrl url_album_gain = QUrl::fromLocalFile(res_album_gain.fileName());
+
+    for (const bool playbin3 : {false, true}) {
+      for (const bool next_has_track_gain : {false, true}) {
+        SCOPED_TRACE(QStringLiteral("%1 playbin3: %2 next has track gain: %3").arg(resource).arg(playbin3).arg(next_has_track_gain).toStdString());
+        const QUrl next_url = next_has_track_gain ? url_track_gain : url;
+        QList<double> gains;
+        GstEnginePipeline pipeline;
+        pipeline.set_output_device(u"fakesink"_s, QVariant());
+        pipeline.set_playbin3_enabled(playbin3);
+        pipeline.set_device_warmup_duration_ms(0, 0);
+        pipeline.set_replaygain(true, 1, 0.0, kFallbackGain, true);
+        QString error;
+        ASSERT_TRUE(pipeline.InitFromUrl(url_album_gain, url_album_gain, url_album_gain.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+        GstEnginePipelineTest::SyncAudioSink(pipeline);
+        GstEnginePipelineTest::WatchReplayGain(pipeline, gains);
+        int next_tracks = 0;
+        bool finished = false;
+        QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&next_tracks, &finished](const int pipeline_id, const bool has_next_track) {
+          Q_UNUSED(pipeline_id)
+          if (has_next_track) ++next_tracks;
+          else finished = true;
+        });
+
+        pipeline.PrepareNextUrl(next_url, next_url, next_url.toEncoded(), 0, 0, 0.0);
+        GstEnginePipelineTest::SetNextUrlWhenAboutToFinishAtStart(pipeline);
+        pipeline.Play(false, 0);
+        ASSERT_TRUE(WaitFor([&finished]() { return finished; }));
+        EXPECT_EQ(1, next_tracks);
+        ASSERT_EQ(2, gains.count());
+        EXPECT_NEAR(-12.0, gains.at(0), 0.001);
+        EXPECT_NEAR(next_has_track_gain ? -3.0 : kFallbackGain, gains.at(1), 0.001);
+      }
+    }
+  }
+
+}
+
+// Regression test: with playbin3, audio was missing in a FLAC file which was played twice in a row, like when repeating a track, the decoder handled the headers of the file as audio the second time, so the timestamps were wrong.
+TEST(GstEnginePipelineTest, SameFlacFileIsPlayedTwiceWithoutWrongTimestamps) {
+
+  InitializeGStreamer();
+
+  TemporaryResource res(u":/audio/strawberry.flac"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  GstEnginePipelineTest::SinkTimestamps timestamps;
+  std::atomic<bool> repeated = false;
+  GstEnginePipeline pipeline;
+  pipeline.set_output_device(u"fakesink"_s, QVariant());
+  pipeline.set_playbin3_enabled(true);
+  pipeline.set_device_warmup_duration_ms(0, 0);
+  QString error;
+  ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+  if (!GstEnginePipelineTest::UsesPlaybin3(pipeline)) {
+    GTEST_SKIP() << "Only playbin3 uses the same decoder for the next track";
+  }
+  GstEnginePipelineTest::SyncAudioSink(pipeline);
+  GstEnginePipelineTest::WatchSinkTimestamps(pipeline, timestamps);
+  bool finished = false;
+  QObject::connect(&pipeline, &GstEnginePipeline::EndOfStreamReached, &pipeline, [&finished](const int pipeline_id, const bool has_next_track) {
+    Q_UNUSED(pipeline_id)
+    if (!has_next_track) finished = true;
+  });
+
+  // The file is short, so it's about to finish at the start, which the pipeline ignores, so the URI is set here.
+  GstEnginePipelineTest::RepeatUriOnce(pipeline, repeated);
+  pipeline.Play(false, 0);
+  ASSERT_TRUE(WaitFor([&finished]() { return finished; }));
+  EXPECT_EQ(2, timestamps.streams);
+  EXPECT_LT(timestamps.max_difference, 5 * GST_MSECOND);
 
 }
 
@@ -2574,3 +3428,128 @@ TEST(GstEnginePipelineTest, SeeksToPositionInMp3WithVariableBitrate) {
   }
 
 }
+
+#ifndef Q_OS_WIN32
+
+namespace {
+
+struct TestVolumeSinkValues {
+  double volume = 1.0;
+  gboolean mute = FALSE;
+};
+
+GQuark TestVolumeSinkQuark() {
+  return g_quark_from_static_string("strawberry-test-volume-sink");
+}
+
+void TestVolumeSinkDeleteValues(gpointer data) {
+  delete static_cast<TestVolumeSinkValues*>(data);
+}
+
+void TestVolumeSinkInit(GTypeInstance *instance, gpointer sink_class) {
+
+  Q_UNUSED(sink_class)
+
+  g_object_set_qdata_full(reinterpret_cast<GObject*>(instance), TestVolumeSinkQuark(), new TestVolumeSinkValues, TestVolumeSinkDeleteValues);
+
+}
+
+void TestVolumeSinkSetProperty(GObject *object, const guint property_id, const GValue *value, GParamSpec *param_spec) {
+
+  Q_UNUSED(param_spec)
+
+  TestVolumeSinkValues *values = static_cast<TestVolumeSinkValues*>(g_object_get_qdata(object, TestVolumeSinkQuark()));
+  if (property_id == 1) {
+    values->volume = g_value_get_double(value);
+  }
+  else {
+    values->mute = g_value_get_boolean(value);
+  }
+
+}
+
+void TestVolumeSinkGetProperty(GObject *object, const guint property_id, GValue *value, GParamSpec *param_spec) {
+
+  Q_UNUSED(param_spec)
+
+  const TestVolumeSinkValues *values = static_cast<TestVolumeSinkValues*>(g_object_get_qdata(object, TestVolumeSinkQuark()));
+  if (property_id == 1) {
+    g_value_set_double(value, values->volume);
+  }
+  else {
+    g_value_set_boolean(value, values->mute);
+  }
+
+}
+
+void TestVolumeSinkClassInit(gpointer sink_class, gpointer data) {
+
+  Q_UNUSED(data)
+
+  GObjectClass *object_class = G_OBJECT_CLASS(sink_class);
+  object_class->set_property = TestVolumeSinkSetProperty;
+  object_class->get_property = TestVolumeSinkGetProperty;
+  g_object_class_install_property(object_class, 1, g_param_spec_double("volume", nullptr, nullptr, 0.0, 10.0, 1.0, G_PARAM_READWRITE));
+  g_object_class_install_property(object_class, 2, g_param_spec_boolean("mute", nullptr, nullptr, FALSE, G_PARAM_READWRITE));
+
+}
+
+// Registers a fakesink which has its own volume, like pulsesink.
+bool RegisterTestVolumeSink() {
+
+  static const bool registered = []() {
+    GstElement *fakesink = gst_element_factory_make("fakesink", nullptr);
+    if (!fakesink) return false;
+    const GType fakesink_type = G_OBJECT_TYPE(fakesink);
+    gst_object_unref(fakesink);
+    GTypeQuery type_query;
+    g_type_query(fakesink_type, &type_query);
+    const GType type = g_type_register_static_simple(fakesink_type, "TestVolumeSink", type_query.class_size, TestVolumeSinkClassInit, type_query.instance_size, TestVolumeSinkInit, static_cast<GTypeFlags>(0));
+    return static_cast<bool>(gst_element_register(nullptr, "testvolumesink", GST_RANK_NONE, type));
+  }();
+  return registered;
+
+}
+
+}  // namespace
+
+// Regression test: the volume was still set on an output which has its own volume, like PulseAudio, when the volume control was turned off, so the sound was reduced without a way to change it.
+TEST(GstEnginePipelineTest, VolumeOfOutputIsOnlySetWithVolumeControl) {
+
+  InitializeGStreamer();
+  ASSERT_TRUE(RegisterTestVolumeSink());
+
+  TemporaryResource res(u":/audio/strawberry.wav"_s);
+  const QUrl url = QUrl::fromLocalFile(res.fileName());
+
+  for (const bool volume_enabled : {false, true}) {
+    SCOPED_TRACE(volume_enabled);
+    GstEnginePipeline pipeline;
+    pipeline.set_output_device(u"testvolumesink"_s, QVariant());
+    pipeline.set_volume_enabled(volume_enabled);
+    pipeline.set_volume_exponential(false);
+    QString error;
+    ASSERT_TRUE(pipeline.InitFromUrl(url, url, url.toEncoded(), 0, 0, 0.0, error)) << error.toStdString();
+    pipeline.SetVolume(40);
+    pipeline.SetMute(true);
+
+    double volume = 0.0;
+    gboolean mute = FALSE;
+    g_object_get(G_OBJECT(GstEnginePipelineTest::AudioSink(pipeline)), "volume", &volume, "mute", &mute, nullptr);
+    EXPECT_DOUBLE_EQ(volume_enabled ? 0.4 : 1.0, volume);
+    EXPECT_EQ(volume_enabled, static_cast<bool>(mute));
+
+    // The volume of the output is only followed with the volume control.
+    int volume_changed = 0;
+    QObject::connect(&pipeline, &GstEnginePipeline::VolumeChanged, &pipeline, [&volume_changed]() { ++volume_changed; });
+    pipeline.Play(true, 0);
+    ASSERT_TRUE(GstEnginePipelineTest::WaitForPipelineState(pipeline, GST_STATE_PAUSED));
+    ProcessEventsFor(100);
+    pipeline.SetVolume(40);
+    g_object_set(G_OBJECT(GstEnginePipelineTest::AudioSink(pipeline)), "volume", 0.7, nullptr);
+    EXPECT_EQ(volume_enabled ? 1 : 0, volume_changed);
+  }
+
+}
+
+#endif  // Q_OS_WIN32

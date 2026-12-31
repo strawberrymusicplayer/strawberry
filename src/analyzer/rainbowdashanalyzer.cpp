@@ -25,7 +25,7 @@
 
 using namespace Qt::Literals::StringLiterals;
 
-const char *RainbowDashAnalyzer::kName = "Rainbow Dash";
+const char *RainbowDashAnalyzer::kName = "Rainbow Dash analyzer";
 
 RainbowDashAnalyzer::RainbowDashAnalyzer(QWidget *parent)
     : RainbowBaseAnalyzer(parent),

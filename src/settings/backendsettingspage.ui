@@ -729,6 +729,13 @@
               </item>
              </layout>
             </item>
+            <item row="1" column="0" colspan="2">
+             <widget class="QCheckBox" name="checkbox_ebur128_compression">
+              <property name="text">
+               <string>Apply compression to prevent clipping</string>
+              </property>
+             </widget>
+            </item>
            </layout>
           </widget>
          </item>
@@ -946,6 +953,7 @@
   <tabstop>checkbox_replaygaincompression</tabstop>
   <tabstop>radiobutton_ebur128_loudness_normalization</tabstop>
   <tabstop>stickyslider_ebur128_target_level</tabstop>
+  <tabstop>checkbox_ebur128_compression</tabstop>
   <tabstop>checkbox_fadeout_stop</tabstop>
   <tabstop>checkbox_fadeout_cross</tabstop>
   <tabstop>checkbox_fadeout_auto</tabstop>

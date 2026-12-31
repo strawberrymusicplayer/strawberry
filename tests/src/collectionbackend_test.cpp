@@ -2928,6 +2928,45 @@ TEST_F(CollectionBackendTest, UpdateEmbeddedAlbumArtByUrlsOnlyUpdatesThoseSongs)
 
 }
 
+// The songs of a CUE sheet share the URL of the file, only the song with the beginning is updated.
+TEST_F(CollectionBackendTest, UpdateManualSongArtOnlyUpdatesThatSong) {
+
+  backend_->AddDirectory(u"/tmp"_s);
+
+  const QUrl url = QUrl::fromLocalFile(u"/tmp/file.flac"_s);
+  SongList songs;
+  for (int i = 1; i <= 3; ++i) {
+    Song song = MakeDummySong(1);
+    song.set_title(QStringLiteral("Title %1").arg(i));
+    song.set_artist(u"Artist"_s);
+    song.set_album(QString());
+    song.set_art_unset(true);
+    song.set_url(i == 3 ? QUrl::fromLocalFile(u"/tmp/other.flac"_s) : url);
+    song.set_beginning_nanosec(i == 2 ? 60 * kNsecPerSec : 0);
+    songs << song;
+  }
+  backend_->AddOrUpdateSongs(songs);
+  ASSERT_EQ(3, backend_->GetAllSongs().count());
+
+  const QUrl cover_url = QUrl::fromLocalFile(u"/tmp/cover file.jpg"_s);
+  QSignalSpy changed_spy(&*backend_, &CollectionBackend::SongsChanged);
+  backend_->UpdateManualSongArt(url, 60 * kNsecPerSec, cover_url);
+  ASSERT_EQ(1, changed_spy.count());
+  ASSERT_EQ(1, changed_spy.first().first().value<SongList>().count());
+
+  const SongList stored_songs = backend_->GetAllSongs();
+  for (const Song &song : stored_songs) {
+    const bool changed = song.title() == "Title 2"_L1;
+    EXPECT_EQ(changed ? cover_url : QUrl(), song.art_manual()) << song.title().toStdString();
+    EXPECT_EQ(!changed, song.art_unset()) << song.title().toStdString();
+  }
+
+  // Nothing is changed for a song which is not in the collection.
+  backend_->UpdateManualSongArt(QUrl::fromLocalFile(u"/tmp/missing.flac"_s), 0, cover_url);
+  EXPECT_EQ(1, changed_spy.count());
+
+}
+
 // Regression test: songs from a CUE sheet and songs in their own files with the same tags and file type were listed as one album, with the CUE sheet of the first song, so the cover manager embedded the cover in the CUE sheet file, or not in the other files.
 TEST_F(CollectionBackendTest, CueSheetSongsAreListedAsSeparateAlbum) {
 

@@ -90,6 +90,7 @@ class ContextView : public QWidget {
   void NoSong();
   void SetSong();
   QString TopText(const Song &song) const;
+  bool HaveLyricsChanged(const Song &song) const;
   void UpdateSong(const Song &song);
   void ResetSong();
   void SearchLyrics();

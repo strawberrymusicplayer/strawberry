@@ -38,6 +38,9 @@
 #include <QStandardPaths>
 #include <QFile>
 #include <QFileInfo>
+#include <QIODevice>
+#include <QList>
+#include <QByteArray>
 #include <QUrl>
 #include <QString>
 #include <QSignalSpy>
@@ -142,6 +145,10 @@ class SongEditorTest : public ::testing::Test {
   static void DropImageOnCover(TagEditor *editor, const QImage &image) {
     QMimeData mime_data;
     mime_data.setImageData(image);
+    DropOnCover(editor, mime_data);
+  }
+
+  static void DropOnCover(TagEditor *editor, const QMimeData &mime_data) {
     QWidget *tags_art = editor->findChild<QWidget*>(u"tags_art"_s);
     ASSERT_NE(nullptr, tags_art);
     // The drop goes to the widget which accepted entering the drag.
@@ -445,6 +452,73 @@ TEST_F(SongEditorTest, TagEditorEmbedsDroppedCover) {
   EXPECT_EQ(dropped_cover.size(), saved_cover.size());
 
   QThreadPool::globalInstance()->waitForDone();
+
+}
+
+// Regression test: a dragged image file was accepted, but nothing happened when it was dropped, since only a dropped image was handled.
+TEST_F(SongEditorTest, TagEditorEmbedsDroppedCoverFile) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  Song song = CreateSong(temp_dir);
+  ASSERT_TRUE(song.IsEditable());
+
+  QImage original_cover(11, 13, QImage::Format_RGB32);
+  original_cover.fill(Qt::blue);
+  const QByteArray original_cover_data = ImageUtils::SaveImageToJpegData(original_cover);
+  ASSERT_TRUE(tagger_client_->SaveCoverBlocking(song.url().toLocalFile(), SaveTagCoverData(QString(), original_cover_data, u"image/jpeg"_s)).success());
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(song.url().toLocalFile(), song).success());
+  ASSERT_TRUE(song.art_embedded());
+
+  QImage dropped_cover(37, 23, QImage::Format_RGB32);
+  dropped_cover.fill(Qt::red);
+  const QByteArray dropped_cover_data = ImageUtils::SaveImageToJpegData(dropped_cover);
+
+  struct DroppedFile {
+    QString name;
+    QByteArray data;
+    QByteArray saved_data;
+    int errors;
+  };
+  // A file which isn't an image is not used, the embedded cover is kept.
+  const QList<DroppedFile> dropped_files = QList<DroppedFile>() << DroppedFile{u"invalid.jpg"_s, QByteArray("not an image"), original_cover_data, 1}
+                                                                << DroppedFile{u"dropped.jpg"_s, dropped_cover_data, dropped_cover_data, 0};
+  for (const DroppedFile &dropped_file : dropped_files) {
+    SCOPED_TRACE(dropped_file.name.toStdString());
+
+    const QString cover_filename = temp_dir.filePath(dropped_file.name);
+    QFile cover_file(cover_filename);
+    ASSERT_TRUE(cover_file.open(QIODevice::WriteOnly));
+    ASSERT_EQ(dropped_file.data.size(), cover_file.write(dropped_file.data));
+    cover_file.close();
+
+    SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+    TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+    ASSERT_TRUE(editor.SetSongs(SongList() << song));
+    ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 1; }));
+
+    QCheckBox *checkbox_embedded_cover = editor.findChild<QCheckBox*>(u"checkbox_embedded_cover"_s);
+    ASSERT_NE(nullptr, checkbox_embedded_cover);
+    checkbox_embedded_cover->setChecked(true);
+
+    QSignalSpy spy_accepted(&editor, &QDialog::accepted);
+    QSignalSpy spy_error(&editor, &SongEditor::Error);
+
+    QMimeData mime_data;
+    mime_data.setUrls(QList<QUrl>() << QUrl::fromLocalFile(cover_filename));
+    ASSERT_NO_FATAL_FAILURE(DropOnCover(&editor, mime_data));
+    EXPECT_EQ(dropped_file.errors, spy_error.count());
+
+    editor.accept();
+    ASSERT_TRUE(WaitFor([&spy_accepted]() { return spy_accepted.count() > 0; }));
+    EXPECT_EQ(dropped_file.errors, spy_error.count());
+
+    QByteArray saved_cover_data;
+    ASSERT_TRUE(tagger_client_->LoadCoverDataBlocking(song.url().toLocalFile(), saved_cover_data).success());
+    EXPECT_EQ(dropped_file.saved_data, saved_cover_data);
+
+    QThreadPool::globalInstance()->waitForDone();
+  }
 
 }
 

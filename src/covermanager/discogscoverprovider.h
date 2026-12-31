@@ -69,17 +69,19 @@ class DiscogsCoverProvider : public JsonCoverProvider {
     QUrl url;
   };
   struct DiscogsCoverSearchContext {
-    explicit DiscogsCoverSearchContext(const int _id = 0, const QString &_artist = QString(), const QString &_album = QString(), const DiscogsCoverType _type = DiscogsCoverType::Master) : id(_id), artist(_artist), album(_album), type(_type) {}
+    explicit DiscogsCoverSearchContext(const int _id = 0, const QString &_artist = QString(), const QString &_album = QString(), const DiscogsCoverType _type = DiscogsCoverType::Master) : id(_id), artist(_artist), album(_album), type(_type), release_requests_sent(0) {}
     int id;
     QString artist;
     QString album;
     DiscogsCoverType type;
     QMap<quint64, DiscogsCoverReleaseContext> requests_release_;
+    int release_requests_sent;
     CoverProviderSearchResults results;
   };
 
  private:
   void SendSearchRequest(SharedPtr<DiscogsCoverSearchContext> search);
+  DiscogsCoverReleaseContext TakeNextReleaseRequest();
   void SendReleaseRequest(const DiscogsCoverReleaseContext &release);
   QNetworkReply *CreateRequest(const QUrl &url, const ParamList &params = ParamList());
   void StartReleaseRequest(SharedPtr<DiscogsCoverSearchContext> search, const quint64 release_id, const QUrl &url);
