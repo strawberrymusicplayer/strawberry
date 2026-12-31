@@ -712,6 +712,18 @@ void PlaylistView::drawRow(QPainter *painter, const QStyleOptionViewItem &option
 
 }
 
+// Returns where the play or pause icon of the current track ends, it's drawn at the start of the row regardless of the columns.
+// It's the same for both icons, so nothing moves when pausing.
+int PlaylistView::CurrentTrackIconRight() const {
+
+  if (bars_enabled_) {
+    return currenttrack_bar_left_.isEmpty() ? 0 : currenttrack_bar_left_[0].width() / 3 * 2 + std::max(currenttrack_play_.width(), currenttrack_pause_.width());
+  }
+
+  return std::max(pixmap_tinyplay_.width() / 2 + pixmap_tinyplay_.width(), pixmap_tinypause_.width() / 2 + pixmap_tinypause_.width());
+
+}
+
 // Returns the column of the current cell when it's in the row and the playlist has focus, otherwise -1.
 int PlaylistView::FocusColumn(const QModelIndex &idx) const {
 

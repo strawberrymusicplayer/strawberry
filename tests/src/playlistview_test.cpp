@@ -448,6 +448,57 @@ TEST_F(PlaylistViewTest, ExplicitIconIsShownBeforeTitle) {
 
 }
 
+// Regression test: the pause icon is drawn at the start of the row regardless of the columns, and the explicit icon was drawn over it.
+TEST_F(PlaylistViewTest, ExplicitIconIsShownAfterPauseIcon) {
+
+  // Only the icons are shown in the column.
+  Song song = MakeEditableSong(u" "_s);
+  song.set_explicit(true);
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << song);
+  playlist.set_current_row(0);
+
+  for (const bool show_bars : {true, false}) {
+    SCOPED_TRACE(show_bars);
+    {
+      Settings s;
+      s.beginGroup(PlaylistSettings::kSettingsGroup);
+      s.setValue(PlaylistSettings::kShowBars, show_bars);
+      s.setValue(PlaylistSettings::kGlowEffect, false);
+      s.endGroup();
+    }
+
+    int icon_right = 0;
+    const auto row_image = [&playlist, &icon_right](const bool show_explicit) {
+      PlaylistView view;
+      TextItemDelegate *delegate = new TextItemDelegate(&view);
+      delegate->set_show_explicit(show_explicit);
+      view.setItemDelegateForColumn(static_cast<int>(Playlist::Column::Title), delegate);
+      ShowView(&playlist, &view);
+      view.header()->moveSection(view.header()->visualIndex(static_cast<int>(Playlist::Column::Title)), 0);
+      view.selectionModel()->clear();
+      const QImage image = view.viewport()->grab(view.visualRect(view.model()->index(0, static_cast<int>(Playlist::Column::Title)))).toImage();
+      icon_right = view.CurrentTrackIconRight();
+      return image;
+    };
+
+    for (const bool paused : {true, false}) {
+      SCOPED_TRACE(paused);
+      if (paused) playlist.Paused();
+      else playlist.Playing();
+      const QImage image = row_image(false);
+      const QImage image_explicit = row_image(true);
+      ASSERT_GT(icon_right, 0);
+      ASSERT_GT(image.deviceIndependentSize().width(), icon_right);
+      EXPECT_NE(image, image_explicit);
+      // The part with the play or pause icon is the same.
+      const QRect rect(0, 0, static_cast<int>(icon_right * image.devicePixelRatio()), image.height());
+      EXPECT_EQ(image.copy(rect), image_explicit.copy(rect));
+    }
+  }
+
+}
+
 // Regression test: the current track bar was created when the palette changed, also when the row height wasn't known yet, so the bar was created without pixmaps.
 // When the bar was disabled, the row height was set when the current row was drawn without the bar, so when the bar was enabled, it was drawn with the empty pixmaps.
 TEST_F(PlaylistViewTest, CurrentTrackBarDrawnAfterPaletteChange) {
