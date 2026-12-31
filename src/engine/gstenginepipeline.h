@@ -81,7 +81,7 @@ class GstEnginePipeline : public QObject {
   void set_stereo_balancer_enabled(const bool enabled);
   void set_equalizer_enabled(const bool enabled);
   void set_replaygain(const bool enabled, const int mode, const double preamp, const double fallbackgain, const bool compression);
-  void set_ebur128_loudness_normalization(const bool enabled);
+  void set_ebur128_loudness_normalization(const bool enabled, const bool compression);
   void set_buffer_duration_nanosec(const quint64 duration_nanosec);
   void set_buffer_low_watermark(const double value);
   void set_buffer_high_watermark(const double value);
@@ -92,6 +92,7 @@ class GstEnginePipeline : public QObject {
   void set_strict_ssl_enabled(const bool enabled);
   void set_fading_enabled(const bool enabled);
   bool fading_enabled() const { return fading_enabled_; }
+  bool fader_active() const { return fader_active_.load(); }
 #ifdef HAVE_SPOTIFY
   void set_spotify_access_token(const QString &spotify_access_token);
   void set_spotify_bitrate(const SpotifySettings::Bitrate spotify_bitrate);
@@ -114,6 +115,7 @@ class GstEnginePipeline : public QObject {
   void PauseBeforePlaying();
   void UnpauseBeforePlaying();
   bool paused_during_seek_reset() const;
+  bool pause_pending() const;
   bool seek_reset_pending() const { return seek_reset_preroll_pending_.load(); }
 
   void SetVolume(const uint volume_percent);
@@ -122,11 +124,14 @@ class GstEnginePipeline : public QObject {
   void SetEqualizerParams(const int preamp, const QList<int> &band_gains);
   void SetEBUR128LoudnessNormalizingGain_dB(const double ebur128_loudness_normalizing_gain_db);
 
+  qint64 remaining_nanosec() const;
   bool HasNextUrl() const;
+  void RemoveNextUrl(const QByteArray &gst_url);
   void RemoveNextUrlWithVideo(const QByteArray &gst_url);
+  bool IsAtSection(const QUrl &stream_url, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec) const;
   bool NextUrlContinuesCurrentUrl() const;
   bool NextUrlFollowsEndOfStream() const;
-  void PrepareNextUrl(const QUrl &media_url, const QUrl &stream_url, const QByteArray &gst_url, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec);
+  void PrepareNextUrl(const QUrl &media_url, const QUrl &stream_url, const QByteArray &gst_url, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec, const double ebur128_loudness_normalizing_gain_db);
 
   void SetSourceDevice(const QString &device);
 
@@ -140,9 +145,10 @@ class GstEnginePipeline : public QObject {
   QUrl next_stream_url() const { return next_stream_url_; }
   QByteArray next_gst_url() const { return next_gst_url_; }
   QMutex *mutex_next_url() const { return &mutex_next_url_; }
-  double ebur128_loudness_normalizing_gain_db() const { return ebur128_loudness_normalizing_gain_db_; }
+  double ebur128_loudness_normalizing_gain_db() const { return ebur128_loudness_normalizing_gain_db_.load(); }
 
   GstState state() const;
+  GstClockTime RunningTime() const;
   qint64 length() const;
   qint64 position() const;
 
@@ -186,9 +192,17 @@ class GstEnginePipeline : public QObject {
 
   static GstPadProbeReturn UpstreamEventsProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstPadProbeReturn StreamStartProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
+  static GstPadProbeReturn ReplayGainProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
+  static GstPadProbeReturn DropEosProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data);
+  static GstPadProbeReturn LoudnessNormalizationProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
+  static GstPadProbeReturn FaderProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
+  static GstPadProbeReturn SectionEndProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static GstPadProbeReturn BufferProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer self);
   static void ElementAddedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self);
   static void ElementRemovedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self);
+  static void DecoderAddedCallback(GstBin *bin, GstBin *sub_bin, GstElement *element, gpointer self);
+  static GstPadProbeReturn DecoderTagsProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data);
+  static GstPadProbeReturn FlacHeaderProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer data);
   static void SourceRemovedCallback(GstBin *bin, GstElement *element, gpointer self);
   static void SourceSetupCallback(GstElement *playbin, GstElement *source, gpointer self);
   static void PauseDecodebin3(GstElement *playbin);
@@ -216,6 +230,7 @@ class GstEnginePipeline : public QObject {
   void WaitForNextStreamWhenQueueIsEmpty();
   bool QueueIsEmpty() const;
   bool AudioSinkIsPlaying() const;
+  bool AudioBinIsStopped() const;
   void StartBuffering();
   void FinishBuffering();
   void StreamStatusMessageReceived(GstMessage *msg);
@@ -224,7 +239,8 @@ class GstEnginePipeline : public QObject {
   static QString ParseStrTag(GstTagList *list, const char *tag);
   static guint ParseUIntTag(GstTagList *list, const char *tag);
 
-  void UpdateEBUR128LoudnessNormalizingGaindB();
+  void UpdateEBUR128LoudnessNormalizingGaindB(const double ebur128_loudness_normalizing_gain_db);
+  bool PushBufferUntilNextSection(GstPad *pad, GstPadProbeInfo *info) const;
   void UpdateStereoBalance();
   void UpdateEqualizer();
 
@@ -233,7 +249,7 @@ class GstEnginePipeline : public QObject {
   void ClearFaderState(const quint64 fader_generation);
   void StartFaderTimeout(const quint64 fader_generation, const qint64 interval_msec);
   void FaderTimelineTimeout(const quint64 fader_generation);
-  void FaderFudgeFinished(const quint64 fader_generation);
+  void FaderFudgeFinished(const quint64 fader_generation, const qint64 max_wait_msec);
 
   void ProcessPendingSeek(const GstState state);
   void SetPendingSeek(const qint64 nanosec, const int expected_track_changes);
@@ -250,7 +266,14 @@ class GstEnginePipeline : public QObject {
 
  private Q_SLOTS:
   void SetStateFinishedSlot(const GstState state, const GstStateChangeReturn state_change_return);
+  void FinishFaderImmediately(const QTimeLine::Direction direction, const bool use_fudge_timer);
   void SetFaderVolume(const qreal volume);
+  void ResetFaderVolume(const qreal volume);
+  bool IsFaderVolumeChanging() const;
+  void UpdateFadeoutEnd(GstPad *pad, const GstClockTime timestamp);
+  bool IsFadeoutPlayed() const;
+  static GstClockTime BufferRunningTime(GstPad *pad, const GstClockTime timestamp);
+  void ApplyFaderVolume(const qint64 duration_nanosec);
   void FaderTimelineStateChanged(const QTimeLine::State state);
   void FaderTimelineFinished();
 
@@ -318,6 +341,7 @@ class GstEnginePipeline : public QObject {
   bool rg_compression_;
 
   bool ebur128_loudness_normalization_;
+  bool ebur128_compression_;
 
 #ifdef HAVE_SPOTIFY
   QString spotify_access_token_;
@@ -344,7 +368,8 @@ class GstEnginePipeline : public QObject {
   QByteArray next_gst_url_;
   mutable QMutex mutex_next_url_;
 
-  double ebur128_loudness_normalizing_gain_db_;
+  std::atomic<double> ebur128_loudness_normalizing_gain_db_;
+  std::atomic<double> next_ebur128_loudness_normalizing_gain_db_;
 
   QList<GstBufferConsumer*> buffer_consumers_;
   QMutex mutex_buffer_consumers_;
@@ -386,6 +411,7 @@ class GstEnginePipeline : public QObject {
   std::atomic<bool> next_uri_reset_;
 
   std::atomic<bool> next_uri_eos_manufactured_;
+  std::atomic<bool> section_ended_;
 
   mutable QMutex mutex_volume_;
   std::atomic<bool> volume_set_;
@@ -400,6 +426,11 @@ class GstEnginePipeline : public QObject {
   SharedPtr<QTimeLine> fader_;
   quint64 fader_generation_;
   qint64 fader_timeout_interval_msec_;
+  std::atomic<double> fader_volume_;
+  std::atomic<qint64> fader_duration_nanosec_;
+  std::atomic<double> fader_start_volume_;
+  double applied_fader_volume_;
+  std::atomic<GstClockTime> fadeout_end_running_time_;
   mutable QMutex mutex_fader_;
 
   GstElement *pipeline_;
@@ -409,7 +440,9 @@ class GstEnginePipeline : public QObject {
   GstElement *volume_;
   GstElement *volume_sw_;
   GstElement *volume_fading_;
+  GstElement *rgvolume_;
   GstElement *volume_ebur128_;
+  GstElement *limiter_ebur128_;
   GstElement *audiopanorama_;
   GstElement *equalizer_;
   GstElement *equalizer_preamp_;
@@ -418,12 +451,17 @@ class GstEnginePipeline : public QObject {
 
   std::optional<gulong> upstream_events_probe_cb_id_;
   std::optional<gulong> stream_start_probe_cb_id_;
+  std::optional<gulong> replaygain_probe_cb_id_;
+  std::optional<gulong> loudness_normalization_probe_cb_id_;
+  std::optional<gulong> fader_probe_cb_id_;
   std::optional<gulong> buffer_probe_cb_id_;
+  std::optional<gulong> section_end_probe_cb_id_;
   std::optional<gulong> element_added_cb_id_;
   std::optional<gulong> element_removed_cb_id_;
   std::optional<gulong> notify_source_cb_id_;
   std::optional<gulong> about_to_finish_cb_id_;
   std::optional<gulong> source_removed_cb_id_;
+  std::optional<gulong> decoder_added_cb_id_;
   std::optional<gulong> notify_volume_cb_id_;
   std::optional<gulong> notify_mute_cb_id_;
 

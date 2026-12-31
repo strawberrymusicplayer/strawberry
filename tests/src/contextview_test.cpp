@@ -32,6 +32,13 @@
 #include <QStackedWidget>
 #include <QLabel>
 #include <QTextEdit>
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QTextFragment>
+#include <QFont>
+#include <QList>
+#include <QStringList>
 #include <QTranslator>
 #include <QCoreApplication>
 #include <QPixmap>
@@ -54,6 +61,7 @@
 #include "lyrics/lyricsfetcher.h"
 #include "lyrics/lyricssearchresult.h"
 #include "constants/contextsettings.h"
+#include "constants/timeconstants.h"
 #include "context/contextview.h"
 #include "context/contextalbum.h"
 
@@ -186,13 +194,19 @@ bool HasLabelWithText(const ContextView &context_view, const QString &text) {
 
 }
 
-QString LyricsText(const ContextView &context_view) {
+// Only the lyrics have their own context menu.
+QTextEdit *LyricsTextEdit(const ContextView &context_view) {
 
   const QList<QTextEdit*> textedits = context_view.findChildren<QTextEdit*>();
-  for (QTextEdit *textedit : textedits) {
-    if (textedit->toPlainText().contains("La la"_L1) || textedit->toPlainText().contains("Keine"_L1) || textedit->toPlainText().contains("No lyrics"_L1)) return textedit->toPlainText();
-  }
-  return QString();
+  const QList<QTextEdit*>::const_iterator it = std::find_if(textedits.cbegin(), textedits.cend(), [](const QTextEdit *textedit) { return textedit->contextMenuPolicy() == Qt::CustomContextMenu; });
+  return it == textedits.cend() ? nullptr : *it;
+
+}
+
+QString LyricsText(const ContextView &context_view) {
+
+  const QTextEdit *textedit = LyricsTextEdit(context_view);
+  return textedit ? textedit->toPlainText() : QString();
 
 }
 
@@ -242,6 +256,70 @@ TEST_F(ContextViewTest, LyricsAndTechnicalDataTextsAreTranslated) {
 
 }
 
+// Regression test: the fetched lyrics and synchronized lyrics are saved one at a time, and when the lyrics were saved, they were shown instead of the synchronized lyrics until those were saved too.
+TEST_F(ContextViewTest, FetchedLyricsAreKeptWhenSaved) {
+
+  LyricsFetcher *lyrics_fetcher = context_view_.findChild<LyricsFetcher*>();
+  ASSERT_NE(nullptr, lyrics_fetcher);
+
+  Song song = SongWithLyricsSearch(u"file:///first.flac"_s);
+  context_view_.SongChanged(song);
+  LyricsSearchResult result;
+  result.provider = u"Provider"_s;
+  result.lyrics = u"Plain"_s;
+  result.synced_lyrics = u"[00:01.00]Synced one\n[00:02.00]Synced two"_s;
+  Q_EMIT lyrics_fetcher->LyricsFetched(1, result);
+  const QString fetched_text = LyricsText(context_view_);
+  ASSERT_TRUE(fetched_text.startsWith(u"Synced one\nSynced two"_s));
+
+  QTextEdit *textedit_lyrics = LyricsTextEdit(context_view_);
+  ASSERT_NE(nullptr, textedit_lyrics);
+  QTextCursor cursor(textedit_lyrics->document());
+  cursor.setPosition(6, QTextCursor::KeepAnchor);
+  textedit_lyrics->setTextCursor(cursor);
+
+  song.set_lyrics(result.lyrics);
+  song.set_lyrics_storage_type(Song::StorageType::Database);
+  context_view_.SongChanged(song);
+  EXPECT_EQ(fetched_text, LyricsText(context_view_));
+  song.set_synced_lyrics(result.synced_lyrics);
+  song.set_synced_lyrics_storage_type(Song::StorageType::Database);
+  context_view_.SongChanged(song);
+  EXPECT_EQ(fetched_text, LyricsText(context_view_));
+  EXPECT_EQ(u"Synced"_s, textedit_lyrics->textCursor().selectedText());
+
+  // The saved lyrics are removed, the fetched lyrics are not shown instead.
+  song.set_synced_lyrics(QString());
+  context_view_.SongChanged(song);
+  EXPECT_EQ(u"Plain"_s, LyricsText(context_view_));
+
+  // Edited lyrics are shown.
+  song.set_lyrics(u"Edited"_s);
+  context_view_.SongChanged(song);
+  EXPECT_EQ(u"Edited"_s, LyricsText(context_view_));
+
+}
+
+// The user can edit the song before the fetched lyrics are saved, then the lyrics from the user are shown.
+TEST_F(ContextViewTest, EditedLyricsAreShownInsteadOfFetchedLyrics) {
+
+  LyricsFetcher *lyrics_fetcher = context_view_.findChild<LyricsFetcher*>();
+  ASSERT_NE(nullptr, lyrics_fetcher);
+
+  Song song = SongWithLyricsSearch(u"file:///first.flac"_s);
+  context_view_.SongChanged(song);
+  LyricsSearchResult result;
+  result.provider = u"Provider"_s;
+  result.lyrics = u"Plain"_s;
+  result.synced_lyrics = u"[00:01.00]Synced"_s;
+  Q_EMIT lyrics_fetcher->LyricsFetched(1, result);
+
+  song.set_lyrics(u"Edited"_s);
+  context_view_.SongChanged(song);
+  EXPECT_EQ(u"Edited"_s, LyricsText(context_view_));
+
+}
+
 // Regression test: when a song started while fading to the stopped cover, and its cover was not loaded yet, the stopped view was shown when the fade finished.
 TEST_F(ContextViewTest, SongStartedWhileFadingToStoppedIsStillShown) {
 
@@ -278,6 +356,53 @@ TEST_F(ContextViewTest, StoppedIsShownWhenFadeFinishes) {
 
   context_view_.Stopped();
   EXPECT_TRUE(QTest::qWaitFor([this, widget_stop]() { return widget_stacked_->currentWidget() == widget_stop; }, 5000));
+
+}
+
+// Returns the text of the lines marked as active in the synchronized lyrics.
+QStringList ActiveLyricsLines(const QTextEdit *textedit) {
+
+  QStringList lines;
+  for (QTextBlock block = textedit->document()->begin(); block.isValid(); block = block.next()) {
+    for (QTextBlock::iterator it = block.begin(); !it.atEnd(); ++it) {
+      if (it.fragment().charFormat().fontWeight() == QFont::Bold) {
+        lines << block.text();
+        break;
+      }
+    }
+  }
+
+  return lines;
+
+}
+
+// Regression test: fetched synchronized lyrics for a CUE track are for the track, but after they were saved to the database, they were used as lyrics for the whole media file, so the last line was active.
+TEST_F(ContextViewTest, SavedSyncedLyricsOfCueTrackAreForTheTrack) {
+
+  context_view_.resize(400, 700);
+  context_view_.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&context_view_));
+
+  // The track starts 60 seconds into the media file, the position in the track is 0 without a player.
+  Song song = SongWithUrl(u"file:///album.flac"_s);
+  song.set_cue_path(u"/album.cue"_s);
+  song.set_beginning_nanosec(60LL * kNsecPerSec);
+  song.set_end_nanosec(120LL * kNsecPerSec);
+  song.set_synced_lyrics(u"[00:00.00]First\n[00:30.00]Second\n[01:00.00]Third\n[01:30.00]Fourth"_s);
+
+  song.set_synced_lyrics_storage_type(Song::StorageType::Database);
+  context_view_.SongChanged(song);
+  const QTextEdit *textedit_lyrics = LyricsTextEdit(context_view_);
+  ASSERT_NE(nullptr, textedit_lyrics);
+  EXPECT_TRUE(QTest::qWaitFor([textedit_lyrics]() { return !ActiveLyricsLines(textedit_lyrics).isEmpty(); }, 2000));
+  EXPECT_EQ(QStringList() << u"First"_s, ActiveLyricsLines(textedit_lyrics));
+
+  // Lyrics from the tags are for the whole media file.
+  context_view_.Stopped();
+  song.set_synced_lyrics_storage_type(Song::StorageType::Tag);
+  context_view_.SongChanged(song);
+  EXPECT_TRUE(QTest::qWaitFor([textedit_lyrics]() { return !ActiveLyricsLines(textedit_lyrics).isEmpty(); }, 2000));
+  EXPECT_EQ(QStringList() << u"Third"_s, ActiveLyricsLines(textedit_lyrics));
 
 }
 

@@ -25,6 +25,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <QTest>
 
 #include "core/settings.h"
 #include "analyzer/analyzerbase.h"
@@ -54,6 +55,14 @@ class AnalyzerContainerTest : public ::testing::Test {
     s.endGroup();
   }
 
+  static QAction *ScalingAction(const AnalyzerContainer &container) {
+    const QList<QAction*> actions = container.findChildren<QAction*>();
+    for (QAction *action : actions) {
+      if (action->text() == "Scale to the size of the window"_L1) return action;
+    }
+    return nullptr;
+  }
+
   // Returns the texts of the checked framerate actions.
   static QStringList CheckedFramerates(const AnalyzerContainer &container) {
     QStringList texts;
@@ -68,6 +77,48 @@ class AnalyzerContainerTest : public ::testing::Test {
 };
 
 }  // namespace
+
+// The block, boom and turbine analyzers have a maximum width, unless they are scaled, which is the default.
+TEST_F(AnalyzerContainerTest, ScalingIsSavedAndFillsTheWidth) {
+
+  for (const QString &type : { u"BlockAnalyzer"_s, u"BoomAnalyzer"_s, u"TurbineAnalyzer"_s }) {
+    SCOPED_TRACE(type.toStdString());
+    RemoveSettings();
+    {
+      Settings s;
+      s.beginGroup(kSettingsGroup);
+      s.setValue("type", type);
+      s.endGroup();
+    }
+
+    {
+      AnalyzerContainer container(nullptr);
+      container.resize(2000, 60);
+      container.show();
+      ASSERT_TRUE(QTest::qWaitForWindowExposed(&container));
+      AnalyzerBase *analyzer = container.findChild<AnalyzerBase*>();
+      ASSERT_TRUE(analyzer);
+      EXPECT_EQ(2000, analyzer->width());
+
+      QAction *action = ScalingAction(container);
+      ASSERT_TRUE(action);
+      EXPECT_TRUE(action->isChecked());
+      action->trigger();
+      EXPECT_TRUE(QTest::qWaitFor([analyzer]() { return analyzer->width() == 1279; }, 1000));
+      action->trigger();
+      EXPECT_TRUE(QTest::qWaitFor([analyzer]() { return analyzer->width() == 2000; }, 1000));
+      action->trigger();
+    }
+
+    AnalyzerContainer container(nullptr);
+    container.resize(2000, 60);
+    container.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&container));
+    EXPECT_FALSE(ScalingAction(container)->isChecked());
+    EXPECT_EQ(1279, container.findChild<AnalyzerBase*>()->width());
+  }
+
+}
 
 // Regression test: a saved framerate which isn't in the menu was used, a framerate above 1000 gave the timer interval 0, so the analyzer was drawn all the time.
 TEST_F(AnalyzerContainerTest, FramerateAboveMaximumUsesMediumFramerate) {

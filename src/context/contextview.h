@@ -98,6 +98,7 @@ class ContextView : public QWidget {
   static void SetDataLabel(QLabel *title_label, QLabel *label, const QString &text);
   void NoSong();
   void SetSong();
+  bool HaveLyricsChanged(const Song &song) const;
   void UpdateSong(const Song &song);
   void ResetSong();
   void SearchLyrics();

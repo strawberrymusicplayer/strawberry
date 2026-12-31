@@ -26,6 +26,7 @@
 
 #include <QObject>
 #include <QRunnable>
+#include <QByteArray>
 #include <QString>
 
 #include "includes/shared_ptr.h"
@@ -58,6 +59,8 @@ class CoverExportRunnable : public QObject, public QRunnable {
 
   void ProcessAndExportCover();
   void ExportCover();
+  bool LoadEmbeddedCover(QImage &image, QByteArray &jpeg_data) const;
+  static bool SaveImageData(const QByteArray &image_data, const QString &filename);
   static bool SaveImage(const QImage &image, const QString &filename);
   static bool CopyCoverFile(const QString &source_filename, const QString &destination_filename);
 

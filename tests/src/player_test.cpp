@@ -37,6 +37,7 @@
 #include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QEvent>
+#include <QFont>
 #include <QHeaderView>
 #include <QImage>
 #include <QInputDevice>
@@ -52,9 +53,14 @@
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QString>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextBlock>
+#include <QTextCharFormat>
+#include <QTextDocument>
 #include <QTextEdit>
+#include <QTextFragment>
 #include <QThread>
 #include <QUndoStack>
 #include <QUrl>
@@ -105,6 +111,7 @@
 #endif
 
 using std::make_shared;
+using std::make_unique;
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
@@ -129,11 +136,12 @@ class TestEngine : public EngineBase {
  public:
   bool Init() override { return true; }
   State state() const override { return current_state; }
-  void StartPreloading(const QUrl &media_url, const QUrl &stream_url, const bool force_stop_at_end, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec) override {
+  void StartPreloading(const QUrl &media_url, const QUrl &stream_url, const bool force_stop_at_end, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec, const std::optional<double> ebur128_integrated_loudness_lufs) override {
     Q_UNUSED(media_url)
     Q_UNUSED(force_stop_at_end)
     Q_UNUSED(beginning_offset_nanosec)
     Q_UNUSED(end_offset_nanosec)
+    Q_UNUSED(ebur128_integrated_loudness_lufs)
     preloaded_urls << stream_url;
   }
   bool Load(const QUrl &media_url, const QUrl &stream_url, const TrackChangeFlags track_change_flags, const bool force_stop_at_end, const quint64 beginning_offset_nanosec, const qint64 end_offset_nanosec, const std::optional<double> ebur128_integrated_loudness_lufs) override {
@@ -278,6 +286,10 @@ class PlayerTest : public ::testing::Test {
 
   void TrackAboutToEnd() {
     ASSERT_TRUE(QMetaObject::invokeMethod(&*player_, "TrackAboutToEnd", Qt::DirectConnection));
+  }
+
+  void AutoCrossfadeDue() {
+    ASSERT_TRUE(QMetaObject::invokeMethod(&*player_, "AutoCrossfadeDue", Qt::DirectConnection));
   }
 
   void TrackEnded() {
@@ -605,6 +617,125 @@ TEST_F(PlayerTest, SongIsEditableWhilePlayingALAC) {
 
 }
 
+// Shows two songs with synchronized lyrics in the context, the engine is connected to the player by the tests.
+class PlayerSyncedLyricsTest : public PlayerTest {
+ protected:
+  // The first song is playing at 1:40, in its third line.
+  void PlayFirstSong(const QString &scheme) {
+
+    context_view_ = make_unique<ContextView>();
+    context_view_->Init(&collection_view_, &album_cover_choice_controller_, player_, make_shared<LyricsProviders>());
+    QObject::connect(&*playlist_manager_, &PlaylistManager::CurrentSongChanged, &*context_view_, &ContextView::SongChanged);
+    QObject::connect(&*player_, &Player::Playing, &*context_view_, &ContextView::Playing);
+    QObject::connect(&*player_, &Player::Paused, &*context_view_, &ContextView::Paused);
+    context_view_->resize(300, 500);
+    context_view_->show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&*context_view_));
+
+    PlaylistItemPtrList items;
+    for (int i = 1; i <= 2; ++i) {
+      Song song(Song::Source::Stream);
+      song.Init(u"Title %1"_s.arg(i), u"Artist"_s, u"Album"_s, 200 * kNsecPerSec);
+      song.set_url(QUrl(u"%1:song%2"_s.arg(scheme).arg(i)));
+      song.set_synced_lyrics(u"[00:05.00]Song %1 line 1\n[00:50.00]Song %1 line 2\n[01:30.00]Song %1 line 3\n[03:00.00]Song %1 line 4"_s.arg(i));
+      items << PlaylistItem::NewFromSong(song);
+    }
+    Playlist *playlist = playlist_manager_->active();
+    playlist->Clear();
+    playlist->InsertItems(items);
+
+    engine_ = UseTestEngine();
+    engine_->current_position_nanosec = 100 * kNsecPerSec;
+    engine_->current_length_nanosec = 200 * kNsecPerSec;
+    url_handler_.load_asynchronously = true;
+    player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::First, Playlist::AutoScroll::Never, false);
+    if (player_->is_current_track_loading()) LoadSucceeded(QUrl(u"test:song1"_s), QUrl(u"https://example.com/1"_s));
+    EngineStateChanged(EngineBase::State::Playing);
+    ASSERT_TRUE(WaitForActiveLine(u"Song 1 line 3"_s));
+
+  }
+
+  QStringList ActiveLines() const {
+
+    QStringList lines;
+    const QList<QTextEdit*> textedits = context_view_->findChildren<QTextEdit*>();
+    for (const QTextEdit *textedit : textedits) {
+      if (!textedit->toPlainText().contains("line 1"_L1)) continue;
+      for (QTextBlock block = textedit->document()->begin(); block.isValid(); block = block.next()) {
+        if (block.begin().fragment().charFormat().fontWeight() == QFont::Bold) lines << block.text();
+      }
+    }
+
+    return lines;
+
+  }
+
+  bool WaitForActiveLine(const QString &line) const {
+    return QTest::qWaitFor([this, &line]() { return ActiveLines() == QStringList(line); }, 2000);
+  }
+
+  // Checks that no line is active, longer than the interval for updating the line.
+  void ExpectNoActiveLine() const {
+
+    EXPECT_EQ(QStringList(), ActiveLines());
+    for (int i = 0; i < 40; ++i) {
+      QTest::qWait(10);
+      ASSERT_EQ(QStringList(), ActiveLines());
+    }
+
+  }
+
+  CollectionView collection_view_;
+  AlbumCoverChoiceController album_cover_choice_controller_;
+  std::unique_ptr<ContextView> context_view_;
+  SharedPtr<TestEngine> engine_;
+};
+
+// Regression test: the context gets the next song before the engine plays it, so a line of the next song was active for the position in the previous song.
+TEST_F(PlayerSyncedLyricsTest, NextSongHasNoActiveLineForPreviousSong) {
+
+  PlayFirstSong(u"file"_s);
+  if (HasFatalFailure()) return;
+
+  player_->PlayAt(1, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  engine_->current_position_nanosec = 0;
+  ExpectNoActiveLine();
+
+  engine_->current_position_nanosec = 60 * kNsecPerSec;
+  EXPECT_TRUE(WaitForActiveLine(u"Song 2 line 2"_s));
+
+}
+
+// Regression test: the engine has the previous song while the next song is loading, so the lines of the next song followed the previous song.
+TEST_F(PlayerSyncedLyricsTest, LoadingSongHasNoActiveLineForPreviousSong) {
+
+  PlayFirstSong(u"test"_s);
+  if (HasFatalFailure()) return;
+
+  player_->PlayAt(1, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  ASSERT_TRUE(player_->is_current_track_loading());
+  ExpectNoActiveLine();
+
+  LoadSucceeded(QUrl(u"test:song2"_s), QUrl(u"https://example.com/2"_s));
+  engine_->current_position_nanosec = 60 * kNsecPerSec;
+  EngineStateChanged(EngineBase::State::Playing);
+  EXPECT_TRUE(WaitForActiveLine(u"Song 2 line 2"_s));
+
+}
+
+// The engine can report that it's paused before the active line is updated for the next song.
+TEST_F(PlayerSyncedLyricsTest, SongStartedPausedHasActiveLine) {
+
+  PlayFirstSong(u"file"_s);
+  if (HasFatalFailure()) return;
+
+  player_->PlayAt(1, true, 60 * kNsecPerSec, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  engine_->current_position_nanosec = 60 * kNsecPerSec;
+  EngineStateChanged(EngineBase::State::Paused);
+  EXPECT_TRUE(WaitForActiveLine(u"Song 2 line 2"_s));
+
+}
+
 TEST_F(PlayerTest, CurrentTrackIsNotLoadingAfterStop) {
 
   PlayFirstTrackAndLoadSecondTrack();
@@ -864,6 +995,48 @@ TEST_F(PlayerTest, TrackEndedChangesTrackAfterLoadFinished) {
   TrackEnded();
 
   EXPECT_EQ(1, playlist_manager_->active()->current_row());
+
+}
+
+// Regression test: when the track ended while it was fading out to pause, the next track started playing, although playback was paused.
+TEST_F(PlayerTest, NextTrackStartsPausedWhenTrackEndedWhilePaused) {
+
+  const SharedPtr<TestEngine> engine = UseTestEngine();
+
+  for (const bool paused : {true, false}) {
+    SCOPED_TRACE(paused);
+    PlayTrackLoadingAsynchronously(0);
+    LoadSucceeded(QUrl(u"test:first"_s), QUrl(u"https://example.com/first"_s));
+    EngineStateChanged(EngineBase::State::Playing);
+    if (paused) {
+      player_->Pause();
+      EngineStateChanged(EngineBase::State::Paused);
+    }
+
+    // The pipeline is removed when the track ended.
+    engine->current_state = EngineBase::State::Empty;
+    TrackEnded();
+    EXPECT_EQ(1, playlist_manager_->active()->current_row());
+    SecondTrackLoaded();
+    EXPECT_EQ(QUrl(u"https://example.com/second"_s), engine->played_urls.last());
+    EXPECT_EQ(paused, engine->played_paused);
+  }
+
+}
+
+// The next track can still be resumed while it's loading.
+TEST_F(PlayerTest, NextTrackPlaysWhenResumedWhileLoadingAfterTrackEndedWhilePaused) {
+
+  const SharedPtr<TestEngine> engine = UseTestEngine();
+  PlayTrackLoadingAsynchronously(0);
+  LoadSucceeded(QUrl(u"test:first"_s), QUrl(u"https://example.com/first"_s));
+  EngineStateChanged(EngineBase::State::Paused);
+  engine->current_state = EngineBase::State::Empty;
+  TrackEnded();
+
+  player_->PlayPause();
+  SecondTrackLoaded();
+  EXPECT_FALSE(engine->played_paused);
 
 }
 
@@ -1304,6 +1477,15 @@ TEST_F(PlayerTest, NextWaitsForTracksOfDynamicPlaylist) {
   }
   EXPECT_EQ(0, spy_finished.count());
 
+  // The next track starts paused when the track ended while paused.
+  remove_upcoming();
+  if (HasFatalFailure()) return;
+  EngineStateChanged(EngineBase::State::Paused);
+  TrackEnded();
+  EXPECT_TRUE(QTest::qWaitFor([playlist]() { return playlist->current_row() != -1; }, 5000));
+  EXPECT_TRUE(PlaysPaused());
+  EngineStateChanged(EngineBase::State::Playing);
+
   // Stopping while waiting doesn't start the next track.
   remove_upcoming();
   if (HasFatalFailure()) return;
@@ -1454,16 +1636,45 @@ TEST_F(PlayerTest, DoesNotPreloadNextTrackWhenStoppingAfterCurrent) {
 
 }
 
-// With auto crossfade, the next track starts when the current track is about to end.
-TEST_F(PlayerTest, AutoCrossfadeStartsNextTrack) {
+// Regression test: with auto crossfade, the next track started when the current track was about to end, seconds before it had to fade out, now only its URL is loaded then.
+TEST_F(PlayerTest, AutoCrossfadeStartsNextTrackWhenDue) {
 
   const auto cleanup = qScopeGuard([]() { RemoveCrossfadeSettings(); });
+  const SharedPtr<TestEngine> engine = UseTestEngine();
   PlayFirstTrackWithAutoCrossfade();
 
   TrackAboutToEnd();
-
-  EXPECT_EQ(1, playlist_manager_->active()->current_row());
+  EXPECT_EQ(0, playlist_manager_->active()->current_row());
   EXPECT_EQ(QList<QUrl>() << QUrl(u"test:second"_s), url_handler_.started_urls);
+  SecondTrackLoaded();
+  EXPECT_EQ(0, playlist_manager_->active()->current_row());
+  EXPECT_TRUE(engine->preloaded_urls.isEmpty());
+
+  AutoCrossfadeDue();
+  EXPECT_EQ(1, playlist_manager_->active()->current_row());
+  EXPECT_EQ(QUrl(u"https://example.com/second"_s), engine->played_urls.value(engine->played_urls.count() - 1));
+  EXPECT_EQ(1, url_handler_.started_urls.count());
+
+}
+
+// Tracks of the same album are not crossfaded by default, so the next track is preloaded for playing without a gap.
+TEST_F(PlayerTest, AutoCrossfadeKeepsPlayingWhenNextTrackIsOnSameAlbum) {
+
+  const auto cleanup = qScopeGuard([]() { RemoveCrossfadeSettings(); });
+  const SharedPtr<TestEngine> engine = UseTestEngine();
+  PlayFirstTrackWithAutoCrossfade();
+  Settings s;
+  s.beginGroup(BackendSettings::kSettingsGroup);
+  s.setValue(BackendSettings::kNoCrossfadeSameAlbum, true);
+  s.endGroup();
+  player_->engine()->ReloadSettings();
+
+  TrackAboutToEnd();
+  SecondTrackLoaded();
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"https://example.com/second"_s), engine->preloaded_urls);
+
+  AutoCrossfadeDue();
+  EXPECT_EQ(0, playlist_manager_->active()->current_row());
 
 }
 
@@ -1476,6 +1687,7 @@ TEST_F(PlayerTest, AutoCrossfadeKeepsPlayingUntilTrackEndedWhenStoppingAfterCurr
   Playlist *playlist = playlist_manager_->active();
 
   TrackAboutToEnd();
+  AutoCrossfadeDue();
 
   EXPECT_TRUE(player_->GetCurrentItem());
   EXPECT_EQ(0, playlist->current_row());

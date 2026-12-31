@@ -32,11 +32,13 @@
 #include <QFuture>
 #include <QHostAddress>
 #include <QIODevice>
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTest>
+#include <QThreadPool>
 #include <QTimer>
 #include <QVariant>
 #include <QUrl>
@@ -207,6 +209,40 @@ TEST(ChromaprinterTest, NoFingerprintWhenFileIsTooSlow) {
   const Result result = CreateFingerprint(server.url(), 1500, 10000);
   EXPECT_EQ(QString(), result.fingerprint);
   EXPECT_EQ(u"Timed out while decoding"_s, result.error);
+
+}
+
+// Regression test: creating fingerprints for several songs at the same time could crash when Chromaprint is built with FFTW.
+TEST(ChromaprinterTest, FingerprintsAreCreatedAtTheSameTime) {
+
+  InitializeGStreamer();
+
+  constexpr int kThreads = 8;
+  constexpr int kFingerprintsPerThread = 10;
+
+  const TemporaryDataFile file(u"wav"_s, CreateWav());
+  const QUrl url = QUrl::fromLocalFile(file.fileName());
+
+  const Result expected = CreateFingerprint(url, 30000, 10000);
+  ASSERT_FALSE(expected.fingerprint.isEmpty()) << expected.error.toStdString();
+
+  QThreadPool threadpool;
+  threadpool.setMaxThreadCount(kThreads);
+  QList<QFuture<int>> futures;
+  futures.reserve(kThreads);
+  for (int i = 0; i < kThreads; ++i) {
+    futures << QtConcurrent::run(&threadpool, [url, expected]() {
+      int equal = 0;
+      for (int j = 0; j < kFingerprintsPerThread; ++j) {
+        Chromaprinter chromaprinter(url);
+        if (chromaprinter.CreateFingerprint() == expected.fingerprint) ++equal;
+      }
+      return equal;
+    });
+  }
+  for (QFuture<int> &future : futures) {
+    EXPECT_EQ(kFingerprintsPerThread, future.result());
+  }
 
 }
 

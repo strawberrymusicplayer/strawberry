@@ -82,7 +82,6 @@
 #include <QScrollArea>
 #include <QtEvents>
 #include <QSettings>
-#include <QMimeData>
 
 #include "constants/timeconstants.h"
 #include "core/iconloader.h"
@@ -327,13 +326,8 @@ bool TagEditor::eventFilter(QObject *o, QEvent *e) {
       }
 
       case QEvent::Drop:{
-        const QDropEvent *event = static_cast<QDropEvent*>(e);
-        if (event->mimeData()->hasImage()) {
-          QImage image = qvariant_cast<QImage>(event->mimeData()->imageData());
-          if (!image.isNull()) {
-            UpdateCover(UpdateCoverAction::New, AlbumCoverImageResult(image));
-          }
-        }
+        const AlbumCoverImageResult result = album_cover_choice_controller_->LoadImageFromDrop(static_cast<QDropEvent*>(e));
+        if (result.is_valid()) UpdateCover(UpdateCoverAction::New, result);
         break;
       }
 

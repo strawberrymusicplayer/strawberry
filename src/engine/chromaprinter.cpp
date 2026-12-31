@@ -36,12 +36,14 @@
 #include <QString>
 #include <QUrl>
 #include <QMutexLocker>
+#include <QScopeGuard>
 #include <QElapsedTimer>
 
 #include "chromaprinter.h"
 #include "core/logging.h"
 #include "core/signalchecker.h"
 #include "utilities/urlutils.h"
+#include "engine/fftwmutex.h"
 #include "engine/gstpadutils.h"
 #include "engine/gstthreadtaskpool.h"
 
@@ -397,29 +399,35 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
     return QString();
   }
 
-  ChromaprintContext *chromaprint = chromaprint_new(CHROMAPRINT_ALGORITHM_DEFAULT);
+  // Chromaprint can be built with FFTW, which only allows one thread at a time to create and free its plans.
+  ChromaprintContext *chromaprint = nullptr;
+  {
+    const QMutexLocker locker(&FFTWMutex());
+    chromaprint = chromaprint_new(CHROMAPRINT_ALGORITHM_DEFAULT);
+  }
   if (!chromaprint) {
     teardown_pipeline();
     set_error(u"Failed to create Chromaprint context"_s);
     return QString();
   }
+  const QScopeGuard free_chromaprint = qScopeGuard([chromaprint]() {
+    const QMutexLocker locker(&FFTWMutex());
+    chromaprint_free(chromaprint);
+  });
 
   if (chromaprint_start(chromaprint, sample_rate_, channels_) != 1) {
-    chromaprint_free(chromaprint);
     teardown_pipeline();
     set_error(QStringLiteral("Chromaprint could not start (sample rate %1, channels %2)").arg(sample_rate_).arg(channels_));
     return QString();
   }
 
   if (chromaprint_feed(chromaprint, reinterpret_cast<int16_t*>(data.data()), static_cast<int>(data.size() / 2)) != 1) {
-    chromaprint_free(chromaprint);
     teardown_pipeline();
     set_error(u"Chromaprint failed while processing decoded samples"_s);
     return QString();
   }
 
   if (chromaprint_finish(chromaprint) != 1) {
-    chromaprint_free(chromaprint);
     teardown_pipeline();
     set_error(u"Chromaprint could not finalize fingerprint"_s);
     return QString();
@@ -445,7 +453,6 @@ QString Chromaprinter::CreateFingerprintInternal(const bool legacy) {
   else {
     set_error(u"Chromaprint did not return a raw fingerprint"_s);
   }
-  chromaprint_free(chromaprint);
 
   const qint64 codegen_time = time.elapsed();
 

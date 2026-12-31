@@ -30,9 +30,12 @@
 #include <QCoreApplication>
 #include <QTimer>
 #include <QList>
+#include <QSet>
+#include <QChar>
 #include <QString>
 #include <QStringList>
 #include <QRegularExpression>
+#include <QRegularExpressionMatch>
 #include <QUrl>
 #include <QImage>
 #include <QImageReader>
@@ -43,6 +46,7 @@
 #include "core/logging.h"
 #include "core/networkaccessmanager.h"
 #include "core/networktimeouts.h"
+#include "core/song.h"
 #include "utilities/imageutils.h"
 #include "utilities/mimeutils.h"
 #include "albumcoverfetcher.h"
@@ -67,6 +71,9 @@ constexpr float kScoreArtistMatch = 0.5;
 constexpr float kScoreAlbumMatch = 0.5;
 constexpr float kScoreMismatch = -1.5;
 constexpr float kScoreArtistMismatch = -1.0;
+
+// Penalty for another edition of the album, as large as the difference between the best and the worst provider, so that the album with the same name is preferred.
+constexpr float kScoreOtherEdition = -1.5;
 
 // Penalties for releases that are unlikely to be the album the song actually belongs to.
 // These have to be large enough to drop the result below kGoodScore on their own, since a large cover from a good provider scores well above it.
@@ -125,6 +132,7 @@ const QRegularExpression &GenericAlbumTitleRegex() {
 AlbumCoverFetcherSearch::AlbumCoverFetcherSearch(const CoverSearchRequest &request, SharedPtr<NetworkAccessManager> network, QObject *parent)
     : QObject(parent),
       request_(request),
+      next_image_load_number_(0),
       timer_search_timeout_(new QTimer(this)),
       image_load_timeout_(new NetworkTimeouts(kImageLoadTimeoutMs, this)),
       network_(network),
@@ -223,7 +231,8 @@ void AlbumCoverFetcherSearch::ProviderSearchResults(CoverProvider *provider, con
     const QString &request_artist = request_.artist;
     const QString &request_album = request_.album;
     const QString &result_artist = results_copy[i].artist;
-    const QString &result_album = results_copy[i].album;
+    // The disc, "Remastered" and "Explicit" are removed from the album of the request, so they are ignored in the album of the result too.
+    const QString result_album = Song::AlbumRemoveDiscMisc(results_copy[i].album);
 
     if (result_artist.compare(request_artist, Qt::CaseInsensitive) == 0) {
       results_copy[i].score_match += kScoreArtistMatch;
@@ -298,6 +307,16 @@ void AlbumCoverFetcherSearch::AllProvidersFinished() {
     return;
   }
 
+  // The cover is used without asking, so don't use the cover of another album when the album wasn't found.
+  if (!request_.album.isEmpty()) {
+    results_.removeIf([this](const CoverProviderSearchResult &result) { return !IsSameAlbum(request_.album, result.album); });
+    qLog(Debug) << results_.count() << "results match the album" << request_.album;
+    const QString comparable_request_album = ComparableAlbum(request_.album);
+    for (CoverProviderSearchResult &result : results_) {
+      if (ComparableAlbum(result.album) != comparable_request_album) result.score_match += kScoreOtherEdition;
+    }
+  }
+
   // No results?
   if (results_.isEmpty()) {
     statistics_.missing_images_++;
@@ -313,6 +332,68 @@ void AlbumCoverFetcherSearch::AllProvidersFinished() {
 
   FetchMoreImages();
 
+}
+
+// Returns true if the text only describes an edition of an album, like "Deluxe Edition" or "2009 Remaster", and not another album, like "Live" or "Blue Album".
+bool AlbumCoverFetcherSearch::IsEdition(const QString &text) {
+
+  static const QSet<QString> edition_words = {u"edition"_s, u"version"_s, u"deluxe"_s, u"expanded"_s, u"anniversary"_s, u"remaster"_s, u"remastered"_s, u"reissue"_s, u"bonus"_s, u"explicit"_s, u"clean"_s, u"mono"_s, u"stereo"_s, u"soundtrack"_s, u"ost"_s, u"picture"_s};
+  // Words which are only ignored together with one of the words above.
+  static const QSet<QString> additional_words = {u"super"_s, u"special"_s, u"limited"_s, u"collectors"_s, u"digital"_s, u"international"_s, u"japanese"_s, u"original"_s, u"motion"_s, u"movie"_s, u"film"_s, u"video"_s, u"game"_s, u"television"_s, u"tv"_s, u"music"_s, u"from"_s, u"track"_s, u"tracks"_s, u"with"_s, u"and"_s, u"the"_s};
+  static const QRegularExpression regex_separators(u"[^\\p{L}\\p{N}]+"_s);
+  static const QRegularExpression regex_year_or_ordinal(u"^([0-9]{4}|[0-9]+(st|nd|rd|th))$"_s);
+
+  const QStringList words = text.toCaseFolded().remove(u'\'').remove(QChar(0x2019)).split(regex_separators, Qt::SkipEmptyParts);
+  bool edition = false;
+  for (const QString &word : words) {
+    if (edition_words.contains(word)) {
+      edition = true;
+    }
+    else if (!additional_words.contains(word) && !regex_year_or_ordinal.match(word).hasMatch()) {
+      return false;
+    }
+  }
+
+  return edition;
+
+}
+
+// Returns the name of the album without the editions in brackets at the end, since they differ between the providers.
+QString AlbumCoverFetcherSearch::AlbumRemoveEdition(const QString &album) {
+
+  static const QRegularExpression regex_brackets(u"\\s*(?:\\(([^()]*)\\)|\\[([^\\[\\]]*)\\])\\s*$"_s);
+
+  QString name = Song::AlbumRemoveDiscMisc(album).trimmed();
+  Q_FOREVER {
+    const QRegularExpressionMatch match = regex_brackets.match(name);
+    // Keep an album with the whole name in brackets.
+    if (!match.hasMatch() || match.capturedStart() == 0 || !IsEdition(match.captured(1) + match.captured(2))) break;
+    name = Song::AlbumRemoveDiscMisc(name.left(match.capturedStart())).trimmed();
+  }
+
+  return name;
+
+}
+
+// Returns the name of the album without case, accents, punctuation and spaces, since they differ between the providers.
+QString AlbumCoverFetcherSearch::ComparableAlbum(const QString &album) {
+
+  const QString name = Song::AlbumRemoveDiscMisc(album).trimmed();
+
+  QString comparable_name;
+  comparable_name.reserve(name.length());
+  const QString normalized_name = QString(name).replace(u'&', "and"_L1).normalized(QString::NormalizationForm_KD).toCaseFolded();
+  for (const QChar c : normalized_name) {
+    if (c.isLetterOrNumber() || c.isSurrogate()) comparable_name.append(c);
+  }
+
+  // The name can have punctuation only.
+  return comparable_name.isEmpty() ? name : comparable_name;
+
+}
+
+bool AlbumCoverFetcherSearch::IsSameAlbum(const QString &album1, const QString &album2) {
+  return ComparableAlbum(AlbumRemoveEdition(album1)) == ComparableAlbum(AlbumRemoveEdition(album2));
 }
 
 void AlbumCoverFetcherSearch::FetchMoreImages() {
@@ -340,7 +421,7 @@ void AlbumCoverFetcherSearch::FetchMoreImages() {
     network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     QNetworkReply *image_reply = network_->get(network_request);
     QObject::connect(image_reply, &QNetworkReply::finished, this, [this, image_reply]() { ProviderCoverFetchFinished(image_reply); });
-    pending_image_loads_[image_reply] = result;
+    pending_image_loads_.insert(image_reply, PendingImageLoad{next_image_load_number_++, result});
     image_load_timeout_->AddReply(image_reply);
 
     ++statistics_.network_requests_made_;
@@ -360,7 +441,8 @@ void AlbumCoverFetcherSearch::ProviderCoverFetchFinished(QNetworkReply *reply) {
   reply->deleteLater();
 
   if (!pending_image_loads_.contains(reply)) return;
-  CoverProviderSearchResult result = pending_image_loads_.take(reply);
+  const PendingImageLoad image_load = pending_image_loads_.take(reply);
+  CoverProviderSearchResult result = image_load.result;
 
   statistics_.bytes_transferred_ += reply->bytesAvailable();
 
@@ -384,7 +466,7 @@ void AlbumCoverFetcherSearch::ProviderCoverFetchFinished(QNetworkReply *reply) {
         }
         result.image_size = image.size();
         result.score_quality = ScoreImage(image.size());
-        candidate_images_.insert(result.score(), CandidateImage(result, AlbumCoverImageResult(result.image_url, mime_type, image_data, image)));
+        candidate_images_.insert(image_load.number, CandidateImage(result, AlbumCoverImageResult(result.image_url, mime_type, image_data, image)));
         qLog(Debug) << reply->url() << "from" << result.provider << "scored" << result.score();
       }
       else {
@@ -401,8 +483,7 @@ void AlbumCoverFetcherSearch::ProviderCoverFetchFinished(QNetworkReply *reply) {
     float best_score = 0.0;
 
     if (!candidate_images_.isEmpty()) {
-      QList<float> scores = candidate_images_.keys();
-      best_score = scores.last();
+      best_score = BestImage()->result.score();
       qLog(Debug) << "Best image so far has a score of" << best_score;
     }
 
@@ -430,13 +511,20 @@ float AlbumCoverFetcherSearch::ScoreImage(const QSize size) {
 
 }
 
+// Returns the image with the highest score, there has to be at least one image.
+// Images can have the same score, like when a provider returns all covers in the same size, then the one which was the best search result is used, no matter which one was received first.
+QMap<int, AlbumCoverFetcherSearch::CandidateImage>::const_iterator AlbumCoverFetcherSearch::BestImage() const {
+
+  return std::max_element(candidate_images_.constBegin(), candidate_images_.constEnd(), [](const CandidateImage &a, const CandidateImage &b) { return a.result.score() < b.result.score(); });
+
+}
+
 void AlbumCoverFetcherSearch::SendBestImage() {
 
   AlbumCoverImageResult result;
 
   if (!candidate_images_.isEmpty()) {
-    QList<CandidateImage> candidate_images = candidate_images_.values();
-    const CandidateImage best_image = candidate_images.back();
+    const CandidateImage &best_image = *BestImage();
     result = best_image.album_cover;
 
     qLog(Info) << "Using" << best_image.result.image_url << "from" << best_image.result.provider << "with score" << best_image.result.score();

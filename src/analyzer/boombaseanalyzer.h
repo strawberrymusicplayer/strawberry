@@ -43,31 +43,35 @@ class BoomBaseAnalyzer : public AnalyzerBase {
  public:
   explicit BoomBaseAnalyzer(QWidget *parent);
 
+  void SetScaling(const bool scaling) override;
+
   void transform(Scope &s) override;
   void analyze(QPainter &p, const Scope &scope, const bool new_frame) override;
-
- public Q_SLOTS:
-  void changeK_barHeight(const int new_value);
-  void changeF_peakSpeed(const int new_value);
 
  protected:
   void resizeEvent(QResizeEvent *e) override;
   void paletteChange() override;
 
   virtual double BarHeight(const float value) const = 0;
+  virtual int MaxBarHeight() const = 0;
 
   void UpdateHeights();
+
+  void DrawBar(QPainter &p, const QPixmap &bar_pixmap, const int x, const int y, const qreal source_y, const int bar_height) const;
 
   virtual void DrawCanvas() = 0;
 
   static const int kColumnWidth;
   static const int kMaxBandCount;
   static const int kMinBandCount;
+  static const double kBarFallSpeed;
+  static const double kPeakAcceleration;
 
   int bands_;
+  int column_width_;
   Scope scope_;
 
-  double K_barHeight_, F_peakSpeed_, F_;
+  double F_;
 
   std::vector<double> bar_height_;
   std::vector<double> peak_height_;

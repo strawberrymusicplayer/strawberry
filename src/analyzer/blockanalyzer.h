@@ -47,6 +47,8 @@ class BlockAnalyzer : public AnalyzerBase {
 
   static const char *kName;
 
+  void SetScaling(const bool scaling) override;
+
   static QColor FadeBarColor(const QColor &window_color);
 
   static QColor EnsureContrast(const QColor &bg, const QColor &fg, int amount = 150);
@@ -57,7 +59,9 @@ class BlockAnalyzer : public AnalyzerBase {
   void resizeEvent(QResizeEvent *e) override;
   void paletteChange() override;
   void framerateChanged() override;
+  int IdleFrames(const EngineBase::State state) const override;
 
+  void DrawColumn(QPainter &p, const QPixmap &pixmap, const int column, const int y) const;
   void drawBackground();
   void determineStep();
 
@@ -65,6 +69,7 @@ class BlockAnalyzer : public AnalyzerBase {
   QPixmap *bar() { return &barpixmap_; }
 
   int columns_, rows_;
+  int column_width_;
   int y_;
   QPixmap barpixmap_;
   QPixmap topbarpixmap_;
@@ -76,7 +81,7 @@ class BlockAnalyzer : public AnalyzerBase {
 
   QList<QPixmap> fade_bars_;
   QList<int> fade_pos_;
-  QList<int> fade_intensity_;
+  QList<double> fade_intensity_;
 
   double step_;
 };

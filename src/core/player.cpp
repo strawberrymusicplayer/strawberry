@@ -111,7 +111,8 @@ Player::Player(const SharedPtr<TaskManager> task_manager, const SharedPtr<UrlHan
       play_end_sec_(0),
       playing_start_position_(-1),
       next_item_change_(EngineBase::TrackChangeType::First),
-      next_item_autoscroll_(Playlist::AutoScroll::Maybe) {
+      next_item_autoscroll_(Playlist::AutoScroll::Maybe),
+      next_item_pause_(false) {
 
   setObjectName(QLatin1String(QObject::metaObject()->className()));
 
@@ -147,6 +148,7 @@ void Player::Init() {
   QObject::connect(&*engine_, &EngineBase::InvalidSongRequested, this, &Player::InvalidSongRequested);
   QObject::connect(&*engine_, &EngineBase::StateChanged, this, &Player::EngineStateChanged);
   QObject::connect(&*engine_, &EngineBase::TrackAboutToEnd, this, &Player::TrackAboutToEnd);
+  QObject::connect(&*engine_, &EngineBase::AutoCrossfadeDue, this, &Player::AutoCrossfadeDue);
   QObject::connect(&*engine_, &EngineBase::TrackEnded, this, &Player::TrackEnded);
   QObject::connect(&*engine_, &EngineBase::MetaData, this, &Player::EngineMetadataReceived);
   QObject::connect(&*engine_, &EngineBase::VolumeChanged, this, &Player::SetVolumeFromEngine);
@@ -380,7 +382,7 @@ void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
 
     case UrlHandler::LoadResult::Type::NoMoreTracks:
       qLog(Debug) << "URL handler for" << result.media_url_ << "said no more tracks" << is_current;
-      if (is_current) NextItem(stream_change_type_, autoscroll_);
+      if (is_current) NextItem(stream_change_type_, autoscroll_, pause_);
       break;
 
     case UrlHandler::LoadResult::Type::TrackAvailable:{
@@ -451,9 +453,9 @@ void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
         current_item_ = current_item;
         play_offset_nanosec_ = 0;
       }
-      else if (is_next && !current_item->EffectiveMetadata().is_module_music()) {
+      else if (is_next && !current_item->EffectiveMetadata().is_module_music() && !AutoCrossfadesTo(next_item)) {
         qLog(Debug) << "Preloading next song" << next_item->EffectiveMetadata().title() << Utilities::UrlForLog(result.stream_url_);
-        engine_->StartPreloading(next_item->OriginalUrl(), result.stream_url_, song.has_cue(), song.beginning_nanosec(), song.end_nanosec());
+        engine_->StartPreloading(next_item->OriginalUrl(), result.stream_url_, song.has_cue(), song.beginning_nanosec(), song.end_nanosec(), song.ebur128_integrated_loudness_lufs());
       }
 
       break;
@@ -501,19 +503,19 @@ void Player::TrackPositionChanged(const int position) {
 
 }
 
-void Player::NextInternal(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll) {
+void Player::NextInternal(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll, const bool pause) {
 
   pause_time_ = QDateTime();
   play_offset_nanosec_ = 0;
 
   if (HandleStopAfter(autoscroll)) return;
 
-  NextItem(change, autoscroll);
+  NextItem(change, autoscroll, pause);
 
 }
 
 // Play the next item on the playlist - disregarding radio stations like last.fm that might have more tracks.
-void Player::NextItem(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll) {
+void Player::NextItem(const EngineBase::TrackChangeFlags change, const Playlist::AutoScroll autoscroll, const bool pause) {
 
   pause_time_ = QDateTime();
   play_offset_nanosec_ = 0;
@@ -548,6 +550,7 @@ void Player::NextItem(const EngineBase::TrackChangeFlags change, const Playlist:
     next_item_playlist_ = active_playlist;
     next_item_change_ = change;
     next_item_autoscroll_ = autoscroll;
+    next_item_pause_ = pause;
     // The items are inserted right after the signal.
     QObject::connect(active_playlist, &Playlist::DynamicItemsGenerated, this, &Player::DynamicItemsGenerated, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
     return;
@@ -560,7 +563,7 @@ void Player::NextItem(const EngineBase::TrackChangeFlags change, const Playlist:
     return;
   }
 
-  PlayAt(i, false, 0, change, autoscroll, false, true);
+  PlayAt(i, pause, 0, change, autoscroll, false, true);
 
 }
 
@@ -574,7 +577,7 @@ void Player::DynamicItemsGenerated() {
   if (!is_active) return;
 
   // Stops if there is still no next track, or waits again if more items are generated.
-  NextItem(next_item_change_, next_item_autoscroll_);
+  NextItem(next_item_change_, next_item_autoscroll_, next_item_pause_);
 
 }
 
@@ -675,6 +678,7 @@ bool Player::HandleStopAfter(const Playlist::AutoScroll autoscroll) {
 
 }
 
+// The track can end while it fades out to pause, playback was already paused then, so the next track starts paused.
 void Player::TrackEnded() {
 
   // It's the previous track which ended, the current track starts when it's loaded.
@@ -689,7 +693,7 @@ void Player::TrackEnded() {
 
   if (HandleStopAfter(Playlist::AutoScroll::Maybe)) return;
 
-  NextInternal(EngineBase::TrackChangeType::Auto, Playlist::AutoScroll::Maybe);
+  NextInternal(EngineBase::TrackChangeType::Auto, Playlist::AutoScroll::Maybe, last_state_ == EngineBase::State::Paused);
 
 }
 
@@ -1307,7 +1311,7 @@ void Player::TrackAboutToEnd() {
   // It's the previous track which is about to end, the current track starts when it's loaded.
   if (!current_track_loading_url_.isEmpty()) return;
 
-  // Playback stops when this track ended, so let it play to the end, without crossfading into the next track or preloading it.
+  // Playback stops when this track ended, so let it play to the end, without preloading the next track.
   if (playlist_manager_->active()->stop_after_current()) return;
 
   const bool has_next_row = playlist_manager_->active()->next_row() != -1;
@@ -1317,24 +1321,7 @@ void Player::TrackAboutToEnd() {
     next_item = playlist_manager_->active()->item_at(playlist_manager_->active()->next_row());
   }
 
-  if (engine_->is_autocrossfade_enabled()) {
-    // Crossfade is on, so just start playing the next track.  The current one will fade out, and the new one will fade in
-
-    // If the decoding failed, current_item_ will be null
-    if (!current_item_) return;
-
-    // But, if there's no next track, and we don't want to fade out, then do nothing and just let the track finish to completion.
-    if (!engine_->is_fadeout_enabled() && !has_next_row) return;
-
-    // If the next track is on the same album (or same cue file),
-    // and the user doesn't want to crossfade between tracks on the same album, then don't do this automatic crossfading.
-    if (engine_->crossfade_same_album() || !has_next_row || !next_item || !current_item_->EffectiveMetadata().IsOnSameAlbum(next_item->EffectiveMetadata())) {
-      TrackEnded();
-      return;
-    }
-  }
-
-  // Crossfade is off, so start preloading the next track, so we don't get a gap between songs.
+  // Start preloading the next track, so we don't get a gap between songs.
   if (!has_next_row || !next_item) return;
 
   QUrl url = next_item->EffectiveUrl();
@@ -1375,7 +1362,44 @@ void Player::TrackAboutToEnd() {
     return;
   }
 
-  engine_->StartPreloading(next_item->OriginalUrl(), url, next_item->EffectiveMetadata().has_cue(), next_item->effective_beginning_nanosec(), next_item->effective_end_nanosec());
+  // The next track is started with a new pipeline when crossfading, so only the URL is loaded in advance.
+  if (AutoCrossfadesTo(next_item)) return;
+
+  engine_->StartPreloading(next_item->OriginalUrl(), url, next_item->EffectiveMetadata().has_cue(), next_item->effective_beginning_nanosec(), next_item->effective_end_nanosec(), next_item->EffectiveMetadata().ebur128_integrated_loudness_lufs());
+
+}
+
+// The current track fades out, and the next one fades in.
+void Player::AutoCrossfadeDue() {
+
+  // It's the previous track which is about to end, the current track starts when it's loaded.
+  if (!current_track_loading_url_.isEmpty()) return;
+
+  // Playback stops when this track ended, so let it play to the end, without crossfading into the next track.
+  if (playlist_manager_->active()->stop_after_current()) return;
+
+  // If the decoding failed, current_item_ will be null
+  if (!current_item_) return;
+
+  const int next_row = playlist_manager_->active()->next_row();
+  if (next_row == -1) {
+    // If there's no next track, and we don't want to fade out, then do nothing and just let the track finish to completion.
+    if (engine_->is_fadeout_enabled()) TrackEnded();
+    return;
+  }
+
+  if (AutoCrossfadesTo(playlist_manager_->active()->item_at(next_row))) {
+    TrackEnded();
+  }
+
+}
+
+// If the next track is on the same album (or same cue file), and the user doesn't want to crossfade between tracks on the same album, then it's not crossfaded automatically.
+bool Player::AutoCrossfadesTo(const PlaylistItemPtr &next_item) const {
+
+  if (!engine_->is_autocrossfade_enabled() || !current_item_ || !next_item) return false;
+
+  return engine_->crossfade_same_album() || !current_item_->EffectiveMetadata().IsOnSameAlbum(next_item->EffectiveMetadata());
 
 }
 

@@ -30,6 +30,9 @@
 
 #include <fftw3.h>
 
+#include <QMutexLocker>
+
+#include "fftwmutex.h"
 #include "gstfastspectrum.h"
 
 GST_DEBUG_CATEGORY_STATIC(gst_strawberry_fastspectrum_debug);
@@ -114,8 +117,6 @@ static void gst_strawberry_fastspectrum_class_init(GstStrawberryFastSpectrumClas
   gst_audio_filter_class_add_pad_templates(filter_class, caps);
   gst_caps_unref(caps);
 
-  g_mutex_init(&klass->fftw_lock);
-
 }
 
 static void gst_strawberry_fastspectrum_init(GstStrawberryFastSpectrum *fastspectrum) {
@@ -140,11 +141,9 @@ static void gst_strawberry_fastspectrum_alloc_channel_data(GstStrawberryFastSpec
 
   fastspectrum->spect_magnitude = new double[bands]{};
 
-  GstStrawberryFastSpectrumClass *klass = reinterpret_cast<GstStrawberryFastSpectrumClass*>(G_OBJECT_GET_CLASS(fastspectrum));
   {
-    g_mutex_lock(&klass->fftw_lock);
+    const QMutexLocker locker(&FFTWMutex());
     fastspectrum->plan = fftw_plan_dft_r2c_1d(static_cast<int>(nfft), fastspectrum->fft_input, fastspectrum->fft_output, FFTW_ESTIMATE);
-    g_mutex_unlock(&klass->fftw_lock);
   }
   fastspectrum->channel_data_initialized = true;
 
@@ -152,13 +151,10 @@ static void gst_strawberry_fastspectrum_alloc_channel_data(GstStrawberryFastSpec
 
 static void gst_strawberry_fastspectrum_free_channel_data(GstStrawberryFastSpectrum *fastspectrum) {
 
-  GstStrawberryFastSpectrumClass *klass = reinterpret_cast<GstStrawberryFastSpectrumClass*>(G_OBJECT_GET_CLASS(fastspectrum));
-
   if (fastspectrum->channel_data_initialized) {
     {
-      g_mutex_lock(&klass->fftw_lock);
+      const QMutexLocker locker(&FFTWMutex());
       fftw_destroy_plan(fastspectrum->plan);
-      g_mutex_unlock(&klass->fftw_lock);
     }
     fftw_free(fastspectrum->fft_input);
     fftw_free(fastspectrum->fft_output);
@@ -170,11 +166,19 @@ static void gst_strawberry_fastspectrum_free_channel_data(GstStrawberryFastSpect
 
 }
 
+// The audio and the magnitudes collected before a discontinuity are cleared too, otherwise they are part of the first output after it.
 static void gst_strawberry_fastspectrum_flush(GstStrawberryFastSpectrum *fastspectrum) {
 
   fastspectrum->num_frames = 0;
   fastspectrum->num_fft = 0;
   fastspectrum->accumulated_error = 0;
+
+  if (fastspectrum->channel_data_initialized) {
+    const guint bands = fastspectrum->bands;
+    const guint nfft = 2 * bands - 2;
+    memset(fastspectrum->input_ring_buffer, 0, nfft * sizeof(double));
+    memset(fastspectrum->spect_magnitude, 0, bands * sizeof(double));
+  }
 
 }
 

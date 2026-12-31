@@ -25,6 +25,7 @@
 
 #include <gst/gstbuffer.h>
 
+#include <QtGlobal>
 #include <QString>
 
 class GstEnginePipeline;
@@ -34,7 +35,7 @@ class GstBufferConsumer {
   GstBufferConsumer() {}
   virtual ~GstBufferConsumer() {}
 
-  virtual void ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format) = 0;
+  virtual void ConsumeBuffer(GstBuffer *buffer, const int pipeline_id, const QString &format, const quint64 running_time) = 0;
 
  private:
   Q_DISABLE_COPY(GstBufferConsumer)

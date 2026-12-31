@@ -23,7 +23,6 @@
 #include <QByteArray>
 #include <QString>
 #include <QUrl>
-#include <QUrlQuery>
 #include <QTimer>
 #include <QNetworkReply>
 #include <QJsonDocument>
@@ -86,14 +85,19 @@ void MusicbrainzCoverProvider::CancelSearch(const int id) {
 
 }
 
+// Escapes the characters with a special meaning in quoted text, the backslash is escaped first, since the other characters are escaped with it.
+QString MusicbrainzCoverProvider::EscapeSearchText(const QString &text) {
+  return text.trimmed().replace(u'\\', "\\\\"_L1).replace(u'"', "\\\""_L1);
+}
+
 void MusicbrainzCoverProvider::SendSearchRequest(const SearchRequest &request) {
 
-  const QString query = QStringLiteral("release:\"%1\" AND artist:\"%2\"").arg(request.album.trimmed().replace(u'"', "\\\""_L1), request.artist.trimmed().replace(u'"', "\\\""_L1));
-  QUrlQuery url_query;
-  url_query.addQueryItem(u"query"_s, query);
-  url_query.addQueryItem(u"limit"_s, QString::number(kLimit));
-  url_query.addQueryItem(u"fmt"_s, u"json"_s);
-  QNetworkReply *reply = CreateGetRequest(QUrl(QLatin1String(kReleaseSearchUrl)), url_query);
+  const QString query = QStringLiteral("release:\"%1\" AND artist:\"%2\"").arg(EscapeSearchText(request.album), EscapeSearchText(request.artist));
+  const ParamList params = ParamList() << Param(u"query"_s, query)
+                                       << Param(u"limit"_s, QString::number(kLimit))
+                                       << Param(u"fmt"_s, u"json"_s);
+
+  QNetworkReply *reply = CreateGetRequest(QUrl(QLatin1String(kReleaseSearchUrl)), params);
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, request]() { HandleSearchReply(reply, request.id, request.artist); });
 
 }

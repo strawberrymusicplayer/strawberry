@@ -41,8 +41,6 @@
 class QWidget;
 class QTimerEvent;
 class QResizeEvent;
-class QShowEvent;
-class QHideEvent;
 
 class RainbowBaseAnalyzer : public AnalyzerBase {
   Q_OBJECT
@@ -62,8 +60,9 @@ class RainbowBaseAnalyzer : public AnalyzerBase {
   void transform(Scope &s) override;
   void analyze(QPainter &p, const Scope &s, const bool new_frame) override;
 
-  void showEvent(QShowEvent *e) override;
-  void hideEvent(QHideEvent *e) override;
+  int IdleFrames(const EngineBase::State state) const override;
+  void StartTimers() override;
+  void StopTimers() override;
   void timerEvent(QTimerEvent *e) override;
   void resizeEvent(QResizeEvent *e) override;
 

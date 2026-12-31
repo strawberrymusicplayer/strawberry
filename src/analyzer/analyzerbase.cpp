@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cmath>
 
+#include <QObject>
 #include <QWidget>
 #include <QPainter>
 #include <QColor>
@@ -45,16 +46,27 @@
 
 #include "engine/enginebase.h"
 
+namespace {
+constexpr int kDefaultTimeout = 40;
+constexpr double kDemoWaveEnd = 200.0;
+constexpr double kDemoEnd = 1000.0;
+}  // namespace
+
 AnalyzerBase::AnalyzerBase(QWidget *parent, const uint scope_size)
     : QWidget(parent),
       fht_(new FHT(scope_size)),
       engine_(nullptr),
       lastscope_(512),
-      paused_scope_(lastscope_),
+      analyzed_scope_(lastscope_),
       new_frame_(false),
       is_playing_(false),
-      timeout_(40),
-      pixmap_device_pixel_ratio_(0.0) {
+      timeout_(kDefaultTimeout),
+      demo_position_(kDemoWaveEnd),
+      pixmap_device_pixel_ratio_(0.0),
+      shown_(false),
+      engine_state_(EngineBase::State::Empty),
+      idle_state_(EngineBase::State::Empty),
+      idle_frames_(0) {
 
   setAttribute(Qt::WA_OpaquePaintEvent, true);
 
@@ -64,14 +76,94 @@ AnalyzerBase::~AnalyzerBase() {
   delete fht_;
 }
 
+void AnalyzerBase::set_engine(SharedPtr<EngineBase> engine) {
+
+  if (engine_) {
+    QObject::disconnect(&*engine_, nullptr, this, nullptr);
+  }
+
+  engine_ = engine;
+
+  if (engine_) {
+    engine_state_ = engine_->state();
+    QObject::connect(&*engine_, &EngineBase::StateChanged, this, &AnalyzerBase::EngineStateChanged);
+  }
+
+  RestartTimers();
+
+}
+
+void AnalyzerBase::EngineStateChanged(const EngineBase::State state) {
+
+  engine_state_ = state;
+  RestartTimers();
+
+}
+
+bool AnalyzerBase::event(QEvent *e) {
+
+  const bool result = QWidget::event(e);
+
+  // The analyzer draws on a new canvas with the next frame.
+  if (e->type() == QEvent::Resize) {
+    RestartTimers();
+  }
+
+  return result;
+
+}
+
 void AnalyzerBase::showEvent(QShowEvent *e) {
   Q_UNUSED(e)
-  timer_.start(timeout(), this);
+  shown_ = true;
+  RestartTimers();
 }
 
 void AnalyzerBase::hideEvent(QHideEvent *e) {
   Q_UNUSED(e)
+  shown_ = false;
+  StopTimers();
+}
+
+void AnalyzerBase::StartTimers() {
+
+  if (!timer_.isActive()) {
+    timer_.start(timeout_, this);
+  }
+
+}
+
+void AnalyzerBase::StopTimers() {
   timer_.stop();
+}
+
+// Starts to draw new frames again, until the analyzer is idle.
+// Not while the window is minimized, the analyzer gets a hide event then, but isVisible() is still true.
+void AnalyzerBase::RestartTimers() {
+
+  idle_frames_ = 0;
+  if (shown_) {
+    StartTimers();
+  }
+
+}
+
+// The number of frames until the analyzer doesn't change anymore when paused or stopped, or -1 when it always changes, like for demo().
+int AnalyzerBase::IdleFrames(const EngineBase::State state) const {
+  return state == EngineBase::State::Paused ? 1 : -1;
+}
+
+// The engine can report that it's playing before its state is playing, so both are checked, otherwise the timers would be stopped again before playback started.
+bool AnalyzerBase::IsIdle() const {
+
+  if (!engine_ || engine_state_ == EngineBase::State::Playing) return false;
+
+  const EngineBase::State state = engine_->state();
+  if (state == EngineBase::State::Playing || state != idle_state_) return false;
+
+  const int idle_frames = IdleFrames(state);
+  return idle_frames >= 0 && idle_frames_ >= idle_frames;
+
 }
 
 void AnalyzerBase::ChangeTimeout(const int timeout) {
@@ -90,6 +182,7 @@ void AnalyzerBase::paintEvent(QPaintEvent *e) {
     pixmap_device_pixel_ratio_ = devicePixelRatioF();
     QResizeEvent resize_event(size(), size());
     resizeEvent(&resize_event);
+    RestartTimers();
   }
 
   QPainter p(this);
@@ -97,8 +190,25 @@ void AnalyzerBase::paintEvent(QPaintEvent *e) {
 
   if (!engine_) return;
 
-  switch (engine_->state()) {
+  const EngineBase::State state = engine_->state();
+  if (state != idle_state_) {
+    idle_state_ = state;
+    idle_frames_ = 0;
+  }
+  if (new_frame_) {
+    ++idle_frames_;
+  }
+
+  switch (state) {
     case EngineBase::State::Playing:{
+      is_playing_ = true;
+
+      // The widget is also painted between the frames, like when the window is resized, then the scope isn't used, since it continues with the next samples each time.
+      if (!new_frame_) {
+        analyze(p, analyzed_scope_, new_frame_);
+        break;
+      }
+
       const EngineBase::Scope &thescope = engine_->scope(timeout_);
       size_t i = 0;
 
@@ -109,21 +219,24 @@ void AnalyzerBase::paintEvent(QPaintEvent *e) {
         lastscope_[x] = static_cast<float>(thescope[i] + thescope[i + 1]) / (2 * (1U << 15U));
         i += 2;
       }
+      // The rest is silent, otherwise it would be the already transformed values of the last frame, which would grow each time they are transformed again.
+      if (scope_frames < lastscope_.size()) {
+        std::fill(lastscope_.begin() + static_cast<Scope::difference_type>(scope_frames), lastscope_.end(), 0.0F);
+      }
 
-      is_playing_ = true;
       transform(lastscope_);
       analyze(p, lastscope_, new_frame_);
 
       // The scope can be resized by transform(), like to the bands shown by the analyzer, so it's kept as it was analyzed, before it's resized back for the next samples.
       // Otherwise the analyzer would be given the samples together with the bands while paused, and show the bands squeezed together.
-      paused_scope_ = lastscope_;
+      analyzed_scope_ = lastscope_;
       lastscope_.resize(static_cast<size_t>(fht_->size()));
 
       break;
     }
     case EngineBase::State::Paused:
       is_playing_ = false;
-      analyze(p, paused_scope_, new_frame_);
+      analyze(p, analyzed_scope_, new_frame_);
       break;
 
     default:
@@ -135,17 +248,20 @@ void AnalyzerBase::paintEvent(QPaintEvent *e) {
 
 }
 
+// Shows a wave which rises when stopped, then nothing for a while before the next one, at the same speed with all framerates.
 void AnalyzerBase::demo(QPainter &p) {
 
-  static int t = 201;  // FIXME make static to namespace perhaps
-
-  if (t > 999) {
-    t = 1;  // 0 = wasted calculations
+  if (new_frame_) {
+    demo_position_ += FrameStep();
+    if (demo_position_ >= kDemoEnd) {
+      demo_position_ = 0.0;
+    }
   }
-  if (t < 201) {
+
+  if (demo_position_ < kDemoWaveEnd) {
     Scope s(32);
 
-    const double dt = static_cast<double>(t) / 200;
+    const double dt = demo_position_ / kDemoWaveEnd;
     for (uint i = 0; i < s.size(); ++i) {
       s[i] = static_cast<float>(dt * (sin(M_PI + (i * M_PI) / static_cast<double>(s.size())) + 1.0));
     }
@@ -156,11 +272,19 @@ void AnalyzerBase::demo(QPainter &p) {
     analyze(p, Scope(32, 0), new_frame_);
   }
 
-  ++t;
-
 }
 
+// With fewer values than the input, each value is the highest of the values it covers, otherwise some values would be skipped, and a single tone wouldn't be shown.
 void AnalyzerBase::interpolate(const Scope &in_scope, Scope &out_scope) {
+
+  if (out_scope.size() < in_scope.size()) {
+    for (size_t i = 0; i < out_scope.size(); ++i) {
+      const size_t first = i * in_scope.size() / out_scope.size();
+      const size_t last = (i + 1) * in_scope.size() / out_scope.size();
+      out_scope[i] = *std::max_element(in_scope.begin() + static_cast<Scope::difference_type>(first), in_scope.begin() + static_cast<Scope::difference_type>(last));
+    }
+    return;
+  }
 
   double pos = 0.0;
   const double step = static_cast<double>(in_scope.size()) / static_cast<double>(out_scope.size());
@@ -184,6 +308,19 @@ void AnalyzerBase::interpolate(const Scope &in_scope, Scope &out_scope) {
     out_scope[i] = in_scope[indexLeft] * (1.0F - static_cast<float>(error)) + in_scope[indexRight] * static_cast<float>(error);
   }
 
+}
+
+// How far a movement which is 1 for each frame with the default framerate goes in a frame, so it takes the same time with all framerates.
+double AnalyzerBase::FrameStep() const {
+
+  return static_cast<double>(timeout_) / kDefaultTimeout;
+
+}
+
+// Returns the width of the columns without the space between them, they are wider when the maximum number of columns doesn't fill the width of the analyzer.
+// It's the same whole number of pixels for all columns, so there can be fewer columns than the maximum.
+int AnalyzerBase::ScaledColumnWidth(const int analyzer_width, const int column_width, const int max_columns) {
+  return std::max(column_width, ((analyzer_width + max_columns) / max_columns) - 1);
 }
 
 // Returns a pixmap with the size in device independent pixels and the device pixel ratio of the widget, so what's drawn on it is sharp on high DPI screens.
@@ -231,6 +368,7 @@ void AnalyzerBase::changeEvent(QEvent *e) {
   if (e->type() == QEvent::PaletteChange) {
     paletteChange();
     update();
+    RestartTimers();
   }
 
   QWidget::changeEvent(e);
@@ -241,6 +379,12 @@ void AnalyzerBase::timerEvent(QTimerEvent *e) {
 
   QWidget::timerEvent(e);
   if (e->timerId() != timer_.timerId()) {
+    return;
+  }
+
+  // Nothing changes when paused or stopped, the timers are started again when the state changes.
+  if (IsIdle()) {
+    StopTimers();
     return;
   }
 
