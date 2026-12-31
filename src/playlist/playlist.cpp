@@ -4270,17 +4270,27 @@ void Playlist::SetScrobbleState(const bool scrobbled, const qint64 scrobble_poin
 
 }
 
+// Saves the cover of songs which are not in the collection in the playlist, since it's not saved anywhere else.
+// The song has the manual cover which was loaded, the result only has the image.
 void Playlist::AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResult &result) {
 
-  // Update art_manual for local songs that are not in the collection.
-  if (((result.type == AlbumCoverLoaderResult::Type::Manual && result.album_cover.cover_url.isLocalFile()) || result.type == AlbumCoverLoaderResult::Type::Unset) && (song.source() == Song::Source::LocalFile || song.source() == Song::Source::CDDA || song.source() == Song::Source::Device)) {
-    PlaylistItemPtr item = current_item();
-    if (item && item->EffectiveMetadata() == song && (!item->EffectiveMetadata().art_manual_is_valid() || (result.type == AlbumCoverLoaderResult::Type::Unset && !item->EffectiveMetadata().art_unset()))) {
-      qLog(Debug) << "Updating art manual for local song" << song.title() << song.album() << song.title() << "to" << result.album_cover.cover_url << "in playlist.";
-      item->SetArtManual(result.album_cover.cover_url);
-      ScheduleSaveItem(item);
-    }
-  }
+  if (song.source() != Song::Source::LocalFile && song.source() != Song::Source::CDDA && song.source() != Song::Source::Device) return;
+
+  const bool art_manual_loaded = result.type == AlbumCoverLoaderResult::Type::Manual && song.art_manual().isLocalFile();
+  if (!art_manual_loaded && result.type != AlbumCoverLoaderResult::Type::Unset) return;
+
+  const PlaylistItemPtr item = current_item();
+  if (!item) return;
+
+  const Song item_song = item->EffectiveMetadata();
+  if (item_song != song) return;
+
+  const QUrl art_manual = art_manual_loaded ? song.art_manual() : QUrl();
+  if (item_song.art_manual() == art_manual) return;
+
+  qLog(Debug) << "Updating art manual for local song" << song.title() << song.album() << "to" << art_manual << "in playlist.";
+  item->SetArtManual(art_manual);
+  ScheduleSaveItem(item);
 
 }
 
