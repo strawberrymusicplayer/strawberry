@@ -207,6 +207,12 @@ AlbumCoverImageResult AlbumCoverChoiceController::LoadImageFromFile(Song &song) 
   QString cover_file = QFileDialog::getOpenFileName(this, tr("Load cover from disk"), GetInitialPathForFileDialog(song, QString()), tr(kLoadImageFileFilter) + u";;"_s + tr(kAllFilesFilterSpec));
   if (cover_file.isEmpty()) return AlbumCoverImageResult();
 
+  return LoadImageFromFile(cover_file);
+
+}
+
+AlbumCoverImageResult AlbumCoverChoiceController::LoadImageFromFile(const QString &cover_file) {
+
   QFile file(cover_file);
   if (!file.open(QIODevice::ReadOnly)) {
     qLog(Error) << "Failed to open cover file" << cover_file << "for reading:" << file.errorString();
@@ -222,12 +228,36 @@ AlbumCoverImageResult AlbumCoverChoiceController::LoadImageFromFile(Song &song) 
     return AlbumCoverImageResult();
   }
 
-  if (result.image.loadFromData(result.image_data)) {
-    result.cover_url = QUrl::fromLocalFile(cover_file);
-    result.mime_type = Utilities::MimeTypeFromData(result.image_data);
+  // A result with only the data would be used as a cover, and saved to the tags.
+  if (!result.image.loadFromData(result.image_data)) {
+    qLog(Error) << "Failed to load image from cover file" << cover_file;
+    Q_EMIT Error(tr("Failed to load image from cover file %1.").arg(cover_file));
+    return AlbumCoverImageResult();
   }
 
+  result.cover_url = QUrl::fromLocalFile(cover_file);
+  result.mime_type = Utilities::MimeTypeFromData(result.image_data);
+
   return result;
+
+}
+
+// Loads the dropped image, a file is preferred, since it has the original image data.
+AlbumCoverImageResult AlbumCoverChoiceController::LoadImageFromDrop(const QDropEvent *e) {
+
+  const QList<QUrl> urls = e->mimeData()->urls();
+  for (const QUrl &url : urls) {
+    const QString filename = url.toLocalFile();
+    if (IsKnownImageExtension(QFileInfo(filename).suffix().toLower())) {
+      return LoadImageFromFile(filename);
+    }
+  }
+
+  if (e->mimeData()->hasImage()) {
+    return AlbumCoverImageResult(qvariant_cast<QImage>(e->mimeData()->imageData()));
+  }
+
+  return AlbumCoverImageResult();
 
 }
 

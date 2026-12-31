@@ -100,6 +100,8 @@ class AlbumCoverChoiceController : public QWidget {
   QList<QAction*> GetAllActions();
 
   AlbumCoverImageResult LoadImageFromFile(Song &song);
+  AlbumCoverImageResult LoadImageFromFile(const QString &cover_file);
+  AlbumCoverImageResult LoadImageFromDrop(const QDropEvent *e);
   QUrl LoadCoverFromFile(Song &song);
 
   void SaveCoverToFileManual(const Song &song, const AlbumCoverImageResult result);  // clazy:exclude=function-args-by-ref
