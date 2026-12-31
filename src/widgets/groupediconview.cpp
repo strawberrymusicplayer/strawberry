@@ -434,6 +434,8 @@ QRegion GroupedIconView::visualRegionForSelection(const QItemSelection &selectio
 
 }
 
+// Without a current item, the first item is returned for all actions, like in QListView.
+// QAbstractItemView uses MoveNext to get the first item when the view gets focus.
 QModelIndex GroupedIconView::moveCursor(CursorAction action, const Qt::KeyboardModifiers keyboard_modifiers) {
 
   Q_UNUSED(keyboard_modifiers)
@@ -444,7 +446,7 @@ QModelIndex GroupedIconView::moveCursor(CursorAction action, const Qt::KeyboardM
 
   int ret = currentIndex().row();
   if (ret == -1) {
-    ret = 0;
+    return model()->index(0, 0);
   }
 
   switch (action) {

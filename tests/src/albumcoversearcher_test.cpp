@@ -29,6 +29,7 @@
 #include <QVariant>
 #include <QByteArray>
 #include <QFile>
+#include <QPoint>
 #include <QSize>
 #include <QString>
 #include <QIcon>
@@ -45,6 +46,7 @@
 #include <QEvent>
 #include <QAbstractItemView>
 #include <QAbstractItemModel>
+#include <QItemSelectionModel>
 #include <QModelIndex>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -405,6 +407,77 @@ TEST_F(AlbumCoverSearcherTest, DecodedImagesAreNotKept) {
     EXPECT_EQ(files.at(i), result.image_data);
     EXPECT_EQ("image/png", result.mime_type.toStdString());
     EXPECT_EQ(0, covers->model()->rowCount());
+  }
+
+}
+
+// Regression test: moving to the results with the tab key and accepting the dialog returned the second result, although no result was selected.
+TEST_F(AlbumCoverSearcherTest, OnlySelectedResultIsReturned) {
+
+  enum class Action {
+    Focus,
+    FocusAndSelect,
+    DoubleClick,
+    ControlDoubleClickSelected
+  };
+
+  // The results are sorted by size, the largest first.
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  CoverProviderSearchResults results;
+  for (const int size : {300, 200}) {
+    const QString filename = temp_dir.filePath(u"cover%1.png"_s.arg(size));
+    QImage image(size, size, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    ASSERT_TRUE(image.save(filename, "PNG"));
+    CoverProviderSearchResult result;
+    result.artist = u"Artist"_s;
+    result.album = u"Album"_s;
+    result.image_url = QUrl::fromLocalFile(filename);
+    results << result;
+  }
+
+  for (const Action action : {Action::Focus, Action::FocusAndSelect, Action::DoubleClick, Action::ControlDoubleClickSelected}) {
+    SCOPED_TRACE(static_cast<int>(action));
+    AlbumCoverSearcher searcher(QIcon(), albumcover_loader_, nullptr);
+    searcher.Init(&*fetcher_);
+    QAbstractItemView *covers = searcher.findChild<QAbstractItemView*>(u"covers"_s);
+    ASSERT_NE(nullptr, covers);
+    QSignalSpy loaded_spy(&*albumcover_loader_, &AlbumCoverLoader::AlbumCoverLoaded);
+
+    QTimer::singleShot(0, &searcher, [this, &searcher, covers, &results, &loaded_spy, action]() {
+      // The dialog is already closed after a double-click.
+      const auto close_dialog = qScopeGuard([&searcher]() { if (searcher.isVisible()) searcher.accept(); });
+      ASSERT_FALSE(provider_->started_ids_.isEmpty());
+      provider_->FinishSearch(provider_->started_ids_.last(), results);
+      ASSERT_TRUE(QTest::qWaitFor([&loaded_spy, &results]() { return loaded_spy.count() == results.count(); }, 5000));
+      ASSERT_EQ(results.count(), covers->model()->rowCount());
+      searcher.activateWindow();
+      ASSERT_TRUE(QTest::qWaitForWindowActive(&searcher));
+      if (action == Action::Focus || action == Action::FocusAndSelect) {
+        covers->setFocus(Qt::TabFocusReason);
+        ASSERT_TRUE(covers->hasFocus());
+        EXPECT_EQ(0, covers->currentIndex().row());
+        EXPECT_FALSE(covers->selectionModel()->hasSelection());
+        if (action == Action::FocusAndSelect) QTest::keyClick(covers, Qt::Key_Space);
+      }
+      else {
+        const QPoint position = covers->visualRect(covers->model()->index(0, 0)).center();
+        const Qt::KeyboardModifiers modifiers = action == Action::ControlDoubleClickSelected ? Qt::ControlModifier : Qt::NoModifier;
+        if (action == Action::ControlDoubleClickSelected) covers->setCurrentIndex(covers->model()->index(0, 0));
+        QTest::mouseClick(covers->viewport(), Qt::LeftButton, modifiers, position);
+        QTest::mouseDClick(covers->viewport(), Qt::LeftButton, modifiers, position);
+        EXPECT_FALSE(searcher.isVisible());
+      }
+    });
+    const AlbumCoverImageResult result = searcher.Exec(u"Artist"_s, u"Album"_s);
+    if (action == Action::Focus) {
+      EXPECT_TRUE(result.image.isNull());
+      EXPECT_TRUE(result.image_data.isEmpty());
+    }
+    else {
+      EXPECT_EQ(QSize(300, 300), result.image.size());
+    }
   }
 
 }

@@ -31,6 +31,7 @@
 #include <QImage>
 #include <QPixmap>
 #include <QAbstractItemView>
+#include <QItemSelectionModel>
 #include <QStandardItem>
 #include <QStandardItemModel>
 
@@ -179,6 +180,52 @@ TEST(GroupedIconViewTest, HeaderTextIsUsed) {
 
   // The header text can be seen in the image.
   EXPECT_NE(ViewImage(u"Discogs"_s, u"%1"_s), image);
+
+}
+
+// Regression test: without a current item, the second item became the current one when the view got focus with the tab key, or when an arrow key was pressed.
+TEST(GroupedIconViewTest, FirstItemIsCurrentFirst) {
+
+  QStandardItemModel model;
+  AddItems(&model, {{u"A1"_s, u"A"_s}, {u"A2"_s, u"A"_s}, {u"A3"_s, u"A"_s}});
+
+  // The item is not selected when the view gets focus.
+  {
+    QWidget window;
+    window.resize(400, 400);
+    window.setFocusPolicy(Qt::StrongFocus);
+    GroupedIconView view(&window);
+    view.resize(400, 400);
+    view.setModel(&model);
+    // Another widget has the focus first, like in the album cover searcher.
+    window.setFocus();
+    window.show();
+    window.activateWindow();
+    ASSERT_TRUE(QTest::qWaitForWindowActive(&window));
+    ASSERT_FALSE(view.hasFocus());
+    ASSERT_FALSE(view.currentIndex().isValid());
+    view.setFocus(Qt::TabFocusReason);
+    ASSERT_TRUE(view.hasFocus());
+    EXPECT_EQ(0, view.currentIndex().row());
+    EXPECT_FALSE(view.selectionModel()->hasSelection());
+    // The next item is selected from there.
+    QTest::keyClick(&view, Qt::Key_Right);
+    EXPECT_EQ(1, view.currentIndex().row());
+    EXPECT_TRUE(view.selectionModel()->isSelected(view.currentIndex()));
+  }
+
+  for (const Qt::Key key : {Qt::Key_Right, Qt::Key_Down, Qt::Key_Left, Qt::Key_Up}) {
+    SCOPED_TRACE(static_cast<int>(key));
+    GroupedIconView view;
+    view.resize(400, 400);
+    view.setModel(&model);
+    view.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&view));
+    view.setCurrentIndex(QModelIndex());
+    QTest::keyClick(&view, key);
+    EXPECT_EQ(0, view.currentIndex().row());
+    EXPECT_TRUE(view.selectionModel()->isSelected(view.currentIndex()));
+  }
 
 }
 

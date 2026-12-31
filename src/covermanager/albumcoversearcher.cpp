@@ -49,6 +49,7 @@
 #include <QPushButton>
 #include <QKeySequence>
 #include <QAbstractItemView>
+#include <QItemSelectionModel>
 #include <QScrollBar>
 #include <QtEvents>
 
@@ -217,6 +218,7 @@ void AlbumCoverSearcher::AbortSearch() {
 
 }
 
+// Only a selected result is returned, a result also becomes the current one without being selected when the results get focus with the tab key.
 void AlbumCoverSearcher::done(const int r) {
 
   // The dialog is reused, a search still running when it's closed would be taken as running when it's opened again, so the new search would abort it instead of starting.
@@ -228,7 +230,7 @@ void AlbumCoverSearcher::done(const int r) {
   accepted_result_ = AlbumCoverImageResult();
   if (r == QDialog::Accepted) {
     const QModelIndex selected = ui_->covers->currentIndex();
-    if (selected.isValid() && selected.data(Role_ImageFetchFinished).toBool()) {
+    if (selected.isValid() && ui_->covers->selectionModel()->isSelected(selected) && selected.data(Role_ImageFetchFinished).toBool()) {
       accepted_result_.image_data = selected.data(Role_ImageData).toByteArray();
       accepted_result_.image.loadFromData(accepted_result_.image_data);
       accepted_result_.mime_type = Utilities::MimeTypeFromData(accepted_result_.image_data);
@@ -323,5 +325,11 @@ void AlbumCoverSearcher::keyPressEvent(QKeyEvent *e) {
 }
 
 void AlbumCoverSearcher::CoverDoubleClicked(const QModelIndex &idx) {
-  if (idx.isValid()) accept();
+
+  if (!idx.isValid()) return;
+
+  // Double-clicking with the control key can deselect the result.
+  ui_->covers->setCurrentIndex(idx);
+  accept();
+
 }
