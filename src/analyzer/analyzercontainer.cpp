@@ -84,7 +84,7 @@ AnalyzerContainer::AnalyzerContainer(QWidget *parent)
 
   context_menu_->addMenu(context_menu_framerate_);
 
-  scaling_action_ = context_menu_->addAction(tr("Scale to the size of the window"));
+  scaling_action_ = context_menu_->addAction(tr("Scale"));
   scaling_action_->setCheckable(true);
   QObject::connect(scaling_action_, &QAction::triggered, this, &AnalyzerContainer::ScalingChanged);
 

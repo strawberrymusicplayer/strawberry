@@ -45,7 +45,7 @@ constexpr float kMaxValue = 50.0F;
 constexpr int kMinValueHue = 95;
 }  // namespace
 
-const char *SonogramAnalyzer::kName = QT_TRANSLATE_NOOP("AnalyzerContainer", "Sonogram");
+const char *SonogramAnalyzer::kName = QT_TRANSLATE_NOOP("AnalyzerContainer", "Sonogram analyzer");
 
 SonogramAnalyzer::SonogramAnalyzer(QWidget *parent)
     : AnalyzerBase(parent, 9) {}

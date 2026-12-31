@@ -35,7 +35,7 @@
 
 #include "turbineanalyzer.h"
 
-const char *TurbineAnalyzer::kName = QT_TRANSLATE_NOOP("AnalyzerContainer", "Turbine");
+const char *TurbineAnalyzer::kName = QT_TRANSLATE_NOOP("AnalyzerContainer", "Turbine analyzer");
 
 TurbineAnalyzer::TurbineAnalyzer(QWidget *parent) : BoomBaseAnalyzer(parent) {}
 
