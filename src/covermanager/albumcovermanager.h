@@ -159,6 +159,7 @@ class AlbumCoverManager : public QMainWindow {
   void CancelAlbumCoverLoading(AlbumItem *album_item);
 
   void StartFetching();
+  void CancelFetching(const QList<AlbumItem*> &album_items);
   void UpdateStatusText();
   bool ShouldHide(const AlbumItem &album_item, const QString &filter, const HideCovers hide_covers) const;
   void SaveAndSetCover(AlbumItem *album_item, const AlbumCoverImageResult &result);

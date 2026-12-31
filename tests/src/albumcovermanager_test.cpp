@@ -1634,6 +1634,89 @@ TEST_F(AlbumCoverManagerTest, SongsInAlbumWithSeveralFileTypes) {
 
 }
 
+// Regression test: a cover the user set or unset while covers were fetched was replaced by the fetched cover.
+TEST_F(AlbumCoverManagerTest, FetchedCoverDoesNotReplaceCoverChangedWhileFetching) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const AlbumCoverImageResult jpeg_cover = JpegCover();
+  AlbumCoverImageResult chosen_cover = jpeg_cover;
+  const QString chosen_cover_filename = temp_dir.filePath(u"chosen.jpg"_s);
+  ASSERT_TRUE(chosen_cover.image.save(chosen_cover_filename, "JPG"));
+  chosen_cover.cover_url = QUrl::fromLocalFile(chosen_cover_filename);
+
+  // The first album is listed for two file types.
+  struct TestSong {
+    QString album;
+    Song::FileType filetype;
+  };
+  const QList<TestSong> test_songs = QList<TestSong>() << TestSong{u"Changed 1"_s, Song::FileType::FLAC}
+                                                       << TestSong{u"Changed 1"_s, Song::FileType::MPEG}
+                                                       << TestSong{u"Changed 2"_s, Song::FileType::FLAC}
+                                                       << TestSong{u"Changed 3"_s, Song::FileType::FLAC};
+  collection_backend_->AddDirectory(temp_dir.path());
+  SongList songs;
+  for (const TestSong &test_song : test_songs) {
+    Song song(Song::Source::Collection);
+    song.Init(u"Title"_s, u"Artist"_s, test_song.album, 1'000'000'000LL);
+    song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"%1.audio"_s.arg(songs.count()))));
+    song.set_directory_id(1);
+    song.set_filetype(test_song.filetype);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    song.set_valid(true);
+    songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(songs);
+
+  ShowAllArtists();
+  QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+  ASSERT_EQ(4, albums->count());
+
+  // The searches without providers are finished from the event loop, so events are only processed when all of them are finished.
+  FetchAlbumCovers();
+  ASSERT_EQ(4, FetchingCovers());
+  EXPECT_EQ(4, ProgressMaximum());
+
+  // The chosen cover is set for both file types.
+  SetContextMenuItems(QList<QListWidgetItem*>() << albums->item(0));
+  SaveImageToAlbums(chosen_cover);
+  EXPECT_EQ(2, FetchingCovers());
+  EXPECT_EQ(2, ProgressMaximum());
+
+  SetContextMenuItems(QList<QListWidgetItem*>() << albums->item(2));
+  UnsetCover();
+  EXPECT_EQ(1, FetchingCovers());
+  EXPECT_EQ(1, ProgressMaximum());
+  EXPECT_FALSE(FetchButton()->isEnabled());
+
+  FinishFetchingCover(jpeg_cover);
+  EXPECT_EQ(0, FetchingCovers());
+  EXPECT_TRUE(ExportButton()->isEnabled());
+  EXPECT_EQ("Got 1 covers out of 1 (0 failed)", StatusText().toStdString());
+
+  QCoreApplication::processEvents();
+  EXPECT_EQ(chosen_cover.cover_url, collection_backend_->GetSongById(1).art_manual());
+  EXPECT_EQ(chosen_cover.cover_url, collection_backend_->GetSongById(2).art_manual());
+  EXPECT_TRUE(collection_backend_->GetSongById(3).art_unset());
+  EXPECT_TRUE(collection_backend_->GetSongById(3).art_manual().isEmpty());
+  const QUrl fetched_cover_url = collection_backend_->GetSongById(4).art_manual();
+  EXPECT_TRUE(QFile::exists(fetched_cover_url.toLocalFile()));
+  // The cover is in the cache, which is shared with the other tests.
+  EXPECT_TRUE(QFile::remove(fetched_cover_url.toLocalFile()));
+
+  // Changing the cover of the only album being fetched ends the fetching.
+  SetContextMenuItems(QList<QListWidgetItem*>() << albums->item(3));
+  FetchSingleCover();
+  ASSERT_EQ(1, FetchingCovers());
+  ClearCover();
+  EXPECT_EQ(0, FetchingCovers());
+  EXPECT_TRUE(ExportButton()->isEnabled());
+  EXPECT_EQ("", StatusText().toStdString());
+
+}
+
 // Regression test: albums stay selected when they are hidden by the filter, and the context menu actions changed the covers of the hidden albums, and added their songs to the playlist.
 TEST_F(AlbumCoverManagerTest, SelectedAlbumsHiddenByFilterAreNotUsed) {
 

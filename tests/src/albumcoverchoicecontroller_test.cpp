@@ -314,6 +314,84 @@ TEST_F(AlbumCoverChoiceControllerTest, AutomaticSearchForSongWithoutAlbumOnlySav
 
 }
 
+// Regression test: a cover the user set or unset while the cover was searched for automatically was replaced by the cover found.
+TEST_F(AlbumCoverChoiceControllerTest, AutomaticSearchKeepsCoverChangedWhileSearching) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString chosen_cover_filename = temp_dir.filePath(u"chosen.jpg"_s);
+  ASSERT_TRUE(CreateImage(Qt::blue).save(chosen_cover_filename, "JPG"));
+  const QUrl chosen_cover_url = QUrl::fromLocalFile(chosen_cover_filename);
+
+  collection_backend_->AddDirectory(temp_dir.path());
+  SongList songs;
+  for (int i = 1; i <= 4; ++i) {
+    Song song(Song::Source::Collection);
+    song.Init(u"Title"_s, u"Artist"_s, u"Changed While Searching %1"_s.arg(i), 1'000'000'000LL);
+    song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"%1.flac"_s.arg(i))));
+    song.set_directory_id(1);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    song.set_valid(true);
+    songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(songs);
+
+  SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader = make_shared<CurrentAlbumCoverLoader>(albumcover_loader_);
+  AlbumCoverChoiceController controller;
+  controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader_, current_albumcover_loader, make_shared<CoverProviders>(), make_shared<StreamingServices>());
+  AlbumCoverFetcher *cover_fetcher = controller.findChild<AlbumCoverFetcher*>();
+  ASSERT_NE(nullptr, cover_fetcher);
+  QSignalSpy spy_search_done(&controller, &AlbumCoverChoiceController::AutomaticCoverSearchDone);
+
+  // The cover of the playing song is set or unset in the player, or set for the album in the collection, like from the album cover manager, or not changed.
+  for (int i = 1; i <= 4; ++i) {
+    SCOPED_TRACE(i);
+    Song song = collection_backend_->GetSongById(i);
+    ASSERT_TRUE(song.is_valid());
+    current_albumcover_loader->LoadAlbumCover(song);
+    const quint64 id = controller.SearchCoverAutomatically(song);
+    switch (i) {
+      case 1:
+        controller.SaveArtManualToSong(song, chosen_cover_url);
+        break;
+      case 2:
+        controller.UnsetCover(song);
+        break;
+      case 3:
+        collection_backend_->UpdateManualAlbumArt(song.effective_albumartist(), song.album(), song.disc(), chosen_cover_url);
+        break;
+      default:
+        break;
+    }
+    // The search without providers is also finished, when the events are processed.
+    spy_search_done.clear();
+    Q_EMIT cover_fetcher->AlbumCoverFetched(id, AlbumCoverImageResult(CreateImage(Qt::red)), CoverSearchStatistics());
+    EXPECT_EQ(1, spy_search_done.count());
+    QCoreApplication::processEvents();
+
+    const Song collection_song = collection_backend_->GetSongById(i);
+    const Song &current_song = current_albumcover_loader->last_song();
+    EXPECT_EQ(song.url(), current_song.url());
+    EXPECT_EQ(collection_song.art_manual(), current_song.art_manual());
+    EXPECT_EQ(collection_song.art_unset(), current_song.art_unset());
+    EXPECT_EQ(i == 2, collection_song.art_unset());
+    if (i == 1 || i == 3) {
+      EXPECT_EQ(chosen_cover_url, collection_song.art_manual());
+    }
+    else if (i == 2) {
+      EXPECT_TRUE(collection_song.art_manual().isEmpty());
+    }
+    else {
+      // The cover is in the cache, which is shared with the other tests.
+      EXPECT_NE(chosen_cover_url, collection_song.art_manual());
+      EXPECT_TRUE(QFile::remove(collection_song.art_manual().toLocalFile()));
+    }
+  }
+
+}
+
 // The cover is embedded in each file of a shared search for songs which are not in the collection.
 TEST_F(AlbumCoverChoiceControllerTest, AutomaticSearchForSameAlbumEmbedsCoverInEachFile) {
 

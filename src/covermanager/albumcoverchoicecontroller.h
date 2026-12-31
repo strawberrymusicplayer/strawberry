@@ -180,6 +180,8 @@ class AlbumCoverChoiceController : public QWidget {
 
   static bool IsKnownImageExtension(const QString &suffix);
   static bool CanChangeAlbumCover(const Song &song);
+  static bool HasCoverOrIsUnset(const Song &song);
+  bool CoverChangedWhileSearching(const Song &song);
   static bool IsInCoverCache(const Song::Source source, const QString &filename);
   bool DeleteCoverFile(const Song::Source source, const QUrl &url, const ConfirmedCoverFiles &confirmed_files);
 

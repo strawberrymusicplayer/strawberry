@@ -781,13 +781,49 @@ quint64 AlbumCoverChoiceController::SearchCoverAutomatically(const Song &song) {
 
 }
 
+// Returns true when the song has a cover, or the cover was unset, then no cover is searched for automatically.
+bool AlbumCoverChoiceController::HasCoverOrIsUnset(const Song &song) {
+  return song.art_unset() || song.has_valid_art();
+}
+
+// Returns true when the cover of the song was changed since the automatic search was started, like when the user chose or unset the cover.
+// The cover can also be changed for the album in the collection, like from the album cover manager, then that cover is shown for the current song.
+bool AlbumCoverChoiceController::CoverChangedWhileSearching(const Song &song) {
+
+  const Song current_song = current_albumcover_loader_->last_song();
+  const bool is_current_song = song == current_song;
+  if (is_current_song && HasCoverOrIsUnset(current_song)) return true;
+
+  if (song.source() != Song::Source::Collection || !song.is_valid() || song.id() == -1) return false;
+
+  const Song collection_song = collection_backend_->GetSongById(song.id());
+  if (!collection_song.is_valid() || collection_song != song || !HasCoverOrIsUnset(collection_song)) return false;
+
+  if (is_current_song) {
+    Song changed_song = current_song;
+    changed_song.set_art_unset(collection_song.art_unset());
+    changed_song.set_art_embedded(collection_song.art_embedded());
+    changed_song.set_art_automatic(collection_song.art_automatic());
+    changed_song.set_art_manual(collection_song.art_manual());
+    current_albumcover_loader_->LoadAlbumCover(changed_song);
+  }
+
+  return true;
+
+}
+
 void AlbumCoverChoiceController::AlbumCoverFetched(const quint64 id, const AlbumCoverImageResult &result, const CoverSearchStatistics &statistics) {
 
   Q_UNUSED(statistics);
 
-  SongList songs = cover_fetching_tasks_.take(id);
+  const SongList searched_songs = cover_fetching_tasks_.take(id);
 
   if (result.is_valid()) {
+    // All the songs are checked before saving the cover, since saving it for one song changes the cover of the other songs of the album.
+    SongList songs;
+    for (const Song &song : searched_songs) {
+      if (!CoverChangedWhileSearching(song)) songs << song;
+    }
     // The cover is saved once for each destination, and set for the other songs with the same destination, songs of the album in another directory get their own cover file when the cover is saved in the album directory.
     // The cover of collection songs is embedded in all files of the disc at once, the cover of other songs, and of songs without an album, is embedded in each file.
     QMap<QString, QUrl> cover_urls;
