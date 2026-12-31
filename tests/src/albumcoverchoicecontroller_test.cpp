@@ -55,6 +55,7 @@
 #include <QFileDialog>
 #include <QLineEdit>
 #include <QSize>
+#include <QSizeF>
 #include <QPixmap>
 #include <QDialog>
 #include <QScreen>
@@ -1668,8 +1669,7 @@ TEST_F(AlbumCoverChoiceControllerTest, ShowCoverInDevicePixelsOnlyScalesDown) {
   AlbumCoverChoiceController controller;
   const qreal device_pixel_ratio = controller.devicePixelRatioF();
   const QSize screen_size = controller.screen()->availableGeometry().size();
-  const bool portrait = screen_size.width() < screen_size.height();
-  const int max_size = static_cast<int>((portrait ? screen_size.width() * 0.95 : screen_size.height() * 0.85) * device_pixel_ratio);
+  const int max_size = static_cast<int>(std::min(screen_size.width() * 0.95, screen_size.height() * 0.85) * device_pixel_ratio);
 
   for (const int size : {max_size / 4, max_size * 3 / 4, max_size, max_size * 3 / 2}) {
     QImage image(size, size, QImage::Format_RGB32);
@@ -1685,6 +1685,51 @@ TEST_F(AlbumCoverChoiceControllerTest, ShowCoverInDevicePixelsOnlyScalesDown) {
     EXPECT_EQ(pixmap.size() / device_pixel_ratio, dialog->size()) << size;
     // The title has the size of the cover, also when it's scaled down.
     EXPECT_TRUE(dialog->windowTitle().contains(u"(%1x%1px)"_s.arg(size))) << dialog->windowTitle().toStdString();
+    delete dialog;
+  }
+
+}
+
+// Regression test: only the height of the cover was limited on a landscape screen, and only the width on a portrait screen, so the window of a wide or tall cover was larger than the screen.
+TEST_F(AlbumCoverChoiceControllerTest, ShowWideOrTallCoverInDevicePixelsFitsOnScreen) {
+
+  AlbumCoverChoiceController controller;
+  const qreal device_pixel_ratio = controller.devicePixelRatioF();
+  const QSize screen_size = controller.screen()->availableGeometry().size();
+  const QSize device_screen_size = (QSizeF(screen_size) * device_pixel_ratio).toSize();
+
+  const QList<QSize> sizes = QList<QSize>() << QSize(device_screen_size.width() * 3, device_screen_size.height() / 2)
+                                            << QSize(device_screen_size.width() / 2, device_screen_size.height() * 3)
+                                            << QSize(device_screen_size.width() * 3, device_screen_size.height() * 2)
+                                            << QSize(device_screen_size.width() * 2, device_screen_size.height() * 3)
+                                            << QSize(device_screen_size.width() / 2, device_screen_size.height() / 4);
+  for (const QSize size : sizes) {
+    SCOPED_TRACE(u"%1x%2"_s.arg(size.width()).arg(size.height()).toStdString());
+    QImage image(size, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    controller.ShowCover(Song(), image);
+    const QList<QDialog*> dialogs = controller.findChildren<QDialog*>();
+    ASSERT_EQ(1, dialogs.count());
+    QDialog *dialog = dialogs.first();
+    const QLabel *label = dialog->findChild<QLabel*>();
+    ASSERT_NE(nullptr, label);
+    const QSize shown_size = label->pixmap().size();
+    EXPECT_LE(dialog->width(), screen_size.width());
+    EXPECT_LE(dialog->height(), screen_size.height());
+    // The aspect ratio is kept, the shortest side is rounded to whole pixels.
+    if (size.width() > size.height()) {
+      EXPECT_NEAR(static_cast<double>(shown_size.width()) * size.height() / size.width(), shown_size.height(), 1.0);
+    }
+    else {
+      EXPECT_NEAR(static_cast<double>(shown_size.height()) * size.width() / size.height(), shown_size.width(), 1.0);
+    }
+    // The cover is only scaled down when it's too large, and not more than needed.
+    if (size.width() < device_screen_size.width() && size.height() < device_screen_size.height()) {
+      EXPECT_EQ(size, shown_size);
+    }
+    else {
+      EXPECT_TRUE(dialog->width() > screen_size.width() * 0.9 || dialog->height() > screen_size.height() * 0.8);
+    }
     delete dialog;
   }
 

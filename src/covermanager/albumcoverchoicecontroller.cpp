@@ -740,22 +740,12 @@ void AlbumCoverChoiceController::ShowCover(const Song &song, const QPixmap &pixm
   // Add (WxHpx) to the title before possibly resizing
   title_text += QLatin1String(" (") + QString::number(pixmap.width()) + QLatin1Char('x') + QString::number(pixmap.height()) + "px)"_L1;
 
-  // If the cover is larger than the screen, resize the window 85% seems to be enough to account for title bar and taskbar etc.
+  // Scale the cover down if it's larger than the screen in any direction, with some space for the title bar, taskbar etc.
   // The size of the cover is in device pixels, so the size of the screen is converted to device pixels too.
   const QSize screen_size = screen()->availableGeometry().size();
-
-  // Resize differently if monitor is in portrait mode
-  if (screen_size.width() < screen_size.height()) {
-    const int max_width = static_cast<int>(screen_size.width() * 0.95 * pixmap.devicePixelRatioF());
-    if (pixmap.width() > max_width) {
-      label->setPixmap(pixmap.scaledToWidth(max_width, Qt::SmoothTransformation));
-    }
-  }
-  else {
-    const int max_height = static_cast<int>(screen_size.height() * 0.85 * pixmap.devicePixelRatioF());
-    if (pixmap.height() > max_height) {
-      label->setPixmap(pixmap.scaledToHeight(max_height, Qt::SmoothTransformation));
-    }
+  const QSize max_size(static_cast<int>(screen_size.width() * 0.95 * pixmap.devicePixelRatioF()), static_cast<int>(screen_size.height() * 0.85 * pixmap.devicePixelRatioF()));
+  if (pixmap.width() > max_size.width() || pixmap.height() > max_size.height()) {
+    label->setPixmap(pixmap.scaled(max_size, Qt::KeepAspectRatio, Qt::SmoothTransformation));
   }
 
   dialog->setWindowTitle(title_text);
