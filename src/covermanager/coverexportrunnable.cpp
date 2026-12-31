@@ -117,7 +117,7 @@ void CoverExportRunnable::ProcessAndExportCover() {
 
   // Rescale if necessary
   if (dialog_result_.IsSizeForced()) {
-    image = image.scaled(QSize(dialog_result_.width_, dialog_result_.height_), Qt::IgnoreAspectRatio);
+    image = image.scaled(QSize(dialog_result_.width_, dialog_result_.height_), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
   }
 
   QString cover_dir = song_.url().toLocalFile().section(u'/', 0, -2);

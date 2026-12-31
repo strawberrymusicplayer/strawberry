@@ -23,13 +23,21 @@
 
 #include <QList>
 #include <QVariant>
+#include <QString>
+#include <QUrl>
+#include <QImage>
+#include <QTemporaryDir>
 #include <QSignalSpy>
 #include <QTest>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
 #include "tagger/taggerclient.h"
+#include "covermanager/albumcoverexport.h"
 #include "covermanager/albumcoverexporter.h"
+#include "covermanager/albumcoverloaderoptions.h"
+
+using namespace Qt::Literals::StringLiterals;
 
 namespace {
 
@@ -87,6 +95,54 @@ TEST(AlbumCoverExporterTest, ExportReportsEachCover) {
   QTest::qWait(300);
 
   EXPECT_EQ("0/1/7, 0/2/7, 0/3/7, 0/4/7, 0/5/7, 0/6/7, 0/7/7", Updates(spy).toStdString());
+
+}
+
+// Regression test: resized covers were scaled without smoothing, which skips pixels, and gives jagged text and edges.
+TEST(AlbumCoverExporterTest, ResizedCoverIsScaledSmoothly) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  // Black and white lines of one pixel, without smoothing the resized cover only has black and white pixels.
+  QImage image(300, 300, QImage::Format_RGB32);
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); ++x) {
+      image.setPixelColor(x, y, x % 2 == 0 ? Qt::black : Qt::white);
+    }
+  }
+  const QString cover_filename = temp_dir.filePath(u"original.png"_s);
+  ASSERT_TRUE(image.save(cover_filename, "PNG"));
+
+  Song song(Song::Source::Collection);
+  song.set_valid(true);
+  song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"song.flac"_s)));
+  song.set_art_manual(QUrl::fromLocalFile(cover_filename));
+
+  AlbumCoverExport::DialogResult dialog_result;
+  dialog_result.export_downloaded_ = true;
+  dialog_result.filename_ = u"exported"_s;
+  dialog_result.forcesize_ = true;
+  dialog_result.width_ = 100;
+  dialog_result.height_ = 100;
+
+  AlbumCoverExporter exporter{SharedPtr<TaggerClient>()};
+  QSignalSpy spy(&exporter, &AlbumCoverExporter::AlbumCoversExportUpdate);
+  exporter.SetDialogResult(dialog_result);
+  exporter.SetCoverTypes(AlbumCoverLoaderOptions::Types() << AlbumCoverLoaderOptions::Type::Manual);
+  exporter.AddExportRequest(song);
+  exporter.StartExporting();
+  ASSERT_TRUE(QTest::qWaitFor([&spy]() { return spy.count() >= 1; }, 5000));
+  EXPECT_EQ("1/0/1", Updates(spy).toStdString());
+
+  const QImage exported_image(temp_dir.filePath(u"exported.png"_s));
+  ASSERT_EQ(QSize(100, 100), exported_image.size());
+  int gray_pixels = 0;
+  for (int x = 0; x < exported_image.width(); ++x) {
+    const int gray = qGray(exported_image.pixel(x, 50));
+    if (gray > 40 && gray < 215) ++gray_pixels;
+  }
+  EXPECT_GT(gray_pixels, 90);
 
 }
 
