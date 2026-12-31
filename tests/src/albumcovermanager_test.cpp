@@ -64,6 +64,7 @@
 #include "includes/shared_ptr.h"
 #include "core/database.h"
 #include "core/memorydatabase.h"
+#include "core/songmimedata.h"
 #include "core/taskmanager.h"
 #include "core/networkaccessmanager.h"
 #include "tagger/taggerclient.h"
@@ -238,6 +239,24 @@ class AlbumCoverManagerTest : public ::testing::Test {
   }
 
   void ShowWindow() { cover_manager_->show(); }
+  QAction *AddToPlaylistAction() const { return cover_manager_->findChild<QAction*>(u"action_add_to_playlist"_s); }
+  QAction *LoadToPlaylistAction() const { return cover_manager_->findChild<QAction*>(u"action_load"_s); }
+  // Triggers the action, and returns the titles of the songs added to the playlist.
+  QString TitlesAddedToPlaylist(QAction *action) {
+    QStringList titles;
+    const QMetaObject::Connection connection = QObject::connect(&*cover_manager_, &AlbumCoverManager::AddToPlaylist, &*cover_manager_, [&titles](QMimeData *data) {
+      if (const SongMimeData *mimedata = qobject_cast<SongMimeData*>(data)) {
+        for (const Song &song : mimedata->songs) {
+          titles << song.title();
+        }
+      }
+      delete data;
+    });
+    action->trigger();
+    QObject::disconnect(connection);
+    titles.sort();
+    return titles.join(u", "_s);
+  }
   void SetFilter(const QString &filter) { cover_manager_->findChild<SearchField*>(u"filter"_s)->setText(filter); }
 
   void SetContextMenuItems(const QList<QListWidgetItem*> &items) { cover_manager_->context_menu_items_ = items; }
@@ -1612,6 +1631,57 @@ TEST_F(AlbumCoverManagerTest, SongsInAlbumWithSeveralFileTypes) {
 
   ShowAllArtists();
   EXPECT_EQ("CUE|FLAC 1, FLAC 2|MP3|Module 1, Module 2", TitlesOfAlbums().toStdString());
+
+}
+
+// Regression test: albums stay selected when they are hidden by the filter, and the context menu actions changed the covers of the hidden albums, and added their songs to the playlist.
+TEST_F(AlbumCoverManagerTest, SelectedAlbumsHiddenByFilterAreNotUsed) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  collection_backend_->AddDirectory(temp_dir.path());
+  SongList songs;
+  for (const QString &album : {u"First"_s, u"Second"_s, u"Third"_s}) {
+    Song song(Song::Source::Collection);
+    song.Init(album, u"Artist"_s, album, 1'000'000'000LL);
+    song.set_url(QUrl::fromLocalFile(temp_dir.filePath(album + u".flac"_s)));
+    song.set_directory_id(1);
+    song.set_art_automatic(QUrl::fromLocalFile(temp_dir.filePath(album + u".jpg"_s)));
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    song.set_valid(true);
+    songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(songs);
+
+  ShowWindow();
+  SelectArtist(0);
+  QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+  ASSERT_EQ(3, albums->count());
+  albums->selectAll();
+  EXPECT_EQ("First, Second, Third", TitlesAddedToPlaylist(AddToPlaylistAction()).toStdString());
+
+  SetFilter(u"second"_s);
+  EXPECT_EQ("Second", TitlesAddedToPlaylist(AddToPlaylistAction()).toStdString());
+  EXPECT_EQ("Second", TitlesAddedToPlaylist(LoadToPlaylistAction()).toStdString());
+
+  // Only one album is shown, so the actions for a single album are enabled.
+  EXPECT_TRUE(CanShowCoverFromContextMenu());
+  UnsetCover();
+  QCoreApplication::processEvents();
+  EXPECT_FALSE(collection_backend_->GetSongById(1).art_unset());
+  EXPECT_TRUE(collection_backend_->GetSongById(2).art_unset());
+  EXPECT_FALSE(collection_backend_->GetSongById(3).art_unset());
+
+  // Nothing is done when all the selected albums are hidden.
+  SetFilter(u"fourth"_s);
+  EXPECT_EQ("", TitlesAddedToPlaylist(AddToPlaylistAction()).toStdString());
+  EXPECT_FALSE(CanShowCoverFromContextMenu());
+
+  // The albums are still selected when they are shown again.
+  SetFilter(QString());
+  EXPECT_EQ("First, Second, Third", TitlesAddedToPlaylist(AddToPlaylistAction()).toStdString());
 
 }
 

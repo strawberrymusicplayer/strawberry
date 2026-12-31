@@ -31,7 +31,6 @@
 #include <QMainWindow>
 #include <QWidget>
 #include <QScreen>
-#include <QItemSelectionModel>
 #include <QListWidgetItem>
 #include <QFileInfo>
 #include <QFile>
@@ -691,10 +690,33 @@ void AlbumCoverManager::UpdateStatusText() {
 
 }
 
+// Returns the selected albums which are shown, albums stay selected when they are hidden by the filter, but nothing should be done with albums the user can't see.
+QList<QListWidgetItem*> AlbumCoverManager::SelectedAlbumItems() const {
+
+  QList<QListWidgetItem*> list_widget_items = ui_->albums->selectedItems();
+  list_widget_items.removeIf([](const QListWidgetItem *list_widget_item) { return list_widget_item->isHidden(); });
+
+  return list_widget_items;
+
+}
+
+QModelIndexList AlbumCoverManager::SelectedAlbumIndexes() const {
+
+  const QList<QListWidgetItem*> list_widget_items = SelectedAlbumItems();
+  QModelIndexList indexes;
+  indexes.reserve(list_widget_items.count());
+  for (const QListWidgetItem *list_widget_item : list_widget_items) {
+    indexes << ui_->albums->indexFromItem(list_widget_item);
+  }
+
+  return indexes;
+
+}
+
 bool AlbumCoverManager::eventFilter(QObject *obj, QEvent *e) {
 
   if (obj == ui_->albums && e->type() == QEvent::ContextMenu) {
-    context_menu_items_ = ui_->albums->selectedItems();
+    context_menu_items_ = SelectedAlbumItems();
     if (context_menu_items_.isEmpty()) return QMainWindow::eventFilter(obj, e);
 
     bool some_with_covers = false;
@@ -1152,12 +1174,12 @@ void AlbumCoverManager::AlbumDoubleClicked(const QModelIndex &idx) {
 }
 
 void AlbumCoverManager::AddSelectedToPlaylist() {
-  Q_EMIT AddToPlaylist(GetMimeDataForAlbums(ui_->albums->selectionModel()->selectedIndexes()));
+  Q_EMIT AddToPlaylist(GetMimeDataForAlbums(SelectedAlbumIndexes()));
 }
 
 void AlbumCoverManager::LoadSelectedToPlaylist() {
 
-  SongMimeData *mimedata = GetMimeDataForAlbums(ui_->albums->selectionModel()->selectedIndexes());
+  SongMimeData *mimedata = GetMimeDataForAlbums(SelectedAlbumIndexes());
   if (mimedata) {
     mimedata->clear_first_ = true;
     Q_EMIT AddToPlaylist(mimedata);

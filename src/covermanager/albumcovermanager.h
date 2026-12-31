@@ -146,6 +146,8 @@ class AlbumCoverManager : public QMainWindow {
 
   QString InitialPathForOpenCoverDialog(const QString &path_automatic, const QString &first_file_name) const;
 
+  QList<QListWidgetItem*> SelectedAlbumItems() const;
+  QModelIndexList SelectedAlbumIndexes() const;
   Song GetSingleSelectionAsSong();
   Song GetFirstSelectedAsSong();
 
