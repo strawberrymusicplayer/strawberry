@@ -158,6 +158,8 @@ class AlbumCoverManager : public QMainWindow {
   Song AlbumItemAsSong(QListWidgetItem *list_widget_item) { return AlbumItemAsSong(static_cast<AlbumItem*>(list_widget_item)); }
   static Song AlbumItemAsSong(AlbumItem *album_item);
 
+  void UpdateAlbumArt(const SongList &songs, const bool reload);
+  static bool SetAlbumArt(AlbumItem *album_item, const Song &song);
   void QueueAlbumCoverLoad(AlbumItem *album_item);
   void LoadAlbumCoverAsync(AlbumItem *album_item);
   void CancelAlbumCoverLoading(AlbumItem *album_item);
@@ -187,6 +189,8 @@ class AlbumCoverManager : public QMainWindow {
   void ArtistChanged(QListWidgetItem *current);
   void ConfirmArtistChange();
   void LoadAlbumCovers();
+  void CollectionAlbumArtChanged(const SongList &songs);
+  void CollectionSongsChanged(const SongList &songs);
   void AlbumCoverLoaded(const quint64 id, const AlbumCoverLoaderResult &result);
   void UpdateFilter();
   void FetchAlbumCovers();

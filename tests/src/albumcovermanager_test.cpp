@@ -208,6 +208,19 @@ class AlbumCoverManagerTest : public ::testing::Test {
 
   void ConfirmArtistChange() { cover_manager_->ConfirmArtistChange(); }
 
+  // Adds a song to the collection, in the first directory.
+  void AddCollectionSong(const QString &album, const Song::FileType filetype, const QUrl &url) {
+    Song song(Song::Source::Collection);
+    song.Init(u"Title"_s, u"Artist"_s, album, 1'000'000'000LL);
+    song.set_url(url);
+    song.set_filetype(filetype);
+    song.set_directory_id(1);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    collection_backend_->AddOrUpdateSongs(SongList() << song);
+  }
+
   // Lists the albums of all artists.
   void ShowAllArtists() {
     cover_manager_->Reset();
@@ -2360,6 +2373,97 @@ TEST_F(AlbumCoverManagerTest, ExitWhileAskingToChangeArtist) {
   EXPECT_EQ(1, asked);
   EXPECT_FALSE(cover_manager_->isVisible());
   EXPECT_EQ(0, artists->count());
+
+}
+
+// Regression test: covers changed while the cover manager was open, like in the main window, were not listed, so fetching the missing covers replaced them.
+TEST_F(AlbumCoverManagerTest, CoverChangedInCollectionIsListed) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  collection_backend_->AddDirectory(temp_dir.path());
+  const QUrl first_url = QUrl::fromLocalFile(temp_dir.filePath(u"1.flac"_s));
+  const QUrl second_url = QUrl::fromLocalFile(temp_dir.filePath(u"2.flac"_s));
+  const QUrl second_mp3_url = QUrl::fromLocalFile(temp_dir.filePath(u"2.mp3"_s));
+  AddCollectionSong(u"Album 1"_s, Song::FileType::FLAC, first_url);
+  AddCollectionSong(u"Album 2"_s, Song::FileType::FLAC, second_url);
+  AddCollectionSong(u"Album 2"_s, Song::FileType::MPEG, second_mp3_url);
+  ShowAllArtists();
+
+  AlbumItem *first_album_item = nullptr;
+  AlbumItem *second_album_item = nullptr;
+  AlbumItem *second_mp3_album_item = nullptr;
+  QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+  ASSERT_EQ(3, albums->count());
+  for (int i = 0; i < albums->count(); ++i) {
+    AlbumItem *album_item = static_cast<AlbumItem*>(albums->item(i));
+    if (album_item->urls.first() == first_url) first_album_item = album_item;
+    if (album_item->urls.first() == second_url) second_album_item = album_item;
+    if (album_item->urls.first() == second_mp3_url) second_mp3_album_item = album_item;
+  }
+  ASSERT_NE(nullptr, first_album_item);
+  ASSERT_NE(nullptr, second_album_item);
+  ASSERT_NE(nullptr, second_mp3_album_item);
+
+  // The cover is no longer fetched for the album with the new cover.
+  FetchAlbumCovers();
+  EXPECT_EQ(2, FetchingCovers());
+  const QUrl cover_url = QUrl::fromLocalFile(temp_dir.filePath(u"cover.png"_s));
+  collection_backend_->UpdateManualAlbumArt(u"Artist"_s, u"Album 1"_s, -1, cover_url);
+  EXPECT_EQ(1, FetchingCovers());
+  EXPECT_EQ(cover_url, first_album_item->data(kRoleArtManual).toUrl());
+  EXPECT_TRUE(ItemHasCover(first_album_item));
+  EXPECT_FALSE(ItemHasCover(second_album_item));
+  EXPECT_EQ(u"2"_s, AlbumsWithoutCover());
+
+  // It's still fetched for the other file type when the cover is only embedded in one of them.
+  collection_backend_->UpdateEmbeddedAlbumArtByUrls(QList<QUrl>() << second_url, true);
+  EXPECT_TRUE(second_album_item->data(kRoleArtEmbedded).toBool());
+  EXPECT_FALSE(second_mp3_album_item->data(kRoleArtEmbedded).toBool());
+  EXPECT_EQ(1, FetchingCovers());
+  ClickAbort();
+  EXPECT_EQ(0, FetchingCovers());
+
+  collection_backend_->UnsetAlbumArt(u"Artist"_s, u"Album 1"_s, -1);
+  EXPECT_FALSE(ItemHasCover(first_album_item));
+  EXPECT_TRUE(first_album_item->data(kRoleArtUnset).toBool());
+  EXPECT_TRUE(first_album_item->data(kRoleArtManual).toUrl().isEmpty());
+
+  collection_backend_->ClearAlbumArt(u"Artist"_s, u"Album 1"_s, -1, false);
+  EXPECT_FALSE(ItemHasCover(first_album_item));
+  EXPECT_FALSE(first_album_item->data(kRoleArtUnset).toBool());
+
+}
+
+// The cover file is the same when it's overwritten, like a cover in the cache, but the thumbnail is not.
+TEST_F(AlbumCoverManagerTest, OverwrittenCoverFileIsLoadedAgain) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString cover_filename = temp_dir.filePath(u"cover.png"_s);
+  collection_backend_->AddDirectory(temp_dir.path());
+  AddCollectionSong(u"Album"_s, Song::FileType::FLAC, QUrl::fromLocalFile(temp_dir.filePath(u"1.flac"_s)));
+  ShowAllArtists();
+  QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+  ASSERT_EQ(1, albums->count());
+  const AlbumItem *album_item = static_cast<AlbumItem*>(albums->item(0));
+
+  for (const QColor &color : {QColor(Qt::red), QColor(Qt::blue)}) {
+    QImage image(120, 120, QImage::Format_RGB32);
+    image.fill(color);
+    ASSERT_TRUE(image.save(cover_filename, "PNG"));
+    collection_backend_->UpdateManualAlbumArt(u"Artist"_s, u"Album"_s, -1, QUrl::fromLocalFile(cover_filename));
+    EXPECT_FALSE(ThumbnailIsLoaded(album_item));
+    ASSERT_TRUE(QTest::qWaitFor([album_item]() { return ThumbnailIsLoaded(album_item); }));
+    EXPECT_EQ(color, album_item->icon().pixmap(120, 120).toImage().pixelColor(60, 60));
+  }
+
+  // The thumbnail is not loaded again when other metadata was changed.
+  SongList songs = collection_backend_->GetAllSongs();
+  ASSERT_EQ(1, songs.count());
+  songs.first().set_title(u"New Title"_s);
+  collection_backend_->AddOrUpdateSongs(songs);
+  EXPECT_TRUE(ThumbnailIsLoaded(album_item));
 
 }
 

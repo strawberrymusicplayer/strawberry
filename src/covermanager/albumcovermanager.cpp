@@ -264,6 +264,8 @@ void AlbumCoverManager::Init() {
   s.endGroup();
 
   QObject::connect(&*albumcover_loader_, &AlbumCoverLoader::AlbumCoverLoaded, this, &AlbumCoverManager::AlbumCoverLoaded);
+  QObject::connect(&*collection_backend_, &CollectionBackend::AlbumArtChanged, this, &AlbumCoverManager::CollectionAlbumArtChanged);
+  QObject::connect(&*collection_backend_, &CollectionBackend::SongsChanged, this, &AlbumCoverManager::CollectionSongsChanged);
 
   ui_->albums->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
   ui_->albums->verticalScrollBar()->setSingleStep(20);
@@ -541,6 +543,82 @@ void AlbumCoverManager::ListAlbums(QListWidgetItem *current) {
   }
 
   UpdateFilter();
+
+}
+
+// The songs still have the same cover when an embedded cover was replaced, or a cover file was overwritten, so the thumbnails are always loaded again.
+void AlbumCoverManager::CollectionAlbumArtChanged(const SongList &songs) {
+  UpdateAlbumArt(songs, true);
+}
+
+void AlbumCoverManager::CollectionSongsChanged(const SongList &songs) {
+  UpdateAlbumArt(songs, false);
+}
+
+// The covers can be changed while the window is open, like in the main window or the tag editor.
+// A cover being fetched for an album is no longer needed when the cover was changed, it would otherwise replace the new cover.
+void AlbumCoverManager::UpdateAlbumArt(const SongList &songs, const bool reload) {
+
+  if (ui_->albums->count() == 0) return;
+
+  QHash<QUrl, Song> songs_by_url;
+  songs_by_url.reserve(songs.count());
+  for (const Song &song : songs) {
+    songs_by_url.insert(song.url(), song);
+  }
+
+  QList<AlbumItem*> changed_album_items;
+  bool updated = false;
+  for (int i = 0; i < ui_->albums->count(); ++i) {
+    AlbumItem *album_item = static_cast<AlbumItem*>(ui_->albums->item(i));
+    // The cover listed for the album is the cover of its first song.
+    const QHash<QUrl, Song>::const_iterator it = songs_by_url.constFind(album_item->urls.constFirst());
+    if (it == songs_by_url.constEnd()) continue;
+    const Song &song = it.value();
+    // The song can have been moved to another album since the albums were listed.
+    if (song.album() != album_item->data(Role_Album).toString() || std::max(0, song.disc()) != std::max(0, album_item->data(Role_Disc).toInt())) continue;
+
+    if (SetAlbumArt(album_item, song)) {
+      changed_album_items << album_item;
+    }
+    else if (!reload) {
+      continue;
+    }
+    updated = true;
+
+    CancelAlbumCoverLoading(album_item);
+    if (song.art_embedded() || !song.art_automatic().isEmpty() || !song.art_manual().isEmpty()) {
+      album_item->setData(Role_CoverLoaded, false);
+      QueueAlbumCoverLoad(album_item);
+    }
+    else {
+      album_item->setData(Role_CoverLoaded, true);
+      album_item->setIcon(icon_nocover_item_);
+    }
+  }
+  if (!updated) return;
+
+  CancelFetching(changed_album_items);
+  UpdateFilter();
+
+}
+
+// Returns false when the album already has the same cover, like when the cover was changed here.
+bool AlbumCoverManager::SetAlbumArt(AlbumItem *album_item, const Song &song) {
+
+  if (album_item->data(Role_ArtEmbedded).toBool() == song.art_embedded() &&
+      album_item->data(Role_ArtAutomatic).toUrl() == song.art_automatic() &&
+      album_item->data(Role_ArtManual).toUrl() == song.art_manual() &&
+      album_item->data(Role_ArtUnset).toBool() == song.art_unset()) {
+    return false;
+  }
+
+  album_item->setData(Role_ArtEmbedded, song.art_embedded());
+  album_item->setData(Role_ArtAutomatic, song.art_automatic());
+  album_item->setData(Role_ArtManual, song.art_manual());
+  album_item->setData(Role_ArtUnset, song.art_unset());
+
+  return true;
 
 }
 
