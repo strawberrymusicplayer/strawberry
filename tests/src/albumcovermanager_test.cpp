@@ -48,6 +48,7 @@
 #include <QThread>
 #include <QTest>
 #include <QTemporaryDir>
+#include <QDialog>
 #include <QDialogButtonBox>
 #include <QMessageBox>
 #include <QTimer>
@@ -129,6 +130,10 @@ class AlbumCoverManagerTest : public ::testing::Test {
 
   qsizetype PendingThumbnailLoads() const { return cover_manager_->cover_loading_pending_.count(); }
   qsizetype RunningThumbnailLoads() const { return cover_manager_->cover_loading_tasks_.count(); }
+
+  void ExportCovers() { cover_manager_->ExportCovers(); }
+  QPushButton *ExportButton() const { return cover_manager_->findChild<QPushButton*>(u"export_covers"_s); }
+  QPushButton *FetchButton() const { return cover_manager_->findChild<QPushButton*>(u"button_fetch"_s); }
 
   void ClickAbort() { cover_manager_->abort_progress_->click(); }
 
@@ -335,6 +340,38 @@ TEST_F(AlbumCoverManagerTest, FetchingAfterAbortCountsOnlyNewCovers) {
   FetchSingleCover();
   EXPECT_EQ(1, ProgressMaximum());
   EXPECT_TRUE(StatusText().contains(u"out of 1"_s)) << StatusText().toStdString();
+
+}
+
+// Regression test: the buttons stayed disabled when there were no covers to export, until another artist was selected.
+TEST_F(AlbumCoverManagerTest, ExportWithoutCoversKeepsButtonsEnabled) {
+
+  // Accepts the export dialog, and closes the messages.
+  int messages = 0;
+  QTimer timer_accept;
+  QObject::connect(&timer_accept, &QTimer::timeout, &timer_accept, [&messages]() {
+    QDialog *dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    if (!dialog) return;
+    if (qobject_cast<QMessageBox*>(dialog)) ++messages;
+    dialog->accept();
+  });
+  timer_accept.start(10);
+
+  // Without cover providers the button to fetch covers is disabled.
+  FetchButton()->setEnabled(true);
+
+  AlbumItem *album_item = AddAlbum();
+  ExportCovers();
+  EXPECT_EQ(1, messages);
+  EXPECT_TRUE(ExportButton()->isEnabled());
+  EXPECT_TRUE(FetchButton()->isEnabled());
+
+  // The buttons are disabled while exporting, the cover file doesn't exist, so the cover is skipped.
+  album_item->setData(kRoleArtManual, QUrl::fromLocalFile(u"/covers/manual.jpg"_s));
+  ExportCovers();
+  EXPECT_FALSE(ExportButton()->isEnabled());
+  EXPECT_FALSE(FetchButton()->isEnabled());
+  EXPECT_TRUE(QTest::qWaitFor([this, &messages]() { return messages == 2 && ExportButton()->isEnabled(); }));
 
 }
 

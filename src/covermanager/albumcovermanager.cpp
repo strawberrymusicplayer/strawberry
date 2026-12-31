@@ -1160,8 +1160,6 @@ void AlbumCoverManager::ExportCovers() {
     return;
   }
 
-  DisableCoversButtons();
-
   cover_exporter_->SetDialogResult(result);
   cover_exporter_->SetCoverTypes(cover_types_);
 
@@ -1177,6 +1175,7 @@ void AlbumCoverManager::ExportCovers() {
   }
 
   if (cover_exporter_->request_count() > 0) {
+    DisableCoversButtons();
     progress_bar_->setMaximum(cover_exporter_->request_count());
     progress_bar_->show();
     abort_progress_->show();
