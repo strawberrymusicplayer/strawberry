@@ -183,6 +183,7 @@ class AlbumCoverManagerTest : public ::testing::Test {
     cover_manager_->AlbumCoverFetched(cover_manager_->cover_fetching_tasks_.firstKey(), result, statistics);
   }
   int ProgressMaximum() const { return cover_manager_->progress_bar_->maximum(); }
+  int ProgressValue() const { return cover_manager_->progress_bar_->value(); }
   QString StatusText() const { return cover_manager_->statusBar()->currentMessage(); }
 
   void StartThumbnailLoad(const quint64 id, AlbumItem *album_item) { cover_manager_->cover_loading_tasks_.insert(id, album_item); }
@@ -447,6 +448,41 @@ TEST_F(AlbumCoverManagerTest, ExportWithoutCoversKeepsButtonsEnabled) {
   EXPECT_FALSE(ExportButton()->isEnabled());
   EXPECT_FALSE(FetchButton()->isEnabled());
   EXPECT_TRUE(QTest::qWaitFor([this, &messages]() { return messages == 2 && ExportButton()->isEnabled(); }));
+
+}
+
+// Regression test: the progress of the export didn't include the skipped covers, and started with the progress of the last export.
+TEST_F(AlbumCoverManagerTest, ExportProgressIncludesSkippedCovers) {
+
+  // Accepts the export dialog, and closes the message when the export is finished.
+  int messages = 0;
+  int finished_progress = -1;
+  QTimer timer_accept;
+  QObject::connect(&timer_accept, &QTimer::timeout, &timer_accept, [this, &messages, &finished_progress]() {
+    QDialog *dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    if (!dialog) return;
+    if (qobject_cast<QMessageBox*>(dialog)) {
+      ++messages;
+      finished_progress = ProgressValue();
+    }
+    dialog->accept();
+  });
+  timer_accept.start(10);
+
+  // The cover files don't exist, so the covers are skipped.
+  for (int i = 0; i < 3; ++i) {
+    AddAlbum()->setData(kRoleArtManual, QUrl::fromLocalFile(u"/covers/manual.jpg"_s));
+  }
+
+  for (int i = 1; i <= 2; ++i) {
+    SCOPED_TRACE(i);
+    finished_progress = -1;
+    ExportCovers();
+    EXPECT_EQ(3, ProgressMaximum());
+    EXPECT_EQ(0, ProgressValue());
+    EXPECT_TRUE(QTest::qWaitFor([this, &messages, i]() { return messages == i && ExportButton()->isEnabled(); }));
+    EXPECT_EQ(3, finished_progress);
+  }
 
 }
 

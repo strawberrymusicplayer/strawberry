@@ -1213,6 +1213,7 @@ void AlbumCoverManager::ExportCovers() {
   if (cover_exporter_->request_count() > 0) {
     DisableCoversButtons();
     progress_bar_->setMaximum(cover_exporter_->request_count());
+    progress_bar_->setValue(0);
     progress_bar_->show();
     abort_progress_->show();
 
@@ -1229,7 +1230,7 @@ void AlbumCoverManager::ExportCovers() {
 
 void AlbumCoverManager::UpdateExportStatus(const int exported, const int skipped, const int max) {
 
-  progress_bar_->setValue(exported);
+  progress_bar_->setValue(exported + skipped);
 
   QString message = tr("Exported %1 covers out of %2 (%3 skipped)").arg(exported).arg(max).arg(skipped);
   statusBar()->showMessage(message);
