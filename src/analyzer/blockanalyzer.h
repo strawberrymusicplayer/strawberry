@@ -47,6 +47,8 @@ class BlockAnalyzer : public AnalyzerBase {
 
   static const char *kName;
 
+  void SetScaling(const bool scaling) override;
+
   static QColor FadeBarColor(const QColor &window_color);
 
   static QColor EnsureContrast(const QColor &bg, const QColor &fg, int amount = 150);
@@ -66,6 +68,7 @@ class BlockAnalyzer : public AnalyzerBase {
   QPixmap *bar() { return &barpixmap_; }
 
   int columns_, rows_;
+  int column_width_;
   int y_;
   QPixmap barpixmap_;
   QPixmap topbarpixmap_;

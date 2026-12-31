@@ -58,15 +58,15 @@ void BoomAnalyzer::DrawCanvas() {
   QPainter canvas_painter(&canvas_);
 
   int x = 0;
-  for (size_t i = 0; i < static_cast<size_t>(bands_); ++i, x += kColumnWidth + 1) {
+  for (size_t i = 0; i < static_cast<size_t>(bands_); ++i, x += column_width_ + 1) {
     int y = height() - static_cast<int>(bar_height_[i]);
     canvas_painter.drawPixmap(QPointF(x + 1, y), barPixmap_, PixmapRect(barPixmap_, 0, y, -1, -1));
     if (bar_height_[i] > 0) {
-      DrawPixelOutline(canvas_painter, x, y, kColumnWidth - 1, height() - y - 1, palette().color(QPalette::Active, QPalette::Highlight));
+      DrawPixelOutline(canvas_painter, x, y, column_width_ - 1, height() - y - 1, palette().color(QPalette::Active, QPalette::Highlight));
     }
 
     y = height() - static_cast<int>(peak_height_[i]);
-    DrawPixelLine(canvas_painter, x, x + kColumnWidth - 1, y, palette().color(QPalette::Midlight));
+    DrawPixelLine(canvas_painter, x, x + column_width_ - 1, y, palette().color(QPalette::Midlight));
   }
 
 }

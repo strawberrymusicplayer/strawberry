@@ -313,6 +313,12 @@ double AnalyzerBase::FrameStep() const {
 
 }
 
+// Returns the width of the columns without the space between them, they are wider when the maximum number of columns doesn't fill the width of the analyzer.
+// It's the same whole number of pixels for all columns, so there can be fewer columns than the maximum.
+int AnalyzerBase::ScaledColumnWidth(const int analyzer_width, const int column_width, const int max_columns) {
+  return std::max(column_width, ((analyzer_width + max_columns) / max_columns) - 1);
+}
+
 // Returns a pixmap with the size in device independent pixels and the device pixel ratio of the widget, so what's drawn on it is sharp on high DPI screens.
 QPixmap AnalyzerBase::CreatePixmap(const QSize &size) {
 

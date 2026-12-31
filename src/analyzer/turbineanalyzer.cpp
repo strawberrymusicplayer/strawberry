@@ -65,16 +65,16 @@ void TurbineAnalyzer::DrawCanvas() {
   const qreal mirrored_bar_y = barPixmap_.deviceIndependentSize().height() - hd2;
 
   int x = 0;
-  for (size_t i = 0; i < static_cast<size_t>(bands_); ++i, x += kColumnWidth + 1) {
+  for (size_t i = 0; i < static_cast<size_t>(bands_); ++i, x += column_width_ + 1) {
     const int bar_height = static_cast<int>(bar_height_[i]);
     const int y = hd2 - bar_height;
     if (bar_height > 0) {
       canvas_painter.drawPixmap(QPointF(x + 1, y), barPixmap_, PixmapRect(barPixmap_, 0, y, -1, bar_height));
       canvas_painter.drawPixmap(QPointF(x + 1, hd2), mirrored_bar_pixmap, PixmapRect(mirrored_bar_pixmap, 0, mirrored_bar_y, -1, bar_height));
-      DrawPixelOutline(canvas_painter, x, y, kColumnWidth - 1, bar_height * 2 - 1, palette().color(QPalette::Active, QPalette::Highlight));
+      DrawPixelOutline(canvas_painter, x, y, column_width_ - 1, bar_height * 2 - 1, palette().color(QPalette::Active, QPalette::Highlight));
     }
 
-    const int x2 = x + kColumnWidth - 1;
+    const int x2 = x + column_width_ - 1;
     const int peak_height = static_cast<int>(peak_height_[i]);
     const QColor peak_color = palette().color(QPalette::Midlight);
     DrawPixelLine(canvas_painter, x, x2, hd2 - peak_height, peak_color);

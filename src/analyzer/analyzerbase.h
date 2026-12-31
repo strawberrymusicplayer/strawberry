@@ -64,6 +64,7 @@ class AnalyzerBase : public QWidget {
   void ChangeTimeout(const int timeout);
 
   virtual void framerateChanged() {}
+  virtual void SetScaling(const bool scaling) { Q_UNUSED(scaling) }
   virtual void paletteChange() {}
 
  protected:
@@ -96,6 +97,8 @@ class AnalyzerBase : public QWidget {
   void interpolate(const Scope &in_scope, Scope &out_scope);
 
   double FrameStep() const;
+
+  static int ScaledColumnWidth(const int analyzer_width, const int column_width, const int max_columns);
 
  protected:
   QBasicTimer timer_;

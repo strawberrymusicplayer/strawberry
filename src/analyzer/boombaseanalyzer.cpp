@@ -47,6 +47,7 @@ const double BoomBaseAnalyzer::kPeakAcceleration = 1.103;
 BoomBaseAnalyzer::BoomBaseAnalyzer(QWidget *parent)
     : AnalyzerBase(parent, 9),
       bands_(0),
+      column_width_(kColumnWidth),
       scope_(kMinBandCount),
       F_(1.0),
       bar_height_(kMaxBandCount, 0),
@@ -55,8 +56,13 @@ BoomBaseAnalyzer::BoomBaseAnalyzer(QWidget *parent)
       barPixmap_(kColumnWidth, 50) {
 
   setMinimumWidth(kMinBandCount * (kColumnWidth + 1) - 1);
-  setMaximumWidth(kMaxBandCount * (kColumnWidth + 1) - 1);
+  BoomBaseAnalyzer::SetScaling(false);
 
+}
+
+// The columns are wider when the analyzer is wider than the maximum number of columns, so it only has a maximum width without scaling.
+void BoomBaseAnalyzer::SetScaling(const bool scaling) {
+  setMaximumWidth(scaling ? QWIDGETSIZE_MAX : kMaxBandCount * (kColumnWidth + 1) - 1);
 }
 
 void BoomBaseAnalyzer::resizeEvent(QResizeEvent *e) {
@@ -66,14 +72,15 @@ void BoomBaseAnalyzer::resizeEvent(QResizeEvent *e) {
   const int HEIGHT = height() - 2;
   const double h = 1.2 / HEIGHT;
 
-  bands_ = std::min(static_cast<int>(static_cast<double>(width() + 1) / (kColumnWidth + 1)) + 1, kMaxBandCount);
+  column_width_ = ScaledColumnWidth(width(), kColumnWidth, kMaxBandCount);
+  bands_ = std::min(static_cast<int>(static_cast<double>(width() + 1) / (column_width_ + 1)) + 1, kMaxBandCount);
   scope_.resize(static_cast<size_t>(bands_));
 
   F_ = static_cast<double>(HEIGHT) / (log10(256) * 1.1 /*<- max. amplitude*/);
 
   // The bars are filled down to the outline in the last row.
   const int bar_pixmap_height = height() - 1;
-  barPixmap_ = CreatePixmap(kColumnWidth - 2, bar_pixmap_height);
+  barPixmap_ = CreatePixmap(column_width_ - 2, bar_pixmap_height);
   canvas_ = CreatePixmap(size());
   canvas_.fill(palette().color(QPalette::Window));
 
@@ -82,7 +89,7 @@ void BoomBaseAnalyzer::resizeEvent(QResizeEvent *e) {
     const double F = static_cast<double>(y) * h;
 
     // A rectangle covers the row exactly, a line with a pen is centered on the edge of the row on high DPI screens, so it covers half of two rows.
-    p.fillRect(0, y, kColumnWidth - 2, 1, QColor(std::max(0, 255 - static_cast<int>(229.0 * F)), std::max(0, 255 - static_cast<int>(229.0 * F)), std::max(0, 255 - static_cast<int>(191.0 * F))));
+    p.fillRect(0, y, column_width_ - 2, 1, QColor(std::max(0, 255 - static_cast<int>(229.0 * F)), std::max(0, 255 - static_cast<int>(229.0 * F)), std::max(0, 255 - static_cast<int>(191.0 * F))));
   }
   p.end();
 
@@ -110,7 +117,13 @@ void BoomBaseAnalyzer::transform(Scope &s) {
   fht_->spectrum(s.data());
   fht_->scale(s.data(), 1.0F / 50);
 
-  s.resize(scope_.size() <= static_cast<quint64>(kMaxBandCount) / 2 ? kMaxBandCount / 2 : scope_.size());
+  // Scaled columns show the whole spectrum, with the highest value of those which share a column.
+  if (column_width_ > kColumnWidth) {
+    s.resize(static_cast<size_t>(kMaxBandCount));
+  }
+  else {
+    s.resize(scope_.size() <= static_cast<quint64>(kMaxBandCount) / 2 ? kMaxBandCount / 2 : scope_.size());
+  }
 
 }
 

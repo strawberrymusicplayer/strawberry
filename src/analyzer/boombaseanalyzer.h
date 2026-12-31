@@ -43,6 +43,8 @@ class BoomBaseAnalyzer : public AnalyzerBase {
  public:
   explicit BoomBaseAnalyzer(QWidget *parent);
 
+  void SetScaling(const bool scaling) override;
+
   void transform(Scope &s) override;
   void analyze(QPainter &p, const Scope &scope, const bool new_frame) override;
 
@@ -64,6 +66,7 @@ class BoomBaseAnalyzer : public AnalyzerBase {
   static const double kPeakAcceleration;
 
   int bands_;
+  int column_width_;
   Scope scope_;
 
   double F_;

@@ -53,6 +53,7 @@ BlockAnalyzer::BlockAnalyzer(QWidget *parent)
     : AnalyzerBase(parent, 9),
       columns_(0),
       rows_(0),
+      column_width_(kWidth),
       y_(0),
       barpixmap_(1, 1),
       topbarpixmap_(kWidth, kHeight),
@@ -64,11 +65,16 @@ BlockAnalyzer::BlockAnalyzer(QWidget *parent)
       step_(0) {
 
   setMinimumSize(kMinColumns * (kWidth + 1) - 1, kMinRows * (kHeight + 1) - 1);  // -1 is padding, no drawing takes place there
-  setMaximumWidth(kMaxColumns * (kWidth + 1) - 1);
+  BlockAnalyzer::SetScaling(false);
 
   // mxcl says null pixmaps cause crashes, so let's play it safe
   std::fill(fade_bars_.begin(), fade_bars_.end(), QPixmap(1, 1));
 
+}
+
+// The columns are wider when the analyzer is wider than the maximum number of columns, so it only has a maximum width without scaling.
+void BlockAnalyzer::SetScaling(const bool scaling) {
+  setMaximumWidth(scaling ? QWIDGETSIZE_MAX : kMaxColumns * (kWidth + 1) - 1);
 }
 
 void BlockAnalyzer::resizeEvent(QResizeEvent *e) {
@@ -79,10 +85,13 @@ void BlockAnalyzer::resizeEvent(QResizeEvent *e) {
   canvas_ = CreatePixmap(size());
 
   const int oldRows = rows_;
+  const int old_column_width = column_width_;
+
+  column_width_ = ScaledColumnWidth(width(), kWidth, kMaxColumns);
 
   // all is explained in analyze()..
   // +1 to counter -1 in maxSizes, trust me we need this!
-  columns_ = std::min(static_cast<int>(static_cast<double>(width() + 1) / (kWidth + 1)) + 1, kMaxColumns);
+  columns_ = std::min(static_cast<int>(static_cast<double>(width() + 1) / (column_width_ + 1)) + 1, kMaxColumns);
   rows_ = static_cast<int>(static_cast<double>(height() + 1) / (kHeight + 1));
 
   // this is the y-offset for drawing from the top of the widget
@@ -90,11 +99,11 @@ void BlockAnalyzer::resizeEvent(QResizeEvent *e) {
 
   scope_.resize(static_cast<size_t>(columns_));
 
-  if (rows_ != oldRows || barpixmap_.devicePixelRatio() != canvas_.devicePixelRatio()) {
-    barpixmap_ = CreatePixmap(kWidth, rows_ * (kHeight + 1));
-    topbarpixmap_ = CreatePixmap(kWidth, kHeight);
+  if (rows_ != oldRows || column_width_ != old_column_width || barpixmap_.devicePixelRatio() != canvas_.devicePixelRatio()) {
+    barpixmap_ = CreatePixmap(column_width_, rows_ * (kHeight + 1));
+    topbarpixmap_ = CreatePixmap(column_width_, kHeight);
 
-    std::fill(fade_bars_.begin(), fade_bars_.end(), CreatePixmap(kWidth, rows_ * (kHeight + 1)));
+    std::fill(fade_bars_.begin(), fade_bars_.end(), CreatePixmap(column_width_, rows_ * (kHeight + 1)));
 
     yscale_.resize(rows_ + 1);
 
@@ -154,7 +163,13 @@ void BlockAnalyzer::transform(Scope &s) {
   fht_->scale(s.data(), 1.0F / 20);
 
   // the second half is pretty dull, so only show it if the user has a large analyzer by setting to scope_.size() if large we prevent interpolation of large analyzers, this is good!
-  s.resize(scope_.size() <= kMaxColumns / 2 ? kMaxColumns / 2 : scope_.size());
+  // Scaled columns show the whole spectrum, with the highest value of those which share a column.
+  if (column_width_ > kWidth) {
+    s.resize(kMaxColumns);
+  }
+  else {
+    s.resize(scope_.size() <= kMaxColumns / 2 ? kMaxColumns / 2 : scope_.size());
+  }
 
 }
 
@@ -213,18 +228,18 @@ void BlockAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame) {
       fade_intensity_[x] = std::max(0.0, fade_intensity_.at(x) - fade_step);
       const int offset = static_cast<int>(fade_intensity_.at(x));
       const int y2 = y_ + (fade_pos_.value(x) * (kHeight + 1));
-      canvas_painter.drawPixmap(QPointF(static_cast<qreal>(x) * (kWidth + 1), y2), fade_bars_[offset], PixmapRect(fade_bars_[offset], 0, 0, kWidth, height() - y2));
+      canvas_painter.drawPixmap(QPointF(static_cast<qreal>(x) * (column_width_ + 1), y2), fade_bars_[offset], PixmapRect(fade_bars_[offset], 0, 0, column_width_, height() - y2));
     }
 
     if (fade_intensity_.at(x) <= 0) fade_pos_[x] = rows_;
 
     // REMEMBER: y is a number from 0 to rows_, 0 means all blocks are glowing, rows_ means none are
-    canvas_painter.drawPixmap(QPointF(static_cast<qreal>(x) * (kWidth + 1), static_cast<qreal>(y) * (kHeight + 1) + y_), *bar(), PixmapRect(*bar(), 0, static_cast<qreal>(y) * (kHeight + 1), -1, -1));
+    canvas_painter.drawPixmap(QPointF(static_cast<qreal>(x) * (column_width_ + 1), static_cast<qreal>(y) * (kHeight + 1) + y_), *bar(), PixmapRect(*bar(), 0, static_cast<qreal>(y) * (kHeight + 1), -1, -1));
   }
 
   // Only the columns which fit in the widget are drawn, store_ has room for the maximum number of columns.
   for (int x = 0; x < columns_; ++x) {
-    canvas_painter.drawPixmap(x * (kWidth + 1), static_cast<int>(store_[x]) * (kHeight + 1) + y_, topbarpixmap_);
+    canvas_painter.drawPixmap(x * (column_width_ + 1), static_cast<int>(store_[x]) * (kHeight + 1) + y_, topbarpixmap_);
   }
 
   p.drawPixmap(0, 0, canvas_);
@@ -396,7 +411,7 @@ void BlockAnalyzer::paletteChange() {
   QPainter p(bar());
   for (int y = 0; y < rows_; ++y) {
     // graduate the fg color
-    p.fillRect(0, y * (kHeight + 1), kWidth, kHeight, QColor(r + static_cast<int>(dr * y), g + static_cast<int>(dg * y), b + static_cast<int>(db * y)));
+    p.fillRect(0, y * (kHeight + 1), column_width_, kHeight, QColor(r + static_cast<int>(dr * y), g + static_cast<int>(dg * y), b + static_cast<int>(db * y)));
   }
 
   {
@@ -415,7 +430,7 @@ void BlockAnalyzer::paletteChange() {
       QPainter f(&fade_bars_[y]);
       for (int z = 0; z < rows_; ++z) {
         const double Y = 1.0 - (log10(kFadeSize - y) / log10(kFadeSize));
-        f.fillRect(0, z * (kHeight + 1), kWidth, kHeight, QColor(r2 + static_cast<int>(dr2 * Y), g2 + static_cast<int>(dg2 * Y), b2 + static_cast<int>(db2 * Y)));
+        f.fillRect(0, z * (kHeight + 1), column_width_, kHeight, QColor(r2 + static_cast<int>(dr2 * Y), g2 + static_cast<int>(dg2 * Y), b2 + static_cast<int>(db2 * Y)));
       }
     }
   }
@@ -442,7 +457,7 @@ void BlockAnalyzer::drawBackground() {
 
   for (int x = 0; x < columns_; ++x) {
     for (int y = 0; y < rows_; ++y) {
-      p.fillRect(x * (kWidth + 1), y * (kHeight + 1) + y_, kWidth, kHeight, bgdark);
+      p.fillRect(x * (column_width_ + 1), y * (kHeight + 1) + y_, column_width_, kHeight, bgdark);
     }
   }
 
