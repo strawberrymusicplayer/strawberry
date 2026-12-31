@@ -108,7 +108,8 @@ class AlbumCoverManagerTest : public ::testing::Test {
     collection_backend_ = make_shared<CollectionBackend>();
     collection_backend_->Init(database_, task_manager_, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
     albumcover_loader_ = make_shared<AlbumCoverLoader>(tagger_client_);
-    cover_manager_ = std::make_unique<AlbumCoverManager>(make_shared<NetworkAccessManager>(), collection_backend_, tagger_client_, albumcover_loader_, make_shared<CurrentAlbumCoverLoader>(albumcover_loader_), make_shared<CoverProviders>(), make_shared<StreamingServices>(), &mainwindow_);
+    current_albumcover_loader_ = make_shared<CurrentAlbumCoverLoader>(albumcover_loader_);
+    cover_manager_ = std::make_unique<AlbumCoverManager>(make_shared<NetworkAccessManager>(), collection_backend_, tagger_client_, albumcover_loader_, current_albumcover_loader_, make_shared<CoverProviders>(), make_shared<StreamingServices>(), &mainwindow_);
     cover_manager_->Init();
     // The default cover types.
     SetCoverTypes(AlbumCoverLoaderOptions::Types() << AlbumCoverLoaderOptions::Type::Unset << AlbumCoverLoaderOptions::Type::Embedded << AlbumCoverLoaderOptions::Type::Manual << AlbumCoverLoaderOptions::Type::Automatic);
@@ -117,6 +118,7 @@ class AlbumCoverManagerTest : public ::testing::Test {
   void TearDown() override {
     cover_manager_.reset();
     // Release the tag reader before stopping its thread, it's deleted with deleteLater() on its thread.
+    current_albumcover_loader_.reset();
     albumcover_loader_.reset();
     tagger_client_.reset();
     tagger_client_thread_->exit();
@@ -298,6 +300,17 @@ class AlbumCoverManagerTest : public ::testing::Test {
     }
     return false;
   }
+  void SaveFetchedCover(AlbumItem *album_item, const AlbumCoverImageResult &result) { cover_manager_->SaveAndSetCover(album_item, result); }
+  // Plays a song of the album created by SetAlbum().
+  void PlaySong(const QString &title, const QString &album, const QUrl &url, const bool compilation = false) {
+    Song song(Song::Source::Collection);
+    song.Init(title, u"Artist"_s, album, 1'000'000'000LL);
+    song.set_url(url);
+    song.set_compilation(compilation);
+    current_albumcover_loader_->LoadAlbumCover(song);
+  }
+  const Song &CurrentSong() const { return current_albumcover_loader_->last_song(); }
+  static void SetAlbumArtist(AlbumItem *album_item, const QString &album_artist) { album_item->setData(AlbumCoverManager::Role_AlbumArtist, album_artist); }
   static void SetAlbum(AlbumItem *album_item, const QString &album, const Song::FileType filetype, const QUrl &url) {
     album_item->setData(AlbumCoverManager::Role_AlbumArtist, u"Artist"_s);
     album_item->setData(AlbumCoverManager::Role_Album, album);
@@ -357,6 +370,7 @@ class AlbumCoverManagerTest : public ::testing::Test {
   SharedPtr<Database> database_;
   SharedPtr<CollectionBackend> collection_backend_;
   SharedPtr<AlbumCoverLoader> albumcover_loader_;
+  SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader_;
   std::unique_ptr<AlbumCoverManager> cover_manager_;
 };
 
@@ -2133,6 +2147,106 @@ TEST_F(AlbumCoverManagerTest, CoverIsSetForDisc) {
 
   QFile::remove(cover_url.toLocalFile());
   QFile::remove(first_cover_url.toLocalFile());
+
+}
+
+// Regression test: a cover chosen or fetched in the cover manager was not shown for the current song, except when it was chosen, and the current song was in the first file of the album.
+// The current song was replaced by the album then, so it lost its title.
+TEST_F(AlbumCoverManagerTest, NewCoverIsUsedForCurrentSong) {
+
+  const QUrl first_url = QUrl::fromLocalFile(u"/music/album/1.flac"_s);
+  const QUrl second_url = QUrl::fromLocalFile(u"/music/album/2.flac"_s);
+  AlbumItem *album_item = AddAlbum();
+  SetAlbum(album_item, u"Album"_s, Song::FileType::FLAC, first_url);
+  album_item->urls << second_url;
+  SetContextMenuItems(QList<QListWidgetItem*>() << album_item);
+
+  AlbumCoverImageResult cover = JpegCover();
+  cover.cover_url = QUrl::fromLocalFile(u"/covers/new.jpg"_s);
+
+  for (const QUrl &url : {first_url, second_url}) {
+    SCOPED_TRACE(url.toString().toStdString());
+
+    PlaySong(u"Title"_s, u"Album"_s, url);
+    SaveImageToAlbums(cover);
+    EXPECT_EQ(cover.cover_url, CurrentSong().art_manual());
+    EXPECT_EQ(url, CurrentSong().url());
+    EXPECT_EQ(u"Title"_s, CurrentSong().title());
+
+    UnsetCover();
+    EXPECT_TRUE(CurrentSong().art_unset());
+    EXPECT_TRUE(CurrentSong().art_manual().isEmpty());
+    EXPECT_EQ(u"Title"_s, CurrentSong().title());
+
+    SaveFetchedCover(album_item, cover);
+    EXPECT_FALSE(CurrentSong().art_unset());
+    EXPECT_EQ(cover.cover_url, CurrentSong().art_manual());
+    EXPECT_EQ(u"Title"_s, CurrentSong().title());
+  }
+
+  // The cover of a song from another album is not changed.
+  PlaySong(u"Title"_s, u"Other Album"_s, QUrl::fromLocalFile(u"/music/other/1.flac"_s));
+  SaveImageToAlbums(cover);
+  SaveFetchedCover(album_item, cover);
+  EXPECT_TRUE(CurrentSong().art_manual().isEmpty());
+
+}
+
+// Regression test: compilations are listed without an album artist, so changing the cover never changed it for the current song.
+TEST_F(AlbumCoverManagerTest, CoverOfCompilationIsUsedForCurrentSong) {
+
+  AlbumItem *album_item = AddAlbum();
+  SetAlbum(album_item, u"Compilation"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/music/compilation/1.flac"_s));
+  SetAlbumArtist(album_item, QString());
+  SetContextMenuItems(QList<QListWidgetItem*>() << album_item);
+
+  AlbumCoverImageResult cover = JpegCover();
+  cover.cover_url = QUrl::fromLocalFile(u"/covers/new.jpg"_s);
+  const QUrl url = QUrl::fromLocalFile(u"/music/compilation/2.flac"_s);
+
+  PlaySong(u"Title"_s, u"Compilation"_s, url, true);
+  SaveImageToAlbums(cover);
+  EXPECT_EQ(cover.cover_url, CurrentSong().art_manual());
+  UnsetCover();
+  EXPECT_TRUE(CurrentSong().art_unset());
+
+  // An album with the same name by an artist is another album.
+  PlaySong(u"Title"_s, u"Compilation"_s, url);
+  SaveImageToAlbums(cover);
+  EXPECT_TRUE(CurrentSong().art_manual().isEmpty());
+
+}
+
+// Regression test: a cover embedded in the files of the album was only shown for the current song when it was in the first file.
+TEST_F(AlbumCoverManagerTest, NewEmbeddedCoverIsUsedForCurrentSong) {
+
+  const QUrl first_url = QUrl::fromLocalFile(u"/music/album/1.flac"_s);
+  const QUrl second_url = QUrl::fromLocalFile(u"/music/album/2.flac"_s);
+  AlbumItem *album_item = AddAlbum();
+  SetAlbum(album_item, u"Album"_s, Song::FileType::FLAC, first_url);
+  album_item->urls << second_url;
+
+  // The cover is not used when it couldn't be saved to the file of the current song.
+  for (const bool success : {false, true}) {
+    SCOPED_TRACE(success);
+    PlaySong(u"Title"_s, u"Album"_s, second_url);
+    const quint64 id = StartEmbeddedCoverSave(album_item);
+    FinishEmbeddedCoverSave(id, first_url, true);
+    FinishEmbeddedCoverSave(id, second_url, success);
+    EXPECT_EQ(success, CurrentSong().art_embedded());
+    EXPECT_EQ(u"Title"_s, CurrentSong().title());
+  }
+
+  // The cover can't be embedded in songs from CUE sheets, so it's saved to a file, and the embedded cover is no longer used.
+  ASSERT_TRUE(CurrentSong().art_embedded());
+  album_item->setData(kRoleCuePath, u"/music/album/album.cue"_s);
+  SetSaveEmbeddedCover();
+  SetContextMenuItems(QList<QListWidgetItem*>() << album_item);
+  AlbumCoverImageResult cover = JpegCover();
+  cover.cover_url = QUrl::fromLocalFile(u"/covers/new.jpg"_s);
+  SaveImageToAlbums(cover);
+  EXPECT_FALSE(CurrentSong().art_embedded());
+  EXPECT_EQ(cover.cover_url, CurrentSong().art_manual());
 
 }
 

@@ -1300,8 +1300,8 @@ void AlbumCoverManager::SaveAndSetCover(AlbumItem *album_item, const AlbumCoverI
     Song song = AlbumItemAsSong(album_item);
     StopUsingEmbeddedCover(album_item, song);
 
-    // Save the image in the database
-    collection_backend_->UpdateManualAlbumArtAsync(albumartist, album, disc, cover_url);
+    // Save the image in the database, and show it for the current song
+    album_cover_choice_controller_->SaveArtManualToSong(song, cover_url);
 
     // Update the icon in our list
     UpdateCoverInList(album_item, cover_url);

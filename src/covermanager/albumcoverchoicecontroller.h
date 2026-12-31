@@ -174,6 +174,7 @@ class AlbumCoverChoiceController : public QWidget {
  private:
   static void UpdateManualArt(const SharedPtr<CollectionBackend> collection_backend, const Song &song, const QUrl &art_manual);
   static QString GetInitialPathForFileDialog(const Song &song, const QString &filename);
+  bool IsCoverOfCurrentSong(const Song &song) const;
   void LoadCurrentAlbumCover(const Song &song);
   void ClearDeletedAlbumCover(Song &song, const QList<QUrl> &urls, const QList<QUrl> &art_urls);
   bool SaveCoverDataToFile(const QString &filename, const QByteArray &image_data);

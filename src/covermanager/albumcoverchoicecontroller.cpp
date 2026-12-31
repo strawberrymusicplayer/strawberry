@@ -869,11 +869,17 @@ void AlbumCoverChoiceController::SaveArtEmbeddedToSong(Song &song, const bool ar
     }
   }
 
-  // The embedded cover is only removed when deleting the cover, which already reloads the current cover with the cover cleared or unset.
-  // The song here was copied before that, so reloading it would restore the deleted cover state.
-  if (art_embedded && song == current_albumcover_loader_->last_song()) {
-    current_albumcover_loader_->LoadAlbumCover(song);
+  // The current song can be another song in the files the cover was saved to.
+  // Only the embedded cover of the current song is changed, the song here was copied before the cover was saved, so its other cover state can be outdated, like when the cover was unset since then.
+  Song current_song = current_albumcover_loader_->last_song();
+  if (song != current_song && (song.source() != Song::Source::Collection || !current_song.is_valid() || current_song.source() != song.source() || !urls.contains(current_song.url()))) return;
+  // The cover is already reloaded when it was deleted.
+  if (!art_embedded && !current_song.art_embedded()) return;
+  current_song.set_art_embedded(art_embedded);
+  if (art_embedded) {
+    current_song.set_art_unset(false);
   }
+  current_albumcover_loader_->LoadAlbumCover(current_song);
 
 }
 
@@ -930,8 +936,11 @@ void AlbumCoverChoiceController::SaveArtManualToSong(Song &song, const QUrl &art
       break;
   }
 
-  if (song == current_albumcover_loader_->last_song()) {
-    current_albumcover_loader_->LoadAlbumCover(song);
+  if (IsCoverOfCurrentSong(song)) {
+    Song current_song = current_albumcover_loader_->last_song();
+    current_song.set_art_manual(art_manual);
+    current_song.set_art_unset(false);
+    current_albumcover_loader_->LoadAlbumCover(current_song);
   }
 
 }
@@ -989,24 +998,34 @@ void AlbumCoverChoiceController::UnsetAlbumCoverForSong(Song &song) {
 
 }
 
-void AlbumCoverChoiceController::LoadCurrentAlbumCover(const Song &song) {
+// Returns true when changing the cover of the song also changes the cover of the current song.
+// The cover is changed for the whole disc in the collection, so the current song can be another song from the disc, like when the cover is changed from the album cover manager.
+// Compilations are listed without an album artist in the album cover manager, the collection finds the songs by the album then.
+bool AlbumCoverChoiceController::IsCoverOfCurrentSong(const Song &song) const {
 
   const Song &current_song = current_albumcover_loader_->last_song();
+  if (song == current_song) return true;
 
-  if (song == current_song) {
-    current_albumcover_loader_->LoadAlbumCover(song);
-    return;
-  }
+  if (song.source() != Song::Source::Collection || !current_song.is_valid() || current_song.source() != song.source()) return false;
+  if (song.album().isEmpty() || current_song.album() != song.album() || !current_song.IsOnSameDisc(song)) return false;
 
-  // The cover is changed for the whole disc in the collection, so also reload it when another song from the disc is the current song, like when the cover is changed from the album cover manager.
-  if (song.source() == Song::Source::Collection && current_song.is_valid() && current_song.source() == song.source() && current_song.effective_albumartist() == song.effective_albumartist() && current_song.album() == song.album() && current_song.IsOnSameDisc(song)) {
-    Song album_song = current_song;
-    album_song.set_art_unset(song.art_unset());
-    album_song.set_art_embedded(song.art_embedded());
-    album_song.set_art_automatic(song.art_automatic());
-    album_song.set_art_manual(song.art_manual());
-    current_albumcover_loader_->LoadAlbumCover(album_song);
-  }
+  if (song.effective_albumartist().isEmpty()) return current_song.is_compilation() || current_song.effective_albumartist().isEmpty();
+
+  return current_song.effective_albumartist() == song.effective_albumartist();
+
+}
+
+// Only the cover of the current song is changed, the song can be an album from the album cover manager, which doesn't have the metadata of the current song.
+void AlbumCoverChoiceController::LoadCurrentAlbumCover(const Song &song) {
+
+  if (!IsCoverOfCurrentSong(song)) return;
+
+  Song current_song = current_albumcover_loader_->last_song();
+  current_song.set_art_unset(song.art_unset());
+  current_song.set_art_embedded(song.art_embedded());
+  current_song.set_art_automatic(song.art_automatic());
+  current_song.set_art_manual(song.art_manual());
+  current_albumcover_loader_->LoadAlbumCover(current_song);
 
 }
 
