@@ -508,8 +508,11 @@ void ContextView::Playing() {
 
 void ContextView::Paused() {
 
-  // The position does not change while paused, Playing() reschedules when playback resumes.
-  timer_synced_lyrics_->stop();
+  // The position does not change while paused, so the active line is only updated once, for example when a song starts paused, Playing() reschedules when playback resumes.
+  // Deferred like in Playing().
+  if (!synced_lyrics_lines_.isEmpty()) {
+    timer_synced_lyrics_->start(0);
+  }
 
 }
 
@@ -823,7 +826,8 @@ void ContextView::SetLyricsText() {
       SetSyncedLyricsText(synced_lyrics_provider);
       textedit_play_lyrics_->show();
     }
-    UpdateSyncedLyricsPosition();
+    // Deferred, when the song changes, the engine still has the previous song here, so the active line would be for the position in that song.
+    timer_synced_lyrics_->start(0);
     return;
   }
 
@@ -1079,7 +1083,7 @@ void ContextView::SetSyncedLyricsLineFormat(const qsizetype line, const bool act
 
 qint64 ContextView::SyncedLyricsPositionMsec() const {
 
-  return (player_ ? player_->engine()->position_nanosec() / kNsecPerMsec : 0) + synced_lyrics_offset_msec_;
+  return (player_ ? player_->PositionNanosec() / kNsecPerMsec : 0) + synced_lyrics_offset_msec_;
 
 }
 

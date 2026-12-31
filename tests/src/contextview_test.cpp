@@ -328,12 +328,14 @@ TEST_F(ContextViewTest, SavedSyncedLyricsOfCueTrackAreForTheTrack) {
     if (textedit->toPlainText().contains("Second"_L1)) textedit_lyrics = textedit;
   }
   ASSERT_NE(nullptr, textedit_lyrics);
+  EXPECT_TRUE(QTest::qWaitFor([textedit_lyrics]() { return !ActiveLyricsLines(textedit_lyrics).isEmpty(); }, 2000));
   EXPECT_EQ(QStringList() << u"First"_s, ActiveLyricsLines(textedit_lyrics));
 
   // Lyrics from the tags are for the whole media file.
   context_view_.Stopped();
   song.set_synced_lyrics_storage_type(Song::StorageType::Tag);
   context_view_.SongChanged(song);
+  EXPECT_TRUE(QTest::qWaitFor([textedit_lyrics]() { return !ActiveLyricsLines(textedit_lyrics).isEmpty(); }, 2000));
   EXPECT_EQ(QStringList() << u"Third"_s, ActiveLyricsLines(textedit_lyrics));
 
 }

@@ -37,6 +37,7 @@
 #include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QEvent>
+#include <QFont>
 #include <QHeaderView>
 #include <QImage>
 #include <QInputDevice>
@@ -52,9 +53,14 @@
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QString>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextBlock>
+#include <QTextCharFormat>
+#include <QTextDocument>
 #include <QTextEdit>
+#include <QTextFragment>
 #include <QThread>
 #include <QUndoStack>
 #include <QUrl>
@@ -104,6 +110,7 @@
 #endif
 
 using std::make_shared;
+using std::make_unique;
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
@@ -606,6 +613,125 @@ TEST_F(PlayerTest, SongIsEditableWhilePlayingALAC) {
     EXPECT_TRUE(popup_has_edit_lyrics());
   }
   EXPECT_EQ(1, lyrics_menus);
+
+}
+
+// Shows two songs with synchronized lyrics in the context, the engine is connected to the player by the tests.
+class PlayerSyncedLyricsTest : public PlayerTest {
+ protected:
+  // The first song is playing at 1:40, in its third line.
+  void PlayFirstSong(const QString &scheme) {
+
+    context_view_ = make_unique<ContextView>();
+    context_view_->Init(&collection_view_, &album_cover_choice_controller_, player_, make_shared<LyricsProviders>());
+    QObject::connect(&*playlist_manager_, &PlaylistManager::CurrentSongChanged, &*context_view_, &ContextView::SongChanged);
+    QObject::connect(&*player_, &Player::Playing, &*context_view_, &ContextView::Playing);
+    QObject::connect(&*player_, &Player::Paused, &*context_view_, &ContextView::Paused);
+    context_view_->resize(300, 500);
+    context_view_->show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&*context_view_));
+
+    PlaylistItemPtrList items;
+    for (int i = 1; i <= 2; ++i) {
+      Song song(Song::Source::Stream);
+      song.Init(u"Title %1"_s.arg(i), u"Artist"_s, u"Album"_s, 200 * kNsecPerSec);
+      song.set_url(QUrl(u"%1:song%2"_s.arg(scheme).arg(i)));
+      song.set_synced_lyrics(u"[00:05.00]Song %1 line 1\n[00:50.00]Song %1 line 2\n[01:30.00]Song %1 line 3\n[03:00.00]Song %1 line 4"_s.arg(i));
+      items << PlaylistItem::NewFromSong(song);
+    }
+    Playlist *playlist = playlist_manager_->active();
+    playlist->Clear();
+    playlist->InsertItems(items);
+
+    engine_ = UseTestEngine();
+    engine_->current_position_nanosec = 100 * kNsecPerSec;
+    engine_->current_length_nanosec = 200 * kNsecPerSec;
+    url_handler_.load_asynchronously = true;
+    player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::First, Playlist::AutoScroll::Never, false);
+    if (player_->is_current_track_loading()) LoadSucceeded(QUrl(u"test:song1"_s), QUrl(u"https://example.com/1"_s));
+    EngineStateChanged(EngineBase::State::Playing);
+    ASSERT_TRUE(WaitForActiveLine(u"Song 1 line 3"_s));
+
+  }
+
+  QStringList ActiveLines() const {
+
+    QStringList lines;
+    const QList<QTextEdit*> textedits = context_view_->findChildren<QTextEdit*>();
+    for (const QTextEdit *textedit : textedits) {
+      if (!textedit->toPlainText().contains("line 1"_L1)) continue;
+      for (QTextBlock block = textedit->document()->begin(); block.isValid(); block = block.next()) {
+        if (block.begin().fragment().charFormat().fontWeight() == QFont::Bold) lines << block.text();
+      }
+    }
+
+    return lines;
+
+  }
+
+  bool WaitForActiveLine(const QString &line) const {
+    return QTest::qWaitFor([this, &line]() { return ActiveLines() == QStringList(line); }, 2000);
+  }
+
+  // Checks that no line is active, longer than the interval for updating the line.
+  void ExpectNoActiveLine() const {
+
+    EXPECT_EQ(QStringList(), ActiveLines());
+    for (int i = 0; i < 40; ++i) {
+      QTest::qWait(10);
+      ASSERT_EQ(QStringList(), ActiveLines());
+    }
+
+  }
+
+  CollectionView collection_view_;
+  AlbumCoverChoiceController album_cover_choice_controller_;
+  std::unique_ptr<ContextView> context_view_;
+  SharedPtr<TestEngine> engine_;
+};
+
+// Regression test: the context gets the next song before the engine plays it, so a line of the next song was active for the position in the previous song.
+TEST_F(PlayerSyncedLyricsTest, NextSongHasNoActiveLineForPreviousSong) {
+
+  PlayFirstSong(u"file"_s);
+  if (HasFatalFailure()) return;
+
+  player_->PlayAt(1, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  engine_->current_position_nanosec = 0;
+  ExpectNoActiveLine();
+
+  engine_->current_position_nanosec = 60 * kNsecPerSec;
+  EXPECT_TRUE(WaitForActiveLine(u"Song 2 line 2"_s));
+
+}
+
+// Regression test: the engine has the previous song while the next song is loading, so the lines of the next song followed the previous song.
+TEST_F(PlayerSyncedLyricsTest, LoadingSongHasNoActiveLineForPreviousSong) {
+
+  PlayFirstSong(u"test"_s);
+  if (HasFatalFailure()) return;
+
+  player_->PlayAt(1, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  ASSERT_TRUE(player_->is_current_track_loading());
+  ExpectNoActiveLine();
+
+  LoadSucceeded(QUrl(u"test:song2"_s), QUrl(u"https://example.com/2"_s));
+  engine_->current_position_nanosec = 60 * kNsecPerSec;
+  EngineStateChanged(EngineBase::State::Playing);
+  EXPECT_TRUE(WaitForActiveLine(u"Song 2 line 2"_s));
+
+}
+
+// The engine can report that it's paused before the active line is updated for the next song.
+TEST_F(PlayerSyncedLyricsTest, SongStartedPausedHasActiveLine) {
+
+  PlayFirstSong(u"file"_s);
+  if (HasFatalFailure()) return;
+
+  player_->PlayAt(1, true, 60 * kNsecPerSec, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  engine_->current_position_nanosec = 60 * kNsecPerSec;
+  EngineStateChanged(EngineBase::State::Paused);
+  EXPECT_TRUE(WaitForActiveLine(u"Song 2 line 2"_s));
 
 }
 
