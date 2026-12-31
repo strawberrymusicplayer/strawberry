@@ -798,7 +798,8 @@ void ContextView::SetLyricsText() {
       lrc_lines = &*tag_lrc_lines;
       synced_lyrics = synced_lyrics_;
       // Lyrics from the tags of a CUE track are for the whole media file, while the position is relative to the start of the track.
-      synced_lyrics_offset_msec_ = song_playing_.beginning_nanosec() / kNsecPerMsec;
+      // Lyrics in the database are for the track itself, like the fetched lyrics which were saved there.
+      synced_lyrics_offset_msec_ = song_playing_.synced_lyrics_storage_type() == Song::StorageType::Database ? 0 : song_playing_.beginning_nanosec() / kNsecPerMsec;
     }
     else {
       const std::optional<Utilities::LRCLines> &fetched_lrc_lines = ParseSyncedLyrics(parsed_fetched_synced_lyrics_, fetched_synced_lyrics_);

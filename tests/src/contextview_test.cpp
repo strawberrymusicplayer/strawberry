@@ -32,6 +32,12 @@
 #include <QStackedWidget>
 #include <QLabel>
 #include <QTextEdit>
+#include <QTextBlock>
+#include <QTextDocument>
+#include <QTextFragment>
+#include <QFont>
+#include <QList>
+#include <QStringList>
 #include <QTranslator>
 #include <QCoreApplication>
 #include <QPixmap>
@@ -54,6 +60,7 @@
 #include "lyrics/lyricsfetcher.h"
 #include "lyrics/lyricssearchresult.h"
 #include "constants/contextsettings.h"
+#include "constants/timeconstants.h"
 #include "context/contextview.h"
 #include "context/contextalbum.h"
 
@@ -278,6 +285,56 @@ TEST_F(ContextViewTest, StoppedIsShownWhenFadeFinishes) {
 
   context_view_.Stopped();
   EXPECT_TRUE(QTest::qWaitFor([this, widget_stop]() { return widget_stacked_->currentWidget() == widget_stop; }, 5000));
+
+}
+
+// Returns the text of the lines marked as active in the synchronized lyrics.
+QStringList ActiveLyricsLines(const QTextEdit *textedit) {
+
+  QStringList lines;
+  for (QTextBlock block = textedit->document()->begin(); block.isValid(); block = block.next()) {
+    for (QTextBlock::iterator it = block.begin(); !it.atEnd(); ++it) {
+      if (it.fragment().charFormat().fontWeight() == QFont::Bold) {
+        lines << block.text();
+        break;
+      }
+    }
+  }
+
+  return lines;
+
+}
+
+// Regression test: fetched synchronized lyrics for a CUE track are for the track, but after they were saved to the database, they were used as lyrics for the whole media file, so the last line was active.
+TEST_F(ContextViewTest, SavedSyncedLyricsOfCueTrackAreForTheTrack) {
+
+  context_view_.resize(400, 700);
+  context_view_.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&context_view_));
+
+  // The track starts 60 seconds into the media file, the position in the track is 0 without a player.
+  Song song = SongWithUrl(u"file:///album.flac"_s);
+  song.set_cue_path(u"/album.cue"_s);
+  song.set_beginning_nanosec(60LL * kNsecPerSec);
+  song.set_end_nanosec(120LL * kNsecPerSec);
+  song.set_synced_lyrics(u"[00:00.00]First\n[00:30.00]Second\n[01:00.00]Third\n[01:30.00]Fourth"_s);
+
+  const QTextEdit *textedit_lyrics = nullptr;
+  const QList<QTextEdit*> textedits = context_view_.findChildren<QTextEdit*>();
+
+  song.set_synced_lyrics_storage_type(Song::StorageType::Database);
+  context_view_.SongChanged(song);
+  for (const QTextEdit *textedit : textedits) {
+    if (textedit->toPlainText().contains("Second"_L1)) textedit_lyrics = textedit;
+  }
+  ASSERT_NE(nullptr, textedit_lyrics);
+  EXPECT_EQ(QStringList() << u"First"_s, ActiveLyricsLines(textedit_lyrics));
+
+  // Lyrics from the tags are for the whole media file.
+  context_view_.Stopped();
+  song.set_synced_lyrics_storage_type(Song::StorageType::Tag);
+  context_view_.SongChanged(song);
+  EXPECT_EQ(QStringList() << u"Third"_s, ActiveLyricsLines(textedit_lyrics));
 
 }
 
