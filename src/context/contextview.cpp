@@ -535,6 +535,8 @@ void ContextView::ReloadSettings() {
   UpdateFonts();
   // Refresh the current line even when playback is paused or its timestamp has not changed.
   SetSyncedLyricsLineFormat(synced_lyrics_line_, true);
+  // Scrolling can still be waiting for the pause after scrolling manually when it's turned off.
+  if (!synced_lyrics_scroll_ && synced_lyrics_scroll) StopScrolling();
   // The active line can still be the same when scrolling was turned on.
   if (synced_lyrics_scroll_ && !synced_lyrics_scroll && (!player_ || player_->GetState() == EngineBase::State::Playing)) ScheduleScrollToSyncedLyricsLine();
 

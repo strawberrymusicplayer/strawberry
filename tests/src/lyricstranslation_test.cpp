@@ -853,10 +853,20 @@ TEST_F(ContextViewTranslationTest, ScrollsToCurrentLine) {
   QTest::qWait(600);
   EXPECT_LE(scrollbar->value(), value);
 
-  // Without the option it does not scroll.
-  scrollbar->setValue(scrollbar->minimum());
+  // Turning off the option stops the scrolling which was already scheduled.
+  context_view_->SongChanged(SongWithLyrics(QString(), synced_lyrics));
+  context_view_->Seeked(500000);
+  QTest::qWait(600);
+  // Another place than the line, so scrolling to it is noticed.
+  scrollbar->setValue(scrollbar->maximum());
+  context_view_->Seeked(1500000);
   SetContextSetting(ContextSettings::kSyncedLyricsScroll, false);
   context_view_->ReloadSettings();
+  QTest::qWait(600);
+  EXPECT_EQ(scrollbar->maximum(), scrollbar->value());
+
+  // Without the option it does not scroll.
+  scrollbar->setValue(scrollbar->minimum());
   context_view_->SongChanged(SongWithLyrics(QString(), synced_lyrics + u"[01:10.00]Hello"_s));
   context_view_->Seeked(30500000);
   QTest::qWait(600);
