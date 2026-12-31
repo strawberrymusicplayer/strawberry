@@ -424,13 +424,14 @@ void BlockAnalyzer::paletteChange() {
 
 }
 
+// The background is kept when the window is activated or deactivated, so the color of the active window is used, like for the bars.
 void BlockAnalyzer::drawBackground() {
 
   if (background_.isNull()) {
     return;
   }
 
-  const QColor bg = palette().color(QPalette::Window);
+  const QColor bg = palette().color(QPalette::Active, QPalette::Window);
   const QColor bgdark = bg.darker(112);
 
   background_.fill(bg);

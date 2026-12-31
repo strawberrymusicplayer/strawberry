@@ -58,7 +58,7 @@ void SonogramAnalyzer::resizeEvent(QResizeEvent *e) {
   const QPixmap previous_canvas = canvas_;
 
   if (!window_color_.isValid()) {
-    window_color_ = palette().color(QPalette::Window);
+    window_color_ = palette().color(QPalette::Active, QPalette::Window);
   }
 
   canvas_ = CreatePixmap(size());
@@ -73,10 +73,11 @@ void SonogramAnalyzer::resizeEvent(QResizeEvent *e) {
 }
 
 // The sonogram is kept, only the color of the background is replaced, the colors of the levels don't depend on the palette.
+// It's also kept when the window is activated or deactivated, so the color of the active window is used.
 void SonogramAnalyzer::paletteChange() {
 
   const QColor previous_window_color = window_color_;
-  window_color_ = palette().color(QPalette::Window);
+  window_color_ = palette().color(QPalette::Active, QPalette::Window);
 
   if (canvas_.isNull() || window_color_ == previous_window_color) return;
 
