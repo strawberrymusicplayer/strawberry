@@ -48,6 +48,9 @@
 #include <QColor>
 #include <QList>
 #include <QListWidgetItem>
+#include <QAbstractItemModel>
+#include <QItemSelectionModel>
+#include <QMimeData>
 #include <QSignalSpy>
 #include <QEvent>
 #include <QThread>
@@ -63,6 +66,7 @@
 #include "test_utils.h"
 
 #include "includes/shared_ptr.h"
+#include "includes/scoped_ptr.h"
 #include "constants/coverssettings.h"
 #include "core/settings.h"
 #include "core/database.h"
@@ -283,6 +287,21 @@ class AlbumCoverManagerTest : public ::testing::Test {
     });
     action->trigger();
     QObject::disconnect(connection);
+    titles.sort();
+    return titles.join(u", "_s);
+  }
+  // Returns the titles of the songs in the data for dragging the selected albums.
+  // The data is created in the same way as when dragging in icon mode, where Qt gets the albums from the selection model, which includes the hidden ones.
+  QString DraggedTitles() const {
+    const QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+    const ScopedPtr<QMimeData> data(albums->model()->mimeData(albums->selectionModel()->selectedIndexes()));
+    QStringList titles;
+    if (const SongMimeData *mimedata = qobject_cast<const SongMimeData*>(data.get())) {
+      for (const Song &song : mimedata->songs) {
+        titles << song.title();
+      }
+      EXPECT_EQ(mimedata->songs.count(), mimedata->urls().count());
+    }
     titles.sort();
     return titles.join(u", "_s);
   }
@@ -2082,6 +2101,44 @@ TEST_F(AlbumCoverManagerTest, SelectedAlbumsHiddenByFilterAreNotUsed) {
   // The albums are still selected when they are shown again.
   SetFilter(QString());
   EXPECT_EQ("First, Second, Third", TitlesAddedToPlaylist(AddToPlaylistAction()).toStdString());
+
+}
+
+// Regression test: albums stay selected when they are hidden by the filter, and dragging the selected albums also dragged the songs of the hidden albums.
+TEST_F(AlbumCoverManagerTest, SelectedAlbumsHiddenByFilterAreNotDragged) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  collection_backend_->AddDirectory(temp_dir.path());
+  SongList songs;
+  for (const QString &album : {u"First"_s, u"Second"_s, u"Third"_s}) {
+    Song song(Song::Source::Collection);
+    song.Init(album, u"Artist"_s, album, 1'000'000'000LL);
+    song.set_url(QUrl::fromLocalFile(temp_dir.filePath(album + u".flac"_s)));
+    song.set_directory_id(1);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(songs);
+
+  ShowWindow();
+  SelectArtist(0);
+  QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+  ASSERT_EQ(3, albums->count());
+  albums->selectAll();
+  EXPECT_EQ("First, Second, Third", DraggedTitles().toStdString());
+
+  SetFilter(u"second"_s);
+  EXPECT_EQ("Second", DraggedTitles().toStdString());
+
+  SetFilter(u"fourth"_s);
+  EXPECT_EQ("", DraggedTitles().toStdString());
+
+  // The albums are still selected when they are shown again.
+  SetFilter(QString());
+  EXPECT_EQ("First, Second, Third", DraggedTitles().toStdString());
 
 }
 
