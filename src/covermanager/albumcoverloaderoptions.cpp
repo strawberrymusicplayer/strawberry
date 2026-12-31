@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2023, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,6 +19,7 @@
 
 #include "albumcoverloaderoptions.h"
 
+#include <QStringList>
 #include <QSettings>
 
 #include "core/settings.h"
@@ -32,14 +33,18 @@ AlbumCoverLoaderOptions::AlbumCoverLoaderOptions(const Options _options, const Q
       device_pixel_ratio(_device_pixel_ratio),
       types(_types) {}
 
+// The cover types in the order they are used when the user has not changed it, a cover set by the user is used before a cover in the files.
+QStringList AlbumCoverLoaderOptions::DefaultTypes() {
+  return QStringList() << u"art_unset"_s << u"art_manual"_s << u"art_automatic"_s << u"art_embedded"_s;
+}
+
 AlbumCoverLoaderOptions::Types AlbumCoverLoaderOptions::LoadTypes() {
 
   Types cover_types;
 
   Settings s;
   s.beginGroup(CoversSettings::kSettingsGroup);
-  const QStringList all_cover_types = QStringList() << u"art_unset"_s << u"art_embedded"_s << u"art_manual"_s << u"art_automatic"_s;
-  const QStringList cover_types_strlist = s.value(CoversSettings::kTypes, all_cover_types).toStringList();
+  const QStringList cover_types_strlist = s.value(CoversSettings::kTypes, DefaultTypes()).toStringList();
   for (const QString &cover_type_str : cover_types_strlist) {
     if (cover_type_str == "art_unset"_L1) {
       cover_types << AlbumCoverLoaderOptions::Type::Unset;

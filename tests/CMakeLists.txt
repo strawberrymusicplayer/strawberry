@@ -229,6 +229,7 @@ add_test_file(src/collectionsettingspage_test.cpp true)
 add_test_file(src/backendsettingspage_test.cpp true)
 add_test_file(src/playlistsettingspage_test.cpp true)
 add_test_file(src/contextsettingspage_test.cpp true)
+add_test_file(src/coverssettingspage_test.cpp true)
 add_test_file(src/contextview_test.cpp true)
 if(HAVE_QPA_QPLATFORMNATIVEINTERFACE)
   # The screens of the offscreen platform are changed with the platform native interface.
