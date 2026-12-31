@@ -145,6 +145,9 @@ class AlbumCoverManager : public QMainWindow {
   void LoadGeometry();
   void SaveSettings();
 
+  bool ConfirmStop(const QString &text);
+  void ListAlbums(QListWidgetItem *current);
+
   QString InitialPathForOpenCoverDialog(const QString &path_automatic, const QString &first_file_name) const;
 
   QList<QListWidgetItem*> SelectedAlbumItems() const;
@@ -182,6 +185,7 @@ class AlbumCoverManager : public QMainWindow {
 
  private Q_SLOTS:
   void ArtistChanged(QListWidgetItem *current);
+  void ConfirmArtistChange();
   void LoadAlbumCovers();
   void AlbumCoverLoaded(const quint64 id, const AlbumCoverLoaderResult &result);
   void UpdateFilter();
@@ -268,6 +272,8 @@ class AlbumCoverManager : public QMainWindow {
   quint64 next_cover_save_id_;
 
   QListWidgetItem *all_artists_;
+  QListWidgetItem *listed_artist_;
+  bool artist_change_pending_;
 
   AlbumCoverLoaderOptions::Types cover_types_;
 };

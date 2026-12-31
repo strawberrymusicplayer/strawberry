@@ -145,7 +145,9 @@ AlbumCoverManager::AlbumCoverManager(const SharedPtr<NetworkAccessManager> netwo
       jobs_(0),
       exiting_(false),
       next_cover_save_id_(0),
-      all_artists_(nullptr) {
+      all_artists_(nullptr),
+      listed_artist_(nullptr),
+      artist_change_pending_(false) {
 
   ui_->setupUi(this);
   ui_->albums->set_cover_manager(this);
@@ -302,18 +304,23 @@ void AlbumCoverManager::showEvent(QShowEvent *e) {
 
 }
 
-// Pressing Escape or closing the question continues fetching covers, otherwise the abort button would be used, since it's the only button with the reject role.
+// Asks whether to stop fetching or exporting covers.
+// Pressing Escape or closing the question continues, otherwise the abort button would be used, since it's the only button with the reject role.
+bool AlbumCoverManager::ConfirmStop(const QString &text) {
+
+  ScopedPtr<QMessageBox> message_box(new QMessageBox(QMessageBox::Question, tr("Really cancel?"), text, QMessageBox::Abort, this));
+  QPushButton *button_continue = message_box->addButton(tr("Don't stop!"), QMessageBox::AcceptRole);
+  message_box->setEscapeButton(button_continue);
+
+  return message_box->exec() == QMessageBox::Abort;
+
+}
+
 void AlbumCoverManager::closeEvent(QCloseEvent *e) {
 
-  if (!exiting_ && !cover_fetching_tasks_.isEmpty()) {
-    ScopedPtr<QMessageBox> message_box(new QMessageBox(QMessageBox::Question, tr("Really cancel?"), tr("Closing this window will stop searching for album covers."), QMessageBox::Abort, this));
-    QPushButton *button_continue = message_box->addButton(tr("Don't stop!"), QMessageBox::AcceptRole);
-    message_box->setEscapeButton(button_continue);
-
-    if (message_box->exec() != QMessageBox::Abort) {
-      e->ignore();
-      return;
-    }
+  if (!exiting_ && !cover_fetching_tasks_.isEmpty() && !ConfirmStop(tr("Closing this window will stop searching for album covers."))) {
+    e->ignore();
+    return;
   }
 
   SaveSettings();
@@ -323,6 +330,7 @@ void AlbumCoverManager::closeEvent(QCloseEvent *e) {
 
   // The window is also closed when quitting, while a dialog for the albums of the context menu can still be answered, then nothing is done with the albums.
   context_menu_items_.clear();
+  listed_artist_ = nullptr;
   ui_->artists->clear();
   album_items_.clear();
   ui_->albums->clear();
@@ -414,6 +422,7 @@ void AlbumCoverManager::Reset() {
 
   EnableCoversButtons();
 
+  listed_artist_ = nullptr;
   ui_->artists->clear();
   all_artists_ = new QListWidgetItem(all_artists_icon_, tr("All artists"), ui_->artists, All_Artists);
   new AlbumItem(artist_icon_, tr("Various artists"), ui_->artists, Various_Artists);
@@ -439,9 +448,47 @@ void AlbumCoverManager::DisableCoversButtons() {
   ui_->export_covers->setEnabled(false);
 }
 
+// Fetching and exporting covers is stopped when the albums of another artist are listed, so the user is asked first.
+// The question is shown from the event loop, since the artist list is still handling the mouse or key press here, and would select the new artist after the previous artist was selected again.
 void AlbumCoverManager::ArtistChanged(QListWidgetItem *current) {
 
-  if (!current) return;
+  if (!current || current == listed_artist_) return;
+
+  // The buttons are disabled while fetching or exporting covers.
+  if (ui_->export_covers->isEnabled()) {
+    ListAlbums(current);
+  }
+  else if (!artist_change_pending_) {
+    artist_change_pending_ = true;
+    QMetaObject::invokeMethod(this, &AlbumCoverManager::ConfirmArtistChange, Qt::QueuedConnection);
+  }
+
+}
+
+// The covers can be finished before or while the user is asked, and the window can be closed while the user is asked, when the application is exiting.
+void AlbumCoverManager::ConfirmArtistChange() {
+
+  bool change_artist = true;
+  if (ui_->artists->currentItem() && ui_->artists->currentItem() != listed_artist_ && !ui_->export_covers->isEnabled()) {
+    change_artist = ConfirmStop(cover_fetching_tasks_.isEmpty() ? tr("Selecting another artist will stop exporting album covers.") : tr("Selecting another artist will stop searching for album covers."));
+  }
+  artist_change_pending_ = false;
+
+  QListWidgetItem *current = ui_->artists->currentItem();
+  if (!current || current == listed_artist_) return;
+
+  if (change_artist) {
+    ListAlbums(current);
+  }
+  else {
+    ui_->artists->setCurrentItem(listed_artist_);
+  }
+
+}
+
+void AlbumCoverManager::ListAlbums(QListWidgetItem *current) {
+
+  listed_artist_ = current;
 
   album_items_.clear();
   ui_->albums->clear();

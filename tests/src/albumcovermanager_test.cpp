@@ -206,6 +206,8 @@ class AlbumCoverManagerTest : public ::testing::Test {
     cover_manager_->AlbumCoverLoaded(id, AlbumCoverLoaderResult(true, AlbumCoverLoaderResult::Type::Manual, AlbumCoverImageResult(), image));
   }
 
+  void ConfirmArtistChange() { cover_manager_->ConfirmArtistChange(); }
+
   // Lists the albums of all artists.
   void ShowAllArtists() {
     cover_manager_->Reset();
@@ -2247,6 +2249,117 @@ TEST_F(AlbumCoverManagerTest, NewEmbeddedCoverIsUsedForCurrentSong) {
   SaveImageToAlbums(cover);
   EXPECT_FALSE(CurrentSong().art_embedded());
   EXPECT_EQ(cover.cover_url, CurrentSong().art_manual());
+
+}
+
+// Regression test: selecting another artist while fetching or exporting covers stopped it without asking.
+TEST_F(AlbumCoverManagerTest, SelectingArtistAsksBeforeStopping) {
+
+  // The first artist is selected when the window gets the focus.
+  ShowWindow();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&*cover_manager_));
+  QCoreApplication::processEvents();
+  QListWidget *artists = cover_manager_->findChild<QListWidget*>(u"artists"_s);
+  QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+  artists->setCurrentRow(0);
+  SetAlbum(AddAlbum(), u"Album 1"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/music/album1/song.flac"_s));
+
+  int asked = 0;
+  bool abort = false;
+  QTimer answer_timer;
+  QObject::connect(&answer_timer, &QTimer::timeout, &answer_timer, [&asked, &abort]() {
+    QMessageBox *message_box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    if (!message_box) return;
+    ++asked;
+    if (abort) {
+      message_box->button(QMessageBox::Abort)->click();
+    }
+    else {
+      QTest::keyClick(message_box, Qt::Key_Escape);
+    }
+  });
+  answer_timer.start(10);
+  const auto click_various_artists = [artists]() { QTest::mouseClick(artists->viewport(), Qt::LeftButton, Qt::NoModifier, artists->visualItemRect(artists->item(1)).center()); };
+
+  // Continuing selects the previous artist again, and keeps the albums.
+  StartExport();
+  click_various_artists();
+  EXPECT_EQ(1, artists->currentRow());
+  QCoreApplication::processEvents();
+  EXPECT_EQ(1, asked);
+  EXPECT_EQ(0, artists->currentRow());
+  EXPECT_TRUE(artists->item(0)->isSelected());
+  EXPECT_FALSE(artists->item(1)->isSelected());
+  EXPECT_EQ(1, albums->count());
+  EXPECT_FALSE(ExportButton()->isEnabled());
+
+  // The user is only asked once when the artist is changed again before the question is shown.
+  artists->setCurrentRow(1);
+  artists->setCurrentRow(0);
+  artists->setCurrentRow(1);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(2, asked);
+  EXPECT_EQ(0, artists->currentRow());
+
+  // The user is not asked when the previous artist is selected again.
+  artists->setCurrentRow(1);
+  artists->setCurrentRow(0);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(2, asked);
+  EXPECT_EQ(1, albums->count());
+
+  abort = true;
+  click_various_artists();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(3, asked);
+  EXPECT_EQ(1, artists->currentRow());
+  EXPECT_EQ(0, albums->count());
+  EXPECT_TRUE(ExportButton()->isEnabled());
+
+  // The user is not asked when nothing is stopped.
+  artists->setCurrentRow(0);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(3, asked);
+  EXPECT_EQ(0, artists->currentRow());
+
+  // Fetching covers is stopped too.
+  SetAlbum(AddAlbum(), u"Album 1"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/music/album1/song.flac"_s));
+  FetchAlbumCovers();
+  ASSERT_EQ(1, FetchingCovers());
+  artists->setCurrentRow(1);
+  EXPECT_EQ(1, FetchingCovers());
+  ConfirmArtistChange();
+  EXPECT_EQ(4, asked);
+  EXPECT_EQ(0, FetchingCovers());
+  EXPECT_EQ(0, albums->count());
+
+}
+
+// The window is closed while the user is asked when the application is exiting.
+TEST_F(AlbumCoverManagerTest, ExitWhileAskingToChangeArtist) {
+
+  ShowWindow();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&*cover_manager_));
+  QCoreApplication::processEvents();
+  QListWidget *artists = cover_manager_->findChild<QListWidget*>(u"artists"_s);
+  artists->setCurrentRow(0);
+  StartExport();
+
+  int asked = 0;
+  QTimer exit_timer;
+  QObject::connect(&exit_timer, &QTimer::timeout, &exit_timer, [this, &asked]() {
+    QMessageBox *message_box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    if (!message_box) return;
+    ++asked;
+    cover_manager_->Exit();
+    message_box->close();
+  });
+  exit_timer.start(10);
+  artists->setCurrentRow(1);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(1, asked);
+  EXPECT_FALSE(cover_manager_->isVisible());
+  EXPECT_EQ(0, artists->count());
 
 }
 
