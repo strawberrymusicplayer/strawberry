@@ -1224,6 +1224,88 @@ TEST_F(AlbumCoverManagerTest, DeleteCoverKeepsEmbeddedCoverInOtherFileType) {
 
 }
 
+// Regression test: the cover is changed for the whole album in the collection, but the album in another file type, which is listed as another album, still showed its old cover.
+TEST_F(AlbumCoverManagerTest, ChangedCoverIsShownForOtherFileType) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  collection_backend_->AddDirectory(temp_dir.path());
+  const QUrl old_cover_url = QUrl::fromLocalFile(temp_dir.filePath(u"old.jpg"_s));
+
+  // The other disc and the other album keep their cover.
+  struct TestSong {
+    QString name;
+    QString album;
+    int disc;
+  };
+  const QList<TestSong> test_songs = QList<TestSong>() << TestSong{u"1.flac"_s, u"Album"_s, 1} << TestSong{u"1.mp3"_s, u"Album"_s, 1} << TestSong{u"2.mp3"_s, u"Album"_s, 2} << TestSong{u"3.mp3"_s, u"Another Album"_s, 1};
+  SongList songs;
+  for (const TestSong &test_song : test_songs) {
+    Song song(Song::Source::Collection);
+    song.Init(test_song.name, u"Artist"_s, test_song.album, 1'000'000'000LL);
+    song.set_disc(test_song.disc);
+    song.set_url(QUrl::fromLocalFile(temp_dir.filePath(test_song.name)));
+    song.set_directory_id(1);
+    song.set_filetype(test_song.name.endsWith(u"flac"_s) ? Song::FileType::FLAC : Song::FileType::MPEG);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    song.set_art_automatic(old_cover_url);
+    song.set_art_manual(old_cover_url);
+    songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(songs);
+
+  ShowAllArtists();
+  QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+  ASSERT_EQ(songs.count(), albums->count());
+  QList<AlbumItem*> album_items;
+  for (const Song &song : std::as_const(songs)) {
+    for (int i = 0; i < albums->count(); ++i) {
+      AlbumItem *album_item = static_cast<AlbumItem*>(albums->item(i));
+      if (album_item->urls.constFirst() == song.url()) album_items << album_item;
+    }
+  }
+  ASSERT_EQ(songs.count(), album_items.count());
+  SetContextMenuItems(QList<QListWidgetItem*>() << album_items.first());
+
+  for (const QString &action : {u"unset"_s, u"clear"_s, u"new"_s}) {
+    SCOPED_TRACE(action.toStdString());
+    if (action == u"unset"_s) {
+      UnsetCover();
+    }
+    else if (action == u"new"_s) {
+      SaveImageToAlbums(JpegCover());
+    }
+    else {
+      ClearCover();
+    }
+    // The collection is updated from the event loop.
+    QTest::qWait(100);
+    for (qsizetype i = 0; i < songs.count(); ++i) {
+      SCOPED_TRACE(test_songs.at(i).name.toStdString());
+      const Song song = collection_backend_->GetSongsByUrl(songs.at(i).url()).value(0);
+      ASSERT_TRUE(song.is_valid());
+      const AlbumItem *album_item = album_items.at(i);
+      EXPECT_EQ(song.art_automatic(), album_item->data(kRoleArtAutomatic).toUrl());
+      EXPECT_EQ(song.art_manual(), album_item->data(kRoleArtManual).toUrl());
+      EXPECT_EQ(song.art_unset(), album_item->data(kRoleArtUnset).toBool());
+      if (i < 2) {
+        EXPECT_EQ(action == u"unset"_s, song.art_unset());
+        EXPECT_EQ(action == u"new"_s, !song.art_manual().isEmpty());
+        EXPECT_EQ(action == u"new"_s, ItemHasCover(album_item));
+      }
+      else {
+        EXPECT_EQ(old_cover_url, song.art_manual());
+      }
+    }
+  }
+
+  // The new cover is saved to the cache, which is also used by the other tests.
+  QFile::remove(album_items.first()->data(kRoleArtManual).toUrl().toLocalFile());
+
+}
+
 // Regression test: compilations are listed without an album artist, and searching for a cover and deleting the cover did nothing for them.
 TEST_F(AlbumCoverManagerTest, SearchAndDeleteCoverOfCompilation) {
 

@@ -812,11 +812,49 @@ void AlbumCoverManager::FetchSingleCover() {
 
 }
 
+// Returns all the items listed for the album, the album is listed once for each file type, and separately for CUE sheets, but the cover in the collection is changed for all of them.
+QList<AlbumItem*> AlbumCoverManager::ItemsOfSameAlbum(AlbumItem *album_item) const {
+
+  const Song song = AlbumItemAsSong(album_item);
+  if (song.album().isEmpty()) return QList<AlbumItem*>() << album_item;
+
+  QList<AlbumItem*> album_items;
+  for (int i = 0; i < ui_->albums->count(); ++i) {
+    AlbumItem *other_album_item = static_cast<AlbumItem*>(ui_->albums->item(i));
+    const Song other_song = AlbumItemAsSong(other_album_item);
+    if (other_song.effective_albumartist() == song.effective_albumartist() && other_song.album() == song.album() && other_song.IsOnSameDisc(song)) {
+      album_items << other_album_item;
+    }
+  }
+
+  return album_items;
+
+}
+
 void AlbumCoverManager::UpdateCoverInList(AlbumItem *album_item, const QUrl &cover_url) {
 
-  album_item->setData(Role_ArtManual, cover_url);
-  album_item->setData(Role_ArtUnset, false);
-  LoadAlbumCoverAsync(album_item);
+  const QList<AlbumItem*> album_items = ItemsOfSameAlbum(album_item);
+  for (AlbumItem *same_album_item : album_items) {
+    same_album_item->setData(Role_ArtManual, cover_url);
+    same_album_item->setData(Role_ArtUnset, false);
+    LoadAlbumCoverAsync(same_album_item);
+  }
+
+}
+
+void AlbumCoverManager::RemoveCoverInList(AlbumItem *album_item, const bool art_unset) {
+
+  const QList<AlbumItem*> album_items = ItemsOfSameAlbum(album_item);
+  for (AlbumItem *same_album_item : album_items) {
+    // The thumbnail of the removed cover could still be loading.
+    CancelAlbumCoverLoading(same_album_item);
+    same_album_item->setData(Role_CoverLoaded, true);
+    same_album_item->setIcon(icon_nocover_item_);
+    same_album_item->setData(Role_ArtEmbedded, false);
+    same_album_item->setData(Role_ArtAutomatic, QUrl());
+    same_album_item->setData(Role_ArtManual, QUrl());
+    same_album_item->setData(Role_ArtUnset, art_unset);
+  }
 
 }
 
@@ -962,14 +1000,7 @@ void AlbumCoverManager::UnsetCover() {
   // Force the 'none' cover on all of the selected items
   for (QListWidgetItem *list_widget_item : std::as_const(context_menu_items_)) {
     AlbumItem *album_item = static_cast<AlbumItem*>(list_widget_item);
-    // The thumbnail of the removed cover could still be loading.
-    CancelAlbumCoverLoading(album_item);
-    album_item->setData(Role_CoverLoaded, true);
-    album_item->setIcon(icon_nocover_item_);
-    album_item->setData(Role_ArtEmbedded, false);
-    album_item->setData(Role_ArtManual, QUrl());
-    album_item->setData(Role_ArtAutomatic, QUrl());
-    album_item->setData(Role_ArtUnset, true);
+    RemoveCoverInList(album_item, true);
 
     Song current_song = AlbumItemAsSong(album_item);
     album_cover_choice_controller_->UnsetAlbumCoverForSong(current_song);
@@ -986,14 +1017,7 @@ void AlbumCoverManager::ClearCover() {
   // Force the 'none' cover on all of the selected items
   for (QListWidgetItem *list_widget_item : std::as_const(context_menu_items_)) {
     AlbumItem *album_item = static_cast<AlbumItem*>(list_widget_item);
-    // The thumbnail of the removed cover could still be loading.
-    CancelAlbumCoverLoading(album_item);
-    album_item->setData(Role_CoverLoaded, true);
-    album_item->setIcon(icon_nocover_item_);
-    album_item->setData(Role_ArtEmbedded, false);
-    album_item->setData(Role_ArtAutomatic, QUrl());
-    album_item->setData(Role_ArtManual, QUrl());
-    album_item->setData(Role_ArtUnset, false);
+    RemoveCoverInList(album_item, false);
 
     Song current_song = AlbumItemAsSong(album_item);
     album_cover_choice_controller_->ClearAlbumCoverForSong(current_song);
@@ -1046,7 +1070,7 @@ void AlbumCoverManager::DeleteCover() {
     album_item->setData(Role_ArtEmbedded, false);
     album_item->setData(Role_ArtManual, QUrl());
     album_item->setData(Role_ArtAutomatic, QUrl());
-    ClearDeletedCoverFiles(songs.at(i));
+    ClearDeletedCoverFiles(album_item, songs.at(i));
   }
 
   UpdateFilter();
@@ -1054,21 +1078,19 @@ void AlbumCoverManager::DeleteCover() {
 }
 
 // The album in another file type is listed as another album, it keeps its embedded cover, but the cover files can be the same.
-void AlbumCoverManager::ClearDeletedCoverFiles(const Song &song) {
+void AlbumCoverManager::ClearDeletedCoverFiles(AlbumItem *album_item, const Song &song) {
 
   const QList<QUrl> art_urls = QList<QUrl>() << song.art_automatic() << song.art_manual();
-  for (int i = 0; i < ui_->albums->count(); ++i) {
-    AlbumItem *album_item = static_cast<AlbumItem*>(ui_->albums->item(i));
-    const Song album_song = AlbumItemAsSong(album_item);
-    if (album_song.effective_albumartist() != song.effective_albumartist() || album_song.album() != song.album() || !album_song.IsOnSameDisc(song)) continue;
+  const QList<AlbumItem*> album_items = ItemsOfSameAlbum(album_item);
+  for (AlbumItem *same_album_item : album_items) {
     bool cleared = false;
     for (const int role : {Role_ArtAutomatic, Role_ArtManual}) {
-      const QUrl art_url = album_item->data(role).toUrl();
+      const QUrl art_url = same_album_item->data(role).toUrl();
       if (art_url.isEmpty() || !art_urls.contains(art_url)) continue;
-      album_item->setData(role, QUrl());
+      same_album_item->setData(role, QUrl());
       cleared = true;
     }
-    if (cleared) LoadAlbumCoverAsync(album_item);
+    if (cleared) LoadAlbumCoverAsync(same_album_item);
   }
 
 }

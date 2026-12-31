@@ -166,6 +166,7 @@ class AlbumCoverManager : public QMainWindow {
   SongMimeData *GetMimeDataForAlbums(const QModelIndexList &indexes) const;
 
   bool ItemHasCover(const AlbumItem &album_item) const;
+  QList<AlbumItem*> ItemsOfSameAlbum(AlbumItem *album_item) const;
   bool SaveEmbeddedCover(const AlbumItem *album_item) const;
   void StopUsingEmbeddedCover(AlbumItem *album_item, Song &song);
 
@@ -193,7 +194,7 @@ class AlbumCoverManager : public QMainWindow {
   void UnsetCover();
   void ClearCover();
   void DeleteCover();
-  void ClearDeletedCoverFiles(const Song &song);
+  void ClearDeletedCoverFiles(AlbumItem *album_item, const Song &song);
   void ShowCover();
 
   void AlbumDoubleClicked(const QModelIndex &idx);
@@ -201,6 +202,7 @@ class AlbumCoverManager : public QMainWindow {
   void LoadSelectedToPlaylist();
 
   void UpdateCoverInList(AlbumItem *album_item, const QUrl &cover);
+  void RemoveCoverInList(AlbumItem *album_item, const bool art_unset);
   void UpdateExportStatus(const int exported, const int skipped, const int max);
 
   void SaveEmbeddedCoverToFiles(AlbumItem *album_item, const SaveTagCoverData &save_tag_cover_data, const bool art_embedded);
