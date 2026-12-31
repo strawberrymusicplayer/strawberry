@@ -1045,7 +1045,7 @@ QUrl AlbumCoverChoiceController::SaveCoverToFileAutomatic(const Song::Source sou
   // The cover is always saved as JPEG.
   QByteArray image_data = result.image_data;
   if (!result.is_jpeg()) {
-    image_data = ImageUtils::SaveImageToJpegData(result.image.isNull() ? QImage::fromData(result.image_data) : result.image);
+    image_data = ImageUtils::SaveImageToJpegData(result.image.isNull() ? QImage::fromData(result.image_data) : result.image, ImageUtils::kCoverJpegQuality);
     if (image_data.isEmpty()) {
       qLog(Error) << "Failed writing cover to file" << filepath;
       Q_EMIT Error(tr("Failed writing cover to file %1.").arg(filepath));
@@ -1077,7 +1077,7 @@ void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const Song &
 
   // Empty cover data removes the embedded cover, so a result with only an image, like an image dropped on the cover, is encoded first, otherwise the existing embedded covers would be removed instead.
   if (result.image_data.isEmpty() && !result.image.isNull()) {
-    const QByteArray image_data = ImageUtils::SaveImageToJpegData(result.image);
+    const QByteArray image_data = ImageUtils::SaveImageToJpegData(result.image, ImageUtils::kCoverJpegQuality);
     if (image_data.isEmpty()) {
       qLog(Error) << "Could not encode the cover image for" << song.url();
       return;

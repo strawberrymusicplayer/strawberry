@@ -1831,4 +1831,43 @@ TEST_F(AlbumCoverChoiceControllerTest, DroppedCoverFileIsAccepted) {
 
 }
 
+// Regression test: covers which aren't JPEG images were saved as JPEG with the default quality, which blurred text in strong colors.
+TEST_F(AlbumCoverChoiceControllerTest, CoverIsSavedAsJpegWithHighQuality) {
+
+  // Red lines on black, with the default quality they get dark, since the colors are blurred.
+  QImage image(64, 64, QImage::Format_RGB32);
+  image.fill(Qt::black);
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); x += 4) {
+      image.setPixel(x, y, qRgb(255, 0, 0));
+    }
+  }
+
+  AlbumCoverChoiceController controller;
+  controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader_, make_shared<CurrentAlbumCoverLoader>(albumcover_loader_), make_shared<CoverProviders>(), make_shared<StreamingServices>());
+
+  // The cover is saved in the cache.
+  const QString cover_filename = controller.SaveCoverToFileAutomatic(Song::Source::Collection, u"High Quality"_s, u"Album"_s, 1, QString(), QString(), AlbumCoverImageResult(image)).toLocalFile();
+  ASSERT_FALSE(cover_filename.isEmpty());
+  const QScopeGuard remove_cover([&cover_filename]() { QFile::remove(cover_filename); });
+  const QImage saved_image(cover_filename, "JPEG");
+  ASSERT_EQ(image.size(), saved_image.size());
+  EXPECT_GT(qRed(saved_image.pixel(32, 32)), 230);
+
+  // The cover is embedded.
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const QString filename = temp_dir.filePath(u"song.mp3"_s);
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.mp3"_s, filename));
+  ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+  Song song(Song::Source::LocalFile);
+  ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
+  controller.SaveCoverEmbeddedToCollectionSongs(song, AlbumCoverImageResult(image));
+  QImage embedded_image;
+  ASSERT_TRUE(WaitFor([this, &filename, &embedded_image]() { return tagger_client_->LoadCoverImageBlocking(filename, embedded_image).success() && !embedded_image.isNull(); }));
+  ASSERT_EQ(image.size(), embedded_image.size());
+  EXPECT_GT(qRed(embedded_image.pixel(32, 32)), 230);
+
+}
+
 }  // namespace

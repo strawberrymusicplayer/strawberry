@@ -111,7 +111,7 @@ TaggerResult TaggerBase::LoadAlbumCoverTagData(const QString &song_filename, con
       qLog(Error) << "Failed to load image from cover data for" << song_filename;
       return TaggerResult(TaggerResult::ErrorCode::CustomError, QObject::tr("Could not load cover image"));
     }
-    const QByteArray jpeg_data = ImageUtils::SaveImageToJpegData(cover_image);
+    const QByteArray jpeg_data = ImageUtils::SaveImageToJpegData(cover_image, ImageUtils::kCoverJpegQuality);
     if (jpeg_data.isEmpty()) {
       qLog(Error) << "Failed to convert cover to JPEG for" << song_filename;
       return TaggerResult(TaggerResult::ErrorCode::CustomError, QObject::tr("Could not convert cover image to JPEG"));

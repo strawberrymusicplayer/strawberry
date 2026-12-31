@@ -157,4 +157,25 @@ TEST(ImageUtilsTest, MimeTypeFromContentTypeIsSupportedImageType) {
 
 }
 
+// The colors of thin lines are kept with the quality used for covers.
+TEST(ImageUtilsTest, SaveImageToJpegDataUsesQuality) {
+
+  // Red lines on black, with the default quality they get dark, since the colors are blurred.
+  QImage image(64, 64, QImage::Format_RGB32);
+  image.fill(Qt::black);
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); x += 4) {
+      image.setPixel(x, y, qRgb(255, 0, 0));
+    }
+  }
+
+  const QImage default_image = QImage::fromData(ImageUtils::SaveImageToJpegData(image), "JPEG");
+  const QImage cover_image = QImage::fromData(ImageUtils::SaveImageToJpegData(image, ImageUtils::kCoverJpegQuality), "JPEG");
+  ASSERT_EQ(image.size(), default_image.size());
+  ASSERT_EQ(image.size(), cover_image.size());
+  EXPECT_LT(qRed(default_image.pixel(32, 32)), 200);
+  EXPECT_GT(qRed(cover_image.pixel(32, 32)), 230);
+
+}
+
 }  // namespace

@@ -36,10 +36,12 @@ class ImageUtils {
     Pad,
   };
 
+  static constexpr int kCoverJpegQuality = 95;
+
   static const QStringList &SupportedImageFormats();
   static bool IsSupportedImageType(const QString &type);
   static QImage RemoveTransparency(const QImage &image);
-  static QByteArray SaveImageToJpegData(const QImage &image);
+  static QByteArray SaveImageToJpegData(const QImage &image, const int quality = -1);
   static QByteArray FileToJpegData(const QString &filename);
   static QImage ScaleImage(const QImage &image, const QSize desired_size, const qreal device_pixel_ratio, const Padding padding);
   static QImage GenerateNoCoverImage(const QSize size, const qreal device_pixel_ratio);

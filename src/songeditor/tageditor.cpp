@@ -1160,7 +1160,7 @@ void TagEditor::Save() {
         }
         else if (!ref.cover_result_.image.isNull()) {
           // Empty cover data removes the embedded cover, so an image without its data, like an image dropped on the cover, is encoded, otherwise the existing embedded cover would be removed instead.
-          save_tag_cover_data.cover_data = ImageUtils::SaveImageToJpegData(ref.cover_result_.image);
+          save_tag_cover_data.cover_data = ImageUtils::SaveImageToJpegData(ref.cover_result_.image, ImageUtils::kCoverJpegQuality);
           save_tag_cover_data.cover_mimetype = u"image/jpeg"_s;
           if (save_tag_cover_data.cover_data.isEmpty()) {
             qLog(Error) << "Could not encode the cover image for" << ref.current_.url();

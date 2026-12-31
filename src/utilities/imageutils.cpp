@@ -101,7 +101,9 @@ QImage ImageUtils::RemoveTransparency(const QImage &image) {
 
 }
 
-QByteArray ImageUtils::SaveImageToJpegData(const QImage &image) {
+// The default quality is 75, covers set for songs are saved with kCoverJpegQuality instead.
+// Up to quality 90, Qt also saves the colors in half the resolution, which blurs text in strong colors.
+QByteArray ImageUtils::SaveImageToJpegData(const QImage &image, const int quality) {
 
   if (image.isNull()) return QByteArray();
 
@@ -110,7 +112,7 @@ QByteArray ImageUtils::SaveImageToJpegData(const QImage &image) {
   if (!buffer.open(QIODevice::WriteOnly)) return QByteArray();
 
   // The JPEG writer writes the data while encoding, so the start of the image can be written before it fails.
-  const bool success = RemoveTransparency(image).save(&buffer, "JPEG");
+  const bool success = RemoveTransparency(image).save(&buffer, "JPEG", quality);
   buffer.close();
   if (!success) {
     qLog(Error) << "Could not save image as JPEG";
