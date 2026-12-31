@@ -441,16 +441,16 @@ void DiscogsCoverProvider::HandleReleaseReply(QNetworkReply *reply, const int se
     }
     artist = object_artist["name"_L1].toString();
     ++i;
-    if (artist == search->artist) break;
+    if (artist.compare(search->artist, Qt::CaseInsensitive) == 0) break;
   }
 
   if (artist.isEmpty()) {
     return;
   }
-  if (i > 1 && artist != search->artist) artist = "Various artists"_L1;
+  if (i > 1 && artist.compare(search->artist, Qt::CaseInsensitive) != 0) artist = "Various artists"_L1;
 
   const QString album = json_object["title"_L1].toString();
-  if (artist != search->artist && album != search->album) {
+  if (artist.compare(search->artist, Qt::CaseInsensitive) != 0 && album.compare(search->album, Qt::CaseInsensitive) != 0) {
     return;
   }
 

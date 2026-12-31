@@ -211,6 +211,40 @@ TEST(CoverProviderCancelTest, DiscogsCanceledReleasesAreNotSent) {
 
 }
 
+// Regression test: the artist and album of a release were compared case sensitively, so a cover was dropped when both had different case, and a release by several artists was handled as a release by various artists.
+TEST(CoverProviderCancelTest, DiscogsReleaseWithDifferentCaseIsReported) {
+
+  SetCustomApiCredentials(u"Discogs"_s, QLatin1String(DiscogsSettings::kUseCustomApiCredentials), QLatin1String(DiscogsSettings::kClientId), QLatin1String(DiscogsSettings::kClientSecret));
+
+  SharedPtr<ControlledNetworkAccessManager> network = make_shared<ControlledNetworkAccessManager>();
+  DiscogsCoverProvider provider(network);
+  QSignalSpy results_spy(&provider, &CoverProvider::SearchResults);
+  QSignalSpy finished_spy(&provider, &CoverProvider::SearchFinished);
+
+  ASSERT_TRUE(provider.StartSearch(u"the artist"_s, u"the album"_s, QString(), 1));
+  ASSERT_TRUE(network->WaitForRequests(1));
+  network->FinishReply(0, R"({"results": [{"id": 101, "title": "The Artist - The Album", "resource_url": "https://api.discogs.com/masters/101"}, {"id": 102, "title": "The Artist - The Album", "resource_url": "https://api.discogs.com/masters/102"}, {"id": 103, "title": "The Album", "resource_url": "https://api.discogs.com/masters/103"}]})");
+
+  // A release by the artist, a release by the artist and another artist, and another release by another artist, which is not reported.
+  const QByteArray images = R"("images": [{"type": "primary", "resource_url": "https://localhost/1.jpg", "width": 600, "height": 600}])";
+  ASSERT_TRUE(network->WaitForRequests(2));
+  network->FinishReply(1, R"({"title": "The Album", "artists": [{"name": "The Artist"}], )" + images + "}");
+  ASSERT_TRUE(network->WaitForRequests(3));
+  network->FinishReply(2, R"({"title": "The Album", "artists": [{"name": "Another Artist"}, {"name": "The Artist"}], )" + images + "}");
+  ASSERT_TRUE(network->WaitForRequests(4));
+  network->FinishReply(3, R"({"title": "Another Album", "artists": [{"name": "Another Artist"}], )" + images + "}");
+
+  EXPECT_EQ(1, finished_spy.count());
+  ASSERT_EQ(2, results_spy.count());
+  for (const QList<QVariant> &arguments : std::as_const(results_spy)) {
+    const CoverProviderSearchResults results = arguments.value(1).value<CoverProviderSearchResults>();
+    ASSERT_EQ(1, results.count());
+    EXPECT_EQ(u"The Artist"_s, results.first().artist);
+    EXPECT_EQ(u"The Album"_s, results.first().album);
+  }
+
+}
+
 // Regression test: canceling a search did nothing, its request was still sent before the requests for the next searches.
 TEST(CoverProviderCancelTest, MusicbrainzCanceledSearchIsNotSent) {
 
