@@ -197,7 +197,7 @@ TEST(CoverProviderCancelTest, DiscogsCanceledReleasesAreNotSent) {
   ASSERT_TRUE(network->WaitForRequests(1));
   ASSERT_TRUE(provider.StartSearch(u"Next Artist"_s, u"Next Album"_s, QString(), 2));
 
-  // The search reply queues a release request for each release, they're sent before the next search.
+  // The search reply queues a release request for each release.
   network->FinishReply(0, R"({"results": [{"id": 101, "title": "Canceled Album", "resource_url": "https://api.discogs.com/masters/101"}, {"id": 102, "title": "Canceled Album", "resource_url": "https://api.discogs.com/masters/102"}]})");
   provider.CancelSearch(1);
 
@@ -208,6 +208,27 @@ TEST(CoverProviderCancelTest, DiscogsCanceledReleasesAreNotSent) {
   ASSERT_EQ(2, queries.count()) << network->Paths().join(u", "_s).toStdString();
   EXPECT_TRUE(queries.last().contains(u"next artist"_s)) << queries.last().toStdString();
   EXPECT_EQ(0, spy.count());
+
+}
+
+// Regression test: all releases of a search were requested before the next searches were sent, so when several covers were fetched, the other searches reached the time limit before they were sent.
+TEST(CoverProviderCancelTest, DiscogsSearchesTakeTurns) {
+
+  SetCustomApiCredentials(u"Discogs"_s, QLatin1String(DiscogsSettings::kUseCustomApiCredentials), QLatin1String(DiscogsSettings::kClientId), QLatin1String(DiscogsSettings::kClientSecret));
+
+  SharedPtr<ControlledNetworkAccessManager> network = make_shared<ControlledNetworkAccessManager>();
+  DiscogsCoverProvider provider(network);
+
+  ASSERT_TRUE(provider.StartSearch(u"Artist"_s, u"First"_s, QString(), 1));
+  ASSERT_TRUE(provider.StartSearch(u"Artist"_s, u"Second"_s, QString(), 2));
+  ASSERT_TRUE(network->WaitForRequests(1));
+  network->FinishReply(0, R"({"results": [{"id": 101, "title": "First", "resource_url": "https://api.discogs.com/masters/101"}, {"id": 102, "title": "First", "resource_url": "https://api.discogs.com/masters/102"}]})");
+  ASSERT_TRUE(network->WaitForRequests(2));
+  network->FinishReply(1, R"({"results": [{"id": 201, "title": "Second", "resource_url": "https://api.discogs.com/masters/201"}, {"id": 202, "title": "Second", "resource_url": "https://api.discogs.com/masters/202"}]})");
+  ASSERT_TRUE(QTest::qWaitFor([&network]() { return network->replies.count() == 6; }, 10000)) << network->Paths().join(u", "_s).toStdString();
+
+  const QStringList expected_paths = QStringList() << u"/database/search"_s << u"/database/search"_s << u"/masters/101"_s << u"/masters/201"_s << u"/masters/102"_s << u"/masters/202"_s;
+  EXPECT_EQ(expected_paths, network->Paths()) << network->Paths().join(u", "_s).toStdString();
 
 }
 

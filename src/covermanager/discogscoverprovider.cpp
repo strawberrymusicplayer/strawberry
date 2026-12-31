@@ -24,9 +24,11 @@
 
 #include <memory>
 #include <algorithm>
+#include <iterator>
 
 #include <QByteArray>
 #include <QVariant>
+#include <QQueue>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -176,15 +178,16 @@ void DiscogsCoverProvider::CancelSearch(const int id) {
 
 }
 
+// Only one request is sent each second, and the searches have a time limit, so all searches are sent before the releases, and the searches take turns sending the requests for their releases.
 void DiscogsCoverProvider::FlushRequests() {
-
-  if (!queue_release_requests_.isEmpty()) {
-    SendReleaseRequest(queue_release_requests_.dequeue());
-    return;
-  }
 
   if (!queue_search_requests_.isEmpty()) {
     SendSearchRequest(queue_search_requests_.dequeue());
+    return;
+  }
+
+  if (!queue_release_requests_.isEmpty()) {
+    SendReleaseRequest(TakeNextReleaseRequest());
     return;
   }
 
@@ -376,6 +379,17 @@ void DiscogsCoverProvider::StartReleaseRequest(SharedPtr<DiscogsCoverSearchConte
   if (!timer_flush_requests_->isActive()) {
     timer_flush_requests_->start();
   }
+
+}
+
+// Takes the request for the search which has sent the fewest release requests, the first releases are the best matches.
+DiscogsCoverProvider::DiscogsCoverReleaseContext DiscogsCoverProvider::TakeNextReleaseRequest() {
+
+  const QQueue<DiscogsCoverReleaseContext>::const_iterator it = std::min_element(queue_release_requests_.constBegin(), queue_release_requests_.constEnd(), [this](const DiscogsCoverReleaseContext &a, const DiscogsCoverReleaseContext &b) { return requests_search_.value(a.search_id)->release_requests_sent < requests_search_.value(b.search_id)->release_requests_sent; });
+  const DiscogsCoverReleaseContext release = queue_release_requests_.takeAt(std::distance(queue_release_requests_.constBegin(), it));
+  ++requests_search_.value(release.search_id)->release_requests_sent;
+
+  return release;
 
 }
 
