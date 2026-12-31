@@ -112,6 +112,7 @@ class ContextView : public QWidget {
   std::optional<qsizetype> SyncedLyricsLineAt(const QPoint position) const;
   void CancelLyricsClick();
   std::optional<quint64> SyncedLyricsSeekPosition(const qsizetype line) const;
+  void UpdateContentsMaximumWidth();
   void UpdateLyricsCursor(const QPoint position);
   void SeekToSyncedLyricsLine(const qsizetype line);
   void DisableSeekToLine();
