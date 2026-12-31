@@ -28,6 +28,10 @@
 #include <QListWidget>
 #include <QLabel>
 #include <QAction>
+#include <QCoreApplication>
+#include <QPoint>
+#include <QMenu>
+#include <QContextMenuEvent>
 #include <QPushButton>
 #include <QProgressBar>
 #include <QStatusBar>
@@ -73,6 +77,7 @@
 #include "covermanager/coversearchstatistics.h"
 #include "covermanager/currentalbumcoverloader.h"
 #include "covermanager/coverproviders.h"
+#include "covermanager/musicbrainzcoverprovider.h"
 #include "covermanager/albumcovermanager.h"
 #include "streaming/streamingservices.h"
 
@@ -130,6 +135,25 @@ class AlbumCoverManagerTest : public ::testing::Test {
 
   qsizetype PendingThumbnailLoads() const { return cover_manager_->cover_loading_pending_.count(); }
   qsizetype RunningThumbnailLoads() const { return cover_manager_->cover_loading_tasks_.count(); }
+
+  // Opens the context menu for the selected albums, returns true when the cover can be fetched from it.
+  bool CanFetchFromContextMenu() {
+    QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
+    QContextMenuEvent e(QPoint(0, 0), albums->mapToGlobal(QPoint(0, 0)));
+#else
+    QContextMenuEvent e(QContextMenuEvent::Mouse, QPoint(0, 0), albums->mapToGlobal(QPoint(0, 0)));
+#endif
+    QCoreApplication::sendEvent(albums, &e);
+    const bool can_fetch = cover_manager_->context_menu_->isVisible() && cover_manager_->context_menu_->actions().contains(FetchAction()) && FetchAction()->isEnabled();
+    cover_manager_->context_menu_->close();
+    return can_fetch;
+  }
+  QAction *FetchAction() const { return cover_manager_->findChild<QAction*>(u"action_fetch"_s); }
+  // The provider is only added, nothing is sent.
+  void AddCoverProvider() { cover_manager_->cover_providers_->AddProvider(new MusicbrainzCoverProvider(make_shared<NetworkAccessManager>(), &*cover_manager_->cover_providers_)); }
+  // Disables the buttons like when covers are exported.
+  void StartExport() { cover_manager_->DisableCoversButtons(); }
 
   void ExportCovers() { cover_manager_->ExportCovers(); }
   QPushButton *ExportButton() const { return cover_manager_->findChild<QPushButton*>(u"export_covers"_s); }
@@ -456,6 +480,31 @@ TEST_F(AlbumCoverManagerTest, FetchingSingleCoverWhileFetchingAddsToCount) {
   SetContextMenuItems(QList<QListWidgetItem*>() << album_item1);
   FetchSingleCover();
   EXPECT_EQ(3, ProgressMaximum());
+
+}
+
+// The covers of the selected albums can be fetched from the context menu, also while fetching covers, but not while exporting covers, since both use the progress bar.
+TEST_F(AlbumCoverManagerTest, FetchFromContextMenu) {
+
+  AlbumItem *album_item1 = AddAlbum();
+  AlbumItem *album_item2 = AddAlbum();
+  AddAlbum();
+  album_item1->setSelected(true);
+  album_item2->setSelected(true);
+
+  EXPECT_FALSE(CanFetchFromContextMenu());
+
+  // Only the covers of the selected albums are fetched, without providers no cover is found.
+  FetchAction()->setEnabled(true);
+  FetchAction()->trigger();
+  EXPECT_EQ(2, FetchingCovers());
+
+  AddCoverProvider();
+  EXPECT_TRUE(CanFetchFromContextMenu());
+  ClickAbort();
+  EXPECT_TRUE(CanFetchFromContextMenu());
+  StartExport();
+  EXPECT_FALSE(CanFetchFromContextMenu());
 
 }
 

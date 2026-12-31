@@ -65,7 +65,6 @@ class SongMimeData;
 class AlbumCoverExport;
 class AlbumCoverExporter;
 class AlbumCoverFetcher;
-class AlbumCoverSearcher;
 
 class Ui_CoverManager;
 
@@ -230,7 +229,6 @@ class AlbumCoverManager : public QMainWindow {
   QMap<quint64, AlbumItem*> cover_fetching_tasks_;
   CoverSearchStatistics fetch_statistics_;
 
-  AlbumCoverSearcher *cover_searcher_;
   AlbumCoverExport *cover_export_;
   AlbumCoverExporter *cover_exporter_;
 

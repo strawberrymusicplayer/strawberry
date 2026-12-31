@@ -85,7 +85,6 @@
 #include "collection/collectionmodel.h"
 #include "collection/collectionquery.h"
 #include "albumcovermanager.h"
-#include "albumcoversearcher.h"
 #include "albumcoverchoicecontroller.h"
 #include "albumcoverexport.h"
 #include "albumcoverexporter.h"
@@ -133,7 +132,6 @@ AlbumCoverManager::AlbumCoverManager(const SharedPtr<NetworkAccessManager> netwo
       filter_with_covers_(nullptr),
       filter_without_covers_(nullptr),
       cover_fetcher_(new AlbumCoverFetcher(cover_providers, network, this)),
-      cover_searcher_(nullptr),
       cover_export_(nullptr),
       cover_exporter_(new AlbumCoverExporter(tagger_client_, this)),
       artist_icon_(IconLoader::Load(u"folder-sound"_s)),
@@ -165,7 +163,6 @@ AlbumCoverManager::AlbumCoverManager(const SharedPtr<NetworkAccessManager> netwo
 
   album_cover_choice_controller_->Init(network, tagger_client, collection_backend, albumcover_loader, current_albumcover_loader, cover_providers, streaming_services);
 
-  cover_searcher_ = new AlbumCoverSearcher(icon_nocover_item_, albumcover_loader_, this);
   cover_export_ = new AlbumCoverExport(this);
 
   // Set up the status bar
@@ -228,6 +225,7 @@ void AlbumCoverManager::Init() {
   QObject::connect(cover_exporter_, &AlbumCoverExporter::AlbumCoversExportUpdate, this, &AlbumCoverManager::UpdateExportStatus);
 
   context_menu_->addActions(actions);
+  context_menu_->insertAction(album_cover_choice_controller_->search_for_cover_action(), ui_->action_fetch);
   context_menu_->addSeparator();
   context_menu_->addAction(ui_->action_load);
   context_menu_->addAction(ui_->action_add_to_playlist);
@@ -263,8 +261,6 @@ void AlbumCoverManager::Init() {
   s.endGroup();
 
   QObject::connect(&*albumcover_loader_, &AlbumCoverLoader::AlbumCoverLoaded, this, &AlbumCoverManager::AlbumCoverLoaded);
-
-  cover_searcher_->Init(cover_fetcher_);
 
   ui_->albums->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
   ui_->albums->verticalScrollBar()->setSingleStep(20);
@@ -725,6 +721,8 @@ bool AlbumCoverManager::eventFilter(QObject *obj, QEvent *e) {
     album_cover_choice_controller_->cover_from_file_action()->setEnabled(context_menu_items_.size() == 1);
     album_cover_choice_controller_->cover_from_url_action()->setEnabled(context_menu_items_.size() == 1);
     album_cover_choice_controller_->search_for_cover_action()->setEnabled(cover_providers_->HasAnyProviders());
+    // The buttons are disabled while exporting too, more covers can be fetched while fetching covers, but not while exporting.
+    ui_->action_fetch->setEnabled(cover_providers_->HasAnyProviders() && (ui_->export_covers->isEnabled() || !cover_fetching_tasks_.isEmpty()));
     album_cover_choice_controller_->unset_cover_action()->setEnabled(some_with_covers || some_clear);
     album_cover_choice_controller_->clear_cover_action()->setEnabled(some_with_covers || some_unset);
     album_cover_choice_controller_->delete_cover_action()->setEnabled(some_with_covers);
