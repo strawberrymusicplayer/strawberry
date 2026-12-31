@@ -30,10 +30,12 @@
 #include <QSize>
 #include <QString>
 #include <QImage>
+#include <QImageWriter>
 
 #include "core/logging.h"
 #include "core/song.h"
 #include "utilities/fileutils.h"
+#include "utilities/mimeutils.h"
 #include "tagger/taggerclient.h"
 #include "albumcoverloaderoptions.h"
 #include "albumcoverexport.h"
@@ -72,7 +74,9 @@ void CoverExportRunnable::run() {
 void CoverExportRunnable::ProcessAndExportCover() {
 
   QImage image;
+  QByteArray embedded_jpeg_data;
   QString extension;
+  QString cover_path;
 
   for (const AlbumCoverLoaderOptions::Type cover_type : std::as_const(cover_types_)) {
     switch (cover_type) {
@@ -84,25 +88,26 @@ void CoverExportRunnable::ProcessAndExportCover() {
         break;
       case AlbumCoverLoaderOptions::Type::Embedded:
         if (song_.art_embedded() && dialog_result_.export_embedded_) {
-          const TaggerResult result = tagger_client_->LoadCoverImageBlocking(song_.url().toLocalFile(), image);
-          if (result.success() && !image.isNull()) {
+          if (LoadEmbeddedCover(image, embedded_jpeg_data)) {
             extension = "jpg"_L1;
           }
         }
         break;
       case AlbumCoverLoaderOptions::Type::Manual:
         if (dialog_result_.export_downloaded_ && song_.art_manual_is_valid()) {
-          const QString cover_path = song_.art_manual().toLocalFile();
-          if (image.load(cover_path)) {
-            extension = cover_path.section(u'.', -1);
+          const QString filename = song_.art_manual().toLocalFile();
+          if (image.load(filename)) {
+            cover_path = filename;
+            extension = filename.section(u'.', -1);
           }
         }
         break;
       case AlbumCoverLoaderOptions::Type::Automatic:
         if (dialog_result_.export_downloaded_ && song_.art_automatic_is_valid()) {
-          const QString cover_path = song_.art_automatic().toLocalFile();
-          if (image.load(cover_path)) {
-            extension = cover_path.section(u'.', -1);
+          const QString filename = song_.art_automatic().toLocalFile();
+          if (image.load(filename)) {
+            cover_path = filename;
+            extension = filename.section(u'.', -1);
           }
         }
         break;
@@ -117,11 +122,15 @@ void CoverExportRunnable::ProcessAndExportCover() {
 
   // Rescale if necessary
   if (dialog_result_.IsSizeForced()) {
-    image = image.scaled(QSize(dialog_result_.width_, dialog_result_.height_), Qt::IgnoreAspectRatio);
+    image = image.scaled(QSize(dialog_result_.width_, dialog_result_.height_), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    // Some image formats can only be read, like GIF.
+    if (!QImageWriter::supportedImageFormats().contains(extension.toLower().toLatin1())) {
+      extension = "jpg"_L1;
+    }
   }
 
   QString cover_dir = song_.url().toLocalFile().section(u'/', 0, -2);
-  QString new_file = cover_dir + QLatin1Char('/') + dialog_result_.filename_ + QLatin1Char('.') + (song_.art_embedded() ? "jpg"_L1 : extension);
+  QString new_file = cover_dir + QLatin1Char('/') + dialog_result_.filename_ + QLatin1Char('.') + extension;
 
   // If the file exists, do not override!
   if (dialog_result_.overwrite_ == AlbumCoverExport::OverwriteMode::None && QFile::exists(new_file)) {
@@ -141,7 +150,19 @@ void CoverExportRunnable::ProcessAndExportCover() {
   }
 
   // The existing file is only replaced when the new one is written, so it's not lost if writing fails.
-  if (SaveImage(image, new_file)) {
+  // A cover which is not resized is exported unchanged, encoding it again can lose quality, or fail when the format can't be written.
+  bool success = false;
+  if (!dialog_result_.IsSizeForced() && !cover_path.isEmpty()) {
+    success = CopyCoverFile(cover_path, new_file);
+  }
+  else if (!dialog_result_.IsSizeForced() && !embedded_jpeg_data.isEmpty()) {
+    success = SaveImageData(embedded_jpeg_data, new_file);
+  }
+  else {
+    success = SaveImage(image, new_file);
+  }
+
+  if (success) {
     EmitCoverExported();
   }
   else {
@@ -154,6 +175,7 @@ void CoverExportRunnable::ProcessAndExportCover() {
 void CoverExportRunnable::ExportCover() {
 
   QImage image;
+  QByteArray embedded_jpeg_data;
   QString extension;
   QString cover_path;
   bool embedded_cover = false;
@@ -168,8 +190,7 @@ void CoverExportRunnable::ExportCover() {
         break;
       case AlbumCoverLoaderOptions::Type::Embedded:
         if (song_.art_embedded() && dialog_result_.export_embedded_) {
-          const TaggerResult result = tagger_client_->LoadCoverImageBlocking(song_.url().toLocalFile(), image);
-          if (result.success() && !image.isNull()) {
+          if (LoadEmbeddedCover(image, embedded_jpeg_data)) {
             embedded_cover = true;
             extension = "jpg"_L1;
           }
@@ -218,7 +239,7 @@ void CoverExportRunnable::ExportCover() {
 
   // The existing file is only replaced when the new one is written, so it's not lost if writing fails.
   if (embedded_cover) {
-    if (!SaveImage(image, new_file)) {
+    if (!(embedded_jpeg_data.isEmpty() ? SaveImage(image, new_file) : SaveImageData(embedded_jpeg_data, new_file))) {
       EmitCoverSkipped();
       return;
     }
@@ -232,6 +253,38 @@ void CoverExportRunnable::ExportCover() {
   }
 
   EmitCoverExported();
+
+}
+
+// The original data is only returned for JPEG covers, which are exported unchanged when not resized, since encoding them again loses quality.
+bool CoverExportRunnable::LoadEmbeddedCover(QImage &image, QByteArray &jpeg_data) const {
+
+  QByteArray image_data;
+  const TaggerResult result = tagger_client_->LoadCoverDataBlocking(song_.url().toLocalFile(), image_data);
+  if (!result.success() || !image.loadFromData(image_data)) return false;
+
+  if (Utilities::MimeTypeFromData(image_data) == "image/jpeg"_L1) {
+    jpeg_data = image_data;
+  }
+
+  return true;
+
+}
+
+bool CoverExportRunnable::SaveImageData(const QByteArray &image_data, const QString &filename) {
+
+  QSaveFile file(filename);
+  if (!file.open(QIODevice::WriteOnly)) {
+    qLog(Error) << "Failed to open" << filename << "for writing:" << file.errorString();
+    return false;
+  }
+
+  if (file.write(image_data) != image_data.size() || !file.commit()) {
+    qLog(Error) << "Failed to save cover to" << filename << file.errorString();
+    return false;
+  }
+
+  return true;
 
 }
 

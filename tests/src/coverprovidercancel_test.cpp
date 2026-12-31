@@ -197,7 +197,7 @@ TEST(CoverProviderCancelTest, DiscogsCanceledReleasesAreNotSent) {
   ASSERT_TRUE(network->WaitForRequests(1));
   ASSERT_TRUE(provider.StartSearch(u"Next Artist"_s, u"Next Album"_s, QString(), 2));
 
-  // The search reply queues a release request for each release, they're sent before the next search.
+  // The search reply queues a release request for each release.
   network->FinishReply(0, R"({"results": [{"id": 101, "title": "Canceled Album", "resource_url": "https://api.discogs.com/masters/101"}, {"id": 102, "title": "Canceled Album", "resource_url": "https://api.discogs.com/masters/102"}]})");
   provider.CancelSearch(1);
 
@@ -208,6 +208,61 @@ TEST(CoverProviderCancelTest, DiscogsCanceledReleasesAreNotSent) {
   ASSERT_EQ(2, queries.count()) << network->Paths().join(u", "_s).toStdString();
   EXPECT_TRUE(queries.last().contains(u"next artist"_s)) << queries.last().toStdString();
   EXPECT_EQ(0, spy.count());
+
+}
+
+// Regression test: all releases of a search were requested before the next searches were sent, so when several covers were fetched, the other searches reached the time limit before they were sent.
+TEST(CoverProviderCancelTest, DiscogsSearchesTakeTurns) {
+
+  SetCustomApiCredentials(u"Discogs"_s, QLatin1String(DiscogsSettings::kUseCustomApiCredentials), QLatin1String(DiscogsSettings::kClientId), QLatin1String(DiscogsSettings::kClientSecret));
+
+  SharedPtr<ControlledNetworkAccessManager> network = make_shared<ControlledNetworkAccessManager>();
+  DiscogsCoverProvider provider(network);
+
+  ASSERT_TRUE(provider.StartSearch(u"Artist"_s, u"First"_s, QString(), 1));
+  ASSERT_TRUE(provider.StartSearch(u"Artist"_s, u"Second"_s, QString(), 2));
+  ASSERT_TRUE(network->WaitForRequests(1));
+  network->FinishReply(0, R"({"results": [{"id": 101, "title": "First", "resource_url": "https://api.discogs.com/masters/101"}, {"id": 102, "title": "First", "resource_url": "https://api.discogs.com/masters/102"}]})");
+  ASSERT_TRUE(network->WaitForRequests(2));
+  network->FinishReply(1, R"({"results": [{"id": 201, "title": "Second", "resource_url": "https://api.discogs.com/masters/201"}, {"id": 202, "title": "Second", "resource_url": "https://api.discogs.com/masters/202"}]})");
+  ASSERT_TRUE(QTest::qWaitFor([&network]() { return network->replies.count() == 6; }, 10000)) << network->Paths().join(u", "_s).toStdString();
+
+  const QStringList expected_paths = QStringList() << u"/database/search"_s << u"/database/search"_s << u"/masters/101"_s << u"/masters/201"_s << u"/masters/102"_s << u"/masters/202"_s;
+  EXPECT_EQ(expected_paths, network->Paths()) << network->Paths().join(u", "_s).toStdString();
+
+}
+
+// Regression test: the artist and album of a release were compared case sensitively, so a cover was dropped when both had different case, and a release by several artists was handled as a release by various artists.
+TEST(CoverProviderCancelTest, DiscogsReleaseWithDifferentCaseIsReported) {
+
+  SetCustomApiCredentials(u"Discogs"_s, QLatin1String(DiscogsSettings::kUseCustomApiCredentials), QLatin1String(DiscogsSettings::kClientId), QLatin1String(DiscogsSettings::kClientSecret));
+
+  SharedPtr<ControlledNetworkAccessManager> network = make_shared<ControlledNetworkAccessManager>();
+  DiscogsCoverProvider provider(network);
+  QSignalSpy results_spy(&provider, &CoverProvider::SearchResults);
+  QSignalSpy finished_spy(&provider, &CoverProvider::SearchFinished);
+
+  ASSERT_TRUE(provider.StartSearch(u"the artist"_s, u"the album"_s, QString(), 1));
+  ASSERT_TRUE(network->WaitForRequests(1));
+  network->FinishReply(0, R"({"results": [{"id": 101, "title": "The Artist - The Album", "resource_url": "https://api.discogs.com/masters/101"}, {"id": 102, "title": "The Artist - The Album", "resource_url": "https://api.discogs.com/masters/102"}, {"id": 103, "title": "The Album", "resource_url": "https://api.discogs.com/masters/103"}]})");
+
+  // A release by the artist, a release by the artist and another artist, and another release by another artist, which is not reported.
+  const QByteArray images = R"("images": [{"type": "primary", "resource_url": "https://localhost/1.jpg", "width": 600, "height": 600}])";
+  ASSERT_TRUE(network->WaitForRequests(2));
+  network->FinishReply(1, R"({"title": "The Album", "artists": [{"name": "The Artist"}], )" + images + "}");
+  ASSERT_TRUE(network->WaitForRequests(3));
+  network->FinishReply(2, R"({"title": "The Album", "artists": [{"name": "Another Artist"}, {"name": "The Artist"}], )" + images + "}");
+  ASSERT_TRUE(network->WaitForRequests(4));
+  network->FinishReply(3, R"({"title": "Another Album", "artists": [{"name": "Another Artist"}], )" + images + "}");
+
+  EXPECT_EQ(1, finished_spy.count());
+  ASSERT_EQ(2, results_spy.count());
+  for (const QList<QVariant> &arguments : std::as_const(results_spy)) {
+    const CoverProviderSearchResults results = arguments.value(1).value<CoverProviderSearchResults>();
+    ASSERT_EQ(1, results.count());
+    EXPECT_EQ(u"The Artist"_s, results.first().artist);
+    EXPECT_EQ(u"The Album"_s, results.first().album);
+  }
 
 }
 
@@ -229,6 +284,21 @@ TEST(CoverProviderCancelTest, MusicbrainzCanceledSearchIsNotSent) {
   ASSERT_EQ(1, queries.count()) << queries.join(u", "_s).toStdString();
   EXPECT_TRUE(queries.first().contains(u"Next Artist"_s)) << queries.first().toStdString();
   EXPECT_EQ(0, spy.count());
+
+}
+
+// Regression test: a plus sign was sent as it is, which the server reads as a space, and a backslash wasn't escaped, so it could escape the quote after the text.
+TEST(CoverProviderCancelTest, MusicbrainzSearchIsEscaped) {
+
+  SharedPtr<ControlledNetworkAccessManager> network = make_shared<ControlledNetworkAccessManager>();
+  MusicbrainzCoverProvider provider(network);
+
+  ASSERT_TRUE(provider.StartSearch(u"A & \"B\""_s, u" + 100%25 \\ "_s, QString(), 1));
+  ASSERT_TRUE(network->WaitForRequests(1));
+
+  // The text is decoded like the server does, where a plus sign is a space.
+  const QString query = QUrlQuery(network->urls.first()).queryItemValue(u"query"_s, QUrl::FullyEncoded).replace(u'+', u' ');
+  EXPECT_EQ(u"release:\"+ 100%25 \\\\\" AND artist:\"A & \\\"B\\\"\""_s, QUrl::fromPercentEncoding(query.toLatin1()));
 
 }
 
@@ -532,6 +602,59 @@ TEST_F(OpenTidalCoverProviderCancelTest, AlbumCoverReplyAfterCancelAddsNoRequest
 
 }
 
+// Regression test: the results were only reported when the search finished, so they were lost when the search reached the time limit.
+TEST_F(OpenTidalCoverProviderCancelTest, ResultsAreReportedBeforeSearchIsFinished) {
+
+  QSignalSpy results_spy(&*provider_, &CoverProvider::SearchResults);
+  QSignalSpy finished_spy(&*provider_, &CoverProvider::SearchFinished);
+
+  ASSERT_TRUE(provider_->StartSearch(u"Artist"_s, u"Album"_s, QString(), 1));
+  ASSERT_TRUE(network_->WaitForRequests(1));
+  network_->FinishReply(0, R"({"included": [{"id": "100", "type": "albums", "attributes": {"title": "Album"}}, {"id": "101", "type": "albums", "attributes": {"title": "Other"}}]})");
+  ASSERT_TRUE(network_->WaitForRequests(2));
+  network_->FinishReply(1, R"({"data": [{"id": "200", "type": "artworks"}]})");
+  ASSERT_TRUE(network_->WaitForRequests(3));
+  network_->FinishReply(2, R"({"data": {"attributes": {"files": [{"href": "https://localhost/1.jpg", "meta": {"width": 1280, "height": 1280}}]}}})");
+
+  EXPECT_EQ(0, finished_spy.count());
+  ASSERT_EQ(1, results_spy.count());
+  EXPECT_EQ(1, results_spy.first().first().toInt());
+  const CoverProviderSearchResults results = results_spy.first().last().value<CoverProviderSearchResults>();
+  ASSERT_EQ(1, results.count());
+  EXPECT_EQ(u"Album"_s, results.first().album);
+
+  // The last album has no artwork, the results already reported are not reported again.
+  ASSERT_TRUE(network_->WaitForRequests(4));
+  network_->FinishReply(3, R"({"data": []})");
+  EXPECT_EQ(1, results_spy.count());
+  ASSERT_EQ(1, finished_spy.count());
+  EXPECT_TRUE(finished_spy.first().last().value<CoverProviderSearchResults>().isEmpty());
+
+}
+
+// Regression test: all the requests of a search were sent before the requests of the next search, so the last searches could reach the time limit before any cover was found.
+TEST_F(OpenTidalCoverProviderCancelTest, SearchesTakeTurns) {
+
+  ASSERT_TRUE(provider_->StartSearch(u"First Artist"_s, u"First Album"_s, QString(), 1));
+  ASSERT_TRUE(provider_->StartSearch(u"Second Artist"_s, u"Second Album"_s, QString(), 2));
+  ASSERT_TRUE(network_->WaitForRequests(2));
+  network_->FinishReply(0, R"({"included": [{"id": "100", "type": "albums"}, {"id": "101", "type": "albums"}, {"id": "102", "type": "albums"}]})");
+  network_->FinishReply(1, R"({"included": [{"id": "200", "type": "albums"}, {"id": "201", "type": "albums"}, {"id": "202", "type": "albums"}]})");
+  ASSERT_TRUE(network_->WaitForRequests(3));
+
+  // A new search is sent before the remaining albums of the other searches.
+  ASSERT_TRUE(provider_->StartSearch(u"Third Artist"_s, u"Third Album"_s, QString(), 3));
+  ASSERT_TRUE(network_->WaitForRequests(8));
+
+  QStringList requests;
+  const QStringList paths = network_->Paths();
+  for (const QString &path : paths) {
+    requests << (path.contains(u"/albums/"_s) ? path.section(u'/', -3, -3) : path.section(u'/', -1));
+  }
+  EXPECT_EQ(u"searchResults searchResults 100 searchResults 200 101 201 102"_s, requests.join(u' ')) << requests.join(u' ').toStdString();
+
+}
+
 // The artwork reply for a canceled search doesn't report the results.
 TEST_F(OpenTidalCoverProviderCancelTest, ArtworkReplyAfterCancelIsNotReported) {
 
@@ -556,6 +679,7 @@ TEST_F(OpenTidalCoverProviderCancelTest, ArtworkReplyAfterCancelIsNotReported) {
 // A search which is not canceled still requests the album covers and artwork, and reports its results when they're received.
 TEST_F(OpenTidalCoverProviderCancelTest, SearchWithoutCancelIsFinished) {
 
+  QSignalSpy results_spy(&*provider_, &CoverProvider::SearchResults);
   QSignalSpy spy(&*provider_, &CoverProvider::SearchFinished);
 
   ASSERT_TRUE(provider_->StartSearch(u"Artist"_s, u"Album"_s, QString(), 1));
@@ -570,7 +694,9 @@ TEST_F(OpenTidalCoverProviderCancelTest, SearchWithoutCancelIsFinished) {
   ASSERT_TRUE(QTest::qWaitFor([&spy]() { return !spy.isEmpty(); }, 5000));
   ASSERT_EQ(1, spy.count());
   EXPECT_EQ(1, spy.first().value(0).toInt());
-  EXPECT_EQ(1, spy.first().value(1).value<CoverProviderSearchResults>().count());
+  ASSERT_EQ(1, results_spy.count());
+  EXPECT_EQ(1, results_spy.first().value(0).toInt());
+  EXPECT_EQ(1, results_spy.first().value(1).value<CoverProviderSearchResults>().count());
 
 }
 

@@ -39,8 +39,6 @@
 #include <QPoint>
 #include <QSize>
 #include <QTimerEvent>
-#include <QShowEvent>
-#include <QHideEvent>
 
 #include "fht.h"
 #include "analyzerbase.h"
@@ -73,16 +71,23 @@ RainbowBaseAnalyzer::RainbowBaseAnalyzer(QWidget *parent)
 
 void RainbowBaseAnalyzer::transform(Scope &s) { fht_->spectrum(s.data()); }
 
-void RainbowBaseAnalyzer::showEvent(QShowEvent *e) {
+int RainbowBaseAnalyzer::IdleFrames(const EngineBase::State state) const {
+  Q_UNUSED(state)
+  return 1;
+}
 
-  AnalyzerBase::showEvent(e);
-  frame_timer_.start(kFrameIntervalMs, this);
+void RainbowBaseAnalyzer::StartTimers() {
+
+  AnalyzerBase::StartTimers();
+  if (!frame_timer_.isActive()) {
+    frame_timer_.start(kFrameIntervalMs, this);
+  }
 
 }
 
-void RainbowBaseAnalyzer::hideEvent(QHideEvent *e) {
+void RainbowBaseAnalyzer::StopTimers() {
 
-  AnalyzerBase::hideEvent(e);
+  AnalyzerBase::StopTimers();
   frame_timer_.stop();
 
 }
@@ -120,10 +125,13 @@ void RainbowBaseAnalyzer::resizeEvent(QResizeEvent *e) {
 
 void RainbowBaseAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_frame) {
 
-  // Discard the second half of the transform
-  const int scope_size = static_cast<int>(s.size() / 2);
+  // The history only moves with a new frame, when the buffers were invalidated, like by a resize, the rainbow is drawn again from the same history.
+  const bool update_history = new_frame && is_playing_;
 
-  if ((new_frame && is_playing_) || (buffer_[0].isNull() && buffer_[1].isNull())) {
+  if (update_history) {
+    // Discard the second half of the transform
+    const int scope_size = static_cast<int>(s.size() / 2);
+
     // Transform the music into rainbows!
     for (int band = 0; band < kRainbowBands; ++band) {
       float *band_start = history_ + band * kHistorySize;
@@ -145,7 +153,9 @@ void RainbowBaseAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_fr
 
       history_[(band + 1) * kHistorySize - 1] = accumulator * band_scale_[band];
     }
+  }
 
+  if (update_history || buffer_[0].isNull()) {
     // Create polylines for the rainbows.
     QPointF polyline[kRainbowBands * kHistorySize];
     QPointF *dest = polyline;

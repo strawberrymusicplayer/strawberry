@@ -61,6 +61,7 @@ EngineBase::EngineBase(QObject *parent)
       rg_compression_(true),
       ebur128_loudness_normalization_(false),
       ebur128_target_level_lufs_(-23.0),
+      ebur128_compression_(true),
       buffer_duration_nanosec_(BackendSettings::kDefaultBufferDuration * kNsecPerMsec),
       buffer_low_watermark_(BackendSettings::kDefaultBufferLowWatermark),
       buffer_high_watermark_(BackendSettings::kDefaultBufferHighWatermark),
@@ -82,17 +83,19 @@ EngineBase::EngineBase(QObject *parent)
 #ifdef HAVE_SPOTIFY
       spotify_bitrate_(SpotifySettings::kDefaultBitrate),
 #endif
-      about_to_end_emitted_(false) {}
+      about_to_end_emitted_(false),
+      auto_crossfade_due_emitted_(false) {}
 
 EngineBase::~EngineBase() = default;
 
-void EngineBase::StartPreloading(const QUrl &media_url, const QUrl &stream_url, const bool force_stop_at_end, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec) {
+void EngineBase::StartPreloading(const QUrl &media_url, const QUrl &stream_url, const bool force_stop_at_end, const qint64 beginning_offset_nanosec, const qint64 end_offset_nanosec, const std::optional<double> ebur128_integrated_loudness_lufs) {
 
   Q_UNUSED(media_url)
   Q_UNUSED(stream_url)
   Q_UNUSED(force_stop_at_end)
   Q_UNUSED(beginning_offset_nanosec)
   Q_UNUSED(end_offset_nanosec)
+  Q_UNUSED(ebur128_integrated_loudness_lufs)
 
 }
 
@@ -106,21 +109,23 @@ bool EngineBase::Load(const QUrl &media_url, const QUrl &stream_url, const Track
   beginning_offset_nanosec_ = beginning_offset_nanosec;
   end_offset_nanosec_ = end_offset_nanosec;
 
-  ebur128_loudness_normalizing_gain_db_ = 0.0;
-  if (ebur128_loudness_normalization_ && ebur128_integrated_loudness_lufs && std::isfinite(*ebur128_integrated_loudness_lufs)) {
-    auto computeGain_dB = [](double source_dB, double target_dB) {
-      // Let's suppose the `source_dB` is -12 dB, while `target_dB` is -23 dB.
-      // In that case, we'd need to apply -11 dB of gain, which is computed as:
-      //   -12 dB + x dB = -23 dB --> x dB = -23 dB - (-12 dB)
-      return target_dB - source_dB;
-    };
-
-    ebur128_loudness_normalizing_gain_db_ = computeGain_dB(*ebur128_integrated_loudness_lufs, ebur128_target_level_lufs_);
-  }
+  ebur128_loudness_normalizing_gain_db_ = EBUR128LoudnessNormalizingGain_dB(ebur128_integrated_loudness_lufs);
 
   about_to_end_emitted_ = false;
+  auto_crossfade_due_emitted_ = false;
 
   return true;
+
+}
+
+// Let's suppose the loudness is -12 dB, while the target level is -23 dB.
+// In that case, we'd need to apply -11 dB of gain, which is computed as:
+//   -12 dB + x dB = -23 dB --> x dB = -23 dB - (-12 dB)
+double EngineBase::EBUR128LoudnessNormalizingGain_dB(const std::optional<double> ebur128_integrated_loudness_lufs) const {
+
+  if (!ebur128_loudness_normalization_ || !ebur128_integrated_loudness_lufs || !std::isfinite(*ebur128_integrated_loudness_lufs)) return 0.0;
+
+  return ebur128_target_level_lufs_ - *ebur128_integrated_loudness_lufs;
 
 }
 
@@ -202,6 +207,7 @@ void EngineBase::ReloadSettings() {
 
   ebur128_loudness_normalization_ = s.value(BackendSettings::kEBUR128LoudnessNormalization, BackendSettings::kDefaultEBUR128LoudnessNormalization).toBool();
   ebur128_target_level_lufs_ = s.value(BackendSettings::kEBUR128TargetLevelLUFS, BackendSettings::kDefaultEBUR128TargetLevelLUFS).toDouble();
+  ebur128_compression_ = s.value(BackendSettings::kEBUR128Compression, BackendSettings::kDefaultEBUR128Compression).toBool();
 
   fadeout_enabled_ = s.value(BackendSettings::kFadeoutEnabled, BackendSettings::kDefaultFadeoutEnabled).toBool();
   crossfade_enabled_ = s.value(BackendSettings::kCrossfadeEnabled, BackendSettings::kDefaultCrossfadeEnabled).toBool();
@@ -276,6 +282,18 @@ void EngineBase::EmitAboutToFinish() {
   about_to_end_emitted_ = true;
 
   Q_EMIT TrackAboutToEnd();
+
+}
+
+void EngineBase::EmitAutoCrossfadeDue() {
+
+  if (auto_crossfade_due_emitted_) {
+    return;
+  }
+
+  auto_crossfade_due_emitted_ = true;
+
+  Q_EMIT AutoCrossfadeDue();
 
 }
 

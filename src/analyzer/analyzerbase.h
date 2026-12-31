@@ -59,17 +59,19 @@ class AnalyzerBase : public QWidget {
 
   int timeout() const { return timeout_; }
 
-  void set_engine(SharedPtr<EngineBase> engine) { engine_ = engine; }
+  void set_engine(SharedPtr<EngineBase> engine);
 
   void ChangeTimeout(const int timeout);
 
   virtual void framerateChanged() {}
+  virtual void SetScaling(const bool scaling) { Q_UNUSED(scaling) }
   virtual void paletteChange() {}
 
  protected:
   using Scope = std::vector<float>;
   explicit AnalyzerBase(QWidget *parent, const uint scope_size = 7);
 
+  bool event(QEvent *e) override;
   void hideEvent(QHideEvent *e) override;
   void showEvent(QShowEvent *e) override;
   void paintEvent(QPaintEvent *e) override;
@@ -79,6 +81,10 @@ class AnalyzerBase : public QWidget {
   virtual void transform(Scope &scope) = 0;
   virtual void analyze(QPainter &p, const Scope &s, const bool new_frame) = 0;
   virtual void demo(QPainter &p);
+  virtual int IdleFrames(const EngineBase::State state) const;
+
+  virtual void StartTimers();
+  virtual void StopTimers();
 
   QPixmap CreatePixmap(const QSize &size);
   QPixmap CreatePixmap(const int pixmap_width, const int pixmap_height) { return CreatePixmap(QSize(pixmap_width, pixmap_height)); }
@@ -90,19 +96,35 @@ class AnalyzerBase : public QWidget {
 
   void interpolate(const Scope &in_scope, Scope &out_scope);
 
+  double FrameStep() const;
+
+  static int ScaledColumnWidth(const int analyzer_width, const int column_width, const int max_columns);
+
  protected:
   QBasicTimer timer_;
   FHT *fht_;
   SharedPtr<EngineBase> engine_;
   Scope lastscope_;
-  Scope paused_scope_;
+  Scope analyzed_scope_;
 
   bool new_frame_;
   bool is_playing_;
   int timeout_;
 
  private:
+  void RestartTimers();
+  bool IsIdle() const;
+
+ private Q_SLOTS:
+  void EngineStateChanged(const EngineBase::State state);
+
+ private:
+  double demo_position_;
   qreal pixmap_device_pixel_ratio_;
+  bool shown_;
+  EngineBase::State engine_state_;
+  EngineBase::State idle_state_;
+  int idle_frames_;
 };
 
 #endif  // ANALYZERBASE_H

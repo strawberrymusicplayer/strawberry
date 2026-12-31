@@ -24,10 +24,11 @@
 
 #include <memory>
 #include <algorithm>
+#include <iterator>
 
 #include <QByteArray>
-#include <QPair>
 #include <QVariant>
+#include <QQueue>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -40,8 +41,6 @@
 #include <QJsonValue>
 #include <QJsonArray>
 #include <QScopeGuard>
-#include <QCryptographicHash>
-#include <QMessageAuthenticationCode>
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
@@ -179,15 +178,16 @@ void DiscogsCoverProvider::CancelSearch(const int id) {
 
 }
 
+// Only one request is sent each second, and the searches have a time limit, so all searches are sent before the releases, and the searches take turns sending the requests for their releases.
 void DiscogsCoverProvider::FlushRequests() {
-
-  if (!queue_release_requests_.isEmpty()) {
-    SendReleaseRequest(queue_release_requests_.dequeue());
-    return;
-  }
 
   if (!queue_search_requests_.isEmpty()) {
     SendSearchRequest(queue_search_requests_.dequeue());
+    return;
+  }
+
+  if (!queue_release_requests_.isEmpty()) {
+    SendReleaseRequest(TakeNextReleaseRequest());
     return;
   }
 
@@ -222,26 +222,12 @@ QNetworkReply *DiscogsCoverProvider::CreateRequest(const QUrl &url, const ParamL
                                                << params;
 
   QUrlQuery url_query;
-  QStringList query_items;
-  query_items.reserve(request_params.count());
-
-  // Encode the arguments
-  using EncodedParam = QPair<QByteArray, QByteArray>;
   for (const Param &param : request_params) {
-    const EncodedParam encoded_param(QUrl::toPercentEncoding(param.first), QUrl::toPercentEncoding(param.second));
-    query_items << QString::fromLatin1(encoded_param.first) + QLatin1Char('=') + QString::fromLatin1(encoded_param.second);
-    url_query.addQueryItem(QString::fromLatin1(encoded_param.first), QString::fromLatin1(encoded_param.second));
+    url_query.addQueryItem(QString::fromLatin1(QUrl::toPercentEncoding(param.first)), QString::fromLatin1(QUrl::toPercentEncoding(param.second)));
   }
 
   QUrl request_url(url);
   request_url.setQuery(url_query);
-
-  // Sign the request
-  const QByteArray data_to_sign = QStringLiteral("GET\n%1\n%2\n%3").arg(request_url.host(), request_url.path(), query_items.join(u'&')).toUtf8();
-  const QByteArray signature = QMessageAuthenticationCode::hash(data_to_sign, client_secret_.toUtf8(), QCryptographicHash::Sha256);
-
-  // Add the signature to the request
-  url_query.addQueryItem(u"Signature"_s, QString::fromLatin1(QUrl::toPercentEncoding(QString::fromLatin1(signature.toBase64()))));
 
   QNetworkRequest network_request(request_url);
   network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
@@ -396,6 +382,17 @@ void DiscogsCoverProvider::StartReleaseRequest(SharedPtr<DiscogsCoverSearchConte
 
 }
 
+// Takes the request for the search which has sent the fewest release requests, the first releases are the best matches.
+DiscogsCoverProvider::DiscogsCoverReleaseContext DiscogsCoverProvider::TakeNextReleaseRequest() {
+
+  const QQueue<DiscogsCoverReleaseContext>::const_iterator it = std::min_element(queue_release_requests_.constBegin(), queue_release_requests_.constEnd(), [this](const DiscogsCoverReleaseContext &a, const DiscogsCoverReleaseContext &b) { return requests_search_.value(a.search_id)->release_requests_sent < requests_search_.value(b.search_id)->release_requests_sent; });
+  const DiscogsCoverReleaseContext release = queue_release_requests_.takeAt(std::distance(queue_release_requests_.constBegin(), it));
+  ++requests_search_.value(release.search_id)->release_requests_sent;
+
+  return release;
+
+}
+
 void DiscogsCoverProvider::SendReleaseRequest(const DiscogsCoverReleaseContext &release) {
 
   QNetworkReply *reply = CreateRequest(release.url);
@@ -458,16 +455,16 @@ void DiscogsCoverProvider::HandleReleaseReply(QNetworkReply *reply, const int se
     }
     artist = object_artist["name"_L1].toString();
     ++i;
-    if (artist == search->artist) break;
+    if (artist.compare(search->artist, Qt::CaseInsensitive) == 0) break;
   }
 
   if (artist.isEmpty()) {
     return;
   }
-  if (i > 1 && artist != search->artist) artist = "Various artists"_L1;
+  if (i > 1 && artist.compare(search->artist, Qt::CaseInsensitive) != 0) artist = "Various artists"_L1;
 
   const QString album = json_object["title"_L1].toString();
-  if (artist != search->artist && album != search->album) {
+  if (artist.compare(search->artist, Qt::CaseInsensitive) != 0 && album.compare(search->album, Qt::CaseInsensitive) != 0) {
     return;
   }
 

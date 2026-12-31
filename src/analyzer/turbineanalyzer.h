@@ -38,6 +38,7 @@ class TurbineAnalyzer : public BoomBaseAnalyzer {
 
  protected:
   double BarHeight(const float value) const override;
+  int MaxBarHeight() const override;
   void DrawCanvas() override;
 };
 

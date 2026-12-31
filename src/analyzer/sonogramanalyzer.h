@@ -27,6 +27,7 @@
 
 #include <QPixmap>
 #include <QPainter>
+#include <QColor>
 
 #include "analyzerbase.h"
 
@@ -38,15 +39,19 @@ class SonogramAnalyzer : public AnalyzerBase {
 
   static const char *kName;
 
+  static QColor LevelColor(const float value, const QColor &window_color);
+
  protected:
   void resizeEvent(QResizeEvent *e) override;
   void paletteChange() override;
   void analyze(QPainter &p, const Scope &s, const bool new_frame) override;
   void transform(Scope &scope) override;
   void demo(QPainter &p) override;
+  int IdleFrames(const EngineBase::State state) const override;
 
  private:
   QPixmap canvas_;
+  QColor window_color_;
 };
 
 #endif  // SONOGRAMANALYZER_H

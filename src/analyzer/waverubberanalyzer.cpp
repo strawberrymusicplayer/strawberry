@@ -23,18 +23,34 @@
 #include "engine/enginebase.h"
 #include "waverubberanalyzer.h"
 
-const char *WaveRubberAnalyzer::kName = QT_TRANSLATE_NOOP("AnalyzerContainer", "WaveRubber");
+const char *WaveRubberAnalyzer::kName = QT_TRANSLATE_NOOP("AnalyzerContainer", "WaveRubber analyzer");
 
 WaveRubberAnalyzer::WaveRubberAnalyzer(QWidget *parent)
     : AnalyzerBase(parent, 9) {}
 
+// The wave is drawn on the new canvas, so the analyzer keeps showing it while paused.
 void WaveRubberAnalyzer::resizeEvent(QResizeEvent *e) {
 
   Q_UNUSED(e)
 
-  // The same background color as for the frames, the analyzer shows the canvas while paused.
   canvas_ = CreatePixmap(size());
-  canvas_.fill(palette().color(QPalette::Window));
+  DrawCurrentWave();
+
+}
+
+void WaveRubberAnalyzer::paletteChange() {
+
+  if (canvas_.isNull()) return;
+
+  DrawCurrentWave();
+
+}
+
+// Draws the last wave again, or a flat line when stopped.
+void WaveRubberAnalyzer::DrawCurrentWave() {
+
+  const bool has_wave = engine_ && (engine_->state() == EngineBase::State::Playing || engine_->state() == EngineBase::State::Paused);
+  DrawCanvas(has_wave ? analyzed_scope_ : Scope(static_cast<size_t>(fht_->size()), 0));
 
 }
 
@@ -45,10 +61,18 @@ void WaveRubberAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_fra
     return;
   }
 
+  DrawCanvas(s);
+  p.drawPixmap(0, 0, canvas_);
+
+}
+
+void WaveRubberAnalyzer::DrawCanvas(const Scope &s) {
+
   // Clear the canvas, it's only allocated again when the size changed, not for every frame.
   if (canvas_.deviceIndependentSize().toSize() != size()) {
     canvas_ = CreatePixmap(size());
   }
+  if (canvas_.isNull()) return;
   canvas_.fill(palette().color(QPalette::Window));
 
   QPainter canvas_painter(&canvas_);
@@ -58,11 +82,12 @@ void WaveRubberAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_fra
   // Get pointer to amplitude data
   const float *amplitude_data = s.data();
 
-  const int mid_y = height() / 4;
+  // The highest level reaches the top and bottom rows.
+  const float mid_y = static_cast<float>(height() - 1) / 2.0F;
   const size_t num_samples = static_cast<size_t>(s.size());
 
   const float x_scale = static_cast<float>(width()) / static_cast<float>(num_samples);
-  float prev_y = static_cast<float>(mid_y);
+  int prev_y = 0;
 
   // Draw the waveform
   for (size_t i = 0; i < num_samples; ++i) {
@@ -75,14 +100,16 @@ void WaveRubberAnalyzer::analyze(QPainter &p, const Scope &s, const bool new_fra
     canvas_painter.setPen(blended_color);
 
     const int x = static_cast<int>(static_cast<float>(i) * x_scale);
-    const int y = static_cast<int>(static_cast<float>(mid_y) - (s[i] * static_cast<float>(mid_y)));
+    const int y = static_cast<int>(mid_y - (s[i] * mid_y));
 
-    canvas_painter.drawLine(x, static_cast<int>(prev_y + static_cast<float>(mid_y)), static_cast<int>(static_cast<float>(x) + x_scale), static_cast<int>(static_cast<float>(y + mid_y)));  // Draw
-    prev_y = static_cast<float>(y);
+    // The wave starts at the first sample, otherwise there would be a line from the middle to it.
+    if (i == 0) {
+      prev_y = y;
+    }
+
+    canvas_painter.drawLine(x, prev_y, static_cast<int>(static_cast<float>(x) + x_scale), y);  // Draw
+    prev_y = y;
   }
-
-  canvas_painter.end();
-  p.drawPixmap(0, 0, canvas_);
 
 }
 
@@ -93,4 +120,9 @@ void WaveRubberAnalyzer::transform(Scope &scope) {
 
 void WaveRubberAnalyzer::demo(QPainter &p) {
   analyze(p, Scope(static_cast<size_t>(fht_->size()), 0), new_frame_);
+}
+
+int WaveRubberAnalyzer::IdleFrames(const EngineBase::State state) const {
+  Q_UNUSED(state)
+  return 1;
 }

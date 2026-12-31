@@ -557,8 +557,11 @@ void ContextView::Playing() {
 
 void ContextView::Paused() {
 
-  // The position does not change while paused, Playing() reschedules when playback resumes.
-  timer_synced_lyrics_->stop();
+  // The position does not change while paused, so the active line is only updated once, for example when a song starts paused, Playing() reschedules when playback resumes.
+  // Deferred like in Playing().
+  if (!synced_lyrics_lines_.isEmpty()) {
+    timer_synced_lyrics_->start(0);
+  }
 
 }
 
@@ -602,7 +605,7 @@ void ContextView::Seeked(const qint64 microseconds) {
 void ContextView::SongChanged(const Song &song) {
 
   // Changed lyrics, for example from editing the tags of the playing song, need a full update to be shown.
-  if (widget_stacked_->currentWidget() == widget_play_ && song_playing_.is_valid() && song == song_playing_ && song.title() == song_playing_.title() && song.album() == song_playing_.album() && song.artist() == song_playing_.artist() && song.lyrics() == song_playing_.lyrics() && song.synced_lyrics() == song_playing_.synced_lyrics()) {
+  if (widget_stacked_->currentWidget() == widget_play_ && song_playing_.is_valid() && song == song_playing_ && song.title() == song_playing_.title() && song.album() == song_playing_.album() && song.artist() == song_playing_.artist() && !HaveLyricsChanged(song)) {
     UpdateSong(song);
   }
   else {
@@ -626,6 +629,18 @@ void ContextView::SongChanged(const Song &song) {
   }
 
   SearchLyrics();
+
+}
+
+// The fetched lyrics are already shown when they are saved to the song, the lyrics and the synchronized lyrics are saved one at a time.
+// They are not changed then, otherwise the view would switch between them until both are saved, and the selection would be lost.
+bool ContextView::HaveLyricsChanged(const Song &song) const {
+
+  const bool have_fetched_lyrics = !fetched_lyrics_provider_.isEmpty();
+  const bool lyrics_saved = have_fetched_lyrics && song_playing_.lyrics().isEmpty() && song.lyrics() == fetched_lyrics_;
+  const bool synced_lyrics_saved = have_fetched_lyrics && song_playing_.synced_lyrics().isEmpty() && song.synced_lyrics() == fetched_synced_lyrics_;
+
+  return (song.lyrics() != song_playing_.lyrics() && !lyrics_saved) || (song.synced_lyrics() != song_playing_.synced_lyrics() && !synced_lyrics_saved);
 
 }
 
@@ -857,7 +872,8 @@ void ContextView::SetLyricsText() {
       lrc_lines = &*tag_lrc_lines;
       synced_lyrics = synced_lyrics_;
       // Lyrics from the tags of a CUE track are for the whole media file, while the position is relative to the start of the track.
-      synced_lyrics_offset_msec_ = song_playing_.beginning_nanosec() / kNsecPerMsec;
+      // Lyrics in the database are for the track itself, like the fetched lyrics which were saved there.
+      synced_lyrics_offset_msec_ = song_playing_.synced_lyrics_storage_type() == Song::StorageType::Database ? 0 : song_playing_.beginning_nanosec() / kNsecPerMsec;
     }
     else {
       const std::optional<Utilities::LRCLines> &fetched_lrc_lines = ParseSyncedLyrics(parsed_fetched_synced_lyrics_, fetched_synced_lyrics_);
@@ -883,7 +899,8 @@ void ContextView::SetLyricsText() {
       textedit_play_lyrics_->show();
       ScheduleScrollToSyncedLyricsLine();
     }
-    UpdateSyncedLyricsPosition();
+    // Deferred, when the song changes, the engine still has the previous song here, so the active line would be for the position in that song.
+    timer_synced_lyrics_->start(0);
     // The text can be unchanged when the translation was turned on.
     TranslateLyrics();
     return;
@@ -1419,7 +1436,7 @@ void ContextView::ScrollToSyncedLyricsLine() {
 
 qint64 ContextView::SyncedLyricsPositionMsec() const {
 
-  return (player_ ? player_->engine()->position_nanosec() / kNsecPerMsec : 0) + synced_lyrics_offset_msec_;
+  return (player_ ? player_->PositionNanosec() / kNsecPerMsec : 0) + synced_lyrics_offset_msec_;
 
 }
 

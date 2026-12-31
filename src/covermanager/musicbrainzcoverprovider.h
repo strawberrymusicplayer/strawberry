@@ -55,6 +55,7 @@ class MusicbrainzCoverProvider : public JsonCoverProvider {
     QString album;
   };
 
+  static QString EscapeSearchText(const QString &text);
   void SendSearchRequest(const SearchRequest &request);
   JsonObjectResult ParseJsonObject(QNetworkReply *reply);
   void Error(const QString &error, const QVariant &debug = QVariant()) override;

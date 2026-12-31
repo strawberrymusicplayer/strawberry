@@ -28,7 +28,6 @@
 
 #include <QWidget>
 #include <QPainter>
-#include <QPointF>
 #include <QPalette>
 
 #include "boombaseanalyzer.h"
@@ -41,9 +40,12 @@ BoomAnalyzer::BoomAnalyzer(QWidget *parent) : BoomBaseAnalyzer(parent) {}
 // The height of a bar for a value of the spectrum.
 double BoomAnalyzer::BarHeight(const float value) const {
 
-  const uint max_height = static_cast<uint>(height() - 1);
-  return std::min(log10(value * 256.0) * F_, static_cast<double>(max_height));
+  return std::min(log10(value * 256.0) * F_, static_cast<double>(MaxBarHeight()));
 
+}
+
+int BoomAnalyzer::MaxBarHeight() const {
+  return std::max(0, height() - 1);
 }
 
 // Draws the bars and peaks with their current heights on the canvas.
@@ -55,15 +57,15 @@ void BoomAnalyzer::DrawCanvas() {
   QPainter canvas_painter(&canvas_);
 
   int x = 0;
-  for (size_t i = 0; i < static_cast<size_t>(bands_); ++i, x += kColumnWidth + 1) {
+  for (size_t i = 0; i < static_cast<size_t>(bands_); ++i, x += column_width_ + 1) {
     int y = height() - static_cast<int>(bar_height_[i]);
-    canvas_painter.drawPixmap(QPointF(x + 1, y), barPixmap_, PixmapRect(barPixmap_, 0, y, -1, -1));
+    DrawBar(canvas_painter, barPixmap_, x, y, y, height() - y - 1);
     if (bar_height_[i] > 0) {
-      DrawPixelOutline(canvas_painter, x, y, kColumnWidth - 1, height() - y - 1, palette().color(QPalette::Active, QPalette::Highlight));
+      DrawPixelOutline(canvas_painter, x, y, column_width_ - 1, height() - y - 1, palette().color(QPalette::Active, QPalette::Highlight));
     }
 
     y = height() - static_cast<int>(peak_height_[i]);
-    DrawPixelLine(canvas_painter, x, x + kColumnWidth - 1, y, palette().color(QPalette::Midlight));
+    DrawPixelLine(canvas_painter, x, x + column_width_ - 1, y, palette().color(QPalette::Midlight));
   }
 
 }

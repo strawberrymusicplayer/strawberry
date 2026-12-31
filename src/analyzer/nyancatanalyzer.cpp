@@ -25,7 +25,7 @@
 
 using namespace Qt::Literals::StringLiterals;
 
-const char *NyanCatAnalyzer::kName = "Nyanalyzer Cat";
+const char *NyanCatAnalyzer::kName = "Nyanalyzer Cat analyzer";
 
 NyanCatAnalyzer::NyanCatAnalyzer(QWidget *parent)
     : RainbowBaseAnalyzer(parent),

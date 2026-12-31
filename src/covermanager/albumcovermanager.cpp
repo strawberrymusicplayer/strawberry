@@ -85,7 +85,6 @@
 #include "collection/collectionmodel.h"
 #include "collection/collectionquery.h"
 #include "albumcovermanager.h"
-#include "albumcoversearcher.h"
 #include "albumcoverchoicecontroller.h"
 #include "albumcoverexport.h"
 #include "albumcoverexporter.h"
@@ -133,7 +132,6 @@ AlbumCoverManager::AlbumCoverManager(const SharedPtr<NetworkAccessManager> netwo
       filter_with_covers_(nullptr),
       filter_without_covers_(nullptr),
       cover_fetcher_(new AlbumCoverFetcher(cover_providers, network, this)),
-      cover_searcher_(nullptr),
       cover_export_(nullptr),
       cover_exporter_(new AlbumCoverExporter(tagger_client_, this)),
       artist_icon_(IconLoader::Load(u"folder-sound"_s)),
@@ -165,7 +163,6 @@ AlbumCoverManager::AlbumCoverManager(const SharedPtr<NetworkAccessManager> netwo
 
   album_cover_choice_controller_->Init(network, tagger_client, collection_backend, albumcover_loader, current_albumcover_loader, cover_providers, streaming_services);
 
-  cover_searcher_ = new AlbumCoverSearcher(icon_nocover_item_, albumcover_loader_, this);
   cover_export_ = new AlbumCoverExport(this);
 
   // Set up the status bar
@@ -228,6 +225,7 @@ void AlbumCoverManager::Init() {
   QObject::connect(cover_exporter_, &AlbumCoverExporter::AlbumCoversExportUpdate, this, &AlbumCoverManager::UpdateExportStatus);
 
   context_menu_->addActions(actions);
+  context_menu_->insertAction(album_cover_choice_controller_->search_for_cover_action(), ui_->action_fetch);
   context_menu_->addSeparator();
   context_menu_->addAction(ui_->action_load);
   context_menu_->addAction(ui_->action_add_to_playlist);
@@ -263,8 +261,6 @@ void AlbumCoverManager::Init() {
   s.endGroup();
 
   QObject::connect(&*albumcover_loader_, &AlbumCoverLoader::AlbumCoverLoaded, this, &AlbumCoverManager::AlbumCoverLoaded);
-
-  cover_searcher_->Init(cover_fetcher_);
 
   ui_->albums->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
   ui_->albums->verticalScrollBar()->setSingleStep(20);
@@ -412,6 +408,7 @@ void AlbumCoverManager::EnableCoversButtons() {
   ui_->export_covers->setEnabled(true);
 }
 
+// Covers are either fetched or exported, since both use the progress bar and the abort button.
 void AlbumCoverManager::DisableCoversButtons() {
   ui_->button_fetch->setEnabled(false);
   ui_->export_covers->setEnabled(false);
@@ -560,6 +557,7 @@ void AlbumCoverManager::AlbumCoverLoaded(const quint64 id, const AlbumCoverLoade
 
 }
 
+// This is called for each thumbnail which is loaded, so the albums are only hidden or shown when that changes, since the view lays out all the albums again each time, also when nothing changed.
 void AlbumCoverManager::UpdateFilter() {
 
   const QString filter = ui_->filter->text().toLower();
@@ -580,7 +578,9 @@ void AlbumCoverManager::UpdateFilter() {
   for (int i = 0; i < ui_->albums->count(); ++i) {
     AlbumItem *album_item = static_cast<AlbumItem*>(ui_->albums->item(i));
     bool should_hide = ShouldHide(*album_item, filter, hide_covers);
-    album_item->setHidden(should_hide);
+    if (album_item->isHidden() != should_hide) {
+      album_item->setHidden(should_hide);
+    }
 
     if (!should_hide) {
       ++total_count;
@@ -636,7 +636,7 @@ void AlbumCoverManager::FetchAlbumCovers() {
     jobs_++;
   }
 
-  if (!cover_fetching_tasks_.isEmpty()) ui_->button_fetch->setEnabled(false);
+  if (!cover_fetching_tasks_.isEmpty()) DisableCoversButtons();
 
   progress_bar_->setMaximum(jobs_);
   progress_bar_->show();
@@ -720,10 +720,12 @@ bool AlbumCoverManager::eventFilter(QObject *obj, QEvent *e) {
     }
 
     album_cover_choice_controller_->show_cover_action()->setEnabled(some_with_covers && context_menu_items_.size() == 1);
-    album_cover_choice_controller_->cover_to_file_action()->setEnabled(some_with_covers);
+    album_cover_choice_controller_->cover_to_file_action()->setEnabled(some_with_covers && context_menu_items_.size() == 1);
     album_cover_choice_controller_->cover_from_file_action()->setEnabled(context_menu_items_.size() == 1);
     album_cover_choice_controller_->cover_from_url_action()->setEnabled(context_menu_items_.size() == 1);
     album_cover_choice_controller_->search_for_cover_action()->setEnabled(cover_providers_->HasAnyProviders());
+    // The buttons are disabled while exporting too, more covers can be fetched while fetching covers, but not while exporting.
+    ui_->action_fetch->setEnabled(cover_providers_->HasAnyProviders() && (ui_->export_covers->isEnabled() || !cover_fetching_tasks_.isEmpty()));
     album_cover_choice_controller_->unset_cover_action()->setEnabled(some_with_covers || some_clear);
     album_cover_choice_controller_->clear_cover_action()->setEnabled(some_with_covers || some_unset);
     album_cover_choice_controller_->delete_cover_action()->setEnabled(some_with_covers);
@@ -802,6 +804,7 @@ void AlbumCoverManager::FetchSingleCover() {
     jobs_++;
   }
 
+  if (!cover_fetching_tasks_.isEmpty()) DisableCoversButtons();
   progress_bar_->setMaximum(jobs_);
   progress_bar_->show();
   abort_progress_->show();
@@ -809,11 +812,49 @@ void AlbumCoverManager::FetchSingleCover() {
 
 }
 
+// Returns all the items listed for the album, the album is listed once for each file type, and separately for CUE sheets, but the cover in the collection is changed for all of them.
+QList<AlbumItem*> AlbumCoverManager::ItemsOfSameAlbum(AlbumItem *album_item) const {
+
+  const Song song = AlbumItemAsSong(album_item);
+  if (song.album().isEmpty()) return QList<AlbumItem*>() << album_item;
+
+  QList<AlbumItem*> album_items;
+  for (int i = 0; i < ui_->albums->count(); ++i) {
+    AlbumItem *other_album_item = static_cast<AlbumItem*>(ui_->albums->item(i));
+    const Song other_song = AlbumItemAsSong(other_album_item);
+    if (other_song.effective_albumartist() == song.effective_albumartist() && other_song.album() == song.album() && other_song.IsOnSameDisc(song)) {
+      album_items << other_album_item;
+    }
+  }
+
+  return album_items;
+
+}
+
 void AlbumCoverManager::UpdateCoverInList(AlbumItem *album_item, const QUrl &cover_url) {
 
-  album_item->setData(Role_ArtManual, cover_url);
-  album_item->setData(Role_ArtUnset, false);
-  LoadAlbumCoverAsync(album_item);
+  const QList<AlbumItem*> album_items = ItemsOfSameAlbum(album_item);
+  for (AlbumItem *same_album_item : album_items) {
+    same_album_item->setData(Role_ArtManual, cover_url);
+    same_album_item->setData(Role_ArtUnset, false);
+    LoadAlbumCoverAsync(same_album_item);
+  }
+
+}
+
+void AlbumCoverManager::RemoveCoverInList(AlbumItem *album_item, const bool art_unset) {
+
+  const QList<AlbumItem*> album_items = ItemsOfSameAlbum(album_item);
+  for (AlbumItem *same_album_item : album_items) {
+    // The thumbnail of the removed cover could still be loading.
+    CancelAlbumCoverLoading(same_album_item);
+    same_album_item->setData(Role_CoverLoaded, true);
+    same_album_item->setIcon(icon_nocover_item_);
+    same_album_item->setData(Role_ArtEmbedded, false);
+    same_album_item->setData(Role_ArtAutomatic, QUrl());
+    same_album_item->setData(Role_ArtManual, QUrl());
+    same_album_item->setData(Role_ArtUnset, art_unset);
+  }
 
 }
 
@@ -910,9 +951,19 @@ bool AlbumCoverManager::SaveEmbeddedCover(const AlbumItem *album_item) const {
 
 }
 
-void AlbumCoverManager::SaveImageToAlbums(const AlbumCoverImageResult &result) {
+// When covers are embedded, but the cover can't be embedded for this album, it's saved to a file for the album instead, like when saving a cover for a song from the player.
+// An embedded cover already in the files is shown before the cover file, and it can't be replaced, so it's no longer used, like when clearing the cover, without changing the files.
+// The album item only has the embedded cover state of its first file, so this is done for all the files, and only for the files of this album, a copy of the album in another file type is listed as another album, and its embedded cover is still used.
+void AlbumCoverManager::StopUsingEmbeddedCover(AlbumItem *album_item, Song &song) {
 
-  const bool save_embedded = album_cover_choice_controller_->get_save_album_cover_type() == CoverOptions::CoverType::Embedded;
+  if (album_cover_choice_controller_->get_save_album_cover_type() != CoverOptions::CoverType::Embedded) return;
+
+  album_item->setData(Role_ArtEmbedded, false);
+  album_cover_choice_controller_->SaveArtEmbeddedToSong(song, false, album_item->urls);
+
+}
+
+void AlbumCoverManager::SaveImageToAlbums(const AlbumCoverImageResult &result) {
 
   // The cover is saved once for each destination, so each album and disc has its own cover file in the cache, which is overwritten when the cover of that album and disc is changed.
   QMap<QString, QUrl> cover_urls;
@@ -935,13 +986,7 @@ void AlbumCoverManager::SaveImageToAlbums(const AlbumCoverImageResult &result) {
     }
     // Saving the cover failed, keep the existing cover instead of clearing it.
     if (album_cover_url.isEmpty()) continue;
-    // The cover can't be embedded for this album, it's saved to a file for the album instead, like when saving a cover for a song from the player.
-    if (save_embedded) {
-      // An embedded cover already in the files is shown before the cover file, and it can't be replaced, so it's no longer used, like when clearing the cover, without changing the files.
-      // The album item only has the embedded cover state of its first file, so this is done for all the files, and only for the files of this album, a copy of the album in another file type is listed as another album, and its embedded cover is still used.
-      album_item->setData(Role_ArtEmbedded, false);
-      album_cover_choice_controller_->SaveArtEmbeddedToSong(current_song, false, album_item->urls);
-    }
+    StopUsingEmbeddedCover(album_item, current_song);
     album_cover_choice_controller_->SaveArtManualToSong(current_song, album_cover_url);
     UpdateCoverInList(album_item, album_cover_url);
   }
@@ -955,14 +1000,7 @@ void AlbumCoverManager::UnsetCover() {
   // Force the 'none' cover on all of the selected items
   for (QListWidgetItem *list_widget_item : std::as_const(context_menu_items_)) {
     AlbumItem *album_item = static_cast<AlbumItem*>(list_widget_item);
-    // The thumbnail of the removed cover could still be loading.
-    CancelAlbumCoverLoading(album_item);
-    album_item->setData(Role_CoverLoaded, true);
-    album_item->setIcon(icon_nocover_item_);
-    album_item->setData(Role_ArtEmbedded, false);
-    album_item->setData(Role_ArtManual, QUrl());
-    album_item->setData(Role_ArtAutomatic, QUrl());
-    album_item->setData(Role_ArtUnset, true);
+    RemoveCoverInList(album_item, true);
 
     Song current_song = AlbumItemAsSong(album_item);
     album_cover_choice_controller_->UnsetAlbumCoverForSong(current_song);
@@ -979,14 +1017,7 @@ void AlbumCoverManager::ClearCover() {
   // Force the 'none' cover on all of the selected items
   for (QListWidgetItem *list_widget_item : std::as_const(context_menu_items_)) {
     AlbumItem *album_item = static_cast<AlbumItem*>(list_widget_item);
-    // The thumbnail of the removed cover could still be loading.
-    CancelAlbumCoverLoading(album_item);
-    album_item->setData(Role_CoverLoaded, true);
-    album_item->setIcon(icon_nocover_item_);
-    album_item->setData(Role_ArtEmbedded, false);
-    album_item->setData(Role_ArtAutomatic, QUrl());
-    album_item->setData(Role_ArtManual, QUrl());
-    album_item->setData(Role_ArtUnset, false);
+    RemoveCoverInList(album_item, false);
 
     Song current_song = AlbumItemAsSong(album_item);
     album_cover_choice_controller_->ClearAlbumCoverForSong(current_song);
@@ -1031,7 +1062,7 @@ void AlbumCoverManager::DeleteCover() {
     AlbumItem *album_item = static_cast<AlbumItem*>(list_widget_items.value(i));
     Song song = songs.at(i);
     // The album keeps the cover when a cover file changed since the user was asked, or deleting it failed.
-    if (!album_cover_choice_controller_->DeleteCover(song, false, *confirmed_files)) continue;
+    if (!album_cover_choice_controller_->DeleteCover(song, false, *confirmed_files, album_item->urls)) continue;
     // The thumbnail of the removed cover could still be loading.
     CancelAlbumCoverLoading(album_item);
     album_item->setData(Role_CoverLoaded, true);
@@ -1039,12 +1070,33 @@ void AlbumCoverManager::DeleteCover() {
     album_item->setData(Role_ArtEmbedded, false);
     album_item->setData(Role_ArtManual, QUrl());
     album_item->setData(Role_ArtAutomatic, QUrl());
+    ClearDeletedCoverFiles(album_item, songs.at(i));
   }
 
   UpdateFilter();
 
 }
 
+// The album in another file type is listed as another album, it keeps its embedded cover, but the cover files can be the same.
+void AlbumCoverManager::ClearDeletedCoverFiles(AlbumItem *album_item, const Song &song) {
+
+  const QList<QUrl> art_urls = QList<QUrl>() << song.art_automatic() << song.art_manual();
+  const QList<AlbumItem*> album_items = ItemsOfSameAlbum(album_item);
+  for (AlbumItem *same_album_item : album_items) {
+    bool cleared = false;
+    for (const int role : {Role_ArtAutomatic, Role_ArtManual}) {
+      const QUrl art_url = same_album_item->data(role).toUrl();
+      if (art_url.isEmpty() || !art_urls.contains(art_url)) continue;
+      same_album_item->setData(role, QUrl());
+      cleared = true;
+    }
+    if (cleared) LoadAlbumCoverAsync(same_album_item);
+  }
+
+}
+
+// Compilations and albums without an artist are both listed without an album artist, and can be listed as the same album, but only the compilations are listed for various artists.
+// The songs of the album in another file type, or from CUE sheets, are listed as another album.
 SongList AlbumCoverManager::GetSongsInAlbum(const QModelIndex &idx) const {
 
   SongList ret;
@@ -1054,22 +1106,25 @@ SongList AlbumCoverManager::GetSongsInAlbum(const QModelIndex &idx) const {
 
   CollectionQuery q(db, collection_backend_->songs_table());
   q.SetColumnSpec(Song::kRowIdColumnSpec);
-  q.AddWhere(u"album"_s, idx.data(Role_Album).toString());
+  const QString albumartist = idx.data(Role_AlbumArtist).toString();
+  q.AddAlbumRequirement(albumartist, idx.data(Role_Album).toString());
+  if (!albumartist.isEmpty()) {
+    q.AddCompilationRequirement(false);
+  }
+  else if (ui_->artists->currentItem() && ui_->artists->currentItem()->type() == Various_Artists) {
+    q.AddCompilationRequirement(true);
+  }
   q.AddDiscRequirement(idx.data(Role_Disc).toInt());
   q.SetOrderBy(u"disc, track, title"_s);
 
-  QString albumartist = idx.data(Role_AlbumArtist).toString();
-  if (!albumartist.isEmpty()) {
-    q.AddWhere(u"effective_albumartist"_s, albumartist);
-  }
-
-  q.AddCompilationRequirement(albumartist.isEmpty());
-
   if (!q.Exec()) return ret;
 
+  const QString filetype = Song::TextForFiletype(static_cast<Song::FileType>(idx.data(Role_Filetype).toInt()));
+  const bool has_cue = !idx.data(Role_CuePath).toString().isEmpty();
   while (q.Next()) {
     Song song;
     song.InitFromQuery(q, true);
+    if (Song::TextForFiletype(song.filetype()) != filetype || song.cue_path().isEmpty() == has_cue) continue;
     ret << song;
   }
   return ret;
@@ -1143,6 +1198,9 @@ void AlbumCoverManager::SaveAndSetCover(AlbumItem *album_item, const AlbumCoverI
 
     if (cover_url.isEmpty()) return;
 
+    Song song = AlbumItemAsSong(album_item);
+    StopUsingEmbeddedCover(album_item, song);
+
     // Save the image in the database
     collection_backend_->UpdateManualAlbumArtAsync(albumartist, album, disc, cover_url);
 
@@ -1160,8 +1218,6 @@ void AlbumCoverManager::ExportCovers() {
     return;
   }
 
-  DisableCoversButtons();
-
   cover_exporter_->SetDialogResult(result);
   cover_exporter_->SetCoverTypes(cover_types_);
 
@@ -1177,7 +1233,9 @@ void AlbumCoverManager::ExportCovers() {
   }
 
   if (cover_exporter_->request_count() > 0) {
+    DisableCoversButtons();
     progress_bar_->setMaximum(cover_exporter_->request_count());
+    progress_bar_->setValue(0);
     progress_bar_->show();
     abort_progress_->show();
 
@@ -1194,7 +1252,7 @@ void AlbumCoverManager::ExportCovers() {
 
 void AlbumCoverManager::UpdateExportStatus(const int exported, const int skipped, const int max) {
 
-  progress_bar_->setValue(exported);
+  progress_bar_->setValue(exported + skipped);
 
   QString message = tr("Exported %1 covers out of %2 (%3 skipped)").arg(exported).arg(max).arg(skipped);
   statusBar()->showMessage(message);

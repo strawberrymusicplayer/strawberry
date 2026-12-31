@@ -195,8 +195,11 @@ class CollectionBackend : public CollectionBackendInterface {
   void UpdateEmbeddedAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc, const bool art_embedded) override;
   void UpdateEmbeddedAlbumArtByUrlsAsync(const QList<QUrl> &urls, const bool art_embedded);
   void UpdateManualAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc, const QUrl &art_manual) override;
+  void UpdateManualSongArtAsync(const QUrl &url, const qint64 beginning, const QUrl &art_manual);
   void UnsetAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc) override;
   void ClearAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc, const bool art_unset) override;
+  void ClearDeletedAlbumArtAsync(const QString &effective_albumartist, const QString &album, const int disc, const QList<QUrl> &urls, const QList<QUrl> &art_urls);
+  static bool ClearDeletedArt(Song &song, const QList<QUrl> &urls, const QList<QUrl> &art_urls);
 
   Song GetSongById(const int id) override;
   SongList GetSongsById(const QList<int> &ids);
@@ -264,8 +267,10 @@ class CollectionBackend : public CollectionBackendInterface {
   void UpdateEmbeddedAlbumArt(const QString &effective_albumartist, const QString &album, const int disc, const bool art_embedded);
   void UpdateEmbeddedAlbumArtByUrls(const QList<QUrl> &urls, const bool art_embedded);
   void UpdateManualAlbumArt(const QString &effective_albumartist, const QString &album, const int disc, const QUrl &art_manual);
+  void UpdateManualSongArt(const QUrl &url, const qint64 beginning, const QUrl &art_manual);
   void UnsetAlbumArt(const QString &effective_albumartist, const QString &album, const int disc);
   void ClearAlbumArt(const QString &effective_albumartist, const QString &album, const int disc, const bool art_unset);
+  void ClearDeletedAlbumArt(const QString &effective_albumartist, const QString &album, const int disc, const QList<QUrl> &urls, const QList<QUrl> &art_urls);
   void ForceCompilation(const QString &album, const QStringList &artists, const QStringList &directories, const bool on);
   void IncrementPlayCount(const int id);
   void IncrementSkipCount(const int id, const float progress);

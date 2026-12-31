@@ -31,6 +31,7 @@
 #include <QWidget>
 #include <QPixmap>
 #include <QPainter>
+#include <QRectF>
 #include <QPalette>
 #include <QColor>
 
@@ -41,13 +42,14 @@
 const int BoomBaseAnalyzer::kColumnWidth = 4;
 const int BoomBaseAnalyzer::kMaxBandCount = 256;
 const int BoomBaseAnalyzer::kMinBandCount = 32;
+const double BoomBaseAnalyzer::kBarFallSpeed = 1.271;
+const double BoomBaseAnalyzer::kPeakAcceleration = 1.103;
 
 BoomBaseAnalyzer::BoomBaseAnalyzer(QWidget *parent)
     : AnalyzerBase(parent, 9),
       bands_(0),
+      column_width_(kColumnWidth),
       scope_(kMinBandCount),
-      K_barHeight_(1.271),
-      F_peakSpeed_(1.103),
       F_(1.0),
       bar_height_(kMaxBandCount, 0),
       peak_height_(kMaxBandCount, 0),
@@ -55,16 +57,13 @@ BoomBaseAnalyzer::BoomBaseAnalyzer(QWidget *parent)
       barPixmap_(kColumnWidth, 50) {
 
   setMinimumWidth(kMinBandCount * (kColumnWidth + 1) - 1);
-  setMaximumWidth(kMaxBandCount * (kColumnWidth + 1) - 1);
+  BoomBaseAnalyzer::SetScaling(false);
 
 }
 
-void BoomBaseAnalyzer::changeK_barHeight(const int new_value) {
-  K_barHeight_ = static_cast<double>(new_value) / 1000;
-}
-
-void BoomBaseAnalyzer::changeF_peakSpeed(const int new_value) {
-  F_peakSpeed_ = static_cast<double>(new_value) / 1000;
+// The columns are wider when the analyzer is wider than the maximum number of columns, so it only has a maximum width without scaling.
+void BoomBaseAnalyzer::SetScaling(const bool scaling) {
+  setMaximumWidth(scaling ? QWIDGETSIZE_MAX : kMaxBandCount * (kColumnWidth + 1) - 1);
 }
 
 void BoomBaseAnalyzer::resizeEvent(QResizeEvent *e) {
@@ -74,23 +73,33 @@ void BoomBaseAnalyzer::resizeEvent(QResizeEvent *e) {
   const int HEIGHT = height() - 2;
   const double h = 1.2 / HEIGHT;
 
-  bands_ = std::min(static_cast<int>(static_cast<double>(width() + 1) / (kColumnWidth + 1)) + 1, kMaxBandCount);
+  column_width_ = ScaledColumnWidth(width(), kColumnWidth, kMaxBandCount);
+  bands_ = std::min(static_cast<int>(static_cast<double>(width() + 1) / (column_width_ + 1)) + 1, kMaxBandCount);
   scope_.resize(static_cast<size_t>(bands_));
 
   F_ = static_cast<double>(HEIGHT) / (log10(256) * 1.1 /*<- max. amplitude*/);
 
-  barPixmap_ = CreatePixmap(kColumnWidth - 2, HEIGHT);
+  // The bars are filled down to the outline in the last row.
+  const int bar_pixmap_height = height() - 1;
+  barPixmap_ = CreatePixmap(column_width_ - 2, bar_pixmap_height);
   canvas_ = CreatePixmap(size());
   canvas_.fill(palette().color(QPalette::Window));
 
   QPainter p(&barPixmap_);
-  for (int y = 0; y < HEIGHT; ++y) {
+  for (int y = 0; y < bar_pixmap_height; ++y) {
     const double F = static_cast<double>(y) * h;
 
     // A rectangle covers the row exactly, a line with a pen is centered on the edge of the row on high DPI screens, so it covers half of two rows.
-    p.fillRect(0, y, kColumnWidth - 2, 1, QColor(std::max(0, 255 - static_cast<int>(229.0 * F)), std::max(0, 255 - static_cast<int>(229.0 * F)), std::max(0, 255 - static_cast<int>(191.0 * F))));
+    p.fillRect(0, y, column_width_ - 2, 1, QColor(std::max(0, 255 - static_cast<int>(229.0 * F)), std::max(0, 255 - static_cast<int>(229.0 * F)), std::max(0, 255 - static_cast<int>(191.0 * F))));
   }
   p.end();
+
+  // The bars and peaks can be too high when the analyzer gets lower.
+  const double max_height = MaxBarHeight();
+  for (size_t i = 0; i < bar_height_.size(); ++i) {
+    bar_height_[i] = std::min(bar_height_[i], max_height);
+    peak_height_[i] = std::min(peak_height_[i], max_height);
+  }
 
   // The bars are drawn on the new canvas, so the analyzer keeps showing them while paused.
   DrawCanvas();
@@ -109,7 +118,13 @@ void BoomBaseAnalyzer::transform(Scope &s) {
   fht_->spectrum(s.data());
   fht_->scale(s.data(), 1.0F / 50);
 
-  s.resize(scope_.size() <= static_cast<quint64>(kMaxBandCount) / 2 ? kMaxBandCount / 2 : scope_.size());
+  // Scaled columns show the whole spectrum, with the highest value of those which share a column.
+  if (column_width_ > kColumnWidth) {
+    s.resize(static_cast<size_t>(kMaxBandCount));
+  }
+  else {
+    s.resize(scope_.size() <= static_cast<quint64>(kMaxBandCount) / 2 ? kMaxBandCount / 2 : scope_.size());
+  }
 
 }
 
@@ -128,8 +143,11 @@ void BoomBaseAnalyzer::analyze(QPainter &p, const Scope &scope, const bool new_f
 
 }
 
-// Moves the bars and peaks to the heights of the spectrum, which is interpolated to the bands, the bars fall slowly and the peaks fall faster and faster.
+// Moves the bars and peaks to the heights of the spectrum, which is interpolated to the bands, the bars fall slowly, but not below the spectrum, and the peaks fall faster and faster.
 void BoomBaseAnalyzer::UpdateHeights() {
+
+  const double frame_step = FrameStep();
+  const double peak_acceleration = std::pow(kPeakAcceleration, frame_step);
 
   for (size_t i = 0; i < static_cast<size_t>(bands_); ++i) {
     const double h = BarHeight(scope_[i]);
@@ -144,15 +162,25 @@ void BoomBaseAnalyzer::UpdateHeights() {
       }
     }
     else if (bar_height_[i] > 0.0) {
-      bar_height_[i] = std::max(0.0, bar_height_[i] - K_barHeight_);
+      bar_height_[i] = std::max({ 0.0, h, bar_height_[i] - (kBarFallSpeed * frame_step) });
     }
 
     // The peak falls faster and faster, but not below the bar.
     if (peak_height_[i] > 0.0) {
-      peak_height_[i] -= peak_speed_[i];
-      peak_speed_[i] *= F_peakSpeed_;
+      peak_height_[i] -= peak_speed_[i] * frame_step;
+      peak_speed_[i] *= peak_acceleration;
       peak_height_[i] = std::max(0.0, std::max(bar_height_[i], peak_height_[i]));
     }
   }
+
+}
+
+// Draws a part of the bar inside of the outline, which is drawn on top of it.
+// The width of the pixmap is rounded to whole device pixels, so it's stretched to end below the outline at both sides, otherwise there could be a gap between them on screens with fractional scaling.
+void BoomBaseAnalyzer::DrawBar(QPainter &p, const QPixmap &bar_pixmap, const int x, const int y, const qreal source_y, const int bar_height) const {
+
+  if (bar_height <= 0) return;
+
+  p.drawPixmap(QRectF(x + 0.5, y, column_width_ - 1, bar_height), bar_pixmap, PixmapRect(bar_pixmap, 0, source_y, -1, bar_height));
 
 }

@@ -19,6 +19,9 @@
 
 #include "config.h"
 
+#include <cstdlib>
+#include <cstring>
+
 #include <alsa/asoundlib.h>
 
 #include <QString>
