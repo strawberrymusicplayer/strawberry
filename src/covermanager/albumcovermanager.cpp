@@ -35,6 +35,7 @@
 #include <QFileInfo>
 #include <QFile>
 #include <QSet>
+#include <QHash>
 #include <QMap>
 #include <QVariant>
 #include <QChar>
@@ -616,16 +617,37 @@ bool AlbumCoverManager::ShouldHide(const AlbumItem &album_item, const QString &f
 
 void AlbumCoverManager::FetchAlbumCovers() {
 
-  StartFetching();
-
+  QList<AlbumItem*> album_items;
   for (int i = 0; i < ui_->albums->count(); ++i) {
     AlbumItem *album_item = static_cast<AlbumItem*>(ui_->albums->item(i));
     if (album_item->isHidden()) continue;
     if (ItemHasCover(*album_item)) continue;
+    album_items << album_item;
+  }
 
-    quint64 id = cover_fetcher_->FetchAlbumCover(album_item->data(Role_AlbumArtist).toString(), album_item->data(Role_Album).toString(), QString(), true);
-    cover_fetching_tasks_[id] = album_item;
-    jobs_++;
+  FetchCovers(album_items, true);
+
+}
+
+// An album is listed once for each disc and file type, but these are not part of the search, so the cover is only searched for once, and set for all the items of the album.
+void AlbumCoverManager::FetchCovers(const QList<AlbumItem*> &album_items, const bool batch) {
+
+  // The covers fetched before were finished or aborted, so the count and the statistics start from the beginning, otherwise the covers are added to the covers being fetched.
+  if (cover_fetching_tasks_.isEmpty()) {
+    jobs_ = 0;
+    fetch_statistics_ = CoverSearchStatistics();
+  }
+
+  QHash<std::pair<QString, QString>, quint64> ids;
+  for (AlbumItem *album_item : album_items) {
+    const QString albumartist = album_item->data(Role_AlbumArtist).toString();
+    const QString album = Song::AlbumRemoveDiscMisc(album_item->data(Role_Album).toString());
+    const std::pair<QString, QString> search = std::make_pair(albumartist, album);
+    if (!ids.contains(search)) {
+      ids.insert(search, cover_fetcher_->FetchAlbumCover(albumartist, album, QString(), batch));
+      ++jobs_;
+    }
+    cover_fetching_tasks_[ids.value(search)] << album_item;
   }
 
   if (!cover_fetching_tasks_.isEmpty()) DisableCoversButtons();
@@ -637,16 +659,6 @@ void AlbumCoverManager::FetchAlbumCovers() {
 
 }
 
-void AlbumCoverManager::StartFetching() {
-
-  // The covers fetched before were finished or aborted, so the count and the statistics start from the beginning, otherwise the covers are added to the covers being fetched.
-  if (cover_fetching_tasks_.isEmpty()) {
-    jobs_ = 0;
-    fetch_statistics_ = CoverSearchStatistics();
-  }
-
-}
-
 // Stops fetching covers for the albums, when the user changed the cover while it was fetched, the fetched cover would otherwise replace it.
 // The albums are no longer included in the progress.
 void AlbumCoverManager::CancelFetching(const QList<AlbumItem*> &album_items) {
@@ -654,17 +666,20 @@ void AlbumCoverManager::CancelFetching(const QList<AlbumItem*> &album_items) {
   if (cover_fetching_tasks_.isEmpty()) return;
 
   const QSet<AlbumItem*> unique_album_items(album_items.begin(), album_items.end());
-  QList<quint64> ids;
-  for (QMap<quint64, AlbumItem*>::const_iterator it = cover_fetching_tasks_.constBegin(); it != cover_fetching_tasks_.constEnd(); ++it) {
-    if (unique_album_items.contains(it.value())) ids << it.key();
-  }
-  if (ids.isEmpty()) return;
-
-  for (const quint64 id : std::as_const(ids)) {
-    cover_fetching_tasks_.remove(id);
-    cover_fetcher_->Cancel(id);
+  bool canceled = false;
+  for (QMap<quint64, QList<AlbumItem*>>::iterator it = cover_fetching_tasks_.begin(); it != cover_fetching_tasks_.end();) {
+    it.value().removeIf([&unique_album_items](AlbumItem *album_item) { return unique_album_items.contains(album_item); });
+    // The cover is still fetched for the other items of the album.
+    if (!it.value().isEmpty()) {
+      ++it;
+      continue;
+    }
+    cover_fetcher_->Cancel(it.key());
+    it = cover_fetching_tasks_.erase(it);
     --jobs_;
+    canceled = true;
   }
+  if (!canceled) return;
 
   // Nothing was fetched, so there are no statistics to show.
   if (jobs_ == 0) {
@@ -682,9 +697,11 @@ void AlbumCoverManager::AlbumCoverFetched(const quint64 id, const AlbumCoverImag
 
   if (!cover_fetching_tasks_.contains(id)) return;
 
-  AlbumItem *album_item = cover_fetching_tasks_.take(id);
+  const QList<AlbumItem*> album_items = cover_fetching_tasks_.take(id);
   if (!result.image.isNull()) {
-    SaveAndSetCover(album_item, result);
+    for (AlbumItem *album_item : album_items) {
+      SaveAndSetCover(album_item, result);
+    }
   }
 
   if (cover_fetching_tasks_.isEmpty()) {
@@ -841,20 +858,13 @@ void AlbumCoverManager::ShowCover() {
 
 void AlbumCoverManager::FetchSingleCover() {
 
-  StartFetching();
-
+  QList<AlbumItem*> album_items;
+  album_items.reserve(context_menu_items_.count());
   for (QListWidgetItem *list_widget_item : std::as_const(context_menu_items_)) {
-    AlbumItem *album_item = static_cast<AlbumItem*>(list_widget_item);
-    quint64 id = cover_fetcher_->FetchAlbumCover(album_item->data(Role_AlbumArtist).toString(), album_item->data(Role_Album).toString(), QString(), false);
-    cover_fetching_tasks_[id] = album_item;
-    jobs_++;
+    album_items << static_cast<AlbumItem*>(list_widget_item);
   }
 
-  if (!cover_fetching_tasks_.isEmpty()) DisableCoversButtons();
-  progress_bar_->setMaximum(jobs_);
-  progress_bar_->show();
-  abort_progress_->show();
-  UpdateStatusText();
+  FetchCovers(album_items, false);
 
 }
 

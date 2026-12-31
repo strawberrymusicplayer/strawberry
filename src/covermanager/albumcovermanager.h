@@ -158,7 +158,7 @@ class AlbumCoverManager : public QMainWindow {
   void LoadAlbumCoverAsync(AlbumItem *album_item);
   void CancelAlbumCoverLoading(AlbumItem *album_item);
 
-  void StartFetching();
+  void FetchCovers(const QList<AlbumItem*> &album_items, const bool batch);
   void CancelFetching(const QList<AlbumItem*> &album_items);
   void UpdateStatusText();
   bool ShouldHide(const AlbumItem &album_item, const QString &filter, const HideCovers hide_covers) const;
@@ -237,7 +237,7 @@ class AlbumCoverManager : public QMainWindow {
   QMap<quint64, AlbumItem*> cover_loading_tasks_;
 
   AlbumCoverFetcher *cover_fetcher_;
-  QMap<quint64, AlbumItem*> cover_fetching_tasks_;
+  QMap<quint64, QList<AlbumItem*>> cover_fetching_tasks_;
   CoverSearchStatistics fetch_statistics_;
 
   AlbumCoverExport *cover_export_;

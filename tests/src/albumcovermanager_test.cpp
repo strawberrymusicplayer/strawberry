@@ -523,7 +523,8 @@ TEST_F(AlbumCoverManagerTest, ExportProgressIncludesSkippedCovers) {
 TEST_F(AlbumCoverManagerTest, ExportIsDisabledWhileFetching) {
 
   AlbumItem *album_item = AddAlbum();
-  AddAlbum();
+  SetAlbum(album_item, u"Album 1"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/music/album1/song.flac"_s));
+  SetAlbum(AddAlbum(), u"Album 2"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/music/album2/song.flac"_s));
 
   // The export is enabled again when all the covers are fetched.
   FetchAlbumCovers();
@@ -649,6 +650,8 @@ TEST_F(AlbumCoverManagerTest, FetchFromContextMenu) {
   AlbumItem *album_item1 = AddAlbum();
   AlbumItem *album_item2 = AddAlbum();
   AddAlbum();
+  SetAlbum(album_item1, u"Album 1"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/music/album1/song.flac"_s));
+  SetAlbum(album_item2, u"Album 2"_s, Song::FileType::FLAC, QUrl::fromLocalFile(u"/music/album2/song.flac"_s));
   album_item1->setSelected(true);
   album_item2->setSelected(true);
 
@@ -1676,8 +1679,8 @@ TEST_F(AlbumCoverManagerTest, FetchedCoverDoesNotReplaceCoverChangedWhileFetchin
 
   // The searches without providers are finished from the event loop, so events are only processed when all of them are finished.
   FetchAlbumCovers();
-  ASSERT_EQ(4, FetchingCovers());
-  EXPECT_EQ(4, ProgressMaximum());
+  ASSERT_EQ(3, FetchingCovers());
+  EXPECT_EQ(3, ProgressMaximum());
 
   // The chosen cover is set for both file types.
   SetContextMenuItems(QList<QListWidgetItem*>() << albums->item(0));
@@ -1714,6 +1717,99 @@ TEST_F(AlbumCoverManagerTest, FetchedCoverDoesNotReplaceCoverChangedWhileFetchin
   EXPECT_EQ(0, FetchingCovers());
   EXPECT_TRUE(ExportButton()->isEnabled());
   EXPECT_EQ("", StatusText().toStdString());
+
+}
+
+// Regression test: the cover of an album was searched for once for each disc and file type, with the same search.
+TEST_F(AlbumCoverManagerTest, CoverIsFetchedOnceForAllDiscsAndFileTypes) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  struct TestSong {
+    QString artist;
+    QString album;
+    int disc;
+    Song::FileType filetype;
+  };
+  const QList<TestSong> test_songs = QList<TestSong>() << TestSong{u"Fetched Once 1"_s, u"Album"_s, 1, Song::FileType::FLAC}
+                                                       << TestSong{u"Fetched Once 1"_s, u"Album"_s, 1, Song::FileType::MPEG}
+                                                       << TestSong{u"Fetched Once 1"_s, u"Album"_s, 2, Song::FileType::FLAC}
+                                                       << TestSong{u"Fetched Once 1"_s, u"Album"_s, 2, Song::FileType::MPEG}
+                                                       << TestSong{u"Fetched Once 2"_s, u"Album"_s, -1, Song::FileType::FLAC}
+                                                       << TestSong{u"Fetched Once 2"_s, u"Other Album (Disc 1)"_s, -1, Song::FileType::FLAC}
+                                                       << TestSong{u"Fetched Once 2"_s, u"Other Album (Disc 2)"_s, -1, Song::FileType::FLAC};
+  collection_backend_->AddDirectory(temp_dir.path());
+  SongList songs;
+  for (const TestSong &test_song : test_songs) {
+    Song song(Song::Source::Collection);
+    song.Init(u"Title"_s, test_song.artist, test_song.album, 1'000'000'000LL);
+    song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"%1.audio"_s.arg(songs.count()))));
+    song.set_directory_id(1);
+    song.set_disc(test_song.disc);
+    song.set_filetype(test_song.filetype);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    song.set_valid(true);
+    songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(songs);
+
+  ShowAllArtists();
+  QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+  ASSERT_EQ(7, albums->count());
+
+  // Also when fetching the covers of the selected albums.
+  QList<QListWidgetItem*> items;
+  for (int i = 0; i < albums->count(); ++i) {
+    items << albums->item(i);
+  }
+  SetContextMenuItems(items);
+  FetchSingleCover();
+  EXPECT_EQ(3, FetchingCovers());
+  ClickAbort();
+
+  FetchAlbumCovers();
+  EXPECT_EQ(3, FetchingCovers());
+  EXPECT_EQ(3, ProgressMaximum());
+
+  // The cover is still fetched for the other disc when the cover of one disc is unset.
+  for (int i = 0; i < albums->count(); ++i) {
+    const SongList album_songs = SongsInAlbum(albums->model()->index(i, 0));
+    ASSERT_EQ(1, album_songs.count());
+    if (album_songs.first().id() == 3) {
+      SetContextMenuItems(QList<QListWidgetItem*>() << albums->item(i));
+    }
+  }
+  UnsetCover();
+  EXPECT_EQ(3, FetchingCovers());
+  EXPECT_EQ(3, ProgressMaximum());
+
+  const AlbumCoverImageResult jpeg_cover = JpegCover();
+  while (FetchingCovers() > 0) {
+    FinishFetchingCover(jpeg_cover);
+  }
+  EXPECT_EQ("Got 3 covers out of 3 (0 failed)", StatusText().toStdString());
+  QCoreApplication::processEvents();
+
+  // Each disc has its own cover file, which is the same for the file types.
+  QStringList cover_filenames;
+  for (int id = 1; id <= 7; ++id) {
+    const Song song = collection_backend_->GetSongById(id);
+    const bool unset = id == 3 || id == 4;
+    EXPECT_EQ(unset, song.art_unset()) << id;
+    EXPECT_EQ(unset, song.art_manual().isEmpty()) << id;
+    cover_filenames << song.art_manual().toLocalFile();
+  }
+  EXPECT_EQ(cover_filenames.at(0), cover_filenames.at(1));
+  cover_filenames.removeAll(QString());
+  cover_filenames.removeDuplicates();
+  EXPECT_EQ(4, cover_filenames.count());
+  // The covers are in the cache, which is shared with the other tests.
+  for (const QString &cover_filename : std::as_const(cover_filenames)) {
+    EXPECT_TRUE(QFile::remove(cover_filename)) << cover_filename.toStdString();
+  }
 
 }
 
