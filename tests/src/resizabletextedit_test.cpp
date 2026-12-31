@@ -103,4 +103,27 @@ TEST(ResizableTextEditTest, SetPlainTextDoesNotKeepFormatAtCursor) {
 
 }
 
+// Regression test: the user clicked in the bold title of the song in the context, so when it was stopped, the text shown instead was bold too.
+TEST(ResizableTextEditTest, SetTextDoesNotKeepFormatAtCursor) {
+
+  ResizableTextEdit textedit;
+  textedit.setReadOnly(true);
+
+  textedit.SetText(u"<b>Title</b><br />Album"_s);
+  ASSERT_TRUE(HasBoldText(textedit.document()));
+  QTextCursor cursor = textedit.textCursor();
+  cursor.setPosition(3);
+  textedit.setTextCursor(cursor);
+  ASSERT_TRUE(textedit.currentCharFormat().fontWeight() > QFont::Normal);
+
+  textedit.SetText(u"No song playing"_s);
+  EXPECT_EQ(u"No song playing"_s, textedit.toPlainText());
+  EXPECT_FALSE(HasBoldText(textedit.document()));
+
+  // HTML still has its own format.
+  textedit.SetText(u"<b>Title</b><br />Album"_s);
+  EXPECT_TRUE(HasBoldText(textedit.document()));
+
+}
+
 }  // namespace
