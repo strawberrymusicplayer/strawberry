@@ -57,9 +57,11 @@
 #include "core/song.h"
 #include "collection/collectionview.h"
 #include "covermanager/albumcoverchoicecontroller.h"
+#include "lyrics/lyricsprovider.h"
 #include "lyrics/lyricsproviders.h"
 #include "core/settings.h"
 #include "lyrics/lyricsfetcher.h"
+#include "lyrics/lyricssearchrequest.h"
 #include "lyrics/lyricssearchresult.h"
 #include "constants/contextsettings.h"
 #include "constants/timeconstants.h"
@@ -84,6 +86,24 @@ class ContextViewTest : public ::testing::Test {
   AlbumCoverChoiceController album_cover_choice_controller_;
   ContextView context_view_;
   QStackedWidget *widget_stacked_ = nullptr;
+};
+
+// Counts the searches, without using the network.
+class FakeLyricsProvider : public LyricsProvider {
+ public:
+  explicit FakeLyricsProvider(const QString &name, const bool synced_lyrics, QObject *parent) : LyricsProvider(name, true, false, synced_lyrics, nullptr, parent), searches_(0) {}
+
+  int searches() const { return searches_; }
+
+ protected:
+  void StartSearch(const int id, const LyricsSearchRequest &request) override {
+    Q_UNUSED(request)
+    ++searches_;
+    Q_EMIT SearchFinished(id);
+  }
+
+ private:
+  int searches_;
 };
 
 Song SongWithUrl(const QString &url) {
@@ -363,6 +383,46 @@ TEST_F(ContextViewTest, SyncedLyricsAreSearchedWhenSongHasLyrics) {
   context_view_.SongChanged(song);
   Q_EMIT lyrics_fetcher->LyricsFetched(3, result);
   EXPECT_EQ(u"Tagged synced"_s, LyricsText(context_view_));
+
+}
+
+// Only the providers which can have the missing lyrics are searched, and none when the song has synchronized lyrics.
+TEST_F(ContextViewTest, SyncedLyricsAreOnlySearchedFromProvidersWithSyncedLyrics) {
+
+  SharedPtr<LyricsProviders> lyrics_providers = make_shared<LyricsProviders>();
+  FakeLyricsProvider *provider_plain = new FakeLyricsProvider(u"Plain"_s, false, &*lyrics_providers);
+  FakeLyricsProvider *provider_synced = new FakeLyricsProvider(u"Synced"_s, true, &*lyrics_providers);
+  lyrics_providers->AddProvider(provider_plain);
+  lyrics_providers->AddProvider(provider_synced);
+
+  ContextView context_view;
+  context_view.Init(&collectionview_, &album_cover_choice_controller_, SharedPtr<Player>(), lyrics_providers);
+  LyricsFetcher *lyrics_fetcher = context_view.findChild<LyricsFetcher*>();
+  ASSERT_NE(nullptr, lyrics_fetcher);
+  QSignalSpy fetched_spy(lyrics_fetcher, &LyricsFetcher::LyricsFetched);
+
+  Song song = SongWithLyricsSearch(u"file:///first.flac"_s);
+  song.set_lyrics(u"Tagged"_s);
+  context_view.SongChanged(song);
+  ASSERT_TRUE(QTest::qWaitFor([&fetched_spy]() { return fetched_spy.count() == 1; }));
+  EXPECT_EQ(0, provider_plain->searches());
+  EXPECT_EQ(1, provider_synced->searches());
+
+  song.set_url(QUrl(u"file:///second.flac"_s));
+  song.set_synced_lyrics(u"[00:01.00]Tagged synced"_s);
+  context_view.SongChanged(song);
+  EXPECT_FALSE(fetched_spy.wait(300));
+  EXPECT_EQ(0, provider_plain->searches());
+  EXPECT_EQ(1, provider_synced->searches());
+
+  // Without any lyrics, all providers are searched.
+  song.set_url(QUrl(u"file:///third.flac"_s));
+  song.set_lyrics(QString());
+  song.set_synced_lyrics(QString());
+  context_view.SongChanged(song);
+  ASSERT_TRUE(QTest::qWaitFor([&fetched_spy]() { return fetched_spy.count() == 2; }));
+  EXPECT_EQ(1, provider_plain->searches());
+  EXPECT_EQ(2, provider_synced->searches());
 
 }
 
