@@ -28,7 +28,6 @@
 #include <QObject>
 #include <QPair>
 #include <QMap>
-#include <QMultiMap>
 #include <QHash>
 #include <QByteArray>
 #include <QString>
@@ -74,11 +73,23 @@ class AlbumCoverFetcherSearch : public QObject {
   void TerminateSearch();
 
  private:
+  struct PendingImageLoad {
+    int number;
+    CoverProviderSearchResult result;
+  };
+
+  struct CandidateImage {
+    CandidateImage(const CoverProviderSearchResult &_result, const AlbumCoverImageResult &_album_cover) : result(_result), album_cover(_album_cover) {}
+    CoverProviderSearchResult result;
+    AlbumCoverImageResult album_cover;
+  };
+
   void ProviderSearchResults(CoverProvider *provider, const CoverProviderSearchResults &results);
   void AllProvidersFinished();
 
   void FetchMoreImages();
   static float ScoreImage(const QSize size);
+  QMap<int, CandidateImage>::const_iterator BestImage() const;
   void SendBestImage();
 
   static bool ProviderCompareOrder(CoverProvider *a, CoverProvider *b);
@@ -92,16 +103,12 @@ class AlbumCoverFetcherSearch : public QObject {
   CoverProviderSearchResults results_;
 
   QMap<int, CoverProvider*> pending_requests_;
-  QHash<QNetworkReply*, CoverProviderSearchResult> pending_image_loads_;
+  QHash<QNetworkReply*, PendingImageLoad> pending_image_loads_;
+  int next_image_load_number_;
   QTimer *timer_search_timeout_;
   NetworkTimeouts *image_load_timeout_;
 
-  struct CandidateImage {
-    CandidateImage(const CoverProviderSearchResult &_result, const AlbumCoverImageResult &_album_cover) : result(_result), album_cover(_album_cover) {}
-    CoverProviderSearchResult result;
-    AlbumCoverImageResult album_cover;
-  };
-  QMultiMap<float, CandidateImage> candidate_images_;
+  QMap<int, CandidateImage> candidate_images_;
 
   SharedPtr<NetworkAccessManager> network_;
 

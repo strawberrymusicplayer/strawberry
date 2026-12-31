@@ -125,6 +125,7 @@ const QRegularExpression &GenericAlbumTitleRegex() {
 AlbumCoverFetcherSearch::AlbumCoverFetcherSearch(const CoverSearchRequest &request, SharedPtr<NetworkAccessManager> network, QObject *parent)
     : QObject(parent),
       request_(request),
+      next_image_load_number_(0),
       timer_search_timeout_(new QTimer(this)),
       image_load_timeout_(new NetworkTimeouts(kImageLoadTimeoutMs, this)),
       network_(network),
@@ -340,7 +341,7 @@ void AlbumCoverFetcherSearch::FetchMoreImages() {
     network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     QNetworkReply *image_reply = network_->get(network_request);
     QObject::connect(image_reply, &QNetworkReply::finished, this, [this, image_reply]() { ProviderCoverFetchFinished(image_reply); });
-    pending_image_loads_[image_reply] = result;
+    pending_image_loads_.insert(image_reply, PendingImageLoad{next_image_load_number_++, result});
     image_load_timeout_->AddReply(image_reply);
 
     ++statistics_.network_requests_made_;
@@ -360,7 +361,8 @@ void AlbumCoverFetcherSearch::ProviderCoverFetchFinished(QNetworkReply *reply) {
   reply->deleteLater();
 
   if (!pending_image_loads_.contains(reply)) return;
-  CoverProviderSearchResult result = pending_image_loads_.take(reply);
+  const PendingImageLoad image_load = pending_image_loads_.take(reply);
+  CoverProviderSearchResult result = image_load.result;
 
   statistics_.bytes_transferred_ += reply->bytesAvailable();
 
@@ -384,7 +386,7 @@ void AlbumCoverFetcherSearch::ProviderCoverFetchFinished(QNetworkReply *reply) {
         }
         result.image_size = image.size();
         result.score_quality = ScoreImage(image.size());
-        candidate_images_.insert(result.score(), CandidateImage(result, AlbumCoverImageResult(result.image_url, mime_type, image_data, image)));
+        candidate_images_.insert(image_load.number, CandidateImage(result, AlbumCoverImageResult(result.image_url, mime_type, image_data, image)));
         qLog(Debug) << reply->url() << "from" << result.provider << "scored" << result.score();
       }
       else {
@@ -401,8 +403,7 @@ void AlbumCoverFetcherSearch::ProviderCoverFetchFinished(QNetworkReply *reply) {
     float best_score = 0.0;
 
     if (!candidate_images_.isEmpty()) {
-      QList<float> scores = candidate_images_.keys();
-      best_score = scores.last();
+      best_score = BestImage()->result.score();
       qLog(Debug) << "Best image so far has a score of" << best_score;
     }
 
@@ -430,13 +431,20 @@ float AlbumCoverFetcherSearch::ScoreImage(const QSize size) {
 
 }
 
+// Returns the image with the highest score, there has to be at least one image.
+// Images can have the same score, like when a provider returns all covers in the same size, then the one which was the best search result is used, no matter which one was received first.
+QMap<int, AlbumCoverFetcherSearch::CandidateImage>::const_iterator AlbumCoverFetcherSearch::BestImage() const {
+
+  return std::max_element(candidate_images_.constBegin(), candidate_images_.constEnd(), [](const CandidateImage &a, const CandidateImage &b) { return a.result.score() < b.result.score(); });
+
+}
+
 void AlbumCoverFetcherSearch::SendBestImage() {
 
   AlbumCoverImageResult result;
 
   if (!candidate_images_.isEmpty()) {
-    QList<CandidateImage> candidate_images = candidate_images_.values();
-    const CandidateImage best_image = candidate_images.back();
+    const CandidateImage &best_image = *BestImage();
     result = best_image.album_cover;
 
     qLog(Info) << "Using" << best_image.result.image_url << "from" << best_image.result.provider << "with score" << best_image.result.score();
