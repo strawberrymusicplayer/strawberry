@@ -76,6 +76,7 @@
 #include "covermanager/albumcoverimageresult.h"
 #include "covermanager/coversearchstatistics.h"
 #include "covermanager/currentalbumcoverloader.h"
+#include "covermanager/albumcoversearcher.h"
 #include "covermanager/coverproviders.h"
 #include "covermanager/musicbrainzcoverprovider.h"
 #include "covermanager/albumcovermanager.h"
@@ -231,6 +232,21 @@ class AlbumCoverManagerTest : public ::testing::Test {
   void UnsetCover() { cover_manager_->UnsetCover(); }
   void ClearCover() { cover_manager_->ClearCover(); }
   void DeleteCover() { cover_manager_->DeleteCover(); }
+  // Searches for a cover, and closes the search dialog, returns true when the dialog was shown.
+  bool SearchForCover() {
+    bool shown = false;
+    QTimer timer;
+    timer.setInterval(10);
+    QObject::connect(&timer, &QTimer::timeout, &timer, [&shown]() {
+      if (AlbumCoverSearcher *dialog = qobject_cast<AlbumCoverSearcher*>(QApplication::activeModalWidget())) {
+        shown = true;
+        dialog->reject();
+      }
+    });
+    timer.start();
+    cover_manager_->SearchForCover();
+    return shown;
+  }
 
   void ShowAlbumsWithCovers() { cover_manager_->filter_with_covers_->setChecked(true); }
   void UpdateFilter() { cover_manager_->UpdateFilter(); }
@@ -993,6 +1009,66 @@ TEST_F(AlbumCoverManagerTest, DeleteCoverAsksBeforeDeletingCoverOutsideCache) {
   EXPECT_FALSE(QFile::exists(cover_filename));
   EXPECT_FALSE(ItemHasCover(album_item1));
   EXPECT_FALSE(ItemHasCover(album_item2));
+
+}
+
+// Regression test: compilations are listed without an album artist, and searching for a cover and deleting the cover did nothing for them.
+TEST_F(AlbumCoverManagerTest, SearchAndDeleteCoverOfCompilation) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  QImage image(8, 8, QImage::Format_RGB32);
+  image.fill(Qt::red);
+  const QString compilation_cover_filename = temp_dir.filePath(u"compilation.jpg"_s);
+  const QString album_cover_filename = temp_dir.filePath(u"album.jpg"_s);
+  ASSERT_TRUE(image.save(compilation_cover_filename, "JPG"));
+  ASSERT_TRUE(image.save(album_cover_filename, "JPG"));
+
+  // A compilation with two artists, and an album with the same name by one of the artists.
+  collection_backend_->AddDirectory(temp_dir.path());
+  SongList songs;
+  for (int i = 1; i <= 3; ++i) {
+    Song song(Song::Source::Collection);
+    song.set_directory_id(1);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    song.set_title(QStringLiteral("Title %1").arg(i));
+    song.set_artist(i == 2 ? u"Artist 2"_s : u"Artist 1"_s);
+    song.set_album(u"Album"_s);
+    song.set_compilation(i <= 2);
+    song.set_url(QUrl::fromLocalFile(temp_dir.filePath(QStringLiteral("%1.flac").arg(i))));
+    song.set_art_automatic(QUrl::fromLocalFile(i <= 2 ? compilation_cover_filename : album_cover_filename));
+    songs << song;
+  }
+  collection_backend_->AddOrUpdateSongs(songs);
+
+  ShowAllArtists();
+  QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+  ASSERT_EQ(2, albums->count());
+  AlbumItem *compilation_album_item = nullptr;
+  for (int i = 0; i < albums->count(); ++i) {
+    AlbumItem *album_item = static_cast<AlbumItem*>(albums->item(i));
+    if (album_item->urls.count() == 2) compilation_album_item = album_item;
+  }
+  ASSERT_NE(nullptr, compilation_album_item);
+  SetContextMenuItems(QList<QListWidgetItem*>() << compilation_album_item);
+
+  EXPECT_TRUE(SearchForCover());
+
+  {
+    DeleteConfirmationAnswer answer(QDialogButtonBox::Yes);
+    DeleteCover();
+    EXPECT_EQ(1, answer.shown());
+    EXPECT_EQ(QStringList() << compilation_cover_filename, answer.files());
+  }
+  EXPECT_FALSE(QFile::exists(compilation_cover_filename));
+  EXPECT_FALSE(ItemHasCover(compilation_album_item));
+  EXPECT_TRUE(QTest::qWaitFor([this]() { return collection_backend_->GetSongById(1).art_automatic().isEmpty() && collection_backend_->GetSongById(2).art_automatic().isEmpty(); }, 10000));
+
+  // The album by the artist keeps its cover.
+  EXPECT_TRUE(QFile::exists(album_cover_filename));
+  EXPECT_EQ(QUrl::fromLocalFile(album_cover_filename), collection_backend_->GetSongById(3).art_automatic());
 
 }
 

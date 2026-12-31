@@ -230,9 +230,14 @@ AlbumCoverImageResult AlbumCoverChoiceController::LoadImageFromFile(Song &song) 
 
 }
 
+// Compilations in the collection are listed without an album artist in the album cover manager, the collection finds the songs by the album then.
+bool AlbumCoverChoiceController::CanChangeAlbumCover(const Song &song) {
+  return song.url().isValid() && song.url().isLocalFile() && !song.album().isEmpty() && (song.source() == Song::Source::Collection || !song.effective_albumartist().isEmpty());
+}
+
 QUrl AlbumCoverChoiceController::LoadCoverFromFile(Song &song) {
 
-  if (!song.url().isValid() || !song.url().isLocalFile() || song.effective_albumartist().isEmpty() || song.album().isEmpty()) return QUrl();
+  if (!CanChangeAlbumCover(song)) return QUrl();
 
   QString cover_file = QFileDialog::getOpenFileName(this, tr("Load cover from disk"), GetInitialPathForFileDialog(song, QString()), tr(kLoadImageFileFilter) + u";;"_s + tr(kAllFilesFilterSpec));
   if (cover_file.isEmpty() || QImage(cover_file).isNull()) return QUrl();
@@ -355,7 +360,7 @@ QString AlbumCoverChoiceController::GetInitialPathForFileDialog(const Song &song
 // This returns the downloaded image or null image if something went wrong for example when user cancelled the dialog.
 void AlbumCoverChoiceController::LoadCoverFromURL(Song &song) {
 
-  if (!song.url().isValid() || !song.url().isLocalFile() || song.effective_albumartist().isEmpty() || song.album().isEmpty()) return;
+  if (!CanChangeAlbumCover(song)) return;
 
   const AlbumCoverImageResult result = LoadImageFromURL();
   if (!result.image.isNull()) {
@@ -376,7 +381,7 @@ AlbumCoverImageResult AlbumCoverChoiceController::LoadImageFromURL() {
 // Returns the chosen cover or null cover if user didn't choose anything.
 void AlbumCoverChoiceController::SearchForCover(Song &song) {
 
-  if (!song.url().isValid() || !song.url().isLocalFile() || song.effective_albumartist().isEmpty() || song.album().isEmpty()) return;
+  if (!CanChangeAlbumCover(song)) return;
 
   // Get something sensible to stick in the search box
   AlbumCoverImageResult result = SearchForImage(song);
@@ -388,7 +393,7 @@ void AlbumCoverChoiceController::SearchForCover(Song &song) {
 
 AlbumCoverImageResult AlbumCoverChoiceController::SearchForImage(Song &song) {
 
-  if (!song.url().isValid() || !song.url().isLocalFile() || song.effective_albumartist().isEmpty() || song.album().isEmpty()) return AlbumCoverImageResult();
+  if (!CanChangeAlbumCover(song)) return AlbumCoverImageResult();
 
   QString album = song.effective_album();
   album = Song::AlbumRemoveDiscMisc(album);
@@ -400,7 +405,7 @@ AlbumCoverImageResult AlbumCoverChoiceController::SearchForImage(Song &song) {
 
 void AlbumCoverChoiceController::UnsetCover(Song &song) {
 
-  if (!song.url().isValid() || !song.url().isLocalFile() || song.effective_albumartist().isEmpty() || song.album().isEmpty()) return;
+  if (!CanChangeAlbumCover(song)) return;
 
   UnsetAlbumCoverForSong(song);
 
@@ -408,7 +413,7 @@ void AlbumCoverChoiceController::UnsetCover(Song &song) {
 
 void AlbumCoverChoiceController::ClearCover(Song &song) {
 
-  if (!song.url().isValid() || !song.url().isLocalFile() || song.effective_albumartist().isEmpty() || song.album().isEmpty()) return;
+  if (!CanChangeAlbumCover(song)) return;
 
   ClearAlbumCoverForSong(song);
 
@@ -419,7 +424,7 @@ void AlbumCoverChoiceController::ClearCover(Song &song) {
 // When a cover file changed, nothing of the cover is deleted, and false is returned.
 bool AlbumCoverChoiceController::DeleteCover(Song &song, const bool unset, const ConfirmedCoverFiles &confirmed_files) {
 
-  if (!song.url().isValid() || !song.url().isLocalFile() || song.effective_albumartist().isEmpty() || song.album().isEmpty()) return false;
+  if (!CanChangeAlbumCover(song)) return false;
 
   if (!CanDeleteCovers(SongList() << song, confirmed_files)) return false;
 
