@@ -64,6 +64,11 @@
 #include <QAbstractButton>
 #include <QBuffer>
 #include <QImageReader>
+#include <QMimeData>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QPoint>
+#include <QPointF>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -1537,6 +1542,42 @@ TEST_F(AlbumCoverChoiceControllerTest, ShowCoverInDevicePixelsOnlyScalesDown) {
     // The title has the size of the cover, also when it's scaled down.
     EXPECT_TRUE(dialog->windowTitle().contains(u"(%1x%1px)"_s.arg(size))) << dialog->windowTitle().toStdString();
     delete dialog;
+  }
+
+}
+
+// Regression test: WebP covers could be loaded from disk, but not dropped on the cover.
+// WebP needs an image format plugin, so it's only accepted when it can be read.
+TEST_F(AlbumCoverChoiceControllerTest, DroppedCoverFileIsAccepted) {
+
+  const bool webp_supported = QImageReader::supportedImageFormats().contains("webp");
+
+  const QList<std::pair<QString, bool>> files = QList<std::pair<QString, bool>>() << std::make_pair(u"cover.jpg"_s, true)
+                                                                                  << std::make_pair(u"cover.webp"_s, webp_supported)
+                                                                                  << std::make_pair(u"cover.WEBP"_s, webp_supported)
+                                                                                  << std::make_pair(u"song.flac"_s, false);
+  for (const std::pair<QString, bool> &file : files) {
+    SCOPED_TRACE(file.first.toStdString());
+    const QUrl url = QUrl::fromLocalFile(u"/covers/"_s + file.first);
+    QMimeData mime_data;
+    mime_data.setUrls(QList<QUrl>() << url);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+    const QPointF position;
+#else
+    const QPoint position;
+#endif
+    const QDragEnterEvent drag_enter_event(position, Qt::CopyAction, &mime_data, Qt::LeftButton, Qt::NoModifier);
+    EXPECT_EQ(file.second, AlbumCoverChoiceController::CanAcceptDrag(&drag_enter_event));
+
+    SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader = make_shared<CurrentAlbumCoverLoader>(albumcover_loader_);
+    AlbumCoverChoiceController controller;
+    controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader_, current_albumcover_loader, make_shared<CoverProviders>(), make_shared<StreamingServices>());
+    Song song(Song::Source::LocalFile);
+    song.set_valid(true);
+    song.set_url(QUrl::fromLocalFile(u"/music/song.flac"_s));
+    const QDropEvent drop_event(QPointF(), Qt::CopyAction, &mime_data, Qt::LeftButton, Qt::NoModifier);
+    controller.SaveCover(song, &drop_event);
+    EXPECT_EQ(file.second ? url : QUrl(), song.art_manual());
   }
 
 }

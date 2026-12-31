@@ -50,6 +50,7 @@
 #include <QStringList>
 #include <QUrl>
 #include <QImage>
+#include <QImageReader>
 #include <QImageWriter>
 #include <QPixmap>
 #include <QIcon>
@@ -1076,11 +1077,12 @@ void AlbumCoverChoiceController::SaveCoverEmbeddedToSong(const Song &song, const
 
 }
 
+// WebP needs an image format plugin, which can be missing.
 bool AlbumCoverChoiceController::IsKnownImageExtension(const QString &suffix) {
 
   static const QSet<QString> extensions = {u"png"_s, u"jpg"_s, u"jpeg"_s, u"bmp"_s, u"gif"_s, u"xpm"_s, u"pbm"_s, u"pgm"_s, u"ppm"_s, u"xbm"_s};
 
-  return extensions.contains(suffix);
+  return extensions.contains(suffix) || (suffix == "webp"_L1 && QImageReader::supportedImageFormats().contains("webp"));
 
 }
 
