@@ -557,6 +557,7 @@ void AlbumCoverManager::AlbumCoverLoaded(const quint64 id, const AlbumCoverLoade
 
 }
 
+// This is called for each thumbnail which is loaded, so the albums are only hidden or shown when that changes, since the view lays out all the albums again each time, also when nothing changed.
 void AlbumCoverManager::UpdateFilter() {
 
   const QString filter = ui_->filter->text().toLower();
@@ -577,7 +578,9 @@ void AlbumCoverManager::UpdateFilter() {
   for (int i = 0; i < ui_->albums->count(); ++i) {
     AlbumItem *album_item = static_cast<AlbumItem*>(ui_->albums->item(i));
     bool should_hide = ShouldHide(*album_item, filter, hide_covers);
-    album_item->setHidden(should_hide);
+    if (album_item->isHidden() != should_hide) {
+      album_item->setHidden(should_hide);
+    }
 
     if (!should_hide) {
       ++total_count;

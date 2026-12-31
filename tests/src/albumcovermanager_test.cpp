@@ -49,6 +49,7 @@
 #include <QList>
 #include <QListWidgetItem>
 #include <QSignalSpy>
+#include <QEvent>
 #include <QThread>
 #include <QTest>
 #include <QTemporaryDir>
@@ -79,6 +80,7 @@
 #include "covermanager/albumcoversearcher.h"
 #include "covermanager/coverproviders.h"
 #include "covermanager/musicbrainzcoverprovider.h"
+#include "widgets/searchfield.h"
 #include "covermanager/albumcovermanager.h"
 #include "streaming/streamingservices.h"
 
@@ -219,6 +221,9 @@ class AlbumCoverManagerTest : public ::testing::Test {
     QListWidget *artists = cover_manager_->findChild<QListWidget*>(u"artists"_s);
     artists->setCurrentItem(artists->item(1));
   }
+
+  void ShowWindow() { cover_manager_->show(); }
+  void SetFilter(const QString &filter) { cover_manager_->findChild<SearchField*>(u"filter"_s)->setText(filter); }
 
   void SetContextMenuItems(const QList<QListWidgetItem*> &items) { cover_manager_->context_menu_items_ = items; }
 
@@ -526,6 +531,46 @@ TEST_F(AlbumCoverManagerTest, FetchingSingleCoverWhileFetchingAddsToCount) {
   SetContextMenuItems(QList<QListWidgetItem*>() << album_item1);
   FetchSingleCover();
   EXPECT_EQ(3, ProgressMaximum());
+
+}
+
+// Regression test: updating the filter laid out and painted all the albums again, also when no album was hidden or shown, which is slow with many albums, since the filter is updated for each thumbnail which is loaded.
+TEST_F(AlbumCoverManagerTest, UpdatingFilterOnlyUpdatesViewWhenAlbumsChange) {
+
+  class PaintCounter : public QObject {
+   public:
+    bool eventFilter(QObject *object, QEvent *e) override {
+      if (e->type() == QEvent::Paint) ++count_;
+      return QObject::eventFilter(object, e);
+    }
+    int count_ = 0;
+  };
+
+  // The albums are added after showing the window, since showing it lists the albums of the collection.
+  ShowWindow();
+  QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(albums));
+  AlbumItem *album_item1 = AddAlbum();
+  AlbumItem *album_item2 = AddAlbum();
+  album_item1->setText(u"First"_s);
+  album_item2->setText(u"Second"_s);
+  UpdateFilter();
+  QTest::qWait(300);
+
+  PaintCounter paint_counter;
+  albums->viewport()->installEventFilter(&paint_counter);
+  UpdateFilter();
+  QTest::qWait(300);
+  EXPECT_EQ(0, paint_counter.count_);
+
+  SetFilter(u"second"_s);
+  EXPECT_TRUE(album_item1->isHidden());
+  EXPECT_FALSE(album_item2->isHidden());
+  EXPECT_TRUE(QTest::qWaitFor([&paint_counter]() { return paint_counter.count_ > 0; }, 5000));
+
+  SetFilter(QString());
+  EXPECT_FALSE(album_item1->isHidden());
+  EXPECT_FALSE(album_item2->isHidden());
 
 }
 
