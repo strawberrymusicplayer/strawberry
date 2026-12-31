@@ -50,6 +50,7 @@
 #include <QEvent>
 #include <QTimeLine>
 #include <QTest>
+#include <QSignalSpy>
 
 
 #include "includes/shared_ptr.h"
@@ -317,6 +318,81 @@ TEST_F(ContextViewTest, EditedLyricsAreShownInsteadOfFetchedLyrics) {
   song.set_lyrics(u"Edited"_s);
   context_view_.SongChanged(song);
   EXPECT_EQ(u"Edited"_s, LyricsText(context_view_));
+
+}
+
+// Synchronized lyrics are searched for when the song only has plain lyrics, which are kept.
+TEST_F(ContextViewTest, SyncedLyricsAreSearchedWhenSongHasLyrics) {
+
+  LyricsFetcher *lyrics_fetcher = context_view_.findChild<LyricsFetcher*>();
+  ASSERT_NE(nullptr, lyrics_fetcher);
+  QSignalSpy save_spy(&context_view_, &ContextView::SaveLyrics);
+
+  Song song = SongWithLyricsSearch(u"file:///first.flac"_s);
+  song.set_source(Song::Source::Collection);
+  song.set_id(1);
+  song.set_lyrics(u"Tagged"_s);
+  context_view_.SongChanged(song);
+  EXPECT_EQ(u"Tagged"_s, LyricsText(context_view_));
+
+  LyricsSearchResult result;
+  result.provider = u"Provider"_s;
+  result.lyrics = u"Plain"_s;
+  result.synced_lyrics = u"[00:01.00]Synced"_s;
+  Q_EMIT lyrics_fetcher->LyricsFetched(1, result);
+  EXPECT_TRUE(LyricsText(context_view_).startsWith(u"Synced"_s));
+
+  // Only the synchronized lyrics are saved.
+  ASSERT_EQ(1, save_spy.count());
+  EXPECT_EQ(QString(), save_spy.first().at(1).toString());
+  EXPECT_EQ(result.synced_lyrics, save_spy.first().at(2).toString());
+
+  // The lyrics and the selection are kept when nothing is found.
+  song.set_url(QUrl(u"file:///second.flac"_s));
+  context_view_.SongChanged(song);
+  QTextEdit *textedit_lyrics = LyricsTextEdit(context_view_);
+  ASSERT_NE(nullptr, textedit_lyrics);
+  textedit_lyrics->selectAll();
+  Q_EMIT lyrics_fetcher->LyricsFetched(2, LyricsSearchResult());
+  EXPECT_EQ(u"Tagged"_s, LyricsText(context_view_));
+  EXPECT_EQ(u"Tagged"_s, textedit_lyrics->textCursor().selectedText());
+
+  // Songs with synchronized lyrics are not searched for.
+  song.set_url(QUrl(u"file:///third.flac"_s));
+  song.set_synced_lyrics(u"[00:01.00]Tagged synced"_s);
+  context_view_.SongChanged(song);
+  Q_EMIT lyrics_fetcher->LyricsFetched(3, result);
+  EXPECT_EQ(u"Tagged synced"_s, LyricsText(context_view_));
+
+}
+
+// Without showing synchronized lyrics, the plain lyrics of the song are enough.
+TEST_F(ContextViewTest, SyncedLyricsAreNotSearchedWhenDisabled) {
+
+  const auto restore_settings = qScopeGuard([]() { Settings().remove(QLatin1String(ContextSettings::kSettingsGroup)); });
+  {
+    Settings s;
+    s.beginGroup(ContextSettings::kSettingsGroup);
+    s.setValue(ContextSettings::kSyncedLyrics, false);
+    s.endGroup();
+  }
+  context_view_.ReloadSettings();
+
+  LyricsFetcher *lyrics_fetcher = context_view_.findChild<LyricsFetcher*>();
+  ASSERT_NE(nullptr, lyrics_fetcher);
+  QSignalSpy save_spy(&context_view_, &ContextView::SaveLyrics);
+
+  Song song = SongWithLyricsSearch(u"file:///first.flac"_s);
+  song.set_source(Song::Source::Collection);
+  song.set_id(1);
+  song.set_lyrics(u"Tagged"_s);
+  context_view_.SongChanged(song);
+  LyricsSearchResult result;
+  result.provider = u"Provider"_s;
+  result.synced_lyrics = u"[00:01.00]Synced"_s;
+  Q_EMIT lyrics_fetcher->LyricsFetched(1, result);
+  EXPECT_EQ(0, save_spy.count());
+  EXPECT_EQ(u"Tagged"_s, LyricsText(context_view_));
 
 }
 
