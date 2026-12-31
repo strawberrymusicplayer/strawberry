@@ -232,6 +232,21 @@ TEST(CoverProviderCancelTest, MusicbrainzCanceledSearchIsNotSent) {
 
 }
 
+// Regression test: a plus sign was sent as it is, which the server reads as a space, and a backslash wasn't escaped, so it could escape the quote after the text.
+TEST(CoverProviderCancelTest, MusicbrainzSearchIsEscaped) {
+
+  SharedPtr<ControlledNetworkAccessManager> network = make_shared<ControlledNetworkAccessManager>();
+  MusicbrainzCoverProvider provider(network);
+
+  ASSERT_TRUE(provider.StartSearch(u"A & \"B\""_s, u" + 100%25 \\ "_s, QString(), 1));
+  ASSERT_TRUE(network->WaitForRequests(1));
+
+  // The text is decoded like the server does, where a plus sign is a space.
+  const QString query = QUrlQuery(network->urls.first()).queryItemValue(u"query"_s, QUrl::FullyEncoded).replace(u'+', u' ');
+  EXPECT_EQ(u"release:\"+ 100%25 \\\\\" AND artist:\"A & \\\"B\\\"\""_s, QUrl::fromPercentEncoding(query.toLatin1()));
+
+}
+
 // Regression test: the reply for a canceled search was still handled, and the search reported its results.
 TEST(CoverProviderCancelTest, MusicbrainzReplyAfterCancelIsNotReported) {
 
