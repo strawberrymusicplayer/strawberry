@@ -170,13 +170,13 @@ TEST(AlbumCoverFetcherTest, BestSearchResultIsUsedForCoversWithTheSameScore) {
   const QList<QColor> colors = QList<QColor>() << Qt::green << Qt::red << Qt::blue;
   const QList<QList<int>> finish_orders = QList<QList<int>>() << (QList<int>() << 0 << 1 << 2) << (QList<int>() << 2 << 1 << 0) << (QList<int>() << 1 << 0 << 2);
 
-  // None of the albums have the same name as the album searched for in the first search, the last album has in the second search, so it has a higher score.
-  for (const QString &album : {u"Album"_s, u"Third Album"_s}) {
+  // None of the albums have exactly the same name as the album searched for in the first search, the last album has in the second search, so it has a higher score.
+  for (const QString &album : {u"Album"_s, u"Album (Bonus Tracks)"_s}) {
     const QColor expected_color = album == u"Album"_s ? colors.first() : colors.last();
     for (const QList<int> &finish_order : finish_orders) {
       SharedPtr<TestNetworkAccessManager> network = make_shared<TestNetworkAccessManager>();
       SharedPtr<CoverProviders> cover_providers = make_shared<CoverProviders>();
-      cover_providers->AddProvider(new TestCoverProvider(QStringList() << u"Album (Deluxe Edition)"_s << u"Second Album"_s << u"Third Album"_s, network, &*cover_providers));
+      cover_providers->AddProvider(new TestCoverProvider(QStringList() << u"Album (Deluxe Edition)"_s << u"Album (Live)"_s << u"Album (Bonus Tracks)"_s, network, &*cover_providers));
       AlbumCoverFetcher fetcher(cover_providers, network);
 
       QList<QImage> images;
@@ -230,6 +230,64 @@ TEST(AlbumCoverFetcherTest, AlbumMatchesResultWithDiscOrRemastered) {
     EXPECT_GT(results.at(1).score(), results.at(2).score()) << album.toStdString();
     // The full name is still shown in the search dialog.
     EXPECT_EQ(album, results.at(1).album);
+  }
+
+}
+
+// Regression test: when the album wasn't found, the cover of any other album in the search results was used without asking.
+TEST(AlbumCoverFetcherTest, CoverOfAnotherAlbumIsNotFetched) {
+
+  struct AlbumMatch {
+    QString album;
+    QString result_album;
+    bool match;
+  };
+  const QList<AlbumMatch> album_matches = QList<AlbumMatch>() << AlbumMatch{u"Album"_s, u"Album"_s, true}
+                                                              << AlbumMatch{u"Album"_s, u"Another Album"_s, false}
+                                                              << AlbumMatch{u"Album"_s, u"Album II"_s, false}
+                                                              << AlbumMatch{u"Album"_s, QString(), false}
+                                                              << AlbumMatch{u"Album"_s, u"Album (Deluxe Edition) [Explicit]"_s, true}
+                                                              << AlbumMatch{u"Album (Deluxe)"_s, u"Album (Deluxe Edition)"_s, true}
+                                                              << AlbumMatch{u"Album (Disc 2)"_s, u"ALBUM (2009 Remaster)"_s, true}
+                                                              << AlbumMatch{u"Homogénic, Vol. 1"_s, u"Homogenic Vol 1"_s, true}
+                                                              << AlbumMatch{u"Rock & Roll"_s, u"Rock and Roll"_s, true}
+                                                              << AlbumMatch{u"(One) Two"_s, u"Two"_s, false}
+                                                              << AlbumMatch{u"( )"_s, u"( )"_s, true}
+                                                              << AlbumMatch{u"+"_s, u"-"_s, false}
+                                                              << AlbumMatch{u"アルバム"_s, u"アルバム"_s, true}
+                                                              << AlbumMatch{u"アルバム"_s, u"別"_s, false}
+                                                              // Without an album, the title is searched for, so there is no album to compare.
+                                                              << AlbumMatch{QString(), u"Another Album"_s, true};
+
+  for (const AlbumMatch &album_match : album_matches) {
+    SharedPtr<TestNetworkAccessManager> network = make_shared<TestNetworkAccessManager>();
+    SharedPtr<CoverProviders> cover_providers = make_shared<CoverProviders>();
+    cover_providers->AddProvider(new TestCoverProvider(QStringList() << album_match.result_album, network, &*cover_providers));
+    AlbumCoverFetcher fetcher(cover_providers, network);
+
+    QList<QImage> images;
+    qsizetype search_results = 0;
+    QObject::connect(&fetcher, &AlbumCoverFetcher::AlbumCoverFetched, &fetcher, [&images](const quint64 request_id, const AlbumCoverImageResult &result, const CoverSearchStatistics &statistics) {
+      Q_UNUSED(request_id)
+      EXPECT_EQ(result.image.isNull() ? 1U : 0U, statistics.missing_images_);
+      images << result.image;
+    });
+    QObject::connect(&fetcher, &AlbumCoverFetcher::SearchFinished, &fetcher, [&search_results](const quint64 request_id, const CoverProviderSearchResults &results, const CoverSearchStatistics &statistics) {
+      Q_UNUSED(request_id)
+      Q_UNUSED(statistics)
+      search_results = results.count();
+    });
+
+    fetcher.FetchAlbumCover(u"Artist"_s, album_match.album, u"Title"_s, true);
+    ASSERT_TRUE(QTest::qWaitFor([&network, &images]() { return !network->replies.isEmpty() || !images.isEmpty(); }, 5000));
+    if (!network->replies.isEmpty() && network->replies.first()) network->replies.first()->Finish(Qt::green);
+    ASSERT_EQ(1, images.count());
+    EXPECT_EQ(album_match.match, !images.first().isNull()) << album_match.album.toStdString() << " / " << album_match.result_album.toStdString();
+
+    // All the results are still shown in the search dialog, where the user chooses the cover.
+    fetcher.SearchForCovers(u"Artist"_s, album_match.album, u"Title"_s);
+    ASSERT_TRUE(QTest::qWaitFor([&search_results]() { return search_results > 0; }, 5000));
+    EXPECT_EQ(1, search_results);
   }
 
 }

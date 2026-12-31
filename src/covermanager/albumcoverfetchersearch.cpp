@@ -301,6 +301,12 @@ void AlbumCoverFetcherSearch::AllProvidersFinished() {
     return;
   }
 
+  // The cover is used without asking, so don't use the cover of another album when the album wasn't found.
+  if (!request_.album.isEmpty()) {
+    results_.removeIf([this](const CoverProviderSearchResult &result) { return !IsSameAlbum(request_.album, result.album); });
+    qLog(Debug) << results_.count() << "results match the album" << request_.album;
+  }
+
   // No results?
   if (results_.isEmpty()) {
     statistics_.missing_images_++;
@@ -316,6 +322,35 @@ void AlbumCoverFetcherSearch::AllProvidersFinished() {
 
   FetchMoreImages();
 
+}
+
+// Returns the name of the album without additions in brackets at the end, like "(Deluxe Edition)", and without case, accents, punctuation and spaces, since they differ between the providers.
+QString AlbumCoverFetcherSearch::ComparableAlbum(const QString &album) {
+
+  static const QRegularExpression regex_brackets(u"\\s*(\\([^()]*\\)|\\[[^\\[\\]]*\\])\\s*$"_s);
+
+  QString name = Song::AlbumRemoveDiscMisc(album).trimmed();
+  Q_FOREVER {
+    const QString stripped_name = QString(name).remove(regex_brackets);
+    // Keep an album with the whole name in brackets.
+    if (stripped_name.isEmpty() || stripped_name == name) break;
+    name = stripped_name;
+  }
+
+  QString comparable_name;
+  comparable_name.reserve(name.length());
+  const QString normalized_name = QString(name).replace(u'&', "and"_L1).normalized(QString::NormalizationForm_KD).toCaseFolded();
+  for (const QChar c : normalized_name) {
+    if (c.isLetterOrNumber() || c.isSurrogate()) comparable_name.append(c);
+  }
+
+  // The name can have punctuation only.
+  return comparable_name.isEmpty() ? name : comparable_name;
+
+}
+
+bool AlbumCoverFetcherSearch::IsSameAlbum(const QString &album1, const QString &album2) {
+  return ComparableAlbum(album1) == ComparableAlbum(album2);
 }
 
 void AlbumCoverFetcherSearch::FetchMoreImages() {
