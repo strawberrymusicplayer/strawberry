@@ -624,7 +624,7 @@ class PlayerSyncedLyricsTest : public PlayerTest {
   void PlayFirstSong(const QString &scheme) {
 
     context_view_ = make_unique<ContextView>();
-    context_view_->Init(&collection_view_, &album_cover_choice_controller_, player_, make_shared<LyricsProviders>());
+    context_view_->Init(&collection_view_, &album_cover_choice_controller_, player_, make_shared<LyricsProviders>(), SharedPtr<NetworkAccessManager>(), tagger_client_);
     QObject::connect(&*playlist_manager_, &PlaylistManager::CurrentSongChanged, &*context_view_, &ContextView::SongChanged);
     QObject::connect(&*player_, &Player::Playing, &*context_view_, &ContextView::Playing);
     QObject::connect(&*player_, &Player::Paused, &*context_view_, &ContextView::Paused);
