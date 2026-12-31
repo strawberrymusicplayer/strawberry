@@ -26,7 +26,6 @@
 #include <algorithm>
 
 #include <QByteArray>
-#include <QPair>
 #include <QVariant>
 #include <QString>
 #include <QStringList>
@@ -40,8 +39,6 @@
 #include <QJsonValue>
 #include <QJsonArray>
 #include <QScopeGuard>
-#include <QCryptographicHash>
-#include <QMessageAuthenticationCode>
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
@@ -222,26 +219,12 @@ QNetworkReply *DiscogsCoverProvider::CreateRequest(const QUrl &url, const ParamL
                                                << params;
 
   QUrlQuery url_query;
-  QStringList query_items;
-  query_items.reserve(request_params.count());
-
-  // Encode the arguments
-  using EncodedParam = QPair<QByteArray, QByteArray>;
   for (const Param &param : request_params) {
-    const EncodedParam encoded_param(QUrl::toPercentEncoding(param.first), QUrl::toPercentEncoding(param.second));
-    query_items << QString::fromLatin1(encoded_param.first) + QLatin1Char('=') + QString::fromLatin1(encoded_param.second);
-    url_query.addQueryItem(QString::fromLatin1(encoded_param.first), QString::fromLatin1(encoded_param.second));
+    url_query.addQueryItem(QString::fromLatin1(QUrl::toPercentEncoding(param.first)), QString::fromLatin1(QUrl::toPercentEncoding(param.second)));
   }
 
   QUrl request_url(url);
   request_url.setQuery(url_query);
-
-  // Sign the request
-  const QByteArray data_to_sign = QStringLiteral("GET\n%1\n%2\n%3").arg(request_url.host(), request_url.path(), query_items.join(u'&')).toUtf8();
-  const QByteArray signature = QMessageAuthenticationCode::hash(data_to_sign, client_secret_.toUtf8(), QCryptographicHash::Sha256);
-
-  // Add the signature to the request
-  url_query.addQueryItem(u"Signature"_s, QString::fromLatin1(QUrl::toPercentEncoding(QString::fromLatin1(signature.toBase64()))));
 
   QNetworkRequest network_request(request_url);
   network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
