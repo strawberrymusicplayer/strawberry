@@ -39,6 +39,7 @@
 #include <QSet>
 #include <QtEndian>
 
+#include "core/logging.h"
 #include "discordrpc.h"
 #include "discordpresence.h"
 
@@ -197,7 +198,6 @@ void DiscordRPC::OnConnected() {
   }
 
   state_ = State::SentHandshake;
-  reconnect_delay_ = kReconnectMinDelayMs;  // Reset reconnect delay after socket connection
   SendHandshake();
 
 }
@@ -337,6 +337,7 @@ void DiscordRPC::ProcessIncomingData() {
         HandleMessage(message_data);
         break;
       case Opcode::Close:
+        LogCloseMessage(message_data);
         socket_->disconnectFromServer();
         break;
       case Opcode::Ping: {
@@ -364,6 +365,15 @@ void DiscordRPC::ProcessIncomingData() {
 
 }
 
+// Discord closes the connection with a code and a message, like when it rejects the handshake.
+void DiscordRPC::LogCloseMessage(const QByteArray &data) {
+
+  const QJsonObject obj = QJsonDocument::fromJson(data).object();
+  qLog(Warning) << "Discord closed the connection:" << obj.value("message"_L1).toString() << "code" << obj.value("code"_L1).toInt();
+
+}
+
+// The reconnect delay is only reset when Discord accepted the handshake, otherwise it would be reconnected right away each time when it's rejected.
 void DiscordRPC::HandleMessage(const QByteArray &data) {
 
   QJsonParseError error;
@@ -382,6 +392,7 @@ void DiscordRPC::HandleMessage(const QByteArray &data) {
 
     if (cmd == "DISPATCH"_L1 && evt == "READY"_L1) {
       state_ = State::Connected;
+      reconnect_delay_ = kReconnectMinDelayMs;
       Q_EMIT Ready();
     }
   }

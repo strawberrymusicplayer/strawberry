@@ -81,6 +81,7 @@ class DiscordRPC : public QObject {
   void SendFrame(const QByteArray &data);
   void ProcessIncomingData();
   void HandleMessage(const QByteArray &data);
+  static void LogCloseMessage(const QByteArray &data);
   void ScheduleReconnect();
   QByteArray CreateHandshakeMessage();
   QByteArray CreatePresenceMessage(const DiscordPresence &presence);

@@ -31,6 +31,7 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QTemporaryDir>
+#include <QtEndian>
 
 #include "discord/discordrpc.h"
 #include "discord/discordpresence.h"
@@ -47,6 +48,7 @@ class DiscordRPCTest : public ::testing::Test {
   }
 
   static QLocalSocket::LocalSocketState SocketState(const DiscordRPC &discord_rpc) { return discord_rpc.socket_->state(); }
+  static int ReconnectDelay(const DiscordRPC &discord_rpc) { return discord_rpc.reconnect_delay_; }
   static bool SentHandshake(const DiscordRPC &discord_rpc) { return discord_rpc.state_ == DiscordRPC::State::SentHandshake; }
 };
 
@@ -87,6 +89,16 @@ class ScopedEnvironmentVariable {
   const bool was_set_;
   const QByteArray old_value_;
 };
+
+// A message sent by Discord.
+QByteArray Frame(const quint32 opcode, const QByteArray &data) {
+
+  QByteArray frame(8, '\0');
+  qToLittleEndian<quint32>(opcode, frame.data());
+  qToLittleEndian<quint32>(static_cast<quint32>(data.size()), frame.data() + 4);
+  return frame + data;
+
+}
 
 // Processes events until the condition is true, or the timeout passed.
 template<typename Condition>
@@ -194,5 +206,51 @@ TEST_F(DiscordRPCTest, PathConnectedAfterFailedPathStaysConnected) {
   EXPECT_EQ(QLocalSocket::ConnectedState, discord_socket->state());
   EXPECT_EQ(QLocalSocket::ConnectedState, SocketState(discord_rpc));
   EXPECT_TRUE(SentHandshake(discord_rpc));
+
+}
+
+// Regression test: the reconnect delay was reset when the socket was connected, so when Discord rejected the handshake, it was connected again every 500 ms.
+TEST_F(DiscordRPCTest, ReconnectDelayIncreasesUntilHandshakeIsAccepted) {
+
+#ifdef Q_OS_WIN32
+  GTEST_SKIP() << "Discord uses fixed named pipes on Windows.";
+#endif
+
+  QTemporaryDir discord_dir;
+  ASSERT_TRUE(discord_dir.isValid());
+  const ScopedEnvironmentVariable xdg_runtime_dir("XDG_RUNTIME_DIR", discord_dir.path());
+
+  // The handshake is rejected two times, then it's accepted.
+  QLocalServer server;
+  ASSERT_TRUE(server.listen(discord_dir.filePath(u"discord-ipc-0"_s)));
+  int connections = 0;
+  QObject::connect(&server, &QLocalServer::newConnection, &server, [&server, &connections]() {
+    QLocalSocket *discord_socket = server.nextPendingConnection();
+    const bool accept = ++connections > 2;
+    QObject::connect(discord_socket, &QLocalSocket::readyRead, discord_socket, [discord_socket, accept]() {
+      discord_socket->readAll();
+      if (accept) {
+        discord_socket->write(Frame(1, R"({"cmd":"DISPATCH","evt":"READY"})"));
+      }
+      else {
+        discord_socket->write(Frame(2, R"({"code":4000,"message":"Invalid Client ID"})"));
+        discord_socket->disconnectFromServer();
+      }
+    });
+  });
+
+  DiscordRPC discord_rpc(u"1"_s);
+  const int min_delay = ReconnectDelay(discord_rpc);
+  discord_rpc.Initialize();
+
+  // The delay is doubled each time it's scheduled to reconnect.
+  ASSERT_TRUE(WaitFor([&connections, &discord_rpc]() { return connections == 1 && SocketState(discord_rpc) == QLocalSocket::UnconnectedState; }));
+  EXPECT_EQ(min_delay * 2, ReconnectDelay(discord_rpc));
+  ASSERT_TRUE(WaitFor([&connections, &discord_rpc]() { return connections == 2 && SocketState(discord_rpc) == QLocalSocket::UnconnectedState; }));
+  EXPECT_EQ(min_delay * 4, ReconnectDelay(discord_rpc));
+
+  ASSERT_TRUE(WaitFor([&discord_rpc]() { return discord_rpc.IsConnected(); }));
+  EXPECT_EQ(3, connections);
+  EXPECT_EQ(min_delay, ReconnectDelay(discord_rpc));
 
 }
