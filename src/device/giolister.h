@@ -109,7 +109,6 @@ class GioLister : public DeviceLister {
     QString mount_uri;
     QString mount_name;
     QStringList mount_icon_names;
-    QString mount_uuid;
     quint64 filesystem_size;
     quint64 filesystem_free;
     QString filesystem_type;
@@ -133,7 +132,7 @@ class GioLister : public DeviceLister {
   void MountChanged(GMount *mount);
   void MountRemoved(GMount *mount);
 
-  static bool IsHandledByOtherLister(const DeviceInfo &device_info);
+  static bool IsIgnored(const DeviceInfo &device_info);
   void AddVolume(DeviceInfo device_info);
   void AddMount(DeviceInfo device_info);
   void ChangeMount(DeviceInfo device_info);

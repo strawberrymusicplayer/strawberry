@@ -52,6 +52,7 @@
 
 using namespace Qt::Literals::StringLiterals;
 
+// The first part after "Gio" is always empty, it was only used for iPhones, and it's kept so the IDs of saved devices don't change.
 QString GioLister::DeviceInfo::unique_id() const {
 
   if (!volume_root_uri.isEmpty()) return volume_root_uri;
@@ -59,9 +60,9 @@ QString GioLister::DeviceInfo::unique_id() const {
   if (mount_ptr) {
     // Prefer the volume UUID (e.g. the FAT volume serial) when available
     if (!volume_uuid.isEmpty()) {
-      return QStringLiteral("Gio/%1/%2/%3").arg(mount_uuid, filesystem_type, volume_uuid);
+      return QStringLiteral("Gio//%1/%2").arg(filesystem_type, volume_uuid);
     }
-    return QStringLiteral("Gio/%1/%2/%3").arg(mount_uuid, filesystem_type).arg(filesystem_size);
+    return QStringLiteral("Gio//%1/%2").arg(filesystem_type).arg(filesystem_size);
   }
 
   return QStringLiteral("Gio/unmounted/%1").arg(reinterpret_cast<qulonglong>(volume_ptr.get()));
@@ -269,7 +270,7 @@ QList<QUrl> GioLister::MakeDeviceUrls(const QString &id) {
 
   for (QString uri : std::as_const(uris)) {
 
-    // gphoto2 gives invalid hostnames with []:, characters in
+    // Older versions of GVfs give invalid hostnames with []:, characters in
     static const QRegularExpression regex_url_usb(u"//\\[usb:(\\d+),(\\d+)\\]"_s);
     uri.replace(regex_url_usb, u"//usb-\\1-\\2"_s);
 
@@ -339,13 +340,12 @@ void GioLister::MountRemovedCallback(GVolumeMonitor *volume_monitor, GMount *mou
   static_cast<GioLister*>(instance)->MountRemoved(mount);
 }
 
-bool GioLister::IsHandledByOtherLister(const DeviceInfo &device_info) {
+// iPhones and cameras are not supported, so they are not listed, and audio CDs are listed by CDDALister.
+bool GioLister::IsIgnored(const DeviceInfo &device_info) {
 
-  // Handled by iLister.
   if (device_info.volume_root_uri.startsWith("afc://"_L1) || device_info.volume_root_uri.startsWith("gphoto2://"_L1)) return true;
 
 #ifdef HAVE_AUDIOCD
-  // Audio CD devices are already handled by CDDA lister
   if (device_info.volume_root_uri.startsWith("cdda"_L1)) return true;
 #endif
 
@@ -359,7 +359,7 @@ void GioLister::VolumeAdded(GVolume *volume) {
 
   DeviceInfo device_info;
   device_info.ReadVolumeInfo(volume);
-  if (IsHandledByOtherLister(device_info)) return;
+  if (IsIgnored(device_info)) return;
   device_info.ReadDriveInfo(g_volume_get_drive(volume));
   device_info.ReadMountInfo(g_volume_get_mount(volume));
   if (!device_info.is_suitable()) return;
@@ -417,7 +417,7 @@ void GioLister::MountAdded(GMount *mount) {
   DeviceInfo device_info;
   device_info.ReadMountInfo(mount);
   device_info.ReadVolumeInfo(g_mount_get_volume(mount));
-  if (IsHandledByOtherLister(device_info)) return;
+  if (IsIgnored(device_info)) return;
   device_info.ReadDriveInfo(g_mount_get_drive(mount));
   if (!device_info.is_suitable()) return;
 
@@ -642,21 +642,6 @@ void GioLister::DeviceInfo::ReadFilesystemInfo() {
     g_object_unref(info);
   }
 
-  // Query the file's info for a filesystem ID
-  // Only afc devices (that I know of) give reliably unique IDs
-  if (filesystem_type == "afc"_L1) {
-    error = nullptr;
-    info = g_file_query_info(mount_root_ptr, G_FILE_ATTRIBUTE_ID_FILESYSTEM, G_FILE_QUERY_INFO_NONE, nullptr, &error);
-    if (error) {
-      qLog(Warning) << error->message;
-      g_error_free(error);
-    }
-    else {
-      mount_uuid = QString::fromUtf8(g_file_info_get_attribute_string(info, G_FILE_ATTRIBUTE_ID_FILESYSTEM));
-      g_object_unref(info);
-    }
-  }
-
 }
 
 // Reads if the mounted device is an iPod, this can block.
@@ -790,7 +775,7 @@ void GioLister::UpdateDeviceFreeSpace(const QString &id) {
 bool GioLister::DeviceNeedsMount(const QString &id) {
 
   QMutexLocker l(&mutex_);
-  return devices_.contains(id) && !devices_[id].mount_ptr && !devices_[id].volume_root_uri.startsWith("mtp://"_L1) && !devices_[id].volume_root_uri.startsWith("gphoto2://"_L1);
+  return devices_.contains(id) && !devices_[id].mount_ptr && !devices_[id].volume_root_uri.startsWith("mtp://"_L1);
 
 }
 

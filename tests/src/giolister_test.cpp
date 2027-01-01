@@ -146,6 +146,10 @@ void InitVolumeInterface(gpointer iface, gpointer data) {
   volume_iface->get_name = [](GVolume *volume) -> char* { Q_UNUSED(volume) AddCall(u"volume_get_name"_s); return g_strdup("Test volume"); };
   volume_iface->get_uuid = [](GVolume *volume) -> char* { AddCall(u"volume_get_uuid"_s); return CopyData(volume, G_VOLUME_IDENTIFIER_KIND_UUID); };
   volume_iface->get_identifier = [](GVolume *volume, const char *kind) -> char* { AddCall(u"volume_get_identifier"_s); return CopyData(volume, kind); };
+  volume_iface->get_activation_root = [](GVolume *volume) -> GFile* {
+    const char *uri = static_cast<const char*>(g_object_get_data(G_OBJECT(volume), "uri"));
+    return uri ? g_file_new_for_uri(uri) : nullptr;
+  };
   volume_iface->get_drive = [](GVolume *volume) -> GDrive* { Q_UNUSED(volume) AddCall(u"volume_get_drive"_s); return nullptr; };
   volume_iface->get_mount = [](GVolume *volume) -> GMount* {
     AddCall(u"volume_get_mount"_s);
@@ -832,6 +836,41 @@ TEST_F(GioListerTest, NetworkSharesAreNotListed) {
   for (GVolume *volume : network_volumes + device_volumes) {
     g_object_unref(volume);
   }
+
+}
+
+// iPhones and cameras have an identifier like devices have, but they are not supported.
+TEST_F(GioListerTest, PhonesAndCamerasAreNotListed) {
+
+  GVolume *iphone = CreateVolume(G_VOLUME_IDENTIFIER_KIND_UUID, "iphone-uuid");
+  g_object_set_data_full(G_OBJECT(iphone), "uri", g_strdup("afc://iphone-uuid"), g_free);
+  GVolume *camera = CreateVolume(G_VOLUME_IDENTIFIER_KIND_UNIX_DEVICE, "/dev/bus/usb/001/002");
+  g_object_set_data_full(G_OBJECT(camera), "uri", g_strdup("gphoto2://Test_Camera"), g_free);
+  GVolume *player = CreateVolume(G_VOLUME_IDENTIFIER_KIND_UNIX_DEVICE, "/dev/bus/usb/001/003");
+  g_object_set_data_full(G_OBJECT(player), "uri", g_strdup("mtp://Test_Player"), g_free);
+  GMount *iphone_mount = CreateMount(iphone);
+
+  GioLister lister;
+  QStringList added;
+  QObject::connect(&lister, &GioLister::DeviceAdded, QCoreApplication::instance(), [&added](const QString &id) { added << id; });
+  lister.Start();
+
+  g_signal_emit_by_name(test_monitor, "volume-added", iphone);
+  g_signal_emit_by_name(test_monitor, "volume-added", camera);
+  g_signal_emit_by_name(test_monitor, "mount-added", iphone_mount);
+  // The player is added last, so the others are handled when it's added.
+  g_signal_emit_by_name(test_monitor, "volume-added", player);
+
+  EXPECT_TRUE(WaitFor([&added]() { return added.contains(u"mtp://Test_Player"_s); }));
+  EXPECT_TRUE(added.filter(u"afc:"_s).isEmpty());
+  EXPECT_TRUE(added.filter(u"gphoto2:"_s).isEmpty());
+
+  lister.StopThread();
+
+  g_object_unref(iphone_mount);
+  g_object_unref(player);
+  g_object_unref(camera);
+  g_object_unref(iphone);
 
 }
 
