@@ -1835,7 +1835,7 @@ TEST_F(AlbumCoverChoiceControllerTest, DroppedCoverFileIsAccepted) {
 // Regression test: covers which aren't JPEG images were saved as JPEG with the default quality, which blurred text in strong colors.
 TEST_F(AlbumCoverChoiceControllerTest, CoverIsSavedAsJpegWithHighQuality) {
 
-  // Red lines on black, with the default quality they get dark, since the colors are blurred.
+  // Red lines on black.
   QImage image(64, 64, QImage::Format_RGB32);
   image.fill(Qt::black);
   for (int y = 0; y < image.height(); ++y) {
@@ -1844,6 +1844,10 @@ TEST_F(AlbumCoverChoiceControllerTest, CoverIsSavedAsJpegWithHighQuality) {
     }
   }
 
+  const QByteArray high_quality_data = ImageUtils::SaveImageToJpegData(image, ImageUtils::kCoverJpegQuality);
+  ASSERT_FALSE(high_quality_data.isEmpty());
+  ASSERT_FALSE(high_quality_data == ImageUtils::SaveImageToJpegData(image));
+
   AlbumCoverChoiceController controller;
   controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader_, make_shared<CurrentAlbumCoverLoader>(albumcover_loader_), make_shared<CoverProviders>(), make_shared<StreamingServices>());
 
@@ -1851,9 +1855,10 @@ TEST_F(AlbumCoverChoiceControllerTest, CoverIsSavedAsJpegWithHighQuality) {
   const QString cover_filename = controller.SaveCoverToFileAutomatic(Song::Source::Collection, u"High Quality"_s, u"Album"_s, 1, QString(), QString(), AlbumCoverImageResult(image)).toLocalFile();
   ASSERT_FALSE(cover_filename.isEmpty());
   const QScopeGuard remove_cover([&cover_filename]() { QFile::remove(cover_filename); });
-  const QImage saved_image(cover_filename, "JPEG");
-  ASSERT_EQ(image.size(), saved_image.size());
-  EXPECT_GT(qRed(saved_image.pixel(32, 32)), 230);
+  QFile cover_file(cover_filename);
+  ASSERT_TRUE(cover_file.open(QIODevice::ReadOnly));
+  EXPECT_TRUE(cover_file.readAll() == high_quality_data);
+  cover_file.close();
 
   // The cover is embedded.
   QTemporaryDir temp_dir;
@@ -1864,10 +1869,9 @@ TEST_F(AlbumCoverChoiceControllerTest, CoverIsSavedAsJpegWithHighQuality) {
   Song song(Song::Source::LocalFile);
   ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
   controller.SaveCoverEmbeddedToCollectionSongs(song, AlbumCoverImageResult(image));
-  QImage embedded_image;
-  ASSERT_TRUE(WaitFor([this, &filename, &embedded_image]() { return tagger_client_->LoadCoverImageBlocking(filename, embedded_image).success() && !embedded_image.isNull(); }));
-  ASSERT_EQ(image.size(), embedded_image.size());
-  EXPECT_GT(qRed(embedded_image.pixel(32, 32)), 230);
+  QByteArray embedded_data;
+  ASSERT_TRUE(WaitFor([this, &filename, &embedded_data]() { return tagger_client_->LoadCoverDataBlocking(filename, embedded_data).success() && !embedded_data.isEmpty(); }));
+  EXPECT_TRUE(embedded_data == high_quality_data);
 
 }
 

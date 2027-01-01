@@ -157,24 +157,37 @@ TEST(ImageUtilsTest, MimeTypeFromContentTypeIsSupportedImageType) {
 
 }
 
-// The colors of thin lines are kept with the quality used for covers.
+// Fine details are kept better with the quality used for covers.
+// The image is gray, since Qt before version 6.10 always saves the colors with half the resolution, whatever the quality is.
 TEST(ImageUtilsTest, SaveImageToJpegDataUsesQuality) {
 
-  // Red lines on black, with the default quality they get dark, since the colors are blurred.
   QImage image(64, 64, QImage::Format_RGB32);
-  image.fill(Qt::black);
+  quint32 random = 1;
   for (int y = 0; y < image.height(); ++y) {
-    for (int x = 0; x < image.width(); x += 4) {
-      image.setPixel(x, y, qRgb(255, 0, 0));
+    for (int x = 0; x < image.width(); ++x) {
+      random = random * 1103515245U + 12345U;
+      const int gray = static_cast<int>((random >> 16U) & 0xFFU);
+      image.setPixel(x, y, qRgb(gray, gray, gray));
     }
   }
 
-  const QImage default_image = QImage::fromData(ImageUtils::SaveImageToJpegData(image), "JPEG");
-  const QImage cover_image = QImage::fromData(ImageUtils::SaveImageToJpegData(image, ImageUtils::kCoverJpegQuality), "JPEG");
-  ASSERT_EQ(image.size(), default_image.size());
-  ASSERT_EQ(image.size(), cover_image.size());
-  EXPECT_LT(qRed(default_image.pixel(32, 32)), 200);
-  EXPECT_GT(qRed(cover_image.pixel(32, 32)), 230);
+  // Returns the average difference between the pixels of the image and the saved image.
+  const auto average_difference = [&image](const QByteArray &image_data) {
+    const QImage saved_image = QImage::fromData(image_data, "JPEG");
+    if (saved_image.size() != image.size()) return 255.0;
+    int difference = 0;
+    for (int y = 0; y < image.height(); ++y) {
+      for (int x = 0; x < image.width(); ++x) {
+        difference += qAbs(qGray(image.pixel(x, y)) - qGray(saved_image.pixel(x, y)));
+      }
+    }
+    return static_cast<double>(difference) / (image.width() * image.height());
+  };
+
+  const double default_difference = average_difference(ImageUtils::SaveImageToJpegData(image));
+  const double cover_difference = average_difference(ImageUtils::SaveImageToJpegData(image, ImageUtils::kCoverJpegQuality));
+  EXPECT_LT(default_difference, 255.0);
+  EXPECT_LT(cover_difference, default_difference / 2.0);
 
 }
 

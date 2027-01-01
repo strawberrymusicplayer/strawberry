@@ -96,6 +96,7 @@
 #include "constants/timeconstants.h"
 #include "core/logging.h"
 #include "core/song.h"
+#include "utilities/imageutils.h"
 #include "tagger/taggerclient.h"
 #include "tagger/taggertaglib.h"
 
@@ -4582,7 +4583,7 @@ TEST_F(TaggerTest, TestCoverIsConvertedToJpegWithHighQuality) {
 
   TemporaryResource r(u":/audio/strawberry.flac"_s);
 
-  // Red lines on black, with the default quality they get dark, since the colors are blurred.
+  // Red lines on black.
   QImage image(64, 64, QImage::Format_RGB32);
   image.fill(Qt::black);
   for (int y = 0; y < image.height(); ++y) {
@@ -4601,9 +4602,10 @@ TEST_F(TaggerTest, TestCoverIsConvertedToJpegWithHighQuality) {
 
   QByteArray saved_data;
   ASSERT_TRUE(tagger.LoadEmbeddedCover(r.fileName(), saved_data).success());
-  const QImage saved_image = QImage::fromData(saved_data, "JPEG");
-  ASSERT_EQ(image.size(), saved_image.size());
-  EXPECT_GT(qRed(saved_image.pixel(32, 32)), 230);
+  const QImage cover_image = QImage::fromData(image_data);
+  EXPECT_FALSE(saved_data.isEmpty());
+  EXPECT_TRUE(saved_data == ImageUtils::SaveImageToJpegData(cover_image, ImageUtils::kCoverJpegQuality));
+  EXPECT_FALSE(saved_data == ImageUtils::SaveImageToJpegData(cover_image));
 
 }
 
