@@ -134,10 +134,7 @@ void LyricsSettingsPage::Save() {
 
 void LyricsSettingsPage::CurrentItemChanged(QListWidgetItem *item_current, QListWidgetItem *item_previous) {
 
-  if (item_previous) {
-    LyricsProvider *provider = lyrics_providers_->ProviderByName(item_previous->text());
-    if (provider && provider->authentication_required()) DisconnectAuthentication(provider);
-  }
+  Q_UNUSED(item_previous)
 
   if (item_current) {
     const int row = ui_->providers->row(item_current);
@@ -321,6 +318,7 @@ void LyricsSettingsPage::CredentialsUiChanged() {
 
 }
 
+// The login can end after selecting another provider, so the signals are connected until it does, and only disconnected here in case the previous login never ended.
 void LyricsSettingsPage::AuthenticateClicked() {
 
   if (!ui_->providers->currentItem()) return;
@@ -337,6 +335,7 @@ void LyricsSettingsPage::AuthenticateClicked() {
 
   ui_->button_authenticate->setEnabled(false);
   ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoginInProgress);
+  DisconnectAuthentication(provider);
   QObject::connect(provider, &LyricsProvider::AuthenticationFailure, this, &LyricsSettingsPage::AuthenticationFailure);
   QObject::connect(provider, &LyricsProvider::AuthenticationSuccess, this, &LyricsSettingsPage::AuthenticationSuccess);
   provider->Authenticate();
@@ -361,7 +360,7 @@ void LyricsSettingsPage::AuthenticationSuccess() {
   if (!provider) return;
   DisconnectAuthentication(provider);
 
-  if (!isVisible() || !ui_->providers->currentItem() || ui_->providers->currentItem()->text() != provider->name()) return;
+  if (!ui_->providers->currentItem() || ui_->providers->currentItem()->text() != provider->name()) return;
 
   ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedIn);
   ui_->button_authenticate->setEnabled(true);
@@ -374,9 +373,9 @@ void LyricsSettingsPage::AuthenticationFailure(const QString &error) {
   if (!provider) return;
   DisconnectAuthentication(provider);
 
-  if (!isVisible() || !ui_->providers->currentItem() || ui_->providers->currentItem()->text() != provider->name()) return;
+  if (!ui_->providers->currentItem() || ui_->providers->currentItem()->text() != provider->name()) return;
 
-  QMessageBox::warning(this, tr("Authentication failed"), error);
+  if (isVisible()) QMessageBox::warning(this, tr("Authentication failed"), error);
 
   ui_->login_state->SetLoggedIn(LoginStateWidget::State::LoggedOut);
   ui_->button_authenticate->setEnabled(true);

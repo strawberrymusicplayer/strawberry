@@ -27,6 +27,11 @@
 #include <QCheckBox>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPushButton>
+#include <QMessageBox>
+#include <QApplication>
+#include <QTimer>
+#include <QWidget>
 #include <QTest>
 
 #include "includes/shared_ptr.h"
@@ -47,7 +52,7 @@ constexpr char kFakeSettingsGroup[] = "FakeLyricsProvider";
 // A lyrics provider with built-in credentials, where the user can use other credentials.
 class FakeLyricsProvider : public LyricsProvider {
  public:
-  explicit FakeLyricsProvider(QObject *parent) : LyricsProvider(u"Fake"_s, true, true, false, nullptr, parent) {}
+  explicit FakeLyricsProvider(const QString &name, QObject *parent) : LyricsProvider(name, true, true, false, nullptr, parent) {}
 
   bool has_compiled_api_credentials() const override { return true; }
   bool supports_custom_api_credentials() const override { return true; }
@@ -77,7 +82,8 @@ class LyricsSettingsPageTest : public ::testing::Test {
 
   static SharedPtr<LyricsProviders> Providers() {
     const SharedPtr<LyricsProviders> lyrics_providers = make_shared<LyricsProviders>();
-    lyrics_providers->AddProvider(new FakeLyricsProvider(&*lyrics_providers));
+    lyrics_providers->AddProvider(new FakeLyricsProvider(u"Fake"_s, &*lyrics_providers));
+    lyrics_providers->AddProvider(new FakeLyricsProvider(u"Other"_s, &*lyrics_providers));
     return lyrics_providers;
   }
 
@@ -102,8 +108,14 @@ class LyricsSettingsPageTest : public ::testing::Test {
     return s.value(key).toString();
   }
 
-  // Selects the only provider, which shows its credentials.
-  static void SelectProvider(const LyricsSettingsPage &page) { page.findChild<QListWidget*>(u"providers"_s)->setCurrentRow(0); }
+  // Selects the first provider by default, which shows its credentials.
+  static void SelectProvider(const LyricsSettingsPage &page, const int row = 0) { page.findChild<QListWidget*>(u"providers"_s)->setCurrentRow(row); }
+
+  static QPushButton *LoginButton(const LyricsSettingsPage &page) { return page.findChild<QPushButton*>(u"button_authenticate"_s); }
+
+  static bool ShowsLoggedIn(const LyricsSettingsPage &page) { return !page.findChild<QWidget*>(u"signed_in"_s)->isHidden(); }
+
+  static bool ShowsLoginInProgress(const LyricsSettingsPage &page) { return !page.findChild<QWidget*>(u"busy"_s)->isHidden(); }
 
   static QCheckBox *CustomCredentialsCheckBox(const LyricsSettingsPage &page) { return page.findChild<QCheckBox*>(u"checkbox_custom_api_credentials"_s); }
 
@@ -171,6 +183,93 @@ TEST_F(LyricsSettingsPageTest, CredentialsEnteredAgainAfterCancelAreSaved) {
   EXPECT_EQ(u"new"_s, SavedCredential(u"client_id"_s));
   EXPECT_EQ(u"secret"_s, SavedCredential(u"client_secret"_s));
   EXPECT_TRUE(SavedUseCustomCredentials());
+
+}
+
+// Regression test: the page ignored the login when another provider was selected while waiting for it.
+TEST_F(LyricsSettingsPageTest, LoginIsShownAfterSwitchingProvider) {
+
+  const SharedPtr<LyricsProviders> lyrics_providers = Providers();
+  LyricsSettingsPage page(nullptr, lyrics_providers);
+  page.show();
+  page.Load();
+  SelectProvider(page);
+  LoginButton(page)->click();
+  EXPECT_TRUE(ShowsLoginInProgress(page));
+
+  SelectProvider(page, 1);
+  SelectProvider(page);
+  Q_EMIT lyrics_providers->ProviderByName(u"Fake"_s)->AuthenticationSuccess();
+  EXPECT_TRUE(ShowsLoggedIn(page));
+
+}
+
+// The login of a provider which isn't selected must not be shown for the selected provider.
+TEST_F(LyricsSettingsPageTest, LoginOfOtherProviderIsNotShown) {
+
+  const SharedPtr<LyricsProviders> lyrics_providers = Providers();
+  LyricsSettingsPage page(nullptr, lyrics_providers);
+  page.show();
+  page.Load();
+  SelectProvider(page);
+  LoginButton(page)->click();
+
+  SelectProvider(page, 1);
+  Q_EMIT lyrics_providers->ProviderByName(u"Fake"_s)->AuthenticationSuccess();
+  EXPECT_FALSE(ShowsLoggedIn(page));
+
+}
+
+// The login can end while another settings page is shown, then there is no message.
+TEST_F(LyricsSettingsPageTest, LoginIsUpdatedWhenPageIsHidden) {
+
+  const SharedPtr<LyricsProviders> lyrics_providers = Providers();
+  LyricsProvider *provider = lyrics_providers->ProviderByName(u"Fake"_s);
+  LyricsSettingsPage page(nullptr, lyrics_providers);
+  page.Load();
+  SelectProvider(page);
+
+  LoginButton(page)->click();
+  Q_EMIT provider->AuthenticationFailure(u"Failed"_s);
+  EXPECT_FALSE(ShowsLoginInProgress(page));
+  EXPECT_TRUE(LoginButton(page)->isEnabled());
+
+  LoginButton(page)->click();
+  Q_EMIT provider->AuthenticationSuccess();
+  EXPECT_FALSE(ShowsLoginInProgress(page));
+  EXPECT_TRUE(ShowsLoggedIn(page));
+
+}
+
+// When the login is started again, because the first one never ended, there is only one message.
+TEST_F(LyricsSettingsPageTest, FailedLoginIsShownOnce) {
+
+  const SharedPtr<LyricsProviders> lyrics_providers = Providers();
+  LyricsSettingsPage page(nullptr, lyrics_providers);
+  page.show();
+  page.Load();
+  SelectProvider(page);
+  LoginButton(page)->click();
+  SelectProvider(page, 1);
+  SelectProvider(page);
+  LoginButton(page)->click();
+
+  int messages = 0;
+  QTimer timer;
+  QObject::connect(&timer, &QTimer::timeout, &timer, [&messages]() {
+    QMessageBox *messagebox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    if (!messagebox) return;
+    ++messages;
+    messagebox->accept();
+  });
+  timer.start(10);
+  Q_EMIT lyrics_providers->ProviderByName(u"Fake"_s)->AuthenticationFailure(u"Failed"_s);
+  timer.stop();
+
+  EXPECT_EQ(1, messages);
+  EXPECT_FALSE(ShowsLoggedIn(page));
+  EXPECT_FALSE(ShowsLoginInProgress(page));
+  EXPECT_TRUE(LoginButton(page)->isEnabled());
 
 }
 
