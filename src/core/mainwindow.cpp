@@ -1879,10 +1879,17 @@ void MainWindow::closeEvent(QCloseEvent *e) {
 
 }
 
+// An error dialog shown while another application was active is minimized, it is restored when the main window is activated.
+// It is only restored if it is minimized, otherwise the main window couldn't be used while the error dialog is open.
 void MainWindow::changeEvent(QEvent *e) {
 
-  if (e->type() == QEvent::Show || e->type() == QEvent::WindowStateChange || e->type() == QEvent::WindowActivate) {
+  if (e->type() == QEvent::WindowStateChange) {
     CheckShowErrorDialog();
+  }
+  else if (e->type() == QEvent::ActivationChange) {
+    if (isActiveWindow() && error_dialog_ && error_dialog_->isMinimized()) {
+      QMetaObject::invokeMethod(this, &MainWindow::CheckShowErrorDialog, Qt::QueuedConnection);
+    }
   }
   else if (e->type() == QEvent::PaletteChange) {
     // The sidebar colors are derived from the highlight color, recalculate them when the palette changes.
