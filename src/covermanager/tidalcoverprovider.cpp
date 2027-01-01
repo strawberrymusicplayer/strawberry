@@ -32,9 +32,9 @@
 #include <QScopeGuard>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
 #include "core/logging.h"
 #include "core/song.h"
+#include "network/networkaccessmanager.h"
 #include "streaming/streamingservices.h"
 #include "tidal/tidalservice.h"
 #include "albumcoverfetcher.h"

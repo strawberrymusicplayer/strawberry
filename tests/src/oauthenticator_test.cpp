@@ -41,8 +41,8 @@
 
 #include "includes/shared_ptr.h"
 #include "core/settings.h"
-#include "core/networkaccessmanager.h"
-#include "core/oauthenticator.h"
+#include "network/networkaccessmanager.h"
+#include "network/oauthenticator.h"
 #include "test_utils.h"
 #include "redirectingserver.h"
 

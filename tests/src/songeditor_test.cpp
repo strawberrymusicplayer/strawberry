@@ -73,7 +73,7 @@
 #include "core/taskmanager.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "covermanager/albumcoverloader.h"
 #include "covermanager/currentalbumcoverloader.h"
 #include "covermanager/coverproviders.h"

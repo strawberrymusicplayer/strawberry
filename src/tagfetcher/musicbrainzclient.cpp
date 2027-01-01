@@ -41,9 +41,9 @@
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "core/networkaccessmanager.h"
-#include "core/networktimeouts.h"
-#include "core/jsonbaserequest.h"
+#include "network/networkaccessmanager.h"
+#include "network/networktimeouts.h"
+#include "network/jsonbaserequest.h"
 #include "musicbrainzclient.h"
 
 using namespace Qt::Literals::StringLiterals;

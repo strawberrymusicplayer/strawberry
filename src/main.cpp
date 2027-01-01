@@ -96,7 +96,7 @@
 
 #include "core/iconloader.h"
 #include "core/commandlineoptions.h"
-#include "core/networkproxyfactory.h"
+#include "network/networkproxyfactory.h"
 
 #include "core/application.h"
 #include "core/database.h"

@@ -39,7 +39,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/settings.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "constants/acoustidsettings.h"
 #include "tagfetcher/acoustidclient.h"
 

@@ -24,7 +24,7 @@
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "htmllyricsprovider.h"
 #include "lyricssearchrequest.h"
 

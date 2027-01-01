@@ -29,7 +29,7 @@
 #include <QStringList>
 
 #include "includes/shared_ptr.h"
-#include "core/jsonbaserequest.h"
+#include "network/jsonbaserequest.h"
 #include "albumcoverfetcher.h"
 
 class NetworkAccessManager;

@@ -37,7 +37,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/settings.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "constants/discogssettings.h"
 #include "constants/opentidalsettings.h"
 #include "covermanager/discogscoverprovider.h"

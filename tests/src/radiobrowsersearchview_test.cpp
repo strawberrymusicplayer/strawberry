@@ -40,7 +40,7 @@
 #include "includes/shared_ptr.h"
 #include "core/settings.h"
 #include "core/taskmanager.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "constants/radiobrowsersettings.h"
 #include "radios/radiobrowserservice.h"
 #include "radios/radiobrowsersearchview.h"

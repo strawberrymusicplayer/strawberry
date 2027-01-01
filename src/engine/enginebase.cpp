@@ -34,7 +34,7 @@
 #include "constants/timeconstants.h"
 #include "core/logging.h"
 #include "core/settings.h"
-#include "core/networkproxyfactory.h"
+#include "network/networkproxyfactory.h"
 #include "enginebase.h"
 #include "constants/backendsettings.h"
 #include "constants/networkproxysettings.h"

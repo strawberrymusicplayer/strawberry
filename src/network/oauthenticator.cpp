@@ -41,8 +41,8 @@
 
 #include "constants/timeconstants.h"
 #include "utilities/randutils.h"
-#include "logging.h"
-#include "settings.h"
+#include "core/logging.h"
+#include "core/settings.h"
 #include "networkaccessmanager.h"
 #include "localredirectserver.h"
 #include "oauthenticator.h"

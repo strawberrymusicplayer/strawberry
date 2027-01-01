@@ -43,7 +43,7 @@
 #include <QTest>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "covermanager/albumcoverfetcher.h"
 #include "covermanager/albumcoverimageresult.h"
 #include "covermanager/coverprovider.h"

@@ -43,7 +43,7 @@
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
 #include "core/song.h"
-#include "core/networktimeouts.h"
+#include "network/networktimeouts.h"
 #include "utilities/coverutils.h"
 #include "utilities/imageutils.h"
 #include "utilities/mimeutils.h"

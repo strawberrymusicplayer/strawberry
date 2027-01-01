@@ -32,7 +32,7 @@
 #include <QList>
 #include <QHash>
 
-#include "standardpaths.h"
+#include "core/standardpaths.h"
 #include "threadsafenetworkdiskcache.h"
 #include "threadsafenetworkdiskcachedevice.h"
 

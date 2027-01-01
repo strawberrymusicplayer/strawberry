@@ -28,10 +28,10 @@
 #include <QJsonObject>
 #include <QJsonArray>
 
-#include "core/networkaccessmanager.h"
 #include "core/taskmanager.h"
 #include "core/iconloader.h"
 #include "core/settings.h"
+#include "network/networkaccessmanager.h"
 #include "constants/somafmsettings.h"
 #include "playlistparsers/playlistparser.h"
 #include "somafmservice.h"

@@ -74,7 +74,7 @@
 #include "core/memorydatabase.h"
 #include "core/songmimedata.h"
 #include "core/taskmanager.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "tagger/taggerclient.h"
 #include "tagger/taggerreply.h"
 #include "tagger/taggerresult.h"

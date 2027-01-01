@@ -34,7 +34,7 @@
 #include <QJsonArray>
 
 #include "core/logging.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "utilities/lrcutils.h"
 #include "jsonlyricsprovider.h"
 #include "lyricssearchrequest.h"

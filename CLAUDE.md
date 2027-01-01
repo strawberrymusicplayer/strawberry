@@ -57,7 +57,8 @@ Smart-pointer aliases live in `src/includes/`: `SharedPtr<T>` (= `std::shared_pt
 
 ### Major subsystem directories (`src/`)
 
-- `core/` — Application, Player, Database (SQLite), TaskManager, network, file/storage utilities, MainWindow.
+- `core/` — Application, Player, Database (SQLite), TaskManager, file/storage utilities, MainWindow.
+- `network/` — network access manager, disk cache, proxy, and the base classes for HTTP/JSON requests and OAuth.
 - `collection/` — music library: backend (SQLite-backed), model, watcher, directory scanning.
 - `playlist/`, `queue/`, `playlistparsers/`, `smartplaylists/` — playlist management and persistence.
 - `tagger/` — tag reading/writing (TagLib), runs in a separate process/thread via a request/reply protocol.

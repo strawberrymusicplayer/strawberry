@@ -32,7 +32,7 @@
 
 #include "core/settings.h"
 #include "core/iconloader.h"
-#include "core/networkproxyfactory.h"
+#include "network/networkproxyfactory.h"
 #include "networkproxysettingspage.h"
 #include "settings/settingspage.h"
 #include "constants/networkproxysettings.h"

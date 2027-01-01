@@ -29,7 +29,7 @@
 #include <QRegularExpression>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "lyricsprovider.h"
 #include "lyricssearchrequest.h"
 

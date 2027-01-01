@@ -36,9 +36,9 @@
 #include <QScopeGuard>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
 #include "core/logging.h"
 #include "core/song.h"
+#include "network/networkaccessmanager.h"
 #include "streaming/streamingservices.h"
 #include "qobuz/qobuzservice.h"
 #include "albumcoverfetcher.h"

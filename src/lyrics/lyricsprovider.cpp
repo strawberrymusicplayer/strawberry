@@ -22,7 +22,7 @@
 #include <QString>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "lyricsprovider.h"
 
 // synced_lyrics is whether the provider can return synchronized lyrics, only those providers are used when searching for synchronized lyrics.

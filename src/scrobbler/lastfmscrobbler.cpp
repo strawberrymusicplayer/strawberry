@@ -48,11 +48,11 @@
 
 #include "includes/shared_ptr.h"
 #include "utilities/credentialsutils.h"
-#include "core/networkaccessmanager.h"
 #include "core/song.h"
 #include "core/logging.h"
 #include "core/settings.h"
-#include "core/localredirectserver.h"
+#include "network/networkaccessmanager.h"
+#include "network/localredirectserver.h"
 #include "constants/timeconstants.h"
 #include "constants/scrobblersettings.h"
 #include "constants/lastfmsettings.h"

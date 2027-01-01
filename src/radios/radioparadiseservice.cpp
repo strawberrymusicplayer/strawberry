@@ -26,8 +26,8 @@
 #include <QJsonArray>
 
 #include "core/taskmanager.h"
-#include "core/networkaccessmanager.h"
 #include "core/iconloader.h"
+#include "network/networkaccessmanager.h"
 #include "radioparadiseservice.h"
 #include "radiochannel.h"
 

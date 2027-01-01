@@ -524,11 +524,6 @@ set(SOURCES
   src/core/mergedproxymodel.cpp
   src/core/multisortfilterproxy.cpp
   src/core/musicstorage.cpp
-  src/core/networkaccessmanager.cpp
-  src/core/threadsafenetworkdiskcache.cpp
-  src/core/threadsafenetworkdiskcachedevice.cpp
-  src/core/networktimeouts.cpp
-  src/core/networkproxyfactory.cpp
   src/core/settings.cpp
   src/core/settingsmigration.cpp
   src/core/settingsprovider.cpp
@@ -545,18 +540,24 @@ set(SOURCES
   src/core/scopedflag.cpp
   src/core/scopedtransaction.cpp
   src/core/translations.cpp
-  src/core/localredirectserver.cpp
   src/core/mimedata.cpp
   src/core/temporaryfile.cpp
   src/core/enginemetadata.cpp
   src/core/songmimedata.cpp
   src/core/platforminterface.cpp
   src/core/standardpaths.cpp
-  src/core/httpbaserequest.cpp
-  src/core/jsonbaserequest.cpp
-  src/core/oauthenticator.cpp
   src/core/appearance.cpp
   src/core/treesortfilterproxymodel.cpp
+
+  src/network/networkaccessmanager.cpp
+  src/network/threadsafenetworkdiskcache.cpp
+  src/network/threadsafenetworkdiskcachedevice.cpp
+  src/network/networktimeouts.cpp
+  src/network/networkproxyfactory.cpp
+  src/network/localredirectserver.cpp
+  src/network/httpbaserequest.cpp
+  src/network/jsonbaserequest.cpp
+  src/network/oauthenticator.cpp
 
   src/utilities/strutils.cpp
   src/utilities/urlutils.cpp
@@ -986,10 +987,6 @@ set(HEADERS
   src/core/filesystemwatcherinterface.h
   src/core/mergedproxymodel.h
   src/core/multisortfilterproxy.h
-  src/core/networkaccessmanager.h
-  src/core/threadsafenetworkdiskcache.h
-  src/core/threadsafenetworkdiskcachedevice.h
-  src/core/networktimeouts.h
   src/core/settings.h
   src/core/songloader.h
   src/core/taskmanager.h
@@ -998,13 +995,18 @@ set(HEADERS
   src/core/urlhandler.h
   src/core/mimedata.h
   src/core/stylesheetloader.h
-  src/core/localredirectserver.h
   src/core/songmimedata.h
-  src/core/httpbaserequest.h
-  src/core/jsonbaserequest.h
-  src/core/oauthenticator.h
   src/core/appearance.h
   src/core/treesortfilterproxymodel.h
+
+  src/network/networkaccessmanager.h
+  src/network/threadsafenetworkdiskcache.h
+  src/network/threadsafenetworkdiskcachedevice.h
+  src/network/networktimeouts.h
+  src/network/localredirectserver.h
+  src/network/httpbaserequest.h
+  src/network/jsonbaserequest.h
+  src/network/oauthenticator.h
 
   src/credentialsmanager/credentialsmanager.h
   src/credentialsmanager/credentialsreply.h

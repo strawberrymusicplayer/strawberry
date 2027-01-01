@@ -53,7 +53,7 @@
 #include <QHostAddress>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "widgets/searchfield.h"
 #include "covermanager/albumcoverloader.h"
 #include "covermanager/albumcoverfetcher.h"

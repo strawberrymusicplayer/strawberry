@@ -41,7 +41,7 @@
 
 #include "utilities/urlutils.h"
 #include "utilities/useragent.h"
-#include "logging.h"
+#include "core/logging.h"
 #include "networkaccessmanager.h"
 #include "threadsafenetworkdiskcache.h"
 

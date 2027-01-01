@@ -32,8 +32,8 @@
 #include <QNetworkReply>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
 #include "core/logging.h"
+#include "network/networkaccessmanager.h"
 #include "utilities/transliterate.h"
 #include "lyricssearchrequest.h"
 #include "letraslyricsprovider.h"

@@ -33,7 +33,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "constants/timeconstants.h"
 #include "engine/chromaprinter.h"
 #include "acoustidclient.h"

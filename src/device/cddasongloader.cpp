@@ -44,7 +44,7 @@
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
 #include "utilities/urlutils.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "constants/timeconstants.h"
 
 using std::make_shared;

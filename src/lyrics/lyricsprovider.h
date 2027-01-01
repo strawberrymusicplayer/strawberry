@@ -30,8 +30,8 @@
 #include <QRegularExpression>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
-#include "core/httpbaserequest.h"
+#include "network/networkaccessmanager.h"
+#include "network/httpbaserequest.h"
 #include "lyricssearchrequest.h"
 #include "lyricssearchresult.h"
 

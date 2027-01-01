@@ -30,7 +30,7 @@
 #include <QThread>
 
 #include "includes/scoped_ptr.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "taglibstreamtypes.h"
 
 class StreamTagReader : public TagLib::IOStream {

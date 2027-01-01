@@ -45,8 +45,8 @@
 #include "core/settings.h"
 #include "core/taskmanager.h"
 #include "core/memorydatabase.h"
-#include "core/networkaccessmanager.h"
 #include "core/urlhandlers.h"
+#include "network/networkaccessmanager.h"
 #include "streaming/streamingservice.h"
 
 #ifdef HAVE_TIDAL
