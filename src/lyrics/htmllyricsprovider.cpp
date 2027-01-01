@@ -33,7 +33,7 @@
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
 #include "network/networkaccessmanager.h"
-#include "utilities/strutils.h"
+#include "utilities/htmlutils.h"
 #include "htmllyricsprovider.h"
 #include "lyricssearchrequest.h"
 
@@ -198,7 +198,7 @@ QString HtmlLyricsProvider::ParseLyricsFromHTML(const QString &content, const QR
     return QString();
   }
 
-  return Utilities::DecodeHtmlEntities(lyrics);
+  return Utilities::DecodeHtmlEntities(lyrics).trimmed();
 
 }
 

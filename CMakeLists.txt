@@ -554,6 +554,7 @@ set(SOURCES
   src/network/oauthenticator.cpp
 
   src/utilities/strutils.cpp
+  src/utilities/htmlutils.cpp
   src/utilities/urlutils.cpp
   src/utilities/envutils.cpp
   src/utilities/colorutils.cpp

@@ -305,6 +305,13 @@ TEST_F(HtmlLyricsProviderTest, LetrasSearchIsRepeatedWithAlternativeArtist) {
 
 }
 
+// Regression test: only a few HTML entities were decoded.
+TEST_F(HtmlLyricsProviderTest, EntitiesAreDecoded) {
+
+  EXPECT_EQ(u"“Déjà vu”\nDon’t"_s, Parse(u"<div class=\"lyrics\">&nbsp;&ldquo;D&eacute;j&agrave;&nbsp;vu&rdquo;<br>Don&#8217;t<br>&nbsp;</div>"_s, false));
+
+}
+
 // Regression test: notes that there are no lyrics were returned as lyrics, and saved to the song.
 TEST_F(HtmlLyricsProviderTest, NoLyricsNote) {
 

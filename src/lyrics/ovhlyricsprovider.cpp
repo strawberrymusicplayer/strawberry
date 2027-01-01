@@ -29,7 +29,7 @@
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
 #include "network/networkaccessmanager.h"
-#include "utilities/strutils.h"
+#include "utilities/htmlutils.h"
 #include "lyricssearchrequest.h"
 #include "lyricssearchresult.h"
 #include "jsonlyricsprovider.h"
