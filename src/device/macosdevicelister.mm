@@ -93,6 +93,15 @@ using namespace Qt::Literals::StringLiterals;
 // Libgphoto2 MTP detection code:
 // http://www.sfr-fresh.com/unix/privat/libgphoto2-2.4.10.1.tar.gz:a/libgphoto2-2.4.10.1/libgphoto2_port/usb/check-mtp-device.c
 
+namespace {
+// The size of the Microsoft OS string descriptor: length, type, "MSFT100" in UTF-16, vendor code and padding.
+constexpr qsizetype kOSStringDescriptorSize = 18;
+#ifdef HAVE_MTP
+// The "MTP" ID is the 3 bytes at 0x12 in the feature descriptor.
+constexpr qsizetype kOSFeatureDescriptorMinimumSize = 0x12 + 3;
+#endif
+}  // namespace
+
 #ifdef HAVE_MTP
 QSet<MacOsDeviceLister::MTPDevice> MacOsDeviceLister::sMTPDeviceList;
 #endif
@@ -692,12 +701,12 @@ void MacOsDeviceLister::USBDeviceAddedCallback(void *refcon, io_iterator_t it) {
       // This is a magic string that indicates whether this device supports MTP.
       QByteArray data;
       bool ret = DeviceRequest(dev, kUSBIn, kUSBStandard, kUSBDevice, kUSBRqGetDescriptor, (kUSBStringDesc << 8) | 0xee, 0x0409, 2, &data);
-      if (!ret) continue;
+      if (!ret || data.isEmpty()) continue;
 
       const UInt8 string_len = data[0];
 
       ret = DeviceRequest(dev, kUSBIn, kUSBStandard, kUSBDevice, kUSBRqGetDescriptor, (kUSBStringDesc << 8) | 0xee, 0x0409, string_len, &data);
-      if (!ret) continue;
+      if (!ret || data.size() < kOSStringDescriptorSize) continue;
 
       // The device actually returned something. That's a good sign.
       // Because this was designed by MS, the characters are in UTF-16 (LE?).
@@ -708,23 +717,19 @@ void MacOsDeviceLister::USBDeviceAddedCallback(void *refcon, io_iterator_t it) {
         // We got the OS descriptor!
         char vendor_code = data[16];
         ret = DeviceRequest(dev, kUSBIn, kUSBVendor, kUSBDevice, vendor_code, 0, 4, 256, &data);
-        if (!ret || data.at(0) != 0x28)
+        if (!ret || data.size() < kOSFeatureDescriptorMinimumSize || data.at(0) != 0x28) {
           continue;
+        }
 
         if (QString::fromLatin1(data.data() + 0x12, 3) != "MTP"_L1) {
           // Not quite.
           continue;
         }
 
+        // The reply to this isn't checked, like in libmtp, since some MTP devices send an empty reply, or one without the ID.
         ret = DeviceRequest(dev, kUSBIn, kUSBVendor, kUSBDevice, vendor_code, 0, 5, 256, &data);
-        if (!ret || data.at(0) != 0x28) {
-          continue;
-        }
+        if (!ret) continue;
 
-        if (QString::fromLatin1(data.data() + 0x12, 3) != "MTP"_L1) {
-          // Not quite.
-          continue;
-        }
         // Hurray! We made it!
         me->FoundMTPDevice(mtp_device, serial);
       }
