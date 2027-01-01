@@ -111,11 +111,7 @@ int DeviceLister::MountDeviceAsync(const QString &id) {
 // The request is ignored when the device is already being unmounted.
 void DeviceLister::UnmountDeviceAsync(const QString &id) {
 
-  {
-    QMutexLocker l(&mutex_unmounting_ids_);
-    if (unmounting_ids_.contains(id)) return;
-    unmounting_ids_.insert(id);
-  }
+  if (!DeviceUnmountStarted(id)) return;
 
   QMetaObject::invokeMethod(this, [this, id]() {
     if (!UnmountDevice(id)) DeviceUnmountFinished(id);
@@ -127,6 +123,17 @@ bool DeviceLister::IsUnmountingDevice(const QString &id) {
 
   QMutexLocker l(&mutex_unmounting_ids_);
   return unmounting_ids_.contains(id);
+
+}
+
+// Returns false when the device is already being unmounted.
+bool DeviceLister::DeviceUnmountStarted(const QString &id) {
+
+  QMutexLocker l(&mutex_unmounting_ids_);
+  if (unmounting_ids_.contains(id)) return false;
+  unmounting_ids_.insert(id);
+
+  return true;
 
 }
 

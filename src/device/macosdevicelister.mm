@@ -46,6 +46,7 @@
 
 #include "macosdevicelister.h"
 #include "scopedioobject.h"
+#include "includes/scoped_ptr.h"
 #include "includes/scoped_cftyperef.h"
 #include "includes/scoped_nsobject.h"
 #include "core/logging.h"
@@ -1065,9 +1066,11 @@ void MacOsDeviceLister::UnmountDeviceAsync(const QString &serial) {
     return;
   }
 
+  if (!DeviceUnmountStarted(serial)) return;
+
   const QString id = serial;
   CFRunLoopPerformBlock(run_loop, kCFRunLoopDefaultMode, ^{
-    UnmountDevice(id);
+    if (!UnmountDevice(id)) DeviceUnmountFinished(id);
   });
   CFRunLoopWakeUp(run_loop);
 
@@ -1093,55 +1096,55 @@ bool MacOsDeviceLister::UnmountDevice(const QString &serial) {
   }
 
   // All volumes of a CD must be unmounted to eject it, a CD with audio and data has more than one.
-  DADiskUnmount(disk, IsCDDevice(serial) ? kDADiskUnmountOptionWhole : kDADiskUnmountOptionDefault, &DiskUnmountCallback, this);
+  DADiskUnmount(disk, IsCDDevice(serial) ? kDADiskUnmountOptionWhole : kDADiskUnmountOptionDefault, &DiskUnmountCallback, new UnmountRequest{this, serial});
 
   return true;
 
 }
 
 // A CD is listed until it's ejected, also when it isn't mounted.
+// The device can already be removed when this is called, since the unmount is noticed too, so the ID is taken from the request.
 void MacOsDeviceLister::DiskUnmountCallback(DADiskRef disk, DADissenterRef dissenter, void *context) {
 
-  MacOsDeviceLister *me = reinterpret_cast<MacOsDeviceLister*>(context);
+  ScopedPtr<UnmountRequest> request(reinterpret_cast<UnmountRequest*>(context));
+  MacOsDeviceLister *me = request->lister;
   const bool is_cd = me->IsCDDevice(QString::fromLatin1(DADiskGetBSDName(disk)));
 
   if (dissenter && !(is_cd && DADissenterGetStatus(dissenter) == kDAReturnNotMounted)) {
-    me->UnmountFailed(disk, dissenter);
+    me->UnmountFailed(request->id, dissenter);
   }
   else if (is_cd) {
-    DADiskEject(disk, kDADiskEjectOptionDefault, &DiskEjectCallback, context);
+    DADiskEject(disk, kDADiskEjectOptionDefault, &DiskEjectCallback, request.release());
   }
   else {
-    DiskRemovedCallback(disk, context);
+    DiskRemovedCallback(disk, me);
+    me->DeviceUnmountFinished(request->id);
   }
 
 }
 
 void MacOsDeviceLister::DiskEjectCallback(DADiskRef disk, DADissenterRef dissenter, void *context) {
 
+  const ScopedPtr<UnmountRequest> request(reinterpret_cast<UnmountRequest*>(context));
+  MacOsDeviceLister *me = request->lister;
+
   if (dissenter) {
-    reinterpret_cast<MacOsDeviceLister*>(context)->UnmountFailed(disk, dissenter);
+    me->UnmountFailed(request->id, dissenter);
   }
   else {
-    DiskRemovedCallback(disk, context);
+    DiskRemovedCallback(disk, me);
+    me->DeviceUnmountFinished(request->id);
   }
 
 }
 
-void MacOsDeviceLister::UnmountFailed(DADiskRef disk, DADissenterRef dissenter) {
+void MacOsDeviceLister::UnmountFailed(const QString &id, DADissenterRef dissenter) {
 
-  const QString bsd_name = QString::fromLatin1(DADiskGetBSDName(disk));
   const QString error = QString::fromCFString(DADissenterGetStatusString(dissenter));
-  qLog(Warning) << "Could not unmount or eject" << bsd_name << error;
+  qLog(Warning) << "Could not unmount or eject" << id << error;
 
-  QString serial;
-  {
-    QMutexLocker l(&devices_mutex_);
-    serial = cd_devices_.contains(bsd_name) ? bsd_name : current_devices_.key(bsd_name);
-  }
-  if (!serial.isEmpty()) {
-    Q_EMIT DeviceUnmountFailed(serial, error);
-  }
+  DeviceUnmountFinished(id);
+  Q_EMIT DeviceUnmountFailed(id, error);
 
 }
 

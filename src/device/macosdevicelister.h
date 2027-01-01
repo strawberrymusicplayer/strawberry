@@ -89,6 +89,11 @@ class MacOsDeviceLister : public DeviceLister {
   void ShutDown();
 
  private:
+  struct UnmountRequest {
+    MacOsDeviceLister *lister;
+    QString id;
+  };
+
   bool Init();
 
   static void DiskAddedCallback(DADiskRef disk, void *context);
@@ -99,7 +104,7 @@ class MacOsDeviceLister : public DeviceLister {
 
   static void DiskUnmountCallback(DADiskRef disk, DADissenterRef dissenter, void *context);
   static void DiskEjectCallback(DADiskRef disk, DADissenterRef dissenter, void *context);
-  void UnmountFailed(DADiskRef disk, DADissenterRef dissenter);
+  void UnmountFailed(const QString &id, DADissenterRef dissenter);
 
 #ifdef HAVE_MTP
   void FoundMTPDevice(const MTPDevice &mtp_device, const QString &serial);

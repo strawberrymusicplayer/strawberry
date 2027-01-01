@@ -93,6 +93,7 @@ class DeviceLister : public QObject {
 
  protected:
   virtual bool Init() = 0;
+  bool DeviceUnmountStarted(const QString &id);
   void DeviceUnmountFinished(const QString &id);
   static QUrl MakeUrlFromLocalPath(const QString &path, const bool is_ipod);
   static bool IsIpod(const QString &path);
