@@ -1469,17 +1469,6 @@ If there are no matches then it will use the largest image in the directory.</so
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>콘솔</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>실행</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ If there are no matches then it will use the largest image in the directory.</so
       <translation>앨범아트 관리자(&amp;C)</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>콘솔(&amp;O)</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>SQL 콘솔(&amp;O)</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7109,6 +7098,17 @@ Are you sure you want to continue?</source>
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>콘솔</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>실행</translation>
     </message>
   </context>
   <context>

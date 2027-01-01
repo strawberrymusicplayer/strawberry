@@ -1469,17 +1469,6 @@ If there are no matches then it will use the largest image in the directory.</tr
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation type="unfinished">Console</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation type="unfinished">Run</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ If there are no matches then it will use the largest image in the directory.</tr
       <translation type="unfinished">&amp;Cover Manager</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation type="unfinished">C&amp;onsole</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation type="unfinished">SQL C&amp;onsole</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7109,6 +7098,17 @@ Are you sure you want to continue?</translation>
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation type="unfinished">Console</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation type="unfinished">Run</translation>
     </message>
   </context>
   <context>

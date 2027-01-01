@@ -1469,17 +1469,6 @@ Se não houver resultados, ele usará a maior imagem no diretório.</translation
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Painel</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Executar</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ Se não houver resultados, ele usará a maior imagem no diretório.</translation
       <translation>&amp;Gerenciador de capas</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation type="unfinished">C&amp;onsole</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation type="unfinished">SQL C&amp;onsole</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7114,6 +7103,17 @@ Deseja continuar?</translation>
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Painel</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Executar</translation>
     </message>
   </context>
   <context>

@@ -1469,17 +1469,6 @@ Falls es keine Treffer gibt, wird das größte Bild aus dem Verzeichnis ausgewä
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Konsole</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Ausführen</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ Falls es keine Treffer gibt, wird das größte Bild aus dem Verzeichnis ausgewä
       <translation>&amp;Titelbildverwaltung</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>Konsole</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>SQL-Konsole</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7114,6 +7103,17 @@ Möchten Sie wirklich fortfahren?</translation>
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Konsole</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Ausführen</translation>
     </message>
   </context>
   <context>

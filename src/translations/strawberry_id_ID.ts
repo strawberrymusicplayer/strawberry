@@ -1469,17 +1469,6 @@ Jika tidak ada yang cocok maka akan menggunakan gambar terbesar dalam direktori.
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Konsol</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Jalankan</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ Jika tidak ada yang cocok maka akan menggunakan gambar terbesar dalam direktori.
       <translation>Pengelola &amp;Sampul</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>K&amp;onsol</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>K&amp;onsol SQL</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7109,6 +7098,17 @@ Apakah Anda yakin ingin melanjutkan?</translation>
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Konsol</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Jalankan</translation>
     </message>
   </context>
   <context>

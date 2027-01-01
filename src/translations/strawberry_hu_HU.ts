@@ -1469,17 +1469,6 @@ Ha nincs egyezés, akkor a legnagyobb képet veszi a könyvtárból.</translatio
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Konzol</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Futtatás</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ Ha nincs egyezés, akkor a legnagyobb képet veszi a könyvtárból.</translatio
       <translation>&amp;Borítókezelő</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>&amp;Konzol</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>SQL-&amp;konzol</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7115,6 +7104,17 @@ másodpercnél hosszabbak, illetve legalább a felükig vagy 4 percig vannak lej
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Konzol</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Futtatás</translation>
     </message>
   </context>
   <context>

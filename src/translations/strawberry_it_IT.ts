@@ -1469,17 +1469,6 @@ Se non ci saranno corrispondenze, userà l&apos;immagine più grande che si trov
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Console</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Esegui</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3567,8 +3556,8 @@ Strawberry effettuerà una scansione del dispositivo alla ricerca di file musica
       <translation>Gestione &amp;copertine</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>C&amp;onsole</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>C&amp;onsole SQL</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7118,6 +7107,17 @@ Esistono diversi tipi di playlist intelligenti che offrono diversi modi di selez
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Console</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Esegui</translation>
     </message>
   </context>
   <context>

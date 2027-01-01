@@ -115,7 +115,7 @@
 #include "engine/enginebase.h"
 #include "dialogs/errordialog.h"
 #include "dialogs/aboutdialog.h"
-#include "dialogs/console.h"
+#include "dialogs/sqlconsoledialog.h"
 #include "dialogs/addstreamdialog.h"
 #include "dialogs/deleteconfirmationdialog.h"
 #include "dialogs/messagedialog.h"
@@ -294,10 +294,10 @@ MainWindow::MainWindow(Application *app,
 #ifdef HAVE_DISCORD_RPC
       discord_rich_presence_(discord_rich_presence),
 #endif
-      console_([app, this]() {
-        Console *console = new Console(app->database());
-        QObject::connect(console, &Console::Error, this, &MainWindow::ShowErrorDialog);
-        return console;
+      sql_console_dialog_([app, this]() {
+        SqlConsoleDialog *sql_console_dialog = new SqlConsoleDialog(app->database());
+        QObject::connect(sql_console_dialog, &SqlConsoleDialog::Error, this, &MainWindow::ShowErrorDialog);
+        return sql_console_dialog;
       }),
       tag_editor_(std::bind(&MainWindow::CreateTagEditor, this)),
       lyrics_editor_(std::bind(&MainWindow::CreateLyricsEditor, this)),
@@ -3635,8 +3635,8 @@ void MainWindow::HandleNotificationPreview(const OSDSettings::Type type, const Q
 
 void MainWindow::ShowConsole() {
 
-  console_->show();
-  console_->raise();
+  sql_console_dialog_->show();
+  sql_console_dialog_->raise();
 
 }
 

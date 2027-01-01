@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -43,14 +43,14 @@
 
 #include "includes/shared_ptr.h"
 #include "core/database.h"
-#include "dialogs/console.h"
+#include "dialogs/sqlconsoledialog.h"
 
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
 
-class ConsoleTest : public ::testing::Test {
+class SqlConsoleDialogTest : public ::testing::Test {
  protected:
   void SetUp() override {
 
@@ -59,20 +59,20 @@ class ConsoleTest : public ::testing::Test {
     // The database has its own thread, like in the application.
     database_->moveToThread(&database_thread_);
     database_thread_.start();
-    console_ = std::make_unique<Console>(database_);
+    sql_console_dialog_ = std::make_unique<SqlConsoleDialog>(database_);
 
-    query_ = console_->findChild<QLineEdit*>(u"query"_s);
+    query_ = sql_console_dialog_->findChild<QLineEdit*>(u"query"_s);
     ASSERT_TRUE(query_);
-    run_ = console_->findChild<QPushButton*>(u"run"_s);
+    run_ = sql_console_dialog_->findChild<QPushButton*>(u"run"_s);
     ASSERT_TRUE(run_);
-    output_ = console_->findChild<QTextBrowser*>(u"output"_s);
+    output_ = sql_console_dialog_->findChild<QTextBrowser*>(u"output"_s);
     ASSERT_TRUE(output_);
 
   }
 
   void TearDown() override {
 
-    console_.reset();
+    sql_console_dialog_.reset();
 
     // The connection of the database thread is closed there, then the database is moved back to be deleted here.
     QThread *main_thread = QThread::currentThread();
@@ -107,17 +107,17 @@ class ConsoleTest : public ::testing::Test {
   QTemporaryDir temp_dir_;
   QThread database_thread_;
   SharedPtr<Database> database_;
-  std::unique_ptr<Console> console_;
+  std::unique_ptr<SqlConsoleDialog> sql_console_dialog_;
   QLineEdit *query_ = nullptr;
   QPushButton *run_ = nullptr;
   QTextBrowser *output_ = nullptr;
 };
 
 // Regression test: the query was shown as HTML, so a query with a tag, "<", ">" or "&" was not shown as it was written.
-TEST_F(ConsoleTest, QueryIsShownAsWritten) {
+TEST_F(SqlConsoleDialogTest, QueryIsShownAsWritten) {
 
   const QString query = u"SELECT 1 WHERE '<i>' <> '&amp;'"_s;
-  QSignalSpy error_spy(&*console_, &Console::Error);
+  QSignalSpy error_spy(&*sql_console_dialog_, &SqlConsoleDialog::Error);
 
   ASSERT_TRUE(RunQuery(query));
 
@@ -130,9 +130,9 @@ TEST_F(ConsoleTest, QueryIsShownAsWritten) {
 }
 
 // Regression test: the values were shown as HTML, so a value with a tag was shown formatted or as a link instead of as it is in the database.
-TEST_F(ConsoleTest, ValuesAreShownAsTheyAre) {
+TEST_F(SqlConsoleDialogTest, ValuesAreShownAsTheyAre) {
 
-  QSignalSpy error_spy(&*console_, &Console::Error);
+  QSignalSpy error_spy(&*sql_console_dialog_, &SqlConsoleDialog::Error);
 
   ASSERT_TRUE(RunQuery(u"SELECT '<b>bold</b>', '&amp;', '<a href=\"https://example.com\">link</a>'"_s));
 
@@ -152,7 +152,7 @@ TEST_F(ConsoleTest, ValuesAreShownAsTheyAre) {
 }
 
 // Regression test: the query was run in the thread of the window, so the window was blocked while the query waited for the database.
-TEST_F(ConsoleTest, QueryDoesNotBlockWindow) {
+TEST_F(SqlConsoleDialogTest, QueryDoesNotBlockWindow) {
 
   // The database thread is kept busy, the query has to wait for it.
   QSemaphore database_busy;
@@ -184,26 +184,26 @@ TEST_F(ConsoleTest, QueryDoesNotBlockWindow) {
 
 }
 
-TEST_F(ConsoleTest, RowsAreLimited) {
+TEST_F(SqlConsoleDialogTest, RowsAreLimited) {
 
-  ASSERT_TRUE(RunQuery(QStringLiteral("WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < %1) SELECT n FROM numbers").arg(Console::kMaxRows + 5)));
+  ASSERT_TRUE(RunQuery(QStringLiteral("WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < %1) SELECT n FROM numbers").arg(SqlConsoleDialog::kMaxRows + 5)));
 
   const QStringList lines = output_->toPlainText().split(u'\n');
-  ASSERT_EQ(Console::kMaxRows + 2, lines.count());
+  ASSERT_EQ(SqlConsoleDialog::kMaxRows + 2, lines.count());
   EXPECT_EQ(u"1"_s, lines[1]);
-  EXPECT_EQ(QString::number(Console::kMaxRows), lines[Console::kMaxRows]);
-  EXPECT_EQ(Console::tr("Only the first %n rows are shown.", nullptr, Console::kMaxRows), lines.last());
+  EXPECT_EQ(QString::number(SqlConsoleDialog::kMaxRows), lines[SqlConsoleDialog::kMaxRows]);
+  EXPECT_EQ(SqlConsoleDialog::tr("Only the first %n rows are shown.", nullptr, SqlConsoleDialog::kMaxRows), lines.last());
 
 }
 
-TEST_F(ConsoleTest, RowsAffectedAreShown) {
+TEST_F(SqlConsoleDialogTest, RowsAffectedAreShown) {
 
   ASSERT_TRUE(RunQuery(u"CREATE TABLE test (value INTEGER)"_s));
   ASSERT_TRUE(RunQuery(u"INSERT INTO test (value) VALUES (1), (2)"_s));
 
   const QStringList lines = output_->toPlainText().split(u'\n');
   ASSERT_FALSE(lines.isEmpty());
-  EXPECT_EQ(Console::tr("%n rows affected.", nullptr, 2), lines.last());
+  EXPECT_EQ(SqlConsoleDialog::tr("%n rows affected.", nullptr, 2), lines.last());
 
 }
 

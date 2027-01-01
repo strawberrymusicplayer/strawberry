@@ -1469,17 +1469,6 @@ Pokud nenajde žádné, které by se shodovaly, potom použije největší obrá
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Konzole</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Spustit</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ Pokud nenajde žádné, které by se shodovaly, potom použije největší obrá
       <translation>&amp;Správce obalů</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation type="unfinished">C&amp;onsole</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation type="unfinished">SQL C&amp;onsole</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7124,6 +7113,17 @@ Opravdu chcete pokračovat?</translation>
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Konzole</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Spustit</translation>
     </message>
   </context>
   <context>

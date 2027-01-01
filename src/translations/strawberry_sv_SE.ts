@@ -1469,17 +1469,6 @@ Om det inte finns några träffar används den största bilden i mappen.</transl
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Konsol</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Kör</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ Om det inte finns några träffar används den största bilden i mappen.</transl
       <translation>&amp;Omslagshanterare</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>K&amp;onsol</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>SQL-k&amp;onsol</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7114,6 +7103,17 @@ Are you sure you want to continue?</source>
     <message>
       <source>API Credentials</source>
       <translation>API-inloggningsuppgifter</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Konsol</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Kör</translation>
     </message>
   </context>
   <context>

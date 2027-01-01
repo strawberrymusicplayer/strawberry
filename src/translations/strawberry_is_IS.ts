@@ -1469,17 +1469,6 @@ Ef engar samsvaranir finnast, verður notast víð stærstu myndina í möppunni
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Stjórnskjár</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Keyra</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ Ef engar samsvaranir finnast, verður notast víð stærstu myndina í möppunni
       <translation>&amp;Umslagastjóri</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>St&amp;jórnskjár</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>SQL-st&amp;jórnskjár</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7114,6 +7103,17 @@ Ertu viss um að þú viljir halda áfram?</translation>
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Stjórnskjár</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Keyra</translation>
     </message>
   </context>
   <context>

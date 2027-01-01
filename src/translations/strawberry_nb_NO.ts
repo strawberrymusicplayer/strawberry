@@ -1469,17 +1469,6 @@ Hvis ingen ord passer, blir det største bildet i mappen brukt.</translation>
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Konsoll</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Kjør</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ Hvis ingen ord passer, blir det største bildet i mappen brukt.</translation>
       <translation>&amp;Behandling av plateomslag</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>K&amp;onsoll</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>SQL-k&amp;onsoll</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7114,6 +7103,17 @@ Er du sikker?</translation>
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Konsoll</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Kjør</translation>
     </message>
   </context>
   <context>

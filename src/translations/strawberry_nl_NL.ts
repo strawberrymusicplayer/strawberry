@@ -1469,17 +1469,6 @@ Als er geen match is wordt de grootste afbeelding uit de map gebruikt.</translat
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation type="unfinished">Console</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Uitvoeren</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ Als er geen match is wordt de grootste afbeelding uit de map gebruikt.</translat
       <translation>&amp;Albumhoesbeheerder</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation type="unfinished">C&amp;onsole</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation type="unfinished">SQL C&amp;onsole</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7114,6 +7103,17 @@ Weet je zeker dat je verder wilt gaan?</translation>
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation type="unfinished">Console</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Uitvoeren</translation>
     </message>
   </context>
   <context>

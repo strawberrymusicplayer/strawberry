@@ -1469,17 +1469,6 @@ Nếu không có kết quả trùng khớp thì nó sẽ sử dụng hình ảnh
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Bảng điều khiển</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Chạy</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ Nếu không có kết quả trùng khớp thì nó sẽ sử dụng hình ảnh
       <translation>Trình quản lý &amp;Ảnh bìa</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>Bảng điều &amp;khiển</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>Bảng điều &amp;khiển SQL</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7109,6 +7098,17 @@ Bạn có chắc chắn muốn tiếp tục không?</translation>
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Bảng điều khiển</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Chạy</translation>
     </message>
   </context>
   <context>

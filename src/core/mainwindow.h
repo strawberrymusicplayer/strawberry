@@ -66,7 +66,7 @@
 
 class AboutDialog;
 class Appearance;
-class Console;
+class SqlConsoleDialog;
 class AlbumCoverManager;
 class Application;
 class ContextView;
@@ -366,7 +366,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
 #endif
   Lazy<ErrorDialog> error_dialog_;
   Lazy<AboutDialog> about_dialog_;
-  Lazy<Console> console_;
+  Lazy<SqlConsoleDialog> sql_console_dialog_;
   Lazy<TagEditor> tag_editor_;
   QPointer<Playlist> tag_editor_playlist_;
   QPointer<Playlist> tag_editor_pending_playlist_;

@@ -1469,17 +1469,6 @@ Jos vastaavia tiedostoja ei löydy, Strawberry käyttää suurinta kansiossa ole
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Konsoli</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Aja</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ Jos vastaavia tiedostoja ei löydy, Strawberry käyttää suurinta kansiossa ole
       <translation>Kansikuvaselain</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>K&amp;onsoli</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>SQL-k&amp;onsoli</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7114,6 +7103,17 @@ Haluatko varmasti jatkaa?</translation>
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Konsoli</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Aja</translation>
     </message>
   </context>
   <context>

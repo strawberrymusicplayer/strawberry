@@ -1469,17 +1469,6 @@ Kui vasteid pole, kasutab ta kaustas asuvat suurimat pilti.</translation>
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Konsool</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Käivita</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ Kui vasteid pole, kasutab ta kaustas asuvat suurimat pilti.</translation>
       <translation>&amp;Kaanepildi haldur</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>Konsool</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>SQL-konsool</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7114,6 +7103,17 @@ Kas soovid jätkata?</translation>
     <message>
       <source>API Credentials</source>
       <translation>API autentimistunnused</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Konsool</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Käivita</translation>
     </message>
   </context>
   <context>

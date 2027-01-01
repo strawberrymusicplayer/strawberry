@@ -1469,17 +1469,6 @@ If there are no matches then it will use the largest image in the directory.</so
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Консоль</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Виконати</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ If there are no matches then it will use the largest image in the directory.</so
       <translation>&amp;Менеджер обкладинок</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>&amp;Консоль</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>&amp;Консоль SQL</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7124,6 +7113,17 @@ Are you sure you want to continue?</source>
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Консоль</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Виконати</translation>
     </message>
   </context>
   <context>

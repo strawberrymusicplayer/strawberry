@@ -1500,17 +1500,6 @@ If there are no matches then it will use the largest image in the directory.</so
     </message>
 </context>
 <context>
-    <name>Console</name>
-    <message>
-        <source>Console</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Run</source>
-        <translation type="unfinished"></translation>
-    </message>
-</context>
-<context>
     <name>ContextSettingsPage</name>
     <message>
         <source>Context</source>
@@ -3711,7 +3700,7 @@ Do you want to continue?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>C&amp;onsole</source>
+        <source>SQL C&amp;onsole</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7610,6 +7599,17 @@ Are you sure you want to continue?</source>
     </message>
     <message>
         <source>Bitrate</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>SqlConsoleDialog</name>
+    <message>
+        <source>Console</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Run</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

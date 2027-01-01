@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -46,8 +46,8 @@
 #include <QTextBlockFormat>
 #include <QTextCharFormat>
 
-#include "console.h"
-#include "ui_console.h"
+#include "sqlconsoledialog.h"
+#include "ui_sqlconsoledialog.h"
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
@@ -56,13 +56,13 @@
 using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
 
-Console::Console(const SharedPtr<Database> database, QWidget *parent) : QDialog(parent), ui_(new Ui_Console), database_(database) {
+SqlConsoleDialog::SqlConsoleDialog(const SharedPtr<Database> database, QWidget *parent) : QDialog(parent), ui_(new Ui_SqlConsoleDialog), database_(database) {
 
   ui_->setupUi(this);
 
   setWindowFlags(windowFlags() | Qt::WindowMaximizeButtonHint);
 
-  QObject::connect(ui_->run, &QPushButton::clicked, this, &Console::RunQuery);
+  QObject::connect(ui_->run, &QPushButton::clicked, this, &SqlConsoleDialog::RunQuery);
 
   QFont font(u"Monospace"_s);
   font.setStyleHint(QFont::TypeWriter);
@@ -72,11 +72,11 @@ Console::Console(const SharedPtr<Database> database, QWidget *parent) : QDialog(
 
 }
 
-Console::~Console() {
+SqlConsoleDialog::~SqlConsoleDialog() {
   delete ui_;
 }
 
-void Console::RunQuery() {
+void SqlConsoleDialog::RunQuery() {
 
   const QString query_text = ui_->query->text();
   ui_->run->setEnabled(false);
@@ -101,7 +101,7 @@ void Console::RunQuery() {
 
 }
 
-Console::QueryResult Console::ExecQuery(Database *database, const QString &query_text) {
+SqlConsoleDialog::QueryResult SqlConsoleDialog::ExecQuery(Database *database, const QString &query_text) {
 
   QueryResult result;
 
@@ -138,7 +138,7 @@ Console::QueryResult Console::ExecQuery(Database *database, const QString &query
 
 }
 
-void Console::ShowResult(const QueryResult &result) {
+void SqlConsoleDialog::ShowResult(const QueryResult &result) {
 
   if (!result.error.isEmpty()) {
     Q_EMIT Error(result.error);

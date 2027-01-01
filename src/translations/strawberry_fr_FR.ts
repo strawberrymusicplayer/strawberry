@@ -1469,17 +1469,6 @@ S&apos;il n&apos;en existe pas alors Strawberry utilisera la plus grande image d
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Console</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Lancer</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ S&apos;il n&apos;en existe pas alors Strawberry utilisera la plus grande image d
       <translation>Gestionnaire de po&amp;chettes</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>C&amp;onsole</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>C&amp;onsole SQL</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7114,6 +7103,17 @@ Are you sure you want to continue?</source>
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Console</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Lancer</translation>
     </message>
   </context>
   <context>

@@ -1469,17 +1469,6 @@ If there are no matches then it will use the largest image in the directory.</so
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>终端</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>运行</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ If there are no matches then it will use the largest image in the directory.</so
       <translation>封面管理器(&amp;C)</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>终端(&amp;O)</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>SQL 终端(&amp;O)</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7109,6 +7098,17 @@ Are you sure you want to continue?</source>
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>终端</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>运行</translation>
     </message>
   </context>
   <context>

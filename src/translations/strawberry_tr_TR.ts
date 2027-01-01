@@ -1468,17 +1468,6 @@ If there are no matches then it will use the largest image in the directory.</so
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Konsol</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Çalıştır</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3565,8 +3554,8 @@ If there are no matches then it will use the largest image in the directory.</so
       <translation>Kapak Yöneticisi</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>Konsol</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>SQL Konsolu</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7113,6 +7102,17 @@ Devam etmek istediğinizden emin misiniz?</translation>
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Konsol</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Çalıştır</translation>
     </message>
   </context>
   <context>

@@ -1469,17 +1469,6 @@ Si no hi ha resultats, s’usarà la imatge més gran en el directori.</translat
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Terminal</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Executa</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -3566,8 +3555,8 @@ Si no hi ha resultats, s’usarà la imatge més gran en el directori.</translat
       <translation>Gestor de &amp;cobertes</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation type="unfinished">C&amp;onsole</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation type="unfinished">SQL C&amp;onsole</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -7114,6 +7103,17 @@ Esteu segur que voleu continuar?</translation>
     <message>
       <source>API Credentials</source>
       <translation type="unfinished">API Credentials</translation>
+    </message>
+  </context>
+  <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Terminal</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Executa</translation>
     </message>
   </context>
   <context>

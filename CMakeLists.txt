@@ -848,7 +848,7 @@ set(SOURCES
   src/settings/transcodersettingspage.cpp
 
   src/dialogs/aboutdialog.cpp
-  src/dialogs/console.cpp
+  src/dialogs/sqlconsoledialog.cpp
   src/dialogs/errordialog.cpp
   src/dialogs/addstreamdialog.cpp
   src/dialogs/userpassdialog.cpp
@@ -1183,7 +1183,7 @@ set(HEADERS
 
   src/dialogs/aboutdialog.h
   src/dialogs/errordialog.h
-  src/dialogs/console.h
+  src/dialogs/sqlconsoledialog.h
   src/dialogs/addstreamdialog.h
   src/dialogs/userpassdialog.h
   src/dialogs/deleteconfirmationdialog.h
@@ -1347,7 +1347,7 @@ set(UI
 
   src/dialogs/aboutdialog.ui
   src/dialogs/errordialog.ui
-  src/dialogs/console.ui
+  src/dialogs/sqlconsoledialog.ui
   src/dialogs/addstreamdialog.ui
   src/dialogs/userpassdialog.ui
   src/dialogs/messagedialog.ui
