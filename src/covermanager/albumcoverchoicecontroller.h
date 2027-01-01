@@ -184,6 +184,7 @@ class AlbumCoverChoiceController : public QWidget {
   void ClearDeletedAlbumCover(Song &song, const QList<QUrl> &urls, const QList<QUrl> &art_urls);
   bool SaveCoverDataToFile(const QString &filename, const QByteArray &image_data);
   void SaveCoverEmbeddedToSong(const Song &song, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type, const quint64 cover_save_id);
+  void SaveCoverFileToCollectionSongs(const SongList &songs, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type);
   static QString FileCoverKey(const Song::Source source, const QUrl &url);
   static QString AlbumCoverKey(const Song &song);
   void CoverRemoved(const Song &song);

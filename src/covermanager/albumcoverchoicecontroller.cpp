@@ -1199,6 +1199,8 @@ void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const Song &
 
 }
 
+// The cover can't be embedded in all the songs of the disc, like copies in another file type or from a CUE sheet, they get a cover file instead, like in the album cover manager.
+// Without a cover, the embedded covers are removed, then nothing is done for these songs.
 void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const QString &effective_albumartist, const QString &effective_album, const int disc, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type) {
 
   // The cover can be removed while the songs are read.
@@ -1214,11 +1216,63 @@ void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const QStrin
   QObject::connect(watcher, &QFutureWatcher<SongList>::finished, this, [this, watcher, cover_filename, image_data, mime_type, cover_save_id]() {
     const SongList collection_songs = watcher->result();
     watcher->deleteLater();
+    SongList songs_not_supported;
+    QSet<QUrl> embedded_urls;
     for (const Song &collection_song : collection_songs) {
+      if (!collection_song.save_embedded_cover_supported()) {
+        if (!CoverRemovedSinceSave(collection_song, cover_save_id)) songs_not_supported << collection_song;
+        continue;
+      }
+      if (embedded_urls.contains(collection_song.url())) continue;
+      embedded_urls.insert(collection_song.url());
       SaveCoverEmbeddedToSong(collection_song, cover_filename, image_data, mime_type, cover_save_id);
+    }
+    if (!cover_filename.isEmpty() || !image_data.isEmpty()) {
+      SaveCoverFileToCollectionSongs(songs_not_supported, cover_filename, image_data, mime_type);
     }
   });
   watcher->setFuture(future);
+
+}
+
+// Sets the cover file only for these songs, the other songs of the disc have the cover embedded.
+// An embedded cover already in the files can't be replaced, so it's no longer used, without changing the files.
+void AlbumCoverChoiceController::SaveCoverFileToCollectionSongs(const SongList &songs, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type) {
+
+  const AlbumCoverImageResult result(QUrl(), mime_type, image_data);
+  const Song current_song = current_albumcover_loader_->last_song();
+  QMap<QString, QUrl> cover_urls;
+  QList<QUrl> embedded_urls;
+  for (const Song &song : songs) {
+    QUrl cover_url;
+    if (cover_filename.isEmpty()) {
+      const QString cover_filepath = CoverFilePath(song, QUrl());
+      if (!cover_urls.contains(cover_filepath)) {
+        cover_urls.insert(cover_filepath, SaveCoverToFileAutomatic(song, result));
+      }
+      cover_url = cover_urls.value(cover_filepath);
+    }
+    else {
+      cover_url = QUrl::fromLocalFile(cover_filename);
+    }
+    // Saving the cover failed, keep the existing cover.
+    if (cover_url.isEmpty()) continue;
+
+    if (song.art_embedded() && !embedded_urls.contains(song.url())) embedded_urls << song.url();
+    collection_backend_->UpdateManualSongArtAsync(song.url(), song.beginning_nanosec(), cover_url);
+
+    if (song == current_song) {
+      Song changed_song = current_song;
+      changed_song.set_art_embedded(false);
+      changed_song.set_art_manual(cover_url);
+      changed_song.set_art_unset(false);
+      current_albumcover_loader_->LoadAlbumCover(changed_song);
+    }
+  }
+
+  if (!embedded_urls.isEmpty()) {
+    collection_backend_->UpdateEmbeddedAlbumArtByUrlsAsync(embedded_urls, false);
+  }
 
 }
 

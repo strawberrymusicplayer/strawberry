@@ -2193,4 +2193,114 @@ TEST_F(AlbumCoverChoiceControllerTest, DeletingEmbeddedCoverDeletesReplacedCover
 
 }
 
+// Regression test: the cover was also embedded in the songs of the disc where that isn't supported, saving it failed for copies in some file types, and the media file of a CUE sheet was changed once for each song.
+// These songs get a cover file instead.
+TEST_F(AlbumCoverChoiceControllerTest, EmbeddingCoverSavesCoverFileForUnsupportedSongs) {
+
+  QStandardPaths::setTestModeEnabled(true);
+  const QScopeGuard disable_test_mode([]() { QStandardPaths::setTestModeEnabled(false); });
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  // The songs of the album are read in another thread, so the database is in a file, see EmbeddingCoverSavesToCompilationSongs.
+  collection_backend_.reset();
+  database_.reset();
+  database_ = make_shared<Database>(task_manager_, nullptr, temp_dir.filePath(u"strawberry.db"_s));
+  const QScopeGuard close_database([this]() { database_->Close(); });
+  collection_backend_ = make_shared<CollectionBackend>();
+  collection_backend_->Init(database_, task_manager_, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+  collection_backend_->AddDirectory(temp_dir.path());
+
+  const auto read_file = [&temp_dir](const QString &filename) {
+    QFile file(temp_dir.filePath(filename));
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+  };
+
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, temp_dir.filePath(u"song.flac"_s)));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.wv"_s, temp_dir.filePath(u"copy.wv"_s)));
+  ASSERT_TRUE(QFile::copy(u":/audio/strawberry.flac"_s, temp_dir.filePath(u"image.flac"_s)));
+  SongList songs;
+  for (const QString &filename : {u"song.flac"_s, u"copy.wv"_s, u"image.flac"_s, u"image.flac"_s}) {
+    const QString filepath = temp_dir.filePath(filename);
+    ASSERT_TRUE(QFile::setPermissions(filepath, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+    Song song(Song::Source::LocalFile);
+    ASSERT_TRUE(tagger_client_->ReadFileBlocking(filepath, song).success());
+    song.set_source(Song::Source::Collection);
+    song.set_directory_id(1);
+    song.set_title(u"Title %1"_s.arg(songs.count()));
+    song.set_artist(u"Artist"_s);
+    song.set_albumartist(QString());
+    song.set_album(u"Mixed Album"_s);
+    song.set_disc(-1);
+    song.set_art_embedded(false);
+    if (filename == u"image.flac"_s) {
+      song.set_cue_path(temp_dir.filePath(u"image.cue"_s));
+      song.set_beginning_nanosec(songs.count() * 1000000LL);
+      song.set_art_embedded(true);
+    }
+    songs << song;
+  }
+  ASSERT_TRUE(songs.at(0).save_embedded_cover_supported());
+  ASSERT_FALSE(songs.at(1).save_embedded_cover_supported());
+  collection_backend_->AddOrUpdateSongs(songs);
+  ASSERT_EQ(4, collection_backend_->GetAllSongs().count());
+  const QByteArray copy_data = read_file(u"copy.wv"_s);
+  const QByteArray image_data = read_file(u"image.flac"_s);
+
+  // Returns the cover file of the songs where embedding isn't supported, or an empty URL when it's not the same for all of them.
+  const auto cover_file_of_unsupported_songs = [this]() {
+    QUrl cover_url;
+    const SongList collection_songs = collection_backend_->GetAllSongs();
+    for (const Song &song : collection_songs) {
+      if (song.save_embedded_cover_supported()) continue;
+      if (song.art_embedded() || song.art_manual().isEmpty() || (!cover_url.isEmpty() && song.art_manual() != cover_url)) return QUrl();
+      cover_url = song.art_manual();
+    }
+    return cover_url;
+  };
+
+  const SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader = make_shared<CurrentAlbumCoverLoader>(albumcover_loader_);
+  AlbumCoverChoiceController controller;
+  controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader_, current_albumcover_loader, make_shared<CoverProviders>(), make_shared<StreamingServices>());
+  controller.set_save_embedded_cover_override(true);
+  QSignalSpy spy_embedded_cover_saved(&controller, &AlbumCoverChoiceController::EmbeddedCoverSaved);
+  QSignalSpy spy_error(&controller, &AlbumCoverChoiceController::Error);
+
+  // The next song can be started while the cover is saved.
+  current_albumcover_loader->LoadAlbumCover(songs.at(1));
+
+  controller.SaveCoverAutomatic(songs.first(), AlbumCoverImageResult(CreateImage(Qt::blue)));
+  ASSERT_TRUE(WaitFor([&spy_embedded_cover_saved]() { return spy_embedded_cover_saved.count() > 0; }));
+  ASSERT_TRUE(WaitFor([&cover_file_of_unsupported_songs]() { return !cover_file_of_unsupported_songs().isEmpty(); }));
+  const QUrl cover_url = cover_file_of_unsupported_songs();
+  const QScopeGuard remove_cover([&cover_url]() { QFile::remove(cover_url.toLocalFile()); });
+  EXPECT_GT(QImage(cover_url.toLocalFile()).pixelColor(0, 0).blue(), 200);
+  EXPECT_EQ(cover_url, current_albumcover_loader->last_song().art_manual());
+  EXPECT_TRUE(HasEmbeddedCoverColor(songs.first().url().toLocalFile(), Qt::blue));
+  ASSERT_TRUE(WaitFor([this, &songs]() { return collection_backend_->GetSongByUrl(songs.first().url()).art_embedded(); }));
+  EXPECT_TRUE(collection_backend_->GetSongByUrl(songs.first().url()).art_manual().isEmpty());
+
+  // A cover file chosen by the user is used directly.
+  const QString chosen_filename = temp_dir.filePath(u"chosen.jpg"_s);
+  ASSERT_TRUE(CreateImage(Qt::red).save(chosen_filename, "JPG"));
+  controller.SaveCoverEmbeddedToCollectionSongs(songs.first(), chosen_filename);
+  ASSERT_TRUE(WaitFor([&spy_embedded_cover_saved]() { return spy_embedded_cover_saved.count() > 1; }));
+  const QUrl chosen_url = QUrl::fromLocalFile(chosen_filename);
+  EXPECT_TRUE(WaitFor([&cover_file_of_unsupported_songs, &chosen_url]() { return cover_file_of_unsupported_songs() == chosen_url; }));
+  EXPECT_TRUE(HasEmbeddedCoverColor(songs.first().url().toLocalFile(), Qt::red));
+
+  // Removing the embedded cover doesn't change the other songs.
+  controller.SaveCoverEmbeddedToCollectionSongs(songs.first(), AlbumCoverImageResult());
+  ASSERT_TRUE(WaitFor([this, &songs]() { return !collection_backend_->GetSongByUrl(songs.first().url()).art_embedded(); }));
+  EXPECT_EQ(chosen_url, cover_file_of_unsupported_songs());
+
+  // Only the supported file was written, once each time.
+  EXPECT_EQ(3, spy_embedded_cover_saved.count());
+  EXPECT_EQ(0, spy_error.count());
+  EXPECT_EQ(copy_data, read_file(u"copy.wv"_s));
+  EXPECT_EQ(image_data, read_file(u"image.flac"_s));
+
+}
+
 }  // namespace
