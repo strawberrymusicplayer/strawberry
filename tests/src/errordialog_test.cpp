@@ -98,4 +98,20 @@ TEST_F(ErrorDialogTest, CloseClearsMessages) {
 
 }
 
+// Regression test: line breaks in a message were shown as spaces, like in the details of an error from GStreamer.
+TEST_F(ErrorDialogTest, LineBreaksAreShown) {
+
+  const QString message = u"gstsouphttpsrc.c(1000): start (): /GstPipeline:pipeline\nNot Found (404), URL: http://example.com/?a=1&b=<2>"_s;
+  dialog_.ShowMessage(message);
+  EXPECT_EQ(message, messages_->toPlainText());
+
+  // The other messages are still separated from it.
+  dialog_.ShowMessage(u"Second error\nSecond line"_s);
+  const QString text = messages_->toPlainText();
+  EXPECT_TRUE(text.startsWith(message)) << text.toStdString();
+  EXPECT_TRUE(text.endsWith(u"Second error\nSecond line"_s)) << text.toStdString();
+  EXPECT_EQ(1, messages_->toHtml().count("<hr"_L1));
+
+}
+
 }  // namespace

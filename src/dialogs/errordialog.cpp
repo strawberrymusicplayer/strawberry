@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2017-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2017-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -107,7 +107,7 @@ void ErrorDialog::UpdateContent() {
     if (!html.isEmpty()) {
       html += "<hr/>"_L1;
     }
-    html += message.toHtmlEscaped();
+    html += message.toHtmlEscaped().replace(u'\n', "<br/>"_L1);
   }
   ui_->messages->setHtml(html);
 
