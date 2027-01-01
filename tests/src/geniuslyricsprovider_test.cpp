@@ -233,6 +233,12 @@ TEST(GeniusLyricsProviderTest, SongTitleMatches) {
   EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home - Radio Edit"_s, u"Home"_s));
   EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home feat. Someone"_s, u"Home"_s));
   EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home feat. Someone - Radio Edit"_s, u"Home (Live)"_s));
+  // Brackets at the start, and "&" instead of "and".
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Satisfaction"_s, u"(I Can’t Get No) Satisfaction"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Satisfaction - Live"_s, u"(I Can’t Get No) Satisfaction (Live 1966)"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"(I Can't Get No) Satisfaction"_s, u"Satisfaction"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Rock & Roll"_s, u"Rock and Roll"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Me and Bobby McGee"_s, u"Me & Bobby McGee (Demo)"_s));
 
   EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Home"_s, u"Coming Home"_s));
   EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Home"_s, u"Homesick"_s));
@@ -241,6 +247,9 @@ TEST(GeniusLyricsProviderTest, SongTitleMatches) {
   EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Home (Part 1)"_s, u"Home (Part 2)"_s));
   EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"???"_s, u"Home"_s));
   EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Home"_s, u"???"_s));
+  EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Home"_s, u"(Sweet) Home Alabama"_s));
+  EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"(Going) Home"_s, u"(Coming) Home"_s));
+  EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Live"_s, u"(Home) (Live)"_s));
 
 }
 

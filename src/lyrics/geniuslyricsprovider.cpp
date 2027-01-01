@@ -544,17 +544,29 @@ QString GeniusLyricsProvider::RemoveGuestArtists(const QString &text) {
 
 }
 
-// Returns true when the title on Genius is the requested title, either of them can have qualifiers in brackets after it.
+// Removes the brackets at the start of the title, like "(I Can't Get No) " in "(I Can't Get No) Satisfaction", unless the whole title is in brackets.
+QString GeniusLyricsProvider::RemoveLeadingQualifier(const QString &title) {
+
+  static const QRegularExpression regex_leading_qualifier(u"^\\s*(?:\\([^()]*\\)|\\[[^\\[\\]]*\\])\\s*(?=[^\\s(\\[])"_s);
+  return QString(title).remove(regex_leading_qualifier);
+
+}
+
+// Returns true when the title on Genius is the requested title, either of them can have qualifiers in brackets after it, or brackets at the start.
 // The requested title can also have a qualifier like " - Radio Edit" or guest artists like " feat. Other", which Genius doesn't have.
 bool GeniusLyricsProvider::SongTitleMatches(const QString &requested_title, const QString &title) {
 
-  if (TitleMatches(requested_title, title) || TitleMatches(title, requested_title)) return true;
+  if (TitleMatches(title, requested_title)) return true;
 
   const QString requested_title_without_guests = RemoveGuestArtists(requested_title);
-  if (TitleMatches(requested_title_without_guests, title)) return true;
-
+  QStringList requested_titles = QStringList() << requested_title << requested_title_without_guests;
   const qsizetype idx = requested_title_without_guests.lastIndexOf(" - "_L1);
-  return idx > 0 && TitleMatches(requested_title_without_guests.left(idx), title);
+  if (idx > 0) requested_titles << requested_title_without_guests.left(idx);
+
+  const QString title_without_leading_qualifier = RemoveLeadingQualifier(title);
+  return std::any_of(requested_titles.cbegin(), requested_titles.cend(), [&title, &title_without_leading_qualifier](const QString &requested) {
+    return TitleMatches(requested, title) || TitleMatches(requested, title_without_leading_qualifier) || TitleMatches(RemoveLeadingQualifier(requested), title);
+  });
 
 }
 

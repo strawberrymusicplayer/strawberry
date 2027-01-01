@@ -72,14 +72,14 @@ void LyricsProvider::AddSearchReply(const int id, QNetworkReply *reply) {
 
 }
 
-// Returns true when the texts are the same without accents and punctuation, like "Don't" and "Don’t".
+// Returns true when the texts are the same without accents and punctuation, like "Don't" and "Don’t", or with "&" instead of "and".
 // Without letters or digits, like "???", the texts must be the same.
 bool LyricsProvider::TextMatches(const QString &a, const QString &b) {
 
-  const QString slug = TextSlug(a);
+  const QString slug = TextSlug(QString(a).replace(u'&', " and "_L1));
   if (slug.isEmpty()) return a.trimmed().compare(b.trimmed(), Qt::CaseInsensitive) == 0;
 
-  return slug == TextSlug(b);
+  return slug == TextSlug(QString(b).replace(u'&', " and "_L1));
 
 }
 
