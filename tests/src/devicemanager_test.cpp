@@ -1278,4 +1278,43 @@ TEST_F(DeviceManagerTest, DirectoryIsNotLoadedWhenPathCouldNotBeChanged) {
 
 }
 
+// Regression test: the device which was last clicked was expanded, instead of the device which was connected, for example when songs were copied to it.
+TEST_F(DeviceManagerTest, ConnectedDeviceIsExpandedInView) {
+
+  TestLister *lister = new TestLister;
+  DeviceManagerTestAccess::AddLister(*device_manager_, lister);
+  Q_EMIT lister->DeviceAdded(u"other"_s);
+  ASSERT_TRUE(WaitFor([this]() { return DeviceIndex(u"other"_s).isValid(); }));
+
+  DeviceView view;
+  view.Init(task_manager_, tagger_client_, device_manager_, nullptr);
+  const auto view_index = [&view](const QString &unique_id) {
+    return QPersistentModelIndex(view.model()->match(view.model()->index(0, 0), DeviceManager::Role_UniqueId, unique_id, 1, Qt::MatchExactly).value(0));
+  };
+  const QPersistentModelIndex test_index = view_index(u"test"_s);
+  const QPersistentModelIndex other_index = view_index(u"other"_s);
+  ASSERT_TRUE(test_index.isValid());
+  ASSERT_TRUE(other_index.isValid());
+
+  // The menu was last opened for the other device.
+  view.setCurrentIndex(other_index);
+  const QPoint pos = view.visualRect(other_index).center();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
+  QContextMenuEvent e(pos, view.viewport()->mapToGlobal(pos));
+#else
+  QContextMenuEvent e(QContextMenuEvent::Mouse, pos, view.viewport()->mapToGlobal(pos));
+#endif
+  QCoreApplication::sendEvent(view.viewport(), &e);
+  QWidget *popup = QApplication::activePopupWidget();
+  ASSERT_TRUE(popup);
+  popup->close();
+
+  ASSERT_TRUE(ConnectTestDevice());
+  Q_EMIT device_manager_->DeviceConnected(index_);
+
+  EXPECT_TRUE(view.isExpanded(test_index));
+  EXPECT_FALSE(view.isExpanded(other_index));
+
+}
+
 }  // namespace

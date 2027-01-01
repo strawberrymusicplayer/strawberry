@@ -337,7 +337,7 @@ void DeviceView::DeviceConnected(const QModelIndex &idx) {
   sort_model->sort(0);
   merged_model_->AddSubModel(sort_idx, sort_model);
 
-  expand(menu_index_);
+  expand(merged_model_->mapFromSource(sort_idx));
 
 }
 
