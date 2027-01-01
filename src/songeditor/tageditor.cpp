@@ -952,6 +952,12 @@ void TagEditor::Save() {
   }
   const bool delete_covers = delete_cover_songs.isEmpty() || album_cover_choice_controller_->CanDeleteCovers(delete_cover_songs);
   QList<bool> cover_delete_restored(data_.count(), false);
+  QList<QUrl> deleted_cover_song_urls;
+  for (const std::pair<Song, ConfirmedCoverFiles> &delete_cover_song : std::as_const(delete_cover_songs)) {
+    deleted_cover_song_urls << delete_cover_song.first.url();
+  }
+  // The covers in the cache are found before any cover file is deleted, since a cover still used by another song is kept.
+  QList<QList<QUrl>> deleted_cover_urls(data_.count());
   bool delete_cover_files = false;
   for (int i = 0; i < data_.count(); ++i) {
     Data &tag_data = data_[i];
@@ -961,7 +967,8 @@ void TagEditor::Save() {
       cover_delete_restored[i] = true;
       continue;
     }
-    for (const QUrl &url : {tag_data.original_.art_automatic(), tag_data.original_.art_manual()}) {
+    deleted_cover_urls[i] << tag_data.original_.art_automatic() << tag_data.original_.art_manual() << album_cover_choice_controller_->ReplacedCoversInCache(tag_data.original_, deleted_cover_song_urls);
+    for (const QUrl &url : std::as_const(deleted_cover_urls[i])) {
       if (url.isValid() && url.isLocalFile()) delete_cover_files = true;
     }
   }
@@ -1009,7 +1016,7 @@ void TagEditor::Save() {
   for (int i = 0; i < data_.count(); ++i) {
     Data &tag_data = data_[i];
     if (tag_data.cover_action_ != UpdateCoverAction::Delete) continue;
-    for (const QUrl &url : {tag_data.original_.art_automatic(), tag_data.original_.art_manual()}) {
+    for (const QUrl &url : std::as_const(deleted_cover_urls[i])) {
       if (!url.isValid() || !url.isLocalFile()) continue;
       const QString filename = url.toLocalFile();
       // The file is kept for the other discs using it.

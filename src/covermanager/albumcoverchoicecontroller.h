@@ -130,6 +130,8 @@ class AlbumCoverChoiceController : public QWidget {
 
   bool CanDeleteCovers(const QList<std::pair<Song, ConfirmedCoverFiles>> &songs);
 
+  QList<QUrl> ReplacedCoversInCache(const Song &song, const QList<QUrl> &urls) const;
+
   static bool CanDeleteCoverFile(const Song::Source source, const QString &filename, const ConfirmedCoverFiles &confirmed_files);
 
   void ShowCover(const Song &song, const QImage &image = QImage());

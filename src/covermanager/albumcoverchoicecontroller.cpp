@@ -479,6 +479,7 @@ bool AlbumCoverChoiceController::DeleteCover(Song &song, const bool unset, const
   }
 
   const QList<QUrl> art_urls = QList<QUrl>() << song.art_automatic() << song.art_manual();
+  const QList<QUrl> replaced_cover_urls = ReplacedCoversInCache(song, urls);
   bool success = true;
 
   if (DeleteCoverFile(song.source(), song.art_automatic(), confirmed_files)) {
@@ -493,6 +494,10 @@ bool AlbumCoverChoiceController::DeleteCover(Song &song, const bool unset, const
   }
   else {
     success = false;
+  }
+
+  for (const QUrl &replaced_cover_url : replaced_cover_urls) {
+    if (!DeleteCoverFile(song.source(), replaced_cover_url, confirmed_files)) success = false;
   }
 
   if (success) {
@@ -571,6 +576,33 @@ QStringList AlbumCoverChoiceController::CoverFilesOfOtherDiscs(const SongList &s
   }
 
   return filenames;
+
+}
+
+// Returns the covers in the cache which would be found for the songs again when their cover is deleted, like a cover which was replaced by an embedded cover, the songs don't have the path of it anymore.
+// The URLs are the files the cover is deleted for, or empty for all the songs of the disc, a cover still used by the other songs, like copies in another file type, is not returned.
+// The songs are read from the collection, since the song can be an album from the album cover manager, which doesn't have the artists of a compilation.
+QList<QUrl> AlbumCoverChoiceController::ReplacedCoversInCache(const Song &song, const QList<QUrl> &urls) const {
+
+  SongList songs = SongList() << song;
+  if (song.source() == Song::Source::Collection && !song.album().isEmpty()) {
+    songs << collection_backend_->GetAlbumDiscSongs(song.collection_albumartist(), song.album(), song.disc());
+  }
+
+  QList<QUrl> cover_urls;
+  QSet<QUrl> used_cover_urls;
+  for (const Song &album_song : std::as_const(songs)) {
+    if (!urls.isEmpty() && !urls.contains(album_song.url())) {
+      used_cover_urls << album_song.art_manual();
+      continue;
+    }
+    if (album_song.effective_albumartist().isEmpty() || album_song.effective_album().isEmpty()) continue;
+    const QUrl cover_url = QUrl::fromLocalFile(Song::ImageCacheDir(album_song.source()) + u'/' + QString::fromLatin1(CoverUtils::Sha1CoverHash(album_song.cover_albumartist(), album_song.effective_album(), album_song.disc()).toHex()) + u".jpg"_s);
+    if (!cover_urls.contains(cover_url)) cover_urls << cover_url;
+  }
+  cover_urls.removeIf([&used_cover_urls](const QUrl &cover_url) { return used_cover_urls.contains(cover_url); });
+
+  return cover_urls;
 
 }
 

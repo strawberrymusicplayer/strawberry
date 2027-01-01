@@ -1400,6 +1400,69 @@ TEST_F(SongEditorTest, TagEditorDeletesEmbeddedCoverOfOtherSongsOfAlbum) {
 
 }
 
+// Regression test: a cover in the cache which was replaced by an embedded cover was not deleted with the embedded cover, so the replaced cover was used again.
+// The cover in the cache is kept when it's still used by another song of the album, which is not in the editor.
+TEST_F(SongEditorTest, TagEditorDeletesReplacedCoverInCache) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  collection_backend_->AddDirectory(temp_dir.path());
+  const QString image_cache_dir = Song::ImageCacheDir(Song::Source::Collection);
+  ASSERT_TRUE(QDir().mkpath(image_cache_dir));
+  QImage image(8, 8, QImage::Format_RGB32);
+  image.fill(Qt::red);
+
+  for (const bool used_by_other_song : {false, true}) {
+    SCOPED_TRACE(used_by_other_song);
+    const QString album = u"Replaced Cover %1"_s.arg(static_cast<int>(used_by_other_song));
+    const QString cover_filename = image_cache_dir + u'/' + QString::fromLatin1(CoverUtils::Sha1CoverHash(u"Replaced Artist"_s, album, -1).toHex()) + u".jpg"_s;
+    ASSERT_TRUE(image.save(cover_filename, "JPG"));
+    const QScopeGuard remove_cover([&cover_filename]() { QFile::remove(cover_filename); });
+
+    SongList songs;
+    for (int i = 0; i < 2; ++i) {
+      Song song = CreateSong(temp_dir, u"%1-%2.mp3"_s.arg(static_cast<int>(used_by_other_song)).arg(i));
+      const bool embedded = i == 0 || !used_by_other_song;
+      // The editor reads the tags from the file again.
+      song.set_artist(u"Replaced Artist"_s);
+      song.set_albumartist(QString());
+      song.set_album(album);
+      song.set_disc(-1);
+      ASSERT_TRUE(tagger_client_->WriteFileBlocking(song.url().toLocalFile(), song, TaggerClient::SaveOption::Tags).success());
+      if (embedded) {
+        ASSERT_TRUE(tagger_client_->SaveCoverBlocking(song.url().toLocalFile(), SaveTagCoverData(QString(), ImageUtils::SaveImageToJpegData(image), u"image/jpeg"_s)).success());
+      }
+      song.set_source(Song::Source::Collection);
+      song.set_directory_id(1);
+      song.set_art_embedded(embedded);
+      songs << song;
+    }
+    collection_backend_->AddOrUpdateSongs(songs);
+    const Song song = collection_backend_->GetSongsByUrl(songs.at(0).url()).value(0);
+    ASSERT_TRUE(song.is_valid());
+    ASSERT_TRUE(song.art_manual().isEmpty());
+
+    SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+    TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+    ASSERT_TRUE(editor.SetSongs(SongList() << song));
+    ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 1; }));
+    AlbumCoverChoiceController *album_cover_choice_controller = editor.findChild<AlbumCoverChoiceController*>();
+    ASSERT_NE(nullptr, album_cover_choice_controller);
+    ASSERT_TRUE(album_cover_choice_controller->delete_cover_action()->isEnabled());
+    album_cover_choice_controller->delete_cover_action()->trigger();
+
+    QSignalSpy spy_accepted(&editor, &QDialog::accepted);
+    editor.accept();
+    ASSERT_TRUE(WaitFor([&spy_accepted]() { return spy_accepted.count() > 0; }));
+
+    EXPECT_FALSE(editor.songs().value(0).art_embedded());
+    EXPECT_EQ(used_by_other_song, QFile::exists(cover_filename));
+
+    QThreadPool::globalInstance()->waitForDone();
+  }
+
+}
+
 // A new cover is only set for the disc of the selected song, discs with different covers get their own cover files, in the album directory with a filename from the pattern the same cover is only saved once.
 TEST_F(SongEditorTest, TagEditorSavesCoverForDiscs) {
 

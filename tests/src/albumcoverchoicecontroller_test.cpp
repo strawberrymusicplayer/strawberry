@@ -2105,4 +2105,86 @@ TEST_F(AlbumCoverChoiceControllerTest, NewEmbeddedCoverIsShown) {
 
 }
 
+// Regression test: a cover in the cache which was replaced by an embedded cover was not deleted with the embedded cover, so the replaced cover was used again.
+// The cover in the cache is kept when it's still used by the album in another file type.
+TEST_F(AlbumCoverChoiceControllerTest, DeletingEmbeddedCoverDeletesReplacedCover) {
+
+  enum class Album {
+    Artist,
+    Compilation,
+    CoverUsedByOtherFile
+  };
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  collection_backend_->AddDirectory(temp_dir.path());
+  const QString image_cache_dir = Song::ImageCacheDir(Song::Source::Collection);
+  ASSERT_TRUE(QDir().mkpath(image_cache_dir));
+
+  for (const Album album : {Album::Artist, Album::Compilation, Album::CoverUsedByOtherFile}) {
+    SCOPED_TRACE(static_cast<int>(album));
+    const bool compilation = album == Album::Compilation;
+    const bool used_by_other_file = album == Album::CoverUsedByOtherFile;
+    const QString name = u"replaced%1"_s.arg(static_cast<int>(album));
+    const QString albumartist = compilation ? u"Various Artists"_s : QString();
+    const QString cover_filename = image_cache_dir + u'/' + QString::fromLatin1(CoverUtils::Sha1CoverHash(compilation ? albumartist : u"Artist"_s, name, -1).toHex()) + u".jpg"_s;
+    ASSERT_TRUE(CreateImage(Qt::red).save(cover_filename, "JPG"));
+    const QScopeGuard remove_cover([&cover_filename]() { QFile::remove(cover_filename); });
+
+    SongList songs;
+    for (const QString &extension : {u"mp3"_s, u"flac"_s}) {
+      const QString filename = temp_dir.filePath(name + u'.' + extension);
+      ASSERT_TRUE(QFile::copy(u":/audio/strawberry."_s + extension, filename));
+      ASSERT_TRUE(QFile::setPermissions(filename, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+      const bool embedded = songs.isEmpty() || !used_by_other_file;
+      if (embedded) {
+        ASSERT_TRUE(tagger_client_->SaveCoverBlocking(filename, SaveTagCoverData(ImageUtils::SaveImageToJpegData(CreateImage(Qt::blue)), u"image/jpeg"_s)).success());
+      }
+      Song song(Song::Source::LocalFile);
+      ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename, song).success());
+      song.set_source(Song::Source::Collection);
+      song.set_directory_id(1);
+      song.set_artist(u"Artist"_s);
+      song.set_albumartist(albumartist);
+      song.set_album(name);
+      song.set_disc(-1);
+      song.set_compilation(compilation);
+      song.set_art_embedded(embedded);
+      songs << song;
+    }
+    collection_backend_->AddOrUpdateSongs(songs);
+    const QUrl url = songs.at(0).url();
+    const QUrl other_url = songs.at(1).url();
+    ASSERT_TRUE(collection_backend_->GetSongsByUrl(url).value(0).art_manual().isEmpty());
+
+    AlbumCoverChoiceController controller;
+    controller.Init(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader_, make_shared<CurrentAlbumCoverLoader>(albumcover_loader_), make_shared<CoverProviders>(), make_shared<StreamingServices>());
+
+    // The album is listed in the album cover manager without the artists for a compilation.
+    Song album_song = collection_backend_->GetSongsByUrl(url).value(0);
+    if (compilation) {
+      album_song = Song(Song::Source::Collection);
+      album_song.set_album(name);
+      album_song.set_url(url);
+      album_song.set_filetype(songs.at(0).filetype());
+      album_song.set_art_embedded(true);
+      album_song.set_valid(true);
+    }
+    ASSERT_TRUE(controller.DeleteCover(album_song, false, ConfirmedCoverFiles(), QList<QUrl>() << url));
+    ASSERT_TRUE(WaitFor([this, &url]() { return !collection_backend_->GetSongsByUrl(url).value(0).art_embedded(); }));
+    ASSERT_TRUE(WaitFor([this, &url]() { return !HasEmbeddedCoverColor(url.toLocalFile(), Qt::blue); }));
+
+    EXPECT_EQ(used_by_other_file, QFile::exists(cover_filename));
+    const Song other_song = collection_backend_->GetSongsByUrl(other_url).value(0);
+    if (used_by_other_file) {
+      EXPECT_EQ(QUrl::fromLocalFile(cover_filename), other_song.art_manual());
+    }
+    else {
+      EXPECT_TRUE(collection_backend_->GetSongsByUrl(url).value(0).art_manual().isEmpty());
+      EXPECT_TRUE(other_song.art_embedded());
+    }
+  }
+
+}
+
 }  // namespace
