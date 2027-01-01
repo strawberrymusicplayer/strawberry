@@ -17,8 +17,8 @@
  *
  */
 
+#include <QWidget>
 #include <QCheckBox>
-#include <QLabel>
 #include <QLineEdit>
 
 #include "settingsdialog.h"
@@ -38,8 +38,7 @@ AcoustidSettingsPage::AcoustidSettingsPage(SettingsDialog *dialog, QWidget *pare
   ui_->setupUi(this);
   setWindowIcon(IconLoader::Load(u"edit-find"_s, true, 0, 32));
 
-  QObject::connect(ui_->checkbox_use_custom_api_key, &QCheckBox::toggled, ui_->api_key, &QLineEdit::setEnabled);
-  QObject::connect(ui_->checkbox_use_custom_api_key, &QCheckBox::toggled, ui_->label_api_key, &QLabel::setEnabled);
+  QObject::connect(ui_->checkbox_use_custom_api_key, &QCheckBox::toggled, ui_->widget_app_api_key, &QWidget::setEnabled);
 
 }
 
@@ -50,19 +49,18 @@ void AcoustidSettingsPage::Load() {
   Settings s;
   s.beginGroup(QLatin1String(AcoustidSettings::kSettingsGroup));
 
-  ui_->api_key->setText(s.value(AcoustidSettings::kApiKey).toString());
+  ui_->app_api_key->setText(s.value(AcoustidSettings::kAppApiKey).toString());
+  ui_->user_api_key->setText(s.value(AcoustidSettings::kUserApiKey).toString());
 
   if (AcoustidClient::HasCompiledApiKey()) {
     ui_->checkbox_use_custom_api_key->setVisible(true);
-    const bool use_custom_api_key = s.value(AcoustidSettings::kUseCustomApiKey, false).toBool();
+    const bool use_custom_api_key = s.value(AcoustidSettings::kUseCustomAppApiKey, false).toBool();
     ui_->checkbox_use_custom_api_key->setChecked(use_custom_api_key);
-    ui_->api_key->setEnabled(use_custom_api_key);
-    ui_->label_api_key->setEnabled(use_custom_api_key);
+    ui_->widget_app_api_key->setEnabled(use_custom_api_key);
   }
   else {
     ui_->checkbox_use_custom_api_key->setVisible(false);
-    ui_->api_key->setEnabled(true);
-    ui_->label_api_key->setEnabled(true);
+    ui_->widget_app_api_key->setEnabled(true);
   }
 
   s.endGroup();
@@ -75,8 +73,9 @@ void AcoustidSettingsPage::Save() {
 
   Settings s;
   s.beginGroup(QLatin1String(AcoustidSettings::kSettingsGroup));
-  s.setValue(AcoustidSettings::kUseCustomApiKey, ui_->checkbox_use_custom_api_key->isChecked());
-  s.setValue(AcoustidSettings::kApiKey, ui_->api_key->text());
+  s.setValue(AcoustidSettings::kUseCustomAppApiKey, ui_->checkbox_use_custom_api_key->isChecked());
+  s.setValue(AcoustidSettings::kAppApiKey, ui_->app_api_key->text().trimmed());
+  s.setValue(AcoustidSettings::kUserApiKey, ui_->user_api_key->text().trimmed());
   s.endGroup();
 
 }

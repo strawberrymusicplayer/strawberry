@@ -129,6 +129,8 @@ const RenamedKey kRenamedKeys[] = {
   {"Subsonic", "downloadalbumcovers", "download_albumcovers"},
   {"Subsonic", "serversidescrobbling", "serverside_scrobbling"},
   {"Subsonic", "authmethod", "auth_method"},
+  {"AcoustID", "use_custom_api_key", "use_custom_app_api_key"},
+  {"AcoustID", "api_key", "app_api_key"},
 };
 
 // Keys which are not used anymore.

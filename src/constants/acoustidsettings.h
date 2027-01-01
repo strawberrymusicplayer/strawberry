@@ -24,8 +24,9 @@ namespace AcoustidSettings {
 
 constexpr char kSettingsGroup[] = "AcoustID";
 
-constexpr char kUseCustomApiKey[] = "use_custom_api_key";
-constexpr char kApiKey[] = "api_key";
+constexpr char kUseCustomAppApiKey[] = "use_custom_app_api_key";
+constexpr char kAppApiKey[] = "app_api_key";
+constexpr char kUserApiKey[] = "user_api_key";
 
 }  // namespace AcoustidSettings
 

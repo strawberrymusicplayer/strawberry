@@ -22,6 +22,8 @@
 
 #include "config.h"
 
+#include <functional>
+
 #include <QObject>
 #include <QNetworkAccessManager>
 #include <QNetworkRequest>
@@ -44,7 +46,7 @@ class NetworkAccessManager : public QNetworkAccessManager {
   ~NetworkAccessManager() override;
 
   static bool IsRedirectToSameServer(const QUrl &url, const QUrl &redirect_url);
-  static void HandleRedirects(QNetworkReply *reply);
+  static void HandleRedirects(QNetworkReply *reply, const std::function<QString(const QString&)> &redact = std::function<QString(const QString &)> {});
   static QString NetworkErrorString(const QNetworkReply *reply);
 
  protected:

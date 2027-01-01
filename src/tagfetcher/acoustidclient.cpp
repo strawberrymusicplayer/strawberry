@@ -60,6 +60,9 @@ constexpr char kUrl[] = "https://api.acoustid.org/v2/lookup";
 constexpr int kDefaultTimeout = 5000;  // msec
 // AcoustID allows 3 requests per second.
 constexpr int kRequestsDelay = 400;  // msec
+// The error codes of AcoustID, see https://github.com/acoustid/acoustid-server/blob/main/acoustid/api/errors.py
+constexpr int kErrorInvalidUserApiKey = 6;
+constexpr int kErrorUserKeyRequired = 21;
 
 QString CompiledApiKey() {
 #ifdef ACOUSTID_API_KEY
@@ -73,11 +76,52 @@ QString ApiKey() {
 
   Settings s;
   s.beginGroup(QLatin1String(AcoustidSettings::kSettingsGroup));
-  const bool use_custom_api_key = !AcoustidClient::HasCompiledApiKey() || s.value(AcoustidSettings::kUseCustomApiKey, false).toBool();
-  const QString api_key = use_custom_api_key ? s.value(AcoustidSettings::kApiKey).toString() : CompiledApiKey();
+  const bool use_custom_api_key = !AcoustidClient::HasCompiledApiKey() || s.value(AcoustidSettings::kUseCustomAppApiKey, false).toBool();
+  const QString api_key = use_custom_api_key ? s.value(AcoustidSettings::kAppApiKey).toString() : CompiledApiKey();
   s.endGroup();
 
   return api_key;
+
+}
+
+QString UserApiKey() {
+
+  Settings s;
+  s.beginGroup(QLatin1String(AcoustidSettings::kSettingsGroup));
+  const QString user_api_key = s.value(AcoustidSettings::kUserApiKey).toString().trimmed();
+  s.endGroup();
+
+  return user_api_key;
+
+}
+
+// A server error message could echo back what the request sent, so the keys and fingerprint of that request are removed from anything shown or logged.
+// The values the request was sent with are passed in, not read from the settings again: after a key is rotated in the settings, the old key in a request which is still running must still be redacted.
+// The keys currently in the settings are redacted too, in case a message contains one of those instead.
+QString RedactSecrets(QString text, const QStringList &secrets) {
+
+  // Case-insensitive: a server can echo a key back in another case, for example lowercased as part of a hostname, and it is still readable then.
+  for (const QString &secret : secrets) {
+    if (!secret.isEmpty()) text.replace(secret, u"[redacted]"_s, Qt::CaseInsensitive);
+  }
+  for (const QString &key : {ApiKey(), UserApiKey()}) {
+    if (!key.isEmpty()) text.replace(key, u"[redacted]"_s, Qt::CaseInsensitive);
+  }
+  return text;
+
+}
+
+// The values to redact for a request, also in the percent-encoded form they are sent in, which a server could echo back as sent.
+QStringList SecretsToRedact(const QStringList &values) {
+
+  QStringList secrets;
+  for (const QString &value : values) {
+    if (value.isEmpty()) continue;
+    secrets << value;
+    const QString encoded = QString::fromLatin1(QUrl::toPercentEncoding(value));
+    if (encoded != value) secrets << encoded;
+  }
+  return secrets;
 
 }
 
@@ -115,12 +159,18 @@ void AcoustidClient::SetTimeout(const int msec) { timeouts_->SetTimeout(msec); }
 
 // Starts a request and returns immediately.  Finished() will be emitted later with the same ID.
 // AcoustID allows 3 requests per second, so the requests are queued and sent one at a time with a delay.
-// Returns false (and sets error) without starting anything if no AcoustID API key is configured.
+// Returns false (and sets error) without starting anything if no AcoustID client API key or no user API key is configured.
 bool AcoustidClient::Start(const int id, const QString &fingerprint, const int duration_msec, QString &error) {
 
   const QString api_key = ApiKey();
   if (api_key.isEmpty()) {
     error = tr("Missing AcoustID API key");
+    return false;
+  }
+
+  const QString user_api_key = UserApiKey();
+  if (user_api_key.isEmpty()) {
+    error = tr("Missing AcoustID user API key. Add your own AcoustID user API key in the AcoustID settings.");
     return false;
   }
 
@@ -131,6 +181,7 @@ bool AcoustidClient::Start(const int id, const QString &fingerprint, const int d
 
   const ParamList params = ParamList() << Param(u"format"_s, u"json"_s)
                                        << Param(u"client"_s, api_key)
+                                       << Param(u"user"_s, user_api_key)
                                        << Param(u"duration"_s, QString::number(duration_secs))
                                        << Param(u"meta"_s, u"recordingids+sources"_s)
                                        << Param(u"fingerprint"_s, fingerprint);
@@ -141,7 +192,7 @@ bool AcoustidClient::Start(const int id, const QString &fingerprint, const int d
 
   // A request with the same ID replaces the previous one.
   Cancel(id);
-  pending_requests_.enqueue(PendingRequest{id, url_query.toString(QUrl::FullyEncoded).toUtf8()});
+  pending_requests_.enqueue(PendingRequest{id, url_query.toString(QUrl::FullyEncoded).toUtf8(), SecretsToRedact({api_key, user_api_key, fingerprint})});
 
   // The timer is active for the delay after the last request was sent.
   if (!timer_flush_requests_->isActive()) {
@@ -160,10 +211,15 @@ void AcoustidClient::FlushRequests() {
   const int id = pending_request.id;
 
   QNetworkRequest network_request(QUrl(QString::fromLatin1(kUrl)));
-  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+  // The body contains the client and user API keys, so only redirects to the same server are followed, the keys are not sent to another server, and the reply is neither loaded from nor saved in the cache.
+  network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
+  network_request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+  network_request.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
   network_request.setHeader(QNetworkRequest::ContentTypeHeader, u"application/x-www-form-urlencoded"_s);
   QNetworkReply *reply = network_->post(network_request, pending_request.data);
-  QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, id]() { RequestFinished(reply, id); });
+  const QStringList secrets = pending_request.secrets;
+  NetworkAccessManager::HandleRedirects(reply, [secrets](const QString &text) { return RedactSecrets(text, secrets); });
+  QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, id, secrets]() { RequestFinished(reply, id, secrets); });
   requests_[id] = reply;
 
   timeouts_->AddReply(reply);
@@ -219,7 +275,7 @@ struct IdSource {
 
 }  // namespace
 
-void AcoustidClient::RequestFinished(QNetworkReply *reply, const int request_id) {
+void AcoustidClient::RequestFinished(QNetworkReply *reply, const int request_id, const QStringList &secrets) {
 
   QObject::disconnect(reply, nullptr, this, nullptr);
   reply->deleteLater();
@@ -229,9 +285,9 @@ void AcoustidClient::RequestFinished(QNetworkReply *reply, const int request_id)
   const QByteArray data = reply->readAll();
 
   QString api_error_message;
+  int api_error_code = 0;
   QJsonObject json_object;
-  // Keep only a short snippet for diagnostics to avoid dumping full responses in logs
-  const QString response_preview = QString::fromUtf8(data.left(512)).trimmed();
+  // The response body is not logged, it could contain a key echoed back by the server.
   if (!data.isEmpty()) {
     QJsonParseError parse_error;
     const QJsonDocument json_document = QJsonDocument::fromJson(data, &parse_error);
@@ -241,22 +297,27 @@ void AcoustidClient::RequestFinished(QNetworkReply *reply, const int request_id)
       if (status != "ok"_L1) {
         if (json_object["error"_L1].isObject()) {
           const QJsonObject error_object = json_object["error"_L1].toObject();
-          const int api_error_code = error_object["code"_L1].toInt();
+          api_error_code = error_object["code"_L1].toInt();
           const QString api_error_text = error_object["message"_L1].toString();
-          if (!api_error_text.isEmpty()) {
-            api_error_message = QStringLiteral("%1 (%2)").arg(api_error_text, QString::number(api_error_code));
+          const QString api_error_name = error_object["name"_L1].toString();
+          if (api_error_code == kErrorUserKeyRequired || api_error_code == kErrorInvalidUserApiKey || api_error_name.contains(u"user_key_required"_s, Qt::CaseInsensitive) || api_error_text.contains(u"user_key_required"_s, Qt::CaseInsensitive)) {
+            // Missing or rejected user API key: say what to fix instead of surfacing the raw API error.
+            api_error_message = tr("AcoustID rejected the lookup because the user API key is missing or invalid. Check your AcoustID user API key in the AcoustID settings.");
+          }
+          else if (!api_error_text.isEmpty()) {
+            api_error_message = RedactSecrets(QStringLiteral("%1 (%2)").arg(api_error_text, QString::number(api_error_code)), secrets);
           }
         }
         else if (json_object["error"_L1].isString()) {
-          api_error_message = json_object["error"_L1].toString();
+          api_error_message = RedactSecrets(json_object["error"_L1].toString(), secrets);
         }
         if (api_error_message.isEmpty()) {
-          api_error_message = status;
+          api_error_message = RedactSecrets(status, secrets);
         }
       }
     }
     else if (reply->error() == QNetworkReply::NoError && http_status_code == 200) {
-      Q_EMIT Finished(request_id, QStringList(), parse_error.errorString());
+      Q_EMIT Finished(request_id, QStringList(), RedactSecrets(parse_error.errorString(), secrets));
       return;
     }
   }
@@ -268,13 +329,12 @@ void AcoustidClient::RequestFinished(QNetworkReply *reply, const int request_id)
         error_message = QStringLiteral("Received HTTP code %1").arg(http_status_code);
       }
       else {
-        error_message = QStringLiteral("%1 (%2)").arg(reply->errorString(), QString::number(reply->error()));
+        error_message = NetworkAccessManager::NetworkErrorString(reply);
       }
     }
-    qLog(Error) << QStringLiteral("Acoustid: %1").arg(error_message);
-    if (!response_preview.isEmpty()) {
-      qLog(Debug) << "AcoustID non-200 response body preview:" << response_preview;
-    }
+    // Redact the final message before it is logged or shown, whatever part of it came from the server or the network error.
+    error_message = RedactSecrets(error_message, secrets);
+    qLog(Error) << "AcoustID request ID" << request_id << "failed, HTTP" << http_status_code << "API error" << api_error_code << "response bytes" << data.size() << error_message;
     Q_EMIT Finished(request_id, QStringList(), error_message);
     return;
   }
@@ -286,11 +346,8 @@ void AcoustidClient::RequestFinished(QNetworkReply *reply, const int request_id)
 
   const QString status = json_object["status"_L1].toString();
   if (status != "ok"_L1) {
-    const QString status_error = api_error_message.isEmpty() ? status : api_error_message;
-    qLog(Warning) << "AcoustID request ID" << request_id << "status not ok:" << status_error;
-    if (!response_preview.isEmpty()) {
-      qLog(Debug) << "AcoustID status!=ok body preview:" << response_preview;
-    }
+    const QString status_error = api_error_message.isEmpty() ? RedactSecrets(status, secrets) : api_error_message;
+    qLog(Warning) << "AcoustID request ID" << request_id << "status not ok, HTTP" << http_status_code << "API error" << api_error_code << "response bytes" << data.size() << RedactSecrets(status_error, secrets);
     Q_EMIT Finished(request_id, QStringList(), status_error);
     return;
   }
