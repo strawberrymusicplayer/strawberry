@@ -1985,13 +1985,14 @@ bool CollectionBackend::UpdateCompilations(const QSqlDatabase &db, SongList &cha
 
 }
 
+// The cover of each album is the cover of its first song, a cover in the cache is also used when it's not in the database, like for the songs, otherwise the album is listed without a cover, and fetching the missing covers replaces the cover in the cache.
 CollectionBackend::AlbumList CollectionBackend::GetAlbums(const QString &artist, const bool compilation_required) {
 
   QMutexLocker l(db_->Mutex());
   QSqlDatabase db(db_->Connect());
 
   CollectionQuery query(db, songs_table_);
-  query.SetColumnSpec(u"url, filetype, cue_path, effective_albumartist, album, compilation_effective, art_embedded, art_automatic, art_manual, art_unset, disc"_s);
+  query.SetColumnSpec(u"url, filetype, cue_path, effective_albumartist, album, compilation_effective, art_embedded, art_automatic, art_manual, art_unset, disc, artist, albumartist"_s);
   query.SetOrderBy(u"effective_albumartist, album, url"_s);
 
   if (compilation_required) {
@@ -2057,6 +2058,16 @@ CollectionBackend::AlbumList CollectionBackend::GetAlbums(const QString &artist,
     }
     else {
       album_info.urls << url;
+      Song song(source_);
+      song.set_artist(query.Value(11).toString());
+      song.set_albumartist(query.Value(12).toString());
+      song.set_album(album_info.album);
+      song.set_disc(album_info.disc);
+      song.set_compilation(is_compilation);
+      song.set_art_embedded(album_info.art_embedded);
+      song.set_art_manual(album_info.art_manual);
+      song.InitArtManual();
+      album_info.art_manual = song.art_manual();
       albums.insert(key, album_info);
     }
 

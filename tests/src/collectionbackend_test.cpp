@@ -29,7 +29,10 @@
 #include "gtest_include.h"
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QScopeGuard>
 #include <QSet>
 #include <QPair>
 #include <QSignalSpy>
@@ -46,6 +49,7 @@
 #include "core/logging.h"
 #include "core/song.h"
 #include "core/memorydatabase.h"
+#include "utilities/coverutils.h"
 #include "constants/timeconstants.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
@@ -3392,6 +3396,76 @@ TEST_F(CollectionBackendTest, ForceCompilationOnlyChangesSongsInTheDirectories) 
         EXPECT_FALSE(song.is_compilation()) << filename;
       }
     }
+  }
+
+}
+
+// Regression test: a cover in the cache was only used for the songs, the album was listed without a cover, so fetching the missing covers in the cover manager replaced the cover in the cache.
+TEST_F(CollectionBackendTest, AlbumsAreListedWithCoverInCache) {
+
+  enum class Album {
+    Artist,
+    Disc,
+    Compilation,
+    CoverInDatabase,
+    Embedded,
+    NoCover
+  };
+
+  backend_->AddDirectory(u"/tmp"_s);
+  const QString image_cache_dir = Song::ImageCacheDir(Song::Source::Collection);
+  ASSERT_TRUE(QDir().mkpath(image_cache_dir));
+  const QUrl database_cover_url = QUrl::fromLocalFile(u"/covers/cover.jpg"_s);
+
+  for (const Album album : {Album::Artist, Album::Disc, Album::Compilation, Album::CoverInDatabase, Album::Embedded, Album::NoCover}) {
+    SCOPED_TRACE(static_cast<int>(album));
+
+    const QString name = QStringLiteral("Cached cover test %1").arg(static_cast<int>(album));
+    const int disc = album == Album::Disc ? 2 : -1;
+    Song song = MakeDummySong(1);
+    song.set_source(Song::Source::Collection);
+    song.set_title(u"Title"_s);
+    song.set_artist(u"Artist"_s);
+    song.set_album(name);
+    song.set_disc(disc);
+    song.set_compilation(album == Album::Compilation);
+    song.set_art_embedded(album == Album::Embedded);
+    song.set_url(QUrl::fromLocalFile(QStringLiteral("/tmp/%1-2.flac").arg(name)));
+
+    const QString cover_filename = image_cache_dir + u'/' + QString::fromLatin1(CoverUtils::Sha1CoverHash(song.cover_albumartist(), name, disc).toHex()) + u".jpg"_s;
+    const QScopeGuard remove_cover([&cover_filename]() { QFile::remove(cover_filename); });
+    if (album != Album::NoCover) {
+      QFile file(cover_filename);
+      ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+      file.close();
+    }
+
+    // The album is listed with the cover of its first song, the song added later is the first one, and is added without the cover.
+    Song first_song = song;
+    first_song.set_url(QUrl::fromLocalFile(QStringLiteral("/tmp/%1-1.flac").arg(name)));
+    if (album == Album::CoverInDatabase) {
+      first_song.set_art_manual(database_cover_url);
+    }
+    else if (album != Album::NoCover && album != Album::Embedded) {
+      song.set_art_manual(QUrl::fromLocalFile(cover_filename));
+    }
+    backend_->AddOrUpdateSongs(SongList() << song);
+    backend_->AddOrUpdateSongs(SongList() << first_song);
+
+    QUrl expected_cover_url;
+    if (album == Album::CoverInDatabase) {
+      expected_cover_url = database_cover_url;
+    }
+    else if (album != Album::NoCover && album != Album::Embedded) {
+      expected_cover_url = QUrl::fromLocalFile(cover_filename);
+    }
+
+    const CollectionBackend::AlbumList albums = album == Album::Compilation ? backend_->GetCompilationAlbums() : backend_->GetAllAlbums();
+    const CollectionBackend::AlbumList::const_iterator it = std::find_if(albums.begin(), albums.end(), [&name](const CollectionBackend::Album &listed_album) { return listed_album.album == name; });
+    ASSERT_NE(albums.end(), it);
+    EXPECT_EQ(2, it->urls.count());
+    EXPECT_EQ(expected_cover_url, it->art_manual);
+    EXPECT_EQ(backend_->GetSongByUrl(first_song.url()).art_manual(), it->art_manual);
   }
 
 }
