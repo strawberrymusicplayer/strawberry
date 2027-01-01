@@ -35,9 +35,11 @@
 #include <QStackedWidget>
 #include <QString>
 #include <QStringList>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QThreadPool>
+#include <QTranslator>
 #include <QUrl>
 #include <QVariantMap>
 
@@ -86,7 +88,7 @@ class TestLister : public DeviceLister {
   }
   QVariantMap DeviceHardwareInfo(const QString &id) override {
     Q_UNUSED(id)
-    return QVariantMap();
+    return hardware_info;
   }
   QString MakeFriendlyName(const QString &id) override {
     Q_UNUSED(id)
@@ -98,8 +100,21 @@ class TestLister : public DeviceLister {
   }
   void UpdateDeviceFreeSpace(const QString &id) override { Q_UNUSED(id) }
 
+  QVariantMap hardware_info;
+
  protected:
   bool Init() override { return true; }
+};
+
+// Translates a label of the lister, the test lister has the class name of the base class.
+class TestTranslator : public QTranslator {
+ public:
+  bool isEmpty() const override { return false; }
+  QString translate(const char *context, const char *source_text, const char *disambiguation, int n) const override {
+    Q_UNUSED(disambiguation)
+    Q_UNUSED(n)
+    return QLatin1String(context) == "DeviceLister"_L1 && QLatin1String(source_text) == "Serial number"_L1 ? u"Seriennummer"_s : QString();
+  }
 };
 
 class TestDevice : public ConnectedDevice {
@@ -385,6 +400,30 @@ TEST_F(DevicePropertiesTest, IconWhichIsNotInListIsKept) {
   IconList()->setCurrentRow(0);
   dialog_->accept();
   EXPECT_EQ(u"device"_s, index_.data(DeviceManager::Role_IconName).toString());
+
+}
+
+// Regression test: the labels of the hardware information were marked for translation, but not translated.
+TEST_F(DevicePropertiesTest, HardwareInfoLabelsAreTranslated) {
+
+  lister_.hardware_info.insert(u"Serial number"_s, u"1234"_s);
+  lister_.hardware_info.insert(u"UUID"_s, u"5678"_s);
+
+  TestTranslator translator;
+  ASSERT_TRUE(QCoreApplication::installTranslator(&translator));
+  dialog_->ShowDevice(index_);
+  QCoreApplication::removeTranslator(&translator);
+
+  const QTableWidget *hardware_info = dialog_->findChild<QTableWidget*>(u"hardware_info"_s);
+  ASSERT_TRUE(hardware_info);
+  QVariantMap shown_info;
+  for (int row = 0; row < hardware_info->rowCount(); ++row) {
+    shown_info.insert(hardware_info->item(row, 0)->text(), hardware_info->item(row, 1)->text());
+  }
+  EXPECT_EQ(4, shown_info.count());
+  EXPECT_EQ(u"1234"_s, shown_info.value(u"Seriennummer"_s).toString());
+  // A label without a translation is shown as it is.
+  EXPECT_EQ(u"5678"_s, shown_info.value(u"UUID"_s).toString());
 
 }
 

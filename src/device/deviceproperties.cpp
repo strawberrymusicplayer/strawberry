@@ -27,6 +27,7 @@
 #include <utility>
 
 #include <QtGlobal>
+#include <QCoreApplication>
 #include <QMetaObject>
 #include <QList>
 #include <QWidget>
@@ -190,7 +191,7 @@ void DeviceProperties::UpdateHardwareInfo() {
     AddHardwareInfo(row++, tr("Manufacturer"), lister->DeviceManufacturer(id));
     keys = info.keys();
     for (const QString &key : std::as_const(keys)) {
-      AddHardwareInfo(row++, key, info.value(key).toString());
+      AddHardwareInfo(row++, QCoreApplication::translate(lister->metaObject()->className(), key.toUtf8().constData()), info.value(key).toString());
     }
 
     ui_->hardware_info->sortItems(0);
