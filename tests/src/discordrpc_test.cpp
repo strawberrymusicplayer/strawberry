@@ -32,6 +32,7 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QtEndian>
 
 #include "discord/discordrpc.h"
@@ -50,6 +51,10 @@ class DiscordRPCTest : public ::testing::Test {
 
   static QLocalSocket::LocalSocketState SocketState(const DiscordRPC &discord_rpc) { return discord_rpc.socket_->state(); }
   static int ReconnectDelay(const DiscordRPC &discord_rpc) { return discord_rpc.reconnect_delay_; }
+  static void SetHandshakeTimeout(const DiscordRPC &discord_rpc, const int msec) { discord_rpc.handshake_timer_->setInterval(msec); }
+  // Only the paths are tried which are below the directory, not the path of Discord in the temporary directory of the system.
+  static void KeepPathsBelow(DiscordRPC &discord_rpc, const QString &directory) { discord_rpc.connection_paths_ = discord_rpc.connection_paths_.filter(directory); }
+  static bool ReconnectScheduled(const DiscordRPC &discord_rpc) { return discord_rpc.reconnect_timer_->isActive(); }
   static bool SentHandshake(const DiscordRPC &discord_rpc) { return discord_rpc.state_ == DiscordRPC::State::SentHandshake; }
 };
 
@@ -277,5 +282,70 @@ TEST_F(DiscordRPCTest, ConnectsToSandboxedDiscord) {
     discord_rpc.Initialize();
     EXPECT_TRUE(WaitFor([&server]() { return server.hasPendingConnections(); })) << directory.toStdString();
   }
+
+}
+
+// Regression test: when the handshake was not answered, the next path was not tried, and it was not connected again until Strawberry was restarted.
+TEST_F(DiscordRPCTest, NextPathIsTriedWhenHandshakeIsNotAnswered) {
+
+#ifdef Q_OS_WIN32
+  GTEST_SKIP() << "Discord uses fixed named pipes on Windows.";
+#endif
+
+  QTemporaryDir discord_dir;
+  ASSERT_TRUE(discord_dir.isValid());
+  const ScopedEnvironmentVariable xdg_runtime_dir("XDG_RUNTIME_DIR", discord_dir.path());
+
+  // The first server never answers, the second one does.
+  QLocalServer silent_server;
+  QLocalServer server;
+  ASSERT_TRUE(silent_server.listen(discord_dir.filePath(u"discord-ipc-0"_s)));
+  ASSERT_TRUE(server.listen(discord_dir.filePath(u"discord-ipc-1"_s)));
+  QObject::connect(&server, &QLocalServer::newConnection, &server, [&server]() {
+    QLocalSocket *discord_socket = server.nextPendingConnection();
+    QObject::connect(discord_socket, &QLocalSocket::readyRead, discord_socket, [discord_socket]() {
+      discord_socket->readAll();
+      discord_socket->write(Frame(1, R"({"cmd":"DISPATCH","evt":"READY"})"));
+    });
+  });
+
+  DiscordRPC discord_rpc(u"1"_s);
+  SetHandshakeTimeout(discord_rpc, 200);
+  discord_rpc.Initialize();
+
+  ASSERT_TRUE(WaitFor([&discord_rpc]() { return discord_rpc.IsConnected(); }));
+
+  // The connection is kept after the time limit.
+  WaitFor([]() { return false; }, 400);
+  EXPECT_TRUE(discord_rpc.IsConnected());
+  EXPECT_FALSE(ReconnectScheduled(discord_rpc));
+
+}
+
+// When the handshake is not answered on the last path, it's connected again later.
+TEST_F(DiscordRPCTest, ReconnectsWhenHandshakeIsNotAnswered) {
+
+#ifdef Q_OS_WIN32
+  GTEST_SKIP() << "Discord uses fixed named pipes on Windows.";
+#endif
+
+  QTemporaryDir discord_dir;
+  ASSERT_TRUE(discord_dir.isValid());
+  const ScopedEnvironmentVariable xdg_runtime_dir("XDG_RUNTIME_DIR", discord_dir.path());
+
+  QLocalServer silent_server;
+  ASSERT_TRUE(silent_server.listen(discord_dir.filePath(u"discord-ipc-0"_s)));
+
+  DiscordRPC discord_rpc(u"1"_s);
+  SetHandshakeTimeout(discord_rpc, 200);
+  const int min_delay = ReconnectDelay(discord_rpc);
+  discord_rpc.Initialize();
+  KeepPathsBelow(discord_rpc, discord_dir.path());
+
+  ASSERT_TRUE(WaitFor([&discord_rpc]() { return SentHandshake(discord_rpc); }));
+  ASSERT_TRUE(WaitFor([&discord_rpc]() { return ReconnectScheduled(discord_rpc); }));
+  EXPECT_EQ(QLocalSocket::UnconnectedState, SocketState(discord_rpc));
+  // It's scheduled once.
+  EXPECT_EQ(min_delay * 2, ReconnectDelay(discord_rpc));
 
 }

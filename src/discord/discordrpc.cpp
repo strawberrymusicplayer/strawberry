@@ -48,6 +48,7 @@ using namespace Qt::StringLiterals;
 namespace {
 constexpr int kReconnectMinDelayMs = 500;
 constexpr int kReconnectMaxDelayMs = 60000;
+constexpr int kHandshakeTimeoutMs = 10000;
 constexpr int kRpcVersion = 1;
 constexpr size_t kMaxFrameSize = 64 * 1024;
 
@@ -65,6 +66,7 @@ DiscordRPC::DiscordRPC(const QString &application_id, QObject *parent)
       application_id_(application_id),
       socket_(new QLocalSocket(this)),
       reconnect_timer_(new QTimer(this)),
+      handshake_timer_(new QTimer(this)),
       state_(State::Disconnected),
       nonce_(1),
       reconnect_delay_(kReconnectMinDelayMs),
@@ -79,6 +81,10 @@ DiscordRPC::DiscordRPC(const QString &application_id, QObject *parent)
 
   reconnect_timer_->setSingleShot(true);
   QObject::connect(reconnect_timer_, &QTimer::timeout, this, &DiscordRPC::OnReconnectTimer);
+
+  handshake_timer_->setSingleShot(true);
+  handshake_timer_->setInterval(kHandshakeTimeoutMs);
+  QObject::connect(handshake_timer_, &QTimer::timeout, this, &DiscordRPC::OnHandshakeTimeout);
 
 }
 
@@ -101,6 +107,7 @@ void DiscordRPC::Shutdown() {
 
   shutting_down_ = true;
   reconnect_timer_->stop();
+  handshake_timer_->stop();
   if (socket_->state() != QLocalSocket::UnconnectedState) {
     socket_->disconnectFromServer();
   }
@@ -178,16 +185,16 @@ void DiscordRPC::ConnectToDiscord() {
 
 void DiscordRPC::TryNextConnection() {
 
+  // Abort any previous connection attempt to reset socket state
+  if (socket_->state() != QLocalSocket::UnconnectedState) {
+    socket_->abort();
+  }
+
   // If we've exhausted all paths, connection failed
   if (current_connection_index_ >= connection_paths_.size()) {
     state_ = State::Disconnected;
     ScheduleReconnect();
     return;
-  }
-
-  // Abort any previous connection attempt to reset socket state
-  if (socket_->state() != QLocalSocket::UnconnectedState) {
-    socket_->abort();
   }
 
   // Try connecting to the next path
@@ -206,14 +213,32 @@ void DiscordRPC::OnConnected() {
   }
 
   state_ = State::SentHandshake;
+  handshake_timer_->start();
   SendHandshake();
+
+}
+
+// Discord can hang, or another program can listen on the path, then the next path is tried, and it's connected again later when there are no more paths.
+void DiscordRPC::OnHandshakeTimeout() {
+
+  if (state_ != State::SentHandshake) return;
+
+  qLog(Warning) << "Discord didn't answer the handshake on" << socket_->fullServerName();
+
+  state_ = State::Connecting;
+  TryNextConnection();
 
 }
 
 void DiscordRPC::OnDisconnected() {
 
-  state_ = State::Disconnected;
+  handshake_timer_->stop();
   read_buffer_.clear();
+
+  // The connection was aborted to try the next path.
+  if (state_ == State::Connecting) return;
+
+  state_ = State::Disconnected;
 
   // Only schedule reconnect if we're not intentionally shutting down
   if (!shutting_down_) {
@@ -400,6 +425,7 @@ void DiscordRPC::HandleMessage(const QByteArray &data) {
 
     if (cmd == "DISPATCH"_L1 && evt == "READY"_L1) {
       state_ = State::Connected;
+      handshake_timer_->stop();
       reconnect_delay_ = kReconnectMinDelayMs;
       Q_EMIT Ready();
     }

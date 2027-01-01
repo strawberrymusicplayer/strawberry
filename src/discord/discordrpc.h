@@ -58,6 +58,7 @@ class DiscordRPC : public QObject {
   void OnReadyRead();
   void OnError(const QLocalSocket::LocalSocketError error);
   void OnReconnectTimer();
+  void OnHandshakeTimeout();
 
  private:
   enum class State {
@@ -90,6 +91,7 @@ class DiscordRPC : public QObject {
   QString application_id_;
   QLocalSocket *socket_;
   QTimer *reconnect_timer_;
+  QTimer *handshake_timer_;
   State state_;
   std::atomic<int> nonce_;
   int reconnect_delay_;
