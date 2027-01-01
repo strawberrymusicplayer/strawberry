@@ -219,6 +219,7 @@ void HtmlLyricsProvider::ParseLyricsFromHTMLFinished(QFutureWatcher<QString> *wa
 
 // Without lyrics for a song with guest artists or qualifiers after the title, the search is repeated without them, most sites only have the song without them.
 // The whole title is used first, since it can have brackets on the site too.
+// After that, the search is repeated with the alternative names of the artist, if the site has any.
 void HtmlLyricsProvider::EndSearch(const int id, const LyricsSearchRequest &request, const LyricsSearchResults &results) {
 
   // The search can be canceled while the page is parsed.
@@ -232,10 +233,24 @@ void HtmlLyricsProvider::EndSearch(const int id, const LyricsSearchRequest &requ
       StartSearch(id, short_request);
       return;
     }
+    short_request.artist = AlternativeArtist(short_request.artist);
+    if (!short_request.artist.isEmpty()) {
+      StartSearch(id, short_request);
+      return;
+    }
   }
 
   active_searches_.remove(id);
   Q_EMIT SearchFinished(id, results);
+
+}
+
+// Returns the next name to search for when there are no lyrics for the artist, or an empty string when there are no more names.
+QString HtmlLyricsProvider::AlternativeArtist(const QString &artist) const {
+
+  Q_UNUSED(artist)
+
+  return QString();
 
 }
 

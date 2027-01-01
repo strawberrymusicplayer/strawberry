@@ -273,6 +273,37 @@ TEST_F(HtmlLyricsProviderTest, SongLyricsComUrlHasNoOuterHyphens) {
 
 }
 
+// Regression test: only the URL without "&" was used, but Letras has "and" or "e" for some artists.
+TEST_F(HtmlLyricsProviderTest, LetrasSearchIsRepeatedWithAlternativeArtist) {
+
+  const SharedPtr<FakeNetworkAccessManager> network = make_shared<FakeNetworkAccessManager>();
+  network->pages.insert(u"/mumford-sons/title/"_s, "<div class=\"lyric-original\">Lyrics</div>");
+  network->pages.insert(u"/kool-and-the-gang/title/"_s, "<div class=\"lyric-original\">Lyrics</div>");
+  network->pages.insert(u"/simon-e-garfunkel/title/"_s, "<div class=\"lyric-original\">Lyrics</div>");
+  LetrasLyricsProvider provider(network);
+
+  EXPECT_EQ(1, Search(&provider, u"Mumford & Sons"_s, u"Title"_s).count());
+  EXPECT_EQ(1, network->paths.count());
+
+  network->paths.clear();
+  EXPECT_EQ(1, Search(&provider, u"Kool & The Gang"_s, u"Title"_s).count());
+  EXPECT_EQ(QStringList() << u"/kool-the-gang/title/"_s << u"/kool-and-the-gang/title/"_s, network->paths);
+
+  // The short title is used for the alternative names.
+  network->paths.clear();
+  EXPECT_EQ(1, Search(&provider, u"Simon & Garfunkel"_s, u"Title (Live)"_s).count());
+  EXPECT_EQ(QStringList() << u"/simon-garfunkel/title-live/"_s << u"/simon-garfunkel/title/"_s << u"/simon-and-garfunkel/title/"_s << u"/simon-e-garfunkel/title/"_s, network->paths);
+
+  // The search ends when there are no more names, and is not repeated for other artists.
+  network->paths.clear();
+  EXPECT_TRUE(Search(&provider, u"Artist & Band"_s, u"Unknown"_s).isEmpty());
+  EXPECT_EQ(3, network->paths.count());
+  network->paths.clear();
+  EXPECT_TRUE(Search(&provider, u"Band"_s, u"Unknown"_s).isEmpty());
+  EXPECT_EQ(1, network->paths.count());
+
+}
+
 // Regression test: the sites have different URLs for a slash, and both were wrong.
 TEST_F(HtmlLyricsProviderTest, SlashInUrl) {
 

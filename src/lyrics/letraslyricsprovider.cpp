@@ -62,6 +62,18 @@ QUrl LetrasLyricsProvider::Url(const LyricsSearchRequest &request) {
 
 }
 
+// The "&" of an artist is different in the URL for each artist, like "mumford-sons", "kool-and-the-gang" and "simon-e-garfunkel", without it is used first.
+QString LetrasLyricsProvider::AlternativeArtist(const QString &artist) const {
+
+  static const QRegularExpression regex_and(u"\\band\\b"_s, QRegularExpression::CaseInsensitiveOption);
+
+  if (artist.contains(u'&')) return QString(artist).replace(u'&', " and "_L1);
+  if (artist.contains(regex_and)) return QString(artist).replace(regex_and, u"e"_s);
+
+  return QString();
+
+}
+
 void LetrasLyricsProvider::StartSearch(const int id, const LyricsSearchRequest &request) {
 
   active_searches_.insert(id);

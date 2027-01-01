@@ -51,6 +51,7 @@ class HtmlLyricsProvider : public LyricsProvider {
   virtual QUrl Url(const LyricsSearchRequest &request) = 0;
 
   virtual bool UseFakeUserAgent() const { return false; }
+  virtual QString AlternativeArtist(const QString &artist) const;
 
   void EndSearch(const int id, const LyricsSearchRequest &request, const LyricsSearchResults &results = LyricsSearchResults());
   void SearchFailed(const int id);

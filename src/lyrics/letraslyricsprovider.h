@@ -40,6 +40,7 @@ class LetrasLyricsProvider : public HtmlLyricsProvider {
 
  protected:
   QUrl Url(const LyricsSearchRequest &request) override;
+  QString AlternativeArtist(const QString &artist) const override;
 
   bool UseFakeUserAgent() const override { return true; }
 
