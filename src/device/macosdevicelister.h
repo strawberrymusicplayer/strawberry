@@ -72,7 +72,7 @@ class MacOsDeviceLister : public DeviceLister {
     quint16 vendor_id;
     quint16 product_id;
 
-    int quirks;
+    quint32 quirks;
     int bus;
     int address;
 
