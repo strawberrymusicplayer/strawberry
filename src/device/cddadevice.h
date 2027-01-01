@@ -82,6 +82,7 @@ class CDDADevice : public ConnectedDevice {
  private Q_SLOTS:
   void CheckDiscChanged();
   void SongsLoaded(const SongList &songs = SongList());
+  void SongLoadingError(const QString &error);
   void SongLoadingFinished();
 
  private:

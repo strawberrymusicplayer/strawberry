@@ -68,6 +68,7 @@ CDDADevice::CDDADevice(const QUrl &url,
 
   QObject::connect(&cdda_song_loader_, &CDDASongLoader::SongsLoaded, this, &CDDADevice::SongsLoaded);
   QObject::connect(&cdda_song_loader_, &CDDASongLoader::SongsUpdated, this, &CDDADevice::SongsLoaded);
+  QObject::connect(&cdda_song_loader_, &CDDASongLoader::LoadError, this, &CDDADevice::SongLoadingError);
   QObject::connect(&cdda_song_loader_, &CDDASongLoader::LoadingFinished, this, &CDDADevice::SongLoadingFinished);
   QObject::connect(this, &CDDADevice::SongsDiscovered, collection_model_, &CollectionModel::AddReAddOrUpdate);
   QObject::connect(timer_disc_changed_, &QTimer::timeout, this, &CDDADevice::CheckDiscChanged);
@@ -176,6 +177,19 @@ void CDDADevice::SongsLoaded(const SongList &songs) {
   Q_EMIT SongsDiscovered(songs);
   song_count_ = songs.size();
   (void)cdio_get_media_changed(cdio_);
+
+}
+
+// The error is only shown when the disc could not be read, not when the tags could not be loaded from MusicBrainz, since the songs can be played without them.
+// An empty drive is not an error, the songs are loaded when a disc is inserted.
+void CDDADevice::SongLoadingError(const QString &error) {
+
+  // Otherwise the disc is seen as changed and loaded again, which would show the error twice.
+  (void)cdio_get_media_changed(cdio_);
+
+  if (song_count_ > 0 || GetMediaState() == MediaState::NoMedia) return;
+
+  Q_EMIT Error(tr("Could not read the CD: %1").arg(error));
 
 }
 
