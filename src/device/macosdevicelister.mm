@@ -359,10 +359,17 @@ QString GetSerialForDevice(io_object_t device) {
 }
 
 #ifdef HAVE_MTP
-QString GetSerialForMTPDevice(io_object_t device) {
+// The serial number is only read from the device itself, GetPropertyForDevice() also looks in the parents, so it can return the serial number of the hub.
+// Devices without a serial number are identified by their vendor and product, otherwise they all have the same serial, and removing any of them removes the others.
+QString GetSerialForMTPDevice(io_object_t device, const MacOsDeviceLister::MTPDevice &mtp_device) {
 
-  scoped_nsobject<NSString> serial(reinterpret_cast<NSString*>(GetPropertyForDevice(device, CFSTR(kUSBSerialNumberString))));
-  return "MTP/"_L1 + QString::fromUtf8([serial UTF8String]);
+  ScopedCFTypeRef<CFTypeRef> serial_property(IORegistryEntryCreateCFProperty(device, CFSTR(kUSBSerialNumberString), kCFAllocatorDefault, 0));
+  const QString serial = QString::fromUtf8([reinterpret_cast<NSString*>(serial_property.get()) UTF8String]);
+  if (!serial.isEmpty()) {
+    return "MTP/"_L1 + serial;
+  }
+
+  return u"MTP/%1:%2"_s.arg(mtp_device.vendor_id, 4, 16, u'0').arg(mtp_device.product_id, 4, 16, u'0');
 
 }
 #endif  // HAVE_MTP
@@ -575,14 +582,14 @@ void MacOsDeviceLister::USBDeviceAddedCallback(void *refcon, io_iterator_t it) {
       NSNumber *vendor_id = reinterpret_cast<NSNumber*>(GetPropertyForDevice(object, CFSTR(kUSBVendorID)));
       NSNumber *product_id = reinterpret_cast<NSNumber*>(GetPropertyForDevice(object, CFSTR(kUSBProductID)));
 
-      const QString serial = GetSerialForMTPDevice(object);
-
       MTPDevice mtp_device;
       mtp_device.vendor = QString::fromUtf8([vendor UTF8String]);
       mtp_device.product = QString::fromUtf8([product UTF8String]);
       mtp_device.vendor_id = [vendor_id unsignedShortValue];
       mtp_device.product_id = [product_id unsignedShortValue];
       mtp_device.quirks = 0;
+
+      const QString serial = GetSerialForMTPDevice(object, mtp_device);
 
       mtp_device.bus = -1;
       mtp_device.address = -1;
@@ -613,7 +620,7 @@ void MacOsDeviceLister::USBDeviceAddedCallback(void *refcon, io_iterator_t it) {
       if (it2 != sMTPDeviceList.end()) {
         // Fill in quirks flags from libmtp.
         mtp_device.quirks = it2->quirks;
-        me->FoundMTPDevice(mtp_device, GetSerialForMTPDevice(object));
+        me->FoundMTPDevice(mtp_device, serial);
         continue;
       }
 
@@ -711,15 +718,13 @@ void MacOsDeviceLister::USBDeviceRemovedCallback(void *refcon, io_iterator_t it)
       NSNumber *vendor_id = reinterpret_cast<NSNumber*>(GetPropertyForDevice(object, CFSTR(kUSBVendorID)));
       NSNumber *product_id = reinterpret_cast<NSNumber*>(GetPropertyForDevice(object, CFSTR(kUSBProductID)));
 
-      const QString serial = GetSerialForMTPDevice(object);
-
       MTPDevice mtp_device;
       mtp_device.vendor = QString::fromUtf8([vendor UTF8String]);
       mtp_device.product = QString::fromUtf8([product UTF8String]);
       mtp_device.vendor_id = [vendor_id unsignedShortValue];
       mtp_device.product_id = [product_id unsignedShortValue];
 
-      me->RemovedMTPDevice(serial);
+      me->RemovedMTPDevice(GetSerialForMTPDevice(object, mtp_device));
 #endif // HAVE_MTP
 
     }
