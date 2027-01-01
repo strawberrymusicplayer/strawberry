@@ -144,6 +144,7 @@ class DeviceManager : public SimpleTreeModel<DeviceInfo> {
   void PhysicalDeviceAdded(const QString &id);
   void PhysicalDeviceRemoved(const QString &id);
   void PhysicalDeviceChanged(const QString &id);
+  void DeviceMountFailed(const QString &id, const QString &error);
   void DeviceUnmountFailed(const QString &id, const QString &error);
   void DeviceTaskStarted(const int id);
   void TasksChanged();

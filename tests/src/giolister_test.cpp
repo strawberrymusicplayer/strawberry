@@ -90,6 +90,8 @@ GVolumeMonitor *test_monitor = nullptr;
 bool test_volume_exists = true;
 bool test_volume_mounted = false;
 bool test_mount_can_unmount = true;
+const char *test_mount_error = nullptr;
+GIOErrorEnum test_mount_error_code = G_IO_ERROR_FAILED;
 const char *test_unmount_error = nullptr;
 GIOErrorEnum test_unmount_error_code = G_IO_ERROR_FAILED;
 std::atomic<bool> test_block_filesystem_info = false;
@@ -150,7 +152,7 @@ void InitVolumeInterface(gpointer iface, gpointer data) {
   volume_iface->mount_fn = [](GVolume *volume, GMountMountFlags flags, GMountOperation *operation, GCancellable *cancellable, GAsyncReadyCallback callback, gpointer callback_data) {
     Q_UNUSED(flags)
     Q_UNUSED(operation)
-    FinishTask(g_task_new(volume, cancellable, callback, callback_data), u"volume_mount"_s);
+    FinishTask(g_task_new(volume, cancellable, callback, callback_data), u"volume_mount"_s, test_mount_error_code, test_mount_error);
   };
   volume_iface->mount_finish = [](GVolume *volume, GAsyncResult *result, GError **error) -> gboolean {
     Q_UNUSED(volume)
@@ -300,6 +302,7 @@ class GioListerTest : public ::testing::Test {
     test_volume_exists = true;
     test_volume_mounted = false;
     test_mount_can_unmount = true;
+    test_mount_error = nullptr;
     test_unmount_error = nullptr;
     QMutexLocker l(&mutex_calls);
     calls.clear();
@@ -419,6 +422,46 @@ TEST_F(GioListerTest, UnmountedVolumeIsListedAgain) {
   lister.StopThread();
 
   EXPECT_EQ(QStringList(), CallsInOtherThread());
+
+}
+
+// Regression test: the error was only logged when a device could not be mounted, like an encrypted volume.
+TEST_F(GioListerTest, FailedMountIsReported) {
+
+  const QString unmounted_id = UnmountedId(test_volume);
+
+  GioLister lister;
+  QStringList added;
+  QStringList errors;
+  QObject context;
+  QObject::connect(&lister, &GioLister::DeviceAdded, &context, [&added](const QString &id) { added << id; });
+  QObject::connect(&lister, &GioLister::DeviceMountFailed, &context, [&errors](const QString &id, const QString &error) { errors << id + u'|' + error; });
+  lister.Start();
+  ASSERT_TRUE(WaitFor([&added, &unmounted_id]() { return added.contains(unmounted_id); }));
+
+  test_mount_error = "A passphrase is required";
+  test_mount_error_code = G_IO_ERROR_FAILED;
+  lister.MountDeviceAsync(unmounted_id);
+  EXPECT_TRUE(WaitFor([&errors]() { return !errors.isEmpty(); }));
+  EXPECT_EQ(QStringList() << unmounted_id + u"|A passphrase is required"_s, errors);
+
+  // Neither a successful mount, nor a device which is already mounted, is an error.
+  const QList<const char*> unreported_errors = QList<const char*>() << nullptr << "Already mounted";
+  test_mount_error_code = G_IO_ERROR_ALREADY_MOUNTED;
+  for (const char *unreported_error : unreported_errors) {
+    errors.clear();
+    {
+      QMutexLocker l(&mutex_calls);
+      calls.clear();
+    }
+    test_mount_error = unreported_error;
+    lister.MountDeviceAsync(unmounted_id);
+    EXPECT_TRUE(WaitFor([]() { return WasCalled(u"volume_mount_finish"_s); }));
+    QCoreApplication::processEvents();
+    EXPECT_EQ(QStringList(), errors);
+  }
+
+  lister.StopThread();
 
 }
 

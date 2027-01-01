@@ -473,6 +473,7 @@ void DeviceManager::AddLister(DeviceLister *lister) {
   QObject::connect(lister, &DeviceLister::DeviceAdded, this, &DeviceManager::PhysicalDeviceAdded);
   QObject::connect(lister, &DeviceLister::DeviceRemoved, this, &DeviceManager::PhysicalDeviceRemoved);
   QObject::connect(lister, &DeviceLister::DeviceChanged, this, &DeviceManager::PhysicalDeviceChanged);
+  QObject::connect(lister, &DeviceLister::DeviceMountFailed, this, &DeviceManager::DeviceMountFailed);
   QObject::connect(lister, &DeviceLister::DeviceUnmountFailed, this, &DeviceManager::DeviceUnmountFailed);
 
   lister->Start();
@@ -680,6 +681,16 @@ void DeviceManager::PhysicalDeviceChanged(const QString &id) {
   // Free space is read from the lister, so this also updates it for saved devices.
   const QModelIndex idx = ItemToIndex(device_info);
   if (idx.isValid()) Q_EMIT dataChanged(idx, idx);
+
+}
+
+void DeviceManager::DeviceMountFailed(const QString &id, const QString &error) {
+
+  // The device can be unplugged in the meantime.
+  const DeviceInfo *device_info = FindDeviceById(id);
+  if (!device_info || !device_info->BestBackend() || !device_info->BestBackend()->lister_) return;
+
+  Q_EMIT DeviceError(tr("Could not mount device \"%1\": %2").arg(device_info->friendly_name_, error));
 
 }
 

@@ -464,6 +464,30 @@ TEST_F(DeviceManagerTest, ForgottenDeviceIsRemovedFromItsRowWhenRowsChangeWhileA
 
 }
 
+// Regression test: nothing was shown when a device could not be mounted.
+TEST_F(DeviceManagerTest, FailedMountIsShown) {
+
+  TestLister *lister = new TestLister;
+  DeviceManagerTestAccess::AddLister(*device_manager_, lister);
+  Q_EMIT lister->DeviceAdded(u"other"_s);
+  ASSERT_TRUE(WaitFor([this]() { return DeviceIndex(u"other"_s).isValid(); }));
+  device_manager_->GetDevice(DeviceIndex(u"other"_s))->friendly_name_ = u"Other"_s;
+
+  QSignalSpy error_spy(&*device_manager_, &DeviceManager::DeviceError);
+  Q_EMIT lister->DeviceMountFailed(u"other"_s, u"A passphrase is required"_s);
+  ASSERT_TRUE(WaitFor([&error_spy]() { return error_spy.count() == 1; }));
+  EXPECT_TRUE(error_spy[0][0].toString().contains(u"\"Other\""_s));
+  EXPECT_TRUE(error_spy[0][0].toString().contains(u"A passphrase is required"_s));
+
+  // The device was unplugged in the meantime.
+  Q_EMIT lister->DeviceRemoved(u"other"_s);
+  ASSERT_TRUE(WaitFor([this]() { return !DeviceIndex(u"other"_s).isValid(); }));
+  Q_EMIT lister->DeviceMountFailed(u"other"_s, u"A passphrase is required"_s);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(1, error_spy.count());
+
+}
+
 // Regression test: nothing was shown when a device could not be unmounted.
 TEST_F(DeviceManagerTest, FailedUnmountIsShown) {
 

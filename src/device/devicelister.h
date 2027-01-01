@@ -81,6 +81,7 @@ class DeviceLister : public QObject {
   void DeviceRemoved(const QString &id);
   void DeviceChanged(const QString &id);
   void DeviceMounted(const QString &id, const int request_id, const bool success);
+  void DeviceMountFailed(const QString &id, const QString &error);
   void DeviceUnmountFailed(const QString &id, const QString &error);
   void ExitFinished();
 
