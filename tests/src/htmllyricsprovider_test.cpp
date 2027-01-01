@@ -141,6 +141,11 @@ TEST_F(HtmlLyricsProviderTest, ElyricsUrl) {
   EXPECT_EQ(u"https://www.elyrics.net/read/a/a-perfect-circle-lyrics/judith-lyrics.html"_s, provider.UrlString(u"A Perfect Circle"_s, u"Judith"_s));
   EXPECT_EQ(u"https://www.elyrics.net/read/h/hoobastank-lyrics/the-reason-lyrics.html"_s, provider.UrlString(u"Hoobastank"_s, u"The Reason"_s));
   EXPECT_EQ(u"https://www.elyrics.net/read/t/therapy_-lyrics/nowhere-lyrics.html"_s, provider.UrlString(u"Therapy?"_s, u"Nowhere"_s));
+  // Exclamation marks, periods and colons are kept, they used to be replaced with an underscore.
+  EXPECT_EQ(u"https://www.elyrics.net/read/b/beatles-lyrics/oh!-darling-lyrics.html"_s, provider.UrlString(u"The Beatles"_s, u"Oh! Darling"_s));
+  EXPECT_EQ(u"https://www.elyrics.net/read/b/beatles-lyrics/sgt.-pepper_s-lonely-hearts-club-band-lyrics.html"_s, provider.UrlString(u"The Beatles"_s, u"Sgt. Pepper's Lonely Hearts Club Band"_s));
+  EXPECT_EQ(u"https://www.elyrics.net/read/b/beatles-lyrics/speech:-eric-morecambe-and-ernie-wise-lyrics.html"_s, provider.UrlString(u"The Beatles"_s, u"Speech: Eric Morecambe and Ernie Wise"_s));
+  EXPECT_EQ(u"https://www.elyrics.net/read/r/r.e.m.-lyrics/losing-my-religion-lyrics.html"_s, provider.UrlString(u"R.E.M."_s, u"Losing My Religion"_s));
   // Must not crash.
   provider.UrlString(u" "_s, u"Title"_s);
 

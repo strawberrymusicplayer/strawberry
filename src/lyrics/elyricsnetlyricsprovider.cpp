@@ -59,7 +59,7 @@ QString ElyricsNetLyricsProvider::ArtistFixup(const QString &artist) {
 
 QString ElyricsNetLyricsProvider::StringFixup(const QString &text) {
 
-  static const QRegularExpression regex_illegal_characters(u"[^\\w0-9_,&\\-\\(\\) ]"_s);
+  static const QRegularExpression regex_illegal_characters(u"[^\\w0-9_,&!.:\\-\\(\\) ]"_s);
   static const QRegularExpression regex_duplicate_whitespaces(u" {2,}"_s);
 
   return Utilities::Transliterate(text)
