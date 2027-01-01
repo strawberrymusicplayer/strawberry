@@ -205,6 +205,19 @@ void DiscordRPC::TryNextConnection() {
 
 }
 
+// The next path is tried after the error or disconnect was handled by QLocalSocket, it closes the socket after emitting the error, which would close the connection to the next path, when it's connected right away.
+// This also doesn't recurse through all paths, when connecting fails right away for each.
+void DiscordRPC::TryNextConnectionLater() {
+
+  const quint64 connection_attempt = connection_attempt_;
+  QMetaObject::invokeMethod(this, [this, connection_attempt]() {
+    if (state_ == State::Connecting && connection_attempt == connection_attempt_) {
+      TryNextConnection();
+    }
+  }, Qt::QueuedConnection);
+
+}
+
 void DiscordRPC::OnConnected() {
 
   // Only process if we're in the connecting state
@@ -238,6 +251,13 @@ void DiscordRPC::OnDisconnected() {
   // The connection was aborted to try the next path.
   if (state_ == State::Connecting) return;
 
+  // The handshake was rejected, Discord can still accept it on another path, like when another program listens on this path.
+  if (state_ == State::SentHandshake && !shutting_down_) {
+    state_ = State::Connecting;
+    TryNextConnectionLater();
+    return;
+  }
+
   state_ = State::Disconnected;
 
   // Only schedule reconnect if we're not intentionally shutting down
@@ -253,14 +273,7 @@ void DiscordRPC::OnError(QLocalSocket::LocalSocketError error) {
 
   // During connection phase, try the next path on error
   if (state_ == State::Connecting) {
-    // The next path is tried after the error was handled by QLocalSocket, it closes the socket after emitting the error, which would close the connection to the next path, when it's connected right away.
-    // This also doesn't recurse through all paths, when connecting fails right away for each.
-    const quint64 connection_attempt = connection_attempt_;
-    QMetaObject::invokeMethod(this, [this, connection_attempt]() {
-      if (state_ == State::Connecting && connection_attempt == connection_attempt_) {
-        TryNextConnection();
-      }
-    }, Qt::QueuedConnection);
+    TryNextConnectionLater();
   }
   // For other states, error handling is done in OnDisconnected
 

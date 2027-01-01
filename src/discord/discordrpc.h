@@ -78,6 +78,7 @@ class DiscordRPC : public QObject {
 
   void ConnectToDiscord();
   void TryNextConnection();
+  void TryNextConnectionLater();
   void SendHandshake();
   void SendFrame(const QByteArray &data);
   void ProcessIncomingData();

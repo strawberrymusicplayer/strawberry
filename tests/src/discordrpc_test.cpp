@@ -53,7 +53,13 @@ class DiscordRPCTest : public ::testing::Test {
   static int ReconnectDelay(const DiscordRPC &discord_rpc) { return discord_rpc.reconnect_delay_; }
   static void SetHandshakeTimeout(const DiscordRPC &discord_rpc, const int msec) { discord_rpc.handshake_timer_->setInterval(msec); }
   // Only the paths are tried which are below the directory, not the path of Discord in the temporary directory of the system.
-  static void KeepPathsBelow(DiscordRPC &discord_rpc, const QString &directory) { discord_rpc.connection_paths_ = discord_rpc.connection_paths_.filter(directory); }
+  // The paths are set again each time it's connected again, the first path is then already being tried, and it's below the directory.
+  static void KeepPathsBelow(DiscordRPC &discord_rpc, const QString &directory) {
+    discord_rpc.connection_paths_ = discord_rpc.connection_paths_.filter(directory);
+    QObject::connect(discord_rpc.reconnect_timer_, &QTimer::timeout, &discord_rpc, [&discord_rpc, directory]() {
+      discord_rpc.connection_paths_ = discord_rpc.connection_paths_.filter(directory);
+    });
+  }
   static bool ReconnectScheduled(const DiscordRPC &discord_rpc) { return discord_rpc.reconnect_timer_->isActive(); }
   static bool SentHandshake(const DiscordRPC &discord_rpc) { return discord_rpc.state_ == DiscordRPC::State::SentHandshake; }
 };
@@ -248,11 +254,12 @@ TEST_F(DiscordRPCTest, ReconnectDelayIncreasesUntilHandshakeIsAccepted) {
   DiscordRPC discord_rpc(u"1"_s);
   const int min_delay = ReconnectDelay(discord_rpc);
   discord_rpc.Initialize();
+  KeepPathsBelow(discord_rpc, discord_dir.path());
 
   // The delay is doubled each time it's scheduled to reconnect.
-  ASSERT_TRUE(WaitFor([&connections, &discord_rpc]() { return connections == 1 && SocketState(discord_rpc) == QLocalSocket::UnconnectedState; }));
+  ASSERT_TRUE(WaitFor([&connections, &discord_rpc]() { return connections == 1 && ReconnectScheduled(discord_rpc); }));
   EXPECT_EQ(min_delay * 2, ReconnectDelay(discord_rpc));
-  ASSERT_TRUE(WaitFor([&connections, &discord_rpc]() { return connections == 2 && SocketState(discord_rpc) == QLocalSocket::UnconnectedState; }));
+  ASSERT_TRUE(WaitFor([&connections, &discord_rpc]() { return connections == 2 && ReconnectScheduled(discord_rpc); }));
   EXPECT_EQ(min_delay * 4, ReconnectDelay(discord_rpc));
 
   ASSERT_TRUE(WaitFor([&discord_rpc]() { return discord_rpc.IsConnected(); }));
@@ -346,6 +353,65 @@ TEST_F(DiscordRPCTest, ReconnectsWhenHandshakeIsNotAnswered) {
   ASSERT_TRUE(WaitFor([&discord_rpc]() { return ReconnectScheduled(discord_rpc); }));
   EXPECT_EQ(QLocalSocket::UnconnectedState, SocketState(discord_rpc));
   // It's scheduled once.
+  EXPECT_EQ(min_delay * 2, ReconnectDelay(discord_rpc));
+
+}
+
+// Regression test: when the handshake was rejected, or the connection was closed, it was always connected to the first path again, so Discord was not found on another path.
+TEST_F(DiscordRPCTest, NextPathIsTriedWhenHandshakeIsRejected) {
+
+#ifdef Q_OS_WIN32
+  GTEST_SKIP() << "Discord uses fixed named pipes on Windows.";
+#endif
+
+  QTemporaryDir discord_dir;
+  ASSERT_TRUE(discord_dir.isValid());
+  const ScopedEnvironmentVariable xdg_runtime_dir("XDG_RUNTIME_DIR", discord_dir.path());
+
+  // The first server closes the connection, the second one rejects the handshake, and the third one accepts it.
+  QLocalServer closing_server;
+  QLocalServer rejecting_server;
+  QLocalServer server;
+  ASSERT_TRUE(closing_server.listen(discord_dir.filePath(u"discord-ipc-0"_s)));
+  ASSERT_TRUE(rejecting_server.listen(discord_dir.filePath(u"discord-ipc-1"_s)));
+  ASSERT_TRUE(server.listen(discord_dir.filePath(u"discord-ipc-2"_s)));
+  int rejected = 0;
+  QObject::connect(&closing_server, &QLocalServer::newConnection, &closing_server, [&closing_server, &rejected]() {
+    ++rejected;
+    closing_server.nextPendingConnection()->disconnectFromServer();
+  });
+  QObject::connect(&rejecting_server, &QLocalServer::newConnection, &rejecting_server, [&rejecting_server, &rejected]() {
+    ++rejected;
+    QLocalSocket *discord_socket = rejecting_server.nextPendingConnection();
+    QObject::connect(discord_socket, &QLocalSocket::readyRead, discord_socket, [discord_socket]() {
+      discord_socket->readAll();
+      discord_socket->write(Frame(2, R"({"code":4000,"message":"Invalid Client ID"})"));
+    });
+  });
+  QObject::connect(&server, &QLocalServer::newConnection, &server, [&server]() {
+    QLocalSocket *discord_socket = server.nextPendingConnection();
+    QObject::connect(discord_socket, &QLocalSocket::readyRead, discord_socket, [discord_socket]() {
+      discord_socket->readAll();
+      discord_socket->write(Frame(1, R"({"cmd":"DISPATCH","evt":"READY"})"));
+    });
+  });
+
+  DiscordRPC discord_rpc(u"1"_s);
+  const int min_delay = ReconnectDelay(discord_rpc);
+  discord_rpc.Initialize();
+  KeepPathsBelow(discord_rpc, discord_dir.path());
+
+  ASSERT_TRUE(WaitFor([&discord_rpc]() { return discord_rpc.IsConnected(); }));
+  EXPECT_EQ(2, rejected);
+  EXPECT_FALSE(ReconnectScheduled(discord_rpc));
+
+  // When an accepted connection is closed, it's connected again later from the first path.
+  server.close();
+  for (QLocalSocket *discord_socket : server.findChildren<QLocalSocket*>()) {
+    discord_socket->abort();
+  }
+  ASSERT_TRUE(WaitFor([&discord_rpc]() { return ReconnectScheduled(discord_rpc); }));
+  EXPECT_EQ(2, rejected);
   EXPECT_EQ(min_delay * 2, ReconnectDelay(discord_rpc));
 
 }
