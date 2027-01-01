@@ -28,6 +28,8 @@
 
 #include <QtGlobal>
 #include <QFileInfo>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QByteArray>
 #include <QList>
 #include <QString>
@@ -41,7 +43,13 @@
 
 using namespace Qt::Literals::StringLiterals;
 
-QStringList CDDALister::DeviceUniqueIDs() { return devices_list_; }
+// This is called in the main thread, while the devices are added in the thread of the lister.
+QStringList CDDALister::DeviceUniqueIDs() {
+
+  QMutexLocker l(&mutex_);
+  return devices_list_;
+
+}
 
 QVariantList CDDALister::DeviceIcons(const QString &id) {
 
@@ -155,10 +163,12 @@ bool CDDALister::Init() {
       continue;
     }
 #endif
-    if (!devices_list_.contains(device)) {
+    {
+      QMutexLocker l(&mutex_);
+      if (devices_list_.contains(device)) continue;
       devices_list_ << device;
-      Q_EMIT DeviceAdded(device);
     }
+    Q_EMIT DeviceAdded(device);
   }
 
   cdio_free_device_list(devices);

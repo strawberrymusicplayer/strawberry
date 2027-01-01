@@ -27,6 +27,7 @@
 #include <QtGlobal>
 #include <QObject>
 #include <QMetaType>
+#include <QMutex>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -56,6 +57,7 @@ class CDDALister : public DeviceLister {
   bool CopyMusic() override { return false; }
 
  private:
+  QMutex mutex_;
   QStringList devices_list_;
 };
 
