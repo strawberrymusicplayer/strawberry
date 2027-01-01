@@ -1449,6 +1449,9 @@ void MainWindow::Exit() {
     settings_dialog_->Exit();
   }
 
+  // Closing the equalizer asks to save a changed preset, which would stop the shutdown until it is answered. The current values are saved already.
+  equalizer_->hide();
+
   if (exit_count_ > 1) {
     // Asked to quit again. Never quit the event loop directly here: exec() would return with the subsystems still running in their own threads, and Application's destructor would then delete them from this thread.
     if (exit_started_) {
