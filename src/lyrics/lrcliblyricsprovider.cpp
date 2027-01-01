@@ -58,7 +58,9 @@ QUrlQuery LrcLibLyricsProvider::SearchQuery(const LyricsSearchRequest &request) 
   QUrlQuery url_query;
   url_query.addQueryItem(u"track_name"_s, QString::fromLatin1(QUrl::toPercentEncoding(request.title)));
   url_query.addQueryItem(u"artist_name"_s, QString::fromLatin1(QUrl::toPercentEncoding(request.artist)));
-  url_query.addQueryItem(u"album_name"_s, QString::fromLatin1(QUrl::toPercentEncoding(request.album)));
+  if (!request.album.isEmpty()) {
+    url_query.addQueryItem(u"album_name"_s, QString::fromLatin1(QUrl::toPercentEncoding(request.album)));
+  }
   // LrcLib only returns lyrics for a track with the duration within 2 seconds of the given duration, so it's left out when it's not known, like for radio streams, then the lyrics are found without it.
   if (request.duration >= kMinDuration && request.duration <= kMaxDuration) {
     url_query.addQueryItem(u"duration"_s, QString::number(request.duration));
@@ -134,7 +136,7 @@ LrcLibLyricsProvider::JsonObjectResult LrcLibLyricsProvider::ParseJsonObject(QNe
 void LrcLibLyricsProvider::HandleSearchReply(QNetworkReply *reply, const int id, const LyricsSearchRequest &request) {
 
   LyricsSearchResults results;
-  const QScopeGuard end_search = qScopeGuard([this, id, request, &results]() { EndSearch(id, request, results); });
+  QScopeGuard end_search = qScopeGuard([this, id, request, &results]() { EndSearch(id, request, results); });
 
   if (!replies_.contains(reply)) return;
   replies_.removeAll(reply);
@@ -145,6 +147,13 @@ void LrcLibLyricsProvider::HandleSearchReply(QNetworkReply *reply, const int id,
   if (!json_object_result.success()) {
     if (json_object_result.api_error != 404) {
       Error(json_object_result.error_message);
+    }
+    else if (!request.album.isEmpty()) {
+      // Retry without album.
+      end_search.dismiss();
+      LyricsSearchRequest request_without_album = request;
+      request_without_album.album.clear();
+      StartSearch(id, request_without_album);
     }
     return;
   }
