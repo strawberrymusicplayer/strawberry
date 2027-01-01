@@ -331,6 +331,27 @@ TEST(FilterParserTest, ExclamationMarkIsNotEqual) {
 
 }
 
+// Regression test: "nan" and floats which are too large were compared as ratings, and converting them to an integer is undefined.
+TEST(FilterParserTest, RatingOutOfRangeIsNotCompared) {
+
+  for (const QString &value : {u"nan"_s, u"fnan"_s, u"nanf"_s, u"inf"_s, u"f1e30"_s, u"f-1e30"_s, u"f1.1"_s, u"f-1.1"_s, u"5.1"_s}) {
+    SCOPED_TRACE(value.toStdString());
+    for (const QString &filter_operator : {QString(), u"="_s, u"!="_s, u">"_s, u"<"_s}) {
+      SCOPED_TRACE(filter_operator.toStdString());
+      const QString filter = u"rating:"_s + filter_operator + value;
+      EXPECT_FALSE(Accepts(filter, SongWithRating(0.8F)));
+      EXPECT_FALSE(Accepts(filter, SongWithRating(-1.0F)));
+      // It's searched for as text instead.
+      EXPECT_TRUE(Accepts(filter, SongWithTitle(value)));
+    }
+  }
+
+  EXPECT_TRUE(Accepts(u"rating:f1"_s, SongWithRating(1.0F)));
+  EXPECT_TRUE(Accepts(u"rating:5"_s, SongWithRating(1.0F)));
+  EXPECT_TRUE(Accepts(u"rating:f-1"_s, SongWithRating(-1.0F)));
+
+}
+
 // Regression test: a rating which is not a rating was compared as not rated, so "rating:6" and "rating:abc" matched the songs which are not rated, and "rating:>7" matched all rated songs.
 TEST(FilterParserTest, InvalidRatingIsNotCompared) {
 
