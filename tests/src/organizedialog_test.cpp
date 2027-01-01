@@ -45,6 +45,8 @@
 #include <QWidget>
 #include <QApplication>
 #include <QMessageBox>
+#include <QDialogButtonBox>
+#include <QPushButton>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
@@ -385,6 +387,28 @@ TEST(OrganizeDialogTest, DeviceDialogDoesNotSaveGeometry) {
   collection_dialog.SetDestinationModel(&destination_model, false);
   collection_dialog.reject();
   EXPECT_TRUE(Settings().contains(u"OrganizeDialog/geometry"_s));
+
+}
+
+// Regression test: OK could be clicked without a destination, like when the only device was unplugged, and did nothing.
+TEST_F(OrganizeDialogLoadTest, OkIsDisabledWithoutDestination) {
+
+  QDialogButtonBox *button_box = dialog_->findChild<QDialogButtonBox*>(u"button_box"_s);
+  ASSERT_TRUE(button_box);
+  const QPushButton *ok_button = button_box->button(QDialogButtonBox::Ok);
+  ASSERT_TRUE(ok_button);
+
+  const QStringList filenames = CreateFiles(u"song"_s, 1);
+  ASSERT_EQ(1, filenames.count());
+  ASSERT_TRUE(dialog_->SetFilenames(filenames));
+  WaitForLoading();
+  EXPECT_TRUE(ok_button->isEnabled());
+
+  const QList<QStandardItem*> destination = destination_model_.takeRow(0);
+  EXPECT_FALSE(ok_button->isEnabled());
+
+  destination_model_.appendRow(destination);
+  EXPECT_TRUE(ok_button->isEnabled());
 
 }
 

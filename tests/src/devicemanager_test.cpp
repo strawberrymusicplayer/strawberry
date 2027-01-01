@@ -32,6 +32,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QContextMenuEvent>
+#include <QComboBox>
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -78,6 +79,7 @@
 #include "device/deviceinfo.h"
 #include "device/devicelister.h"
 #include "device/devicemanager.h"
+#include "device/devicestatefiltermodel.h"
 #include "device/deviceview.h"
 #include "tagger/taggerclient.h"
 
@@ -133,6 +135,11 @@ class TestLister : public DeviceLister {
     ++connect_requests;
     return urls;
   }
+  bool DeviceNeedsMount(const QString &id) override { return unmounted_volumes.contains(id); }
+  int MountDeviceAsync(const QString &id) override {
+    mounted_ids << id;
+    return 0;
+  }
   void UpdateDeviceFreeSpace(const QString &id) override { Q_UNUSED(id) }
   void UnmountDevice(const QString &id) override { unmounted_ids << id; }
 
@@ -141,6 +148,8 @@ class TestLister : public DeviceLister {
   quint64 capacity = 0;
   std::atomic<int> connect_requests = 0;
   QStringList unmounted_ids;
+  QStringList unmounted_volumes;
+  QStringList mounted_ids;
   QList<QUrl> urls;
 
  protected:
@@ -463,6 +472,50 @@ TEST_F(DeviceManagerTest, ForgottenDeviceIsRemovedFromItsRowWhenRowsChangeWhileA
   EXPECT_FALSE(other_index.isValid());
   EXPECT_FALSE(DeviceIndex(u"other"_s).isValid());
   EXPECT_TRUE(view.model()->match(view.model()->index(0, 0), DeviceManager::Role_UniqueId, u"other"_s, 1, Qt::MatchExactly).isEmpty());
+
+}
+
+// Regression test: songs could be copied to a device which wasn't mounted, which only mounted it, for a saved device already when it was selected.
+TEST_F(DeviceManagerTest, UnmountedDeviceIsNotInConnectedDevices) {
+
+  DeviceInfo *device_info = device_manager_->GetDevice(index_);
+  device_info->database_id_ = 1;
+  device_info->friendly_name_ = u"Saved"_s;
+  device_info->backends_ = QList<DeviceInfo::Backend>() << DeviceInfo::Backend(nullptr, u"saved"_s);
+
+  TestLister *lister = new TestLister;
+  lister->unmounted_volumes << u"saved"_s << u"new"_s;
+  DeviceManagerTestAccess::AddLister(*device_manager_, lister);
+
+  QComboBox destination;
+  destination.setModel(device_manager_->connected_devices_model());
+
+  // Like the destination in the copy dialog, which reads the storage of the selected device.
+  QObject::connect(&destination, &QComboBox::currentIndexChanged, &destination, [&destination](const int row) { destination.model()->index(row, 0).data(MusicStorage::Role_Storage); });
+
+  Q_EMIT lister->DeviceAdded(u"saved"_s);
+  Q_EMIT lister->DeviceAdded(u"new"_s);
+  device_manager_->GetDevice(DeviceIndex(u"new"_s))->friendly_name_ = u"New"_s;
+  destination.setCurrentIndex(destination.findText(u"Saved"_s));
+  EXPECT_EQ(-1, destination.findText(u"Saved"_s));
+  EXPECT_EQ(-1, destination.findText(u"New"_s));
+  EXPECT_EQ(QStringList(), lister->mounted_ids);
+
+  // They are added when they are mounted, with the same ID or another one.
+  lister->unmounted_volumes.clear();
+  Q_EMIT lister->DeviceChanged(u"saved"_s);
+  Q_EMIT lister->DeviceRemoved(u"new"_s);
+  Q_EMIT lister->DeviceAdded(u"mounted"_s);
+  device_manager_->GetDevice(DeviceIndex(u"mounted"_s))->friendly_name_ = u"New"_s;
+  EXPECT_NE(-1, destination.findText(u"Saved"_s));
+  EXPECT_NE(-1, destination.findText(u"New"_s));
+
+  // And removed when they are unmounted.
+  lister->unmounted_volumes << u"saved"_s;
+  Q_EMIT lister->DeviceChanged(u"saved"_s);
+  EXPECT_EQ(-1, destination.findText(u"Saved"_s));
+
+  device_info->backends_.clear();
 
 }
 

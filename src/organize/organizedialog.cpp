@@ -582,7 +582,7 @@ void OrganizeDialog::UpdatePreviews() {
   const bool format_valid = !has_local_destination || format_.IsValid();
 
   // Are we going to enable the ok button?
-  bool ok = format_valid && !songs_.isEmpty();
+  bool ok = destination.isValid() && format_valid && !songs_.isEmpty();
   if (capacity != 0 && total_size_ > free) ok = false;
 
   if (ok) {
