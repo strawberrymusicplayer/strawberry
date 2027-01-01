@@ -28,7 +28,7 @@
 #include <QSlider>
 
 #include "includes/shared_ptr.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/notificationssettings.h"
 #include "osd/osdbase.h"
 #include "settings/notificationssettingspage.h"

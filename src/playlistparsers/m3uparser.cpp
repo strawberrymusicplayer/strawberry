@@ -38,11 +38,10 @@
 #include <QStringList>
 #include <QStringDecoder>
 #include <QUrl>
-#include <QSettings>
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/timeconstants.h"
 #include "constants/playlistsettings.h"
 #include "utilities/textencodingutils.h"

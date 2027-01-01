@@ -43,14 +43,13 @@
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QtEvents>
-#include <QSettings>
 
 #include "includes/shared_ptr.h"
 #include "constants/playlistsettings.h"
 #include "core/logging.h"
 #include "core/iconloader.h"
 #include "core/mimedata.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "widgets/favoritewidget.h"
 #include "widgets/renametablineedit.h"
 #include "playlist.h"

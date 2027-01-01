@@ -27,7 +27,7 @@
 #include <QPalette>
 #include <QColor>
 
-#include "settings.h"
+#include "settings/settings.h"
 #include "appearance.h"
 #include "constants/appearancesettings.h"
 

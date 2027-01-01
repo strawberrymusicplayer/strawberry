@@ -25,7 +25,7 @@
 #include <QVariant>
 #include <QCheckBox>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/contextsettings.h"
 #include "settings/contextsettingspage.h"
 

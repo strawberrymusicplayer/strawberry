@@ -55,7 +55,7 @@
 #include "discord/discordrichpresence.h"
 #include "discord/discordrpc.h"
 #include "discord/discordpresence.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/notificationssettings.h"
 #include "mock_settingsprovider.h"
 

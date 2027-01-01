@@ -22,7 +22,6 @@
 #include "config.h"
 
 #include <QVariant>
-#include <QSettings>
 #include <QNetworkProxy>
 #include <QComboBox>
 #include <QGroupBox>
@@ -30,7 +29,7 @@
 #include <QRadioButton>
 #include <QSpinBox>
 
-#include "core/settings.h"
+#include "settings.h"
 #include "core/iconloader.h"
 #include "network/networkproxyfactory.h"
 #include "networkproxysettingspage.h"

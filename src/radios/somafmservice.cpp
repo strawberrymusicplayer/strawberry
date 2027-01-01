@@ -30,7 +30,7 @@
 
 #include "core/taskmanager.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "network/networkaccessmanager.h"
 #include "constants/somafmsettings.h"
 #include "playlistparsers/playlistparser.h"

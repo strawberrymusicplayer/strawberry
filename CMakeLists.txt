@@ -524,9 +524,6 @@ set(SOURCES
   src/core/mergedproxymodel.cpp
   src/core/multisortfilterproxy.cpp
   src/core/musicstorage.cpp
-  src/core/settings.cpp
-  src/core/settingsmigration.cpp
-  src/core/settingsprovider.cpp
   src/core/signalchecker.cpp
   src/core/song.cpp
   src/core/songloader.cpp
@@ -828,6 +825,9 @@ set(SOURCES
   src/lyrics/letraslyricsprovider.cpp
   src/lyrics/lrcliblyricsprovider.cpp
 
+  src/settings/settings.cpp
+  src/settings/settingsmigration.cpp
+  src/settings/settingsprovider.cpp
   src/settings/settingsdialog.cpp
   src/settings/settingspage.cpp
   src/settings/streamingsettingspage.cpp
@@ -987,7 +987,6 @@ set(HEADERS
   src/core/filesystemwatcherinterface.h
   src/core/mergedproxymodel.h
   src/core/multisortfilterproxy.h
-  src/core/settings.h
   src/core/songloader.h
   src/core/taskmanager.h
   src/core/thread.h
@@ -1162,6 +1161,7 @@ set(HEADERS
   src/lyrics/letraslyricsprovider.h
   src/lyrics/lrcliblyricsprovider.h
 
+  src/settings/settings.h
   src/settings/settingsdialog.h
   src/settings/settingspage.h
   src/settings/streamingsettingspage.h

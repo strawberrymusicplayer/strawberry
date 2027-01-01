@@ -31,7 +31,6 @@
 #include <QTreeWidget>
 #include <QKeySequence>
 #include <QShortcut>
-#include <QSettings>
 #include <QCheckBox>
 #include <QGroupBox>
 #include <QPushButton>
@@ -40,10 +39,10 @@
 
 #include "core/iconloader.h"
 #include "core/logging.h"
-#include "core/settings.h"
 #include "constants/globalshortcutssettings.h"
 #include "globalshortcuts/globalshortcutgrabber.h"
 #include "globalshortcuts/globalshortcutsmanager.h"
+#include "settings.h"
 #include "settingspage.h"
 #include "settingsdialog.h"
 #include "globalshortcutssettingspage.h"

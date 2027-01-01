@@ -35,8 +35,8 @@
 #include <QToolButton>
 
 #include "core/iconloader.h"
-#include "core/settings.h"
-#include "core/settingsprovider.h"
+#include "settings/settings.h"
+#include "settings/settingsprovider.h"
 #include "constants/playlistsettings.h"
 #include "playlistsequence.h"
 #include "ui_playlistsequence.h"

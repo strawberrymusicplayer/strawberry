@@ -41,9 +41,9 @@
 #include <QStringList>
 
 #include "includes/shared_ptr.h"
-#include "core/settings.h"
 #include "core/song.h"
 #include "core/standardpaths.h"
+#include "settings/settings.h"
 #include "network/networkaccessmanager.h"
 #include "constants/lastfmsettings.h"
 #include "constants/scrobblersettings.h"

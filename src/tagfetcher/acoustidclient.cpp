@@ -45,7 +45,7 @@
 #include "includes/shared_ptr.h"
 #include "utilities/credentialsutils.h"
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "network/networkaccessmanager.h"
 #include "network/networktimeouts.h"
 #include "constants/timeconstants.h"

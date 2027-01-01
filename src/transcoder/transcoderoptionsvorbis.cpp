@@ -24,13 +24,12 @@
 #include <QString>
 #include <QCheckBox>
 #include <QSlider>
-#include <QSettings>
 
 #include "transcoderoptionsinterface.h"
 #include "transcoderoptionsvorbis.h"
 #include "ui_transcoderoptionsvorbis.h"
 
-#include "core/settings.h"
+#include "settings/settings.h"
 
 namespace {
 constexpr char kSettingsGroup[] = "Transcoder/vorbisenc";

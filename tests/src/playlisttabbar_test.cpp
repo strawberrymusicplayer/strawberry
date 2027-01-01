@@ -36,7 +36,7 @@
 #include <QTest>
 #include <QUrl>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/playlistsettings.h"
 #include "playlist/playlisttabbar.h"
 

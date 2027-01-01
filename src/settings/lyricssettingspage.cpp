@@ -28,7 +28,6 @@
 #include <QString>
 #include <QStringList>
 #include <QPalette>
-#include <QSettings>
 #include <QGroupBox>
 #include <QCheckBox>
 #include <QLabel>
@@ -38,12 +37,12 @@
 #include <QListWidgetItem>
 #include <QMessageBox>
 
+#include "settings.h"
 #include "settingsdialog.h"
 #include "lyricssettingspage.h"
 #include "ui_lyricssettingspage.h"
 #include "constants/lyricssettings.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "lyrics/lyricsproviders.h"
 #include "lyrics/lyricsprovider.h"
 #include "widgets/loginstatewidget.h"

@@ -29,10 +29,9 @@
 #include <QMap>
 #include <QString>
 #include <QStringList>
-#include <QSettings>
 
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "coverprovider.h"
 #include "coverproviders.h"
 

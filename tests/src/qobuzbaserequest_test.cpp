@@ -32,10 +32,10 @@
 #include <QNetworkAccessManager>
 
 #include "includes/shared_ptr.h"
-#include "core/settings.h"
 #include "core/memorydatabase.h"
 #include "core/taskmanager.h"
 #include "core/urlhandlers.h"
+#include "settings/settings.h"
 #include "network/networkaccessmanager.h"
 #include "covermanager/albumcoverloader.h"
 #include "constants/qobuzsettings.h"

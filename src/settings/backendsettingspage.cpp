@@ -24,7 +24,6 @@
 
 #include <QtGlobal>
 #include <QWidget>
-#include <QSettings>
 #include <QMetaType>
 #include <QVariant>
 #include <QString>
@@ -45,7 +44,6 @@
 #include "constants/backendsettings.h"
 #include "core/iconloader.h"
 #include "core/logging.h"
-#include "core/settings.h"
 #include "core/player.h"
 #include "engine/enginebase.h"
 #include "engine/enginedevice.h"
@@ -54,6 +52,7 @@
 #include "widgets/lineedit.h"
 #include "widgets/stickyslider.h"
 #include "settings/settingspage.h"
+#include "settings.h"
 #include "settingsdialog.h"
 #include "ui_backendsettingspage.h"
 

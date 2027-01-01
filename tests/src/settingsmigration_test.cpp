@@ -24,9 +24,9 @@
 #include <QString>
 #include <QStringList>
 
-#include "core/settings.h"
 #include "core/song.h"
-#include "core/settingsmigration.h"
+#include "settings/settings.h"
+#include "settings/settingsmigration.h"
 #include "constants/acoustidsettings.h"
 #include "constants/albumcoverexportsettings.h"
 #include "constants/appearancesettings.h"

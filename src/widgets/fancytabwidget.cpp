@@ -47,7 +47,7 @@
 #include "fancytabdata.h"
 #include "utilities/colorutils.h"
 #include "utilities/styleutils.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/appearancesettings.h"
 
 using namespace std::chrono_literals;

@@ -47,11 +47,10 @@
 #include <QUrl>
 #include <QImage>
 #include <QMutexLocker>
-#include <QSettings>
 
 #include "core/logging.h"
 #include "core/taskmanager.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "utilities/imageutils.h"
 #include "utilities/textencodingutils.h"
 #include "utilities/fileutils.h"

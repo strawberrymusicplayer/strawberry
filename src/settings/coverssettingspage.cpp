@@ -28,7 +28,6 @@
 #include <QString>
 #include <QStringList>
 #include <QPalette>
-#include <QSettings>
 #include <QGroupBox>
 #include <QCheckBox>
 #include <QLabel>
@@ -38,11 +37,11 @@
 #include <QListWidgetItem>
 #include <QMessageBox>
 
+#include "settings.h"
 #include "settingsdialog.h"
 #include "coverssettingspage.h"
 #include "ui_coverssettingspage.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "utilities/coveroptions.h"
 #include "covermanager/albumcoverloaderoptions.h"
 #include "covermanager/coverproviders.h"

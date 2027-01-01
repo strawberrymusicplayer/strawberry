@@ -67,7 +67,7 @@ Smart-pointer aliases live in `src/includes/`: `SharedPtr<T>` (= `std::shared_pt
 - `scrobbler/` — Last.fm / ListenBrainz / Subsonic scrobbling.
 - `engine/` — audio output, device finders, fingerprinting (Chromaprint), EBU R128, fast spectrum.
 - `device/` — USB/MTP/iPod device support (libmtp, libgpod, GIO, UDisks2).
-- `settings/`, `dialogs/`, `widgets/`, `context/`, `analyzer/`, `moodbar/`, `waveform/`, `equalizer/` — UI.
+- `settings/`, `dialogs/`, `widgets/`, `context/`, `analyzer/`, `moodbar/`, `waveform/`, `equalizer/` — UI. `settings/` also has the `Settings`, `SettingsProvider` and `SettingsMigration` classes.
 - `mpris2/`, `globalshortcuts/`, `osd/`, `systemtrayicon/`, `discord/` — desktop integration (D-Bus, native notifications, etc.).
 
 ### Optional features

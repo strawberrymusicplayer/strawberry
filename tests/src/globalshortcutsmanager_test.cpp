@@ -27,7 +27,7 @@
 #include <QList>
 #include <QShortcut>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/globalshortcutssettings.h"
 #include "globalshortcuts/globalshortcutsmanager.h"
 

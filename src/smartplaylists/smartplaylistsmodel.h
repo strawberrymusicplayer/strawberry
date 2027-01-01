@@ -28,12 +28,11 @@
 #include <QList>
 #include <QVariant>
 #include <QStringList>
-#include <QSettings>
 #include <QIcon>
 
 #include "includes/shared_ptr.h"
 #include "core/simpletreemodel.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "smartplaylistsitem.h"
 #include "playlistgenerator_fwd.h"
 

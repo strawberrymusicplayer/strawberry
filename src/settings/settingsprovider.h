@@ -27,7 +27,7 @@
 #include <QVariant>
 #include <QString>
 
-#include "core/settings.h"
+#include "settings.h"
 
 class SettingsProvider {
  public:

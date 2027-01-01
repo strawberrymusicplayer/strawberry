@@ -22,14 +22,13 @@
 #include "config.h"
 
 #include <QVariant>
-#include <QSettings>
 #include <QCheckBox>
 #include <QRadioButton>
 #include <QSpinBox>
 
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "constants/playlistsettings.h"
+#include "settings.h"
 #include "settingspage.h"
 #include "playlistsettingspage.h"
 #include "ui_playlistsettingspage.h"

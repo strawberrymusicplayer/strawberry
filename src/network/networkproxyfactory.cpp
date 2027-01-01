@@ -29,11 +29,10 @@
 #include <QNetworkProxy>
 #include <QHostAddress>
 #include <QRegularExpression>
-#include <QSettings>
 
 #include "constants/networkproxysettings.h"
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "networkproxyfactory.h"
 
 using namespace Qt::Literals::StringLiterals;

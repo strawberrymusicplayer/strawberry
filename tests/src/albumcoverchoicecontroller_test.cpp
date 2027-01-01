@@ -89,7 +89,7 @@
 #include "covermanager/albumcoverchoicecontroller.h"
 #include "covermanager/albumcoverfetcher.h"
 #include "covermanager/coversearchstatistics.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "network/networkaccessmanager.h"
 #include "constants/coverssettings.h"
 #include "utilities/coveroptions.h"

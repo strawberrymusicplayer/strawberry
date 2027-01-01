@@ -24,9 +24,9 @@
 
 #include "constants/timeconstants.h"
 #include "constants/notificationssettings.h"
-#include "core/settings.h"
 #include "core/song.h"
 #include "core/player.h"
+#include "settings/settings.h"
 #include "engine/enginebase.h"
 #include "playlist/playlistmanager.h"
 #include "discordrichpresence.h"

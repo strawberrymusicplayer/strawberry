@@ -28,7 +28,6 @@
 #include <QItemSelectionModel>
 #include <QList>
 #include <QMetaObject>
-#include <QSettings>
 #include <QKeySequence>
 #include <QLabel>
 #include <QToolButton>
@@ -36,7 +35,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "playlist/playlist.h"
 #include "playlist/queueditemdelegate.h"
 #include "playlist/playlistmanager.h"

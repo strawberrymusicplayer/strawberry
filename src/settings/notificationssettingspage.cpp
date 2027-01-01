@@ -43,12 +43,11 @@
 #include <QToolButton>
 #include <QToolTip>
 #include <QtEvents>
-#include <QSettings>
 
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "osd/osdbase.h"
 #include "osd/osdpretty.h"
+#include "settings.h"
 #include "settingspage.h"
 #include "settingsdialog.h"
 #include "notificationssettingspage.h"

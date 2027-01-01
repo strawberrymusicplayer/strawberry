@@ -65,8 +65,8 @@
 
 #include "core/logging.h"
 #include "core/standardpaths.h"
-#include "core/settings.h"
-#include "core/settingsmigration.h"
+#include "settings/settings.h"
+#include "settings/settingsmigration.h"
 
 #include "utilities/envutils.h"
 #include "utilities/styleutils.h"

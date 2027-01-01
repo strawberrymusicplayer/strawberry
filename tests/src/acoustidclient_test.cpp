@@ -38,7 +38,7 @@
 #include <QNetworkReply>
 
 #include "includes/shared_ptr.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "network/networkaccessmanager.h"
 #include "constants/acoustidsettings.h"
 #include "tagfetcher/acoustidclient.h"

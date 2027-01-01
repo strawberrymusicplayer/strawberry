@@ -30,8 +30,8 @@
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
-#include "core/settings.h"
 #include "core/song.h"
+#include "settings/settings.h"
 #include "constants/scrobblersettings.h"
 #include "scrobbler/scrobblersettingsservice.h"
 #include "scrobbler/subsonicscrobbler.h"

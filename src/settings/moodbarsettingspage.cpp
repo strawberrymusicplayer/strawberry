@@ -26,14 +26,13 @@
 #include <QByteArray>
 #include <QPixmap>
 #include <QPainter>
-#include <QSettings>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QSize>
 
 #include "core/iconloader.h"
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings.h"
 
 #include "settingsdialog.h"
 #include "settingspage.h"

@@ -26,7 +26,6 @@
 #include <QVariant>
 #include <QByteArray>
 #include <QString>
-#include <QSettings>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLabel>
@@ -38,11 +37,11 @@
 #include <QVersionNumber>
 
 #include "includes/shared_ptr.h"
+#include "settings.h"
 #include "settingsdialog.h"
 #include "spotifysettingspage.h"
 #include "ui_spotifysettingspage.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "spotify/spotifyservice.h"
 #include "widgets/loginstatewidget.h"
 #include "constants/spotifysettings.h"

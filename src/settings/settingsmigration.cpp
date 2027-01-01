@@ -29,7 +29,7 @@
 
 #include "settings.h"
 #include "settingsmigration.h"
-#include "song.h"
+#include "core/song.h"
 #include "constants/scrobblersettings.h"
 #include "transcoder/transcoder.h"
 

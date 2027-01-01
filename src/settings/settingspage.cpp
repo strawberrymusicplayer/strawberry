@@ -27,11 +27,10 @@
 #include <QRadioButton>
 #include <QSlider>
 #include <QLineEdit>
-#include <QSettings>
 #include <QShowEvent>
 
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings.h"
 
 #include "settingsdialog.h"
 #include "settingspage.h"

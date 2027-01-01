@@ -35,9 +35,9 @@
 #include <QSpinBox>
 #include <QVariant>
 
-#include "core/settings.h"
-#include "core/settingsmigration.h"
 #include "core/song.h"
+#include "settings/settings.h"
+#include "settings/settingsmigration.h"
 #include "transcoder/transcoder.h"
 #include "transcoder/transcodedialog.h"
 #include "transcoder/transcoderoptionsinterface.h"

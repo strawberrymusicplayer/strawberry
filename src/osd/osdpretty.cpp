@@ -52,7 +52,6 @@
 #include <QRadialGradient>
 #include <QGradient>
 #include <QPointF>
-#include <QSettings>
 #include <QFlags>
 #include <QGraphicsOpacityEffect>
 #include <QtEvents>
@@ -61,7 +60,7 @@
 #  include <qpa/qplatformnativeinterface.h>
 #endif
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/notificationssettings.h"
 
 #ifdef HAVE_LAYERSHELLQT

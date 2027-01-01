@@ -27,7 +27,7 @@
 #include <QStringList>
 
 #include "includes/shared_ptr.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/coverssettings.h"
 #include "covermanager/albumcoverloaderoptions.h"
 #include "covermanager/coverproviders.h"

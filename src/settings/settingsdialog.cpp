@@ -43,10 +43,9 @@
 #include <QLabel>
 #include <QLayout>
 #include <QStackedWidget>
-#include <QSettings>
 #include <QShowEvent>
 
-#include "core/settings.h"
+#include "settings.h"
 #include "core/player.h"
 #include "core/appearance.h"
 #include "utilities/screenutils.h"

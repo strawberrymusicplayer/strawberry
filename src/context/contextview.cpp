@@ -50,7 +50,6 @@
 #include <QSpacerItem>
 #include <QLabel>
 #include <QTextEdit>
-#include <QSettings>
 #include <QContextMenuEvent>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -64,8 +63,8 @@
 
 #include "core/song.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "core/player.h"
+#include "settings/settings.h"
 #include "playlist/playlistitem.h"
 #include "engine/enginebase.h"
 #include "utilities/strutils.h"

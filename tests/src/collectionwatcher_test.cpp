@@ -71,7 +71,7 @@
 #include "core/filesystemwatcherinterface.h"
 #include "constants/collectionsettings.h"
 #include "constants/timeconstants.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 
 using namespace Qt::Literals::StringLiterals;
 using std::make_shared;

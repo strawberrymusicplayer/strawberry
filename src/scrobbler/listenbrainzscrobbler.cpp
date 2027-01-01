@@ -42,7 +42,7 @@
 #include "utilities/credentialsutils.h"
 #include "core/song.h"
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "network/networkaccessmanager.h"
 #include "network/oauthenticator.h"
 #include "constants/timeconstants.h"

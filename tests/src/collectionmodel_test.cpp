@@ -66,7 +66,7 @@
 #include "collection/collectionbackend.h"
 #include "collection/collectionmodel.h"
 #include "collection/collectionfilter.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/collectionsettings.h"
 #include "constants/coverssettings.h"
 #include "covermanager/albumcoverloader.h"

@@ -40,7 +40,7 @@
 #include <QSignalSpy>
 #include <QTest>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "equalizer/equalizer.h"
 #include "equalizer/equalizerslider.h"
 

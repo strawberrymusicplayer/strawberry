@@ -51,9 +51,9 @@
 #include "includes/shared_ptr.h"
 #include "core/song.h"
 #include "core/taskmanager.h"
-#include "core/settings.h"
 #include "core/musicstorage.h"
 #include "core/filesystemmusicstorage.h"
+#include "settings/settings.h"
 #include "tagger/taggerclient.h"
 #include "organize/organizedialog.h"
 

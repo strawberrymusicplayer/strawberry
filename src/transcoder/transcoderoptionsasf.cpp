@@ -24,13 +24,12 @@
 #include <QWidget>
 #include <QString>
 #include <QSlider>
-#include <QSettings>
 
 #include "transcoderoptionsinterface.h"
 #include "transcoderoptionsasf.h"
 #include "ui_transcoderoptionsasf.h"
 
-#include "core/settings.h"
+#include "settings/settings.h"
 
 namespace {
 constexpr char kSettingsGroup[] = "Transcoder/avenc_wmav2";

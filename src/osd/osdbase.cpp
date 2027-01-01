@@ -27,14 +27,13 @@
 #include <QString>
 #include <QStringList>
 #include <QImage>
-#include <QSettings>
 
 #include "osdbase.h"
 #include "osdpretty.h"
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #ifdef Q_OS_MACOS
 #  include "systemtrayicon/macsystemtrayicon.h"
 #else

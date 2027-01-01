@@ -48,7 +48,6 @@
 #include <QMenu>
 #include <QAction>
 #include <QActionGroup>
-#include <QSettings>
 #include <QStackedWidget>
 #include <QLabel>
 #include <QProgressBar>
@@ -64,8 +63,8 @@
 
 #include "core/song.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "core/mimedata.h"
+#include "settings/settings.h"
 #include "collection/collectionfilterwidget.h"
 #include "collection/collectionmodel.h"
 #include "collection/groupbydialog.h"

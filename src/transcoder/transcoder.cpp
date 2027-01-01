@@ -42,14 +42,13 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
-#include <QSettings>
 
 #include "includes/shared_ptr.h"
 #include "includes/scoped_ptr.h"
 #include "core/logging.h"
 #include "core/standardpaths.h"
 #include "core/signalchecker.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/transcodersettings.h"
 #include "engine/gstpadutils.h"
 #include "transcoder.h"

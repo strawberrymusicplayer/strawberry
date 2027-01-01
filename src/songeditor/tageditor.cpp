@@ -81,12 +81,11 @@
 #include <QAbstractSpinBox>
 #include <QScrollArea>
 #include <QtEvents>
-#include <QSettings>
 
 #include "constants/timeconstants.h"
 #include "core/iconloader.h"
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/collectionsettings.h"
 #include "utilities/strutils.h"
 #include "utilities/timeutils.h"

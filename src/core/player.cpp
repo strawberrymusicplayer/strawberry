@@ -35,7 +35,6 @@
 #include <QUrl>
 #include <QDateTime>
 #include <QTimer>
-#include <QSettings>
 
 #include "constants/behavioursettings.h"
 #include "constants/playlistsettings.h"
@@ -44,11 +43,11 @@
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "core/settings.h"
 #include "core/song.h"
 #include "core/urlhandlers.h"
 #include "core/urlhandler.h"
 #include "core/enginemetadata.h"
+#include "settings/settings.h"
 #if defined(HAVE_DBUS) && !defined(Q_OS_MACOS)
 #  include "core/sleepinhibitor.h"
 #endif

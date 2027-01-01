@@ -27,7 +27,7 @@
 #include <QRadioButton>
 #include <QSystemTrayIcon>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/behavioursettings.h"
 #include "settings/behavioursettingspage.h"
 

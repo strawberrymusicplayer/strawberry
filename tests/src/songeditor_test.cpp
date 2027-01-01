@@ -57,7 +57,6 @@
 
 #include "includes/shared_ptr.h"
 #include "constants/coverssettings.h"
-#include "core/settings.h"
 #include "core/song.h"
 #include "utilities/imageutils.h"
 #include "tagger/taggerclient.h"
@@ -71,6 +70,7 @@
 #include "widgets/textedit.h"
 #include "core/memorydatabase.h"
 #include "core/taskmanager.h"
+#include "settings/settings.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
 #include "network/networkaccessmanager.h"

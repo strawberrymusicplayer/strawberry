@@ -22,18 +22,17 @@
 
 #include <QObject>
 #include <QMessageBox>
-#include <QSettings>
 #include <QCheckBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
 
+#include "settings.h"
 #include "settingsdialog.h"
 #include "settingspage.h"
 #include "core/iconloader.h"
 #include "core/song.h"
-#include "core/settings.h"
 #include "widgets/loginstatewidget.h"
 
 #include "scrobbler/audioscrobbler.h"

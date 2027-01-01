@@ -29,7 +29,6 @@
 #include <QMenu>
 #include <QAction>
 #include <QActionGroup>
-#include <QSettings>
 #include <QEvent>
 #include <QContextMenuEvent>
 #include <QEnterEvent>
@@ -37,7 +36,7 @@
 #include "playlistheader.h"
 #include "playlistview.h"
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "widgets/stretchheaderview.h"
 #include "constants/playlistsettings.h"
 

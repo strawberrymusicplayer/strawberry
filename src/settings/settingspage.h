@@ -30,9 +30,8 @@
 #include <QList>
 #include <QVariant>
 #include <QString>
-#include <QSettings>
 
-#include "core/settings.h"
+#include "settings.h"
 #include "constants/notificationssettings.h"
 
 class QCheckBox;

@@ -42,7 +42,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/notificationssettings.h"
 #include "osd/osddbus.h"
 #include "osd/osdpretty.h"

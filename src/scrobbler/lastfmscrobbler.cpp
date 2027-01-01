@@ -37,7 +37,6 @@
 #include <QTimer>
 #include <QCryptographicHash>
 #include <QMessageBox>
-#include <QSettings>
 #include <QNetworkRequest>
 #include <QNetworkReply>
 #include <QJsonDocument>
@@ -50,7 +49,7 @@
 #include "utilities/credentialsutils.h"
 #include "core/song.h"
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "network/networkaccessmanager.h"
 #include "network/localredirectserver.h"
 #include "constants/timeconstants.h"

@@ -23,7 +23,7 @@
 
 #include "gmock_include.h"
 
-#include "core/settingsprovider.h"
+#include "settings/settingsprovider.h"
 
 // clazy:excludeall=function-args-by-value
 

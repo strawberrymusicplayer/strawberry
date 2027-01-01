@@ -44,12 +44,11 @@
 #include <QUrl>
 #include <QAbstractItemModel>
 #include <QScrollBar>
-#include <QSettings>
 #include <QMessageBox>
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/filenameconstants.h"
 #include "utilities/timeutils.h"
 #include "utilities/fileutils.h"

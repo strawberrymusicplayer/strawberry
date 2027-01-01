@@ -21,11 +21,11 @@
 #include <QCheckBox>
 #include <QLineEdit>
 
+#include "settings.h"
 #include "settingsdialog.h"
 #include "acoustidsettingspage.h"
 #include "ui_acoustidsettingspage.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "constants/acoustidsettings.h"
 #include "tagfetcher/acoustidclient.h"
 

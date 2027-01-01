@@ -26,10 +26,9 @@
 #include <QMap>
 #include <QString>
 #include <QStringList>
-#include <QSettings>
 
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 
 #include "lyricsprovider.h"
 #include "lyricsproviders.h"

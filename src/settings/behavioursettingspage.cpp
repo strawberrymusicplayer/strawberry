@@ -30,7 +30,6 @@
 #include <QRegularExpression>
 #include <QDir>
 #include <QLocale>
-#include <QSettings>
 #include <QCheckBox>
 #include <QRadioButton>
 #include <QSpinBox>
@@ -39,7 +38,7 @@
 
 #include "constants/behavioursettings.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
+#include "settings.h"
 #include "settings/settingspage.h"
 #include "credentialsmanager/credentialsmanager.h"
 #include "behavioursettingspage.h"

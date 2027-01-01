@@ -40,7 +40,7 @@
 #include <QDesktopServices>
 
 #include "includes/shared_ptr.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "network/networkaccessmanager.h"
 #include "network/oauthenticator.h"
 #include "test_utils.h"

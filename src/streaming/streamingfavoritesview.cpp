@@ -34,10 +34,9 @@
 #include <QTabWidget>
 #include <QContextMenuEvent>
 #include <QAction>
-#include <QSettings>
 
 #include "core/iconloader.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmodel.h"
 #include "collection/collectionfilter.h"

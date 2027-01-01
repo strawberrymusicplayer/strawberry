@@ -30,7 +30,7 @@
 #include <QSlider>
 #include <QTimeLine>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/moodbarsettings.h"
 #include "moodbar/moodbarproxystyle.h"
 

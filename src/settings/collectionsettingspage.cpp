@@ -41,13 +41,12 @@
 #include <QLabel>
 #include <QRadioButton>
 #include <QSpinBox>
-#include <QSettings>
 #include <QMessageBox>
 
 #include "constants/filesystemconstants.h"
 #include "core/iconloader.h"
 #include "core/standardpaths.h"
-#include "core/settings.h"
+#include "settings.h"
 #include "utilities/strutils.h"
 #include "collection/collectionmanager.h"
 #include "collection/collectionbackend.h"

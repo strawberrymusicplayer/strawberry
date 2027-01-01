@@ -26,7 +26,7 @@
 #include <QFile>
 #include <QFileInfo>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "credentialsbackendsettings.h"
 
 using namespace Qt::Literals::StringLiterals;

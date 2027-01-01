@@ -29,10 +29,10 @@
 #include <QStringList>
 
 #include "includes/shared_ptr.h"
-#include "core/settings.h"
 #include "core/database.h"
 #include "core/memorydatabase.h"
 #include "core/musicstorage.h"
+#include "settings/settings.h"
 #include "collection/collectionmanager.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmodel.h"

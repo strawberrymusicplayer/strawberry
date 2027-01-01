@@ -39,7 +39,7 @@
 #include <QShortcut>
 
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/globalshortcutssettings.h"
 
 #include "globalshortcutsbackend-kglobalaccel.h"

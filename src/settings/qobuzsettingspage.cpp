@@ -22,7 +22,6 @@
 #include <QObject>
 #include <QByteArray>
 #include <QString>
-#include <QSettings>
 #include <QMessageBox>
 #include <QCheckBox>
 #include <QComboBox>
@@ -31,11 +30,11 @@
 #include <QSpinBox>
 #include <QEvent>
 
+#include "settings.h"
 #include "settingsdialog.h"
 #include "qobuzsettingspage.h"
 #include "ui_qobuzsettingspage.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "widgets/loginstatewidget.h"
 #include "qobuz/qobuzservice.h"
 #include "qobuz/qobuzapicredentialfetcher.h"

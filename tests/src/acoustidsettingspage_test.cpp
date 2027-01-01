@@ -25,8 +25,8 @@
 #include <QCheckBox>
 #include <QLineEdit>
 
-#include "core/settings.h"
-#include "core/settingsmigration.h"
+#include "settings/settings.h"
+#include "settings/settingsmigration.h"
 #include "constants/acoustidsettings.h"
 #include "settings/acoustidsettingspage.h"
 #include "tagfetcher/acoustidclient.h"

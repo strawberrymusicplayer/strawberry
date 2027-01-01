@@ -65,8 +65,8 @@
 
 #include "includes/qt_blurimage.h"
 #include "core/song.h"
-#include "core/settings.h"
 #include "core/player.h"
+#include "settings/settings.h"
 #include "playlistmanager.h"
 #include "playlist.h"
 #include "playlistdelegatebase.h"

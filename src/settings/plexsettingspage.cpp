@@ -30,11 +30,11 @@
 #include <QShowEvent>
 
 #include "includes/shared_ptr.h"
+#include "settings.h"
 #include "settingsdialog.h"
 #include "plexsettingspage.h"
 #include "ui_plexsettingspage.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "plex/plexservice.h"
 #include "widgets/loginstatewidget.h"
 #include "constants/plexsettings.h"

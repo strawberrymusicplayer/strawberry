@@ -37,10 +37,9 @@
 #include <QTimeLine>
 #include <QAction>
 #include <QActionGroup>
-#include <QSettings>
 #include <QtEvents>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "utilities/imageutils.h"
 #include "covermanager/albumcoverchoicecontroller.h"
 #include "playingwidget.h"

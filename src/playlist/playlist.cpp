@@ -57,7 +57,6 @@
 #include <QAbstractListModel>
 #include <QMutableListIterator>
 #include <QFlags>
-#include <QSettings>
 #include <QTimer>
 #include <QThreadPool>
 #include <QPointer>
@@ -67,8 +66,8 @@
 #include "core/logging.h"
 #include "core/mimedata.h"
 #include "core/song.h"
-#include "core/settings.h"
 #include "core/songmimedata.h"
+#include "settings/settings.h"
 #include "constants/timeconstants.h"
 #include "constants/playlistsettings.h"
 #include "tagger/taggerclient.h"

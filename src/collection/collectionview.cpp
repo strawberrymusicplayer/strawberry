@@ -38,13 +38,12 @@
 #include <QMenu>
 #include <QAction>
 #include <QMessageBox>
-#include <QSettings>
 
 #include "core/iconloader.h"
 #include "core/musicstorage.h"
 #include "core/filesystemmusicstorage.h"
 #include "core/deletefiles.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "utilities/filemanagerutils.h"
 #include "collectionmanager.h"
 #include "collectionbackend.h"

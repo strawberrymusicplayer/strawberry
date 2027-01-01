@@ -31,7 +31,7 @@
 
 #include "includes/scoped_ptr.h"
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "credentialsmanager.h"
 #include "credentialsreply.h"
 #include "credentialsresult.h"

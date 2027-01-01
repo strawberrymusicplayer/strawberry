@@ -29,7 +29,6 @@
 #include <QString>
 #include <QSize>
 #include <QLabel>
-#include <QSettings>
 #include <QEvent>
 #include <QContextMenuEvent>
 #include <QMenu>
@@ -38,7 +37,7 @@
 #include <QPoint>
 #include <QStyle>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "utilities/timeutils.h"
 #include "constants/timeconstants.h"
 #include "trackslider.h"

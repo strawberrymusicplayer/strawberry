@@ -37,13 +37,12 @@
 #include <QLineEdit>
 #include <QTextEdit>
 #include <QFontComboBox>
-#include <QSettings>
 
 #include "constants/mainwindowsettings.h"
 #include "constants/contextsettings.h"
 #include "core/logging.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
+#include "settings.h"
 #include "settingspage.h"
 #include "settingsdialog.h"
 #include "contextsettingspage.h"

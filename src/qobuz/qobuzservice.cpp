@@ -33,7 +33,6 @@
 #include <QJsonValue>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSettings>
 #include <QSslError>
 #include <QScopedPointer>
 #include <QDesktopServices>
@@ -42,8 +41,8 @@
 #include "core/logging.h"
 #include "core/database.h"
 #include "core/song.h"
-#include "core/settings.h"
 #include "core/urlhandlers.h"
+#include "settings/settings.h"
 #include "network/networkaccessmanager.h"
 #include "network/localredirectserver.h"
 #include "utilities/urlutils.h"

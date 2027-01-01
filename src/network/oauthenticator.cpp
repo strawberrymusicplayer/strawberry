@@ -42,7 +42,7 @@
 #include "constants/timeconstants.h"
 #include "utilities/randutils.h"
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "networkaccessmanager.h"
 #include "localredirectserver.h"
 #include "oauthenticator.h"

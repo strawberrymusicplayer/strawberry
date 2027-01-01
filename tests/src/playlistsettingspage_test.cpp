@@ -24,7 +24,7 @@
 #include <QString>
 #include <QCheckBox>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/playlistsettings.h"
 #include "settings/playlistsettingspage.h"
 
