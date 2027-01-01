@@ -201,10 +201,12 @@ class TestDevice : public ConnectedDevice {
   }
 
   bool CanDeleteSongs() const override { return can_delete_songs; }
+  QString LocalPath() const override { return local_path; }
 
   SharedPtr<CollectionBackend> backend() const { return collection_backend_; }
 
   bool can_delete_songs = true;
+  QString local_path;
 };
 
 class DeviceManagerTest : public ::testing::Test {
@@ -1603,8 +1605,8 @@ TEST_F(DeviceManagerTest, ConnectedDeviceIsExpandedInView) {
 
 }
 
-// Regression test: deleting songs on a CD was offered, and failed for each song.
-TEST_F(DeviceManagerTest, DeleteIsDisabledForSongsWhichCannotBeDeleted) {
+// Regression test: deleting songs on a CD was offered, and failed for each song, and copying songs of several devices to the collection skipped the songs without a local file, like songs on a CD or MTP device.
+TEST_F(DeviceManagerTest, ActionsAreDisabledForSongsWhichCannotBeCopiedOrDeleted) {
 
   TestLister *lister = new TestLister;
   DeviceManagerTestAccess::AddLister(*device_manager_, lister);
@@ -1619,6 +1621,7 @@ TEST_F(DeviceManagerTest, DeleteIsDisabledForSongsWhichCannotBeDeleted) {
   ASSERT_TRUE(device);
   const SharedPtr<TestDevice> other_device = make_shared<TestDevice>(QUrl(u"test:other"_s), lister, u"other"_s, &*device_manager_, task_manager_, database_, tagger_client_, albumcover_loader_, 1, false);
   other_device->can_delete_songs = false;
+  device->local_path = temp_dir_.path();
   device_manager_->GetDevice(other_index)->device_ = other_device;
 
   // Adds a song to the device, and returns its artist in the view.
@@ -1640,7 +1643,7 @@ TEST_F(DeviceManagerTest, DeleteIsDisabledForSongsWhichCannotBeDeleted) {
   const QPersistentModelIndex song_index = add_song(device, index_);
   const QPersistentModelIndex other_song_index = add_song(other_device, other_index);
 
-  const auto delete_enabled = [&view](const QModelIndexList &selected_indexes) {
+  const auto action_enabled = [&view](const QString &text, const QModelIndexList &selected_indexes) {
     view.setCurrentIndex(selected_indexes.first());
     for (const QModelIndex &selected_index : selected_indexes) {
       view.selectionModel()->select(selected_index, QItemSelectionModel::Select);
@@ -1657,16 +1660,21 @@ TEST_F(DeviceManagerTest, DeleteIsDisabledForSongsWhichCannotBeDeleted) {
     std::optional<bool> enabled;
     const QList<QAction*> actions = popup->actions();
     for (const QAction *action : actions) {
-      if (action->text() == u"Delete from device..."_s) enabled = action->isEnabled();
+      if (action->text() == text) enabled = action->isEnabled();
     }
     popup->close();
     return enabled;
   };
 
-  EXPECT_EQ(std::optional<bool>(true), delete_enabled(QModelIndexList() << song_index));
-  EXPECT_EQ(std::optional<bool>(false), delete_enabled(QModelIndexList() << other_song_index));
-  EXPECT_EQ(std::optional<bool>(false), delete_enabled(QModelIndexList() << song_index << other_song_index));
-  EXPECT_EQ(std::optional<bool>(true), delete_enabled(QModelIndexList() << song_index));
+  const QStringList texts = QStringList() << u"Delete from device..."_s << u"Copy to collection..."_s;
+  for (const QString &text : texts) {
+    SCOPED_TRACE(text.toStdString());
+    EXPECT_EQ(std::optional<bool>(true), action_enabled(text, QModelIndexList() << song_index));
+    EXPECT_EQ(std::optional<bool>(false), action_enabled(text, QModelIndexList() << other_song_index));
+    EXPECT_EQ(std::optional<bool>(false), action_enabled(text, QModelIndexList() << song_index << other_song_index));
+    EXPECT_EQ(std::optional<bool>(false), action_enabled(text, QModelIndexList() << other_song_index << song_index));
+    EXPECT_EQ(std::optional<bool>(true), action_enabled(text, QModelIndexList() << song_index));
+  }
 
 }
 

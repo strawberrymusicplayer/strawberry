@@ -272,15 +272,7 @@ void DeviceView::contextMenuEvent(QContextMenuEvent *e) {
     device_menu_->popup(e->globalPos());
   }
   else if (collection_index.isValid()) {
-    const QModelIndex parent_device_index = FindParentDevice(menu_index_);
-
-    bool is_filesystem_device = false;
-    if (parent_device_index.isValid()) {
-      SharedPtr<ConnectedDevice> device = device_manager_->GetConnectedDevice(parent_device_index);
-      if (device && !device->LocalPath().isEmpty()) is_filesystem_device = true;
-    }
-
-    organize_action_->setEnabled(is_filesystem_device);
+    organize_action_->setEnabled(CanCopySelectedSongs());
     delete_action_->setEnabled(CanDeleteSelectedSongs());
 
     collection_menu_->popup(e->globalPos());
@@ -301,6 +293,22 @@ QModelIndex DeviceView::FindParentDevice(const QModelIndex &merged_model_index) 
   QModelIndex idx = merged_model_->FindSourceParent(merged_model_index);
   if (idx.model() != sort_model_) return QModelIndex();
   return sort_model_->mapToSource(idx);
+
+}
+
+// The selection can contain songs of more than one device, and only songs with a local file can be copied to the collection, the others would be skipped.
+bool DeviceView::CanCopySelectedSongs() const {
+
+  bool can_copy = false;
+  const QModelIndexList selected_indexes = selectionModel()->selectedRows();
+  for (const QModelIndex &selected_index : selected_indexes) {
+    const SharedPtr<ConnectedDevice> device = device_manager_->GetConnectedDevice(FindParentDevice(selected_index));
+    if (!device) continue;
+    if (device->LocalPath().isEmpty()) return false;
+    can_copy = true;
+  }
+
+  return can_copy;
 
 }
 
