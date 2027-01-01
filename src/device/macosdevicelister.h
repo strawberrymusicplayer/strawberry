@@ -58,6 +58,7 @@ class MacOsDeviceLister : public DeviceLister {
   quint64 DeviceFreeSpace(const QString &id);
   QVariantMap DeviceHardwareInfo(const QString &id);
   bool AskForScan(const QString &serial) const;
+  QString OldUniqueId(const QString &id) const;
   QString MakeFriendlyName(const QString &id);
   QList<QUrl> MakeDeviceUrls(const QString &id);
 

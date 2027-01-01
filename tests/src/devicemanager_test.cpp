@@ -136,6 +136,8 @@ class TestLister : public DeviceLister {
   void UpdateDeviceFreeSpace(const QString &id) override { Q_UNUSED(id) }
   void UnmountDevice(const QString &id) override { unmounted_ids << id; }
 
+  QString OldUniqueId(const QString &id) const override { return id.contains(u'/') ? id.section(u'/', 0, 0) : QString(); }
+
   quint64 capacity = 0;
   std::atomic<int> connect_requests = 0;
   QStringList unmounted_ids;
@@ -637,6 +639,86 @@ TEST_F(DeviceManagerTest, SavedDeviceConnectedBeforeDevicesAreLoadedDoesNotAsk) 
   EXPECT_TRUE(device_manager_->data(index_, MusicStorage::Role_StorageForceConnect).value<SharedPtr<MusicStorage>>());
   EXPECT_FALSE(asked_);
   EXPECT_EQ(1, DevicesInDatabase());
+
+}
+
+// Regression test: all partitions of a device had the same ID on macOS, a device saved with that ID is only used for the partition it was saved for, which gets the new ID.
+TEST_F(DeviceManagerTest, SavedDeviceWithOldIdIsUsedForPartitionWithSameCapacity) {
+
+  const auto saved_id = [this]() {
+    DeviceDatabaseBackend backend;
+    backend.Init(database_);
+    const DeviceDatabaseBackend::DeviceList devices = backend.GetAllDevices();
+    return devices.count() == 1 ? devices.first().unique_id_ : QString();
+  };
+
+  DeviceInfo *device_info = device_manager_->GetDevice(index_);
+  device_info->database_id_ = 1;
+  device_info->size_ = 1000;
+  device_info->backends_ = QList<DeviceInfo::Backend>() << DeviceInfo::Backend(nullptr, u"old"_s);
+
+  TestLister *lister = new TestLister;
+  DeviceManagerTestAccess::AddLister(*device_manager_, lister);
+
+  lister->capacity = 400;
+  Q_EMIT lister->DeviceAdded(u"old/1"_s);
+  ASSERT_TRUE(DeviceIndex(u"old/1"_s).isValid());
+  EXPECT_NE(index_, DeviceIndex(u"old/1"_s));
+  EXPECT_EQ(nullptr, device_manager_->GetLister(index_));
+  EXPECT_EQ(u"test"_s, saved_id());
+
+  lister->capacity = 1000;
+  Q_EMIT lister->DeviceAdded(u"old/2"_s);
+  EXPECT_EQ(index_, DeviceIndex(u"old/2"_s));
+  EXPECT_EQ(lister, device_manager_->GetLister(index_));
+  EXPECT_EQ(u"old/2"_s, saved_id());
+
+  // Another partition with the same capacity is another device.
+  Q_EMIT lister->DeviceAdded(u"old/3"_s);
+  EXPECT_TRUE(DeviceIndex(u"old/3"_s).isValid());
+  EXPECT_NE(index_, DeviceIndex(u"old/3"_s));
+
+  // Removing one partition keeps the others.
+  Q_EMIT lister->DeviceRemoved(u"old/3"_s);
+  EXPECT_FALSE(DeviceIndex(u"old/3"_s).isValid());
+  EXPECT_TRUE(DeviceIndex(u"old/1"_s).isValid());
+  EXPECT_EQ(lister, device_manager_->GetLister(index_));
+
+}
+
+// The same when the partitions are attached before the saved devices are loaded.
+TEST_F(DeviceManagerTest, SavedDeviceWithOldIdIsUsedForPartitionAttachedBeforeDevicesAreLoaded) {
+
+  DeviceDatabaseBackend backend;
+  backend.Init(database_);
+  DeviceDatabaseBackend::Device device;
+  device.unique_id_ = u"old"_s;
+  device.friendly_name_ = u"Old"_s;
+  device.size_ = 1000;
+  const int database_id = backend.AddDevice(device);
+  ASSERT_NE(-1, database_id);
+
+  device_manager_->GetDevice(index_)->backends_.clear();
+  device_manager_ = make_shared<DeviceManager>(task_manager_, database_, tagger_client_, albumcover_loader_);
+  TestLister *lister = new TestLister;
+  DeviceManagerTestAccess::AddLister(*device_manager_, lister);
+  lister->capacity = 400;
+  Q_EMIT lister->DeviceAdded(u"old/1"_s);
+  lister->capacity = 1000;
+  Q_EMIT lister->DeviceAdded(u"old/2"_s);
+  ASSERT_EQ(-1, device_manager_->GetDatabaseId(DeviceIndex(u"old/2"_s)));
+
+  EXPECT_TRUE(WaitFor([this, database_id]() { return device_manager_->GetDatabaseId(DeviceIndex(u"old/2"_s)) == database_id; }));
+  EXPECT_EQ(-1, device_manager_->GetDatabaseId(DeviceIndex(u"old/1"_s)));
+  EXPECT_EQ(u"Old"_s, DeviceIndex(u"old/2"_s).data(DeviceManager::Role_FriendlyName).toString());
+  EXPECT_FALSE(DeviceIndex(u"old"_s).isValid());
+
+  QStringList saved_ids;
+  const DeviceDatabaseBackend::DeviceList devices = backend.GetAllDevices();
+  for (const DeviceDatabaseBackend::Device &saved_device : devices) {
+    saved_ids << saved_device.unique_id_;
+  }
+  EXPECT_EQ(QStringList() << u"test"_s << u"old/2"_s, saved_ids);
 
 }
 

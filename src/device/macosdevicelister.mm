@@ -359,6 +359,18 @@ QString GetSerialForDevice(io_object_t device) {
 
 }
 
+// All partitions of a device have the same serial number, so the UUID of the volume is added, otherwise only one of them could be used.
+QString AddVolumeUUID(const QString &serial, CFDictionaryRef disk_description) {
+
+  const CFUUIDRef uuid = static_cast<CFUUIDRef>(CFDictionaryGetValue(disk_description, kDADiskDescriptionVolumeUUIDKey));
+  if (!uuid) return serial;
+
+  ScopedCFTypeRef<CFStringRef> uuid_string(CFUUIDCreateString(kCFAllocatorDefault, uuid));
+
+  return serial + u'/' + QString::fromCFString(uuid_string.get());
+
+}
+
 #ifdef HAVE_MTP
 // The serial number is only read from the device itself, GetPropertyForDevice() also looks in the parents, so it can return the serial number of the hub.
 // Devices without a serial number are identified by their vendor and product, otherwise they all have the same serial, and removing any of them removes the others.
@@ -466,8 +478,9 @@ void MacOsDeviceLister::DiskAddedCallback(DADiskRef disk, void *context) {
       if (ret == KERN_SUCCESS) {
         scoped_nsobject<NSDictionary> dict(reinterpret_cast<NSDictionary*>(cf_properties));  // Takes ownership.
         if ([[dict objectForKey:@"Removable"] intValue] == 1) {
-          const QString serial = GetSerialForDevice(device.get());
-          if (!serial.isEmpty()) {
+          const QString device_serial = GetSerialForDevice(device.get());
+          if (!device_serial.isEmpty()) {
+            const QString serial = AddVolumeUUID(device_serial, reinterpret_cast<CFDictionaryRef>(properties.get()));
             const QString bsd_name = QString::fromLatin1(DADiskGetBSDName(disk));
             {
               QMutexLocker l(&me->devices_mutex_);
@@ -826,6 +839,17 @@ MacOsDeviceLister::MTPDevice MacOsDeviceLister::MTPDeviceForSerial(const QString
 
 }
 #endif  // HAVE_MTP
+
+// Devices were saved without the UUID of the volume by older versions.
+QString MacOsDeviceLister::OldUniqueId(const QString &id) const {
+
+  if (!id.startsWith("USB/"_L1)) return QString();
+
+  const qsizetype uuid_index = id.lastIndexOf(u'/');
+
+  return uuid_index > 3 ? id.left(uuid_index) : QString();
+
+}
 
 QString MacOsDeviceLister::MakeFriendlyName(const QString &serial) {
 

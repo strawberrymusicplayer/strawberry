@@ -303,9 +303,12 @@ void DeviceManager::AddDevicesFromDB(const DeviceDatabaseBackend::DeviceList &de
   for (const DeviceDatabaseBackend::Device &device : devices) {
     const QStringList unique_ids = DeviceInfo::SplitUniqueIds(device.unique_id_);
     DeviceInfo *device_info = FindEquivalentDevice(unique_ids);
+    const bool has_old_id = !device_info;
+    if (has_old_id) device_info = FindAttachedDeviceByOldId(unique_ids, device.size_);
     if (device_info && device_info->database_id_ == -1) {
       qLog(Info) << "Database device linked to physical device:" << device.friendly_name_;
       device_info->database_id_ = device.id_;
+      if (has_old_id) backend_->SetUniqueId(device.id_, device_info->SaveToDb().unique_id_);
       // Use the saved settings, the physical device only has the defaults, which would be saved over them when the device properties are saved.
       device_info->friendly_name_ = device.friendly_name_;
       device_info->transcode_mode_ = device.transcode_mode_;
@@ -527,6 +530,41 @@ DeviceInfo *DeviceManager::FindEquivalentDevice(const QStringList &unique_ids) c
 
 }
 
+// The unique ID of a device can be different from the one it was saved with by an older version, which used the same ID for all partitions of a device.
+// So the capacity is compared too, otherwise the settings and songs would be used for another partition.
+DeviceInfo *DeviceManager::FindSavedDeviceByOldId(const DeviceLister *lister, const QString &id, const quint64 capacity) const {
+
+  const QString old_id = lister->OldUniqueId(id);
+  if (old_id.isEmpty()) return nullptr;
+
+  DeviceInfo *device_info = FindDeviceById(old_id);
+  if (!device_info || device_info->database_id_ == -1 || (device_info->size_ != 0 && device_info->size_ != capacity)) return nullptr;
+
+  // The old ID is still used by an attached device.
+  for (const DeviceInfo::Backend &backend : std::as_const(device_info->backends_)) {
+    if (backend.lister_) return nullptr;
+  }
+
+  return device_info;
+
+}
+
+// Finds the device like FindSavedDeviceByOldId(), when it was attached before the saved devices were loaded.
+DeviceInfo *DeviceManager::FindAttachedDeviceByOldId(const QStringList &old_unique_ids, const quint64 capacity) const {
+
+  for (DeviceInfo *device_info : std::as_const(root_->children)) {
+    if (device_info->database_id_ != -1 || (capacity != 0 && device_info->size_ != capacity)) continue;
+    for (const DeviceInfo::Backend &backend : std::as_const(device_info->backends_)) {
+      if (!backend.lister_) continue;
+      const QString old_id = backend.lister_->OldUniqueId(backend.unique_id_);
+      if (!old_id.isEmpty() && old_unique_ids.contains(old_id)) return device_info;
+    }
+  }
+
+  return nullptr;
+
+}
+
 void DeviceManager::PhysicalDeviceAdded(const QString &id) {
 
   DeviceLister *lister = qobject_cast<DeviceLister*>(sender());
@@ -536,6 +574,16 @@ void DeviceManager::PhysicalDeviceAdded(const QString &id) {
 
   // Do we have this device already?
   DeviceInfo *device_info = FindDeviceById(id);
+  if (!device_info) {
+    device_info = FindSavedDeviceByOldId(lister, id, lister->DeviceCapacity(id));
+    if (device_info) {
+      const QString old_id = lister->OldUniqueId(id);
+      for (DeviceInfo::Backend &backend : device_info->backends_) {
+        if (backend.unique_id_ == old_id) backend.unique_id_ = id;
+      }
+      backend_->SetUniqueId(device_info->database_id_, device_info->SaveToDb().unique_id_);
+    }
+  }
   if (device_info) {
     if (device_info->database_id_ != -1) {
       AddBackendsOfSameDevice(device_info, lister->MakeDeviceUrls(id));

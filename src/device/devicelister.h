@@ -60,6 +60,8 @@ class DeviceLister : public QObject {
 
   virtual bool AskForScan(const QString &id) const { Q_UNUSED(id); return true; }
 
+  virtual QString OldUniqueId(const QString &id) const { Q_UNUSED(id); return QString(); }
+
   virtual QString MakeFriendlyName(const QString &id) = 0;
   virtual QList<QUrl> MakeDeviceUrls(const QString &id) = 0;
 

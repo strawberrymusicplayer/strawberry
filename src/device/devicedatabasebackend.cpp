@@ -248,6 +248,21 @@ void DeviceDatabaseBackend::RemoveDevice(const int id) {
 
 }
 
+void DeviceDatabaseBackend::SetUniqueId(const int id, const QString &unique_id) {
+
+  QMutexLocker l(db_->Mutex());
+  QSqlDatabase db(db_->Connect());
+
+  SqlQuery q(db);
+  q.prepare(u"UPDATE devices SET unique_id=:unique_id WHERE ROWID=:id"_s);
+  q.BindValue(u":unique_id"_s, unique_id);
+  q.BindValue(u":id"_s, id);
+  if (!q.Exec()) {
+    db_->ReportErrors(q);
+  }
+
+}
+
 void DeviceDatabaseBackend::SetDeviceOptions(const int id, const QString &friendly_name, const QString &icon_name, const MusicStorage::TranscodeMode mode, const Song::FileType format, const MusicStorage::AlbumCoverOptions &albumcover_options) {
 
   QMutexLocker l(db_->Mutex());

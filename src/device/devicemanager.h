@@ -164,6 +164,8 @@ class DeviceManager : public SimpleTreeModel<DeviceInfo> {
 
   DeviceDatabaseBackend::DeviceList LoadAllDevices();
   void WaitForDevicesLoaded();
+  DeviceInfo *FindSavedDeviceByOldId(const DeviceLister *lister, const QString &id, const quint64 capacity) const;
+  DeviceInfo *FindAttachedDeviceByOldId(const QStringList &old_unique_ids, const quint64 capacity) const;
   void AddBackendsOfSameDevice(DeviceInfo *device_info, const QList<QUrl> &urls);
   void RemoveFromDB(DeviceInfo *device_info, const SharedPtr<ConnectedDevice> connected_device = SharedPtr<ConnectedDevice>());
   void RemoveForgottenDevice(DeviceInfo *device_info);
