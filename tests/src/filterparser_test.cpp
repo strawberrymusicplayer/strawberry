@@ -239,6 +239,28 @@ TEST(FilterParserTest, ClearedRatingIsNotRated) {
 
 }
 
+// Regression test: the value was converted to lower case, which makes two characters of "İ", so it didn't match itself.
+TEST(FilterParserTest, ValueMatchesInAnyCase) {
+
+  for (const QString &filter : {u"İstanbul"_s, u"İSTANBUL"_s, u"title:İstanbul"_s, u"title:=\"İstanbul\""_s}) {
+    SCOPED_TRACE(filter.toStdString());
+    EXPECT_TRUE(Accepts(filter, SongWithTitle(u"İstanbul"_s)));
+    EXPECT_FALSE(Accepts(filter, SongWithTitle(u"Ankara"_s)));
+  }
+  EXPECT_FALSE(Accepts(u"title:!=İstanbul"_s, SongWithTitle(u"İstanbul"_s)));
+  EXPECT_FALSE(Accepts(u"-İstanbul"_s, SongWithTitle(u"İstanbul"_s)));
+
+  for (const QString &filter : {u"ÆRLIG"_s, u"ærlig"_s, u"title:Ærlig"_s, u"TITLE:=ÆRLIG"_s}) {
+    SCOPED_TRACE(filter.toStdString());
+    EXPECT_TRUE(Accepts(filter, SongWithTitle(u"Ærlig"_s)));
+    EXPECT_TRUE(Accepts(filter, SongWithTitle(u"ÆRLIG"_s)));
+  }
+
+  EXPECT_TRUE(Accepts(u"rating:>F0.5"_s, SongWithRating(0.8F)));
+  EXPECT_FALSE(Accepts(u"rating:>F0.9"_s, SongWithRating(0.8F)));
+
+}
+
 TEST(FilterParserTest, HalfStarRating) {
   EXPECT_TRUE(Accepts(u"rating:4.5"_s, SongWithRating(0.9F)));
   EXPECT_FALSE(Accepts(u"rating:4.5"_s, SongWithRating(0.8F)));

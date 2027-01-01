@@ -433,7 +433,8 @@ FilterTree *FilterParser::parseSearchTerm() {
     }
   }
 
-  value = buf_.toLower();
+  // The value is kept as it is, the comparisons ignore the case. In lower case "İ" is two characters, which don't match it.
+  value = buf_;
   buf_.clear();
 
   return createSearchTermTreeNode(column, prefix, value);
