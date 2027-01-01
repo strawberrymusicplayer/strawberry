@@ -58,6 +58,7 @@
 #include "core/treesortfilterproxymodel.h"
 #include "utilities/colorutils.h"
 #include "utilities/modelutils.h"
+#include "utilities/strutils.h"
 #include "organize/organizedialog.h"
 #include "organize/organizeerrordialog.h"
 #include "collection/collectiondirectorymodel.h"
@@ -71,6 +72,10 @@
 
 using namespace Qt::Literals::StringLiterals;
 using std::make_unique;
+
+namespace {
+constexpr char kSongCount[] = QT_TRANSLATE_N_NOOP("DeviceItemDelegate", "%n song(s)");
+}  // namespace
 
 const int DeviceItemDelegate::kIconPadding = 6;
 
@@ -145,8 +150,7 @@ void DeviceItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &op
       case DeviceManager::State::Connected:{
         QVariant song_count = idx.data(DeviceManager::Role_SongCount);
         if (song_count.isValid()) {
-          int count = song_count.toInt();
-          status_text = tr("%1 song%2").arg(count).arg(count == 1 ? ""_L1 : "s"_L1);
+          status_text = Utilities::CountText("DeviceItemDelegate", kSongCount, song_count.toInt(), u"%1 song"_s, u"%1 songs"_s);
         }
         else {
           status_text = idx.data(DeviceManager::Role_MountPath).toString();

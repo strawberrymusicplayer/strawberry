@@ -32,6 +32,8 @@ namespace Utilities {
 QString PrettySize(const quint64 bytes, const QLocale &locale = QLocale());
 QString PrettySize(const QSize size);
 
+QString CountText(const char *context, const char *source_text, const int count, const QString &english_singular, const QString &english_plural);
+
 QString PathWithoutFilenameExtension(const QString &filename);
 QString FiddleFileExtension(const QString &filename, const QString &new_extension);
 

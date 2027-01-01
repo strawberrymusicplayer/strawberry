@@ -39,7 +39,6 @@
 #include <QAction>
 #include <QAbstractTextDocumentLayout>
 #include <QApplication>
-#include <QCoreApplication>
 #include <QMouseEvent>
 #include <QCursor>
 #include <QScrollBar>
@@ -92,15 +91,6 @@ constexpr qint64 kSyncedLyricsMaxUpdateTimeMs = 250;
 constexpr char kSongCount[] = QT_TRANSLATE_N_NOOP("ContextView", "%n song(s)");
 constexpr char kArtistCount[] = QT_TRANSLATE_N_NOOP("ContextView", "%n artist(s)");
 constexpr char kAlbumCount[] = QT_TRANSLATE_N_NOOP("ContextView", "%n album(s)");
-
-QString CountText(const char *source_text, const int count, const QString &english_singular, const QString &english_plural) {
-
-  const QString text = QCoreApplication::translate("ContextView", source_text, nullptr, count);
-  if (text != QString::fromLatin1(source_text).replace("%n"_L1, QString::number(count))) return text;
-
-  return (count == 1 ? english_singular : english_plural).arg(count);
-
-}
 
 }  // namespace
 
@@ -650,11 +640,11 @@ void ContextView::NoSong() {
   textedit_top_->SetText(tr("No song playing"));
 
   QString html;
-  html += CountText(kSongCount, collectionview_->TotalSongs(), u"%1 song"_s, u"%1 songs"_s);
+  html += Utilities::CountText("ContextView", kSongCount, collectionview_->TotalSongs(), u"%1 song"_s, u"%1 songs"_s);
   html += "<br />"_L1;
-  html += CountText(kArtistCount, collectionview_->TotalArtists(), u"%1 artist"_s, u"%1 artists"_s);
+  html += Utilities::CountText("ContextView", kArtistCount, collectionview_->TotalArtists(), u"%1 artist"_s, u"%1 artists"_s);
   html += "<br />"_L1;
-  html += CountText(kAlbumCount, collectionview_->TotalAlbums(), u"%1 album"_s, u"%1 albums"_s);
+  html += Utilities::CountText("ContextView", kAlbumCount, collectionview_->TotalAlbums(), u"%1 album"_s, u"%1 albums"_s);
   html += "<br />"_L1;
 
   label_stop_summary_->setFont(font_normal_);

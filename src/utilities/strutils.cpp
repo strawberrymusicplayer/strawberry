@@ -66,6 +66,17 @@ QString PrettySize(const QSize size) {
   return QString::number(size.width()) + QLatin1Char('x') + QString::number(size.height());
 }
 
+// Returns the translation of a text with a plural form, like "%n song(s)", for the count.
+// When it isn't translated, the English text is used instead, so "1 song" is shown and not "1 song(s)".
+QString CountText(const char *context, const char *source_text, const int count, const QString &english_singular, const QString &english_plural) {
+
+  const QString text = QCoreApplication::translate(context, source_text, nullptr, count);
+  if (text != QString::fromLatin1(source_text).replace("%n"_L1, QString::number(count))) return text;
+
+  return (count == 1 ? english_singular : english_plural).arg(count);
+
+}
+
 QString PathWithoutFilenameExtension(const QString &filename) {
   if (filename.section(u'/', -1, -1).contains(u'.')) return filename.section(u'.', 0, -2);
   return filename;

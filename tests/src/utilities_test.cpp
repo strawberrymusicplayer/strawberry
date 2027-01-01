@@ -50,6 +50,7 @@
 #include <QObject>
 #include <QCoreApplication>
 #include <QEvent>
+#include <QTranslator>
 #include <QBuffer>
 
 #ifdef Q_OS_LINUX
@@ -290,6 +291,37 @@ TEST(UtilitiesTest, PrettySizeUsesLocale) {
 
   EXPECT_EQ(u"4,7 MB"_s, Utilities::PrettySize(4700000, QLocale(QLocale::German, QLocale::Germany)));
   EXPECT_EQ(u"4.7 MB"_s, Utilities::PrettySize(4700000, QLocale(QLocale::English, QLocale::UnitedStates)));
+
+}
+
+TEST(UtilitiesTest, CountTextIsEnglishWithoutTranslation) {
+
+  EXPECT_EQ(u"0 songs"_s, Utilities::CountText("Test", "%n song(s)", 0, u"%1 song"_s, u"%1 songs"_s));
+  EXPECT_EQ(u"1 song"_s, Utilities::CountText("Test", "%n song(s)", 1, u"%1 song"_s, u"%1 songs"_s));
+  EXPECT_EQ(u"5 songs"_s, Utilities::CountText("Test", "%n song(s)", 5, u"%1 song"_s, u"%1 songs"_s));
+
+}
+
+TEST(UtilitiesTest, CountTextUsesPluralOfTranslation) {
+
+  class PluralTranslator : public QTranslator {
+   public:
+    bool isEmpty() const override { return false; }
+    QString translate(const char *context, const char *source_text, const char *disambiguation, int n) const override {
+      Q_UNUSED(disambiguation)
+      if (QLatin1String(context) != "Test"_L1 || QLatin1String(source_text) != "%n song(s)"_L1) return QString();
+      return n == 1 ? u"%n Lied"_s : u"%n Lieder"_s;
+    }
+  };
+
+  PluralTranslator translator;
+  QCoreApplication::installTranslator(&translator);
+  const QString singular = Utilities::CountText("Test", "%n song(s)", 1, u"%1 song"_s, u"%1 songs"_s);
+  const QString plural = Utilities::CountText("Test", "%n song(s)", 5, u"%1 song"_s, u"%1 songs"_s);
+  QCoreApplication::removeTranslator(&translator);
+
+  EXPECT_EQ(u"1 Lied"_s, singular);
+  EXPECT_EQ(u"5 Lieder"_s, plural);
 
 }
 
