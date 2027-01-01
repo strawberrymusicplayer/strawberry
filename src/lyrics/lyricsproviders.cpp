@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -102,7 +102,7 @@ void LyricsProviders::AddProvider(LyricsProvider *provider) {
   {
     QMutexLocker locker(&mutex_);
     lyrics_providers_.insert(provider, provider->name());
-    QObject::connect(provider, &LyricsProvider::destroyed, this, &LyricsProviders::ProviderDestroyed);
+    QObject::connect(provider, &LyricsProvider::destroyed, this, [this, provider]() { RemoveProvider(provider); });
   }
 
   provider->set_order(++NextOrderId);
@@ -130,13 +130,6 @@ void LyricsProviders::RemoveProvider(LyricsProvider *provider) {
   else {
     qLog(Debug) << "Unregistered lyrics provider" << name;
   }
-
-}
-
-void LyricsProviders::ProviderDestroyed() {
-
-  LyricsProvider *provider = static_cast<LyricsProvider*>(sender());
-  RemoveProvider(provider);
 
 }
 

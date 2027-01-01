@@ -354,4 +354,21 @@ TEST_F(LyricsFetcherTest, PunctuationIsIgnoredInScore) {
 
 }
 
+// A provider can be deleted before the other providers.
+TEST_F(LyricsFetcherTest, DeletedProviderIsRemoved) {
+
+  LyricsProviders lyrics_providers;
+  FakeLyricsProvider *first_provider = new FakeLyricsProvider(u"First"_s, Result(u"First lyrics"_s), 0);
+  FakeLyricsProvider *second_provider = new FakeLyricsProvider(u"Second"_s, Result(u"Second lyrics"_s), 0);
+  lyrics_providers.AddProvider(first_provider);
+  lyrics_providers.AddProvider(second_provider);
+
+  delete first_provider;
+  EXPECT_EQ(QList<LyricsProvider*>() << second_provider, lyrics_providers.List());
+
+  delete second_provider;
+  EXPECT_FALSE(lyrics_providers.HasAnyProviders());
+
+}
+
 }  // namespace

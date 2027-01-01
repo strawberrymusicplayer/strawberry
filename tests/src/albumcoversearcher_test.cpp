@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -479,6 +479,24 @@ TEST_F(AlbumCoverSearcherTest, OnlySelectedResultIsReturned) {
       EXPECT_EQ(QSize(300, 300), result.image.size());
     }
   }
+
+}
+
+// A provider can be deleted before the other providers.
+TEST_F(AlbumCoverSearcherTest, DeletedProviderIsRemoved) {
+
+  const SharedPtr<NetworkAccessManager> network = make_shared<NetworkAccessManager>();
+  CoverProviders cover_providers;
+  FakeCoverProvider *first_provider = new FakeCoverProvider(network);
+  FakeCoverProvider *second_provider = new FakeCoverProvider(network);
+  cover_providers.AddProvider(first_provider);
+  cover_providers.AddProvider(second_provider);
+
+  delete first_provider;
+  EXPECT_EQ(QList<CoverProvider*>() << second_provider, cover_providers.List());
+
+  delete second_provider;
+  EXPECT_FALSE(cover_providers.HasAnyProviders());
 
 }
 

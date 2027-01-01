@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -117,7 +117,7 @@ void CoverProviders::AddProvider(CoverProvider *provider) {
   {
     QMutexLocker locker(&mutex_);
     cover_providers_.insert(provider, provider->name());
-    QObject::connect(provider, &CoverProvider::destroyed, this, &CoverProviders::ProviderDestroyed);
+    QObject::connect(provider, &CoverProvider::destroyed, this, [this, provider]() { RemoveProvider(provider); });
     // Increment under the mutex - NextOrderId is a plain static int shared by all registrations.
     provider->set_order(++NextOrderId);
   }
@@ -145,13 +145,6 @@ void CoverProviders::RemoveProvider(CoverProvider *provider) {
   else {
     qLog(Debug) << "Unregistered cover provider" << name;
   }
-
-}
-
-void CoverProviders::ProviderDestroyed() {
-
-  CoverProvider *provider = static_cast<CoverProvider*>(sender());
-  RemoveProvider(provider);
 
 }
 
