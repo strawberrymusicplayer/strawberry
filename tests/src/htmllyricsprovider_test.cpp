@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -66,6 +66,24 @@ TEST_F(HtmlLyricsProviderTest, UnclosedSecondBlock) {
   // An unclosed second block used to be searched again forever when parsing multiple blocks.
   EXPECT_EQ(u"One"_s, Parse(u"<div class=\"lyrics\">One</div><div class=\"lyrics\">Two"_s, true));
   EXPECT_EQ(u"One"_s, Parse(u"<div class=\"lyrics\">One</div><div class=\"lyrics\">Two<div>Three"_s, true));
+
+}
+
+// Regression test: lyrics with more than 6000 characters were dropped, like for long rap songs.
+TEST_F(HtmlLyricsProviderTest, LongLyrics) {
+
+  const QString line = u"This is a line of the lyrics"_s;
+  const QString page = u"<div class=\"lyrics\">%1</div>"_s;
+
+  QString lyrics = line;
+  for (int i = 1; i < 600; ++i) {
+    lyrics += u'\n' + line;
+  }
+  ASSERT_GT(lyrics.size(), 15000);
+  EXPECT_EQ(lyrics, Parse(page.arg(QString(lyrics).replace(u'\n', u"<br>"_s)), false));
+
+  // Text which is far too long is a page which was not parsed correctly.
+  EXPECT_TRUE(Parse(page.arg(QString(line + u"<br>"_s).repeated(5000)), false).isEmpty());
 
 }
 

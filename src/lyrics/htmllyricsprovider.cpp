@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2022-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2022-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -38,6 +38,11 @@
 #include "lyricssearchrequest.h"
 
 using namespace Qt::Literals::StringLiterals;
+
+namespace {
+// Longer text is not lyrics, but a page which was not parsed correctly. Long rap songs can have more than 8000 characters.
+constexpr qsizetype kMaxLyricsLength = 50000;
+}  // namespace
 
 HtmlLyricsProvider::HtmlLyricsProvider(const QString &name, const bool enabled, const QString &start_tag, const QString &end_tag, const QString &lyrics_start, const bool multiple, const SharedPtr<NetworkAccessManager> network, QObject *parent)
     : LyricsProvider(name, enabled, false, false, network, parent),
@@ -184,7 +189,7 @@ QString HtmlLyricsProvider::ParseLyricsFromHTML(const QString &content, const QR
         .replace(regex_newlines_squash, u"\n\n"_s);
   lyrics = lyrics.trimmed();
 
-  if (lyrics.size() > 6000 || lyrics.contains("there are no lyrics to"_L1, Qt::CaseInsensitive)) {
+  if (lyrics.size() > kMaxLyricsLength || lyrics.contains("there are no lyrics to"_L1, Qt::CaseInsensitive)) {
     return QString();
   }
 
