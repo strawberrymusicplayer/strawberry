@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -392,7 +392,7 @@ void CollectionView::Delete() {
     }
   }
   if (songs.isEmpty()) return;
-  if (DeleteConfirmationDialog::warning(files) != QDialogButtonBox::Yes) return;
+  if (DeleteConfirmationDialog::warning(files, this) != QDialogButtonBox::Yes) return;
 
   // Deleting only uses the paths of the files, not the collection directory, the storage of a collection directory can be gone when the dialog was answered, like when it was the only one and it was removed.
   SharedPtr<MusicStorage> storage = make_shared<FilesystemMusicStorage>(backend_->source(), u"/"_s);

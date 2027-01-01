@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -491,7 +491,7 @@ void PlaylistManager::SaveWithUI(const int id, const QString &playlist_name) {
       filename += QLatin1Char('.') + filter_extension;
       fileinfo.setFile(filename);
       // The file dialog only asked about replacing the file it returned.
-      if (fileinfo.exists() && QMessageBox::question(nullptr, tr("Save playlist", "Title of the playlist save dialog."), tr("%1 already exists. Do you want to replace it?").arg(fileinfo.fileName()), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
+      if (fileinfo.exists() && QMessageBox::question(playlist_container_, tr("Save playlist", "Title of the playlist save dialog."), tr("%1 already exists. Do you want to replace it?").arg(fileinfo.fileName()), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
         continue;
       }
     }
@@ -503,14 +503,14 @@ void PlaylistManager::SaveWithUI(const int id, const QString &playlist_name) {
       if (!saved_filter.isEmpty()) last_save_filter = saved_filter;
       break;
     }
-    QMessageBox::warning(nullptr, tr("Unknown playlist extension"), tr("Unknown file extension for playlist."));
+    QMessageBox::warning(playlist_container_, tr("Unknown playlist extension"), tr("Unknown file extension for playlist."));
   }
 
   s.beginGroup(PlaylistSettings::kSettingsGroup);
   PlaylistSettings::PathType path_type = static_cast<PlaylistSettings::PathType>(s.value(PlaylistSettings::kPathType, static_cast<int>(PlaylistSettings::kDefaultPathType)).toInt());
   s.endGroup();
   if (path_type == PlaylistSettings::PathType::Ask_User) {
-    PlaylistSaveOptionsDialog optionsdialog;
+    PlaylistSaveOptionsDialog optionsdialog(playlist_container_);
     optionsdialog.setModal(true);
     if (optionsdialog.exec() != QDialog::Accepted) return;
     path_type = optionsdialog.path_type();
@@ -529,7 +529,7 @@ void PlaylistManager::SaveWithUI(const int id, const QString &playlist_name) {
 // Shows the file dialog for saving a playlist, and returns the file name, or an empty string if it was cancelled.
 QString PlaylistManager::GetSaveFileName(const QString &filename, const QString &filters, QString &selected_filter) const {
 
-  QFileDialog dialog(nullptr, tr("Save playlist", "Title of the playlist save dialog."));
+  QFileDialog dialog(playlist_container_, tr("Save playlist", "Title of the playlist save dialog."));
 #ifdef Q_OS_MACOS
   // The native macOS save dialog ignores the filters, so the playlist format couldn't be selected.
   // The option has to be set before the other properties.
@@ -1101,7 +1101,7 @@ void PlaylistManager::RateCurrentSong2(const int rating) {
 
 void PlaylistManager::SaveAllPlaylists() {
 
-  SavePlaylistsDialog dialog(parser()->file_extensions(PlaylistParser::Type::Save), parser()->default_extension());
+  SavePlaylistsDialog dialog(parser()->file_extensions(PlaylistParser::Type::Save), parser()->default_extension(), playlist_container_);
   if (dialog.exec() != QDialog::Accepted) {
     return;
   }
@@ -1117,7 +1117,7 @@ void PlaylistManager::SaveAllPlaylists() {
   PlaylistSettings::PathType path_type = static_cast<PlaylistSettings::PathType>(s.value(PlaylistSettings::kPathType, static_cast<int>(PlaylistSettings::kDefaultPathType)).toInt());
   s.endGroup();
   if (path_type == PlaylistSettings::PathType::Ask_User) {
-    PlaylistSaveOptionsDialog optionsdialog;
+    PlaylistSaveOptionsDialog optionsdialog(playlist_container_);
     optionsdialog.setModal(true);
     if (optionsdialog.exec() != QDialog::Accepted) return;
     path_type = optionsdialog.path_type();
@@ -1191,7 +1191,7 @@ void PlaylistManager::SaveAllPlaylists() {
   if (!existing_filenames.isEmpty()) {
     const int count = static_cast<int>(existing_filenames.count());
     const QString text = count == 1 ? tr("%1 already exists. Do you want to replace it?").arg(existing_filenames.first()) : tr("%n files already exist. Do you want to replace them?", "", count);
-    QMessageBox message_box(QMessageBox::Question, tr("Save playlists"), text, QMessageBox::Yes | QMessageBox::No);
+    QMessageBox message_box(QMessageBox::Question, tr("Save playlists"), text, QMessageBox::Yes | QMessageBox::No, playlist_container_);
     message_box.setDefaultButton(QMessageBox::No);
     if (count > 1) message_box.setDetailedText(existing_filenames.join(u'\n'));
     if (message_box.exec() != QMessageBox::Yes) return;

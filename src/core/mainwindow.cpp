@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2013-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2013-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -3825,7 +3825,7 @@ void MainWindow::PlaylistDelete() {
   }
   if (selected_songs.isEmpty()) return;
 
-  if (DeleteConfirmationDialog::warning(files) != QDialogButtonBox::Yes) return;
+  if (DeleteConfirmationDialog::warning(files, this) != QDialogButtonBox::Yes) return;
 
   // The confirmed rows which still exist are removed, the song playing can have changed while the confirmation was shown.
   // The rows are only removed if the playlist is still the current playlist, they are removed from the view.

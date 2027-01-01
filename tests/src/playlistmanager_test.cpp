@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -2178,6 +2178,55 @@ TEST_F(PlaylistManagerTest, SavingPlaylistUsesNameWithAmpersand) {
   EXPECT_TRUE(saved_playlist(u"Drum & Bass.xspf"_s).contains(u"<title>Drum &amp; Bass</title>"_s));
 
   Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup));
+
+}
+
+// Regression test: the dialogs for saving playlists had no parent, so they could be shown on another screen, or behind the main window.
+TEST_F(PlaylistManagerTest, DialogsForSavingHaveParent) {
+
+  const QScopeGuard remove_settings = qScopeGuard([]() { Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup)); });
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kLastSavePath, temp_dir_.path());
+    s.setValue(PlaylistSettings::kLastSaveExtension, u"xspf"_s);
+    s.setValue(PlaylistSettings::kLastSaveAllPath, temp_dir_.path());
+    s.setValue(PlaylistSettings::kLastSaveAllExtension, u"xspf"_s);
+    s.setValue(PlaylistSettings::kPathType, static_cast<int>(PlaylistSettings::PathType::Ask_User));
+    s.endGroup();
+  }
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl(u"https://example.com/song"_s));
+  playlist_manager_->New(u"First"_s, SongList() << song);
+  WaitForOpenPlaylistsRestored();
+
+  // Accepts the dialogs, and keeps their class names.
+  QStringList dialogs;
+  QTimer timer;
+  QObject::connect(&timer, &QTimer::timeout, &timer, [this, &dialogs]() {
+    QDialog *dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    if (!dialog) return;
+    dialogs << QLatin1String(dialog->metaObject()->className());
+    EXPECT_EQ(&playlist_container_, dialog->parentWidget()) << dialogs.last().toStdString();
+    if (QMessageBox *message_box = qobject_cast<QMessageBox*>(dialog)) {
+      message_box->button(QMessageBox::Yes)->click();
+    }
+    else {
+      dialog->done(QDialog::Accepted);
+    }
+  });
+  timer.start(10);
+
+  playlist_manager_->SaveWithUI(playlist_manager_->current_id(), u"First"_s);
+  EXPECT_EQ(QStringList() << u"QFileDialog"_s << u"PlaylistSaveOptionsDialog"_s, dialogs);
+  ASSERT_TRUE(QFile::exists(temp_dir_.filePath(u"First.xspf"_s)));
+
+  // The file exists now, so it asks before replacing it.
+  dialogs.clear();
+  playlist_manager_->SaveAllPlaylists();
+  EXPECT_EQ(QStringList() << u"SavePlaylistsDialog"_s << u"PlaylistSaveOptionsDialog"_s << u"QMessageBox"_s, dialogs);
 
 }
 

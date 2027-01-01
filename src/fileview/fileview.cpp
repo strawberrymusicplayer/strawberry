@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -323,7 +323,7 @@ void FileView::Delete(const QStringList &filenames) {
 
   if (filenames.isEmpty()) return;
 
-  if (DeleteConfirmationDialog::warning(filenames) != QDialogButtonBox::Yes) return;
+  if (DeleteConfirmationDialog::warning(filenames, this) != QDialogButtonBox::Yes) return;
 
   DeleteFiles *delete_files = new DeleteFiles(task_manager_, storage_, true);
   QObject::connect(delete_files, &DeleteFiles::Finished, this, &FileView::DeleteFinished);
