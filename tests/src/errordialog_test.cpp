@@ -23,6 +23,9 @@
 #include <QImage>
 #include <QPalette>
 #include <QApplication>
+#include <QDialog>
+#include <QTimer>
+#include <QWindow>
 #include <QScopeGuard>
 #include <QRect>
 #include <QString>
@@ -178,6 +181,52 @@ TEST_F(ErrorDialogTest, BackgroundChangesWithPalette) {
     const QImage image = messages_->grab().toImage();
     EXPECT_EQ(window_color.name().toStdString(), image.pixelColor(image.width() - 2, image.height() - 2).name().toStdString());
   }
+
+}
+
+// Regression test: an error shown while another dialog was modal was shown on top of it, but it was blocked, so it couldn't be closed.
+TEST_F(ErrorDialogTest, CanBeClosedWhileAnotherDialogIsModal) {
+
+  const auto click_close = [this]() {
+    const QPushButton *button = dialog_.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Close);
+    QTest::mouseClick(dialog_.windowHandle(), Qt::LeftButton, Qt::NoModifier, button->mapTo(&dialog_, button->rect().center()));
+  };
+
+  QWidget window;
+  window.show();
+
+  // The error dialog is opened while the other dialog is open, or is open already.
+  for (const bool visible_before : {false, true}) {
+    SCOPED_TRACE(visible_before);
+
+    if (visible_before) {
+      dialog_.ShowMessage(u"First"_s);
+      dialog_.ShowDialog();
+      EXPECT_EQ(Qt::NonModal, dialog_.windowModality());
+    }
+
+    QDialog other_dialog(&window);
+    bool closed = false;
+    bool other_dialog_visible = false;
+    QTimer::singleShot(0, &other_dialog, [this, &click_close, &other_dialog, &closed, &other_dialog_visible]() {
+      dialog_.ShowMessage(u"Second"_s);
+      dialog_.ShowDialog();
+      click_close();
+      closed = !dialog_.isVisible();
+      other_dialog_visible = other_dialog.isVisible() && QApplication::activeModalWidget() == &other_dialog;
+      other_dialog.reject();
+    });
+    other_dialog.exec();
+    EXPECT_TRUE(closed);
+    EXPECT_TRUE(other_dialog_visible);
+    dialog_.close();
+  }
+
+  // It doesn't block the main window the next time.
+  dialog_.ShowMessage(u"Third"_s);
+  dialog_.ShowDialog();
+  EXPECT_EQ(Qt::NonModal, dialog_.windowModality());
+  EXPECT_EQ(nullptr, QApplication::activeModalWidget());
 
 }
 

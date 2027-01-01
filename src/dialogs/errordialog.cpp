@@ -55,11 +55,18 @@ ErrorDialog::~ErrorDialog() {
   delete ui_;
 }
 
+// An application modal dialog blocks all other windows, so the error dialog couldn't be closed, unless it's modal too and shown after it.
+// The dialog is hidden first, since the modality only changes when it's shown again.
 void ErrorDialog::ShowDialog() {
 
   QWidget *active_window = QApplication::activeWindow();
   if (active_window && screen() && active_window->screen() && screen() != active_window->screen()) {
     Utilities::CenterWidgetOnScreen(active_window->screen(), this);
+  }
+  const QWidget *modal_widget = QApplication::activeModalWidget();
+  if (modal_widget && modal_widget != this && modal_widget->windowModality() == Qt::ApplicationModal) {
+    hide();
+    setWindowModality(Qt::ApplicationModal);
   }
   setWindowState((windowState() & ~Qt::WindowMinimized) | Qt::WindowActive);
   show();
@@ -91,6 +98,8 @@ void ErrorDialog::done(const int r) {
   UpdateContent();
 
   QDialog::done(r);
+
+  setWindowModality(Qt::NonModal);
 
 }
 
