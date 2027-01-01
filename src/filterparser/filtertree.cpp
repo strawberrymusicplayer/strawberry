@@ -46,6 +46,8 @@ QVariant FilterTree::DataFromColumn(const FilterColumn filter_column, const Song
       return song.effective_albumsort();
     case FilterColumn::Title:
       return song.PrettyTitle();
+    case FilterColumn::TitleTag:
+      return song.title();
     case FilterColumn::TitleSort:
       return song.effective_titlesort();
     case FilterColumn::Composer:

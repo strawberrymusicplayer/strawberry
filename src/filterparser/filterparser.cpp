@@ -595,6 +595,11 @@ FilterTree *FilterParser::createSearchTermTreeNode(const QString &column, const 
     }
   }
 
+  // The title is the filename for songs without a title, so an empty value is compared with the title tag.
+  if (filter_column == FilterColumn::Title && value.isEmpty() && cmp != nullptr) {
+    return new FilterTreeColumnTerm(FilterColumn::TitleTag, cmp);
+  }
+
   if (filter_column != FilterColumn::Unknown && cmp != nullptr) {
     return new FilterTreeColumnTerm(filter_column, cmp);
   }

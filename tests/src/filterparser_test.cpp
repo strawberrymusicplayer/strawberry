@@ -498,6 +498,29 @@ TEST(FilterParserTest, EqualOperatorWithQuotedValue) {
 
 }
 
+// Regression test: the title of a song without a title is the filename, so "title:=" didn't match songs without a title.
+TEST(FilterParserTest, EmptyTitleMatchesSongWithFilename) {
+
+  Song song_without_title = SongWithTitle(QString());
+  song_without_title.set_basefilename(u"track01.flac"_s);
+  Song song_with_title = SongWithTitle(u"Live"_s);
+  song_with_title.set_basefilename(u"track02.flac"_s);
+
+  for (const QString &filter : {u"title:="_s, u"title:=="_s, u"title:=\"\""_s}) {
+    SCOPED_TRACE(filter.toStdString());
+    EXPECT_TRUE(Accepts(filter, song_without_title));
+    EXPECT_FALSE(Accepts(filter, song_with_title));
+  }
+  EXPECT_FALSE(Accepts(u"-title:="_s, song_without_title));
+  EXPECT_TRUE(Accepts(u"-title:="_s, song_with_title));
+
+  // The filename is still searched for like a title.
+  EXPECT_TRUE(Accepts(u"title:track01"_s, song_without_title));
+  EXPECT_TRUE(Accepts(u"title:=track01.flac"_s, song_without_title));
+  EXPECT_FALSE(Accepts(u"title:track02"_s, song_with_title));
+
+}
+
 // Regression test: "Search for this" in the collection searched the disc, file type and format containers as free text, there were no fields for the disc and the file type.
 TEST(FilterParserTest, DiscAndFileTypeFields) {
 
