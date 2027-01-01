@@ -27,6 +27,7 @@
 #include <QObject>
 #include <QMetaObject>
 #include <QThreadPool>
+#include <QFuture>
 #include <QAbstractItemModel>
 #include <QList>
 #include <QHash>
@@ -147,7 +148,6 @@ class DeviceManager : public SimpleTreeModel<DeviceInfo> {
   void DeviceTaskStarted(const int id);
   void TasksChanged();
   void DeviceSongCountUpdated(const int count);
-  void LoadAllDevices();
   void DeviceConnectFinished(const QString &id, bool success);
   void DeviceCloseFinished(const QString &id);
   void AddDevicesFromDB(const DeviceDatabaseBackend::DeviceList &devices);
@@ -161,6 +161,8 @@ class DeviceManager : public SimpleTreeModel<DeviceInfo> {
 
   DeviceDatabaseBackend::Device InfoToDatabaseDevice(const DeviceInfo &info) const;
 
+  DeviceDatabaseBackend::DeviceList LoadAllDevices();
+  void WaitForDevicesLoaded();
   void AddBackendsOfSameDevice(DeviceInfo *device_info, const QList<QUrl> &urls);
   void RemoveFromDB(DeviceInfo *device_info, const SharedPtr<ConnectedDevice> connected_device = SharedPtr<ConnectedDevice>());
   void RemoveForgottenDevice(DeviceInfo *device_info);
@@ -191,6 +193,8 @@ class DeviceManager : public SimpleTreeModel<DeviceInfo> {
   QMap<int, QPersistentModelIndex> active_tasks_;
 
   QThreadPool thread_pool_;
+  QFuture<DeviceDatabaseBackend::DeviceList> devices_future_;
+  bool devices_loaded_;
 
   QList<QObject*> wait_for_exit_;
 

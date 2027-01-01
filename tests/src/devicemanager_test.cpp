@@ -298,6 +298,17 @@ class DeviceManagerTest : public ::testing::Test {
     return static_cast<int>(backend.GetAllDevices().count());
   }
 
+  // Starts again with the saved device, and attaches it without processing events, so the saved devices are not in the list yet.
+  void AttachDeviceBeforeDevicesAreLoaded() {
+    device_manager_->GetDevice(index_)->backends_.clear();
+    device_manager_ = make_shared<DeviceManager>(task_manager_, database_, tagger_client_, albumcover_loader_);
+    TestLister *lister = new TestLister;
+    lister->urls << QUrl::fromLocalFile(temp_dir_.path());
+    DeviceManagerTestAccess::AddLister(*device_manager_, lister);
+    Q_EMIT lister->DeviceAdded(u"test"_s);
+    index_ = TestDeviceIndex();
+  }
+
   void DeviceCloseFinished() {
     QMetaObject::invokeMethod(&*device_manager_, "DeviceCloseFinished", Qt::DirectConnection, Q_ARG(QString, u"test"_s));
   }
@@ -539,6 +550,42 @@ TEST_F(DeviceManagerTest, SavedDeviceAddedByOtherListerFirstIsListedOnce) {
   Q_EMIT other_lister->DeviceAdded(u"other"_s);
   ASSERT_TRUE(WaitFor([this, other_lister]() { return device_manager_->GetLister(index_) == other_lister; }));
   EXPECT_EQ(device_count, device_manager_->rowCount(QModelIndex()));
+
+}
+
+// Regression test: a saved device which was connected before the saved devices were in the list was added to the database again, and listed twice.
+TEST_F(DeviceManagerTest, SavedDeviceConnectedBeforeDevicesAreLoadedIsNotAddedAgain) {
+
+  ASSERT_EQ(1, DevicesInDatabase());
+  AttachDeviceBeforeDevicesAreLoaded();
+  ASSERT_TRUE(index_.isValid());
+  ASSERT_EQ(-1, device_manager_->GetDatabaseId(index_));
+
+  EXPECT_TRUE(device_manager_->Connect(index_));
+  EXPECT_EQ(1, DevicesInDatabase());
+
+  // The saved devices are not added again when they're reported as loaded.
+  QCoreApplication::sendPostedEvents(&*device_manager_);
+  EXPECT_NE(-1, device_manager_->GetDatabaseId(index_));
+  int test_devices = 0;
+  for (int row = 0; row < device_manager_->rowCount(QModelIndex()); ++row) {
+    if (device_manager_->index(row, 0, QModelIndex()).data(DeviceManager::Role_FriendlyName).toString() == u"Test"_s) ++test_devices;
+  }
+  EXPECT_EQ(1, test_devices);
+
+}
+
+// Regression test: a saved device was taken for a new one, and asked to be connected, before the saved devices were in the list.
+TEST_F(DeviceManagerTest, SavedDeviceConnectedBeforeDevicesAreLoadedDoesNotAsk) {
+
+  AttachDeviceBeforeDevicesAreLoaded();
+  ASSERT_TRUE(index_.isValid());
+  ASSERT_EQ(-1, device_manager_->GetDatabaseId(index_));
+
+  ConnectWhenAsked([]() {});
+  EXPECT_TRUE(device_manager_->data(index_, MusicStorage::Role_StorageForceConnect).value<SharedPtr<MusicStorage>>());
+  EXPECT_FALSE(asked_);
+  EXPECT_EQ(1, DevicesInDatabase());
 
 }
 

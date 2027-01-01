@@ -103,7 +103,8 @@ DeviceManager::DeviceManager(const SharedPtr<TaskManager> task_manager,
       database_(database),
       tagger_client_(tagger_client),
       albumcover_loader_(albumcover_loader),
-      not_connected_overlay_(IconLoader::Load(u"edit-delete"_s)) {
+      not_connected_overlay_(IconLoader::Load(u"edit-delete"_s)),
+      devices_loaded_(false) {
 
   setObjectName(QLatin1String(QObject::metaObject()->className()));
 
@@ -118,7 +119,7 @@ DeviceManager::DeviceManager(const SharedPtr<TaskManager> task_manager,
   QObject::connect(this, &DeviceManager::DevicesLoaded, this, &DeviceManager::AddDevicesFromDB);
 
   // This reads from the database and contents on the database mutex, which can be very slow on startup.
-  (void)QtConcurrent::run(&thread_pool_, &DeviceManager::LoadAllDevices, this);
+  devices_future_ = QtConcurrent::run(&thread_pool_, &DeviceManager::LoadAllDevices, this);
 
   // This proxy model only shows connected devices
   connected_devices_model_ = new DeviceStateFilterModel(this);
@@ -269,7 +270,7 @@ void DeviceManager::DeviceDestroyed() {
 
 }
 
-void DeviceManager::LoadAllDevices() {
+DeviceDatabaseBackend::DeviceList DeviceManager::LoadAllDevices() {
 
   Q_ASSERT(QThread::currentThread() != qApp->thread());
 
@@ -280,9 +281,24 @@ void DeviceManager::LoadAllDevices() {
   // This is done in a concurrent thread so close the unique DB connection.
   backend_->Close();
 
+  return devices;
+
+}
+
+// A device which is connected before the saved devices are in the list would be added to the database again, so they are added now instead of when DevicesLoaded is delivered.
+void DeviceManager::WaitForDevicesLoaded() {
+
+  if (devices_loaded_) return;
+
+  devices_future_.waitForFinished();
+  AddDevicesFromDB(devices_future_.result());
+
 }
 
 void DeviceManager::AddDevicesFromDB(const DeviceDatabaseBackend::DeviceList &devices) {
+
+  if (devices_loaded_) return;
+  devices_loaded_ = true;
 
   for (const DeviceDatabaseBackend::Device &device : devices) {
     const QStringList unique_ids = DeviceInfo::SplitUniqueIds(device.unique_id_);
@@ -391,6 +407,7 @@ QVariant DeviceManager::data(const QModelIndex &idx, int role) const {
     case MusicStorage::Role_StorageForceConnect:
       if (!device_info->BestBackend()) return QVariant();
       if (!device_info->device_) {
+        const_cast<DeviceManager*>(this)->WaitForDevicesLoaded();
         // A device which is not attached has no lister, Connect() doesn't connect it.
         if (device_info->database_id_ == -1 && device_info->BestBackend()->lister_ && !device_info->BestBackend()->lister_->DeviceNeedsMount(device_info->BestBackend()->unique_id_)) {
           if (device_info->BestBackend()->lister_->AskForScan(device_info->BestBackend()->unique_id_)) {
@@ -692,6 +709,8 @@ SharedPtr<ConnectedDevice> DeviceManager::Connect(DeviceInfo *device_info) {
   if (!device_info) {
     return SharedPtr<ConnectedDevice>();
   }
+
+  WaitForDevicesLoaded();
 
   if (device_info->device_) {  // Already connected
     return device_info->device_;
