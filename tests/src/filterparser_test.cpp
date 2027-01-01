@@ -239,6 +239,31 @@ TEST(FilterParserTest, ClearedRatingIsNotRated) {
 
 }
 
+// Regression test: only the equal and not equal operators rounded the rating to half stars, so "rating:>=4" didn't match a rating of 0.78, which is shown with 4 stars and matched by "rating:4".
+TEST(FilterParserTest, RatingIsComparedInHalfStars) {
+
+  for (int song_half_stars = 0; song_half_stars <= 10; ++song_half_stars) {
+    for (const float offset : {-0.02F, 0.0F, 0.02F, 0.04F}) {
+      const float rating = static_cast<float>(song_half_stars) / 10.0F + offset;
+      if (rating > 1.0F) continue;
+      SCOPED_TRACE(rating);
+      const Song song = SongWithRating(rating);
+      for (int half_stars = 0; half_stars <= 10; ++half_stars) {
+        const QString stars = QString::number(half_stars / 2.0);
+        SCOPED_TRACE(stars.toStdString());
+        EXPECT_EQ(song_half_stars == half_stars, Accepts(u"rating:"_s + stars, song));
+        EXPECT_EQ(song_half_stars == half_stars, Accepts(u"rating:="_s + stars, song));
+        EXPECT_EQ(song_half_stars != half_stars, Accepts(u"rating:!="_s + stars, song));
+        EXPECT_EQ(song_half_stars > half_stars, Accepts(u"rating:>"_s + stars, song));
+        EXPECT_EQ(song_half_stars >= half_stars, Accepts(u"rating:>="_s + stars, song));
+        EXPECT_EQ(song_half_stars < half_stars, Accepts(u"rating:<"_s + stars, song));
+        EXPECT_EQ(song_half_stars <= half_stars, Accepts(u"rating:<="_s + stars, song));
+      }
+    }
+  }
+
+}
+
 // Regression test: the value was converted to lower case, which makes two characters of "İ", so it didn't match itself.
 TEST(FilterParserTest, ValueMatchesInAnyCase) {
 
