@@ -997,7 +997,8 @@ void ContextView::UpdateContentsMaximumWidth() {
   if (scrollarea_->style()->styleHint(QStyle::SH_ScrollView_FrameOnlyAroundContents, nullptr, scrollarea_) != 0) {
     scrollbar_width += scrollarea_->style()->pixelMetric(QStyle::PM_ScrollView_ScrollBarSpacing, nullptr, scrollarea_);
   }
-  widget_scrollarea_->setMaximumWidth(std::max(scrollarea_->contentsRect().width() - scrollbar_width, 1));
+  // The contents rect can't be used, in styles with the frame only around the contents it depends on whether the scrollbar is shown.
+  widget_scrollarea_->setMaximumWidth(std::max(scrollarea_->width() - scrollarea_->frameWidth() * 2 - scrollbar_width, 1));
 
 }
 
