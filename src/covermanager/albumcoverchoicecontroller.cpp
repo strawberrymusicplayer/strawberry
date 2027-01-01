@@ -31,6 +31,7 @@
 #include <QtConcurrentRun>
 #include <QFuture>
 #include <QFutureWatcher>
+#include <QThreadPool>
 #include <QScreen>
 #include <QSize>
 #include <QWidget>
@@ -110,8 +111,11 @@ AlbumCoverChoiceController::AlbumCoverChoiceController(QWidget *parent)
       separator2_(nullptr),
       show_cover_(nullptr),
       search_cover_auto_(nullptr),
+      cover_save_thread_pool_(new QThreadPool(this)),
       last_cover_save_id_(0),
       save_embedded_cover_override_(false) {
+
+  cover_save_thread_pool_->setMaxThreadCount(1);
 
   cover_from_file_ = new QAction(IconLoader::Load(u"document-open"_s), tr("Load cover from disk..."), this);
   cover_to_file_ = new QAction(IconLoader::Load(u"document-save"_s), tr("Save cover to disk..."), this);
@@ -1201,12 +1205,13 @@ void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const Song &
 
 // The cover can't be embedded in all the songs of the disc, like copies in another file type or from a CUE sheet, they get a cover file instead, like in the album cover manager.
 // Without a cover, the embedded covers are removed, then nothing is done for these songs.
+// The songs are read in a single thread, so the covers are saved in the order they were chosen, otherwise an older cover can replace a newer one.
 void AlbumCoverChoiceController::SaveCoverEmbeddedToCollectionSongs(const QString &effective_albumartist, const QString &effective_album, const int disc, const QString &cover_filename, const QByteArray &image_data, const QString &mime_type) {
 
   // The cover can be removed while the songs are read.
   const quint64 cover_save_id = NextCoverSaveId();
 
-  QFuture<SongList> future = QtConcurrent::run([collection_backend = collection_backend_, effective_albumartist, effective_album, disc]() {
+  QFuture<SongList> future = QtConcurrent::run(cover_save_thread_pool_, [collection_backend = collection_backend_, effective_albumartist, effective_album, disc]() {
     const SongList songs = collection_backend->GetAlbumDiscSongs(effective_albumartist, effective_album, disc);
     // This is done in a concurrent thread so close the unique DB connection.
     collection_backend->Close();

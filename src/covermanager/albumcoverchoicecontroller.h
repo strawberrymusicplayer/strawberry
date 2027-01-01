@@ -50,6 +50,7 @@
 #include "confirmedcoverfiles.h"
 
 class QFileDialog;
+class QThreadPool;
 class QAction;
 class QActionGroup;
 class QMenu;
@@ -224,6 +225,7 @@ class AlbumCoverChoiceController : public QWidget {
   QList<Song> cover_save_tasks_;
   QHash<Song, bool> cover_save_results_;
   QMutex mutex_cover_save_tasks_;
+  QThreadPool *cover_save_thread_pool_;
   quint64 last_cover_save_id_;
   QHash<QString, quint64> removed_covers_;
 
