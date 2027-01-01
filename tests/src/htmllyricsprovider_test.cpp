@@ -26,6 +26,7 @@
 #include "includes/shared_ptr.h"
 #include "network/networkaccessmanager.h"
 #include "lyrics/azlyricscomlyricsprovider.h"
+#include "lyrics/elyricsnetlyricsprovider.h"
 #include "lyrics/htmllyricsprovider.h"
 #include "lyrics/lyricssearchrequest.h"
 
@@ -123,6 +124,25 @@ TEST_F(HtmlLyricsProviderTest, AzLyricsUrl) {
   EXPECT_EQ(u"https://www.azlyrics.com/lyrics/therapy/nowhere.html"_s, provider.UrlString(u"Therapy?"_s, u"Nowhere"_s));
   EXPECT_EQ(u"https://www.azlyrics.com/lyrics/aha/takeonme.html"_s, provider.UrlString(u"a-ha"_s, u"Take On Me"_s));
   EXPECT_EQ(u"https://www.azlyrics.com/lyrics/hoobastank/thereason.html"_s, provider.UrlString(u"Hoobastank"_s, u"The Reason"_s));
+
+}
+
+// Regression test: the URL had "The" at the start of the artist, which eLyrics.net leaves out, and the wrong folder for artists starting with a digit or an accented letter, so the lyrics were not found.
+TEST_F(HtmlLyricsProviderTest, ElyricsUrl) {
+
+  TestProvider<ElyricsNetLyricsProvider> provider;
+
+  EXPECT_EQ(u"https://www.elyrics.net/read/b/beatles-lyrics/let-it-be-lyrics.html"_s, provider.UrlString(u"The Beatles"_s, u"Let It Be"_s));
+  EXPECT_EQ(u"https://www.elyrics.net/read/b/beatles-lyrics/let-it-be-lyrics.html"_s, provider.UrlString(u"the beatles"_s, u"Let It Be"_s));
+  EXPECT_EQ(u"https://www.elyrics.net/read/0-9/50-cent-lyrics/in-da-club-lyrics.html"_s, provider.UrlString(u"50 Cent"_s, u"In Da Club"_s));
+  EXPECT_EQ(u"https://www.elyrics.net/read/e/edith-piaf-lyrics/milord-lyrics.html"_s, provider.UrlString(u"Édith Piaf"_s, u"Milord"_s));
+  EXPECT_EQ(u"https://www.elyrics.net/read/t/the-lyrics/this-is-the-day-lyrics.html"_s, provider.UrlString(u"The The"_s, u"This Is The Day"_s));
+  // Unlike on AZLyrics, "A" is not left out.
+  EXPECT_EQ(u"https://www.elyrics.net/read/a/a-perfect-circle-lyrics/judith-lyrics.html"_s, provider.UrlString(u"A Perfect Circle"_s, u"Judith"_s));
+  EXPECT_EQ(u"https://www.elyrics.net/read/h/hoobastank-lyrics/the-reason-lyrics.html"_s, provider.UrlString(u"Hoobastank"_s, u"The Reason"_s));
+  EXPECT_EQ(u"https://www.elyrics.net/read/t/therapy_-lyrics/nowhere-lyrics.html"_s, provider.UrlString(u"Therapy?"_s, u"Nowhere"_s));
+  // Must not crash.
+  provider.UrlString(u" "_s, u"Title"_s);
 
 }
 
