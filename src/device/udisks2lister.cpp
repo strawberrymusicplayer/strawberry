@@ -163,36 +163,35 @@ QList<QUrl> Udisks2Lister::MakeDeviceUrls(const QString &id) {
 
 // Unmounting can take minutes, when a lot of data written by other programs is still written to a slow device, or when a password is asked for.
 // So the calls have no timeout, and they don't block the thread, other devices can be added and removed, and Strawberry can be closed in the meantime.
-void Udisks2Lister::UnmountDevice(const QString &id) {
-
-  if (unmounting_ids_.contains(id)) return;
+bool Udisks2Lister::UnmountDevice(const QString &id) {
 
   QString dbus_path;
   QString dbus_drive_path;
   {
     QReadLocker locker(&device_data_lock_);
-    if (!device_data_.contains(id)) return;
+    if (!device_data_.contains(id)) return false;
     const PartitionData data = device_data_.value(id);
     dbus_path = data.dbus_path;
     dbus_drive_path = data.dbus_drive_path;
   }
 
   OrgFreedesktopUDisks2FilesystemInterface filesystem(QLatin1String(kUDisks2Service), dbus_path, QDBusConnection::systemBus());
-  if (!filesystem.isValid()) return;
+  if (!filesystem.isValid()) return false;
 
   filesystem.setTimeout(kNoTimeout);
-  unmounting_ids_.insert(id);
   QDBusPendingCallWatcher *watcher = new QDBusPendingCallWatcher(filesystem.Unmount(QVariantMap()), this);
   QObject::connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, id, dbus_drive_path](QDBusPendingCallWatcher *finished_watcher) {
     finished_watcher->deleteLater();
     UnmountFinished(id, dbus_drive_path, finished_watcher->error());
   });
 
+  return true;
+
 }
 
 void Udisks2Lister::UnmountFinished(const QString &id, const QString &dbus_drive_path, const QDBusError &error) {
 
-  unmounting_ids_.remove(id);
+  DeviceUnmountFinished(id);
 
   if (error.isValid()) {
     qLog(Warning) << "Failed to unmount " << id << ": " << error;

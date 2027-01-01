@@ -1073,27 +1073,29 @@ void MacOsDeviceLister::UnmountDeviceAsync(const QString &serial) {
 
 }
 
-void MacOsDeviceLister::UnmountDevice(const QString &serial) {
+bool MacOsDeviceLister::UnmountDevice(const QString &serial) {
 
 #ifdef HAVE_MTP
-  if (IsMTPSerial(serial)) return;
+  if (IsMTPSerial(serial)) return false;
 #endif
 
   const QString bsd_name = BSDName(serial);
   if (bsd_name.isEmpty()) {
     qLog(Warning) << "Cannot unmount unknown device" << serial;
-    return;
+    return false;
   }
 
   ScopedCFTypeRef<DADiskRef> disk(DADiskCreateFromBSDName(kCFAllocatorDefault, loop_session_, bsd_name.toLatin1().constData()));
   if (!disk) {
     qLog(Warning) << "Cannot unmount" << serial << bsd_name;
     Q_EMIT DeviceUnmountFailed(serial, QString());
-    return;
+    return false;
   }
 
   // All volumes of a CD must be unmounted to eject it, a CD with audio and data has more than one.
   DADiskUnmount(disk, IsCDDevice(serial) ? kDADiskUnmountOptionWhole : kDADiskUnmountOptionDefault, &DiskUnmountCallback, this);
+
+  return true;
 
 }
 

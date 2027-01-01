@@ -85,7 +85,7 @@ class MacOsDeviceLister : public DeviceLister {
   void UnmountDeviceAsync(const QString &id);
 
  public Q_SLOTS:
-  void UnmountDevice(const QString &id);
+  bool UnmountDevice(const QString &id);
   void ShutDown();
 
  private:

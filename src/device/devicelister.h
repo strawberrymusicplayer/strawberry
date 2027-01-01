@@ -27,6 +27,8 @@
 #include <QtGlobal>
 #include <QObject>
 #include <QList>
+#include <QMutex>
+#include <QSet>
 #include <QMetaType>
 #include <QVariantList>
 #include <QVariantMap>
@@ -69,6 +71,7 @@ class DeviceLister : public QObject {
   virtual int MountDeviceAsync(const QString &id);
 
   virtual void UnmountDeviceAsync(const QString &id);
+  bool IsUnmountingDevice(const QString &id);
 
   virtual bool CopyMusic() { return true; }
 
@@ -76,7 +79,7 @@ class DeviceLister : public QObject {
   virtual void UpdateDeviceFreeSpace(const QString &id) = 0;
   virtual void ShutDown() {}
   virtual void MountDevice(const QString &id, const int request_id);
-  virtual void UnmountDevice(const QString &id) { Q_UNUSED(id); }
+  virtual bool UnmountDevice(const QString &id) { Q_UNUSED(id); return false; }
   virtual void Exit();
 
  Q_SIGNALS:
@@ -90,6 +93,7 @@ class DeviceLister : public QObject {
 
  protected:
   virtual bool Init() = 0;
+  void DeviceUnmountFinished(const QString &id);
   static QUrl MakeUrlFromLocalPath(const QString &path, const bool is_ipod);
   static bool IsIpod(const QString &path);
 
@@ -105,6 +109,9 @@ class DeviceLister : public QObject {
   void ThreadStarted();
 
  private:
+  QMutex mutex_unmounting_ids_;
+  QSet<QString> unmounting_ids_;
+
   Q_DISABLE_COPY(DeviceLister)
 };
 

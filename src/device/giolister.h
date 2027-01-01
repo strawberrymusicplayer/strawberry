@@ -70,7 +70,7 @@ class GioLister : public DeviceLister {
 
  public Q_SLOTS:
   void MountDevice(const QString &id, const int request_id) override;
-  void UnmountDevice(const QString &id) override;
+  bool UnmountDevice(const QString &id) override;
   void UpdateDeviceFreeSpace(const QString &id) override;
 
  protected:

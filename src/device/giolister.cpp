@@ -737,7 +737,10 @@ QString GioLister::FindUniqueIdByVolume(GVolume *volume) const {
 void GioLister::UnmountFinished(const QString &error, DeviceRequest *device_request) {
 
   const ScopedPtr<DeviceRequest> request(device_request);
-  if (request->lister && !error.isEmpty()) {
+  if (!request->lister) return;
+
+  request->lister->DeviceUnmountFinished(request->id);
+  if (!error.isEmpty()) {
     Q_EMIT request->lister->DeviceUnmountFailed(request->id, error);
   }
 
@@ -832,14 +835,14 @@ bool GioLister::CanUnmountDevice(const QString &id) {
 }
 
 // A device which isn't mounted is only ejected.
-void GioLister::UnmountDevice(const QString &id) {
+bool GioLister::UnmountDevice(const QString &id) {
 
   QMutexLocker l(&mutex_);
-  if (!devices_.contains(id) || devices_.value(id).volume_root_uri.startsWith("mtp://"_L1)) return;
+  if (!devices_.contains(id) || devices_.value(id).volume_root_uri.startsWith("mtp://"_L1)) return false;
 
   const DeviceInfo device_info = devices_.value(id);
 
-  if (!device_info.volume_ptr) return;
+  if (!device_info.volume_ptr) return false;
 
   const ScopedGObject<GVolume> volume_ptr = device_info.volume_ptr;
   const ScopedGObject<GMount> mount_ptr = device_info.mount_ptr;
@@ -855,8 +858,11 @@ void GioLister::UnmountDevice(const QString &id) {
       g_mount_unmount_with_operation(mount_ptr, G_MOUNT_UNMOUNT_NONE, nullptr, nullptr, MountUnmountFinished, new DeviceRequest(request));
     }
     else if (request.lister) {
+      request.lister->DeviceUnmountFinished(request.id);
       Q_EMIT request.lister->DeviceUnmountFailed(request.id, QString());
     }
   }, Qt::QueuedConnection);
+
+  return true;
 
 }

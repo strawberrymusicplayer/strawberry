@@ -681,13 +681,13 @@ void Win32DeviceLister::UpdateDeviceFreeSpace(const QString &id) {
 
 }
 
-void Win32DeviceLister::UnmountDevice(const QString &id) {
+bool Win32DeviceLister::UnmountDevice(const QString &id) {
 
   QString volume_name;
   QString root_path;
   {
     QReadLocker locker(&device_data_lock_);
-    if (!device_data_.contains(id)) return;
+    if (!device_data_.contains(id)) return false;
     const DeviceData &device_data = device_data_.value(id);
     volume_name = device_data.volume_name;
     root_path = device_data.root_path;
@@ -701,6 +701,8 @@ void Win32DeviceLister::UnmountDevice(const QString &id) {
   else {
     Q_EMIT DeviceUnmountFailed(id, QString());
   }
+
+  return false;
 
 }
 

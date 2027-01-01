@@ -52,7 +52,7 @@ class CDDALister : public DeviceLister {
   bool AskForScan(const QString &id) const override;
   QString MakeFriendlyName(const QString &id) override;
   QList<QUrl> MakeDeviceUrls(const QString &id) override;
-  void UnmountDevice(const QString &id) override;
+  bool UnmountDevice(const QString &id) override;
   void UpdateDeviceFreeSpace(const QString &id) override;
   bool Init() override;
   bool CopyMusic() override { return false; }

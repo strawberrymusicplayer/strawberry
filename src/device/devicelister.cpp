@@ -28,6 +28,7 @@
 #include <utility>
 
 #include <QThread>
+#include <QMutex>
 #include <QDir>
 #include <QFile>
 #include <QByteArray>
@@ -106,8 +107,34 @@ int DeviceLister::MountDeviceAsync(const QString &id) {
 }
 
 // Do whatever needs to be done to safely remove the device.
+// UnmountDevice() returns true when unmounting continues after it returns, then the lister calls DeviceUnmountFinished() when it's done.
+// The request is ignored when the device is already being unmounted.
 void DeviceLister::UnmountDeviceAsync(const QString &id) {
-  QMetaObject::invokeMethod(this, "UnmountDevice", Qt::QueuedConnection, Q_ARG(QString, id));
+
+  {
+    QMutexLocker l(&mutex_unmounting_ids_);
+    if (unmounting_ids_.contains(id)) return;
+    unmounting_ids_.insert(id);
+  }
+
+  QMetaObject::invokeMethod(this, [this, id]() {
+    if (!UnmountDevice(id)) DeviceUnmountFinished(id);
+  }, Qt::QueuedConnection);
+
+}
+
+bool DeviceLister::IsUnmountingDevice(const QString &id) {
+
+  QMutexLocker l(&mutex_unmounting_ids_);
+  return unmounting_ids_.contains(id);
+
+}
+
+void DeviceLister::DeviceUnmountFinished(const QString &id) {
+
+  QMutexLocker l(&mutex_unmounting_ids_);
+  unmounting_ids_.remove(id);
+
 }
 
 void DeviceLister::MountDevice(const QString &id, const int request_id) {

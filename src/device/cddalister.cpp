@@ -129,8 +129,12 @@ QList<QUrl> CDDALister::MakeDeviceUrls(const QString &id) {
   return QList<QUrl>() << Utilities::CDDAUrlFromDevice(id);
 }
 
-void CDDALister::UnmountDevice(const QString &id) {
+bool CDDALister::UnmountDevice(const QString &id) {
+
   cdio_eject_media_drive(id.toLocal8Bit().constData());
+
+  return false;
+
 }
 
 void CDDALister::UpdateDeviceFreeSpace(const QString &id) {

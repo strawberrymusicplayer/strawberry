@@ -781,8 +781,8 @@ SharedPtr<ConnectedDevice> DeviceManager::Connect(DeviceInfo *device_info) {
     return device_info->device_;
   }
 
-  if (UnmountPending(device_info)) {  // Still used after it was closed to unmount it
-    qLog(Info) << "Not connecting" << device_info->friendly_name_ << "it is unmounted when it is no longer used";
+  if (UnmountPending(device_info)) {
+    qLog(Info) << "Not connecting" << device_info->friendly_name_ << "it is being unmounted";
     return SharedPtr<ConnectedDevice>();
   }
 
@@ -856,7 +856,7 @@ SharedPtr<ConnectedDevice> DeviceManager::Connect(DeviceInfo *device_info) {
     // The device can also have been connected or disconnected meanwhile.
     if (device_info->device_) return device_info->device_;
     if (!device_info->BestBackend() || !device_info->BestBackend()->lister_) return SharedPtr<ConnectedDevice>();
-    // Or closed to unmount it, while it is still used.
+    // Or closed to unmount it.
     if (UnmountPending(device_info)) return SharedPtr<ConnectedDevice>();
   }
 
@@ -1024,7 +1024,12 @@ void DeviceManager::DeviceCloseFinished(const QString &id) {
 
 }
 
+// The device is either closed to unmount it and still used, or it's being unmounted by its lister, which can take a while.
 bool DeviceManager::UnmountPending(const DeviceInfo *device_info) const {
+
+  if (std::any_of(device_info->backends_.cbegin(), device_info->backends_.cend(), [](const DeviceInfo::Backend &backend) { return backend.lister_ && backend.lister_->IsUnmountingDevice(backend.unique_id_); })) {
+    return true;
+  }
 
   return std::any_of(pending_unmounts_.cbegin(), pending_unmounts_.cend(), [device_info](const PendingUnmount &pending_unmount) {
     return std::any_of(device_info->backends_.cbegin(), device_info->backends_.cend(), [&pending_unmount](const DeviceInfo::Backend &backend) {
@@ -1267,7 +1272,7 @@ void DeviceManager::Unmount(const QModelIndex &idx) {
     device_info->unmount_ = true;
     Disconnect(device_info, idx);
   }
-  // The device is already unmounted when it is no longer used.
+  // The device is already being unmounted.
   else if (UnmountPending(device_info)) {
     return;
   }

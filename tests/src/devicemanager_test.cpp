@@ -142,12 +142,18 @@ class TestLister : public DeviceLister {
     return 0;
   }
   void UpdateDeviceFreeSpace(const QString &id) override { Q_UNUSED(id) }
-  void UnmountDevice(const QString &id) override { unmounted_ids << id; }
+  bool UnmountDevice(const QString &id) override {
+    unmounted_ids << id;
+    return unmount_is_slow;
+  }
+
+  using DeviceLister::DeviceUnmountFinished;
 
   QString OldUniqueId(const QString &id) const override { return id.contains(u'/') ? id.section(u'/', 0, 0) : QString(); }
 
   quint64 capacity = 0;
   std::atomic<int> connect_requests = 0;
+  bool unmount_is_slow = false;
   QStringList unmounted_ids;
   QStringList unmounted_volumes;
   QStringList mounted_ids;
@@ -170,9 +176,10 @@ struct ListerEvents {
 class EventsLister : public TestLister {
  public:
   explicit EventsLister(const SharedPtr<ListerEvents> &lister_events) : lister_events_(lister_events) {}
-  void UnmountDevice(const QString &id) override {
+  bool UnmountDevice(const QString &id) override {
     QMutexLocker l(&lister_events_->mutex);
     lister_events_->events << u"unmount "_s + id;
+    return false;
   }
   void ShutDown() override {
     QMutexLocker l(&lister_events_->mutex);
@@ -936,6 +943,38 @@ TEST_F(DeviceManagerTest, DeviceInUseIsNotConnectedAgainBeforeUnmounting) {
   const int connect_requests_unmounted = lister_.connect_requests;
   device_manager_->Connect(index_);
   EXPECT_EQ(connect_requests_unmounted + 1, lister_.connect_requests);
+
+}
+
+// Regression test: the device could be connected again while it was being unmounted by the lister.
+TEST_F(DeviceManagerTest, DeviceIsNotConnectedWhileItIsUnmounted) {
+
+  TestLister *lister = new TestLister;
+  lister->unmount_is_slow = true;
+  DeviceManagerTestAccess::AddLister(*device_manager_, lister);
+  Q_EMIT lister->DeviceAdded(u"slow"_s);
+  const QPersistentModelIndex slow_index = DeviceIndex(u"slow"_s);
+  ASSERT_TRUE(slow_index.isValid());
+
+  // It's also not connected before the lister has started to unmount it.
+  device_manager_->Unmount(slow_index);
+  const int connect_requests = lister->connect_requests;
+  EXPECT_FALSE(device_manager_->Connect(slow_index));
+  ASSERT_TRUE(WaitFor([lister]() { return !lister->unmounted_ids.isEmpty(); }));
+  EXPECT_FALSE(device_manager_->Connect(slow_index));
+  EXPECT_EQ(connect_requests, lister->connect_requests);
+
+  // It's only unmounted once.
+  device_manager_->Unmount(slow_index);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(QStringList() << u"slow"_s, lister->unmounted_ids);
+
+  // It can be connected and unmounted again when unmounting it failed.
+  lister->DeviceUnmountFinished(u"slow"_s);
+  device_manager_->Connect(slow_index);
+  EXPECT_EQ(connect_requests + 1, lister->connect_requests);
+  device_manager_->Unmount(slow_index);
+  EXPECT_TRUE(WaitFor([lister]() { return lister->unmounted_ids.count() == 2; }));
 
 }
 

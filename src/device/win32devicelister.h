@@ -57,7 +57,7 @@ class Win32DeviceLister : public DeviceLister {
   QList<QUrl> MakeDeviceUrls(const QString &id) override;
 
  public Q_SLOTS:
-  void UnmountDevice(const QString &id) override;
+  bool UnmountDevice(const QString &id) override;
   void UpdateDeviceFreeSpace(const QString &id) override;
   void ShutDown() override;
 

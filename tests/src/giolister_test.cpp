@@ -551,7 +551,9 @@ TEST_F(GioListerTest, UnmountedDeviceIsEjected) {
   EXPECT_TRUE(lister.CanUnmountDevice(unmounted_id));
 
   lister.UnmountDeviceAsync(unmounted_id);
+  EXPECT_TRUE(lister.IsUnmountingDevice(unmounted_id));
   EXPECT_TRUE(WaitFor([]() { return WasCalled(u"volume_eject_finish"_s); }));
+  EXPECT_TRUE(WaitFor([&lister, &unmounted_id]() { return !lister.IsUnmountingDevice(unmounted_id); }));
   QCoreApplication::processEvents();
   EXPECT_EQ(QStringList(), errors);
 
@@ -560,6 +562,7 @@ TEST_F(GioListerTest, UnmountedDeviceIsEjected) {
   lister.UnmountDeviceAsync(unmounted_id);
   EXPECT_TRUE(WaitFor([&errors]() { return !errors.isEmpty(); }));
   EXPECT_EQ(QStringList() << unmounted_id + u"|Device is busy"_s, errors);
+  EXPECT_FALSE(lister.IsUnmountingDevice(unmounted_id));
 
   lister.StopThread();
 

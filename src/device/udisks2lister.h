@@ -29,7 +29,6 @@
 #include <QMutex>
 #include <QList>
 #include <QMap>
-#include <QSet>
 #include <QReadWriteLock>
 #include <QString>
 #include <QStringList>
@@ -69,7 +68,7 @@ class Udisks2Lister : public DeviceLister {
   QList<QUrl> MakeDeviceUrls(const QString &id) override;
 
  public Q_SLOTS:
-  void UnmountDevice(const QString &id) override;
+  bool UnmountDevice(const QString &id) override;
   void UpdateDeviceFreeSpace(const QString &id) override;
 
  protected:
@@ -127,7 +126,6 @@ class Udisks2Lister : public DeviceLister {
 
   QReadWriteLock device_data_lock_;
   QMap<QString, PartitionData> device_data_;
-  QSet<QString> unmounting_ids_;
 
  private:
   ScopedPtr<OrgFreedesktopDBusObjectManagerInterface> udisks2_interface_;
