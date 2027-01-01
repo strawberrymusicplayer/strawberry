@@ -339,6 +339,11 @@ endif()
 if(HAVE_MTP)
   add_test_file(src/songmtp_test.cpp false)
   target_link_libraries(songmtp_test PRIVATE PkgConfig::LIBMTP)
+  # The test replaces functions of libmtp.
+  if(LINUX)
+    add_test_file(src/mtpdevice_test.cpp true)
+    target_link_libraries(mtpdevice_test PRIVATE PkgConfig::LIBMTP)
+  endif()
 endif()
 
 if(HAVE_GPOD)

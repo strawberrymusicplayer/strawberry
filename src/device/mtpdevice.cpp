@@ -29,6 +29,7 @@
 #include <QThread>
 #include <QMutex>
 #include <QFile>
+#include <QFileInfo>
 #include <QByteArray>
 #include <QList>
 #include <QString>
@@ -200,6 +201,8 @@ bool MtpDevice::CopyToStorage(const CopyJob &job, QString &error_text) {
     return false;
   }
   job.metadata_.ToMTP(&*track);
+  // libmtp only sends this many bytes, and the file can have changed since its size was read, then the track would be cut off.
+  track->filesize = static_cast<uint64_t>(QFileInfo(job.source_).size());
 
   // Send the file
   int ret = LIBMTP_Send_Track_From_File(connection_->device(), job.source_.toUtf8().constData(), &*track, ProgressCallback, &job);
