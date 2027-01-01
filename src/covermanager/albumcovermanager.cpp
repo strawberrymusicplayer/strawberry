@@ -32,7 +32,6 @@
 #include <QWidget>
 #include <QScreen>
 #include <QListWidgetItem>
-#include <QFileInfo>
 #include <QFile>
 #include <QSet>
 #include <QHash>
@@ -519,6 +518,8 @@ void AlbumCoverManager::ListAlbums(QListWidgetItem *current) {
 
     AlbumItem *album_item = new AlbumItem(icon_nocover_item_, current->type() == Specific_Artist ? album_name : artist_album_name, ui_->albums);
     album_item->setData(Role_AlbumArtist, album_info.album_artist);
+    album_item->setData(Role_CoverAlbumArtist, album_info.cover_albumartist);
+    album_item->setData(Role_Compilation, album_info.compilation);
     album_item->setData(Role_Album, album_info.album);
     album_item->setData(Role_Disc, album_info.disc);
     album_item->setData(Role_Filetype, QVariant::fromValue(album_info.filetype));
@@ -965,6 +966,7 @@ Song AlbumCoverManager::GetFirstSelectedAsSong() {
   return context_menu_items_.isEmpty() ? Song() : AlbumItemAsSong(context_menu_items_.value(0));
 }
 
+// Compilations are listed without an album artist, but the song has it, so the cover is saved with the same filename as the songs of the compilation use.
 Song AlbumCoverManager::AlbumItemAsSong(AlbumItem *album_item) {
 
   Song result(Song::Source::Collection);
@@ -979,7 +981,8 @@ Song AlbumCoverManager::AlbumItemAsSong(AlbumItem *album_item) {
   }
 
   result.set_artist(album_item->data(Role_AlbumArtist).toString());
-  result.set_albumartist(album_item->data(Role_AlbumArtist).toString());
+  result.set_compilation(album_item->data(Role_Compilation).toBool());
+  result.set_albumartist(result.compilation() ? album_item->data(Role_CoverAlbumArtist).toString() : artist_name);
   result.set_album(album_item->data(Role_Album).toString());
   result.set_disc(album_item->data(Role_Disc).toInt());
 
@@ -1400,28 +1403,23 @@ void AlbumCoverManager::LoadSelectedToPlaylist() {
 
 void AlbumCoverManager::SaveAndSetCover(AlbumItem *album_item, const AlbumCoverImageResult &result) {
 
-  const QList<QUrl> &urls = album_item->urls;
-
   if (SaveEmbeddedCover(album_item)) {
     // The cover is embedded from the cover file or from the image data.
     const bool art_embedded = (result.cover_url.isValid() && result.cover_url.isLocalFile()) || !result.image_data.isEmpty();
     SaveEmbeddedCoverToFiles(album_item, SaveTagCoverData(result.cover_url.isValid() ? result.cover_url.toLocalFile() : QString(), result.image_data, result.mime_type), art_embedded);
   }
   else {
-    const QString albumartist = album_item->data(Role_AlbumArtist).toString();
-    const QString album = album_item->data(Role_Album).toString();
-    const int disc = album_item->data(Role_Disc).toInt();
+    Song song = AlbumItemAsSong(album_item);
     QUrl cover_url;
     if (!result.cover_url.isEmpty() && result.cover_url.isValid() && result.cover_url.isLocalFile()) {
       cover_url = result.cover_url;
     }
     else if (!result.image_data.isEmpty() || !result.image.isNull()) {
-      cover_url = album_cover_choice_controller_->SaveCoverToFileAutomatic(Song::Source::Collection, albumartist, album, disc, QString(), QFileInfo(urls.first().toLocalFile()).path(), result, false);
+      cover_url = album_cover_choice_controller_->SaveCoverToFileAutomatic(song, result);
     }
 
     if (cover_url.isEmpty()) return;
 
-    Song song = AlbumItemAsSong(album_item);
     StopUsingEmbeddedCover(album_item, song);
 
     // Save the image in the database, and show it for the current song

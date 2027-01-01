@@ -308,6 +308,42 @@ TEST(SongTest, InitArtManualFindsCoverOfCompilation) {
 
 }
 
+// The album cover manager saved the covers of compilations without the album artist before, such a cover is still found, but the cover saved with the album artist is preferred.
+TEST(SongTest, InitArtManualFindsCoverOfCompilationSavedWithoutAlbumArtist) {
+
+  const QString image_cache_dir = Song::ImageCacheDir(Song::Source::Collection);
+  ASSERT_TRUE(QDir().mkpath(image_cache_dir));
+
+  const auto cover_path = [&image_cache_dir](const QString &artist) -> QString {
+    return image_cache_dir + u"/"_s + QString::fromLatin1(CoverUtils::Sha1CoverHash(artist, u"Old Compilation Album"_s, -1).toHex()) + u".jpg"_s;
+  };
+
+  const auto art_manual = [](const bool compilation) {
+    Song song(Song::Source::Collection);
+    song.set_artist(u"Artist"_s);
+    song.set_albumartist(u"Various Artists"_s);
+    song.set_album(u"Old Compilation Album"_s);
+    song.set_compilation(compilation);
+    song.InitArtManual();
+    return song.art_manual();
+  };
+
+  QFile old_file(cover_path(QString()));
+  ASSERT_TRUE(old_file.open(QIODevice::WriteOnly));
+  old_file.close();
+  EXPECT_EQ(QUrl::fromLocalFile(cover_path(QString())), art_manual(true));
+  EXPECT_TRUE(art_manual(false).isEmpty());
+
+  QFile new_file(cover_path(u"Various Artists"_s));
+  ASSERT_TRUE(new_file.open(QIODevice::WriteOnly));
+  new_file.close();
+  EXPECT_EQ(QUrl::fromLocalFile(cover_path(u"Various Artists"_s)), art_manual(true));
+
+  EXPECT_TRUE(old_file.remove());
+  EXPECT_TRUE(new_file.remove());
+
+}
+
 // The cover in the cache can have been replaced by the embedded cover.
 TEST(SongTest, InitArtManualKeepsEmbeddedCover) {
 

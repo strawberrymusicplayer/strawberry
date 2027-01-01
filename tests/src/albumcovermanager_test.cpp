@@ -79,6 +79,7 @@
 #include "tagger/taggerreply.h"
 #include "tagger/taggerresult.h"
 #include "utilities/coveroptions.h"
+#include "utilities/coverutils.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
 #include "covermanager/albumcoverloader.h"
@@ -2660,6 +2661,63 @@ TEST_F(AlbumCoverManagerTest, EmbeddedCoverReplacesManualCoverInList) {
     FinishEmbeddedCoverSave(id, urls.first(), first_saved);
     FinishEmbeddedCoverSave(id, urls.last(), true);
     EXPECT_EQ(first_saved ? QUrl() : cover_url, album_item->data(kRoleArtManual).toUrl());
+  }
+
+}
+
+// Regression test: compilations are listed without an album artist, so their covers were saved in the cache with another filename than the songs of the compilation use.
+// A song added later didn't get the cover, and fetching the missing covers replaced it.
+TEST_F(AlbumCoverManagerTest, CoverOfCompilationIsSavedWithAlbumArtist) {
+
+  enum class SaveMethod {
+    Choose,
+    Fetch
+  };
+
+  // The cover files are saved in the image cache, which is only redirected for the tests on Linux and BSD, keep them out of the users own cache on Windows and macOS.
+  QStandardPaths::setTestModeEnabled(true);
+  collection_backend_->AddDirectory(u"/music"_s);
+
+  for (const SaveMethod save_method : {SaveMethod::Choose, SaveMethod::Fetch}) {
+    SCOPED_TRACE(save_method == SaveMethod::Choose ? "Choose" : "Fetch");
+
+    const QString album = save_method == SaveMethod::Choose ? u"Chosen Compilation"_s : u"Fetched Compilation"_s;
+    const QUrl url = QUrl::fromLocalFile(u"/music/"_s + album + u".flac"_s);
+    Song song(Song::Source::Collection);
+    song.Init(u"Title"_s, u"Artist"_s, album, 1'000'000'000LL);
+    song.set_albumartist(u"Various Artists"_s);
+    song.set_compilation(true);
+    song.set_url(url);
+    song.set_filetype(Song::FileType::FLAC);
+    song.set_directory_id(1);
+    song.set_mtime(1);
+    song.set_ctime(1);
+    song.set_filesize(1);
+    collection_backend_->AddOrUpdateSongs(SongList() << song);
+
+    SelectVariousArtists();
+    QListWidget *albums = cover_manager_->findChild<QListWidget*>(u"albums"_s);
+    AlbumItem *album_item = nullptr;
+    for (int i = 0; i < albums->count(); ++i) {
+      if (albums->item(i)->data(kRoleAlbum).toString() == album) album_item = static_cast<AlbumItem*>(albums->item(i));
+    }
+    ASSERT_TRUE(album_item);
+
+    if (save_method == SaveMethod::Choose) {
+      SetContextMenuItems(QList<QListWidgetItem*>() << album_item);
+      SaveImageToAlbums(JpegCover());
+    }
+    else {
+      SaveFetchedCover(album_item, JpegCover());
+    }
+
+    const QUrl cover_url = album_item->data(kRoleArtManual).toUrl();
+    ASSERT_TRUE(QFile::exists(cover_url.toLocalFile())) << cover_url.toString().toStdString();
+    const QScopeGuard remove_cover([&cover_url]() { QFile::remove(cover_url.toLocalFile()); });
+    EXPECT_EQ(QString::fromLatin1(CoverUtils::Sha1CoverHash(u"Various Artists"_s, album, -1).toHex()) + u".jpg"_s, cover_url.fileName());
+
+    // The cover is still set for the songs of the compilation.
+    EXPECT_TRUE(QTest::qWaitFor([this, &url, &cover_url]() { return collection_backend_->GetSongByUrl(url).art_manual() == cover_url; }, 10000));
   }
 
 }

@@ -133,7 +133,9 @@ class AlbumCoverManager : public QMainWindow {
     Role_CuePath,
     Role_ImageData,
     Role_Image,
-    Role_CoverLoaded
+    Role_CoverLoaded,
+    Role_CoverAlbumArtist,
+    Role_Compilation
   };
 
   enum class HideCovers {

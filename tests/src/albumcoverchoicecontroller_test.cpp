@@ -2116,6 +2116,7 @@ TEST_F(AlbumCoverChoiceControllerTest, DeletingEmbeddedCoverDeletesReplacedCover
   enum class Album {
     Artist,
     Compilation,
+    CompilationWithoutAlbumArtistInFilename,
     CoverUsedByOtherFile
   };
 
@@ -2125,13 +2126,14 @@ TEST_F(AlbumCoverChoiceControllerTest, DeletingEmbeddedCoverDeletesReplacedCover
   const QString image_cache_dir = Song::ImageCacheDir(Song::Source::Collection);
   ASSERT_TRUE(QDir().mkpath(image_cache_dir));
 
-  for (const Album album : {Album::Artist, Album::Compilation, Album::CoverUsedByOtherFile}) {
+  for (const Album album : {Album::Artist, Album::Compilation, Album::CompilationWithoutAlbumArtistInFilename, Album::CoverUsedByOtherFile}) {
     SCOPED_TRACE(static_cast<int>(album));
-    const bool compilation = album == Album::Compilation;
+    const bool compilation = album == Album::Compilation || album == Album::CompilationWithoutAlbumArtistInFilename;
     const bool used_by_other_file = album == Album::CoverUsedByOtherFile;
     const QString name = u"replaced%1"_s.arg(static_cast<int>(album));
     const QString albumartist = compilation ? u"Various Artists"_s : QString();
-    const QString cover_filename = image_cache_dir + u'/' + QString::fromLatin1(CoverUtils::Sha1CoverHash(compilation ? albumartist : u"Artist"_s, name, -1).toHex()) + u".jpg"_s;
+    const QString cover_artist = album == Album::CompilationWithoutAlbumArtistInFilename ? QString() : compilation ? albumartist : u"Artist"_s;
+    const QString cover_filename = image_cache_dir + u'/' + QString::fromLatin1(CoverUtils::Sha1CoverHash(cover_artist, name, -1).toHex()) + u".jpg"_s;
     ASSERT_TRUE(CreateImage(Qt::red).save(cover_filename, "JPG"));
     const QScopeGuard remove_cover([&cover_filename]() { QFile::remove(cover_filename); });
 

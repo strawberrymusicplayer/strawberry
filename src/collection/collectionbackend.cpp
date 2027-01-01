@@ -2019,8 +2019,8 @@ CollectionBackend::AlbumList CollectionBackend::GetAlbums(const QString &artist,
     const QString filetype = Song::TextForFiletype(album_info.filetype);
     album_info.cue_path = query.Value(2).toString();
 
-    const bool is_compilation = query.Value(5).toBool();
-    if (!is_compilation) {
+    album_info.compilation = query.Value(5).toBool();
+    if (!album_info.compilation) {
       album_info.album_artist = query.Value(3).toString();
     }
 
@@ -2063,11 +2063,12 @@ CollectionBackend::AlbumList CollectionBackend::GetAlbums(const QString &artist,
       song.set_albumartist(query.Value(12).toString());
       song.set_album(album_info.album);
       song.set_disc(album_info.disc);
-      song.set_compilation(is_compilation);
+      song.set_compilation(album_info.compilation);
       song.set_art_embedded(album_info.art_embedded);
       song.set_art_manual(album_info.art_manual);
       song.InitArtManual();
       album_info.art_manual = song.art_manual();
+      album_info.cover_albumartist = song.cover_albumartist();
       albums.insert(key, album_info);
     }
 

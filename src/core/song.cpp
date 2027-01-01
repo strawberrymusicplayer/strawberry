@@ -1812,6 +1812,7 @@ void Song::InitFromFilePartial(const QString &filename, const QFileInfo &fileinf
 }
 
 // The covers of compilations are saved without the artist of the song, but can also have been saved with it before.
+// They can also have been saved without the album artist before, from the album cover manager.
 // A song with an embedded cover has a cover, so the cache is not used, since it can have a cover which was replaced by the embedded cover.
 void Song::InitArtManual() {
 
@@ -1827,6 +1828,7 @@ void Song::InitArtManual() {
     const int source = static_cast<int>(d->source_);
     const QString image_cache_dir = source >= 0 && source < kSourceCount ? image_cache_dirs[static_cast<size_t>(source)] : ImageCacheDir(d->source_);
     QStringList albumartists = QStringList() << cover_albumartist();
+    if (is_compilation() && !d->album_.isEmpty() && !albumartists.first().isEmpty()) albumartists << QString();
     if (albumartists.first() != effective_albumartist()) albumartists << effective_albumartist();
     for (const QString &albumartist : std::as_const(albumartists)) {
       const QString path = image_cache_dir + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHash(albumartist, effective_album(), disc()).toHex()) + u".jpg"_s;

@@ -597,8 +597,13 @@ QList<QUrl> AlbumCoverChoiceController::ReplacedCoversInCache(const Song &song, 
       continue;
     }
     if (album_song.effective_albumartist().isEmpty() || album_song.effective_album().isEmpty()) continue;
-    const QUrl cover_url = QUrl::fromLocalFile(Song::ImageCacheDir(album_song.source()) + u'/' + QString::fromLatin1(CoverUtils::Sha1CoverHash(album_song.cover_albumartist(), album_song.effective_album(), album_song.disc()).toHex()) + u".jpg"_s);
-    if (!cover_urls.contains(cover_url)) cover_urls << cover_url;
+    // The covers of compilations can also have been saved without the album artist before.
+    QStringList albumartists = QStringList() << album_song.cover_albumartist();
+    if (album_song.is_compilation() && !album_song.album().isEmpty()) albumartists << QString();
+    for (const QString &albumartist : std::as_const(albumartists)) {
+      const QUrl cover_url = QUrl::fromLocalFile(Song::ImageCacheDir(album_song.source()) + u'/' + QString::fromLatin1(CoverUtils::Sha1CoverHash(albumartist, album_song.effective_album(), album_song.disc()).toHex()) + u".jpg"_s);
+      if (!cover_urls.contains(cover_url)) cover_urls << cover_url;
+    }
   }
   cover_urls.removeIf([&used_cover_urls](const QUrl &cover_url) { return used_cover_urls.contains(cover_url); });
 
