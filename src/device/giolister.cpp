@@ -464,7 +464,11 @@ void GioLister::MountChanged(GMount *mount) {
 
 }
 
+// The ID changes when the file system could not be read before, then the device is added again with the new ID, otherwise it's not found by its new ID when it's removed.
 void GioLister::ChangeMount(DeviceInfo device_info) {
+
+  // The volume can be removed before the mount is.
+  if (!device_info.volume_ptr) return;
 
   QString id;
   {
@@ -475,6 +479,7 @@ void GioLister::ChangeMount(DeviceInfo device_info) {
 
   device_info.ReadFilesystemInfo();
 
+  QString new_id;
   {
     QMutexLocker l(&mutex_);
 
@@ -483,10 +488,18 @@ void GioLister::ChangeMount(DeviceInfo device_info) {
       return;
     }
 
-    devices_[id] = device_info;
+    new_id = device_info.unique_id();
+    if (new_id != id) devices_.remove(id);
+    devices_[new_id] = device_info;
   }
 
-  Q_EMIT DeviceChanged(id);
+  if (new_id == id) {
+    Q_EMIT DeviceChanged(id);
+  }
+  else {
+    Q_EMIT DeviceRemoved(id);
+    Q_EMIT DeviceAdded(new_id);
+  }
 
 }
 

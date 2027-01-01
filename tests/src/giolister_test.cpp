@@ -86,6 +86,7 @@ const char *test_unmount_error = nullptr;
 GIOErrorEnum test_unmount_error_code = G_IO_ERROR_FAILED;
 GType test_volume_type = G_TYPE_INVALID;
 GType test_mount_type = G_TYPE_INVALID;
+GType test_file_type = G_TYPE_INVALID;
 
 char *CopyData(gpointer object, const char *key) {
   return g_strdup(static_cast<const char*>(g_object_get_data(G_OBJECT(object), key)));
@@ -155,13 +156,18 @@ void InitMountInterface(gpointer iface, gpointer data) {
   // The URI isn't supported, so no file system is found for it, and it's not an internal mount of the system.
   mount_iface->get_root = [](GMount *mount) -> GFile* {
     AddCall(u"mount_get_root"_s);
+    if (g_object_get_data(G_OBJECT(mount), "has-filesystem")) {
+      GFile *file = static_cast<GFile*>(g_object_new(test_file_type, nullptr));
+      g_object_set_data_full(G_OBJECT(file), "type", CopyData(mount, "type"), g_free);
+      return file;
+    }
     const char *path = static_cast<const char*>(g_object_get_data(G_OBJECT(mount), "path"));
     return path ? g_file_new_for_path(path) : g_file_new_for_uri("strawberrytest://device/");
   };
   mount_iface->get_name = [](GMount *mount) -> char* { Q_UNUSED(mount) AddCall(u"mount_get_name"_s); return g_strdup("Test mount"); };
   mount_iface->get_icon = [](GMount *mount) -> GIcon* { Q_UNUSED(mount) AddCall(u"mount_get_icon"_s); return g_themed_icon_new("drive-removable-media"); };
   mount_iface->get_uuid = [](GMount *mount) -> char* { Q_UNUSED(mount) AddCall(u"mount_get_uuid"_s); return nullptr; };
-  mount_iface->get_volume = [](GMount *mount) -> GVolume* { AddCall(u"mount_get_volume"_s); return static_cast<GVolume*>(g_object_ref(g_object_get_data(G_OBJECT(mount), "volume"))); };
+  mount_iface->get_volume = [](GMount *mount) -> GVolume* { AddCall(u"mount_get_volume"_s); gpointer volume = g_object_get_data(G_OBJECT(mount), "volume"); return volume ? static_cast<GVolume*>(g_object_ref(volume)) : nullptr; };
   mount_iface->get_drive = [](GMount *mount) -> GDrive* { Q_UNUSED(mount) AddCall(u"mount_get_drive"_s); return nullptr; };
   mount_iface->can_eject = [](GMount *mount) -> gboolean { Q_UNUSED(mount) AddCall(u"mount_can_eject"_s); return FALSE; };
   mount_iface->can_unmount = [](GMount *mount) -> gboolean { Q_UNUSED(mount) AddCall(u"mount_can_unmount"_s); return test_mount_can_unmount; };
@@ -174,6 +180,37 @@ void InitMountInterface(gpointer iface, gpointer data) {
     Q_UNUSED(mount)
     AddCall(u"mount_unmount_finish"_s);
     return g_task_propagate_boolean(G_TASK(result), error);
+  };
+
+}
+
+// A root of a mount with a file system which can only be read when it has a type.
+void InitFileInterface(gpointer iface, gpointer data) {
+
+  Q_UNUSED(data)
+
+  GFileIface *file_iface = static_cast<GFileIface*>(iface);
+  file_iface->get_path = [](GFile *file) -> char* { Q_UNUSED(file) return nullptr; };
+  file_iface->get_uri = [](GFile *file) -> char* { Q_UNUSED(file) return g_strdup("strawberrytest://device/"); };
+  file_iface->find_enclosing_mount = [](GFile *file, GCancellable *cancellable, GError **error) -> GMount* {
+    Q_UNUSED(file)
+    Q_UNUSED(cancellable)
+    Q_UNUSED(error)
+    return static_cast<GMount*>(g_object_ref(test_mount));
+  };
+  file_iface->query_filesystem_info = [](GFile *file, const char *attributes, GCancellable *cancellable, GError **error) -> GFileInfo* {
+    Q_UNUSED(attributes)
+    Q_UNUSED(cancellable)
+    const char *type = static_cast<const char*>(g_object_get_data(G_OBJECT(file), "type"));
+    if (!type) {
+      g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED, "The file system could not be read");
+      return nullptr;
+    }
+    GFileInfo *info = g_file_info_new();
+    g_file_info_set_attribute_uint64(info, G_FILE_ATTRIBUTE_FILESYSTEM_SIZE, 1000);
+    g_file_info_set_attribute_uint64(info, G_FILE_ATTRIBUTE_FILESYSTEM_FREE, 500);
+    g_file_info_set_attribute_string(info, G_FILE_ATTRIBUTE_FILESYSTEM_TYPE, type);
+    return info;
   };
 
 }
@@ -225,6 +262,7 @@ class GioListerTest : public ::testing::Test {
 
     test_volume_type = RegisterType(G_TYPE_OBJECT, "TestVolume", nullptr, G_TYPE_VOLUME, InitVolumeInterface);
     test_mount_type = RegisterType(G_TYPE_OBJECT, "TestMount", nullptr, G_TYPE_MOUNT, InitMountInterface);
+    test_file_type = RegisterType(G_TYPE_OBJECT, "TestFile", nullptr, G_TYPE_FILE, InitFileInterface);
     test_volume = CreateVolume(G_VOLUME_IDENTIFIER_KIND_UUID, "test-uuid");
     test_mount = CreateMount(test_volume);
 
@@ -339,6 +377,56 @@ TEST_F(GioListerTest, FailedUnmountIsReported) {
   EXPECT_EQ(QStringList() << u"Gio///test-uuid|"_s, errors);
 
   lister.StopThread();
+
+}
+
+// Regression test: when the ID changed, the device was kept with the old ID, so it was not removed when it was unmounted.
+TEST_F(GioListerTest, DeviceIsRemovedWhenIdChanged) {
+
+  const QString old_id = u"Gio///1234-ABCD"_s;
+  const QString new_id = u"Gio//msdos/1234-ABCD"_s;
+  GVolume *volume = CreateVolume(G_VOLUME_IDENTIFIER_KIND_UUID, "1234-ABCD");
+  GMount *mount = CreateMount(volume);
+  g_object_set_data(G_OBJECT(mount), "has-filesystem", mount);
+
+  GioLister lister;
+  QStringList events;
+  const auto add_event = [&events](const QString &event, const QString &id) {
+    if (id.contains("1234-ABCD"_L1)) events << event + id;
+  };
+  QObject::connect(&lister, &GioLister::DeviceAdded, QCoreApplication::instance(), [&add_event](const QString &id) { add_event(u"added "_s, id); });
+  QObject::connect(&lister, &GioLister::DeviceChanged, QCoreApplication::instance(), [&add_event](const QString &id) { add_event(u"changed "_s, id); });
+  QObject::connect(&lister, &GioLister::DeviceRemoved, QCoreApplication::instance(), [&add_event](const QString &id) { add_event(u"removed "_s, id); });
+  lister.Start();
+
+  // The file system can't be read at first.
+  g_signal_emit_by_name(test_monitor, "mount-added", mount);
+  ASSERT_TRUE(WaitFor([&events]() { return events.count() == 1; }));
+  EXPECT_EQ(u"added "_s + old_id, events.last());
+
+  g_object_set_data_full(G_OBJECT(mount), "type", g_strdup("msdos"), g_free);
+  g_signal_emit_by_name(test_monitor, "mount-changed", mount);
+  EXPECT_TRUE(WaitFor([&events]() { return events.count() == 3; }));
+  EXPECT_EQ(QStringList() << u"added "_s + old_id << u"removed "_s + old_id << u"added "_s + new_id, events);
+  EXPECT_TRUE(lister.DeviceUniqueIDs().contains(new_id));
+  EXPECT_FALSE(lister.DeviceUniqueIDs().contains(old_id));
+  EXPECT_EQ(1000U, lister.DeviceCapacity(new_id));
+
+  // The ID is the same now, and the volume is removed before the mount, so the device isn't added again.
+  events.clear();
+  g_signal_emit_by_name(test_monitor, "mount-changed", mount);
+  g_object_set_data(G_OBJECT(mount), "volume", nullptr);
+  g_signal_emit_by_name(test_monitor, "mount-changed", mount);
+  g_signal_emit_by_name(test_monitor, "mount-removed", mount);
+  EXPECT_TRUE(WaitFor([&events]() { return events.count() >= 2; }));
+  EXPECT_EQ(QStringList() << u"changed "_s + new_id << u"removed "_s + new_id, events);
+  EXPECT_FALSE(lister.DeviceUniqueIDs().contains(new_id));
+  EXPECT_FALSE(lister.DeviceUniqueIDs().contains(old_id));
+
+  lister.StopThread();
+
+  g_object_unref(mount);
+  g_object_unref(volume);
 
 }
 
