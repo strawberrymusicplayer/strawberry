@@ -32,6 +32,9 @@
 #include <QListWidget>
 #include <QDialogButtonBox>
 #include <QPushButton>
+#include <QApplication>
+#include <QKeyEvent>
+#include <QTimer>
 
 #include "dialogs/deleteconfirmationdialog.h"
 
@@ -149,6 +152,42 @@ TEST(DeleteConfirmationDialogTest, SizeFitsFewFiles) {
 TEST(DeleteConfirmationDialogTest, SizeIsLimitedByScreen) {
 
   ExpectMinimumSize(Files(200, QString(300, u'x')));
+
+}
+
+// Presses the key in the widget with the focus when the dialog is shown, and returns the button the dialog was closed with.
+int ExecAndPressKey(DeleteConfirmationDialog *dialog, const Qt::Key key) {
+
+  QTimer::singleShot(0, dialog, [dialog, key]() {
+    QWidget *widget = dialog->focusWidget() ? dialog->focusWidget() : dialog;
+    QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+    QApplication::sendEvent(widget, &press);
+    QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+    QApplication::sendEvent(widget, &release);
+  });
+  // Closes the dialog when the key didn't.
+  QTimer::singleShot(2000, dialog, [dialog]() { dialog->done(-1); });
+  return dialog->exec();
+
+}
+
+// Regression test: the files were deleted when Enter was pressed, since "Yes" was the default button.
+TEST(DeleteConfirmationDialogTest, EnterAndSpaceCancel) {
+
+  for (const Qt::Key key : {Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}) {
+    DeleteConfirmationDialog dialog(Files(3, u"Song"_s));
+    EXPECT_EQ(static_cast<int>(QDialogButtonBox::Cancel), ExecAndPressKey(&dialog, key)) << key;
+  }
+
+}
+
+TEST(DeleteConfirmationDialogTest, YesIsReturnedWhenClicked) {
+
+  DeleteConfirmationDialog dialog(Files(3, u"Song"_s));
+  QPushButton *button_yes = dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Yes);
+  ASSERT_TRUE(button_yes);
+  QTimer::singleShot(0, button_yes, &QPushButton::click);
+  EXPECT_EQ(static_cast<int>(QDialogButtonBox::Yes), dialog.exec());
 
 }
 
