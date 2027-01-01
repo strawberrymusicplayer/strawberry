@@ -626,3 +626,28 @@ TEST_F(DiscordRichPresenceTest, RadioKeepsTimeElapsedWhenLengthIsChecked) {
   EXPECT_NEAR(60, ElapsedSeconds(), 1);
 
 }
+
+// Regression test: when a radio stream was played again while disabled, the time elapsed was from before it was played again when it was enabled.
+TEST_F(DiscordRichPresenceTest, RadioPlayedAgainWhileDisabledStartsAtZero) {
+
+  engine_->length_nanosec_ = 0;
+  Song stream = MakeSong(u"Title"_s, u"http://radio.example/stream"_s);
+  stream.set_source(Song::Source::Stream);
+  stream.set_length_nanosec(0);
+  CurrentSongChanged(stream);
+  EngineStateChanged(EngineBase::State::Playing);
+  Play(60);
+
+  // The player reports it as seeked to the beginning when the same item is played again.
+  SetEnabled(false);
+  Seeked(0);
+  CurrentSongChanged(stream);
+  engine_->position_nanosec_ = 0;
+  EngineStateChanged(EngineBase::State::Playing);
+
+  Play(10);
+  SetEnabled(true);
+  DiscordReady();
+  EXPECT_NEAR(10, ElapsedSeconds(), 1);
+
+}

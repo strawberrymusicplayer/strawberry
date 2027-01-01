@@ -259,9 +259,10 @@ void DiscordRichPresence::Seeked(const qint64 seek_microseconds) {
     QMetaObject::invokeMethod(this, [this]() { seeked_to_beginning_ = false; }, Qt::QueuedConnection);
   }
 
-  if (!discord_rpc_) return;
-
+  // The time is also set while disabled, it's kept for a radio stream when it's enabled.
   SetTimestamp(seek_microseconds / 1000000LL);
+
+  if (!discord_rpc_) return;
 
   // When seeking while paused, the presence is sent with the position when playback is resumed, sending it now would show the song as playing.
   if (player_->engine()->state() != EngineBase::State::Playing) return;
