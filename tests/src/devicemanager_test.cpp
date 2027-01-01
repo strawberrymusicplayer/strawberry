@@ -494,6 +494,54 @@ TEST_F(DeviceManagerTest, SavedDeviceWithCommaInUniqueIdIsRecognized) {
 
 }
 
+// Regression test: a device saved with the unique ID of only one lister was listed twice when another lister added it first.
+TEST_F(DeviceManagerTest, SavedDeviceAddedByOtherListerFirstIsListedOnce) {
+
+  DeviceInfo *device_info = device_manager_->GetDevice(index_);
+  device_info->database_id_ = 1;
+  device_info->backends_ = QList<DeviceInfo::Backend>() << DeviceInfo::Backend(nullptr, u"test"_s);
+
+  TestLister *known_lister = new TestLister;
+  known_lister->urls << QUrl(u"test:device"_s);
+  DeviceManagerTestAccess::AddLister(*device_manager_, known_lister);
+  TestLister *other_lister = new TestLister;
+  other_lister->urls << QUrl(u"test:device"_s);
+  DeviceManagerTestAccess::AddLister(*device_manager_, other_lister);
+
+  Q_EMIT other_lister->DeviceAdded(u"other"_s);
+  ASSERT_TRUE(WaitFor([this]() { return DeviceIndex(u"other"_s).isValid(); }));
+  const QPersistentModelIndex other_index = DeviceIndex(u"other"_s);
+  ASSERT_NE(index_, other_index);
+
+  // A device which is saved itself is kept.
+  device_manager_->GetDevice(other_index)->database_id_ = 2;
+  Q_EMIT known_lister->DeviceAdded(u"test"_s);
+  ASSERT_TRUE(WaitFor([this, known_lister]() { return device_manager_->GetLister(index_) == known_lister; }));
+  EXPECT_TRUE(other_index.isValid());
+  Q_EMIT known_lister->DeviceRemoved(u"test"_s);
+  ASSERT_TRUE(WaitFor([this]() { return !device_manager_->GetLister(index_); }));
+  device_manager_->GetDevice(other_index)->database_id_ = -1;
+
+  Q_EMIT known_lister->DeviceAdded(u"test"_s);
+  ASSERT_TRUE(WaitFor([this, known_lister]() { return device_manager_->GetLister(index_) == known_lister; }));
+  EXPECT_FALSE(other_index.isValid());
+  ASSERT_TRUE(index_.isValid());
+  EXPECT_EQ(device_info, device_manager_->FindDeviceById(u"test"_s));
+  EXPECT_EQ(device_info, device_manager_->FindDeviceById(u"other"_s));
+  ASSERT_EQ(2, device_info->backends_.count());
+  EXPECT_EQ(other_lister, device_info->backends_[1].lister_);
+
+  // The saved device is kept when it's removed, and has both unique IDs now.
+  Q_EMIT other_lister->DeviceRemoved(u"other"_s);
+  Q_EMIT known_lister->DeviceRemoved(u"test"_s);
+  ASSERT_TRUE(WaitFor([this]() { return !device_manager_->GetLister(index_); }));
+  const int device_count = device_manager_->rowCount(QModelIndex());
+  Q_EMIT other_lister->DeviceAdded(u"other"_s);
+  ASSERT_TRUE(WaitFor([this, other_lister]() { return device_manager_->GetLister(index_) == other_lister; }));
+  EXPECT_EQ(device_count, device_manager_->rowCount(QModelIndex()));
+
+}
+
 // Regression test: connecting a device which was never saved and which has no lister crashed, it is not attached, so it is not connected.
 TEST_F(DeviceManagerTest, ConnectingNewDeviceWithoutListerDoesNothing) {
 

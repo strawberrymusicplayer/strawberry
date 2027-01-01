@@ -519,6 +519,9 @@ void DeviceManager::PhysicalDeviceAdded(const QString &id) {
   // Do we have this device already?
   DeviceInfo *device_info = FindDeviceById(id);
   if (device_info) {
+    if (device_info->database_id_ != -1) {
+      AddBackendsOfSameDevice(device_info, lister->MakeDeviceUrls(id));
+    }
     for (int backend_index = 0; backend_index < device_info->backends_.count(); ++backend_index) {
       if (device_info->backends_[backend_index].unique_id_ == id) {
         device_info->backends_[backend_index].lister_ = lister;
@@ -613,6 +616,25 @@ void DeviceManager::PhysicalDeviceRemoved(const QString &id) {
       endRemoveRows();
     }
   }
+
+}
+
+// A saved device might not have the unique ID of each lister, when a lister with an unknown ID was first, the device was added as a new device.
+// So when the saved device is attached, the backends of the new device are moved to it, and the new device is removed, unless it's already used or saved.
+void DeviceManager::AddBackendsOfSameDevice(DeviceInfo *device_info, const QList<QUrl> &urls) {
+
+  DeviceInfo *new_device_info = FindDeviceByUrl(urls);
+  if (!new_device_info || new_device_info == device_info || new_device_info->database_id_ != -1 || new_device_info->device_) return;
+
+  const QModelIndex idx = ItemToIndex(new_device_info);
+  if (!idx.isValid()) return;
+
+  const QList<DeviceInfo::Backend> backends = new_device_info->backends_;
+  beginRemoveRows(ItemToIndex(root_), idx.row(), idx.row());
+  root_->Delete(new_device_info->row);
+  endRemoveRows();
+
+  device_info->backends_ << backends;
 
 }
 
