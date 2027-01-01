@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 
 #include "gtest_include.h"
@@ -67,17 +68,26 @@ QMap<QString, uint32_t> device_files;
 LIBMTP_devicestorage_t device_storage;
 bool device_empty = false;
 bool device_locked = false;
+bool device_can_open = true;
+uint64_t device_free_space = 1000;
+int open_connections = 0;
+int errors_cleared = 0;
 
 }  // namespace
 
 // These functions are used instead of the ones of libmtp, so no device is needed.
 LIBMTP_mtpdevice_t *LIBMTP_Open_Raw_Device(LIBMTP_raw_device_t *raw_device) {
   Q_UNUSED(raw_device)
+  if (!device_can_open) return nullptr;
   test_device.storage = device_locked ? nullptr : &device_storage;
+  ++open_connections;
   return &test_device;
 }
 
-void LIBMTP_Release_Device(LIBMTP_mtpdevice_t *device) { Q_UNUSED(device) }
+void LIBMTP_Release_Device(LIBMTP_mtpdevice_t *device) {
+  Q_UNUSED(device)
+  --open_connections;
+}
 
 LIBMTP_track_t *LIBMTP_Get_Tracklisting_With_Callback(LIBMTP_mtpdevice_t *device, LIBMTP_progressfunc_t const callback, void const *const data) {
   Q_UNUSED(device)
@@ -126,12 +136,21 @@ LIBMTP_error_t *LIBMTP_Get_Errorstack(LIBMTP_mtpdevice_t *device) {
   return nullptr;
 }
 
-void LIBMTP_Clear_Errorstack(LIBMTP_mtpdevice_t *device) { Q_UNUSED(device) }
+void LIBMTP_Clear_Errorstack(LIBMTP_mtpdevice_t *device) {
+  Q_UNUSED(device)
+  ++errors_cleared;
+}
 
 int LIBMTP_Get_Storage(LIBMTP_mtpdevice_t *device, int const sortby) {
-  Q_UNUSED(device)
+
   Q_UNUSED(sortby)
+
+  // Like libmtp, the storages are removed when they can't be read.
+  device->storage = device_locked ? nullptr : &device_storage;
+  device_storage.FreeSpaceInBytes = device_free_space;
+
   return device_locked ? -1 : 0;
+
 }
 
 // Like libmtp, this sends as many bytes as the size of the track.
@@ -151,6 +170,7 @@ int LIBMTP_Send_Track_From_File(LIBMTP_mtpdevice_t *device, char const *const pa
   static uint32_t last_item_id = 1;
   metadata->item_id = ++last_item_id;
   device_files.insert(filename, metadata->item_id);
+  if (device_free_space != std::numeric_limits<uint64_t>::max()) device_free_space -= metadata->filesize;
 
   return 0;
 
@@ -169,7 +189,19 @@ class TestDeviceLister : public DeviceLister {
   QVariantMap DeviceHardwareInfo(const QString &id) override { Q_UNUSED(id) return QVariantMap(); }
   QString MakeFriendlyName(const QString &id) override { Q_UNUSED(id) return QString(); }
   QList<QUrl> MakeDeviceUrls(const QString &id) override { Q_UNUSED(id) return QList<QUrl>(); }
-  void UpdateDeviceFreeSpace(const QString &id) override { Q_UNUSED(id) }
+  void UpdateDeviceFreeSpace(const QString &id) override {
+    Q_UNUSED(id)
+    ++updates;
+    connections_when_updated = open_connections;
+  }
+  void SetDeviceFreeSpace(const QString &id, const quint64 free_space) override {
+    EXPECT_EQ(u"test"_s, id);
+    free_spaces << free_space;
+  }
+
+  int updates = 0;
+  int connections_when_updated = 0;
+  QList<quint64> free_spaces;
 
  protected:
   bool Init() override { return true; }
@@ -183,6 +215,8 @@ class MtpDeviceTest : public ::testing::Test {
     device_files.clear();
     device_empty = false;
     device_locked = false;
+    device_can_open = true;
+    device_free_space = 1000;
     ASSERT_TRUE(temp_dir_.isValid());
 
     task_manager_ = make_shared<TaskManager>();
@@ -359,6 +393,59 @@ TEST_F(MtpDeviceTest, EmptyDeviceIsNotAnError) {
   EXPECT_TRUE(Connect());
   EXPECT_TRUE(errors_.isEmpty());
   EXPECT_EQ(0, SavedSongCount());
+
+}
+
+// Regression test: the free space wasn't updated on macOS, since the lister tried to open a second connection to read it.
+TEST_F(MtpDeviceTest, FreeSpaceIsReadThroughOpenConnection) {
+
+  EXPECT_TRUE(CopySong(u"01 - Intro.mp3"_s, u"Intro"_s, u"Second"_s));
+  EXPECT_TRUE(CopySong(u"02 - Other.mp3"_s, u"Other"_s, u"Second"_s));
+  EXPECT_EQ(QList<quint64>() << 996 << 992, lister_.free_spaces);
+
+  MusicStorage::DeleteJob job;
+  job.metadata_.set_url(QUrl(u"mtp://usb-1-2/1"_s));
+  device_->StartDelete();
+  EXPECT_TRUE(device_->DeleteFromStorage(job));
+  device_free_space = 1500;
+  QString error_text;
+  EXPECT_TRUE(device_->FinishDelete(true, error_text));
+  EXPECT_EQ(QList<quint64>() << 996 << 992 << 1500, lister_.free_spaces);
+
+  EXPECT_EQ(0, lister_.updates);
+
+}
+
+TEST_F(MtpDeviceTest, UnknownFreeSpaceIsNotUsed) {
+
+  device_free_space = std::numeric_limits<uint64_t>::max();
+  EXPECT_TRUE(CopySong(u"02 - Other.mp3"_s, u"Other"_s, u"Second"_s));
+
+  device_free_space = 1000;
+  device_locked = true;
+  errors_cleared = 0;
+  EXPECT_TRUE(CopySong(u"03 - Third.mp3"_s, u"Third"_s, u"Second"_s));
+  EXPECT_EQ(1, errors_cleared);
+
+  EXPECT_TRUE(lister_.free_spaces.isEmpty());
+  EXPECT_EQ(0, lister_.updates);
+
+}
+
+// There is no connection when the device could not be opened, then the lister can read it.
+TEST_F(MtpDeviceTest, ListerReadsFreeSpaceWithoutConnection) {
+
+  device_can_open = false;
+  EXPECT_FALSE(Connect());
+
+  QList<Song::FileType> supported_filetypes;
+  EXPECT_FALSE(device_->StartCopy(supported_filetypes));
+  QString error_text;
+  EXPECT_FALSE(device_->FinishCopy(false, error_text));
+
+  EXPECT_TRUE(lister_.free_spaces.isEmpty());
+  EXPECT_EQ(1, lister_.updates);
+  EXPECT_EQ(0, lister_.connections_when_updated);
 
 }
 

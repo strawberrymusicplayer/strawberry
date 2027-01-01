@@ -24,6 +24,9 @@
 
 #include "config.h"
 
+#include <optional>
+
+#include <QtGlobal>
 #include <QObject>
 #include <QMutex>
 #include <QList>
@@ -92,6 +95,7 @@ class MtpDevice : public ConnectedDevice {
  private:
   bool Start();
   QString UniqueFilename(const Song &song) const;
+  std::optional<quint64> ReadFreeSpace();
   bool GetSupportedFiletypes(QList<Song::FileType> &filetypes, LIBMTP_mtpdevice_struct *device);
   int GetFreeSpace(LIBMTP_mtpdevice_struct *device);
   int GetCapacity(LIBMTP_mtpdevice_struct *device);

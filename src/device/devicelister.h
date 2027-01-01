@@ -73,6 +73,8 @@ class DeviceLister : public QObject {
   virtual void UnmountDeviceAsync(const QString &id);
   bool IsUnmountingDevice(const QString &id);
 
+  virtual void SetDeviceFreeSpace(const QString &id, const quint64 free_space);
+
   virtual bool CopyMusic() { return true; }
 
  public Q_SLOTS:

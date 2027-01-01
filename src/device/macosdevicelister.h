@@ -63,6 +63,7 @@ class MacOsDeviceLister : public DeviceLister {
   QList<QUrl> MakeDeviceUrls(const QString &id);
 
   void UpdateDeviceFreeSpace(const QString &id);
+  void SetDeviceFreeSpace(const QString &id, const quint64 free_space);
 
 #ifdef HAVE_MTP
   struct MTPDevice {

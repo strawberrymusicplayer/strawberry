@@ -144,6 +144,16 @@ void DeviceLister::DeviceUnmountFinished(const QString &id) {
 
 }
 
+// Called with the free space when it was read through the open connection to the device.
+// Only listers which would need another connection to read it use the value.
+void DeviceLister::SetDeviceFreeSpace(const QString &id, const quint64 free_space) {
+
+  Q_UNUSED(free_space)
+
+  UpdateDeviceFreeSpace(id);
+
+}
+
 void DeviceLister::MountDevice(const QString &id, const int request_id) {
   Q_EMIT DeviceMounted(id, request_id, true);
 }

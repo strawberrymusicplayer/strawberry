@@ -1153,6 +1153,25 @@ void MacOsDeviceLister::UnmountFailed(const QString &id, DADissenterRef dissente
 
 }
 
+// An MTP device only allows one connection at a time, so the free space can't be read by UpdateDeviceFreeSpace() while the device is open.
+void MacOsDeviceLister::SetDeviceFreeSpace(const QString &serial, const quint64 free_space) {
+
+#ifdef HAVE_MTP
+  if (IsMTPSerial(serial)) {
+    QMutexLocker l(&devices_mutex_);
+    QMap<QString, MTPDevice>::iterator it = mtp_devices_.find(serial);
+    if (it != mtp_devices_.end()) {
+      it->free_space = free_space;
+    }
+  }
+#else
+  Q_UNUSED(free_space)
+#endif
+
+  Q_EMIT DeviceChanged(serial);
+
+}
+
 void MacOsDeviceLister::UpdateDeviceFreeSpace(const QString &serial) {
 
 #ifdef HAVE_MTP
