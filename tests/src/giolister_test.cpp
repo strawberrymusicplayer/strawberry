@@ -29,6 +29,7 @@
 
 #include <QtGlobal>
 #include <QCoreApplication>
+#include <QList>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QObject>
@@ -80,6 +81,12 @@ GVolume *test_volume = nullptr;
 GMount *test_mount = nullptr;
 GVolumeMonitor *test_monitor = nullptr;
 bool test_volume_mounted = false;
+GType test_volume_type = G_TYPE_INVALID;
+GType test_mount_type = G_TYPE_INVALID;
+
+char *CopyData(gpointer object, const char *key) {
+  return g_strdup(static_cast<const char*>(g_object_get_data(G_OBJECT(object), key)));
+}
 
 GType RegisterType(const GType parent_type, const char *name, const GClassInitFunc class_init, const GType interface_type, const GInterfaceInitFunc interface_init) {
 
@@ -111,12 +118,12 @@ void InitVolumeInterface(gpointer iface, gpointer data) {
 
   GVolumeIface *volume_iface = static_cast<GVolumeIface*>(iface);
   volume_iface->get_name = [](GVolume *volume) -> char* { Q_UNUSED(volume) AddCall(u"volume_get_name"_s); return g_strdup("Test volume"); };
-  volume_iface->get_uuid = [](GVolume *volume) -> char* { Q_UNUSED(volume) AddCall(u"volume_get_uuid"_s); return g_strdup("test-uuid"); };
+  volume_iface->get_uuid = [](GVolume *volume) -> char* { AddCall(u"volume_get_uuid"_s); return CopyData(volume, G_VOLUME_IDENTIFIER_KIND_UUID); };
+  volume_iface->get_identifier = [](GVolume *volume, const char *kind) -> char* { AddCall(u"volume_get_identifier"_s); return CopyData(volume, kind); };
   volume_iface->get_drive = [](GVolume *volume) -> GDrive* { Q_UNUSED(volume) AddCall(u"volume_get_drive"_s); return nullptr; };
   volume_iface->get_mount = [](GVolume *volume) -> GMount* {
-    Q_UNUSED(volume)
     AddCall(u"volume_get_mount"_s);
-    return test_volume_mounted ? static_cast<GMount*>(g_object_ref(test_mount)) : nullptr;
+    return volume == test_volume && test_volume_mounted ? static_cast<GMount*>(g_object_ref(test_mount)) : nullptr;
   };
   volume_iface->can_eject = [](GVolume *volume) -> gboolean { Q_UNUSED(volume) AddCall(u"volume_can_eject"_s); return FALSE; };
   volume_iface->mount_fn = [](GVolume *volume, GMountMountFlags flags, GMountOperation *operation, GCancellable *cancellable, GAsyncReadyCallback callback, gpointer callback_data) {
@@ -138,11 +145,15 @@ void InitMountInterface(gpointer iface, gpointer data) {
 
   GMountIface *mount_iface = static_cast<GMountIface*>(iface);
   // The URI isn't supported, so no file system is found for it, and it's not an internal mount of the system.
-  mount_iface->get_root = [](GMount *mount) -> GFile* { Q_UNUSED(mount) AddCall(u"mount_get_root"_s); return g_file_new_for_uri("strawberrytest://device/"); };
+  mount_iface->get_root = [](GMount *mount) -> GFile* {
+    AddCall(u"mount_get_root"_s);
+    const char *path = static_cast<const char*>(g_object_get_data(G_OBJECT(mount), "path"));
+    return path ? g_file_new_for_path(path) : g_file_new_for_uri("strawberrytest://device/");
+  };
   mount_iface->get_name = [](GMount *mount) -> char* { Q_UNUSED(mount) AddCall(u"mount_get_name"_s); return g_strdup("Test mount"); };
   mount_iface->get_icon = [](GMount *mount) -> GIcon* { Q_UNUSED(mount) AddCall(u"mount_get_icon"_s); return g_themed_icon_new("drive-removable-media"); };
   mount_iface->get_uuid = [](GMount *mount) -> char* { Q_UNUSED(mount) AddCall(u"mount_get_uuid"_s); return nullptr; };
-  mount_iface->get_volume = [](GMount *mount) -> GVolume* { Q_UNUSED(mount) AddCall(u"mount_get_volume"_s); return static_cast<GVolume*>(g_object_ref(test_volume)); };
+  mount_iface->get_volume = [](GMount *mount) -> GVolume* { AddCall(u"mount_get_volume"_s); return static_cast<GVolume*>(g_object_ref(g_object_get_data(G_OBJECT(mount), "volume"))); };
   mount_iface->get_drive = [](GMount *mount) -> GDrive* { Q_UNUSED(mount) AddCall(u"mount_get_drive"_s); return nullptr; };
   mount_iface->can_eject = [](GMount *mount) -> gboolean { Q_UNUSED(mount) AddCall(u"mount_can_eject"_s); return FALSE; };
   mount_iface->can_unmount = [](GMount *mount) -> gboolean { Q_UNUSED(mount) AddCall(u"mount_can_unmount"_s); return TRUE; };
@@ -177,19 +188,60 @@ void InitMonitorClass(gpointer monitor_class, gpointer data) {
 
 }
 
+GVolume *CreateVolume(const char *key = nullptr, const char *value = nullptr) {
+
+  GVolume *volume = static_cast<GVolume*>(g_object_new(test_volume_type, nullptr));
+  if (key) g_object_set_data_full(G_OBJECT(volume), key, g_strdup(value), g_free);
+
+  return volume;
+
+}
+
+GMount *CreateMount(GVolume *volume, const char *path = nullptr) {
+
+  GMount *mount = static_cast<GMount*>(g_object_new(test_mount_type, nullptr));
+  g_object_set_data_full(G_OBJECT(mount), "volume", g_object_ref(volume), g_object_unref);
+  g_object_set_data_full(G_OBJECT(mount), "path", g_strdup(path), g_free);
+
+  return mount;
+
+}
+
+QString UnmountedId(GVolume *volume) {
+  return QStringLiteral("Gio/unmounted/%1").arg(reinterpret_cast<qulonglong>(volume));
+}
+
+class GioListerTest : public ::testing::Test {
+ protected:
+  static void SetUpTestSuite() {
+
+    test_volume_type = RegisterType(G_TYPE_OBJECT, "TestVolume", nullptr, G_TYPE_VOLUME, InitVolumeInterface);
+    test_mount_type = RegisterType(G_TYPE_OBJECT, "TestMount", nullptr, G_TYPE_MOUNT, InitMountInterface);
+    test_volume = CreateVolume(G_VOLUME_IDENTIFIER_KIND_UUID, "test-uuid");
+    test_mount = CreateMount(test_volume);
+
+    // The extension points are registered with the default file system.
+    g_vfs_get_default();
+    GIOExtensionPoint *extension_point = g_io_extension_point_register(G_VOLUME_MONITOR_EXTENSION_POINT_NAME);
+    g_io_extension_point_set_required_type(extension_point, G_TYPE_VOLUME_MONITOR);
+    ASSERT_TRUE(g_io_extension_point_implement(G_VOLUME_MONITOR_EXTENSION_POINT_NAME, RegisterType(G_TYPE_VOLUME_MONITOR, "TestVolumeMonitor", InitMonitorClass, G_TYPE_INVALID, nullptr), "strawberrytest", 0));
+
+  }
+
+  void SetUp() override {
+
+    test_volume_mounted = false;
+    QMutexLocker l(&mutex_calls);
+    calls.clear();
+    calls_in_other_thread.clear();
+
+  }
+};
+
 // Regression test: the volume monitor was created in the thread of the lister, so GVfs updated the mounts in that thread while they were read in the main thread, which crashed.
-TEST(GioListerTest, VolumesAndMountsAreOnlyUsedInMainThread) {
+TEST_F(GioListerTest, VolumesAndMountsAreOnlyUsedInMainThread) {
 
-  test_volume = static_cast<GVolume*>(g_object_new(RegisterType(G_TYPE_OBJECT, "TestVolume", nullptr, G_TYPE_VOLUME, InitVolumeInterface), nullptr));
-  test_mount = static_cast<GMount*>(g_object_new(RegisterType(G_TYPE_OBJECT, "TestMount", nullptr, G_TYPE_MOUNT, InitMountInterface), nullptr));
-
-  // The extension points are registered with the default file system.
-  g_vfs_get_default();
-  GIOExtensionPoint *extension_point = g_io_extension_point_register(G_VOLUME_MONITOR_EXTENSION_POINT_NAME);
-  g_io_extension_point_set_required_type(extension_point, G_TYPE_VOLUME_MONITOR);
-  ASSERT_TRUE(g_io_extension_point_implement(G_VOLUME_MONITOR_EXTENSION_POINT_NAME, RegisterType(G_TYPE_VOLUME_MONITOR, "TestVolumeMonitor", InitMonitorClass, G_TYPE_INVALID, nullptr), "strawberrytest", 0));
-
-  const QString unmounted_id = QStringLiteral("Gio/unmounted/%1").arg(reinterpret_cast<qulonglong>(test_volume));
+  const QString unmounted_id = UnmountedId(test_volume);
   const QString mounted_id = u"Gio///test-uuid"_s;
 
   // The other volumes of the system are listed too.
@@ -233,5 +285,94 @@ TEST(GioListerTest, VolumesAndMountsAreOnlyUsedInMainThread) {
   EXPECT_EQ(QStringList(), CallsInOtherThread());
 
 }
+
+// Regression test: network shares in fstab were listed as devices which aren't mounted.
+TEST_F(GioListerTest, NetworkSharesAreNotListed) {
+
+  const QList<GVolume*> network_volumes = {
+    CreateVolume(),  // sshfs, GLib has no identifier for it
+    CreateVolume(G_VOLUME_IDENTIFIER_KIND_CLASS, "device"),  // sshfs, GVfs
+    CreateVolume(G_VOLUME_IDENTIFIER_KIND_CLASS, "network"),  // NFS and CIFS, GVfs
+    CreateVolume(G_VOLUME_IDENTIFIER_KIND_NFS_MOUNT, "server:/music"),
+    CreateVolume(G_VOLUME_IDENTIFIER_KIND_UNIX_DEVICE, "//server/music"),
+    CreateVolume(G_VOLUME_IDENTIFIER_KIND_UUID, "account"),
+  };
+  g_object_set_data_full(G_OBJECT(network_volumes.last()), G_VOLUME_IDENTIFIER_KIND_CLASS, g_strdup("network"), g_free);
+
+  const QList<GVolume*> device_volumes = {
+    CreateVolume(G_VOLUME_IDENTIFIER_KIND_UNIX_DEVICE, "/dev/sdx1"),
+    CreateVolume(G_VOLUME_IDENTIFIER_KIND_UUID, "1234-ABCD"),
+    CreateVolume(G_VOLUME_IDENTIFIER_KIND_LABEL, "MUSIC"),
+  };
+
+  GioLister lister;
+  QStringList added;
+  QObject::connect(&lister, &GioLister::DeviceAdded, QCoreApplication::instance(), [&added](const QString &id) { added << id; });
+  lister.Start();
+
+  for (GVolume *volume : network_volumes) {
+    g_signal_emit_by_name(test_monitor, "volume-added", volume);
+  }
+
+  // A share which is mounted isn't a device either.
+  GMount *network_mount = CreateMount(network_volumes.first());
+  g_signal_emit_by_name(test_monitor, "mount-added", network_mount);
+
+  // The devices are added last, so the network shares are handled when the last device is added.
+  for (GVolume *volume : device_volumes) {
+    g_signal_emit_by_name(test_monitor, "volume-added", volume);
+  }
+  EXPECT_TRUE(WaitFor([&added, &device_volumes]() { return added.contains(UnmountedId(device_volumes.last())); }));
+
+  for (GVolume *volume : device_volumes) {
+    EXPECT_TRUE(added.contains(UnmountedId(volume)));
+  }
+  for (GVolume *volume : network_volumes) {
+    EXPECT_FALSE(added.contains(UnmountedId(volume)));
+  }
+  EXPECT_FALSE(added.contains(u"Gio///0"_s));
+
+  lister.StopThread();
+
+  g_object_unref(network_mount);
+  for (GVolume *volume : network_volumes + device_volumes) {
+    g_object_unref(volume);
+  }
+
+}
+
+#ifdef HAVE_GIO_UNIX
+// Regression test: a volume which turned out to not be suitable when it was mounted was still listed as not mounted.
+TEST_F(GioListerTest, UnsuitableVolumeIsRemovedWhenMounted) {
+
+  GVolume *volume = CreateVolume(G_VOLUME_IDENTIFIER_KIND_UNIX_DEVICE, "/dev/sdx1");
+  // The root file system is an internal mount of the system, which is only known after the file system is read.
+  GMount *mount = CreateMount(volume, "/");
+  const QString unmounted_id = UnmountedId(volume);
+
+  GioLister lister;
+  QStringList added;
+  QStringList removed;
+  QObject::connect(&lister, &GioLister::DeviceAdded, QCoreApplication::instance(), [&added](const QString &id) { added << id; });
+  QObject::connect(&lister, &GioLister::DeviceRemoved, QCoreApplication::instance(), [&removed](const QString &id) { removed << id; });
+  lister.Start();
+
+  g_signal_emit_by_name(test_monitor, "volume-added", volume);
+  ASSERT_TRUE(WaitFor([&added, &unmounted_id]() { return added.contains(unmounted_id); }));
+  ASSERT_TRUE(WaitFor([&added]() { return added.contains(UnmountedId(test_volume)); }));
+  const QStringList added_before_mount = added;
+
+  g_signal_emit_by_name(test_monitor, "mount-added", mount);
+  EXPECT_TRUE(WaitFor([&removed, &unmounted_id]() { return removed.contains(unmounted_id); }));
+  EXPECT_FALSE(lister.DeviceUniqueIDs().contains(unmounted_id));
+  EXPECT_EQ(added_before_mount, added);
+
+  lister.StopThread();
+
+  g_object_unref(mount);
+  g_object_unref(volume);
+
+}
+#endif  // HAVE_GIO_UNIX
 
 }  // namespace

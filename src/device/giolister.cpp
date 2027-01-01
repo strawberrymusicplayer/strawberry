@@ -75,6 +75,8 @@ bool GioLister::DeviceInfo::is_suitable() const {
 
   if (drive_ptr && !drive_removable) return false;  // This excludes internal drives
 
+  if (!drive_ptr && !volume_is_device) return false;  // This excludes network shares in fstab and online accounts
+
   if (filesystem_type.isEmpty()) return true;
 
   return filesystem_type != "udf"_L1 && filesystem_type != "smb"_L1 && filesystem_type != "cifs"_L1 && filesystem_type != "ssh"_L1 && filesystem_type != "isofs"_L1;
@@ -399,10 +401,11 @@ void GioLister::MountAdded(GMount *mount) {
 
 }
 
+// The type of the file system is only known after the volume is mounted, so a volume which isn't suitable might already be listed as unmounted.
 void GioLister::AddMount(DeviceInfo device_info) {
 
   device_info.ReadFilesystemInfo();
-  if (!device_info.is_suitable()) return;
+  const bool suitable = device_info.is_suitable();
 
   QString old_id;
   {
@@ -417,7 +420,7 @@ void GioLister::AddMount(DeviceInfo device_info) {
       }
     }
 
-    if (!old_id.isEmpty() && old_id != device_info.unique_id()) {
+    if (!old_id.isEmpty() && (!suitable || old_id != device_info.unique_id())) {
       // If the ID has changed (for example, after it's been mounted), we need
       // to remove the old device.
       devices_.remove(old_id);
@@ -425,6 +428,9 @@ void GioLister::AddMount(DeviceInfo device_info) {
 
       old_id = QString();
     }
+
+    if (!suitable) return;
+
     devices_[device_info.unique_id()] = device_info;
   }
 
@@ -597,6 +603,21 @@ void GioLister::DeviceInfo::ReadFilesystemInfo() {
 
 }
 
+// Volumes of devices don't always have a drive, GLib's own volume monitor never has any.
+// Network shares have no UUID, label or device, except for the path of the share (//server/share), and online accounts have the network class.
+bool GioLister::DeviceInfo::IsDeviceVolume(GVolume *volume) {
+
+  if (ConvertAndFree(g_volume_get_identifier(volume, G_VOLUME_IDENTIFIER_KIND_CLASS)) == "network"_L1) return false;
+
+  const QString unix_device = ConvertAndFree(g_volume_get_identifier(volume, G_VOLUME_IDENTIFIER_KIND_UNIX_DEVICE));
+  if (!unix_device.isEmpty()) return !unix_device.startsWith("//"_L1);
+
+  return !ConvertAndFree(g_volume_get_uuid(volume)).isEmpty() ||
+         !ConvertAndFree(g_volume_get_identifier(volume, G_VOLUME_IDENTIFIER_KIND_UUID)).isEmpty() ||
+         !ConvertAndFree(g_volume_get_identifier(volume, G_VOLUME_IDENTIFIER_KIND_LABEL)).isEmpty();
+
+}
+
 void GioLister::DeviceInfo::ReadVolumeInfo(GVolume *volume) {
 
   volume_ptr.reset_without_add(volume);
@@ -611,6 +632,8 @@ void GioLister::DeviceInfo::ReadVolumeInfo(GVolume *volume) {
     volume_root_uri = ConvertAndFree(g_file_get_uri(root));
     g_object_unref(root);
   }
+
+  volume_is_device = IsDeviceVolume(volume);
 
 }
 

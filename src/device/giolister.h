@@ -74,12 +74,13 @@ class GioLister : public DeviceLister {
 
  private:
   struct DeviceInfo {
-    DeviceInfo() : drive_removable(false), filesystem_size(0), filesystem_free(0), invalid_enclosing_mount(false), is_system_internal(false) {}
+    DeviceInfo() : volume_is_device(false), drive_removable(false), filesystem_size(0), filesystem_free(0), invalid_enclosing_mount(false), is_system_internal(false) {}
 
     QString unique_id() const;
     bool is_suitable() const;
 
     static QString ConvertAndFree(char *str);
+    static bool IsDeviceVolume(GVolume *volume);
     void ReadDriveInfo(GDrive *drive);
     void ReadVolumeInfo(GVolume *volume);
     void ReadMountInfo(GMount *mount);
@@ -90,6 +91,7 @@ class GioLister : public DeviceLister {
     QString volume_unix_device;
     QString volume_root_uri;
     QString volume_uuid;
+    bool volume_is_device;
 
     ScopedGObject<GDrive> drive_ptr;
     QString drive_name;
