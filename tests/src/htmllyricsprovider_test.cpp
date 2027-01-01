@@ -21,10 +21,16 @@
 
 #include <QString>
 #include <QRegularExpression>
+#include <QUrl>
 
+#include "includes/shared_ptr.h"
+#include "network/networkaccessmanager.h"
+#include "lyrics/azlyricscomlyricsprovider.h"
 #include "lyrics/htmllyricsprovider.h"
+#include "lyrics/lyricssearchrequest.h"
 
 using namespace Qt::Literals::StringLiterals;
+using std::make_shared;
 
 // clazy:excludeall=non-pod-global-static
 
@@ -38,6 +44,20 @@ class HtmlLyricsProviderTest : public ::testing::Test {
     static const QRegularExpression end_tag(u"</div>"_s);
     static const QRegularExpression lyrics_start(u"<div class=\"lyrics\">"_s);
     return HtmlLyricsProvider::ParseLyricsFromHTML(content, start_tag, end_tag, lyrics_start, multiple);
+  }
+};
+
+// Makes the URL of a provider accessible.
+template <typename T>
+class TestProvider : public T {
+ public:
+  TestProvider() : T(make_shared<NetworkAccessManager>()) {}
+
+  QString UrlString(const QString &artist, const QString &title) {
+    LyricsSearchRequest request;
+    request.artist = artist;
+    request.title = title;
+    return this->Url(request).toString();
   }
 };
 
@@ -84,6 +104,25 @@ TEST_F(HtmlLyricsProviderTest, LongLyrics) {
 
   // Text which is far too long is a page which was not parsed correctly.
   EXPECT_TRUE(Parse(page.arg(QString(line + u"<br>"_s).repeated(5000)), false).isEmpty());
+
+}
+
+// Regression test: the URL had hyphens, and "The" or "A" at the start of the artist, which AZLyrics leaves out, so the lyrics were not found.
+TEST_F(HtmlLyricsProviderTest, AzLyricsUrl) {
+
+  TestProvider<AzLyricsComLyricsProvider> provider;
+
+  EXPECT_EQ(u"https://www.azlyrics.com/lyrics/jayz/99problems.html"_s, provider.UrlString(u"Jay-Z"_s, u"99 Problems"_s));
+  EXPECT_EQ(u"https://www.azlyrics.com/lyrics/taylorswift/antihero.html"_s, provider.UrlString(u"Taylor Swift"_s, u"Anti-Hero"_s));
+  EXPECT_EQ(u"https://www.azlyrics.com/lyrics/beatles/letitbe.html"_s, provider.UrlString(u"The Beatles"_s, u"Let It Be"_s));
+  EXPECT_EQ(u"https://www.azlyrics.com/lyrics/beatles/letitbe.html"_s, provider.UrlString(u"the beatles"_s, u"Let It Be"_s));
+  EXPECT_EQ(u"https://www.azlyrics.com/lyrics/perfectcircle/judith.html"_s, provider.UrlString(u"A Perfect Circle"_s, u"Judith"_s));
+  EXPECT_EQ(u"https://www.azlyrics.com/lyrics/bjork/armyofme.html"_s, provider.UrlString(u"Björk"_s, u"Army of Me"_s));
+  // Only the whole word at the start of the artist is left out, and not the whole artist.
+  EXPECT_EQ(u"https://www.azlyrics.com/lyrics/thethe/thisistheday.html"_s, provider.UrlString(u"The The"_s, u"This Is The Day"_s));
+  EXPECT_EQ(u"https://www.azlyrics.com/lyrics/therapy/nowhere.html"_s, provider.UrlString(u"Therapy?"_s, u"Nowhere"_s));
+  EXPECT_EQ(u"https://www.azlyrics.com/lyrics/aha/takeonme.html"_s, provider.UrlString(u"a-ha"_s, u"Take On Me"_s));
+  EXPECT_EQ(u"https://www.azlyrics.com/lyrics/hoobastank/thereason.html"_s, provider.UrlString(u"Hoobastank"_s, u"The Reason"_s));
 
 }
 

@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2023-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2023-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -41,13 +41,22 @@ AzLyricsComLyricsProvider::AzLyricsComLyricsProvider(const SharedPtr<NetworkAcce
 
 QUrl AzLyricsComLyricsProvider::Url(const LyricsSearchRequest &request) {
 
-  return QUrl(QLatin1String(kUrl) + StringFixup(request.artist) + QLatin1Char('/') + StringFixup(request.title) + u".html"_s);
+  return QUrl(QLatin1String(kUrl) + ArtistFixup(request.artist) + QLatin1Char('/') + StringFixup(request.title) + u".html"_s);
 
 }
 
+// The URL doesn't have "The" or "A" at the start of the artist, like "beatles" for "The Beatles", except for the band "The The".
+QString AzLyricsComLyricsProvider::ArtistFixup(const QString &artist) {
+
+  static const QRegularExpression regex_article(u"^\\s*(the|a)\\s+(?!the\\s*$)"_s, QRegularExpression::CaseInsensitiveOption);
+  return StringFixup(QString(artist).remove(regex_article));
+
+}
+
+// The URL only has letters and digits, like "jayz" for "Jay-Z".
 QString AzLyricsComLyricsProvider::StringFixup(const QString &text) {
 
-  static const QRegularExpression regex_words_numbers_and_dash(u"[^\\w0-9\\-]"_s);
-  return Utilities::Transliterate(text).remove(regex_words_numbers_and_dash).toLower();
+  static const QRegularExpression regex_illegal_characters(u"[^A-Za-z0-9]"_s);
+  return Utilities::Transliterate(text).remove(regex_illegal_characters).toLower();
 
 }
