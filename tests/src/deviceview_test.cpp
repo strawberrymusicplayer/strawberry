@@ -249,8 +249,13 @@ TEST(DeviceViewTest, StatusFontIsSmallerThanNameFont) {
   for (const QFont &font : {point_font, pixel_font}) {
     const QFont status_font = DeviceItemDelegate::StatusFont(font);
     EXPECT_GT(status_font.pointSizeF(), 0.0);
-    EXPECT_LT(QFontInfo(status_font).pixelSize(), QFontInfo(font).pixelSize());
+    // The size of the font which is used is unknown when there are no fonts, like on Windows in CI.
+    if (QFontInfo(font).pixelSize() > 0) {
+      EXPECT_LT(QFontInfo(status_font).pixelSize(), QFontInfo(font).pixelSize());
+    }
   }
+
+  EXPECT_LT(DeviceItemDelegate::StatusFont(point_font).pointSizeF(), point_font.pointSizeF());
 
   // The size is always valid.
   QFont small_font;
