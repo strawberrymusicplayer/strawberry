@@ -134,13 +134,19 @@ SqlConsoleDialog::QueryResult SqlConsoleDialog::ExecQuery(Database *database, co
     result.rows.append(values.join(u'|'));
   }
 
+  if (query.lastError().isValid()) {
+    qLog(Error) << query.lastError();
+    result.error = query.lastError().text();
+  }
+
   return result;
 
 }
 
+// A query can fail after some of the rows, then these rows are shown together with the error.
 void SqlConsoleDialog::ShowResult(const QueryResult &result) {
 
-  if (!result.error.isEmpty()) {
+  if (!result.error.isEmpty() && result.rows.isEmpty()) {
     Q_EMIT Error(result.error);
     return;
   }
@@ -155,7 +161,7 @@ void SqlConsoleDialog::ShowResult(const QueryResult &result) {
   if (result.truncated) {
     lines << tr("Only the first %n rows are shown.", nullptr, kMaxRows);
   }
-  if (!result.is_select) {
+  if (!result.is_select && result.error.isEmpty()) {
     lines << tr("%n rows affected.", nullptr, result.rows_affected);
   }
 
@@ -165,5 +171,9 @@ void SqlConsoleDialog::ShowResult(const QueryResult &result) {
   }
 
   ui_->output->verticalScrollBar()->setValue(ui_->output->verticalScrollBar()->maximum());
+
+  if (!result.error.isEmpty()) {
+    Q_EMIT Error(result.error);
+  }
 
 }

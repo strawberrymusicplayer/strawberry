@@ -207,4 +207,25 @@ TEST_F(SqlConsoleDialogTest, RowsAffectedAreShown) {
 
 }
 
+// Regression test: an error after the first row was ignored, so the rows before it were shown as if they were the whole result.
+TEST_F(SqlConsoleDialogTest, ErrorAfterFirstRowIsReported) {
+
+  QSignalSpy error_spy(&*sql_console_dialog_, &SqlConsoleDialog::Error);
+
+  // The absolute value of the smallest integer can't be stored.
+  const QString query = u"SELECT abs(column1) FROM (VALUES (1), (2), (-9223372036854775807 - 1), (4))"_s;
+  ASSERT_TRUE(RunQuery(query));
+
+  ASSERT_EQ(1, error_spy.count());
+  EXPECT_FALSE(error_spy.first().first().toString().isEmpty());
+  EXPECT_EQ(QStringList() << u"> "_s + query << u"1"_s << u"2"_s, output_->toPlainText().split(u'\n'));
+
+  // The next query has no error.
+  error_spy.clear();
+  ASSERT_TRUE(RunQuery(u"SELECT 3"_s));
+  EXPECT_TRUE(error_spy.isEmpty());
+  EXPECT_TRUE(output_->toPlainText().endsWith(u"\n3"_s));
+
+}
+
 }  // namespace
