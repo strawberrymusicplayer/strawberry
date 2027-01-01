@@ -103,6 +103,7 @@ IconProperties GetIconProperties(const QString &name) {
       { u"media-skip-forward"_s,            { {}} },
       { u"media-playback-stop"_s,           { {u"media-stop"_s}} },
       { u"moodbar"_s,                       { {u"preferences-desktop-icons"_s}} },
+      { u"multimedia-player-ipod-standard-black"_s, { {}, 0, 0, false } },
       { u"nvidia"_s,                        { {}} },
       { u"pulseaudio"_s,                    { {}} },
       { u"realtek"_s,                       { {}} },

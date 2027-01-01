@@ -25,11 +25,14 @@
 #  include <gpod/itdb.h>
 #endif
 
+#include <utility>
+
 #include <QThread>
 #include <QDir>
 #include <QFile>
 #include <QByteArray>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QUrl>
 
@@ -219,6 +222,8 @@ QString GetIpodModel(Itdb_IpodModel model) {
     case ITDB_IPOD_MODEL_REGULAR:
     case ITDB_IPOD_MODEL_CLASSIC_SILVER:
     case ITDB_IPOD_MODEL_CLASSIC_BLACK:
+    case ITDB_IPOD_MODEL_VIDEO_WHITE:
+    case ITDB_IPOD_MODEL_VIDEO_BLACK:
       return u"standard"_s;
 
     case ITDB_IPOD_MODEL_COLOR_U2:
@@ -253,6 +258,8 @@ bool DeviceLister::IsIpod(const QString &path) {
     QFile::exists(path + "/iTunes/iTunes_Control"_L1);
 }
 
+// The first icon which can be loaded is used, so the icon for the model and colour is first, and the general iPod icon is last.
+// Only the models and colours we have an icon for are added.
 QVariantList DeviceLister::GuessIconForPath(const QString &path) {
 
   QVariantList ret;
@@ -263,33 +270,22 @@ QVariantList DeviceLister::GuessIconForPath(const QString &path) {
     itdb_device_set_mountpoint(device, path.toLocal8Bit().constData());
     const Itdb_IpodInfo *info = itdb_device_get_ipod_info(device);
 
-    if (!info) {
-      ret << u"device-ipod"_s;
-      itdb_device_free(device);
-      return ret;
-    }
-
-    if (info->ipod_model == ITDB_IPOD_MODEL_INVALID) {
-      ret << u"device-ipod"_s;
-    }
-    else {
-      QString model = GetIpodModel(info->ipod_model);
-      QString colour = GetIpodColour(info->ipod_model);
-
+    if (info) {
+      const QString model = GetIpodModel(info->ipod_model);
+      const QString colour = GetIpodColour(info->ipod_model);
+      QStringList icon_names;
       if (!model.isEmpty()) {
-        QString model_icon = QStringLiteral("multimedia-player-ipod-%1").arg(model);
-        if (QFile(model_icon).exists()) ret << model_icon;
         if (!colour.isEmpty()) {
-          QString colour_icon = QStringLiteral("multimedia-player-ipod-%1-%2").arg(model, colour);
-          if (QFile(colour_icon).exists()) ret << colour_icon;
+          icon_names << QStringLiteral("multimedia-player-ipod-%1-%2").arg(model, colour);
         }
+        icon_names << QStringLiteral("multimedia-player-ipod-%1").arg(model);
+        icon_names << QStringLiteral("device-ipod-%1").arg(model);
       }
-
-      if (ret.isEmpty()) {
-        ret << u"device-ipod"_s;
+      for (const QString &icon_name : std::as_const(icon_names)) {
+        if (QFile::exists(QStringLiteral(":/icons/64x64/%1.png").arg(icon_name))) ret << icon_name;
       }
-
     }
+    ret << u"device-ipod"_s;
 
     itdb_device_free(device);
 

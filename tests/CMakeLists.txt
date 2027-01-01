@@ -347,6 +347,7 @@ if(HAVE_MTP)
 endif()
 
 if(HAVE_GPOD)
+  add_test_file(src/devicelister_test.cpp true)
   add_test_file(src/gpoddevice_test.cpp true)
   target_link_libraries(gpoddevice_test PRIVATE PkgConfig::LIBGPOD PkgConfig::GDK_PIXBUF)
 endif()
