@@ -24,12 +24,15 @@
 
 #include <memory>
 
+#include <glib-object.h>
 #include <gst/gst.h>
+#include <gst/audio/gstaudiocdsrc.h>
 
 #include <QElapsedTimer>
 #include <QMap>
 #include <QSignalSpy>
 #include <QString>
+#include <QThread>
 #include <QStringList>
 #include <QUrl>
 
@@ -179,6 +182,63 @@ TEST(CDDASongLoaderAbortTest, DeletingLoaderAbortsLoading) {
   timer.start();
   song_loader.reset();
   EXPECT_LT(timer.elapsed(), 3000);
+
+}
+
+// A CD with two tracks with CD-Text, which is read without any delay.
+void InitFastSourceClass(gpointer source_class, gpointer data) {
+
+  Q_UNUSED(data)
+
+  gst_element_class_set_static_metadata(GST_ELEMENT_CLASS(source_class), "Fast test CD source", "Source", "Fast test CD source", "Strawberry");
+  GstAudioCdSrcClass *cd_source_class = GST_AUDIO_CD_SRC_CLASS(source_class);
+  cd_source_class->open = [](GstAudioCdSrc *source, const gchar *device) -> gboolean {
+    Q_UNUSED(device)
+    for (guint number = 1; number <= 2; ++number) {
+      GstAudioCdSrcTrack track = {};
+      track.is_audio = TRUE;
+      track.num = number;
+      track.start = (number - 1) * 75 * 60;
+      track.end = (number * 75 * 60) - 1;
+      track.tags = gst_tag_list_new(GST_TAG_TITLE, number == 1 ? "First" : "Second", GST_TAG_ARTIST, "Artist", GST_TAG_ALBUM, "Album", nullptr);
+      if (!gst_audio_cd_src_add_track(source, &track)) return FALSE;
+    }
+    return TRUE;
+  };
+  cd_source_class->close = [](GstAudioCdSrc *source) { Q_UNUSED(source) };
+  cd_source_class->read_sector = [](GstAudioCdSrc *source, gint sector) -> GstBuffer* {
+    Q_UNUSED(source)
+    Q_UNUSED(sector)
+    return gst_buffer_new_allocate(nullptr, 2352, nullptr);
+  };
+
+}
+
+// Regression test: the source was started before it was linked, so when the drive was fast it stopped, and no lengths or tags were read.
+TEST(CDDASongLoaderFastDriveTest, LengthsAndTagsAreRead) {
+
+  gst_init(nullptr, nullptr);
+  const GType source_type = g_type_register_static_simple(GST_TYPE_AUDIO_CD_SRC, "FastTestCDSource", sizeof(GstAudioCdSrcClass), InitFastSourceClass, sizeof(GstAudioCdSrc), nullptr, static_cast<GTypeFlags>(0));
+  ASSERT_TRUE(gst_element_register(nullptr, "cdiocddasrc", GST_RANK_NONE, source_type));
+
+  CDDASongLoader song_loader{QUrl()};
+  SongList songs;
+  QObject::connect(&song_loader, &CDDASongLoader::SongsUpdated, &song_loader, [&songs](const SongList &updated_songs) { songs = updated_songs; });
+  // This is called in the thread of the loader, so the source has time to read the disc before the loader continues.
+  QObject::connect(&song_loader, &CDDASongLoader::SongsLoaded, &song_loader, []() { QThread::msleep(200); }, Qt::DirectConnection);
+  QSignalSpy spy(&song_loader, &CDDASongLoader::LoadingFinished);
+  QElapsedTimer timer;
+  timer.start();
+  song_loader.LoadSongs();
+  ASSERT_TRUE(spy.wait(20000));
+  EXPECT_LT(timer.elapsed(), 4000);
+
+  ASSERT_EQ(2, songs.count());
+  EXPECT_EQ(u"First"_s, songs[0].title());
+  EXPECT_EQ(u"Second"_s, songs[1].title());
+  EXPECT_EQ(u"Album"_s, songs[1].album());
+  EXPECT_EQ(60 * kNsecPerSec, songs[0].length_nanosec());
+  EXPECT_EQ(60 * kNsecPerSec, songs[1].length_nanosec());
 
 }
 

@@ -121,6 +121,7 @@ GstMessage *CDDASongLoader::WaitForMessage(GstElement *pipeline, const GstMessag
 
 }
 
+// The source starts reading the disc when it's paused, and stops when it isn't linked, so it's linked to the sink first, otherwise no lengths or tags are read from a fast drive.
 void CDDASongLoader::LoadSongsFromCDDA() {
 
   QMutexLocker l(&mutex_load_);
@@ -138,19 +139,26 @@ void CDDASongLoader::LoadSongsFromCDDA() {
     g_object_set(cdda, "paranoia-mode", 0, nullptr);
   }
 
-  // Change the element's state to ready and paused, to be able to query it
-  if (gst_element_set_state(cdda, GST_STATE_READY) == GST_STATE_CHANGE_FAILURE) {
-    gst_element_set_state(cdda, GST_STATE_NULL);
-    gst_object_unref(GST_OBJECT(cdda));
-    cdda = nullptr;
+#ifdef HAVE_TAGFETCHER
+  gst_tag_register_musicbrainz_tags();
+#endif  // HAVE_TAGFETCHER
+
+  GstElement *pipeline = gst_pipeline_new("pipeline");
+  GstElement *sink = gst_element_factory_make("fakesink", nullptr);
+  gst_bin_add_many(GST_BIN(pipeline), cdda, sink, nullptr);
+  gst_element_link(cdda, sink);
+
+  // Change the pipeline's state to ready and paused, to be able to query it
+  if (gst_element_set_state(pipeline, GST_STATE_READY) == GST_STATE_CHANGE_FAILURE) {
+    gst_element_set_state(pipeline, GST_STATE_NULL);
+    gst_object_unref(pipeline);
     Error(tr("Error while setting CDDA device to ready state."));
     return;
   }
 
-  if (gst_element_set_state(cdda, GST_STATE_PAUSED) == GST_STATE_CHANGE_FAILURE) {
-    gst_element_set_state(cdda, GST_STATE_NULL);
-    gst_object_unref(GST_OBJECT(cdda));
-    cdda = nullptr;
+  if (gst_element_set_state(pipeline, GST_STATE_PAUSED) == GST_STATE_CHANGE_FAILURE) {
+    gst_element_set_state(pipeline, GST_STATE_NULL);
+    gst_object_unref(pipeline);
     Error(tr("Error while setting CDDA device to pause state."));
     return;
   }
@@ -158,27 +166,24 @@ void CDDASongLoader::LoadSongsFromCDDA() {
   // Get number of tracks
   GstFormat format_track = gst_format_get_by_nick("track");
   if (format_track == GST_FORMAT_UNDEFINED) {
-    gst_element_set_state(cdda, GST_STATE_NULL);
-    gst_object_unref(GST_OBJECT(cdda));
-    cdda = nullptr;
+    gst_element_set_state(pipeline, GST_STATE_NULL);
+    gst_object_unref(pipeline);
     Error(tr("The 'track' format is not supported by GStreamer."));
     return;
   }
   GstFormat format_duration = format_track;
   gint64 total_tracks = 0;
   if (!gst_element_query_duration(cdda, format_duration, &total_tracks)) {
-    gst_element_set_state(cdda, GST_STATE_NULL);
-    gst_object_unref(GST_OBJECT(cdda));
-    cdda = nullptr;
+    gst_element_set_state(pipeline, GST_STATE_NULL);
+    gst_object_unref(pipeline);
     Error(tr("Error while querying CDDA tracks."));
     return;
   }
 
   if (format_duration != format_track) {
     qLog(Error) << "Error while querying CDDA GstElement (2).";
-    gst_element_set_state(cdda, GST_STATE_NULL);
-    gst_object_unref(GST_OBJECT(cdda));
-    cdda = nullptr;
+    gst_element_set_state(pipeline, GST_STATE_NULL);
+    gst_object_unref(pipeline);
     Error(tr("Error while querying CDDA tracks."));
     return;
   }
@@ -196,17 +201,6 @@ void CDDASongLoader::LoadSongsFromCDDA() {
   }
 
   Q_EMIT SongsLoaded(songs.values());
-
-#ifdef HAVE_TAGFETCHER
-  gst_tag_register_musicbrainz_tags();
-#endif  // HAVE_TAGFETCHER
-
-  GstElement *pipeline = gst_pipeline_new("pipeline");
-  GstElement *sink = gst_element_factory_make("fakesink", nullptr);
-  gst_bin_add_many(GST_BIN(pipeline), cdda, sink, nullptr);
-  gst_element_link(cdda, sink);
-  gst_element_set_state(pipeline, GST_STATE_READY);
-  gst_element_set_state(pipeline, GST_STATE_PAUSED);
 
   GstMessage *msg = nullptr;
   int track_artist_tags = 0;
