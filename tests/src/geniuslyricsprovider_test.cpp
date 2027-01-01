@@ -201,6 +201,29 @@ TEST(GeniusLyricsProviderTest, FullMatchStopsSearch) {
 
 }
 
+// Regression test: guest artists and qualifiers were in the search, so Genius didn't find the song.
+TEST(GeniusLyricsProviderTest, SearchText) {
+
+  EXPECT_EQ(u"Artist Title"_s, GeniusLyricsProvider::SearchText(u"Artist"_s, u"Title"_s));
+  EXPECT_EQ(u"Beyoncé Crazy in Love"_s, GeniusLyricsProvider::SearchText(u"Beyoncé feat. Jay-Z"_s, u"Crazy in Love"_s));
+  EXPECT_EQ(u"Beyoncé Crazy in Love"_s, GeniusLyricsProvider::SearchText(u"Beyoncé (ft. Jay-Z)"_s, u"Crazy in Love (feat. Jay-Z)"_s));
+  EXPECT_EQ(u"Beyoncé Crazy in Love"_s, GeniusLyricsProvider::SearchText(u"Beyoncé"_s, u"Crazy in Love featuring Jay-Z [Remix]"_s));
+  EXPECT_EQ(u"Artist Title"_s, GeniusLyricsProvider::SearchText(u"Artist"_s, u"Title - Remastered 2015"_s));
+  EXPECT_EQ(u"Artist Title"_s, GeniusLyricsProvider::SearchText(u"Artist"_s, u"Title (Live) - Remastered 2015"_s));
+  EXPECT_EQ(u"Artist Title"_s, GeniusLyricsProvider::SearchText(u"Artist"_s, u"Title (Live - 2015) [Remix]"_s));
+  EXPECT_EQ(u"Artist Title"_s, GeniusLyricsProvider::SearchText(u"Artist"_s, u"Title (Parts I-V)"_s));
+  // The number of a part is kept.
+  EXPECT_EQ(u"Artist Title (Part 2)"_s, GeniusLyricsProvider::SearchText(u"Artist"_s, u"Title (Part 2) [Live]"_s));
+  EXPECT_EQ(u"Artist Title - Pt. II"_s, GeniusLyricsProvider::SearchText(u"Artist"_s, u"Title - Pt. II (Remastered 2015)"_s));
+  // Other artists, brackets at the start, and the whole title are kept.
+  EXPECT_EQ(u"Queen & David Bowie Under Pressure"_s, GeniusLyricsProvider::SearchText(u"Queen & David Bowie"_s, u"Under Pressure"_s));
+  EXPECT_EQ(u"Artist (Start) Title"_s, GeniusLyricsProvider::SearchText(u"Artist"_s, u"(Start) Title"_s));
+  EXPECT_EQ(u"Artist (Title)"_s, GeniusLyricsProvider::SearchText(u"Artist"_s, u"(Title)"_s));
+  EXPECT_EQ(u"Artist Six ft Under"_s, GeniusLyricsProvider::SearchText(u"Artist"_s, u"Six ft Under"_s));
+  EXPECT_EQ(u"Artist Defeat the Giant"_s, GeniusLyricsProvider::SearchText(u"Artist"_s, u"Defeat the Giant"_s));
+
+}
+
 TEST(GeniusLyricsProviderTest, SongTitleMatches) {
 
   EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home"_s, u"Home"_s));
@@ -208,6 +231,8 @@ TEST(GeniusLyricsProviderTest, SongTitleMatches) {
   EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home"_s, u"Home (Live)"_s));
   EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home (feat. Someone)"_s, u"Home"_s));
   EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home - Radio Edit"_s, u"Home"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home feat. Someone"_s, u"Home"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home feat. Someone - Radio Edit"_s, u"Home (Live)"_s));
 
   EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Home"_s, u"Coming Home"_s));
   EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Home"_s, u"Homesick"_s));

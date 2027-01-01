@@ -225,7 +225,7 @@ void GeniusLyricsProvider::StartSearch(const int id, const LyricsSearchRequest &
   requests_search_.insert(id, search);
 
   QUrlQuery url_query;
-  url_query.addQueryItem(u"q"_s, QString::fromLatin1(QUrl::toPercentEncoding(QStringLiteral("%1 %2").arg(request.artist, request.title))));
+  url_query.addQueryItem(u"q"_s, QString::fromLatin1(QUrl::toPercentEncoding(SearchText(request.artist, request.title))));
 
   QNetworkReply *reply = CreateGetRequest(QUrl(QLatin1String(kUrlSearch)), url_query);
   AddSearchReply(id, reply);
@@ -514,14 +514,47 @@ void GeniusLyricsProvider::EndSearch(const int id, const LyricsSearchRequest &re
 
 }
 
+// Returns the text to search for, without guest artists, and without qualifiers after the title like " (Live)" or " - Remastered 2015", since Genius often doesn't find the song with them.
+// The number of a part like " (Part 2)" is kept, since the other parts are different songs.
+QString GeniusLyricsProvider::SearchText(const QString &artist, const QString &title) {
+
+  static const QRegularExpression regex_part(u"\\b(?:part|pt\\.?)\\s*(?:[0-9]+|[ivx]+)\\b"_s, QRegularExpression::CaseInsensitiveOption);
+
+  QString search_title = RemoveGuestArtists(title).trimmed();
+  while (true) {
+    QString short_title = search_title;
+    if (!RemoveTrailingQualifier(short_title)) {
+      short_title = search_title.left(std::max<qsizetype>(search_title.lastIndexOf(" - "_L1), 0)).trimmed();
+    }
+    if (short_title.isEmpty() || search_title.mid(short_title.size()).contains(regex_part)) break;
+    search_title = short_title;
+  }
+
+  return RemoveGuestArtists(artist) + u' ' + search_title;
+
+}
+
+// Removes guest artists and everything after them, like " feat. Other" or " (feat. Other)".
+QString GeniusLyricsProvider::RemoveGuestArtists(const QString &text) {
+
+  static const QRegularExpression regex_guest_artists(u"[\\s(\\[]+(?:feat\\.?|ft\\.|featuring)\\s.*$"_s, QRegularExpression::CaseInsensitiveOption);
+
+  const QString result = QString(text).remove(regex_guest_artists);
+  return result.isEmpty() ? text : result;
+
+}
+
 // Returns true when the title on Genius is the requested title, either of them can have qualifiers in brackets after it.
-// The requested title can also have a qualifier like " - Radio Edit", which Genius doesn't have.
+// The requested title can also have a qualifier like " - Radio Edit" or guest artists like " feat. Other", which Genius doesn't have.
 bool GeniusLyricsProvider::SongTitleMatches(const QString &requested_title, const QString &title) {
 
   if (TitleMatches(requested_title, title) || TitleMatches(title, requested_title)) return true;
 
-  const qsizetype idx = requested_title.lastIndexOf(" - "_L1);
-  return idx > 0 && TitleMatches(requested_title.left(idx), title);
+  const QString requested_title_without_guests = RemoveGuestArtists(requested_title);
+  if (TitleMatches(requested_title_without_guests, title)) return true;
+
+  const qsizetype idx = requested_title_without_guests.lastIndexOf(" - "_L1);
+  return idx > 0 && TitleMatches(requested_title_without_guests.left(idx), title);
 
 }
 

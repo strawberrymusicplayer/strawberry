@@ -60,6 +60,7 @@ class GeniusLyricsProvider : public JsonLyricsProvider {
   void CancelSearch(const int id) override;
   void ReloadSettings() override;
 
+  static QString SearchText(const QString &artist, const QString &title);
   static bool SongTitleMatches(const QString &requested_title, const QString &title);
   static bool ArtistMatches(const QString &requested_artist, const QString &artist);
 
@@ -95,6 +96,7 @@ class GeniusLyricsProvider : public JsonLyricsProvider {
   void HandleLyricReply(QNetworkReply *reply, const int search_id, const QUrl &url);
 
  private:
+  static QString RemoveGuestArtists(const QString &text);
   static QStringList ArtistNames(const QString &artist);
 
  private:

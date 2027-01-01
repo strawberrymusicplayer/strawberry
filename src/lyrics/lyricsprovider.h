@@ -91,6 +91,7 @@ class LyricsProvider : public HttpBaseRequest {
   void AddSearchReply(const int id, QNetworkReply *reply);
 
   static QString TextSlug(const QString &text);
+  static bool RemoveTrailingQualifier(QString &title);
 
  protected:
   const SharedPtr<NetworkAccessManager> network_;
@@ -99,9 +100,6 @@ class LyricsProvider : public HttpBaseRequest {
   int order_;
   const bool authentication_required_;
   const bool synced_lyrics_;
-
- private:
-  static bool RemoveTrailingQualifier(QString &title);
 
  private:
   QSet<int> queued_searches_;
