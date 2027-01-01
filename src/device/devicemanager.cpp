@@ -285,7 +285,7 @@ void DeviceManager::LoadAllDevices() {
 void DeviceManager::AddDevicesFromDB(const DeviceDatabaseBackend::DeviceList &devices) {
 
   for (const DeviceDatabaseBackend::Device &device : devices) {
-    const QStringList unique_ids = device.unique_id_.split(u',');
+    const QStringList unique_ids = DeviceInfo::SplitUniqueIds(device.unique_id_);
     DeviceInfo *device_info = FindEquivalentDevice(unique_ids);
     if (device_info && device_info->database_id_ == -1) {
       qLog(Info) << "Database device linked to physical device:" << device.friendly_name_;

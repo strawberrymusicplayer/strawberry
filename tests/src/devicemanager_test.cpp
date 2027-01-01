@@ -452,6 +452,48 @@ TEST_F(DeviceManagerTest, FailedUnmountIsShown) {
 
 }
 
+// Regression test: the unique IDs of a saved device are separated by commas, so an ID with a comma was split, and the device was listed again when it was attached after a restart.
+TEST_F(DeviceManagerTest, SavedDeviceWithCommaInUniqueIdIsRecognized) {
+
+  const QString udisks2_id = u"Udisks2/123/Vendor, Inc./Model/1000/1234-ABCD"_s;
+  const QString gio_id = u"Gio//msdos/1234-ABCD"_s;
+  {
+    DeviceInfo device_info(DeviceInfo::Type::Device);
+    device_info.friendly_name_ = u"Comma"_s;
+    device_info.backends_ << DeviceInfo::Backend(nullptr, udisks2_id) << DeviceInfo::Backend(nullptr, gio_id);
+    DeviceDatabaseBackend backend;
+    backend.Init(database_);
+    ASSERT_NE(-1, backend.AddDevice(device_info.SaveToDb()));
+  }
+
+  DeviceManager device_manager(task_manager_, database_, tagger_client_, albumcover_loader_);
+  const auto device_rows = [&device_manager]() {
+    QList<int> rows;
+    for (int row = 0; row < device_manager.rowCount(QModelIndex()); ++row) {
+      if (device_manager.GetDevice(device_manager.index(row, 0, QModelIndex()))->friendly_name_ == u"Comma"_s) rows << row;
+    }
+    return rows;
+  };
+  ASSERT_TRUE(WaitFor([&device_rows]() { return !device_rows().isEmpty(); }));
+  ASSERT_EQ(1, device_rows().count());
+  const DeviceInfo *device_info = device_manager.GetDevice(device_manager.index(device_rows().first(), 0, QModelIndex()));
+  ASSERT_EQ(2, device_info->backends_.count());
+  EXPECT_EQ(udisks2_id, device_info->backends_[0].unique_id_);
+  EXPECT_EQ(gio_id, device_info->backends_[1].unique_id_);
+
+  // The attached device is the saved one.
+  TestLister *lister = new TestLister;
+  DeviceManagerTestAccess::AddLister(device_manager, lister);
+  Q_EMIT lister->DeviceAdded(udisks2_id);
+  ASSERT_TRUE(WaitFor([&device_manager, &udisks2_id, lister]() {
+    const DeviceInfo *attached_device_info = device_manager.FindDeviceById(udisks2_id);
+    return attached_device_info && attached_device_info->BestBackend()->lister_ == lister;
+  }));
+  EXPECT_EQ(device_info, device_manager.FindDeviceById(udisks2_id));
+  EXPECT_NE(-1, device_info->database_id_);
+
+}
+
 // Regression test: connecting a device which was never saved and which has no lister crashed, it is not attached, so it is not connected.
 TEST_F(DeviceManagerTest, ConnectingNewDeviceWithoutListerDoesNothing) {
 
