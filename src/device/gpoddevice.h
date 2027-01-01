@@ -96,6 +96,7 @@ class GPodDevice : public ConnectedDevice, public virtual MusicStorage {
   void AddTrackToModel(Itdb_Track *track, const QString &prefix);
   Itdb_Track *FindTrackInITunesDb(const QString &path, const QString &relative_to = QString()) const;
   void RemoveTrackFromITunesDb(Itdb_Track *track);
+  void RemoveCopiedTracks();
   virtual void WaitForDatabase();
 
  private:

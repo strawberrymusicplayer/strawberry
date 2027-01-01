@@ -21,6 +21,7 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <utility>
 #include <memory>
 
@@ -335,19 +336,37 @@ bool GPodDevice::WriteDatabase(QString &error_text) {
 
 }
 
+// The tracks copied are removed from the iPod again when the database couldn't be written, otherwise they would be added the next time it's written, without being in the collection.
+void GPodDevice::RemoveCopiedTracks() {
+
+  for (const Song &song : std::as_const(songs_to_add_)) {
+    const QString filename = song.url().toLocalFile();
+    Itdb_Track *track = FindTrackInITunesDb(filename, url_.path());
+    if (track) RemoveTrackFromITunesDb(track);
+    if (QFile::exists(filename) && !QFile::remove(filename)) {
+      qLog(Error) << "Failed to remove" << filename;
+    }
+  }
+
+}
+
+// The songs deleted are kept when the database couldn't be written, since their files are already deleted, so they're removed the next time it's written.
 void GPodDevice::Finish(const bool success) {
 
   // Update the collection model
   if (success) {
     if (!songs_to_add_.isEmpty()) collection_backend_->AddOrUpdateSongs(songs_to_add_);
     if (!songs_to_remove_.isEmpty()) collection_backend_->DeleteSongs(songs_to_remove_);
+    songs_to_remove_.clear();
+  }
+  else {
+    RemoveCopiedTracks();
   }
 
   // This is done in the organize thread so close the unique DB connection.
   collection_backend_->Close();
 
   songs_to_add_.clear();
-  songs_to_remove_.clear();
   files_to_remove_.clear();
   cover_files_.clear();
 
@@ -359,7 +378,8 @@ void GPodDevice::Finish(const bool success) {
 bool GPodDevice::FinishCopy(bool success, QString &error_text) {
 
   // Write the database when any track was copied, also when copying others failed, otherwise the copied tracks are on the device, but not in the database.
-  const bool database_written = songs_to_add_.isEmpty() || WriteDatabase(error_text);
+  // It's also written when deleted songs are left from when it couldn't be written.
+  const bool database_written = (songs_to_add_.isEmpty() && songs_to_remove_.isEmpty()) || WriteDatabase(error_text);
 
   // Only remove the originals of moved files when the tracks are in the database.
   // A failed removal fails the move, since the file is left in both places.
@@ -432,6 +452,9 @@ bool GPodDevice::DeleteFromStorage(const DeleteJob &job) {
 
   Itdb_Track *track = FindTrackInITunesDb(filename, url_.path());
   if (!track) {
+    // It was already deleted, but the database couldn't be written, that is tried again when finishing.
+    const QUrl url = job.metadata_.url();
+    if (std::any_of(songs_to_remove_.cbegin(), songs_to_remove_.cend(), [&url](const Song &song) { return song.url() == url; })) return true;
     qLog(Warning) << "Couldn't find song" << filename << "in iTunesDB";
     return false;
   }

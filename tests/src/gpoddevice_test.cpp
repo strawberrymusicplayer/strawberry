@@ -27,6 +27,10 @@
 #include <QCoreApplication>
 #include <QFuture>
 #include <QList>
+#include <QFile>
+#include <QDirIterator>
+#include <QDir>
+#include <QByteArray>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QString>
@@ -40,6 +44,7 @@
 #include "core/database.h"
 #include "core/song.h"
 #include "core/taskmanager.h"
+#include "collection/collectionbackend.h"
 #include "covermanager/albumcoverloader.h"
 #include "device/devicedatabasebackend.h"
 #include "device/devicelister.h"
@@ -72,6 +77,8 @@ class TestDeviceLister : public DeviceLister {
 class TestGPodDevice : public GPodDevice {
  public:
   using GPodDevice::GPodDevice;
+
+  SharedPtr<CollectionBackend> backend() const { return collection_backend_; }
 
   QSemaphore waiting_for_database;
 
@@ -126,6 +133,75 @@ class GPodDeviceTest : public ::testing::Test {
     const bool success = itdb_init_ipod(mount_dir_.path().toLocal8Bit().constData(), nullptr, "Test", &error);
     if (error) g_error_free(error);
     ASSERT_TRUE(success);
+  }
+
+  // The database can't be written without its directory, this also works when the tests are run as root.
+  void SetDatabaseWritable(const bool writable) const {
+    const QString path = mount_dir_.filePath(u"iPod_Control/iTunes"_s);
+    const QString moved_path = mount_dir_.filePath(u"iPod_Control/moved"_s);
+    ASSERT_TRUE(writable ? QDir().rename(moved_path, path) : QDir().rename(path, moved_path));
+  }
+
+  bool CopySong(const QString &title) {
+    const QString filename = database_dir_.filePath(title + u".mp3"_s);
+    QFile file(filename);
+    if (!file.open(QIODevice::WriteOnly)) return false;
+    file.write(QByteArray(1000, 'x'));
+    file.close();
+    Song song(Song::Source::LocalFile);
+    song.Init(title, u"Artist"_s, u"Album"_s, 123);
+    song.set_url(QUrl::fromLocalFile(filename));
+    song.set_filetype(Song::FileType::MPEG);
+    MusicStorage::CopyJob job;
+    job.source_ = filename;
+    job.metadata_ = song;
+    job.albumcover_ = false;
+    job.remove_original_ = false;
+    QList<Song::FileType> supported_filetypes;
+    if (!device_->StartCopy(supported_filetypes)) return false;
+    QString error_text;
+    const bool success = device_->CopyToStorage(job, error_text);
+    return device_->FinishCopy(success, error_text);
+  }
+
+  bool DeleteSong(const Song &song) {
+    device_->StartDelete();
+    MusicStorage::DeleteJob job;
+    job.metadata_ = song;
+    const bool success = device_->DeleteFromStorage(job);
+    QString error_text;
+    return device_->FinishDelete(success, error_text);
+  }
+
+  QStringList TitlesInCollection() const {
+    QStringList titles;
+    const SongList songs = device_->backend()->FindSongsInDirectory(1);
+    for (const Song &song : songs) titles << song.title();
+    titles.sort();
+    return titles;
+  }
+
+  // The titles in the database on the iPod.
+  QStringList TitlesOnIpod() const {
+    QStringList titles;
+    Itdb_iTunesDB *db = itdb_parse(mount_dir_.path().toLocal8Bit().constData(), nullptr);
+    if (!db) return titles;
+    for (GList *tracks = db->tracks; tracks != nullptr; tracks = tracks->next) {
+      titles << QString::fromUtf8(static_cast<Itdb_Track*>(tracks->data)->title);
+    }
+    itdb_free(db);
+    titles.sort();
+    return titles;
+  }
+
+  int FilesOnIpod() const {
+    int count = 0;
+    QDirIterator it(mount_dir_.filePath(u"iPod_Control/Music"_s), QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+      it.next();
+      ++count;
+    }
+    return count;
   }
 
   QTemporaryDir database_dir_;
@@ -208,6 +284,76 @@ TEST_F(GPodDeviceTest, CopyStartsAfterSuccessfulLoad) {
     QString error_text;
     EXPECT_TRUE(device_->FinishCopy(true, error_text));
   }
+
+}
+
+// Regression test: a song was on the iPod twice when it was copied again after the database couldn't be written.
+TEST_F(GPodDeviceTest, CopyAgainAfterDatabaseCouldNotBeWritten) {
+
+  InitIpod();
+  CreateDevice();
+  Connect(true);
+
+  SetDatabaseWritable(false);
+  EXPECT_FALSE(CopySong(u"One"_s));
+  SetDatabaseWritable(true);
+  EXPECT_EQ(0, FilesOnIpod());
+  EXPECT_EQ(QStringList(), TitlesInCollection());
+
+  EXPECT_TRUE(CopySong(u"One"_s));
+  EXPECT_EQ(1, FilesOnIpod());
+  EXPECT_EQ(QStringList() << u"One"_s, TitlesOnIpod());
+  EXPECT_EQ(QStringList() << u"One"_s, TitlesInCollection());
+
+}
+
+// Regression test: a song could not be deleted again after the database couldn't be written.
+TEST_F(GPodDeviceTest, DeleteAgainAfterDatabaseCouldNotBeWritten) {
+
+  InitIpod();
+  CreateDevice();
+  Connect(true);
+  ASSERT_TRUE(CopySong(u"One"_s));
+  const SongList songs = device_->backend()->FindSongsInDirectory(1);
+  ASSERT_EQ(1, songs.count());
+
+  SetDatabaseWritable(false);
+  EXPECT_FALSE(DeleteSong(songs.first()));
+  // The database still can't be written.
+  EXPECT_FALSE(DeleteSong(songs.first()));
+  SetDatabaseWritable(true);
+  EXPECT_EQ(QStringList() << u"One"_s, TitlesOnIpod());
+  EXPECT_EQ(QStringList() << u"One"_s, TitlesInCollection());
+
+  EXPECT_TRUE(DeleteSong(songs.first()));
+  EXPECT_EQ(QStringList(), TitlesOnIpod());
+  EXPECT_EQ(QStringList(), TitlesInCollection());
+
+  // It's only accepted once.
+  EXPECT_FALSE(DeleteSong(songs.first()));
+
+}
+
+// The deleted songs are also removed when the database is written for a copy, and kept when that fails too.
+TEST_F(GPodDeviceTest, DeletedSongsAreRemovedByNextCopy) {
+
+  InitIpod();
+  CreateDevice();
+  Connect(true);
+  ASSERT_TRUE(CopySong(u"One"_s));
+  const SongList songs = device_->backend()->FindSongsInDirectory(1);
+  ASSERT_EQ(1, songs.count());
+
+  SetDatabaseWritable(false);
+  EXPECT_FALSE(DeleteSong(songs.first()));
+  EXPECT_FALSE(CopySong(u"Two"_s));
+  SetDatabaseWritable(true);
+  EXPECT_EQ(QStringList() << u"One"_s, TitlesInCollection());
+
+  EXPECT_TRUE(CopySong(u"Three"_s));
+  EXPECT_EQ(1, FilesOnIpod());
+  EXPECT_EQ(QStringList() << u"Three"_s, TitlesOnIpod());
+  EXPECT_EQ(QStringList() << u"Three"_s, TitlesInCollection());
 
 }
 
