@@ -1080,7 +1080,7 @@ void DeviceManager::RemoveFromDB(DeviceInfo *device_info, const SharedPtr<Connec
 
 }
 
-// Removes a device which was removed from the database from the list when it's not attached, otherwise sets the name and icon back to the ones from the lister.
+// Removes a device which was removed from the database from the list when it's not attached, otherwise sets the name and icon back to the ones from the lister, and the options back to the defaults.
 void DeviceManager::RemoveForgottenDevice(DeviceInfo *device_info) {
 
   const QModelIndex idx = ItemToIndex(device_info);
@@ -1091,11 +1091,14 @@ void DeviceManager::RemoveForgottenDevice(DeviceInfo *device_info) {
     root_->Delete(device_info->row);
     endRemoveRows();
   }
-  else {  // It's still attached, set the name and icon back to what they were originally
+  else {  // It's still attached, set the name, icon and options back to what they were originally
     const QString id = device_info->BestBackend()->unique_id_;
 
     device_info->friendly_name_ = device_info->BestBackend()->lister_->MakeFriendlyName(id);
     device_info->LoadIcon(device_info->BestBackend()->lister_->DeviceIcons(id), device_info->friendly_name_);
+    device_info->transcode_mode_ = MusicStorage::TranscodeMode::Transcode_Unsupported;
+    device_info->transcode_format_ = Song::FileType::Unknown;
+    device_info->albumcover_options_ = MusicStorage::AlbumCoverOptions();
     Q_EMIT dataChanged(idx, idx);
   }
 

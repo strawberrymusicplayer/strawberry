@@ -1110,6 +1110,34 @@ TEST_F(DeviceManagerTest, DeviceRemovedWhileReportedAsDisconnectedIsNotUsed) {
 
 }
 
+// Regression test: the options of a device which was forgotten while it was attached were kept, and saved again when it was connected again.
+TEST_F(DeviceManagerTest, ForgottenDeviceHasDefaultOptions) {
+
+  const DeviceInfo new_device(DeviceInfo::Type::Device);
+  DeviceInfo *device_info = device_manager_->GetDevice(index_);
+
+  // The device added to the database in SetUp().
+  device_info->database_id_ = 1;
+  MusicStorage::AlbumCoverOptions albumcover_options;
+  albumcover_options.copy = !new_device.albumcover_options_.copy;
+  albumcover_options.type = MusicStorage::AlbumCoverType::Embedded;
+  albumcover_options.max_size = 300;
+  device_manager_->SetDeviceOptions(index_, u"Renamed"_s, u"device-phone"_s, MusicStorage::TranscodeMode::Transcode_Always, Song::FileType::MPEG, albumcover_options);
+  ASSERT_NE(new_device.transcode_mode_, device_info->transcode_mode_);
+
+  device_manager_->Forget(index_);
+
+  ASSERT_TRUE(index_.isValid());
+  EXPECT_EQ(-1, device_info->database_id_);
+  EXPECT_EQ(0, DevicesInDatabase());
+  EXPECT_EQ(new_device.transcode_mode_, device_info->transcode_mode_);
+  EXPECT_EQ(new_device.transcode_format_, device_info->transcode_format_);
+  EXPECT_EQ(new_device.albumcover_options_.copy, device_info->albumcover_options_.copy);
+  EXPECT_EQ(new_device.albumcover_options_.type, device_info->albumcover_options_.type);
+  EXPECT_EQ(new_device.albumcover_options_.max_size, device_info->albumcover_options_.max_size);
+
+}
+
 // Regression test: the database entry and tables of a device which was forgotten when it was closed were removed while the device was still used, like for copying files to it, then the songs copied were written to the tables which were removed.
 TEST_F(DeviceManagerTest, ForgottenDeviceStillUsedIsRemovedFromDatabaseWhenNotUsed) {
 
