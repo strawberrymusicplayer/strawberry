@@ -111,12 +111,17 @@ void DiscordRichPresence::DiscordReady() {
 
 }
 
+// An audio file on a web server has the same source as a radio stream, but it has a length, so its position is the position in the song.
+bool DiscordRichPresence::HasLength() const {
+  return player_->engine()->length_nanosec() > 0;
+}
+
 // The engine's position of a radio stream is the position in the whole stream, not in the song, so the time the song started is kept, unless the stream was stopped.
 // So the state is also handled while disabled, the presence is sent with that time when it's enabled, or Discord is started later.
 void DiscordRichPresence::EngineStateChanged(const EngineBase::State state) {
 
   if (state == EngineBase::State::Playing) {
-    if (!activity_.is_radio || stopped_) {
+    if (!activity_.is_radio || stopped_ || HasLength()) {
       SetTimestamp(player_->engine()->position_nanosec() / kNsecPerSec);
     }
     stopped_ = false;
@@ -141,12 +146,13 @@ void DiscordRichPresence::CurrentSongChanged(const Song &song) {
   // The song is also kept while disabled or not connected, so the presence can be sent when connected.
   // The same song is also changed when its metadata changed, like when its tags were edited, then the time elapsed is kept.
   // A radio stream is a new song when its title changed, the engine's position is the position in the whole stream, not in the song.
-  const bool same_song = song.url() == activity_.url && song.beginning_nanosec() == activity_.beginning_nanosec && (!song.is_radio() || song.PrettyTitle() == activity_.title);
+  const bool is_radio = song.is_radio() && !HasLength();
+  const bool same_song = song.url() == activity_.url && song.beginning_nanosec() == activity_.beginning_nanosec && (!is_radio || song.PrettyTitle() == activity_.title);
   if (!same_song) {
     timer_resync_position_->stop();
     SetTimestamp(0LL);
   }
-  else if (!song.is_radio() && !seeked_to_beginning_) {
+  else if (!is_radio && !seeked_to_beginning_) {
     // It's also the same song when it was restarted or repeated, the engine doesn't play it from the beginning yet, so the position is taken from the engine when it does.
     // Not when it was seeked to the beginning, the position is the position seeked to, the engine can seek a while later.
     timer_resync_position_->start();

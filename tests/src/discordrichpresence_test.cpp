@@ -83,7 +83,7 @@ class TestEngine : public EngineBase {
   void SetVolumeSW(const uint percent) override { Q_UNUSED(percent) }
   void SetMuteSW(const bool mute) override { Q_UNUSED(mute) }
   qint64 position_nanosec() const override { return position_nanosec_; }
-  qint64 length_nanosec() const override { return 300 * kNsecPerSec; }
+  qint64 length_nanosec() const override { return length_nanosec_; }
   OutputDetailsList GetOutputsList() const override { return OutputDetailsList(); }
   bool ValidOutput(const QString &output) override {
     Q_UNUSED(output)
@@ -108,6 +108,7 @@ class TestEngine : public EngineBase {
   }
 
   qint64 position_nanosec_ = 0;
+  qint64 length_nanosec_ = 300 * kNsecPerSec;
 };
 
 // Not connected to Discord, the presences which are sent are kept.
@@ -182,6 +183,7 @@ class DiscordRichPresenceTest : public ::testing::Test {
 
   void CurrentSongChanged(const Song &song) { rich_presence_->CurrentSongChanged(song); }
   void EngineStateChanged(const EngineBase::State state) { rich_presence_->EngineStateChanged(state); }
+  void SetEnabled(const bool enabled) { rich_presence_->discord_rpc_ = enabled ? discord_rpc_ : nullptr; }
   void DiscordReady() { rich_presence_->DiscordReady(); }
   void Seeked(const qint64 seconds) { rich_presence_->Seeked(seconds * 1'000'000LL); }
 
@@ -275,6 +277,7 @@ TEST_F(DiscordRichPresenceTest, StreamTitleChangedStartsAtZero) {
 
   Song stream = MakeSong(u"Title"_s, u"http://radio.example/stream"_s);
   stream.set_source(Song::Source::Stream);
+  engine_->length_nanosec_ = 0;
   CurrentSongChanged(stream);
   Play(60);
 
@@ -308,6 +311,7 @@ TEST_F(DiscordRichPresenceTest, RadioMetadataChangedWithSameTitleKeepsTimeElapse
 
   Song stream = MakeSong(u"Title"_s, u"http://radio.example/stream"_s);
   stream.set_source(Song::Source::Stream);
+  engine_->length_nanosec_ = 0;
   engine_->position_nanosec_ = 3600 * kNsecPerSec;
   CurrentSongChanged(stream);
   Elapse(60);
@@ -411,6 +415,7 @@ TEST_F(DiscordRichPresenceTest, RadioKeepsTimeElapsedWhenDiscordIsReadyOrResumed
 
   Song stream = MakeSong(u"Title"_s, u"http://radio.example/stream"_s);
   stream.set_source(Song::Source::Stream);
+  engine_->length_nanosec_ = 0;
   CurrentSongChanged(stream);
   EngineStateChanged(EngineBase::State::Playing);
 
@@ -437,6 +442,7 @@ TEST_F(DiscordRichPresenceTest, RadioStartsAtZeroAfterStopping) {
 
   Song stream = MakeSong(u"Title"_s, u"http://radio.example/stream"_s);
   stream.set_source(Song::Source::Stream);
+  engine_->length_nanosec_ = 0;
   CurrentSongChanged(stream);
   EngineStateChanged(EngineBase::State::Playing);
   Play(60);
@@ -460,6 +466,46 @@ TEST_F(DiscordRichPresenceTest, ResumedSongTakesPositionFromEngine) {
   Elapse(30);
   EngineStateChanged(EngineBase::State::Playing);
 
+  EXPECT_NEAR(60, ElapsedSeconds(), 1);
+
+}
+
+// Regression test: an audio file on a web server was handled as a radio stream, so the time it was paused was counted, and the position was wrong when it was seeked while disabled.
+TEST_F(DiscordRichPresenceTest, FileOnWebServerTakesPositionFromEngine) {
+
+  Song song = MakeSong(u"Title"_s, u"https://example.com/song.mp3"_s);
+  song.set_source(Song::SourceFromURL(song.url()));
+  ASSERT_TRUE(song.is_radio());
+  CurrentSongChanged(song);
+  EngineStateChanged(EngineBase::State::Playing);
+  Play(60);
+
+  EngineStateChanged(EngineBase::State::Paused);
+  Elapse(30);
+  EngineStateChanged(EngineBase::State::Playing);
+  EXPECT_NEAR(60, ElapsedSeconds(), 1);
+
+  // It's seeked while disabled, then enabled.
+  SetEnabled(false);
+  Seeked(200);
+  engine_->position_nanosec_ = 200 * kNsecPerSec;
+  SetEnabled(true);
+  DiscordReady();
+  EXPECT_NEAR(200, ElapsedSeconds(), 1);
+
+}
+
+// The title can change when the tags of the file are read, it's still the same song.
+TEST_F(DiscordRichPresenceTest, FileOnWebServerTitleChangedKeepsTimeElapsed) {
+
+  Song song = MakeSong(u"https://example.com/song.mp3"_s, u"https://example.com/song.mp3"_s);
+  song.set_source(Song::SourceFromURL(song.url()));
+  CurrentSongChanged(song);
+  EngineStateChanged(EngineBase::State::Playing);
+  Play(60);
+
+  song.set_title(u"Title"_s);
+  CurrentSongChanged(song);
   EXPECT_NEAR(60, ElapsedSeconds(), 1);
 
 }

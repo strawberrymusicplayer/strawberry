@@ -61,6 +61,7 @@ class DiscordRichPresence : public QObject {
 
  private:
   void SendPresenceUpdate();
+  bool HasLength() const;
   void SetTimestamp(const qint64 seconds = 0);
 
   const SharedPtr<Player> player_;
