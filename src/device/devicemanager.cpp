@@ -757,7 +757,8 @@ SharedPtr<ConnectedDevice> DeviceManager::Connect(DeviceInfo *device_info) {
 
     // If we get here it means that this URL scheme wasn't supported.
     // If it was "ipod" or "mtp" then the user compiled out support and the device won't work properly.
-    if (url.scheme() == "mtp"_L1 || url.scheme() == "gphoto2"_L1) {
+    // It's only asked once, the device can have more than one URL.
+    if ((url.scheme() == "mtp"_L1 || url.scheme() == "gphoto2"_L1) && !warning_shown) {
       warning_shown = true;
       if (QMessageBox::critical(nullptr, tr("This device will not work properly"),
           tr("This is an MTP device, but you compiled Strawberry without libmtp support.") + u"  "_s +
@@ -773,6 +774,9 @@ SharedPtr<ConnectedDevice> DeviceManager::Connect(DeviceInfo *device_info) {
           tr("If you continue, this device will work slowly and songs copied to it may not work."),
               QMessageBox::Abort, QMessageBox::Ignore) == QMessageBox::Abort)
         return SharedPtr<ConnectedDevice>();
+      // All URLs of an iPod have this scheme, so open it as a file system device.
+      device_url = QUrl::fromLocalFile(url.path());
+      break;
     }
   }
 

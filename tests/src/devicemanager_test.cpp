@@ -32,6 +32,7 @@
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QMessageBox>
@@ -43,6 +44,7 @@
 #include <QMetaObject>
 #include <QPersistentModelIndex>
 #include <QPoint>
+#include <QPointer>
 #include <QFutureWatcher>
 #include <QScopeGuard>
 #include <QSemaphore>
@@ -84,6 +86,8 @@ class DeviceManagerTestAccess {
  public:
   // The device manager owns the lister, and starts it in its own thread.
   static void AddLister(DeviceManager &device_manager, DeviceLister *lister) { device_manager.AddLister(lister); }
+  // Like when it was built without support for the devices with the URL scheme.
+  static void RemoveDeviceClass(DeviceManager &device_manager, const QString &scheme) { device_manager.device_classes_.remove(scheme); }
   static void CloseFailedDevice(DeviceManager &device_manager, const SharedPtr<ConnectedDevice> connected_device, const int remove_database_id) { device_manager.CloseFailedDevice(connected_device, remove_database_id); }
 };
 
@@ -292,6 +296,20 @@ class DeviceManagerTest : public ::testing::Test {
     timer->start(10);
   }
 
+  // Clicks "Ignore" in each warning shown for the device, until the returned timer is deleted.
+  std::unique_ptr<QTimer> IgnoreWarnings() {
+    std::unique_ptr<QTimer> timer = std::make_unique<QTimer>();
+    QObject::connect(timer.get(), &QTimer::timeout, timer.get(), [this, ignored = QPointer<QMessageBox>()]() mutable {
+      QMessageBox *messagebox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+      if (!messagebox || messagebox == ignored) return;
+      ignored = messagebox;
+      ++warnings_;
+      messagebox->button(QMessageBox::Ignore)->click();
+    });
+    timer->start(10);
+    return timer;
+  }
+
   // The number of devices stored in the database, the device added in SetUp() is one.
   int DevicesInDatabase() const {
     DeviceDatabaseBackend backend;
@@ -324,6 +342,7 @@ class DeviceManagerTest : public ::testing::Test {
   TestLister lister_;
   bool asked_ = false;
   int connect_requests_when_asked_ = 0;
+  int warnings_ = 0;
 };
 
 TEST_F(DeviceManagerTest, ConnectingNewDeviceAsksAndConnects) {
@@ -881,6 +900,50 @@ TEST_F(DeviceManagerTest, DeviceAbortedOnWarningIsNotRemembered) {
   EXPECT_TRUE(asked_);
   EXPECT_EQ(-1, device_manager_->GetDevice(index_)->database_id_);
   EXPECT_EQ(1, DevicesInDatabase());
+
+}
+
+// Regression test: an iPod was not opened when the warning that it's not supported was ignored, and the warning was shown for each URL.
+TEST_F(DeviceManagerTest, IpodIsOpenedAsFilesystemDeviceWhenWarningIsIgnored) {
+
+  DeviceManagerTestAccess::RemoveDeviceClass(*device_manager_, u"ipod"_s);
+  QUrl url;
+  url.setScheme(u"ipod"_s);
+  url.setPath(temp_dir_.path());
+  lister_.urls << url << url;
+  QSignalSpy error_spy(&*device_manager_, &DeviceManager::DeviceError);
+
+  {
+    const std::unique_ptr<QTimer> timer = IgnoreWarnings();
+    const SharedPtr<ConnectedDevice> device = device_manager_->Connect(index_);
+    ASSERT_TRUE(device);
+    EXPECT_EQ(QUrl::fromLocalFile(temp_dir_.path()), device->url());
+    EXPECT_EQ(QDir(temp_dir_.path()), QDir(device->LocalPath()));
+    device->Close();
+  }
+
+  EXPECT_EQ(1, warnings_);
+  EXPECT_EQ(0, error_spy.count());
+  EXPECT_TRUE(WaitFor([this]() { return !device_manager_->GetConnectedDevice(index_); }));
+
+}
+
+// Regression test: the warning for an MTP device was shown for each URL.
+TEST_F(DeviceManagerTest, MtpWarningIsOnlyShownOnce) {
+
+  DeviceManagerTestAccess::RemoveDeviceClass(*device_manager_, u"mtp"_s);
+  lister_.urls << QUrl(u"mtp://test/"_s) << QUrl(u"mtp://test/"_s) << QUrl::fromLocalFile(temp_dir_.path());
+
+  {
+    const std::unique_ptr<QTimer> timer = IgnoreWarnings();
+    const SharedPtr<ConnectedDevice> device = device_manager_->Connect(index_);
+    ASSERT_TRUE(device);
+    EXPECT_EQ(QUrl::fromLocalFile(temp_dir_.path()), device->url());
+    device->Close();
+  }
+
+  EXPECT_EQ(1, warnings_);
+  EXPECT_TRUE(WaitFor([this]() { return !device_manager_->GetConnectedDevice(index_); }));
 
 }
 
