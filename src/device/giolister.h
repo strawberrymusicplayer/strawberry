@@ -31,6 +31,7 @@
 #include <QtGlobal>
 #include <QObject>
 #include <QMutex>
+#include <QPointer>
 #include <QList>
 #include <QMap>
 #include <QMetaType>
@@ -112,6 +113,11 @@ class GioLister : public DeviceLister {
     bool is_system_internal;
   };
 
+  struct UnmountRequest {
+    QPointer<GioLister> lister;
+    QString id;
+  };
+
   void VolumeAdded(GVolume *volume);
   void VolumeRemoved(GVolume *volume);
 
@@ -133,6 +139,7 @@ class GioLister : public DeviceLister {
   static void MountRemovedCallback(GVolumeMonitor *volume_monitor, GMount *mount, gpointer instance);
 
   static void VolumeMountFinished(GObject *object, GAsyncResult *result, gpointer instance);
+  static void UnmountFinished(const QString &error, UnmountRequest *unmount_request);
   static void VolumeEjectFinished(GObject *object, GAsyncResult *result, gpointer instance);
   static void MountEjectFinished(GObject *object, GAsyncResult *result, gpointer instance);
   static void MountUnmountFinished(GObject *object, GAsyncResult *result, gpointer instance);

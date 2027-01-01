@@ -426,6 +426,32 @@ TEST_F(DeviceManagerTest, ForgottenDeviceIsRemovedFromItsRowWhenRowsChangeWhileA
 
 }
 
+// Regression test: nothing was shown when a device could not be unmounted.
+TEST_F(DeviceManagerTest, FailedUnmountIsShown) {
+
+  TestLister *lister = new TestLister;
+  DeviceManagerTestAccess::AddLister(*device_manager_, lister);
+  Q_EMIT lister->DeviceAdded(u"other"_s);
+  ASSERT_TRUE(WaitFor([this]() { return DeviceIndex(u"other"_s).isValid(); }));
+  device_manager_->GetDevice(DeviceIndex(u"other"_s))->friendly_name_ = u"Other"_s;
+
+  QSignalSpy error_spy(&*device_manager_, &DeviceManager::DeviceError);
+  Q_EMIT lister->DeviceUnmountFailed(u"other"_s, u"Device is busy"_s);
+  Q_EMIT lister->DeviceUnmountFailed(u"other"_s, QString());
+  ASSERT_TRUE(WaitFor([&error_spy]() { return error_spy.count() == 2; }));
+  EXPECT_TRUE(error_spy[0][0].toString().contains(u"\"Other\""_s));
+  EXPECT_TRUE(error_spy[0][0].toString().contains(u"Device is busy"_s));
+  EXPECT_TRUE(error_spy[1][0].toString().contains(u"\"Other\""_s));
+
+  // The device was unplugged in the meantime.
+  Q_EMIT lister->DeviceRemoved(u"other"_s);
+  ASSERT_TRUE(WaitFor([this]() { return !DeviceIndex(u"other"_s).isValid(); }));
+  Q_EMIT lister->DeviceUnmountFailed(u"other"_s, u"Device is busy"_s);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(2, error_spy.count());
+
+}
+
 // Regression test: connecting a device which was never saved and which has no lister crashed, it is not attached, so it is not connected.
 TEST_F(DeviceManagerTest, ConnectingNewDeviceWithoutListerDoesNothing) {
 

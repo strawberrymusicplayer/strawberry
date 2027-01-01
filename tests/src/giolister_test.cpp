@@ -81,6 +81,9 @@ GVolume *test_volume = nullptr;
 GMount *test_mount = nullptr;
 GVolumeMonitor *test_monitor = nullptr;
 bool test_volume_mounted = false;
+bool test_mount_can_unmount = true;
+const char *test_unmount_error = nullptr;
+GIOErrorEnum test_unmount_error_code = G_IO_ERROR_FAILED;
 GType test_volume_type = G_TYPE_INVALID;
 GType test_mount_type = G_TYPE_INVALID;
 
@@ -102,10 +105,15 @@ GType RegisterType(const GType parent_type, const char *name, const GClassInitFu
 
 }
 
-gboolean FinishTask(GTask *task, const QString &function) {
+gboolean FinishTask(GTask *task, const QString &function, const GIOErrorEnum error_code = G_IO_ERROR_FAILED, const char *error = nullptr) {
 
   AddCall(function);
-  g_task_return_boolean(task, TRUE);
+  if (error) {
+    g_task_return_new_error(task, G_IO_ERROR, error_code, "%s", error);
+  }
+  else {
+    g_task_return_boolean(task, TRUE);
+  }
   g_object_unref(task);
 
   return TRUE;
@@ -156,11 +164,11 @@ void InitMountInterface(gpointer iface, gpointer data) {
   mount_iface->get_volume = [](GMount *mount) -> GVolume* { AddCall(u"mount_get_volume"_s); return static_cast<GVolume*>(g_object_ref(g_object_get_data(G_OBJECT(mount), "volume"))); };
   mount_iface->get_drive = [](GMount *mount) -> GDrive* { Q_UNUSED(mount) AddCall(u"mount_get_drive"_s); return nullptr; };
   mount_iface->can_eject = [](GMount *mount) -> gboolean { Q_UNUSED(mount) AddCall(u"mount_can_eject"_s); return FALSE; };
-  mount_iface->can_unmount = [](GMount *mount) -> gboolean { Q_UNUSED(mount) AddCall(u"mount_can_unmount"_s); return TRUE; };
+  mount_iface->can_unmount = [](GMount *mount) -> gboolean { Q_UNUSED(mount) AddCall(u"mount_can_unmount"_s); return test_mount_can_unmount; };
   mount_iface->unmount_with_operation = [](GMount *mount, GMountUnmountFlags flags, GMountOperation *operation, GCancellable *cancellable, GAsyncReadyCallback callback, gpointer callback_data) {
     Q_UNUSED(flags)
     Q_UNUSED(operation)
-    FinishTask(g_task_new(mount, cancellable, callback, callback_data), u"mount_unmount"_s);
+    FinishTask(g_task_new(mount, cancellable, callback, callback_data), u"mount_unmount"_s, test_unmount_error_code, test_unmount_error);
   };
   mount_iface->unmount_with_operation_finish = [](GMount *mount, GAsyncResult *result, GError **error) -> gboolean {
     Q_UNUSED(mount)
@@ -231,6 +239,8 @@ class GioListerTest : public ::testing::Test {
   void SetUp() override {
 
     test_volume_mounted = false;
+    test_mount_can_unmount = true;
+    test_unmount_error = nullptr;
     QMutexLocker l(&mutex_calls);
     calls.clear();
     calls_in_other_thread.clear();
@@ -283,6 +293,52 @@ TEST_F(GioListerTest, VolumesAndMountsAreOnlyUsedInMainThread) {
   lister.StopThread();
 
   EXPECT_EQ(QStringList(), CallsInOtherThread());
+
+}
+
+// Regression test: the error was only logged when a device could not be unmounted.
+TEST_F(GioListerTest, FailedUnmountIsReported) {
+
+  const QString mounted_id = u"Gio///test-uuid"_s;
+  test_volume_mounted = true;
+
+  GioLister lister;
+  QStringList added;
+  QStringList errors;
+  QObject::connect(&lister, &GioLister::DeviceAdded, QCoreApplication::instance(), [&added](const QString &id) { added << id; });
+  QObject::connect(&lister, &GioLister::DeviceUnmountFailed, QCoreApplication::instance(), [&errors](const QString &id, const QString &error) { errors << id + u'|' + error; });
+  lister.Start();
+  ASSERT_TRUE(WaitFor([&added, &mounted_id]() { return added.contains(mounted_id); }));
+
+  test_unmount_error = "Device is busy";
+  test_unmount_error_code = G_IO_ERROR_BUSY;
+  lister.UnmountDeviceAsync(mounted_id);
+  EXPECT_TRUE(WaitFor([&errors]() { return !errors.isEmpty(); }));
+  EXPECT_EQ(QStringList() << u"Gio///test-uuid|Device is busy"_s, errors);
+
+  // Neither a successful unmount, nor a device which is already unmounted, is an error.
+  const QList<const char*> unreported_errors = QList<const char*>() << nullptr << "Not mounted";
+  test_unmount_error_code = G_IO_ERROR_NOT_MOUNTED;
+  for (const char *unreported_error : unreported_errors) {
+    errors.clear();
+    {
+      QMutexLocker l(&mutex_calls);
+      calls.clear();
+    }
+    test_unmount_error = unreported_error;
+    lister.UnmountDeviceAsync(mounted_id);
+    EXPECT_TRUE(WaitFor([]() { return WasCalled(u"mount_unmount_finish"_s); }));
+    QCoreApplication::processEvents();
+    EXPECT_EQ(QStringList(), errors);
+  }
+
+  // The device can't be unmounted at all.
+  test_mount_can_unmount = false;
+  lister.UnmountDeviceAsync(mounted_id);
+  EXPECT_TRUE(WaitFor([&errors]() { return !errors.isEmpty(); }));
+  EXPECT_EQ(QStringList() << u"Gio///test-uuid|"_s, errors);
+
+  lister.StopThread();
 
 }
 

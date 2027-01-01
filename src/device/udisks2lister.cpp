@@ -178,6 +178,10 @@ void Udisks2Lister::UnmountDevice(const QString &id) {
 
     if (unmount_result.isError()) {
       qLog(Warning) << "Failed to unmount " << id << ": " << unmount_result.error();
+      // It can be unmounted by another program in the meantime.
+      if (unmount_result.error().name() != "org.freedesktop.UDisks2.Error.NotMounted"_L1) {
+        Q_EMIT DeviceUnmountFailed(id, unmount_result.error().message());
+      }
       return;
     }
 
@@ -187,6 +191,7 @@ void Udisks2Lister::UnmountDevice(const QString &id) {
       auto eject_result = drive.Eject(QVariantMap());
       eject_result.waitForFinished();
 
+      // The device is unmounted, so it can be unplugged also when ejecting it fails.
       if (eject_result.isError()) {
         qLog(Warning) << "Failed to eject " << id << ": " << eject_result.error();
       }

@@ -456,6 +456,7 @@ void DeviceManager::AddLister(DeviceLister *lister) {
   QObject::connect(lister, &DeviceLister::DeviceAdded, this, &DeviceManager::PhysicalDeviceAdded);
   QObject::connect(lister, &DeviceLister::DeviceRemoved, this, &DeviceManager::PhysicalDeviceRemoved);
   QObject::connect(lister, &DeviceLister::DeviceChanged, this, &DeviceManager::PhysicalDeviceChanged);
+  QObject::connect(lister, &DeviceLister::DeviceUnmountFailed, this, &DeviceManager::DeviceUnmountFailed);
 
   lister->Start();
 
@@ -634,6 +635,22 @@ void DeviceManager::PhysicalDeviceChanged(const QString &id) {
   // Free space is read from the lister, so this also updates it for saved devices.
   const QModelIndex idx = ItemToIndex(device_info);
   if (idx.isValid()) Q_EMIT dataChanged(idx, idx);
+
+}
+
+// The device is already closed when it's unmounted, so without an error it looks like it can be unplugged.
+void DeviceManager::DeviceUnmountFailed(const QString &id, const QString &error) {
+
+  // The device can be unplugged in the meantime.
+  const DeviceInfo *device_info = FindDeviceById(id);
+  if (!device_info || !device_info->BestBackend() || !device_info->BestBackend()->lister_) return;
+
+  if (error.isEmpty()) {
+    Q_EMIT DeviceError(tr("Could not safely remove device \"%1\", it might still be in use.").arg(device_info->friendly_name_));
+  }
+  else {
+    Q_EMIT DeviceError(tr("Could not safely remove device \"%1\": %2").arg(device_info->friendly_name_, error));
+  }
 
 }
 

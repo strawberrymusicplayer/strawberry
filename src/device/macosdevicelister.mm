@@ -1043,6 +1043,7 @@ void MacOsDeviceLister::UnmountDevice(const QString &serial) {
   ScopedCFTypeRef<DADiskRef> disk(DADiskCreateFromBSDName(kCFAllocatorDefault, loop_session_, bsd_name.toLatin1().constData()));
   if (!disk) {
     qLog(Warning) << "Cannot unmount" << serial << bsd_name;
+    Q_EMIT DeviceUnmountFailed(serial, QString());
     return;
   }
 
@@ -1053,7 +1054,19 @@ void MacOsDeviceLister::UnmountDevice(const QString &serial) {
 void MacOsDeviceLister::DiskUnmountCallback(DADiskRef disk, DADissenterRef dissenter, void *context) {
 
   if (dissenter) {
-    qLog(Warning) << "Another app blocked the unmount";
+    const QString error = QString::fromCFString(DADissenterGetStatusString(dissenter));
+    qLog(Warning) << "Another app blocked the unmount" << error;
+
+    MacOsDeviceLister *me = reinterpret_cast<MacOsDeviceLister*>(context);
+    const QString bsd_name = QString::fromLatin1(DADiskGetBSDName(disk));
+    QString serial;
+    {
+      QMutexLocker l(&me->devices_mutex_);
+      serial = me->cd_devices_.contains(bsd_name) ? bsd_name : me->current_devices_.key(bsd_name);
+    }
+    if (!serial.isEmpty()) {
+      Q_EMIT me->DeviceUnmountFailed(serial, error);
+    }
   }
   else {
     DiskRemovedCallback(disk, context);

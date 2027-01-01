@@ -693,6 +693,9 @@ void Win32DeviceLister::UnmountDevice(const QString &id) {
     ScheduleRescan();
     Rescan();
   }
+  else {
+    Q_EMIT DeviceUnmountFailed(id, QString());
+  }
 
 }
 

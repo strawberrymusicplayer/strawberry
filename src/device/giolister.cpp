@@ -44,6 +44,7 @@
 #include <QUrl>
 #include <QUrlQuery>
 
+#include "includes/scoped_ptr.h"
 #include "core/logging.h"
 #include "core/signalchecker.h"
 #include "devicelister.h"
@@ -83,18 +84,25 @@ bool GioLister::DeviceInfo::is_suitable() const {
 
 }
 
+// Returns the error, or nothing when it succeeded, or when the error isn't shown, because it was already shown, or the device was already unmounted.
 template<typename T, typename F>
-void OperationFinished(F f, GObject *object, GAsyncResult *result) {
+QString OperationFinished(F f, GObject *object, GAsyncResult *result) {
 
   T *obj = reinterpret_cast<T*>(object);
   GError *error = nullptr;
 
   f(obj, result, &error);
 
+  QString error_text;
   if (error) {
     qLog(Error) << "Mount/unmount error:" << error->message;
+    if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_FAILED_HANDLED) && !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NOT_MOUNTED)) {
+      error_text = QString::fromUtf8(error->message);
+    }
     g_error_free(error);
   }
+
+  return error_text;
 
 }
 
@@ -666,19 +674,26 @@ QString GioLister::FindUniqueIdByVolume(GVolume *volume) const {
 
 }
 
+// The lister can be deleted before the device is unmounted.
+void GioLister::UnmountFinished(const QString &error, UnmountRequest *unmount_request) {
+
+  const ScopedPtr<UnmountRequest> request(unmount_request);
+  if (request->lister && !error.isEmpty()) {
+    Q_EMIT request->lister->DeviceUnmountFailed(request->id, error);
+  }
+
+}
+
 void GioLister::VolumeEjectFinished(GObject *object, GAsyncResult *result, gpointer instance) {
-  Q_UNUSED(instance)
-  OperationFinished<GVolume>(std::bind(g_volume_eject_with_operation_finish, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3), object, result);
+  UnmountFinished(OperationFinished<GVolume>(std::bind(g_volume_eject_with_operation_finish, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3), object, result), static_cast<UnmountRequest*>(instance));
 }
 
 void GioLister::MountEjectFinished(GObject *object, GAsyncResult *result, gpointer instance) {
-  Q_UNUSED(instance)
-  OperationFinished<GMount>(std::bind(g_mount_eject_with_operation_finish, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3), object, result);
+  UnmountFinished(OperationFinished<GMount>(std::bind(g_mount_eject_with_operation_finish, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3), object, result), static_cast<UnmountRequest*>(instance));
 }
 
 void GioLister::MountUnmountFinished(GObject *object, GAsyncResult *result, gpointer instance) {
-  Q_UNUSED(instance)
-  OperationFinished<GMount>(std::bind(g_mount_unmount_with_operation_finish, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3), object, result);
+  UnmountFinished(OperationFinished<GMount>(std::bind(g_mount_unmount_with_operation_finish, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3), object, result), static_cast<UnmountRequest*>(instance));
 }
 
 void GioLister::UpdateDeviceFreeSpace(const QString &id) {
@@ -744,15 +759,19 @@ void GioLister::UnmountDevice(const QString &id) {
 
   const ScopedGObject<GVolume> volume_ptr = device_info.volume_ptr;
   const ScopedGObject<GMount> mount_ptr = device_info.mount_ptr;
-  QMetaObject::invokeMethod(qApp, [volume_ptr, mount_ptr]() {
+  const UnmountRequest request{this, id};
+  QMetaObject::invokeMethod(qApp, [volume_ptr, mount_ptr, request]() {
     if (g_volume_can_eject(volume_ptr)) {
-      g_volume_eject_with_operation(volume_ptr, G_MOUNT_UNMOUNT_NONE, nullptr, nullptr, reinterpret_cast<GAsyncReadyCallback>(VolumeEjectFinished), nullptr);
+      g_volume_eject_with_operation(volume_ptr, G_MOUNT_UNMOUNT_NONE, nullptr, nullptr, VolumeEjectFinished, new UnmountRequest(request));
     }
     else if (g_mount_can_eject(mount_ptr)) {
-      g_mount_eject_with_operation(mount_ptr, G_MOUNT_UNMOUNT_NONE, nullptr, nullptr, reinterpret_cast<GAsyncReadyCallback>(MountEjectFinished), nullptr);
+      g_mount_eject_with_operation(mount_ptr, G_MOUNT_UNMOUNT_NONE, nullptr, nullptr, MountEjectFinished, new UnmountRequest(request));
     }
     else if (g_mount_can_unmount(mount_ptr)) {
-      g_mount_unmount_with_operation(mount_ptr, G_MOUNT_UNMOUNT_NONE, nullptr, nullptr, reinterpret_cast<GAsyncReadyCallback>(MountUnmountFinished), nullptr);
+      g_mount_unmount_with_operation(mount_ptr, G_MOUNT_UNMOUNT_NONE, nullptr, nullptr, MountUnmountFinished, new UnmountRequest(request));
+    }
+    else if (request.lister) {
+      Q_EMIT request.lister->DeviceUnmountFailed(request.id, QString());
     }
   }, Qt::QueuedConnection);
 
