@@ -29,6 +29,7 @@
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
+#include "core/logging.h"
 #include "core/taskmanager.h"
 #include "core/song.h"
 #include "collection/collectionbackend.h"
@@ -67,6 +68,8 @@ void MtpLoader::LoadDatabase() {
 // The filenames are compared case-insensitively, since the storage of most devices doesn't distinguish them.
 QString MtpLoader::FilenameKey(const QString &filename) { return filename.normalized(QString::NormalizationForm_C).toCaseFolded(); }
 
+// An empty list of songs is only an error when the device has no storage, like an Android phone which is locked or only charging, otherwise there are no songs on it.
+// The saved songs of the device are kept when it fails.
 bool MtpLoader::TryLoad() {
 
   connection_ = make_unique<MtpConnection>(url_);
@@ -84,6 +87,18 @@ bool MtpLoader::TryLoad() {
   // Load the list of songs on the device
   SongList songs;
   LIBMTP_track_t *tracks = LIBMTP_Get_Tracklisting_With_Callback(connection_->device(), nullptr, nullptr);
+
+  // The errors are removed, otherwise they would be shown as the reason when a song can't be copied later.
+  for (const LIBMTP_error_t *error = LIBMTP_Get_Errorstack(connection_->device()); error; error = error->next) {
+    qLog(Warning) << "MTP error:" << error->error_text;
+  }
+  LIBMTP_Clear_Errorstack(connection_->device());
+
+  if (!tracks && !abort_ && (!connection_->device()->storage || LIBMTP_Get_Storage(connection_->device(), LIBMTP_STORAGE_SORTBY_NOTSORTED) == -1)) {
+    Q_EMIT Error(tr("Could not read the songs on the MTP device. If it's a phone, unlock it and allow file transfer, then open it again."));
+    return false;
+  }
+
   while (tracks) {
 
     if (abort_) break;

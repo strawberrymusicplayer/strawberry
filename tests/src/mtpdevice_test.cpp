@@ -36,6 +36,8 @@
 #include <QList>
 #include <QMap>
 #include <QSignalSpy>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -62,12 +64,16 @@ LIBMTP_mtpdevice_t test_device;
 QByteArray sent_data;
 // The files in the music folder of the device with their IDs.
 QMap<QString, uint32_t> device_files;
+LIBMTP_devicestorage_t device_storage;
+bool device_empty = false;
+bool device_locked = false;
 
 }  // namespace
 
 // These functions are used instead of the ones of libmtp, so no device is needed.
 LIBMTP_mtpdevice_t *LIBMTP_Open_Raw_Device(LIBMTP_raw_device_t *raw_device) {
   Q_UNUSED(raw_device)
+  test_device.storage = device_locked ? nullptr : &device_storage;
   return &test_device;
 }
 
@@ -77,6 +83,8 @@ LIBMTP_track_t *LIBMTP_Get_Tracklisting_With_Callback(LIBMTP_mtpdevice_t *device
   Q_UNUSED(device)
   Q_UNUSED(callback)
   Q_UNUSED(data)
+
+  if (device_empty || device_locked) return nullptr;
 
   // One song is already on the device.
   device_files.insert(u"01 - Intro.mp3"_s, 1);
@@ -116,6 +124,14 @@ int LIBMTP_Delete_Object(LIBMTP_mtpdevice_t *device, uint32_t object_id) {
 LIBMTP_error_t *LIBMTP_Get_Errorstack(LIBMTP_mtpdevice_t *device) {
   Q_UNUSED(device)
   return nullptr;
+}
+
+void LIBMTP_Clear_Errorstack(LIBMTP_mtpdevice_t *device) { Q_UNUSED(device) }
+
+int LIBMTP_Get_Storage(LIBMTP_mtpdevice_t *device, int const sortby) {
+  Q_UNUSED(device)
+  Q_UNUSED(sortby)
+  return device_locked ? -1 : 0;
 }
 
 // Like libmtp, this sends as many bytes as the size of the track.
@@ -165,6 +181,8 @@ class MtpDeviceTest : public ::testing::Test {
 
     sent_data.clear();
     device_files.clear();
+    device_empty = false;
+    device_locked = false;
     ASSERT_TRUE(temp_dir_.isValid());
 
     task_manager_ = make_shared<TaskManager>();
@@ -173,16 +191,35 @@ class MtpDeviceTest : public ::testing::Test {
     device_backend.Init(database_);
     DeviceDatabaseBackend::Device database_device;
     database_device.unique_id_ = u"test"_s;
-    const int database_id = device_backend.AddDevice(database_device);
-    ASSERT_NE(-1, database_id);
+    database_id_ = device_backend.AddDevice(database_device);
+    ASSERT_NE(-1, database_id_);
 
     albumcover_loader_ = make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>());
-    device_ = std::make_unique<MtpDevice>(QUrl(u"mtp://usb-1-2/?vendor=Test&product=Test"_s), &lister_, u"test"_s, nullptr, task_manager_, database_, SharedPtr<TaggerClient>(), albumcover_loader_, database_id, true);
-    ASSERT_TRUE(device_->Init());
+    ASSERT_TRUE(Connect());
+
+  }
+
+  // Connects the device again when it's connected, returns if it was loaded.
+  bool Connect() {
+
+    device_ = std::make_unique<MtpDevice>(QUrl(u"mtp://usb-1-2/?vendor=Test&product=Test"_s), &lister_, u"test"_s, nullptr, task_manager_, database_, SharedPtr<TaggerClient>(), albumcover_loader_, database_id_, true);
+    EXPECT_TRUE(device_->Init());
+    errors_.clear();
+    QObject::connect(&*device_, &ConnectedDevice::Error, &*device_, [this](const QString &error) { errors_ << error; });
     QSignalSpy spy(&*device_, &ConnectedDevice::DeviceConnectFinished);
     device_->ConnectAsync();
-    ASSERT_TRUE(spy.wait(10000));
-    ASSERT_TRUE(spy.first().at(1).toBool());
+    EXPECT_TRUE(spy.wait(10000));
+
+    return spy.count() == 1 && spy.first().at(1).toBool();
+
+  }
+
+  int SavedSongCount() {
+
+    QSqlDatabase db(database_->Connect());
+    QSqlQuery q(db);
+    EXPECT_TRUE(q.exec(u"SELECT COUNT(*) FROM device_%1_songs WHERE unavailable = 0"_s.arg(database_id_)));
+    return q.next() ? q.value(0).toInt() : -1;
 
   }
 
@@ -226,6 +263,8 @@ class MtpDeviceTest : public ::testing::Test {
   SharedPtr<Database> database_;
   SharedPtr<AlbumCoverLoader> albumcover_loader_;
   std::unique_ptr<MtpDevice> device_;
+  int database_id_ = -1;
+  QStringList errors_;
 };
 
 // Regression test: only the size in the collection was sent, so a file which was larger since its last scan was cut off, and the original was removed when it was moved.
@@ -293,6 +332,33 @@ TEST_F(MtpDeviceTest, FilenameOfDeletedSongIsUsedAgain) {
 
   EXPECT_TRUE(CopySong(u"01 - Intro.mp3"_s, u"Intro"_s, u"Second"_s));
   EXPECT_EQ(QStringList() << u"01 - Intro.mp3"_s, device_files.keys());
+
+}
+
+// Regression test: a phone which was locked was shown without songs and without an error, and its saved songs were removed.
+TEST_F(MtpDeviceTest, LockedDeviceIsReportedAndKeepsSavedSongs) {
+
+  ASSERT_EQ(1, SavedSongCount());
+
+  device_locked = true;
+  EXPECT_FALSE(Connect());
+  EXPECT_EQ(1, errors_.count());
+  EXPECT_EQ(1, SavedSongCount());
+
+  // It can be opened when it was unlocked.
+  device_locked = false;
+  EXPECT_TRUE(Connect());
+  EXPECT_TRUE(errors_.isEmpty());
+  EXPECT_EQ(1, SavedSongCount());
+
+}
+
+TEST_F(MtpDeviceTest, EmptyDeviceIsNotAnError) {
+
+  device_empty = true;
+  EXPECT_TRUE(Connect());
+  EXPECT_TRUE(errors_.isEmpty());
+  EXPECT_EQ(0, SavedSongCount());
 
 }
 
