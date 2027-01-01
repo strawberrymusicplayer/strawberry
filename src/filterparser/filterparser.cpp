@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2012, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  * Copyright 2023, Daniel Ostertag <daniel.ostertag@dakes.de>
  *
  * Strawberry is free software: you can redistribute it and/or modify
@@ -25,6 +25,7 @@
 #include <QtGlobal>
 #include <QtNumeric>
 #include <QString>
+#include <QStringView>
 #include <QStringList>
 #include <QMap>
 #include <QObject>
@@ -209,8 +210,8 @@ FilterTree *FilterParser::parseOrGroup() {
     }
     advance();
     more_terms = checkOr();
-    // Consecutive ORs have empty search terms between them, which are left out too, like in "foo OR OR bar" while typing.
-    while (more_terms && checkOr()) {
+    // Consecutive operators have empty search terms between them, which are left out too, like in "foo OR OR bar" while typing.
+    while (more_terms && (checkOr() || checkAnd())) {
     }
   }
 
@@ -249,7 +250,13 @@ FilterTree *FilterParser::parseAndGroup() {
     if (checkOr(false)) {
       break;
     }
-    checkAnd();  // If there's no 'AND', we'll add the term anyway...
+    // If there's no 'AND', we'll add the term anyway...
+    while (checkAnd()) {
+    }
+    // An OR after an AND is the operator, not a search term, like in "foo AND OR bar".
+    if (checkOr(false)) {
+      break;
+    }
   } while (iter_ != end_);
 
   if (group_empty) {
@@ -261,41 +268,27 @@ FilterTree *FilterParser::parseAndGroup() {
 
 }
 
-// Check if iter is at the start of 'AND' if so, step over it and return true if not, return false and leave iter where it was
-bool FilterParser::checkAnd() {
+// Returns true if the iterator is at the operator, 'AND' or 'OR', which is followed by a space, '-', a parenthesis or the end of the filter.
+// At the end of the filter or of a group in parentheses it's also the operator, like while typing "foo OR bar".
+bool FilterParser::isOperator(const QString::const_iterator iter, const QLatin1String name) const {
 
-  QString::const_iterator and_iter = iter_;
+  if (!QStringView(iter, end_).startsWith(name)) return false;
 
-  if (and_iter != end_) {
-    if (*and_iter == u'A') {
-      ++and_iter;
-      if (and_iter != end_ && *and_iter == u'N') {
-        ++and_iter;
-        if (and_iter != end_ && *and_iter == u'D') {
-          ++and_iter;
-          if (and_iter != end_ && (and_iter->isSpace() || *and_iter == u'-' || *and_iter == u'(')) {
-            iter_ = and_iter;
-            advance();
-            buf_.clear();
-            return true;
-          }
-        }
-      }
-    }
-  }
-
-  return false;
+  const QString::const_iterator after = iter + name.size();
+  return after == end_ || after->isSpace() || *after == u'-' || *after == u'(' || *after == u')';
 
 }
 
-// Returns true if the iterator is at an 'OR' operator, which is followed by a space, '-', a parenthesis or the end of the filter.
-bool FilterParser::isOrOperator(const QString::const_iterator iter) const {
+// Check if iter is at the start of 'AND' if so, step over it and return true if not, return false and leave iter where it was
+bool FilterParser::checkAnd() {
 
-  if (iter == end_ || *iter != u'O' || iter + 1 == end_ || *(iter + 1) != u'R') return false;
+  if (!isOperator(iter_, "AND"_L1)) return false;
 
-  // An OR at the end of the filter or of a group in parentheses is also the operator, like while typing "foo OR bar".
-  const QString::const_iterator after = iter + 2;
-  return after == end_ || after->isSpace() || *after == u'-' || *after == u'(' || *after == u')';
+  iter_ += 3;
+  advance();
+  buf_.clear();
+
+  return true;
 
 }
 
@@ -311,7 +304,7 @@ bool FilterParser::checkOr(const bool step_over) {
       return true;
     }
   }
-  else if (isOrOperator(iter_)) {
+  else if (isOperator(iter_, "OR"_L1)) {
     iter_ += 2;
     if (step_over) {
       buf_.clear();
@@ -354,8 +347,8 @@ FilterTree *FilterParser::parseSearchExpression() {
       ++iter_;
       advance();
     }
-    // An OR after a '-' is the operator, not the search term to leave out, so the '-' is an empty search term, like while typing "-live OR foo".
-    if (checkOr(false)) return new FilterTreeNop;
+    // An AND or OR after a '-' is the operator, not the search term to leave out, so the '-' is an empty search term, like while typing "-live OR foo".
+    if (isOperator(iter_, "AND"_L1) || checkOr(false)) return new FilterTreeNop;
     FilterTree *tree = parseSearchExpression();
     if (tree->type() != FilterTree::FilterType::Nop) return new FilterTreeNot(tree);
     return tree;
@@ -387,8 +380,8 @@ FilterTree *FilterParser::parseSearchTerm() {
       // A closing parenthesis without an opening parenthesis is ignored, like if it wasn't there, so the value after it is still compared, like in "year:=)2011".
       if (*iter_ == u')' && parenthesis_depth_ == 0) continue;
       previous_char_operator = false;
-      // An OR after the operator and a space is the operator, the comparison has no value, like in "year:== OR foo".
-      if (space_after_operator && isOrOperator(iter_)) break;
+      // An AND or OR after the operator and a space is the operator, the comparison has no value, like in "year:== OR foo".
+      if (space_after_operator && (isOperator(iter_, "AND"_L1) || isOperator(iter_, "OR"_L1))) break;
       // The space was after this operator, not after the next one, like in "title: =OR".
       space_after_operator = false;
     }

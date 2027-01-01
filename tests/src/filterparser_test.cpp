@@ -358,6 +358,38 @@ TEST(FilterParserTest, TooLargeLengthIsNotCompared) {
 
 }
 
+// Regression test: an AND at the end of the filter or of a group in parentheses, and repeated operators, were searched for as words, like while typing "foo AND bar".
+TEST(FilterParserTest, AndWithoutSearchTermIsIgnored) {
+
+  for (const QString &filter : {u"foo AND"_s, u"foo AND "_s, u"foo AND AND"_s, u"(foo AND)"_s, u"foo AND)"_s, u"foo AND -"_s, u"foo - AND"_s, u"- AND foo"_s, u"foo OR AND"_s, u"foo AND OR"_s, u"foo AND year:== AND"_s, u"year:> AND foo"_s}) {
+    SCOPED_TRACE(filter.toStdString());
+    EXPECT_TRUE(Accepts(filter, SongWithTitle(u"foo"_s)));
+    EXPECT_FALSE(Accepts(filter, SongWithTitle(u"and or"_s)));
+  }
+
+  for (const QString &filter : {u"foo AND bar"_s, u"foo AND AND bar"_s, u"(foo AND) bar"_s, u"(foo AND) AND bar"_s}) {
+    SCOPED_TRACE(filter.toStdString());
+    EXPECT_TRUE(Accepts(filter, SongWithTitle(u"foo bar"_s)));
+    EXPECT_FALSE(Accepts(filter, SongWithTitle(u"foo and"_s)));
+    EXPECT_FALSE(Accepts(filter, SongWithTitle(u"bar and"_s)));
+  }
+
+  for (const QString &filter : {u"foo AND OR bar"_s, u"foo OR AND bar"_s, u"foo - OR AND bar"_s, u"(foo AND) OR bar"_s}) {
+    SCOPED_TRACE(filter.toStdString());
+    EXPECT_TRUE(Accepts(filter, SongWithTitle(u"foo"_s)));
+    EXPECT_TRUE(Accepts(filter, SongWithTitle(u"bar"_s)));
+    EXPECT_FALSE(Accepts(filter, SongWithTitle(u"and or"_s)));
+  }
+
+  // Inside a word, in quotes, in lower case or at the start it's still searched for.
+  for (const QString &filter : {u"foo ANDY"_s, u"foo \"AND\""_s, u"foo and"_s, u"AND foo"_s, u"title:AND foo"_s}) {
+    SCOPED_TRACE(filter.toStdString());
+    EXPECT_TRUE(Accepts(filter, SongWithTitle(u"foo andy"_s)));
+    EXPECT_FALSE(Accepts(filter, SongWithTitle(u"foo"_s)));
+  }
+
+}
+
 // Regression test: an OR without a search term after it, like while typing "foo OR -live", matched all songs.
 TEST(FilterParserTest, OrWithoutSearchTermIsIgnored) {
 
