@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -319,6 +319,41 @@ TEST(QueueViewTest, ButtonsAreUpdatedWhenSwitchingPlaylist) {
   EXPECT_FALSE(is_enabled(u"remove"_s));
   EXPECT_FALSE(is_enabled(u"move_up"_s));
   EXPECT_FALSE(is_enabled(u"move_down"_s));
+
+}
+
+// Regression test: the buttons were updated before the selection when songs were moved, so after deselecting a song in the selected range, they could be for the wrong rows.
+TEST(QueueViewTest, ButtonsMatchSelectionAfterMoving) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << MakeSong(u"1"_s) << MakeSong(u"2"_s) << MakeSong(u"3"_s) << MakeSong(u"4"_s) << MakeSong(u"5"_s));
+  Queue *queue = playlist.queue();
+  QModelIndexList indexes;
+  for (int i = 0; i < 5; ++i) indexes << playlist.index(i, 0);
+  queue->ToggleTracks(indexes);
+
+  QueueView queue_view;
+  QMetaObject::invokeMethod(&queue_view, "CurrentPlaylistChanged", Qt::DirectConnection, Q_ARG(Playlist*, &playlist));
+  QItemSelectionModel *selection_model = queue_view.findChild<QTreeView*>(u"list"_s)->selectionModel();
+  const QToolButton *move_up = queue_view.findChild<QToolButton*>(u"move_up"_s);
+  const QToolButton *move_down = queue_view.findChild<QToolButton*>(u"move_down"_s);
+
+  // All songs are selected, except for the second one.
+  selection_model->select(QItemSelection(queue->index(0, 0), queue->index(4, 0)), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+  selection_model->select(queue->index(1, 0), QItemSelectionModel::Toggle | QItemSelectionModel::Rows);
+  ASSERT_EQ(4, selection_model->selectedRows().count());
+
+  // To the beginning of the queue.
+  queue->Move(QList<int>() << 0 << 2 << 3 << 4, 0);
+  ASSERT_FALSE(selection_model->isSelected(queue->index(4, 0)));
+  EXPECT_FALSE(move_up->isEnabled());
+  EXPECT_TRUE(move_down->isEnabled());
+
+  // To the end of the queue.
+  queue->Move(QList<int>() << 0 << 1 << 2 << 3, 5);
+  ASSERT_FALSE(selection_model->isSelected(queue->index(0, 0)));
+  EXPECT_TRUE(move_up->isEnabled());
+  EXPECT_FALSE(move_down->isEnabled());
 
 }
 

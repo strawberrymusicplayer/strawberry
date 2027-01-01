@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -103,6 +103,7 @@ void QueueView::ReloadSettings() {
 
 }
 
+// The selection model updates the selected rows when the layout of the queue changes, so the buttons are connected to it after setting the model, otherwise they are updated with the old selection.
 void QueueView::CurrentPlaylistChanged(Playlist *playlist) {
 
   if (current_playlist_) {
@@ -122,7 +123,6 @@ void QueueView::CurrentPlaylistChanged(Playlist *playlist) {
 
   QObject::connect(current_playlist_->queue(), &Queue::rowsInserted, this, &QueueView::UpdateButtonState);
   QObject::connect(current_playlist_->queue(), &Queue::rowsRemoved, this, &QueueView::UpdateButtonState);
-  QObject::connect(current_playlist_->queue(), &Queue::layoutChanged, this, &QueueView::UpdateButtonState);
   QObject::connect(current_playlist_->queue(), &Queue::SummaryTextChanged, ui_->summary, &QLabel::setText);
   QObject::connect(current_playlist_, &Playlist::destroyed, this, &QueueView::PlaylistDestroyed);
 
@@ -134,6 +134,7 @@ void QueueView::CurrentPlaylistChanged(Playlist *playlist) {
     if (selection_model != ui_->list->selectionModel()) selection_model->deleteLater();
   }
 
+  QObject::connect(current_playlist_->queue(), &Queue::layoutChanged, this, &QueueView::UpdateButtonState);
   QObject::connect(ui_->list->selectionModel(), &QItemSelectionModel::currentChanged, this, &QueueView::UpdateButtonState);
   QObject::connect(ui_->list->selectionModel(), &QItemSelectionModel::selectionChanged, this, &QueueView::UpdateButtonState);
 
