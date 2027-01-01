@@ -56,6 +56,7 @@ class GeniusLyricsProvider : public JsonLyricsProvider {
   virtual bool use_authorization_header() const override;
   virtual QByteArray authorization_header() const override;
 
+  void CancelSearch(const int id) override;
   void ReloadSettings() override;
 
  protected Q_SLOTS:

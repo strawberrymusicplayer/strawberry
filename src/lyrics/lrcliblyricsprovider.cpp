@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2025-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2025-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -73,6 +73,7 @@ void LrcLibLyricsProvider::StartSearch(const int id, const LyricsSearchRequest &
   const QUrl url(QString::fromUtf8(kApiUrl));
   const QUrlQuery url_query = SearchQuery(request);
   QNetworkReply *reply = CreateGetRequest(url, url_query);
+  AddSearchReply(id, reply);
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, id, request]() { HandleSearchReply(reply, id, request); });
 
   qLog(Debug) << "LrcLibLyrics: Sending request for" << url << url_query.toString();

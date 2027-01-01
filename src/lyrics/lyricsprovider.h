@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,6 +25,8 @@
 #include <QtGlobal>
 #include <QObject>
 #include <QList>
+#include <QSet>
+#include <QMultiHash>
 #include <QVariant>
 #include <QString>
 #include <QRegularExpression>
@@ -34,6 +36,8 @@
 #include "network/httpbaserequest.h"
 #include "lyricssearchrequest.h"
 #include "lyricssearchresult.h"
+
+class QNetworkReply;
 
 class LyricsProvider : public HttpBaseRequest {
   Q_OBJECT
@@ -65,7 +69,7 @@ class LyricsProvider : public HttpBaseRequest {
   virtual QByteArray authorization_header() const override { return QByteArray(); }
 
   virtual bool StartSearchAsync(const int id, const LyricsSearchRequest &request);
-  virtual void CancelSearchAsync(const int id) { Q_UNUSED(id); }
+  virtual void CancelSearch(const int id);
   virtual void Authenticate() {}
   virtual void ClearSession() {}
 
@@ -81,12 +85,19 @@ class LyricsProvider : public HttpBaseRequest {
   void SearchFinished(const int id, const LyricsSearchResults &results = LyricsSearchResults());
 
  protected:
+  void AddSearchReply(const int id, QNetworkReply *reply);
+
+ protected:
   const SharedPtr<NetworkAccessManager> network_;
   const QString name_;
   bool enabled_;
   int order_;
   const bool authentication_required_;
   const bool synced_lyrics_;
+
+ private:
+  QSet<int> queued_searches_;
+  QMultiHash<int, QNetworkReply*> search_replies_;
 
   Q_DISABLE_COPY_MOVE(LyricsProvider)
 };

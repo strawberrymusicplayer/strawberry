@@ -226,9 +226,17 @@ void GeniusLyricsProvider::StartSearch(const int id, const LyricsSearchRequest &
   url_query.addQueryItem(u"q"_s, QString::fromLatin1(QUrl::toPercentEncoding(QStringLiteral("%1 %2").arg(request.artist, request.title))));
 
   QNetworkReply *reply = CreateGetRequest(QUrl(QLatin1String(kUrlSearch)), url_query);
+  AddSearchReply(id, reply);
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, id]() { HandleSearchReply(reply, id); });
 
   qLog(Debug) << name_ << "Sending request for" << url_query.query();
+
+}
+
+void GeniusLyricsProvider::CancelSearch(const int id) {
+
+  requests_search_.remove(id);
+  LyricsProvider::CancelSearch(id);
 
 }
 
@@ -399,6 +407,7 @@ void GeniusLyricsProvider::HandleSearchReply(QNetworkReply *reply, const int id)
     search->requests_lyric_.insert(url, lyric);
 
     QNetworkReply *new_reply = CreateGetRequestWithoutCredentials(url);
+    AddSearchReply(id, new_reply);
     QObject::connect(new_reply, &QNetworkReply::finished, this, [this, new_reply, search, url]() { HandleLyricReply(new_reply, search->id, url); });
 
     qLog(Debug) << name_ << "Sending request for" << url;

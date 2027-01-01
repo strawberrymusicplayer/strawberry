@@ -71,7 +71,7 @@ void LyricsFetcherSearch::CancelRequests() {
 
   const QList<int> keys = pending_requests_.keys();
   for (const int id : keys) {
-    pending_requests_.take(id)->CancelSearchAsync(id);
+    pending_requests_.take(id)->CancelSearch(id);
   }
 
 }
