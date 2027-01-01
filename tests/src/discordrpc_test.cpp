@@ -23,6 +23,7 @@
 
 #include <QChar>
 #include <QString>
+#include <QStringList>
 #include <QByteArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -31,6 +32,7 @@
 #include <QElapsedTimer>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QLoggingCategory>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QtEndian>
@@ -101,6 +103,17 @@ class ScopedEnvironmentVariable {
   const bool was_set_;
   const QByteArray old_value_;
 };
+
+QStringList captured_messages;
+
+void CaptureMessage(const QtMsgType type, const QMessageLogContext &context, const QString &message) {
+
+  Q_UNUSED(type)
+  Q_UNUSED(context)
+
+  captured_messages << message;
+
+}
 
 // A message sent by Discord.
 QByteArray Frame(const quint32 opcode, const QByteArray &data) {
@@ -413,5 +426,76 @@ TEST_F(DiscordRPCTest, NextPathIsTriedWhenHandshakeIsRejected) {
   ASSERT_TRUE(WaitFor([&discord_rpc]() { return ReconnectScheduled(discord_rpc); }));
   EXPECT_EQ(2, rejected);
   EXPECT_EQ(min_delay * 2, ReconnectDelay(discord_rpc));
+
+}
+
+// Regression test: when Discord rejected the presence, the error was ignored, so there was no message in the log.
+TEST_F(DiscordRPCTest, ErrorForPresenceIsLogged) {
+
+#ifdef Q_OS_WIN32
+  GTEST_SKIP() << "Discord uses fixed named pipes on Windows.";
+#endif
+
+  QTemporaryDir discord_dir;
+  ASSERT_TRUE(discord_dir.isValid());
+  const ScopedEnvironmentVariable xdg_runtime_dir("XDG_RUNTIME_DIR", discord_dir.path());
+
+  // The handshake is accepted, then the first presence is rejected, and the next one is accepted.
+  QLocalServer server;
+  ASSERT_TRUE(server.listen(discord_dir.filePath(u"discord-ipc-0"_s)));
+  int messages = 0;
+  QObject::connect(&server, &QLocalServer::newConnection, &server, [&server, &messages]() {
+    QLocalSocket *discord_socket = server.nextPendingConnection();
+    QObject::connect(discord_socket, &QLocalSocket::readyRead, discord_socket, [discord_socket, &messages]() {
+      discord_socket->readAll();
+      switch (++messages) {
+        case 1:
+          discord_socket->write(Frame(1, R"({"cmd":"DISPATCH","evt":"READY"})"));
+          break;
+        case 2:
+          discord_socket->write(Frame(1, R"({"cmd":"SET_ACTIVITY","evt":"ERROR","data":{"code":4000,"message":"child activity fails"},"nonce":"1"})"));
+          break;
+        default:
+          discord_socket->write(Frame(1, R"({"cmd":"SET_ACTIVITY","evt":null,"data":{"name":"Strawberry"},"nonce":"2"})"));
+          break;
+      }
+    });
+  });
+
+  DiscordRPC discord_rpc(u"1"_s);
+  discord_rpc.Initialize();
+  ASSERT_TRUE(WaitFor([&discord_rpc]() { return discord_rpc.IsConnected(); }));
+
+  DiscordPresence presence;
+  presence.details = u"Title"_s;
+
+  captured_messages.clear();
+  // The log messages are debug messages in the default category, which Qt drops before the message handler when debug messages are disabled by the logging rules of the system, like on Fedora.
+  QLoggingCategory *default_category = QLoggingCategory::defaultCategory();
+  const bool debug_enabled = default_category->isDebugEnabled();
+  default_category->setEnabled(QtDebugMsg, true);
+  const QtMessageHandler original_message_handler = qInstallMessageHandler(&CaptureMessage);
+
+  discord_rpc.UpdatePresence(presence);
+  WaitFor([]() { return !captured_messages.isEmpty(); }, 2000);
+  const QStringList error_messages = captured_messages;
+  captured_messages.clear();
+
+  discord_rpc.UpdatePresence(presence);
+  WaitFor([&messages]() { return messages == 3; }, 2000);
+  WaitFor([]() { return false; }, 100);
+
+  qInstallMessageHandler(original_message_handler);
+  default_category->setEnabled(QtDebugMsg, debug_enabled);
+
+  ASSERT_EQ(1, error_messages.count());
+  EXPECT_TRUE(error_messages.first().contains("SET_ACTIVITY"_L1)) << error_messages.first().toStdString();
+  EXPECT_TRUE(error_messages.first().contains("child activity fails"_L1)) << error_messages.first().toStdString();
+  EXPECT_TRUE(error_messages.first().contains("4000"_L1)) << error_messages.first().toStdString();
+
+  // An accepted presence is not logged, and the connection is kept after the error.
+  EXPECT_EQ(3, messages);
+  EXPECT_TRUE(captured_messages.isEmpty()) << captured_messages.join(u'\n').toStdString();
+  EXPECT_TRUE(discord_rpc.IsConnected());
 
 }

@@ -419,6 +419,7 @@ void DiscordRPC::LogCloseMessage(const QByteArray &data) {
 
 }
 
+// Discord answers a presence it rejects with an error, the connection is kept, so the next presence can be accepted.
 // The reconnect delay is only reset when Discord accepted the handshake, otherwise it would be reconnected right away each time when it's rejected.
 void DiscordRPC::HandleMessage(const QByteArray &data) {
 
@@ -430,12 +431,17 @@ void DiscordRPC::HandleMessage(const QByteArray &data) {
   }
 
   const QJsonObject obj = doc.object();
+  const QString cmd = obj.value("cmd"_L1).toString();
+  const QString evt = obj.value("evt"_L1).toString();
+
+  if (evt == "ERROR"_L1) {
+    const QJsonObject error_data = obj.value("data"_L1).toObject();
+    qLog(Warning) << "Discord returned an error for" << cmd << error_data.value("message"_L1).toString() << "code" << error_data.value("code"_L1).toInt();
+    return;
+  }
 
   if (state_ == State::SentHandshake) {
     // Check for READY event
-    QString cmd = obj.value("cmd"_L1).toString();
-    QString evt = obj.value("evt"_L1).toString();
-
     if (cmd == "DISPATCH"_L1 && evt == "READY"_L1) {
       state_ = State::Connected;
       handshake_timer_->stop();
