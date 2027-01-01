@@ -29,12 +29,14 @@
 #include <QMutex>
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QReadWriteLock>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
 #include <QDBusObjectPath>
 #include <QDBusArgument>
+#include <QDBusError>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QVariantList>
@@ -81,6 +83,7 @@ class Udisks2Lister : public DeviceLister {
  private:
   bool isPendingJob(const QDBusObjectPath &job_path);
   void RemoveDevice(const QDBusObjectPath &device_path);
+  void UnmountFinished(const QString &id, const QString &dbus_drive_path, const QDBusError &error);
   static QList<QDBusObjectPath> GetMountedPartitionsFromDBusArgument(const QDBusArgument &input);
 
   struct Udisks2Job {
@@ -123,6 +126,7 @@ class Udisks2Lister : public DeviceLister {
 
   QReadWriteLock device_data_lock_;
   QMap<QString, PartitionData> device_data_;
+  QSet<QString> unmounting_ids_;
 
  private:
   ScopedPtr<OrgFreedesktopDBusObjectManagerInterface> udisks2_interface_;

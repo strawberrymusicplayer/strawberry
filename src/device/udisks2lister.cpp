@@ -22,6 +22,7 @@
 #include "config.h"
 
 #include <utility>
+#include <limits>
 #include <memory>
 
 #include <QtGlobal>
@@ -38,6 +39,7 @@
 #include <QDBusObjectPath>
 #include <QDBusConnection>
 #include <QDBusError>
+#include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusArgument>
 #include <QJsonArray>
@@ -61,6 +63,8 @@ using std::make_shared;
 
 namespace {
 constexpr char kUDisks2Service[] = "org.freedesktop.UDisks2";
+// libdbus never times out a call with this timeout.
+constexpr int kNoTimeout = std::numeric_limits<int>::max();
 }
 
 Udisks2Lister::Udisks2Lister(QObject *parent) : DeviceLister(parent) {}
@@ -157,9 +161,12 @@ QList<QUrl> Udisks2Lister::MakeDeviceUrls(const QString &id) {
 
 }
 
+// Unmounting can take minutes, when a lot of data written by other programs is still written to a slow device, or when a password is asked for.
+// So the calls have no timeout, and they don't block the thread, other devices can be added and removed, and Strawberry can be closed in the meantime.
 void Udisks2Lister::UnmountDevice(const QString &id) {
 
-  // Don't hold the lock during the blocking D-Bus calls, since the GUI thread reads the device data.
+  if (unmounting_ids_.contains(id)) return;
+
   QString dbus_path;
   QString dbus_drive_path;
   {
@@ -171,43 +178,54 @@ void Udisks2Lister::UnmountDevice(const QString &id) {
   }
 
   OrgFreedesktopUDisks2FilesystemInterface filesystem(QLatin1String(kUDisks2Service), dbus_path, QDBusConnection::systemBus());
+  if (!filesystem.isValid()) return;
 
-  if (filesystem.isValid()) {
-    auto unmount_result = filesystem.Unmount(QVariantMap());
-    unmount_result.waitForFinished();
+  filesystem.setTimeout(kNoTimeout);
+  unmounting_ids_.insert(id);
+  QDBusPendingCallWatcher *watcher = new QDBusPendingCallWatcher(filesystem.Unmount(QVariantMap()), this);
+  QObject::connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, id, dbus_drive_path](QDBusPendingCallWatcher *finished_watcher) {
+    finished_watcher->deleteLater();
+    UnmountFinished(id, dbus_drive_path, finished_watcher->error());
+  });
 
-    if (unmount_result.isError()) {
-      qLog(Warning) << "Failed to unmount " << id << ": " << unmount_result.error();
-      // It can be unmounted by another program in the meantime.
-      if (unmount_result.error().name() != "org.freedesktop.UDisks2.Error.NotMounted"_L1) {
-        Q_EMIT DeviceUnmountFailed(id, unmount_result.error().message());
-      }
-      return;
+}
+
+void Udisks2Lister::UnmountFinished(const QString &id, const QString &dbus_drive_path, const QDBusError &error) {
+
+  unmounting_ids_.remove(id);
+
+  if (error.isValid()) {
+    qLog(Warning) << "Failed to unmount " << id << ": " << error;
+    // It can be unmounted by another program in the meantime.
+    if (error.name() != "org.freedesktop.UDisks2.Error.NotMounted"_L1) {
+      Q_EMIT DeviceUnmountFailed(id, error.message());
     }
-
-    OrgFreedesktopUDisks2DriveInterface drive(QLatin1String(kUDisks2Service), dbus_drive_path, QDBusConnection::systemBus());
-
-    if (drive.isValid()) {
-      auto eject_result = drive.Eject(QVariantMap());
-      eject_result.waitForFinished();
-
-      // The device is unmounted, so it can be unplugged also when ejecting it fails.
-      if (eject_result.isError()) {
-        qLog(Warning) << "Failed to eject " << id << ": " << eject_result.error();
-      }
-    }
-
-    // Removing the device needs a write lock, since the GUI thread can read the device data at the same time.
-    // It might also have been removed in the meantime, when the unmount was noticed.
-    bool removed = false;
-    {
-      QWriteLocker locker(&device_data_lock_);
-      removed = device_data_.remove(id) > 0;
-    }
-    if (removed) {
-      Q_EMIT DeviceRemoved(id);
-    }
+    return;
   }
+
+  // The device might already have been removed, when the unmount was noticed.
+  // It's removed before it's ejected, since it can be mounted again by another program in the meantime.
+  bool removed = false;
+  {
+    QWriteLocker locker(&device_data_lock_);
+    removed = device_data_.remove(id) > 0;
+  }
+  if (removed) {
+    Q_EMIT DeviceRemoved(id);
+  }
+
+  OrgFreedesktopUDisks2DriveInterface drive(QLatin1String(kUDisks2Service), dbus_drive_path, QDBusConnection::systemBus());
+  if (!drive.isValid()) return;
+
+  // The device is unmounted, so it can be unplugged also when ejecting it fails.
+  drive.setTimeout(kNoTimeout);
+  QDBusPendingCallWatcher *watcher = new QDBusPendingCallWatcher(drive.Eject(QVariantMap()), this);
+  QObject::connect(watcher, &QDBusPendingCallWatcher::finished, this, [id](QDBusPendingCallWatcher *finished_watcher) {
+    finished_watcher->deleteLater();
+    if (finished_watcher->isError()) {
+      qLog(Warning) << "Failed to eject " << id << ": " << finished_watcher->error();
+    }
+  });
 
 }
 
