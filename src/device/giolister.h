@@ -34,6 +34,7 @@
 #include <QPointer>
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QMetaType>
 #include <QString>
 #include <QStringList>
@@ -163,6 +164,7 @@ class GioLister : public DeviceLister {
 
   QMutex mutex_;
   QMap<QString, DeviceInfo> devices_;
+  QSet<QString> mounting_ids_;
 };
 
 template<typename T>

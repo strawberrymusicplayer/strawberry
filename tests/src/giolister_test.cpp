@@ -91,6 +91,8 @@ bool test_volume_exists = true;
 bool test_volume_mounted = false;
 bool test_mount_can_unmount = true;
 bool test_volume_can_eject = false;
+bool test_mount_is_slow = false;
+GTask *test_pending_mount = nullptr;
 const char *test_mount_error = nullptr;
 GIOErrorEnum test_mount_error_code = G_IO_ERROR_FAILED;
 const char *test_unmount_error = nullptr;
@@ -163,7 +165,18 @@ void InitVolumeInterface(gpointer iface, gpointer data) {
   volume_iface->mount_fn = [](GVolume *volume, GMountMountFlags flags, GMountOperation *operation, GCancellable *cancellable, GAsyncReadyCallback callback, gpointer callback_data) {
     Q_UNUSED(flags)
     Q_UNUSED(operation)
-    FinishTask(g_task_new(volume, cancellable, callback, callback_data), u"volume_mount"_s, test_mount_error_code, test_mount_error);
+    GTask *task = g_task_new(volume, cancellable, callback, callback_data);
+    // Like GVfs, mounting a volume which is already being mounted fails.
+    if (test_pending_mount) {
+      FinishTask(task, u"volume_mount"_s, G_IO_ERROR_FAILED, "A mount operation is already pending");
+    }
+    else if (test_mount_is_slow) {
+      AddCall(u"volume_mount"_s);
+      test_pending_mount = task;
+    }
+    else {
+      FinishTask(task, u"volume_mount"_s, test_mount_error_code, test_mount_error);
+    }
   };
   volume_iface->mount_finish = [](GVolume *volume, GAsyncResult *result, GError **error) -> gboolean {
     Q_UNUSED(volume)
@@ -314,6 +327,7 @@ class GioListerTest : public ::testing::Test {
     test_volume_mounted = false;
     test_volume_can_eject = false;
     test_mount_can_unmount = true;
+    test_mount_is_slow = false;
     test_mount_error = nullptr;
     test_unmount_error = nullptr;
     QMutexLocker l(&mutex_calls);
@@ -472,6 +486,49 @@ TEST_F(GioListerTest, FailedMountIsReported) {
     QCoreApplication::processEvents();
     EXPECT_EQ(QStringList(), errors);
   }
+
+  lister.StopThread();
+
+}
+
+// Regression test: an error was shown when a device was double-clicked again while it was being mounted.
+TEST_F(GioListerTest, DeviceIsOnlyMountedOnceAtATime) {
+
+  const QString unmounted_id = UnmountedId(test_volume);
+  const auto mount_calls = []() {
+    QMutexLocker l(&mutex_calls);
+    return calls.count(u"volume_mount"_s);
+  };
+
+  GioLister lister;
+  QStringList added;
+  QStringList errors;
+  int mount_requests = 0;
+  QObject context;
+  QObject::connect(&lister, &GioLister::DeviceAdded, &context, [&added](const QString &id) { added << id; });
+  QObject::connect(&lister, &GioLister::DeviceMountFailed, &context, [&errors](const QString &id, const QString &error) { errors << id + u'|' + error; });
+  QObject::connect(&lister, &GioLister::DeviceMounted, &context, [&mount_requests]() { ++mount_requests; });
+  lister.Start();
+  ASSERT_TRUE(WaitFor([&added, &unmounted_id]() { return added.contains(unmounted_id); }));
+
+  test_mount_is_slow = true;
+  lister.MountDeviceAsync(unmounted_id);
+  ASSERT_TRUE(WaitFor([]() { return test_pending_mount != nullptr; }));
+  lister.MountDeviceAsync(unmounted_id);
+  EXPECT_TRUE(WaitFor([&mount_requests]() { return mount_requests == 2; }));
+  for (int i = 0; i < 10; ++i) QCoreApplication::processEvents();
+  EXPECT_EQ(1, mount_calls());
+  EXPECT_EQ(QStringList(), errors);
+
+  // It can be mounted again when the first mount failed, and the error of that is shown.
+  g_task_return_new_error(test_pending_mount, G_IO_ERROR, G_IO_ERROR_FAILED, "Wrong passphrase");
+  g_object_unref(test_pending_mount);
+  test_pending_mount = nullptr;
+  test_mount_is_slow = false;
+  EXPECT_TRUE(WaitFor([&errors]() { return !errors.isEmpty(); }));
+  EXPECT_EQ(QStringList() << unmounted_id + u"|Wrong passphrase"_s, errors);
+  lister.MountDeviceAsync(unmounted_id);
+  EXPECT_TRUE(WaitFor([&mount_calls]() { return mount_calls() == 2; }));
 
   lister.StopThread();
 

@@ -111,7 +111,14 @@ void GioLister::VolumeMountFinished(GObject *object, GAsyncResult *result, gpoin
 
   const ScopedPtr<DeviceRequest> request(static_cast<DeviceRequest*>(instance));
   const QString error = OperationFinished<GVolume>(std::bind(g_volume_mount_finish, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3), object, result);
-  if (request->lister && !error.isEmpty()) {
+  if (!request->lister) return;
+
+  {
+    QMutexLocker l(&request->lister->mutex_);
+    request->lister->mounting_ids_.remove(request->id);
+  }
+
+  if (!error.isEmpty()) {
     Q_EMIT request->lister->DeviceMountFailed(request->id, error);
   }
 
@@ -784,6 +791,7 @@ bool GioLister::DeviceNeedsMount(const QString &id) {
 
 }
 
+// A device which is already being mounted isn't mounted again, since that fails, and the error would be shown although the device is mounted later.
 void GioLister::MountDevice(const QString &id, const int request_id) {
 
   QMutexLocker l(&mutex_);
@@ -798,6 +806,12 @@ void GioLister::MountDevice(const QString &id, const int request_id) {
     Q_EMIT DeviceMounted(id, request_id, true);
     return;
   }
+
+  if (mounting_ids_.contains(id)) {
+    Q_EMIT DeviceMounted(id, request_id, true);
+    return;
+  }
+  mounting_ids_.insert(id);
 
   const ScopedGObject<GVolume> volume_ptr = device_info.volume_ptr;
   const DeviceRequest request{this, id};
