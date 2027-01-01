@@ -305,6 +305,24 @@ TEST_F(HtmlLyricsProviderTest, LetrasSearchIsRepeatedWithAlternativeArtist) {
 
 }
 
+// Regression test: the lines before and after an advertisement were joined, since it's there instead of the line break.
+TEST_F(HtmlLyricsProviderTest, BlockTagsStartNewLine) {
+
+  const QString ad = u"<div class='my-2' id='ilad'><ins class='ad' style='width:300px'></ins>\n<script>(ads = window.ads || []).push({});</script></div>\n"_s;
+  const QString page = u"<div class=\"lyrics\">%1</div>"_s;
+
+  EXPECT_EQ(u"Line 1\nLine 2"_s, Parse(page.arg(QString(u"Line 1\n"_s + ad + u"Line 2"_s)), false));
+  // There is no extra line when there already is a line break.
+  EXPECT_EQ(u"Line 1\nLine 2"_s, Parse(page.arg(QString(u"Line 1<br>\n"_s + ad + u"Line 2"_s)), false));
+  EXPECT_EQ(u"Line 1\nLine 2"_s, Parse(page.arg(QString(u"Line 1\n"_s + ad + u"<br>Line 2"_s)), false));
+  EXPECT_EQ(u"Line 1\n\nLine 2"_s, Parse(page.arg(QString(u"Line 1<br><br>\n"_s + ad + u"Line 2"_s)), false));
+  EXPECT_EQ(u"Line 1\nLine 2"_s, Parse(page.arg(QString(ad + u"<div>Line 1</div> <div>Line 2</div>"_s + ad)), false));
+  EXPECT_EQ(u"Title\nLine 1"_s, Parse(page.arg(u"<h3>Title</h3><p>Line 1</p>"_s), false));
+  // Other tags don't start a new line.
+  EXPECT_EQ(u"Line 1 and more"_s, Parse(page.arg(u"Line <i>1</i> <span>and</span> <b>more</b>"_s), false));
+
+}
+
 // Regression test: only a few HTML entities were decoded.
 TEST_F(HtmlLyricsProviderTest, EntitiesAreDecoded) {
 

@@ -24,6 +24,7 @@
 #include <QFutureWatcher>
 #include <QByteArray>
 #include <QVariant>
+#include <QChar>
 #include <QString>
 #include <QUrl>
 #include <QRegularExpression>
@@ -122,6 +123,7 @@ void HtmlLyricsProvider::HandleLyricsReply(QNetworkReply *reply, const int id, c
 
 }
 
+// A "<div>" or heading starts a new line, like the advertisement between two lines on eLyrics.net, unless there already is a line break.
 QString HtmlLyricsProvider::ParseLyricsFromHTML(const QString &content, const QRegularExpression &start_tag, const QRegularExpression &end_tag, const QRegularExpression &lyrics_start, const bool multiple, const QList<QRegularExpression> &regex_removes) {
 
   QString lyrics;
@@ -183,14 +185,20 @@ QString HtmlLyricsProvider::ParseLyricsFromHTML(const QString &content, const QR
   static const QRegularExpression regex_html_tag_div(u"<div [^>]*>×</div>"_s);
   static const QRegularExpression regex_html_tag_br(u"<br[^>]*>"_s);
   static const QRegularExpression regex_html_tag_p_close(u"</p>"_s);
+  static const QRegularExpression regex_html_tags_block(u"</?(?:div|h[1-6])\\b[^>]*>"_s, QRegularExpression::CaseInsensitiveOption);
   static const QRegularExpression regex_html_tags(u"<[^>]*>"_s);
+  static const QRegularExpression regex_block_at_newline(u"(?<=\\n)[\\x{fdd0} ]*\\x{fdd0}|\\x{fdd0}[\\x{fdd0} ]*(?=\\n)"_s);
+  static const QRegularExpression regex_block(u"\\x{fdd0}[\\x{fdd0} ]*"_s);
   static const QRegularExpression regex_newlines_squash(u"\\n{3,}"_s);
   lyrics.remove(regex_html_tag_a)
         .remove(regex_html_tag_script)
         .remove(regex_html_tag_div)
         .replace(regex_html_tag_br, u"\n"_s)
         .replace(regex_html_tag_p_close, u"\n\n"_s)
+        .replace(regex_html_tags_block, QString(QChar(0xFDD0)))
         .remove(regex_html_tags)
+        .remove(regex_block_at_newline)
+        .replace(regex_block, u"\n"_s)
         .replace(regex_newlines_squash, u"\n\n"_s);
   lyrics = lyrics.trimmed();
 
