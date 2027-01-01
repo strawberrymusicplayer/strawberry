@@ -1092,29 +1092,53 @@ void MacOsDeviceLister::UnmountDevice(const QString &serial) {
     return;
   }
 
-  DADiskUnmount(disk, kDADiskUnmountOptionDefault, &DiskUnmountCallback, this);
+  // All volumes of a CD must be unmounted to eject it, a CD with audio and data has more than one.
+  DADiskUnmount(disk, IsCDDevice(serial) ? kDADiskUnmountOptionWhole : kDADiskUnmountOptionDefault, &DiskUnmountCallback, this);
 
 }
 
+// A CD is listed until it's ejected, also when it isn't mounted.
 void MacOsDeviceLister::DiskUnmountCallback(DADiskRef disk, DADissenterRef dissenter, void *context) {
 
-  if (dissenter) {
-    const QString error = QString::fromCFString(DADissenterGetStatusString(dissenter));
-    qLog(Warning) << "Another app blocked the unmount" << error;
+  MacOsDeviceLister *me = reinterpret_cast<MacOsDeviceLister*>(context);
+  const bool is_cd = me->IsCDDevice(QString::fromLatin1(DADiskGetBSDName(disk)));
 
-    MacOsDeviceLister *me = reinterpret_cast<MacOsDeviceLister*>(context);
-    const QString bsd_name = QString::fromLatin1(DADiskGetBSDName(disk));
-    QString serial;
-    {
-      QMutexLocker l(&me->devices_mutex_);
-      serial = me->cd_devices_.contains(bsd_name) ? bsd_name : me->current_devices_.key(bsd_name);
-    }
-    if (!serial.isEmpty()) {
-      Q_EMIT me->DeviceUnmountFailed(serial, error);
-    }
+  if (dissenter && !(is_cd && DADissenterGetStatus(dissenter) == kDAReturnNotMounted)) {
+    me->UnmountFailed(disk, dissenter);
+  }
+  else if (is_cd) {
+    DADiskEject(disk, kDADiskEjectOptionDefault, &DiskEjectCallback, context);
   }
   else {
     DiskRemovedCallback(disk, context);
+  }
+
+}
+
+void MacOsDeviceLister::DiskEjectCallback(DADiskRef disk, DADissenterRef dissenter, void *context) {
+
+  if (dissenter) {
+    reinterpret_cast<MacOsDeviceLister*>(context)->UnmountFailed(disk, dissenter);
+  }
+  else {
+    DiskRemovedCallback(disk, context);
+  }
+
+}
+
+void MacOsDeviceLister::UnmountFailed(DADiskRef disk, DADissenterRef dissenter) {
+
+  const QString bsd_name = QString::fromLatin1(DADiskGetBSDName(disk));
+  const QString error = QString::fromCFString(DADissenterGetStatusString(dissenter));
+  qLog(Warning) << "Could not unmount or eject" << bsd_name << error;
+
+  QString serial;
+  {
+    QMutexLocker l(&devices_mutex_);
+    serial = cd_devices_.contains(bsd_name) ? bsd_name : current_devices_.key(bsd_name);
+  }
+  if (!serial.isEmpty()) {
+    Q_EMIT DeviceUnmountFailed(serial, error);
   }
 
 }

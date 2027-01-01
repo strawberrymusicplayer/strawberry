@@ -98,6 +98,8 @@ class MacOsDeviceLister : public DeviceLister {
   static void USBDeviceRemovedCallback(void *refcon, io_iterator_t it);
 
   static void DiskUnmountCallback(DADiskRef disk, DADissenterRef dissenter, void *context);
+  static void DiskEjectCallback(DADiskRef disk, DADissenterRef dissenter, void *context);
+  void UnmountFailed(DADiskRef disk, DADissenterRef dissenter);
 
 #ifdef HAVE_MTP
   void FoundMTPDevice(const MTPDevice &mtp_device, const QString &serial);
