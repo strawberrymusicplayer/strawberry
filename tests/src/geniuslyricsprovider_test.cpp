@@ -1,0 +1,149 @@
+/*
+ * Strawberry Music Player
+ * Copyright 2027, Jonas Kvinge <jonas@jkvinge.net>
+ *
+ * Strawberry is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Strawberry is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Strawberry.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#include "config.h"
+
+#include <algorithm>
+#include <cstring>
+
+#include "gtest_include.h"
+
+#include <QObject>
+#include <QIODevice>
+#include <QList>
+#include <QByteArray>
+#include <QString>
+#include <QUrl>
+#include <QTimer>
+#include <QSignalSpy>
+#include <QScopeGuard>
+#include <QNetworkRequest>
+#include <QNetworkReply>
+
+#include "includes/shared_ptr.h"
+#include "constants/geniussettings.h"
+#include "settings/settings.h"
+#include "network/networkaccessmanager.h"
+#include "lyrics/geniuslyricsprovider.h"
+#include "lyrics/lyricssearchrequest.h"
+#include "lyrics/lyricssearchresult.h"
+
+using namespace Qt::Literals::StringLiterals;
+using std::make_shared;
+
+namespace {
+
+// A finished reply with the given data, finished() is emitted from the event loop like for a real reply.
+class FakeNetworkReply : public QNetworkReply {
+ public:
+  explicit FakeNetworkReply(const QNetworkRequest &network_request, const QByteArray &data, QObject *parent = nullptr) : QNetworkReply(parent), data_(data), pos_(0) {
+    setRequest(network_request);
+    setUrl(network_request.url());
+    setOperation(QNetworkAccessManager::GetOperation);
+    setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
+    open(QIODevice::ReadOnly | QIODevice::Unbuffered);
+    setFinished(true);
+    QTimer::singleShot(0, this, &QNetworkReply::finished);
+  }
+
+  void abort() override {}
+  qint64 bytesAvailable() const override { return data_.size() - pos_ + QNetworkReply::bytesAvailable(); }
+
+ protected:
+  qint64 readData(char *data, const qint64 maxlen) override {
+    const qint64 len = std::min(maxlen, static_cast<qint64>(data_.size()) - pos_);
+    if (len <= 0) return -1;
+    memcpy(data, data_.constData() + pos_, static_cast<size_t>(len));
+    pos_ += len;
+    return len;
+  }
+
+ private:
+  const QByteArray data_;
+  qint64 pos_;
+};
+
+// Answers the search on the API server with one song, and everything else with the lyrics page of the song.
+class FakeGeniusNetworkAccessManager : public NetworkAccessManager {
+ public:
+  QList<QNetworkRequest> requests;
+
+ protected:
+  QNetworkReply *createRequest(const Operation op, const QNetworkRequest &network_request, QIODevice *outgoing_data) override {
+
+    Q_UNUSED(op)
+    Q_UNUSED(outgoing_data)
+
+    requests << network_request;
+
+    QByteArray data = "<html><div data-lyrics-container=\"true\">Line 1<br>Line 2</div></html>";
+    if (network_request.url().host() == "api.genius.com"_L1) {
+      data = R"({"meta": {"status": 200}, "response": {"hits": [{"result": {"title": "Title", "url": "https://genius.com/Artist-title-lyrics", "primary_artist": {"name": "Artist"}}}]}})";
+    }
+
+    return new FakeNetworkReply(network_request, data, this);
+
+  }
+};
+
+// Regression test: the access token was also sent with the request for the lyrics page, which is not on the API server.
+TEST(GeniusLyricsProviderTest, AccessTokenIsOnlySentToApiServer) {
+
+  // The session is cleared without client credentials, so custom credentials are set, then the test doesn't depend on the credentials compiled in.
+  {
+    Settings s;
+    s.beginGroup(u"GeniusLyrics"_s);
+    s.setValue(QLatin1String(GeniusSettings::kUseCustomApiCredentials), true);
+    s.setValue(QLatin1String(GeniusSettings::kClientId), u"client_id"_s);
+    s.setValue(QLatin1String(GeniusSettings::kClientSecret), u"client_secret"_s);
+    s.setValue(u"token_type"_s, u"Bearer"_s);
+    s.setValue(u"access_token"_s, u"token"_s);
+    s.endGroup();
+  }
+  const QScopeGuard remove_settings = qScopeGuard([]() {
+    Settings s;
+    s.remove(u"GeniusLyrics"_s);
+  });
+
+  const SharedPtr<FakeGeniusNetworkAccessManager> network = make_shared<FakeGeniusNetworkAccessManager>();
+  GeniusLyricsProvider provider(network);
+  ASSERT_TRUE(provider.authenticated());
+
+  LyricsSearchRequest request;
+  request.albumartist = u"Artist"_s;
+  request.artist = u"Artist"_s;
+  request.title = u"Title"_s;
+  QSignalSpy spy_finished(&provider, &GeniusLyricsProvider::SearchFinished);
+  ASSERT_TRUE(provider.StartSearchAsync(1, request));
+  ASSERT_TRUE(spy_finished.count() > 0 || spy_finished.wait(10000));
+
+  ASSERT_EQ(2, network->requests.count());
+  EXPECT_EQ(u"api.genius.com"_s, network->requests.at(0).url().host());
+  EXPECT_EQ(QByteArray("Bearer token"), network->requests.at(0).rawHeader("Authorization"));
+  EXPECT_EQ(QUrl(u"https://genius.com/Artist-title-lyrics"_s), network->requests.at(1).url());
+  EXPECT_FALSE(network->requests.at(1).hasRawHeader("Authorization"));
+
+  // The lyrics are still found.
+  const LyricsSearchResults results = spy_finished.at(0).at(1).value<LyricsSearchResults>();
+  ASSERT_EQ(1, results.count());
+  EXPECT_EQ(u"Line 1\nLine 2"_s, results.at(0).lyrics);
+
+}
+
+}  // namespace

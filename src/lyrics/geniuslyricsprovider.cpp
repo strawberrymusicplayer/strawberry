@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -398,7 +398,7 @@ void GeniusLyricsProvider::HandleSearchReply(QNetworkReply *reply, const int id)
 
     search->requests_lyric_.insert(url, lyric);
 
-    QNetworkReply *new_reply = CreateGetRequest(url);
+    QNetworkReply *new_reply = CreateGetRequestWithoutCredentials(url);
     QObject::connect(new_reply, &QNetworkReply::finished, this, [this, new_reply, search, url]() { HandleLyricReply(new_reply, search->id, url); });
 
     qLog(Debug) << name_ << "Sending request for" << url;
