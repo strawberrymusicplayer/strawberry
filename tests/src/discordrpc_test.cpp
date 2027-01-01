@@ -27,6 +27,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -252,5 +253,29 @@ TEST_F(DiscordRPCTest, ReconnectDelayIncreasesUntilHandshakeIsAccepted) {
   ASSERT_TRUE(WaitFor([&discord_rpc]() { return discord_rpc.IsConnected(); }));
   EXPECT_EQ(3, connections);
   EXPECT_EQ(min_delay, ReconnectDelay(discord_rpc));
+
+}
+
+// Regression test: Discord installed as a Flatpak or Snap was not found, its socket is in a directory below the runtime directory.
+TEST_F(DiscordRPCTest, ConnectsToSandboxedDiscord) {
+
+#ifdef Q_OS_WIN32
+  GTEST_SKIP() << "Discord uses fixed named pipes on Windows.";
+#endif
+
+  for (const QString &directory : {u"app/com.discordapp.Discord"_s, u"snap.discord"_s}) {
+    // The path of a socket can't be much longer than 100 characters, the default temporary directory is too long on macOS.
+    QTemporaryDir runtime_dir(u"/tmp/discordrpc_test-XXXXXX"_s);
+    ASSERT_TRUE(runtime_dir.isValid());
+    ASSERT_TRUE(QDir(runtime_dir.path()).mkpath(directory));
+    const ScopedEnvironmentVariable xdg_runtime_dir("XDG_RUNTIME_DIR", runtime_dir.path());
+
+    QLocalServer server;
+    ASSERT_TRUE(server.listen(runtime_dir.filePath(directory + u"/discord-ipc-0"_s))) << server.errorString().toStdString();
+
+    DiscordRPC discord_rpc(u"1"_s);
+    discord_rpc.Initialize();
+    EXPECT_TRUE(WaitFor([&server]() { return server.hasPendingConnections(); })) << directory.toStdString();
+  }
 
 }

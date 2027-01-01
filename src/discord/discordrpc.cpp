@@ -54,6 +54,10 @@ constexpr size_t kMaxFrameSize = 64 * 1024;
 // Discord rejects the whole activity when a text is shorter or longer than this, the length is counted in UTF-16 code units, like the length of a QString.
 constexpr qsizetype kActivityTextMinLength = 2;
 constexpr qsizetype kActivityTextMaxLength = 128;
+
+#ifndef Q_OS_WIN32
+constexpr const char *kSandboxDirectories[] = { "app/com.discordapp.Discord", "snap.discord" };
+#endif
 }  // namespace
 
 DiscordRPC::DiscordRPC(const QString &application_id, QObject *parent)
@@ -131,6 +135,10 @@ void DiscordRPC::ConnectToDiscord() {
   if (!xdg_runtime.isEmpty() && !seen_paths.contains(xdg_runtime)) {
     temp_paths << xdg_runtime;
     seen_paths.insert(xdg_runtime);
+    // Discord installed as a Flatpak or Snap has its own directory there.
+    for (const char *sandbox_directory : kSandboxDirectories) {
+      temp_paths << xdg_runtime + u'/' + QLatin1String(sandbox_directory);
+    }
   }
 
   const QString tmpdir = qEnvironmentVariable("TMPDIR");
