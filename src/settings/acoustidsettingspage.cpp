@@ -36,7 +36,7 @@ AcoustidSettingsPage::AcoustidSettingsPage(SettingsDialog *dialog, QWidget *pare
       ui_(new Ui_AcoustidSettingsPage) {
 
   ui_->setupUi(this);
-  setWindowIcon(IconLoader::Load(u"edit-find"_s, true, 0, 32));
+  setWindowIcon(IconLoader::Load(u"acoustid"_s, true, 0, 32));
 
   QObject::connect(ui_->checkbox_use_custom_api_key, &QCheckBox::toggled, ui_->widget_app_api_key, &QWidget::setEnabled);
 
