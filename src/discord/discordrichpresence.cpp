@@ -17,6 +17,8 @@
  *
  */
 
+#include <algorithm>
+
 #include <QByteArray>
 #include <QString>
 #include <QDateTime>
@@ -54,6 +56,7 @@ DiscordRichPresence::DiscordRichPresence(const SharedPtr<Player> player, const S
 
   QObject::connect(&*player_->engine(), &EngineBase::StateChanged, this, &DiscordRichPresence::EngineStateChanged);
   QObject::connect(&*playlist_manager_, &PlaylistManager::CurrentSongChanged, this, &DiscordRichPresence::CurrentSongChanged);
+  QObject::connect(&*playlist_manager_, &PlaylistManager::CurrentSongMetadataChanged, this, &DiscordRichPresence::CurrentSongMetadataChanged);
   QObject::connect(&*player_, &Player::Seeked, this, &DiscordRichPresence::Seeked);
 
   timer_resync_position_->setSingleShot(true);
@@ -111,9 +114,15 @@ void DiscordRichPresence::DiscordReady() {
 
 }
 
+// Returns the length of the song from the engine, or 0 when it's not known, like for a radio stream.
 // An audio file on a web server has the same source as a radio stream, but it has a length, so its position is the position in the song.
-bool DiscordRichPresence::HasLength() const {
-  return player_->engine()->length_nanosec() > 0;
+// The engine still has the previous song when the song is changed, until the new song is loaded, and for a section of a file it can have the length of the whole file.
+qint64 DiscordRichPresence::EngineLengthSecs() const {
+
+  if (player_->engine()->media_url() != activity_.url || activity_.beginning_nanosec > 0) return 0;
+
+  return std::max<qint64>(0, player_->engine()->length_nanosec() / kNsecPerSec);
+
 }
 
 // The engine's position of a radio stream is the position in the whole stream, not in the song, so the time the song started is kept, unless the stream was stopped.
@@ -121,8 +130,12 @@ bool DiscordRichPresence::HasLength() const {
 void DiscordRichPresence::EngineStateChanged(const EngineBase::State state) {
 
   if (state == EngineBase::State::Playing) {
-    if (!activity_.is_radio || stopped_ || HasLength()) {
+    if (!activity_.is_radio || stopped_ || EngineLengthSecs() > 0) {
       SetTimestamp(player_->engine()->position_nanosec() / kNsecPerSec);
+    }
+    // The engine can know the length a while later.
+    if (activity_.length_secs <= 0 && EngineLengthSecs() <= 0) {
+      timer_resync_position_->start();
     }
     stopped_ = false;
   }
@@ -146,11 +159,15 @@ void DiscordRichPresence::CurrentSongChanged(const Song &song) {
   // The song is also kept while disabled or not connected, so the presence can be sent when connected.
   // The same song is also changed when its metadata changed, like when its tags were edited, then the time elapsed is kept.
   // A radio stream is a new song when its title changed, the engine's position is the position in the whole stream, not in the song.
-  const bool is_radio = song.is_radio() && !HasLength();
+  const bool is_radio = song.is_radio() && EngineLengthSecs() <= 0;
   const bool same_song = song.url() == activity_.url && song.beginning_nanosec() == activity_.beginning_nanosec && (!is_radio || song.PrettyTitle() == activity_.title);
   if (!same_song) {
     timer_resync_position_->stop();
     SetTimestamp(0LL);
+    // The length is taken from the engine when the song is loaded, the engine doesn't change its state when the next song is played without a gap.
+    if (song.length_nanosec() <= 0) {
+      timer_resync_position_->start();
+    }
   }
   else if (!is_radio && !seeked_to_beginning_) {
     // It's also the same song when it was restarted or repeated, the engine doesn't play it from the beginning yet, so the position is taken from the engine when it does.
@@ -167,6 +184,20 @@ void DiscordRichPresence::CurrentSongChanged(const Song &song) {
   activity_.album = song.album();
 
   // The presence is only shown while playing, the song can also change while paused or stopped, like the title of a stream.
+  if (!discord_rpc_ || player_->engine()->state() != EngineBase::State::Playing) return;
+
+  SendPresenceUpdate();
+
+}
+
+// The title, artist and album are the same, but the length can be known later than the song, like when the stream URL of a song from a streaming service was loaded.
+void DiscordRichPresence::CurrentSongMetadataChanged(const Song &song) {
+
+  const qint64 length_secs = song.length_nanosec() / kNsecPerSec;
+  if (song.url() != activity_.url || song.beginning_nanosec() != activity_.beginning_nanosec || length_secs == activity_.length_secs) return;
+
+  activity_.length_secs = length_secs;
+
   if (!discord_rpc_ || player_->engine()->state() != EngineBase::State::Playing) return;
 
   SendPresenceUpdate();
@@ -201,8 +232,9 @@ void DiscordRichPresence::SendPresenceUpdate() {
   const qint64 start_timestamp = activity_.start_timestamp - activity_.seek_secs;
   presence.start_timestamp = start_timestamp;
   // Streams have no length, the end time would be the start time, then Discord shows the stream as ended, without an end time the time elapsed is shown instead.
-  if (activity_.length_secs > 0) {
-    presence.end_timestamp = start_timestamp + activity_.length_secs;
+  const qint64 length_secs = activity_.length_secs > 0 ? activity_.length_secs : EngineLengthSecs();
+  if (length_secs > 0) {
+    presence.end_timestamp = start_timestamp + length_secs;
   }
 
   discord_rpc_->UpdatePresence(presence);
@@ -242,6 +274,9 @@ void DiscordRichPresence::ResyncPosition() {
 
   // The position is also taken from the engine when playback continues, see EngineStateChanged().
   if (!discord_rpc_ || player_->engine()->state() != EngineBase::State::Playing) return;
+
+  // It's a radio stream, or the song is not loaded yet.
+  if (activity_.length_secs <= 0 && EngineLengthSecs() <= 0) return;
 
   SetTimestamp(player_->engine()->position_nanosec() / kNsecPerSec);
   SendPresenceUpdate();

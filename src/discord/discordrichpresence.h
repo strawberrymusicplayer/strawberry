@@ -56,12 +56,13 @@ class DiscordRichPresence : public QObject {
   void DiscordReady();
   void EngineStateChanged(const EngineBase::State state);
   void CurrentSongChanged(const Song &song);
+  void CurrentSongMetadataChanged(const Song &song);
   void Seeked(const qint64 seek_microseconds);
   void ResyncPosition();
 
  private:
   void SendPresenceUpdate();
-  bool HasLength() const;
+  qint64 EngineLengthSecs() const;
   void SetTimestamp(const qint64 seconds = 0);
 
   const SharedPtr<Player> player_;

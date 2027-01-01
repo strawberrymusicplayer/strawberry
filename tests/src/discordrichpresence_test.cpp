@@ -108,6 +108,8 @@ class TestEngine : public EngineBase {
     return false;
   }
 
+  using EngineBase::media_url_;
+
   qint64 position_nanosec_ = 0;
   qint64 length_nanosec_ = 300 * kNsecPerSec;
 };
@@ -194,7 +196,13 @@ class DiscordRichPresenceTest : public ::testing::Test {
     database_->Close();
   }
 
-  void CurrentSongChanged(const Song &song) { rich_presence_->CurrentSongChanged(song); }
+  // The song is loaded by the engine right away.
+  void CurrentSongChanged(const Song &song) {
+    engine_->media_url_ = song.url();
+    rich_presence_->CurrentSongChanged(song);
+  }
+  // The engine still has the previous song.
+  void CurrentSongChangedBeforeLoading(const Song &song) { rich_presence_->CurrentSongChanged(song); }
   void EngineStateChanged(const EngineBase::State state) { rich_presence_->EngineStateChanged(state); }
   void SetEnabled(const bool enabled) { rich_presence_->discord_rpc_ = enabled ? discord_rpc_ : nullptr; }
   void DiscordReady() { rich_presence_->DiscordReady(); }
@@ -536,5 +544,85 @@ TEST_F(DiscordRichPresenceTest, AlbumTextCanBeReorderedInTranslation) {
   CurrentSongChanged(song);
   QCoreApplication::removeTranslator(&translator);
   EXPECT_EQ(u"Album album"_s, discord_rpc_->presences.last().large_image_text);
+
+}
+
+// Regression test: an audio file on a web server has no length in its metadata, so Discord only got the start time.
+TEST_F(DiscordRichPresenceTest, LengthIsTakenFromEngine) {
+
+  CurrentSongChanged(MakeSong(u"Title"_s, u"file:///music/song.flac"_s));
+  EngineStateChanged(EngineBase::State::Playing);
+
+  Song song = MakeSong(u"Title"_s, u"https://example.com/song.mp3"_s);
+  song.set_source(Song::SourceFromURL(song.url()));
+  song.set_length_nanosec(0);
+
+  // The length of the previous song isn't used.
+  CurrentSongChangedBeforeLoading(song);
+  EXPECT_EQ(0, discord_rpc_->presences.last().end_timestamp);
+  discord_rpc_->presences.clear();
+  ASSERT_TRUE(ResyncPosition());
+  EXPECT_TRUE(discord_rpc_->presences.isEmpty());
+
+  // It's loaded, but the length is not known yet.
+  engine_->media_url_ = song.url();
+  engine_->length_nanosec_ = 0;
+  EngineStateChanged(EngineBase::State::Playing);
+  ASSERT_EQ(1, discord_rpc_->presences.count());
+  EXPECT_EQ(0, discord_rpc_->presences.last().end_timestamp);
+
+  engine_->length_nanosec_ = 200 * kNsecPerSec;
+  engine_->position_nanosec_ = 1 * kNsecPerSec;
+  ASSERT_TRUE(ResyncPosition());
+  ASSERT_EQ(2, discord_rpc_->presences.count());
+  EXPECT_EQ(200, discord_rpc_->presences.last().end_timestamp - discord_rpc_->presences.last().start_timestamp);
+  EXPECT_NEAR(1, ElapsedSeconds(), 1);
+
+  // The length is known, so it's not checked again.
+  EXPECT_FALSE(ResyncPosition());
+
+}
+
+// Regression test: when only the length of the playing song changed, like when its stream URL was loaded, the length was not sent.
+TEST_F(DiscordRichPresenceTest, LengthChangedKeepsTimeElapsedAndSendsPresence) {
+
+  engine_->length_nanosec_ = 0;
+  Song song = MakeSong(u"Title"_s, u"tidal:1"_s);
+  song.set_source(Song::Source::Tidal);
+  song.set_length_nanosec(0);
+  CurrentSongChanged(song);
+  EngineStateChanged(EngineBase::State::Playing);
+  Play(60);
+  discord_rpc_->presences.clear();
+
+  song.set_length_nanosec(200 * kNsecPerSec);
+  Q_EMIT playlist_manager_->CurrentSongMetadataChanged(song);
+  ASSERT_EQ(1, discord_rpc_->presences.count());
+  EXPECT_EQ(200, discord_rpc_->presences.last().end_timestamp - discord_rpc_->presences.last().start_timestamp);
+  EXPECT_NEAR(60, ElapsedSeconds(), 1);
+
+  // Other minor changes, like the play count, don't send it again.
+  song.set_playcount(1);
+  Q_EMIT playlist_manager_->CurrentSongMetadataChanged(song);
+  EXPECT_EQ(1, discord_rpc_->presences.count());
+
+}
+
+// A radio stream has no length, so the time the title started is kept when the length is checked later.
+TEST_F(DiscordRichPresenceTest, RadioKeepsTimeElapsedWhenLengthIsChecked) {
+
+  engine_->length_nanosec_ = 0;
+  Song stream = MakeSong(u"Title"_s, u"http://radio.example/stream"_s);
+  stream.set_source(Song::Source::Stream);
+  stream.set_length_nanosec(0);
+  CurrentSongChanged(stream);
+  EngineStateChanged(EngineBase::State::Playing);
+  engine_->position_nanosec_ = 3600 * kNsecPerSec;
+  Elapse(60);
+  discord_rpc_->presences.clear();
+
+  ASSERT_TRUE(ResyncPosition());
+  EXPECT_TRUE(discord_rpc_->presences.isEmpty());
+  EXPECT_NEAR(60, ElapsedSeconds(), 1);
 
 }
