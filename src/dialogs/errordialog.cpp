@@ -68,10 +68,7 @@ void ErrorDialog::ShowDialog() {
     hide();
     setWindowModality(Qt::ApplicationModal);
   }
-  setWindowState((windowState() & ~Qt::WindowMinimized) | Qt::WindowActive);
-  show();
-  raise();
-  activateWindow();
+  Utilities::ShowAndActivateWindow(this);
 
 }
 

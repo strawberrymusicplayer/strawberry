@@ -110,6 +110,7 @@
 #include "core/appearance.h"
 #include "settings/settings.h"
 #include "utilities/envutils.h"
+#include "utilities/screenutils.h"
 #include "utilities/filemanagerutils.h"
 #include "utilities/styleutils.h"
 #include "engine/enginebase.h"
@@ -2480,8 +2481,7 @@ void MainWindow::EditTracks() {
   else {
     tag_editor_pending_playlist_ = app_->playlist_manager()->current();
   }
-  tag_editor_->show();
-  tag_editor_->raise();
+  Utilities::ShowAndActivateWindow(&*tag_editor_);
 
 }
 
@@ -2504,8 +2504,7 @@ void MainWindow::EditLyrics() {
   else {
     lyrics_editor_pending_playlist_ = app_->playlist_manager()->current();
   }
-  lyrics_editor_->show();
-  lyrics_editor_->raise();
+  Utilities::ShowAndActivateWindow(&*lyrics_editor_);
 
 }
 
@@ -2531,8 +2530,7 @@ void MainWindow::EditSongLyrics(const Song &song) {
   else {
     lyrics_editor_pending_playlist_ = playlist;
   }
-  lyrics_editor_->show();
-  lyrics_editor_->raise();
+  Utilities::ShowAndActivateWindow(&*lyrics_editor_);
 
 }
 
@@ -2766,8 +2764,7 @@ void MainWindow::AddCDTracks() {
 }
 
 void MainWindow::AddStream() {
-  add_stream_dialog_->show();
-  add_stream_dialog_->raise();
+  Utilities::ShowAndActivateWindow(&*add_stream_dialog_);
 }
 
 void MainWindow::AddStreamAccepted() {
@@ -3139,8 +3136,7 @@ void MainWindow::CopyFilesToCollection(const QList<QUrl> &urls) {
   organize_dialog_->SetDestinationModel(app_->collection_model()->directory_model());
   organize_dialog_->SetCopy(true);
   if (organize_dialog_->SetUrls(urls)) {
-    organize_dialog_->show();
-    organize_dialog_->raise();
+    Utilities::ShowAndActivateWindow(&*organize_dialog_);
   }
   else {
     organize_dialog_->ShowNoSongsWarning();
@@ -3153,8 +3149,7 @@ void MainWindow::MoveFilesToCollection(const QList<QUrl> &urls) {
   organize_dialog_->SetDestinationModel(app_->collection_model()->directory_model());
   organize_dialog_->SetCopy(false);
   if (organize_dialog_->SetUrls(urls)) {
-    organize_dialog_->show();
-    organize_dialog_->raise();
+    Utilities::ShowAndActivateWindow(&*organize_dialog_);
   }
   else {
     organize_dialog_->ShowNoSongsWarning();
@@ -3167,8 +3162,7 @@ void MainWindow::CopyFilesToDevice(const QList<QUrl> &urls) {
   organize_dialog_->SetDestinationModel(app_->device_manager()->connected_devices_model(), true);
   organize_dialog_->SetCopy(true);
   if (organize_dialog_->SetUrls(urls)) {
-    organize_dialog_->show();
-    organize_dialog_->raise();
+    Utilities::ShowAndActivateWindow(&*organize_dialog_);
   }
   else {
     organize_dialog_->ShowNoSongsWarning();
@@ -3194,8 +3188,7 @@ void MainWindow::EditFileTags(const QList<QUrl> &urls) {
   else {
     tag_editor_pending_playlist_.clear();
   }
-  tag_editor_->show();
-  tag_editor_->raise();
+  Utilities::ShowAndActivateWindow(&*tag_editor_);
 
 }
 
@@ -3225,8 +3218,7 @@ void MainWindow::PlaylistOrganizeSelected(const bool copy) {
   organize_dialog_->SetDestinationModel(app_->collection_model()->directory_model());
   organize_dialog_->SetSongs(songs);
   organize_dialog_->SetCopy(copy);
-  organize_dialog_->show();
-  organize_dialog_->raise();
+  Utilities::ShowAndActivateWindow(&*organize_dialog_);
 
 }
 
@@ -3322,8 +3314,7 @@ void MainWindow::PlaylistCopyToDevice() {
   organize_dialog_->SetDestinationModel(app_->device_manager()->connected_devices_model(), true);
   organize_dialog_->SetCopy(true);
   if (organize_dialog_->SetSongs(songs)) {
-    organize_dialog_->show();
-    organize_dialog_->raise();
+    Utilities::ShowAndActivateWindow(&*organize_dialog_);
   }
   else {
     organize_dialog_->ShowNoSongsWarning();
@@ -3362,17 +3353,11 @@ void MainWindow::CollectionFilterModeChanged(const CollectionFilterOptions::Filt
 }
 
 void MainWindow::ShowCoverManager() {
-
-  cover_manager_->show();
-  cover_manager_->raise();
-
+  Utilities::ShowAndActivateWindow(&*cover_manager_);
 }
 
 void MainWindow::ShowEqualizer() {
-
-  equalizer_->show();
-  equalizer_->raise();
-
+  Utilities::ShowAndActivateWindow(&*equalizer_);
 }
 
 SettingsDialog *MainWindow::CreateSettingsDialog() {
@@ -3404,10 +3389,7 @@ SettingsDialog *MainWindow::CreateSettingsDialog() {
 }
 
 void MainWindow::OpenSettingsDialog() {
-
-  settings_dialog_->show();
-  settings_dialog_->raise();
-
+  Utilities::ShowAndActivateWindow(&*settings_dialog_);
 }
 
 TagEditor *MainWindow::CreateTagEditor() {
@@ -3439,17 +3421,11 @@ LyricsEditor *MainWindow::CreateLyricsEditor() {
 }
 
 void MainWindow::ShowAboutDialog() {
-
-  about_dialog_->show();
-  about_dialog_->raise();
-
+  Utilities::ShowAndActivateWindow(&*about_dialog_);
 }
 
 void MainWindow::ShowTranscodeDialog() {
-
-  transcode_dialog_->show();
-  transcode_dialog_->raise();
-
+  Utilities::ShowAndActivateWindow(&*transcode_dialog_);
 }
 
 void MainWindow::ShowErrorDialog(const QString &message) {
@@ -3551,8 +3527,7 @@ void MainWindow::AutoCompleteTags() {
 
   // The dialog is accepted when it's done saving the tags of the songs it was opened for, which are reloaded then.
   if (track_selection_dialog_ && track_selection_dialog_->saving()) {
-    track_selection_dialog_->raise();
-    track_selection_dialog_->activateWindow();
+    Utilities::ShowAndActivateWindow(&*track_selection_dialog_);
     return;
   }
 
@@ -3581,8 +3556,7 @@ void MainWindow::AutoCompleteTags() {
   // Start fetching tags for the songs
   track_selection_dialog_->Init(songs);
   tag_fetcher_->StartFetch(songs);
-  track_selection_dialog_->show();
-  track_selection_dialog_->raise();
+  Utilities::ShowAndActivateWindow(&*track_selection_dialog_);
 
 #endif
 
@@ -3634,10 +3608,7 @@ void MainWindow::HandleNotificationPreview(const OSDSettings::Type type, const Q
 }
 
 void MainWindow::ShowConsole() {
-
-  sql_console_dialog_->show();
-  sql_console_dialog_->raise();
-
+  Utilities::ShowAndActivateWindow(&*sql_console_dialog_);
 }
 
 void MainWindow::keyPressEvent(QKeyEvent *e) {

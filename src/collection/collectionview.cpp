@@ -45,6 +45,7 @@
 #include "core/deletefiles.h"
 #include "settings/settings.h"
 #include "utilities/filemanagerutils.h"
+#include "utilities/screenutils.h"
 #include "collectionmanager.h"
 #include "collectionbackend.h"
 #include "collectiondirectorymodel.h"
@@ -316,7 +317,7 @@ void CollectionView::EditTracks() {
   }
   const SongList songs = GetSelectedSongs();
   tag_editor_->SetSongs(songs);
-  tag_editor_->show();
+  Utilities::ShowAndActivateWindow(&*tag_editor_);
 
 }
 
@@ -328,8 +329,7 @@ void CollectionView::EditLyrics() {
   }
   const SongList songs = GetSelectedSongs();
   lyrics_editor_->SetSongs(songs);
-  lyrics_editor_->show();
-  lyrics_editor_->raise();
+  Utilities::ShowAndActivateWindow(&*lyrics_editor_);
 
 }
 
