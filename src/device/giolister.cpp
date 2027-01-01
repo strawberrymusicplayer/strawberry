@@ -516,9 +516,26 @@ void GioLister::MountRemoved(GMount *mount) {
   QMetaObject::invokeMethod(this, [this, mount_ptr]() {
     QMutexLocker l(&mutex_);
     const QString id = FindUniqueIdByMount(mount_ptr);
+    if (id.isNull()) return;
+    const ScopedGObject<GVolume> volume_ptr = devices_.value(id).volume_ptr;
     l.unlock();
     RemoveDevice(id);
+    QMetaObject::invokeMethod(qApp, [lister = QPointer<GioLister>(this), volume_ptr]() {
+      if (lister) lister->VolumeUnmounted(volume_ptr);
+    }, Qt::QueuedConnection);
   }, Qt::QueuedConnection);
+
+}
+
+// The volume is still there when it was only unmounted, then it's listed as unmounted, so it can be mounted again, like a volume which was unmounted from the start.
+// When the device was unplugged or ejected, the monitor doesn't have the volume any more.
+void GioLister::VolumeUnmounted(GVolume *volume) {
+
+  GList *const volumes = g_volume_monitor_get_volumes(monitor_);
+  const bool volume_exists = g_list_find(volumes, volume) != nullptr;
+  g_list_free_full(volumes, g_object_unref);
+
+  if (volume_exists) VolumeAdded(volume);
 
 }
 

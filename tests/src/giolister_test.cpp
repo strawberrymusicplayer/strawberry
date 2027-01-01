@@ -87,6 +87,7 @@ bool WaitFor(const std::function<bool()> &condition) {
 GVolume *test_volume = nullptr;
 GMount *test_mount = nullptr;
 GVolumeMonitor *test_monitor = nullptr;
+bool test_volume_exists = true;
 bool test_volume_mounted = false;
 bool test_mount_can_unmount = true;
 const char *test_unmount_error = nullptr;
@@ -245,7 +246,7 @@ void InitMonitorClass(gpointer monitor_class, gpointer data) {
   volume_monitor_class->get_volumes = [](GVolumeMonitor *monitor) -> GList* {
     test_monitor = monitor;
     AddCall(u"monitor_get_volumes"_s);
-    return g_list_append(nullptr, g_object_ref(test_volume));
+    return test_volume_exists ? g_list_append(nullptr, g_object_ref(test_volume)) : nullptr;
   };
   volume_monitor_class->get_mounts = [](GVolumeMonitor *monitor) -> GList* { Q_UNUSED(monitor) AddCall(u"monitor_get_mounts"_s); return nullptr; };
   volume_monitor_class->get_volume_for_uuid = [](GVolumeMonitor *monitor, const char *uuid) -> GVolume* { Q_UNUSED(monitor) Q_UNUSED(uuid) return nullptr; };
@@ -296,6 +297,7 @@ class GioListerTest : public ::testing::Test {
 
   void SetUp() override {
 
+    test_volume_exists = true;
     test_volume_mounted = false;
     test_mount_can_unmount = true;
     test_unmount_error = nullptr;
@@ -317,9 +319,10 @@ TEST_F(GioListerTest, VolumesAndMountsAreOnlyUsedInMainThread) {
   QStringList added;
   QStringList changed;
   QStringList removed;
-  QObject::connect(&lister, &GioLister::DeviceAdded, QCoreApplication::instance(), [&added](const QString &id) { added << id; });
-  QObject::connect(&lister, &GioLister::DeviceChanged, QCoreApplication::instance(), [&changed](const QString &id) { changed << id; });
-  QObject::connect(&lister, &GioLister::DeviceRemoved, QCoreApplication::instance(), [&removed](const QString &id) { removed << id; });
+  QObject context;
+  QObject::connect(&lister, &GioLister::DeviceAdded, &context, [&added](const QString &id) { added << id; });
+  QObject::connect(&lister, &GioLister::DeviceChanged, &context, [&changed](const QString &id) { changed << id; });
+  QObject::connect(&lister, &GioLister::DeviceRemoved, &context, [&removed](const QString &id) { removed << id; });
 
   // The volume is already connected, but not mounted.
   lister.Start();
@@ -344,9 +347,74 @@ TEST_F(GioListerTest, VolumesAndMountsAreOnlyUsedInMainThread) {
   lister.UnmountDeviceAsync(mounted_id);
   EXPECT_TRUE(WaitFor([]() { return WasCalled(u"mount_unmount_finish"_s); }));
 
+  added.clear();
+  test_volume_mounted = false;
   g_signal_emit_by_name(test_monitor, "mount-removed", test_mount);
   EXPECT_TRUE(WaitFor([&removed, &mounted_id]() { return removed.contains(mounted_id); }));
   EXPECT_FALSE(lister.DeviceUniqueIDs().contains(mounted_id));
+  EXPECT_TRUE(WaitFor([&added, &unmounted_id]() { return added.contains(unmounted_id); }));
+
+  lister.StopThread();
+
+  EXPECT_EQ(QStringList(), CallsInOtherThread());
+
+}
+
+// Regression test: a device which was unmounted while running wasn't listed any more, so it could not be mounted again.
+TEST_F(GioListerTest, UnmountedVolumeIsListedAgain) {
+
+  const QString unmounted_id = UnmountedId(test_volume);
+  const QString mounted_id = u"Gio///test-uuid"_s;
+  test_volume_mounted = true;
+
+  GioLister lister;
+  QStringList events;
+  const auto add_event = [&events, &unmounted_id, &mounted_id](const QString &event, const QString &id) {
+    if (id == unmounted_id) events << event + u" unmounted"_s;
+    if (id == mounted_id) events << event + u" mounted"_s;
+  };
+  QObject context;
+  QObject::connect(&lister, &GioLister::DeviceAdded, &context, [&add_event](const QString &id) { add_event(u"added"_s, id); });
+  QObject::connect(&lister, &GioLister::DeviceRemoved, &context, [&add_event](const QString &id) { add_event(u"removed"_s, id); });
+  lister.Start();
+  ASSERT_TRUE(WaitFor([&events]() { return events == QStringList() << u"added mounted"_s; }));
+
+  events.clear();
+  test_volume_mounted = false;
+  g_signal_emit_by_name(test_monitor, "mount-removed", test_mount);
+  EXPECT_TRUE(WaitFor([&events]() { return events.count() == 2; }));
+  EXPECT_EQ(QStringList() << u"removed mounted"_s << u"added unmounted"_s, events);
+  EXPECT_TRUE(lister.DeviceNeedsMount(unmounted_id));
+
+  events.clear();
+  test_volume_mounted = true;
+  g_signal_emit_by_name(test_monitor, "mount-added", test_mount);
+  EXPECT_TRUE(WaitFor([&events]() { return events.count() == 2; }));
+  EXPECT_EQ(QStringList() << u"removed unmounted"_s << u"added mounted"_s, events);
+
+  // The device is unplugged or ejected.
+  events.clear();
+  test_volume_mounted = false;
+  test_volume_exists = false;
+  g_signal_emit_by_name(test_monitor, "mount-removed", test_mount);
+  g_signal_emit_by_name(test_monitor, "volume-removed", test_volume);
+  EXPECT_TRUE(WaitFor([&events]() { return !events.isEmpty(); }));
+  QTest::qWait(200);
+  EXPECT_EQ(QStringList() << u"removed mounted"_s, events);
+
+  // It's also removed when the volume is removed after it was listed again.
+  test_volume_exists = true;
+  test_volume_mounted = true;
+  g_signal_emit_by_name(test_monitor, "mount-added", test_mount);
+  ASSERT_TRUE(WaitFor([&events]() { return events.count() == 2; }));
+  events.clear();
+  test_volume_mounted = false;
+  g_signal_emit_by_name(test_monitor, "mount-removed", test_mount);
+  ASSERT_TRUE(WaitFor([&events]() { return events.count() == 2; }));
+  test_volume_exists = false;
+  g_signal_emit_by_name(test_monitor, "volume-removed", test_volume);
+  EXPECT_TRUE(WaitFor([&events]() { return events.count() == 3; }));
+  EXPECT_EQ(QStringList() << u"removed mounted"_s << u"added unmounted"_s << u"removed unmounted"_s, events);
 
   lister.StopThread();
 

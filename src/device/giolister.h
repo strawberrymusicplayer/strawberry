@@ -124,6 +124,7 @@ class GioLister : public DeviceLister {
 
   void VolumeAdded(GVolume *volume);
   void VolumeRemoved(GVolume *volume);
+  void VolumeUnmounted(GVolume *volume);
 
   void MountAdded(GMount *mount);
   void MountChanged(GMount *mount);
