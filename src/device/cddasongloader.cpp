@@ -355,6 +355,7 @@ void CDDASongLoader::LoadSongsFromCDDA() {
 #ifdef HAVE_TAGFETCHER
     if (musicbrainz_discid.isEmpty()) {
       qLog(Info) << "CD is missing tags";
+      Q_EMIT SongsUpdated(songs.values());
       Q_EMIT LoadingFinished();
     }
     else {
@@ -362,6 +363,7 @@ void CDDASongLoader::LoadSongsFromCDDA() {
       Q_EMIT LoadTagsFromMusicBrainz(musicbrainz_discid, songs);
     }
 #else
+    Q_EMIT SongsUpdated(songs.values());
     Q_EMIT LoadingFinished();
 #endif  // HAVE_TAGFETCHER
   }
@@ -378,6 +380,7 @@ void CDDASongLoader::LoadTagsFromMusicBrainzSlot(const QString &musicbrainz_disc
 
 }
 
+// The songs are also updated when MusicBrainz has no tags for the disc, since they have the lengths and the CD-Text which were read from it.
 void CDDASongLoader::LoadTagsFromMusicBrainzFinished(const QString &musicbrainz_discid, const MusicBrainzClient::ResultList &results, const QString &error) {
 
   if (musicbrainz_discid != musicbrainz_discid_) {
@@ -389,12 +392,8 @@ void CDDASongLoader::LoadTagsFromMusicBrainzFinished(const QString &musicbrainz_
   musicbrainz_songs_.clear();
 
   if (!error.isEmpty()) {
+    Q_EMIT SongsUpdated(songs.values());
     Error(error);
-    return;
-  }
-
-  if (results.empty()) {
-    Q_EMIT LoadingFinished();
     return;
   }
 
