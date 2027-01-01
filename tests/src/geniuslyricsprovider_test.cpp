@@ -29,6 +29,7 @@
 #include <QList>
 #include <QByteArray>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 #include <QTimer>
 #include <QSignalSpy>
@@ -51,14 +52,14 @@ namespace {
 // A finished reply with the given data, finished() is emitted from the event loop like for a real reply.
 class FakeNetworkReply : public QNetworkReply {
  public:
-  explicit FakeNetworkReply(const QNetworkRequest &network_request, const QByteArray &data, QObject *parent = nullptr) : QNetworkReply(parent), data_(data), pos_(0) {
+  explicit FakeNetworkReply(const QNetworkRequest &network_request, const QByteArray &data, const int delay, QObject *parent = nullptr) : QNetworkReply(parent), data_(data), pos_(0) {
     setRequest(network_request);
     setUrl(network_request.url());
     setOperation(QNetworkAccessManager::GetOperation);
     setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
     open(QIODevice::ReadOnly | QIODevice::Unbuffered);
     setFinished(true);
-    QTimer::singleShot(0, this, &QNetworkReply::finished);
+    QTimer::singleShot(delay, this, &QNetworkReply::finished);
   }
 
   void abort() override {}
@@ -78,11 +79,12 @@ class FakeNetworkReply : public QNetworkReply {
   qint64 pos_;
 };
 
-// Answers the search on the API server with the songs in hits, by default one song, and everything else with the lyrics page of the song.
+// Answers the search on the API server with the songs in hits, by default one song, and everything else with the lyrics page of the song, the page for slow_url later than the others.
 class FakeGeniusNetworkAccessManager : public NetworkAccessManager {
  public:
   QList<QNetworkRequest> requests;
   QByteArray hits = R"({"result": {"title": "Title", "url": "https://genius.com/Artist-title-lyrics", "primary_artist": {"name": "Artist"}}})";
+  QUrl slow_url;
 
  protected:
   QNetworkReply *createRequest(const Operation op, const QNetworkRequest &network_request, QIODevice *outgoing_data) override {
@@ -97,7 +99,7 @@ class FakeGeniusNetworkAccessManager : public NetworkAccessManager {
       data = R"({"meta": {"status": 200}, "response": {"hits": [)" + hits + "]}}";
     }
 
-    return new FakeNetworkReply(network_request, data, this);
+    return new FakeNetworkReply(network_request, data, network_request.url() == slow_url ? 200 : 0, this);
 
   }
 };
@@ -198,6 +200,50 @@ TEST(GeniusLyricsProviderTest, FullMatchStopsSearch) {
   ASSERT_EQ(2, network->requests.count());
   EXPECT_EQ(QUrl(u"https://genius.com/1"_s), network->requests.at(1).url());
   EXPECT_EQ(1, spy_finished.at(0).at(1).value<LyricsSearchResults>().count());
+
+}
+
+// Regression test: the versions of the song were in the order the pages were received, so the lyrics of a demo could be used instead of the song.
+TEST(GeniusLyricsProviderTest, BestVersionIsFirst) {
+
+  const FakeGeniusSession session;
+
+  const SharedPtr<FakeGeniusNetworkAccessManager> network = make_shared<FakeGeniusNetworkAccessManager>();
+  GeniusLyricsProvider provider(network);
+
+  const auto search_titles = [&provider](const QString &title) {
+    LyricsSearchRequest request;
+    request.albumartist = u"Artist"_s;
+    request.artist = u"Artist"_s;
+    request.title = title;
+    QSignalSpy spy_finished(&provider, &GeniusLyricsProvider::SearchFinished);
+    provider.StartSearchAsync(1, request);
+    if (spy_finished.isEmpty()) spy_finished.wait(10000);
+    QStringList titles;
+    if (!spy_finished.isEmpty()) {
+      const LyricsSearchResults results = spy_finished.at(0).at(1).value<LyricsSearchResults>();
+      for (const LyricsSearchResult &result : results) {
+        titles << result.title;
+      }
+    }
+    return titles;
+  };
+
+  network->hits = R"json({"result": {"title": "Title (Demo) (Remix)", "url": "https://genius.com/1", "primary_artist": {"name": "Artist"}}},
+                         {"result": {"title": "Title (Demo)", "url": "https://genius.com/2", "primary_artist": {"name": "Artist"}}},
+                         {"result": {"title": "Title", "url": "https://genius.com/3", "primary_artist": {"name": "Artist"}}},
+                         {"result": {"title": "Title (Live)", "url": "https://genius.com/4", "primary_artist": {"name": "Artist"}}})json";
+  network->slow_url = QUrl(u"https://genius.com/3"_s);
+  EXPECT_EQ(QStringList() << u"Title"_s << u"Title (Demo)"_s << u"Title (Live)"_s << u"Title (Demo) (Remix)"_s, search_titles(u"Title - Remastered 2015"_s));
+
+  // The requested version is before the song without qualifiers.
+  network->slow_url = QUrl(u"https://genius.com/4"_s);
+  EXPECT_EQ(QStringList() << u"Title (Live)"_s << u"Title"_s << u"Title (Demo)"_s << u"Title (Demo) (Remix)"_s, search_titles(u"Title - Live"_s));
+
+  network->hits = R"json({"result": {"title": "Title (Part 2) (1982 Remix)", "url": "https://genius.com/1", "primary_artist": {"name": "Artist"}}},
+                         {"result": {"title": "Title, Pt. 2", "url": "https://genius.com/2", "primary_artist": {"name": "Artist"}}})json";
+  network->slow_url = QUrl(u"https://genius.com/2"_s);
+  EXPECT_EQ(QStringList() << u"Title, Pt. 2"_s << u"Title (Part 2) (1982 Remix)"_s, search_titles(u"Title - Part 2"_s));
 
 }
 

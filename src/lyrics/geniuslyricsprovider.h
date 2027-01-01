@@ -69,7 +69,8 @@ class GeniusLyricsProvider : public JsonLyricsProvider {
 
  private:
   struct GeniusLyricsLyricContext {
-    explicit GeniusLyricsLyricContext() {}
+    explicit GeniusLyricsLyricContext() : index(0) {}
+    qsizetype index;
     QString artist;
     QString title;
     QUrl url;
@@ -79,7 +80,7 @@ class GeniusLyricsProvider : public JsonLyricsProvider {
     int id;
     LyricsSearchRequest request;
     QMap<QUrl, GeniusLyricsLyricContext> requests_lyric_;
-    LyricsSearchResults results;
+    QMap<qsizetype, LyricsSearchResult> results;
   };
 
   using GeniusLyricsSearchContextPtr = SharedPtr<GeniusLyricsSearchContext>;
@@ -97,6 +98,7 @@ class GeniusLyricsProvider : public JsonLyricsProvider {
 
  private:
   static QString RemoveLeadingQualifier(const QString &title);
+  static int VersionRank(const QString &requested_title, const QString &title);
   static QStringList ArtistNames(const QString &artist);
 
  private:

@@ -26,6 +26,7 @@
 #include <QtConcurrentRun>
 #include <QFuture>
 #include <QFutureWatcher>
+#include <QList>
 #include <QByteArray>
 #include <QVariant>
 #include <QString>
@@ -370,6 +371,7 @@ void GeniusLyricsProvider::HandleSearchReply(QNetworkReply *reply, const int id)
   }
   const QJsonArray array_hits = obj_response["hits"_L1].toArray();
 
+  QList<GeniusLyricsLyricContext> lyrics;
   for (const QJsonValue &value_hit : array_hits) {
     if (!value_hit.isObject()) {
       continue;
@@ -399,25 +401,35 @@ void GeniusLyricsProvider::HandleSearchReply(QNetworkReply *reply, const int id)
 
     const QUrl url(object_result["url"_L1].toString());
     if (!url.isValid()) continue;
-    if (search->requests_lyric_.contains(url)) continue;
+    if (std::any_of(lyrics.cbegin(), lyrics.cend(), [&url](const GeniusLyricsLyricContext &lyric) { return lyric.url == url; })) continue;
 
     GeniusLyricsLyricContext lyric;
     lyric.artist = artist;
     lyric.title = title;
     lyric.url = url;
-
-    search->requests_lyric_.insert(url, lyric);
-
-    QNetworkReply *new_reply = CreateGetRequestWithoutCredentials(url);
-    AddSearchReply(id, new_reply);
-    QObject::connect(new_reply, &QNetworkReply::finished, this, [this, new_reply, search, url]() { HandleLyricReply(new_reply, search->id, url); });
-
-    qLog(Debug) << name_ << "Sending request for" << url;
+    lyrics << lyric;
 
     // If full match, don't bother iterating further
     if (TextMatches(search->request.artist, artist) && TextMatches(search->request.title, title)) {
       break;
     }
+  }
+
+  // The best version first, since versions with the same score are used in this order.
+  std::stable_sort(lyrics.begin(), lyrics.end(), [&search](const GeniusLyricsLyricContext &a, const GeniusLyricsLyricContext &b) {
+    return VersionRank(search->request.title, a.title) < VersionRank(search->request.title, b.title);
+  });
+
+  for (qsizetype i = 0; i < lyrics.count(); ++i) {
+    GeniusLyricsLyricContext lyric = lyrics.at(i);
+    lyric.index = i;
+    search->requests_lyric_.insert(lyric.url, lyric);
+
+    QNetworkReply *new_reply = CreateGetRequestWithoutCredentials(lyric.url);
+    AddSearchReply(id, new_reply);
+    QObject::connect(new_reply, &QNetworkReply::finished, this, [this, new_reply, search, url = lyric.url]() { HandleLyricReply(new_reply, search->id, url); });
+
+    qLog(Debug) << name_ << "Sending request for" << lyric.url;
   }
 
 }
@@ -483,7 +495,7 @@ void GeniusLyricsProvider::ParseLyricsFromHTMLFinished(QFutureWatcher<QString> *
     LyricsSearchResult result(lyrics);
     result.artist = lyric.artist;
     result.title = lyric.title;
-    search->results.append(result);
+    search->results.insert(lyric.index, result);
   }
   EndSearch(search, lyric);
 
@@ -496,7 +508,7 @@ void GeniusLyricsProvider::EndSearch(GeniusLyricsSearchContextPtr search, const 
   }
   if (search->requests_lyric_.size() == 0) {
     requests_search_.remove(search->id);
-    EndSearch(search->id, search->request, search->results);
+    EndSearch(search->id, search->request, search->results.values());
   }
 
 }
@@ -549,6 +561,19 @@ bool GeniusLyricsProvider::SongTitleMatches(const QString &requested_title, cons
   return std::any_of(requested_titles.cbegin(), requested_titles.cend(), [&normalized_title, &title_without_leading_qualifier](const QString &requested) {
     return TitleMatches(requested, normalized_title) || TitleMatches(requested, title_without_leading_qualifier) || TitleMatches(RemoveLeadingQualifier(requested), normalized_title);
   });
+
+}
+
+// Returns 0 for the requested version of the song, like "Home (Live)" for "Home - Live", and otherwise a higher number the more qualifiers in brackets the title on Genius has.
+int GeniusLyricsProvider::VersionRank(const QString &requested_title, const QString &title) {
+
+  QString version_title = NormalizePart(title);
+  if (TextMatches(NormalizePart(requested_title).replace(" - "_L1, " "_L1), QString(version_title).replace(" - "_L1, " "_L1))) return 0;
+
+  int rank = 1;
+  while (RemoveTrailingQualifier(version_title)) ++rank;
+
+  return rank;
 
 }
 
