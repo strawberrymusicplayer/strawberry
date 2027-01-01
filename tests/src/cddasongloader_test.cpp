@@ -29,6 +29,7 @@
 #include <gst/audio/gstaudiocdsrc.h>
 
 #include <QElapsedTimer>
+#include <QList>
 #include <QMap>
 #include <QSignalSpy>
 #include <QString>
@@ -239,6 +240,69 @@ TEST(CDDASongLoaderFastDriveTest, LengthsAndTagsAreRead) {
   EXPECT_EQ(u"Album"_s, songs[1].album());
   EXPECT_EQ(60 * kNsecPerSec, songs[0].length_nanosec());
   EXPECT_EQ(60 * kNsecPerSec, songs[1].length_nanosec());
+
+}
+
+// A CD with a data track of ten minutes before two audio tracks.
+void InitMixedSourceClass(gpointer source_class, gpointer data) {
+
+  InitFastSourceClass(source_class, data);
+
+  GST_AUDIO_CD_SRC_CLASS(source_class)->open = [](GstAudioCdSrc *source, const gchar *device) -> gboolean {
+    Q_UNUSED(device)
+    const QList<gint> track_starts = QList<gint>() << 0 << 75 * 600 << 75 * 660 << 75 * 780;
+    for (int i = 0; i < 3; ++i) {
+      GstAudioCdSrcTrack track = {};
+      track.is_audio = i > 0;
+      track.num = static_cast<guint>(i + 1);
+      track.start = static_cast<guint>(track_starts.at(i));
+      track.end = static_cast<guint>(track_starts.at(i + 1) - 1);
+      if (!gst_audio_cd_src_add_track(source, &track)) return FALSE;
+    }
+    return TRUE;
+  };
+
+}
+
+// Regression test: MusicBrainz also counts the data track, so each song got the title of the track before it.
+TEST(CDDASongLoaderMixedDiscTest, TagsAreForTheRightTracks) {
+
+  gst_init(nullptr, nullptr);
+  const GType source_type = g_type_register_static_simple(GST_TYPE_AUDIO_CD_SRC, "MixedTestCDSource", sizeof(GstAudioCdSrcClass), InitMixedSourceClass, sizeof(GstAudioCdSrc), nullptr, static_cast<GTypeFlags>(0));
+  ASSERT_TRUE(gst_element_register(nullptr, "cdiocddasrc", GST_RANK_NONE, source_type));
+
+  CDDASongLoader song_loader{QUrl()};
+  MusicBrainzClient *musicbrainz_client = song_loader.findChild<MusicBrainzClient*>();
+  ASSERT_TRUE(musicbrainz_client);
+  SongList songs;
+  QObject::connect(&song_loader, &CDDASongLoader::SongsUpdated, &song_loader, [&songs](const SongList &updated_songs) { songs = updated_songs; });
+  // The request is cancelled before it's sent, and answered here.
+  QObject::connect(&song_loader, &CDDASongLoader::LoadTagsFromMusicBrainz, &song_loader, [musicbrainz_client](const QString &disc_id) {
+    musicbrainz_client->CancelDiscIdRequest(disc_id);
+    const QStringList titles = QStringList() << u"[data track]"_s << u"First"_s << u"Second"_s;
+    MusicBrainzClient::ResultList results;
+    for (int i = 0; i < titles.count(); ++i) {
+      MusicBrainzClient::Result result;
+      result.track_ = i + 1;
+      result.title_ = titles.at(i);
+      results << result;
+    }
+    Q_EMIT musicbrainz_client->DiscIdFinished(disc_id, results, QString());
+  });
+  QSignalSpy spy(&song_loader, &CDDASongLoader::LoadingFinished);
+  song_loader.LoadSongs();
+  ASSERT_TRUE(spy.wait(20000));
+
+  ASSERT_EQ(2, songs.count());
+  EXPECT_EQ(u"First"_s, songs[0].title());
+  EXPECT_EQ(u"Second"_s, songs[1].title());
+  EXPECT_EQ(60 * kNsecPerSec, songs[0].length_nanosec());
+  EXPECT_EQ(120 * kNsecPerSec, songs[1].length_nanosec());
+  // The audio tracks are numbered from 1 when playing.
+  EXPECT_EQ(1, songs[0].track());
+  EXPECT_EQ(QUrl(u"cdda://1a"_s), songs[0].url());
+  EXPECT_EQ(2, songs[1].track());
+  EXPECT_EQ(QUrl(u"cdda://2a"_s), songs[1].url());
 
 }
 

@@ -86,6 +86,21 @@ QUrl CDDASongLoader::GetUrlFromTrack(int track_number) const {
 
 }
 
+#ifdef HAVE_TAGFETCHER
+
+// GStreamer only counts the audio tracks, but MusicBrainz also counts a data track before them, so the number of the track on the disc is needed to find its tags.
+// It's only in the ID of the track, for example "audiocd-track-002".
+int CDDASongLoader::DiscTrackNumber(const GstTocEntry *entry, const int track_number) {
+
+  bool ok = false;
+  const int disc_track_number = QString::fromUtf8(gst_toc_entry_get_uid(entry)).section(u'-', -1).toInt(&ok);
+
+  return ok && disc_track_number > 0 ? disc_track_number : track_number;
+
+}
+
+#endif  // HAVE_TAGFETCHER
+
 void CDDASongLoader::LoadSongs() {
 
   if (IsActive()) {
@@ -208,6 +223,7 @@ void CDDASongLoader::LoadSongsFromCDDA() {
   int track_title_tags = 0;
 #ifdef HAVE_TAGFETCHER
   QString musicbrainz_discid;
+  QMap<int, int> disc_track_numbers;
 #endif  // HAVE_TAGFETCHER
   GstMessageType msg_filter = static_cast<GstMessageType>(GST_MESSAGE_TOC|GST_MESSAGE_TAG);
   while (msg_filter != 0 && (msg = WaitForMessage(pipeline, msg_filter))) {
@@ -233,6 +249,9 @@ void CDDASongLoader::LoadSongsFromCDDA() {
           if (gst_toc_entry_get_start_stop_times(entry, &start, &stop)) {
             song.set_length_nanosec(static_cast<qint64>(stop - start));
           }
+#ifdef HAVE_TAGFETCHER
+          disc_track_numbers.insert(track_number, DiscTrackNumber(entry, track_number));
+#endif
         }
       }
       msg_filter = static_cast<GstMessageType>(static_cast<int>(msg_filter) ^ GST_MESSAGE_TOC);
@@ -386,7 +405,11 @@ void CDDASongLoader::LoadSongsFromCDDA() {
     }
     else {
       qLog(Info) << "MusicBrainz Disc ID:" << musicbrainz_discid;
-      Q_EMIT LoadTagsFromMusicBrainz(musicbrainz_discid, songs);
+      QMap<int, Song> songs_by_disc_track;
+      for (QMap<int, Song>::const_iterator it = songs.constBegin(); it != songs.constEnd(); ++it) {
+        songs_by_disc_track.insert(disc_track_numbers.value(it.key(), it.key()), it.value());
+      }
+      Q_EMIT LoadTagsFromMusicBrainz(musicbrainz_discid, songs_by_disc_track);
     }
 #else
     Q_EMIT SongsUpdated(songs.values());
@@ -407,6 +430,7 @@ void CDDASongLoader::LoadTagsFromMusicBrainzSlot(const QString &musicbrainz_disc
 }
 
 // The songs are also updated when MusicBrainz has no tags for the disc, since they have the lengths and the CD-Text which were read from it.
+// The track number and URL of a song are kept, since GStreamer only counts the audio tracks when playing, unlike MusicBrainz.
 void CDDASongLoader::LoadTagsFromMusicBrainzFinished(const QString &musicbrainz_discid, const MusicBrainzClient::ResultList &results, const QString &error) {
 
   if (musicbrainz_discid != musicbrainz_discid_) {
@@ -426,16 +450,11 @@ void CDDASongLoader::LoadTagsFromMusicBrainzFinished(const QString &musicbrainz_
   for (const MusicBrainzClient::Result &result : results) {
     if (songs.contains(result.track_)) {
       Song &song = songs[result.track_];
-      song.set_valid(true);
-      song.set_id(result.track_);
-      song.set_track(result.track_);
       song.set_artist(result.artist_);
       song.set_artistsort(result.sort_artist_);
       song.set_album(result.album_);
       song.set_title(result.title_);
-      song.set_track(result.track_);
       song.set_year(result.year_);
-      song.set_url(GetUrlFromTrack(song.track()));
       if (song.length_nanosec() <= 0) {
         song.set_length_nanosec(result.duration_msec_ * kNsecPerMsec);
       }

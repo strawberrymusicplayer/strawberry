@@ -61,6 +61,9 @@ class CDDASongLoader : public QObject {
   GstMessage *WaitForMessage(GstElement *pipeline, const GstMessageType msg_filter) const;
   void Error(const QString &error);
   QUrl GetUrlFromTrack(const int track_number) const;
+#ifdef HAVE_TAGFETCHER
+  static int DiscTrackNumber(const GstTocEntry *entry, const int track_number);
+#endif
 
  Q_SIGNALS:
   void SongsLoaded(const SongList &songs);
