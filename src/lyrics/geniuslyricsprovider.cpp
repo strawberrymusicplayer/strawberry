@@ -20,6 +20,7 @@
 #include "config.h"
 #include "apicredentials.h"
 
+#include <algorithm>
 #include <memory>
 
 #include <QtConcurrentRun>
@@ -28,6 +29,7 @@
 #include <QByteArray>
 #include <QVariant>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QNetworkRequest>
@@ -390,8 +392,8 @@ void GeniusLyricsProvider::HandleSearchReply(QNetworkReply *reply, const int id)
     const QString artist = primary_artist["name"_L1].toString();
     const QString title = object_result["title"_L1].toString();
 
-    // Ignore results where the artist or title don't begin or end the same
-    if (!StartsOrEndsMatch(artist, search->request.artist) || !StartsOrEndsMatch(title, search->request.title)) {
+    // The search also returns other songs.
+    if (!ArtistMatches(search->request.artist, artist) || !SongTitleMatches(search->request.title, title)) {
       continue;
     }
 
@@ -512,16 +514,47 @@ void GeniusLyricsProvider::EndSearch(const int id, const LyricsSearchRequest &re
 
 }
 
-bool GeniusLyricsProvider::StartsOrEndsMatch(QString s, QString t) {
+// Returns true when the title on Genius is the requested title, either of them can have qualifiers in brackets after it.
+// The requested title can also have a qualifier like " - Radio Edit", which Genius doesn't have.
+bool GeniusLyricsProvider::SongTitleMatches(const QString &requested_title, const QString &title) {
 
-  constexpr Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+  if (TitleMatches(requested_title, title) || TitleMatches(title, requested_title)) return true;
 
-  static const QRegularExpression puncts_regex(u"[!,.:;]"_s);
-  static const QRegularExpression quotes_regex(u"[’‘´`]"_s);
+  const qsizetype idx = requested_title.lastIndexOf(" - "_L1);
+  return idx > 0 && TitleMatches(requested_title.left(idx), title);
 
-  s.remove(puncts_regex).replace(quotes_regex, u"'"_s);
-  t.remove(puncts_regex).replace(quotes_regex, u"'"_s);
+}
 
-  return (s.compare(t, cs) == 0 && !s.isEmpty()) || (!s.isEmpty() && !t.isEmpty() && (s.startsWith(t, cs) || t.startsWith(s, cs) || s.endsWith(t, cs) || t.endsWith(s, cs)));
+// Returns true when the artists are the same, or the artists of one of them are among the artists of the other, like "Queen" in "Queen & David Bowie".
+bool GeniusLyricsProvider::ArtistMatches(const QString &requested_artist, const QString &artist) {
+
+  if (requested_artist.trimmed().compare(artist.trimmed(), Qt::CaseInsensitive) == 0) return true;
+
+  const QString requested_slug = TextSlug(requested_artist);
+  if (!requested_slug.isEmpty() && requested_slug == TextSlug(artist)) return true;
+
+  const QStringList requested_names = ArtistNames(requested_artist);
+  const QStringList names = ArtistNames(artist);
+  if (requested_names.isEmpty() || names.isEmpty()) return false;
+
+  return std::all_of(requested_names.cbegin(), requested_names.cend(), [&names](const QString &name) { return names.contains(name); }) ||
+         std::all_of(names.cbegin(), names.cend(), [&requested_names](const QString &name) { return requested_names.contains(name); });
+
+}
+
+// Splits several artists like "Queen & David Bowie" or "Artist feat. Other", and leaves out "The" at the start of the names.
+QStringList GeniusLyricsProvider::ArtistNames(const QString &artist) {
+
+  static const QRegularExpression regex_separator(u"[,;/&+()\\[\\]]|(?<=[\\s(\\[])(?:feat\\.?|ft\\.?|featuring|with|and|vs\\.?|x)(?=\\s)"_s, QRegularExpression::CaseInsensitiveOption);
+
+  QStringList names;
+  const QStringList parts = artist.split(regex_separator);
+  for (const QString &part : parts) {
+    QString name = TextSlug(part);
+    if (name.startsWith("the-"_L1)) name.remove(0, 4);
+    if (!name.isEmpty()) names << name;
+  }
+
+  return names;
 
 }

@@ -34,7 +34,6 @@
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
 #include "network/networkaccessmanager.h"
-#include "utilities/transliterate.h"
 #include "lyricssearchrequest.h"
 #include "letraslyricsprovider.h"
 
@@ -58,7 +57,7 @@ LetrasLyricsProvider::LetrasLyricsProvider(const SharedPtr<NetworkAccessManager>
 
 QUrl LetrasLyricsProvider::Url(const LyricsSearchRequest &request) {
 
-  return QUrl(QLatin1String(kUrl) + StringFixup(request.artist) + u'/' + StringFixup(request.title) + u'/');
+  return QUrl(QLatin1String(kUrl) + TextSlug(request.artist) + u'/' + TextSlug(request.title) + u'/');
 
 }
 
@@ -157,71 +156,5 @@ QString LetrasLyricsProvider::PageTrackName(const QString &content) {
   if (!json_document.isArray() || json_document.array().count() != 1 || !json_document.array().at(0).isString()) return QString();
 
   return json_document.array().at(0).toString();
-
-}
-
-namespace {
-
-// Removes the qualifier in brackets at the end of the title, the qualifier can have brackets in it, like " (Live (1974))".
-// Returns false when the title doesn't end with a complete qualifier.
-bool RemoveTrailingQualifier(QString &title) {
-
-  const QString trimmed_title = title.trimmed();
-  if (!trimmed_title.endsWith(u')') && !trimmed_title.endsWith(u']')) return false;
-
-  int depth = 0;
-  for (qsizetype i = trimmed_title.size() - 1; i >= 0; --i) {
-    const QChar c = trimmed_title.at(i);
-    if (c == u')' || c == u']') {
-      ++depth;
-    }
-    else if (c == u'(' || c == u'[') {
-      --depth;
-      if (depth == 0) {
-        title = trimmed_title.left(i).trimmed();
-        return true;
-      }
-    }
-  }
-
-  return false;
-
-}
-
-}  // namespace
-
-// Returns true when the title of the track of the page is the requested title, Letras can append qualifiers in brackets like " (feat. ...)" or " (Live)" to it.
-// The titles are compared like in the URL, without accents and punctuation, so a title written with different accents or punctuation, or a different Unicode normalization, still matches.
-bool LetrasLyricsProvider::TitleMatches(const QString &requested_title, const QString &page_title) {
-
-  const QString requested_slug = StringFixup(requested_title);
-  // Without letters or digits in the requested title, there's nothing to compare.
-  if (requested_slug.isEmpty()) return true;
-
-  if (StringFixup(page_title) == requested_slug) return true;
-
-  // Letras appends the qualifiers in brackets, like " (feat. ...)" or " (Live)", they are removed from the end of the title.
-  // Only the qualifiers are removed, so a different title which starts with the same words, like "Love Story" for "Love?", doesn't match.
-  QString title = page_title;
-  while (RemoveTrailingQualifier(title)) {
-    if (StringFixup(title) == requested_slug) return true;
-  }
-
-  return false;
-
-}
-
-QString LetrasLyricsProvider::StringFixup(const QString &text) {
-
-  // letras.mus.br slugs are strictly lowercase ASCII alpha-num with hyphens for word breaks; punctuation in the title is dropped.
-  static const QRegularExpression regex_illegal_characters(u"[^A-Za-z0-9 -]"_s);
-  static const QRegularExpression regex_multiple_whitespaces(u" {2,}"_s);
-
-  return Utilities::Transliterate(text)
-    .remove(regex_illegal_characters)
-    .replace(regex_multiple_whitespaces, u" "_s)
-    .simplified()
-    .replace(u' ', u'-')
-    .toLower();
 
 }

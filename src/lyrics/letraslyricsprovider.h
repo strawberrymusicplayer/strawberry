@@ -38,8 +38,6 @@ class LetrasLyricsProvider : public HtmlLyricsProvider {
 
   static QString PageTrackName(const QString &content);
 
-  static bool TitleMatches(const QString &requested_title, const QString &page_title);
-
  protected:
   QUrl Url(const LyricsSearchRequest &request) override;
 
@@ -48,9 +46,6 @@ class LetrasLyricsProvider : public HtmlLyricsProvider {
  protected Q_SLOTS:
   void StartSearch(const int id, const LyricsSearchRequest &request) override;
   void HandleLyricsReply(QNetworkReply *reply, const int id, const LyricsSearchRequest &request) override;
-
- private:
-  static QString StringFixup(const QString &text);
 };
 
 #endif  // LETRASLYRICSPROVIDER_H

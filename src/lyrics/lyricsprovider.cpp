@@ -22,11 +22,15 @@
 #include <QObject>
 #include <QList>
 #include <QString>
+#include <QRegularExpression>
 #include <QNetworkReply>
 
 #include "includes/shared_ptr.h"
 #include "network/networkaccessmanager.h"
+#include "utilities/transliterate.h"
 #include "lyricsprovider.h"
+
+using namespace Qt::Literals::StringLiterals;
 
 // synced_lyrics is whether the provider can return synchronized lyrics, only those providers are used when searching for synchronized lyrics.
 LyricsProvider::LyricsProvider(const QString &name, const bool enabled, const bool authentication_required, const bool synced_lyrics, const SharedPtr<NetworkAccessManager> network, QObject *parent)
@@ -65,5 +69,66 @@ void LyricsProvider::AddSearchReply(const int id, QNetworkReply *reply) {
 
   search_replies_.insert(id, reply);
   QObject::connect(reply, &QNetworkReply::finished, this, [this, id, reply]() { search_replies_.remove(id, reply); });
+
+}
+
+// Returns true when the title found is the requested title, the title found can have qualifiers in brackets like " (feat. ...)" or " (Live)" after it.
+// The titles are compared without accents and punctuation, so a title written with different accents or punctuation, or a different Unicode normalization, still matches.
+bool LyricsProvider::TitleMatches(const QString &requested_title, const QString &title) {
+
+  const QString requested_slug = TextSlug(requested_title);
+  // Without letters or digits in the requested title, like "???", only the same title matches.
+  if (requested_slug.isEmpty()) return requested_title.trimmed().compare(title.trimmed(), Qt::CaseInsensitive) == 0;
+
+  if (TextSlug(title) == requested_slug) return true;
+
+  // Only the qualifiers in brackets are removed from the end of the title, so a different title which starts with the same words, like "Love Story" for "Love?", doesn't match.
+  QString title_without_qualifiers = title;
+  while (RemoveTrailingQualifier(title_without_qualifiers)) {
+    if (TextSlug(title_without_qualifiers) == requested_slug) return true;
+  }
+
+  return false;
+
+}
+
+// Removes the qualifier in brackets at the end of the title, the qualifier can have brackets in it, like " (Live (1974))".
+// Returns false when the title doesn't end with a complete qualifier.
+bool LyricsProvider::RemoveTrailingQualifier(QString &title) {
+
+  const QString trimmed_title = title.trimmed();
+  if (!trimmed_title.endsWith(u')') && !trimmed_title.endsWith(u']')) return false;
+
+  int depth = 0;
+  for (qsizetype i = trimmed_title.size() - 1; i >= 0; --i) {
+    const QChar c = trimmed_title.at(i);
+    if (c == u')' || c == u']') {
+      ++depth;
+    }
+    else if (c == u'(' || c == u'[') {
+      --depth;
+      if (depth == 0) {
+        title = trimmed_title.left(i).trimmed();
+        return true;
+      }
+    }
+  }
+
+  return false;
+
+}
+
+// Returns the text in lowercase with only ASCII letters and digits, and hyphens between the words, other punctuation is left out.
+QString LyricsProvider::TextSlug(const QString &text) {
+
+  static const QRegularExpression regex_illegal_characters(u"[^A-Za-z0-9 -]"_s);
+  static const QRegularExpression regex_multiple_whitespaces(u" {2,}"_s);
+
+  return Utilities::Transliterate(text)
+    .remove(regex_illegal_characters)
+    .replace(regex_multiple_whitespaces, u" "_s)
+    .simplified()
+    .replace(u' ', u'-')
+    .toLower();
 
 }

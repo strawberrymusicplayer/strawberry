@@ -75,6 +75,8 @@ class LyricsProvider : public HttpBaseRequest {
 
   virtual void ReloadSettings() {}
 
+  static bool TitleMatches(const QString &requested_title, const QString &title);
+
  protected Q_SLOTS:
   virtual void StartSearch(const int id, const LyricsSearchRequest &request) = 0;
 
@@ -87,6 +89,8 @@ class LyricsProvider : public HttpBaseRequest {
  protected:
   void AddSearchReply(const int id, QNetworkReply *reply);
 
+  static QString TextSlug(const QString &text);
+
  protected:
   const SharedPtr<NetworkAccessManager> network_;
   const QString name_;
@@ -94,6 +98,9 @@ class LyricsProvider : public HttpBaseRequest {
   int order_;
   const bool authentication_required_;
   const bool synced_lyrics_;
+
+ private:
+  static bool RemoveTrailingQualifier(QString &title);
 
  private:
   QSet<int> queued_searches_;

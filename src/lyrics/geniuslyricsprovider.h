@@ -26,6 +26,7 @@
 #include <QMutex>
 #include <QMap>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
@@ -59,6 +60,9 @@ class GeniusLyricsProvider : public JsonLyricsProvider {
   void CancelSearch(const int id) override;
   void ReloadSettings() override;
 
+  static bool SongTitleMatches(const QString &requested_title, const QString &title);
+  static bool ArtistMatches(const QString &requested_artist, const QString &artist);
+
  protected Q_SLOTS:
   void StartSearch(const int id, const LyricsSearchRequest &request) override;
 
@@ -91,7 +95,7 @@ class GeniusLyricsProvider : public JsonLyricsProvider {
   void HandleLyricReply(QNetworkReply *reply, const int search_id, const QUrl &url);
 
  private:
-  static bool StartsOrEndsMatch(QString s, QString t);
+  static QStringList ArtistNames(const QString &artist);
 
  private:
   OAuthenticator *oauth_;

@@ -32,7 +32,6 @@
 #include <QUrl>
 #include <QTimer>
 #include <QSignalSpy>
-#include <QScopeGuard>
 #include <QNetworkRequest>
 #include <QNetworkReply>
 
@@ -102,11 +101,10 @@ class FakeGeniusNetworkAccessManager : public NetworkAccessManager {
   }
 };
 
-// Regression test: the access token was also sent with the request for the lyrics page, which is not on the API server.
-TEST(GeniusLyricsProviderTest, AccessTokenIsOnlySentToApiServer) {
-
-  // The session is cleared without client credentials, so custom credentials are set, then the test doesn't depend on the credentials compiled in.
-  {
+// The session is cleared without client credentials, so custom credentials are set, then the tests don't depend on the credentials compiled in.
+class FakeGeniusSession {
+ public:
+  explicit FakeGeniusSession() {
     Settings s;
     s.beginGroup(u"GeniusLyrics"_s);
     s.setValue(QLatin1String(GeniusSettings::kUseCustomApiCredentials), true);
@@ -116,10 +114,20 @@ TEST(GeniusLyricsProviderTest, AccessTokenIsOnlySentToApiServer) {
     s.setValue(u"access_token"_s, u"token"_s);
     s.endGroup();
   }
-  const QScopeGuard remove_settings = qScopeGuard([]() {
+
+  ~FakeGeniusSession() {
     Settings s;
     s.remove(u"GeniusLyrics"_s);
-  });
+  }
+
+ private:
+  Q_DISABLE_COPY_MOVE(FakeGeniusSession)
+};
+
+// Regression test: the access token was also sent with the request for the lyrics page, which is not on the API server.
+TEST(GeniusLyricsProviderTest, AccessTokenIsOnlySentToApiServer) {
+
+  const FakeGeniusSession session;
 
   const SharedPtr<FakeGeniusNetworkAccessManager> network = make_shared<FakeGeniusNetworkAccessManager>();
   GeniusLyricsProvider provider(network);
@@ -143,6 +151,68 @@ TEST(GeniusLyricsProviderTest, AccessTokenIsOnlySentToApiServer) {
   const LyricsSearchResults results = spy_finished.at(0).at(1).value<LyricsSearchResults>();
   ASSERT_EQ(1, results.count());
   EXPECT_EQ(u"Line 1\nLine 2"_s, results.at(0).lyrics);
+
+}
+
+// Regression test: titles and artists only had to start or end the same, so the lyrics of another song were returned, and saved to the song.
+TEST(GeniusLyricsProviderTest, OtherSongIsIgnored) {
+
+  const FakeGeniusSession session;
+
+  const SharedPtr<FakeGeniusNetworkAccessManager> network = make_shared<FakeGeniusNetworkAccessManager>();
+  GeniusLyricsProvider provider(network);
+
+  // The song on Genius is "Title" by "Artist".
+  LyricsSearchRequest request;
+  request.albumartist = u"Artist"_s;
+  request.artist = u"Artist"_s;
+  request.title = u"Other Title"_s;
+  QSignalSpy spy_finished(&provider, &GeniusLyricsProvider::SearchFinished);
+  ASSERT_TRUE(provider.StartSearchAsync(1, request));
+  ASSERT_TRUE(spy_finished.count() > 0 || spy_finished.wait(10000));
+
+  EXPECT_EQ(1, network->requests.count());
+  EXPECT_TRUE(spy_finished.at(0).at(1).value<LyricsSearchResults>().isEmpty());
+
+}
+
+TEST(GeniusLyricsProviderTest, SongTitleMatches) {
+
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home"_s, u"Home"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"don't stop me now"_s, u"Don’t Stop Me Now"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home"_s, u"Home (Live)"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home (feat. Someone)"_s, u"Home"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home - Radio Edit"_s, u"Home"_s));
+
+  EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Home"_s, u"Coming Home"_s));
+  EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Home"_s, u"Homesick"_s));
+  EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Time"_s, u"Biding My Time"_s));
+  EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Biding My Time"_s, u"Time"_s));
+  EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Home (Part 1)"_s, u"Home (Part 2)"_s));
+  EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"???"_s, u"Home"_s));
+  EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Home"_s, u"???"_s));
+
+}
+
+TEST(GeniusLyricsProviderTest, ArtistMatches) {
+
+  EXPECT_TRUE(GeniusLyricsProvider::ArtistMatches(u"Queen"_s, u"Queen"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::ArtistMatches(u"Björk"_s, u"bjork"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::ArtistMatches(u"!!!"_s, u"!!!"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::ArtistMatches(u"Beatles"_s, u"The Beatles"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::ArtistMatches(u"ACDC"_s, u"AC/DC"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::ArtistMatches(u"Simon and Garfunkel"_s, u"Simon & Garfunkel"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::ArtistMatches(u"Queen"_s, u"Queen & David Bowie"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::ArtistMatches(u"Artist feat. Someone"_s, u"Artist"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::ArtistMatches(u"Artist (feat. Someone)"_s, u"Artist"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::ArtistMatches(u"Hikaru Utada"_s, u"宇多田ヒカル (Hikaru Utada)"_s));
+  // Several artists in both.
+  EXPECT_TRUE(GeniusLyricsProvider::ArtistMatches(u"Simon & Garfunkel"_s, u"Simon and Garfunkel feat. Someone"_s));
+
+  EXPECT_FALSE(GeniusLyricsProvider::ArtistMatches(u"Yes"_s, u"Yesterday People"_s));
+  EXPECT_FALSE(GeniusLyricsProvider::ArtistMatches(u"Queen"_s, u"Queen Latifah"_s));
+  EXPECT_FALSE(GeniusLyricsProvider::ArtistMatches(u"!!!"_s, u"Queen"_s));
+  EXPECT_FALSE(GeniusLyricsProvider::ArtistMatches(u"Queen"_s, u"!!!"_s));
 
 }
 
