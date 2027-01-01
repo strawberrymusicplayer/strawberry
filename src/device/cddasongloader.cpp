@@ -96,6 +96,19 @@ void CDDASongLoader::LoadSongs() {
 
 }
 
+// Called when the disc was removed or changed, otherwise the songs of the old disc are shown again when MusicBrainz replies.
+void CDDASongLoader::CancelLoadingTags() {
+
+#ifdef HAVE_TAGFETCHER
+  if (musicbrainz_discid_.isEmpty()) return;
+
+  musicbrainz_client_->CancelDiscIdRequest(musicbrainz_discid_);
+  musicbrainz_discid_.clear();
+  musicbrainz_songs_.clear();
+#endif  // HAVE_TAGFETCHER
+
+}
+
 // Waits up to 5 seconds for a message, in short steps, so loading can be aborted.
 GstMessage *CDDASongLoader::WaitForMessage(GstElement *pipeline, const GstMessageType msg_filter) const {
 

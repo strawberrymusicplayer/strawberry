@@ -52,6 +52,7 @@ class CDDASongLoader : public QObject {
   ~CDDASongLoader() override;
 
   void LoadSongs();
+  void CancelLoadingTags();
 
   bool IsActive() const { return loading_future_.isRunning(); }
 

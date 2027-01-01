@@ -152,6 +152,8 @@ void CDDADevice::CheckDiscChanged() {
 
   if (!disc_changed) return;
 
+  cdda_song_loader_.CancelLoadingTags();
+
   if (media_state == MediaState::NoMedia) {
     qLog(Debug) << "CD removed, clearing songs";
     SongsLoaded();

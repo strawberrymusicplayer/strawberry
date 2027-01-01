@@ -127,6 +127,17 @@ TEST_F(CDDASongLoaderTest, TagsFromMusicBrainzAreUsed) {
 
 }
 
+// Regression test: the songs of a CD which was removed while loading the tags were shown again when MusicBrainz replied.
+TEST_F(CDDASongLoaderTest, CancelledTagsAreNotUsed) {
+
+  song_loader_.CancelLoadingTags();
+  FinishMusicBrainz(MusicBrainzClient::ResultList());
+  FinishMusicBrainz(MusicBrainzClient::ResultList(), u"offline"_s);
+
+  EXPECT_EQ(QStringList(), events_);
+
+}
+
 // A CD with two tracks which is never read, like a drive which doesn't respond.
 void InitSourceClass(gpointer source_class, gpointer data) {
 
