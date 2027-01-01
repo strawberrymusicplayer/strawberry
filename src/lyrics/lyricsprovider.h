@@ -94,6 +94,8 @@ class LyricsProvider : public HttpBaseRequest {
   static bool RemoveTrailingQualifier(QString &title);
   static QString RemoveGuestArtists(const QString &text);
   static QString ShortTitle(const QString &title);
+  static QString PartNumber(const QString &title);
+  static QString NormalizePart(const QString &title);
 
  protected:
   const SharedPtr<NetworkAccessManager> network_;

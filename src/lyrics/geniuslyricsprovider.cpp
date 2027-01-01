@@ -529,18 +529,25 @@ QString GeniusLyricsProvider::RemoveLeadingQualifier(const QString &title) {
 
 // Returns true when the title on Genius is the requested title, either of them can have qualifiers in brackets after it, or brackets at the start.
 // The requested title can also have a qualifier like " - Radio Edit" or guest artists like " feat. Other", which Genius doesn't have.
+// Titles with different part numbers never match, since the other parts are different songs.
 bool GeniusLyricsProvider::SongTitleMatches(const QString &requested_title, const QString &title) {
 
-  if (TitleMatches(title, requested_title)) return true;
+  const QString requested_part_number = PartNumber(requested_title);
+  const QString part_number = PartNumber(title);
+  if (!requested_part_number.isEmpty() && !part_number.isEmpty() && requested_part_number != part_number) return false;
 
-  const QString requested_title_without_guests = RemoveGuestArtists(requested_title);
-  QStringList requested_titles = QStringList() << requested_title << requested_title_without_guests;
+  const QString normalized_requested_title = NormalizePart(requested_title);
+  const QString normalized_title = NormalizePart(title);
+  if (TitleMatches(normalized_title, normalized_requested_title)) return true;
+
+  const QString requested_title_without_guests = RemoveGuestArtists(normalized_requested_title);
+  QStringList requested_titles = QStringList() << normalized_requested_title << requested_title_without_guests;
   const qsizetype idx = requested_title_without_guests.lastIndexOf(" - "_L1);
   if (idx > 0) requested_titles << requested_title_without_guests.left(idx);
 
-  const QString title_without_leading_qualifier = RemoveLeadingQualifier(title);
-  return std::any_of(requested_titles.cbegin(), requested_titles.cend(), [&title, &title_without_leading_qualifier](const QString &requested) {
-    return TitleMatches(requested, title) || TitleMatches(requested, title_without_leading_qualifier) || TitleMatches(RemoveLeadingQualifier(requested), title);
+  const QString title_without_leading_qualifier = RemoveLeadingQualifier(normalized_title);
+  return std::any_of(requested_titles.cbegin(), requested_titles.cend(), [&normalized_title, &title_without_leading_qualifier](const QString &requested) {
+    return TitleMatches(requested, normalized_title) || TitleMatches(requested, title_without_leading_qualifier) || TitleMatches(RemoveLeadingQualifier(requested), normalized_title);
   });
 
 }

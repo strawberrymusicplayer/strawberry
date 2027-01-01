@@ -248,6 +248,17 @@ TEST(GeniusLyricsProviderTest, SongTitleMatches) {
   EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"???"_s, u"Home"_s));
   EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Home"_s, u"???"_s));
   EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Home"_s, u"(Sweet) Home Alabama"_s));
+  // Another part is a different song, also when the part is after a hyphen.
+  EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Home - Part 1"_s, u"Home (Part 2)"_s));
+  EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Home - Pt. I"_s, u"Home (Pt. II)"_s));
+  EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Home - Part One"_s, u"Home (Part Two)"_s));
+  EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Home - Part 1 - Live"_s, u"Home (Part 2)"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home - Part 1"_s, u"Home (Part 1)"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home - Pt. 2"_s, u"Home (Part II)"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home - Part Two"_s, u"Home, Pt. 2"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home - Part 2 - Remastered"_s, u"Home, Pt. 2 (Live)"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home - Part 1"_s, u"Home"_s));
+  EXPECT_TRUE(GeniusLyricsProvider::SongTitleMatches(u"Home"_s, u"Home (Live, Part 2)"_s));
   EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"(Going) Home"_s, u"(Coming) Home"_s));
   EXPECT_FALSE(GeniusLyricsProvider::SongTitleMatches(u"Live"_s, u"(Home) (Live)"_s));
 

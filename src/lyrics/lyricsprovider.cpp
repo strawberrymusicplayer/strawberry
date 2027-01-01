@@ -24,6 +24,7 @@
 #include <QObject>
 #include <QList>
 #include <QString>
+#include <QStringList>
 #include <QRegularExpression>
 #include <QNetworkReply>
 
@@ -33,6 +34,10 @@
 #include "lyricsprovider.h"
 
 using namespace Qt::Literals::StringLiterals;
+
+namespace {
+constexpr char16_t kPartPattern[] = u"\\b(?:part|pt\\.?)\\s*([0-9]+|[ivx]+|one|two|three|four|five|six|seven|eight|nine|ten)\\b";
+}  // namespace
 
 // synced_lyrics is whether the provider can return synchronized lyrics, only those providers are used when searching for synchronized lyrics.
 LyricsProvider::LyricsProvider(const QString &name, const bool enabled, const bool authentication_required, const bool synced_lyrics, const SharedPtr<NetworkAccessManager> network, QObject *parent)
@@ -141,19 +146,44 @@ QString LyricsProvider::RemoveGuestArtists(const QString &text) {
 // The number of a part like " (Part 2)" is kept, since the other parts are different songs.
 QString LyricsProvider::ShortTitle(const QString &title) {
 
-  static const QRegularExpression regex_part(u"\\b(?:part|pt\\.?)\\s*(?:[0-9]+|[ivx]+)\\b"_s, QRegularExpression::CaseInsensitiveOption);
-
   QString result = RemoveGuestArtists(title).trimmed();
   while (true) {
     QString short_title = result;
     if (!RemoveTrailingQualifier(short_title)) {
       short_title = result.left(std::max<qsizetype>(result.lastIndexOf(" - "_L1), 0)).trimmed();
     }
-    if (short_title.isEmpty() || result.mid(short_title.size()).contains(regex_part)) break;
+    if (short_title.isEmpty() || !PartNumber(result.mid(short_title.size())).isEmpty()) break;
     result = short_title;
   }
 
   return result;
+
+}
+
+// Returns the number of the part in the title, like "2" for "Home (Part 2)", "Home - Pt. II" and "Home, Part Two", or an empty string without one.
+QString LyricsProvider::PartNumber(const QString &title) {
+
+  static const QRegularExpression regex_part(QString::fromUtf16(kPartPattern), QRegularExpression::CaseInsensitiveOption);
+  static const QStringList roman_numbers = QStringList() << u"i"_s << u"ii"_s << u"iii"_s << u"iv"_s << u"v"_s << u"vi"_s << u"vii"_s << u"viii"_s << u"ix"_s << u"x"_s;
+  static const QStringList number_words = QStringList() << u"one"_s << u"two"_s << u"three"_s << u"four"_s << u"five"_s << u"six"_s << u"seven"_s << u"eight"_s << u"nine"_s << u"ten"_s;
+
+  const QString number = regex_part.match(title).captured(1).toLower();
+  const qsizetype idx = std::max(roman_numbers.indexOf(number), number_words.indexOf(number));
+  return idx >= 0 ? QString::number(idx + 1) : number;
+
+}
+
+// Returns the title with the part written as "Part 2", in brackets when it's after a comma, colon or hyphen, so "Home - Part Two" and "Home, Pt. 2" are both "Home (Part 2)".
+QString LyricsProvider::NormalizePart(const QString &title) {
+
+  // A separator inside brackets, like in "Home (Live, Part 2)", is kept.
+  static const QRegularExpression regex_part(u"(\\s*[,:\\-\\x{2013}]\\s*(?![^(\\[]*[)\\]]))?"_s + QString::fromUtf16(kPartPattern), QRegularExpression::CaseInsensitiveOption);
+
+  const QRegularExpressionMatch match = regex_part.match(title);
+  if (!match.hasMatch()) return title;
+
+  const QString part = u"Part "_s + PartNumber(title);
+  return QString(title).replace(match.capturedStart(), match.capturedLength(), match.captured(1).isEmpty() ? part : QString(u" ("_s + part + u')'));
 
 }
 
