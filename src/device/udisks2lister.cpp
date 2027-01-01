@@ -252,9 +252,13 @@ void Udisks2Lister::UpdateDeviceFreeSpace(const QString &id) {
 
 }
 
+// The signals are connected before the devices are read, so changes in the meantime are handled when this is done.
 bool Udisks2Lister::Init() {
 
   udisks2_interface_ = make_unique<OrgFreedesktopDBusObjectManagerInterface>(QLatin1String(kUDisks2Service), u"/org/freedesktop/UDisks2"_s, QDBusConnection::systemBus());
+
+  QObject::connect(&*udisks2_interface_, &OrgFreedesktopDBusObjectManagerInterface::InterfacesAdded, this, &Udisks2Lister::DBusInterfaceAdded);
+  QObject::connect(&*udisks2_interface_, &OrgFreedesktopDBusObjectManagerInterface::InterfacesRemoved, this, &Udisks2Lister::DBusInterfaceRemoved);
 
   QDBusPendingReply<ManagedObjectList> reply = udisks2_interface_->GetManagedObjects();
   reply.waitForFinished();
@@ -265,8 +269,13 @@ bool Udisks2Lister::Init() {
     return false;
   }
 
-  const QList<QDBusObjectPath> paths = reply.value().keys();
-  for (const QDBusObjectPath &path : paths) {
+  const ManagedObjectList objects = reply.value();
+  for (auto object = objects.constBegin(); object != objects.constEnd(); ++object) {
+    const QDBusObjectPath &path = object.key();
+
+    // A job which is already running.
+    DBusInterfaceAdded(path, object.value());
+
     PartitionData partition_data = ReadPartitionData(path);
 
     if (!partition_data.dbus_path.isEmpty()) {
@@ -280,65 +289,57 @@ bool Udisks2Lister::Init() {
     Q_EMIT DeviceAdded(id);
   }
 
-  QObject::connect(&*udisks2_interface_, &OrgFreedesktopDBusObjectManagerInterface::InterfacesAdded, this, &Udisks2Lister::DBusInterfaceAdded);
-  QObject::connect(&*udisks2_interface_, &OrgFreedesktopDBusObjectManagerInterface::InterfacesRemoved, this, &Udisks2Lister::DBusInterfaceRemoved);
-
   return true;
 
 }
 
+// The properties of the job are taken from the signal, since a fast job can already be finished and removed, then they can't be read anymore.
 void Udisks2Lister::DBusInterfaceAdded(const QDBusObjectPath &path, const InterfacesAndProperties &interfaces) {
 
-  for (auto interface = interfaces.constBegin(); interface != interfaces.constEnd(); ++interface) {
+  const auto interface = interfaces.constFind(u"org.freedesktop.UDisks2.Job"_s);
+  if (interface == interfaces.constEnd()) return;
 
-    if (interface.key() != "org.freedesktop.UDisks2.Job"_L1) continue;
+  const QString operation = interface->value(u"Operation"_s).toString();
+  const bool is_mount_job = operation == "filesystem-mount"_L1;
+  if (!is_mount_job && operation != "filesystem-unmount"_L1) return;
 
-    SharedPtr<OrgFreedesktopUDisks2JobInterface> job = make_shared<OrgFreedesktopUDisks2JobInterface>(QLatin1String(kUDisks2Service), path.path(), QDBusConnection::systemBus());
-
-    if (!job->isValid()) continue;
-
-    bool is_mount_job = false;
-    if (job->operation() == "filesystem-mount"_L1) {
-      is_mount_job = true;
-    }
-    else if (job->operation() == "filesystem-unmount"_L1) {
-      is_mount_job = false;
-    }
-    else {
-      continue;
-    }
-
-    auto mounted_partitions = job->objects();
-
-    if (mounted_partitions.isEmpty()) {
-      qLog(Warning) << "Empty Udisks2 mount/umount job " << path.path();
-      continue;
-    }
-
-    {
-      QMutexLocker locker(&jobs_lock_);
-      qLog(Debug) << "Adding pending job | DBus Path = " << job->path() << " | IsMountJob = " << is_mount_job << " | First partition = " << mounted_partitions.at(0).path();
-      mounting_jobs_[path].dbus_interface = job;
-      mounting_jobs_[path].is_mount = is_mount_job;
-      mounting_jobs_[path].mounted_partitions = mounted_partitions;
-      QObject::connect(&*job, &OrgFreedesktopUDisks2JobInterface::Completed, this, &Udisks2Lister::JobCompleted);
-    }
+  const QList<QDBusObjectPath> mounted_partitions = qdbus_cast<QList<QDBusObjectPath>>(interface->value(u"Objects"_s));
+  if (mounted_partitions.isEmpty()) {
+    qLog(Warning) << "Empty Udisks2 mount/umount job " << path.path();
+    return;
   }
-}
 
-void Udisks2Lister::DBusInterfaceRemoved(const QDBusObjectPath &path, const QStringList &interfaces) {
-  Q_UNUSED(interfaces);
-  if (!isPendingJob(path)) RemoveDevice(path);
-}
+  qLog(Debug) << "Adding pending job | DBus Path = " << path.path() << " | IsMountJob = " << is_mount_job << " | First partition = " << mounted_partitions.at(0).path();
 
-bool Udisks2Lister::isPendingJob(const QDBusObjectPath &job_path) {
+  Udisks2Job job;
+  job.is_mount = is_mount_job;
+  job.mounted_partitions = mounted_partitions;
+  job.dbus_interface = make_shared<OrgFreedesktopUDisks2JobInterface>(QLatin1String(kUDisks2Service), path.path(), QDBusConnection::systemBus());
+  QObject::connect(&*job.dbus_interface, &OrgFreedesktopUDisks2JobInterface::Completed, this, &Udisks2Lister::JobCompleted);
 
   QMutexLocker locker(&jobs_lock_);
+  mounting_jobs_[path] = job;
 
-  if (!mounting_jobs_.contains(job_path)) return false;
+}
 
-  mounting_jobs_.remove(job_path);
-  return true;
+// A fast job can be completed before its signal is connected, so it's finished when it's removed.
+// The mount points are read then, so it doesn't matter if the job failed.
+void Udisks2Lister::DBusInterfaceRemoved(const QDBusObjectPath &path, const QStringList &interfaces) {
+
+  Q_UNUSED(interfaces);
+
+  Udisks2Job job;
+  {
+    QMutexLocker locker(&jobs_lock_);
+    job = mounting_jobs_.take(path);
+  }
+
+  if (!job.dbus_interface) {
+    RemoveDevice(path);
+  }
+  else if (!job.finished) {
+    FinishJob(job);
+  }
 
 }
 
@@ -362,22 +363,6 @@ void Udisks2Lister::RemoveDevice(const QDBusObjectPath &device_path) {
 
 }
 
-QList<QDBusObjectPath> Udisks2Lister::GetMountedPartitionsFromDBusArgument(const QDBusArgument &input) {
-
-  QList<QDBusObjectPath> result;
-
-  input.beginArray();
-  while (!input.atEnd()) {
-    QDBusObjectPath extractedPath;
-    input >> extractedPath;
-    result.push_back(extractedPath);
-  }
-  input.endArray();
-
-  return result;
-
-}
-
 void Udisks2Lister::JobCompleted(const bool success, const QString &message) {
 
   Q_UNUSED(message);
@@ -390,20 +375,26 @@ void Udisks2Lister::JobCompleted(const bool success, const QString &message) {
     return;
   }
 
-  // Snapshot the job entry under the lock, then release it before doing DBus I/O below.
-  bool is_mount = false;
-  QList<QDBusObjectPath> mounted_partitions;
+  // Copy the job under the lock, then release it before doing DBus I/O below.
+  Udisks2Job finished_job;
   {
     QMutexLocker locker(&jobs_lock_);
-    if (!mounting_jobs_.contains(jobPath)) return;
-    is_mount = mounting_jobs_.value(jobPath).is_mount;
-    mounted_partitions = mounting_jobs_.value(jobPath).mounted_partitions;
+    const auto it = mounting_jobs_.find(jobPath);
+    if (it == mounting_jobs_.end()) return;
+    it->finished = true;
+    finished_job = *it;
   }
 
-  qLog(Debug) << "Pending Job Completed | Path = " << job->path() << " | Mount? = " << is_mount << " | Success = " << success;
+  FinishJob(finished_job);
 
-  for (const QDBusObjectPath &mounted_object : std::as_const(mounted_partitions)) {
-    if (is_mount) {
+}
+
+void Udisks2Lister::FinishJob(const Udisks2Job &job) {
+
+  qLog(Debug) << "Pending job finished | Path = " << job.dbus_interface->path() << " | Mount? = " << job.is_mount;
+
+  for (const QDBusObjectPath &mounted_object : std::as_const(job.mounted_partitions)) {
+    if (job.is_mount) {
       const PartitionData partition_data = ReadPartitionData(mounted_object);
       if (partition_data.dbus_path.isEmpty()) continue;
       HandleFinishedMountJob(partition_data);
@@ -520,6 +511,6 @@ QString Udisks2Lister::PartitionData::unique_id() const {
   return u"Udisks2/%1/%2/%3/%4/%5"_s.arg(serial, vendor, model).arg(drive_size).arg(uuid);
 }
 
-Udisks2Lister::Udisks2Job::Udisks2Job() : is_mount(true) {}
+Udisks2Lister::Udisks2Job::Udisks2Job() : is_mount(true), finished(false) {}
 
 Udisks2Lister::PartitionData::PartitionData() : drive_size(0), capacity(0), free_space(0), is_ipod(false) {}

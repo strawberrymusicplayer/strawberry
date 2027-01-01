@@ -81,17 +81,18 @@ class Udisks2Lister : public DeviceLister {
   void JobCompleted(const bool success, const QString &message);
 
  private:
-  bool isPendingJob(const QDBusObjectPath &job_path);
   void RemoveDevice(const QDBusObjectPath &device_path);
   void UnmountFinished(const QString &id, const QString &dbus_drive_path, const QDBusError &error);
-  static QList<QDBusObjectPath> GetMountedPartitionsFromDBusArgument(const QDBusArgument &input);
 
   struct Udisks2Job {
     Udisks2Job();
     bool is_mount;
+    bool finished;
     QList<QDBusObjectPath> mounted_partitions;
     SharedPtr<OrgFreedesktopUDisks2JobInterface> dbus_interface;
   };
+
+  void FinishJob(const Udisks2Job &job);
 
   QMutex jobs_lock_;
   QMap<QDBusObjectPath, Udisks2Job> mounting_jobs_;
