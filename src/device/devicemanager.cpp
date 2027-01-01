@@ -411,6 +411,11 @@ QVariant DeviceManager::data(const QModelIndex &idx, int role) const {
       if (!device_info->BestBackend()) return QVariant();
       if (!device_info->device_) {
         const_cast<DeviceManager*>(this)->WaitForDevicesLoaded();
+        // Connect() doesn't connect it then, so tell why, this role is only used when the user opens the device or copies songs to it.
+        if (UnmountPending(device_info)) {
+          Q_EMIT const_cast<DeviceManager*>(this)->DeviceError(tr("Could not open device \"%1\", it's being safely removed.").arg(device_info->friendly_name_));
+          return QVariant();
+        }
         // A device which is not attached has no lister, Connect() doesn't connect it.
         if (device_info->database_id_ == -1 && device_info->BestBackend()->lister_ && !device_info->BestBackend()->lister_->DeviceNeedsMount(device_info->BestBackend()->unique_id_)) {
           if (device_info->BestBackend()->lister_->AskForScan(device_info->BestBackend()->unique_id_)) {

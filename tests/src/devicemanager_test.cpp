@@ -967,6 +967,19 @@ TEST_F(DeviceManagerTest, DeviceIsNotConnectedWhileItIsUnmounted) {
   EXPECT_FALSE(device_manager_->Connect(slow_index));
   EXPECT_EQ(connect_requests, lister->connect_requests);
 
+  // The reason is shown when the user opens the device or copies songs to it, but not when the device is only selected as the destination.
+  QSignalSpy error_spy(&*device_manager_, &DeviceManager::DeviceError);
+  device_manager_->GetDevice(slow_index)->friendly_name_ = u"Slow device"_s;
+  // A saved device, otherwise it's asked if it should be scanned.
+  device_manager_->GetDevice(slow_index)->database_id_ = 1;
+  EXPECT_FALSE(slow_index.data(MusicStorage::Role_Storage).isValid());
+  EXPECT_EQ(0, error_spy.count());
+  EXPECT_FALSE(slow_index.data(MusicStorage::Role_StorageForceConnect).isValid());
+  ASSERT_EQ(1, error_spy.count());
+  EXPECT_TRUE(error_spy.first().first().toString().contains(u"Slow device"_s));
+  device_manager_->GetDevice(slow_index)->database_id_ = -1;
+  EXPECT_EQ(connect_requests, lister->connect_requests);
+
   // It's only unmounted once.
   device_manager_->Unmount(slow_index);
   QCoreApplication::processEvents();
