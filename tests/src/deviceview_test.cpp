@@ -21,6 +21,8 @@
 
 #include <QAbstractItemView>
 #include <QCoreApplication>
+#include <QFont>
+#include <QFontInfo>
 #include <QImage>
 #include <QItemSelectionModel>
 #include <QMimeData>
@@ -233,6 +235,27 @@ TEST(DeviceViewTest, SongCountIsTranslatedWithPluralForm) {
   QCoreApplication::removeTranslator(&translator);
 
   EXPECT_EQ(QStringList() << u"%n song(s) 5"_s, translator.texts);
+
+}
+
+// Regression test: the status line had the same size as the name when the size of the font was set in pixels, like from a stylesheet.
+TEST(DeviceViewTest, StatusFontIsSmallerThanNameFont) {
+
+  QFont point_font;
+  point_font.setPointSizeF(10.0);
+  QFont pixel_font;
+  pixel_font.setPixelSize(20);
+
+  for (const QFont &font : {point_font, pixel_font}) {
+    const QFont status_font = DeviceItemDelegate::StatusFont(font);
+    EXPECT_GT(status_font.pointSizeF(), 0.0);
+    EXPECT_LT(QFontInfo(status_font).pixelSize(), QFontInfo(font).pixelSize());
+  }
+
+  // The size is always valid.
+  QFont small_font;
+  small_font.setPointSizeF(1.0);
+  EXPECT_GT(DeviceItemDelegate::StatusFont(small_font).pointSizeF(), 0.0);
 
 }
 

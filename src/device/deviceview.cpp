@@ -21,6 +21,7 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <memory>
 
 #include <QApplication>
@@ -34,6 +35,7 @@
 #include <QAction>
 #include <QVariant>
 #include <QFont>
+#include <QFontInfo>
 #include <QFontMetrics>
 #include <QString>
 #include <QStringList>
@@ -81,6 +83,24 @@ const int DeviceItemDelegate::kIconPadding = 6;
 
 DeviceItemDelegate::DeviceItemDelegate(QObject *parent) : CollectionItemDelegate(parent) {}
 
+// A font with the size set in pixels, like from a stylesheet, has no point size, so the size is taken from the font which is used.
+QFont DeviceItemDelegate::StatusFont(const QFont &font) {
+
+#ifdef Q_OS_WIN32
+  constexpr qreal kSizeDifference = 1.0;
+#else
+  constexpr qreal kSizeDifference = 2.0;
+#endif
+
+  const qreal font_size = font.pointSizeF() > 0.0 ? font.pointSizeF() : QFontInfo(font).pointSizeF();
+
+  QFont status_font(font);
+  status_font.setPointSizeF(std::max(font_size - kSizeDifference, 1.0));
+
+  return status_font;
+
+}
+
 void DeviceItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &idx) const {
 
   // Is it a device or a collection item?
@@ -97,13 +117,7 @@ void DeviceItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &op
   painter->save();
 
   // Font for the status line
-  QFont status_font(option.font);
-
-#ifdef Q_OS_WIN32
-  status_font.setPointSize(status_font.pointSize() - 1);
-#else
-  status_font.setPointSize(status_font.pointSize() - 2);
-#endif
+  const QFont status_font = StatusFont(option.font);
 
   const int text_height = QFontMetrics(option.font).height() + QFontMetrics(status_font).height();
 

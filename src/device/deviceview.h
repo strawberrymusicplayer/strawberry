@@ -31,6 +31,7 @@
 #include <QPersistentModelIndex>
 #include <QList>
 #include <QString>
+#include <QFont>
 #include <QStringList>
 
 #include "includes/scoped_ptr.h"
@@ -61,6 +62,8 @@ class DeviceItemDelegate : public CollectionItemDelegate {
 
  public:
   explicit DeviceItemDelegate(QObject *parent);
+
+  static QFont StatusFont(const QFont &font);
 
   static const int kIconPadding;
 
