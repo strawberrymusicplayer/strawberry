@@ -1985,13 +1985,14 @@ bool CollectionBackend::UpdateCompilations(const QSqlDatabase &db, SongList &cha
 
 }
 
+// The cover of each album is the cover of its first song, a cover in the cache is also used when it's not in the database, like for the songs, otherwise the album is listed without a cover, and fetching the missing covers replaces the cover in the cache.
 CollectionBackend::AlbumList CollectionBackend::GetAlbums(const QString &artist, const bool compilation_required) {
 
   QMutexLocker l(db_->Mutex());
   QSqlDatabase db(db_->Connect());
 
   CollectionQuery query(db, songs_table_);
-  query.SetColumnSpec(u"url, filetype, cue_path, effective_albumartist, album, compilation_effective, art_embedded, art_automatic, art_manual, art_unset, disc"_s);
+  query.SetColumnSpec(u"url, filetype, cue_path, effective_albumartist, album, compilation_effective, art_embedded, art_automatic, art_manual, art_unset, disc, artist, albumartist"_s);
   query.SetOrderBy(u"effective_albumartist, album, url"_s);
 
   if (compilation_required) {
@@ -2018,8 +2019,8 @@ CollectionBackend::AlbumList CollectionBackend::GetAlbums(const QString &artist,
     const QString filetype = Song::TextForFiletype(album_info.filetype);
     album_info.cue_path = query.Value(2).toString();
 
-    const bool is_compilation = query.Value(5).toBool();
-    if (!is_compilation) {
+    album_info.compilation = query.Value(5).toBool();
+    if (!album_info.compilation) {
       album_info.album_artist = query.Value(3).toString();
     }
 
@@ -2057,6 +2058,17 @@ CollectionBackend::AlbumList CollectionBackend::GetAlbums(const QString &artist,
     }
     else {
       album_info.urls << url;
+      Song song(source_);
+      song.set_artist(query.Value(11).toString());
+      song.set_albumartist(query.Value(12).toString());
+      song.set_album(album_info.album);
+      song.set_disc(album_info.disc);
+      song.set_compilation(album_info.compilation);
+      song.set_art_embedded(album_info.art_embedded);
+      song.set_art_manual(album_info.art_manual);
+      song.InitArtManual();
+      album_info.art_manual = song.art_manual();
+      album_info.cover_albumartist = song.cover_albumartist();
       albums.insert(key, album_info);
     }
 
@@ -2073,7 +2085,7 @@ QString CollectionBackend::AlbumWhereClause(const QString &effective_albumartist
     return QLatin1String(CollectionQuery::kNoAlbumArtistWhereClause) + " AND album = :album AND "_L1 + CollectionQuery::DiscWhereClause(disc);
   }
 
-  return "effective_albumartist = :effective_albumartist AND album = :album AND "_L1 + CollectionQuery::DiscWhereClause(disc);
+  return "effective_albumartist = :effective_albumartist AND "_L1 + QLatin1String(CollectionQuery::kNotCompilationWhereClause) + " AND album = :album AND "_L1 + CollectionQuery::DiscWhereClause(disc);
 
 }
 
@@ -2113,8 +2125,9 @@ void CollectionBackend::UpdateEmbeddedAlbumArt(const QString &effective_albumart
   {
     SqlQuery q(db);
     // Removing the embedded cover keeps art_unset, since deleting and unsetting a cover removes the embedded cover after the cover is unset.
+    // A new embedded cover replaces the manual cover, which would otherwise still be shown.
     if (art_embedded) {
-      q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = :art_embedded, art_unset = 0 WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist, disc)));
+      q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = :art_embedded, art_manual = '', art_unset = 0 WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist, disc)));
     }
     else {
       q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = :art_embedded WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist, disc)));
@@ -2161,9 +2174,9 @@ void CollectionBackend::UpdateEmbeddedAlbumArtByUrls(const QList<QUrl> &urls, co
 
   {
     SqlQuery q(db);
-    // Removing the embedded cover keeps art_unset, like in UpdateEmbeddedAlbumArt().
+    // Removing the embedded cover keeps art_unset, and a new embedded cover replaces the manual cover, like in UpdateEmbeddedAlbumArt().
     if (art_embedded) {
-      q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = 1, art_unset = 0 WHERE ROWID = :id").arg(songs_table_));
+      q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = 1, art_manual = '', art_unset = 0 WHERE ROWID = :id").arg(songs_table_));
     }
     else {
       q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = 0 WHERE ROWID = :id").arg(songs_table_));
@@ -2185,6 +2198,7 @@ void CollectionBackend::UpdateEmbeddedAlbumArtByUrls(const QList<QUrl> &urls, co
   for (Song &song : songs) {
     song.set_art_embedded(art_embedded);
     if (art_embedded) {
+      song.clear_art_manual();
       song.set_art_unset(false);
     }
   }

@@ -44,6 +44,7 @@
 #include "core/iconloader.h"
 #include "core/settings.h"
 #include "utilities/coveroptions.h"
+#include "covermanager/albumcoverloaderoptions.h"
 #include "covermanager/coverproviders.h"
 #include "covermanager/coverprovider.h"
 #include "widgets/loginstatewidget.h"
@@ -94,7 +95,7 @@ CoversSettingsPage::CoversSettingsPage(SettingsDialog *dialog, const SharedPtr<C
   NoProviderSelected();
   DisableAuthentication();
 
-  dialog->installEventFilter(this);
+  if (dialog) dialog->installEventFilter(this);
 
 }
 
@@ -128,11 +129,7 @@ void CoversSettingsPage::Load() {
   Settings s;
   s.beginGroup(kSettingsGroup);
 
-  const QStringList all_types = QStringList() << u"art_unset"_s
-                                              << u"art_manual"_s
-                                              << u"art_automatic"_s
-                                              << u"art_embedded"_s;
-
+  const QStringList all_types = AlbumCoverLoaderOptions::DefaultTypes();
   const QStringList types = s.value(kTypes, all_types).toStringList();
 
   ui_->types->clear();

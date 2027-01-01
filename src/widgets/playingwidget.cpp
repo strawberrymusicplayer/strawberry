@@ -322,8 +322,8 @@ void PlayingWidget::SongMetadataChanged(const Song &song) {
 
   const bool explicit_changed = song.is_explicit() != song_.is_explicit();
 
-  song_playing_.set_disc(song.disc());
-  song_.set_disc(song.disc());
+  song_playing_.SetDiscAndCompilation(song);
+  song_.SetDiscAndCompilation(song);
   song_playing_.set_explicit(song.is_explicit());
   song_.set_explicit(song.is_explicit());
 

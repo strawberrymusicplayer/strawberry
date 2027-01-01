@@ -37,6 +37,7 @@ class CoverUtils {
   static QString CoverFilePath(const CoverOptions &options, const Song::Source source, const QString &artist, const QString &album, const int disc, const QString &album_id, const QString &album_dir, const QUrl &cover_url, const QString &extension = QString());
 
  private:
+  static QString ShortenFilename(const QString &filename);
   static QString CoverFilenameFromVariable(const CoverOptions &options, const QString &artist, QString album);
 };
 

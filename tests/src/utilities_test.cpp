@@ -1111,6 +1111,52 @@ TEST(UtilitiesTest, CoverFilePathFromPatternIsNotHiddenOrReserved) {
 
 }
 
+// Regression test: the filename could be longer than the 255 bytes most file systems allow, so the cover wasn't saved.
+TEST(UtilitiesTest, CoverFilePathFromPatternIsNotTooLong) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+
+  CoverOptions options;
+  options.cover_type = CoverOptions::CoverType::Album;
+  options.cover_filename = CoverOptions::CoverFilename::Pattern;
+  options.cover_pattern = u"%albumartist-%album"_s;
+  options.cover_lowercase = true;
+  options.cover_replace_spaces = true;
+
+  const auto cover_filename = [&options, &temp_dir](const QString &artist, const QString &album) {
+    return QFileInfo(CoverUtils::CoverFilePath(options, Song::Source::Collection, artist, album, -1, QString(), temp_dir.path(), QUrl(), u"jpg"_s)).fileName();
+  };
+
+  // The longest filename which is kept as it is.
+  const QString artist(130, u'a');
+  EXPECT_EQ(artist + u'-' + QString(105, u'b') + u".jpg"_s, cover_filename(artist, QString(105, u'b')));
+
+  const QString filename1 = cover_filename(artist, QString(106, u'b'));
+  EXPECT_EQ(240, filename1.length());
+  EXPECT_TRUE(filename1.startsWith(artist + u"-bbb"_s)) << filename1.toStdString();
+  EXPECT_TRUE(filename1.endsWith(u".jpg"_s)) << filename1.toStdString();
+  EXPECT_EQ(filename1, cover_filename(artist, QString(106, u'b')));
+
+  // Albums where only the end of the name is different don't get the same filename.
+  const QString filename2 = cover_filename(artist, QString(200, u'b') + u" 1"_s);
+  const QString filename3 = cover_filename(artist, QString(200, u'b') + u" 2"_s);
+  EXPECT_NE(filename2, filename3);
+
+  // Transliterating makes these names longer.
+  const QString filename4 = cover_filename(QString(40, u'中'), QString(40, u'中'));
+  EXPECT_EQ(240, filename4.length());
+
+  // The files can be written, also with a zero in front, which is added when the file exists.
+  for (const QString &filename : {filename1, filename2, filename3, filename4, QString(u"0"_s + filename1)}) {
+    QSaveFile file(temp_dir.filePath(filename));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly)) << file.errorString().toStdString();
+    EXPECT_EQ(5, file.write("cover"));
+    EXPECT_TRUE(file.commit()) << file.errorString().toStdString();
+  }
+
+}
+
 TEST(UtilitiesTest, CoverFilePathFromPatternTransliteratesNames) {
 
   QTemporaryDir temp_dir;

@@ -55,9 +55,11 @@ class CollectionBackendInterface : public QObject {
   explicit CollectionBackendInterface(QObject *parent = nullptr) : QObject(parent) {}
 
   struct Album {
-    Album() : disc(-1), art_embedded(false), art_unset(false), filetype(Song::FileType::Unknown) {}
-    Album(const QString &_album_artist, const QString &_album, const int _disc, const bool _art_embedded, const QUrl &_art_automatic, const QUrl &_art_manual, const bool _art_unset, const QList<QUrl> &_urls, const Song::FileType _filetype, const QString &_cue_path)
+    Album() : compilation(false), disc(-1), art_embedded(false), art_unset(false), filetype(Song::FileType::Unknown) {}
+    Album(const QString &_album_artist, const QString &_cover_albumartist, const bool _compilation, const QString &_album, const int _disc, const bool _art_embedded, const QUrl &_art_automatic, const QUrl &_art_manual, const bool _art_unset, const QList<QUrl> &_urls, const Song::FileType _filetype, const QString &_cue_path)
         : album_artist(_album_artist),
+          cover_albumartist(_cover_albumartist),
+          compilation(_compilation),
           album(_album),
           disc(_disc),
           art_embedded(_art_embedded),
@@ -69,6 +71,8 @@ class CollectionBackendInterface : public QObject {
           cue_path(_cue_path) {}
 
     QString album_artist;
+    QString cover_albumartist;
+    bool compilation;
     QString album;
     int disc;
 

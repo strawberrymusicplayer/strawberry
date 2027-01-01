@@ -33,6 +33,9 @@
 #include "core/database.h"
 #include "core/taskmanager.h"
 #include "collection/collectionplaylistitem.h"
+#include "covermanager/albumcoverloader.h"
+#include "covermanager/albumcoverloaderresult.h"
+#include "covermanager/currentalbumcoverloader.h"
 #include "playlist/playlist.h"
 #include "playlist/playlistfilter.h"
 #include "playlist/playlistbackend.h"
@@ -59,6 +62,7 @@
 #include <QUuid>
 #include <QFile>
 #include <QFont>
+#include <QImage>
 #include <QSignalSpy>
 #include <QTest>
 #include <QStringList>
@@ -6421,6 +6425,84 @@ TEST_F(PlaylistTest, DynamicPlaylistIsFilledWhenAllUpcomingSongsAreMoved) {
     EXPECT_EQ(1, playlist.last_played_row());
     EXPECT_EQ(2, playlist.next_row());
     EXPECT_EQ(0, DynamicItemsPending(playlist));
+  }
+
+}
+
+// Regression test: the cover chosen for a song which is not in the collection was not saved in the playlist, so it was gone when the song was played again.
+TEST_F(PlaylistTest, CoverOfSongOutsideCollectionIsSaved) {
+
+  for (const Song::Source source : {Song::Source::LocalFile, Song::Source::CDDA, Song::Source::Device}) {
+    SCOPED_TRACE(Song::TextForSource(source).toStdString());
+
+    QTemporaryDir temp_dir;
+    ASSERT_TRUE(temp_dir.isValid());
+    QImage image(16, 16, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    // The first cover, and another cover chosen later.
+    QList<QUrl> cover_urls;
+    for (const QString &filename : {u"first.png"_s, u"second.png"_s}) {
+      ASSERT_TRUE(image.save(temp_dir.filePath(filename), "PNG"));
+      cover_urls << QUrl::fromLocalFile(temp_dir.filePath(filename));
+    }
+
+    Song song(source);
+    song.Init(u"Title"_s, u"Cover artist"_s, u"Cover album"_s, 123);
+    song.set_url(QUrl::fromLocalFile(temp_dir.filePath(u"music/song.flac"_s)));
+    PlaylistItemPtr item = std::make_shared<SongPlaylistItem>(song, false);
+
+    Playlist playlist(nullptr, nullptr, nullptr, nullptr, tagger_client_, 2);
+    playlist.set_sequence(&sequence_);
+    playlist.InsertItems(PlaylistItemPtrList() << item);
+    playlist.set_current_row(0);
+
+    CurrentAlbumCoverLoader current_albumcover_loader(std::make_shared<AlbumCoverLoader>(tagger_client_));
+    current_albumcover_loader.ReloadSettings();
+    QObject::connect(&current_albumcover_loader, &CurrentAlbumCoverLoader::AlbumCoverLoaded, &playlist, &Playlist::AlbumCoverLoaded);
+    QSignalSpy spy_loaded(&current_albumcover_loader, &CurrentAlbumCoverLoader::AlbumCoverLoaded);
+
+    current_albumcover_loader.LoadAlbumCover(item->EffectiveMetadata());
+    ASSERT_TRUE(WaitFor([&spy_loaded]() { return spy_loaded.count() == 1; }));
+    EXPECT_TRUE(item->EffectiveMetadata().art_manual().isEmpty());
+
+    for (const QUrl &cover_url : std::as_const(cover_urls)) {
+      spy_loaded.clear();
+      Song changed_song = current_albumcover_loader.last_song();
+      changed_song.set_art_manual(cover_url);
+      current_albumcover_loader.LoadAlbumCover(changed_song);
+      ASSERT_TRUE(WaitFor([&spy_loaded]() { return spy_loaded.count() == 1; }));
+      EXPECT_EQ(cover_url, item->EffectiveMetadata().art_manual());
+    }
+
+    // The song is played again.
+    spy_loaded.clear();
+    current_albumcover_loader.LoadAlbumCover(item->EffectiveMetadata());
+    ASSERT_TRUE(WaitFor([&spy_loaded]() { return spy_loaded.count() == 1; }));
+    EXPECT_EQ(AlbumCoverLoaderResult::Type::Manual, spy_loaded.first().value(1).value<AlbumCoverLoaderResult>().type);
+  }
+
+}
+
+// The cover of another song is not saved for the current song, and the cover of collection songs is saved in the collection.
+TEST_F(PlaylistTest, CoverOfOtherOrCollectionSongIsNotSaved) {
+
+  const AlbumCoverLoaderResult result(true, AlbumCoverLoaderResult::Type::Manual);
+
+  for (const Song::Source source : {Song::Source::LocalFile, Song::Source::Collection}) {
+    Song song(source);
+    song.Init(u"Title"_s, u"Cover artist"_s, u"Cover album"_s, 123);
+    song.set_url(QUrl::fromLocalFile(u"/music/song.flac"_s));
+    PlaylistItemPtr item = std::make_shared<SongPlaylistItem>(song, false);
+    Playlist playlist(nullptr, nullptr, nullptr, nullptr, tagger_client_, 2);
+    playlist.set_sequence(&sequence_);
+    playlist.InsertItems(PlaylistItemPtrList() << item);
+    playlist.set_current_row(0);
+
+    Song loaded_song = song;
+    if (source == Song::Source::LocalFile) loaded_song.set_url(QUrl::fromLocalFile(u"/music/other.flac"_s));
+    loaded_song.set_art_manual(QUrl::fromLocalFile(u"/music/cover.jpg"_s));
+    playlist.AlbumCoverLoaded(loaded_song, result);
+    EXPECT_TRUE(item->EffectiveMetadata().art_manual().isEmpty());
   }
 
 }

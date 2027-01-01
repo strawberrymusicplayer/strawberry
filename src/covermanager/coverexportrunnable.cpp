@@ -30,11 +30,13 @@
 #include <QSize>
 #include <QString>
 #include <QImage>
+#include <QImageReader>
 #include <QImageWriter>
 
 #include "core/logging.h"
 #include "core/song.h"
 #include "utilities/fileutils.h"
+#include "utilities/imageutils.h"
 #include "utilities/mimeutils.h"
 #include "tagger/taggerclient.h"
 #include "albumcoverloaderoptions.h"
@@ -98,7 +100,7 @@ void CoverExportRunnable::ProcessAndExportCover() {
           const QString filename = song_.art_manual().toLocalFile();
           if (image.load(filename)) {
             cover_path = filename;
-            extension = filename.section(u'.', -1);
+            extension = CoverFileExtension(filename);
           }
         }
         break;
@@ -107,7 +109,7 @@ void CoverExportRunnable::ProcessAndExportCover() {
           const QString filename = song_.art_automatic().toLocalFile();
           if (image.load(filename)) {
             cover_path = filename;
-            extension = filename.section(u'.', -1);
+            extension = CoverFileExtension(filename);
           }
         }
         break;
@@ -200,7 +202,7 @@ void CoverExportRunnable::ExportCover() {
         if (dialog_result_.export_downloaded_ && song_.art_manual_is_valid()) {
           cover_path = song_.art_manual().toLocalFile();
           if (image.load(cover_path)) {
-            extension = cover_path.section(u'.', -1);
+            extension = CoverFileExtension(cover_path);
           }
         }
         break;
@@ -208,7 +210,7 @@ void CoverExportRunnable::ExportCover() {
         if (dialog_result_.export_downloaded_ && song_.art_automatic_is_valid()) {
           cover_path = song_.art_automatic().toLocalFile();
           if (image.load(cover_path)) {
-            extension = cover_path.section(u'.', -1);
+            extension = CoverFileExtension(cover_path);
           }
         }
         break;
@@ -271,6 +273,18 @@ bool CoverExportRunnable::LoadEmbeddedCover(QImage &image, QByteArray &jpeg_data
 
 }
 
+// A cover file can be chosen without a file extension, then the extension is taken from the image format of the file.
+QString CoverExportRunnable::CoverFileExtension(const QString &filename) {
+
+  const QString extension = QFileInfo(filename).suffix();
+  if (!extension.isEmpty()) return extension;
+
+  const QString format = QString::fromLatin1(QImageReader::imageFormat(filename)).toLower();
+
+  return format == "jpeg"_L1 ? u"jpg"_s : format;
+
+}
+
 bool CoverExportRunnable::SaveImageData(const QByteArray &image_data, const QString &filename) {
 
   QSaveFile file(filename);
@@ -298,7 +312,8 @@ bool CoverExportRunnable::SaveImage(const QImage &image, const QString &filename
 
   // QImage can't guess the format from the filename when saving to a device.
   const QByteArray format = QFileInfo(filename).suffix().toLower().toLatin1();
-  if (!image.save(&file, format.constData()) || !file.commit()) {
+  const bool jpeg = format == "jpg" || format == "jpeg";
+  if (!(jpeg ? ImageUtils::RemoveTransparency(image) : image).save(&file, format.constData()) || !file.commit()) {
     qLog(Error) << "Failed to save cover to" << filename << file.errorString();
     return false;
   }
