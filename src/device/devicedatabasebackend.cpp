@@ -36,7 +36,7 @@
 #include "core/logging.h"
 #include "core/database.h"
 #include "core/sqlquery.h"
-#include "core/scopedtransaction.h"
+#include "core/scopedsqltransaction.h"
 #include "devicedatabasebackend.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -133,7 +133,7 @@ int DeviceDatabaseBackend::AddDevice(const Device &device) {
   QSqlDatabase db(db_->Connect());
 
   // Without a transaction, the device row and its tables would be saved even when a later statement fails.
-  ScopedTransaction t(&db);
+  ScopedSqlTransaction t(&db);
   if (!t.started()) {
     db_->ReportError(tr("Could not add the device %1 to the database, the transaction could not be started: %2").arg(device.friendly_name_, t.error()));
     return -1;
@@ -188,7 +188,7 @@ void DeviceDatabaseBackend::RemoveDevice(const int id) {
   QMutexLocker l(db_->Mutex());
   QSqlDatabase db(db_->Connect());
 
-  ScopedTransaction t(&db);
+  ScopedSqlTransaction t(&db);
   if (!t.started()) {
     db_->ReportError(tr("Could not remove the device from the database, the transaction could not be started: %1").arg(t.error()));
     return;

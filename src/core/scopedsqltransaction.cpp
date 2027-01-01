@@ -1,8 +1,6 @@
 /*
  * Strawberry Music Player
- * This file was part of Clementine.
- * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2016-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2016-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -29,9 +27,9 @@
 #include <QSqlError>
 
 #include "core/logging.h"
-#include "scopedtransaction.h"
+#include "scopedsqltransaction.h"
 
-ScopedTransaction::ScopedTransaction(QSqlDatabase *db) : db_(db), started_(false), pending_(false) {
+ScopedSqlTransaction::ScopedSqlTransaction(QSqlDatabase *db) : db_(db), started_(false), pending_(false) {
 
   started_ = db->transaction();
   if (!started_) {
@@ -44,7 +42,7 @@ ScopedTransaction::ScopedTransaction(QSqlDatabase *db) : db_(db), started_(false
 
 }
 
-ScopedTransaction::~ScopedTransaction() {
+ScopedSqlTransaction::~ScopedSqlTransaction() {
 
   if (pending_) {
     qLog(Warning) << "Rolling back transaction";
@@ -55,7 +53,7 @@ ScopedTransaction::~ScopedTransaction() {
 
 // Returns true if the transaction is still open.
 // SQLite rolls back the whole transaction for some errors, like when the disk is full, instead of only the failed statement.
-bool ScopedTransaction::active() const {
+bool ScopedSqlTransaction::active() const {
 
   if (!pending_) return false;
 
@@ -69,14 +67,14 @@ bool ScopedTransaction::active() const {
 }
 
 // Returns false if the transaction was not started here, or could not be committed, in which case it is rolled back.
-bool ScopedTransaction::Commit() {
+bool ScopedSqlTransaction::Commit() {
 
   if (!started_) {
     return false;
   }
 
   if (!pending_) {
-    qLog(Warning) << "Tried to commit a ScopedTransaction twice";
+    qLog(Warning) << "Tried to commit a ScopedSqlTransaction twice";
     return false;
   }
 

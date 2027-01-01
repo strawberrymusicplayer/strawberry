@@ -45,7 +45,7 @@
 #include "includes/shared_ptr.h"
 #include "core/database.h"
 #include "core/logging.h"
-#include "core/scopedtransaction.h"
+#include "core/scopedsqltransaction.h"
 #include "core/song.h"
 #include "core/sqlquery.h"
 #include "core/sqlrow.h"
@@ -406,7 +406,7 @@ PlaylistItemPtr PlaylistBackend::RestoreCueData(PlaylistItemPtr item, SharedPtr<
 
 }
 
-bool PlaylistBackend::CheckTransactionStarted(const ScopedTransaction &transaction) {
+bool PlaylistBackend::CheckTransactionStarted(const ScopedSqlTransaction &transaction) {
 
   if (transaction.started()) return true;
 
@@ -416,7 +416,7 @@ bool PlaylistBackend::CheckTransactionStarted(const ScopedTransaction &transacti
 
 }
 
-void PlaylistBackend::CommitTransaction(ScopedTransaction &transaction) {
+void PlaylistBackend::CommitTransaction(ScopedSqlTransaction &transaction) {
 
   // The changes are rolled back when the commit fails, like when the disk is full.
   if (!transaction.Commit()) {
@@ -438,7 +438,7 @@ void PlaylistBackend::SavePlaylist(const int playlist_id, const PlaylistItemSave
 
   qLog(Debug) << "Saving playlist" << playlist_id;
 
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!CheckTransactionStarted(transaction)) return;
 
   // The save is queued, the items of a playlist which was removed before it runs are not saved again.
@@ -521,7 +521,7 @@ void PlaylistBackend::SavePlaylistItems(const int playlist_id, const PlaylistIte
 
   qLog(Debug) << "Saving" << items.count() << "items in playlist" << playlist_id;
 
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!CheckTransactionStarted(transaction)) return;
 
   // The row order of a playlist is its ROWID order, which an update leaves alone, unlike the delete and re-insert SavePlaylist() does.
@@ -628,7 +628,7 @@ void PlaylistBackend::RemovePlaylist(int id) {
   QMutexLocker l(database_->Mutex());
   QSqlDatabase db(database_->Connect());
 
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!CheckTransactionStarted(transaction)) return;
 
   {
@@ -690,7 +690,7 @@ void PlaylistBackend::SetPlaylistOrder(const QList<int> &ids, const QList<int> &
 
   QMutexLocker l(database_->Mutex());
   QSqlDatabase db(database_->Connect());
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!CheckTransactionStarted(transaction)) return;
 
   SqlQuery q(db);
@@ -724,7 +724,7 @@ void PlaylistBackend::SetPlaylistUiPath(const int id, const QString &path) {
   SqlQuery q(db);
   q.prepare(u"UPDATE playlists SET ui_path=:path WHERE ROWID=:id"_s);
 
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!CheckTransactionStarted(transaction)) return;
 
   q.BindValue(u":path"_s, path);

@@ -1,8 +1,6 @@
 /*
  * Strawberry Music Player
- * This file was part of Clementine.
- * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2016-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2016-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,8 +17,8 @@
  *
  */
 
-#ifndef SCOPEDTRANSACTION_H
-#define SCOPEDTRANSACTION_H
+#ifndef SCOPEDSQLTRANSACTION_H
+#define SCOPEDSQLTRANSACTION_H
 
 #include "config.h"
 
@@ -29,10 +27,10 @@
 
 class QSqlDatabase;
 
-class ScopedTransaction {
+class ScopedSqlTransaction {
  public:
-  explicit ScopedTransaction(QSqlDatabase *db);
-  ~ScopedTransaction();
+  explicit ScopedSqlTransaction(QSqlDatabase *db);
+  ~ScopedSqlTransaction();
 
   bool started() const { return started_; }
 
@@ -48,7 +46,7 @@ class ScopedTransaction {
   bool pending_;
   QString error_;
 
-  Q_DISABLE_COPY(ScopedTransaction)
+  Q_DISABLE_COPY(ScopedSqlTransaction)
 };
 
-#endif  // SCOPEDTRANSACTION_H
+#endif  // SCOPEDSQLTRANSACTION_H

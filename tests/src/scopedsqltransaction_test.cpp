@@ -27,13 +27,13 @@
 #include <QSqlDatabase>
 #include <QSqlQuery>
 
-#include "core/scopedtransaction.h"
+#include "core/scopedsqltransaction.h"
 
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
 
-class ScopedTransactionTest : public ::testing::Test {
+class ScopedSqlTransactionTest : public ::testing::Test {
  protected:
   void SetUp() override {
 
@@ -62,14 +62,14 @@ class ScopedTransactionTest : public ::testing::Test {
     return q.value(0).toInt();
   }
 
-  static constexpr QLatin1StringView kConnectionName = "scopedtransaction_test"_L1;
+  static constexpr QLatin1StringView kConnectionName = "scopedsqltransaction_test"_L1;
   QTemporaryDir database_dir_;
   QSqlDatabase db_;
 };
 
-TEST_F(ScopedTransactionTest, CommitSucceeds) {
+TEST_F(ScopedSqlTransactionTest, CommitSucceeds) {
 
-  ScopedTransaction t(&db_);
+  ScopedSqlTransaction t(&db_);
   ASSERT_TRUE(t.started());
   QSqlQuery q(db_);
   ASSERT_TRUE(q.exec(u"INSERT INTO parent (id) VALUES (1)"_s));
@@ -82,9 +82,9 @@ TEST_F(ScopedTransactionTest, CommitSucceeds) {
 }
 
 // The error from a failed commit is saved before the transaction is rolled back, so the rollback doesn't replace it.
-TEST_F(ScopedTransactionTest, FailedCommitKeepsError) {
+TEST_F(ScopedSqlTransactionTest, FailedCommitKeepsError) {
 
-  ScopedTransaction t(&db_);
+  ScopedSqlTransaction t(&db_);
   ASSERT_TRUE(t.started());
   QSqlQuery q(db_);
   ASSERT_TRUE(q.exec(u"INSERT INTO child (parent_id) VALUES (1)"_s));
@@ -95,11 +95,11 @@ TEST_F(ScopedTransactionTest, FailedCommitKeepsError) {
 
 }
 
-TEST_F(ScopedTransactionTest, FailedStartKeepsError) {
+TEST_F(ScopedSqlTransactionTest, FailedStartKeepsError) {
 
   // A transaction which is already open on the same connection makes starting another one fail.
   ASSERT_TRUE(db_.transaction());
-  ScopedTransaction t(&db_);
+  ScopedSqlTransaction t(&db_);
 
   EXPECT_FALSE(t.started());
   EXPECT_FALSE(t.error().isEmpty());

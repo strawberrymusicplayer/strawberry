@@ -42,7 +42,7 @@
 #include "smartplaylists/playlistgenerator.h"
 
 class QThread;
-class ScopedTransaction;
+class ScopedSqlTransaction;
 class Database;
 class TaggerClient;
 
@@ -114,8 +114,8 @@ class PlaylistBackend : public QObject {
   void PlaylistSaved(const int id, const quint64 sequence);
 
  private:
-  bool CheckTransactionStarted(const ScopedTransaction &transaction);
-  void CommitTransaction(ScopedTransaction &transaction);
+  bool CheckTransactionStarted(const ScopedSqlTransaction &transaction);
+  void CommitTransaction(ScopedSqlTransaction &transaction);
 
   struct NewSongFromQueryState {
     QHash<QString, SongList> cached_cues_;

@@ -535,7 +535,7 @@ set(SOURCES
   src/core/iconloader.cpp
   src/core/iconmapper.cpp
   src/core/scopedflag.cpp
-  src/core/scopedtransaction.cpp
+  src/core/scopedsqltransaction.cpp
   src/core/translations.cpp
   src/core/mimedata.cpp
   src/core/temporaryfile.cpp
