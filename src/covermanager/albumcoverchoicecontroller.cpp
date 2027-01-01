@@ -1156,7 +1156,8 @@ QUrl AlbumCoverChoiceController::SaveCoverToFileAutomatic(const Song::Source sou
 
   QFile file(filepath);
   // Don't overwrite when saving in album dir if the filename is set to pattern unless "force_overwrite" is set.
-  if (source == Song::Source::Collection && !cover_options_.cover_overwrite && !force_overwrite && get_save_album_cover_type() == CoverOptions::CoverType::Album && cover_options_.cover_filename == CoverOptions::CoverFilename::Pattern && file.exists()) {
+  // The cover type from the settings decides the path, also when the tag editor embeds the cover, then the songs which don't support it still get a cover file in the album dir.
+  if (source == Song::Source::Collection && !cover_options_.cover_overwrite && !force_overwrite && cover_options_.cover_type == CoverOptions::CoverType::Album && cover_options_.cover_filename == CoverOptions::CoverFilename::Pattern && file.exists()) {
     while (file.exists()) {
       // The same cover is already saved, like for another disc in the same directory.
       if (Utilities::ReadDataFromFile(file.fileName()) == image_data) {

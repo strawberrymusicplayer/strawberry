@@ -1852,4 +1852,78 @@ TEST_F(SongEditorTest, TagEditorSetsCoverForCompilation) {
 
 }
 
+// Regression test: when embedding the cover was selected, the songs which don't support embedded covers still got a cover file in the album directory, but an existing file was overwritten, also when overwriting was turned off.
+TEST_F(SongEditorTest, TagEditorKeepsExistingCoverFileWhenEmbeddingCover) {
+
+  const auto restore_settings = qScopeGuard([]() { Settings().remove(QLatin1String(CoversSettings::kSettingsGroup)); });
+  {
+    Settings s;
+    s.beginGroup(CoversSettings::kSettingsGroup);
+    s.setValue(CoversSettings::kSaveType, static_cast<int>(CoverOptions::CoverType::Album));
+    s.setValue(CoversSettings::kSaveFilename, static_cast<int>(CoverOptions::CoverFilename::Pattern));
+    s.setValue(CoversSettings::kSavePattern, u"cover"_s);
+    s.setValue(CoversSettings::kSaveOverwrite, false);
+    s.endGroup();
+  }
+
+  for (const bool embedded_cover : {true, false}) {
+    SCOPED_TRACE(embedded_cover);
+
+    QTemporaryDir temp_dir;
+    ASSERT_TRUE(temp_dir.isValid());
+    const Song song_mp3 = CreateSong(temp_dir);
+    ASSERT_TRUE(song_mp3.IsEditable());
+    ASSERT_TRUE(song_mp3.save_embedded_cover_supported());
+
+    // A copy of the song in a file type which doesn't support saving embedded covers, with the same tags.
+    const QString filename_wavpack = temp_dir.filePath(u"song.wv"_s);
+    ASSERT_TRUE(QFile::copy(u":/audio/strawberry.wv"_s, filename_wavpack));
+    ASSERT_TRUE(QFile::setPermissions(filename_wavpack, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+    ASSERT_TRUE(tagger_client_->WriteFileBlocking(filename_wavpack, song_mp3, TaggerClient::SaveOption::Tags).success());
+    Song song_wavpack(Song::Source::LocalFile);
+    ASSERT_TRUE(tagger_client_->ReadFileBlocking(filename_wavpack, song_wavpack).success());
+    ASSERT_FALSE(song_wavpack.save_embedded_cover_supported());
+    ASSERT_EQ(song_mp3.album(), song_wavpack.album());
+
+    const QString existing_cover_filename = temp_dir.filePath(u"cover.jpg"_s);
+    QImage existing_cover(50, 40, QImage::Format_RGB32);
+    existing_cover.fill(Qt::green);
+    ASSERT_TRUE(existing_cover.save(existing_cover_filename));
+
+    SongList songs = SongList() << song_mp3 << song_wavpack;
+    for (Song &song : songs) {
+      song.set_source(Song::Source::Collection);
+    }
+
+    SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+    TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+    ASSERT_TRUE(editor.SetSongs(songs));
+    ASSERT_TRUE(WaitFor([&editor, &songs]() { return editor.songs().count() == songs.count(); }));
+    QCheckBox *checkbox_embedded_cover = editor.findChild<QCheckBox*>(u"checkbox_embedded_cover"_s);
+    ASSERT_NE(nullptr, checkbox_embedded_cover);
+
+    // The cover is set for both songs, they are on the same disc.
+    QImage new_cover(37, 23, QImage::Format_RGB32);
+    new_cover.fill(Qt::red);
+    ASSERT_NO_FATAL_FAILURE(DropImageOnCover(&editor, new_cover));
+    checkbox_embedded_cover->setChecked(embedded_cover);
+
+    QSignalSpy spy_accepted(&editor, &QDialog::accepted);
+    editor.accept();
+    ASSERT_TRUE(WaitFor([&spy_accepted]() { return spy_accepted.count() > 0; }));
+
+    EXPECT_EQ(existing_cover.size(), QImage(existing_cover_filename).size());
+    const SongList saved_songs = editor.songs();
+    ASSERT_EQ(songs.count(), saved_songs.count());
+    EXPECT_EQ(new_cover.size(), QImage(saved_songs.at(1).art_manual().toLocalFile()).size());
+
+    // The cover is still embedded in the song which supports it.
+    QImage saved_embedded_cover;
+    EXPECT_EQ(embedded_cover, tagger_client_->LoadCoverImageBlocking(song_mp3.url().toLocalFile(), saved_embedded_cover).success() && saved_embedded_cover.size() == new_cover.size());
+
+    QThreadPool::globalInstance()->waitForDone();
+  }
+
+}
+
 }  // namespace
