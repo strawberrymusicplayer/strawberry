@@ -40,7 +40,7 @@ class SongLyricsComLyricsProvider : public HtmlLyricsProvider {
   bool UseFakeUserAgent() const override { return false; }
 
  private:
-  static QString StringFixup(QString text);
+  static QString StringFixup(const QString &text);
 };
 
 #endif  // SONGLYRICSCOMLYRICSPROVIDER_H

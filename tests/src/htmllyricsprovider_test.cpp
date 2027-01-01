@@ -24,6 +24,7 @@
 
 #include <QObject>
 #include <QIODevice>
+#include <QList>
 #include <QMap>
 #include <QByteArray>
 #include <QString>
@@ -269,7 +270,7 @@ TEST_F(HtmlLyricsProviderTest, SongLyricsComUrlHasNoOuterHyphens) {
   Search(&provider, u"Journey"_s, u"Don't Stop Believin'"_s);
   Search(&provider, u"Journey"_s, u"Don’t Stop Believin’"_s);
   Search(&provider, u"'Artist'"_s, u"'Til the End -"_s);
-  EXPECT_EQ(QStringList() << u"/journey/don-t-stop-believin-lyrics/"_s << u"/journey/dont-stop-believin-lyrics/"_s << u"/artist/til-the-end-lyrics/"_s, network->paths);
+  EXPECT_EQ(QStringList() << u"/journey/don-t-stop-believin-lyrics/"_s << u"/journey/don-t-stop-believin-lyrics/"_s << u"/artist/til-the-end-lyrics/"_s, network->paths);
 
 }
 
@@ -301,6 +302,30 @@ TEST_F(HtmlLyricsProviderTest, LetrasSearchIsRepeatedWithAlternativeArtist) {
   network->paths.clear();
   EXPECT_TRUE(Search(&provider, u"Band"_s, u"Unknown"_s).isEmpty());
   EXPECT_EQ(1, network->paths.count());
+
+}
+
+// Regression test: letters other than a-z were left out on songlyrics.com, and without any letters left, the site returned another song of the artist.
+TEST_F(HtmlLyricsProviderTest, TitleWithoutLatinLetters) {
+
+  const SharedPtr<FakeNetworkAccessManager> network = make_shared<FakeNetworkAccessManager>();
+  network->pages.insert(u"/queen/-lyrics/"_s, "<div id=\"songLyricsDiv\" class=\"x\">Other lyrics</div>");
+  SongLyricsComLyricsProvider songlyrics_provider(network);
+  Search(&songlyrics_provider, u"Кино"_s, u"Группа крови"_s);
+  Search(&songlyrics_provider, u"Björk"_s, u"Jóga"_s);
+  EXPECT_EQ(QStringList() << u"/kino/gruppa-krovi-lyrics/"_s << u"/bjork/joga-lyrics/"_s, network->paths);
+
+  // There is no search when nothing is left of the artist or title.
+  network->paths.clear();
+  LetrasLyricsProvider letras_provider(network);
+  AzLyricsComLyricsProvider azlyrics_provider(network);
+  const QList<LyricsProvider*> providers = QList<LyricsProvider*>() << &songlyrics_provider << &letras_provider << &azlyrics_provider;
+  for (LyricsProvider *provider : providers) {
+    EXPECT_TRUE(Search(provider, u"Queen"_s, u"???"_s).isEmpty());
+    EXPECT_TRUE(Search(provider, u"!!!"_s, u"Title"_s).isEmpty());
+    EXPECT_TRUE(Search(provider, u"Queen"_s, QString()).isEmpty());
+  }
+  EXPECT_TRUE(network->paths.isEmpty());
 
 }
 

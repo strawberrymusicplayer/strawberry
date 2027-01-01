@@ -56,9 +56,14 @@ LetrasLyricsProvider::LetrasLyricsProvider(const SharedPtr<NetworkAccessManager>
     : HtmlLyricsProvider(u"letras.mus.br"_s, true, QLatin1String(kStartTag), QLatin1String(kEndTag), QLatin1String(kLyricsStart), false, network, parent) {}
 
 // The URL has a hyphen instead of a slash, like "ac-dc" for "AC/DC".
+// Returns an empty URL when nothing is left of the artist or title, like for "???".
 QUrl LetrasLyricsProvider::Url(const LyricsSearchRequest &request) {
 
-  return QUrl(QLatin1String(kUrl) + TextSlug(QString(request.artist).replace(u'/', u' ')) + u'/' + TextSlug(QString(request.title).replace(u'/', u' ')) + u'/');
+  const QString artist = TextSlug(QString(request.artist).replace(u'/', u' '));
+  const QString title = TextSlug(QString(request.title).replace(u'/', u' '));
+  if (artist.isEmpty() || title.isEmpty()) return QUrl();
+
+  return QUrl(QLatin1String(kUrl) + artist + u'/' + title + u'/');
 
 }
 
@@ -76,9 +81,14 @@ QString LetrasLyricsProvider::AlternativeArtist(const QString &artist) const {
 
 void LetrasLyricsProvider::StartSearch(const int id, const LyricsSearchRequest &request) {
 
+  const QUrl url = Url(request);
+  if (url.isEmpty()) {
+    SearchFailed(id);
+    return;
+  }
+
   active_searches_.insert(id);
 
-  const QUrl url = Url(request);
   QNetworkRequest network_request(url);
   network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
   network_request.setHeader(QNetworkRequest::UserAgentHeader, QLatin1String(kUserAgent));

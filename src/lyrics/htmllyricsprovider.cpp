@@ -54,16 +54,17 @@ HtmlLyricsProvider::HtmlLyricsProvider(const QString &name, const bool enabled, 
       end_tag_re_(end_tag),
       lyrics_start_re_(lyrics_start) {}
 
+// Without an URL for the song there is no search, since the sites can return the lyrics of another song for an URL without the title.
 void HtmlLyricsProvider::StartSearch(const int id, const LyricsSearchRequest &request) {
 
-  if (request.artist.isEmpty() || request.title.isEmpty()) {
-    Q_EMIT SearchFinished(id);
+  const QUrl url = request.artist.isEmpty() || request.title.isEmpty() ? QUrl() : Url(request);
+  if (url.isEmpty()) {
+    SearchFailed(id);
     return;
   }
 
   active_searches_.insert(id);
 
-  const QUrl url = Url(request);
   QNetworkReply *reply = CreateGetRequest(url, UseFakeUserAgent());
   AddSearchReply(id, reply);
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, id, request]() { HandleLyricsReply(reply, id, request); });

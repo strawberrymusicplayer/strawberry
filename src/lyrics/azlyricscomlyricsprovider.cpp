@@ -39,9 +39,14 @@ constexpr char kLyricsStart[] = "<!-- Usage of azlyrics.com content by any third
 AzLyricsComLyricsProvider::AzLyricsComLyricsProvider(const SharedPtr<NetworkAccessManager> network, QObject *parent)
     : HtmlLyricsProvider(u"azlyrics.com"_s, true, QLatin1String(kStartTag), QLatin1String(kEndTag), QLatin1String(kLyricsStart), false, network, parent) {}
 
+// Returns an empty URL when nothing is left of the artist or title, like for "???".
 QUrl AzLyricsComLyricsProvider::Url(const LyricsSearchRequest &request) {
 
-  return QUrl(QLatin1String(kUrl) + ArtistFixup(request.artist) + QLatin1Char('/') + StringFixup(request.title) + u".html"_s);
+  const QString artist = ArtistFixup(request.artist);
+  const QString title = StringFixup(request.title);
+  if (artist.isEmpty() || title.isEmpty()) return QUrl();
+
+  return QUrl(QLatin1String(kUrl) + artist + QLatin1Char('/') + title + u".html"_s);
 
 }
 
