@@ -25,6 +25,8 @@
 #  include <libmtp.h>
 #endif
 
+#include <cstdint>
+#include <limits>
 #include <optional>
 
 #include <AvailabilityMacros.h>
@@ -412,7 +414,7 @@ QString FindDeviceProperty(const QString &bsd_name, CFStringRef property) {
 }  // namespace
 
 #ifdef HAVE_MTP
-// Returns nothing when the device could not be opened.
+// Returns nothing when the device could not be opened, or doesn't report it.
 std::optional<quint64> MacOsDeviceLister::GetFreeSpace(const QUrl &url) {
 
   QMutexLocker l(&libmtp_mutex_);
@@ -424,6 +426,7 @@ std::optional<quint64> MacOsDeviceLister::GetFreeSpace(const QUrl &url) {
   LIBMTP_devicestorage_t *storage = connection.device()->storage;
   quint64 free_bytes = 0;
   while (storage) {
+    if (storage->FreeSpaceInBytes == std::numeric_limits<uint64_t>::max()) return std::nullopt;
     free_bytes += storage->FreeSpaceInBytes;
     storage = storage->next;
   }
@@ -432,7 +435,7 @@ std::optional<quint64> MacOsDeviceLister::GetFreeSpace(const QUrl &url) {
 
 }
 
-// Returns nothing when the device could not be opened.
+// Returns nothing when the device could not be opened, or doesn't report it.
 std::optional<quint64> MacOsDeviceLister::GetCapacity(const QUrl &url) {
 
   QMutexLocker l(&libmtp_mutex_);
@@ -444,6 +447,7 @@ std::optional<quint64> MacOsDeviceLister::GetCapacity(const QUrl &url) {
   LIBMTP_devicestorage_t *storage = connection.device()->storage;
   quint64 capacity_bytes = 0;
   while (storage) {
+    if (storage->MaxCapacity == std::numeric_limits<uint64_t>::max()) return std::nullopt;
     capacity_bytes += storage->MaxCapacity;
     storage = storage->next;
   }
