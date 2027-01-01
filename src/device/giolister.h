@@ -62,6 +62,7 @@ class GioLister : public DeviceLister {
   quint64 DeviceFreeSpace(const QString &id) override;
   QVariantMap DeviceHardwareInfo(const QString &id) override;
   bool DeviceNeedsMount(const QString &id) override;
+  bool CanUnmountDevice(const QString &id) override;
 
   QString MakeFriendlyName(const QString &id) override;
   QList<QUrl> MakeDeviceUrls(const QString &id) override;
@@ -76,7 +77,7 @@ class GioLister : public DeviceLister {
 
  private:
   struct DeviceInfo {
-    DeviceInfo() : volume_is_device(false), drive_removable(false), filesystem_size(0), filesystem_free(0), is_ipod(false), invalid_enclosing_mount(false), is_system_internal(false) {}
+    DeviceInfo() : volume_is_device(false), volume_can_eject(false), drive_removable(false), filesystem_size(0), filesystem_free(0), is_ipod(false), invalid_enclosing_mount(false), is_system_internal(false) {}
 
     QString unique_id() const;
     bool is_suitable() const;
@@ -95,6 +96,7 @@ class GioLister : public DeviceLister {
     QString volume_root_uri;
     QString volume_uuid;
     bool volume_is_device;
+    bool volume_can_eject;
 
     ScopedGObject<GDrive> drive_ptr;
     QString drive_name;

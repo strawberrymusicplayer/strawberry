@@ -90,6 +90,7 @@ GVolumeMonitor *test_monitor = nullptr;
 bool test_volume_exists = true;
 bool test_volume_mounted = false;
 bool test_mount_can_unmount = true;
+bool test_volume_can_eject = false;
 const char *test_mount_error = nullptr;
 GIOErrorEnum test_mount_error_code = G_IO_ERROR_FAILED;
 const char *test_unmount_error = nullptr;
@@ -148,7 +149,17 @@ void InitVolumeInterface(gpointer iface, gpointer data) {
     AddCall(u"volume_get_mount"_s);
     return volume == test_volume && test_volume_mounted ? static_cast<GMount*>(g_object_ref(test_mount)) : nullptr;
   };
-  volume_iface->can_eject = [](GVolume *volume) -> gboolean { Q_UNUSED(volume) AddCall(u"volume_can_eject"_s); return FALSE; };
+  volume_iface->can_eject = [](GVolume *volume) -> gboolean { Q_UNUSED(volume) AddCall(u"volume_can_eject"_s); return test_volume_can_eject; };
+  volume_iface->eject_with_operation = [](GVolume *volume, GMountUnmountFlags flags, GMountOperation *operation, GCancellable *cancellable, GAsyncReadyCallback callback, gpointer callback_data) {
+    Q_UNUSED(flags)
+    Q_UNUSED(operation)
+    FinishTask(g_task_new(volume, cancellable, callback, callback_data), u"volume_eject"_s, test_unmount_error_code, test_unmount_error);
+  };
+  volume_iface->eject_with_operation_finish = [](GVolume *volume, GAsyncResult *result, GError **error) -> gboolean {
+    Q_UNUSED(volume)
+    AddCall(u"volume_eject_finish"_s);
+    return g_task_propagate_boolean(G_TASK(result), error);
+  };
   volume_iface->mount_fn = [](GVolume *volume, GMountMountFlags flags, GMountOperation *operation, GCancellable *cancellable, GAsyncReadyCallback callback, gpointer callback_data) {
     Q_UNUSED(flags)
     Q_UNUSED(operation)
@@ -301,6 +312,7 @@ class GioListerTest : public ::testing::Test {
 
     test_volume_exists = true;
     test_volume_mounted = false;
+    test_volume_can_eject = false;
     test_mount_can_unmount = true;
     test_mount_error = nullptr;
     test_unmount_error = nullptr;
@@ -460,6 +472,62 @@ TEST_F(GioListerTest, FailedMountIsReported) {
     QCoreApplication::processEvents();
     EXPECT_EQ(QStringList(), errors);
   }
+
+  lister.StopThread();
+
+}
+
+// Regression test: nothing happened when a device which wasn't mounted was safely removed.
+TEST_F(GioListerTest, UnmountedDeviceIsEjected) {
+
+  const QString unmounted_id = UnmountedId(test_volume);
+  test_volume_can_eject = true;
+
+  GioLister lister;
+  QStringList added;
+  QStringList errors;
+  QObject context;
+  QObject::connect(&lister, &GioLister::DeviceAdded, &context, [&added](const QString &id) { added << id; });
+  QObject::connect(&lister, &GioLister::DeviceUnmountFailed, &context, [&errors](const QString &id, const QString &error) { errors << id + u'|' + error; });
+  lister.Start();
+  ASSERT_TRUE(WaitFor([&added, &unmounted_id]() { return added.contains(unmounted_id); }));
+  EXPECT_TRUE(lister.CanUnmountDevice(unmounted_id));
+
+  lister.UnmountDeviceAsync(unmounted_id);
+  EXPECT_TRUE(WaitFor([]() { return WasCalled(u"volume_eject_finish"_s); }));
+  QCoreApplication::processEvents();
+  EXPECT_EQ(QStringList(), errors);
+
+  test_unmount_error = "Device is busy";
+  test_unmount_error_code = G_IO_ERROR_BUSY;
+  lister.UnmountDeviceAsync(unmounted_id);
+  EXPECT_TRUE(WaitFor([&errors]() { return !errors.isEmpty(); }));
+  EXPECT_EQ(QStringList() << unmounted_id + u"|Device is busy"_s, errors);
+
+  lister.StopThread();
+
+  EXPECT_EQ(QStringList(), CallsInOtherThread());
+
+}
+
+TEST_F(GioListerTest, DeviceCanOnlyBeUnmountedWhenMountedOrEjectable) {
+
+  const QString unmounted_id = UnmountedId(test_volume);
+  const QString mounted_id = u"Gio///test-uuid"_s;
+
+  GioLister lister;
+  QStringList added;
+  QObject context;
+  QObject::connect(&lister, &GioLister::DeviceAdded, &context, [&added](const QString &id) { added << id; });
+  lister.Start();
+  ASSERT_TRUE(WaitFor([&added, &unmounted_id]() { return added.contains(unmounted_id); }));
+  EXPECT_FALSE(lister.CanUnmountDevice(unmounted_id));
+  EXPECT_FALSE(lister.CanUnmountDevice(u"unknown"_s));
+
+  test_volume_mounted = true;
+  g_signal_emit_by_name(test_monitor, "mount-added", test_mount);
+  ASSERT_TRUE(WaitFor([&added, &mounted_id]() { return added.contains(mounted_id); }));
+  EXPECT_TRUE(lister.CanUnmountDevice(mounted_id));
 
   lister.StopThread();
 

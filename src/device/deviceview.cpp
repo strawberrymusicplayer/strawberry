@@ -264,11 +264,10 @@ void DeviceView::contextMenuEvent(QContextMenuEvent *e) {
   const QModelIndex collection_index = MapToCollection(menu_index_);
 
   if (device_index.isValid()) {
-    const bool is_plugged_in = device_manager_->GetLister(device_index);
     const bool is_remembered = device_manager_->GetDatabaseId(device_index) != -1;
 
     forget_action_->setEnabled(is_remembered);
-    eject_action_->setEnabled(is_plugged_in);
+    eject_action_->setEnabled(device_manager_->CanUnmount(device_index));
 
     device_menu_->popup(e->globalPos());
   }

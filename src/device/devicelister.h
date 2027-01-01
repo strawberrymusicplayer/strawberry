@@ -57,6 +57,7 @@ class DeviceLister : public QObject {
   virtual quint64 DeviceFreeSpace(const QString &id) = 0;
   virtual QVariantMap DeviceHardwareInfo(const QString &id) = 0;
   virtual bool DeviceNeedsMount(const QString &id) { Q_UNUSED(id); return false; }
+  virtual bool CanUnmountDevice(const QString &id) { Q_UNUSED(id); return true; }
 
   virtual bool AskForScan(const QString &id) const { Q_UNUSED(id); return true; }
 

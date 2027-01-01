@@ -136,6 +136,7 @@ class TestLister : public DeviceLister {
     return urls;
   }
   bool DeviceNeedsMount(const QString &id) override { return unmounted_volumes.contains(id); }
+  bool CanUnmountDevice(const QString &id) override { return !unmounted_volumes.contains(id); }
   int MountDeviceAsync(const QString &id) override {
     mounted_ids << id;
     return 0;
@@ -516,6 +517,32 @@ TEST_F(DeviceManagerTest, UnmountedDeviceIsNotInConnectedDevices) {
   EXPECT_EQ(-1, destination.findText(u"Saved"_s));
 
   device_info->backends_.clear();
+
+}
+
+TEST_F(DeviceManagerTest, DeviceCanBeUnmountedWhenAttachedAndListerCanUnmountIt) {
+
+  TestLister *lister = new TestLister;
+  lister->unmounted_volumes << u"unmounted"_s;
+  DeviceManagerTestAccess::AddLister(*device_manager_, lister);
+  Q_EMIT lister->DeviceAdded(u"unmounted"_s);
+  Q_EMIT lister->DeviceAdded(u"mounted"_s);
+
+  EXPECT_FALSE(device_manager_->CanUnmount(DeviceIndex(u"unmounted"_s)));
+  EXPECT_TRUE(device_manager_->CanUnmount(DeviceIndex(u"mounted"_s)));
+  EXPECT_FALSE(device_manager_->CanUnmount(QModelIndex()));
+
+  // A device which is only remembered.
+  DeviceInfo *device_info = device_manager_->GetDevice(index_);
+  device_info->backends_ = QList<DeviceInfo::Backend>() << DeviceInfo::Backend(nullptr, u"test"_s);
+  EXPECT_FALSE(device_manager_->CanUnmount(index_));
+
+  // A connected device is closed, also when the lister can't unmount it.
+  device_info->backends_ = QList<DeviceInfo::Backend>() << DeviceInfo::Backend(lister, u"test"_s);
+  lister->unmounted_volumes << u"test"_s;
+  EXPECT_FALSE(device_manager_->CanUnmount(index_));
+  ConnectTestDevice();
+  EXPECT_TRUE(device_manager_->CanUnmount(index_));
 
 }
 

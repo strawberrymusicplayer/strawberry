@@ -110,6 +110,7 @@ class DeviceManager : public SimpleTreeModel<DeviceInfo> {
 
   int GetDatabaseId(const QModelIndex &idx) const;
   DeviceLister *GetLister(const QModelIndex &idx) const;
+  bool CanUnmount(const QModelIndex &idx) const;
   DeviceInfo *GetDevice(const QModelIndex &idx) const;
   SharedPtr<ConnectedDevice> GetConnectedDevice(const QModelIndex &idx) const;
   SharedPtr<ConnectedDevice> GetConnectedDevice(DeviceInfo *device_info) const;

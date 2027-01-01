@@ -1089,6 +1089,16 @@ DeviceLister *DeviceManager::GetLister(const QModelIndex &idx) const {
 
 }
 
+// A connected device is closed, also when its lister doesn't unmount it.
+bool DeviceManager::CanUnmount(const QModelIndex &idx) const {
+
+  DeviceLister *lister = GetLister(idx);
+  if (!lister) return false;
+
+  return GetConnectedDevice(idx) || lister->CanUnmountDevice(idx.data(Role_UniqueId).toString());
+
+}
+
 void DeviceManager::Disconnect(DeviceInfo *device_info, const QModelIndex &idx) {
 
   Q_UNUSED(idx);
