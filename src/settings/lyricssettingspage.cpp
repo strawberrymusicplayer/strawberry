@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -82,7 +82,7 @@ LyricsSettingsPage::LyricsSettingsPage(SettingsDialog *dialog, const SharedPtr<L
   DisableAuthentication();
   ui_->groupbox_api_credentials->setVisible(false);
 
-  dialog->installEventFilter(this);
+  if (dialog) dialog->installEventFilter(this);
 
 }
 
@@ -305,6 +305,7 @@ void LyricsSettingsPage::SaveCredentialsUi(LyricsProvider *provider, const Crede
 
 }
 
+// The credentials are not in the fields yet when Init() stores the values to compare with, so changing them back to those values, for example by clearing them, must also be saved.
 void LyricsSettingsPage::CredentialsUiChanged() {
 
   if (current_credentials_provider_.isEmpty()) return;
@@ -315,6 +316,8 @@ void LyricsSettingsPage::CredentialsUiChanged() {
   credentials_draft.secret = ui_->lineedit_api_credential_secret->text();
 
   credential_drafts_.insert(current_credentials_provider_, credentials_draft);
+
+  set_changed();
 
 }
 
