@@ -31,7 +31,7 @@
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
 #include "core/iconloader.h"
-#include "core/simpletreemodel.h"
+#include "models/simpletreemodel.h"
 #include "settings/settings.h"
 #include "collection/collectionbackend.h"
 

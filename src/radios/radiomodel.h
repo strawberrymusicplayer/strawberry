@@ -33,7 +33,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
-#include "core/simpletreemodel.h"
+#include "models/simpletreemodel.h"
 #include "covermanager/albumcoverloaderresult.h"
 #include "radioitem.h"
 #include "radiochannel.h"

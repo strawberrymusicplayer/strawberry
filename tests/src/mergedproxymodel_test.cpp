@@ -22,7 +22,7 @@
 #include "gtest_include.h"
 
 #include "test_utils.h"
-#include "core/mergedproxymodel.h"
+#include "models/mergedproxymodel.h"
 
 #include <utility>
 

@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -17,19 +17,22 @@
  *
  */
 
-#include <QObject>
+#ifndef TREESORTFILTERPROXYMODEL_H
+#define TREESORTFILTERPROXYMODEL_H
+
 #include <QSortFilterProxyModel>
-#include <QMimeData>
 #include <QModelIndexList>
 
-#include "utilities/modelutils.h"
-#include "treesortfilterproxymodel.h"
+class QObject;
+class QMimeData;
 
-TreeSortFilterProxyModel::TreeSortFilterProxyModel(QObject *parent) : QSortFilterProxyModel(parent) {}
+class TreeSortFilterProxyModel : public QSortFilterProxyModel {
+  Q_OBJECT
 
-// The source model doesn't know the order the items are shown in, so the indexes are sorted before they're mapped to it.
-QMimeData *TreeSortFilterProxyModel::mimeData(const QModelIndexList &indexes) const {
+ public:
+  explicit TreeSortFilterProxyModel(QObject *parent = nullptr);
 
-  return QSortFilterProxyModel::mimeData(Utilities::IndexesInTreeOrder(indexes));
+  QMimeData *mimeData(const QModelIndexList &indexes) const override;
+};
 
-}
+#endif  // TREESORTFILTERPROXYMODEL_H

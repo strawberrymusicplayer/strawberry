@@ -2,6 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -18,8 +19,8 @@
  *
  */
 
-#ifndef MULTISORTFILTERPROXY_H
-#define MULTISORTFILTERPROXY_H
+#ifndef MULTISORTFILTERPROXYMODEL_H
+#define MULTISORTFILTERPROXYMODEL_H
 
 #include "config.h"
 
@@ -30,11 +31,11 @@
 
 class QObject;
 
-class MultiSortFilterProxy : public QSortFilterProxyModel {
+class MultiSortFilterProxyModel : public QSortFilterProxyModel {
   Q_OBJECT
 
  public:
-  explicit MultiSortFilterProxy(QObject *parent = nullptr);
+  explicit MultiSortFilterProxyModel(QObject *parent = nullptr);
 
   void AddSortSpec(int role, Qt::SortOrder order = Qt::AscendingOrder);
 
@@ -48,4 +49,4 @@ class MultiSortFilterProxy : public QSortFilterProxyModel {
   QList<SortSpec> sorting_;
 };
 
-#endif  // MULTISORTFILTERPROXY_H
+#endif  // MULTISORTFILTERPROXYMODEL_H

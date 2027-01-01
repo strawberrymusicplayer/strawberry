@@ -45,7 +45,7 @@
 #include "includes/shared_ptr.h"
 #include "core/song.h"
 #include "core/musicstorage.h"
-#include "core/simpletreemodel.h"
+#include "models/simpletreemodel.h"
 #include "collection/collectionmodel.h"
 #include "devicedatabasebackend.h"
 #include "deviceinfo.h"

@@ -521,8 +521,6 @@ set(SOURCES
   src/core/filewriteguard.cpp
   src/core/filesystemmusicstorage.cpp
   src/core/filesystemwatcherinterface.cpp
-  src/core/mergedproxymodel.cpp
-  src/core/multisortfilterproxy.cpp
   src/core/musicstorage.cpp
   src/core/signalchecker.cpp
   src/core/song.cpp
@@ -544,7 +542,6 @@ set(SOURCES
   src/core/platforminterface.cpp
   src/core/standardpaths.cpp
   src/core/appearance.cpp
-  src/core/treesortfilterproxymodel.cpp
 
   src/network/networkaccessmanager.cpp
   src/network/threadsafenetworkdiskcache.cpp
@@ -580,6 +577,10 @@ set(SOURCES
   src/utilities/styleutils.cpp
   src/utilities/coveroptions.cpp
   src/utilities/useragent.cpp
+
+  src/models/mergedproxymodel.cpp
+  src/models/multisortfilterproxymodel.cpp
+  src/models/treesortfilterproxymodel.cpp
 
   src/credentialsmanager/credentialsmanager.cpp
   src/credentialsmanager/credentialsresult.cpp
@@ -985,8 +986,6 @@ set(HEADERS
   src/core/memorydatabase.h
   src/core/deletefiles.h
   src/core/filesystemwatcherinterface.h
-  src/core/mergedproxymodel.h
-  src/core/multisortfilterproxy.h
   src/core/songloader.h
   src/core/taskmanager.h
   src/core/thread.h
@@ -996,7 +995,6 @@ set(HEADERS
   src/core/stylesheetloader.h
   src/core/songmimedata.h
   src/core/appearance.h
-  src/core/treesortfilterproxymodel.h
 
   src/network/networkaccessmanager.h
   src/network/threadsafenetworkdiskcache.h
@@ -1006,6 +1004,10 @@ set(HEADERS
   src/network/httpbaserequest.h
   src/network/jsonbaserequest.h
   src/network/oauthenticator.h
+
+  src/models/mergedproxymodel.h
+  src/models/multisortfilterproxymodel.h
+  src/models/treesortfilterproxymodel.h
 
   src/credentialsmanager/credentialsmanager.h
   src/credentialsmanager/credentialsreply.h

@@ -55,7 +55,7 @@
 #include "core/iconloader.h"
 #include "core/musicstorage.h"
 #include "core/taskmanager.h"
-#include "core/simpletreemodel.h"
+#include "models/simpletreemodel.h"
 #include "utilities/strutils.h"
 #include "filesystemdevice.h"
 #include "connecteddevice.h"

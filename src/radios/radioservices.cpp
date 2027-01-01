@@ -25,7 +25,7 @@
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
 #include "core/database.h"
-#include "core/treesortfilterproxymodel.h"
+#include "models/treesortfilterproxymodel.h"
 #include "network/networkaccessmanager.h"
 #include "radioservices.h"
 #include "radiobackend.h"

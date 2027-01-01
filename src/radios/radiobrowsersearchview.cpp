@@ -31,7 +31,7 @@
 #include <QSortFilterProxyModel>
 
 #include "core/iconloader.h"
-#include "core/treesortfilterproxymodel.h"
+#include "models/treesortfilterproxymodel.h"
 #include "settings/settings.h"
 #include "utilities/modelutils.h"
 #include "constants/radiobrowsersettings.h"

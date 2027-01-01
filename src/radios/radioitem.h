@@ -22,7 +22,7 @@
 
 #include "config.h"
 
-#include "core/simpletreeitem.h"
+#include "models/simpletreeitem.h"
 #include "core/song.h"
 #include "radiochannel.h"
 

@@ -31,7 +31,7 @@
 #include <QIcon>
 
 #include "includes/shared_ptr.h"
-#include "core/simpletreemodel.h"
+#include "models/simpletreemodel.h"
 #include "settings/settings.h"
 #include "smartplaylistsitem.h"
 #include "playlistgenerator_fwd.h"

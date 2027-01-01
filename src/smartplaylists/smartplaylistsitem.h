@@ -26,7 +26,7 @@
 #include <QMetaType>
 #include <QByteArray>
 
-#include "core/simpletreeitem.h"
+#include "models/simpletreeitem.h"
 #include "playlistgenerator.h"
 
 class SmartPlaylistsItem : public SimpleTreeItem<SmartPlaylistsItem> {

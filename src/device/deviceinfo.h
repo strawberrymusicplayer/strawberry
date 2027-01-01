@@ -36,8 +36,8 @@
 
 #include "core/song.h"
 #include "core/musicstorage.h"
-#include "core/simpletreemodel.h"
-#include "core/simpletreeitem.h"
+#include "models/simpletreemodel.h"
+#include "models/simpletreeitem.h"
 #include "devicedatabasebackend.h"
 
 class DeviceLister;

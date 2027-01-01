@@ -2,6 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -28,16 +29,16 @@
 #include <QVariant>
 #include <QString>
 
-#include "multisortfilterproxy.h"
+#include "multisortfilterproxymodel.h"
 
-MultiSortFilterProxy::MultiSortFilterProxy(QObject *parent)
+MultiSortFilterProxyModel::MultiSortFilterProxyModel(QObject *parent)
     : QSortFilterProxyModel(parent) {}
 
-void MultiSortFilterProxy::AddSortSpec(int role, Qt::SortOrder order) {
+void MultiSortFilterProxyModel::AddSortSpec(int role, Qt::SortOrder order) {
   sorting_ << SortSpec(role, order);
 }
 
-bool MultiSortFilterProxy::lessThan(const QModelIndex &left, const QModelIndex &right) const {
+bool MultiSortFilterProxyModel::lessThan(const QModelIndex &left, const QModelIndex &right) const {
 
   for (const SortSpec &spec : sorting_) {
     const int ret = Compare(left.data(spec.first), right.data(spec.first));
@@ -63,7 +64,7 @@ static inline int DoCompare(T left, T right) {
 
 }
 
-int MultiSortFilterProxy::Compare(const QVariant &left, const QVariant &right) const {
+int MultiSortFilterProxyModel::Compare(const QVariant &left, const QVariant &right) const {
 
   // Copied from the QSortFilterProxyModel::lessThan implementation, but returns -1, 0 or 1 instead of true or false.
   switch (left.userType()) {
