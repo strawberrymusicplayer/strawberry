@@ -22,6 +22,7 @@
 #include "config.h"
 
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <utility>
 
@@ -71,6 +72,9 @@ using SupportedFormatsResult = std::optional<QList<Song::FileType>>;
 // The sizes album covers can be scaled down to.
 constexpr int kAlbumCoverMaxSizes[] = { 300, 500, 600, 800, 1000, 1200, 1500 };
 
+// The icons which can be chosen for a device.
+constexpr QLatin1String kIconNames[] = { "device"_L1, "device-usb-drive"_L1, "device-usb-flash"_L1, "media-optical"_L1, "device-ipod"_L1, "device-ipod-nano"_L1, "device-phone"_L1 };
+
 }  // namespace
 
 DeviceProperties::DeviceProperties(QWidget *parent)
@@ -113,18 +117,8 @@ void DeviceProperties::ShowDevice(const QModelIndex &idx) {
 
   if (ui_->icon->count() == 0) {
     // Only load the icons the first time the dialog is shown
-    const QStringList icon_names = QStringList() << u"device"_s
-                                                 << u"device-usb-drive"_s
-                                                 << u"device-usb-flash"_s
-                                                 << u"media-optical"_s
-                                                 << u"device-ipod"_s
-                                                 << u"device-ipod-nano"_s
-                                                 << u"device-phone"_s;
-
-
-    for (const QString &icon_name : icon_names) {
-      QListWidgetItem *item = new QListWidgetItem(IconLoader::Load(icon_name), QString(), ui_->icon);
-      item->setData(Qt::UserRole, icon_name);
+    for (const QLatin1String icon_name : kIconNames) {
+      AddIcon(icon_name);
     }
 
     // Load the transcode formats the first time the dialog is shown
@@ -140,18 +134,10 @@ void DeviceProperties::ShowDevice(const QModelIndex &idx) {
   // Basic information
   ui_->name->setText(index_.data(DeviceManager::Role_FriendlyName).toString());
 
-  // Find the right icon
-  QString icon_name = index_.data(DeviceManager::Role_IconName).toString();
-  for (int i = 0; i < ui_->icon->count(); ++i) {
-    if (ui_->icon->item(i)->data(Qt::UserRole).toString() == icon_name) {
-      ui_->icon->setCurrentRow(i);
-      break;
-    }
-  }
-
   // The formats are loaded for this device, also when they are being loaded for the device shown before.
   formats_device_.clear();
 
+  LoadIcon();
   UpdateHardwareInfo();
   LoadTranscodeMode();
   LoadAlbumCoverOptions();
@@ -227,6 +213,34 @@ void DeviceProperties::UpdateHardwareInfo() {
   else {
     ui_->free_space_bar->hide();
   }
+
+}
+
+void DeviceProperties::AddIcon(const QString &icon_name) {
+
+  QListWidgetItem *item = new QListWidgetItem(IconLoader::Load(icon_name), QString(), ui_->icon);
+  item->setData(Qt::UserRole, icon_name);
+
+}
+
+// An icon which is not in the list, for example from the system theme, is added for this device, so it's not changed when the properties are saved.
+void DeviceProperties::LoadIcon() {
+
+  // Remove the icon which was added for the device shown before.
+  while (ui_->icon->count() > static_cast<int>(std::size(kIconNames))) {
+    delete ui_->icon->takeItem(ui_->icon->count() - 1);
+  }
+
+  const QString icon_name = index_.data(DeviceManager::Role_IconName).toString();
+  for (int i = 0; i < ui_->icon->count(); ++i) {
+    if (ui_->icon->item(i)->data(Qt::UserRole).toString() == icon_name) {
+      ui_->icon->setCurrentRow(i);
+      return;
+    }
+  }
+
+  AddIcon(icon_name);
+  ui_->icon->setCurrentRow(ui_->icon->count() - 1);
 
 }
 
