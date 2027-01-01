@@ -92,6 +92,7 @@ class MacOsDeviceLister : public DeviceLister {
 
   static void DiskAddedCallback(DADiskRef disk, void *context);
   static void DiskRemovedCallback(DADiskRef disk, void *context);
+  static void DiskChangedCallback(DADiskRef disk, CFArrayRef keys, void *context);
   static void USBDeviceAddedCallback(void *refcon, io_iterator_t it);
   static void USBDeviceRemovedCallback(void *refcon, io_iterator_t it);
 

@@ -161,6 +161,7 @@ bool MacOsDeviceLister::Init() {
   loop_session_ = DASessionCreate(kCFAllocatorDefault);
   DARegisterDiskAppearedCallback(loop_session_, kDADiskDescriptionMatchVolumeMountable, &DiskAddedCallback, reinterpret_cast<void*>(this));
   DARegisterDiskDisappearedCallback(loop_session_, nullptr, &DiskRemovedCallback, reinterpret_cast<void*>(this));
+  DARegisterDiskDescriptionChangedCallback(loop_session_, kDADiskDescriptionMatchVolumeMountable, kDADiskDescriptionWatchVolumePath, &DiskChangedCallback, reinterpret_cast<void*>(this));
   DASessionScheduleWithRunLoop(loop_session_, run_loop, kCFRunLoopDefaultMode);
 
   // Register for USB device connection/disconnection.
@@ -509,6 +510,26 @@ void MacOsDeviceLister::DiskRemovedCallback(DADiskRef disk, void *context) {
   }
   else if (!removed_serial.isEmpty()) {
     Q_EMIT me->DeviceRemoved(removed_serial);
+  }
+
+}
+
+// A disk is reported before it's mounted, and only a mounted disk is listed, so the device is added when the disk gets a mount path.
+// The path also changes when the volume is renamed, then the device is removed and added again, so a connected device is closed instead of using the old path.
+void MacOsDeviceLister::DiskChangedCallback(DADiskRef disk, CFArrayRef keys, void *context) {
+
+  Q_UNUSED(keys)
+
+  MacOsDeviceLister *me = reinterpret_cast<MacOsDeviceLister*>(context);
+
+  // CDs are listed when they are inserted, also when they are not mounted.
+  if (me->IsCDDevice(QString::fromLatin1(DADiskGetBSDName(disk)))) return;
+
+  DiskRemovedCallback(disk, context);
+
+  ScopedCFTypeRef<CFDictionaryRef> properties(DADiskCopyDescription(disk));
+  if (properties && CFDictionaryContainsKey(properties.get(), kDADiskDescriptionVolumePathKey)) {
+    DiskAddedCallback(disk, context);
   }
 
 }
