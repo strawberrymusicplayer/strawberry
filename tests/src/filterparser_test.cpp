@@ -426,6 +426,30 @@ TEST(FilterParserTest, TooLargeLengthIsNotCompared) {
 
 }
 
+// Regression test: each opening parenthesis and '-' was parsed recursively, so a filter with a lot of them overflowed the stack.
+TEST(FilterParserTest, DeeplyNestedFilter) {
+
+  const Song foo = SongWithTitle(u"foo"_s);
+  const Song bar = SongWithTitle(u"bar"_s);
+
+  for (const int depth : {1, 50, 99, 100, 101, 1000, 100000}) {
+    SCOPED_TRACE(depth);
+    const QString opening = QString(depth, u'(');
+    const QString closing = QString(depth, u')');
+    for (const QString &filter : {QString(opening + u"foo"_s), QString(opening + u"foo"_s + closing), QString(opening + u"foo"_s + closing + u" -bar"_s), QString(u"-"_s + opening + u"-foo"_s + closing)}) {
+      EXPECT_TRUE(Accepts(filter, foo));
+      EXPECT_FALSE(Accepts(filter, bar));
+    }
+    for (const QString &filter : {QString(QString(depth, u'-') + u"foo"_s), QString(u"(-"_s.repeated(depth) + u"foo"_s + closing), QString(u"-("_s.repeated(depth) + u"foo"_s)}) {
+      EXPECT_EQ(depth % 2 == 0, Accepts(filter, foo));
+      EXPECT_EQ(depth % 2 != 0, Accepts(filter, bar));
+    }
+    EXPECT_TRUE(Accepts(opening, foo));
+    EXPECT_TRUE(Accepts(opening + closing, foo));
+  }
+
+}
+
 // Regression test: an AND at the end of the filter or of a group in parentheses, and repeated operators, were searched for as words, like while typing "foo AND bar".
 TEST(FilterParserTest, AndWithoutSearchTermIsIgnored) {
 

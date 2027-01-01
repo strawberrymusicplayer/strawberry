@@ -44,6 +44,8 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace {
 
+constexpr int kMaxParenthesisDepth = 100;
+
 enum class FilterOperator {
   None,
   Eq,
@@ -321,27 +323,18 @@ bool FilterParser::checkOr(const bool step_over) {
 
 }
 
+// Groups in parentheses are parsed recursively, opening parentheses nested too deep are ignored, like if they weren't there, so a filter with a lot of them doesn't overflow the stack.
 FilterTree *FilterParser::parseSearchExpression() {
 
+  bool exclude = false;
+
   advance();
-  if (iter_ == end_) return new FilterTreeNop;
-  if (*iter_ == u'(') {
+  while (iter_ != end_ && (*iter_ == u'-' || (*iter_ == u'(' && parenthesis_depth_ >= kMaxParenthesisDepth))) {
+    const bool minus = *iter_ == u'-';
     ++iter_;
     advance();
-    ++parenthesis_depth_;
-    FilterTree *tree = parseOrGroup();
-    --parenthesis_depth_;
-    advance();
-    if (iter_ != end_) {
-      if (*iter_ == u')') {
-        ++iter_;
-      }
-    }
-    return tree;
-  }
-  else if (*iter_ == u'-') {
-    ++iter_;
-    advance();
+    if (!minus) continue;
+    exclude = !exclude;
     // A closing parenthesis without an opening parenthesis is ignored, like if it wasn't there, so the '-' still leaves out the search term after it.
     while (parenthesis_depth_ == 0 && iter_ != end_ && *iter_ == u')') {
       ++iter_;
@@ -349,13 +342,29 @@ FilterTree *FilterParser::parseSearchExpression() {
     }
     // An AND or OR after a '-' is the operator, not the search term to leave out, so the '-' is an empty search term, like while typing "-live OR foo".
     if (isOperator(iter_, "AND"_L1) || checkOr(false)) return new FilterTreeNop;
-    FilterTree *tree = parseSearchExpression();
-    if (tree->type() != FilterTree::FilterType::Nop) return new FilterTreeNot(tree);
-    return tree;
+  }
+
+  if (iter_ == end_) return new FilterTreeNop;
+
+  FilterTree *tree = nullptr;
+  if (*iter_ == u'(') {
+    ++iter_;
+    advance();
+    ++parenthesis_depth_;
+    tree = parseOrGroup();
+    --parenthesis_depth_;
+    advance();
+    if (iter_ != end_ && *iter_ == u')') {
+      ++iter_;
+    }
   }
   else {
-    return parseSearchTerm();
+    tree = parseSearchTerm();
   }
+
+  if (exclude && tree->type() != FilterTree::FilterType::Nop) return new FilterTreeNot(tree);
+
+  return tree;
 
 }
 
