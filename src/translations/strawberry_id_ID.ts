@@ -2218,8 +2218,8 @@ Jika tidak ada yang cocok maka akan menggunakan gambar terbesar dalam direktori.
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation type="unfinished">on </translation>
+      <source>on %1</source>
+      <translation type="unfinished">on %1</translation>
     </message>
   </context>
   <context>

@@ -2218,8 +2218,8 @@ Ef engar samsvaranir finnast, verður notast víð stærstu myndina í möppunni
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation>á </translation>
+      <source>on %1</source>
+      <translation>á %1</translation>
     </message>
   </context>
   <context>

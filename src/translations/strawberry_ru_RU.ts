@@ -2218,8 +2218,8 @@ If there are no matches then it will use the largest image in the directory.</so
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation>в </translation>
+      <source>on %1</source>
+      <translation>в %1</translation>
     </message>
   </context>
   <context>

@@ -2218,8 +2218,8 @@ Kui vasteid pole, kasutab ta kaustas asuvat suurimat pilti.</translation>
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation>teenuses </translation>
+      <source>on %1</source>
+      <translation type="unfinished">on %1</translation>
     </message>
   </context>
   <context>

@@ -2218,8 +2218,8 @@ S&apos;il n&apos;en existe pas alors Strawberry utilisera la plus grande image d
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation>actif </translation>
+      <source>on %1</source>
+      <translation type="unfinished">on %1</translation>
     </message>
   </context>
   <context>

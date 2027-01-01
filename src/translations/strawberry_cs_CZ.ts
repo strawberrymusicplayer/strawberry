@@ -2218,8 +2218,8 @@ Pokud nenajde žádné, které by se shodovaly, potom použije největší obrá
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation type="unfinished">on </translation>
+      <source>on %1</source>
+      <translation type="unfinished">on %1</translation>
     </message>
   </context>
   <context>

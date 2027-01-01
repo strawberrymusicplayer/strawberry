@@ -2218,8 +2218,8 @@ Om det inte finns några träffar används den största bilden i mappen.</transl
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation>på </translation>
+      <source>on %1</source>
+      <translation>på %1</translation>
     </message>
   </context>
   <context>

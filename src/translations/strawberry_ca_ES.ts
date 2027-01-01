@@ -2218,8 +2218,8 @@ Si no hi ha resultats, s’usarà la imatge més gran en el directori.</translat
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation type="unfinished">on </translation>
+      <source>on %1</source>
+      <translation type="unfinished">on %1</translation>
     </message>
   </context>
   <context>

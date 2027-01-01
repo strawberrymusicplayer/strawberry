@@ -30,6 +30,7 @@
 #include <QString>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTranslator>
 #include <QTimer>
 #include <QUrl>
 #include <QScopeGuard>
@@ -117,6 +118,18 @@ class TestDiscordRPC : public DiscordRPC {
   using DiscordRPC::DiscordRPC;
   void UpdatePresence(const DiscordPresence &presence) override { presences << presence; }
   QList<DiscordPresence> presences;
+};
+
+// A language where the album is in front of the other text.
+class AlbumFirstTranslator : public QTranslator {
+ public:
+  QString translate(const char *context, const char *source_text, const char *disambiguation, const int n) const override {
+    Q_UNUSED(context)
+    Q_UNUSED(disambiguation)
+    Q_UNUSED(n)
+    return qstrcmp(source_text, "on %1") == 0 ? u"%1 album"_s : QString();
+  }
+  bool isEmpty() const override { return false; }
 };
 
 Song MakeSong(const QString &title, const QString &url) {
@@ -507,5 +520,21 @@ TEST_F(DiscordRichPresenceTest, FileOnWebServerTitleChangedKeepsTimeElapsed) {
   song.set_title(u"Title"_s);
   CurrentSongChanged(song);
   EXPECT_NEAR(60, ElapsedSeconds(), 1);
+
+}
+
+// The album is a placeholder in the text, so it can be placed anywhere in the translation.
+TEST_F(DiscordRichPresenceTest, AlbumTextCanBeReorderedInTranslation) {
+
+  const Song song = MakeSong(u"Title"_s, u"file:///music/song.flac"_s);
+  CurrentSongChanged(song);
+  ASSERT_FALSE(discord_rpc_->presences.isEmpty());
+  EXPECT_EQ(u"on Album"_s, discord_rpc_->presences.last().large_image_text);
+
+  AlbumFirstTranslator translator;
+  ASSERT_TRUE(QCoreApplication::installTranslator(&translator));
+  CurrentSongChanged(song);
+  QCoreApplication::removeTranslator(&translator);
+  EXPECT_EQ(u"Album album"_s, discord_rpc_->presences.last().large_image_text);
 
 }

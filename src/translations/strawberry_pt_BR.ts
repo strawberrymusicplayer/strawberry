@@ -2218,8 +2218,8 @@ Se não houver resultados, ele usará a maior imagem no diretório.</translation
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation>ligado </translation>
+      <source>on %1</source>
+      <translation type="unfinished">on %1</translation>
     </message>
   </context>
   <context>
