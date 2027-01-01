@@ -239,9 +239,9 @@ QString GetIpodModel(Itdb_IpodModel model) {
 #endif
 }  // namespace
 
-QUrl DeviceLister::MakeUrlFromLocalPath(const QString &path) const {
+QUrl DeviceLister::MakeUrlFromLocalPath(const QString &path, const bool is_ipod) {
 
-  if (IsIpod(path)) {
+  if (is_ipod) {
     QUrl ret;
     ret.setScheme(u"ipod"_s);
     ret.setPath(QDir::fromNativeSeparators(path));
@@ -252,6 +252,7 @@ QUrl DeviceLister::MakeUrlFromLocalPath(const QString &path) const {
 
 }
 
+// This and GuessIconForPath() read files on the device, which can block when the device is slow, so they should be called in the thread of the lister and not in the GUI thread.
 bool DeviceLister::IsIpod(const QString &path) {
   return QFile::exists(path + "/iTunes_Control"_L1) ||
     QFile::exists(path + "/iPod_Control"_L1) ||

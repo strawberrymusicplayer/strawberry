@@ -875,7 +875,7 @@ QList<QUrl> MacOsDeviceLister::MakeDeviceUrls(const QString &serial) {
   scoped_nsobject<NSURL> volume_path([[properties objectForKey:reinterpret_cast<NSString*>(kDADiskDescriptionVolumePathKey)] copy]);
 
   const QString path = QString::fromUtf8([[volume_path path] UTF8String]);
-  const QUrl ret = MakeUrlFromLocalPath(path);
+  const QUrl ret = MakeUrlFromLocalPath(path, IsIpod(path));
 
   return QList<QUrl>() << ret;
 

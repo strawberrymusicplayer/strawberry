@@ -37,6 +37,7 @@
 #include <QDBusArgument>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QVariantList>
 
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
@@ -112,6 +113,8 @@ class Udisks2Lister : public DeviceLister {
     QString uuid;
     quint64 free_space;
     QStringList mount_paths;
+    bool is_ipod;
+    QVariantList ipod_icons;
   };
 
   static PartitionData ReadPartitionData(const QDBusObjectPath &path);

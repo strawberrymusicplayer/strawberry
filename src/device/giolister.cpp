@@ -171,7 +171,7 @@ QVariantList GioLister::DeviceIcons(const QString &id) {
   const DeviceInfo device_info = devices_.value(id);
 
   if (device_info.mount_ptr) {
-    ret << DeviceLister::GuessIconForPath(device_info.mount_path);
+    ret << device_info.ipod_icons;
     ret << device_info.mount_icon_names;
   }
 
@@ -229,6 +229,7 @@ QList<QUrl> GioLister::MakeDeviceUrls(const QString &id) {
   QString mount_point;
   QString mount_uri;
   QString unix_device;
+  bool is_ipod = false;
 
   {
     QMutexLocker l(&mutex_);
@@ -239,6 +240,7 @@ QList<QUrl> GioLister::MakeDeviceUrls(const QString &id) {
     mount_point = device_info.mount_path;
     mount_uri = device_info.mount_uri;
     unix_device = device_info.volume_unix_device;
+    is_ipod = device_info.is_ipod;
   }
 
   QStringList uris;
@@ -265,13 +267,13 @@ QList<QUrl> GioLister::MakeDeviceUrls(const QString &id) {
       url = QUrl::fromEncoded(uri.toUtf8());
     }
     else {
-      url = MakeUrlFromLocalPath(uri);
+      url = MakeUrlFromLocalPath(uri, is_ipod);
     }
 
     if (url.isValid()) {
 
       // Special case for file:// GIO URIs - we have to check whether they point to an ipod.
-      if (url.isLocalFile() && IsIpod(url.path())) {
+      if (url.isLocalFile() && is_ipod) {
         url.setScheme(u"ipod"_s);
       }
 
@@ -291,7 +293,7 @@ QList<QUrl> GioLister::MakeDeviceUrls(const QString &id) {
   }
 
   if (!mount_point.isEmpty()) {
-    QUrl url = MakeUrlFromLocalPath(mount_point);
+    QUrl url = MakeUrlFromLocalPath(mount_point, is_ipod);
     if (url.isValid()) ret << url;
   }
 
@@ -357,6 +359,7 @@ void GioLister::AddVolume(DeviceInfo device_info) {
 
   device_info.ReadFilesystemInfo();
   if (!device_info.is_suitable()) return;
+  device_info.ReadIpodInfo();
 
   {
     QMutexLocker l(&mutex_);
@@ -414,6 +417,7 @@ void GioLister::AddMount(DeviceInfo device_info) {
 
   device_info.ReadFilesystemInfo();
   const bool suitable = device_info.is_suitable();
+  if (suitable) device_info.ReadIpodInfo();
 
   QString old_id;
   {
@@ -478,6 +482,7 @@ void GioLister::ChangeMount(DeviceInfo device_info) {
   }
 
   device_info.ReadFilesystemInfo();
+  device_info.ReadIpodInfo();
 
   QString new_id;
   {
@@ -621,6 +626,16 @@ void GioLister::DeviceInfo::ReadFilesystemInfo() {
       g_object_unref(info);
     }
   }
+
+}
+
+// Reads if the mounted device is an iPod, this can block.
+void GioLister::DeviceInfo::ReadIpodInfo() {
+
+  if (mount_path.isEmpty()) return;
+
+  is_ipod = IsIpod(mount_path);
+  ipod_icons = GuessIconForPath(mount_path);
 
 }
 

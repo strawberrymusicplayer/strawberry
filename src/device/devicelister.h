@@ -86,10 +86,10 @@ class DeviceLister : public QObject {
 
  protected:
   virtual bool Init() = 0;
-  QUrl MakeUrlFromLocalPath(const QString &path) const;
+  static QUrl MakeUrlFromLocalPath(const QString &path, const bool is_ipod);
   static bool IsIpod(const QString &path);
 
-  QVariantList GuessIconForPath(const QString &path);
+  static QVariantList GuessIconForPath(const QString &path);
   static QVariantList GuessIconForModel(const QString &vendor, const QString &model);
 
  protected:

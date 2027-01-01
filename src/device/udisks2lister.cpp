@@ -83,7 +83,7 @@ QVariantList Udisks2Lister::DeviceIcons(const QString &id) {
     data = device_data_.value(id);
   }
 
-  return QVariantList() << GuessIconForPath(data.mount_paths.value(0)) << GuessIconForModel(data.vendor, data.model);
+  return QVariantList() << data.ipod_icons << GuessIconForModel(data.vendor, data.model);
 
 }
 
@@ -150,9 +150,9 @@ QList<QUrl> Udisks2Lister::MakeDeviceUrls(const QString &id) {
   QReadLocker locker(&device_data_lock_);
   QList<QUrl> ret;
   if (!device_data_.contains(id)) return ret;
-  const QStringList mount_paths = device_data_.value(id).mount_paths;
-  if (mount_paths.isEmpty()) return ret;
-  ret << MakeUrlFromLocalPath(mount_paths.at(0));
+  const PartitionData data = device_data_.value(id);
+  if (data.mount_paths.isEmpty()) return ret;
+  ret << MakeUrlFromLocalPath(data.mount_paths.at(0), data.is_ipod);
   return ret;
 
 }
@@ -488,6 +488,8 @@ Udisks2Lister::PartitionData Udisks2Lister::ReadPartitionData(const QDBusObjectP
       result.capacity = Utilities::FileSystemCapacity(result.mount_paths.at(0));
       if (result.capacity == 0) result.capacity = result.drive_size;
       result.free_space = Utilities::FileSystemFreeSpace(result.mount_paths.at(0));
+      result.is_ipod = IsIpod(result.mount_paths.at(0));
+      result.ipod_icons = GuessIconForPath(result.mount_paths.at(0));
     }
   }
 
@@ -502,4 +504,4 @@ QString Udisks2Lister::PartitionData::unique_id() const {
 
 Udisks2Lister::Udisks2Job::Udisks2Job() : is_mount(true) {}
 
-Udisks2Lister::PartitionData::PartitionData() : drive_size(0), capacity(0), free_space(0) {}
+Udisks2Lister::PartitionData::PartitionData() : drive_size(0), capacity(0), free_space(0), is_ipod(false) {}

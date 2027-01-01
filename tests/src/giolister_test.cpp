@@ -31,6 +31,7 @@
 
 #include <QtGlobal>
 #include <QCoreApplication>
+#include <QDir>
 #include <QList>
 #include <QMutex>
 #include <QMutexLocker>
@@ -38,8 +39,11 @@
 #include <QSemaphore>
 #include <QString>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
+#include <QUrl>
+#include <QVariantList>
 
 #include "device/giolister.h"
 
@@ -166,6 +170,7 @@ void InitMountInterface(gpointer iface, gpointer data) {
     if (g_object_get_data(G_OBJECT(mount), "has-filesystem")) {
       GFile *file = static_cast<GFile*>(g_object_new(test_file_type, nullptr));
       g_object_set_data_full(G_OBJECT(file), "type", CopyData(mount, "type"), g_free);
+      g_object_set_data_full(G_OBJECT(file), "path", CopyData(mount, "path"), g_free);
       return file;
     }
     const char *path = static_cast<const char*>(g_object_get_data(G_OBJECT(mount), "path"));
@@ -197,8 +202,12 @@ void InitFileInterface(gpointer iface, gpointer data) {
   Q_UNUSED(data)
 
   GFileIface *file_iface = static_cast<GFileIface*>(iface);
-  file_iface->get_path = [](GFile *file) -> char* { Q_UNUSED(file) return nullptr; };
-  file_iface->get_uri = [](GFile *file) -> char* { Q_UNUSED(file) return g_strdup("strawberrytest://device/"); };
+  // The path is only set in the main thread, where the mount is read, since the file system is read in the thread of the lister, and the temporary directory is in an internal mount of the system.
+  file_iface->get_path = [](GFile *file) -> char* { return QThread::currentThread() == QCoreApplication::instance()->thread() ? CopyData(file, "path") : nullptr; };
+  file_iface->get_uri = [](GFile *file) -> char* {
+    const char *path = static_cast<const char*>(g_object_get_data(G_OBJECT(file), "path"));
+    return path ? g_filename_to_uri(path, nullptr, nullptr) : g_strdup("strawberrytest://device/");
+  };
   file_iface->find_enclosing_mount = [](GFile *file, GCancellable *cancellable, GError **error) -> GMount* {
     Q_UNUSED(file)
     Q_UNUSED(cancellable)
@@ -484,6 +493,47 @@ TEST_F(GioListerTest, DeviceIsReadWhileFreeSpaceIsUpdated) {
 
   test_block_filesystem_info = false;
   test_filesystem_free = 500;
+  lister.StopThread();
+
+  g_object_unref(mount);
+  g_object_unref(volume);
+
+}
+
+// Regression test: the files of the device were read each time the URLs and the icons were requested, which is done in the GUI thread, so a slow device blocked it.
+TEST_F(GioListerTest, IpodIsOnlyReadWhenMounted) {
+
+  QTemporaryDir mount_dir;
+  ASSERT_TRUE(mount_dir.isValid());
+  ASSERT_TRUE(QDir(mount_dir.path()).mkpath(u"iPod_Control/Device"_s));
+
+  const QString id = u"Gio//msdos/90AB-CDEF"_s;
+  GVolume *volume = CreateVolume(G_VOLUME_IDENTIFIER_KIND_UUID, "90AB-CDEF");
+  GMount *mount = CreateMount(volume, mount_dir.path().toUtf8().constData());
+  g_object_set_data(G_OBJECT(mount), "has-filesystem", mount);
+  g_object_set_data_full(G_OBJECT(mount), "type", g_strdup("msdos"), g_free);
+
+  GioLister lister;
+  lister.Start();
+  g_signal_emit_by_name(test_monitor, "mount-added", mount);
+  ASSERT_TRUE(WaitFor([&lister, &id]() { return lister.DeviceUniqueIDs().contains(id); }));
+
+  // The result is the same without the files, since they aren't read again.
+  ASSERT_TRUE(QDir(mount_dir.filePath(u"iPod_Control"_s)).removeRecursively());
+  const QList<QUrl> urls = lister.MakeDeviceUrls(id);
+  ASSERT_EQ(2, urls.count());
+  for (const QUrl &url : urls) {
+    EXPECT_EQ(u"ipod"_s, url.scheme());
+    EXPECT_EQ(mount_dir.path(), url.path());
+  }
+#ifdef HAVE_GPOD
+  EXPECT_EQ(u"device-ipod"_s, lister.DeviceIcons(id).value(0).toString());
+#endif
+
+  // They are read again when the mount changed.
+  g_signal_emit_by_name(test_monitor, "mount-changed", mount);
+  EXPECT_TRUE(WaitFor([&lister, &id]() { return lister.MakeDeviceUrls(id).value(0).isLocalFile(); }));
+
   lister.StopThread();
 
   g_object_unref(mount);

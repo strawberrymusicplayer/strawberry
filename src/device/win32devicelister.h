@@ -87,6 +87,8 @@ class Win32DeviceLister : public DeviceLister {
     quint64 capacity;
     quint64 free_space;
     quint64 free_space_updates;
+    bool is_ipod;
+    QVariantList ipod_icons;
   };
 
   enum class ReadResult {

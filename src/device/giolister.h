@@ -38,6 +38,7 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QVariantList>
 
 #include "includes/scopedgobject.h"
 #include "devicelister.h"
@@ -75,7 +76,7 @@ class GioLister : public DeviceLister {
 
  private:
   struct DeviceInfo {
-    DeviceInfo() : volume_is_device(false), drive_removable(false), filesystem_size(0), filesystem_free(0), invalid_enclosing_mount(false), is_system_internal(false) {}
+    DeviceInfo() : volume_is_device(false), drive_removable(false), filesystem_size(0), filesystem_free(0), is_ipod(false), invalid_enclosing_mount(false), is_system_internal(false) {}
 
     QString unique_id() const;
     bool is_suitable() const;
@@ -86,6 +87,7 @@ class GioLister : public DeviceLister {
     void ReadVolumeInfo(GVolume *volume);
     void ReadMountInfo(GMount *mount);
     void ReadFilesystemInfo();
+    void ReadIpodInfo();
 
     ScopedGObject<GVolume> volume_ptr;
     QString volume_name;
@@ -108,6 +110,8 @@ class GioLister : public DeviceLister {
     quint64 filesystem_size;
     quint64 filesystem_free;
     QString filesystem_type;
+    bool is_ipod;
+    QVariantList ipod_icons;
 
     bool invalid_enclosing_mount;
     bool is_system_internal;
