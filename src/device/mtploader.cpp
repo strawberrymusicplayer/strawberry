@@ -64,6 +64,9 @@ void MtpLoader::LoadDatabase() {
 
 }
 
+// The filenames are compared case-insensitively, since the storage of most devices doesn't distinguish them.
+QString MtpLoader::FilenameKey(const QString &filename) { return filename.normalized(QString::NormalizationForm_C).toCaseFolded(); }
+
 bool MtpLoader::TryLoad() {
 
   connection_ = make_unique<MtpConnection>(url_);
@@ -89,6 +92,7 @@ bool MtpLoader::TryLoad() {
 
     Song song(Song::Source::Device);
     song.InitFromMTP(track, url_.host());
+    songs_by_filename_.insert(FilenameKey(QString::fromUtf8(track->filename)), song);
     if (song.is_valid() && !song.title().isEmpty()) {
       song.set_directory_id(1);
       songs << song;

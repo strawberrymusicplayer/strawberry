@@ -139,6 +139,7 @@ void MtpDevice::Close() {
 void MtpDevice::LoadFinished(const bool success, MtpConnection *connection) {
 
   connection_.reset(connection);
+  songs_by_filename_ = loader_->songs_by_filename();
 
   loader_thread_->exit();
   loader_thread_->wait();
@@ -179,6 +180,27 @@ bool MtpDevice::StartCopy(QList<Song::FileType> &supported_filetypes) {
 
 }
 
+// All songs are sent to the same folder on the device, and Android refuses a file when there is already one with the same name, so a number is added for another song.
+// The same song keeps its filename, so it's up to the device if it can be copied again, otherwise each copy would be added with a new number.
+QString MtpDevice::UniqueFilename(const Song &song) const {
+
+  const QFileInfo fileinfo(song.basefilename());
+  const QString suffix = fileinfo.suffix().isEmpty() ? QString() : QString(u'.' + fileinfo.suffix());
+
+  QString filename = song.basefilename();
+  for (int number = 1;; ++number) {
+    const SongList existing_songs = songs_by_filename_.values(MtpLoader::FilenameKey(filename));
+    if (existing_songs.isEmpty()) return filename;
+    for (const Song &existing_song : existing_songs) {
+      // The album artist is sent as the artist, but the device can also read the artist from the file.
+      const bool same_artist = existing_song.artist() == song.effective_albumartist() || existing_song.artist() == song.artist();
+      if (same_artist && existing_song.title() == song.title() && existing_song.album() == song.album()) return filename;
+    }
+    filename = fileinfo.completeBaseName() + u'_' + QString::number(number) + suffix;
+  }
+
+}
+
 static int ProgressCallback(uint64_t const sent, uint64_t const total, void const *const data) {
 
   const MusicStorage::CopyJob *job = reinterpret_cast<const MusicStorage::CopyJob*>(data);
@@ -200,7 +222,9 @@ bool MtpDevice::CopyToStorage(const CopyJob &job, QString &error_text) {
     qLog(Error) << error_text;
     return false;
   }
-  job.metadata_.ToMTP(&*track);
+  Song song(job.metadata_);
+  song.set_basefilename(UniqueFilename(song));
+  song.ToMTP(&*track);
   // libmtp only sends this many bytes, and the file can have changed since its size was read, then the track would be cut off.
   track->filesize = static_cast<uint64_t>(QFileInfo(job.source_).size());
 
@@ -223,6 +247,7 @@ bool MtpDevice::CopyToStorage(const CopyJob &job, QString &error_text) {
   metadata_on_device.set_artist(metadata_on_device.effective_albumartist());
   metadata_on_device.set_albumartist(""_L1);
   songs_to_add_ << metadata_on_device;
+  songs_by_filename_.insert(MtpLoader::FilenameKey(song.basefilename()), metadata_on_device);
 
   // Remove the original if requested.
   // The track is on the device now, so it's added to the collection even when this fails, but the move failed.
@@ -274,6 +299,8 @@ bool MtpDevice::DeleteFromStorage(const DeleteJob &job) {
 
   // Remove it from our collection model
   songs_to_remove_ << job.metadata_;
+  const QUrl url = job.metadata_.url();
+  songs_by_filename_.removeIf([&url](const QMultiHash<QString, Song>::iterator it) { return it.value().url() == url; });
 
   return true;
 

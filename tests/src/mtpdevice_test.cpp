@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 
 #include "gtest_include.h"
@@ -33,6 +34,7 @@
 #include <QFile>
 #include <QIODevice>
 #include <QList>
+#include <QMap>
 #include <QSignalSpy>
 #include <QString>
 #include <QStringList>
@@ -58,6 +60,8 @@ namespace {
 
 LIBMTP_mtpdevice_t test_device;
 QByteArray sent_data;
+// The files in the music folder of the device with their IDs.
+QMap<QString, uint32_t> device_files;
 
 }  // namespace
 
@@ -73,7 +77,19 @@ LIBMTP_track_t *LIBMTP_Get_Tracklisting_With_Callback(LIBMTP_mtpdevice_t *device
   Q_UNUSED(device)
   Q_UNUSED(callback)
   Q_UNUSED(data)
-  return nullptr;
+
+  // One song is already on the device.
+  device_files.insert(u"01 - Intro.mp3"_s, 1);
+  LIBMTP_track_t *track = LIBMTP_new_track_t();
+  track->item_id = 1;
+  track->filename = strdup("01 - Intro.mp3");
+  track->title = strdup("Intro");
+  track->artist = strdup("Artist");
+  track->album = strdup("First");
+  track->filetype = LIBMTP_FILETYPE_MP3;
+
+  return track;
+
 }
 
 int LIBMTP_Get_Supported_Filetypes(LIBMTP_mtpdevice_t *device, uint16_t **const filetypes, uint16_t *const length) {
@@ -88,17 +104,37 @@ int LIBMTP_Get_Supported_Filetypes(LIBMTP_mtpdevice_t *device, uint16_t **const 
 
 }
 
+int LIBMTP_Delete_Object(LIBMTP_mtpdevice_t *device, uint32_t object_id) {
+
+  Q_UNUSED(device)
+
+  const QString filename = device_files.key(object_id);
+  return device_files.remove(filename) == 1 ? 0 : -1;
+
+}
+
+LIBMTP_error_t *LIBMTP_Get_Errorstack(LIBMTP_mtpdevice_t *device) {
+  Q_UNUSED(device)
+  return nullptr;
+}
+
 // Like libmtp, this sends as many bytes as the size of the track.
+// Like Android, this refuses a file when there is already one with the same name.
 int LIBMTP_Send_Track_From_File(LIBMTP_mtpdevice_t *device, char const *const path, LIBMTP_track_t *const metadata, LIBMTP_progressfunc_t const callback, void const *const data) {
 
   Q_UNUSED(device)
   Q_UNUSED(callback)
   Q_UNUSED(data)
 
+  const QString filename = QString::fromUtf8(metadata->filename);
+  if (device_files.contains(filename)) return -1;
+
   QFile file(QString::fromUtf8(path));
   if (!file.open(QIODevice::ReadOnly)) return -1;
   sent_data = file.read(static_cast<qint64>(metadata->filesize));
-  metadata->item_id = 1;
+  static uint32_t last_item_id = 1;
+  metadata->item_id = ++last_item_id;
+  device_files.insert(filename, metadata->item_id);
 
   return 0;
 
@@ -128,6 +164,7 @@ class MtpDeviceTest : public ::testing::Test {
   void SetUp() override {
 
     sent_data.clear();
+    device_files.clear();
     ASSERT_TRUE(temp_dir_.isValid());
 
     task_manager_ = make_shared<TaskManager>();
@@ -153,6 +190,34 @@ class MtpDeviceTest : public ::testing::Test {
     device_.reset();
     QCoreApplication::processEvents();
     database_->Close();
+  }
+
+  // Copies a song like Organize, returns if the device accepted it.
+  bool CopySong(const QString &filename, const QString &title, const QString &album) {
+
+    const QString source = temp_dir_.filePath(u"source.mp3"_s);
+    QFile file(source);
+    EXPECT_TRUE(file.open(QIODevice::WriteOnly));
+    EXPECT_EQ(4, file.write("data"));
+    file.close();
+
+    MusicStorage::CopyJob job;
+    job.source_ = source;
+    job.metadata_.set_valid(true);
+    job.metadata_.set_title(title);
+    job.metadata_.set_artist(u"Artist"_s);
+    job.metadata_.set_album(album);
+    job.metadata_.set_basefilename(filename);
+    job.metadata_.set_filetype(Song::FileType::MPEG);
+
+    QList<Song::FileType> supported_filetypes;
+    EXPECT_TRUE(device_->StartCopy(supported_filetypes));
+    QString error_text;
+    const bool success = device_->CopyToStorage(job, error_text);
+    device_->FinishCopy(success, error_text);
+
+    return success;
+
   }
 
   QTemporaryDir temp_dir_;
@@ -191,6 +256,43 @@ TEST_F(MtpDeviceTest, WholeFileIsSentWhenSizeChanged) {
 
   EXPECT_EQ(file_data, sent_data);
   EXPECT_FALSE(QFile::exists(filename));
+
+}
+
+// Regression test: another song with the same filename was refused, like the first track of two albums, since all songs are sent to the same folder.
+TEST_F(MtpDeviceTest, OtherSongWithSameFilenameIsCopied) {
+
+  EXPECT_TRUE(CopySong(u"01 - Intro.mp3"_s, u"Intro"_s, u"Second"_s));
+  EXPECT_TRUE(CopySong(u"01 - INTRO.mp3"_s, u"Intro"_s, u"Third"_s));
+  EXPECT_TRUE(CopySong(u"02 - Other.mp3"_s, u"Other"_s, u"Second"_s));
+
+  EXPECT_EQ(QStringList() << u"01 - INTRO_2.mp3"_s << u"01 - Intro.mp3"_s << u"01 - Intro_1.mp3"_s << u"02 - Other.mp3"_s, device_files.keys());
+
+}
+
+// The same song isn't added again with another filename.
+TEST_F(MtpDeviceTest, SameSongKeepsItsFilename) {
+
+  EXPECT_FALSE(CopySong(u"01 - Intro.mp3"_s, u"Intro"_s, u"First"_s));
+
+  EXPECT_TRUE(CopySong(u"01 - Intro.mp3"_s, u"Intro"_s, u"Second"_s));
+  EXPECT_FALSE(CopySong(u"01 - Intro.mp3"_s, u"Intro"_s, u"Second"_s));
+
+  EXPECT_EQ(QStringList() << u"01 - Intro.mp3"_s << u"01 - Intro_1.mp3"_s, device_files.keys());
+
+}
+
+TEST_F(MtpDeviceTest, FilenameOfDeletedSongIsUsedAgain) {
+
+  MusicStorage::DeleteJob job;
+  job.metadata_.set_url(QUrl(u"mtp://usb-1-2/1"_s));
+  device_->StartDelete();
+  EXPECT_TRUE(device_->DeleteFromStorage(job));
+  QString error_text;
+  EXPECT_TRUE(device_->FinishDelete(true, error_text));
+
+  EXPECT_TRUE(CopySong(u"01 - Intro.mp3"_s, u"Intro"_s, u"Second"_s));
+  EXPECT_EQ(QStringList() << u"01 - Intro.mp3"_s, device_files.keys());
 
 }
 
