@@ -344,8 +344,9 @@ void DeviceView::DeviceDisconnected(const QModelIndex &idx) {
 
 void DeviceView::Forget() {
 
-  QModelIndex device_idx = MapToDevice(menu_index_);
-  QString unique_id = device_manager_->data(device_idx, DeviceManager::Role_UniqueId).toString();
+  // Devices can be added and removed while the dialog is open.
+  const QPersistentModelIndex device_idx(MapToDevice(menu_index_));
+  const QString unique_id = device_manager_->data(device_idx, DeviceManager::Role_UniqueId).toString();
   if (device_manager_->GetLister(device_idx) && device_manager_->GetLister(device_idx)->AskForScan(unique_id)) {
     ScopedPtr<QMessageBox> dialog(new QMessageBox(
         QMessageBox::Question, tr("Forget device"),

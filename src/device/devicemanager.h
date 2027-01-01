@@ -161,7 +161,7 @@ class DeviceManager : public SimpleTreeModel<DeviceInfo> {
   DeviceDatabaseBackend::Device InfoToDatabaseDevice(const DeviceInfo &info) const;
 
   void RemoveFromDB(DeviceInfo *device_info, const SharedPtr<ConnectedDevice> connected_device = SharedPtr<ConnectedDevice>());
-  void RemoveForgottenDevice(DeviceInfo *device_info, const QModelIndex &idx);
+  void RemoveForgottenDevice(DeviceInfo *device_info);
   bool UnmountPending(const DeviceInfo *device_info) const;
   void FinishPendingUnmount(ConnectedDevice *connected_device);
 

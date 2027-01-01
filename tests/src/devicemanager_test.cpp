@@ -27,7 +27,10 @@
 
 #include <gst/gst.h>
 
+#include <QtGlobal>
+#include <QAction>
 #include <QApplication>
+#include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -39,6 +42,7 @@
 #include <QList>
 #include <QMetaObject>
 #include <QPersistentModelIndex>
+#include <QPoint>
 #include <QFutureWatcher>
 #include <QScopeGuard>
 #include <QSemaphore>
@@ -47,6 +51,7 @@
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QString>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
@@ -68,6 +73,7 @@
 #include "device/deviceinfo.h"
 #include "device/devicelister.h"
 #include "device/devicemanager.h"
+#include "device/deviceview.h"
 #include "tagger/taggerclient.h"
 
 using std::make_shared;
@@ -219,10 +225,12 @@ class DeviceManagerTest : public ::testing::Test {
     database_->Close();
   }
 
-  QModelIndex TestDeviceIndex() const {
+  QModelIndex TestDeviceIndex() const { return DeviceIndex(u"test"_s); }
+
+  QModelIndex DeviceIndex(const QString &id) const {
     for (int row = 0; row < device_manager_->rowCount(QModelIndex()); ++row) {
       const QModelIndex idx = device_manager_->index(row, 0, QModelIndex());
-      if (idx.data(DeviceManager::Role_UniqueId).toString() == "test"_L1) return idx;
+      if (idx.data(DeviceManager::Role_UniqueId).toString() == id) return idx;
     }
     return QModelIndex();
   }
@@ -238,9 +246,11 @@ class DeviceManagerTest : public ::testing::Test {
   }
 
   // Waits for the dialog asking to connect the device, runs the action while it is open, then clicks "Connect device".
-  void ConnectWhenAsked(const std::function<void()> &action) {
+  void ConnectWhenAsked(const std::function<void()> &action) { ClickWhenAsked(QMessageBox::AcceptRole, action); }
+
+  void ClickWhenAsked(const QMessageBox::ButtonRole button_role, const std::function<void()> &action) {
     QTimer *timer = new QTimer(&*device_manager_);
-    QObject::connect(timer, &QTimer::timeout, timer, [this, timer, action]() {
+    QObject::connect(timer, &QTimer::timeout, timer, [this, timer, button_role, action]() {
       QMessageBox *messagebox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
       if (!messagebox) return;
       timer->stop();
@@ -250,7 +260,7 @@ class DeviceManagerTest : public ::testing::Test {
       // The URLs are also requested when the real listers add devices of this computer, so only the requests after this are counted.
       connect_requests_when_asked_ = lister_.connect_requests.load();
       for (QAbstractButton *button : messagebox->buttons()) {
-        if (messagebox->buttonRole(button) == QMessageBox::AcceptRole) button->click();
+        if (messagebox->buttonRole(button) == button_role) button->click();
       }
     });
     timer->start(10);
@@ -341,6 +351,78 @@ TEST_F(DeviceManagerTest, ForgottenDeviceIsRemovedWithLastAttachedBackend) {
   QMetaObject::invokeMethod(&*device_manager_, "PhysicalDeviceRemoved", Qt::DirectConnection, Q_ARG(QString, u"test"_s));
 
   EXPECT_FALSE(index_.isValid());
+
+}
+
+// Regression test: the index from before the question was asked was used to remove the device, so the wrong row was removed when a device above it was removed while the question was open.
+TEST_F(DeviceManagerTest, ForgottenDeviceIsRemovedFromItsRowWhenRowsChangeWhileAsking) {
+
+  // The device of the fixture isn't remembered, so it's removed from the list when it's unplugged, the other device is remembered and below it.
+  TestLister *lister = new TestLister;
+  DeviceManagerTestAccess::AddLister(*device_manager_, lister);
+  Q_EMIT lister->DeviceAdded(u"other"_s);
+  QPersistentModelIndex other_index;
+  ASSERT_TRUE(WaitFor([this, &other_index]() {
+    other_index = DeviceIndex(u"other"_s);
+    return other_index.isValid();
+  }));
+  ASSERT_GT(other_index.row(), index_.row());
+  DeviceDatabaseBackend backend;
+  backend.Init(database_);
+  DeviceDatabaseBackend::Device device;
+  device.unique_id_ = u"other"_s;
+  device.friendly_name_ = u"Other"_s;
+  const int database_id = backend.AddDevice(device);
+  ASSERT_NE(-1, database_id);
+  device_manager_->GetDevice(other_index)->database_id_ = database_id;
+
+  DeviceView view;
+  view.Init(task_manager_, tagger_client_, device_manager_, nullptr);
+  const QModelIndexList view_indexes = view.model()->match(view.model()->index(0, 0), DeviceManager::Role_UniqueId, u"other"_s, 1, Qt::MatchExactly);
+  ASSERT_EQ(1, view_indexes.count());
+  view.setCurrentIndex(view_indexes.first());
+
+  QAction *forget_action = nullptr;
+  {
+    const QPoint pos = view.visualRect(view_indexes.first()).center();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
+    QContextMenuEvent e(pos, view.viewport()->mapToGlobal(pos));
+#else
+    QContextMenuEvent e(QContextMenuEvent::Mouse, pos, view.viewport()->mapToGlobal(pos));
+#endif
+    QCoreApplication::sendEvent(view.viewport(), &e);
+    QWidget *popup = QApplication::activePopupWidget();
+    ASSERT_TRUE(popup);
+    const QList<QAction*> actions = popup->actions();
+    for (QAction *action : actions) {
+      if (action->text() == u"Forget device"_s) forget_action = action;
+    }
+    popup->close();
+  }
+  ASSERT_TRUE(forget_action);
+  ASSERT_TRUE(forget_action->isEnabled());
+
+  QStringList removed_devices;
+  QObject::connect(&*device_manager_, &DeviceManager::rowsAboutToBeRemoved, &view, [this, &other_index, &removed_devices](const QModelIndex &parent, const int first, const int last) {
+    Q_UNUSED(last)
+    const QModelIndex idx = device_manager_->index(first, 0, parent);
+    if (!idx.isValid()) removed_devices << u"row which doesn't exist"_s;
+    else if (idx == index_) removed_devices << u"test"_s;
+    else if (idx == other_index) removed_devices << u"other"_s;
+    else removed_devices << u"another device"_s;
+  });
+
+  ClickWhenAsked(QMessageBox::DestructiveRole, [this]() {
+    QMetaObject::invokeMethod(&*device_manager_, "PhysicalDeviceRemoved", Qt::DirectConnection, Q_ARG(QString, u"test"_s));
+    QMetaObject::invokeMethod(&*device_manager_, "PhysicalDeviceRemoved", Qt::DirectConnection, Q_ARG(QString, u"other"_s));
+  });
+  forget_action->trigger();
+
+  EXPECT_TRUE(asked_);
+  EXPECT_EQ(QStringList() << u"test"_s << u"other"_s, removed_devices);
+  EXPECT_FALSE(other_index.isValid());
+  EXPECT_FALSE(DeviceIndex(u"other"_s).isValid());
+  EXPECT_TRUE(view.model()->match(view.model()->index(0, 0), DeviceManager::Role_UniqueId, u"other"_s, 1, Qt::MatchExactly).isEmpty());
 
 }
 

@@ -892,7 +892,7 @@ void DeviceManager::DeviceCloseFinished(const QString &id) {
 
   // When the device was connected again while it was reported, it was added to the database again, and it's kept.
   if (forget && device_info->database_id_ == -1 && !device_info->device_) {
-    RemoveForgottenDevice(device_info, persistent_idx);
+    RemoveForgottenDevice(device_info);
   }
 
 }
@@ -985,7 +985,7 @@ void DeviceManager::Forget(const QModelIndex &idx) {
   }
   else {
     RemoveFromDB(device_info);
-    RemoveForgottenDevice(device_info, idx);
+    RemoveForgottenDevice(device_info);
   }
 
 }
@@ -1013,7 +1013,10 @@ void DeviceManager::RemoveFromDB(DeviceInfo *device_info, const SharedPtr<Connec
 }
 
 // Removes a device which was removed from the database from the list when it's not attached, otherwise sets the name and icon back to the ones from the lister.
-void DeviceManager::RemoveForgottenDevice(DeviceInfo *device_info, const QModelIndex &idx) {
+void DeviceManager::RemoveForgottenDevice(DeviceInfo *device_info) {
+
+  const QModelIndex idx = ItemToIndex(device_info);
+  if (!idx.isValid()) return;
 
   if (!device_info->BestBackend() || !device_info->BestBackend()->lister_) {  // It's not attached any more so remove it from the list
     beginRemoveRows(ItemToIndex(root_), idx.row(), idx.row());
