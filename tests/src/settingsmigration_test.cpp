@@ -27,6 +27,7 @@
 #include "core/settings.h"
 #include "core/song.h"
 #include "core/settingsmigration.h"
+#include "constants/acoustidsettings.h"
 #include "constants/albumcoverexportsettings.h"
 #include "constants/appearancesettings.h"
 #include "constants/backendsettings.h"
@@ -144,6 +145,8 @@ const SettingsKey kKeysReadByCode[] = {
   {SubsonicSettings::kSettingsGroup, SubsonicSettings::kDownloadAlbumCovers},
   {SubsonicSettings::kSettingsGroup, SubsonicSettings::kServerSideScrobbling},
   {SubsonicSettings::kSettingsGroup, SubsonicSettings::kAuthMethod},
+  {AcoustidSettings::kSettingsGroup, AcoustidSettings::kUseCustomAppApiKey},
+  {AcoustidSettings::kSettingsGroup, AcoustidSettings::kAppApiKey},
 };
 
 QString Key(const char *group, const char *key) {

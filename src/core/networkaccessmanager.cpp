@@ -249,18 +249,21 @@ bool NetworkAccessManager::IsRedirectToSameServer(const QUrl &url, const QUrl &r
 }
 
 // For replies to requests which use QNetworkRequest::UserVerifiedRedirectPolicy, only redirects to the same server are followed, others are aborted.
-void NetworkAccessManager::HandleRedirects(QNetworkReply *reply) {
+// A caller which sent values that must not be logged can pass a function to redact them from the URLs in the log and from the server named in the error.
+void NetworkAccessManager::HandleRedirects(QNetworkReply *reply, const std::function<QString(const QString&)> &redact) {
 
-  QObject::connect(reply, &QNetworkReply::redirected, reply, [reply](const QUrl &redirect_url) {
+  QObject::connect(reply, &QNetworkReply::redirected, reply, [reply, redact](const QUrl &redirect_url) {
     // Compare with the URL of the request, reply->url() is already the redirect URL here, the request URL is not changed by redirects.
     const QUrl url = reply->request().url();
     if (IsRedirectToSameServer(url, redirect_url)) {
       Q_EMIT reply->redirectAllowed();
     }
     else {
-      qLog(Error) << "Not following redirect from" << Utilities::UrlForLog(url) << "to another server" << Utilities::UrlForLog(redirect_url);
+      const QString url_for_log = Utilities::UrlForLog(url);
+      const QString redirect_url_for_log = Utilities::UrlForLog(redirect_url);
+      qLog(Error) << "Not following redirect from" << (redact ? redact(url_for_log) : url_for_log) << "to another server" << (redact ? redact(redirect_url_for_log) : redirect_url_for_log);
       // The request fails with an operation canceled error, keep the reason to report it.
-      reply->setProperty(kRedirectRefusedProperty, redirect_url.host());
+      reply->setProperty(kRedirectRefusedProperty, redact ? redact(redirect_url.host()) : redirect_url.host());
       reply->abort();
     }
   });
