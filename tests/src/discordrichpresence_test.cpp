@@ -225,6 +225,13 @@ class DiscordRichPresenceTest : public ::testing::Test {
     return true;
   }
 
+  // The position is compared with the time elapsed, at an interval while playing.
+  bool CheckPosition() {
+    if (!rich_presence_->timer_check_position_->isActive()) return false;
+    rich_presence_->CheckPosition();
+    return true;
+  }
+
   // The time elapsed shown in Discord, it can be a second more when the clock passed to the next second meanwhile.
   qint64 ElapsedSeconds() const {
     return QDateTime::currentSecsSinceEpoch() - (rich_presence_->activity_.start_timestamp - rich_presence_->activity_.seek_secs);
@@ -649,5 +656,57 @@ TEST_F(DiscordRichPresenceTest, RadioPlayedAgainWhileDisabledStartsAtZero) {
   SetEnabled(true);
   DiscordReady();
   EXPECT_NEAR(10, ElapsedSeconds(), 1);
+
+}
+
+// Regression test: when the computer was suspended while playing, the time it was suspended was counted until the next song, pause or seek.
+TEST_F(DiscordRichPresenceTest, TimeElapsedIsCorrectedAfterSuspend) {
+
+  const Song song = MakeSong(u"Title"_s, u"file:///music/song.flac"_s);
+  CurrentSongChanged(song);
+  EngineStateChanged(EngineBase::State::Playing);
+  Play(60);
+  discord_rpc_->presences.clear();
+
+  // The time is right, or differs by less than a few seconds, so nothing is sent.
+  ASSERT_TRUE(CheckPosition());
+  Elapse(1);
+  ASSERT_TRUE(CheckPosition());
+  EXPECT_TRUE(discord_rpc_->presences.isEmpty());
+
+  Elapse(3600);
+  ASSERT_TRUE(CheckPosition());
+  ASSERT_EQ(1, discord_rpc_->presences.count());
+  EXPECT_NEAR(60, ElapsedSeconds(), 1);
+  EXPECT_NEAR(60, QDateTime::currentSecsSinceEpoch() - discord_rpc_->presences.last().start_timestamp, 1);
+
+  // It's only checked while playing.
+  EngineStateChanged(EngineBase::State::Paused);
+  EXPECT_FALSE(CheckPosition());
+
+}
+
+// The position of a radio stream is not the position in the song, and the position of the previous song is not used while the next song is loading.
+TEST_F(DiscordRichPresenceTest, TimeElapsedIsNotCorrectedForRadioOrWhileLoading) {
+
+  CurrentSongChanged(MakeSong(u"Title"_s, u"file:///music/song.flac"_s));
+  EngineStateChanged(EngineBase::State::Playing);
+  Play(60);
+  CurrentSongChangedBeforeLoading(MakeSong(u"Title"_s, u"tidal:1"_s));
+  discord_rpc_->presences.clear();
+  ASSERT_TRUE(CheckPosition());
+  EXPECT_TRUE(discord_rpc_->presences.isEmpty());
+  EXPECT_NEAR(0, ElapsedSeconds(), 1);
+
+  engine_->length_nanosec_ = 0;
+  Song stream = MakeSong(u"Title"_s, u"http://radio.example/stream"_s);
+  stream.set_source(Song::Source::Stream);
+  stream.set_length_nanosec(0);
+  CurrentSongChanged(stream);
+  engine_->position_nanosec_ = 3600 * kNsecPerSec;
+  discord_rpc_->presences.clear();
+  ASSERT_TRUE(CheckPosition());
+  EXPECT_TRUE(discord_rpc_->presences.isEmpty());
+  EXPECT_NEAR(0, ElapsedSeconds(), 1);
 
 }

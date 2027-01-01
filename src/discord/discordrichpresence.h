@@ -59,6 +59,7 @@ class DiscordRichPresence : public QObject {
   void CurrentSongMetadataChanged(const Song &song);
   void Seeked(const qint64 seek_microseconds);
   void ResyncPosition();
+  void CheckPosition();
 
  private:
   void SendPresenceUpdate();
@@ -83,6 +84,7 @@ class DiscordRichPresence : public QObject {
   };
   Activity activity_;
   QTimer *timer_resync_position_;
+  QTimer *timer_check_position_;
   bool seeked_to_beginning_;
   bool stopped_;
   DiscordRPC *discord_rpc_;

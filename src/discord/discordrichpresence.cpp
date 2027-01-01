@@ -18,6 +18,7 @@
  */
 
 #include <algorithm>
+#include <cstdlib>
 
 #include <QByteArray>
 #include <QString>
@@ -42,6 +43,8 @@ constexpr char kDiscordApplicationId[] = "1352351827206733974";
 constexpr char kStrawberryIconResourceName[] = "embedded_cover";
 constexpr char kStrawberryIconDescription[] = "Strawberry Music Player";
 constexpr int kResyncPositionDelayMs = 1000;
+constexpr int kCheckPositionIntervalMs = 10000;
+constexpr qint64 kMaxPositionDifferenceSecs = 3;
 }  // namespace
 
 DiscordRichPresence::DiscordRichPresence(const SharedPtr<Player> player, const SharedPtr<PlaylistManager> playlist_manager, QObject *parent)
@@ -49,6 +52,7 @@ DiscordRichPresence::DiscordRichPresence(const SharedPtr<Player> player, const S
       player_(player),
       playlist_manager_(playlist_manager),
       timer_resync_position_(new QTimer(this)),
+      timer_check_position_(new QTimer(this)),
       seeked_to_beginning_(false),
       stopped_(true),
       discord_rpc_(nullptr),
@@ -62,6 +66,9 @@ DiscordRichPresence::DiscordRichPresence(const SharedPtr<Player> player, const S
   timer_resync_position_->setSingleShot(true);
   timer_resync_position_->setInterval(kResyncPositionDelayMs);
   QObject::connect(timer_resync_position_, &QTimer::timeout, this, &DiscordRichPresence::ResyncPosition);
+
+  timer_check_position_->setInterval(kCheckPositionIntervalMs);
+  QObject::connect(timer_check_position_, &QTimer::timeout, this, &DiscordRichPresence::CheckPosition);
 
   ReloadSettings();
 
@@ -94,6 +101,7 @@ void DiscordRichPresence::ReloadSettings() {
     discord_rpc_->Initialize();
   }
   else if (!enabled && discord_rpc_) {
+    timer_check_position_->stop();
     discord_rpc_->ClearPresence();
     discord_rpc_->Shutdown();
     delete discord_rpc_;
@@ -146,9 +154,11 @@ void DiscordRichPresence::EngineStateChanged(const EngineBase::State state) {
   if (!discord_rpc_) return;
 
   if (state == EngineBase::State::Playing) {
+    timer_check_position_->start();
     SendPresenceUpdate();
   }
   else {
+    timer_check_position_->stop();
     discord_rpc_->ClearPresence();
   }
 
@@ -246,6 +256,11 @@ void DiscordRichPresence::SetTimestamp(const qint64 seconds) {
   activity_.start_timestamp = QDateTime::currentSecsSinceEpoch();
   activity_.seek_secs = seconds;
 
+  // The engine can seek or load the song a while later, so the position is not checked right after it was set.
+  if (timer_check_position_->isActive()) {
+    timer_check_position_->start();
+  }
+
 }
 
 void DiscordRichPresence::Seeked(const qint64 seek_microseconds) {
@@ -280,6 +295,23 @@ void DiscordRichPresence::ResyncPosition() {
   if (activity_.length_secs <= 0 && EngineLengthSecs() <= 0) return;
 
   SetTimestamp(player_->engine()->position_nanosec() / kNsecPerSec);
+  SendPresenceUpdate();
+
+}
+
+// Discord counts the time from the start time, so it's wrong when playback stopped without a new state, like when the computer was suspended, or while buffering.
+// The position of a radio stream is the position in the whole stream, and while a song is loading the engine still has the previous song.
+void DiscordRichPresence::CheckPosition() {
+
+  if (!discord_rpc_ || player_->engine()->state() != EngineBase::State::Playing) return;
+  if (player_->is_current_track_loading() || player_->engine()->media_url() != activity_.url) return;
+  if (activity_.is_radio && EngineLengthSecs() <= 0) return;
+
+  const qint64 position_secs = player_->engine()->position_nanosec() / kNsecPerSec;
+  const qint64 elapsed_secs = QDateTime::currentSecsSinceEpoch() - activity_.start_timestamp + activity_.seek_secs;
+  if (std::abs(elapsed_secs - position_secs) < kMaxPositionDifferenceSecs) return;
+
+  SetTimestamp(position_secs);
   SendPresenceUpdate();
 
 }
