@@ -273,6 +273,33 @@ TEST_F(HtmlLyricsProviderTest, SongLyricsComUrlHasNoOuterHyphens) {
 
 }
 
+// Regression test: the sites have different URLs for a slash, and both were wrong.
+TEST_F(HtmlLyricsProviderTest, SlashInUrl) {
+
+  const SharedPtr<FakeNetworkAccessManager> network = make_shared<FakeNetworkAccessManager>();
+  SongLyricsComLyricsProvider songlyrics_provider(network);
+  Search(&songlyrics_provider, u"AC/DC"_s, u"Numb / Encore"_s);
+  LetrasLyricsProvider letras_provider(network);
+  Search(&letras_provider, u"AC/DC"_s, u"Numb / Encore"_s);
+  Search(&letras_provider, u"AC/DC"_s, u"Numb/Encore"_s);
+  EXPECT_EQ(QStringList() << u"/acdc/numb-encore-lyrics/"_s << u"/ac-dc/numb-encore/"_s << u"/ac-dc/numb-encore/"_s, network->paths);
+
+}
+
+// The title on the page can have spaces around the slash.
+TEST_F(HtmlLyricsProviderTest, SlashInText) {
+
+  EXPECT_TRUE(LyricsProvider::TitleMatches(u"Numb/Encore"_s, u"Numb / Encore (feat. Jay-Z)"_s));
+  EXPECT_TRUE(LyricsProvider::TextMatches(u"Numb / Encore"_s, u"Numb Encore"_s));
+  EXPECT_TRUE(LyricsProvider::TextMatches(u"AC/DC"_s, u"ACDC"_s));
+  EXPECT_TRUE(LyricsProvider::TextMatches(u"AC/DC"_s, u"AC-DC"_s));
+  EXPECT_TRUE(LyricsProvider::TextMatches(u"/"_s, u"/"_s));
+  EXPECT_FALSE(LyricsProvider::TextMatches(u"/"_s, u"AC/DC"_s));
+  EXPECT_FALSE(LyricsProvider::TextMatches(u"AC/DC"_s, u"/"_s));
+  EXPECT_FALSE(LyricsProvider::TextMatches(u"Numb/Encore"_s, u"Numb"_s));
+
+}
+
 // Letras can return the page of a different track for the whole title.
 TEST_F(HtmlLyricsProviderTest, LetrasSearchIsRepeatedWithShortTitle) {
 

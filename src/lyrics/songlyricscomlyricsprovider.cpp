@@ -45,6 +45,7 @@ QUrl SongLyricsComLyricsProvider::Url(const LyricsSearchRequest &request) {
 }
 
 // The URL has hyphens instead of apostrophes, but not at the start or end, like "don-t-stop-believin" for "Don't Stop Believin'".
+// Other punctuation is left out, like "acdc" for "AC/DC".
 QString SongLyricsComLyricsProvider::StringFixup(QString text) {
 
   static const QRegularExpression regex_illegal_characters(u"[^\\w0-9\\- ]"_s);
@@ -52,8 +53,7 @@ QString SongLyricsComLyricsProvider::StringFixup(QString text) {
   static const QRegularExpression regex_multiple_dashes(u"(-)\\1+"_s);
   static const QRegularExpression regex_outer_dashes(u"^-|-$"_s);
 
-  return text.replace(u'/', u'-')
-             .replace(u'\'', u'-')
+  return text.replace(u'\'', u'-')
              .remove(regex_illegal_characters)
              .replace(regex_multiple_whitespaces, u" "_s)
              .simplified()

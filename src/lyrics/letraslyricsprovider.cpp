@@ -55,9 +55,10 @@ constexpr char kAcceptLanguage[] = "en-US,en;q=0.5";
 LetrasLyricsProvider::LetrasLyricsProvider(const SharedPtr<NetworkAccessManager> network, QObject *parent)
     : HtmlLyricsProvider(u"letras.mus.br"_s, true, QLatin1String(kStartTag), QLatin1String(kEndTag), QLatin1String(kLyricsStart), false, network, parent) {}
 
+// The URL has a hyphen instead of a slash, like "ac-dc" for "AC/DC".
 QUrl LetrasLyricsProvider::Url(const LyricsSearchRequest &request) {
 
-  return QUrl(QLatin1String(kUrl) + TextSlug(request.artist) + u'/' + TextSlug(request.title) + u'/');
+  return QUrl(QLatin1String(kUrl) + TextSlug(QString(request.artist).replace(u'/', u' ')) + u'/' + TextSlug(QString(request.title).replace(u'/', u' ')) + u'/');
 
 }
 

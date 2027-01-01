@@ -80,13 +80,17 @@ void LyricsProvider::AddSearchReply(const int id, QNetworkReply *reply) {
 }
 
 // Returns true when the texts are the same without accents and punctuation, like "Don't" and "Don’t", or with "&" instead of "and".
+// A slash can be left out or be between words, so "AC/DC" is the same as "ACDC", and "Numb/Encore" the same as "Numb / Encore".
 // Without letters or digits, like "???", the texts must be the same.
 bool LyricsProvider::TextMatches(const QString &a, const QString &b) {
 
-  const QString slug = TextSlug(QString(a).replace(u'&', " and "_L1));
+  const QString text_a = QString(a).replace(u'&', " and "_L1);
+  const QString text_b = QString(b).replace(u'&', " and "_L1);
+
+  const QString slug = TextSlug(text_a);
   if (slug.isEmpty()) return a.trimmed().compare(b.trimmed(), Qt::CaseInsensitive) == 0;
 
-  return slug == TextSlug(QString(b).replace(u'&', " and "_L1));
+  return slug == TextSlug(text_b) || TextSlug(QString(text_a).replace(u'/', u' ')) == TextSlug(QString(text_b).replace(u'/', u' '));
 
 }
 
