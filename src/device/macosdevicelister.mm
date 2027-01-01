@@ -25,6 +25,8 @@
 #  include <libmtp.h>
 #endif
 
+#include <optional>
+
 #include <AvailabilityMacros.h>
 #include <CoreFoundation/CFRunLoop.h>
 #include <DiskArbitration/DiskArbitration.h>
@@ -380,13 +382,14 @@ QString FindDeviceProperty(const QString &bsd_name, CFStringRef property) {
 }  // namespace
 
 #ifdef HAVE_MTP
-quint64 MacOsDeviceLister::GetFreeSpace(const QUrl &url) {
+// Returns nothing when the device could not be opened.
+std::optional<quint64> MacOsDeviceLister::GetFreeSpace(const QUrl &url) {
 
   QMutexLocker l(&libmtp_mutex_);
   MtpConnection connection(url);
   if (!connection.is_valid()) {
     qLog(Warning) << "Error connecting to MTP device, couldn't get device free space";
-    return -1;
+    return std::nullopt;
   }
   LIBMTP_devicestorage_t *storage = connection.device()->storage;
   quint64 free_bytes = 0;
@@ -399,13 +402,14 @@ quint64 MacOsDeviceLister::GetFreeSpace(const QUrl &url) {
 
 }
 
-quint64 MacOsDeviceLister::GetCapacity(const QUrl &url) {
+// Returns nothing when the device could not be opened.
+std::optional<quint64> MacOsDeviceLister::GetCapacity(const QUrl &url) {
 
   QMutexLocker l(&libmtp_mutex_);
   MtpConnection connection(url);
   if (!connection.is_valid()) {
     qLog(Warning) << "Error connecting to MTP device, couldn't get device capacity";
-    return -1;
+    return std::nullopt;
   }
   LIBMTP_devicestorage_t *storage = connection.device()->storage;
   quint64 capacity_bytes = 0;
@@ -750,8 +754,8 @@ void MacOsDeviceLister::FoundMTPDevice(const MTPDevice &device, const QString &s
 
   // The capacity and free space are read without holding devices_mutex_, since libmtp is slow and has its own mutex.
   const QList<QUrl> urls = MakeDeviceUrls(serial);
-  const quint64 capacity = GetCapacity(urls[0]);
-  const quint64 free_space = GetFreeSpace(urls[0]);
+  const quint64 capacity = GetCapacity(urls[0]).value_or(0);
+  const quint64 free_space = GetFreeSpace(urls[0]).value_or(0);
 
   {
     QMutexLocker l(&devices_mutex_);
@@ -1063,11 +1067,11 @@ void MacOsDeviceLister::UpdateDeviceFreeSpace(const QString &serial) {
     }
     if (known_device) {
       const QList<QUrl> urls = MakeDeviceUrls(serial);
-      const quint64 free_space = GetFreeSpace(urls[0]);
+      const std::optional<quint64> free_space = GetFreeSpace(urls[0]);
       QMutexLocker l(&devices_mutex_);
       QMap<QString, MTPDevice>::iterator it = mtp_devices_.find(serial);
-      if (it != mtp_devices_.end()) {
-        it->free_space = free_space;
+      if (free_space && it != mtp_devices_.end()) {
+        it->free_space = *free_space;
       }
     }
   }

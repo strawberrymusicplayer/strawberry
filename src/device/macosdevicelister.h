@@ -29,6 +29,7 @@
 #include <IOKit/IOKitLib.h>
 
 #include <atomic>
+#include <optional>
 
 #include <QtGlobal>
 #include <QObject>
@@ -99,8 +100,8 @@ class MacOsDeviceLister : public DeviceLister {
 #ifdef HAVE_MTP
   void FoundMTPDevice(const MTPDevice &mtp_device, const QString &serial);
   void RemovedMTPDevice(const QString &serial);
-  quint64 GetFreeSpace(const QUrl &url);
-  quint64 GetCapacity(const QUrl &url);
+  std::optional<quint64> GetFreeSpace(const QUrl &url);
+  std::optional<quint64> GetCapacity(const QUrl &url);
 #endif  // HAVE_MTP
 
   bool IsCDDevice(const QString &serial) const;
