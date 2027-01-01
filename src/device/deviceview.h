@@ -120,6 +120,7 @@ class DeviceView : public AutoExpandingTreeView {
   QModelIndex MapToDevice(const QModelIndex &merged_model_index) const;
   QModelIndex MapToCollection(const QModelIndex &merged_model_index) const;
   QModelIndex FindParentDevice(const QModelIndex &merged_model_index) const;
+  bool CanDeleteSelectedSongs() const;
   SongList GetSelectedSongs() const;
   StorageSongsList GetSelectedSongsByStorage() const;
 

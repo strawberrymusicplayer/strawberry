@@ -22,6 +22,7 @@
 #include <atomic>
 #include <memory>
 #include <functional>
+#include <optional>
 
 #include "gtest_include.h"
 
@@ -37,6 +38,7 @@
 #include <QEventLoop>
 #include <QMessageBox>
 #include <QModelIndex>
+#include <QModelIndexList>
 #include <QMutexLocker>
 #include <QMutex>
 #include <QAbstractButton>
@@ -46,6 +48,7 @@
 #include <QPoint>
 #include <QPointer>
 #include <QFutureWatcher>
+#include <QItemSelectionModel>
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QThreadPool>
@@ -185,7 +188,11 @@ class TestDevice : public ConnectedDevice {
     return true;
   }
 
+  bool CanDeleteSongs() const override { return can_delete_songs; }
+
   SharedPtr<CollectionBackend> backend() const { return collection_backend_; }
+
+  bool can_delete_songs = true;
 };
 
 class DeviceManagerTest : public ::testing::Test {
@@ -1405,6 +1412,73 @@ TEST_F(DeviceManagerTest, ConnectedDeviceIsExpandedInView) {
 
   EXPECT_TRUE(view.isExpanded(test_index));
   EXPECT_FALSE(view.isExpanded(other_index));
+
+}
+
+// Regression test: deleting songs on a CD was offered, and failed for each song.
+TEST_F(DeviceManagerTest, DeleteIsDisabledForSongsWhichCannotBeDeleted) {
+
+  TestLister *lister = new TestLister;
+  DeviceManagerTestAccess::AddLister(*device_manager_, lister);
+  Q_EMIT lister->DeviceAdded(u"other"_s);
+  const QPersistentModelIndex other_index = DeviceIndex(u"other"_s);
+  ASSERT_TRUE(other_index.isValid());
+
+  DeviceView view;
+  view.Init(task_manager_, tagger_client_, device_manager_, nullptr);
+
+  const SharedPtr<TestDevice> device = ConnectTestDevice();
+  ASSERT_TRUE(device);
+  const SharedPtr<TestDevice> other_device = make_shared<TestDevice>(QUrl(u"test:other"_s), lister, u"other"_s, &*device_manager_, task_manager_, database_, tagger_client_, albumcover_loader_, 1, false);
+  other_device->can_delete_songs = false;
+  device_manager_->GetDevice(other_index)->device_ = other_device;
+
+  // Adds a song to the device, and returns its artist in the view.
+  const auto add_song = [this, &view](const SharedPtr<TestDevice> &connected_device, const QModelIndex &device_index) {
+    Q_EMIT device_manager_->DeviceConnected(device_index);
+    Song song(Song::Source::Device);
+    song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+    song.set_id(1);
+    song.set_url(QUrl(u"test:song"_s));
+    connected_device->collection_model()->AddReAddOrUpdate(SongList() << song);
+    const QPersistentModelIndex view_index(view.model()->match(view.model()->index(0, 0), DeviceManager::Role_UniqueId, connected_device->unique_id(), 1, Qt::MatchExactly).value(0));
+    QPersistentModelIndex artist_index;
+    EXPECT_TRUE(WaitFor([&view, &view_index, &artist_index]() {
+      artist_index = view.model()->match(view.model()->index(0, 0, view_index), Qt::DisplayRole, u"Artist"_s, 1, Qt::MatchExactly).value(0);
+      return artist_index.isValid();
+    }));
+    return artist_index;
+  };
+  const QPersistentModelIndex song_index = add_song(device, index_);
+  const QPersistentModelIndex other_song_index = add_song(other_device, other_index);
+
+  const auto delete_enabled = [&view](const QModelIndexList &selected_indexes) {
+    view.setCurrentIndex(selected_indexes.first());
+    for (const QModelIndex &selected_index : selected_indexes) {
+      view.selectionModel()->select(selected_index, QItemSelectionModel::Select);
+    }
+    const QPoint pos = view.visualRect(selected_indexes.first()).center();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
+    QContextMenuEvent e(pos, view.viewport()->mapToGlobal(pos));
+#else
+    QContextMenuEvent e(QContextMenuEvent::Mouse, pos, view.viewport()->mapToGlobal(pos));
+#endif
+    QCoreApplication::sendEvent(view.viewport(), &e);
+    QWidget *popup = QApplication::activePopupWidget();
+    if (!popup) return std::optional<bool>();
+    std::optional<bool> enabled;
+    const QList<QAction*> actions = popup->actions();
+    for (const QAction *action : actions) {
+      if (action->text() == u"Delete from device..."_s) enabled = action->isEnabled();
+    }
+    popup->close();
+    return enabled;
+  };
+
+  EXPECT_EQ(std::optional<bool>(true), delete_enabled(QModelIndexList() << song_index));
+  EXPECT_EQ(std::optional<bool>(false), delete_enabled(QModelIndexList() << other_song_index));
+  EXPECT_EQ(std::optional<bool>(false), delete_enabled(QModelIndexList() << song_index << other_song_index));
+  EXPECT_EQ(std::optional<bool>(true), delete_enabled(QModelIndexList() << song_index));
 
 }
 

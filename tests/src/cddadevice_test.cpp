@@ -129,4 +129,8 @@ TEST_F(CDDADeviceTest, TagErrorIsNotReportedWhenSongsAreLoaded) {
 
 }
 
+TEST_F(CDDADeviceTest, SongsCannotBeDeleted) {
+  EXPECT_FALSE(device_->CanDeleteSongs());
+}
+
 }  // namespace

@@ -282,6 +282,7 @@ void DeviceView::contextMenuEvent(QContextMenuEvent *e) {
     }
 
     organize_action_->setEnabled(is_filesystem_device);
+    delete_action_->setEnabled(CanDeleteSelectedSongs());
 
     collection_menu_->popup(e->globalPos());
   }
@@ -301,6 +302,19 @@ QModelIndex DeviceView::FindParentDevice(const QModelIndex &merged_model_index) 
   QModelIndex idx = merged_model_->FindSourceParent(merged_model_index);
   if (idx.model() != sort_model_) return QModelIndex();
   return sort_model_->mapToSource(idx);
+
+}
+
+// The selection can contain songs of more than one device, and songs on a CD can't be deleted.
+bool DeviceView::CanDeleteSelectedSongs() const {
+
+  const QModelIndexList selected_indexes = selectionModel()->selectedRows();
+  for (const QModelIndex &selected_index : selected_indexes) {
+    const SharedPtr<ConnectedDevice> device = device_manager_->GetConnectedDevice(FindParentDevice(selected_index));
+    if (device && !device->CanDeleteSongs()) return false;
+  }
+
+  return true;
 
 }
 
