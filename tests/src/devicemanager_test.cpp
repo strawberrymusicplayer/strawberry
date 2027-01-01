@@ -81,6 +81,7 @@
 #include "device/devicemanager.h"
 #include "device/devicestatefiltermodel.h"
 #include "device/deviceview.h"
+#include "organize/organizedialog.h"
 #include "tagger/taggerclient.h"
 
 using std::make_shared;
@@ -209,11 +210,13 @@ class TestDevice : public ConnectedDevice {
 
   bool CanDeleteSongs() const override { return can_delete_songs; }
   QString LocalPath() const override { return local_path; }
+  bool SongsAreLocalFiles() const override { return songs_are_local_files || ConnectedDevice::SongsAreLocalFiles(); }
 
   SharedPtr<CollectionBackend> backend() const { return collection_backend_; }
 
   bool can_delete_songs = true;
   QString local_path;
+  bool songs_are_local_files = false;
 };
 
 class DeviceManagerTest : public ::testing::Test {
@@ -1714,6 +1717,75 @@ TEST_F(DeviceManagerTest, ActionsAreDisabledForSongsWhichCannotBeCopiedOrDeleted
     EXPECT_EQ(std::optional<bool>(false), action_enabled(text, QModelIndexList() << other_song_index << song_index));
     EXPECT_EQ(std::optional<bool>(true), action_enabled(text, QModelIndexList() << song_index));
   }
+
+}
+
+// Regression test: songs on an iPod could not be copied to the collection, they can only be copied, not moved, since the files are also in the database of the iPod.
+TEST_F(DeviceManagerTest, SongsOnIpodCanBeCopiedButNotMoved) {
+
+  DeviceView view;
+  view.Init(task_manager_, tagger_client_, device_manager_, nullptr);
+
+  const SharedPtr<TestDevice> device = ConnectTestDevice();
+  ASSERT_TRUE(device);
+  Q_EMIT device_manager_->DeviceConnected(index_);
+  Song song(Song::Source::Device);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_id(1);
+  song.set_url(QUrl::fromLocalFile(temp_dir_.filePath(u"song.mp3"_s)));
+  device->collection_model()->AddReAddOrUpdate(SongList() << song);
+  const QPersistentModelIndex view_index(view.model()->match(view.model()->index(0, 0), DeviceManager::Role_UniqueId, u"test"_s, 1, Qt::MatchExactly).value(0));
+  QPersistentModelIndex artist_index;
+  ASSERT_TRUE(WaitFor([&view, &view_index, &artist_index]() {
+    artist_index = view.model()->match(view.model()->index(0, 0, view_index), Qt::DisplayRole, u"Artist"_s, 1, Qt::MatchExactly).value(0);
+    return artist_index.isValid();
+  }));
+  view.setCurrentIndex(artist_index);
+
+  const auto copy_to_collection = [&view, &artist_index]() {
+    const QPoint pos = view.visualRect(artist_index).center();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
+    QContextMenuEvent e(pos, view.viewport()->mapToGlobal(pos));
+#else
+    QContextMenuEvent e(QContextMenuEvent::Mouse, pos, view.viewport()->mapToGlobal(pos));
+#endif
+    QCoreApplication::sendEvent(view.viewport(), &e);
+    QWidget *popup = QApplication::activePopupWidget();
+    if (!popup) return false;
+    bool triggered = false;
+    const QList<QAction*> actions = popup->actions();
+    for (QAction *action : actions) {
+      if (action->text() == u"Copy to collection..."_s && action->isEnabled()) {
+        action->trigger();
+        triggered = true;
+      }
+    }
+    popup->close();
+    return triggered;
+  };
+  const auto after_copying = []() -> QComboBox* {
+    const QWidgetList widgets = QApplication::topLevelWidgets();
+    for (const QWidget *widget : widgets) {
+      if (widget->isVisible() && qobject_cast<const OrganizeDialog*>(widget)) return widget->findChild<QComboBox*>(u"aftercopying"_s);
+    }
+    return nullptr;
+  };
+
+  // Like an MTP device.
+  EXPECT_FALSE(copy_to_collection());
+
+  // Like an iPod.
+  device->songs_are_local_files = true;
+  ASSERT_TRUE(copy_to_collection());
+  ASSERT_TRUE(after_copying());
+  EXPECT_FALSE(after_copying()->isEnabled());
+  EXPECT_EQ(0, after_copying()->currentIndex());
+
+  // Like a USB drive, moving is possible again.
+  device->local_path = temp_dir_.path();
+  ASSERT_TRUE(copy_to_collection());
+  ASSERT_TRUE(after_copying());
+  EXPECT_TRUE(after_copying()->isEnabled());
 
 }
 

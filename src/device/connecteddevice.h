@@ -67,6 +67,7 @@ class ConnectedDevice : public QObject, public virtual MusicStorage, public enab
   virtual bool Init() = 0;
   virtual bool IsLoading() { return false; }
   virtual bool CanDeleteSongs() const { return true; }
+  virtual bool SongsAreLocalFiles() const { return !LocalPath().isEmpty(); }
   virtual void NewConnection() {}
   virtual void ConnectAsync();
 

@@ -301,6 +301,8 @@ TEST_F(GPodDeviceTest, CopyAgainAfterDatabaseCouldNotBeWritten) {
   EXPECT_EQ(QStringList(), TitlesInCollection());
 
   EXPECT_TRUE(CopySong(u"One"_s));
+  EXPECT_TRUE(device_->SongsAreLocalFiles());
+  EXPECT_TRUE(QFile::exists(device_->backend()->FindSongsInDirectory(1).value(0).url().toLocalFile()));
   EXPECT_EQ(1, FilesOnIpod());
   EXPECT_EQ(QStringList() << u"One"_s, TitlesOnIpod());
   EXPECT_EQ(QStringList() << u"One"_s, TitlesInCollection());

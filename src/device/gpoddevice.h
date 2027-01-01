@@ -71,6 +71,7 @@ class GPodDevice : public ConnectedDevice, public virtual MusicStorage {
   bool Init() override;
   void ConnectAsync() override;
   void Close() override;
+  bool SongsAreLocalFiles() const override { return true; }
   bool IsLoading() override { return loader_; }
   QObject *Loader() { return loader_; }
 
