@@ -181,6 +181,8 @@ class DiscordRichPresenceTest : public ::testing::Test {
   }
 
   void CurrentSongChanged(const Song &song) { rich_presence_->CurrentSongChanged(song); }
+  void EngineStateChanged(const EngineBase::State state) { rich_presence_->EngineStateChanged(state); }
+  void DiscordReady() { rich_presence_->DiscordReady(); }
   void Seeked(const qint64 seconds) { rich_presence_->Seeked(seconds * 1'000'000LL); }
 
   // The song plays for the seconds.
@@ -401,5 +403,63 @@ TEST_F(DiscordRichPresenceTest, StatusDisplayTypeChangedSendsPresence) {
   // Reloading the settings without changes doesn't send it again.
   rich_presence_->ReloadSettings();
   EXPECT_EQ(1, discord_rpc_->presences.count());
+
+}
+
+// Regression test: when Discord was started while a radio stream was playing, or the stream was paused and resumed, the time elapsed was the position in the whole stream, not in the song.
+TEST_F(DiscordRichPresenceTest, RadioKeepsTimeElapsedWhenDiscordIsReadyOrResumed) {
+
+  Song stream = MakeSong(u"Title"_s, u"http://radio.example/stream"_s);
+  stream.set_source(Song::Source::Stream);
+  CurrentSongChanged(stream);
+  EngineStateChanged(EngineBase::State::Playing);
+
+  // The title changes after an hour.
+  engine_->position_nanosec_ = 3600 * kNsecPerSec;
+  stream.set_title(u"Next title"_s);
+  CurrentSongChanged(stream);
+  Play(60);
+
+  discord_rpc_->presences.clear();
+  DiscordReady();
+  EXPECT_NEAR(60, ElapsedSeconds(), 1);
+  EXPECT_EQ(1, discord_rpc_->presences.count());
+
+  EngineStateChanged(EngineBase::State::Paused);
+  EngineStateChanged(EngineBase::State::Playing);
+  EXPECT_NEAR(60, ElapsedSeconds(), 1);
+  EXPECT_EQ(2, discord_rpc_->presences.count());
+
+}
+
+// A radio stream which was stopped starts at 0:00 when it's played again, also when it has the same title.
+TEST_F(DiscordRichPresenceTest, RadioStartsAtZeroAfterStopping) {
+
+  Song stream = MakeSong(u"Title"_s, u"http://radio.example/stream"_s);
+  stream.set_source(Song::Source::Stream);
+  CurrentSongChanged(stream);
+  EngineStateChanged(EngineBase::State::Playing);
+  Play(60);
+
+  EngineStateChanged(EngineBase::State::Empty);
+  CurrentSongChanged(stream);
+  engine_->position_nanosec_ = 0;
+  EngineStateChanged(EngineBase::State::Playing);
+
+  EXPECT_NEAR(0, ElapsedSeconds(), 1);
+
+}
+
+// The position of a song which is not a radio stream is taken from the engine when it's resumed.
+TEST_F(DiscordRichPresenceTest, ResumedSongTakesPositionFromEngine) {
+
+  CurrentSongChanged(MakeSong(u"Title"_s, u"file:///music/song.flac"_s));
+  EngineStateChanged(EngineBase::State::Playing);
+  Play(60);
+  EngineStateChanged(EngineBase::State::Paused);
+  Elapse(30);
+  EngineStateChanged(EngineBase::State::Playing);
+
+  EXPECT_NEAR(60, ElapsedSeconds(), 1);
 
 }

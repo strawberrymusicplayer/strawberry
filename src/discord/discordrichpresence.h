@@ -68,8 +68,9 @@ class DiscordRichPresence : public QObject {
 
   class Activity {
    public:
-    explicit Activity() : beginning_nanosec(0), start_timestamp(0), length_secs(0), seek_secs(0) {}
+    explicit Activity() : is_radio(false), beginning_nanosec(0), start_timestamp(0), length_secs(0), seek_secs(0) {}
     QUrl url;
+    bool is_radio;
     qint64 beginning_nanosec;
     QString title;
     QString artist;
@@ -81,6 +82,7 @@ class DiscordRichPresence : public QObject {
   Activity activity_;
   QTimer *timer_resync_position_;
   bool seeked_to_beginning_;
+  bool stopped_;
   DiscordRPC *discord_rpc_;
   int status_display_type_;
 };

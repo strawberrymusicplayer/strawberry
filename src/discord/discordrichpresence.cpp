@@ -48,6 +48,7 @@ DiscordRichPresence::DiscordRichPresence(const SharedPtr<Player> player, const S
       playlist_manager_(playlist_manager),
       timer_resync_position_(new QTimer(this)),
       seeked_to_beginning_(false),
+      stopped_(true),
       discord_rpc_(nullptr),
       status_display_type_(0) {
 
@@ -110,12 +111,23 @@ void DiscordRichPresence::DiscordReady() {
 
 }
 
+// The engine's position of a radio stream is the position in the whole stream, not in the song, so the time the song started is kept, unless the stream was stopped.
+// So the state is also handled while disabled, the presence is sent with that time when it's enabled, or Discord is started later.
 void DiscordRichPresence::EngineStateChanged(const EngineBase::State state) {
+
+  if (state == EngineBase::State::Playing) {
+    if (!activity_.is_radio || stopped_) {
+      SetTimestamp(player_->engine()->position_nanosec() / kNsecPerSec);
+    }
+    stopped_ = false;
+  }
+  else if (state != EngineBase::State::Paused) {
+    stopped_ = true;
+  }
 
   if (!discord_rpc_) return;
 
   if (state == EngineBase::State::Playing) {
-    SetTimestamp(player_->engine()->position_nanosec() / kNsecPerSec);
     SendPresenceUpdate();
   }
   else {
@@ -141,6 +153,7 @@ void DiscordRichPresence::CurrentSongChanged(const Song &song) {
   }
   seeked_to_beginning_ = false;
   activity_.url = song.url();
+  activity_.is_radio = song.is_radio();
   activity_.beginning_nanosec = song.beginning_nanosec();
   activity_.length_secs = song.length_nanosec() / kNsecPerSec;
   activity_.title = song.PrettyTitle();
