@@ -233,6 +233,35 @@ TEST(GeniusLyricsProviderCancelTest, AllRequestsAreAborted) {
 
 }
 
+// Without lyrics, the search is repeated with the short title, but not when it was canceled while the page was parsed.
+TEST(HtmlLyricsProviderCancelTest, CanceledWhileParsing) {
+
+  const SharedPtr<ControlledNetworkAccessManager> network = make_shared<ControlledNetworkAccessManager>();
+  AzLyricsComLyricsProvider provider(network);
+  QSignalSpy spy(&provider, &LyricsProvider::SearchFinished);
+
+  LyricsSearchRequest request = Request();
+  request.title = u"Title (Live)"_s;
+  ASSERT_TRUE(provider.StartSearchAsync(1, request));
+  ASSERT_TRUE(network->WaitForRequests(1));
+  network->FinishReply(0, "<html></html>");
+  provider.CancelSearch(1);
+
+  QTest::qWait(200);
+  EXPECT_EQ(1, network->replies.count());
+  EXPECT_EQ(0, spy.count());
+
+  // Canceled while getting the page for the short title.
+  ASSERT_TRUE(provider.StartSearchAsync(2, request));
+  ASSERT_TRUE(network->WaitForRequests(2));
+  network->FinishReply(1, "<html></html>");
+  ASSERT_TRUE(network->WaitForRequests(3));
+  provider.CancelSearch(2);
+  EXPECT_EQ(1, network->aborted);
+  EXPECT_EQ(0, spy.count());
+
+}
+
 // Skipping to another song clears the searches.
 TEST(LyricsFetcherCancelTest, ClearAbortsRequests) {
 

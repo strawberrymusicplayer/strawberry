@@ -514,34 +514,9 @@ void GeniusLyricsProvider::EndSearch(const int id, const LyricsSearchRequest &re
 
 }
 
-// Returns the text to search for, without guest artists, and without qualifiers after the title like " (Live)" or " - Remastered 2015", since Genius often doesn't find the song with them.
-// The number of a part like " (Part 2)" is kept, since the other parts are different songs.
+// Returns the text to search for, Genius often doesn't find the song with guest artists or qualifiers after the title.
 QString GeniusLyricsProvider::SearchText(const QString &artist, const QString &title) {
-
-  static const QRegularExpression regex_part(u"\\b(?:part|pt\\.?)\\s*(?:[0-9]+|[ivx]+)\\b"_s, QRegularExpression::CaseInsensitiveOption);
-
-  QString search_title = RemoveGuestArtists(title).trimmed();
-  while (true) {
-    QString short_title = search_title;
-    if (!RemoveTrailingQualifier(short_title)) {
-      short_title = search_title.left(std::max<qsizetype>(search_title.lastIndexOf(" - "_L1), 0)).trimmed();
-    }
-    if (short_title.isEmpty() || search_title.mid(short_title.size()).contains(regex_part)) break;
-    search_title = short_title;
-  }
-
-  return RemoveGuestArtists(artist) + u' ' + search_title;
-
-}
-
-// Removes guest artists and everything after them, like " feat. Other" or " (feat. Other)".
-QString GeniusLyricsProvider::RemoveGuestArtists(const QString &text) {
-
-  static const QRegularExpression regex_guest_artists(u"[\\s(\\[]+(?:feat\\.?|ft\\.|featuring)\\s.*$"_s, QRegularExpression::CaseInsensitiveOption);
-
-  const QString result = QString(text).remove(regex_guest_artists);
-  return result.isEmpty() ? text : result;
-
+  return RemoveGuestArtists(artist) + u' ' + ShortTitle(title);
 }
 
 // Removes the brackets at the start of the title, like "(I Can't Get No) " in "(I Can't Get No) Satisfaction", unless the whole title is in brackets.

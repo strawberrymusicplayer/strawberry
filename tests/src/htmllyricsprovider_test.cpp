@@ -17,18 +17,32 @@
  *
  */
 
+#include <algorithm>
+#include <cstring>
+
 #include "gtest_include.h"
 
+#include <QObject>
+#include <QIODevice>
+#include <QMap>
+#include <QByteArray>
 #include <QString>
+#include <QStringList>
 #include <QRegularExpression>
 #include <QUrl>
+#include <QTimer>
+#include <QSignalSpy>
+#include <QNetworkRequest>
+#include <QNetworkReply>
 
 #include "includes/shared_ptr.h"
 #include "network/networkaccessmanager.h"
 #include "lyrics/azlyricscomlyricsprovider.h"
 #include "lyrics/elyricsnetlyricsprovider.h"
 #include "lyrics/htmllyricsprovider.h"
+#include "lyrics/letraslyricsprovider.h"
 #include "lyrics/lyricssearchrequest.h"
+#include "lyrics/lyricssearchresult.h"
 
 using namespace Qt::Literals::StringLiterals;
 using std::make_shared;
@@ -61,6 +75,66 @@ class TestProvider : public T {
     return this->Url(request).toString();
   }
 };
+
+// A finished reply with the given data, or an error, finished() is emitted from the event loop like for a real reply.
+class FakeNetworkReply : public QNetworkReply {
+ public:
+  explicit FakeNetworkReply(const QNetworkRequest &network_request, const QByteArray &data, const NetworkError network_error, QObject *parent = nullptr) : QNetworkReply(parent), data_(data), pos_(0) {
+    setRequest(network_request);
+    setUrl(network_request.url());
+    setOperation(QNetworkAccessManager::GetOperation);
+    if (network_error != QNetworkReply::NoError) setError(network_error, u"Error"_s);
+    open(QIODevice::ReadOnly | QIODevice::Unbuffered);
+    setFinished(true);
+    QTimer::singleShot(0, this, &QNetworkReply::finished);
+  }
+
+  void abort() override {}
+  qint64 bytesAvailable() const override { return data_.size() - pos_ + QNetworkReply::bytesAvailable(); }
+
+ protected:
+  qint64 readData(char *data, const qint64 maxlen) override {
+    const qint64 len = std::min(maxlen, static_cast<qint64>(data_.size()) - pos_);
+    if (len <= 0) return -1;
+    memcpy(data, data_.constData() + pos_, static_cast<size_t>(len));
+    pos_ += len;
+    return len;
+  }
+
+ private:
+  const QByteArray data_;
+  qint64 pos_;
+};
+
+// Has a page for the paths in pages, and returns the error for others.
+class FakeNetworkAccessManager : public NetworkAccessManager {
+ public:
+  QMap<QString, QByteArray> pages;
+  QNetworkReply::NetworkError network_error = QNetworkReply::ContentNotFoundError;
+  QStringList paths;
+
+ protected:
+  QNetworkReply *createRequest(const Operation op, const QNetworkRequest &network_request, QIODevice *outgoing_data) override {
+    Q_UNUSED(op)
+    Q_UNUSED(outgoing_data)
+    const QString path = network_request.url().path();
+    paths << path;
+    return new FakeNetworkReply(network_request, pages.value(path), pages.contains(path) ? QNetworkReply::NoError : network_error, this);
+  }
+};
+
+LyricsSearchResults Search(LyricsProvider *provider, const QString &artist, const QString &title) {
+
+  LyricsSearchRequest request;
+  request.artist = artist;
+  request.title = title;
+  QSignalSpy spy(provider, &LyricsProvider::SearchFinished);
+  provider->StartSearchAsync(1, request);
+  if (spy.isEmpty()) spy.wait(10000);
+  EXPECT_EQ(1, spy.count());
+  return spy.isEmpty() ? LyricsSearchResults() : spy.at(0).at(1).value<LyricsSearchResults>();
+
+}
 
 TEST_F(HtmlLyricsProviderTest, ParsesNestedTags) {
 
@@ -148,6 +222,54 @@ TEST_F(HtmlLyricsProviderTest, ElyricsUrl) {
   EXPECT_EQ(u"https://www.elyrics.net/read/r/r.e.m.-lyrics/losing-my-religion-lyrics.html"_s, provider.UrlString(u"R.E.M."_s, u"Losing My Religion"_s));
   // Must not crash.
   provider.UrlString(u" "_s, u"Title"_s);
+
+}
+
+// Regression test: titles with guest artists or qualifiers were only searched for with them, so most sites didn't have the lyrics.
+TEST_F(HtmlLyricsProviderTest, SearchIsRepeatedWithShortTitle) {
+
+  const SharedPtr<FakeNetworkAccessManager> network = make_shared<FakeNetworkAccessManager>();
+  network->pages.insert(u"/read/b/beyonce-lyrics/crazy-in-love-lyrics.html"_s, "<div id='inlyr'>Lyrics</div>");
+  network->pages.insert(u"/read/e/eurythmics-lyrics/sweet-dreams-(are-made-of-this)-lyrics.html"_s, "<div id='inlyr'>Lyrics</div>");
+  ElyricsNetLyricsProvider provider(network);
+
+  const LyricsSearchResults results = Search(&provider, u"Beyoncé feat. Jay-Z"_s, u"Crazy in Love (Live) - Remastered 2015"_s);
+  ASSERT_EQ(1, results.count());
+  EXPECT_EQ(u"Lyrics"_s, results.first().lyrics);
+  EXPECT_EQ(2, network->paths.count());
+
+  // The page for the whole title is used when there is one.
+  network->paths.clear();
+  EXPECT_EQ(1, Search(&provider, u"Eurythmics"_s, u"Sweet Dreams (Are Made of This)"_s).count());
+  EXPECT_EQ(1, network->paths.count());
+
+  // The search is only repeated once, and only when the address is different.
+  network->paths.clear();
+  EXPECT_TRUE(Search(&provider, u"Artist"_s, u"Unknown (Live)"_s).isEmpty());
+  EXPECT_EQ(2, network->paths.count());
+  network->paths.clear();
+  EXPECT_TRUE(Search(&provider, u"Artist"_s, u"Unknown"_s).isEmpty());
+  EXPECT_EQ(1, network->paths.count());
+
+  // The search is not repeated when the site can't be reached.
+  network->paths.clear();
+  network->network_error = QNetworkReply::ConnectionRefusedError;
+  EXPECT_TRUE(Search(&provider, u"Artist"_s, u"Unknown (Live)"_s).isEmpty());
+  EXPECT_EQ(1, network->paths.count());
+
+}
+
+// Letras can return the page of a different track for the whole title.
+TEST_F(HtmlLyricsProviderTest, LetrasSearchIsRepeatedWithShortTitle) {
+
+  const SharedPtr<FakeNetworkAccessManager> network = make_shared<FakeNetworkAccessManager>();
+  network->pages.insert(u"/artist/title-live/"_s, "{\"track_name\":\"Other\"}<div class=\"lyric-original\">Other lyrics</div>");
+  network->pages.insert(u"/artist/title/"_s, "{\"track_name\":\"Title\"}<div class=\"lyric-original\">Lyrics</div>");
+  LetrasLyricsProvider provider(network);
+
+  const LyricsSearchResults results = Search(&provider, u"Artist"_s, u"Title (Live)"_s);
+  ASSERT_EQ(1, results.count());
+  EXPECT_EQ(u"Lyrics"_s, results.first().lyrics);
 
 }
 

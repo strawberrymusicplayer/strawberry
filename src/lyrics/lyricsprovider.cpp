@@ -19,6 +19,8 @@
 
 #include "config.h"
 
+#include <algorithm>
+
 #include <QObject>
 #include <QList>
 #include <QString>
@@ -122,6 +124,36 @@ bool LyricsProvider::RemoveTrailingQualifier(QString &title) {
   }
 
   return false;
+
+}
+
+// Removes guest artists and everything after them, like " feat. Other" or " (feat. Other)".
+QString LyricsProvider::RemoveGuestArtists(const QString &text) {
+
+  static const QRegularExpression regex_guest_artists(u"[\\s(\\[]+(?:feat\\.?|ft\\.|featuring)\\s.*$"_s, QRegularExpression::CaseInsensitiveOption);
+
+  const QString result = QString(text).remove(regex_guest_artists);
+  return result.isEmpty() ? text : result;
+
+}
+
+// Returns the title without guest artists, and without qualifiers after the title like " (Live)" or " - Remastered 2015".
+// The number of a part like " (Part 2)" is kept, since the other parts are different songs.
+QString LyricsProvider::ShortTitle(const QString &title) {
+
+  static const QRegularExpression regex_part(u"\\b(?:part|pt\\.?)\\s*(?:[0-9]+|[ivx]+)\\b"_s, QRegularExpression::CaseInsensitiveOption);
+
+  QString result = RemoveGuestArtists(title).trimmed();
+  while (true) {
+    QString short_title = result;
+    if (!RemoveTrailingQualifier(short_title)) {
+      short_title = result.left(std::max<qsizetype>(result.lastIndexOf(" - "_L1), 0)).trimmed();
+    }
+    if (short_title.isEmpty() || result.mid(short_title.size()).contains(regex_part)) break;
+    result = short_title;
+  }
+
+  return result;
 
 }
 

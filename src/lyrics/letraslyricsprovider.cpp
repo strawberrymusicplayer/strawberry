@@ -63,6 +63,8 @@ QUrl LetrasLyricsProvider::Url(const LyricsSearchRequest &request) {
 
 void LetrasLyricsProvider::StartSearch(const int id, const LyricsSearchRequest &request) {
 
+  active_searches_.insert(id);
+
   const QUrl url = Url(request);
   QNetworkRequest network_request(url);
   network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
@@ -97,11 +99,12 @@ void LetrasLyricsProvider::HandleLyricsReply(QNetworkReply *reply, const int id,
     }
     if (reply->error() == QNetworkReply::ContentNotFoundError) {
       qLog(Debug) << name_ << "No lyrics for" << request.artist << request.album << request.title;
+      EndSearch(id, request);
     }
     else {
       qLog(Error) << name_ << reply->errorString() << reply->error();
+      SearchFailed(id);
     }
-    Q_EMIT SearchFinished(id);
     return;
   }
 
@@ -110,7 +113,7 @@ void LetrasLyricsProvider::HandleLyricsReply(QNetworkReply *reply, const int id,
     if (http_status_code < 200 || http_status_code > 207) {
       qLog(Error) << name_ << "Received HTTP code" << http_status_code;
       reply->readAll();  // QTBUG-135641
-      Q_EMIT SearchFinished(id);
+      SearchFailed(id);
       return;
     }
   }
@@ -118,7 +121,7 @@ void LetrasLyricsProvider::HandleLyricsReply(QNetworkReply *reply, const int id,
   const QByteArray data = reply->readAll();
   if (data.isEmpty()) {
     qLog(Error) << name_ << "Empty reply received from server.";
-    Q_EMIT SearchFinished(id);
+    SearchFailed(id);
     return;
   }
 
@@ -130,7 +133,7 @@ void LetrasLyricsProvider::HandleLyricsReply(QNetworkReply *reply, const int id,
   const QString resolved_title = PageTrackName(content);
   if (!resolved_title.isNull() && !TitleMatches(request.title, resolved_title)) {
     qLog(Debug) << name_ << "Slug resolved to a different track" << resolved_title << "for requested" << request.title;
-    Q_EMIT SearchFinished(id);
+    EndSearch(id, request);
     return;
   }
 

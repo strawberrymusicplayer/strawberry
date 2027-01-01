@@ -61,6 +61,8 @@ void HtmlLyricsProvider::StartSearch(const int id, const LyricsSearchRequest &re
     return;
   }
 
+  active_searches_.insert(id);
+
   const QUrl url = Url(request);
   QNetworkReply *reply = CreateGetRequest(url, UseFakeUserAgent());
   AddSearchReply(id, reply);
@@ -83,11 +85,12 @@ void HtmlLyricsProvider::HandleLyricsReply(QNetworkReply *reply, const int id, c
     }
     if (reply->error() == QNetworkReply::ContentNotFoundError) {
       qLog(Debug) << name_ << "No lyrics for" << request.artist << request.album << request.title;
+      EndSearch(id, request);
     }
     else {
       qLog(Error) << name_ << reply->errorString() << reply->error();
+      SearchFailed(id);
     }
-    Q_EMIT SearchFinished(id);
     return;
   }
 
@@ -96,7 +99,7 @@ void HtmlLyricsProvider::HandleLyricsReply(QNetworkReply *reply, const int id, c
     if (http_status_code < 200 || http_status_code > 207) {
       qLog(Error) << name_ << "Received HTTP code" << http_status_code;
       reply->readAll(); // QTBUG-135641
-      Q_EMIT SearchFinished(id);
+      SearchFailed(id);
       return;
     }
   }
@@ -104,7 +107,7 @@ void HtmlLyricsProvider::HandleLyricsReply(QNetworkReply *reply, const int id, c
   const QByteArray data = reply->readAll();
   if (data.isEmpty()) {
     qLog(Error) << name_ << "Empty reply received from server.";
-    Q_EMIT SearchFinished(id);
+    SearchFailed(id);
     return;
   }
 
@@ -210,6 +213,43 @@ void HtmlLyricsProvider::ParseLyricsFromHTMLFinished(QFutureWatcher<QString> *wa
     qLog(Debug) << name_ << "Got lyrics for" << request.artist << request.album << request.title;
     results << LyricsSearchResult(lyrics);
   }
+  EndSearch(id, request, results);
+
+}
+
+// Without lyrics for a song with guest artists or qualifiers after the title, the search is repeated without them, most sites only have the song without them.
+// The whole title is used first, since it can have brackets on the site too.
+void HtmlLyricsProvider::EndSearch(const int id, const LyricsSearchRequest &request, const LyricsSearchResults &results) {
+
+  // The search can be canceled while the page is parsed.
+  if (!active_searches_.contains(id)) return;
+
+  if (results.isEmpty()) {
+    LyricsSearchRequest short_request = request;
+    short_request.artist = RemoveGuestArtists(request.artist);
+    short_request.title = ShortTitle(request.title);
+    if (Url(short_request) != Url(request)) {
+      StartSearch(id, short_request);
+      return;
+    }
+  }
+
+  active_searches_.remove(id);
   Q_EMIT SearchFinished(id, results);
+
+}
+
+// Ends the search without repeating it, when the site can't be reached or returns an error.
+void HtmlLyricsProvider::SearchFailed(const int id) {
+
+  active_searches_.remove(id);
+  Q_EMIT SearchFinished(id);
+
+}
+
+void HtmlLyricsProvider::CancelSearch(const int id) {
+
+  active_searches_.remove(id);
+  LyricsProvider::CancelSearch(id);
 
 }

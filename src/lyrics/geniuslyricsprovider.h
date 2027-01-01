@@ -96,7 +96,6 @@ class GeniusLyricsProvider : public JsonLyricsProvider {
   void HandleLyricReply(QNetworkReply *reply, const int search_id, const QUrl &url);
 
  private:
-  static QString RemoveGuestArtists(const QString &text);
   static QString RemoveLeadingQualifier(const QString &title);
   static QStringList ArtistNames(const QString &artist);
 
