@@ -585,22 +585,16 @@ bool DeviceRequest(IOUSBDeviceInterface **dev,
 
 }
 
-int GetBusNumber(io_object_t o) {
+// libmtp finds the device by the bus number from libusb, which is the highest byte of the location ID.
+int GetBusNumber(io_object_t device) {
 
-  io_iterator_t it;
-  kern_return_t err = IORegistryEntryGetParentIterator(o, kIOServicePlane, &it);
-  if (err != KERN_SUCCESS) {
+  ScopedCFTypeRef<CFTypeRef> location_id(IORegistryEntryCreateCFProperty(device, CFSTR("locationID"), kCFAllocatorDefault, 0));
+  NSNumber *number = reinterpret_cast<NSNumber*>(location_id.get());
+  if (!number) {
     return -1;
   }
-  while ((o = IOIteratorNext(it))) {
-    NSObject *bus = GetPropertyForDevice(o, CFSTR("USBBusNumber"));
-    if (bus) {
-      NSNumber *bus_num = reinterpret_cast<NSNumber*>(bus);
-      return [bus_num intValue];
-    }
-  }
 
-  return -1;
+  return static_cast<int>([number unsignedIntValue] >> 24);
 
 }
 
