@@ -29,13 +29,17 @@
 #include <QStyle>
 #include <QLabel>
 #include <QTextEdit>
+#include <QTextDocument>
+#include <QAbstractTextDocumentLayout>
+#include <QTextCursor>
+#include <QTextBlock>
+#include <QTextFormat>
+#include <QScrollBar>
 
 #include "utilities/screenutils.h"
 
 #include "errordialog.h"
 #include "ui_errordialog.h"
-
-using namespace Qt::Literals::StringLiterals;
 
 ErrorDialog::ErrorDialog(QWidget *parent)
     : QDialog(parent),
@@ -72,12 +76,23 @@ void ErrorDialog::ShowDialog() {
 
 }
 
+// Only the new message is added to the text, setting all of the text again for each message is very slow when there are many messages.
 void ErrorDialog::ShowMessage(const QString &message) {
 
   if (message.isEmpty()) return;
 
-  current_messages_ << message;
-  UpdateContent();
+  const QTextDocument *document = ui_->messages->document();
+  QTextCursor cursor(ui_->messages->document());
+  cursor.movePosition(QTextCursor::End);
+  if (!document->isEmpty()) {
+    QTextBlockFormat separator_format;
+    separator_format.setProperty(QTextFormat::BlockTrailingHorizontalRulerWidth, QTextLength(QTextLength::PercentageLength, 100));
+    cursor.insertBlock(separator_format, QTextCharFormat());
+    cursor.insertBlock(QTextBlockFormat(), QTextCharFormat());
+  }
+  const QTextBlock message_block = cursor.block();
+  cursor.insertText(message);
+  ui_->messages->verticalScrollBar()->setValue(qRound(document->documentLayout()->blockBoundingRect(message_block).top()));
 
   if (QApplication::activeWindow()) {
     ShowDialog();
@@ -91,28 +106,10 @@ void ErrorDialog::ShowMessage(const QString &message) {
 // Clears the messages when the dialog is closed, this is also called when it is closed with Escape, which does not send a close event.
 void ErrorDialog::done(const int r) {
 
-  current_messages_.clear();
-  UpdateContent();
+  ui_->messages->clear();
 
   QDialog::done(r);
 
   setWindowModality(Qt::NonModal);
-
-}
-
-void ErrorDialog::UpdateContent() {
-
-  QString html;
-  for (qsizetype i = 0; i < current_messages_.size(); ++i) {
-    if (i > 0) {
-      html += "<hr/>"_L1;
-    }
-    if (i == current_messages_.size() - 1) {
-      html += "<a name=\"newest\"></a>"_L1;
-    }
-    html += current_messages_.at(i).toHtmlEscaped().replace(u'\n', "<br/>"_L1);
-  }
-  ui_->messages->setHtml(html);
-  ui_->messages->scrollToAnchor(u"newest"_s);
 
 }

@@ -28,7 +28,6 @@
 #include <QDialog>
 #include <QWidget>
 #include <QString>
-#include <QStringList>
 
 class Ui_ErrorDialog;
 
@@ -45,11 +44,7 @@ class ErrorDialog : public QDialog {
   void done(const int r) override;
 
  private:
-  void UpdateContent();
-
   Ui_ErrorDialog *ui_;
-
-  QStringList current_messages_;
 };
 
 #endif  // ERRORDIALOG_H

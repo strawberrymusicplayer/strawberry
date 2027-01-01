@@ -33,6 +33,8 @@
 #include <QTextEdit>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QTextBlock>
+#include <QTextFormat>
 #include <QScrollBar>
 #include <QDialogButtonBox>
 #include <QPushButton>
@@ -227,6 +229,27 @@ TEST_F(ErrorDialogTest, CanBeClosedWhileAnotherDialogIsModal) {
   dialog_.ShowDialog();
   EXPECT_EQ(Qt::NonModal, dialog_.windowModality());
   EXPECT_EQ(nullptr, QApplication::activeModalWidget());
+
+}
+
+// The messages are added one at a time, they are shown as they are written, in order, with a separator between them.
+TEST_F(ErrorDialogTest, MessagesAreSeparated) {
+
+  const QStringList messages = QStringList() << u"First error"_s << u"<b>Second</b> &amp; error\nwith  two lines"_s << u"Third error"_s;
+  for (const QString &message : messages) {
+    dialog_.ShowMessage(message);
+  }
+
+  EXPECT_EQ(u"First error\n\n<b>Second</b> &amp; error\nwith  two lines\n\nThird error"_s, messages_->toPlainText());
+
+  int separators = 0;
+  for (QTextBlock block = messages_->document()->begin(); block.isValid(); block = block.next()) {
+    if (block.blockFormat().hasProperty(QTextFormat::BlockTrailingHorizontalRulerWidth)) {
+      EXPECT_TRUE(block.text().isEmpty());
+      ++separators;
+    }
+  }
+  EXPECT_EQ(2, separators);
 
 }
 
