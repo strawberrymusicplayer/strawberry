@@ -47,6 +47,9 @@ class HtmlLyricsProvider : public LyricsProvider {
 
   static QString ParseLyricsFromHTML(const QString &content, const QRegularExpression &start_tag, const QRegularExpression &end_tag, const QRegularExpression &lyrics_start, const bool multiple, const QList<QRegularExpression> &regex_removes = {});
 
+ private:
+  static bool IsNoLyricsNote(const QString &text);
+
  protected:
   virtual QUrl Url(const LyricsSearchRequest &request) = 0;
 

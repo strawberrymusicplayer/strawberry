@@ -194,11 +194,27 @@ QString HtmlLyricsProvider::ParseLyricsFromHTML(const QString &content, const QR
         .replace(regex_newlines_squash, u"\n\n"_s);
   lyrics = lyrics.trimmed();
 
-  if (lyrics.size() > kMaxLyricsLength || lyrics.contains("there are no lyrics to"_L1, Qt::CaseInsensitive)) {
+  if (lyrics.size() > kMaxLyricsLength || lyrics.contains("there are no lyrics to"_L1, Qt::CaseInsensitive) || IsNoLyricsNote(lyrics)) {
     return QString();
   }
 
   return Utilities::DecodeHtmlEntities(lyrics);
+
+}
+
+// Returns true when the whole text is a note that the song is an instrumental, or that the lyrics are not added yet.
+// Lyrics with the same words in them, like "[Instrumental]" between the verses, are not a note.
+bool HtmlLyricsProvider::IsNoLyricsNote(const QString &text) {
+
+  static const QRegularExpression regex_note(
+    u"^(?:"
+    "[(\\[]?\\s*instrumental\\s*[)\\]]?\\.?|"
+    "[^\\n]* is an instrumental track; it has no lyrics\\.?|"
+    "lyrics to [^\\n]* are being added; check back soon\\.?|"
+    "m\\x{fa}sica instrumental\\s*esta m\\x{fa}sica n\\x{e3}o possui letra\\.?"
+    ")$"_s, QRegularExpression::CaseInsensitiveOption);
+
+  return regex_note.match(text).hasMatch();
 
 }
 

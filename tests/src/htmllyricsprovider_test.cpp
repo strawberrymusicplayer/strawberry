@@ -305,6 +305,35 @@ TEST_F(HtmlLyricsProviderTest, LetrasSearchIsRepeatedWithAlternativeArtist) {
 
 }
 
+// Regression test: notes that there are no lyrics were returned as lyrics, and saved to the song.
+TEST_F(HtmlLyricsProviderTest, NoLyricsNote) {
+
+  const SharedPtr<FakeNetworkAccessManager> network = make_shared<FakeNetworkAccessManager>();
+  SongLyricsComLyricsProvider provider(network);
+  const auto search = [&network, &provider](const QString &lyrics) {
+    network->pages.insert(u"/artist/title-lyrics/"_s, QString(u"<div id=\"songLyricsDiv\" class=\"x\">"_s + lyrics + u"</div>"_s).toUtf8());
+    const LyricsSearchResults results = Search(&provider, u"Artist"_s, u"Title"_s);
+    return results.isEmpty() ? QString() : results.first().lyrics;
+  };
+
+  const QStringList notes = QStringList() << u"(instrumental)"_s
+                                          << u"[Instrumental]"_s
+                                          << u"Instrumental"_s
+                                          << u"<p>&ldquo;Title&rdquo; by Artist is an instrumental track; it has no lyrics.</p>"_s
+                                          << u"<p>Lyrics to &ldquo;Title&rdquo; by Artist are being added; check back soon.</p>"_s
+                                          << u"<h3>Música Instrumental</h3><p>Esta música não possui letra</p>"_s;
+  for (const QString &note : notes) {
+    EXPECT_TRUE(search(note).isEmpty()) << note.toStdString();
+  }
+
+  // Lyrics with the same words are kept.
+  EXPECT_EQ(u"[Instrumental]\nLine"_s, search(u"[Instrumental]<br>Line"_s));
+  EXPECT_EQ(u"Line\n(instrumental)"_s, search(u"Line<br>(instrumental)"_s));
+  EXPECT_EQ(u"My love is instrumental"_s, search(u"My love is instrumental"_s));
+  EXPECT_EQ(u"Lyrics to a song\nare being added; check back soon"_s, search(u"Lyrics to a song<br>are being added; check back soon"_s));
+
+}
+
 // Regression test: letters other than a-z were left out on songlyrics.com, and without any letters left, the site returned another song of the artist.
 TEST_F(HtmlLyricsProviderTest, TitleWithoutLatinLetters) {
 
