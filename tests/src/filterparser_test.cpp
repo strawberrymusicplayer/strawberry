@@ -19,8 +19,11 @@
 
 #include "config.h"
 
+#include <utility>
+
 #include "gtest_include.h"
 
+#include <QList>
 #include <QString>
 #include <QStringList>
 #include <QRegularExpression>
@@ -426,6 +429,57 @@ TEST(FilterParserTest, TooLargeLengthIsNotCompared) {
 
 }
 
+// Regression test: a column before a group in parentheses was ignored, so "artist:(foo OR bar)" searched all columns.
+// Each filter is the same as the one without the group.
+TEST(FilterParserTest, ColumnBeforeParentheses) {
+
+  SongList songs;
+  const QStringList texts = QStringList() << QString() << u"foo"_s << u"bar"_s << u"foo bar"_s << u"baz"_s << u"2001"_s;
+  for (const QString &title : texts) {
+    for (const QString &artist : texts) {
+      for (const int year : {-1, 2000, 2001, 2005}) {
+        Song song = SongWithTitle(title);
+        song.set_artist(artist);
+        song.set_year(year);
+        song.set_length_nanosec((year - 1900) * 1000000000LL);
+        songs << song;
+      }
+    }
+  }
+
+  const QList<std::pair<QString, QString>> filters = QList<std::pair<QString, QString>>()
+    << std::make_pair(u"artist:(foo OR bar)"_s, u"artist:foo OR artist:bar"_s)
+    << std::make_pair(u"artist:(foo bar)"_s, u"artist:foo artist:bar"_s)
+    << std::make_pair(u"artist: (foo OR bar"_s, u"artist:foo OR artist:bar"_s)
+    << std::make_pair(u"ARTIST:(\"foo bar\" OR baz) title:foo"_s, u"(artist:\"foo bar\" OR artist:baz) title:foo"_s)
+    << std::make_pair(u"artist:(foo OR bar) baz"_s, u"(artist:foo OR artist:bar) baz"_s)
+    << std::make_pair(u"artist:=(foo OR bar)"_s, u"artist:=foo OR artist:=bar"_s)
+    << std::make_pair(u"artist:!=(foo OR bar)"_s, u"artist:!=foo artist:!=bar"_s)
+    << std::make_pair(u"artist:!(foo)"_s, u"artist:!=foo"_s)
+    << std::make_pair(u"-artist:(foo OR bar)"_s, u"-artist:foo -artist:bar"_s)
+    << std::make_pair(u"artist:(foo -bar)"_s, u"artist:foo -artist:bar"_s)
+    << std::make_pair(u"artist:(foo OR =bar)"_s, u"artist:foo OR artist:=bar"_s)
+    << std::make_pair(u"artist:((foo OR bar) AND (baz OR foo))"_s, u"(artist:foo OR artist:bar) AND (artist:baz OR artist:foo)"_s)
+    << std::make_pair(u"artist:=(foo OR title:bar)"_s, u"artist:=foo OR title:bar"_s)
+    << std::make_pair(u"artist:(foo title:(bar OR baz) bar)"_s, u"artist:foo (title:bar OR title:baz) artist:bar"_s)
+    << std::make_pair(u"artist:=(\"\" OR foo)"_s, u"artist:=\"\" OR artist:=foo"_s)
+    << std::make_pair(u"year:(2000 OR 2001)"_s, u"year:2000 OR year:2001"_s)
+    << std::make_pair(u"year:(>2000 <2005)"_s, u"year:>2000 year:<2005"_s)
+    << std::make_pair(u"year:>=(2001)"_s, u"year:>=2001"_s)
+    << std::make_pair(u"length:(1:40 OR 101)"_s, u"length:1:40 OR length:101"_s)
+    << std::make_pair(u"artist:() foo"_s, u"foo"_s)
+    << std::make_pair(u"title:=()"_s, QString())
+    << std::make_pair(u"title:=(foo OR )"_s, u"title:=foo"_s);
+
+  for (const std::pair<QString, QString> &filter : filters) {
+    SCOPED_TRACE(filter.first.toStdString());
+    for (const Song &song : std::as_const(songs)) {
+      EXPECT_EQ(Accepts(filter.second, song), Accepts(filter.first, song)) << song.title().toStdString() << ", " << song.artist().toStdString() << ", " << song.year();
+    }
+  }
+
+}
+
 // Regression test: each opening parenthesis and '-' was parsed recursively, so a filter with a lot of them overflowed the stack.
 TEST(FilterParserTest, DeeplyNestedFilter) {
 
@@ -444,6 +498,8 @@ TEST(FilterParserTest, DeeplyNestedFilter) {
       EXPECT_EQ(depth % 2 == 0, Accepts(filter, foo));
       EXPECT_EQ(depth % 2 != 0, Accepts(filter, bar));
     }
+    EXPECT_TRUE(Accepts(QString(u"title:("_s.repeated(depth) + u"foo"_s), foo));
+    EXPECT_FALSE(Accepts(QString(u"title:("_s.repeated(depth) + u"foo"_s), bar));
     EXPECT_TRUE(Accepts(opening, foo));
     EXPECT_TRUE(Accepts(opening + closing, foo));
   }

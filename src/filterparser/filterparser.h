@@ -49,6 +49,8 @@ class FilterParser {
   FilterTree *parseOrGroup();
   FilterTree *parseAndGroup();
   FilterTree *parseSearchExpression();
+  FilterTree *parseGroup();
+  FilterTree *parseColumnGroup(const QString &column, const QString &prefix);
   FilterTree *parseSearchTerm();
 
   FilterTree *createSearchTermTreeNode(const QString &column, const QString &prefix, const QString &value) const;
@@ -61,6 +63,8 @@ class FilterParser {
   QString::const_iterator end_;
   QString buf_;
   int parenthesis_depth_;
+  QString group_column_;
+  QString group_prefix_;
 };
 
 #endif  // FILTERPARSER_H

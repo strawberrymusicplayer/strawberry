@@ -21,6 +21,7 @@
  */
 
 #include <optional>
+#include <utility>
 
 #include <QtGlobal>
 #include <QtNumeric>
@@ -177,6 +178,8 @@ FilterTree *FilterParser::parse() {
   // Reset all parse state so the parser produces the same result if parse() is called more than once on the same instance.
   buf_.clear();
   parenthesis_depth_ = 0;
+  group_column_.clear();
+  group_prefix_.clear();
   iter_ = filter_string_.constBegin();
   end_ = filter_string_.constEnd();
 
@@ -346,21 +349,41 @@ FilterTree *FilterParser::parseSearchExpression() {
 
   if (iter_ == end_) return new FilterTreeNop;
 
-  FilterTree *tree = nullptr;
-  if (*iter_ == u'(') {
+  FilterTree *tree = *iter_ == u'(' ? parseGroup() : parseSearchTerm();
+  if (exclude && tree->type() != FilterTree::FilterType::Nop) return new FilterTreeNot(tree);
+
+  return tree;
+
+}
+
+// Parses a group in parentheses, the iterator is at the opening parenthesis.
+FilterTree *FilterParser::parseGroup() {
+
+  ++iter_;
+  advance();
+  ++parenthesis_depth_;
+  FilterTree *tree = parseOrGroup();
+  --parenthesis_depth_;
+  advance();
+  if (iter_ != end_ && *iter_ == u')') {
     ++iter_;
-    advance();
-    ++parenthesis_depth_;
-    tree = parseOrGroup();
-    --parenthesis_depth_;
-    advance();
-    if (iter_ != end_ && *iter_ == u')') {
-      ++iter_;
-    }
   }
-  else {
-    tree = parseSearchTerm();
-  }
+
+  return tree;
+
+}
+
+// Parses a group in parentheses after a column, like "artist:(foo OR bar)", the column and the operator are used for the search terms in the group which don't have their own.
+// A group which is not equal leaves out everything the group with the equal operator matches, otherwise "artist:!=(foo OR bar)" would match all songs, since no artist is equal to both.
+FilterTree *FilterParser::parseColumnGroup(const QString &column, const QString &prefix) {
+
+  const bool exclude = GetFilterOperatorsMap().value(prefix, FilterOperator::None) == FilterOperator::Ne;
+
+  const QString previous_column = std::exchange(group_column_, column);
+  const QString previous_prefix = std::exchange(group_prefix_, exclude ? u"="_s : prefix);
+  FilterTree *tree = parseGroup();
+  group_column_ = previous_column;
+  group_prefix_ = previous_prefix;
 
   if (exclude && tree->type() != FilterTree::FilterType::Nop) return new FilterTreeNot(tree);
 
@@ -375,6 +398,7 @@ FilterTree *FilterParser::parseSearchTerm() {
   QString value;
 
   bool in_quotes = false;
+  bool quoted = false;
   bool previous_char_operator = false;
   bool space_after_operator = false;
 
@@ -410,6 +434,7 @@ FilterTree *FilterParser::parseSearchTerm() {
     else {
       if (*iter_ == u'"') {
         in_quotes = true;
+        quoted = true;
       }
       // Only a known column is a column, otherwise the colon is part of the value, like in "12:30" or "re:zero", so the whole word is searched for.
       else if (column.isEmpty() && *iter_ == u':' && GetFilterColumnsMap().contains(buf_.toLower())) {
@@ -442,9 +467,18 @@ FilterTree *FilterParser::parseSearchTerm() {
     }
   }
 
+  if (!column.isEmpty() && buf_.isEmpty() && !quoted && iter_ != end_ && *iter_ == u'(' && parenthesis_depth_ < kMaxParenthesisDepth) {
+    return parseColumnGroup(column, prefix);
+  }
+
   // The value is kept as it is, the comparisons ignore the case. In lower case "İ" is two characters, which don't match it.
   value = buf_;
   buf_.clear();
+
+  // An empty search term in a group, like in "title:=()", is not a search for an empty value.
+  if (column.isEmpty() && !group_column_.isEmpty() && (!value.isEmpty() || quoted || !prefix.isEmpty())) {
+    return createSearchTermTreeNode(group_column_, prefix.isEmpty() ? group_prefix_ : prefix, value);
+  }
 
   return createSearchTermTreeNode(column, prefix, value);
 
