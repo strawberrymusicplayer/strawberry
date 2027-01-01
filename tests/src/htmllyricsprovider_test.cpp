@@ -43,6 +43,7 @@
 #include "lyrics/letraslyricsprovider.h"
 #include "lyrics/lyricssearchrequest.h"
 #include "lyrics/lyricssearchresult.h"
+#include "lyrics/songlyricscomlyricsprovider.h"
 
 using namespace Qt::Literals::StringLiterals;
 using std::make_shared;
@@ -256,6 +257,19 @@ TEST_F(HtmlLyricsProviderTest, SearchIsRepeatedWithShortTitle) {
   network->network_error = QNetworkReply::ConnectionRefusedError;
   EXPECT_TRUE(Search(&provider, u"Artist"_s, u"Unknown (Live)"_s).isEmpty());
   EXPECT_EQ(1, network->paths.count());
+
+}
+
+// Regression test: an apostrophe at the start or end was an extra hyphen in the URL, so the page wasn't found.
+TEST_F(HtmlLyricsProviderTest, SongLyricsComUrlHasNoOuterHyphens) {
+
+  const SharedPtr<FakeNetworkAccessManager> network = make_shared<FakeNetworkAccessManager>();
+  SongLyricsComLyricsProvider provider(network);
+
+  Search(&provider, u"Journey"_s, u"Don't Stop Believin'"_s);
+  Search(&provider, u"Journey"_s, u"Don’t Stop Believin’"_s);
+  Search(&provider, u"'Artist'"_s, u"'Til the End -"_s);
+  EXPECT_EQ(QStringList() << u"/journey/don-t-stop-believin-lyrics/"_s << u"/journey/dont-stop-believin-lyrics/"_s << u"/artist/til-the-end-lyrics/"_s, network->paths);
 
 }
 
