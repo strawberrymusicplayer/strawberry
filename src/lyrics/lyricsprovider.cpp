@@ -72,20 +72,27 @@ void LyricsProvider::AddSearchReply(const int id, QNetworkReply *reply) {
 
 }
 
+// Returns true when the texts are the same without accents and punctuation, like "Don't" and "Don’t".
+// Without letters or digits, like "???", the texts must be the same.
+bool LyricsProvider::TextMatches(const QString &a, const QString &b) {
+
+  const QString slug = TextSlug(a);
+  if (slug.isEmpty()) return a.trimmed().compare(b.trimmed(), Qt::CaseInsensitive) == 0;
+
+  return slug == TextSlug(b);
+
+}
+
 // Returns true when the title found is the requested title, the title found can have qualifiers in brackets like " (feat. ...)" or " (Live)" after it.
 // The titles are compared without accents and punctuation, so a title written with different accents or punctuation, or a different Unicode normalization, still matches.
 bool LyricsProvider::TitleMatches(const QString &requested_title, const QString &title) {
 
-  const QString requested_slug = TextSlug(requested_title);
-  // Without letters or digits in the requested title, like "???", only the same title matches.
-  if (requested_slug.isEmpty()) return requested_title.trimmed().compare(title.trimmed(), Qt::CaseInsensitive) == 0;
-
-  if (TextSlug(title) == requested_slug) return true;
+  if (TextMatches(requested_title, title)) return true;
 
   // Only the qualifiers in brackets are removed from the end of the title, so a different title which starts with the same words, like "Love Story" for "Love?", doesn't match.
   QString title_without_qualifiers = title;
   while (RemoveTrailingQualifier(title_without_qualifiers)) {
-    if (TextSlug(title_without_qualifiers) == requested_slug) return true;
+    if (TextMatches(requested_title, title_without_qualifiers)) return true;
   }
 
   return false;

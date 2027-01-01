@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -125,16 +125,16 @@ void LyricsFetcherSearch::ProviderSearchFinished(const int id, const LyricsSearc
   for (int i = 0; i < results_copy.size(); ++i) {
     results_copy[i].provider = provider->name();
     results_copy[i].score = 0.0;
-    if (results_copy[i].artist.compare(request_.albumartist, Qt::CaseInsensitive) == 0 || results_copy[i].artist.compare(request_.artist, Qt::CaseInsensitive) == 0) {
+    if (LyricsProvider::TextMatches(request_.albumartist, results_copy[i].artist) || LyricsProvider::TextMatches(request_.artist, results_copy[i].artist)) {
       results_copy[i].score += 0.5;
     }
-    if (results_copy[i].album.compare(request_.album, Qt::CaseInsensitive) == 0) {
+    if (LyricsProvider::TextMatches(request_.album, results_copy[i].album)) {
       results_copy[i].score += 0.5;
     }
-    if (results_copy[i].title.compare(request_.title, Qt::CaseInsensitive) == 0) {
+    if (LyricsProvider::TextMatches(request_.title, results_copy[i].title)) {
       results_copy[i].score += 0.5;
     }
-    if (results_copy[i].artist.compare(request_.artist, Qt::CaseInsensitive) != 0 && results_copy[i].title.compare(request_.title, Qt::CaseInsensitive) != 0) {
+    if (!LyricsProvider::TextMatches(request_.artist, results_copy[i].artist) && !LyricsProvider::TextMatches(request_.title, results_copy[i].title)) {
       results_copy[i].score -= 1.5;
     }
     if (results_copy[i].lyrics.size() > kGoodLyricsLength) results_copy[i].score += 1.0;

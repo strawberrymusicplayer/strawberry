@@ -415,7 +415,7 @@ void GeniusLyricsProvider::HandleSearchReply(QNetworkReply *reply, const int id)
     qLog(Debug) << name_ << "Sending request for" << url;
 
     // If full match, don't bother iterating further
-    if (artist == search->request.albumartist && artist == search->request.artist && title == search->request.title) {
+    if (TextMatches(search->request.artist, artist) && TextMatches(search->request.title, title)) {
       break;
     }
   }
@@ -528,10 +528,7 @@ bool GeniusLyricsProvider::SongTitleMatches(const QString &requested_title, cons
 // Returns true when the artists are the same, or the artists of one of them are among the artists of the other, like "Queen" in "Queen & David Bowie".
 bool GeniusLyricsProvider::ArtistMatches(const QString &requested_artist, const QString &artist) {
 
-  if (requested_artist.trimmed().compare(artist.trimmed(), Qt::CaseInsensitive) == 0) return true;
-
-  const QString requested_slug = TextSlug(requested_artist);
-  if (!requested_slug.isEmpty() && requested_slug == TextSlug(artist)) return true;
+  if (TextMatches(requested_artist, artist)) return true;
 
   const QStringList requested_names = ArtistNames(requested_artist);
   const QStringList names = ArtistNames(artist);

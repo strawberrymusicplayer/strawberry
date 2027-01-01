@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -331,6 +331,26 @@ TEST_F(LyricsFetcherTest, SearchForSyncedLyricsOnlySearchesProvidersWithSyncedLy
   EXPECT_EQ(u"Synced"_s, results.first().provider);
   EXPECT_EQ(0, plain_provider->searches());
   EXPECT_EQ(1, synced_provider->searches());
+
+}
+
+// Regression test: a title with another apostrophe was taken as a different title, so the lyrics of a remix were used when they were found first.
+TEST_F(LyricsFetcherTest, PunctuationIsIgnoredInScore) {
+
+  LyricsSearchResult remix_result = Result(u"Remix lyrics"_s);
+  remix_result.title = u"Don’t Title (Remix)"_s;
+  LyricsSearchResult original_result = Result(u"Original lyrics"_s);
+  original_result.title = u"Don’t Title"_s;
+  SharedPtr<LyricsProviders> lyrics_providers = make_shared<LyricsProviders>();
+  lyrics_providers->AddProvider(new FakeLyricsProvider(u"Provider"_s, LyricsSearchResults() << remix_result << original_result, 0, &*lyrics_providers));
+
+  LyricsFetcher fetcher(lyrics_providers);
+  QSignalSpy spy_fetched(&fetcher, &LyricsFetcher::LyricsFetched);
+
+  fetcher.Search(u"Artist"_s, u"Artist"_s, u"Album"_s, u"Don't Title"_s, 100);
+  ASSERT_TRUE(spy_fetched.wait(5000));
+
+  EXPECT_EQ(u"Don’t Title"_s, spy_fetched.at(0).at(1).value<LyricsSearchResult>().title);
 
 }
 

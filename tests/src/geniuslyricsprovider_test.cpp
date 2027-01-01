@@ -78,10 +78,11 @@ class FakeNetworkReply : public QNetworkReply {
   qint64 pos_;
 };
 
-// Answers the search on the API server with one song, and everything else with the lyrics page of the song.
+// Answers the search on the API server with the songs in hits, by default one song, and everything else with the lyrics page of the song.
 class FakeGeniusNetworkAccessManager : public NetworkAccessManager {
  public:
   QList<QNetworkRequest> requests;
+  QByteArray hits = R"({"result": {"title": "Title", "url": "https://genius.com/Artist-title-lyrics", "primary_artist": {"name": "Artist"}}})";
 
  protected:
   QNetworkReply *createRequest(const Operation op, const QNetworkRequest &network_request, QIODevice *outgoing_data) override {
@@ -93,7 +94,7 @@ class FakeGeniusNetworkAccessManager : public NetworkAccessManager {
 
     QByteArray data = "<html><div data-lyrics-container=\"true\">Line 1<br>Line 2</div></html>";
     if (network_request.url().host() == "api.genius.com"_L1) {
-      data = R"({"meta": {"status": 200}, "response": {"hits": [{"result": {"title": "Title", "url": "https://genius.com/Artist-title-lyrics", "primary_artist": {"name": "Artist"}}}]}})";
+      data = R"({"meta": {"status": 200}, "response": {"hits": [)" + hits + "]}}";
     }
 
     return new FakeNetworkReply(network_request, data, this);
@@ -173,6 +174,30 @@ TEST(GeniusLyricsProviderTest, OtherSongIsIgnored) {
 
   EXPECT_EQ(1, network->requests.count());
   EXPECT_TRUE(spy_finished.at(0).at(1).value<LyricsSearchResults>().isEmpty());
+
+}
+
+// Regression test: a title with another apostrophe or case was not taken as a full match, so the pages of all versions of the song were downloaded.
+TEST(GeniusLyricsProviderTest, FullMatchStopsSearch) {
+
+  const FakeGeniusSession session;
+
+  const SharedPtr<FakeGeniusNetworkAccessManager> network = make_shared<FakeGeniusNetworkAccessManager>();
+  network->hits = R"json({"result": {"title": "Don’t Title", "url": "https://genius.com/1", "primary_artist": {"name": "Artist"}}},
+                         {"result": {"title": "Don’t Title (Remix)", "url": "https://genius.com/2", "primary_artist": {"name": "Artist"}}})json";
+  GeniusLyricsProvider provider(network);
+
+  LyricsSearchRequest request;
+  request.albumartist = u"Various Artists"_s;
+  request.artist = u"Artist"_s;
+  request.title = u"don't title"_s;
+  QSignalSpy spy_finished(&provider, &GeniusLyricsProvider::SearchFinished);
+  ASSERT_TRUE(provider.StartSearchAsync(1, request));
+  ASSERT_TRUE(spy_finished.count() > 0 || spy_finished.wait(10000));
+
+  ASSERT_EQ(2, network->requests.count());
+  EXPECT_EQ(QUrl(u"https://genius.com/1"_s), network->requests.at(1).url());
+  EXPECT_EQ(1, spy_finished.at(0).at(1).value<LyricsSearchResults>().count());
 
 }
 

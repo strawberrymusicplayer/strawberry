@@ -75,6 +75,7 @@ class LyricsProvider : public HttpBaseRequest {
 
   virtual void ReloadSettings() {}
 
+  static bool TextMatches(const QString &a, const QString &b);
   static bool TitleMatches(const QString &requested_title, const QString &title);
 
  protected Q_SLOTS:
