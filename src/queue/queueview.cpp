@@ -50,7 +50,8 @@ QueueView::QueueView(QWidget *parent)
     : QWidget(parent),
       ui_(new Ui_QueueView),
       playlist_manager_(nullptr),
-      current_playlist_(nullptr) {
+      current_playlist_(nullptr),
+      removing_tracks_(false) {
 
   ui_->setupUi(this);
   ui_->list->setItemDelegate(new QueuedItemDelegate(this, 0));
@@ -108,7 +109,8 @@ void QueueView::CurrentPlaylistChanged(Playlist *playlist) {
 
   if (current_playlist_) {
     QObject::disconnect(current_playlist_->queue(), &Queue::rowsInserted, this, &QueueView::UpdateButtonState);
-    QObject::disconnect(current_playlist_->queue(), &Queue::rowsRemoved, this, &QueueView::UpdateButtonState);
+    QObject::disconnect(current_playlist_->queue(), &Queue::TracksAboutToBeRemoved, this, &QueueView::TracksAboutToBeRemoved);
+    QObject::disconnect(current_playlist_->queue(), &Queue::TracksRemoved, this, &QueueView::TracksRemoved);
     QObject::disconnect(current_playlist_->queue(), &Queue::layoutChanged, this, &QueueView::UpdateButtonState);
     QObject::disconnect(current_playlist_->queue(), &Queue::SummaryTextChanged, ui_->summary, &QLabel::setText);
     QObject::disconnect(current_playlist_, &Playlist::destroyed, this, &QueueView::PlaylistDestroyed);
@@ -122,7 +124,8 @@ void QueueView::CurrentPlaylistChanged(Playlist *playlist) {
   current_playlist_ = playlist;
 
   QObject::connect(current_playlist_->queue(), &Queue::rowsInserted, this, &QueueView::UpdateButtonState);
-  QObject::connect(current_playlist_->queue(), &Queue::rowsRemoved, this, &QueueView::UpdateButtonState);
+  QObject::connect(current_playlist_->queue(), &Queue::TracksAboutToBeRemoved, this, &QueueView::TracksAboutToBeRemoved);
+  QObject::connect(current_playlist_->queue(), &Queue::TracksRemoved, this, &QueueView::TracksRemoved);
   QObject::connect(current_playlist_->queue(), &Queue::SummaryTextChanged, ui_->summary, &QLabel::setText);
   QObject::connect(current_playlist_, &Playlist::destroyed, this, &QueueView::PlaylistDestroyed);
 
@@ -182,7 +185,21 @@ void QueueView::Remove() {
 
 }
 
+// Tracks which are not next to each other are removed separately, and each time the selection changes too, so the buttons are updated once when all of them are removed.
+void QueueView::TracksAboutToBeRemoved() {
+  removing_tracks_ = true;
+}
+
+void QueueView::TracksRemoved() {
+
+  removing_tracks_ = false;
+  UpdateButtonState();
+
+}
+
 void QueueView::UpdateButtonState() {
+
+  if (removing_tracks_) return;
 
   if (ui_->list->selectionModel()->selectedRows().count() > 0) {
     ui_->remove->setEnabled(true);

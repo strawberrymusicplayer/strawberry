@@ -21,6 +21,7 @@
 
 #include "gtest_include.h"
 
+#include <QObject>
 #include <QWidget>
 #include <QAction>
 #include <QCoreApplication>
@@ -48,6 +49,23 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
+
+// Counts how many times the widget is enabled or disabled.
+class EnabledChangeCounter : public QObject {
+ public:
+  explicit EnabledChangeCounter(QWidget *widget) : count_(0) { widget->installEventFilter(this); }
+
+  int count() const { return count_; }
+
+ protected:
+  bool eventFilter(QObject *object, QEvent *e) override {
+    if (e->type() == QEvent::EnabledChange) ++count_;
+    return QObject::eventFilter(object, e);
+  }
+
+ private:
+  int count_;
+};
 
 Song MakeSong(const QString &title) {
 
@@ -354,6 +372,48 @@ TEST(QueueViewTest, ButtonsMatchSelectionAfterMoving) {
   ASSERT_FALSE(selection_model->isSelected(queue->index(0, 0)));
   EXPECT_TRUE(move_up->isEnabled());
   EXPECT_FALSE(move_down->isEnabled());
+
+}
+
+// Regression test: the buttons were updated each time songs next to each other were removed, which was slow when removing many songs which are not next to each other.
+TEST(QueueViewTest, ButtonsAreUpdatedOnceWhenRemovingSongs) {
+
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  SongList songs;
+  for (int i = 0; i < 7; ++i) songs << MakeSong(QString::number(i));
+  playlist.InsertSongs(songs);
+  Queue *queue = playlist.queue();
+  QModelIndexList indexes;
+  for (int i = 0; i < 7; ++i) indexes << playlist.index(i, 0);
+  queue->ToggleTracks(indexes);
+
+  QueueView queue_view;
+  QMetaObject::invokeMethod(&queue_view, "CurrentPlaylistChanged", Qt::DirectConnection, Q_ARG(Playlist*, &playlist));
+  QItemSelectionModel *selection_model = queue_view.findChild<QTreeView*>(u"list"_s)->selectionModel();
+  QToolButton *move_down = queue_view.findChild<QToolButton*>(u"move_down"_s);
+  QToolButton *remove = queue_view.findChild<QToolButton*>(u"remove"_s);
+
+  // The last song is selected, so the songs can't be moved down, they could be after removing only the last song.
+  for (int i = 0; i < 7; i += 2) selection_model->select(queue->index(i, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+  ASSERT_FALSE(move_down->isEnabled());
+  ASSERT_TRUE(remove->isEnabled());
+
+  const EnabledChangeCounter move_down_changes(move_down);
+  const EnabledChangeCounter remove_changes(remove);
+  remove->click();
+  EXPECT_EQ(3, queue->rowCount());
+  EXPECT_FALSE(move_down->isEnabled());
+  EXPECT_FALSE(remove->isEnabled());
+  EXPECT_EQ(0, move_down_changes.count());
+  EXPECT_EQ(1, remove_changes.count());
+
+  // The buttons are also updated when the last song in the queue is played.
+  const QToolButton *clear = queue_view.findChild<QToolButton*>(u"clear"_s);
+  queue->TakeNext();
+  queue->TakeNext();
+  EXPECT_TRUE(clear->isEnabled());
+  queue->TakeNext();
+  EXPECT_FALSE(clear->isEnabled());
 
 }
 

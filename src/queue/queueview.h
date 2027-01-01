@@ -49,6 +49,8 @@ class QueueView : public QWidget {
   void CurrentPlaylistChanged(Playlist *playlist);
   void PlaylistDestroyed();
   void UpdateButtonState();
+  void TracksAboutToBeRemoved();
+  void TracksRemoved();
 
   void MoveUp();
   void MoveDown();
@@ -62,6 +64,7 @@ class QueueView : public QWidget {
 
   SharedPtr<PlaylistManager> playlist_manager_;
   Playlist *current_playlist_;
+  bool removing_tracks_;
 };
 
 #endif  // QUEUEVIEW_H
