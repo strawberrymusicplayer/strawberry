@@ -21,7 +21,9 @@
 
 #include "gtest_include.h"
 
+#include <atomic>
 #include <functional>
+#include <memory>
 
 #include <glib.h>
 #include <glib-object.h>
@@ -33,6 +35,7 @@
 #include <QMutex>
 #include <QMutexLocker>
 #include <QObject>
+#include <QSemaphore>
 #include <QString>
 #include <QStringList>
 #include <QTest>
@@ -84,6 +87,10 @@ bool test_volume_mounted = false;
 bool test_mount_can_unmount = true;
 const char *test_unmount_error = nullptr;
 GIOErrorEnum test_unmount_error_code = G_IO_ERROR_FAILED;
+std::atomic<bool> test_block_filesystem_info = false;
+std::atomic<quint64> test_filesystem_free = 500;
+QSemaphore filesystem_info_started;
+QSemaphore filesystem_info_continue;
 GType test_volume_type = G_TYPE_INVALID;
 GType test_mount_type = G_TYPE_INVALID;
 GType test_file_type = G_TYPE_INVALID;
@@ -206,9 +213,13 @@ void InitFileInterface(gpointer iface, gpointer data) {
       g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED, "The file system could not be read");
       return nullptr;
     }
+    if (test_block_filesystem_info) {
+      filesystem_info_started.release();
+      filesystem_info_continue.tryAcquire(1, 3000);
+    }
     GFileInfo *info = g_file_info_new();
     g_file_info_set_attribute_uint64(info, G_FILE_ATTRIBUTE_FILESYSTEM_SIZE, 1000);
-    g_file_info_set_attribute_uint64(info, G_FILE_ATTRIBUTE_FILESYSTEM_FREE, 500);
+    g_file_info_set_attribute_uint64(info, G_FILE_ATTRIBUTE_FILESYSTEM_FREE, test_filesystem_free);
     g_file_info_set_attribute_string(info, G_FILE_ATTRIBUTE_FILESYSTEM_TYPE, type);
     return info;
   };
@@ -423,6 +434,56 @@ TEST_F(GioListerTest, DeviceIsRemovedWhenIdChanged) {
   EXPECT_FALSE(lister.DeviceUniqueIDs().contains(new_id));
   EXPECT_FALSE(lister.DeviceUniqueIDs().contains(old_id));
 
+  lister.StopThread();
+
+  g_object_unref(mount);
+  g_object_unref(volume);
+
+}
+
+// Regression test: the free space was read with the lock held, so the GUI thread waited for a slow device when it read the device data.
+TEST_F(GioListerTest, DeviceIsReadWhileFreeSpaceIsUpdated) {
+
+  const QString id = u"Gio//msdos/5678-ABCD"_s;
+  GVolume *volume = CreateVolume(G_VOLUME_IDENTIFIER_KIND_UUID, "5678-ABCD");
+  GMount *mount = CreateMount(volume);
+  g_object_set_data(G_OBJECT(mount), "has-filesystem", mount);
+  g_object_set_data_full(G_OBJECT(mount), "type", g_strdup("msdos"), g_free);
+
+  GioLister lister;
+  lister.Start();
+  g_signal_emit_by_name(test_monitor, "mount-added", mount);
+  ASSERT_TRUE(WaitFor([&lister, &id]() { return lister.DeviceUniqueIDs().contains(id); }));
+  EXPECT_EQ(500U, lister.DeviceFreeSpace(id));
+
+  const auto update_free_space = [&lister, &id]() {
+    std::unique_ptr<QThread> thread(QThread::create([&lister, &id]() { lister.UpdateDeviceFreeSpace(id); }));
+    thread->start();
+    EXPECT_TRUE(filesystem_info_started.tryAcquire(1, 10000));
+    return thread;
+  };
+
+  test_block_filesystem_info = true;
+  test_filesystem_free = 300;
+  std::unique_ptr<QThread> thread = update_free_space();
+  // This waited until the free space was read.
+  EXPECT_EQ(500U, lister.DeviceFreeSpace(id));
+  EXPECT_FALSE(thread->isFinished());
+  filesystem_info_continue.release();
+  EXPECT_TRUE(thread->wait(10000));
+  EXPECT_EQ(300U, lister.DeviceFreeSpace(id));
+
+  // A device which is removed in the meantime isn't added again.
+  thread = update_free_space();
+  g_signal_emit_by_name(test_monitor, "mount-removed", mount);
+  EXPECT_TRUE(WaitFor([&lister, &id]() { return !lister.DeviceUniqueIDs().contains(id); }));
+  EXPECT_FALSE(thread->isFinished());
+  filesystem_info_continue.release();
+  EXPECT_TRUE(thread->wait(10000));
+  EXPECT_FALSE(lister.DeviceUniqueIDs().contains(id));
+
+  test_block_filesystem_info = false;
+  test_filesystem_free = 500;
   lister.StopThread();
 
   g_object_unref(mount);

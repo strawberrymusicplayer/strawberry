@@ -211,11 +211,25 @@ void Udisks2Lister::UnmountDevice(const QString &id) {
 
 }
 
+// The free space is read without the lock, since it can block on a slow device, and the GUI thread reads the device data.
 void Udisks2Lister::UpdateDeviceFreeSpace(const QString &id) {
 
-  QWriteLocker locker(&device_data_lock_);
-  if (!device_data_.contains(id)) return;
-  device_data_[id].free_space = Utilities::FileSystemFreeSpace(device_data_.value(id).mount_paths.value(0));
+  QString mount_path;
+  {
+    QReadLocker locker(&device_data_lock_);
+    if (!device_data_.contains(id)) return;
+    mount_path = device_data_.value(id).mount_paths.value(0);
+  }
+
+  const quint64 free_space = Utilities::FileSystemFreeSpace(mount_path);
+
+  {
+    QWriteLocker locker(&device_data_lock_);
+    // The device might have been removed or mounted somewhere else in the meantime.
+    if (!device_data_.contains(id) || device_data_.value(id).mount_paths.value(0) != mount_path) return;
+    device_data_[id].free_space = free_space;
+  }
+
   Q_EMIT DeviceChanged(id);
 
 }

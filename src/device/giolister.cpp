@@ -709,22 +709,29 @@ void GioLister::MountUnmountFinished(GObject *object, GAsyncResult *result, gpoi
   UnmountFinished(OperationFinished<GMount>(std::bind(g_mount_unmount_with_operation_finish, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3), object, result), static_cast<UnmountRequest*>(instance));
 }
 
+// The free space is read without the lock, since it can block on a slow device, and the GUI thread reads the device data.
 void GioLister::UpdateDeviceFreeSpace(const QString &id) {
 
+  ScopedGObject<GFile> mount_root_ptr;
   {
     QMutexLocker l(&mutex_);
-    if (!devices_.contains(id) || !devices_[id].mount_root_ptr || devices_.value(id).volume_root_uri.startsWith("mtp://"_L1)) return;
+    if (!devices_.contains(id) || !devices_[id].mount_root_ptr || devices_[id].volume_root_uri.startsWith("mtp://"_L1)) return;
+    mount_root_ptr = devices_[id].mount_root_ptr;
+  }
 
-    GError *error = nullptr;
-    GFileInfo *file_info = g_file_query_filesystem_info(devices_.value(id).mount_root_ptr, G_FILE_ATTRIBUTE_FILESYSTEM_FREE, nullptr, &error);
-    if (error) {
-      qLog(Warning) << error->message;
-      g_error_free(error);
-    }
-    else {
-      devices_[id].filesystem_free = g_file_info_get_attribute_uint64(file_info, G_FILE_ATTRIBUTE_FILESYSTEM_FREE);
-      g_object_unref(file_info);
-    }
+  GError *error = nullptr;
+  GFileInfo *file_info = g_file_query_filesystem_info(mount_root_ptr, G_FILE_ATTRIBUTE_FILESYSTEM_FREE, nullptr, &error);
+  if (error) {
+    qLog(Warning) << error->message;
+    g_error_free(error);
+  }
+  else {
+    const quint64 filesystem_free = g_file_info_get_attribute_uint64(file_info, G_FILE_ATTRIBUTE_FILESYSTEM_FREE);
+    g_object_unref(file_info);
+    QMutexLocker l(&mutex_);
+    // The device might have been removed in the meantime.
+    if (!devices_.contains(id)) return;
+    devices_[id].filesystem_free = filesystem_free;
   }
 
   Q_EMIT DeviceChanged(id);
