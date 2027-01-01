@@ -41,6 +41,7 @@ constexpr int kSearchEarlyTimeoutMs = 6000;
 constexpr int kSearchTimeoutMs = 15000;
 constexpr int kGoodLyricsLength = 60;
 constexpr float kHighScore = 2.5;
+constexpr float kHighScoreWithoutAlbum = 2.0;
 }  // namespace
 
 // With search, all providers are searched and all results are emitted with SearchFinished, otherwise the best lyrics are emitted with LyricsFetched.
@@ -110,6 +111,7 @@ void LyricsFetcherSearch::Start(SharedPtr<LyricsProviders> lyrics_providers) {
 
 }
 
+// Without an album, like for radio streams, the album is not part of the score, otherwise lyrics from a provider which does not return the album would have a higher score than lyrics from a provider which does.
 void LyricsFetcherSearch::ProviderSearchFinished(const int id, const LyricsSearchResults &results) {
 
   if (!pending_requests_.contains(id)) return;
@@ -128,7 +130,7 @@ void LyricsFetcherSearch::ProviderSearchFinished(const int id, const LyricsSearc
     if (LyricsProvider::TextMatches(request_.albumartist, results_copy[i].artist) || LyricsProvider::TextMatches(request_.artist, results_copy[i].artist)) {
       results_copy[i].score += 0.5;
     }
-    if (LyricsProvider::TextMatches(request_.album, results_copy[i].album)) {
+    if (!request_.album.isEmpty() && LyricsProvider::TextMatches(request_.album, results_copy[i].album)) {
       results_copy[i].score += 0.5;
     }
     if (LyricsProvider::TextMatches(request_.title, results_copy[i].title)) {
@@ -145,9 +147,10 @@ void LyricsFetcherSearch::ProviderSearchFinished(const int id, const LyricsSearc
   std::stable_sort(results_.begin(), results_.end(), [this](const LyricsSearchResult &a, const LyricsSearchResult &b) { return LyricsSearchResultBetter(a, b); });
 
   if (!pending_requests_.isEmpty()) {
+    const float high_score = request_.album.isEmpty() ? kHighScoreWithoutAlbum : kHighScore;
     // When searching all providers, wait for all of them.
     // With the highest score, there's no need to wait for providers after the provider of the best lyrics in the order of the providers, since they can't have better lyrics.
-    if (!search_ && !results_.isEmpty() && results_.first().score >= kHighScore && !ProviderBeforePending(results_.first().provider)) {
+    if (!search_ && !results_.isEmpty() && results_.first().score >= high_score && !ProviderBeforePending(results_.first().provider)) {
       qLog(Debug) << "Got lyrics with high score from" << results_.first().provider << "for" << request_.artist << request_.title << "score" << results_.first().score << "finishing search.";
       FinishSearch();
     }
