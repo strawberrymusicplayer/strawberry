@@ -37,9 +37,12 @@ class ImageUtils {
     Pad,
   };
 
+  static constexpr int kCoverJpegQuality = 95;
+
   static const QStringList &SupportedImageFormats();
   static bool IsSupportedImageType(const QString &type);
-  static QByteArray SaveImageToJpegData(const QImage &image);
+  static QImage RemoveTransparency(const QImage &image);
+  static QByteArray SaveImageToJpegData(const QImage &image, const int quality = -1);
   static QByteArray FileToJpegData(const QString &filename);
   static QImage ScaleImage(const QImage &image, const QSize desired_size, const qreal device_pixel_ratio, const Padding padding);
   // Returns the most prominent color of the image, colorful areas count more than gray ones. The color is invalid when there is no image.

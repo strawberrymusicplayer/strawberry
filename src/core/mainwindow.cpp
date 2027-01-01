@@ -1243,6 +1243,9 @@ void MainWindow::ReloadAllSettings() {
   app_->playlist_manager()->sequence()->ReloadSettings();
   app_->current_albumcover_loader()->ReloadSettingsAsync();
   album_cover_choice_controller_->ReloadSettings();
+  if (cover_manager_) {
+    cover_manager_->ReloadSettings();
+  }
   context_view_->ReloadSettings();
   file_view_->ReloadSettings();
   queue_view_->ReloadSettings();
@@ -1705,7 +1708,7 @@ void MainWindow::SongChanged(const Song &song) {
   album_cover_choice_controller_->cover_from_url_action()->setEnabled(enable_change_art);
   album_cover_choice_controller_->search_for_cover_action()->setEnabled(app_->cover_providers()->HasAnyProviders() && enable_change_art);
   album_cover_choice_controller_->unset_cover_action()->setEnabled(enable_change_art && !song.art_unset());
-  album_cover_choice_controller_->clear_cover_action()->setEnabled(enable_change_art && !song.art_manual().isEmpty());
+  album_cover_choice_controller_->clear_cover_action()->setEnabled(enable_change_art && (!song.art_manual().isEmpty() || song.art_unset()));
   album_cover_choice_controller_->delete_cover_action()->setEnabled(enable_change_art && (song.art_embedded() || !song.art_automatic().isEmpty() || !song.art_manual().isEmpty()));
 
 }
@@ -1716,8 +1719,8 @@ void MainWindow::SongMetadataChanged(const Song &song) {
 
   if (song != song_playing_) return;
 
-  song_playing_.set_disc(song.disc());
-  song_.set_disc(song.disc());
+  song_playing_.SetDiscAndCompilation(song);
+  song_.SetDiscAndCompilation(song);
 
 }
 
@@ -3744,7 +3747,7 @@ void MainWindow::AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResult
   album_cover_choice_controller_->cover_from_url_action()->setEnabled(enable_change_art);
   album_cover_choice_controller_->search_for_cover_action()->setEnabled(app_->cover_providers()->HasAnyProviders() && enable_change_art);
   album_cover_choice_controller_->unset_cover_action()->setEnabled(enable_change_art && !song.art_unset());
-  album_cover_choice_controller_->clear_cover_action()->setEnabled(enable_change_art && !song.art_manual().isEmpty());
+  album_cover_choice_controller_->clear_cover_action()->setEnabled(enable_change_art && (!song.art_manual().isEmpty() || song.art_unset()));
   album_cover_choice_controller_->delete_cover_action()->setEnabled(enable_change_art && result.success && result.type != AlbumCoverLoaderResult::Type::Unset);
 
   GetCoverAutomatically();

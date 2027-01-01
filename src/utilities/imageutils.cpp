@@ -28,6 +28,7 @@
 #include <QImage>
 #include <QColor>
 #include <QImageReader>
+#include <QColorSpace>
 #include <QPainter>
 #include <QSize>
 
@@ -84,7 +85,28 @@ bool ImageUtils::IsSupportedImageType(const QString &type) {
 
 }
 
-QByteArray ImageUtils::SaveImageToJpegData(const QImage &image) {
+// Returns the image on a white background if it can have transparent parts, JPEG images can't be transparent, and the transparent parts would be black when saving it.
+QImage ImageUtils::RemoveTransparency(const QImage &image) {
+
+  if (!image.hasAlphaChannel()) return image;
+
+  QImage opaque_image(image.size(), QImage::Format_RGB32);
+  if (opaque_image.isNull()) return image;
+  opaque_image.setDevicePixelRatio(image.devicePixelRatio());
+  opaque_image.setColorSpace(image.colorSpace());
+  opaque_image.fill(Qt::white);
+
+  QPainter p(&opaque_image);
+  p.drawImage(0, 0, image);
+  p.end();
+
+  return opaque_image;
+
+}
+
+// The default quality is 75, covers set for songs are saved with kCoverJpegQuality instead.
+// Up to quality 90, Qt also saves the colors in half the resolution, which blurs text in strong colors.
+QByteArray ImageUtils::SaveImageToJpegData(const QImage &image, const int quality) {
 
   if (image.isNull()) return QByteArray();
 
@@ -93,7 +115,7 @@ QByteArray ImageUtils::SaveImageToJpegData(const QImage &image) {
   if (!buffer.open(QIODevice::WriteOnly)) return QByteArray();
 
   // The JPEG writer writes the data while encoding, so the start of the image can be written before it fails.
-  const bool success = image.save(&buffer, "JPEG");
+  const bool success = RemoveTransparency(image).save(&buffer, "JPEG", quality);
   buffer.close();
   if (!success) {
     qLog(Error) << "Could not save image as JPEG";

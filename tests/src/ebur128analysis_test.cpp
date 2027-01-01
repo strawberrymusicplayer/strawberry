@@ -168,6 +168,7 @@ TEST(EBUR128AnalysisTest, Musepack) {
 TEST(EBUR128AnalysisTest, SectionOfMp3WithVariableBitrate) {
 
   InitializeGStreamer();
+  if (!HasGStreamerDecoder("audio/mpeg, mpegversion=(int)1, layer=(int)3")) GTEST_SKIP() << "No MP3 decoder";
 
   const TemporaryDataFile file(u"mp3"_s, CreateVariableBitrateMp3());
 

@@ -42,11 +42,13 @@
 
 AlbumCoverManagerList::AlbumCoverManagerList(QWidget *parent) : QListWidget(parent), manager_(nullptr) {}
 
+// The albums stay selected when they are hidden by the filter, and in icon mode Qt also drags the hidden ones.
 QMimeData *AlbumCoverManagerList::mimeData(const QList<QListWidgetItem*> &items) const {
 
   // Get songs
   SongList songs;
   for (QListWidgetItem *item : items) {
+    if (item->isHidden()) continue;
     songs << manager_->GetSongsInAlbum(indexFromItem(item));
   }
 

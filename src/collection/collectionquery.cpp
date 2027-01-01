@@ -80,6 +80,7 @@ void CollectionQuery::AddCompilationRequirement(const bool compilation) {
 
 }
 
+// Compilations are only found without an album artist, like they are listed, a song of a compilation can have the same artist as another album with the same name.
 void CollectionQuery::AddAlbumRequirement(const QString &effective_albumartist, const QString &album) {
 
   if (effective_albumartist.isEmpty()) {
@@ -87,6 +88,7 @@ void CollectionQuery::AddAlbumRequirement(const QString &effective_albumartist, 
   }
   else {
     AddWhere(u"effective_albumartist"_s, effective_albumartist);
+    where_clauses_ << QLatin1String(kNotCompilationWhereClause);
   }
   AddWhere(u"album"_s, album);
 

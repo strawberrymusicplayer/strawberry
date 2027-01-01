@@ -1264,7 +1264,7 @@ jobs:
         df -h
     - name: Build FreeBSD
       id: build-freebsd
-      uses: vmactions/freebsd-vm@v1.6.1
+      uses: vmactions/freebsd-vm@v1.6.2
       with:
         usesh: true
         mem: 8192
@@ -1292,7 +1292,7 @@ jobs:
         submodules: recursive
     - name: Build OpenBSD
       id: build-openbsd
-      uses: vmactions/openbsd-vm@v1.4.9
+      uses: vmactions/openbsd-vm@v1.5.0
       with:
         usesh: true
         mem: 4096

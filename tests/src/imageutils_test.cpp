@@ -92,6 +92,36 @@ TEST(ImageUtilsTest, SaveImageToJpegDataSavesJpeg) {
 
 }
 
+// Regression test: JPEG images can't be transparent, and the transparent parts of a cover were black, so a dark logo couldn't be seen.
+TEST(ImageUtilsTest, SaveImageToJpegDataUsesWhiteBackgroundForTransparentImage) {
+
+  // The left half is transparent, and the right half is half transparent black.
+  QImage image(64, 32, QImage::Format_ARGB32);
+  image.fill(Qt::transparent);
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 32; x < image.width(); ++x) {
+      image.setPixelColor(x, y, QColor(0, 0, 0, 128));
+    }
+  }
+  image.setDevicePixelRatio(2.0);
+
+  const QImage jpeg_image = QImage::fromData(ImageUtils::SaveImageToJpegData(image), "JPEG");
+  ASSERT_EQ(QSize(64, 32), jpeg_image.size());
+  EXPECT_GT(qGray(jpeg_image.pixel(8, 16)), 250);
+  EXPECT_NEAR(127, qGray(jpeg_image.pixel(56, 16)), 5);
+
+}
+
+TEST(ImageUtilsTest, RemoveTransparencyKeepsImageWithoutTransparency) {
+
+  QImage image(32, 32, QImage::Format_RGB32);
+  image.fill(Qt::blue);
+  const QImage opaque_image = ImageUtils::RemoveTransparency(image);
+  EXPECT_EQ(image.cacheKey(), opaque_image.cacheKey());
+  EXPECT_TRUE(ImageUtils::RemoveTransparency(QImage()).isNull());
+
+}
+
 // An image which can't be saved as JPEG gives no data.
 TEST(ImageUtilsTest, SaveImageToJpegDataGivesNoDataWhenSavingFails) {
 
@@ -180,6 +210,40 @@ TEST(ImageUtilsTest, ColorWithContrastKeepsHue) {
   EXPECT_EQ(QColor(Qt::darkBlue), Utilities::ColorWithContrast(QColor(Qt::darkBlue), Qt::white, 4.5F));
   // No color has this contrast to a medium gray, black has more than white.
   EXPECT_EQ(QColor(Qt::black), Utilities::ColorWithContrast(QColor(Qt::black), QColor(128, 128, 128), 7.0F));
+
+}
+
+// Fine details are kept better with the quality used for covers.
+// The image is gray, since Qt before version 6.10 always saves the colors with half the resolution, whatever the quality is.
+TEST(ImageUtilsTest, SaveImageToJpegDataUsesQuality) {
+
+  QImage image(64, 64, QImage::Format_RGB32);
+  quint32 random = 1;
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); ++x) {
+      random = random * 1103515245U + 12345U;
+      const int gray = static_cast<int>((random >> 16U) & 0xFFU);
+      image.setPixel(x, y, qRgb(gray, gray, gray));
+    }
+  }
+
+  // Returns the average difference between the pixels of the image and the saved image.
+  const auto average_difference = [&image](const QByteArray &image_data) {
+    const QImage saved_image = QImage::fromData(image_data, "JPEG");
+    if (saved_image.size() != image.size()) return 255.0;
+    int difference = 0;
+    for (int y = 0; y < image.height(); ++y) {
+      for (int x = 0; x < image.width(); ++x) {
+        difference += qAbs(qGray(image.pixel(x, y)) - qGray(saved_image.pixel(x, y)));
+      }
+    }
+    return static_cast<double>(difference) / (image.width() * image.height());
+  };
+
+  const double default_difference = average_difference(ImageUtils::SaveImageToJpegData(image));
+  const double cover_difference = average_difference(ImageUtils::SaveImageToJpegData(image, ImageUtils::kCoverJpegQuality));
+  EXPECT_LT(default_difference, 255.0);
+  EXPECT_LT(cover_difference, default_difference / 2.0);
 
 }
 

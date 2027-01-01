@@ -32,6 +32,7 @@
 #include "core/standardpaths.h"
 #include "core/song.h"
 #include "core/temporaryfile.h"
+#include "utilities/imageutils.h"
 #include "albumcoverloader.h"
 #include "albumcoverloaderresult.h"
 #include "currentalbumcoverloader.h"
@@ -84,7 +85,7 @@ void CurrentAlbumCoverLoader::SongMetadataChanged(const Song &song) {
 
   if (song != last_song_) return;
 
-  last_song_.set_disc(song.disc());
+  last_song_.SetDiscAndCompilation(song);
 
 }
 
@@ -96,7 +97,7 @@ void CurrentAlbumCoverLoader::AlbumCoverReady(const quint64 id, AlbumCoverLoader
   if (!result.album_cover.image.isNull()) {
     temp_cover_ = make_unique<TemporaryFile>(temp_file_pattern_);
     if (!temp_cover_->filename().isEmpty()) {
-      if (result.album_cover.image.save(temp_cover_->filename(), "JPEG")) {
+      if (ImageUtils::RemoveTransparency(result.album_cover.image).save(temp_cover_->filename(), "JPEG")) {
         result.temp_cover_url = QUrl::fromLocalFile(temp_cover_->filename());
       }
       else {
@@ -112,7 +113,7 @@ void CurrentAlbumCoverLoader::AlbumCoverReady(const quint64 id, AlbumCoverLoader
   if (!result.image_scaled.isNull()) {
     temp_cover_thumbnail_ = make_unique<TemporaryFile>(temp_file_pattern_);
     if (!temp_cover_thumbnail_->filename().isEmpty()) {
-      if (result.image_scaled.save(temp_cover_thumbnail_->filename(), "JPEG")) {
+      if (ImageUtils::RemoveTransparency(result.image_scaled).save(temp_cover_thumbnail_->filename(), "JPEG")) {
         thumbnail_url = QUrl::fromLocalFile(temp_cover_thumbnail_->filename());
       }
       else {
