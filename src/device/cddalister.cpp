@@ -32,6 +32,7 @@
 #include <QMutexLocker>
 #include <QByteArray>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <QRegularExpression>
@@ -47,7 +48,7 @@ using namespace Qt::Literals::StringLiterals;
 QStringList CDDALister::DeviceUniqueIDs() {
 
   QMutexLocker l(&mutex_);
-  return devices_list_;
+  return drives_.keys();
 
 }
 
@@ -61,31 +62,36 @@ QVariantList CDDALister::DeviceIcons(const QString &id) {
 
 }
 
-QString CDDALister::DeviceManufacturer(const QString &id) {
+// The drive can take seconds to answer, so this is only called in the thread of the lister when the drive is added.
+CDDALister::DriveInfo CDDALister::ReadDriveInfo(const QString &device) {
 
-  CdIo_t *cdio = cdio_open(id.toLocal8Bit().constData(), DRIVER_DEVICE);
-  if (!cdio) return QString();
+  DriveInfo drive_info;
+
+  CdIo_t *cdio = cdio_open(device.toLocal8Bit().constData(), DRIVER_DEVICE);
+  if (!cdio) return drive_info;
+
   cdio_hwinfo_t cd_info;
   if (cdio_get_hwinfo(cdio, &cd_info)) {
-    cdio_destroy(cdio);
-    return QString::fromUtf8(cd_info.psz_vendor);
+    drive_info.manufacturer = QString::fromUtf8(cd_info.psz_vendor);
+    drive_info.model = QString::fromUtf8(cd_info.psz_model);
   }
   cdio_destroy(cdio);
-  return QString();
+
+  return drive_info;
+
+}
+
+QString CDDALister::DeviceManufacturer(const QString &id) {
+
+  QMutexLocker l(&mutex_);
+  return drives_.value(id).manufacturer;
 
 }
 
 QString CDDALister::DeviceModel(const QString &id) {
 
-  CdIo_t *cdio = cdio_open(id.toLocal8Bit().constData(), DRIVER_DEVICE);
-  if (!cdio) return QString();
-  cdio_hwinfo_t cd_info;
-  if (cdio_get_hwinfo(cdio, &cd_info)) {
-    cdio_destroy(cdio);
-    return QString::fromUtf8(cd_info.psz_model);
-  }
-  cdio_destroy(cdio);
-  return QString();
+  QMutexLocker l(&mutex_);
+  return drives_.value(id).model;
 
 }
 
@@ -112,15 +118,9 @@ QVariantMap CDDALister::DeviceHardwareInfo(const QString &id) {
 
 QString CDDALister::MakeFriendlyName(const QString &id) {
 
-  CdIo_t *cdio = cdio_open(id.toLocal8Bit().constData(), DRIVER_DEVICE);
-  if (!cdio) return QString();
-  cdio_hwinfo_t cd_info;
-  if (cdio_get_hwinfo(cdio, &cd_info)) {
-    const QString friendly_name = QString::fromUtf8(cd_info.psz_model).trimmed();
-    cdio_destroy(cdio);
-    return friendly_name;
-  }
-  cdio_destroy(cdio);
+  const QString model = DeviceModel(id).trimmed();
+  if (!model.isEmpty()) return model;
+
   return u"CD ("_s + id + QLatin1Char(')');
 
 }
@@ -163,10 +163,11 @@ bool CDDALister::Init() {
       continue;
     }
 #endif
+    if (DeviceUniqueIDs().contains(device)) continue;
+    const DriveInfo drive_info = ReadDriveInfo(device);
     {
       QMutexLocker l(&mutex_);
-      if (devices_list_.contains(device)) continue;
-      devices_list_ << device;
+      drives_.insert(device, drive_info);
     }
     Q_EMIT DeviceAdded(device);
   }

@@ -29,6 +29,7 @@
 #include <QMetaType>
 #include <QMutex>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -57,8 +58,16 @@ class CDDALister : public DeviceLister {
   bool CopyMusic() override { return false; }
 
  private:
+  struct DriveInfo {
+    QString manufacturer;
+    QString model;
+  };
+
+  static DriveInfo ReadDriveInfo(const QString &device);
+
+ private:
   QMutex mutex_;
-  QStringList devices_list_;
+  QMap<QString, DriveInfo> drives_;
 };
 
 #endif  // CDDALISTER_H

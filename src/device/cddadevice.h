@@ -30,6 +30,7 @@
 #include <cdio/cdio.h>
 
 #include <QObject>
+#include <QFutureWatcher>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -68,6 +69,8 @@ class CDDADevice : public ConnectedDevice {
   ~CDDADevice() override;
 
   bool Init() override;
+  void ConnectAsync() override;
+  void Close() override;
   bool CanDeleteSongs() const override { return false; }
   bool CopyToStorage(const CopyJob &job, QString &error_text) override { Q_UNUSED(job) Q_UNUSED(error_text) return false; }
   bool DeleteFromStorage(const MusicStorage::DeleteJob &job) override { Q_UNUSED(job) return false; }
@@ -82,6 +85,7 @@ class CDDADevice : public ConnectedDevice {
 
  private Q_SLOTS:
   void CheckDiscChanged();
+  void DriveStateRead();
   void SongsLoaded(const SongList &songs = SongList());
   void SongLoadingError(const QString &error);
   void SongLoadingFinished();
@@ -93,13 +97,28 @@ class CDDADevice : public ConnectedDevice {
     MediaReady
   };
 
+  struct DriveState {
+    bool opened = false;
+    bool media_changed = false;
+    MediaState media_state = MediaState::Unknown;
+  };
+
   MediaState GetMediaState() const;
+  DriveState ReadDriveState();
+  void ReadDriveStateAsync();
+  void DriveOpened(const DriveState &drive_state);
 
  private:
   CDDASongLoader cdda_song_loader_;
   CdIo_t *cdio_;
   MediaState media_state_;
   QTimer *timer_disc_changed_;
+  QFutureWatcher<DriveState> *drive_state_watcher_;
+  bool reading_drive_state_;
+  bool connecting_;
+  bool closing_;
+  bool ignore_media_changed_;
+  QString loading_error_;
 };
 
 #endif  // CDDADEVICE_H

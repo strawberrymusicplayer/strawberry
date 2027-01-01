@@ -958,13 +958,15 @@ TEST_F(DeviceManagerTest, MtpWarningIsOnlyShownOnce) {
 // Regression test: a device connected the first time was remembered when the device could not be opened.
 TEST_F(DeviceManagerTest, DeviceWhichCouldNotBeOpenedIsNotRemembered) {
 
-  // A CD drive which doesn't exist can't be opened.
+  // A CD drive which doesn't exist can't be opened, which is known when it was tried in the thread pool.
   lister_.urls = QList<QUrl>() << QUrl(u"cdda://"_s + temp_dir_.filePath(u"cdrom"_s));
 
-  EXPECT_FALSE(device_manager_->Connect(index_));
-  EXPECT_EQ(-1, device_manager_->GetDevice(index_)->database_id_);
+  QSignalSpy spy(&*device_manager_, &DeviceManager::DeviceConnected);
+  device_manager_->Connect(index_);
   // The device is removed from the database after it was closed.
-  EXPECT_TRUE(WaitFor([this]() { return DevicesInDatabase() == 1; }));
+  EXPECT_TRUE(WaitFor([this]() { return !device_manager_->GetConnectedDevice(index_) && DevicesInDatabase() == 1; }));
+  EXPECT_EQ(-1, device_manager_->GetDevice(index_)->database_id_);
+  EXPECT_EQ(0, spy.count());
 
 }
 #endif  // HAVE_AUDIOCD
