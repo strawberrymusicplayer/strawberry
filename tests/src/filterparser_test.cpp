@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -217,6 +217,26 @@ TEST(FilterParserTest, Rating) {
   EXPECT_FALSE(Accepts(u"rating:4"_s, SongWithRating(0.9F)));
   EXPECT_TRUE(Accepts(u"rating:>=4"_s, SongWithRating(0.9F)));
   EXPECT_FALSE(Accepts(u"rating:>=4"_s, SongWithRating(0.6F)));
+}
+
+// Regression test: clearing the rating saves it as 0 instead of -1, which "rating:0" didn't match, and "rating:>0" matched.
+TEST(FilterParserTest, ClearedRatingIsNotRated) {
+
+  for (const float rating : {-1.0F, 0.0F}) {
+    SCOPED_TRACE(rating);
+    EXPECT_TRUE(Accepts(u"rating:0"_s, SongWithRating(rating)));
+    EXPECT_TRUE(Accepts(u"rating:=0"_s, SongWithRating(rating)));
+    EXPECT_TRUE(Accepts(u"rating:f0"_s, SongWithRating(rating)));
+    EXPECT_TRUE(Accepts(u"rating:<=0"_s, SongWithRating(rating)));
+    EXPECT_TRUE(Accepts(u"rating:<1"_s, SongWithRating(rating)));
+    EXPECT_FALSE(Accepts(u"rating:>0"_s, SongWithRating(rating)));
+    EXPECT_FALSE(Accepts(u"rating:!=0"_s, SongWithRating(rating)));
+  }
+
+  EXPECT_FALSE(Accepts(u"rating:0"_s, SongWithRating(0.1F)));
+  EXPECT_TRUE(Accepts(u"rating:>0"_s, SongWithRating(0.1F)));
+  EXPECT_TRUE(Accepts(u"rating:!=0"_s, SongWithRating(0.1F)));
+
 }
 
 TEST(FilterParserTest, HalfStarRating) {

@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -87,7 +87,8 @@ QVariant FilterTree::DataFromColumn(const FilterColumn filter_column, const Song
     case FilterColumn::Bitrate:
       return song.bitrate();
     case FilterColumn::Rating:
-      return song.rating();
+      // A song which is not rated has a rating of -1, or 0 when the rating was cleared.
+      return song.rating() <= 0.0F ? -1.0F : song.rating();
     case FilterColumn::Playcount:
       return song.playcount();
     case FilterColumn::Skipcount:
