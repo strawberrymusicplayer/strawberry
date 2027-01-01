@@ -22,7 +22,13 @@
 
 #include "gtest_include.h"
 
+#include <memory>
+
+#include <gst/gst.h>
+
+#include <QElapsedTimer>
 #include <QMap>
+#include <QSignalSpy>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -118,6 +124,50 @@ TEST_F(CDDASongLoaderTest, TagsFromMusicBrainzAreUsed) {
   // The length from the disc is kept.
   EXPECT_EQ(60 * kNsecPerSec, songs_[0].length_nanosec());
   EXPECT_EQ(u"Track 2"_s, songs_[1].title());
+
+}
+
+// A CD with two tracks which is never read, like a drive which doesn't respond.
+void InitSourceClass(gpointer source_class, gpointer data) {
+
+  Q_UNUSED(data)
+
+  GstElementClass *element_class = GST_ELEMENT_CLASS(source_class);
+  gst_element_class_set_static_metadata(element_class, "Test CD source", "Source", "Test CD source", "Strawberry");
+  element_class->query = [](GstElement *element, GstQuery *query) -> gboolean {
+    Q_UNUSED(element)
+    if (GST_QUERY_TYPE(query) != GST_QUERY_DURATION) return FALSE;
+    gst_query_set_duration(query, gst_format_get_by_nick("track"), 2);
+    return TRUE;
+  };
+
+}
+
+void InitSource(GTypeInstance *instance, gpointer source_class) {
+  Q_UNUSED(source_class)
+  gst_element_add_pad(GST_ELEMENT(instance), gst_pad_new("src", GST_PAD_SRC));
+}
+
+// Regression test: deleting the loader waited until the whole disc was read, which blocked the GUI when the CD was removed or the application was closed.
+TEST(CDDASongLoaderAbortTest, DeletingLoaderAbortsLoading) {
+
+  gst_init(nullptr, nullptr);
+  if (gst_format_get_by_nick("track") == GST_FORMAT_UNDEFINED) {
+    gst_format_register("track", "CD track");
+  }
+  const GType source_type = g_type_register_static_simple(GST_TYPE_ELEMENT, "TestCDSource", sizeof(GstElementClass), InitSourceClass, sizeof(GstElement), InitSource, static_cast<GTypeFlags>(0));
+  ASSERT_TRUE(gst_element_register(nullptr, "cdiocddasrc", GST_RANK_NONE, source_type));
+
+  std::unique_ptr<CDDASongLoader> song_loader = std::make_unique<CDDASongLoader>(QUrl());
+  QSignalSpy spy(&*song_loader, &CDDASongLoader::SongsLoaded);
+  song_loader->LoadSongs();
+  ASSERT_TRUE(spy.wait(10000));
+  ASSERT_TRUE(song_loader->IsActive());
+
+  QElapsedTimer timer;
+  timer.start();
+  song_loader.reset();
+  EXPECT_LT(timer.elapsed(), 3000);
 
 }
 

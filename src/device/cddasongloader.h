@@ -24,6 +24,8 @@
 
 #include "config.h"
 
+#include <atomic>
+
 #include <gst/gstelement.h>
 #include <gst/audio/gstaudiocdsrc.h>
 
@@ -55,6 +57,7 @@ class CDDASongLoader : public QObject {
 
  private:
   void LoadSongsFromCDDA();
+  GstMessage *WaitForMessage(GstElement *pipeline, const GstMessageType msg_filter) const;
   void Error(const QString &error);
   QUrl GetUrlFromTrack(const int track_number) const;
 
@@ -83,6 +86,7 @@ class CDDASongLoader : public QObject {
   QString musicbrainz_discid_;
   QMap<int, Song> musicbrainz_songs_;
 #endif
+  std::atomic<bool> abort_;
   bool whatever_;
 };
 

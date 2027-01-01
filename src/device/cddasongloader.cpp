@@ -58,6 +58,7 @@ CDDASongLoader::CDDASongLoader(const QUrl &url, QObject *parent)
       network_(make_shared<NetworkAccessManager>()),
       musicbrainz_client_(new MusicBrainzClient(network_, this)),
 #endif
+      abort_(false),
       whatever_(false) {
 
 #ifdef HAVE_TAGFETCHER
@@ -67,8 +68,12 @@ CDDASongLoader::CDDASongLoader(const QUrl &url, QObject *parent)
 
 }
 
+// The loader is deleted in the GUI thread, so loading is aborted instead of waiting until the whole disc was read.
 CDDASongLoader::~CDDASongLoader() {
+
+  abort_ = true;
   loading_future_.waitForFinished();
+
 }
 
 QUrl CDDASongLoader::GetUrlFromTrack(int track_number) const {
@@ -88,6 +93,18 @@ void CDDASongLoader::LoadSongs() {
   }
 
   loading_future_ = QtConcurrent::run(&CDDASongLoader::LoadSongsFromCDDA, this);
+
+}
+
+// Waits up to 5 seconds for a message, in short steps, so loading can be aborted.
+GstMessage *CDDASongLoader::WaitForMessage(GstElement *pipeline, const GstMessageType msg_filter) const {
+
+  for (int i = 0; i < 50 && !abort_; ++i) {
+    GstMessage *msg = gst_bus_timed_pop_filtered(GST_ELEMENT_BUS(pipeline), GST_MSECOND * 100, msg_filter);
+    if (msg) return msg;
+  }
+
+  return nullptr;
 
 }
 
@@ -186,7 +203,7 @@ void CDDASongLoader::LoadSongsFromCDDA() {
   QString musicbrainz_discid;
 #endif  // HAVE_TAGFETCHER
   GstMessageType msg_filter = static_cast<GstMessageType>(GST_MESSAGE_TOC|GST_MESSAGE_TAG);
-  while (msg_filter != 0 && (msg = gst_bus_timed_pop_filtered(GST_ELEMENT_BUS(pipeline), GST_SECOND * 5, msg_filter))) {
+  while (msg_filter != 0 && (msg = WaitForMessage(pipeline, msg_filter))) {
 
     const QScopeGuard scopeguard_msg = qScopeGuard([msg]() {
       gst_message_unref(msg);
@@ -345,6 +362,8 @@ void CDDASongLoader::LoadSongsFromCDDA() {
   gst_element_set_state(pipeline, GST_STATE_NULL);
   // This will also cause cdda to be unref'd.
   gst_object_unref(pipeline);
+
+  if (abort_) return;
 
   if ((track_artist_tags >= total_tracks && track_album_tags >= total_tracks && track_title_tags >= total_tracks)) {
     qLog(Info) << "Songs loaded from CD-Text";
