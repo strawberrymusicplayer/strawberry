@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2013-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2013-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -32,12 +32,16 @@
 #include "ui_aboutdialog.h"
 
 class QWidget;
+class QEvent;
 
 class AboutDialog : public QDialog {
   Q_OBJECT
 
  public:
   explicit AboutDialog(QWidget *parent = nullptr);
+
+ protected:
+  void changeEvent(QEvent *e) override;
 
  private:
   struct Person {
@@ -47,6 +51,7 @@ class AboutDialog : public QDialog {
     QString email;
   };
 
+  void UpdateText();
   QString MainHtml() const;
   QString ContributorsHtml() const;
   static QString SectionHtml(const QString &title, const QList<Person> &persons);

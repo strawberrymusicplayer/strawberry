@@ -25,7 +25,6 @@
 #include <QApplication>
 #include <QString>
 #include <QIcon>
-#include <QPalette>
 #include <QPixmap>
 #include <QStyle>
 #include <QLabel>
@@ -47,10 +46,7 @@ ErrorDialog::ErrorDialog(QWidget *parent)
   QIcon warning_icon(style()->standardIcon(QStyle::SP_MessageBoxWarning));
   QPixmap warning_pixmap(warning_icon.pixmap(48));
 
-  QPalette messages_palette(ui_->messages->palette());
-  messages_palette.setColor(QPalette::Base, messages_palette.color(QPalette::Window));
-
-  ui_->messages->setPalette(messages_palette);
+  ui_->messages->viewport()->setAutoFillBackground(false);
   ui_->icon->setPixmap(warning_pixmap);
 
 }

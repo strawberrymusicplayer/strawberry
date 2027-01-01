@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,6 +19,11 @@
 
 #include "gtest_include.h"
 
+#include <QColor>
+#include <QImage>
+#include <QPalette>
+#include <QApplication>
+#include <QScopeGuard>
 #include <QRect>
 #include <QString>
 #include <QStringList>
@@ -151,6 +156,28 @@ TEST_F(ErrorDialogTest, NewestMessageIsVisible) {
   dialog_.ShowDialog();
   EXPECT_EQ(u"New error"_s, messages_->toPlainText());
   EXPECT_EQ(0, messages_->verticalScrollBar()->value());
+
+}
+
+// Regression test: the background of the messages was set when the dialog was created, so after changing to a dark theme, the text was white on a light background.
+TEST_F(ErrorDialogTest, BackgroundChangesWithPalette) {
+
+  dialog_.ShowMessage(u"Error"_s);
+  dialog_.ShowDialog();
+
+  const QPalette original_palette = QApplication::palette();
+  const auto restore_palette = qScopeGuard([&original_palette]() { QApplication::setPalette(original_palette); });
+
+  // The messages have the same background as the dialog, not the one for text fields.
+  for (const QColor &window_color : {QColor(240, 240, 240), QColor(30, 30, 30)}) {
+    QPalette palette = original_palette;
+    palette.setColor(QPalette::Window, window_color);
+    palette.setColor(QPalette::Base, Qt::red);
+    QApplication::setPalette(palette);
+    QCoreApplication::processEvents();
+    const QImage image = messages_->grab().toImage();
+    EXPECT_EQ(window_color.name().toStdString(), image.pixelColor(image.width() - 2, image.height() - 2).name().toStdString());
+  }
 
 }
 
