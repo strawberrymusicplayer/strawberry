@@ -107,7 +107,7 @@ class TestLister : public DeviceLister {
   }
   quint64 DeviceCapacity(const QString &id) override {
     Q_UNUSED(id)
-    return 0;
+    return capacity;
   }
   quint64 DeviceFreeSpace(const QString &id) override {
     Q_UNUSED(id)
@@ -129,6 +129,7 @@ class TestLister : public DeviceLister {
   void UpdateDeviceFreeSpace(const QString &id) override { Q_UNUSED(id) }
   void UnmountDevice(const QString &id) override { unmounted_ids << id; }
 
+  quint64 capacity = 0;
   std::atomic<int> connect_requests = 0;
   QStringList unmounted_ids;
   QList<QUrl> urls;
@@ -586,6 +587,29 @@ TEST_F(DeviceManagerTest, SavedDeviceConnectedBeforeDevicesAreLoadedDoesNotAsk) 
   EXPECT_TRUE(device_manager_->data(index_, MusicStorage::Role_StorageForceConnect).value<SharedPtr<MusicStorage>>());
   EXPECT_FALSE(asked_);
   EXPECT_EQ(1, DevicesInDatabase());
+
+}
+
+// Regression test: a saved device kept its saved capacity when it was attached, also when the lister had another one.
+TEST_F(DeviceManagerTest, SavedDeviceUsesCapacityOfAttachedDevice) {
+
+  DeviceInfo *device_info = device_manager_->GetDevice(index_);
+  device_info->database_id_ = 1;
+  device_info->size_ = 1000;
+  device_info->backends_ = QList<DeviceInfo::Backend>() << DeviceInfo::Backend(nullptr, u"test"_s);
+
+  TestLister *lister = new TestLister;
+  DeviceManagerTestAccess::AddLister(*device_manager_, lister);
+
+  // The saved capacity is kept when the capacity isn't known.
+  Q_EMIT lister->DeviceAdded(u"test"_s);
+  EXPECT_EQ(lister, device_manager_->GetLister(index_));
+  EXPECT_EQ(1000U, index_.data(DeviceManager::Role_Capacity).toULongLong());
+
+  Q_EMIT lister->DeviceRemoved(u"test"_s);
+  lister->capacity = 400;
+  Q_EMIT lister->DeviceAdded(u"test"_s);
+  EXPECT_EQ(400U, index_.data(DeviceManager::Role_Capacity).toULongLong());
 
 }
 

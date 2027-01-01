@@ -545,6 +545,12 @@ void DeviceManager::PhysicalDeviceAdded(const QString &id) {
         break;
       }
     }
+    // The saved capacity can be outdated.
+    const DeviceInfo::Backend *backend = device_info->BestBackend();
+    if (backend && backend->lister_ == lister && backend->unique_id_ == id) {
+      const quint64 capacity = lister->DeviceCapacity(id);
+      if (capacity > 0) device_info->size_ = capacity;
+    }
     QModelIndex idx = ItemToIndex(device_info);
     if (idx.isValid()) Q_EMIT dataChanged(idx, idx);
   }

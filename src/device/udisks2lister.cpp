@@ -455,7 +455,7 @@ Udisks2Lister::PartitionData Udisks2Lister::ReadPartitionData(const QDBusObjectP
 
       result.label = block.idLabel();
       result.uuid = block.idUUID();
-      result.capacity = drive.size();
+      result.drive_size = drive.size();
 
       if (result.label.isEmpty()) {
         result.friendly_name = result.model + QLatin1Char(' ') + result.uuid;
@@ -470,6 +470,9 @@ Udisks2Lister::PartitionData Udisks2Lister::ReadPartitionData(const QDBusObjectP
         result.mount_paths.push_back(mountpoint);
       }
 
+      // The drive can have more than one partition.
+      result.capacity = Utilities::FileSystemCapacity(result.mount_paths.at(0));
+      if (result.capacity == 0) result.capacity = result.drive_size;
       result.free_space = Utilities::FileSystemFreeSpace(result.mount_paths.at(0));
     }
   }
@@ -478,10 +481,11 @@ Udisks2Lister::PartitionData Udisks2Lister::ReadPartitionData(const QDBusObjectP
 
 }
 
+// The size of the drive is part of the ID instead of the capacity of the partition, since devices are saved with this ID.
 QString Udisks2Lister::PartitionData::unique_id() const {
-  return u"Udisks2/%1/%2/%3/%4/%5"_s.arg(serial, vendor, model).arg(capacity).arg(uuid);
+  return u"Udisks2/%1/%2/%3/%4/%5"_s.arg(serial, vendor, model).arg(drive_size).arg(uuid);
 }
 
 Udisks2Lister::Udisks2Job::Udisks2Job() : is_mount(true) {}
 
-Udisks2Lister::PartitionData::PartitionData() : capacity(0), free_space(0) {}
+Udisks2Lister::PartitionData::PartitionData() : drive_size(0), capacity(0), free_space(0) {}

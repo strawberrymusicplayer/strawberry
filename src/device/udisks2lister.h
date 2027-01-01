@@ -104,6 +104,7 @@ class Udisks2Lister : public DeviceLister {
     QString serial;
     QString vendor;
     QString model;
+    quint64 drive_size;
     quint64 capacity;
     QString dbus_drive_path;
 
