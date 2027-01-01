@@ -21,8 +21,6 @@
 
 #include "config.h"
 
-#include <utility>
-
 #include <QWidget>
 #include <QApplication>
 #include <QString>
@@ -103,12 +101,16 @@ void ErrorDialog::done(const int r) {
 void ErrorDialog::UpdateContent() {
 
   QString html;
-  for (const QString &message : std::as_const(current_messages_)) {
-    if (!html.isEmpty()) {
+  for (qsizetype i = 0; i < current_messages_.size(); ++i) {
+    if (i > 0) {
       html += "<hr/>"_L1;
     }
-    html += message.toHtmlEscaped().replace(u'\n', "<br/>"_L1);
+    if (i == current_messages_.size() - 1) {
+      html += "<a name=\"newest\"></a>"_L1;
+    }
+    html += current_messages_.at(i).toHtmlEscaped().replace(u'\n', "<br/>"_L1);
   }
   ui_->messages->setHtml(html);
+  ui_->messages->scrollToAnchor(u"newest"_s);
 
 }

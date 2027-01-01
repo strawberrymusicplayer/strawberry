@@ -19,8 +19,13 @@
 
 #include "gtest_include.h"
 
+#include <QRect>
 #include <QString>
+#include <QStringList>
 #include <QTextEdit>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QScrollBar>
 #include <QDialogButtonBox>
 #include <QPushButton>
 #include <QTest>
@@ -111,6 +116,41 @@ TEST_F(ErrorDialogTest, LineBreaksAreShown) {
   EXPECT_TRUE(text.startsWith(message)) << text.toStdString();
   EXPECT_TRUE(text.endsWith(u"Second error\nSecond line"_s)) << text.toStdString();
   EXPECT_EQ(1, messages_->toHtml().count("<hr"_L1));
+
+}
+
+// Regression test: it was scrolled to the top for each message, so a new message was not visible when there were more messages than fit.
+TEST_F(ErrorDialogTest, NewestMessageIsVisible) {
+
+  dialog_.ShowMessage(u"Error 0"_s);
+  dialog_.ShowDialog();
+  EXPECT_EQ(0, messages_->verticalScrollBar()->value());
+
+  for (int i = 1; i < 30; ++i) {
+    dialog_.ShowMessage(u"Error %1"_s.arg(i));
+  }
+  QScrollBar *scrollbar = messages_->verticalScrollBar();
+  ASSERT_GT(scrollbar->maximum(), 0);
+  EXPECT_EQ(scrollbar->maximum(), scrollbar->value());
+
+  // A message which doesn't fit is shown from its beginning.
+  QStringList lines;
+  for (int i = 0; i < 100; ++i) {
+    lines << u"Line %1"_s.arg(i);
+  }
+  dialog_.ShowMessage(lines.join(u'\n'));
+  const QTextCursor cursor = messages_->document()->find(u"Line 0"_s);
+  ASSERT_FALSE(cursor.isNull());
+  const QRect rect = messages_->cursorRect(cursor);
+  EXPECT_GE(rect.top(), -1);
+  EXPECT_LT(rect.top(), rect.height());
+
+  // It starts at the top again after it was closed.
+  dialog_.close();
+  dialog_.ShowMessage(u"New error"_s);
+  dialog_.ShowDialog();
+  EXPECT_EQ(u"New error"_s, messages_->toPlainText());
+  EXPECT_EQ(0, messages_->verticalScrollBar()->value());
 
 }
 
