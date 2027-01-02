@@ -271,6 +271,60 @@ TEST_F(SongEditorTest, TagEditorSavesTagsAndLyrics) {
 
 }
 
+// The mood and BPM are set for all the selected songs, and removed again.
+TEST_F(SongEditorTest, TagEditorSavesMoodAndBPM) {
+
+  QTemporaryDir temp_dir;
+  ASSERT_TRUE(temp_dir.isValid());
+  const SongList songs = SongList() << CreateSong(temp_dir, u"song1.mp3"_s) << CreateSong(temp_dir, u"song2.mp3"_s);
+  ASSERT_TRUE(songs[0].IsEditable());
+  ASSERT_TRUE(songs[1].IsEditable());
+
+  for (const QString &new_mood : { u"Calm"_s, QString() }) {
+
+    SharedPtr<AlbumCoverLoader> albumcover_loader = make_shared<AlbumCoverLoader>(tagger_client_);
+    TagEditor editor(make_shared<NetworkAccessManager>(), tagger_client_, collection_backend_, albumcover_loader, make_shared<CurrentAlbumCoverLoader>(albumcover_loader), make_shared<CoverProviders>(), lyrics_providers_, make_shared<StreamingServices>());
+    ASSERT_TRUE(editor.SetSongs(songs));
+    ASSERT_TRUE(WaitFor([&editor]() { return editor.songs().count() == 2; }));
+
+    QListWidget *song_list = editor.findChild<QListWidget*>(u"song_list"_s);
+    LineEdit *mood = editor.findChild<LineEdit*>(u"mood"_s);
+    ASSERT_NE(nullptr, song_list);
+    ASSERT_NE(nullptr, mood);
+    song_list->selectAll();
+    EXPECT_TRUE(mood->isEnabled());
+    mood->setText(new_mood);
+    LineEdit *bpm = editor.findChild<LineEdit*>(u"bpm"_s);
+    ASSERT_NE(nullptr, bpm);
+    EXPECT_TRUE(bpm->isEnabled());
+    bpm->setText(new_mood.isEmpty() ? QString() : u"58,075"_s);
+
+    QSignalSpy spy_accepted(&editor, &QDialog::accepted);
+    QSignalSpy spy_error(&editor, &SongEditor::Error);
+    editor.accept();
+    ASSERT_TRUE(WaitFor([&spy_accepted]() { return spy_accepted.count() > 0; }));
+    EXPECT_EQ(0, spy_error.count());
+
+    for (const Song &song : songs) {
+      Song saved_song(Song::Source::LocalFile);
+      ASSERT_TRUE(tagger_client_->ReadFileBlocking(song.url().toLocalFile(), saved_song).success());
+      EXPECT_EQ(new_mood, saved_song.mood());
+      if (new_mood.isEmpty()) {
+        EXPECT_LE(saved_song.bpm(), 0);
+      }
+      else {
+        EXPECT_EQ(58.075F, saved_song.bpm());
+      }
+      EXPECT_EQ(song.title(), saved_song.title());
+    }
+
+    // The tag completers load their models from the collection backend in the background, wait for them before the backend is deleted.
+    QThreadPool::globalInstance()->waitForDone();
+
+  }
+
+}
+
 #ifdef HAVE_TAGFETCHER
 // Regression test: a fetched tag result was only applied to the first row with the song, so when the song was in another row too, saving that row wrote the old values back.
 TEST_F(SongEditorTest, TagEditorAppliesFetchedTagsToAllRowsWithSong) {

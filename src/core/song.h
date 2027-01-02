@@ -433,6 +433,8 @@ class Song {
   bool performer_supported() const;
   bool grouping_supported() const;
   bool genre_supported() const;
+  bool mood_supported() const;
+  bool bpm_supported() const;
   bool compilation_supported() const;
   bool rating_supported() const;
   bool comment_supported() const;

@@ -4056,6 +4056,117 @@ TEST_F(TaggerTest, TestWAVAudioFileRating) {
 
 }
 
+// The mood and BPM are only written when they were changed, so files keep them when the other tags are saved.
+TEST_F(TaggerTest, TestMoodAndBPM) {
+
+  const auto write_file = [this](const QString &filename, const Song &song, const SaveTagsOptions save_tags_options, const TagID3v2Version tag_id3v2_version = TagID3v2Version::Default) {
+    TaggerReplyPtr reply = tagger_client_->WriteFileAsync(filename, song, save_tags_options, SaveTagCoverData(), tag_id3v2_version);
+    QEventLoop loop;
+    QObject::connect(&*reply, &TaggerReply::Finished, &loop, &QEventLoop::quit);
+    loop.exec();
+    return reply->success();
+  };
+
+  QStringList resources = QStringList() << u":/audio/strawberry.flac"_s
+                                        << u":/audio/strawberry.wv"_s
+                                        << u":/audio/strawberry.oga"_s
+                                        << u":/audio/strawberry.ogg"_s
+                                        << u":/audio/strawberry.opus"_s
+                                        << u":/audio/strawberry.spx"_s
+                                        << u":/audio/strawberry.aif"_s
+                                        << u":/audio/strawberry.wav"_s
+                                        << u":/audio/strawberry.asf"_s
+                                        << u":/audio/strawberry.mp3"_s
+                                        << u":/audio/strawberry.m4a"_s
+                                        << u":/audio/strawberry.tta"_s;
+#ifdef HAVE_TAGLIB_DSFFILE
+  resources << u":/audio/strawberry.dsf"_s;
+#endif
+#ifdef HAVE_TAGLIB_DSDIFFFILE
+  resources << u":/audio/strawberry.dff"_s;
+#endif
+
+  for (const QString &resource : std::as_const(resources)) {
+
+    SCOPED_TRACE(resource.toStdString());
+    TemporaryResource r(resource);
+
+    Song song;
+    song.set_title(u"Title"_s);
+    ASSERT_TRUE(write_file(r.fileName(), song, SaveTagsOption::Tags));
+    EXPECT_TRUE(ReadSongFromFile(r.fileName()).mood_supported());
+
+    // Only the mood is written.
+    Song song_mood;
+    song_mood.set_title(u"Other Title"_s);
+    song_mood.set_mood(u"Спокойное"_s);
+    ASSERT_TRUE(write_file(r.fileName(), song_mood, SaveTagsOption::Mood));
+    EXPECT_EQ(u"Спокойное"_s, ReadSongFromFile(r.fileName()).mood());
+    EXPECT_EQ(u"Title"_s, ReadSongFromFile(r.fileName()).title());
+
+    // The mood is kept when it's not in the song.
+    song.set_title(u"New Title"_s);
+    ASSERT_TRUE(write_file(r.fileName(), song, SaveTagsOption::Tags));
+    EXPECT_EQ(u"Спокойное"_s, ReadSongFromFile(r.fileName()).mood());
+    EXPECT_EQ(u"New Title"_s, ReadSongFromFile(r.fileName()).title());
+
+    // It's replaced, and then removed.
+    song_mood.set_mood(u"Energetic"_s);
+    ASSERT_TRUE(write_file(r.fileName(), song_mood, SaveTagsOption::Mood));
+    EXPECT_EQ(u"Energetic"_s, ReadSongFromFile(r.fileName()).mood());
+    song_mood.set_mood(QString());
+    ASSERT_TRUE(write_file(r.fileName(), song_mood, SaveTagsOption::Mood));
+    EXPECT_TRUE(ReadSongFromFile(r.fileName()).mood().isEmpty());
+
+    // Only the BPM is written, MP4 files can only have an integer.
+    const float expected_bpm = resource.endsWith(u".m4a"_s) ? 58.0F : 58.075F;
+    Song song_bpm;
+    song_bpm.set_title(u"Other Title"_s);
+    song_bpm.set_bpm(58.075F);
+    ASSERT_TRUE(write_file(r.fileName(), song_bpm, SaveTagsOption::BPM));
+    EXPECT_EQ(expected_bpm, ReadSongFromFile(r.fileName()).bpm());
+    ASSERT_TRUE(write_file(r.fileName(), song, SaveTagsOption::Tags));
+    EXPECT_EQ(expected_bpm, ReadSongFromFile(r.fileName()).bpm());
+    EXPECT_EQ(u"New Title"_s, ReadSongFromFile(r.fileName()).title());
+    song_bpm.set_bpm(-1);
+    ASSERT_TRUE(write_file(r.fileName(), song_bpm, SaveTagsOption::BPM));
+    EXPECT_LE(ReadSongFromFile(r.fileName()).bpm(), 0);
+
+  }
+
+  // ID3v2.3 has no mood frame, so it's kept in a user text frame.
+  for (const QString &resource : { u":/audio/strawberry.mp3"_s, u":/audio/strawberry.wav"_s, u":/audio/strawberry.aif"_s }) {
+
+    SCOPED_TRACE(resource.toStdString());
+    TemporaryResource r(resource);
+
+    Song song;
+    song.set_title(u"Title"_s);
+    song.set_mood(u"Calm"_s);
+    ASSERT_TRUE(write_file(r.fileName(), song, SaveTagsOption::Mood, TagID3v2Version::V4));
+    EXPECT_EQ(u"Calm"_s, ReadSongFromFile(r.fileName()).mood());
+
+    // Converting the tag keeps the mood, also when it's saved again without an explicit version.
+    ASSERT_TRUE(write_file(r.fileName(), song, SaveTagsOption::Tags, TagID3v2Version::V3));
+    EXPECT_EQ(u"Calm"_s, ReadSongFromFile(r.fileName()).mood());
+    ASSERT_TRUE(write_file(r.fileName(), song, SaveTagsOption::Tags));
+    EXPECT_EQ(u"Calm"_s, ReadSongFromFile(r.fileName()).mood());
+
+    song.set_mood(u"Energetic"_s);
+    ASSERT_TRUE(write_file(r.fileName(), song, SaveTagsOption::Mood, TagID3v2Version::V3));
+    EXPECT_EQ(u"Energetic"_s, ReadSongFromFile(r.fileName()).mood());
+
+    ASSERT_TRUE(write_file(r.fileName(), song, SaveTagsOption::Tags, TagID3v2Version::V4));
+    EXPECT_EQ(u"Energetic"_s, ReadSongFromFile(r.fileName()).mood());
+
+    song.set_mood(QString());
+    ASSERT_TRUE(write_file(r.fileName(), song, SaveTagsOption::Mood));
+    EXPECT_TRUE(ReadSongFromFile(r.fileName()).mood().isEmpty());
+
+  }
+
+}
+
 // Regression test: DSF, DSDIFF and TrueAudio files store the tags in an ID3v2 tag, but only the tags which TagLib has for all files were read and written, and the play count and rating could not be saved.
 TEST_F(TaggerTest, TestID3v2FilesReadAndWriteTags) {
 

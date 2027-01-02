@@ -475,6 +475,8 @@ QVariant SongEditor::Data::value(const Song &song, const QString &id) {
   if (id == "performersort"_L1) return song.performersort();
   if (id == "grouping"_L1) return song.grouping();
   if (id == "genre"_L1) return song.genre();
+  if (id == "mood"_L1) return song.mood();
+  if (id == "bpm"_L1) return song.bpm() > 0 ? QString::number(song.bpm()) : QString();
   if (id == "comment"_L1) return song.comment();
   if (id == "lyrics"_L1) return song.lyrics();
   if (id == "synced_lyrics"_L1) return song.synced_lyrics();
@@ -504,6 +506,18 @@ void SongEditor::Data::set_value(const QString &id, const QVariant &value) {
   else if (id == "performersort"_L1) current_.set_performersort(value.toString());
   else if (id == "grouping"_L1) current_.set_grouping(value.toString());
   else if (id == "genre"_L1) current_.set_genre(value.toString());
+  else if (id == "mood"_L1) current_.set_mood(value.toString());
+  else if (id == "bpm"_L1) {
+    // The text can have fewer digits than the BPM of the song, so the original BPM is kept when the text is the same.
+    const QString text = value.toString().replace(u',', u'.');
+    if (text == original_value(id).toString()) {
+      current_.set_bpm(original_.bpm());
+    }
+    else {
+      const float bpm = text.toFloat();
+      current_.set_bpm(bpm > 0 ? bpm : -1);
+    }
+  }
   else if (id == "comment"_L1) current_.set_comment(value.toString());
   else if (id == "lyrics"_L1) current_.set_lyrics(value.toString());
   else if (id == "synced_lyrics"_L1) current_.set_synced_lyrics(value.toString());

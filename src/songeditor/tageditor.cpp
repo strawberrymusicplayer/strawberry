@@ -69,6 +69,8 @@
 #include <QTextEdit>
 #include <QPlainTextEdit>
 #include <QKeySequence>
+#include <QRegularExpression>
+#include <QRegularExpressionValidator>
 #include <QDialogButtonBox>
 #include <QPushButton>
 #include <QComboBox>
@@ -247,7 +249,11 @@ TagEditor::TagEditor(const SharedPtr<NetworkAccessManager> network,
   new TagCompleter(collection_backend, Playlist::Column::Performer, ui_->performer);
   new TagCompleter(collection_backend, Playlist::Column::PerformerSort, ui_->performersort);
   new TagCompleter(collection_backend, Playlist::Column::Grouping, ui_->grouping);
+  new TagCompleter(collection_backend, Playlist::Column::Mood, ui_->mood);
   new TagCompleter(collection_backend, Playlist::Column::TitleSort, ui_->titlesort);
+
+  // Both decimal separators are accepted.
+  ui_->bpm->setValidator(new QRegularExpressionValidator(QRegularExpression(u"\\d{0,4}([.,]\\d{0,6})?"_s), ui_->bpm));
 
 }
 
@@ -383,6 +389,8 @@ void TagEditor::UpdateSelection(const QModelIndexList &indexes) {
   bool performersort_enabled = false;
   bool grouping_enabled = false;
   bool genre_enabled = false;
+  bool mood_enabled = false;
+  bool bpm_enabled = false;
   bool compilation_enabled = false;
   bool rating_enabled = false;
   bool comment_enabled = false;
@@ -432,6 +440,12 @@ void TagEditor::UpdateSelection(const QModelIndexList &indexes) {
     }
     if (song.genre_supported()) {
       genre_enabled = true;
+    }
+    if (song.mood_supported()) {
+      mood_enabled = true;
+    }
+    if (song.bpm_supported()) {
+      bpm_enabled = true;
     }
     if (song.compilation_supported()) {
       compilation_enabled = true;
@@ -525,6 +539,8 @@ void TagEditor::UpdateSelection(const QModelIndexList &indexes) {
   ui_->performersort->setEnabled(performersort_enabled);
   ui_->grouping->setEnabled(grouping_enabled);
   ui_->genre->setEnabled(genre_enabled);
+  ui_->mood->setEnabled(mood_enabled);
+  ui_->bpm->setEnabled(bpm_enabled);
   ui_->compilation->setEnabled(compilation_enabled);
   ui_->rating->setEnabled(rating_enabled);
   ui_->comment->setEnabled(comment_enabled);
@@ -1064,6 +1080,17 @@ void TagEditor::Save() {
     const bool save_lyrics_tags = lyrics_changed && ref.current_.lyrics_storage_type() == Song::StorageType::Tag;
     const bool save_synced_lyrics_tags = synced_lyrics_changed && ref.current_.synced_lyrics_storage_type() == Song::StorageType::Tag;
 
+    // MP4 files can only have an integer BPM.
+    if (ref.current_.filetype() == Song::FileType::MP4 && ref.current_.bpm() > 0) {
+      ref.current_.set_bpm(static_cast<float>(qMax(1, qRound(ref.current_.bpm()))));
+    }
+
+    // The mood and BPM are written separately, so the other tags are not written again when only they were changed.
+    song_without_lyrics.set_mood(ref.original_.mood());
+    song_without_lyrics.set_bpm(ref.original_.bpm());
+    const bool save_mood = ref.current_.mood() != ref.original_.mood();
+    const bool save_bpm = ref.current_.bpm() != ref.original_.bpm();
+
     const bool save_tags = !song_without_lyrics.IsMetadataEqual(ref.original_) || save_lyrics_tags || save_synced_lyrics_tags;
     const bool save_rating = !ref.current_.IsRatingEqual(ref.original_);
     const bool save_playcount = ref.current_.playcount() == 0 && ref.current_.skipcount() == 0 && ref.current_.lastplayed() == -1 && !ref.current_.IsPlayStatisticsEqual(ref.original_);
@@ -1142,7 +1169,7 @@ void TagEditor::Save() {
       }
     }
 
-    if (save_tags || save_playcount || save_rating || save_embedded_cover) {
+    if (save_tags || save_mood || save_bpm || save_playcount || save_rating || save_embedded_cover) {
       // For streaming tracks, skip tag writing since there's no local file.
       // The metadata will be applied directly to the playlist item in MainWindow::TagEditorAccepted.
       if (ref.current_.is_stream()) {
@@ -1195,6 +1222,12 @@ void TagEditor::Save() {
       if (save_tags) {
         save_tags_options |= TaggerClient::SaveOption::Tags;
       }
+      if (save_mood) {
+        save_tags_options |= TaggerClient::SaveOption::Mood;
+      }
+      if (save_bpm) {
+        save_tags_options |= TaggerClient::SaveOption::BPM;
+      }
       if (save_playcount) {
         save_tags_options |= TaggerClient::SaveOption::Playcount;
       }
@@ -1241,7 +1274,7 @@ void TagEditor::Save() {
     }
 
     // Lyrics stored in the database or in an LRC file still need the collection to be updated when nothing was written to the tags.
-    if (!(save_tags || save_playcount || save_rating || save_embedded_cover) && (lyrics_changed || synced_lyrics_changed) && ref.current_.is_local_collection_song()) {
+    if (!(save_tags || save_mood || save_bpm || save_playcount || save_rating || save_embedded_cover) && (lyrics_changed || synced_lyrics_changed) && ref.current_.is_local_collection_song()) {
       collection_songs_.insert(ref.current_.id(), ref.current_);
     }
 

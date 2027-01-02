@@ -152,6 +152,7 @@ constexpr char kID3v2_UserDefinedTextInformationFrame[] = "TXXX";
 constexpr char kID3v2_Popularimeter[] = "POPM";
 constexpr char kID3v2_BPM[] = "TBPM";
 constexpr char kID3v2_Mood[] = "TMOO";
+constexpr char kID3v2_UserText_Mood[] = "MOOD";
 constexpr char kID3v2_Initial_Key[] = "TKEY";
 constexpr char kID3v2_AcoustId[] = "Acoustid Id";
 constexpr char kID3v2_AcoustId_Fingerprint[] = "Acoustid Fingerprint";
@@ -219,6 +220,7 @@ constexpr char kMP4_OriginalYear[] = "----:com.apple.iTunes:ORIGINAL YEAR";
 constexpr char kMP4_FMPS_Playcount[] = "----:com.apple.iTunes:FMPS_Playcount";
 constexpr char kMP4_FMPS_Rating[] = "----:com.apple.iTunes:FMPS_Rating";
 constexpr char kMP4_BPM[] = "tmpo";
+constexpr char kMP4_Mood[] = "----:com.apple.iTunes:MOOD";
 constexpr char kMP4_AcoustId[] = "----:com.apple.iTunes:Acoustid Id";
 constexpr char kMP4_AcoustId_Fingerprint[] = "----:com.apple.iTunes:Acoustid Fingerprint";
 constexpr char kMP4_MusicBrainz_AlbumArtistId[] = "----:com.apple.iTunes:MusicBrainz Album Artist Id";
@@ -245,6 +247,7 @@ constexpr char kAPE_FMPS_Rating[] = "FMPS_RATING";
 constexpr char kAPE_Lyrics[] = "LYRICS";
 constexpr char kAPE_SyncedLyrics[] = "SYNCEDLYRICS";
 constexpr char kAPE_BPM[] = "BPM";
+constexpr char kAPE_Mood[] = "MOOD";
 constexpr char kAPE_AcoustId[] = "ACOUSTID_ID";
 constexpr char kAPE_AcoustId_Fingerprint[] = "ACOUSTID_FINGERPRINT";
 constexpr char kAPE_MusicBrainz_AlbumArtistId[] = "MUSICBRAINZ_ALBUMARTISTID";
@@ -266,6 +269,8 @@ constexpr char kASF_OriginalDate[] = "WM/OriginalReleaseTime";
 constexpr char kASF_OriginalYear[] = "WM/OriginalReleaseYear";
 constexpr char kASF_FMPS_Playcount[] = "FMPS/Playcount";
 constexpr char kASF_FMPS_Rating[] = "FMPS/Rating";
+constexpr char kASF_Mood[] = "WM/Mood";
+constexpr char kASF_BPM[] = "WM/BeatsPerMinute";
 constexpr char kASF_AcoustId[] = "Acoustid/Id";
 constexpr char kASF_AcoustId_Fingerprint[] = "Acoustid/Fingerprint";
 constexpr char kASF_MusicBrainz_AlbumArtistId[] = "MusicBrainz/Album Artist Id";
@@ -703,6 +708,29 @@ TagLib::ID3v2::Version TaggerTagLib::ID3v2VersionToSave(const TagLib::ID3v2::Tag
 
 }
 
+// Returns the ID3v2 version to save, see ID3v2VersionToSave(), and moves the mood to a user text frame for ID3v2.3, which has no mood frame, so TagLib removes it when saving.
+TagLib::ID3v2::Version TaggerTagLib::PrepareID3v2TagForSaving(TagLib::ID3v2::Tag *tag, const TagID3v2Version tag_id3v2_version) {
+
+  const TagLib::ID3v2::Version version = ID3v2VersionToSave(tag, tag_id3v2_version);
+
+  if (tag && version == TagLib::ID3v2::v3) {
+    const TagLib::ID3v2::FrameList mood_frames = tag->frameList(kID3v2_Mood);
+    if (!mood_frames.isEmpty()) {
+      const TagLib::String mood = mood_frames.front()->toString();
+      tag->removeFrames(kID3v2_Mood);
+      RemoveUserTextFrames(tag, kID3v2_UserText_Mood);
+      TagLib::ID3v2::UserTextIdentificationFrame *frame = new TagLib::ID3v2::UserTextIdentificationFrame(TagLib::String::UTF8);
+      frame->setDescription(kID3v2_UserText_Mood);
+      frame->setText(mood);
+      // The tag takes ownership of the frame.
+      tag->addFrame(frame);
+    }
+  }
+
+  return version;
+
+}
+
 // Saves the file, with the given ID3v2 version for files with ID3v2 tags.
 bool TaggerTagLib::SaveFile(TagLib::FileRef *fileref, const TagID3v2Version tag_id3v2_version) {
 
@@ -732,27 +760,27 @@ bool TaggerTagLib::SaveFile(TagLib::FileRef *fileref, const TagID3v2Version tag_
         id3v1_tag->setComment(ID3v2Comment(id3v2_tag));
       }
     }
-    return file_mpeg->save(TagLib::MPEG::File::AllTags, TagLib::File::StripOthers, ID3v2VersionToSave(file_mpeg->hasID3v2Tag() ? file_mpeg->ID3v2Tag() : nullptr, tag_id3v2_version), TagLib::File::DoNotDuplicate);
+    return file_mpeg->save(TagLib::MPEG::File::AllTags, TagLib::File::StripOthers, PrepareID3v2TagForSaving(file_mpeg->hasID3v2Tag() ? file_mpeg->ID3v2Tag() : nullptr, tag_id3v2_version), TagLib::File::DoNotDuplicate);
   }
 
   if (TagLib::RIFF::WAV::File *file_wav = dynamic_cast<TagLib::RIFF::WAV::File*>(fileref->file())) {
-    return file_wav->save(TagLib::RIFF::WAV::File::AllTags, TagLib::File::StripOthers, ID3v2VersionToSave(file_wav->hasID3v2Tag() ? file_wav->ID3v2Tag() : nullptr, tag_id3v2_version));
+    return file_wav->save(TagLib::RIFF::WAV::File::AllTags, TagLib::File::StripOthers, PrepareID3v2TagForSaving(file_wav->hasID3v2Tag() ? file_wav->ID3v2Tag() : nullptr, tag_id3v2_version));
   }
 
   if (TagLib::RIFF::AIFF::File *file_aiff = dynamic_cast<TagLib::RIFF::AIFF::File*>(fileref->file())) {
-    return file_aiff->save(ID3v2VersionToSave(file_aiff->hasID3v2Tag() ? file_aiff->tag() : nullptr, tag_id3v2_version));
+    return file_aiff->save(PrepareID3v2TagForSaving(file_aiff->hasID3v2Tag() ? file_aiff->tag() : nullptr, tag_id3v2_version));
   }
 
 #ifdef HAVE_TAGLIB_DSFFILE
   if (TagLib::DSF::File *file_dsf = dynamic_cast<TagLib::DSF::File*>(fileref->file())) {
     // The tag of a DSF file is always an ID3v2 tag, a new tag has the header of an ID3v2.4 tag.
-    return file_dsf->save(ID3v2VersionToSave(file_dsf->tag(), tag_id3v2_version));
+    return file_dsf->save(PrepareID3v2TagForSaving(file_dsf->tag(), tag_id3v2_version));
   }
 #endif
 
 #ifdef HAVE_TAGLIB_DSDIFFFILE
   if (TagLib::DSDIFF::File *file_dsdiff = dynamic_cast<TagLib::DSDIFF::File*>(fileref->file())) {
-    return file_dsdiff->save(TagLib::DSDIFF::File::AllTags, TagLib::File::StripOthers, ID3v2VersionToSave(file_dsdiff->hasID3v2Tag() ? file_dsdiff->ID3v2Tag() : nullptr, tag_id3v2_version));
+    return file_dsdiff->save(TagLib::DSDIFF::File::AllTags, TagLib::File::StripOthers, PrepareID3v2TagForSaving(file_dsdiff->hasID3v2Tag() ? file_dsdiff->ID3v2Tag() : nullptr, tag_id3v2_version));
   }
 #endif
 
@@ -1128,6 +1156,13 @@ void TaggerTagLib::ParseID3v2Tags(TagLib::ID3v2::Tag *tag, QString &disc, QStrin
 
   if (map.contains(kID3v2_BPM)) song.set_bpm(TagLibStringToQString(map[kID3v2_BPM].front()->toString()).trimmed().toFloat());
   if (map.contains(kID3v2_Mood)) song.set_mood(map[kID3v2_Mood].front()->toString());
+  else if (const TagLib::ID3v2::UserTextIdentificationFrame *frame_mood = TagLib::ID3v2::UserTextIdentificationFrame::find(tag, kID3v2_UserText_Mood)) {
+    // The first field is the description.
+    const TagLib::StringList frame_field_list = frame_mood->fieldList();
+    if (frame_field_list.size() > 1) {
+      song.set_mood(frame_field_list[1]);
+    }
+  }
   if (map.contains(kID3v2_Initial_Key)) song.set_initial_key(map[kID3v2_Initial_Key].front()->toString());
 
   if (TagLib::ID3v2::UserTextIdentificationFrame *frame_fmps_playcount = TagLib::ID3v2::UserTextIdentificationFrame::find(tag, kID3v2_FMPS_Playcount)) {
@@ -1357,6 +1392,8 @@ void TaggerTagLib::ParseAPETags(const TagLib::APE::ItemListMap &map, QString &di
     song.set_bpm(TagLibStringToQString(map[kAPE_BPM].toString()).toFloat());
   }
 
+  if (map.contains(kAPE_Mood)) song.set_mood(map[kAPE_Mood].toString());
+
   if (map.contains(kAPE_AcoustId)) song.set_acoustid_id(map[kAPE_AcoustId].toString());
   if (map.contains(kAPE_AcoustId_Fingerprint)) song.set_acoustid_fingerprint(map[kAPE_AcoustId_Fingerprint].toString());
 
@@ -1441,6 +1478,10 @@ void TaggerTagLib::ParseMP4Tags(TagLib::MP4::Tag *tag, QString &disc, QString &c
     }
   }
 
+  if (tag->contains(kMP4_Mood)) {
+    song.set_mood(tag->item(kMP4_Mood).toStringList().toString());
+  }
+
   if (tag->contains(kMP4_AcoustId)) {
     song.set_acoustid_id(tag->item(kMP4_AcoustId).toStringList().toString());
   }
@@ -1492,6 +1533,15 @@ void TaggerTagLib::ParseASFTags(TagLib::ASF::Tag *tag, QString &disc, QString &c
   if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_Composer)) song.set_composer(*value);
   if (const std::optional<TagLib::String> lyrics = ASFAttribute(attributes_map, kASF_Lyrics); lyrics && !lyrics->isEmpty()) {
     SetLyricsFromTag(song, TagLibStringToQString(*lyrics));
+  }
+  if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_Mood)) song.set_mood(*value);
+  if (attributes_map.contains(kASF_BPM) && !attributes_map[kASF_BPM].isEmpty()) {
+    // The BPM is a string, but some programs write it as a number.
+    const TagLib::ASF::Attribute attribute = attributes_map[kASF_BPM].front();
+    const float bpm = attribute.type() == TagLib::ASF::Attribute::DWordType ? static_cast<float>(attribute.toUInt()) : TagLibStringToQString(attribute.toString()).toFloat();
+    if (bpm > 0) {
+      song.set_bpm(bpm);
+    }
   }
   if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_AcoustId)) song.set_acoustid_id(*value);
   if (const std::optional<TagLib::String> value = ASFAttribute(attributes_map, kASF_AcoustId_Fingerprint)) song.set_acoustid_fingerprint(*value);
@@ -1558,6 +1608,8 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
   const bool save_playcount = save_tags_options.testFlag(SaveTagsOption::Playcount);
   const bool save_rating = save_tags_options.testFlag(SaveTagsOption::Rating);
   const bool save_cover = save_tags_options.testFlag(SaveTagsOption::Cover);
+  const bool save_mood = save_tags_options.testFlag(SaveTagsOption::Mood);
+  const bool save_bpm = save_tags_options.testFlag(SaveTagsOption::BPM);
 
   QStringList save_tags_options_list;
   if (save_tags) {
@@ -1572,12 +1624,18 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
   if (save_cover) {
     save_tags_options_list << u"embedded cover"_s;
   }
+  if (save_mood) {
+    save_tags_options_list << u"mood"_s;
+  }
+  if (save_bpm) {
+    save_tags_options_list << u"BPM"_s;
+  }
 
   qLog(Debug) << "Saving" << save_tags_options_list.join(", "_L1) << "to" << filename;
 
   // When only the play count and the rating are saved, like when they are saved to all the files in the collection, the file is only written when they are different, so the files are not changed when they already have them.
   // The file is read, not opened for writing, so files on GVFS mounts are not copied.
-  if ((save_playcount || save_rating) && !save_tags && !save_cover) {
+  if ((save_playcount || save_rating) && !save_tags && !save_cover && !save_mood && !save_bpm) {
     Song file_song;
     if (ReadFile(filename, file_song).success() && (!save_playcount || file_song.playcount() == song.playcount()) && (!save_rating || IsSameRating(file_song.rating(), song.rating()))) {
       qLog(Debug) << "The file" << filename << "already has the play count and rating";
@@ -1649,6 +1707,12 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       if (save_rating) {
         SetRating(vorbis_comment, song.rating());
       }
+      if (save_mood) {
+        SetMood(vorbis_comment, song.mood());
+      }
+      if (save_bpm) {
+        SetBPM(vorbis_comment, song.bpm());
+      }
       if (save_cover) {
         SetEmbeddedCover(file_flac, vorbis_comment, cover.data, cover.mimetype);
       }
@@ -1667,6 +1731,12 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       if (save_rating) {
         SetRating(tag, song.rating());
       }
+      if (save_mood) {
+        SetMood(tag, song.mood());
+      }
+      if (save_bpm) {
+        SetBPM(tag, song.bpm());
+      }
     }
   }
 
@@ -1681,6 +1751,12 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       }
       if (save_rating) {
         SetRating(tag, song.rating());
+      }
+      if (save_mood) {
+        SetMood(tag, song.mood());
+      }
+      if (save_bpm) {
+        SetBPM(tag, song.bpm());
       }
     }
   }
@@ -1697,6 +1773,12 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       if (save_rating) {
         SetRating(tag, song.rating());
       }
+      if (save_mood) {
+        SetMood(tag, song.mood());
+      }
+      if (save_bpm) {
+        SetBPM(tag, song.bpm());
+      }
     }
   }
 
@@ -1711,6 +1793,12 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       }
       if (save_rating) {
         SetRating(tag, song.rating());
+      }
+      if (save_mood) {
+        SetMood(tag, song.mood());
+      }
+      if (save_bpm) {
+        SetBPM(tag, song.bpm());
       }
       if (save_cover) {
         SetEmbeddedCover(tag, cover.data, cover.mimetype);
@@ -1750,6 +1838,12 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       if (save_rating) {
         SetRating(tag, song.rating());
       }
+      if (save_mood) {
+        SetMood(tag, song.mood());
+      }
+      if (save_bpm) {
+        SetBPM(tag, song.bpm());
+      }
       if (save_cover) {
         SetEmbeddedCover(file_mp4, tag, cover.data, cover.mimetype);
       }
@@ -1767,6 +1861,12 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       }
       if (save_rating) {
         SetRating(tag, song.rating());
+      }
+      if (save_mood) {
+        SetMood(tag, song.mood());
+      }
+      if (save_bpm) {
+        SetBPM(tag, song.bpm());
       }
       if (save_cover) {
         SetEmbeddedCover(tag, cover.data, cover.mimetype);
@@ -1786,6 +1886,12 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       if (save_rating) {
         SetRating(tag, song.rating());
       }
+      if (save_mood) {
+        SetMood(tag, song.mood());
+      }
+      if (save_bpm) {
+        SetBPM(tag, song.bpm());
+      }
       if (save_cover) {
         SetEmbeddedCover(tag, cover.data, cover.mimetype);
       }
@@ -1801,6 +1907,12 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
     }
     if (save_rating) {
       SetRating(file_id3v2_tag, song.rating());
+    }
+    if (save_mood) {
+      SetMood(file_id3v2_tag, song.mood());
+    }
+    if (save_bpm) {
+      SetBPM(file_id3v2_tag, song.bpm());
     }
     if (save_cover) {
       SetEmbeddedCover(file_id3v2_tag, cover.data, cover.mimetype);
@@ -1819,6 +1931,12 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
       if (save_rating) {
         SetRating(tag, song.rating());
       }
+      if (save_mood) {
+        SetMood(tag, song.mood());
+      }
+      if (save_bpm) {
+        SetBPM(tag, song.bpm());
+      }
     }
   }
 
@@ -1835,6 +1953,12 @@ TaggerResult TaggerTagLib::WriteFile(const QString &filename, const Song &song, 
         }
         if (save_rating) {
           SetRating(vorbis_comment, song.rating());
+        }
+        if (save_mood) {
+          SetMood(vorbis_comment, song.mood());
+        }
+        if (save_bpm) {
+          SetBPM(vorbis_comment, song.bpm());
         }
         if (save_cover) {
           SetEmbeddedCover(vorbis_comment, cover.data, cover.mimetype);
@@ -2833,6 +2957,96 @@ void TaggerTagLib::SetRating(TagLib::ASF::Tag *tag, const float rating) const {
   else {
     tag->removeItem(kASF_FMPS_Rating);
   }
+
+}
+
+// Sets or removes the mood, which is only written when it was changed, so files which were not read since the mood is supported for their type keep it when other tags are saved.
+void TaggerTagLib::SetMood(TagLib::Ogg::XiphComment *vorbis_comment, const QString &mood) const {
+
+  if (mood.isEmpty()) {
+    vorbis_comment->removeFields(kVorbisComment_Mood);
+  }
+  else {
+    vorbis_comment->addField(kVorbisComment_Mood, QStringToTagLibString(mood), true);
+  }
+
+}
+
+void TaggerTagLib::SetMood(TagLib::APE::Tag *tag, const QString &mood) const {
+
+  if (mood.isEmpty()) {
+    tag->removeItem(kAPE_Mood);
+  }
+  else {
+    tag->addValue(kAPE_Mood, QStringToTagLibString(mood), true);
+  }
+
+}
+
+void TaggerTagLib::SetMood(TagLib::ID3v2::Tag *tag, const QString &mood) const {
+
+  // The user text frame is written again from the mood frame when the tag is saved as ID3v2.3.
+  RemoveUserTextFrames(tag, kID3v2_UserText_Mood);
+  SetTextFrame(kID3v2_Mood, mood, tag);
+
+}
+
+void TaggerTagLib::SetMood(TagLib::MP4::Tag *tag, const QString &mood) const {
+
+  SetMP4TextItem(tag, kMP4_Mood, mood);
+
+}
+
+void TaggerTagLib::SetMood(TagLib::ASF::Tag *tag, const QString &mood) const {
+
+  SetAsfAttribute(tag, kASF_Mood, mood);
+
+}
+
+// Sets or removes the BPM, which is only written when it was changed, like the mood, so the digits in the file are kept when other tags are saved.
+void TaggerTagLib::SetBPM(TagLib::Ogg::XiphComment *vorbis_comment, const float bpm) const {
+
+  if (bpm > 0) {
+    vorbis_comment->addField(kVorbisComment_BPM, QStringToTagLibString(QString::number(bpm)), true);
+  }
+  else {
+    vorbis_comment->removeFields(kVorbisComment_BPM);
+  }
+
+}
+
+void TaggerTagLib::SetBPM(TagLib::APE::Tag *tag, const float bpm) const {
+
+  if (bpm > 0) {
+    tag->addValue(kAPE_BPM, QStringToTagLibString(QString::number(bpm)), true);
+  }
+  else {
+    tag->removeItem(kAPE_BPM);
+  }
+
+}
+
+void TaggerTagLib::SetBPM(TagLib::ID3v2::Tag *tag, const float bpm) const {
+
+  SetTextFrame(kID3v2_BPM, bpm > 0 ? QString::number(bpm) : QString(), tag);
+
+}
+
+void TaggerTagLib::SetBPM(TagLib::MP4::Tag *tag, const float bpm) const {
+
+  // The BPM is an integer item.
+  if (bpm > 0) {
+    tag->setItem(kMP4_BPM, TagLib::MP4::Item(qMax(1, qRound(bpm))));
+  }
+  else {
+    tag->removeItem(kMP4_BPM);
+  }
+
+}
+
+void TaggerTagLib::SetBPM(TagLib::ASF::Tag *tag, const float bpm) const {
+
+  SetAsfAttribute(tag, kASF_BPM, bpm > 0 ? QString::number(bpm) : QString());
 
 }
 

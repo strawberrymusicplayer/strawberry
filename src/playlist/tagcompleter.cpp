@@ -70,6 +70,7 @@ QString TagCompleter::DatabaseColumn(const Playlist::Column column) {
     case Playlist::Column::PerformerSort:   return u"performersort"_s;
     case Playlist::Column::Grouping:        return u"grouping"_s;
     case Playlist::Column::Genre:           return u"genre"_s;
+    case Playlist::Column::Mood:            return u"mood"_s;
     case Playlist::Column::TitleSort:       return u"titlesort"_s;
     default:
       qLog(Warning) << "Unknown column" << static_cast<int>(column);

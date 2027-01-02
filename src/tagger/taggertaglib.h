@@ -117,6 +117,7 @@ class TaggerTagLib : public TaggerBase {
 
   static Song::FileType GuessFileType(TagLib::FileRef *fileref);
   static TagLib::ID3v2::Version ID3v2VersionToSave(const TagLib::ID3v2::Tag *tag, const TagID3v2Version tag_id3v2_version);
+  static TagLib::ID3v2::Version PrepareID3v2TagForSaving(TagLib::ID3v2::Tag *tag, const TagID3v2Version tag_id3v2_version);
   static bool SaveFile(TagLib::FileRef *fileref, const TagID3v2Version tag_id3v2_version = TagID3v2Version::Default);
   static bool CloseWriteStream(TagLib::IOStream *stream);
   TaggerResult Read(const SharedPtr<TagLib::FileRef> &fileref, Song &song) const;
@@ -164,6 +165,18 @@ class TaggerTagLib : public TaggerBase {
   void SetRating(TagLib::ID3v2::Tag *tag, const float rating) const;
   void SetRating(TagLib::MP4::Tag *tag, const float rating) const;
   void SetRating(TagLib::ASF::Tag *tag, const float rating) const;
+
+  void SetMood(TagLib::Ogg::XiphComment *vorbis_comment, const QString &mood) const;
+  void SetMood(TagLib::APE::Tag *tag, const QString &mood) const;
+  void SetMood(TagLib::ID3v2::Tag *tag, const QString &mood) const;
+  void SetMood(TagLib::MP4::Tag *tag, const QString &mood) const;
+  void SetMood(TagLib::ASF::Tag *tag, const QString &mood) const;
+
+  void SetBPM(TagLib::Ogg::XiphComment *vorbis_comment, const float bpm) const;
+  void SetBPM(TagLib::APE::Tag *tag, const float bpm) const;
+  void SetBPM(TagLib::ID3v2::Tag *tag, const float bpm) const;
+  void SetBPM(TagLib::MP4::Tag *tag, const float bpm) const;
+  void SetBPM(TagLib::ASF::Tag *tag, const float bpm) const;
 
   void SetLyrics(TagLib::Ogg::XiphComment *vorbis_comment, const QString &lyrics) const;
   void SetLyrics(TagLib::APE::Tag *tag, const QString &lyrics) const;
