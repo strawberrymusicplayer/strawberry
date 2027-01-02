@@ -156,6 +156,7 @@ class PlaylistManager : public PlaylistManagerInterface {
  private Q_SLOTS:
   void OneOfPlaylistsChanged();
   void OneOfPlaylistsQueueChanged();
+  void OneOfPlaylistsDynamicModeChanged();
   void UpdateSummaryText();
   void UpdateCollectionSongs(const SongList &songs);
   void PlaylistLoadingFinished(Playlist *playlist);

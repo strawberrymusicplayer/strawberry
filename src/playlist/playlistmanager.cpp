@@ -333,6 +333,7 @@ void PlaylistManager::RegisterPlaylist(Playlist *playlist, const int id, const Q
   QObject::connect(playlist, &Playlist::CurrentItemReplaced, this, &PlaylistManager::CurrentItemReplaced);
   QObject::connect(playlist, &Playlist::PlaylistChanged, this, &PlaylistManager::OneOfPlaylistsChanged);
   QObject::connect(playlist, &Playlist::QueueChanged, this, &PlaylistManager::OneOfPlaylistsQueueChanged);
+  QObject::connect(playlist, &Playlist::DynamicModeChanged, this, &PlaylistManager::OneOfPlaylistsDynamicModeChanged);
   QObject::connect(playlist, &Playlist::PlaylistChanged, this, &PlaylistManager::UpdateSummaryText);
   QObject::connect(playlist, &Playlist::EditingFinished, this, &PlaylistManager::EditingFinished);
   QObject::connect(playlist, &Playlist::Error, this, &PlaylistManager::Error);
@@ -649,6 +650,7 @@ void PlaylistManager::UnregisterPlaylist(Playlist *playlist) {
   QObject::disconnect(playlist, &Playlist::CurrentItemReplaced, this, &PlaylistManager::CurrentItemReplaced);
   QObject::disconnect(playlist, &Playlist::PlaylistChanged, this, &PlaylistManager::OneOfPlaylistsChanged);
   QObject::disconnect(playlist, &Playlist::QueueChanged, this, &PlaylistManager::OneOfPlaylistsQueueChanged);
+  QObject::disconnect(playlist, &Playlist::DynamicModeChanged, this, &PlaylistManager::OneOfPlaylistsDynamicModeChanged);
   QObject::disconnect(playlist, &Playlist::PlaylistChanged, this, &PlaylistManager::UpdateSummaryText);
   QObject::disconnect(playlist, &Playlist::EditingFinished, this, &PlaylistManager::EditingFinished);
   QObject::disconnect(playlist, &Playlist::Error, this, &PlaylistManager::Error);
@@ -761,6 +763,10 @@ void PlaylistManager::OneOfPlaylistsChanged() {
 
 void PlaylistManager::OneOfPlaylistsQueueChanged() {
   Q_EMIT QueueChanged(qobject_cast<Playlist*>(sender()));
+}
+
+void PlaylistManager::OneOfPlaylistsDynamicModeChanged() {
+  Q_EMIT DynamicModeChanged(qobject_cast<Playlist*>(sender()));
 }
 
 void PlaylistManager::SetCurrentPlaylist(const int id) {

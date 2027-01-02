@@ -36,6 +36,7 @@
 #include <QTemporaryDir>
 #include <QList>
 #include <QVariantMap>
+#include <QByteArray>
 #include <QString>
 #include <QStringList>
 #include <QDateTime>
@@ -63,6 +64,7 @@
 #include "playlist/playlistitem.h"
 #include "playlist/playlistmanager.h"
 #include "playlist/playlistsequence.h"
+#include "smartplaylists/playlistgenerator.h"
 #include "tagger/taggerclient.h"
 
 #include "mock_settingsprovider.h"
@@ -709,6 +711,80 @@ TEST_F(Mpris2PlayerTest, CanGoNextIsSentWhenPlaylistIsFinished) {
   mpris2_->Next();
   EXPECT_EQ(EngineBase::State::Playing, engine_->state_);
   EXPECT_EQ(0, playlist->current_row());
+
+}
+
+// Generates stream songs, so the dynamic playlist doesn't end.
+class TestDynamicGenerator : public PlaylistGenerator {
+ public:
+  Type type() const override { return Type::Query; }
+  void Load(const QByteArray &data) override { Q_UNUSED(data); }
+  QByteArray Save() const override { return QByteArray(); }
+  PlaylistItemPtrList Generate() override { return GenerateMore(3); }
+  bool is_dynamic() const override { return true; }
+  PlaylistItemPtrList GenerateMore(const int count) override {
+    PlaylistItemPtrList items;
+    for (int i = 0; i < count; ++i) {
+      Song song(Song::Source::Stream);
+      song.Init(QString::number(i), u"Artist"_s, u"Album"_s, kLengthNanosec);
+      song.set_url(QUrl(u"https://example.com/dynamic/%1"_s.arg(i)));
+      items << PlaylistItem::NewFromSong(song);
+    }
+    return items;
+  }
+};
+
+// Regression test: dynamic playlists don't use shuffle and repeat, but clients were not notified when a dynamic playlist was activated, or when dynamic mode was turned on or off.
+TEST_F(Mpris2PlayerTest, ShuffleAndLoopStatusAreSentForDynamicPlaylist) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  PropertiesReceiver receiver;
+  ASSERT_TRUE(receiver.connected_);
+  const auto received = [&receiver](const bool shuffle, const QString &loop_status) {
+    return QTest::qWaitFor([&receiver, shuffle, loop_status]() {
+      return receiver.properties_.contains(u"Shuffle"_s) && receiver.properties_.value(u"Shuffle"_s).toBool() == shuffle && receiver.properties_.value(u"LoopStatus"_s).toString() == loop_status;
+    }, 5000);
+  };
+
+  sequence_.SetShuffleMode(PlaylistSequence::ShuffleMode::All);
+  sequence_.SetRepeatMode(PlaylistSequence::RepeatMode::Playlist);
+  ASSERT_TRUE(mpris2_->Shuffle());
+  ASSERT_EQ(u"Playlist"_s, mpris2_->LoopStatus());
+
+  // Dynamic mode of another playlist doesn't change anything.
+  const int active_id = playlist_manager_->active_id();
+  playlist_manager_->New(u"Dynamic"_s);
+  Playlist *dynamic_playlist = playlist_manager_->current();
+  const int dynamic_id = dynamic_playlist->id();
+  ASSERT_NE(active_id, dynamic_id);
+  ASSERT_EQ(active_id, playlist_manager_->active_id());
+  QTest::qWait(100);
+  receiver.properties_.clear();
+  dynamic_playlist->InsertSmartPlaylist(make_shared<TestDynamicGenerator>());
+  ASSERT_TRUE(QTest::qWaitFor([dynamic_playlist]() { return dynamic_playlist->rowCount() > 0; }, 5000));
+  ASSERT_TRUE(dynamic_playlist->is_dynamic());
+  QTest::qWait(100);
+  EXPECT_FALSE(receiver.properties_.contains(u"Shuffle"_s));
+  EXPECT_FALSE(receiver.properties_.contains(u"LoopStatus"_s));
+
+  playlist_manager_->SetActivePlaylist(dynamic_id);
+  EXPECT_TRUE(received(false, u"None"_s));
+
+  playlist_manager_->SetActivePlaylist(active_id);
+  EXPECT_TRUE(received(true, u"Playlist"_s));
+
+  playlist_manager_->SetActivePlaylist(dynamic_id);
+  EXPECT_TRUE(received(false, u"None"_s));
+
+  dynamic_playlist->TurnOffDynamicPlaylist();
+  EXPECT_TRUE(received(true, u"Playlist"_s));
+
+  dynamic_playlist->InsertSmartPlaylist(make_shared<TestDynamicGenerator>());
+  EXPECT_TRUE(received(false, u"None"_s));
 
 }
 

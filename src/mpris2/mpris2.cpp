@@ -153,6 +153,7 @@ Mpris2::Mpris2(const SharedPtr<Player> player,
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistChanged, this, &Mpris2::PlaylistChangedSlot);
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistRenamed, this, &Mpris2::PlaylistRenamed);
   QObject::connect(&*playlist_manager_, &PlaylistManager::QueueChanged, this, &Mpris2::PlaylistQueueChanged);
+  QObject::connect(&*playlist_manager_, &PlaylistManager::DynamicModeChanged, this, &Mpris2::PlaylistDynamicModeChanged);
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistAdded, this, &Mpris2::PlaylistCollectionChanged);
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistClosed, this, &Mpris2::PlaylistCollectionChanged);
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistDeleted, this, &Mpris2::PlaylistCollectionChanged);
@@ -1027,6 +1028,16 @@ void Mpris2::PlaylistQueueChanged(Playlist *playlist) {
 
 }
 
+// Dynamic playlists don't use the shuffle and repeat modes.
+void Mpris2::PlaylistDynamicModeChanged(Playlist *playlist) {
+
+  if (playlist == playlist_manager_->active()) {
+    ShuffleModeChanged();
+    RepeatModeChanged();
+  }
+
+}
+
 void Mpris2::PlaylistCollectionChanged() {
   EmitNotification(u"PlaylistCount"_s, PlaylistCount(), u"org.mpris.MediaPlayer2.Playlists"_s);
 }
@@ -1057,6 +1068,10 @@ void Mpris2::EmitActivePlaylistChanged() {
   active_playlist_notification_pending_ = false;
 
   EmitNotification(u"ActivePlaylist"_s, QVariant::fromValue(ActivePlaylist()), u"org.mpris.MediaPlayer2.Playlists"_s);
+
+  // A dynamic playlist doesn't use the shuffle and repeat modes.
+  EmitNotification(u"Shuffle"_s);
+  EmitNotification(u"LoopStatus"_s);
 
   // The track list is the one of the active playlist.
   EmitTrackListReplaced();
