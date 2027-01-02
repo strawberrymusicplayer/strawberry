@@ -148,6 +148,23 @@ class BackendSettingsPageTest : public ::testing::Test {
 
   bool FadingEnabled() const { return page_->findChild<QWidget*>(u"groupbox_fading"_s)->isEnabled(); }
 
+  static void SaveNormalization(const bool replaygain, const bool ebur128) {
+    Settings s;
+    s.beginGroup(BackendSettings::kSettingsGroup);
+    s.setValue(BackendSettings::kRgEnabled, replaygain);
+    s.setValue(BackendSettings::kEBUR128LoudnessNormalization, ebur128);
+    s.endGroup();
+  }
+
+  // Returns the name of the normalization radio button which is selected.
+  QString Normalization() const {
+    const QStringList names = QStringList() << u"radiobutton_no_audio_normalization"_s << u"radiobutton_replaygain"_s << u"radiobutton_ebur128_loudness_normalization"_s;
+    for (const QString &name : names) {
+      if (page_->findChild<QRadioButton*>(name)->isChecked()) return name;
+    }
+    return QString();
+  }
+
   QString CurrentDeviceValue() const { return combobox_device_->currentData().toString(); }
   QVariant CurrentDevice() const { return page_->CurrentDevice(); }
 
@@ -372,6 +389,65 @@ TEST_F(BackendSettingsPageTest, FadingOptionsAreLoadedAfterHWDevice) {
   page_->Load();
   EXPECT_TRUE(FadingEnabled());
   EXPECT_EQ(QList<bool>() << false << true << false, FadingOptions());
+
+  Settings().remove(QLatin1String(BackendSettings::kSettingsGroup));
+
+}
+
+// Regression test: the normalization selected before the dialog was cancelled was still selected when the settings were loaded again without normalization, and was saved with the next change.
+TEST_F(BackendSettingsPageTest, CancelledNormalizationIsNotKept) {
+
+  CreatePage();
+  if (::testing::Test::HasFatalFailure()) return;
+
+  const QStringList normalizations = QStringList() << u"radiobutton_replaygain"_s << u"radiobutton_ebur128_loudness_normalization"_s;
+  for (const QString &normalization : normalizations) {
+    SaveNormalization(false, false);
+    page_->Load();
+    page_->findChild<QRadioButton*>(normalization)->click();
+    ASSERT_EQ(normalization, Normalization());
+    page_->Reject();
+
+    page_->Load();
+    EXPECT_EQ(u"radiobutton_no_audio_normalization"_s, Normalization());
+
+    page_->findChild<QCheckBox*>(u"checkbox_bs2b"_s)->toggle();
+    page_->Accept();
+    Settings s;
+    s.beginGroup(BackendSettings::kSettingsGroup);
+    EXPECT_FALSE(s.value(BackendSettings::kRgEnabled).toBool());
+    EXPECT_FALSE(s.value(BackendSettings::kEBUR128LoudnessNormalization).toBool());
+    s.endGroup();
+  }
+
+  Settings().remove(QLatin1String(BackendSettings::kSettingsGroup));
+
+}
+
+// The saved normalization is selected again after another one, or none, was selected and the dialog was cancelled.
+TEST_F(BackendSettingsPageTest, SavedNormalizationIsLoaded) {
+
+  CreatePage();
+  if (::testing::Test::HasFatalFailure()) return;
+
+  const QStringList normalizations = QStringList() << u"radiobutton_no_audio_normalization"_s << u"radiobutton_replaygain"_s << u"radiobutton_ebur128_loudness_normalization"_s;
+  for (const QString &normalization : normalizations) {
+    SaveNormalization(true, false);
+    page_->Load();
+    EXPECT_EQ(u"radiobutton_replaygain"_s, Normalization());
+    page_->findChild<QRadioButton*>(normalization)->click();
+    page_->Reject();
+    page_->Load();
+    EXPECT_EQ(u"radiobutton_replaygain"_s, Normalization());
+
+    SaveNormalization(false, true);
+    page_->Load();
+    EXPECT_EQ(u"radiobutton_ebur128_loudness_normalization"_s, Normalization());
+    page_->findChild<QRadioButton*>(normalization)->click();
+    page_->Reject();
+    page_->Load();
+    EXPECT_EQ(u"radiobutton_ebur128_loudness_normalization"_s, Normalization());
+  }
 
   Settings().remove(QLatin1String(BackendSettings::kSettingsGroup));
 
