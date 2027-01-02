@@ -26,6 +26,7 @@
 
 #include <QAbstractItemModel>
 #include <QItemSelectionModel>
+#include <QSignalBlocker>
 #include <QString>
 #include <QStringList>
 #include <QStorageInfo>
@@ -78,7 +79,9 @@ CollectionSettingsPage::CollectionSettingsPage(SettingsDialog *dialog,
       collectionsettings_directory_model_(new CollectionSettingsDirectoryModel(this)),
       collection_directory_model_(collection_directory_model),
       initialized_model_(false),
-      mark_songs_unavailable_(kDefaultMarkSongsUnavailable) {
+      mark_songs_unavailable_(kDefaultMarkSongsUnavailable),
+      cache_size_(0),
+      disk_cache_size_(0) {
 
   ui_->setupUi(this);
   ui_->list->setItemDelegate(new NativeSeparatorsDelegate(this));
@@ -108,6 +111,8 @@ CollectionSettingsPage::CollectionSettingsPage(SettingsDialog *dialog,
 
   QObject::connect(ui_->button_clear_disk_cache, &QPushButton::clicked, this, &CollectionSettingsPage::ClearPixmapDiskCache);
 
+  QObject::connect(ui_->spinbox_cache_size, QOverload<int>::of(&QSpinBox::valueChanged), this, &CollectionSettingsPage::CacheSizeChanged);
+  QObject::connect(ui_->spinbox_disk_cache_size, QOverload<int>::of(&QSpinBox::valueChanged), this, &CollectionSettingsPage::DiskCacheSizeChanged);
   QObject::connect(ui_->combobox_cache_size, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &CollectionSettingsPage::CacheSizeUnitChanged);
   QObject::connect(ui_->combobox_disk_cache_size, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &CollectionSettingsPage::DiskCacheSizeUnitChanged);
 
@@ -170,10 +175,12 @@ void CollectionSettingsPage::Load() {
   ui_->combobox_cache_size->setCurrentIndex(ui_->combobox_cache_size->findData(s.value(kSettingsCacheSizeUnit, static_cast<int>(kDefaultSettingsCacheSizeUnit)).toInt()));
   CacheSizeUnitChanged(ui_->combobox_cache_size->currentIndex());
   ui_->spinbox_cache_size->setValue(s.value(kSettingsCacheSize, kSettingsCacheSizeDefault).toInt());
+  cache_size_ = ui_->spinbox_cache_size->value();
   ui_->checkbox_disk_cache->setChecked(s.value(kSettingsDiskCacheEnable, kDefaultSettingsDiskCacheEnable).toBool());
   ui_->combobox_disk_cache_size->setCurrentIndex(ui_->combobox_disk_cache_size->findData(s.value(kSettingsDiskCacheSizeUnit, static_cast<int>(kDefaultSettingsDiskCacheSizeUnit)).toInt()));
   DiskCacheSizeUnitChanged(ui_->combobox_disk_cache_size->currentIndex());
   ui_->spinbox_disk_cache_size->setValue(s.value(kSettingsDiskCacheSize, kSettingsDiskCacheSizeDefault).toInt());
+  disk_cache_size_ = ui_->spinbox_disk_cache_size->value();
 
   ui_->checkbox_save_playcounts->setChecked(s.value(kSavePlayCounts, kDefaultSavePlayCounts).toBool());
   ui_->checkbox_save_ratings->setChecked(s.value(kSaveRatings, kDefaultSaveRatings).toBool());
@@ -218,10 +225,12 @@ void CollectionSettingsPage::Save() {
   s.setValue(kSkipArticlesForAlbums, ui_->checkbox_skip_articles_for_albums->isChecked());
   s.setValue(kUseSortTags, ui_->checkbox_use_sort_tags->isChecked());
 
-  s.setValue(kSettingsCacheSize, ui_->spinbox_cache_size->value());
+  cache_size_ = ui_->spinbox_cache_size->value();
+  disk_cache_size_ = ui_->spinbox_disk_cache_size->value();
+  s.setValue(kSettingsCacheSize, cache_size_);
   s.setValue(kSettingsCacheSizeUnit, ui_->combobox_cache_size->currentData().toInt());
   s.setValue(kSettingsDiskCacheEnable, ui_->checkbox_disk_cache->isChecked());
-  s.setValue(kSettingsDiskCacheSize, ui_->spinbox_disk_cache_size->value());
+  s.setValue(kSettingsDiskCacheSize, disk_cache_size_);
   s.setValue(kSettingsDiskCacheSizeUnit, ui_->combobox_disk_cache_size->currentData().toInt());
 
   s.setValue(kSavePlayCounts, ui_->checkbox_save_playcounts->isChecked());
@@ -333,8 +342,18 @@ void CollectionSettingsPage::ClearPixmapDiskCache() {
 
 }
 
+void CollectionSettingsPage::CacheSizeChanged(const int value) {
+  cache_size_ = value;
+}
+
+void CollectionSettingsPage::DiskCacheSizeChanged(const int value) {
+  disk_cache_size_ = value;
+}
+
+// The size can be outside the range of the new unit, the size from before it was limited is remembered, so it's restored when the unit is changed back.
 void CollectionSettingsPage::CacheSizeUnitChanged(int index) {
 
+  const QSignalBlocker blocker(ui_->spinbox_cache_size);
   const CacheSizeUnit cache_size_unit = static_cast<CacheSizeUnit>(ui_->combobox_cache_size->itemData(index).toInt());
 
   switch (cache_size_unit) {
@@ -346,10 +365,14 @@ void CollectionSettingsPage::CacheSizeUnitChanged(int index) {
       break;
   }
 
+  ui_->spinbox_cache_size->setValue(cache_size_);
+
 }
 
+// The size is restored when the unit is changed back, like in CacheSizeUnitChanged().
 void CollectionSettingsPage::DiskCacheSizeUnitChanged(int index) {
 
+  const QSignalBlocker blocker(ui_->spinbox_disk_cache_size);
   const CacheSizeUnit cache_size_unit = static_cast<CacheSizeUnit>(ui_->combobox_disk_cache_size->itemData(index).toInt());
 
   switch (cache_size_unit) {
@@ -360,6 +383,8 @@ void CollectionSettingsPage::DiskCacheSizeUnitChanged(int index) {
       ui_->spinbox_disk_cache_size->setMaximum(std::numeric_limits<int>::max());
       break;
   }
+
+  ui_->spinbox_disk_cache_size->setValue(disk_cache_size_);
 
 }
 

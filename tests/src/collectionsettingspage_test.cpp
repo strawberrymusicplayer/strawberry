@@ -145,6 +145,75 @@ TEST_F(CollectionSettingsPageTest, CacheSizeHasMinimum) {
 
 }
 
+// Regression test: the size was limited to the range of the other unit when the unit was changed, and stayed changed when the unit was changed back, so 160 MB became 10240 MB for the pixmap cache, and 360 MB became 4 MB for the disk cache.
+TEST_F(CollectionSettingsPageTest, ChangingUnitAndBackKeepsSize) {
+
+  SaveCacheSizes(160, CacheSizeUnit::MB, 360, CacheSizeUnit::MB);
+  page_->Load();
+
+  QSpinBox *spinbox_cache_size = SpinBox(u"spinbox_cache_size"_s);
+  QComboBox *combobox_cache_size = ComboBox(u"combobox_cache_size"_s);
+  QSpinBox *spinbox_disk_cache_size = SpinBox(u"spinbox_disk_cache_size"_s);
+  QComboBox *combobox_disk_cache_size = ComboBox(u"combobox_disk_cache_size"_s);
+  ASSERT_NE(nullptr, spinbox_cache_size);
+  ASSERT_NE(nullptr, combobox_cache_size);
+  ASSERT_NE(nullptr, spinbox_disk_cache_size);
+  ASSERT_NE(nullptr, combobox_disk_cache_size);
+
+  const auto set_units = [combobox_cache_size, combobox_disk_cache_size](const CacheSizeUnit cache_size_unit, const CacheSizeUnit disk_cache_size_unit) {
+    combobox_cache_size->setCurrentIndex(combobox_cache_size->findData(static_cast<int>(cache_size_unit)));
+    combobox_disk_cache_size->setCurrentIndex(combobox_disk_cache_size->findData(static_cast<int>(disk_cache_size_unit)));
+  };
+
+  set_units(CacheSizeUnit::KB, CacheSizeUnit::GB);
+  EXPECT_EQ(10240, spinbox_cache_size->value());
+  EXPECT_EQ(4, spinbox_disk_cache_size->value());
+  set_units(CacheSizeUnit::MB, CacheSizeUnit::MB);
+  EXPECT_EQ(160, spinbox_cache_size->value());
+  EXPECT_EQ(360, spinbox_disk_cache_size->value());
+
+  // A size entered before or after changing the unit is used.
+  spinbox_cache_size->setValue(20000);
+  spinbox_disk_cache_size->setValue(2);
+  set_units(CacheSizeUnit::KB, CacheSizeUnit::GB);
+  EXPECT_EQ(20000, spinbox_cache_size->value());
+  EXPECT_EQ(2, spinbox_disk_cache_size->value());
+  spinbox_cache_size->setValue(30000);
+  spinbox_disk_cache_size->setValue(3);
+  set_units(CacheSizeUnit::MB, CacheSizeUnit::MB);
+  EXPECT_EQ(30000, spinbox_cache_size->value());
+  EXPECT_EQ(3, spinbox_disk_cache_size->value());
+
+}
+
+// The size from before the unit was changed is not used after the limited size was applied, or the settings were loaded again.
+TEST_F(CollectionSettingsPageTest, PreviousSizeIsNotKeptAfterSaving) {
+
+  SaveCacheSizes(160, CacheSizeUnit::MB, 360, CacheSizeUnit::MB);
+  page_->Load();
+
+  QSpinBox *spinbox_disk_cache_size = SpinBox(u"spinbox_disk_cache_size"_s);
+  QComboBox *combobox_disk_cache_size = ComboBox(u"combobox_disk_cache_size"_s);
+  ASSERT_NE(nullptr, spinbox_disk_cache_size);
+  ASSERT_NE(nullptr, combobox_disk_cache_size);
+  const int index_mb = combobox_disk_cache_size->findData(static_cast<int>(CacheSizeUnit::MB));
+  const int index_gb = combobox_disk_cache_size->findData(static_cast<int>(CacheSizeUnit::GB));
+
+  combobox_disk_cache_size->setCurrentIndex(index_gb);
+  page_->Apply();
+  combobox_disk_cache_size->setCurrentIndex(index_mb);
+  EXPECT_EQ(4, spinbox_disk_cache_size->value());
+
+  SaveCacheSizes(160, CacheSizeUnit::MB, 360, CacheSizeUnit::MB);
+  page_->Load();
+  combobox_disk_cache_size->setCurrentIndex(index_gb);
+  SaveCacheSizes(160, CacheSizeUnit::MB, 4, CacheSizeUnit::GB);
+  page_->Load();
+  combobox_disk_cache_size->setCurrentIndex(index_mb);
+  EXPECT_EQ(4, spinbox_disk_cache_size->value());
+
+}
+
 // Regression test: the row of a removed directory was removed before its storage, so the views which read the storage when the row was removed, like an open organize dialog, got the storage of another directory.
 TEST_F(CollectionSettingsPageTest, RemovedDirectoryRowMatchesStorage) {
 

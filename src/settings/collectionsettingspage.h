@@ -64,6 +64,8 @@ class CollectionSettingsPage : public SettingsPage {
   void DiskCacheEnable(const int state);
 #endif
   void ClearPixmapDiskCache();
+  void CacheSizeChanged(const int value);
+  void DiskCacheSizeChanged(const int value);
   void CacheSizeUnitChanged(int index);
   void DiskCacheSizeUnitChanged(int index);
   void WriteAllSongsStatisticsToFiles();
@@ -81,6 +83,8 @@ class CollectionSettingsPage : public SettingsPage {
   CollectionDirectoryModel *collection_directory_model_;
   bool initialized_model_;
   bool mark_songs_unavailable_;
+  int cache_size_;
+  int disk_cache_size_;
 };
 
 #endif  // COLLECTIONSETTINGSPAGE_H
