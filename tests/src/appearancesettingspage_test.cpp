@@ -24,6 +24,8 @@
 #include "gtest_include.h"
 
 #include <QApplication>
+#include <QLabel>
+#include <QSlider>
 #include <QString>
 #include <QColor>
 #include <QComboBox>
@@ -399,6 +401,27 @@ TEST_F(AppearanceSettingsPageTest, SystemColorsAreUsedWithoutChosenColors) {
   EXPECT_FALSE(s.value(AppearanceSettings::kTabBarSystemColor).toBool());
   EXPECT_EQ(FancyTabWidget::DefaultTabbarBgColor(), s.value(AppearanceSettings::kTabBarColor).value<QColor>());
   EXPECT_EQ(Utilities::StyleHighlightColor(), s.value(AppearanceSettings::kPlaylistPlayingSongColor).value<QColor>());
+
+}
+
+// Regression test: the opacity was written to the label with the name of the option, and the label for the value always showed the default.
+TEST_F(AppearanceSettingsPageTest, OpacityIsShownBesideSlider) {
+
+  AppearanceSettingsPage page(nullptr, appearance_);
+  page.Load();
+
+  const QLabel *label = page.findChild<QLabel*>(u"label_background_image_opacity"_s);
+  const QLabel *label_level = page.findChild<QLabel*>(u"label_background_image_opacity_level"_s);
+  QSlider *slider = page.findChild<QSlider*>(u"slider_background_image_opacity"_s);
+  ASSERT_NE(nullptr, label);
+  ASSERT_NE(nullptr, label_level);
+  ASSERT_NE(nullptr, slider);
+
+  for (const int opacity : {75, 10}) {
+    slider->setValue(opacity);
+    EXPECT_EQ(u"Opacity"_s, label->text());
+    EXPECT_EQ(QString::number(opacity) + u'%', label_level->text());
+  }
 
 }
 

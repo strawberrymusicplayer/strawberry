@@ -645,7 +645,7 @@ void AppearanceSettingsPage::BackgroundImageBlurLevelChanged(const int value) {
 }
 
 void AppearanceSettingsPage::BackgroundImageOpacityLevelChanged(const int percent) {
-  ui_->label_background_image_opacity->setText(QStringLiteral("%1%").arg(percent));
+  ui_->label_background_image_opacity_level->setText(QStringLiteral("%1%").arg(percent));
 }
 
 // The chosen color is kept when the system color is selected, so it can be selected again.

@@ -521,7 +521,7 @@
             </widget>
            </item>
            <item row="1" column="2">
-            <widget class="QLabel" name="label_background_image_opacity_2">
+            <widget class="QLabel" name="label_background_image_opacity_level">
              <property name="text">
               <string>40%</string>
              </property>
