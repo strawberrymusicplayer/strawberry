@@ -34,17 +34,13 @@
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
 #include "settings/settings.h"
-#ifdef Q_OS_MACOS
-#  include "systemtrayicon/macsystemtrayicon.h"
-#else
-#  include "systemtrayicon/qtsystemtrayicon.h"
-#endif
+#include "systemtrayicon/systemtrayiconinterface.h"
 #include "utilities/strutils.h"
 #include "constants/notificationssettings.h"
 
 using namespace Qt::Literals::StringLiterals;
 
-OSDBase::OSDBase(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent)
+OSDBase::OSDBase(const SharedPtr<SystemTrayIconInterface> tray_icon, QObject *parent)
     : QObject(parent),
       tray_icon_(tray_icon),
       pretty_popup_(new OSDPretty(OSDPretty::Mode::Popup)),

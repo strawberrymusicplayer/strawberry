@@ -25,60 +25,56 @@
 #include "config.h"
 
 #include <QObject>
+#include <QString>
 #include <QUrl>
 #include <QPixmap>
 #include <QAction>
 
 #include "includes/scoped_ptr.h"
 #include "core/song.h"
+#include "systemtrayiconinterface.h"
 
 class MacSystemTrayIconPrivate;
 
-class SystemTrayIcon : public QObject {
+class MacSystemTrayIcon : public SystemTrayIconInterface {
   Q_OBJECT
 
  public:
-  explicit SystemTrayIcon(QObject *parent = nullptr);
-  ~SystemTrayIcon();
+  explicit MacSystemTrayIcon(QObject *parent = nullptr);
+  ~MacSystemTrayIcon() override;
 
-  bool isSystemTrayAvailable() const { return true; }
-  bool IsSystemTrayAvailable() const { return true; }
+  bool IsSystemTrayAvailable() const override { return true; }
 
-  bool isVisible() const { return true; }
-  void setVisible(const bool) {}
+  bool isVisible() const override { return true; }
+  void setVisible(const bool visible) override;
 
-  void SetTrayiconProgress(const bool enabled);
+  void SetTrayiconProgress(const bool enabled) override;
 
-  void SetupMenu(QAction *previous, QAction *play, QAction *stop, QAction *stop_after, QAction *next, QAction *mute, QAction *love, QAction *quit);
-  void ShowPopup(const QString&, const QString&, const int) {}
+  void SetupMenu(QAction *previous, QAction *play, QAction *stop, QAction *stop_after, QAction *next, QAction *mute, QAction *love, QAction *quit) override;
+  void ShowPopup(const QString &summary, const QString &message, const int timeout) override;
 
-  bool MuteEnabled() const;
-  void SetMuteEnabled(const bool enabled);
-  void MuteButtonStateChanged(const bool) {}
+  bool MuteEnabled() const override;
+  void SetMuteEnabled(const bool enabled) override;
+  void MuteButtonStateChanged(const bool value) override;
 
-  void SetPlaying(bool enable_play_pause = false);
-  void SetPaused();
-  void SetStopped();
+  void SetPlaying(const bool enable_play_pause) override;
+  void SetPaused() override;
+  void SetStopped() override;
 
-  void SetNowPlaying(const Song &song, const QUrl &url);
-  void ClearNowPlaying();
+  void SetNowPlaying(const Song &song, const QUrl &url) override;
+  void ClearNowPlaying() override;
 
-  void SetProgress(const int percentage);
+  void SetProgress(const int percentage) override;
 
-  void LoveVisibilityChanged(const bool value);
-  void LoveStateChanged(const bool) {}
+  void LoveVisibilityChanged(const bool value) override;
+  void LoveStateChanged(const bool value) override;
 
  private:
   void SetupMenuItem(QAction *action);
-  QPixmap CreateIcon(const QPixmap &icon, const QPixmap &grey_icon);
   void UpdateIcon();
 
  private Q_SLOTS:
   void ActionChanged();
-
- Q_SIGNALS:
-  void ShowHide();
-  void PlayPause();
 
  private:
   ScopedPtr<MacSystemTrayIconPrivate> p_;
@@ -90,7 +86,7 @@ class SystemTrayIcon : public QObject {
   QPixmap current_state_icon_;
   bool trayicon_progress_;
   int song_progress_;
-  Q_DISABLE_COPY(SystemTrayIcon);
+  Q_DISABLE_COPY(MacSystemTrayIcon);
 };
 
 #endif  // MACSYSTEMTRAYICON_H

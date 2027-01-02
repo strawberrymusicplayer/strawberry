@@ -42,13 +42,13 @@ class OrgFreedesktopNotificationsInterface;
 class QDBusPendingCallWatcher;
 class QDBusServiceWatcher;
 
-class SystemTrayIcon;
+class SystemTrayIconInterface;
 
 class OSDDBus : public OSDBase {
   Q_OBJECT
 
  public:
-  explicit OSDDBus(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent = nullptr);
+  explicit OSDDBus(const SharedPtr<SystemTrayIconInterface> tray_icon, QObject *parent = nullptr);
   ~OSDDBus() override;
 
   bool SupportsNativeNotifications() const override;

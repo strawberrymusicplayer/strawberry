@@ -243,11 +243,10 @@
 
 #ifdef Q_OS_MACOS
 #  include "core/mac_startup.h"
-#  include "systemtrayicon/macsystemtrayicon.h"
 #  include "utilities/macosutils.h"
-#else
-#  include "systemtrayicon/qtsystemtrayicon.h"
 #endif
+
+#include "systemtrayicon/systemtrayiconinterface.h"
 
 #ifdef HAVE_SPARKLE
 #  include "core/sparkleupdater.h"
@@ -273,7 +272,7 @@ const int kTrackPositionUpdateTimeMs = 1000;
 }  // namespace
 
 MainWindow::MainWindow(Application *app,
-                       SharedPtr<SystemTrayIcon> systemtrayicon, OSDBase *osd,
+                       SharedPtr<SystemTrayIconInterface> systemtrayicon, OSDBase *osd,
 #ifdef HAVE_DISCORD_RPC
                        DiscordRichPresence *discord_rich_presence,
 #endif
@@ -842,8 +841,8 @@ MainWindow::MainWindow(Application *app,
 #endif
   // Tray icon
   systemtrayicon_->SetupMenu(ui_->action_previous_track, ui_->action_play_pause, ui_->action_stop, ui_->action_stop_after_this_track, ui_->action_next_track, ui_->action_mute, ui_->action_love, ui_->action_quit);
-  QObject::connect(&*systemtrayicon_, &SystemTrayIcon::PlayPause, &*app_->player(), &Player::PlayPauseHelper);
-  QObject::connect(&*systemtrayicon_, &SystemTrayIcon::ShowHide, this, &MainWindow::ToggleShowHide);
+  QObject::connect(&*systemtrayicon_, &SystemTrayIconInterface::PlayPause, &*app_->player(), &Player::PlayPauseHelper);
+  QObject::connect(&*systemtrayicon_, &SystemTrayIconInterface::ShowHide, this, &MainWindow::ToggleShowHide);
 
   // Windows 7 thumbbar buttons
 #ifdef Q_OS_WIN32

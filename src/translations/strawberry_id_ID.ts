@@ -6065,6 +6065,17 @@ Apakah Anda yakin ingin melanjutkan?</translation>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Jeda</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Putar</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -7387,17 +7398,6 @@ Apakah Anda yakin ingin melanjutkan?</translation>
     <message>
       <source>Missing Subsonic username or password.</source>
       <translation>Nama pengguna atau kata sandi Subsonic tidak tersedia.</translation>
-    </message>
-  </context>
-  <context>
-    <name>SystemTrayIcon</name>
-    <message>
-      <source>Pause</source>
-      <translation>Jeda</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Putar</translation>
     </message>
   </context>
   <context>

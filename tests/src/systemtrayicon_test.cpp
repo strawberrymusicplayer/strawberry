@@ -63,7 +63,7 @@ TEST(SystemTrayIconTest, IconIsSetWhenSystemTrayIsNotAvailable) {
     GTEST_SKIP() << "The system tray is available.";
   }
 
-  SystemTrayIcon systemtrayicon;
+  QtSystemTrayIcon systemtrayicon;
   EXPECT_FALSE(systemtrayicon.IsSystemTrayAvailable());
   EXPECT_FALSE(systemtrayicon.icon().isNull());
   EXPECT_EQ(QCoreApplication::applicationName(), systemtrayicon.toolTip());
@@ -89,17 +89,17 @@ TEST(SystemTrayIconTest, PopupMessageIsEscapedForStatusNotifierItemSystemTray) {
     GTEST_SKIP() << "On X11 the system tray depends on the desktop.";
   }
 
-  EXPECT_EQ(u"Foo &lt;Bar&gt; &amp; Baz"_s, SystemTrayIcon::PopupMessage(u"Foo <Bar> & Baz"_s));
+  EXPECT_EQ(u"Foo &lt;Bar&gt; &amp; Baz"_s, QtSystemTrayIcon::PopupMessage(u"Foo <Bar> & Baz"_s));
 
 }
 
 // Regression test: a double-click, which the system tray sends as a trigger for the click followed by a double-click, showed the window and hid it again.
 TEST(SystemTrayIconTest, DoubleClickShowsOrHidesOnce) {
 
-  SystemTrayIcon systemtrayicon;
+  QtSystemTrayIcon systemtrayicon;
   QSystemTrayIcon *qt_systemtrayicon = systemtrayicon.findChild<QSystemTrayIcon*>();
   ASSERT_TRUE(qt_systemtrayicon);
-  QSignalSpy show_hide_spy(&systemtrayicon, &SystemTrayIcon::ShowHide);
+  QSignalSpy show_hide_spy(&systemtrayicon, &QtSystemTrayIcon::ShowHide);
 
   Q_EMIT qt_systemtrayicon->activated(QSystemTrayIcon::Trigger);
   EXPECT_EQ(1, show_hide_spy.count());
@@ -113,7 +113,7 @@ TEST(SystemTrayIconTest, DoubleClickShowsOrHidesOnce) {
 // Regression test: the icon was made and set again for each progress update, every 10 seconds while playing, also when the progress was not shown in the icon, or had not changed.
 TEST(SystemTrayIconTest, IconIsOnlySetWhenShownProgressChanges) {
 
-  SystemTrayIcon systemtrayicon;
+  QtSystemTrayIcon systemtrayicon;
   systemtrayicon.SetTrayiconProgress(false);
 
   qint64 icon_key = systemtrayicon.icon().cacheKey();
@@ -147,7 +147,7 @@ TEST(SystemTrayIconTest, MenuActionsAreEnabledLikeActionsOfMainWindow) {
   action_stop.setEnabled(false);
   action_love.setEnabled(false);
 
-  SystemTrayIcon systemtrayicon;
+  QtSystemTrayIcon systemtrayicon;
   systemtrayicon.SetupMenu(&action_previous, &action_play, &action_stop, &action_stop_after, &action_next, &action_mute, &action_love, &action_quit);
 
   const auto menu_action_enabled = [&systemtrayicon](const QString &text) {
@@ -211,7 +211,7 @@ TEST(SystemTrayIconTest, IconIsAddedToSystemTrayStartedLaterOnX11) {
   }
 
   QAction action(u"Action"_s);
-  SystemTrayIcon systemtrayicon;
+  QtSystemTrayIcon systemtrayicon;
   systemtrayicon.SetupMenu(&action, &action, &action, &action, &action, &action, &action, &action);
   Song song(Song::Source::LocalFile);
   song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
@@ -219,7 +219,7 @@ TEST(SystemTrayIconTest, IconIsAddedToSystemTrayStartedLaterOnX11) {
   systemtrayicon.SetPlaying(true);
   systemtrayicon.setVisible(true);
   const qint64 icon_key = systemtrayicon.icon().cacheKey();
-  SystemTrayIcon hidden_systemtrayicon;
+  QtSystemTrayIcon hidden_systemtrayicon;
 
   QDBusConnection session_bus = QDBusConnection::sessionBus();
   ASSERT_TRUE(session_bus.isConnected());
@@ -236,7 +236,7 @@ TEST(SystemTrayIconTest, IconIsAddedToSystemTrayStartedLaterOnX11) {
 
   const QList<QSystemTrayIcon*> qt_systemtrayicons = systemtrayicon.findChildren<QSystemTrayIcon*>();
   ASSERT_EQ(1, qt_systemtrayicons.count());
-  QSignalSpy show_hide_spy(&systemtrayicon, &SystemTrayIcon::ShowHide);
+  QSignalSpy show_hide_spy(&systemtrayicon, &QtSystemTrayIcon::ShowHide);
   Q_EMIT qt_systemtrayicons.at(0)->activated(QSystemTrayIcon::Trigger);
   EXPECT_EQ(1, show_hide_spy.count());
 
@@ -279,7 +279,7 @@ qreal MaxDevicePixelRatio() {
 }
 
 // Returns the size in device pixels of the icon.
-QSize IconSize(const SystemTrayIcon &systemtrayicon) {
+QSize IconSize(const QtSystemTrayIcon &systemtrayicon) {
 
   return systemtrayicon.icon().availableSizes().value(0);
 
@@ -293,7 +293,7 @@ TEST(SystemTrayIconTest, IconIsDrawnForDevicePixelRatioOfScreens) {
   const QJsonObject original_configuration = OffscreenConfiguration();
   const QScopeGuard restore_configuration([original_configuration]() { SetOffscreenConfiguration(original_configuration); });
 
-  SystemTrayIcon systemtrayicon;
+  QtSystemTrayIcon systemtrayicon;
   // Shows the progress, so the icon is drawn.
   systemtrayicon.SetTrayiconProgress(true);
   const qreal first_device_pixel_ratio = MaxDevicePixelRatio();

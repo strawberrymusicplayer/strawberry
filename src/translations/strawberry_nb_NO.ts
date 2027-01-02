@@ -6069,6 +6069,17 @@ Er du sikker?</translation>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation type="unfinished">Pause</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Spill</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -7392,17 +7403,6 @@ Er du sikker?</translation>
     <message>
       <source>Missing Subsonic username or password.</source>
       <translation>Mangler Subsonic brukernavn eller passord.</translation>
-    </message>
-  </context>
-  <context>
-    <name>SystemTrayIcon</name>
-    <message>
-      <source>Pause</source>
-      <translation type="unfinished">Pause</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Spill</translation>
     </message>
   </context>
   <context>

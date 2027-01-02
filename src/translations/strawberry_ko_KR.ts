@@ -6065,6 +6065,17 @@ Are you sure you want to continue?</source>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>일시 정지</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>재생</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -7387,17 +7398,6 @@ Are you sure you want to continue?</source>
     <message>
       <source>Missing Subsonic username or password.</source>
       <translation>Subsonic 사용자 이름이나 암호가 없습니다.</translation>
-    </message>
-  </context>
-  <context>
-    <name>SystemTrayIcon</name>
-    <message>
-      <source>Pause</source>
-      <translation>일시 정지</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>재생</translation>
     </message>
   </context>
   <context>

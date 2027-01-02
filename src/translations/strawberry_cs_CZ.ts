@@ -6077,6 +6077,17 @@ Opravdu chcete pokračovat?</translation>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Pozastavit</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Přehrát</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -7402,17 +7413,6 @@ Opravdu chcete pokračovat?</translation>
     <message>
       <source>Missing Subsonic username or password.</source>
       <translation>Chybějící uživatelské jméno nebo heslo pro Subsonic.</translation>
-    </message>
-  </context>
-  <context>
-    <name>SystemTrayIcon</name>
-    <message>
-      <source>Pause</source>
-      <translation>Pozastavit</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Přehrát</translation>
     </message>
   </context>
   <context>

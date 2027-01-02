@@ -44,7 +44,7 @@ bool NotificationCenterSupported() {
 
 }  // namespace
 
-OSDMac::OSDMac(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent) : OSDBase(tray_icon, parent), authorized_(true) {
+OSDMac::OSDMac(const SharedPtr<SystemTrayIconInterface> tray_icon, QObject *parent) : OSDBase(tray_icon, parent), authorized_(true) {
 
   // Notifications are allowed until the authorization is known, the user is asked to allow them at startup.
   CheckAuthorization();

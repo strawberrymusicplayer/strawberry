@@ -6079,6 +6079,17 @@ Na pewno chcesz usunąć?</translation>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Wstrzymaj</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Odtwarzaj</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -7404,17 +7415,6 @@ Na pewno chcesz usunąć?</translation>
     <message>
       <source>Missing Subsonic username or password.</source>
       <translation>Brakuje nazwy użytkownika lub hasła Subsonic.</translation>
-    </message>
-  </context>
-  <context>
-    <name>SystemTrayIcon</name>
-    <message>
-      <source>Pause</source>
-      <translation>Wstrzymaj</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Odtwarzaj</translation>
     </message>
   </context>
   <context>

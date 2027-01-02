@@ -631,7 +631,7 @@ Song HtmlSong() {
 TEST(OSDBaseTest, SummaryEscapedInToggleMode) {
 
   // The type of notification is native without reloading the settings, where the summary isn't escaped.
-  OSDBase osd{SharedPtr<SystemTrayIcon>()};
+  OSDBase osd{SharedPtr<SystemTrayIconInterface>()};
   const Song song = HtmlSong();
   osd.SongChanged(song);
   osd.AlbumCoverLoaded(song, QUrl(), QImage());
@@ -653,7 +653,7 @@ TEST(OSDBaseTest, SummaryAndMessageEscapedWhenDisabled) {
   s.setValue(OSDSettings::kCustomTextEnabled, false);
   s.endGroup();
 
-  OSDBase osd{SharedPtr<SystemTrayIcon>()};
+  OSDBase osd{SharedPtr<SystemTrayIconInterface>()};
   osd.ReloadSettings();
   const Song song = HtmlSong();
   osd.SongChanged(song);
@@ -679,7 +679,7 @@ TEST(OSDBaseTest, ShownAgainDoesntShowNextMessageWhenDisabled) {
   s.setValue(OSDSettings::kCustomTextEnabled, false);
   s.endGroup();
 
-  OSDBase osd{SharedPtr<SystemTrayIcon>()};
+  OSDBase osd{SharedPtr<SystemTrayIconInterface>()};
   osd.ReloadSettings();
 
   Song first_song;
@@ -736,7 +736,7 @@ TEST(OSDBaseTest, PausedStoppedAndVolumeEscapedForPrettyOSD) {
     settings.endGroup();
   });
 
-  OSDBase osd{SharedPtr<SystemTrayIcon>()};
+  OSDBase osd{SharedPtr<SystemTrayIconInterface>()};
   osd.ReloadSettings();
   const Song song = HtmlSong();
   osd.SongChanged(song);
@@ -762,7 +762,7 @@ TEST(OSDBaseTest, PausedStoppedAndVolumeEscapedForPrettyOSD) {
 // Records the native notification instead of showing it, like a D-Bus notification server which supports markup.
 class NativeOSD : public OSDBase {
  public:
-  NativeOSD() : OSDBase(SharedPtr<SystemTrayIcon>()) {}
+  NativeOSD() : OSDBase(SharedPtr<SystemTrayIconInterface>()) {}
 
   bool SupportsNativeNotifications() const override { return true; }
   bool NativeNotificationsSupportMarkup() const override { return true; }

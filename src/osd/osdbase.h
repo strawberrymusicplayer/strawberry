@@ -36,13 +36,13 @@
 #include "constants/notificationssettings.h"
 
 class OSDPretty;
-class SystemTrayIcon;
+class SystemTrayIconInterface;
 
 class OSDBase : public QObject {
   Q_OBJECT
 
  public:
-  explicit OSDBase(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent = nullptr);
+  explicit OSDBase(const SharedPtr<SystemTrayIconInterface> tray_icon, QObject *parent = nullptr);
   ~OSDBase() override;
 
   int timeout_msec() const { return timeout_msec_; }
@@ -91,7 +91,7 @@ class OSDBase : public QObject {
   virtual void ShowMessageNative(const QString &summary, const QString &message, const QString &icon = QString(), const QImage &image = QImage());
 
  private:
-  const SharedPtr<SystemTrayIcon> tray_icon_;
+  const SharedPtr<SystemTrayIconInterface> tray_icon_;
   OSDPretty *pretty_popup_;
 
   int timeout_msec_;

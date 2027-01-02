@@ -96,7 +96,7 @@ const QDBusArgument &operator>>(const QDBusArgument &arg, QImage &image) {
 
 }
 
-OSDDBus::OSDDBus(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent)
+OSDDBus::OSDDBus(const SharedPtr<SystemTrayIconInterface> tray_icon, QObject *parent)
     : OSDBase(tray_icon, parent),
       service_watcher_(nullptr),
       server_available_(true),

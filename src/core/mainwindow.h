@@ -29,7 +29,6 @@
 #include <QObject>
 #include <QWidget>
 #include <QMainWindow>
-#include <QSystemTrayIcon>
 #include <QSortFilterProxyModel>
 #include <QAbstractItemModel>
 #include <QPersistentModelIndex>
@@ -86,7 +85,7 @@ class MimeData;
 class OrganizeDialog;
 class PlaylistListContainer;
 class QueueView;
-class SystemTrayIcon;
+class SystemTrayIconInterface;
 #ifdef HAVE_TAGFETCHER
 class TagFetcher;
 #endif
@@ -117,7 +116,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
 
  public:
   explicit MainWindow(Application *app,
-                      SharedPtr<SystemTrayIcon> systemtrayicon,
+                      SharedPtr<SystemTrayIconInterface> systemtrayicon,
                       OSDBase *osd,
 #ifdef HAVE_DISCORD_RPC
                       DiscordRichPresence *discord_rich_presence,
@@ -359,7 +358,7 @@ class MainWindow : public QMainWindow, public PlatformInterface {
 
   Application *app_;
   SharedPtr<Appearance> appearance_;
-  SharedPtr<SystemTrayIcon> systemtrayicon_;
+  SharedPtr<SystemTrayIconInterface> systemtrayicon_;
   OSDBase *osd_;
 #ifdef HAVE_DISCORD_RPC
   DiscordRichPresence *discord_rich_presence_;

@@ -960,7 +960,8 @@ set(SOURCES
   src/transcoder/transcoderoptionsasf.cpp
   src/transcoder/transcoderoptionsmp3.cpp
 
-  src/systemtrayicon/systemtrayicon.cpp
+  src/systemtrayicon/systemtrayiconinterface.cpp
+  src/systemtrayicon/systemtrayiconutils.cpp
 
   src/fileview/fileview.cpp
   src/fileview/fileviewlist.cpp
@@ -1286,6 +1287,8 @@ set(HEADERS
   src/transcoder/transcoderoptionsaac.h
   src/transcoder/transcoderoptionsasf.h
   src/transcoder/transcoderoptionsmp3.h
+
+  src/systemtrayicon/systemtrayiconinterface.h
 
   src/fileview/fileview.h
   src/fileview/fileviewlist.h

@@ -6068,6 +6068,17 @@ Are you sure you want to continue?</source>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Pausar</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Reproducir</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -7391,17 +7402,6 @@ Are you sure you want to continue?</source>
     <message>
       <source>Missing Subsonic username or password.</source>
       <translation>Falta el usuario o la contraseña de Qobuz.</translation>
-    </message>
-  </context>
-  <context>
-    <name>SystemTrayIcon</name>
-    <message>
-      <source>Pause</source>
-      <translation>Pausar</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Reproducir</translation>
     </message>
   </context>
   <context>

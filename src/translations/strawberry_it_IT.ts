@@ -6072,6 +6072,17 @@ Sei sicuro di voler continuare?</translation>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Pausa</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Riproduci</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -7396,17 +7407,6 @@ Esistono diversi tipi di playlist intelligenti che offrono diversi modi di selez
     <message>
       <source>Missing Subsonic username or password.</source>
       <translation>Nome utente o password di Subsonic mancante.</translation>
-    </message>
-  </context>
-  <context>
-    <name>SystemTrayIcon</name>
-    <message>
-      <source>Pause</source>
-      <translation>Pausa</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Riproduci</translation>
     </message>
   </context>
   <context>

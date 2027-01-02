@@ -6068,6 +6068,17 @@ Devam etmek istediğinizden emin misiniz?</translation>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Duraklat</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Çal</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -7391,17 +7402,6 @@ Devam etmek istediğinizden emin misiniz?</translation>
     <message>
       <source>Missing Subsonic username or password.</source>
       <translation>Subsonic kullanıcı adı ve şifresi eksik.</translation>
-    </message>
-  </context>
-  <context>
-    <name>SystemTrayIcon</name>
-    <message>
-      <source>Pause</source>
-      <translation>Duraklat</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Çal</translation>
     </message>
   </context>
   <context>

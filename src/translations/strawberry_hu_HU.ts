@@ -6069,6 +6069,17 @@ Biztos, hogy folytatja?</translation>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Szünet</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Lejátszás</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -7393,17 +7404,6 @@ másodpercnél hosszabbak, illetve legalább a felükig vagy 4 percig vannak lej
     <message>
       <source>Missing Subsonic username or password.</source>
       <translation>Hiányzó Subsonic felhasználónév vagy jelszó.</translation>
-    </message>
-  </context>
-  <context>
-    <name>SystemTrayIcon</name>
-    <message>
-      <source>Pause</source>
-      <translation>Szünet</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Lejátszás</translation>
     </message>
   </context>
   <context>

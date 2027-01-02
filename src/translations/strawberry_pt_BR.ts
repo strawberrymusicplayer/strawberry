@@ -6069,6 +6069,17 @@ Deseja continuar?</translation>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Pausar</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Reproduzir</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -7392,17 +7403,6 @@ Deseja continuar?</translation>
     <message>
       <source>Missing Subsonic username or password.</source>
       <translation type="unfinished">Missing Subsonic username or password.</translation>
-    </message>
-  </context>
-  <context>
-    <name>SystemTrayIcon</name>
-    <message>
-      <source>Pause</source>
-      <translation>Pausar</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Reproduzir</translation>
     </message>
   </context>
   <context>

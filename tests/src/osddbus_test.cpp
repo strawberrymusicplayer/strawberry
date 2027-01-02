@@ -150,7 +150,7 @@ TEST_F(OSDDBusTest, FallsBackWithoutNotificationServer) {
   QDBusConnection session_bus = QDBusConnection::sessionBus();
   ASSERT_TRUE(session_bus.isConnected());
 
-  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  OSDDBus osd{SharedPtr<SystemTrayIconInterface>()};
   if (!osd.SupportsOSDPretty()) GTEST_SKIP() << "Needs the pretty OSD to fall back to.";
   osd.ReloadSettings();
 
@@ -187,7 +187,7 @@ TEST_F(OSDDBusTest, FallsBackWhenNotificationServerCantBeStarted) {
     return;
   }
 
-  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  OSDDBus osd{SharedPtr<SystemTrayIconInterface>()};
   if (!osd.SupportsOSDPretty()) GTEST_SKIP() << "Needs the pretty OSD to fall back to.";
   osd.ReloadSettings();
 
@@ -210,7 +210,7 @@ TEST_F(OSDDBusTest, FallsBackWithoutSessionBus) {
   qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/strawberry-test-bus");
   if (QDBusConnection::sessionBus().isConnected()) GTEST_SKIP() << "The session bus is already connected.";
 
-  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  OSDDBus osd{SharedPtr<SystemTrayIconInterface>()};
   if (!osd.SupportsOSDPretty()) GTEST_SKIP() << "Needs the pretty OSD to fall back to.";
   osd.ReloadSettings();
   EXPECT_FALSE(osd.SupportsNativeNotifications());
@@ -242,7 +242,7 @@ TEST_F(OSDDBusTest, FallsBackFromTrayPopupsWithoutVisibleTrayIcon) {
   ASSERT_TRUE(session_bus.registerService(QLatin1String(kNotificationsService)));
 
   // The icon is not shown.
-  const SharedPtr<SystemTrayIcon> tray_icon = std::make_shared<SystemTrayIcon>();
+  const SharedPtr<SystemTrayIconInterface> tray_icon = std::make_shared<QtSystemTrayIcon>();
   OSDDBus osd(tray_icon);
   osd.ReloadSettings();
   EXPECT_FALSE(osd.SupportsTrayPopups());
@@ -261,7 +261,7 @@ TEST_F(OSDDBusTest, TypeIsUsedWhenItsSupportedLater) {
 
   class LaterSupportedOSD : public OSDBase {
    public:
-    LaterSupportedOSD() : OSDBase(SharedPtr<SystemTrayIcon>()) {}
+    LaterSupportedOSD() : OSDBase(SharedPtr<SystemTrayIconInterface>()) {}
     bool SupportsNativeNotifications() const override { return supported_; }
     bool SupportsOSDPretty() const override { return true; }
     bool supported_ = false;
@@ -309,7 +309,7 @@ TEST_F(OSDDBusTest, FallsBackAfterErrorOnlyWhenNotificationServerIsGone) {
   ASSERT_TRUE(session_bus.registerVirtualObject(QLatin1String(kNotificationsPath), &fake_notifications));
   ASSERT_TRUE(session_bus.registerService(QLatin1String(kNotificationsService)));
 
-  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  OSDDBus osd{SharedPtr<SystemTrayIconInterface>()};
   if (!osd.SupportsOSDPretty()) GTEST_SKIP() << "Needs the pretty OSD to fall back to.";
   osd.ReloadSettings();
 
@@ -351,7 +351,7 @@ TEST_F(OSDDBusTest, NativeWithNotificationServer) {
   ASSERT_TRUE(session_bus.registerVirtualObject(QLatin1String(kNotificationsPath), &fake_notifications));
   ASSERT_TRUE(session_bus.registerService(QLatin1String(kNotificationsService)));
 
-  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  OSDDBus osd{SharedPtr<SystemTrayIconInterface>()};
   osd.ReloadSettings();
 
   osd.VolumeChanged(50);
@@ -379,7 +379,7 @@ TEST_F(OSDDBusTest, NotificationsWhileSendingReplaceNotification) {
   ASSERT_TRUE(session_bus.registerVirtualObject(QLatin1String(kNotificationsPath), &fake_notifications));
   ASSERT_TRUE(session_bus.registerService(QLatin1String(kNotificationsService)));
 
-  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  OSDDBus osd{SharedPtr<SystemTrayIconInterface>()};
   osd.ReloadSettings();
 
   // The volume changes faster than the notification server replies, like when dragging the volume slider.
@@ -423,7 +423,7 @@ TEST_F(OSDDBusTest, MessageIsPlainTextWithoutBodyMarkup) {
   ASSERT_TRUE(session_bus.registerVirtualObject(QLatin1String(kNotificationsPath), &fake_notifications));
   ASSERT_TRUE(session_bus.registerService(QLatin1String(kNotificationsService)));
 
-  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  OSDDBus osd{SharedPtr<SystemTrayIconInterface>()};
   osd.ReloadSettings();
   ASSERT_TRUE(QTest::qWaitFor([&osd]() { return !osd.NativeNotificationsSupportMarkup(); }));
 
@@ -455,7 +455,7 @@ TEST_F(OSDDBusTest, MessageIsEscapedWithBodyMarkup) {
   ASSERT_TRUE(session_bus.registerVirtualObject(QLatin1String(kNotificationsPath), &fake_notifications));
   ASSERT_TRUE(session_bus.registerService(QLatin1String(kNotificationsService)));
 
-  OSDDBus osd{SharedPtr<SystemTrayIcon>()};
+  OSDDBus osd{SharedPtr<SystemTrayIconInterface>()};
   osd.ReloadSettings();
   ASSERT_TRUE(QTest::qWaitFor([&fake_notifications]() { return fake_notifications.capabilities_requests > 0; }));
   // The reply is received by the OSD after the fake notification server sent it.
