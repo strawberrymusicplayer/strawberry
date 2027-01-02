@@ -23,9 +23,11 @@
 #include "gtest_include.h"
 
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <QList>
 #include <QCheckBox>
+#include <QWidget>
 #include <QRadioButton>
 #include <QSlider>
 #include <QSpinBox>
@@ -197,6 +199,28 @@ TEST_F(NotificationsSettingsPageTest, DisableDurationDisablesDurationWithPrettyO
   EXPECT_TRUE(spinbox_duration->isEnabled());
   checkbox_disable_duration->setChecked(true);
   EXPECT_FALSE(spinbox_duration->isEnabled());
+
+}
+
+// Regression test: the labels were enabled at first when the custom text was off, while the fields next to them were disabled.
+TEST_F(NotificationsSettingsPageTest, CustomTextLabelsAreOnlyEnabledWithCustomText) {
+
+  NotificationsSettingsPage page(nullptr, &osd_);
+  page.Load();
+
+  QCheckBox *checkbox_custom_text = page.findChild<QCheckBox*>(u"notifications_custom_text_enabled"_s);
+  ASSERT_NE(nullptr, checkbox_custom_text);
+  ASSERT_FALSE(checkbox_custom_text->isChecked());
+
+  const QStringList names = QStringList() << u"label_summary"_s << u"label_body"_s << u"notifications_custom_text1"_s << u"notifications_custom_text2"_s << u"notifications_exp_chooser1"_s << u"notifications_exp_chooser2"_s << u"notifications_preview"_s;
+  for (const bool enabled : {false, true, false}) {
+    checkbox_custom_text->setChecked(enabled);
+    for (const QString &name : names) {
+      const QWidget *widget = page.findChild<QWidget*>(name);
+      ASSERT_NE(nullptr, widget);
+      EXPECT_EQ(enabled, widget->isEnabledTo(widget->parentWidget())) << name.toStdString();
+    }
+  }
 
 }
 
