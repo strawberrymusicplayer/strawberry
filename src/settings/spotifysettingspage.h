@@ -44,6 +44,7 @@ class SpotifySettingsPage : public StreamingSettingsPage {
 
   void Load() override;
   void Save() override;
+  void SettingsReloaded() override;
 
   bool eventFilter(QObject *object, QEvent *event) override;
 

@@ -44,6 +44,8 @@ class LoginStateWidget : public QWidget {
     LoggedOut
   };
 
+  State state() const { return state_; }
+
   void AddCredentialField(QWidget *widget);
 
   void AddCredentialGroup(QWidget *widget);

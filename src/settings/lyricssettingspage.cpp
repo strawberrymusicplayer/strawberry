@@ -135,6 +135,17 @@ void LyricsSettingsPage::Save() {
 
 }
 
+// The session of the provider is cleared when its API credentials were changed.
+void LyricsSettingsPage::SettingsReloaded() {
+
+  if (!ui_->providers->currentItem() || ui_->login_state->state() == LoginStateWidget::State::LoginInProgress) return;
+  const LyricsProvider *provider = lyrics_providers_->ProviderByName(ui_->providers->currentItem()->text());
+  if (!provider || !provider->authentication_required()) return;
+
+  ui_->login_state->SetLoggedIn(provider->authenticated() ? LoginStateWidget::State::LoggedIn : LoginStateWidget::State::LoggedOut);
+
+}
+
 void LyricsSettingsPage::CurrentItemChanged(QListWidgetItem *item_current, QListWidgetItem *item_previous) {
 
   Q_UNUSED(item_previous)

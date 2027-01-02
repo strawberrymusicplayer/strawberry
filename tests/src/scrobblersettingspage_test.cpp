@@ -26,6 +26,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDesktopServices>
+#include <QLineEdit>
 #include <QList>
 #include <QMessageBox>
 #include <QPushButton>
@@ -47,6 +48,7 @@
 #include "scrobbler/lastfmscrobbler.h"
 #include "scrobbler/listenbrainzscrobbler.h"
 #include "settings/scrobblersettingspage.h"
+#include "widgets/loginstatewidget.h"
 
 using std::make_shared;
 using std::make_unique;
@@ -191,6 +193,35 @@ class ScrobblerSettingsPageTest : public ::testing::Test {
 
   }
 
+  // Creates the services and the page again with saved sessions.
+  void LoadWithSessions() {
+    Settings s;
+    s.beginGroup(LastFMScrobbler::kSettingsGroup);
+    s.setValue("username", u"user"_s);
+    s.setValue("session_key", u"key"_s);
+    s.endGroup();
+    s.beginGroup(ListenBrainzScrobbler::kSettingsGroup);
+    s.setValue("token_type", u"Bearer"_s);
+    s.setValue("access_token", u"access_token"_s);
+    s.setValue(ScrobblerSettings::kUserToken, u"token"_s);
+    s.endGroup();
+    s.sync();
+    page_.reset();
+    scrobbler_ = make_shared<AudioScrobbler>();
+    lastfm_scrobbler_ = make_shared<LastFMScrobbler>(scrobbler_->settings(), nullptr);
+    listenbrainz_scrobbler_ = make_shared<ListenBrainzScrobbler>(scrobbler_->settings(), nullptr);
+    scrobbler_->AddService(lastfm_scrobbler_);
+    scrobbler_->AddService(listenbrainz_scrobbler_);
+    page_ = make_unique<ScrobblerSettingsPage>(nullptr, scrobbler_);
+    page_->Load();
+  }
+
+  bool ShowsSignedIn(const QString &login_state_name) const {
+    return !page_->findChild<LoginStateWidget*>(login_state_name)->findChild<QWidget*>(u"signed_in"_s)->isHidden();
+  }
+
+  void SetText(const QString &name, const QString &text) const { page_->findChild<QLineEdit*>(name)->setText(text); }
+
   TestUrlHandler url_handler_;
   SharedPtr<AudioScrobbler> scrobbler_;
   SharedPtr<LastFMScrobbler> lastfm_scrobbler_;
@@ -285,6 +316,50 @@ TEST_F(ScrobblerSettingsPageTest, LoginErrorIsShownAsPlainText) {
   Q_EMIT listenbrainz_scrobbler_->AuthenticationComplete(false, error);
   EXPECT_EQ(QStringList() << error << error, messagebox_reader.texts());
   EXPECT_EQ(QList<Qt::TextFormat>() << Qt::PlainText << Qt::PlainText, messagebox_reader.text_formats());
+
+}
+
+// Regression test: the page still showed that the user was signed in after the session was cleared by applying other API credentials, and the login button stayed hidden.
+TEST_F(ScrobblerSettingsPageTest, LoginStateIsUpdatedWhenCredentialsAreApplied) {
+
+  const QString lastfm = u"widget_lastfm_login_state"_s;
+  const QString listenbrainz = u"widget_listenbrainz_login_state"_s;
+
+  LoadWithSessions();
+  ASSERT_TRUE(ShowsSignedIn(lastfm));
+  ASSERT_TRUE(ShowsSignedIn(listenbrainz));
+
+  // ListenBrainz also needs the user token.
+  SetText(u"lineedit_listenbrainz_user_token"_s, QString());
+  page_->Apply();
+  EXPECT_TRUE(ShowsSignedIn(lastfm));
+  EXPECT_FALSE(ShowsSignedIn(listenbrainz));
+  SetText(u"lineedit_listenbrainz_user_token"_s, u"token"_s);
+  page_->Apply();
+  EXPECT_TRUE(ShowsSignedIn(lastfm));
+  EXPECT_TRUE(ShowsSignedIn(listenbrainz));
+
+  SetText(u"lineedit_lastfm_client_id"_s, u"other_id"_s);
+  SetText(u"lineedit_listenbrainz_client_id"_s, u"other_id"_s);
+  page_->Apply();
+  EXPECT_FALSE(lastfm_scrobbler_->authenticated());
+  EXPECT_FALSE(listenbrainz_scrobbler_->authenticated());
+  EXPECT_FALSE(ShowsSignedIn(lastfm));
+  EXPECT_FALSE(ShowsSignedIn(listenbrainz));
+  EXPECT_TRUE(page_->findChild<QPushButton*>(u"button_lastfm_login"_s)->isVisibleTo(&*page_));
+  EXPECT_TRUE(page_->findChild<QPushButton*>(u"button_listenbrainz_login"_s)->isVisibleTo(&*page_));
+
+}
+
+// A login which is waiting for the web browser is still shown as in progress when the settings are applied.
+TEST_F(ScrobblerSettingsPageTest, ApplyKeepsLoginInProgress) {
+
+  for (const QString &button_name : QStringList{u"button_lastfm_login"_s, u"button_listenbrainz_login"_s}) {
+    ASSERT_NO_FATAL_FAILURE(Login(button_name));
+    submit_delay_->setValue(submit_delay_->value() + 1);
+    page_->Apply();
+    EXPECT_FALSE(page_->findChild<QPushButton*>(button_name)->isEnabledTo(&*page_)) << button_name.toStdString();
+  }
 
 }
 

@@ -406,4 +406,19 @@ TEST_F(LyricsSettingsPageTest, ProvidersWithoutSavedOrderAreLast) {
 
 }
 
+// A login which is waiting for the web browser is still shown as in progress when the settings are applied.
+TEST_F(LyricsSettingsPageTest, LoginInProgressIsKeptWhenSettingsAreReloaded) {
+
+  LyricsSettingsPage page(nullptr, Providers());
+  page.Load();
+  SelectProvider(page);
+  LoginButton(page)->click();
+  ASSERT_TRUE(ShowsLoginInProgress(page));
+
+  page.SettingsReloaded();
+  EXPECT_TRUE(ShowsLoginInProgress(page));
+  EXPECT_FALSE(LoginButton(page)->isEnabledTo(&page));
+
+}
+
 }  // namespace

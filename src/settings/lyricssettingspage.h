@@ -46,6 +46,7 @@ class LyricsSettingsPage : public SettingsPage {
 
   void Load() override;
   void Save() override;
+  void SettingsReloaded() override;
 
  private:
   struct CredentialsDraft {

@@ -350,6 +350,9 @@ void SettingsDialog::DialogButtonClicked(QAbstractButton *button) {
       page.page_->Apply();
     }
     Q_EMIT ReloadSettings();
+    for (const PageData &page : pages) {
+      page.page_->SettingsReloaded();
+    }
   }
 
 }

@@ -60,6 +60,8 @@ class SettingsPage : public QWidget {
 
   virtual void Load() = 0;
 
+  virtual void SettingsReloaded() {}
+
   void Accept();
   void Reject();
   void Apply();

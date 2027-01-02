@@ -195,4 +195,17 @@ TEST_F(SpotifySettingsPageTest, LoginErrorIsShownAsPlainText) {
 
 }
 
+// Regression test: the page still showed that the user was signed in after the session was cleared by applying other API credentials.
+TEST_F(SpotifySettingsPageTest, LoginStateIsUpdatedWhenSettingsAreReloaded) {
+
+  client_id_->setText(u"other_id"_s);
+  page_->Apply();
+  service_->ReloadSettings();
+  page_->SettingsReloaded();
+
+  EXPECT_FALSE(service_->authenticated());
+  EXPECT_TRUE(signed_in_->isHidden());
+
+}
+
 }  // namespace

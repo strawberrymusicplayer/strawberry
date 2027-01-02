@@ -221,6 +221,10 @@ void ScrobblerSettingsPage::Save() {
 
   scrobbler_->ReloadSettings();
 
+  // The session is cleared when the API credentials were changed.
+  if (!lastfm_waiting_for_auth_) LastFM_RefreshControls(lastfmscrobbler_->authenticated());
+  if (!listenbrainz_waiting_for_auth_) ListenBrainz_RefreshControls(listenbrainzscrobbler_->authenticated());
+
 }
 
 void ScrobblerSettingsPage::LastFM_Login() {

@@ -25,14 +25,20 @@
 
 #include <gst/gst.h>
 
+#include <QAbstractButton>
 #include <QCoreApplication>
+#include <QDialogButtonBox>
 #include <QEvent>
+#include <QListWidget>
 #include <QMainWindow>
+#include <QPushButton>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QString>
+#include <QStringList>
 #include <QTest>
 #include <QThreadPool>
 #include <QTreeWidget>
@@ -54,6 +60,8 @@
 #  include "globalshortcuts/globalshortcutsmanager.h"
 #endif
 #include "lyrics/lyricsproviders.h"
+#include "lyrics/lyricsprovider.h"
+#include "lyrics/lyricssearchrequest.h"
 #include "network/networkaccessmanager.h"
 #include "osd/osdbase.h"
 #include "playlist/playlistbackend.h"
@@ -61,6 +69,7 @@
 #include "scrobbler/audioscrobbler.h"
 #include "scrobbler/lastfmscrobbler.h"
 #include "scrobbler/listenbrainzscrobbler.h"
+#include "settings/lyricssettingspage.h"
 #include "settings/settings.h"
 #include "settings/settingsdialog.h"
 #include "streaming/streamingservices.h"
@@ -69,6 +78,24 @@ using std::make_shared;
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
+
+// A lyrics provider with a session which is cleared when the settings are reloaded, like when the API credentials were changed.
+class SessionLyricsProvider : public LyricsProvider {
+ public:
+  explicit SessionLyricsProvider(QObject *parent) : LyricsProvider(u"Session"_s, true, true, false, nullptr, parent) {}
+
+  bool authenticated() const override { return authenticated_; }
+  void ReloadSettings() override { authenticated_ = false; }
+
+ protected:
+  void StartSearch(const int id, const LyricsSearchRequest &request) override {
+    Q_UNUSED(id)
+    Q_UNUSED(request)
+  }
+
+ private:
+  bool authenticated_ = true;
+};
 
 class SettingsDialogTest : public ::testing::Test {
  protected:
@@ -106,7 +133,7 @@ class SettingsDialogTest : public ::testing::Test {
                                                make_shared<AudioDeviceListers>(),
                                                make_shared<CollectionManager>(make_shared<MemoryDatabase>(nullptr), task_manager, nullptr, make_shared<AlbumCoverLoader>(nullptr)),
                                                make_shared<CoverProviders>(),
-                                               make_shared<LyricsProviders>(),
+                                               lyrics_providers_,
                                                scrobbler,
                                                make_shared<StreamingServices>(),
                                                make_shared<NetworkAccessManager>(),
@@ -135,6 +162,7 @@ class SettingsDialogTest : public ::testing::Test {
   QString CurrentPage() const { return dialog_->findChild<QTreeWidget*>(u"list"_s)->currentItem()->text(0); }
 
   QMainWindow mainwindow_;
+  const SharedPtr<LyricsProviders> lyrics_providers_ = make_shared<LyricsProviders>();
   std::unique_ptr<OSDBase> osd_;
 #ifdef HAVE_GLOBALSHORTCUTS
   std::unique_ptr<GlobalShortcutsManager> global_shortcuts_manager_;
@@ -201,6 +229,38 @@ TEST_F(SettingsDialogTest, PagesFitBesideScrollBarWithMinimumSize) {
     }
   }
   EXPECT_GT(pages_with_scrollbar, 0);
+
+}
+
+// Regression test: the login state was not updated when the settings were applied, so the page still showed that the user was signed in after the session was cleared by applying other API credentials.
+TEST_F(SettingsDialogTest, LoginStateIsUpdatedAfterApply) {
+
+  // All pages without saved settings are saved.
+  const QStringList groups = Settings().childGroups();
+  const QScopeGuard remove_settings = qScopeGuard([&groups]() {
+    Settings s;
+    const QStringList saved_groups = s.childGroups();
+    for (const QString &group : saved_groups) {
+      if (!groups.contains(group)) s.remove(group);
+    }
+  });
+
+  SessionLyricsProvider *provider = new SessionLyricsProvider(&*lyrics_providers_);
+  lyrics_providers_->AddProvider(provider);
+  QObject::connect(&*dialog_, &SettingsDialog::ReloadSettings, provider, [provider]() { provider->ReloadSettings(); });
+
+  mainwindow_.show();
+  dialog_->OpenAtPage(SettingsDialog::Page::Lyrics);
+  const LyricsSettingsPage *page = dialog_->findChild<LyricsSettingsPage*>();
+  ASSERT_NE(nullptr, page);
+  page->findChild<QListWidget*>(u"providers"_s)->setCurrentRow(0);
+  const QWidget *signed_in = page->findChild<QWidget*>(u"signed_in"_s);
+  ASSERT_NE(nullptr, signed_in);
+  ASSERT_FALSE(signed_in->isHidden());
+
+  dialog_->findChild<QDialogButtonBox*>(u"buttonBox"_s)->button(QDialogButtonBox::Apply)->click();
+  EXPECT_TRUE(signed_in->isHidden());
+  EXPECT_TRUE(page->findChild<QWidget*>(u"button_authenticate"_s)->isVisibleTo(page));
 
 }
 

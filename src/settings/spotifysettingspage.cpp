@@ -201,6 +201,11 @@ void SpotifySettingsPage::Save() {
 
 }
 
+// The session is cleared when the API credentials were changed.
+void SpotifySettingsPage::SettingsReloaded() {
+  UpdateLoginState();
+}
+
 // The API credentials shown are saved and loaded into the service first, so the login uses them instead of the ones which were last saved.
 void SpotifySettingsPage::LoginClicked() {
 
