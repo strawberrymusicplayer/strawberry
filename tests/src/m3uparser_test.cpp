@@ -42,6 +42,7 @@
 #include "includes/shared_ptr.h"
 #include "playlistparsers/m3uparser.h"
 #include "playlistparsers/parserbase.h"
+#include "playlistparsers/playlistparser.h"
 #include "tagger/taggerclient.h"
 
 using std::make_shared;
@@ -408,6 +409,37 @@ QByteArray SaveSingleFile(const M3UParser &parser, const QString &playlist_path,
   return file.readAll();
 
 }
+
+#ifdef Q_OS_UNIX
+TEST(M3UPlaylistSaveTest, RelativePathFromSymlinkedMusicDirectory) {
+
+  QTemporaryDir tmp;
+  ASSERT_TRUE(tmp.isValid());
+  const QDir dir(tmp.path());
+  ASSERT_TRUE(dir.mkpath(u"Music/Songs"_s));
+  ASSERT_TRUE(dir.mkpath(u"Music/playlists"_s));
+  ASSERT_TRUE(QFile::link(dir.filePath(u"Music"_s), dir.filePath(u"Library"_s)));
+
+  Song song(Song::Source::LocalFile);
+  const QString filename = dir.filePath(u"Library/Songs/Track.flac"_s);
+  ASSERT_TRUE(WriteFile(filename, QString()));
+  song.set_url(QUrl::fromLocalFile(filename));
+  const QString playlist_path = dir.filePath(u"Music/playlists/Test.m3u8"_s);
+  const PlaylistParser parser(nullptr);
+
+  parser.Save(u"Test"_s, SongList() << song, playlist_path, PlaylistSettings::PathType::Relative);
+  QFile playlist(playlist_path);
+  ASSERT_TRUE(playlist.open(QIODevice::ReadOnly));
+  EXPECT_TRUE(playlist.readAll().endsWith("../Songs/Track.flac\n"));
+  playlist.close();
+
+  parser.Save(u"Test"_s, SongList() << song, playlist_path, PlaylistSettings::PathType::Absolute);
+  ASSERT_TRUE(playlist.open(QIODevice::ReadOnly));
+  const QByteArray absolute_entry = filename.toUtf8() + '\n';
+  EXPECT_TRUE(playlist.readAll().endsWith(absolute_entry));
+
+}
+#endif
 
 // An .m3u8 playlist is saved as UTF-8.
 TEST_F(M3UParserTest, SaveM3U8IsUtf8) {
