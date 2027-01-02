@@ -926,6 +926,8 @@ void Mpris2::ActivatePlaylist(const QDBusObjectPath &mpris2_playlist_id) {
 
 }
 
+// The playlists are already sorted by ID, which is used for the user defined order.
+// The creation, modification and last play date orders are not supported, since these dates are not saved.
 MprisPlaylistList Mpris2::GetPlaylists(quint32 index, quint32 max_count, const QString &order, bool reverse_order) {
 
   const QList<Playlist*> playlists = playlist_manager_->GetAllPlaylists();
@@ -938,17 +940,10 @@ MprisPlaylistList Mpris2::GetPlaylists(quint32 index, quint32 max_count, const Q
     ret << mpris_playlist;
   }
 
-  if (!order.isEmpty()) {
-    // Only the orderings advertised by Orderings() are handled here.
-    // CreationDate, ModifiedDate and LastPlayDate are not supported as we don't track such values.
-    if (order == "Alphabetical"_L1) {
-      std::sort(ret.begin(), ret.end(), [](const MprisPlaylist &a, const MprisPlaylist &b) { return a.name < b.name; });
-    }
-    // Let's say user defined will sort by the ID
-    else if (order == "UserDefined"_L1) {
-      std::sort(ret.begin(), ret.end(), [](const MprisPlaylist &a, const MprisPlaylist &b) { return a.id < b.id; });
-    }
+  if (order == "Alphabetical"_L1) {
+    std::stable_sort(ret.begin(), ret.end(), [](const MprisPlaylist &a, const MprisPlaylist &b) { return QString::localeAwareCompare(a.name.toLower(), b.name.toLower()) < 0; });
   }
+
   if (reverse_order) {
     std::reverse(ret.begin(), ret.end());
   }

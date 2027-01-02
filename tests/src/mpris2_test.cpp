@@ -32,6 +32,7 @@
 #include <QList>
 #include <QVariantMap>
 #include <QString>
+#include <QStringList>
 #include <QDateTime>
 #include <QUrl>
 
@@ -225,6 +226,38 @@ TEST_F(Mpris2PlayerTest, MetadataIsUpdatedWhenRatingChanges) {
   Q_EMIT current_albumcover_loader_->AlbumCoverLoaded(song, result);
   EXPECT_EQ(0.5, mpris2_->Metadata().value(u"xesam:userRating"_s).toDouble());
   EXPECT_EQ(u"file:///tmp/cover2.jpg"_s, mpris2_->Metadata().value(u"mpris:artUrl"_s).toString());
+
+}
+
+// Regression test: the user defined order compared the IDs as text, so playlist 10 was before playlist 2, and the alphabetical order had all names starting with a capital letter first.
+TEST_F(Mpris2PlayerTest, PlaylistsAreSorted) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  // The first playlist was created with the playlist manager.
+  const QString first_name = playlist_manager_->GetPlaylistName(playlist_manager_->active_id());
+  const QStringList names = QStringList() << u"b"_s << u"C"_s << u"a"_s << u"D"_s << u"e"_s << u"F"_s << u"g"_s << u"H"_s << u"i"_s << u"J"_s;
+  for (const QString &name : names) {
+    playlist_manager_->New(name);
+  }
+
+  const auto get_names = [this](const quint32 index, const quint32 max_count, const QString &order, const bool reverse_order) {
+    QStringList playlist_names;
+    const MprisPlaylistList playlists = mpris2_->GetPlaylists(index, max_count, order, reverse_order);
+    for (const MprisPlaylist &playlist : playlists) playlist_names << playlist.name;
+    return playlist_names;
+  };
+
+  EXPECT_EQ(QStringList() << first_name << names, get_names(0, 100, u"UserDefined"_s, false));
+  EXPECT_EQ(QStringList() << u"J"_s << u"i"_s, get_names(0, 2, u"UserDefined"_s, true));
+
+  QStringList sorted_names = get_names(0, 100, u"Alphabetical"_s, false);
+  EXPECT_EQ(1, sorted_names.removeAll(first_name));
+  EXPECT_EQ(QStringList() << u"a"_s << u"b"_s << u"C"_s << u"D"_s << u"e"_s << u"F"_s << u"g"_s << u"H"_s << u"i"_s << u"J"_s, sorted_names);
+  EXPECT_EQ(QStringList() << u"b"_s << u"C"_s, get_names(1, 2, u"Alphabetical"_s, false));
 
 }
 
