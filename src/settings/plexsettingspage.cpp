@@ -63,7 +63,7 @@ PlexSettingsPage::PlexSettingsPage(SettingsDialog *dialog, const SharedPtr<Strea
   QObject::connect(ui_->button_test, &QPushButton::clicked, this, &PlexSettingsPage::TestClicked);
   QObject::connect(ui_->button_deletesongs, &QPushButton::clicked, this, &PlexSettingsPage::DeleteSongsClicked);
 
-  dialog->installEventFilter(this);
+  if (dialog) dialog->installEventFilter(this);
 
   InitStreamingService(QList<QWidget*>() << ui_->button_login << ui_->login_state << ui_->button_refresh_servers << ui_->button_test << ui_->button_deletesongs);
 
@@ -146,6 +146,10 @@ void PlexSettingsPage::Load() {
   else if (!server_url.isEmpty()) {
     // A manually entered URL.
     ui_->server_url->setCurrentText(server_url.toString());
+  }
+  else {
+    ui_->server_url->setCurrentIndex(-1);
+    ui_->server_url->clearEditText();
   }
   ui_->checkbox_verify_certificate->setChecked(s.value(kVerifyCertificate, kDefaultVerifyCertificate).toBool());
   ui_->checkbox_download_album_covers->setChecked(s.value(kDownloadAlbumCovers, kDefaultDownloadAlbumCovers).toBool());
