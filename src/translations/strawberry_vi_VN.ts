@@ -3113,7 +3113,7 @@ Nếu không có kết quả trùng khớp thì nó sẽ sử dụng hình ảnh
       <translation>Sử dụng phím tắt KGlobalAccel khi khả dụng</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
       <translation>Không khuyến nghị sử dụng phím tắt X11 và có thể khiến bàn phím không phản hồi! Phím tắt thường nên được sử dụng qua MPRIS2 / KGlobalAccel.</translation>
     </message>
   </context>

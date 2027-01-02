@@ -3114,7 +3114,7 @@ Strawberry effettuerà una scansione del dispositivo alla ricerca di file musica
       <translation>Usa le scorciatoie KGlobalAccel quando disponibili</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
       <translation>L'uso delle scorciatoie X11 non è consigliato e può causare che la tastiera smetta di reagire! Le scorciatoie dovrebbero essere usate attraverso MPRIS2 / KGlobalAccel.</translation>
     </message>
   </context>

@@ -3113,7 +3113,7 @@ If there are no matches then it will use the largest image in the directory.</so
       <translation>可用时使用 KGlobalAccel 快捷键</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
       <translation>不建议使用 X11 快捷键，可能导致键盘无响应！通常应通过 MPRIS2 / KGlobalAccel 使用快捷键。</translation>
     </message>
   </context>

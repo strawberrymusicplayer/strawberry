@@ -3113,7 +3113,7 @@ Se não houver resultados, ele usará a maior imagem no diretório.</translation
       <translation>Usar atalhos do KGlobalAccel quando disponível</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
       <translation>Usar os atalhos do X11 não é recomendado e pode fazer com que o teclado fique sem resposta! Os atalhos geralmente devem ser usados através do MPRIS2 / KGlobalAccel.</translation>
     </message>
   </context>

@@ -3113,7 +3113,7 @@ Kui vasteid pole, kasutab ta kaustas asuvat suurimat pilti.</translation>
       <translation>Kasuta võimalusel KGlobalAccel kiirklahve</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
       <translation>Kuna see võib põhjustada klahvistiku hangumist, siis X11 kiirklahvide kasutame pole soovitatav! Tavaliselt peaksid kasutama kiirklahve MPRIS2 või KGlobalAccel vahendusel.</translation>
     </message>
   </context>

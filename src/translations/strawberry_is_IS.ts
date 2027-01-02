@@ -3113,7 +3113,7 @@ Ef engar samsvaranir finnast, verður notast víð stærstu myndina í möppunni
       <translation>Nota flýtilykla KDE (KGlobalAccel) þegar þeir eru tiltækir</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
       <translation>Ekki er ráðlagt að nota X11-flýtilykla þar sem það getur valdið því að lyklaborð svari ekki! Flýtilykla ætti venjulega að nota í gegnum MPRIS2 / KGlobalAccel.</translation>
     </message>
   </context>

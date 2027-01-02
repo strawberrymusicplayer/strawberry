@@ -3113,7 +3113,7 @@ S&apos;il n&apos;en existe pas alors Strawberry utilisera la plus grande image d
       <translation>Utilisez les raccourcis de KDE (KGlobalAccel) lorsqu'ils sont disponibles</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
       <translation>L'utilisation des raccourcis X11 n'est pas recommandée et peut entraîner une absence de réponse du clavier ! Les raccourcis doivent généralement être utilisés via MPRIS2 / KGlobalAccel.</translation>
     </message>
   </context>

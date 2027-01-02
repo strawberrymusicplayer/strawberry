@@ -3112,7 +3112,7 @@ If there are no matches then it will use the largest image in the directory.</so
       <translation>Utilizar atajos de KDE (KGlobalAccel) cuando sea posible</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
       <translation>El uso de los atajos de X11 no es recomendable y puede causar que el teclado deje de responder. Los atajos deben ser usados generalmente a través de MPRIS2 / KGlobalAccel.</translation>
     </message>
   </context>
