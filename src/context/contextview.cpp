@@ -47,6 +47,7 @@
 #include <QGridLayout>
 #include <QStackedWidget>
 #include <QScrollArea>
+#include <QStyle>
 #include <QSpacerItem>
 #include <QLabel>
 #include <QTextEdit>
@@ -156,6 +157,7 @@ ContextView::ContextView(QWidget *parent)
   scrollarea_->setContentsMargins(0, 0, 0, 0);
   scrollarea_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   scrollarea_->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  scrollarea_->installEventFilter(this);
 
   widget_scrollarea_->setObjectName(u"context-widget-scrollarea"_s);
   widget_scrollarea_->setLayout(layout_scrollarea_);
@@ -976,7 +978,25 @@ void ContextView::CancelLyricsClick() {
 
 }
 
+// The height of the album cover follows its width, so if the contents got wider without the scrollbar, they could need the scrollbar again.
+// QScrollArea would then resize the contents recursively until the stack overflows, so the space for the scrollbar is always reserved.
+void ContextView::UpdateContentsMaximumWidth() {
+
+  int scrollbar_width = scrollarea_->verticalScrollBar()->sizeHint().width();
+  if (scrollarea_->style()->styleHint(QStyle::SH_ScrollView_FrameOnlyAroundContents, nullptr, scrollarea_) != 0) {
+    scrollbar_width += scrollarea_->style()->pixelMetric(QStyle::PM_ScrollView_ScrollBarSpacing, nullptr, scrollarea_);
+  }
+  // The contents rect can't be used, in styles with the frame only around the contents it depends on whether the scrollbar is shown.
+  widget_scrollarea_->setMaximumWidth(std::max(scrollarea_->width() - scrollarea_->frameWidth() * 2 - scrollbar_width, 1));
+
+}
+
 bool ContextView::eventFilter(QObject *watched, QEvent *event) {
+
+  // The maximum width needs to be set before the scroll area handles the event and resizes the contents.
+  if (watched == scrollarea_ && (event->type() == QEvent::Resize || event->type() == QEvent::StyleChange)) {
+    UpdateContentsMaximumWidth();
+  }
 
   if (watched != textedit_play_lyrics_->viewport()) return QWidget::eventFilter(watched, event);
   // QTextEdit changes its viewport cursor during mouse handling; retain the lyric hover cursor.
