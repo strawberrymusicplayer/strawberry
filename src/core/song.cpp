@@ -68,7 +68,6 @@
 
 #include "song.h"
 #include "sqlquery.h"
-#include "sqlrow.h"
 #ifdef HAVE_MPRIS2
 #  include "mpris2/mpris2_helpers.h"
 #endif
@@ -1790,12 +1789,6 @@ void Song::InitFromQuery(const QSqlRecord &r, const bool reliable_metadata, cons
 void Song::InitFromQuery(const SqlQuery &query, const bool reliable_metadata, const int col) {
 
   InitFromQuery(query.record(), reliable_metadata, col);
-
-}
-
-void Song::InitFromQuery(const SqlRow &row, const bool reliable_metadata, const int col) {
-
-  InitFromQuery(row.record(), reliable_metadata, col);
 
 }
 

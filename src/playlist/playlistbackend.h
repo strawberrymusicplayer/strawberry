@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -36,12 +36,12 @@
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
-#include "core/sqlrow.h"
 #include "playlistitem.h"
 #include "playlistitemsavedata.h"
 #include "smartplaylists/playlistgenerator.h"
 
 class QThread;
+class QSqlRecord;
 class ScopedSqlTransaction;
 class Database;
 class TaggerClient;
@@ -123,7 +123,7 @@ class PlaylistBackend : public QObject {
   };
 
   static QString PlaylistItemsQuery();
-  static PlaylistItemPtr NewPlaylistItemFromQuery(const SqlRow &row);
+  static PlaylistItemPtr NewPlaylistItemFromQuery(const QSqlRecord &record);
   PlaylistItemPtr RestoreCueData(PlaylistItemPtr item, SharedPtr<NewSongFromQueryState> state);
   void CloseInConcurrentThread();
 

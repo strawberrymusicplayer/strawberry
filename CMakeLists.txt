@@ -515,7 +515,6 @@ set(SOURCES
   src/core/database.cpp
   src/core/memorydatabase.cpp
   src/core/sqlquery.cpp
-  src/core/sqlrow.cpp
   src/core/metatypes.cpp
   src/core/deletefiles.cpp
   src/core/filewriteguard.cpp
