@@ -767,6 +767,7 @@ void OSDPretty::ShowMessage(const QString &summary, const QString &message, cons
 
 }
 
+// Only a visible OSD is faded out, otherwise the next message is taken for a message during the fade-out, and the hidden OSD is not shown.
 void OSDPretty::setVisible(bool visible) {
 
   // Stop the timeout when the OSD is hidden, also when it's clicked before the timeout, otherwise the timeout can fade out the next message while it fades in.
@@ -774,7 +775,7 @@ void OSDPretty::setVisible(bool visible) {
     timeout_->stop();
   }
 
-  if (!visible && fading_enabled_ && fader_->direction() == QTimeLine::Forward) {
+  if (!visible && isVisible() && fading_enabled_ && fader_->direction() == QTimeLine::Forward) {
     fader_->setDirection(QTimeLine::Backward);
     fader_->start();
   }

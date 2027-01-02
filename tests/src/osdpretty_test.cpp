@@ -188,6 +188,26 @@ TEST_F(OSDPrettyTest, MessageAfterSecondHideDuringFadeOutIsShown) {
 
 }
 
+// Regression test: hiding a hidden OSD started the fade-out, so a message right after it was not shown.
+TEST_F(OSDPrettyTest, MessageAfterHidingHiddenOSDIsShown) {
+
+  osd_->set_popup_duration(5000);
+  ASSERT_FALSE(osd_->isVisible());
+  osd_->hide();
+  EXPECT_FALSE(osd_->isVisible());
+
+  osd_->ShowMessage(u"Summary"_s, u"Message"_s, QImage());
+  EXPECT_TRUE(osd_->isVisible());
+  EXPECT_TRUE(WaitFor([this]() { return Opacity() >= 1.0; }));
+  EXPECT_TRUE(osd_->isVisible());
+
+  // A visible OSD is still faded out.
+  osd_->hide();
+  EXPECT_TRUE(osd_->isVisible());
+  EXPECT_TRUE(WaitFor([this]() { return !osd_->isVisible(); }));
+
+}
+
 // Clicking the OSD fades it out before the timeout of the message, the timeout must not fade out the next message while it fades in.
 TEST_F(OSDPrettyTest, MessageAfterClickDuringFadeOutStopsPreviousTimeout) {
 
