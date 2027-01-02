@@ -578,14 +578,19 @@ bool ContextView::HaveLyricsChanged(const Song &song) const {
 
 void ContextView::SearchLyrics() {
 
+  if (!action_show_lyrics_->isChecked() || !action_search_lyrics_->isChecked() || song_playing_.artist().isEmpty() || song_playing_.title().isEmpty() || lyrics_tried_ || lyrics_id_ != -1) return;
+
   // Synchronized lyrics from the tags are only enough when they are valid LRC and shown, otherwise search for plain lyrics.
   // synced_lyrics_lines_ is only set by SetLyricsText() under those conditions.
-  const bool have_lyrics = !lyrics_.isEmpty() || !synced_lyrics_lines_.isEmpty();
-  if (!have_lyrics && action_show_lyrics_->isChecked() && action_search_lyrics_->isChecked() && !song_playing_.artist().isEmpty() && !song_playing_.title().isEmpty() && !lyrics_tried_ && lyrics_id_ == -1) {
-    lyrics_fetcher_->Clear();
-    lyrics_tried_ = true;
-    lyrics_id_ = static_cast<qint64>(lyrics_fetcher_->Search(song_playing_.effective_albumartist(), song_playing_.artist(), song_playing_.album(), song_playing_.title(), song_playing_.length_nanosec() / kNsecPerSec));
-  }
+  if (!synced_lyrics_lines_.isEmpty()) return;
+
+  // When the song already has plain lyrics, only search for synchronized lyrics, if they are shown.
+  const bool have_lyrics = !lyrics_.isEmpty();
+  if (have_lyrics && !synced_lyrics_enabled_) return;
+
+  lyrics_fetcher_->Clear();
+  lyrics_tried_ = true;
+  lyrics_id_ = static_cast<qint64>(lyrics_fetcher_->Search(song_playing_.effective_albumartist(), song_playing_.artist(), song_playing_.album(), song_playing_.title(), song_playing_.length_nanosec() / kNsecPerSec, have_lyrics));
 
 }
 
@@ -761,6 +766,12 @@ void ContextView::ResetSong() {
 void ContextView::UpdateLyrics(const quint64 id, const LyricsSearchResult &result) {
 
   if (static_cast<qint64>(id) != lyrics_id_) return;
+
+  // Without synchronized lyrics, the lyrics of the song are still shown, setting them again would lose the selection.
+  if (!lyrics_.isEmpty() && result.synced_lyrics.isEmpty()) {
+    lyrics_id_ = -1;
+    return;
+  }
 
   // Fetched lyrics are kept apart from the lyrics from the tags, so the tags are still used if the settings change.
   if (result.lyrics.isEmpty() && result.synced_lyrics.isEmpty()) {
