@@ -55,6 +55,7 @@
 #include "utilities/fileutils.h"
 
 #include "collectiondirectory.h"
+#include "collectionsubdirectory.h"
 #include "collectionbackend.h"
 #include "collectionquery.h"
 #include "collectiontask.h"

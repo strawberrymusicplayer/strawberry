@@ -60,6 +60,7 @@
 #include "constants/filesystemconstants.h"
 #include "tagger/taggerclient.h"
 #include "collectiondirectory.h"
+#include "collectionsubdirectory.h"
 #include "collectionbackend.h"
 #include "collectionwatcher.h"
 #include "playlistparsers/cueparser.h"

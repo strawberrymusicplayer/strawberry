@@ -67,6 +67,7 @@
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
 #include "collection/collectiondirectory.h"
+#include "collection/collectionsubdirectory.h"
 #include "collection/collectionwatcher.h"
 #include "filesystemwatcher/filesystemwatcherinterface.h"
 #include "constants/collectionsettings.h"

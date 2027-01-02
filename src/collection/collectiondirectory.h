@@ -1,7 +1,6 @@
 /*
  * Strawberry Music Player
- * This file was part of Clementine.
- * Copyright 2010, David Sansome <me@davidsansome.com>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,18 +20,15 @@
 #ifndef COLLECTIONDIRECTORY_H
 #define COLLECTIONDIRECTORY_H
 
-#include "config.h"
-
 #include <QMetaType>
 #include <QList>
 #include <QString>
 
-struct CollectionDirectory {
-  CollectionDirectory() : id(-1) {}
+class CollectionDirectory {
+ public:
+  explicit CollectionDirectory();
 
-  bool operator==(const CollectionDirectory &other) const {
-    return path == other.path && id == other.id;
-  }
+  bool operator==(const CollectionDirectory &other) const;
 
   QString path;
   int id;
@@ -41,17 +37,5 @@ Q_DECLARE_METATYPE(CollectionDirectory)
 
 using CollectionDirectoryList = QList<CollectionDirectory>;
 Q_DECLARE_METATYPE(CollectionDirectoryList)
-
-struct CollectionSubdirectory {
-  CollectionSubdirectory() : directory_id(-1), mtime(0) {}
-
-  int directory_id;
-  QString path;
-  qint64 mtime;
-};
-Q_DECLARE_METATYPE(CollectionSubdirectory)
-
-using CollectionSubdirectoryList = QList<CollectionSubdirectory>;
-Q_DECLARE_METATYPE(CollectionSubdirectoryList)
 
 #endif  // COLLECTIONDIRECTORY_H

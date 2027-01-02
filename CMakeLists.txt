@@ -692,6 +692,8 @@ set(SOURCES
   src/collection/collectionitem.cpp
   src/collection/collectionitemdelegate.cpp
   src/collection/collectionviewcontainer.cpp
+  src/collection/collectiondirectory.cpp
+  src/collection/collectionsubdirectory.cpp
   src/collection/collectiondirectorymodel.cpp
   src/collection/collectionfilteroptions.cpp
   src/collection/collectionfilterwidget.cpp
