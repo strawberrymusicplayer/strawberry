@@ -3885,9 +3885,18 @@ void Playlist::InvalidateItemRows() {
 
 }
 
+// The variable bitrate changes about every second while a song is playing, and is not part of IsEqual(), so it's only notified with its own signal.
 bool Playlist::UpdateItemMetadata(const int row, PlaylistItemPtr item, const Song &new_metadata, const bool stream_metadata_update) {
 
-  if (new_metadata.IsEqual(stream_metadata_update ? item->EffectiveMetadata() : item->OriginalMetadata())) return false;
+  if (new_metadata.IsEqual(stream_metadata_update ? item->EffectiveMetadata() : item->OriginalMetadata())) {
+    if (stream_metadata_update && new_metadata.variable_bitrate() != item->EffectiveMetadata().variable_bitrate()) {
+      item->SetStreamMetadata(new_metadata);
+      if (row == current_row()) {
+        Q_EMIT CurrentSongVariableBitrateChanged(new_metadata);
+      }
+    }
+    return false;
+  }
 
   const Song old_metadata = item->EffectiveMetadata();
   const Columns changed_columns = ChangedColumns(old_metadata, new_metadata);

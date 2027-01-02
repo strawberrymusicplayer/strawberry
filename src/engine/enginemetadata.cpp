@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2023, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -28,4 +28,5 @@ EngineMetadata::EngineMetadata()
       filetype(Song::FileType::Unknown),
       samplerate(-1),
       bitdepth(-1),
-      bitrate(-1) {}
+      bitrate(-1),
+      variable_bitrate(-1) {}

@@ -187,6 +187,7 @@ class Song {
   qint64 length_nanosec() const;
 
   int bitrate() const;
+  int variable_bitrate() const;
   int samplerate() const;
   int bitdepth() const;
 
@@ -290,6 +291,7 @@ class Song {
   void set_length_nanosec(const qint64 v);
 
   void set_bitrate(const int v);
+  void set_variable_bitrate(const int v);
   void set_samplerate(const int v);
   void set_bitdepth(const int v);
 

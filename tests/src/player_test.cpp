@@ -1180,6 +1180,57 @@ TEST_F(PlayerTest, StreamMetadataOfRemovedTrackIsUpdated) {
 
 }
 
+// Regression test: each change of the bitrate while a track was playing was notified as changed metadata, which is about every second for tracks with a variable bitrate.
+TEST_F(PlayerTest, VariableBitrateIsNotNotifiedAsChangedMetadata) {
+
+  for (const bool removed : {false, true}) {
+    SCOPED_TRACE(removed);
+    playlist_manager_->New(u"Playlist"_s);
+    playlist_manager_->SetActivePlaylist(playlist_manager_->current_id());
+    Playlist *playlist = playlist_manager_->active();
+    Song song(Song::Source::Stream);
+    song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 1000);
+    song.set_url(QUrl(u"https://example.com/song"_s));
+    song.set_bitrate(900);
+    playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(song));
+    UseTestEngine();
+    player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+    const PlaylistItemPtr item = player_->GetCurrentItem();
+    ASSERT_TRUE(item);
+    if (removed) {
+      ASSERT_TRUE(playlist->removeRows(0, 1));
+    }
+
+    QSignalSpy spy_song_changed(&*playlist_manager_, &PlaylistManager::CurrentSongChanged);
+    QSignalSpy spy_metadata_changed(&*playlist_manager_, &PlaylistManager::CurrentSongMetadataChanged);
+    QSignalSpy spy_item_changed(&*playlist_manager_, &PlaylistManager::PlaylistItemMetadataChanged);
+    QSignalSpy spy_variable_bitrate_changed(&*playlist_manager_, &PlaylistManager::CurrentSongVariableBitrateChanged);
+
+    EngineMetadata engine_metadata;
+    engine_metadata.type = EngineMetadata::Type::Current;
+    engine_metadata.media_url = song.url();
+    for (const int variable_bitrate : {1000, 1100, 1100}) {
+      engine_metadata.variable_bitrate = variable_bitrate;
+      EngineMetadataReceived(engine_metadata);
+      EXPECT_EQ(variable_bitrate, item->EffectiveMetadata().variable_bitrate());
+    }
+    EXPECT_EQ(900, item->EffectiveMetadata().bitrate());
+    EXPECT_EQ(0, spy_song_changed.count());
+    EXPECT_EQ(0, spy_metadata_changed.count());
+    EXPECT_EQ(0, spy_item_changed.count());
+    ASSERT_EQ(2, spy_variable_bitrate_changed.count());
+    EXPECT_EQ(1100, spy_variable_bitrate_changed.last().at(0).value<Song>().variable_bitrate());
+
+    // It's kept when the song is updated, like when it's rated.
+    if (!removed) {
+      song.set_rating(0.5F);
+      ASSERT_TRUE(playlist->UpdateItemMetadata(0, item, song, false));
+      EXPECT_EQ(1100, item->EffectiveMetadata().variable_bitrate());
+    }
+  }
+
+}
+
 // Regression test: the length found for the playing track was lost when another playlist was made active, like when its playlist was closed.
 // It's only cleared when the track is not playing anymore, so the playlist shows the original metadata again.
 TEST_F(PlayerTest, StreamMetadataIsKeptUntilTrackIsNotPlaying) {

@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -122,6 +122,7 @@ void PlaylistItem::UpdateStreamMetadata(const Song &song) {
   if (stream_song_.samplerate() <= 0 && old_stream_song.samplerate() > 0) stream_song_.set_samplerate(old_stream_song.samplerate());
   if (stream_song_.bitdepth() <= 0 && old_stream_song.bitdepth() > 0) stream_song_.set_bitdepth(old_stream_song.bitdepth());
   if (stream_song_.bitrate() <= 0 && old_stream_song.bitrate() > 0) stream_song_.set_bitrate(old_stream_song.bitrate());
+  if (stream_song_.variable_bitrate() <= 0 && old_stream_song.variable_bitrate() > 0) stream_song_.set_variable_bitrate(old_stream_song.variable_bitrate());
 
   if ((stream_song_.filetype() == Song::FileType::Unknown || stream_song_.filetype() == Song::FileType::Stream) && old_stream_song.filetype() != Song::FileType::Unknown) {
     stream_song_.set_filetype(old_stream_song.filetype());

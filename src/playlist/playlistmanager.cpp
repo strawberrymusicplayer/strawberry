@@ -330,6 +330,7 @@ void PlaylistManager::RegisterPlaylist(Playlist *playlist, const int id, const Q
 
   QObject::connect(playlist, &Playlist::CurrentSongChanged, this, &PlaylistManager::CurrentSongChanged);
   QObject::connect(playlist, &Playlist::CurrentSongMetadataChanged, this, &PlaylistManager::CurrentSongMetadataChanged);
+  QObject::connect(playlist, &Playlist::CurrentSongVariableBitrateChanged, this, &PlaylistManager::CurrentSongVariableBitrateChanged);
   QObject::connect(playlist, &Playlist::CurrentItemReplaced, this, &PlaylistManager::CurrentItemReplaced);
   QObject::connect(playlist, &Playlist::PlaylistChanged, this, &PlaylistManager::OneOfPlaylistsChanged);
   QObject::connect(playlist, &Playlist::QueueChanged, this, &PlaylistManager::OneOfPlaylistsQueueChanged);
@@ -648,6 +649,7 @@ void PlaylistManager::UnregisterPlaylist(Playlist *playlist) {
 
   QObject::disconnect(playlist, &Playlist::CurrentSongChanged, this, &PlaylistManager::CurrentSongChanged);
   QObject::disconnect(playlist, &Playlist::CurrentSongMetadataChanged, this, &PlaylistManager::CurrentSongMetadataChanged);
+  QObject::disconnect(playlist, &Playlist::CurrentSongVariableBitrateChanged, this, &PlaylistManager::CurrentSongVariableBitrateChanged);
   QObject::disconnect(playlist, &Playlist::CurrentItemReplaced, this, &PlaylistManager::CurrentItemReplaced);
   QObject::disconnect(playlist, &Playlist::PlaylistChanged, this, &PlaylistManager::OneOfPlaylistsChanged);
   QObject::disconnect(playlist, &Playlist::QueueChanged, this, &PlaylistManager::OneOfPlaylistsQueueChanged);
@@ -1120,7 +1122,13 @@ void PlaylistManager::UpdateCurrentItemMetadata(const PlaylistItemPtr &current_i
   }
 
   const Song old_song = current_item->EffectiveMetadata();
-  if (song.IsEqual(old_song)) return;
+  if (song.IsEqual(old_song)) {
+    if (song.variable_bitrate() != old_song.variable_bitrate()) {
+      current_item->SetStreamMetadata(song);
+      Q_EMIT CurrentSongVariableBitrateChanged(song);
+    }
+    return;
+  }
 
   current_item->SetStreamMetadata(song);
 

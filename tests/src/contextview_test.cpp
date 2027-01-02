@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -341,6 +341,38 @@ TEST_F(ContextViewTest, SongStartedWhileFadingToStoppedIsStillShown) {
   QTest::qWait(1500);
   EXPECT_EQ(widget_play, widget_stacked_->currentWidget());
   EXPECT_NE(widget_stop, widget_stacked_->currentWidget());
+
+}
+
+// The bitrate at the current position is shown while the song is playing, and the bitrate of the song until it's known.
+TEST_F(ContextViewTest, VariableBitrateIsShownWhenKnown) {
+
+  const QScopeGuard cleanup([]() {
+    Settings s;
+    s.beginGroup(ContextSettings::kSettingsGroup);
+    s.remove(ContextSettings::kTechnicalData);
+    s.endGroup();
+  });
+  {
+    Settings s;
+    s.beginGroup(ContextSettings::kSettingsGroup);
+    s.setValue(ContextSettings::kTechnicalData, true);
+    s.endGroup();
+  }
+  context_view_.ReloadSettings();
+
+  Song song = SongWithUrl(u"file:///song.flac"_s);
+  song.set_bitrate(900);
+  context_view_.SongChanged(song);
+  EXPECT_TRUE(HasLabelWithText(context_view_, u"900 kbps"_s));
+
+  song.set_variable_bitrate(1100);
+  context_view_.SongChanged(song);
+  EXPECT_TRUE(HasLabelWithText(context_view_, u"1100 kbps"_s));
+  EXPECT_FALSE(HasLabelWithText(context_view_, u"900 kbps"_s));
+
+  context_view_.SongChanged(SongWithUrl(u"file:///second.flac"_s));
+  EXPECT_FALSE(HasLabelWithText(context_view_, u"1100 kbps"_s));
 
 }
 

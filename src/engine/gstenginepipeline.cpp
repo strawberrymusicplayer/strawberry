@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -2577,14 +2577,14 @@ void GstEnginePipeline::TagMessageReceived(GstMessage *msg) {
     raw_stream_metadata_.album = album;
   }
   if (gst_tag_list_get_tag_size(taglist, GST_TAG_BITRATE) > 0) {
-    raw_stream_metadata_.bitrate = static_cast<int>(ParseUIntTag(taglist, GST_TAG_BITRATE) / 1000);
+    raw_stream_metadata_.variable_bitrate = static_cast<int>(ParseUIntTag(taglist, GST_TAG_BITRATE) / 1000);
   }
   if (gst_tag_list_get_tag_size(taglist, GST_TAG_LYRICS) > 0) {
     raw_stream_metadata_.lyrics = ParseStrTag(taglist, GST_TAG_LYRICS);
   }
 
   EngineMetadata engine_metadata = raw_stream_metadata_;
-  if (engine_metadata.bitrate < 0) engine_metadata.bitrate = 0;
+  if (engine_metadata.variable_bitrate < 0) engine_metadata.variable_bitrate = 0;
   engine_metadata.type = EngineMetadata::Type::Current;
   {
     QMutexLocker l(&mutex_url_);

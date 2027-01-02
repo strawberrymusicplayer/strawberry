@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2013-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2013-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -609,6 +609,10 @@ QString ContextView::DataLabelText(const int value, const QString &suffix) {
   return value <= 0 ? QString() : (QString::number(value) + QLatin1Char(' ') + suffix);
 }
 
+QString ContextView::BitrateText(const Song &song) {
+  return DataLabelText(song.variable_bitrate() > 0 ? song.variable_bitrate() : song.bitrate(), tr("kbps"));
+}
+
 void ContextView::SetDataLabel(QLabel *title_label, QLabel *label, const QString &text) {
 
   // The title and value are hidden together when there is no value.
@@ -686,7 +690,7 @@ void ContextView::SetSong() {
     SetDataLabel(label_length_title_, label_length_, song_playing_.length_nanosec() <= 0 ? QString() : Utilities::PrettyTimeNanosec(song_playing_.length_nanosec()));
     SetDataLabel(label_samplerate_title_, label_samplerate_, DataLabelText(song_playing_.samplerate(), tr("Hz")));
     SetDataLabel(label_bitdepth_title_, label_bitdepth_, DataLabelText(song_playing_.bitdepth(), tr("Bit")));
-    SetDataLabel(label_bitrate_title_, label_bitrate_, DataLabelText(song_playing_.bitrate(), tr("kbps")));
+    SetDataLabel(label_bitrate_title_, label_bitrate_, BitrateText(song_playing_));
     spacer_play_data_->changeSize(20, 20, QSizePolicy::Fixed);
   }
   else {
@@ -726,8 +730,8 @@ void ContextView::UpdateSong(const Song &song) {
     if (song.bitdepth() != song_playing_.bitdepth()) {
       SetDataLabel(label_bitdepth_title_, label_bitdepth_, DataLabelText(song.bitdepth(), tr("Bit")));
     }
-    if (song.bitrate() != song_playing_.bitrate()) {
-      SetDataLabel(label_bitrate_title_, label_bitrate_, DataLabelText(song.bitrate(), tr("kbps")));
+    if (song.bitrate() != song_playing_.bitrate() || song.variable_bitrate() != song_playing_.variable_bitrate()) {
+      SetDataLabel(label_bitrate_title_, label_bitrate_, BitrateText(song));
     }
   }
 

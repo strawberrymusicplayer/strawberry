@@ -124,6 +124,7 @@ class PlaylistManagerInterface : public QObject {
 
   void CurrentSongChanged(const Song &song);
   void CurrentSongMetadataChanged(const Song &song);
+  void CurrentSongVariableBitrateChanged(const Song &song);
   void CurrentItemReplaced(PlaylistItemPtr old_item, PlaylistItemPtr new_item);
 
   void PlaylistChanged(Playlist *playlist);

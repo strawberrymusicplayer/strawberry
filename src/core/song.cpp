@@ -286,6 +286,7 @@ struct Song::Private : public QSharedData {
   qint64 end_;
 
   int bitrate_;
+  int variable_bitrate_;
   int samplerate_;
   int bitdepth_;
 
@@ -371,6 +372,7 @@ Song::Private::Private(const Source source)
       end_(-1),
 
       bitrate_(-1),
+      variable_bitrate_(-1),
       samplerate_(-1),
       bitdepth_(-1),
 
@@ -464,6 +466,7 @@ qint64 Song::end_nanosec() const { return d->end_; }
 qint64 Song::length_nanosec() const { return d->end_ < 0 ? -1 : d->end_ - d->beginning_; }
 
 int Song::bitrate() const { return d->bitrate_; }
+int Song::variable_bitrate() const { return d->variable_bitrate_; }
 int Song::samplerate() const { return d->samplerate_; }
 int Song::bitdepth() const { return d->bitdepth_; }
 
@@ -567,6 +570,7 @@ void Song::set_end_nanosec(const qint64 v) { d->end_ = v; }
 void Song::set_length_nanosec(const qint64 v) { d->end_ = v < 0 ? -1 : d->beginning_ + v; }
 
 void Song::set_bitrate(const int v) { d->bitrate_ = v; }
+void Song::set_variable_bitrate(const int v) { d->variable_bitrate_ = v; }
 void Song::set_samplerate(const int v) { d->samplerate_ = v; }
 void Song::set_bitdepth(const int v) { d->bitdepth_ = v; }
 
@@ -2261,6 +2265,7 @@ bool Song::MergeFromEngineMetadata(const EngineMetadata &engine_metadata) {
   if (engine_metadata.samplerate > 0) d->samplerate_ = engine_metadata.samplerate;
   if (engine_metadata.bitdepth > 0) d->bitdepth_ = engine_metadata.bitdepth;
   if (engine_metadata.bitrate > 0) d->bitrate_ = engine_metadata.bitrate;
+  if (engine_metadata.variable_bitrate > 0) d->variable_bitrate_ = engine_metadata.variable_bitrate;
 
   return minor;
 

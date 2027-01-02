@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2023, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -49,6 +49,7 @@ class EngineMetadata {
   int samplerate;
   int bitdepth;
   int bitrate;
+  int variable_bitrate;
   QString lyrics;
 };
 Q_DECLARE_METATYPE(EngineMetadata)

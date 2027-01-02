@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -423,6 +423,24 @@ TEST(SongTest, EngineMetadataWithoutTitleKeepsRadioSong) {
   EXPECT_EQ(u"Title"_s, song.title());
   EXPECT_EQ(u"New artist"_s, song.artist());
   EXPECT_EQ(u"Album"_s, song.album());
+
+}
+
+// The variable bitrate reported while playing is kept apart from the bitrate of the song.
+TEST(SongTest, VariableBitrateFromEngineDoesNotChangeBitrate) {
+
+  Song song(Song::Source::LocalFile);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 1000);
+  song.set_bitrate(900);
+  EXPECT_EQ(-1, song.variable_bitrate());
+
+  Song playing_song = song;
+  EngineMetadata engine_metadata;
+  engine_metadata.variable_bitrate = 1100;
+  EXPECT_TRUE(playing_song.MergeFromEngineMetadata(engine_metadata));
+  EXPECT_EQ(900, playing_song.bitrate());
+  EXPECT_EQ(1100, playing_song.variable_bitrate());
+  EXPECT_TRUE(playing_song.IsEqual(song));
 
 }
 

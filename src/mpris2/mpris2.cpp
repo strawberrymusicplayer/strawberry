@@ -651,28 +651,16 @@ double Mpris2::MaximumRate() const { return 1.0; }
 double Mpris2::MinimumRate() const { return 1.0; }
 
 bool Mpris2::CanGoNext() const {
-
-  const bool can_go_next = playlist_manager_->active() && playlist_manager_->active()->next_row() != -1;
-  qLog(Debug) << "MPRIS2: Can go next" << can_go_next;
-  return can_go_next;
-
+  return playlist_manager_->active() && playlist_manager_->active()->next_row() != -1;
 }
 
 // The current song can't be restarted right after previous was pressed, but clients are not notified when it can be again, so it's reported as possible then too.
 bool Mpris2::CanGoPrevious() const {
-
-  const bool can_go_previous = playlist_manager_->active() && (playlist_manager_->active()->previous_row() != -1 || player_->PreviousCanRestartTrack());
-  qLog(Debug) << "MPRIS2: Can go previous" << can_go_previous;
-  return can_go_previous;
-
+  return playlist_manager_->active() && (playlist_manager_->active()->previous_row() != -1 || player_->PreviousCanRestartTrack());
 }
 
 bool Mpris2::CanPlay() const {
-
-  const bool can_play = CanPlay(player_->GetState());
-  qLog(Debug) << "MPRIS2: Can play" << can_play;
-  return can_play;
-
+  return CanPlay(player_->GetState());
 }
 
 // The song which is playing or paused can be resumed even if it's not in the active playlist anymore, like when the playlist was cleared.
@@ -686,19 +674,11 @@ bool Mpris2::CanPlay(const EngineBase::State state) const {
 
 // This one's a bit different than MPRIS 1 - we want this to be true even when the song is already paused or stopped.
 bool Mpris2::CanPause() const {
-
-  const bool can_pause = (player_->GetCurrentItem() && player_->GetState() == EngineBase::State::Playing && !(player_->GetCurrentItem()->options() & PlaylistItem::Option::PauseDisabled)) || PlaybackStatus() == "Paused"_L1 || PlaybackStatus() == "Stopped"_L1;
-  qLog(Debug) << "MPRIS2: Can pause" << can_pause;
-  return can_pause;
-
+  return (player_->GetCurrentItem() && player_->GetState() == EngineBase::State::Playing && !(player_->GetCurrentItem()->options() & PlaylistItem::Option::PauseDisabled)) || PlaybackStatus() == "Paused"_L1 || PlaybackStatus() == "Stopped"_L1;
 }
 
 bool Mpris2::CanSeek() const {
-
-  const bool can_seek = CanSeek(player_->GetState());
-  qLog(Debug) << "MPRIS2: Can can seek" << can_seek;
-  return can_seek;
-
+  return CanSeek(player_->GetState());
 }
 
 bool Mpris2::CanSeek(EngineBase::State state) const {

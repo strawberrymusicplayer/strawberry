@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -765,7 +765,8 @@ TEST(GstEnginePipelineTest, PartialTagUpdatesPreserveMetadataAndExplicitTagsWin)
   EXPECT_EQ(u"Explicit Album"_s, metadata.album);
   EXPECT_EQ(u"Station comment"_s, metadata.comment);
   EXPECT_EQ(u"Lyrics"_s, metadata.lyrics);
-  EXPECT_EQ(128, metadata.bitrate);
+  EXPECT_EQ(128, metadata.variable_bitrate);
+  EXPECT_EQ(-1, metadata.bitrate);
   EXPECT_EQ(EngineMetadata::Type::Current, metadata.type);
   EXPECT_EQ(media_url, metadata.media_url);
   EXPECT_EQ(stream_url, metadata.stream_url);
@@ -777,7 +778,7 @@ TEST(GstEnginePipelineTest, PartialTagUpdatesPreserveMetadataAndExplicitTagsWin)
   EXPECT_EQ(u"Explicit Album"_s, reverse_metadata[3].album);
   EXPECT_EQ(u"Station comment"_s, reverse_metadata[3].comment);
   EXPECT_EQ(u"Lyrics"_s, reverse_metadata[3].lyrics);
-  EXPECT_EQ(192, reverse_metadata[3].bitrate);
+  EXPECT_EQ(192, reverse_metadata[3].variable_bitrate);
 
   GstEnginePipelineTest::DispatchTags(reverse_pipeline, {}, 0);
   GstEnginePipelineTest::DispatchTags(reverse_pipeline);
@@ -787,8 +788,8 @@ TEST(GstEnginePipelineTest, PartialTagUpdatesPreserveMetadataAndExplicitTagsWin)
   EXPECT_EQ(reverse_metadata[4].album, reverse_metadata[5].album);
   EXPECT_EQ(reverse_metadata[4].comment, reverse_metadata[5].comment);
   EXPECT_EQ(reverse_metadata[4].lyrics, reverse_metadata[5].lyrics);
-  EXPECT_EQ(0, reverse_metadata[4].bitrate);
-  EXPECT_EQ(0, reverse_metadata[5].bitrate);
+  EXPECT_EQ(0, reverse_metadata[4].variable_bitrate);
+  EXPECT_EQ(0, reverse_metadata[5].variable_bitrate);
   EXPECT_EQ(EngineMetadata::Type::Current, reverse_metadata[5].type);
   EXPECT_EQ(media_url, reverse_metadata[5].media_url);
   EXPECT_EQ(stream_url, reverse_metadata[5].stream_url);
@@ -1310,7 +1311,7 @@ TEST(GstEnginePipelineTest, StreamStartResetsMetadataOnOrdinaryAndGaplessPaths) 
   EXPECT_EQ(u"New album"_s, ordinary_metadata[1].album);
   EXPECT_TRUE(ordinary_metadata[1].comment.isEmpty());
   EXPECT_TRUE(ordinary_metadata[1].lyrics.isEmpty());
-  EXPECT_EQ(0, ordinary_metadata[1].bitrate);
+  EXPECT_EQ(0, ordinary_metadata[1].variable_bitrate);
   EXPECT_EQ(EngineMetadata::Type::Current, ordinary_metadata[1].type);
   EXPECT_EQ(current_media_url, ordinary_metadata[1].media_url);
   EXPECT_EQ(current_stream_url, ordinary_metadata[1].stream_url);
@@ -1333,7 +1334,7 @@ TEST(GstEnginePipelineTest, StreamStartResetsMetadataOnOrdinaryAndGaplessPaths) 
   EXPECT_EQ(u"Gapless album"_s, gapless_metadata[1].album);
   EXPECT_TRUE(gapless_metadata[1].comment.isEmpty());
   EXPECT_TRUE(gapless_metadata[1].lyrics.isEmpty());
-  EXPECT_EQ(0, gapless_metadata[1].bitrate);
+  EXPECT_EQ(0, gapless_metadata[1].variable_bitrate);
   EXPECT_EQ(EngineMetadata::Type::Current, gapless_metadata[1].type);
   EXPECT_EQ(next_media_url, gapless_metadata[1].media_url);
   EXPECT_EQ(next_stream_url, gapless_metadata[1].stream_url);
@@ -1813,7 +1814,7 @@ TEST(GstEnginePipelineTest, InitFromUrlResetsRetainedMetadata) {
   EXPECT_EQ(u"New album"_s, metadata[0].album);
   EXPECT_TRUE(metadata[0].comment.isEmpty());
   EXPECT_TRUE(metadata[0].lyrics.isEmpty());
-  EXPECT_EQ(0, metadata[0].bitrate);
+  EXPECT_EQ(0, metadata[0].variable_bitrate);
   EXPECT_EQ(EngineMetadata::Type::Current, metadata[0].type);
   EXPECT_EQ(url, metadata[0].media_url);
   EXPECT_EQ(url, metadata[0].stream_url);

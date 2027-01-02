@@ -61,6 +61,7 @@
 #include "covermanager/albumcoverloaderresult.h"
 #include "covermanager/currentalbumcoverloader.h"
 #include "engine/enginebase.h"
+#include "engine/enginemetadata.h"
 #include "mpris2/mpris2.h"
 #include "playlist/playlist.h"
 #include "playlist/playlistfilter.h"
@@ -331,6 +332,7 @@ class Mpris2PlayerTest : public ::testing::Test {
   }
 
   void SetPreviousBehaviour(const BehaviourSettings::PreviousBehaviour previous_behaviour) { player_->menu_previousmode_ = previous_behaviour; }
+  void EngineMetadataReceived(const EngineMetadata &engine_metadata) { player_->EngineMetadataReceived(engine_metadata); }
   void SetSecondsSincePrevious(const int seconds) { player_->last_pressed_previous_ = QDateTime::currentDateTime().addSecs(-seconds); }
 
   QTemporaryDir temp_dir_;
@@ -1053,6 +1055,44 @@ TEST_F(Mpris2PlayerTest, TrackMetadataChangedIsOnlySentForTracksInTrackList) {
   }
   EXPECT_EQ(tracks, changed_tracks);
   EXPECT_EQ(expected_titles, changed_titles);
+
+}
+
+// Regression test: the metadata, the rating and all capabilities were sent each time the bitrate changed while a song was playing, which is about every second for songs with a variable bitrate.
+TEST_F(Mpris2PlayerTest, NothingIsSentWhenVariableBitrateChanges) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  PropertiesReceiver receiver;
+  ASSERT_TRUE(receiver.connected_);
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, kLengthNanosec);
+  song.set_url(QUrl(u"https://example.com/song"_s));
+  song.set_bitrate(900);
+  playlist_manager_->active()->InsertSongs(SongList() << song);
+  player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  EXPECT_TRUE(QTest::qWaitFor([&receiver]() { return receiver.properties_.contains(u"CanGoNext"_s) && receiver.properties_.contains(u"Metadata"_s); }, 2000));
+  QTest::qWait(100);
+
+  QSignalSpy spy_track_metadata(&*mpris2_, &Mpris2::TrackMetadataChanged);
+  receiver.properties_.clear();
+  EngineMetadata engine_metadata;
+  engine_metadata.type = EngineMetadata::Type::Current;
+  engine_metadata.media_url = song.url();
+  for (const int variable_bitrate : {1000, 1100, 1200}) {
+    engine_metadata.variable_bitrate = variable_bitrate;
+    EngineMetadataReceived(engine_metadata);
+    QTest::qWait(50);
+  }
+  ASSERT_EQ(1200, player_->GetCurrentItem()->EffectiveMetadata().variable_bitrate());
+  QTest::qWait(100);
+  EXPECT_TRUE(receiver.properties_.isEmpty()) << receiver.properties_.keys().join(u' ').toStdString();
+  EXPECT_EQ(0, spy_track_metadata.count());
+  EXPECT_EQ(900, mpris2_->Metadata().value(u"bitrate"_s).toInt());
 
 }
 

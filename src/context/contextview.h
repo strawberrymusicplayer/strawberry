@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2013-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2013-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -86,6 +86,7 @@ class ContextView : public QWidget {
   void AddActions();
   static QString LyricsProviderText(const QString &provider);
   static QString DataLabelText(const int value, const QString &suffix);
+  static QString BitrateText(const Song &song);
   static void SetDataLabel(QLabel *title_label, QLabel *label, const QString &text);
   void NoSong();
   void SetSong();
