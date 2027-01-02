@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -26,6 +26,7 @@
 #include <QApplication>
 #include <QDialog>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QGroupBox>
 #include <QRadioButton>
@@ -83,6 +84,18 @@ class GlobalShortcutsSettingsPageTest : public ::testing::Test {
     s.remove(QLatin1String(GlobalShortcutsSettings::kSettingsGroup));
   }
 
+  // The backends which are not available where the test is run, the others would register the shortcuts with the desktop.
+  static QStringList UnavailableBackends() {
+    QStringList backends;
+#ifdef HAVE_KGLOBALACCEL_GLOBALSHORTCUTS
+    if (!GlobalShortcutsManager::IsKGlobalAccelAvailable()) backends << QLatin1String(GlobalShortcutsSettings::kUseKGlobalAccel);
+#endif
+#ifdef HAVE_X11_GLOBALSHORTCUTS
+    if (!GlobalShortcutsManager::IsX11Available()) backends << QLatin1String(GlobalShortcutsSettings::kUseX11);
+#endif
+    return backends;
+  }
+
   QRadioButton *Radio(const QString &name) const { return page_->findChild<QRadioButton*>(name); }
 
   std::unique_ptr<GlobalShortcutsManager> manager_;
@@ -116,6 +129,35 @@ TEST_F(GlobalShortcutsSettingsPageTest, LoadRestoresRadioButton) {
 
   EXPECT_TRUE(Radio(u"radio_default"_s)->isChecked());
   EXPECT_FALSE(Radio(u"radio_none"_s)->isChecked());
+
+}
+
+// Regression test: a backend which was not available, like X11 when using Wayland, was saved as off when another setting on the page was changed.
+TEST_F(GlobalShortcutsSettingsPageTest, UnavailableBackendsKeepSavedSetting) {
+
+  const QStringList backends = UnavailableBackends();
+  if (backends.isEmpty()) GTEST_SKIP() << "All global shortcuts backends are available.";
+
+  for (const bool enabled : {true, false}) {
+    for (const QString &backend : backends) {
+      Settings s;
+      s.beginGroup(GlobalShortcutsSettings::kSettingsGroup);
+      s.setValue(backend, enabled);
+      s.endGroup();
+    }
+
+    page_->Load();
+    page_->set_changed();
+    page_->Apply();
+
+    for (const QString &backend : backends) {
+      Settings s;
+      s.beginGroup(GlobalShortcutsSettings::kSettingsGroup);
+      ASSERT_TRUE(s.contains(backend));
+      EXPECT_EQ(enabled, s.value(backend).toBool()) << backend.toStdString();
+      s.endGroup();
+    }
+  }
 
 }
 

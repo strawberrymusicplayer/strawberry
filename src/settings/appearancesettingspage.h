@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2012, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -61,6 +61,7 @@ class AppearanceSettingsPage : public SettingsPage {
   void SetDarkColors();
   void ResetToDefaultColors();
   void SelectBackgroundImage();
+  void UpdateBackgroundImageDoNotCutEnabled();
   void BackgroundImageBlurLevelChanged(const int value);
   void BackgroundImageOpacityLevelChanged(const int percent);
   void TabBarCustomColor(const bool checked);

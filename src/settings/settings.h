@@ -28,6 +28,8 @@ class Settings : public QSettings {
 
  public:
   explicit Settings(QObject *parent = nullptr);
+  explicit Settings(const QSettings::Scope scope, QObject *parent = nullptr);
+  explicit Settings(const QString &filename, const Format format, QObject *parent = nullptr);
 };
 
 #endif  // SETTINGS_H

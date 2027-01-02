@@ -305,6 +305,9 @@
      <layout class="QGridLayout" name="layout_notifications_pretty_group">
       <item row="0" column="1" colspan="2">
        <widget class="QSlider" name="notifications_opacity">
+        <property name="maximum">
+         <number>100</number>
+        </property>
         <property name="orientation">
          <enum>Qt::Orientation::Horizontal</enum>
         </property>

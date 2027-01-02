@@ -23,14 +23,17 @@
 
 #include "gtest_include.h"
 
+#include <QCoreApplication>
 #include <QString>
 #include <QCheckBox>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
 #include <QMessageBox>
 #include <QApplication>
 #include <QTimer>
+#include <QTranslator>
 #include <QWidget>
 #include <QTest>
 
@@ -52,7 +55,7 @@ constexpr char kFakeSettingsGroup[] = "FakeLyricsProvider";
 // A lyrics provider with built-in credentials, where the user can use other credentials.
 class FakeLyricsProvider : public LyricsProvider {
  public:
-  explicit FakeLyricsProvider(const QString &name, QObject *parent) : LyricsProvider(name, true, true, false, nullptr, parent) {}
+  explicit FakeLyricsProvider(const QString &name, QObject *parent, const bool authentication_required = true) : LyricsProvider(name, true, authentication_required, false, nullptr, parent) {}
 
   bool has_compiled_api_credentials() const override { return true; }
   bool supports_custom_api_credentials() const override { return true; }
@@ -62,6 +65,17 @@ class FakeLyricsProvider : public LyricsProvider {
   void StartSearch(const int id, const LyricsSearchRequest &request) override {
     Q_UNUSED(id)
     Q_UNUSED(request)
+  }
+};
+
+// Translates the texts of the page by adding a prefix.
+class TestTranslator : public QTranslator {
+ public:
+  bool isEmpty() const override { return false; }
+  QString translate(const char *context, const char *source_text, const char *disambiguation, int n) const override {
+    Q_UNUSED(disambiguation)
+    Q_UNUSED(n)
+    return QLatin1String(context) == "LyricsSettingsPage"_L1 ? u"Translated: "_s + QString::fromUtf8(source_text) : QString();
   }
 };
 
@@ -270,6 +284,28 @@ TEST_F(LyricsSettingsPageTest, FailedLoginIsShownOnce) {
   EXPECT_FALSE(ShowsLoggedIn(page));
   EXPECT_FALSE(ShowsLoginInProgress(page));
   EXPECT_TRUE(LoginButton(page)->isEnabled());
+
+}
+
+// Regression test: whether a provider needs authentication was always shown in English.
+TEST_F(LyricsSettingsPageTest, AuthenticationInfoIsTranslated) {
+
+  const SharedPtr<LyricsProviders> lyrics_providers = make_shared<LyricsProviders>();
+  lyrics_providers->AddProvider(new FakeLyricsProvider(u"Fake"_s, &*lyrics_providers, true));
+  lyrics_providers->AddProvider(new FakeLyricsProvider(u"Other"_s, &*lyrics_providers, false));
+
+  LyricsSettingsPage page(nullptr, lyrics_providers);
+  page.Load();
+  const QLabel *auth_info = page.findChild<QLabel*>(u"label_auth_info"_s);
+  ASSERT_NE(nullptr, auth_info);
+
+  TestTranslator translator;
+  ASSERT_TRUE(QCoreApplication::installTranslator(&translator));
+  SelectProvider(page);
+  EXPECT_EQ(u"Translated: Fake needs authentication."_s, auth_info->text());
+  SelectProvider(page, 1);
+  EXPECT_EQ(u"Translated: Other does not need authentication."_s, auth_info->text());
+  QCoreApplication::removeTranslator(&translator);
 
 }
 

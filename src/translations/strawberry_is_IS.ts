@@ -3380,6 +3380,14 @@ Ef engar samsvaranir finnast, verður notast víð stærstu myndina í möppunni
       <translation>Innskráning</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 krefst auðkenningar.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 krefst ekki auðkenningar.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>Enginn þjónustuaðili valinn.</translation>
     </message>

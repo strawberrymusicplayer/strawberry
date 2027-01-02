@@ -3380,6 +3380,14 @@ S&apos;il n&apos;en existe pas alors Strawberry utilisera la plus grande image d
       <translation>Se connecter</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 nécessite une authentification.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 ne nécessite pas une authentification.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>Aucun fournisseur sélectionné.</translation>
     </message>

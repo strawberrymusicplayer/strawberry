@@ -3380,6 +3380,14 @@ If there are no matches then it will use the largest image in the directory.</so
       <translation>로그인</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation type="unfinished">%1 needs authentication.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation type="unfinished">%1 does not need authentication.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>아무 곳도 선택되지 않았습니다.</translation>
     </message>

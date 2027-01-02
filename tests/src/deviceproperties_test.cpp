@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -172,8 +172,9 @@ class DevicePropertiesTest : public ::testing::Test {
     ASSERT_NE(-1, database_id);
 
     device_manager_ = make_shared<DeviceManager>(task_manager_, database_, tagger_client_, albumcover_loader_);
-    ASSERT_TRUE(WaitFor([this]() { return device_manager_->rowCount(QModelIndex()) > 0; }));
-    index_ = device_manager_->index(0, 0, QModelIndex());
+    // The computer running the test can have devices too, like a CD drive.
+    ASSERT_TRUE(WaitFor([this]() { return TestDeviceIndex().isValid(); }));
+    index_ = TestDeviceIndex();
 
     DeviceInfo *info = device_manager_->GetDevice(index_);
     ASSERT_TRUE(info);
@@ -203,6 +204,14 @@ class DevicePropertiesTest : public ::testing::Test {
     device_manager_.reset();
     QCoreApplication::processEvents();
     database_->Close();
+  }
+
+  QModelIndex TestDeviceIndex() const {
+    for (int row = 0; row < device_manager_->rowCount(QModelIndex()); ++row) {
+      const QModelIndex idx = device_manager_->index(row, 0, QModelIndex());
+      if (idx.data(DeviceManager::Role_UniqueId).toString() == u"test"_s) return idx;
+    }
+    return QModelIndex();
   }
 
   static bool WaitFor(const std::function<bool()> &condition) {
