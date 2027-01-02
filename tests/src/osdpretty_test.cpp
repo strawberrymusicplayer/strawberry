@@ -903,6 +903,50 @@ TEST(OSDBaseTest, EditedMetadataOfPlayingSongIsShown) {
 
 }
 
+// Regression test: when a radio stream was started again after the playlist finished, it was taken for a title change, so it was not shown when notifications for title changes are turned off.
+TEST(OSDBaseTest, RadioStreamStartedAgainAfterPlaylistFinishedIsShown) {
+
+  const auto remove_settings = qScopeGuard([]() {
+    Settings s;
+    s.beginGroup(OSDSettings::kSettingsGroup);
+    s.remove(QString());
+    s.endGroup();
+  });
+  {
+    Settings s;
+    s.beginGroup(OSDSettings::kSettingsGroup);
+    s.setValue(OSDSettings::kShowOnStreamTitleChange, false);
+    s.endGroup();
+  }
+
+  NativeOSDWithoutPrettyOSD osd;
+  osd.ReloadSettings();
+
+  Song song(Song::Source::RadioParadise);
+  song.set_url(QUrl(u"https://example.com/radio"_s));
+  song.set_title(u"Station"_s);
+  song.set_valid(true);
+  osd.SongChanged(song);
+  osd.AlbumCoverLoaded(song, QUrl(), QImage());
+  EXPECT_EQ(u"Station"_s, osd.summary_);
+
+  // A title change is not shown.
+  song.set_title(u"Stream title"_s);
+  osd.SongChanged(song);
+  osd.AlbumCoverLoaded(song, QUrl(), QImage());
+  EXPECT_EQ(u"Station"_s, osd.summary_);
+
+  osd.PlaylistFinished();
+  osd.Stopped();
+  EXPECT_EQ(u"Playlist finished"_s, osd.message_);
+
+  song.set_title(u"Station"_s);
+  osd.SongChanged(song);
+  osd.AlbumCoverLoaded(song, QUrl(), QImage());
+  EXPECT_EQ(u"Station"_s, osd.summary_);
+
+}
+
 // With a cover, the paused and stopped notifications have the cover.
 TEST(OSDBaseTest, PausedAndStoppedWithCoverHaveCover) {
 

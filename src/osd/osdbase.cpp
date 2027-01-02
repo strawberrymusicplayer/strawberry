@@ -249,6 +249,7 @@ void OSDBase::Resumed() {
 
 }
 
+// The song is also cleared when the notification is not shown, otherwise the same radio stream is taken for a title change when it's started again.
 void OSDBase::Stopped() {
 
   // The flag is also cleared when playback was already stopped, like after an error, otherwise it would hide the notification when playback is stopped the next time.
@@ -258,24 +259,24 @@ void OSDBase::Stopped() {
   if (!playing_) return;
 
   const Song song = song_playing_;
+  const QImage image = last_image_;
   playing_ = false;
   song_playing_ = Song();
+  last_song_ = Song();
+  last_image_ = QImage();
+  last_image_uri_.clear();
 
   if (tray_icon_) tray_icon_->ClearNowPlaying();
   if (ignore_stopped) return;
 
   const QString summary = SongSummary(song);
   const QString message = EscapeMessage(tr("Stopped"));
-  if (show_art_ && !last_image_.isNull()) {
-    ShowMessage(summary, message, QString(), last_image_);
+  if (show_art_ && !image.isNull()) {
+    ShowMessage(summary, message, QString(), image);
   }
   else {
     ShowMessage(summary, message);
   }
-
-  last_song_ = Song();
-  last_image_ = QImage();
-  last_image_uri_.clear();
 
 }
 
