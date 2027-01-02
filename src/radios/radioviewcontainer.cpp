@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2021-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,6 +23,7 @@
 #include "core/iconloader.h"
 #include "settings/settings.h"
 #include "constants/appearancesettings.h"
+#include "radiobrowsersearchview.h"
 #include "radioviewcontainer.h"
 #include "ui_radioviewcontainer.h"
 
@@ -52,5 +53,7 @@ void RadioViewContainer::ReloadSettings() {
   s.endGroup();
 
   ui_->refresh->setIconSize(QSize(iconsize, iconsize));
+
+  ui_->search_view->ReloadSettings();
 
 }
