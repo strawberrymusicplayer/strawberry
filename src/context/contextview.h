@@ -29,15 +29,19 @@
 #include <QWidget>
 #include <QList>
 #include <QString>
+#include <QStringList>
+#include <QTextCharFormat>
 #include <QImage>
 #include <QPointer>
 #include <QColor>
 #include <QPoint>
+#include <QElapsedTimer>
 #include <QAction>
 
 #include "includes/shared_ptr.h"
 #include "core/song.h"
 #include "lyrics/lyricssearchresult.h"
+#include "lyrics/lyricstranslationstorage.h"
 #include "utilities/lrcutils.h"
 #include "contextalbum.h"
 
@@ -52,6 +56,7 @@ class QContextMenuEvent;
 class QShowEvent;
 class QHideEvent;
 class QTimer;
+class QPropertyAnimation;
 class QDragEnterEvent;
 class QDropEvent;
 class QPoint;
@@ -61,6 +66,10 @@ class CollectionView;
 class AlbumCoverChoiceController;
 class LyricsProviders;
 class LyricsFetcher;
+class LyricsTranslationClient;
+class NetworkAccessManager;
+class TaggerClient;
+class Settings;
 class Player;
 
 class ContextView : public QWidget {
@@ -69,7 +78,7 @@ class ContextView : public QWidget {
  public:
   explicit ContextView(QWidget *parent = nullptr);
 
-  void Init(CollectionView *collectionview, AlbumCoverChoiceController *album_cover_choice_controller, SharedPtr<Player> player, SharedPtr<LyricsProviders> lyrics_providers);
+  void Init(CollectionView *collectionview, AlbumCoverChoiceController *album_cover_choice_controller, SharedPtr<Player> player, SharedPtr<LyricsProviders> lyrics_providers, SharedPtr<NetworkAccessManager> network, SharedPtr<TaggerClient> tagger_client);
 
   ContextAlbum *album_widget() const { return widget_album_; }
   bool album_enabled() const { return action_show_album_->isChecked(); }
@@ -105,6 +114,31 @@ class ContextView : public QWidget {
   qsizetype SyncedLyricsLine(const qint64 position_msec) const;
   void UpdateSyncedLyricsLine(const qint64 position_msec);
   void UpdateFonts();
+  // Sets the lines which are shown and can be translated, and shows or starts the translation.
+  void SetLyricsLines(const QStringList &lines);
+  LyricsTranslationStorage::Lyrics LyricsToTranslate() const;
+  void TranslateLyrics();
+  void ClearTranslation();
+  void ShowTranslation();
+  // The settings for the style of a kind of lyrics line.
+  struct LyricsStyleSettings {
+    const char *custom_font;
+    const char *font;
+    const char *font_size;
+    const char *bold;
+    const char *italic;
+    const char *underline;
+    const char *system_color;
+    const char *color;
+    bool default_bold;
+    bool default_italic;
+  };
+  static QTextCharFormat LyricsStyleFormat(const Settings &s, const LyricsStyleSettings &style, const QFont &default_font);
+  void StopScrolling();
+  // Scrolls after the layout is updated for the changed lines.
+  void ScheduleScrollToSyncedLyricsLine();
+  void ScheduleScrollToSyncedLyricsLine(const int delay_msec);
+  void ScrollToSyncedLyricsLine();
   struct LyricsClick {
     QPoint position;
     qsizetype line;
@@ -133,6 +167,7 @@ class ContextView : public QWidget {
   void FadeStopFinished();
   void UpdateLyrics(const quint64 id, const LyricsSearchResult &result);
   void UpdateSyncedLyricsPosition();
+  void TranslationFinished(const quint64 id, const QStringList &translated_lines, const QString &error);
 
  public Q_SLOTS:
   void ReloadSettings();
@@ -148,7 +183,13 @@ class ContextView : public QWidget {
   AlbumCoverChoiceController *album_cover_choice_controller_;
   SharedPtr<Player> player_;
   LyricsFetcher *lyrics_fetcher_;
+  LyricsTranslationClient *lyrics_translation_client_;
   QTimer *timer_synced_lyrics_;
+  QTimer *timer_scroll_;
+  QPropertyAnimation *animation_scroll_;
+  // Started when the user scrolls, so the view does not scroll away from what the user is looking at.
+  QElapsedTimer elapsed_manual_scroll_;
+  bool synced_lyrics_scroll_;
   std::optional<LyricsClick> lyrics_click_;
   Qt::CursorShape lyrics_cursor_shape_ = Qt::IBeamCursor;
 
@@ -204,12 +245,23 @@ class ContextView : public QWidget {
   QString synced_lyrics_shown_;
   bool synced_lyrics_enabled_;
   bool synced_lyrics_click_to_seek_;
-  bool synced_lyrics_bold_;
-  bool synced_lyrics_italic_;
-  QColor synced_lyrics_color_;
+  // The format of the currently playing synchronized lyrics line.
+  QTextCharFormat synced_lyrics_format_;
   Utilities::LRCLines synced_lyrics_lines_;
   qsizetype synced_lyrics_line_;
   qint64 synced_lyrics_offset_msec_;
+  // The lines in the lyrics text, one for each block from the first block.
+  QStringList lyrics_lines_;
+  // The lyrics the translation below is for.
+  LyricsTranslationStorage::Lyrics translation_source_;
+  QStringList translated_lines_;
+  QString translation_error_;
+  std::optional<quint64> translation_id_;
+  // Whether the translation or the error is already in the lyrics text.
+  bool translation_shown_ = false;
+  QTextCharFormat translated_lyrics_format_;
+  // The format of the translation of the currently playing synchronized lyrics line.
+  QTextCharFormat current_translated_lyrics_format_;
   ParsedSyncedLyrics parsed_tag_synced_lyrics_;
   ParsedSyncedLyrics parsed_fetched_synced_lyrics_;
   QString title_fmt_;

@@ -100,6 +100,11 @@ class TaggerClient : public QObject {
   [[nodiscard]] TaggerReplyPtr SaveSongSyncedLyricsAsync(const QString &filename, const QString &synced_lyrics);
   TaggerResult SaveSongSyncedLyricsBlocking(const QString &filename, const QString &synced_lyrics);
 
+  // can_save is called in the tagger thread when the request is processed, the file is not written if it returns false, then the result is Canceled.
+  [[nodiscard]] TaggerReplyPtr SaveSongLyricsTranslationAsync(const QString &filename, const QString &translation, const std::function<bool()> &can_save = std::function<bool()>());
+  TaggerResult SaveSongLyricsTranslationBlocking(const QString &filename, const QString &translation);
+  TaggerResult LoadSongLyricsTranslationBlocking(const QString &filename, QString &translation) const;
+
  private:
   bool HaveRequests() const;
   void EnqueueRequest(TaggerRequestPtr request);

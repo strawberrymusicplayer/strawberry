@@ -75,7 +75,7 @@ namespace {
 class ContextViewTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    context_view_.Init(&collectionview_, &album_cover_choice_controller_, SharedPtr<Player>(), make_shared<LyricsProviders>());
+    context_view_.Init(&collectionview_, &album_cover_choice_controller_, SharedPtr<Player>(), make_shared<LyricsProviders>(), SharedPtr<NetworkAccessManager>(), SharedPtr<TaggerClient>());
     widget_stacked_ = context_view_.findChild<QStackedWidget*>();
   }
 

@@ -80,6 +80,7 @@ class GstEngine : public EngineBase, public GstBufferConsumer {
   void SetMuteSW(const bool mute) override;
 
  public:
+  bool IsFileInUse(const QString &filename) const override;
   qint64 position_nanosec() const override;
   qint64 length_nanosec() const override;
   const EngineBase::Scope &scope(const int chunk_length) override;

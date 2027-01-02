@@ -30,6 +30,9 @@
 #include <QPalette>
 #include <QGroupBox>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QSpinBox>
+#include <QLocale>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -44,6 +47,8 @@
 #include "core/iconloader.h"
 #include "lyrics/lyricsproviders.h"
 #include "lyrics/lyricsprovider.h"
+#include "lyrics/lyricstranslationclient.h"
+#include "lyrics/lyricstranslationstorage.h"
 #include "widgets/loginstatewidget.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -77,6 +82,25 @@ LyricsSettingsPage::LyricsSettingsPage(SettingsDialog *dialog, const SharedPtr<L
 
   ui_->login_state->AddCredentialGroup(ui_->widget_authenticate);
 
+  ui_->combobox_translation_service->addItem(tr("Google Translate (no API key needed)"), QLatin1String(kTranslationServiceGoogle));
+  ui_->combobox_translation_service->addItem(tr("DeepL (with your own API key)"), QLatin1String(kTranslationServiceDeepL));
+  ui_->combobox_translation_display->addItem(tr("Lyrics with the translation below each line"), false);
+  ui_->combobox_translation_display->addItem(tr("Only the translation"), true);
+  ui_->combobox_translation_storage->addItem(tr("Cache"), QLatin1String(kTranslationStorageCache));
+  ui_->combobox_translation_storage->addItem(tr("Tags of the song file"), QLatin1String(kTranslationStorageTags));
+  ui_->combobox_translation_storage->addItem(tr("LRC file next to the song"), QLatin1String(kTranslationStorageLrc));
+  ui_->combobox_translation_storage->addItem(tr("Do not save"), QLatin1String(kTranslationStorageNone));
+  QObject::connect(ui_->combobox_translation_storage, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &LyricsSettingsPage::TranslationUiChanged);
+  QObject::connect(ui_->button_translation_clear_cache, &QPushButton::clicked, this, &LyricsSettingsPage::ClearTranslationCache);
+  QObject::connect(ui_->translation_ignored_languages, &QListWidget::itemChanged, this, &LyricsSettingsPage::set_changed);
+  QObject::connect(ui_->checkbox_translation, &QCheckBox::toggled, this, &LyricsSettingsPage::TranslationUiChanged);
+  QObject::connect(ui_->combobox_translation_service, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
+    UpdateTranslationLanguages(ui_->combobox_translation_language->currentData().toString());
+    TranslationUiChanged();
+  });
+
+  QObject::connect(ui_->combobox_translation_language, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &LyricsSettingsPage::TranslationUiChanged);
+
   NoProviderSelected();
   DisableAuthentication();
   ui_->groupbox_api_credentials->setVisible(false);
@@ -104,6 +128,32 @@ void LyricsSettingsPage::Load() {
     item->setForeground(provider->is_enabled() ? palette().color(QPalette::Active, QPalette::Text) : palette().color(QPalette::Disabled, QPalette::Text));
   }
 
+  const LyricsTranslationClient::Config translation_config = LyricsTranslationClient::LoadConfig();
+  ui_->checkbox_translation->setChecked(translation_config.enabled);
+  ui_->combobox_translation_service->setCurrentIndex(ui_->combobox_translation_service->findData(translation_config.service == LyricsTranslationClient::Service::DeepL ? QLatin1String(kTranslationServiceDeepL) : QLatin1String(kTranslationServiceGoogle)));
+  UpdateTranslationLanguages(translation_config.language);
+  ui_->lineedit_translation_deepl_api_key->setText(translation_config.deepl_api_key);
+  ui_->combobox_translation_display->setCurrentIndex(ui_->combobox_translation_display->findData(translation_config.replace));
+  LoadIgnoredLanguages(translation_config.ignored_languages);
+  QString storage = QLatin1String(kTranslationStorageCache);
+  switch (translation_config.storage) {
+    case LyricsTranslationStorage::Type::None:
+      storage = QLatin1String(kTranslationStorageNone);
+      break;
+    case LyricsTranslationStorage::Type::Cache:
+      break;
+    case LyricsTranslationStorage::Type::Tags:
+      storage = QLatin1String(kTranslationStorageTags);
+      break;
+    case LyricsTranslationStorage::Type::Lrc:
+      storage = QLatin1String(kTranslationStorageLrc);
+      break;
+  }
+  ui_->combobox_translation_storage->setCurrentIndex(ui_->combobox_translation_storage->findData(storage));
+  ui_->spinbox_translation_cache_size->setValue(translation_config.cache_size);
+  UpdateTranslationCacheSize();
+  TranslationUiChanged();
+
   Init(ui_->layout_lyricssettingspage->parentWidget());
 
   if (!Settings().childGroups().contains(QLatin1String(kSettingsGroup))) set_changed();
@@ -121,6 +171,14 @@ void LyricsSettingsPage::Save() {
   Settings s;
   s.beginGroup(kSettingsGroup);
   s.setValue(kProviders, providers);
+  s.setValue(kTranslation, ui_->checkbox_translation->isChecked());
+  s.setValue(kTranslationService, ui_->combobox_translation_service->currentData().toString());
+  s.setValue(kTranslationLanguage, ui_->combobox_translation_language->currentData().toString());
+  s.setValue(kTranslationDeepLApiKey, ui_->lineedit_translation_deepl_api_key->text().trimmed());
+  s.setValue(kTranslationReplace, ui_->combobox_translation_display->currentData().toBool());
+  s.setValue(kTranslationIgnoredLanguages, IgnoredLanguages());
+  s.setValue(kTranslationStorage, ui_->combobox_translation_storage->currentData().toString());
+  s.setValue(kTranslationCacheSize, ui_->spinbox_translation_cache_size->value());
   s.endGroup();
 
   for (auto it = credential_drafts_.constBegin(); it != credential_drafts_.constEnd(); ++it) {
@@ -128,6 +186,117 @@ void LyricsSettingsPage::Save() {
     if (!provider) continue;
     SaveCredentialsUi(provider, it.value());
   }
+
+}
+
+void LyricsSettingsPage::UpdateTranslationLanguages(const QString &language) {
+
+  const LyricsTranslationClient::Service service = ui_->combobox_translation_service->currentData().toString() == QLatin1String(kTranslationServiceDeepL) ? LyricsTranslationClient::Service::DeepL : LyricsTranslationClient::Service::Google;
+
+  QList<QPair<QString, QString>> languages;
+  const QList<LyricsTranslationClient::Language> &all_languages = LyricsTranslationClient::Languages();
+  for (const LyricsTranslationClient::Language &i : all_languages) {
+    if (LyricsTranslationClient::LanguageSupported(service, i.code)) languages << qMakePair(LyricsTranslationClient::LanguageName(i.code), i.code);
+  }
+  std::sort(languages.begin(), languages.end(), [](const QPair<QString, QString> &a, const QPair<QString, QString> &b) { return a.first.localeAwareCompare(b.first) < 0; });
+
+  ui_->combobox_translation_language->clear();
+  for (const QPair<QString, QString> &i : std::as_const(languages)) {
+    ui_->combobox_translation_language->addItem(i.first, i.second);
+  }
+
+  int index = ui_->combobox_translation_language->findData(language);
+  if (index == -1) index = ui_->combobox_translation_language->findData(LyricsTranslationClient::DefaultLanguage());
+  if (index == -1) index = ui_->combobox_translation_language->findData(u"en-US"_s);
+  ui_->combobox_translation_language->setCurrentIndex(index);
+
+}
+
+void LyricsSettingsPage::LoadIgnoredLanguages(const QStringList &ignored_languages) {
+
+  QStringList codes;
+  const QList<LyricsTranslationClient::Language> &all_languages = LyricsTranslationClient::Languages();
+  for (const LyricsTranslationClient::Language &language : all_languages) {
+    const QString code = LyricsTranslationClient::BaseLanguage(language.code);
+    if (!codes.contains(code)) codes << code;
+  }
+
+  // The ignored languages are listed first, so they are seen without scrolling.
+  std::sort(codes.begin(), codes.end(), [&ignored_languages](const QString &a, const QString &b) {
+    const bool a_ignored = ignored_languages.contains(a);
+    if (a_ignored != ignored_languages.contains(b)) return a_ignored;
+    return LyricsTranslationClient::LanguageName(a).localeAwareCompare(LyricsTranslationClient::LanguageName(b)) < 0;
+  });
+
+  ui_->translation_ignored_languages->clear();
+  for (const QString &code : std::as_const(codes)) {
+    QListWidgetItem *item = new QListWidgetItem(LyricsTranslationClient::LanguageName(code));
+    item->setData(Qt::UserRole, code);
+    item->setCheckState(ignored_languages.contains(code) ? Qt::Checked : Qt::Unchecked);
+    ui_->translation_ignored_languages->addItem(item);
+  }
+
+}
+
+QStringList LyricsSettingsPage::IgnoredLanguages() const {
+
+  QStringList ignored_languages;
+  for (int i = 0; i < ui_->translation_ignored_languages->count(); ++i) {
+    const QListWidgetItem *item = ui_->translation_ignored_languages->item(i);
+    if (item->checkState() == Qt::Checked) ignored_languages << item->data(Qt::UserRole).toString();  // clazy:exclude=reserve-candidates
+  }
+
+  return ignored_languages;
+
+}
+
+void LyricsSettingsPage::UpdateTranslationCacheSize() {
+
+  const qint64 size = LyricsTranslationStorage::CacheSize();
+  ui_->button_translation_clear_cache->setText(tr("Clear cache (%1)").arg(QLocale().formattedDataSize(size)));
+  ui_->button_translation_clear_cache->setEnabled(size > 0);
+
+}
+
+void LyricsSettingsPage::ClearTranslationCache() {
+
+  LyricsTranslationStorage::ClearCache();
+  UpdateTranslationCacheSize();
+
+}
+
+void LyricsSettingsPage::TranslationUiChanged() {
+
+  const bool enabled = ui_->checkbox_translation->isChecked();
+  const bool deepl = ui_->combobox_translation_service->currentData().toString() == QLatin1String(kTranslationServiceDeepL);
+  ui_->label_translation_service->setEnabled(enabled);
+  ui_->combobox_translation_service->setEnabled(enabled);
+  ui_->label_translation_language->setEnabled(enabled);
+  ui_->combobox_translation_language->setEnabled(enabled);
+  ui_->label_translation_deepl_api_key->setEnabled(enabled);
+  ui_->lineedit_translation_deepl_api_key->setEnabled(enabled);
+  ui_->label_translation_display->setEnabled(enabled);
+  ui_->combobox_translation_display->setEnabled(enabled);
+  ui_->label_translation_storage->setEnabled(enabled);
+  ui_->combobox_translation_storage->setEnabled(enabled);
+  ui_->label_translation_storage_info->setEnabled(enabled);
+  // The cache can still be cleared when the translation is turned off.
+  ui_->label_translation_cache_size->setEnabled(enabled);
+  ui_->spinbox_translation_cache_size->setEnabled(enabled);
+  const QString storage = ui_->combobox_translation_storage->currentData().toString();
+  QString storage_info;
+  if (storage == QLatin1String(kTranslationStorageTags)) {
+    storage_info = tr("Changes your music files after they stop playing.");
+  }
+  else if (storage == QLatin1String(kTranslationStorageLrc)) {
+    storage_info = tr("Creates a file like \"Song.%1.lrc\" for each translated song.").arg(ui_->combobox_translation_language->currentData().toString());
+  }
+  ui_->label_translation_storage_info->setText(storage_info);
+  ui_->label_translation_storage_info->setVisible(!storage_info.isEmpty());
+  ui_->label_translation_ignored_languages->setEnabled(enabled);
+  ui_->translation_ignored_languages->setEnabled(enabled);
+  ui_->label_translation_deepl_api_key->setVisible(deepl);
+  ui_->lineedit_translation_deepl_api_key->setVisible(deepl);
 
 }
 

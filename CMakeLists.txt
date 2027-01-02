@@ -828,6 +828,8 @@ set(SOURCES
   src/lyrics/elyricsnetlyricsprovider.cpp
   src/lyrics/letraslyricsprovider.cpp
   src/lyrics/lrcliblyricsprovider.cpp
+  src/lyrics/lyricstranslationclient.cpp
+  src/lyrics/lyricstranslationstorage.cpp
 
   src/settings/settings.cpp
   src/settings/settingsmigration.cpp
@@ -1167,6 +1169,8 @@ set(HEADERS
   src/lyrics/elyricsnetlyricsprovider.h
   src/lyrics/letraslyricsprovider.h
   src/lyrics/lrcliblyricsprovider.h
+  src/lyrics/lyricstranslationclient.h
+  src/lyrics/lyricstranslationstorage.h
 
   src/settings/settings.h
   src/settings/settingsdialog.h

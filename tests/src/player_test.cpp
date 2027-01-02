@@ -74,6 +74,7 @@
 #include "constants/timeconstants.h"
 #include "core/database.h"
 #include "engine/enginemetadata.h"
+#include "network/networkaccessmanager.h"
 #include "core/player.h"
 #include "core/song.h"
 #include "core/taskmanager.h"
@@ -585,7 +586,7 @@ TEST_F(PlayerTest, SongIsEditableWhilePlayingALAC) {
   CollectionView collection_view;
   AlbumCoverChoiceController album_cover_choice_controller;
   ContextView context_view;
-  context_view.Init(&collection_view, &album_cover_choice_controller, player_, make_shared<LyricsProviders>());
+  context_view.Init(&collection_view, &album_cover_choice_controller, player_, make_shared<LyricsProviders>(), SharedPtr<NetworkAccessManager>(), tagger_client_);
   context_view.SongChanged(player_->GetCurrentItem()->EffectiveMetadata());
   const auto popup_has_edit_lyrics = []() {
     QWidget *popup = QApplication::activePopupWidget();
@@ -623,7 +624,7 @@ class PlayerSyncedLyricsTest : public PlayerTest {
   void PlayFirstSong(const QString &scheme) {
 
     context_view_ = make_unique<ContextView>();
-    context_view_->Init(&collection_view_, &album_cover_choice_controller_, player_, make_shared<LyricsProviders>());
+    context_view_->Init(&collection_view_, &album_cover_choice_controller_, player_, make_shared<LyricsProviders>(), SharedPtr<NetworkAccessManager>(), tagger_client_);
     QObject::connect(&*playlist_manager_, &PlaylistManager::CurrentSongChanged, &*context_view_, &ContextView::SongChanged);
     QObject::connect(&*player_, &Player::Playing, &*context_view_, &ContextView::Playing);
     QObject::connect(&*player_, &Player::Paused, &*context_view_, &ContextView::Paused);

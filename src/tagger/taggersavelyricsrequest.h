@@ -20,6 +20,8 @@
 #ifndef TAGGERSAVELYRICSREQUEST_H
 #define TAGGERSAVELYRICSREQUEST_H
 
+#include <functional>
+
 #include <QString>
 
 #include "includes/shared_ptr.h"
@@ -33,6 +35,8 @@ class TaggerSaveLyricsRequest : public TaggerRequest {
   static SharedPtr<TaggerSaveLyricsRequest> Create(const QString &filename) { return make_shared<TaggerSaveLyricsRequest>(filename); }
   QString lyrics;
   bool synced;
+  bool translation;
+  std::function<bool()> can_save;
 };
 
 using TaggerSaveLyricsRequestPtr = SharedPtr<TaggerSaveLyricsRequest>;
