@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -139,7 +139,7 @@ void OSDBase::ReshowCurrentSong() {
   // The pretty OSD is shown for this message also when notifications are disabled.
   // The flag is only used for this message, it's not used by the other types of notifications, so it would otherwise still be set for a later message.
   force_show_next_ = true;
-  ShowPlaying(last_song_, last_image_uri_, last_image_);
+  ShowPlaying(song_playing_, last_image_uri_, last_image_);
   force_show_next_ = false;
 
 }
@@ -203,15 +203,23 @@ void OSDBase::ShowPlaying(const Song &song, const QUrl &cover_url, const QImage 
 
 }
 
+// The cover is loaded after the song changed, until then the cover of another song must not be shown with this song.
 void OSDBase::SongChanged(const Song &song) {
+
   playing_ = true;
   song_playing_ = song;
+
+  if (song != last_song_) {
+    last_image_ = QImage();
+    last_image_uri_.clear();
+  }
+
 }
 
 void OSDBase::Paused() {
 
   if (show_on_pause_) {
-    const QString summary = SongSummary(last_song_);
+    const QString summary = SongSummary(song_playing_);
     const QString message = EscapeMessage(tr("Paused"));
     if (show_art_ && !last_image_.isNull()) {
       ShowMessage(summary, message, QString(), last_image_);
@@ -226,7 +234,7 @@ void OSDBase::Paused() {
 void OSDBase::Resumed() {
 
   if (show_on_resume_) {
-    ShowPlaying(last_song_, last_image_uri_, last_image_);
+    ShowPlaying(song_playing_, last_image_uri_, last_image_);
   }
 
 }
@@ -239,13 +247,14 @@ void OSDBase::Stopped() {
 
   if (!playing_) return;
 
+  const Song song = song_playing_;
   playing_ = false;
   song_playing_ = Song();
 
   if (tray_icon_) tray_icon_->ClearNowPlaying();
   if (ignore_stopped) return;
 
-  const QString summary = SongSummary(last_song_);
+  const QString summary = SongSummary(song);
   const QString message = EscapeMessage(tr("Stopped"));
   if (show_art_ && !last_image_.isNull()) {
     ShowMessage(summary, message, QString(), last_image_);

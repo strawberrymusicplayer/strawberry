@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -812,6 +812,52 @@ TEST(OSDBaseTest, StoppedAfterPlaylistFinishedIsNotShown) {
   osd.AlbumCoverLoaded(song, QUrl(), QImage());
   osd.Stopped();
   EXPECT_EQ(u"Stopped"_s, osd.message_);
+
+}
+
+// Regression test: the paused and stopped notifications had the previous song and its cover, or no title for the first song, until the cover of the playing song was loaded.
+TEST(OSDBaseTest, PlayingSongIsShownBeforeCoverIsLoaded) {
+
+  NativeOSDWithoutPrettyOSD osd;
+  Song song;
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  song.set_url(QUrl(u"https://example.com/1"_s));
+  osd.SongChanged(song);
+  osd.Paused();
+  EXPECT_EQ(u"Artist - Title"_s, osd.summary_);
+
+  QImage image(10, 10, QImage::Format_RGB32);
+  image.fill(Qt::red);
+  osd.AlbumCoverLoaded(song, QUrl(), image);
+  EXPECT_EQ(image, osd.image_);
+
+  Song next_song;
+  next_song.Init(u"Next title"_s, u"Artist"_s, u"Album"_s, 123);
+  next_song.set_url(QUrl(u"https://example.com/2"_s));
+  osd.SongChanged(next_song);
+  osd.Paused();
+  EXPECT_EQ(u"Paused"_s, osd.message_);
+  EXPECT_EQ(u"Artist - Next title"_s, osd.summary_);
+  EXPECT_TRUE(osd.image_.isNull());
+
+  osd.summary_.clear();
+  osd.ReshowCurrentSong();
+  EXPECT_EQ(u"Artist - Next title"_s, osd.summary_);
+  EXPECT_TRUE(osd.image_.isNull());
+
+  osd.Stopped();
+  EXPECT_EQ(u"Stopped"_s, osd.message_);
+  EXPECT_EQ(u"Artist - Next title"_s, osd.summary_);
+  EXPECT_TRUE(osd.image_.isNull());
+
+  // The cover is still shown when only the title of the song changed.
+  osd.SongChanged(song);
+  osd.AlbumCoverLoaded(song, QUrl(), image);
+  song.set_title(u"New title"_s);
+  osd.SongChanged(song);
+  osd.Paused();
+  EXPECT_EQ(u"Artist - New title"_s, osd.summary_);
+  EXPECT_EQ(image, osd.image_);
 
 }
 
