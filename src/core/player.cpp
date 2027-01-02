@@ -436,12 +436,7 @@ void Player::HandleLoadResult(const UrlHandler::LoadResult &result) {
 
       if (update) {
         if (is_current) {
-          if (current_item == playlist_manager_->active()->current_item()) {
-            playlist_manager_->active()->UpdateItemMetadata(playlist_manager_->active()->current_row(), current_item, song, true);
-          }
-          else {
-            current_item->SetStreamMetadata(song);
-          }
+          playlist_manager_->UpdateCurrentItemMetadata(current_item, song);
         }
         else if (is_next) {
           playlist_manager_->active()->UpdateItemMetadata(next_row, next_item, song, true);
@@ -1207,15 +1202,12 @@ void Player::SeekBackward() {
 void Player::EngineMetadataReceived(const EngineMetadata &engine_metadata) {
 
   if (engine_metadata.type == EngineMetadata::Type::Any || engine_metadata.type == EngineMetadata::Type::Current) {
-    const int current_row = playlist_manager_->active()->current_row();
-    if (current_row != -1) {
-      PlaylistItemPtr item = playlist_manager_->active()->current_item();
-      if (item && engine_metadata.media_url == item->OriginalUrl()) {
-        Song song = item->EffectiveMetadata();
-        song.MergeFromEngineMetadata(engine_metadata);
-        playlist_manager_->active()->UpdateItemMetadata(current_row, item, song, true);
-        return;
-      }
+    const PlaylistItemPtr current_item = current_item_;
+    if (current_item && engine_metadata.media_url == current_item->OriginalUrl()) {
+      Song song = current_item->EffectiveMetadata();
+      song.MergeFromEngineMetadata(engine_metadata);
+      playlist_manager_->UpdateCurrentItemMetadata(current_item, song);
+      return;
     }
   }
 

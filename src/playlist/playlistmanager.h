@@ -106,6 +106,8 @@ class PlaylistManager : public PlaylistManagerInterface {
   static QList<QPersistentModelIndex> SourceIndexes(Playlist *playlist, const QModelIndexList &proxy_indexes);
   static Playlist *PlaylistOfIndex(const QPersistentModelIndex &idx);
 
+  void UpdateCurrentItemMetadata(const PlaylistItemPtr &current_item, const Song &song);
+
  public Q_SLOTS:
   bool New(const QString &name, const SongList &songs = SongList(), const QString &special_type = QString()) override;
   void Load(const QString &filename) override;

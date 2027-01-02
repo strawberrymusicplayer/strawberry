@@ -1106,6 +1106,29 @@ void PlaylistManager::RateCurrentSong(const float rating) {
   active()->RateSong(active()->current_index(), rating);
 }
 
+// Updates what is known about the playing item from its stream, like the title or the length.
+// The item is not in the active playlist anymore when it was removed, or its playlist was closed, but it's still playing, so the change is notified here then.
+void PlaylistManager::UpdateCurrentItemMetadata(const PlaylistItemPtr &current_item, const Song &song) {
+
+  if (current_item == active()->current_item()) {
+    active()->UpdateItemMetadata(active()->current_row(), current_item, song, true);
+    return;
+  }
+
+  const Song old_song = current_item->EffectiveMetadata();
+  if (song.IsEqual(old_song)) return;
+
+  current_item->SetStreamMetadata(song);
+
+  if (Playlist::MinorMetadataChange(old_song, song)) {
+    Q_EMIT CurrentSongMetadataChanged(song);
+  }
+  else {
+    Q_EMIT CurrentSongChanged(song);
+  }
+
+}
+
 // Rate current song using 0 - 5 scale.
 void PlaylistManager::RateCurrentSong2(const int rating) {
   RateCurrentSong(static_cast<float>(rating) / 5.0F);

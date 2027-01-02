@@ -1117,6 +1117,69 @@ TEST_F(PlayerTest, NextTrackIsPlayedWhenRemovedTrackFailsToLoad) {
 
 }
 
+// Regression test: new metadata from the stream, like the title of the next song on a radio station, was ignored when the playing track was not in the playlist anymore.
+TEST_F(PlayerTest, StreamMetadataOfRemovedTrackIsUpdated) {
+
+  enum class RemoveType {
+    Remove,
+    Clear,
+    Close
+  };
+  for (const RemoveType remove_type : {RemoveType::Remove, RemoveType::Clear, RemoveType::Close}) {
+    SCOPED_TRACE(static_cast<int>(remove_type));
+    playlist_manager_->New(u"New"_s);
+    playlist_manager_->SetActivePlaylist(playlist_manager_->current_id());
+    Playlist *playlist = playlist_manager_->active();
+    Song radio(Song::Source::Stream);
+    radio.Init(u"Radio"_s, QString(), QString(), -1);
+    radio.set_url(QUrl(u"https://example.com/radio"_s));
+    playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(radio));
+    UseTestEngine();
+    player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+    const PlaylistItemPtr item = player_->GetCurrentItem();
+    ASSERT_TRUE(item);
+
+    switch (remove_type) {
+      case RemoveType::Remove:
+        ASSERT_TRUE(playlist->removeRows(0, 1));
+        break;
+      case RemoveType::Clear:
+        playlist->Clear();
+        break;
+      case RemoveType::Close:
+        ASSERT_TRUE(playlist_manager_->Close(playlist->id()));
+        break;
+    }
+    ASSERT_NE(item, playlist_manager_->active()->current_item());
+
+    QSignalSpy spy_song_changed(&*playlist_manager_, &PlaylistManager::CurrentSongChanged);
+    QSignalSpy spy_metadata_changed(&*playlist_manager_, &PlaylistManager::CurrentSongMetadataChanged);
+
+    EngineMetadata engine_metadata;
+    engine_metadata.type = EngineMetadata::Type::Any;
+    engine_metadata.media_url = radio.url();
+    engine_metadata.title = u"Next song"_s;
+    EngineMetadataReceived(engine_metadata);
+    EXPECT_EQ(u"Next song"_s, item->EffectiveMetadata().title());
+    ASSERT_EQ(1, spy_song_changed.count());
+    EXPECT_EQ(u"Next song"_s, spy_song_changed.first().at(0).value<Song>().title());
+    EXPECT_EQ(0, spy_metadata_changed.count());
+
+    // Only the length is new.
+    engine_metadata.length = 123;
+    EngineMetadataReceived(engine_metadata);
+    EXPECT_EQ(123, item->EffectiveMetadata().length_nanosec());
+    EXPECT_EQ(1, spy_song_changed.count());
+    EXPECT_EQ(1, spy_metadata_changed.count());
+
+    // Nothing changed.
+    EngineMetadataReceived(engine_metadata);
+    EXPECT_EQ(1, spy_song_changed.count());
+    EXPECT_EQ(1, spy_metadata_changed.count());
+  }
+
+}
+
 // Regression test: the stream was never loaded again for a removed track, so it stayed paused.
 TEST_F(PlayerTest, RemovedTrackWithExpiredStreamUrlIsResumed) {
 

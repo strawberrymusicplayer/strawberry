@@ -1056,6 +1056,44 @@ TEST_F(Mpris2PlayerTest, TrackMetadataChangedIsOnlySentForTracksInTrackList) {
 
 }
 
+// Regression test: clients were not notified of the next song on a radio station, or that it can be seeked, when it was removed from the playlist while playing.
+TEST_F(Mpris2PlayerTest, MetadataOfRemovedSongIsUpdated) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Radio"_s, QString(), QString(), -1);
+  song.set_url(QUrl(u"https://example.com/radio"_s));
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertSongs(SongList() << song);
+  player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  ASSERT_EQ(u"Radio"_s, mpris2_->Metadata().value(u"xesam:title"_s).toString());
+  const QDBusObjectPath track_id = mpris2_->Metadata().value(u"mpris:trackid"_s).value<QDBusObjectPath>();
+  ASSERT_TRUE(playlist->removeRows(0, 1));
+  EXPECT_FALSE(mpris2_->CanSeek());
+
+  song = player_->GetCurrentItem()->EffectiveMetadata();
+  song.set_title(u"Next song"_s);
+  playlist_manager_->UpdateCurrentItemMetadata(player_->GetCurrentItem(), song);
+  EXPECT_EQ(u"Next song"_s, mpris2_->Metadata().value(u"xesam:title"_s).toString());
+  EXPECT_EQ(track_id, mpris2_->Metadata().value(u"mpris:trackid"_s).value<QDBusObjectPath>());
+
+  song.set_length_nanosec(kLengthNanosec);
+  playlist_manager_->UpdateCurrentItemMetadata(player_->GetCurrentItem(), song);
+  EXPECT_EQ(kLengthNanosec / 1000, mpris2_->Metadata().value(u"mpris:length"_s).toLongLong());
+  EXPECT_TRUE(mpris2_->CanSeek());
+
+  // There is no metadata after playback is stopped, also when a cover is loaded after that.
+  player_->Stop();
+  EXPECT_TRUE(mpris2_->Metadata().isEmpty());
+  Q_EMIT current_albumcover_loader_->AlbumCoverLoaded(song, AlbumCoverLoaderResult());
+  EXPECT_TRUE(mpris2_->Metadata().isEmpty());
+
+}
+
 }  // namespace
 
 #include "mpris2_test.moc"

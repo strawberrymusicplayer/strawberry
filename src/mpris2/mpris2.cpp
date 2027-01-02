@@ -613,17 +613,19 @@ void Mpris2::AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResult &re
 }
 
 // The metadata is from the current song, since the song the cover was loaded for can have changed while the cover was loading.
+// The playing song is not in the active playlist when it was removed or its playlist was closed.
 void Mpris2::UpdateMetadata(const QString &art_url) {
 
-  const QUuid playlist_item_uuid = current_playlist_item_uuid();
-  if (playlist_item_uuid.isNull()) return;
+  PlaylistItemPtr current_item = current_playlist_item();
+  if (!current_item) current_item = player_->GetCurrentItem();
+  if (!current_item) return;
 
-  const Song song = playlist_manager_->active()->current_item_metadata();
+  const Song song = current_item->EffectiveMetadata();
   last_metadata_ = QVariantMap();
   song.ToXesam(last_metadata_);
 
   using MPRIS2_Helpers::AddMetadata;
-  AddMetadata(u"mpris:trackid"_s, current_track_id(playlist_item_uuid), last_metadata_);
+  AddMetadata(u"mpris:trackid"_s, current_track_id(current_item->uuid()), last_metadata_);
   AddMetadata(u"mpris:artUrl"_s, art_url, last_metadata_);
   AddMetadata(u"year"_s, song.year(), last_metadata_);
   AddMetadata(u"bitrate"_s, song.bitrate(), last_metadata_);
