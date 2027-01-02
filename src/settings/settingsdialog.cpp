@@ -38,6 +38,7 @@
 #include <QSize>
 #include <QDialogButtonBox>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QComboBox>
 #include <QPushButton>
 #include <QLabel>
@@ -326,7 +327,7 @@ void SettingsDialog::AddPage(const Page id, SettingsPage *page, QTreeWidgetItem 
   area->setWidget(page);
   area->setWidgetResizable(true);
   area->setFrameShape(QFrame::NoFrame);
-  area->setMinimumWidth(page->layout()->minimumSize().width());
+  area->setMinimumWidth(page->layout()->minimumSize().width() + area->verticalScrollBar()->sizeHint().width());
 
   // Add the page to the stack
   ui_->stacked_widget->addWidget(area);

@@ -28,11 +28,15 @@
 #include <QCoreApplication>
 #include <QEvent>
 #include <QMainWindow>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSpinBox>
+#include <QStackedWidget>
 #include <QString>
 #include <QTest>
 #include <QThreadPool>
 #include <QTreeWidget>
+#include <QTreeWidgetItem>
 #include <QWidget>
 
 #include "includes/shared_ptr.h"
@@ -167,6 +171,35 @@ TEST_F(SettingsDialogTest, OpenAtPageActivatesOpenDialog) {
     EXPECT_EQ(minimized ? u"Collection"_s : u"Scrobbler"_s, CurrentPage());
     EXPECT_EQ(changed_submit_delay, submit_delay->value());
   }
+
+}
+
+// Regression test: the minimum width of the pages didn't include the vertical scroll bar, so the right side of the widest page was cut off when the dialog was too low to show the whole page.
+TEST_F(SettingsDialogTest, PagesFitBesideScrollBarWithMinimumSize) {
+
+  mainwindow_.show();
+  dialog_->OpenAtPage(SettingsDialog::Page::Behaviour);
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&*dialog_));
+  dialog_->resize(dialog_->minimumSizeHint());
+
+  QTreeWidget *list = dialog_->findChild<QTreeWidget*>(u"list"_s);
+  QStackedWidget *stacked_widget = dialog_->findChild<QStackedWidget*>(u"stacked_widget"_s);
+  ASSERT_NE(nullptr, list);
+  ASSERT_NE(nullptr, stacked_widget);
+
+  int pages_with_scrollbar = 0;
+  for (int i = 0; i < list->topLevelItemCount(); ++i) {
+    const QTreeWidgetItem *category = list->topLevelItem(i);
+    for (int j = 0; j < category->childCount(); ++j) {
+      list->setCurrentItem(category->child(j));
+      QCoreApplication::processEvents();
+      const QScrollArea *scroll_area = qobject_cast<QScrollArea*>(stacked_widget->currentWidget());
+      ASSERT_NE(nullptr, scroll_area);
+      if (scroll_area->verticalScrollBar()->isVisible()) ++pages_with_scrollbar;
+      EXPECT_LE(scroll_area->widget()->width(), scroll_area->viewport()->width()) << CurrentPage().toStdString();
+    }
+  }
+  EXPECT_GT(pages_with_scrollbar, 0);
 
 }
 
