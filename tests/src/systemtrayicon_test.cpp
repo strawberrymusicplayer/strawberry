@@ -37,10 +37,19 @@
 #include <QScopeGuard>
 #include <QTest>
 
+#ifdef HAVE_DBUS
+#  include <QDBusConnection>
+#  include <QDBusMessage>
+#  include <QDBusVirtualObject>
+#endif
+
 #include "core/song.h"
 #include "systemtrayicon/qtsystemtrayicon.h"
 
 #include "offscreenscreens.h"
+#ifdef HAVE_DBUS
+#  include "privatesessionbus.h"
+#endif
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -88,13 +97,15 @@ TEST(SystemTrayIconTest, PopupMessageIsEscapedForStatusNotifierItemSystemTray) {
 TEST(SystemTrayIconTest, DoubleClickShowsOrHidesOnce) {
 
   SystemTrayIcon systemtrayicon;
+  QSystemTrayIcon *qt_systemtrayicon = systemtrayicon.findChild<QSystemTrayIcon*>();
+  ASSERT_TRUE(qt_systemtrayicon);
   QSignalSpy show_hide_spy(&systemtrayicon, &SystemTrayIcon::ShowHide);
 
-  Q_EMIT systemtrayicon.activated(QSystemTrayIcon::Trigger);
+  Q_EMIT qt_systemtrayicon->activated(QSystemTrayIcon::Trigger);
   EXPECT_EQ(1, show_hide_spy.count());
 
-  Q_EMIT systemtrayicon.activated(QSystemTrayIcon::Trigger);
-  Q_EMIT systemtrayicon.activated(QSystemTrayIcon::DoubleClick);
+  Q_EMIT qt_systemtrayicon->activated(QSystemTrayIcon::Trigger);
+  Q_EMIT qt_systemtrayicon->activated(QSystemTrayIcon::DoubleClick);
   EXPECT_EQ(2, show_hide_spy.count());
 
 }
@@ -164,6 +175,93 @@ TEST(SystemTrayIconTest, MenuActionsAreEnabledLikeActionsOfMainWindow) {
   EXPECT_FALSE(menu_action_enabled(u"Stop"_s));
 
 }
+
+#ifdef HAVE_DBUS
+
+// A system tray which counts the icons which are added to it.
+class FakeStatusNotifierWatcher : public QDBusVirtualObject {
+ public:
+  explicit FakeStatusNotifierWatcher() : icons(0) {}
+
+  QString introspect(const QString &path) const override {
+    Q_UNUSED(path)
+    return QString();
+  }
+
+  bool handleMessage(const QDBusMessage &message, const QDBusConnection &connection) override {
+    if (message.member() != "RegisterStatusNotifierItem"_L1) return false;
+    ++icons;
+    connection.send(message.createReply());
+    return true;
+  }
+
+  int icons;
+};
+
+// Regression test: on X11, the icon never appeared when the system tray was started after the icon was created, while the system tray was available, so the window could be hidden without an icon to show it again.
+TEST(SystemTrayIconTest, IconIsAddedToSystemTrayStartedLaterOnX11) {
+
+  if (QGuiApplication::platformName() != "xcb"_L1) {
+    GTEST_SKIP() << "On other platforms than X11, the icon is added by Qt.";
+  }
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  QAction action(u"Action"_s);
+  SystemTrayIcon systemtrayicon;
+  systemtrayicon.SetupMenu(&action, &action, &action, &action, &action, &action, &action, &action);
+  Song song(Song::Source::LocalFile);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  systemtrayicon.SetNowPlaying(song, QUrl());
+  systemtrayicon.SetPlaying(true);
+  systemtrayicon.setVisible(true);
+  const qint64 icon_key = systemtrayicon.icon().cacheKey();
+  SystemTrayIcon hidden_systemtrayicon;
+
+  QDBusConnection session_bus = QDBusConnection::sessionBus();
+  ASSERT_TRUE(session_bus.isConnected());
+  FakeStatusNotifierWatcher status_notifier_watcher;
+  ASSERT_TRUE(session_bus.registerVirtualObject(u"/StatusNotifierWatcher"_s, &status_notifier_watcher));
+  ASSERT_TRUE(session_bus.registerService(u"org.kde.StatusNotifierWatcher"_s));
+
+  ASSERT_TRUE(QTest::qWaitFor([&status_notifier_watcher]() { return status_notifier_watcher.icons > 0; }));
+  EXPECT_TRUE(systemtrayicon.isVisible());
+  EXPECT_EQ(icon_key, systemtrayicon.icon().cacheKey());
+  EXPECT_EQ(song.PrettyTitleWithArtist(), systemtrayicon.toolTip());
+  ASSERT_TRUE(systemtrayicon.contextMenu());
+  EXPECT_FALSE(systemtrayicon.contextMenu()->isEmpty());
+
+  const QList<QSystemTrayIcon*> qt_systemtrayicons = systemtrayicon.findChildren<QSystemTrayIcon*>();
+  ASSERT_EQ(1, qt_systemtrayicons.count());
+  QSignalSpy show_hide_spy(&systemtrayicon, &SystemTrayIcon::ShowHide);
+  Q_EMIT qt_systemtrayicons.at(0)->activated(QSystemTrayIcon::Trigger);
+  EXPECT_EQ(1, show_hide_spy.count());
+
+  // The hidden icon is not added until it's shown.
+  QTest::qWait(200);
+  EXPECT_FALSE(hidden_systemtrayicon.isVisible());
+  EXPECT_EQ(1, status_notifier_watcher.icons);
+  hidden_systemtrayicon.setVisible(true);
+  EXPECT_TRUE(QTest::qWaitFor([&status_notifier_watcher]() { return status_notifier_watcher.icons == 2; }));
+
+  // It's added once when the system tray is restarted.
+  hidden_systemtrayicon.setVisible(false);
+  ASSERT_TRUE(session_bus.unregisterService(u"org.kde.StatusNotifierWatcher"_s));
+  QTest::qWait(200);
+  ASSERT_TRUE(session_bus.registerService(u"org.kde.StatusNotifierWatcher"_s));
+  EXPECT_TRUE(QTest::qWaitFor([&status_notifier_watcher]() { return status_notifier_watcher.icons == 3; }));
+  QTest::qWait(200);
+  EXPECT_EQ(3, status_notifier_watcher.icons);
+
+  session_bus.unregisterService(u"org.kde.StatusNotifierWatcher"_s);
+  session_bus.unregisterObject(u"/StatusNotifierWatcher"_s);
+
+}
+
+#endif  // HAVE_DBUS
 
 #ifdef HAVE_QPA_QPLATFORMNATIVEINTERFACE
 

@@ -37,6 +37,7 @@
 #ifdef HAVE_DBUS
 #  include <QDBusConnection>
 #  include <QDBusConnectionInterface>
+#  include <QDBusServiceWatcher>
 #endif
 
 #include "core/song.h"
@@ -47,10 +48,17 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace {
 constexpr int kSystemTrayIconSize = 48;
-}
+#ifdef HAVE_DBUS
+constexpr char kStatusNotifierWatcherService[] = "org.kde.StatusNotifierWatcher";
+#endif
+}  // namespace
 
 SystemTrayIcon::SystemTrayIcon(QObject *parent)
-    : QSystemTrayIcon(parent),
+    : QObject(parent),
+      system_tray_icon_(nullptr),
+#ifdef HAVE_DBUS
+      status_notifier_watcher_(nullptr),
+#endif
       menu_(new QMenu),
       icon_normal_(IconLoader::Load(u"strawberry"_s)),
       icon_grey_(IconLoader::Load(u"strawberry-grey"_s)),
@@ -65,10 +73,13 @@ SystemTrayIcon::SystemTrayIcon(QObject *parent)
       trayicon_progress_(false),
       song_progress_(0) {
 
-  setIcon(icon_normal_);
-  setToolTip(QCoreApplication::applicationName());
+#ifdef HAVE_DBUS
+  WatchStatusNotifierWatcher();
+#endif
 
-  QObject::connect(this, &QSystemTrayIcon::activated, this, &SystemTrayIcon::Clicked);
+  CreateSystemTrayIcon();
+  system_tray_icon_->setIcon(icon_normal_);
+  system_tray_icon_->setToolTip(QCoreApplication::applicationName());
 
   // The icon is drawn for the highest device pixel ratio of the screens, since the screen of the system tray is not known, so it's drawn again when the screens change.
   const QList<QScreen*> screens = QGuiApplication::screens();
@@ -86,6 +97,64 @@ SystemTrayIcon::SystemTrayIcon(QObject *parent)
 SystemTrayIcon::~SystemTrayIcon() {
   delete menu_;
 }
+
+void SystemTrayIcon::CreateSystemTrayIcon() {
+
+  system_tray_icon_ = new QSystemTrayIcon(this);
+  QObject::connect(system_tray_icon_, &QSystemTrayIcon::activated, this, &SystemTrayIcon::Clicked);
+
+}
+
+#ifdef HAVE_DBUS
+
+bool SystemTrayIcon::StatusNotifierWatcherIsRegistered() {
+
+  const QDBusConnectionInterface *dbus_interface = QDBusConnection::sessionBus().interface();
+  return dbus_interface && dbus_interface->isServiceRegistered(QLatin1String(kStatusNotifierWatcherService));
+
+}
+
+// On X11 Qt only uses the StatusNotifierItem system tray when the StatusNotifierWatcher is registered when the icon is created, so the icon has to be created again when it's registered later, like when the system tray is started after Strawberry.
+// On other platforms Qt always uses it, and adds the icon when the StatusNotifierWatcher is registered.
+// It's watched before it's checked, so it can't be missed when it's registered in between.
+void SystemTrayIcon::WatchStatusNotifierWatcher() {
+
+  if (QGuiApplication::platformName() != "xcb"_L1) return;
+
+  status_notifier_watcher_ = new QDBusServiceWatcher(QLatin1String(kStatusNotifierWatcherService), QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForRegistration, this);
+  if (StatusNotifierWatcherIsRegistered()) {
+    delete status_notifier_watcher_;
+    status_notifier_watcher_ = nullptr;
+    return;
+  }
+
+  QObject::connect(status_notifier_watcher_, &QDBusServiceWatcher::serviceRegistered, this, &SystemTrayIcon::StatusNotifierWatcherRegistered);
+
+}
+
+// This is only needed once, since the new icon is added again by Qt when the system tray is restarted.
+void SystemTrayIcon::StatusNotifierWatcherRegistered() {
+
+  QObject::disconnect(status_notifier_watcher_, nullptr, this, nullptr);
+  status_notifier_watcher_->deleteLater();
+  status_notifier_watcher_ = nullptr;
+
+  const QIcon icon = system_tray_icon_->icon();
+  const QString tooltip = system_tray_icon_->toolTip();
+  QMenu *context_menu = system_tray_icon_->contextMenu();
+  const bool visible = system_tray_icon_->isVisible();
+
+  delete system_tray_icon_;
+  CreateSystemTrayIcon();
+
+  system_tray_icon_->setIcon(icon);
+  system_tray_icon_->setToolTip(tooltip);
+  system_tray_icon_->setContextMenu(context_menu);
+  system_tray_icon_->setVisible(visible);
+
+}
+
+#endif  // HAVE_DBUS
 
 void SystemTrayIcon::InitPixmaps() {
 
@@ -185,7 +254,7 @@ void SystemTrayIcon::SetupMenu(QAction *previous, QAction *play, QAction *stop, 
   menu_->addSeparator();
   menu_->addAction(quit->icon(), quit->text(), quit, &QAction::trigger);
 
-  setContextMenu(menu_);
+  system_tray_icon_->setContextMenu(menu_);
 
 }
 
@@ -213,8 +282,7 @@ bool SystemTrayIcon::MessagesAreMarkup() {
   // It sends the messages as D-Bus notifications, and notification servers read the body of the notification as markup.
   if (QGuiApplication::platformName() != "xcb"_L1) return true;
 #  ifdef HAVE_DBUS
-  const QDBusConnectionInterface *dbus_interface = QDBusConnection::sessionBus().interface();
-  return dbus_interface && dbus_interface->isServiceRegistered(u"org.kde.StatusNotifierWatcher"_s);
+  return StatusNotifierWatcherIsRegistered();
 #  else
   return false;
 #  endif
@@ -232,13 +300,13 @@ QString SystemTrayIcon::PopupMessage(const QString &message) {
 }
 
 void SystemTrayIcon::ShowPopup(const QString &summary, const QString &message, const int timeout) {
-  if (IsSystemTrayAvailable()) showMessage(summary, PopupMessage(message), QSystemTrayIcon::NoIcon, timeout);
+  if (IsSystemTrayAvailable()) system_tray_icon_->showMessage(summary, PopupMessage(message), QSystemTrayIcon::NoIcon, timeout);
 }
 
 void SystemTrayIcon::UpdateIcon() {
 
   InitPixmaps();
-  setIcon(CreateIcon(pixmap_normal_, pixmap_grey_));
+  system_tray_icon_->setIcon(CreateIcon(pixmap_normal_, pixmap_grey_));
 
 }
 
@@ -302,11 +370,11 @@ void SystemTrayIcon::MuteButtonStateChanged(const bool value) {
 
 void SystemTrayIcon::SetNowPlaying(const Song &song, const QUrl &url) {
   Q_UNUSED(url)
-  setToolTip(song.PrettyTitleWithArtist());
+  system_tray_icon_->setToolTip(song.PrettyTitleWithArtist());
 }
 
 void SystemTrayIcon::ClearNowPlaying() {
-  setToolTip(QCoreApplication::applicationName());
+  system_tray_icon_->setToolTip(QCoreApplication::applicationName());
 }
 
 void SystemTrayIcon::LoveVisibilityChanged(const bool value) {

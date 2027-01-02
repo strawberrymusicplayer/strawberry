@@ -37,15 +37,24 @@
 
 class QMenu;
 class QScreen;
+#ifdef HAVE_DBUS
+class QDBusServiceWatcher;
+#endif
 
-class SystemTrayIcon : public QSystemTrayIcon {
+class SystemTrayIcon : public QObject {
   Q_OBJECT
 
  public:
   explicit SystemTrayIcon(QObject *parent = nullptr);
   ~SystemTrayIcon() override;
 
-  bool IsSystemTrayAvailable() const { return isSystemTrayAvailable(); }
+  bool IsSystemTrayAvailable() const { return QSystemTrayIcon::isSystemTrayAvailable(); }
+
+  bool isVisible() const { return system_tray_icon_->isVisible(); }
+  void setVisible(const bool visible) { system_tray_icon_->setVisible(visible); }
+  QIcon icon() const { return system_tray_icon_->icon(); }
+  QString toolTip() const { return system_tray_icon_->toolTip(); }
+  QMenu *contextMenu() const { return system_tray_icon_->contextMenu(); }
 
   void InitPixmaps();
 
@@ -69,6 +78,12 @@ class SystemTrayIcon : public QSystemTrayIcon {
   void SetMuteEnabled(const bool enabled) { action_mute_->setVisible(enabled); }
 
  private:
+#ifdef HAVE_DBUS
+  static bool StatusNotifierWatcherIsRegistered();
+  void WatchStatusNotifierWatcher();
+  void StatusNotifierWatcherRegistered();
+#endif
+  void CreateSystemTrayIcon();
   static bool MessagesAreMarkup();
   static qreal MaxDevicePixelRatio();
   void WatchScreen(QScreen *screen);
@@ -85,6 +100,10 @@ class SystemTrayIcon : public QSystemTrayIcon {
   void UpdateDevicePixelRatio();
 
  private:
+  QSystemTrayIcon *system_tray_icon_;
+#ifdef HAVE_DBUS
+  QDBusServiceWatcher *status_notifier_watcher_;
+#endif
   QMenu *menu_;
 
   QIcon icon_normal_;
