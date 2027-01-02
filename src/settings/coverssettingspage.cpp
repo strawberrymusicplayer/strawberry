@@ -164,8 +164,7 @@ void CoversSettingsPage::Load() {
       ui_->radiobutton_cover_pattern->setChecked(true);
       break;
   }
-  QString cover_pattern = s.value(kSavePattern).toString();
-  if (!cover_pattern.isEmpty()) ui_->lineedit_cover_pattern->setText(cover_pattern);
+  ui_->lineedit_cover_pattern->setText(s.value(kSavePattern, QLatin1String(kDefaultSavePattern)).toString());
   ui_->checkbox_cover_overwrite->setChecked(s.value(kSaveOverwrite, kDefaultSaveOverwrite).toBool());
   ui_->checkbox_cover_lowercase->setChecked(s.value(kSaveLowercase, kDefaultSaveLowercase).toBool());
   ui_->checkbox_cover_replace_spaces->setChecked(s.value(kSaveReplaceSpaces, kDefaultSaveReplaceSpaces).toBool());

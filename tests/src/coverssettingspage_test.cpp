@@ -28,6 +28,7 @@
 #include <QCheckBox>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QRadioButton>
 #include <QTest>
 
 #include "includes/shared_ptr.h"
@@ -90,6 +91,18 @@ class CoversSettingsPageTest : public ::testing::Test {
     return s.contains(CoversSettings::kTypes);
   }
 
+  static void SetSavedPattern(const QString &pattern) {
+    Settings s;
+    s.beginGroup(CoversSettings::kSettingsGroup);
+    s.setValue(CoversSettings::kSavePattern, pattern);
+  }
+
+  static QString SavedPattern() {
+    Settings s;
+    s.beginGroup(CoversSettings::kSettingsGroup);
+    return s.value(CoversSettings::kSavePattern).toString();
+  }
+
   static SharedPtr<CoverProviders> ProvidersWithCredentials() {
     const SharedPtr<CoverProviders> cover_providers = make_shared<CoverProviders>();
     cover_providers->AddProvider(new FakeCoverProvider(&*cover_providers));
@@ -128,6 +141,13 @@ class CoversSettingsPageTest : public ::testing::Test {
     lineedit->selectAll();
     QTest::keyClick(lineedit, Qt::Key_Delete);
     QTest::keyClicks(lineedit, text);
+  }
+
+  // The pattern can only be changed when covers are saved in the album directory.
+  static void TypePattern(const CoversSettingsPage &page, const QString &pattern) {
+    page.findChild<QRadioButton*>(u"radiobutton_save_albumcover_albumdir"_s)->click();
+    TypeText(page, u"lineedit_cover_pattern"_s, pattern);
+    ASSERT_EQ(pattern, page.findChild<QLineEdit*>(u"lineedit_cover_pattern"_s)->text());
   }
 };
 
@@ -181,6 +201,52 @@ TEST_F(CoversSettingsPageTest, ClearedCredentialsAreSaved) {
   EXPECT_FALSE(SavedUseCustomCredentials());
   EXPECT_EQ(QString(), SavedCredential(u"client_id"_s));
   EXPECT_EQ(QString(), SavedCredential(u"client_secret"_s));
+
+}
+
+// Regression test: the cover filename pattern was not reset when none was saved, so a cancelled pattern was shown again, and saved with the other settings.
+TEST_F(CoversSettingsPageTest, CancelledPatternIsNotShownOrSaved) {
+
+  CoversSettingsPage page(nullptr, make_shared<CoverProviders>());
+  page.Load();
+  QLineEdit *lineedit_cover_pattern = page.findChild<QLineEdit*>(u"lineedit_cover_pattern"_s);
+  EXPECT_EQ(QLatin1String(CoversSettings::kDefaultSavePattern), lineedit_cover_pattern->text());
+
+  TypePattern(page, u"cancelled"_s);
+  page.Reject();
+  page.Load();
+  EXPECT_EQ(QLatin1String(CoversSettings::kDefaultSavePattern), lineedit_cover_pattern->text());
+
+  page.Accept();
+  EXPECT_EQ(QLatin1String(CoversSettings::kDefaultSavePattern), SavedPattern());
+
+}
+
+// Regression test: the default pattern was shown when the saved pattern was empty, and saved instead of it when another setting was changed.
+TEST_F(CoversSettingsPageTest, EmptyPatternIsKept) {
+
+  SetSavedPattern(QString());
+
+  CoversSettingsPage page(nullptr, make_shared<CoverProviders>());
+  page.Load();
+  EXPECT_EQ(QString(), page.findChild<QLineEdit*>(u"lineedit_cover_pattern"_s)->text());
+
+  page.findChild<QCheckBox*>(u"checkbox_cover_overwrite"_s)->click();
+  page.Accept();
+  EXPECT_EQ(QString(), SavedPattern());
+
+}
+
+TEST_F(CoversSettingsPageTest, SavedPatternIsShownAfterCancel) {
+
+  SetSavedPattern(u"saved"_s);
+
+  CoversSettingsPage page(nullptr, make_shared<CoverProviders>());
+  page.Load();
+  TypePattern(page, u"cancelled"_s);
+  page.Reject();
+  page.Load();
+  EXPECT_EQ(u"saved"_s, page.findChild<QLineEdit*>(u"lineedit_cover_pattern"_s)->text());
 
 }
 
