@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,20 +20,48 @@
 #include "config.h"
 
 #include <limits>
+#include <memory>
 
 #include "gtest_include.h"
 
+#include <gst/gst.h>
+
 #include <QtGlobal>
+#include <QThread>
+#include <QTemporaryDir>
 #include <QList>
 #include <QVariantMap>
 #include <QString>
 #include <QDateTime>
+#include <QUrl>
 
+#include "includes/shared_ptr.h"
+#include "includes/scoped_ptr.h"
 #include "constants/timeconstants.h"
+#include "core/database.h"
+#include "core/player.h"
 #include "core/song.h"
+#include "core/taskmanager.h"
+#include "core/urlhandlers.h"
+#include "collection/collectionbackend.h"
+#include "collection/collectionmanager.h"
+#include "covermanager/albumcoverloader.h"
+#include "covermanager/albumcoverloaderresult.h"
+#include "covermanager/currentalbumcoverloader.h"
 #include "engine/enginebase.h"
 #include "mpris2/mpris2.h"
+#include "playlist/playlist.h"
+#include "playlist/playlistbackend.h"
+#include "playlist/playlistcontainer.h"
+#include "playlist/playlistmanager.h"
+#include "playlist/playlistsequence.h"
+#include "tagger/taggerclient.h"
 
+#include "mock_settingsprovider.h"
+#include "privatesessionbus.h"
+
+using std::make_shared;
+using std::make_unique;
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
@@ -105,6 +133,98 @@ TEST(Mpris2Test, UnknownDatesAreNotInMetadata) {
   QVariantMap metadata;
   song.ToXesam(metadata);
   EXPECT_EQ(QDateTime::fromSecsSinceEpoch(kDate).toString(Qt::ISODate), metadata.value(u"xesam:contentCreated"_s).toString());
+
+}
+
+class Mpris2PlayerTest : public ::testing::Test {
+ protected:
+  Mpris2PlayerTest() : tagger_client_(new TaggerClient()), sequence_(nullptr, new DummySettingsProvider) {
+    tagger_client_->moveToThread(&tagger_client_thread_);
+    tagger_client_thread_.start();
+  }
+
+  ~Mpris2PlayerTest() override {
+    tagger_client_thread_.exit();
+    tagger_client_thread_.wait(5000);
+  }
+
+  void SetUp() override {
+
+    if (!OnPrivateSessionBus()) return;
+
+    gst_init(nullptr, nullptr);
+    ASSERT_TRUE(temp_dir_.isValid());
+
+    const SharedPtr<TaskManager> task_manager = make_shared<TaskManager>();
+    const SharedPtr<UrlHandlers> url_handlers = make_shared<UrlHandlers>();
+    database_ = make_shared<Database>(nullptr, nullptr, temp_dir_.filePath(u"strawberry.db"_s));
+    const SharedPtr<CollectionBackend> collection_backend = make_shared<CollectionBackend>();
+    collection_backend->Init(database_, task_manager, Song::Source::Collection, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+    const SharedPtr<PlaylistBackend> playlist_backend = make_shared<PlaylistBackend>(database_, tagger_client_, collection_backend);
+    current_albumcover_loader_ = make_shared<CurrentAlbumCoverLoader>(make_shared<AlbumCoverLoader>(tagger_client_));
+    playlist_manager_ = make_shared<PlaylistManager>(task_manager, tagger_client_, url_handlers, playlist_backend, collection_backend, current_albumcover_loader_);
+    playlist_manager_->Init(&sequence_, &playlist_container_);
+    player_ = make_shared<Player>(task_manager, url_handlers, playlist_manager_);
+    mpris2_ = make_unique<Mpris2>(player_, playlist_manager_, current_albumcover_loader_);
+
+  }
+
+  void TearDown() override {
+
+    mpris2_.reset();
+    player_.reset();
+    playlist_manager_.reset();
+    if (database_) database_->Close();
+
+  }
+
+  QTemporaryDir temp_dir_;
+  SharedPtr<TaggerClient> tagger_client_;
+  QThread tagger_client_thread_;
+  PlaylistSequence sequence_;
+  PlaylistContainer playlist_container_;
+  SharedPtr<Database> database_;
+  SharedPtr<CurrentAlbumCoverLoader> current_albumcover_loader_;
+  SharedPtr<PlaylistManager> playlist_manager_;
+  SharedPtr<Player> player_;
+  ScopedPtr<Mpris2> mpris2_;
+};
+
+// Regression test: only changes of the title, artist or album of the current song were sent, so the metadata still had the old rating after the song was rated.
+TEST_F(Mpris2PlayerTest, MetadataIsUpdatedWhenRatingChanges) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  Song song(Song::Source::Stream);
+  song.Init(u"Title"_s, u"Artist"_s, u"Album"_s, kLengthNanosec);
+  song.set_url(QUrl(u"https://example.com/song"_s));
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertSongs(SongList() << song);
+  playlist->set_current_row(0);
+  ASSERT_EQ(u"Title"_s, mpris2_->Metadata().value(u"xesam:title"_s).toString());
+  EXPECT_FALSE(mpris2_->Metadata().contains(u"xesam:userRating"_s));
+
+  AlbumCoverLoaderResult result;
+  result.temp_cover_url = QUrl(u"file:///tmp/cover.jpg"_s);
+  Q_EMIT current_albumcover_loader_->AlbumCoverLoaded(song, result);
+  ASSERT_EQ(u"file:///tmp/cover.jpg"_s, mpris2_->Metadata().value(u"mpris:artUrl"_s).toString());
+
+  // The cover is kept, it's not loaded again.
+  Song rated_song = song;
+  rated_song.set_rating(0.5F);
+  ASSERT_TRUE(playlist->UpdateItemMetadata(0, playlist->item_at(0), rated_song, false));
+  EXPECT_EQ(0.5, mpris2_->Metadata().value(u"xesam:userRating"_s).toDouble());
+  EXPECT_EQ(u"Title"_s, mpris2_->Metadata().value(u"xesam:title"_s).toString());
+  EXPECT_EQ(u"file:///tmp/cover.jpg"_s, mpris2_->Metadata().value(u"mpris:artUrl"_s).toString());
+
+  // The song was rated while the cover was loading, so the cover is for the song without the rating.
+  result.temp_cover_url = QUrl(u"file:///tmp/cover2.jpg"_s);
+  Q_EMIT current_albumcover_loader_->AlbumCoverLoaded(song, result);
+  EXPECT_EQ(0.5, mpris2_->Metadata().value(u"xesam:userRating"_s).toDouble());
+  EXPECT_EQ(u"file:///tmp/cover2.jpg"_s, mpris2_->Metadata().value(u"mpris:artUrl"_s).toString());
 
 }
 

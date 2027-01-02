@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -217,6 +217,7 @@ class Mpris2 : public QObject {
   void PlaylistManagerInitialized();
   void AllPlaylistsLoaded();
   void CurrentSongChanged(const Song &song);
+  void CurrentSongMetadataChanged();
   void ShuffleModeChanged();
   void RepeatModeChanged();
   void PlaylistChangedSlot(Playlist *playlist);
@@ -248,6 +249,8 @@ class Mpris2 : public QObject {
   QString DesktopEntryAbsolutePath() const;
 
   static QUuid GetTrackObjectPathUuid(const QDBusObjectPath &track_object_path);
+
+  void UpdateMetadata(const QString &art_url);
 
   void EmitCapabilities();
 

@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -148,6 +148,7 @@ Mpris2::Mpris2(const SharedPtr<Player> player,
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistManagerInitialized, this, &Mpris2::PlaylistManagerInitialized);
   QObject::connect(&*playlist_manager_, &PlaylistManager::AllPlaylistsLoaded, this, &Mpris2::AllPlaylistsLoaded);
   QObject::connect(&*playlist_manager_, &PlaylistManager::CurrentSongChanged, this, &Mpris2::CurrentSongChanged);
+  QObject::connect(&*playlist_manager_, &PlaylistManager::CurrentSongMetadataChanged, this, &Mpris2::CurrentSongMetadataChanged);
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistChanged, this, &Mpris2::PlaylistChangedSlot);
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistRenamed, this, &Mpris2::PlaylistRenamed);
   QObject::connect(&*playlist_manager_, &PlaylistManager::QueueChanged, this, &Mpris2::PlaylistQueueChanged);
@@ -476,7 +477,20 @@ QDBusObjectPath Mpris2::current_track_id(const QUuid &current_row) const {
 void Mpris2::CurrentSongChanged(const Song &song) {
 
   AlbumCoverLoaded(song);
+  EmitNotification(u"Rating"_s);
   EmitCapabilities();
+
+}
+
+// Other metadata than the title, artist or album changed, like the rating, the cover is still the same and not loaded again.
+void Mpris2::CurrentSongMetadataChanged() {
+
+  // There is no metadata when playback is stopped.
+  if (!last_metadata_.isEmpty()) {
+    UpdateMetadata(last_metadata_.value(u"mpris:artUrl"_s).toString());
+  }
+
+  EmitNotification(u"Rating"_s);
 
 }
 
@@ -544,15 +558,6 @@ void Mpris2::EmitTrackListReplaced() {
 // ... and we add the cover information later, when it's available.
 void Mpris2::AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResult &result) {
 
-  const QUuid playlist_item_uuid = current_playlist_item_uuid();
-  if (playlist_item_uuid.isNull()) return;
-
-  last_metadata_ = QVariantMap();
-  song.ToXesam(last_metadata_);
-
-  using MPRIS2_Helpers::AddMetadata;
-  AddMetadata(u"mpris:trackid"_s, current_track_id(playlist_item_uuid), last_metadata_);
-
   QUrl cover_url;
   if (result.album_cover.cover_url.isValid() && result.album_cover.cover_url.isLocalFile() && QFile(result.album_cover.cover_url.toLocalFile()).exists()) {
     cover_url = result.album_cover.cover_url;
@@ -567,10 +572,23 @@ void Mpris2::AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResult &re
     cover_url = song.art_automatic();
   }
 
-  if (cover_url.isValid()) {
-    AddMetadata(u"mpris:artUrl"_s, cover_url.toString(), last_metadata_);
-  }
+  UpdateMetadata(cover_url.toString());
 
+}
+
+// The metadata is from the current song, since the song the cover was loaded for can have changed while the cover was loading.
+void Mpris2::UpdateMetadata(const QString &art_url) {
+
+  const QUuid playlist_item_uuid = current_playlist_item_uuid();
+  if (playlist_item_uuid.isNull()) return;
+
+  const Song song = playlist_manager_->active()->current_item_metadata();
+  last_metadata_ = QVariantMap();
+  song.ToXesam(last_metadata_);
+
+  using MPRIS2_Helpers::AddMetadata;
+  AddMetadata(u"mpris:trackid"_s, current_track_id(playlist_item_uuid), last_metadata_);
+  AddMetadata(u"mpris:artUrl"_s, art_url, last_metadata_);
   AddMetadata(u"year"_s, song.year(), last_metadata_);
   AddMetadata(u"bitrate"_s, song.bitrate(), last_metadata_);
 
