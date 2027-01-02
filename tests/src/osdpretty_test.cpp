@@ -277,6 +277,44 @@ TEST_F(OSDPrettyTest, KeepsFadingWhenMouseLeaves) {
 
 }
 
+// Regression test: when the duration was enabled while the OSD was shown, the timeout was not started, so the OSD was shown until it was clicked.
+TEST_F(OSDPrettyTest, HiddenWhenDurationIsEnabledWhileShown) {
+
+  const auto set_disable_duration = [this](const bool disable_duration) {
+    Settings s;
+    s.beginGroup(OSDPrettySettings::kSettingsGroup);
+    s.setValue(OSDPrettySettings::kDisableDuration, disable_duration);
+    s.endGroup();
+    osd_->ReloadSettings();
+  };
+
+  QTimer *popup_timer = PopupTimer();
+  ASSERT_TRUE(popup_timer);
+
+  set_disable_duration(true);
+  osd_->set_popup_duration(200);
+  osd_->ShowMessage(u"Summary"_s, u"Message"_s, QImage());
+  ASSERT_TRUE(WaitFor([this]() { return Opacity() >= 1.0; }));
+  Wait(100);
+  EXPECT_TRUE(osd_->isVisible());
+
+  // Reloading the settings with the duration still disabled doesn't start the timeout.
+  osd_->ReloadSettings();
+  EXPECT_FALSE(popup_timer->isActive());
+
+  set_disable_duration(false);
+  EXPECT_TRUE(popup_timer->isActive());
+  EXPECT_TRUE(WaitFor([this]() { return !osd_->isVisible(); }));
+
+  // Reloading the settings doesn't start the timeout for a hidden OSD, or while it fades in.
+  osd_->ReloadSettings();
+  EXPECT_FALSE(popup_timer->isActive());
+  osd_->ShowMessage(u"Summary"_s, u"Message"_s, QImage());
+  osd_->ReloadSettings();
+  EXPECT_FALSE(popup_timer->isActive());
+
+}
+
 // Regression test: changing the font resized and repositioned the OSD also when it was hidden, which is done anyway when it's shown.
 TEST_F(OSDPrettyTest, FontChangeOnlyResizesShownOSD) {
 

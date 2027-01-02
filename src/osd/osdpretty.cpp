@@ -582,9 +582,18 @@ void OSDPretty::Load() {
 
 }
 
+// The timeout is started when the OSD is shown or has faded in, so when the duration was disabled until now, it's started here for the shown OSD.
 void OSDPretty::ReloadSettings() {
+
   Load();
-  if (isVisible()) update();
+
+  if (!isVisible()) return;
+
+  update();
+  if (mode_ == Mode::Popup && !disable_duration() && !timeout_->isActive() && fader_->state() != QTimeLine::Running) {
+    timeout_->start(popup_duration_);
+  }
+
 }
 
 QRect OSDPretty::BoxBorder() const {
