@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -106,6 +106,9 @@ class PlaylistManager : public PlaylistManagerInterface {
   static QList<QPersistentModelIndex> SourceIndexes(Playlist *playlist, const QModelIndexList &proxy_indexes);
   static Playlist *PlaylistOfIndex(const QPersistentModelIndex &idx);
 
+  void UpdateCurrentItemMetadata(const PlaylistItemPtr &current_item, const Song &song);
+  void ClearStreamMetadata(const PlaylistItemPtr &item);
+
  public Q_SLOTS:
   bool New(const QString &name, const SongList &songs = SongList(), const QString &special_type = QString()) override;
   void Load(const QString &filename) override;
@@ -156,6 +159,8 @@ class PlaylistManager : public PlaylistManagerInterface {
  private Q_SLOTS:
   void OneOfPlaylistsChanged();
   void OneOfPlaylistsQueueChanged();
+  void OneOfPlaylistsPlayableItemsChanged();
+  void OneOfPlaylistsDynamicModeChanged();
   void UpdateSummaryText();
   void UpdateCollectionSongs(const SongList &songs);
   void PlaylistLoadingFinished(Playlist *playlist);

@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -57,7 +57,6 @@
 #include <QAbstractListModel>
 #include <QMutableListIterator>
 #include <QFlags>
-#include <QSettings>
 #include <QTimer>
 #include <QThreadPool>
 #include <QPointer>
@@ -67,8 +66,8 @@
 #include "core/logging.h"
 #include "core/mimedata.h"
 #include "core/song.h"
-#include "core/settings.h"
 #include "core/songmimedata.h"
+#include "settings/settings.h"
 #include "constants/timeconstants.h"
 #include "constants/playlistsettings.h"
 #include "tagger/taggerclient.h"
@@ -191,6 +190,7 @@ Playlist::Playlist(const SharedPtr<TaskManager> task_manager,
   Restore();
 
   filter_->setSourceModel(this);
+  QObject::connect(filter_, &PlaylistFilter::FilterStringChanged, this, &Playlist::PlayableItemsChanged);
   queue_->setSourceModel(this);
 
   // Connected after the filter and the queue, so they handled the inserted or removed rows before the summary and others read the rows through them.
@@ -4234,6 +4234,8 @@ void Playlist::SkipTracks(const QModelIndexList &source_indexes) {
     Q_EMIT dataChanged(index(source_index.row(), 0), index(source_index.row(), ColumnCount - 1));
   }
 
+  Q_EMIT PlayableItemsChanged();
+
 }
 
 void Playlist::UpdateScrobblePoint(const qint64 seek_point_nanosec) {
@@ -4270,17 +4272,27 @@ void Playlist::SetScrobbleState(const bool scrobbled, const qint64 scrobble_poin
 
 }
 
+// Saves the cover of songs which are not in the collection in the playlist, since it's not saved anywhere else.
+// The song has the manual cover which was loaded, the result only has the image.
 void Playlist::AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResult &result) {
 
-  // Update art_manual for local songs that are not in the collection.
-  if (((result.type == AlbumCoverLoaderResult::Type::Manual && result.album_cover.cover_url.isLocalFile()) || result.type == AlbumCoverLoaderResult::Type::Unset) && (song.source() == Song::Source::LocalFile || song.source() == Song::Source::CDDA || song.source() == Song::Source::Device)) {
-    PlaylistItemPtr item = current_item();
-    if (item && item->EffectiveMetadata() == song && (!item->EffectiveMetadata().art_manual_is_valid() || (result.type == AlbumCoverLoaderResult::Type::Unset && !item->EffectiveMetadata().art_unset()))) {
-      qLog(Debug) << "Updating art manual for local song" << song.title() << song.album() << song.title() << "to" << result.album_cover.cover_url << "in playlist.";
-      item->SetArtManual(result.album_cover.cover_url);
-      ScheduleSaveItem(item);
-    }
-  }
+  if (song.source() != Song::Source::LocalFile && song.source() != Song::Source::CDDA && song.source() != Song::Source::Device) return;
+
+  const bool art_manual_loaded = result.type == AlbumCoverLoaderResult::Type::Manual && song.art_manual().isLocalFile();
+  if (!art_manual_loaded && result.type != AlbumCoverLoaderResult::Type::Unset) return;
+
+  const PlaylistItemPtr item = current_item();
+  if (!item) return;
+
+  const Song item_song = item->EffectiveMetadata();
+  if (item_song != song) return;
+
+  const QUrl art_manual = art_manual_loaded ? song.art_manual() : QUrl();
+  if (item_song.art_manual() == art_manual) return;
+
+  qLog(Debug) << "Updating art manual for local song" << song.title() << song.album() << "to" << art_manual << "in playlist.";
+  item->SetArtManual(art_manual);
+  ScheduleSaveItem(item);
 
 }
 

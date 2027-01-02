@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This code was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,7 +25,6 @@
 #include "config.h"
 
 #include <QObject>
-#include <QHash>
 #include <QColor>
 #include <QString>
 
@@ -93,7 +92,6 @@ class ContextSettingsPage : public SettingsPage {
 
  private:
   Ui_ContextSettingsPage *ui_;
-  QHash<QString, QCheckBox*> checkboxes_;
   LyricsStyle synced_lyrics_style_;
   LyricsStyle translated_lyrics_style_;
   LyricsStyle current_translated_lyrics_style_;

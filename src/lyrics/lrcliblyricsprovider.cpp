@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2025-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2025-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -34,7 +34,7 @@
 #include <QJsonArray>
 
 #include "core/logging.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "utilities/lrcutils.h"
 #include "jsonlyricsprovider.h"
 #include "lyricssearchrequest.h"
@@ -58,7 +58,9 @@ QUrlQuery LrcLibLyricsProvider::SearchQuery(const LyricsSearchRequest &request) 
   QUrlQuery url_query;
   url_query.addQueryItem(u"track_name"_s, QString::fromLatin1(QUrl::toPercentEncoding(request.title)));
   url_query.addQueryItem(u"artist_name"_s, QString::fromLatin1(QUrl::toPercentEncoding(request.artist)));
-  url_query.addQueryItem(u"album_name"_s, QString::fromLatin1(QUrl::toPercentEncoding(request.album)));
+  if (!request.album.isEmpty()) {
+    url_query.addQueryItem(u"album_name"_s, QString::fromLatin1(QUrl::toPercentEncoding(request.album)));
+  }
   // LrcLib only returns lyrics for a track with the duration within 2 seconds of the given duration, so it's left out when it's not known, like for radio streams, then the lyrics are found without it.
   if (request.duration >= kMinDuration && request.duration <= kMaxDuration) {
     url_query.addQueryItem(u"duration"_s, QString::number(request.duration));
@@ -73,6 +75,7 @@ void LrcLibLyricsProvider::StartSearch(const int id, const LyricsSearchRequest &
   const QUrl url(QString::fromUtf8(kApiUrl));
   const QUrlQuery url_query = SearchQuery(request);
   QNetworkReply *reply = CreateGetRequest(url, url_query);
+  AddSearchReply(id, reply);
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, id, request]() { HandleSearchReply(reply, id, request); });
 
   qLog(Debug) << "LrcLibLyrics: Sending request for" << url << url_query.toString();
@@ -133,7 +136,7 @@ LrcLibLyricsProvider::JsonObjectResult LrcLibLyricsProvider::ParseJsonObject(QNe
 void LrcLibLyricsProvider::HandleSearchReply(QNetworkReply *reply, const int id, const LyricsSearchRequest &request) {
 
   LyricsSearchResults results;
-  const QScopeGuard end_search = qScopeGuard([this, id, request, &results]() { EndSearch(id, request, results); });
+  QScopeGuard end_search = qScopeGuard([this, id, request, &results]() { EndSearch(id, request, results); });
 
   if (!replies_.contains(reply)) return;
   replies_.removeAll(reply);
@@ -144,6 +147,13 @@ void LrcLibLyricsProvider::HandleSearchReply(QNetworkReply *reply, const int id,
   if (!json_object_result.success()) {
     if (json_object_result.api_error != 404) {
       Error(json_object_result.error_message);
+    }
+    else if (!request.album.isEmpty()) {
+      // Retry without album.
+      end_search.dismiss();
+      LyricsSearchRequest request_without_album = request;
+      request_without_album.album.clear();
+      StartSearch(id, request_without_album);
     }
     return;
   }

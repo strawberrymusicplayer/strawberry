@@ -39,7 +39,6 @@
 #include <QSize>
 #include <QMenu>
 #include <QAction>
-#include <QSettings>
 #include <QMessageBox>
 #include <QInputDialog>
 #include <QToolButton>
@@ -48,7 +47,7 @@
 #include <QMimeData>
 
 #include "core/iconloader.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "playlist.h"
 #include "playlistbackend.h"
 #include "playlistlistview.h"

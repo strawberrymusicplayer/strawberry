@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2012, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  * Copyright 2023, Daniel Ostertag <daniel.ostertag@dakes.de>
  *
  * Strawberry is free software: you can redistribute it and/or modify
@@ -44,11 +44,13 @@ class FilterParser {
   void advance();
   bool checkAnd();
   bool checkOr(const bool step_over = true);
-  bool isOrOperator(const QString::const_iterator iter) const;
+  bool isOperator(const QString::const_iterator iter, const QLatin1String name) const;
 
   FilterTree *parseOrGroup();
   FilterTree *parseAndGroup();
   FilterTree *parseSearchExpression();
+  FilterTree *parseGroup();
+  FilterTree *parseColumnGroup(const QString &column, const QString &prefix);
   FilterTree *parseSearchTerm();
 
   FilterTree *createSearchTermTreeNode(const QString &column, const QString &prefix, const QString &value) const;
@@ -61,6 +63,8 @@ class FilterParser {
   QString::const_iterator end_;
   QString buf_;
   int parenthesis_depth_;
+  QString group_column_;
+  QString group_prefix_;
 };
 
 #endif  // FILTERPARSER_H

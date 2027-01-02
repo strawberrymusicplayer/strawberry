@@ -34,7 +34,7 @@
 #include <QScopeGuard>
 
 #include "core/song.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/transcodersettings.h"
 #include "transcoder/transcoder.h"
 #include "transcoder/transcodedialog.h"

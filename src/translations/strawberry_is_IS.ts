@@ -1469,17 +1469,6 @@ Ef engar samsvaranir finnast, verður notast víð stærstu myndina í möppunni
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Stjórnskjár</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Keyra</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -2218,8 +2207,8 @@ Ef engar samsvaranir finnast, verður notast víð stærstu myndina í möppunni
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation>á </translation>
+      <source>on %1</source>
+      <translation>á %1</translation>
     </message>
   </context>
   <context>
@@ -3124,7 +3113,7 @@ Ef engar samsvaranir finnast, verður notast víð stærstu myndina í möppunni
       <translation>Nota flýtilykla KDE (KGlobalAccel) þegar þeir eru tiltækir</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
       <translation>Ekki er ráðlagt að nota X11-flýtilykla þar sem það getur valdið því að lyklaborð svari ekki! Flýtilykla ætti venjulega að nota í gegnum MPRIS2 / KGlobalAccel.</translation>
     </message>
   </context>
@@ -3566,8 +3555,8 @@ Ef engar samsvaranir finnast, verður notast víð stærstu myndina í möppunni
       <translation>&amp;Umslagastjóri</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>St&amp;jórnskjár</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>SQL-st&amp;jórnskjár</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -6080,6 +6069,17 @@ Ertu viss um að þú viljir halda áfram?</translation>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Í bið</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Spila</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -6100,16 +6100,8 @@ Ertu viss um að þú viljir halda áfram?</translation>
       <translation>Færa niður</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Upp</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Færa upp</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Niður</translation>
     </message>
     <message>
       <source>Remove</source>
@@ -7117,6 +7109,17 @@ Ertu viss um að þú viljir halda áfram?</translation>
     </message>
   </context>
   <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Stjórnskjár</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Keyra</translation>
+    </message>
+  </context>
+  <context>
     <name>StreamingCollectionView</name>
     <message>
       <source>The streaming collection is empty!</source>
@@ -7403,14 +7406,10 @@ Ertu viss um að þú viljir halda áfram?</translation>
     </message>
   </context>
   <context>
-    <name>SystemTrayIcon</name>
+    <name>SystemTrayIconUtils</name>
     <message>
-      <source>Pause</source>
-      <translation>Í bið</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Spila</translation>
+      <source>Now Playing</source>
+      <translation type="unfinished">Now Playing</translation>
     </message>
   </context>
   <context>

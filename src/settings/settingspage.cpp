@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,6 +20,7 @@
  */
 
 #include <QWidget>
+#include <QGroupBox>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QSpinBox>
@@ -27,11 +28,10 @@
 #include <QRadioButton>
 #include <QSlider>
 #include <QLineEdit>
-#include <QSettings>
 #include <QShowEvent>
 
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings.h"
 
 #include "settingsdialog.h"
 #include "settingspage.h"
@@ -49,6 +49,7 @@ void SettingsPage::Init(QWidget *ui_widget) {
   ui_widget_ = ui_widget;
   changed_ = false;
 
+  groupboxes_.clear();
   checkboxes_.clear();
   radiobuttons_.clear();
   comboboxes_.clear();
@@ -59,7 +60,10 @@ void SettingsPage::Init(QWidget *ui_widget) {
 
   const QList<QWidget*> list = ui_widget_->findChildren<QWidget*>(QString(), Qt::FindChildrenRecursively);
   for (QWidget *w : list) {
-    if (QCheckBox *checkbox = qobject_cast<QCheckBox*>(w)) {
+    if (QGroupBox *groupbox = qobject_cast<QGroupBox*>(w)) {
+      if (groupbox->isCheckable()) groupboxes_ << qMakePair(groupbox, groupbox->isChecked());
+    }
+    else if (QCheckBox *checkbox = qobject_cast<QCheckBox*>(w)) {
       checkboxes_ << qMakePair(checkbox, checkbox->checkState());
     }
     else if (QRadioButton *radiobutton = qobject_cast<QRadioButton*>(w)) {
@@ -68,7 +72,7 @@ void SettingsPage::Init(QWidget *ui_widget) {
     else if (QComboBox *combobox = qobject_cast<QComboBox*>(w)) {
       combobox->setFocusPolicy(Qt::StrongFocus);
       combobox->installEventFilter(this);
-      comboboxes_ << qMakePair(combobox, combobox->currentText());
+      comboboxes_ << qMakePair(combobox, qMakePair(combobox->currentIndex(), combobox->currentText()));
     }
     else if (QSpinBox *spinbox = qobject_cast<QSpinBox*>(w)) {
       spinbox->setFocusPolicy(Qt::StrongFocus);
@@ -105,6 +109,7 @@ bool SettingsPage::exiting() const {
   return dialog_ && dialog_->is_exiting();
 }
 
+// Comboboxes can have more items with the same text, like two identical audio devices, and the text of an editable combobox can be changed without changing the index, so both are compared.
 void SettingsPage::Apply() {
 
   if (!ui_widget_) {
@@ -112,6 +117,11 @@ void SettingsPage::Apply() {
     changed_ = true;
   }
 
+  for (const QPair<QGroupBox*, bool> &groupbox : std::as_const(groupboxes_)) {
+    if (groupbox.first->isChecked() == groupbox.second) continue;
+    changed_ = true;
+    qLog(Info) << groupbox.first->objectName() << "is changed for" << windowTitle() << "settings.";
+  }
   for (const QPair<QCheckBox*, Qt::CheckState> &checkbox : std::as_const(checkboxes_)) {
     if (checkbox.first->checkState() == checkbox.second) continue;
     changed_ = true;
@@ -122,8 +132,8 @@ void SettingsPage::Apply() {
     changed_ = true;
     qLog(Info) << radiobutton.first->objectName() << "is changed for" << windowTitle() << "settings.";
   }
-  for (const QPair<QComboBox*, QString> &combobox : std::as_const(comboboxes_)) {
-    if (combobox.first->currentText() == combobox.second) continue;
+  for (const QPair<QComboBox*, QPair<int, QString>> &combobox : std::as_const(comboboxes_)) {
+    if (combobox.first->currentIndex() == combobox.second.first && combobox.first->currentText() == combobox.second.second) continue;
     changed_ = true;
     qLog(Info) << combobox.first->objectName() << "is changed for" << windowTitle() << "settings.";
   }
@@ -176,15 +186,6 @@ void SettingsPage::ComboBoxLoadFromSettings(const Settings &s, QComboBox *combob
   int value = s.value(setting, default_value).toInt();
   int i = combobox->findData(value);
   if (i == -1) i = combobox->findData(default_value);
-  combobox->setCurrentIndex(i);
-
-}
-
-void SettingsPage::ComboBoxLoadFromSettingsByIndex(const Settings &s, QComboBox *combobox, const QString &setting, const int default_value) {
-
-  if (combobox->count() == 0) return;
-  int i = s.value(setting, default_value).toInt();
-  if (i <= 0 || i >= combobox->count()) i = 0;
   combobox->setCurrentIndex(i);
 
 }

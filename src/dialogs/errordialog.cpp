@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2017-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2017-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,24 +21,25 @@
 
 #include "config.h"
 
-#include <utility>
-
 #include <QWidget>
 #include <QApplication>
 #include <QString>
 #include <QIcon>
-#include <QPalette>
 #include <QPixmap>
 #include <QStyle>
 #include <QLabel>
 #include <QTextEdit>
+#include <QTextDocument>
+#include <QAbstractTextDocumentLayout>
+#include <QTextCursor>
+#include <QTextBlock>
+#include <QTextFormat>
+#include <QScrollBar>
 
 #include "utilities/screenutils.h"
 
 #include "errordialog.h"
 #include "ui_errordialog.h"
-
-using namespace Qt::Literals::StringLiterals;
 
 ErrorDialog::ErrorDialog(QWidget *parent)
     : QDialog(parent),
@@ -49,10 +50,7 @@ ErrorDialog::ErrorDialog(QWidget *parent)
   QIcon warning_icon(style()->standardIcon(QStyle::SP_MessageBoxWarning));
   QPixmap warning_pixmap(warning_icon.pixmap(48));
 
-  QPalette messages_palette(ui_->messages->palette());
-  messages_palette.setColor(QPalette::Base, messages_palette.color(QPalette::Window));
-
-  ui_->messages->setPalette(messages_palette);
+  ui_->messages->viewport()->setAutoFillBackground(false);
   ui_->icon->setPixmap(warning_pixmap);
 
 }
@@ -61,25 +59,40 @@ ErrorDialog::~ErrorDialog() {
   delete ui_;
 }
 
+// An application modal dialog blocks all other windows, so the error dialog couldn't be closed, unless it's modal too and shown after it.
+// The dialog is hidden first, since the modality only changes when it's shown again.
 void ErrorDialog::ShowDialog() {
 
   QWidget *active_window = QApplication::activeWindow();
   if (active_window && screen() && active_window->screen() && screen() != active_window->screen()) {
     Utilities::CenterWidgetOnScreen(active_window->screen(), this);
   }
-  setWindowState((windowState() & ~Qt::WindowMinimized) | Qt::WindowActive);
-  show();
-  raise();
-  activateWindow();
+  const QWidget *modal_widget = QApplication::activeModalWidget();
+  if (modal_widget && modal_widget != this && modal_widget->windowModality() == Qt::ApplicationModal) {
+    hide();
+    setWindowModality(Qt::ApplicationModal);
+  }
+  Utilities::ShowAndActivateWindow(this);
 
 }
 
+// Only the new message is added to the text, setting all of the text again for each message is very slow when there are many messages.
 void ErrorDialog::ShowMessage(const QString &message) {
 
   if (message.isEmpty()) return;
 
-  current_messages_ << message;
-  UpdateContent();
+  const QTextDocument *document = ui_->messages->document();
+  QTextCursor cursor(ui_->messages->document());
+  cursor.movePosition(QTextCursor::End);
+  if (!document->isEmpty()) {
+    QTextBlockFormat separator_format;
+    separator_format.setProperty(QTextFormat::BlockTrailingHorizontalRulerWidth, QTextLength(QTextLength::PercentageLength, 100));
+    cursor.insertBlock(separator_format, QTextCharFormat());
+    cursor.insertBlock(QTextBlockFormat(), QTextCharFormat());
+  }
+  const QTextBlock message_block = cursor.block();
+  cursor.insertText(message);
+  ui_->messages->verticalScrollBar()->setValue(qRound(document->documentLayout()->blockBoundingRect(message_block).top()));
 
   if (QApplication::activeWindow()) {
     ShowDialog();
@@ -93,22 +106,10 @@ void ErrorDialog::ShowMessage(const QString &message) {
 // Clears the messages when the dialog is closed, this is also called when it is closed with Escape, which does not send a close event.
 void ErrorDialog::done(const int r) {
 
-  current_messages_.clear();
-  UpdateContent();
+  ui_->messages->clear();
 
   QDialog::done(r);
 
-}
-
-void ErrorDialog::UpdateContent() {
-
-  QString html;
-  for (const QString &message : std::as_const(current_messages_)) {
-    if (!html.isEmpty()) {
-      html += "<hr/>"_L1;
-    }
-    html += message.toHtmlEscaped();
-  }
-  ui_->messages->setHtml(html);
+  setWindowModality(Qt::NonModal);
 
 }

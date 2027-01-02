@@ -38,7 +38,7 @@
 #include <QString>
 #include <QUrl>
 
-#include "core/enginemetadata.h"
+#include "enginemetadata.h"
 #ifdef HAVE_SPOTIFY
 #  include "constants/spotifysettings.h"
 #endif

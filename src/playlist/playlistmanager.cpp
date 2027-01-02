@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -44,12 +44,11 @@
 #include <QUrl>
 #include <QAbstractItemModel>
 #include <QScrollBar>
-#include <QSettings>
 #include <QMessageBox>
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/filenameconstants.h"
 #include "utilities/timeutils.h"
 #include "utilities/fileutils.h"
@@ -334,6 +333,8 @@ void PlaylistManager::RegisterPlaylist(Playlist *playlist, const int id, const Q
   QObject::connect(playlist, &Playlist::CurrentItemReplaced, this, &PlaylistManager::CurrentItemReplaced);
   QObject::connect(playlist, &Playlist::PlaylistChanged, this, &PlaylistManager::OneOfPlaylistsChanged);
   QObject::connect(playlist, &Playlist::QueueChanged, this, &PlaylistManager::OneOfPlaylistsQueueChanged);
+  QObject::connect(playlist, &Playlist::PlayableItemsChanged, this, &PlaylistManager::OneOfPlaylistsPlayableItemsChanged);
+  QObject::connect(playlist, &Playlist::DynamicModeChanged, this, &PlaylistManager::OneOfPlaylistsDynamicModeChanged);
   QObject::connect(playlist, &Playlist::PlaylistChanged, this, &PlaylistManager::UpdateSummaryText);
   QObject::connect(playlist, &Playlist::EditingFinished, this, &PlaylistManager::EditingFinished);
   QObject::connect(playlist, &Playlist::Error, this, &PlaylistManager::Error);
@@ -492,7 +493,7 @@ void PlaylistManager::SaveWithUI(const int id, const QString &playlist_name) {
       filename += QLatin1Char('.') + filter_extension;
       fileinfo.setFile(filename);
       // The file dialog only asked about replacing the file it returned.
-      if (fileinfo.exists() && QMessageBox::question(nullptr, tr("Save playlist", "Title of the playlist save dialog."), tr("%1 already exists. Do you want to replace it?").arg(fileinfo.fileName()), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
+      if (fileinfo.exists() && QMessageBox::question(playlist_container_, tr("Save playlist", "Title of the playlist save dialog."), tr("%1 already exists. Do you want to replace it?").arg(fileinfo.fileName()), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
         continue;
       }
     }
@@ -504,14 +505,14 @@ void PlaylistManager::SaveWithUI(const int id, const QString &playlist_name) {
       if (!saved_filter.isEmpty()) last_save_filter = saved_filter;
       break;
     }
-    QMessageBox::warning(nullptr, tr("Unknown playlist extension"), tr("Unknown file extension for playlist."));
+    QMessageBox::warning(playlist_container_, tr("Unknown playlist extension"), tr("Unknown file extension for playlist."));
   }
 
   s.beginGroup(PlaylistSettings::kSettingsGroup);
   PlaylistSettings::PathType path_type = static_cast<PlaylistSettings::PathType>(s.value(PlaylistSettings::kPathType, static_cast<int>(PlaylistSettings::kDefaultPathType)).toInt());
   s.endGroup();
   if (path_type == PlaylistSettings::PathType::Ask_User) {
-    PlaylistSaveOptionsDialog optionsdialog;
+    PlaylistSaveOptionsDialog optionsdialog(playlist_container_);
     optionsdialog.setModal(true);
     if (optionsdialog.exec() != QDialog::Accepted) return;
     path_type = optionsdialog.path_type();
@@ -530,7 +531,7 @@ void PlaylistManager::SaveWithUI(const int id, const QString &playlist_name) {
 // Shows the file dialog for saving a playlist, and returns the file name, or an empty string if it was cancelled.
 QString PlaylistManager::GetSaveFileName(const QString &filename, const QString &filters, QString &selected_filter) const {
 
-  QFileDialog dialog(nullptr, tr("Save playlist", "Title of the playlist save dialog."));
+  QFileDialog dialog(playlist_container_, tr("Save playlist", "Title of the playlist save dialog."));
 #ifdef Q_OS_MACOS
   // The native macOS save dialog ignores the filters, so the playlist format couldn't be selected.
   // The option has to be set before the other properties.
@@ -650,6 +651,8 @@ void PlaylistManager::UnregisterPlaylist(Playlist *playlist) {
   QObject::disconnect(playlist, &Playlist::CurrentItemReplaced, this, &PlaylistManager::CurrentItemReplaced);
   QObject::disconnect(playlist, &Playlist::PlaylistChanged, this, &PlaylistManager::OneOfPlaylistsChanged);
   QObject::disconnect(playlist, &Playlist::QueueChanged, this, &PlaylistManager::OneOfPlaylistsQueueChanged);
+  QObject::disconnect(playlist, &Playlist::PlayableItemsChanged, this, &PlaylistManager::OneOfPlaylistsPlayableItemsChanged);
+  QObject::disconnect(playlist, &Playlist::DynamicModeChanged, this, &PlaylistManager::OneOfPlaylistsDynamicModeChanged);
   QObject::disconnect(playlist, &Playlist::PlaylistChanged, this, &PlaylistManager::UpdateSummaryText);
   QObject::disconnect(playlist, &Playlist::EditingFinished, this, &PlaylistManager::EditingFinished);
   QObject::disconnect(playlist, &Playlist::Error, this, &PlaylistManager::Error);
@@ -764,6 +767,14 @@ void PlaylistManager::OneOfPlaylistsQueueChanged() {
   Q_EMIT QueueChanged(qobject_cast<Playlist*>(sender()));
 }
 
+void PlaylistManager::OneOfPlaylistsPlayableItemsChanged() {
+  Q_EMIT PlayableItemsChanged(qobject_cast<Playlist*>(sender()));
+}
+
+void PlaylistManager::OneOfPlaylistsDynamicModeChanged() {
+  Q_EMIT DynamicModeChanged(qobject_cast<Playlist*>(sender()));
+}
+
 void PlaylistManager::SetCurrentPlaylist(const int id) {
 
   Q_ASSERT(playlists_.contains(id));
@@ -804,7 +815,11 @@ void PlaylistManager::SetActivePlaylist(const int id) {
     const bool scrobbled = active()->scrobbled();
     const qint64 scrobble_point_nanosec = active()->scrobble_point_nanosec();
     const bool stop_after_playing_song = active()->stop_after_playing_song();
+    const PlaylistItemPtr playing_item = active()->current_item();
+    const Song stream_metadata = playing_item && playing_item->HasStreamMetadata() ? playing_item->EffectiveMetadata() : Song();
     active()->set_current_row(-1);
+    // The stream metadata, like the length, is still needed until another song is played, Player clears it then.
+    if (stream_metadata.is_valid()) playing_item->SetStreamMetadata(stream_metadata);
     // The playing song keeps playing when its playlist is closed, so keep when to scrobble it, and that it was scrobbled, until another song is played.
     playlists_.value(id).p->SetScrobbleState(scrobbled, scrobble_point_nanosec);
     // Playback also still stops after it.
@@ -1095,6 +1110,47 @@ void PlaylistManager::RateCurrentSong(const float rating) {
   active()->RateSong(active()->current_index(), rating);
 }
 
+// Updates what is known about the playing item from its stream, like the title or the length.
+// The item is not in the active playlist anymore when it was removed, or its playlist was closed, but it's still playing, so the change is notified here then.
+void PlaylistManager::UpdateCurrentItemMetadata(const PlaylistItemPtr &current_item, const Song &song) {
+
+  if (current_item == active()->current_item()) {
+    active()->UpdateItemMetadata(active()->current_row(), current_item, song, true);
+    return;
+  }
+
+  const Song old_song = current_item->EffectiveMetadata();
+  if (song.IsEqual(old_song)) return;
+
+  current_item->SetStreamMetadata(song);
+
+  if (Playlist::MinorMetadataChange(old_song, song)) {
+    Q_EMIT CurrentSongMetadataChanged(song);
+  }
+  else {
+    Q_EMIT CurrentSongChanged(song);
+  }
+
+}
+
+// Clears the stream metadata of an item which is not playing anymore, and updates its row if it's still in an open playlist.
+void PlaylistManager::ClearStreamMetadata(const PlaylistItemPtr &item) {
+
+  if (!item->HasStreamMetadata()) return;
+
+  const Song old_metadata = item->EffectiveMetadata();
+  item->ClearStreamMetadata();
+  const Playlist::Columns changed_columns = Playlist::ChangedColumns(old_metadata, item->EffectiveMetadata());
+
+  const QList<Playlist*> playlists = GetAllPlaylists();
+  for (Playlist *playlist : playlists) {
+    if (playlist->ItemByUuId(item->uuid()) == item) {
+      playlist->RowDataChanged(playlist->IndexByUuId(item->uuid()), changed_columns);
+    }
+  }
+
+}
+
 // Rate current song using 0 - 5 scale.
 void PlaylistManager::RateCurrentSong2(const int rating) {
   RateCurrentSong(static_cast<float>(rating) / 5.0F);
@@ -1102,7 +1158,7 @@ void PlaylistManager::RateCurrentSong2(const int rating) {
 
 void PlaylistManager::SaveAllPlaylists() {
 
-  SavePlaylistsDialog dialog(parser()->file_extensions(PlaylistParser::Type::Save), parser()->default_extension());
+  SavePlaylistsDialog dialog(parser()->file_extensions(PlaylistParser::Type::Save), parser()->default_extension(), playlist_container_);
   if (dialog.exec() != QDialog::Accepted) {
     return;
   }
@@ -1118,7 +1174,7 @@ void PlaylistManager::SaveAllPlaylists() {
   PlaylistSettings::PathType path_type = static_cast<PlaylistSettings::PathType>(s.value(PlaylistSettings::kPathType, static_cast<int>(PlaylistSettings::kDefaultPathType)).toInt());
   s.endGroup();
   if (path_type == PlaylistSettings::PathType::Ask_User) {
-    PlaylistSaveOptionsDialog optionsdialog;
+    PlaylistSaveOptionsDialog optionsdialog(playlist_container_);
     optionsdialog.setModal(true);
     if (optionsdialog.exec() != QDialog::Accepted) return;
     path_type = optionsdialog.path_type();
@@ -1192,7 +1248,7 @@ void PlaylistManager::SaveAllPlaylists() {
   if (!existing_filenames.isEmpty()) {
     const int count = static_cast<int>(existing_filenames.count());
     const QString text = count == 1 ? tr("%1 already exists. Do you want to replace it?").arg(existing_filenames.first()) : tr("%n files already exist. Do you want to replace them?", "", count);
-    QMessageBox message_box(QMessageBox::Question, tr("Save playlists"), text, QMessageBox::Yes | QMessageBox::No);
+    QMessageBox message_box(QMessageBox::Question, tr("Save playlists"), text, QMessageBox::Yes | QMessageBox::No, playlist_container_);
     message_box.setDefaultButton(QMessageBox::No);
     if (count > 1) message_box.setDetailedText(existing_filenames.join(u'\n'));
     if (message_box.exec() != QMessageBox::Yes) return;

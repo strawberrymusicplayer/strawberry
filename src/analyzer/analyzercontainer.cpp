@@ -29,7 +29,6 @@
 #include <QMenu>
 #include <QAction>
 #include <QActionGroup>
-#include <QSettings>
 #include <QtEvents>
 
 #include "analyzercontainer.h"
@@ -45,7 +44,7 @@
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "engine/enginebase.h"
 
 using namespace Qt::Literals::StringLiterals;

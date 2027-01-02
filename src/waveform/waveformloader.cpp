@@ -41,8 +41,8 @@
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
-#include "core/settings.h"
 #include "core/standardpaths.h"
+#include "settings/settings.h"
 #include "constants/waveformsettings.h"
 
 #include "waveformbuilder.h"

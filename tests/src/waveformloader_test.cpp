@@ -40,8 +40,8 @@
 #include <QNetworkCacheMetaData>
 
 #include "gststartup_test_utils.h"
-#include "core/settings.h"
 #include "core/standardpaths.h"
+#include "settings/settings.h"
 #include "constants/waveformsettings.h"
 #include "waveform/waveformbuilder.h"
 #include "waveform/waveformloader.h"

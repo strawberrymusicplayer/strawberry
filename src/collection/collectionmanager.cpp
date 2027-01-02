@@ -30,7 +30,6 @@
 #include <QMutexLocker>
 #include <QList>
 #include <QUrl>
-#include <QSettings>
 #include <QtConcurrentRun>
 #include <QFuture>
 #include <QFutureWatcher>
@@ -40,7 +39,7 @@
 #include "core/thread.h"
 #include "core/song.h"
 #include "core/logging.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "tagger/taggerclient.h"
 #include "utilities/threadutils.h"
 #include "collectionmanager.h"

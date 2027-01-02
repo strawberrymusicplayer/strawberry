@@ -21,6 +21,7 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <memory>
 
 #include <QApplication>
@@ -34,6 +35,7 @@
 #include <QAction>
 #include <QVariant>
 #include <QFont>
+#include <QFontInfo>
 #include <QFontMetrics>
 #include <QString>
 #include <QStringList>
@@ -52,12 +54,13 @@
 #include "includes/scoped_ptr.h"
 #include "core/iconloader.h"
 #include "core/deletefiles.h"
-#include "core/mergedproxymodel.h"
+#include "models/mergedproxymodel.h"
 #include "core/mimedata.h"
 #include "core/musicstorage.h"
-#include "core/treesortfilterproxymodel.h"
+#include "models/treesortfilterproxymodel.h"
 #include "utilities/colorutils.h"
 #include "utilities/modelutils.h"
+#include "utilities/strutils.h"
 #include "organize/organizedialog.h"
 #include "organize/organizeerrordialog.h"
 #include "collection/collectiondirectorymodel.h"
@@ -72,9 +75,31 @@
 using namespace Qt::Literals::StringLiterals;
 using std::make_unique;
 
+namespace {
+constexpr char kSongCount[] = QT_TRANSLATE_N_NOOP("DeviceItemDelegate", "%n song(s)");
+}  // namespace
+
 const int DeviceItemDelegate::kIconPadding = 6;
 
 DeviceItemDelegate::DeviceItemDelegate(QObject *parent) : CollectionItemDelegate(parent) {}
+
+// A font with the size set in pixels, like from a stylesheet, has no point size, so the size is taken from the font which is used.
+QFont DeviceItemDelegate::StatusFont(const QFont &font) {
+
+#ifdef Q_OS_WIN32
+  constexpr qreal kSizeDifference = 1.0;
+#else
+  constexpr qreal kSizeDifference = 2.0;
+#endif
+
+  const qreal font_size = font.pointSizeF() > 0.0 ? font.pointSizeF() : QFontInfo(font).pointSizeF();
+
+  QFont status_font(font);
+  status_font.setPointSizeF(std::max(font_size - kSizeDifference, 1.0));
+
+  return status_font;
+
+}
 
 void DeviceItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &idx) const {
 
@@ -92,13 +117,7 @@ void DeviceItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &op
   painter->save();
 
   // Font for the status line
-  QFont status_font(option.font);
-
-#ifdef Q_OS_WIN32
-  status_font.setPointSize(status_font.pointSize() - 1);
-#else
-  status_font.setPointSize(status_font.pointSize() - 2);
-#endif
+  const QFont status_font = StatusFont(option.font);
 
   const int text_height = QFontMetrics(option.font).height() + QFontMetrics(status_font).height();
 
@@ -145,8 +164,7 @@ void DeviceItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &op
       case DeviceManager::State::Connected:{
         QVariant song_count = idx.data(DeviceManager::Role_SongCount);
         if (song_count.isValid()) {
-          int count = song_count.toInt();
-          status_text = tr("%1 song%2").arg(count).arg(count == 1 ? ""_L1 : "s"_L1);
+          status_text = Utilities::CountText("DeviceItemDelegate", kSongCount, song_count.toInt(), u"%1 song"_s, u"%1 songs"_s);
         }
         else {
           status_text = idx.data(DeviceManager::Role_MountPath).toString();
@@ -260,24 +278,16 @@ void DeviceView::contextMenuEvent(QContextMenuEvent *e) {
   const QModelIndex collection_index = MapToCollection(menu_index_);
 
   if (device_index.isValid()) {
-    const bool is_plugged_in = device_manager_->GetLister(device_index);
     const bool is_remembered = device_manager_->GetDatabaseId(device_index) != -1;
 
     forget_action_->setEnabled(is_remembered);
-    eject_action_->setEnabled(is_plugged_in);
+    eject_action_->setEnabled(device_manager_->CanUnmount(device_index));
 
     device_menu_->popup(e->globalPos());
   }
   else if (collection_index.isValid()) {
-    const QModelIndex parent_device_index = FindParentDevice(menu_index_);
-
-    bool is_filesystem_device = false;
-    if (parent_device_index.isValid()) {
-      SharedPtr<ConnectedDevice> device = device_manager_->GetConnectedDevice(parent_device_index);
-      if (device && !device->LocalPath().isEmpty()) is_filesystem_device = true;
-    }
-
-    organize_action_->setEnabled(is_filesystem_device);
+    organize_action_->setEnabled(CanCopySelectedSongs());
+    delete_action_->setEnabled(CanDeleteSelectedSongs());
 
     collection_menu_->popup(e->globalPos());
   }
@@ -297,6 +307,35 @@ QModelIndex DeviceView::FindParentDevice(const QModelIndex &merged_model_index) 
   QModelIndex idx = merged_model_->FindSourceParent(merged_model_index);
   if (idx.model() != sort_model_) return QModelIndex();
   return sort_model_->mapToSource(idx);
+
+}
+
+// The selection can contain songs of more than one device, and only songs with a local file can be copied to the collection, the others would be skipped.
+bool DeviceView::CanCopySelectedSongs() const {
+
+  bool can_copy = false;
+  const QModelIndexList selected_indexes = selectionModel()->selectedRows();
+  for (const QModelIndex &selected_index : selected_indexes) {
+    const SharedPtr<ConnectedDevice> device = device_manager_->GetConnectedDevice(FindParentDevice(selected_index));
+    if (!device) continue;
+    if (!device->SongsAreLocalFiles()) return false;
+    can_copy = true;
+  }
+
+  return can_copy;
+
+}
+
+// The selection can contain songs of more than one device, and songs on a CD can't be deleted.
+bool DeviceView::CanDeleteSelectedSongs() const {
+
+  const QModelIndexList selected_indexes = selectionModel()->selectedRows();
+  for (const QModelIndex &selected_index : selected_indexes) {
+    const SharedPtr<ConnectedDevice> device = device_manager_->GetConnectedDevice(FindParentDevice(selected_index));
+    if (device && !device->CanDeleteSongs()) return false;
+  }
+
+  return true;
 
 }
 
@@ -333,7 +372,7 @@ void DeviceView::DeviceConnected(const QModelIndex &idx) {
   sort_model->sort(0);
   merged_model_->AddSubModel(sort_idx, sort_model);
 
-  expand(menu_index_);
+  expand(merged_model_->mapFromSource(sort_idx));
 
 }
 
@@ -344,8 +383,9 @@ void DeviceView::DeviceDisconnected(const QModelIndex &idx) {
 
 void DeviceView::Forget() {
 
-  QModelIndex device_idx = MapToDevice(menu_index_);
-  QString unique_id = device_manager_->data(device_idx, DeviceManager::Role_UniqueId).toString();
+  // Devices can be added and removed while the dialog is open.
+  const QPersistentModelIndex device_idx(MapToDevice(menu_index_));
+  const QString unique_id = device_manager_->data(device_idx, DeviceManager::Role_UniqueId).toString();
   if (device_manager_->GetLister(device_idx) && device_manager_->GetLister(device_idx)->AskForScan(unique_id)) {
     ScopedPtr<QMessageBox> dialog(new QMessageBox(
         QMessageBox::Question, tr("Forget device"),
@@ -512,19 +552,26 @@ void DeviceView::Organize() {
   }
 
   // Empty directories left by moving the songs are removed inside the directories of the devices they are on.
+  // Songs on a device without a directory, like an iPod, can only be copied, the files are also in its database.
+  bool can_move = true;
   QStringList source_roots;
   const QModelIndexList selected_indexes = selectionModel()->selectedRows();
   for (const QModelIndex &selected_index : selected_indexes) {
     const QModelIndex device_index = FindParentDevice(selected_index);
     if (!device_index.isValid()) continue;
     SharedPtr<MusicStorage> storage = device_index.data(MusicStorage::Role_Storage).value<SharedPtr<MusicStorage>>();
-    if (storage && !storage->LocalPath().isEmpty() && !source_roots.contains(storage->LocalPath())) {
+    if (!storage) continue;
+    if (storage->LocalPath().isEmpty()) {
+      can_move = false;
+    }
+    else if (!source_roots.contains(storage->LocalPath())) {
       source_roots << storage->LocalPath();
     }
   }
   organize_dialog_->SetSourceRoots(source_roots);
 
   organize_dialog_->SetCopy(true);
+  organize_dialog_->SetCanMove(can_move);
   if (organize_dialog_->SetFilenames(filenames)) {
     organize_dialog_->show();
   }

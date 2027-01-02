@@ -39,7 +39,7 @@
 #include <QJsonValue>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "utilities/urlutils.h"
 #include "utilities/randutils.h"
 #include "subsonicservice.h"

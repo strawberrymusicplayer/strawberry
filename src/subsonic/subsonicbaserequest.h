@@ -36,7 +36,7 @@
 
 #include "includes/shared_ptr.h"
 #include "constants/subsonicsettings.h"
-#include "core/jsonbaserequest.h"
+#include "network/jsonbaserequest.h"
 #include "subsonicservice.h"
 
 class QNetworkReply;

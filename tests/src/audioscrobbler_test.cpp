@@ -26,8 +26,8 @@
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
-#include "core/settings.h"
 #include "core/song.h"
+#include "settings/settings.h"
 #include "constants/scrobblersettings.h"
 #include "scrobbler/audioscrobbler.h"
 #include "scrobbler/scrobblerservice.h"

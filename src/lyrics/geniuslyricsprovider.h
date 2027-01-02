@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -26,6 +26,7 @@
 #include <QMutex>
 #include <QMap>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
@@ -56,14 +57,20 @@ class GeniusLyricsProvider : public JsonLyricsProvider {
   virtual bool use_authorization_header() const override;
   virtual QByteArray authorization_header() const override;
 
+  void CancelSearch(const int id) override;
   void ReloadSettings() override;
+
+  static QString SearchText(const QString &artist, const QString &title);
+  static bool SongTitleMatches(const QString &requested_title, const QString &title);
+  static bool ArtistMatches(const QString &requested_artist, const QString &artist);
 
  protected Q_SLOTS:
   void StartSearch(const int id, const LyricsSearchRequest &request) override;
 
  private:
   struct GeniusLyricsLyricContext {
-    explicit GeniusLyricsLyricContext() {}
+    explicit GeniusLyricsLyricContext() : index(0) {}
+    qsizetype index;
     QString artist;
     QString title;
     QUrl url;
@@ -73,7 +80,7 @@ class GeniusLyricsProvider : public JsonLyricsProvider {
     int id;
     LyricsSearchRequest request;
     QMap<QUrl, GeniusLyricsLyricContext> requests_lyric_;
-    LyricsSearchResults results;
+    QMap<qsizetype, LyricsSearchResult> results;
   };
 
   using GeniusLyricsSearchContextPtr = SharedPtr<GeniusLyricsSearchContext>;
@@ -90,7 +97,9 @@ class GeniusLyricsProvider : public JsonLyricsProvider {
   void HandleLyricReply(QNetworkReply *reply, const int search_id, const QUrl &url);
 
  private:
-  static bool StartsOrEndsMatch(QString s, QString t);
+  static QString RemoveLeadingQualifier(const QString &title);
+  static int VersionRank(const QString &requested_title, const QString &title);
+  static QStringList ArtistNames(const QString &artist);
 
  private:
   OAuthenticator *oauth_;

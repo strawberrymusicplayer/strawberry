@@ -37,10 +37,9 @@
 #include <QTimeLine>
 #include <QAction>
 #include <QActionGroup>
-#include <QSettings>
 #include <QtEvents>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "utilities/imageutils.h"
 #include "covermanager/albumcoverchoicecontroller.h"
 #include "playingwidget.h"
@@ -294,8 +293,8 @@ void PlayingWidget::SongMetadataChanged(const Song &song) {
 
   if (!playing_ || song != song_playing_) return;
 
-  song_playing_.set_disc(song.disc());
-  song_.set_disc(song.disc());
+  song_playing_.SetDiscAndCompilation(song);
+  song_.SetDiscAndCompilation(song);
 
 }
 

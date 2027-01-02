@@ -59,6 +59,8 @@ class DeviceProperties : public QDialog {
  private:
   void UpdateHardwareInfo();
   void AddHardwareInfo(const int row, const QString &key, const QString &value);
+  void AddIcon(const QString &icon_name);
+  void LoadIcon();
   void LoadTranscodeMode();
   void LoadAlbumCoverOptions();
   void UpdateFormats();

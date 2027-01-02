@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -38,15 +38,14 @@
 #include <QJsonValue>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSettings>
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
 #include "core/database.h"
-#include "core/networkaccessmanager.h"
 #include "core/song.h"
-#include "core/settings.h"
 #include "core/urlhandlers.h"
+#include "settings/settings.h"
+#include "network/networkaccessmanager.h"
 #include "utilities/urlutils.h"
 #include "credentialsmanager/credentialsmanager.h"
 #include "utilities/randutils.h"
@@ -287,11 +286,11 @@ void SubsonicService::SendPing() {
     return;
   }
 
-  SendPingWithCredentials(server_url_, username_, password_, auth_method_, false);
+  SendPingWithCredentials(server_url_, username_, password_, auth_method_, http2_, verify_certificate_);
 
 }
 
-void SubsonicService::SendPingWithCredentials(QUrl url, const QString &username, const QString &password, const SubsonicSettings::AuthMethod auth_method, const bool redirect) {
+void SubsonicService::SendPingWithCredentials(QUrl url, const QString &username, const QString &password, const SubsonicSettings::AuthMethod auth_method, const bool http2, const bool verify_certificate, const bool redirect) {
 
   if (!redirect) {
     ping_redirects_ = 0;
@@ -335,7 +334,7 @@ void SubsonicService::SendPingWithCredentials(QUrl url, const QString &username,
 
   QNetworkRequest network_request(url);
 
-  if (url.scheme() == "https"_L1 && !verify_certificate_) {
+  if (url.scheme() == "https"_L1 && !verify_certificate) {
     QSslConfiguration sslconfig = QSslConfiguration::defaultConfiguration();
     sslconfig.setPeerVerifyMode(QSslSocket::VerifyNone);
     network_request.setSslConfiguration(sslconfig);
@@ -343,7 +342,7 @@ void SubsonicService::SendPingWithCredentials(QUrl url, const QString &username,
 
   network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
   network_request.setHeader(QNetworkRequest::ContentTypeHeader, u"application/x-www-form-urlencoded"_s);
-  network_request.setAttribute(QNetworkRequest::Http2AllowedAttribute, http2_);
+  network_request.setAttribute(QNetworkRequest::Http2AllowedAttribute, http2);
   network_request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
   network_request.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
 
@@ -351,7 +350,7 @@ void SubsonicService::SendPingWithCredentials(QUrl url, const QString &username,
   QNetworkReply *reply = network_->get(network_request);
   replies_ << reply;
   QObject::connect(reply, &QNetworkReply::sslErrors, this, &SubsonicService::HandlePingSSLErrors);
-  QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, url, username, password, auth_method]() { HandlePingReply(reply, url, username, password, auth_method); });
+  QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, url, username, password, auth_method, http2, verify_certificate]() { HandlePingReply(reply, url, username, password, auth_method, http2, verify_certificate); });
 
   // qLog(Debug) << "Subsonic: Sending request" << url << url.query();
 
@@ -365,7 +364,7 @@ void SubsonicService::HandlePingSSLErrors(const QList<QSslError> &ssl_errors) {
 
 }
 
-void SubsonicService::HandlePingReply(QNetworkReply *reply, const QUrl &url, const QString &username, const QString &password, const SubsonicSettings::AuthMethod auth_method) {
+void SubsonicService::HandlePingReply(QNetworkReply *reply, const QUrl &url, const QString &username, const QString &password, const SubsonicSettings::AuthMethod auth_method, const bool http2, const bool verify_certificate) {
 
   Q_UNUSED(url);
 
@@ -397,7 +396,7 @@ void SubsonicService::HandlePingReply(QNetworkReply *reply, const QUrl &url, con
         if (!redirect_url.isEmpty()) {
           ++ping_redirects_;
           qLog(Debug) << "Redirecting ping request to" << redirect_url.toString(QUrl::RemoveQuery);
-          SendPingWithCredentials(redirect_url, username, password, auth_method, true);
+          SendPingWithCredentials(redirect_url, username, password, auth_method, http2, verify_certificate, true);
           return;
         }
       }

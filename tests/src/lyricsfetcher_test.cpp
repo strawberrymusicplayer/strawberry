@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -331,6 +331,83 @@ TEST_F(LyricsFetcherTest, SearchForSyncedLyricsOnlySearchesProvidersWithSyncedLy
   EXPECT_EQ(u"Synced"_s, results.first().provider);
   EXPECT_EQ(0, plain_provider->searches());
   EXPECT_EQ(1, synced_provider->searches());
+
+}
+
+// Regression test: a title with another apostrophe was taken as a different title, so the lyrics of a remix were used when they were found first.
+TEST_F(LyricsFetcherTest, PunctuationIsIgnoredInScore) {
+
+  LyricsSearchResult remix_result = Result(u"Remix lyrics"_s);
+  remix_result.title = u"Don’t Title (Remix)"_s;
+  LyricsSearchResult original_result = Result(u"Original lyrics"_s);
+  original_result.title = u"Don’t Title"_s;
+  SharedPtr<LyricsProviders> lyrics_providers = make_shared<LyricsProviders>();
+  lyrics_providers->AddProvider(new FakeLyricsProvider(u"Provider"_s, LyricsSearchResults() << remix_result << original_result, 0, &*lyrics_providers));
+
+  LyricsFetcher fetcher(lyrics_providers);
+  QSignalSpy spy_fetched(&fetcher, &LyricsFetcher::LyricsFetched);
+
+  fetcher.Search(u"Artist"_s, u"Artist"_s, u"Album"_s, u"Don't Title"_s, 100);
+  ASSERT_TRUE(spy_fetched.wait(5000));
+
+  EXPECT_EQ(u"Don’t Title"_s, spy_fetched.at(0).at(1).value<LyricsSearchResult>().title);
+
+}
+
+// A provider can be deleted before the other providers.
+TEST_F(LyricsFetcherTest, DeletedProviderIsRemoved) {
+
+  LyricsProviders lyrics_providers;
+  FakeLyricsProvider *first_provider = new FakeLyricsProvider(u"First"_s, Result(u"First lyrics"_s), 0);
+  FakeLyricsProvider *second_provider = new FakeLyricsProvider(u"Second"_s, Result(u"Second lyrics"_s), 0);
+  lyrics_providers.AddProvider(first_provider);
+  lyrics_providers.AddProvider(second_provider);
+
+  delete first_provider;
+  EXPECT_EQ(QList<LyricsProvider*>() << second_provider, lyrics_providers.List());
+
+  delete second_provider;
+  EXPECT_FALSE(lyrics_providers.HasAnyProviders());
+
+}
+
+// Regression test: for a song without an album, like from a radio stream, lyrics from a provider which doesn't return the album had a higher score than lyrics from the provider before it which does.
+TEST_F(LyricsFetcherTest, LyricsWithoutAlbumUseProviderOrder) {
+
+  LyricsSearchResult result_without_album = Result(u"Second lyrics"_s);
+  result_without_album.album.clear();
+  const SharedPtr<LyricsProviders> lyrics_providers = make_shared<LyricsProviders>();
+  lyrics_providers->AddProvider(new FakeLyricsProvider(u"First"_s, Result(u"First lyrics"_s), 100, &*lyrics_providers));
+  lyrics_providers->AddProvider(new FakeLyricsProvider(u"Second"_s, result_without_album, 0, &*lyrics_providers));
+  LyricsFetcher fetcher(lyrics_providers);
+
+  QSignalSpy spy_fetched(&fetcher, &LyricsFetcher::LyricsFetched);
+  fetcher.Search(u"Artist"_s, u"Artist"_s, QString(), u"Title"_s, 100);
+  ASSERT_TRUE(spy_fetched.wait(5000));
+  ASSERT_EQ(1, spy_fetched.count());
+  EXPECT_EQ(u"First"_s, spy_fetched.at(0).at(1).value<LyricsSearchResult>().provider);
+
+  QSignalSpy spy_finished(&fetcher, &LyricsFetcher::SearchFinished);
+  fetcher.SearchForLyrics(u"Artist"_s, u"Artist"_s, QString(), u"Title"_s, 100);
+  ASSERT_TRUE(spy_finished.wait(5000));
+  const LyricsSearchResults results = spy_finished.at(0).at(1).value<LyricsSearchResults>();
+  ASSERT_EQ(2, results.count());
+  EXPECT_EQ(u"First"_s, results.at(0).provider);
+  EXPECT_EQ(results.at(0).score, results.at(1).score);
+
+}
+
+// The highest score is lower without an album, it still finishes the search without waiting for the providers after it.
+TEST_F(LyricsFetcherTest, HighScoreLyricsWithoutAlbumDontWaitForProviderAfter) {
+
+  const SharedPtr<LyricsProviders> lyrics_providers = make_shared<LyricsProviders>();
+  lyrics_providers->AddProvider(new FakeLyricsProvider(u"First"_s, Result(u"First lyrics"_s), 0, &*lyrics_providers));
+  lyrics_providers->AddProvider(new FakeLyricsProvider(u"Second"_s, Result(u"Second lyrics"_s), 3000, &*lyrics_providers));
+  LyricsFetcher fetcher(lyrics_providers);
+  QSignalSpy spy_fetched(&fetcher, &LyricsFetcher::LyricsFetched);
+  fetcher.Search(u"Artist"_s, u"Artist"_s, QString(), u"Title"_s, 100);
+  ASSERT_TRUE(spy_fetched.wait(1500));
+  EXPECT_EQ(u"First"_s, spy_fetched.at(0).at(1).value<LyricsSearchResult>().provider);
 
 }
 

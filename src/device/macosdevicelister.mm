@@ -25,6 +25,10 @@
 #  include <libmtp.h>
 #endif
 
+#include <cstdint>
+#include <limits>
+#include <optional>
+
 #include <AvailabilityMacros.h>
 #include <CoreFoundation/CFRunLoop.h>
 #include <DiskArbitration/DiskArbitration.h>
@@ -44,6 +48,7 @@
 
 #include "macosdevicelister.h"
 #include "scopedioobject.h"
+#include "includes/scoped_ptr.h"
 #include "includes/scoped_cftyperef.h"
 #include "includes/scoped_nsobject.h"
 #include "core/logging.h"
@@ -89,6 +94,15 @@ using namespace Qt::Literals::StringLiterals;
 // http://developer.symbian.org/main/documentation/reference/s3/pdk/GUID-3FF0F248-EDF0-5348-BC43-869CE1B5B415.html
 // Libgphoto2 MTP detection code:
 // http://www.sfr-fresh.com/unix/privat/libgphoto2-2.4.10.1.tar.gz:a/libgphoto2-2.4.10.1/libgphoto2_port/usb/check-mtp-device.c
+
+namespace {
+// The size of the Microsoft OS string descriptor: length, type, "MSFT100" in UTF-16, vendor code and padding.
+constexpr qsizetype kOSStringDescriptorSize = 18;
+#ifdef HAVE_MTP
+// The "MTP" ID is the 3 bytes at 0x12 in the feature descriptor.
+constexpr qsizetype kOSFeatureDescriptorMinimumSize = 0x12 + 3;
+#endif
+}  // namespace
 
 #ifdef HAVE_MTP
 QSet<MacOsDeviceLister::MTPDevice> MacOsDeviceLister::sMTPDeviceList;
@@ -159,6 +173,7 @@ bool MacOsDeviceLister::Init() {
   loop_session_ = DASessionCreate(kCFAllocatorDefault);
   DARegisterDiskAppearedCallback(loop_session_, kDADiskDescriptionMatchVolumeMountable, &DiskAddedCallback, reinterpret_cast<void*>(this));
   DARegisterDiskDisappearedCallback(loop_session_, nullptr, &DiskRemovedCallback, reinterpret_cast<void*>(this));
+  DARegisterDiskDescriptionChangedCallback(loop_session_, kDADiskDescriptionMatchVolumeMountable, kDADiskDescriptionWatchVolumePath, &DiskChangedCallback, reinterpret_cast<void*>(this));
   DASessionScheduleWithRunLoop(loop_session_, run_loop, kCFRunLoopDefaultMode);
 
   // Register for USB device connection/disconnection.
@@ -356,11 +371,30 @@ QString GetSerialForDevice(io_object_t device) {
 
 }
 
-#ifdef HAVE_MTP
-QString GetSerialForMTPDevice(io_object_t device) {
+// All partitions of a device have the same serial number, so the UUID of the volume is added, otherwise only one of them could be used.
+QString AddVolumeUUID(const QString &serial, CFDictionaryRef disk_description) {
 
-  scoped_nsobject<NSString> serial(reinterpret_cast<NSString*>(GetPropertyForDevice(device, CFSTR(kUSBSerialNumberString))));
-  return "MTP/"_L1 + QString::fromUtf8([serial UTF8String]);
+  const CFUUIDRef uuid = static_cast<CFUUIDRef>(CFDictionaryGetValue(disk_description, kDADiskDescriptionVolumeUUIDKey));
+  if (!uuid) return serial;
+
+  ScopedCFTypeRef<CFStringRef> uuid_string(CFUUIDCreateString(kCFAllocatorDefault, uuid));
+
+  return serial + u'/' + QString::fromCFString(uuid_string.get());
+
+}
+
+#ifdef HAVE_MTP
+// The serial number is only read from the device itself, GetPropertyForDevice() also looks in the parents, so it can return the serial number of the hub.
+// Devices without a serial number are identified by their vendor and product, otherwise they all have the same serial, and removing any of them removes the others.
+QString GetSerialForMTPDevice(io_object_t device, const MacOsDeviceLister::MTPDevice &mtp_device) {
+
+  ScopedCFTypeRef<CFTypeRef> serial_property(IORegistryEntryCreateCFProperty(device, CFSTR(kUSBSerialNumberString), kCFAllocatorDefault, 0));
+  const QString serial = QString::fromUtf8([reinterpret_cast<NSString*>(serial_property.get()) UTF8String]);
+  if (!serial.isEmpty()) {
+    return "MTP/"_L1 + serial;
+  }
+
+  return u"MTP/%1:%2"_s.arg(mtp_device.vendor_id, 4, 16, u'0').arg(mtp_device.product_id, 4, 16, u'0');
 
 }
 #endif  // HAVE_MTP
@@ -380,17 +414,19 @@ QString FindDeviceProperty(const QString &bsd_name, CFStringRef property) {
 }  // namespace
 
 #ifdef HAVE_MTP
-quint64 MacOsDeviceLister::GetFreeSpace(const QUrl &url) {
+// Returns nothing when the device could not be opened, or doesn't report it.
+std::optional<quint64> MacOsDeviceLister::GetFreeSpace(const QUrl &url) {
 
   QMutexLocker l(&libmtp_mutex_);
   MtpConnection connection(url);
   if (!connection.is_valid()) {
     qLog(Warning) << "Error connecting to MTP device, couldn't get device free space";
-    return -1;
+    return std::nullopt;
   }
   LIBMTP_devicestorage_t *storage = connection.device()->storage;
   quint64 free_bytes = 0;
   while (storage) {
+    if (storage->FreeSpaceInBytes == std::numeric_limits<uint64_t>::max()) return std::nullopt;
     free_bytes += storage->FreeSpaceInBytes;
     storage = storage->next;
   }
@@ -399,17 +435,19 @@ quint64 MacOsDeviceLister::GetFreeSpace(const QUrl &url) {
 
 }
 
-quint64 MacOsDeviceLister::GetCapacity(const QUrl &url) {
+// Returns nothing when the device could not be opened, or doesn't report it.
+std::optional<quint64> MacOsDeviceLister::GetCapacity(const QUrl &url) {
 
   QMutexLocker l(&libmtp_mutex_);
   MtpConnection connection(url);
   if (!connection.is_valid()) {
     qLog(Warning) << "Error connecting to MTP device, couldn't get device capacity";
-    return -1;
+    return std::nullopt;
   }
   LIBMTP_devicestorage_t *storage = connection.device()->storage;
   quint64 capacity_bytes = 0;
   while (storage) {
+    if (storage->MaxCapacity == std::numeric_limits<uint64_t>::max()) return std::nullopt;
     capacity_bytes += storage->MaxCapacity;
     storage = storage->next;
   }
@@ -454,8 +492,9 @@ void MacOsDeviceLister::DiskAddedCallback(DADiskRef disk, void *context) {
       if (ret == KERN_SUCCESS) {
         scoped_nsobject<NSDictionary> dict(reinterpret_cast<NSDictionary*>(cf_properties));  // Takes ownership.
         if ([[dict objectForKey:@"Removable"] intValue] == 1) {
-          const QString serial = GetSerialForDevice(device.get());
-          if (!serial.isEmpty()) {
+          const QString device_serial = GetSerialForDevice(device.get());
+          if (!device_serial.isEmpty()) {
+            const QString serial = AddVolumeUUID(device_serial, reinterpret_cast<CFDictionaryRef>(properties.get()));
             const QString bsd_name = QString::fromLatin1(DADiskGetBSDName(disk));
             {
               QMutexLocker l(&me->devices_mutex_);
@@ -502,6 +541,26 @@ void MacOsDeviceLister::DiskRemovedCallback(DADiskRef disk, void *context) {
 
 }
 
+// A disk is reported before it's mounted, and only a mounted disk is listed, so the device is added when the disk gets a mount path.
+// The path also changes when the volume is renamed, then the device is removed and added again, so a connected device is closed instead of using the old path.
+void MacOsDeviceLister::DiskChangedCallback(DADiskRef disk, CFArrayRef keys, void *context) {
+
+  Q_UNUSED(keys)
+
+  MacOsDeviceLister *me = reinterpret_cast<MacOsDeviceLister*>(context);
+
+  // CDs are listed when they are inserted, also when they are not mounted.
+  if (me->IsCDDevice(QString::fromLatin1(DADiskGetBSDName(disk)))) return;
+
+  DiskRemovedCallback(disk, context);
+
+  ScopedCFTypeRef<CFDictionaryRef> properties(DADiskCopyDescription(disk));
+  if (properties && CFDictionaryContainsKey(properties.get(), kDADiskDescriptionVolumePathKey)) {
+    DiskAddedCallback(disk, context);
+  }
+
+}
+
 bool DeviceRequest(IOUSBDeviceInterface **dev,
                    quint8 direction,
                    quint8 type,
@@ -530,22 +589,16 @@ bool DeviceRequest(IOUSBDeviceInterface **dev,
 
 }
 
-int GetBusNumber(io_object_t o) {
+// libmtp finds the device by the bus number from libusb, which is the highest byte of the location ID.
+int GetBusNumber(io_object_t device) {
 
-  io_iterator_t it;
-  kern_return_t err = IORegistryEntryGetParentIterator(o, kIOServicePlane, &it);
-  if (err != KERN_SUCCESS) {
+  ScopedCFTypeRef<CFTypeRef> location_id(IORegistryEntryCreateCFProperty(device, CFSTR("locationID"), kCFAllocatorDefault, 0));
+  NSNumber *number = reinterpret_cast<NSNumber*>(location_id.get());
+  if (!number) {
     return -1;
   }
-  while ((o = IOIteratorNext(it))) {
-    NSObject *bus = GetPropertyForDevice(o, CFSTR("USBBusNumber"));
-    if (bus) {
-      NSNumber *bus_num = reinterpret_cast<NSNumber*>(bus);
-      return [bus_num intValue];
-    }
-  }
 
-  return -1;
+  return static_cast<int>([number unsignedIntValue] >> 24);
 
 }
 
@@ -571,14 +624,14 @@ void MacOsDeviceLister::USBDeviceAddedCallback(void *refcon, io_iterator_t it) {
       NSNumber *vendor_id = reinterpret_cast<NSNumber*>(GetPropertyForDevice(object, CFSTR(kUSBVendorID)));
       NSNumber *product_id = reinterpret_cast<NSNumber*>(GetPropertyForDevice(object, CFSTR(kUSBProductID)));
 
-      const QString serial = GetSerialForMTPDevice(object);
-
       MTPDevice mtp_device;
       mtp_device.vendor = QString::fromUtf8([vendor UTF8String]);
       mtp_device.product = QString::fromUtf8([product UTF8String]);
       mtp_device.vendor_id = [vendor_id unsignedShortValue];
       mtp_device.product_id = [product_id unsignedShortValue];
       mtp_device.quirks = 0;
+
+      const QString serial = GetSerialForMTPDevice(object, mtp_device);
 
       mtp_device.bus = -1;
       mtp_device.address = -1;
@@ -609,7 +662,7 @@ void MacOsDeviceLister::USBDeviceAddedCallback(void *refcon, io_iterator_t it) {
       if (it2 != sMTPDeviceList.end()) {
         // Fill in quirks flags from libmtp.
         mtp_device.quirks = it2->quirks;
-        me->FoundMTPDevice(mtp_device, GetSerialForMTPDevice(object));
+        me->FoundMTPDevice(mtp_device, serial);
         continue;
       }
 
@@ -646,12 +699,12 @@ void MacOsDeviceLister::USBDeviceAddedCallback(void *refcon, io_iterator_t it) {
       // This is a magic string that indicates whether this device supports MTP.
       QByteArray data;
       bool ret = DeviceRequest(dev, kUSBIn, kUSBStandard, kUSBDevice, kUSBRqGetDescriptor, (kUSBStringDesc << 8) | 0xee, 0x0409, 2, &data);
-      if (!ret) continue;
+      if (!ret || data.isEmpty()) continue;
 
       const UInt8 string_len = data[0];
 
       ret = DeviceRequest(dev, kUSBIn, kUSBStandard, kUSBDevice, kUSBRqGetDescriptor, (kUSBStringDesc << 8) | 0xee, 0x0409, string_len, &data);
-      if (!ret) continue;
+      if (!ret || data.size() < kOSStringDescriptorSize) continue;
 
       // The device actually returned something. That's a good sign.
       // Because this was designed by MS, the characters are in UTF-16 (LE?).
@@ -662,23 +715,19 @@ void MacOsDeviceLister::USBDeviceAddedCallback(void *refcon, io_iterator_t it) {
         // We got the OS descriptor!
         char vendor_code = data[16];
         ret = DeviceRequest(dev, kUSBIn, kUSBVendor, kUSBDevice, vendor_code, 0, 4, 256, &data);
-        if (!ret || data.at(0) != 0x28)
+        if (!ret || data.size() < kOSFeatureDescriptorMinimumSize || data.at(0) != 0x28) {
           continue;
+        }
 
         if (QString::fromLatin1(data.data() + 0x12, 3) != "MTP"_L1) {
           // Not quite.
           continue;
         }
 
+        // The reply to this isn't checked, like in libmtp, since some MTP devices send an empty reply, or one without the ID.
         ret = DeviceRequest(dev, kUSBIn, kUSBVendor, kUSBDevice, vendor_code, 0, 5, 256, &data);
-        if (!ret || data.at(0) != 0x28) {
-          continue;
-        }
+        if (!ret) continue;
 
-        if (QString::fromLatin1(data.data() + 0x12, 3) != "MTP"_L1) {
-          // Not quite.
-          continue;
-        }
         // Hurray! We made it!
         me->FoundMTPDevice(mtp_device, serial);
       }
@@ -707,15 +756,13 @@ void MacOsDeviceLister::USBDeviceRemovedCallback(void *refcon, io_iterator_t it)
       NSNumber *vendor_id = reinterpret_cast<NSNumber*>(GetPropertyForDevice(object, CFSTR(kUSBVendorID)));
       NSNumber *product_id = reinterpret_cast<NSNumber*>(GetPropertyForDevice(object, CFSTR(kUSBProductID)));
 
-      const QString serial = GetSerialForMTPDevice(object);
-
       MTPDevice mtp_device;
       mtp_device.vendor = QString::fromUtf8([vendor UTF8String]);
       mtp_device.product = QString::fromUtf8([product UTF8String]);
       mtp_device.vendor_id = [vendor_id unsignedShortValue];
       mtp_device.product_id = [product_id unsignedShortValue];
 
-      me->RemovedMTPDevice(serial);
+      me->RemovedMTPDevice(GetSerialForMTPDevice(object, mtp_device));
 #endif // HAVE_MTP
 
     }
@@ -750,8 +797,8 @@ void MacOsDeviceLister::FoundMTPDevice(const MTPDevice &device, const QString &s
 
   // The capacity and free space are read without holding devices_mutex_, since libmtp is slow and has its own mutex.
   const QList<QUrl> urls = MakeDeviceUrls(serial);
-  const quint64 capacity = GetCapacity(urls[0]);
-  const quint64 free_space = GetFreeSpace(urls[0]);
+  const quint64 capacity = GetCapacity(urls[0]).value_or(0);
+  const quint64 free_space = GetFreeSpace(urls[0]).value_or(0);
 
   {
     QMutexLocker l(&devices_mutex_);
@@ -796,6 +843,17 @@ MacOsDeviceLister::MTPDevice MacOsDeviceLister::MTPDeviceForSerial(const QString
 
 }
 #endif  // HAVE_MTP
+
+// Devices were saved without the UUID of the volume by older versions.
+QString MacOsDeviceLister::OldUniqueId(const QString &id) const {
+
+  if (!id.startsWith("USB/"_L1)) return QString();
+
+  const qsizetype uuid_index = id.lastIndexOf(u'/');
+
+  return uuid_index > 3 ? id.left(uuid_index) : QString();
+
+}
 
 QString MacOsDeviceLister::MakeFriendlyName(const QString &serial) {
 
@@ -866,7 +924,7 @@ QList<QUrl> MacOsDeviceLister::MakeDeviceUrls(const QString &serial) {
   scoped_nsobject<NSURL> volume_path([[properties objectForKey:reinterpret_cast<NSString*>(kDADiskDescriptionVolumePathKey)] copy]);
 
   const QString path = QString::fromUtf8([[volume_path path] UTF8String]);
-  const QUrl ret = MakeUrlFromLocalPath(path);
+  const QUrl ret = MakeUrlFromLocalPath(path, IsIpod(path));
 
   return QList<QUrl>() << ret;
 
@@ -1011,44 +1069,104 @@ void MacOsDeviceLister::UnmountDeviceAsync(const QString &serial) {
     return;
   }
 
+  if (!DeviceUnmountStarted(serial)) return;
+
   const QString id = serial;
   CFRunLoopPerformBlock(run_loop, kCFRunLoopDefaultMode, ^{
-    UnmountDevice(id);
+    if (!UnmountDevice(id)) DeviceUnmountFinished(id);
   });
   CFRunLoopWakeUp(run_loop);
 
 }
 
-void MacOsDeviceLister::UnmountDevice(const QString &serial) {
+bool MacOsDeviceLister::UnmountDevice(const QString &serial) {
 
 #ifdef HAVE_MTP
-  if (IsMTPSerial(serial)) return;
+  if (IsMTPSerial(serial)) return false;
 #endif
 
   const QString bsd_name = BSDName(serial);
   if (bsd_name.isEmpty()) {
     qLog(Warning) << "Cannot unmount unknown device" << serial;
-    return;
+    return false;
   }
 
   ScopedCFTypeRef<DADiskRef> disk(DADiskCreateFromBSDName(kCFAllocatorDefault, loop_session_, bsd_name.toLatin1().constData()));
   if (!disk) {
     qLog(Warning) << "Cannot unmount" << serial << bsd_name;
-    return;
+    Q_EMIT DeviceUnmountFailed(serial, QString());
+    return false;
   }
 
-  DADiskUnmount(disk, kDADiskUnmountOptionDefault, &DiskUnmountCallback, this);
+  // All volumes of a CD must be unmounted to eject it, a CD with audio and data has more than one.
+  DADiskUnmount(disk, IsCDDevice(serial) ? kDADiskUnmountOptionWhole : kDADiskUnmountOptionDefault, &DiskUnmountCallback, new UnmountRequest{this, serial});
+
+  return true;
 
 }
 
+// A CD is listed until it's ejected, also when it isn't mounted.
+// The device can already be removed when this is called, since the unmount is noticed too, so the ID is taken from the request.
 void MacOsDeviceLister::DiskUnmountCallback(DADiskRef disk, DADissenterRef dissenter, void *context) {
 
-  if (dissenter) {
-    qLog(Warning) << "Another app blocked the unmount";
+  ScopedPtr<UnmountRequest> request(reinterpret_cast<UnmountRequest*>(context));
+  MacOsDeviceLister *me = request->lister;
+  const bool is_cd = me->IsCDDevice(QString::fromLatin1(DADiskGetBSDName(disk)));
+
+  if (dissenter && !(is_cd && DADissenterGetStatus(dissenter) == kDAReturnNotMounted)) {
+    me->UnmountFailed(request->id, dissenter);
+  }
+  else if (is_cd) {
+    DADiskEject(disk, kDADiskEjectOptionDefault, &DiskEjectCallback, request.release());
   }
   else {
-    DiskRemovedCallback(disk, context);
+    DiskRemovedCallback(disk, me);
+    me->DeviceUnmountFinished(request->id);
   }
+
+}
+
+void MacOsDeviceLister::DiskEjectCallback(DADiskRef disk, DADissenterRef dissenter, void *context) {
+
+  const ScopedPtr<UnmountRequest> request(reinterpret_cast<UnmountRequest*>(context));
+  MacOsDeviceLister *me = request->lister;
+
+  if (dissenter) {
+    me->UnmountFailed(request->id, dissenter);
+  }
+  else {
+    DiskRemovedCallback(disk, me);
+    me->DeviceUnmountFinished(request->id);
+  }
+
+}
+
+void MacOsDeviceLister::UnmountFailed(const QString &id, DADissenterRef dissenter) {
+
+  const QString error = QString::fromCFString(DADissenterGetStatusString(dissenter));
+  qLog(Warning) << "Could not unmount or eject" << id << error;
+
+  DeviceUnmountFinished(id);
+  Q_EMIT DeviceUnmountFailed(id, error);
+
+}
+
+// An MTP device only allows one connection at a time, so the free space can't be read by UpdateDeviceFreeSpace() while the device is open.
+void MacOsDeviceLister::SetDeviceFreeSpace(const QString &serial, const quint64 free_space) {
+
+#ifdef HAVE_MTP
+  if (IsMTPSerial(serial)) {
+    QMutexLocker l(&devices_mutex_);
+    QMap<QString, MTPDevice>::iterator it = mtp_devices_.find(serial);
+    if (it != mtp_devices_.end()) {
+      it->free_space = free_space;
+    }
+  }
+#else
+  Q_UNUSED(free_space)
+#endif
+
+  Q_EMIT DeviceChanged(serial);
 
 }
 
@@ -1063,11 +1181,11 @@ void MacOsDeviceLister::UpdateDeviceFreeSpace(const QString &serial) {
     }
     if (known_device) {
       const QList<QUrl> urls = MakeDeviceUrls(serial);
-      const quint64 free_space = GetFreeSpace(urls[0]);
+      const std::optional<quint64> free_space = GetFreeSpace(urls[0]);
       QMutexLocker l(&devices_mutex_);
       QMap<QString, MTPDevice>::iterator it = mtp_devices_.find(serial);
-      if (it != mtp_devices_.end()) {
-        it->free_space = free_space;
+      if (free_space && it != mtp_devices_.end()) {
+        it->free_space = *free_space;
       }
     }
   }

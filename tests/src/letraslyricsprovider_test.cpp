@@ -75,6 +75,9 @@ TEST(LetrasLyricsProviderTest, TitleMatchesOnlySameTrack) {
   EXPECT_FALSE(LetrasLyricsProvider::TitleMatches(u"Love?"_s, u"Love Story"_s));
   EXPECT_FALSE(LetrasLyricsProvider::TitleMatches(u"Time"_s, u"Time After Time"_s));
   EXPECT_FALSE(LetrasLyricsProvider::TitleMatches(u"Time"_s, u"Time After Time (Live)"_s));
+  // Without letters or digits, only the same title matches.
+  EXPECT_TRUE(LetrasLyricsProvider::TitleMatches(u"???"_s, u"???"_s));
+  EXPECT_FALSE(LetrasLyricsProvider::TitleMatches(u"???"_s, u"Time"_s));
 
 }
 

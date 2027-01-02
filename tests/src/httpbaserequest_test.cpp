@@ -30,8 +30,8 @@
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
-#include "core/httpbaserequest.h"
-#include "core/networkaccessmanager.h"
+#include "network/httpbaserequest.h"
+#include "network/networkaccessmanager.h"
 #include "redirectingserver.h"
 
 using namespace Qt::Literals::StringLiterals;

@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -612,7 +613,10 @@ class GstEnginePipelineTest {
     Q_UNUSED(playbin)
     GstEnginePipeline *pipeline = static_cast<GstEnginePipeline*>(data);
     if (!pipeline->HasNextUrl()) return;
-    for (int i = 0; i < 400 && pipeline->position() == 0; ++i) {
+    // The time is measured, since each sleep takes longer on some systems, like about 20 ms on OpenBSD.
+    QElapsedTimer timer;
+    timer.start();
+    while (pipeline->position() == 0 && timer.elapsed() < 2000) {
       QThread::msleep(5);
     }
     AboutToFinish(*pipeline);
@@ -3199,6 +3203,9 @@ namespace {
 // The last sample which was played by the audio sink of the test.
 std::atomic<int> g_last_played_sample = 0;
 
+// When the last sample passed to the audio sink of the test is played.
+std::chrono::steady_clock::time_point g_sink_end_time;
+
 gboolean TestAudioSinkOpen(GstAudioSink *sink) {
   Q_UNUSED(sink)
   return TRUE;
@@ -3210,11 +3217,15 @@ gboolean TestAudioSinkPrepare(GstAudioSink *sink, GstAudioRingBufferSpec *spec) 
   return TRUE;
 }
 
-// Plays the samples in real time.
+// Plays the samples in real time, a sleep which takes too long, like on macOS, makes the next one shorter, otherwise the audio is played too slowly.
 gint TestAudioSinkWrite(GstAudioSink *sink, gpointer data, guint length) {
   Q_UNUSED(sink)
   const guint frames = length / 2;
-  QThread::usleep(static_cast<unsigned long>(frames) * 1000000UL / 44100UL);
+  const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+  // Nothing was played for a while, like at the start.
+  if (now - g_sink_end_time > std::chrono::milliseconds(200)) g_sink_end_time = now;
+  g_sink_end_time += std::chrono::microseconds(static_cast<qint64>(frames) * 1000000LL / 44100LL);
+  std::this_thread::sleep_until(g_sink_end_time);
   g_last_played_sample = std::abs(static_cast<int>(static_cast<const gint16*>(data)[frames - 1]));
   return static_cast<gint>(length);
 }
@@ -3311,6 +3322,7 @@ TEST(GstEnginePipelineTest, ReplayGainOfPreviousTrackIsNotUsed) {
   };
 
   for (const QString &resource : {u":/audio/strawberry.flac"_s, u":/audio/strawberry.ogg"_s}) {
+    if (!HasGStreamerDecoder(resource.endsWith(".flac"_L1) ? "audio/x-flac" : "audio/x-vorbis")) continue;
     TemporaryResource res(resource);
     TemporaryResource res_track_gain(resource);
     TemporaryResource res_album_gain(resource);
@@ -3363,6 +3375,7 @@ TEST(GstEnginePipelineTest, ReplayGainOfPreviousTrackIsNotUsed) {
 TEST(GstEnginePipelineTest, SameFlacFileIsPlayedTwiceWithoutWrongTimestamps) {
 
   InitializeGStreamer();
+  if (!HasGStreamerDecoder("audio/x-flac")) GTEST_SKIP() << "No FLAC decoder";
 
   TemporaryResource res(u":/audio/strawberry.flac"_s);
   const QUrl url = QUrl::fromLocalFile(res.fileName());
@@ -3399,6 +3412,7 @@ TEST(GstEnginePipelineTest, SameFlacFileIsPlayedTwiceWithoutWrongTimestamps) {
 TEST(GstEnginePipelineTest, SeeksToPositionInMp3WithVariableBitrate) {
 
   InitializeGStreamer();
+  if (!HasGStreamerDecoder("audio/mpeg, mpegversion=(int)1, layer=(int)3")) GTEST_SKIP() << "No MP3 decoder";
 
   const TemporaryDataFile file(u"mp3"_s, CreateVariableBitrateMp3());
   const QUrl url = QUrl::fromLocalFile(file.fileName());

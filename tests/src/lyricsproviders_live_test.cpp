@@ -39,7 +39,7 @@
 
 #include "test_utils.h"
 
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "lyrics/lyricsprovider.h"
 #include "lyrics/lyricssearchrequest.h"
 #include "lyrics/lyricssearchresult.h"

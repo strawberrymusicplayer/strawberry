@@ -50,11 +50,12 @@
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
 #include "core/database.h"
-#include "core/scopedtransaction.h"
+#include "core/scopedsqltransaction.h"
 #include "core/song.h"
 #include "utilities/fileutils.h"
 
 #include "collectiondirectory.h"
+#include "collectionsubdirectory.h"
 #include "collectionbackend.h"
 #include "collectionquery.h"
 #include "collectiontask.h"
@@ -204,7 +205,7 @@ bool CollectionBackend::ChangeDirPath(const int id, const QString &old_path, con
 
   QMutexLocker l(db_->Mutex());
   QSqlDatabase db(db_->Connect());
-  ScopedTransaction t(&db);
+  ScopedSqlTransaction t(&db);
   if (!t.started()) return false;
 
   // Do the dirs table
@@ -459,7 +460,7 @@ void CollectionBackend::RemoveDirectory(const CollectionDirectory &dir) {
   }
 
   // The songs are deleted in the same transaction as the directory, otherwise the songs are lost when the directory can't be removed, or kept without a directory when the songs can't be deleted.
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!transaction.started()) return;
 
   // Remove songs first
@@ -630,7 +631,7 @@ void CollectionBackend::AddOrUpdateSubdirs(const CollectionSubdirectoryList &sub
   // Subdirectories are usually added in batches from the same directory, so remember the directory paths, the path is null when the directory doesn't exist.
   QHash<int, QString> directory_paths;
 
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!transaction.started()) return;
   for (const CollectionSubdirectory &subdir : subdirs) {
 
@@ -681,7 +682,7 @@ void CollectionBackend::DeleteSubdirs(const CollectionSubdirectoryList &subdirs)
   SqlQuery q(db);
   q.prepare(QStringLiteral("DELETE FROM %1 WHERE directory_id = :id AND path = :path").arg(subdirs_table_));
 
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!transaction.started()) return;
   for (const CollectionSubdirectory &subdir : subdirs) {
     q.BindValue(u":id"_s, subdir.directory_id);
@@ -748,7 +749,7 @@ void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QH
   QSqlDatabase db(db_->Connect());
 
   CollectionTask task(task_manager_, tr("Updating %1 database.").arg(Song::TextForSource(source_)));
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!transaction.started()) return;
 
   SongList added_songs;
@@ -1123,7 +1124,7 @@ void CollectionBackend::UpdateSongsBySongID(const SongMap &new_songs, const bool
   QSqlDatabase db(db_->Connect());
 
   CollectionTask task(task_manager_, tr("Updating %1 database.").arg(Song::TextForSource(source_)));
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!transaction.started()) return;
 
   SongList added_songs;
@@ -1230,7 +1231,7 @@ void CollectionBackend::UpdateMTimesOnly(const SongList &songs) {
   SqlQuery q(db);
   q.prepare(QStringLiteral("UPDATE %1 SET mtime = :mtime WHERE ROWID = :id AND url IN (:url1, :url2, :url3, :url4)").arg(songs_table_));
 
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!transaction.started()) return;
   for (const Song &song : songs) {
     q.BindValue(u":mtime"_s, song.mtime());
@@ -1278,7 +1279,7 @@ void CollectionBackend::DeleteSongsInternal(const SongList &songs, const bool on
   }
 
   SongList deleted_songs;
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!transaction.started()) return;
   for (const Song &song : songs) {
     q.BindValue(u":id"_s, song.id());
@@ -1360,7 +1361,7 @@ void CollectionBackend::MarkSongsUnavailable(const SongList &songs, const bool u
 
   const qint64 lastseen = QDateTime::currentSecsSinceEpoch();
   SongList changed_songs;
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!transaction.started()) return;
   for (const Song &song : songs) {
     query.BindValue(u":id"_s, song.id());
@@ -1918,7 +1919,7 @@ void CollectionBackend::CompilationsNeedUpdating() {
   // Now mark the songs that we think are in compilations
   SongList changed_songs;
 
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!transaction.started()) return;
 
   QMap<std::pair<QString, QString>, CompilationInfo>::const_iterator it = compilation_info.constBegin();
@@ -1985,13 +1986,14 @@ bool CollectionBackend::UpdateCompilations(const QSqlDatabase &db, SongList &cha
 
 }
 
+// The cover of each album is the cover of its first song, a cover in the cache is also used when it's not in the database, like for the songs, otherwise the album is listed without a cover, and fetching the missing covers replaces the cover in the cache.
 CollectionBackend::AlbumList CollectionBackend::GetAlbums(const QString &artist, const bool compilation_required) {
 
   QMutexLocker l(db_->Mutex());
   QSqlDatabase db(db_->Connect());
 
   CollectionQuery query(db, songs_table_);
-  query.SetColumnSpec(u"url, filetype, cue_path, effective_albumartist, album, compilation_effective, art_embedded, art_automatic, art_manual, art_unset, disc"_s);
+  query.SetColumnSpec(u"url, filetype, cue_path, effective_albumartist, album, compilation_effective, art_embedded, art_automatic, art_manual, art_unset, disc, artist, albumartist"_s);
   query.SetOrderBy(u"effective_albumartist, album, url"_s);
 
   if (compilation_required) {
@@ -2018,8 +2020,8 @@ CollectionBackend::AlbumList CollectionBackend::GetAlbums(const QString &artist,
     const QString filetype = Song::TextForFiletype(album_info.filetype);
     album_info.cue_path = query.Value(2).toString();
 
-    const bool is_compilation = query.Value(5).toBool();
-    if (!is_compilation) {
+    album_info.compilation = query.Value(5).toBool();
+    if (!album_info.compilation) {
       album_info.album_artist = query.Value(3).toString();
     }
 
@@ -2057,6 +2059,17 @@ CollectionBackend::AlbumList CollectionBackend::GetAlbums(const QString &artist,
     }
     else {
       album_info.urls << url;
+      Song song(source_);
+      song.set_artist(query.Value(11).toString());
+      song.set_albumartist(query.Value(12).toString());
+      song.set_album(album_info.album);
+      song.set_disc(album_info.disc);
+      song.set_compilation(album_info.compilation);
+      song.set_art_embedded(album_info.art_embedded);
+      song.set_art_manual(album_info.art_manual);
+      song.InitArtManual();
+      album_info.art_manual = song.art_manual();
+      album_info.cover_albumartist = song.cover_albumartist();
       albums.insert(key, album_info);
     }
 
@@ -2073,7 +2086,7 @@ QString CollectionBackend::AlbumWhereClause(const QString &effective_albumartist
     return QLatin1String(CollectionQuery::kNoAlbumArtistWhereClause) + " AND album = :album AND "_L1 + CollectionQuery::DiscWhereClause(disc);
   }
 
-  return "effective_albumartist = :effective_albumartist AND album = :album AND "_L1 + CollectionQuery::DiscWhereClause(disc);
+  return "effective_albumartist = :effective_albumartist AND "_L1 + QLatin1String(CollectionQuery::kNotCompilationWhereClause) + " AND album = :album AND "_L1 + CollectionQuery::DiscWhereClause(disc);
 
 }
 
@@ -2113,8 +2126,9 @@ void CollectionBackend::UpdateEmbeddedAlbumArt(const QString &effective_albumart
   {
     SqlQuery q(db);
     // Removing the embedded cover keeps art_unset, since deleting and unsetting a cover removes the embedded cover after the cover is unset.
+    // A new embedded cover replaces the manual cover, which would otherwise still be shown.
     if (art_embedded) {
-      q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = :art_embedded, art_unset = 0 WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist, disc)));
+      q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = :art_embedded, art_manual = '', art_unset = 0 WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist, disc)));
     }
     else {
       q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = :art_embedded WHERE %2 AND unavailable = 0").arg(songs_table_, AlbumWhereClause(effective_albumartist, disc)));
@@ -2161,15 +2175,15 @@ void CollectionBackend::UpdateEmbeddedAlbumArtByUrls(const QList<QUrl> &urls, co
 
   {
     SqlQuery q(db);
-    // Removing the embedded cover keeps art_unset, like in UpdateEmbeddedAlbumArt().
+    // Removing the embedded cover keeps art_unset, and a new embedded cover replaces the manual cover, like in UpdateEmbeddedAlbumArt().
     if (art_embedded) {
-      q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = 1, art_unset = 0 WHERE ROWID = :id").arg(songs_table_));
+      q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = 1, art_manual = '', art_unset = 0 WHERE ROWID = :id").arg(songs_table_));
     }
     else {
       q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = 0 WHERE ROWID = :id").arg(songs_table_));
     }
 
-    ScopedTransaction transaction(&db);
+    ScopedSqlTransaction transaction(&db);
     if (!transaction.started()) return;
     for (const Song &song : std::as_const(songs)) {
       q.BindValue(u":id"_s, song.id());
@@ -2185,6 +2199,7 @@ void CollectionBackend::UpdateEmbeddedAlbumArtByUrls(const QList<QUrl> &urls, co
   for (Song &song : songs) {
     song.set_art_embedded(art_embedded);
     if (art_embedded) {
+      song.clear_art_manual();
       song.set_art_unset(false);
     }
   }
@@ -2341,7 +2356,7 @@ void CollectionBackend::ClearDeletedAlbumArt(const QString &effective_albumartis
     SqlQuery q(db);
     q.prepare(QStringLiteral("UPDATE %1 SET art_embedded = :art_embedded, art_automatic = :art_automatic, art_manual = :art_manual, art_unset = :art_unset WHERE ROWID = :id").arg(songs_table_));
 
-    ScopedTransaction transaction(&db);
+    ScopedSqlTransaction transaction(&db);
     if (!transaction.started()) return;
     for (const Song &song : std::as_const(songs)) {
       q.BindBoolValue(u":art_embedded"_s, song.art_embedded());
@@ -2408,7 +2423,7 @@ void CollectionBackend::ForceCompilation(const QString &album, const QStringList
 
   if (song_ids.isEmpty()) return;
 
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!transaction.started()) return;
   for (const QString &song_id : std::as_const(song_ids)) {
     SqlQuery q(db);
@@ -2536,7 +2551,7 @@ void CollectionBackend::DeleteAll() {
   {
     QMutexLocker l(db_->Mutex());
     QSqlDatabase db(db_->Connect());
-    ScopedTransaction t(&db);
+    ScopedSqlTransaction t(&db);
     if (!t.started()) return;
 
     {
@@ -2628,7 +2643,7 @@ void CollectionBackend::UpdateLastPlayed(const QString &artist, const QString &a
 
   QSqlDatabase db(db_->Connect());
 
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!transaction.started()) return;
 
   QStringList updated_ids;
@@ -2668,7 +2683,7 @@ void CollectionBackend::UpdatePlayCount(const QString &artist, const QString &ti
 
   QSqlDatabase db(db_->Connect());
 
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!transaction.started()) return;
 
   // Only update and emit the songs that don't have the playcount already, so their tags are not saved again for nothing.
@@ -2752,7 +2767,7 @@ void CollectionBackend::UpdateSongsLyrics(const SongList &lyrics_songs, const So
 
   // Only update the columns of the changed lyrics, so other changes to the songs since they were loaded, like the playcount or the other lyrics, are not overwritten.
   // One transaction for all songs, instead of one for each song.
-  ScopedTransaction transaction(&db);
+  ScopedSqlTransaction transaction(&db);
   if (!transaction.started()) return;
 
   QStringList song_ids;

@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2023, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,6 +21,7 @@
 #define ALBUMCOVERLOADEROPTIONS_H
 
 #include <QList>
+#include <QStringList>
 #include <QImage>
 #include <QSize>
 
@@ -51,6 +52,7 @@ class AlbumCoverLoaderOptions {
   Types types;
   QString default_cover;
 
+  static QStringList DefaultTypes();
   static Types LoadTypes();
 };
 

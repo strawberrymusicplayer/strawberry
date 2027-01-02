@@ -20,7 +20,7 @@
 #ifndef COLLECTIONITEM_H
 #define COLLECTIONITEM_H
 
-#include "core/simpletreeitem.h"
+#include "models/simpletreeitem.h"
 #include "core/song.h"
 
 class CollectionItem : public SimpleTreeItem<CollectionItem> {

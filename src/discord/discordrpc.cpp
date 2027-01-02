@@ -39,6 +39,7 @@
 #include <QSet>
 #include <QtEndian>
 
+#include "core/logging.h"
 #include "discordrpc.h"
 #include "discordpresence.h"
 
@@ -47,12 +48,17 @@ using namespace Qt::StringLiterals;
 namespace {
 constexpr int kReconnectMinDelayMs = 500;
 constexpr int kReconnectMaxDelayMs = 60000;
+constexpr int kHandshakeTimeoutMs = 10000;
 constexpr int kRpcVersion = 1;
 constexpr size_t kMaxFrameSize = 64 * 1024;
 
 // Discord rejects the whole activity when a text is shorter or longer than this, the length is counted in UTF-16 code units, like the length of a QString.
 constexpr qsizetype kActivityTextMinLength = 2;
 constexpr qsizetype kActivityTextMaxLength = 128;
+
+#ifndef Q_OS_WIN32
+constexpr const char *kSandboxDirectories[] = { "app/com.discordapp.Discord", "snap.discord" };
+#endif
 }  // namespace
 
 DiscordRPC::DiscordRPC(const QString &application_id, QObject *parent)
@@ -60,6 +66,7 @@ DiscordRPC::DiscordRPC(const QString &application_id, QObject *parent)
       application_id_(application_id),
       socket_(new QLocalSocket(this)),
       reconnect_timer_(new QTimer(this)),
+      handshake_timer_(new QTimer(this)),
       state_(State::Disconnected),
       nonce_(1),
       reconnect_delay_(kReconnectMinDelayMs),
@@ -74,6 +81,10 @@ DiscordRPC::DiscordRPC(const QString &application_id, QObject *parent)
 
   reconnect_timer_->setSingleShot(true);
   QObject::connect(reconnect_timer_, &QTimer::timeout, this, &DiscordRPC::OnReconnectTimer);
+
+  handshake_timer_->setSingleShot(true);
+  handshake_timer_->setInterval(kHandshakeTimeoutMs);
+  QObject::connect(handshake_timer_, &QTimer::timeout, this, &DiscordRPC::OnHandshakeTimeout);
 
 }
 
@@ -96,6 +107,7 @@ void DiscordRPC::Shutdown() {
 
   shutting_down_ = true;
   reconnect_timer_->stop();
+  handshake_timer_->stop();
   if (socket_->state() != QLocalSocket::UnconnectedState) {
     socket_->disconnectFromServer();
   }
@@ -130,6 +142,10 @@ void DiscordRPC::ConnectToDiscord() {
   if (!xdg_runtime.isEmpty() && !seen_paths.contains(xdg_runtime)) {
     temp_paths << xdg_runtime;
     seen_paths.insert(xdg_runtime);
+    // Discord installed as a Flatpak or Snap has its own directory there.
+    for (const char *sandbox_directory : kSandboxDirectories) {
+      temp_paths << xdg_runtime + u'/' + QLatin1String(sandbox_directory);
+    }
   }
 
   const QString tmpdir = qEnvironmentVariable("TMPDIR");
@@ -169,6 +185,11 @@ void DiscordRPC::ConnectToDiscord() {
 
 void DiscordRPC::TryNextConnection() {
 
+  // Abort any previous connection attempt to reset socket state
+  if (socket_->state() != QLocalSocket::UnconnectedState) {
+    socket_->abort();
+  }
+
   // If we've exhausted all paths, connection failed
   if (current_connection_index_ >= connection_paths_.size()) {
     state_ = State::Disconnected;
@@ -176,16 +197,24 @@ void DiscordRPC::TryNextConnection() {
     return;
   }
 
-  // Abort any previous connection attempt to reset socket state
-  if (socket_->state() != QLocalSocket::UnconnectedState) {
-    socket_->abort();
-  }
-
   // Try connecting to the next path
   const QString &path = connection_paths_.at(current_connection_index_);
   ++current_connection_index_;
   ++connection_attempt_;
   socket_->connectToServer(path);
+
+}
+
+// The next path is tried after the error or disconnect was handled by QLocalSocket, it closes the socket after emitting the error, which would close the connection to the next path, when it's connected right away.
+// This also doesn't recurse through all paths, when connecting fails right away for each.
+void DiscordRPC::TryNextConnectionLater() {
+
+  const quint64 connection_attempt = connection_attempt_;
+  QMetaObject::invokeMethod(this, [this, connection_attempt]() {
+    if (state_ == State::Connecting && connection_attempt == connection_attempt_) {
+      TryNextConnection();
+    }
+  }, Qt::QueuedConnection);
 
 }
 
@@ -197,15 +226,39 @@ void DiscordRPC::OnConnected() {
   }
 
   state_ = State::SentHandshake;
-  reconnect_delay_ = kReconnectMinDelayMs;  // Reset reconnect delay after socket connection
+  handshake_timer_->start();
   SendHandshake();
+
+}
+
+// Discord can hang, or another program can listen on the path, then the next path is tried, and it's connected again later when there are no more paths.
+void DiscordRPC::OnHandshakeTimeout() {
+
+  if (state_ != State::SentHandshake) return;
+
+  qLog(Warning) << "Discord didn't answer the handshake on" << socket_->fullServerName();
+
+  state_ = State::Connecting;
+  TryNextConnection();
 
 }
 
 void DiscordRPC::OnDisconnected() {
 
-  state_ = State::Disconnected;
+  handshake_timer_->stop();
   read_buffer_.clear();
+
+  // The connection was aborted to try the next path.
+  if (state_ == State::Connecting) return;
+
+  // The handshake was rejected, Discord can still accept it on another path, like when another program listens on this path.
+  if (state_ == State::SentHandshake && !shutting_down_) {
+    state_ = State::Connecting;
+    TryNextConnectionLater();
+    return;
+  }
+
+  state_ = State::Disconnected;
 
   // Only schedule reconnect if we're not intentionally shutting down
   if (!shutting_down_) {
@@ -220,14 +273,7 @@ void DiscordRPC::OnError(QLocalSocket::LocalSocketError error) {
 
   // During connection phase, try the next path on error
   if (state_ == State::Connecting) {
-    // The next path is tried after the error was handled by QLocalSocket, it closes the socket after emitting the error, which would close the connection to the next path, when it's connected right away.
-    // This also doesn't recurse through all paths, when connecting fails right away for each.
-    const quint64 connection_attempt = connection_attempt_;
-    QMetaObject::invokeMethod(this, [this, connection_attempt]() {
-      if (state_ == State::Connecting && connection_attempt == connection_attempt_) {
-        TryNextConnection();
-      }
-    }, Qt::QueuedConnection);
+    TryNextConnectionLater();
   }
   // For other states, error handling is done in OnDisconnected
 
@@ -337,6 +383,7 @@ void DiscordRPC::ProcessIncomingData() {
         HandleMessage(message_data);
         break;
       case Opcode::Close:
+        LogCloseMessage(message_data);
         socket_->disconnectFromServer();
         break;
       case Opcode::Ping: {
@@ -364,6 +411,16 @@ void DiscordRPC::ProcessIncomingData() {
 
 }
 
+// Discord closes the connection with a code and a message, like when it rejects the handshake.
+void DiscordRPC::LogCloseMessage(const QByteArray &data) {
+
+  const QJsonObject obj = QJsonDocument::fromJson(data).object();
+  qLog(Warning) << "Discord closed the connection:" << obj.value("message"_L1).toString() << "code" << obj.value("code"_L1).toInt();
+
+}
+
+// Discord answers a presence it rejects with an error, the connection is kept, so the next presence can be accepted.
+// The reconnect delay is only reset when Discord accepted the handshake, otherwise it would be reconnected right away each time when it's rejected.
 void DiscordRPC::HandleMessage(const QByteArray &data) {
 
   QJsonParseError error;
@@ -374,14 +431,21 @@ void DiscordRPC::HandleMessage(const QByteArray &data) {
   }
 
   const QJsonObject obj = doc.object();
+  const QString cmd = obj.value("cmd"_L1).toString();
+  const QString evt = obj.value("evt"_L1).toString();
+
+  if (evt == "ERROR"_L1) {
+    const QJsonObject error_data = obj.value("data"_L1).toObject();
+    qLog(Warning) << "Discord returned an error for" << cmd << error_data.value("message"_L1).toString() << "code" << error_data.value("code"_L1).toInt();
+    return;
+  }
 
   if (state_ == State::SentHandshake) {
     // Check for READY event
-    QString cmd = obj.value("cmd"_L1).toString();
-    QString evt = obj.value("evt"_L1).toString();
-
     if (cmd == "DISPATCH"_L1 && evt == "READY"_L1) {
       state_ = State::Connected;
+      handshake_timer_->stop();
+      reconnect_delay_ = kReconnectMinDelayMs;
       Q_EMIT Ready();
     }
   }

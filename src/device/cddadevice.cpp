@@ -29,10 +29,13 @@
 #include <cdio/mmc_ll_cmds.h>
 
 #include <chrono>
+#include <utility>
 
 #include <QString>
 #include <QUrl>
 #include <QTimer>
+#include <QFutureWatcher>
+#include <QtConcurrentRun>
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
@@ -62,19 +65,28 @@ CDDADevice::CDDADevice(const QUrl &url,
       cdda_song_loader_(url),
       cdio_(nullptr),
       media_state_(MediaState::Unknown),
-      timer_disc_changed_(new QTimer(this)) {
+      timer_disc_changed_(new QTimer(this)),
+      drive_state_watcher_(new QFutureWatcher<DriveState>(this)),
+      reading_drive_state_(false),
+      connecting_(false),
+      closing_(false),
+      ignore_media_changed_(false) {
 
   timer_disc_changed_->setInterval(1s);
 
   QObject::connect(&cdda_song_loader_, &CDDASongLoader::SongsLoaded, this, &CDDADevice::SongsLoaded);
   QObject::connect(&cdda_song_loader_, &CDDASongLoader::SongsUpdated, this, &CDDADevice::SongsLoaded);
+  QObject::connect(&cdda_song_loader_, &CDDASongLoader::LoadError, this, &CDDADevice::SongLoadingError);
   QObject::connect(&cdda_song_loader_, &CDDASongLoader::LoadingFinished, this, &CDDADevice::SongLoadingFinished);
   QObject::connect(this, &CDDADevice::SongsDiscovered, collection_model_, &CollectionModel::AddReAddOrUpdate);
   QObject::connect(timer_disc_changed_, &QTimer::timeout, this, &CDDADevice::CheckDiscChanged);
+  QObject::connect(drive_state_watcher_, &QFutureWatcher<DriveState>::finished, this, &CDDADevice::DriveStateRead);
 
 }
 
 CDDADevice::~CDDADevice() {
+
+  drive_state_watcher_->waitForFinished();
 
   if (cdio_) {
     cdio_destroy(cdio_);
@@ -83,20 +95,25 @@ CDDADevice::~CDDADevice() {
 
 }
 
-bool CDDADevice::Init() {
+// The drive is opened in ConnectAsync().
+bool CDDADevice::Init() { return true; }
 
-  if (!cdio_) {
-    cdio_ = cdio_open(Utilities::CDDADeviceFromUrlPath(url_.path()).toLocal8Bit().constData(), DRIVER_DEVICE);
-    if (!cdio_) return false;
+void CDDADevice::ConnectAsync() {
+
+  connecting_ = true;
+  ReadDriveStateAsync();
+
+}
+
+// The drive can't be ejected while it's open, so when it's still read, the device is closed when that is finished.
+void CDDADevice::Close() {
+
+  closing_ = true;
+  WatchForDiscChanges(false);
+
+  if (!reading_drive_state_) {
+    ConnectedDevice::Close();
   }
-
-  media_state_ = GetMediaState();
-
-  LoadSongs();
-
-  WatchForDiscChanges(true);
-
-  return true;
 
 }
 
@@ -134,24 +151,99 @@ CDDADevice::MediaState CDDADevice::GetMediaState() const {
 
 }
 
+// The drive can take seconds to answer, for example while it's spinning up, so it's only used in the thread pool, by one thread at a time.
+CDDADevice::DriveState CDDADevice::ReadDriveState() {
+
+  if (!cdio_) {
+    cdio_ = cdio_open(Utilities::CDDADeviceFromUrlPath(url_.path()).toLocal8Bit().constData(), DRIVER_DEVICE);
+  }
+
+  DriveState drive_state;
+  if (!cdio_) return drive_state;
+
+  drive_state.opened = true;
+  drive_state.media_changed = cdio_get_media_changed(cdio_) == 1;
+  drive_state.media_state = GetMediaState();
+
+  return drive_state;
+
+}
+
+void CDDADevice::ReadDriveStateAsync() {
+
+  if (reading_drive_state_) return;
+
+  reading_drive_state_ = true;
+  drive_state_watcher_->setFuture(QtConcurrent::run(&CDDADevice::ReadDriveState, this));
+
+}
+
 void CDDADevice::CheckDiscChanged() {
 
-  if (!cdio_ || cdda_song_loader_.IsActive()) return;
+  if (closing_ || cdda_song_loader_.IsActive()) return;
 
-  bool disc_changed = cdio_get_media_changed(cdio_) == 1;
+  ReadDriveStateAsync();
 
-  const MediaState media_state = GetMediaState();
-  if (media_state != MediaState::Unknown) {
-    // Also treat the first known state as a change, in case the media state could not be determined when the device was initialized.
-    if (media_state != media_state_) {
+}
+
+void CDDADevice::DriveOpened(const DriveState &drive_state) {
+
+  if (!drive_state.opened) {
+    qLog(Error) << "Could not open CD drive" << url_;
+    Q_EMIT DeviceConnectFinished(unique_id_, false);
+    return;
+  }
+
+  media_state_ = drive_state.media_state;
+
+  LoadSongs();
+
+  WatchForDiscChanges(true);
+
+  Q_EMIT DeviceConnectFinished(unique_id_, true);
+
+}
+
+void CDDADevice::DriveStateRead() {
+
+  reading_drive_state_ = false;
+  const DriveState drive_state = drive_state_watcher_->result();
+
+  if (closing_) {
+    ConnectedDevice::Close();
+    return;
+  }
+
+  if (connecting_) {
+    connecting_ = false;
+    DriveOpened(drive_state);
+    return;
+  }
+
+  // An empty drive is not an error, the songs are loaded when a disc is inserted.
+  const QString loading_error = std::exchange(loading_error_, QString());
+  if (!loading_error.isEmpty() && drive_state.media_state != MediaState::NoMedia) {
+    Q_EMIT Error(tr("Could not read the CD: %1").arg(loading_error));
+  }
+
+  if (!drive_state.opened || cdda_song_loader_.IsActive()) return;
+
+  bool disc_changed = drive_state.media_changed && !ignore_media_changed_;
+  ignore_media_changed_ = false;
+
+  if (drive_state.media_state != MediaState::Unknown) {
+    // Also treat the first known state as a change, in case the media state could not be determined when the device was connected.
+    if (drive_state.media_state != media_state_) {
       disc_changed = true;
     }
-    media_state_ = media_state;
+    media_state_ = drive_state.media_state;
   }
 
   if (!disc_changed) return;
 
-  if (media_state == MediaState::NoMedia) {
+  cdda_song_loader_.CancelLoadingTags();
+
+  if (drive_state.media_state == MediaState::NoMedia) {
     qLog(Debug) << "CD removed, clearing songs";
     SongsLoaded();
     return;
@@ -170,17 +262,31 @@ void CDDADevice::LoadSongs() {
 
 }
 
+// The drive reports a disc which was just loaded as changed, that is ignored, otherwise it would be loaded again.
 void CDDADevice::SongsLoaded(const SongList &songs) {
 
   collection_model_->Reset();
   Q_EMIT SongsDiscovered(songs);
   song_count_ = songs.size();
-  (void)cdio_get_media_changed(cdio_);
+  ignore_media_changed_ = true;
+
+}
+
+// The error is only shown when the disc could not be read, not when the tags could not be loaded from MusicBrainz, since the songs can be played without them.
+// It's shown in DriveStateRead(), when it's known that there is a disc in the drive.
+void CDDADevice::SongLoadingError(const QString &error) {
+
+  ignore_media_changed_ = true;
+
+  if (song_count_ > 0 || closing_) return;
+
+  loading_error_ = error;
+  ReadDriveStateAsync();
 
 }
 
 void CDDADevice::SongLoadingFinished() {
 
-  WatchForDiscChanges(true);
+  if (!closing_) WatchForDiscChanges(true);
 
 }

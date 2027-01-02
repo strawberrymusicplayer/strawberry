@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -43,8 +43,6 @@ class StreamingSettingsPage : public SettingsPage {
 
   SharedPtr<StreamingService> streaming_service() const;
   bool service_running() const;
-
-  QLabel *service_note() const { return service_note_; }
 
  protected:
   template<typename T>

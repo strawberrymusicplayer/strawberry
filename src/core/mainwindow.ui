@@ -690,7 +690,7 @@
   </action>
   <action name="action_console">
    <property name="text">
-    <string>C&amp;onsole</string>
+    <string>SQL C&amp;onsole</string>
    </property>
   </action>
   <action name="action_shuffle_mode">

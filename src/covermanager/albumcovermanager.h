@@ -32,6 +32,7 @@
 #include <QListWidgetItem>
 #include <QMap>
 #include <QHash>
+#include <QMultiHash>
 #include <QMultiMap>
 #include <QQueue>
 #include <QString>
@@ -96,6 +97,7 @@ class AlbumCoverManager : public QMainWindow {
 
   void Reset();
   void Init();
+  void ReloadSettings();
 
   void Exit();
 
@@ -131,7 +133,9 @@ class AlbumCoverManager : public QMainWindow {
     Role_CuePath,
     Role_ImageData,
     Role_Image,
-    Role_CoverLoaded
+    Role_CoverLoaded,
+    Role_CoverAlbumArtist,
+    Role_Compilation
   };
 
   enum class HideCovers {
@@ -143,19 +147,27 @@ class AlbumCoverManager : public QMainWindow {
   void LoadGeometry();
   void SaveSettings();
 
+  bool ConfirmStop(const QString &text);
+  void ListAlbums(QListWidgetItem *current);
+
   QString InitialPathForOpenCoverDialog(const QString &path_automatic, const QString &first_file_name) const;
 
+  QList<QListWidgetItem*> SelectedAlbumItems() const;
+  QModelIndexList SelectedAlbumIndexes() const;
   Song GetSingleSelectionAsSong();
   Song GetFirstSelectedAsSong();
 
   Song AlbumItemAsSong(QListWidgetItem *list_widget_item) { return AlbumItemAsSong(static_cast<AlbumItem*>(list_widget_item)); }
   static Song AlbumItemAsSong(AlbumItem *album_item);
 
+  void UpdateAlbumArt(const SongList &songs, const bool reload);
+  static bool SetAlbumArt(AlbumItem *album_item, const Song &song);
   void QueueAlbumCoverLoad(AlbumItem *album_item);
   void LoadAlbumCoverAsync(AlbumItem *album_item);
   void CancelAlbumCoverLoading(AlbumItem *album_item);
 
-  void StartFetching();
+  void FetchCovers(const QList<AlbumItem*> &album_items, const bool batch);
+  void CancelFetching(const QList<AlbumItem*> &album_items);
   void UpdateStatusText();
   bool ShouldHide(const AlbumItem &album_item, const QString &filter, const HideCovers hide_covers) const;
   void SaveAndSetCover(AlbumItem *album_item, const AlbumCoverImageResult &result);
@@ -166,6 +178,7 @@ class AlbumCoverManager : public QMainWindow {
   SongMimeData *GetMimeDataForAlbums(const QModelIndexList &indexes) const;
 
   bool ItemHasCover(const AlbumItem &album_item) const;
+  static QString AlbumKey(const AlbumItem *album_item);
   QList<AlbumItem*> ItemsOfSameAlbum(AlbumItem *album_item) const;
   bool SaveEmbeddedCover(const AlbumItem *album_item) const;
   void StopUsingEmbeddedCover(AlbumItem *album_item, Song &song);
@@ -176,7 +189,10 @@ class AlbumCoverManager : public QMainWindow {
 
  private Q_SLOTS:
   void ArtistChanged(QListWidgetItem *current);
+  void ConfirmArtistChange();
   void LoadAlbumCovers();
+  void CollectionAlbumArtChanged(const SongList &songs);
+  void CollectionSongsChanged(const SongList &songs);
   void AlbumCoverLoaded(const quint64 id, const AlbumCoverLoaderResult &result);
   void UpdateFilter();
   void FetchAlbumCovers();
@@ -226,11 +242,13 @@ class AlbumCoverManager : public QMainWindow {
   QAction *filter_with_covers_;
   QAction *filter_without_covers_;
 
+  QMultiHash<QString, AlbumItem*> album_items_;
+
   QQueue<AlbumItem*> cover_loading_pending_;
   QMap<quint64, AlbumItem*> cover_loading_tasks_;
 
   AlbumCoverFetcher *cover_fetcher_;
-  QMap<quint64, AlbumItem*> cover_fetching_tasks_;
+  QMap<quint64, QList<AlbumItem*>> cover_fetching_tasks_;
   CoverSearchStatistics fetch_statistics_;
 
   AlbumCoverExport *cover_export_;
@@ -257,9 +275,10 @@ class AlbumCoverManager : public QMainWindow {
     QList<QUrl> saved_urls;
   };
   QHash<quint64, CoverSave> cover_saves_;
-  quint64 next_cover_save_id_;
 
   QListWidgetItem *all_artists_;
+  QListWidgetItem *listed_artist_;
+  bool artist_change_pending_;
 
   AlbumCoverLoaderOptions::Types cover_types_;
 };

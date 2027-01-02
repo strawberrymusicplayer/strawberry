@@ -27,7 +27,7 @@
 #include <QJsonParseError>
 #include <QJsonValue>
 
-#include "core/enginemetadata.h"
+#include "enginemetadata.h"
 #include "streammetadataparser.h"
 
 using namespace Qt::Literals::StringLiterals;

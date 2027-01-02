@@ -1469,17 +1469,6 @@ If there are no matches then it will use the largest image in the directory.</so
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Консоль</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Виконати</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -2218,8 +2207,8 @@ If there are no matches then it will use the largest image in the directory.</so
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation type="unfinished">on </translation>
+      <source>on %1</source>
+      <translation type="unfinished">on %1</translation>
     </message>
   </context>
   <context>
@@ -3124,7 +3113,7 @@ If there are no matches then it will use the largest image in the directory.</so
       <translation>Використовувати сполучення клавіш KGlobalAccel, якщо можливо</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
       <translation>Не рекомендується використовувати сполучення клавіш X11, оскільки клавіатура може перестати реагувати на натискання! Скорочення краще використовувати через MPRIS2 або KGlobalAccel.</translation>
     </message>
   </context>
@@ -3566,8 +3555,8 @@ If there are no matches then it will use the largest image in the directory.</so
       <translation>&amp;Менеджер обкладинок</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>&amp;Консоль</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>&amp;Консоль SQL</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -6088,6 +6077,17 @@ Are you sure you want to continue?</source>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Призупинити</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Відтворити</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -6110,16 +6110,8 @@ Are you sure you want to continue?</source>
       <translation>Перемістити вниз</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Вгору</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Перемістити вгору</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Вниз</translation>
     </message>
     <message>
       <source>Remove</source>
@@ -7127,6 +7119,17 @@ Are you sure you want to continue?</source>
     </message>
   </context>
   <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Консоль</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Виконати</translation>
+    </message>
+  </context>
+  <context>
     <name>StreamingCollectionView</name>
     <message>
       <source>The streaming collection is empty!</source>
@@ -7413,14 +7416,10 @@ Are you sure you want to continue?</source>
     </message>
   </context>
   <context>
-    <name>SystemTrayIcon</name>
+    <name>SystemTrayIconUtils</name>
     <message>
-      <source>Pause</source>
-      <translation>Призупинити</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Відтворити</translation>
+      <source>Now Playing</source>
+      <translation type="unfinished">Now Playing</translation>
     </message>
   </context>
   <context>

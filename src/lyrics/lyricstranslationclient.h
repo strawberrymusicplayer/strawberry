@@ -34,7 +34,7 @@
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
-#include "core/httpbaserequest.h"
+#include "network/httpbaserequest.h"
 #include "lyricstranslationstorage.h"
 
 class QNetworkReply;

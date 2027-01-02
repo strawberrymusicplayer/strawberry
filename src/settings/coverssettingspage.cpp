@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -28,7 +28,6 @@
 #include <QString>
 #include <QStringList>
 #include <QPalette>
-#include <QSettings>
 #include <QGroupBox>
 #include <QCheckBox>
 #include <QLabel>
@@ -38,12 +37,13 @@
 #include <QListWidgetItem>
 #include <QMessageBox>
 
+#include "settings.h"
 #include "settingsdialog.h"
 #include "coverssettingspage.h"
 #include "ui_coverssettingspage.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "utilities/coveroptions.h"
+#include "covermanager/albumcoverloaderoptions.h"
 #include "covermanager/coverproviders.h"
 #include "covermanager/coverprovider.h"
 #include "widgets/loginstatewidget.h"
@@ -94,7 +94,7 @@ CoversSettingsPage::CoversSettingsPage(SettingsDialog *dialog, const SharedPtr<C
   NoProviderSelected();
   DisableAuthentication();
 
-  dialog->installEventFilter(this);
+  if (dialog) dialog->installEventFilter(this);
 
 }
 
@@ -128,11 +128,7 @@ void CoversSettingsPage::Load() {
   Settings s;
   s.beginGroup(kSettingsGroup);
 
-  const QStringList all_types = QStringList() << u"art_unset"_s
-                                              << u"art_manual"_s
-                                              << u"art_automatic"_s
-                                              << u"art_embedded"_s;
-
+  const QStringList all_types = AlbumCoverLoaderOptions::DefaultTypes();
   const QStringList types = s.value(kTypes, all_types).toStringList();
 
   ui_->types->clear();
@@ -168,8 +164,7 @@ void CoversSettingsPage::Load() {
       ui_->radiobutton_cover_pattern->setChecked(true);
       break;
   }
-  QString cover_pattern = s.value(kSavePattern).toString();
-  if (!cover_pattern.isEmpty()) ui_->lineedit_cover_pattern->setText(cover_pattern);
+  ui_->lineedit_cover_pattern->setText(s.value(kSavePattern, QLatin1String(kDefaultSavePattern)).toString());
   ui_->checkbox_cover_overwrite->setChecked(s.value(kSaveOverwrite, kDefaultSaveOverwrite).toBool());
   ui_->checkbox_cover_lowercase->setChecked(s.value(kSaveLowercase, kDefaultSaveLowercase).toBool());
   ui_->checkbox_cover_replace_spaces->setChecked(s.value(kSaveReplaceSpaces, kDefaultSaveReplaceSpaces).toBool());
@@ -417,6 +412,7 @@ void CoversSettingsPage::SaveCredentialsUi(CoverProvider *provider, const Creden
 
 }
 
+// The credentials are not in the fields yet when Init() stores the values to compare with, so changing them back to those values, for example by clearing them, must also be saved.
 void CoversSettingsPage::CredentialsUiChanged() {
 
   if (current_credentials_provider_.isEmpty()) return;
@@ -427,6 +423,8 @@ void CoversSettingsPage::CredentialsUiChanged() {
   credentials_draft.secret = ui_->lineedit_api_credential_secret->text();
 
   credential_drafts_.insert(current_credentials_provider_, credentials_draft);
+
+  set_changed();
 
 }
 

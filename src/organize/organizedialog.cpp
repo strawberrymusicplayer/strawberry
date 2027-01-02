@@ -53,13 +53,12 @@
 #include <QShowEvent>
 #include <QCloseEvent>
 #include <QMessageBox>
-#include <QSettings>
 
 #include "includes/shared_ptr.h"
 #include "core/logging.h"
 #include "core/iconloader.h"
 #include "core/musicstorage.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "utilities/strutils.h"
 #include "utilities/screenutils.h"
 #include "widgets/freespacebar.h"
@@ -508,6 +507,14 @@ void OrganizeDialog::SetCopy(const bool copy) {
   ui_->aftercopying->setCurrentIndex(copy ? 0 : 1);
 }
 
+// The original files can't always be deleted, like the files on an iPod, which are also in its database.
+void OrganizeDialog::SetCanMove(const bool can_move) {
+
+  if (!can_move) SetCopy(true);
+  ui_->aftercopying->setEnabled(can_move);
+
+}
+
 void OrganizeDialog::SetPlaylist(const QString &playlist) {
   playlist_ = playlist;
 }
@@ -582,7 +589,7 @@ void OrganizeDialog::UpdatePreviews() {
   const bool format_valid = !has_local_destination || format_.IsValid();
 
   // Are we going to enable the ok button?
-  bool ok = format_valid && !songs_.isEmpty();
+  bool ok = destination.isValid() && format_valid && !songs_.isEmpty();
   if (capacity != 0 && total_size_ > free) ok = false;
 
   if (ok) {

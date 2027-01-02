@@ -57,8 +57,11 @@ Smart-pointer aliases live in `src/includes/`: `SharedPtr<T>` (= `std::shared_pt
 
 ### Major subsystem directories (`src/`)
 
-- `core/` — Application, Player, Database (SQLite), TaskManager, network, file/storage utilities, MainWindow.
+- `core/` — Application, Player, Database (SQLite), TaskManager, file/storage utilities, MainWindow.
+- `network/` — network access manager, disk cache, proxy, and the base classes for HTTP/JSON requests and OAuth.
+- `models/` — common item model classes: base classes for tree models and sort, filter and merge proxy models.
 - `collection/` — music library: backend (SQLite-backed), model, watcher, directory scanning.
+- `filesystemwatcher/` — file system watchers used by the collection watcher: inotify (Linux), Windows, and Qt for other platforms.
 - `playlist/`, `queue/`, `playlistparsers/`, `smartplaylists/` — playlist management and persistence.
 - `tagger/` — tag reading/writing (TagLib), runs in a separate process/thread via a request/reply protocol.
 - `covermanager/`, `lyrics/` — provider frameworks fetching art/lyrics from many web services (one file per provider).
@@ -66,7 +69,7 @@ Smart-pointer aliases live in `src/includes/`: `SharedPtr<T>` (= `std::shared_pt
 - `scrobbler/` — Last.fm / ListenBrainz / Subsonic scrobbling.
 - `engine/` — audio output, device finders, fingerprinting (Chromaprint), EBU R128, fast spectrum.
 - `device/` — USB/MTP/iPod device support (libmtp, libgpod, GIO, UDisks2).
-- `settings/`, `dialogs/`, `widgets/`, `context/`, `analyzer/`, `moodbar/`, `waveform/`, `equalizer/` — UI.
+- `settings/`, `dialogs/`, `widgets/`, `context/`, `analyzer/`, `moodbar/`, `waveform/`, `equalizer/` — UI. `settings/` also has the `Settings`, `SettingsProvider` and `SettingsMigration` classes.
 - `mpris2/`, `globalshortcuts/`, `osd/`, `systemtrayicon/`, `discord/` — desktop integration (D-Bus, native notifications, etc.).
 
 ### Optional features

@@ -29,6 +29,7 @@
 #include <IOKit/IOKitLib.h>
 
 #include <atomic>
+#include <optional>
 
 #include <QtGlobal>
 #include <QObject>
@@ -57,10 +58,12 @@ class MacOsDeviceLister : public DeviceLister {
   quint64 DeviceFreeSpace(const QString &id);
   QVariantMap DeviceHardwareInfo(const QString &id);
   bool AskForScan(const QString &serial) const;
+  QString OldUniqueId(const QString &id) const;
   QString MakeFriendlyName(const QString &id);
   QList<QUrl> MakeDeviceUrls(const QString &id);
 
   void UpdateDeviceFreeSpace(const QString &id);
+  void SetDeviceFreeSpace(const QString &id, const quint64 free_space);
 
 #ifdef HAVE_MTP
   struct MTPDevice {
@@ -70,7 +73,7 @@ class MacOsDeviceLister : public DeviceLister {
     quint16 vendor_id;
     quint16 product_id;
 
-    int quirks;
+    quint32 quirks;
     int bus;
     int address;
 
@@ -83,24 +86,32 @@ class MacOsDeviceLister : public DeviceLister {
   void UnmountDeviceAsync(const QString &id);
 
  public Q_SLOTS:
-  void UnmountDevice(const QString &id);
+  bool UnmountDevice(const QString &id);
   void ShutDown();
 
  private:
+  struct UnmountRequest {
+    MacOsDeviceLister *lister;
+    QString id;
+  };
+
   bool Init();
 
   static void DiskAddedCallback(DADiskRef disk, void *context);
   static void DiskRemovedCallback(DADiskRef disk, void *context);
+  static void DiskChangedCallback(DADiskRef disk, CFArrayRef keys, void *context);
   static void USBDeviceAddedCallback(void *refcon, io_iterator_t it);
   static void USBDeviceRemovedCallback(void *refcon, io_iterator_t it);
 
   static void DiskUnmountCallback(DADiskRef disk, DADissenterRef dissenter, void *context);
+  static void DiskEjectCallback(DADiskRef disk, DADissenterRef dissenter, void *context);
+  void UnmountFailed(const QString &id, DADissenterRef dissenter);
 
 #ifdef HAVE_MTP
   void FoundMTPDevice(const MTPDevice &mtp_device, const QString &serial);
   void RemovedMTPDevice(const QString &serial);
-  quint64 GetFreeSpace(const QUrl &url);
-  quint64 GetCapacity(const QUrl &url);
+  std::optional<quint64> GetFreeSpace(const QUrl &url);
+  std::optional<quint64> GetCapacity(const QUrl &url);
 #endif  // HAVE_MTP
 
   bool IsCDDevice(const QString &serial) const;

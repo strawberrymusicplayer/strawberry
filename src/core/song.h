@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -58,7 +58,6 @@ struct _Itdb_Track;
 struct LIBMTP_track_struct;
 #endif
 
-class SqlRow;
 
 class Song {
 
@@ -406,6 +405,8 @@ class Song {
   int effective_originalyear() const;
   const QString &playlist_effective_albumartist() const;
   const QString &playlist_effective_albumartistsort() const;
+  QString collection_albumartist() const;
+  const QString &cover_albumartist() const;
 
   bool is_metadata_good() const;
   bool is_local_collection_song() const;
@@ -489,6 +490,7 @@ class Song {
 
   bool IsOnSameAlbum(const Song &other) const;
   bool IsOnSameDisc(const Song &other) const;
+  void SetDiscAndCompilation(const Song &other);
   static bool HasSimilarMetadata(const Song &song);
   bool IsSimilar(const Song &other) const;
 
@@ -524,7 +526,6 @@ class Song {
   void Init(const QString &title, const QString &artist, const QString &album, const qint64 beginning, const qint64 end);
   void InitFromQuery(const QSqlRecord &r, const bool reliable_metadata, const int col = 0);
   void InitFromQuery(const SqlQuery &query, const bool reliable_metadata, const int col = 0);
-  void InitFromQuery(const SqlRow &row, const bool reliable_metadata, const int col = 0);
   void InitFromFilePartial(const QString &filename, const QFileInfo &fileinfo);
   void InitArtManual();
   void InitArtAutomatic();

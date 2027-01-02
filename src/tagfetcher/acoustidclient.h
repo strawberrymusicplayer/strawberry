@@ -60,7 +60,7 @@ class AcoustidClient : public QObject {
 
  private Q_SLOTS:
   void FlushRequests();
-  void RequestFinished(QNetworkReply *reply, const int id);
+  void RequestFinished(QNetworkReply *reply, const int id, const QStringList &secrets);
 
  private:
   SharedPtr<NetworkAccessManager> network_;
@@ -68,6 +68,7 @@ class AcoustidClient : public QObject {
   struct PendingRequest {
     int id;
     QByteArray data;
+    QStringList secrets;
   };
   QQueue<PendingRequest> pending_requests_;
   QTimer *timer_flush_requests_;

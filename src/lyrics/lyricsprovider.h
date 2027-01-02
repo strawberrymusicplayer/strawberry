@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,15 +25,19 @@
 #include <QtGlobal>
 #include <QObject>
 #include <QList>
+#include <QSet>
+#include <QMultiHash>
 #include <QVariant>
 #include <QString>
 #include <QRegularExpression>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
-#include "core/httpbaserequest.h"
+#include "network/networkaccessmanager.h"
+#include "network/httpbaserequest.h"
 #include "lyricssearchrequest.h"
 #include "lyricssearchresult.h"
+
+class QNetworkReply;
 
 class LyricsProvider : public HttpBaseRequest {
   Q_OBJECT
@@ -65,11 +69,14 @@ class LyricsProvider : public HttpBaseRequest {
   virtual QByteArray authorization_header() const override { return QByteArray(); }
 
   virtual bool StartSearchAsync(const int id, const LyricsSearchRequest &request);
-  virtual void CancelSearchAsync(const int id) { Q_UNUSED(id); }
+  virtual void CancelSearch(const int id);
   virtual void Authenticate() {}
   virtual void ClearSession() {}
 
   virtual void ReloadSettings() {}
+
+  static bool TextMatches(const QString &a, const QString &b);
+  static bool TitleMatches(const QString &requested_title, const QString &title);
 
  protected Q_SLOTS:
   virtual void StartSearch(const int id, const LyricsSearchRequest &request) = 0;
@@ -81,12 +88,26 @@ class LyricsProvider : public HttpBaseRequest {
   void SearchFinished(const int id, const LyricsSearchResults &results = LyricsSearchResults());
 
  protected:
+  void AddSearchReply(const int id, QNetworkReply *reply);
+
+  static QString TextSlug(const QString &text);
+  static bool RemoveTrailingQualifier(QString &title);
+  static QString RemoveGuestArtists(const QString &text);
+  static QString ShortTitle(const QString &title);
+  static QString PartNumber(const QString &title);
+  static QString NormalizePart(const QString &title);
+
+ protected:
   const SharedPtr<NetworkAccessManager> network_;
   const QString name_;
   bool enabled_;
   int order_;
   const bool authentication_required_;
   const bool synced_lyrics_;
+
+ private:
+  QSet<int> queued_searches_;
+  QMultiHash<int, QNetworkReply*> search_replies_;
 
   Q_DISABLE_COPY_MOVE(LyricsProvider)
 };

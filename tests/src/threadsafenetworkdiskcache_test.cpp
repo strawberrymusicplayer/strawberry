@@ -45,8 +45,8 @@
 #include <QStandardPaths>
 #include <QTest>
 
-#include "core/networkaccessmanager.h"
-#include "core/threadsafenetworkdiskcache.h"
+#include "network/networkaccessmanager.h"
+#include "network/threadsafenetworkdiskcache.h"
 
 using namespace Qt::Literals::StringLiterals;
 

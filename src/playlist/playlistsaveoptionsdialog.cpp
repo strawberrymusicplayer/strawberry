@@ -25,9 +25,8 @@
 #include <QVariant>
 #include <QCheckBox>
 #include <QComboBox>
-#include <QSettings>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/playlistsettings.h"
 #include "playlistsaveoptionsdialog.h"
 #include "ui_playlistsaveoptionsdialog.h"

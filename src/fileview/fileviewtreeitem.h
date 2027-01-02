@@ -24,7 +24,7 @@
 
 #include <QFileInfo>
 
-#include "core/simpletreeitem.h"
+#include "models/simpletreeitem.h"
 
 class FileViewTreeItem : public SimpleTreeItem<FileViewTreeItem> {
  public:

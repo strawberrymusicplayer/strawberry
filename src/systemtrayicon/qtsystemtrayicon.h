@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -31,60 +31,74 @@
 #include <QIcon>
 #include <QPixmap>
 #include <QAction>
-#include <QtEvents>
 
 #include "core/song.h"
+#include "systemtrayiconinterface.h"
 
 class QMenu;
 class QScreen;
+#ifdef HAVE_DBUS
+class QDBusServiceWatcher;
+#endif
 
-class SystemTrayIcon : public QSystemTrayIcon {
+class QtSystemTrayIcon : public SystemTrayIconInterface {
   Q_OBJECT
 
  public:
-  explicit SystemTrayIcon(QObject *parent = nullptr);
-  ~SystemTrayIcon() override;
+  explicit QtSystemTrayIcon(QObject *parent = nullptr);
+  ~QtSystemTrayIcon() override;
 
-  bool IsSystemTrayAvailable() const { return isSystemTrayAvailable(); }
+  bool IsSystemTrayAvailable() const override { return QSystemTrayIcon::isSystemTrayAvailable(); }
+
+  bool isVisible() const override { return system_tray_icon_->isVisible(); }
+  void setVisible(const bool visible) override { system_tray_icon_->setVisible(visible); }
+  QIcon icon() const { return system_tray_icon_->icon(); }
+  QString toolTip() const { return system_tray_icon_->toolTip(); }
+  QMenu *contextMenu() const { return system_tray_icon_->contextMenu(); }
 
   void InitPixmaps();
 
-  void SetTrayiconProgress(const bool enabled);
+  void SetTrayiconProgress(const bool enabled) override;
 
-  void SetupMenu(QAction *previous, QAction *play, QAction *stop, QAction *stop_after, QAction *next, QAction *mute, QAction *love, QAction *quit);
-  void ShowPopup(const QString &summary, const QString &message, const int timeout);
+  void SetupMenu(QAction *previous, QAction *play, QAction *stop, QAction *stop_after, QAction *next, QAction *mute, QAction *love, QAction *quit) override;
+  void ShowPopup(const QString &summary, const QString &message, const int timeout) override;
   static QString PopupMessage(const QString &message);
 
-  void SetPlaying(const bool enable_play_pause = false);
-  void SetPaused();
-  void SetStopped();
-  void SetProgress(const int percentage);
-  void MuteButtonStateChanged(const bool value);
-  void SetNowPlaying(const Song &song, const QUrl &url);
-  void ClearNowPlaying();
-  void LoveVisibilityChanged(const bool value);
-  void LoveStateChanged(const bool value);
+  void SetPlaying(const bool enable_play_pause) override;
+  void SetPaused() override;
+  void SetStopped() override;
+  void SetProgress(const int percentage) override;
+  void MuteButtonStateChanged(const bool value) override;
+  void SetNowPlaying(const Song &song, const QUrl &url) override;
+  void ClearNowPlaying() override;
+  void LoveVisibilityChanged(const bool value) override;
+  void LoveStateChanged(const bool value) override;
 
-  bool MuteEnabled() const { return action_mute_->isVisible(); }
-  void SetMuteEnabled(const bool enabled) { action_mute_->setVisible(enabled); }
+  bool MuteEnabled() const override { return action_mute_->isVisible(); }
+  void SetMuteEnabled(const bool enabled) override { action_mute_->setVisible(enabled); }
 
  private:
+#ifdef HAVE_DBUS
+  static bool StatusNotifierWatcherIsRegistered();
+  void WatchStatusNotifierWatcher();
+  void StatusNotifierWatcherRegistered();
+#endif
+  void CreateSystemTrayIcon();
   static bool MessagesAreMarkup();
   static qreal MaxDevicePixelRatio();
   void WatchScreen(QScreen *screen);
   void UpdateDevicePixelRatioLater();
-  QPixmap CreateIcon(const QPixmap &pixmap_icon_normal, const QPixmap &pixmap_icon_grey);
   void UpdateIcon();
-
- Q_SIGNALS:
-  void ShowHide();
-  void PlayPause();
 
  private Q_SLOTS:
   void Clicked(const QSystemTrayIcon::ActivationReason activation_reason);
   void UpdateDevicePixelRatio();
 
  private:
+  QSystemTrayIcon *system_tray_icon_;
+#ifdef HAVE_DBUS
+  QDBusServiceWatcher *status_notifier_watcher_;
+#endif
   QMenu *menu_;
 
   QIcon icon_normal_;

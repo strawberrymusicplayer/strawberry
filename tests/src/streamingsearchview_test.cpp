@@ -35,7 +35,7 @@
 
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "collection/collectionmodel.h"
 #include "collection/groupbydialog.h"
 #include "covermanager/albumcoverloader.h"

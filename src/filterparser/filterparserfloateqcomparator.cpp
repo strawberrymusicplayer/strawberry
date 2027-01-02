@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2024, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,6 +22,5 @@
 FilterParserFloatEqComparator::FilterParserFloatEqComparator(const float search_term) : search_term_(search_term) {}
 
 bool FilterParserFloatEqComparator::Matches(const QVariant &value) const {
-  // Quantize both sides (CAST((x + 0.05) * 10 AS INTEGER)) so the in-memory and database rating filters agree, instead of relying on fragile exact float equality.
-  return static_cast<int>((value.toFloat() + 0.05F) * 10.0F) == static_cast<int>((search_term_ + 0.05F) * 10.0F);
+  return RoundedRating(value.toFloat()) == RoundedRating(search_term_);
 }

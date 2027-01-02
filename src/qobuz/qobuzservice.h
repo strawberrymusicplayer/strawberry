@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -119,7 +119,6 @@ class QobuzService : public StreamingService {
 
  public Q_SLOTS:
   void Authenticate();
-  void Authenticate(const QString &app_id, const QString &app_secret, const QString &private_key);
   void GetArtists() override;
   void GetAlbums() override;
   void GetSongs() override;

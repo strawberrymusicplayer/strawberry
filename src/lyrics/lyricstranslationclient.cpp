@@ -41,8 +41,8 @@
 #include "includes/shared_ptr.h"
 #include "constants/lyricssettings.h"
 #include "core/logging.h"
-#include "core/networkaccessmanager.h"
-#include "core/settings.h"
+#include "network/networkaccessmanager.h"
+#include "settings/settings.h"
 #include "lyricstranslationclient.h"
 
 using namespace Qt::Literals::StringLiterals;

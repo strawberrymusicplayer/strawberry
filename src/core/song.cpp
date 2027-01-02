@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -59,7 +59,7 @@
 #include "core/logging.h"
 #include "core/standardpaths.h"
 #include "core/iconloader.h"
-#include "core/enginemetadata.h"
+#include "engine/enginemetadata.h"
 #include "utilities/strutils.h"
 #include "utilities/urlutils.h"
 #include "utilities/timeutils.h"
@@ -68,7 +68,6 @@
 
 #include "song.h"
 #include "sqlquery.h"
-#include "sqlrow.h"
 #ifdef HAVE_MPRIS2
 #  include "mpris2/mpris2_helpers.h"
 #endif
@@ -691,6 +690,11 @@ const QString &Song::effective_composersort() const { return d->composersort_.is
 const QString &Song::effective_performersort() const { return d->performersort_.isEmpty() ? d->performer_ : d->performersort_; }
 int Song::effective_originalyear() const { return d->originalyear_ < 0 ? d->year_ : d->originalyear_; }
 const QString &Song::playlist_effective_albumartist() const { return is_compilation() ? d->albumartist_ : effective_albumartist(); }
+// The album artist the album is listed with in the collection, the songs of a compilation can have different artists, so compilations are listed without one.
+// Songs without an album are not part of a compilation.
+QString Song::collection_albumartist() const { return is_compilation() && !d->album_.isEmpty() ? QString() : effective_albumartist(); }
+// The album artist for searching for the cover and for the filename of the cover, the artist of the song is not used for compilations, since it's not the artist of the other songs.
+const QString &Song::cover_albumartist() const { return is_compilation() && !d->album_.isEmpty() ? d->albumartist_ : effective_albumartist(); }
 const QString &Song::playlist_effective_albumartistsort() const { return is_compilation() ? (!d->albumartistsort_.isEmpty() ? d->albumartistsort_ : d->albumartist_) : effective_albumartistsort(); }
 
 bool Song::is_metadata_good() const { return !d->url_.isEmpty() && !d->artist_.isEmpty() && !d->title_.isEmpty(); }
@@ -1179,6 +1183,17 @@ bool Song::IsOnSameAlbum(const Song &other) const {
 
 bool Song::IsOnSameDisc(const Song &other) const {
   return std::max(0, disc()) == std::max(0, other.disc());
+}
+
+// The cover is changed for the disc of the album, or of the compilation, so the current song needs these when they changed.
+void Song::SetDiscAndCompilation(const Song &other) {
+
+  set_disc(other.disc());
+  set_compilation(other.compilation());
+  set_compilation_detected(other.compilation_detected());
+  set_compilation_on(other.compilation_on());
+  set_compilation_off(other.compilation_off());
+
 }
 
 // Songs without tags have an empty title, and songs which are still loading have the filename as title, so these can be equal for different songs.
@@ -1777,12 +1792,6 @@ void Song::InitFromQuery(const SqlQuery &query, const bool reliable_metadata, co
 
 }
 
-void Song::InitFromQuery(const SqlRow &row, const bool reliable_metadata, const int col) {
-
-  InitFromQuery(row.record(), reliable_metadata, col);
-
-}
-
 void Song::InitFromFilePartial(const QString &filename, const QFileInfo &fileinfo) {
 
   set_url(QUrl::fromLocalFile(filename));
@@ -1795,10 +1804,13 @@ void Song::InitFromFilePartial(const QString &filename, const QFileInfo &fileinf
 
 }
 
+// The covers of compilations are saved without the artist of the song, but can also have been saved with it before.
+// They can also have been saved without the album artist before, from the album cover manager.
+// A song with an embedded cover has a cover, so the cache is not used, since it can have a cover which was replaced by the embedded cover.
 void Song::InitArtManual() {
 
   // If we don't have cover art, check if we have one in the cache
-  if (d->art_manual_.isEmpty() && !effective_albumartist().isEmpty() && !effective_album().isEmpty()) {
+  if (d->art_manual_.isEmpty() && !d->art_embedded_ && !effective_albumartist().isEmpty() && !effective_album().isEmpty()) {
     static const std::array<QString, kSourceCount> image_cache_dirs = []() {
       std::array<QString, kSourceCount> dirs;
       for (int i = 0; i < kSourceCount; ++i) {
@@ -1808,9 +1820,15 @@ void Song::InitArtManual() {
     }();
     const int source = static_cast<int>(d->source_);
     const QString image_cache_dir = source >= 0 && source < kSourceCount ? image_cache_dirs[static_cast<size_t>(source)] : ImageCacheDir(d->source_);
-    const QString path = image_cache_dir + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHash(effective_albumartist(), effective_album(), disc()).toHex()) + u".jpg"_s;
-    if (QFile::exists(path)) {
-      d->art_manual_ = QUrl::fromLocalFile(path);
+    QStringList albumartists = QStringList() << cover_albumartist();
+    if (is_compilation() && !d->album_.isEmpty() && !albumartists.first().isEmpty()) albumartists << QString();
+    if (albumartists.first() != effective_albumartist()) albumartists << effective_albumartist();
+    for (const QString &albumartist : std::as_const(albumartists)) {
+      const QString path = image_cache_dir + QLatin1Char('/') + QString::fromLatin1(CoverUtils::Sha1CoverHash(albumartist, effective_album(), disc()).toHex()) + u".jpg"_s;
+      if (QFile::exists(path)) {
+        d->art_manual_ = QUrl::fromLocalFile(path);
+        break;
+      }
     }
   }
 
@@ -2165,8 +2183,9 @@ void Song::ToXesam(QVariantMap &map) const {
   using MPRIS2_Helpers::AddMetadata;
   using MPRIS2_Helpers::AddMetadataAsList;
   using MPRIS2_Helpers::AsMPRISDateTimeType;
+  using MPRIS2_Helpers::YearAsMPRISDateTimeType;
 
-  AddMetadata(u"xesam:url"_s, display_url().toString(), map);
+  AddMetadata(u"xesam:url"_s, display_url().toString(QUrl::FullyEncoded), map);
   AddMetadata(u"xesam:title"_s, PrettyTitle(), map);
   AddMetadataAsList(u"xesam:artist"_s, artist(), map);
   AddMetadata(u"xesam:album"_s, album(), map);
@@ -2176,7 +2195,7 @@ void Song::ToXesam(QVariantMap &map) const {
   AddMetadataAsList(u"xesam:genre"_s, genre(), map);
   AddMetadata(u"xesam:discNumber"_s, disc(), map);
   AddMetadataAsList(u"xesam:comment"_s, comment(), map);
-  AddMetadata(u"xesam:contentCreated"_s, AsMPRISDateTimeType(ctime()), map);
+  AddMetadata(u"xesam:contentCreated"_s, YearAsMPRISDateTimeType(year()), map);
   AddMetadata(u"xesam:lastUsed"_s, AsMPRISDateTimeType(lastplayed()), map);
   AddMetadataAsList(u"xesam:composer"_s, composer(), map);
   AddMetadata(u"xesam:useCount"_s, static_cast<int>(playcount()), map);

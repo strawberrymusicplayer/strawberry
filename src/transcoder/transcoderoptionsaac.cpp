@@ -28,15 +28,14 @@
 #include <QLabel>
 #include <QSlider>
 #include <QSpinBox>
-#include <QSettings>
 #include <QFormLayout>
 
 #include "transcoderoptionsinterface.h"
 #include "transcoderoptionsaac.h"
 #include "ui_transcoderoptionsaac.h"
 
-#include "core/settings.h"
 #include "core/song.h"
+#include "settings/settings.h"
 #include "transcoder.h"
 #include "constants/transcodersettings.h"
 

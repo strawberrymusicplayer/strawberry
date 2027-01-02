@@ -30,11 +30,11 @@
 #include <QShowEvent>
 
 #include "includes/shared_ptr.h"
+#include "settings.h"
 #include "settingsdialog.h"
 #include "plexsettingspage.h"
 #include "ui_plexsettingspage.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "plex/plexservice.h"
 #include "widgets/loginstatewidget.h"
 #include "constants/plexsettings.h"
@@ -63,7 +63,7 @@ PlexSettingsPage::PlexSettingsPage(SettingsDialog *dialog, const SharedPtr<Strea
   QObject::connect(ui_->button_test, &QPushButton::clicked, this, &PlexSettingsPage::TestClicked);
   QObject::connect(ui_->button_deletesongs, &QPushButton::clicked, this, &PlexSettingsPage::DeleteSongsClicked);
 
-  dialog->installEventFilter(this);
+  if (dialog) dialog->installEventFilter(this);
 
   InitStreamingService(QList<QWidget*>() << ui_->button_login << ui_->login_state << ui_->button_refresh_servers << ui_->button_test << ui_->button_deletesongs);
 
@@ -146,6 +146,10 @@ void PlexSettingsPage::Load() {
   else if (!server_url.isEmpty()) {
     // A manually entered URL.
     ui_->server_url->setCurrentText(server_url.toString());
+  }
+  else {
+    ui_->server_url->setCurrentIndex(-1);
+    ui_->server_url->clearEditText();
   }
   ui_->checkbox_verify_certificate->setChecked(s.value(kVerifyCertificate, kDefaultVerifyCertificate).toBool());
   ui_->checkbox_download_album_covers->setChecked(s.value(kDownloadAlbumCovers, kDefaultDownloadAlbumCovers).toBool());
@@ -358,7 +362,7 @@ void PlexSettingsPage::TestClicked() {
   const QString machine_identifier = MachineIdentifierFromUi();
   const QString server_token = machine_identifier.isEmpty() ? ServerTokenForUrl(server_url) : ServerTokenForMachineIdentifier(machine_identifier);
   test_pending_ = true;
-  plex_service->SendPingWithSettings(server_url, server_token.isEmpty() ? plex_service->token() : server_token);
+  plex_service->SendPingWithSettings(server_url, server_token.isEmpty() ? plex_service->token() : server_token, ui_->checkbox_verify_certificate->isChecked());
   ui_->button_test->setEnabled(false);
 
 }

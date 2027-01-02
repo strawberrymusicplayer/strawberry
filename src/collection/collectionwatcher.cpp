@@ -47,11 +47,10 @@
 #include <QUrl>
 #include <QImage>
 #include <QMutexLocker>
-#include <QSettings>
 
 #include "core/logging.h"
 #include "core/taskmanager.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "utilities/imageutils.h"
 #include "utilities/textencodingutils.h"
 #include "utilities/fileutils.h"
@@ -61,6 +60,7 @@
 #include "constants/filesystemconstants.h"
 #include "tagger/taggerclient.h"
 #include "collectiondirectory.h"
+#include "collectionsubdirectory.h"
 #include "collectionbackend.h"
 #include "collectionwatcher.h"
 #include "playlistparsers/cueparser.h"
@@ -68,11 +68,11 @@
 #include "engine/ebur128measures.h"
 
 #if defined(Q_OS_LINUX)
-#  include "core/filesystemwatcherinotify.h"
+#  include "filesystemwatcher/filesystemwatcherinotify.h"
 #elif defined(Q_OS_WIN32)
-#  include "core/filesystemwatcherwin.h"
+#  include "filesystemwatcher/filesystemwatcherwin.h"
 #else
-#  include "core/filesystemwatcherqt.h"
+#  include "filesystemwatcher/filesystemwatcherqt.h"
 #endif
 
 #ifdef HAVE_SONGTRACKING

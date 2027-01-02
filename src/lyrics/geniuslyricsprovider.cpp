@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2020-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2020-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,14 +20,17 @@
 #include "config.h"
 #include "apicredentials.h"
 
+#include <algorithm>
 #include <memory>
 
 #include <QtConcurrentRun>
 #include <QFuture>
 #include <QFutureWatcher>
+#include <QList>
 #include <QByteArray>
 #include <QVariant>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QNetworkRequest>
@@ -43,9 +46,9 @@
 #include "includes/shared_ptr.h"
 #include "utilities/credentialsutils.h"
 #include "core/logging.h"
-#include "core/networkaccessmanager.h"
-#include "core/oauthenticator.h"
-#include "core/settings.h"
+#include "settings/settings.h"
+#include "network/networkaccessmanager.h"
+#include "network/oauthenticator.h"
 #include "constants/geniussettings.h"
 #include "jsonlyricsprovider.h"
 #include "htmllyricsprovider.h"
@@ -223,12 +226,20 @@ void GeniusLyricsProvider::StartSearch(const int id, const LyricsSearchRequest &
   requests_search_.insert(id, search);
 
   QUrlQuery url_query;
-  url_query.addQueryItem(u"q"_s, QString::fromLatin1(QUrl::toPercentEncoding(QStringLiteral("%1 %2").arg(request.artist, request.title))));
+  url_query.addQueryItem(u"q"_s, QString::fromLatin1(QUrl::toPercentEncoding(SearchText(request.artist, request.title))));
 
   QNetworkReply *reply = CreateGetRequest(QUrl(QLatin1String(kUrlSearch)), url_query);
+  AddSearchReply(id, reply);
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, id]() { HandleSearchReply(reply, id); });
 
   qLog(Debug) << name_ << "Sending request for" << url_query.query();
+
+}
+
+void GeniusLyricsProvider::CancelSearch(const int id) {
+
+  requests_search_.remove(id);
+  LyricsProvider::CancelSearch(id);
 
 }
 
@@ -360,6 +371,7 @@ void GeniusLyricsProvider::HandleSearchReply(QNetworkReply *reply, const int id)
   }
   const QJsonArray array_hits = obj_response["hits"_L1].toArray();
 
+  QList<GeniusLyricsLyricContext> lyrics;
   for (const QJsonValue &value_hit : array_hits) {
     if (!value_hit.isObject()) {
       continue;
@@ -382,31 +394,42 @@ void GeniusLyricsProvider::HandleSearchReply(QNetworkReply *reply, const int id)
     const QString artist = primary_artist["name"_L1].toString();
     const QString title = object_result["title"_L1].toString();
 
-    // Ignore results where the artist or title don't begin or end the same
-    if (!StartsOrEndsMatch(artist, search->request.artist) || !StartsOrEndsMatch(title, search->request.title)) {
+    // The search also returns other songs.
+    if (!ArtistMatches(search->request.artist, artist) || !SongTitleMatches(search->request.title, title)) {
       continue;
     }
 
     const QUrl url(object_result["url"_L1].toString());
     if (!url.isValid()) continue;
-    if (search->requests_lyric_.contains(url)) continue;
+    if (std::any_of(lyrics.cbegin(), lyrics.cend(), [&url](const GeniusLyricsLyricContext &lyric) { return lyric.url == url; })) continue;
 
     GeniusLyricsLyricContext lyric;
     lyric.artist = artist;
     lyric.title = title;
     lyric.url = url;
-
-    search->requests_lyric_.insert(url, lyric);
-
-    QNetworkReply *new_reply = CreateGetRequest(url);
-    QObject::connect(new_reply, &QNetworkReply::finished, this, [this, new_reply, search, url]() { HandleLyricReply(new_reply, search->id, url); });
-
-    qLog(Debug) << name_ << "Sending request for" << url;
+    lyrics << lyric;
 
     // If full match, don't bother iterating further
-    if (artist == search->request.albumartist && artist == search->request.artist && title == search->request.title) {
+    if (TextMatches(search->request.artist, artist) && TextMatches(search->request.title, title)) {
       break;
     }
+  }
+
+  // The best version first, since versions with the same score are used in this order.
+  std::stable_sort(lyrics.begin(), lyrics.end(), [&search](const GeniusLyricsLyricContext &a, const GeniusLyricsLyricContext &b) {
+    return VersionRank(search->request.title, a.title) < VersionRank(search->request.title, b.title);
+  });
+
+  for (qsizetype i = 0; i < lyrics.count(); ++i) {
+    GeniusLyricsLyricContext lyric = lyrics.at(i);
+    lyric.index = i;
+    search->requests_lyric_.insert(lyric.url, lyric);
+
+    QNetworkReply *new_reply = CreateGetRequestWithoutCredentials(lyric.url);
+    AddSearchReply(id, new_reply);
+    QObject::connect(new_reply, &QNetworkReply::finished, this, [this, new_reply, search, url = lyric.url]() { HandleLyricReply(new_reply, search->id, url); });
+
+    qLog(Debug) << name_ << "Sending request for" << lyric.url;
   }
 
 }
@@ -472,7 +495,7 @@ void GeniusLyricsProvider::ParseLyricsFromHTMLFinished(QFutureWatcher<QString> *
     LyricsSearchResult result(lyrics);
     result.artist = lyric.artist;
     result.title = lyric.title;
-    search->results.append(result);
+    search->results.insert(lyric.index, result);
   }
   EndSearch(search, lyric);
 
@@ -485,7 +508,7 @@ void GeniusLyricsProvider::EndSearch(GeniusLyricsSearchContextPtr search, const 
   }
   if (search->requests_lyric_.size() == 0) {
     requests_search_.remove(search->id);
-    EndSearch(search->id, search->request, search->results);
+    EndSearch(search->id, search->request, search->results.values());
   }
 
 }
@@ -503,16 +526,84 @@ void GeniusLyricsProvider::EndSearch(const int id, const LyricsSearchRequest &re
 
 }
 
-bool GeniusLyricsProvider::StartsOrEndsMatch(QString s, QString t) {
+// Returns the text to search for, Genius often doesn't find the song with guest artists or qualifiers after the title.
+QString GeniusLyricsProvider::SearchText(const QString &artist, const QString &title) {
+  return RemoveGuestArtists(artist) + u' ' + ShortTitle(title);
+}
 
-  constexpr Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+// Removes the brackets at the start of the title, like "(I Can't Get No) " in "(I Can't Get No) Satisfaction", unless the whole title is in brackets.
+QString GeniusLyricsProvider::RemoveLeadingQualifier(const QString &title) {
 
-  static const QRegularExpression puncts_regex(u"[!,.:;]"_s);
-  static const QRegularExpression quotes_regex(u"[’‘´`]"_s);
+  static const QRegularExpression regex_leading_qualifier(u"^\\s*(?:\\([^()]*\\)|\\[[^\\[\\]]*\\])\\s*(?=[^\\s(\\[])"_s);
+  return QString(title).remove(regex_leading_qualifier);
 
-  s.remove(puncts_regex).replace(quotes_regex, u"'"_s);
-  t.remove(puncts_regex).replace(quotes_regex, u"'"_s);
+}
 
-  return (s.compare(t, cs) == 0 && !s.isEmpty()) || (!s.isEmpty() && !t.isEmpty() && (s.startsWith(t, cs) || t.startsWith(s, cs) || s.endsWith(t, cs) || t.endsWith(s, cs)));
+// Returns true when the title on Genius is the requested title, either of them can have qualifiers in brackets after it, or brackets at the start.
+// The requested title can also have a qualifier like " - Radio Edit" or guest artists like " feat. Other", which Genius doesn't have.
+// Titles with different part numbers never match, since the other parts are different songs.
+bool GeniusLyricsProvider::SongTitleMatches(const QString &requested_title, const QString &title) {
+
+  const QString requested_part_number = PartNumber(requested_title);
+  const QString part_number = PartNumber(title);
+  if (!requested_part_number.isEmpty() && !part_number.isEmpty() && requested_part_number != part_number) return false;
+
+  const QString normalized_requested_title = NormalizePart(requested_title);
+  const QString normalized_title = NormalizePart(title);
+  if (TitleMatches(normalized_title, normalized_requested_title)) return true;
+
+  const QString requested_title_without_guests = RemoveGuestArtists(normalized_requested_title);
+  QStringList requested_titles = QStringList() << normalized_requested_title << requested_title_without_guests;
+  const qsizetype idx = requested_title_without_guests.lastIndexOf(" - "_L1);
+  if (idx > 0) requested_titles << requested_title_without_guests.left(idx);
+
+  const QString title_without_leading_qualifier = RemoveLeadingQualifier(normalized_title);
+  return std::any_of(requested_titles.cbegin(), requested_titles.cend(), [&normalized_title, &title_without_leading_qualifier](const QString &requested) {
+    return TitleMatches(requested, normalized_title) || TitleMatches(requested, title_without_leading_qualifier) || TitleMatches(RemoveLeadingQualifier(requested), normalized_title);
+  });
+
+}
+
+// Returns 0 for the requested version of the song, like "Home (Live)" for "Home - Live", and otherwise a higher number the more qualifiers in brackets the title on Genius has.
+int GeniusLyricsProvider::VersionRank(const QString &requested_title, const QString &title) {
+
+  QString version_title = NormalizePart(title);
+  if (TextMatches(NormalizePart(requested_title).replace(" - "_L1, " "_L1), QString(version_title).replace(" - "_L1, " "_L1))) return 0;
+
+  int rank = 1;
+  while (RemoveTrailingQualifier(version_title)) ++rank;
+
+  return rank;
+
+}
+
+// Returns true when the artists are the same, or the artists of one of them are among the artists of the other, like "Queen" in "Queen & David Bowie".
+bool GeniusLyricsProvider::ArtistMatches(const QString &requested_artist, const QString &artist) {
+
+  if (TextMatches(requested_artist, artist)) return true;
+
+  const QStringList requested_names = ArtistNames(requested_artist);
+  const QStringList names = ArtistNames(artist);
+  if (requested_names.isEmpty() || names.isEmpty()) return false;
+
+  return std::all_of(requested_names.cbegin(), requested_names.cend(), [&names](const QString &name) { return names.contains(name); }) ||
+         std::all_of(names.cbegin(), names.cend(), [&requested_names](const QString &name) { return requested_names.contains(name); });
+
+}
+
+// Splits several artists like "Queen & David Bowie" or "Artist feat. Other", and leaves out "The" at the start of the names.
+QStringList GeniusLyricsProvider::ArtistNames(const QString &artist) {
+
+  static const QRegularExpression regex_separator(u"[,;/&+()\\[\\]]|(?<=[\\s(\\[])(?:feat\\.?|ft\\.?|featuring|with|and|vs\\.?|x)(?=\\s)"_s, QRegularExpression::CaseInsensitiveOption);
+
+  QStringList names;
+  const QStringList parts = artist.split(regex_separator);
+  for (const QString &part : parts) {
+    QString name = TextSlug(part);
+    if (name.startsWith("the-"_L1)) name.remove(0, 4);
+    if (!name.isEmpty()) names << name;
+  }
+
+  return names;
 
 }

@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2023-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2023-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -33,6 +33,16 @@ void CenterWidgetOnScreen(QScreen *screen, QWidget *widget) {
     widget->resize(wr.size());
     widget->move(sr.center() - wr.center());
   }
+
+}
+
+// Showing a window which is open already doesn't restore it if it is minimized, so the state is changed too.
+void ShowAndActivateWindow(QWidget *widget) {
+
+  widget->setWindowState((widget->windowState() & ~Qt::WindowMinimized) | Qt::WindowActive);
+  widget->show();
+  widget->raise();
+  widget->activateWindow();
 
 }
 

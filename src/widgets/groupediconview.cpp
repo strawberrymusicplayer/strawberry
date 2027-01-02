@@ -45,7 +45,7 @@
 #include <QtEvents>
 #include <QScopedValueRollback>
 
-#include "core/multisortfilterproxy.h"
+#include "models/multisortfilterproxymodel.h"
 #include "groupediconview.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -57,7 +57,7 @@ constexpr int kBarMarginTop = 3;
 
 GroupedIconView::GroupedIconView(QWidget *parent)
     : QListView(parent),
-      proxy_model_(new MultiSortFilterProxy(this)),
+      proxy_model_(new MultiSortFilterProxyModel(this)),
       default_header_height_(fontMetrics().height() +
       kBarMarginTop + kBarThickness),
       header_spacing_(10),
@@ -75,7 +75,7 @@ GroupedIconView::GroupedIconView(QWidget *parent)
   proxy_model_->AddSortSpec(Role_Group);
   proxy_model_->setDynamicSortFilter(true);
 
-  QObject::connect(proxy_model_, &MultiSortFilterProxy::modelReset, this, &GroupedIconView::LayoutItems);
+  QObject::connect(proxy_model_, &MultiSortFilterProxyModel::modelReset, this, &GroupedIconView::LayoutItems);
 
 }
 
@@ -134,7 +134,7 @@ void GroupedIconView::setModel(QAbstractItemModel *model) {
 
   // The positions are updated right after rows are removed, not only by the delayed layout of the list view, so the items are not drawn or found at the positions of the rows before them until then.
   // It's connected after the list view connected to the model, so the list view already removed the rows.
-  QObject::connect(proxy_model_, &MultiSortFilterProxy::rowsRemoved, this, &GroupedIconView::LayoutItems, Qt::UniqueConnection);
+  QObject::connect(proxy_model_, &MultiSortFilterProxyModel::rowsRemoved, this, &GroupedIconView::LayoutItems, Qt::UniqueConnection);
 
   LayoutItems();
 
@@ -434,6 +434,8 @@ QRegion GroupedIconView::visualRegionForSelection(const QItemSelection &selectio
 
 }
 
+// Without a current item, the first item is returned for all actions, like in QListView.
+// QAbstractItemView uses MoveNext to get the first item when the view gets focus.
 QModelIndex GroupedIconView::moveCursor(CursorAction action, const Qt::KeyboardModifiers keyboard_modifiers) {
 
   Q_UNUSED(keyboard_modifiers)
@@ -444,7 +446,7 @@ QModelIndex GroupedIconView::moveCursor(CursorAction action, const Qt::KeyboardM
 
   int ret = currentIndex().row();
   if (ret == -1) {
-    ret = 0;
+    return model()->index(0, 0);
   }
 
   switch (action) {

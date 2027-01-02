@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2026-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -73,14 +73,14 @@
 #include "includes/shared_ptr.h"
 #include "constants/timeconstants.h"
 #include "core/database.h"
-#include "core/enginemetadata.h"
-#include "core/networkaccessmanager.h"
+#include "engine/enginemetadata.h"
+#include "network/networkaccessmanager.h"
 #include "core/player.h"
-#include "core/settings.h"
 #include "core/song.h"
 #include "core/taskmanager.h"
 #include "core/urlhandler.h"
 #include "core/urlhandlers.h"
+#include "settings/settings.h"
 #include "engine/enginebase.h"
 #include "collection/collectionbackend.h"
 #include "collection/collectionmanager.h"
@@ -1060,6 +1060,203 @@ TEST_F(PlayerTest, PreloadsNextTrackWithSameUrl) {
 
 }
 
+// Regression test: when the current track was removed while it was loading, it was never played, and the engine kept playing the previous track.
+TEST_F(PlayerTest, TrackRemovedWhileLoadingIsPlayedWhenLoaded) {
+
+  enum class RemoveType {
+    Remove,
+    Clear,
+    Close
+  };
+  for (const RemoveType remove_type : {RemoveType::Remove, RemoveType::Clear, RemoveType::Close}) {
+    SCOPED_TRACE(static_cast<int>(remove_type));
+    playlist_manager_->New(u"New"_s);
+    playlist_manager_->SetActivePlaylist(playlist_manager_->current_id());
+    Playlist *playlist = playlist_manager_->active();
+    playlist->InsertItems(PlaylistItemPtrList() << MakeItem(u"first"_s) << MakeItem(u"second"_s));
+    const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+    if (HasFatalFailure()) return;
+    const PlaylistItemPtr item = player_->GetCurrentItem();
+
+    switch (remove_type) {
+      case RemoveType::Remove:
+        ASSERT_TRUE(playlist->removeRows(1, 1));
+        break;
+      case RemoveType::Clear:
+        playlist->Clear();
+        break;
+      case RemoveType::Close:
+        ASSERT_TRUE(playlist_manager_->Close(playlist->id()));
+        break;
+    }
+    ASSERT_NE(item, playlist_manager_->active()->current_item());
+
+    SecondTrackLoaded();
+    EXPECT_EQ(QList<QUrl>() << QUrl(u"https://example.com/first"_s) << QUrl(u"https://example.com/second"_s), engine->played_urls);
+    EXPECT_EQ(kSecondTrackOffset, engine->played_offset_nanosec);
+    EXPECT_EQ(item, player_->GetCurrentItem());
+    EXPECT_EQ(QUrl(u"https://example.com/second"_s), item->EffectiveUrl());
+    EXPECT_FALSE(player_->is_current_track_loading());
+  }
+
+}
+
+// Regression test: the error was ignored when the track was removed while it was loading, so the next track was not played.
+TEST_F(PlayerTest, NextTrackIsPlayedWhenRemovedTrackFailsToLoad) {
+
+  SetContinueOnError(true);
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertItems(PlaylistItemPtrList() << MakeItem(u"third"_s));
+  const SharedPtr<TestEngine> engine = PlayFirstTrackAndLoadSecondTrack();
+  if (HasFatalFailure()) return;
+  ASSERT_TRUE(playlist->removeRows(1, 1));
+  LoadFailed(QUrl(u"test:second"_s));
+  EXPECT_TRUE(QTest::qWaitFor([playlist]() { return playlist->current_row() == 1; }, 5000));
+  SetContinueOnError(false);
+  LoadSucceeded(QUrl(u"test:third"_s), QUrl(u"https://example.com/third"_s));
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"https://example.com/first"_s) << QUrl(u"https://example.com/third"_s), engine->played_urls);
+
+}
+
+// Regression test: new metadata from the stream, like the title of the next song on a radio station, was ignored when the playing track was not in the playlist anymore.
+TEST_F(PlayerTest, StreamMetadataOfRemovedTrackIsUpdated) {
+
+  enum class RemoveType {
+    Remove,
+    Clear,
+    Close
+  };
+  for (const RemoveType remove_type : {RemoveType::Remove, RemoveType::Clear, RemoveType::Close}) {
+    SCOPED_TRACE(static_cast<int>(remove_type));
+    playlist_manager_->New(u"New"_s);
+    playlist_manager_->SetActivePlaylist(playlist_manager_->current_id());
+    Playlist *playlist = playlist_manager_->active();
+    Song radio(Song::Source::Stream);
+    radio.Init(u"Radio"_s, QString(), QString(), -1);
+    radio.set_url(QUrl(u"https://example.com/radio"_s));
+    playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(radio));
+    UseTestEngine();
+    player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+    const PlaylistItemPtr item = player_->GetCurrentItem();
+    ASSERT_TRUE(item);
+
+    switch (remove_type) {
+      case RemoveType::Remove:
+        ASSERT_TRUE(playlist->removeRows(0, 1));
+        break;
+      case RemoveType::Clear:
+        playlist->Clear();
+        break;
+      case RemoveType::Close:
+        ASSERT_TRUE(playlist_manager_->Close(playlist->id()));
+        break;
+    }
+    ASSERT_NE(item, playlist_manager_->active()->current_item());
+
+    QSignalSpy spy_song_changed(&*playlist_manager_, &PlaylistManager::CurrentSongChanged);
+    QSignalSpy spy_metadata_changed(&*playlist_manager_, &PlaylistManager::CurrentSongMetadataChanged);
+
+    EngineMetadata engine_metadata;
+    engine_metadata.type = EngineMetadata::Type::Any;
+    engine_metadata.media_url = radio.url();
+    engine_metadata.title = u"Next song"_s;
+    EngineMetadataReceived(engine_metadata);
+    EXPECT_EQ(u"Next song"_s, item->EffectiveMetadata().title());
+    ASSERT_EQ(1, spy_song_changed.count());
+    EXPECT_EQ(u"Next song"_s, spy_song_changed.first().at(0).value<Song>().title());
+    EXPECT_EQ(0, spy_metadata_changed.count());
+
+    // Only the length is new.
+    engine_metadata.length = 123;
+    EngineMetadataReceived(engine_metadata);
+    EXPECT_EQ(123, item->EffectiveMetadata().length_nanosec());
+    EXPECT_EQ(1, spy_song_changed.count());
+    EXPECT_EQ(1, spy_metadata_changed.count());
+
+    // Nothing changed.
+    EngineMetadataReceived(engine_metadata);
+    EXPECT_EQ(1, spy_song_changed.count());
+    EXPECT_EQ(1, spy_metadata_changed.count());
+  }
+
+}
+
+// Regression test: the length found for the playing track was lost when another playlist was made active, like when its playlist was closed.
+// It's only cleared when the track is not playing anymore, so the playlist shows the original metadata again.
+TEST_F(PlayerTest, StreamMetadataIsKeptUntilTrackIsNotPlaying) {
+
+  enum class EndType {
+    Play,
+    Stop,
+    Close
+  };
+  for (const EndType end_type : {EndType::Play, EndType::Stop, EndType::Close}) {
+    SCOPED_TRACE(static_cast<int>(end_type));
+    playlist_manager_->New(u"Other"_s);
+    const int other_id = playlist_manager_->current_id();
+    playlist_manager_->New(u"Radio"_s);
+    const int radio_id = playlist_manager_->current_id();
+    playlist_manager_->SetActivePlaylist(radio_id);
+    Playlist *playlist = playlist_manager_->active();
+    Song radio(Song::Source::Stream);
+    radio.Init(u"Radio"_s, QString(), QString(), -1);
+    radio.set_url(QUrl(u"https://example.com/radio"_s));
+    playlist->InsertItems(PlaylistItemPtrList() << PlaylistItem::NewFromSong(radio));
+    UseTestEngine();
+    player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+    const PlaylistItemPtr item = player_->GetCurrentItem();
+    ASSERT_TRUE(item);
+
+    EngineMetadata engine_metadata;
+    engine_metadata.type = EngineMetadata::Type::Any;
+    engine_metadata.media_url = radio.url();
+    engine_metadata.title = u"Song"_s;
+    engine_metadata.length = 123;
+    EngineMetadataReceived(engine_metadata);
+
+    if (end_type == EndType::Close) {
+      ASSERT_TRUE(playlist_manager_->Close(radio_id));
+    }
+    else {
+      playlist_manager_->SetActivePlaylist(other_id);
+      EXPECT_EQ(-1, playlist->current_row());
+    }
+    ASSERT_NE(radio_id, playlist_manager_->active_id());
+    EXPECT_EQ(item, player_->GetCurrentItem());
+    EXPECT_EQ(u"Song"_s, item->EffectiveMetadata().title());
+    EXPECT_EQ(123, item->EffectiveMetadata().length_nanosec());
+    if (end_type == EndType::Close) continue;
+
+    QSignalSpy spy_data_changed(playlist, &Playlist::dataChanged);
+    if (end_type == EndType::Play) {
+      playlist_manager_->active()->InsertItems(PlaylistItemPtrList() << MakeItem(u"other"_s));
+      player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+      EXPECT_NE(item, player_->GetCurrentItem());
+    }
+    else {
+      player_->Stop();
+      EXPECT_FALSE(player_->GetCurrentItem());
+    }
+    EXPECT_FALSE(item->HasStreamMetadata());
+    EXPECT_EQ(u"Radio"_s, playlist->index(0, static_cast<int>(Playlist::Column::Title)).data().toString());
+    EXPECT_FALSE(spy_data_changed.isEmpty());
+  }
+
+}
+
+// Regression test: the stream was never loaded again for a removed track, so it stayed paused.
+TEST_F(PlayerTest, RemovedTrackWithExpiredStreamUrlIsResumed) {
+
+  const SharedPtr<TestEngine> engine = PlayTrackFollowedBySameTrack();
+  if (HasFatalFailure()) return;
+
+  playlist_manager_->active()->Clear();
+  UnPauseWithExpiredStreamUrl();
+  LoadSucceeded(QUrl(u"test:same"_s), QUrl(u"https://example.com/2"_s));
+  EXPECT_EQ(QList<QUrl>() << QUrl(u"https://example.com/1"_s) << QUrl(u"https://example.com/2"_s), engine->played_urls);
+
+}
+
 // The current track ended before the URL was loaded for the next track, so it's the URL for the current track now.
 TEST_F(PlayerTest, NextTrackWithSameUrlPlaysWhenLoadedAfterTrackEnded) {
 
@@ -1945,6 +2142,59 @@ TEST_F(PlayerTest, ChangingTrackDoesNotEmitSeeked) {
   if (HasFatalFailure()) return;
 
   EXPECT_EQ(0, spy_seeked.count());
+
+}
+
+// Regression test: the MPRIS clients count from 0 for another track, so they had the wrong position when it started at an offset, like when playback is resumed at startup.
+TEST_F(PlayerTest, StartingTrackAtOffsetEmitsSeeked) {
+
+  UseTestEngine();
+  Playlist *playlist = playlist_manager_->active();
+  playlist->Clear();
+  SongList songs;
+  for (int i = 0; i < 4; ++i) {
+    Song song(Song::Source::Stream);
+    // The last one is a stream without a length.
+    song.Init(u"Title %1"_s.arg(i), u"Artist"_s, u"Album"_s, i < 3 ? 200 * kNsecPerSec : -1);
+    song.set_url(QUrl(u"https://example.com/%1"_s.arg(i)));
+    songs << song;
+  }
+  playlist->InsertSongs(songs);
+
+  // The clients get the track before the position.
+  QStringList signal_names;
+  QObject::connect(playlist, &Playlist::CurrentSongChanged, &*player_, [&signal_names]() { signal_names << u"CurrentSongChanged"_s; });
+  QObject::connect(&*player_, &Player::Seeked, &*player_, [&signal_names](const qint64 microseconds) { signal_names << u"Seeked %1"_s.arg(microseconds / kUsecPerSec); });
+
+  player_->PlayAt(0, true, 60 * kNsecPerSec, EngineBase::TrackChangeType::First, Playlist::AutoScroll::Never, false);
+  EXPECT_EQ(QStringList() << u"CurrentSongChanged"_s << u"Seeked 60"_s, signal_names);
+
+  signal_names.clear();
+  player_->PlayTrackFromPosition(1, 30);
+  EXPECT_EQ(QStringList() << u"CurrentSongChanged"_s << u"Seeked 30"_s, signal_names);
+
+  signal_names.clear();
+  player_->PlayAt(2, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  EXPECT_EQ(QStringList() << u"CurrentSongChanged"_s, signal_names);
+
+  // The saved position of a stream is the time it was played.
+  signal_names.clear();
+  player_->PlayAt(3, true, 60 * kNsecPerSec, EngineBase::TrackChangeType::First, Playlist::AutoScroll::Never, false);
+  EXPECT_EQ(QStringList() << u"CurrentSongChanged"_s, signal_names);
+
+  // Scanning plays the part around the interesting position of the track.
+  Settings s;
+  s.beginGroup(PlaylistSettings::kSettingsGroup);
+  s.setValue(PlaylistSettings::kScanHalfPlayingTimeS, 20);
+  s.setValue(PlaylistSettings::kScanPercentInterestSong, 50);
+  sequence_.ReloadSettings();
+  s.remove(PlaylistSettings::kScanHalfPlayingTimeS);
+  s.remove(PlaylistSettings::kScanPercentInterestSong);
+  s.endGroup();
+  sequence_.SetRepeatMode(PlaylistSequence::RepeatMode::Scan);
+  signal_names.clear();
+  player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  EXPECT_EQ(QStringList() << u"CurrentSongChanged"_s << u"Seeked 80"_s, signal_names);
 
 }
 

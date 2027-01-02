@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2024-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2024-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -32,9 +32,8 @@
 #include <QNetworkReply>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
 #include "core/logging.h"
-#include "utilities/transliterate.h"
+#include "network/networkaccessmanager.h"
 #include "lyricssearchrequest.h"
 #include "letraslyricsprovider.h"
 
@@ -56,15 +55,40 @@ constexpr char kAcceptLanguage[] = "en-US,en;q=0.5";
 LetrasLyricsProvider::LetrasLyricsProvider(const SharedPtr<NetworkAccessManager> network, QObject *parent)
     : HtmlLyricsProvider(u"letras.mus.br"_s, true, QLatin1String(kStartTag), QLatin1String(kEndTag), QLatin1String(kLyricsStart), false, network, parent) {}
 
+// The URL has a hyphen instead of a slash, like "ac-dc" for "AC/DC".
+// Returns an empty URL when nothing is left of the artist or title, like for "???".
 QUrl LetrasLyricsProvider::Url(const LyricsSearchRequest &request) {
 
-  return QUrl(QLatin1String(kUrl) + StringFixup(request.artist) + u'/' + StringFixup(request.title) + u'/');
+  const QString artist = TextSlug(QString(request.artist).replace(u'/', u' '));
+  const QString title = TextSlug(QString(request.title).replace(u'/', u' '));
+  if (artist.isEmpty() || title.isEmpty()) return QUrl();
+
+  return QUrl(QLatin1String(kUrl) + artist + u'/' + title + u'/');
+
+}
+
+// The "&" of an artist is different in the URL for each artist, like "mumford-sons", "kool-and-the-gang" and "simon-e-garfunkel", without it is used first.
+QString LetrasLyricsProvider::AlternativeArtist(const QString &artist) const {
+
+  static const QRegularExpression regex_and(u"\\band\\b"_s, QRegularExpression::CaseInsensitiveOption);
+
+  if (artist.contains(u'&')) return QString(artist).replace(u'&', " and "_L1);
+  if (artist.contains(regex_and)) return QString(artist).replace(regex_and, u"e"_s);
+
+  return QString();
 
 }
 
 void LetrasLyricsProvider::StartSearch(const int id, const LyricsSearchRequest &request) {
 
   const QUrl url = Url(request);
+  if (url.isEmpty()) {
+    SearchFailed(id);
+    return;
+  }
+
+  active_searches_.insert(id);
+
   QNetworkRequest network_request(url);
   network_request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
   network_request.setHeader(QNetworkRequest::UserAgentHeader, QLatin1String(kUserAgent));
@@ -78,6 +102,7 @@ void LetrasLyricsProvider::StartSearch(const int id, const LyricsSearchRequest &
   QNetworkReply *reply = network_->get(network_request);
   QObject::connect(reply, &QNetworkReply::sslErrors, this, &HttpBaseRequest::HandleSSLErrors);
   replies_ << reply;
+  AddSearchReply(id, reply);
   QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, id, request]() { HandleLyricsReply(reply, id, request); });
 
   qLog(Debug) << name_ << "Sending request for" << url;
@@ -97,11 +122,12 @@ void LetrasLyricsProvider::HandleLyricsReply(QNetworkReply *reply, const int id,
     }
     if (reply->error() == QNetworkReply::ContentNotFoundError) {
       qLog(Debug) << name_ << "No lyrics for" << request.artist << request.album << request.title;
+      EndSearch(id, request);
     }
     else {
       qLog(Error) << name_ << reply->errorString() << reply->error();
+      SearchFailed(id);
     }
-    Q_EMIT SearchFinished(id);
     return;
   }
 
@@ -110,7 +136,7 @@ void LetrasLyricsProvider::HandleLyricsReply(QNetworkReply *reply, const int id,
     if (http_status_code < 200 || http_status_code > 207) {
       qLog(Error) << name_ << "Received HTTP code" << http_status_code;
       reply->readAll();  // QTBUG-135641
-      Q_EMIT SearchFinished(id);
+      SearchFailed(id);
       return;
     }
   }
@@ -118,7 +144,7 @@ void LetrasLyricsProvider::HandleLyricsReply(QNetworkReply *reply, const int id,
   const QByteArray data = reply->readAll();
   if (data.isEmpty()) {
     qLog(Error) << name_ << "Empty reply received from server.";
-    Q_EMIT SearchFinished(id);
+    SearchFailed(id);
     return;
   }
 
@@ -130,7 +156,7 @@ void LetrasLyricsProvider::HandleLyricsReply(QNetworkReply *reply, const int id,
   const QString resolved_title = PageTrackName(content);
   if (!resolved_title.isNull() && !TitleMatches(request.title, resolved_title)) {
     qLog(Debug) << name_ << "Slug resolved to a different track" << resolved_title << "for requested" << request.title;
-    Q_EMIT SearchFinished(id);
+    EndSearch(id, request);
     return;
   }
 
@@ -156,71 +182,5 @@ QString LetrasLyricsProvider::PageTrackName(const QString &content) {
   if (!json_document.isArray() || json_document.array().count() != 1 || !json_document.array().at(0).isString()) return QString();
 
   return json_document.array().at(0).toString();
-
-}
-
-namespace {
-
-// Removes the qualifier in brackets at the end of the title, the qualifier can have brackets in it, like " (Live (1974))".
-// Returns false when the title doesn't end with a complete qualifier.
-bool RemoveTrailingQualifier(QString &title) {
-
-  const QString trimmed_title = title.trimmed();
-  if (!trimmed_title.endsWith(u')') && !trimmed_title.endsWith(u']')) return false;
-
-  int depth = 0;
-  for (qsizetype i = trimmed_title.size() - 1; i >= 0; --i) {
-    const QChar c = trimmed_title.at(i);
-    if (c == u')' || c == u']') {
-      ++depth;
-    }
-    else if (c == u'(' || c == u'[') {
-      --depth;
-      if (depth == 0) {
-        title = trimmed_title.left(i).trimmed();
-        return true;
-      }
-    }
-  }
-
-  return false;
-
-}
-
-}  // namespace
-
-// Returns true when the title of the track of the page is the requested title, Letras can append qualifiers in brackets like " (feat. ...)" or " (Live)" to it.
-// The titles are compared like in the URL, without accents and punctuation, so a title written with different accents or punctuation, or a different Unicode normalization, still matches.
-bool LetrasLyricsProvider::TitleMatches(const QString &requested_title, const QString &page_title) {
-
-  const QString requested_slug = StringFixup(requested_title);
-  // Without letters or digits in the requested title, there's nothing to compare.
-  if (requested_slug.isEmpty()) return true;
-
-  if (StringFixup(page_title) == requested_slug) return true;
-
-  // Letras appends the qualifiers in brackets, like " (feat. ...)" or " (Live)", they are removed from the end of the title.
-  // Only the qualifiers are removed, so a different title which starts with the same words, like "Love Story" for "Love?", doesn't match.
-  QString title = page_title;
-  while (RemoveTrailingQualifier(title)) {
-    if (StringFixup(title) == requested_slug) return true;
-  }
-
-  return false;
-
-}
-
-QString LetrasLyricsProvider::StringFixup(const QString &text) {
-
-  // letras.mus.br slugs are strictly lowercase ASCII alpha-num with hyphens for word breaks; punctuation in the title is dropped.
-  static const QRegularExpression regex_illegal_characters(u"[^A-Za-z0-9 -]"_s);
-  static const QRegularExpression regex_multiple_whitespaces(u" {2,}"_s);
-
-  return Utilities::Transliterate(text)
-    .remove(regex_illegal_characters)
-    .replace(regex_multiple_whitespaces, u" "_s)
-    .simplified()
-    .replace(u' ', u'-')
-    .toLower();
 
 }

@@ -1469,17 +1469,6 @@ Se non ci saranno corrispondenze, userà l&apos;immagine più grande che si trov
     </message>
   </context>
   <context>
-    <name>Console</name>
-    <message>
-      <source>Console</source>
-      <translation>Console</translation>
-    </message>
-    <message>
-      <source>Run</source>
-      <translation>Esegui</translation>
-    </message>
-  </context>
-  <context>
     <name>ContextSettingsPage</name>
     <message>
       <source>Context</source>
@@ -2219,8 +2208,8 @@ Strawberry effettuerà una scansione del dispositivo alla ricerca di file musica
   <context>
     <name>DiscordRichPresence</name>
     <message>
-      <source>on </source>
-      <translation type="unfinished">on </translation>
+      <source>on %1</source>
+      <translation type="unfinished">on %1</translation>
     </message>
   </context>
   <context>
@@ -3125,7 +3114,7 @@ Strawberry effettuerà una scansione del dispositivo alla ricerca di file musica
       <translation>Usa le scorciatoie KGlobalAccel quando disponibili</translation>
     </message>
     <message>
-      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel.</source>
+      <source>Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel.</source>
       <translation>L'uso delle scorciatoie X11 non è consigliato e può causare che la tastiera smetta di reagire! Le scorciatoie dovrebbero essere usate attraverso MPRIS2 / KGlobalAccel.</translation>
     </message>
   </context>
@@ -3567,8 +3556,8 @@ Strawberry effettuerà una scansione del dispositivo alla ricerca di file musica
       <translation>Gestione &amp;copertine</translation>
     </message>
     <message>
-      <source>C&amp;onsole</source>
-      <translation>C&amp;onsole</translation>
+      <source>SQL C&amp;onsole</source>
+      <translation>C&amp;onsole SQL</translation>
     </message>
     <message>
       <source>&amp;Shuffle mode</source>
@@ -6083,6 +6072,17 @@ Sei sicuro di voler continuare?</translation>
     </message>
   </context>
   <context>
+    <name>QtSystemTrayIcon</name>
+    <message>
+      <source>Pause</source>
+      <translation>Pausa</translation>
+    </message>
+    <message>
+      <source>Play</source>
+      <translation>Riproduci</translation>
+    </message>
+  </context>
+  <context>
     <name>Queue</name>
     <message numerus="yes">
       <source>%n track(s)</source>
@@ -6103,16 +6103,8 @@ Sei sicuro di voler continuare?</translation>
       <translation>Sposta in basso</translation>
     </message>
     <message>
-      <source>Ctrl+Up</source>
-      <translation>Ctrl+Sù</translation>
-    </message>
-    <message>
       <source>Move up</source>
       <translation>Sposta in alto</translation>
-    </message>
-    <message>
-      <source>Ctrl+Down</source>
-      <translation>Ctrl+Giù</translation>
     </message>
     <message>
       <source>Remove</source>
@@ -7121,6 +7113,17 @@ Esistono diversi tipi di playlist intelligenti che offrono diversi modi di selez
     </message>
   </context>
   <context>
+    <name>SqlConsoleDialog</name>
+    <message>
+      <source>Console</source>
+      <translation>Console</translation>
+    </message>
+    <message>
+      <source>Run</source>
+      <translation>Esegui</translation>
+    </message>
+  </context>
+  <context>
     <name>StreamingCollectionView</name>
     <message>
       <source>The streaming collection is empty!</source>
@@ -7407,14 +7410,10 @@ Esistono diversi tipi di playlist intelligenti che offrono diversi modi di selez
     </message>
   </context>
   <context>
-    <name>SystemTrayIcon</name>
+    <name>SystemTrayIconUtils</name>
     <message>
-      <source>Pause</source>
-      <translation>Pausa</translation>
-    </message>
-    <message>
-      <source>Play</source>
-      <translation>Riproduci</translation>
+      <source>Now Playing</source>
+      <translation type="unfinished">Now Playing</translation>
     </message>
   </context>
   <context>

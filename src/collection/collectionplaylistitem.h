@@ -1,6 +1,6 @@
 /*
  * Strawberry Music Player
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -29,7 +29,7 @@
 #include "core/song.h"
 #include "playlist/playlistitem.h"
 
-class SqlRow;
+class QSqlRecord;
 
 class CollectionPlaylistItem : public PlaylistItem {
  public:
@@ -42,7 +42,7 @@ class CollectionPlaylistItem : public PlaylistItem {
   QUrl OriginalUrl() const override { return song_.url(); }
   bool IsLocalCollectionItem() const override { return song_.source() == Song::Source::Collection; }
 
-  bool InitFromQuery(const SqlRow &query) override;
+  bool InitFromQuery(const QSqlRecord &record) override;
 
   void SetArtManual(const QUrl &cover_url) override;
 

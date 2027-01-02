@@ -27,6 +27,7 @@
 #include <QObject>
 #include <QMetaObject>
 #include <QThreadPool>
+#include <QFuture>
 #include <QAbstractItemModel>
 #include <QList>
 #include <QHash>
@@ -44,7 +45,7 @@
 #include "includes/shared_ptr.h"
 #include "core/song.h"
 #include "core/musicstorage.h"
-#include "core/simpletreemodel.h"
+#include "models/simpletreemodel.h"
 #include "collection/collectionmodel.h"
 #include "devicedatabasebackend.h"
 #include "deviceinfo.h"
@@ -109,6 +110,7 @@ class DeviceManager : public SimpleTreeModel<DeviceInfo> {
 
   int GetDatabaseId(const QModelIndex &idx) const;
   DeviceLister *GetLister(const QModelIndex &idx) const;
+  bool CanUnmount(const QModelIndex &idx) const;
   DeviceInfo *GetDevice(const QModelIndex &idx) const;
   SharedPtr<ConnectedDevice> GetConnectedDevice(const QModelIndex &idx) const;
   SharedPtr<ConnectedDevice> GetConnectedDevice(DeviceInfo *device_info) const;
@@ -143,10 +145,11 @@ class DeviceManager : public SimpleTreeModel<DeviceInfo> {
   void PhysicalDeviceAdded(const QString &id);
   void PhysicalDeviceRemoved(const QString &id);
   void PhysicalDeviceChanged(const QString &id);
+  void DeviceMountFailed(const QString &id, const QString &error);
+  void DeviceUnmountFailed(const QString &id, const QString &error);
   void DeviceTaskStarted(const int id);
   void TasksChanged();
   void DeviceSongCountUpdated(const int count);
-  void LoadAllDevices();
   void DeviceConnectFinished(const QString &id, bool success);
   void DeviceCloseFinished(const QString &id);
   void AddDevicesFromDB(const DeviceDatabaseBackend::DeviceList &devices);
@@ -160,8 +163,13 @@ class DeviceManager : public SimpleTreeModel<DeviceInfo> {
 
   DeviceDatabaseBackend::Device InfoToDatabaseDevice(const DeviceInfo &info) const;
 
+  DeviceDatabaseBackend::DeviceList LoadAllDevices();
+  void WaitForDevicesLoaded();
+  DeviceInfo *FindSavedDeviceByOldId(const DeviceLister *lister, const QString &id, const quint64 capacity) const;
+  DeviceInfo *FindAttachedDeviceByOldId(const QStringList &old_unique_ids, const quint64 capacity) const;
+  void AddBackendsOfSameDevice(DeviceInfo *device_info, const QList<QUrl> &urls);
   void RemoveFromDB(DeviceInfo *device_info, const SharedPtr<ConnectedDevice> connected_device = SharedPtr<ConnectedDevice>());
-  void RemoveForgottenDevice(DeviceInfo *device_info, const QModelIndex &idx);
+  void RemoveForgottenDevice(DeviceInfo *device_info);
   bool UnmountPending(const DeviceInfo *device_info) const;
   void FinishPendingUnmount(ConnectedDevice *connected_device);
 
@@ -189,6 +197,8 @@ class DeviceManager : public SimpleTreeModel<DeviceInfo> {
   QMap<int, QPersistentModelIndex> active_tasks_;
 
   QThreadPool thread_pool_;
+  QFuture<DeviceDatabaseBackend::DeviceList> devices_future_;
+  bool devices_loaded_;
 
   QList<QObject*> wait_for_exit_;
 

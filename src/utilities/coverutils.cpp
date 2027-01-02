@@ -116,9 +116,12 @@ QString CoverUtils::CoverFilePath(const CoverOptions &options, const Song::Sourc
     if (regex_separators_only.match(filename).hasMatch() || Utilities::IsWindowsReservedFilename(filename)) {
       filename.clear();
     }
-    else if (!extension.isEmpty()) {
-      filename.append(u'.');
-      filename.append(extension);
+    else {
+      filename = ShortenFilename(filename);
+      if (!extension.isEmpty()) {
+        filename.append(u'.');
+        filename.append(extension);
+      }
     }
   }
 
@@ -129,6 +132,22 @@ QString CoverUtils::CoverFilePath(const CoverOptions &options, const Song::Sourc
   QString filepath(path + QLatin1Char('/') + filename);
 
   return filepath;
+
+}
+
+// Returns a filename without extension which is short enough to be saved, a longer filename is cut, and gets a hash of the whole filename at the end, so it's not the same for other albums starting with the same text.
+// The filename must be ASCII only, so the length is the same in bytes.
+QString CoverUtils::ShortenFilename(const QString &filename) {
+
+  // Most file systems have a limit of 255 bytes, this leaves room for the extension, the characters QSaveFile adds while writing, and the zeros put in front when the file already exists.
+  constexpr qsizetype kMaxFilenameLength = 236;
+  constexpr qsizetype kHashLength = 16;
+
+  if (filename.length() <= kMaxFilenameLength) return filename;
+
+  const QString hash = QString::fromLatin1(QCryptographicHash::hash(filename.toUtf8(), QCryptographicHash::Sha1).toHex().left(kHashLength));
+
+  return filename.left(kMaxFilenameLength - kHashLength - 1) + QLatin1Char('-') + hash;
 
 }
 

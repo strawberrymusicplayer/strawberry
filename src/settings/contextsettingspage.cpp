@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This code was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -39,13 +39,12 @@
 #include <QFontComboBox>
 #include <QDoubleSpinBox>
 #include <QLabel>
-#include <QSettings>
 
 #include "constants/mainwindowsettings.h"
 #include "constants/contextsettings.h"
 #include "core/logging.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
+#include "settings.h"
 #include "settingspage.h"
 #include "settingsdialog.h"
 #include "contextsettingspage.h"
@@ -60,27 +59,6 @@ ContextSettingsPage::ContextSettingsPage(SettingsDialog *dialog, QWidget *parent
 
   ui_->setupUi(this);
   setWindowIcon(IconLoader::Load(u"view-choose"_s, true, 0, 32));
-
-  checkboxes_[QLatin1String(kAlbum)] = ui_->checkbox_album;
-  checkboxes_[QLatin1String(kTechnicalData)] = ui_->checkbox_technical_data;
-  checkboxes_[QLatin1String(kSongLyrics)] = ui_->checkbox_song_lyrics;
-  checkboxes_[QLatin1String(kSyncedLyrics)] = ui_->checkbox_synced_lyrics;
-  checkboxes_[QLatin1String(kSyncedLyricsClickToSeek)] = ui_->checkbox_synced_lyrics_click_to_seek;
-  checkboxes_[QLatin1String(kSyncedLyricsScroll)] = ui_->checkbox_synced_lyrics_scroll;
-  checkboxes_[QLatin1String(kSearchCover)] = ui_->checkbox_search_cover;
-  checkboxes_[QLatin1String(kSearchLyrics)] = ui_->checkbox_search_lyrics;
-
-  checkboxes_[QLatin1String(kSyncedLyricsBold)] = ui_->checkbox_synced_lyrics_bold;
-  checkboxes_[QLatin1String(kSyncedLyricsItalic)] = ui_->checkbox_synced_lyrics_italic;
-  checkboxes_[QLatin1String(kSyncedLyricsSystemColor)] = ui_->checkbox_synced_lyrics_system_color;
-  checkboxes_[QLatin1String(kSyncedLyricsUnderline)] = ui_->checkbox_synced_lyrics_underline;
-  checkboxes_[QLatin1String(kSyncedLyricsCustomFont)] = ui_->checkbox_synced_lyrics_custom_font;
-
-  checkboxes_[QLatin1String(kTranslatedLyricsBold)] = ui_->checkbox_translated_lyrics_bold;
-  checkboxes_[QLatin1String(kTranslatedLyricsItalic)] = ui_->checkbox_translated_lyrics_italic;
-  checkboxes_[QLatin1String(kTranslatedLyricsUnderline)] = ui_->checkbox_translated_lyrics_underline;
-  checkboxes_[QLatin1String(kTranslatedLyricsCustomFont)] = ui_->checkbox_translated_lyrics_custom_font;
-  checkboxes_[QLatin1String(kTranslatedLyricsSystemColor)] = ui_->checkbox_translated_lyrics_system_color;
 
   synced_lyrics_style_ = LyricsStyle{ui_->checkbox_synced_lyrics_custom_font, ui_->label_synced_lyrics_font, ui_->font_synced_lyrics, ui_->label_synced_lyrics_font_size, ui_->font_size_synced_lyrics, ui_->checkbox_synced_lyrics_bold, ui_->checkbox_synced_lyrics_italic, ui_->checkbox_synced_lyrics_underline, ui_->checkbox_synced_lyrics_system_color, ui_->label_synced_lyrics_color, ui_->select_synced_lyrics_color, ui_->preview_synced_lyrics, kSyncedLyricsFont, kSyncedLyricsFontSize, kSyncedLyricsColor, QColor()};
   translated_lyrics_style_ = LyricsStyle{ui_->checkbox_translated_lyrics_custom_font, ui_->label_translated_lyrics_font, ui_->font_translated_lyrics, ui_->label_translated_lyrics_font_size, ui_->font_size_translated_lyrics, ui_->checkbox_translated_lyrics_bold, ui_->checkbox_translated_lyrics_italic, ui_->checkbox_translated_lyrics_underline, ui_->checkbox_translated_lyrics_system_color, ui_->label_translated_lyrics_color, ui_->select_translated_lyrics_color, ui_->preview_translated_lyrics, kTranslatedLyricsFont, kTranslatedLyricsFontSize, kTranslatedLyricsColor, QColor()};
@@ -187,10 +165,23 @@ void ContextSettingsPage::Load() {
   ui_->context_custom_text1->setText(s.value(kSettingsTitleFmt, QLatin1String(kDefaultTitleFmt)).toString());
   ui_->context_custom_text2->setText(s.value(kSettingsSummaryFmt, QLatin1String(kDefaultSummaryFmt)).toString());
 
-  const QStringList checkbox_keys = checkboxes_.keys();
-  for (const QString &i : checkbox_keys) {
-    checkboxes_.value(i)->setChecked(s.value(i, checkboxes_.value(i)->isChecked()).toBool());
-  }
+  ui_->checkbox_album->setChecked(s.value(kAlbum, kDefaultAlbum).toBool());
+  ui_->checkbox_technical_data->setChecked(s.value(kTechnicalData, kDefaultTechnicalData).toBool());
+  ui_->checkbox_song_lyrics->setChecked(s.value(kSongLyrics, kDefaultSongLyrics).toBool());
+  ui_->checkbox_synced_lyrics->setChecked(s.value(kSyncedLyrics, kDefaultSyncedLyrics).toBool());
+  ui_->checkbox_synced_lyrics_click_to_seek->setChecked(s.value(kSyncedLyricsClickToSeek, kDefaultSyncedLyricsClickToSeek).toBool());
+  ui_->checkbox_synced_lyrics_scroll->setChecked(s.value(kSyncedLyricsScroll, kDefaultSyncedLyricsScroll).toBool());
+  ui_->checkbox_search_lyrics->setChecked(s.value(kSearchLyrics, kDefaultSearchLyrics).toBool());
+  ui_->checkbox_synced_lyrics_bold->setChecked(s.value(kSyncedLyricsBold, kDefaultSyncedLyricsBold).toBool());
+  ui_->checkbox_synced_lyrics_italic->setChecked(s.value(kSyncedLyricsItalic, kDefaultSyncedLyricsItalic).toBool());
+  ui_->checkbox_synced_lyrics_underline->setChecked(s.value(kSyncedLyricsUnderline, kDefaultSyncedLyricsUnderline).toBool());
+  ui_->checkbox_synced_lyrics_system_color->setChecked(s.value(kSyncedLyricsSystemColor, kDefaultSyncedLyricsSystemColor).toBool());
+  ui_->checkbox_synced_lyrics_custom_font->setChecked(s.value(kSyncedLyricsCustomFont, kDefaultSyncedLyricsCustomFont).toBool());
+  ui_->checkbox_translated_lyrics_bold->setChecked(s.value(kTranslatedLyricsBold, kDefaultTranslatedLyricsBold).toBool());
+  ui_->checkbox_translated_lyrics_italic->setChecked(s.value(kTranslatedLyricsItalic, kDefaultTranslatedLyricsItalic).toBool());
+  ui_->checkbox_translated_lyrics_underline->setChecked(s.value(kTranslatedLyricsUnderline, kDefaultTranslatedLyricsUnderline).toBool());
+  ui_->checkbox_translated_lyrics_custom_font->setChecked(s.value(kTranslatedLyricsCustomFont, kDefaultTranslatedLyricsCustomFont).toBool());
+  ui_->checkbox_translated_lyrics_system_color->setChecked(s.value(kTranslatedLyricsSystemColor, kDefaultTranslatedLyricsSystemColor).toBool());
   ui_->checkbox_synced_lyrics->setEnabled(ui_->checkbox_song_lyrics->isChecked());
 
   UpdateSyncedLyricsStyleEnabled();
@@ -249,10 +240,23 @@ void ContextSettingsPage::Save() {
   s.beginGroup(kSettingsGroup);
   s.setValue(kSettingsTitleFmt, ui_->context_custom_text1->text());
   s.setValue(kSettingsSummaryFmt, ui_->context_custom_text2->text());
-  const QStringList checkbox_keys = checkboxes_.keys();
-  for (const QString &i : checkbox_keys) {
-    s.setValue(i, checkboxes_.value(i)->isChecked());
-  }
+  s.setValue(kAlbum, ui_->checkbox_album->isChecked());
+  s.setValue(kTechnicalData, ui_->checkbox_technical_data->isChecked());
+  s.setValue(kSongLyrics, ui_->checkbox_song_lyrics->isChecked());
+  s.setValue(kSyncedLyrics, ui_->checkbox_synced_lyrics->isChecked());
+  s.setValue(kSyncedLyricsClickToSeek, ui_->checkbox_synced_lyrics_click_to_seek->isChecked());
+  s.setValue(kSyncedLyricsScroll, ui_->checkbox_synced_lyrics_scroll->isChecked());
+  s.setValue(kSearchLyrics, ui_->checkbox_search_lyrics->isChecked());
+  s.setValue(kSyncedLyricsBold, ui_->checkbox_synced_lyrics_bold->isChecked());
+  s.setValue(kSyncedLyricsItalic, ui_->checkbox_synced_lyrics_italic->isChecked());
+  s.setValue(kSyncedLyricsUnderline, ui_->checkbox_synced_lyrics_underline->isChecked());
+  s.setValue(kSyncedLyricsSystemColor, ui_->checkbox_synced_lyrics_system_color->isChecked());
+  s.setValue(kSyncedLyricsCustomFont, ui_->checkbox_synced_lyrics_custom_font->isChecked());
+  s.setValue(kTranslatedLyricsBold, ui_->checkbox_translated_lyrics_bold->isChecked());
+  s.setValue(kTranslatedLyricsItalic, ui_->checkbox_translated_lyrics_italic->isChecked());
+  s.setValue(kTranslatedLyricsUnderline, ui_->checkbox_translated_lyrics_underline->isChecked());
+  s.setValue(kTranslatedLyricsCustomFont, ui_->checkbox_translated_lyrics_custom_font->isChecked());
+  s.setValue(kTranslatedLyricsSystemColor, ui_->checkbox_translated_lyrics_system_color->isChecked());
   s.setValue(kFontHeadline, ui_->font_headline->currentFont().family());
   s.setValue(kFontNormal, ui_->font_normal->currentFont().family());
   s.setValue(kFontSizeHeadline, ui_->font_size_headline->value());

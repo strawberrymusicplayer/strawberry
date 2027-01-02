@@ -57,7 +57,7 @@ class Win32DeviceLister : public DeviceLister {
   QList<QUrl> MakeDeviceUrls(const QString &id) override;
 
  public Q_SLOTS:
-  void UnmountDevice(const QString &id) override;
+  bool UnmountDevice(const QString &id) override;
   void UpdateDeviceFreeSpace(const QString &id) override;
   void ShutDown() override;
 
@@ -87,6 +87,8 @@ class Win32DeviceLister : public DeviceLister {
     quint64 capacity;
     quint64 free_space;
     quint64 free_space_updates;
+    bool is_ipod;
+    QVariantList ipod_icons;
   };
 
   enum class ReadResult {

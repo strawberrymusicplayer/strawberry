@@ -20,6 +20,8 @@
 #ifndef GSTSTARTUP_TEST_UTILS_H
 #define GSTSTARTUP_TEST_UTILS_H
 
+#include <gst/gst.h>
+
 #include "gtest_include.h"
 
 #include <QString>
@@ -30,6 +32,21 @@ inline void InitializeGStreamer() {
 
   QString error;
   ASSERT_TRUE(GstStartup::Initialize(error)) << error.toStdString();
+
+}
+
+inline bool HasGStreamerDecoder(const char *caps_description) {
+
+  GstCaps *caps = gst_caps_from_string(caps_description);
+  if (!caps) return false;
+  GList *decoders = gst_element_factory_list_get_elements(GST_ELEMENT_FACTORY_TYPE_DECODER, GST_RANK_MARGINAL);
+  GList *matching_decoders = gst_element_factory_list_filter(decoders, caps, GST_PAD_SINK, FALSE);
+  const bool found = matching_decoders != nullptr;
+  gst_plugin_feature_list_free(matching_decoders);
+  gst_plugin_feature_list_free(decoders);
+  gst_caps_unref(caps);
+
+  return found;
 
 }
 

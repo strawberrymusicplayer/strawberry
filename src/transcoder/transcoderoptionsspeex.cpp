@@ -26,13 +26,12 @@
 #include <QComboBox>
 #include <QSlider>
 #include <QSpinBox>
-#include <QSettings>
 
 #include "transcoderoptionsinterface.h"
 #include "transcoderoptionsspeex.h"
 #include "ui_transcoderoptionsspeex.h"
 
-#include "core/settings.h"
+#include "settings/settings.h"
 
 namespace {
 constexpr char kSettingsGroup[] = "Transcoder/speexenc";

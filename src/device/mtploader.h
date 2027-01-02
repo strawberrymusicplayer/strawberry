@@ -27,11 +27,13 @@
 #include <atomic>
 
 #include <QObject>
+#include <QMultiHash>
 #include <QString>
 #include <QUrl>
 
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
+#include "core/song.h"
 
 class QThread;
 class TaskManager;
@@ -47,6 +49,9 @@ class MtpLoader : public QObject {
 
   bool Init();
   void Abort() { abort_ = true; }
+
+  static QString FilenameKey(const QString &filename);
+  QMultiHash<QString, Song> songs_by_filename() const { return songs_by_filename_; }
 
  public Q_SLOTS:
   void LoadDatabase();
@@ -64,6 +69,7 @@ class MtpLoader : public QObject {
   SharedPtr<TaskManager> task_manager_;
   SharedPtr<CollectionBackend> backend_;
   ScopedPtr<MtpConnection> connection_;
+  QMultiHash<QString, Song> songs_by_filename_;
   QThread *original_thread_;
   std::atomic<bool> abort_;
 };

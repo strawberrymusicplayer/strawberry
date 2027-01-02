@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2019-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2019-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -43,10 +43,9 @@
 #include <QLabel>
 #include <QLayout>
 #include <QStackedWidget>
-#include <QSettings>
 #include <QShowEvent>
 
-#include "core/settings.h"
+#include "settings.h"
 #include "core/player.h"
 #include "core/appearance.h"
 #include "utilities/screenutils.h"
@@ -340,17 +339,6 @@ void SettingsDialog::AddPage(const Page id, SettingsPage *page, QTreeWidgetItem 
   pages_[id] = page_data;
 
 }
-
-void SettingsDialog::Save() {
-
-  const QList<PageData> pages = pages_.values();
-  for (const PageData &page : pages) {
-    page.page_->Apply();
-  }
-  Q_EMIT ReloadSettings();
-
-}
-
 
 void SettingsDialog::DialogButtonClicked(QAbstractButton *button) {
 

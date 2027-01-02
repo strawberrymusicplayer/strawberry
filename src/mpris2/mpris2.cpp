@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -122,7 +122,8 @@ Mpris2::Mpris2(const SharedPtr<Player> player,
       current_albumcover_loader_(current_albumcover_loader),
       active_playlist_id_(-1),
       active_playlist_notification_pending_(false),
-      capabilities_notification_pending_(false) {
+      capabilities_notification_pending_(false),
+      track_list_notification_pending_(false) {
 
   new Mpris2Root(this);
   new Mpris2TrackList(this);
@@ -148,9 +149,12 @@ Mpris2::Mpris2(const SharedPtr<Player> player,
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistManagerInitialized, this, &Mpris2::PlaylistManagerInitialized);
   QObject::connect(&*playlist_manager_, &PlaylistManager::AllPlaylistsLoaded, this, &Mpris2::AllPlaylistsLoaded);
   QObject::connect(&*playlist_manager_, &PlaylistManager::CurrentSongChanged, this, &Mpris2::CurrentSongChanged);
+  QObject::connect(&*playlist_manager_, &PlaylistManager::CurrentSongMetadataChanged, this, &Mpris2::CurrentSongMetadataChanged);
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistChanged, this, &Mpris2::PlaylistChangedSlot);
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistRenamed, this, &Mpris2::PlaylistRenamed);
   QObject::connect(&*playlist_manager_, &PlaylistManager::QueueChanged, this, &Mpris2::PlaylistQueueChanged);
+  QObject::connect(&*playlist_manager_, &PlaylistManager::PlayableItemsChanged, this, &Mpris2::PlaylistPlayableItemsChanged);
+  QObject::connect(&*playlist_manager_, &PlaylistManager::DynamicModeChanged, this, &Mpris2::PlaylistDynamicModeChanged);
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistAdded, this, &Mpris2::PlaylistCollectionChanged);
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistClosed, this, &Mpris2::PlaylistCollectionChanged);
   QObject::connect(&*playlist_manager_, &PlaylistManager::PlaylistDeleted, this, &Mpris2::PlaylistCollectionChanged);
@@ -203,17 +207,22 @@ void Mpris2::AllPlaylistsLoaded() {
 
 }
 
+// The capabilities are queued, because the player resets the current song and the played songs after the engine is stopped, which decide if there is a next or previous song.
 void Mpris2::EngineStateChanged(EngineBase::State newState) {
 
   if (newState != EngineBase::State::Playing && newState != EngineBase::State::Paused) {
     last_metadata_ = QVariantMap();
     EmitNotification(u"Metadata"_s);
+    EmitNotification(u"Rating"_s);
+    QueueTrackListNotification();
   }
 
-  EmitNotification(u"CanPlay"_s);
+  EmitNotification(u"CanPlay"_s, CanPlay(newState));
   EmitNotification(u"CanPause"_s);
   EmitNotification(u"PlaybackStatus"_s, PlaybackStatus(newState));
   EmitNotification(u"CanSeek"_s, CanSeek(newState));
+
+  QueueCapabilitiesNotification();
 
 }
 
@@ -244,11 +253,16 @@ void Mpris2::EmitNotification(const QString &name, const QVariant &value) {
 
 void Mpris2::EmitNotification(const QString &name, const QVariant &value, const QString &mprisEntity) {
 
-  QDBusMessage msg = QDBusMessage::createSignal(QLatin1String(kMprisObjectPath), QLatin1String(kFreedesktopPath), u"PropertiesChanged"_s);
   QVariantMap map;
   map.insert(name, value);
-  const QVariantList args = QVariantList() << mprisEntity << map << QStringList();
-  msg.setArguments(args);
+  EmitPropertiesChanged(mprisEntity, map, QStringList());
+
+}
+
+void Mpris2::EmitPropertiesChanged(const QString &mprisEntity, const QVariantMap &changed_properties, const QStringList &invalidated_properties) {
+
+  QDBusMessage msg = QDBusMessage::createSignal(QLatin1String(kMprisObjectPath), QLatin1String(kFreedesktopPath), u"PropertiesChanged"_s);
+  msg.setArguments(QVariantList() << mprisEntity << changed_properties << invalidated_properties);
   QDBusConnection::sessionBus().send(msg);
 
 }
@@ -295,6 +309,7 @@ QStringList Mpris2::SupportedUriSchemes() const {
 
   static QStringList res = QStringList() << u"file"_s
                                          << u"http"_s
+                                         << u"https"_s
                                          << u"cdda"_s
                                          << u"smb"_s
                                          << u"sftp"_s;
@@ -310,19 +325,26 @@ QStringList Mpris2::SupportedMimeTypes() const {
                                          << u"application/x-ogm-audio"_s
                                          << u"audio/flac"_s
                                          << u"audio/ogg"_s
+                                         << u"audio/opus"_s
                                          << u"audio/vorbis"_s
                                          << u"audio/aac"_s
                                          << u"audio/mp4"_s
                                          << u"audio/mpeg"_s
                                          << u"audio/mpegurl"_s
+                                         << u"audio/wav"_s
+                                         << u"audio/vnd.wave"_s
+                                         << u"audio/aiff"_s
                                          << u"audio/vnd.rn-realaudio"_s
                                          << u"audio/x-flac"_s
                                          << u"audio/x-oggflac"_s
                                          << u"audio/x-vorbis"_s
                                          << u"audio/x-vorbis+ogg"_s
+                                         << u"audio/x-opus+ogg"_s
                                          << u"audio/x-speex"_s
                                          << u"audio/x-wav"_s
                                          << u"audio/x-wavpack"_s
+                                         << u"audio/x-aiff"_s
+                                         << u"audio/x-aifc"_s
                                          << u"audio/x-ape"_s
                                          << u"audio/x-mp3"_s
                                          << u"audio/x-mpeg"_s
@@ -440,11 +462,9 @@ void Mpris2::SetShuffle(bool enable) {
 
 QVariantMap Mpris2::Metadata() const { return last_metadata_; }
 
+// The rating is from the metadata, since the playing song can have been removed from the playlist.
 double Mpris2::Rating() const {
-
-  const float rating = playlist_manager_->active() ? playlist_manager_->active()->current_item_metadata().rating() : .0F;
-  return (rating <= 0) ? 0 : rating;
-
+  return std::max(0.0, last_metadata_.value(u"xesam:userRating"_s).toDouble());
 }
 
 void Mpris2::SetRating(double rating) {
@@ -476,10 +496,27 @@ QDBusObjectPath Mpris2::current_track_id(const QUuid &current_row) const {
 void Mpris2::CurrentSongChanged(const Song &song) {
 
   AlbumCoverLoaded(song);
+  EmitNotification(u"Rating"_s);
   EmitCapabilities();
+  QueueTrackListNotification();
 
 }
 
+// Other metadata than the title, artist or album changed, like the rating, the cover is still the same and not loaded again.
+// The length of a song can also be found while it's playing, it can only be seeked when the length is known.
+void Mpris2::CurrentSongMetadataChanged() {
+
+  // There is no metadata when playback is stopped.
+  if (!last_metadata_.isEmpty()) {
+    UpdateMetadata(last_metadata_.value(u"mpris:artUrl"_s).toString());
+  }
+
+  EmitNotification(u"Rating"_s);
+  EmitNotification(u"CanSeek"_s);
+
+}
+
+// The track list only has the tracks around the current song, clients would keep an added track which is not in it, since the track list is not replaced when it's unchanged.
 void Mpris2::PlaylistItemsAdded(const int playlist_id, const QList<QUuid> &track_ids, const QUuid &after_track_id) {
 
   if (track_ids.isEmpty() || !playlist_manager_->active() || playlist_manager_->active_id() != playlist_id) {
@@ -488,12 +525,15 @@ void Mpris2::PlaylistItemsAdded(const int playlist_id, const QList<QUuid> &track
 
   // The items were inserted contiguously after after_track_id, so chain the AfterTrack:
   // the first track follows after_track_id, and each subsequent track follows the previous one.
+  const Track_Ids tracks = Tracks();
   QDBusObjectPath after_track_path = after_track_id.isNull() ? QDBusObjectPath(kNoTrack) : current_track_id(after_track_id);
   for (const QUuid &track_id : track_ids) {
     const QDBusObjectPath track_path = current_track_id(track_id);
-    const TrackMetadata metadata = GetTracksMetadata(Track_Ids() << track_path);
-    if (!metadata.isEmpty() && !metadata.first().isEmpty()) {
-      Q_EMIT TrackAdded(metadata.first(), after_track_path);
+    if (tracks.contains(track_path)) {
+      const TrackMetadata metadata = GetTracksMetadata(Track_Ids() << track_path);
+      if (!metadata.isEmpty() && !metadata.first().isEmpty()) {
+        Q_EMIT TrackAdded(metadata.first(), after_track_path);
+      }
     }
     after_track_path = track_path;
   }
@@ -512,11 +552,17 @@ void Mpris2::PlaylistItemsRemoved(const int playlist_id, const QList<QUuid> &tra
 
 }
 
+// The next and previous songs can depend on the metadata, like when only songs in the same album or songs matching a search are played.
+// Clients only have the tracks in the track list, and the whole playlist can change at once, so the other tracks are not sent.
 void Mpris2::PlaylistItemMetadataChanged(const int playlist_id, const QUuid &track_id) {
 
   if (track_id.isNull() || !playlist_manager_->active() || playlist_manager_->active_id() != playlist_id) {
     return;
   }
+
+  QueueCapabilitiesNotification();
+
+  if (!TrackListUuids().contains(track_id)) return;
 
   const QDBusObjectPath track_path = current_track_id(track_id);
   const TrackMetadata metadata = GetTracksMetadata(Track_Ids() << track_path);
@@ -528,6 +574,7 @@ void Mpris2::PlaylistItemMetadataChanged(const int playlist_id, const QUuid &tra
 
 }
 
+// The tracks property is only reported as changed without the new value, as described in the MPRIS specification.
 void Mpris2::EmitTrackListReplaced() {
 
   const Track_Ids track_ids = Tracks();
@@ -537,21 +584,15 @@ void Mpris2::EmitTrackListReplaced() {
     current_track_path = current_track_id(playlist_item_uuid);
   }
 
+  last_track_ids_ = track_ids;
+
+  EmitPropertiesChanged(u"org.mpris.MediaPlayer2.TrackList"_s, QVariantMap(), QStringList() << u"Tracks"_s);
   Q_EMIT TrackListReplaced(track_ids, current_track_path);
 
 }
 
 // ... and we add the cover information later, when it's available.
 void Mpris2::AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResult &result) {
-
-  const QUuid playlist_item_uuid = current_playlist_item_uuid();
-  if (playlist_item_uuid.isNull()) return;
-
-  last_metadata_ = QVariantMap();
-  song.ToXesam(last_metadata_);
-
-  using MPRIS2_Helpers::AddMetadata;
-  AddMetadata(u"mpris:trackid"_s, current_track_id(playlist_item_uuid), last_metadata_);
 
   QUrl cover_url;
   if (result.album_cover.cover_url.isValid() && result.album_cover.cover_url.isLocalFile() && QFile(result.album_cover.cover_url.toLocalFile()).exists()) {
@@ -567,10 +608,25 @@ void Mpris2::AlbumCoverLoaded(const Song &song, const AlbumCoverLoaderResult &re
     cover_url = song.art_automatic();
   }
 
-  if (cover_url.isValid()) {
-    AddMetadata(u"mpris:artUrl"_s, cover_url.toString(), last_metadata_);
-  }
+  UpdateMetadata(cover_url.toString(QUrl::FullyEncoded));
 
+}
+
+// The metadata is from the current song, since the song the cover was loaded for can have changed while the cover was loading.
+// The playing song is not in the active playlist when it was removed or its playlist was closed.
+void Mpris2::UpdateMetadata(const QString &art_url) {
+
+  PlaylistItemPtr current_item = current_playlist_item();
+  if (!current_item) current_item = player_->GetCurrentItem();
+  if (!current_item) return;
+
+  const Song song = current_item->EffectiveMetadata();
+  last_metadata_ = QVariantMap();
+  song.ToXesam(last_metadata_);
+
+  using MPRIS2_Helpers::AddMetadata;
+  AddMetadata(u"mpris:trackid"_s, current_track_id(current_item->uuid()), last_metadata_);
+  AddMetadata(u"mpris:artUrl"_s, art_url, last_metadata_);
   AddMetadata(u"year"_s, song.year(), last_metadata_);
   AddMetadata(u"bitrate"_s, song.bitrate(), last_metadata_);
 
@@ -602,9 +658,10 @@ bool Mpris2::CanGoNext() const {
 
 }
 
+// The current song can't be restarted right after previous was pressed, but clients are not notified when it can be again, so it's reported as possible then too.
 bool Mpris2::CanGoPrevious() const {
 
-  const bool can_go_previous = playlist_manager_->active() && (playlist_manager_->active()->previous_row() != -1 || player_->PreviousWouldRestartTrack());
+  const bool can_go_previous = playlist_manager_->active() && (playlist_manager_->active()->previous_row() != -1 || player_->PreviousCanRestartTrack());
   qLog(Debug) << "MPRIS2: Can go previous" << can_go_previous;
   return can_go_previous;
 
@@ -612,9 +669,18 @@ bool Mpris2::CanGoPrevious() const {
 
 bool Mpris2::CanPlay() const {
 
-  const bool can_play = playlist_manager_->active() && playlist_manager_->active()->rowCount() != 0;
+  const bool can_play = CanPlay(player_->GetState());
   qLog(Debug) << "MPRIS2: Can play" << can_play;
   return can_play;
+
+}
+
+// The song which is playing or paused can be resumed even if it's not in the active playlist anymore, like when the playlist was cleared.
+bool Mpris2::CanPlay(const EngineBase::State state) const {
+
+  if (state == EngineBase::State::Playing || state == EngineBase::State::Paused) return true;
+
+  return playlist_manager_->active() && playlist_manager_->active()->rowCount() != 0;
 
 }
 
@@ -658,9 +724,10 @@ void Mpris2::Next() {
 
 }
 
+// Without a previous song, pressing previous again before the current song can be restarted would stop playback.
 void Mpris2::Previous() {
 
-  if (CanGoPrevious()) {
+  if (playlist_manager_->active() && (playlist_manager_->active()->previous_row() != -1 || player_->PreviousWouldRestartTrack())) {
     player_->Previous();
   }
 
@@ -714,12 +781,10 @@ void Mpris2::Seek(qint64 offset) {
 
 }
 
+// The track ID is compared with the one in the metadata, since the playing song is not in the active playlist when it was removed or its playlist was closed.
 void Mpris2::SetPosition(const QDBusObjectPath &trackId, qint64 offset) {
 
-  const QUuid playlist_item_uuid = current_playlist_item_uuid();
-  if (playlist_item_uuid.isNull()) return;
-
-  if (CanSeek() && trackId == current_track_id(playlist_item_uuid) && offset >= 0) {
+  if (CanSeek() && trackId == last_metadata_.value(u"mpris:trackid"_s).value<QDBusObjectPath>() && offset >= 0) {
     // Compare in microseconds, converting a large offset from a D-Bus client to nanoseconds would overflow.
     if (offset < player_->GetCurrentItem()->EffectiveMetadata().length_nanosec() / kNsecPerUsec) {
       player_->SeekToNanosec(static_cast<quint64>(offset) * kNsecPerUsec);
@@ -736,25 +801,32 @@ void Mpris2::OpenUri(const QString &uri) {
 
 }
 
+// The track list only has the tracks around the current song.
+QList<QUuid> Mpris2::TrackListUuids() const {
+
+  const Playlist *playlist = playlist_manager_->active();
+  if (!playlist) return QList<QUuid>();
+
+  const int first_row = std::max(0, playlist->current_row() - kTracksSubsetCount);
+  const int end_row = std::min(playlist->rowCount(), playlist->current_row() + kTracksSubsetCount);
+
+  QList<QUuid> uuids;
+  uuids.reserve(std::max(0, end_row - first_row));
+  for (int row = first_row; row < end_row; ++row) {
+    uuids << playlist->item_at(row)->uuid();
+  }
+
+  return uuids;
+
+}
+
 Track_Ids Mpris2::Tracks() const {
 
-  if (!playlist_manager_->active() || playlist_manager_->active()->rowCount() == 0) {
-    return Track_Ids();
-  }
-
+  const QList<QUuid> uuids = TrackListUuids();
   Track_Ids track_ids;
-  int current_row = playlist_manager_->active()->current_row() - kTracksSubsetCount;
-  int last_row = playlist_manager_->active()->current_row() + kTracksSubsetCount;
-
-  if (current_row < 0) {
-    current_row = 0;
-  }
-  if (last_row >= playlist_manager_->active()->rowCount()) {
-    last_row = playlist_manager_->active()->rowCount();
-  }
-  for (; current_row < last_row; ++current_row) {
-    const PlaylistItemPtr playlist_item = playlist_manager_->active()->item_at(current_row);
-    track_ids << current_track_id(playlist_item->uuid());
+  track_ids.reserve(uuids.count());
+  for (const QUuid &uuid : uuids) {
+    track_ids << current_track_id(uuid);
   }
 
   return track_ids;
@@ -851,7 +923,7 @@ void Mpris2::GoTo(const QDBusObjectPath &trackId) {
   if (playlist_item_index >= 0) {
     // GoTo on the root object only changes the current track; it does not replace the track list.
     // Clients learn of the new current track via the Player Metadata mpris:trackid change.
-    player_->PlayAt(playlist_item_index, false, 0, EngineBase::TrackChangeType::Auto, Playlist::AutoScroll::Always, false);
+    player_->PlayAt(playlist_item_index, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Always, false);
   }
 
 }
@@ -908,6 +980,8 @@ void Mpris2::ActivatePlaylist(const QDBusObjectPath &mpris2_playlist_id) {
 
 }
 
+// The playlists are already sorted by ID, which is used for the user defined order.
+// The creation, modification and last play date orders are not supported, since these dates are not saved.
 MprisPlaylistList Mpris2::GetPlaylists(quint32 index, quint32 max_count, const QString &order, bool reverse_order) {
 
   const QList<Playlist*> playlists = playlist_manager_->GetAllPlaylists();
@@ -920,17 +994,10 @@ MprisPlaylistList Mpris2::GetPlaylists(quint32 index, quint32 max_count, const Q
     ret << mpris_playlist;
   }
 
-  if (!order.isEmpty()) {
-    // Only the orderings advertised by Orderings() are handled here.
-    // CreationDate, ModifiedDate and LastPlayDate are not supported as we don't track such values.
-    if (order == "Alphabetical"_L1) {
-      std::sort(ret.begin(), ret.end(), [](const MprisPlaylist &a, const MprisPlaylist &b) { return a.name < b.name; });
-    }
-    // Let's say user defined will sort by the ID
-    else if (order == "UserDefined"_L1) {
-      std::sort(ret.begin(), ret.end(), [](const MprisPlaylist &a, const MprisPlaylist &b) { return a.id < b.id; });
-    }
+  if (order == "Alphabetical"_L1) {
+    std::stable_sort(ret.begin(), ret.end(), [](const MprisPlaylist &a, const MprisPlaylist &b) { return QString::localeAwareCompare(a.name.toLower(), b.name.toLower()) < 0; });
   }
+
   if (reverse_order) {
     std::reverse(ret.begin(), ret.end());
   }
@@ -951,6 +1018,7 @@ void Mpris2::PlaylistChangedSlot(Playlist *playlist) {
   // This is for all changes, the items added and removed signals are only sent for some, and the queue and album shuffle are updated after the songs are added, so notify when control returns to the event loop.
   if (playlist == playlist_manager_->active()) {
     QueueCapabilitiesNotification();
+    QueueTrackListNotification();
   }
 
 }
@@ -975,6 +1043,25 @@ void Mpris2::PlaylistQueueChanged(Playlist *playlist) {
   // A queued song is played next, so the queue decides if there is a next or previous song.
   if (playlist == playlist_manager_->active()) {
     QueueCapabilitiesNotification();
+  }
+
+}
+
+// Songs which don't match the search or are skipped are not played, so they decide if there is a next or previous song.
+void Mpris2::PlaylistPlayableItemsChanged(Playlist *playlist) {
+
+  if (playlist == playlist_manager_->active()) {
+    QueueCapabilitiesNotification();
+  }
+
+}
+
+// Dynamic playlists don't use the shuffle and repeat modes.
+void Mpris2::PlaylistDynamicModeChanged(Playlist *playlist) {
+
+  if (playlist == playlist_manager_->active()) {
+    ShuffleModeChanged();
+    RepeatModeChanged();
   }
 
 }
@@ -1010,6 +1097,10 @@ void Mpris2::EmitActivePlaylistChanged() {
 
   EmitNotification(u"ActivePlaylist"_s, QVariant::fromValue(ActivePlaylist()), u"org.mpris.MediaPlayer2.Playlists"_s);
 
+  // A dynamic playlist doesn't use the shuffle and repeat modes.
+  EmitNotification(u"Shuffle"_s);
+  EmitNotification(u"LoopStatus"_s);
+
   // The track list is the one of the active playlist.
   EmitTrackListReplaced();
 
@@ -1031,6 +1122,25 @@ void Mpris2::EmitQueuedCapabilities() {
 
   capabilities_notification_pending_ = false;
   EmitCapabilities();
+
+}
+
+// The track list only has the tracks around the current song, so it also changes with the current song, which is changed after the state of the engine.
+void Mpris2::QueueTrackListNotification() {
+
+  // Only once when it's queued again before that, like when songs are added in several steps.
+  if (track_list_notification_pending_) return;
+  track_list_notification_pending_ = true;
+  QMetaObject::invokeMethod(this, &Mpris2::EmitQueuedTrackList, Qt::QueuedConnection);
+
+}
+
+void Mpris2::EmitQueuedTrackList() {
+
+  track_list_notification_pending_ = false;
+  if (Tracks() != last_track_ids_) {
+    EmitTrackListReplaced();
+  }
 
 }
 

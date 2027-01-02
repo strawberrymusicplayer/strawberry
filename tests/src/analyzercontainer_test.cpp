@@ -27,7 +27,7 @@
 #include <QStringList>
 #include <QTest>
 
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "analyzer/analyzerbase.h"
 #include "analyzer/analyzercontainer.h"
 
@@ -58,7 +58,7 @@ class AnalyzerContainerTest : public ::testing::Test {
   static QAction *ScalingAction(const AnalyzerContainer &container) {
     const QList<QAction*> actions = container.findChildren<QAction*>();
     for (QAction *action : actions) {
-      if (action->text() == "Scale to the size of the window"_L1) return action;
+      if (action->text() == "Scale"_L1) return action;
     }
     return nullptr;
   }

@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2012, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  * Copyright 2023, Daniel Ostertag <daniel.ostertag@dakes.de>
  *
  * Strawberry is free software: you can redistribute it and/or modify
@@ -21,10 +21,12 @@
  */
 
 #include <optional>
+#include <utility>
 
 #include <QtGlobal>
 #include <QtNumeric>
 #include <QString>
+#include <QStringView>
 #include <QStringList>
 #include <QMap>
 #include <QObject>
@@ -42,6 +44,8 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
+
+constexpr int kMaxParenthesisDepth = 100;
 
 enum class FilterOperator {
   None,
@@ -174,6 +178,8 @@ FilterTree *FilterParser::parse() {
   // Reset all parse state so the parser produces the same result if parse() is called more than once on the same instance.
   buf_.clear();
   parenthesis_depth_ = 0;
+  group_column_.clear();
+  group_prefix_.clear();
   iter_ = filter_string_.constBegin();
   end_ = filter_string_.constEnd();
 
@@ -209,8 +215,8 @@ FilterTree *FilterParser::parseOrGroup() {
     }
     advance();
     more_terms = checkOr();
-    // Consecutive ORs have empty search terms between them, which are left out too, like in "foo OR OR bar" while typing.
-    while (more_terms && checkOr()) {
+    // Consecutive operators have empty search terms between them, which are left out too, like in "foo OR OR bar" while typing.
+    while (more_terms && (checkOr() || checkAnd())) {
     }
   }
 
@@ -249,7 +255,13 @@ FilterTree *FilterParser::parseAndGroup() {
     if (checkOr(false)) {
       break;
     }
-    checkAnd();  // If there's no 'AND', we'll add the term anyway...
+    // If there's no 'AND', we'll add the term anyway...
+    while (checkAnd()) {
+    }
+    // An OR after an AND is the operator, not a search term, like in "foo AND OR bar".
+    if (checkOr(false)) {
+      break;
+    }
   } while (iter_ != end_);
 
   if (group_empty) {
@@ -261,41 +273,27 @@ FilterTree *FilterParser::parseAndGroup() {
 
 }
 
-// Check if iter is at the start of 'AND' if so, step over it and return true if not, return false and leave iter where it was
-bool FilterParser::checkAnd() {
+// Returns true if the iterator is at the operator, 'AND' or 'OR', which is followed by a space, '-', a parenthesis or the end of the filter.
+// At the end of the filter or of a group in parentheses it's also the operator, like while typing "foo OR bar".
+bool FilterParser::isOperator(const QString::const_iterator iter, const QLatin1String name) const {
 
-  QString::const_iterator and_iter = iter_;
+  if (!QStringView(iter, end_).startsWith(name)) return false;
 
-  if (and_iter != end_) {
-    if (*and_iter == u'A') {
-      ++and_iter;
-      if (and_iter != end_ && *and_iter == u'N') {
-        ++and_iter;
-        if (and_iter != end_ && *and_iter == u'D') {
-          ++and_iter;
-          if (and_iter != end_ && (and_iter->isSpace() || *and_iter == u'-' || *and_iter == u'(')) {
-            iter_ = and_iter;
-            advance();
-            buf_.clear();
-            return true;
-          }
-        }
-      }
-    }
-  }
-
-  return false;
+  const QString::const_iterator after = iter + name.size();
+  return after == end_ || after->isSpace() || *after == u'-' || *after == u'(' || *after == u')';
 
 }
 
-// Returns true if the iterator is at an 'OR' operator, which is followed by a space, '-', a parenthesis or the end of the filter.
-bool FilterParser::isOrOperator(const QString::const_iterator iter) const {
+// Check if iter is at the start of 'AND' if so, step over it and return true if not, return false and leave iter where it was
+bool FilterParser::checkAnd() {
 
-  if (iter == end_ || *iter != u'O' || iter + 1 == end_ || *(iter + 1) != u'R') return false;
+  if (!isOperator(iter_, "AND"_L1)) return false;
 
-  // An OR at the end of the filter or of a group in parentheses is also the operator, like while typing "foo OR bar".
-  const QString::const_iterator after = iter + 2;
-  return after == end_ || after->isSpace() || *after == u'-' || *after == u'(' || *after == u')';
+  iter_ += 3;
+  advance();
+  buf_.clear();
+
+  return true;
 
 }
 
@@ -311,7 +309,7 @@ bool FilterParser::checkOr(const bool step_over) {
       return true;
     }
   }
-  else if (isOrOperator(iter_)) {
+  else if (isOperator(iter_, "OR"_L1)) {
     iter_ += 2;
     if (step_over) {
       buf_.clear();
@@ -328,41 +326,68 @@ bool FilterParser::checkOr(const bool step_over) {
 
 }
 
+// Groups in parentheses are parsed recursively, opening parentheses nested too deep are ignored, like if they weren't there, so a filter with a lot of them doesn't overflow the stack.
 FilterTree *FilterParser::parseSearchExpression() {
 
+  bool exclude = false;
+
   advance();
-  if (iter_ == end_) return new FilterTreeNop;
-  if (*iter_ == u'(') {
+  while (iter_ != end_ && (*iter_ == u'-' || (*iter_ == u'(' && parenthesis_depth_ >= kMaxParenthesisDepth))) {
+    const bool minus = *iter_ == u'-';
     ++iter_;
     advance();
-    ++parenthesis_depth_;
-    FilterTree *tree = parseOrGroup();
-    --parenthesis_depth_;
-    advance();
-    if (iter_ != end_) {
-      if (*iter_ == u')') {
-        ++iter_;
-      }
-    }
-    return tree;
-  }
-  else if (*iter_ == u'-') {
-    ++iter_;
-    advance();
+    if (!minus) continue;
+    exclude = !exclude;
     // A closing parenthesis without an opening parenthesis is ignored, like if it wasn't there, so the '-' still leaves out the search term after it.
     while (parenthesis_depth_ == 0 && iter_ != end_ && *iter_ == u')') {
       ++iter_;
       advance();
     }
-    // An OR after a '-' is the operator, not the search term to leave out, so the '-' is an empty search term, like while typing "-live OR foo".
-    if (checkOr(false)) return new FilterTreeNop;
-    FilterTree *tree = parseSearchExpression();
-    if (tree->type() != FilterTree::FilterType::Nop) return new FilterTreeNot(tree);
-    return tree;
+    // An AND or OR after a '-' is the operator, not the search term to leave out, so the '-' is an empty search term, like while typing "-live OR foo".
+    if (isOperator(iter_, "AND"_L1) || checkOr(false)) return new FilterTreeNop;
   }
-  else {
-    return parseSearchTerm();
+
+  if (iter_ == end_) return new FilterTreeNop;
+
+  FilterTree *tree = *iter_ == u'(' ? parseGroup() : parseSearchTerm();
+  if (exclude && tree->type() != FilterTree::FilterType::Nop) return new FilterTreeNot(tree);
+
+  return tree;
+
+}
+
+// Parses a group in parentheses, the iterator is at the opening parenthesis.
+FilterTree *FilterParser::parseGroup() {
+
+  ++iter_;
+  advance();
+  ++parenthesis_depth_;
+  FilterTree *tree = parseOrGroup();
+  --parenthesis_depth_;
+  advance();
+  if (iter_ != end_ && *iter_ == u')') {
+    ++iter_;
   }
+
+  return tree;
+
+}
+
+// Parses a group in parentheses after a column, like "artist:(foo OR bar)", the column and the operator are used for the search terms in the group which don't have their own.
+// A group which is not equal leaves out everything the group with the equal operator matches, otherwise "artist:!=(foo OR bar)" would match all songs, since no artist is equal to both.
+FilterTree *FilterParser::parseColumnGroup(const QString &column, const QString &prefix) {
+
+  const bool exclude = GetFilterOperatorsMap().value(prefix, FilterOperator::None) == FilterOperator::Ne;
+
+  const QString previous_column = std::exchange(group_column_, column);
+  const QString previous_prefix = std::exchange(group_prefix_, exclude ? u"="_s : prefix);
+  FilterTree *tree = parseGroup();
+  group_column_ = previous_column;
+  group_prefix_ = previous_prefix;
+
+  if (exclude && tree->type() != FilterTree::FilterType::Nop) return new FilterTreeNot(tree);
+
+  return tree;
 
 }
 
@@ -373,6 +398,7 @@ FilterTree *FilterParser::parseSearchTerm() {
   QString value;
 
   bool in_quotes = false;
+  bool quoted = false;
   bool previous_char_operator = false;
   bool space_after_operator = false;
 
@@ -387,8 +413,8 @@ FilterTree *FilterParser::parseSearchTerm() {
       // A closing parenthesis without an opening parenthesis is ignored, like if it wasn't there, so the value after it is still compared, like in "year:=)2011".
       if (*iter_ == u')' && parenthesis_depth_ == 0) continue;
       previous_char_operator = false;
-      // An OR after the operator and a space is the operator, the comparison has no value, like in "year:== OR foo".
-      if (space_after_operator && isOrOperator(iter_)) break;
+      // An AND or OR after the operator and a space is the operator, the comparison has no value, like in "year:== OR foo".
+      if (space_after_operator && (isOperator(iter_, "AND"_L1) || isOperator(iter_, "OR"_L1))) break;
       // The space was after this operator, not after the next one, like in "title: =OR".
       space_after_operator = false;
     }
@@ -408,6 +434,7 @@ FilterTree *FilterParser::parseSearchTerm() {
     else {
       if (*iter_ == u'"') {
         in_quotes = true;
+        quoted = true;
       }
       // Only a known column is a column, otherwise the colon is part of the value, like in "12:30" or "re:zero", so the whole word is searched for.
       else if (column.isEmpty() && *iter_ == u':' && GetFilterColumnsMap().contains(buf_.toLower())) {
@@ -440,8 +467,18 @@ FilterTree *FilterParser::parseSearchTerm() {
     }
   }
 
-  value = buf_.toLower();
+  if (!column.isEmpty() && buf_.isEmpty() && !quoted && iter_ != end_ && *iter_ == u'(' && parenthesis_depth_ < kMaxParenthesisDepth) {
+    return parseColumnGroup(column, prefix);
+  }
+
+  // The value is kept as it is, the comparisons ignore the case. In lower case "İ" is two characters, which don't match it.
+  value = buf_;
   buf_.clear();
+
+  // An empty search term in a group, like in "title:=()", is not a search for an empty value.
+  if (column.isEmpty() && !group_column_.isEmpty() && (!value.isEmpty() || quoted || !prefix.isEmpty())) {
+    return createSearchTermTreeNode(group_column_, prefix.isEmpty() ? group_prefix_ : prefix, value);
+  }
 
   return createSearchTermTreeNode(column, prefix, value);
 
@@ -601,7 +638,11 @@ FilterTree *FilterParser::createSearchTermTreeNode(const QString &column, const 
     }
   }
 
-  if (filter_column != FilterColumn::Unknown && cmp != nullptr) {
+  if (cmp != nullptr) {
+    // The title is the filename for songs without a title, so an empty value is compared with the title tag.
+    if (filter_column == FilterColumn::Title && value.isEmpty()) {
+      return new FilterTreeColumnTerm(FilterColumn::TitleTag, cmp);
+    }
     return new FilterTreeColumnTerm(filter_column, cmp);
   }
 
@@ -660,7 +701,8 @@ std::optional<qint64> FilterParser::ParseTime(const QString &time_str) {
 
 // Parses a rating search term to float.
 //  If the rating is a number of stars from 0-5, which can be half stars like 4.5, map it to 0-1
-//  To use float values directly, the search term can be prefixed with "f" (rating:>f0.2)
+//  To use float values directly, from -1 to 1, the search term can be prefixed with "f" (rating:>f0.2)
+//  The ranges are checked so "nan", which is parsed as a number, is never inside them.
 //  A rating of 0 is -1, which is the rating of songs which are not rated.
 // @param rating_str: Rating search 0-5, like "4" or "4.5", or "f0.2"
 // @return float: rating from 0-1 or -1 if not rated, or nothing if it's not a rating.
@@ -687,7 +729,7 @@ std::optional<float> FilterParser::ParseRating(const QString &rating_str) {
     }
     bool ok = false;
     const float rating_input = rating_float_str.toFloat(&ok);
-    if (!ok) {
+    if (!ok || !(rating_input >= -1.0F && rating_input <= 1.0F)) {
       return std::nullopt;
     }
     rating = rating_input;
@@ -696,7 +738,7 @@ std::optional<float> FilterParser::ParseRating(const QString &rating_str) {
     bool ok = false;
     const float rating_input = rating_str.toFloat(&ok);
     // Only a number of stars from 0-5, which can be half stars like 4.5, is a rating: convert to 0-1
-    if (!ok || rating_input < 0 || rating_input > 5) {
+    if (!ok || !(rating_input >= 0.0F && rating_input <= 5.0F)) {
       return std::nullopt;
     }
     rating = rating_input / 5.0F;

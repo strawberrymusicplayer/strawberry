@@ -36,7 +36,9 @@
 			<arg name='Metadata' type='a{sv}' />
 			<annotation name="org.qtproject.QtDBus.QtTypeName.Out1" value="QVariantMap" />
 		</signal>
-		<property name='Tracks' type='ao' access='read' />
+		<property name='Tracks' type='ao' access='read'>
+			<annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="invalidates" />
+		</property>
 		<property name='CanEditTracks' type='b' access='read' />
 	</interface>
 </node>

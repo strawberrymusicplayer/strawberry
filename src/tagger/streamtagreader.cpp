@@ -35,7 +35,7 @@
 #include <QRegularExpressionMatch>
 
 #include "core/logging.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 
 #include "streamtagreader.h"
 

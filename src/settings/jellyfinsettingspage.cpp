@@ -30,11 +30,11 @@
 #include <QSignalBlocker>
 
 #include "includes/shared_ptr.h"
+#include "settings.h"
 #include "settingsdialog.h"
 #include "jellyfinsettingspage.h"
 #include "ui_jellyfinsettingspage.h"
 #include "core/iconloader.h"
-#include "core/settings.h"
 #include "jellyfin/jellyfinservice.h"
 #include "credentialsmanager/credentialsmanager.h"
 #include "credentialsmanager/credentialsresult.h"

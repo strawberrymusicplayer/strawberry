@@ -29,11 +29,10 @@
 #include <QIcon>
 #include <QImageReader>
 #include <QSize>
-#include <QSettings>
 
 #include "logging.h"
 #include "standardpaths.h"
-#include "settings.h"
+#include "settings/settings.h"
 #include "iconmapper.h"
 #include "iconloader.h"
 #include "constants/appearancesettings.h"

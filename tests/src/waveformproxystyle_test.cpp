@@ -40,7 +40,7 @@
 #include <QTimeLine>
 
 #include "test_utils.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "constants/waveformsettings.h"
 
 #include "waveform/waveformbuilder.h"

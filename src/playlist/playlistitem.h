@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -40,7 +40,7 @@
 #include "playlistitemsavedata.h"
 
 class SqlQuery;
-class SqlRow;
+class QSqlRecord;
 
 class PlaylistItem {
  public:
@@ -87,7 +87,7 @@ class PlaylistItem {
 
   virtual void SetArtManual(const QUrl &cover_url) = 0;
 
-  virtual bool InitFromQuery(const SqlRow &query) = 0;
+  virtual bool InitFromQuery(const QSqlRecord &record) = 0;
 
   PlaylistItemSaveData CreateSaveData() const;
 

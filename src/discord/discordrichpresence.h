@@ -56,11 +56,14 @@ class DiscordRichPresence : public QObject {
   void DiscordReady();
   void EngineStateChanged(const EngineBase::State state);
   void CurrentSongChanged(const Song &song);
+  void CurrentSongMetadataChanged(const Song &song);
   void Seeked(const qint64 seek_microseconds);
   void ResyncPosition();
+  void CheckPosition();
 
  private:
   void SendPresenceUpdate();
+  qint64 EngineLengthSecs() const;
   void SetTimestamp(const qint64 seconds = 0);
 
   const SharedPtr<Player> player_;
@@ -68,8 +71,9 @@ class DiscordRichPresence : public QObject {
 
   class Activity {
    public:
-    explicit Activity() : beginning_nanosec(0), start_timestamp(0), length_secs(0), seek_secs(0) {}
+    explicit Activity() : is_radio(false), beginning_nanosec(0), start_timestamp(0), length_secs(0), seek_secs(0) {}
     QUrl url;
+    bool is_radio;
     qint64 beginning_nanosec;
     QString title;
     QString artist;
@@ -80,7 +84,9 @@ class DiscordRichPresence : public QObject {
   };
   Activity activity_;
   QTimer *timer_resync_position_;
+  QTimer *timer_check_position_;
   bool seeked_to_beginning_;
+  bool stopped_;
   DiscordRPC *discord_rpc_;
   int status_display_type_;
 };

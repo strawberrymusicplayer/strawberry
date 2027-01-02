@@ -57,7 +57,7 @@
 #include "collection/collectionview.h"
 #include "covermanager/albumcoverchoicecontroller.h"
 #include "lyrics/lyricsproviders.h"
-#include "core/settings.h"
+#include "settings/settings.h"
 #include "lyrics/lyricsfetcher.h"
 #include "lyrics/lyricssearchresult.h"
 #include "constants/contextsettings.h"

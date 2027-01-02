@@ -39,10 +39,10 @@
 #include <QUrl>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
-#include "core/settings.h"
 #include "core/song.h"
 #include "core/standardpaths.h"
+#include "settings/settings.h"
+#include "network/networkaccessmanager.h"
 #include "constants/listenbrainzsettings.h"
 #include "constants/scrobblersettings.h"
 #include "scrobbler/listenbrainzscrobbler.h"

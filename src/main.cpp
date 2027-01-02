@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -65,8 +65,8 @@
 
 #include "core/logging.h"
 #include "core/standardpaths.h"
-#include "core/settings.h"
-#include "core/settingsmigration.h"
+#include "settings/settings.h"
+#include "settings/settingsmigration.h"
 
 #include "utilities/envutils.h"
 #include "utilities/styleutils.h"
@@ -96,7 +96,7 @@
 
 #include "core/iconloader.h"
 #include "core/commandlineoptions.h"
-#include "core/networkproxyfactory.h"
+#include "network/networkproxyfactory.h"
 
 #include "core/application.h"
 #include "core/database.h"
@@ -446,7 +446,11 @@ int main(int argc, char *argv[]) {
   QNetworkProxyFactory::setApplicationProxyFactory(NetworkProxyFactory::Instance());
 
   // Create the tray icon and OSD
-  SharedPtr<SystemTrayIcon> tray_icon = make_shared<SystemTrayIcon>();
+#ifdef Q_OS_MACOS
+  SharedPtr<SystemTrayIconInterface> tray_icon = make_shared<MacSystemTrayIcon>();
+#else
+  SharedPtr<SystemTrayIconInterface> tray_icon = make_shared<QtSystemTrayIcon>();
+#endif
 
 #if defined(Q_OS_MACOS)
   OSDMac osd(tray_icon, &app);

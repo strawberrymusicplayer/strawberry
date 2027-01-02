@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -31,7 +31,6 @@
 #include <QTreeWidget>
 #include <QKeySequence>
 #include <QShortcut>
-#include <QSettings>
 #include <QCheckBox>
 #include <QGroupBox>
 #include <QPushButton>
@@ -40,10 +39,10 @@
 
 #include "core/iconloader.h"
 #include "core/logging.h"
-#include "core/settings.h"
 #include "constants/globalshortcutssettings.h"
 #include "globalshortcuts/globalshortcutgrabber.h"
 #include "globalshortcuts/globalshortcutsmanager.h"
+#include "settings.h"
 #include "settingspage.h"
 #include "settingsdialog.h"
 #include "globalshortcutssettingspage.h"
@@ -372,7 +371,7 @@ void GlobalShortcutsSettingsPage::ChangeClicked() {
 
 void GlobalShortcutsSettingsPage::X11Warning() {
 
-  ui_->label_warn_text->setText(tr("Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts on should usually be used through MPRIS2 / KGlobalAccel."));
+  ui_->label_warn_text->setText(tr("Using X11 shortcuts is not recommended and can cause keyboard to become unresponsive! Shortcuts should usually be used through MPRIS2 / KGlobalAccel."));
   ui_->widget_warning->show();
 
 }

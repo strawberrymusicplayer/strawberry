@@ -23,7 +23,7 @@
 #include <QNetworkReply>
 
 #include "includes/shared_ptr.h"
-#include "core/networkaccessmanager.h"
+#include "network/networkaccessmanager.h"
 #include "spotifyservice.h"
 #include "spotifybaserequest.h"
 

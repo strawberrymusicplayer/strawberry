@@ -72,7 +72,6 @@ class AlbumCoverSearcher : public QDialog {
     Role_ImageRequestId,
     Role_ImageFetchFinished,
     Role_ImageData,
-    Role_Image,
     Role_ImageDimensions,
     Role_ImageSize
   };

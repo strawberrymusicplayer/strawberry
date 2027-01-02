@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -41,19 +41,17 @@
 class OrgFreedesktopNotificationsInterface;
 class QDBusPendingCallWatcher;
 class QDBusServiceWatcher;
-class QDBusError;
 
-class SystemTrayIcon;
+class SystemTrayIconInterface;
 
 class OSDDBus : public OSDBase {
   Q_OBJECT
 
  public:
-  explicit OSDDBus(const SharedPtr<SystemTrayIcon> tray_icon, QObject *parent = nullptr);
+  explicit OSDDBus(const SharedPtr<SystemTrayIconInterface> tray_icon, QObject *parent = nullptr);
   ~OSDDBus() override;
 
   bool SupportsNativeNotifications() const override;
-  bool SupportsTrayPopups() const override;
   bool NativeNotificationsSupportMarkup() const override;
 
  private:
@@ -68,7 +66,7 @@ class OSDDBus : public OSDBase {
   };
   void SendNotification(const Notification &notification);
   void SetServerAvailable(const bool available);
-  static bool IsServerUnavailableError(const QDBusError &error);
+  static bool IsServerRunning();
 
  private Q_SLOTS:
   void GetServerInformationFinished(QDBusPendingCallWatcher *watcher);
