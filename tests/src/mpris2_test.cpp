@@ -120,13 +120,13 @@ TEST(Mpris2Test, CanSeekInSongsWithLength) {
 
 }
 
-// Regression test: a song without a creation date, like the songs of Tidal and radio streams, was reported as created in 1970.
+// Regression test: a song which was never played was reported as last played in 1970.
 TEST(Mpris2Test, UnknownDatesAreNotInMetadata) {
 
-  const QList<qint64> unknown_dates = QList<qint64>() << -1 << 0;
-  for (const qint64 unknown_date : unknown_dates) {
+  const QList<int> unknown_dates = QList<int>() << -1 << 0;
+  for (const int unknown_date : unknown_dates) {
     Song song(Song::Source::Tidal);
-    song.set_ctime(unknown_date);
+    song.set_year(unknown_date);
     song.set_lastplayed(unknown_date);
     QVariantMap metadata;
     song.ToXesam(metadata);
@@ -134,12 +134,41 @@ TEST(Mpris2Test, UnknownDatesAreNotInMetadata) {
     EXPECT_FALSE(metadata.contains(u"xesam:lastUsed"_s));
   }
 
-  constexpr qint64 kDate = 1700000000;
+}
+
+// Regression test: the date of the file was reported as the date the song was created, so clients showed the wrong year.
+TEST(Mpris2Test, CreatedDateIsYearOfSong) {
+
   Song song(Song::Source::Collection);
-  song.set_ctime(kDate);
+  song.set_ctime(1700000000);
   QVariantMap metadata;
   song.ToXesam(metadata);
-  EXPECT_EQ(QDateTime::fromSecsSinceEpoch(kDate).toString(Qt::ISODate), metadata.value(u"xesam:contentCreated"_s).toString());
+  EXPECT_FALSE(metadata.contains(u"xesam:contentCreated"_s));
+
+  song.set_year(1973);
+  song.ToXesam(metadata);
+  EXPECT_EQ(u"1973-01-01T00:00:00"_s, metadata.value(u"xesam:contentCreated"_s).toString());
+
+  // A year which is not valid, like a full date without separators.
+  song.set_year(19730301);
+  metadata.clear();
+  song.ToXesam(metadata);
+  EXPECT_FALSE(metadata.contains(u"xesam:contentCreated"_s));
+
+}
+
+// Regression test: the date the song was last played was reported without the time zone.
+TEST(Mpris2Test, LastPlayedDateHasTimeZone) {
+
+  constexpr qint64 kDate = 1700000000;
+  Song song(Song::Source::Collection);
+  song.set_lastplayed(kDate);
+  QVariantMap metadata;
+  song.ToXesam(metadata);
+  const QDateTime last_played = QDateTime::fromString(metadata.value(u"xesam:lastUsed"_s).toString(), Qt::ISODate);
+  ASSERT_TRUE(last_played.isValid());
+  EXPECT_NE(Qt::LocalTime, last_played.timeSpec());
+  EXPECT_EQ(kDate, last_played.toSecsSinceEpoch());
 
 }
 

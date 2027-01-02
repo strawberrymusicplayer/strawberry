@@ -2190,6 +2190,7 @@ void Song::ToXesam(QVariantMap &map) const {
   using MPRIS2_Helpers::AddMetadata;
   using MPRIS2_Helpers::AddMetadataAsList;
   using MPRIS2_Helpers::AsMPRISDateTimeType;
+  using MPRIS2_Helpers::YearAsMPRISDateTimeType;
 
   AddMetadata(u"xesam:url"_s, display_url().toString(QUrl::FullyEncoded), map);
   AddMetadata(u"xesam:title"_s, PrettyTitle(), map);
@@ -2201,7 +2202,7 @@ void Song::ToXesam(QVariantMap &map) const {
   AddMetadataAsList(u"xesam:genre"_s, genre(), map);
   AddMetadata(u"xesam:discNumber"_s, disc(), map);
   AddMetadataAsList(u"xesam:comment"_s, comment(), map);
-  AddMetadata(u"xesam:contentCreated"_s, AsMPRISDateTimeType(ctime()), map);
+  AddMetadata(u"xesam:contentCreated"_s, YearAsMPRISDateTimeType(year()), map);
   AddMetadata(u"xesam:lastUsed"_s, AsMPRISDateTimeType(lastplayed()), map);
   AddMetadataAsList(u"xesam:composer"_s, composer(), map);
   AddMetadata(u"xesam:useCount"_s, static_cast<int>(playcount()), map);
