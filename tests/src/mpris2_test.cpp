@@ -788,6 +788,59 @@ TEST_F(Mpris2PlayerTest, ShuffleAndLoopStatusAreSentForDynamicPlaylist) {
 
 }
 
+// Regression test: clients still had the rating of the last song after playback was stopped, and there was no rating when the playing song was removed from the playlist, although the metadata still had it.
+TEST_F(Mpris2PlayerTest, RatingIsSentWhenPlaybackIsStopped) {
+
+  if (!OnPrivateSessionBus()) {
+    RunOnPrivateSessionBus();
+    return;
+  }
+
+  PropertiesReceiver receiver;
+  ASSERT_TRUE(receiver.connected_);
+  const auto received = [&receiver](const double rating) {
+    return QTest::qWaitFor([&receiver, rating]() { return receiver.properties_.contains(u"Rating"_s) && receiver.properties_.value(u"Rating"_s).toDouble() == rating; }, 5000);
+  };
+
+  SongList songs;
+  for (int i = 0; i < 2; ++i) {
+    Song song(Song::Source::Stream);
+    song.Init(QString::number(i), u"Artist"_s, u"Album"_s, kLengthNanosec);
+    song.set_url(QUrl(u"https://example.com/%1"_s.arg(i)));
+    if (i == 0) song.set_rating(0.5F);
+    songs << song;
+  }
+  Playlist *playlist = playlist_manager_->active();
+  playlist->InsertSongs(songs);
+
+  player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  EXPECT_EQ(0.5, mpris2_->Rating());
+  EXPECT_TRUE(received(0.5));
+
+  // The second song has no rating.
+  player_->PlayAt(1, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  EXPECT_EQ(0.0, mpris2_->Rating());
+  EXPECT_TRUE(received(0.0));
+
+  player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  EXPECT_TRUE(received(0.5));
+  player_->Stop();
+  EXPECT_EQ(0.0, mpris2_->Rating());
+  EXPECT_TRUE(received(0.0));
+
+  player_->PlayAt(0, false, 0, EngineBase::TrackChangeType::Manual, Playlist::AutoScroll::Never, false);
+  EXPECT_TRUE(received(0.5));
+  playlist->removeRows(0, 1);
+  ASSERT_EQ(-1, playlist->current_row());
+  EXPECT_EQ(0.5, mpris2_->Metadata().value(u"xesam:userRating"_s).toDouble());
+  EXPECT_EQ(0.5, mpris2_->Rating());
+
+  player_->Stop();
+  EXPECT_EQ(0.0, mpris2_->Rating());
+  EXPECT_TRUE(received(0.0));
+
+}
+
 }  // namespace
 
 #include "mpris2_test.moc"

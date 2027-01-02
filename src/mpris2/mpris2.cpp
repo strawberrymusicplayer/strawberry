@@ -212,6 +212,7 @@ void Mpris2::EngineStateChanged(EngineBase::State newState) {
   if (newState != EngineBase::State::Playing && newState != EngineBase::State::Paused) {
     last_metadata_ = QVariantMap();
     EmitNotification(u"Metadata"_s);
+    EmitNotification(u"Rating"_s);
     QueueTrackListNotification();
   }
 
@@ -460,11 +461,9 @@ void Mpris2::SetShuffle(bool enable) {
 
 QVariantMap Mpris2::Metadata() const { return last_metadata_; }
 
+// The rating is from the metadata, since the playing song can have been removed from the playlist.
 double Mpris2::Rating() const {
-
-  const float rating = playlist_manager_->active() ? playlist_manager_->active()->current_item_metadata().rating() : .0F;
-  return (rating <= 0) ? 0 : rating;
-
+  return std::max(0.0, last_metadata_.value(u"xesam:userRating"_s).toDouble());
 }
 
 void Mpris2::SetRating(double rating) {
