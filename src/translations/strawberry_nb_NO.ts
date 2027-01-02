@@ -3380,6 +3380,14 @@ Hvis ingen ord passer, blir det største bildet i mappen brukt.</translation>
       <translation>Innlogging</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 krever autentisering.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 krever ikke autentisering.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>Ingen tilbyder valgt.</translation>
     </message>

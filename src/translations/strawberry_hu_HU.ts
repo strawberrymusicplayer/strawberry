@@ -3380,6 +3380,14 @@ Ha nincs egyezés, akkor a legnagyobb képet veszi a könyvtárból.</translatio
       <translation>Bejelentkezés</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>A(z) %1 hitelesítést igényel.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>A(z) %1 nem igényel hitelesítést.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>Nincs szolgáltató kiválasztva.</translation>
     </message>

@@ -3380,6 +3380,14 @@ Falls es keine Treffer gibt, wird das größte Bild aus dem Verzeichnis ausgewä
       <translation>Anmelden</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 muss sich authentifizieren.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 braucht keine Authentifizierung.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>Kein Anbieter ausgewählt. </translation>
     </message>

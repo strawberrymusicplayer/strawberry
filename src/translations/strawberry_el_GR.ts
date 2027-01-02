@@ -3380,6 +3380,14 @@ If there are no matches then it will use the largest image in the directory.</so
       <translation>Σύνδεση</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 χρειάζεται έλεγχο ταυτότητας.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>Το %1 δεν χρειάζεται ταυτοποίηση.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>Δεν επιλέχθηκε πάροχος.</translation>
     </message>

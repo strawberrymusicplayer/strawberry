@@ -3380,6 +3380,14 @@ Om det inte finns några träffar används den största bilden i mappen.</transl
       <translation>Logga in</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 behöver autentisering.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 behöver inte autentisering.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>Ingen leverantör vald.</translation>
     </message>

@@ -3380,6 +3380,14 @@ Kui vasteid pole, kasutab ta kaustas asuvat suurimat pilti.</translation>
       <translation>Logi sisse</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 vajab autentimist.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 ei vaja autentimist.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>Teenuseid pole valitud.</translation>
     </message>

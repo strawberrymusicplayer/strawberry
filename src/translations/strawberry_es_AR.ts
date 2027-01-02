@@ -3379,6 +3379,14 @@ If there are no matches then it will use the largest image in the directory.</so
       <translation>Acceder</translation>
     </message>
     <message>
+      <source>%1 needs authentication.</source>
+      <translation>%1 necesita autenticación.</translation>
+    </message>
+    <message>
+      <source>%1 does not need authentication.</source>
+      <translation>%1 no necesita autenticación.</translation>
+    </message>
+    <message>
       <source>No provider selected.</source>
       <translation>No se ha seleccionado ningún proveedor.</translation>
     </message>
