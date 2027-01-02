@@ -86,6 +86,7 @@ void CurrentAlbumCoverLoader::SongMetadataChanged(const Song &song) {
   if (song != last_song_) return;
 
   last_song_.SetDiscAndCompilation(song);
+  last_song_.set_explicit(song.is_explicit());
 
 }
 

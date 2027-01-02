@@ -360,6 +360,9 @@ QVariant Playlist::data(const QModelIndex &idx, const int role) const {
     case Role_QueuePosition:
       return queue_->PositionOf(idx);
 
+    case Role_IsExplicit:
+      return items_[idx.row()]->EffectiveMetadata().is_explicit();
+
     case Role_CanSetRating:
       return static_cast<Column>(idx.column()) == Column::Rating && items_[idx.row()]->IsLocalCollectionItem() && items_[idx.row()]->EffectiveMetadata().id() != -1;
 
@@ -3690,7 +3693,8 @@ Playlist::Columns Playlist::ChangedColumns(const Song &metadata1, const Song &me
 
   Columns columns;
 
-  if (metadata1.title() != metadata2.title()) {
+  // The column also shows the explicit icon.
+  if (metadata1.title() != metadata2.title() || metadata1.is_explicit() != metadata2.is_explicit()) {
     columns << Column::Title;
   }
   if (metadata1.titlesort() != metadata2.titlesort()) {

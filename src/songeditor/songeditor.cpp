@@ -482,6 +482,7 @@ QVariant SongEditor::Data::value(const Song &song, const QString &id) {
   if (id == "disc"_L1) return song.disc();
   if (id == "year"_L1) return song.year();
   if (id == "compilation"_L1) return song.compilation();
+  if (id == "explicit_content"_L1) return song.is_explicit();
   if (id == "rating"_L1) { return song.rating(); }
   qLog(Warning) << "Unknown ID" << id;
   return QVariant();
@@ -511,6 +512,7 @@ void SongEditor::Data::set_value(const QString &id, const QVariant &value) {
   else if (id == "disc"_L1) current_.set_disc(value.toInt());
   else if (id == "year"_L1) current_.set_year(value.toInt());
   else if (id == "compilation"_L1) current_.set_compilation(value.toBool());
+  else if (id == "explicit_content"_L1) current_.set_explicit(value.toBool());
   else if (id == "rating"_L1) { current_.set_rating(value.toFloat()); }
   else qLog(Warning) << "Unknown ID" << id;
 

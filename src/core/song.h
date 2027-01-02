@@ -224,6 +224,7 @@ class Song {
   float bpm() const;
   const QString &mood() const;
   const QString &initial_key() const;
+  bool is_explicit() const;
 
   StorageType lyrics_storage_type() const;
   StorageType synced_lyrics_storage_type() const;
@@ -326,6 +327,7 @@ class Song {
   void set_bpm(const float v);
   void set_mood(const QString &v);
   void set_initial_key(const QString &v);
+  void set_explicit(const bool v);
 
   void set_lyrics_storage_type(const StorageType v);
   void set_synced_lyrics_storage_type(const StorageType v);
@@ -434,6 +436,7 @@ class Song {
   bool grouping_supported() const;
   bool genre_supported() const;
   bool compilation_supported() const;
+  bool explicit_supported() const;
   bool rating_supported() const;
   bool comment_supported() const;
   bool lyrics_supported() const;

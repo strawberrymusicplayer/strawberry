@@ -45,8 +45,14 @@ class QueuedItemDelegate : public QStyledItemDelegate {
 
   int queue_indicator_size(const QModelIndex &idx) const;
 
+  void set_show_explicit(const bool show_explicit) { show_explicit_ = show_explicit; }
+
+ protected:
+  void initStyleOption(QStyleOptionViewItem *option, const QModelIndex &idx) const override;
+
  private:
   int indicator_column_;
+  bool show_explicit_;
 };
 
 #endif  // QUEUEDITEMDELEGATE_H

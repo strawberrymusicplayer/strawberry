@@ -62,6 +62,7 @@ class PlayingWidget : public QWidget {
   void SetEnabled(const bool enabled);
   void SetEnabled();
   void SetDisabled();
+  void ReloadSettings();
   void set_ideal_height(const int height);
   QSize sizeHint() const override;
   bool show_above_status_bar() const { return above_statusbar_action_->isChecked(); }
@@ -83,6 +84,7 @@ class PlayingWidget : public QWidget {
   void mouseDoubleClickEvent(QMouseEvent *e) override;
   void dragEnterEvent(QDragEnterEvent *e) override;
   void dropEvent(QDropEvent *e) override;
+  void changeEvent(QEvent *e) override;
 
  private:
   enum class Mode {
@@ -115,6 +117,7 @@ class PlayingWidget : public QWidget {
   int total_height_;
   int desired_height_;
   bool fit_width_;
+  bool show_explicit_;
   QTimeLine *timeline_show_hide_;
   QTimeLine *timeline_fade_;
   QTextDocument *details_;

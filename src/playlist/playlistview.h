@@ -76,6 +76,7 @@ class PlaylistHeader;
 class PlaylistProxyStyle;
 class DynamicPlaylistControls;
 class RatingItemDelegate;
+class TextItemDelegate;
 
 #ifdef HAVE_MOODBAR
 class MoodbarLoader;
@@ -113,6 +114,7 @@ class PlaylistView : public QTreeView {
   Playlist *playlist() const { return playlist_; }
   AppearanceSettings::BackgroundImageType background_image_type() const { return background_image_type_; }
   Qt::Alignment column_alignment(int section) const;
+  int CurrentTrackIconRight() const;
 
   void ResetHeaderState();
 
@@ -274,6 +276,7 @@ class PlaylistView : public QTreeView {
   bool bars_enabled_;
   bool glow_enabled_;
   bool select_track_;
+  bool show_explicit_;
   QPersistentModelIndex playing_track_;
 
   bool currently_glowing_;
@@ -319,6 +322,7 @@ class PlaylistView : public QTreeView {
   Song song_playing_;
 
   DynamicPlaylistControls *dynamic_controls_;
+  TextItemDelegate *title_delegate_;
   RatingItemDelegate *rating_delegate_;
 
   QColor playlist_playing_song_color_;

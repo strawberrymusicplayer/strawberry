@@ -806,6 +806,22 @@
                 </property>
                </widget>
               </item>
+              <item row="20" column="0">
+               <widget class="QLabel" name="label_explicit_content">
+                <property name="minimumSize">
+                 <size>
+                  <width>80</width>
+                  <height>0</height>
+                 </size>
+                </property>
+                <property name="text">
+                 <string>Explicit</string>
+                </property>
+                <property name="buddy">
+                 <cstring>explicit_content</cstring>
+                </property>
+               </widget>
+              </item>
               <item row="8" column="1">
                <widget class="LineEdit" name="albumartistsort">
                 <property name="has_reset_button" stdset="0">
@@ -900,7 +916,7 @@
                 </property>
                </widget>
               </item>
-              <item row="20" column="1">
+              <item row="21" column="1">
                <widget class="RatingBox" name="rating" native="true">
                 <property name="maximumSize">
                  <size>
@@ -1007,6 +1023,16 @@
                 </property>
                </widget>
               </item>
+              <item row="20" column="1">
+               <widget class="CheckBox" name="explicit_content">
+                <property name="has_reset_button" stdset="0">
+                 <bool>true</bool>
+                </property>
+                <property name="has_clear_button" stdset="0">
+                 <bool>false</bool>
+                </property>
+               </widget>
+              </item>
               <item row="1" column="1">
                <widget class="LineEdit" name="titlesort">
                 <property name="has_reset_button" stdset="0">
@@ -1017,7 +1043,7 @@
                 </property>
                </widget>
               </item>
-              <item row="20" column="0">
+              <item row="21" column="0">
                <widget class="QLabel" name="label_rating">
                 <property name="text">
                  <string>Rating</string>
@@ -1399,6 +1425,7 @@
   <tabstop>grouping</tabstop>
   <tabstop>genre</tabstop>
   <tabstop>compilation</tabstop>
+  <tabstop>explicit_content</tabstop>
   <tabstop>fetch_tag</tabstop>
   <tabstop>comment</tabstop>
  </tabstops>

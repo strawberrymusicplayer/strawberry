@@ -298,6 +298,42 @@ TEST(StreamingRequestTest, TidalEmptyPageIsNotRequestedAgain) {
 
 }
 
+// The songs are marked as explicit when the track is, also when the album isn't.
+TEST(StreamingRequestTest, TidalExplicitSongs) {
+
+  SetFakeTidalSession();
+
+  SharedPtr<TaskManager> task_manager = make_shared<TaskManager>();
+  SharedPtr<MemoryDatabase> database = make_shared<MemoryDatabase>(task_manager);
+  SharedPtr<FakeEmptyPageNetworkAccessManager> network = make_shared<FakeEmptyPageNetworkAccessManager>();
+  network->songs_path = u"/favorites/tracks"_s;
+  network->make_reply = [](const int offset, const QJsonArray &items) {
+    Q_UNUSED(items)
+    QJsonArray tracks;
+    for (int i = 1; i <= 2; ++i) {
+      const QJsonObject artist{ { u"id"_s, 1 }, { u"name"_s, u"Artist"_s } };
+      const QJsonObject track{ { u"id"_s, i }, { u"title"_s, u"Title"_s }, { u"artist"_s, artist }, { u"artists"_s, QJsonArray() << artist }, { u"album"_s, QJsonObject{ { u"id"_s, 1 }, { u"title"_s, u"Album"_s } } }, { u"allowStreaming"_s, true }, { u"streamReady"_s, true }, { u"audioQuality"_s, u"LOSSLESS"_s }, { u"duration"_s, 1 }, { u"trackNumber"_s, i }, { u"volumeNumber"_s, 1 }, { u"url"_s, QString() }, { u"copyright"_s, QString() }, { u"explicit"_s, i == 2 } };
+      tracks << QJsonObject{ { u"item"_s, track } };
+    }
+    return QJsonDocument(QJsonObject{ { u"limit"_s, 100 }, { u"offset"_s, offset }, { u"totalNumberOfItems"_s, 2 }, { u"items"_s, tracks } }).toJson(QJsonDocument::Compact);
+  };
+
+  TidalService service(task_manager, database, network, make_shared<UrlHandlers>(), nullptr);
+  ASSERT_TRUE(service.authenticated());
+  TidalUrlHandler url_handler(task_manager, &service);
+
+  TidalRequest request(&service, &url_handler, network, TidalRequest::Type::FavouriteSongs, nullptr);
+  QSignalSpy spy(&request, &TidalRequest::Results);
+  request.Process();
+  ASSERT_TRUE(spy.wait(5000));
+
+  const SongMap songs = spy.first().value(1).value<SongMap>();
+  ASSERT_EQ(2, songs.count());
+  EXPECT_FALSE(songs.value(u"1"_s).is_explicit());
+  EXPECT_TRUE(songs.value(u"2"_s).is_explicit());
+
+}
+
 // Regression test: the aborted refresh was deleted later, but not disconnected, so its results were reported when its reply was received, and the new refresh was reset.
 TEST(StreamingRequestTest, TidalAbortedRefreshIsNotReported) {
 

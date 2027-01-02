@@ -145,6 +145,8 @@ const QStringList Song::kColumns = QStringList() << u"title"_s
                                                  << u"mood"_s
                                                  << u"initial_key"_s
 
+                                                 << u"explicit"_s
+
                                                  << u"lyrics_storage_type"_s
                                                  << u"synced_lyrics_storage_type"_s
                                                  << u"lrc_mtime"_s
@@ -322,6 +324,7 @@ struct Song::Private : public QSharedData {
   float bpm_;
   QString mood_;
   QString initial_key_;
+  bool explicit_;
 
   StorageType lyrics_storage_type_;
   StorageType synced_lyrics_storage_type_;
@@ -397,6 +400,7 @@ Song::Private::Private(const Source source)
 
       rating_(-1),
       bpm_(-1),
+      explicit_(false),
 
       // Set when lyrics are read from the tags or an LRC file, or saved to the database.
       lyrics_storage_type_(StorageType::None),
@@ -501,6 +505,7 @@ float Song::rating() const { return d->rating_; }
 float Song::bpm() const { return d->bpm_; }
 const QString &Song::mood() const { return d->mood_; }
 const QString &Song::initial_key() const { return d->initial_key_; }
+bool Song::is_explicit() const { return d->explicit_; }
 
 Song::StorageType Song::lyrics_storage_type() const { return d->lyrics_storage_type_; }
 Song::StorageType Song::synced_lyrics_storage_type() const { return d->synced_lyrics_storage_type_; }
@@ -611,6 +616,7 @@ void Song::set_rating(const float v) { d->rating_ = v; }
 void Song::set_bpm(const float v) { d->bpm_ = v; }
 void Song::set_mood(const QString &v) { d->mood_ = v; }
 void Song::set_initial_key(const QString &v) { d->initial_key_ = v; }
+void Song::set_explicit(const bool v) { d->explicit_ = v; }
 
 void Song::set_lyrics_storage_type(const StorageType v) { d->lyrics_storage_type_ = v; }
 void Song::set_synced_lyrics_storage_type(const StorageType v) { d->synced_lyrics_storage_type_ = v; }
@@ -796,6 +802,16 @@ bool Song::genre_supported() const {
 
 bool Song::compilation_supported() const {
   return additional_tags_supported();
+}
+
+bool Song::explicit_supported() const {
+
+  return additional_tags_supported() ||
+         d->filetype_ == FileType::ASF ||
+         d->filetype_ == FileType::TrueAudio ||
+         d->filetype_ == FileType::DSF ||
+         d->filetype_ == FileType::DSDIFF;
+
 }
 
 bool Song::rating_supported() const {
@@ -1056,6 +1072,7 @@ bool Song::IsMetadataEqual(const Song &other) const {
          d->bpm_ == other.d->bpm_ &&
          d->mood_ == other.d->mood_ &&
          d->initial_key_ == other.d->initial_key_ &&
+         d->explicit_ == other.d->explicit_ &&
          d->cue_path_ == other.d->cue_path_;
 }
 
@@ -1761,6 +1778,8 @@ void Song::InitFromQuery(const QSqlRecord &r, const bool reliable_metadata, cons
   d->mood_ = SqlHelper::ValueToString(r, ColumnIndex(u"mood"_s) + col);
   d->initial_key_ = SqlHelper::ValueToString(r, ColumnIndex(u"initial_key"_s) + col);
 
+  d->explicit_ = SqlHelper::ValueToBool(r, ColumnIndex(u"explicit"_s) + col);
+
   d->lyrics_storage_type_ = StorageTypeFromInt(SqlHelper::ValueToInt(r, ColumnIndex(u"lyrics_storage_type"_s) + col));
   d->synced_lyrics_storage_type_ = StorageTypeFromInt(SqlHelper::ValueToInt(r, ColumnIndex(u"synced_lyrics_storage_type"_s) + col));
   d->lrc_mtime_ = SqlHelper::ValueToLongLong(r, ColumnIndex(u"lrc_mtime"_s) + col);
@@ -2154,6 +2173,8 @@ void Song::BindToQuery(SqlQuery *query) const {
   query->BindStringValue(u":mood"_s, d->mood_);
   query->BindStringValue(u":initial_key"_s, d->initial_key_);
 
+  query->BindBoolValue(u":explicit"_s, d->explicit_);
+
   query->BindValue(u":lyrics_storage_type"_s, static_cast<int>(d->lyrics_storage_type_));
   query->BindValue(u":synced_lyrics_storage_type"_s, static_cast<int>(d->synced_lyrics_storage_type_));
   query->BindLongLongValueOrZero(u":lrc_mtime"_s, d->lrc_mtime_);
@@ -2358,6 +2379,7 @@ Song Song::SongWithEditedFields(const Song &original_song, const Song &edited_so
   if (edited_song.disc() != original_song.disc()) song.set_disc(edited_song.disc());
   if (edited_song.year() != original_song.year()) song.set_year(edited_song.year());
   if (edited_song.compilation() != original_song.compilation()) song.set_compilation(edited_song.compilation());
+  if (edited_song.is_explicit() != original_song.is_explicit()) song.set_explicit(edited_song.is_explicit());
   if (edited_song.rating() != original_song.rating()) song.set_rating(edited_song.rating());
   // The play statistics are reset together, so they are all copied when one of them was changed.
   if (edited_song.playcount() != original_song.playcount() || edited_song.skipcount() != original_song.skipcount() || edited_song.lastplayed() != original_song.lastplayed()) {

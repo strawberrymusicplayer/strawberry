@@ -89,6 +89,7 @@ class ContextView : public QWidget {
   static void SetDataLabel(QLabel *title_label, QLabel *label, const QString &text);
   void NoSong();
   void SetSong();
+  QString TopText(const Song &song) const;
   bool HaveLyricsChanged(const Song &song) const;
   void UpdateSong(const Song &song);
   void ResetSong();
@@ -212,6 +213,7 @@ class ContextView : public QWidget {
   qint64 synced_lyrics_offset_msec_;
   ParsedSyncedLyrics parsed_tag_synced_lyrics_;
   ParsedSyncedLyrics parsed_fetched_synced_lyrics_;
+  bool show_explicit_;
   QString title_fmt_;
   QString summary_fmt_;
   QFont font_headline_;

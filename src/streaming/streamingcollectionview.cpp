@@ -27,6 +27,8 @@
 #include "core/iconloader.h"
 #include "collection/collectionmodel.h"
 #include "collection/collectionfilterwidget.h"
+#include "collection/collectionitemdelegate.h"
+#include "widgets/expliciticon.h"
 #include "streamingcollectionview.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -53,6 +55,11 @@ void StreamingCollectionView::ReloadSettings() {
 
   if (collection_model()) collection_model()->ReloadSettings();
   if (filter_widget()) filter_widget()->ReloadSettings();
+
+  if (CollectionItemDelegate *delegate = qobject_cast<CollectionItemDelegate*>(itemDelegate())) {
+    delegate->set_show_explicit(ExplicitIcon::IsEnabled());
+    viewport()->update();
+  }
 
 }
 

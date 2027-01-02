@@ -43,18 +43,20 @@
 #include "queueview.h"
 #include "ui_queueview.h"
 #include "constants/appearancesettings.h"
+#include "widgets/expliciticon.h"
 
 using namespace Qt::Literals::StringLiterals;
 
 QueueView::QueueView(QWidget *parent)
     : QWidget(parent),
       ui_(new Ui_QueueView),
+      delegate_(new QueuedItemDelegate(this, 0)),
       playlist_manager_(nullptr),
       current_playlist_(nullptr),
       removing_tracks_(false) {
 
   ui_->setupUi(this);
-  ui_->list->setItemDelegate(new QueuedItemDelegate(this, 0));
+  ui_->list->setItemDelegate(delegate_);
 
   // Set icons on buttons
   ui_->move_down->setIcon(IconLoader::Load(u"go-down"_s));
@@ -109,6 +111,9 @@ void QueueView::ReloadSettings() {
   ui_->move_up->setIconSize(QSize(iconsize, iconsize));
   ui_->remove->setIconSize(QSize(iconsize, iconsize));
   ui_->clear->setIconSize(QSize(iconsize, iconsize));
+
+  delegate_->set_show_explicit(ExplicitIcon::IsEnabled());
+  ui_->list->viewport()->update();
 
 }
 

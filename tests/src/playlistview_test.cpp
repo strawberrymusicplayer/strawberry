@@ -100,6 +100,7 @@
 #include "playlist/playlistheader.h"
 #include "playlist/playlistview.h"
 #include "playlist/ratingitemdelegate.h"
+#include "playlist/textitemdelegate.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -412,6 +413,91 @@ TEST_F(PlaylistViewTest, PlayingRowIsPaintedAgainWhenMoodbarStyleChanges) {
 }
 
 #endif  // HAVE_MOODBAR
+
+// The explicit icon is shown before the title of songs marked as explicit when it's enabled, without changing the row height.
+TEST_F(PlaylistViewTest, ExplicitIconIsShownBeforeTitle) {
+
+  Song song_explicit = MakeEditableSong(u"Explicit"_s);
+  song_explicit.set_explicit(true);
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << song_explicit << MakeEditableSong(u"Clean"_s));
+
+  PlaylistView view;
+  TextItemDelegate *delegate = new TextItemDelegate(&view);
+  view.setItemDelegateForColumn(static_cast<int>(Playlist::Column::Title), delegate);
+  ShowView(&playlist, &view);
+  if (HasFatalFailure()) return;
+  view.selectionModel()->clear();
+
+  const QModelIndex index_explicit = view.model()->index(0, static_cast<int>(Playlist::Column::Title));
+  const QModelIndex index_clean = view.model()->index(1, static_cast<int>(Playlist::Column::Title));
+  const auto cell = [&view](const QModelIndex &idx) { return view.viewport()->grab(view.visualRect(idx)).toImage(); };
+
+  const QImage explicit_disabled = cell(index_explicit);
+  const QImage clean_disabled = cell(index_clean);
+  QStyleOptionViewItem option;
+  option.initFrom(&view);
+  const QSize size_disabled = delegate->sizeHint(option, index_explicit);
+
+  delegate->set_show_explicit(true);
+  EXPECT_NE(explicit_disabled, cell(index_explicit));
+  EXPECT_EQ(clean_disabled, cell(index_clean));
+  const QSize size_enabled = delegate->sizeHint(option, index_explicit);
+  EXPECT_GT(size_enabled.width(), size_disabled.width());
+  EXPECT_EQ(size_disabled.height(), size_enabled.height());
+
+}
+
+// Regression test: the pause icon is drawn at the start of the row regardless of the columns, and the explicit icon was drawn over it.
+TEST_F(PlaylistViewTest, ExplicitIconIsShownAfterPauseIcon) {
+
+  // Only the icons are shown in the column.
+  Song song = MakeEditableSong(u" "_s);
+  song.set_explicit(true);
+  Playlist playlist(nullptr, nullptr, nullptr, nullptr, nullptr, 1);
+  playlist.InsertSongs(SongList() << song);
+  playlist.set_current_row(0);
+
+  for (const bool show_bars : {true, false}) {
+    SCOPED_TRACE(show_bars);
+    {
+      Settings s;
+      s.beginGroup(PlaylistSettings::kSettingsGroup);
+      s.setValue(PlaylistSettings::kShowBars, show_bars);
+      s.setValue(PlaylistSettings::kGlowEffect, false);
+      s.endGroup();
+    }
+
+    int icon_right = 0;
+    const auto row_image = [&playlist, &icon_right](const bool show_explicit) {
+      PlaylistView view;
+      TextItemDelegate *delegate = new TextItemDelegate(&view);
+      delegate->set_show_explicit(show_explicit);
+      view.setItemDelegateForColumn(static_cast<int>(Playlist::Column::Title), delegate);
+      ShowView(&playlist, &view);
+      view.header()->moveSection(view.header()->visualIndex(static_cast<int>(Playlist::Column::Title)), 0);
+      view.selectionModel()->clear();
+      const QImage image = view.viewport()->grab(view.visualRect(view.model()->index(0, static_cast<int>(Playlist::Column::Title)))).toImage();
+      icon_right = view.CurrentTrackIconRight();
+      return image;
+    };
+
+    for (const bool paused : {true, false}) {
+      SCOPED_TRACE(paused);
+      if (paused) playlist.Paused();
+      else playlist.Playing();
+      const QImage image = row_image(false);
+      const QImage image_explicit = row_image(true);
+      ASSERT_GT(icon_right, 0);
+      ASSERT_GT(image.deviceIndependentSize().width(), icon_right);
+      EXPECT_NE(image, image_explicit);
+      // The part with the play or pause icon is the same.
+      const QRect rect(0, 0, static_cast<int>(icon_right * image.devicePixelRatio()), image.height());
+      EXPECT_EQ(image.copy(rect), image_explicit.copy(rect));
+    }
+  }
+
+}
 
 // Regression test: the current track bar was created when the palette changed, also when the row height wasn't known yet, so the bar was created without pixmaps.
 // When the bar was disabled, the row height was set when the current row was drawn without the bar, so when the bar was enabled, it was drawn with the empty pixmaps.

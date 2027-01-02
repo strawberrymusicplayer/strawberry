@@ -170,6 +170,7 @@ class FakeSpotifyNetworkAccessManager : public NetworkAccessManager {
       track["duration_ms"_L1] = 1000;
       track["track_number"_L1] = i + 1;
       track["disc_number"_L1] = 1;
+      track["explicit"_L1] = i % 2 == 1;
       track["artists"_L1] = QJsonArray() << artist;
       track["album"_L1] = album;
       items << track;
@@ -346,7 +347,10 @@ TEST(SpotifyRequestTest, SearchPagingStopsAtSearchLimit) {
 
   // The pages are only requested for the rest of the search limit.
   EXPECT_EQ(QStringList() << u"0+10"_s << u"4+6"_s << u"8+2"_s, search_pages);
-  EXPECT_EQ(10, spy.first().value(1).value<SongMap>().count());
+  const SongMap songs = spy.first().value(1).value<SongMap>();
+  EXPECT_EQ(10, songs.count());
+  EXPECT_FALSE(songs.value(u"track0"_s).is_explicit());
+  EXPECT_TRUE(songs.value(u"track1"_s).is_explicit());
 
 }
 

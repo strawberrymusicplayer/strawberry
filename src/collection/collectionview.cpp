@@ -49,6 +49,7 @@
 #include "collectionmanager.h"
 #include "collectionbackend.h"
 #include "collectiondirectorymodel.h"
+#include "collectionitemdelegate.h"
 #include "collectionmodel.h"
 #include "collectionview.h"
 #include "device/devicemanager.h"
@@ -59,6 +60,7 @@
 #include "organize/organizedialog.h"
 #include "organize/organizeerrordialog.h"
 #include "constants/collectionsettings.h"
+#include "widgets/expliciticon.h"
 
 using std::make_unique;
 using std::make_shared;
@@ -121,6 +123,11 @@ void CollectionView::ReloadSettings() {
   SetAutoOpen(settings.value(CollectionSettings::kAutoOpen, CollectionSettings::kDefaultAutoOpen).toBool());
   delete_files_ = settings.value(CollectionSettings::kDeleteFiles, CollectionSettings::kDefaultDeleteFiles).toBool();
   settings.endGroup();
+
+  if (CollectionItemDelegate *delegate = qobject_cast<CollectionItemDelegate*>(itemDelegate())) {
+    delegate->set_show_explicit(ExplicitIcon::IsEnabled());
+    viewport()->update();
+  }
 
 }
 

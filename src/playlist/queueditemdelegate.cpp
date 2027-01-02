@@ -35,7 +35,9 @@
 #include <QFontMetrics>
 #include <QRect>
 
+#include "widgets/expliciticon.h"
 #include "playlist.h"
+#include "playlistview.h"
 #include "queueditemdelegate.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -52,7 +54,24 @@ constexpr float kQueueOpacityLowerBound = 0.4F;
 
 QueuedItemDelegate::QueuedItemDelegate(QObject *parent, const int indicator_column)
     : QStyledItemDelegate(parent),
-      indicator_column_(indicator_column) {}
+      indicator_column_(indicator_column),
+      show_explicit_(false) {}
+
+void QueuedItemDelegate::initStyleOption(QStyleOptionViewItem *option, const QModelIndex &idx) const {
+
+  QStyledItemDelegate::initStyleOption(option, idx);
+
+  if (show_explicit_ && idx.column() == indicator_column_ && idx.data(Playlist::Role_IsExplicit).toBool()) {
+    ExplicitIcon::InitStyleOption(option);
+    // The play or pause icon can reach into the column, move the explicit icon after it.
+    // When the start of the column is scrolled out of the view, the title is not moved along.
+    const PlaylistView *view = qobject_cast<const PlaylistView*>(option->widget);
+    if (view && option->direction == Qt::LeftToRight && option->rect.left() >= 0 && idx.data(Playlist::Role_IsCurrent).toBool()) {
+      option->rect.setLeft(std::min(std::max(option->rect.left(), view->CurrentTrackIconRight()), option->rect.right()));
+    }
+  }
+
+}
 
 void QueuedItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &idx) const {
 

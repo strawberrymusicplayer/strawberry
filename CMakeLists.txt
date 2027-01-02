@@ -879,6 +879,7 @@ set(SOURCES
   src/widgets/linetextedit.cpp
   src/widgets/multiloadingindicator.cpp
   src/widgets/playingwidget.cpp
+  src/widgets/expliciticon.cpp
   src/widgets/renametablineedit.cpp
   src/widgets/sliderslider.cpp
   src/widgets/volumeslider.cpp

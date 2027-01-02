@@ -35,6 +35,7 @@ class QKeySequence;
 class QToolButton;
 class Playlist;
 class PlaylistManager;
+class QueuedItemDelegate;
 class Ui_QueueView;
 
 class QueueView : public QWidget {
@@ -64,6 +65,7 @@ class QueueView : public QWidget {
   QList<int> SelectedRows() const;
 
   Ui_QueueView *ui_;
+  QueuedItemDelegate *delegate_;
 
   SharedPtr<PlaylistManager> playlist_manager_;
   Playlist *current_playlist_;

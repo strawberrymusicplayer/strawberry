@@ -68,6 +68,7 @@
 #  include <LayerShellQt/Window>
 #endif
 
+#include "widgets/expliciticon.h"
 #include "osdpretty.h"
 #include "ui_osdpretty.h"
 
@@ -684,10 +685,19 @@ void OSDPretty::SetMessage(const QString &summary, const QString &message, const
   image_ = image;
   UpdateIcon();
 
-  ui_->summary->setText(summary);
-  ui_->message->setText(message);
+  summary_ = summary;
+  message_ = message;
+  UpdateText();
 
   if (isVisible()) Reposition();
+
+}
+
+// The explicit icon is an image with the size and color of the text, so the text is also updated when the font or the color changes.
+void OSDPretty::UpdateText() {
+
+  ui_->summary->setText(ExplicitIcon::ReplaceMarkerWithImage(summary_, ui_->summary->font(), foreground_color_, devicePixelRatioF()));
+  ui_->message->setText(ExplicitIcon::ReplaceMarkerWithImage(message_, ui_->message->font(), foreground_color_, devicePixelRatioF()));
 
 }
 
@@ -1102,6 +1112,8 @@ void OSDPretty::set_foreground_color(const QRgb color) {
   ui_->summary->setPalette(p);
   ui_->message->setPalette(p);
 
+  UpdateText();
+
 }
 
 // Popup duration in milliseconds.  Only used in Mode::Popup.
@@ -1116,6 +1128,7 @@ void OSDPretty::set_font(const QFont &font) {
   // Update the UI
   ui_->summary->setFont(font);
   ui_->message->setFont(font);
+  UpdateText();
 
   // Resize and reposition the OSD for the font if it's shown, a hidden OSD is resized and repositioned when it's shown.
   if (isVisible()) Reposition();

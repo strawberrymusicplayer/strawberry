@@ -32,15 +32,19 @@
 #include <QAbstractItemView>
 #include <QItemSelectionModel>
 #include <QModelIndex>
+#include <QStyledItemDelegate>
+#include <QStyleOptionViewItem>
 
 #include "includes/scoped_ptr.h"
 #include "includes/shared_ptr.h"
 #include "settings/settings.h"
 #include "collection/collectionmodel.h"
 #include "collection/groupbydialog.h"
+#include "constants/playlistsettings.h"
 #include "covermanager/albumcoverloader.h"
 #include "tagger/taggerclient.h"
 #include "streaming/streamingservice.h"
+#include "streaming/streamingcollectionview.h"
 #include "streaming/streamingsearchview.h"
 #include "streaming/streamingsearchmodel.h"
 #include "streaming/streamingsearchsortmodel.h"
@@ -143,6 +147,52 @@ TEST(StreamingSearchViewTest, AdvancedGroupingDialogShowsCurrentGrouping) {
   dialog->reject();
 
   Settings().remove(QLatin1String(kSettingsGroup));
+
+}
+
+// The search results and the favorites have the explicit icon when it's enabled.
+TEST(StreamingSearchViewTest, ExplicitIconIsShown) {
+
+  StreamingSearchModel search_model(make_shared<FakeStreamingService>());
+  search_model.SetGroupBy(CollectionModel::Grouping(CollectionModel::GroupBy::None, CollectionModel::GroupBy::None, CollectionModel::GroupBy::None), false);
+  StreamingSearchModel::Result result;
+  result.metadata_.Init(u"Title"_s, u"Artist"_s, u"Album"_s, 123);
+  StreamingSearchModel::Result result_explicit(result);
+  result_explicit.metadata_.set_explicit(true);
+  search_model.AddResults(StreamingSearchModel::ResultList() << result << result_explicit);
+  ASSERT_EQ(2, search_model.rowCount());
+  const QModelIndex index = search_model.index(0, 0);
+  const QModelIndex index_explicit = search_model.index(1, 0);
+
+  StreamingSearchView search_view;
+  search_view.Init(make_shared<FakeStreamingService>(), make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>()));
+  QTreeView *results = search_view.findChild<QTreeView*>(u"results"_s);
+  ASSERT_NE(nullptr, results);
+  StreamingCollectionView collection_view;
+
+  const auto width = [](const QAbstractItemView *view, const QModelIndex &idx) {
+    QStyleOptionViewItem option;
+    option.font = view->font();
+    return view->itemDelegate()->sizeHint(option, idx).width();
+  };
+
+  for (const bool enabled : { true, false }) {
+    {
+      Settings s;
+      s.beginGroup(PlaylistSettings::kSettingsGroup);
+      s.setValue(PlaylistSettings::kShowExplicit, enabled);
+    }
+    search_view.ReloadSettings();
+    collection_view.ReloadSettings();
+    const QList<const QAbstractItemView*> views = QList<const QAbstractItemView*>() << results << &collection_view;
+    for (const QAbstractItemView *view : views) {
+      EXPECT_EQ(enabled, width(view, index_explicit) > width(view, index));
+    }
+  }
+
+  Settings s;
+  s.beginGroup(PlaylistSettings::kSettingsGroup);
+  s.remove(PlaylistSettings::kShowExplicit);
 
 }
 

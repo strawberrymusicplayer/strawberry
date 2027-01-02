@@ -56,6 +56,7 @@
 #include "constants/notificationssettings.h"
 #include "osd/osdpretty.h"
 #include "osd/osdbase.h"
+#include "widgets/expliciticon.h"
 
 #include "devicepixels.h"
 #include "pixmaprecordingpaintdevice.h"
@@ -360,6 +361,27 @@ TEST_F(OSDPrettyTest, FontChangeOnlyResizesShownOSD) {
   osd_->set_font(small_font);
   EXPECT_EQ(osd_->sizeHint(), osd_->size());
   EXPECT_LT(osd_->size().height(), large_size.height());
+
+}
+
+// Regression test: the explicit icon kept its size and color when the font and the color of the text were changed.
+TEST_F(OSDPrettyTest, ExplicitIconIsUpdatedWithFontAndColor) {
+
+  OSDPretty osd(OSDPretty::Mode::Popup);
+  osd.SetMessage(ExplicitIcon::Marker() + u"Title"_s, u"Album"_s, QImage());
+  const QLabel *summary = osd.findChild<QLabel*>(u"summary"_s);
+  ASSERT_NE(nullptr, summary);
+  const QString text = summary->text();
+  EXPECT_TRUE(text.contains("<img "_L1));
+
+  osd.set_foreground_color(qRgb(255, 0, 0));
+  const QString text_color_changed = summary->text();
+  EXPECT_NE(text, text_color_changed);
+
+  QFont font = summary->font();
+  font.setPointSize(40);
+  osd.set_font(font);
+  EXPECT_NE(text_color_changed, summary->text());
 
 }
 

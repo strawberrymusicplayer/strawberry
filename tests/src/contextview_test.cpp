@@ -48,6 +48,7 @@
 #include <QJsonArray>
 #include <QScopeGuard>
 #include <QEvent>
+#include <QPalette>
 #include <QTimeLine>
 #include <QTest>
 
@@ -61,6 +62,9 @@
 #include "lyrics/lyricsfetcher.h"
 #include "lyrics/lyricssearchresult.h"
 #include "constants/contextsettings.h"
+#include "constants/playlistsettings.h"
+#include "widgets/expliciticon.h"
+#include "widgets/resizabletextedit.h"
 #include "constants/timeconstants.h"
 #include "context/contextview.h"
 #include "context/contextalbum.h"
@@ -127,6 +131,90 @@ QString StoppedSummary(const ContextView &context_view) {
     if (label->text().contains("<br />"_L1)) return label->text();
   }
   return QString();
+
+}
+
+// The explicit icon is shown before the title of songs marked as explicit, only when it's enabled.
+TEST_F(ContextViewTest, ExplicitIconIsShownWhenEnabled) {
+
+  const auto restore_settings = qScopeGuard([]() { Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup)); });
+  const auto has_icon = [this]() {
+    const QList<ResizableTextEdit*> textedits = context_view_.findChildren<ResizableTextEdit*>();
+    return std::any_of(textedits.begin(), textedits.end(), [](ResizableTextEdit *textedit) { return textedit->toHtml().contains("<img "_L1); });
+  };
+  const auto set_enabled = [this](const bool enabled) {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kShowExplicit, enabled);
+    s.endGroup();
+    context_view_.ReloadSettings();
+  };
+
+  Song song = SongWithUrl(u"file:///explicit.flac"_s);
+  song.set_title(u"Title"_s);
+  song.set_explicit(true);
+  context_view_.ReloadSettings();
+  context_view_.SongChanged(song);
+  EXPECT_FALSE(has_icon());
+
+  set_enabled(true);
+  EXPECT_TRUE(has_icon());
+
+  song.set_url(QUrl(u"file:///clean.flac"_s));
+  song.set_explicit(false);
+  context_view_.SongChanged(song);
+  EXPECT_FALSE(has_icon());
+
+}
+
+// Regression test: the icon was created with the color of the text before the palette of the text changed.
+TEST_F(ContextViewTest, ExplicitIconHasColorOfTextAfterPaletteChange) {
+
+  const auto restore_settings = qScopeGuard([]() { Settings().remove(QLatin1String(PlaylistSettings::kSettingsGroup)); });
+  {
+    Settings s;
+    s.beginGroup(PlaylistSettings::kSettingsGroup);
+    s.setValue(PlaylistSettings::kShowExplicit, true);
+    s.endGroup();
+  }
+
+  Song song = SongWithUrl(u"file:///explicit.flac"_s);
+  song.set_title(u"Title"_s);
+  song.set_explicit(true);
+  context_view_.ReloadSettings();
+  context_view_.SongChanged(song);
+
+  const auto icon = [this]() {
+    const QList<ResizableTextEdit*> textedits = context_view_.findChildren<ResizableTextEdit*>();
+    for (ResizableTextEdit *textedit : textedits) {
+      const QString html = textedit->toHtml();
+      const qsizetype start = html.indexOf("<img "_L1);
+      if (start != -1) return html.mid(start, html.indexOf(u'>', start) - start);
+    }
+    return QString();
+  };
+
+  const QString icon_before = icon();
+  EXPECT_FALSE(icon_before.isEmpty());
+
+  QPalette palette = context_view_.palette();
+  palette.setColor(QPalette::Text, Qt::red);
+  context_view_.setPalette(palette);
+  const QString icon_after = icon();
+  EXPECT_NE(icon_before, icon_after);
+
+  // Creates the icon again with the current color.
+  context_view_.ReloadSettings();
+  EXPECT_EQ(icon(), icon_after);
+
+}
+
+TEST(ExplicitIconTest, MarkerIsPlacedBeforeTitle) {
+
+  EXPECT_EQ(u"%artist% - "_s + ExplicitIcon::Marker() + u"%title%"_s, ExplicitIcon::MarkTitleVariable(u"%artist% - %title%"_s));
+  EXPECT_EQ(u"%album%"_s, ExplicitIcon::MarkTitleVariable(u"%album%"_s));
+  EXPECT_EQ(u"🅴 Title"_s, ExplicitIcon::ReplaceMarkerWithText(ExplicitIcon::Marker() + u"Title"_s));
+  EXPECT_EQ(u"Title"_s, ExplicitIcon::ReplaceMarkerWithText(u"Title"_s));
 
 }
 
