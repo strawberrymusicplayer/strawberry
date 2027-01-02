@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -205,9 +205,10 @@ void OrganizeDialog::SetDestinationModel(QAbstractItemModel *model, const bool d
 
 }
 
+// A spontaneous event is sent when the dialog is restored after it was minimized, the options changed in the dialog are kept then.
 void OrganizeDialog::showEvent(QShowEvent *e) {
 
-  Q_UNUSED(e)
+  if (e->spontaneous()) return;
 
   LoadGeometry();
   LoadSettings();
