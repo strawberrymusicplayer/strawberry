@@ -190,15 +190,6 @@ void SettingsPage::ComboBoxLoadFromSettings(const Settings &s, QComboBox *combob
 
 }
 
-void SettingsPage::ComboBoxLoadFromSettingsByIndex(const Settings &s, QComboBox *combobox, const QString &setting, const int default_value) {
-
-  if (combobox->count() == 0) return;
-  int i = s.value(setting, default_value).toInt();
-  if (i <= 0 || i >= combobox->count()) i = 0;
-  combobox->setCurrentIndex(i);
-
-}
-
 bool SettingsPage::eventFilter(QObject *obj, QEvent *e) {
 
   if (e->type() == QEvent::Wheel) {

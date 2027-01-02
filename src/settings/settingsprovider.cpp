@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2021, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -40,17 +40,3 @@ QVariant DefaultSettingsProvider::value(const QString &key, const QVariant &defa
 void DefaultSettingsProvider::setValue(const QString &key, const QVariant &value) {
   backend_.setValue(key, value);
 }
-
-int DefaultSettingsProvider::beginReadArray(const QString &prefix) {
-  return backend_.beginReadArray(prefix);
-}
-
-void DefaultSettingsProvider::beginWriteArray(const QString &prefix, int size) {
-  backend_.beginWriteArray(prefix, size);
-}
-
-void DefaultSettingsProvider::setArrayIndex(int i) {
-  backend_.setArrayIndex(i);
-}
-
-void DefaultSettingsProvider::endArray() { backend_.endArray(); }

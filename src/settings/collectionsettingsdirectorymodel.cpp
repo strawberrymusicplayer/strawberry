@@ -44,14 +44,6 @@ void CollectionSettingsDirectoryModel::AddDirectory(const QString &path) {
 
 }
 
-void CollectionSettingsDirectoryModel::AddDirectories(const QStringList &paths) {
-
-  for (const QString &path : paths) {
-    AddDirectory(path);
-  }
-
-}
-
 void CollectionSettingsDirectoryModel::RemoveDirectory(const QModelIndex &idx) {
 
   if (!idx.isValid()) return;
