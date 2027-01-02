@@ -2,7 +2,7 @@
  * Strawberry Music Player
  * This file was part of Clementine.
  * Copyright 2010, David Sansome <me@davidsansome.com>
- * Copyright 2018-2026, Jonas Kvinge <jonas@jkvinge.net>
+ * Copyright 2018-2027, Jonas Kvinge <jonas@jkvinge.net>
  *
  * Strawberry is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -742,13 +742,21 @@ void CollectionBackend::AddOrUpdateScannedSongs(const SongList &songs, const Son
 
 }
 
+// The names of the streaming services are shown as they are written, the collection and devices are common words, so they are in lower case.
+QString CollectionBackend::UpdateTaskName() const {
+
+  const bool lower_case = source_ == Song::Source::Collection || source_ == Song::Source::Device;
+  return tr("Updating %1 database.").arg(lower_case ? Song::TextForSource(source_) : Song::DescriptionForSource(source_));
+
+}
+
 // previous_songs are the songs which updated songs were made from, by song ID, the user set data changed in the database since then is kept.
 void CollectionBackend::AddOrUpdateSongsInternal(const SongList &songs, const QHash<int, Song> &previous_songs) {
 
   QMutexLocker l(db_->Mutex());
   QSqlDatabase db(db_->Connect());
 
-  CollectionTask task(task_manager_, tr("Updating %1 database.").arg(Song::TextForSource(source_)));
+  CollectionTask task(task_manager_, UpdateTaskName());
   ScopedSqlTransaction transaction(&db);
   if (!transaction.started()) return;
 
@@ -1123,7 +1131,7 @@ void CollectionBackend::UpdateSongsBySongID(const SongMap &new_songs, const bool
   QMutexLocker l(db_->Mutex());
   QSqlDatabase db(db_->Connect());
 
-  CollectionTask task(task_manager_, tr("Updating %1 database.").arg(Song::TextForSource(source_)));
+  CollectionTask task(task_manager_, UpdateTaskName());
   ScopedSqlTransaction transaction(&db);
   if (!transaction.started()) return;
 

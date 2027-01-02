@@ -49,6 +49,7 @@
 #include "core/logging.h"
 #include "core/song.h"
 #include "core/memorydatabase.h"
+#include "core/taskmanager.h"
 #include "utilities/coverutils.h"
 #include "constants/timeconstants.h"
 #include "collection/collectionbackend.h"
@@ -3396,6 +3397,27 @@ TEST_F(CollectionBackendTest, ForceCompilationOnlyChangesSongsInTheDirectories) 
         EXPECT_FALSE(song.is_compilation()) << filename;
       }
     }
+  }
+
+}
+
+// Regression test: the internal name of a streaming service was shown while its songs were updated, which is in lower case.
+TEST_F(CollectionBackendTest, TaskHasDisplayNameOfService) {
+
+  for (const Song::Source source : {Song::Source::Collection, Song::Source::Tidal}) {
+    const SharedPtr<TaskManager> task_manager = make_shared<TaskManager>();
+    QStringList names;
+    QObject::connect(&*task_manager, &TaskManager::TasksChanged, &*task_manager, [&task_manager, &names]() {
+      const QList<TaskManager::Task> tasks = task_manager->GetTasks();
+      for (const TaskManager::Task &task : tasks) {
+        if (!names.contains(task.name)) names << task.name;
+      }
+    });
+    CollectionBackend backend;
+    backend.Init(database_, task_manager, source, QLatin1String(CollectionManager::kSongsTable), QLatin1String(CollectionManager::kDirsTable), QLatin1String(CollectionManager::kSubdirsTable));
+    backend.AddOrUpdateSongs(SongList() << MakeDummySong(1));
+    backend.UpdateSongsBySongID(SongMap(), false);
+    EXPECT_EQ(QStringList() << (source == Song::Source::Tidal ? u"Updating Tidal database."_s : u"Updating collection database."_s), names);
   }
 
 }

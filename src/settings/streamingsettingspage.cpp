@@ -75,7 +75,7 @@ void StreamingSettingsPage::InitStreamingService(const QList<QWidget*> &service_
   }
 
   // The note is shown above the settings of the page.
-  service_note_ = new QLabel(tr("%1 is only running while it's enabled. Enable it and apply the settings to log in or to test the connection.").arg(Song::TextForSource(source_)), this);
+  service_note_ = new QLabel(tr("%1 is only running while it's enabled. Enable it and apply the settings to log in or to test the connection.").arg(Song::DescriptionForSource(source_)), this);
   service_note_->setWordWrap(true);
   if (QBoxLayout *box_layout = qobject_cast<QBoxLayout*>(layout())) {
     box_layout->insertWidget(0, service_note_);

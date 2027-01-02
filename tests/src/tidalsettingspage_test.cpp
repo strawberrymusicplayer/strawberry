@@ -29,6 +29,7 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QList>
+#include <QLabel>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -135,6 +136,20 @@ TEST_F(TidalSettingsPageTest, LoginErrorIsShownAsPlainText) {
   Q_EMIT service_->LoginFailure(error);
   EXPECT_EQ(QStringList() << error, messagebox_reader.texts());
   EXPECT_EQ(QList<Qt::TextFormat>() << Qt::PlainText, messagebox_reader.text_formats());
+
+}
+
+// Regression test: the internal name of the service was shown, which is in lower case.
+TEST_F(TidalSettingsPageTest, NoteHasDisplayNameOfService) {
+
+  const TidalSettingsPage page(nullptr, make_shared<StreamingServices>());
+  QStringList notes;
+  const QList<QLabel*> labels = page.findChildren<QLabel*>();
+  for (const QLabel *label : labels) {
+    if (label->text().contains(u"is only running"_s)) notes << label->text();
+  }
+  ASSERT_EQ(1, notes.count());
+  EXPECT_TRUE(notes.constFirst().startsWith(u"Tidal "_s)) << notes.constFirst().toStdString();
 
 }
 

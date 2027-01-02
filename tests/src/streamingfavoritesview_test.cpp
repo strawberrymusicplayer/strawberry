@@ -24,7 +24,13 @@
 #include <QDataStream>
 #include <QIODevice>
 #include <QList>
+#include <QContextMenuEvent>
+#include <QCoreApplication>
+#include <QMenu>
+#include <QPoint>
 #include <QString>
+#include <QStringList>
+#include <QTreeView>
 #include <QWidget>
 #include <QAction>
 
@@ -135,6 +141,38 @@ TEST(StreamingFavoritesViewTest, SavedGroupingIsAddedToAllMenus) {
   EXPECT_TRUE(HasAction(view.search_view(), u"Saved grouping"_s));
 
   Settings().remove(saved_groupings_settings_group);
+
+}
+
+// Regression test: the internal name of the service was shown in the menus, which is in lower case.
+TEST(StreamingFavoritesViewTest, MenusHaveDisplayNameOfService) {
+
+  Settings().remove(QLatin1String(kSettingsGroup));
+
+  StreamingFavoritesView view(make_shared<FakeStreamingService>(), make_shared<AlbumCoverLoader>(SharedPtr<TaggerClient>()), QLatin1String(kSettingsGroup));
+
+  // The context menu of the search results is created when it's opened.
+  QTreeView *results = view.search_view()->findChild<QTreeView*>(u"results"_s);
+  ASSERT_NE(nullptr, results);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 13, 0)
+  QContextMenuEvent event(QPoint(1, 1), results->mapToGlobal(QPoint(1, 1)));
+#else
+  QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(1, 1), results->mapToGlobal(QPoint(1, 1)));
+#endif
+  QCoreApplication::sendEvent(results, &event);
+
+  QStringList texts;
+  const QList<QAction*> actions = view.findChildren<QAction*>();
+  for (const QAction *action : actions) {
+    if (action->text().startsWith(u"Configure "_s)) texts << action->text();
+  }
+  // The favorites, the settings menu of the search, and the context menu of the search results.
+  EXPECT_EQ(QStringList() << u"Configure Tidal..."_s << u"Configure Tidal..."_s << u"Configure Tidal..."_s, texts);
+
+  const QList<QMenu*> menus = view.search_view()->findChildren<QMenu*>();
+  for (QMenu *menu : menus) menu->close();
+
+  Settings().remove(QLatin1String(kSettingsGroup));
 
 }
 
