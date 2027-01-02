@@ -36,6 +36,8 @@
 
 #include "includes/shared_ptr.h"
 #include "core/appearance.h"
+#include "utilities/styleutils.h"
+#include "widgets/fancytabwidget.h"
 #include "settings/settings.h"
 #include "settings/appearancesettingspage.h"
 #include "constants/appearancesettings.h"
@@ -316,6 +318,87 @@ TEST_F(AppearanceSettingsPageTest, CancelledCustomColorsAreNotRestoredWithStyle)
   combobox_style->setCurrentIndex(style_index);
   EXPECT_FALSE(UseCustomColorSetChecked(&page));
   EXPECT_EQ(system_window_color_, QApplication::palette().color(QPalette::Window));
+
+}
+
+// Regression test: selecting the system color for the tab bar or the currently playing song replaced the chosen color, so it was lost when the custom color was selected again.
+TEST_F(AppearanceSettingsPageTest, ChosenColorsAreKeptWhenSystemColorsAreSelected) {
+
+  const QColor tabbar_color(1, 2, 3);
+  const QColor playing_song_color(4, 5, 6);
+
+  Settings s;
+  s.beginGroup(QLatin1String(AppearanceSettings::kSettingsGroup));
+  s.setValue(AppearanceSettings::kTabBarSystemColor, false);
+  s.setValue(AppearanceSettings::kTabBarColor, tabbar_color);
+  s.setValue(AppearanceSettings::kPlaylistPlayingSongColor, playing_song_color);
+
+  AppearanceSettingsPage page(nullptr, appearance_);
+  QRadioButton *tabbar_system_color = page.findChild<QRadioButton*>(u"tabbar_system_color"_s);
+  QRadioButton *tabbar_custom_color = page.findChild<QRadioButton*>(u"tabbar_custom_color"_s);
+  QRadioButton *playing_song_color_system = page.findChild<QRadioButton*>(u"playlist_playing_song_color_system"_s);
+  QRadioButton *playing_song_color_custom = page.findChild<QRadioButton*>(u"playlist_playing_song_color_custom"_s);
+  QPushButton *select_tabbar_color = page.findChild<QPushButton*>(u"select_tabbar_color"_s);
+  QPushButton *select_playing_song_color = page.findChild<QPushButton*>(u"select_playlist_playing_song_color"_s);
+  ASSERT_NE(nullptr, tabbar_system_color);
+  ASSERT_NE(nullptr, tabbar_custom_color);
+  ASSERT_NE(nullptr, playing_song_color_system);
+  ASSERT_NE(nullptr, playing_song_color_custom);
+  ASSERT_NE(nullptr, select_tabbar_color);
+  ASSERT_NE(nullptr, select_playing_song_color);
+  const QString tabbar_color_style = select_tabbar_color->styleSheet();
+  const QString playing_song_color_style = select_playing_song_color->styleSheet();
+
+  // The buttons show the system colors while they are selected.
+  tabbar_system_color->setChecked(true);
+  playing_song_color_system->setChecked(true);
+  EXPECT_NE(tabbar_color_style, select_tabbar_color->styleSheet());
+  EXPECT_NE(playing_song_color_style, select_playing_song_color->styleSheet());
+
+  tabbar_custom_color->setChecked(true);
+  playing_song_color_custom->setChecked(true);
+  EXPECT_EQ(tabbar_color_style, select_tabbar_color->styleSheet());
+  EXPECT_EQ(playing_song_color_style, select_playing_song_color->styleSheet());
+
+  page.Save();
+  EXPECT_EQ(tabbar_color, s.value(AppearanceSettings::kTabBarColor).value<QColor>());
+  EXPECT_EQ(playing_song_color, s.value(AppearanceSettings::kPlaylistPlayingSongColor).value<QColor>());
+
+}
+
+// The system colors are saved like before when they are selected, and used when the custom color is selected without a chosen color.
+TEST_F(AppearanceSettingsPageTest, SystemColorsAreUsedWithoutChosenColors) {
+
+  Settings s;
+  s.beginGroup(QLatin1String(AppearanceSettings::kSettingsGroup));
+  s.setValue(AppearanceSettings::kTabBarSystemColor, false);
+  s.setValue(AppearanceSettings::kTabBarColor, QColor(1, 2, 3));
+  s.setValue(AppearanceSettings::kPlaylistPlayingSongColor, QColor(4, 5, 6));
+
+  AppearanceSettingsPage page(nullptr, appearance_);
+  QRadioButton *tabbar_system_color = page.findChild<QRadioButton*>(u"tabbar_system_color"_s);
+  QRadioButton *tabbar_custom_color = page.findChild<QRadioButton*>(u"tabbar_custom_color"_s);
+  QRadioButton *playing_song_color_system = page.findChild<QRadioButton*>(u"playlist_playing_song_color_system"_s);
+  QRadioButton *playing_song_color_custom = page.findChild<QRadioButton*>(u"playlist_playing_song_color_custom"_s);
+  ASSERT_NE(nullptr, tabbar_system_color);
+  ASSERT_NE(nullptr, tabbar_custom_color);
+  ASSERT_NE(nullptr, playing_song_color_system);
+  ASSERT_NE(nullptr, playing_song_color_custom);
+
+  tabbar_system_color->setChecked(true);
+  playing_song_color_system->setChecked(true);
+  page.Save();
+  EXPECT_TRUE(s.value(AppearanceSettings::kTabBarSystemColor).toBool());
+  EXPECT_EQ(FancyTabWidget::DefaultTabbarBgColor(), s.value(AppearanceSettings::kTabBarColor).value<QColor>());
+  EXPECT_FALSE(s.value(AppearanceSettings::kPlaylistPlayingSongColor).value<QColor>().isValid());
+
+  page.Load();
+  tabbar_custom_color->setChecked(true);
+  playing_song_color_custom->setChecked(true);
+  page.Save();
+  EXPECT_FALSE(s.value(AppearanceSettings::kTabBarSystemColor).toBool());
+  EXPECT_EQ(FancyTabWidget::DefaultTabbarBgColor(), s.value(AppearanceSettings::kTabBarColor).value<QColor>());
+  EXPECT_EQ(Utilities::StyleHighlightColor(), s.value(AppearanceSettings::kPlaylistPlayingSongColor).value<QColor>());
 
 }
 

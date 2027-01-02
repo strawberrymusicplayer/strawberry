@@ -184,9 +184,7 @@ void AppearanceSettingsPage::Load() {
   ui_->tabbar_system_color->setChecked(tabbar_system_color);
   ui_->tabbar_custom_color->setChecked(!tabbar_system_color);
 
-  current_tabbar_bg_color_ = s.value(kTabBarColor, FancyTabWidget::DefaultTabbarBgColor()).value<QColor>();
-
-  UpdateColorSelectorColor(ui_->select_tabbar_color, current_tabbar_bg_color_);
+  current_tabbar_bg_color_ = tabbar_system_color ? QColor() : s.value(kTabBarColor).value<QColor>();
   TabBarSystemColor(ui_->tabbar_system_color->isChecked());
 
   // Currently playing song color
@@ -196,9 +194,7 @@ void AppearanceSettingsPage::Load() {
   }
   else {
     ui_->playlist_playing_song_color_system->setChecked(true);
-    current_playlist_playing_song_color_ = Utilities::StyleHighlightColor();
   }
-  UpdateColorSelectorColor(ui_->select_playlist_playing_song_color, current_playlist_playing_song_color_);
   PlaylistPlayingSongColorSystem(ui_->playlist_playing_song_color_system->isChecked());
 
   // Playlist background image
@@ -311,7 +307,7 @@ void AppearanceSettingsPage::Save() {
   // Tabbar background color
   s.setValue(kTabBarSystemColor, ui_->tabbar_system_color->isChecked());
   s.setValue(kTabBarGradient, ui_->tabbar_gradient->isChecked());
-  s.setValue(kTabBarColor, current_tabbar_bg_color_);
+  s.setValue(kTabBarColor, ui_->tabbar_system_color->isChecked() ? FancyTabWidget::DefaultTabbarBgColor() : current_tabbar_bg_color_);
 
   // Currently playing song color
   if (ui_->playlist_playing_song_color_system->isChecked()) {
@@ -652,12 +648,13 @@ void AppearanceSettingsPage::BackgroundImageOpacityLevelChanged(const int percen
   ui_->label_background_image_opacity->setText(QStringLiteral("%1%").arg(percent));
 }
 
+// The chosen color is kept when the system color is selected, so it can be selected again.
 void AppearanceSettingsPage::TabBarSystemColor(const bool checked) {
 
-  if (checked) {
+  if (!checked && !current_tabbar_bg_color_.isValid()) {
     current_tabbar_bg_color_ = FancyTabWidget::DefaultTabbarBgColor();
-    UpdateColorSelectorColor(ui_->select_tabbar_color, current_tabbar_bg_color_);
   }
+  UpdateColorSelectorColor(ui_->select_tabbar_color, checked ? FancyTabWidget::DefaultTabbarBgColor() : current_tabbar_bg_color_);
   ui_->layout_tabbar_color->setEnabled(!checked);
   ui_->select_tabbar_color->setEnabled(!checked);
 
@@ -676,12 +673,13 @@ void AppearanceSettingsPage::TabBarSelectBGColor() {
 
 }
 
+// The chosen color is kept when the system color is selected, so it can be selected again.
 void AppearanceSettingsPage::PlaylistPlayingSongColorSystem(const bool checked) {
 
-  if (checked) {
+  if (!checked && !current_playlist_playing_song_color_.isValid()) {
     current_playlist_playing_song_color_ = Utilities::StyleHighlightColor();
-    UpdateColorSelectorColor(ui_->select_playlist_playing_song_color, current_playlist_playing_song_color_);
   }
+  UpdateColorSelectorColor(ui_->select_playlist_playing_song_color, checked ? Utilities::StyleHighlightColor() : current_playlist_playing_song_color_);
   ui_->layout_playlist_playing_song_color_custom->setEnabled(!checked);
   ui_->select_playlist_playing_song_color->setEnabled(!checked);
 
